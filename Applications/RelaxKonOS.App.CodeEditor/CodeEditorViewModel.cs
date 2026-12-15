@@ -440,7 +440,11 @@ public sealed partial class CodeEditorViewModel : ObservableObject, IDisposable
         SelectedFolderNode = root;
     }
 
-    public async Task OpenPathAsync(string path, bool forceReload = false, bool allowDiscardDirty = false, string? requestedEncoding = null)
+    public Task OpenPathAsync(string path, bool forceReload = false, bool allowDiscardDirty = false, string? requestedEncoding = null) =>
+        ReadDocumentAsync(path, forceReload, allowDiscardDirty, requestedEncoding, discardTarget: null);
+
+    private async Task ReadDocumentAsync(string path, bool forceReload, bool allowDiscardDirty, string? requestedEncoding,
+        CodeEditorDocument? discardTarget)
     {
         if (_files is null) { SetStatus("code_editor.status.connect_before_open"); return; }
         var existing = OpenDocuments.FirstOrDefault(document => !string.IsNullOrWhiteSpace(document.Path) && PathEquals(document.Path, path));
@@ -462,12 +466,19 @@ public sealed partial class CodeEditorViewModel : ObservableObject, IDisposable
         {
             var bytes = await _files.ReadFileAsync(path, _lifetime.Token);
             if (_disposed || revision != _openRevision) return;
-            if (existing is not null && existing.Revision != existingRevision)
+            if (existing is not null && (!OpenDocuments.Contains(existing) || existing.Path is null || !PathEquals(existing.Path, path) ||
+                existing.Revision != existingRevision))
             {
                 SetStatus("code_editor.status.save_or_discard");
                 return;
             }
-            // A missing file leaves every open tab untouched instead of clearing the editor.
+            // Only explicit discard can close a deleted file. Ordinary reload keeps the tab.
+            if (bytes is null && discardTarget is not null && ReferenceEquals(existing, discardTarget))
+            {
+                discardTarget.IsDirty = false;
+                await CloseDocumentCommand.ExecuteAsync(discardTarget);
+                return;
+            }
             if (bytes is null) { SetStatus("code_editor.status.file_missing"); return; }
             var encoding = requestedEncoding ?? existing?.EncodingName ?? EditorFileContent.DetectEncoding(bytes, DefaultEncodingName);
             IImage? image = null;
@@ -738,27 +749,8 @@ public sealed partial class CodeEditorViewModel : ObservableObject, IDisposable
             await CloseDocumentCommand.ExecuteAsync(document);
             return true;
         }
-        if (_files is not null)
-        {
-            var revision = document.Revision;
-            try
-            {
-                var bytes = await _files.ReadFileAsync(document.Path, _lifetime.Token);
-                if (_disposed || document.Revision != revision || !OpenDocuments.Contains(document)) return false;
-                if (bytes is null)
-                {
-                    document.IsDirty = false;
-                    await CloseDocumentCommand.ExecuteAsync(document);
-                    return true;
-                }
-            }
-            catch (Exception ex)
-            {
-                SetStatus("code_editor.status.open_failed", ex.Message);
-                return false;
-            }
-        }
-        await OpenPathAsync(document.Path, forceReload: true, allowDiscardDirty: true);
+        await ReadDocumentAsync(document.Path, forceReload: true, allowDiscardDirty: true,
+            requestedEncoding: null, discardTarget: document);
         return !document.IsDirty;
     }
 
@@ -787,7 +779,19 @@ public sealed partial class CodeEditorViewModel : ObservableObject, IDisposable
                 var bytes = await _files.ReadFileAsync(path, _lifetime.Token);
                 if (_disposed || !OpenDocuments.Contains(document) || document.Revision != revision || document.Path != path) continue;
                 var version = bytes is null ? null : GitTextFileWrite.Version(bytes);
-                if (version == document.Version) continue;
+                if (version == document.Version)
+                {
+                    if (document.HasExternalChanges)
+                    {
+                        document.HasExternalChanges = false;
+                        if (ReferenceEquals(document, ActiveDocument))
+                        {
+                            if (_statusKey == "git.editor.external_changes") SetStatus(null);
+                            OnPropertyChanged(nameof(HasExternalChanges));
+                        }
+                    }
+                    continue;
+                }
                 document.HasExternalChanges = true;
                 if (bytes is not null && !document.IsDirty && document.ContentKind == CodeEditorContentKind.Text)
                 {
@@ -815,8 +819,12 @@ public sealed partial class CodeEditorViewModel : ObservableObject, IDisposable
     {
         var document = ActiveDocument;
         if (!CanEditDocument || document?.Path is null) return;
+        var path = document.Path;
+        var revision = document.Revision;
         if (document.IsDirty && !(await (RequestDiscardChangesAsync?.Invoke(document) ?? Task.FromResult(false)))) return;
-        await OpenPathAsync(document.Path, forceReload: true, allowDiscardDirty: true);
+        if (_disposed || !CanEditDocument || !ReferenceEquals(ActiveDocument, document) ||
+            document.Path != path || document.Revision != revision) return;
+        await OpenPathAsync(path, forceReload: true, allowDiscardDirty: true);
     }
 
     private bool PathEquals(string left, string right) => _pathComparer.Equals(left, right);

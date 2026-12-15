@@ -121,6 +121,7 @@ internal static class ProjectEditorChecks
         git.EditorStagedFiles[0].Selection!.IsSelected = true;
         Check(git.SelectedCount == 1 && git.EditorUnstagedFiles[0].Selection!.IsSelected, "Selecting either side selects one path, without duplication.");
 
+        var originalBytes = store.Files["/work/app.cs"];
         project.Editor.Text = "unsaved local draft";
         store.Files["/work/app.cs"] = Encoding.UTF8.GetBytes("external change");
         await project.Editor.SaveCommand.ExecuteAsync(null);
@@ -129,7 +130,23 @@ internal static class ProjectEditorChecks
         project.RequestDraftActionAsync = _ => Task.FromResult(EditorDraftAction.Save);
         await git.CheckoutCommand.ExecuteAsync(new GitBranchDto("other", "def"));
         Check(remote.Checkouts == 1 && document.IsDirty, "A failed draft save blocks the dependent Git operation.");
-        Check(await project.Editor.DiscardDocumentAsync(document) && project.Editor.Text == "external change", "Explicit discard reloads the latest file.");
+        store.Files["/work/app.cs"] = originalBytes;
+        await project.Editor.RefreshOpenDocumentsAsync();
+        Check(!project.Editor.HasExternalChanges && document.IsDirty && document.Text == "unsaved local draft"
+            && project.Editor.StatusText.Length == 0, "Restoring the original file clears the stale warning without replacing the draft.");
+        store.Files["/work/app.cs"] = Encoding.UTF8.GetBytes("external change");
+        var previousPrompt = project.Editor.RequestDiscardChangesAsync;
+        project.Editor.RequestDiscardChangesAsync = _ =>
+        {
+            project.Editor.Text = "edited during confirmation";
+            return Task.FromResult(true);
+        };
+        await project.Editor.ReloadDocumentCommand.ExecuteAsync(null);
+        project.Editor.RequestDiscardChangesAsync = previousPrompt;
+        Check(document.IsDirty && document.Text == "edited during confirmation", "Reload confirmation cannot discard a later edit.");
+        var readsBeforeDiscard = store.ReadCount;
+        Check(await project.Editor.DiscardDocumentAsync(document) && project.Editor.Text == "external change"
+            && store.ReadCount == readsBeforeDiscard + 1, "Explicit discard reloads the latest file with one read.");
         store.Files["/work/app.cs"] = Encoding.UTF8.GetBytes("new disk content");
         await project.Editor.RefreshOpenDocumentsAsync();
         Check(document.Text == "new disk content" && !document.IsDirty, "Clean documents refresh after an external edit.");
@@ -487,6 +504,7 @@ public class ProjectFiles : DispatchProxy, IEditorFileWriter
     private static string ParentPath(string path) => path[..path.LastIndexOf('/')];
     private static FileSystemEntryDto Entry(string path, bool directory) => new(path, path.Split('/').Last(), null,
         directory ? FileSystemEntryType.Directory : FileSystemEntryType.File, null, null, null, false, false, null);
+    public int ReadCount { get; private set; }
     public TaskCompletionSource<byte[]?>? PendingRead { get; set; }
     protected override object? Invoke(MethodInfo? method, object?[]? args)
     {
@@ -515,10 +533,14 @@ public class ProjectFiles : DispatchProxy, IEditorFileWriter
             Directories.RemoveWhere(key => key == path || key.StartsWith(path + "/"));
             return Task.CompletedTask;
         }
+        if (method.Name == nameof(IExplorerClient.ReadFileAsync))
+        {
+            ReadCount++;
+            return PendingRead?.Task ?? Task.FromResult(Files.GetValueOrDefault(path));
+        }
         return method.Name switch
         {
             nameof(IExplorerClient.GetInfoAsync) => Task.FromResult<FileSystemEntryDto?>(Files.ContainsKey(path) || Directories.Contains(path) ? Entry(path, Directories.Contains(path)) : null),
-            nameof(IExplorerClient.ReadFileAsync) => PendingRead?.Task ?? Task.FromResult(Files.GetValueOrDefault(path)),
             nameof(IExplorerClient.GetDirectoryAsync) => Task.FromResult(new DirectoryDto(path, "Project", FileSystemEntryType.Directory, Directories.Where(item => item != path && ParentPath(item) == path).Select(item => Entry(item, true)).ToArray(),
                 Files.Where(item => ParentPath(item.Key) == path).Select(item => new FileEntryDto(item.Key, item.Key.Split('/').Last(), ".cs", item.Value.Length, null, null, null, false, false, "text/plain")).ToArray(), null, null)),
             _ => throw new NotSupportedException(method.Name),
