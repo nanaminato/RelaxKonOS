@@ -1,5 +1,9 @@
 # 内置应用无状态化实施记录
 
+## P2-02b · Windows 回环监听归属
+
+Windows AMD64 Debug，Server.Tests --nginx-native-only（UseAppHost=false）通过。在隔离 HTTP 和 HTTPS 监听上通过 Windows IP Helper 复核端口归属、主进程创建时间和程序路径。错误代次和错误映像均拒绝。仅允许精确回环绑定。
+
 ## P2-02b · 保留回环监听地址
 
 Windows AMD64 Debug，Server.Tests --nginx-native-only（UseAppHost=false）、WindowPreviews.Tests --nginx-native-only、--current-nginx-only 通过。允许独立字面量 127.0.0.1 和 [::1] 端口修改，按数字端口判断命名冲突，原字节补丁拒绝移除地址前缀。带监听选项、非回环地址等继续只读。

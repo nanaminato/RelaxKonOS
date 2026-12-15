@@ -77,6 +77,16 @@ internal static partial class NginxNativeChecks
                 new(200, Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(response))), pin);
             var target = new NginxRouteCheck(host, endpoint.Port, "/marker", false, false, Marker("original"), Marker("fallback"));
             var other = new NginxRouteCheck(control, endpoint.Port, "/marker", false, true, Marker("control"), Marker("control"));
+            if (OperatingSystem.IsWindows())
+            {
+                using var owner = System.Diagnostics.Process.GetCurrentProcess();
+                var started = owner.StartTime.ToUniversalTime();
+                var image = owner.MainModule!.FileName;
+                TestAssert.Assert(NginxWindowsListeners.Owns(owner, started, image, [target, other], default)
+                    && !NginxWindowsListeners.Owns(owner, started.AddTicks(1), image, [target], default)
+                    && !NginxWindowsListeners.Owns(owner, started, image + ".other", [target], default),
+                    "Only the current process generation and image may claim a loopback listener.");
+            }
             Task<bool> Verify(NginxRouteCheck route, bool original = false) =>
                 NginxRouteChecks.VerifyAsync([route, other], original, default);
             body = "original";
