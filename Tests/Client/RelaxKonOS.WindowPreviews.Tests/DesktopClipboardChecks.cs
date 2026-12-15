@@ -101,17 +101,19 @@ internal static class DesktopClipboardChecks
             "Failed system clipboard publication preserves the previous remote selection and reports the error.");
         await shell.CutDesktopEntryCommand.ExecuteAsync(icon);
         Check(errors == 2 && title == LocalizedText.Get("common.cut"), "Cut failures identify the requested action.");
+        shell.DesktopFiles.Add(icon);
+        authenticated = true;
         shell.RequestDesktopRenameAsync = _ => Task.FromResult<string?>(null);
         await shell.RenameDesktopEntryCommand.ExecuteAsync(icon);
         Check(errors == 2, "Cancelled rename stays quiet.");
         shell.RequestDesktopRenameAsync = _ => Task.FromResult<string?>("new.txt");
         await shell.RenameDesktopEntryCommand.ExecuteAsync(icon);
         Check(errors == 3 && title == LocalizedText.Get("common.rename") && message == LocalizedText.Get("shell.desktop.rename_failed"), "Rename errors use localized guidance.");
+        authenticated = false;
         shell.ShowDesktopPropertiesAsync = _ => Task.CompletedTask;
         await shell.ShowDesktopEntryPropertiesCommand.ExecuteAsync(icon);
         Check(errors == 4 && title == LocalizedText.Get("explorer.properties") && message == LocalizedText.Get("shell.desktop.properties_failed"), "Properties failures are visible.");
         var second = new DesktopFileEntryViewModel(entry with { Path = "/source/b.bin", Name = "b.bin" });
-        shell.DesktopFiles.Add(icon);
         shell.DesktopFiles.Add(second);
         shell.DesktopItems.Add(icon);
         shell.DesktopItems.Add(second);
@@ -247,7 +249,6 @@ internal static class DesktopClipboardChecks
             authenticated = true;
             Press(Key.N, PhysicalKey.N, RawInputModifiers.Control);
             Press(Key.N, PhysicalKey.N, RawInputModifiers.Control | RawInputModifiers.Shift);
-            authenticated = false;
             Check(folderPrompts == 1, "Ctrl+Shift+N opens the desktop folder prompt once.");
             Press(Key.F2, PhysicalKey.F2, RawInputModifiers.Control);
             Press(Key.Delete, PhysicalKey.Delete, RawInputModifiers.Shift);
@@ -258,6 +259,7 @@ internal static class DesktopClipboardChecks
                 !icon.IsDesktopSelected && second.IsDesktopSelected, "Extra modifiers do not invoke desktop file shortcuts.");
             Press(Key.F2, PhysicalKey.F2, RawInputModifiers.None);
             Press(Key.Delete, PhysicalKey.Delete, RawInputModifiers.None);
+            authenticated = false;
             Check(renameTargets.SequenceEqual([second.Entry]) && deletePrompts == 1,
                 "Plain F2 and Delete target the selection once even when focus moved.");
             published = null;

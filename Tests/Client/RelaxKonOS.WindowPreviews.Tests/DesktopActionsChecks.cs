@@ -281,6 +281,9 @@ internal static class DesktopActionsChecks
             if (method.Name == nameof(IExplorerClient.DeleteAsync)) { deleted.Add((string)values![0]!); return Task.CompletedTask; }
             throw new Exception("Unexpected file call: " + method.Name);
         };
+        var promptsShown = 0;
+        TaskCompletionSource? pendingDelete = null;
+        var mutations = 0;
         var listing = DispatchProxy.Create<IExplorerClient, DesktopClipboardProxy>();
         var folder = new FileSystemEntryDto("/desktop/notes", "notes", null, FileSystemEntryType.Directory,
             null, null, null, false, false, null);
@@ -288,6 +291,8 @@ internal static class DesktopActionsChecks
         TaskCompletionSource<DirectoryDto>? pendingDirectory = null;
         ((DesktopClipboardProxy)(object)listing).Handler = (method, _) =>
         {
+            if (method.Name is nameof(IExplorerClient.RenameAsync) or nameof(IExplorerClient.DeleteAsync)) mutations++;
+            if (method.Name == nameof(IExplorerClient.DeleteAsync) && pendingDelete is not null) return pendingDelete.Task;
             if (method.Name == nameof(IExplorerClient.GetSpecialLocationsAsync))
                 return Task.FromResult<IReadOnlyList<SpecialLocationDto>>([new(SpecialFolderKind.Desktop, "Desktop", "/desktop")]);
             if (method.Name != nameof(IExplorerClient.GetDirectoryAsync)) throw new Exception(method.Name);
@@ -324,8 +329,45 @@ internal static class DesktopActionsChecks
         Dispatcher.UIThread.RunJobs();
         Check(!ReferenceEquals(original, refreshVm.DesktopFiles.Single()) && !refreshVm.DesktopFiles.Single().IsDesktopSelected,
             "Identical paths in another workspace never inherit the previous selection.");
+        var currentFolder = refreshVm.DesktopFiles.Single();
+        refreshVm.RequestDesktopRenameAsync = _ =>
+        {
+            promptsShown++;
+            refreshAuth.SwitchWorkspace();
+            return Task.FromResult<string?>("renamed");
+        };
+        await refreshVm.RenameDesktopEntryCommand.ExecuteAsync(currentFolder);
+        Check(promptsShown == 1 && mutations == 0, "Switching workspaces during rename never changes a same-path folder.");
+        pendingDirectory = null;
+        refreshVm.PopulateDesktop();
+        refreshVm.RequestDesktopConfirmAsync = (_, _, _) =>
+        {
+            promptsShown++;
+            refreshAuth.SwitchWorkspace();
+            return Task.FromResult(true);
+        };
+        await refreshVm.DeleteDesktopItemsCommand.ExecuteAsync(refreshVm.DesktopFiles.Single());
+        Check(promptsShown == 2 && mutations == 0, "Switching workspaces during confirmation cancels deletion.");
+
+        refreshVm.PopulateDesktop();
+        var firstTarget = refreshVm.DesktopFiles.Single();
+        var nextTarget = new DesktopFileEntryViewModel(folder with { Name = "next", Path = "/desktop/next" });
+        refreshVm.DesktopFiles.Add(nextTarget);
+        refreshVm.DesktopItems.Add(nextTarget);
+        refreshVm.SetDesktopSelection([firstTarget, nextTarget]);
+        refreshVm.RequestDesktopConfirmAsync = (_, text, _) => Task.FromResult(text.Contains("next") && text.Contains("notes"));
+        pendingDelete = new TaskCompletionSource();
+        var deleting = refreshVm.DeleteDesktopItemsCommand.ExecuteAsync(firstTarget);
+        Check(mutations == 1 && !deleting.IsCompleted, "Only the first confirmed delete is in flight.");
+        refreshAuth.SwitchWorkspace();
+        refreshVm.PopulateDesktop();
+        var replacement = refreshVm.DesktopFiles.Single();
+        pendingDelete.SetResult();
+        await deleting;
+        Check(mutations == 1 && replacement != firstTarget && refreshVm.DesktopFiles.Single() == replacement,
+            "A late delete leaves the new desktop intact and never dispatches the second delete.");
         var vm = new DesktopShellViewModel(manager, applications, settings, localization,
-            DispatchProxy.Create<IAuthSession, UnusedPreviewServices>(), new SshDesktopSession(null!, new ShellSettings(null!)), () => { },
+            refreshSession, new SshDesktopSession(null!, new ShellSettings(null!)), () => { },
             null!, files, null!, null!, null!, null!, null!, null!, null!, shortcuts, null!, null!, null);
         vm.PopulateDesktop(); Dispatcher.UIThread.RunJobs();
         var first = vm.DesktopIcons.Single(app => app.Id == firstApp.Manifest.Id);

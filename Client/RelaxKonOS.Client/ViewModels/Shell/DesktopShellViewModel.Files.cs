@@ -36,15 +36,20 @@ public partial class DesktopShellViewModel
             _applications.Activate(new AppActivationRequest(RelaxKonOsActivationUris.ExplorerPath(_desktopPath)));
     }
 
+    private bool IsCurrentFileDesktop(DesktopOwner owner) =>
+        !owner.Ssh && _session.State == AuthSessionState.Authenticated &&
+        owner == CurrentDesktopOwner && (_desktopOwner is null || _desktopOwner == owner);
+
     [RelayCommand]
     private async Task DeleteDesktopItemsAsync(object? item)
     {
         var selected = item is null ? DesktopItems.Where(IsDesktopItemSelected).ToArray() : DesktopSelectionFor(item);
         if (selected.Length == 0) return;
         var files = selected.OfType<DesktopFileEntryViewModel>().ToArray();
+        var owner = CurrentDesktopOwner;
         if (files.Length > 0)
         {
-            if (RequestDesktopConfirmAsync is null) return;
+            if (RequestDesktopConfirmAsync is null || !IsCurrentFileDesktop(owner)) return;
             var names = string.Join("\n", files.Select(file => file.DisplayName));
             var shortcuts = selected.Select(value => value switch
             {
@@ -60,7 +65,13 @@ public partial class DesktopShellViewModel
         }
         try
         {
-            foreach (var file in files) await _files.DeleteAsync(file.Entry.Path);
+            foreach (var file in files)
+            {
+                if (!IsCurrentFileDesktop(owner) || !DesktopFiles.Contains(file)) return;
+                await _files.DeleteAsync(file.Entry.Path);
+                if (!IsCurrentFileDesktop(owner)) return;
+                DesktopFiles.Remove(file);
+            }
             if (selected.Any(value => value is ShortcutEntryViewModel)) ++_shortcutLoadGeneration;
             foreach (var shortcut in selected.OfType<ShortcutEntryViewModel>())
             {
@@ -77,14 +88,19 @@ public partial class DesktopShellViewModel
                 foreach (var app in DesktopIcons.Where(app => appIds.Contains(app.Id.Value)).ToArray()) DesktopIcons.Remove(app);
                 await SavePreferencesFireAndForgetAsync();
             }
-            foreach (var file in files) DesktopFiles.Remove(file);
+            if (files.Length > 0 && !IsCurrentFileDesktop(owner)) return;
             if (files.Length > 0) await LoadDesktopFilesAsync();
             RefreshDesktopItems();
         }
         catch (Exception exception)
         {
             // Reconcile a partially completed file batch; never retry an uncertain delete.
-            if (files.Length > 0) await LoadDesktopFilesAsync();
+            if (files.Length > 0)
+            {
+                if (!IsCurrentFileDesktop(owner)) return;
+                await LoadDesktopFilesAsync();
+                if (!IsCurrentFileDesktop(owner)) return;
+            }
             if (exception is not OperationCanceledException)
                 await ReportDesktopFileErrorAsync("common.delete", "shell.desktop.delete_failed");
         }
@@ -249,8 +265,7 @@ public partial class DesktopShellViewModel
     {
         var directory = _desktopPath;
         var owner = CurrentDesktopOwner;
-        bool Current() => IsWorkspaceDesktop && _session.State == AuthSessionState.Authenticated &&
-            owner == CurrentDesktopOwner && directory == _desktopPath;
+        bool Current() => IsCurrentFileDesktop(owner) && directory == _desktopPath;
         if (!Current() || RequestDesktopFolderNameAsync is null) return;
         if (string.IsNullOrWhiteSpace(directory))
         {
@@ -278,20 +293,24 @@ public partial class DesktopShellViewModel
     {
         if (item is null || RequestDesktopRenameAsync is null) return;
 
+        var owner = CurrentDesktopOwner;
+        if (!IsCurrentFileDesktop(owner) || !DesktopFiles.Contains(item)) return;
         var newName = await RequestDesktopRenameAsync(item.Entry);
-        if (string.IsNullOrWhiteSpace(newName) || string.Equals(newName, item.Entry.Name, StringComparison.Ordinal))
+        if (!IsCurrentFileDesktop(owner) || !DesktopFiles.Contains(item) ||
+            string.IsNullOrWhiteSpace(newName) || !ExplorerPath.IsValidName(newName, item.Entry.Path) ||
+            string.Equals(newName, item.Entry.Name, StringComparison.Ordinal))
             return;
 
         try
         {
             await _files.RenameAsync(item.Entry.Path, newName);
-            RefreshDesktop();
+            if (IsCurrentFileDesktop(owner)) await LoadDesktopFilesAsync();
             RecordDesktopFileMenuDiagnostic($"rename completed: entry={item.DisplayName}, newName={newName}.");
         }
         catch (Exception ex)
         {
             RecordDesktopFileMenuDiagnostic($"rename failed: entry={item.DisplayName}, error={ex.GetType().Name}: {ex.Message}");
-            if (ex is not OperationCanceledException)
+            if (ex is not OperationCanceledException && IsCurrentFileDesktop(owner))
                 await ReportDesktopFileErrorAsync("common.rename", "shell.desktop.rename_failed");
         }
     }
