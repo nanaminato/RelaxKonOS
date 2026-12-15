@@ -49,18 +49,23 @@ internal static class GitCapabilityChecks
         await RejectAsync<UnauthorizedAccessException>(() => git.ListRepositoriesAsync());
         permissions.Granted.Add(AppPermissions.ServerGitRead);
         if ((await git.ListRepositoriesAsync()).Count != 0) throw new InvalidOperationException("Unexpected test repository.");
+        await RejectAsync<UnauthorizedAccessException>(() => git.AddFavoriteAsync(new("wt_test", "name")));
+        await RejectAsync<UnauthorizedAccessException>(() => git.RemoveFavoriteAsync("fav_test", "revision"));
         await RejectAsync<UnauthorizedAccessException>(() => git.ListCredentialAccountsAsync());
         await RejectAsync<UnauthorizedAccessException>(() => git.DeleteCredentialAccountAsync("account"));
         if (transport.Calls != 3) throw new InvalidOperationException("Denied file or Git operations reached the HTTP client.");
 
         permissions.Granted.Add(AppPermissions.ServerGitManage);
+        if ((await git.ListFavoritesAsync()).Count != 0) throw new InvalidOperationException("Expected empty favorites.");
+        var favorite = await git.AddFavoriteAsync(new("wt_test", "name"));
+        await git.RemoveFavoriteAsync(favorite.FavoriteId, favorite.Revision);
         await git.DeleteCredentialAccountAsync("account");
         transport.BeforeResponse = () => session.ServiceId = "http://replacement.invalid";
         await RejectAsync<InvalidOperationException>(() => git.ListRepositoriesAsync());
         await RejectAsync<InvalidOperationException>(() => git.ListRepositoriesAsync());
         lifetime.Cancel();
         await RejectAsync<OperationCanceledException>(() => git.ListRepositoriesAsync());
-        if (transport.Calls != 5) throw new InvalidOperationException("A stale or cancelled context issued a Git request.");
+        if (transport.Calls != 8) throw new InvalidOperationException("A stale or cancelled context issued a Git request.");
         Console.WriteLine("Git SDK read/manage grants, authenticated transport, connection binding and cancellation passed.");
 
         transport.BeforeResponse = null;
@@ -86,7 +91,7 @@ internal static class GitCapabilityChecks
                     var actions = (WrapPanel)content.Children[1];
                     if (actions.Children.Any(b => b.IsVisible && b.Bounds.Right > actions.Bounds.Width + 1))
                         throw new InvalidOperationException("Git activation actions overflow the narrow window.");
-                    if (((TextBlock)content.Children[0]).Text != LocalizedText.Get(key) || transport.Calls != 5)
+                    if (((TextBlock)content.Children[0]).Text != LocalizedText.Get(key) || transport.Calls != 8)
                         throw new InvalidOperationException($"Unexpected Git access notice or transport call for {key}.");
                 }
                 void Click(string key)
@@ -131,7 +136,7 @@ internal static class GitCapabilityChecks
         await entry.ActivateAsync(factory.Create(entry.Manifest));
         var window = windows.Windows.Single();
         if (window.View.Content is not GitClientWorkspace { DataContext: GitClientViewModel { HasLoadedRepositories: true } }
-            || transport.Calls != 7)
+            || transport.Calls != 10)
             throw new InvalidOperationException("The Git SDK entry did not open its workspace and load repositories.");
         windows.ForceClose(window);
         Console.WriteLine("Git external activation opened the workspace, probed Git and loaded repositories through the SDK.");
@@ -158,7 +163,14 @@ internal static class GitCapabilityChecks
             var path = request.RequestUri.AbsolutePath;
             var response = (request.Method.Method, path) switch
             {
-                ("GET", GitApiRoutes.Repositories) =>
+                ("POST", GitApiRoutes.Favorites) when request.Content is not null && request.RequestUri.Query == "" =>
+                    new HttpResponseMessage(HttpStatusCode.OK)
+                    {
+                        Content = new StringContent("""{"favoriteId":"fav_test","displayName":"name","pathHint":"/project","revision":"revision"}"""),
+                    },
+                ("DELETE", GitApiRoutes.Favorites + "/fav_test") when request.RequestUri.Query == "?revision=revision" =>
+                    new HttpResponseMessage(HttpStatusCode.NoContent),
+                ("GET", GitApiRoutes.Favorites) or ("GET", GitApiRoutes.Repositories) =>
                     new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("[]") },
                 ("GET", GitApiRoutes.EngineStatus) => new HttpResponseMessage(HttpStatusCode.OK)
                 {

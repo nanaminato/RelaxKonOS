@@ -68,6 +68,20 @@ public sealed class RemoteGitClient(HttpClient http, IAuthSession session) : ISe
     public Task<GitEngineStatusDto> GetEngineStatusAsync(CancellationToken cancellationToken = default)
         => SendAsync<GitEngineStatusDto>(HttpMethod.Get, GitApiRoutes.EngineStatus, null, cancellationToken);
 
+    public Task<IReadOnlyList<GitFavoriteDto>> ListFavoritesAsync(CancellationToken cancellationToken = default)
+        => SendAsync<IReadOnlyList<GitFavoriteDto>>(HttpMethod.Get, GitApiRoutes.Favorites, null, cancellationToken);
+
+    public Task<GitFavoriteDto> AddFavoriteAsync(AddGitFavoriteRequest request, CancellationToken cancellationToken = default)
+        => SendAsync<GitFavoriteDto>(HttpMethod.Post, GitApiRoutes.Favorites, request, cancellationToken);
+
+    public async Task RemoveFavoriteAsync(string favoriteId, string revision, CancellationToken cancellationToken = default)
+    {
+        var route = GitApiRoutes.Favorite.Replace("{favoriteId}", Uri.EscapeDataString(favoriteId))
+            + "?revision=" + Uri.EscapeDataString(revision);
+        using var response = await SendRawAsync(HttpMethod.Delete, route, null, cancellationToken);
+        await ThrowIfFailedAsync(response, cancellationToken);
+    }
+
     public Task<IReadOnlyList<GitRepositoryDto>> ListRepositoriesAsync(CancellationToken cancellationToken = default)
         => SendAsync<IReadOnlyList<GitRepositoryDto>>(HttpMethod.Get, GitApiRoutes.Repositories, null, cancellationToken);
 
@@ -239,7 +253,7 @@ public sealed class RemoteGitClient(HttpClient http, IAuthSession session) : ISe
 
     private async Task<T> SendAsync<T>(HttpMethod method, string route, object? body, CancellationToken cancellationToken)
     {
-        var response = await SendRawAsync(method, route, body, cancellationToken);
+        using var response = await SendRawAsync(method, route, body, cancellationToken);
         await ThrowIfFailedAsync(response, cancellationToken);
         return await response.Content.ReadFromJsonAsync<T>(RelaxKonOsJsonOptions.Default, cancellationToken)
             ?? throw new InvalidOperationException("RelaxKonOS returned an empty response.");

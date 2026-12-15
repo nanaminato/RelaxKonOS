@@ -1,5 +1,9 @@
 # 内置应用无状态化实施记录
 
+## P2-01 · 收藏端点与 SDK
+
+Windows Debug GitWorkspace.Tests 103 项工作区检查及账号和身份测试通过。直接调用端点处理程序，验证只保存复核后的顶层路径、拒绝以收藏 ID 再次收藏、删除条件与过期登录。WindowPreviews --git-capability-only 通过，使用模拟 HTTP 传输验证 SDK 路由、读写授权、断连与取消。尚未运行真实 HTTP 联调，正式应用仍待切换到工作树引用。
+
 ## P2-01 · 凭据端口与模块加载
 
 拆出 HostGitCredentialStore，保留凭据键、保护目的、事务和写入串行化。Git 执行模块按需解析两个存储端口，直接打开夹具在解析任一存储工厂时立即抛错。Windows Debug GitWorkspace.Tests 99 项工作区测试及账号与身份测试通过。ServerModules.Tests --module-residency-checks 退出 0，独立模块真实工作树探测未创建元数据上下文，100 次代次重建可读回受保护账号和登记并执行状态查询。未进行设备端模块更新。

@@ -10,6 +10,15 @@ internal sealed class ServerGitCapability(AppId appId, IAppPermissionManager per
 {
     private IServerGit Client => client ?? throw new InvalidOperationException("The Git client is unavailable.");
 
+    public Task<IReadOnlyList<GitFavoriteDto>> ListFavoritesAsync(CancellationToken cancellationToken) =>
+        ReadAsync(token => Client.ListFavoritesAsync(token), cancellationToken);
+
+    public Task<GitFavoriteDto> AddFavoriteAsync(AddGitFavoriteRequest request, CancellationToken cancellationToken) =>
+        ManageAsync(token => Client.AddFavoriteAsync(request, token), cancellationToken);
+
+    public Task RemoveFavoriteAsync(string favoriteId, string revision, CancellationToken cancellationToken) =>
+        ManageAsync(async token => { await Client.RemoveFavoriteAsync(favoriteId, revision, token); return true; }, cancellationToken);
+
     public Task<IReadOnlyList<GitGraphCommitDto>> GetGraphAsync(string id, string? reference, CancellationToken cancellationToken) =>
         ReadAsync(token => Client.GetGraphAsync(id, reference, token), cancellationToken);
 

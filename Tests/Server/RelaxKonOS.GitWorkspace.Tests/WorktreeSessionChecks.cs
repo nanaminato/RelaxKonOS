@@ -1,4 +1,9 @@
 using System.Reflection;
+using Microsoft.AspNetCore.Http.HttpResults;
+using Microsoft.EntityFrameworkCore;
+using RelaxKonOS.Protocol.Git;
+using RelaxKonOS.Server.Endpoints;
+using RelaxKonOS.Server.Storage.Sqlite;
 using System.Security.Claims;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.DataProtection;
@@ -61,6 +66,21 @@ internal static class WorktreeSessionChecks
             "Live login resolves subdirectory and linked worktree with a throwing registration store");
         check(await resolver.ResolveForOperationAsync(principal, main!.Reference, default) == main,
             "A new Git observation revalidates the reference without storage");
+        var preferencePath = Path.Combine(Path.GetDirectoryName(root)!, "session-favorites.sqlite");
+        var factory = new Factory(new DbContextOptionsBuilder<RelaxKonOsDbContext>()
+            .UseSqlite($"Data Source={preferencePath};Pooling=False").Options);
+        await using (var db = factory.CreateDbContext()) GitFavoriteStore.EnsureSchema(db);
+        var store = new GitFavoriteStore(factory);
+        var saved = await GitFavoriteEndpoints.AddAsync(new(main.Reference, "main"), principal, resolver, auth, store, default);
+        var favorite = ((Ok<GitFavoriteDto>)saved).Value!;
+        check(favorite.PathHint == root && (await GitFavoriteEndpoints.ListAsync(principal, auth, store, default))
+            is Ok<IReadOnlyList<GitFavoriteDto>> { Value.Count: 1 }, "Favorite endpoint stores the verified root, not the selected subdirectory");
+        check(await GitFavoriteEndpoints.AddAsync(new(favorite.FavoriteId, "invalid"), principal, resolver, auth, store, default)
+            is NotFound, "Favorite IDs cannot issue another favorite as a worktree reference");
+        Task<IResult> Remove(string? revision) => GitFavoriteEndpoints.RemoveAsync(favorite.FavoriteId, revision, principal, auth, store, default);
+        check(await Remove(null) is StatusCodeHttpResult { StatusCode: 428 } && await Remove("invalid") is BadRequest
+            && await Remove(Guid.NewGuid().ToString("N")) is Conflict && await Remove(favorite.Revision) is NoContent,
+            "Favorite deletion requires a matching revision, failed checks preserve the entry");
         await FavoriteChecks.RunAsync(main, other!, check);
         check((await resolver.ResolveAsync(principal, sub, default)).Tree?.Target == main.Target
             && await resolver.ResolveForOperationAsync(principal, main.Reference, default) == main,
@@ -83,6 +103,10 @@ internal static class WorktreeSessionChecks
         check(await resolver.ResolveForOperationAsync(principal, other!.Reference, default) == null,
             "Restoring an old directory does not revive a rejected reference");
         validity.ExpireSession(principal);
+        check(await GitFavoriteEndpoints.ListAsync(principal, auth, store, default) is ForbidHttpResult
+            && await Remove(favorite.Revision) is ForbidHttpResult
+            && await GitFavoriteEndpoints.AddAsync(new(main.Reference, "invalid"), principal, resolver, auth, store, default)
+                is ForbidHttpResult, "Expired login cannot list or change favorites");
         check(await resolver.ResolveForOperationAsync(principal, main.Reference, default) == null
             && (await resolver.ResolveAsync(principal, sub, default)).Tree == null,
             "Expired login can neither reuse nor mint a reference");

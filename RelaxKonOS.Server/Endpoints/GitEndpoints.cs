@@ -18,6 +18,7 @@ public static class GitEndpoints
         var group = app.MapGroup($"/{RelaxKonOS.Protocol.Common.RelaxKonOsEndpoints.ApiVersionPrefix}/git").RequireAuthorization().WithTags("Git");
 
         app.MapGitWorkspaceEndpoints();
+        app.MapGitFavorites();
 
         // ── Host Git engine probe & install (host-level, user-agnostic) ──
         group.MapGet("/engine/status", (IGitRepositoryService service, CancellationToken ct) =>

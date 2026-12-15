@@ -5,6 +5,9 @@ namespace RelaxKonOS.AppSDK;
 /// <summary>Typed contract for the server's Git repository service.</summary>
 public interface IServerGit
 {
+    Task<IReadOnlyList<GitFavoriteDto>> ListFavoritesAsync(CancellationToken cancellationToken = default);
+    Task<GitFavoriteDto> AddFavoriteAsync(AddGitFavoriteRequest request, CancellationToken cancellationToken = default);
+    Task RemoveFavoriteAsync(string favoriteId, string revision, CancellationToken cancellationToken = default);
     Task<IReadOnlyList<GitGraphCommitDto>> GetGraphAsync(string id, string? reference = null, CancellationToken cancellationToken = default);
     Task<IReadOnlyList<GitConsoleEntryDto>> GetConsoleAsync(string id, long after = 0, CancellationToken cancellationToken = default);
     Task<IReadOnlyList<GitTagDto>> ListTagsAsync(string id, CancellationToken cancellationToken = default);
