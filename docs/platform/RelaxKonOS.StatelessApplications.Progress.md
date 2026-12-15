@@ -1,5 +1,11 @@
 # 内置应用无状态化实施记录
 
+## P3-01 · Compose 渲染前输入检查
+
+[输入检查](../../RelaxKonOS.Server/Docker/ComposeInputInspection.cs) 直接使用仓库已锁定的 YamlDotNet。逐文件限定 UTF-8、文档数、嵌套和事件数，拒绝别名、自定义标签和未核验拓扑。只接收显式变量文件的简单赋值，缺变量、重复变量、环境透传、额外文件依赖、构建上下文和绑定挂载均阻断。检查结果仅含修订与问题码，不代替 Compose 合并和渲染。
+
+Windows Debug，--docker-observation-only 内一组允许和 18 组拒绝输入通过，--docker-resources-only、--observations-only 和 --nginx-native-only 通过。未调用实际 CLI。
+
 ## P3-01 · 显式选择 Compose 输入
 
 [选源原型](../../RelaxKonOS.Server/Docker/DockerComposeSources.cs) 只读取显式选择的目录、有序定义文件和环境文件。选择及复核均重读项目成员和项目修订，按相同授权范围核对文件身份、祖先及字节。引用使用进程内保护，五分钟到期，不含文件内容。选源成功只说明本轮输入可读取，不证明变量完整、可以渲染或已批准部署。

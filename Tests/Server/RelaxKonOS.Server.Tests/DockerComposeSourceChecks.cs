@@ -6,6 +6,7 @@ internal static class DockerComposeSourceChecks
 {
     internal static async Task RunAsync(DockerReadGrant grant, DockerEngineObservation observer, ComposeSourceTarget target)
     {
+        ComposeInputInspectionChecks.Run();
         var directory = Directory.CreateTempSubdirectory("compose-source-");
         try
         {
