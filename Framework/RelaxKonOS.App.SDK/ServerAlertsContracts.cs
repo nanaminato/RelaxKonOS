@@ -16,4 +16,5 @@ public sealed record ServerAlertsResult(AppCapabilityResult Status, ServerAlerts
 public sealed record ServerAlertsSnapshot(int OpenCount, int AcknowledgedCount, int CriticalCount,
     IReadOnlyList<ServerAlert> Alerts);
 
-public sealed record ServerAlert(string Severity, string Type, string ProblemCode, string Status, int OccurrenceCount);
+public sealed record ServerAlert(Guid AlertId, string Severity, string Type, string ProblemCode, string Status,
+    int OccurrenceCount, DateTimeOffset LastOccurredAt);

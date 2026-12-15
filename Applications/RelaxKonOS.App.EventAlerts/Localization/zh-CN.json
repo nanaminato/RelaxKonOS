@@ -9,6 +9,7 @@
   "clear": "清除筛选",
   "no_match": "没有匹配的告警。",
   "empty": "暂无告警。",
+  "lastOccurrence": "最近发生：{0}",
   "occurrences": "{0} 次",
   "loading": "正在读取告警…",
   "alert.deployment.operation_failed": "应用部署失败",

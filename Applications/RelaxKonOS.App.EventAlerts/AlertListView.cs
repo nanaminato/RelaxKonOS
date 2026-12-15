@@ -49,6 +49,13 @@ internal sealed class AlertListView : DockPanel
         Filter.TextChanged += (_, _) => UpdateRows();
         AddHandler(KeyDownEvent, (_, e) =>
         {
+            if (e.Key == Key.F5 && e.KeyModifiers == KeyModifiers.None)
+            {
+                e.Handled = true;
+                if (!_busy && RefreshButton.IsEnabled && _result?.Status != AppCapabilityResult.PermissionDenied)
+                    RefreshButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                return;
+            }
             if (!Filter.IsVisible) return;
             if (e.Key == Key.F && e.KeyModifiers is KeyModifiers.Control or KeyModifiers.Meta)
             {
@@ -96,8 +103,7 @@ internal sealed class AlertListView : DockPanel
             snapshot.OpenCount, snapshot.AcknowledgedCount, snapshot.CriticalCount);
         Filter.IsVisible = snapshot?.Alerts.Count > 0;
         if (result?.Status == AppCapabilityResult.PermissionDenied) Filter.Text = "";
-        Rows.ItemTemplate = new FuncDataTemplate<ServerAlert>((alert, _) => alert is null ? null : CreateRow(alert));
-        UpdateRows();
+        UpdateRows(relabel: true);
     }
 
     private string Label(string value) => _strings.GetValueOrDefault("alert." + value.ToLowerInvariant(), value);
@@ -111,22 +117,40 @@ internal sealed class AlertListView : DockPanel
         var metadata = $"{Label(alert.Severity)} · {Label(alert.Status)}";
         if (alert.OccurrenceCount > 1) metadata += " · " + string.Format(_strings["occurrences"], alert.OccurrenceCount);
         row.Children.Add(new TextBlock { Text = metadata, TextWrapping = TextWrapping.Wrap, FontSize = 12 });
+        var last = alert.LastOccurredAt.UtcDateTime.ToString("yyyy-MM-dd HH:mm:ss 'UTC'", System.Globalization.CultureInfo.InvariantCulture);
+        row.Children.Add(new TextBlock
+        {
+            Text = string.Format(_strings["lastOccurrence"], last), TextWrapping = TextWrapping.Wrap, FontSize = 12
+        });
         if (!string.IsNullOrWhiteSpace(alert.ProblemCode) && alert.ProblemCode != title.Text)
             row.Children.Add(new SelectableTextBlock { Text = alert.ProblemCode, TextWrapping = TextWrapping.Wrap, FontSize = 12 });
         return row;
     }
 
-    private void UpdateRows()
+    private void UpdateRows(bool relabel = false)
     {
         var query = Filter.Text?.Trim() ?? "";
         Clear.IsVisible = Filter.IsVisible && !string.IsNullOrEmpty(Filter.Text);
-        var selected = Rows.SelectedItem;
-        Rows.ItemsSource = Snapshot?.Alerts.Where(alert => query.Length == 0 ||
+        var restoreFocus = Rows.IsKeyboardFocusWithin;
+        var selected = (Rows.SelectedItem as ServerAlert)?.AlertId;
+        if (relabel)
+            Rows.ItemTemplate = new FuncDataTemplate<ServerAlert>((alert, _) => alert is null ? null : CreateRow(alert));
+        var matches = Snapshot?.Alerts.Where(alert => query.Length == 0 ||
             new[] { alert.Type, alert.Severity, alert.Status, alert.ProblemCode, Label(alert.Type), Label(alert.Status), Label(alert.Severity) }
                 .Any(text => text.Contains(query, StringComparison.CurrentCultureIgnoreCase))).ToArray();
-        if (selected != null && Rows.Items.Contains(selected)) Rows.SelectedItem = selected;
+        Rows.ItemsSource = matches;
+        Rows.SelectedItem = matches?.FirstOrDefault(alert => alert.AlertId == selected);
         Rows.IsVisible = Rows.ItemCount > 0;
         UpdateStatus();
+        if (!restoreFocus) return;
+        if (Rows.SelectedIndex >= 0)
+        {
+            Rows.ScrollIntoView(Rows.SelectedIndex);
+            Rows.UpdateLayout();
+            Rows.ContainerFromIndex(Rows.SelectedIndex)?.Focus(NavigationMethod.Directional);
+        }
+        else if (Filter.IsVisible) Filter.Focus(NavigationMethod.Directional);
+        else RefreshButton.Focus(NavigationMethod.Directional);
     }
 
     private void UpdateStatus()

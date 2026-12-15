@@ -37,7 +37,9 @@ internal static class EventAlertsCapabilityChecks
         permission.Granted = true;
         var result = await capability.ReadAsync();
         Check(result is { Status: AppCapabilityResult.Succeeded, Snapshot: { OpenCount: 1, CriticalCount: 1,
-            Alerts: [{ Severity: "Critical", Type: "docker", ProblemCode: "docker-unavailable", Status: "Open", OccurrenceCount: 2 }] } }
+            Alerts: [{ Severity: "Critical", Type: "docker", ProblemCode: "docker-unavailable", Status: "Open", OccurrenceCount: 2,
+                AlertId: var id, LastOccurredAt: var occurred }] } }
+            && id == transport.AlertId && occurred == transport.LastOccurredAt
             && transport.Routes.SequenceEqual([EventAlertApiRoutes.Summary, EventAlertApiRoutes.Alerts]),
             "The SDK must expose the authenticated summary and first alert page.");
 
@@ -105,6 +107,8 @@ internal static class EventAlertsCapabilityChecks
 
     private sealed class AlertTransport : HttpMessageHandler
     {
+        public Guid AlertId { get; } = Guid.NewGuid();
+        public DateTimeOffset LastOccurredAt { get; } = DateTimeOffset.UtcNow.AddMinutes(-3);
         public List<string> Routes { get; } = [];
         public Action<string>? BeforeResponse { get; set; }
 
@@ -125,7 +129,7 @@ internal static class EventAlertsCapabilityChecks
                 EventAlertApiRoutes.Summary => JsonContent.Create(new EventAlertSummaryDto(1, 0, 1, EventAlertSeverity.Critical, timestamp),
                     options: RelaxKonOsJsonOptions.Default),
                 EventAlertApiRoutes.Alerts => JsonContent.Create(new EventAlertPageDto<OperationalAlertDto>(
-                    [new(Guid.NewGuid(), "docker", EventAlertSeverity.Critical, OperationalAlertStatus.Open, timestamp, timestamp,
+                    [new(AlertId, "docker", EventAlertSeverity.Critical, OperationalAlertStatus.Open, timestamp.AddHours(-1), LastOccurredAt,
                         2, Guid.NewGuid(), "docker-unavailable", null, null, null, new(RemediationTargetKind.None))], null),
                     options: RelaxKonOsJsonOptions.Default),
                 _ => throw new NotSupportedException(uri.AbsolutePath),

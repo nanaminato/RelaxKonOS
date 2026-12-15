@@ -532,8 +532,8 @@ public sealed class ExternalAppContextFactory
                     return new ServerAlertsResult(AppCapabilityResult.PermissionDenied);
                 return new ServerAlertsResult(AppCapabilityResult.Succeeded,
                     new ServerAlertsSnapshot(summary.OpenCount, summary.AcknowledgedCount, summary.UnacknowledgedCriticalCount,
-                        page.Items.Select(alert => new ServerAlert(alert.Severity.ToString(), alert.Type, alert.ProblemCode,
-                            alert.Status.ToString(), alert.OccurrenceCount)).ToArray()));
+                        page.Items.Select(alert => new ServerAlert(alert.AlertId, alert.Severity.ToString(), alert.Type, alert.ProblemCode,
+                            alert.Status.ToString(), alert.OccurrenceCount, alert.LastOccurredAt)).ToArray()));
             }
             catch (Exception error) when (!cancellationToken.IsCancellationRequested
                 && error is HttpRequestException or InvalidOperationException or System.Text.Json.JsonException or OperationCanceledException)

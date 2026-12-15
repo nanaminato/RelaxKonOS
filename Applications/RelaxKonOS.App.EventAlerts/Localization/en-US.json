@@ -9,6 +9,7 @@
   "clear": "Clear filter",
   "no_match": "No matching alerts.",
   "empty": "No alerts.",
+  "lastOccurrence": "Last seen: {0}",
   "occurrences": "{0} occurrences",
   "loading": "Loading alerts…",
   "alert.deployment.operation_failed": "Application deployment failed",

@@ -12,11 +12,20 @@ internal static class AlertListChecks
     public static void Run(Window host, string output)
     {
         var view = new AlertListView();
+        var refreshes = 0;
+        view.RefreshButton.Click += (_, _) => refreshes++;
+        void Refresh()
+        {
+            host.KeyPress(Key.F5, RawInputModifiers.None, PhysicalKey.F5, null);
+            host.KeyRelease(Key.F5, RawInputModifiers.None, PhysicalKey.F5, null);
+            Pump();
+        }
+        var last = new DateTimeOffset(2026, 12, 1, 2, 3, 4, TimeSpan.FromHours(8));
         var entries = new ServerAlert[]
         {
-            new("Critical", "deployment.operation_failed", "deployment.build_failed", "Open", 4),
-            new("Warning", "certificate.expiring_soon", "certificate." + new string('m', 70), "Acknowledged", 1),
-            new("Error", "custom.provider", "custom.code", "Resolved", 2),
+            new(Guid.NewGuid(), "Critical", "deployment.operation_failed", "deployment.build_failed", "Open", 4, last),
+            new(Guid.NewGuid(), "Warning", "certificate.expiring_soon", "certificate." + new string('m', 70), "Acknowledged", 1, last),
+            new(Guid.NewGuid(), "Error", "custom.provider", "custom.code", "Resolved", 2, last),
         };
         var result = new ServerAlertsResult(AppCapabilityResult.Succeeded, new ServerAlertsSnapshot(1, 1, 1, entries));
         host.Content = view;
@@ -58,6 +67,22 @@ internal static class AlertListChecks
             view.Display(result, strings);
             Pump();
             if (view.Rows.SelectedItem != entries[0]) throw new Exception("Refresh lost selection.");
+            refreshes = 0;
+            Refresh();
+            if (refreshes != 1 || !view.Rows.IsKeyboardFocusWithin) throw new Exception("F5 lost alert focus.");
+            var updated = entries[0] with { OccurrenceCount = 5, Status = "Acknowledged", LastOccurredAt = last.AddMinutes(1) };
+            var twin = updated with { AlertId = Guid.NewGuid() };
+            view.Display(new ServerAlertsResult(AppCapabilityResult.Succeeded, new ServerAlertsSnapshot(0, 2, 1, [twin, updated])), strings);
+            Pump();
+            if (view.Rows.SelectedIndex != 1 || view.Rows.ContainerFromIndex(1)?.IsFocused != true ||
+                !view.Rows.GetVisualDescendants().OfType<TextBlock>().Any(t =>
+                    t.Text == string.Format(strings["lastOccurrence"], "2026-11-30 18:04:04 UTC")))
+                throw new Exception($"Lost updated alert, focus or UTC time in {locale}.");
+            view.Display(new ServerAlertsResult(AppCapabilityResult.Succeeded, new ServerAlertsSnapshot(0, 1, 1, [twin])), strings);
+            Pump();
+            if (view.Rows.SelectedIndex != -1 || !view.Filter.IsFocused)
+                throw new Exception("A different alert with identical labels inherited the selection.");
+            view.Display(result, strings);
             view.Filter.Text = "absent";
             Pump();
             if (view.Status.Text != strings["no_match"] || !view.Clear.IsEffectivelyVisible) throw new Exception("Missing filter recovery.");
@@ -67,6 +92,8 @@ internal static class AlertListChecks
             Pump();
             if (!view.Filter.IsFocused || view.Rows.ItemCount != 3) throw new Exception("Escape must clear the query.");
             view.SetBusy(true);
+            Refresh();
+            if (refreshes != 1) throw new Exception("F5 repeated a pending refresh.");
             if (view.Status.Text != strings["loading"]) throw new Exception("Missing loading feedback.");
             view.SetBusy(false);
             view.Display(new ServerAlertsResult(AppCapabilityResult.Succeeded, new ServerAlertsSnapshot(0, 0, 0, [])), strings);
@@ -80,6 +107,9 @@ internal static class AlertListChecks
             Pump();
             if (!string.IsNullOrEmpty(view.Filter.Text) || view.Rows.ItemCount != 0 || view.Status.Text != strings["denied"] || !Equals(view.RefreshButton.Content, strings["grant"]))
                 throw new Exception("Permission loss must remove stale alerts.");
+            view.RefreshButton.Focus();
+            Refresh();
+            if (refreshes != 1) throw new Exception("F5 requested permission.");
             Console.WriteLine($"PASS: {locale} alert list reflow, filtering, keyboard and permission loss.");
         }
     }

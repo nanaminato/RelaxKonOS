@@ -34,7 +34,7 @@
 
 桌面应用还提供独立授权的「日志与故障时间线」。时间线临时查询各领域的日志和操作回执，详情见 [APP-019 统一日志与故障时间线](../application-ideas/proposals/LogsTimeline.md)。告警账本和处理权限继续沿用本文契约。
 
-桌面应用 `relaxkonos.event-alerts` 显示本地化摘要、告警列表和刷新入口。后文详情、处理、深链、通知和可靠采集描述的是设计契约，不能由现有读取界面推定为已交付。Android 的客户端行为维护在 Android-owned 文档中。
+桌面应用 `relaxkonos.event-alerts` 显示本地化摘要、告警列表和刷新入口。只读 SDK 的 `ServerAlert` 包含 `AlertId` 和 `LastOccurredAt`。列表显示最近发生时间（UTC），按 F5 刷新时按告警 ID 恢复选择，未获授权时需主动点击请求访问；同名告警不继承已消失条目的选择。后文详情、处理、深链、通知和可靠采集描述的是设计契约，不能由现有读取界面推定为已交付。Android 的客户端行为维护在 Android-owned 文档中。
 
 ## 4. 非目标
 
