@@ -2,7 +2,7 @@
   "id": "relaxkonos.database",
   "displayName": "Database engines",
   "description": "Manage PostgreSQL and MySQL on the connected server",
-  "version": "0.3.1",
+  "version": "0.3.2",
   "permissionModelVersion": 2,
   "entryAssembly": "lib/net10.0/RelaxKonOS.App.Databases.dll",
   "entryType": "RelaxKonOS.App.Databases.DatabasePackageApp",

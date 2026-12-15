@@ -8,7 +8,7 @@ public sealed partial class PostgreSqlMaintenanceViewModel(IServerPostgreSql cli
 {
     public InstallationTaskViewModel Installation=>installation;
     public InstallationTaskViewModel? ScheduleInstallation {get;set;}
-    public Func<PostgreSqlBackupScheduleRequest,Task<bool>>? ConfirmScheduleAsync {get;set;}
+    public Func<PostgreSqlMaintenanceCommand, Task<bool>>? ConfirmScheduleAsync {get;set;}
     private PostgreSqlInstallationRequest? _policyPending;
     [ObservableProperty] private bool _scheduleEnabled;
     [ObservableProperty] private int _intervalHours=24;
@@ -112,8 +112,14 @@ public sealed partial class PostgreSqlMaintenanceViewModel(IServerPostgreSql cli
         var policy=new PostgreSqlBackupScheduleRequest(ScheduleEnabled,IntervalHours,KeepLast,AllowDowntime);
         if(IntervalHours is <1 or >168||KeepLast is <1 or >6){Notice=DatabaseStatus.Key("database.backup_schedule_invalid");return;}
         var before=Snapshot!;Busy=true;
-        try{if(ConfirmScheduleAsync is null||!await ConfirmScheduleAsync(policy)||_invalid)return;
-            _policyPending=new PostgreSqlInstallationRequest(true,Maintenance:new PostgreSqlMaintenanceCommand(PostgreSqlMaintenanceAction.ConfigureBackupSchedule,before.InstanceId!.Value,before.Revision,Schedule:policy));await SendPolicy();}
+        try
+        {
+            var command = new PostgreSqlMaintenanceCommand(PostgreSqlMaintenanceAction.ConfigureBackupSchedule,
+                before.InstanceId!.Value, before.Revision, Schedule: policy);
+            if (ConfirmScheduleAsync is null || !await ConfirmScheduleAsync(command) || _invalid) return;
+            _policyPending = new PostgreSqlInstallationRequest(true, Maintenance: command);
+            await SendPolicy();
+        }
         finally{Busy=false;}
     }
     [RelayCommand] private async Task RecoverScheduleAsync()

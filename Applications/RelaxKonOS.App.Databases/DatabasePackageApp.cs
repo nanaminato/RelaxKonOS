@@ -10,7 +10,7 @@ namespace RelaxKonOS.App.Databases;
 
 public sealed class DatabasePackageApp : IExternalRemoteApplication
 {
-    public ApplicationManifest Manifest { get; } = new(new AppId("relaxkonos.database"), "Database engines", "0.3.1", "▤", "Database engine management",
+    public ApplicationManifest Manifest { get; } = new(new AppId("relaxkonos.database"), "Database engines", "0.3.2", "▤", "Database engine management",
         [AppPermissions.ServerComponentsRead, AppPermissions.ServerDatabasesRead, AppPermissions.ServerDatabasesManage, AppPermissions.ServerCertificatesRead],
         ServerRequirements: new ApplicationServerRequirements(Capabilities: [ServerCapabilities.Database]),
         IconPath: "avares://RelaxKonOS.App.Databases/Assets/database.png", InstancePolicy: ApplicationInstancePolicy.SingleWindow);
@@ -140,8 +140,9 @@ public sealed class DatabasePackageApp : IExternalRemoteApplication
             InstallationServiceId.PostgreSqlBackupAutomation,false,model.RefreshAsync,
             () => AuthorizeInstallationAsync(InstallationServiceId.PostgreSqlBackupAutomation),"backup-policy-installation");
         model.MaintenanceManager.ScheduleInstallation=backupPolicyTask;
-        model.MaintenanceManager.ConfirmScheduleAsync=policy=>Confirm("database.backup_schedule_confirm",
-            Text(policy.Enabled?"database.backup_schedule_enabled":"database.backup_schedule_disabled")+" · "+policy.IntervalHours+" h · "+policy.KeepLast+" · "+Text(policy.AllowDowntime?"database.backup_schedule_downtime":"database.backup_schedule_stopped_only"));
+        model.MaintenanceManager.ConfirmScheduleAsync = async command =>
+            await window.ShowDialogAsync<bool>(Text("database.backup_schedule_title"),
+                dialog => new DatabaseConfirmDialog(language, command, value => dialog.Close(value)), new Size(540, 340)) == true;
         backupPolicyTask.PropertyChanged+=(_,_)=>{model.MaintenanceManager.Notify();model.NotifyState();model.AccountManager.Notify();model.RemoteManager.Notify();};
         _=backupPolicyTask.RestoreAsync();
         _=maintenanceTask.RestoreAsync();

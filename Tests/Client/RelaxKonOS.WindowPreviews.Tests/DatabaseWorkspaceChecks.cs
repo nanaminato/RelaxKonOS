@@ -120,6 +120,32 @@ internal static class DatabaseWorkspaceChecks
                     if (results.Count != 1 || results[0] != (key != "database.delete_instance_confirm"))
                         throw new Exception("Incorrect or repeated confirmation result.");
                 }
+                foreach (var (enabled, downtime) in new[] { (true, false), (true, true), (false, true) })
+                {
+                    var command = new PostgreSqlMaintenanceCommand(PostgreSqlMaintenanceAction.ConfigureBackupSchedule,
+                        Guid.Parse(instance), 1, Schedule: new(enabled, 168, 6, downtime));
+                    var policy = new DatabaseConfirmDialog(language, command, _ => throw new Exception("Unexpected save."));
+                    host.Content = policy;
+                    Dispatcher.UIThread.RunJobs();
+                    host.UpdateLayout();
+                    string Label(string suffix) => DatabaseLocalization.Resolve(language, "database.backup_schedule_" + suffix, "missing");
+                    var summary = policy.FindControl<TextBlock>("Message")!.Text!;
+                    var save = policy.FindControl<Button>("ConfirmButton")!;
+                    var viewport = policy.FindControl<ScrollViewer>("MessageScroll")!;
+                    if (policy.FindControl<TextBlock>("InstanceValue")!.Text != instance ||
+                        !policy.FindControl<Button>("CancelButton")!.IsFocused ||
+                        !Equals(save.Content, Label(enabled ? "save" : "disabled")) ||
+                        save.TranslatePoint(default, host) is not { } origin || origin.X < 0 || origin.Y < 0 ||
+                        origin.X + save.Bounds.Width > host.ClientSize.Width + 1 ||
+                        origin.Y + save.Bounds.Height > host.ClientSize.Height + 1 ||
+                        viewport.Extent.Width > viewport.Viewport.Width + 1 ||
+                        summary.Contains(Label("interrupt")) != (enabled && downtime) ||
+                        summary.Contains(Label("stopped_only")) != (enabled && !downtime) ||
+                        (enabled ? !summary.Contains(Label("interval") + " · 168") ||
+                            !summary.Contains(Label("keep") + " · 6") || !summary.Contains(Label("confirm"))
+                            : summary != Label("stop_confirm")))
+                        throw new Exception($"Backup confirmation mismatch {culture} {mode} {summary}");
+                }
                 foreach (var key in new[] { "database.migration_confirm", "database.backup_delete_confirm" })
                 {
                     var incomplete = new DatabaseConfirmDialog(language, key, instance,
@@ -375,11 +401,17 @@ internal static class DatabaseWorkspaceChecks
         Check(maintenanceModel.CanConfigureSchedule&&!maintenanceModel.AllowDowntime,"policy defaults to no recurring downtime");
         maintenanceModel.SaveScheduleCommand.ExecuteAsync(null).GetAwaiter().GetResult();
         Check(policyHandler.Bodies.Count==0,"cancelled ongoing grant is not submitted");
-        maintenanceModel.ConfirmScheduleAsync=_=>Task.FromResult(true);maintenanceModel.KeepLast=0;
+        PostgreSqlMaintenanceCommand? reviewed = null;
+        maintenanceModel.ConfirmScheduleAsync = command => { reviewed = command; return Task.FromResult(true); };
+        maintenanceModel.KeepLast = 0;
         maintenanceModel.SaveScheduleCommand.ExecuteAsync(null).GetAwaiter().GetResult();
-        Check(policyHandler.Bodies.Count==0,"invalid retention rejected before submission");
+        Check(reviewed == null && policyHandler.Bodies.Count == 0, "invalid retention rejected before confirmation");
         maintenanceModel.KeepLast=2;maintenanceModel.AllowDowntime=true;
         maintenanceModel.SaveScheduleCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+        Check(reviewed is { Action: PostgreSqlMaintenanceAction.ConfigureBackupSchedule,
+                Schedule: { Enabled: true, IntervalHours: 24, KeepLast: 2, AllowDowntime: true } } &&
+            reviewed.InstanceId == maintenanceModel.Snapshot!.InstanceId && reviewed.ExpectedRevision == maintenanceModel.Snapshot.Revision,
+            "backup confirmation receives the selected instance, revision and downtime policy");
         Check(maintenanceModel.CanResumeSchedule&&!maintenanceModel.CanBackup&&!maintenanceModel.CanConfigureSchedule,"lost policy response blocks conflicting work");
         maintenanceModel.KeepLast=6;maintenanceModel.AllowDowntime=false;
         maintenanceModel.ResumeScheduleCommand.ExecuteAsync(null).GetAwaiter().GetResult();
