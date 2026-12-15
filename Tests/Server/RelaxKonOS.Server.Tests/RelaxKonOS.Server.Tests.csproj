@@ -15,6 +15,7 @@
     <ProjectReference Include="../../../ServerModules/RelaxKonOS.ServerModule.Tailscale/RelaxKonOS.ServerModule.Tailscale.csproj" />
     <ProjectReference Include="../../../RelaxKonOS.Guardian.Agent/RelaxKonOS.Guardian.Agent.csproj" />
     <ProjectReference Include="../../../Client/RelaxKonOS.Client/RelaxKonOS.Client.csproj" Aliases="desktopclient" />
+    <Compile Include="../../../RelaxKonOS.PrivilegedHelper/WindowsFirewallObservation.cs" Link="WindowsFirewallObservation.cs" />
     <Compile Include="../../../RelaxKonOS.PrivilegedHelper/WindowsFirewallOperations.cs" Link="WindowsFirewallOperations.cs" />
     <Compile Include="../../../RelaxKonOS.PrivilegedHelper/WindowsManagedRuntimePolicy.cs" Link="WindowsManagedRuntimePolicy.cs" />
     <Compile Include="../../../RelaxKonOS.PrivilegedHelper/WindowsNginxStaticSiteAccess.cs" Link="WindowsNginxStaticSiteAccess.cs" />

@@ -26,6 +26,13 @@ internal static class WindowsFirewallOperations
             try { held = mutex.WaitOne(TimeSpan.FromSeconds(15)); }
             catch (AbandonedMutexException) { held = true; }
             if (!held) return Failure(PrivilegedProblemCode.TimedOut);
+            if (request.Operation == PrivilegedOperationKind.FirewallObserveWindowsRules)
+            {
+                var bytes = JsonSerializer.SerializeToUtf8Bytes(WindowsFirewallObservation.Read());
+                return bytes.Length <= 8 * 1024 * 1024
+                    ? new(true, OutputBase64: Convert.ToBase64String(bytes))
+                    : Failure(PrivilegedProblemCode.InternalError);
+            }
             policyObject = Activator.CreateInstance(Type.GetTypeFromProgID("HNetCfg.FwPolicy2", true)!);
             return Apply(policyObject!, request, () => Activator.CreateInstance(Type.GetTypeFromProgID("HNetCfg.FWRule", true)!)!);
         }
@@ -91,7 +98,8 @@ internal static class WindowsFirewallOperations
         var clean = new PrivilegedOperationRequest(r.Operation, OperationId: r.OperationId, Correlation: r.Correlation, Version: r.Version);
         clean = r.Operation switch
         {
-            PrivilegedOperationKind.FirewallWindowsStatus or PrivilegedOperationKind.FirewallWindowsRules => clean,
+            PrivilegedOperationKind.FirewallWindowsStatus or PrivilegedOperationKind.FirewallWindowsRules
+                or PrivilegedOperationKind.FirewallObserveWindowsRules => clean,
             PrivilegedOperationKind.FirewallWindowsSetEnabled when r.FirewallEnabled is not null => clean with { FirewallEnabled = r.FirewallEnabled },
             PrivilegedOperationKind.FirewallWindowsSetDefaults when WindowsFirewallValidation.IsPolicy(r.FirewallIncomingPolicy) && WindowsFirewallValidation.IsPolicy(r.FirewallOutgoingPolicy)
                 => clean with { FirewallIncomingPolicy = r.FirewallIncomingPolicy, FirewallOutgoingPolicy = r.FirewallOutgoingPolicy },

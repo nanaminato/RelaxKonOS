@@ -1,5 +1,9 @@
 # 内置应用无状态化实施记录
 
+## P3-02 · Windows 原生规则与过滤条件只读观察
+
+Windows Debug，PrivilegedHelper 和 Server.Tests 构建通过。--windows-firewall-only 直接执行 Helper 同源读取代码，以替身传输送入可回收模块。实际读取 412 条规则、3 个配置文件，应用和服务各关联 412 条。当前身份查询端口、地址、接口、接口类型四张表被拒绝，记录为部分覆盖。一个含控制字符的显示名曾导致整批失败，修正后单项显示名为空，规则保留。模拟同名规则、重复原生 ID、非法响应、混合写参数及拒绝访问均通过。--firewall-read-only、--firewall-boundary-only 的 32 项边界检查及签名包加载通过。未部署 Helper 服务或改动宿主策略，尚缺真实 IPC、受管策略来源及完整过滤范围实证。
+
 ## P3-02 · UFW 物理规则只读观察
 
 P3-01 未通过实机门槛，本项仅做隔离原型。Windows Debug 在可回收执行模块中用模拟 Host 端口验证四次只读请求、双栈与接口、重复及等价 IPv6 表达、停用、缺号、不支持语法、注释脱敏、策略和规则变化及取消。Server.Tests --firewall-read-only 通过。--firewall-boundary-only 通过 32 项现有边界检查及临时签名包加载验证。未访问真实 UFW 或改变防火墙，未开放新路由或写能力。

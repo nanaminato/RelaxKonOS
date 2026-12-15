@@ -316,7 +316,8 @@ public static partial class PrivilegedOperationExecutor
                 : request.ReadCount is not null)
             return Fail(64, PrivilegedProblemCode.InvalidRequest, "invalid file read range");
 
-        if (request.Operation is >= PrivilegedOperationKind.FirewallWindowsStatus and <= PrivilegedOperationKind.FirewallWindowsDeleteRule)
+        if (request.Operation is >= PrivilegedOperationKind.FirewallWindowsStatus and <= PrivilegedOperationKind.FirewallWindowsDeleteRule
+            or PrivilegedOperationKind.FirewallObserveWindowsRules)
             return OperatingSystem.IsWindows() ? WindowsFirewallOperations.Execute(request)
                 : Fail(64, PrivilegedProblemCode.UnsupportedOperation, "Windows firewall is unavailable");
 

@@ -251,6 +251,7 @@ public enum PrivilegedOperationKind
     SmbApplyWindowsPermissions,
     SmbCreateWindowsShare,
     SmbPreviewWindowsCreation,
+    FirewallObserveWindowsRules,
 }
 
 /// <summary>
