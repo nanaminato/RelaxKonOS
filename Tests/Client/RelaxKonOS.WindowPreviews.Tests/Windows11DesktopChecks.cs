@@ -2223,7 +2223,19 @@ internal static class Windows11DesktopChecks
             closeOptions.Items.OfType<MenuItem>().Select(row => row.IsEnabled).SequenceEqual([false, true]),
             "A pending dialog can be resumed but only its sibling can be closed.");
         groupButton.ContextMenu.Close();
-        documents = [documents[0] with { HasOpenDialog = false }];
+        documents = [documents[1], documents[0] with { IsMinimized = false }];
+        groupButton.Focus();
+        Move(Key.Up, PhysicalKey.ArrowUp);
+        Check(groupButton.ContextMenu.Items.OfType<MenuItem>().Any(row => row.IsFocused && Equals(row.Tag, documents[1].Id))
+            && activated == 20 && closedId == 10, "An inactive group initially focuses the dialog owner without invoking it.");
+        groupButton.ContextMenu.Close();
+        documents = [documents[0] with { IsActive = true }, documents[1]];
+        groupButton.Focus();
+        Move(Key.Up, PhysicalKey.ArrowUp);
+        Check(groupButton.ContextMenu.Items.OfType<MenuItem>().Any(row => row.IsFocused && Equals(row.Tag, documents[0].Id))
+            && activated == 20, "An active sibling keeps priority over a waiting window.");
+        groupButton.ContextMenu.Close();
+        documents = [documents[1] with { HasOpenDialog = false }];
         host.MouseDown(groupPoint, MouseButton.Right); host.MouseUp(groupPoint, MouseButton.Right);
         Dispatcher.UIThread.RunJobs();
         directClose = groupButton.ContextMenu.Items.OfType<MenuItem>().Single(item => Equals(item.Header, vm.CloseWindowLabel));

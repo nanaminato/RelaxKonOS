@@ -576,9 +576,7 @@ internal sealed class WindowsTaskbarPreview : IDisposable
         _vm.ShowTaskbarPreview(group);
         if (!ReferenceEquals(_vm.OpenTaskbarGroup, group)) return;
         _panel.UpdateLayout();
-        var selected = group.Windows.FirstOrDefault(window => window.IsActive)
-            ?? group.Windows.FirstOrDefault(window => window.IsOnScreen)
-            ?? group.Windows[0];
+        if (group.PreferredWindow is not { } selected) return;
         _suppressSpace = e.Key == Key.Space;
         _enterHeld = e.Key == Key.Enter;
         FocusCard(selected, _vm.ActivateTaskbarWindowCommand);

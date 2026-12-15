@@ -51,17 +51,17 @@
 
 外壳布局和应用窗口系统风格可以独立设置；切换外壳不修改用户壁纸、应用窗口配色或远端文件。macOS Dock 预留是固定工作区取舍，本次不实现自动隐藏。
 
-## Shell API 1.7
+## Shell API 1.8
 
 内置桌面时钟面板与 Windows 11 快速设置使用 `FullDateText` 展示完整日期，任务栏优先显示 `DateText` 自定义格式。四套桌面共用 `TrayDateLabel`，在日期宽度超出预留空间时改用 `CompactDateText` 显示服务器所在时区的月日，提示和无障碍说明保留自定义日期。外置桌面通过 `ShellDesktopState.HostZoneText` 获取宿主时区显示文本。时区变化会独立更新桌面状态，即使时钟和日期文本未变。Windows 11 示例在快速设置展开时更新此行，收到空字符串时隐藏它。
 
-`TaskbarWindowMenu` 构造函数和 `CreateWindowItems` 都要求提供当前窗口的本地化说明 `activeLabel`，与最小化说明分开传入。窗口切换和关闭菜单按 `IsActive` 标记当前窗口，焦点移动不更改此状态。宿主在加载前拒绝旧版本接口的桌面包。
+`TaskbarWindowMenu` 构造函数和 `CreateWindowItems` 都要求提供当前窗口的本地化说明 `activeLabel` 和待处理说明 `attentionLabel`，与最小化说明分开传入。窗口切换和关闭菜单按 `IsActive` 标记当前窗口，焦点移动不更改此状态。宿主在加载前拒绝旧版本接口的桌面包。
 
-`ShellTaskbarWindow.IsMinimized` 和 `HasOpenDialog` 由宿主按窗口投影。任务栏、Dock 与窗口菜单为待处理窗口显示感叹号和状态提示，Windows 预览显示“等待处理”。对话框所属窗口仍可激活，关闭命令暂不可用。执行关闭前重新检查窗口标识和对话框状态。标题保持原文，定位和关闭继续使用窗口 ID。
+`ShellTaskbarWindow.IsMinimized` 和 `HasOpenDialog` 由宿主按窗口投影。任务栏、Dock 与窗口菜单为待处理窗口显示感叹号和状态提示，Windows 预览显示“等待处理”。分组列表和键盘预览优先定位当前活动窗口，其次是有待处理对话框的窗口，再选可见窗口。仅定位不会切换应用。对话框所属窗口仍可激活，关闭命令暂不可用。执行关闭前重新检查窗口标识和对话框状态。标题保持原文，定位和关闭继续使用窗口 ID。
 
 桌面图标区、任务栏与 Dock 共用 `LauncherInteraction.EnableSteppedWheel`，替换原有的横向滚轮和任务栏滚轮方法。旧包引用的入口已移除，必须用当前 SDK 重新编译。宿主依据清单中的 `shellApiVersion` 检查包是否可用。
 
-`IShellActions.SetDesktopSelection(IReadOnlyList<string>)` 以条目 ID 一次提交完整选择，替换单条选择 API。宿主忽略失效 ID，清空数组表示取消全部选择。不保留旧方法或兼容解析；示例 manifest 同步为 1.7，需要重建外置包。
+`IShellActions.SetDesktopSelection(IReadOnlyList<string>)` 以条目 ID 一次提交完整选择，替换单条选择 API。宿主忽略失效 ID，清空数组表示取消全部选择。不保留旧方法或兼容解析；示例 manifest 同步为 1.8，需要重建外置包。
 
 `ShellDesktopEntry.IsShortcut` 区分角标语义。Windows 11 示例为自身显示集合复制条目，在仅选择变化时更新可观察的 `IsSelected`，避免重建图标和打断双击、焦点及上下文菜单。
 
@@ -96,7 +96,7 @@ dotnet build examples/Windows11DesktopShell -p:UsedAvaloniaProducts=
 
 安装预览读取经过清单校验的 `iconPath` 对应 ZIP 条目，最多读取 2 MiB，按 72 像素宽解码。图片不可用时显示清单字形；未声明字形时显示通用包图标。远端包完成本地暂存后使用同一流程；切换包、跳过或关闭预览时释放图片。
 
-Windows 11 示例包和工厂版本同步为 1.7.3。`--desktop-clipboard-only` 同时覆盖真实开始菜单按钮点击、命令调用前关闭状态、普通／系统模态输入和安装预览图片与回退。`--windows11-only` 覆盖窗口内右键不外溢到桌面菜单、窗口边界截断未处理上下文请求，以及壁纸右键仍正常打开菜单；`--desktop-shell-switch-only` 对三个内置外壳各两轮断言同一条归属（壁纸答、应用窗口不答），因为内置外壳的桌面菜单本来就挂在 `WindowHost` 的兄弟节点 `_backdrop` 上。真实服务复查可设置 `RK_REVIEW_EXTERNAL_PACKAGE` 为待测 `.roapp` 路径后运行 `--desktop-live-review`，它检查安装图标、安装测试包、暂时切换外壳，并确认显示设置的复选框命中及取消后遮罩移除。
+Windows 11 示例包和工厂版本同步为 1.8.0。`--desktop-clipboard-only` 同时覆盖真实开始菜单按钮点击、命令调用前关闭状态、普通／系统模态输入和安装预览图片与回退。`--windows11-only` 覆盖窗口内右键不外溢到桌面菜单、窗口边界截断未处理上下文请求，以及壁纸右键仍正常打开菜单；`--desktop-shell-switch-only` 对三个内置外壳各两轮断言同一条归属（壁纸答、应用窗口不答），因为内置外壳的桌面菜单本来就挂在 `WindowHost` 的兄弟节点 `_backdrop` 上。真实服务复查可设置 `RK_REVIEW_EXTERNAL_PACKAGE` 为待测 `.roapp` 路径后运行 `--desktop-live-review`，它检查安装图标、安装测试包、暂时切换外壳，并确认显示设置的复选框命中及取消后遮罩移除。
 
 ### 选择布局、快捷方式删除与任务栏固定
 

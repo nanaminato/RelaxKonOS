@@ -1355,6 +1355,36 @@ internal static class DesktopShellSwitchChecks
                     Dispatcher.UIThread.RunJobs();
                     if (attention.IsVisible || group.IsActive)
                         throw new InvalidOperationException("Closing the background dialog must clear attention.");
+                    var waiting = windows.Create(new WindowCreateOptions(first.Info.OwnerAppId, "Waiting document", new Border()));
+                    _ = windows.ShowDialogAsync<bool>(waiting, "Confirm changes", _ => new Button());
+                    var pending = windows.Windows.Single(w => w.IsModalDialog);
+                    windows.Focus(second);
+                    Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+                    if (group.Windows.First() == waiting || group.PreferredWindow != waiting)
+                        throw new Exception("The pending document must outrank a visible background sibling.");
+                    groupButton.Focus();
+                    if (next is WindowsLikeDesktopShell)
+                    {
+                        Move(Key.Up, PhysicalKey.ArrowUp);
+                        if (host.FocusManager!.GetFocusedElement() is not Button selectedPreview ||
+                            !ReferenceEquals(selectedPreview.CommandParameter, waiting) ||
+                            !ReferenceEquals(selectedPreview.Command, vm.ActivateTaskbarWindowCommand))
+                            throw new Exception("The preview strip must focus the waiting document's activation button.");
+                    }
+                    else
+                    {
+                        Move(Key.Enter, PhysicalKey.Enter);
+                        if (!menu.Items.OfType<MenuItem>().Any(row => row.IsFocused && Equals(row.Tag, waiting.Info.Id)))
+                            throw new Exception("The dock window list must focus the waiting document.");
+                    }
+                    if (windows.ActiveWindow != second) throw new Exception("Opening the group activated its dialog prematurely.");
+                    Move(Key.Enter, PhysicalKey.Enter);
+                    if (windows.ActiveWindow != pending) throw new Exception("Confirming the waiting document did not resume its dialog.");
+                    windows.Focus(second);
+                    windows.ForceClose(pending);
+                    windows.ForceClose(waiting);
+                    Dispatcher.UIThread.RunJobs();
+                    Console.WriteLine($"PASS {next.Descriptor.Id} background group prioritizes the pending document without activation.");
                     Console.WriteLine($"PASS {next.Descriptor.Id} background dialog attention");
                     Console.WriteLine($"PASS {next.Descriptor.Id} grouped window selection");
                 }

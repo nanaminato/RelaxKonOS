@@ -73,7 +73,7 @@ public partial class DesktopShellViewModel
         {
             if (_settings.ShowTaskbarWindowPreviews)
                 OpenTaskbarGroup = ReferenceEquals(OpenTaskbarGroup, group) ? null : group;
-            else if ((group.Windows.FirstOrDefault(item => item.IsActive) ?? group.Windows.FirstOrDefault()) is { } selectedWindow)
+            else if (group.PreferredWindow is { } selectedWindow)
                 ToggleSingleTaskbarWindow(selectedWindow);
             return;
         }

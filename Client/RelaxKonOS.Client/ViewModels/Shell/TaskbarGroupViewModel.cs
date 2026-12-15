@@ -40,6 +40,10 @@ public sealed partial class TaskbarGroupViewModel : ObservableObject
     public int WindowCount => Windows.Count;
     public bool IsRunning => WindowCount > 0;
     public bool HasMultipleWindows => WindowCount > 1;
+    internal ManagedWindow? PreferredWindow => Windows.FirstOrDefault(window => window.IsActive)
+        ?? Windows.FirstOrDefault(window => window.HasOpenDialog)
+        ?? Windows.FirstOrDefault(window => window.IsOnScreen)
+        ?? Windows.FirstOrDefault();
     private bool _hasActiveDialog;
     public bool IsActive => _hasActiveDialog || Windows.Any(window => window.IsActive);
     [ObservableProperty] private bool _needsAttention;

@@ -79,10 +79,11 @@ public sealed class TaskbarWindowMenu : ContextMenu
                 ?.Focus(NavigationMethod.Tab);
             return true;
         }
-        var active = current.FirstOrDefault(window => window.IsActive)
+        var preferred = current.FirstOrDefault(window => window.IsActive)
+            ?? current.FirstOrDefault(window => window.HasOpenDialog)
             ?? current.FirstOrDefault(window => !window.IsMinimized)
             ?? current[0];
-        var target = Items.OfType<MenuItem>().First(item => Equals(item.Tag, active.Id));
+        var target = Items.OfType<MenuItem>().First(item => Equals(item.Tag, preferred.Id));
         if (target.Focus(NavigationMethod.Tab))
         {
             // Scrolling reveals the menu's scroll buttons, which reduce the available viewport.
