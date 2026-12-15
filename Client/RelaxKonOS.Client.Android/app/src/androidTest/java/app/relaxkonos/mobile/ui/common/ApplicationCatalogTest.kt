@@ -488,6 +488,36 @@ class ApplicationCatalogTest {
     }
 
     @OptIn(ExperimentalTestApi::class)
+    @Test fun activationRevealsAnOffscreenTileBeforeOpeningIt() {
+        lateinit var mode: InputModeManager
+        var launches = 0
+        rule.setContent {
+            mode = LocalInputModeManager.current
+            RelaxKonOSTheme(ColorMode.Light, false) {
+                ApplicationCatalog((1..30).map {
+                    CatalogApplication("$it", "Tool $it", "", DesktopIcons.navFiles) {
+                        check(it == 1)
+                        launches++
+                    }
+                }, Modifier.requiredSize(260.dp, 340.dp))
+            }
+        }
+        rule.runOnIdle { mode.requestInputMode(InputMode.Keyboard) }
+        val first = rule.onNodeWithText("Tool 1")
+        first.performSemanticsAction(SemanticsActions.RequestFocus)
+        for (key in listOf(Key.Enter, Key.Spacebar, Key.NumPadEnter, Key.DirectionCenter)) {
+            rule.onNodeWithText("Tool 30").performScrollTo()
+            first.assertIsFocused().assertIsNotDisplayed().performKeyInput { keyDown(key) }
+            rule.waitForIdle()
+            first.performKeyInput { keyUp(key) }
+            rule.runOnIdle { assertEquals(0, launches) }
+            first.assertIsFocused().assertIsDisplayed()
+        }
+        first.performKeyInput { pressKey(Key.Enter) }
+        rule.runOnIdle { assertEquals(1, launches) }
+    }
+
+    @OptIn(ExperimentalTestApi::class)
     @Test fun largeTextHomeGridPagesOneVisibleRowWithoutLaunching() {
         lateinit var mode: InputModeManager
         rule.setContent {
@@ -507,7 +537,9 @@ class ApplicationCatalogTest {
         rule.runOnIdle { mode.requestInputMode(InputMode.Keyboard) }
         val first = rule.onNodeWithText("App 1")
         first.performSemanticsAction(SemanticsActions.RequestFocus)
-        first.assertIsFocused().performKeyInput { pressKey(Key.PageDown) }
+        rule.onNodeWithText("App 12").performScrollTo()
+        first.assertIsFocused().assertIsNotDisplayed().performKeyInput { pressKey(Key.Enter) }
+        first.assertIsFocused().assertIsDisplayed().performKeyInput { pressKey(Key.PageDown) }
         rule.onNodeWithText("App 3").assertIsFocused().assertIsDisplayed().performKeyInput { pressKey(Key.PageUp) }
         first.assertIsFocused().assertIsDisplayed()
     }

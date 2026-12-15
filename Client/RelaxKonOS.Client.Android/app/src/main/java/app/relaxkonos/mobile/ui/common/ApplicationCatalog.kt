@@ -27,6 +27,11 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.rememberScrollState
 import kotlinx.coroutines.launch
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -277,6 +282,35 @@ internal class CatalogGridFocus {
     var request: ((target: CatalogEntry) -> Unit)? = null
 }
 
+/** Manual scrolling can leave keyboard focus outside the viewport. Reveal before activating. */
+@Composable
+private fun Modifier.keyboardTile(focused: Boolean, columns: Int, row: Int): Modifier {
+    if (!focused) return this
+    val requester = remember { BringIntoViewRequester() }
+    val scope = rememberCoroutineScope()
+    var coordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
+    var revealing by remember { mutableStateOf<Key?>(null) }
+    // A keyed tile keeps focus when it moves, so Compose won't reveal it again.
+    LaunchedEffect(columns, row) { requester.bringIntoView() }
+    return bringIntoViewRequester(requester).onPlaced { coordinates = it }.onPreviewKeyEvent { event ->
+        when (event.key) {
+            Key.Enter, Key.NumPadEnter, Key.Spacebar, Key.DirectionCenter -> Unit
+            else -> return@onPreviewKeyEvent false
+        }
+        if (event.type == KeyEventType.KeyUp) {
+            if (revealing != event.key) return@onPreviewKeyEvent false
+            revealing = null
+            return@onPreviewKeyEvent true
+        }
+        if (event.nativeKeyEvent.repeatCount > 0) return@onPreviewKeyEvent revealing == event.key
+        val tile = coordinates ?: return@onPreviewKeyEvent false
+        if (!tile.isAttached || !tile.boundsInWindow().isEmpty) return@onPreviewKeyEvent false
+        revealing = event.key
+        scope.launch { requester.bringIntoView() }
+        true
+    }
+}
+
 /** Readable icon grid shared by home and search; font scaling reduces the column count. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -362,8 +396,7 @@ internal fun ApplicationTiles(
                     Column(
                         Modifier.weight(1f).fillMaxRowHeight().clip(MaterialTheme.shapes.medium)
                             .onSizeChanged { heights[rowIndex] = it.height }
-                            // A keyed tile keeps focus when it moves, so Compose won't reveal it again.
-                            .revealSelectedRow(focused && inputMode.inputMode == InputMode.Keyboard, "$columns:$rowIndex")
+                            .keyboardTile(focused && inputMode.inputMode == InputMode.Keyboard, columns, rowIndex)
                             .focusRequester(targets[index])
                             .onFocusChanged {
                                 if (focused && !it.isFocused && index == applications.lastIndex) clampedColumn = -1
