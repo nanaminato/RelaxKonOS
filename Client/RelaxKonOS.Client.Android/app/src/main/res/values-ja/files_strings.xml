@@ -90,7 +90,8 @@
     <string name="files_image_next">次へ</string>
     <string name="files_image_position">%1$d / %2$d</string>
     <string name="files_image_previous">前へ</string>
-    <string name="files_image_rotate">90° 回転</string>
+    <string name="files_image_rotate_left">左に 90° 回転</string>
+    <string name="files_image_rotate">右に 90° 回転</string>
     <string name="files_image_zoom_out">縮小</string>
     <string name="files_image_zoom_in">拡大</string>
     <string name="files_image_zoom">全体表示の %1$d%%</string>

@@ -4,6 +4,14 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ViewerTransformTest {
+    @Test fun leftRotationFitsAndReversesClockwiseRotation() {
+        for (turns in 0..3) {
+            val original = ViewerTransform(zoom = 4f, turns = turns, x = 40f, y = -70f)
+            assertEquals(ViewerTransform(turns = (turns + 3) % 4), original.rotateLeft())
+            assertEquals(original.fit(), original.rotateLeft().rotate())
+        }
+    }
+
     @Test fun resizeKeepsTheSameDetailAndNeverPinsAnInitiallyCenteredAxis() {
         val start = ViewerTransform(4f, x = 60f, y = -80f)
         val wide = start.resized(200f, 400f, 600f, 300f, 400, 400)

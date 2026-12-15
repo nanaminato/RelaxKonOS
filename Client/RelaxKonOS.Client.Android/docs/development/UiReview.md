@@ -14,6 +14,10 @@
 
 真实宿主副作用与设备矩阵按照 [验证要求](Verification.md) 执行。Git 不属于 Android 支持范围，其余功能边界见 [移动端功能精简](../design/MobileSimplification.md)。
 
+## 图片查看器双向旋转
+
+向左或向右旋转 90° 后重新适配。五个按钮各保留 48 dp 触控区域，按宽度和字号调整比例位置。ViewerTransformTest 8 项及 emulator-5580 上 ImagePreviewRecoveryTest 9 项通过，包含 280 dp 双倍字号、400 → 260 → 210 dp 连续重排、极窄工具栏滚动和左右旋转。未使用真机。
+
 ## 新建应用启动参数
 
 DeploymentCreateFormTest 6 项及 DeploymentHttpTest 14 项通过，覆盖镜像和归档参数保留、超限及控制字符校验、镜像请求序列化。emulator-5580 上 DeploymentCreateDialogTest 4 项通过，包含镜像参数输入、确认页和模拟提交回调。未执行远端发布。

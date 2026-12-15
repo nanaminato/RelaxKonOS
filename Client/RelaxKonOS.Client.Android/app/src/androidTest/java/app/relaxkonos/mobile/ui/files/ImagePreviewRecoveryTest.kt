@@ -155,11 +155,15 @@ class ImagePreviewRecoveryTest {
         }
         fun action(id: Int) = rule.onNodeWithContentDescription(context.getString(id))
         val commands = listOf(R.string.files_image_zoom_out, R.string.files_image_zoom_in,
-            R.string.files_image_fit, R.string.files_image_rotate)
+            R.string.files_image_fit, R.string.files_image_rotate_left, R.string.files_image_rotate)
         val bounds = commands.map { action(it).assertIsDisplayed().fetchSemanticsNode().boundsInRoot }
         assertTrue(bounds.all { it.width >= 48f && it.height >= 48f })
         assertTrue(bounds.last().right - bounds.first().left <= 280f)
         rule.onNodeWithContentDescription(context.getString(R.string.files_image_zoom, 800)).assertIsDisplayed()
+        action(R.string.files_image_rotate_left).performClick()
+        rule.runOnIdle { assertEquals(ViewerTransform(turns = 3), transform) }
+        action(R.string.files_image_rotate).performClick()
+        rule.runOnIdle { assertEquals(ViewerTransform(), transform) }
         action(R.string.files_image_rotate).performClick()
         rule.runOnIdle {
             assertEquals(1, transform.turns)
@@ -176,6 +180,36 @@ class ImagePreviewRecoveryTest {
         node(R.string.files_preview_authorize).assertDoesNotExist()
         node(R.string.common_retry).performScrollTo().assertIsDisplayed().performClick()
         rule.runOnIdle { assertEquals(listOf(true, false), requests) }
+    }
+
+    @Test fun toolbarReflowsWithoutLosingRotationOrHidingTheLastAction() {
+        var width by mutableStateOf(400.dp)
+        var transform by mutableStateOf(ViewerTransform())
+        rule.setContent {
+            CompositionLocalProvider(LocalDensity provides Density(1f, 1f)) {
+                MaterialTheme {
+                    Column(Modifier.requiredWidth(width)) {
+                        ViewerCommands("image.png", 0, 2, transform, true, {}, { transform = it }, {})
+                    }
+                }
+            }
+        }
+        fun action(id: Int) = rule.onNodeWithContentDescription(context.getString(id))
+        val zoom = rule.onNodeWithContentDescription(context.getString(R.string.files_image_zoom, 100))
+        val left = action(R.string.files_image_rotate_left)
+        val right = action(R.string.files_image_rotate)
+        val start = action(R.string.files_image_zoom_out).fetchSemanticsNode().boundsInRoot.left
+        val end = right.fetchSemanticsNode().boundsInRoot.right
+        val closeEdge = action(R.string.common_close).fetchSemanticsNode().boundsInRoot.right
+        assertEquals(closeEdge - 200f, (start + end) / 2, 1f)
+        assertEquals(left.fetchSemanticsNode().boundsInRoot.center.y, zoom.fetchSemanticsNode().boundsInRoot.center.y, 1f)
+        left.performClick()
+        rule.runOnIdle { width = 260.dp }
+        assertTrue(zoom.fetchSemanticsNode().boundsInRoot.bottom <= left.fetchSemanticsNode().boundsInRoot.top)
+        right.assertIsDisplayed()
+        rule.runOnIdle { width = 210.dp }
+        right.performScrollTo().assertIsDisplayed().performClick()
+        rule.runOnIdle { assertEquals(ViewerTransform(), transform) }
     }
 
     @Test fun narrowViewerKeepsCommandsVisibleAndRespectsBounds() {
@@ -213,6 +247,7 @@ class ImagePreviewRecoveryTest {
         action(R.string.files_image_next).performClick().assertIsNotEnabled()
         rule.runOnIdle { ready = false }
         action(R.string.files_image_rotate).assertDoesNotExist()
+        action(R.string.files_image_rotate_left).assertDoesNotExist()
         action(R.string.files_image_previous).assertIsEnabled()
         rule.runOnIdle { index = -1 }
         rule.onNodeWithText(context.getString(R.string.files_image_position, 0, 2)).assertDoesNotExist()

@@ -6,6 +6,7 @@ import kotlin.math.min
 data class ViewerTransform(val zoom: Float = 1f, val turns: Int = 0, val x: Float = 0f, val y: Float = 0f) {
     fun fit() = ViewerTransform(turns = turns)
     fun rotate() = ViewerTransform(turns = (turns + 1) % 4)
+    fun rotateLeft() = ViewerTransform(turns = (turns + 3) % 4)
     // Anchors are screen coordinates relative to the viewport center, even after rotation.
     internal fun zoomAt(target: Float, anchorX: Float = 0f, anchorY: Float = 0f): ViewerTransform {
         val scale = target.coerceIn(.25f, 8f)

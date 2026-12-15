@@ -6,6 +6,7 @@ import app.relaxkonos.mobile.ui.common.ActionLabel
 import app.relaxkonos.mobile.ui.common.ActivityIndicator
 import android.graphics.Bitmap
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
@@ -306,48 +307,66 @@ internal fun ViewerCommands(
     name: String, index: Int, count: Int, transform: ViewerTransform, ready: Boolean,
     onSwitch: (Int) -> Unit, onTransform: (ViewerTransform) -> Unit, onClose: () -> Unit,
 ) {
-    Row(Modifier.fillMaxWidth().padding(start = Spacing.md), verticalAlignment = Alignment.CenterVertically) {
-        val multiple = count > 1 && index in 0 until count
-        Column(Modifier.weight(1f)) {
-            Text(name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium)
-            if (multiple) Text(stringResource(R.string.files_image_position, index + 1, count),
-                style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        if (multiple) {
-            IconButton({ onSwitch(-1) }, Modifier.size(48.dp), enabled = index > 0) {
-                Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, stringResource(R.string.files_image_previous))
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val labelWidth = 56.dp * LocalDensity.current.fontScale.coerceAtLeast(1f)
+        val scrollTools = maxWidth < 240.dp
+        val compact = !scrollTools && maxWidth < 240.dp + labelWidth
+        Column {
+            Row(Modifier.fillMaxWidth().padding(start = Spacing.md), verticalAlignment = Alignment.CenterVertically) {
+                val multiple = count > 1 && index in 0 until count
+                Column(Modifier.weight(1f)) {
+                    Text(name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium)
+                    if (multiple) Text(stringResource(R.string.files_image_position, index + 1, count),
+                        style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                if (ready && compact) ViewerZoomPercent(transform, Modifier.widthIn(max = labelWidth))
+                if (multiple) {
+                    IconButton({ onSwitch(-1) }, Modifier.size(48.dp), enabled = index > 0) {
+                        Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, stringResource(R.string.files_image_previous))
+                    }
+                    IconButton({ onSwitch(1) }, Modifier.size(48.dp), enabled = index < count - 1) {
+                        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, stringResource(R.string.files_image_next))
+                    }
+                }
+                IconButton(onClose, Modifier.size(48.dp)) {
+                    Icon(Icons.Filled.Close, stringResource(R.string.common_close))
+                }
             }
-            IconButton({ onSwitch(1) }, Modifier.size(48.dp), enabled = index < count - 1) {
-                Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, stringResource(R.string.files_image_next))
+            if (!ready) return@Column
+            val tools = if (scrollTools) Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()) else Modifier.fillMaxWidth()
+            Row(tools, horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+                IconButton({ onTransform(transform.zoomAt(transform.zoom / 1.25f)) },
+                    Modifier.size(48.dp), enabled = transform.zoom > .25f) {
+                    Icon(painterResource(R.drawable.ic_viewer_zoom_out), stringResource(R.string.files_image_zoom_out))
+                }
+                if (!compact) ViewerZoomPercent(transform, Modifier.widthIn(min = labelWidth))
+                IconButton({ onTransform(transform.zoomAt(transform.zoom * 1.25f)) },
+                    Modifier.size(48.dp), enabled = transform.zoom < 8f) {
+                    Icon(painterResource(R.drawable.ic_viewer_zoom_in), stringResource(R.string.files_image_zoom_in))
+                }
+                IconButton({ onTransform(transform.fit()) }, Modifier.size(48.dp), enabled = transform != transform.fit()) {
+                    Icon(painterResource(R.drawable.ic_viewer_fit), stringResource(R.string.files_image_fit))
+                }
+                IconButton({ onTransform(transform.rotateLeft()) }, Modifier.size(48.dp)) {
+                    Icon(painterResource(R.drawable.ic_viewer_rotate), stringResource(R.string.files_image_rotate_left),
+                        modifier = Modifier.graphicsLayer(scaleX = -1f))
+                }
+                IconButton({ onTransform(transform.rotate()) }, Modifier.size(48.dp)) {
+                    Icon(painterResource(R.drawable.ic_viewer_rotate), stringResource(R.string.files_image_rotate))
+                }
             }
-        }
-        IconButton(onClose, Modifier.size(48.dp)) {
-            Icon(Icons.Filled.Close, stringResource(R.string.common_close))
         }
     }
-    if (!ready) return
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
-        IconButton({ onTransform(transform.zoomAt(transform.zoom / 1.25f)) },
-            Modifier.size(48.dp), enabled = transform.zoom > .25f) {
-            Icon(painterResource(R.drawable.ic_viewer_zoom_out), stringResource(R.string.files_image_zoom_out))
-        }
-        val percent = (transform.zoom * 100).roundToInt()
-        val description = stringResource(R.string.files_image_zoom, percent)
-        Text("$percent%", Modifier.weight(1f, fill = false).widthIn(min = 56.dp * LocalDensity.current.fontScale)
-            .clearAndSetSemantics { contentDescription = description },
-            style = MaterialTheme.typography.labelLarge, textAlign = TextAlign.Center, maxLines = 1,
-            autoSize = TextAutoSize.StepBased(minFontSize = 10.sp, maxFontSize = 14.sp))
-        IconButton({ onTransform(transform.zoomAt(transform.zoom * 1.25f)) },
-            Modifier.size(48.dp), enabled = transform.zoom < 8f) {
-            Icon(painterResource(R.drawable.ic_viewer_zoom_in), stringResource(R.string.files_image_zoom_in))
-        }
-        IconButton({ onTransform(transform.fit()) }, Modifier.size(48.dp), enabled = transform != transform.fit()) {
-            Icon(painterResource(R.drawable.ic_viewer_fit), stringResource(R.string.files_image_fit))
-        }
-        IconButton({ onTransform(transform.rotate()) }, Modifier.size(48.dp)) {
-            Icon(painterResource(R.drawable.ic_viewer_rotate), stringResource(R.string.files_image_rotate))
-        }
-    }
+}
+
+@Composable
+private fun ViewerZoomPercent(transform: ViewerTransform, modifier: Modifier) {
+    val percent = (transform.zoom * 100).roundToInt()
+    val description = stringResource(R.string.files_image_zoom, percent)
+    Text("$percent%", modifier
+        .clearAndSetSemantics { contentDescription = description },
+        style = MaterialTheme.typography.labelLarge, textAlign = TextAlign.Center, maxLines = 1,
+        autoSize = TextAutoSize.StepBased(minFontSize = 10.sp, maxFontSize = 14.sp))
 }
 
 @Composable
