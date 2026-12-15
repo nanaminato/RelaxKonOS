@@ -11,6 +11,11 @@ import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.text.input.ImeAction
+import app.relaxkonos.mobile.ui.common.searchClearIcon
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
@@ -105,10 +110,33 @@ internal fun AlertPanelContent(owner: SessionState.Active, browser: EventAlertBr
                 label = { Text(if (source == null) stringResource(R.string.event_center_all) else eventSource(source.wire)) }) }
         }
         var type by remember(owner, state.eventQuery.type) { mutableStateOf(state.eventQuery.type.orEmpty()) }
-        OutlinedTextField(value = type, onValueChange = { if (it.length <= 128) type = it }, modifier = Modifier.fillMaxWidth(),
-            enabled = !state.actionBusy, singleLine = true, label = { Text(stringResource(R.string.event_center_type)) })
-        TextButton(enabled = !state.actionBusy, onClick = { browser.filters(true, state.alertQuery, state.eventQuery.copy(type = type.trim().ifEmpty { null })) }) {
-            Text(stringResource(R.string.event_center_apply))
+        val keyboard = LocalSoftwareKeyboardController.current
+        val normalized = type.trim().ifEmpty { null }
+        val tooLong = type.length > 128
+        val changed = normalized != state.eventQuery.type
+        fun applyType(value: String?) {
+            if (state.actionBusy) return
+            type = value.orEmpty()
+            keyboard?.hide()
+            if (value != state.eventQuery.type) {
+                browser.filters(true, state.alertQuery, state.eventQuery.copy(type = value))
+            }
+        }
+        OutlinedTextField(
+            value = type, onValueChange = { type = it }, modifier = Modifier.fillMaxWidth(),
+            enabled = !state.actionBusy, singleLine = true, label = { Text(stringResource(R.string.event_center_type)) },
+            isError = tooLong,
+            supportingText = if (tooLong) {
+                { Text(stringResource(R.string.event_center_type_limit)) }
+            } else null,
+            trailingIcon = searchClearIcon(type, !state.actionBusy) { applyType(null) },
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search, autoCorrectEnabled = false),
+            keyboardActions = KeyboardActions(onSearch = { if (!tooLong) applyType(normalized) }),
+        )
+        if (changed) {
+            TextButton(enabled = !state.actionBusy && !tooLong, onClick = { applyType(normalized) }) {
+                Text(stringResource(R.string.event_center_apply))
+            }
         }
     }
     PageActionRow(refresh = {

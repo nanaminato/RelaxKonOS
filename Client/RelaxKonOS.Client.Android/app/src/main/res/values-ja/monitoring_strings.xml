@@ -75,6 +75,7 @@
     <string name="event_center_summary_time">集計更新：%1$s</string>
     <string name="event_center_suppress">一時的に抑制</string>
     <string name="event_center_tunnel">トンネル</string>
+    <string name="event_center_type_limit">イベント種別は 128 文字以内で入力してください。</string>
     <string name="event_center_type">イベント種別（完全一致、任意）</string>
     <string name="event_center_unknown">操作結果を確認できません。詳細を再取得してください。自動再送は行いません。期待する状態を確認するまで、このセッションでは操作を停止します。</string>
     <string name="event_center_unsuppress">抑制を解除</string>

@@ -75,6 +75,7 @@
     <string name="event_center_summary_time">汇总更新：%1$s</string>
     <string name="event_center_suppress">限时抑制</string>
     <string name="event_center_tunnel">隧道</string>
+    <string name="event_center_type_limit">事件类型不能超过 128 个字符。</string>
     <string name="event_center_type">事件类型（精确匹配，可选）</string>
     <string name="event_center_unknown">动作操作结果记录不明确。请读取当前详情核实，不会自动重发；若仍未读到预期状态，本会话将继续禁止动作。</string>
     <string name="event_center_unsuppress">解除抑制</string>

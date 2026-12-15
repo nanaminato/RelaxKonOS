@@ -75,6 +75,7 @@
     <string name="event_center_summary_time">Summary updated: %1$s</string>
     <string name="event_center_suppress">Suppress temporarily</string>
     <string name="event_center_tunnel">Tunnels</string>
+    <string name="event_center_type_limit">Event type must be 128 characters or fewer.</string>
     <string name="event_center_type">Exact event type (optional)</string>
     <string name="event_center_unknown">The action receipt is unclear. Read current details to verify; the action will not be resent automatically. If the expected state is still absent, actions stay blocked for this session.</string>
     <string name="event_center_unsuppress">Remove suppression</string>

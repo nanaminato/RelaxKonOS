@@ -37,6 +37,7 @@ class AlertRecoveryFlowTest {
     private val context get() = InstrumentationRegistry.getInstrumentation().targetContext
     private fun text(id: Int) = context.getString(id)
     @After fun cleanup() { rule.runOnUiThread { if (::browser.isInitialized) browser.stop(); scope.cancel() } }
+    private val eventQueries = java.util.concurrent.CopyOnWriteArrayList<EventQuery>()
     private fun show() {
         val app = context.applicationContext as RelaxKonApplication
         val gateway = object : RelaxKonGateway by app.container.gateway {
@@ -45,6 +46,10 @@ class AlertRecoveryFlowTest {
                     AuthTokens("review-access", "review-refresh", null, null), workspaceId = "11111111-1111-1111-1111-111111111111"))
             override suspend fun eventAlertSummary(serverUrl: String, accessToken: String) =
                 ApiResult.Success(EventAlertSummary(1, 0, 0, "error", 1))
+            override suspend fun operationalEvents(serverUrl: String, accessToken: String, cursor: String?, query: EventQuery): ApiResult<OperationalEventPage> {
+                eventQueries += query
+                return ApiResult.Success(OperationalEventPage(emptyList(), null))
+            }
             override suspend fun alerts(serverUrl: String, accessToken: String, cursor: String?, query: AlertQuery): ApiResult<OperationalAlertPage> {
                 cursors += cursor
                 if (failPage) throw IllegalStateException("private page detail")
@@ -78,6 +83,36 @@ class AlertRecoveryFlowTest {
             InstrumentationRegistry.getInstrumentation().uiAutomation.rootInActiveWindow?.packageName?.toString() == context.packageName
         }
     }
+    @Test fun eventTypeValidatesAndClearsWithoutResettingOtherFilters() {
+        show()
+        val base = EventQuery(EventSeverityFilter.Error, EventSourceFilter.Docker)
+        rule.runOnIdle { browser.filters(true, AlertQuery(), base) }
+        rule.waitUntil(5000) { eventQueries.lastOrNull() == base && !browser.state.value.loading }
+        val field = rule.onNode(hasSetTextAction() and hasText(text(R.string.event_center_type)))
+        val apply = rule.onNodeWithText(text(R.string.event_center_apply))
+        apply.assertDoesNotExist()
+        val longType = "x".repeat(129)
+        field.performScrollTo().performClick().performTextReplacement(longType)
+        field.assertTextContains(longType).performImeAction()
+        rule.onNodeWithText(text(R.string.event_center_type_limit)).performScrollTo().assertIsDisplayed()
+        apply.assertIsNotEnabled()
+        assertEquals(listOf(base), eventQueries.toList())
+        field.performTextReplacement("  docker.exit  ")
+        field.performImeAction()
+        rule.waitUntil(5000) { eventQueries.lastOrNull() == base.copy(type = "docker.exit") && !browser.state.value.loading }
+        apply.assertDoesNotExist()
+        field.performClick().performImeAction()
+        rule.waitForIdle()
+        assertEquals(2, eventQueries.size)
+        field.performTextReplacement("x".repeat(128))
+        apply.performScrollTo().performClick()
+        rule.waitUntil(5000) { eventQueries.lastOrNull() == base.copy(type = "x".repeat(128)) && !browser.state.value.loading }
+        rule.onNodeWithContentDescription(text(R.string.catalog_clear_search)).performScrollTo().performClick()
+        rule.waitUntil(5000) { eventQueries.lastOrNull() == base && !browser.state.value.loading }
+        assertEquals(4, eventQueries.size)
+        apply.assertDoesNotExist()
+    }
+
     private fun acknowledge() {
         rule.onNodeWithText(text(R.string.common_dismiss)).performClick()
         InstrumentationRegistry.getInstrumentation().uiAutomation.waitForIdle(500, 5_000)
