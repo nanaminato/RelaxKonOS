@@ -16,8 +16,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import app.relaxkonos.mobile.ui.common.FileDeleteDialog
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -171,31 +170,15 @@ internal fun FileBatchConfirmation(
     onDismiss: () -> Unit, onConfirm: (String) -> Unit,
 ) {
     if (target.action == FileBatchAction.Delete) {
-        AlertDialog(
-            onDismissRequest = onDismiss,
-            title = { Text(pluralStringResource(R.plurals.files_delete_title, target.entries.size, target.entries.size)) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
-                    Text(stringResource(if (target.entries.any { it.isDirectory })
-                        R.string.files_delete_directory_message else R.string.files_delete_message))
-                    LazyColumn(Modifier.fillMaxWidth().weight(1f, fill = false)) {
-                        items(target.entries) { entry ->
-                            Text(entry.path, Modifier.fillMaxWidth().padding(vertical = Spacing.sm))
-                        }
-                    }
-                }
-            },
-            confirmButton = {
-                Button(
-                    onClick = { onConfirm("") },
-                    enabled = canConfirm && target.entries.isNotEmpty(),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.error,
-                        contentColor = MaterialTheme.colorScheme.onError,
-                    ),
-                ) { Text(stringResource(R.string.common_delete)) }
-            },
-            dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.common_cancel)) } },
+        FileDeleteDialog(
+            title = pluralStringResource(R.plurals.files_delete_title, target.entries.size, target.entries.size),
+            warning = stringResource(if (target.entries.any { it.isDirectory })
+                R.string.files_delete_directory_message else R.string.files_delete_message),
+            entries = target.entries,
+            path = { it.path },
+            onConfirm = { onConfirm("") },
+            onDismiss = onDismiss,
+            canConfirm = canConfirm,
         )
         return
     }

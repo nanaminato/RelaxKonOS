@@ -94,7 +94,7 @@ import app.relaxkonos.mobile.RelaxKonApplication
 import app.relaxkonos.mobile.servercenter.SshCredential
 import app.relaxkonos.mobile.servercenter.SshCredentialKind
 import app.relaxkonos.mobile.servercenter.SshFileEntry
-import app.relaxkonos.mobile.ui.common.ConfirmDangerousDialog
+import app.relaxkonos.mobile.ui.common.FileDeleteDialog
 import app.relaxkonos.mobile.ui.common.IconBadge
 import app.relaxkonos.mobile.ui.common.ListRow
 import app.relaxkonos.mobile.ui.common.KeyValueRow
@@ -639,11 +639,14 @@ internal fun SshFileDeleteConfirmation(entries: List<SshFileEntry>, busy: Boolea
             if (entries.any { it.isSymbolicLink }) add(stringResource(R.string.ssh_files_delete_link_note))
             add(stringResource(if (single == null) R.string.ssh_files_delete_many_note else R.string.ssh_files_delete_note))
         }.joinToString(" ")
-        ConfirmDangerousDialog(
-            title, message, stringResource(R.string.ssh_files_delete),
-            { if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) onDelete(entries) },
-            { if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) onDismiss(entries) }, busy,
-            extraContent = { entries.forEach { Text(it.path) } },
+        FileDeleteDialog(
+            title = title,
+            warning = message,
+            entries = entries,
+            path = { it.path },
+            onConfirm = { if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) onDelete(entries) },
+            onDismiss = { if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) onDismiss(entries) },
+            busy = busy,
         )
     }
 }

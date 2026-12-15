@@ -735,6 +735,22 @@ class SshFilesControllerTest {
         } finally { resolver.delete(uri, null, null) }
     }
 
+    @Test fun deleteListShowsMixedRisksAndLocksBothActionsWhileBusy() {
+        val entries = List(500) { SshFileEntry("/remote/$it/item", "item", it == 0, it == 1, 1) }
+        rule.setContent {
+            SshFileDeleteConfirmation(entries, true, { error("Unexpected deletion") }, { error("Unexpected dismissal") })
+        }
+        val warning = listOf(R.string.ssh_files_delete_contents, R.string.ssh_files_delete_link_note,
+            R.string.ssh_files_delete_many_note).joinToString(" ") { rule.activity.getString(it) }
+        rule.onNodeWithText(warning).assertIsDisplayed()
+        rule.onNodeWithText(entries.last().path).assertDoesNotExist()
+        rule.onNode(hasScrollToIndexAction()).performScrollToIndex(entries.lastIndex)
+        rule.onNodeWithText(entries.last().path).assertIsDisplayed()
+        rule.onNodeWithText(warning).assertIsDisplayed()
+        rule.onNodeWithText(rule.activity.getString(R.string.common_delete)).assertIsNotEnabled()
+        rule.onNodeWithText(rule.activity.getString(R.string.common_cancel)).assertIsNotEnabled()
+    }
+
     @Test fun staleDeleteCancellationCannotDismissReplacementOrReopenedIdenticalTarget() {
         model.resume("isolated-host"); dispatcher.drain()
         val first = SshFileEntry("/first/shared.txt", "shared.txt", false, false, 1)
