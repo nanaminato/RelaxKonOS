@@ -206,7 +206,7 @@ internal static class FusedWorkspaceChecks
             }
             git.IsPickerMode = true; Pump(); Check(!gitWindow.View.HasTitleBarContent, "Git picker retained application chrome.");
             git.IsPickerMode = false; Pump(); Check(gitWindow.View.HasTitleBarContent, "Git repository did not restore fused chrome.");
-            git.Status = new RelaxKonOS.Protocol.Git.GitStatusDto("review/main", [], [], [], [], "review"); Pump();
+            git.Status = new RelaxKonOS.Protocol.Git.GitStatusDto(new string('a', 64), "review/main", [], [], [], [], "review"); Pump();
             Check(gitWindow.View.HeaderCenter!.GetVisualDescendants().OfType<TextBlock>().Any(text => text.Text == "review/main"),
                 "Detached Git branch badge did not follow the repository status binding.");
             Check(gitView.FindControl<Button>("RefreshButton")!.Command == gitProject.RefreshCommand,

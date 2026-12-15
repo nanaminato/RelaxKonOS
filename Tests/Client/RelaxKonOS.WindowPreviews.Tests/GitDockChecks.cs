@@ -120,7 +120,7 @@ internal static class GitDockChecks
                 var message = view.FindControl<TextBox>("CommitMessageInput")!;
                 var commit = view.FindControl<Button>("CommitButton")!;
                 var push = view.FindControl<Button>("PushButton")!;
-                var status = new GitStatusDto("main", [new("work.cs", Staged: true)], [new("work.cs")],
+                var status = new GitStatusDto(new string('a', 64), "main", [new("work.cs", Staged: true)], [new("work.cs")],
                     [new("src/" + new string('w', 90))], [], "v");
                 fake.ReadStatus = () => Task.FromResult(status);
                 await vm.RefreshChangesCommand.ExecuteAsync(null);
@@ -218,7 +218,7 @@ internal static class GitDockChecks
                 var vm = new GitClientViewModel(api, LocalizedText.Get)
                 {
                     SelectedRepository = new("repo", "Repo", "/repo"),
-                    Status = new("main", [], [], [], [], "v")
+                    Status = new(new string('a', 64), "main", [], [], [], [], "v")
                 };
                 var late = new TaskCompletionSource<GitPushPreviewDto>();
                 fake.Preview = () => late.Task;
@@ -289,7 +289,7 @@ internal static class GitDockChecks
                 Check(!await result, "Cancellation closes the idle push dialog.");
                 vm.SelectedRepository = new("two", "Other", "/two");
                 Check(!vm.CanConfirmPush && !await vm.ExecutePushFromDialogAsync(null), "Project changes invalidate the confirmation.");
-                vm.Status = new("main", [], [], [], [], "v");
+                vm.Status = new(new string('a', 64), "main", [], [], [], [], "v");
                 var delayed = new TaskCompletionSource<GitPushPreviewDto>();
                 fake.Preview = () => delayed.Task;
                 vm.ShowPushDialogAsync = () => dialogs.ShowPushDialogAsync(null!, vm);
@@ -588,7 +588,7 @@ internal static class GitDockChecks
                 var changes = overview.FindControl<Border>("Changes")!;
                 var tracking = overview.FindControl<TextBlock>("Tracking")!;
                 Check(!changes.IsEffectivelyVisible, "Unknown working tree counts stay hidden.");
-                vm.Status = new("feature/" + new string('c', 90), [], [], [], [], "v", Upstream: "origin/" + new string('d', 110));
+                vm.Status = new(new string('a', 64), "feature/" + new string('c', 90), [], [], [], [], "v", Upstream: "origin/" + new string('d', 110));
                 Layout();
                 var body = overview.FindControl<ScrollViewer>("Body")!;
                 Check(changes.IsEffectivelyVisible && tracking.IsEffectivelyVisible && body.Extent.Width <= body.Viewport.Width,
@@ -947,7 +947,7 @@ internal static class GitDockChecks
         vm.Repositories.Add(repo); await vm.OpenProjectCommand.ExecuteAsync(repo);
         Check(!vm.CommitCommand.CanExecute(null) && !vm.CommitAndPushCommand.CanExecute(null),
             "An empty repository cannot submit a commit.");
-        remote.ReadStatus = () => Task.FromResult(new GitStatusDto("main", [], [new("work.cs")], [], [], "v"));
+        remote.ReadStatus = () => Task.FromResult(new GitStatusDto(new string('a', 64), "main", [], [new("work.cs")], [], [], "v"));
         await vm.RefreshChangesCommand.ExecuteAsync(null);
         vm.SelectAllChangesCommand.Execute(null);
         vm.CommitMessage = "Ready";
@@ -1296,7 +1296,7 @@ public class DockGitClient : DispatchProxy
     public Func<Task<IReadOnlyList<GitBranchDto>>>? ReadBranches;
     public Func<Task<GitPushPreviewDto>>? Preview;
     public TaskCompletionSource<GitOperationResult>? PendingPush;
-    public Func<Task<GitStatusDto>> ReadStatus = () => Task.FromResult(new GitStatusDto("main", [], [], [], [], "v"));
+    public Func<Task<GitStatusDto>> ReadStatus = () => Task.FromResult(new GitStatusDto(new string('a', 64), "main", [], [], [], [], "v"));
     public List<GitCommitRequest> CommitRequests { get; } = [];
     public bool CommitSuccess;
     public List<GitPushRequest> Pushes { get; } = [];

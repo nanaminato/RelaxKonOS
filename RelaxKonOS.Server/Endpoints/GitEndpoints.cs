@@ -318,7 +318,12 @@ public static class GitEndpoints
             var resolved = await resolver.ResolveForOperationAsync(principal, id, ct);
             if (resolved is null) return Results.NotFound();
             var repoId = resolved.Target;
-            return Results.Ok(await service.UnstageAsync(repoId, GetUserId(principal), request, ct));
+            if (request.ExpectedStatusRevision is null) return Results.StatusCode(428);
+            if (request.ExpectedStatusRevision.Length != 64
+                || request.ExpectedStatusRevision.AsSpan().IndexOfAnyExcept("0123456789abcdef") >= 0)
+                return Results.BadRequest();
+            var result = await service.UnstageAsync(repoId, GetUserId(principal), request, ct);
+            return result.Operation == "status_changed" ? Results.Conflict() : Results.Ok(result);
         });
 
         // ── 路径探测与初始化（不依赖已注册仓库）──

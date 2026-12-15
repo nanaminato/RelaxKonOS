@@ -132,7 +132,7 @@ Fetch              = /api/v1.0/git/worktrees/{worktreeRef}/fetch             (PO
 |-----|------|------|
 | `GitWorktreeSnapshot` | WorktreeRef / RootPath / DisplayName / HeadKind / Branch / HeadObjectId / Upstream / ConfigVersion / Revision / Actions | 当前工作树 |
 | `GitFavoriteDto` | FavoriteId / DisplayName / PathHint / Revision | 私有收藏 |
-| `GitStatusDto` | Branch / Upstream? / Ahead / Behind / Staged / Unstaged / Untracked / Conflicts | 工作区状态聚合 |
+| `GitStatusDto` | StatusRevision / Branch / Upstream? / Ahead / Behind / Staged / Unstaged / Untracked / Conflicts | 工作区状态聚合 |
 | `GitFileChangeDto` | Path / OldPath? / Status (Modified/Added/Deleted/Renamed/Copied/Untracked/Conflicted) / Staged (bool) | 单文件变更项 |
 | `GitBranchDto` | Name / IsRemote (bool) / IsCurrent (bool) / IsDefault (bool) / Tracking? / Ahead / Behind | 分支项 |
 | `GitCommitDto` | Sha / ShortSha / Author / AuthorEmail / AuthorDate / Committer? / Subject / Body? | 提交项 |
@@ -239,7 +239,7 @@ Windows 直接执行与 Linux 共用无 BOM、LF 换行的 `#!/bin/sh` askpass �
 | POST | `/api/v1.0/git/worktrees/{worktreeRef}/revert` | 反向提交 |
 | POST | `/api/v1.0/git/worktrees/{worktreeRef}/resolve` | 保存选定版本/编辑结果并暂存 |
 | POST | `/api/v1.0/git/worktrees/{worktreeRef}/stage` | 仅暂存指定文件 |
-| POST | `/api/v1.0/git/worktrees/{worktreeRef}/unstage` | 仅取消暂存指定文件 |
+| POST | `/api/v1.0/git/worktrees/{worktreeRef}/unstage` | 提交 paths，expectedStatusRevision 取自列表返回的 statusRevision，仅取消暂存指定文件。缺版本 428，格式错误 400，索引或状态改变 409，刷新后重新选择 |
 | POST | `/api/v1.0/git/worktrees/{worktreeRef}/restore` | 从 HEAD（或指定提交）还原指定文件 |
 | POST | `/api/v1.0/git/worktrees/{worktreeRef}/reset` | 安全重置到提交（仅 `--soft` / `--mixed`） |
 

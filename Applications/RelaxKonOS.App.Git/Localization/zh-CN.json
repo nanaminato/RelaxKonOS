@@ -575,6 +575,7 @@
         "git.vm.revert_file_success_format": "已还原文件「{0}」",
         "git.vm.revert_file_failed_format": "还原文件失败：{0}",
         "git.vm.unstaged_format": "已取消暂存「{0}」",
+        "git.vm.status_changed": "Git 状态已变化，操作未执行。请查看刷新后的变更并重新选择。",
         "git.vm.unstage_failed_format": "取消暂存失败：{0}",
         "git.vm.file_history_unimplemented_format": "「{0}」的历史记录：功能待实现（git log -- <path> 端点）",
         "git.vm.create_patch_file_unimplemented_format": "从「{0}」创建补丁：功能待实现",

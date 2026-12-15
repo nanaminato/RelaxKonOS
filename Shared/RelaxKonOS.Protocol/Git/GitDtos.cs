@@ -4,6 +4,7 @@ namespace RelaxKonOS.Protocol.Git;
 
 /// <summary>Working tree status aggregate.</summary>
 public sealed record GitStatusDto(
+    [property: JsonPropertyName("statusRevision"), JsonRequired] string StatusRevision,
     [property: JsonPropertyName("branch")] string Branch,
     [property: JsonPropertyName("staged")] IReadOnlyList<GitFileChangeDto> Staged,
     [property: JsonPropertyName("unstaged")] IReadOnlyList<GitFileChangeDto> Unstaged,
@@ -228,6 +229,7 @@ public sealed record GitStageRequest(
 
 /// <summary>Paths whose index entries should be restored from HEAD while leaving their working-tree contents intact.</summary>
 public sealed record GitUnstageRequest(
+    [property: JsonPropertyName("expectedStatusRevision")] string? ExpectedStatusRevision,
     [property: JsonPropertyName("paths")] IReadOnlyList<string> Paths);
 
 /// <summary>Merge a source branch into the current branch. <c>Strategy</c> values:

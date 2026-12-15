@@ -226,5 +226,25 @@ internal static class WorktreeHttpChecks
             && await File.ReadAllTextAsync(Path.Combine(root, literal)) == "selected"
             && await File.ReadAllTextAsync(Path.Combine(root, neighbor)) == "untouched",
             "HTTP restores a bracketed path without wildcard expansion");
+        async Task<int> UnstageAsync(string? revision)
+        {
+            using var response = await client.PostAsJsonAsync(Route(GitApiRoutes.Unstage),
+                new GitUnstageRequest(revision, ["http-file.txt"]), json);
+            return (int)response.StatusCode;
+        }
+        check(await UnstageAsync(null) == 428 && await UnstageAsync("bad") == 400,
+            "HTTP unstage requires a valid status revision");
+        var reviewed = (await client.GetFromJsonAsync<GitStatusDto>(Route(GitApiRoutes.Status), json))!;
+        await File.WriteAllTextAsync(Path.Combine(root, "http-file.txt"), "other window");
+        using var restage = await client.PostAsJsonAsync(Route(GitApiRoutes.Stage),
+            new GitStageRequest(["http-file.txt"]), json);
+        restage.EnsureSuccessStatusCode();
+        check(await UnstageAsync(reviewed.StatusRevision) == 409, "HTTP rejects an obsolete index blob");
+        var latest = (await client.GetFromJsonAsync<GitStatusDto>(Route(GitApiRoutes.Status), json))!;
+        check(latest.Staged.SequenceEqual(reviewed.Staged) && latest.StatusRevision != reviewed.StatusRevision
+            && await UnstageAsync(latest.StatusRevision) == 200
+            && !(await client.GetFromJsonAsync<GitStatusDto>(Route(GitApiRoutes.Status), json))!.Staged.Any()
+            && await File.ReadAllTextAsync(Path.Combine(root, "http-file.txt")) == "other window",
+            "HTTP fresh unstage preserves working bytes even when displayed paths were identical");
     }
 }

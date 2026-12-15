@@ -320,7 +320,7 @@ Compose 编排的**每个变更都是持久操作，不是同步结果**（`stac
 | POST | `/api/v1.0/git/worktrees/resolve` | GitResolveWorktreeRequest | GitResolveResult，路径仅放在请求体中 | JWT |
 | GET | `/api/v1.0/git/worktrees/{worktreeRef}` | 当前会话引用 | GitWorktreeSnapshot，重新核验授权及目录身份 | JWT |
 | POST           | `/api/v1.0/git/init`                                         | GitInitRequest(path, expectedDirectoryRevision) | GitOperationResult（200），缺修订 428，冲突 409               | JWT |
-| GET            | `/api/v1.0/git/worktrees/{worktreeRef}/status`                     | —                                                    | 工作区状态 DTO（变更/暂存/冲突列表）     | JWT |
+| GET            | `/api/v1.0/git/worktrees/{worktreeRef}/status`                     | —                                                    | 工作区状态 DTO（含 statusRevision、变更、暂存与冲突列表）     | JWT |
 | GET            | `/api/v1.0/git/worktrees/{worktreeRef}/branches`                   | query: remotes?                                      | 分支 DTO\[]                 | JWT |
 | GET/DELETE     | `/api/v1.0/git/worktrees/{worktreeRef}/branches/{name}`            | —                                                    | 分支详情 / 204                | JWT |
 | POST           | `/api/v1.0/git/worktrees/{worktreeRef}/branches/{name}/rename`     | body: newName                                        | 分支 DTO                    | JWT |
@@ -328,7 +328,7 @@ Compose 编排的**每个变更都是持久操作，不是同步结果**（`stac
 | GET            | `/api/v1.0/git/worktrees/{worktreeRef}/branches/{name}/comparison` | query: base                                          | A/B 差异 DTO                | JWT |
 | POST           | `/api/v1.0/git/worktrees/{worktreeRef}/checkout`                   | body: ref（branch/tag/commit）+ b?（新建）                 | 检出结果 DTO                  | JWT |
 | POST           | `/api/v1.0/git/worktrees/{worktreeRef}/stage`                      | body: paths\[] 或 "."                                 | 暂存结果                      | JWT |
-| POST           | `/api/v1.0/git/worktrees/{worktreeRef}/unstage`                    | body: paths\[]                                       | 取消暂存结果                    | JWT |
+| POST           | `/api/v1.0/git/worktrees/{worktreeRef}/unstage`                    | GitUnstageRequest(paths, expectedStatusRevision) | 缺版本 428，非法 400，状态已变 409，成功返回取消暂存结果                    | JWT |
 | POST           | `/api/v1.0/git/worktrees/{worktreeRef}/commit`                     | body: message + author + amend?                      | 提交 DTO（201）               | JWT |
 | POST           | `/api/v1.0/git/worktrees/{worktreeRef}/fetch`                      | body: remote?                                        | 抓取结果                      | JWT |
 | POST           | `/api/v1.0/git/worktrees/{worktreeRef}/pull`                       | body: remote + branch + rebase?                      | 合并/变基结果 DTO               | JWT |

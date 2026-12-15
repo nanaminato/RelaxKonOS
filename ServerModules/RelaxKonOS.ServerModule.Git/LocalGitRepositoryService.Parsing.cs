@@ -10,7 +10,7 @@ namespace RelaxKonOS.ServerModule.Git;
 
 public sealed partial class LocalGitRepositoryService
 {
-    private static GitStatusDto ParseStatus(string output, string configVersion)
+    private static GitStatusDto ParseStatus(string output, string configVersion, string statusRevision)
     {
         string branch = "unknown";
         string? upstream = null;
@@ -84,7 +84,7 @@ public sealed partial class LocalGitRepositoryService
                 }
             }
         }
-        return new GitStatusDto(branch, staged, unstaged, untracked, conflicts, configVersion, upstream, ahead, behind, isDetached);
+        return new GitStatusDto(statusRevision, branch, staged, unstaged, untracked, conflicts, configVersion, upstream, ahead, behind, isDetached);
     }
 
     /// <summary>从 porcelain v2 状态行取最后一段路径（可能含空格）：跳过前 n 个空格分隔的字段，剩余即路径。

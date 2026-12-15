@@ -93,14 +93,17 @@ public sealed partial class GitClientViewModel
     private async Task UnstageFileAsync(GitFileChangeDto? file)
     {
         file ??= SelectedFile;
-        if (file is null || SelectedRepository is null) return;
-        if (!await PrepareEditorAsync()) return;
+        if (file is null || SelectedRepository is not { } repository || Status is not { } status
+            || !status.Staged.Contains(file)) return;
+        if (!await PrepareEditorAsync() || SelectedRepository != repository || Status != status) return;
         IsBusy = true;
         try
         {
-            var result = await client.UnstageAsync(SelectedRepository.Id, new GitUnstageRequest([file.Path]));
+            var result = await client.UnstageAsync(repository.Id, new GitUnstageRequest(status.StatusRevision, [file.Path]));
             if (result.Success)
                 SetStatus("git.vm.unstaged_format", file.Path);
+            else if (result.Operation == "status_changed")
+                await NotifyAsync(localize("git.vm.status_changed"));
             else
                 await NotifyAsync(FormatLabel("git.vm.unstage_failed_format", result.Message));
             await RefreshAllAsync();

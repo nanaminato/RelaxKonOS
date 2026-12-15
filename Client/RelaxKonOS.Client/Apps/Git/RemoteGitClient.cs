@@ -196,8 +196,18 @@ public sealed class RemoteGitClient(HttpClient http, IAuthSession session) : ISe
     public Task<GitOperationResult> StageAsync(string id, GitStageRequest request, CancellationToken cancellationToken = default)
         => SendAsync<GitOperationResult>(HttpMethod.Post, GitApiRoutes.Stage.Replace("{id}", Uri.EscapeDataString(id)), request, cancellationToken);
 
-    public Task<GitOperationResult> UnstageAsync(string id, GitUnstageRequest request, CancellationToken cancellationToken = default)
-        => SendAsync<GitOperationResult>(HttpMethod.Post, GitApiRoutes.Unstage.Replace("{id}", Uri.EscapeDataString(id)), request, cancellationToken);
+    public async Task<GitOperationResult> UnstageAsync(string id, GitUnstageRequest request, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            return await SendAsync<GitOperationResult>(HttpMethod.Post,
+                GitApiRoutes.Unstage.Replace("{id}", Uri.EscapeDataString(id)), request, cancellationToken);
+        }
+        catch (RelaxKonOsAuthException error) when (error.Status == 409)
+        {
+            return new(false, "status_changed");
+        }
+    }
 
     public Task<GitDiscoveryPage> DiscoverWorktreesAsync(GitDiscoverRequest request, CancellationToken cancellationToken = default)
         => SendAsync<GitDiscoveryPage>(HttpMethod.Post, GitApiRoutes.DiscoverWorktrees, request, cancellationToken);

@@ -426,7 +426,7 @@ internal static class ProjectEditorChecks
         remote.PendingStatuses[repository.Id] = pendingStatus;
         var openingFirst = git.OpenProjectCommand.ExecuteAsync(repository);
         var openingSecond = git.OpenProjectCommand.ExecuteAsync(other);
-        pendingStatus.SetResult(new GitStatusDto("old-branch", [], [], [], [], "v"));
+        pendingStatus.SetResult(new GitStatusDto(new string('a', 64), "old-branch", [], [], [], [], "v"));
         await Task.WhenAll(openingFirst, openingSecond);
         remote.PendingStatuses.Remove(repository.Id);
         Check(git.SelectedRepository?.Id == other.Id && git.Status?.Branch == "main" && git.StatusText.ToString().Contains("Other"),
@@ -590,7 +590,7 @@ public class ProjectGit : DispatchProxy
                 return Task.FromResult(request.Credentials is null
                     ? new GitCloneResult(new(false, "clone", RequiresCredentials: true))
                     : new GitCloneResult(new(true, "clone"), request.Path));
-            case nameof(IServerGit.GetStatusAsync): return PendingStatuses.TryGetValue((string)args![0]!, out var pendingStatus) ? pendingStatus.Task : Task.FromResult(new GitStatusDto("main", [new("app.cs", Staged: true)], [new("app.cs")], [], [], "v"));
+            case nameof(IServerGit.GetStatusAsync): return PendingStatuses.TryGetValue((string)args![0]!, out var pendingStatus) ? pendingStatus.Task : Task.FromResult(new GitStatusDto(new string('a', 64), "main", [new("app.cs", Staged: true)], [new("app.cs")], [], [], "v"));
             case nameof(IServerGit.ListBranchesAsync): return Task.FromResult<IReadOnlyList<GitBranchDto>>([new("main", "abc", IsCurrent: true), new("feature", "abc"), new("other", "def")]);
             case nameof(IServerGit.GetGraphAsync): return Task.FromResult<IReadOnlyList<GitGraphCommitDto>>([]);
             case nameof(IServerGit.GetConsoleAsync): return Task.FromResult<IReadOnlyList<GitConsoleEntryDto>>([]);

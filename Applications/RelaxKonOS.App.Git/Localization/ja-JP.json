@@ -575,6 +575,7 @@
         "git.vm.revert_file_success_format": "ファイル「{0}」を復元しました",
         "git.vm.revert_file_failed_format": "ファイルの復元に失敗しました：{0}",
         "git.vm.unstaged_format": "「{0}」をステージ解除しました",
+        "git.vm.status_changed": "Git の状態が変わったため操作を中止しました。更新後の変更を確認して選び直してください。",
         "git.vm.unstage_failed_format": "ステージ解除に失敗しました：{0}",
         "git.vm.file_history_unimplemented_format": "'{0}' の履歴：未実装（git log -- <path> エンドポイント）",
         "git.vm.create_patch_file_unimplemented_format": "'{0}' からパッチ作成：未実装",

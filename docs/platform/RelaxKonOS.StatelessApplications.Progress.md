@@ -1,5 +1,11 @@
 # 内置应用无状态化实施记录
 
+## P2-01 · 取消暂存的索引前提
+
+Windows AMD64，Debug，GitWorkspace.Tests 150 项通过。Server.Tests --git-conflicts-only 与 WindowPreviews --git-capability-only、--project-editor-only、--git-dock-only 通过。后续补充 409 提示、权限与无重试检查后重跑三组客户端测试通过。
+
+statusRevision 覆盖根、管理目录、公共目录身份与 porcelain v2 分支状态原文，包含 HEAD、可见索引对象及冲突阶段。取消暂存时在写锁内重查状态和路径归属。HTTP 测试覆盖缺失 428、非法 400、相同显示列表但索引对象变化 409、重新选择后成功且工作区内容不变。SDK 对 409 不自动重试。此版本不能证明未暂存文件的字节内容，也不能阻止外部 Git 在复核后竞争。
+
 ## P2-01 · 选定路径的字面语义
 
 Windows AMD64，GitWorkspace.Tests 147 项通过。回环 HTTP 在合成工作树内验证选定 http-[a].txt 提交与还原均不匹配 http-a.txt，其他文件已暂存内容仍留在索引内。收藏移除前签发的引用和从子目录重新打开的引用均反映新提交。仅调整 Git 模块命令参数，未执行实机包更新。

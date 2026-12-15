@@ -100,6 +100,10 @@ public sealed partial class LocalGitRepositoryService
         var gitPath = ResolveGitPathOrThrow();
         return await WithWriteLockAsync(repo, userId, cancellationToken, async () =>
         {
+            var current = await GetStatusAsync(repo, userId, cancellationToken);
+            if (current.StatusRevision != request.ExpectedStatusRevision
+                || request.Paths.Any(path => !current.Staged.Any(item => item.Path == path)))
+                return new GitOperationResult(false, "status_changed");
             var args = new List<string> { "--literal-pathspecs", "restore", "--staged", "--" };
             args.AddRange(request.Paths);
             var result = await RunGitAsync(gitPath, repo.Root, [.. args], cancellationToken);

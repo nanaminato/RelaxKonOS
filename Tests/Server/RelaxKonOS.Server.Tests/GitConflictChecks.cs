@@ -242,7 +242,7 @@ public static class GitConflictChecks
         Check(UserExecutionGitPolicy.IsAllowed(["config", "--list", "--null"]) && !UserExecutionGitPolicy.IsAllowed(["config", "remote.origin.url", "replacement"]),
             "Config fingerprint command is read-only and the closed Git policy still denies writes");
         Check((await service.StageAsync(id, user, new([untrackedPath]))).Success, "Working-tree edit can be staged independently");
-        Check((await service.UnstageAsync(id, user, new([untrackedPath]))).Success, "Explicit unstage succeeds");
+        Check((await service.UnstageAsync(id, user, new((await service.GetStatusAsync(id, user)).StatusRevision, [untrackedPath]))).Success, "Explicit unstage succeeds");
         Check((await service.GetStatusAsync(id, user)).Staged.Count == 0 &&
               await File.ReadAllTextAsync(Path.Combine(dir, untrackedPath)) == "unstaged content\n", "Unstage preserves the working tree");
         var binaryPath = "binary data.bin";

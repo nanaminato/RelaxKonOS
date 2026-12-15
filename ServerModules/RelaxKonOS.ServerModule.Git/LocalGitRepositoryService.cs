@@ -62,7 +62,11 @@ public sealed partial class LocalGitRepositoryService(
         var result = await RunGitAsync(gitPath, repo.Root, ["status", "--porcelain=v2", "--branch", "-uall"], cancellationToken);
         if (!result.Success)
             throw new InvalidOperationException($"git status failed: {result.Error}");
-        return ParseStatus(result.Output, await ReadConfigVersionAsync(gitPath, repo.Root, cancellationToken));
+        // Porcelain v2 carries branch.oid, branch.head, staged blob IDs, modes and conflict stages.
+        // This binds index actions only. It cannot prove the bytes of an unstaged file.
+        var revision = Convert.ToHexStringLower(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(
+            new[] { repo.RootId, repo.AdminId, repo.CommonId, result.Output })));
+        return ParseStatus(result.Output, await ReadConfigVersionAsync(gitPath, repo.Root, cancellationToken), revision);
     }
 
     public async Task<GitOperationResult> CommitAsync(GitWorktreeTarget target, Guid userId, GitCommitRequest request, CancellationToken cancellationToken = default)

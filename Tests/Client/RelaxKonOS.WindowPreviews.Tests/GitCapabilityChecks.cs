@@ -60,7 +60,11 @@ internal static class GitCapabilityChecks
         await RejectAsync<UnauthorizedAccessException>(() => git.DeleteCredentialAccountAsync("account"));
         if (transport.Calls != 5) throw new InvalidOperationException("Denied file or Git operations reached the HTTP client.");
 
+        var reviewed = new GitUnstageRequest(new string('a', 64), ["selected"]);
+        await RejectAsync<UnauthorizedAccessException>(() => git.UnstageAsync(tree.WorktreeRef, reviewed));
         permissions.Granted.Add(AppPermissions.ServerGitManage);
+        if (await git.UnstageAsync(tree.WorktreeRef, reviewed) is not { Success: false, Operation: "status_changed" })
+            throw new InvalidOperationException("An index conflict must reach the picker without a retry.");
         if ((await git.ListFavoritesAsync()).Count != 0) throw new InvalidOperationException("Expected empty favorites.");
         var favorite = await git.AddFavoriteAsync(new("wt_test", "name"));
         await git.RemoveFavoriteAsync(favorite.FavoriteId, favorite.Revision);
@@ -70,7 +74,7 @@ internal static class GitCapabilityChecks
         await RejectAsync<InvalidOperationException>(() => git.ListFavoritesAsync());
         lifetime.Cancel();
         await RejectAsync<OperationCanceledException>(() => git.ListFavoritesAsync());
-        if (transport.Calls != 10) throw new InvalidOperationException("A stale or cancelled context issued a Git request.");
+        if (transport.Calls != 11) throw new InvalidOperationException("A stale or cancelled context issued a Git request.");
         Console.WriteLine("Git SDK read/manage grants, authenticated transport, connection binding and cancellation passed.");
 
         transport.BeforeResponse = null;
@@ -96,7 +100,7 @@ internal static class GitCapabilityChecks
                     var actions = (WrapPanel)content.Children[1];
                     if (actions.Children.Any(b => b.IsVisible && b.Bounds.Right > actions.Bounds.Width + 1))
                         throw new InvalidOperationException("Git activation actions overflow the narrow window.");
-                    if (((TextBlock)content.Children[0]).Text != LocalizedText.Get(key) || transport.Calls != 10)
+                    if (((TextBlock)content.Children[0]).Text != LocalizedText.Get(key) || transport.Calls != 11)
                         throw new InvalidOperationException($"Unexpected Git access notice or transport call for {key}.");
                 }
                 void Click(string key)
@@ -141,7 +145,7 @@ internal static class GitCapabilityChecks
         await entry.ActivateAsync(factory.Create(entry.Manifest));
         var window = windows.Windows.Single();
         if (window.View.Content is not GitClientWorkspace { DataContext: GitClientViewModel { HasLoadedRepositories: true } }
-            || transport.Calls != 12)
+            || transport.Calls != 13)
             throw new InvalidOperationException("The Git SDK entry did not open its workspace and load repositories.");
         windows.ForceClose(window);
         Console.WriteLine("Git external activation opened the workspace, probed Git and loaded repositories through the SDK.");
@@ -171,6 +175,8 @@ internal static class GitCapabilityChecks
                 [new("read", ActionAvailability.Allowed, null)]);
             var response = (request.Method.Method, path) switch
             {
+                ("POST", var route) when route == GitApiRoutes.Unstage.Replace("{id}", snapshot.WorktreeRef) =>
+                    new HttpResponseMessage(HttpStatusCode.Conflict),
                 ("POST", GitApiRoutes.ResolveWorktree) when request.RequestUri.Query == "" && request.Content != null =>
                     new HttpResponseMessage(HttpStatusCode.OK)
                     {
