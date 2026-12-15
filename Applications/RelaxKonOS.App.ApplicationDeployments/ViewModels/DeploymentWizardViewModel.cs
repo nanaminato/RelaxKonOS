@@ -254,6 +254,8 @@ public sealed partial class DeploymentWizardViewModel : DeploymentObservableObje
 
     public ApplicationDeploymentTemplateDto? SelectedTemplate => Templates.FirstOrDefault(template => template.SourceKind == SourceKind);
 
+    public string StepTitle => Localize(DeploymentText.Prefix + ".wizard.step_" +
+        ((DeploymentWizardStep)StepIndex).ToString().ToLowerInvariant());
     public string StepCounterText => string.Format(CultureInfo.CurrentCulture, "{0} / {1}",
         (StepIndex + 1).ToString(CultureInfo.CurrentCulture), StepCount.ToString(CultureInfo.CurrentCulture));
 
@@ -287,6 +289,7 @@ public sealed partial class DeploymentWizardViewModel : DeploymentObservableObje
         OnPropertyChanged(nameof(ShowProxyStep));
         OnPropertyChanged(nameof(ShowPreviewStep));
         OnPropertyChanged(nameof(ShowProgressStep));
+        OnPropertyChanged(nameof(StepTitle));
         OnPropertyChanged(nameof(StepCounterText));
         // The preview is composed from every earlier step, so it is rebuilt when it becomes visible.
         if (IsPreviewStep) RefreshPreview();

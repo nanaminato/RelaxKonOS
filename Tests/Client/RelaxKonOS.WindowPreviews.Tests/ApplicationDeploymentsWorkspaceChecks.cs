@@ -259,19 +259,39 @@ internal static class ApplicationDeploymentsWorkspaceChecks
         Check(wizard.ImageReference == "new:2" && wizard.HasImageTags,
             "Selecting a tag updates the image while keeping the choices available.");
         var manager = new RelaxKonOS.WindowManager.WindowManager();
-        manager.Attach(new Canvas { Width = 1000, Height = 800 });
+        var canvas = new Canvas { Width = 1000, Height = 800 };
+        manager.Attach(canvas);
+        var window = new Window { Content = canvas, Width = 1000, Height = 800 };
+        window.Show();
         var owner = manager.Create(new WindowCreateOptions(new("test.wizard"), "Owner", new TextBlock(),
             new RelaxKonOS.Core.Primitives.Rect(0, 0, 800, 600)));
         DeploymentWizardView? view = null;
         var result = manager.ShowDialogAsync<bool>(owner, "Wizard", dialog => view = new DeploymentWizardView(wizard, dialog));
         Dispatcher.UIThread.RunJobs();
-        var expectedTitle = DeploymentLabel("application_deployments.wizard.title");
-        Check(view is not null && ReferenceEquals(view.DataContext, wizard)
-            && view.GetLogicalDescendants().OfType<TextBlock>().Any(text => text.Text == expectedTitle),
-            "The application-owned wizard resolves its title and binds the draft model.");
+        var heading = view!.FindControl<TextBlock>("StepHeading")!;
+        var scroll = view.FindControl<ScrollViewer>("WizardScrollViewer")!;
+        Check(ReferenceEquals(view.DataContext, wizard) && heading.Text == DeploymentLabel("application_deployments.wizard.step_source")
+            && !heading.GetLogicalAncestors().Contains(scroll), "The wizard pins the step title above the form.");
+        scroll.Height = 80;
+        window.UpdateLayout();
+        scroll.ScrollToEnd();
+        var bottom = scroll.Offset.Y;
+        wizard.NextCommand.Execute(null);
+        Check(bottom > 0 && wizard.ShowSourceStep && scroll.Offset.Y == bottom, "Validation preserves the form position.");
+        wizard.Name = "sample-app";
+        wizard.NextCommand.Execute(null);
+        window.UpdateLayout();
+        Check(wizard.ShowEntryStep && scroll.Offset.Y == 0 && wizard.StepCounterText == "2 / 7" &&
+            heading.Text == DeploymentLabel("application_deployments.wizard.step_entry"), "Next starts at the top with the new heading.");
+        scroll.ScrollToEnd();
+        Check(scroll.Offset.Y > 0, "The source form scrolls independently.");
+        wizard.BackCommand.Execute(null);
+        Check(wizard.ShowSourceStep && scroll.Offset.Y == 0 && wizard.Name == "sample-app",
+            "Back resets the viewport and retains the draft.");
         wizard.CloseRequested?.Invoke();
         Check(result.IsCompletedSuccessfully, "The application-owned wizard can close its managed dialog.");
         manager.Close(owner);
+        window.Close();
     }
 
     private static void ManagedCatalogForm()

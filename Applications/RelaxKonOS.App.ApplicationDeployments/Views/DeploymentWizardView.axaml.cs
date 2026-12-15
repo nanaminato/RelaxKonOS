@@ -32,8 +32,22 @@ public partial class DeploymentWizardView : UserControl
         };
         viewModel.CloseRequested = () => dialog.Close(true);
         WizardScrollViewer.SizeChanged += (_, _) => UpdateWizardContentWidth();
-        AttachedToVisualTree += (_, _) => UpdateWizardContentWidth();
-        DetachedFromVisualTree += (_, _) => viewModel.StopObserving();
+        AttachedToVisualTree += (_, _) =>
+        {
+            UpdateWizardContentWidth();
+            viewModel.PropertyChanged += OnWizardChanged;
+        };
+        DetachedFromVisualTree += (_, _) =>
+        {
+            viewModel.PropertyChanged -= OnWizardChanged;
+            viewModel.StopObserving();
+        };
+    }
+
+    private void OnWizardChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(DeploymentWizardViewModel.StepIndex))
+            WizardScrollViewer.ScrollToHome();
     }
 
     private void UpdateWizardContentWidth()

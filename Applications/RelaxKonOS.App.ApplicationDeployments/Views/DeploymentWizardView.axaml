@@ -9,14 +9,9 @@
         <!-- Header: which step of how many, so a long form is never open-ended. -->
         <Border Grid.Row="0" Background="{DynamicResource SurfaceSunkenBrush}" Padding="22,14">
             <Grid ColumnDefinitions="*,Auto">
-                <StackPanel Spacing="2">
-                    <TextBlock Text="{loc:Loc application_deployments.wizard.title}"
-                               FontSize="19" FontWeight="SemiBold"
-                               Foreground="{DynamicResource TextPrimaryBrush}" />
-                    <TextBlock Text="{loc:Loc application_deployments.wizard.subtitle}"
-                               FontSize="12" TextWrapping="Wrap"
-                               Foreground="{DynamicResource TextTertiaryBrush}" />
-                </StackPanel>
+                <TextBlock x:Name="StepHeading" Text="{Binding StepTitle}" Margin="0,0,12,0"
+                           FontSize="19" FontWeight="SemiBold" TextWrapping="Wrap"
+                           Foreground="{DynamicResource TextPrimaryBrush}" />
                 <TextBlock Grid.Column="1" Text="{Binding StepCounterText}"
                            VerticalAlignment="Center" FontWeight="SemiBold"
                            Foreground="{DynamicResource TextSecondaryBrush}" />
@@ -32,8 +27,6 @@
                 <Grid Margin="22,18">
                 <!-- Step 1: what this application is. -->
                 <StackPanel Spacing="14" IsVisible="{Binding ShowSourceStep}">
-                    <TextBlock Text="{loc:Loc application_deployments.wizard.step_source}"
-                               FontWeight="SemiBold" Foreground="{DynamicResource TextPrimaryBrush}" />
                     <StackPanel Spacing="4">
                         <TextBlock Text="{loc:Loc application_deployments.field.name}" FontSize="12"
                                    Foreground="{DynamicResource TextSecondaryBrush}" />
@@ -62,8 +55,6 @@
 
                 <!-- Step 2: where the code or image comes from. -->
                 <StackPanel Spacing="14" IsVisible="{Binding ShowEntryStep}">
-                    <TextBlock Text="{loc:Loc application_deployments.wizard.step_entry}"
-                               FontWeight="SemiBold" Foreground="{DynamicResource TextPrimaryBrush}" />
 
                     <StackPanel Spacing="4" IsVisible="{Binding RequiresImageReference}">
                         <TextBlock Text="{loc:Loc application_deployments.field.image}" FontSize="12"
@@ -146,8 +137,6 @@
 
                 <!-- Step 3: how it is reached and how readiness is decided. -->
                 <StackPanel Spacing="14" IsVisible="{Binding ShowRuntimeStep}">
-                    <TextBlock Text="{loc:Loc application_deployments.wizard.step_runtime}"
-                               FontWeight="SemiBold" Foreground="{DynamicResource TextPrimaryBrush}" />
                     <Grid ColumnDefinitions="*,*" ColumnSpacing="16">
                         <StackPanel Grid.Column="0" Spacing="4">
                             <TextBlock Text="{loc:Loc application_deployments.field.container_port}" FontSize="12"
@@ -186,8 +175,6 @@
 
                 <!-- Step 4: environment, secret names, volumes, and ceilings. -->
                 <StackPanel Spacing="14" IsVisible="{Binding ShowConfigurationStep}">
-                    <TextBlock Text="{loc:Loc application_deployments.wizard.step_configuration}"
-                               FontWeight="SemiBold" Foreground="{DynamicResource TextPrimaryBrush}" />
                     <StackPanel Spacing="4">
                         <TextBlock Text="{loc:Loc application_deployments.field.configuration}" FontSize="12"
                                    Foreground="{DynamicResource TextSecondaryBrush}" />
@@ -237,8 +224,6 @@
 
                 <!-- Step 5: optional reverse-proxy site. Empty means no proxy integration. -->
                 <StackPanel Spacing="14" IsVisible="{Binding ShowProxyStep}">
-                    <TextBlock Text="{loc:Loc application_deployments.wizard.step_proxy}"
-                               FontWeight="SemiBold" Foreground="{DynamicResource TextPrimaryBrush}" />
                     <StackPanel Spacing="4">
                         <TextBlock Text="{loc:Loc application_deployments.field.site}" FontSize="12"
                                    Foreground="{DynamicResource TextSecondaryBrush}" />
@@ -251,8 +236,6 @@
 
                 <!-- Step 6: what will actually be queued. -->
                 <StackPanel Spacing="14" IsVisible="{Binding ShowPreviewStep}">
-                    <TextBlock Text="{loc:Loc application_deployments.wizard.step_preview}"
-                               FontWeight="SemiBold" Foreground="{DynamicResource TextPrimaryBrush}" />
                     <Border Background="{DynamicResource SurfaceSunkenBrush}" CornerRadius="8" Padding="14">
                         <TextBlock Text="{Binding PreviewText}" TextWrapping="Wrap" FontSize="12"
                                    Foreground="{DynamicResource TextPrimaryBrush}" />
@@ -264,8 +247,6 @@
 
                 <!-- Step 7: the durable operation, observed to a terminal state. -->
                 <StackPanel Spacing="14" IsVisible="{Binding ShowProgressStep}">
-                    <TextBlock Text="{loc:Loc application_deployments.wizard.step_progress}"
-                               FontWeight="SemiBold" Foreground="{DynamicResource TextPrimaryBrush}" />
                     <TextBlock Text="{Binding OperationText}" TextWrapping="Wrap" FontSize="14"
                                Foreground="{DynamicResource TextPrimaryBrush}" />
                     <TextBlock Text="{Binding ProgressText}" FontSize="12"
