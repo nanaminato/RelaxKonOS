@@ -228,6 +228,29 @@ class HelpScreenTest {
         }
     }
 
+    @Test fun headerBackRestoresGuideBeforeExiting() {
+        var exits = 0
+        rule.setContent {
+            MaterialTheme {
+                Box(Modifier.requiredSize(320.dp, 480.dp)) {
+                    HelpContent({ exits++ }, {}, capabilities = null) { error("Unexpected navigation") }
+                }
+            }
+        }
+        val guide = rule.onNodeWithText(label(R.string.help_guides_title))
+        guide.performScrollTo()
+        val field = rule.onNode(hasSetTextAction())
+        field.performTextReplacement("no-match-987654")
+        guide.assertDoesNotExist()
+        val back = rule.onNodeWithContentDescription(label(R.string.common_back))
+        back.performClick()
+        field.assertIsNotFocused().assertTextContains("")
+        guide.assertIsDisplayed()
+        rule.runOnIdle { assertEquals(0, exits) }
+        back.performClick()
+        rule.runOnIdle { assertEquals(1, exits) }
+    }
+
     @Test fun clearingBodySearchReturnsToThePreviousGuide() {
         rule.setContent { MaterialTheme { HelpContent(null, {}, capabilities = null) {} } }
         val guides = rule.onNodeWithText(label(R.string.help_guides_title))

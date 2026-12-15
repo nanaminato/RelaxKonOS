@@ -26,6 +26,7 @@ import app.relaxkonos.mobile.ui.common.ClearSearchButton
 import app.relaxkonos.mobile.ui.common.EmptyState
 import app.relaxkonos.mobile.ui.common.FileSearchField
 import app.relaxkonos.mobile.ui.common.FileSearchFocus
+import app.relaxkonos.mobile.ui.common.ScreenHeader
 import app.relaxkonos.mobile.ui.common.filterScrollKey
 import app.relaxkonos.mobile.ui.common.searchTerms
 import app.relaxkonos.mobile.ui.theme.Spacing
@@ -34,6 +35,7 @@ import app.relaxkonos.mobile.ui.theme.Spacing
 internal fun ComponentBrowser(
     rows: List<ComponentRead>,
     modifier: Modifier = Modifier,
+    onBack: () -> Unit,
     controls: @Composable () -> Unit,
     card: @Composable (ComponentRead) -> Unit,
 ) {
@@ -47,13 +49,16 @@ internal fun ComponentBrowser(
     val filtered = available && terms.isNotEmpty()
     val filterKey = remember(terms) { terms.filterScrollKey() }
     val scroll = if (filtered) key(filterKey) { rememberScrollState() } else catalogScroll
-    BackHandler(enabled = available && query.isNotEmpty()) {
+    val filtering = available && query.isNotEmpty()
+    fun exitSearch() {
         keyboard?.hide()
         focus.clearFocus()
         query = ""
     }
+    BackHandler(enabled = filtering, onBack = ::exitSearch)
     val keys = if (available) search.shortcuts(modifier, query) { query = it } else modifier
     Column(Modifier.imePadding().then(keys), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+        ScreenHeader(stringResource(R.string.components_title), onBack = if (filtering) ::exitSearch else onBack)
         if (available) {
             FileSearchField(query, { query = it }, stringResource(R.string.components_search),
                 Modifier.fillMaxWidth(), search = search)

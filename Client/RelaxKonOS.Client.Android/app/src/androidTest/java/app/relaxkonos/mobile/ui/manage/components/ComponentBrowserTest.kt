@@ -21,10 +21,11 @@ class ComponentBrowserTest {
 
     @OptIn(ExperimentalTestApi::class)
     @Test fun escapeRestoresScrolledCatalog() {
+        var exits = 0
         val rows = ComponentCatalog.entries.map { ComponentRead(it.id, null, null) }
         rule.setContent {
             MaterialTheme {
-                ComponentBrowser(rows, Modifier.size(320.dp, 320.dp), controls = {}) {
+                ComponentBrowser(rows, Modifier.size(320.dp, 320.dp), onBack = { exits++ }, controls = {}) {
                     Text(it.componentId, Modifier.size(120.dp, 84.dp))
                 }
             }
@@ -36,13 +37,21 @@ class ComponentBrowserTest {
         search.performKeyInput { pressKey(Key.Escape) }
         search.assertIsFocused()
         last.assertIsDisplayed()
+        search.performTextReplacement("missing")
+        val back = rule.onNodeWithContentDescription(text(R.string.common_back))
+        back.performClick()
+        search.assertIsNotFocused().assertTextContains("")
+        last.assertIsDisplayed()
+        rule.runOnIdle { org.junit.Assert.assertEquals(0, exits) }
+        back.performClick()
+        rule.runOnIdle { org.junit.Assert.assertEquals(1, exits) }
     }
 
     @Test fun filterUsesOneComponentAndFollowsRefresh() {
         val rows = mutableStateOf(listOf("docker", "sing-box", "nginx"))
         rule.setContent {
             MaterialTheme {
-                ComponentBrowser(rows.value.map { ComponentRead(it, null, null) }, Modifier.size(320.dp, 360.dp),
+                ComponentBrowser(rows.value.map { ComponentRead(it, null, null) }, Modifier.size(320.dp, 360.dp), onBack = {},
                     controls = { Text("controls") }) { Text(it.componentId) }
             }
         }

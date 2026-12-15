@@ -72,11 +72,12 @@ internal fun HelpContent(
     val keyboard = LocalSoftwareKeyboardController.current
     val directory = rememberScrollState()
     val scroll = if (term.isEmpty()) directory else key(search.scrollKey) { rememberScrollState() }
-    BackHandler(enabled = query.isNotEmpty()) {
+    fun exitSearch() {
         keyboard?.hide()
         focus.clearFocus()
         input = TextFieldValue()
     }
+    BackHandler(enabled = query.isNotEmpty(), onBack = ::exitSearch)
     @Composable fun matches(vararg ids: Int): Boolean {
         if (terms.isEmpty()) return true
         val labels = ids.map { stringResource(it).foldSearchWidth() }
@@ -132,7 +133,8 @@ internal fun HelpContent(
         val keys = Modifier.searchShortcuts(query, ::focusSearch, ::clearSearch)
         val page = if (short) keys.verticalScroll(scroll) else keys
         Column(page.fillMaxWidth().padding(horizontal = Spacing.lg), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-            ScreenHeader(stringResource(R.string.help_title), onBack = onBack, compact = short)
+            ScreenHeader(stringResource(R.string.help_title),
+                onBack = if (onBack != null && query.isNotEmpty()) ::exitSearch else onBack, compact = short)
             OutlinedTextField(
                 input, { input = it }, Modifier.fillMaxWidth().focusRequester(field)
                     .onPlaced { fieldTop = it.positionInParent().y.toInt() }

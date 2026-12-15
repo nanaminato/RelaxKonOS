@@ -57,7 +57,6 @@ import app.relaxkonos.mobile.ui.common.PageActionRow
 import app.relaxkonos.mobile.ui.common.RemotePathField
 import app.relaxkonos.mobile.ui.common.RemotePathKind
 import app.relaxkonos.mobile.ui.common.rememberUsageOpenDocument
-import app.relaxkonos.mobile.ui.common.ScreenHeader
 import app.relaxkonos.mobile.ui.common.SectionCard
 import app.relaxkonos.mobile.ui.common.appContainer
 import app.relaxkonos.mobile.ui.icons.DesktopIcons
@@ -244,10 +243,10 @@ internal fun ComponentCenterContent(
     }
 
     Column(modifier.fillMaxSize().padding(Spacing.lg), verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
-        ScreenHeader(title = stringResource(R.string.components_title), onBack = onBack)
         key(owner) {
             ComponentBrowser(
                 rows = if (state.error || !state.loaded) emptyList() else state.rows,
+                onBack = onBack,
                 modifier = Modifier.weight(1f),
                 controls = {
                     PageActionRow(
