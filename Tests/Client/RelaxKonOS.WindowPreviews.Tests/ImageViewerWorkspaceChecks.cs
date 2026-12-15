@@ -828,10 +828,12 @@ internal static class ImageViewerWorkspaceChecks
             var notice = deniedView.FindControl<TextBlock>("ReplacementNotice")!;
             var retryReplacement = deniedView.FindControl<Button>("RetryReplacement")!;
             var replacementFile = deniedView.FindControl<TextBlock>("ReplacementFile")!;
-            deniedView.Width = 320;
             deniedView.Height = 220;
+            var zoomControl = deniedView.FindControl<Button>("CompactZoomLabel")!;
+            foreach (var paneWidth in new[] { 240, 320 })
             foreach (var culture in new[] { "en-US", "ja-JP", "zh-CN" })
             {
+                deniedView.Width = paneWidth;
                 settings.Language = culture;
                 Dispatcher.UIThread.RunJobs();
                 host.UpdateLayout();
@@ -842,14 +844,30 @@ internal static class ImageViewerWorkspaceChecks
                     denied.DocumentName != replacementFile.Text, "Retry must identify the replacement rather than the displayed image.");
                 var retryStart = retryReplacement.TranslatePoint(default, deniedView)!.Value;
                 Check(access.IsEffectivelyVisible && access.IsEffectivelyEnabled && notice.Text == denied.StatusText &&
-                    start.X + access.Bounds.Width <= retryStart.X && retryStart.X + retryReplacement.Bounds.Width <= 320 &&
+                    start.X + access.Bounds.Width <= retryStart.X && retryStart.X + retryReplacement.Bounds.Width <= paneWidth &&
                     start.Y + access.Bounds.Height <= 220 && deniedViewport.Bounds.Height > 60,
                     $"{culture} replacement permission and retry controls must fit below the image.");
-                using var preview = new RenderTargetBitmap(new PixelSize(320, 220));
+                using var preview = new RenderTargetBitmap(new PixelSize(paneWidth, 220));
                 preview.Render(deniedView);
-                preview.Save(Path.Combine(System.AppContext.BaseDirectory, "preview-qa", $"image-permission-{culture}.png"),
+                var suffix = paneWidth == 320 ? "" : $"-{paneWidth}";
+                preview.Save(Path.Combine(System.AppContext.BaseDirectory, "preview-qa", $"image-permission-{culture}{suffix}.png"),
                     PngBitmapEncoderOptions.Default);
+                foreach (var action in new[] { access, retryReplacement, zoomControl })
+                {
+                    var label = action.GetVisualDescendants().OfType<TextBlock>().Single(t => t.Text == action.Content?.ToString());
+                    Check(action.IsEffectivelyVisible && label.TextLayout.Width <= label.Bounds.Width + 1 &&
+                        label.TextLayout.TextLines.All(line => !line.HasCollapsed),
+                        $"{culture} {paneWidth}: {action.Name} must show its full label.");
+                }
             }
+            deniedView.Width = 240;
+            Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+            var recoveryZoomPoint = zoomControl.TranslatePoint(default, deniedView)!.Value;
+            var filePoint = replacementFile.TranslatePoint(default, deniedView)!.Value;
+            Check(filePoint.X + replacementFile.Bounds.Width <= recoveryZoomPoint.X &&
+                recoveryZoomPoint.Y + zoomControl.Bounds.Height <= notice.TranslatePoint(default, deniedView)!.Value.Y &&
+                denied.ZoomPercent == 100 && denied.Rotation == 90 && ReferenceEquals(original, denied.ImageSource),
+                "The narrow recovery layout separates zoom from the file link and preserves the original view.");
             var link = deniedView.FindControl<Button>("ReplacementFileLink")!;
             Check(link.Focus(), "The replacement path must be keyboard accessible.");
             host.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
@@ -908,7 +926,12 @@ internal static class ImageViewerWorkspaceChecks
             Check(moreAfterPicker.IsFocused, "Picker cancellation must respect a newer toolbar focus.");
             fixture.ReadPermission = AppPermissionStatus.Denied;
             denied.OpenImageCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+            Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
             Check(!denied.CanRetry && denied.NeedsPermission, "Picker denial must not retry an unrelated path.");
+            Check(!link.IsEffectivelyVisible && zoomControl.IsEffectivelyVisible &&
+                zoomControl.TranslatePoint(default, deniedView)!.Value.Y >=
+                    notice.TranslatePoint(default, deniedView)!.Value.Y + notice.Bounds.Height,
+                "Zoom returns to the action row when the retry target disappears.");
             fixture.ReadPermission = AppPermissionStatus.Granted;
             denied.OpenPathAsync("/test/replacement.svg").GetAwaiter().GetResult();
             Dispatcher.UIThread.RunJobs();

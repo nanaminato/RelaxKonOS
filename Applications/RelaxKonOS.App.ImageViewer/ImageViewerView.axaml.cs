@@ -198,8 +198,22 @@ public partial class ImageViewerView : UserControl
     {
         InitializeComponent();
         Header.IconSource = Icon.Value;
+        void ArrangeStatus()
+        {
+            var compact = Bounds.Width < 320 && ReplacementFileLink.IsVisible;
+            ImageStatus.ColumnSpacing = compact ? 4 : 8;
+            Grid.SetColumnSpan(ReplacementFileLink, compact ? 2 : 3);
+            Grid.SetRow(CompactZoomLabel, compact ? 0 : 2);
+            Grid.SetColumn(CompactZoomLabel, compact ? 2 : 1);
+            Grid.SetColumnSpan(ReplacementPermissions, compact ? 2 : 1);
+        }
+        ReplacementFileLink.PropertyChanged += (_, args) =>
+        {
+            if (args.Property == IsVisibleProperty) ArrangeStatus();
+        };
         SizeChanged += (_, e) =>
         {
+            ArrangeStatus();
             var wide = e.NewSize.Width >= 600;
             var incoming = wide ? ZoomLabel : CompactZoomLabel;
             var outgoing = wide ? CompactZoomLabel : ZoomLabel;
