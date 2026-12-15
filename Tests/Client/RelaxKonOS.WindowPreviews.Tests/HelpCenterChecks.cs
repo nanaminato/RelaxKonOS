@@ -401,8 +401,16 @@ internal static class HelpCenterChecks
             Press(Key.Down, PhysicalKey.ArrowDown);
             Press(Key.Back, PhysicalKey.Backspace, OperatingSystem.IsMacOS() ? RawInputModifiers.Alt : RawInputModifiers.Control);
             Check(search.IsFocused && string.IsNullOrEmpty(search.Text), "Word deletion uses the search editor.");
-            search.Text = "missing";
+            var beforeMiss = model.CurrentDocument;
+            search.Text = "docker";
             Dispatcher.UIThread.RunJobs();
+            search.Text = "missing";
+            Press(Key.Enter, PhysicalKey.Enter);
+            Check(tree.ItemCount == 0 && search.IsFocused && search.SelectedText == "missing" &&
+                model.CurrentDocument == beforeMiss, "Submitting a new unmatched query never opens a stale guide.");
+            host.KeyTextInput("docker");
+            Dispatcher.UIThread.RunJobs();
+            Check(search.Text == "docker" && tree.ItemCount > 1, "Typing replaces the failed query without leaving search.");
             var clear = view.GetVisualDescendants().OfType<Button>().Single(button => button.Name == "ClearGuideSearch");
             Check(search.Bounds.Width == emptySearchWidth && clear.TranslatePoint(default, search)!.Value.X >=
                 search.Bounds.Width - search.Padding.Right, "The clear action fits inside the stable search field.");

@@ -16,7 +16,7 @@ public sealed class HelpCenterApp : IExternalRemoteApplication, IExternalAppActi
     public ApplicationManifest Manifest { get; } = new(
         new AppId("com.relaxkonos.example.help-center"),
         "Help Center",
-        "0.1.15-dev",
+        "0.1.16-dev",
         "❔",
         "Offline, localized guides opened through help:// links",
         InstancePolicy: ApplicationInstancePolicy.SingleWindow,

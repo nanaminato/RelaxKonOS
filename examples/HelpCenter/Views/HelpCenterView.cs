@@ -297,8 +297,10 @@ public sealed class HelpCenterView : UserControl
             empty.Text = labels.NoMatches;
             ShowContents(browsing);
         }
+        string? filteredQuery = null;
         void Filter()
         {
+            filteredQuery = search.Text;
             _document.ClearMatch();
             UpdateMatches();
             clear.IsVisible = !string.IsNullOrEmpty(search.Text);
@@ -309,7 +311,16 @@ public sealed class HelpCenterView : UserControl
                 ? FindDocument(nodes, viewModel.CurrentDocument) : nodes.FirstOrDefault();
             empty.IsVisible = nodes.Count == 0;
         }
-        search.TextChanged += (_, _) => Filter();
+        // TextChanged can still be queued when a keyboard command arrives.
+        IReadOnlyList<HelpTreeNode> Results()
+        {
+            if (filteredQuery != search.Text) Filter();
+            return (IReadOnlyList<HelpTreeNode>)_tree.ItemsSource!;
+        }
+        search.TextChanged += (_, _) =>
+        {
+            if (filteredQuery != search.Text) Filter();
+        };
         search.GotFocus += (_, _) =>
         {
             // Enter in the search field opens the first match, even after reading another result.
@@ -382,7 +393,7 @@ public sealed class HelpCenterView : UserControl
                 {
                     if (!reader.IsKeyboardFocusWithin || string.IsNullOrWhiteSpace(search.Text) ||
                         viewModel.CurrentDocument is not { } guide ||
-                        !viewModel.Search(search.Text).Any(result => result.Document == guide) ||
+                        !Results().Any(result => result.Document == guide) ||
                         !_document.ResumeMatch(reader, PassageTerms(guide, includeTitle: true), previous)) return;
                 }
                 // Showing the match counter can wrap the toolbar and resize the viewport.
@@ -484,10 +495,10 @@ public sealed class HelpCenterView : UserControl
             {
                 OpenResult(selected);
             }
-            else if (search.IsFocused && e.Key == Key.Enter && !string.IsNullOrWhiteSpace(search.Text)
-                     && viewModel.Search(search.Text).FirstOrDefault()?.Document is { } match)
+            else if (search.IsFocused && e.Key == Key.Enter && !string.IsNullOrWhiteSpace(search.Text))
             {
-                OpenResult(match);
+                if (Results().FirstOrDefault()?.Document is { } match) OpenResult(match);
+                else search.SelectAll();
             }
             else return;
             e.Handled = true;
