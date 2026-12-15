@@ -506,6 +506,10 @@ Windows 11 示例桌面同进程补验（2026-12-13）：`--native-video` 在 80
 
 ## 实施与验证记录
 
+### 启动器整词删除与搜索框一致
+
+Windows 上 Release 无头测试 `--readiness-only` 验证 Windows、macOS 与 Ubuntu 三种布局从结果磁贴整词删除、继续编辑与撤销。`--windows11-only` 将整词修饰键临时改为 Alt，验证 Ctrl+Backspace 保留焦点和查询、Alt+Backspace 删除末词，随后撤销和重做。两组均通过。未验证原生 macOS 与 Ubuntu 键盘输入。
+
 ### 服务器监控 0.2.20-dev 资源摘要
 
 Release `--server-monitor-only` 通过。模拟样本覆盖内存已用与总容量、收发速率、多网卡单向缺失、零速率和撤权清空，检查中英日三种语言在 680 DIP 三列布局下的摘要。未连接真实服务器。

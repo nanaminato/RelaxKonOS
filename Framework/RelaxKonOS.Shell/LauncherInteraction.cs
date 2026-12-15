@@ -526,13 +526,14 @@ public static class LauncherInteraction
                 return;
             }
 
-            var word = OperatingSystem.IsMacOS() ? KeyModifiers.Alt : KeyModifiers.Control;
-            if (e.Key == Key.Back && e.KeyModifiers == word && !string.IsNullOrEmpty(search.Text) && ResumeSearch(e.Source))
+            if (e.Key == Key.Back && e.KeyModifiers != KeyModifiers.None &&
+                e.KeyModifiers == shortcuts?.WholeWordTextActionModifiers &&
+                !string.IsNullOrEmpty(search.Text) && ResumeSearch(e.Source))
             {
                 // Let the text editor handle word boundaries, selection and undo.
                 search.RaiseEvent(new KeyEventArgs
                 {
-                    RoutedEvent = InputElement.KeyDownEvent, Key = e.Key, KeyModifiers = word
+                    RoutedEvent = InputElement.KeyDownEvent, Key = e.Key, KeyModifiers = e.KeyModifiers
                 });
                 e.Handled = true;
                 return;

@@ -721,9 +721,22 @@ internal static class Windows11DesktopChecks
         Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
         Move(Key.Down, PhysicalKey.ArrowDown);
         Check(catalogScroll.IsKeyboardFocusWithin, "A multi-word query reaches its result.");
-        Move(Key.Back, PhysicalKey.Backspace, RawInputModifiers.Control);
+        var hotkeys = Application.Current!.PlatformSettings!.HotkeyConfiguration;
+        var previousWordModifier = hotkeys.WholeWordTextActionModifiers;
+        try
+        {
+            hotkeys.WholeWordTextActionModifiers = KeyModifiers.Alt;
+            Move(Key.Back, PhysicalKey.Backspace, RawInputModifiers.Control);
+            Check(catalogScroll.IsKeyboardFocusWithin && search.Text == "Tool Kit",
+                "An unconfigured word shortcut leaves the focused result alone.");
+            Move(Key.Back, PhysicalKey.Backspace, RawInputModifiers.Alt);
+        }
+        finally
+        {
+            hotkeys.WholeWordTextActionModifiers = previousWordModifier;
+        }
         Check(search.IsFocused && search.Text == "Tool " && search.CaretIndex == 5,
-            "Ctrl+Backspace removes the last word from a result.");
+            "Configured Alt+Backspace removes the last word from a result.");
         Move(Key.Down, PhysicalKey.ArrowDown);
         Check(catalogScroll.IsKeyboardFocusWithin, "Undo starts on a result.");
         Move(Key.Z, PhysicalKey.Z, RawInputModifiers.Control);
