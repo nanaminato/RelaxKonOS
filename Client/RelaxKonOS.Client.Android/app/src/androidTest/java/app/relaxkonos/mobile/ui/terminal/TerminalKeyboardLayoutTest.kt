@@ -40,7 +40,6 @@ import androidx.compose.ui.input.InputModeManager
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.onRoot
-import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.relaxkonos.mobile.core.auth.SessionState
@@ -68,18 +67,9 @@ class TerminalKeyboardLayoutTest {
     private fun secondSessionLabel() = InstrumentationRegistry.getInstrumentation().targetContext
         .getString(R.string.terminal_session_name, 2)
 
-    // Modifier.size is constrained by the activity. Fit the tablet fixture into phone pixels
-    // without changing the density of the real IME test or an already-wide emulator.
-    @androidx.compose.runtime.Composable
-    private fun layoutDensity(width: Dp, scale: Float): Density {
-        val pixels = androidx.compose.ui.platform.LocalWindowInfo.current.containerSize.width
-        val density = LocalDensity.current.density
-        return Density(if (width >= 840.dp && pixels > 0) minOf(density, pixels / width.value) else density, scale)
-    }
-
     private fun show(width: Dp, height: Dp, keyboard: Dp, consumedBottom: Dp = 0.dp, scale: Float = 1f) {
         rule.setContent {
-            CompositionLocalProvider(LocalDensity provides layoutDensity(width, scale)) {
+            CompositionLocalProvider(LocalDensity provides terminalFixtureDensity(width, height, scale)) {
                 MaterialTheme {
                     Box(Modifier.size(width, height).testTag("window")) {
                         val shellPadding = PaddingValues(bottom = consumedBottom)
@@ -90,6 +80,24 @@ class TerminalKeyboardLayoutTest {
                 }
             }
         }
+        if (width >= 840.dp) {
+            val window = rule.onNodeWithTag("window")
+            window.assertTerminalViewport(width, height)
+            if (keyboard > 0.dp) {
+                window.assertAboveKeyboard(rule.onNode(hasSetTextAction()), keyboard)
+            }
+        }
+    }
+
+    private fun showTablet(scale: () -> Float = { 1f }, content: @androidx.compose.runtime.Composable () -> Unit) {
+        rule.setContent {
+            CompositionLocalProvider(LocalDensity provides terminalFixtureDensity(960.dp, 600.dp, scale())) {
+                MaterialTheme {
+                    Box(Modifier.size(960.dp, 600.dp).testTag("window")) { content() }
+                }
+            }
+        }
+        rule.onNodeWithTag("window").assertTerminalViewport(960.dp, 600.dp)
     }
 
     private fun assertReadableEditorAndOutput() {
@@ -205,14 +213,8 @@ class TerminalKeyboardLayoutTest {
     @Test fun fontAndKeyboardConstraintsCollapseSidebarWithoutLosingDraft() {
         val scale = mutableStateOf(1f)
         val keyboard = mutableStateOf(0.dp)
-        rule.setContent {
-            CompositionLocalProvider(LocalDensity provides layoutDensity(960.dp, scale.value)) {
-                MaterialTheme {
-                    Box(Modifier.size(960.dp, 600.dp)) {
-                        ServerTerminalContent(owner, state, {}, {}, { true }, { _, _ -> }, {}, {}, imeInsets = WindowInsets(bottom = keyboard.value))
-                    }
-                }
-            }
+        showTablet(scale = { scale.value }) {
+            ServerTerminalContent(owner, state, {}, {}, { true }, { _, _ -> }, {}, {}, imeInsets = WindowInsets(bottom = keyboard.value))
         }
         rule.onNode(hasSetTextAction()).performTextInput("keep draft")
         rule.onNodeWithTag("terminal-session-sidebar").assertIsDisplayed()
@@ -225,13 +227,9 @@ class TerminalKeyboardLayoutTest {
     @Test fun sessionSwitchRestoresDraftAndCancelsAReviewedPasteToThePreviousSession() {
         val selected = mutableStateOf("first")
         val presentation = TerminalPresentation().apply { bindOwner(owner) }
-        rule.setContent {
-            MaterialTheme {
-                Box(Modifier.size(960.dp, 600.dp)) {
-                    ServerTerminalContent(owner, state.copy(sessionId = selected.value), {}, { selected.value = it ?: "new" }, { true }, { _, _ -> }, {}, {},
-                        imeInsets = WindowInsets(0), presentation = presentation)
-                }
-            }
+        showTablet {
+            ServerTerminalContent(owner, state.copy(sessionId = selected.value), {}, { selected.value = it ?: "new" }, { true }, { _, _ -> }, {}, {},
+                imeInsets = WindowInsets(0), presentation = presentation)
         }
         rule.onNode(hasSetTextAction()).performTextInput("first draft")
         rule.runOnIdle { presentation.preparePaste("echo first\necho second") }
@@ -420,13 +418,9 @@ class TerminalKeyboardLayoutTest {
         val plain = transcript.append("\u001b[31m红色\u001b[0m 日本語 😀\u001b[?25l".toByteArray())
         val presentation = TerminalPresentation().apply { bindOwner(owner) }
         val writes = AtomicInteger()
-        rule.setContent {
-            MaterialTheme {
-                Box(Modifier.size(960.dp, 600.dp)) {
-                    ServerTerminalContent(owner, state.copy(output = plain, frame = transcript.frame), {}, {}, { writes.incrementAndGet(); true }, { _, _ -> }, {}, {},
-                        imeInsets = WindowInsets(0), presentation = presentation)
-                }
-            }
+        showTablet {
+            ServerTerminalContent(owner, state.copy(output = plain, frame = transcript.frame), {}, {}, { writes.incrementAndGet(); true }, { _, _ -> }, {}, {},
+                imeInsets = WindowInsets(0), presentation = presentation)
         }
         rule.onNodeWithTag("terminal-output").assertIsDisplayed()
         rule.runOnIdle { presentation.searchOpen = true; presentation.search = "日本語" }

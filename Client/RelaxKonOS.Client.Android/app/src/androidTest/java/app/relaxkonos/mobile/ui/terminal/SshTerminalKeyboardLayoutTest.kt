@@ -35,7 +35,6 @@ import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performTextInput
-import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import org.junit.Assert.*
@@ -62,8 +61,7 @@ class SshTerminalKeyboardLayoutTest {
 
     private fun show(width: Dp, height: Dp, keyboard: Dp, consumed: Dp = 0.dp, scale: Float = 1f) {
         rule.setContent {
-            val density = LocalDensity.current
-            CompositionLocalProvider(LocalDensity provides Density(density.density, scale)) {
+            CompositionLocalProvider(LocalDensity provides terminalFixtureDensity(width, height, scale)) {
                 MaterialTheme {
                     Box(Modifier.size(width, height).testTag("window")) {
                         val padding = PaddingValues(bottom = consumed)
@@ -71,6 +69,13 @@ class SshTerminalKeyboardLayoutTest {
                             Modifier.padding(padding).consumeWindowInsets(padding), WindowInsets(bottom = keyboard))
                     }
                 }
+            }
+        }
+        if (width >= 840.dp) {
+            val window = rule.onNodeWithTag("window")
+            window.assertTerminalViewport(width, height)
+            if (keyboard > 0.dp) {
+                window.assertAboveKeyboard(rule.onNode(hasSetTextAction()), keyboard)
             }
         }
     }
