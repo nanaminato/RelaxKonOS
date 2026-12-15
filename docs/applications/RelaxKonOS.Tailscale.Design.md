@@ -1,5 +1,11 @@
 # Tailscale 管理器
 
+## P3-03 只读探测原型
+
+[TailscaleNodeProbe](../../RelaxKonOS.Server/Tailscale/TailscaleNodeProbe.cs) 在固定 status 命令两侧核对同一执行通道的服务实例。仅当服务缺失和命令未安装一致时报告未安装。区分服务停用、不可达、超时、读期间切换、损坏响应、启动、待登录、待设备授权、过期、离线与在线。登录状态变化时不沿用旧节点。挑战只记录是否存在，不保留 URL。缺失、损坏或身份重复的 Peer 不作为空网络发布。内部证据不能直接作为对外状态响应。
+
+Server.Tests --tailscale-observation-only 使用合成服务及命令输出，无登录、控制日志或网络变更。尚未接入真实服务实例采样、Helper 传输和公共观察投影。现行生产状态接口仍保持原有行为。
+
 接收 Windows 安装快照时，快照和 Facts 两层均拒绝未声明的字段，包括旧 View、用户动作和观察摘要。Facts 必须给出 Tailscale 的 Windows MSI 模式、目标、宿主、正修订号及问题列表。恢复标记与待办引用必须一致，非空 VerifiedOperationId 必须对应已提交操作。用户可执行的动作由 Server 在读取事实后按当前权限计算。
 
 Windows MSI 安装状态查询使用 Helper 协议 1.2 的 TailscaleInstallerSnapshot.Facts，返回原生状态、模式、问题、提交与待办引用。VerifiedOperationId 只证明所查操作，不能用当前版本或一次新的查询号替代。查询不创建控制目录或 native.lock，不删除 pending.json。待办与已验证提交并存时分别上报，仅授权写入或恢复流程可关闭待办。此路径独立于节点登录和网络控制。

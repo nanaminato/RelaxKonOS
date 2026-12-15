@@ -50,6 +50,11 @@ if (args is ["--module-domain-boundaries-only"])
     if (OperatingSystem.IsWindows()) await WindowsFirewallChecks.RunAsync();
     return;
 }
+if (args is ["--tailscale-observation-only"])
+{
+    await TailscaleNodeProbeChecks.RunAsync();
+    return;
+}
 if (args is ["--tailscale-boundary-only"])
 {
     await TailscaleBoundaryChecks.RunAsync();

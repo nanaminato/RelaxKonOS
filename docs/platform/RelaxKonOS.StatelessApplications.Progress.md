@@ -1,5 +1,9 @@
 # 内置应用无状态化实施记录
 
+## P3-03 · 只读节点探测夹具
+
+P3-02 未放行，仅做隔离验证。Server.Tests --tailscale-observation-only 在 Debug 与 Release 均通过，覆盖 T01 的服务、节点、对端缺口和敏感载荷分离，未连接真实 daemon。--tailscale-boundary-only 在 Release 通过 34 项，Debug 在挑战读取后的对象回收断言失败，保留追踪。尚未验证真实日志移除与管理通道切换。
+
 ## P3-02 · 桌面策略管理与回执恢复
 
 WindowPreviews.Tests --firewall-only 通过。隔离窗口覆盖中英日三语窄窗口默认策略选择、Windows 混合值、启停意图、原值不匹配、晚到响应、过期、未决时禁止切页、重新打开查询以及 UFW 停用只读。三语 46 个观察键与参数一致，已检查重复键。未接入生产宿主或执行真实系统变更。
