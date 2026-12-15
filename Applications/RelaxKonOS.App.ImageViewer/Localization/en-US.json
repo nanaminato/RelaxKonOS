@@ -9,6 +9,7 @@
                     "image_viewer.more":  "More actions",
                     "image_viewer.rotate_right": "Rotate right",
                     "image_viewer.rotate_left": "Rotate left",
+                    "image_viewer.reset_rotation": "Restore original orientation",
                     "image_viewer.reset_zoom":  "Reset zoom",
                     "image_viewer.fit_to_view":  "Fit",
                     "image_viewer.fit_width": "Fit width",

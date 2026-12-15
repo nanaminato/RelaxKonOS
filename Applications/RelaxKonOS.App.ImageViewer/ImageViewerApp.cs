@@ -9,7 +9,7 @@ namespace RelaxKonOS.App.ImageViewer;
 public class ImageViewerApp : IExternalRemoteApplication, IExternalFileOpenApplication
 {
     public virtual ApplicationManifest Manifest { get; } = new(new AppId("relaxkonos.imageviewer"),
-        "Image Viewer", "1.0.16", IconGlyph: "🖼️", RequestedPermissions: [AppPermissions.ServerFilesRead],
+        "Image Viewer", "1.0.17", IconGlyph: "🖼️", RequestedPermissions: [AppPermissions.ServerFilesRead],
         SupportedFileExtensions: ImageDecoder.SupportedExtensions);
 
     protected virtual string? TitleOverride(string language, string? path) => null;

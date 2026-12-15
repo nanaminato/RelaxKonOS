@@ -85,6 +85,18 @@ internal static class ImageViewerWorkspaceChecks
             Dispatcher.UIThread.RunJobs();
             Check(model.ZoomPercent == 200 && !flyout.IsOpen, "Selecting a zoom preset updates the image and dismisses the menu.");
             CheckZoomSelection(false, 200);
+            var restore = flyout.Items.OfType<MenuItem>().Single(item => item.Name == "ResetRotationAction");
+            Check(!model.ResetRotationCommand.CanExecute(null), "An upright image needs no orientation reset.");
+            KeyPress(officialWindow, Key.R, KeyModifiers.Control);
+            KeyPress(officialWindow, Key.R, KeyModifiers.Control);
+            flyout.ShowAt(more);
+            Dispatcher.UIThread.RunJobs();
+            Check(model.Rotation == 180 && restore.IsEnabled && restore.Focus(), "Restore is reachable for an inverted image.");
+            host.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+            host.KeyRelease(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+            Dispatcher.UIThread.RunJobs();
+            Check(!flyout.IsOpen && model.Rotation == 0 && model.ZoomPercent == 200 &&
+                !model.ResetRotationCommand.CanExecute(null), "Restore keeps manual zoom and dismisses the menu.");
             flyout.ShowAt(more);
             Dispatcher.UIThread.RunJobs();
             levels.Open();
@@ -492,6 +504,10 @@ internal static class ImageViewerWorkspaceChecks
             var pilotModel = (ImageViewerViewModel)pilotView.DataContext!;
             CheckFit(pilotModel);
             host.UpdateLayout();
+            pilotModel.RotateLeftCommand.Execute(null);
+            pilotModel.ResetRotationCommand.Execute(null);
+            Check(pilotModel.ResetRotationText == "元の向きに戻す" && pilotModel.Rotation == 0, "The pilot restores the original orientation.");
+            CheckFit(pilotModel);
             var pilotRight = pilotView.FindControl<Button>("RotateRightButton")!;
             Check(pilotRight.IsEffectivelyVisible && Equals(ToolTip.GetTip(pilotRight), "右に回転") &&
                 pilotRight.Command == pilotModel.RotateRightCommand, "The pilot exposes the localized rotation shortcut.");

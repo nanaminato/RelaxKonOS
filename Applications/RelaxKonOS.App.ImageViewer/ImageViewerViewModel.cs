@@ -105,6 +105,7 @@ public sealed partial class ImageViewerViewModel : ObservableObject, IDisposable
     public string ZoomOutText => Text("image_viewer.zoom_out");
     public string MoreText => Text("image_viewer.more");
     public string RotateRightText => Text("image_viewer.rotate_right");
+    public string ResetRotationText => Text("image_viewer.reset_rotation");
     public string RotateLeftText => Text("image_viewer.rotate_left");
     public string FitWidthText => Text("image_viewer.fit_width");
     public string FitHeightText => Text("image_viewer.fit_height");
@@ -150,6 +151,7 @@ public sealed partial class ImageViewerViewModel : ObservableObject, IDisposable
         FitHeightCommand.NotifyCanExecuteChanged();
         RotateRightCommand.NotifyCanExecuteChanged();
         RotateLeftCommand.NotifyCanExecuteChanged();
+        ResetRotationCommand.NotifyCanExecuteChanged();
     }
 
     private bool CanZoomIn => HasImage && ZoomPercent < 400;
@@ -171,7 +173,10 @@ public sealed partial class ImageViewerViewModel : ObservableObject, IDisposable
     public int Rotation
     {
         get => _rotation;
-        private set => SetProperty(ref _rotation, value);
+        private set
+        {
+            if (SetProperty(ref _rotation, value)) ResetRotationCommand.NotifyCanExecuteChanged();
+        }
     }
 
     [RelayCommand(CanExecute = nameof(HasImage))]
@@ -179,6 +184,11 @@ public sealed partial class ImageViewerViewModel : ObservableObject, IDisposable
 
     [RelayCommand(CanExecute = nameof(HasImage))]
     private void RotateLeft() => Rotate(270);
+
+    private bool CanResetRotation => HasImage && Rotation != 0;
+
+    [RelayCommand(CanExecute = nameof(CanResetRotation))]
+    private void ResetRotation() => Rotate(360 - Rotation);
 
     private void Rotate(int degrees)
     {
@@ -456,7 +466,7 @@ public sealed partial class ImageViewerViewModel : ObservableObject, IDisposable
     {
         if (_disposed) return;
         foreach (var property in new[] { nameof(ViewerTitle), nameof(DocumentName), nameof(DimensionsText), nameof(SessionText),
-                     nameof(ShowPathText), nameof(RetryText), nameof(PermissionsText), nameof(OpenText), nameof(ImageFilterText), nameof(ZoomLevelText), nameof(ZoomInText), nameof(ZoomOutText), nameof(MoreText), nameof(RotateRightText), nameof(RotateLeftText), nameof(FitText), nameof(FitWidthText), nameof(FitHeightText), nameof(ResetZoomText),
+                     nameof(ShowPathText), nameof(RetryText), nameof(PermissionsText), nameof(OpenText), nameof(ImageFilterText), nameof(ZoomLevelText), nameof(ZoomInText), nameof(ZoomOutText), nameof(MoreText), nameof(RotateRightText), nameof(RotateLeftText), nameof(ResetRotationText), nameof(FitText), nameof(FitWidthText), nameof(FitHeightText), nameof(ResetZoomText),
                      nameof(ShortcutsText), nameof(ToggleZoomText), nameof(StatusText) })
             OnPropertyChanged(property);
     }

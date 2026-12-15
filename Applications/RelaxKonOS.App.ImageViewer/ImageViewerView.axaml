@@ -55,6 +55,7 @@
                         <Separator />
                         <MenuItem Header="{Binding RotateRightText}" Command="{Binding RotateRightCommand}" InputGesture="Ctrl+R" />
                         <MenuItem Header="{Binding RotateLeftText}" Command="{Binding RotateLeftCommand}" InputGesture="Ctrl+Shift+R" />
+                        <MenuItem x:Name="ResetRotationAction" Header="{Binding ResetRotationText}" Command="{Binding ResetRotationCommand}" />
                         <Separator />
                         <MenuItem x:Name="ZoomLevels" Header="{Binding ZoomLevelText}" IsEnabled="{Binding HasImage}">
                             <MenuItem Header="25%" ToggleType="Radio" Command="{Binding SelectZoomCommand}">
