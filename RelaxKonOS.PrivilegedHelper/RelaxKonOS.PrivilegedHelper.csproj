@@ -13,6 +13,7 @@
     <ProjectReference Include="../Shared/RelaxKonOS.ServerModule.Tailscale.Contracts/RelaxKonOS.ServerModule.Tailscale.Contracts.csproj" />
     <ProjectReference Include="../ServerModules/RelaxKonOS.ServerModule.Terminal/RelaxKonOS.ServerModule.Terminal.csproj" />
     <Compile Include="../RelaxKonOS.Server/Tailscale/TailscaleManager.cs;../RelaxKonOS.Server/Tailscale/TailscaleStatusCommand.cs" Link="Tailscale/%(Filename)%(Extension)" />
+    <Compile Include="../RelaxKonOS.Server/Files/PinnedDirectoryReader.cs;../RelaxKonOS.Server/Files/PinnedInputSetReader.cs" Link="Files/%(Filename)%(Extension)" />
     <Compile Include="../RelaxKonOS.Server/Files/FileArchiveService*.cs;../RelaxKonOS.Server/Files/LocalArchiveFileSystem.cs;../RelaxKonOS.Server/Files/IArchiveReader.cs;../RelaxKonOS.Server/Files/SevenZipArchiveProvider.cs;../RelaxKonOS.Server/Files/ArchivePasswordException.cs" Link="Files/%(Filename)%(Extension)" />
     <None Include="../RelaxKonOS.Server/Assets/SevenZip/**/*" Link="Assets/SevenZip/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <None Include="../RelaxKonOS.Server/Assets/Mihomo/GeoData/geoip.metadb;../RelaxKonOS.Server/Assets/Mihomo/GeoData/geoip.dat;../RelaxKonOS.Server/Assets/Mihomo/GeoData/geosite.dat;../RelaxKonOS.Server/Assets/Mihomo/GeoData/country.mmdb;../RelaxKonOS.Server/Assets/Mihomo/GeoData/GeoLite2-ASN.mmdb"

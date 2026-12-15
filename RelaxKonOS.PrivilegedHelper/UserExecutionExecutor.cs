@@ -122,6 +122,7 @@ public static class UserExecutionExecutor
             UserExecutionOperationKind.GitConflictWrite => GitConflictFileAccess.Write(path!, request.FileName!, Convert.FromBase64String(request.ContentBase64!), request.ExpectedSha256!),
             UserExecutionOperationKind.FileGetInfo => Info(path),
             UserExecutionOperationKind.FileRead => await ReadAsync(path!, request.Offset!.Value, request.ExpectedBytes!.Value),
+            UserExecutionOperationKind.FileReadPinnedSet => await RelaxKonOS.Server.Files.PinnedInputSetReader.ReadAsync(request.Path!, request.PinnedPaths!, CancellationToken.None),
             UserExecutionOperationKind.FileReadText => await ReadTextAsync(path!),
             UserExecutionOperationKind.FileWrite => await WriteAsync(path!, request.ContentBase64!),
             UserExecutionOperationKind.FileWriteIfMatch => ConditionalFileWrite.ReplaceIfVersion(path!,

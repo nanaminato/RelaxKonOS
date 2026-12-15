@@ -13,6 +13,7 @@ public static class UserExecutionRequestPolicy
             || request.OperationId is not { } operationId || operationId == Guid.Empty
             || !Enum.IsDefined(request.Operation))
             return false;
+        if (request.Operation != UserExecutionOperationKind.FileReadPinnedSet && request.PinnedPaths != null) return false;
         if (request.Operation != UserExecutionOperationKind.GitFileRevisions && request.GitPaths != null) return false;
         if (request.Operation is UserExecutionOperationKind.GitTextRead or UserExecutionOperationKind.GitTextWrite
             or UserExecutionOperationKind.GitSearchDirectory or UserExecutionOperationKind.GitFileRevisions)
@@ -61,6 +62,10 @@ public static class UserExecutionRequestPolicy
                 or UserExecutionOperationKind.FileDirectorySecurity
                 => !terminal && request.Path is not null && noDestination && noName && noContent
                     && noMode && noGit && noTerminal && noStaging && !request.Overwrite,
+            UserExecutionOperationKind.FileReadPinnedSet => !terminal && noDestination && noName && noContent &&
+                noMode && noGit && noTerminal && noStaging && !request.Overwrite &&
+                request.Identity.StableIdentity is { Length: > 0 } and not ("0" or "S-1-5-18") &&
+                PinnedInputSet.ValidSelection(request.Path, request.PinnedPaths),
             UserExecutionOperationKind.FileRead => !terminal && request.Path is not null
                 && noDestination && noName && noContent && noMode && noGit && noTerminal
                 && request.Offset is >= 0 && request.ExpectedBytes is >= 0 and <= UserExecutionFileReads.MaximumChunkBytes

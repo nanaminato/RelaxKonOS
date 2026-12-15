@@ -10,6 +10,8 @@ Developer 配置将 Docker Manager 列为交互式安装项。用户从应用安
 
 **P3-01 隔离接口**
 
+Compose 选源使用用户执行协议 1.18 的 FileReadPinnedSet。宿主独立核验 DockerRead、文件读取权限和有效 OS 用户，读取前后复核连接范围。每组最多 16 个有序定义文件与 16 个显式环境文件，合计不超过 1 MiB。未选中的 .env 不自动加载。文件读失败不尝试以服务身份或提权通道重读。选源引用绑定用户身份、目录和文件实体、文件内容、项目和连接代次。该适配器尚未开放生产选源路由。
+
 `IServerDockerResources.ObserveInventoryAsync` 通过 `GET /api/v1.0/docker/inventory` 读取同一轮 Engine 资源与 Compose 成员快照。仅在测试宿主映射，正式应用尚未切换。应用需要 ServerDockerRead，宿主还会检查 DockerRead 和已选 Engine，读取后复核授权及连接代次。资源和项目各自携带覆盖状态。卷占用者和项目成员使用同批容器引用，客户端拒绝悬空引用，缺少源文件不产生部署权限。
 
 桌面 Docker Manager 通过 SDK 控制已安装引擎、读取代理状态和管理当前账户的镜像源。停止和重启仍需确认。运行时安装由组件中心处理，主机代理写入由桌面设置处理。

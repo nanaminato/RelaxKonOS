@@ -37,6 +37,7 @@ internal static class DirectUserExecutionOperations
             UserExecutionOperationKind.FileListDirectory => direct.GetDirectory(request.Path),
             UserExecutionOperationKind.FileGetInfo => direct.GetInfo(request.Path!),
             UserExecutionOperationKind.FileRead => ReadDirect(direct, request, cancellationToken),
+            UserExecutionOperationKind.FileReadPinnedSet => await RelaxKonOS.Server.Files.PinnedInputSetReader.ReadAsync(request.Path!, request.PinnedPaths!, cancellationToken),
             UserExecutionOperationKind.FileReadText => new FileReadResult(Convert.ToBase64String(await direct.ReadTextBytesAsync(request.Path!)), Path.GetFileName(request.Path!), "text/plain"),
             UserExecutionOperationKind.FileWrite => await direct.WriteFileAsync(request.Path!, Bytes(request.ContentBase64!)),
             UserExecutionOperationKind.FileWriteIfMatch => await direct.WriteFileIfMatchAsync(request.Path!,

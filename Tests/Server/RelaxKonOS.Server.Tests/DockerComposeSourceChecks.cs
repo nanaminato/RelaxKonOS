@@ -1,4 +1,6 @@
 using System.Text.Json;
+using RelaxKonOS.Server.Files;
+using RelaxKonOS.Protocol.UserExecution;
 using RelaxKonOS.Server.Docker;
 using RelaxKonOS.Server.Observations;
 
@@ -223,13 +225,13 @@ internal static class DockerComposeSourceChecks
     {
         internal bool Revoked;
         internal int Calls;
-        public Task<ComposeSourceSnapshot> ReadAsUserAsync(ObservationScope scope, string root,
-            IReadOnlyList<string> files, Func<CancellationToken, Task<ComposeSourceSnapshot>> read, CancellationToken ct)
+        public Task<PinnedInputSet> ReadAsUserAsync(ObservationScope scope, string root,
+            IReadOnlyList<string> files, CancellationToken ct)
         {
             Calls++;
-            if (Revoked || scope != expected || root != directory || files.Any(f => Path.GetDirectoryName(f) != root))
+            if (Revoked || scope != expected || root != directory || files.Any(f => Path.GetFileName(f) != f))
                 throw new UnauthorizedAccessException();
-            return read(ct);
+            return PinnedInputSetReader.ReadAsync(root, files, ct);
         }
     }
 }

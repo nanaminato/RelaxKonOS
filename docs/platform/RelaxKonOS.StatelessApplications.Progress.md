@@ -1,5 +1,11 @@
 # 内置应用无状态化实施记录
 
+## P3-01 · Compose 普通用户批量选源读取
+
+用户执行协议 1.18 新增 FileReadPinnedSet，Server 与 Helper 须同步升级。选源通过 [ComposeUserSourceAccess](../../RelaxKonOS.Server/Docker/ComposeUserSourceAccess.cs) 前后核对 Docker 和文件读取授权，以 OS 用户执行封闭请求。拒绝跨作用域、旧版本、越界路径、重复实体、超限与乱序结果。文件身份和用户身份进入选源修订，读取失败不尝试提升。Linux 在降权后读取，Windows 在模拟令牌范围内等待完成，Direct 复用相同文件校验。
+
+Windows Debug，Helper 与 Server.Tests 构建通过。--observations-only、--user-execution-only、--terminal-contract-only、--smb-samples-only、--file-services-only、--host-storage-only、--docker-reviewed-recovery-only、--docker-process-recovery-only、--docker-observation-only、--docker-resources-only、--docker-compose-code-only、--docker-isolated-render-only 通过。授权测试使用真实临时文件和模拟传输，未实测 LocalSystem 模拟用户、Linux 降权及生产选源路由。
+
 ## P3-01 · 跨进程恢复锁短暂等待
 
 首次在派发中终止工作进程后，立即核对仍读到 Dispatching。后续三轮未复现。跨进程恢复改为最多等待 200 毫秒取得互斥锁，同进程查询和普通派发不等待。超时仍视作可能在执行，不据此判定已退出。Windows Debug 在选源改造工作区构建后连续五轮 --docker-reviewed-recovery-only 通过，四个中断点共 20 次。

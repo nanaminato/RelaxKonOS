@@ -1,4 +1,6 @@
 using System.Text.Json;
+using RelaxKonOS.Server.Files;
+using RelaxKonOS.Protocol.UserExecution;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.Data.Sqlite;
 using RelaxKonOS.Protocol.Common;
@@ -112,12 +114,12 @@ internal static class ComposeCrashChecks
                     new("team", [new("fixture", "api", "running")], false, []), [])])));
         }
 
-        public Task<ComposeSourceSnapshot> ReadAsUserAsync(ObservationScope scope, string directory,
-            IReadOnlyList<string> files, Func<CancellationToken, Task<ComposeSourceSnapshot>> read, CancellationToken ct)
+        public Task<PinnedInputSet> ReadAsUserAsync(ObservationScope scope, string directory,
+            IReadOnlyList<string> files, CancellationToken ct)
         {
-            if (scope != Grant.Scope || directory != root || !files.SequenceEqual([Path.Combine(root, "compose.yml")]))
+            if (scope != Grant.Scope || directory != root || !files.SequenceEqual(["compose.yml"]))
                 throw new UnauthorizedAccessException();
-            return read(ct);
+            return PinnedInputSetReader.ReadAsync(root, files, ct);
         }
 
         private async Task Barrier(string at)

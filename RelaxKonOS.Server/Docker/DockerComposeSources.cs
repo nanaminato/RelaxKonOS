@@ -2,7 +2,7 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using Microsoft.AspNetCore.DataProtection;
 using RelaxKonOS.Protocol.Common;
-using RelaxKonOS.Server.Files;
+using RelaxKonOS.Protocol.UserExecution;
 using RelaxKonOS.Server.Observations;
 using RelaxKonOS.Protocol.Docker;
 
@@ -14,12 +14,9 @@ internal sealed record ComposeSourceTarget(string ProjectRef, string ExpectedRev
 internal sealed record ComposeSourceInput(string RelativePath, bool Environment, ReadOnlyMemory<byte> Bytes);
 internal sealed record ComposeSourceSnapshot(string Root, string[] Profiles, ComposeSourceInput[] Inputs, string Revision);
 
-// A trusted adapter must authorize every selected file and the directory, execute the callback
-// under the effective file identity, and revalidate before returning. No service identity fallback.
 internal interface IComposeSourceAccess
 {
-    Task<ComposeSourceSnapshot> ReadAsUserAsync(ObservationScope scope, string root, IReadOnlyList<string> files,
-        Func<CancellationToken, Task<ComposeSourceSnapshot>> read, CancellationToken ct);
+    Task<PinnedInputSet> ReadAsUserAsync(ObservationScope scope, string root, IReadOnlyList<string> files, CancellationToken ct);
 }
 
 internal sealed partial class DockerComposeSources(IComposeSourceAccess access,
@@ -84,30 +81,15 @@ internal sealed partial class DockerComposeSources(IComposeSourceAccess access,
         if (current.Projects.Summary.Outcome != ObservationOutcome.Complete || project == null ||
             project.Revision != target.ExpectedRevision || project.Value.AssociationConflict) throw Conflict();
 
-        var paths = selection.Files.Concat(selection.EnvironmentFiles)
-            .Select(file => Path.Combine(selection.Root, file)).ToArray();
-        var result = await access.ReadAsUserAsync(grant.Scope, selection.Root, Array.AsReadOnly(paths), async token =>
-        {
-            token.ThrowIfCancellationRequested();
-            var reader = new PinnedDirectoryReader([selection.Root]);
-            var directory = reader.IdentifyDirectory(selection.Root);
-            var inputs = new ComposeSourceInput[paths.Length];
-            var identities = new HashSet<string>(StringComparer.Ordinal);
-            var evidence = new string[paths.Length];
-            var remaining = 1024 * 1024;
-            for (int i = 0; i < paths.Length; i++)
-            {
-                var file = await reader.ReadPinnedAsync(paths[i], remaining, token);
-                if (!identities.Add(file.Identity) || file.PathStamp != reader.Identify(paths[i])) throw Conflict();
-                remaining -= file.Bytes.Length;
-                inputs[i] = new(Path.GetRelativePath(selection.Root, paths[i]), i >= selection.Files.Length, file.Bytes);
-                evidence[i] = Digest(file.Identity, file.PathStamp, SHA256.HashData(file.Bytes.Span));
-            }
-            if (directory != reader.IdentifyDirectory(selection.Root)) throw Conflict();
-            return new ComposeSourceSnapshot(selection.Root, selection.Profiles, inputs,
-                Digest(target, selection, directory, evidence));
-        }, ct);
+        var paths = selection.Files.Concat(selection.EnvironmentFiles).ToArray();
+        var set = await access.ReadAsUserAsync(grant.Scope, selection.Root, Array.AsReadOnly(paths), ct);
         ct.ThrowIfCancellationRequested();
+        if (!set.Matches(paths)) throw Conflict();
+        var inputs = set.Inputs.Select((f, i) =>
+            new ComposeSourceInput(f.RelativePath, i >= selection.Files.Length, f.Content)).ToArray();
+        var evidence = set.Inputs.Select(f => Digest(f.Identity, f.Stamp, SHA256.HashData(f.Content))).ToArray();
+        var result = new ComposeSourceSnapshot(selection.Root, selection.Profiles, inputs,
+            Digest(target, selection, set.DirectoryStamp, evidence));
         // Before an exact dependency graph is available, require a complete Engine-wide baseline.
         var inventory = current.Resources.Summary.Outcome == ObservationOutcome.Complete &&
             current.Resources.Items.All(r => !string.IsNullOrWhiteSpace(r.Revision))
@@ -118,21 +100,13 @@ internal sealed partial class DockerComposeSources(IComposeSourceAccess access,
 
     private static ComposeSourceSelection Validate(ComposeSourceSelection choice)
     {
-        if (choice.Root is not { Length: > 0 and <= 4096 } root || !Path.IsPathFullyQualified(root) ||
-            root.Any(char.IsControl) || Path.TrimEndingDirectorySeparator(Path.GetFullPath(root)) != root ||
-            Path.GetDirectoryName(root) == null || (OperatingSystem.IsWindows() && Path.GetPathRoot(root)?.Length != 3) ||
-            choice.Files is not { Length: > 0 and <= 16 } || choice.EnvironmentFiles is not { Length: <= 16 } ||
+        var root = choice.Root;
+        if (choice.Files is not { Length: > 0 and <= 16 } || choice.EnvironmentFiles is not { Length: <= 16 } ||
             choice.Profiles is not { Length: <= 32 }) throw Invalid();
         var files = choice.Files.ToArray();
         var env = choice.EnvironmentFiles.ToArray();
         var profiles = choice.Profiles.ToArray();
-        var unique = new HashSet<string>(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
-        foreach (var file in files.Concat(env))
-        {
-            if (file is not { Length: > 0 and <= 4096 } || Path.IsPathRooted(file) || file.Any(char.IsControl) ||
-                file.Contains(':') || file.Split('/', '\\').Any(p => p is "" or "." or "..") ||
-                Path.GetFullPath(Path.Combine(root, file)) != Path.Combine(root, file) || !unique.Add(file)) throw Invalid();
-        }
+        if (!PinnedInputSet.ValidSelection(root, [.. files, .. env])) throw Invalid();
         if (profiles.Any(p => p is not { Length: > 0 and <= 128 } || !char.IsAsciiLetterOrDigit(p[0]) ||
                 p.Any(c => !char.IsAsciiLetterOrDigit(c) && c is not ('_' or '-' or '.'))) ||
             profiles.Distinct(StringComparer.Ordinal).Count() != profiles.Length) throw Invalid();

@@ -79,6 +79,7 @@ internal static class ObservationAuthorizationChecks
             throw new Exception("Docker inventory invoked without a role");
         identity.AddClaim(observerRole);
         await DockerInventoryHttpChecks.RunAsync(factory, principal);
+        await ComposeUserSourceChecks.RunAsync(factory, principal);
         if (await Read(ObservationPolicy.Docker) is not Ok<int> || reads != 2)
             throw new Exception("Docker observer denied");
         if (await Read(ObservationPolicy.Components) is not Ok<int> ||

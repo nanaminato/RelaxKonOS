@@ -99,6 +99,7 @@ internal static class WindowsUserExecutionExecutor
             UserExecutionOperationKind.GitConflictWrite => GitConflictFileAccess.Write(ValidatePath(request.Path!), request.FileName!, Decode(request.ContentBase64!), request.ExpectedSha256!),
             UserExecutionOperationKind.FileGetInfo => GetInfo(ValidatePath(request.Path!)),
             UserExecutionOperationKind.FileRead => Read(ValidatePath(request.Path!), request.Offset!.Value, request.ExpectedBytes!.Value, cancellationToken),
+            UserExecutionOperationKind.FileReadPinnedSet => RelaxKonOS.Server.Files.PinnedInputSetReader.ReadAsync(request.Path!, request.PinnedPaths!, cancellationToken).GetAwaiter().GetResult(),
             UserExecutionOperationKind.FileReadText => ReadText(ValidatePath(request.Path!), cancellationToken),
             UserExecutionOperationKind.FileWrite => Write(ValidatePath(request.Path!),
                 Decode(request.ContentBase64!), cancellationToken),
