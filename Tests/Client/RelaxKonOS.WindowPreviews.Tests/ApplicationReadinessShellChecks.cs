@@ -827,6 +827,34 @@ internal static class ApplicationReadinessShellChecks
                     host.MouseUp(center, MouseButton.Left);
                     Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
                 }
+                if (kind == "ubuntu")
+                {
+                    (int Columns, double IconHeight) MeasureLauncher(int width, int height)
+                    {
+                        host.Width = width;
+                        host.Height = height;
+                        Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+                        Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+                        var tiles = shell.View.GetVisualDescendants().OfType<Button>()
+                            .Where(b => b.IsEffectivelyVisible && b.Classes.Contains("launcher-app")).ToArray();
+                        var top = tiles[0].TranslatePoint(default, host)!.Value.Y;
+                        var columns = tiles.Count(tile => Math.Abs(tile.TranslatePoint(default, host)!.Value.Y - top) < 1);
+                        var icon = ((Grid)tiles[0].Content!).Children.OfType<Viewbox>().Single();
+                        if (width == 564 && language == "zh-CN")
+                        {
+                            using var frame = new Avalonia.Media.Imaging.RenderTargetBitmap(new PixelSize(width, height));
+                            frame.Render(host);
+                            frame.Save(Path.Combine(directory, $"ubuntu-transition-{dark}.png"), new Avalonia.Media.Imaging.PngBitmapEncoderOptions());
+                        }
+                        return (columns, icon.Bounds.Height);
+                    }
+                    var smallerGrid = MeasureLauncher(556, 328);
+                    var largerGrid = MeasureLauncher(564, 336);
+                    var wideGrid = MeasureLauncher(720, 440);
+                    Check(smallerGrid.Columns >= 3 && largerGrid.Columns >= smallerGrid.Columns && wideGrid.Columns >= largerGrid.Columns &&
+                        smallerGrid.IconHeight >= 48 && largerGrid.IconHeight >= smallerGrid.IconHeight && wideGrid.IconHeight >= largerGrid.IconHeight,
+                        $"Ubuntu preserves columns and artwork as the launcher grows: {smallerGrid}, {largerGrid}, {wideGrid}.");
+                }
                 foreach (var height in new[] { 600, 320 })
                 {
                     host.Width = 320;
@@ -1357,9 +1385,9 @@ internal static class ApplicationReadinessShellChecks
                     kind + " returns focus to the search field when the focused result disappears.");
                 search.Text = "";
                 Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
-                // At 560 px Launchpad can fit this six-app fixture in two complete rows.
-                // Keep a third row off screen for paging and scroll restoration checks.
-                if (kind == "macos")
+                // Both grids now fit all six apps at 560 px. Keep a third row off screen
+                // for paging and scroll restoration checks.
+                if (kind is "macos" or "ubuntu")
                 {
                     host.Width = 320;
                     Dispatcher.UIThread.RunJobs(); host.UpdateLayout();

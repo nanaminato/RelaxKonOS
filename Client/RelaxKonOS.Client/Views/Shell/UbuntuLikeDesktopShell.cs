@@ -80,10 +80,13 @@ public sealed class UbuntuLikeDesktopShell() : LauncherDesktopShellBase(BuiltInS
         };
         panel.SizeChanged += (_, e) =>
         {
-            var compact = e.NewSize.Height < 300 || e.NewSize.Width < 500;
-            layout.Margin = compact ? new Thickness(e.NewSize.Width < 300 ? 8 : 16, 10)
-                : new Thickness(72, 28, 72, 48);
-            layout.RowSpacing = compact ? 8 : 26;
+            // Grow each inset only from spare space. Resizing across a breakpoint must
+            // never cost a column or shrink the artwork in the first two rows.
+            var side = 8 + Math.Clamp((e.NewSize.Width - 300) / 2, 0, 8)
+                + Math.Clamp((e.NewSize.Width - 500) / 2, 0, 56);
+            var extra = Math.Clamp(e.NewSize.Height - 322, 0, 74);
+            layout.Margin = new Thickness(side, 10 + Math.Min(extra, 18), side, 10 + Math.Clamp(extra - 36, 0, 38));
+            layout.RowSpacing = 8 + Math.Clamp(extra - 18, 0, 18);
         };
         var search = new TextBox
         {
