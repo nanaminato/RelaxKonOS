@@ -149,6 +149,9 @@
     <string name="monitor_trend_peak">%1$s peak: %2$s</string>
     <string name="monitor_trend_scale">Scale limit: %1$s</string>
     <string name="monitor_trend">Last 60 seconds</string>
+    <string name="monitor_previous_sample">Previous sample</string>
+    <string name="monitor_next_sample">Next sample</string>
+    <string name="monitor_clear_sample">Clear sample selection</string>
     <string name="monitor_no_reading">No reading</string>
     <string name="monitor_trend_description">%1$d samples with readings. Gaps are left blank.</string>
     <string name="monitor_trend_empty">No valid trend samples yet.</string>

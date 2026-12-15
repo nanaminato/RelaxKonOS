@@ -8,6 +8,9 @@ import androidx.compose.ui.Alignment
 import app.relaxkonos.mobile.core.foldSearchWidth
 import app.relaxkonos.mobile.ui.common.refreshShortcut
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.focusable
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -577,7 +580,50 @@ internal fun TrendChart(history: List<PerformanceSnapshot>, primary: (Performanc
             val scale = if (rateChart) rate(ceiling.toLong()) else percent(ceiling)
             Text(stringResource(R.string.monitor_trend_scale, scale), style = MaterialTheme.typography.labelSmall)
             val latest = first.maxOf { it.timeMillis }
-            Canvas(Modifier.fillMaxWidth().height(140.dp).semantics { contentDescription = description }
+            val readings = if (selectedIndex != null) {
+                val time = stringResource(R.string.monitor_sample_time, java.text.DateFormat.getTimeInstance(java.text.DateFormat.MEDIUM)
+                    .format(java.util.Date(first[selectedIndex].timeMillis)))
+                @Composable fun reading(label: String, value: Double?): String {
+                    val text = when {
+                        value == null -> stringResource(R.string.monitor_no_reading)
+                        rateChart -> rate(value.toLong())
+                        else -> percent(value)
+                    }
+                    return "$label · $text"
+                }
+                listOfNotNull(time, reading(firstLabel, first[selectedIndex].value),
+                    secondLabel?.let { reading(it, second.getOrNull(selectedIndex)?.value) })
+            } else emptyList()
+            fun select(index: Int?): Boolean {
+                cursor = index?.let { history[it].sequence to history[it].timestamp }
+                inspectSecond = null
+                return true
+            }
+            val previous = selectedIndex?.minus(1) ?: history.lastIndex
+            val next = selectedIndex?.plus(1) ?: 0
+            val previousLabel = stringResource(R.string.monitor_previous_sample)
+            val nextLabel = stringResource(R.string.monitor_next_sample)
+            val clearLabel = stringResource(R.string.monitor_clear_sample)
+            Canvas(Modifier.fillMaxWidth().height(140.dp).semantics {
+                contentDescription = description
+                if (readings.isNotEmpty()) stateDescription = readings.joinToString(" · ")
+                customActions = buildList {
+                    if (previous >= 0) add(CustomAccessibilityAction(previousLabel) { select(previous) })
+                    if (next < history.size) add(CustomAccessibilityAction(nextLabel) { select(next) })
+                    if (selectedIndex != null) add(CustomAccessibilityAction(clearLabel) { select(null) })
+                }
+            }.onPreviewKeyEvent { event ->
+                if (event.type != KeyEventType.KeyDown || event.isCtrlPressed || event.isAltPressed ||
+                    event.isShiftPressed || event.isMetaPressed) return@onPreviewKeyEvent false
+                when (event.key) {
+                    Key.DirectionLeft -> select(previous.coerceAtLeast(0))
+                    Key.DirectionRight -> select(next.coerceAtMost(history.lastIndex))
+                    Key.MoveHome -> select(0)
+                    Key.MoveEnd -> select(history.lastIndex)
+                    Key.Spacebar -> selectedIndex != null && select(null)
+                    else -> false
+                }
+            }.focusable()
                 .pointerInput(Unit) {
                     val inset = 2.dp.toPx()
                     fun fraction(x: Float) = ((x - inset) / (size.width - 2 * inset).coerceAtLeast(1f)).coerceIn(0f, 1f)
@@ -637,20 +683,7 @@ internal fun TrendChart(history: List<PerformanceSnapshot>, primary: (Performanc
                 Text(stringResource(R.string.monitor_sixty_seconds), style = MaterialTheme.typography.labelSmall)
                 Text(stringResource(R.string.monitor_latest), style = MaterialTheme.typography.labelSmall)
             }
-            if (selectedIndex != null) {
-                Text(stringResource(R.string.monitor_sample_time, java.text.DateFormat.getTimeInstance(java.text.DateFormat.MEDIUM)
-                    .format(java.util.Date(first[selectedIndex].timeMillis))), style = MaterialTheme.typography.bodySmall)
-                @Composable fun reading(label: String, value: Double?) {
-                    val text = when {
-                        value == null -> stringResource(R.string.monitor_no_reading)
-                        rateChart -> rate(value.toLong())
-                        else -> percent(value)
-                    }
-                    Text("$label · $text", style = MaterialTheme.typography.bodySmall)
-                }
-                reading(firstLabel, first[selectedIndex].value)
-                if (secondLabel != null) reading(secondLabel, second.getOrNull(selectedIndex)?.value)
-            }
+            readings.forEach { Text(it, style = MaterialTheme.typography.bodySmall) }
         }
     }
 }

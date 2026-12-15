@@ -190,6 +190,43 @@ class MonitorFeedbackFlowTest {
         rule.onNodeWithText("$read · ", substring = true).assertDoesNotExist()
     }
 
+    @OptIn(ExperimentalTestApi::class)
+    @Test fun trendKeyboardAndAccessibilityShareTheCursor() {
+        val last = sample.copy(sequence = 2, timestamp = "2026-10-01T00:00:30Z")
+        rule.setContent {
+            MaterialTheme {
+                TrendChart(listOf(sample, last), { if (it.sequence == 1L) null else 50.0 },
+                    { 20.0 }, "CPU", "GPU", false)
+            }
+        }
+        val chart = rule.onNodeWithContentDescription(context.getString(R.string.monitor_trend_description, 2))
+        val state = androidx.compose.ui.semantics.SemanticsProperties.StateDescription
+        fun actions() = chart.fetchSemanticsNode().config[androidx.compose.ui.semantics.SemanticsActions.CustomActions]
+        fun invoke(label: Int) {
+            val action = actions().single { it.label == text(label) }
+            rule.runOnIdle { check(action.action()) }
+        }
+        chart.performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.RequestFocus)
+        chart.performKeyInput { pressKey(Key.DirectionLeft) }
+        val latest = chart.fetchSemanticsNode().config[state]
+        check("CPU" in latest && "GPU" in latest && "50" in latest)
+        check(actions().none { it.label == text(R.string.monitor_next_sample) })
+        invoke(R.string.monitor_previous_sample)
+        check(text(R.string.monitor_no_reading) in chart.fetchSemanticsNode().config[state])
+        invoke(R.string.monitor_next_sample)
+        check(chart.fetchSemanticsNode().config[state] == latest)
+        invoke(R.string.monitor_clear_sample)
+        check(!chart.fetchSemanticsNode().config.contains(state))
+        chart.performKeyInput { pressKey(Key.DirectionRight) }
+        check(text(R.string.monitor_no_reading) in chart.fetchSemanticsNode().config[state])
+        chart.performKeyInput { pressKey(Key.MoveEnd) }
+        check(chart.fetchSemanticsNode().config[state] == latest)
+        chart.performKeyInput { pressKey(Key.MoveHome) }
+        check(text(R.string.monitor_no_reading) in chart.fetchSemanticsNode().config[state])
+        chart.performKeyInput { pressKey(Key.Spacebar) }
+        check(!chart.fetchSemanticsNode().config.contains(state))
+    }
+
     @Test fun draggingTrendTracksTheSelectedSnapshotAcrossRefreshAndEviction() {
         val gap = sample.copy(sequence = 2, timestamp = "2026-10-01T00:00:30Z")
         val last = sample.copy(sequence = 3, timestamp = "2026-10-01T00:01:00Z")
