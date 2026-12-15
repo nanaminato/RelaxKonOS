@@ -97,6 +97,7 @@
     <string name="monitor_disabled">Disabled</string>
     <string name="monitor_disk">Disk I/O</string>
     <string name="monitor_enabled">Enabled</string>
+    <string name="monitor_match_count">Matching resources: %1$d of %2$d</string>
     <string name="monitor_search">Search resources or paths</string>
     <string name="monitor_filesystem">Filesystem</string>
     <string name="monitor_frequency">Current frequency</string>

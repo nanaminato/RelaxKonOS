@@ -39,6 +39,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -243,9 +244,14 @@ internal fun MonitorContent(model: MonitorViewModel, onBack: (() -> Unit)?, modi
                             target = visible[index].key
                             listState.requestScrollToItem(index)
                         }
+                        val matchStatus = if (searching && terms.isNotEmpty())
+                            stringResource(R.string.monitor_match_count, visible.size, resources.size) else null
                         if (searching) OutlinedTextField(
                             value = query, onValueChange = { query = it },
-                            modifier = Modifier.fillMaxWidth().focusRequester(searchFocus).onPreviewKeyEvent { event ->
+                            leadingIcon = { SearchMatchIndicator(if (matchStatus == null) 0 else visible.size) },
+                            modifier = Modifier.fillMaxWidth().semantics {
+                                if (matchStatus != null) stateDescription = matchStatus
+                            }.focusRequester(searchFocus).onPreviewKeyEvent { event ->
                                 if (event.type != KeyEventType.KeyDown || event.isAltPressed || event.isMetaPressed ||
                                     event.isCtrlPressed || event.isShiftPressed ||
                                     (event.key != Key.DirectionUp && event.key != Key.DirectionDown)

@@ -1,6 +1,11 @@
 package app.relaxkonos.mobile.ui.common
 
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import app.relaxkonos.mobile.ui.icons.DesktopIcon
+import app.relaxkonos.mobile.ui.icons.DesktopIcons
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.Button
@@ -17,6 +22,19 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import app.relaxkonos.mobile.R
 import androidx.compose.ui.input.key.*
+
+/** The text field announces the localized count and total once, including zero matches. */
+@Composable
+internal fun SearchMatchIndicator(matches: Int) {
+    if (matches == 0) {
+        DesktopIcon(DesktopIcons.search, size = 20.dp)
+    } else {
+        Box(Modifier.clearAndSetSemantics { }) {
+            Text(matches.toString(), style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.primary, maxLines = 1)
+        }
+    }
+}
 
 @Composable
 internal fun searchClearAction(onClear: (refocus: Boolean) -> Unit): () -> Unit {

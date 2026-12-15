@@ -97,6 +97,7 @@
     <string name="monitor_disabled">已禁用</string>
     <string name="monitor_disk">磁盘 I/O</string>
     <string name="monitor_enabled">已启用</string>
+    <string name="monitor_match_count">共 %2$d 个资源，匹配 %1$d 个</string>
     <string name="monitor_search">搜索资源或路径</string>
     <string name="monitor_filesystem">文件系统</string>
     <string name="monitor_frequency">当前频率</string>

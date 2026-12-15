@@ -367,6 +367,35 @@ class MonitorFeedbackFlowTest {
         }
     }
 
+    @Test fun resourceCountTracksLiveMatchesWithoutReplacingTheQuery() {
+        failed = false
+        val volume = FilesystemUsage("/mnt/archive", 1024, 512, 512, 50.0)
+        sample = sample.copy(filesystems = listOf(volume))
+        show(live = true)
+        rule.waitUntil(5_000) { model.state.value.snapshot != null }
+        rule.onNodeWithContentDescription(text(R.string.common_search)).performClick()
+        val field = rule.onNode(hasSetTextAction())
+        val description = androidx.compose.ui.semantics.SemanticsProperties.StateDescription
+        fun count(matches: Int, total: Int) = SemanticsMatcher.expectValue(
+            description, context.getString(R.string.monitor_match_count, matches, total))
+        field.performTextInput("/mnt")
+        field.assert(count(1, 3))
+        rule.runOnIdle {
+            emitSample(sample.copy(sequence = 2, timestamp = "2026-10-01T00:00:02Z",
+                filesystems = listOf(volume, volume.copy(id = "/mnt/backup"))))
+        }
+        rule.waitUntil(5_000) { model.state.value.snapshot?.sequence == 2L }
+        field.assertTextContains("/mnt").assert(count(2, 4))
+        rule.runOnIdle {
+            emitSample(sample.copy(sequence = 3, timestamp = "2026-10-01T00:00:03Z", filesystems = emptyList()))
+        }
+        rule.waitUntil(5_000) { model.state.value.snapshot?.sequence == 3L }
+        field.assertTextContains("/mnt").assert(count(0, 2))
+        rule.onNodeWithText(text(R.string.manage_search_empty)).assertIsDisplayed()
+        field.performTextReplacement("　")
+        field.assert(SemanticsMatcher.keyNotDefined(description))
+    }
+
     @Test fun removingAnUnnamedResourceReturnsToTheListWithoutReopeningIt() {
         failed = false
         val device = FilesystemUsage("/mnt/archive", 1024, 512, 512, 50.0)

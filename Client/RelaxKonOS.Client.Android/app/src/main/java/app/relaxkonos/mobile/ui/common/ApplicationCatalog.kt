@@ -34,7 +34,6 @@ import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.CollectionInfo
 import androidx.compose.ui.semantics.CollectionItemInfo
@@ -206,21 +205,7 @@ internal fun ApplicationCatalog(applications: List<CatalogApplication>, modifier
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                 keyboardActions = KeyboardActions(onSearch = { focusResults() }),
                 label = { Text(stringResource(R.string.manage_search_applications)) },
-                leadingIcon = {
-                    if (resultStatus == null || matches.isEmpty()) {
-                        DesktopIcon(DesktopIcons.search, size = 20.dp)
-                    } else {
-                        // The field already announces the localized count and total.
-                        Box(Modifier.clearAndSetSemantics { }) {
-                            Text(
-                                matches.size.toString(),
-                                style = MaterialTheme.typography.labelLarge,
-                                color = MaterialTheme.colorScheme.primary,
-                                maxLines = 1,
-                            )
-                        }
-                    }
-                },
+                leadingIcon = { SearchMatchIndicator(if (resultStatus == null) 0 else matches.size) },
                 trailingIcon = searchClearIcon(query, onClear = ::clearFromButton),
                 shape = MaterialTheme.shapes.large,
             )

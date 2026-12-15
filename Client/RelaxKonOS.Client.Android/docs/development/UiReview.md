@@ -14,6 +14,10 @@
 
 真实宿主副作用与设备矩阵按照 [验证要求](Verification.md) 执行。Git 不属于 Android 支持范围，其余功能边界见 [移动端功能精简](../design/MobileSimplification.md)。
 
+## 性能监控搜索计数
+
+应用目录与性能页共用搜索计数显示。emulator-5580 上 MonitorFeedbackFlowTest 24 项和 ApplicationCatalogTest 的计数用例通过。模拟采样使匹配数与总数依次为 1/3、2/4、0/2，原查询保留，输入全角空格移除计数。检查了无障碍状态文本，未验证实际读屏播报。
+
 ## 性能监控资源搜索导航
 
 emulator-5580 上 MonitorFeedbackFlowTest 共 23 项通过。使用 18 个模拟挂载卷，验证外接键盘上下键及输入法搜索动作能定位屏幕外首尾资源，越过列表边界返回搜索框，无匹配时继续编辑。定位不会打开单栏详情。使用合成按键与模拟采样数据。
