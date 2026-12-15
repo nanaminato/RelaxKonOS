@@ -121,7 +121,8 @@
      </Grid>
     </DataTemplate></ListBox.ItemTemplate>
     <ListBox.ItemContainerTheme><ControlTheme TargetType="ListBoxItem" BasedOn="{StaticResource {x:Type ListBoxItem}}"><Setter Property="HorizontalContentAlignment" Value="Stretch"/><Setter Property="Padding" Value="0"/><Setter Property="MinHeight" Value="26"/><Setter Property="CornerRadius" Value="3"/><Setter Property="ContextMenu"><ContextMenu>
-     <MenuItem Header="{loc:Loc git.log.menu.copy_sha}" Command="{Binding $parent[UserControl].DataContext.CopyShaCommand}" CommandParameter="{Binding Commit}"/>
+     <MenuItem Header="{loc:Loc git.log.menu.copy_sha}" InputGesture="Ctrl+Alt+Shift+C" Click="CopyRevision_Click" CommandParameter="{Binding Commit}"/>
+     <MenuItem Header="{loc:Loc git.log.menu.copy_short_sha}" Click="CopyShortRevision_Click" CommandParameter="{Binding Commit}"/>
      <MenuItem Header="{loc:Loc git.log.menu.create_patch}" Command="{Binding $parent[UserControl].DataContext.CreatePatchFromCommitCommand}" CommandParameter="{Binding Commit}"/>
      <MenuItem Header="{loc:Loc git.log.menu.cherry_pick}" Command="{Binding $parent[UserControl].DataContext.CherryPickCommitCommand}" CommandParameter="{Binding Commit}"/>
      <MenuItem Header="{loc:Loc git.log.menu.checkout_revision}" Command="{Binding $parent[UserControl].DataContext.CheckoutCommitCommand}" CommandParameter="{Binding Commit}"/>

@@ -8,6 +8,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Input;
+using Avalonia.Input.Platform;
 using Avalonia.Interactivity;
 using Avalonia.Media.Imaging;
 using Avalonia.Threading;
@@ -1344,6 +1345,30 @@ internal static class GitDockChecks
             && log.LogRows.Any(row => row.Graph.Lane > 0), "Graph rows use actual merge parents and distinct branch lanes.");
         Check(log.LogRows.First().References.Any(reference => reference.Name == "main") && log.LogRows.Any(row => row.References.Any(reference => reference.Name == "v1.0")),
             "Branch and tag labels attach to matching commit SHAs.");
+        var revisions = log.FindControl<ListBox>("CommitList")!;
+        revisions.SelectedItem = log.LogRows.First();
+        var selectedRevision = (ListBoxItem)revisions.ContainerFromIndex(0)!;
+        selectedRevision.Focus();
+        var copyKeys = RawInputModifiers.Control | RawInputModifiers.Shift | RawInputModifiers.Alt;
+        host.KeyPress(Key.C, copyKeys, PhysicalKey.C, null);
+        host.KeyRelease(Key.C, copyKeys, PhysicalKey.C, null);
+        Dispatcher.UIThread.RunJobs();
+        Check(await host.Clipboard!.TryGetTextAsync() == log.LogRows[0].Commit.Sha,
+            "The advertised shortcut copies the selected full revision from the log window.");
+        foreach (var index in new[] { 1, 0 })
+        {
+            var container = (ListBoxItem)revisions.ContainerFromIndex(1)!;
+            var menu = container.ContextMenu!;
+            menu.Open(container);
+            Dispatcher.UIThread.RunJobs();
+            var item = menu.Items.OfType<MenuItem>().ElementAt(index);
+            item.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            menu.Close();
+            Dispatcher.UIThread.RunJobs();
+            var commit = log.LogRows[1].Commit;
+            Check(await host.Clipboard.TryGetTextAsync() == (index == 1 ? commit.ShortSha : commit.Sha),
+                "The context command copies the targeted row's " + (index == 1 ? "short" : "full") + " revision.");
+        }
         log.FindControl<ListBox>("CommitList")!.SelectedItem = log.LogRows.First();
         Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
         Check(!log.FindControl<Button>("CherryPickButton")!.IsEnabled, "Cherry-pick toolbar is disabled for a commit already reachable from HEAD.");

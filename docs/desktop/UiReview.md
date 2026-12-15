@@ -506,6 +506,10 @@ Windows 11 示例桌面同进程补验（2026-12-13）：`--native-video` 在 80
 
 ## 实施与验证记录
 
+### Git 日志支持复制完整和短 SHA 并接通复制快捷键
+
+0.3.16 的 Windows Release --git-dock-only 通过。在无头窗口中核对剪贴板内容，Ctrl+Alt+Shift+C 复制选中行的完整 SHA，另一行的菜单分别复制该行的短 SHA 和完整 SHA。未验证原生系统剪贴板权限异常。
+
 ### 任务栏和顶栏日期提示
 
 Windows 无头宿主 Release `--readiness-only`、`--windows11-only` 和 `--shell-package-startup` 通过。三种内置布局检查完整日期、缩写前的自定义日期和时区，清除时区后不残留。Windows 11 示例 1.8.8 检查单独更新完整日期后的提示和无障碍说明，安装包切换回原桌面后验证提示内容。未实测屏幕阅读器或原生 macOS、Ubuntu。

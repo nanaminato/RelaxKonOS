@@ -45,12 +45,33 @@ public partial class GitLogView : UserControl
     public GitLogView()
     {
         InitializeComponent();
+        CommitList.AddHandler(KeyDownEvent, CopyRevision_KeyDown, RoutingStrategies.Tunnel);
         CompactPage.SelectionChanged += (_, _) =>
         {
             if (CompactPage.IsVisible) ApplyResponsiveLayout();
         };
         _initialized = true;
         SizeChanged += (_, _) => ApplyResponsiveLayout();
+    }
+
+    private async void CopyRevision_KeyDown(object? sender, KeyEventArgs e)
+    {
+        if (e.Handled || e.Key != Key.C || e.KeyModifiers != (KeyModifiers.Control | KeyModifiers.Alt | KeyModifiers.Shift) ||
+            CommitList.SelectedItem is not GitLogRow row || _vm is null) return;
+        e.Handled = true;
+        await _vm.CopyRevisionAsync(row.Commit, false, TopLevel.GetTopLevel(this)?.Clipboard);
+    }
+
+    private async void CopyRevision_Click(object? sender, RoutedEventArgs e)
+    {
+        if (sender is MenuItem { CommandParameter: GitCommitDto commit } && _vm is not null)
+            await _vm.CopyRevisionAsync(commit, false, TopLevel.GetTopLevel(this)?.Clipboard);
+    }
+
+    private async void CopyShortRevision_Click(object? sender, RoutedEventArgs e)
+    {
+        if (sender is MenuItem { CommandParameter: GitCommitDto commit } && _vm is not null)
+            await _vm.CopyRevisionAsync(commit, true, TopLevel.GetTopLevel(this)?.Clipboard);
     }
 
     private void ApplyResponsiveLayout()

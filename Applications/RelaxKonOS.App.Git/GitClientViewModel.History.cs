@@ -13,54 +13,22 @@ namespace RelaxKonOS.App.Git;
 
 public sealed partial class GitClientViewModel
 {
-    [RelayCommand]
-    private async Task CopyShaAsync(GitCommitDto? commit)
+    internal async Task CopyRevisionAsync(GitCommitDto commit, bool abbreviated, IClipboard? clipboard)
     {
-        commit ??= SelectedCommit;
-        if (commit is null) return;
+        if (clipboard is null)
+        {
+            SetStatus("git.vm.clipboard_unavailable");
+            return;
+        }
         try
         {
-            if (Application.Current?.ApplicationLifetime is Avalonia.Controls.ApplicationLifetimes.IClassicDesktopStyleApplicationLifetime desktop)
-            {
-                var topLevel = TopLevel.GetTopLevel(desktop.MainWindow);
-                if (topLevel?.Clipboard is not null)
-                {
-                    await topLevel.Clipboard.SetTextAsync(commit.Sha);
-                    SetStatus("git.vm.copy_sha_format", commit.ShortSha);
-                    return;
-                }
-            }
-            // 兜底：通过 Dispatcher + TopLevel 遍历查找
-            await Dispatcher.UIThread.InvokeAsync(async () =>
-            {
-                var tl = Avalonia.Controls.TopLevel.GetTopLevel((Avalonia.Visual?)null);
-                if (tl?.Clipboard is not null) await tl.Clipboard.SetTextAsync(commit.Sha);
-            });
-            SetStatus("git.vm.sha_no_toplevel_format", commit.ShortSha);
+            await clipboard.SetTextAsync(abbreviated ? commit.ShortSha : commit.Sha);
+            SetStatus(abbreviated ? "git.vm.copied_short_sha_format" : "git.vm.copy_sha_format", commit.ShortSha);
         }
-        catch (Exception ex) { await NotifyAsync(FormatLabel("git.vm.copy_failed_format", ex.Message)); }
-    }
-
-    [RelayCommand]
-    private async Task CopyShortShaAsync(GitCommitDto? commit)
-    {
-        commit ??= SelectedCommit;
-        if (commit is null) return;
-        try
+        catch (Exception)
         {
-            if (Application.Current?.ApplicationLifetime is Avalonia.Controls.ApplicationLifetimes.IClassicDesktopStyleApplicationLifetime desktop)
-            {
-                var topLevel = TopLevel.GetTopLevel(desktop.MainWindow);
-                if (topLevel?.Clipboard is not null)
-                {
-                    await topLevel.Clipboard.SetTextAsync(commit.ShortSha);
-                    SetStatus("git.vm.copied_short_sha_format", commit.ShortSha);
-                    return;
-                }
-            }
-            SetStatus("git.vm.short_sha_format", commit.ShortSha);
+            SetStatus("git.vm.clipboard_unavailable");
         }
-        catch (Exception ex) { await NotifyAsync(FormatLabel("git.vm.copy_failed_format", ex.Message)); }
     }
 
     [RelayCommand(CanExecute = nameof(CanManage))]
