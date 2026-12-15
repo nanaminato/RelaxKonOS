@@ -153,7 +153,7 @@ public class RemoteWindow : TemplatedControl
     private readonly Dictionary<ResizeEdge, Border> _resizeBorders = new();
 
     private bool _dragging;
-    private Point? _maximizedPress;
+    private Point? _tiledPress;
     private Point _dragStart;
     private Rect _dragStartBounds;
 
@@ -507,13 +507,13 @@ public class RemoteWindow : TemplatedControl
 
         _dragStart = ToCore(e.GetPosition(null));
         _dragStartBounds = CurrentBounds();
-        if (ViewModel?.State == WindowState.Maximized)
+        if (ViewModel is { } window && (window.IsMaximized || window.Snap.HasValue))
         {
-            if (!ViewModel.CanMaximize) return;
-            _maximizedPress = ToCore(e.GetPosition(this));
+            if (!window.CanMaximize) return;
+            _tiledPress = ToCore(e.GetPosition(this));
         }
         e.Pointer.Capture(_titleDrag!);
-        if (_maximizedPress is null) BeginTitleDrag();
+        if (_tiledPress is null) BeginTitleDrag();
     }
 
     private void BeginTitleDrag()
@@ -526,18 +526,20 @@ public class RemoteWindow : TemplatedControl
     private void OnTitleDragMoved(object? sender, PointerEventArgs e)
     {
         var delta = ToCore(e.GetPosition(null)) - _dragStart;
-        if (_maximizedPress is { } press)
+        if (_tiledPress is { } press)
         {
             // Let a click or double click finish without moving or hiding the window.
             if (Math.Max(Math.Abs(delta.X), Math.Abs(delta.Y)) < 6) return;
-            if (ViewModel is not { State: WindowState.Maximized, CanMaximize: true } window) return;
+            if (ViewModel is not { CanMaximize: true } window ||
+                !(window.IsMaximized || window.State == WindowState.Normal && window.Snap.HasValue)) return;
 
-            _maximizedPress = null;
-            var restored = window.Info.RestoreBounds;
+            _tiledPress = null;
+            // A maximized window may itself have been snapped. Drag directly to its floating size.
+            var restored = window.Snap?.Original ?? window.Info.RestoreBounds;
             var fraction = Math.Clamp(press.X / Math.Max(1, _dragStartBounds.Width), 0, 1);
             var left = _dragStartBounds.X + press.X - fraction * restored.Width;
             _dragStartBounds = restored.WithPosition(new Point(left, _dragStartBounds.Y));
-            window.ToggleMaximizeCommand.Execute(null);
+            if (window.IsMaximized) window.ToggleMaximizeCommand.Execute(null);
             BeginTitleDrag();
         }
         if (!_dragging) return;
@@ -547,7 +549,7 @@ public class RemoteWindow : TemplatedControl
 
     private void OnTitleDragReleased(object? sender, PointerReleasedEventArgs e)
     {
-        if (!_dragging && _maximizedPress is null) return;
+        if (!_dragging && _tiledPress is null) return;
 
         EndBoundsInteraction();
         e.Pointer.Capture(null);
@@ -607,7 +609,7 @@ public class RemoteWindow : TemplatedControl
 
     private void EndBoundsInteraction()
     {
-        _maximizedPress = null;
+        _tiledPress = null;
         if (!_dragging && !_resizing)
             return;
 

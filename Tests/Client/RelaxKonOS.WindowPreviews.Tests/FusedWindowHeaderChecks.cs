@@ -359,6 +359,28 @@ internal static class FusedWindowHeaderChecks
                 Check(managed.Info.Bounds == dropped, $"{style}: snap lost the original bounds.");
                 Check(floating.Equals((frame.CornerRadius, bar.CornerRadius, frame.BoxShadow)),
                     $"{style}: restoring the window lost its floating frame.");
+
+                foreach (var maximizeFirst in new[] { false, true })
+                {
+                    Choose(WindowCaptionLabels.Current.SnapRight);
+                    if (maximizeFirst) { windows.ToggleMaximize(managed); Pump(); }
+                    var tiled = managed.Info.Bounds;
+                    var grip = center.TranslatePoint(new Point(16, 12), host)!.Value;
+                    var fraction = (grip.X - tiled.X) / tiled.Width;
+                    host.MouseDown(grip, MouseButton.Left);
+                    host.MouseMove(grip + new Vector(2, 2)); Pump();
+                    Check(managed.Info.Bounds == tiled, $"{style}: jitter detached the snapped window.");
+                    CheckTiledFrame();
+                    var release = grip + new Vector(-60, 35);
+                    host.MouseMove(release);
+                    host.MouseUp(release, MouseButton.Left); Pump();
+                    var detached = managed.Info.Bounds;
+                    Check(!managed.IsMaximized && detached.Size == dropped.Size && detached.Y == 35 &&
+                        Math.Abs(detached.X + fraction * detached.Width - release.X) < 2,
+                        $"{style}: dragging out of snap lost the grip or size: {detached}.");
+                    Check(floating.Equals((frame.CornerRadius, bar.CornerRadius, frame.BoxShadow)),
+                        $"{style}: dragging out of snap lost the floating frame.");
+                }
             }
             settings.SystemStyleId = SystemStyleIds.WindowsLike; Pump();
 

@@ -236,10 +236,8 @@ internal static class NativeShellScaleChecks
         await check("taskbar preview dismissed", false);
     }
 
-    private static async Task DragMaximizedAsync(Window host, ManagedWindow owner)
+    private static async Task DragTiledAsync(Window host, ManagedWindow owner, Rect original)
     {
-        var original = owner.Info.Bounds;
-        owner.ToggleMaximizeCommand.Execute(null);
         await Task.Delay(150);
         var bar = owner.View.GetVisualDescendants().OfType<Border>().Single(b => b.Name == "PART_TitleBar");
         var grip = new Point(bar.Bounds.Width / 2, bar.Bounds.Height / 2);
@@ -270,7 +268,7 @@ internal static class NativeShellScaleChecks
             await Task.Delay(60);
             Pointer(0x0200, bar.PointToScreen(grip + new Vector(2, 2)), true);
             await Task.Delay(80);
-            if (!owner.IsMaximized) throw new InvalidOperationException("Title grip jitter restored the draft.");
+            if (owner.Info.Bounds != initial) throw new InvalidOperationException("Title grip jitter moved the draft.");
             Pointer(0x0200, end, true);
             await Task.Delay(100);
         }
@@ -413,7 +411,9 @@ internal static class NativeShellScaleChecks
             draft, new Rect(20, 20, 520, 320), IconGlyph: "D"));
         DraftWindowCloseGuard.Attach(windows, owner, () => false, () => true);
         await Task.Delay(200);
-        await DragMaximizedAsync(host, owner);
+        var floating = owner.Info.Bounds;
+        owner.ToggleMaximizeCommand.Execute(null);
+        await DragTiledAsync(host, owner, floating);
         var dropped = owner.Info.Bounds;
         async Task ChoosePlacement(ManagedWindow target, string label)
         {
@@ -440,6 +440,7 @@ internal static class NativeShellScaleChecks
         {
             await Task.Delay(150);
             secondDraft.CaretIndex = 5;
+            var peerFloating = peer.Info.Bounds;
             await ChoosePlacement(peer, labels.SnapRight);
             var area = windows.HostBounds;
             var left = owner.Info.Bounds;
@@ -457,7 +458,11 @@ internal static class NativeShellScaleChecks
                 draft.Text != "unfinished" || secondDraft.Text != "second document" ||
                 draft.CaretIndex != 3 || secondDraft.CaretIndex != 5)
                 throw new InvalidOperationException($"Restore changed the other pane or lost a draft: {draft.CaretIndex}, {secondDraft.CaretIndex}.");
-            Console.WriteLine($"PASS: {shell.Descriptor.Id} snaps adjacent drafts and restores one without disturbing the other.");
+            windows.Focus(peer);
+            await DragTiledAsync(host, peer, peerFloating);
+            if (owner.Info.Bounds != dropped || secondDraft.CaretIndex != 5)
+                throw new InvalidOperationException("Dragging out of snap changed the other window or lost the caret.");
+            Console.WriteLine($"PASS: {shell.Descriptor.Id} snaps adjacent drafts, restores one and drags the other free.");
         }
         finally { windows.ForceClose(peer); }
         await Task.Delay(120);
