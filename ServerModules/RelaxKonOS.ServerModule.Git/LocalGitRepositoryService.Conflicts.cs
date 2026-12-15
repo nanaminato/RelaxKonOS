@@ -81,7 +81,7 @@ public sealed partial class LocalGitRepositoryService
     {
         var repo = await GetRepoOrThrowAsync(id, userId, cancellationToken);
         var git = ResolveGitPathOrThrow();
-        return await WithWriteLockAsync(id, async () =>
+        return await WithWriteLockAsync(repo.Path, userId, cancellationToken, async () =>
         {
             try
             {
@@ -136,7 +136,7 @@ public sealed partial class LocalGitRepositoryService
     {
         var repo = await GetRepoOrThrowAsync(id, userId, cancellationToken);
         var git = ResolveGitPathOrThrow();
-        return await WithWriteLockAsync(id, async () =>
+        return await WithWriteLockAsync(repo.Path, userId, cancellationToken, async () =>
         {
             var operation = await ConflictOperationNameAsync(git, repo.Path, cancellationToken);
             if (operation is null || operation != request.Operation || request.Action is not ("continue" or "abort"))

@@ -1,5 +1,11 @@
 # 内置应用无状态化实施记录
 
+## P2-01 · 宿主目录锁与实体复核
+
+用户执行协议 1.12，Server、Helper 和 Git 模块须配套更新。Windows Debug 构建 Helper，通过 Server.Tests --user-execution-only、--terminal-contract-only、--git-conflicts-only 和 GitWorkspace.Tests（78 项工作区检查及账号、模拟 Helper 检查）。验证目录换位、关联工作树共用锁、取消部分持锁、释放后重试和锁内身份漂移拒写。原 26 个按登记 ID 加锁的入口均已改用宿主协调。
+
+Linux statx 与实机 Helper 尚待验证。锁限同一宿主进程，不能排除最后一次检查至 Git 打开目录之间的外部替换。初始化、克隆目标及会话初始身份的绑定仍待实施。
+
 ## P2-01 · Git 原生探测与执行环境
 
 2026-12-15，按项目方安排将 P1 环境项[延期补验](RelaxKonOS.StatelessApplications.P1-07.md)。Windows 本机 Debug 运行 Tests/Server/RelaxKonOS.GitWorkspace.Tests，72 项工作区检查、账号凭据隔离与登记身份检查通过。使用真实 Git 和独立 SQLite，验证未登记子目录、未出生分支、裸仓库、分离 HEAD 的关联工作树、损坏引用、主体不符及索引时间戳。模拟 Helper 验证私有目录与拒绝信息脱敏。PrivilegedHelper 构建通过，WindowPreviews --project-editor-only 退出 0。

@@ -1,6 +1,5 @@
 using System.Diagnostics;
 using System.Text.Json;
-using System.Collections.Concurrent;
 using System.Security.Cryptography;
 using System.Text;
 using Microsoft.AspNetCore.DataProtection;
@@ -10,7 +9,7 @@ using RelaxKonOS.ServerModule.Git.Contracts;
 namespace RelaxKonOS.ServerModule.Git;
 
 /// <summary>Singleton service that invokes the host git CLI and manages repository registrations.
-/// Write operations are serialized per-repository via SemaphoreSlim to avoid index.lock conflicts.
+/// Write operations are serialized by host-owned common and worktree directory identities.
 /// Runtime state (status/branches/log/diff) is never persisted—only GitRepository registration records.</summary>
 public sealed partial class LocalGitRepositoryService(
     IGitRepositoryStorage storage,
@@ -20,9 +19,7 @@ public sealed partial class LocalGitRepositoryService(
     IGitRepositoryHost host) : IGitRepositoryService, IDisposable
 {
     private const int MaxDiffPatchSize = 200 * 1024; // 200KB
-    private static readonly TimeSpan SemaphoreTimeout = TimeSpan.FromSeconds(3);
 
-    private readonly ConcurrentDictionary<Guid, SemaphoreSlim> _writeLocks = new();
     private readonly IDataProtector _credentialProtector = dataProtection.CreateProtector("RelaxKonOS.GitCredentials.v2");
 
     // ── Host Git engine probe & install ──
@@ -117,7 +114,7 @@ public sealed partial class LocalGitRepositoryService(
     {
         var repo = await GetRepoOrThrowAsync(id, userId, cancellationToken);
         var gitPath = ResolveGitPathOrThrow();
-        return await WithWriteLockAsync(id, async () =>
+        return await WithWriteLockAsync(repo.Path, userId, cancellationToken, async () =>
         {
             if (request.Paths.Count > 0)
             {
@@ -148,7 +145,7 @@ public sealed partial class LocalGitRepositoryService(
             return new GitOperationResult(false, "merge", Message: "Source branch is required.");
         var repo = await GetRepoOrThrowAsync(id, userId, cancellationToken);
         var gitPath = ResolveGitPathOrThrow();
-        return await WithWriteLockAsync(id, async () =>
+        return await WithWriteLockAsync(repo.Path, userId, cancellationToken, async () =>
         {
             var args = new List<string> { "merge" };
             switch ((request.Strategy ?? "merge").Trim().ToLowerInvariant())
@@ -263,8 +260,6 @@ public sealed partial class LocalGitRepositoryService(
 
     public void Dispose()
     {
-        foreach (var gate in _writeLocks.Values) gate.Dispose();
-        _writeLocks.Clear();
         _consoleRecords.Clear();
     }
 

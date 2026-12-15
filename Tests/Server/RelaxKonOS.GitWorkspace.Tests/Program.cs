@@ -87,6 +87,27 @@ var linkedTree = (await service.DiscoverAsync(nativeLinked, user, default)).Tree
 Check(linkedTree.Branch is null && linkedTree.Commit != null && linkedTree.Commit == mainTree.Commit
     && linkedTree.Root == nativeLinked && linkedTree.CommonDirectory == mainTree.CommonDirectory
     && linkedTree.GitDirectory != mainTree.GitDirectory, "Detached linked tree preserves distinct admin and shared common directory");
+var siblingHost = new HostGitRepositoryAccess(scopes.GetRequiredService<IServiceScopeFactory>(),
+    DispatchProxy.Create<IUserExecutionTransport, RejectProxy>(), new UserMode(),
+    new UserExecutionBackendSelection(UserExecutionBackend.Helper), http);
+var commonId = GitDirectoryIdentity.Read(mainTree.CommonDirectory);
+var mainId = GitDirectoryIdentity.Read(mainTree.Root);
+var linkedId = Guid.Parse((await service.RegisterRepositoryAsync(new("linked", nativeLinked), user)).Id);
+using (var lease = await siblingHost.AcquireWriteAsync(commonId, mainId, commonId, default))
+{
+    Check(lease != null && (await service.CreateTagAsync(linkedId, user, new("blocked"))).Operation == "busy",
+        "An independent host instance blocks tag creation in a linked worktree sharing common refs");
+    using var cancel = new CancellationTokenSource();
+    var waiting = siblingHost.AcquireWriteAsync("different-common", mainId, commonId, cancel.Token);
+    cancel.Cancel();
+    try { using var unexpected = await waiting; throw new Exception("Cancellation was ignored"); }
+    catch (OperationCanceledException) { }
+    using var released = await siblingHost.AcquireWriteAsync("different-common", "other-root", "other-admin", default);
+    Check(released != null, "Cancelled waiter releases its already acquired common lock");
+}
+Check((await service.CreateTagAsync(linkedId, user, new("blocked"))).Success,
+    "Blocked tag was never created and retry succeeds after disposal");
+await service.UnregisterRepositoryAsync(linkedId, user);
 File.WriteAllText(Path.Combine(native, ".git", "refs", "heads", "new-branch"), new string('a', 40) + "\n");
 Check((await service.DiscoverAsync(native, user, default)).Problem == "git.invalid_head",
     "An existing ref pointing at a missing object is not an unborn branch");

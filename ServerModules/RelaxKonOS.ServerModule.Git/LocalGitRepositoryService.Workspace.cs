@@ -33,7 +33,7 @@ public sealed partial class LocalGitRepositoryService
     {
         var repo = await GetRepoOrThrowAsync(id, userId, cancellationToken);
         var git = ResolveGitPathOrThrow();
-        return await WithWriteLockAsync(id, async () =>
+        return await WithWriteLockAsync(repo.Path, userId, cancellationToken, async () =>
         {
             var name = CheckedReference(request.Name);
             var valid = await RunGitAsync(git, repo.Path, ["check-ref-format", "refs/tags/" + name], cancellationToken);
@@ -53,7 +53,7 @@ public sealed partial class LocalGitRepositoryService
     {
         var repo = await GetRepoOrThrowAsync(id, userId, ct);
         var git = ResolveGitPathOrThrow();
-        return await WithWriteLockAsync(id, async () =>
+        return await WithWriteLockAsync(repo.Path, userId, ct, async () =>
         {
             if (await ConflictOperationNameAsync(git, repo.Path, ct) is not null)
                 return new GitOperationResult(false, operation, Message: "Finish or abort the operation already in progress first.");
@@ -81,7 +81,7 @@ public sealed partial class LocalGitRepositoryService
         if (request.Message is { Length: > 1024 } || request.Message?.Any(char.IsControl) == true) throw new ArgumentException("Invalid stash message.");
         var repo = await GetRepoOrThrowAsync(id, userId, cancellationToken);
         var git = ResolveGitPathOrThrow();
-        return await WithWriteLockAsync(id, async () =>
+        return await WithWriteLockAsync(repo.Path, userId, cancellationToken, async () =>
         {
             if (await ConflictOperationNameAsync(git, repo.Path, cancellationToken) is not null
                 || await TryGetConflictPathsAsync(git, repo.Path, cancellationToken) is { Count: > 0 })
@@ -136,7 +136,7 @@ public sealed partial class LocalGitRepositoryService
         var path = CheckedAbsolutePath(request.Path);
         var repo = await GetRepoOrThrowAsync(id, userId, cancellationToken);
         var git = ResolveGitPathOrThrow();
-        return await WithWriteLockAsync(id, async () =>
+        return await WithWriteLockAsync(repo.Path, userId, cancellationToken, async () =>
         {
             var sha = await CommitShaAsync(git, repo.Path, request.Reference, cancellationToken);
             List<string> args = ["worktree", "add"];
@@ -157,7 +157,7 @@ public sealed partial class LocalGitRepositoryService
     {
         var path = CheckedAbsolutePath(request.Path);
         var repo = await GetRepoOrThrowAsync(id, userId, cancellationToken);
-        return await WithWriteLockAsync(id, async () =>
+        return await WithWriteLockAsync(repo.Path, userId, cancellationToken, async () =>
         {
             // Git refuses the main, dirty and locked worktrees; never bypass it with --force.
             var result = await RunGitAsync(ResolveGitPathOrThrow(), repo.Path, ["worktree", "remove", "--", path], cancellationToken);
@@ -183,7 +183,7 @@ public sealed partial class LocalGitRepositoryService
         var path = CheckedAbsolutePath(request.Path);
         var repo = await GetRepoOrThrowAsync(id, userId, cancellationToken);
         var git = ResolveGitPathOrThrow();
-        return await WithWriteLockAsync(id, async () =>
+        return await WithWriteLockAsync(repo.Path, userId, cancellationToken, async () =>
         {
             if (await ConflictOperationNameAsync(git, repo.Path, cancellationToken) is not null
                 || await TryGetConflictPathsAsync(git, repo.Path, cancellationToken) is { Count: > 0 })

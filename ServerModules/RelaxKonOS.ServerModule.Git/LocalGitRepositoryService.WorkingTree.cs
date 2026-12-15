@@ -14,7 +14,7 @@ public sealed partial class LocalGitRepositoryService
     {
         var repo = await GetRepoOrThrowAsync(id, userId, cancellationToken);
         var gitPath = ResolveGitPathOrThrow();
-        return await WithWriteLockAsync(id, async () =>
+        return await WithWriteLockAsync(repo.Path, userId, cancellationToken, async () =>
         {
             var args = new List<string> { "revert" };
             if (request.NoCommit) args.Add("--no-commit");
@@ -37,7 +37,7 @@ public sealed partial class LocalGitRepositoryService
 
         var repo = await GetRepoOrThrowAsync(id, userId, cancellationToken);
         var gitPath = ResolveGitPathOrThrow();
-        return await WithWriteLockAsync(id, async () =>
+        return await WithWriteLockAsync(repo.Path, userId, cancellationToken, async () =>
         {
             string sha;
             try { sha = await CommitShaAsync(gitPath, repo.Path, request.Sha, cancellationToken); }
@@ -57,7 +57,7 @@ public sealed partial class LocalGitRepositoryService
             return new GitOperationResult(false, "restore", Message: "Path outside repository.");
 
         var gitPath = ResolveGitPathOrThrow();
-        return await WithWriteLockAsync(id, async () =>
+        return await WithWriteLockAsync(repo.Path, userId, cancellationToken, async () =>
         {
             var args = new List<string> { "restore", "--worktree" };
             if (!string.IsNullOrWhiteSpace(request.Source)) args.Add($"--source={request.Source}");
@@ -78,7 +78,7 @@ public sealed partial class LocalGitRepositoryService
             return new GitOperationResult(false, "stage", Message: "Path outside repository.");
 
         var gitPath = ResolveGitPathOrThrow();
-        return await WithWriteLockAsync(id, async () =>
+        return await WithWriteLockAsync(repo.Path, userId, cancellationToken, async () =>
         {
             var args = new List<string> { "--literal-pathspecs", "add", "--" };
             args.AddRange(request.Paths);
@@ -97,7 +97,7 @@ public sealed partial class LocalGitRepositoryService
             return new GitOperationResult(false, "unstage", Message: "Path outside repository.");
 
         var gitPath = ResolveGitPathOrThrow();
-        return await WithWriteLockAsync(id, async () =>
+        return await WithWriteLockAsync(repo.Path, userId, cancellationToken, async () =>
         {
             var args = new List<string> { "--literal-pathspecs", "restore", "--staged", "--" };
             args.AddRange(request.Paths);

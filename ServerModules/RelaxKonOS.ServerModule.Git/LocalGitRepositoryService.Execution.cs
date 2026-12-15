@@ -73,13 +73,48 @@ public sealed partial class LocalGitRepositoryService
         return paths.Length == 0 ? null : paths;
     }
 
-    private async Task<GitOperationResult> WithWriteLockAsync(Guid repoId, Func<Task<GitOperationResult>> operation)
+    private sealed record WriteTarget(string Common, string Root, string Admin, string Selected);
+
+    private async Task<WriteTarget?> ResolveWriteTargetAsync(string path, Guid user, CancellationToken ct)
     {
-        var semaphore = _writeLocks.GetOrAdd(repoId, _ => new SemaphoreSlim(1, 1));
-        if (!await semaphore.WaitAsync(SemaphoreTimeout))
-            return new GitOperationResult(false, "busy", Message: "Repository is busy, another operation is in progress.");
-        try { return await operation(); }
-        finally { semaphore.Release(); }
+        if (user == Guid.Empty || host.CurrentUserId != user || !ValidNativePath(path)) return null;
+        try
+        {
+            var selected = await host.DirectoryIdentityAsync(path, ct);
+            var layout = await RunGitAsync(ResolveGitPathOrThrow(), path,
+                ["rev-parse", "--path-format=absolute", "--show-toplevel", "--absolute-git-dir", "--git-common-dir"], ct);
+            ct.ThrowIfCancellationRequested();
+            if (!layout.Success || Lines(layout.Output) is not [var root, var admin, var common]
+                || !ValidNativePath(root) || !ValidNativePath(admin) || !ValidNativePath(common)) return null;
+            root = Path.GetFullPath(root);
+            admin = Path.GetFullPath(admin);
+            common = Path.GetFullPath(common);
+            var rootKey = root == path ? selected : await host.DirectoryIdentityAsync(root, ct);
+            var adminKey = await host.DirectoryIdentityAsync(admin, ct);
+            var commonKey = common == admin ? adminKey : await host.DirectoryIdentityAsync(common, ct);
+            if (host.CurrentUserId != user || string.IsNullOrEmpty(selected) || string.IsNullOrEmpty(rootKey)
+                || string.IsNullOrEmpty(adminKey) || string.IsNullOrEmpty(commonKey)) return null;
+            return new(commonKey, rootKey, adminKey, selected);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidOperationException
+            or NotSupportedException or ArgumentException or JsonException or FormatException)
+        {
+            ct.ThrowIfCancellationRequested();
+            return null;
+        }
+    }
+
+    private async Task<GitOperationResult> WithWriteLockAsync(string path, Guid user, CancellationToken ct,
+        Func<Task<GitOperationResult>> operation)
+    {
+        var target = await ResolveWriteTargetAsync(path, user, ct);
+        if (target is null) return new GitOperationResult(false, "worktree_unavailable");
+        using var lease = await host.AcquireWriteAsync(target.Common, target.Root, target.Admin, ct);
+        if (lease is null) return new GitOperationResult(false, "busy", Message: "Repository is busy, another operation is in progress.");
+        if (target != await ResolveWriteTargetAsync(path, user, ct))
+            return new GitOperationResult(false, "worktree_changed");
+        ct.ThrowIfCancellationRequested();
+        return await operation();
     }
 
     private async Task<CommandResult> RunGitCoreAsync(

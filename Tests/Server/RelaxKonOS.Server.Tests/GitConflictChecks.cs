@@ -20,9 +20,17 @@ public static class GitConflictChecks
         using var executionScopeProvider = new ServiceCollection()
             .AddSingleton(DispatchProxy.Create<IUserExecutionContextResolver, RejectProxy>())
             .BuildServiceProvider();
-        var service = new LocalGitRepositoryService(new HostGitRepositoryStorage(factory), new HostGitCli(), new EphemeralDataProtectionProvider(), NullLogger<LocalGitRepositoryService>.Instance,
-            new HostGitRepositoryAccess(executionScopeProvider.GetRequiredService<IServiceScopeFactory>(), DispatchProxy.Create<IUserExecutionTransport, RejectProxy>(), new TestUserModeResolver(), new UserExecutionBackendSelection(UserExecutionBackend.Helper), new Microsoft.AspNetCore.Http.HttpContextAccessor()));
         var user = Guid.NewGuid();
+        var http = new Microsoft.AspNetCore.Http.HttpContextAccessor
+        {
+            HttpContext = new Microsoft.AspNetCore.Http.DefaultHttpContext
+            {
+                User = new System.Security.Claims.ClaimsPrincipal(new System.Security.Claims.ClaimsIdentity(
+                    [new System.Security.Claims.Claim("sub", user.ToString())], "test"))
+            }
+        };
+        var service = new LocalGitRepositoryService(new HostGitRepositoryStorage(factory), new HostGitCli(), new EphemeralDataProtectionProvider(), NullLogger<LocalGitRepositoryService>.Instance,
+            new HostGitRepositoryAccess(executionScopeProvider.GetRequiredService<IServiceScopeFactory>(), DispatchProxy.Create<IUserExecutionTransport, RejectProxy>(), new TestUserModeResolver(), new UserExecutionBackendSelection(UserExecutionBackend.Helper), http));
         var count = 0;
         void Check(bool value, string name) { if (!value) throw new Exception(name); Console.WriteLine($"PASS GIT {++count}: {name}"); }
 

@@ -25,7 +25,7 @@ public sealed partial class LocalGitRepositoryService
         var gitPath = ResolveGitPathOrThrow();
         if (string.IsNullOrWhiteSpace(request.Name) || string.IsNullOrWhiteSpace(request.Url))
             return new GitOperationResult(false, "add-remote", Message: "Remote name and URL are required.");
-        return await WithWriteLockAsync(id, async () =>
+        return await WithWriteLockAsync(repo.Path, userId, cancellationToken, async () =>
         {
             var result = await RunGitAsync(gitPath, repo.Path, ["remote", "add", request.Name, request.Url], cancellationToken);
             if (!result.Success)
@@ -47,7 +47,7 @@ public sealed partial class LocalGitRepositoryService
         var gitPath = ResolveGitPathOrThrow();
         if (string.IsNullOrWhiteSpace(name) || string.IsNullOrWhiteSpace(request.Url))
             return new GitOperationResult(false, "update-remote", Message: "Remote name and URL are required.");
-        return await WithWriteLockAsync(id, async () =>
+        return await WithWriteLockAsync(repo.Path, userId, cancellationToken, async () =>
         {
             // 若新旧名不同，先重命名；同名则只是 set-url
             if (!string.Equals(name, request.Name, StringComparison.Ordinal))
@@ -77,7 +77,7 @@ public sealed partial class LocalGitRepositoryService
         var gitPath = ResolveGitPathOrThrow();
         if (string.IsNullOrWhiteSpace(name))
             return new GitOperationResult(false, "remove-remote", Message: "Remote name is required.");
-        return await WithWriteLockAsync(id, async () =>
+        return await WithWriteLockAsync(repo.Path, userId, cancellationToken, async () =>
         {
             var result = await RunGitAsync(gitPath, repo.Path, ["remote", "remove", name], cancellationToken);
             return new GitOperationResult(result.Success, "remove-remote", Message: result.Success ? null : result.Error);

@@ -72,7 +72,7 @@ public sealed partial class LocalGitRepositoryService
     {
         var repo = await GetRepoOrThrowAsync(id, userId, cancellationToken);
         var gitPath = ResolveGitPathOrThrow();
-        return await WithWriteLockAsync(id, async () =>
+        return await WithWriteLockAsync(repo.Path, userId, cancellationToken, async () =>
         {
             if (string.IsNullOrWhiteSpace(request.Name) || request.Name.StartsWith("-", StringComparison.Ordinal))
                 return new GitOperationResult(false, "create-branch", Message: "A valid branch name is required.");
@@ -100,7 +100,7 @@ public sealed partial class LocalGitRepositoryService
     {
         var repo = await GetRepoOrThrowAsync(id, userId, cancellationToken);
         var gitPath = ResolveGitPathOrThrow();
-        return await WithWriteLockAsync(id, async () =>
+        return await WithWriteLockAsync(repo.Path, userId, cancellationToken, async () =>
         {
             var branchResult = await RunGitAsync(gitPath, repo.Path, ["rev-parse", "--abbrev-ref", "HEAD"], cancellationToken);
             if (branchResult.Success && branchResult.Output.Trim() == name)
@@ -118,7 +118,7 @@ public sealed partial class LocalGitRepositoryService
             return new GitOperationResult(false, "rename-branch", Message: "New branch name is required.");
         var repo = await GetRepoOrThrowAsync(id, userId, cancellationToken);
         var gitPath = ResolveGitPathOrThrow();
-        return await WithWriteLockAsync(id, async () =>
+        return await WithWriteLockAsync(repo.Path, userId, cancellationToken, async () =>
         {
             var result = await RunGitAsync(gitPath, repo.Path, ["branch", "-m", name, request.NewName], cancellationToken);
             return new GitOperationResult(result.Success, "rename-branch", Message: result.Success ? null : result.Error);
@@ -131,7 +131,7 @@ public sealed partial class LocalGitRepositoryService
             return new GitOperationResult(false, "set-upstream", Message: "Branch name is required.");
         var repo = await GetRepoOrThrowAsync(id, userId, cancellationToken);
         var gitPath = ResolveGitPathOrThrow();
-        return await WithWriteLockAsync(id, async () =>
+        return await WithWriteLockAsync(repo.Path, userId, cancellationToken, async () =>
         {
             // 解绑：upstream = null 或 空字符串
             if (string.IsNullOrWhiteSpace(request.Upstream) && string.IsNullOrWhiteSpace(request.Remote) && string.IsNullOrWhiteSpace(request.Branch))
@@ -158,7 +158,7 @@ public sealed partial class LocalGitRepositoryService
     {
         var repo = await GetRepoOrThrowAsync(id, userId, cancellationToken);
         var gitPath = ResolveGitPathOrThrow();
-        return await WithWriteLockAsync(id, async () =>
+        return await WithWriteLockAsync(repo.Path, userId, cancellationToken, async () =>
         {
             if (string.IsNullOrWhiteSpace(request.Branch) || request.Branch.StartsWith("-", StringComparison.Ordinal))
                 return new GitOperationResult(false, "checkout", Message: "A valid branch name is required.");

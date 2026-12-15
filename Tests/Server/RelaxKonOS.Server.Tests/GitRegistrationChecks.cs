@@ -31,7 +31,7 @@ public static class GitRegistrationChecks
         var transport = new Transport();
         var protection = new EphemeralDataProtectionProvider();
         var service = new LocalGitRepositoryService(new HostGitRepositoryStorage(factory), new ForbiddenServiceGit(), protection, NullLogger<LocalGitRepositoryService>.Instance,
-            new HostGitRepositoryAccess(services.GetRequiredService<IServiceScopeFactory>(), transport, new HelperMode(), new UserExecutionBackendSelection(UserExecutionBackend.Helper), new HttpContextAccessor { HttpContext = new DefaultHttpContext { User = new ClaimsPrincipal(new ClaimsIdentity(
+            new HostGitRepositoryAccess(services.GetRequiredService<IServiceScopeFactory>(), transport, new HelperMode(), new UserExecutionBackendSelection(UserExecutionBackend.Helper), new FixtureAccessor { HttpContext = new DefaultHttpContext { User = new ClaimsPrincipal(new ClaimsIdentity(
                 [new Claim("sub", user.ToString())], "test")) } }));
         // Deliberately unavailable to the Server process; only the execution transport can inspect it.
         var path = Path.GetFullPath(Path.Combine(root, "private-user-home", "repository"));
@@ -81,6 +81,12 @@ public static class GitRegistrationChecks
         // In system mode Git runs as the effective user, so the Server cannot apply a credential itself.
         // It has to travel through the closed user-execution contract instead of being refused there.
         var repoId = Guid.Parse(registered.Id);
+        transport.ReplaceDirectory = path;
+        var drifted = await service.CreateTagAsync(repoId, user, new("must-not-write"));
+        Assert(!drifted.Success && drifted.Operation == "worktree_changed"
+            && !transport.Requests.Any(r => r.GitArguments?[0] == "tag"),
+            "An entity replacement during lock acquisition prevents the Git mutation");
+        transport.ReplaceDirectory = null;
         transport.PushUrls["origin"] = "https://github.com/owner/repo.git";
         var credentialed = await service.PushAsync(repoId, user, new(LocalBranch: "main", Remote: "origin", RemoteBranch: "main",
             Credentials: new("octocat", "token-value", false), SaveCredentials: false));
@@ -141,15 +147,25 @@ public static class GitRegistrationChecks
                 "Pull never forwards a saved token to a different authority, SSH, or local transport");
         }
         var otherUser = Guid.NewGuid();
-        var otherRepository = await service.RegisterRepositoryAsync(new("other owner", path), otherUser);
-        await service.FetchAsync(Guid.Parse(otherRepository.Id), otherUser, new());
-        Assert(transport.Requests.Last(request => request.GitArguments![0] == "fetch").GitCredentials is null,
+        using var otherServices = new ServiceCollection()
+            .AddSingleton<IUserExecutionContextResolver>(new Resolver(new(otherUser, identity)))
+            .BuildServiceProvider();
+        using var otherService = new LocalGitRepositoryService(new HostGitRepositoryStorage(factory), new ForbiddenServiceGit(), protection,
+            NullLogger<LocalGitRepositoryService>.Instance, new HostGitRepositoryAccess(otherServices.GetRequiredService<IServiceScopeFactory>(),
+                transport, new HelperMode(), new UserExecutionBackendSelection(UserExecutionBackend.Helper),
+                new FixtureAccessor { HttpContext = new DefaultHttpContext { User = new ClaimsPrincipal(
+                    new ClaimsIdentity([new Claim("sub", otherUser.ToString())], "test")) } }));
+        var otherRepository = await otherService.RegisterRepositoryAsync(new("other owner", path), otherUser);
+        var fetchCount = transport.Requests.Count(request => request.GitArguments![0] == "fetch");
+        await otherService.FetchAsync(Guid.Parse(otherRepository.Id), otherUser, new());
+        Assert(transport.Requests.Count(request => request.GitArguments![0] == "fetch") == fetchCount + 1 &&
+            transport.Requests.Last(request => request.GitArguments![0] == "fetch").GitCredentials is null,
             "Another repository owner cannot reuse the first user's saved token");
         Assert(UserExecutionGitPolicy.IsAllowed(["ls-remote", "--get-url", "https://example.invalid/repo"])
             && !UserExecutionGitPolicy.IsAllowed(["ls-remote", "https://example.invalid/repo"])
             && !UserExecutionGitPolicy.IsAllowed(["ls-remote", "--upload-pack=evil", "repo"]),
             "Helper permits only offline URL expansion, never network ls-remote or command injection");
-        await service.UnregisterRepositoryAsync(Guid.Parse(otherRepository.Id), otherUser);
+        await otherService.UnregisterRepositoryAsync(Guid.Parse(otherRepository.Id), otherUser);
 
         // Persistent multi-account workflow, including selection through the effective URL.
         var first = await service.SaveCredentialAccountAsync(user, new("GITLAB.example.invalid:8443", "first", "first-secret"));
@@ -188,7 +204,7 @@ public static class GitRegistrationChecks
         Assert((await service.ListCredentialAccountsAsync(user)).Any(x => x.Username == "topic-user"), "Non-current branch fetch can save its supplied credential");
         await service.SaveCredentialAccountAsync(user, new(second.Host, second.Username, "rotated-secret", true));
         var restarted = new LocalGitRepositoryService(new HostGitRepositoryStorage(factory), new ForbiddenServiceGit(), protection, NullLogger<LocalGitRepositoryService>.Instance,
-            new HostGitRepositoryAccess(services.GetRequiredService<IServiceScopeFactory>(), transport, new HelperMode(), new UserExecutionBackendSelection(UserExecutionBackend.Helper), new HttpContextAccessor { HttpContext = new DefaultHttpContext { User = new ClaimsPrincipal(new ClaimsIdentity([new Claim("sub", user.ToString())], "test")) } }));
+            new HostGitRepositoryAccess(services.GetRequiredService<IServiceScopeFactory>(), transport, new HelperMode(), new UserExecutionBackendSelection(UserExecutionBackend.Helper), new FixtureAccessor { HttpContext = new DefaultHttpContext { User = new ClaimsPrincipal(new ClaimsIdentity([new Claim("sub", user.ToString())], "test")) } }));
         await restarted.FetchAsync(repoId, user, new("multi"));
         Assert(transport.Requests.Last().GitCredentials is { Password: "rotated-secret" }, "A fresh service resolves the rotated token from persistent protected storage");
         Assert(await service.DeleteCredentialAccountAsync(user, second.Id), "A saved account can be deleted");
@@ -272,6 +288,10 @@ public static class GitRegistrationChecks
         public ServerCapabilitiesDto Describe() => throw new NotSupportedException();
         public bool Supports(ServerHostFeature feature) => true;
     }
+    private sealed class FixtureAccessor : IHttpContextAccessor
+    {
+        public HttpContext? HttpContext { get; set; }
+    }
     private sealed class Resolver(UserExecutionContext context) : IUserExecutionContextResolver
     { public UserExecutionContext Resolve(ClaimsPrincipal principal) => context; }
     private sealed class Transport : IUserExecutionTransport
@@ -283,9 +303,19 @@ public static class GitRegistrationChecks
         public Dictionary<string, string> PushUrls { get; } = new();
         /// <summary>Simulates a working directory the effective identity cannot enter at all.</summary>
         public bool Missing { get; set; }
+        public string? ReplaceDirectory { get; set; }
+        private int _matchingReads;
         public bool NetworkAuthenticationFails { get; set; }
         public Task<UserExecutionResult> ExecuteAsync(UserExecutionRequest request, CancellationToken cancellationToken = default)
         {
+            if (request.Operation == UserExecutionOperationKind.GitDirectoryIdentity)
+            {
+                Assert(request.Identity.StableIdentity == "1000" && request.Path is not null && request.GitArguments is null,
+                    "Directory locks must use the effective identity without Git arguments");
+                return Task.FromResult(new UserExecutionResult(true, Convert.ToBase64String(
+                    JsonSerializer.SerializeToUtf8Bytes(request.Path == ReplaceDirectory && ++_matchingReads > 1
+                        ? "fixture:replaced" : "fixture:" + request.Path))));
+            }
             Requests.Add(request);
             if (Missing) return Task.FromResult(new UserExecutionResult(false, null, "path not found", UserExecutionProblemCode.NotFound));
             if (Failure == "inaccessible") return Task.FromResult(new UserExecutionResult(false));

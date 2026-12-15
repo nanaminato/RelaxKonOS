@@ -158,7 +158,7 @@ IGitRepositoryService (接口)
 
 `IHostGitCli` 仅负责解析 `git` 可执行路径（Linux 用 `which git` / 常见路径 `/usr/bin/git`；Windows 用 `where git` / PATH 探测），**不**硬编码盘符或注册表。命令参数以**结构化数组**传递（`ArgumentBuilder`），不拼接 shell 字符串（符合约束 §4 路径与命令规则）。
 
-**注册与寿命**：`Startup/Modules/GitModule.cs` 在根容器注册 `IGitRepositoryService` / `IGitBuildService` 的租约代理，具体 `IHostGitCli`、仓库服务和构建服务由 `GitModuleRuntime` 的私有容器按需创建。同一运行时代次内共享仓库写锁；业务调用和持续工作结束后才允许释放对象，下次请求创建新代次。根容器不能直接注册这些具体实现为常驻单例，否则会绕过驻留边界。
+**注册与寿命**：`Startup/Modules/GitModule.cs` 在根容器注册 `IGitRepositoryService` / `IGitBuildService` 的租约代理，具体 `IHostGitCli`、仓库服务和构建服务由 `GitModuleRuntime` 的私有容器按需创建。不同运行时代次通过宿主共享仓库写锁。业务调用和持续工作结束后才允许释放对象，下次请求创建新代次。根容器不能直接注册这些具体实现为常驻单例，否则会绕过驻留边界。
 
 源码构建在写入队列记录前取得当前代次的独立后台租约。HTTP 返回或断连不取消已受理构建，重复幂等键返回原记录，不创建第二个工作租约。租约持续到终态台账、操作自有镜像清理及命令进程收尾完成；宿主停止通过独立令牌触发中断并等待清理，记录 interrupted，与用户显式取消区分。台账无法读取时 CanUnload 阻止释放；终态持久化或进程收尾无法确认时保留恢复阻止，不能靠重新加载实例伪装干净。
 
@@ -182,7 +182,7 @@ IGitRepositoryService (接口)
 
 **推送预览的基线**（`GET .../push/preview` → `GitPushPreviewDto`）：先按 `branch.<name>.pushRemote`/`.remote`/唯一 remote/`origin` 解析目标 remote，再按 `branch.<name>.merge` 或本地分支名解析目标分支。目标 `refs/remotes/<remote>/<branch>` 存在 → 只算它缺少的提交；不存在 → 算该 remote 尚不包含的提交（`--not --remotes=<remote>`），因为推送会新建该分支。**不要用 `GitBranchDto.ahead` / `GitStatusDto.ahead` 判断"是否可推送"**：它们来自 `%(upstream:track)`，本地分支没有 upstream（从未推送过）时恒为 `ahead 0`，这正是"推送对话框显示 0 个提交"的成因。
 
-**并发与 index.lock**：同一仓库的写操作用 `SemaphoreSlim(1,1)`（按 repoId 缓存）串行化；读操作不串行（git 读不持锁）。3 秒 timeout 获取信号量失败返回 `Success=false, Message="仓库繁忙"`。
+**并发与 index.lock**。已有仓库的写入口按有效用户读取公共目录、工作树根及管理目录的实体标识，先锁公共目录，再按稳定顺序锁工作树和管理目录。宿主按等待者和持有者计数回收锁。三秒等待超时返回 busy。锁内重读以上标识和所选目录，变化时返回 worktree_changed。保留 Git 自身的索引锁与引用检查。
 
 **凭据**：Git 保持非交互环境。HTTPS 推送、克隆、抓取和拉取返回 `RequiresCredentials` 时，桌面可请求用户输入并重试；密码通过短期 askpass 环境传递，不进入命令行，按用户意愿加密保存。fetch、pull 及非当前分支更新复用同一用户为有效 HTTPS 下载地址保存的凭据；按分支 remote 或显式 remote/URL 解析，不使用单独的 pushurl，并计入 Git 的 insteadOf 重写。未保存的输入仍仅用于当次操作。System Mode（Helper 后端）的显式凭据随 `GitExecute` 请求的 `gitCredentials` 下发，Helper 在降权后生成一次性 askpass 脚本，因此推送对话框在该模式下同样可用。
 
@@ -439,13 +439,13 @@ GitOperationResult
 ## 7. 关键技术坑
 
 1. **保护 Git 凭据**：不处理 SSH 私钥；HTTPS 令牌仅经已认证连接用于短期 askpass，用户选择保存或在账号管理中显式保存时，使用 Data Protection 按用户、主机与账号绑定加密。账号列表不返回令牌，不写入命令行或诊断日志。
-2. **index.lock 并发**：同一仓库的写操作（commit/checkout/pull/push/revert/merge）用按 repoId 缓存的 `SemaphoreSlim(1,1)` 串行化，避免 `git` 因 `.git/index.lock` 失败。读操作（status/branches/log/diff）不串行。3 秒获取信号量超时返回「仓库繁忙」。
+2. **关联工作树并发**。同一宿主进程内不同登记共享目录锁，关联工作树因公共目录相同也会互斥。读取不持写锁。
 3. **porcelain 解析而非人类文案**：所有 `git` 输出用 `--porcelain=v2` / `--pretty=format` / `--for-each-ref --format` 等机器可读格式，按 NUL/制表符切分，不解析人类文案（避免本地化 git 输出导致解析失败）。
 4. **路径越权防护**：所有 `git` 命令的 `cwd` 设为注册时记录的仓库 `Path`；diff/commit 的 `<path>` 参数必须 `Path.IsPathRooted` 后判断是否在仓库根下（`Path.GetRelativePath` 不抛异常即合法），禁止 `../` 越权到仓库外。
 5. **危险操作确认**：删除未合并分支、revert、checkout 覆盖未提交变更、删除仓库注册均需二次确认（`ShowConfirmAsync`）；MVP 不暴露 `git push --force` / `reset --hard`。
 6. **冲突状态机**：`pull`/`revert` 可能进入冲突状态（`git status --porcelain=v2` 含 `u` 行）。冲突时弹出冲突解决窗口，未解决完不允许其他写操作（`IsBusy` 或 `HasConflicts` 门禁）。
 7. **DispatcherTimer 生命周期**：View `Unloaded`（窗口关闭/卸载）时必须调 `viewModel.Stop()` 停止定时器（`DispatcherTimer` 不会随视图卸载自动停止）。`RefreshStatusAsync` 用 `Interlocked` 重入保护防止请求堆积。
-8. **Singleton Provider 持信号量**：`IGitRepositoryService` 为 Singleton——持有按 repoId 缓存的 `SemaphoreSlim` 字典，跨请求的写操作串行化靠单例保证。禁止 Scoped/Transient。
+8. **锁的寿命**。`GitWriteCoordinator` 位于宿主，模块卸载不会销毁另一调用正在等待的锁。
 9. **detached HEAD**：`git status --porcelain=v2 --branch` 的 `# branch.head` 为 `(detached)` 时，`IsDetached=true`，客户端禁用分支操作并提示「当前处于 detached HEAD，请先 checkout 分支」。
 10. **注册仓库校验**：`POST repositories` 时服务端校验 `Path` 存在 + `.git` 存在（`git -C {path} rev-parse --is-inside-work-tree`），失败返回 RFC 7807 `problem`。注册记录落 SQLite（Workspace 隔离）。
 11. **不持久化运行时状态**：提交/分支/历史/diff 均为 `git` 实时结果，不落库、不缓存。仅 `GitRepository` 注册记录持久化。Server 重启后下次请求重新从 `git` 读取。
@@ -509,7 +509,7 @@ GitOperationResult
 
 1. **数据来源在 Server 实时采集**：仓库状态/分支/历史/diff 均由 `IGitRepositoryService` 以宿主 OS 进程身份调用 `git` 实时读取，**不持久化运行时状态**（仅 `GitRepository` 注册记录落 SQLite）。每次请求返回当下快照。禁止为提交/分支/历史新建数据库表。
 2. **跨平台抽象**：与 `IIdentityProvider` 同模式——`IGitRepositoryService` 接口 + `LocalGitRepositoryService` 实现，平台差异（`git` 可执行路径探测）封装在 `IHostGitCli`。Server 端单一 CLI 实现跨 Ubuntu + Windows Server（`git` 行为一致）。
-3. **Provider 必须 Singleton**：`IGitRepositoryService` 持有按 repoId 缓存的 `SemaphoreSlim` 字典（写操作串行化，避免 index.lock 冲突），必须 Singleton。禁止 Scoped/Transient。
+3. **宿主协调**。执行模块通过 `IGitRepositoryHost` 访问实体和写锁，不能在每个仓库服务实例中单独建锁。
 4. **复用 `IAuthSession` JWT**：`IServerGit` 不持有独立凭据；未登录时 `GitPackageApp.ActivateAsync` 弹提示窗，不崩溃。`RemoteGitClient` 每请求检查 `State == Authenticated`。
 5. **Git 凭据隔离**：HTTPS 凭据不得进入命令行或诊断日志，保存必须尊重用户选择并通过既有 Data Protection 用户/主机范围隔离；不处理 SSH 私钥。有效身份和 Helper 限制见 §4.2。
 6. **不 mutate `HttpClient.BaseAddress`**：每请求用绝对 URI，与 `TaskManagerClient` / `DockerClient` 同模式。
@@ -590,7 +590,7 @@ Server、Helper 使用当前 user-execution 1.5 协议，`FileReadText` 在实�
 | POST | `/repositories/{id}/patch/apply` | 输入服务器上补丁的绝对路径；先 check 再 apply，不使用 unsafe-paths |
 | POST | `/clone` | 克隆至服务器上的目标绝对路径；返回操作结果与成功注册的仓库，可提示 HTTPS 凭据重试 |
 
-所有变更使用有效身份和仓库级写锁；读结果在项目切换后丢弃，延迟对话框不得改变其他仓库。仓库锁无法协调外部 Git 进程或多个注册 ID 的跨工作树事务，克隆仍受既有 30 秒 Git 进程超时约束。Windows 本地临时仓库验证结果与远程/Helper 尚未验收的范围见 [实施记录](./RelaxKonOS.GitEditor.Progress.md)。
+所有变更使用有效身份和仓库级写锁；读结果在项目切换后丢弃，延迟对话框不得改变其他仓库。仓库锁无法协调外部 Git 进程或多个宿主进程的跨工作树事务，克隆仍受既有 30 秒 Git 进程超时约束。Windows 本地临时仓库验证结果与远程/Helper 尚未验收的范围见 [实施记录](./RelaxKonOS.GitEditor.Progress.md)。
 
 ## 底部 Git 多标签与日志
 
