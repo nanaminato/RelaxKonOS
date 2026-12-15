@@ -62,7 +62,7 @@ internal sealed class ReviewedComposeDeployment(ComposeDeploymentJournal journal
             using var budget = new CancellationTokenSource(TimeSpan.FromMinutes(5));
             var completion = await host.DispatchAsync(grant, id, current, budget.Token);
             entry = await journal.RecordCompletionAsync(grant, entry, completion, CancellationToken.None);
-            if (await ComposeReadback.VerifyAsync(host, grant, entry, budget.Token)) phase = ComposePhase.Verified;
+            if (await ComposeReadback.VerifyAsync(host.OpenInventory, grant, entry, budget.Token)) phase = ComposePhase.Verified;
         }
         catch (Exception ex) when (ex is IOException or DockerReadException or TimeoutException or
             OperationCanceledException or UnauthorizedAccessException)
@@ -136,17 +136,27 @@ internal sealed class ReviewedComposeDeployment(ComposeDeploymentJournal journal
         var entry = await journal.FindAsync(grant, id, null, ct);
         await AuthorizeAsync(grant, ct);
         if (entry == null || !entry.Pending) return entry?.Receipt;
+        return await ReconcilePendingAsync(journal, host.OpenInventory, grant, entry, token => canExecute(grant, token), ct);
+    }
+
+    // Receipt recovery deliberately has no source reader, renderer or elevation dependency.
+    internal static async Task<ComposeReceipt?> ReconcilePendingAsync(ComposeDeploymentJournal journal,
+        Func<DockerReadGrant, IDockerInventoryReader> openInventory, DockerReadGrant grant, ComposeEntry prior,
+        Func<CancellationToken, Task<bool>> current, CancellationToken ct)
+    {
+        var id = prior.Id;
         // The OS may still be releasing a dead worker's handles at the first recovery probe.
         // A timeout means the dispatcher may still be live. Never infer abandonment from elapsed time.
-        using var lease = TryEnter(id, entry.HostRun == ComposeDeploymentJournal.HostRun ? 0 : 200);
+        using var lease = TryEnter(id, prior.HostRun == ComposeDeploymentJournal.HostRun ? 0 : 200);
         ct.ThrowIfCancellationRequested();
-        if (lease == null) return entry.Receipt;
-        entry = await journal.FindAsync(grant, id, null, ct);
+        if (lease == null) return prior.Receipt;
+        var entry = await journal.FindAsync(grant, id, null, ct);
+        if (!await current(ct)) throw new UnauthorizedAccessException();
         if (entry == null || !entry.Pending) return entry?.Receipt;
         if (entry.Phase == ComposePhase.Prepared)
             return (await journal.AdvanceAsync(entry, ComposePhase.NotDispatched, ct)).Receipt;
-        var verified = await ComposeReadback.VerifyAsync(host, grant, entry, ct);
-        await AuthorizeAsync(grant, ct);
+        var verified = await ComposeReadback.VerifyAsync(openInventory, grant, entry, ct);
+        if (!await current(ct)) throw new UnauthorizedAccessException();
         var phase = verified ? ComposePhase.Verified : ComposePhase.Unconfirmed;
         return phase == entry.Phase ? entry.Receipt : (await journal.AdvanceAsync(entry, phase, ct)).Receipt;
     }

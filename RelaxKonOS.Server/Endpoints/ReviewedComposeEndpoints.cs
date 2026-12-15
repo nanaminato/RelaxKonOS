@@ -58,7 +58,14 @@ internal static class ReviewedComposeEndpoints
             {
                 var existing = await journal.FindAsync(grant, id, request?.Intent, ct);
                 if (!await Current(ct)) return Results.Forbid();
-                if (existing != null) return Results.Ok(existing.Receipt);
+                if (existing != null)
+                {
+                    if (request != null || !existing.Pending) return Results.Ok(existing.Receipt);
+                    var recovered = await ReviewedComposeDeployment.ReconcilePendingAsync(journal,
+                        services.GetRequiredService<IReviewedComposeHost>().OpenInventory, grant, existing, Current, ct);
+                    if (!await Current(ct)) return Results.Forbid();
+                    return recovered == null ? DockerEndpoints.Problem("docker.receipt_unknown", 404) : Results.Ok(recovered);
+                }
                 if (request == null) return DockerEndpoints.Problem("docker.receipt_unknown", 404);
 
                 var read = await scopes.CreateAsync(principal, ObservationPolicy.ReadFile, ct);

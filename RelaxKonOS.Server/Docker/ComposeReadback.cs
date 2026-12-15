@@ -45,14 +45,15 @@ internal sealed record ComposeMemberProof(string Service, string ContainerId, st
 
 internal static class ComposeReadback
 {
-    internal static async Task<bool> VerifyAsync(IReviewedComposeHost host, DockerReadGrant grant, ComposeEntry entry,
+    internal static async Task<bool> VerifyAsync(Func<DockerReadGrant, IDockerInventoryReader> openInventory,
+        DockerReadGrant grant, ComposeEntry entry,
         CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
         var receipt = entry.Completion;
         if (receipt == null || !receipt.Matches(grant, entry)) return false;
 
-        var reader = host.OpenInventory(grant);
+        var reader = openInventory(grant);
         using var cleanup = reader as IDisposable;
         if (await reader.EngineIdAsync(grant, ct) != grant.EngineId) return false;
         var rows = await reader.ReadAsync(grant, EngineResourceKind.Container, ct);

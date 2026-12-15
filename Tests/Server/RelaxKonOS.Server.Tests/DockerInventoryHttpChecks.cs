@@ -166,9 +166,10 @@ internal static class DockerInventoryHttpChecks
                 (await deniedGrant.Content.ReadAsStringAsync()).Contains("elevation-required") && files.Calls == 3 &&
                 fixture.Writes == 0, "Compose operation crossed authority boundary");
             fixture.Target = apply.ElevationTarget();
+            fixture.Inventory.Drift = "mount";
             using var applied = await Post(route, apply, HttpStatusCode.OK);
             var receipt = await applied.Content.ReadFromJsonAsync<ComposeReceipt>(RelaxKonOsJsonOptions.Default);
-            TestAssert.Assert(receipt?.Phase == ComposePhase.Verified && receipt.OperationId == apply.OperationId &&
+            TestAssert.Assert(receipt?.Phase == ComposePhase.Unconfirmed && receipt.OperationId == apply.OperationId &&
                 fixture.Writes == 1, "Compose dispatch missing verification");
             fixture.Target = null;
             using var mismatch = await Post(route, apply with { Intent = apply.Intent with { ReviewId = "different" } },
@@ -188,12 +189,24 @@ internal static class DockerInventoryHttpChecks
             using var foreign = await Query("controller");
             TestAssert.Assert(foreign.StatusCode == HttpStatusCode.Forbidden, "Receipt crossed Engine identity");
             receiptEngine = "engine";
+            using var drifted = await Query("controller");
+            TestAssert.Assert(await drifted.Content.ReadFromJsonAsync<ComposeReceipt>(RelaxKonOsJsonOptions.Default) == receipt,
+                "Changed volume was accepted during recovery");
+            fixture.Inventory.Drift = "";
+            fixture.OnReadback = () => generation = Guid.NewGuid();
+            using var switched = await Query("controller");
+            TestAssert.Assert(switched.StatusCode == HttpStatusCode.Forbidden, "Receipt escaped a late connection switch");
+            fixture.OnReadback = null;
             using var query = await Query("controller");
+            var recovered = await query.Content.ReadFromJsonAsync<ComposeReceipt>(RelaxKonOsJsonOptions.Default);
+            using var terminal = await Query("controller");
             TestAssert.Assert(await replay.Content.ReadFromJsonAsync<ComposeReceipt>(RelaxKonOsJsonOptions.Default) == receipt &&
-                await query.Content.ReadFromJsonAsync<ComposeReceipt>(RelaxKonOsJsonOptions.Default) == receipt &&
+                recovered?.Phase == ComposePhase.Verified && recovered.OperationId == apply.OperationId &&
+                await terminal.Content.ReadFromJsonAsync<ComposeReceipt>(RelaxKonOsJsonOptions.Default) == recovered &&
+                fixture.Readbacks == 4 &&
                 query.Headers.CacheControl?.NoStore == true && fixture.Writes == 1, "Receipt query redispatched or lost state");
             TestAssert.Assert(renderer.Calls == renders && files.Calls == reads + 1, "Invalid source rendered or expired source read");
-            Console.WriteLine("PASS Docker Compose HTTP selection, review, metadata-only responses, denied, stale and expired references.");
+            Console.WriteLine("PASS Docker Compose HTTP selection, review, denied, stale, expiry, Engine isolation and receipt reconciliation.");
         }
 
         rotate = true;
@@ -205,7 +218,9 @@ internal static class DockerInventoryHttpChecks
     private sealed class Deployment : IHostElevationSessionStore, IReviewedComposeHost, IDisposable
     {
         internal readonly DirectoryInfo Root = Directory.CreateTempSubdirectory("docker-http-");
-        private readonly ComposeReadbackFixture inventory = new();
+        internal readonly ComposeReadbackFixture Inventory = new();
+        internal int Readbacks;
+        internal Action? OnReadback;
         internal string? Target;
         internal int Writes;
         public bool IsGranted(ClaimsPrincipal principal, HostElevationCapability capability, string target) =>
@@ -213,11 +228,16 @@ internal static class DockerInventoryHttpChecks
         public DateTimeOffset Grant(ClaimsPrincipal principal, HostElevationCapability capability, string target,
             bool includeDescendants, string authenticationMethod, string? correlationId = null) => throw new NotSupportedException();
         public void Revoke(ClaimsPrincipal principal) => Target = null;
-        public IDockerInventoryReader OpenInventory(DockerReadGrant grant) => inventory;
+        public IDockerInventoryReader OpenInventory(DockerReadGrant grant)
+        {
+            Readbacks++;
+            OnReadback?.Invoke();
+            return Inventory;
+        }
         public Task<ComposeCompletion> DispatchAsync(DockerReadGrant grant, Guid operation, VerifiedComposeCandidate candidate, CancellationToken ct)
         {
             Writes++;
-            return Task.FromResult(inventory.Complete(grant, operation, candidate));
+            return Task.FromResult(Inventory.Complete(grant, operation, candidate));
         }
         public void Dispose() => Root.Delete(true);
     }
