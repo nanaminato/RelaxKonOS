@@ -15,7 +15,7 @@ public sealed class ServerMonitorApp : IExternalRemoteApplication
     public ApplicationManifest Manifest { get; } = new(
         new AppId("com.relaxkonos.example.server-monitor"),
         "Server Monitor",
-        "0.2.13-dev",
+        "0.2.14-dev",
         "📊",
         "A lightweight performance dashboard for a RelaxKonOS server",
         [AppPermissions.ServerMetricsRead]);

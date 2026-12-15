@@ -54,7 +54,7 @@ public partial class ServerMonitorMainView : UserControl
             DeviceFilter.Text = string.Empty;
         }
         ClearDeviceFilter.Click += (_, _) => ClearFilter();
-        Control? searchOrigin = null;
+        (Control Control, Vector Offset)? searchOrigin = null;
         GotFocus += (_, _) =>
         {
             if (!DeviceSearch.IsKeyboardFocusWithin) searchOrigin = null;
@@ -65,7 +65,8 @@ public partial class ServerMonitorMainView : UserControl
             if (MonitorTabs.SelectedIndex != 0) return;
             if (e.Key == Key.F && e.KeyModifiers is KeyModifiers.Control or KeyModifiers.Meta)
             {
-                if (!DeviceSearch.IsKeyboardFocusWithin) searchOrigin = e.Source as Control;
+                if (!DeviceSearch.IsKeyboardFocusWithin && e.Source is Control source)
+                    searchOrigin = (source, OverviewScroll.Offset);
                 DeviceFilter.Focus(NavigationMethod.Directional);
                 DeviceFilter.SelectAll();
                 RevealDevices();
@@ -74,8 +75,18 @@ public partial class ServerMonitorMainView : UserControl
                      DeviceSearch.IsKeyboardFocusWithin)
             {
                 if (!string.IsNullOrEmpty(DeviceFilter.Text)) ClearFilter();
-                else if (searchOrigin is not { IsEffectivelyVisible: true, IsEffectivelyEnabled: true } origin ||
-                         !origin.Focus(NavigationMethod.Directional)) return;
+                else if (searchOrigin is { Control: { IsEffectivelyVisible: true, IsEffectivelyEnabled: true } origin } saved &&
+                         origin.Focus(NavigationMethod.Directional))
+                {
+                    // Toolbar controls are outside the scroll area. Focusing them alone leaves the
+                    // overview at the device list. Charts instead reveal their card after reflow.
+                    if (!OverviewScroll.IsVisualAncestorOf(origin))
+                    {
+                        OverviewScroll.UpdateLayout();
+                        OverviewScroll.Offset = saved.Offset;
+                    }
+                }
+                else return;
             }
             else return;
             e.Handled = true;

@@ -574,6 +574,21 @@ internal static class ServerMonitorCapabilityChecks
             filter.Focus();
             Inspect(Key.Escape, PhysicalKey.Escape);
             Check(filter.IsFocused, "Leaving search discards its previous return target.");
+            var refreshOrigin = view.FindControl<Button>("RefreshMetrics")!;
+            Check(refreshOrigin.Focus(), "The refresh toolbar accepts keyboard focus.");
+            overview.Offset = new Vector(0, 36);
+            Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+            var beforeSearch = overview.Offset;
+            Inspect(Key.F, PhysicalKey.F, RawInputModifiers.Control);
+            Check(filter.IsFocused && overview.Offset.Y > beforeSearch.Y, "Toolbar search reveals the device list.");
+            filter.Text = "missing-device";
+            Dispatcher.UIThread.RunJobs();
+            Inspect(Key.F, PhysicalKey.F, RawInputModifiers.Control);
+            Inspect(Key.Escape, PhysicalKey.Escape);
+            Check(filter.IsFocused && string.IsNullOrEmpty(filter.Text), "First Escape only clears the device filter.");
+            Inspect(Key.Escape, PhysicalKey.Escape);
+            Check(refreshOrigin.IsFocused && overview.Offset == beforeSearch,
+                "Returning to the toolbar restores the overview position from before the first search.");
             window.Height = 600;
             var charts = view.FindControl<Grid>("ChartsGrid")!;
             foreach (var width in new[] { 960, 340, 420, 680, 960 })
