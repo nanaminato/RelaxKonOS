@@ -390,6 +390,20 @@ internal static class NativeShellScaleChecks
             throw new InvalidOperationException($"Cancelling native close lost the draft or focus: visible={host.IsVisible}, focus={draft.IsFocused}, windows={windows.Windows.Count}.");
         Console.WriteLine($"PASS: {shell.Descriptor.Id} native host close protects the draft and resumes editing.");
 
+        foreach (var exit in new[] { "CloseButton", "DisconnectButton" })
+        {
+            await ClickAsync(host, host.FindControl<Button>(exit)!);
+            await Task.Delay(180);
+            if (!host.IsVisible || windows.Windows.Count != 2 || windows.Windows.Last().View.Content is not ConfirmDialogView exitPrompt)
+                throw new InvalidOperationException($"{exit} did not request a draft review.");
+            await ClickAsync(host, exitPrompt.FindControl<Button>("Cancel")!);
+            await Task.Delay(180);
+            if (!draft.IsFocused || draft.Text != "unfinished" || windows.Windows.Single() != owner ||
+                host.FindControl<Control>("DisconnectingOverlay")!.IsVisible)
+                throw new InvalidOperationException($"Cancelling {exit} did not resume editing.");
+            Console.WriteLine($"PASS: {shell.Descriptor.Id} {exit} cancels back to the draft.");
+        }
+
         var closePresses = 0;
         void CountClose(object? sender, Avalonia.Input.KeyEventArgs e)
         {

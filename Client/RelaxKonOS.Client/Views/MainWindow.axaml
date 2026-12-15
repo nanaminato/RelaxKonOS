@@ -188,7 +188,7 @@
                     <Button x:Name="CloseButton" Classes="window-control window-close"
                             AutomationProperties.Name="{loc:Loc common.close}"
                             ToolTip.Tip="{loc:Loc shell.connection.close}"
-                            Click="CloseWindow_OnClick">
+                            Click="Disconnect_OnClick">
                         <Path Classes="caption-glyph"
                               Width="{DynamicResource WindowCaptionGlyphSize}"
                               Height="{DynamicResource WindowCaptionGlyphSize}"

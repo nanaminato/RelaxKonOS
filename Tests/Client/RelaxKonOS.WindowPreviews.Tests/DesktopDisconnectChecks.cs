@@ -79,6 +79,38 @@ static class DesktopDisconnectChecks
             var overlay = window.FindControl<Border>("DisconnectingOverlay")!;
             var menu = new ContextMenu { Items = { new MenuItem { Header = "Open" } } };
             var flyout = new Flyout { Content = new Button { Content = "Sound" } };
+            if (!stallSave && !throwNotification)
+            {
+                var surface = new Canvas { Width = 800, Height = 600 };
+                manager.Attach(surface);
+                var shell = window.FindControl<ContentControl>("ShellHost")!;
+                shell.Content = surface;
+                var editor = manager.Create(new WindowCreateOptions(new RelaxKonOS.Core.Applications.AppId("preview.draft"),
+                    "Draft", new TextBox { Text = "keep this" }));
+                var responses = new Queue<TaskCompletionSource<bool>>();
+                editor.CanCloseAsync = () =>
+                {
+                    var response = new TaskCompletionSource<bool>();
+                    responses.Enqueue(response);
+                    return response.Task;
+                };
+                void Click(string name) => window.FindControl<Button>(name)!.RaiseEvent(
+                    new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+                foreach (var button in new[] { "CloseButton", "DisconnectButton" })
+                {
+                    Click(button);
+                    Click(button == "CloseButton" ? "DisconnectButton" : "CloseButton");
+                    if (responses.Count != 1 || overlay.IsVisible || !shell.IsEnabled)
+                        throw new Exception("Close and disconnect must share one interactive review.");
+                    responses.Dequeue().SetResult(false);
+                    Dispatcher.UIThread.RunJobs();
+                    if (closed || overlay.IsVisible || !shell.IsEnabled || client.SaveCalls != 0 ||
+                        identity.LogoutCalls != 0 || sshSession.IsConnected != ssh || manager.Windows.Single() != editor)
+                        throw new Exception($"Cancelling {button} changed the desktop or session.");
+                }
+                editor.CanCloseAsync = () => Task.FromResult(true);
+                Console.WriteLine($"PASS: Both desktop exit actions retain drafts and session on cancel, ssh={ssh}.");
+            }
             if (stallSave) window.FindControl<Button>("DisconnectButton")!.Focus();
             if (popup != PopupKind.None)
             {

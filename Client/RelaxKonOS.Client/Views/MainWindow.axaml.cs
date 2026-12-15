@@ -158,19 +158,24 @@ public partial class MainWindow : Window
         if (e.Cancel || e.IsProgrammatic || e.CloseReason != WindowCloseReason.WindowClosing || _systemUi is null) return;
         e.Cancel = true;
         if (_checkingHostClose || _isDisconnecting) return;
-        _checkingHostClose = true;
         // Leave the native Closing callback before a synchronous approval can call Close again.
         Dispatcher.UIThread.Post(async () =>
         {
-            try
-            {
-                if (!IsVisible || _isDisconnecting) return;
-                CloseDesktopMenus();
-                ConnectionInfo.IsVisible = false;
-                if (await _systemUi.CanCloseHostAsync() && IsVisible && !_isDisconnecting) Close();
-            }
-            finally { _checkingHostClose = false; }
+            if (await CanEndDesktopAsync()) Close();
         });
+    }
+
+    private async Task<bool> CanEndDesktopAsync()
+    {
+        if (_checkingHostClose || _isDisconnecting || !IsVisible || _systemUi is null) return false;
+        _checkingHostClose = true;
+        try
+        {
+            TryCloseDesktopMenus();
+            ConnectionInfo.IsVisible = false;
+            return await _systemUi.CanCloseHostAsync() && IsVisible && !_isDisconnecting;
+        }
+        finally { _checkingHostClose = false; }
     }
 
     private void OnClosed(object? sender, EventArgs e)
@@ -429,15 +434,21 @@ public partial class MainWindow : Window
         await DisconnectAsync();
     }
 
-    private async void CloseWindow_OnClick(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
-    {
-        await DisconnectAsync();
-    }
-
     private void DismissDesktopPopups()
     {
-        CloseDesktopMenus();
+        // A menu may have opened while another window was confirming the disconnect.
+        TryCloseDesktopMenus();
         ShellHost.IsEnabled = false;
+    }
+
+    private void TryCloseDesktopMenus()
+    {
+        try { CloseDesktopMenus(); }
+        catch (Exception error)
+        {
+            // A package's popup callbacks must not prevent sign-out.
+            System.Diagnostics.Trace.TraceWarning("Desktop dismissal failed: {0}", error.GetType().Name);
+        }
     }
 
     private void CloseDesktopMenus()
@@ -458,21 +469,10 @@ public partial class MainWindow : Window
 
     private async Task DisconnectAsync()
     {
-        if (_isDisconnecting)
-            return;
-
+        if (!await CanEndDesktopAsync()) return;
         _isDisconnecting = true;
-        try
-        {
-            _systemUi?.DismissOverviewForSessionEnd();
-            DismissDesktopPopups();
-        }
-        catch (Exception error)
-        {
-            // A package's popup callbacks must not prevent sign-out.
-            System.Diagnostics.Trace.TraceWarning("Desktop dismissal failed: {0}", error.GetType().Name);
-        }
-        ConnectionInfo.IsVisible = false;
+        _systemUi?.DismissOverviewForSessionEnd();
+        DismissDesktopPopups();
         var sshDesktop = App.Services.GetRequiredService<SshDesktopSession>();
         if (sshDesktop.IsConnected)
         {
