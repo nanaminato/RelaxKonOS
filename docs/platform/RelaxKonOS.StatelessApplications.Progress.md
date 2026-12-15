@@ -1,5 +1,9 @@
 # 内置应用无状态化实施记录
 
+## P2-02a · HTTP 站点投影
+
+Windows AMD64 Debug，Server.Tests --nginx-native-only 通过。仅统计 http 直接子级 server，保留监听、名称、来源、继承、TLS 声明与 location，复杂或共享场景附只读原因。合成样本覆盖同名多块、缺省名称、IPv6、重复引用、stream、mail、upstream 和不完整图。投影只在受信端内部使用，未签发外部编辑权或运行状态证明。
+
 ## P2-02a · include 图与实例修订
 
 Windows AMD64 Debug，Server.Tests --nginx-native-only 通过。使用只读合成来源，不读取现用 Nginx。覆盖入口缺失、通配零匹配与顺序、主配置相对目录、重复包含、注释变化、循环、缺文件、变量及读取中新增命中。问题码与可用子集分开，图不完整时无可提交版本。物理授权来源、实际实例证据和客户端映射尚未接入。
