@@ -58,6 +58,7 @@
     <string name="files_clipboard_move">移動待ち：%1$d 件</string>
     <string name="files_copy_title">コピー</string>
     <string name="files_copying">コピー中</string>
+    <string name="files_result_hidden">操作が完了しました。現在の表示条件では %1$s は非表示です。</string>
     <string name="files_renamed">%1$s に名前を変更しました</string>
     <string name="files_created">%1$s を作成しました</string>
     <string name="files_cut">切り取り</string>

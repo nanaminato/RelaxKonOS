@@ -58,6 +58,7 @@
     <string name="files_clipboard_move">Ready to move: %1$d</string>
     <string name="files_copy_title">Copy</string>
     <string name="files_copying">Copying</string>
+    <string name="files_result_hidden">Done. Hidden by current view: %1$s</string>
     <string name="files_renamed">Renamed to %1$s</string>
     <string name="files_created">Created %1$s</string>
     <string name="files_cut">Cut</string>

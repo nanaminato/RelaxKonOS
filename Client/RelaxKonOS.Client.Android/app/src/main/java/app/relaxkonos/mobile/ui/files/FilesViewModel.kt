@@ -323,6 +323,16 @@ class FilesViewModel(application: Application) : AndroidViewModel(application) {
     var propertiesLoading by mutableStateOf(false)
         private set
 
+    internal var nameResult by mutableStateOf<FileNameResult?>(null)
+        private set
+
+    internal fun consumeNameResult(result: FileNameResult, hidden: Boolean) {
+        if (nameResult !== result) return
+        nameResult = null
+        if (hidden && message === result.success)
+            message = UiMessage(R.string.files_result_hidden, listOf(result.name), tone = StatusTone.Success)
+    }
+
     internal var nameRequest by mutableStateOf<FileNameRequest?>(null)
         private set
 
@@ -543,6 +553,7 @@ class FilesViewModel(application: Application) : AndroidViewModel(application) {
     private fun changeDirectory(nextPath: String) {
         approvals.clear()
         nameRequest = null
+        nameResult = null
         path = nextPath
         listing = null
         query = ""
@@ -636,13 +647,12 @@ class FilesViewModel(application: Application) : AndroidViewModel(application) {
                         nameRequest = null
                         val kind = if (entry == null) RecentOperationKind.CreateDirectory else RecentOperationKind.Rename
                         container.recentOperations.record(owner.sessionInstanceId, kind, result.value)
-                        if (entry == null) {
-                            message = UiMessage(R.string.files_created, listOf(result.value), tone = StatusTone.Success)
-                        } else {
-                            applyRename(entry, name, result.value)
-                            message = UiMessage(R.string.files_renamed, listOf(name), tone = StatusTone.Success)
-                        }
-                        reload()
+                        if (entry != null) applyRename(entry, name, result.value)
+                        val success = UiMessage(if (entry == null) R.string.files_created else R.string.files_renamed,
+                            listOf(name), tone = StatusTone.Success)
+                        message = success
+                        reload(changed = FileNameResult(expected.login, expected.directory, result.value,
+                            name, entry?.isDirectory ?: true, success))
                     }
                     else -> if (result is ApiResult.Transport || (result is ApiResult.Problem && result.status >= 500)) {
                         nameRequest = null
@@ -1177,7 +1187,8 @@ class FilesViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    private fun reload(force: Boolean = true) {
+    private fun reload(force: Boolean = true, changed: FileNameResult? = null) {
+        nameResult = null
         if (force) directoryCache.clear()
         val request = ++directoryRequest
         val requestedPath = path
@@ -1191,8 +1202,11 @@ class FilesViewModel(application: Application) : AndroidViewModel(application) {
             try {
                 when (val result = container.files.list(requestedPath, container.elevationAnswers)) {
                     is ApiResult.Success -> if (request == directoryRequest) {
-                        if (mutationBusy || batchRunning) return@launch
+                        if ((mutationBusy && changed == null) || batchRunning) return@launch
                         applyListing(result.value)
+                        if (changed != null && changed.directory == path && message === changed.success &&
+                            changed.login == container.activeSession?.sessionInstanceId &&
+                            result.value.entries.any(changed::matches)) nameResult = changed
                     }
 
                     else -> if (request == directoryRequest) {
@@ -1227,6 +1241,7 @@ class FilesViewModel(application: Application) : AndroidViewModel(application) {
         selection.clear(); clipboard = null
         approvals.clear(); batchReport = null; batchRunning = false; batchStopRequested = false
         batchPath = ""; batchProgress = 0; batchTotal = 0; mutationBusy = false
+        nameResult = null
         folderReturns.clear()
         backPaths.clear(); forwardPaths.clear(); updateHistory()
         query = ""; showHidden = false; sort = FileSort.Name; sortDescending = false
@@ -1265,6 +1280,13 @@ class FilesViewModel(application: Application) : AndroidViewModel(application) {
 }
 
 // Identity distinguishes consecutive approvals even for the same clipboard and directory.
+internal class FileNameResult(
+    val login: String, val directory: String, val path: String, val name: String,
+    val isDirectory: Boolean, val success: UiMessage,
+) {
+    fun matches(entry: RemoteEntry) = entry.path == path && entry.isDirectory == isDirectory
+}
+
 internal class FileNameRequest(val login: String, val directory: String, val entry: RemoteEntry?) {
     fun accepts(current: FileNameRequest?, session: String, path: String, name: String) =
         current === this && login == session && directory == path && name != entry?.name && FileBrowserPolicy.validName(name)

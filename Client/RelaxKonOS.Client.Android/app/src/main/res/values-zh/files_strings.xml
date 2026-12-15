@@ -58,6 +58,7 @@
     <string name="files_clipboard_move">待移动 %1$d 项</string>
     <string name="files_copy_title">复制</string>
     <string name="files_copying">复制中</string>
+    <string name="files_result_hidden">操作已完成，当前视图已隐藏 %1$s</string>
     <string name="files_renamed">已重命名为 %1$s</string>
     <string name="files_created">已创建 %1$s</string>
     <string name="files_cut">剪切</string>

@@ -467,6 +467,36 @@ class FilesNavigationTest {
         rule.runOnIdle { assertEquals("", query.value) }
     }
 
+    @Test fun freshNameResultUsesSortedPositionAndIgnoresOtherSessions() {
+        val entries = (1..120).map { RemoteEntry("/home/file$it", "file$it", false, null, null, null) }
+        val query = mutableStateOf("")
+        val pending = mutableStateOf<FileNameResult?>(null)
+        val consumed = mutableListOf<Boolean>()
+        fun result(login: String = "first") = FileNameResult(login, "/home", "/home/file20", "file20",
+            false, UiMessage(R.string.files_renamed, listOf("file20")))
+        check(!result().matches(entries[19].copy(isDirectory = true)))
+        rule.setContent {
+            RelaxKonOSTheme(ColorMode.Light, false) {
+                val visible = FileBrowserPolicy.visible(entries, query.value, false, FileSort.Name, true)
+                val list = rememberFileListState("/home", query.value, "first")
+                RevealFileNameResult(pending.value, "first", "/home", visible, list) { _, hidden ->
+                    consumed.add(hidden)
+                    pending.value = null
+                }
+                LazyColumn(Modifier.height(140.dp), state = list) {
+                    items(visible.size) { index -> Text(visible[index].name, Modifier.height(48.dp)) }
+                }
+            }
+        }
+        rule.runOnIdle { pending.value = result("previous") }
+        rule.onNodeWithText("file120").assertIsDisplayed()
+        rule.runOnIdle { assertEquals(emptyList<Boolean>(), consumed); pending.value = result() }
+        rule.onNodeWithText("file20").assertIsDisplayed()
+        rule.runOnIdle { query.value = "file119"; pending.value = result() }
+        rule.onNodeWithText("file119").assertIsDisplayed()
+        rule.runOnIdle { assertEquals(listOf(false, true), consumed) }
+    }
+
     @Test fun folderHistoryConsumesEachParentOnceAndClearsOnLogout() {
         val history = FolderReturnHistory()
         history.enter("/", "/home")

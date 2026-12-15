@@ -32,6 +32,7 @@ import app.relaxkonos.mobile.ui.common.FileBrowserLayout
 import app.relaxkonos.mobile.ui.common.rememberFileListState
 import app.relaxkonos.mobile.ui.common.rememberFolderReturn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -93,6 +94,19 @@ import app.relaxkonos.mobile.ui.icons.DesktopIcon
 import app.relaxkonos.mobile.ui.icons.DesktopIcons
 import app.relaxkonos.mobile.ui.theme.Spacing
 import kotlinx.coroutines.launch
+
+@Composable
+internal fun RevealFileNameResult(
+    result: FileNameResult?, login: String?, directory: String, visible: List<RemoteEntry>,
+    list: LazyListState, consume: (FileNameResult, Boolean) -> Unit,
+) {
+    LaunchedEffect(result, login, directory, list) {
+        if (result == null || result.login != login || result.directory != directory) return@LaunchedEffect
+        val index = visible.indexOfFirst(result::matches)
+        if (index >= 0) list.scrollToItem(index)
+        consume(result, index < 0)
+    }
+}
 
 @Composable
 internal fun FilesDirectoryBackHandler(
@@ -181,6 +195,7 @@ fun FilesScreen(
     val visible = viewModel.visibleEntries
     val sessionId = appContainer().activeSession?.sessionInstanceId
     val fileListState = rememberFileListState(viewModel.path, viewModel.query, sessionId)
+    RevealFileNameResult(viewModel.nameResult, sessionId, viewModel.path, visible, fileListState, viewModel::consumeNameResult)
     rememberFolderReturn(
         viewModel.path, listing != null && !viewModel.loading && !viewModel.directoryReadFailed &&
             !viewModel.showingCachedFiles && viewModel.query.isBlank(), fileListState, sessionId, viewModel.folderReturns,
