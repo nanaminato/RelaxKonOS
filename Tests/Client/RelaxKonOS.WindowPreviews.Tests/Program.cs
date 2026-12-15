@@ -1088,6 +1088,21 @@ static void CheckOverviewKeyboard(string recipe, bool scaled = false)
         Dispatcher.UIThread.RunJobs();
         Check(paste.IsCompletedSuccessfully && !systemUi.IsSearching && windows.ActiveWindow == activeBeforeSearch,
             "Erasing a new query invalidates a pending paste even when the original text returns.");
+        window.KeyTextInput("wrong");
+        Check(systemUi.HandleKey(Key.A, KeyModifiers.Control) && queryDisplay.Classes.Contains("query-selected"),
+            "Ctrl+A highlights the overview query.");
+        window.KeyTextInput("月报");
+        Check(systemUi.SearchText == "月报" && !systemUi.IsQuerySelected, "Typing replaces the selected title query.");
+        var countBeforeClear = windows.Windows.Count;
+        foreach (var clear in new[] { Key.Delete, Key.Back, Key.Space })
+        {
+            systemUi.HandleKey(Key.A, KeyModifiers.Meta);
+            Check(systemUi.HandleKey(clear, KeyModifiers.None) && !systemUi.IsSearching && systemUi.IsOverviewVisible &&
+                windows.Windows.Count == countBeforeClear && windows.ActiveWindow == activeBeforeSearch,
+                $"{clear} clears selected text without acting on a window.");
+            window.KeyTextInput("wrong");
+        }
+        systemUi.HandleKey(Key.A, KeyModifiers.Control);
         PasteTitle(" Project42\r\n");
         Check(systemUi.SearchText == "Project42" && controller.SelectedWindowId == candidates[1].Info.Id &&
             systemUi.IsOverviewVisible && windows.ActiveWindow == activeBeforeSearch,

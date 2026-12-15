@@ -11,6 +11,9 @@
          motion from the active system style, and the three task-switcher recipes differ only in the
          `recipe-*` class applied to PART_Root by code-behind. No application participates. -->
     <UserControl.Styles>
+        <Style Selector="TextBlock.query-selected">
+            <Setter Property="Background" Value="{DynamicResource TextSelectionBrush}" />
+        </Style>
         <Style Selector="Border.overview-label">
             <Setter Property="Background" Value="{DynamicResource SurfaceRaisedBrush}" />
             <Setter Property="CornerRadius" Value="8" />
@@ -150,7 +153,7 @@
                 <Grid ColumnDefinitions="*,Auto,Auto,Auto" ColumnSpacing="6">
                     <ScrollViewer x:Name="QueryViewport" HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Disabled"
                                   Focusable="False" VerticalAlignment="Center" ToolTip.Tip="{Binding SearchText}">
-                        <TextBlock x:Name="OverviewQuery" Text="{Binding SearchText}" FontWeight="SemiBold"
+                        <TextBlock x:Name="OverviewQuery" Classes.query-selected="{Binding IsQuerySelected}" Text="{Binding SearchText}" FontWeight="SemiBold"
                                    Foreground="{DynamicResource TextPrimaryBrush}" />
                     </ScrollViewer>
                     <TextBlock x:Name="OverviewNoMatches" Grid.Column="1" IsVisible="{Binding HasNoMatches}"

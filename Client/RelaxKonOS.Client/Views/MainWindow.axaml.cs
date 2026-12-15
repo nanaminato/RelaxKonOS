@@ -585,11 +585,12 @@ public partial class MainWindow : Window
         if (e.Key == Key.Delete && _systemUi?.IsOverviewVisible == true)
             _overviewDeleteHeld = true;
         var activating = e.Key is Key.Enter or Key.Space && _systemUi?.IsOverviewVisible == true;
+        var replacingQuery = e.Key == Key.Space && _systemUi?.IsQuerySelected == true;
         if (_systemUi?.HandleKey(e.Key, e.KeyModifiers) == true)
         {
             // Releasing a modifier before the action key must not turn a repeat into activation.
             // Plain Space may still repeat inside a title query.
-            if (activating && (e.KeyModifiers != KeyModifiers.None || !_systemUi.IsOverviewVisible))
+            if (activating && (replacingQuery || e.KeyModifiers != KeyModifiers.None || !_systemUi.IsOverviewVisible))
                 _overviewActivationKey = e.Key;
             if (close) _closeKeyHeld = true;
             e.Handled = true;

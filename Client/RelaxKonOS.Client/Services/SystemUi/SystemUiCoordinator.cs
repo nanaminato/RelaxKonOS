@@ -75,6 +75,9 @@ public sealed class SystemUiCoordinator : ObservableObject, IDisposable
     private bool _disposed;
     private readonly WindowTitleSearch _titleSearch = new() { IsPersistent = true };
 
+    private bool _isQuerySelected;
+    public bool IsQuerySelected { get => _isQuerySelected; private set => SetProperty(ref _isQuerySelected, value); }
+
     public string SearchText => _titleSearch.Query;
     public bool IsSearching => IsOverviewVisible && SearchText.Length != 0;
     public bool HasUnmatchedSelection => IsSearching && SelectedMatch is null;
@@ -115,6 +118,7 @@ public sealed class SystemUiCoordinator : ObservableObject, IDisposable
     internal void ResetSearch()
     {
         SearchRevision++;
+        IsQuerySelected = false;
         _titleSearch.Reset();
         if (SelectedIndex >= 0 && SelectedIndex < Cards.Count) Cards[SelectedIndex].MatchedTitle = null;
         NotifySearch();
@@ -123,6 +127,11 @@ public sealed class SystemUiCoordinator : ObservableObject, IDisposable
     internal void FindWindow(string text)
     {
         if (!IsOverviewVisible || _windows.IsSystemModalOpen || string.IsNullOrWhiteSpace(text) || text.Any(char.IsControl)) return;
+        if (IsQuerySelected)
+        {
+            IsQuerySelected = false;
+            _titleSearch.Reset();
+        }
         var index = _titleSearch.Find(text, Cards, static card => card.Item.Title);
         ShowSearchResult(index);
     }
@@ -296,6 +305,17 @@ public sealed class SystemUiCoordinator : ObservableObject, IDisposable
 
         if (_overview.IsOverviewVisible)
         {
+            if (IsSearching && key == Key.A && modifiers is KeyModifiers.Control or KeyModifiers.Meta)
+            {
+                SearchRevision++;
+                IsQuerySelected = true;
+                return true;
+            }
+            if (IsQuerySelected && modifiers == KeyModifiers.None && key is Key.Back or Key.Delete or Key.Space)
+            {
+                ResetSearch();
+                return true;
+            }
             if (IsSearching && key == Key.Back && modifiers == KeyModifiers.Control)
             {
                 ResetSearch();
@@ -489,6 +509,7 @@ public sealed class SystemUiCoordinator : ObservableObject, IDisposable
         if (!_overview.IsOverviewVisible)
         {
             _focusReturn = null;
+            IsQuerySelected = false;
             _titleSearch.Reset();
             foreach (var card in _cards) card.MatchedTitle = null;
         }

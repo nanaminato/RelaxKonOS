@@ -156,6 +156,19 @@ internal static class HostTitleBarChecks
             coordinator.ShowOverview();
             Pump();
             Check(coordinator.Cards.Count == 3, "Task view lists three open windows.");
+            foreach (var (key, physical) in new[] { (Key.Space, PhysicalKey.Space), (Key.Delete, PhysicalKey.Delete) })
+            {
+                window.KeyTextInput("Overview");
+                window.KeyPress(Key.A, RawInputModifiers.Control, PhysicalKey.A, null);
+                window.KeyRelease(Key.A, RawInputModifiers.Control, PhysicalKey.A, null);
+                Check(coordinator.IsQuerySelected, "The host selects the overview query.");
+                window.KeyPress(key, RawInputModifiers.None, physical, null);
+                window.KeyPress(key, RawInputModifiers.None, physical, null);
+                window.KeyRelease(key, RawInputModifiers.None, physical, null);
+                Pump();
+                Check(coordinator.IsOverviewVisible && !coordinator.IsSearching && coordinator.Cards.Count == 3,
+                    $"Holding {key} after clearing the selected query cannot activate or close a window.");
+            }
             void PressDelete()
             {
                 window.KeyPress(Key.Delete, RawInputModifiers.None, PhysicalKey.Delete, null);
