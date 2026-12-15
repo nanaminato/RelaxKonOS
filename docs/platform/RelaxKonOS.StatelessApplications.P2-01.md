@@ -1,6 +1,6 @@
 # P2-01 · Git 工作树直接打开与仓库登记解耦
 
-> 设计待评审，源码基线 `3023dfeb1`。承接 [P2 三个试点](RelaxKonOS.StatelessApplications.P2.md) 的 B01、[P1-07 准入条件](RelaxKonOS.StatelessApplications.P1-07.md) 和 [P0 状态清单](RelaxKonOS.StatelessApplications.P0.md)。下文的接口版本、路由和验收用例均为提案。未修改生产实现，未执行实机验收，P1 尚未放行。
+> 2026-12-15 开始实施。设计基线 `3023dfeb1`。01-1 中的 P1 环境证据按 [P1-07](RelaxKonOS.StatelessApplications.P1-07.md) 延期补验，未完成实机验收。
 
 ## 1. 目标与边界
 

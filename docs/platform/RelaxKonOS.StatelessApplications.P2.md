@@ -1,6 +1,6 @@
 # P2 · Git、Nginx 与 SMB 原生资源管理试点实施方案
 
-> 状态：设计待评审，尚未进入生产实现或实机验收。源码基线 `3023dfeb1`。承接[无状态化总设计](RelaxKonOS.StatelessApplications.Design.md)、[P0 状态清单](RelaxKonOS.StatelessApplications.P0.md)及 [P1-07 交接条件](RelaxKonOS.StatelessApplications.P1-07.md)。文中拟议类型、路由、动作和测试均不是当前可用能力。
+> 2026-12-15 进入 B01 开发。设计基线 `3023dfeb1`。实际进度见[实施记录](RelaxKonOS.StatelessApplications.Progress.md)。
 
 ## 1. 阶段目标与准入
 
@@ -12,7 +12,7 @@ P2 要证明管理员可在全新平台身份下重新授权，直接管理权�
 | B06 WebServers | 站点列表与编辑依赖 sites.json、受管模式和元数据时间戳 | 安装证据、证书及续期关系、发布任务、最小恢复快照 | 从入口配置与 include 恢复站点视图，复杂语法保真降级 |
 | B05 FileServices | Linux 只读专属 include，Windows 编辑依赖拥有台账 | 可信创建收据、系统修改前值、审计与未完成操作 | 原生共享可见，可安全表达的授权操作可用，归属不明禁止自动清理 |
 
-**准入顺序。** 当前 P1-07 尚未放行。可以准备静态清单、接口评审与隔离样本。只有 P1 的适用执行行通过、四种环境可还原、跨用户及只读证据齐全后，才启动 B01 生产改造。B01 通过后进入 B06，B06 通过后进入 B05。后续试点可预先准备只读样本。本文不把 P1 的 72 项专项和 17 个集成场景视为已执行。
+**准入顺序。** 按项目方要求，[P1 环境补验](RelaxKonOS.StatelessApplications.P1-07.md)独立跟踪，解除本阶段开发前置限制。按 B01、B06、B05 推进。P2-00 中的恢复与放行要求保留到实机验收。
 
 **非目标。** 不取消 Core 身份库，不承诺旧用户凭据自动恢复，不强制扫描全盘，不自动迁移外部配置。软件安装、版本、发布源与卸载仍受[受管运行时设计](RelaxKonOS.ManagedRuntimes.Design.md)和[系统包授权设计](RelaxKonOS.PackageOwnership.Design.md)约束。P2 只防止扩大既有清理范围，平台卸载选项与数据根解耦仍归 P5。
 

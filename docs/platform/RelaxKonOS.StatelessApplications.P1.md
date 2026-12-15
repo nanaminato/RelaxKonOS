@@ -1,6 +1,6 @@
 # 内置应用无状态化 P1 · 公共边界实施方案
 
-> 状态：待实施。基线代码 `3023dfeb1`。承接[总设计第 6 节](RelaxKonOS.StatelessApplications.Design.md)与 [P0 状态盘点](RelaxKonOS.StatelessApplications.P0.md)。文中的新增类型、问题码、测试和界面行为均为拟议设计。当前没有新增接口或变更卸载行为。
+> 已进入验收，环境受限项按 [P1-07](RelaxKonOS.StatelessApplications.P1-07.md) 延期补验。设计基线 `3023dfeb1`，实现和验证范围见[实施记录](RelaxKonOS.StatelessApplications.Progress.md)。
 
 ## 1. 范围、前置条件和交付物
 

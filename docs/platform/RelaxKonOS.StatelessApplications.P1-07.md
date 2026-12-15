@@ -218,4 +218,12 @@ dotnet run --project Tests/Client/RelaxKonOS.ServerCenter.Tests/RelaxKonOS.Serve
 | B06 [Nginx 站点](../../RelaxKonOS.Server/WebServer/NginxWebServerManager.Sites.cs) | Git 试点结论、真实配置入口与 include 图、同名节点、共享证书、未知指令、ACL 和失败回退副本。对照 [WebServerChecks](../../Tests/Server/RelaxKonOS.Server.Tests/WebServerChecks.cs) | 不依赖 sites.json 发现站点；局部编辑保留未知内容，外部修改拒绝旧提交，校验或重载失败后原 HTTP/HTTPS 请求仍正确 |
 | B05 [SMB 平台适配](../../RelaxKonOS.Server/FileServices/SmbPlatformAdapters.cs) | Nginx 试点结论、Linux include 和 Windows 原生共享、共享权限与文件 ACL、台账缺失及漂移样本。对照 [SmbReadChecks](../../Tests/Server/RelaxKonOS.Server.Tests/SmbReadChecks.cs) | 无旧登记仍能观察授权共享，合法账号可访问、未授权账号仍被拒绝。未知归属不触发接管、自动清理或重置全局安全设置 |
 
-**当前交接判定为未放行。** 已有[候选离线复测记录](RelaxKonOS.StatelessApplications.P1-07.E0.md)，仍存在失败和跳过，四模式实测与恢复证据尚未齐备。P2 的原生资源发现、配置编辑和所有权验收属于后续交付。
+**2026-12-15 交接调整。** 按项目方要求，P1 环境受限项延期补验，允许继续 P2、P3 开发。验收仍未通过。[候选记录](RelaxKonOS.StatelessApplications.P1-07.E0.md)保留原始结果。
+
+| 待补项 | 所需环境与复验结果 |
+| --- | --- |
+| G1–G2 目录链接 | Windows 可创建目录符号链接，Server --components-only 实际执行 linked/nginx.json，通过且无跳过 |
+| G1–G2 Tailscale | 允许启动测试 apphost，--quiescence-only 完成握手、真实进程检测和正常退出，再跑完整离线矩阵 |
+| G0、G3–G6 实机 | Windows 和 Linux 各系统、用户模式，验证独立 S0/S1 还原，再核验读写、权限、保留卸载重装与新库对照，补齐专项和集成证据 |
+
+延期不授权在现用主机执行卸载，也不免除产品缺陷修复和最终验收。
