@@ -253,6 +253,7 @@ public static class FileServiceChecks
         public Task<RelaxKonOS.Protocol.Privileged.PrivilegedOperationResult> ServiceAsync(RelaxKonOS.Protocol.Privileged.SmbServiceAction action, Guid operationId, CancellationToken ct) => TimedOut();
         public Task<RelaxKonOS.Protocol.Privileged.PrivilegedOperationResult> ReadManagedConfigurationAsync(Guid operationId, CancellationToken ct) => TimedOut();
         public Task<RelaxKonOS.Protocol.Privileged.PrivilegedOperationResult> ObserveWindowsSharesAsync(Guid operationId, CancellationToken ct) => TimedOut();
+        public Task<PrivilegedOperationResult> PreviewLinuxPatchAsync(SmbLinuxPatchQuery query, Guid operationId, CancellationToken ct) => TimedOut();
         public Task<RelaxKonOS.Protocol.Privileged.PrivilegedOperationResult> ObserveLinuxSharesAsync(Guid operationId, CancellationToken ct) => TimedOut();
         public Task<RelaxKonOS.Protocol.Privileged.PrivilegedOperationResult> ReadUsersAsync(Guid operationId, CancellationToken ct) => TimedOut();
         public Task<RelaxKonOS.Protocol.Privileged.PrivilegedOperationResult> ChangeLinuxShareAsync(RelaxKonOS.Protocol.Privileged.SmbLinuxShareChange change, Guid operationId, CancellationToken ct) => TimedOut();

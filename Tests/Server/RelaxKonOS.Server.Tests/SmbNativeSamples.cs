@@ -116,6 +116,15 @@ internal static class SmbNativeSamples
             graph.Files[1].Include?.Value == "external.conf", "Unreachable private include entered the source graph.");
         var revision = graph.Revision();
         var patch = SambaPropertyPatch.Plan(graph, revision, "External", "new", null, default);
+        var entry = new SambaServiceEntry("/etc/samba/smb.conf", 42, "instance", "smbd");
+        var resource = SambaNativeObservation.Project(graph, default, entry).Items[0].Resource;
+        var query = new SmbLinuxPatchQuery(resource.Value.Id, resource.Revision!, "new", null);
+        var proof = SambaNativeObservation.Preview(graph, entry, query, default);
+        TestAssert.Assert(proof.Blocker == null && proof.AfterHash == patch?.AfterHash && proof.ReloadRequired == true &&
+            SambaNativeObservation.Preview(graph, entry with { Pid = 0 }, query, default).Blocker == "revision_changed" &&
+            SambaNativeObservation.Preview(graph, entry, query with { TargetId = "External" }, default).AfterHash == null &&
+            SambaNativeObservation.Preview(graph, entry, query with { ReadOnly = false }, default).Blocker == "patch_not_isolated" &&
+            !JsonSerializer.Serialize(proof).Contains("new"), "Helper preview leaked input or ignored service/target binding.");
         var raw = files["external.conf"];
         byte[] expected = [.. raw[..inputs.Start], .. "new"u8, .. raw[inputs.End..]];
         TestAssert.Assert(patch is { Expansion: 1 } && patch.Candidate.Span.SequenceEqual(expected) &&

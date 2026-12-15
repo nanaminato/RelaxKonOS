@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using RelaxKonOS.Protocol.Common;
+using RelaxKonOS.Protocol.Privileged;
 using RelaxKonOS.Protocol.FileServices;
 
 namespace RelaxKonOS.Server.FileServices;
@@ -12,7 +13,36 @@ internal static class SambaNativeObservation
 
     internal static async Task<Observation<FileShareItem>> ReadAsync(CancellationToken ct)
     {
-        if (!OperatingSystem.IsLinux()) return ShareObservations.Missing(Source, unsupported: true);
+        var snapshot = await CaptureAsync(ct);
+        return snapshot is { } current ? Project(current.Graph, ct, current.Entry) : ShareObservations.Missing(Source);
+    }
+
+    internal static async Task<SmbLinuxPatchEvidence> PreviewAsync(SmbLinuxPatchQuery query, CancellationToken ct)
+    {
+        var snapshot = await CaptureAsync(ct);
+        return snapshot is { } current ? Preview(current.Graph, current.Entry, query, ct)
+            : new(null, null, null, "source_unavailable");
+    }
+
+    internal static SmbLinuxPatchEvidence Preview(SambaSourceGraph graph, SambaServiceEntry entry,
+        SmbLinuxPatchQuery query, CancellationToken ct)
+    {
+        if (!query.IsValid() || Revision(graph, entry) != query.ExpectedRevision)
+            return new(null, null, null, "revision_changed");
+        var item = Project(graph, ct, entry).Items.SingleOrDefault(x => x.Resource.Value.Id == query.TargetId);
+        if (item == null) return new(null, null, null, "target_unavailable");
+        var patch = SambaPropertyPatch.Plan(graph, graph.Revision(), item.Resource.Value.Name,
+            query.Description, query.ReadOnly, ct);
+        return patch == null ? new(null, null, null, "patch_not_isolated")
+            : new(patch.BeforeHash, patch.AfterHash, entry.Pid != 0, null);
+    }
+
+    private static string Revision(SambaSourceGraph graph, SambaServiceEntry? entry) =>
+        Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new { Graph = graph.Revision(), entry })));
+
+    private static async Task<(SambaSourceGraph Graph, SambaServiceEntry Entry)?> CaptureAsync(CancellationToken ct)
+    {
+        if (!OperatingSystem.IsLinux()) return null;
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
         deadline.CancelAfter(TimeSpan.FromSeconds(5));
         try
@@ -20,19 +50,19 @@ internal static class SambaNativeObservation
             var token = deadline.Token;
             var entry = await SambaServiceEntry.ReadAsync(token);
             var graph = SambaSourceGraph.Read(new SambaDiskSource(), entry.Configuration, token);
-            if (entry != await SambaServiceEntry.ReadAsync(token)) return ShareObservations.Missing(Source);
-            return Project(graph, token);
+            if (entry != await SambaServiceEntry.ReadAsync(token)) return null;
+            return (graph, entry);
         }
-        catch (OperationCanceledException) when (!ct.IsCancellationRequested) { return ShareObservations.Missing(Source); }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested) { return null; }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException
             or System.ComponentModel.Win32Exception or DecoderFallbackException or EntryPointNotFoundException)
         {
             ct.ThrowIfCancellationRequested();
-            return ShareObservations.Missing(Source);
+            return null;
         }
     }
 
-    internal static Observation<FileShareItem> Project(SambaSourceGraph graph, CancellationToken ct)
+    internal static Observation<FileShareItem> Project(SambaSourceGraph graph, CancellationToken ct, SambaServiceEntry? entry = null)
     {
         if (graph.Files.Count == 0 || graph.Gaps.Overlaps(["changed", "timeout", "unreadable", "syntax"]))
             return ShareObservations.Missing(Source);
@@ -42,7 +72,7 @@ internal static class SambaNativeObservation
         var items = new List<FileShareItem>();
         var fields = new SambaFields(graph);
         var gaps = new HashSet<string>(graph.Gaps, StringComparer.Ordinal) { "effective_access_unverified" };
-        var revision = graph.Revision();
+        var revision = Revision(graph, entry);
         var remaining = 4 * 1024 * 1024;
         foreach (var group in graph.Sections.GroupBy(x => x, StringComparer.OrdinalIgnoreCase))
         {

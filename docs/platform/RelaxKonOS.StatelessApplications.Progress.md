@@ -1,5 +1,9 @@
 # 内置应用无状态化实施记录
 
+## P2-03a · Linux 受限候选预览
+
+Windows AMD64 Debug，Helper 和 Server.Tests 构建及 --smb-samples-only、--file-services-only、--managed-component-cleanup-only 通过。SmbPreviewLinuxPatch 只接收目标标识、服务及图修订和属性差异。样本覆盖服务实例变化、名称替代标识、继承拒绝、候选摘要及重载提示。尚未在 Linux 运行 Helper、testparm 或发布。
+
 ## P2-03a · Samba 条件属性补丁
 
 Windows AMD64 Debug，Helper 和 Server.Tests 构建，--smb-samples-only、--file-services-only、--managed-component-cleanup-only 通过。静态来源图修订纳入展开次序、原始字节、来源位置、段上下文与缺口。候选仅改唯一显式字段并重新解析核对。测试覆盖同值兄弟段、混合换行、BOM、反向别名、重复键、继承拒绝、输入变化失效和字节级还原。仅验证内存候选，尚未执行 testparm 或原生发布。

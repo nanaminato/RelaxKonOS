@@ -160,6 +160,7 @@ SmbDetect
 SmbPackageInstall                           # Linux Samba or the fixed Windows Server FS-FileServer role
 SmbServiceAction(action = Start | Stop | Restart | Reload)
 SmbObserveLinuxShares                       # Linux only, fixed service, no caller-supplied path
+SmbPreviewLinuxPatch(targetId, expectedRevision, description?, readOnly?) # Linux only, no disk writes
 SmbReadManagedConfiguration                 # Linux only, private mutation precondition
 SmbObserveWindowsShares                     # Windows only, SmbWindowsInventory(Complete, Items)
 SmbChangeLinuxShare(kind, id, expectedRevision, replacement, operationId) # Linux only, delete omits replacement
@@ -199,6 +200,8 @@ SDK 的 GetSharePermissionsAsync 仅接收 shareRef。Windows 详情区分无 DA
 Linux 系统模式通过独立的 `SmbObserveLinuxShares` 只读观察。Helper 核对 systemd 合并后的 smbd.service 命令、运行时主进程可执行路径与参数。仅接受直接执行 /usr/sbin/smbd 的已知参数组合。默认入口须由编译信息确认。停止时只接受无需环境变量展开的固定入口。前后复核服务状态及来源文件。
 
 只读取 /etc/samba/ 下的绝对 .conf 路径。逐层 openat 禁止跟随链接，核对 root 属主、写权限、普通文件和链接数，使用设备号、inode、变更时间和字节摘要复核。相对 include、动态来源、重复定义与参数歧义不能证明完整。普通列表排除隐藏、特殊和路径未知的定义，不输出任意指令或原始账号规则。未被引用的专属文件不进入列表。
+
+Linux 属性预览由受限 Helper 在内存中生成。目标是系统观察得到的磁盘标识，修订同时包含入口、服务实例和配置图。仅支持唯一且显式的备注及只读字段。候选需重新解析并复核其他字段，返回变更前后摘要、重载提示或阻断原因。此步骤不写配置、不调用 testparm、不重载、不提供发布授权。
 
 当前结果仅描述磁盘配置。DiskFlags 的可空值表示静态只读、可用及访客配置，未知值由桌面三态显示，不证明实际访问权。目录 ACL、动态覆盖和身份连续性仍未核验，返回 Partial，不授予管理权。入口或文件身份无法核实则返回 Unavailable。
 

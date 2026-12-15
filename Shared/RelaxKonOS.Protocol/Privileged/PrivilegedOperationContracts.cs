@@ -248,6 +248,7 @@ public enum PrivilegedOperationKind
     MihomoComponentObservation,
     SmbObserveWindowsShares,
     SmbObserveLinuxShares,
+    SmbPreviewLinuxPatch,
 }
 
 /// <summary>
@@ -343,6 +344,16 @@ public sealed record SmbWindowsItem(FileServices.FileShareDto Share, SmbDaclStat
     }
 }
 
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record SmbLinuxPatchQuery(string TargetId, string ExpectedRevision, string? Description, bool? ReadOnly)
+{
+    public bool IsValid() => TargetId is { Length: 69 } && TargetId.StartsWith("disk-", StringComparison.Ordinal)
+        && TargetId[5..].All(Uri.IsHexDigit) && ExpectedRevision is { Length: 64 } && ExpectedRevision.All(Uri.IsHexDigit)
+        && (Description != null || ReadOnly != null) && (Description == null ||
+            Description.Length <= 255 && !Description.Any(char.IsControl));
+}
+
+public sealed record SmbLinuxPatchEvidence(string? BeforeHash, string? AfterHash, bool? ReloadRequired, string? Blocker);
 public sealed record SmbWindowsWriteReceipt(string Fingerprint);
 public sealed record SmbWindowsInventory([property: JsonRequired] bool Complete,
     [property: JsonRequired] IReadOnlyList<SmbWindowsItem> Items);
@@ -500,6 +511,7 @@ public sealed record PrivilegedOperationRequest(
     [property: JsonPropertyName("smbPassword")] string? SmbPassword = null,
     [property: JsonPropertyName("smbUserEnabled")] bool? SmbUserEnabled = null,
     [property: JsonPropertyName("smbShareId")] string? SmbShareId = null,
+    [property: JsonPropertyName("smbLinuxPatch")] SmbLinuxPatchQuery? SmbLinuxPatch = null,
     [property: JsonPropertyName("smbLinuxChange")] SmbLinuxShareChange? SmbLinuxChange = null,
     [property: JsonPropertyName("smbShare")] SmbManagedShareRequest? SmbShare = null,
     [property: JsonPropertyName("smbExpectedSnapshot")] string? SmbExpectedSnapshot = null,
