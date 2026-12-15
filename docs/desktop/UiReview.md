@@ -508,7 +508,9 @@ Windows 11 示例桌面同进程补验（2026-12-13）：`--native-video` 在 80
 
 ### 应用窗口 · 左右排列和还原
 
-Windows Release 无头 `--fused-apps-only` 通过。Windows、macOS、Ubuntu 标题栏右键菜单均能从最大化靠右排列、切换到左侧并还原到此前拖放位置。`--windows11-only` 通过，验证 Alt+空格菜单、回车执行、最小化期间工作区改变后按新边界排列、恢复原尺寸和位置、窄工作区解除排列及禁用命令。三语资源已更新，尚未在原生窗口验证新增菜单命令。
+Windows Release 无头 `--fused-apps-only` 通过。Windows、macOS、Ubuntu 标题栏右键菜单均能从最大化靠右排列、切换到左侧并还原到此前拖放位置。`--windows11-only` 通过，验证 Alt+空格菜单、回车执行、最小化期间工作区改变后按新边界排列、恢复原尺寸和位置、窄工作区解除排列及禁用命令。三语资源已更新。
+
+Windows 测试窗口和 Ubuntu X11 隔离容器分别运行浅色、深色 `--native-shell-close`，四套桌面共 16 组通过。用鼠标右击两个草稿的标题栏并选择左右排列，核对工作区边界、渲染位置和接缝。单独还原左侧后验证另一侧位置、双方草稿和光标。测试输出目录的 `preview-qa/native-close/` 与 `preview-qa/native-close-dark/` 中保存 `*-snap.png`。
 
 ### 应用窗口 · 从最大化拖动还原
 

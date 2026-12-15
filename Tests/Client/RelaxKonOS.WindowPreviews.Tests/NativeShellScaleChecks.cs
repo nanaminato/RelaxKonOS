@@ -415,6 +415,52 @@ internal static class NativeShellScaleChecks
         await Task.Delay(200);
         await DragMaximizedAsync(host, owner);
         var dropped = owner.Info.Bounds;
+        async Task ChoosePlacement(ManagedWindow target, string label)
+        {
+            var title = target.View.GetVisualDescendants().OfType<Border>().Single(b => b.Name == "PART_TitleBar");
+            await ClickAsync(host, title, right: true);
+            await Task.Delay(120);
+            if (title.ContextMenu is not { IsOpen: true } menu)
+                throw new InvalidOperationException($"Missing title menu for {target.Title}.");
+            var item = menu.Items.OfType<MenuItem>().Single(i => Equals(i.Header, label));
+            if (!item.IsEffectivelyVisible || !item.IsEnabled)
+                throw new InvalidOperationException($"Unavailable title command {label}.");
+            await ClickAsync(OperatingSystem.IsLinux() ? host : TopLevel.GetTopLevel(item)!, item);
+            await Task.Delay(140);
+            if (menu.IsOpen) throw new InvalidOperationException($"{label} did not dismiss its menu.");
+        }
+
+        var labels = WindowCaptionLabels.Current;
+        draft.CaretIndex = 3;
+        await ChoosePlacement(owner, labels.SnapLeft);
+        var secondDraft = new TextBox { Text = "second document" };
+        var peer = windows.Create(new WindowCreateOptions(new AppId("test.app0"), "Notes",
+            secondDraft, new Rect(160, 50, 420, 310)));
+        try
+        {
+            await Task.Delay(150);
+            secondDraft.CaretIndex = 5;
+            await ChoosePlacement(peer, labels.SnapRight);
+            var area = windows.HostBounds;
+            var left = owner.Info.Bounds;
+            var right = peer.Info.Bounds;
+            var firstOrigin = owner.View.TranslatePoint(default, host)!.Value;
+            var secondOrigin = peer.View.TranslatePoint(default, host)!.Value;
+            if (left.X != area.X || left.Right != right.X || right.Right != area.Right ||
+                left.Width != right.Width || left.Height != area.Height || right.Height != area.Height ||
+                Math.Abs(firstOrigin.X + owner.View.Bounds.Width - secondOrigin.X) > 1 ||
+                Math.Abs(firstOrigin.Y - secondOrigin.Y) > 1)
+                throw new InvalidOperationException($"Windows do not tile {area}: {left}, {right}.");
+            Capture("snap");
+            await ChoosePlacement(owner, labels.Restore);
+            if (owner.Info.Bounds != dropped || peer.Info.Bounds != right ||
+                draft.Text != "unfinished" || secondDraft.Text != "second document" ||
+                draft.CaretIndex != 3 || secondDraft.CaretIndex != 5)
+                throw new InvalidOperationException($"Restore changed the other pane or lost a draft: {draft.CaretIndex}, {secondDraft.CaretIndex}.");
+            Console.WriteLine($"PASS: {shell.Descriptor.Id} snaps adjacent drafts and restores one without disturbing the other.");
+        }
+        finally { windows.ForceClose(peer); }
+        await Task.Delay(120);
         if (!draft.Focus()) throw new InvalidOperationException("Cannot focus draft.");
         Button TaskButton() => host.GetVisualDescendants().OfType<Button>().Single(b =>
             b.CommandParameter is TaskbarGroupViewModel group && group.AppId == owner.Info.OwnerAppId ||
