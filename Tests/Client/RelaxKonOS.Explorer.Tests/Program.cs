@@ -183,6 +183,7 @@ using (var changes = new ExplorerViewModel(mutationClient))
         changes.StatusText.ToString() == "explorer.status.folder_created: new-folder",
         "Creating a folder selects and reveals its fresh row");
     revealed = null;
+    changes.CaptureViewportAnchor = () => changes.Entries.Last();
     changes.SearchText = "note";
     changes.SelectedEntry = changes.Entries.Single();
     await changes.RenameCommand.ExecuteAsync(null);
@@ -193,6 +194,14 @@ using (var changes = new ExplorerViewModel(mutationClient))
         revealed is null && changes.StatusText.ToString() == "explorer.status.result_hidden: final.txt",
         "Renaming outside the visible filter reports the target without changing the filter");
     changes.SearchText = "";
+    Check(revealed?.Path == "/slow/final.txt" && !changes.HasSelection &&
+        changes.StatusText.ToString() == "explorer.status.renamed: final.txt",
+        "Clearing the filter reveals the renamed item ahead of the previous reading position without selecting it");
+    changes.CaptureViewportAnchor = null;
+    revealed = null;
+    changes.SearchText = "final";
+    changes.SearchText = "";
+    Check(revealed is null, "A revealed rename does not hijack later filter changes");
     changes.SelectedEntry = changes.Entries.Single(row => row.Name == "final.txt");
     await changes.RenameCommand.ExecuteAsync(null);
     changes.RenameDraft = "note.txt";
@@ -201,6 +210,24 @@ using (var changes = new ExplorerViewModel(mutationClient))
     Check(await changes.CommitRenameAsync() && revealed?.Path == "/slow/note.txt" &&
         changes.SelectedEntry == revealed && changes.StatusText.ToString() == "explorer.status.renamed: note.txt",
         "A visible rename reveals the refreshed entry and retains success feedback");
+    revealed = null;
+    changes.SearchText = "note";
+    mutationFake.Pending = new();
+    mutationFake.Pending.SetResult(original with { Directories = [.. original.Directories,
+        original.Directories[0] with { Name = "new-folder", Path = "/slow/new-folder" }] });
+    await changes.NewFolderCommand.ExecuteAsync(null);
+    changes.SelectedEntry = changes.Entries.Single();
+    changes.SearchText = "";
+    Check(revealed is null, "Choosing another file cancels the hidden folder reveal");
+    changes.RequestTextInputAsync = (_, _, _, _, _) => Task.FromResult<string?>(".private");
+    mutationFake.Pending = new();
+    mutationFake.Pending.SetResult(original with { Directories = [original.Directories[0] with
+        { Name = ".private", Path = "/slow/.private", IsHidden = true }] });
+    await changes.NewFolderCommand.ExecuteAsync(null);
+    Check(revealed is null, "Creating a hidden folder does not turn on hidden files");
+    changes.ShowHiddenFiles = true;
+    Check(revealed?.Path == "/slow/.private" && !changes.HasSelection,
+        "Showing hidden files reveals the newly created directory without selecting it");
     revealed = null;
     mutationFake.AccessDenied = "/slow";
     await changes.NewFolderCommand.ExecuteAsync(null);

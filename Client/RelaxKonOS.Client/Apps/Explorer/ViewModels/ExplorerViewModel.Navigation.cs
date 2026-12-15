@@ -187,6 +187,7 @@ public sealed partial class ExplorerViewModel
 
     partial void OnSelectedEntryChanged(FileSystemEntryDto? value)
     {
+        if (value is not null && _hiddenMutation is { } pending) StatusText = pending.Success;
         NotifySelectionCommands();
         OpenTerminalCommand.NotifyCanExecuteChanged();
         ConfirmPickerCommand.NotifyCanExecuteChanged();
@@ -302,6 +303,7 @@ public sealed partial class ExplorerViewModel
         // Keep the committed location and listing intact until the server accepts navigation.
         // Ignore overlapping navigation while a request (including tree synchronization) is active.
         if (_disposed || (_isSwitchingTabs && !tabSwitch) || _isNavigating || _isRenameBusy || (IsBatchActive && !batchRefresh)) return false;
+        _hiddenMutation = null;
         var scope = FileListCacheScope?.Invoke();
         if (scope != _listingScope)
         {

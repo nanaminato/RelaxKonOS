@@ -224,6 +224,7 @@ public sealed partial class ExplorerViewModel : ObservableObject, IDisposable
     public bool IsEmpty => !IsBusy && Entries.Count == 0;
     public string SelectionSummary => LocalizedText.Format("explorer.status.selection", Entries.Count, SelectedEntries.Count);
 
+    private (FileSystemEntryDto Entry, LocalizedStatus Success)? _hiddenMutation;
     private readonly Dictionary<object, (string? Directory, string Path, FileSystemEntryType Type)> _filterOrigins =
         new(ReferenceEqualityComparer.Instance);
 
@@ -298,6 +299,16 @@ public sealed partial class ExplorerViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(ShowPickerEmptyState));
         OnPropertyChanged(nameof(SelectionSummary));
         UpdatePickerEntryName();
+
+        // A newly visible operation result takes precedence over the old reading position.
+        // Only reveal the original listing object, never select a newly matching file.
+        if (!_isSwitchingTabs && _hiddenMutation is { } pending &&
+            Entries.Any(row => ReferenceEquals(row, pending.Entry)))
+        {
+            _filterOrigins.Remove((object?)ActiveTab ?? this);
+            StatusText = pending.Success;
+            RevealViewportAnchor?.Invoke(pending.Entry);
+        }
     }
 
     public void CancelAddressEdit()
@@ -322,6 +333,7 @@ public sealed partial class ExplorerViewModel : ObservableObject, IDisposable
     private bool _pickerLookupFailed;
     partial void OnStatusTextChanged(LocalizedStatus value)
     {
+        _hiddenMutation = null;
         _showPickerCounts = false;
         _pickerLookupFailed = false;
     }

@@ -273,6 +273,7 @@ public sealed partial class ExplorerViewModel
         if (!Entries.Contains(result))
         {
             StatusText = LocalizedText.Ref("explorer.status.result_hidden", result.Name);
+            _hiddenMutation = (result, LocalizedText.Ref(successKey, result.Name));
             return;
         }
         RestoreSelection([(result.Path, result.Type)]);
