@@ -238,21 +238,46 @@ public sealed partial class ExplorerViewModel
             return;
         }
         var directory = AddressbarPath;
-        var scope = FileListCacheScope?.Invoke();
+        var current = CaptureMutationLocation(directory);
         var name = await (RequestTextInputAsync?.Invoke(LocalizedText.Get("explorer.new_folder"),
             LocalizedText.Get("explorer.new_folder_prompt"), LocalizedText.Get("explorer.new_folder"), LocalizedText.Get("common.create"),
             value => ExplorerPath.IsValidName(value, directory) ? null : LocalizedText.Get("explorer.status.file_name_invalid"))
             ?? Task.FromResult<string?>(null));
-        if (string.IsNullOrWhiteSpace(name) || _disposed || scope != FileListCacheScope?.Invoke() || AddressbarPath != directory) return;
+        if (string.IsNullOrWhiteSpace(name) || !current()) return;
         try
         {
             var target = CombineRemotePath(directory, name);
             if (!await RetryWithOperationElevationAsync(
                     async () => { await _client.CreateDirectoryAsync(target); }, FileElevationCapability.CreateDirectory, directory)) return;
-            StatusText = LocalizedText.Ref("explorer.status.folder_created", name);
-            await ReloadCurrentDirectoryAsync();
+            await RevealMutationAsync(directory, target, FileSystemEntryType.Directory, "explorer.status.folder_created", current);
         }
         catch (Exception ex) { StatusText = LocalizedText.Ref("explorer.status.create_failed", ex.Message); }
+    }
+
+    private Func<bool> CaptureMutationLocation(string directory)
+    {
+        var scope = FileListCacheScope?.Invoke();
+        var tab = ActiveTab;
+        return () => !_disposed && ReferenceEquals(tab, ActiveTab) &&
+            scope == FileListCacheScope?.Invoke() && AddressbarPath == directory;
+    }
+
+    private async Task RevealMutationAsync(string directory, string path, FileSystemEntryType type,
+        string successKey, Func<bool> current)
+    {
+        _listingCache.Clear();
+        if (!current() || !await NavigateToAsyncCore(directory, forceRefresh: true) || !current() ||
+            IsShowingCachedFiles || IsPickerMode) return;
+        var result = _directoryEntries.FirstOrDefault(item => item.Type == type && PathEquals(item.Path, path));
+        if (result is null) return;
+        if (!Entries.Contains(result))
+        {
+            StatusText = LocalizedText.Ref("explorer.status.result_hidden", result.Name);
+            return;
+        }
+        RestoreSelection([(result.Path, result.Type)]);
+        RevealViewportAnchor?.Invoke(result);
+        StatusText = LocalizedText.Ref(successKey, result.Name);
     }
 
     public bool CanDeleteSelection => HasSelection && !IsPickerMode
@@ -347,6 +372,8 @@ public sealed partial class ExplorerViewModel
             return true;
         }
 
+        if (AddressbarPath is not { } directory) return false;
+        var current = CaptureMutationLocation(directory);
         _isRenameBusy = true;
         IsBusy = true;
         var clipboardSnapshot = _fileClipboard.Entries;
@@ -366,8 +393,8 @@ public sealed partial class ExplorerViewModel
             }
             CancelRename();
             _isRenameBusy = false;
-            StatusText = LocalizedText.Ref("explorer.status.renamed", newName);
-            await ReloadCurrentDirectoryAsync();
+            await RevealMutationAsync(directory, renamedEntry?.Path ?? CombineRemotePath(directory, newName),
+                entry.Type, "explorer.status.renamed", current);
             return true;
         }
         catch (Exception ex)

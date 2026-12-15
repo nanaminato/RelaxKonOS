@@ -62,6 +62,7 @@
         "explorer.status.create_failed": "创建失败：{0}",
         "explorer.status.deleted": "已删除：{0}",
         "explorer.status.delete_failed": "删除失败：{0}",
+        "explorer.status.result_hidden": "当前视图已隐藏 {0}",
         "explorer.status.renamed": "已重命名为：{0}",
         "explorer.status.rename_failed": "重命名失败：{0}",
         "explorer.status.copied": "已复制到：{0}",

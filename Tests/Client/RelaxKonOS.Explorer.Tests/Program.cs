@@ -166,6 +166,48 @@ foreach (var mode in new[] { ExplorerPickerMode.OpenFile, ExplorerPickerMode.Sel
     Check(anchor is null && !returning.HasSelection, $"{mode} ignores a similarly named folder");
 }
 
+var mutationClient = DispatchProxy.Create<IExplorerClient, ExplorerFake>();
+var mutationFake = (ExplorerFake)(object)mutationClient;
+using (var changes = new ExplorerViewModel(mutationClient))
+{
+    await changes.NavigateToAsync("/slow");
+    FileSystemEntryDto? revealed = null;
+    changes.RevealViewportAnchor = row => revealed = row;
+    changes.RequestTextInputAsync = (_, _, _, _, _) => Task.FromResult<string?>("new-folder");
+    var original = ExplorerFake.Directory("/slow");
+    mutationFake.Pending = new();
+    mutationFake.Pending.SetResult(original with { Directories = [.. original.Directories,
+        original.Directories[0] with { Name = "new-folder", Path = "/slow/new-folder" }] });
+    await changes.NewFolderCommand.ExecuteAsync(null);
+    Check(revealed?.Path == "/slow/new-folder" && changes.SelectedEntry == revealed &&
+        changes.StatusText.ToString() == "explorer.status.folder_created: new-folder",
+        "Creating a folder selects and reveals its fresh row");
+    revealed = null;
+    changes.SearchText = "note";
+    changes.SelectedEntry = changes.Entries.Single();
+    await changes.RenameCommand.ExecuteAsync(null);
+    changes.RenameDraft = "final.txt";
+    mutationFake.Pending = new();
+    mutationFake.Pending.SetResult(original with { Files = [original.Files[0] with { Name = "final.txt", Path = "/slow/final.txt" }] });
+    Check(await changes.CommitRenameAsync() && changes.SearchText == "note" && !changes.HasSelection &&
+        revealed is null && changes.StatusText.ToString() == "explorer.status.result_hidden: final.txt",
+        "Renaming outside the visible filter reports the target without changing the filter");
+    changes.SearchText = "";
+    changes.SelectedEntry = changes.Entries.Single(row => row.Name == "final.txt");
+    await changes.RenameCommand.ExecuteAsync(null);
+    changes.RenameDraft = "note.txt";
+    mutationFake.Pending = new();
+    mutationFake.Pending.SetResult(original);
+    Check(await changes.CommitRenameAsync() && revealed?.Path == "/slow/note.txt" &&
+        changes.SelectedEntry == revealed && changes.StatusText.ToString() == "explorer.status.renamed: note.txt",
+        "A visible rename reveals the refreshed entry and retains success feedback");
+    revealed = null;
+    mutationFake.AccessDenied = "/slow";
+    await changes.NewFolderCommand.ExecuteAsync(null);
+    Check(revealed is null && changes.StatusText.ToString() == "explorer.status.directory_denied",
+        "A failed listing after creation keeps the directory error instead of claiming a visible result");
+}
+
 var client = DispatchProxy.Create<IExplorerClient, ExplorerFake>();
 var fake = (ExplorerFake)(object)client;
 var vm = new ExplorerViewModel(client);

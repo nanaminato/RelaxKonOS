@@ -62,6 +62,7 @@
         "explorer.status.create_failed": "Create failed: {0}",
         "explorer.status.deleted": "Deleted: {0}",
         "explorer.status.delete_failed": "Delete failed: {0}",
+        "explorer.status.result_hidden": "Hidden by current view: {0}",
         "explorer.status.renamed": "Renamed to: {0}",
         "explorer.status.rename_failed": "Rename failed: {0}",
         "explorer.status.copied": "Copied to: {0}",
