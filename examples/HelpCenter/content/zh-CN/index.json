@@ -2,6 +2,12 @@
   "displayName": "简体中文",
   "nodes": [
     {
+      "title": "桌面",
+      "children": [
+        { "title": "并排使用两个窗口", "id": "desktop_windows", "route": "desktop/windows", "file": "desktop/windows.md" }
+      ]
+    },
+    {
       "title": "Docker",
       "children": [
         { "title": "安装 Docker", "id": "docker_install", "route": "docker/install", "file": "docker/install.md" },

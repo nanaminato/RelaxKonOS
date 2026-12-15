@@ -46,6 +46,7 @@ public sealed class MarkdownDocumentView : UserControl
     private int CollectMatches(string[] terms)
     {
         ClearMatch();
+        var phrase = string.Join(' ', terms);
         var first = -1;
         var best = 0;
         foreach (var block in _content.Children)
@@ -58,11 +59,11 @@ public sealed class MarkdownDocumentView : UserControl
             };
             if (text?.Text is not { } value) continue;
             var searchable = HelpCenterViewModel.FoldWidth(value);
-            var count = HelpCenterViewModel.CountMatches(searchable, terms);
-            if (count == 0) continue;
+            var score = HelpCenterViewModel.PassageScore(searchable, terms, phrase);
+            if (score == 0) continue;
             _matches.Add((block, text));
-            if (count <= best) continue;
-            best = count;
+            if (score <= best) continue;
+            best = score;
             first = _matches.Count - 1;
         }
         return first;

@@ -51,6 +51,7 @@ public sealed class HelpCenterViewModel : INotifyPropertyChanged
                 continue;
             }
 
+            var bodyPhrase = string.Join(' ', bodyTerms);
             var remaining = bodyTerms.ToHashSet(StringComparer.OrdinalIgnoreCase);
             var best = 0;
             string? passage = null;
@@ -58,15 +59,16 @@ public sealed class HelpCenterViewModel : INotifyPropertyChanged
             {
                 var value = FoldWidth(block.Text);
                 remaining.RemoveWhere(term => value.Contains(term, comparison));
-                var score = CountMatches(value, bodyTerms);
+                var score = PassageScore(value, bodyTerms, bodyPhrase);
                 if (score <= best) continue;
                 best = score;
                 // Keep the matched text in view even in a long command or paragraph.
-                var first = bodyTerms.Select(term => value.IndexOf(term, comparison)).Where(index => index >= 0).Min();
+                var first = value.IndexOf(bodyPhrase, comparison);
+                if (first < 0) first = bodyTerms.Select(term => value.IndexOf(term, comparison)).Where(index => index >= 0).Min();
                 var start = Math.Max(0, first - 8);
                 if (start > 0 && char.IsLowSurrogate(block.Text[start])) start--;
                 passage = (start > 0 ? "…" : "") + block.Text[start..].Replace('\n', ' ').Trim();
-                if (score == bodyTerms.Length) break;
+                if (score > bodyTerms.Length) break;
             }
             if (remaining.Count == 0)
                 results.Add((new HelpTreeNode(document.Title, document, []) { Passage = passage }, 0));
@@ -74,8 +76,11 @@ public sealed class HelpCenterViewModel : INotifyPropertyChanged
         return results.OrderByDescending(item => item.Rank).Select(item => item.Node).ToArray();
     }
 
-    internal static int CountMatches(string folded, string[] terms) =>
-        terms.Count(term => folded.Contains(term, StringComparison.OrdinalIgnoreCase));
+    // A contiguous command outranks a heading containing the same words in different places.
+    internal static int PassageScore(string folded, string[] terms, string phrase) =>
+        phrase.Length > 0 && folded.Contains(phrase, StringComparison.OrdinalIgnoreCase)
+            ? terms.Length + 1
+            : terms.Count(term => folded.Contains(term, StringComparison.OrdinalIgnoreCase));
 
     internal static string[] SearchTerms(string? query) =>
         FoldWidth(query ?? string.Empty).Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);

@@ -479,6 +479,9 @@ internal static class ExamplePackageChecks
                 }
                 const string install = "Docker をインストールする";
                 const string remove = "Docker をアンインストールする";
+                await Navigate("desktop/windows?lang=en", "Use two windows side by side");
+                await Navigate("desktop/windows?lang=ja-JP", "2 つのウィンドウを左右に並べる");
+                await Navigate("desktop/windows?lang=zh-CN", "并排使用两个窗口");
                 await Navigate("docker/install?lang=en", "Install Docker");
                 await Navigate("docker/install?lang=ja-JP", install);
                 await Navigate("docker/uninstall", remove);

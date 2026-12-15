@@ -2,6 +2,12 @@
   "displayName": "日本語",
   "nodes": [
     {
+      "title": "デスクトップ",
+      "children": [
+        { "title": "2 つのウィンドウを左右に並べる", "id": "desktop_windows", "route": "desktop/windows", "file": "desktop/windows.md" }
+      ]
+    },
+    {
       "title": "Docker",
       "children": [
         { "title": "Docker をインストールする", "id": "docker_install", "route": "docker/install", "file": "docker/install.md" },

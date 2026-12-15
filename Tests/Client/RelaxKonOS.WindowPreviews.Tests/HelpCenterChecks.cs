@@ -122,10 +122,38 @@ internal static class HelpCenterChecks
                             bitmap.Render(host);
                             bitmap.Save(Path.Combine(output, $"{language}-{mode}-{name}.png"));
                         }
+                        model.Navigate(new Uri("help://guide/desktop/windows"));
                         Capture("wide");
                         host.Width = 400;
                         host.Height = 320;
                         Dispatcher.UIThread.RunJobs();
+                        Capture("contents");
+                        void Press(Key key, PhysicalKey physical)
+                        {
+                            host.KeyPress(key, RawInputModifiers.None, physical, null);
+                            host.KeyRelease(key, RawInputModifiers.None, physical, null);
+                            Dispatcher.UIThread.RunJobs();
+                        }
+                        Press(Key.Down, PhysicalKey.ArrowDown); // Desktop category
+                        Press(Key.Down, PhysicalKey.ArrowDown); // First guide
+                        Press(Key.Enter, PhysicalKey.Enter);
+                        var reader = view.GetVisualDescendants().OfType<MarkdownDocumentView>().Single();
+                        Check(reader.IsEffectivelyVisible && model.CurrentDocument?.Route == "desktop/windows",
+                            $"{language} {mode} opens the first guide from contents");
+                        Capture("windows");
+                        Press(Key.F6, PhysicalKey.F6);
+                        search.Text = language switch { "zh-CN" => "靠右排列", "ja-JP" => "右に配置", _ => "Snap right" };
+                        Dispatcher.UIThread.RunJobs();
+                        var step = language switch { "zh-CN" => "选择“靠右排列”", "ja-JP" => "「右に配置」を選び", _ => "choose Snap right" };
+                        Check(view.GetVisualDescendants().OfType<TextBlock>().Any(b =>
+                            b.Name == "GuideExcerpt" && b.IsEffectivelyVisible && b.Text!.Contains(search.Text)),
+                            $"{language} {mode} shows the matching command in the excerpt");
+                        Press(Key.Enter, PhysicalKey.Enter);
+                        Check(reader.IsEffectivelyVisible && reader.GetVisualDescendants().OfType<TextBlock>()
+                            .Any(b => b.Classes.Contains("searchMatch") && b.Text!.Contains(step)),
+                            $"{language} {mode} opens the matching window command");
+                        Capture("snap");
+                        Press(Key.F6, PhysicalKey.F6);
                         search.Text = "Docker";
                         Capture("search");
                         host.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
@@ -143,6 +171,13 @@ internal static class HelpCenterChecks
     {
         var model = new HelpCenterViewModel(HelpContentCatalog.Load(), "en-US");
         var view = new HelpCenterView(model);
+        foreach (var (language, keyword) in new[] { ("en", "Snap right"), ("zh-CN", "靠右排列"), ("ja-JP", "右に配置") })
+        {
+            model.SelectLanguage(language);
+            Check(model.CurrentDocument?.Route == "desktop/windows" &&
+                model.Search(keyword).Single().Document == model.CurrentDocument, $"{language} window guide and command search");
+        }
+        model.Navigate(new Uri("help://guide/docker/install?lang=en"));
         var host = new Window { Content = view, Width = 400, Height = 320 };
         host.Show();
         try
@@ -438,9 +473,10 @@ internal static class HelpCenterChecks
             var beforeMiss = model.CurrentDocument;
             search.Text = "docker";
             Dispatcher.UIThread.RunJobs();
-            search.Text = "missing";
+            const string noMatch = "no-such-guide-7842";
+            search.Text = noMatch;
             Press(Key.Enter, PhysicalKey.Enter);
-            Check(tree.ItemCount == 0 && search.IsFocused && search.SelectedText == "missing" &&
+            Check(tree.ItemCount == 0 && search.IsFocused && search.SelectedText == noMatch &&
                 model.CurrentDocument == beforeMiss, "Submitting a new unmatched query never opens a stale guide.");
             host.KeyTextInput("docker");
             Dispatcher.UIThread.RunJobs();

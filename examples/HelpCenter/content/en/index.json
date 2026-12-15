@@ -2,6 +2,12 @@
   "displayName": "English",
   "nodes": [
     {
+      "title": "Desktop",
+      "children": [
+        { "title": "Use two windows side by side", "id": "desktop_windows", "route": "desktop/windows", "file": "desktop/windows.md" }
+      ]
+    },
+    {
       "title": "Docker",
       "children": [
         { "title": "Install Docker", "id": "docker_install", "route": "docker/install", "file": "docker/install.md" },
