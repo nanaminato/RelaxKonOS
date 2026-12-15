@@ -201,6 +201,15 @@ internal static class SmbNativeSamples
         var resource = SambaNativeObservation.Project(full, default, entry).Items[0].Resource;
         var query = new SmbLinuxPatchQuery(resource.Value.Id, resource.Revision!, "new", null);
         var proof = SambaNativeObservation.Preview(full, entry, query, default);
+        var prepared = SambaNativeObservation.Prepare(full, entry, query, default, out var publication);
+        var changed = full.Files.ToArray();
+        changed[1] = changed[1] with { Input = changed[1].Input with { Identity = "replacement" } };
+        var stale = SambaNativeObservation.Prepare(full with { Files = changed }, entry, query, default, out var rejected);
+        TestAssert.Assert(prepared == proof && publication != null &&
+            publication.Candidate.Files[publication.Patch.Expansion].Location == "/etc/samba/external.conf" &&
+            publication.Patch.Candidate.Span.SequenceEqual(tree.Patch.Candidate.Span) &&
+            stale.Blocker == "revision_changed" && rejected == null,
+            "Recomputed publication did not bind the reviewed target or accepted a replacement ancestor.");
         TestAssert.Assert(proof.Blocker == null && proof.AfterHash == patch?.AfterHash && proof.ReloadRequired == true &&
             SambaNativeObservation.Preview(full, entry with { Pid = 0 }, query, default).Blocker == "revision_changed" &&
             SambaNativeObservation.Preview(full, entry, query with { TargetId = "External" }, default).AfterHash == null &&

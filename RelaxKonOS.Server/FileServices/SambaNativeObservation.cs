@@ -25,21 +25,26 @@ internal static class SambaNativeObservation
     }
 
     internal static SmbLinuxPatchEvidence Preview(SambaSourceGraph graph, SambaServiceEntry entry,
-        SmbLinuxPatchQuery query, CancellationToken ct)
+        SmbLinuxPatchQuery query, CancellationToken ct) => Prepare(graph, entry, query, ct, out _);
+
+    internal static SmbLinuxPatchEvidence Prepare(SambaSourceGraph graph, SambaServiceEntry entry,
+        SmbLinuxPatchQuery query, CancellationToken ct, out SambaCandidateTree? plan)
     {
+        plan = null;
         if (!query.IsValid() || Revision(graph, entry) != query.ExpectedRevision)
             return new(null, null, null, "revision_changed");
         var item = Project(graph, ct, entry).Items.SingleOrDefault(x => x.Resource.Value.Id == query.TargetId);
         if (item == null) return new(null, null, null, "target_unavailable");
         var tree = SambaCandidateTree.Plan(graph, entry, item.Resource.Value.Name, query.Description, query.ReadOnly, ct);
-        return tree?.ValidationView(Guid.NewGuid(), ct) == null ? new(null, null, null, "patch_not_isolated")
-            : new(tree.Patch.BeforeHash, tree.Patch.AfterHash, entry.Pid != 0, null);
+        if (tree?.ValidationView(Guid.NewGuid(), ct) == null) return new(null, null, null, "patch_not_isolated");
+        plan = tree;
+        return new(tree.Patch.BeforeHash, tree.Patch.AfterHash, entry.Pid != 0, null);
     }
 
     private static string Revision(SambaSourceGraph graph, SambaServiceEntry? entry) =>
         Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new { Graph = graph.Revision(), entry })));
 
-    private static async Task<(SambaSourceGraph Graph, SambaServiceEntry Entry)?> CaptureAsync(CancellationToken ct)
+    internal static async Task<(SambaSourceGraph Graph, SambaServiceEntry Entry)?> CaptureAsync(CancellationToken ct)
     {
         if (!OperatingSystem.IsLinux()) return null;
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
