@@ -417,6 +417,18 @@ internal static class HostGlobalMigrationRunner
                 INSERT INTO relaxkonos_host_schema_migrations(version, applied_at) VALUES (24, CURRENT_TIMESTAMP);
                 """, cancellationToken);
         }
+        if (!await IsAppliedAsync(connection, transaction, 25, cancellationToken))
+        {
+            await ExecuteAsync(connection, transaction, """
+                ALTER TABLE smb_windows_ownership_ledger ADD COLUMN creation_operation TEXT;
+                ALTER TABLE smb_windows_ownership_ledger ADD COLUMN creation_snapshot TEXT;
+                ALTER TABLE smb_windows_ownership_ledger ADD COLUMN pending_operation TEXT;
+                ALTER TABLE smb_windows_ownership_ledger ADD COLUMN normalized_name TEXT;
+                CREATE UNIQUE INDEX ix_smb_windows_creation ON smb_windows_ownership_ledger(creation_operation);
+                CREATE UNIQUE INDEX ix_smb_windows_name ON smb_windows_ownership_ledger(normalized_name);
+                INSERT INTO relaxkonos_host_schema_migrations(version, applied_at) VALUES (25, CURRENT_TIMESTAMP);
+                """, cancellationToken);
+        }
         transaction.Commit();
     }
 

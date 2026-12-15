@@ -211,7 +211,7 @@ public sealed class WindowsSmbPlatformAdapter(IPrivilegedSmbOperations helper) :
         try
         {
             var receipt = LinuxSambaPlatformAdapter.Decode<SmbWindowsWriteReceipt>(result);
-            if (receipt?.Fingerprint is { Length: 64 } digest && digest.All(Uri.IsHexDigit))
+            if (receipt?.OperationId == id && id != Guid.Empty && receipt.Fingerprint is { Length: 64 } digest && digest.All(Uri.IsHexDigit))
                 return new(new(id, true), digest);
         }
         catch (FormatException) { }

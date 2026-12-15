@@ -28,7 +28,8 @@ internal static class ShareJournalChecks
         var ledger = new WindowsSmbOwnershipLedger(isolated, host);
         var operations = new ShareOperationJournal(isolated, host, DataProtectionProvider.Create(keys));
         await HostGlobalMigrationRunner.MigrateAsync(connectionString, default);
-        await ledger.UpsertAsync(new("old", "old", "path", "digest", false), default);
+        TestAssert.Assert(await ledger.TryReserveCreationAsync("old", new string('A', 64), operation, default) &&
+            await ledger.TryCompleteAsync("old", operation, new string('B', 64), default), "Missing creation receipt.");
         var old = await operations.ReserveAsync(owner, operation, intent, "old", recovery, default);
         TestAssert.Assert(old.Status == ShareReservation.Accepted && (await ledger.ListAsync(default)).Count == 1 &&
             (await operations.FindAsync(owner, operation, default)) != null, "Missing first installation evidence.");

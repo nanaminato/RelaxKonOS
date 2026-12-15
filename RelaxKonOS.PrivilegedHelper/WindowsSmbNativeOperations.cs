@@ -24,7 +24,7 @@ internal static class WindowsSmbNativeOperations
         PrivilegedOperationKind.SmbServiceAction => Lifecycle(request.SmbServiceAction),
         PrivilegedOperationKind.SmbPreviewWindowsRemark => Task.FromResult(PreviewRemark(request)),
         PrivilegedOperationKind.SmbObserveWindowsShares => Task.FromResult(Output(WindowsSmbInventory.Read(ReadPage))),
-        PrivilegedOperationKind.SmbApplyWindowsShare => Task.FromResult(ApplyShare(request.SmbShare, request.SmbExpectedSnapshot)),
+        PrivilegedOperationKind.SmbApplyWindowsShare => Task.FromResult(ApplyShare(request.SmbShare, request.SmbExpectedSnapshot, request.OperationId)),
         _ => Task.FromResult(Fail(PrivilegedProblemCode.UnsupportedOperation, "SMB operation is unavailable on Windows")),
     };
     private static PrivilegedOperationResult PreviewRemark(PrivilegedOperationRequest request)
@@ -162,9 +162,9 @@ internal static class WindowsSmbNativeOperations
         }
         return new(info.Name, info.Path, info.Type, info.Remark, bytes, info.MaxUses, info.Permissions);
     }
-    private static PrivilegedOperationResult ApplyShare(SmbManagedShareRequest? request, string? expectedSnapshot)
+    private static PrivilegedOperationResult ApplyShare(SmbManagedShareRequest? request, string? expectedSnapshot, Guid? operationId)
     {
-        if (request is null || request.Id != request.Name || !IsValid(request) || IsDefaultShare(request.Name)) return Fail(PrivilegedProblemCode.InvalidRequest, "invalid Windows SMB share request");
+        if (operationId is not { } id || id == Guid.Empty || request is null || request.Id != request.Name || !IsValid(request) || IsDefaultShare(request.Name)) return Fail(PrivilegedProblemCode.InvalidRequest, "invalid Windows SMB share request");
         try
         {
             var existing = GetShare(request.Name);
@@ -202,7 +202,7 @@ internal static class WindowsSmbNativeOperations
                 if (!RestoreShare(existing, request.Name, digest)) return Fail(PrivilegedProblemCode.InternalError, "Windows SMB share rollback failed");
                 return Fail(PrivilegedProblemCode.InternalError, "Windows SMB share health check failed");
             }
-            return Output(new SmbWindowsWriteReceipt(digest));
+            return Output(new SmbWindowsWriteReceipt(id, digest));
         }
         catch (Exception exception) when (exception is ArgumentException or UnauthorizedAccessException) { return Fail(PrivilegedProblemCode.InvalidRequest, "invalid Windows SMB share request"); }
     }

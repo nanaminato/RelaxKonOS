@@ -80,7 +80,7 @@ public sealed class WindowsSmbFileServiceProvider(IWindowsSmbPlatformAdapter pla
             issues.Add(new(native, "descriptor_unreadable", true));
         IReadOnlyDictionary<string, WindowsSmbOwnershipRecord>? owned = null;
         try { owned = await ledger.ListAsync(ct); }
-        catch (Exception e) when (e is FileServiceReadException or Microsoft.Data.Sqlite.SqliteException or IOException or UnauthorizedAccessException
+        catch (Exception e) when (e is FileServiceReadException or InvalidDataException or Microsoft.Data.Sqlite.SqliteException or IOException or UnauthorizedAccessException
             or InvalidOperationException or InvalidCastException) { ct.ThrowIfCancellationRequested(); }
 
         ct.ThrowIfCancellationRequested();
@@ -100,8 +100,9 @@ public sealed class WindowsSmbFileServiceProvider(IWindowsSmbPlatformAdapter pla
             var record = owned?.GetValueOrDefault(item.Share.Id);
             var evidence = owned is null ? ShareOwnershipEvidence.Unknown :
                 record is null ? ShareOwnershipEvidence.NoRecord :
-                record.ReconciliationRequired ? ShareOwnershipEvidence.Pending : ShareOwnershipEvidence.Recorded;
-            var share = item.Share with { Managed = record is not null,
+                record.ReconciliationRequired || record.PendingOperation != null ? ShareOwnershipEvidence.Pending :
+                record.HasCreationReceipt ? ShareOwnershipEvidence.Recorded : ShareOwnershipEvidence.Unknown;
+            var share = item.Share with { Managed = record?.HasCreationReceipt == true,
                 Drifted = record is not null && !Matches(record, item) };
             return ShareObservations.Item(native, share, evidence, item.Fingerprint(),
                 item.Dacl != SmbDaclState.Unreadable, summary.Outcome == ObservationOutcome.Complete) with
@@ -118,22 +119,32 @@ public sealed class WindowsSmbFileServiceProvider(IWindowsSmbPlatformAdapter pla
     }
 
     private static bool Matches(WindowsSmbOwnershipRecord record, SmbWindowsItem item) =>
-        !record.ReconciliationRequired && record.Id == item.Share.Id && record.Name == item.Share.Name &&
+        record.HasCreationReceipt && !record.ReconciliationRequired && record.PendingOperation == null && record.Id == item.Share.Id && record.Name == item.Share.Name &&
         record.PathHash == WindowsSmbOwnershipLedger.PathHash(item.Share.Path) &&
         item.Fingerprint() is { } digest && record.SnapshotHash == digest;
 
     private async Task<FileServiceOperationResultDto> WriteAsync(FileShareDto target, string? expected,
-        Guid operationId, CancellationToken ct)
+        Guid operationId)
     {
-        var result = await platform.ApplyShareAsync(target, expected, operationId, ct);
-        if (!result.Operation.Succeeded) return result.Operation;
-        var readback = (await ReadCompleteSharesAsync(ct)).SingleOrDefault(x => x.Share.Id == target.Id);
-        if (readback?.Fingerprint() is not { } digest || digest != result.Fingerprint ||
-            readback.Share.Path != target.Path || readback.Share.Name != target.Name)
+        // The reservation survives client cancellation and every ambiguous native outcome.
+        try
+        {
+            var result = await platform.ApplyShareAsync(target, expected, operationId, CancellationToken.None);
+            if (result.Operation.Succeeded && result.Operation.OperationId == operationId)
+            {
+                var readback = (await ReadCompleteSharesAsync(CancellationToken.None)).SingleOrDefault(x => x.Share.Id == target.Id);
+                if (readback?.Fingerprint() is { } digest && digest == result.Fingerprint &&
+                    readback.Share.Path == target.Path && readback.Share.Name == target.Name &&
+                    await ledger.TryCompleteAsync(target.Name, operationId, digest, CancellationToken.None))
+                    return result.Operation;
+            }
+        }
+        catch (Exception e) when (e is FileServiceReadException or Microsoft.Data.Sqlite.SqliteException or IOException
+            or UnauthorizedAccessException or InvalidOperationException or TimeoutException or OperationCanceledException)
+        {
             return new(operationId, false, FileServiceProblemCodes.ReconciliationRequired);
-        await ledger.UpsertAsync(new(target.Id, target.Name, WindowsSmbOwnershipLedger.PathHash(target.Path),
-            digest, false), ct);
-        return result.Operation;
+        }
+        return new(operationId, false, FileServiceProblemCodes.ReconciliationRequired);
     }
 
     public async Task<FileServiceOperationResultDto> CreateShareAsync(UpsertFileShareRequest request, Guid id, CancellationToken ct)
@@ -146,7 +157,9 @@ public sealed class WindowsSmbFileServiceProvider(IWindowsSmbPlatformAdapter pla
         var share = ToDto(request.Name, request);
         if ((await ledger.ListAsync(ct)).Values.Any(x => string.Equals(x.Name, share.Name, StringComparison.OrdinalIgnoreCase)))
             return new(id, false, FileServiceProblemCodes.ReconciliationRequired);
-        return await WriteAsync(share, null, id, ct);
+        if (!await ledger.TryReserveCreationAsync(share.Name, WindowsSmbOwnershipLedger.PathHash(share.Path), id, ct))
+            return new(id, false, FileServiceProblemCodes.ReconciliationRequired);
+        return await WriteAsync(share, null, id);
     }
     public async Task<FileServiceOperationResultDto> UpdateShareAsync(string id, UpsertFileShareRequest request, Guid operationId, CancellationToken ct)
     {
@@ -158,9 +171,9 @@ public sealed class WindowsSmbFileServiceProvider(IWindowsSmbPlatformAdapter pla
         if (request.Name != actual.Share.Name || request.Path != actual.Share.Path)
             return new(operationId, false, FileServiceProblemCodes.ConfigurationInvalid);
         var replacement = ToDto(id, request);
-        if (!await ledger.TryBeginChangeAsync(record, ct))
+        if (!await ledger.TryBeginChangeAsync(record, operationId, ct))
             return new(operationId, false, FileServiceProblemCodes.ReconciliationRequired);
-        return await WriteAsync(replacement, record.SnapshotHash, operationId, ct);
+        return await WriteAsync(replacement, record.SnapshotHash, operationId);
     }
     public Task<FileServiceOperationResultDto> DeleteShareAsync(string id, Guid operationId, CancellationToken ct)
     {

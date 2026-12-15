@@ -17,6 +17,9 @@ public static partial class FileServiceChecks
         var shareStep = await wireAdapter.ApplyShareAsync(new("共享", "共享", @"E:\Test", null, false, true, true, [], true), null, publicOperation, CancellationToken.None);
         Check(shareStep.Operation.Succeeded && replayTransport.RequestIds.SetEquals([publicOperation]),
             "Share creation sends a single Helper operation");
+        replayTransport.WrongOperation = true;
+        Check(!(await wireAdapter.ApplyShareAsync(new("team", "team", @"E:\Test", null, false, true, false, [], true),
+            null, Guid.NewGuid(), default)).Operation.Succeeded, "A receipt from another operation authorized ownership");
         var directory = Directory.CreateTempSubdirectory("smb-validation-");
         try
         {
@@ -136,10 +139,33 @@ public static partial class FileServiceChecks
             catch (FileServiceReadException) { partialRefused = true; }
             Check(partialRefused && sharePlatform.Shares.Count == 0, "Incomplete Windows inventory cannot authorize creation");
             sharePlatform.Complete = true;
+            var unconfirmedPlatform = new FakeWindowsPlatform { ChangeAfterWrite = true };
+            var unconfirmedLedger = new FakeWindowsLedger();
+            var unconfirmed = new WindowsSmbFileServiceProvider(unconfirmedPlatform, unconfirmedLedger);
+            var creationId = Guid.NewGuid();
+            var failedCreation = await unconfirmed.CreateShareAsync(createRequest, creationId, default);
+            var pendingCreation = await unconfirmedLedger.GetAsync(createRequest.Name, default);
+            Check(!failedCreation.Succeeded && failedCreation.ProblemCode == FileServiceProblemCodes.ReconciliationRequired &&
+                pendingCreation is { HasCreationReceipt: false, ReconciliationRequired: true } &&
+                pendingCreation.PendingOperation == creationId &&
+                (await unconfirmed.ObserveSharesAsync(default)).Items.Single() is
+                    { Ownership: ShareOwnershipEvidence.Pending, Resource.Value.Managed: false },
+                "Changed creation readback was silently adopted");
+            unconfirmedPlatform.Shares.Clear();
+            Check(!(await unconfirmed.CreateShareAsync(createRequest, Guid.NewGuid(), default)).Succeeded &&
+                unconfirmedPlatform.Shares.Count == 0, "Missing native row released an unconfirmed creation");
             var created = await shareProvider.CreateShareAsync(createRequest, Guid.NewGuid(), CancellationToken.None);
             var fingerprint = await shareLedger.GetAsync(createRequest.Name, CancellationToken.None);
             Check(created.Succeeded && fingerprint is not null && fingerprint.SnapshotHash.Length == 64 && !fingerprint.SnapshotHash.Contains('\n'),
                 "Ownership ledger records the SHA-256 share fingerprint instead of the raw snapshot text");
+            Check(fingerprint!.CreationOperation == created.OperationId && fingerprint.CreationSnapshot == fingerprint.SnapshotHash,
+                "Creation receipt was not bound to the initial snapshot");
+            await shareLedger.UpsertAsync(fingerprint with { CreationOperation = null, CreationSnapshot = null }, default);
+            var historical = (await shareProvider.ObserveSharesAsync(default)).Items.Single();
+            Check(historical is { Ownership: ShareOwnershipEvidence.Unknown, Resource.Value.Managed: false } &&
+                !(await shareProvider.UpdateShareAsync(createRequest.Name, createRequest, Guid.NewGuid(), default)).Succeeded,
+                "A historical digest without a receipt authorized a write");
+            await shareLedger.UpsertAsync(fingerprint, default);
             var listed = await shareProvider.ObserveSharesAsync(CancellationToken.None);
             Check(listed.Items.Count == 1 && listed.Items[0].Resource.Value is { Managed: true, Drifted: false },
                 "A freshly created Windows share is owned and never reported as drifted");
@@ -216,9 +242,10 @@ public static partial class FileServiceChecks
                 "Pending ownership reconciliation blocks matching snapshots");
             await shareLedger.UpsertAsync(fingerprint!, default);
             sharePlatform.ChangeAfterWrite = true;
-            var raced = await shareProvider.UpdateShareAsync(createRequest.Name, createRequest with { Description = "own" }, Guid.NewGuid(), default);
+            var racedId = Guid.NewGuid();
+            var raced = await shareProvider.UpdateShareAsync(createRequest.Name, createRequest with { Description = "own" }, racedId, default);
             Check(!raced.Succeeded && raced.ProblemCode == FileServiceProblemCodes.ReconciliationRequired &&
-                await shareLedger.GetAsync(createRequest.Name, default) == (fingerprint! with { ReconciliationRequired = true }) &&
+                await shareLedger.GetAsync(createRequest.Name, default) == (fingerprint! with { ReconciliationRequired = true, PendingOperation = racedId }) &&
                 (await shareProvider.ObserveSharesAsync(default)).Items.Single().Resource.Value.Drifted,
                 "A concurrent remark edit was adopted as an owned snapshot");
             await shareLedger.UpsertAsync(fingerprint!, default);
@@ -371,24 +398,36 @@ public static partial class FileServiceChecks
     private sealed class ReplayCheckingSmbTransport : RelaxKonOS.Server.Privileged.IPrivilegedOperationTransport
     {
         public HashSet<Guid> RequestIds { get; } = [];
+        public bool WrongOperation;
         public Task<RelaxKonOS.Protocol.Privileged.PrivilegedOperationResult> ExecuteAsync(RelaxKonOS.Protocol.Privileged.PrivilegedOperationRequest request, CancellationToken cancellationToken = default)
         {
             if (!RequestIds.Add(request.OperationId!.Value))
                 return Task.FromResult(new RelaxKonOS.Protocol.Privileged.PrivilegedOperationResult(false, ProblemCode: RelaxKonOS.Protocol.Privileged.PrivilegedProblemCode.Conflict));
             return Task.FromResult(new RelaxKonOS.Protocol.Privileged.PrivilegedOperationResult(
                 request.Operation == RelaxKonOS.Protocol.Privileged.PrivilegedOperationKind.SmbApplyWindowsShare,
-                OutputBase64: Convert.ToBase64String(JsonSerializer.SerializeToUtf8Bytes(new SmbWindowsWriteReceipt(new string('A', 64))))));
+                OutputBase64: Convert.ToBase64String(JsonSerializer.SerializeToUtf8Bytes(new SmbWindowsWriteReceipt(WrongOperation ? Guid.NewGuid() : request.OperationId.Value, new string('A', 64))))));
         }
     }
     private sealed class FakeWindowsLedger : IWindowsSmbOwnershipLedger
     {
         private readonly Dictionary<string, WindowsSmbOwnershipRecord> _shares = new(StringComparer.Ordinal);
         private WindowsSmbServerSecurityRecord? _security;
-        public Task<bool> TryBeginChangeAsync(WindowsSmbOwnershipRecord expected, CancellationToken ct)
+        public Task<bool> TryReserveCreationAsync(string name, string pathHash, Guid operation, CancellationToken ct) =>
+            Task.FromResult(_shares.TryAdd(name, new(name, name, pathHash, "", true, operation, null, operation)));
+
+        public Task<bool> TryCompleteAsync(string name, Guid operation, string fingerprint, CancellationToken ct)
+        {
+            if (!_shares.TryGetValue(name, out var row) || row.PendingOperation != operation) return Task.FromResult(false);
+            _shares[name] = row with { SnapshotHash = fingerprint, CreationSnapshot = row.CreationSnapshot ?? fingerprint,
+                ReconciliationRequired = false, PendingOperation = null };
+            return Task.FromResult(true);
+        }
+
+        public Task<bool> TryBeginChangeAsync(WindowsSmbOwnershipRecord expected, Guid operation, CancellationToken ct)
         {
             if (expected.ReconciliationRequired || _shares.GetValueOrDefault(expected.Id) != expected)
                 return Task.FromResult(false);
-            _shares[expected.Id] = expected with { ReconciliationRequired = true };
+            _shares[expected.Id] = expected with { ReconciliationRequired = true, PendingOperation = operation };
             return Task.FromResult(true);
         }
         public Task<WindowsSmbOwnershipRecord?> GetAsync(string id, CancellationToken ct) => Task.FromResult(_shares.GetValueOrDefault(id));
@@ -396,7 +435,6 @@ public static partial class FileServiceChecks
         public Task<IReadOnlyDictionary<string, WindowsSmbOwnershipRecord>> ListAsync(CancellationToken ct) =>
             Offline ? throw new IOException("private ledger error") : Task.FromResult<IReadOnlyDictionary<string, WindowsSmbOwnershipRecord>>(_shares);
         public Task UpsertAsync(WindowsSmbOwnershipRecord record, CancellationToken ct) { _shares[record.Id] = record; return Task.CompletedTask; }
-        public Task RemoveAsync(string id, CancellationToken ct) { _shares.Remove(id); return Task.CompletedTask; }
         public Task<WindowsSmbServerSecurityRecord?> GetServerSecurityAsync(CancellationToken ct) => Task.FromResult(_security);
         public Task UpsertServerSecurityAsync(WindowsSmbServerSecurityRecord record, CancellationToken ct) { _security = record; return Task.CompletedTask; }
     }

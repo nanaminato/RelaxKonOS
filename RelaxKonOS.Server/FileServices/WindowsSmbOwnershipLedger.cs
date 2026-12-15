@@ -9,15 +9,20 @@ namespace RelaxKonOS.Server.FileServices;
 /// <summary>The share ledger stores immutable fingerprints only. <paramref name="SnapshotHash"/> is the
 /// SHA-256 of the read-back share snapshot, never the snapshot text itself: both the drift comparison
 /// and the Helper's expected-snapshot check hash the live share and compare digests.</summary>
-public sealed record WindowsSmbOwnershipRecord(string Id, string Name, string PathHash, string SnapshotHash, bool ReconciliationRequired);
+public sealed record WindowsSmbOwnershipRecord(string Id, string Name, string PathHash, string SnapshotHash,
+    bool ReconciliationRequired, Guid? CreationOperation, string? CreationSnapshot, Guid? PendingOperation)
+{
+    public bool HasCreationReceipt => CreationOperation is { } id && id != Guid.Empty &&
+        CreationSnapshot is { Length: 64 } hash && hash.All(Uri.IsHexDigit);
+}
 public sealed record WindowsSmbServerSecurityRecord(string SnapshotHash, bool ReconciliationRequired);
 public interface IWindowsSmbOwnershipLedger
 {
     Task<WindowsSmbOwnershipRecord?> GetAsync(string id, CancellationToken ct);
     Task<IReadOnlyDictionary<string, WindowsSmbOwnershipRecord>> ListAsync(CancellationToken ct);
-    Task<bool> TryBeginChangeAsync(WindowsSmbOwnershipRecord expected, CancellationToken ct);
-    Task UpsertAsync(WindowsSmbOwnershipRecord record, CancellationToken ct);
-    Task RemoveAsync(string id, CancellationToken ct);
+    Task<bool> TryReserveCreationAsync(string name, string pathHash, Guid operation, CancellationToken ct);
+    Task<bool> TryBeginChangeAsync(WindowsSmbOwnershipRecord expected, Guid operation, CancellationToken ct);
+    Task<bool> TryCompleteAsync(string name, Guid operation, string fingerprint, CancellationToken ct);
     Task<WindowsSmbServerSecurityRecord?> GetServerSecurityAsync(CancellationToken ct);
     Task UpsertServerSecurityAsync(WindowsSmbServerSecurityRecord record, CancellationToken ct);
 }
@@ -34,50 +39,105 @@ public sealed class WindowsSmbOwnershipLedger : IWindowsSmbOwnershipLedger
         _root = environment.ContentRootPath;
     }
 
+    private const string Select = """
+        SELECT share_id, share_name, path_hash, snapshot_hash, reconciliation_required,
+               creation_operation, creation_snapshot, pending_operation
+        FROM smb_windows_ownership_ledger
+        """;
+
+    private static WindowsSmbOwnershipRecord Read(SqliteDataReader row)
+    {
+        Guid? Operation(int index) => row.IsDBNull(index) ? null :
+            Guid.TryParseExact(row.GetString(index), "N", out var id) && id != Guid.Empty
+                ? id : throw new InvalidDataException();
+        return new(row.GetString(0), row.GetString(1), row.GetString(2), row.GetString(3),
+            row.GetBoolean(4), Operation(5), row.IsDBNull(6) ? null : row.GetString(6), Operation(7));
+    }
+
     public async Task<WindowsSmbOwnershipRecord?> GetAsync(string id, CancellationToken ct)
     {
-        await using var connection = await OpenAsync(ct); await using var command = connection.CreateCommand();
-        command.CommandText = "SELECT share_id, share_name, path_hash, snapshot_hash, reconciliation_required FROM smb_windows_ownership_ledger WHERE share_id = $id;"; command.Parameters.AddWithValue("$id", id);
-        await using var row = await command.ExecuteReaderAsync(ct); return await row.ReadAsync(ct) ? new WindowsSmbOwnershipRecord(row.GetString(0), row.GetString(1), row.GetString(2), row.GetString(3), row.GetBoolean(4)) : null;
+        await using var connection = await OpenAsync(ct);
+        await using var command = connection.CreateCommand();
+        command.CommandText = Select + " WHERE share_id=$id";
+        command.Parameters.AddWithValue("$id", id);
+        await using var row = await command.ExecuteReaderAsync(ct);
+        return await row.ReadAsync(ct) ? Read(row) : null;
     }
+
     public async Task<IReadOnlyDictionary<string, WindowsSmbOwnershipRecord>> ListAsync(CancellationToken ct)
     {
-        await using var connection = await OpenAsync(ct); await using var command = connection.CreateCommand(); command.CommandText = "SELECT share_id, share_name, path_hash, snapshot_hash, reconciliation_required FROM smb_windows_ownership_ledger;";
-        await using var rows = await command.ExecuteReaderAsync(ct); var result = new Dictionary<string, WindowsSmbOwnershipRecord>(StringComparer.Ordinal);
-        while (await rows.ReadAsync(ct)) { var record = new WindowsSmbOwnershipRecord(rows.GetString(0), rows.GetString(1), rows.GetString(2), rows.GetString(3), rows.GetBoolean(4)); result.Add(record.Id, record); }
+        await using var connection = await OpenAsync(ct);
+        await using var command = connection.CreateCommand();
+        command.CommandText = Select;
+        await using var rows = await command.ExecuteReaderAsync(ct);
+        var result = new Dictionary<string, WindowsSmbOwnershipRecord>(StringComparer.Ordinal);
+        while (await rows.ReadAsync(ct))
+        {
+            var record = Read(rows);
+            result.Add(record.Id, record);
+        }
         return result;
     }
-    public async Task<bool> TryBeginChangeAsync(WindowsSmbOwnershipRecord expected, CancellationToken ct)
+
+    public async Task<bool> TryReserveCreationAsync(string name, string pathHash, Guid operation, CancellationToken ct)
     {
-        if (expected.ReconciliationRequired) return false;
+        if (operation == Guid.Empty || string.IsNullOrWhiteSpace(name) ||
+            pathHash.Length != 64 || !pathHash.All(Uri.IsHexDigit)) return false;
         await using var connection = await OpenAsync(ct, write: true);
         await using var command = connection.CreateCommand();
         command.CommandText = """
-            UPDATE smb_windows_ownership_ledger SET reconciliation_required=1, updated_at=$now
-            WHERE share_id=$id AND share_name=$name AND path_hash=$path AND snapshot_hash=$snapshot
-                AND reconciliation_required=0;
+            INSERT INTO smb_windows_ownership_ledger(share_id, share_name, path_hash, snapshot_hash,
+                reconciliation_required, updated_at, normalized_name, creation_operation, pending_operation)
+            VALUES ($name, $name, $path, '', 1, CURRENT_TIMESTAMP, $normalized, $operation, $operation)
+            ON CONFLICT DO NOTHING;
             """;
+        command.Parameters.AddWithValue("$name", name);
+        command.Parameters.AddWithValue("$normalized", name.ToUpperInvariant());
+        command.Parameters.AddWithValue("$path", pathHash);
+        command.Parameters.AddWithValue("$operation", operation.ToString("N"));
+        return await command.ExecuteNonQueryAsync(ct) == 1;
+    }
+
+    public async Task<bool> TryBeginChangeAsync(WindowsSmbOwnershipRecord expected, Guid operation, CancellationToken ct)
+    {
+        if (expected.ReconciliationRequired || expected.PendingOperation != null || !expected.HasCreationReceipt ||
+            operation == Guid.Empty || operation == expected.CreationOperation) return false;
+        await using var connection = await OpenAsync(ct, write: true);
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            UPDATE smb_windows_ownership_ledger SET reconciliation_required=1, pending_operation=$operation,
+                updated_at=CURRENT_TIMESTAMP
+            WHERE share_id=$id AND share_name=$name AND path_hash=$path AND snapshot_hash=$snapshot
+                AND creation_operation=$creation AND creation_snapshot=$original
+                AND pending_operation IS NULL AND reconciliation_required=0;
+            """;
+        command.Parameters.AddWithValue("$operation", operation.ToString("N"));
         command.Parameters.AddWithValue("$id", expected.Id);
         command.Parameters.AddWithValue("$name", expected.Name);
         command.Parameters.AddWithValue("$path", expected.PathHash);
         command.Parameters.AddWithValue("$snapshot", expected.SnapshotHash);
-        command.Parameters.AddWithValue("$now", DateTimeOffset.UtcNow.ToString("O"));
+        command.Parameters.AddWithValue("$creation", expected.CreationOperation!.Value.ToString("N"));
+        command.Parameters.AddWithValue("$original", expected.CreationSnapshot!);
         return await command.ExecuteNonQueryAsync(ct) == 1;
     }
 
-    public async Task UpsertAsync(WindowsSmbOwnershipRecord record, CancellationToken ct)
+    public async Task<bool> TryCompleteAsync(string name, Guid operation, string fingerprint, CancellationToken ct)
     {
-        await using var connection = await OpenAsync(ct, write: true); await using var command = connection.CreateCommand();
-        command.CommandText = "INSERT INTO smb_windows_ownership_ledger(share_id, share_name, path_hash, snapshot_hash, reconciliation_required, updated_at) VALUES($id,$name,$path,$snapshot,$reconcile,$now) ON CONFLICT(share_id) DO UPDATE SET share_name=$name,path_hash=$path,snapshot_hash=$snapshot,reconciliation_required=$reconcile,updated_at=$now;";
-        command.Parameters.AddWithValue("$id", record.Id); command.Parameters.AddWithValue("$name", record.Name); command.Parameters.AddWithValue("$path", record.PathHash); command.Parameters.AddWithValue("$snapshot", record.SnapshotHash); command.Parameters.AddWithValue("$reconcile", record.ReconciliationRequired); command.Parameters.AddWithValue("$now", DateTimeOffset.UtcNow.ToString("O")); await command.ExecuteNonQueryAsync(ct);
-    }
-    public async Task RemoveAsync(string id, CancellationToken ct)
-    {
+        if (operation == Guid.Empty || fingerprint.Length != 64 || !fingerprint.All(Uri.IsHexDigit)) return false;
         await using var connection = await OpenAsync(ct, write: true);
         await using var command = connection.CreateCommand();
-        command.CommandText = "DELETE FROM smb_windows_ownership_ledger WHERE share_id=$id;";
-        command.Parameters.AddWithValue("$id", id);
-        await command.ExecuteNonQueryAsync(ct);
+        command.CommandText = """
+            UPDATE smb_windows_ownership_ledger SET snapshot_hash=$snapshot,
+                creation_snapshot=COALESCE(creation_snapshot, $snapshot), pending_operation=NULL,
+                reconciliation_required=0, updated_at=CURRENT_TIMESTAMP
+            WHERE share_id=$name AND share_name=$name AND pending_operation=$operation
+                AND reconciliation_required=1 AND creation_operation IS NOT NULL
+                AND (creation_snapshot IS NOT NULL OR creation_operation=$operation);
+            """;
+        command.Parameters.AddWithValue("$operation", operation.ToString("N"));
+        command.Parameters.AddWithValue("$name", name);
+        command.Parameters.AddWithValue("$snapshot", fingerprint);
+        return await command.ExecuteNonQueryAsync(ct) == 1;
     }
 
     public async Task<WindowsSmbServerSecurityRecord?> GetServerSecurityAsync(CancellationToken ct)

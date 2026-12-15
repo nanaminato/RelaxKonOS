@@ -26,21 +26,33 @@ internal static async Task VerifyHostGlobalMigrationAsync(string root)
         ["Storage:DatabasePath"] = databasePath
     }).Build();
     var smb = new RelaxKonOS.Server.FileServices.WindowsSmbOwnershipLedger(smbConfiguration, new TestHostEnvironment(root));
-    var share = new RelaxKonOS.Server.FileServices.WindowsSmbOwnershipRecord("fixture", "fixture", "path", "snapshot", false);
-    await smb.UpsertAsync(share, default);
-    TestAssert.Assert(!await smb.TryBeginChangeAsync(share with { SnapshotHash = "stale" }, default) &&
-        await smb.TryBeginChangeAsync(share, default), "SMB change did not compare the current snapshot.");
+    var create = Guid.NewGuid();
+    var update = Guid.NewGuid();
+    var pathHash = new string('A', 64);
+    var snapshot = new string('B', 64);
+    TestAssert.Assert(await smb.TryReserveCreationAsync("fixture", pathHash, create, default) &&
+        !await smb.TryReserveCreationAsync("FIXTURE", pathHash, Guid.NewGuid(), default) &&
+        !await smb.TryReserveCreationAsync("another", pathHash, create, default) &&
+        !await smb.TryCompleteAsync("fixture", update, snapshot, default) &&
+        await smb.GetAsync("fixture", default) is { HasCreationReceipt: false, ReconciliationRequired: true } &&
+        await smb.TryCompleteAsync("fixture", create, snapshot, default), "SMB creation was not exclusive or bound to its operation.");
+    var share = (await smb.GetAsync("fixture", default))!;
+    TestAssert.Assert(share.HasCreationReceipt && share.CreationOperation == create &&
+        !await smb.TryBeginChangeAsync(share with { SnapshotHash = "stale" }, update, default) &&
+        await smb.TryBeginChangeAsync(share, update, default), "SMB change did not compare the current snapshot.");
     var reopenedSmb = new RelaxKonOS.Server.FileServices.WindowsSmbOwnershipLedger(smbConfiguration, new TestHostEnvironment(root));
-    TestAssert.Assert(!await reopenedSmb.TryBeginChangeAsync(share, default) &&
-        await reopenedSmb.GetAsync(share.Id, default) == (share with { ReconciliationRequired = true }),
-        "SMB change lost its pending state when reopening HostGlobal.");
-    await reopenedSmb.RemoveAsync(share.Id, default);
+    TestAssert.Assert(!await reopenedSmb.TryBeginChangeAsync(share, Guid.NewGuid(), default) &&
+        await reopenedSmb.GetAsync(share.Id, default) == (share with { ReconciliationRequired = true, PendingOperation = update }) &&
+        !await reopenedSmb.TryCompleteAsync(share.Id, create, snapshot, default) &&
+        await reopenedSmb.TryCompleteAsync(share.Id, update, new string('C', 64), default) &&
+        await smb.GetAsync(share.Id, default) == (share with { SnapshotHash = new string('C', 64) }),
+        "SMB change lost its pending state or replaced the original receipt.");
     await ShareJournalChecks.RunAsync(root, smbConfiguration);
     await using var connection = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={databasePath}");
     await connection.OpenAsync();
     await using var command = connection.CreateCommand();
     command.CommandText = "SELECT MAX(version) FROM relaxkonos_host_schema_migrations;";
-    TestAssert.Assert(Convert.ToInt32(await command.ExecuteScalarAsync()) == 24, "HostGlobal migrations did not reach the expected version.");
+    TestAssert.Assert(Convert.ToInt32(await command.ExecuteScalarAsync()) == 25, "HostGlobal migrations did not reach the expected version.");
     command.CommandText = "SELECT EXISTS(SELECT 1 FROM pragma_table_info('certificate_deployment_records') WHERE name='kestrel_chain_sha256');";
     TestAssert.Assert(Convert.ToInt64(await command.ExecuteScalarAsync()) == 1, "Kestrel deployment chain digest was not migrated.");
     command.CommandText = "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='docker_proxy_settings');";

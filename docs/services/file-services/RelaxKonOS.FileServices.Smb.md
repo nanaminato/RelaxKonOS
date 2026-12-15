@@ -261,7 +261,9 @@ Linux 配置事务在持有 SMB protocol lock 时严格执行：
 
 Windows 事务在同一 SMB lock 内执行：读取并验证实际 share snapshot → 验证目标目录、SID 和 share ACL → 通过固定 Windows API apply → 重新读取实际对象/ACL、检查 `LanmanServer` 和 TCP 445 → 写入 ownership ledger 与审计。
 
-已有记录的更新在调用 Helper 前按原指纹条件标记待核对。更新与新建核对 Helper 返回的写后指纹与 Server 独立回读。回读不符不能刷新台账。更新健康检查失败仅在现场匹配本次写后指纹时尝试恢复原始描述符和共享属性。Windows 目前无法证明共享身份连续性。移除预览明确返回 creation_continuity_unverified，移除动作不可用，直接删除请求也不会触达 Helper。新建后健康检查失败时保留现场，不按名称自动删除。新建未取得可靠回执时不登记，后续原生发现只能按归属未证实处理。
+HostGlobal v25 为 Windows 所有权表增加创建操作号、首次回读摘要、待核对操作号和规范共享名。旧记录不补造凭据。专用创建前先独占保留名称与操作号，冲突时不调用 Helper。该条记录在完成前不能证明归属。Helper 的 SmbWindowsWriteReceipt 返回操作号和原生指纹。Server 比较操作号、路径、名称及独立回读指纹后，才允许以原操作号条件完成登记。后续更新不覆盖创建摘要。派发后发生断连仍继续核对，回读失败或完成登记失败保留待核对状态。Server、Helper 和 HostGlobal 迁移须同步部署。
+
+已有记录的更新在调用 Helper 前按原指纹条件标记待核对。更新与新建核对 Helper 返回的写后指纹与 Server 独立回读。回读不符不能刷新台账。更新健康检查失败仅在现场匹配本次写后指纹时尝试恢复原始描述符和共享属性。Windows 目前无法证明共享身份连续性。移除预览明确返回 creation_continuity_unverified，移除动作不可用，直接删除请求也不会触达 Helper。新建后健康检查失败时保留现场，不按名称自动删除。新建未取得可靠回执时不得确认归属，不释放原保留记录。
 
 Windows API 的共享权限与 NTFS ACL 分别检查、分别显示，share ACL 允许访问不意味着文件系统访问一定成功。
 
