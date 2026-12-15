@@ -2,12 +2,13 @@ using RelaxKonOS.Protocol.Common;
 using RelaxKonOS.Protocol.FileServices;
 using RelaxKonOS.Server.FileServices;
 
-public static class FileServiceChecks
+public static partial class FileServiceChecks
 {
     public static async Task RunAsync()
     {
         await SmbReadChecks.RunAsync();
         await SharePreviewHttpChecks.RunAsync();
+        await CheckConditionalApplyAsync();
         var reads = new FakeProvider();
         await ShareReadSessionChecks.RunAsync(reads, callback => reads.OnObserve = callback);
         var replayTransport = new ReplayCheckingSmbTransport();
@@ -282,10 +283,11 @@ public static class FileServiceChecks
             finally { Interlocked.Decrement(ref _activeLifecycleCalls); }
         }
         internal Action? OnObserve;
+        internal Func<FileShareItem>? Observed;
         public Task<Observation<FileShareItem>> ObserveSharesAsync(CancellationToken ct)
         {
             OnObserve?.Invoke();
-            var item = ShareObservations.Item("fixture", new("Team", "Team", "/data", null, true, true, false, [], false),
+            var item = Observed?.Invoke() ?? ShareObservations.Item("fixture", new("Team", "Team", "/data", null, true, true, false, [], false),
                 ShareOwnershipEvidence.NoRecord, "revision", true, true) with { ShareAcl = new(ShareAclKind.Present, true, true) };
             return Task.FromResult(new Observation<FileShareItem>(ObservationSummary.Create(DateTimeOffset.UtcNow,
                 [new("fixture", ObservationSourceStatus.Succeeded, [])]), [item]));

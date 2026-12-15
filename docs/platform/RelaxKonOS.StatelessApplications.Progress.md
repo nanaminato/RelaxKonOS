@@ -1,5 +1,9 @@
 # 内置应用无状态化实施记录
 
+## P2-03b · 受评审的外部属性条件提交
+
+Windows AMD64 Debug，Helper、Server.Tests、客户端 FileServices.Tests 和 WindowPreviews.Tests 构建通过。--host-storage-only、--smb-samples-only、--file-services-only、--managed-component-cleanup-only、FileServices.Tests 全套及 --file-share-dialog-only 通过。隔离发布器与 SQLite 验证锁内重审、提升、重复请求、断连、审计失败、回执丢失和目标冻结。回环 HTTP 验证重复字段、无提升和未放行候选不会受理。仅测试发布器执行成功路径，尚未注册生产原生发布器，未完成旧入口切换、创建删除与权限变更。
+
 ## P2-03b · 跨实例未决操作核对
 
 Windows AMD64 Debug，Helper、Server.Tests、FileServices.Tests 构建，--host-storage-only、--smb-samples-only、--file-services-only、--managed-component-cleanup-only 和客户端 FileServices.Tests 全套通过。使用独立日志实例、同一 SQLite 文件和密钥验证旧实例不能推进阶段。回环 HTTP 查询不再对遗留操作持续返回 202，覆盖不完整时不推断目标消失。前后修订匹配、漂移或目标缺失均不触发重放。未做真实主机进程中断或文件发布。

@@ -78,8 +78,10 @@ internal static class SharePreviewHttpChecks
         });
         FileServicesLiveChecks.RegisterShareSession(builder.Services);
         builder.Services.AddSingleton<IServerModeResolver, ProgressTestMode>();
-        builder.Services.AddSingleton<IFileServiceAudit>(_ => throw new Exception("Preview requested mutation audit."));
-        builder.Services.AddSingleton<IHostElevationSessionStore>(_ => throw new Exception("Preview requested elevation."));
+        var grant = new FileServicesLiveChecks.ManagementGrant(true);
+        var audit = new FileServicesLiveChecks.ManagementAudit();
+        builder.Services.AddSingleton<IFileServiceAudit>(audit);
+        builder.Services.AddSingleton<IHostElevationSessionStore>(grant);
         var helper = new LocalHelper();
         var provider = new LinuxSambaFileServiceProvider(new LinuxSambaPlatformAdapter(new PrivilegedSmbOperations(helper)));
         builder.Services.AddSingleton<IPrivilegedSmbOperations>(new PrivilegedSmbOperations(helper));
@@ -90,9 +92,9 @@ internal static class SharePreviewHttpChecks
         app.MapFileServiceEndpoints();
         await app.StartAsync();
         using var client = new HttpClient { BaseAddress = new Uri(app.Urls.Single()) };
-        async Task<HttpResponseMessage> Preview(string role, string body)
+        async Task<HttpResponseMessage> Preview(string role, string body, string route = FileServiceApiRoutes.SharePreview)
         {
-            using var message = new HttpRequestMessage(HttpMethod.Post, FileServiceApiRoutes.SharePreview)
+            using var message = new HttpRequestMessage(HttpMethod.Post, route)
                 { Content = new StringContent(body, Encoding.UTF8, "application/json") };
             message.Headers.Add("X-Test-Role", role);
             return await client.SendAsync(message);
@@ -163,6 +165,17 @@ internal static class SharePreviewHttpChecks
         TestAssert.Assert(afterRestart.StatusCode == HttpStatusCode.OK && recovery is
             { Stage: ShareOperationStage.Unknown, NativeCommitted: null, RecoveryObservation: ShareRecoveryObservation.Unavailable }
             && helper.Previews == 1 && helper.Reads == 4, "Restart polled forever or treated partial coverage as absence.");
+        var submission = new ApplyShareChange(Guid.NewGuid(), review.ReviewId, intent);
+        var envelope = JsonSerializer.Serialize(submission, RelaxKonOsJsonOptions.Default);
+        using var invalid = await Preview("manager", envelope.Replace("\"intent\":", "\"operationId\":null,\"intent\":"), FileServiceApiRoutes.ShareApply);
+        using var noGrant = await Preview("manager", envelope, FileServiceApiRoutes.ShareApply);
+        TestAssert.Assert(invalid.StatusCode == HttpStatusCode.BadRequest && noGrant.StatusCode == HttpStatusCode.Forbidden &&
+            helper.Previews == 1, "Invalid or non-elevated apply reached the native review.");
+        grant.Grant(principal, HostElevationCapability.SmbManage, "smb:managed", false, "system");
+        using var blocked = await Preview("manager", envelope, FileServiceApiRoutes.ShareApply);
+        TestAssert.Assert(blocked.StatusCode == HttpStatusCode.Conflict && helper.Previews == 2 &&
+            audit.CompletedAction == null && await journal.FindAsync(owner, submission.OperationId, default) == null,
+            "Unverified candidate was dispatched or recorded as accepted.");
         await app.StopAsync();
         Console.WriteLine("PASS SMB loopback preview authorization, strict JSON and Linux candidate isolation.");
     }

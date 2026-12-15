@@ -6,7 +6,7 @@ namespace RelaxKonOS.Server.FileServices;
 /// <summary>Protocol-neutral orchestration. Every mutation is serialized per protocol before it reaches a host adapter.</summary>
 public sealed class FileServiceManager(IFileServiceProviderResolver resolver) : IFileServiceManager
 {
-    private static readonly SemaphoreSlim SmbGate = new(1, 1);
+    internal static readonly SemaphoreSlim SmbGate = new(1, 1);
     private IFileServiceProvider? Provider => resolver.Resolve(FileServiceProtocol.Smb);
     public Task<FileServiceStatusDto> GetStatusAsync(CancellationToken ct) => Provider?.GetStatusAsync(ct) ?? Task.FromResult(UnsupportedStatus());
     public Task<FileServiceCapabilitiesDto> GetCapabilitiesAsync(CancellationToken ct) => Provider?.GetCapabilitiesAsync(ct) ?? Task.FromResult(UnsupportedCapabilities());

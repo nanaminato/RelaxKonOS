@@ -58,6 +58,7 @@ internal static class FileServicesLiveChecks
         services.AddScoped<ObservationScopeFactory>();
         services.AddScoped<ShareReadSession>();
         services.AddScoped<ShareChangeReview>();
+        services.AddScoped<ShareChangeExecution>();
         services.AddDataProtection();
         services.AddSingleton<ShareOperationJournal>();
         services.AddSingleton<IShareDirectoryReader, NoDirectoryGrant>();
@@ -185,7 +186,7 @@ internal static class FileServicesLiveChecks
             throw new InvalidOperationException("The installed File Services package did not complete the expected audited share mutation.");
     }
 
-    private sealed class ManagementGrant(bool enabled) : IHostElevationSessionStore
+    internal sealed class ManagementGrant(bool enabled) : IHostElevationSessionStore
     {
         private DateTimeOffset _expires;
         public bool IsGranted(ClaimsPrincipal principal, HostElevationCapability capability, string target) =>
@@ -196,7 +197,7 @@ internal static class FileServicesLiveChecks
         public void Revoke(ClaimsPrincipal principal) => _expires = default;
     }
 
-    private sealed class ManagementAudit : IFileServiceAudit
+    internal sealed class ManagementAudit : IFileServiceAudit
     {
         public string? CompletedAction { get; private set; }
         public Task WriteAsync(ClaimsPrincipal actor, string action, string resource, bool succeeded, string? problemCode,

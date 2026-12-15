@@ -1,0 +1,159 @@
+using System.Security.Claims;
+using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Http.HttpResults;
+using Microsoft.Extensions.DependencyInjection;
+using RelaxKonOS.Protocol.Common;
+using RelaxKonOS.Protocol.FileServices;
+using RelaxKonOS.Protocol.UserExecution;
+using RelaxKonOS.Server.FileServices;
+using RelaxKonOS.Server.HostMode;
+using RelaxKonOS.Server.Observations;
+using RelaxKonOS.Server.Privileged;
+
+public static partial class FileServiceChecks
+{
+    private sealed class PublicationFixture : ISharePatchPublisher, IFileServiceAudit, IShareDirectoryReader
+    {
+        public string ProviderId => "fixture";
+        internal int Writes;
+        internal int Audits;
+        internal bool FailAudit;
+        internal bool LoseReply;
+        internal Action? Dispatched;
+        internal string Revision = new('A', 64);
+        internal string Name = "example";
+        internal string Description = "old";
+        internal FileShareItem Observe() => ShareObservations.Item(ProviderId,
+            new(Name, Name, "/fixture", Description, true, true, false, [], false),
+            ShareOwnershipEvidence.NoRecord, Revision, true, true);
+
+        public Task<DirectorySecurityEvidence?> ReadAsync(ClaimsPrincipal principal, ObservationScope scope,
+            string path, CancellationToken ct) => Task.FromResult<DirectorySecurityEvidence?>(
+                new("fixture", "acl", new(ShareAclKind.Present, true, true), null));
+
+        public Task<SharePatchPlan?> PrepareAsync(ShareChangeIntent intent, FileShareItem target,
+            DirectorySecurityEvidence directory, SmbLinuxPatchEvidence? candidate, CancellationToken ct) =>
+            Task.FromResult<SharePatchPlan?>(new(intent, target, directory,
+                new string(Revision[0] == 'A' ? 'B' : 'A', 64), new string('C', 64)));
+
+        public async Task<ShareWriteOutcome> PublishAsync(SharePatchPlan plan, Guid id)
+        {
+            Writes++;
+            Dispatched?.Invoke();
+            await Task.Yield();
+            if (LoseReply) throw new IOException("unknown");
+            if (Revision != plan.Intent.ExpectedRevision) return ShareWriteOutcome.Conflict;
+            Revision = plan.ExpectedAfterRevision;
+            Description = plan.Intent.Patch!.Description!;
+            return ShareWriteOutcome.Committed;
+        }
+
+        public Task<ShareVerificationState> VerifyAsync(SharePatchPlan plan, Guid id) =>
+            Task.FromResult(ShareVerificationState.ConfigurationOnly);
+
+        public Task WriteAsync(ClaimsPrincipal actor, string action, string resource, bool succeeded, string? problemCode,
+            Guid operationId, CancellationToken ct)
+        {
+            Check(!ct.CanBeCanceled && !resource.Contains("/fixture") && !resource.Contains(Description),
+                "Audit retained client cancellation or raw target.");
+            Audits++;
+            if (FailAudit) throw new IOException("audit unavailable");
+            return Task.CompletedTask;
+        }
+    }
+
+    private static async Task CheckConditionalApplyAsync()
+    {
+        var root = Directory.CreateTempSubdirectory("smb-apply-");
+        try
+        {
+            var database = Path.Combine(root.FullName, "operations.db");
+            await HostGlobalMigrationRunner.MigrateAsync($"Data Source={database}", default);
+            var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+                { ["Storage:DatabasePath"] = database }).Build();
+            var services = new ServiceCollection();
+            services.AddLogging();
+            services.AddAuthorization(o =>
+            {
+                o.AddPolicy("FileServicesRead", p => p.RequireRole("manager"));
+                o.AddPolicy("FileServicesManage", p => p.RequireRole("manager"));
+            });
+            FileServicesLiveChecks.RegisterShareSession(services);
+            services.AddSingleton<IServerModeResolver, ProgressTestMode>();
+            var fixture = new PublicationFixture();
+            var grant = new FileServicesLiveChecks.ManagementGrant(true);
+            services.AddSingleton<IHostElevationSessionStore>(grant);
+            services.AddSingleton<ISharePatchPublisher>(fixture);
+            services.AddSingleton<IShareDirectoryReader>(fixture);
+            services.AddSingleton<IFileServiceAudit>(fixture);
+            services.AddSingleton<IPrivilegedSmbOperations>(new TimedOutSmbOperations());
+            services.AddSingleton<IFileServiceManager>(new FileServiceManager(
+                new FileServiceProviderResolver([new FakeProvider { Observed = fixture.Observe }])));
+            services.AddSingleton(new ShareOperationJournal(config, new TestHostEnvironment(root.FullName),
+                DataProtectionProvider.Create(root)));
+            using var provider = services.BuildServiceProvider();
+            using var scope = provider.CreateScope();
+            var sp = scope.ServiceProvider;
+            var user = await sp.GetRequiredService<IClaimsTransformation>().TransformAsync(
+                new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.Role, "manager")], "test")));
+            var reads = sp.GetRequiredService<ShareReadSession>();
+            var reviews = sp.GetRequiredService<ShareChangeReview>();
+            var execution = sp.GetRequiredService<ShareChangeExecution>();
+            DefaultHttpContext Context() => new() { User = user };
+            async Task<ApplyShareChange> Prepare(string description)
+            {
+                var list = (Ok<Observation<FileShareItem>>)await reads.ReadAsync(Context(), null, default);
+                var item = list.Value!.Items.Single().Resource;
+                var intent = new ShareChangeIntent(ShareChangeKind.Patch, item.ResourceKey, item.Revision, new(description));
+                var review = ((Ok<ShareChangePreview>)await reviews.PreviewAsync(Context(), intent, default)).Value!;
+                Check(review.Blockers.Count == 0 && review.Apply.Availability == ActionAvailability.RequiresConfirmation,
+                    "Verified publication fixture could not obtain a scoped review.");
+                return new(Guid.NewGuid(), review.ReviewId, intent);
+            }
+
+            var request = await Prepare("first");
+            var payload = JsonSerializer.Serialize(request, RelaxKonOsJsonOptions.Default);
+            Check(JsonSerializer.Deserialize<ApplyShareChange>(payload, RelaxKonOsJsonOptions.Default) == request,
+                "Conditional request lost operation or review identity.");
+            Check(await execution.ApplyAsync(Context(), request, default) is IStatusCodeHttpResult { StatusCode: 403 }
+                && fixture.Writes == 0, "Missing elevation reached the publisher.");
+            grant.Grant(user, HostElevationCapability.SmbManage, "smb:managed", false, "system");
+            var changed = request with { Intent = request.Intent with { Patch = new("different") } };
+            Check(await execution.ApplyAsync(Context(), changed, default) is Conflict && fixture.Writes == 0,
+                "A changed draft reused a review.");
+            using var disconnect = new CancellationTokenSource();
+            fixture.Dispatched = disconnect.Cancel;
+            var both = await Task.WhenAll(execution.ApplyAsync(Context(), request, disconnect.Token),
+                execution.ApplyAsync(Context(), request, default));
+            Check(both.All(x => x is Ok<ShareChangeResult> { Value.Stage: ShareOperationStage.ConfigurationOnly,
+                Value.NativeCommitted: true, Value.AuditState: ShareRecordState.Recorded }) &&
+                fixture.Writes == 1 && fixture.Audits == 1 && disconnect.IsCancellationRequested,
+                "Concurrent retry or disconnect lost the receipt or repeated dispatch.");
+            Check(await execution.ApplyAsync(Context(), changed, default) is Conflict && fixture.Writes == 1,
+                "An operation number was reused with different intent.");
+            fixture.Dispatched = null;
+            fixture.FailAudit = true;
+            var failed = await Prepare("second");
+            Check(await execution.ApplyAsync(Context(), failed, default) is Ok<ShareChangeResult>
+                { Value.Stage: ShareOperationStage.ReconciliationRequired, Value.NativeCommitted: true, Value.AuditState: ShareRecordState.Failed },
+                "Post-commit audit failure lost the native outcome.");
+            Check(await execution.ApplyAsync(Context(), await Prepare("third"), default) is Conflict && fixture.Writes == 2,
+                "Pending reconciliation did not freeze subsequent edits.");
+            fixture.Name = "other";
+            fixture.FailAudit = false;
+            fixture.LoseReply = true;
+            var unknown = await Prepare("unknown");
+            for (var i = 0; i < 2; i++)
+                Check(await execution.ApplyAsync(Context(), unknown, default) is Ok<ShareChangeResult>
+                    { Value.Stage: ShareOperationStage.Unknown, Value.NativeCommitted: null } && fixture.Writes == 3,
+                    "An indeterminate publication was repeated or reported as a refusal.");
+        }
+        finally
+        {
+            Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+            root.Delete(true);
+        }
+    }
+}

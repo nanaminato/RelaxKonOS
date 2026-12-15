@@ -499,6 +499,8 @@ internal static class FileShareDialogChecks
         permissions.Granted.Add(AppPermissions.ServerFileServicesRead);
         Check((await capability.GetStatusAsync(default)).State == FileServiceRuntimeState.Running,
             "The SMB SDK forwards reads with a valid app grant and connection.");
+        await RejectAsync<UnauthorizedAccessException>(() => capability.ApplyShareChangeAsync(
+            new(Guid.NewGuid(), "review", new(ShareChangeKind.RemoveDefinition, "ref", "rev")), default));
         await RejectAsync<UnauthorizedAccessException>(() => capability.GetShareOperationAsync(Guid.NewGuid(), default));
         await RejectAsync<UnauthorizedAccessException>(() => capability.PreviewShareChangeAsync(
             new(ShareChangeKind.RemoveDefinition, "ref", "rev"), default));

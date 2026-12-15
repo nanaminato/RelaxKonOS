@@ -47,6 +47,9 @@ internal sealed class ShareOperationJournal(IConfiguration configuration, IHostE
     private IDataProtector Protector(Guid id, string owner) =>
         keys.CreateProtector("RelaxKonOS.Smb.Operation.v1", id.ToString("N"), owner);
 
+    internal static bool SameIntent(ShareJournalEntry entry, ApplyShareChange request) =>
+        entry.IntentDigest == Hash(new { intent = request.Intent, reviewId = request.ReviewId });
+
     internal async Task<(ShareReservation Status, ShareJournalEntry? Entry)> ReserveAsync(ObservationScope scope,
         Guid operationId, ShareChangeIntent intent, string reviewId, ShareRecovery recovery, CancellationToken ct)
     {

@@ -6,10 +6,21 @@ using RelaxKonOS.Protocol.UserExecution;
 
 namespace RelaxKonOS.Server.FileServices;
 
+internal sealed record ShareReviewResult(ShareChangePreview Preview, SharePatchPlan? Plan, ISharePatchPublisher? Publisher) : IResult
+{
+    public Task ExecuteAsync(HttpContext context) => Results.Ok(Preview).ExecuteAsync(context);
+}
+
 internal sealed class ShareChangeReview(ShareReadSession reads, IFileServiceManager manager, ShareReferences references,
-    IShareDirectoryReader directories, IPrivilegedSmbOperations helper, IAuthorizationService authorization)
+    IShareDirectoryReader directories, IPrivilegedSmbOperations helper, IAuthorizationService authorization, IEnumerable<ISharePatchPublisher> publishers)
 {
     internal async Task<IResult> PreviewAsync(HttpContext context, ShareChangeIntent intent, CancellationToken ct)
+    {
+        var result = await EvaluateAsync(context, intent, ct);
+        return result is ShareReviewResult review ? Results.Ok(review.Preview) : result;
+    }
+
+    internal async Task<IResult> EvaluateAsync(HttpContext context, ShareChangeIntent intent, CancellationToken ct)
     {
         context.Response.Headers.CacheControl = "no-store";
         var scope = await reads.CaptureAsync(context.User, ct);
@@ -72,9 +83,29 @@ internal sealed class ShareChangeReview(ShareReadSession reads, IFileServiceMana
             else if (evidence.Blocker != null || !Hash(evidence.BeforeHash) || !Hash(evidence.AfterHash)
                 || evidence.BeforeHash == evidence.AfterHash || evidence.ReloadRequired == null)
                 return Results.StatusCode(503);
-            else blockers.Add("candidate_validation_required");
         }
-        else if (!remove) blockers.Add("remark_preservation_unverified");
+
+        SharePatchPlan? plan = null;
+        ISharePatchPublisher? publisher = null;
+        if (!remove)
+        {
+            // This path never creates or updates ownership records. Managed edits require a separate ledger transaction.
+            if (share.Managed) blockers.Add("ledger_transaction_required");
+            if (item.Ownership != ShareOwnershipEvidence.NoRecord) blockers.Add("ownership_unverified");
+            if (blockers.Count == 0 && directory != null)
+            {
+                publisher = publishers.SingleOrDefault(x => x.ProviderId == item.Resource.ProviderId);
+                if (publisher != null)
+                {
+                    plan = await publisher.PrepareAsync(intent, item, directory, evidence, ct);
+                    if (!await Current()) return Results.Forbid();
+                    if (plan != null && (plan.Intent != intent || plan.Target != item || plan.Directory != directory ||
+                        !Hash(plan.ExpectedAfterRevision) || plan.ExpectedAfterRevision == intent.ExpectedRevision ||
+                        !Hash(plan.PlatformProof))) return Results.StatusCode(503);
+                }
+            }
+            if (plan == null) blockers.Add(linux ? "candidate_validation_required" : "remark_preservation_unverified");
+        }
 
         var fresh = await manager.ObserveSharesAsync(ct);
         if (!await Current()) return Results.Forbid();
@@ -86,11 +117,12 @@ internal sealed class ShareChangeReview(ShareReadSession reads, IFileServiceMana
         if (!references.Valid(scope, intent.ShareRef)) return Results.Conflict();
 
         var expires = references.ExpiresAt(intent.ShareRef);
-        var id = references.ReviewId(intent, directory, evidence, changes, blockers);
+        var id = references.ReviewId(intent, directory, evidence, changes, blockers, plan);
         var preview = new ShareChangePreview(id, expires, changes, linux ? evidence?.ReloadRequired : false,
             remove || intent.Patch?.ReadOnly != null, true, blockers,
-            new("apply", ActionAvailability.Denied, blockers[0]));
-        return Results.Ok(preview);
+            blockers.Count == 0 ? new("apply", ActionAvailability.RequiresConfirmation, "host_elevation")
+                : new("apply", ActionAvailability.Denied, blockers[0]));
+        return new ShareReviewResult(preview, plan, publisher);
 
         async Task<bool> CanManage() =>
             (await authorization.AuthorizeAsync(context.User, context, "FileServicesManage")).Succeeded;
