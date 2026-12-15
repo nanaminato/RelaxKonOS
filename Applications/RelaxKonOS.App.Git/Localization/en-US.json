@@ -161,7 +161,7 @@
         "git.editor.select_commit": "Select for commit",
         "git.editor.commit_selection_hint": "Commit writes the selected paths from disk. Both index and worktree entries share the selection.",
         "git.editor.drafts_title": "Unsaved files",
-        "git.editor.drafts_message": "Save these files before continuing, discard their edits, or cancel.",
+        "git.editor.drafts_message": "Save changes? (Files: {0})",
         "git.editor.external_changes": "The server file changed or was deleted.",
         "git.editor.reload": "Reload",
         "git.picker.loading": "Loading Git projects…",

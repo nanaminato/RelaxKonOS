@@ -38,6 +38,31 @@ internal static class ProjectEditorChecks
     private static async Task RunAsync(ShellSettings settings)
     {
         LocalizationResourceChecks.Run(settings);
+        var longPath = "/work/" + new string('x', 320) + "/client/review.cs";
+        var choices = new List<EditorDraftAction>();
+        var prompt = new ProjectDraftDialog([longPath, @"C:\repo\server\review.cs", "untitled"],
+            choices.Add, LocalizedText.Get);
+        var promptHost = new Window { Width = 340, Height = 320, Content = prompt };
+        promptHost.Show();
+        try
+        {
+            Dispatcher.UIThread.RunJobs(); promptHost.UpdateLayout();
+            var rows = prompt.GetVisualDescendants().OfType<Expander>().Where(row => row.IsVisible).ToArray();
+            Check(rows.Length == 2 && rows.All(row => !row.IsExpanded) &&
+                rows.Select(row => ((StackPanel)row.Header!).Children.OfType<TextBlock>().Last().Text)
+                    .SequenceEqual(["client", "server"]) && prompt.FindControl<Button>("CancelButton")!.IsFocused,
+                "Draft review distinguishes equal file names by folder and starts on Cancel.");
+            rows[0].IsExpanded = true;
+            Dispatcher.UIThread.RunJobs(); promptHost.UpdateLayout();
+            var full = rows[0].GetVisualDescendants().OfType<SelectableTextBlock>().Single();
+            Check(full.Text == longPath && full.IsEffectivelyVisible && full.Bounds.Width <= promptHost.Bounds.Width,
+                "Expanding the draft exposes its full selectable path in a narrow window.");
+            full.Focus();
+            promptHost.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
+            promptHost.KeyRelease(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
+            Check(choices.SequenceEqual([EditorDraftAction.Cancel]), "Escape cancels the draft decision once.");
+        }
+        finally { promptHost.Close(); }
         Check(GitHostingLinks.Resolve([new("origin", "git@github.com:owner/repo.git")], "github", "pulls")?.AbsoluteUri == "https://github.com/owner/repo/pulls",
             "GitHub SSH remotes map to real pull request pages.");
         Check(GitHostingLinks.Resolve([new("origin", "git@ssh.dev.azure.com:v3/org/project/repo")], "azure", "repo")?.AbsoluteUri == "https://dev.azure.com/org/project/_git/repo",
