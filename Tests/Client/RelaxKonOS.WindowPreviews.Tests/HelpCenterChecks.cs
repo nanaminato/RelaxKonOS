@@ -380,6 +380,25 @@ internal static class HelpCenterChecks
             Press(Key.F, PhysicalKey.F, RawInputModifiers.Meta);
             Check(search.IsFocused && tree.IsEffectivelyVisible && !sections.IsEffectivelyVisible,
                 "Command+F opens compact contents without the reader outline.");
+            var previousGuide = model.CurrentDocument;
+            var previousLanguage = model.SelectedLanguage;
+            var previousHistory = (model.CanGoBack, model.CanGoForward);
+            search.Text = "docker";
+            Dispatcher.UIThread.RunJobs();
+            model.Navigate(new Uri("help://guide/absent?lang=ja-JP"));
+            Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+            var dismissError = view.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "DismissGuideStatus");
+            Check(dismissError.IsEffectivelyVisible && model.Status == model.Labels.Unavailable &&
+                model.CurrentDocument == previousGuide && model.SelectedLanguage == previousLanguage &&
+                previousHistory == (model.CanGoBack, model.CanGoForward) && tree.IsEffectivelyVisible && search.Text == "docker",
+                "A missing translated guide leaves compact contents, language, history and filter intact.");
+            dismissError.Focus();
+            dismissError.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+            Check(!dismissError.IsEffectivelyVisible && search.IsFocused && search.Text == "docker" && model.Status == "",
+                "Dismissing a broken link returns to the current search.");
+            search.Clear();
+            Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
             var emptySearchWidth = search.Bounds.Width;
             search.Text = "dock";
             Dispatcher.UIThread.RunJobs();

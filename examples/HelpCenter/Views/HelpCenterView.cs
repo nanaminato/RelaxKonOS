@@ -101,18 +101,23 @@ public sealed class HelpCenterView : UserControl
         left.Children.Add(_tree);
 
         _document = new MarkdownDocumentView { Margin = new Thickness(30, 24) };
-        _status = new TextBlock { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(24, 0, 24, 16) };
+        _status = new TextBlock { TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center };
+        AutomationProperties.SetLiveSetting(_status, AutomationLiveSetting.Polite);
+        var dismiss = NavigationButton("DismissGuideStatus", "M2,1 L8,7 14,1 15,2 9,8 15,14 14,15 8,9 2,15 1,14 7,8 1,2 Z");
+        var feedback = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), Margin = new Thickness(16, 4) };
+        Grid.SetColumn(dismiss, 1);
+        feedback.Children.Add(_status);
+        feedback.Children.Add(dismiss);
         ThemeResources.Bind(_status, TextBlock.ForegroundProperty, "DangerBrush");
         void UpdateStatus()
         {
             _status.Text = viewModel.Status;
-            _status.IsVisible = !string.IsNullOrWhiteSpace(viewModel.Status);
+            feedback.IsVisible = !string.IsNullOrWhiteSpace(viewModel.Status);
         }
         UpdateStatus();
         var right = new DockPanel { LastChildFill = true };
         ThemeResources.Bind(right, Panel.BackgroundProperty, "SurfaceBrush");
-        DockPanel.SetDock(_status, Dock.Bottom);
-        right.Children.Add(_status);
+        DockPanel.SetDock(feedback, Dock.Bottom);
         var reader = new ScrollViewer { Focusable = true, Content = _document, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
         right.Children.Add(reader);
 
@@ -186,7 +191,14 @@ public sealed class HelpCenterView : UserControl
             Margin = new Thickness(12, 8, 12, 0), ItemSpacing = 4, Children = { back, forward, toggle, sections, matches }
         };
         DockPanel.SetDock(navigation, Dock.Top);
-        Content = new DockPanel { Children = { navigation, grid } };
+        Content = new DockPanel { Children = { navigation, feedback, grid } };
+        dismiss.Click += (_, _) =>
+        {
+            viewModel.DismissStatus();
+            if (left.IsVisible && (!right.IsVisible || !string.IsNullOrEmpty(search.Text)))
+                search.Focus(NavigationMethod.Directional);
+            else reader.Focus(NavigationMethod.Directional);
+        };
         void UpdateHistory()
         {
             back.IsEnabled = viewModel.CanGoBack;
@@ -295,6 +307,8 @@ public sealed class HelpCenterView : UserControl
         void Translate()
         {
             var labels = viewModel.Labels;
+            AutomationProperties.SetName(dismiss, labels.Dismiss);
+            ToolTip.SetTip(dismiss, labels.Dismiss);
             AutomationProperties.SetName(sections, labels.Sections);
             ToolTip.SetTip(sections, labels.Sections);
             AutomationProperties.SetName(back, labels.Back);
