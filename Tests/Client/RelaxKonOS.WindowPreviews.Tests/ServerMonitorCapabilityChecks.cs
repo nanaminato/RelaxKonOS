@@ -482,6 +482,20 @@ internal static class ServerMonitorCapabilityChecks
             var matches = view.GetVisualDescendants().OfType<SelectableTextBlock>()
                 .Where(name => name.Classes.Contains("device-name") && name.IsEffectivelyVisible).ToArray();
             Check(matches.Length == 2, "Device navigation excludes filtered groups.");
+            var previousDevice = view.FindControl<Button>("PreviousDevice")!;
+            var nextDevice = view.FindControl<Button>("NextDevice")!;
+            void ClickDevice(Button button)
+            {
+                Check(button.IsEffectivelyVisible && button.Focus(NavigationMethod.Pointer), "Device navigation is available.");
+                button.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+                Dispatcher.UIThread.RunJobs();
+            }
+            ClickDevice(nextDevice);
+            Check(matches[0].IsFocused, "Next starts at the first match.");
+            ClickDevice(nextDevice);
+            Check(matches[1].IsFocused, "Toolbar focus preserves the current device.");
+            ClickDevice(previousDevice);
+            Check(matches[0].IsFocused, "Previous moves back to the first match.");
             Inspect(Key.F3, PhysicalKey.F3, RawInputModifiers.Shift);
             Check(matches[1].IsFocused && Equals(matches[1].Background, view.FindResource("SelectionBackgroundBrush")),
                 "Shift+F3 starts at the last filtered device with visible focus.");
@@ -491,6 +505,7 @@ internal static class ServerMonitorCapabilityChecks
             Check(filter.IsFocused && filter.SelectedText == model.Labels.Adapters, "Escape returns to the selected query.");
             filter.Text = "gpu";
             Dispatcher.UIThread.RunJobs();
+            Check(!nextDevice.IsEffectivelyVisible && !previousDevice.IsEffectivelyVisible, "One match hides navigation.");
             Check(model.ShowGpus && !model.ShowDisks && !model.ShowNetworks, "GPU group search ignores case.");
             filter.Text = "  WORKSPACE ";
             Dispatcher.UIThread.RunJobs();

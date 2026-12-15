@@ -43,8 +43,10 @@ public partial class ServerMonitorMainView : UserControl
             if (OverviewScroll.Content is Control content && DeviceFilter.TranslatePoint(default, content) is { } point)
                 OverviewScroll.Offset = new Vector(0, Math.Max(0, point.Y - 4));
         }
+        MetricRow? activeDevice = null;
         DeviceFilter.TextChanged += (_, _) =>
         {
+            activeDevice = null;
             ArrangeDevices(Bounds.Width);
             if (DeviceFilter.IsFocused) RevealDevices();
         };
@@ -58,6 +60,8 @@ public partial class ServerMonitorMainView : UserControl
         bool OnDevice() => ResourcesGrid.IsKeyboardFocusWithin && searchOrigin != null;
         GotFocus += (_, _) =>
         {
+            if (DeviceNavigation.IsKeyboardFocusWithin) return;
+            if (!ResourcesGrid.IsKeyboardFocusWithin) activeDevice = null;
             if (!DeviceSearch.IsKeyboardFocusWithin && !OnDevice()) searchOrigin = null;
         };
         DetachedFromVisualTree += (_, _) => searchOrigin = null;
@@ -69,12 +73,31 @@ public partial class ServerMonitorMainView : UserControl
             DeviceFilter.SelectAll();
             RevealDevices();
         }
+        void CycleDevices(bool backwards)
+        {
+            if (string.IsNullOrWhiteSpace(DeviceFilter.Text)) return;
+            // Toolbar buttons receive focus before Click. Keep the row identity across that handoff.
+            var names = ResourcesGrid.GetVisualDescendants().OfType<SelectableTextBlock>()
+                .Where(name => name.IsEffectivelyVisible && name.Classes.Contains("device-name")).ToArray();
+            if (names.Length > 0)
+            {
+                var current = Array.FindIndex(names, name => ReferenceEquals(name.DataContext, activeDevice));
+                var next = backwards
+                    ? (current <= 0 ? names.Length - 1 : current - 1)
+                    : (current + 1) % names.Length;
+                if (names[next].Focus(NavigationMethod.Directional))
+                    names[next].FindAncestorOfType<MetricRowPanel>()?.BringIntoView();
+            }
+        }
+        PreviousDevice.Click += (_, _) => CycleDevices(true);
+        NextDevice.Click += (_, _) => CycleDevices(false);
         FindDevicesButton.Click += (_, _) => FindDevices(FindDevicesButton);
         ResourcesGrid.GotFocus += (_, e) =>
         {
             if (e.Source is not SelectableTextBlock { DataContext: MetricRow row } name ||
                 TopLevel.GetTopLevel(this) is not { } host) return;
             var owner = DataContext;
+            activeDevice = row;
             name.LostFocus += OnDeviceBlur;
             void OnDeviceBlur(object? sender, Avalonia.Interactivity.RoutedEventArgs args)
             {
@@ -102,20 +125,10 @@ public partial class ServerMonitorMainView : UserControl
                 FindDevices(e.Source as Control);
             }
             else if (e.Key == Key.F3 && e.KeyModifiers is KeyModifiers.None or KeyModifiers.Shift &&
-                     (DeviceSearch.IsKeyboardFocusWithin || ResourcesGrid.IsKeyboardFocusWithin) &&
+                     (DeviceSearch.IsKeyboardFocusWithin || DeviceNavigation.IsKeyboardFocusWithin || ResourcesGrid.IsKeyboardFocusWithin) &&
                      !string.IsNullOrWhiteSpace(DeviceFilter.Text))
             {
-                var names = ResourcesGrid.GetVisualDescendants().OfType<SelectableTextBlock>()
-                    .Where(name => name.IsEffectivelyVisible && name.Classes.Contains("device-name")).ToArray();
-                if (names.Length > 0)
-                {
-                    var current = Array.FindIndex(names, name => name.IsFocused);
-                    var next = e.KeyModifiers == KeyModifiers.Shift
-                        ? (current <= 0 ? names.Length - 1 : current - 1)
-                        : (current + 1) % names.Length;
-                    if (names[next].Focus(NavigationMethod.Directional))
-                        names[next].FindAncestorOfType<MetricRowPanel>()?.BringIntoView();
-                }
+                CycleDevices(e.KeyModifiers == KeyModifiers.Shift);
             }
             else if (e.Key == Key.Escape && e.KeyModifiers == KeyModifiers.None &&
                      e.Source is SelectableTextBlock name && name.Classes.Contains("device-name") &&

@@ -40,6 +40,8 @@ public sealed class MonitorText(string language)
     public string DeviceCount => Pick("匹配 {0} 项，共 {1} 项", "{0} of {1} items match", "{1} 件中 {0} 件が一致");
     public string FindDevices => Pick("查找设备", "Find devices", "デバイスを検索");
     public string FilterDevices => Pick("筛选类型、名称或路径", "Filter by type, name or path", "種類、名前、パスで絞り込み");
+    public string PreviousDevice => Pick("上一个匹配设备", "Previous matching device", "前の一致するデバイス") + " (Shift+F3)";
+    public string NextDevice => Pick("下一个匹配设备", "Next matching device", "次の一致するデバイス") + " (F3)";
     public string ClearFilter => Pick("清除筛选", "Clear filter", "絞り込みを解除");
     public string NoMatch => Pick("没有匹配项", "No matches", "一致する項目なし");
     public string NoDisks => Pick("没有磁盘数据", "No disk data", "ディスクデータなし");

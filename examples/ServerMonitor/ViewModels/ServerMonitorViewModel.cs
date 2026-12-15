@@ -95,6 +95,7 @@ public sealed partial class ServerMonitorViewModel : ObservableObject
     [ObservableProperty] private bool _showDisks = true;
     [ObservableProperty] private bool _showNetworks = true;
     [ObservableProperty] private bool _showGpus = true;
+    [ObservableProperty] private bool _canCycleDevices;
     [ObservableProperty] private bool _noDeviceMatch;
     [ObservableProperty] private string _deviceCount = string.Empty;
     [ObservableProperty] private string _deviceCountDescription = string.Empty;
@@ -451,6 +452,7 @@ public sealed partial class ServerMonitorViewModel : ObservableObject
         NoDeviceMatch = _lastSample != null && !unfiltered && matches == 0;
         var total = Disks.Count + Networks.Count + Gpus.Count;
         var showCount = !unfiltered && matches > 0 && _lastSample != null;
+        CanCycleDevices = showCount && matches > 1;
         DeviceCountDescription = showCount ? string.Format(Labels.DeviceCount, matches, total) : string.Empty;
         DeviceCount = showCount ? $"{matches} / {total}" : string.Empty;
     }
