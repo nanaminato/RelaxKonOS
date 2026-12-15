@@ -195,8 +195,11 @@ public static class LauncherInteraction
     /// <summary>Move focus along the taskbar without activating a window.</summary>
     public static void AttachTaskbarNavigation(ItemsControl items, ScrollViewer scroller, bool vertical = false)
     {
-        KeepFocusVisible(items, scroller);
-        new WindowTitleSearch().AttachButtonSearch(items, () => NavigableButtons(items),
+        // The Dock places default shortcuts beside the running groups in the same strip.
+        // Search the whole strip while keeping Home, End and paging scoped to the groups.
+        var strip = scroller.Content as Control ?? items;
+        KeepFocusVisible(strip, scroller);
+        new WindowTitleSearch().AttachButtonSearch(strip, () => NavigableButtons(strip),
             b => AutomationProperties.GetName(b) ?? string.Empty);
         AttachButtonNavigation(items, vertical);
         items.AddHandler(InputElement.KeyDownEvent, (_, e) =>

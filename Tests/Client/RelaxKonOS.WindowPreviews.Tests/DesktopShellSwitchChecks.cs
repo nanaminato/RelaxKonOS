@@ -701,6 +701,27 @@ internal static class DesktopShellSwitchChecks
                     throw new Exception($"Typing a task name must only move focus in {next.Descriptor.Id}.");
                 host.KeyTextInput("no such task");
                 if (!tasks[^1].IsFocused) throw new Exception("Unknown names must preserve taskbar focus.");
+                if (next is MacosLikeDesktopShell or UbuntuLikeDesktopShell)
+                {
+                    var appStrip = tasks[0].FindAncestorOfType<ScrollViewer>()!;
+                    var defaults = appStrip.GetVisualDescendants().OfType<Button>()
+                        .Where(b => b.IsEffectivelyVisible && b.IsEffectivelyEnabled &&
+                            b.CommandParameter is not TaskbarGroupViewModel && b.Focusable).ToArray();
+                    var firstName = Avalonia.Automation.AutomationProperties.GetName(defaults[0])!;
+                    tasks[0].Focus();
+                    host.KeyTextInput(firstName);
+                    SettleTasks();
+                    if (!defaults[0].IsFocused || defaults[0].TranslatePoint(default, appStrip) is not { } point ||
+                        point.X < -1 || point.Y < -1)
+                        throw new Exception($"Typing {firstName} did not reveal the default shortcut on {next.Descriptor.Id}.");
+                    if (!defaults[^1].Focus()) throw new Exception("The last default shortcut cannot receive keyboard focus.");
+                    SettleTasks();
+                    host.KeyTextInput(((TaskbarGroupViewModel)tasks[^1].CommandParameter!).DisplayName);
+                    SettleTasks();
+                    if (!tasks[^1].IsFocused || windows.Windows.SingleOrDefault(window => window.IsActive) != active)
+                        throw new Exception($"Typing from {defaults.Length} shortcuts did not reach the last running group on {next.Descriptor.Id}. Task={Array.FindIndex(tasks, b => b.IsFocused)}, shortcut={Array.FindIndex(defaults, b => b.IsFocused)}, active={windows.ActiveWindow?.Title}.");
+                    Console.WriteLine($"PASS: {next.Descriptor.Id} Dock search crosses both groups without activation.");
+                }
                 tasks[0].Focus();
                 Move(vertical ? Key.Down : Key.Right, vertical ? PhysicalKey.ArrowDown : PhysicalKey.ArrowRight);
                 if (!tasks[1].IsFocused) throw new Exception($"Cannot reach the next task in {next.GetType().Name}.");

@@ -123,7 +123,7 @@ public sealed class WindowTitleSearch
         items.AddHandler(InputElement.GotFocusEvent, (_, _) =>
         {
             if (!_movingToMatch) Reset();
-        }, RoutingStrategies.Tunnel);
+        }, RoutingStrategies.Bubble, handledEventsToo: true);
         items.AddHandler(InputElement.TextInputEvent, FindButton, RoutingStrategies.Tunnel);
         wallpaper?.AddHandler(InputElement.TextInputEvent, FindButton, RoutingStrategies.Tunnel);
 
