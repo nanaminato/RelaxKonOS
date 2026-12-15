@@ -530,6 +530,12 @@ if (args.Contains("--current-nginx-only"))
     finally { Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools(); Directory.Delete(nginxSelectionRoot, true); }
     return;
 }
+if (args.Contains("--nginx-native-only"))
+{
+    NginxNativeChecks.Syntax();
+    Console.WriteLine("Native Nginx syntax checks passed.");
+    return;
+}
 if (args.Contains("--webserver-only"))
 {
     WebServerChecks.VerifyStaticSiteRootValidation();

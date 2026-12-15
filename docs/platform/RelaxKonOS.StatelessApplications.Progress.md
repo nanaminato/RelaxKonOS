@@ -1,5 +1,9 @@
 # 内置应用无状态化实施记录
 
+## P2-02a · 配置词法和块结构
+
+Windows AMD64 Debug，Server.Tests --nginx-native-only 通过。保留原始 UTF-8 字节，名称、参数、分隔符与指令范围可定位。覆盖中文、CRLF、行注释、引号、转义、变量、嵌套和未知指令、畸形输入与取消。单文件最多 16 MiB、131072 个词、64 层块，超限拒绝。该模块仅解析结构，尚未接入线上站点接口，不代替 nginx -t。
+
 ## P2-02a · 集成清理隔离
 
 Windows AMD64 Debug。Server.Tests --webserver-sites-only、--managed-component-cleanup-only、--webserver-only 通过，隔离样本覆盖外部配置、锚点、孤立片段和空 JSON。生产 Linux 未卸载。ReadSiteMetadataAsync 和 WriteSiteMetadataAsync 明确限定旧站点元数据消费者，含 Sites、DirectExecution、WebsiteBootstrap 与 CertificateRenewal。清理不再读取这些记录。当前仅隔离开发，原生发现尚未接入引导、续期或站点写入。Git 实机放行待补，Nginx 生产切换未放行。
