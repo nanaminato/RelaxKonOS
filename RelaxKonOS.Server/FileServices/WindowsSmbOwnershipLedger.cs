@@ -15,6 +15,7 @@ public interface IWindowsSmbOwnershipLedger
 {
     Task<WindowsSmbOwnershipRecord?> GetAsync(string id, CancellationToken ct);
     Task<IReadOnlyDictionary<string, WindowsSmbOwnershipRecord>> ListAsync(CancellationToken ct);
+    Task<bool> TryBeginChangeAsync(WindowsSmbOwnershipRecord expected, CancellationToken ct);
     Task UpsertAsync(WindowsSmbOwnershipRecord record, CancellationToken ct);
     Task RemoveAsync(string id, CancellationToken ct);
     Task<WindowsSmbServerSecurityRecord?> GetServerSecurityAsync(CancellationToken ct);
@@ -49,6 +50,25 @@ public sealed class WindowsSmbOwnershipLedger : IWindowsSmbOwnershipLedger
         while (await rows.ReadAsync(ct)) { var record = new WindowsSmbOwnershipRecord(rows.GetString(0), rows.GetString(1), rows.GetString(2), rows.GetString(3), rows.GetBoolean(4)); result.Add(record.Id, record); }
         return result;
     }
+    public async Task<bool> TryBeginChangeAsync(WindowsSmbOwnershipRecord expected, CancellationToken ct)
+    {
+        if (expected.ReconciliationRequired) return false;
+        if (_memory) return _fallback.TryUpdate(expected.Id, expected with { ReconciliationRequired = true }, expected);
+        await using var connection = await OpenAsync(ct);
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            UPDATE smb_windows_ownership_ledger SET reconciliation_required=1, updated_at=$now
+            WHERE share_id=$id AND share_name=$name AND path_hash=$path AND snapshot_hash=$snapshot
+                AND reconciliation_required=0;
+            """;
+        command.Parameters.AddWithValue("$id", expected.Id);
+        command.Parameters.AddWithValue("$name", expected.Name);
+        command.Parameters.AddWithValue("$path", expected.PathHash);
+        command.Parameters.AddWithValue("$snapshot", expected.SnapshotHash);
+        command.Parameters.AddWithValue("$now", DateTimeOffset.UtcNow.ToString("O"));
+        return await command.ExecuteNonQueryAsync(ct) == 1;
+    }
+
     public async Task UpsertAsync(WindowsSmbOwnershipRecord record, CancellationToken ct)
     {
         if (_memory) { _fallback[record.Id] = record; return; }
@@ -73,5 +93,4 @@ public sealed class WindowsSmbOwnershipLedger : IWindowsSmbOwnershipLedger
     }
     public static string PathHash(string path) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(Path.GetFullPath(path))));
     private async Task<SqliteConnection> OpenAsync(CancellationToken ct) { var connection = new SqliteConnection(_connectionString); await connection.OpenAsync(ct); return connection; }
-    public static string SnapshotHash(string snapshot) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(snapshot)));
 }

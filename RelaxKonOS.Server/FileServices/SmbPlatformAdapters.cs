@@ -16,13 +16,15 @@ public interface ISambaPlatformAdapter
     Task<FileServiceOperationResultDto> SetUserAsync(string username, bool enabled, string? password, Guid id, CancellationToken ct);
 }
 
+public sealed record WindowsShareWrite(FileServiceOperationResultDto Operation, string? Fingerprint);
+
 public interface IWindowsSmbPlatformAdapter
 {
     Task<FileServiceStatusDto> DetectAsync(CancellationToken ct);
     Task<FileServiceOperationResultDto> InstallAsync(Guid id, CancellationToken ct);
     Task<FileServiceOperationResultDto> LifecycleAsync(SmbLifecycleAction action, Guid id, CancellationToken ct);
     Task<SmbWindowsInventory> ObserveSharesAsync(CancellationToken ct);
-    Task<FileServiceOperationResultDto> ApplyShareAsync(FileShareDto share, string? expectedSnapshot, Guid id, CancellationToken ct);
+    Task<WindowsShareWrite> ApplyShareAsync(FileShareDto share, string? expectedSnapshot, Guid id, CancellationToken ct);
     Task<FileServiceOperationResultDto> RemoveShareAsync(string id, string? expectedSnapshot, Guid operationId, CancellationToken ct);
 }
 
@@ -185,9 +187,20 @@ public sealed class WindowsSmbPlatformAdapter(IPrivilegedSmbOperations helper) :
         catch (FormatException) { }
         throw new FileServiceReadException(FileServiceProblemCodes.DetectionFailed);
     }
-    public async Task<FileServiceOperationResultDto> ApplyShareAsync(FileShareDto share, string? expectedSnapshot, Guid id, CancellationToken ct) => LinuxSambaPlatformAdapter.Result(id,
-        await helper.ApplyWindowsShareAsync(new SmbManagedShareRequest(share.Id, share.Name, share.Path, share.Description, share.ReadOnly, share.Enabled, share.GuestAllowed,
-            share.Permissions.Select(p => new SmbSharePermissionRequest(p.Principal, p.Access.ToString())).ToArray()), expectedSnapshot, id, ct));
+    public async Task<WindowsShareWrite> ApplyShareAsync(FileShareDto share, string? expectedSnapshot, Guid id, CancellationToken ct)
+    {
+        var result = await helper.ApplyWindowsShareAsync(new SmbManagedShareRequest(share.Id, share.Name, share.Path, share.Description, share.ReadOnly, share.Enabled, share.GuestAllowed,
+            share.Permissions.Select(p => new SmbSharePermissionRequest(p.Principal, p.Access.ToString())).ToArray()), expectedSnapshot, id, ct);
+        if (!result.Success) return new(LinuxSambaPlatformAdapter.Result(id, result), null);
+        try
+        {
+            var receipt = LinuxSambaPlatformAdapter.Decode<SmbWindowsWriteReceipt>(result);
+            if (receipt?.Fingerprint is { Length: 64 } digest && digest.All(Uri.IsHexDigit))
+                return new(new(id, true), digest);
+        }
+        catch (FormatException) { }
+        return new(new(id, false, FileServiceProblemCodes.ReconciliationRequired), null);
+    }
     public async Task<FileServiceOperationResultDto> RemoveShareAsync(string id, string? expectedSnapshot, Guid operationId, CancellationToken ct) => LinuxSambaPlatformAdapter.Result(operationId,
         await helper.RemoveWindowsShareAsync(id, expectedSnapshot, operationId, ct));
 }

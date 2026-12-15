@@ -35,7 +35,7 @@ Windows 仅在新建共享时设置名称和路径。编辑时这两个字段与
 
 Linux 每次变更先验证单项意图与受管列表修订，再用临时主配置和私有候选执行 testparm。只有复核成功才替换专属文件，随后检查服务和 TCP 445。失败时先核对本次写后状态，再尝试恢复专属文件。主配置不随共享变更写入。
 
-Windows 每次写入：读取 NetShare 实际对象/security descriptor → 验证 ledger/snapshot 与 SID → 通过受限 `NetShare*` API apply → readback/LanmanServer/TCP 445 health check。失败时恢复 API snapshot；若无法恢复，标记 reconciliation-required。不要手工编辑 ledger 来“接管”外部 share。
+Windows 每次写入：读取 NetShare 实际对象/security descriptor → 验证 ledger/snapshot 与 SID → 通过受限 `NetShare*` API apply → readback/LanmanServer/TCP 445 health check。已有共享在变更前按原指纹条件写入待核对标记。更新与创建要求 Helper 写后指纹和 Server 独立回读一致。更新健康检查失败时仅在写后指纹仍匹配时使用原始描述符尝试还原。删除后核验失败不会自动重建。已有记录未完成核验时保留待核对标记。不要手工编辑 ledger 来“接管”外部 share。
 
 一旦 typed Helper 请求提交，HTTP 取消不会中断事务；它受 Helper 固定超时限制。管理者应刷新状态和审计，而不是假设客户端关闭意味着操作撤销。
 

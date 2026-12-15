@@ -324,7 +324,25 @@ public sealed record SmbWindowsServerSecuritySnapshot(string SnapshotHash, bool 
 
 public enum SmbDaclState { Unreadable, Absent, Empty, Present }
 public sealed record SmbWindowsItem(FileServices.FileShareDto Share, SmbDaclState Dacl,
-    string? DescriptorHash, bool HasDeny, bool HasInherited);
+    string? DescriptorHash, bool HasDeny, bool HasInherited, [property: JsonRequired] uint MaxUses,
+    [property: JsonRequired] uint NativePermissions)
+{
+    // Includes the whole self-relative descriptor via its digest, not an allow-only projection.
+    // CurrentUses varies with clients connecting and is deliberately excluded.
+    public string? Fingerprint()
+    {
+        if (Dacl == SmbDaclState.Unreadable || !Enum.IsDefined(Dacl) ||
+            DescriptorHash is not { Length: 64 } || !DescriptorHash.All(Uri.IsHexDigit)) return null;
+        var bytes = System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(new object?[]
+        {
+            "windows-smb-502", Share.Name, Share.Path, Share.Description, Share.ReadOnly, Share.Enabled,
+            Share.GuestAllowed, MaxUses, NativePermissions, Dacl, DescriptorHash, HasDeny, HasInherited
+        });
+        return Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes));
+    }
+}
+
+public sealed record SmbWindowsWriteReceipt(string Fingerprint);
 public sealed record SmbWindowsInventory([property: JsonRequired] bool Complete,
     [property: JsonRequired] IReadOnlyList<SmbWindowsItem> Items);
 

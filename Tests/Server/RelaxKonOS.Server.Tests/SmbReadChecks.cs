@@ -26,7 +26,7 @@ internal static class SmbReadChecks
         TestAssert.Assert((await linux.ReadManagedSharesAsync(CancellationToken.None)).Count == 0, "Explicit valid empty list should be accepted.");
         await Refuses(() => windows.ObserveSharesAsync(default));
         var row = new FileShareDto("Team", "Team", @"D:\Team", null, false, true, false, [], false);
-        var partial = new SmbWindowsInventory(false, [new(row, SmbDaclState.Unreadable, null, false, false)]);
+        var partial = new SmbWindowsInventory(false, [new(row, SmbDaclState.Unreadable, null, false, false, uint.MaxValue, 0)]);
         transport.Result = new(true, OutputBase64: Convert.ToBase64String(JsonSerializer.SerializeToUtf8Bytes(partial)));
         var observed = await windows.ObserveSharesAsync(default);
         TestAssert.Assert(!observed.Complete && observed.Items.Single().Share.Name == "Team" &&

@@ -1,5 +1,9 @@
 # 内置应用无状态化实施记录
 
+## P2-03a · Windows 原生指纹与写后复核
+
+Windows AMD64 Debug，Helper、Server.Tests 构建及 --host-storage-only、--smb-samples-only、--file-services-only、--managed-component-cleanup-only 通过。指纹纳入完整描述符摘要、备注及原生属性。更新和删除前按旧指纹条件登记待核对，SQLite 重开后仍阻断。写后 Helper 指纹须与独立回读匹配，模拟并发备注变化、描述符变化和不可读均未认领。更新补偿保留原始描述符，删除失败不按名称重建。旧简化指纹不会自动升级，Server 与 Helper 同步更新。未对真实共享写入。仍需身份连续性、独立评审、局部备注发布和真实 Windows Server 故障验证。
+
 ## P2-03a · Windows 共享更新固定名称和路径
 
 Windows AMD64 Debug，Helper、Server.Tests 和 FileServices.Tests 构建通过。--smb-samples-only、--file-services-only、--managed-component-cleanup-only 及完整 FileServices.Tests 通过。桌面锁定已有 Windows 共享名称与路径，拒绝手工改动草稿后提权。Server 拒绝更名和改目录，Helper 移除更新时删除重建的分支，携带旧快照而目标消失时返回冲突。未执行真实共享写入，描述符无损局部更新、身份连续性与原生复核仍待完成。

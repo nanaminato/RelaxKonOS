@@ -2,8 +2,7 @@ using System.Net.NetworkInformation;
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 using System.Security.Principal;
-using System.Security.Cryptography;
-using System.Text;
+using System.Security.AccessControl;
 using System.ServiceProcess;
 using System.Text.Json;
 using RelaxKonOS.Protocol.FileServices;
@@ -103,7 +102,7 @@ internal static class WindowsSmbNativeOperations
                 Marshal.Copy(info.SecurityDescriptor, bytes, 0, length);
             }
         }
-        return new(info.Name, info.Path, info.Type, info.Remark, bytes);
+        return new(info.Name, info.Path, info.Type, info.Remark, bytes, info.MaxUses, info.Permissions);
     }
     private static PrivilegedOperationResult ApplyShare(SmbManagedShareRequest? request, string? expectedSnapshot)
     {
@@ -112,7 +111,7 @@ internal static class WindowsSmbNativeOperations
         {
             var existing = GetShare(request.Name);
             if (existing is null ? expectedSnapshot is not null :
-                string.IsNullOrEmpty(expectedSnapshot) || !SnapshotMatches(existing, expectedSnapshot) ||
+                string.IsNullOrEmpty(expectedSnapshot) || Fingerprint(existing) != expectedSnapshot ||
                 existing.Name != request.Name || existing.Path != request.Path)
                 return Fail(PrivilegedProblemCode.Conflict, "Windows SMB share changed externally");
             var descriptor = WindowsSmbShareSecurity.CreateDescriptor(request.Permissions, request.ReadOnly, request.GuestAllowed);
@@ -120,7 +119,11 @@ internal static class WindowsSmbNativeOperations
             try
             {
                 Marshal.Copy(descriptor, 0, descriptorMemory, descriptor.Length);
-                var info = new ShareInfo502(request.Name, 0, request.Description, request.Path, null, 0, descriptorMemory);
+                var info = new ShareInfo502(request.Name, 0, request.Description, request.Path, null, 0, descriptorMemory)
+                {
+                    MaxUses = existing?.MaxUses ?? uint.MaxValue,
+                    Permissions = existing?.NativePermissions ?? 0
+                };
                 uint parameterError;
                 int status;
                 if (existing is null) status = NetShareAdd(null, 502, ref info, out parameterError);
@@ -129,12 +132,18 @@ internal static class WindowsSmbNativeOperations
             }
             finally { Marshal.FreeHGlobal(descriptorMemory); }
             var applied = GetShare(request.Name);
-            if (applied is null || !string.Equals(applied.Path, request.Path, StringComparison.OrdinalIgnoreCase) || !IsLanmanServerRunning() || !IsTcpPortListening())
+            if (applied is null || applied.Name != request.Name || applied.Path != request.Path ||
+                (applied.Remark ?? "") != (request.Description ?? "") ||
+                applied.MaxUses != (existing?.MaxUses ?? uint.MaxValue) ||
+                applied.NativePermissions != (existing?.NativePermissions ?? 0) ||
+                !SameDacl(descriptor, applied.Descriptor!) || Fingerprint(applied) is not { } digest)
+                return Fail(PrivilegedProblemCode.Conflict, "Windows SMB share readback mismatch");
+            if (!IsLanmanServerRunning() || !IsTcpPortListening())
             {
-                if (!RestoreShare(existing, request.Name)) return Fail(PrivilegedProblemCode.InternalError, "Windows SMB share rollback failed");
+                if (!RestoreShare(existing, request.Name, digest)) return Fail(PrivilegedProblemCode.InternalError, "Windows SMB share rollback failed");
                 return Fail(PrivilegedProblemCode.InternalError, "Windows SMB share health check failed");
             }
-            return new PrivilegedOperationResult(true);
+            return Output(new SmbWindowsWriteReceipt(digest));
         }
         catch (Exception exception) when (exception is ArgumentException or UnauthorizedAccessException) { return Fail(PrivilegedProblemCode.InvalidRequest, "invalid Windows SMB share request"); }
     }
@@ -142,58 +151,72 @@ internal static class WindowsSmbNativeOperations
     {
         if (string.IsNullOrWhiteSpace(name) || IsDefaultShare(name)) return Fail(PrivilegedProblemCode.InvalidRequest, "invalid Windows SMB share name");
         var existing = GetShare(name); if (existing is null) return Fail(PrivilegedProblemCode.NotFound, "Windows SMB share not found");
-        if (string.IsNullOrWhiteSpace(expectedSnapshot) || !SnapshotMatches(existing, expectedSnapshot)) return Fail(PrivilegedProblemCode.Conflict, "Windows SMB share changed externally");
+        if (string.IsNullOrWhiteSpace(expectedSnapshot) || Fingerprint(existing) != expectedSnapshot) return Fail(PrivilegedProblemCode.Conflict, "Windows SMB share changed externally");
         var status = NetShareDel(null, name, 0);
         if (status != 0) return Fail(status == ErrorAccessDenied ? PrivilegedProblemCode.AccessDenied : PrivilegedProblemCode.InternalError, "Windows SMB share removal failed");
-        if (!IsLanmanServerRunning() || !IsTcpPortListening())
-        {
-            if (!RestoreDeletedShare(existing)) return Fail(PrivilegedProblemCode.InternalError, "Windows SMB share removal rollback failed");
-            return Fail(PrivilegedProblemCode.InternalError, "Windows SMB share removal health check failed");
-        }
+        // A missing name does not prove continuity. Never recreate a deleted share on health failure.
+        if (GetShare(name) is not null || !IsLanmanServerRunning() || !IsTcpPortListening())
+            return Fail(PrivilegedProblemCode.Conflict, "Windows SMB share removal requires reconciliation");
         return new PrivilegedOperationResult(true);
     }
-    private static bool RestoreShare(FileShareDto? snapshot, string name)
+    private static bool SameDacl(byte[] expected, byte[] actual)
     {
-        if (snapshot is null) return NetShareDel(null, name, 0) is 0 or ErrorNotFound;
+        static byte[]? Encode(byte[] bytes)
+        {
+            var acl = new RawSecurityDescriptor(bytes, 0).DiscretionaryAcl;
+            if (acl is null) return null;
+            var result = new byte[acl.BinaryLength];
+            acl.GetBinaryForm(result, 0);
+            return result;
+        }
+        return Encode(expected) is { } wanted && Encode(actual) is { } found && wanted.SequenceEqual(found);
+    }
+
+    private static bool RestoreShare(WindowsShareRow? snapshot, string name, string written)
+    {
         try
         {
-            var request = new SmbManagedShareRequest(snapshot.Id, snapshot.Name, snapshot.Path, snapshot.Description, snapshot.ReadOnly, snapshot.Enabled, snapshot.GuestAllowed,
-                snapshot.Permissions.Select(x => new SmbSharePermissionRequest(x.Principal, x.Access.ToString())).ToArray());
-            var descriptor = WindowsSmbShareSecurity.CreateDescriptor(request.Permissions, request.ReadOnly, request.GuestAllowed); var memory = Marshal.AllocHGlobal(descriptor.Length);
-            try { Marshal.Copy(descriptor, 0, memory, descriptor.Length); var info = new ShareInfo502(request.Name, 0, request.Description, request.Path, null, 0, memory); uint error; return NetShareSetInfo(null, request.Name, 502, ref info, out error) == 0; }
+            var current = GetShare(name);
+            if (current is null || Fingerprint(current) != written)
+                return false;
+            if (snapshot is null) return NetShareDel(null, name, 0) == 0 && GetShare(name) is null;
+            if (snapshot.Descriptor is not { } descriptor || Fingerprint(snapshot) is not { } original) return false;
+            var memory = Marshal.AllocHGlobal(descriptor.Length);
+            try
+            {
+                Marshal.Copy(descriptor, 0, memory, descriptor.Length);
+                var info = new ShareInfo502(name, 0, snapshot.Remark, snapshot.Path!, null, 0, memory)
+                {
+                    MaxUses = snapshot.MaxUses,
+                    Permissions = snapshot.NativePermissions
+                };
+                var status = NetShareSetInfo(null, name, 502, ref info, out _);
+                return status == 0 && GetShare(name) is { } restored && Fingerprint(restored) == original;
+            }
             finally { Marshal.FreeHGlobal(memory); }
         }
         catch { return false; }
     }
-    private static bool RestoreDeletedShare(FileShareDto snapshot)
-    {
-        try
-        {
-            var descriptor = WindowsSmbShareSecurity.CreateDescriptor(snapshot.Permissions.Select(x => new SmbSharePermissionRequest(x.Principal, x.Access.ToString())).ToArray(), snapshot.ReadOnly, snapshot.GuestAllowed); var memory = Marshal.AllocHGlobal(descriptor.Length);
-            try { Marshal.Copy(descriptor, 0, memory, descriptor.Length); var info = new ShareInfo502(snapshot.Name, 0, snapshot.Description, snapshot.Path, null, 0, memory); uint error; return NetShareAdd(null, 502, ref info, out error) == 0; }
-            finally { Marshal.FreeHGlobal(memory); }
-        }
-        catch { return false; }
-    }
-    private static FileShareDto? GetShare(string name)
+
+    private static WindowsShareRow? GetShare(string name)
     {
         var status = NetShareGetInfo(null, name, 502, out var value);
-        if (status == ErrorNotFound) return null;
-        if (status != 0) throw new System.ComponentModel.Win32Exception((int)status);
-        try { return ToDto(Marshal.PtrToStructure<ShareInfo502>(value)); }
-        finally { NetApiBufferFree(value); }
+        try
+        {
+            if (status == ErrorNotFound) return null;
+            if (status != 0) throw new System.ComponentModel.Win32Exception(status);
+            var info = Marshal.PtrToStructure<ShareInfo502>(value);
+            if (info.Type != 0 || IsDefaultShare(info.Name) || info.Name != name || string.IsNullOrWhiteSpace(info.Path))
+                throw new ArgumentException("Unsupported Windows share.");
+            var row = CopyRow(info);
+            if (Fingerprint(row) is null) throw new ArgumentException("Unreadable Windows share descriptor.");
+            return row;
+        }
+        finally { if (value != IntPtr.Zero) NetApiBufferFree(value); }
     }
-    private static FileShareDto ToDto(ShareInfo502 info)
-    {
-        if (info.Type != 0 || IsDefaultShare(info.Name) || string.IsNullOrWhiteSpace(info.Path))
-            throw new ArgumentException("Unsupported Windows share.");
-        var item = WindowsSmbInventory.Describe(CopyRow(info));
-        if (item.Dacl == SmbDaclState.Unreadable) throw new ArgumentException("Unreadable Windows share descriptor.");
-        return item.Share;
-    }
-    private static bool SnapshotMatches(FileShareDto actual, string expected) => string.Equals(SnapshotHash(Snapshot(actual)), expected, StringComparison.Ordinal);
-    private static string Snapshot(FileShareDto share) => $"{share.Name}\n{share.Path}\n{share.ReadOnly}\n{share.Enabled}\n{share.GuestAllowed}\n{string.Join(',', share.Permissions.OrderBy(permission => permission.Principal, StringComparer.Ordinal).ThenBy(permission => permission.Access).Select(permission => permission.Principal + ':' + permission.Access))}";
-    private static string SnapshotHash(string value) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(value)));
+
+    private static string? Fingerprint(WindowsShareRow row) => WindowsSmbInventory.Describe(row).Fingerprint();
+
     private static bool IsValid(SmbManagedShareRequest share)
     {
         if (share.Id != share.Name || share.Name.Length is < 1 or > 80 || share.Name.Any(c => char.IsControl(c) || c is '\\' or '/' or '[' or ']' or '=')) return false;

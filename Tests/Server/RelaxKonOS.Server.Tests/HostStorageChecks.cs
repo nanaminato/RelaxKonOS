@@ -20,6 +20,21 @@ internal static async Task VerifyHostGlobalMigrationAsync(string root)
 {
     var databasePath = Path.Combine(root, "host-global.db");
     await HostGlobalMigrationRunner.MigrateAsync($"Data Source={databasePath}", CancellationToken.None);
+    var smbConfiguration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+    {
+        ["Storage:Provider"] = "sqlite",
+        ["Storage:DatabasePath"] = databasePath
+    }).Build();
+    var smb = new RelaxKonOS.Server.FileServices.WindowsSmbOwnershipLedger(smbConfiguration, new TestHostEnvironment(root));
+    var share = new RelaxKonOS.Server.FileServices.WindowsSmbOwnershipRecord("fixture", "fixture", "path", "snapshot", false);
+    await smb.UpsertAsync(share, default);
+    TestAssert.Assert(!await smb.TryBeginChangeAsync(share with { SnapshotHash = "stale" }, default) &&
+        await smb.TryBeginChangeAsync(share, default), "SMB change did not compare the current snapshot.");
+    var reopenedSmb = new RelaxKonOS.Server.FileServices.WindowsSmbOwnershipLedger(smbConfiguration, new TestHostEnvironment(root));
+    TestAssert.Assert(!await reopenedSmb.TryBeginChangeAsync(share, default) &&
+        await reopenedSmb.GetAsync(share.Id, default) == (share with { ReconciliationRequired = true }),
+        "SMB change lost its pending state when reopening HostGlobal.");
+    await reopenedSmb.RemoveAsync(share.Id, default);
     await using var connection = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={databasePath}");
     await connection.OpenAsync();
     await using var command = connection.CreateCommand();

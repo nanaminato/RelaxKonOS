@@ -57,68 +57,86 @@ public sealed class WindowsSmbFileServiceProvider(IWindowsSmbPlatformAdapter pla
         ? platform.InstallAsync(id, ct)
         : Task.FromResult(new FileServiceOperationResultDto(id, false, FileServiceProblemCodes.WindowsServerRequired));
     public Task<FileServiceOperationResultDto> LifecycleAsync(SmbLifecycleAction action, Guid id, CancellationToken ct) => platform.LifecycleAsync(action, id, ct);
-    private async Task<IReadOnlyList<FileShareDto>> ReadCompleteSharesAsync(CancellationToken ct)
+    private async Task<IReadOnlyList<SmbWindowsItem>> ReadCompleteSharesAsync(CancellationToken ct)
     {
         var inventory = await platform.ObserveSharesAsync(ct);
         if (!inventory.Complete) throw new FileServiceReadException(FileServiceProblemCodes.DetectionFailed);
-        return inventory.Items.Select(item => item.Share).ToArray();
+        return inventory.Items;
     }
 
     public async Task<IReadOnlyList<FileShareDto>> ListSharesAsync(CancellationToken ct)
     {
         var shares = await ReadCompleteSharesAsync(ct);
         var owned = await ledger.ListAsync(ct);
-        return shares.Select(share => owned.TryGetValue(share.Id, out var snapshot)
-            ? share with { Managed = true, Drifted = !string.Equals(snapshot.PathHash, WindowsSmbOwnershipLedger.PathHash(share.Path), StringComparison.Ordinal)
-                || !string.Equals(snapshot.SnapshotHash, SnapshotHash(share), StringComparison.Ordinal) }
-            : share with { Managed = false }).ToArray();
+        return shares.Select(item => owned.TryGetValue(item.Share.Id, out var snapshot)
+            ? item.Share with { Managed = true, Drifted = !Matches(snapshot, item) }
+            : item.Share with { Managed = false }).ToArray();
     }
+
+    private static bool Matches(WindowsSmbOwnershipRecord record, SmbWindowsItem item) =>
+        !record.ReconciliationRequired && record.Id == item.Share.Id && record.Name == item.Share.Name &&
+        record.PathHash == WindowsSmbOwnershipLedger.PathHash(item.Share.Path) &&
+        item.Fingerprint() is { } digest && record.SnapshotHash == digest;
+
+    private async Task<FileServiceOperationResultDto> WriteAsync(FileShareDto target, string? expected,
+        Guid operationId, CancellationToken ct)
+    {
+        var result = await platform.ApplyShareAsync(target, expected, operationId, ct);
+        if (!result.Operation.Succeeded) return result.Operation;
+        var readback = (await ReadCompleteSharesAsync(ct)).SingleOrDefault(x => x.Share.Id == target.Id);
+        if (readback?.Fingerprint() is not { } digest || digest != result.Fingerprint ||
+            readback.Share.Path != target.Path || readback.Share.Name != target.Name)
+            return new(operationId, false, FileServiceProblemCodes.ReconciliationRequired);
+        await ledger.UpsertAsync(new(target.Id, target.Name, WindowsSmbOwnershipLedger.PathHash(target.Path),
+            digest, false), ct);
+        return result.Operation;
+    }
+
     public async Task<FileServiceOperationResultDto> CreateShareAsync(UpsertFileShareRequest request, Guid id, CancellationToken ct)
     {
         if (SmbValidators.ValidateShare(request, windows: true) is { } invalid) return new FileServiceOperationResultDto(id, false, invalid);
         var actual = await ReadCompleteSharesAsync(ct);
-        if (actual.Any(s => string.Equals(s.Name, request.Name, StringComparison.OrdinalIgnoreCase))) return new FileServiceOperationResultDto(id, false, FileServiceProblemCodes.ShareConflict);
+        if (actual.Any(s => string.Equals(s.Share.Name, request.Name, StringComparison.OrdinalIgnoreCase))) return new FileServiceOperationResultDto(id, false, FileServiceProblemCodes.ShareConflict);
         // Windows NetShare APIs use the share name as their immutable system resource key.
         // The ledger may never synthesize a second identifier that cannot be re-read from API state.
         var share = ToDto(request.Name, request);
-        var applied = await platform.ApplyShareAsync(share, null, id, ct);
-        if (applied.Succeeded && (await ReadCompleteSharesAsync(ct)).FirstOrDefault(item => item.Id == share.Id) is { } createdShare)
-            await ledger.UpsertAsync(new WindowsSmbOwnershipRecord(createdShare.Id, createdShare.Name, WindowsSmbOwnershipLedger.PathHash(createdShare.Path), SnapshotHash(createdShare), false), ct);
-        return applied;
+        if ((await ledger.ListAsync(ct)).Values.Any(x => string.Equals(x.Name, share.Name, StringComparison.OrdinalIgnoreCase)))
+            return new(id, false, FileServiceProblemCodes.ReconciliationRequired);
+        return await WriteAsync(share, null, id, ct);
     }
     public async Task<FileServiceOperationResultDto> UpdateShareAsync(string id, UpsertFileShareRequest request, Guid operationId, CancellationToken ct)
     {
         if (SmbValidators.ValidateShare(request, windows: true) is { } invalid) return new FileServiceOperationResultDto(operationId, false, invalid);
         var record = await ledger.GetAsync(id, ct);
-        var actual = (await ReadCompleteSharesAsync(ct)).FirstOrDefault(s => s.Id == id);
-        if (record is null || actual is null || !string.Equals(record.PathHash, WindowsSmbOwnershipLedger.PathHash(actual.Path), StringComparison.Ordinal)
-            || !string.Equals(record.SnapshotHash, SnapshotHash(actual), StringComparison.Ordinal))
-            return new FileServiceOperationResultDto(operationId, false, FileServiceProblemCodes.ReconciliationRequired);
-        if (request.Name != actual.Name || request.Path != actual.Path)
-            return new FileServiceOperationResultDto(operationId, false, FileServiceProblemCodes.ConfigurationInvalid);
+        var actual = (await ReadCompleteSharesAsync(ct)).SingleOrDefault(s => s.Share.Id == id);
+        if (record is null || actual is null || !Matches(record, actual))
+            return new(operationId, false, FileServiceProblemCodes.ReconciliationRequired);
+        if (request.Name != actual.Share.Name || request.Path != actual.Share.Path)
+            return new(operationId, false, FileServiceProblemCodes.ConfigurationInvalid);
         var replacement = ToDto(id, request);
-        var applied = await platform.ApplyShareAsync(replacement, record.SnapshotHash, operationId, ct);
-        if (applied.Succeeded && (await ReadCompleteSharesAsync(ct)).FirstOrDefault(item => item.Id == replacement.Id) is { } updatedShare)
-            await ledger.UpsertAsync(new WindowsSmbOwnershipRecord(updatedShare.Id, updatedShare.Name, WindowsSmbOwnershipLedger.PathHash(updatedShare.Path), SnapshotHash(updatedShare), false), ct);
-        return applied;
+        if (!await ledger.TryBeginChangeAsync(record, ct))
+            return new(operationId, false, FileServiceProblemCodes.ReconciliationRequired);
+        return await WriteAsync(replacement, record.SnapshotHash, operationId, ct);
     }
     public async Task<FileServiceOperationResultDto> DeleteShareAsync(string id, Guid operationId, CancellationToken ct)
     {
         var record = await ledger.GetAsync(id, ct);
-        if (record is null) return new FileServiceOperationResultDto(operationId, false, FileServiceProblemCodes.ConfigurationUnmanaged);
-        var actual = (await ReadCompleteSharesAsync(ct)).FirstOrDefault(s => s.Id == id);
-        if (actual is null || !string.Equals(record.PathHash, WindowsSmbOwnershipLedger.PathHash(actual.Path), StringComparison.Ordinal)
-            || !string.Equals(record.SnapshotHash, SnapshotHash(actual), StringComparison.Ordinal)) return new FileServiceOperationResultDto(operationId, false, FileServiceProblemCodes.ReconciliationRequired);
+        if (record is null) return new(operationId, false, FileServiceProblemCodes.ConfigurationUnmanaged);
+        var actual = (await ReadCompleteSharesAsync(ct)).SingleOrDefault(s => s.Share.Id == id);
+        if (actual is null || !Matches(record, actual) || !await ledger.TryBeginChangeAsync(record, ct))
+            return new(operationId, false, FileServiceProblemCodes.ReconciliationRequired);
         var deleted = await platform.RemoveShareAsync(id, record.SnapshotHash, operationId, ct);
-        if (deleted.Succeeded) await ledger.RemoveAsync(id, ct);
+        if (deleted.Succeeded)
+        {
+            if ((await ReadCompleteSharesAsync(ct)).Any(x => string.Equals(x.Share.Name, id, StringComparison.OrdinalIgnoreCase)))
+                return new(operationId, false, FileServiceProblemCodes.ReconciliationRequired);
+            await ledger.RemoveAsync(id, ct);
+        }
         return deleted;
     }
     public Task<IReadOnlyList<FileServiceUserDto>> ListUsersAsync(CancellationToken ct) => Task.FromResult<IReadOnlyList<FileServiceUserDto>>([]);
     public Task<FileServiceOperationResultDto> SetUserEnabledAsync(string username, bool enabled, Guid id, CancellationToken ct) => Task.FromResult(new FileServiceOperationResultDto(id, false, FileServiceProblemCodes.WindowsApiUnavailable));
     public Task<FileServiceOperationResultDto> SetUserPasswordAsync(string username, string password, Guid id, CancellationToken ct) => Task.FromResult(new FileServiceOperationResultDto(id, false, FileServiceProblemCodes.WindowsApiUnavailable));
     private static FileShareDto ToDto(string id, UpsertFileShareRequest request) => new(id, request.Name, Path.GetFullPath(request.Path), request.Description, request.ReadOnly, request.Enabled, request.GuestAllowed, request.Permissions, true);
-    // Only the digest is ever persisted or sent to the Helper: the Helper re-reads the live share,
-    // hashes it with the same field order, and compares digests.
-    private static string SnapshotHash(FileShareDto share) => WindowsSmbOwnershipLedger.SnapshotHash(Snapshot(share));
-    private static string Snapshot(FileShareDto share) => $"{share.Name}\n{share.Path}\n{share.ReadOnly}\n{share.Enabled}\n{share.GuestAllowed}\n{string.Join(',', share.Permissions.OrderBy(permission => permission.Principal, StringComparer.Ordinal).ThenBy(permission => permission.Access).Select(permission => permission.Principal + ':' + permission.Access))}";
+
 }
