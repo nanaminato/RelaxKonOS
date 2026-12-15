@@ -4,7 +4,12 @@
              HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False">
   <Grid>
     <Image x:Name="Artwork" MaxWidth="52" MaxHeight="52" Stretch="Uniform" />
-    <TextBlock x:Name="Symbol" FontSize="38" Foreground="{DynamicResource TextSecondaryBrush}" />
+    <Border x:Name="SymbolSurface" Width="40" Height="40" CornerRadius="9" Padding="5"
+            Background="{DynamicResource AccentBrush}" HorizontalAlignment="Center" VerticalAlignment="Center">
+        <Viewbox Stretch="Uniform" StretchDirection="DownOnly">
+            <TextBlock x:Name="Symbol" FontSize="22" FontWeight="SemiBold" Foreground="{DynamicResource TextOnAccentBrush}" />
+        </Viewbox>
+    </Border>
     <Grid Classes="overview-window-icon" Width="48" Height="38"
           x:Name="DefaultIcon">
         <Border BorderBrush="{DynamicResource TextSecondaryBrush}" BorderThickness="2"

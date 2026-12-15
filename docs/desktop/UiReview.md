@@ -506,6 +506,10 @@ Windows 11 示例桌面同进程补验（2026-12-13）：`--native-video` 在 80
 
 ## 实施与验证记录
 
+### 窗口预览的应用符号
+
+Release --overview-keyboard-only 在 Avalonia 测试宿主中验证 Windows 任务栏长符号在 40 DIP 内缩放，应用图片、符号、通用窗口图形与缩略图按可用性切换。Windows 网格、macOS 横排及 GNOME 概览各覆盖常规和缩放布局，检查符号位于标题上方，点击中心命中窗口打开按钮。
+
 ### 桌面快捷方式与依赖角标
 
 Release --readiness-only 在三个内置桌面、中英日和明暗主题下关闭启动器后检查 48 DIP 符号与左下角 16 DIP 矢量箭头。--windows11-only 验证依赖状态切换、角标位置、箭头不拦截点击、普通文件无快捷方式标记，以及壁纸文字色与符号主题色独立变化。--shell-package-startup 验证本地 1.8.7 示例包加载和四种桌面切换，保留两个窗口及草稿。以上均为 Avalonia 测试宿主结果。

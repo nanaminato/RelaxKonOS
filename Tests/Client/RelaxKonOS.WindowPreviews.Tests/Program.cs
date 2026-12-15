@@ -649,6 +649,18 @@ static void CheckTaskbarFallback()
         Pump(50);
         Check(!mark.IsEffectivelyVisible && icon.GetVisualDescendants().OfType<TextBlock>()
             .Any(label => label.IsEffectivelyVisible && label.Text == "N"), "Taskbar preview follows glyph updates.");
+        var symbolSurface = icon.FindControl<Border>("SymbolSurface")!;
+        var symbolText = icon.FindControl<TextBlock>("Symbol")!;
+        item.IconGlyph = "Long application symbol";
+        Pump(50);
+        var startPoint = symbolText.TranslatePoint(default, symbolSurface);
+        var endPoint = symbolText.TranslatePoint(new Point(symbolText.Bounds.Width, symbolText.Bounds.Height), symbolSurface);
+        Check(symbolSurface.IsEffectivelyVisible && symbolSurface.Bounds.Size == new Size(40, 40) &&
+            Equals(symbolSurface.Background, symbolSurface.FindResource("AccentBrush")) &&
+            Equals(symbolText.Foreground, symbolText.FindResource("TextOnAccentBrush")) &&
+            startPoint is { X: >= 4, Y: >= 4 } && endPoint is { X: <= 36, Y: <= 36 } &&
+            endPoint.Value.X > startPoint.Value.X && endPoint.Value.Y > startPoint.Value.Y,
+            "Long taskbar symbols fit inside the themed icon without changing the preview slot.");
         using var artwork = new RenderTargetBitmap(new PixelSize(96, 96));
         item.IconImage = artwork;
         Pump(50);
@@ -658,6 +670,9 @@ static void CheckTaskbarFallback()
             !icon.GetVisualDescendants().OfType<TextBlock>().Any(label => label.IsEffectivelyVisible),
             "Taskbar artwork fits its slot and takes precedence over the glyph.");
         item.IconImage = null;
+        Pump(50);
+        Check(symbolSurface.IsEffectivelyVisible && !picture.IsEffectivelyVisible && !mark.IsEffectivelyVisible,
+            "Removing preview artwork restores the current symbol.");
         item.IconGlyph = null;
         item.View.Content = new Border { Background = Brushes.Crimson };
         Pump(50);
@@ -877,8 +892,15 @@ static void CheckOverviewKeyboard(string recipe, bool scaled = false)
                 <= title.TranslatePoint(default, card)!.Value.Y, "An iconless window has a visible fallback above the title.");
         projection.Item = noIcon with { IconGlyph = "A" };
         Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
-        Check(!fallback.IsEffectivelyVisible && card.GetVisualDescendants().OfType<TextBlock>()
-            .Any(label => label.IsEffectivelyVisible && label.Text == "A"), "A supplied glyph replaces the fallback.");
+        var previewSymbol = card.GetVisualDescendants().OfType<Border>().Single(b => b.Name == "SymbolSurface");
+        Check(!fallback.IsEffectivelyVisible && previewSymbol.IsEffectivelyVisible &&
+            previewSymbol.Bounds.Size == new Size(40, 40) &&
+            previewSymbol.TranslatePoint(new Point(0, previewSymbol.Bounds.Height), card)!.Value.Y <= title.TranslatePoint(default, card)!.Value.Y &&
+            previewSymbol.GetVisualDescendants().OfType<TextBlock>().Any(label => label.IsEffectivelyVisible && label.Text == "A"),
+            "A supplied symbol stays above the window title.");
+        var symbolHit = window.GetVisualAt(previewSymbol.TranslatePoint(new Point(20, 20), window)!.Value);
+        Check(symbolHit == openCard || symbolHit?.GetVisualAncestors().Contains(openCard) == true,
+            "The themed preview symbol leaves the open action clickable.");
         projection.Item = noIcon;
         preview.Refresh(force: true);
         Dispatcher.UIThread.RunJobs(); window.UpdateLayout();

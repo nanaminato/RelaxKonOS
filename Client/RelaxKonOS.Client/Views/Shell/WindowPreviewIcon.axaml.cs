@@ -32,7 +32,7 @@ public partial class WindowPreviewIcon : UserControl
         Artwork.Source = IconImage;
         Artwork.IsVisible = IconImage != null;
         Symbol.Text = IconGlyph;
-        Symbol.IsVisible = !Artwork.IsVisible && !string.IsNullOrWhiteSpace(IconGlyph);
-        DefaultIcon.IsVisible = !Artwork.IsVisible && !Symbol.IsVisible;
+        SymbolSurface.IsVisible = !Artwork.IsVisible && !string.IsNullOrWhiteSpace(IconGlyph);
+        DefaultIcon.IsVisible = !Artwork.IsVisible && !SymbolSurface.IsVisible;
     }
 }
