@@ -1,3 +1,5 @@
+using RelaxKonOS.Server.FileServices;
+
 namespace RelaxKonOS.PrivilegedHelper;
 
 /// <summary>Ordinary share edits never insert, repair or move global configuration.</summary>
@@ -28,12 +30,50 @@ internal static class SambaMainConfiguration
         return true;
     }
 
-    internal static string ValidationView(string main, string include, string staging)
+    internal const string Main = "/etc/samba/smb.conf";
+    internal const string Dedicated = "/etc/samba/relaxkonos.conf";
+    private const string Marker = "# RelaxKonOS SMB managed include - do not edit";
+
+    // The candidate must have exactly the same two-file topology as the existing
+    // managed entry. Neither the main file nor a sibling share may be rewritten.
+    internal static SambaSourceGraph Inspect(SambaServiceEntry service, byte[] main, byte[] body)
     {
-        var position = main.IndexOf(include, StringComparison.Ordinal);
-        if (position < 0 || position != main.LastIndexOf(include, StringComparison.Ordinal))
+        if (service.Configuration != Main ||
+            !HasManagedInclude(System.Text.Encoding.UTF8.GetString(main), Marker, "include = " + Dedicated))
             throw new InvalidDataException();
-        return main[..position] + staging + main[(position + include.Length)..];
+        var graph = SambaSourceGraph.Read(new Pair(main, body), Main, default);
+        if (graph.Gaps.Count != 0 || graph.Files.Count != 2 || graph.Files[1] is not
+            { Parent: 0, Dedicated: true, Include: { Continued: false, Value: Dedicated } }
+            || !graph.Files[1].InitialSection.Equals("global", StringComparison.OrdinalIgnoreCase))
+            throw new InvalidDataException();
+        var fields = new SambaFields(graph);
+        if (graph.Sections.Any(name => fields.Ownership(name) ==
+            RelaxKonOS.Protocol.FileServices.ShareOwnershipEvidence.Unknown)) throw new InvalidDataException();
+        return graph;
+    }
+
+    internal static byte[] ValidationView(SambaServiceEntry service, byte[] main, byte[] candidate, string staging)
+    {
+        if (!staging.StartsWith(Dedicated + ".", StringComparison.Ordinal) ||
+            !staging.EndsWith(".new", StringComparison.Ordinal) || staging.Length != Dedicated.Length + 37 ||
+            !Guid.TryParseExact(staging[(Dedicated.Length + 1)..^4], "N", out _)) throw new InvalidDataException();
+        var include = Inspect(service, main, candidate).Files[1].Include!;
+        if (!main.AsSpan(include.ValueStart, include.ValueEnd - include.ValueStart)
+            .SequenceEqual(System.Text.Encoding.UTF8.GetBytes(Dedicated))) throw new InvalidDataException();
+        return [.. main.AsSpan(0, include.ValueStart), .. System.Text.Encoding.UTF8.GetBytes(staging),
+            .. main.AsSpan(include.ValueEnd)];
+    }
+
+    private sealed class Pair(byte[] main, byte[] body) : ISambaSource
+    {
+        public SambaInput? Read(SambaInput? parent, string location, int remainingBytes, CancellationToken ct) =>
+            (parent?.Identity, location) switch
+            {
+                (null, Main) => new(Main, "main", main),
+                (Main, Dedicated) => new(Dedicated, "include", body),
+                _ => null
+            };
+        public bool Unchanged(SambaInput file, CancellationToken ct) => true;
     }
 
     private static bool IsSectionHeader(string line)

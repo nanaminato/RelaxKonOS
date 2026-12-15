@@ -1,5 +1,9 @@
 # 内置应用无状态化实施记录
 
+## P2-03b · Samba 专属变更绑定实际服务入口
+
+Helper 对已有入口及专属候选分别建图。Windows AMD64 Debug 四组服务端专项通过，覆盖入口不匹配、重复段、额外 include、copy、伪造暂存路径及注释中的同名路径保持不变。运行态路径已接入服务身份复核，真实 Linux testparm 和重载待验。
+
 ## P2-03b · 共享来源与归属提示
 
 Windows AMD64 Debug 桌面 FileServices.Tests 和 WindowPreviews.Tests --file-share-dialog-only 通过。选中行明确区分外部定义与已记录共享，未知或专属文件不再被笼统归为外部。

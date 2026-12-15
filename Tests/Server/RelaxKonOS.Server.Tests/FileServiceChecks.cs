@@ -49,9 +49,29 @@ public static partial class FileServiceChecks
             && !RelaxKonOS.PrivilegedHelper.SambaMainConfiguration.HasManagedInclude("[global]\n", marker, include)
             && !RelaxKonOS.PrivilegedHelper.SambaMainConfiguration.HasManagedInclude(integrated + marker, marker, include),
             "Ordinary share changes require an existing unambiguous include and never repair the main file.");
-        var view = RelaxKonOS.PrivilegedHelper.SambaMainConfiguration.ValidationView(integrated, "/etc/samba/relaxkonos.conf", "/etc/samba/staged");
-        Check(view == integrated.Replace("/etc/samba/relaxkonos.conf", "/etc/samba/staged"),
-            "The validation view changes only the private include target.");
+        var service = new SambaServiceEntry("/etc/samba/smb.conf", 42, "instance", "smbd");
+        var staging = "/etc/samba/relaxkonos.conf." + Guid.NewGuid().ToString("N") + ".new";
+        var baseline = "# /etc/samba/relaxkonos.conf\r\n" + integrated.Replace("[printers]", "[external]");
+        var view = RelaxKonOS.PrivilegedHelper.SambaMainConfiguration.ValidationView(service,
+            Encoding.UTF8.GetBytes(baseline), Encoding.UTF8.GetBytes(config), staging);
+        Check(Encoding.UTF8.GetString(view) == baseline.Replace(include, "include = " + staging),
+            "Only the active include value changed in the validation entry.");
+        foreach (var (entry, body, target) in new[] {
+            (service with { Configuration = "/etc/samba/other.conf" }, config, staging),
+            (service, config + "[EXTERNAL]\npath=/other\n", staging),
+            (service, config + "include=/etc/samba/other.conf\n", staging),
+            (service, config + "copy=other\n", staging),
+            (service, config, "/etc/samba/other.conf")
+        })
+        {
+            try
+            {
+                RelaxKonOS.PrivilegedHelper.SambaMainConfiguration.ValidationView(entry, Encoding.UTF8.GetBytes(baseline),
+                    Encoding.UTF8.GetBytes(body), target);
+                throw new InvalidOperationException("Unsafe Samba candidate accepted");
+            }
+            catch (InvalidDataException) { }
+        }
         Check(RelaxKonOS.PrivilegedHelper.SambaCredentialCommand.SetPassword("nanami").SequenceEqual(["-a", "-s", "nanami"]),
             "Setting a Samba password creates and enables the missing Samba account");
         var enabledUsers = RelaxKonOS.PrivilegedHelper.SambaUserStatus.ParseEnabledUsers("""

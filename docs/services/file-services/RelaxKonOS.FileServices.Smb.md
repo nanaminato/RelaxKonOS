@@ -220,6 +220,8 @@ Server 服务账户、Client、普通文件 Explorer 与任何用户输入都不
 
 Linux 的普通共享请求只携带单个目标和私有列表修订。Helper 在执行端重读固定 include 并逐字节验证可无损还原，拒绝混合外部段、重复标识、未知配置和全局 guest 策略变化。缺少已集成的 include 时拒绝变更，普通请求不创建或移动全局锚点。当前仍限已有专属文件，不能据此认领外部共享。Server 与 Helper 须同步更新。
 
+专属文件变更必须与已核实的 smbd.service 入口一致。现有配置与候选分别按主文件和专属文件建图，要求只存在一个从 global 到专属文件的静态引用，拒绝动态来源、跨来源混合段及重名段。验证副本按 include 参数字节区间替换目标，保持其余字节，交给 testparm 校验。切换前、重载前后和补偿时都复核服务入口、进程身份与配置文件。服务身份发生变化时不向新实例重载，不用旧配置覆盖现场。
+
 Windows 使用独立的 `SmbObserveWindowsShares` 读取本机 NetShareEnum 502 分页。只返回普通磁盘共享，排除隐藏名称、特殊类型及无路径项。失败页、重复游标、重复名称或超过预算时保留已确认项，标记 `Complete=false`。完整性仅描述这次普通列表枚举，不能用于证明卸载安全。业务列表保留部分结果。覆盖不足时桌面关闭共享变更入口。
 
 Windows 外部备注预览通过 [NetShareGetInfo](https://learn.microsoft.com/en-us/windows/win32/api/lmshare/nf-lmshare-netsharegetinfo) 复核 502 原始描述符和 1005 标志，排除 DFS、隐藏共享及不可逆的空备注。评审绑定目标修订、预期修订、标志及服务器安全策略摘要。Helper 只返回预期修订和证明摘要。任一证据变化均需重新预览。

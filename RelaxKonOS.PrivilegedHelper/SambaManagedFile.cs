@@ -75,13 +75,11 @@ internal sealed record SambaManagedFile(string Path, ulong Device, ulong Inode, 
         finally { if (created) File.Delete(staging); }
     }
 
-    internal async Task<bool> ValidateAsync(string staging, Func<string, Task<bool>> test)
+    internal async Task<bool> ValidateAsync(RelaxKonOS.Server.FileServices.SambaServiceEntry service, byte[] body,
+        string staging, Func<string, Task<bool>> test)
     {
-        if (Path != "/etc/samba/smb.conf" || !staging.StartsWith(Include + ".", StringComparison.Ordinal)
-            || !staging.EndsWith(".new", StringComparison.Ordinal)
-            || !Guid.TryParseExact(staging[(Include.Length + 1)..^4], "N", out _)) return false;
-        var main = new System.Text.UTF8Encoding(false, true).GetString(Bytes);
-        var candidate = SambaMainConfiguration.ValidationView(main, Include, staging);
+        if (Path != SambaMainConfiguration.Main) return false;
+        var candidate = SambaMainConfiguration.ValidationView(service, Bytes, body, staging);
         var view = Path + "." + Guid.NewGuid().ToString("N") + ".new";
         var created = false;
         try
@@ -93,7 +91,7 @@ internal sealed record SambaManagedFile(string Path, ulong Device, ulong Inode, 
             }))
             {
                 created = true;
-                await output.WriteAsync(System.Text.Encoding.UTF8.GetBytes(candidate));
+                await output.WriteAsync(candidate);
                 output.Flush(true);
             }
             return await test(view);
