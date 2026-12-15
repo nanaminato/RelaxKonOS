@@ -103,7 +103,11 @@ public partial class ManagedWindow : ObservableObject
 
     // Applications can change the caption after opening a document or changing language.
     // Keep the authoritative value in sync before the next state transition reads it.
-    partial void OnTitleChanged(string value) => Info.Title = value;
+    partial void OnTitleChanged(string value)
+    {
+        Info.Title = value;
+        Thumbnail.Invalidate();
+    }
 
     partial void OnIconImageChanged(IImage? value) => OnPropertyChanged(nameof(HasIconImage));
 

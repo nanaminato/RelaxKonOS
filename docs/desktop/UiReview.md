@@ -506,6 +506,10 @@ Windows 11 示例桌面同进程补验（2026-12-13）：`--native-video` 在 80
 
 ## 实施与验证记录
 
+### 任务栏与窗口概览 · 标题变化时撤下旧缩略图
+
+Windows Release 无头 `--overview-keyboard-only` 和 `--memory-lifecycle-only` 通过。640 × 400 下验证同标题复用、改标题立即清除、最小化时改标题不会恢复窗口、恢复后重新捕获的中心像素对应新内容。复核中文浅色 Windows 风格 200% 的 `overview-empty-windows-grid-True.png`，旧标题截图已由应用图标替代。未改变 300 ms 采集节流。
+
 ### 窗口概览 · 中等宽度下的卡片排列
 
 Windows Release 无头 `--overview-keyboard-only` 通过。680 × 480 中文浅色窗口下，Windows 和 macOS 风格从单列变为双列，GNOME 风格保留双列。200% 布局缩放及减少动态效果下均为单列。检查首行边界、方向键、翻页、标题查找和关闭目标。截图等待淡入完成，复核 `preview-qa/overview-active-*.png`。本轮未在原生 macOS 或 Wayland 上验收。

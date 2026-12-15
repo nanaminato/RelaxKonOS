@@ -609,8 +609,48 @@ static void CheckWindowStackFallback()
     finally { host.Close(); }
 }
 
+static void CheckThumbnailTitleChange()
+{
+    var desktop = new Canvas();
+    var host = new Window { Width = 640, Height = 400, Content = desktop };
+    host.Show();
+    try
+    {
+        var manager = new WindowManagerService();
+        manager.Attach(desktop);
+        manager.SetHostBounds(new WindowRect(0, 0, 640, 400));
+        var body = new Border { Background = Brushes.Crimson };
+        var item = manager.Create(new WindowCreateOptions(new AppId("preview.tests"), "First",
+            body, new WindowRect(0, 0, 320, 220)));
+        Pump(50);
+        item.Thumbnail.Refresh(force: true);
+        var initial = item.Thumbnail.Image;
+        item.Title = "First";
+        Check(initial != null && ReferenceEquals(initial, item.Thumbnail.Image), "Unchanged captions retain the cached preview.");
+        item.Title = "Second";
+        Check(!item.Thumbnail.HasImage, "A new caption cannot show the previous document.");
+        Pump(30);
+        manager.Minimize(item);
+        Check(item.Thumbnail.HasImage, "Minimize captures a fresh visible frame.");
+        body.Background = Brushes.Lime;
+        item.Title = "Third";
+        item.Thumbnail.Refresh(force: true);
+        Check(!item.Thumbnail.HasImage && item.State == WindowState.Minimized,
+            "Renaming a minimized window discards the old frame without restoring the window.");
+        manager.Restore(item);
+        Pump(50);
+        item.Thumbnail.Refresh(force: true);
+        Check(item.Thumbnail.Image is Bitmap next &&
+            ReadPixel(next, next.PixelSize.Width / 2, next.PixelSize.Height / 2) == Color.Parse("Lime"),
+            "The restored document supplies its own pixels.");
+        manager.ForceClose(item);
+    }
+    finally { host.Close(); }
+}
+
 static void CheckTaskbarFallback()
 {
+    CheckThumbnailTitleChange();
     var desktop = new Canvas();
     var anchor = new Button { Width = 44, Height = 44, VerticalAlignment = Avalonia.Layout.VerticalAlignment.Bottom };
     var layout = new Grid { Children = { desktop, anchor } };

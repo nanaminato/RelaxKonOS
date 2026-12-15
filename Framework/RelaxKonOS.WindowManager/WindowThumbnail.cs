@@ -69,6 +69,9 @@ public sealed class WindowThumbnail(RemoteWindow view) : ObservableObject, IDisp
         previous?.Dispose();
     }
 
+    // Drop stale pixels immediately without bypassing the shared capture throttle.
+    internal void Invalidate() => Replace(null);
+
     public void Dispose()
     {
         if (_disposed) return;
