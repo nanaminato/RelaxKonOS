@@ -37,7 +37,7 @@ internal sealed class NginxReadSession(ObservationScopeFactory scopes, SessionVa
         ct.ThrowIfCancellationRequested();
         if (scope != await CaptureAsync(principal, ct)) return Results.Forbid();
         var items = result.Items.Select(i => new WebServerInstanceItem(presenter.InstanceRef(scope, i),
-            i.Evidence.Select(e => e.Kind.ToString()).Distinct(StringComparer.Ordinal).ToArray(), i.Diverged,
+            i.Evidence.Select(e => e.Kind.ToString()).Distinct(StringComparer.Ordinal).ToArray(), i.Diverged, i.ProcessState,
             [new("read", ActionAvailability.Allowed, null),
                 new("configure", ActionAvailability.Denied, "nginx.review_required"),
                 new("reload", ActionAvailability.Denied, "nginx.control_unverified")])).ToArray();
@@ -53,7 +53,7 @@ internal sealed class NginxReadSession(ObservationScopeFactory scopes, SessionVa
     {
         var inventory = await discovery.ObserveAsync(scope, ct);
         return inventory.Summary.Outcome == ObservationOutcome.Complete
-            ? inventory.Items.SingleOrDefault(i => !i.Diverged && i.Prefix != null
+            ? inventory.Items.SingleOrDefault(i => !i.Diverged && i.Prefix != null && i.ProcessState != WebServerProcessState.Unknown
                 && presenter.InstanceRef(scope, i) == instanceRef) : null;
     }
 

@@ -41,6 +41,7 @@ internal sealed class NginxSiteObservation(TimeProvider clock)
         CancellationToken ct, bool mayReview = false)
     {
         var key = Session(scope);
+        mayReview &= instance.ProcessState != WebServerProcessState.Unknown && instance.Prefix != null;
         var projection = NginxSiteProjection.From(graph, ct);
         var codes = projection.Issues.ToHashSet(StringComparer.Ordinal);
         if (instance.Diverged) codes.Add("nginx.launch_diverged");

@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using RelaxKonOS.Protocol.WebServers;
 
 namespace RelaxKonOS.Server.WebServer.Native;
 
@@ -13,7 +14,23 @@ internal sealed record NginxLaunch(NginxEvidenceKind Kind, string Origin, string
     IReadOnlyList<string> Arguments);
 
 internal sealed record NginxInstance(string Stamp, string? Prefix, string Entry,
-    IReadOnlyList<NginxLaunch> Evidence, bool Diverged);
+    IReadOnlyList<NginxLaunch> Evidence, bool Diverged)
+{
+    internal WebServerProcessState ProcessState
+    {
+        get
+        {
+            if (Diverged) return WebServerProcessState.Unknown;
+            return Evidence.Where(e => e.Kind is NginxEvidenceKind.MasterProcess or NginxEvidenceKind.StoppedService)
+                .Select(e => e.Kind).ToArray() switch
+            {
+                [NginxEvidenceKind.MasterProcess] => WebServerProcessState.Running,
+                [NginxEvidenceKind.StoppedService] => WebServerProcessState.Stopped,
+                _ => WebServerProcessState.Unknown
+            };
+        }
+    }
+}
 
 internal static class NginxLaunchResolver
 {
@@ -50,7 +67,9 @@ internal static class NginxLaunchResolver
         foreach (var origin in candidates.GroupBy(c => c.Launch.Origin, StringComparer.Ordinal))
         {
             var groups = origin.GroupBy(c => c.Key, StringComparer.Ordinal).ToArray();
-            var diverged = groups.Length > 1;
+            var diverged = groups.Length > 1 || origin.Select(c => c.Launch)
+                .Where(l => l.Kind is NginxEvidenceKind.MasterProcess or NginxEvidenceKind.StoppedService)
+                .DistinctBy(l => (l.Kind, l.Generation)).Skip(1).Any();
             if (diverged) issues.Add("nginx.launch_diverged");
             foreach (var group in groups)
             {

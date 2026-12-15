@@ -4,6 +4,7 @@
 
 以下路由只注册在隔离验收服务。生产切换仍需平台执行器、恢复核验、客户端和包清单同步完成，参见 [P2-02](../platform/RelaxKonOS.StatelessApplications.P2-02.md)。
 
+- 实例观察中的 ProcessState 仅描述进程证据。Running 需要唯一主进程代次，Stopped 需要服务管理器确认，Unknown 只读。运行中评审必须包含业务探测与重载，停止实例仅校验磁盘。进程存在不代表已加载当前修订。
 - POST `/{id}/sites/directory-reference` 将服务器文件选择器选定的目录换为有效期十分钟的 RootRef。目录必须位于执行端已获发布许可的范围内，且调用方拥有文件读取、列举和写入授权。服务端按当前系统身份核验目录，不自动授予 ACL。切换实例或会话、替换目录、撤权或进程重启后需重新选择。评审不能晚于引用到期。
 - POST `/{id}/sites/preview` 接收 SiteChangeIntent。目录和上游值不回显。调用方只提交当前作用域的引用，评审五分钟内有效。
 - POST `/{id}/sites` 接收 ApplySiteChangeRequest，包含 OperationId、ReviewId 和原创建或更新意图。DELETE `/{id}/sites/{siteId}` 使用相同请求结构，强制删除意图和路径一致。提交要求会话写权限和当前实例 NginxConfigurationWrite 提升。缺少修订返回 428。

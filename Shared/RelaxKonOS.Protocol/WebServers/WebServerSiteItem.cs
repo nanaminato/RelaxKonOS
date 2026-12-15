@@ -3,13 +3,19 @@ using RelaxKonOS.Protocol.Common;
 
 namespace RelaxKonOS.Protocol.WebServers;
 
+// This describes process evidence only. It does not establish which revision is loaded.
+public enum WebServerProcessState { Unknown = 1, Running, Stopped }
+
 public sealed record WebServerInstanceItem(
     [property: JsonRequired] string InstanceRef,
     [property: JsonRequired] IReadOnlyList<string> Sources,
     [property: JsonRequired] bool Diverged,
+    [property: JsonRequired, JsonConverter(typeof(ObservationEnumConverter<WebServerProcessState>))]
+    WebServerProcessState ProcessState,
     [property: JsonRequired] IReadOnlyList<ActionDecision> Actions) : IJsonOnDeserialized
 {
     public void OnDeserialized() => ObservationGuard.Require(WebServerSiteField.Reference(InstanceRef, "ni_")
+        && Enum.IsDefined(ProcessState) && (!Diverged || ProcessState == WebServerProcessState.Unknown)
         && Sources is { Count: > 0 } && Sources.All(ObservationGuard.Identifier)
         && Sources.Distinct(StringComparer.Ordinal).Count() == Sources.Count
         && Actions != null && Actions.All(a => a != null)

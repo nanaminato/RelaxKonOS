@@ -75,8 +75,10 @@ internal static partial class NginxNativeChecks
             var entry = Path.Combine(config, "nginx.conf");
             await File.WriteAllTextAsync(executable, "non-executable");
             await File.WriteAllTextAsync(entry, "http { server { listen 8000; } }");
-            var catalog = new Catalog(new([bin], [config], [new(NginxEvidenceKind.Service, "unit", "1",
-                executable, root.FullName, root.FullName, entry, [])], []));
+            var service = new NginxLaunch(NginxEvidenceKind.Service, "unit", "1",
+                executable, root.FullName, root.FullName, entry, []);
+            var catalog = new Catalog(new([bin], [config],
+                [service, service with { Kind = NginxEvidenceKind.StoppedService }], []));
             var discovery = new LocalNginxDiscovery(catalog, TimeProvider.System);
             var presenter = new NginxSiteObservation(TimeProvider.System);
             var api = new NginxReadSession(scopes, validity, discovery, presenter,

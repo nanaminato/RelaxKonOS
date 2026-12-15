@@ -1,5 +1,9 @@
 # 内置应用无状态化实施记录
 
+## P2-02b · 进程证据与重载计划一致性
+
+Windows AMD64 Debug，Server.Tests（UseAppHost=false）--host-storage-only、--certificate-renewal-records-only、--certificate-binding-only、--nginx-native-only、--webserver-sites-only、--managed-component-cleanup-only、--webserver-only，WindowPreviews.Tests --nginx-native-only、--current-nginx-only 通过。实例观察区分运行、停止、未知。未知禁止评审，运行必须有重载与业务探测，停止禁止重载。同源进程代次冲突或同时出现停止和运行证据时标记分歧。尚未完成真实 OS 进程验收。
+
 ## P2-02b · Windows 服务与主进程关联
 
 Windows AMD64 Debug，Server.Tests --nginx-native-only（UseAppHost=false）通过。Windows 适配器使用项目集中管理的 System.Management 查询指定服务和其主进程，复核服务代次、PID、创建时间、实际映像与命令行。样本覆盖停止、PID 变化、映像与命令不符。未对真实服务执行 WMI 验收，包装器及独立子进程保持未确认。

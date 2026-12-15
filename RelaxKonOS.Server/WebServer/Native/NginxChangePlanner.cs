@@ -24,7 +24,9 @@ internal sealed class NginxChangePlanner(NginxSiteObservation presenter, TimePro
     {
         ct.ThrowIfCancellationRequested();
         if (!intent.IsValid()) throw new ArgumentException("nginx.intent");
-        if (instance.Diverged || instance.Prefix == null || string.IsNullOrEmpty(grant.Stamp))
+        if (instance.Diverged || instance.Prefix == null || string.IsNullOrEmpty(grant.Stamp)
+            || instance.ProcessState == WebServerProcessState.Unknown
+            || grant.RequiresReload != (instance.ProcessState == WebServerProcessState.Running))
             throw new UnauthorizedAccessException();
         var checks = grant.Checks.ToArray();
         if (grant.RequiresReload ? !NginxRouteChecks.Valid(checks) : checks.Length != 0)

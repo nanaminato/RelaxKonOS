@@ -124,6 +124,7 @@ internal static partial class NginxNativeChecks
         var detail = await client.GetFromJsonAsync<Observation<WebServerInstanceItem>>(
             WebServerApiRoutes.ById.Replace("{id}", reference), json);
         TestAssert.Assert(!raw.Contains(Path.GetFileName(root), StringComparison.Ordinal)
+            && inventory.Items.Single().ProcessState == WebServerProcessState.Stopped
             && inventory.Items.Single().InstanceRef == reference && list!.Items.Single().InstanceRef == reference
             && detail!.Items.Single().InstanceRef == reference, "HTTP discovery, list and detail use the same private reference.");
         var sitesRoute = WebServerApiRoutes.Sites.Replace("{id}", reference);

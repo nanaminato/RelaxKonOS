@@ -22,7 +22,9 @@ internal static partial class NginxNativeChecks
         var user = Guid.NewGuid();
         var scope = new ObservationScope("machine", user, Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), null,
             ObservationPolicy.Nginx, new(user, new(default, "uid", "name", "home")));
-        var instance = new NginxInstance("service", source.Resolve("."), source.Resolve("nginx.conf"), [], false);
+        var process = new NginxLaunch(NginxEvidenceKind.MasterProcess, "unit", "1", source.Resolve("nginx"),
+            null, source.Resolve("."), source.Resolve("nginx.conf"), []);
+        var instance = new NginxInstance("service", source.Resolve("."), source.Resolve("nginx.conf"), [process], false);
         const string file = "http {\nserver { listen 80; server_name one.example; }\nserver { listen 80; server_name two.example; }\n}";
         source.Files["nginx.conf"] = file;
         var graph = await new NginxConfigurationReader(source, clock).ReadGraphAsync(instance.Stamp, instance.Entry, default);
@@ -74,8 +76,13 @@ internal static partial class NginxNativeChecks
             grant = grant with { Checks = [check with { Port = 9000 }] };
             await Reject(update, token);
             grant = grant with { RequiresReload = false, Checks = [] };
+            await Reject(update);
+            instance = instance with { Evidence = [] };
+            await Reject(update);
+            instance = instance with { Evidence = [process with { Kind = NginxEvidenceKind.StoppedService }] };
             await TransactionsAsync(presenter.InstanceRef(scope, instance), update, await Plan(update), id => Plan(update, id));
             await Reject(update, token);
+            instance = instance with { Evidence = [process] };
             var second = instance with { Stamp = "second" };
             var both = inventory with { Items = [instance, second] };
             TestAssert.Assert(NginxFileCoverage.Build(both, graphs, instance, default) == null,
