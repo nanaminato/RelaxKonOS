@@ -30,6 +30,7 @@ internal static class ComposeInputInspectionChecks
             (Check(valid, ""), "variable_missing"),
             (Check(valid, "SECRET=x\nSECRET=y"), "environment_ambiguous"),
             (Check(valid, "SECRET=x\nCOMPOSE_FILE=/private"), "environment_control_reserved"),
+            (Check(valid, "SECRET=x\nhome=override"), "environment_control_reserved"),
             (Check(valid, "SECRET=$HOME"), "environment_syntax_unverified"),
             (Check(valid, "SECRET=value", "absent"), "profile_unverified"),
             (Check(valid.Replace("${SECRET}", "${SECRET:-default}")), "interpolation_unverified"),

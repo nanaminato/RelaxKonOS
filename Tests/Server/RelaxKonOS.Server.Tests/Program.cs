@@ -785,6 +785,11 @@ if (args.Contains("--event-alerts-only"))
     Console.WriteLine("Event projection, recovery, and authenticated alert HTTP read checks passed.");
     return;
 }
+if (args is ["--docker-isolated-render-only", var composeBinary])
+{
+    await IsolatedComposeRendererChecks.RunAsync(composeBinary);
+    return;
+}
 if (args is ["--docker-observation-only"])
 {
     await DockerObservationChecks.RunAsync();

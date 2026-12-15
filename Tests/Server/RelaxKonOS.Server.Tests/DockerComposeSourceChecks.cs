@@ -4,7 +4,7 @@ using RelaxKonOS.Server.Observations;
 
 internal static class DockerComposeSourceChecks
 {
-    internal static async Task RunAsync(DockerReadGrant grant, DockerEngineObservation observer, ComposeSourceTarget target)
+    internal static async Task RunAsync(DockerReadGrant grant, DockerEngineObservation observer, ComposeSourceTarget target, IComposePreviewRenderer? real)
     {
         ComposeInputInspectionChecks.Run();
         var directory = Directory.CreateTempSubdirectory("compose-source-");
@@ -42,7 +42,7 @@ internal static class DockerComposeSourceChecks
                 ticket.SourceRevision == source.Revision, "Implicit environment file, lost order or changed evidence");
             var reversed = await sources.SelectAsync(grant, target, choice with { Files = ["override.yml", "base.yml"] }, default);
             TestAssert.Assert(reversed.SourceRevision != ticket.SourceRevision, "Override order ignored");
-            await CheckPreviewAsync(grant, target, sources, choice, ticket, vars);
+            await CheckPreviewAsync(grant, target, sources, choice, ticket, vars, real);
             var count = access.Calls;
             foreach (var item in new[] { "../outside", original, "base.yml", "a/../b" })
                 await Reject(() => sources.SelectAsync(grant, target, choice with { Files = ["base.yml", item] }, default),
@@ -79,7 +79,7 @@ internal static class DockerComposeSourceChecks
     }
 
     private static async Task CheckPreviewAsync(DockerReadGrant grant, ComposeSourceTarget target,
-        DockerComposeSources sources, ComposeSourceSelection choice, ComposeSourceReference initial, string vars)
+        DockerComposeSources sources, ComposeSourceSelection choice, ComposeSourceReference initial, string vars, IComposePreviewRenderer? real)
     {
         static byte[] Canonical(string text)
         {
@@ -101,6 +101,16 @@ internal static class DockerComposeSourceChecks
         TestAssert.Assert(blocked.ReviewId == null && blocked.Issues.Contains("profile_unverified") &&
             renderer.Calls == 0, "Unverified profile reached the renderer");
         var selected = await sources.SelectAsync(grant, target, choice with { Profiles = [] }, default);
+        if (real != null)
+        {
+            var actual = await sources.PreviewAsync(grant, target, selected.SourceRef, (_, _) => Task.FromResult(true), real, default);
+            TestAssert.Assert(actual.ReviewId != null && actual.Services.Count == 3 &&
+                actual.Services.Any(s => s is { Change: "possible_replacement", Service: "api", NamedMounts: 1, PublishedPorts: 1 }) &&
+                actual.Services.Any(s => s is { Change: "retain_orphan", Service: "worker" }) &&
+                actual.Services.Any(s => s is { Change: "create", Service: "new" }) &&
+                !JsonSerializer.Serialize(actual).Contains("private-one"), "Real Compose impact review failed");
+            Console.WriteLine("PASS pinned file selection through real Compose to redacted review.");
+        }
         var result = await Preview(selected.SourceRef);
         TestAssert.Assert(result.ReviewId != null && result.ExpiresAt <= selected.ExpiresAt &&
             result.Services.Any(s => s is { Service: "api", Change: "possible_replacement", NamedMounts: 1, PublishedPorts: 1 }) &&

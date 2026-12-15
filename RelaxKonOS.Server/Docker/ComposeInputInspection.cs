@@ -64,7 +64,8 @@ internal sealed class ComposeInputInspection
             }
             var name = line[..equals];
             if (name.StartsWith("COMPOSE_", StringComparison.OrdinalIgnoreCase) ||
-                name.StartsWith("DOCKER_", StringComparison.OrdinalIgnoreCase))
+                name.StartsWith("DOCKER_", StringComparison.OrdinalIgnoreCase) ||
+                name.ToUpperInvariant() is "HOME" or "USERPROFILE" or "TEMP" or "TMP" or "TMPDIR" or "SYSTEMROOT" or "PWD")
                 issues.Add("environment_control_reserved");
             if (!variables.Add(name)) issues.Add("environment_ambiguous");
         }

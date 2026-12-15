@@ -32,7 +32,13 @@ internal sealed partial class DockerComposeSources
         if (!admission.CanRender) return Blocked(admission.Issues);
 
         await AuthorizeAsync();
-        var render = await renderer.RenderAsync(name!, source.Inputs, source.Profiles, ct);
+        ComposeRenderResult render;
+        try { render = await renderer.RenderAsync(name!, source.Inputs, source.Profiles, ct); }
+        catch (DockerReadException e) when (e.ProblemCode == "docker.render_unverified")
+        {
+            await AuthorizeAsync();
+            return Blocked(["render_unverified"]);
+        }
         ct.ThrowIfCancellationRequested();
         await AuthorizeAsync();
         if (render.HasWarnings || string.IsNullOrWhiteSpace(render.Version) ||

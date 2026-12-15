@@ -6,7 +6,7 @@ using static RelaxKonOS.Server.Docker.EngineResourceKind;
 
 internal static class DockerObservationChecks
 {
-    internal static async Task RunAsync()
+    internal static async Task RunAsync(IComposePreviewRenderer? real = null)
     {
         var scope = new ObservationScope("host", Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(),
             "docker", ObservationPolicy.Docker, null);
@@ -74,7 +74,7 @@ internal static class DockerObservationChecks
         reader.Rows = [stopped, stopped, volume];
         TestAssert.Assert((await Read()) is { Summary.Outcome: ObservationOutcome.Partial, Items.Count: 1 },
             "Duplicate identity treated as distinct containers");
-        await CheckProjectsAsync(grant, reader, observer, stopped);
+        await CheckProjectsAsync(grant, reader, observer, stopped, real);
         reader.SwitchAfterProbe = reader.Probes + 1;
         TestAssert.Assert((await Read()) is { Summary.Outcome: ObservationOutcome.Unavailable, Items.Count: 0 },
             "Mixed Engine response disclosed");
@@ -82,7 +82,7 @@ internal static class DockerObservationChecks
     }
 
     private static async Task CheckProjectsAsync(DockerReadGrant grant, Inventory reader,
-        DockerEngineObservation observer, EngineFact first)
+        DockerEngineObservation observer, EngineFact first, IComposePreviewRenderer? real)
     {
         var hint = first.Compose!;
         var second = first with { Id = new string('d', 64), Name = "worker", State = "running",
@@ -91,7 +91,7 @@ internal static class DockerObservationChecks
         reader.Rows = [first, second, external];
         var snapshot = await observer.ObserveAsync(grant, default);
         var project = snapshot.Projects.Items.Single();
-        await DockerComposeSourceChecks.RunAsync(grant, observer, new(project.ResourceKey, project.Revision!));
+        await DockerComposeSourceChecks.RunAsync(grant, observer, new(project.ResourceKey, project.Revision!), real);
         var wire = JsonSerializer.Serialize(snapshot);
         TestAssert.Assert(snapshot.Resources.Items.Count == 3 && project.Value is
             { Name: "team", AssociationConflict: false, Members.Count: 2 } &&

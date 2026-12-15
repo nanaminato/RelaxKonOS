@@ -1,5 +1,11 @@
 # 内置应用无状态化实施记录
 
+## P3-01 · 独立 Compose 程序隔离渲染
+
+[渲染器](../../RelaxKonOS.Server/Docker/IsolatedComposeRenderer.cs) 复核独立程序摘要与输入，使用私有临时目录和固定参数执行 [config](https://docs.docker.com/reference/cli/docker/compose/config/)，清空继承环境，指定未使用的本地 Engine 地址。拒绝与受控环境冲突的变量。输出限长，告警阻断评审。仅按创建清单及文件身份清理，目录非空或身份变化则报告待清理。生产未注册，不能将进程环境隔离视为系统级网络沙箱。
+
+Windows x64 Debug，Server.Tests --docker-isolated-render-only <绝对程序路径> 使用 [v2.40.3 发布清单](https://github.com/docker/compose/releases/download/v2.40.3/checksums.txt) 的 docker-compose-windows-x86_64.exe，SHA-256 为 4c864dd7f879dd40366e087e68a8a02cbcf018be0128867b13369898e67e1532。真实 config 验证有序覆盖、显式变量与 profile、文件选择到评审、错误摘要、无效定义、启动前取消、进程超时及清理。--docker-observation-only、--docker-resources-only、--docker-compose-code-only、--observations-only 通过。未连接真实 Engine，宿主授权和成员为替身，未验证 Linux、进程崩溃残留及部署。测试程序未纳入仓库。
+
 ## P3-01 · Compose 只读影响预览
 
 [预览原型](../../RelaxKonOS.Server/Docker/DockerComposePreview.cs) 在管理权限、成员和显式选源复核后检查输入，并对受信渲染器返回的 JSON 检查项目名、服务来源及现有受管资源边界。报告新增服务、可能替换的容器、命名挂载和端口数量、保留的孤立成员。渲染后重新核对选源、成员、授权与期限。评审绑定规范化结果，最长两分钟且不超过选源期限。没有执行入口，未核实原生差异与可恢复性前不能据此部署。
