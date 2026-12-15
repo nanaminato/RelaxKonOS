@@ -212,8 +212,11 @@ public sealed partial class ServerMonitorViewModel : ObservableObject
 
     partial void OnSampleIndexChanged(int value) => NotifyChartLabels();
 
+    public string CpuReadingName => $"{Labels.CpuUsage} · {CpuChartText}";
     public string CpuChartText => Reading(CpuHistory, CpuPeakText, value => Percent(value));
+    public string MemoryReadingName => $"{Labels.MemoryUsage} · {MemoryChartText}";
     public string MemoryChartText => Reading(MemoryHistory, MemoryPeakText, value => Percent(value));
+    public string NetworkReadingName => $"{Labels.Throughput} · {NetworkChartText}";
     public string NetworkChartText => Reading(NetworkHistory, NetworkPeakText, FormatRate);
 
     private string Reading(IReadOnlyList<double?> values, string peak, Func<double, string> format)
@@ -235,8 +238,11 @@ public sealed partial class ServerMonitorViewModel : ObservableObject
         OnPropertyChanged(nameof(CanInspectCpu));
         OnPropertyChanged(nameof(CanInspectMemory));
         OnPropertyChanged(nameof(CanInspectNetwork));
+        OnPropertyChanged(nameof(CpuReadingName));
         OnPropertyChanged(nameof(CpuChartText));
+        OnPropertyChanged(nameof(MemoryReadingName));
         OnPropertyChanged(nameof(MemoryChartText));
+        OnPropertyChanged(nameof(NetworkReadingName));
         OnPropertyChanged(nameof(NetworkChartText));
         OnPropertyChanged(nameof(CpuPeakText));
         OnPropertyChanged(nameof(MemoryPeakText));

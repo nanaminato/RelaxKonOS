@@ -111,6 +111,26 @@ internal static class ServerMonitorCapabilityChecks
             Check(historyCharts.All(chart => chart.SampleIndex == 0) && model.NetworkChartText.EndsWith("4 MB/s")
                 && model.CpuChartText.Contains("10"), "Inspecting one sample synchronizes all three charts.");
             var cpuReading = view.FindControl<Button>("CpuReading")!;
+            void CheckReadingNames()
+            {
+                foreach (var (key, metric, reading) in new[]
+                {
+                    ("Cpu", model.Labels.CpuUsage, model.CpuChartText),
+                    ("Memory", model.Labels.MemoryUsage, model.MemoryChartText),
+                    ("Network", model.Labels.Throughput, model.NetworkChartText)
+                })
+                {
+                    var chart = view.FindControl<HistoryChart>(key + "Chart")!;
+                    var button = view.FindControl<Button>(key + "Reading")!;
+                    var chartPeer = Avalonia.Automation.Peers.ControlAutomationPeer.CreatePeerForElement(chart);
+                    var buttonPeer = Avalonia.Automation.Peers.ControlAutomationPeer.CreatePeerForElement(button);
+                    var name = $"{metric} · {reading}";
+                    Check(chartPeer?.GetName() == name && chartPeer.GetHelpText() == model.Labels.Inspect &&
+                        buttonPeer?.GetName() == name && buttonPeer.GetHelpText() == model.ChartAction,
+                        $"{key} exposes the metric, current reading and available action to automation.");
+                }
+            }
+            CheckReadingNames();
             void ClickReading()
             {
                 window.UpdateLayout();
@@ -120,6 +140,7 @@ internal static class ServerMonitorCapabilityChecks
                 Dispatcher.UIThread.RunJobs();
             }
             ClickReading();
+            CheckReadingNames();
             Check(model.SampleIndex == -1 && historyCharts[0].IsFocused, "Clicking a reading restores peaks and focuses the chart.");
             ClickReading();
             Check(historyCharts.All(chart => chart.SampleIndex == 0) && historyCharts[0].IsFocused,
@@ -173,6 +194,12 @@ internal static class ServerMonitorCapabilityChecks
             Inspect(Key.Right, PhysicalKey.ArrowRight);
             Check(historyCharts.All(chart => chart.SampleIndex == 1) && model.NetworkChartText == model.Labels.MissingSample,
                 "A missing sample is not displayed as zero.");
+            foreach (var locale in new[] { "zh-CN", "ja-JP", "en-US" })
+            {
+                model.SelectLanguage(locale);
+                Dispatcher.UIThread.RunJobs();
+                CheckReadingNames();
+            }
             Inspect(Key.Escape, PhysicalKey.Escape);
             Check(historyCharts.All(chart => chart.SampleIndex == -1) && model.NetworkChartText == model.NetworkPeakText,
                 "Escape restores peak labels.");
