@@ -10,6 +10,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -77,6 +78,57 @@ class CloudBrowserDialogTest {
         rule.onNode(hasText("Reports.v2") and hasText(label(R.string.cloud_folder))).performScrollTo()
             .assertIsNotEnabled().assertHasNoClickAction()
         rule.runOnIdle { assertEquals(sheet, opened) }
+    }
+
+    @OptIn(ExperimentalTestApi::class)
+    @Test fun keyboardShortcutsReachTheWholeCloudDialogAndCancelBeforeClearing() {
+        InstrumentationRegistry.getInstrumentation().setInTouchMode(false)
+        var reads = 0
+        var cancelled = 0
+        rule.setContent {
+            RelaxKonOSTheme(ColorMode.Light, false) {
+                CloudDirectoryDialog(CloudConnection("one", "Work", "s3", false), false, null, { error("Unexpected exit") },
+                    fetch = { _, cursor ->
+                        reads++
+                        if (cursor == null) CloudDirectory(listOf(CloudEntry("item", "Report", false, 1)), "next")
+                        else try { kotlinx.coroutines.awaitCancellation() } finally { cancelled++ }
+                    }, upload = { error("Unexpected upload") }, download = { error("Unexpected download") })
+            }
+        }
+        val close = rule.onNodeWithText(label(R.string.cloud_close))
+        val cancel = rule.onNodeWithText(label(R.string.cloud_cancel_read))
+        val field = rule.onNode(hasSetTextAction())
+        val next = rule.onNodeWithContentDescription(label(R.string.cloud_next_page))
+        close.performSemanticsAction(SemanticsActions.RequestFocus)
+        close.assertIsFocused().performKeyInput { withKeyDown(Key.CtrlLeft) { pressKey(Key.F) } }
+        field.assertIsFocused().performTextInput("Rep")
+        // The field is read-only during a fetch and does not expose SetText until it finishes.
+        val loadingField = rule.onNodeWithText(label(R.string.cloud_filter_page))
+        for (target in listOf(close, loadingField, cancel)) {
+            next.performClick()
+            cancel.assertIsDisplayed()
+            target.performSemanticsAction(SemanticsActions.RequestFocus)
+            target.assertIsFocused().performKeyInput { pressKey(Key.Escape) }
+            cancel.assertDoesNotExist()
+            field.assertTextContains("Rep")
+            next.assertIsEnabled()
+            rule.onNodeWithText("Report").assertIsDisplayed()
+        }
+        field.assertIsFocused().performKeyInput { pressKey(Key.Escape) }
+        field.assertTextContains("")
+        field.performKeyInput { pressKey(Key.Escape) }
+        field.assertDoesNotExist()
+        next.performClick()
+        cancel.performSemanticsAction(SemanticsActions.RequestFocus)
+        cancel.assertIsFocused().performKeyInput { pressKey(Key.Escape) }
+        close.assertIsFocused()
+        next.assertIsEnabled()
+        val row = rule.onNodeWithText("Report")
+        row.performSemanticsAction(SemanticsActions.RequestFocus)
+        row.assertIsFocused().performKeyInput { withKeyDown(Key.CtrlLeft) { pressKey(Key.F) } }
+        field.assertIsFocused()
+        Espresso.closeSoftKeyboard()
+        rule.runOnIdle { assertEquals(5, reads); assertEquals(4, cancelled) }
     }
 
     @Test fun cancellingPageKeepsFilterAndIgnoresLateResultsDuringRetry() {

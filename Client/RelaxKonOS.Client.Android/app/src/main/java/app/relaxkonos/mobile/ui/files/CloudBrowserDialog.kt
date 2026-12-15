@@ -243,8 +243,14 @@ internal fun CloudDirectoryDialog(
     val read = request
     val busy = transferring || read != null
     val canCancelRead = read != null && page != null && !transferring
+    val closeButton = remember { FocusRequester() }
+    var cancelFocused by remember(read) { mutableStateOf(false) }
     fun cancelRead() {
-        if (canCancelRead && request === read) request = null
+        if (!canCancelRead || request !== read) return
+        if (cancelFocused) {
+            if (query != null) focusFilter = true else closeButton.requestFocus()
+        }
+        request = null
     }
     fun navigate(target: CloudLocation) {
         if (transferring || request != null) return
@@ -273,7 +279,13 @@ internal fun CloudDirectoryDialog(
         request = null
     }
     AlertDialog(
-        modifier = modifier,
+        modifier = modifier.searchShortcuts(query.orEmpty(), ::find,
+            clear = { if (canCancelRead) cancelRead() else editFilter(TextFieldValue()) },
+            onEmptyEscape = when {
+                canCancelRead -> ::cancelRead
+                query != null -> ({ editFilter(null) })
+                else -> null
+            }),
         onDismissRequest = {
             val parent = current.parent
             if (canCancelRead) cancelRead()
@@ -298,14 +310,7 @@ internal fun CloudDirectoryDialog(
             }
         },
         text = {
-            val keys = Modifier.fillMaxWidth().searchShortcuts(query.orEmpty(), ::find,
-                clear = { if (canCancelRead) cancelRead() else editFilter(TextFieldValue()) },
-                onEmptyEscape = when {
-                    canCancelRead -> ::cancelRead
-                    query != null -> ({ editFilter(null) })
-                    else -> null
-                })
-            BoxWithConstraints(keys) {
+            BoxWithConstraints(Modifier.fillMaxWidth()) {
                 // Keep controls in the first list item when fixed chrome would consume the file viewport.
                 val minimumHeight = if (notice != null) 300.dp else 220.dp
                 val short = maxHeight < minimumHeight * LocalDensity.current.fontScale.coerceAtLeast(1f)
@@ -423,9 +428,17 @@ internal fun CloudDirectoryDialog(
             }
         },
         dismissButton = if (canCancelRead) {
-            { TextButton(onClick = ::cancelRead) { Text(stringResource(R.string.cloud_cancel_read)) } }
+            {
+                TextButton(onClick = ::cancelRead, modifier = Modifier.onFocusChanged { cancelFocused = it.isFocused }) {
+                    Text(stringResource(R.string.cloud_cancel_read))
+                }
+            }
         } else null,
-        confirmButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cloud_close)) } },
+        confirmButton = {
+            TextButton(onClick = onDismiss, modifier = Modifier.focusRequester(closeButton)) {
+                Text(stringResource(R.string.cloud_close))
+            }
+        },
     )
 }
 
