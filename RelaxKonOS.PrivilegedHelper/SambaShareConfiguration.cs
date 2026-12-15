@@ -26,9 +26,6 @@ internal static class SambaShareConfiguration
             case SmbLinuxChangeKind.Create when index < 0 && items.Count < 128:
                 items.Add(change.Replacement!);
                 break;
-            case SmbLinuxChangeKind.Update when index >= 0:
-                items[index] = change.Replacement!;
-                break;
             default: throw new InvalidDataException();
         }
         if (items.Any(item => item.GuestAllowed) != guestPolicy

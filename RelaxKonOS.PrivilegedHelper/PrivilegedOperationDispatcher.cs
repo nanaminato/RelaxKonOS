@@ -273,7 +273,7 @@ public static partial class PrivilegedOperationExecutor
         if (OperatingSystem.IsWindows() && request.Operation is (>= PrivilegedOperationKind.SmbDetect
             and <= PrivilegedOperationKind.SmbSetUserPassword) or PrivilegedOperationKind.SmbObserveWindowsShares
             or PrivilegedOperationKind.SmbPreviewWindowsRemark or PrivilegedOperationKind.SmbPreviewWindowsPermissions
-            or PrivilegedOperationKind.SmbApplyWindowsPermissions)
+            or PrivilegedOperationKind.SmbApplyWindowsPermissions or PrivilegedOperationKind.SmbCreateWindowsShare)
         {
             if (request.Operation == PrivilegedOperationKind.SmbPackageInstall && progress is not null)
                 await progress(PrivilegedOperationFrame.Report(InstallationStage.Installing));
@@ -438,7 +438,7 @@ public static partial class PrivilegedOperationExecutor
                     request.HostAdministratorUsername, request.HostAdministratorUid),
                 // Windows SMB operations are intentionally rejected by this cross-platform executor.
                 // The LocalSystem implementation must use compiled Windows APIs, never a command string.
-                PrivilegedOperationKind.SmbApplyWindowsShare
+                PrivilegedOperationKind.SmbCreateWindowsShare
                     => Fail(64, PrivilegedProblemCode.UnsupportedOperation, "windows SMB API operation is unavailable"),
                 _ => Fail(64, PrivilegedProblemCode.UnsupportedOperation, "unsupported operation"),
             };

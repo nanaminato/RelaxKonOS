@@ -14,16 +14,16 @@ public static partial class FileServiceChecks
         var replayTransport = new ReplayCheckingSmbTransport();
         var wireAdapter = new WindowsSmbPlatformAdapter(new PrivilegedSmbOperations(replayTransport));
         var publicOperation = Guid.NewGuid();
-        var shareStep = await wireAdapter.ApplyShareAsync(new("共享", "共享", @"E:\Test", null, false, true, true, [], true), null, publicOperation, CancellationToken.None);
+        var shareStep = await wireAdapter.CreateShareAsync(new("共享", "共享", @"E:\Test", null, false, true, true, [], true), publicOperation, CancellationToken.None);
         Check(shareStep.Operation.Succeeded && replayTransport.RequestIds.SetEquals([publicOperation]),
             "Share creation sends a single Helper operation");
         replayTransport.WrongOperation = true;
-        Check(!(await wireAdapter.ApplyShareAsync(new("team", "team", @"E:\Test", null, false, true, false, [], true),
-            null, Guid.NewGuid(), default)).Operation.Succeeded, "A receipt from another operation authorized ownership");
+        Check(!(await wireAdapter.CreateShareAsync(new("team", "team", @"E:\Test", null, false, true, false, [], true),
+            Guid.NewGuid(), default)).Operation.Succeeded, "A receipt from another operation authorized ownership");
         var directory = Directory.CreateTempSubdirectory("smb-validation-");
         try
         {
-            var request = new UpsertFileShareRequest("第一个文件夹共享", directory.FullName, "SMB share", false, true, false, []);
+            var request = new CreateFileShareRequest("第一个文件夹共享", directory.FullName, "SMB share", false, true, false, []);
             Check(SmbValidators.ValidateShare(request, OperatingSystem.IsWindows()) is null, "Existing directory outside former share root and Chinese name accepted");
             Check(SmbValidators.ValidateShare(request with { GuestAllowed = true }, OperatingSystem.IsWindows()) is null, "Guest read-only access does not force authenticated users read-only");
             Check(SmbValidators.ValidateShare(request with { GuestAllowed = true, ReadOnly = true }, OperatingSystem.IsWindows()) is null, "Read-only guest accepted");
@@ -126,13 +126,11 @@ public static partial class FileServiceChecks
         var provider = new FakeProvider();
         var manager = new FileServiceManager(new FileServiceProviderResolver([provider]));
         var full = provider.Capabilities;
-        var draft = new UpsertFileShareRequest("fixture", "fixture", null, false, true, false, []);
+        var draft = new CreateFileShareRequest("fixture", "fixture", null, false, true, false, []);
         provider.Capabilities = full with { ShareCreationSupported = false };
-        Check(!(await manager.CreateShareAsync(draft, default)).Succeeded &&
-            (await manager.UpdateShareAsync("fixture", draft, default)).Succeeded, "Creation is independent of permission changes");
+        Check(!(await manager.CreateShareAsync(draft, default)).Succeeded, "Creation capability required");
         provider.Capabilities = full with { SharePermissionChangeSupported = false, ShareRemovalSupported = false };
-        Check((await manager.CreateShareAsync(draft, default)).Succeeded &&
-            !(await manager.UpdateShareAsync("fixture", draft, default)).Succeeded, "Creation does not grant permission changes");
+        Check((await manager.CreateShareAsync(draft, default)).Succeeded, "Creation independent of permission edits");
         provider.Capabilities = full with { ServiceControlSupported = false, SambaCredentialsSupported = false };
         Check(!(await manager.LifecycleAsync(SmbLifecycleAction.Restart, default)).Succeeded && provider.LifecycleCalls == 0 &&
             !(await manager.SetUserEnabledAsync("fixture", true, default)).Succeeded &&
@@ -170,7 +168,7 @@ public static partial class FileServiceChecks
         var shareDirectory = Directory.CreateTempSubdirectory("smb-ledger-");
         try
         {
-            var createRequest = new UpsertFileShareRequest("台账共享", shareDirectory.FullName, null, false, true, false, [new("S-1-5-32-544", FileShareAccess.Read)]);
+            var createRequest = new CreateFileShareRequest("台账共享", shareDirectory.FullName, null, false, true, false, [new("S-1-5-32-544", FileShareAccess.Read)]);
             sharePlatform.Complete = false;
             var partialRefused = false;
             try { await shareProvider.CreateShareAsync(createRequest, Guid.NewGuid(), default); }
@@ -201,7 +199,7 @@ public static partial class FileServiceChecks
             await shareLedger.UpsertAsync(fingerprint with { CreationOperation = null, CreationSnapshot = null }, default);
             var historical = (await shareProvider.ObserveSharesAsync(default)).Items.Single();
             Check(historical is { Ownership: ShareOwnershipEvidence.Unknown, Resource.Value.Managed: false } &&
-                !(await shareProvider.UpdateShareAsync(createRequest.Name, createRequest, Guid.NewGuid(), default)).Succeeded,
+                historical.Resource.Actions.All(a => a.Availability == ActionAvailability.Unknown),
                 "A historical digest without a receipt authorized a write");
             await shareLedger.UpsertAsync(fingerprint, default);
             var listed = await shareProvider.ObserveSharesAsync(CancellationToken.None);
@@ -212,7 +210,6 @@ public static partial class FileServiceChecks
             Check(readOnly.Ownership == ShareOwnershipEvidence.Recorded && !readOnly.Resource.Value.Drifted &&
                 readOnly.Resource.Actions.Single(a => a.Action == "edit") is
                     { Availability: ActionAvailability.Denied, ReasonCode: "permissions_not_representable" } &&
-                !(await shareProvider.UpdateShareAsync(createRequest.Name, createRequest, Guid.NewGuid(), default)).Succeeded &&
                 await shareLedger.GetAsync(createRequest.Name, default) == fingerprint,
                 "A lossy projection must stay observable without reserving a permission write");
             sharePlatform.Lossless = true;
@@ -268,13 +265,8 @@ public static partial class FileServiceChecks
                 }
                 catch (OperationCanceledException) { }
             }
-            foreach (var changed in new[] { createRequest with { Name = "renamed" },
-                createRequest with { Path = shareDirectory.CreateSubdirectory("other").FullName } })
-            {
-                var moveResult = await shareProvider.UpdateShareAsync(createRequest.Name, changed, Guid.NewGuid(), default);
-                Check(!moveResult.Succeeded && moveResult.ProblemCode == FileServiceProblemCodes.ConfigurationInvalid &&
-                    sharePlatform.Shares.Single().Path == createRequest.Path, "Windows update cannot move or rename a share");
-            }
+            Check(!(await shareProvider.CreateShareAsync(createRequest with { GuestAllowed = true }, Guid.NewGuid(), default)).Succeeded &&
+                !sharePlatform.Shares.Single().GuestAllowed, "Duplicate creation replaced a Windows share");
             foreach (var hash in new[] { null, new string('B', 64) })
             {
                 sharePlatform.DescriptorHash = hash;
@@ -285,31 +277,13 @@ public static partial class FileServiceChecks
             }
             sharePlatform.DescriptorHash = new string('A', 64);
             await shareLedger.UpsertAsync(fingerprint! with { ReconciliationRequired = true }, default);
-            Check(!(await shareProvider.UpdateShareAsync(createRequest.Name, createRequest, Guid.NewGuid(), default)).Succeeded,
+            Check((await shareProvider.ObserveSharesAsync(default)).Items.Single().Ownership == ShareOwnershipEvidence.Pending,
                 "Pending ownership reconciliation blocks matching snapshots");
             await shareLedger.UpsertAsync(fingerprint!, default);
-            sharePlatform.ChangeAfterWrite = true;
-            var racedId = Guid.NewGuid();
-            var mixedRemark = await shareProvider.UpdateShareAsync(createRequest.Name,
-                createRequest with { Description = "own", GuestAllowed = true }, Guid.NewGuid(), default);
-            Check(!mixedRemark.Succeeded && mixedRemark.ProblemCode == FileServiceProblemCodes.ConfigurationInvalid &&
-                await shareLedger.GetAsync(createRequest.Name, default) == fingerprint && sharePlatform.Shares[0].Description == null,
-                "A mixed remark and permission update bypassed review");
-            var raced = await shareProvider.UpdateShareAsync(createRequest.Name, createRequest with { GuestAllowed = true }, racedId, default);
-            Check(!raced.Succeeded && raced.ProblemCode == FileServiceProblemCodes.ReconciliationRequired &&
-                await shareLedger.GetAsync(createRequest.Name, default) == (fingerprint! with { ReconciliationRequired = true, PendingOperation = racedId }) &&
-                (await shareProvider.ObserveSharesAsync(default)).Items.Single().Resource.Value.Drifted,
-                "A concurrent remark edit was adopted as an owned snapshot");
-            await shareLedger.UpsertAsync(fingerprint!, default);
-            sharePlatform.ChangeAfterWrite = false;
-            sharePlatform.Shares[0] = sharePlatform.Shares[0] with { Description = null, GuestAllowed = createRequest.GuestAllowed };
-            var updated = await shareProvider.UpdateShareAsync(createRequest.Name, createRequest with { GuestAllowed = true }, Guid.NewGuid(), CancellationToken.None);
-            Check(updated.Succeeded, "An untouched Windows share updates without a false reconciliation refusal");
             sharePlatform.Shares[0] = sharePlatform.Shares[0] with { ReadOnly = true };
-            var drifted = (await shareProvider.ObserveSharesAsync(CancellationToken.None)).Items[0].Resource.Value;
-            var refused = await shareProvider.UpdateShareAsync(createRequest.Name, createRequest, Guid.NewGuid(), CancellationToken.None);
-            Check(drifted.Drifted && !refused.Succeeded && refused.ProblemCode == FileServiceProblemCodes.ReconciliationRequired,
-                "An externally modified Windows share is still detected as drifted and refuses overwrite");
+            var drifted = (await shareProvider.ObserveSharesAsync(default)).Items.Single().Resource;
+            Check(drifted.Value.Drifted && drifted.Actions.All(a => a.Availability == ActionAvailability.Denied),
+                "External change must block managed writes");
         }
         finally { shareDirectory.Delete(recursive: true); }
         // Host-side share failures must not be reported as an invalid configuration: the Helper has
@@ -382,7 +356,7 @@ public static partial class FileServiceChecks
         public Task<RelaxKonOS.Protocol.Privileged.PrivilegedOperationResult> ObserveLinuxSharesAsync(Guid operationId, CancellationToken ct) => TimedOut();
         public Task<RelaxKonOS.Protocol.Privileged.PrivilegedOperationResult> ReadUsersAsync(Guid operationId, CancellationToken ct) => TimedOut();
         public Task<RelaxKonOS.Protocol.Privileged.PrivilegedOperationResult> ChangeLinuxShareAsync(RelaxKonOS.Protocol.Privileged.SmbLinuxShareChange change, Guid operationId, CancellationToken ct) => TimedOut();
-        public Task<RelaxKonOS.Protocol.Privileged.PrivilegedOperationResult> ApplyWindowsShareAsync(RelaxKonOS.Protocol.Privileged.SmbManagedShareRequest share, string? snapshot, Guid operationId, CancellationToken ct) => TimedOut();
+        public Task<RelaxKonOS.Protocol.Privileged.PrivilegedOperationResult> CreateWindowsShareAsync(RelaxKonOS.Protocol.Privileged.SmbManagedShareRequest share, Guid operationId, CancellationToken ct) => TimedOut();
         public Task<RelaxKonOS.Protocol.Privileged.PrivilegedOperationResult> SetUserEnabledAsync(string username, bool enabled, Guid operationId, CancellationToken ct) => TimedOut();
         public Task<RelaxKonOS.Protocol.Privileged.PrivilegedOperationResult> SetUserPasswordAsync(string username, string password, Guid operationId, CancellationToken ct) => TimedOut();
     }
@@ -415,8 +389,7 @@ public static partial class FileServiceChecks
             return Task.FromResult(new Observation<FileShareItem>(ObservationSummary.Create(DateTimeOffset.UtcNow,
                 [new("fixture", ObservationSourceStatus.Succeeded, [])]), [item]));
         }
-        public Task<FileServiceOperationResultDto> CreateShareAsync(UpsertFileShareRequest request, Guid id, CancellationToken ct) => Task.FromResult(new FileServiceOperationResultDto(id, true));
-        public Task<FileServiceOperationResultDto> UpdateShareAsync(string id, UpsertFileShareRequest request, Guid operationId, CancellationToken ct) => Task.FromResult(new FileServiceOperationResultDto(operationId, true));
+        public Task<FileServiceOperationResultDto> CreateShareAsync(CreateFileShareRequest request, Guid id, CancellationToken ct) => Task.FromResult(new FileServiceOperationResultDto(id, true));
         public Task<IReadOnlyList<FileServiceUserDto>> ListUsersAsync(CancellationToken ct) => Task.FromResult<IReadOnlyList<FileServiceUserDto>>([]);
         public Task<FileServiceOperationResultDto> SetUserEnabledAsync(string username, bool enabled, Guid id, CancellationToken ct) => Task.FromResult(new FileServiceOperationResultDto(id, true));
         public Task<FileServiceOperationResultDto> SetUserPasswordAsync(string username, string password, Guid id, CancellationToken ct) => Task.FromResult(new FileServiceOperationResultDto(id, true));
@@ -436,10 +409,10 @@ public static partial class FileServiceChecks
             DescriptorHash, false, false, uint.MaxValue, 0, DescriptorHash != null && Lossless);
         public Task<SmbWindowsInventory> ObserveSharesAsync(CancellationToken ct) =>
             Task.FromResult(new SmbWindowsInventory(Complete, Shares.Select(Describe).ToArray()));
-        public Task<WindowsShareWrite> ApplyShareAsync(FileShareDto share, string? snapshot, Guid id, CancellationToken ct)
+        public Task<WindowsShareWrite> CreateShareAsync(FileShareDto share, Guid id, CancellationToken ct)
         {
             var digest = Describe(share).Fingerprint();
-            Shares.RemoveAll(item => item.Id == share.Id);
+            if (Shares.Any(item => item.Id == share.Id)) throw new Exception("Duplicate share reached creation");
             Shares.Add(share with { Managed = true, Description = ChangeAfterWrite ? "external" : share.Description });
             return Task.FromResult(new WindowsShareWrite(new(id, true), digest));
         }
@@ -477,7 +450,7 @@ public static partial class FileServiceChecks
                     OutputBase64: Convert.ToBase64String(JsonSerializer.SerializeToUtf8Bytes(receipt))));
             }
             return Task.FromResult(new RelaxKonOS.Protocol.Privileged.PrivilegedOperationResult(
-                request.Operation == RelaxKonOS.Protocol.Privileged.PrivilegedOperationKind.SmbApplyWindowsShare,
+                request.Operation == RelaxKonOS.Protocol.Privileged.PrivilegedOperationKind.SmbCreateWindowsShare,
                 OutputBase64: Convert.ToBase64String(JsonSerializer.SerializeToUtf8Bytes(new SmbWindowsWriteReceipt(WrongOperation ? Guid.NewGuid() : request.OperationId.Value, new string('A', 64))))));
         }
     }

@@ -142,7 +142,6 @@ POST   /api/v1.0/file-services/smb/shares/apply      # ApplyShareChange -> Share
 GET    /api/v1.0/file-services/smb/operations/pending?after={guid}    # Guid[], optional exclusive cursor
 GET    /api/v1.0/file-services/smb/operations/{operationId}    # ShareChangeResult
 POST   /api/v1.0/file-services/smb/shares
-PUT    /api/v1.0/file-services/smb/shares/{shareId}
 
 GET    /api/v1.0/file-services/smb/users
 POST   /api/v1.0/file-services/smb/users/{username}/enable
@@ -169,9 +168,9 @@ GET    /api/v1.0/file-services/smb/connection
 
 条件提交通过 ApplyShareChangeAsync 发送 operationId、reviewId 和原 intent。只有读取及管理授权均有效时才查询同号操作。相同请求返回已有回执，同号不同意图返回 409。新请求在 SMB 互斥锁内重新检查登录、提升、目标、修订、目录和候选。未放行的候选返回 409，不写入操作记录。该通道覆盖外部共享属性和具备创建凭据的 Windows 共享备注，当前生产环境没有注册已验证的原生发布器。
 
-Windows 备注变更统一走字段评审。原托管编辑器锁定备注，Server 与 Helper 均拒绝在旧更新请求中修改备注，权限更新保留原生备注。托管备注评审号绑定创建操作、初始摘要和当前快照。执行前先条件标记台账，再复核权限、目录与操作范围。只有独立回读符合预期、发布器验证通过且原生结果已审计时才条件完成台账。最终记录另行审计。托管成功回执要求 ledgerState 为 recorded，外部成功回执要求 notRequired。原生提交后任何核验、台账或审计缺口都不能报告完整成功。
+Windows 备注变更统一走字段评审。权限编辑器锁定备注，Server 与 Helper 已移除全量更新，权限更新保留原生备注。托管备注评审号绑定创建操作、初始摘要和当前快照。执行前先条件标记台账，再复核权限、目录与操作范围。只有独立回读符合预期、发布器验证通过且原生结果已审计时才条件完成台账。最终记录另行审计。托管成功回执要求 ledgerState 为 recorded，外部成功回执要求 notRequired。原生提交后任何核验、台账或审计缺口都不能报告完整成功。
 
-桌面权限编辑器仅对完整观测、归属已确认且允许编辑的 Windows 共享开放。打开时读取目录与共享 ACL 证据，绑定当前短期引用和双修订。仅允许编辑 SID 与授权，名称、路径、备注、访客、启用和全局只读字段不可在这里更改。保存时只发送发生变化的 SID，确认框显示主体、原授权和新授权。收到拒绝、修订不符或草稿变化时不提交。发生断连后按首次操作号核实，不重新发送。桌面 SDK 已移除按 ID 全量更新，旧 PUT 仍待服务端撤销。
+桌面权限编辑器仅对完整观测、归属已确认且允许编辑的 Windows 共享开放。打开时读取目录与共享 ACL 证据，绑定当前短期引用和双修订。仅允许编辑 SID 与授权，名称、路径、备注、访客、启用和全局只读字段不可在这里更改。保存时只发送发生变化的 SID，确认框显示主体、原授权和新授权。收到拒绝、修订不符或草稿变化时不提交。发生断连后按首次操作号核实，不重新发送。Server 和桌面 SDK 均已删除按 ID 全量更新。
 
 通过评审后先保留目标及操作号，再派发。客户端断开后继续记录原生结果、重新观察、核对目录和审计。原生提交与访问验证、审计完成分别记录，丢失响应不重放。外部共享属性变更不建立所有权记录。SDK 调用方遇到不确定结果应查询原操作号。
 
@@ -204,8 +203,8 @@ SmbObserveWindowsShares                     # Windows only, SmbWindowsInventory(
 SmbPreviewWindowsRemark(name, expectedRevision, description) # Windows only, read-only
 SmbPreviewWindowsPermissions(name, expectedRevision, changes) # Windows only, before/after fingerprints and policy proof
 SmbApplyWindowsPermissions(query, evidence, operationId) # Windows only, operation- and proof-bound receipt
-SmbChangeLinuxShare(kind, id, expectedRevision, replacement, operationId) # Linux only, create/update only, replacement required
-SmbApplyWindowsShare(managedShare, expectedSnapshot, operationId)              # Windows only, immutable name and path on update
+SmbChangeLinuxShare(kind, id, expectedRevision, replacement, operationId) # Linux only, create only, replacement required
+SmbCreateWindowsShare(managedShare, operationId) # Windows only, exclusive NetShareAdd
 # Windows removal is unavailable without proof of creation continuity.
 
 SmbSetUserEnabled(username, enabled)        # Linux Samba only
@@ -272,9 +271,9 @@ Linux 文件适配器从已核验服务入口重新生成候选，要求目标�
 
 Helper 对原始安全描述符做 SHA-256 摘要，区分不可读、无 DACL、空 DACL 和非空 DACL，并单列拒绝与继承标记。允许项投影不能证明有效访问。HostGlobal 的共享指纹覆盖名称、路径、备注、描述符摘要、权限状态、连接上限和原生权限字段。瞬时连接数不参与比较。旧摘要不自动重新登记。指纹不能证明同名重建后的身份连续。Server 与 Helper 须同步升级。
 
-Helper 回传必填的 `PermissionProjectionLossless`。仅对包含 1 至 128 个不重复 SID、无访客、拒绝或继承项的非空 DACL，尝试按客户端可见顺序重建描述符。整个二进制结果须与现场逐字节一致，包括所有者、组、控制位、掩码与 ACE 顺序。不能无损还原时仍展示可读信息，权限编辑返回 `permissions_not_representable`。Server 在登记写入前检查，Helper 重新取证后再检查。该证据只判断当前授权能否表示，不证明所有权、实际访问、目录授权或写入审批。旧全量更新仍须替换为绑定权限修订的主体差异意图。
+Helper 回传必填的 `PermissionProjectionLossless`。仅对包含 1 至 128 个不重复 SID、无访客、拒绝或继承项的非空 DACL，尝试按客户端可见顺序重建描述符。整个二进制结果须与现场逐字节一致，包括所有者、组、控制位、掩码与 ACE 顺序。不能无损还原时仍展示可读信息，权限编辑返回 `permissions_not_representable`。Server 在登记写入前检查，Helper 重新取证后再检查。该证据只判断当前授权能否表示，不证明所有权、实际访问、目录授权或写入审批。主体差异意图须绑定权限修订。
 
-独立权限评审要求读和管理授权、有效短期引用、完整观察、可无损表达的自有 Windows 共享及匹配的创建收据。请求中的 `expectedRevision` 来自共享，`permissionRevision` 来自权限详情。每项 `changes` 必须显式给出 `sid`、`before`、`after`。授权值限于 `read`、`readWrite` 或表示不存在的 null。缺修订返回 428，重复字段、目录 ACL、口令或重复主体返回 400。Helper 只读单项并计算候选指纹。服务端复核会话、授权、目录、共享及收据，变更返回 409。评审签名绑定原意图、作用域引用、归属、候选证据和执行决定。当前 `permission_publication_unverified` 表示尚未开放独立提交，此预览不能授权旧 PUT。
+独立权限评审要求读和管理授权、有效短期引用、完整观察、可无损表达的自有 Windows 共享及匹配的创建收据。请求中的 `expectedRevision` 来自共享，`permissionRevision` 来自权限详情。每项 `changes` 必须显式给出 `sid`、`before`、`after`。授权值限于 `read`、`readWrite` 或表示不存在的 null。缺修订返回 428，重复字段、目录 ACL、口令或重复主体返回 400。Helper 只读单项并计算候选指纹。服务端复核会话、授权、目录、共享及收据，变更返回 409。评审签名绑定原意图、作用域引用、归属、候选证据和执行决定。当前 `permission_publication_unverified` 表示尚未开放独立提交，按 ID 替换共享的 PUT 已撤销。
 
 独立权限提交使用 `operationId`、`reviewId` 与原始 `intent`。提交路径在共享互斥区内核验授权、提权、评审与审计可用性，操作日志按共享目标排他，权限摘要覆盖操作种类、引用、评审号和主体差异。相同请求只返回已有回执，同号异意图返回 409。写后检查完整授权列表、备注、目录证据、候选指纹及原归属记录。核验失败保留待核对标记，禁止把原生提交判为已验证。当前仅隔离测试注册权限执行器，生产环境未注册时拒绝执行。
 
@@ -301,7 +300,7 @@ Linux 配置事务在持有 SMB protocol lock 时严格执行：
 
 切换前失败不改原文件。切换后校验、重载或健康检查失败时，Helper 只在确认主配置与本次写入的 include 未发生漂移时尝试恢复，先验证再恢复并重新加载。未知结果要求人工核对。持久恢复与外部原生共享的局部发布仍待 P2-03b 验收。
 
-Windows 事务在同一 SMB lock 内执行：读取并验证实际 share snapshot → 验证目标目录、SID 和 share ACL → 通过固定 Windows API apply → 重新读取实际对象/ACL、检查 `LanmanServer` 和 TCP 445 → 写入 ownership ledger 与审计。
+Windows 创建在 SMB 互斥区内核对原生清单和归属，独占保留名称并调用 NetShareAdd。名称已存在时返回冲突，不转为覆盖。Server 与 Helper 须同步升级。当前创建请求使用 CreateFileShareRequest，创建评审与父范围修订尚待接入。
 
 HostGlobal v25 为 Windows 所有权表增加创建操作号、首次回读摘要、待核对操作号和规范共享名。旧记录不补造凭据。专用创建前先独占保留名称与操作号，冲突时不调用 Helper。该条记录在完成前不能证明归属。Helper 的 SmbWindowsWriteReceipt 返回操作号和原生指纹。Server 比较操作号、路径、名称及独立回读指纹后，才允许以原操作号条件完成登记。后续更新不覆盖创建摘要。派发后发生断连仍继续核对，回读失败或完成登记失败保留待核对状态。Server、Helper 和 HostGlobal 迁移须同步部署。
 

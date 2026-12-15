@@ -354,7 +354,7 @@ sealed class FakeClient : IServerFileServices
  public Task<FileServiceConnectionInfoDto> GetConnectionAsync(CancellationToken ct = default) { Read("connection"); return Task.FromResult(new FileServiceConnectionInfoDto("host",445,"\\\\host\\","smb://host/")); }
  private Task<FileServiceOperationResultDto> Result() { Writes++; BeforeWriteReceipt?.Invoke(); if (RejectWrite is { } status) throw new HttpRequestException("test refusal", null, status); if (LoseWriteReceipt) throw new HttpRequestException("test lost receipt"); return Task.FromResult(new FileServiceOperationResultDto(Guid.NewGuid(),true)); }
  public Task<FileServiceOperationResultDto> LifecycleAsync(SmbLifecycleAction action, CancellationToken ct = default) { State = action == SmbLifecycleAction.Stop ? FileServiceRuntimeState.Stopped : FileServiceRuntimeState.Running; return Result(); }
- public Task<FileServiceOperationResultDto> CreateShareAsync(UpsertFileShareRequest r,CancellationToken ct = default) => Result();
+ public Task<FileServiceOperationResultDto> CreateShareAsync(CreateFileShareRequest r,CancellationToken ct = default) => Result();
  public Task<FileServiceOperationResultDto> SetUserEnabledAsync(string username,bool enabled,CancellationToken ct = default) => Result();
  public Task<FileServiceOperationResultDto> SetSambaPasswordAsync(string username,SetSambaPasswordRequest r,CancellationToken ct = default) => Result();
  public Task<bool> ElevateAsync(HostAdministratorCredentials credentials,CancellationToken ct = default)

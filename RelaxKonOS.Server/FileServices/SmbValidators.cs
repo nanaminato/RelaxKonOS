@@ -6,7 +6,7 @@ namespace RelaxKonOS.Server.FileServices;
 
 internal static partial class SmbValidators
 {
-    public static string? ValidateShare(UpsertFileShareRequest request, bool windows)
+    public static string? ValidateShare(CreateFileShareRequest request, bool windows)
     {
         if (string.IsNullOrWhiteSpace(request.Name) || !ShareName().IsMatch(request.Name) || IsInjection(request.Name)) return FileServiceProblemCodes.ConfigurationInvalid;
         if (request.Description is { Length: > 256 } || IsInjection(request.Description)) return FileServiceProblemCodes.ConfigurationInvalid;
@@ -19,7 +19,7 @@ internal static partial class SmbValidators
     }
     public static bool IsValidUsername(string? value) => value is { Length: > 0 and <= 64 } && UnixUser().IsMatch(value) && !IsInjection(value);
     public static bool IsValidPassword(string? value) => value is { Length: >= 12 and <= 1024 } && !value.Any(char.IsControl);
-    public static SmbManagedShareRequest ToHelper(string id, UpsertFileShareRequest request) => new(id, request.Name, Path.GetFullPath(request.Path), request.Description,
+    public static SmbManagedShareRequest ToHelper(string id, CreateFileShareRequest request) => new(id, request.Name, Path.GetFullPath(request.Path), request.Description,
         request.ReadOnly, request.Enabled, request.GuestAllowed, request.Permissions.Select(p => new SmbSharePermissionRequest(p.Principal, p.Access.ToString())).ToArray());
     private static bool IsReparsePath(string full)
     {

@@ -48,7 +48,7 @@ public sealed record FileShareDto(
     [JsonIgnore] public bool? DisplayGuestAllowed => DiskFlags is null ? GuestAllowed : DiskFlags.GuestAllowed;
 }
 
-public sealed record UpsertFileShareRequest(
+public sealed record CreateFileShareRequest(
     [property: JsonPropertyName("name")] string Name,
     [property: JsonPropertyName("path")] string Path,
     [property: JsonPropertyName("description")] string? Description,

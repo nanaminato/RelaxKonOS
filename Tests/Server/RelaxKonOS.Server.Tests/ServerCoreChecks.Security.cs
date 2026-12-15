@@ -167,11 +167,12 @@ internal static void VerifySmbProtocolAndElevationContract()
 {
     TestAssert.Assert(Enum.GetValues<FileServiceProtocol>().SequenceEqual([FileServiceProtocol.Smb]), "File Services V1 must expose SMB only.");
     TestAssert.Assert(Enum.IsDefined(PrivilegedOperationKind.SmbDetect) && Enum.IsDefined(PrivilegedOperationKind.SmbChangeLinuxShare)
-        && Enum.IsDefined(PrivilegedOperationKind.SmbApplyWindowsShare) && !Enum.IsDefined(PrivilegedOperationKind.SmbApplyWindowsShare + 1)
-        && !Enum.IsDefined(PrivilegedOperationKind.SmbApplyWindowsShare + 2) && Enum.IsDefined(PrivilegedOperationKind.SmbReadUsers)
+        && Enum.IsDefined(PrivilegedOperationKind.SmbCreateWindowsShare)
+        && Enumerable.Range(1, 3).All(i => !Enum.IsDefined(PrivilegedOperationKind.SmbChangeLinuxShare + i))
+        && Enum.IsDefined(PrivilegedOperationKind.SmbReadUsers)
         && Enum.IsDefined(PrivilegedOperationKind.SmbSetUserPassword), "Closed SMB Helper operations are missing.");
     TestAssert.Assert(FileServiceApiRoutes.Status.EndsWith("/file-services/smb/status", StringComparison.Ordinal)
-        && FileServiceApiRoutes.ShareById.Contains("{shareId}", StringComparison.Ordinal)
+        && FileServiceApiRoutes.SharePermissionApply.EndsWith("/{shareRef}/permissions/apply", StringComparison.Ordinal)
         && FileServiceApiRoutes.UserPassword.EndsWith("/password", StringComparison.Ordinal), "SMB API routes changed unexpectedly.");
     var properties = typeof(FileShareDto).GetProperties().Select(x => x.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
     TestAssert.Assert(!properties.Contains("password"), "A share response must never contain a password.");

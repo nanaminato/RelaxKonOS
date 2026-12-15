@@ -27,7 +27,7 @@ internal static class WindowsSmbNativeOperations
         PrivilegedOperationKind.SmbPreviewWindowsPermissions => Task.FromResult(PreviewPermissions(request)),
         PrivilegedOperationKind.SmbPreviewWindowsRemark => Task.FromResult(PreviewRemark(request)),
         PrivilegedOperationKind.SmbObserveWindowsShares => Task.FromResult(Output(WindowsSmbInventory.Read(ReadPage))),
-        PrivilegedOperationKind.SmbApplyWindowsShare => Task.FromResult(ApplyShare(request.SmbShare, request.SmbExpectedSnapshot, request.OperationId)),
+        PrivilegedOperationKind.SmbCreateWindowsShare => Task.FromResult(CreateShare(request)),
         _ => Task.FromResult(Fail(PrivilegedProblemCode.UnsupportedOperation, "SMB operation is unavailable on Windows")),
     };
     private static PrivilegedOperationResult PreviewPermissions(PrivilegedOperationRequest request)
@@ -219,47 +219,41 @@ internal static class WindowsSmbNativeOperations
         }
         return new(info.Name, info.Path, info.Type, info.Remark, bytes, info.MaxUses, info.Permissions);
     }
-    private static PrivilegedOperationResult ApplyShare(SmbManagedShareRequest? request, string? expectedSnapshot, Guid? operationId)
+    private static PrivilegedOperationResult CreateShare(PrivilegedOperationRequest envelope)
     {
-        if (operationId is not { } id || id == Guid.Empty || request is null || request.Id != request.Name || !IsValid(request) || IsDefaultShare(request.Name)) return Fail(PrivilegedProblemCode.InvalidRequest, "invalid Windows SMB share request");
+        if (envelope.OperationId is not { } id || id == Guid.Empty || envelope.SmbShare is not { } request ||
+            envelope != new PrivilegedOperationRequest(envelope.Operation, OperationId: id, SmbShare: request,
+                Version: envelope.Version, Correlation: envelope.Correlation) ||
+            request.Id != request.Name || !IsValid(request) || IsDefaultShare(request.Name))
+            return Fail(PrivilegedProblemCode.InvalidRequest, "Invalid Windows SMB creation.");
         try
         {
-            var existing = GetShare(request.Name);
-            if (existing is null ? expectedSnapshot is not null :
-                string.IsNullOrEmpty(expectedSnapshot) || Fingerprint(existing) != expectedSnapshot ||
-                !WindowsSmbInventory.Describe(existing).PermissionProjectionLossless ||
-                existing.Name != request.Name || existing.Path != request.Path ||
-                (existing.Remark ?? "") != (request.Description ?? ""))
-                return Fail(PrivilegedProblemCode.Conflict, "Windows SMB share changed externally");
+            if (GetShare(request.Name) != null)
+                return Fail(PrivilegedProblemCode.Conflict, "Windows SMB share already exists.");
             var descriptor = WindowsSmbShareSecurity.CreateDescriptor(request.Permissions, request.ReadOnly, request.GuestAllowed);
             var descriptorMemory = Marshal.AllocHGlobal(descriptor.Length);
             try
             {
                 Marshal.Copy(descriptor, 0, descriptorMemory, descriptor.Length);
-                var info = new ShareInfo502(request.Name, 0, existing is null ? request.Description : existing.Remark, request.Path, null, 0, descriptorMemory)
+                var info = new ShareInfo502(request.Name, 0, request.Description, request.Path, null, 0, descriptorMemory)
                 {
-                    MaxUses = existing?.MaxUses ?? uint.MaxValue,
-                    Permissions = existing?.NativePermissions ?? 0
+                    MaxUses = uint.MaxValue,
+                    Permissions = 0
                 };
-                uint parameterError;
-                int status;
-                if (existing is null) status = NetShareAdd(null, 502, ref info, out parameterError);
-                else status = NetShareSetInfo(null, request.Name, 502, ref info, out parameterError);
+                var status = NetShareAdd(null, 502, ref info, out _);
                 if (status != 0) return Fail(status is ErrorAccessDenied ? PrivilegedProblemCode.AccessDenied : status is ErrorAlreadyExists ? PrivilegedProblemCode.Conflict : PrivilegedProblemCode.InternalError, "Windows SMB share apply failed");
             }
             finally { Marshal.FreeHGlobal(descriptorMemory); }
             var applied = GetShare(request.Name);
             if (applied is null || applied.Name != request.Name || applied.Path != request.Path ||
                 (applied.Remark ?? "") != (request.Description ?? "") ||
-                applied.MaxUses != (existing?.MaxUses ?? uint.MaxValue) ||
-                applied.NativePermissions != (existing?.NativePermissions ?? 0) ||
+                applied.MaxUses != uint.MaxValue ||
+                applied.NativePermissions != 0 ||
                 !SameDacl(descriptor, applied.Descriptor!) || Fingerprint(applied) is not { } digest)
                 return Fail(PrivilegedProblemCode.Conflict, "Windows SMB share readback mismatch");
             if (!IsLanmanServerRunning() || !IsTcpPortListening())
             {
-                if (existing is null) return Fail(PrivilegedProblemCode.Conflict, "Windows SMB creation requires reconciliation");
-                if (!RestoreShare(existing, request.Name, digest)) return Fail(PrivilegedProblemCode.InternalError, "Windows SMB share rollback failed");
-                return Fail(PrivilegedProblemCode.InternalError, "Windows SMB share health check failed");
+                return Fail(PrivilegedProblemCode.Conflict, "Windows SMB creation requires reconciliation");
             }
             return Output(new SmbWindowsWriteReceipt(id, digest));
         }
@@ -276,31 +270,6 @@ internal static class WindowsSmbNativeOperations
             return result;
         }
         return Encode(expected) is { } wanted && Encode(actual) is { } found && wanted.SequenceEqual(found);
-    }
-
-    private static bool RestoreShare(WindowsShareRow snapshot, string name, string written)
-    {
-        try
-        {
-            var current = GetShare(name);
-            if (current is null || Fingerprint(current) != written)
-                return false;
-            if (snapshot.Descriptor is not { } descriptor || Fingerprint(snapshot) is not { } original) return false;
-            var memory = Marshal.AllocHGlobal(descriptor.Length);
-            try
-            {
-                Marshal.Copy(descriptor, 0, memory, descriptor.Length);
-                var info = new ShareInfo502(name, 0, snapshot.Remark, snapshot.Path!, null, 0, memory)
-                {
-                    MaxUses = snapshot.MaxUses,
-                    Permissions = snapshot.NativePermissions
-                };
-                var status = NetShareSetInfo(null, name, 502, ref info, out _);
-                return status == 0 && GetShare(name) is { } restored && Fingerprint(restored) == original;
-            }
-            finally { Marshal.FreeHGlobal(memory); }
-        }
-        catch { return false; }
     }
 
     private static WindowsShareRow? GetShare(string name)
@@ -374,7 +343,6 @@ internal static class WindowsSmbNativeOperations
     [DllImport("Netapi32.dll", CharSet = CharSet.Unicode)] private static extern int NetShareEnum(string? server, int level, out IntPtr buffer, uint preferredMaximumLength, out uint entriesRead, out uint totalEntries, ref int resumeHandle);
     [DllImport("Netapi32.dll", CharSet = CharSet.Unicode)] private static extern int NetShareGetInfo(string? server, string netName, int level, out IntPtr buffer);
     [DllImport("Netapi32.dll", CharSet = CharSet.Unicode)] private static extern int NetShareAdd(string? server, int level, ref ShareInfo502 buffer, out uint parameterError);
-    [DllImport("Netapi32.dll", CharSet = CharSet.Unicode)] private static extern int NetShareSetInfo(string? server, string netName, int level, ref ShareInfo502 buffer, out uint parameterError);
     [DllImport("Netapi32.dll")] private static extern int NetApiBufferFree(IntPtr buffer);
     [DllImport("Advapi32.dll")] private static extern int GetSecurityDescriptorLength(IntPtr securityDescriptor);
     private static PrivilegedOperationResult Fail(PrivilegedProblemCode code, string error) => new(false, 1, Error: error, ProblemCode: code);

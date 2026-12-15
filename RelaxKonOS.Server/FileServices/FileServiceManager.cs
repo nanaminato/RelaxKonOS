@@ -14,8 +14,7 @@ public sealed class FileServiceManager(IFileServiceProviderResolver resolver) : 
     public Task<IReadOnlyList<FileServiceUserDto>> ListUsersAsync(CancellationToken ct) => Provider?.ListUsersAsync(ct) ?? Task.FromResult<IReadOnlyList<FileServiceUserDto>>([]);
     public Task<FileServiceOperationResultDto> InstallAsync(CancellationToken ct) => Mutate(c => c.InstallSupported, p => p.InstallAsync(Guid.NewGuid(), ct), ct);
     public Task<FileServiceOperationResultDto> LifecycleAsync(SmbLifecycleAction action, CancellationToken ct) => Mutate(c => c.ServiceControlSupported, p => p.LifecycleAsync(action, Guid.NewGuid(), ct), ct);
-    public Task<FileServiceOperationResultDto> CreateShareAsync(UpsertFileShareRequest request, CancellationToken ct) => Mutate(c => c.ShareCreationSupported, p => p.CreateShareAsync(request, Guid.NewGuid(), ct), ct);
-    public Task<FileServiceOperationResultDto> UpdateShareAsync(string id, UpsertFileShareRequest request, CancellationToken ct) => Mutate(c => c.SharePermissionChangeSupported, p => p.UpdateShareAsync(id, request, Guid.NewGuid(), ct), ct);
+    public Task<FileServiceOperationResultDto> CreateShareAsync(CreateFileShareRequest request, CancellationToken ct) => Mutate(c => c.ShareCreationSupported, p => p.CreateShareAsync(request, Guid.NewGuid(), ct), ct);
     public Task<FileServiceOperationResultDto> SetUserEnabledAsync(string username, bool enabled, CancellationToken ct) => Mutate(c => c.SambaCredentialsSupported, p => p.SetUserEnabledAsync(username, enabled, Guid.NewGuid(), ct), ct);
     public Task<FileServiceOperationResultDto> SetUserPasswordAsync(string username, string password, CancellationToken ct) => Mutate(c => c.SambaCredentialsSupported, p => p.SetUserPasswordAsync(username, password, Guid.NewGuid(), ct), ct);
     public FileServiceConnectionInfoDto GetConnectionInfo()

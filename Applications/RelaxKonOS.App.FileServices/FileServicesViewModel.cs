@@ -457,7 +457,7 @@ public sealed partial class FileServicesViewModel(IServerFileServices client, IA
         ShareReadOnly = ShareGuestAllowed = false;
         ShareEnabled = true;
     }
-    private bool TryShareRequest(out UpsertFileShareRequest request)
+    private bool TryShareRequest(out CreateFileShareRequest request)
     {
         request = default!;
         if (string.IsNullOrWhiteSpace(ShareName) || string.IsNullOrWhiteSpace(SharePath))
@@ -469,7 +469,7 @@ public sealed partial class FileServicesViewModel(IServerFileServices client, IA
             if (!item.HasValidPrincipal) { Status = Ref("windows_sid_required"); return false; }
             rules.Add(new FileSharePermissionDto(item.Principal.Trim(), item.SelectedAccess.Value));
         }
-        request = new UpsertFileShareRequest(ShareName.Trim(), SharePath.Trim(), string.IsNullOrWhiteSpace(ShareDescription) ? null : ShareDescription.Trim(), ShareReadOnly, ShareEnabled, ShareGuestAllowed, rules); return true;
+        request = new CreateFileShareRequest(ShareName.Trim(), SharePath.Trim(), string.IsNullOrWhiteSpace(ShareDescription) ? null : ShareDescription.Trim(), ShareReadOnly, ShareEnabled, ShareGuestAllowed, rules); return true;
     }
     private async Task<bool> Apply(Func<Task<FileServiceOperationResultDto>> action, Func<Task<bool>>? confirm = null, Func<bool>? targetCurrent = null, string targetFailure = "share_target_changed")
     {

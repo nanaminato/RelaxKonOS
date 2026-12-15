@@ -6,7 +6,7 @@ using RelaxKonOS.Protocol.FileServices;
 namespace RelaxKonOS.Protocol.Privileged;
 
 [JsonConverter(typeof(JsonStringEnumConverter<SmbLinuxChangeKind>))]
-public enum SmbLinuxChangeKind { Create = 1, Update = 2 }
+public enum SmbLinuxChangeKind { Create = 1 }
 
 // The privileged boundary accepts exactly one target. Never use a display projection as
 // the replacement document. The helper checks the complete private baseline again.
@@ -31,7 +31,7 @@ public sealed record SmbLinuxShareChange([property: JsonRequired] SmbLinuxChange
     public bool IsValid() => Id is { Length: > 0 and <= 64 } && ExpectedRevision is { Length: 64 }
         && ExpectedRevision.All(char.IsAsciiHexDigitLower) && Kind switch
         {
-            SmbLinuxChangeKind.Create or SmbLinuxChangeKind.Update =>
+            SmbLinuxChangeKind.Create =>
                 Replacement is { Name.Length: > 0, Path.Length: > 0, Permissions: not null }
                 && Replacement.Id == Id && Replacement.Permissions.All(p => p is { Principal.Length: > 0 }),
             _ => false

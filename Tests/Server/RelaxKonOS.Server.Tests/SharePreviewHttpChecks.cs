@@ -92,6 +92,13 @@ internal static class SharePreviewHttpChecks
         app.MapFileServiceEndpoints();
         await app.StartAsync();
         using var client = new HttpClient { BaseAddress = new Uri(app.Urls.Single()) };
+        using (var replace = new HttpRequestMessage(HttpMethod.Put, FileServiceApiRoutes.Shares + "/fixture"))
+        {
+            replace.Headers.Add("X-Test-Role", "manager");
+            using var rejected = await client.SendAsync(replace);
+            TestAssert.Assert(rejected.StatusCode is HttpStatusCode.MethodNotAllowed or HttpStatusCode.NotFound,
+                "A manager can still submit full share replacements.");
+        }
         using (var direct = new HttpRequestMessage(HttpMethod.Delete, FileServiceApiRoutes.Shares + "/fixture"))
         {
             direct.Headers.Add("X-Test-Role", "manager");

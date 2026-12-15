@@ -19,7 +19,6 @@ public static class FileServiceApiRoutes
     public const string SharePermissionApply = SharePermissions + "/apply";
     public const string SharePermissionPreview = SharePermissions + "/preview";
     public const string SharePermissions = Shares + "/{shareRef}/permissions";
-    public const string ShareById = Shares + "/{shareId}";
     public const string Users = Smb + "/users";
     public const string EnableUser = Users + "/{username}/enable";
     public const string DisableUser = Users + "/{username}/disable";

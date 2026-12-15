@@ -45,7 +45,7 @@ internal sealed class ServerFileServicesCapability(AppId appId, IAppPermissionMa
     public Task<FileServiceOperationResultDto> LifecycleAsync(SmbLifecycleAction action, CancellationToken ct) =>
         InvokeAsync(token => Client.LifecycleAsync(action, token), true, ct);
 
-    public Task<FileServiceOperationResultDto> CreateShareAsync(UpsertFileShareRequest request, CancellationToken ct) =>
+    public Task<FileServiceOperationResultDto> CreateShareAsync(CreateFileShareRequest request, CancellationToken ct) =>
         InvokeAsync(token => Client.CreateShareAsync(request, token), true, ct);
 
     public Task<IReadOnlyList<FileServiceUserDto>> ListUsersAsync(CancellationToken ct) =>

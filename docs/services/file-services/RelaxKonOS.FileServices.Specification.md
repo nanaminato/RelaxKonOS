@@ -344,13 +344,9 @@ public interface IFileServiceProvider
     Task<IReadOnlyList<FileShare>> GetSharesAsync(
         CancellationToken cancellationToken);
 
-    Task CreateShareAsync(
-        FileShare share,
-        CancellationToken cancellationToken);
-
-    Task UpdateShareAsync(
-        FileShare share,
-        CancellationToken cancellationToken);
+    Task<FileServiceOperationResultDto> CreateShareAsync(CreateFileShareRequest request, CancellationToken ct = default);
+    Task<SharePermissionPreview> PreviewSharePermissionsAsync(string shareRef, SharePermissionIntent intent, CancellationToken ct = default);
+    Task<ShareChangeResult> ApplySharePermissionsAsync(string shareRef, ApplySharePermissions request, CancellationToken ct = default);
 
     Task<ShareChangePreview> PreviewShareChangeAsync(ShareChangeIntent intent, CancellationToken ct = default);
 
