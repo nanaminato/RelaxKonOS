@@ -23,6 +23,7 @@ internal static class ObservationAuthorizationChecks
 {
     internal static async Task RunAsync()
     {
+        await GitWorktreeReferenceChecks.RunAsync();
         var users = new InMemoryUserRepository();
         var user = users.Add(new() { Id = Guid.NewGuid(), SecurityVersion = 1 });
         var services = new ServiceCollection();

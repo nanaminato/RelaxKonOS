@@ -1,5 +1,9 @@
 # 内置应用无状态化实施记录
 
+## P2-01 · 宿主工作树引用
+
+新增宿主内存引用表与授权捕获，绑定 P1 文件读取范围、设备、登录、工作空间、用户和系统身份。暂定每会话 128 个、每宿主 4096 个，空闲 30 分钟、最长 8 小时。容量和期限待真实窗口负载复核。Server.Tests --observations-only 通过，使用内存会话库和可推进时钟核对注销、读取中撤权、跨主体隔离、三类目录实体变化、实例重建、超时和淘汰。此项为宿主内部验证，尚未切换外部协议。
+
 ## P2-01 · 宿主目录锁与实体复核
 
 用户执行协议 1.12，Server、Helper 和 Git 模块须配套更新。Windows Debug 构建 Helper，通过 Server.Tests --user-execution-only、--terminal-contract-only、--git-conflicts-only 和 GitWorkspace.Tests（78 项工作区检查及账号、模拟 Helper 检查）。验证目录换位、关联工作树共用锁、取消部分持锁、释放后重试和锁内身份漂移拒写。原 26 个按登记 ID 加锁的入口均已改用宿主协调。
