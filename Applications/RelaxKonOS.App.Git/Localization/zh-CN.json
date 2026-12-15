@@ -429,12 +429,12 @@
         "git.dialog.pull.cancel": "取消",
         "git.dialog.pull.strategy": "策略",
 
-        "git.dialog.register.name_placeholder": "仓库名称…",
-        "git.dialog.register.path_placeholder": "/绝对/路径/到/仓库",
+        "git.dialog.register.absolute": "请输入服务器上的绝对路径。",
+        "git.dialog.register.path_placeholder": "/srv/projects/repo",
         "git.dialog.register.register_btn": "注册",
         "git.dialog.register.cancel": "取消",
         "git.dialog.register.name_label": "名称",
-        "git.dialog.register.path_label": "路径（绝对）",
+        "git.dialog.register.path_label": "服务器路径",
 
         "git.dialog.confirm.yes": "是",
         "git.dialog.confirm.no": "否",

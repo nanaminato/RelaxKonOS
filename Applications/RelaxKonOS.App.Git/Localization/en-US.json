@@ -429,12 +429,12 @@
         "git.dialog.pull.cancel": "Cancel",
         "git.dialog.pull.strategy": "Strategy",
 
-        "git.dialog.register.name_placeholder": "Repository name…",
-        "git.dialog.register.path_placeholder": "/absolute/path/to/repo",
+        "git.dialog.register.absolute": "Enter an absolute path on the server.",
+        "git.dialog.register.path_placeholder": "/srv/projects/repo",
         "git.dialog.register.register_btn": "Register",
         "git.dialog.register.cancel": "Cancel",
         "git.dialog.register.name_label": "Name",
-        "git.dialog.register.path_label": "Path (absolute)",
+        "git.dialog.register.path_label": "Server path",
 
         "git.dialog.confirm.yes": "Yes",
         "git.dialog.confirm.no": "No",

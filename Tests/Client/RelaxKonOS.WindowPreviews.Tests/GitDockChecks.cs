@@ -135,6 +135,35 @@ internal static class GitDockChecks
             foreach (var culture in new[] { "en-US", "zh-CN", "ja-JP" })
             {
                 settings.Language = culture;
+                foreach (var location in new[] { "/srv/" + new string('p', 100) + "/项目 A/", @"D:\work\项目 A\", @"\\host\share\项目 A" })
+                {
+                    var registering = dialogs.ShowRegisterRepositoryDialogAsync(null!, vm);
+                    Dispatcher.UIThread.RunJobs();
+                    var registration = (Grid)host.Content!;
+                    var boxes = registration.GetVisualDescendants().OfType<TextBox>().ToArray();
+                    var path = boxes[0];
+                    var title = boxes[1];
+                    var register = registration.GetVisualDescendants().OfType<Button>().Single(button => button.Classes.Contains("primary"));
+                    Check(path.IsFocused && !register.IsEnabled, "Registration begins in the server path.");
+                    path.Text = "relative/project";
+                    Enter();
+                    Check(!register.IsEnabled && !registering.IsCompleted && registration.GetVisualDescendants().OfType<TextBlock>()
+                        .Any(block => block.IsEffectivelyVisible && block.Text == LocalizedText.Get("git.dialog.register.absolute")),
+                        "A relative repository path shows an inline explanation.");
+                    path.Text = location;
+                    host.UpdateLayout();
+                    Check(register.IsEnabled && title.PlaceholderText == "项目 A" && register.TranslatePoint(default, host) is { } origin &&
+                        origin.Y + register.Bounds.Height <= host.ClientSize.Height && register.Bounds.Right <= host.ClientSize.Width,
+                        "Registration suggests the final directory and keeps its action visible.");
+                    title.Text = " Custom ";
+                    path.Text = "/tmp/other";
+                    Check(title.Text == " Custom " && title.PlaceholderText == "other", "Changing the path preserves a custom name.");
+                    path.Text = location;
+                    if (location.StartsWith('/')) title.Text = "";
+                    Enter();
+                    Check(registering.IsCompleted && await registering == new GitRepositoryRegistration(
+                        location.StartsWith('/') ? "项目 A" : "Custom", location), "Registration keeps the exact server path and uses the chosen name.");
+                }
                 foreach (var selected in new[] { vm.Branches[1] with { Tracking = "team/ui" }, new GitBranchDto("team/feature/ui", "c", IsRemote: true) })
                 {
                     var pulling = dialogs.ShowPullDialogAsync(null!, vm, selected);

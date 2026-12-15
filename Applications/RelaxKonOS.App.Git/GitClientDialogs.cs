@@ -422,37 +422,59 @@ public sealed partial class GitClientDialogs(IGitDialogPresenter presenter, Func
 
     private Control BuildRegisterDialog(ModalDialog<GitRepositoryRegistration?> dialog)
     {
-        var nameBox = new TextBox { PlaceholderText = localize("git.dialog.register.name_placeholder") };
-        var pathBox = new TextBox { PlaceholderText = localize("git.dialog.register.path_placeholder") };
-
-        var registerBtn = new Button { Content = localize("git.dialog.register.register_btn"), HorizontalAlignment = HorizontalAlignment.Right };
-        registerBtn.Click += (_, _) =>
+        var path = new TextBox { PlaceholderText = localize("git.dialog.register.path_placeholder") };
+        var name = new TextBox();
+        var issue = new TextBlock { Text = localize("git.dialog.register.absolute"), TextWrapping = TextWrapping.Wrap };
+        var register = new Button { Content = localize("git.dialog.register.register_btn") };
+        register.Classes.Add("primary");
+        var cancel = new Button { Content = localize("git.dialog.register.cancel") };
+        string suggestedName = "";
+        string EffectiveName() => string.IsNullOrWhiteSpace(name.Text) ? suggestedName : name.Text.Trim();
+        void Update()
         {
-            if (string.IsNullOrWhiteSpace(nameBox.Text) || string.IsNullOrWhiteSpace(pathBox.Text)) return;
-            dialog.Close(new GitRepositoryRegistration(nameBox.Text!, pathBox.Text!));
-        };
-
-        var cancelBtn = new Button { Content = localize("git.dialog.register.cancel"), HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(8, 0, 0, 0) };
-        cancelBtn.Click += (_, _) => dialog.Cancel();
-
-        return new StackPanel
+            // Interpret the server path independently of the desktop operating system.
+            var value = path.Text ?? "";
+            var drive = value.Length >= 3 && char.IsAsciiLetter(value[0]) && value[1] == ':' && value[2] is '/' or '\\';
+            var unc = value.StartsWith(@"\\", StringComparison.Ordinal);
+            var normalized = drive || unc ? value.Replace('\\', '/') : value;
+            var absolute = value.StartsWith('/') || drive ||
+                (unc && normalized.Split('/', StringSplitOptions.RemoveEmptyEntries).Length >= 2);
+            var folder = normalized.TrimEnd('/').Split('/').Last();
+            suggestedName = !absolute || folder is "." or ".." || (drive && normalized.TrimEnd('/').Length == 2)
+                ? "" : folder.Trim();
+            name.PlaceholderText = suggestedName;
+            issue.IsVisible = !absolute && !string.IsNullOrWhiteSpace(value);
+            register.IsEnabled = absolute && EffectiveName().Length > 0;
+        }
+        void Submit()
         {
-            Margin = new Thickness(16),
-            Spacing = 12,
+            if (register.IsEnabled) dialog.Close(new GitRepositoryRegistration(EffectiveName(), path.Text!));
+        }
+        foreach (var box in new[] { path, name })
+        {
+            box.TextChanging += (_, _) => Update();
+            box.KeyDown += (_, e) =>
+            {
+                if (e.Key != Key.Enter || e.KeyModifiers != KeyModifiers.None) return;
+                e.Handled = true;
+                if (register.IsEnabled) Submit();
+                else if (box == path && !issue.IsVisible && !string.IsNullOrWhiteSpace(path.Text)) name.Focus();
+            };
+        }
+        register.Click += (_, _) => Submit();
+        cancel.Click += (_, _) => dialog.Cancel();
+        Update();
+        var layout = DialogLayout(new StackPanel
+        {
+            Spacing = 6,
             Children =
             {
-                new TextBlock { Text = localize("git.dialog.register.name_label"), FontSize = 13 },
-                nameBox,
-                new TextBlock { Text = localize("git.dialog.register.path_label"), FontSize = 13 },
-                pathBox,
-                new StackPanel
-                {
-                    Orientation = Orientation.Horizontal,
-                    HorizontalAlignment = HorizontalAlignment.Right,
-                    Children = { registerBtn, cancelBtn }
-                }
+                new TextBlock { Text = localize("git.dialog.register.path_label") }, path, issue,
+                new TextBlock { Text = localize("git.dialog.register.name_label") }, name
             }
-        };
+        }, register, cancel);
+        layout.Loaded += (_, _) => path.Focus();
+        return layout;
     }
 
     private Control BuildConfirmDialog(string message, ModalDialog<bool?> dialog)
