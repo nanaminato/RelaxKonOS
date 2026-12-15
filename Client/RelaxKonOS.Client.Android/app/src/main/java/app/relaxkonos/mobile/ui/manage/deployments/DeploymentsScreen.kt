@@ -18,6 +18,11 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.input.KeyboardType
@@ -273,8 +278,20 @@ private fun CatalogInstallDialog(
 }
 
 @Composable
+private fun WizardLayout(step: Int, modifier: Modifier, content: @Composable (Modifier) -> Unit) {
+    BoxWithConstraints(modifier.fillMaxSize()) {
+        // In a short window the header and actions would leave no room for the fields.
+        val short = maxHeight < 320.dp * LocalDensity.current.fontScale.coerceAtLeast(1f)
+        val scroll = key(step) { rememberScrollState() }
+        Column(if (short) Modifier.fillMaxSize().verticalScroll(scroll) else Modifier.fillMaxSize()) {
+            content(if (short) Modifier else Modifier.weight(1f).verticalScroll(scroll))
+        }
+    }
+}
+
+@Composable
 @OptIn(ExperimentalMaterial3Api::class)
-private fun DeploymentCreateDialog(
+internal fun DeploymentCreateDialog(
     templates: List<DeploymentTemplate>,
     submitting: Boolean,
     submission: ApiResult<DeploymentOperation>?,
@@ -294,6 +311,7 @@ private fun DeploymentCreateDialog(
     onServerArchiveStage: (String) -> Unit,
     onClearArchive: () -> Unit,
     onArchiveSubmit: (ArchiveDeploymentDefinition, String) -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     // A list refresh after submission must not reset the wizard while its progress step is open.
     val form = remember { DeploymentCreateForm(templates) }
@@ -325,18 +343,19 @@ private fun DeploymentCreateDialog(
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
     ) {
         Surface(modifier = Modifier.fillMaxSize().safeDrawingPadding(), color = MaterialTheme.colorScheme.surface) {
-            Column(Modifier.fillMaxSize()) {
+            WizardLayout(form.step, modifier) { body ->
                 ScreenHeader(
-                    title = stringResource(R.string.deployments_create_title),
-                    subtitle = "${form.step + 1} / 7 · ${stringResource(stepTitles[form.step])}",
+                    title = stringResource(stepTitles[form.step]),
+                    compact = true,
+                    inlineTrailing = true,
+                    trailing = { Text("${form.step + 1} / ${stepTitles.size}", style = MaterialTheme.typography.labelLarge) },
                     onBack = if (!submitting && !archiveStaging) requestClose else null,
                     modifier = Modifier.padding(horizontal = Spacing.lg, vertical = Spacing.md),
                 )
                 Column(
-                    Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = Spacing.lg),
+                    body.padding(horizontal = Spacing.lg),
                     verticalArrangement = Arrangement.spacedBy(Spacing.md),
                 ) {
-                    Text(stringResource(stepTitles[form.step]), style = MaterialTheme.typography.titleMedium)
                     when (form.step) {
                         0 -> {
                             OutlinedTextField(form.name, { form.name = it }, label = { Text(stringResource(R.string.deployments_name)) },
@@ -501,12 +520,18 @@ private fun DeploymentCreateDialog(
                             }
                         }
                     }
-                    if (problem != null) Text(stringResource(R.string.deployments_step_error, wizardProblemField(problem)), color = MaterialTheme.colorScheme.error)
                 }
                 HorizontalDivider()
-                FlowRow(modifier = Modifier.fillMaxWidth().padding(Spacing.lg), horizontalArrangement = Arrangement.End,
+                if (problem != null) Text(
+                    stringResource(R.string.deployments_step_error, wizardProblemField(problem)),
+                    modifier = Modifier.padding(horizontal = Spacing.lg, vertical = Spacing.xs)
+                        .semantics { liveRegion = LiveRegionMode.Polite },
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.error,
+                )
+                FlowRow(modifier = Modifier.fillMaxWidth().padding(horizontal = Spacing.lg, vertical = Spacing.sm), horizontalArrangement = Arrangement.End,
                     verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
-                    if (form.step in 1..5) TextButton(onClick = { form.back(); attemptedNext = false }) { Text(stringResource(R.string.common_back)) }
+                    if (form.step in 1..5) TextButton(enabled = !submitting && !archiveStaging, onClick = { form.back(); attemptedNext = false }) { Text(stringResource(R.string.common_back)) }
                     if (form.step < 5) Button(onClick = { attemptedNext = !form.next() }, enabled = !submitting && !archiveStaging) {
                         Text(stringResource(R.string.deployments_next))
                     }
