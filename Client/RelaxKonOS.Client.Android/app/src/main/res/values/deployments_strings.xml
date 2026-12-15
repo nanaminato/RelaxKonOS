@@ -45,6 +45,7 @@
     <string name="deployments_active">Active operation</string>
     <string name="deployments_actual">Observed state: %1$s</string>
     <string name="deployments_archive_note">The selected archive streams directly to server-owned staging. It is not retained in the application definition.</string>
+    <string name="deployments_argument_rules">Spaces and blank lines are kept. Up to 64 arguments, 4096 characters each. No control characters.</string>
     <string name="deployments_arguments">Arguments (one per line)</string>
     <string name="deployments_base_image">Base image (optional)</string>
     <string name="deployments_bind_address">Bind address</string>

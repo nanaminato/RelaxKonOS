@@ -175,7 +175,7 @@ class DeploymentBrowser(
     }
 
     /** Creates the same application definition fields as the desktop wizard, then queues its image revision. */
-    fun createImage(definition: ImageDeploymentDefinition, imageReference: String) {
+    fun createImage(definition: ImageDeploymentDefinition, source: DeploymentRevisionSource) {
         if (mutableState.value.submitting) return
         val owner = mutableState.value.owner ?: return
         if (ServerCapabilities.APPLICATION_DEPLOYMENTS !in owner.capabilities) return
@@ -187,7 +187,7 @@ class DeploymentBrowser(
                 val result = repository.createAndDeployImage(
                     owner = owner,
                     definition = definition,
-                    imageReference = imageReference,
+                    source = source,
                     definitionKey = UUID.randomUUID().toString(),
                     deploymentKey = UUID.randomUUID().toString(),
                 )

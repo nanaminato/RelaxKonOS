@@ -24,6 +24,10 @@ class DeploymentCreateForm(private val templates: List<DeploymentTemplate>) {
     var runtimeVersion by mutableStateOf("")
     var programEntry by mutableStateOf("")
     var arguments by mutableStateOf("")
+    val launchArguments: List<String>
+        get() = if (arguments.isEmpty()) emptyList() else arguments.replace("\r\n", "\n").split('\n')
+
+    fun imageSource() = DeploymentRevisionSource(imageReference = image.trim(), arguments = launchArguments)
     var selfContained by mutableStateOf(false)
     var volumes by mutableStateOf("")
     var cpuCores by mutableStateOf("")
@@ -115,7 +119,9 @@ class DeploymentCreateForm(private val templates: List<DeploymentTemplate>) {
             isArchive && archiveName.isBlank() -> "archive"
             isArchive && sourceKind == "pythonProject" && programEntry.isBlank() -> "entry"
             runtimeVersion.length > 64 -> "runtime"
-            lines(arguments).any { it.length > 4096 } -> "arguments"
+            launchArguments.let { args ->
+                args.size > 64 || args.any { it.length > 4096 || it.any(Char::isISOControl) }
+            } -> "arguments"
             else -> null
         }
         2 -> when {
@@ -161,7 +167,7 @@ class DeploymentCreateForm(private val templates: List<DeploymentTemplate>) {
         healthPath.trim().takeIf { readiness == "http" }, baseImage.trim().ifBlank { null },
         runtimeVersion.trim().ifBlank { null }, programEntry.trim().ifBlank { null }, selfContained,
         configuration.toList(), parsedHostPort, bindAddress.trim(), parsedLimits, parsedVolumes.orEmpty(),
-        siteId.trim().ifBlank { null }, lines(arguments),
+        siteId.trim().ifBlank { null }, launchArguments,
     )
 
     private fun hasExplicitImageVersion(reference: String): Boolean = '@' in reference || ':' in reference.substringAfterLast('/')

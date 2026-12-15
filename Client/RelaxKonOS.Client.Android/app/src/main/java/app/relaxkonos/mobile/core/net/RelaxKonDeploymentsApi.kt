@@ -102,16 +102,6 @@ interface RelaxKonDeploymentsGateway {
         source: DeploymentRevisionSource, expectedUpdatedAt: String, idempotencyKey: String): ApiResult<DeploymentOperation> =
         ApiResult.Transport("Deployment revision submission is unavailable.")
 
-    /** Queues a confirmed image deployment and returns its durable operation record. */
-    suspend fun deployImage(
-        serverUrl: String,
-        accessToken: String,
-        applicationId: String,
-        imageReference: String,
-        expectedUpdatedAt: String,
-        idempotencyKey: String,
-    ): ApiResult<DeploymentOperation> = ApiResult.Transport("Image deployment is unavailable.")
-
     /** Queues a confirmed switch back to an immutable, server-known revision. */
     suspend fun rollbackDeployment(
         serverUrl: String,
@@ -370,20 +360,6 @@ internal object RelaxKonDeploymentsApi : RelaxKonDeploymentsGateway {
         source: DeploymentRevisionSource, expectedUpdatedAt: String, idempotencyKey: String): ApiResult<DeploymentOperation> =
         deploymentMutation("POST", serverUrl, ApplicationDeploymentRoutes.deploy(applicationId), accessToken,
             JsonBody().raw("source", source.json()).string("expectedUpdatedAt", expectedUpdatedAt).bool("confirmed", true), idempotencyKey, ApplicationDeploymentWire::acceptedOperation)
-
-    override suspend fun deployImage(
-        serverUrl: String,
-        accessToken: String,
-        applicationId: String,
-        imageReference: String,
-        expectedUpdatedAt: String,
-        idempotencyKey: String,
-    ): ApiResult<DeploymentOperation> {
-        val source = JSONObject().put("imageReference", imageReference.trim()).toString()
-        val body = JsonBody().raw("source", source).string("expectedUpdatedAt", expectedUpdatedAt).bool("confirmed", true)
-        return deploymentMutation("POST", serverUrl, ApplicationDeploymentRoutes.deploy(applicationId), accessToken, body, idempotencyKey,
-            ApplicationDeploymentWire::acceptedOperation)
-    }
 
     override suspend fun rollbackDeployment(
         serverUrl: String,

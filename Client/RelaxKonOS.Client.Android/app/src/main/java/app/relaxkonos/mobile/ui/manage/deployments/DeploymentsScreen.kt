@@ -305,7 +305,7 @@ internal fun DeploymentCreateDialog(
     imageTagsLoading: Boolean,
     onLookupImageTags: (String) -> Unit,
     onDismiss: () -> Unit,
-    onImageSubmit: (ImageDeploymentDefinition, String) -> Unit,
+    onImageSubmit: (ImageDeploymentDefinition, DeploymentRevisionSource) -> Unit,
     onDefinitionSubmit: (ImageDeploymentDefinition?, ArchiveDeploymentDefinition?) -> Unit,
     onArchiveStage: (Uri) -> Unit,
     onServerArchiveStage: (String) -> Unit,
@@ -424,12 +424,17 @@ internal fun DeploymentCreateDialog(
                                     singleLine = true, modifier = Modifier.fillMaxWidth())
                                 OutlinedTextField(form.programEntry, { form.programEntry = it }, label = { Text(stringResource(R.string.deployments_program_entry)) },
                                     singleLine = true, modifier = Modifier.fillMaxWidth())
-                                OutlinedTextField(form.arguments, { form.arguments = it }, label = { Text(stringResource(R.string.deployments_arguments)) },
-                                    minLines = 2, modifier = Modifier.fillMaxWidth())
                                 if (form.template?.supportsSelfContained == true) {
                                     CheckboxOption(form.selfContained, stringResource(R.string.deployments_self_contained), !submitting) { form.selfContained = it }
                                 }
                             }
+                            OutlinedTextField(
+                                form.arguments, { form.arguments = it },
+                                label = { Text(stringResource(R.string.deployments_arguments)) },
+                                supportingText = { Text(stringResource(R.string.deployments_argument_rules)) },
+                                isError = problem == "arguments", minLines = 2, maxLines = 5,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
                             if (form.isArchive) OutlinedTextField(form.runtimeVersion, { form.runtimeVersion = it },
                                 label = { Text(stringResource(R.string.deployments_runtime_version)) },
                                 singleLine = true, modifier = Modifier.fillMaxWidth())
@@ -485,7 +490,12 @@ internal fun DeploymentCreateDialog(
                         5 -> {
                             SectionCard(title = form.name.trim()) {
                                 Text(stringResource(R.string.deployments_source, label(form.sourceKind)))
-                                if (form.deployNow) Text(if (form.isArchive) form.archiveName else form.image.trim())
+                                if (form.deployNow) {
+                                    Text(if (form.isArchive) form.archiveName else form.image.trim())
+                                    form.launchArguments.forEachIndexed { index, value ->
+                                        Text(stringResource(R.string.deployments_revision_argument, index + 1) + " · “$value”")
+                                    }
+                                }
                                 Text(stringResource(R.string.deployments_ports,
                                     form.parsedHostPort?.let { "${form.bindAddress.trim()}:$it" } ?: stringResource(R.string.deployments_unpublished),
                                     form.parsedPort!!))
@@ -553,7 +563,7 @@ internal fun DeploymentCreateDialog(
                             } else if (form.isArchive) {
                                 val reference = (stagedArchive as? ApiResult.Success)?.value?.referenceId
                                 if (reference != null) onArchiveSubmit(form.archiveDefinition(), reference)
-                            } else onImageSubmit(form.imageDefinition(), form.image)
+                            } else onImageSubmit(form.imageDefinition(), form.imageSource())
                         }
                     }, enabled = !submitting) { Text(stringResource(if (form.deployNow) R.string.deployments_create_and_deploy else R.string.deployments_save_definition)) }
                     if (form.step == 6) TextButton(onClick = requestClose, enabled = !submitting && !archiveStaging) { Text(stringResource(R.string.common_close)) }

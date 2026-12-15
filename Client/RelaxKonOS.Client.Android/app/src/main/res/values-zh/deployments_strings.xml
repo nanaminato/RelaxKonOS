@@ -45,6 +45,7 @@
     <string name="deployments_active">活动操作</string>
     <string name="deployments_actual">实际状态：%1$s</string>
     <string name="deployments_archive_note">所选归档会直接流式传输到服务端专用暂存区，不会保存在应用定义中。</string>
+    <string name="deployments_argument_rules">保留空格和空行。最多 64 项，每项最多 4096 个字符，不含控制字符。</string>
     <string name="deployments_arguments">启动参数（每行一个）</string>
     <string name="deployments_base_image">基础镜像（可选）</string>
     <string name="deployments_bind_address">绑定地址</string>

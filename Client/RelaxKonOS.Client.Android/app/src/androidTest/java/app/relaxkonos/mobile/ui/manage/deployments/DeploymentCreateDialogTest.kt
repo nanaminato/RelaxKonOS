@@ -26,7 +26,10 @@ class DeploymentCreateDialogTest {
 
     @Test fun definitionOnlySavesWithoutAnImageOrDeployment() = verifyWizard(false, definitionOnly = true)
 
-    private fun verifyWizard(short: Boolean, definitionOnly: Boolean = false) {
+    @Test fun imagePreviewMatchesSubmittedArguments() = verifyWizard(false, withArguments = true)
+
+    private fun verifyWizard(short: Boolean, definitionOnly: Boolean = false, withArguments: Boolean = false) {
+        var submittedArgs: List<String>? = null
         var savedName: String? = null
         val app = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as RelaxKonApplication
         val busy = mutableStateOf(false)
@@ -40,7 +43,10 @@ class DeploymentCreateDialogTest {
                         diagnostics = null, stagedArchive = null, archiveStaging = busy.value,
                         imageTags = null, imageTagsRepository = null, imageTagsLoading = false,
                         onLookupImageTags = {}, onDismiss = { error("Unexpected close") },
-                        onImageSubmit = { _, _ -> error("Unexpected deployment") },
+                        onImageSubmit = { _, source ->
+                            check(withArguments && submittedArgs == null)
+                            submittedArgs = source.arguments
+                        },
                         onDefinitionSubmit = { image, archive ->
                             check(definitionOnly && archive == null && savedName == null)
                             savedName = checkNotNull(image).name
@@ -63,6 +69,19 @@ class DeploymentCreateDialogTest {
         rule.onNodeWithText(rule.activity.getString(R.string.deployments_step_error,
             rule.activity.getString(R.string.deployments_name))).assertIsDisplayed()
         text(R.string.deployments_name).performScrollTo().performTextInput("sample-app")
+        if (withArguments) {
+            text(R.string.deployment_worker).performScrollTo().performClick()
+            next()
+            text(R.string.deployments_image_reference).performScrollTo().performTextInput("nginx:1.27")
+            text(R.string.deployments_arguments).performScrollTo().performTextReplacement(" exact \n\nlast")
+            repeat(4) { next() }
+            text(R.string.deployments_step_preview).assertIsDisplayed()
+            rule.onNodeWithText("“ exact ”", substring = true).performScrollTo().assertIsDisplayed()
+            rule.onNodeWithText("“”", substring = true).performScrollTo().assertIsDisplayed()
+            text(R.string.deployments_create_and_deploy).performClick()
+            rule.runOnIdle { org.junit.Assert.assertEquals(listOf(" exact ", "", "last"), submittedArgs) }
+            return
+        }
         if (definitionOnly) {
             text(R.string.deployment_worker).performScrollTo().performClick()
             text(R.string.deployments_deploy_now).performScrollTo().performClick()

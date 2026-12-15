@@ -35,6 +35,24 @@ class DeploymentCreateFormTest {
         }
     }
 
+    @Test fun launchArgumentsMatchForImagesAndArchives() {
+        for (template in listOf(image, python)) {
+            val form = DeploymentCreateForm(listOf(template))
+            form.image = " nginx:1.27 "
+            form.archiveName = "example.zip"
+            form.programEntry = "app.py"
+            assertTrue(form.launchArguments.isEmpty())
+            form.arguments = " exact \r\n\r\nlast\n"
+            assertNull(form.problemAt(1))
+            val args = if (form.isArchive) form.archiveDefinition().arguments else form.imageSource().arguments
+            assertEquals(listOf(" exact ", "", "last", ""), args)
+            for (invalid in listOf("a".repeat(4097), "\n".repeat(64), "a\tb")) {
+                form.arguments = invalid
+                assertEquals("arguments", form.problemAt(1))
+            }
+        }
+    }
+
     @Test fun `raw invalid input and unadded secrets require discard confirmation`() {
         val form = DeploymentCreateForm(listOf(image, python))
         assertFalse(form.dirty)

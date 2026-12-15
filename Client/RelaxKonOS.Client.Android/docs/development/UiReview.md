@@ -14,6 +14,10 @@
 
 真实宿主副作用与设备矩阵按照 [验证要求](Verification.md) 执行。Git 不属于 Android 支持范围，其余功能边界见 [移动端功能精简](../design/MobileSimplification.md)。
 
+## 新建应用启动参数
+
+DeploymentCreateFormTest 6 项及 DeploymentHttpTest 14 项通过，覆盖镜像和归档参数保留、超限及控制字符校验、镜像请求序列化。emulator-5580 上 DeploymentCreateDialogTest 4 项通过，包含镜像参数输入、确认页和模拟提交回调。未执行远端发布。
+
 ## 新建应用按部署意图选择步骤
 
 首步关闭立即部署可跳过产物选择，前进、返回、计数和提交校验使用同一组步骤。DeploymentCreateFormTest 5 项通过，覆盖镜像与 Python 归档、恢复产物校验、端口及配置校验。emulator-5580 上 DeploymentCreateDialogTest 3 项通过，覆盖六步保存回调、常规和短窗口的七步路径导航。未对接真实部署服务。

@@ -45,6 +45,7 @@
     <string name="deployments_active">進行中の操作</string>
     <string name="deployments_actual">観測された状態：%1$s</string>
     <string name="deployments_archive_note">選択したアーカイブはサーバー所有のステージングへ直接ストリーミングされ、アプリケーション定義には保持されません。</string>
+    <string name="deployments_argument_rules">空白と空行は保持されます。最大 64 個、各 4096 文字以内。制御文字は使用できません。</string>
     <string name="deployments_arguments">引数（1 行に 1 つ）</string>
     <string name="deployments_base_image">ベースイメージ（任意）</string>
     <string name="deployments_bind_address">バインドアドレス</string>

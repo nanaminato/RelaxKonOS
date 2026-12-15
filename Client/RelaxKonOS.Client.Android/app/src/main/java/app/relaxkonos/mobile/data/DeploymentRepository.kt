@@ -207,12 +207,12 @@ class DeploymentRepository(
     suspend fun createAndDeployImage(
         owner: SessionState.Active,
         definition: ImageDeploymentDefinition,
-        imageReference: String,
+        source: DeploymentRevisionSource,
         definitionKey: String,
         deploymentKey: String,
     ): ApiResult<DeploymentOperation> = read(owner) { url, token ->
         when (val created = gateway.createImageDeployment(url, token, definition, definitionKey)) {
-            is ApiResult.Success -> { verifyOwner(owner); gateway.deployImage(url, token, created.value.id, imageReference, created.value.updatedAt, deploymentKey) }
+            is ApiResult.Success -> { verifyOwner(owner); gateway.deployRevision(url, token, created.value.id, source, created.value.updatedAt, deploymentKey) }
             is ApiResult.Problem -> created
             is ApiResult.Transport -> created
         }

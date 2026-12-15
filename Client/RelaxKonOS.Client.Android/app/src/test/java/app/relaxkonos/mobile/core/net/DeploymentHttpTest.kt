@@ -164,7 +164,9 @@ class DeploymentHttpTest {
                 ImageDeploymentDefinition("website", 8080, hostPort = 18080, readinessLevel = "process",
                     configuration = listOf(DeploymentConfigEntry("TOKEN", "not-in-summary", true))), "definition-key")
             assertEquals(applicationId, (created as ApiResult.Success).value.id)
-            val deployed = api.deployImage("http://127.0.0.1:${server.address.port}", "token", applicationId, "nginx:1.27", "2026-10-01T00:00:00.1234567+00:00", "deployment-key")
+            val deployed = api.deployRevision("http://127.0.0.1:${server.address.port}", "token", applicationId,
+                DeploymentRevisionSource(imageReference = "nginx:1.27", arguments = listOf(" exact ", "", "last")),
+                "2026-10-01T00:00:00.1234567+00:00", "deployment-key")
             assertEquals(applicationId, (deployed as ApiResult.Success).value.applicationId)
             assertEquals(listOf("definition-key", "deployment-key"), requests.map { it.second })
             assertTrue(requests[0].third.contains("\"sourceKind\":\"image\""))
@@ -173,6 +175,7 @@ class DeploymentHttpTest {
             assertTrue(requests[0].third.contains("\"hostPort\":18080"))
             assertTrue(requests[0].third.contains("\"readinessLevel\":\"process\""))
             assertTrue(requests[1].third.contains("\"imageReference\":\"nginx:1.27\""))
+            assertTrue(requests[1].third.contains("\"arguments\":[\" exact \",\"\",\"last\"]"))
             assertTrue(requests[1].third.contains("\"confirmed\":true"))
         } finally {
             server.stop(0)
