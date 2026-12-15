@@ -290,12 +290,18 @@ class FilesViewModel(application: Application) : AndroidViewModel(application) {
     fun reloadProperties(authorize: Boolean = false) { selected?.let { loadProperties(it.path, authorize) } }
     fun changeViewerTransform(transform: ViewerTransform) { viewerTransform = transform }
     val viewerEntries get() = visibleEntries.filter { it.isDecodableImage() }
-    fun switchViewer(delta: Int) {
+    fun switchViewer(delta: Int) = moveViewer { index, _ -> index + delta }
+
+    fun jumpViewer(toEnd: Boolean) = moveViewer { _, last -> if (toEnd) last else 0 }
+
+    private fun moveViewer(target: (Int, Int) -> Int) {
         if (!viewerOpen) return
         val entries = viewerEntries
         val index = entries.indexOfFirst { it.path == selected?.path }
         if (index < 0) return
-        val next = entries.getOrNull(index + delta) ?: return
+        val destination = target(index, entries.lastIndex)
+        if (destination == index) return
+        val next = entries.getOrNull(destination) ?: return
         select(next)
         viewerOpen = true
     }

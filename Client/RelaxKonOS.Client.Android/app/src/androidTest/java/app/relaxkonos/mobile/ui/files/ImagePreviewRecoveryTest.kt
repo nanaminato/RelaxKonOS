@@ -250,13 +250,14 @@ class ImagePreviewRecoveryTest {
         var transform by mutableStateOf(ViewerTransform())
         var ready by mutableStateOf(true)
         val switches = mutableListOf<Int>()
+        val jumps = mutableListOf<Boolean>()
         val viewport = ViewerViewport()
         val bitmap = Bitmap.createBitmap(200, 100, Bitmap.Config.ARGB_8888)
         var closed = 0
         rule.setContent {
             MaterialTheme {
                 Column(Modifier.testTag("viewer").viewerShortcuts(ready, viewport, { transform }, { transform = it },
-                    { switches.add(it) }, { closed++ })) {
+                    { switches.add(it) }, { jumps.add(it) }, { closed++ })) {
                     viewport.layout(200f, 100f, bitmap, transform) { transform = it }
                     ViewerCommands("test.png", 1, 3, transform, ready, { switches.add(it) }, { transform = it }, { closed++ })
                 }
@@ -290,6 +291,10 @@ class ImagePreviewRecoveryTest {
         }
         rule.runOnIdle {
             assertEquals(150f, transform.y, .01f)
+        }
+        close.performKeyInput { withKeyDown(Key.CtrlLeft) { pressKey(Key.Zero) } }
+        rule.runOnIdle {
+            assertEquals(ViewerTransform(turns = 1), transform)
             transform = ViewerTransform()
             ready = false
         }
@@ -298,11 +303,15 @@ class ImagePreviewRecoveryTest {
             pressKey(Key.Equals)
             pressKey(Key.PageDown)
             pressKey(Key.PageUp)
+            pressKey(Key.MoveEnd)
+            pressKey(Key.MoveHome)
+            withKeyDown(Key.ShiftLeft) { pressKey(Key.MoveHome) }
             pressKey(Key.Escape)
         }
         rule.runOnIdle {
             assertEquals(ViewerTransform(), transform)
             assertEquals(listOf(1, -1), switches)
+            assertEquals(listOf(true, false), jumps)
             assertEquals(1, closed)
         }
     }

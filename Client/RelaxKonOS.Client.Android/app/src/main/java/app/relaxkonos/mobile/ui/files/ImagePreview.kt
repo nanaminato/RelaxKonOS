@@ -489,6 +489,7 @@ internal fun Modifier.viewerShortcuts(
     transform: () -> ViewerTransform,
     onTransform: (ViewerTransform) -> Unit,
     onSwitch: (Int) -> Unit,
+    onJump: (Boolean) -> Unit,
     onClose: () -> Unit,
 ): Modifier {
     val focus = remember { FocusRequester() }
@@ -501,12 +502,16 @@ internal fun Modifier.viewerShortcuts(
         val plain = !command && !event.isShiftPressed
         when {
             plain && event.key == Key.Escape -> if (first) onClose()
+            plain && event.key == Key.MoveHome -> if (first) onJump(false)
+            plain && event.key == Key.MoveEnd -> if (first) onJump(true)
             plain && event.key == Key.PageUp -> if (first) onSwitch(-1)
             plain && event.key == Key.PageDown -> if (first) onSwitch(1)
             !ready -> return@onPreviewKeyEvent false
             command && event.key == Key.R -> if (first)
                 onTransform(if (event.isShiftPressed) transform().rotateLeft() else transform().rotate())
             plain && event.key == Key.F -> onTransform(transform().fit())
+            command && !event.isShiftPressed && (event.nativeKeyEvent.keyCode == AndroidKey.KEYCODE_0 ||
+                event.nativeKeyEvent.keyCode == AndroidKey.KEYCODE_NUMPAD_0) -> onTransform(transform().fit())
             command && (event.key == Key.DirectionLeft || event.key == Key.DirectionRight ||
                 event.key == Key.DirectionUp || event.key == Key.DirectionDown) ->
                 onTransform(viewport.pan(transform(), event.key, event.isShiftPressed))
@@ -538,7 +543,7 @@ internal fun ImageViewerDialog(
             val ready = preview is ImagePreview.Ready && (preview.image != null || preview.placeholder != null)
             Column(Modifier.fillMaxSize().viewerShortcuts(
                 ready, viewModel.viewerViewport, { viewModel.viewerTransform }, viewModel::changeViewerTransform,
-                viewModel::switchViewer, viewModel::closeViewer,
+                viewModel::switchViewer, viewModel::jumpViewer, viewModel::closeViewer,
             )) {
                 ViewerCommands(
                     name, index, count, viewModel.viewerTransform, ready,
