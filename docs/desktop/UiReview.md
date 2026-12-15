@@ -506,6 +506,10 @@ Windows 11 示例桌面同进程补验（2026-12-13）：`--native-video` 在 80
 
 ## 实施与验证记录
 
+### 资源管理器 1.0.18 云存储取消读取与连续按键
+
+Windows Release `--cloud-browser-only` 修正前复现 Esc 未取消翻页。修正后验证长按 Esc 只取消请求，保留关键词和已加载列表，迟到响应被忽略。取消按钮交还筛选焦点。从筛选框长按回车只定位文件夹，松开后再次按键才打开。`--official-roapp-only` 和 `--explorer-package-only` 验证新版包安装、更新、卸载、目录路由及草稿保护。使用模拟分页，未连接真实云盘。
+
 ### 资源管理器 1.0.17 云存储空页与筛选
 
 Windows Release `--cloud-browser-only` 和 `--explorer-cloud-only` 通过。带下一页游标的空列表保留加载按钮和 0+ 计数，完整空目录才显示文件夹为空。筛选无匹配时 Enter 全选，方向键保留光标。三语明暗布局使用本地样例。`--official-roapp-only` 和 `--explorer-package-only` 验证安装、更新、卸载、目录路由及编辑保护。未连接真实云盘。

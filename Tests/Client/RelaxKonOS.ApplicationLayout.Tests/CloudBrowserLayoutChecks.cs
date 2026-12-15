@@ -228,10 +228,23 @@ internal static class CloudBrowserLayoutChecks
             Check(!load.IsEnabled && filter.IsFocused, "Paging keeps keyboard focus on the editable filter.");
         }
         RequestPage();
-        var latePage = pages.Pending;
-        view.FindControl<Button>("StopLoadingButton")!.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        var cancelledByKey = pages.Pending;
+        host.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
+        host.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
+        host.KeyRelease(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
         Pump(host);
-        Check(load.IsEnabled && filter.Text == "missing" && !notice.IsVisible, "Cancelling a page leaves the filter ready.");
+        Check(load.IsEnabled && filter.IsFocused && filter.Text == "missing" && count.Text == "0 / 4+" &&
+            !notice.IsVisible, "Holding Escape cancels only the pending page and preserves the filter.");
+        cancelledByKey.SetResult(new([new("ref-cancelled", "missing-cancelled.txt", false, 1, null)], null));
+        Pump(host);
+        Check(entries.Count == 4 && load.IsEnabled, "A page cancelled by keyboard cannot replace the listing.");
+        RequestPage();
+        var latePage = pages.Pending;
+        var cancelRead = view.FindControl<Button>("StopLoadingButton")!;
+        Check(cancelRead.Focus(NavigationMethod.Tab), "The pending page exposes a keyboard cancel action.");
+        cancelRead.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        Pump(host);
+        Check(load.IsEnabled && filter.IsFocused && filter.Text == "missing" && !notice.IsVisible, "Cancelling a page leaves the filter ready.");
         RequestPage();
         latePage.SetResult(new([new("ref-stale", "missing-stale.txt", false, 1, null)], null));
         Pump(host);
@@ -246,7 +259,7 @@ internal static class CloudBrowserLayoutChecks
         filter.Text = "later";
         pages.Pending.SetResult(new([new("ref-later", "later.txt", false, 100, null)], null));
         Pump(host);
-        Check(pages.Requests.Count == 3 && pages.Requests.All(request => request == (accounts[0].Id, "ref-2026", "next")) &&
+        Check(pages.Requests.Count == 4 && pages.Requests.All(request => request == (accounts[0].Id, "ref-2026", "next")) &&
             count.Text == "1 / 5" && grid.ItemsSource.Cast<CloudEntryRow>().Single() == entries[4] &&
             !load.IsVisible && filter.IsFocused && !notice.IsVisible,
             "Retry reads the same cloud page once and applies the latest filter without stealing focus.");
@@ -392,7 +405,14 @@ internal static class CloudBrowserLayoutChecks
         Pump(host);
         Check(grid.SelectedItem is CloudEntryRow { Reference: "ref-photos" } && count.Text == "2 / 4+",
             "Two cloud folders match the original query and the selected reference survives.");
-        grid.Focus();
+        var selectedFolder = grid.SelectedItem;
+        host.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+        host.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+        host.KeyRelease(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+        Pump(host);
+        Check(grid.IsKeyboardFocusWithin && grid.SelectedIndex == 0 && folders.Count == 1 && filter.Text == "ＰＨＯ tos",
+            "Holding Enter from the filter focuses the first matching folder without opening it.");
+        grid.SelectedItem = selectedFolder;
         TrailKey(Key.Enter, PhysicalKey.Enter);
         Check(!filter.IsEffectivelyVisible && string.IsNullOrEmpty(filter.Text) && entries.Single().Reference == "ref-child",
             "A child folder starts unfiltered.");

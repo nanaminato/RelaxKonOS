@@ -37,6 +37,8 @@ public partial class CloudBrowserView : UserControl, IExplorerCloudBrowser, IExp
     private bool _available;
     private bool _hasDirectory;
     private bool _retryPage;
+    private bool _enterHeld;
+    private bool _escapeHeld;
     private (Guid Connection, string? Parent, CloudEntryDto Entry)? _cutEntry;
 
     private readonly Func<string, string> _localize = key => key;
@@ -67,6 +69,26 @@ public partial class CloudBrowserView : UserControl, IExplorerCloudBrowser, IExp
             ApplyFilter();
             UpdateButtons();
         };
+        AddHandler(KeyDownEvent, (_, e) =>
+        {
+            if (e.Handled || CloudEntries.ContextMenu?.IsOpen == true) return;
+            if ((e.Key == Key.Enter && _enterHeld) || (e.Key == Key.Escape && _escapeHeld))
+            {
+                e.Handled = true;
+                return;
+            }
+            if (e.Key != Key.Escape || e.KeyModifiers != KeyModifiers.None || _loading is null ||
+                !(FilterBar.IsKeyboardFocusWithin || LocationBar.IsKeyboardFocusWithin ||
+                  CloudEntries.IsKeyboardFocusWithin || StopLoadingButton.IsFocused)) return;
+            e.Handled = _escapeHeld = true;
+            CancelDirectoryRead();
+        }, RoutingStrategies.Tunnel);
+        AddHandler(KeyUpEvent, (_, e) =>
+        {
+            if (e.Key == Key.Enter) _enterHeld = false;
+            if (e.Key == Key.Escape) _escapeHeld = false;
+        }, RoutingStrategies.Tunnel, handledEventsToo: true);
+        LostFocus += (_, _) => { if (!IsKeyboardFocusWithin) _enterHeld = _escapeHeld = false; };
         FilterBar.AddHandler(KeyDownEvent, Navigation_KeyDown, RoutingStrategies.Tunnel);
         LocationBar.AddHandler(KeyDownEvent, Navigation_KeyDown, RoutingStrategies.Tunnel);
         CloudEntries.AddHandler(KeyDownEvent, Navigation_KeyDown, RoutingStrategies.Tunnel);
@@ -534,7 +556,19 @@ public partial class CloudBrowserView : UserControl, IExplorerCloudBrowser, IExp
     }
     private async void Refresh_Click(object? sender, RoutedEventArgs e) =>
         await RunAsync(ct => RefreshAsync(ct, reload: true), loading: true);
-    private void StopLoading_Click(object? sender, RoutedEventArgs e) => StopLoading();
+    private void StopLoading_Click(object? sender, RoutedEventArgs e) => CancelDirectoryRead();
+
+    private void CancelDirectoryRead()
+    {
+        // Move focus before hiding the cancel button. Leave any other focused control alone.
+        if (StopLoadingButton.IsFocused)
+        {
+            if (FilterBar.IsVisible) EntryFilter.Focus(NavigationMethod.Directional);
+            else if (_hasDirectory) CloudEntries.Focus(NavigationMethod.Directional);
+            else RefreshButton.Focus(NavigationMethod.Directional);
+        }
+        StopLoading();
+    }
     private void Add_Click(object? sender, RoutedEventArgs e) => ConfigurationRequested?.Invoke(null, false);
     private void Replace_Click(object? sender, RoutedEventArgs e)
     {
@@ -667,6 +701,7 @@ public partial class CloudBrowserView : UserControl, IExplorerCloudBrowser, IExp
         }
         if (FilterBar.IsVisible && e.Key == Key.Escape && e.KeyModifiers == KeyModifiers.None)
         {
+            _escapeHeld = true;
             CloseFilter();
             e.Handled = true;
             return;
@@ -675,6 +710,7 @@ public partial class CloudBrowserView : UserControl, IExplorerCloudBrowser, IExp
         {
             if (EntryFilter.IsFocused && e.KeyModifiers == KeyModifiers.None && e.Key is Key.Enter or Key.Down or Key.Up)
             {
+                if (e.Key == Key.Enter) _enterHeld = true;
                 if (VisibleEntries.Count > 0)
                 {
                     RestoreEntry((e.Key == Key.Up ? VisibleEntries[^1] : VisibleEntries[0]).Reference);
