@@ -1,5 +1,9 @@
 # 内置应用无状态化实施记录
 
+## P2-02b · 事务内复核完整配置图
+
+Windows AMD64 NTFS，Server.Tests --nginx-native-only（UseAppHost=false）通过。加密快照记录评审入口与候选图修订，Windows 事务对比原图、暂存候选图及提交后磁盘图，持有依赖文件与目录句柄。测试父入口变化、通配目录新增、候选摘要不匹配时丢弃事务内写入，补偿前其他文件漂移保留现场。目录句柄不能阻止新增条目，提交后不一致按结果未知处理。
+
 ## P2-02b · Windows 单文件条件事务
 
 Windows AMD64 NTFS，Server.Tests --nginx-native-only（UseAppHost=false）通过。隔离 Kestrel 和临时 include 文件使用事务句柄核对路径链、实体、原字节与安全属性，事务内回读再提交。覆盖占用写入者、属性漂移、同内容换实体、非评审字节、外部修改阻止补偿和精确恢复。仅针对支持 [CreateFileTransactedW](https://learn.microsoft.com/en-us/windows/win32/api/winbase/nf-winbase-createfiletransactedw) 的环境，微软不建议将其作为通用依赖。不可用时拒绝，不退回普通覆盖。生产执行与完整图联动尚未放行。

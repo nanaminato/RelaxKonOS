@@ -28,6 +28,9 @@ internal sealed partial class NginxDirectorySource
         {
             var path = Validate(snapshot.Path);
             using var parents = Authorized(Path.GetDirectoryName(path)!, true);
+            using var graph = new TransactionGraph(this, snapshot);
+            var before = restore ? snapshot.Graph.CandidateRevision : proof.GraphHash;
+            var after = restore ? proof.GraphHash : snapshot.Graph.CandidateRevision;
             using var transaction = CreateTransaction(0, 0, 0, 0, 0, 10000, null);
             if (transaction.IsInvalid) return SiteExchange.Conflict;
             // Closing an uncommitted transaction discards all staged writes. Close the data
@@ -41,7 +44,8 @@ internal sealed partial class NginxDirectorySource
                     return SiteExchange.Conflict;
                 var buffer = new byte[expected.Bytes.Length];
                 await file.ReadExactlyAsync(buffer, ct);
-                if (!buffer.AsSpan().SequenceEqual(expected.Bytes)) return SiteExchange.Conflict;
+                if (!buffer.AsSpan().SequenceEqual(expected.Bytes)
+                    || !await graph.VerifyAsync(buffer, before, ct)) return SiteExchange.Conflict;
                 file.Position = 0;
                 await file.WriteAsync(replacement, ct);
                 file.SetLength(replacement.Length);
@@ -49,13 +53,15 @@ internal sealed partial class NginxDirectorySource
                 file.Position = 0;
                 var candidate = new byte[replacement.Length];
                 await file.ReadExactlyAsync(candidate, ct);
-                if (!candidate.AsSpan().SequenceEqual(replacement.Span) || Security(file) != expected.Security)
+                if (!candidate.AsSpan().SequenceEqual(replacement.Span) || Security(file) != expected.Security
+                    || !await graph.VerifyAsync(candidate, after, ct))
                     return SiteExchange.Conflict;
             }
             ct.ThrowIfCancellationRequested();
             committing = true;
             if (!CommitTransaction(transaction)) return SiteExchange.Unknown;
             var observed = await CaptureAsync(path, CancellationToken.None);
+            if (!await graph.VerifyAsync(observed.Bytes, after, CancellationToken.None)) return SiteExchange.Unknown;
             return observed.Identity == expected.Identity && observed.PathStamp == expected.PathStamp
                 && observed.Security == expected.Security && observed.Bytes.AsSpan().SequenceEqual(replacement.Span)
                 ? SiteExchange.Applied : SiteExchange.Unknown;
@@ -64,6 +70,59 @@ internal sealed partial class NginxDirectorySource
             or InvalidDataException or DllNotFoundException or EntryPointNotFoundException)
         {
             return committing ? SiteExchange.Unknown : SiteExchange.Conflict;
+        }
+    }
+
+    [SupportedOSPlatform("windows")]
+    private sealed class TransactionGraph(NginxDirectorySource source, NginxRecoveryImage snapshot)
+        : INginxSource, IDisposable
+    {
+        private readonly Dictionary<string, Opened> _files = new(StringComparer.Ordinal);
+        private int _handles;
+        private bool _visited;
+        private ReadOnlyMemory<byte> _bytes;
+
+        internal async Task<bool> VerifyAsync(ReadOnlyMemory<byte> bytes, string revision, CancellationToken ct)
+        {
+            _visited = false;
+            _bytes = bytes;
+            var graph = await new NginxConfigurationReader(this, TimeProvider.System)
+                .ReadGraphAsync(snapshot.Graph.InstanceStamp, snapshot.Graph.Entry, ct);
+            return _visited && graph.Revision != null && graph.Revision == revision;
+        }
+
+        public ValueTask<NginxFile> ReadAsync(string path, int remainingBytes, CancellationToken ct)
+        {
+            ct.ThrowIfCancellationRequested();
+            if (path == snapshot.Path)
+            {
+                _visited = true;
+                if (_bytes.Length > remainingBytes) throw new InvalidDataException();
+                return ValueTask.FromResult(new NginxFile(snapshot.Original.Identity, snapshot.Original.PathStamp, _bytes));
+            }
+            Pin(path, false);
+            return source.ReadAsync(path, remainingBytes, ct);
+        }
+
+        public ValueTask<NginxMatches> MatchAsync(string pattern, int remainingEntries, CancellationToken ct)
+        {
+            Pin(Path.GetDirectoryName(pattern) ?? throw new InvalidDataException(), true);
+            return source.MatchAsync(pattern, remainingEntries, ct);
+        }
+
+        private void Pin(string path, bool folder)
+        {
+            if (_files.ContainsKey(path)) return;
+            var opened = source.Authorized(path, folder);
+            _files.Add(path, opened);
+            _handles += opened.Handles.Count;
+            if (_handles > 4096) throw new IOException("nginx.handle_budget");
+        }
+
+        public void Dispose()
+        {
+            foreach (var opened in _files.Values) opened.Dispose();
+            _files.Clear();
         }
     }
 

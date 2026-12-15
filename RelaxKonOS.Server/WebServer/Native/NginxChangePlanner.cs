@@ -12,8 +12,9 @@ namespace RelaxKonOS.Server.WebServer.Native;
 internal sealed record NginxEditGrant(string Stamp, NginxFileCoverage Coverage, bool RequiresReload,
     IReadOnlyList<NginxRouteCheck> Checks,
     IReadOnlyDictionary<string, NginxDirectoryBinding> Directories, Func<string, bool> AllowsUpstream, Func<NginxHttpSite, bool> MayDelete);
+internal sealed record NginxGraphBinding(string InstanceStamp, string Entry, string CandidateRevision);
 internal sealed record NginxPlannedChange(NginxDocumentPatch Patch, SiteChangePreview Preview, string GraphRevision,
-    IReadOnlyList<NginxRouteCheck> Checks, IReadOnlyList<NginxDirectoryBinding> Directories);
+    IReadOnlyList<NginxRouteCheck> Checks, IReadOnlyList<NginxDirectoryBinding> Directories, NginxGraphBinding Graph);
 
 internal sealed class NginxChangePlanner(NginxSiteObservation presenter, TimeProvider clock)
 {
@@ -157,7 +158,8 @@ internal sealed class NginxChangePlanner(NginxSiteObservation presenter, TimePro
         int Line(int offset) => 1 + patch.Origin.Syntax.Source.Span[..offset].Count((byte)'\n');
         ct.ThrowIfCancellationRequested();
         return new(patch, new(token, DateTimeOffset.FromUnixTimeSeconds(expiry), intent.ExpectedRevision!,
-            Line(first), Line(last), differences, grant.RequiresReload), graph.Revision, Array.AsReadOnly(checks), directories.AsReadOnly());
+            Line(first), Line(last), differences, grant.RequiresReload), graph.Revision, Array.AsReadOnly(checks), directories.AsReadOnly(),
+            new(instance.Stamp, instance.Entry, candidate.Revision));
     }
 
     private static void RejectCollision(IReadOnlyList<NginxHttpSite> sites, int selected)
@@ -183,7 +185,7 @@ internal sealed class NginxChangePlanner(NginxSiteObservation presenter, TimePro
         }
     }
 
-    private sealed class Overlay(INginxSource source, NginxDocumentPatch patch) : INginxSource
+    internal sealed class Overlay(INginxSource source, NginxDocumentPatch patch) : INginxSource
     {
         public async ValueTask<NginxFile> ReadAsync(string path, int remainingBytes, CancellationToken ct)
         {

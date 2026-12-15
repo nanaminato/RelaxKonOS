@@ -33,11 +33,30 @@ internal static partial class NginxNativeChecks
         }
         finally { File.Move(path + ".original", path, true); }
 
+        var entry = saved.Graph.Entry;
+        var originalEntry = await File.ReadAllBytesAsync(entry);
+        await File.AppendAllTextAsync(entry, " # changed include parent");
+        TestAssert.Assert(await Apply() == SiteExchange.Conflict, "Scope includes the parent entry.");
+        await File.WriteAllBytesAsync(entry, originalEntry);
+        var added = Path.Combine(Path.GetDirectoryName(path)!, "added.conf");
+        await File.WriteAllTextAsync(added, "server { listen 9143; }");
+        TestAssert.Assert(await Apply() == SiteExchange.Conflict, "Glob membership drift must block commit.");
+        File.Delete(added);
+        var wrong = saved with { Graph = saved.Graph with { CandidateRevision = new string('0', 64) } };
+        TestAssert.Assert(await source.ExchangeWindowsAsync(wrong, original, candidate, false, default)
+            == SiteExchange.Conflict && (await File.ReadAllBytesAsync(path)).AsSpan().SequenceEqual(original.Bytes),
+            "Staged bytes must roll back when the candidate graph does not match review.");
+
         TestAssert.Assert(await Apply() == SiteExchange.Applied, "Transactional write must commit.");
         var written = await source.CaptureAsync(path, default);
         TestAssert.Assert(written.Identity == original.Identity && written.Security == original.Security
             && written.Bytes.AsSpan().SequenceEqual(candidate.Span), "Commit must preserve identity and security.");
         Task<SiteExchange> Restore() => source.ExchangeWindowsAsync(saved, written, original.Bytes, true, default);
+        await File.WriteAllTextAsync(added, "# unrelated");
+        TestAssert.Assert(await Restore() == SiteExchange.Conflict
+            && (await File.ReadAllBytesAsync(path)).AsSpan().SequenceEqual(candidate.Span),
+            "A changed graph blocks compensation even if the target still matches.");
+        File.Delete(added);
         await File.AppendAllTextAsync(path, " # external");
         TestAssert.Assert(await Restore() == SiteExchange.Conflict && (await File.ReadAllTextAsync(path)).EndsWith(" # external"),
             "Compensation must leave a later external edit intact.");

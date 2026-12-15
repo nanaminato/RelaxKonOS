@@ -8,7 +8,7 @@ using RelaxKonOS.Protocol.Privileged;
 namespace RelaxKonOS.Server.WebServer.Native;
 
 internal sealed record NginxRecoveryImage(Guid Operation, NativeSiteProof Proof, string Path,
-    NginxFileImage Original, DateTimeOffset CapturedAt);
+    NginxFileImage Original, NginxGraphBinding Graph, DateTimeOffset CapturedAt);
 
 internal sealed partial class NginxDirectorySource
 {
@@ -97,7 +97,7 @@ internal sealed class NginxRecoveryVault
         if (image.Identity != origin.Identity || !image.Bytes.AsSpan().SequenceEqual(origin.Syntax.Source.Span))
             throw new IOException("nginx.snapshot_changed");
         var proof = NativeSiteProof.From(plan);
-        var snapshot = new NginxRecoveryImage(id, proof, origin.Path, image, _clock.GetUtcNow());
+        var snapshot = new NginxRecoveryImage(id, proof, origin.Path, image, plan.Graph, _clock.GetUtcNow());
         var plaintext = JsonSerializer.SerializeToUtf8Bytes(snapshot);
         byte[] ciphertext;
         try { ciphertext = protector.Protect(plaintext); }
@@ -105,7 +105,7 @@ internal sealed class NginxRecoveryVault
         if (ciphertext.Length > Limit) throw new InvalidDataException("nginx.snapshot_size");
         await _storage.WriteProtectedAsync(_directory, id, ciphertext, ct);
         var restored = await ReadAsync(id, proof, ct);
-        if (restored.Path != origin.Path || restored.Original.PathStamp != image.PathStamp
+        if (restored.Graph != plan.Graph || restored.Path != origin.Path || restored.Original.PathStamp != image.PathStamp
             || restored.Original.Security != image.Security || !restored.Original.Bytes.AsSpan().SequenceEqual(image.Bytes))
             throw new InvalidDataException("nginx.snapshot_changed");
         return restored;
