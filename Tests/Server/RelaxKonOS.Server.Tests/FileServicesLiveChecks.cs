@@ -200,6 +200,7 @@ internal static class FileServicesLiveChecks
     internal sealed class ManagementAudit : IFileServiceAudit
     {
         public string? CompletedAction { get; private set; }
+        public Task<bool> AvailableAsync(CancellationToken ct) => Task.FromResult(true);
         public Task WriteAsync(ClaimsPrincipal actor, string action, string resource, bool succeeded, string? problemCode,
             Guid operationId, CancellationToken ct)
         {

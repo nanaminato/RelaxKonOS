@@ -172,6 +172,13 @@ internal static class PatchPreviewChecks
         await ownedVm.QueryPatchCommand.ExecuteAsync(null);
         Check(!ownedVm.HasPendingPatch && ownedVm.PatchReceipt.Contains("patch_verified"),
             "Managed receipt remained blocked after audited ledger confirmation");
+        ownedVm.PatchDescription = "after";
+        ownedClient.SubmitPatch = _ => throw new HttpRequestException(FileServiceProblemCodes.AuditUnavailable, null,
+            System.Net.HttpStatusCode.ServiceUnavailable);
+        await ownedVm.PreviewPatchCommand.ExecuteAsync(null);
+        await ownedVm.SubmitPatchCommand.ExecuteAsync(null);
+        Check(!ownedVm.HasPendingPatch && ownedVm.PatchReceipt.Contains(FileServiceProblemCodes.AuditUnavailable),
+            "Audit preflight refusal created an unqueryable pending operation");
 
         var reopened = new FileServicesViewModel(client, new Permissions(), () => true, key => key);
         var ids = Enumerable.Range(0, 33).Select(_ => Guid.NewGuid()).Order().ToArray();

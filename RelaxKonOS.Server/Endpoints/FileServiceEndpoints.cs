@@ -56,16 +56,30 @@ public static class FileServiceEndpoints
         }
         return app;
     }
-    private static async Task<IResult> RunAsync(HttpContext context, IHostElevationSessionStore elevations, IFileServiceAudit audit, string action, string resource, Func<Task<FileServiceOperationResultDto>> operation)
+    internal static async Task<IResult> RunAsync(HttpContext context, IHostElevationSessionStore elevations, IFileServiceAudit audit, string action, string resource, Func<Task<FileServiceOperationResultDto>> operation)
     {
         if (!elevations.IsGranted(context.User, HostElevationCapability.SmbManage, ElevationTarget))
             return Results.Problem(statusCode: StatusCodes.Status403Forbidden, extensions: new Dictionary<string, object?> { ["problemCode"] = FileServiceProblemCodes.ElevationRequired });
+        if (!await audit.AvailableAsync(context.RequestAborted))
+            return Results.Problem(statusCode: 503, extensions: new Dictionary<string, object?>
+                { ["problemCode"] = FileServiceProblemCodes.AuditUnavailable });
+        if (!elevations.IsGranted(context.User, HostElevationCapability.SmbManage, ElevationTarget))
+            return Results.Problem(statusCode: 403, extensions: new Dictionary<string, object?>
+                { ["problemCode"] = FileServiceProblemCodes.ElevationRequired });
         FileServiceOperationResultDto result;
         try { result = await operation(); }
         catch (FileServiceReadException error) { return ReadProblem(error); }
         // The mutation has completed; audit is part of its durable outcome and must not be
         // dropped merely because the originating HTTP request disconnected.
-        await audit.WriteAsync(context.User, action, resource, result.Succeeded, result.ProblemCode, result.OperationId, CancellationToken.None);
+        try { await audit.WriteAsync(context.User, action, resource, result.Succeeded, result.ProblemCode, result.OperationId, CancellationToken.None); }
+        catch (Exception)
+        {
+            return Results.Problem(statusCode: 503, extensions: new Dictionary<string, object?>
+            {
+                ["problemCode"] = FileServiceProblemCodes.AuditIncomplete, ["operationId"] = result.OperationId,
+                ["operationSucceeded"] = result.Succeeded, ["operationProblemCode"] = result.ProblemCode
+            });
+        }
         return result.Succeeded ? Results.Ok(result) : Results.Problem(statusCode: Status(result.ProblemCode), extensions: new Dictionary<string, object?> { ["problemCode"] = result.ProblemCode, ["operationId"] = result.OperationId });
     }
     private static int Status(string? code) => code is FileServiceProblemCodes.ShareConflict ? StatusCodes.Status409Conflict : StatusCodes.Status400BadRequest;

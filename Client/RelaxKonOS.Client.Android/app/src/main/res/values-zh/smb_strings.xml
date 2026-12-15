@@ -14,6 +14,8 @@
     <string name="smb_advanced_hide">收起高级信息</string>
     <string name="smb_authorization">SMB 管理需要主机授权且 Helper 可用。</string>
     <string name="smb_confirm">确认 SMB 变更</string>
+    <string name="smb_audit_unavailable">审计存储不可用，未执行变更。</string>
+    <string name="smb_audit_incomplete">审计记录不完整，请核对现场，勿重复提交。</string>
     <string name="smb_conflict">主机共享配置已变化，请刷新后继续。</string>
     <string name="smb_connect">从其他设备连接</string>
     <string name="smb_connect_help">在同一网络下使用服务器账户登录。选择共享可查看完整地址，能否连接取决于网络访问权限。</string>

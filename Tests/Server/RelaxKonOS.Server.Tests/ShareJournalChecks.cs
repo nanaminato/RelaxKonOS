@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.Http;
 using RelaxKonOS.Protocol.Common;
 using RelaxKonOS.Protocol.FileServices;
 using RelaxKonOS.Server.FileServices;
@@ -25,11 +26,47 @@ internal static class ShareJournalChecks
         var isolated = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
             { ["Storage:DatabasePath"] = path, ["Storage:Provider"] = "sqlite" }).Build();
         var host = new TestHostEnvironment(root);
+        var audit = new FileServiceAudit(isolated, host);
+        var grant = new FileServicesLiveChecks.ManagementGrant(true);
+        var actor = new System.Security.Claims.ClaimsPrincipal(new System.Security.Claims.ClaimsIdentity(
+            [new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.Role, "manager")], "test"));
+        grant.Grant(actor, HostElevationCapability.SmbManage, "smb:managed", false, "system");
+        int writes = 0;
+        Task<IResult> Run() => RelaxKonOS.Server.Endpoints.FileServiceEndpoints.RunAsync(
+            new DefaultHttpContext { User = actor }, grant, audit, "fixture", "private-path", () =>
+            {
+                writes++;
+                return Task.FromResult(new FileServiceOperationResultDto(operation, true));
+            });
+        TestAssert.Assert(await Run() is IStatusCodeHttpResult { StatusCode: 503 } && writes == 0 && !File.Exists(path),
+            "Audit preflight created storage or allowed dispatch without a durable sink.");
         var ledger = new WindowsSmbOwnershipLedger(isolated, host);
         var operations = new ShareOperationJournal(isolated, host, DataProtectionProvider.Create(keys));
         await HostGlobalMigrationRunner.MigrateAsync(connectionString, default);
         TestAssert.Assert(await ledger.TryReserveCreationAsync("old", new string('A', 64), operation, default) &&
             await ledger.TryCompleteAsync("old", operation, new string('B', 64), default), "Missing creation receipt.");
+        TestAssert.Assert(await Run() is IStatusCodeHttpResult { StatusCode: 200 } && writes == 1,
+            "Existing audit storage did not accept an operation.");
+        await using (var dbAudit = new Microsoft.Data.Sqlite.SqliteConnection(connectionString))
+        {
+            await dbAudit.OpenAsync();
+            await using var sql = dbAudit.CreateCommand();
+            sql.CommandText = """
+                UPDATE smb_audit_entries SET created_at='2000-01-01';
+                CREATE TRIGGER reject_fixture BEFORE INSERT ON smb_audit_entries
+                BEGIN SELECT RAISE(ABORT, 'fixture'); END;
+                """;
+            await sql.ExecuteNonQueryAsync();
+            var failure = await Run();
+            TestAssert.Assert(failure is Microsoft.AspNetCore.Http.HttpResults.ProblemHttpResult problem &&
+                problem.StatusCode == 503 && Equals(problem.ProblemDetails.Extensions["operationId"], operation) &&
+                Equals(problem.ProblemDetails.Extensions["operationSucceeded"], true) &&
+                Equals(problem.ProblemDetails.Extensions["problemCode"], FileServiceProblemCodes.AuditIncomplete) &&
+                writes == 2, "Audit failure lost the operation identity or repeated a completed action.");
+            sql.CommandText = "SELECT COUNT(*) FROM smb_audit_entries WHERE resource_hash <> 'private-path'";
+            TestAssert.Assert(Convert.ToInt32(await sql.ExecuteScalarAsync()) == 1,
+                "Failed audit insert committed retention cleanup or exposed the raw path.");
+        }
         var old = await operations.ReserveAsync(owner, operation, intent, "old", recovery, default);
         TestAssert.Assert(old.Status == ShareReservation.Accepted && (await ledger.ListAsync(default)).Count == 1 &&
             (await operations.FindAsync(owner, operation, default)) != null, "Missing first installation evidence.");

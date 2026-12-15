@@ -57,6 +57,9 @@ internal sealed class ShareChangeExecution(ShareReadSession reads, ShareChangeRe
                 return Results.Conflict(accepted.Preview);
             if (scope != await reads.CaptureAsync(context.User, ct) || !await ManageAsync(context)) return Results.Forbid();
             if (!Elevated(context.User)) return ElevationRequired();
+            if (!await audit.AvailableAsync(ct))
+                return Results.Problem(statusCode: 503, extensions: new Dictionary<string, object?>
+                    { ["problemCode"] = FileServiceProblemCodes.AuditUnavailable });
             var target = accepted.Plan.Target.Resource;
             var recovery = new ShareRecovery(target.ProviderId, target.Value.Name, target.Value.Description,
                 target.Value.DiskFlags?.ReadOnly, target.Revision!, accepted.Plan.ExpectedAfterRevision);

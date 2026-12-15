@@ -160,6 +160,8 @@
     "file_services.problem.file-services.smb.windows_api_unavailable": "Windows SMB API を利用できません",
     "file_services.problem.file-services.smb.windows_server_required": "ファイル サーバーの役割をインストールするには Windows Server が必要です",
     "file_services.problem.file-services.smb.restart_required": "ファイル サーバーの役割はインストールされました。SMB を使用する前に Windows を再起動してください",
+    "file_services.problem.file-services.smb.audit_unavailable": "監査ストレージを利用できないため変更は実行されませんでした。",
+    "file_services.problem.file-services.smb.audit_incomplete": "監査記録が不完全です。現在の状態を確認し、再送信しないでください。",
     "file_services.problem.file-services.smb.reconciliation_required": "構成の差異を修正してください",
     "file_services.problem.file-services.smb.elevation_required": "ホスト管理者の認証が必要です",
     "file_services.refresh_failed": "SMB 状態の更新に失敗しました。再読み込みして現在の状態を確認してください。",

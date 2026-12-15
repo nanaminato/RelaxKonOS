@@ -149,6 +149,13 @@ public sealed partial class FileServicesViewModel
                 EnsureWindowSession();
                 AcceptReceipt(result);
             }
+            catch (HttpRequestException ex) when (ex.StatusCode == System.Net.HttpStatusCode.ServiceUnavailable &&
+                ex.Message == FileServiceProblemCodes.AuditUnavailable)
+            {
+                EnsureWindowSession();
+                _pendingPatch = null;
+                _patchResult = "problem." + FileServiceProblemCodes.AuditUnavailable;
+            }
             catch (HttpRequestException ex) when (ex.StatusCode is System.Net.HttpStatusCode.Conflict
                 or System.Net.HttpStatusCode.NotFound)
             {

@@ -72,7 +72,8 @@ class SmbRepository(private val gateway: RelaxKonGateway, private val session: A
             gateway.smbApplyPatch(url, token, marker.markerId, review)
         }
         val marker = sent ?: return@withLock result
-        if (result is ApiResult.Problem && result.status in setOf(404, 409, 428)) journal.complete(marker)
+        if (result is ApiResult.Problem && (result.status in setOf(404, 409, 428) ||
+            result.status == 503 && result.code == "file-services.smb.audit_unavailable")) journal.complete(marker)
         checkReceipt(marker, result)
     }
 
@@ -125,7 +126,8 @@ class SmbRepository(private val gateway: RelaxKonGateway, private val session: A
                 verify(owner)
                 ApiResult.Transport(null)
             } catch (_: Exception) { verify(owner); ApiResult.Transport(null) }
-            val refused = result is ApiResult.Problem && result.code in setOf(ProblemCodes.ELEVATION_REQUIRED, ProblemCodes.UNAUTHORIZED)
+            val refused = result is ApiResult.Problem && (result.code in setOf(ProblemCodes.ELEVATION_REQUIRED, ProblemCodes.UNAUTHORIZED)
+                || result.status == 503 && result.code == "file-services.smb.audit_unavailable")
             val confirmed = result is ApiResult.Success && result.value.succeeded && current is ApiResult.Success &&
                 current.value.capabilities.supported && current.value.status.state.manageable && current.value.canConfirm(change.kind)
             if (!storageFailed && (refused || confirmed)) {

@@ -1,5 +1,9 @@
 # 内置应用无状态化实施记录
 
+## P2-03b · 审计缺库保护与写后失败区分
+
+Windows AMD64 Debug 四组服务端专项和桌面两组专项通过。临时 HostGlobal 缺库未生成文件、未派发变更。SQLite 触发器模拟写后审计失败，核对原操作号和执行结果，验证保留清理与插入共同回滚。审计可用性检查不保证后续写入成功。
+
 ## P2-03b · Windows 备注与权限更新分离
 
 Server 和 Helper 拒绝旧更新通道修改备注，托管备注改用创建凭据绑定的条件评审。Windows AMD64 Debug 四组服务端专项、桌面 FileServices.Tests 和 WindowPreviews.Tests --file-share-dialog-only 通过。隔离发布器覆盖替换创建凭据、原生提交、台账失败、审计失败和回执判定。生产发布器仍未开放，Windows 真实备注写入与补偿尚未验收。

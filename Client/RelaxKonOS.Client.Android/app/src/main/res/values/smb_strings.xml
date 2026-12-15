@@ -14,6 +14,8 @@
     <string name="smb_advanced_hide">Hide advanced details</string>
     <string name="smb_authorization">SMB management requires host authorization or an available Helper.</string>
     <string name="smb_confirm">Confirm SMB change</string>
+    <string name="smb_audit_unavailable">Audit storage unavailable. No change was dispatched.</string>
+    <string name="smb_audit_incomplete">Audit incomplete. Check the current state before taking any further action. Do not resubmit.</string>
     <string name="smb_conflict">Host sharing configuration changed. Refresh before continuing.</string>
     <string name="smb_connect">Connect from another device</string>
     <string name="smb_connect_help">Use a server account on the same network. Select a share for its full address. Connection depends on network access.</string>

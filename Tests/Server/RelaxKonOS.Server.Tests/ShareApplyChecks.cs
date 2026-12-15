@@ -57,6 +57,7 @@ public static partial class FileServiceChecks
         public Task<ShareVerificationState> VerifyAsync(SharePatchPlan plan, Guid id) =>
             Task.FromResult(ShareVerificationState.ConfigurationOnly);
 
+        public Task<bool> AvailableAsync(CancellationToken ct) => Task.FromResult(true);
         public Task WriteAsync(ClaimsPrincipal actor, string action, string resource, bool succeeded, string? problemCode,
             Guid operationId, CancellationToken ct)
         {

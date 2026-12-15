@@ -24,6 +24,8 @@ import app.relaxkonos.mobile.core.net.*
     "file-services.smb.recovery_storage_failed" -> R.string.smb_recovery_storage_failed
     "file-services.platform_unsupported", "file-services.smb.windows_server_required" -> R.string.smb_unsupported
     "file-services.smb.not_installed" -> R.string.smb_not_installed
+    "file-services.smb.audit_unavailable" -> R.string.smb_audit_unavailable
+    "file-services.smb.audit_incomplete" -> R.string.smb_audit_incomplete
     "file-services.smb.facts_changed", "file-services.smb.share_conflict", "file-services.smb.reconciliation_required", "file-services.smb.configuration_unmanaged" -> R.string.smb_conflict
     "file-services.smb.configuration_invalid" -> R.string.smb_invalid
     "file-services.smb.credential_update_failed", "file-services.smb.system_account_not_found" -> R.string.smb_credential_failed

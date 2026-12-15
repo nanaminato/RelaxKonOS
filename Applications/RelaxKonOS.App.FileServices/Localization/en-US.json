@@ -160,6 +160,8 @@
     "file_services.problem.file-services.smb.windows_api_unavailable": "Windows SMB API unavailable",
     "file_services.problem.file-services.smb.windows_server_required": "Windows Server is required to install the File Server role",
     "file_services.problem.file-services.smb.restart_required": "The File Server role was installed; restart Windows before using SMB",
+    "file_services.problem.file-services.smb.audit_unavailable": "Audit storage unavailable. No change was dispatched.",
+    "file_services.problem.file-services.smb.audit_incomplete": "Audit incomplete. Check the current state before taking any further action. Do not resubmit.",
     "file_services.problem.file-services.smb.reconciliation_required": "Configuration drift requires reconciliation",
     "file_services.problem.file-services.smb.elevation_required": "Host administrator authorization required",
     "file_services.refresh_failed": "Refreshing SMB status failed. Refresh to check the current server state.",

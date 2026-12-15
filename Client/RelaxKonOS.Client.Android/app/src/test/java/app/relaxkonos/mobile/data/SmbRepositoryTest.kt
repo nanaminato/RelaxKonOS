@@ -151,6 +151,20 @@ class SmbRepositoryTest {
         assertEquals(1, sends)
     }
 
+    @Test fun `only explicit audit preflight rejection releases a pending patch`() = runTest {
+        val owner = signIn()
+        val review = patchReview()
+        val snapshot = facts.copy(shares = listOf(review.patch.target))
+        gateway.onElevation = { _, _, _, _, _, _ -> ApiResult.Success(ElevationGrant(true, null)) }
+        gateway.onPreviewPatch = { ApiResult.Success(review) }
+        val provider = ElevationAnswerProvider { _, _ -> ElevationAnswer("root", "secret".toCharArray()) }
+        for (reason in listOf("audit_unavailable", "audit_incomplete")) {
+            gateway.onApplyPatch = { _, _ -> ApiResult.Problem(503, "file-services.smb.$reason", null) }
+            assertTrue(repository.applyPatch(owner, snapshot, review, provider) { true } is ApiResult.Problem)
+            assertEquals(reason == "audit_unavailable", journal.pending(owner).isEmpty())
+        }
+    }
+
     @Test fun `recorded windows remarks require ledger confirmation even after reopening the journal`() = runTest {
         val owner = signIn()
         val original = patchReview()

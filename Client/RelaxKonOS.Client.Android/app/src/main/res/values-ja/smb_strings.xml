@@ -14,6 +14,8 @@
     <string name="smb_advanced_hide">詳細を閉じる</string>
     <string name="smb_authorization">SMB 管理にはホストの認可と利用可能な Helper が必要です。</string>
     <string name="smb_confirm">SMB の変更を確認</string>
+    <string name="smb_audit_unavailable">監査ストレージを利用できないため変更は実行されませんでした。</string>
+    <string name="smb_audit_incomplete">監査記録が不完全です。現在の状態を確認し、再送信しないでください。</string>
     <string name="smb_conflict">ホストの共有設定が変更されました。更新してから続行してください。</string>
     <string name="smb_connect">他の端末から接続</string>
     <string name="smb_connect_help">同じネットワークでサーバーのアカウントを使用します。共有を選ぶと完全なアドレスを確認できます。接続にはネットワークへのアクセスが必要です。</string>
