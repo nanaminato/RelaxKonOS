@@ -1340,6 +1340,14 @@ internal static class ApplicationReadinessShellChecks
                 settings.Language = language;
                 settings.Appearance = settings.Appearance with { Mode = dark ? ThemeKind.Dark : ThemeKind.Light };
                 Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+                var beforeClearEdit = search.Text;
+                Check(clear.Focus(), "Clear search is reachable from the keyboard.");
+                host.KeyTextInput("界");
+                Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+                Check(search.IsFocused && search.Text == beforeClearEdit + "界", "Typing on Clear resumes the query.");
+                Check(clear.Focus(), "Clear is still reachable after editing.");
+                LauncherShortcut(Key.Back, PhysicalKey.Backspace, RawInputModifiers.None);
+                Check(search.IsFocused && search.Text == beforeClearEdit, "Backspace on Clear edits without discarding the query.");
                 var click = clear.TranslatePoint(new Point(clear.Bounds.Width / 2, clear.Bounds.Height / 2), host)!.Value;
                 host.MouseDown(click, MouseButton.Left);
                 host.MouseUp(click, MouseButton.Left);

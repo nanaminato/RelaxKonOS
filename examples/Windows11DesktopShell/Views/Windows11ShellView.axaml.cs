@@ -32,11 +32,10 @@ public partial class Windows11ShellView : UserControl
             AppResults.Offset = default;
             LauncherSearch.Focus();
         };
-        ClearLauncherSearch.Click += (_, _) =>
+        LauncherInteraction.AttachClearSearch(LauncherSearch, ClearLauncherSearch, () =>
         {
             if (DataContext is Windows11ShellViewModel vm) vm.SearchQuery = string.Empty;
-            LauncherSearch.Focus();
-        };
+        });
         LauncherInteraction.PreserveSearchPosition(StartLayer, LauncherSearch, AppResults, () =>
             DataContext is Windows11ShellViewModel { IsAllAppsOpen: true } ? AppResults : QuickActionsScroll);
         LauncherInteraction.AttachSearchShortcut(StartLayer, LauncherSearch,

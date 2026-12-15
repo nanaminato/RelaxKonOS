@@ -460,6 +460,16 @@ public static class LauncherInteraction
         }
     }
 
+    public static void AttachClearSearch(TextBox search, Button clear, Action clearQuery)
+    {
+        AttachQueryEditing(search, clear, button => ReferenceEquals(button, clear));
+        clear.Click += (_, _) =>
+        {
+            clearQuery();
+            search.Focus();
+        };
+    }
+
     /// <summary>When filtering hides all matches, the settings action occupies the first result slot.</summary>
     public static void AttachFilterAction(TextBox search, Button action)
     {

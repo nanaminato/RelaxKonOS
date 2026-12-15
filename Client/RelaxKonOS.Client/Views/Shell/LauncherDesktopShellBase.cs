@@ -353,11 +353,7 @@ public abstract class LauncherDesktopShellBase : IDesktopShell
         ThemeResources.Bind((VectorPath)clear.Content, VectorPath.StrokeProperty, "TextPrimaryBrush");
         BindActionLabel(clear, "shell.launcher.clear_search");
         clear.Bind(Visual.IsVisibleProperty, new Binding(nameof(vm.StartSearchQuery)) { Converter = StringConverters.IsNotNullOrEmpty });
-        clear.Click += (_, _) =>
-        {
-            vm.StartSearchQuery = string.Empty;
-            search.Focus();
-        };
+        LauncherInteraction.AttachClearSearch(search, clear, () => vm.StartSearchQuery = string.Empty);
         var row = new Grid
         {
             ColumnDefinitions = new ColumnDefinitions("*,Auto"),

@@ -875,6 +875,14 @@ internal static class Windows11DesktopChecks
         Check(vm.FilteredApplications.Count == 0, "catalog refresh preserves the active search filter.");
         var clear = view.FindControl<Button>("ClearLauncherSearch")!;
         host.UpdateLayout();
+        var beforeClearEdit = search.Text;
+        Check(clear.Focus(), "Clear search is reachable from the keyboard.");
+        host.KeyTextInput("界");
+        Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+        Check(search.IsFocused && search.Text == beforeClearEdit + "界", "Typing on Clear resumes the query.");
+        Check(clear.Focus(), "Clear is still reachable after editing.");
+        Move(Key.Back, PhysicalKey.Backspace);
+        Check(search.IsFocused && search.Text == beforeClearEdit, "Backspace on Clear edits without discarding the query.");
         var clearPoint = clear.TranslatePoint(new Point(clear.Bounds.Width / 2, clear.Bounds.Height / 2), host)!.Value;
         host.MouseDown(clearPoint, MouseButton.Left); host.MouseUp(clearPoint, MouseButton.Left);
         Dispatcher.UIThread.RunJobs();
