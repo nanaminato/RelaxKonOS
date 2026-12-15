@@ -13,6 +13,7 @@ import androidx.compose.ui.input.InputModeManager
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.*
@@ -278,16 +279,39 @@ class HomeFeedbackFlowTest {
         rule.onNodeWithText(text(R.string.home_metrics_older)).assertDoesNotExist()
     }
 
+    private fun usageValues() = rule.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.ProgressBarRangeInfo))
+        .fetchSemanticsNodes().map { it.config[SemanticsProperties.ProgressBarRangeInfo].current }
+
+    @Test fun longDiskListCollapsesAtTheEndAndRevealsFirstDisk() {
+        sample = sample.copy(filesystems = List(12) { FilesystemUsage("/data/$it", 1024, 0, 1024, 0.0) })
+        show(1.6f, heightDp = 320)
+        rule.waitUntil(5_000) { model.snapshot != null && !model.loading }
+        val all = rule.onNodeWithText(context.getString(R.string.home_disks_all, 12))
+        all.performScrollTo().performClick()
+        val last = rule.onNodeWithText("/data/11 · ", substring = true)
+        val collapse = rule.onNodeWithText(text(R.string.home_disks_first))
+        collapse.performScrollTo().assertIsDisplayed()
+        last.assertIsDisplayed()
+        assertTrue(last.fetchSemanticsNode().boundsInRoot.bottom <= collapse.fetchSemanticsNode().boundsInRoot.top)
+        collapse.performClick()
+        last.assertDoesNotExist()
+        rule.onNodeWithText("/data/0 · ", substring = true).assertIsDisplayed()
+        all.assertIsDisplayed()
+        rule.runOnIdle { assertEquals(1, reads) }
+    }
+
     @Test fun diskSummaryExpandsWithoutRefetchingAndTracksCurrentSample() {
         val first = FilesystemUsage("/data", 1024, 512, 512, 50.0)
         sample = sample.copy(filesystems = listOf(first, FilesystemUsage("/backup", 0, 0, 0, 0.0)))
         show(2f, heightDp = 420)
         rule.waitUntil(5_000) { model.snapshot != null && !model.loading }
         val all = context.getString(R.string.home_disks_all, 2)
+        assertEquals(listOf(0.125f, 0.25f, 0.5f), usageValues())
         val backup = "/backup · " + text(R.string.home_metric_unavailable)
         rule.onNodeWithText(backup).assertDoesNotExist()
         rule.onNodeWithText(all).performScrollTo().performClick()
         rule.onNodeWithText(backup).performScrollTo().assertIsDisplayed()
+        assertEquals(listOf(0.125f, 0.25f, 0.5f), usageValues())
         rule.onNodeWithText(text(R.string.home_disks_first)).performScrollTo().performClick()
         rule.onNodeWithText(backup).assertDoesNotExist()
         rule.onNodeWithText(all).performScrollTo().performClick()
@@ -312,6 +336,7 @@ class HomeFeedbackFlowTest {
         show(2f)
         rule.waitUntil(5_000) { model.snapshot != null && !model.loading }
         assertMetricLayout(stacked = true)
+        assertTrue(usageValues().isEmpty())
         val unavailable = text(R.string.home_metric_unavailable)
         rule.onNodeWithText(text(R.string.monitor_sample_stale)).performScrollTo().assertIsDisplayed()
         rule.onNodeWithText(percent(12.5)).assertDoesNotExist()
@@ -332,6 +357,7 @@ class HomeFeedbackFlowTest {
         refresh()
         rule.waitUntil(5_000) { reads == 3 && !model.loading }
         assertSample(0.0)
+        assertEquals(listOf(0.125f, 0f), usageValues())
         rule.onNodeWithText(text(R.string.monitor_sample_stale)).assertDoesNotExist()
     }
 

@@ -9,6 +9,13 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.focusGroup
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.runtime.mutableStateOf
@@ -188,15 +195,31 @@ internal fun HomeContent(
                             }
                         }
                         val disks = snapshot.filesystems
-                        val expanded = rememberSaveable(session.sessionInstanceId) { mutableStateOf(false) }
-                        disks.take(if (expanded.value) disks.size else 1).forEachIndexed { index, disk ->
-                            val usage = if (snapshot.healthy && disk.totalBytes > 0 && disk.usedBytes in 0..disk.totalBytes)
-                                stringResource(R.string.home_value_used_of_total,
-                                    formatSize(disk.usedBytes).orEmpty(), formatSize(disk.totalBytes).orEmpty())
-                            else unavailable
-                            Text(disk.id + " · " + usage, style = MaterialTheme.typography.bodySmall)
-                            if (index == 0 && disks.size > 1) {
-                                androidx.compose.material3.TextButton(onClick = { expanded.value = !expanded.value }) {
+                        if (disks.isNotEmpty()) {
+                            val multiple = disks.size > 1
+                            val expanded = rememberSaveable(session.sessionInstanceId, multiple) { mutableStateOf(false) }
+                            val summary = remember { BringIntoViewRequester() }
+                            val reveal = remember { mutableStateOf(false) }
+                            if (reveal.value) LaunchedEffect(Unit) {
+                                withFrameNanos { }
+                                summary.bringIntoView()
+                                reveal.value = false
+                            }
+                            Column(Modifier.fillMaxWidth().bringIntoViewRequester(summary),
+                                verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+                                disks.take(if (expanded.value) disks.size else 1).forEach { disk ->
+                                    val percent = if (snapshot.healthy) capacityPercent(disk.usedBytes, disk.totalBytes) else null
+                                    val usage = if (percent != null) stringResource(R.string.home_value_used_of_total,
+                                        formatSize(disk.usedBytes).orEmpty(), formatSize(disk.totalBytes).orEmpty())
+                                    else unavailable
+                                    UsageSummary(percent) {
+                                        Text(disk.id + " · " + usage, style = MaterialTheme.typography.bodySmall)
+                                    }
+                                }
+                                if (multiple) androidx.compose.material3.TextButton(onClick = {
+                                    reveal.value = expanded.value
+                                    expanded.value = !expanded.value
+                                }) {
                                     Text(if (expanded.value) stringResource(R.string.home_disks_first)
                                         else stringResource(R.string.home_disks_all, disks.size))
                                 }
@@ -288,12 +311,29 @@ private fun recentOperationLabel(operation: RecentOperation): String = stringRes
 
 @Composable
 private fun HomeMetric(label: String, percent: Double?, modifier: Modifier = Modifier) {
-    Column(modifier) {
+    UsageSummary(percent, modifier) {
         Text(label, style = MaterialTheme.typography.labelMedium)
         Text(
             if (percent == null) stringResource(R.string.home_metric_unavailable)
             else stringResource(R.string.home_value_percent, percent),
             style = MaterialTheme.typography.titleMedium,
+        )
+    }
+}
+
+@Composable
+private fun UsageSummary(percent: Double?, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    val fraction = percent?.let { (it / 100).toFloat() }
+    Column(modifier.fillMaxWidth().semantics(mergeDescendants = true) {
+        if (fraction != null) progressBarRangeInfo = ProgressBarRangeInfo(fraction, 0f..1f)
+    }) {
+        content()
+        if (fraction != null) LinearProgressIndicator(
+            progress = { fraction },
+            modifier = Modifier.fillMaxWidth().padding(top = Spacing.xs).clearAndSetSemantics { },
+            color = MaterialTheme.colorScheme.onSecondaryContainer,
+            trackColor = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.16f),
+            drawStopIndicator = {},
         )
     }
 }
