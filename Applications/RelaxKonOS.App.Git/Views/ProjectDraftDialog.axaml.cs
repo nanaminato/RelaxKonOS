@@ -5,20 +5,37 @@ using Avalonia.Interactivity;
 
 namespace RelaxKonOS.App.Git.Views;
 
-internal sealed record ProjectDraftFile(string Path)
+internal sealed record ProjectDraftFile(string Path, string Name, string Folder)
 {
-    private string Normalized { get; } = Path.Replace('\\', '/');
-    public string Name => Normalized[(Normalized.LastIndexOf('/') + 1)..];
-    public bool HasFolder => Normalized.Contains('/');
-    public string Folder
+    public bool HasFolder => Folder.Length > 0;
+
+    public static ProjectDraftFile[] Describe(IReadOnlyList<string> paths)
     {
-        get
+        var files = paths.Select(path =>
         {
-            var end = Normalized.LastIndexOf('/');
-            if (end < 0) return string.Empty;
-            if (end == 0 || end == 2 && Normalized[1] == ':') return Path[..(end + 1)];
-            return Normalized[..end].Split('/')[^1];
+            var end = path.LastIndexOfAny(['/', '\\']);
+            var name = path[(end + 1)..];
+            if (end < 0) return new ProjectDraftFile(path, name, string.Empty);
+            var folder = end == 0 || end == 2 && path[1] == ':' ? path[..(end + 1)] : path[..end];
+            return new ProjectDraftFile(path, name, folder);
+        }).ToArray();
+
+        // Prepend ancestors only while sibling labels still collide. Keep the original separators.
+        var starts = files.Select(file => file.Folder.Length == 0 ? 0 :
+            file.Folder.TrimEnd('/', '\\').LastIndexOfAny(['/', '\\']) + 1).ToArray();
+        var candidates = Enumerable.Range(0, files.Length).Where(i => files[i].HasFolder).ToArray();
+        while (candidates.Length > 0)
+        {
+            var collisions = candidates.GroupBy(i => (files[i].Name, Suffix: files[i].Folder[starts[i]..].Replace('\\', '/')))
+                .Where(group => group.Count() > 1 && group.Any(i => starts[i] > 0))
+                .SelectMany(group => group).ToArray();
+            foreach (var i in collisions)
+                if (starts[i] > 0) starts[i] = files[i].Folder[..(starts[i] - 1)].LastIndexOfAny(['/', '\\']) + 1;
+            candidates = collisions;
         }
+        for (var i = 0; i < files.Length; i++)
+            files[i] = files[i] with { Folder = files[i].Folder[starts[i]..] };
+        return files;
     }
 }
 
@@ -34,7 +51,7 @@ public partial class ProjectDraftDialog : UserControl
     {
         _close = close;
         InitializeComponent();
-        DataContext = new ProjectDraftPrompt(paths.Select(path => new ProjectDraftFile(path)).ToArray(), localize);
+        DataContext = new ProjectDraftPrompt(ProjectDraftFile.Describe(paths), localize);
         Loaded += (_, _) => CancelButton.Focus(NavigationMethod.Tab);
         KeyDown += (_, e) =>
         {

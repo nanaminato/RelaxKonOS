@@ -40,7 +40,9 @@ internal static class ProjectEditorChecks
         LocalizationResourceChecks.Run(settings);
         var longPath = "/work/" + new string('x', 320) + "/client/review.cs";
         var choices = new List<EditorDraftAction>();
-        var prompt = new ProjectDraftDialog([longPath, @"C:\repo\server\review.cs", "untitled"],
+        var prompt = new ProjectDraftDialog([longPath, @"C:\repo\server\review.cs", "untitled",
+            "/work/alpha/lib/src/main.cs", "/work/beta/lib/src/main.cs", "/work/client/src/main.cs",
+            @"C:\repo\src\config.cs", @"D:\repo\src\config.cs", "/src/main.cs"],
             choices.Add, LocalizedText.Get);
         var promptHost = new Window { Width = 340, Height = 320, Content = prompt };
         promptHost.Show();
@@ -48,9 +50,10 @@ internal static class ProjectEditorChecks
         {
             Dispatcher.UIThread.RunJobs(); promptHost.UpdateLayout();
             var rows = prompt.GetVisualDescendants().OfType<Expander>().Where(row => row.IsVisible).ToArray();
-            Check(rows.Length == 2 && rows.All(row => !row.IsExpanded) &&
+            Check(rows.Length == 8 && rows.All(row => !row.IsExpanded) &&
                 rows.Select(row => ((StackPanel)row.Header!).Children.OfType<TextBlock>().Last().Text)
-                    .SequenceEqual(["client", "server"]) && prompt.FindControl<Button>("CancelButton")!.IsFocused,
+                    .SequenceEqual(["client", "server", "alpha/lib/src", "beta/lib/src", "client/src",
+                        @"C:\repo\src", @"D:\repo\src", "/src"]) && prompt.FindControl<Button>("CancelButton")!.IsFocused,
                 "Draft review distinguishes equal file names by folder and starts on Cancel.");
             rows[0].IsExpanded = true;
             Dispatcher.UIThread.RunJobs(); promptHost.UpdateLayout();

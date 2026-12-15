@@ -2,7 +2,7 @@
   "id": "relaxkonos.git",
   "displayName": "Project Editor",
   "description": "Edit project files and manage Git repositories on the RelaxKonOS Server",
-  "version": "0.3.8",
+  "version": "0.3.9",
   "permissionModelVersion": 2,
   "entryAssembly": "lib/net10.0/RelaxKonOS.App.Git.dll",
   "entryType": "RelaxKonOS.App.Git.GitPackageApp",
