@@ -148,7 +148,7 @@
                                TextTrimming="CharacterEllipsis" Foreground="{DynamicResource TextTertiaryBrush}" />
                     <TextBlock x:Name="AccountSummary" Text="{Binding #TitleSummary.Text}" IsVisible="False"
                                FontSize="12" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource TextSecondaryBrush}" />
-                    <TextBlock x:Name="Status" FontSize="12" TextTrimming="CharacterEllipsis" IsVisible="False"
+                    <TextBlock x:Name="Status" AutomationProperties.LiveSetting="Polite" ToolTip.Tip="{Binding #Status.Text}" FontSize="12" TextTrimming="CharacterEllipsis" IsVisible="False"
                                Foreground="{DynamicResource TextSecondaryBrush}" />
                     <TextBlock x:Name="CutSummary" IsVisible="False" TextTrimming="CharacterEllipsis"
                                VerticalAlignment="Center" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" />
@@ -235,7 +235,7 @@
                         <TextBlock Grid.Column="2" x:Name="EntryCount" VerticalAlignment="Center" FontSize="11"
                                    Foreground="{DynamicResource TextTertiaryBrush}" Margin="4,0" AutomationProperties.LiveSetting="Polite" />
                         <Button Grid.Column="3" x:Name="LoadFilteredPage" Classes="cloud-command" IsVisible="False"
-                                Click="More_Click" Content="{loc:Loc explorer.cloud.more}" />
+                                Click="More_Click" />
                         <Button Grid.Column="3" x:Name="FindEntries" Classes="cloud-command icon"
                                 ToolTip.Tip="{loc:Loc explorer.cloud.filter}" AutomationProperties.Name="{loc:Loc explorer.cloud.filter}">
                             <Path Stroke="{Binding $parent[Button].Foreground}" StrokeThickness="1.5" Width="15" Height="15"
@@ -353,8 +353,7 @@
                                             Content="{loc:Loc common.upload}" />
                                     <Button x:Name="UploadFolderButton" Classes="cloud-command" Click="UploadFolder_Click"
                                             Content="{loc:Loc explorer.cloud.upload_folder}" />
-                                    <Button x:Name="MoreButton" Classes="cloud-command" Click="More_Click"
-                                            Content="{loc:Loc explorer.cloud.more}" />
+                                    <Button x:Name="MoreButton" Classes="cloud-command" Click="More_Click" />
                                 </WrapPanel>
                             </ScrollViewer>
                         </Border>

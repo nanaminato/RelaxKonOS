@@ -357,6 +357,7 @@
         "explorer.cloud.revoke": "Revoke",
         "explorer.cloud.up": "Up",
         "explorer.cloud.open": "Open folder",
+        "explorer.cloud.page_failed": "Could not load the next page. Current items are still available.",
         "explorer.cloud.more": "Load more",
         "explorer.cloud.name": "Name",
         "explorer.cloud.size": "Size",

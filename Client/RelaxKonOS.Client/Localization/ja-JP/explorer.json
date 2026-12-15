@@ -357,6 +357,7 @@
         "explorer.cloud.revoke": "接続を解除",
         "explorer.cloud.up": "上へ",
         "explorer.cloud.open": "フォルダーを開く",
+        "explorer.cloud.page_failed": "次のページを読み込めません。現在の一覧は保持されています。",
         "explorer.cloud.more": "さらに読み込む",
         "explorer.cloud.name": "名前",
         "explorer.cloud.size": "サイズ",

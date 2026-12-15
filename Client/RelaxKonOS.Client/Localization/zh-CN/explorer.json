@@ -357,6 +357,7 @@
         "explorer.cloud.revoke": "撤销连接",
         "explorer.cloud.up": "上一级",
         "explorer.cloud.open": "打开目录",
+        "explorer.cloud.page_failed": "下一页加载失败，已保留当前列表。",
         "explorer.cloud.more": "加载更多",
         "explorer.cloud.name": "名称",
         "explorer.cloud.size": "大小",

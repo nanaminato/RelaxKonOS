@@ -192,13 +192,41 @@ internal static class CloudBrowserLayoutChecks
         Invoke(view, "UpdateButtons");
         Check(view.FindControl<Button>("LoadFilteredPage")!.IsEffectivelyVisible && count.Text == "0 / 4+",
             "An unmatched query keeps paging available beside the partial count.");
-        entries.Add(new(new("ref-later", "missing.txt", false, 100, null), LocalizedText.Get, FileTransferMetrics.FormatBytes));
-        Set(view, "_cursor", null);
-        Invoke(view, "PresentPath");
-        Invoke(view, "UpdateButtons");
+        var pages = new PageSource();
+        Set(view, "_client", pages);
+        var load = view.FindControl<Button>("LoadFilteredPage")!;
+        var notice = view.FindControl<TextBlock>("Status")!;
+        void RequestPage()
+        {
+            load.Focus(NavigationMethod.Tab);
+            load.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            Pump(host);
+            Check(!load.IsEnabled && filter.IsFocused, "Paging keeps keyboard focus on the editable filter.");
+        }
+        RequestPage();
+        var latePage = pages.Pending;
+        view.FindControl<Button>("StopLoadingButton")!.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
         Pump(host);
-        Check(count.Text == "1 / 5" && grid.ItemsSource.Cast<CloudEntryRow>().Single() == entries[4] &&
-            !view.FindControl<Button>("LoadFilteredPage")!.IsVisible, "An appended page uses the existing cloud filter.");
+        Check(load.IsEnabled && filter.Text == "missing" && !notice.IsVisible, "Cancelling a page leaves the filter ready.");
+        RequestPage();
+        latePage.SetResult(new([new("ref-stale", "missing-stale.txt", false, 1, null)], null));
+        Pump(host);
+        Check(entries.Count == 4 && !load.IsEnabled && count.Text == "0 / 4+" &&
+            notice.Text == LocalizedText.Get("explorer.cloud.loading"), "A cancelled cloud page cannot overwrite the next request.");
+        pages.Pending.SetException(new IOException());
+        Pump(host);
+        Check(load.IsEnabled && Equals(load.Content, LocalizedText.Get("explorer.operations.retry")) &&
+            notice.Text == LocalizedText.Get("explorer.cloud.page_failed") && filter.Text == "missing" &&
+            count.Text == "0 / 4+" && entries.Count == 4, "Page failure keeps loaded entries and offers a direct retry.");
+        RequestPage();
+        filter.Text = "later";
+        pages.Pending.SetResult(new([new("ref-later", "later.txt", false, 100, null)], null));
+        Pump(host);
+        Check(pages.Requests.Count == 3 && pages.Requests.All(request => request == (accounts[0].Id, "ref-2026", "next")) &&
+            count.Text == "1 / 5" && grid.ItemsSource.Cast<CloudEntryRow>().Single() == entries[4] &&
+            !load.IsVisible && filter.IsFocused && !notice.IsVisible,
+            "Retry reads the same cloud page once and applies the latest filter without stealing focus.");
+        Set(view, "_client", source);
         entries.RemoveAt(4);
         filter.Text = "design";
         Pump(host);
@@ -719,6 +747,25 @@ internal static class CloudBrowserLayoutChecks
             throw new InvalidOperationException("An expired cloud browser scope still permitted a request.");
         }
         catch (OperationCanceledException) { }
+    }
+
+    private sealed class PageSource : IExplorerCloudSource
+    {
+        public List<(Guid, string?, string?)> Requests { get; } = [];
+        public TaskCompletionSource<CloudDirectoryDto> Pending { get; private set; } = new();
+
+        public Task<CloudDirectoryDto> CloudEntriesAsync(Guid id, string? reference, string? cursor, CancellationToken cancellationToken)
+        {
+            Requests.Add((id, reference, cursor));
+            Pending = new();
+            return Pending.Task;
+        }
+
+        public Task<IReadOnlyList<CloudConnectionDto>?> CloudConnectionsAsync(CancellationToken ct) => throw new NotSupportedException();
+        public Task CreateCloudFolderAsync(Guid id, string? reference, string name, CancellationToken ct) => throw new NotSupportedException();
+        public Task MoveCloudEntryAsync(Guid id, string reference, CloudMoveRequest request, CancellationToken ct) => throw new NotSupportedException();
+        public Task DeleteCloudEntryAsync(Guid id, string reference, CancellationToken ct) => throw new NotSupportedException();
+        public Task RevokeCloudConnectionAsync(Guid id, CancellationToken ct) => throw new NotSupportedException();
     }
 
     private sealed class ExpiredCloudScope : IUsageMemoryScope

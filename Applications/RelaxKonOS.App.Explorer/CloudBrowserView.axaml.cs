@@ -34,6 +34,7 @@ public partial class CloudBrowserView : UserControl, IExplorerCloudBrowser, IExp
     private Guid? _savedConnection;
     private bool _available;
     private bool _hasDirectory;
+    private bool _retryPage;
     private (Guid Connection, string? Parent, CloudEntryDto Entry)? _cutEntry;
 
     private readonly Func<string, string> _localize = key => key;
@@ -206,6 +207,7 @@ public partial class CloudBrowserView : UserControl, IExplorerCloudBrowser, IExp
         _busy = false;
         _savedConnection = null;
         _available = false;
+        _retryPage = false;
         _hasDirectory = false;
         _client = null;
         _navigation.Clear();
@@ -368,10 +370,14 @@ public partial class CloudBrowserView : UserControl, IExplorerCloudBrowser, IExp
         UpdateButtons();
     }
 
-    private async Task RunAsync(Func<CancellationToken, Task> operation, bool loading = false)
+    private async Task RunAsync(Func<CancellationToken, Task> operation, bool loading = false, bool paging = false)
     {
         if (_busy || _client is null || (!loading && _loading is not null)) return;
-        if (loading) StopLoading();
+        if (loading)
+        {
+            StopLoading();
+            _retryPage = false;
+        }
         var lifetime = _lifetime.Token;
         using var request = CancellationTokenSource.CreateLinkedTokenSource(lifetime);
         if (loading) _loading = request;
@@ -380,6 +386,11 @@ public partial class CloudBrowserView : UserControl, IExplorerCloudBrowser, IExp
         Status.Text = loading ? Text("loading") : "";
         if (loading) request.CancelAfter(TimeSpan.FromSeconds(30));
         var ct = request.Token;
+        void ReportFailure(bool timedOut)
+        {
+            if (paging) _retryPage = true;
+            Status.Text = Text(timedOut ? "timeout" : paging ? "page_failed" : "error");
+        }
         try
         {
             await operation(ct);
@@ -387,19 +398,19 @@ public partial class CloudBrowserView : UserControl, IExplorerCloudBrowser, IExp
         }
         catch (OperationCanceledException) when (lifetime.IsCancellationRequested
             || (loading && !ReferenceEquals(_loading, request))) { }
-        catch (OperationCanceledException) { Status.Text = Text("timeout"); }
+        catch (OperationCanceledException) { ReportFailure(timedOut: true); }
         catch (ExplorerCloudRequestException error) when (error.CredentialsRejected)
         {
             if (!ct.IsCancellationRequested && CurrentConnection is { } source) ShowCredentialError(source);
         }
         catch (ExplorerCloudRequestException error) when (error.TimedOut)
         {
-            if (!ct.IsCancellationRequested) Status.Text = Text("timeout");
+            if (!ct.IsCancellationRequested) ReportFailure(timedOut: true);
         }
         catch (Exception error) when (error is HttpRequestException or IOException or InvalidOperationException or UnauthorizedAccessException
             or System.Text.Json.JsonException)
         {
-            if (!ct.IsCancellationRequested) Status.Text = Text("error");
+            if (!ct.IsCancellationRequested) ReportFailure(timedOut: false);
         }
         finally
         {
@@ -465,6 +476,7 @@ public partial class CloudBrowserView : UserControl, IExplorerCloudBrowser, IExp
         UpButton.IsEnabled = !_busy && browsing && _folders.Count > 0;
         Breadcrumbs.IsEnabled = !_busy;
         FindEntries.IsVisible = !FilterBar.IsVisible;
+        LoadFilteredPage.Content = MoreButton.Content = _retryPage ? Localize("explorer.operations.retry") : Text("more");
         MoreButton.IsVisible = browsing && _cursor is not null && !FilterBar.IsVisible;
         LoadFilteredPage.IsVisible = browsing && _cursor is not null && FilterBar.IsVisible;
         LoadFilteredPage.IsEnabled = MoreButton.IsEnabled = selected && _cursor is not null;
@@ -714,8 +726,10 @@ public partial class CloudBrowserView : UserControl, IExplorerCloudBrowser, IExp
     {
         if (CurrentConnection is { } source && _cursor is { } cursor)
         {
+            // The page button is disabled while loading and disappears after the last page.
             if (sender == LoadFilteredPage) EntryFilter.Focus(NavigationMethod.Directional);
-            await RunAsync(ct => LoadAsync(source.Id, _folders.ToArray(), cursor, ct), loading: true);
+            else if (MoreButton.IsFocused) CloudEntries.Focus(NavigationMethod.Directional);
+            await RunAsync(ct => LoadAsync(source.Id, _folders.ToArray(), cursor, ct), loading: true, paging: true);
         }
     }
 
