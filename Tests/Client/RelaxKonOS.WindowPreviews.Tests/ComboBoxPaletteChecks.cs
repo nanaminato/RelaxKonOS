@@ -61,6 +61,8 @@ internal static class ComboBoxPaletteChecks
                     if (row.IsSelected)
                     {
                         Expect(presenter.Background, "SelectionBackgroundBrush");
+                        if (contrast) ListPaletteChecks.CheckHighContrastRow(presenter.Background,
+                            (IBrush)picker.FindResource("SurfaceHoverBrush")!, text.Foreground, presenter.BorderBrush);
                         Expect(presenter.BorderBrush, "AccentBrush");
                     }
                 }

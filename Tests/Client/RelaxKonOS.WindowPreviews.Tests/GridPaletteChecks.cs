@@ -65,6 +65,9 @@ internal static class GridPaletteChecks
                             throw new InvalidOperationException("Fluent overlay obscures the palette.");
                 }
                 Verify(0);
+                if (contrast) ListPaletteChecks.CheckHighContrastRow(Frame(rows[0]).Background, Frame(rows[1]).Background,
+                    rows[0].GetVisualDescendants().OfType<TextBlock>().First().Foreground,
+                    new SolidColorBrush(Frame(rows[0]).BoxShadow[0].Color));
                 if (!rows[1].IsPointerOver || !Equals(Frame(rows[1]).Background, table.FindResource("SurfaceHoverBrush")))
                     throw new InvalidOperationException("Hover must be independent of selection.");
                 var bounds = rows.Select(row => row.Bounds).ToArray();

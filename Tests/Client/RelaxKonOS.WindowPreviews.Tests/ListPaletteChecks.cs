@@ -14,6 +14,19 @@ using RelaxKonOS.Protocol.Desktop;
 
 internal static class ListPaletteChecks
 {
+    internal static void CheckHighContrastRow(IBrush? selected, IBrush? hover, IBrush? text, IBrush? indicator)
+    {
+        static Color Solid(IBrush? brush) => brush is ISolidColorBrush solid && solid.Color.A == 255 && solid.Opacity == 1
+            ? solid.Color : throw new InvalidOperationException($"Expected an opaque row brush, got {brush}.");
+        var fill = Solid(selected);
+        var edge = ApplicationReadinessShellChecks.Contrast(fill, Solid(hover));
+        var ink = ApplicationReadinessShellChecks.Contrast(fill, Solid(text));
+        var rail = ApplicationReadinessShellChecks.Contrast(fill, Solid(indicator));
+        if (edge < 3 || ink < 4.5 || rail < 3)
+            throw new InvalidOperationException($"Selection {fill}: hover {edge:F2}, text {ink:F2}, indicator {rail:F2}.");
+        Console.WriteLine($"PASS: High contrast selection vs hover {edge:F2}:1, text {ink:F2}:1, indicator {rail:F2}:1.");
+    }
+
     internal static void Run(AppearanceService appearance)
     {
         var output = Path.GetFullPath("artifacts/modern-ui/list-states");
@@ -58,6 +71,9 @@ internal static class ListPaletteChecks
                 rows[0].Focus(NavigationMethod.Tab);
                 host.MouseMove(rows[1].TranslatePoint(new Point(40, 12), host)!.Value);
                 Pump();
+                if (contrast) CheckHighContrastRow(Content(rows[0]).Background, Content(rows[1]).Background,
+                    rows[0].GetVisualDescendants().OfType<TextBlock>().Single().Foreground,
+                    new SolidColorBrush(Content(rows[0]).BoxShadow[0].Color));
                 using var image = new RenderTargetBitmap(new PixelSize(320, 210));
                 image.Render(surface);
                 image.Save(Path.Combine(output, $"{mode}-{contrast}.png"));
