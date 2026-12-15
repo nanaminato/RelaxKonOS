@@ -146,8 +146,7 @@ internal fun FilesDirectoryBackHandler(
  * of three controls — up, path, refresh — with the two write actions on their own line, so "navigate"
  * and "change something" never sit under the same thumb.
  *
- * [onOpenDetail] is invoked when the user picks something the detail view must show. In the Expanded
- * layout the caller passes a no-op, because the detail is already on screen as a pane.
+ * [onOpenDetail] records an explicit request to read the selected file, including in split view.
  */
 @Composable
 fun FilesScreen(

@@ -18,6 +18,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -270,7 +271,7 @@ private fun FilesDestination(navigator: MobileNavigator, layoutState: LayoutStat
             },
         ) {
             FilePanes(navigator, layoutState == LayoutState.Expanded, sessionId, viewModel.path,
-                viewModel.query, viewModel.selected?.path,
+                viewModel.query, viewModel.selected?.path, viewModel.selectionMode,
                 list = { modifier, state, open -> FilesScreen(viewModel, state, open, modifier) },
                 detail = { modifier, scroll, back -> FileDetailScreen(viewModel, scroll, back, modifier) })
         }
@@ -287,27 +288,40 @@ internal fun FilePanes(
     path: String,
     query: String,
     selectedPath: String?,
+    selecting: Boolean,
     list: @Composable (Modifier, LazyListState, () -> Unit) -> Unit,
     detail: @Composable (Modifier, ScrollState, (() -> Unit)?) -> Unit,
 ) {
     val entries = rememberFileListState(path, query, sessionId)
     val properties = key(sessionId, selectedPath) { rememberScrollState() }
     val detailRoute = navigator.route == Routes.FILES_DETAIL
-    // Opening a directory or deleting the current file clears the selection.
-    if (detailRoute && selectedPath == null) {
-        LaunchedEffect(navigator) {
+    // Only an explicit open should follow the reader into a narrow window. A highlighted row
+    // can outlive Back, and the split layout must not leave an invisible page on the back stack.
+    var resumeDetail by key(sessionId, path, query, selecting) { rememberSaveable { mutableStateOf(false) } }
+    val canRead = selectedPath != null && !selecting
+    LaunchedEffect(navigator, expanded, detailRoute, canRead, resumeDetail) {
+        if (detailRoute && (expanded || !canRead)) {
+            resumeDetail = expanded && canRead
             if (navigator.route == Routes.FILES_DETAIL) navigator.pop()
+        } else if (resumeDetail && (!expanded || !canRead)) {
+            if (canRead && navigator.route == Routes.FILES) navigator.push(Routes.FILES_DETAIL)
+            resumeDetail = false
         }
     }
     if (expanded) {
         Row(Modifier.fillMaxSize()) {
-            list(Modifier.weight(1f), entries) {}
+            list(Modifier.weight(1f), entries) { resumeDetail = true }
             detail(Modifier.weight(1f), properties, null)
         }
-    } else if (detailRoute && selectedPath != null) {
-        detail(Modifier.fillMaxSize(), properties) { navigator.pop() }
+    } else if ((detailRoute || resumeDetail) && canRead) {
+        detail(Modifier.fillMaxSize(), properties) {
+            resumeDetail = false
+            if (navigator.route == Routes.FILES_DETAIL) navigator.pop()
+        }
     } else {
-        list(Modifier.fillMaxSize(), entries) { navigator.push(Routes.FILES_DETAIL) }
+        list(Modifier.fillMaxSize(), entries) {
+            if (navigator.route == Routes.FILES) navigator.push(Routes.FILES_DETAIL)
+        }
     }
 }
 

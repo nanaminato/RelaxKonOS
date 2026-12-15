@@ -684,6 +684,7 @@ class FilesNavigationTest {
         val navigator = MobileNavigator(Routes.FILES)
         val expanded = mutableStateOf(false)
         val selected = mutableStateOf<String?>(null)
+        val selecting = mutableStateOf(false)
         val session = mutableStateOf("first")
         val query = mutableStateOf("")
         val directory = mutableStateOf("/home")
@@ -692,8 +693,9 @@ class FilesNavigationTest {
                 val pixels = androidx.compose.ui.platform.LocalWindowInfo.current.containerSize
                 val density = minOf(LocalDensity.current.density, pixels.width / 960f, pixels.height / 600f)
                 CompositionLocalProvider(LocalDensity provides Density(density)) {
+                    androidx.activity.compose.BackHandler(enabled = !navigator.isAtDestinationRoot) { navigator.pop() }
                     Column(Modifier.requiredSize(if (expanded.value) 960.dp else 340.dp, if (expanded.value) 600.dp else 240.dp)) {
-                        FilePanes(navigator, expanded.value, session.value, directory.value, query.value, selected.value,
+                        FilePanes(navigator, expanded.value, session.value, directory.value, query.value, selected.value, selecting.value,
                             list = { modifier, state, open ->
                                 LazyColumn(modifier.testTag("list"), state = state) {
                                     items(80) { index ->
@@ -705,9 +707,11 @@ class FilesNavigationTest {
                                 }
                             },
                             detail = { modifier, state, back ->
-                                Column(modifier.verticalScroll(state)) {
+                                Column(modifier) {
                                     if (back != null) androidx.compose.material3.TextButton(onClick = back) { Text("Back") }
-                                    repeat(30) { Text("property-$it", Modifier.height(48.dp)) }
+                                    Column(Modifier.weight(1f).testTag("properties").verticalScroll(state)) {
+                                        repeat(30) { Text("property-$it", Modifier.height(48.dp)) }
+                                    }
                                 }
                             })
                     }
@@ -730,7 +734,40 @@ class FilesNavigationTest {
         rule.runOnIdle { expanded.value = false }
         rule.onNodeWithText("Back").performClick()
         rule.onNodeWithText("file-42").assertIsDisplayed()
-        rule.runOnIdle { query.value = "" }
+        rule.runOnIdle {
+            assertTrue(navigator.isAtDestinationRoot)
+            expanded.value = true
+        }
+        rule.runOnIdle { expanded.value = false }
+        rule.onNodeWithText("file-42").assertIsDisplayed()
+        rule.runOnIdle { expanded.value = true }
+        rule.onNodeWithText("file-44").performClick()
+        rule.onNodeWithText("property-18").performScrollTo().assertIsDisplayed()
+        // Compare the same row relative to the top of the reader, not the bottom of a taller pane.
+        fun rowOffset() = rule.onNodeWithText("property-7").assertIsDisplayed().fetchSemanticsNode().boundsInRoot.top -
+            rule.onNodeWithTag("properties").fetchSemanticsNode().boundsInRoot.top
+        val offset = rowOffset()
+        rule.runOnIdle {
+            assertTrue(navigator.isAtDestinationRoot)
+            expanded.value = false
+        }
+        assertEquals(offset, rowOffset(), 1f)
+        rule.runOnIdle { assertEquals(Routes.FILES_DETAIL, navigator.route) }
+        Espresso.pressBack()
+        rule.onNodeWithText("file-42").assertIsDisplayed()
+        rule.runOnIdle {
+            assertTrue(navigator.isAtDestinationRoot)
+            expanded.value = true
+        }
+        rule.onNodeWithText("file-43").performClick()
+        rule.runOnIdle { selecting.value = true }
+        rule.runOnIdle { expanded.value = false }
+        rule.onNodeWithText("file-42").assertIsDisplayed()
+        rule.runOnIdle {
+            assertTrue(navigator.isAtDestinationRoot)
+            selecting.value = false
+            query.value = ""
+        }
         rule.onNodeWithText("file-16").assertIsDisplayed().performClick()
         rule.runOnIdle {
             directory.value = "/home/16"
