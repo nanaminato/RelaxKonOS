@@ -144,6 +144,7 @@ internal partial class SshFileBrowserView
         _activeTab.Selection.UnionWith(Selection());
         _activeTab.ViewportAnchor = _activeTab.Selection.Count == 0
             ? _presentation.CaptureViewportAnchor<SshFileEntry>() : null;
+        if (_hiddenResult is not null) StatusMessage = "";
         _activeTab = tab;
         var hiddenChanged = _showHidden != tab.ShowHidden;
         _syncingTabs = true;

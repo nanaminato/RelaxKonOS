@@ -490,7 +490,8 @@ internal static class SshFileBrowserLayoutChecks
                 var editor = view.GetVisualDescendants().OfType<TextBox>()
                     .Single(box => box.Classes.Contains("inline-rename") && box.IsEffectivelyVisible);
                 stub.Read = new();
-                stub.Read.SetResult(("/demo", [File(name), .. others]));
+                var source = ((SshFileEntry)grid.SelectedItem!).Path;
+                stub.Read.SetResult(("/demo", [File(name), .. others.Where(item => item.Path != source)]));
                 stub.RenameReply = new();
                 stub.RenameReply.SetResult(true);
                 editor.Text = name;
@@ -511,6 +512,39 @@ internal static class SshFileBrowserLayoutChecks
             Check(view.SearchText == "zulu" && grid.SelectedItems.Count == 0 &&
                 view.FindControl<TextBlock>("StatusText")!.Text?.Contains("final.txt") == true,
                 $"A filtered rename must preserve the filter and identify the hidden result in mode {mode}.");
+            bool Visible(string name) => list.GetVisualDescendants().OfType<Control>().Any(row =>
+                row is DataGridRow or ListBoxItem && row.IsEffectivelyVisible &&
+                row.DataContext is SshFileEntry item && item.Name == name &&
+                row.TranslatePoint(new Point(row.Bounds.Width / 2, row.Bounds.Height / 2), list) is { } center &&
+                new Rect(list.Bounds.Size).Contains(center));
+            view.SearchText = "";
+            Pump(); host.UpdateLayout();
+            Check(Visible("final.txt") && grid.SelectedItems.Count == 0 &&
+                string.IsNullOrEmpty(view.FindControl<TextBlock>("StatusText")!.Text),
+                $"Clearing the SSH filter must reveal the renamed file without selecting it in mode {mode}.");
+            grid.SelectedItem = grid.ItemsSource.Cast<SshFileEntry>().Single(item => item.Name == "final.txt");
+            Rename(".private");
+            Check(!Visible(".private"), "Renaming must not enable hidden files.");
+            view.FindControl<CheckBox>("HiddenBox")!.IsChecked = true;
+            Pump(); host.UpdateLayout();
+            Check(Visible(".private") && grid.SelectedItems.Count == 0,
+                $"Showing hidden files must reveal the newly hidden name in mode {mode}.");
+            view.SearchText = "file";
+            Pump();
+            grid.SelectedItem = grid.ItemsSource.Cast<SshFileEntry>().First();
+            Rename("z-last.txt");
+            var status = view.FindControl<TextBlock>("StatusText")!;
+            Check(status.Text?.Contains("z-last.txt") == true, $"Expected a hidden result in mode {mode}: {status.Text}");
+            var chosen = grid.ItemsSource.Cast<SshFileEntry>().First();
+            if (list is ListBox icons) icons.SelectedItem = chosen;
+            else grid.SelectedItem = chosen;
+            Pump();
+            Check(string.IsNullOrEmpty(status.Text),
+                $"A new selection clears the pending SSH result in mode {mode}: {status.Text}, selected={grid.SelectedItems.Count}.");
+            view.SearchText = "";
+            Pump(); host.UpdateLayout();
+            Check(Visible(chosen.Name) && ReferenceEquals(grid.SelectedItem, chosen),
+                $"Clearing the filter keeps the user's newer selection in mode {mode}.");
         }
         finally { host.Close(); }
     }

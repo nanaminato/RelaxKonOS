@@ -1,7 +1,7 @@
 {
   "id": "relaxkonos.ssh-files",
   "displayName": "SSH files",
-  "version": "1.0.4",
+  "version": "1.0.5",
   "permissionModelVersion": 2,
   "entryAssembly": "lib/net10.0/RelaxKonOS.App.SshFiles.dll",
   "entryType": "RelaxKonOS.App.SshFiles.SshFilesApp",

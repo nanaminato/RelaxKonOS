@@ -64,6 +64,7 @@ internal partial class SshFileBrowserView
         if (!EntriesGrid.ItemsSource.Cast<SshFileEntry>().Contains(result))
         {
             StatusMessage = SshStatus.Key("ssh_files.result_hidden", "Hidden by current view: {0}", result.Name);
+            _hiddenResult = result;
             return;
         }
         EntriesGrid.SelectedItem = result;

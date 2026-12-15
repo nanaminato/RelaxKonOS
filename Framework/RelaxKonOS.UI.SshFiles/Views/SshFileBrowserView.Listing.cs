@@ -125,8 +125,11 @@ internal partial class SshFileBrowserView
         _ = RebuildNavigationTreeAsync();
     }
 
+    private SshFileEntry? _hiddenResult;
+
     private void EntriesGrid_SelectionChanged(object? sender, SelectionChangedEventArgs e)
     {
+        if (_hiddenResult is not null && e.AddedItems.Count > 0) StatusMessage = "";
         if (_viewReady) UpdateControls();
     }
 
@@ -200,6 +203,13 @@ internal partial class SshFileBrowserView
         foreach (var entry in sorted)
             if (selected.Contains((entry.Path, entry.IsDirectory, entry.IsLink))) EntriesGrid.SelectedItems.Add(entry);
         UpdateControls();
+        // Only reveal the original refreshed object, never a later file at the same path.
+        if (_hiddenResult is { } result && sorted.Any(entry => ReferenceEquals(entry, result)))
+        {
+            StatusMessage = "";
+            _activeTab.FilterOrigin = null;
+            _presentation.RevealViewportAnchor(result);
+        }
     }
 
     private int CompareEntries(SshFileEntry x, SshFileEntry y)

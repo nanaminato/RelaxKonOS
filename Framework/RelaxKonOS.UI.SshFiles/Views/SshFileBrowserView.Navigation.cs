@@ -176,6 +176,7 @@ internal partial class SshFileBrowserView
     private void CommitListing(string absolute, SshFileEntry[] entries, bool addHistory, bool preserveViewport = false)
     {
         CancelRename();
+        if (_hiddenResult is not null) StatusMessage = "";
         var origin = _path;
         var anchor = preserveViewport && _path == absolute
             ? _presentation.CaptureViewportAnchor<SshFileEntry>() : null;

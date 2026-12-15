@@ -52,7 +52,12 @@ internal partial class SshFileBrowserView : UserControl
     private SshStatus StatusMessage
     {
         get => _statusMessage;
-        set { _statusMessage = value; StatusText.Text = value.Resolve(_language); }
+        set
+        {
+            _hiddenResult = null;
+            _statusMessage = value;
+            StatusText.Text = value.Resolve(_language);
+        }
     }
     private int _sortIndex;
     private bool _descending;
@@ -135,6 +140,8 @@ internal partial class SshFileBrowserView : UserControl
         _presentation.AttachFilterNavigation(CompactSearchBox, _searchFlyout.Hide);
         _presentation.Items.AddHandler(PointerPressedEvent, EntriesGrid_PointerPressed, RoutingStrategies.Tunnel);
         _presentation.Items.DoubleTapped += EntriesGrid_DoubleTapped;
+        // The hidden details grid can mirror the icon selection without raising its routed event.
+        _presentation.Items.SelectionChanged += EntriesGrid_SelectionChanged;
         foreach (var surface in new Control[] { EntriesGrid, _presentation.Items })
         {
             surface.PointerMoved += EntriesGrid_PointerMoved;
