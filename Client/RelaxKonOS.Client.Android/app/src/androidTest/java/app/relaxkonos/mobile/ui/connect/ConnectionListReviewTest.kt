@@ -192,6 +192,8 @@ class ConnectionListReviewTest {
         search.assertIsDisplayed().performTextInput("user-1")
         rule.onNodeWithText("Record 1").assertIsDisplayed()
         rule.onNodeWithText("Record 19").performScrollTo().assertIsDisplayed()
+        search.performTextReplacement(" ＵＳＥＲ-1　user-1 ")
+        rule.onNodeWithText("Record 19").assertIsDisplayed()
         search.assertIsDisplayed().performTextReplacement("record 13")
         rule.onNodeWithText("Record 13").assertIsDisplayed()
         last.assertDoesNotExist()

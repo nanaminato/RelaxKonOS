@@ -63,14 +63,15 @@ internal fun HelpContent(
 ) {
     var input by rememberSaveable(stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue()) }
     val query = input.text
-    val terms = remember(query) { searchTerms(query.foldSearchWidth()) }
-    val term = terms.joinToString(" ")
+    val search = remember(query) { CatalogSearch(query) }
+    val terms = search.terms
+    val term = search.term
     val focus = LocalFocusManager.current
     val inputMode = LocalInputModeManager.current
     val field = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
     val directory = rememberScrollState()
-    val scroll = if (term.isEmpty()) directory else key(term) { rememberScrollState() }
+    val scroll = if (term.isEmpty()) directory else key(search.scrollKey) { rememberScrollState() }
     BackHandler(enabled = query.isNotEmpty()) {
         keyboard?.hide()
         focus.clearFocus()
@@ -87,7 +88,6 @@ internal fun HelpContent(
     val packages = matches(R.string.help_packages_title, R.string.help_packages_body)
     val recovery = matches(R.string.help_recovery_title, R.string.help_recovery_body)
     val guides = matches(R.string.help_guides_title, R.string.help_guides_body)
-    val search = remember(query) { CatalogSearch(query) }
     val ranked = if (capabilities == null) emptyList() else MobileFeatureCatalog.entries
         .filter { it.available(capabilities) }
         .mapNotNull { feature ->

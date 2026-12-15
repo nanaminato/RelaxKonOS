@@ -33,11 +33,7 @@ internal fun rememberFileListState(path: String, query: String, hostId: String? 
         // Name filters match every term, ignoring order, width and case. Preserve the
         // viewport through equivalent edits without rewriting the user's search draft.
         val terms = remember(query) {
-            searchTerms(query.foldSearchWidth()).mapTo(mutableSetOf()) { term ->
-                buildString(term.length) {
-                    term.forEach { append(it.uppercaseChar().lowercaseChar()) }
-                }
-            }
+            searchTerms(query.foldSearchWidth()).filterScrollKey()
         }
         if (terms.isEmpty()) directory else key(terms) { rememberLazyListState() }
     }

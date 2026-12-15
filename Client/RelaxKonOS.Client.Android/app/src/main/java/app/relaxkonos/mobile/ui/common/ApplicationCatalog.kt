@@ -67,8 +67,9 @@ private fun String.matchesWordStart(term: String): Boolean {
 }
 
 internal class CatalogSearch(query: String) {
-    private val terms = searchTerms(query.foldSearchWidth())
+    val terms = searchTerms(query.foldSearchWidth())
     val term = terms.joinToString(" ")
+    val scrollKey = term.searchCaseKey()
 
     fun rank(name: String, details: String): Int? {
         if (terms.isEmpty()) return 0
@@ -102,7 +103,7 @@ internal fun ApplicationCatalog(applications: List<CatalogApplication>, modifier
         search.rank(app.title, app.description)?.let { it to app }
     }.sortedBy { it.first }.map { it.second }
     val directory = rememberScrollState()
-    val scroll = if (term.isEmpty()) directory else key(term) { rememberScrollState() }
+    val scroll = if (term.isEmpty()) directory else key(search.scrollKey) { rememberScrollState() }
     if (applications.isEmpty()) {
         EmptyState(
             stringResource(R.string.catalog_no_applications),

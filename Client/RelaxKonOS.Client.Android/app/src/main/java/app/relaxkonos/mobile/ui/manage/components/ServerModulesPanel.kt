@@ -26,6 +26,7 @@ import app.relaxkonos.mobile.ui.common.ClearSearchButton
 import app.relaxkonos.mobile.ui.common.FileSearchField
 import app.relaxkonos.mobile.ui.common.FileSearchFocus
 import app.relaxkonos.mobile.ui.common.PageActionRow
+import app.relaxkonos.mobile.ui.common.filterScrollKey
 import app.relaxkonos.mobile.ui.common.searchTerms
 import app.relaxkonos.mobile.ui.common.ScreenHeader
 import app.relaxkonos.mobile.ui.common.SectionCard
@@ -234,9 +235,10 @@ internal fun ServerModuleBrowser(
     val currentDetail = detail?.takeIf { id -> matches.any { it.id == id } }
     val catalog = rememberScrollState()
     val filtered = pending || terms.isNotEmpty()
-    val results = if (filtered) key(query, pending) { rememberScrollState() } else catalog
+    val filterKey = remember(terms) { terms.filterScrollKey() }
+    val results = if (filtered) key(filterKey, pending) { rememberScrollState() } else catalog
     val keys = if (rows.isNullOrEmpty()) modifier else search.shortcuts(modifier, query, ::filter)
-    Column(keys.imePadding(), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+    Column(Modifier.imePadding().then(keys), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
         if (!rows.isNullOrEmpty()) {
             FileSearchField(query, ::filter, stringResource(R.string.server_modules_search),
                 Modifier.fillMaxWidth(), search = search)

@@ -14,6 +14,7 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.input.ImeAction
 import app.relaxkonos.mobile.ui.common.ClearSearchButton
+import app.relaxkonos.mobile.ui.common.filterScrollKey
 import app.relaxkonos.mobile.ui.common.searchTerms
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.mutableIntStateOf
@@ -314,7 +315,8 @@ internal fun ConnectionDirectory(
             query = TextFieldValue()
         }
         val directory = rememberScrollState()
-        val scroll = if (terms.isEmpty()) directory else key(terms) { rememberScrollState() }
+        val filterKey = remember(terms) { terms.filterScrollKey() }
+        val scroll = if (terms.isEmpty()) directory else key(filterKey) { rememberScrollState() }
         BoxWithConstraints {
             val short = maxHeight < 180.dp * LocalDensity.current.fontScale.coerceAtLeast(1f)
             val scope = rememberCoroutineScope()

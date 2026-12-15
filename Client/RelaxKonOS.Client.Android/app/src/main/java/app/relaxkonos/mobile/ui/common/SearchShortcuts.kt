@@ -42,6 +42,14 @@ private val UnicodeSpaces = Regex("""[\s\p{Z}]+""")
 
 internal fun searchTerms(query: String) = query.split(UnicodeSpaces).filter(String::isNotEmpty)
 
+// Use the same per-character case comparison as ignoreCase searches, without changing the draft.
+internal fun String.searchCaseKey(): String = buildString(length) {
+    this@searchCaseKey.forEach { append(it.uppercaseChar().lowercaseChar()) }
+}
+
+// Only for filters where every term is required and word order has no effect on ranking.
+internal fun List<String>.filterScrollKey(): Set<String> = mapTo(mutableSetOf()) { it.searchCaseKey() }
+
 internal fun Modifier.refreshShortcut(enabled: Boolean, refresh: () -> Unit): Modifier =
     onPreviewKeyEvent { event ->
         if (!enabled || event.key != Key.F5 || event.type != KeyEventType.KeyDown ||

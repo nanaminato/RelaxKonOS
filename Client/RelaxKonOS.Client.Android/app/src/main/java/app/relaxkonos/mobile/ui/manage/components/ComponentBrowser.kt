@@ -25,6 +25,7 @@ import app.relaxkonos.mobile.ui.common.ClearSearchButton
 import app.relaxkonos.mobile.ui.common.EmptyState
 import app.relaxkonos.mobile.ui.common.FileSearchField
 import app.relaxkonos.mobile.ui.common.FileSearchFocus
+import app.relaxkonos.mobile.ui.common.filterScrollKey
 import app.relaxkonos.mobile.ui.common.searchTerms
 import app.relaxkonos.mobile.ui.theme.Spacing
 
@@ -43,14 +44,15 @@ internal fun ComponentBrowser(
     val terms = remember(query) { searchTerms(query) }
     val available = rows.isNotEmpty()
     val filtered = available && terms.isNotEmpty()
-    val scroll = if (filtered) key(query) { rememberScrollState() } else catalogScroll
+    val filterKey = remember(terms) { terms.filterScrollKey() }
+    val scroll = if (filtered) key(filterKey) { rememberScrollState() } else catalogScroll
     BackHandler(enabled = available && query.isNotEmpty()) {
         keyboard?.hide()
         focus.clearFocus()
         query = ""
     }
     val keys = if (available) search.shortcuts(modifier, query) { query = it } else modifier
-    Column(keys.imePadding(), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+    Column(Modifier.imePadding().then(keys), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
         if (available) {
             FileSearchField(query, { query = it }, stringResource(R.string.components_search),
                 Modifier.fillMaxWidth(), search = search)
