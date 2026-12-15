@@ -22,6 +22,7 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.key.*
 import app.relaxkonos.mobile.ui.manage.TaskDetailFocus
 import app.relaxkonos.mobile.ui.manage.rememberTaskDetailFocus
 import app.relaxkonos.mobile.ui.manage.closeTaskDetailOnEscape
@@ -233,16 +234,33 @@ internal fun MonitorContent(model: MonitorViewModel, onBack: (() -> Unit)?, modi
                     val listWidth = (280 * LocalDensity.current.fontScale).coerceAtMost(400f).dp
                     Column(if (twoPanes) Modifier.width(listWidth) else Modifier.fillMaxWidth(),
                         verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+                        var target by remember(model.sessionId, active, searching, query.text,
+                            visible.firstOrNull()?.key, visible.lastOrNull()?.key) { mutableStateOf<String?>(null) }
+                        fun enterResults(last: Boolean) {
+                            keyboard?.hide()
+                            if (!active || visible.isEmpty()) return
+                            val index = if (last) visible.lastIndex else 0
+                            target = visible[index].key
+                            listState.requestScrollToItem(index)
+                        }
                         if (searching) OutlinedTextField(
                             value = query, onValueChange = { query = it },
-                            modifier = Modifier.fillMaxWidth().focusRequester(searchFocus), singleLine = true,
+                            modifier = Modifier.fillMaxWidth().focusRequester(searchFocus).onPreviewKeyEvent { event ->
+                                if (event.type != KeyEventType.KeyDown || event.isAltPressed || event.isMetaPressed ||
+                                    event.isCtrlPressed || event.isShiftPressed ||
+                                    (event.key != Key.DirectionUp && event.key != Key.DirectionDown)
+                                ) return@onPreviewKeyEvent false
+                                if (event.nativeKeyEvent.repeatCount == 0) enterResults(event.key == Key.DirectionUp)
+                                true
+                            }, singleLine = true,
                             label = { Text(stringResource(R.string.monitor_search)) },
                             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search, autoCorrectEnabled = false),
-                            keyboardActions = KeyboardActions(onSearch = { keyboard?.hide() }),
+                            keyboardActions = KeyboardActions(onSearch = { enterResults(false) }),
                             trailingIcon = searchClearIcon(query.text, onClear = ::clearQuery),
                         )
                         if (visible.isEmpty()) EmptyHint(stringResource(R.string.manage_search_empty))
-                        else ResourceList(visible, matchDetails, selected, state, choose, listState, navigation, Modifier.weight(1f).fillMaxWidth())
+                        else ResourceList(visible, matchDetails, selected, state, choose, listState, navigation,
+                            Modifier.weight(1f).fillMaxWidth(), target, { target = null }, if (searching) ::openSearch else null)
                     }
                 }
                 selected?.let { PerformanceDetails(it, identities[it.key], state, detailState,
@@ -270,11 +288,27 @@ private fun resourceKindLabel(resource: PerformanceResource): String = stringRes
 @Composable
 private fun ResourceList(resources: List<PerformanceResource>, matchDetails: Map<String, List<String>>,
     selected: PerformanceResource?, state: PerformanceState,
-    select: (PerformanceResource) -> Unit, listState: LazyListState, navigation: TaskDetailFocus, modifier: Modifier) {
+    select: (PerformanceResource) -> Unit, listState: LazyListState, navigation: TaskDetailFocus, modifier: Modifier,
+    target: String?, onFocused: () -> Unit, returnToSearch: (() -> Unit)?) {
     val reading = state.currentReading
     LazyColumn(modifier, state = listState, verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
         items(resources, key = { it.key }) { resource ->
-            Card(onClick = { select(resource) }, modifier = navigation.row(resource.key).fillMaxWidth(), shape = MaterialTheme.shapes.medium,
+            val request = remember { FocusRequester() }
+            // The destination can be offscreen. Wait until its lazy row is composed.
+            if (resource.key == target) LaunchedEffect(target) {
+                request.requestFocus()
+                onFocused()
+            }
+            val row = navigation.row(resource.key).focusRequester(request).fillMaxWidth().onPreviewKeyEvent { event ->
+                if (returnToSearch == null || event.type != KeyEventType.KeyDown || event.isAltPressed ||
+                    event.isMetaPressed || event.isCtrlPressed || event.isShiftPressed ||
+                    !((event.key == Key.DirectionUp && resource.key == resources.first().key) ||
+                        (event.key == Key.DirectionDown && resource.key == resources.last().key))
+                ) return@onPreviewKeyEvent false
+                if (event.nativeKeyEvent.repeatCount == 0) returnToSearch()
+                true
+            }
+            Card(onClick = { select(resource) }, modifier = row, shape = MaterialTheme.shapes.medium,
                 colors = CardDefaults.cardColors(containerColor = if (selected?.key == resource.key) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surface)) {
                 Column(Modifier.fillMaxWidth().padding(Spacing.md), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {

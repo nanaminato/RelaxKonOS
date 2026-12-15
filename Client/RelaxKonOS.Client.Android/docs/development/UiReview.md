@@ -14,6 +14,10 @@
 
 真实宿主副作用与设备矩阵按照 [验证要求](Verification.md) 执行。Git 不属于 Android 支持范围，其余功能边界见 [移动端功能精简](../design/MobileSimplification.md)。
 
+## 性能监控资源搜索导航
+
+emulator-5580 上 MonitorFeedbackFlowTest 共 23 项通过。使用 18 个模拟挂载卷，验证外接键盘上下键及输入法搜索动作能定位屏幕外首尾资源，越过列表边界返回搜索框，无匹配时继续编辑。定位不会打开单栏详情。使用合成按键与模拟采样数据。
+
 ## 图片查看器宽屏工具栏
 
 按可用宽度、字号和切图按钮数量安排单行或双行工具栏。ViewerTransformTest 8 项通过。emulator-5580 上 ImagePreviewRecoveryTest 与 ImageViewerOrientationTest 共 12 项通过。720 → 400 → 720 dp 验证长文件名下的按钮间距和旋转按钮焦点，图片未就绪时关闭按钮仍在原位。横竖屏测试检查实际画面中心细节。

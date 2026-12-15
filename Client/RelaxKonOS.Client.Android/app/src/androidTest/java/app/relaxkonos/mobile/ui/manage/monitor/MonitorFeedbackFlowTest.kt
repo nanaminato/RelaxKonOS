@@ -561,6 +561,30 @@ class MonitorFeedbackFlowTest {
     }
 
     @OptIn(ExperimentalTestApi::class)
+    @Test fun searchKeysReachOffscreenResourcesWithoutOpeningDetails() {
+        failed = false
+        info = info.copy(filesystems = (1..18).map { FilesystemInfo("fs$it", "Volume $it", "/data/$it") })
+        show()
+        rule.waitUntil(5_000) { model.state.value.phase == PerformancePhase.Snapshot }
+        rule.runOnIdle { inputMode.requestInputMode(androidx.compose.ui.input.InputMode.Keyboard) }
+        rule.onNodeWithContentDescription(text(R.string.common_search)).performClick()
+        val field = rule.onNode(hasSetTextAction())
+        field.performTextInput("Volume")
+        field.performKeyInput { pressKey(Key.DirectionUp) }
+        rule.onNodeWithText("Volume 18").assertIsDisplayed().assertIsFocused()
+            .performKeyInput { pressKey(Key.DirectionDown) }
+        field.assertIsFocused().assertTextContains("Volume").performImeAction()
+        rule.onNodeWithText("Volume 1").assertIsDisplayed().assertIsFocused()
+            .performKeyInput { pressKey(Key.DirectionUp) }
+        field.assertIsFocused().performKeyInput { pressKey(Key.DirectionDown) }
+        rule.onNodeWithText("Volume 1").assertIsFocused().performKeyInput { pressKey(Key.DirectionUp) }
+        field.performTextReplacement("not-a-volume")
+        field.performImeAction()
+        field.assertIsFocused()
+        rule.runOnIdle { assertEquals(null, model.selected) }
+    }
+
+    @OptIn(ExperimentalTestApi::class)
     @Test fun keyboardReturnsToFilteredResourceWithoutClosingSearch() {
         failed = false
         info = info.copy(filesystems = (1..8).map { FilesystemInfo("fs$it", "Volume $it", "/data/$it") })
