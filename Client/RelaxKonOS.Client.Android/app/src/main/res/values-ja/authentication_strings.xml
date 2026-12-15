@@ -108,6 +108,7 @@
     <string name="login_tunnel_missing">保存された SSH トンネル設定が見つかりません。再設定してください。</string>
     <string name="login_tunnel_not_saved">接続しましたが、SSH 認証情報を安全に保存できませんでした。</string>
     <string name="login_tunnel_passphrase">秘密鍵のパスフレーズ（任意）</string>
+    <string name="login_tunnel_invalid_port">1～65535 のポート番号を入力してください。</string>
     <string name="login_tunnel_port">SSH ポート</string>
     <string name="login_tunnel_ready">SSH トンネルとリモートサーバーに接続できます。</string>
     <string name="login_tunnel_remember">SSH 認証情報を安全に保存</string>

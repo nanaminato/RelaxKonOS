@@ -122,6 +122,7 @@
     <string name="login_tunnel_missing">The saved SSH tunnel configuration is missing. Configure it again.</string>
     <string name="login_tunnel_not_saved">Connected, but SSH credentials could not be saved securely.</string>
     <string name="login_tunnel_passphrase">Private key passphrase (optional)</string>
+    <string name="login_tunnel_invalid_port">Enter a port from 1 to 65535.</string>
     <string name="login_tunnel_port">SSH port</string>
     <string name="login_tunnel_ready">SSH tunnel and remote Server are reachable.</string>
     <string name="login_tunnel_remember">Save SSH credentials securely</string>

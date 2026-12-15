@@ -107,6 +107,7 @@
     <string name="login_tunnel_missing">找不到保存的 SSH 隧道配置，请重新配置。</string>
     <string name="login_tunnel_not_saved">已连接，但 SSH 凭据未能安全保存。</string>
     <string name="login_tunnel_passphrase">私钥口令（可选）</string>
+    <string name="login_tunnel_invalid_port">请输入 1 到 65535 之间的端口号。</string>
     <string name="login_tunnel_port">SSH 端口</string>
     <string name="login_tunnel_ready">SSH 隧道与远端服务均可连接。</string>
     <string name="login_tunnel_remember">安全保存 SSH 凭据</string>

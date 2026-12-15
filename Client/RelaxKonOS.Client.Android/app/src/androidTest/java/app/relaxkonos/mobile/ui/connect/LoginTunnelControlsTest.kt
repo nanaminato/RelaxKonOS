@@ -37,6 +37,31 @@ class LoginTunnelControlsTest {
         rule.runOnIdle { assertTrue(checked.value) }
     }
 
+    @Test fun invalidPortStaysVisibleUntilCorrected() {
+        val app = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as RelaxKonApplication
+        val tunnel = LoginTunnelController(app.container)
+        rule.setContent {
+            MaterialTheme {
+                androidx.compose.foundation.layout.Column {
+                    TunnelConfiguration(tunnel, "server-user", enabled = true)
+                }
+            }
+        }
+        val port = rule.onNodeWithText(app.getString(R.string.login_tunnel_port))
+        val hint = rule.onNodeWithText(app.getString(R.string.login_tunnel_invalid_port))
+        val collapse = rule.onNodeWithText(app.getString(R.string.common_collapse))
+        for (value in listOf("", "0", "65536", "abc", "999999999999")) {
+            port.performTextReplacement(value)
+            hint.assertIsDisplayed()
+            collapse.assertIsNotEnabled()
+        }
+        for (value in listOf("1", "65535")) {
+            port.performTextReplacement(value)
+            hint.assertDoesNotExist()
+            collapse.assertIsEnabled()
+        }
+    }
+
     @Test fun collapsedTunnelShowsOnlyTheCurrentEndpointAndKeepsTheDraft() {
         val app = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as RelaxKonApplication
         val tunnel = LoginTunnelController(app.container)

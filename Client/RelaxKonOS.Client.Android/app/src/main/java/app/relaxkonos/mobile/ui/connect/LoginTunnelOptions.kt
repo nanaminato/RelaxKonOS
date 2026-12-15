@@ -40,7 +40,8 @@ fun LoginTunnelOptions(viewModel: LoginViewModel, activity: FragmentActivity) {
 @Composable
 internal fun TunnelConfiguration(tunnel: LoginTunnelController, identifier: String, enabled: Boolean) {
     val expanded = tunnel.configurationOpen
-    TextButton(onClick = { tunnel.configurationOpen = !expanded }, enabled = enabled) {
+    val invalidPort = tunnel.port.toIntOrNull() !in 1..65535
+    TextButton(onClick = { tunnel.configurationOpen = !expanded }, enabled = enabled && (!expanded || !invalidPort)) {
         Text(stringResource(if (expanded) R.string.common_collapse else R.string.login_tunnel_configure))
     }
     if (!expanded) {
@@ -62,6 +63,10 @@ internal fun TunnelConfiguration(tunnel: LoginTunnelController, identifier: Stri
         singleLine = true, enabled = enabled, modifier = Modifier.fillMaxWidth())
     OutlinedTextField(value = tunnel.port, onValueChange = { tunnel.port = it },
         label = { Text(stringResource(R.string.login_tunnel_port)) },
+        isError = invalidPort,
+        supportingText = if (invalidPort) {
+            { Text(stringResource(R.string.login_tunnel_invalid_port)) }
+        } else null,
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
         singleLine = true, enabled = enabled, modifier = Modifier.fillMaxWidth())
     LoginCheckboxRow(tunnel.useServerCredentials, stringResource(R.string.login_tunnel_reuse_server), enabled) {
