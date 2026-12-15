@@ -25,7 +25,7 @@ internal sealed class FirewallReferenceLedger(IConfiguration configuration, IHos
 {
     private readonly StorageOptions storage = configuration.GetSection("Storage").Get<StorageOptions>() ?? new();
 
-    private SqliteConnection Open(bool write)
+    internal SqliteConnection Open(bool write)
     {
         if (StorageOptions.ResolveProvider(storage.Provider) != "sqlite") throw new InvalidOperationException("Firewall storage unavailable.");
         var db = new SqliteConnection(new SqliteConnectionStringBuilder
@@ -213,11 +213,13 @@ internal sealed class FirewallReferenceLedger(IConfiguration configuration, IHos
         command.CommandText = entry.Generation == 0
             ? """
               INSERT INTO firewall_rule_responsibilities(binding_hash,receipt_id,generation,protected_record)
-              VALUES($key,$id,$generation,$record) ON CONFLICT DO NOTHING
+              SELECT $key,$id,$generation,$record WHERE NOT EXISTS(SELECT 1 FROM firewall_rule_operations WHERE pending=1)
+              ON CONFLICT DO NOTHING
               """
             : """
               UPDATE firewall_rule_responsibilities SET generation=$generation,protected_record=$record
               WHERE binding_hash=$key AND receipt_id=$id AND generation=$generation-1
+                AND NOT EXISTS(SELECT 1 FROM firewall_rule_operations WHERE pending=1)
               """;
         command.Parameters.AddWithValue("$key", key);
         command.Parameters.AddWithValue("$id", entry.ReceiptId.ToString("N"));

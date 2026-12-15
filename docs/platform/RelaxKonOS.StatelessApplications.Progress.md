@@ -1,5 +1,9 @@
 # 内置应用无状态化实施记录
 
+## P3-02 · 条件执行与七个进程中断点
+
+HostGlobal 迁移 28。Windows Debug，--host-storage-only 和 --observations-only 通过。临时 SQLite 验证同号重放、跨主体拒绝、主机排他、引用冻结、提权撤销、三种路径检查失败、受控恢复和写后漂移。--firewall-reviewed-recovery-only 真实终止七个独立测试子进程。准备阶段未派发，派发中或效果已发生但缺回执保持未核实，持久回执及已提交阶段可复验，恢复中断保持待恢复，恢复回执可核实原值。--docker-reviewed-recovery-only 四个中断点回归通过。原生变更、路径探测和恢复为模拟，未通过 F02 实机门槛。
+
 ## P3-02 · 自动规则引用与共享释放模拟
 
 HostGlobal 迁移 27 及受保护的引用记录接入隔离 HTTP 评审。Windows Debug --host-storage-only、--observations-only 通过。真实临时 SQLite 覆盖重复迁移、重开密钥和数据库、两个应用共享、一方释放后外改、外部规则复用、同代次并发申请、密文损坏、数据库缺失时只读不建库。双栈伴随规则新增引用再释放后仍拒绝旧评审。F03 仅验证隔离引用逻辑，无原生删除入口，部署脚本尚未切换，F02 管理通道及恢复待实证。

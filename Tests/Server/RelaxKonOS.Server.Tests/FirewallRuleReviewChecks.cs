@@ -102,7 +102,7 @@ internal static class FirewallRuleReviewChecks
         Console.WriteLine("PASS Firewall review grant, revisions, collision, explicit dual stack, recovery, references, late drift and expiry.");
     }
 
-    internal static async Task CheckLedgerAsync(FirewallReferenceLedger ledger)
+    internal static async Task CheckLedgerAsync(FirewallReferenceLedger ledger, DirectoryInfo keys)
     {
         var scope = new RelaxKonOS.Server.Observations.ObservationScope("fixture", Guid.NewGuid(), Guid.NewGuid(),
             Guid.NewGuid(), Guid.NewGuid(), "firewall", RelaxKonOS.Server.Observations.ObservationPolicy.Firewall, null);
@@ -148,6 +148,7 @@ internal static class FirewallRuleReviewChecks
         await Stale();
         TestAssert.Assert((await review.PreviewRuleChangeAsync(grant, remove, default)).ReviewId != null,
             "Fresh explicit review remained blocked after release");
+        await FirewallDeploymentChecks.RunAsync(grant, review, remove, ledger, keys, clock);
         Console.WriteLine("PASS Firewall linked-family approval invalidated after dependency acquire and release.");
     }
 
@@ -157,7 +158,7 @@ internal static class FirewallRuleReviewChecks
         public override DateTimeOffset GetUtcNow() => Now;
     }
 
-    private sealed class Reader : IUfwObservation, IWindowsFirewallObservation
+    internal sealed class Reader : IUfwObservation, IWindowsFirewallObservation
     {
         internal bool Changed;
         public Task<UfwSnapshot> ObserveUfwAsync(CancellationToken ct)

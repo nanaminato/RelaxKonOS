@@ -43,6 +43,15 @@ desired 仅含动作、方向、协议、源地址、目标地址和端口。仅
 - 显式变更评审在同一只读事务中检查目标与关联规则。外部来源覆盖缺失、发现引用、创建凭据丢失、记录漂移或无法解密时阻断。引用增加后再释放也会改变修订，旧评审不能复用。
 - 现用部署脚本未切换。[Windows 系统模式](../../deployment/launcher/src/windows/actions.inc.ps1) 的分组与名称、[Linux](../../deployment/launcher/src/linux/actions.inc.sh) 的 UFW 注释与序号都不足以证明创建归属。现有 firewalld 记录也不会导入为本表的创建凭据。真实部署端尚须在创建时记录受信证据并验证安装实例与规则的关联，不能从历史命名推断。
 
+### 条件执行和中断恢复
+
+[ReviewedFirewallDeployment](../../RelaxKonOS.Server/Firewall/ReviewedFirewallDeployment.cs) 目前仅接入隔离执行器。HostGlobal 迁移 28 的 firewall_rule_operations 记录受保护的准备计划和阶段历史。按主机、主体、工作区、设备、应用和平台限制回执读取。原连接断开后，同一归属可重新授权查询。相同操作号和意图只读原回执，换意图或换号复用同一评审被拒绝。
+
+- 先复验评审与授权，受限端准备密封的原生恢复依据。提交 Prepared 后，占用该主机唯一未决槽位，冻结自动规则引用变更。再次核验目标、集合、依赖和提权。准备阶段失败记 NotDispatched。
+- 先持久化 Dispatching，再进入原生条件写入。受限端必须在原生锁内比较当前状态，不能保证时拒绝。回执绑定操作号、恢复修订和原生修订。无可信回执保持 Unconfirmed。写后读取与预期一致且允许、拒绝、管理通道三类检查均通过，才能记 Verified。
+- 检查失败且当前值仍匹配预期写后值时，先记录 Restoring，再由受限端条件恢复。原值和三类检查复验通过才记 Restored，不能确认时保留 RecoveryRequired 并阻断后续变更。查询可核对受保护历史和受限端回执，不能派发写入或补偿。
+- 跨进程互斥按操作号区分存活执行者和中断任务，域名与 Compose 分离。单独测试命令为 Server.Tests --firewall-reviewed-recovery-only。测试进程使用临时数据库和文件模拟原生效果，未执行系统命令或探测真实连通性。真实受限执行器、HTTP 提交和回执、客户端确认尚待接入。
+
 ### 只读试点界面
 
 [FirewallObservationView](../../Applications/RelaxKonOS.App.Firewall/Views/FirewallObservationView.axaml) 仅供隔离宿主使用。UFW 列出物理编号、地址族、接口、源目标、端口和方向。Windows 显示策略来源类型、规则启用状态、网络配置文件、本地和远端范围、接口及程序或服务限制提示。部分结果列出缺失来源，缺少的端口和地址按未知显示。只有完整且无规则的结果使用空列表提示。停用的 UFW 和跨轮变化分别提示。

@@ -165,6 +165,16 @@ if (args is ["--docker-recovery-worker", var recoveryRoot, var recoveryPhase])
     await DockerProcessRecoveryChecks.RunWorkerAsync(recoveryRoot, recoveryPhase);
     return;
 }
+if (args is ["--firewall-reviewed-worker", var fwRoot, var fwPhase, var fwId])
+{
+    await FirewallCrashChecks.WorkerAsync(fwRoot, fwPhase, Guid.ParseExact(fwId, "N"));
+    return;
+}
+if (args is ["--firewall-reviewed-recovery-only"])
+{
+    await FirewallCrashChecks.RunAsync();
+    return;
+}
 if (args is ["--docker-reviewed-worker", var reviewedRoot, var reviewedPhase, var reviewedId])
 {
     await ComposeCrashChecks.WorkerAsync(reviewedRoot, reviewedPhase, Guid.ParseExact(reviewedId, "N"));

@@ -13,7 +13,6 @@ internal static class FirewallReferenceChecks
         var keys = Directory.CreateDirectory(Path.Combine(root, "firewall-keys"));
         FirewallReferenceLedger Open() => new(config, new TestHostEnvironment(root), DataProtectionProvider.Create(keys));
         var ledger = Open();
-        await FirewallRuleReviewChecks.CheckLedgerAsync(ledger);
         var a = new FirewallConsumer(Guid.NewGuid(), "private.first");
         var b = new FirewallConsumer(Guid.NewGuid(), "private.second");
         var id = Guid.NewGuid();
@@ -96,6 +95,7 @@ internal static class FirewallReferenceChecks
         await command.ExecuteNonQueryAsync();
         try { await Open().ReadAsync(binding, default); throw new Exception("Damaged evidence silently lost"); }
         catch (CryptographicException) { }
+        await FirewallRuleReviewChecks.CheckLedgerAsync(ledger, keys);
         Console.WriteLine("PASS Firewall ownership witness, shared release, external reuse, drift and protected restart.");
     }
 }
