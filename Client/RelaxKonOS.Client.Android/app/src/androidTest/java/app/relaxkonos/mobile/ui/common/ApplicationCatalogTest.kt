@@ -940,6 +940,34 @@ class ApplicationCatalogTest {
     }
 
     @OptIn(ExperimentalTestApi::class)
+    @Test fun heldEnterDoesNotFollowAChangedSearchOrReplacementTile() {
+        lateinit var mode: InputModeManager
+        var width by mutableStateOf(260.dp)
+        var apps by mutableStateOf((1..4).map {
+            CatalogApplication("$it", "Tool $it", "", DesktopIcons.navFiles) { error("Unexpected launch") }
+        })
+        rule.setContent {
+            mode = LocalInputModeManager.current
+            RelaxKonOSTheme(ColorMode.Light, false) {
+                ApplicationCatalog(apps, Modifier.requiredSize(width, 320.dp))
+            }
+        }
+        rule.runOnIdle { mode.requestInputMode(InputMode.Keyboard) }
+        val field = rule.onNode(hasSetTextAction())
+        field.performTextInput("Tool")
+        field.performKeyInput { keyDown(Key.Enter) }
+        rule.runOnIdle { apps = apps.drop(1) }
+        field.performKeyInput { keyUp(Key.Enter) }
+        field.assertIsFocused().performKeyInput { keyDown(Key.NumPadEnter) }
+        field.performTextReplacement("T")
+        field.performKeyInput { keyUp(Key.NumPadEnter) }
+        field.assertIsFocused().assertTextContains("T").performKeyInput { keyDown(Key.Enter) }
+        rule.runOnIdle { width = 340.dp }
+        field.performKeyInput { keyUp(Key.Enter) }
+        rule.onNodeWithText("Tool 2").assertIsFocused()
+    }
+
+    @OptIn(ExperimentalTestApi::class)
     @Test fun enterReleasesIntoResultsWithoutLaunching() {
         lateinit var mode: InputModeManager
         val apps = (1..6).map {

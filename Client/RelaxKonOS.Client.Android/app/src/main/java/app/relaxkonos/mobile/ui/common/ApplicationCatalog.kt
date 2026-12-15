@@ -185,7 +185,9 @@ internal fun ApplicationCatalog(applications: List<CatalogApplication>, modifier
             } else focusResults(target)
         }
         var fieldFocused by remember { mutableStateOf(false) }
-        var pendingEnter by remember { mutableStateOf<Pair<Key, CatalogEntry>?>(null) }
+        var pendingEnter by remember(query, input.composition, matches.firstOrNull()?.id, matches.lastOrNull()?.id) {
+            mutableStateOf<Pair<Key, CatalogEntry>?>(null)
+        }
         val keys = Modifier.searchShortcuts(query, ::focusSearch, ::clearSearch)
         Column(
             if (short) keys.verticalScroll(scroll) else keys,
@@ -203,8 +205,9 @@ internal fun ApplicationCatalog(applications: List<CatalogApplication>, modifier
                 }.onPreviewKeyEvent { event ->
                     // Keep repeats on the field until release so a held Enter cannot launch a tile.
                     if (fieldFocused && (event.key == Key.Enter || event.key == Key.NumPadEnter)) {
-                        if (event.type == KeyEventType.KeyUp && pendingEnter?.first == event.key) {
-                            val target = pendingEnter!!.second
+                        val pending = pendingEnter
+                        if (event.type == KeyEventType.KeyUp && pending?.first == event.key) {
+                            val target = pending.second
                             pendingEnter = null
                             submit(target)
                             return@onPreviewKeyEvent true
