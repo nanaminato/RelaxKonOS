@@ -236,6 +236,7 @@ public sealed class HelpCenterView : UserControl
             {
                 var item = new MenuItem
                 {
+                    ToggleType = MenuItemToggleType.CheckBox,
                     Header = new TextBlock { Text = heading.Text, MaxWidth = 230, TextWrapping = TextWrapping.Wrap }
                 };
                 AutomationProperties.SetName(item, heading.Text);
@@ -248,6 +249,21 @@ public sealed class HelpCenterView : UserControl
                 };
                 menu.Items.Add(item);
             }
+            menu.Opening += (_, _) =>
+            {
+                // Use the same document coordinates as the jump above. Reflow can move every heading.
+                var bottom = reader.Extent.Height - reader.Viewport.Height;
+                var atEnd = bottom > 1 && reader.Offset.Y >= bottom - 1;
+                var active = 0;
+                for (var i = 1; i < _document.Headings.Count; i++)
+                {
+                    if (!atEnd && _document.Headings[i].Bounds.Y > reader.Offset.Y + 1) break;
+                    active = i;
+                }
+                var index = 0;
+                foreach (var entry in menu.Items.OfType<MenuItem>())
+                    entry.IsChecked = index++ == active;
+            };
             sections.Flyout = menu;
         }
         string[] PassageTerms(HelpDocument document, bool includeTitle)

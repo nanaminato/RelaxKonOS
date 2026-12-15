@@ -162,6 +162,8 @@ internal static class HelpCenterChecks
             host.MouseUp(sectionPoint, MouseButton.Left);
             Dispatcher.UIThread.RunJobs();
             var linux = outline.Items.OfType<MenuItem>().Single(item => ((TextBlock)item.Header!).Text == "Linux");
+            MenuItem CurrentSection() => ((MenuFlyout)sections.Flyout!).Items.OfType<MenuItem>().Single(item => item.IsChecked);
+            Check(CurrentSection() == outline.Items[0], "The outline marks only the first section at the top.");
             Check(outline.IsOpen && linux.Focus(), "The current guide exposes its Linux section.");
             host.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
             host.KeyRelease(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
@@ -170,6 +172,19 @@ internal static class HelpCenterChecks
             Check(!outline.IsOpen && scroll.IsFocused && !model.CanGoBack && scroll.Offset.Y > 0 &&
                 heading.TranslatePoint(default, scroll) is { Y: >= 0 and < 60 },
                 "Choosing a section focuses its reading position without adding a history entry.");
+            void CheckSection(MenuItem expected, string reason)
+            {
+                var flyout = (MenuFlyout)sections.Flyout!;
+                flyout.ShowAt(sections);
+                Dispatcher.UIThread.RunJobs();
+                Check(flyout.IsOpen && CurrentSection() == expected, reason);
+                flyout.Hide();
+                Dispatcher.UIThread.RunJobs();
+            }
+            CheckSection(linux, "Reopening the outline marks the section reached by keyboard.");
+            scroll.Offset = new Vector(0, scroll.Extent.Height);
+            Dispatcher.UIThread.RunJobs();
+            CheckSection(outline.Items.OfType<MenuItem>().Last(), "Scrolling to the end marks the final section.");
             scroll.Offset = new Vector(0, 140);
             Dispatcher.UIThread.RunJobs();
             var saved = scroll.Offset;
@@ -441,6 +456,8 @@ internal static class HelpCenterChecks
             Check(!ReferenceEquals(outline, sections.Flyout) && Equals(ToolTip.GetTip(sections), "本文章节") &&
                 ((MenuFlyout)sections.Flyout!).Items.OfType<MenuItem>().Any(item => ((TextBlock)item.Header!).Text == "移除引擎"),
                 "Changing the guide and language replaces the section menu.");
+            CheckSection(((MenuFlyout)sections.Flyout!).Items.OfType<MenuItem>().First(),
+                "The translated guide starts with its own first section marked.");
             Check(model.CurrentDocument?.Title == "卸载 Docker" && model.Labels.Title == "帮助中心", "translated route");
             host.Width = 920;
             Dispatcher.UIThread.RunJobs();
