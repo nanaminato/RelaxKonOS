@@ -88,6 +88,9 @@ internal static class OfficialRoappChecks
             wizardType.GetProperty("ImageReference")!.SetValue(wizard, source);
             wizardType.GetProperty("ArgumentsText")!.SetValue(wizard, $"sh\n-ec\nmkdir -p /tmp/site; echo {marker} > /tmp/site/ready; exec httpd -f -p 8080 -h /tmp/site");
         }
+        ((System.Windows.Input.ICommand)wizardType.GetProperty("NextCommand")!.GetValue(wizard)!).Execute(null);
+        Check(wizardType.GetProperty("IsPreviewStep")!.GetValue(wizard) is true,
+            "The installed revision wizard did not reach the review page.");
         ((System.Windows.Input.ICommand)wizardType.GetProperty("SubmitCommand")!.GetValue(wizard)!).Execute(null);
         var receiptWait = System.Diagnostics.Stopwatch.StartNew();
         while (receiptWait.Elapsed < TimeSpan.FromSeconds(90) && wizardType.GetProperty("IsBusy")!.GetValue(wizard) is true)

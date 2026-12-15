@@ -19,7 +19,7 @@ public sealed class ApplicationDeploymentsPackageApp : IExternalRemoteApplicatio
     private static readonly string[] ArchivePatterns = ["*.zip", "*.jar", "*.tar", "*.gz", "*.tgz"];
 
     public ApplicationManifest Manifest { get; } = new(new AppId("relaxkonos.application-deployments"),
-        "Application Deployments", "1.0.1", "📦", "Deploy and manage containerized applications on the RelaxKonOS Server",
+        "Application Deployments", "1.0.2", "📦", "Deploy and manage containerized applications on the RelaxKonOS Server",
         [AppPermissions.ServerApplicationDeploymentsRead, AppPermissions.ServerApplicationDeploymentsManage, AppPermissions.ServerFilesRead],
         ServerRequirements: new ApplicationServerRequirements(Capabilities: [ServerCapabilities.ApplicationDeployments]),
         InstancePolicy: ApplicationInstancePolicy.SingleWindow);

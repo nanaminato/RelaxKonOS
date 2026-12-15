@@ -119,7 +119,7 @@ public sealed partial class DeploymentWizardViewModel : DeploymentObservableObje
             _initializing = false;
         }
 
-        if (intent == DeploymentWizardIntent.EditDefinition) DeployNow = false;
+        _deployNow = intent != DeploymentWizardIntent.EditDefinition;
         ValidateCurrentStep();
     }
 
@@ -203,7 +203,19 @@ public sealed partial class DeploymentWizardViewModel : DeploymentObservableObje
     [ObservableProperty] private string _siteId = string.Empty;
 
     // --- Preview and progress -----------------------------------------------------------------
-    [ObservableProperty] private bool _deployNow = true;
+    private bool _deployNow;
+    public bool DeployNow
+    {
+        get => _deployNow;
+        set
+        {
+            if (!IsCreating || !IsFirstStep || IsBusy || !SetProperty(ref _deployNow, value)) return;
+            OnPropertyChanged(nameof(PublishesRevision));
+            OnPropertyChanged(nameof(StepCount));
+            OnPropertyChanged(nameof(StepCounterText));
+            OnPropertyChanged(nameof(SubmitLabel));
+        }
+    }
     [ObservableProperty] private DeploymentMessage _previewText;
     [ObservableProperty] private DeploymentMessage _operationText;
     [ObservableProperty] private string _progressText = string.Empty;
@@ -222,10 +234,18 @@ public sealed partial class DeploymentWizardViewModel : DeploymentObservableObje
     [ObservableProperty] private bool _isFinished;
     [ObservableProperty] private bool _submitted;
 
-    public int StepCount => 7;
+    private static readonly DeploymentWizardStep[] AllSteps = Enum.GetValues<DeploymentWizardStep>();
+    private static readonly DeploymentWizardStep[] DefinitionSteps =
+        AllSteps.Where(step => step != DeploymentWizardStep.Entry).ToArray();
+    private static readonly DeploymentWizardStep[] RevisionSteps =
+        [DeploymentWizardStep.Entry, DeploymentWizardStep.Preview, DeploymentWizardStep.Progress];
+
+    private DeploymentWizardStep[] Steps => IsRevision ? RevisionSteps : PublishesRevision ? AllSteps : DefinitionSteps;
+    private DeploymentWizardStep CurrentStep => Steps[StepIndex];
+    public int StepCount => Steps.Length;
     public bool IsFirstStep => StepIndex == 0;
-    public bool IsPreviewStep => StepIndex == (int)DeploymentWizardStep.Preview;
-    public bool IsProgressStep => StepIndex == (int)DeploymentWizardStep.Progress;
+    public bool IsPreviewStep => CurrentStep == DeploymentWizardStep.Preview;
+    public bool IsProgressStep => CurrentStep == DeploymentWizardStep.Progress;
     public bool CanGoBack => StepIndex > 0 && !IsProgressStep;
     public bool CanGoForward => !IsPreviewStep && !IsProgressStep;
     public bool HasError => !ErrorText.IsEmpty;
@@ -236,11 +256,11 @@ public sealed partial class DeploymentWizardViewModel : DeploymentObservableObje
 
     // One visibility flag per step. The wizard keeps every step in the same view and reveals the
     // current one, so a partially filled form survives stepping backwards without extra state.
-    public bool ShowSourceStep => StepIndex == (int)DeploymentWizardStep.Source;
-    public bool ShowEntryStep => StepIndex == (int)DeploymentWizardStep.Entry;
-    public bool ShowRuntimeStep => StepIndex == (int)DeploymentWizardStep.Runtime;
-    public bool ShowConfigurationStep => StepIndex == (int)DeploymentWizardStep.Configuration;
-    public bool ShowProxyStep => StepIndex == (int)DeploymentWizardStep.Proxy;
+    public bool ShowSourceStep => CurrentStep == DeploymentWizardStep.Source;
+    public bool ShowEntryStep => CurrentStep == DeploymentWizardStep.Entry;
+    public bool ShowRuntimeStep => CurrentStep == DeploymentWizardStep.Runtime;
+    public bool ShowConfigurationStep => CurrentStep == DeploymentWizardStep.Configuration;
+    public bool ShowProxyStep => CurrentStep == DeploymentWizardStep.Proxy;
     public bool ShowPreviewStep => IsPreviewStep;
     public bool ShowProgressStep => IsProgressStep;
 
@@ -254,8 +274,10 @@ public sealed partial class DeploymentWizardViewModel : DeploymentObservableObje
 
     public ApplicationDeploymentTemplateDto? SelectedTemplate => Templates.FirstOrDefault(template => template.SourceKind == SourceKind);
 
-    public string StepTitle => Localize(DeploymentText.Prefix + ".wizard.step_" +
-        ((DeploymentWizardStep)StepIndex).ToString().ToLowerInvariant());
+    public string StepTitle => !PublishesRevision && (IsPreviewStep || IsProgressStep)
+        ? Localize(DeploymentText.Prefix + (IsPreviewStep ? ".wizard.review_definition" : ".wizard.definition_result"))
+        : Localize(DeploymentText.Prefix + ".wizard.step_" +
+        CurrentStep.ToString().ToLowerInvariant());
     public string StepCounterText => string.Format(CultureInfo.CurrentCulture, "{0} / {1}",
         (StepIndex + 1).ToString(CultureInfo.CurrentCulture), StepCount.ToString(CultureInfo.CurrentCulture));
 
@@ -266,10 +288,11 @@ public sealed partial class DeploymentWizardViewModel : DeploymentObservableObje
     /// True only when submitting will queue a revision. Editing a definition publishes nothing, which
     /// is what keeps a definition edit from silently replacing a running instance.
     /// </summary>
-    public bool PublishesRevision => DeployNow && Intent != DeploymentWizardIntent.EditDefinition;
-
-    /// <summary>A definition edit may not choose a different deployment source, so those steps are hidden.</summary>
-    public bool IsEditingDefinition => Intent == DeploymentWizardIntent.EditDefinition;
+    public bool PublishesRevision => IsRevision || (IsCreating && DeployNow);
+    public bool IsCreating => Intent == DeploymentWizardIntent.Create;
+    public bool IsRevision => Intent == DeploymentWizardIntent.DeployNewRevision;
+    public string SubmitLabel => Localize(DeploymentText.Prefix + (PublishesRevision
+        ? ".wizard.submit" : IsCreating ? ".wizard.create" : ".wizard.save"));
 
     /// <summary>A step's output arrives after the failure it explains, so the pane's own visibility
     /// follows the text rather than the operation's state.</summary>
@@ -464,7 +487,7 @@ public sealed partial class DeploymentWizardViewModel : DeploymentObservableObje
     [RelayCommand]
     private void Back()
     {
-        if (IsBusy || StepIndex <= 0) return;
+        if (IsBusy || !CanGoBack) return;
         StepIndex--;
         ValidateCurrentStep();
     }
@@ -477,7 +500,7 @@ public sealed partial class DeploymentWizardViewModel : DeploymentObservableObje
     [RelayCommand]
     private async Task SubmitAsync()
     {
-        if (IsBusy || Submitted) return;
+        if (IsBusy || Submitted || !IsPreviewStep) return;
         if (!ValidateAll()) return;
         IsBusy = true;
         try
@@ -498,7 +521,7 @@ public sealed partial class DeploymentWizardViewModel : DeploymentObservableObje
                     break;
             }
 
-            StepIndex = (int)DeploymentWizardStep.Progress;
+            StepIndex = StepCount - 1;
             if (!PublishesRevision)
             {
                 Submitted = true;
@@ -518,7 +541,7 @@ public sealed partial class DeploymentWizardViewModel : DeploymentObservableObje
         catch (Exception exception) when (IsExpected(exception))
         {
             ErrorText = Describe(exception);
-            StepIndex = (int)DeploymentWizardStep.Progress;
+            StepIndex = StepCount - 1;
         }
         finally
         {
@@ -761,7 +784,7 @@ public sealed partial class DeploymentWizardViewModel : DeploymentObservableObje
 
     private bool ValidateAll()
     {
-        foreach (var step in Enum.GetValues<DeploymentWizardStep>())
+        foreach (var step in Steps)
         {
             if (step is DeploymentWizardStep.Preview or DeploymentWizardStep.Progress) continue;
             if (Validate(step) is { } problem)
@@ -787,7 +810,7 @@ public sealed partial class DeploymentWizardViewModel : DeploymentObservableObje
     /// </summary>
     private bool TryValidateCurrentStep()
     {
-        if (Validate((DeploymentWizardStep)StepIndex) is { } problem)
+        if (Validate(CurrentStep) is { } problem)
         {
             ErrorText = Message(problem);
             return false;
@@ -824,7 +847,7 @@ public sealed partial class DeploymentWizardViewModel : DeploymentObservableObje
 
     private string? ValidateEntry()
     {
-        if (Intent == DeploymentWizardIntent.EditDefinition) return null;
+        if (RuntimeVersion.Length > 64) return DeploymentText.Prefix + ".error.runtime_version_invalid";
         if (RequiresImageReference)
         {
             if (string.IsNullOrWhiteSpace(ImageReference)) return DeploymentText.Prefix + ".error.image_required";
@@ -847,7 +870,6 @@ public sealed partial class DeploymentWizardViewModel : DeploymentObservableObje
             return DeploymentText.Prefix + ".error.host_port_required_for_http";
         if (IsReadinessHttp && !HealthCheckPath.TrimStart().StartsWith('/'))
             return DeploymentText.Prefix + ".error.health_path_invalid";
-        if (RuntimeVersion is { Length: > 64 }) return DeploymentText.Prefix + ".error.runtime_version_invalid";
         return null;
     }
 
@@ -890,7 +912,7 @@ public sealed partial class DeploymentWizardViewModel : DeploymentObservableObje
             return DeploymentText.Prefix + ".error.image_required";
         if (RequiresArchive && string.IsNullOrWhiteSpace(ArchiveReferenceId))
             return DeploymentText.Prefix + ".error.archive_required";
-        return ValidateRuntime();
+        return IsRevision ? null : ValidateRuntime();
     }
 
     private void RefreshPreview()
@@ -902,9 +924,13 @@ public sealed partial class DeploymentWizardViewModel : DeploymentObservableObje
         PreviewText = DeploymentMessage.Join("\n",
         [
             Message(DeploymentText.Prefix + ".preview_name", Name),
-            Message(DeploymentText.Prefix + ".preview_source",
-                Localize(DeploymentText.Enum(DeploymentText.SourcePrefix, SourceKind)), source),
-            Message(DeploymentText.Prefix + ".preview_entry", ProgramEntry.Length > 0 ? ProgramEntry : "—"),
+            .. PublishesRevision ? new[]
+            {
+                Message(DeploymentText.Prefix + ".preview_source",
+                    Localize(DeploymentText.Enum(DeploymentText.SourcePrefix, SourceKind)), source),
+                Message(DeploymentText.Prefix + ".preview_entry", ProgramEntry.Length > 0 ? ProgramEntry : "—"),
+            } : new[] { Message(DeploymentText.Prefix + ".preview_kind",
+                Localize(DeploymentText.Enum(DeploymentText.SourcePrefix, SourceKind))) },
             Message(DeploymentText.Prefix + ".preview_endpoint", BindAddress,
                 HostPort.Length > 0 ? HostPort : "—", ContainerPort),
             Message(DeploymentText.Prefix + ".preview_readiness",
@@ -914,7 +940,6 @@ public sealed partial class DeploymentWizardViewModel : DeploymentObservableObje
             Message(DeploymentText.Prefix + ".preview_configuration",
                 SplitLines(ConfigText).Length, SplitLines(SecretConfigText).Length),
             Message(DeploymentText.Prefix + ".preview_site", site),
-            Message(DeploymentText.Prefix + ".preview_replacement_warning"),
         ]);
     }
 

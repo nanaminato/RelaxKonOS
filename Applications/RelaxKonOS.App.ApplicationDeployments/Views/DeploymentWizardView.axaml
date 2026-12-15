@@ -39,7 +39,7 @@
                         <StackPanel Grid.Column="0" Spacing="4">
                             <TextBlock Text="{loc:Loc application_deployments.field.source}" FontSize="12"
                                        Foreground="{DynamicResource TextSecondaryBrush}" />
-                            <ComboBox ItemsSource="{Binding SourceKinds}"
+                            <ComboBox IsEnabled="{Binding IsCreating}" ItemsSource="{Binding SourceKinds}"
                                       DisplayMemberBinding="{ReflectionBinding Label}"
                                       SelectedItem="{Binding SelectedSourceKind, Mode=TwoWay}" />
                         </StackPanel>
@@ -51,6 +51,8 @@
                                       SelectedItem="{Binding SelectedWorkloadKind, Mode=TwoWay}" />
                         </StackPanel>
                     </Grid>
+                    <CheckBox Content="{loc:Loc application_deployments.wizard.deploy_now}"
+                              IsChecked="{Binding DeployNow, Mode=TwoWay}" IsVisible="{Binding IsCreating}" />
                 </StackPanel>
 
                 <!-- Step 2: where the code or image comes from. -->
@@ -236,13 +238,12 @@
 
                 <!-- Step 6: what will actually be queued. -->
                 <StackPanel Spacing="14" IsVisible="{Binding ShowPreviewStep}">
+                    <TextBlock IsVisible="{Binding IsRevision}" TextWrapping="Wrap" FontWeight="SemiBold"
+                               Text="{loc:Loc application_deployments.preview_replacement_warning}" />
                     <Border Background="{DynamicResource SurfaceSunkenBrush}" CornerRadius="8" Padding="14">
                         <TextBlock Text="{Binding PreviewText}" TextWrapping="Wrap" FontSize="12"
                                    Foreground="{DynamicResource TextPrimaryBrush}" />
                     </Border>
-                    <CheckBox Content="{loc:Loc application_deployments.wizard.deploy_now}"
-                              IsChecked="{Binding DeployNow, Mode=TwoWay}"
-                              IsVisible="{Binding !IsEditingDefinition}" />
                 </StackPanel>
 
                 <!-- Step 7: the durable operation, observed to a terminal state. -->
@@ -303,8 +304,7 @@
                             Command="{Binding NextCommand}"
                             IsVisible="{Binding CanGoForward}"
                             IsEnabled="{Binding !IsBusy}" Padding="16,6" />
-                    <!-- Submitting is what leaves the preview: it queues one durable operation. -->
-                    <Button Content="{loc:Loc application_deployments.wizard.submit}"
+                    <Button Content="{Binding SubmitLabel}"
                             Command="{Binding SubmitCommand}"
                             IsVisible="{Binding IsPreviewStep}"
                             IsEnabled="{Binding !IsBusy}" Padding="16,6" />

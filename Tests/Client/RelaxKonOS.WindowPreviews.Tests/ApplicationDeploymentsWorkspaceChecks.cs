@@ -160,6 +160,7 @@ internal static class ApplicationDeploymentsWorkspaceChecks
             ManagedCatalogForm();
             WizardView();
             WizardArchives();
+            WizardIntents();
             CatalogUpgradeOptions();
             RetainedActions();
             BusyState(settings, output);
@@ -173,6 +174,47 @@ internal static class ApplicationDeploymentsWorkspaceChecks
             Dispatcher.UIThread.RunJobs();
         }
         Console.WriteLine("Application deployment workspace checks passed (" + output + ").");
+    }
+
+    private static void WizardIntents()
+    {
+        var client = DispatchProxy.Create<IServerApplicationDeployments, DeploymentHostStub>();
+        var host = (DeploymentHostStub)(object)client;
+        host.Seed();
+        var app = host.Applications.First(item => item.Name == "shop-api");
+        var revision = new DeploymentWizardViewModel(client, DeploymentWizardIntent.DeployNewRevision, [], DeploymentLabel, app);
+        revision.DeployNow = false;
+        revision.ImageReference = "nginx:1.27";
+        revision.SubmitCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+        Check(revision.ShowEntryStep && !revision.CanGoBack && revision.PublishesRevision &&
+            revision.StepCounterText == "1 / 3" && host.DeployTargets.Count == 0,
+            "Revision starts at the artifact and cannot skip review or silently switch to definition creation.");
+        revision.NextCommand.Execute(null);
+        Check(revision.ShowPreviewStep && revision.StepCounterText == "2 / 3" &&
+            revision.PreviewText.ToString().Contains("shop-api") && revision.PreviewText.ToString().Contains("nginx:1.27"),
+            "Revision review identifies the existing target and new image.");
+        revision.BackCommand.Execute(null);
+        Check(revision.ShowEntryStep && revision.ImageReference == "nginx:1.27", "Revision returns directly to the retained artifact.");
+        revision.NextCommand.Execute(null);
+        revision.SubmitCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+        Check(revision.ShowProgressStep && revision.HasError && !revision.Submitted &&
+            host.DeployTargets.SequenceEqual(new[] { app.Id }), "A rejected publication reports failure on the original target, never creation.");
+
+        foreach (var create in new[] { true, false })
+        {
+            var draft = new DeploymentWizardViewModel(client, create ? DeploymentWizardIntent.Create :
+                DeploymentWizardIntent.EditDefinition, [], DeploymentLabel, create ? null : app)
+                { Name = "test-app", HostPort = "18080", DeployNow = !create };
+            draft.NextCommand.Execute(null);
+            Check(draft.ShowRuntimeStep && !draft.PublishesRevision && draft.StepCounterText == "2 / 6",
+                "Definition-only navigation skips artifact selection.");
+            for (var i = 0; i < 3; i++) draft.NextCommand.Execute(null);
+            Check(draft.IsPreviewStep && draft.SubmitLabel == DeploymentLabel("application_deployments.wizard." +
+                (create ? "create" : "save")), "Definition review names the exact save action.");
+            draft.SubmitCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+            Check(draft.IsFinished && draft.Submitted && host.DeployTargets.Count == 1,
+                "Saving a definition requires no artifact and queues no revision.");
+        }
     }
 
     private static void WizardArchives()
@@ -716,6 +758,13 @@ public class DeploymentHostStub : DispatchProxy
 {
     public IReadOnlyList<ApplicationCatalogTemplateDto> Catalog { get; set; } = [];
     public List<ApplicationDto> Applications { get; } = [];
+    public List<Guid> DeployTargets { get; } = [];
+
+    private Task<DeploymentOperationDto> RejectDeployment(Guid target)
+    {
+        DeployTargets.Add(target);
+        return Task.FromException<DeploymentOperationDto>(new IOException("test refusal"));
+    }
     public Dictionary<Guid, ApplicationDeploymentSnapshotDto> Snapshots { get; } = [];
     public DeploymentOperationDto? ActiveOperation { get; set; }
     public Task<ApplicationDeploymentSnapshotDto?>? NextSnapshot { get; set; }
@@ -804,6 +853,8 @@ public class DeploymentHostStub : DispatchProxy
         "PreviewCatalogTopologyAsync" => PreviewTopology((string)args![0]!, (string)args[1]!, (int)args[2]!),
         "InstallCatalogAsync" => Install((InstallCatalogApplicationRequest)args![0]!),
         "ListApplicationsAsync" => Task.FromResult<IReadOnlyList<ApplicationDto>>([.. Applications]),
+        "DeployAsync" => RejectDeployment((Guid)args![0]!),
+        "CreateApplicationAsync" or "UpdateApplicationAsync" => Task.FromResult(Applications[0]),
         "UploadArchiveAsync" => Upload!,
         "CreateFileReferenceAsync" => StageFile(),
         "ListImageTagsAsync" => TagLookup!,
