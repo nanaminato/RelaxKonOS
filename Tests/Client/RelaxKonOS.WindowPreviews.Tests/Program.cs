@@ -588,6 +588,7 @@ if (args is ["--offline-bundle-only", var offlineInitial, var offlineUpgrade])
 { OfflineSoftwareBundleChecks.Run(offlineInitial, offlineUpgrade, settings, localization); return; }
 if (args is ["--official-store-only", var indexedStoreArtifact, var storeCatalog])
 { OfficialStoreChecks.Run(indexedStoreArtifact, storeCatalog); return; }
+if (args.Contains("--nginx-native-only")) { NativeSitesChecks.Run(); return; }
 if (args.Contains("--current-nginx-only")) { CurrentNginxChecks.Run(); return; }
 if (args.Contains("--roapp-catalog-only")) { RoappCatalogChecks.Run(settings); return; }
 if (args.Contains("--developer-release-only")) { DeveloperReleaseChecks.Run(); return; }

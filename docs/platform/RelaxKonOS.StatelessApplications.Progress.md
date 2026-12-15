@@ -1,5 +1,9 @@
 # 内置应用无状态化实施记录
 
+## P2-02a · 桌面只读列表与会话切换
+
+Windows AMD64 Debug。WindowPreviews --nginx-native-only 与 --current-nginx-only 通过。隔离视图验证 320 DIP 宽度下可布局、刷新按钮文案、迟到响应丢弃、完整空与不完整空区分、错误裁剪和权限撤销清空。中英日资源已补入，尚未替换生产窗口、Android 或应用包契约。
+
 ## P2-02a · 隔离只读 HTTP
 
 Windows AMD64 Debug。Server.Tests --nginx-native-only 在 Kestrel 回环宿主映射集合、主动发现、实例详情和站点列表。授权范围相同返回一致实例引用，工作区切换与旧路径散列返回 404，站点 POST 返回 405。--observations-only 通过。采用 WebServerInstanceItem 作为读侧实例摘要，阻止旧 WebServerDto 中的文件路径和维护标志流入窗口。仅隔离宿主映射，未切换生产。

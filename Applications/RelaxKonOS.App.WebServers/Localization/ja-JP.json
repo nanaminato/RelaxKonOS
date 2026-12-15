@@ -1,6 +1,16 @@
 {
   "Culture": "ja-JP",
   "Strings": {
+    "webservers.native.loading": "Nginx 設定を読み込んでいます…",
+    "webservers.native.empty": "この設定に HTTP サイトはありません。",
+    "webservers.native.disk": "ディスク上の設定です。稼働状態は未確認です。",
+    "webservers.native.partial": "確認できた設定のみを表示しています。一部の情報源は利用できません。",
+    "webservers.native.unsupported": "この環境では読み取りに対応していません。",
+    "webservers.native.unavailable": "設定を読み取れません。接続と権限を確認してください。",
+    "webservers.native.unnamed": "サーバー名の指定なし",
+    "webservers.native.implicit": "リスナーの指定なし",
+    "webservers.native.hidden": "非表示",
+    "webservers.native.tls": "TLS 設定あり",
     "web_servers.logs_timeline": "ログタイムライン",
     "webservers.discard_title": "変更を破棄しますか？",
     "webservers.discard_message": "未保存の変更を破棄してエディターを閉じますか？",

@@ -1,6 +1,16 @@
 {
   "Culture": "en-US",
   "Strings": {
+    "webservers.native.loading": "Reading Nginx configuration…",
+    "webservers.native.empty": "No HTTP sites in this configuration.",
+    "webservers.native.disk": "Disk configuration. Runtime status is unverified.",
+    "webservers.native.partial": "Showing verified entries only. Some sources are unavailable.",
+    "webservers.native.unsupported": "This platform does not support this inspection.",
+    "webservers.native.unavailable": "Cannot read configuration. Check the connection and permissions.",
+    "webservers.native.unnamed": "No explicit server name",
+    "webservers.native.implicit": "No explicit listener",
+    "webservers.native.hidden": "Hidden value",
+    "webservers.native.tls": "TLS declared",
     "web_servers.logs_timeline": "Logs timeline",
     "webservers.discard_title": "Discard changes?",
     "webservers.discard_message": "Discard unsaved changes and close this editor?",

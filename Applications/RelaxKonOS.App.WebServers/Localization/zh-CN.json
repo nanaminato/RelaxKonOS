@@ -1,6 +1,16 @@
 {
   "Culture": "zh-CN",
   "Strings": {
+    "webservers.native.loading": "正在读取 Nginx 配置…",
+    "webservers.native.empty": "当前入口没有 HTTP 站点。",
+    "webservers.native.disk": "以下为磁盘配置，运行状态未核实。",
+    "webservers.native.partial": "仅显示已核实的配置，部分来源不可用。",
+    "webservers.native.unsupported": "当前平台不支持此读取方式。",
+    "webservers.native.unavailable": "无法读取配置，请检查连接与权限。",
+    "webservers.native.unnamed": "未指定域名",
+    "webservers.native.implicit": "未显式配置监听",
+    "webservers.native.hidden": "值已隐藏",
+    "webservers.native.tls": "已声明 TLS",
     "web_servers.logs_timeline": "日志时间线",
     "webservers.discard_title": "放弃修改？",
     "webservers.discard_message": "放弃未保存的修改并关闭编辑器？",
