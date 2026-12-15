@@ -270,6 +270,7 @@ public sealed partial class DockerManagerViewModel(IServerDockerResources resour
             TimelineActivation?.OpenLogsTimeline(RelaxKonOS.Protocol.Observability.LogsTimelineSource.DockerStack, stack.Name);
     }
     /// <summary>Assigned by the app shell to confirm destructive operations before they reach Docker.</summary>
+    public Func<string, string, Task<bool>>? RequestContainerConfirmationAsync { get; set; }
     public Func<string, Task<bool>>? RequestDeletionConfirmationAsync { get; set; }
     /// <summary>Routes a known server-side Compose directory into RemoteExplorer.</summary>
     public Func<string, bool>? TryOpenFileBrowser { get; set; }
@@ -412,11 +413,11 @@ public sealed partial class DockerManagerViewModel(IServerDockerResources resour
         finally { IsEngineActionRunning = false; }
     }
 
-    [RelayCommand(CanExecute = nameof(HasSelectedContainer))] private Task StartContainerAsync() => ApplyContainerActionAsync("start");
-    [RelayCommand(CanExecute = nameof(HasSelectedContainer))] private Task StopContainerAsync() => ApplyContainerActionAsync("stop");
-    [RelayCommand(CanExecute = nameof(HasSelectedContainer))] private Task RestartContainerAsync() => ApplyContainerActionAsync("restart");
-    [RelayCommand(CanExecute = nameof(HasSelectedContainer))] private Task PauseContainerAsync() => ApplyContainerActionAsync("pause");
-    [RelayCommand(CanExecute = nameof(HasSelectedContainer))] private Task UnpauseContainerAsync() => ApplyContainerActionAsync("unpause");
+    [RelayCommand(CanExecute = nameof(CanStartContainer))] private Task StartContainerAsync() => ApplyContainerActionAsync("start");
+    [RelayCommand(CanExecute = nameof(CanStopContainer))] private Task StopContainerAsync() => ApplyContainerActionAsync("stop");
+    [RelayCommand(CanExecute = nameof(CanRestartContainer))] private Task RestartContainerAsync() => ApplyContainerActionAsync("restart");
+    [RelayCommand(CanExecute = nameof(CanPauseContainer))] private Task PauseContainerAsync() => ApplyContainerActionAsync("pause");
+    [RelayCommand(CanExecute = nameof(CanUnpauseContainer))] private Task UnpauseContainerAsync() => ApplyContainerActionAsync("unpause");
     [RelayCommand(CanExecute = nameof(HasSelectedContainer))] private Task LoadContainerDetailsAsync() => LoadSelectedContainerDetailsAsync();
     [RelayCommand(CanExecute = nameof(HasSelectedContainer))]
     private async Task EditContainerAsync()
@@ -425,13 +426,7 @@ public sealed partial class DockerManagerViewModel(IServerDockerResources resour
         await ShowEditContainerAsync();
     }
     [RelayCommand(CanExecute = nameof(CanDeleteContainer))]
-    private async Task DeleteContainerAsync()
-    {
-        var container = SelectedContainer;
-        if (container is null || !await ConfirmDeletionAsync(text.Format("docker.container.delete_confirmation", container.Names))) return;
-        if (SelectedContainer?.Id != container.Id) return;
-        await ApplyContainerActionAsync("delete", true);
-    }
+    private Task DeleteContainerAsync() => ApplyContainerActionAsync("delete");
     [RelayCommand(CanExecute = nameof(HasSelectedContainer))] private async Task LoadContainerLogsAsync()
     {
         var container = SelectedContainer; if (container is null) return;
@@ -460,9 +455,20 @@ public sealed partial class DockerManagerViewModel(IServerDockerResources resour
     }
 
     private bool HasSelectedContainer => SelectedContainer is not null && !IsLoading && !InventoryRefreshFailed;
-    private bool CanDeleteContainer => HasSelectedContainer;
+    private int _containerSelectionRevision;
+    private bool _reviewingContainer;
+    private bool CanChangeContainer => HasSelectedContainer && !_reviewingContainer && !IsEngineActionRunning && IsDockerAvailable;
+    private bool CanStartContainer => CanChangeContainer && SelectedContainer!.State is "created" or "exited";
+    private bool CanStopContainer => CanChangeContainer && SelectedContainer!.State is "running" or "paused" or "restarting";
+    private bool CanRestartContainer => CanChangeContainer && SelectedContainer!.State is "running" or "exited" or "created";
+    private bool CanPauseContainer => CanChangeContainer && SelectedContainer!.State == "running";
+    private bool CanUnpauseContainer => CanChangeContainer && SelectedContainer!.State == "paused";
+    private bool CanDeleteContainer => CanChangeContainer;
+    partial void OnIsDockerAvailableChanged(bool value) => NotifyContainerCommands();
+    partial void OnIsEngineActionRunningChanged(bool value) => NotifyContainerCommands();
     partial void OnSelectedContainerChanged(DockerContainerDto? value)
     {
+        _containerSelectionRevision++;
         ContainerLogs = ContainerStats = string.Empty;
         ContainerDetails = null;
         ContainerDetailsText = string.Empty;
@@ -471,7 +477,11 @@ public sealed partial class DockerManagerViewModel(IServerDockerResources resour
     }
     partial void OnIsLoadingChanged(bool value)
     {
-        if (value) OpenSourceFailed = false;
+        if (value)
+        {
+            _containerSelectionRevision++;
+            OpenSourceFailed = false;
+        }
         OnPropertyChanged(nameof(ShowEmptyContainers));
         OnPropertyChanged(nameof(ShowEmptyImages));
         OnPropertyChanged(nameof(ShowEmptyNetworks));
@@ -515,9 +525,38 @@ public sealed partial class DockerManagerViewModel(IServerDockerResources resour
         if (loaded && ContainerDetails is not null && ShowContainerDetailsAsync is not null)
             await ShowContainerDetailsAsync();
     }
-    private async Task ApplyContainerActionAsync(string action, bool confirmed = false)
+    private async Task ApplyContainerActionAsync(string action)
     {
-        var container = SelectedContainer; if (container is null) return;
+        var allowed = action switch
+        {
+            "start" => CanStartContainer,
+            "stop" => CanStopContainer,
+            "restart" => CanRestartContainer,
+            "pause" => CanPauseContainer,
+            "unpause" => CanUnpauseContainer,
+            "delete" => CanDeleteContainer,
+            _ => false
+        };
+        if (!allowed || SelectedContainer is not { } container) return;
+        var confirmed = action is "stop" or "restart" or "pause" or "delete";
+        if (confirmed)
+        {
+            if (RequestContainerConfirmationAsync is not { } confirm) return;
+            var revision = _containerSelectionRevision;
+            _reviewingContainer = true;
+            NotifyContainerCommands();
+            try
+            {
+                var message = text.Format($"docker.container.{action}_confirmation", container.Names, container.Id);
+                if (!await confirm(message, OperationText(action))) return;
+            }
+            finally
+            {
+                _reviewingContainer = false;
+                NotifyContainerCommands();
+            }
+            if (revision != _containerSelectionRevision || !CanChangeContainer) return;
+        }
         Func<DockerOperationResult, DockerLabel> status = result => result.Success
             ? text.Ref("docker.action.succeeded", OperationText(action), container.Names)
             : text.Ref("docker.action.failed", OperationText(action), ProblemText(result.ProblemCode));

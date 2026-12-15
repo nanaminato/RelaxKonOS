@@ -13,6 +13,7 @@ internal static class DockerSubmissionChecks
         var stub = (DockerSubmissionStub)(object)client;
         var vm = new DockerManagerViewModel(client, DockerLocalization.ForLanguage(language)) { IsDockerAvailable = true, StackName = "draft", ComposeYaml = "services: {}" };
         CheckEngineReview(vm.Labels);
+        CheckContainerReview(vm.Labels);
         vm.ValidateStackCommand.ExecuteAsync(null).GetAwaiter().GetResult();
         Check(vm.HasStackPreview, "Successful validation exposes the preview.");
         vm.StackName = "next";
@@ -80,6 +81,7 @@ internal static class DockerSubmissionChecks
         };
         var confirmation = new TaskCompletionSource<bool>();
         actions.RequestDeletionConfirmationAsync = _ => confirmation.Task;
+        actions.RequestContainerConfirmationAsync = (_, _) => confirmation.Task;
         var deleting = actions.DeleteContainerCommand.ExecuteAsync(null);
         Check(!deleting.IsCompleted, "Container deletion waits for confirmation.");
         actions.SelectedContainer = new("replacement", "app", "image", "running", "ok");
@@ -217,6 +219,57 @@ internal static class DockerSubmissionChecks
         }
     }
 
+    private static void CheckContainerReview(DockerText text)
+    {
+        var client = DispatchProxy.Create<IRemoteDockerClient, DockerSubmissionStub>();
+        var stub = (DockerSubmissionStub)(object)client;
+        var container = new DockerContainerDto(new string('a', 64), "web", "sample", "running", "up");
+        stub.Inventory = [container];
+        var vm = new DockerManagerViewModel(client, text) { IsDockerAvailable = true, SelectedContainer = container };
+        Check(!vm.StartContainerCommand.CanExecute(null) && vm.PauseContainerCommand.CanExecute(null) &&
+            !vm.UnpauseContainerCommand.CanExecute(null), "Running container exposes pause but not start or resume.");
+        vm.StopContainerCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+        Check(stub.ActionRequests == 0, "Missing confirmation cannot stop a container.");
+        var decision = new TaskCompletionSource<bool>();
+        var reviews = new List<(string Message, string Action)>();
+        vm.RequestContainerConfirmationAsync = (message, action) => { reviews.Add((message, action)); return decision.Task; };
+        var stop = vm.StopContainerCommand.ExecuteAsync(null);
+        Check(!vm.RestartContainerCommand.CanExecute(null) && !vm.DeleteContainerCommand.CanExecute(null) &&
+            reviews.Single().Message.Contains(container.Id) && reviews.Single().Message.Contains(container.Names) &&
+            reviews.Single().Action == text.Get("docker.action.stop"), "Stop identifies the exact target and excludes competing changes.");
+        vm.SelectedContainer = null;
+        vm.SelectedContainer = container;
+        decision.SetResult(true);
+        stop.GetAwaiter().GetResult();
+        Check(stub.ActionRequests == 0, "Returning to the original row cannot revive a review.");
+        decision = new();
+        var deleting = vm.DeleteContainerCommand.ExecuteAsync(null);
+        vm.RefreshCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+        decision.SetResult(true);
+        deleting.GetAwaiter().GetResult();
+        Check(stub.ActionRequests == 0 && reviews.Last().Action == text.Get("common.delete") &&
+            reviews.Last().Message.Contains(container.Id), "Inventory refresh invalidates deletion even for the same ID.");
+        decision = new();
+        var pause = vm.PauseContainerCommand.ExecuteAsync(null);
+        decision.SetResult(false);
+        pause.GetAwaiter().GetResult();
+        Check(stub.ActionRequests == 0 && reviews.Last().Action == text.Get("docker.action.pause"), "Cancelling pause sends nothing.");
+        decision = new();
+        decision.SetResult(true);
+        vm.RestartContainerCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+        Check(stub.ContainerWrites.Single() == (container.Id, "restart", true) &&
+            reviews.Last().Action == text.Get("docker.action.restart"), "Confirmed restart submits the reviewed target once.");
+        vm.SelectedContainer = container with { State = "paused" };
+        Check(!vm.PauseContainerCommand.CanExecute(null) && vm.UnpauseContainerCommand.CanExecute(null), "Paused containers can resume.");
+        vm.UnpauseContainerCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+        vm.SelectedContainer = container with { State = "exited" };
+        Check(!vm.StopContainerCommand.CanExecute(null) && vm.StartContainerCommand.CanExecute(null), "Stopped containers can start.");
+        vm.StartContainerCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+        Check(reviews.Count == 4 && stub.ContainerWrites.Skip(1).SequenceEqual([(container.Id, "unpause", false), (container.Id, "start", false)]),
+            "Resume and start execute directly.");
+        Console.WriteLine("Docker container actions, exact targets, cancellation and refresh invalidation passed.");
+    }
+
     private static void CheckEngineReview(DockerText text)
     {
         var client = DispatchProxy.Create<IRemoteDockerClient, DockerSubmissionStub>();
@@ -300,6 +353,7 @@ public class DockerSubmissionStub : DispatchProxy
     public int DiagnosticReads;
     public int Submissions;
     public int ActionRequests;
+    public List<(string Id, string Action, bool Confirmed)> ContainerWrites = [];
     public Func<string, DockerStackOperationKind, string, Task<DockerStackOperationDto>>? StackAction;
     public TaskCompletionSource<DockerProxyStatusDto> Proxy = new();
     public int ProxyReads;
@@ -328,7 +382,13 @@ public class DockerSubmissionStub : DispatchProxy
     {
         if (method!.Name == "ApplyStackActionAsync" && StackAction != null)
             return StackAction((string)args![0]!, (DockerStackOperationKind)args[1]!, (string)args[3]!);
-        if (method.Name is "ApplyContainerActionAsync" or "ApplyStackActionAsync")
+        if (method.Name == "ApplyContainerActionAsync")
+        {
+            ActionRequests++;
+            ContainerWrites.Add(((string)args![0]!, (string)args[1]!, ((DockerContainerActionRequest)args[2]!).Confirmed));
+            return Task.FromResult(new DockerOperationResult(true, ""));
+        }
+        if (method.Name == "ApplyStackActionAsync")
         {
             ActionRequests++;
             throw new InvalidOperationException("Unexpected Docker action.");

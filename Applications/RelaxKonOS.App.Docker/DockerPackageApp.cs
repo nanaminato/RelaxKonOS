@@ -13,7 +13,7 @@ public sealed class DockerPackageApp : IExternalRemoteApplication
     private const string TitleKey = "application.relaxkonos.docker.display_name";
 
     public ApplicationManifest Manifest { get; } = new(new AppId("relaxkonos.docker"), "Docker Manager",
-        "0.3.2", "🐳", "Manage the local Docker Engine on the RelaxKonOS Server",
+        "0.3.3", "🐳", "Manage the local Docker Engine on the RelaxKonOS Server",
         [AppPermissions.ServerDockerRead, AppPermissions.ServerDockerManage, AppPermissions.ServerComponentsRead],
         ServerRequirements: new ApplicationServerRequirements(Capabilities: [ServerCapabilities.Docker]),
         InstancePolicy: ApplicationInstancePolicy.SingleWindow);
@@ -55,6 +55,8 @@ public sealed class DockerPackageApp : IExternalRemoteApplication
 
         mirrors.ConfirmRemovalAsync = message =>
             owner.ConfirmAsync(text.Get("common.delete"), message, text.Get("common.delete"));
+        model.RequestContainerConfirmationAsync = (message, action) =>
+            owner.ConfirmAsync(text.Get("docker.containers"), message, action);
         model.RequestEngineConfirmationAsync = (message, action) =>
             owner.ConfirmAsync(text.Get("docker.engine.control"), message, action);
         model.ShowDockerUnavailableAsync = () => DockerManagerDialogs.ShowDockerUnavailableAsync(owner, model);

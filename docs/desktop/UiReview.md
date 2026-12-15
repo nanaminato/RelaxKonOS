@@ -506,6 +506,10 @@ Windows 11 示例桌面同进程补验（2026-12-13）：`--native-video` 在 80
 
 ## 实施与验证记录
 
+### Docker 0.3.3 容器操作核对
+
+Release --docker-inventory-only 使用模拟客户端验证按状态启用命令、缺少确认时不提交、显示名称和列表 ID、切换后返回及刷新令确认失效、取消暂停、确认重启只提交一次，启动和恢复直接执行。实际 ID 取自服务端列表，可能是短 ID。--docker-dialogs-only 通过资源对话框和 Compose 取消回归。--official-roapp-only 通过本地安装包来源、完整性、更新、安装失败、重启及卸载检查。未对真实容器执行操作。
+
 ### Docker 0.3.2 引擎操作确认
 
 Release --docker-inventory-only 使用模拟客户端检查缺少确认入口时拒绝停止、取消无提交、停止与重启的按钮文字、引擎操作互斥、等待期间状态失效、列表失败与状态失败的区分及刷新恢复。--docker-dialogs-only 覆盖资源对话框和 Compose 取消流程。--official-roapp-only 通过本地包来源、完整性、更新、安装失败、重启及卸载检查。未对真实 Docker 主机执行启停。
