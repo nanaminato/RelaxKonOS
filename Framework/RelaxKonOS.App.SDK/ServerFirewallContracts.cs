@@ -6,6 +6,7 @@ namespace RelaxKonOS.AppSDK;
 public interface IServerFirewallObservation
 {
     Task<FirewallRuleSet> ObserveRulesAsync(CancellationToken cancellationToken = default);
+    Task<FirewallRulePreview> PreviewRuleChangeAsync(FirewallRuleChange change, CancellationToken cancellationToken = default);
 }
 
 public interface IServerFirewall

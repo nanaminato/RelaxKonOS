@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Authorization;
 using RelaxKonOS.Protocol.Firewall;
 using RelaxKonOS.Server.Firewall;
 using RelaxKonOS.Server.Observations;
@@ -9,6 +10,8 @@ namespace RelaxKonOS.Server.Endpoints;
 // The isolated host maps this instead of the numbered CRUD group, never alongside it.
 internal static class FirewallObservationEndpoints
 {
+    internal const string ManagePolicy = "FirewallManage";
+
     internal static void AddFirewallObservation(this IServiceCollection services)
     {
         const string id = RelaxKonOS.Server.Startup.ServerModules.FirewallId;
@@ -19,12 +22,19 @@ internal static class FirewallObservationEndpoints
     }
 
     internal static void MapFirewallObservation(this IEndpointRouteBuilder routes,
-        Func<ObservationScope, CancellationToken, Task<FirewallReadGrant?>> authorize)
+        Func<ObservationScope, CancellationToken, Task<FirewallReadGrant?>> authorize,
+        Func<FirewallReadGrant, FirewallRuleChange, CancellationToken, Task<FirewallChangeEvidence?>> inspect)
     {
         var policy = ObservationPolicy.Firewall;
-        routes.MapGet(FirewallApiRoutes.Rules, async (HttpContext context, ObservationScopeFactory scopes,
-            IUfwObservation ufw, IWindowsFirewallObservation windows, TimeProvider clock, CancellationToken ct) =>
+        routes.MapGet(FirewallApiRoutes.Rules, (HttpContext context, CancellationToken ct) =>
+            Handle(context, null, ct)).RequireAuthorization(policy.ReadPolicy);
+        routes.MapPost(FirewallApiRoutes.RulePreview, (HttpContext context, FirewallRuleChange change, CancellationToken ct) =>
+            Handle(context, change, ct)).RequireAuthorization(policy.ReadPolicy, ManagePolicy);
+
+        async Task<IResult> Handle(HttpContext context, FirewallRuleChange? change, CancellationToken ct)
         {
+            var services = context.RequestServices;
+            var scopes = services.GetRequiredService<ObservationScopeFactory>();
             context.Response.Headers.CacheControl = "no-store";
             if (context.Request.Query.Count != 0) return Results.BadRequest();
             var scope = await scopes.CreateAsync(context.User, policy, ct);
@@ -36,14 +46,30 @@ internal static class FirewallObservationEndpoints
                 expected == grant && await scopes.CreateAsync(context.User, policy, token) == scope &&
                 await authorize(scope, token) == grant;
 
-            var observer = new FirewallRuleObservation(ufw, windows, clock, Current);
+            async Task<bool> Manage(FirewallReadGrant expected, CancellationToken token) =>
+                (await services.GetRequiredService<IAuthorizationService>().AuthorizeAsync(context.User, null, ManagePolicy)).Succeeded &&
+                await Current(expected, token);
+
+            var clock = services.GetRequiredService<TimeProvider>();
+            var observer = new FirewallRuleObservation(services.GetRequiredService<IUfwObservation>(),
+                services.GetRequiredService<IWindowsFirewallObservation>(), clock, Current);
             try
             {
+                if (change != null)
+                {
+                    var review = new FirewallRuleReview(observer, clock, Manage, inspect);
+                    return Results.Ok(await review.PreviewRuleChangeAsync(grant, change, ct));
+                }
                 var snapshot = await observer.ReadAsync(grant, ct);
                 ct.ThrowIfCancellationRequested();
                 return Results.Ok(snapshot);
             }
             catch (UnauthorizedAccessException) { return Results.Forbid(); }
-        }).RequireAuthorization(policy.ReadPolicy);
+            catch (FirewallReviewException error)
+            {
+                return Results.Problem(statusCode: error.Status, title: error.Code,
+                    extensions: new Dictionary<string, object?> { ["problemCode"] = error.Code });
+            }
+        }
     }
 }

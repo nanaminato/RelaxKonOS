@@ -13,6 +13,8 @@ internal static class FirewallObservationViewChecks
 {
     private sealed class Reader : IServerFirewallObservation
     {
+        public Task<FirewallRulePreview> PreviewRuleChangeAsync(FirewallRuleChange change, CancellationToken ct) =>
+            throw new Exception("Observation view requested management access");
         internal Task<FirewallRuleSet> Next = Task.FromResult(Snapshot("AB"));
         public Task<FirewallRuleSet> ObserveRulesAsync(CancellationToken cancellationToken) => Next;
     }

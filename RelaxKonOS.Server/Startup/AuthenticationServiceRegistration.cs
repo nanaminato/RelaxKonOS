@@ -255,10 +255,15 @@ internal static class AuthenticationServiceRegistration
         return forwardedHeaders;
     }
 
-    internal static void AddFirewallObservationPolicy(Microsoft.AspNetCore.Authorization.AuthorizationOptions options) =>
+    internal static void AddFirewallObservationPolicy(Microsoft.AspNetCore.Authorization.AuthorizationOptions options)
+    {
+        options.AddPolicy(RelaxKonOS.Server.Endpoints.FirewallObservationEndpoints.ManagePolicy, policy =>
+            policy.RequireAuthenticatedUser().RequireAssertion(context => context.User.HasClaim("role", "controller")
+                || context.User.HasClaim(System.Security.Claims.ClaimTypes.Role, "controller")));
         options.AddPolicy(RelaxKonOS.Server.Observations.ObservationPolicy.Firewall.ReadPolicy, policy =>
             policy.RequireAuthenticatedUser().RequireAssertion(context => context.User.Claims.Any(c =>
                 (c.Type is "role" or System.Security.Claims.ClaimTypes.Role) && (c.Value is "observer" or "controller"))));
+    }
 
     internal static void AddDockerObservationPolicy(Microsoft.AspNetCore.Authorization.AuthorizationOptions options)
     {

@@ -8,6 +8,7 @@ public static class FirewallApiRoutes
     private const string V1 = RelaxKonOsEndpoints.ApiVersionPrefix;
     public const string Status = $"/{V1}/firewall/status";
     public const string Rules = $"/{V1}/firewall/rules";
+    public const string RulePreview = $"/{V1}/firewall/rules/preview";
     public const string Rule = $"/{V1}/firewall/rules/{{number}}";
     public const string Enabled = $"/{V1}/firewall/enabled";
     public const string Defaults = $"/{V1}/firewall/defaults";

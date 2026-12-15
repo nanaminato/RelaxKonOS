@@ -39,13 +39,22 @@ internal static class FirewallObservationHttpChecks
         app.Use((context, next) =>
         {
             if (context.User.IsInRole("observer")) context.User = principal;
+            if (context.User.IsInRole("controller"))
+            {
+                var identity = new ClaimsIdentity(principal.Identity!);
+                identity.AddClaim(new("role", "controller"));
+                context.User = new ClaimsPrincipal(identity);
+            }
             return next(context);
         });
         app.UseAuthorization();
         var generation = Guid.NewGuid();
         var selected = false;
         app.MapFirewallObservation((scope, _) => Task.FromResult<FirewallReadGrant?>(selected
-            ? new(scope, generation, HostPlatformKind.Linux) : null));
+            ? new(scope, generation, HostPlatformKind.Linux) : null),
+            (_, change, _) => Task.FromResult<FirewallChangeEvidence?>(new(change.ExpectedRuleSetRevision!, null,
+                "private-target", "private-references", false, false, true, true, "private-path", "private-console",
+                "private-recovery", DateTimeOffset.UtcNow.AddMinutes(3))));
         await app.StartAsync();
         using var http = new HttpClient { BaseAddress = new Uri(app.Urls.Single()) };
 
@@ -70,6 +79,29 @@ internal static class FirewallObservationHttpChecks
             rules is { RuleSetRevision: not null, Rules.Items.Count: 2 } && transport.Calls == 4 &&
             !(await success.Content.ReadAsStringAsync()).Contains("private"), "Physical rule projection lost data or leaked a comment");
 
+        async Task<HttpResponseMessage> Preview(object body, string role = "controller")
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Post, FirewallApiRoutes.RulePreview)
+                { Content = JsonContent.Create(body, options: RelaxKonOsJsonOptions.Default) };
+            request.Headers.Add("X-Test-Role", role);
+            return await http.SendAsync(request);
+        }
+        var row = rules!.Rules.Items[0];
+        var remove = new FirewallRuleChange(FirewallRuleChangeKind.Remove, rules.RuleSetRevision,
+            row.ResourceKey, row.Revision, null);
+        using var forbidden = await Preview(remove, "observer");
+        using var missing = await Preview(remove with { ExpectedRevision = null });
+        using var injected = await Preview(new { remove.Kind, remove.RuleRef, remove.ExpectedRevision,
+            remove.ExpectedRuleSetRevision, number = 1, independentConsole = true });
+        TestAssert.Assert(forbidden.StatusCode == HttpStatusCode.Forbidden &&
+            (int)missing.StatusCode == 428 && injected.StatusCode == HttpStatusCode.BadRequest && transport.Calls == 4,
+            "Observer, missing revision or caller safety assertion reached inspection");
+        using var conflict = await Preview(remove with { ExpectedRevision = new string('A', 64) });
+        using var approved = await Preview(remove);
+        var preview = await approved.Content.ReadFromJsonAsync<FirewallRulePreview>(RelaxKonOsJsonOptions.Default);
+        TestAssert.Assert(conflict.StatusCode == HttpStatusCode.Conflict && approved.Headers.CacheControl?.NoStore == true &&
+            preview is { ReviewId: not null, Affected.Count: 1 } && preview.Change == remove &&
+            !(await approved.Content.ReadAsStringAsync()).Contains("private"), "Preview leaked safety evidence or changed scope");
         transport.Extra = "unparsed";
         using var partial = await Read("observer");
         var incomplete = await partial.Content.ReadFromJsonAsync<FirewallRuleSet>(RelaxKonOsJsonOptions.Default);

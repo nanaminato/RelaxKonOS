@@ -26,6 +26,7 @@ internal static class FirewallRuleObservationChecks
     internal static async Task RunAsync(ObservationScope scope)
     {
         var grant = new FirewallReadGrant(scope, Guid.NewGuid(), HostPlatformKind.Linux);
+        await FirewallRuleReviewChecks.RunAsync(grant);
         var source = new Provider();
         var observer = new FirewallRuleObservation(source, source, TimeProvider.System, (_, _) => Task.FromResult(source.Allowed));
         Task<FirewallRuleSet> Read() => observer.ReadAsync(grant, default);
@@ -98,6 +99,14 @@ internal static class FirewallRuleObservationChecks
         TestAssert.Assert(policy.RuleSetRevision != native.RuleSetRevision &&
             policy.Rules.Items[0].ResourceKey != native.Rules.Items[0].ResourceKey &&
             policy.Rules.Items[0].Actions.All(x => x.ReasonCode == "managed_policy"), "Policy takeover ignored");
+        var managed = policy.Rules.Items[0];
+        var review = new FirewallRuleReview(observer, TimeProvider.System, (_, _) => Task.FromResult(true),
+            (_, _, _) => Task.FromResult<FirewallChangeEvidence?>(new(policy.RuleSetRevision!, null, "native", "refs",
+                false, false, true, true, "management", "console", "recovery", DateTimeOffset.UtcNow.AddMinutes(1))));
+        var blocked = await review.PreviewRuleChangeAsync(grant, new(FirewallRuleChangeKind.Remove,
+            policy.RuleSetRevision, managed.ResourceKey, managed.Revision, null), default);
+        TestAssert.Assert(blocked.ReviewId == null && blocked.Blockers.Contains("managed_policy") &&
+            blocked.Blockers.Contains("unsupported_scope"), "Managed or application-restricted rule was approved");
         source.Windows = windows with { ReadFilters = WindowsFilterSources.All & ~WindowsFilterSources.Port,
             Rules = [windows.Rules[0] with { Ports = null }] };
         partial = await Read();
