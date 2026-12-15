@@ -2,6 +2,10 @@ package app.relaxkonos.mobile.ui.files
 
 import app.relaxkonos.mobile.ui.common.directoryShortcut
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.verticalScroll
+import app.relaxkonos.mobile.ui.nav.FilePanes
+import app.relaxkonos.mobile.ui.nav.MobileNavigator
+import app.relaxkonos.mobile.ui.nav.Routes
 import androidx.compose.foundation.clickable
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.performKeyInput
@@ -674,6 +678,69 @@ class FilesNavigationTest {
         rule.runOnIdle { query.value = "" }
         rule.onNodeWithText("file20").assertIsDisplayed()
         rule.runOnIdle { assertEquals(3, consumed.size) }
+    }
+
+    @Test fun compactDetailsAndSplitPaneKeepIndependentReadingPositions() {
+        val navigator = MobileNavigator(Routes.FILES)
+        val expanded = mutableStateOf(false)
+        val selected = mutableStateOf<String?>(null)
+        val session = mutableStateOf("first")
+        val query = mutableStateOf("")
+        val directory = mutableStateOf("/home")
+        rule.setContent {
+            RelaxKonOSTheme(ColorMode.Light, false) {
+                val pixels = androidx.compose.ui.platform.LocalWindowInfo.current.containerSize
+                val density = minOf(LocalDensity.current.density, pixels.width / 960f, pixels.height / 600f)
+                CompositionLocalProvider(LocalDensity provides Density(density)) {
+                    Column(Modifier.requiredSize(if (expanded.value) 960.dp else 340.dp, if (expanded.value) 600.dp else 240.dp)) {
+                        FilePanes(navigator, expanded.value, session.value, directory.value, query.value, selected.value,
+                            list = { modifier, state, open ->
+                                LazyColumn(modifier.testTag("list"), state = state) {
+                                    items(80) { index ->
+                                        androidx.compose.material3.TextButton(onClick = {
+                                            selected.value = "/home/$index"
+                                            open()
+                                        }) { Text("file-$index") }
+                                    }
+                                }
+                            },
+                            detail = { modifier, state, back ->
+                                Column(modifier.verticalScroll(state)) {
+                                    if (back != null) androidx.compose.material3.TextButton(onClick = back) { Text("Back") }
+                                    repeat(30) { Text("property-$it", Modifier.height(48.dp)) }
+                                }
+                            })
+                    }
+                }
+            }
+        }
+        val list = rule.onNodeWithTag("list")
+        list.performScrollToIndex(16)
+        rule.runOnIdle { query.value = "file" }
+        list.performScrollToIndex(42)
+        rule.onNodeWithText("file-42").performClick()
+        list.assertDoesNotExist()
+        rule.onNodeWithText("property-29").performScrollTo().assertIsDisplayed()
+        rule.runOnIdle { expanded.value = true }
+        list.assertWidthIsAtLeast(479.dp)
+        rule.onNodeWithText("property-29").assertIsDisplayed()
+        rule.onNodeWithText("file-42").assertIsDisplayed()
+        rule.onNodeWithText("file-43").performClick()
+        rule.onNodeWithText("property-0").assertIsDisplayed()
+        rule.runOnIdle { expanded.value = false }
+        rule.onNodeWithText("Back").performClick()
+        rule.onNodeWithText("file-42").assertIsDisplayed()
+        rule.runOnIdle { query.value = "" }
+        rule.onNodeWithText("file-16").assertIsDisplayed().performClick()
+        rule.runOnIdle {
+            directory.value = "/home/16"
+            selected.value = null
+        }
+        rule.onNodeWithText("file-0").assertIsDisplayed()
+        rule.runOnIdle { assertEquals(Routes.FILES, navigator.route) }
+        list.performScrollToIndex(35)
+        rule.runOnIdle { session.value = "second" }
+        rule.onNodeWithText("file-0").assertIsDisplayed()
     }
 
     @Test fun folderHistoryConsumesEachParentOnceAndClearsOnLogout() {

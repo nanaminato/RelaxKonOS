@@ -30,7 +30,7 @@ import androidx.compose.foundation.layout.width
 import app.relaxkonos.mobile.ui.common.FileSearchFocus
 import app.relaxkonos.mobile.ui.common.NoFileMatches
 import app.relaxkonos.mobile.ui.common.FileBrowserLayout
-import app.relaxkonos.mobile.ui.common.rememberFileListState
+import androidx.compose.foundation.ScrollState
 import app.relaxkonos.mobile.ui.common.rememberFolderReturn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
@@ -152,6 +152,7 @@ internal fun FilesDirectoryBackHandler(
 @Composable
 fun FilesScreen(
     viewModel: FilesViewModel,
+    fileListState: LazyListState,
     onOpenDetail: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -201,7 +202,6 @@ fun FilesScreen(
         !viewModel.showingCachedFiles && viewModel.query.isNotBlank() &&
         listing?.entries?.any { viewModel.showHidden || !it.isHidden } == true
     val sessionId = appContainer().activeSession?.sessionInstanceId
-    val fileListState = rememberFileListState(viewModel.path, viewModel.query, sessionId)
     RevealFileNameResult(viewModel.nameResult, sessionId, viewModel.path, visible, fileListState, viewModel::consumeNameResult)
     rememberFolderReturn(
         viewModel.path, listing != null && !viewModel.loading && !viewModel.directoryReadFailed &&
@@ -711,6 +711,7 @@ private fun FileEntryMenu(
 @Composable
 fun FileDetailScreen(
     viewModel: FilesViewModel,
+    detailScroll: ScrollState,
     onBack: (() -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
@@ -737,7 +738,7 @@ fun FileDetailScreen(
         )
 
         Column(
-            modifier = Modifier.weight(1f).verticalScroll(rememberScrollState()),
+            modifier = Modifier.weight(1f).verticalScroll(detailScroll),
             verticalArrangement = Arrangement.spacedBy(Spacing.lg),
         ) {
             FileImagePreview(viewModel)

@@ -3,6 +3,7 @@ package app.relaxkonos.mobile.ui.nav
 import app.relaxkonos.mobile.ui.common.*
 import app.relaxkonos.mobile.ui.theme.Spacing
 import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -173,7 +174,7 @@ fun MobileNavHost(
                 onOpenGuardian = { taskTarget = null; navigator.push(Routes.MANAGE_GUARDIAN) },
                 modifier = Modifier.fillMaxSize())
             Routes.TERMINAL -> ServerTerminalScreen(owner = session, modifier = Modifier.fillMaxSize())
-            Routes.FILES, Routes.FILES_DETAIL -> FilesDestination(navigator, layoutState)
+            Routes.FILES, Routes.FILES_DETAIL -> FilesDestination(navigator, layoutState, session.sessionInstanceId)
             Routes.MANAGE_MONITOR -> app.relaxkonos.mobile.ui.manage.TaskManagerWorkspace("performance", { navigator.pop() }, Modifier.fillMaxSize())
             Routes.MANAGE_PROCESSES -> app.relaxkonos.mobile.ui.manage.TaskManagerWorkspace("processes", { navigator.pop() }, Modifier.fillMaxSize())
             Routes.MORE,
@@ -258,7 +259,7 @@ private fun ComponentDependencyAlert(prompt: ComponentDependencyPrompt, navigato
  * a finished download ends up reported on the next navigation instead of when it finishes.
  */
 @Composable
-private fun FilesDestination(navigator: MobileNavigator, layoutState: LayoutState) {
+private fun FilesDestination(navigator: MobileNavigator, layoutState: LayoutState, sessionId: String) {
     val viewModel: FilesViewModel = viewModel()
     Box(Modifier.fillMaxSize()) {
         FilesDestinationLayout(
@@ -268,18 +269,45 @@ private fun FilesDestination(navigator: MobileNavigator, layoutState: LayoutStat
                 FileUploadCard(viewModel)
             },
         ) {
-            if (layoutState == LayoutState.Expanded) {
-                Row(Modifier.fillMaxSize()) {
-                    FilesScreen(viewModel, onOpenDetail = {}, modifier = Modifier.weight(1f))
-                    FileDetailScreen(viewModel, onBack = null, modifier = Modifier.weight(1f))
-                }
-            } else if (navigator.route == Routes.FILES_DETAIL) {
-                FileDetailScreen(viewModel, onBack = { navigator.pop() }, modifier = Modifier.fillMaxSize())
-            } else {
-                FilesScreen(viewModel, onOpenDetail = { navigator.push(Routes.FILES_DETAIL) }, modifier = Modifier.fillMaxSize())
-            }
+            FilePanes(navigator, layoutState == LayoutState.Expanded, sessionId, viewModel.path,
+                viewModel.query, viewModel.selected?.path,
+                list = { modifier, state, open -> FilesScreen(viewModel, state, open, modifier) },
+                detail = { modifier, scroll, back -> FileDetailScreen(viewModel, scroll, back, modifier) })
         }
         FileOperationOverlays(viewModel)
+    }
+}
+
+/** Keep both viewports alive when switching between a single page and side-by-side panes. */
+@Composable
+internal fun FilePanes(
+    navigator: MobileNavigator,
+    expanded: Boolean,
+    sessionId: String,
+    path: String,
+    query: String,
+    selectedPath: String?,
+    list: @Composable (Modifier, LazyListState, () -> Unit) -> Unit,
+    detail: @Composable (Modifier, ScrollState, (() -> Unit)?) -> Unit,
+) {
+    val entries = rememberFileListState(path, query, sessionId)
+    val properties = key(sessionId, selectedPath) { rememberScrollState() }
+    val detailRoute = navigator.route == Routes.FILES_DETAIL
+    // Opening a directory or deleting the current file clears the selection.
+    if (detailRoute && selectedPath == null) {
+        LaunchedEffect(navigator) {
+            if (navigator.route == Routes.FILES_DETAIL) navigator.pop()
+        }
+    }
+    if (expanded) {
+        Row(Modifier.fillMaxSize()) {
+            list(Modifier.weight(1f), entries) {}
+            detail(Modifier.weight(1f), properties, null)
+        }
+    } else if (detailRoute && selectedPath != null) {
+        detail(Modifier.fillMaxSize(), properties) { navigator.pop() }
+    } else {
+        list(Modifier.fillMaxSize(), entries) { navigator.push(Routes.FILES_DETAIL) }
     }
 }
 
