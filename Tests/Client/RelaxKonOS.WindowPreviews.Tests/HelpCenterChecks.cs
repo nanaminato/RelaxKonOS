@@ -181,6 +181,14 @@ internal static class HelpCenterChecks
                             $"{language} {mode} opens the matching window command");
                         Capture("snap");
                         Press(Key.F6, PhysicalKey.F6);
+                        search.Text = "Ctrl+Shift+N";
+                        Dispatcher.UIThread.RunJobs();
+                        Press(Key.Enter, PhysicalKey.Enter);
+                        Check(model.CurrentDocument?.Route == "desktop/folders" && reader.GetVisualDescendants().OfType<TextBlock>()
+                            .Any(b => b.Classes.Contains("searchMatch") && b.Text!.Contains("Ctrl+Shift+N")),
+                            $"{language} {mode} opens the desktop folder shortcut");
+                        Capture("folders");
+                        Press(Key.F6, PhysicalKey.F6);
                         search.Text = "Docker";
                         Capture("search");
                         host.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
@@ -201,6 +209,8 @@ internal static class HelpCenterChecks
         foreach (var (language, keyword) in new[] { ("en", "Snap right"), ("zh-CN", "靠右排列"), ("ja-JP", "右に配置") })
         {
             model.SelectLanguage(language);
+            Check(model.Search("Ｃｔｒｌ＋Ｓｈｉｆｔ＋Ｎ").Single().Document?.Route == "desktop/folders" &&
+                model.Search("F2").Single().Document?.Route == "desktop/folders", $"{language} desktop folder shortcut search");
             Check(model.CurrentDocument?.Route == "desktop/windows" &&
                 model.Search(keyword).Single().Document == model.CurrentDocument, $"{language} window guide and command search");
         }
@@ -578,11 +588,33 @@ internal static class HelpCenterChecks
             Press(Key.Escape, PhysicalKey.Escape);
             Check(scroll.IsFocused && tree.IsEffectivelyVisible, "Escape resumes reading with wide contents still visible.");
             var install = tree.GetVisualDescendants().OfType<TextBlock>().Single(b => b.Text == "安装 Docker");
-            var point = install.TranslatePoint(new Point(4, 5), host)!.Value;
+            install.BringIntoView();
+            Dispatcher.UIThread.RunJobs();
+            AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+            Dispatcher.UIThread.RunJobs();
+            var point = install.TranslatePoint(new Point(4, install.Bounds.Height / 2), host)!.Value;
+            Check((host.InputHitTest(point) as Control)?.FindAncestorOfType<TreeViewItem>(includeSelf: true)
+                ?.DataContext is HelpTreeNode { Document.Route: "docker/install" },
+                "The scrolled guide row is reachable by pointer.");
+            host.MouseMove(point);
             host.MouseDown(point, MouseButton.Left);
             host.MouseUp(point, MouseButton.Left);
             Dispatcher.UIThread.RunJobs();
-            Check(model.CurrentDocument?.Route == "docker/install", "pointer opens guide");
+            Check(model.CurrentDocument?.Route == "docker/install", "One click opens a partially visible guide.");
+            var other = tree.GetVisualDescendants().OfType<TextBlock>().Single(b => b.Text == "在桌面新建文件夹");
+            var startDrag = other.TranslatePoint(new Point(4, other.Bounds.Height / 2), host)!.Value;
+            var endDrag = startDrag + new Point(24, 0);
+            host.MouseDown(startDrag, MouseButton.Left);
+            host.MouseMove(endDrag);
+            host.MouseUp(endDrag, MouseButton.Left);
+            Dispatcher.UIThread.RunJobs();
+            Check(tree.SelectedItem is HelpTreeNode { Document.Route: "desktop/folders" } &&
+                model.CurrentDocument?.Route == "docker/install", "Dragging across a title does not open another guide.");
+            AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+            point = install.TranslatePoint(new Point(4, install.Bounds.Height / 2), host)!.Value;
+            host.MouseDown(point, MouseButton.Left);
+            host.MouseUp(point, MouseButton.Left);
+            Dispatcher.UIThread.RunJobs();
             host.KeyPress(Key.Down, RawInputModifiers.None, PhysicalKey.ArrowDown, null);
             Dispatcher.UIThread.RunJobs();
             host.Width = 400;

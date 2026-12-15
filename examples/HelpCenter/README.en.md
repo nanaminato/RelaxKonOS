@@ -13,6 +13,7 @@ In the results, type or paste to append to the query. Use Ctrl+A (⌘A on macOS)
 Examples:
 
 ```text
+help://guide/desktop/folders?lang=en
 help://guide/desktop/windows?lang=en
 help://guide/docker/install?lang=en
 help://guide/docker/uninstall?lang=zh-CN

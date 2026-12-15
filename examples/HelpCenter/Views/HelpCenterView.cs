@@ -297,10 +297,29 @@ public sealed class HelpCenterView : UserControl
             SaveReadingPosition();
             UpdateMatches();
         }
+        static HelpTreeNode? Row(object? source) =>
+            (source as Control)?.FindAncestorOfType<TreeViewItem>(includeSelf: true)?.DataContext as HelpTreeNode;
+
+        // Focusing a clipped row can scroll it away from the original hit point before release.
+        (HelpTreeNode Row, Point Start)? pressed = null;
+        _tree.AddHandler(PointerPressedEvent, (_, e) =>
+        {
+            pressed = e.Pointer.Type == PointerType.Mouse &&
+                e.GetCurrentPoint(_tree).Properties.PointerUpdateKind == PointerUpdateKind.LeftButtonPressed &&
+                Row(e.Source) is { Document: not null } row ? (row, e.GetPosition(_tree)) : null;
+        }, Avalonia.Interactivity.RoutingStrategies.Tunnel);
+        _tree.AddHandler(PointerReleasedEvent, (_, e) =>
+        {
+            var click = pressed;
+            pressed = null;
+            if (click is not { } origin || e.Pointer.Type != PointerType.Mouse ||
+                e.InitialPressMouseButton != MouseButton.Left || !ReferenceEquals(_tree.SelectedItem, origin.Row) ||
+                ((Vector)(e.GetPosition(_tree) - origin.Start)).Length > 4) return;
+            OpenResult(origin.Row.Document!, keyboard: false);
+        }, Avalonia.Interactivity.RoutingStrategies.Tunnel);
         _tree.Tapped += (_, e) =>
         {
-            if (e.Source is Control target && target.FindAncestorOfType<TreeViewItem>(includeSelf: true)
-                ?.DataContext is HelpTreeNode { Document: { } document })
+            if (e.Pointer.Type != PointerType.Mouse && Row(e.Source)?.Document is { } document)
                 OpenResult(document, keyboard: false);
         };
 

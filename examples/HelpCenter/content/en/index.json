@@ -4,7 +4,8 @@
     {
       "title": "Desktop",
       "children": [
-        { "title": "Use two windows side by side", "id": "desktop_windows", "route": "desktop/windows", "file": "desktop/windows.md" }
+        { "title": "Use two windows side by side", "id": "desktop_windows", "route": "desktop/windows", "file": "desktop/windows.md" },
+        { "title": "Create a folder on the desktop", "id": "desktop_folders", "route": "desktop/folders", "file": "desktop/folders.md" }
       ]
     },
     {

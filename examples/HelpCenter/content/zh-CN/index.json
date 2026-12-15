@@ -4,7 +4,8 @@
     {
       "title": "桌面",
       "children": [
-        { "title": "并排使用两个窗口", "id": "desktop_windows", "route": "desktop/windows", "file": "desktop/windows.md" }
+        { "title": "并排使用两个窗口", "id": "desktop_windows", "route": "desktop/windows", "file": "desktop/windows.md" },
+        { "title": "在桌面新建文件夹", "id": "desktop_folders", "route": "desktop/folders", "file": "desktop/folders.md" }
       ]
     },
     {

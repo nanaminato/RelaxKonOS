@@ -487,6 +487,9 @@ internal static class ExamplePackageChecks
                 await Navigate("desktop/windows?lang=en", "Use two windows side by side");
                 await Navigate("desktop/windows?lang=ja-JP", "2 つのウィンドウを左右に並べる");
                 await Navigate("desktop/windows?lang=zh-CN", "并排使用两个窗口");
+                await Navigate("desktop/folders?lang=zh-CN", "在桌面新建文件夹");
+                await Navigate("desktop/folders?lang=en", "Create a folder on the desktop");
+                await Navigate("desktop/folders?lang=ja-JP", "デスクトップにフォルダーを作成する");
                 await Navigate("docker/install?lang=en", "Install Docker");
                 await Navigate("docker/install?lang=ja-JP", install);
                 await Navigate("docker/uninstall", remove);

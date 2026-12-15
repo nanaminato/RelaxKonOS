@@ -13,6 +13,7 @@
 示例：
 
 ```text
+help://guide/desktop/folders?lang=zh-CN
 help://guide/desktop/windows?lang=zh-CN
 help://guide/docker/install?lang=en
 help://guide/docker/uninstall?lang=zh-CN
