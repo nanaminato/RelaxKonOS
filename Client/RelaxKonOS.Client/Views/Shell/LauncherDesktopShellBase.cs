@@ -435,6 +435,7 @@ public abstract class LauncherDesktopShellBase : IDesktopShell
         search.Margin = default;
         KeyboardNavigation.SetTabNavigation(launcher, KeyboardNavigationMode.Cycle);
         AppId? focusedApp = null;
+        bool scrolledAway = false;
         void BeforeUpdate(bool replacingResults, bool catalogRefresh)
         {
             focusedApp = null;
@@ -446,7 +447,13 @@ public abstract class LauncherDesktopShellBase : IDesktopShell
             }
             if (!replacingResults || TopLevel.GetTopLevel(launcher)?.FocusManager?.GetFocusedElement()
                 is not Button { DataContext: AppEntryViewModel app } tile || !tile.Classes.Contains("launcher-app")) return;
-            if (catalogRefresh) focusedApp = app.Id;
+            if (catalogRefresh)
+            {
+                focusedApp = app.Id;
+                var viewport = tile.GetVisualAncestors().OfType<ScrollViewer>().FirstOrDefault();
+                scrolledAway = viewport != null && tile.TranslatePoint(default, viewport) is { } point &&
+                    (point.Y < -1 || point.Y + tile.Bounds.Height > viewport.Viewport.Height + 1);
+            }
             else search.Focus(NavigationMethod.Directional);
         }
         void UpdateCount()
@@ -466,6 +473,8 @@ public abstract class LauncherDesktopShellBase : IDesktopShell
             launcher.UpdateLayout();
             var target = launcher.GetVisualDescendants().OfType<Button>().FirstOrDefault(button =>
                 button.Classes.Contains("launcher-app") && button.DataContext is AppEntryViewModel app && app.Id == id);
+            // Keep the user's reading position when other tiles change around a retained focus.
+            if (scrolledAway && target?.IsFocused == true) return;
             if (target != null && (target.IsFocused || target.Focus(NavigationMethod.Directional)))
                 target.BringIntoView();
             else if (search.Focus(NavigationMethod.Directional))

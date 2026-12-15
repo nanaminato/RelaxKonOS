@@ -1384,6 +1384,18 @@ internal static class ApplicationReadinessShellChecks
                 Move(Key.End, PhysicalKey.End);
                 Check(results[^1].IsFocused && listScroll.Offset.Y > 0,
                     $"{kind} End scrolls the catalog ({results.Length} apps, extent {listScroll.Extent}, viewport {listScroll.Viewport}).");
+                listScroll.Offset = default;
+                Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+                // Simulate an older catalog order. Refresh must reconcile the first two tiles only.
+                var firstApp = vm.StartSearchResults[0];
+                vm.StartSearchResults.Move(0, 1);
+                vm.PopulateDesktop();
+                Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+                Check(vm.StartSearchResults[0] == firstApp && results[^1].IsFocused && listScroll.Offset.Y < 1,
+                    kind + " preserves manual scrolling while other launcher entries reorder.");
+                Move(Key.End, PhysicalKey.End);
+                Check(results[^1].IsFocused && listScroll.Offset.Y > 0,
+                    kind + " End reveals the retained launcher focus after a catalog refresh.");
                 LauncherShortcut(Key.F, PhysicalKey.F, RawInputModifiers.Control);
                 var catalogPosition = listScroll.Offset.Y;
                 Check(catalogPosition > 0 && search.IsFocused, kind + " starts a search from a scrolled catalog.");
