@@ -42,13 +42,11 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import app.relaxkonos.mobile.ui.common.DirectoryButton
-import app.relaxkonos.mobile.ui.common.DirectoryHistoryButtons
+import app.relaxkonos.mobile.ui.common.DirectoryToolbar
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.ui.platform.LocalFocusManager
@@ -215,36 +213,16 @@ fun FilesScreen(
         controls = { inlineHistory ->
         ScreenHeader(title = stringResource(R.string.nav_files))
 
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
-        ) {
-            if (inlineHistory) DirectoryHistoryButtons(
-                canBack = canNavigate && viewModel.canGoBack,
-                canForward = canNavigate && viewModel.canGoForward,
-                onBack = viewModel::goBack, onForward = viewModel::goForward,
-            )
-            FilledTonalIconButton(onClick = { viewModel.goUp() }, enabled = viewModel.canGoUp && !viewModel.batchRunning && !viewModel.mutationBusy) {
-                DesktopIcon(
-                    icon = DesktopIcons.parentDirectory,
-                    size = 24.dp,
-                    contentDescription = stringResource(R.string.files_action_up),
-                )
-            }
-            DirectoryButton(
-                path = viewModel.path.ifBlank { stringResource(R.string.files_root) },
-                enabled = canNavigate,
-                modifier = Modifier.weight(1f),
-                onClick = { locationOpen = true },
-            )
-            IconButton(onClick = { viewModel.refresh() }, enabled = !viewModel.loading && !viewModel.mutationBusy && !viewModel.batchRunning) {
-                DesktopIcon(
-                    icon = DesktopIcons.refresh,
-                    size = 24.dp,
-                    contentDescription = stringResource(R.string.common_refresh),
-                )
-            }
-        }
+        DirectoryToolbar(
+            path = viewModel.path.ifBlank { stringResource(R.string.files_root) },
+            inlineHistory = inlineHistory,
+            enabled = canNavigate,
+            onAddress = { locationOpen = true },
+            onUp = if (viewModel.canGoUp) viewModel::goUp else null,
+            onRefresh = if (viewModel.loading) null else viewModel::refresh,
+            onBack = if (viewModel.canGoBack) viewModel::goBack else null,
+            onForward = if (viewModel.canGoForward) viewModel::goForward else null,
+        )
 
         FileBrowserControls(viewModel, search, visible, inlineHistory, onCloudAuthorization = { cloudOpen = true },
             onUpload = { pickUpload.launch(arrayOf("*/*")) }, uploadRunning = uploadRunning)

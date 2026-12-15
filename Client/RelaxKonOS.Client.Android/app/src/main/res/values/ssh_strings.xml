@@ -14,7 +14,6 @@
     <string name="ssh_files_address">Remote absolute path</string>
     <string name="ssh_files_adopt_facts">Adopt current facts</string>
     <string name="ssh_files_adopt_note">This clears the local write block only. It does not prove the previous transfer succeeded or repair partial files. Verify nested directory contents separately.</string>
-    <string name="ssh_files_back">Back</string>
     <string name="ssh_files_check_failed">Could not verify</string>
     <string name="ssh_files_check_result">%1$s · %2$s</string>
     <string name="ssh_files_check_unknown">Read affected paths</string>
@@ -60,7 +59,6 @@
     <string name="ssh_files_property_modified">Modified</string>
     <string name="ssh_files_property_size">Size</string>
     <string name="ssh_files_property_type">Type</string>
-    <string name="ssh_files_refresh">Refresh</string>
     <string name="ssh_files_rename">Rename</string>
     <string name="ssh_files_save">Save changes</string>
     <string name="ssh_files_search">Filter filenames in this directory</string>
@@ -76,7 +74,6 @@
     <string name="ssh_files_transfer_note">Uploads, downloads and copies continue when you leave this page or background the app. Cancel here or in the notification. Closing the SSH workspace, switching hosts, removing the app task or a system stop interrupts them; partial files may remain. Transfers cannot resume after a process restart. At most 1000 entries, 32 directory levels and 2 GiB per batch. Folders and multiple downloads use a ZIP. Copy/export does not follow symbolic links.</string>
     <string name="ssh_files_transfer_running">SSH file transfer in progress</string>
     <string name="ssh_files_unknown">A write may have partially completed. Read the affected paths, inspect the files, then explicitly adopt current facts before another write. Nothing is resent automatically.</string>
-    <string name="ssh_files_up">Up</string>
     <string name="ssh_files_upload">Upload</string>
     <string name="ssh_files_upload_folder">Upload folder</string>
     <string name="ssh_forward_add">Create forward</string>

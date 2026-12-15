@@ -84,8 +84,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
-import app.relaxkonos.mobile.ui.common.DirectoryButton
-import app.relaxkonos.mobile.ui.common.DirectoryHistoryButtons
+import app.relaxkonos.mobile.ui.common.DirectoryToolbar
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
@@ -302,30 +301,18 @@ private fun SshFilesContent(hostId: String, modifier: Modifier) {
                     Text(stringResource(R.string.ssh_files_title), modifier = Modifier.weight(1f), style = MaterialTheme.typography.headlineSmall)
                     TextButton(onClick = { showTransferHelp = true }) { Text(stringResource(R.string.ssh_files_transfer_help)) }
                 }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    if (inlineHistory) DirectoryHistoryButtons(
-                        canBack = !state.busy && state.historyIndex > 0,
-                        canForward = !state.busy && state.historyIndex < state.history.lastIndex,
-                        onBack = model::backDirectory, onForward = model::forwardDirectory,
-                    )
-                    IconButton(onClick = model::up, enabled = state.path != "/" && !state.busy) {
-                        DesktopIcon(DesktopIcons.parentDirectory, contentDescription = stringResource(R.string.ssh_files_up))
-                    }
-                    DirectoryButton(state.path, enabled = !state.busy, modifier = Modifier.weight(1f).focusRequester(directoryButton)) {
-                        editAddress = !editAddress
-                    }
-                    if (!inlineHistory) {
-                        IconButton(onClick = model::backDirectory, enabled = !state.busy && state.historyIndex > 0) {
-                            DesktopIcon(DesktopIcons.back, contentDescription = stringResource(R.string.ssh_files_back))
-                        }
-                    }
-                    IconButton(onClick = model::reload, enabled = !state.busy) {
-                        DesktopIcon(DesktopIcons.refresh, contentDescription = stringResource(R.string.ssh_files_refresh))
-                    }
-                }
+                DirectoryToolbar(
+                    path = state.path,
+                    inlineHistory = inlineHistory,
+                    enabled = !state.busy,
+                    onAddress = { editAddress = !editAddress },
+                    onUp = if (state.path != "/") model::up else null,
+                    onRefresh = { model.reload() },
+                    onBack = if (state.historyIndex > 0) model::backDirectory else null,
+                    onForward = if (state.historyIndex < state.history.lastIndex) model::forwardDirectory else null,
+                    compactBack = true,
+                    addressModifier = Modifier.focusRequester(directoryButton),
+                )
                 if (editAddress) {
                     SshDirectoryEditor(
                         path = state.path,

@@ -41,11 +41,7 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.style.TextOverflow
 import app.relaxkonos.mobile.ui.common.DirectoryButton
-import app.relaxkonos.mobile.ui.common.DirectoryHistoryButtons
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.Arrangement
-import app.relaxkonos.mobile.ui.theme.Spacing
+import app.relaxkonos.mobile.ui.common.DirectoryToolbar
 import androidx.compose.ui.test.assertWidthIsAtLeast
 import app.relaxkonos.mobile.ui.servercenter.SshDirectoryEditor
 import androidx.compose.ui.test.performImeAction
@@ -158,18 +154,22 @@ class FilesNavigationTest {
     @Test fun wideFilePaneExposesHistoryWithoutCrowdingThePath() {
         val width = mutableStateOf(320.dp)
         val index = mutableStateOf(1)
+        val ssh = mutableStateOf(false)
+        val busy = mutableStateOf(false)
+        val actions = mutableListOf<String>()
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         rule.setContent {
             RelaxKonOSTheme(ColorMode.Light, false) {
                 FileBrowserLayout("/", true, modifier = Modifier.requiredSize(width.value, 300.dp),
                     controls = { inline ->
-                        Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-                            if (inline) DirectoryHistoryButtons(index.value > 0, index.value < 1,
-                                { index.value-- }, { index.value++ })
-                            Spacer(Modifier.width(48.dp))
-                            DirectoryButton("/folder", true, Modifier.weight(1f)) {}
-                            Spacer(Modifier.width(48.dp))
-                        }
+                        DirectoryToolbar(
+                            path = "/folder", inlineHistory = inline, enabled = !busy.value,
+                            onAddress = { actions.add("address") }, onUp = { actions.add("up") },
+                            onRefresh = { actions.add("refresh") },
+                            onBack = if (index.value > 0) ({ index.value-- }) else null,
+                            onForward = if (index.value < 1) ({ index.value++ }) else null,
+                            compactBack = ssh.value,
+                        )
                     }, entries = { Text("entry", it) })
             }
         }
@@ -186,6 +186,21 @@ class FilesNavigationTest {
         rule.runOnIdle { assertEquals(1, index.value); width.value = 320.dp }
         forward.assertDoesNotExist()
         back.assertDoesNotExist()
+        rule.runOnIdle { ssh.value = true }
+        back.assertIsEnabled()
+        forward.assertDoesNotExist()
+        val up = rule.onNodeWithContentDescription(context.getString(R.string.files_action_up))
+        val refresh = rule.onNodeWithContentDescription(context.getString(R.string.common_refresh))
+        val address = rule.onNodeWithText("/folder")
+        up.assertWidthIsAtLeast(48.dp).performClick()
+        address.assertWidthIsAtLeast(120.dp).performClick()
+        refresh.assertHeightIsAtLeast(48.dp).performClick()
+        rule.runOnIdle {
+            assertEquals(listOf("up", "address", "refresh"), actions)
+            busy.value = true
+            width.value = 560.dp
+        }
+        listOf(back, forward, up, address, refresh).forEach { it.assertIsNotEnabled() }
         rule.onNodeWithText("entry").assertIsDisplayed()
     }
 

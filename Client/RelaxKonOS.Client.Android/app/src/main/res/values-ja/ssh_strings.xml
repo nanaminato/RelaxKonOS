@@ -14,7 +14,6 @@
     <string name="ssh_files_address">リモートの絶対パス</string>
     <string name="ssh_files_adopt_facts">現在の状態を採用</string>
     <string name="ssh_files_adopt_note">ローカルの書き込み制限だけを解除します。前回の成功を証明せず、不完全なファイルも修復しません。フォルダー内の内容は別途確認してください。</string>
-    <string name="ssh_files_back">戻る</string>
     <string name="ssh_files_check_failed">確認できない</string>
     <string name="ssh_files_check_result">%1$s · %2$s</string>
     <string name="ssh_files_check_unknown">対象のパスを取得</string>
@@ -60,7 +59,6 @@
     <string name="ssh_files_property_modified">更新日時</string>
     <string name="ssh_files_property_size">サイズ</string>
     <string name="ssh_files_property_type">種類</string>
-    <string name="ssh_files_refresh">更新</string>
     <string name="ssh_files_rename">名前を変更</string>
     <string name="ssh_files_save">変更を保存</string>
     <string name="ssh_files_search">このフォルダーの名前を絞り込む</string>
@@ -76,7 +74,6 @@
     <string name="ssh_files_transfer_note">アップロード、ダウンロード、コピーはページを離れたりバックグラウンドに移行しても続行します。このページまたは通知からキャンセルできます。SSH ワークスペースの終了、ホストの切り替え、アプリタスクの削除、システムによる停止で中断し、一部のファイルが残る場合があります。プロセス再起動後の再開はできません。1 バッチは 1000 件、32 階層、2 GiB までです。フォルダーと複数ファイルは ZIP で保存し、シンボリックリンクをたどりません。</string>
     <string name="ssh_files_transfer_running">SSH ファイル転送中</string>
     <string name="ssh_files_unknown">書き込みが一部完了した可能性があります。対象のパスとファイルを確認し、現在の状態を明示的に採用してから続けてください。自動再送は行いません。</string>
-    <string name="ssh_files_up">上へ</string>
     <string name="ssh_files_upload">アップロード</string>
     <string name="ssh_files_upload_folder">フォルダーをアップロード</string>
     <string name="ssh_forward_add">転送を作成</string>

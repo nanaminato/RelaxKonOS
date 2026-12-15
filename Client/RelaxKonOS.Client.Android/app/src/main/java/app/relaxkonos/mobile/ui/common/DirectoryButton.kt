@@ -1,6 +1,10 @@
 package app.relaxkonos.mobile.ui.common
 
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.ui.Alignment
+import app.relaxkonos.mobile.ui.theme.Spacing
 import androidx.compose.foundation.layout.size
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -25,18 +29,45 @@ import androidx.compose.ui.input.key.*
 import androidx.compose.ui.text.style.TextOverflow
 
 @Composable
-internal fun DirectoryHistoryButtons(
-    canBack: Boolean,
-    canForward: Boolean,
-    onBack: () -> Unit,
-    onForward: () -> Unit,
+internal fun DirectoryToolbar(
+    path: String,
+    inlineHistory: Boolean,
+    enabled: Boolean,
+    onAddress: () -> Unit,
+    onUp: (() -> Unit)?,
+    onRefresh: (() -> Unit)?,
+    onBack: (() -> Unit)?,
+    onForward: (() -> Unit)?,
+    compactBack: Boolean = false,
+    addressModifier: Modifier = Modifier,
 ) {
-    IconButton(onClick = onBack, modifier = Modifier.size(48.dp), enabled = canBack) {
-        DesktopIcon(DesktopIcons.back, Modifier.alpha(if (canBack) 1f else 0.38f), contentDescription = stringResource(R.string.files_back))
+    Row(
+        Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(if (inlineHistory) Spacing.sm else 0.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (inlineHistory) {
+            DirectoryAction(DesktopIcons.back, R.string.files_back, enabled, onBack)
+            DirectoryAction(DesktopIcons.back, R.string.files_forward, enabled, onForward, Modifier.scale(-1f, 1f))
+        }
+        DirectoryAction(DesktopIcons.parentDirectory, R.string.files_action_up, enabled, onUp)
+        DirectoryButton(path, enabled, addressModifier.weight(1f), onAddress)
+        if (compactBack && !inlineHistory) DirectoryAction(DesktopIcons.back, R.string.files_back, enabled, onBack)
+        DirectoryAction(DesktopIcons.refresh, R.string.common_refresh, enabled, onRefresh)
     }
-    IconButton(onClick = onForward, modifier = Modifier.size(48.dp), enabled = canForward) {
-        DesktopIcon(DesktopIcons.back, Modifier.scale(-1f, 1f).alpha(if (canForward) 1f else 0.38f),
-            contentDescription = stringResource(R.string.files_forward))
+}
+
+@Composable
+private fun DirectoryAction(
+    icon: Int,
+    label: Int,
+    enabled: Boolean,
+    action: (() -> Unit)?,
+    iconModifier: Modifier = Modifier,
+) {
+    val available = enabled && action != null
+    IconButton(onClick = { action?.invoke() }, modifier = Modifier.size(48.dp), enabled = available) {
+        DesktopIcon(icon, iconModifier.alpha(if (available) 1f else 0.38f), contentDescription = stringResource(label))
     }
 }
 
