@@ -307,7 +307,14 @@ internal static class EditorDraftStateChecks
             Check(!position.IsVisible, "Editing the query removes the previous count.");
             Press(Key.Enter, PhysicalKey.Enter);
             var missing = view.FindControl<TextBlock>("NoMatches")!;
-            Check(missing.IsEffectivelyVisible, "A missing term has inline feedback.");
+            var matchActions = new[] { "Previous", "NextMatch", "ReplaceOne" }
+                .Select(name => view.FindControl<Button>(name)!).ToArray();
+            Check(missing.IsEffectivelyVisible && query.IsFocused && query.SelectedText == "invalid" &&
+                matchActions.All(button => !button.IsEnabled), "An unmatched query is ready to overwrite and disables futile actions.");
+            matchCase.IsChecked = true;
+            Check(!missing.IsVisible && matchActions.All(button => button.IsEnabled), "Changing case invalidates a negative result.");
+            matchCase.IsChecked = false;
+            Press(Key.Enter, PhysicalKey.Enter);
             var clear = view.FindControl<Button>("ClearQuery")!;
             Check(clear.IsEffectivelyVisible && clear.Bounds.Width > 0 && clear.Focus(), "Clear is keyboard accessible.");
             Press(Key.Space, PhysicalKey.Space);
@@ -325,10 +332,13 @@ internal static class EditorDraftStateChecks
             Check(editor.SelectedText == "moon" && !model.IsDirty, "Replace first finds the term when the selection differs.");
             Press(Key.Enter, PhysicalKey.Enter);
             Check(model.Text == "Sun star SUN" && model.IsDirty, "Replacement edits just the current match.");
-            Check(!position.IsVisible && view.FindControl<TextBlock>("NoMatches")!.IsEffectivelyVisible,
+            Check(replacement.IsFocused && matchActions.All(button => !button.IsEnabled) &&
+                !position.IsVisible && view.FindControl<TextBlock>("NoMatches")!.IsEffectivelyVisible,
                 "Replacing the last match removes the count and reports no results.");
             Press(Key.Escape, PhysicalKey.Escape);
             Press(Key.Z, PhysicalKey.Z, RawInputModifiers.Control);
+            Check(matchActions.All(button => button.IsEnabled) && !missing.IsVisible,
+                "Undo restores search actions when text changes.");
             Check(model.Text == "Sun moon SUN" && !model.IsDirty, "Undo restores the saved text without a discard prompt.");
             Press(Key.Y, PhysicalKey.Y, RawInputModifiers.Control);
             Check(model.Text == "Sun star SUN" && model.IsDirty, "Redo marks the replacement as unsaved.");

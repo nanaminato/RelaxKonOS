@@ -63,7 +63,7 @@ public partial class NotepadView : UserControl
         InitializeComponent();
         HeaderIcon.Source = Icon.Value;
         AddHandler(KeyDownEvent, HandleSearchKeys, RoutingStrategies.Tunnel);
-        Query.TextChanging += (_, _) => UpdateSearch();
+        Query.TextChanging += (_, _) => ResetMatches();
         MatchCase.IsCheckedChanged += (_, _) => ResetMatches();
         Document.TextChanging += (_, _) => ResetMatches();
         Document.PropertyChanged += (_, change) =>
@@ -80,7 +80,7 @@ public partial class NotepadView : UserControl
         NextMatch.Click += (_, _) => Find(false);
         CloseSearch.Click += (_, _) => HideSearch();
         ReplaceOne.Click += (_, _) => ReplaceCurrent();
-        UpdateSearch();
+        ResetMatches();
         SizeChanged += (_, e) =>
         {
             HeaderMenu.IsVisible = e.NewSize.Width >= 600;
@@ -114,6 +114,8 @@ public partial class NotepadView : UserControl
     {
         _matches = null;
         MatchPosition.IsVisible = NoMatches.IsVisible = false;
+        ClearQuery.IsVisible = !string.IsNullOrEmpty(Query.Text);
+        SetMatchActions(ClearQuery.IsVisible);
     }
 
     private StringComparison SearchComparison =>
@@ -133,11 +135,8 @@ public partial class NotepadView : UserControl
         return matches;
     }
 
-    private void UpdateSearch()
-    {
-        ResetMatches();
-        ClearQuery.IsVisible = Previous.IsEnabled = NextMatch.IsEnabled = ReplaceOne.IsEnabled = !string.IsNullOrEmpty(Query.Text);
-    }
+    private void SetMatchActions(bool enabled) =>
+        Previous.IsEnabled = NextMatch.IsEnabled = ReplaceOne.IsEnabled = enabled;
 
     private void HandleSearchKeys(object? sender, KeyEventArgs e)
     {
@@ -174,6 +173,12 @@ public partial class NotepadView : UserControl
         if (matches.Count == 0)
         {
             if (!FindBar.IsVisible) ShowSearch(false, useSelection: false);
+            else if (Query.IsFocused || Previous.IsFocused || NextMatch.IsFocused || ReplaceOne.IsFocused)
+            {
+                Query.Focus();
+                Query.SelectAll();
+            }
+            SetMatchActions(false);
             return;
         }
         // Both directions use the same non-overlapping occurrences, including at wraparound.
