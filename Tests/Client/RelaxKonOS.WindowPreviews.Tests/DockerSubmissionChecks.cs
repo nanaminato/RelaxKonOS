@@ -64,15 +64,51 @@ internal static class DockerSubmissionChecks
                 DockerStackOperationState.Succeeded, default, null, null, "test", DateTimeOffset.UtcNow,
                 null, DateTimeOffset.UtcNow, false, []));
         };
-        var restartModel = new DockerManagerViewModel(restartClient, vm.Labels);
+        var restartModel = new DockerManagerViewModel(restartClient, vm.Labels) { IsDockerAvailable = true };
+        var project = new DockerStackDto("draft", "running", "/srv/app/compose.yaml", "/srv/app");
+        restartStub.Stacks = [project];
+        restartModel.SelectedStack = project;
+        restartModel.RestartStackCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+        Check(restarts.Count == 0, "A missing confirmation cannot restart a project.");
+        var decision = new TaskCompletionSource<bool>();
+        var reviews = new List<(string Message, string Label)>();
+        restartModel.RequestStackConfirmationAsync = (message, label) => { reviews.Add((message, label)); return decision.Task; };
+        var stop = restartModel.StopStackCommand.ExecuteAsync(null);
+        Check(!stop.IsCompleted && !restartModel.RestartStackCommand.CanExecute(null) &&
+            !restartModel.DeleteStackCommand.CanExecute(null) && !restartModel.StartStackCommand.CanExecute(null) &&
+            reviews.Single().Message.Contains(project.ConfigFiles) && reviews.Single().Message.Contains(project.Name) &&
+            reviews.Single().Label == vm.Labels.Get("docker.action.stop"), "Stop reviews project and source before any write.");
+        restartModel.RestartStackCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+        decision.SetResult(false);
+        stop.GetAwaiter().GetResult();
+        Check(restarts.Count == 0 && reviews.Count == 1 && restartModel.StartStackCommand.CanExecute(null),
+            "Cancellation restores project actions without submitting.");
+        decision = new();
+        var removal = restartModel.DeleteStackCommand.ExecuteAsync(null);
+        restartModel.RefreshCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+        decision.SetResult(true);
+        removal.GetAwaiter().GetResult();
+        Check(restarts.Count == 0 && restartModel.SelectedStack == project && reviews.Last().Label == vm.Labels.Get("common.delete"),
+            "Refreshing the same project invalidates deletion.");
+        decision = new();
+        var review = restartModel.RestartStackCommand.ExecuteAsync(null);
+        restartModel.LoadStackServicesCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+        decision.SetResult(true);
+        review.GetAwaiter().GetResult();
+        Check(restarts.Count == 0 && reviews.Last().Label == vm.Labels.Get("docker.action.restart"),
+            "Refreshing project details invalidates restart.");
         for (var i = 0; i < 2; i++)
         {
             restartModel.IsDockerAvailable = true;
             restartModel.SelectedStack = new("draft", "running", "", "");
             restartModel.RestartStackCommand.ExecuteAsync(null).GetAwaiter().GetResult();
         }
-        Check(restarts.Count == 2 && restarts[0] != restarts[1],
+        Check(restarts.Count == 2 && restarts[0] != restarts[1] && restartStub.StackConfirmations.SequenceEqual([true, true]),
             "Two explicit restarts after confirmed receipts get independent operation keys.");
+        restartModel.StartStackCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+        Check(reviews.Count == 5 && restartStub.StackConfirmations.SequenceEqual([true, true, false]),
+            "Start executes directly without a confirmation.");
+        Console.WriteLine("Compose project review, cancellation, refresh invalidation and independent restarts passed.");
         var actions = new DockerManagerViewModel(client, vm.Labels)
         {
             IsDockerAvailable = true,
@@ -82,6 +118,7 @@ internal static class DockerSubmissionChecks
         var confirmation = new TaskCompletionSource<bool>();
         actions.RequestDeletionConfirmationAsync = _ => confirmation.Task;
         actions.RequestContainerConfirmationAsync = (_, _) => confirmation.Task;
+        actions.RequestStackConfirmationAsync = (_, _) => confirmation.Task;
         var deleting = actions.DeleteContainerCommand.ExecuteAsync(null);
         Check(!deleting.IsCompleted, "Container deletion waits for confirmation.");
         actions.SelectedContainer = new("replacement", "app", "image", "running", "ok");
@@ -353,6 +390,8 @@ public class DockerSubmissionStub : DispatchProxy
     public int DiagnosticReads;
     public int Submissions;
     public int ActionRequests;
+    public IReadOnlyList<DockerStackDto> Stacks = [];
+    public List<bool> StackConfirmations = [];
     public List<(string Id, string Action, bool Confirmed)> ContainerWrites = [];
     public Func<string, DockerStackOperationKind, string, Task<DockerStackOperationDto>>? StackAction;
     public TaskCompletionSource<DockerProxyStatusDto> Proxy = new();
@@ -380,8 +419,12 @@ public class DockerSubmissionStub : DispatchProxy
 
     protected override object? Invoke(MethodInfo? method, object?[]? args)
     {
-        if (method!.Name == "ApplyStackActionAsync" && StackAction != null)
-            return StackAction((string)args![0]!, (DockerStackOperationKind)args[1]!, (string)args[3]!);
+        if (method!.Name == "ListStacksAsync") return Task.FromResult(Stacks);
+        if (method.Name == "ApplyStackActionAsync" && StackAction != null)
+        {
+            StackConfirmations.Add(((DockerStackActionRequest)args![2]!).Confirmed);
+            return StackAction((string)args[0]!, (DockerStackOperationKind)args[1]!, (string)args[3]!);
+        }
         if (method.Name == "ApplyContainerActionAsync")
         {
             ActionRequests++;

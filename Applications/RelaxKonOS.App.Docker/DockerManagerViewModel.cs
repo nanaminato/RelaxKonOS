@@ -270,6 +270,7 @@ public sealed partial class DockerManagerViewModel(IServerDockerResources resour
             TimelineActivation?.OpenLogsTimeline(RelaxKonOS.Protocol.Observability.LogsTimelineSource.DockerStack, stack.Name);
     }
     /// <summary>Assigned by the app shell to confirm destructive operations before they reach Docker.</summary>
+    public Func<string, string, Task<bool>>? RequestStackConfirmationAsync { get; set; }
     public Func<string, string, Task<bool>>? RequestContainerConfirmationAsync { get; set; }
     public Func<string, Task<bool>>? RequestDeletionConfirmationAsync { get; set; }
     /// <summary>Routes a known server-side Compose directory into RemoteExplorer.</summary>
@@ -464,8 +465,16 @@ public sealed partial class DockerManagerViewModel(IServerDockerResources resour
     private bool CanPauseContainer => CanChangeContainer && SelectedContainer!.State == "running";
     private bool CanUnpauseContainer => CanChangeContainer && SelectedContainer!.State == "paused";
     private bool CanDeleteContainer => CanChangeContainer;
-    partial void OnIsDockerAvailableChanged(bool value) => NotifyContainerCommands();
-    partial void OnIsEngineActionRunningChanged(bool value) => NotifyContainerCommands();
+    partial void OnIsDockerAvailableChanged(bool value)
+    {
+        NotifyContainerCommands();
+        NotifyStackCommands();
+    }
+    partial void OnIsEngineActionRunningChanged(bool value)
+    {
+        NotifyContainerCommands();
+        NotifyStackCommands();
+    }
     partial void OnSelectedContainerChanged(DockerContainerDto? value)
     {
         _containerSelectionRevision++;
@@ -746,17 +755,10 @@ public sealed partial class DockerManagerViewModel(IServerDockerResources resour
         }
     }
 
-    [RelayCommand(CanExecute = nameof(HasSelectedStack))] private Task StartStackAsync() => ApplySelectedStackActionAsync("start");
-    [RelayCommand(CanExecute = nameof(HasSelectedStack))] private Task StopStackAsync() => ApplySelectedStackActionAsync("stop");
-    [RelayCommand(CanExecute = nameof(HasSelectedStack))] private Task RestartStackAsync() => ApplySelectedStackActionAsync("restart");
-    [RelayCommand(CanExecute = nameof(CanDeleteStack))]
-    private async Task DeleteStackAsync()
-    {
-        var stack = SelectedStack;
-        if (stack is null || !await ConfirmDeletionAsync(text.Format("docker.stack.delete_confirmation", stack.Name))) return;
-        if (SelectedStack?.Name != stack.Name) return;
-        await ApplySelectedStackActionAsync("delete", confirmed: true);
-    }
+    [RelayCommand(CanExecute = nameof(CanChangeStack))] private Task StartStackAsync() => ApplySelectedStackActionAsync(DockerStackOperationKind.Start);
+    [RelayCommand(CanExecute = nameof(CanChangeStack))] private Task StopStackAsync() => ApplySelectedStackActionAsync(DockerStackOperationKind.Stop);
+    [RelayCommand(CanExecute = nameof(CanChangeStack))] private Task RestartStackAsync() => ApplySelectedStackActionAsync(DockerStackOperationKind.Restart);
+    [RelayCommand(CanExecute = nameof(CanChangeStack))] private Task DeleteStackAsync() => ApplySelectedStackActionAsync(DockerStackOperationKind.Delete);
     [RelayCommand(CanExecute = nameof(HasSelectedStack))]
     private async Task EditStackAsync()
     {
@@ -796,7 +798,8 @@ public sealed partial class DockerManagerViewModel(IServerDockerResources resour
     }
 
     private bool HasSelectedStack => ShowStackDetails && !IsLoading;
-    private bool CanDeleteStack => HasSelectedStack;
+    private bool _reviewingStack;
+    private bool CanChangeStack => HasSelectedStack && IsDockerAvailable && !IsEngineActionRunning && !_reviewingStack;
     partial void OnSelectedStackChanged(DockerStackDto? value)
     {
         OpenSourceFailed = false;
@@ -816,14 +819,34 @@ public sealed partial class DockerManagerViewModel(IServerDockerResources resour
         EditStackCommand.NotifyCanExecuteChanged(); OpenSelectedStackSourceCommand.NotifyCanExecuteChanged();
         DeleteStackCommand.NotifyCanExecuteChanged();
     }
-    private async Task ApplySelectedStackActionAsync(string action, bool confirmed = false)
+    private async Task ApplySelectedStackActionAsync(DockerStackOperationKind kind)
     {
-        var stack = SelectedStack;
-        if (stack is null || !DockerStackActionRoutes.TryParseAction(action, out var kind)) return;
-        if (IsLoading || !await EnsureDockerAvailableAsync()) return;
-        var title = text.Format("docker.operation.stack", OperationText(action), stack.Name);
+        if (!CanChangeStack || SelectedStack is not { } stack) return;
+        var action = DockerStackActionRoutes.Segment(kind);
+        var label = OperationText(action);
+        var confirmed = kind != DockerStackOperationKind.Start;
+        if (confirmed)
+        {
+            if (RequestStackConfirmationAsync is not { } confirm) return;
+            var read = _stackRead;
+            var message = text.Format($"docker.stack.{action}_confirmation", stack.Name);
+            if (!string.IsNullOrWhiteSpace(stack.ConfigFiles))
+                message += $"\n\n{text.Get("docker.table.config_files")} · {stack.ConfigFiles}";
+            _reviewingStack = true;
+            NotifyStackCommands();
+            try
+            {
+                if (!await confirm(message, label)) return;
+            }
+            finally
+            {
+                _reviewingStack = false;
+                NotifyStackCommands();
+            }
+            if (read != _stackRead || !CanChangeStack) return;
+        }
         IsLoading = true;
-        BeginOperation(title);
+        BeginOperation(text.Format("docker.operation.stack", label, stack.Name));
         _ = ApplyStackActionCoreAsync(stack.Name, kind, confirmed);
     }
 
