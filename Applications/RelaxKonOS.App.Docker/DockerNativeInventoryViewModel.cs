@@ -6,10 +6,11 @@ using RelaxKonOS.Protocol.Docker;
 
 namespace RelaxKonOS.App.Docker;
 
-public sealed record DockerInventoryRow(string Name, string Category, string Detail);
+public sealed record DockerInventoryRow(string Name, string Category, string Detail, ComposeSourceTarget? Target = null);
 
 // One instance belongs to one captured SDK connection. Retire it before switching identities.
-public sealed partial class DockerNativeInventoryViewModel(IServerDockerResources resources, DockerText text) : ObservableObject
+public sealed partial class DockerNativeInventoryViewModel(IServerDockerResources resources, DockerText text,
+    IServerFiles? files = null, IExternalAppWindowHandle? owner = null) : ObservableObject
 {
     private CancellationTokenSource? pending;
     private DockerInventorySnapshot? snapshot;
@@ -40,6 +41,8 @@ public sealed partial class DockerNativeInventoryViewModel(IServerDockerResource
         var previous = pending;
         pending = request;
         previous?.Cancel();
+        CloseSource();
+        SelectedProject = null;
         failed = false;
         NotifyStatus();
         try
@@ -72,6 +75,8 @@ public sealed partial class DockerNativeInventoryViewModel(IServerDockerResource
     public void Retire()
     {
         retired = true;
+        CloseSource();
+        SelectedProject = null;
         var request = pending;
         pending = null;
         request?.Cancel();
@@ -107,11 +112,16 @@ public sealed partial class DockerNativeInventoryViewModel(IServerDockerResource
                     text.Get(p.Value.AssociationConflict ? "docker.native.conflict" :
                         p.Value.MissingInputs.Count > 0 ? "docker.native.missing" : "docker.native.read_only"),
                     string.Join("\n", p.Value.Members.Select(m =>
-                        $"{m.Service ?? "—"} · {containers[m.ContainerRef]} · {m.State}")))).ToArray();
+                        $"{m.Service ?? "—"} · {containers[m.ContainerRef]} · {m.State}")),
+                    !p.Value.AssociationConflict && !string.IsNullOrWhiteSpace(p.Revision) &&
+                    data.Resources.Summary.Outcome == ObservationOutcome.Complete &&
+                    data.Projects.Summary.Outcome == ObservationOutcome.Complete
+                        ? new ComposeSourceTarget(p.ResourceKey, p.Revision) : null)).ToArray();
         }
         OnPropertyChanged(nameof(Labels));
         OnPropertyChanged(nameof(Resources));
         OnPropertyChanged(nameof(Projects));
+        NotifyEditor();
         NotifyStatus();
     }
 

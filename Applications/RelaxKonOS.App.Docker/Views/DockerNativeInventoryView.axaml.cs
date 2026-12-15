@@ -5,14 +5,15 @@ namespace RelaxKonOS.App.Docker.Views;
 
 public partial class DockerNativeInventoryView : UserControl
 {
-    public DockerNativeInventoryView(IServerDockerResources resources, ISystemLanguage language) : this()
+    public DockerNativeInventoryView(IServerDockerResources resources, ISystemLanguage language,
+        IServerFiles? files = null, IExternalAppWindowHandle? owner = null) : this()
     {
         void Localize(object? sender, SystemLanguageChangedEventArgs e) =>
             (DataContext as DockerNativeInventoryViewModel)?.RefreshLocalization();
 
         AttachedToVisualTree += async (_, _) =>
         {
-            var model = new DockerNativeInventoryViewModel(resources, DockerLocalization.ForLanguage(language));
+            var model = new DockerNativeInventoryViewModel(resources, DockerLocalization.ForLanguage(language), files, owner);
             DataContext = model;
             language.LanguageChanged += Localize;
             await model.RefreshAsync();
@@ -28,6 +29,10 @@ public partial class DockerNativeInventoryView : UserControl
     public DockerNativeInventoryView()
     {
         InitializeComponent();
+        var expiry = new Avalonia.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+        expiry.Tick += (_, _) => (DataContext as DockerNativeInventoryViewModel)?.ExpireReview(DateTimeOffset.UtcNow);
+        AttachedToVisualTree += (_, _) => expiry.Start();
+        DetachedFromVisualTree += (_, _) => expiry.Stop();
         SizeChanged += (_, e) =>
         {
             var compact = e.NewSize.Width < 660;

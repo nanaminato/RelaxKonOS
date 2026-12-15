@@ -1,5 +1,11 @@
 # 内置应用无状态化实施记录
 
+## P3-01 · 桌面 Compose 选源与影响评审
+
+[桌面试点](../../Applications/RelaxKonOS.App.Docker/DockerNativeInventoryViewModel.Review.cs) 仅在两份清单完整、归属不冲突且有项目修订时开放选源。支持服务器目录、按行排序的 Compose 文件和环境文件、配置档。拒绝将变量赋值当作文件名。选源后以引用请求评审，按服务展示新增、可能替换、保留孤立成员、端口及卷计数。编辑、切项目、退役窗口和到期使旧评审失效。同项目冲突保留草稿，不自动重试。不提供部署按钮。
+
+Windows Debug，WindowPreviews.Tests --docker-inventory-only 通过。无头窗口检查 420 宽度输入区、宽窄切换。模拟 SDK 检查选源晚到、跨项目响应、过期、错误修订、缺变量和退出清理。中英日 20 个评审键及占位符一致。未切换正式导航和包权限，未联机验收文件选择器。
+
 ## P3-01 · 选源与引用评审 HTTP 及 SDK
 
 新增 [选源与评审契约](../../Shared/RelaxKonOS.Protocol/Docker/DockerComposeSourceContracts.cs)。隔离宿主在读取 Engine 前核验 controller 与文件权限，评审只接收目标及选源引用。桌面 SDK 检查 Docker 读取、管理和文件读取授权，拒绝连接或授权修订变化后的结果。正式包未新增授权，未切换路由。
