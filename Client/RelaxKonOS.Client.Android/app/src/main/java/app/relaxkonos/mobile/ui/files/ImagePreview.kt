@@ -4,7 +4,12 @@ import app.relaxkonos.mobile.data.byteFraction
 import app.relaxkonos.mobile.ui.common.WaitingBar
 import app.relaxkonos.mobile.ui.common.ActionLabel
 import app.relaxkonos.mobile.ui.common.ActivityIndicator
+import android.view.KeyEvent as AndroidKey
 import android.graphics.Bitmap
+import androidx.compose.foundation.focusable
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.key.*
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.size
@@ -49,6 +54,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
@@ -442,6 +448,47 @@ fun ImagePreviewViewer(viewModel: FilesViewModel) {
 }
 
 @Composable
+internal fun Modifier.viewerShortcuts(
+    ready: Boolean,
+    transform: () -> ViewerTransform,
+    onTransform: (ViewerTransform) -> Unit,
+    onSwitch: (Int) -> Unit,
+    onClose: () -> Unit,
+): Modifier {
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(focus) { focus.requestFocus() }
+    return onPreviewKeyEvent { event ->
+        if (event.type != KeyEventType.KeyDown || event.isAltPressed ||
+            (event.isCtrlPressed && event.isMetaPressed)) return@onPreviewKeyEvent false
+        val command = event.isCtrlPressed || event.isMetaPressed
+        val first = event.nativeKeyEvent.repeatCount == 0
+        val plain = !command && !event.isShiftPressed
+        when {
+            plain && event.key == Key.Escape -> if (first) onClose()
+            plain && event.key == Key.PageUp -> if (first) onSwitch(-1)
+            plain && event.key == Key.PageDown -> if (first) onSwitch(1)
+            !ready -> return@onPreviewKeyEvent false
+            command && event.key == Key.R -> if (first)
+                onTransform(if (event.isShiftPressed) transform().rotateLeft() else transform().rotate())
+            plain && event.key == Key.F -> onTransform(transform().fit())
+            else -> {
+                val current = transform()
+                val factor = when (event.nativeKeyEvent.keyCode) {
+                    AndroidKey.KEYCODE_PLUS, AndroidKey.KEYCODE_EQUALS, AndroidKey.KEYCODE_NUMPAD_ADD -> 1.25f
+                    AndroidKey.KEYCODE_MINUS, AndroidKey.KEYCODE_NUMPAD_SUBTRACT -> {
+                        if (event.isShiftPressed) return@onPreviewKeyEvent false
+                        0.8f
+                    }
+                    else -> return@onPreviewKeyEvent false
+                }
+                onTransform(current.zoomAt(current.zoom * factor))
+            }
+        }
+        true
+    }.focusRequester(focus).focusable()
+}
+
+@Composable
 internal fun ImageViewerDialog(
     viewModel: FilesViewModel, name: String, preview: ImagePreview, index: Int, count: Int,
 ) {
@@ -449,10 +496,13 @@ internal fun ImageViewerDialog(
     Dialog(onDismissRequest = viewModel::closeViewer,
         properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
-            Column(Modifier.fillMaxSize()) {
+            val ready = preview is ImagePreview.Ready && (preview.image != null || preview.placeholder != null)
+            Column(Modifier.fillMaxSize().viewerShortcuts(
+                ready, { viewModel.viewerTransform }, viewModel::changeViewerTransform,
+                viewModel::switchViewer, viewModel::closeViewer,
+            )) {
                 ViewerCommands(
-                    name, index, count, viewModel.viewerTransform,
-                    preview is ImagePreview.Ready && (preview.image != null || preview.placeholder != null),
+                    name, index, count, viewModel.viewerTransform, ready,
                     viewModel::switchViewer, viewModel::changeViewerTransform, viewModel::closeViewer,
                 )
                 BoxWithConstraints(Modifier.fillMaxWidth().weight(1f).clipToBounds()

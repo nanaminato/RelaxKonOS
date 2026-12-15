@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
@@ -210,6 +211,47 @@ class ImagePreviewRecoveryTest {
         rule.runOnIdle { width = 210.dp }
         right.performScrollTo().assertIsDisplayed().performClick()
         rule.runOnIdle { assertEquals(ViewerTransform(), transform) }
+    }
+
+    @OptIn(ExperimentalTestApi::class)
+    @Test fun keyboardControlsWorkFromTheViewerAndItsButtons() {
+        var transform by mutableStateOf(ViewerTransform())
+        var ready by mutableStateOf(true)
+        val switches = mutableListOf<Int>()
+        var closed = 0
+        rule.setContent {
+            MaterialTheme {
+                Column(Modifier.testTag("viewer").viewerShortcuts(ready, { transform }, { transform = it },
+                    { switches.add(it) }, { closed++ })) {
+                    ViewerCommands("test.png", 1, 3, transform, ready, { switches.add(it) }, { transform = it }, { closed++ })
+                }
+            }
+        }
+        val viewer = rule.onNodeWithTag("viewer")
+        viewer.assertIsFocused().performKeyInput { pressKey(Key.Equals) }
+        rule.runOnIdle { assertEquals(1.25f, transform.zoom, .001f) }
+        viewer.performKeyInput { pressKey(Key.Minus) }
+        rule.runOnIdle { assertEquals(1f, transform.zoom, .001f) }
+        val close = rule.onNodeWithContentDescription(context.getString(R.string.common_close))
+        close.performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.RequestFocus)
+        close.assertIsFocused().performKeyInput { withKeyDown(Key.CtrlLeft) { pressKey(Key.R) } }
+        rule.runOnIdle { assertEquals(1, transform.turns) }
+        close.performKeyInput { pressKey(Key.Equals); pressKey(Key.F) }
+        rule.runOnIdle { assertEquals(ViewerTransform(turns = 1), transform) }
+        close.performKeyInput { withKeyDown(Key.CtrlLeft) { withKeyDown(Key.ShiftLeft) { pressKey(Key.R) } } }
+        rule.runOnIdle { assertEquals(ViewerTransform(), transform); ready = false }
+        close.performKeyInput {
+            withKeyDown(Key.CtrlLeft) { pressKey(Key.R) }
+            pressKey(Key.Equals)
+            pressKey(Key.PageDown)
+            pressKey(Key.PageUp)
+            pressKey(Key.Escape)
+        }
+        rule.runOnIdle {
+            assertEquals(ViewerTransform(), transform)
+            assertEquals(listOf(1, -1), switches)
+            assertEquals(1, closed)
+        }
     }
 
     @Test fun narrowViewerKeepsCommandsVisibleAndRespectsBounds() {

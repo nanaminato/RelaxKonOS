@@ -14,6 +14,10 @@
 
 真实宿主副作用与设备矩阵按照 [验证要求](Verification.md) 执行。Git 不属于 Android 支持范围，其余功能边界见 [移动端功能精简](../design/MobileSimplification.md)。
 
+## 全屏图片键盘操作
+
+ViewerTransformTest 8 项和 emulator-5580 上 ImagePreviewRecoveryTest 10 项通过。Compose 按键测试覆盖初始焦点、工具栏按钮获得焦点后的缩放、适配和双向旋转，以及未就绪时切图、关闭和变换限制。使用模拟器合成输入，未连接实体键盘。
+
 ## 图片查看器双向旋转
 
 向左或向右旋转 90° 后重新适配。五个按钮各保留 48 dp 触控区域，按宽度和字号调整比例位置。ViewerTransformTest 8 项及 emulator-5580 上 ImagePreviewRecoveryTest 9 项通过，包含 280 dp 双倍字号、400 → 260 → 210 dp 连续重排、极窄工具栏滚动和左右旋转。未使用真机。
