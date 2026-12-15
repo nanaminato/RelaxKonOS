@@ -242,13 +242,15 @@ public partial class Windows11ShellView : UserControl
             var wideTray = e.NewSize.Width >= 384 && e.NewSize.Height < 360;
             QuickCommands.Classes.Set("compact", wideTray && e.NewSize.Width < 480);
             QuickCommands.Columns = wideTray ? 2 : 1;
-            QuickPanel.Width = Math.Min(wideTray ? 500 : 340, Math.Max(0, e.NewSize.Width - 24));
+            // Keep the tray edge anchored while the actions switch between one and two columns.
+            var trayExpansion = Math.Clamp((400 - e.NewSize.Height) / 100, 0, 1);
+            QuickPanel.Width = Math.Min(340 + 160 * trayExpansion, Math.Max(0, e.NewSize.Width - 24));
             var shortPanel = e.NewSize.Height < 300;
             QuickTitle.IsVisible = !shortPanel;
             Grid.SetRow(QuickDate, shortPanel ? 0 : 1);
             Grid.SetColumnSpan(QuickDate, shortPanel ? 1 : 2);
             QuickDate.Margin = shortPanel ? default : new Thickness(0, 4, 0, 6);
-            QuickPanel.Padding = new Thickness(shortPanel ? 8 : 16);
+            QuickPanel.Padding = new Thickness(8 + 8 * Math.Clamp((e.NewSize.Height - 260) / 80, 0, 1));
             var compact = e.NewSize.Height < 470;
             var narrow = e.NewSize.Width < 400;
             // When the heading and account row appear, reserve two full rows of results

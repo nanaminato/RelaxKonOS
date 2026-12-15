@@ -1904,6 +1904,22 @@ internal static class Windows11DesktopChecks
             wideFrame.Render(host);
             wideFrame.Save(Path.Combine(previewDirectory, "windows11-quick-wide.png"), new Avalonia.Media.Imaging.PngBitmapEncoderOptions());
         }
+        var traySurface = view.FindControl<Border>("QuickPanel")!;
+        Move(Key.End, PhysicalKey.End);
+        foreach (var h in new[] { 260, 299, 300, 340, 359, 360, 400 })
+        {
+            host.Height = h;
+            Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+            var expectedWidth = h <= 300 ? 500 : 500 - (h - 300) * 1.6;
+            Check(Math.Abs(traySurface.Bounds.Width - expectedWidth) <= 1 &&
+                Math.Abs(traySurface.Padding.Left - Math.Clamp((h - 180) / 10d, 8, 16)) < .01 &&
+                compactActions.Columns == (h < 360 ? 2 : 1),
+                $"Quick settings resizes continuously at {h} DIP ({traySurface.Bounds.Width}).");
+            Check(openSettings.IsFocused && openSettings.TranslatePoint(default, quickScroll) is { } actionPoint &&
+                actionPoint.Y >= -1 && actionPoint.Y + openSettings.Bounds.Height <= quickScroll.Viewport.Height + 1,
+                $"The last quick action stays focused and visible at {h} DIP.");
+        }
+        Move(Key.Home, PhysicalKey.Home);
         host.Width = 400;
         host.Height = tallHeight;
         Dispatcher.UIThread.RunJobs(); host.UpdateLayout();

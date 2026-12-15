@@ -16,7 +16,7 @@ If Task View has no windows to show, press Esc to dismiss the message and return
 
 Hover over the taskbar date to see the full date and host time zone. If the tray shortened a custom date, the tooltip also shows the original format.
 
-Quick settings shows the host clock beside the heading and the full date below it. Below 300 DIP in height, the date shares a row with the clock and wraps as needed. The heading returns when the desktop grows taller. On desktops at least 480 DIP wide and less than 360 DIP tall, quick actions use two columns. Left and Right move across a row, while Up and Down stay in the same column. If a workspace-only action disappears while focused, focus moves to the next available action. The taskbar button exposes the time, full date and available host time zone to screen readers.
+Quick settings shows the host clock beside the heading and the full date below it. Below 300 DIP in height, the date shares a row with the clock and wraps as needed. The heading returns when the desktop grows taller. On desktops at least 384 DIP wide and less than 360 DIP tall, quick actions use two columns. Below 480 DIP wide, the two-column buttons use tighter spacing. As the desktop height grows from 300 to 400 DIP, the panel narrows from 500 to 340 DIP, limited by the available width. Left and Right move across a row, while Up and Down stay in the same column. If a workspace-only action disappears while focused, focus moves to the next available action. The taskbar button exposes the time, full date and available host time zone to screen readers.
 
 On a workspace desktop, open the taskbar clock and choose **Time & language** to change date and time formats. SSH desktops omit this action.
 
