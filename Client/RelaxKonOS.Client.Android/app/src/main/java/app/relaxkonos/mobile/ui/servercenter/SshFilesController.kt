@@ -77,7 +77,7 @@ class SshFilesController(
         mutable.update { if (it.detailIntent == null && it.detailEntry != null) it.copy(detailIntent = SshDetailIntent()) else it }
         if (!state.value.busy) reload(force = false)
     }
-    fun stop() { activeRequest?.takeIf { it.sent && it.targets != null }?.let(::markUnknown); active = false; foreground = false; generation++; job?.cancel(); connection?.let { releaseSession(it) }; connection = null; pendingCleanup.toList().forEach { releaseSession(it) }; mutable.update { it.copy(busy = false, connected = false, transfer = null, deleteTarget = null, deleteEntries = emptyList(), nameIntent = null, detailIntent = null, discardIntent = null, pasteIntent = null, adoptIntent = null, checked = emptyList()) } }
+    fun stop() { activeRequest?.takeIf { it.sent && it.targets != null }?.let(::markUnknown); active = false; foreground = false; generation++; job?.cancel(); connection?.let { releaseSession(it) }; connection = null; pendingCleanup.toList().forEach { releaseSession(it) }; mutable.update { it.copy(busy = false, connected = false, transfer = null, deleteTarget = null, deleteEntries = emptyList(), nameResult = null, nameIntent = null, detailIntent = null, discardIntent = null, pasteIntent = null, adoptIntent = null, checked = emptyList()) } }
     fun cancelTransfer() { val wasForeground = foreground; stop(); active = true; foreground = wasForeground }
     fun detach() { foreground = false; clearDelete(); mutable.update { it.copy(nameIntent = null, detailIntent = null, discardIntent = null, pasteIntent = null, adoptIntent = null, checked = emptyList()) }; if (!transferring) stop() }
     fun close() { try { stop() } finally { scope.cancel() } }
@@ -219,10 +219,14 @@ class SshFilesController(
     private fun currentWorkspace() = active && foreground && workspaceHost() == state.value.hostId && workspaceVersion() == workspaceRevision
     private fun nameReady(expected: SshNameIntent, writing: Boolean = false) = currentWorkspace() &&
         state.value.nameIntent === expected && !state.value.busy && (!writing || !state.value.unknown && !hasUnsavedText() && !cleanupBlocked())
+    fun consumeNameResult(expected: SshFileEntry) {
+        mutable.update { if (it.nameResult === expected) it.copy(nameResult = null) else it }
+    }
+
     fun beginCreateDirectory() {
         if (state.value.newDirectory != null || state.value.renameTarget != null || hasUnsavedText()) return
         if (currentWorkspace() && !state.value.busy && !state.value.unknown) mutable.update {
-            it.copy(newDirectory = "", renameTarget = null, renameName = "", nameIntent = SshNameIntent(), problem = null)
+            it.copy(newDirectory = "", nameResult = null, renameTarget = null, renameName = "", nameIntent = SshNameIntent(), problem = null)
         }
     }
     fun cancelCreateDirectory(expected: SshNameIntent) {
@@ -250,7 +254,12 @@ class SshFilesController(
             check(transport.fileInfo(path) == null) { "destination-exists" }
             dispatch(); transport.createDirectory(path)
             val result = refreshed(transport, snapshot.path)
-            return@execute { old -> result(old).copy(newDirectory = null, nameIntent = null) }
+            return@execute { old ->
+                val fresh = result(old)
+                fresh.copy(newDirectory = null, nameIntent = null, nameResult = fresh.entries.firstOrNull {
+                    it.path == path && it.isDirectory && !it.isSymbolicLink
+                })
+            }
         }
     }
     fun askDelete(entry: SshFileEntry? = null) {
@@ -280,7 +289,7 @@ class SshFilesController(
     fun beginRename(entry: SshFileEntry) {
         if (state.value.newDirectory != null || state.value.renameTarget != null || hasUnsavedText()) return
         if (currentWorkspace() && !state.value.busy && !state.value.unknown) mutable.update {
-            it.copy(renameTarget = entry, renameName = entry.name, newDirectory = null, nameIntent = SshNameIntent(), problem = null)
+            it.copy(renameTarget = entry, nameResult = null, renameName = entry.name, newDirectory = null, nameIntent = SshNameIntent(), problem = null)
         }
     }
     fun cancelRename(expected: SshNameIntent) {
@@ -304,7 +313,12 @@ class SshFilesController(
             check(transport.fileInfo(entry.path) == entry) { "source-changed" }; check(transport.fileInfo(destination) == null) { "destination-exists" }
             dispatch(); transport.rename(entry.path, destination)
             val result = refreshed(transport, snapshot.path)
-            return@execute { old -> result(old).copy(renameTarget = null, renameName = "", nameIntent = null) }
+            return@execute { old ->
+                val fresh = result(old)
+                fresh.copy(renameTarget = null, renameName = "", nameIntent = null, nameResult = fresh.entries.firstOrNull {
+                    it.path == destination && it.isDirectory == entry.isDirectory && it.isSymbolicLink == entry.isSymbolicLink
+                })
+            }
         }
     }
     fun requestUpload(folder: Boolean): SshUploadIntent? {
@@ -463,7 +477,7 @@ class SshFilesController(
         val epoch = ++generation; val workspaceEpoch = workspaceRevision; val request = Request(snapshot.hostId, writeTargets, addressRead); activeRequest = request; if (writeTargets != null) writeRequests += request; var completed = false
         fun verify() { if (!active || epoch != generation || workspaceVersion() != workspaceEpoch || state.value.hostId != snapshot.hostId || workspaceHost() != snapshot.hostId) throw CancellationException("SFTP workspace changed") }
         val backgroundListing = listingRead && !addressRead && snapshot.showingCachedFiles
-        mutable.update { it.copy(busy = !backgroundListing, problem = null, checked = emptyList(), pasteIntent = null, adoptIntent = null, transfer = transfer, uploading = uploading) }
+        mutable.update { it.copy(busy = !backgroundListing, problem = null, nameResult = null, checked = emptyList(), pasteIntent = null, adoptIntent = null, transfer = transfer, uploading = uploading) }
         job = scope.launch {
             var session: ServerCenterHostSession? = null
             try {

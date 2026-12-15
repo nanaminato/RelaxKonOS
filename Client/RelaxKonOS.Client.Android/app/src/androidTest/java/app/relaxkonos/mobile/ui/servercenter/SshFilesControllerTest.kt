@@ -7,6 +7,7 @@ import androidx.compose.ui.input.InputModeManager
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.runtime.mutableStateOf
 import app.relaxkonos.mobile.ui.common.FileSearchField
+import app.relaxkonos.mobile.ui.common.rememberFileListState
 import app.relaxkonos.mobile.ui.common.FileSearchFocus
 import app.relaxkonos.mobile.ui.common.FileBrowserLayout
 import androidx.compose.foundation.layout.Column
@@ -238,6 +239,43 @@ class SshFilesControllerTest {
         } finally { failClose = false; next.close(); dispatcher.drain() }
     }
 
+    @Test fun filteredRenameShowsNameThenRevealsFreshResultOnce() {
+        val original = SshFileEntry("/alpha", "alpha", false, false, 1)
+        files[original.path] = original
+        repeat(100) { files["/file$it"] = SshFileEntry("/file$it", "file$it", false, false, 1) }
+        model.resume("isolated-host"); dispatcher.drain()
+        model.search("alpha")
+        model.beginRename(original)
+        val intent = requireNotNull(model.state.value.nameIntent)
+        model.setRename("zulu", intent)
+        model.rename(intent); dispatcher.drain()
+        val fresh = requireNotNull(model.state.value.nameResult)
+        assertEquals("/zulu", fresh.path)
+        model.consumeNameResult(fresh.copy())
+        assertSame(fresh, model.state.value.nameResult)
+        rule.setContent {
+            val state by model.state.collectAsState()
+            val visible = state.visibleEntries
+            val list = rememberFileListState(state.path, state.search.orEmpty(), state.hostId)
+            MaterialTheme {
+                Column {
+                    SshNameFeedback(state.nameResult, visible, list, model::consumeNameResult)
+                    LazyColumn(Modifier.height(140.dp), state = list) {
+                        items(visible.size) { index -> Text(visible[index].name, Modifier.height(48.dp)) }
+                    }
+                }
+            }
+        }
+        rule.onNodeWithText(rule.activity.getString(R.string.files_result_hidden, "zulu")).assertIsDisplayed()
+        rule.runOnIdle { assertEquals("alpha", model.state.value.search); model.search(null) }
+        rule.onNodeWithText("zulu").assertIsDisplayed()
+        rule.runOnIdle {
+            assertNull(model.state.value.nameResult)
+            assertNull(model.state.value.selected)
+            assertEquals(1, writes)
+        }
+    }
+
     @Test fun createFailureKeepsDraftAndExplicitRetryWritesOnce() {
         model.resume("isolated-host"); dispatcher.drain(); model.beginCreateDirectory()
         val intent = requireNotNull(model.state.value.nameIntent)
@@ -247,6 +285,9 @@ class SshFilesControllerTest {
         assertEquals("connection-failed", model.state.value.problem); assertFalse(model.state.value.unknown); assertCleared()
         connectFailure = null; model.createDirectory(intent); model.createDirectory(intent); dispatcher.drain()
         assertEquals(1, writes); assertNull(model.state.value.newDirectory); assertNull(model.state.value.nameIntent); assertCleared()
+        assertEquals("/draft", model.state.value.nameResult?.path)
+        model.stop()
+        assertNull(model.state.value.nameResult)
     }
     @Test fun unchangedPaddedRemoteNameDoesNotReconnectOrWrite() {
         val original = SshFileEntry("/ notes.txt ", " notes.txt ", false, false, 1)

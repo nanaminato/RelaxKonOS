@@ -29,6 +29,10 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.input.ImeAction
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import app.relaxkonos.mobile.ui.common.ActionFeedback
+import app.relaxkonos.mobile.ui.common.StatusTone
+import app.relaxkonos.mobile.ui.common.UiMessage
 import androidx.compose.foundation.lazy.items
 import app.relaxkonos.mobile.ui.common.rememberFileListState
 import app.relaxkonos.mobile.ui.common.rememberFolderReturn
@@ -125,6 +129,7 @@ data class SshFilesUiState(
     val uploading: Boolean = false,
     val problem: String? = null,
     val feedbackVersion: Long = 0,
+    val nameResult: SshFileEntry? = null,
     val selected: SshFileEntry? = null,
     val detailEntry: SshFileEntry? = null,
     val preview: SshPreview = SshPreview.None,
@@ -283,6 +288,8 @@ private fun SshFilesContent(hostId: String, modifier: Modifier) {
             TextButton(onClick = model::requestAdopt, enabled = !state.busy && !state.writesSettling && state.checked.isNotEmpty() && state.checked.all { it.exists != null }) { Text(stringResource(R.string.ssh_files_adopt_facts)) }
         }
         SshFilesFeedback(state)
+        if (state.connected && !state.busy && !state.unknown && state.problem == null && state.detailEntry == null)
+            SshNameFeedback(state.nameResult, visibleEntries, fileListState, model::consumeNameResult)
         if (!state.connected) {
             if (!state.busy) OutlinedButton(model::reload, modifier = Modifier.fillMaxWidth()) { ActionLabel(R.string.common_retry) }
         } else {
@@ -601,6 +608,29 @@ internal fun SshEmptyFileList(state: SshFilesUiState, onClear: (Boolean) -> Unit
     if (!state.connected || state.busy || state.showingCachedFiles || state.problem != null || state.unknown) return
     if (state.entries.isEmpty()) EmptyState(stringResource(R.string.files_empty))
     else if (!state.search.isNullOrBlank()) NoFileMatches(onClear)
+}
+
+@Composable
+internal fun SshNameFeedback(
+    result: SshFileEntry?,
+    visible: List<SshFileEntry>,
+    list: LazyListState,
+    consume: (SshFileEntry) -> Unit,
+) {
+    if (result == null) return
+    val index = visible.indexOf(result)
+    if (index < 0) {
+        ActionFeedback(
+            message = UiMessage(R.string.files_result_hidden, listOf(result.name), tone = StatusTone.Success),
+            onRetry = null,
+            onDismiss = { consume(result) },
+        )
+    } else {
+        LaunchedEffect(result, list, index) {
+            list.scrollToItem(index)
+            consume(result)
+        }
+    }
 }
 
 @Composable
