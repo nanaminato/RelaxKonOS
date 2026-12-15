@@ -6,6 +6,10 @@ import android.view.InputDevice
 import android.view.MotionEvent
 
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
@@ -216,12 +220,43 @@ class FileMutationDialogTest {
             rule.onNodeWithText(last).assertDoesNotExist()
             list.performScrollToIndex(entries.size + 3)
             rule.onNodeWithText(last).assertIsDisplayed()
+            val field = rule.onNode(hasSetTextAction()).assertIsDisplayed().assertTextContains("/dest")
+            assertTrue(field.getUnclippedBoundsInRoot().bottom <= rule.onNodeWithText(last).getUnclippedBoundsInRoot().top)
+            field.performTextReplacement("/revised")
+            Espresso.closeSoftKeyboard()
             list.performScrollToIndex(0)
-            rule.onNode(hasSetTextAction()).assertTextContains("/dest")
+            field.assertTextContains("/revised")
             rule.onNodeWithText(text(R.string.common_cancel)).performClick()
             rule.runOnIdle { assertNull(approvals.current) }
             visible.removeAt(visible.lastIndex)
         }
+    }
+
+    @Test fun shortTransferReviewScrollsTheFieldAwayAndRestoresEdits() {
+        val entries = List(50) { RemoteEntry("/source/$it", "$it", false, 0, null, null) }
+        val target = FileBatchTarget(entries, FileBatchAction.Copy)
+        val directory = mutableStateOf("/dest")
+        rule.setContent {
+            val density = androidx.compose.ui.platform.LocalDensity.current
+            androidx.compose.runtime.CompositionLocalProvider(
+                androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(density.density, 1.6f)
+            ) {
+                MaterialTheme {
+                    Box(Modifier.size(280.dp, 180.dp)) {
+                        FileTransferReview(target, directory.value, null, { directory.value = it }, {})
+                    }
+                }
+            }
+        }
+        val field = rule.onNode(hasSetTextAction())
+        field.performTextReplacement("/revised")
+        Espresso.closeSoftKeyboard()
+        val list = rule.onNode(hasScrollToIndexAction())
+        list.performScrollToIndex(entries.size + 3)
+        rule.onNodeWithText(entries.last().path).assertIsDisplayed()
+        field.assertIsNotDisplayed()
+        list.performScrollToIndex(0)
+        field.assertIsDisplayed().assertTextContains("/revised")
     }
 
     @Test fun pasteExplainsInvalidDestinationsBeforeSubmittingTheCorrectedDirectory() {

@@ -6,6 +6,7 @@ import app.relaxkonos.mobile.ui.common.FileSearchFocus
 import app.relaxkonos.mobile.ui.common.FileSearchField
 import app.relaxkonos.mobile.ui.common.ActionLabel
 import app.relaxkonos.mobile.ui.common.CheckboxOption
+import androidx.compose.foundation.background
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.selection.toggleable
@@ -181,6 +182,35 @@ internal fun FileDestinationField(value: String, label: Int, problem: Destinatio
 }
 
 @Composable
+internal fun FileTransferReview(
+    target: FileBatchTarget, directory: String, problem: DestinationProblem?,
+    onDirectory: (String) -> Unit, onBrowse: () -> Unit,
+) {
+    BoxWithConstraints {
+        val pinDestination = maxHeight >= 220.dp * androidx.compose.ui.platform.LocalDensity.current.fontScale
+        val destination: @Composable () -> Unit = {
+            Box(Modifier.background(AlertDialogDefaults.containerColor).padding(bottom = Spacing.xs)) {
+                FileDestinationField(directory, R.string.files_destination_directory, problem, onDirectory)
+            }
+        }
+        LazyColumn(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+            if (pinDestination) stickyHeader(key = "destination") { destination() }
+            else item(key = "destination") { destination() }
+            item { OutlinedButton(onClick = onBrowse) { Text(stringResource(R.string.remote_path_browse)) } }
+            item { Text(stringResource(R.string.files_no_overwrite)) }
+            item {
+                Text(if (target.filteredPaths.isEmpty()) stringResource(R.string.files_batch_confirmation, target.entries.size)
+                    else stringResource(R.string.files_filtered_sources, target.entries.size, target.filteredPaths.size))
+            }
+            items(target.entries) { entry ->
+                Text(if (entry.path in target.filteredPaths)
+                    stringResource(R.string.files_filtered_source) + "\n" + entry.path else entry.path)
+            }
+        }
+    }
+}
+
+@Composable
 internal fun FileBatchConfirmation(
     target: FileBatchTarget, initialDirectory: String, canConfirm: Boolean,
     onDismiss: () -> Unit, onConfirm: (String) -> Unit,
@@ -210,19 +240,7 @@ internal fun FileBatchConfirmation(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(action)) },
         text = {
-            LazyColumn(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-                item { FileDestinationField(directory, R.string.files_destination_directory, problem) { directory = it } }
-                item { OutlinedButton(onClick = { browse = true }) { Text(stringResource(R.string.remote_path_browse)) } }
-                item { Text(stringResource(R.string.files_no_overwrite)) }
-                item {
-                    Text(if (target.filteredPaths.isEmpty()) stringResource(R.string.files_batch_confirmation, target.entries.size)
-                        else stringResource(R.string.files_filtered_sources, target.entries.size, target.filteredPaths.size))
-                }
-                items(target.entries) { entry ->
-                    Text(if (entry.path in target.filteredPaths)
-                        stringResource(R.string.files_filtered_source) + "\n" + entry.path else entry.path)
-                }
-            }
+            FileTransferReview(target, directory, problem, { directory = it }, { browse = true })
         },
         confirmButton = {
             Button(onClick = { onConfirm(directory) }, enabled = canConfirm && problem == null) {
