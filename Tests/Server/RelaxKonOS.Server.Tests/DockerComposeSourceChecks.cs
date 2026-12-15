@@ -123,6 +123,7 @@ internal static class DockerComposeSourceChecks
         var intent = new ComposeDeployIntent(target, selected.SourceRef, result.ReviewId!);
         Task<VerifiedComposeCandidate> Recheck(ComposeDeployIntent request) =>
             sources.RevalidateAsync(grant, request, (_, _) => Task.FromResult(allowed), renderer, default);
+        await ReviewedComposeDeploymentChecks.RunAsync(grant, sources, intent, renderer, clock);
         var candidate = await Recheck(intent);
         TestAssert.Assert(candidate.ExpiresAt == result.ExpiresAt && candidate.Source.Revision == selected.SourceRevision &&
             candidate.Project == "team" && JsonSerializer.Serialize(candidate) == "{}", "Execution evidence leaked or renewed");

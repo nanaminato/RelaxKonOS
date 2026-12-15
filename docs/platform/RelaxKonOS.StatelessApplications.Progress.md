@@ -1,5 +1,11 @@
 # 内置应用无状态化实施记录
 
+## P3-01 · 部署预留、回执与中断核对
+
+HostGlobal 迁移 26 新增 docker_compose_operations，仅存原生部署操作证据，不参与资源发现。与按名称管理的 stack-operations.json 分离，不读取旧台账作授权。作用域摘要、唯一操作号和请求摘要防止同号换意图或换号复用评审。未决操作按 Engine 排他，受保护记录保存状态序列和预期服务影响。预留后再次复核，进入派发后不因断连重发。核对不派发写入，同进程仍在派发时不能抢先认定完成。
+
+Windows Debug，--host-storage-only、--docker-observation-only、--docker-resources-only、--docker-compose-code-only、--observations-only、--docker-isolated-render-only 通过。独立 SQLite 和密钥目录验证重复迁移、缺库、并发重试、同号异意图、丢回执、重开台账、拒绝越权与代次损坏。派发和独立回读仍为测试替身。未验证真实进程崩溃、原生完成凭据和旧写通道互斥，不接入生产路由。
+
 ## P3-01 · 部署前复核原评审
 
 [复核原型](../../RelaxKonOS.Server/Docker/DockerComposePreview.cs) 解封原主体与目标的评审，核对选源引用、权限、原截止时间、成员及完整资源修订。重新渲染后比较工具摘要、规范化配置和影响，复读文件与清单。仅返回服务端持有的固定输入。尚未缩小依赖范围，无关 Engine 资源漂移也会使评审失效。

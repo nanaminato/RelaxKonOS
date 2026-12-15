@@ -429,6 +429,22 @@ internal static class HostGlobalMigrationRunner
                 INSERT INTO relaxkonos_host_schema_migrations(version, applied_at) VALUES (25, CURRENT_TIMESTAMP);
                 """, cancellationToken);
         }
+        if (!await IsAppliedAsync(connection, transaction, 26, cancellationToken))
+        {
+            await ExecuteAsync(connection, transaction, """
+                CREATE TABLE docker_compose_operations (
+                    operation_id TEXT PRIMARY KEY NOT NULL,
+                    owner_hash TEXT NOT NULL,
+                    engine_hash TEXT NOT NULL,
+                    request_hash TEXT NOT NULL UNIQUE,
+                    pending INTEGER NOT NULL CHECK(pending IN (0,1)),
+                    generation INTEGER NOT NULL CHECK(generation >= 0),
+                    protected_record BLOB NOT NULL
+                );
+                CREATE UNIQUE INDEX ix_docker_compose_pending ON docker_compose_operations(engine_hash) WHERE pending=1;
+                INSERT INTO relaxkonos_host_schema_migrations(version, applied_at) VALUES (26, CURRENT_TIMESTAMP);
+                """, cancellationToken);
+        }
         transaction.Commit();
     }
 
