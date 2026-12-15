@@ -20,11 +20,13 @@ public sealed partial class ProcessTreeItemViewModel(ProcessInfoDto process) : O
     [ObservableProperty] private int _groupProcessCount = 1;
     public string DisplayName => GroupProcessCount > 1 ? $"{Process.Name} ({GroupProcessCount})" : Process.Name;
     internal bool IsFilterMatch { get; set; }
+    [ObservableProperty] private bool _highlightMatch;
     private string _filter = string.Empty;
     private bool _expandedBeforeFilter;
 
     internal void ApplyFilter(string filter, int visibleChildren)
     {
+        HighlightMatch = filter.Length != 0 && IsFilterMatch;
         HasChildren = visibleChildren > 0;
         GroupProcessCount = visibleChildren + 1;
         if (string.Equals(_filter, filter, StringComparison.OrdinalIgnoreCase)) return;

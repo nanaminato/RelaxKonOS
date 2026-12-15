@@ -8,6 +8,7 @@ using CommunityToolkit.Mvvm.Input;
 using RelaxKonOS.Protocol.SystemMonitor;
 using RelaxKonOS.AppSDK;
 using RelaxKonOS.Core.Applications;
+using RelaxKonOS.Core.Input;
 
 namespace RelaxKonOS.App.TaskManager.ViewModels;
 
@@ -285,7 +286,7 @@ public sealed partial class TaskManagerViewModel : ObservableObject, IAsyncDispo
         }
     }
 
-    partial void OnProcessFilterChanged(string value) => RebuildFilteredProcesses(SelectedProcess);
+    partial void OnProcessFilterChanged(string value) => RebuildFilteredProcesses(SelectedProcess, filterChanged: true);
 
     private void RejectMetrics()
     {
@@ -657,11 +658,14 @@ public sealed partial class TaskManagerViewModel : ObservableObject, IAsyncDispo
 
     private static bool Matches(ProcessInfoDto process, string[] terms)
     {
+        if (terms.Length == 0) return true;
+        var name = SearchText.FoldWidth(process.Name);
+        var user = SearchText.FoldWidth(process.UserName ?? string.Empty);
         string? pid = null;
         foreach (var term in terms)
         {
-            if (process.Name.Contains(term, StringComparison.OrdinalIgnoreCase) ||
-                process.UserName?.Contains(term, StringComparison.OrdinalIgnoreCase) == true ||
+            if (name.Contains(term, StringComparison.OrdinalIgnoreCase) ||
+                user.Contains(term, StringComparison.OrdinalIgnoreCase) ||
                 (pid ??= process.Id.ToString()).Contains(term, StringComparison.Ordinal)) continue;
             return false;
         }
@@ -683,7 +687,7 @@ public sealed partial class TaskManagerViewModel : ObservableObject, IAsyncDispo
         return null;
     }
 
-    private void RebuildFilteredProcesses(ProcessTreeItemViewModel? selected)
+    private void RebuildFilteredProcesses(ProcessTreeItemViewModel? selected, bool filterChanged = false)
     {
         if (_rebuildingProcessRows) return;
         _rebuildingProcessRows = true;
@@ -745,7 +749,7 @@ public sealed partial class TaskManagerViewModel : ObservableObject, IAsyncDispo
                 children[id].Add(row);
                 parentIds[row.Process.Id] = id;
             }
-            var terms = ProcessFilter.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+            var terms = SearchText.FoldWidth(ProcessFilter).Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
             var filter = string.Join(' ', terms);
             foreach (var row in rows)
                 row.IsFilterMatch = Matches(row.Process, terms);
@@ -795,8 +799,10 @@ public sealed partial class TaskManagerViewModel : ObservableObject, IAsyncDispo
                 if (!reachable.Contains(row.Process.Id)) { MarkSubtree(row); AddVisible(row, 0); }
             UpdateVisibleRows(visible);
             HasMultipleProcessMatches = filter.Length > 0 && visible.Where(row => row.IsFilterMatch).Skip(1).Any();
+            // Ancestors provide tree context. Do not carry a previous action target into a new search.
             SelectedProcess = selectedKey is { } identity
-                ? FilteredProcesses.FirstOrDefault(row => row.Process.Id == identity.Id && row.Process.StartTime == identity.StartTime)
+                ? FilteredProcesses.FirstOrDefault(row => row.Process.Id == identity.Id && row.Process.StartTime == identity.StartTime
+                    && (!filterChanged || row.IsFilterMatch))
                 : null;
         }
         finally { _rebuildingProcessRows = false; }

@@ -10,6 +10,9 @@
              Background="{DynamicResource SurfaceBrush}" Classes="builtin-app">
 
     <UserControl.Styles>
+        <Style Selector="TextBlock.process-match">
+            <Setter Property="FontWeight" Value="SemiBold" />
+        </Style>
         <Style Selector="Button.task-selected">
             <Setter Property="Background" Value="{DynamicResource SurfaceRaisedBrush}" />
         </Style>
@@ -235,7 +238,7 @@
                                             <Border Grid.Column="1" IsVisible="{Binding !HasIconImage}" Width="20" Height="20" VerticalAlignment="Center" Background="Transparent">
                                                 <Path Width="16" Height="14" Stretch="Uniform" Stroke="{DynamicResource TextSecondaryBrush}" StrokeThickness="1" Data="M1,1 H17 V15 H1 Z M1,5 H17 M4,3 H5 M7,3 H8 M4,8 H8 M4,11 H11" />
                                             </Border>
-                                            <TextBlock Grid.Column="2" Text="{Binding DisplayName}" ToolTip.Tip="{Binding Process.Name}" HorizontalAlignment="Stretch" TextAlignment="Left" Margin="0,0,12,0" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                                            <TextBlock Grid.Column="2" Classes.process-match="{Binding HighlightMatch}" Text="{Binding DisplayName}" ToolTip.Tip="{Binding Process.Name}" HorizontalAlignment="Stretch" TextAlignment="Left" Margin="0,0,12,0" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
                                         </Grid>
                                     </DataTemplate>
                                 </DataGridTemplateColumn.CellTemplate>

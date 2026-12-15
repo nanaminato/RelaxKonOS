@@ -20,7 +20,7 @@ public sealed class TaskManagerPackageApp : IExternalRemoteApplication
     public ApplicationManifest Manifest { get; } = new(
         Id: new AppId("relaxkonos.taskmanager"),
         DisplayName: "Task Manager",
-        Version: "1.0.3",
+        Version: "1.0.4",
         IconGlyph: "📊",
         Description: "View CPU, memory, disk, network and GPU usage and the process list; end tasks here",
         RequestedPermissions: [AppPermissions.ServerMetricsRead, AppPermissions.ServerProcessesManage],

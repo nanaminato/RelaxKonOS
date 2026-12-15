@@ -141,8 +141,20 @@ internal static class TaskManagerSortingChecks
         Check(Grid.GetRow(options) == 0, "Process controls return to one row.");
         processes.Add(processes[0] with { Id = 404, ParentProcessId = 20 });
         processes.Add(processes[0] with { Id = 405, ParentProcessId = 20 });
+        vm.SelectedProcess = vm.FilteredProcesses.Single(row => row.Process.Id == 20);
+        vm.ProcessFilter = "４０４　ＡＬＩＣＥ";
+        Pump();
+        Check(vm.SelectedProcess is null && grid.SelectedItem is null && vm.ProcessFilter == "４０４　ＡＬＩＣＥ" &&
+            vm.ProcessCountText == "1 / 5", "Full-width PID and user search drops the previous contextual selection.");
+        var direct = vm.FilteredProcesses.Single(row => row.Process.Id == 404);
+        Check(direct.HighlightMatch && !vm.FilteredProcesses.First().HighlightMatch &&
+            grid.GetVisualDescendants().OfType<TextBlock>().Any(label => label.DataContext == direct &&
+                label.Classes.Contains("process-match") && label.FontWeight == Avalonia.Media.FontWeight.SemiBold),
+            "Only matching process names receive visual emphasis.");
+        vm.SelectedProcess = direct;
         vm.ProcessFilter = "404";
         Pump();
+        Check(vm.SelectedProcess == direct, "Refining the query retains a matching process instance.");
         var parent = vm.FilteredProcesses.First();
         Check(parent.Process.Id == 20 && parent.IsExpanded && parent.GroupProcessCount == 2
             && vm.FilteredProcesses.Last().Process.Id == 404, "PID search reveals only the matching child and its parent.");
