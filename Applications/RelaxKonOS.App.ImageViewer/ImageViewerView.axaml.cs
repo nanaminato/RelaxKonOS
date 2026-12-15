@@ -166,6 +166,11 @@ public partial class ImageViewerView : UserControl
             incoming.IsVisible = true;
             if (outgoing.IsFocused) incoming.Focus(NavigationMethod.Directional);
             outgoing.IsVisible = false;
+            var showRight = e.NewSize.Width >= 480;
+            if ((!wide && RotateLeftButton.IsFocused) || (!showRight && RotateRightButton.IsFocused))
+                ViewerMore.Focus(NavigationMethod.Directional);
+            RotateLeftButton.IsVisible = wide;
+            RotateRightButton.IsVisible = showRight;
             ShortcutHint.IsVisible = e.NewSize.Width >= 640;
         };
         EnableImagePan();

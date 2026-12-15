@@ -116,12 +116,12 @@ internal static class ImageViewerWorkspaceChecks
             KeyPress(officialWindow, Key.R, KeyModifiers.Control | KeyModifiers.Shift);
             Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
             Check(model.Rotation == 0 && oriented.Bounds.Width > oriented.Bounds.Height, "Counterclockwise rotation restores landscape layout.");
-            void ClickZoom(Button button)
+            void ClickTool(Button button, string? expectedName = null)
             {
                 Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
                 Check(button.IsEffectivelyVisible && button.IsEffectivelyEnabled &&
-                    Avalonia.Automation.AutomationProperties.GetName(button) == model.ToggleZoomText,
-                    "The percentage announces the current scale and next operation.");
+                    Avalonia.Automation.AutomationProperties.GetName(button) == (expectedName ?? model.ToggleZoomText),
+                    $"{button.Name} is enabled and announces {expectedName ?? model.ToggleZoomText}.");
                 var point = button.TranslatePoint(new Point(button.Bounds.Width / 2, button.Bounds.Height / 2), host)!.Value;
                 host.MouseDown(point, MouseButton.Left);
                 host.MouseUp(point, MouseButton.Left);
@@ -129,9 +129,19 @@ internal static class ImageViewerWorkspaceChecks
             }
             var wideZoom = ((StackPanel)officialWindow.View.HeaderTrailing!).GetVisualDescendants()
                 .OfType<Button>().Single(button => button.Name == "ZoomLabel");
-            ClickZoom(wideZoom);
+            var rotateLeft = officialView.FindControl<Button>("RotateLeftButton")!;
+            var rotateRight = officialView.FindControl<Button>("RotateRightButton")!;
+            Check(rotateLeft.IsEffectivelyVisible && rotateRight.IsEffectivelyVisible &&
+                Avalonia.Automation.AutomationProperties.GetName(rotateLeft) == model.RotateLeftText &&
+                Avalonia.Automation.AutomationProperties.GetName(rotateRight) == model.RotateRightText,
+                "Wide image headers expose both localized rotation actions.");
+            ClickTool(rotateRight, model.RotateRightText);
+            Check(model.Rotation == 90, "A single header click rotates clockwise.");
+            ClickTool(rotateLeft, model.RotateLeftText);
+            Check(model.Rotation == 0, "The left header action restores orientation.");
+            ClickTool(wideZoom);
             Check(model.ZoomPercent == 100, "The title bar percentage locks actual size.");
-            ClickZoom(wideZoom);
+            ClickTool(wideZoom);
             Check(model.ZoomPercent > 100, "The title bar percentage restores fit.");
             Check(wideZoom.Focus(NavigationMethod.Tab), "Keyboard focus reaches the title bar zoom.");
             officialView.Width = 360;
@@ -150,6 +160,23 @@ internal static class ImageViewerWorkspaceChecks
             officialView.Width = 650;
             host.UpdateLayout(); Dispatcher.UIThread.RunJobs();
             Check(wideZoom.IsFocused, "Widening the viewer returns focus to the title bar zoom.");
+            rotateLeft.Focus(NavigationMethod.Tab);
+            officialView.Width = 500;
+            host.UpdateLayout(); Dispatcher.UIThread.RunJobs();
+            Check(!rotateLeft.IsVisible && rotateRight.IsEffectivelyVisible && more.IsFocused,
+                "Medium width keeps clockwise rotation and moves focus to More.");
+            rotateRight.Focus(NavigationMethod.Tab);
+            officialView.Width = 360;
+            host.UpdateLayout(); Dispatcher.UIThread.RunJobs();
+            Check(!rotateRight.IsVisible && more.IsFocused, "Narrowing from clockwise rotation focuses More.");
+            flyout.ShowAt(more);
+            Dispatcher.UIThread.RunJobs();
+            Check(flyout.Items.OfType<MenuItem>().Any(item => item.Command == model.RotateRightCommand) &&
+                flyout.Items.OfType<MenuItem>().Any(item => item.Command == model.RotateLeftCommand),
+                "Narrow headers retain both rotation commands in the focused menu.");
+            flyout.Hide();
+            officialView.Width = 650;
+            host.UpdateLayout(); Dispatcher.UIThread.RunJobs();
             officialWindow.View.Focus();
             officialView.Width = 360;
             host.UpdateLayout(); Dispatcher.UIThread.RunJobs();
@@ -183,7 +210,7 @@ internal static class ImageViewerWorkspaceChecks
             Check(model.ZoomPercent == 100 && model.ToggleZoomText.Contains(model.FitText),
                 "Double-click locks actual size even at an exact fit.");
             CheckZoomSelection(false, 100);
-            ClickZoom(compact);
+            ClickTool(compact);
             Check(model.ZoomPercent == 200 && model.ToggleZoomText.Contains(model.ResetZoomText),
                 "The compact percentage resumes automatic fit.");
             CheckZoomSelection(true, null);
@@ -454,6 +481,9 @@ internal static class ImageViewerWorkspaceChecks
             var pilotModel = (ImageViewerViewModel)pilotView.DataContext!;
             CheckFit(pilotModel);
             host.UpdateLayout();
+            var pilotRight = pilotView.FindControl<Button>("RotateRightButton")!;
+            Check(pilotRight.IsEffectivelyVisible && Equals(ToolTip.GetTip(pilotRight), "右に回転") &&
+                pilotRight.Command == pilotModel.RotateRightCommand, "The pilot exposes the localized rotation shortcut.");
             KeyPress(pilotWindow, Key.D0, KeyModifiers.Control);
             host.UpdateLayout();
             cursor = pilotView.FindControl<ScrollViewer>("ImageViewport")!.TranslatePoint(new Point(90, 90), host)!.Value;
