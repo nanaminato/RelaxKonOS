@@ -18,6 +18,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.semantics.Role
@@ -81,16 +87,28 @@ fun ListRow(
     onSubtitleLayout: ((androidx.compose.ui.text.TextLayoutResult) -> Unit)? = null,
 ) {
     val shape = RoundedCornerShape(Radius.md)
+    val colors = MaterialTheme.colorScheme
+    // Resolve against the theme surface so nested cards do not change label contrast.
+    val selection = colors.primaryContainer.copy(alpha = 0.30f).compositeOver(colors.surface)
     Row(
         modifier = modifier
             .fillMaxWidth()
             .background(
-                color = if (selected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f) else Color.Transparent,
+                color = if (selected) selection else Color.Transparent,
                 shape = shape,
             )
             .let {
                 if (onClick != null) it.clip(shape).selectable(selected = selected, role = Role.Button, onClick = onClick)
                 else it.semantics { this.selected = selected }
+            }
+            .drawBehind {
+                if (selected) {
+                    val width = 3.dp.toPx()
+                    val height = minOf(size.height, 24.dp.toPx())
+                    val left = if (layoutDirection == LayoutDirection.Ltr) 0f else size.width - width
+                    drawRoundRect(colors.primary, Offset(left, (size.height - height) / 2),
+                        Size(width, height), CornerRadius(width / 2))
+                }
             }
             .heightIn(min = 56.dp)
             .padding(horizontal = Spacing.sm, vertical = Spacing.sm + 2.dp),

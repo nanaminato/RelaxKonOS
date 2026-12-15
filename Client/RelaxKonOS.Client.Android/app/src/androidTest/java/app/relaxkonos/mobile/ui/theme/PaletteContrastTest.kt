@@ -8,6 +8,13 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.foundation.text.selection.LocalTextSelectionColors
 import androidx.compose.foundation.text.selection.TextSelectionColors
 import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.assertIsSelected
+import app.relaxkonos.mobile.ui.common.ListRow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -26,6 +33,8 @@ class PaletteContrastTest {
         lateinit var status: RelaxKonColors
         rule.setContent {
             RelaxKonOSTheme(mode.value.first, mode.value.second) {
+                ListRow("Report.txt", Modifier.testTag("selectedRow"), subtitle = "/work",
+                    supporting = "File · 12 KB", selected = true)
                 val selected = LocalTextSelectionColors.current
                 val field = OutlinedTextFieldDefaults.colors()
                 val colors = MaterialTheme.colorScheme
@@ -41,6 +50,9 @@ class PaletteContrastTest {
         for (choice in listOf(ColorMode.Light to false, ColorMode.Dark to false,
             ColorMode.Dark to true, ColorMode.Light to true, ColorMode.Light to false)) {
             rule.runOnIdle { mode.value = choice }
+            val pixels = rule.onNodeWithTag("selectedRow").assertIsSelected().captureToImage().toPixelMap()
+            val rowFill = pixels[pixels.width - 3, pixels.height / 2]
+            val indicator = pixels[1, pixels.height / 2]
             rule.runOnIdle {
                 val (theme, high) = choice
                 val dark = theme == ColorMode.Dark
@@ -57,6 +69,10 @@ class PaletteContrastTest {
                     assertTrue("$choice $role: $ratio", ink.alpha == 1f && fill.alpha == 1f && ratio >= minimum)
                 }
                 with(scheme) {
+                    verify("selected title", onSurface, rowFill)
+                    verify("selected details", onSurfaceVariant, rowFill)
+                    verify("selected indicator", indicator, rowFill)
+                    assertEquals(primary, indicator)
                     verify("primary", onPrimary, primary)
                     verify("primaryContainer", onPrimaryContainer, primaryContainer)
                     verify("secondary", onSecondary, secondary)
