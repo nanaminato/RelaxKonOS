@@ -1199,6 +1199,29 @@ internal static class Windows11DesktopChecks
         Check(buttons[0].IsFocused && InDesktop(0) && vm.DesktopEntries[0].IsSelected, "Home returns to the first column.");
         for (var i = 1; i < buttons.Length; i++) WheelDesktop(-1);
         Check(buttons.Length == 8 && InDesktop(7), "Repeated wheel input reaches the eighth desktop column.");
+        Check(buttons[0].IsFocused && !InDesktop(0), "Wheel scrolling leaves keyboard focus on the first icon.");
+        host.KeyPress(Key.Enter, default, PhysicalKey.Enter, null);
+        Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+        Move(Key.Enter, PhysicalKey.Enter);
+        Check(InDesktop(0) && buttons[0].IsFocused && openedDesktopIds.Count == 1,
+            "Holding Enter reveals the scrolled-away desktop shortcut without opening it.");
+        desktopScroll.Width = 80;
+        Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+        for (var i = 1; i < buttons.Length; i++) WheelDesktop(-1);
+        Check(desktopScroll.Viewport.Width < buttons[0].Bounds.Width &&
+            buttons[0].TranslatePoint(default, desktopScroll) is { } hidden && hidden.X + buttons[0].Bounds.Width <= 0,
+            "The first shortcut is completely hidden in a viewport narrower than one tile.");
+        Move(Key.Enter, PhysicalKey.Enter);
+        Check(openedDesktopIds.Count == 1 && buttons[0].TranslatePoint(default, desktopScroll) is { } revealed &&
+            revealed.X < desktopScroll.Viewport.Width && revealed.X + buttons[0].Bounds.Width > 0,
+            "Enter reveals an oversized desktop shortcut before activation.");
+        vm.ClearDesktopSelection();
+        Move(Key.Space, PhysicalKey.Space);
+        Check(vm.DesktopEntries[0].IsSelected && openedDesktopIds.Count == 1,
+            "An oversized shortcut can be selected once visible without another reveal.");
+        desktopScroll.Width = 164;
+        Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+        for (var i = 1; i < buttons.Length; i++) WheelDesktop(-1);
         for (var i = 1; i < buttons.Length; i++) WheelDesktop(1);
         Check(InDesktop(0), "Repeated wheel input returns to the first desktop column.");
         var dragStart = buttons[0].TranslatePoint(new Point(44, -5), host)!.Value;

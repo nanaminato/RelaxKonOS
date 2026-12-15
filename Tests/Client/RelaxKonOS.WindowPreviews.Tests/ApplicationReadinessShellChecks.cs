@@ -324,6 +324,11 @@ internal static class ApplicationReadinessShellChecks
                 Check(icons[1].IsFocused && VisibleIcon(1) && !installer.IsDesktopSelected, "Shortening the desktop keeps the focused icon visible and selected.");
                 PressIconKey(Key.Home, PhysicalKey.Home);
                 Check(icons[0].IsFocused && VisibleIcon(0) && installer.IsDesktopSelected, "Home returns to the first icon.");
+                ScrollIcons(-1);
+                Check(!VisibleIcon(0) && icons[0].IsFocused, "Wheel scrolling keeps focus on the first desktop icon.");
+                PressIconKey(Key.Enter, PhysicalKey.Enter);
+                Check(VisibleIcon(0) && icons[0].IsFocused && windows.Windows.Count == 0,
+                    "Enter reveals the scrolled-away desktop icon without launching it.");
                 PressIconKey(Key.PageDown, PhysicalKey.PageDown, RawInputModifiers.Control);
                 Check(icons[1].IsFocused && VisibleIcon(1) && installer.IsDesktopSelected,
                     "Ctrl+PageDown reveals the next column without changing selection.");

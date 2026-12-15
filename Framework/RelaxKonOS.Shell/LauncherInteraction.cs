@@ -182,7 +182,10 @@ public static class LauncherInteraction
             }
             if (button.TranslatePoint(default, scroller) is not { } origin) return;
             static bool NeedsScroll(double start, double size, double span, double extent) =>
-                extent > span + 0.5 && size <= span + 0.5 && (start < -0.5 || start + size > span + 0.5);
+                extent > span + 0.5 && (size <= span + 0.5
+                    ? start < -0.5 || start + size > span + 0.5
+                    // An oversized button can never fit. Reveal it once when fully offscreen.
+                    : start >= span || start + size <= 0);
 
             if (!NeedsScroll(origin.Y, button.Bounds.Height, scroller.Viewport.Height, scroller.Extent.Height) &&
                 !NeedsScroll(origin.X, button.Bounds.Width, scroller.Viewport.Width, scroller.Extent.Width)) return;
