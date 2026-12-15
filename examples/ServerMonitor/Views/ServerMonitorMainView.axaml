@@ -112,10 +112,12 @@
                 <StackPanel Spacing="4"><TextBlock Text="CPU" Classes="muted" /><TextBlock Text="{Binding CpuPercentText}" FontSize="28" FontWeight="SemiBold" /><TextBlock Text="{Binding UptimeText}" Classes="muted" /></StackPanel>
               </Border>
               <Border Grid.Column="1" Classes="card">
-                <StackPanel Spacing="4"><TextBlock Text="{Binding Labels.Memory}" Classes="muted" /><TextBlock Text="{Binding MemoryPercentText}" FontSize="28" FontWeight="SemiBold" /><TextBlock Text="{Binding Labels.Physical}" Classes="muted" /></StackPanel>
+                <StackPanel Spacing="4"><TextBlock Text="{Binding Labels.Memory}" Classes="muted" /><TextBlock Text="{Binding MemoryPercentText}" FontSize="28" FontWeight="SemiBold" /><TextBlock x:Name="MemoryCapacityText" Text="{Binding MemoryCapacityText}" Classes="muted"
+                    IsVisible="{Binding MemoryCapacityText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" /></StackPanel>
               </Border>
               <Border Grid.Column="2" Classes="card">
-                <StackPanel Spacing="4"><TextBlock Text="{Binding Labels.Network}" Classes="muted" /><TextBlock Text="{Binding NetworkRateText}" FontSize="28" FontWeight="SemiBold" /><TextBlock Text="{Binding Labels.Total}" Classes="muted" /></StackPanel>
+                <StackPanel Spacing="4"><TextBlock Text="{Binding Labels.Network}" Classes="muted" /><TextBlock Text="{Binding NetworkRateText}" FontSize="28" FontWeight="SemiBold" /><TextBlock x:Name="NetworkRatesText" Text="{Binding NetworkRatesText}" Classes="muted"
+                    IsVisible="{Binding NetworkRatesText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" /></StackPanel>
               </Border>
             </Grid>
 

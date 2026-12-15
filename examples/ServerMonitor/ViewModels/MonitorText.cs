@@ -15,9 +15,9 @@ public sealed class MonitorText(string language)
     public string Refresh => Pick("刷新", "Refresh", "更新");
     public string Performance => Pick("性能", "Performance", "性能");
     public string Memory => Pick("内存", "Memory", "メモリ");
-    public string Physical => Pick("物理内存", "Physical memory", "物理メモリ");
+    public string MemoryCapacity => Pick("已用 {0} / {1}", "{0} of {1} used", "{1} 中 {0} 使用");
     public string Network => Pick("网络", "Network", "ネットワーク");
-    public string Total => Pick("收发合计", "Sent and received", "送受信の合計");
+    public string NetworkRates => Pick("接收 {0} · 发送 {1}", "Received {0} · Sent {1}", "受信 {0} · 送信 {1}");
     public string CpuUsage => Pick("CPU 使用率", "CPU usage", "CPU 使用率");
     public string MemoryUsage => Pick("内存使用率", "Memory usage", "メモリ使用率");
     public string Throughput => Pick("网络吞吐量", "Network throughput", "ネットワーク速度");

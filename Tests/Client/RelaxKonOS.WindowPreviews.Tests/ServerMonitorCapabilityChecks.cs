@@ -183,6 +183,7 @@ internal static class ServerMonitorCapabilityChecks
             Read(new(AppCapabilityResult.Succeeded, new ServerMetricsSnapshot(DateTimeOffset.Now, 0, 1, [double.NaN],
                 0, 0, 0, 0, [new("data", 0, 0, 0, 0)], [], [], 10)));
             Check(model.CpuHistory.Last() == 0 && model.MemoryHistory.Last() == null && model.NetworkHistory.Last() == null
+                && model.MemoryCapacityText.Length == 0 && model.NetworkRatesText.Length == 0
                 && model.MemoryPercentText == "—" && model.NetworkRateText == "—" && model.StatusText.Length == 0,
                 "Zero CPU is a real reading but missing capacity and adapters are not zero.");
             historyCharts[0].Focus();
@@ -194,6 +195,9 @@ internal static class ServerMonitorCapabilityChecks
             var sample = new ServerMetricsSnapshot(DateTimeOffset.Now.AddMinutes(1), 35, 1, [35],
                 100, 10, 90, 10, [], [new("eth0", 1024, 2048)], [], 42);
             Read(new(AppCapabilityResult.Succeeded, sample));
+            Check(model.MemoryCapacityText == string.Format(model.Labels.MemoryCapacity, "10 B", "100 B") &&
+                model.NetworkRatesText == string.Format(model.Labels.NetworkRates, "2 KB/s", "1 KB/s") &&
+                model.NetworkRateText == "3 KB/s", "Summary shows used capacity, received and sent rates in order.");
             var count = model.CpuHistory.Count;
             var updated = model.LastUpdatedText;
             Read(new(AppCapabilityResult.Succeeded, sample with { CpuPercent = 99 }));
@@ -341,7 +345,8 @@ internal static class ServerMonitorCapabilityChecks
                 UptimeSeconds = -1,
                 Gpus = [new("GPU", 32, null, null, double.NaN)],
             }));
-            Check(model.NetworkRateText == "—" && model.NetworkHistory.Last() is null
+            Check(model.NetworkRatesText == string.Format(model.Labels.NetworkRates, "5 KB/s", "—") &&
+                model.NetworkRateText == "—" && model.NetworkHistory.Last() is null
                 && model.Networks[0].Value.Contains("4 KB/s") && model.Networks[1].Value.Contains("1 KB/s")
                 && model.CpuHistory.Last() == 35 && model.MemoryHistory.Last() == 10 && model.Disks.Count == 1
                 && model.StatusText.Length == 0 && model.UptimeText.EndsWith("—") && model.Gpus.Single().Value == "32%",
@@ -368,10 +373,25 @@ internal static class ServerMonitorCapabilityChecks
                 && rate.TextLayout.Width <= rate.Bounds.Width + 1 && rate.TextLayout.Height <= rate.Bounds.Height + 1
                 && rate.TextLayout.TextLines.All(line => !line.HasCollapsed),
                 $"The full network rate fits at the three-column breakpoint: {rate.Text} ({rate.TextLayout.Width}/{rate.Bounds.Width}).");
+            foreach (var locale in new[] { "zh-CN", "ja-JP", "en-US" })
+            {
+                model.SelectLanguage(locale);
+                Dispatcher.UIThread.RunJobs();
+                window.UpdateLayout();
+                var detail = view.FindControl<TextBlock>("NetworkRatesText")!;
+                var capacity = view.FindControl<TextBlock>("MemoryCapacityText")!;
+                Check(detail.Text == string.Format(model.Labels.NetworkRates, rate.Text, "0 B/s") &&
+                    capacity.Text == string.Format(model.Labels.MemoryCapacity, "10 B", "100 B") &&
+                    new[] { detail, capacity }.All(block => block.IsEffectivelyVisible &&
+                        block.TextLayout.Width <= block.Bounds.Width + 1 && block.TextLayout.Height <= block.Bounds.Height + 1 &&
+                        block.TextLayout.TextLines.All(line => !line.HasCollapsed)),
+                    $"Summary details fit at the three-column breakpoint in {locale}.");
+            }
             window.Width = 960;
             model.DeviceQuery = "eth0";
             Read(new(AppCapabilityResult.PermissionDenied, null));
-            Check(string.IsNullOrEmpty(model.DeviceQuery), "Permission denial clears the device query.");
+            Check(string.IsNullOrEmpty(model.DeviceQuery) && model.MemoryCapacityText.Length == 0 && model.NetworkRatesText.Length == 0,
+                "Permission denial clears the device query and summary details.");
             model.SelectLanguage("en-US");
             Check(!model.ClearHistoryCommand.CanExecute(null) && model.NetworkHistory.Count == 0 && model.Disks.Count == 0
                 && model.CpuCores.Count == 0 && model.StatusText == model.Labels.Denied,

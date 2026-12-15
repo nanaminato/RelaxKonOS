@@ -51,7 +51,7 @@ public sealed partial class ServerMonitorViewModel : ObservableObject
         NotifyChartLabels();
         StatusText = _status(Labels);
         UpdateIntervalLabels();
-        if (_lastSample is not null) Present(_lastSample);
+        if (_lastSample is not null) Present(_lastSample, NetworkRates(_lastSample));
     }
 
     private void UpdateIntervalLabels()
@@ -90,6 +90,8 @@ public sealed partial class ServerMonitorViewModel : ObservableObject
     [ObservableProperty] private string _cpuPercentText = "—";
     [ObservableProperty] private string _memoryPercentText = "—";
     [ObservableProperty] private string _networkRateText = "—";
+    [ObservableProperty] private string _memoryCapacityText = string.Empty;
+    [ObservableProperty] private string _networkRatesText = string.Empty;
     [ObservableProperty] private string _uptimeText = "—";
     [ObservableProperty] private string? _deviceQuery;
     [ObservableProperty] private bool _showDisks = true;
@@ -342,10 +344,7 @@ public sealed partial class ServerMonitorViewModel : ObservableObject
                 ClearClockWarning();
             return;
         }
-        double? totalNetwork = snapshot.Networks.Count > 0 &&
-            snapshot.Networks.All(n => n.SendRateBytesPerSecond >= 0 && n.ReceiveRateBytesPerSecond >= 0)
-            ? snapshot.Networks.Sum(n => (double)n.SendRateBytesPerSecond + n.ReceiveRateBytesPerSecond) : null;
-        NetworkRateText = totalNetwork is { } rate ? FormatRate(rate) : "—";
+        var (receive, send) = NetworkRates(snapshot);
         // Only an accepted timestamp can end a pause. Keep a single break regardless of its duration.
         if (_pausedInterval is { } interval && _sampleTimes.LastOrDefault() is { } previous &&
             snapshot.Timestamp - previous >= interval * 2)
@@ -354,13 +353,13 @@ public sealed partial class ServerMonitorViewModel : ObservableObject
         _sampleTimes.Add(snapshot.Timestamp);
         AppendHistory(CpuHistory, ValidPercent(snapshot.CpuPercent));
         AppendHistory(MemoryHistory, MemoryPercent(snapshot));
-        AppendHistory(NetworkHistory, totalNetwork);
+        AppendHistory(NetworkHistory, receive + send);
         UpdateChartState();
 
         _lastAcceptedTime = snapshot.Timestamp;
         _lastSample = snapshot;
         SetStatus(_ => string.Empty);
-        Present(snapshot);
+        Present(snapshot, (receive, send));
     }
 
     private void ClearClockWarning() =>
@@ -373,6 +372,7 @@ public sealed partial class ServerMonitorViewModel : ObservableObject
         _lastSample = null;
         CpuPercentText = MemoryPercentText = NetworkRateText = UptimeText = "—";
         if (_expired || NeedsPermission) DeviceQuery = null;
+        MemoryCapacityText = NetworkRatesText = string.Empty;
         LastUpdatedText = DiskHint = NetworkHint = GpuHint = string.Empty;
         CpuCores.Clear();
         Disks.Clear();
@@ -388,15 +388,35 @@ public sealed partial class ServerMonitorViewModel : ObservableObject
     }
 
     private static double? ValidPercent(double? value) => value is >= 0 and <= 100 ? value : null;
+    private static bool HasMemoryCapacity(ServerMetricsSnapshot sample) =>
+        sample.MemoryTotalBytes > 0 && sample.MemoryUsedBytes >= 0 && sample.MemoryUsedBytes <= sample.MemoryTotalBytes;
     private static double? MemoryPercent(ServerMetricsSnapshot sample) =>
-        sample.MemoryTotalBytes > 0 && sample.MemoryUsedBytes >= 0 && sample.MemoryUsedBytes <= sample.MemoryTotalBytes
-            ? ValidPercent(sample.MemoryPercent) : null;
+        HasMemoryCapacity(sample) ? ValidPercent(sample.MemoryPercent) : null;
     private static string Percent(double? value) => ValidPercent(value) is { } valid ? $"{valid:0.0}%" : "—";
 
-    private void Present(ServerMetricsSnapshot snapshot)
+    private static (double? Receive, double? Send) NetworkRates(ServerMetricsSnapshot snapshot)
+    {
+        if (snapshot.Networks.Count == 0) return (null, null);
+        double? receive = 0, send = 0;
+        foreach (var network in snapshot.Networks)
+        {
+            receive += network.ReceiveRateBytesPerSecond >= 0 ? network.ReceiveRateBytesPerSecond : (double?)null;
+            send += network.SendRateBytesPerSecond >= 0 ? network.SendRateBytesPerSecond : (double?)null;
+        }
+        return (receive, send);
+    }
+
+    private void Present(ServerMetricsSnapshot snapshot, (double? Receive, double? Send) rates)
     {
         CpuPercentText = Percent(snapshot.CpuPercent);
         MemoryPercentText = Percent(MemoryPercent(snapshot));
+        MemoryCapacityText = HasMemoryCapacity(snapshot)
+            ? string.Format(Labels.MemoryCapacity, FormatBytes(snapshot.MemoryUsedBytes), FormatBytes(snapshot.MemoryTotalBytes))
+            : string.Empty;
+        var (receive, send) = rates;
+        NetworkRateText = (receive + send) is { } total ? FormatRate(total) : "—";
+        NetworkRatesText = receive == null && send == null ? string.Empty :
+            string.Format(Labels.NetworkRates, receive is { } down ? FormatRate(down) : "—", send is { } up ? FormatRate(up) : "—");
         UptimeText = string.Format(Labels.Uptime, snapshot.CpuCoreCount, FormatUptime(snapshot.UptimeSeconds));
         UpdateRows(CpuCores, snapshot.CpuPerCorePercent.Select((value, index) => ($"CPU {index}", Percent(value))));
         UpdateRows(Disks, snapshot.Disks.Select(disk => (disk.Name,
