@@ -9,7 +9,7 @@ public partial class DatabaseConfirmDialog : UserControl
 {
     private Action<bool>? _complete;
 
-    public DatabaseConfirmDialog(ISystemLanguage language, string messageKey, string? detail, Action<bool> complete)
+    public DatabaseConfirmDialog(ISystemLanguage language, string messageKey, string? detail, Action<bool> complete, string? target = null)
     {
         _complete = complete;
         InitializeComponent();
@@ -28,14 +28,27 @@ public partial class DatabaseConfirmDialog : UserControl
             }
             e.Handled = true;
         }, RoutingStrategies.Tunnel);
-        var needsTarget = messageKey is "database.delete_instance_confirm" or "database.migration_confirm";
-        ConfirmButton.IsEnabled = !(needsTarget || messageKey == "database.backup_delete_confirm")
-            || !string.IsNullOrWhiteSpace(detail);
+        var backup = messageKey == "database.backup_delete_confirm";
+        var migration = messageKey == "database.migration_confirm";
+        var deletion = backup || messageKey == "database.delete_instance_confirm";
+        var targeted = migration || deletion;
+        ConfirmButton.Classes.Set("primary", !deletion);
+        ConfirmButton.Classes.Set("danger", deletion);
+        var missing = targeted && string.IsNullOrWhiteSpace(detail) ? "database.missing_target"
+            : migration && string.IsNullOrWhiteSpace(target) ? "database.missing_version"
+            : backup && string.IsNullOrWhiteSpace(target) ? "database.missing_backup" : null;
+        ConfirmButton.IsEnabled = missing is null;
+        Targets.IsVisible = targeted && ConfirmButton.IsEnabled;
+        InstanceValue.Text = detail;
+        TargetLabel.IsVisible = TargetValue.IsVisible = migration || backup;
+        TargetValue.Text = target;
         DatabaseDialogLanguage.Bind(this, language, text =>
         {
-            Message.Text = !ConfirmButton.IsEnabled ? text("database.missing_target")
-                : needsTarget ? string.Format(text(messageKey), detail)
-                : text(messageKey) + (string.IsNullOrWhiteSpace(detail) ? "" : "\n\n" + detail);
+            InstanceLabel.Text = text("database.instance");
+            TargetLabel.Text = text(backup ? "database.backup_id" : "database.target_version");
+            Message.Text = missing != null ? text(missing)
+                : targeted || string.IsNullOrWhiteSpace(detail) ? text(messageKey)
+                : text(messageKey) + "\n\n" + detail;
             CancelButton.Content = text("database.dialog_cancel");
             ConfirmButton.Content = text(messageKey switch
             {

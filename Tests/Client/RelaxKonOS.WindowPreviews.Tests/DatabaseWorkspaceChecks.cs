@@ -43,12 +43,19 @@ internal static class DatabaseWorkspaceChecks
                 foreach (var (key, detail, label) in new[]
                 {
                     ("database.delete_instance_confirm", instance, "database.dialog_delete"),
-                    ("database.migration_confirm", instance + " → 18", "database.dialog_migrate"),
+                    ("database.migration_confirm", instance, "database.dialog_migrate"),
+                    ("database.backup_delete_confirm", instance, "database.dialog_delete"),
                     ("database.accounts_confirm", new string('x', 360), "database.dialog_confirm")
                 })
                 {
                     var results = new List<bool>();
-                    var view = new DatabaseConfirmDialog(language, key, detail, results.Add);
+                    var target = key switch
+                    {
+                        "database.migration_confirm" => "18",
+                        "database.backup_delete_confirm" => "3928ead2-1234-4f79-b23d-7b22ebefd596",
+                        _ => null
+                    };
+                    var view = new DatabaseConfirmDialog(language, key, detail, results.Add, target);
                     host.Content = view;
                     Dispatcher.UIThread.RunJobs();
                     host.UpdateLayout();
@@ -56,7 +63,22 @@ internal static class DatabaseWorkspaceChecks
                     var confirm = view.FindControl<Button>("ConfirmButton")!;
                     var scroll = view.FindControl<ScrollViewer>("MessageScroll")!;
                     var message = view.FindControl<TextBlock>("Message")!.Text!;
-                    if (!cancel.IsFocused || !message.Contains(detail) || message.Contains("{0}") ||
+                    var structured = key != "database.accounts_confirm";
+                    if (view.FindControl<StackPanel>("Targets")!.IsVisible != structured ||
+                        (structured && view.FindControl<TextBlock>("InstanceValue")!.Text != instance) ||
+                        (target != null && (view.FindControl<TextBlock>("TargetValue")!.Text != target ||
+                            view.FindControl<TextBlock>("TargetLabel")!.Text != DatabaseLocalization.Resolve(language,
+                                key == "database.migration_confirm" ? "database.target_version" : "database.backup_id", "missing"))) ||
+                        confirm.Classes.Contains("danger") != (label == "database.dialog_delete"))
+                        throw new Exception($"Incorrect target or destructive style for {key}, {culture}.");
+                    if (structured)
+                    {
+                        var last = view.FindControl<TextBlock>(target == null ? "InstanceValue" : "TargetValue")!;
+                        if (last.TranslatePoint(default, scroll) is not { } top || top.Y < 0 ||
+                            top.Y + last.Bounds.Height > scroll.Viewport.Height + 1)
+                            throw new Exception($"Target hidden on first display for {key}, {culture}.");
+                    }
+                    if (!cancel.IsFocused || !confirm.IsEnabled || (!structured && !message.Contains(detail)) || message.Contains("{0}") ||
                         !Equals(confirm.Content, DatabaseLocalization.Resolve(language, label, "missing")) ||
                         scroll.Extent.Width > scroll.Viewport.Width + 1)
                         throw new Exception($"Invalid confirmation for {key}, {culture}: {message}");
@@ -82,10 +104,11 @@ internal static class DatabaseWorkspaceChecks
                         Navigate(Key.Home, PhysicalKey.Home);
                         if (scroll.Offset.Y != 0 || results.Count != 0) throw new Exception("Navigation submitted the dialog.");
                     }
-                    if (key == "database.migration_confirm")
+                    if (key is "database.migration_confirm" or "database.backup_delete_confirm")
                     {
                         using var frame = host.CaptureRenderedFrame() ?? throw new Exception("Missing confirmation preview.");
-                        frame.Save(Path.Combine(output.FullName, $"database-confirm-{culture}-{mode}.png"));
+                        var action = key == "database.migration_confirm" ? "confirm" : "backup";
+                        frame.Save(Path.Combine(output.FullName, $"database-{action}-{culture}-{mode}.png"));
                     }
                     if (key == "database.delete_instance_confirm")
                     {
@@ -96,6 +119,18 @@ internal static class DatabaseWorkspaceChecks
                     confirm.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                     if (results.Count != 1 || results[0] != (key != "database.delete_instance_confirm"))
                         throw new Exception("Incorrect or repeated confirmation result.");
+                }
+                foreach (var key in new[] { "database.migration_confirm", "database.backup_delete_confirm" })
+                {
+                    var incomplete = new DatabaseConfirmDialog(language, key, instance,
+                        _ => throw new Exception("Incomplete target was accepted."));
+                    var action = incomplete.FindControl<Button>("ConfirmButton")!;
+                    host.Content = incomplete;
+                    Dispatcher.UIThread.RunJobs();
+                    var hint = key == "database.migration_confirm" ? "database.missing_version" : "database.missing_backup";
+                    if (action.IsEnabled || incomplete.FindControl<TextBlock>("Message")!.Text != DatabaseLocalization.Resolve(language, hint, "missing"))
+                        throw new Exception($"Incorrect recovery for incomplete {key}.");
+                    action.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 }
                 var missing = new DatabaseConfirmDialog(language, "database.delete_instance_confirm", null,
                     _ => throw new Exception("Missing target was accepted."));

@@ -3,9 +3,17 @@
              x:Class="RelaxKonOS.App.Databases.Views.DatabaseConfirmDialog"
              Background="{DynamicResource SurfaceBrush}"
              Classes="builtin-app">
-    <Grid RowDefinitions="*,Auto" Margin="16" RowSpacing="16">
+    <Grid RowDefinitions="*,Auto" Margin="16,12" RowSpacing="12">
         <ScrollViewer x:Name="MessageScroll" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
-            <TextBlock x:Name="Message" TextWrapping="Wrap" Foreground="{DynamicResource TextPrimaryBrush}" />
+            <StackPanel Spacing="8">
+                <StackPanel x:Name="Targets" Spacing="2" IsVisible="False">
+                    <TextBlock x:Name="InstanceLabel" Classes="app-description" />
+                    <TextBlock x:Name="InstanceValue" FontWeight="SemiBold" TextWrapping="Wrap" />
+                    <TextBlock x:Name="TargetLabel" Classes="app-description" />
+                    <TextBlock x:Name="TargetValue" FontWeight="SemiBold" TextWrapping="Wrap" />
+                </StackPanel>
+                <TextBlock x:Name="Message" TextWrapping="Wrap" Foreground="{DynamicResource TextPrimaryBrush}" />
+            </StackPanel>
         </ScrollViewer>
         <WrapPanel Grid.Row="1" HorizontalAlignment="Right" ItemSpacing="8" LineSpacing="8">
             <Button x:Name="CancelButton" Click="Cancel" MinWidth="80" />

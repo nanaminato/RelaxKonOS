@@ -10,7 +10,7 @@ namespace RelaxKonOS.App.Databases;
 
 public sealed class DatabasePackageApp : IExternalRemoteApplication
 {
-    public ApplicationManifest Manifest { get; } = new(new AppId("relaxkonos.database"), "Database engines", "0.3.0", "▤", "Database engine management",
+    public ApplicationManifest Manifest { get; } = new(new AppId("relaxkonos.database"), "Database engines", "0.3.1", "▤", "Database engine management",
         [AppPermissions.ServerComponentsRead, AppPermissions.ServerDatabasesRead, AppPermissions.ServerDatabasesManage, AppPermissions.ServerCertificatesRead],
         ServerRequirements: new ApplicationServerRequirements(Capabilities: [ServerCapabilities.Database]),
         IconPath: "avares://RelaxKonOS.App.Databases/Assets/database.png", InstancePolicy: ApplicationInstancePolicy.SingleWindow);
@@ -125,11 +125,11 @@ public sealed class DatabasePackageApp : IExternalRemoteApplication
                 PostgreSqlMaintenanceAction.DeleteInstance =>
                     Confirm("database.delete_instance_confirm", command.InstanceId == Guid.Empty ? null : command.InstanceId.ToString()),
                 PostgreSqlMaintenanceAction.MigrateMajor =>
-                    Confirm("database.migration_confirm", command.InstanceId == Guid.Empty || string.IsNullOrWhiteSpace(command.Target?.Version)
-                        ? null : $"{command.InstanceId} → {command.Target.Version}"),
+                    Confirm("database.migration_confirm", command.InstanceId == Guid.Empty ? null : command.InstanceId.ToString(),
+                        command.Target?.Version),
                 PostgreSqlMaintenanceAction.DeleteBackup =>
-                    Confirm("database.backup_delete_confirm", command.InstanceId == Guid.Empty || command.BackupId is not { } backup || backup == Guid.Empty
-                        ? null : $"{command.InstanceId} · {backup}"),
+                    Confirm("database.backup_delete_confirm", command.InstanceId == Guid.Empty ? null : command.InstanceId.ToString(),
+                        command.BackupId is { } backup && backup != Guid.Empty ? backup.ToString() : null),
                 _ => Confirm("database.maintenance_confirm", Text("database.maintenance_action." + command.Action)
                     + " · " + (command.Target?.Version ?? command.BackupId?.ToString() ?? command.InstanceId.ToString()))
             },
@@ -155,10 +155,10 @@ public sealed class DatabasePackageApp : IExternalRemoteApplication
         };
         model.ConfirmAsync = (action, state) => Confirm("database.confirm." + action);
         model.ConfirmRecoveryAsync = _ => Confirm("database.confirm.Recover");
-        async Task<bool> Confirm(string key, string? detail = null)
+        async Task<bool> Confirm(string key, string? detail = null, string? target = null)
         {
             return await window.ShowDialogAsync<bool>(Text("application.relaxkonos.database.display_name"),
-                dialog => new DatabaseConfirmDialog(language, key, detail, value => dialog.Close(value)), new Size(540, 280)) == true;
+                dialog => new DatabaseConfirmDialog(language, key, detail, value => dialog.Close(value), target), new Size(540, 280)) == true;
         }
         var observation = connection.ObserveInvalidation(() => Avalonia.Threading.Dispatcher.UIThread.Post(() =>
         {
