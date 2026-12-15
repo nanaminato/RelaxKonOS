@@ -132,6 +132,14 @@ internal static void VerifyUserExecutionContextContract()
 
     var request = new UserExecutionRequest(context.Identity, UserExecutionOperationKind.FileListDirectory,
         Path: "/home/nanami", OperationId: Guid.NewGuid());
+    var directoryKey = request with { Operation = UserExecutionOperationKind.GitDirectoryIdentity };
+    TestAssert.Assert(UserExecutionRequestPolicy.IsValid(directoryKey, terminal: false)
+        && !UserExecutionRequestPolicy.IsValid(directoryKey with { Version = "1.11" }, terminal: false)
+        && !UserExecutionRequestPolicy.IsValid(directoryKey with { GitArguments = ["status"] }, terminal: false)
+        && !UserExecutionRequestPolicy.IsValid(directoryKey with { Path = null }, terminal: false)
+        && !UserExecutionRequestPolicy.IsValid(directoryKey with { Overwrite = true }, terminal: false)
+        && !UserExecutionRequestPolicy.IsValid(directoryKey, terminal: true),
+        "Git directory identity requires a path-only request on the current user execution channel.");
     TestAssert.Assert(UserExecutionRequestPolicy.IsValid(request, terminal: false)
         && !UserExecutionRequestPolicy.IsValid(request with { FileName = "ignored.txt" }, terminal: false)
         && !UserExecutionRequestPolicy.IsValid(request with { Overwrite = true }, terminal: false)

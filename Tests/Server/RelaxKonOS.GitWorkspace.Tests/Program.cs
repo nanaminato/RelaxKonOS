@@ -70,6 +70,19 @@ await Run(native, "-c", "user.name=Test", "-c", "user.email=test@example.invalid
 var nativeLinked = Path.Combine(root, "linked tree");
 await Run(native, "worktree", "add", "--detach", nativeLinked, "HEAD");
 var mainTree = (await service.DiscoverAsync(sub, user, default)).Tree!;
+var originalKey = GitDirectoryIdentity.Read(sub);
+Check(originalKey == GitDirectoryIdentity.Read(sub + Path.DirectorySeparatorChar)
+    && originalKey != GitDirectoryIdentity.Read(native), "Directory identity distinguishes parent and normalizes final separator");
+Directory.Move(sub, sub + ".held");
+Directory.CreateDirectory(sub);
+Check(GitDirectoryIdentity.Read(sub) != originalKey && GitDirectoryIdentity.Read(sub + ".held") == originalKey,
+    "Directory identity tracks the original entity after replacement at the same path");
+try
+{
+    GitDirectoryIdentity.Read(Path.Combine(native, ".git", "HEAD"));
+    throw new Exception("A file cannot supply a Git directory lock key.");
+}
+catch (IOException) { Check(true, "Rejects a regular file as directory identity"); }
 var linkedTree = (await service.DiscoverAsync(nativeLinked, user, default)).Tree!;
 Check(linkedTree.Branch is null && linkedTree.Commit != null && linkedTree.Commit == mainTree.Commit
     && linkedTree.Root == nativeLinked && linkedTree.CommonDirectory == mainTree.CommonDirectory

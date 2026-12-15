@@ -86,6 +86,7 @@ internal static class WindowsUserExecutionExecutor
                 cancellationToken, progress).GetAwaiter().GetResult(),
             UserExecutionOperationKind.FileListDirectory => List(ValidatePath(request.Path!)),
             UserExecutionOperationKind.FileGetSpecialLocations => SpecialLocations(homeDirectory),
+            UserExecutionOperationKind.GitDirectoryIdentity => GitDirectoryIdentity.Read(ValidatePath(request.Path!)),
             UserExecutionOperationKind.GitConflictSnapshot => GitConflictFileAccess.Read(ValidatePath(request.Path!), request.FileName!),
             UserExecutionOperationKind.GitConflictWrite => GitConflictFileAccess.Write(ValidatePath(request.Path!), request.FileName!, Decode(request.ContentBase64!), request.ExpectedSha256!),
             UserExecutionOperationKind.FileGetInfo => GetInfo(ValidatePath(request.Path!)),

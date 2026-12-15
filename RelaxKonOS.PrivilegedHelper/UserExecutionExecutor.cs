@@ -109,6 +109,7 @@ public static class UserExecutionExecutor
                 }),
             UserExecutionOperationKind.FileListDirectory => List(path!),
             UserExecutionOperationKind.FileGetSpecialLocations => Special(home),
+            UserExecutionOperationKind.GitDirectoryIdentity => GitDirectoryIdentity.Read(path!),
             UserExecutionOperationKind.GitConflictSnapshot => GitConflictFileAccess.Read(path!, request.FileName!),
             UserExecutionOperationKind.GitConflictWrite => GitConflictFileAccess.Write(path!, request.FileName!, Convert.FromBase64String(request.ContentBase64!), request.ExpectedSha256!),
             UserExecutionOperationKind.FileGetInfo => Info(path),

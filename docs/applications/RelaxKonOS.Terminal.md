@@ -10,7 +10,7 @@
 
 输出、恢复回放和退出通知使用同一串行发送 owner，不再丢弃发送 Task；待发及在途输出合计限制为 1 MiB、128 项，另最多一条零载荷退出控制项。超出预算会 detach 并中断慢连接，保留 PTY 和恢复环形缓冲，不能静默丢弃 VT 后仍将连接显示为正常。已经开始的发送没有取消等待捷径，关闭要等待它的真实 Task 结束。已确认关闭后退订 PTY 事件并清空 owner 的缓冲引用；失败/未知清理调用租约的 RequireRecovery 隔离同一 runtime，保留会话条目和租约并阻止新准入，不自动重试或报告成功。
 
-用户执行协议直接升级为 **1.11**：Windows/Linux 均使用有界 Output/Exited 帧，新 `TreeFaulted` 明确表示进程树清理未知，绝不代表退出成功。Server/Helper 必须同步更新，不保留旧协议解析。Windows ConPTY 在挂起创建后先加入不可 breakaway Job，再恢复根进程；停止和根先退出路径共享同一 Job 成员句柄捕获、终止、活动数归零和已绑定句柄终态确认任务。Linux 每个终端使用独占 worker/subreaper：本地普通用户启动同 UID 的 Server `terminal-worker` 入口，系统 Helper 永久降权后进入同源 worker；不会在共享 Server 上启用 subreaper。PTY 线程结束后，以 pidfd 定向处理/reap 直接及被收养子孙，覆盖 setsid/double-fork，最终以内核 ECHILD 确认空树，不扫描/清场整个用户 UID。若 sudo 等使后代权限超出 worker，清理失败只发送一次 TreeFaulted，保留原 worker/subreaper 与故障租约，不自动重试、不提权或创建第二个执行者；须显式外部恢复。此阶段不表示 Terminal 程序集卸载、生产内存收益、全部安装身份/S4U 和任意崩溃恢复矩阵均已验收。实际验收范围由模块边界里程碑文档维护。
+用户执行协议直接升级为 **1.12**：Windows/Linux 均使用有界 Output/Exited 帧，新 `TreeFaulted` 明确表示进程树清理未知，绝不代表退出成功。Server/Helper 必须同步更新，不保留旧协议解析。Windows ConPTY 在挂起创建后先加入不可 breakaway Job，再恢复根进程；停止和根先退出路径共享同一 Job 成员句柄捕获、终止、活动数归零和已绑定句柄终态确认任务。Linux 每个终端使用独占 worker/subreaper：本地普通用户启动同 UID 的 Server `terminal-worker` 入口，系统 Helper 永久降权后进入同源 worker；不会在共享 Server 上启用 subreaper。PTY 线程结束后，以 pidfd 定向处理/reap 直接及被收养子孙，覆盖 setsid/double-fork，最终以内核 ECHILD 确认空树，不扫描/清场整个用户 UID。若 sudo 等使后代权限超出 worker，清理失败只发送一次 TreeFaulted，保留原 worker/subreaper 与故障租约，不自动重试、不提权或创建第二个执行者；须显式外部恢复。此阶段不表示 Terminal 程序集卸载、生产内存收益、全部安装身份/S4U 和任意崩溃恢复矩阵均已验收。实际验收范围由模块边界里程碑文档维护。
 
 Terminal-T1 联合候选的 Windows 验证已通过：受控会话/发送/失败隔离及实际自有 ConPTY 停止共 15 项，Output/Exited 帧 5 项，既有 Hub 合同和管理员权限检查通过；记录位于 `.artifacts/module-milestones-20261104/milestones-windows-2.log`。该记录不等于真实已安装 Helper/S4U 部署或完整子孙进程树验收；最终候选构建摘要、Linux 结果及残余阻塞由架构总里程碑统一记录，不能将较早日志冒充后续改动的复验。
 
