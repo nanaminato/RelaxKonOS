@@ -156,16 +156,33 @@ internal static class ApplicationReadinessShellChecks
                 var clock = buttons.Single(b => b.Name == "HostClockButton");
                 Check(clock.Flyout is Flyout { Content: StackPanel clockPanel } && !clockPanel.Children.OfType<Button>().Any(),
                     shell.GetType().Name + " omits workspace time settings on SSH.");
+                host.Height = 220;
+                Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
                 Check(clock.Focus(), "The SSH clock accepts keyboard focus.");
                 host.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
                 host.KeyRelease(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
                 Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
                 Check(clock.Flyout!.IsOpen, "Enter opens the read-only SSH clock.");
+                var readOnlyPanel = (StackPanel)((Flyout)clock.Flyout).Content!;
+                var clockDetails = readOnlyPanel.Children.OfType<ScrollViewer>().Single();
+                var oldZone = vm.HostZoneText;
+                vm.HostZoneText = string.Join(" ", Enumerable.Repeat("UTC+05:45 · Asia/Kathmandu", 30));
+                var clockRoot = TopLevel.GetTopLevel(readOnlyPanel)!;
+                clockRoot.UpdateLayout();
+                // Dispatch directly so the one-second clock timer cannot replace the sample.
+                Check(readOnlyPanel.IsFocused, "The SSH clock receives keyboard focus.");
+                readOnlyPanel.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.PageDown });
+                clockRoot.UpdateLayout();
+                Check(clockDetails.Offset.Y > 0 && clockDetails.Bounds.Height <= 124 && readOnlyPanel.IsFocused,
+                    shell.GetType().Name + " SSH clock pages through long details in a short window.");
+                vm.HostZoneText = oldZone;
                 host.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
                 host.KeyRelease(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
                 Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
                 Check(!clock.Flyout.IsOpen && clock.IsFocused,
                     shell.GetType().Name + " Escape dismisses the read-only SSH clock and restores focus.");
+                host.Height = 600;
+                Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
                 Check(buttons.All(b => b.Command != vm.OpenTaskManagerCommand),
                     shell.GetType().Name + " omits Task Manager on the SSH desktop.");
                 var start = buttons.First(b => b.Command == vm.ToggleStartCommand);
@@ -479,7 +496,8 @@ internal static class ApplicationReadinessShellChecks
                         $"{kind} exposes the full host time and date in {language}.");
                     LauncherShortcut(Key.Enter, PhysicalKey.Enter, RawInputModifiers.None);
                     var flyout = (Flyout)button.Flyout!;
-                    var fields = ((StackPanel)flyout.Content!).Children.OfType<TextBlock>().ToArray();
+                    var details = ((StackPanel)flyout.Content!).Children.OfType<ScrollViewer>().Single();
+                    var fields = ((StackPanel)details.Content!).Children.OfType<TextBlock>().ToArray();
                     Check(flyout.IsOpen && fields[0].Text == vm.Clock && fields[1].Text == vm.FullDateText,
                         kind + " opens the full date from the compact clock.");
                     // Property bindings are synchronous. Running the live timer here can overwrite the fixture.
@@ -513,6 +531,21 @@ internal static class ApplicationReadinessShellChecks
                     Check(clockPanel.Bounds.Width <= 232 && fields[0].TextLayout.TextLines.Count > 1 &&
                         fields[0].TextLayout.TextLines.All(line => !line.HasCollapsed),
                         $"{kind} wraps long custom time formats without widening the panel.");
+                    vm.HostZoneText = string.Join(" ", Enumerable.Repeat("UTC+05:45 · Asia/Kathmandu", 30));
+                    popupRoot.UpdateLayout();
+                    Check(details.Extent.Height > details.Viewport.Height && details.Viewport.Height > 0 &&
+                        details.Extent.Width <= details.Viewport.Width + 1, kind + " constrains long clock details vertically.");
+                    var actionTop = action.TranslatePoint(default, clockPanel);
+                    void ClockKey(Key key) => action.RaiseEvent(new KeyEventArgs
+                        { RoutedEvent = InputElement.KeyDownEvent, Key = key });
+                    ClockKey(Key.End);
+                    popupRoot.UpdateLayout();
+                    Check(details.Offset.Y > 0 && action.IsFocused && action.TranslatePoint(default, clockPanel) == actionTop &&
+                        details.Offset.Y + details.Viewport.Height >= details.Extent.Height - 1,
+                        kind + " End reveals the last clock line without moving the settings action.");
+                    ClockKey(Key.Home);
+                    popupRoot.UpdateLayout();
+                    Check(details.Offset.Y == 0 && action.IsFocused, kind + " Home restores the clock heading.");
                     // Do not dispatch the live clock timer between setting the sample and rendering it.
                     var sample = new DateTime(2026, 9, 30, 23, 59, 0);
                     var sampleCulture = System.Globalization.CultureInfo.GetCultureInfo(language);

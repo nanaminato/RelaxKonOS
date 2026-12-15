@@ -47,7 +47,29 @@ public abstract class LauncherDesktopShellBase : IDesktopShell
         date.Bind(TextBlock.TextProperty, new Binding(nameof(vm.FullDateText)) { Source = vm });
         ThemeResources.Bind(time, TextBlock.ForegroundProperty, "TextPrimaryBrush");
         ThemeResources.Bind(date, TextBlock.ForegroundProperty, "TextPrimaryBrush");
-        var panel = new StackPanel { MinWidth = 204, MaxWidth = 232, Spacing = 4, Children = { time, date, zone } };
+        var details = new ScrollViewer
+        {
+            Focusable = false,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+            Content = new StackPanel { Spacing = 4, Children = { time, date, zone } }
+        };
+        var panel = new StackPanel { MinWidth = 204, MaxWidth = 232, Spacing = 4, Children = { details } };
+        panel.AddHandler(InputElement.KeyDownEvent, (_, e) =>
+        {
+            if (e.KeyModifiers != KeyModifiers.None || details.Extent.Height <= details.Viewport.Height) return;
+            switch (e.Key)
+            {
+                case Key.Home: details.ScrollToHome(); break;
+                case Key.End: details.ScrollToEnd(); break;
+                case Key.PageUp: details.PageUp(); break;
+                case Key.PageDown: details.PageDown(); break;
+                case Key.Up: details.LineUp(); break;
+                case Key.Down: details.LineDown(); break;
+                default: return;
+            }
+            e.Handled = true;
+        }, RoutingStrategies.Tunnel);
         var flyout = new Flyout { Content = panel };
         if (vm.IsWorkspaceDesktop)
         {
@@ -90,6 +112,13 @@ public abstract class LauncherDesktopShellBase : IDesktopShell
             Background = Brushes.Transparent,
             VerticalAlignment = VerticalAlignment.Center,
             Flyout = flyout
+        };
+        flyout.Opening += (_, _) =>
+        {
+            // Reserve space for the bar, flyout padding and the fixed settings action.
+            var height = TopLevel.GetTopLevel(button)?.Bounds.Height ?? 480;
+            details.MaxHeight = Math.Clamp(height - (vm.IsWorkspaceDesktop ? 152 : 96), 64, 260);
+            details.Offset = default;
         };
         if (!vm.IsWorkspaceDesktop) EnableHintDismissal(button, flyout, panel);
         button.Bind(AutomationProperties.HelpTextProperty, new Binding(nameof(vm.HostZoneText)) { Source = vm });
