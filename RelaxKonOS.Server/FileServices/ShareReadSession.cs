@@ -31,8 +31,12 @@ internal sealed class ShareReadSession(ObservationScopeFactory scopes, SessionVa
         if (scope == null || !(await authorization.AuthorizeAsync(context.User, context, "FileServicesManage")).Succeeded)
             return Results.Forbid();
         if (operationId == Guid.Empty) return Results.BadRequest();
-        ShareJournalEntry? entry;
-        try { entry = await journal.FindAsync(scope, operationId, ct); }
+        ShareChangeResult? result;
+        try
+        {
+            var entry = await journal.FindAsync(scope, operationId, ct);
+            result = entry == null ? null : await journal.DescribeAsync(entry, manager.ObserveSharesAsync, ct);
+        }
         catch (Exception e) when (e is Microsoft.Data.Sqlite.SqliteException or CryptographicException
             or InvalidOperationException or IOException or InvalidDataException or JsonException)
         {
@@ -41,9 +45,9 @@ internal sealed class ShareReadSession(ObservationScopeFactory scopes, SessionVa
         if (scope != await CaptureAsync(context.User, ct) ||
             !(await authorization.AuthorizeAsync(context.User, context, "FileServicesManage")).Succeeded)
             return Results.Forbid();
-        if (entry == null) return Results.NotFound();
-        return entry.Result.Stage is ShareOperationStage.Prepared or ShareOperationStage.Dispatching or ShareOperationStage.NativeCommitted
-            ? Results.Accepted(FileServiceApiRoutes.Operation(operationId), entry.Result) : Results.Ok(entry.Result);
+        if (result == null) return Results.NotFound();
+        return result.Stage is ShareOperationStage.Prepared or ShareOperationStage.Dispatching or ShareOperationStage.NativeCommitted
+            ? Results.Accepted(FileServiceApiRoutes.Operation(operationId), result) : Results.Ok(result);
     }
 
     internal async Task<IResult> ReadAsync(HttpContext context, string? shareRef, CancellationToken ct)

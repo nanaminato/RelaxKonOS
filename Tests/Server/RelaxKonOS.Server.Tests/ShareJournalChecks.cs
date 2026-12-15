@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.DataProtection;
+using RelaxKonOS.Protocol.Common;
 using RelaxKonOS.Protocol.FileServices;
 using RelaxKonOS.Server.FileServices;
 using RelaxKonOS.Server.Observations;
@@ -31,15 +32,41 @@ internal static class ShareJournalChecks
             (await reopened.ReserveAsync(other, Guid.NewGuid(), intent, "review", recovery with { Name = "PRIVATE-NAME" }, default)).Status == ShareReservation.Busy,
             "Duplicate operation, changed intent or overlapping target was accepted.");
         var prepared = accepted.Entry!;
+        Observation<FileShareItem> Observe(string? revision) => new(
+            ObservationSummary.Create(DateTimeOffset.UtcNow, [new(recovery.Provider, ObservationSourceStatus.Succeeded, [])]),
+            revision == null ? [] : [ShareObservations.Item(recovery.Provider,
+                new(recovery.Name, recovery.Name, "/fixture", null, true, true, false, [], false),
+                ShareOwnershipEvidence.Unknown, revision, false, false)]);
+        foreach (var (revision, expected) in new (string?, ShareRecoveryObservation)[]
+        {
+            ("rev", ShareRecoveryObservation.Before), ("after", ShareRecoveryObservation.ExpectedAfter),
+            ("another", ShareRecoveryObservation.Different), (null, ShareRecoveryObservation.Missing)
+        })
+        {
+            var report = await reopened.DescribeAsync(prepared, _ => Task.FromResult(Observe(revision)), default);
+            TestAssert.Assert(report.Stage == ShareOperationStage.ReconciliationRequired && report.RecoveryObservation == expected
+                && report.NativeCommitted == false, "Restart inferred completion or lost current native evidence.");
+        }
+        TestAssert.Assert(ShareOperationJournal.Compare(recovery, ShareObservations.Missing(recovery.Provider)) ==
+            ShareRecoveryObservation.Unavailable, "An unavailable inventory became a missing target.");
         var dispatch = prepared.Result with { Stage = ShareOperationStage.Dispatching, NativeCommitted = null };
         var sent = await journal.AdvanceAsync(prepared, dispatch, default);
         try
         {
-            await reopened.AdvanceAsync(prepared, dispatch, default);
+            await journal.AdvanceAsync(prepared, dispatch, default);
             throw new Exception("A stale writer advanced the same operation twice.");
         }
         catch (InvalidOperationException) { }
-        var written = await reopened.AdvanceAsync(sent, dispatch with
+        var interrupted = await reopened.DescribeAsync(sent, _ => Task.FromResult(Observe("after")), default);
+        TestAssert.Assert(interrupted is { Stage: ShareOperationStage.Unknown, NativeCommitted: null,
+            RecoveryObservation: ShareRecoveryObservation.ExpectedAfter }, "Matching state proved a lost operation committed.");
+        try
+        {
+            await reopened.AdvanceAsync(sent, dispatch with { Stage = ShareOperationStage.NativeCommitted, NativeCommitted = true }, default);
+            throw new Exception("A new process advanced an abandoned operation.");
+        }
+        catch (InvalidOperationException) { }
+        var written = await journal.AdvanceAsync(sent, dispatch with
             { Stage = ShareOperationStage.NativeCommitted, NativeCommitted = true }, default);
         var verified = written.Result with { Stage = ShareOperationStage.Verified,
             LedgerState = ShareRecordState.Recorded, AuditState = ShareRecordState.Recorded,
@@ -50,6 +77,9 @@ internal static class ShareJournalChecks
             throw new Exception("Failed audit reported as success.");
         }
         catch (InvalidOperationException) { }
+        var pendingAudit = await reopened.DescribeAsync(written, _ => Task.FromResult(Observe("after")), default);
+        TestAssert.Assert(pendingAudit is { Stage: ShareOperationStage.ReconciliationRequired, NativeCommitted: true },
+            "Restart lost acknowledged native commit while audit was incomplete.");
         var done = await journal.AdvanceAsync(written, verified, default);
         TestAssert.Assert(!done.Pending && done.Recovery == null &&
             (await reopened.ReserveAsync(owner, operation, intent, "review", recovery, default)).Entry == done,

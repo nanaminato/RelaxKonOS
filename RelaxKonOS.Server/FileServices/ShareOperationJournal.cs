@@ -3,6 +3,7 @@ using System.Text.Json;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.Data.Sqlite;
 using RelaxKonOS.Protocol.FileServices;
+using RelaxKonOS.Protocol.Common;
 using RelaxKonOS.Server.Observations;
 using RelaxKonOS.Server.Storage;
 
@@ -13,7 +14,7 @@ internal enum ShareReservation { Accepted, Replay, Conflict, Busy }
 // The minimal before-image is protected with the host key ring; it is never part of the HTTP receipt.
 internal sealed record ShareRecovery(string Provider, string Name, string? Description, bool? ReadOnly,
     string BeforeRevision, string ExpectedAfterDigest);
-internal sealed record ShareJournalEntry(string Owner, string Target, string IntentDigest, long Generation,
+internal sealed record ShareJournalEntry(Guid HostRun, string Owner, string Target, string IntentDigest, long Generation,
     ShareRecovery? Recovery, ShareChangeResult Result)
 {
     internal bool Pending => Result.Stage is ShareOperationStage.Prepared or ShareOperationStage.Dispatching
@@ -22,6 +23,7 @@ internal sealed record ShareJournalEntry(string Owner, string Target, string Int
 
 internal sealed class ShareOperationJournal(IConfiguration configuration, IHostEnvironment environment, IDataProtectionProvider keys)
 {
+    private readonly Guid _hostRun = Guid.NewGuid();
     private readonly StorageOptions _settings = configuration.GetSection("Storage").Get<StorageOptions>() ?? new();
 
     private SqliteConnection Open()
@@ -54,7 +56,7 @@ internal sealed class ShareOperationJournal(IConfiguration configuration, IHostE
         var owner = Owner(scope);
         var target = Hash(new { scope.HostId, recovery.Provider, Name = recovery.Name.ToUpperInvariant() });
         var digest = Hash(new { intent, reviewId });
-        var entry = new ShareJournalEntry(owner, target, digest, 0, recovery,
+        var entry = new ShareJournalEntry(_hostRun, owner, target, digest, 0, recovery,
             new(operationId, ShareOperationStage.Prepared, false, ShareRecordState.Pending, ShareRecordState.Pending,
                 ShareVerificationState.Pending, true));
         await using var connection = Open();
@@ -90,14 +92,15 @@ internal sealed class ShareOperationJournal(IConfiguration configuration, IHostE
         if (!await row.ReadAsync(ct)) return null;
         var bytes = Protector(id, owner).Unprotect((byte[])row[3]);
         var entry = JsonSerializer.Deserialize<ShareJournalEntry>(bytes);
-        if (entry?.Result == null || entry.Owner != owner || entry.Result.OperationId != id || entry.Target != row.GetString(0)
+        if (entry?.Result == null || entry.HostRun == Guid.Empty || entry.Owner != owner || entry.Result.OperationId != id || entry.Target != row.GetString(0)
             || entry.Pending != row.GetBoolean(1) || entry.Generation != row.GetInt64(2)) throw new InvalidDataException();
         return entry;
     }
 
     internal async Task<ShareJournalEntry> AdvanceAsync(ShareJournalEntry prior, ShareChangeResult result, CancellationToken ct)
     {
-        if (prior.Result.OperationId != result.OperationId || !Transition(prior.Result, result))
+        if (prior.HostRun != _hostRun || result.RecoveryObservation != ShareRecoveryObservation.None ||
+            prior.Result.OperationId != result.OperationId || !Transition(prior.Result, result))
             throw new InvalidOperationException("Invalid SMB operation transition.");
         var next = prior with { Generation = checked(prior.Generation + 1), Result = result };
         if (!next.Pending) next = next with { Recovery = null };
@@ -112,6 +115,44 @@ internal sealed class ShareOperationJournal(IConfiguration configuration, IHostE
         command.Parameters.AddWithValue("$prior", prior.Generation);
         if (await command.ExecuteNonQueryAsync(ct) != 1) throw new InvalidOperationException("Stale SMB operation.");
         return next;
+    }
+
+    // A previous host cannot still be awaited by this process. Compare evidence only; a
+    // matching snapshot does not prove who wrote it, so never resume, unlock or retry here.
+    internal async Task<ShareChangeResult> DescribeAsync(ShareJournalEntry entry,
+        Func<CancellationToken, Task<Observation<FileShareItem>>> observe, CancellationToken ct)
+    {
+        if (entry.HostRun == _hostRun || !entry.Pending) return entry.Result;
+        var match = ShareRecoveryObservation.Unavailable;
+        if (entry.Recovery is { } recovery)
+        {
+            try { match = Compare(recovery, await observe(ct)); }
+            catch (Exception error) when (error is FileServiceReadException or IOException or UnauthorizedAccessException
+                or SqliteException or TimeoutException) { ct.ThrowIfCancellationRequested(); }
+        }
+        return entry.Result with
+        {
+            Stage = entry.Result.NativeCommitted == null ? ShareOperationStage.Unknown : ShareOperationStage.ReconciliationRequired,
+            VerificationState = ShareVerificationState.Unknown,
+            RecoveryObservation = match,
+            Reobserve = true
+        };
+    }
+
+    internal static ShareRecoveryObservation Compare(ShareRecovery recovery, Observation<FileShareItem> inventory)
+    {
+        if (inventory.Summary.Outcome != ObservationOutcome.Complete) return ShareRecoveryObservation.Unavailable;
+        var matches = inventory.Items.Where(x => x.Resource.ProviderId == recovery.Provider &&
+            string.Equals(x.Resource.Value.Name, recovery.Name, StringComparison.OrdinalIgnoreCase)).Take(2).ToArray();
+        if (matches.Length == 0)
+            return inventory.Summary.Sources.Any(x => x.SourceId == recovery.Provider)
+                ? ShareRecoveryObservation.Missing : ShareRecoveryObservation.Unavailable;
+        if (matches.Length != 1 || matches[0].Resource.Revision is not { Length: > 0 } revision)
+            return ShareRecoveryObservation.Unavailable;
+        if (matches[0].Resource.Value.Name != recovery.Name) return ShareRecoveryObservation.Different;
+        if (revision == recovery.BeforeRevision) return ShareRecoveryObservation.Before;
+        return revision == recovery.ExpectedAfterDigest
+            ? ShareRecoveryObservation.ExpectedAfter : ShareRecoveryObservation.Different;
     }
 
     private void Bind(SqliteCommand command, ShareJournalEntry entry)

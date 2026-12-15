@@ -155,7 +155,9 @@ GET    /api/v1.0/file-services/smb/connection
 
 HostGlobal v24 新增 smb_share_operations。记录仅用于条件变更的去重、核对与恢复，普通观察不查询该表。操作号全局唯一，未决操作在同主机、提供者和规范共享名下互斥。记录使用主机 Data Protection 密钥保护，阶段推进按代次条件更新，结束后移除恢复原值。无法访问 SQLite 或密钥时不能依赖内存替代持久记录。
 
-GetShareOperationAsync 同时要求 FileServicesRead 和 FileServicesManage，核对主机、主体、工作区、设备和应用。处理中返回 202 和查询地址。未知结果单独返回，NativeCommitted 允许为空。无对应记录或其他主体返回 404，存储不可用返回 503。响应不含恢复原值、目标名称或评审内容。查询不触发原生操作。现有直接写入不生成新式回执，未查到记录不能据此判断是否已经写入。
+GetShareOperationAsync 同时要求 FileServicesRead 和 FileServicesManage，核对主机、主体、工作区、设备和应用。当前实例处理中返回 202 和查询地址。未知结果单独返回，NativeCommitted 允许为空。无对应记录或其他主体返回 404，存储不可用返回 503。响应不含恢复原值、目标名称或评审内容。现有直接写入不生成新式回执，未查到记录不能据此判断是否已经写入。
+
+查询其他服务实例遗留的未决记录时只读观察现场，返回 200 及 RecoveryObservation，区分原修订、预期修订、其他修订、未找到和证据不足。只在来源完整时判断缺失。未派发或已确认提交但未收尾的记录报告待核对，派发后失去回执的记录报告未知。修订相同不能证明操作归属。查询不会恢复写入、自动补偿或解锁目标。
 
 密码更新请求只在 Linux Samba capability 启用时存在；它在 TLS 请求体中短暂存在，映射为 Helper 的一次性强类型请求后立即丢弃。Windows 不提供密码相关 Endpoint 或 UI。密码不得进入日志、审计、异常 detail、DTO、持久化实体、operation replay payload 或 UI state。
 

@@ -151,6 +151,18 @@ internal static class SharePreviewHttpChecks
         TestAssert.Assert(unknown.StatusCode == HttpStatusCode.OK && queried is
             { Stage: ShareOperationStage.Unknown, NativeCommitted: null, Reobserve: true } &&
             helper.Previews == 1 && helper.Reads == 3, "Query replayed an indeterminate operation.");
+        var previousRun = new ShareOperationJournal(app.Configuration, app.Environment,
+            app.Services.GetRequiredService<IDataProtectionProvider>());
+        var abandonedId = Guid.NewGuid();
+        var abandoned = await previousRun.ReserveAsync(owner, abandonedId, intent, "abandoned",
+            new("samba.disk", "abandoned", null, true, resource.Revision!, "candidate"), default);
+        await previousRun.AdvanceAsync(abandoned.Entry!, abandoned.Entry!.Result with
+            { Stage = ShareOperationStage.Dispatching, NativeCommitted = null }, default);
+        using var afterRestart = await Lookup("manager", abandonedId);
+        var recovery = await afterRestart.Content.ReadFromJsonAsync<ShareChangeResult>(RelaxKonOsJsonOptions.Default);
+        TestAssert.Assert(afterRestart.StatusCode == HttpStatusCode.OK && recovery is
+            { Stage: ShareOperationStage.Unknown, NativeCommitted: null, RecoveryObservation: ShareRecoveryObservation.Unavailable }
+            && helper.Previews == 1 && helper.Reads == 4, "Restart polled forever or treated partial coverage as absence.");
         await app.StopAsync();
         Console.WriteLine("PASS SMB loopback preview authorization, strict JSON and Linux candidate isolation.");
     }

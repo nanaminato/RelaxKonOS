@@ -1,5 +1,9 @@
 # 内置应用无状态化实施记录
 
+## P2-03b · 跨实例未决操作核对
+
+Windows AMD64 Debug，Helper、Server.Tests、FileServices.Tests 构建，--host-storage-only、--smb-samples-only、--file-services-only、--managed-component-cleanup-only 和客户端 FileServices.Tests 全套通过。使用独立日志实例、同一 SQLite 文件和密钥验证旧实例不能推进阶段。回环 HTTP 查询不再对遗留操作持续返回 202，覆盖不完整时不推断目标消失。前后修订匹配、漂移或目标缺失均不触发重放。未做真实主机进程中断或文件发布。
+
 ## P2-03b · 受保护的操作记录与状态查询
 
 HostGlobal v24 新增 smb_share_operations。Windows AMD64 Debug，Helper、Server.Tests、FileServices.Tests 和 WindowPreviews.Tests 构建通过，--host-storage-only、--smb-samples-only、--file-services-only、--managed-component-cleanup-only、客户端 FileServices.Tests 全套及 --file-share-dialog-only 通过。真实 SQLite 和临时密钥测试重开、意图去重、同目标互斥、阶段代次、审计失败与结果未知保留。回环 HTTP 验证权限、404、202、脱敏与查询不重放。测试记录由隔离测试写入，生产提交链、重启现场比对及故障补偿尚未接入。
