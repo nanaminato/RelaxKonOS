@@ -610,8 +610,8 @@ Server、Helper 使用当前 user-execution 1.5 协议，`FileReadText` 在实�
 | GET / POST | `/worktrees/{worktreeRef}/tags` | 轻量标签列表/创建 |
 | POST | `/worktrees/{worktreeRef}/rebase`、`/worktrees/{worktreeRef}/cherry-pick` | 验证引用后执行，复用冲突处理 |
 | GET / POST | `/worktrees/{worktreeRef}/stashes` | 列表及 save/apply/pop/drop，操作现存记录时使用 SHA |
-| GET / POST | `/worktrees/{worktreeRef}/linked-worktrees` | 工作树列表/创建；可选新分支，留空则 detached |
-| POST | `/worktrees/{worktreeRef}/linked-worktrees/remove` | 移除干净且未锁定的关联工作树，不使用 force |
+| GET / POST | `/worktrees/{worktreeRef}/linked-worktrees` | 列表只展示可重新核验的同仓库工作树。创建需传 expectedRevision（workspaceRevision），目标父目录须已存在，目标路径须未占用。可选新分支，留空则 detached |
+| POST | `/worktrees/{worktreeRef}/linked-worktrees/remove` | 传入 path 及 expectedRevision（列表中该项的 removalRevision）。主工作树、当前工作树或已锁定项无移除修订。锁内复核目录身份、HEAD 和分支，拒绝含未跟踪、忽略文件或未完成原生操作的目标，不使用 force |
 | POST | `/worktrees/{worktreeRef}/patch` | 导出完整文本补丁，超过 200 KiB、二进制或非 UTF-8 内容拒绝导出 |
 | POST | `/worktrees/{worktreeRef}/patch/apply` | 输入服务器上补丁的绝对路径；先 check 再 apply，不使用 unsafe-paths |
 | POST | `/clone` | 克隆至服务器上的目标绝对路径；返回操作结果与目标路径，随后重新解析，可提示 HTTPS 凭据重试 |

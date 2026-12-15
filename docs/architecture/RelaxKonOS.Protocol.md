@@ -306,6 +306,8 @@ Compose 编排的**每个变更都是持久操作，不是同步结果**（`stac
 
 路由常量见 `GitApiRoutes`。服务端调用宿主 `git` CLI（`IHostGitCli`），工作树直接读取原生 Git，工作树引用绑定当前登录，收藏单独存储。详见 [`RelaxKonOS.GitClient.md`](../applications/RelaxKonOS.GitClient.md)。
 
+关联工作树创建和移除在请求正文传 expectedRevision，创建取 workspaceRevision，移除取所选条目的 removalRevision。移除时拒绝目录或 HEAD 已变化的目标，拒绝未跟踪和忽略文件。
+
 分支创建、删除、改名、跟踪设置、检出、合并、还原提交、重置、创建标签、变基、拣选、暂存栈操作和应用补丁统一要求查询参数 expectedRevision。其值取自确认前的 GitStatusDto.workspaceRevision。SDK 在取消令牌前传入该版本。服务端取得共同仓库与工作树锁后重新读取状态，缺版本返回 428，格式错误返回 400，版本变化返回 409 并要求重新评审。补丁文件位于工作树外时，其内容不在该摘要内。
 
 `GitWorkspaceContracts.cs` 增加轻量标签、提交引用操作、stash SHA、工作树、文本补丁及克隆的显式 DTO；路由包括 tags、rebase/cherry-pick、stashes、linked-worktrees、patch/patch/apply 和 clone。克隆返回 `GitCloneResult`（操作结果及成功后的目标路径，另行解析工作树），不返回失败时的伪仓库；HTTPS 凭据使用现有 askpass 边界。完整请求语义、上限与验证范围由 [GitClient 当前实现](../applications/RelaxKonOS.GitClient.md#标题栏菜单与工作区扩展2026-10-24) 维护。

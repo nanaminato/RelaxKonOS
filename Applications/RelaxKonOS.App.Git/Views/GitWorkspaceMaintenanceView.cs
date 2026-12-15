@@ -46,7 +46,7 @@ internal sealed class GitWorkspaceMaintenanceView : UserControl
             {
                 if (item is null) return new TextBlock();
                 var remove = Action("git.workspace.worktree_remove", vm.RemoveWorktreeCommand, item);
-                remove.IsEnabled = !item.IsLocked && !string.Equals(item.Path, vm.SelectedRepository?.Path, vm.RepositoryPathComparison);
+                remove.IsEnabled = item.RemovalRevision != null && !item.IsLocked && !string.Equals(item.Path, vm.SelectedRepository?.Path, vm.RepositoryPathComparison);
                 return new StackPanel { Spacing = 6, Margin = new Thickness(5), Children =
                 {
                     new TextBlock { Text = item.Path, TextWrapping = Avalonia.Media.TextWrapping.Wrap },

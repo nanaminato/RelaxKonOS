@@ -172,16 +172,24 @@ public sealed partial class GitClientViewModel
     [RelayCommand(CanExecute = nameof(CanManage))]
     private async Task NewWorktreeAsync()
     {
+        if (await CaptureWorkspaceReviewAsync() is not { } review) return;
         var repo = SelectedRepository;
         var values = await InputAsync("git.workspace.new_worktree", new GitInputField("git.workspace.destination"), new GitInputField("git.workspace.reference", "HEAD"), new GitInputField("git.workspace.new_branch_optional", "", false));
-        if (values is not null) await ExecuteWorkspaceOperationAsync(repo, id => client.CreateWorktreeAsync(id, new GitWorktreeCreateRequest(values[0], values[1], string.IsNullOrWhiteSpace(values[2]) ? null : values[2])), false);
+        if (values is not null)
+            await ExecuteWorkspaceOperationAsync(repo, id => RunReviewedAsync(review, revision =>
+                client.CreateWorktreeAsync(id, new GitWorktreeCreateRequest(revision, values[0], values[1],
+                    string.IsNullOrWhiteSpace(values[2]) ? null : values[2]))), false);
     }
     [RelayCommand(CanExecute = nameof(CanManage))]
     private async Task RemoveWorktreeAsync(GitWorktreeDto? tree)
     {
         var repo = SelectedRepository;
-        if (tree is null || ShowConfirmAsync is null || !await ShowConfirmAsync(FormatLabel("git.workspace.remove_worktree_confirm", tree.Path))) return;
-        await ExecuteWorkspaceOperationAsync(repo, id => client.RemoveWorktreeAsync(id, new GitWorktreeRemoveRequest(tree.Path)), false);
+        if (tree?.RemovalRevision is not { } revision || !Worktrees.Contains(tree)) return;
+        var review = new WorkspaceReview(_remoteProjectVersion, revision);
+        if (ShowConfirmAsync is null || !await ShowConfirmAsync(FormatLabel("git.workspace.remove_worktree_confirm", tree.Path))) return;
+        if (!Worktrees.Contains(tree)) return;
+        await ExecuteWorkspaceOperationAsync(repo, id => RunReviewedAsync(review, expected =>
+            client.RemoveWorktreeAsync(id, new GitWorktreeRemoveRequest(expected, tree.Path))), false);
     }
     [RelayCommand(CanExecute = nameof(CanManage))]
     private async Task SaveStashAsync()

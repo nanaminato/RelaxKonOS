@@ -1,5 +1,9 @@
 # 内置应用无状态化实施记录
 
+## P2-01 · 关联工作树创建与移除
+
+Windows AMD64 Debug。GitWorkspace.Tests 164 项、WindowPreviews 三组测试通过。创建核验工作区版本、父目录和目标占用。移除修订绑定选定工作树、共同目录、管理目录、HEAD 与分支。验证主工作树、锁定、脏文件、忽略文件和新提交拒绝，以及重新审阅后移除干净的合成关联工作树。外部 Git 不遵守宿主锁，系统身份、跨平台链接与并发仍需实测。
+
 ## P2-01 · 分支、历史和工作区操作的修订检查
 
 Windows AMD64 Debug。13 个写入口接入 expectedRevision，写锁内对比 workspaceRevision。GitWorkspace.Tests 161 项通过，含标签变化使分支请求失效，随后把 409 改为专用问题类型。WindowPreviews 首轮历史测试缺少切换项目后的状态，补齐模拟状态后 --git-capability-only、--project-editor-only、--git-dock-only 全部通过。Server.Tests --git-conflicts-only、ServerModules --module-residency-checks 通过。工作树外补丁内容、原生操作中间状态、外部进程竞态仍需补验。

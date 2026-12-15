@@ -1,5 +1,7 @@
 using RelaxKonOS.ServerModule.Git.Contracts;
 using System.Text;
+using System.Security.Cryptography;
+using System.Text.Json;
 using RelaxKonOS.Protocol.Git;
 
 namespace RelaxKonOS.ServerModule.Git;
@@ -116,13 +118,30 @@ public sealed partial class LocalGitRepositoryService
         var result = await RunGitAsync(ResolveGitPathOrThrow(), repo.Root, ["worktree", "list", "--porcelain", "-z"], cancellationToken);
         if (!result.Success) throw new InvalidOperationException(result.Error);
         var trees = new List<GitWorktreeDto>();
-        string? path = null, branch = null; bool locked = false;
+        string? path = null, branch = null, head = null; bool locked = false;
         foreach (var field in result.Output.Split('\0'))
         {
-            if (field.StartsWith("worktree ", StringComparison.Ordinal)) { path = field[9..]; branch = null; locked = false; }
+            if (field.StartsWith("worktree ", StringComparison.Ordinal)) { path = field[9..]; branch = head = null; locked = false; }
+            else if (field.StartsWith("HEAD ", StringComparison.Ordinal)) head = field[5..];
             else if (field.StartsWith("branch ", StringComparison.Ordinal)) branch = field.StartsWith("branch refs/heads/", StringComparison.Ordinal) ? field[18..] : field[7..];
             else if (field == "locked" || field.StartsWith("locked ", StringComparison.Ordinal)) locked = true;
-            else if (field.Length == 0 && path is not null) { trees.Add(new GitWorktreeDto(path, branch, locked)); path = null; }
+            else if (field.Length == 0 && path is not null)
+            {
+                var selected = path;
+                path = null;
+                if (!ValidNativePath(selected)) continue;
+                var root = Path.GetFullPath(selected);
+                var actual = await ResolveWriteTargetAsync(root, userId, cancellationToken);
+                if (actual == null || actual.Common != repo.CommonId || actual.Root != actual.Selected) continue;
+                string? revision = null;
+                if (!locked && actual.Root != repo.RootId && actual.Admin != actual.Common
+                    && head is { Length: 40 or 64 } && head.All(Uri.IsHexDigit))
+                {
+                    revision = Convert.ToHexStringLower(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(
+                        new[] { repo.RootId, actual.Common, actual.Admin, actual.Root, root, head, branch })));
+                }
+                trees.Add(new GitWorktreeDto(revision, root, branch, locked));
+            }
         }
         return trees;
     }
@@ -137,7 +156,9 @@ public sealed partial class LocalGitRepositoryService
         var path = CheckedAbsolutePath(request.Path);
         var repo = RequireTarget(target, userId, cancellationToken);
         var git = ResolveGitPathOrThrow();
-        return await WithWriteLockAsync(repo, userId, cancellationToken, async () =>
+        var parent = Path.GetDirectoryName(path) ?? throw new ArgumentException("A parent directory is required.");
+        var parentId = await host.DirectoryIdentityAsync(parent, cancellationToken);
+        return await WithWorkspaceRevisionAsync(repo, request.ExpectedRevision!, userId, cancellationToken, async () =>
         {
             var sha = await CommitShaAsync(git, repo.Root, request.Reference, cancellationToken);
             List<string> args = ["worktree", "add"];
@@ -149,6 +170,9 @@ public sealed partial class LocalGitRepositoryService
                 args.AddRange(["-b", branch]);
             }
             else args.Add("--detach");
+            if (await host.DirectoryIdentityAsync(parent, cancellationToken) != parentId
+                || await host.GetInfoAsync(path, cancellationToken) != null)
+                return new GitOperationResult(false, "status_changed");
             args.AddRange(["--", path, sha]);
             var result = await RunGitAsync(git, repo.Root, args, cancellationToken);
             return new GitOperationResult(result.Success, "worktree", Message: result.Success ? null : result.Error);
@@ -160,6 +184,17 @@ public sealed partial class LocalGitRepositoryService
         var repo = RequireTarget(target, userId, cancellationToken);
         return await WithWriteLockAsync(repo, userId, cancellationToken, async () =>
         {
+            async Task<bool> MatchesAsync() =>
+                (await ListWorktreesAsync(repo, userId, cancellationToken)).Any(item =>
+                    item.Path == path && item.RemovalRevision != null && item.RemovalRevision == request.ExpectedRevision);
+            if (!await MatchesAsync()) return new GitOperationResult(false, "status_changed");
+            // Git may delete ignored files even without --force. Treat those as user data too.
+            var status = await RunGitAsync(ResolveGitPathOrThrow(), path,
+                ["status", "--porcelain=v2", "-z", "-uall", "--ignored=matching", "--ignore-submodules=none"], cancellationToken);
+            if (!status.Success || status.Output.Length != 0
+                || await ConflictOperationNameAsync(ResolveGitPathOrThrow(), path, cancellationToken) != null)
+                return new GitOperationResult(false, "worktree", Message: "Worktree is not verified clean.");
+            if (!await MatchesAsync()) return new GitOperationResult(false, "status_changed");
             // Git refuses the main, dirty and locked worktrees; never bypass it with --force.
             var result = await RunGitAsync(ResolveGitPathOrThrow(), repo.Root, ["worktree", "remove", "--", path], cancellationToken);
             return new GitOperationResult(result.Success, "worktree", Message: result.Success ? null : result.Error);

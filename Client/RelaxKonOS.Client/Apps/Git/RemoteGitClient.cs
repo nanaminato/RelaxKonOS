@@ -39,10 +39,10 @@ public sealed class RemoteGitClient(HttpClient http, IAuthSession session) : ISe
         => SendAsync<IReadOnlyList<GitWorktreeDto>>(HttpMethod.Get, GitApiRoutes.ListWorktrees.Replace("{id}", Uri.EscapeDataString(id)), null, cancellationToken);
 
     public Task<GitOperationResult> CreateWorktreeAsync(string id, GitWorktreeCreateRequest request, CancellationToken cancellationToken = default)
-        => SendAsync<GitOperationResult>(HttpMethod.Post, GitApiRoutes.CreateWorktree.Replace("{id}", Uri.EscapeDataString(id)), request, cancellationToken);
+        => SendReviewedAsync(GitApiRoutes.CreateWorktree, id, request, cancellationToken);
 
     public Task<GitOperationResult> RemoveWorktreeAsync(string id, GitWorktreeRemoveRequest request, CancellationToken cancellationToken = default)
-        => SendAsync<GitOperationResult>(HttpMethod.Post, GitApiRoutes.RemoveWorktree.Replace("{id}", Uri.EscapeDataString(id)), request, cancellationToken);
+        => SendReviewedAsync(GitApiRoutes.RemoveWorktree, id, request, cancellationToken);
 
     public Task<GitPatchDto> ExportPatchAsync(string id, GitPatchRequest request, CancellationToken cancellationToken = default)
         => SendAsync<GitPatchDto>(HttpMethod.Post, GitApiRoutes.ExportPatch.Replace("{id}", Uri.EscapeDataString(id)), request, cancellationToken);

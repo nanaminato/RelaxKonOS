@@ -176,19 +176,31 @@ Check(!pop.Success && pop.Conflicts?.Contains("file.txt") == true && (await serv
 await Run(path, "reset", "--hard", "HEAD");
 Check((await service.StashAsync(id, (await service.GetStatusAsync(id, user)).WorkspaceRevision!, user, new("drop", stash.Sha))).Success, "Explicit stash drop removes selected SHA");
 var linked = Path.Combine(root, "linked 文件");
-Check((await service.CreateWorktreeAsync(id, user, new(linked, "HEAD", "feature/linked"))).Success, "Creates linked worktree with a new branch");
+Check((await service.CreateWorktreeAsync(id, user, new((await service.GetStatusAsync(id, user)).WorkspaceRevision, linked, "HEAD", "feature/linked"))).Success, "Creates linked worktree with a new branch");
 Check((await service.ListWorktreesAsync(id, user)).Any(tree => tree.Path.Replace('\\', '/') == linked.Replace('\\', '/') && tree.Branch == "feature/linked"), "Lists linked path and branch with spaces and Unicode");
+var removal = (await service.ListWorktreesAsync(id, user)).Single(tree => tree.Path == linked).RemovalRevision;
+Check(removal != null, "Clean linked worktree supplies a removal revision");
 await File.WriteAllTextAsync(Path.Combine(linked, "file.txt"), "dirty\n");
-Check(!(await service.RemoveWorktreeAsync(id, user, new(linked))).Success && Directory.Exists(linked), "Dirty worktree removal is refused without deleting files");
+Check(!(await service.RemoveWorktreeAsync(id, user, new(removal, linked))).Success && Directory.Exists(linked), "Dirty worktree removal is refused without deleting files");
 await Run(linked, "reset", "--hard", "HEAD");
 await Run(path, "worktree", "lock", linked);
-Check(!(await service.RemoveWorktreeAsync(id, user, new(linked))).Success, "Locked worktree removal is refused");
+Check(!(await service.RemoveWorktreeAsync(id, user, new(removal, linked))).Success, "Locked worktree removal is refused");
 await Run(path, "worktree", "unlock", linked);
-Check((await service.RemoveWorktreeAsync(id, user, new(linked))).Success && !Directory.Exists(linked), "Clean linked worktree can be removed");
-Check(!(await service.RemoveWorktreeAsync(id, user, new(path))).Success, "Main worktree cannot be removed");
-await Reject(async () => { await service.CreateWorktreeAsync(id, user, new("relative")); }, "Relative worktree destinations are rejected");
-await Reject(async () => { await service.CreateWorktreeAsync(id, user, new(Path.Combine(path, ".git", "bad"))); }, "Destinations inside .git are rejected");
-await Reject(async () => { await service.CreateWorktreeAsync(id, user, new(Path.Combine(path, ".GIT", "bad"))); }, "Git metadata path protection is case-insensitive");
+await File.AppendAllTextAsync(Path.Combine(path, ".git", "info", "exclude"), "\nignored-local.tmp\n");
+var ignored = Path.Combine(linked, "ignored-local.tmp");
+await File.WriteAllTextAsync(ignored, "preserve");
+Check(!(await service.RemoveWorktreeAsync(id, user, new(removal, linked))).Success
+    && await File.ReadAllTextAsync(ignored) == "preserve", "Ignored worktree data blocks removal");
+File.Delete(ignored);
+await Run(linked, "-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "--allow-empty", "-m", "other window");
+Check(!(await service.RemoveWorktreeAsync(id, user, new(removal, linked))).Success && Directory.Exists(linked),
+    "A new linked HEAD invalidates removal");
+removal = (await service.ListWorktreesAsync(id, user)).Single(tree => tree.Path == linked).RemovalRevision;
+Check((await service.RemoveWorktreeAsync(id, user, new(removal, linked))).Success && !Directory.Exists(linked), "Clean linked worktree can be removed");
+Check(!(await service.RemoveWorktreeAsync(id, user, new(removal, path))).Success, "Main worktree cannot be removed");
+await Reject(async () => { await service.CreateWorktreeAsync(id, user, new((await service.GetStatusAsync(id, user)).WorkspaceRevision, "relative")); }, "Relative worktree destinations are rejected");
+await Reject(async () => { await service.CreateWorktreeAsync(id, user, new((await service.GetStatusAsync(id, user)).WorkspaceRevision, Path.Combine(path, ".git", "bad"))); }, "Destinations inside .git are rejected");
+await Reject(async () => { await service.CreateWorktreeAsync(id, user, new((await service.GetStatusAsync(id, user)).WorkspaceRevision, Path.Combine(path, ".GIT", "bad"))); }, "Git metadata path protection is case-insensitive");
 var clonePath = Path.Combine(root, "clone");
 var clone = await service.CloneAsync(new(path, clonePath), user);
 if (!clone.Result.Success)
