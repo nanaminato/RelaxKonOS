@@ -724,12 +724,27 @@ static void CheckOverviewKeyboard(string recipe, bool scaled = false)
         Check(systemUi.HandleKey(Key.Tab, taskView) && systemUi.IsOverviewVisible &&
             systemUi.SelectedIndex == 0 && windows.ActiveWindow == originalWindow,
             "Holding Ctrl+Alt+Tab preserves the selected card.");
+        var activeStatus = switcher.GetVisualDescendants().OfType<TextBlock>()
+            .Single(text => text.Classes.Contains("overview-status") && text.IsEffectivelyVisible &&
+                text.DataContext is WindowOverviewCard { Item.IsActive: true });
+        Check(activeStatus.DataContext is WindowOverviewCard current && current.WindowId == originalWindow!.Info.Id &&
+            activeStatus.Text == RelaxKonOS.Client.Localization.LocalizedText.Get("shell.overview.active") &&
+            !activeStatus.TextLayout.TextLines.Any(line => line.HasCollapsed),
+            "The current window is explicitly labeled independently of keyboard selection.");
+        window.UpdateLayout();
+        using (var activeFrame = window.CaptureRenderedFrame() ?? throw new Exception("Missing active window frame."))
+        {
+            var directory = Directory.CreateDirectory(Path.Combine(System.AppContext.BaseDirectory, "preview-qa"));
+            activeFrame.Save(Path.Combine(directory.FullName, $"overview-active-{recipe}-{scaled}.png"));
+        }
         var previousCards = systemUi.Cards.ToArray();
         systemUi.HandleKey(Key.Tab, KeyModifiers.Shift);
         Dispatcher.UIThread.RunJobs();
         Check(previousCards.SequenceEqual(systemUi.Cards) && systemUi.Cards.Count(item => item.IsSelected) == 1,
             "Moving the highlight reuses every overview card with a single selection.");
         Check(systemUi.SelectedIndex == 8 && scroll.Offset.Y > 0, "Shift+Tab reveals the last card.");
+        Check(activeStatus.IsEffectivelyVisible && activeStatus.DataContext is WindowOverviewCard { IsSelected: false, Item.IsActive: true } &&
+            windows.ActiveWindow == originalWindow, "Moving selection leaves the current marker on the original window.");
         var selected = switcher.FindControl<ItemsControl>("PART_Cards")!.ContainerFromIndex(8)!;
         var card = selected.GetVisualDescendants().OfType<Border>().Single(b => b.Classes.Contains("overview-card"));
         var title = card.GetVisualDescendants().OfType<TextBlock>().Single(b => b.Classes.Contains("overview-card-title"));
@@ -745,7 +760,7 @@ static void CheckOverviewKeyboard(string recipe, bool scaled = false)
             Equals(ToolTip.GetTip(close), Avalonia.Automation.AutomationProperties.GetName(close)),
             "Overview close identifies its window by title to both pointer and screen reader users.");
         var openCard = card.GetVisualDescendants().OfType<Button>().Single(b => b.Classes.Contains("overview-card-open"));
-        var minimizedLabel = card.GetVisualDescendants().OfType<TextBlock>().Single(b => b.Classes.Contains("overview-minimized"));
+        var statusLabel = card.GetVisualDescendants().OfType<TextBlock>().Single(b => b.Classes.Contains("overview-status"));
         var projection = systemUi.Cards[8];
         var original = projection.Item;
         var fallback = card.GetVisualDescendants().OfType<Grid>().Single(g => g.Classes.Contains("overview-window-icon"));
@@ -769,17 +784,25 @@ static void CheckOverviewKeyboard(string recipe, bool scaled = false)
         preview.Refresh(force: true);
         Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
         Check(preview.HasImage && !fallback.IsEffectivelyVisible, "A newly captured thumbnail replaces the fallback.");
-        projection.Item = original with { State = WindowState.Minimized };
+        projection.Item = original with { IsActive = true };
         Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
-        Check(minimizedLabel.IsEffectivelyVisible && !string.IsNullOrWhiteSpace(minimizedLabel.Text) &&
-            !minimizedLabel.TextLayout.TextLines.Any(line => line.HasCollapsed) && !minimizedLabel.IsHitTestVisible &&
-            minimizedLabel.TranslatePoint(new Point(minimizedLabel.Bounds.Width, 0), close)!.Value.X <= 0 &&
-            minimizedLabel.TranslatePoint(new Point(0, minimizedLabel.Bounds.Height), title)!.Value.Y <= 0 &&
-            Avalonia.Automation.AutomationProperties.GetHelpText(openCard) == minimizedLabel.Text,
+        Check(statusLabel.IsEffectivelyVisible && statusLabel.Text == activeStatus.Text &&
+            !statusLabel.TextLayout.TextLines.Any(line => line.HasCollapsed) && !statusLabel.IsHitTestVisible &&
+            statusLabel.TranslatePoint(new Point(statusLabel.Bounds.Width, 0), close)!.Value.X <= 0 &&
+            statusLabel.TranslatePoint(new Point(0, statusLabel.Bounds.Height), title)!.Value.Y <= 0 &&
+            Avalonia.Automation.AutomationProperties.GetHelpText(openCard) == statusLabel.Text,
+            "Current status fits beside close and describes the active window without intercepting clicks.");
+        projection.Item = original with { IsActive = true, State = WindowState.Minimized };
+        Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+        Check(statusLabel.IsEffectivelyVisible && statusLabel.Text == RelaxKonOS.Client.Localization.LocalizedText.Get("shell.overview.minimized") &&
+            !statusLabel.TextLayout.TextLines.Any(line => line.HasCollapsed) && !statusLabel.IsHitTestVisible &&
+            statusLabel.TranslatePoint(new Point(statusLabel.Bounds.Width, 0), close)!.Value.X <= 0 &&
+            statusLabel.TranslatePoint(new Point(0, statusLabel.Bounds.Height), title)!.Value.Y <= 0 &&
+            Avalonia.Automation.AutomationProperties.GetHelpText(openCard) == statusLabel.Text,
             "Minimized status fits beside close and describes the window to assistive technology.");
         projection.Item = original;
         Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
-        Check(!minimizedLabel.IsVisible && string.IsNullOrEmpty(Avalonia.Automation.AutomationProperties.GetHelpText(openCard)),
+        Check(!statusLabel.IsVisible && string.IsNullOrEmpty(Avalonia.Automation.AutomationProperties.GetHelpText(openCard)),
             "Restoring a window clears both minimized indicators.");
         var left = card.TranslatePoint(default, scroll)!.Value.X;
         Check(left >= -1 && left + card.Bounds.Width <= scroll.Viewport.Width + 1, "Card fits horizontally.");

@@ -46,6 +46,20 @@
             <Setter Property="Opacity" Value="{DynamicResource WindowInactiveOpacity}" />
         </Style>
 
+        <Style Selector="TextBlock.overview-status">
+            <Setter Property="IsVisible" Value="False" />
+        </Style>
+        <Style Selector="Border.overview-card.active TextBlock.overview-status">
+            <Setter Property="IsVisible" Value="True" />
+            <Setter Property="Text" Value="{loc:Loc shell.overview.active}" />
+        </Style>
+        <Style Selector="Border.overview-card.active Button.overview-card-open">
+            <Setter Property="AutomationProperties.HelpText" Value="{loc:Loc shell.overview.active}" />
+        </Style>
+        <Style Selector="Border.overview-card.minimized TextBlock.overview-status">
+            <Setter Property="IsVisible" Value="True" />
+            <Setter Property="Text" Value="{loc:Loc shell.overview.minimized}" />
+        </Style>
         <Style Selector="Border.overview-card.minimized Button.overview-card-open">
             <Setter Property="AutomationProperties.HelpText" Value="{loc:Loc shell.overview.minimized}" />
         </Style>
@@ -231,10 +245,10 @@
                                             Background="{DynamicResource FocusRingBrush}" CornerRadius="2"
                                             Width="32" Height="3" Margin="0,0,0,6" IsHitTestVisible="False"
                                             HorizontalAlignment="Center" VerticalAlignment="Bottom" />
-                                    <TextBlock Classes="overview-minimized" Text="{loc:Loc shell.overview.minimized}"
+                                    <TextBlock Classes="overview-status"
                                                Margin="12,7,44,0" VerticalAlignment="Top" FontSize="12"
                                                Foreground="{DynamicResource TextSecondaryBrush}" TextTrimming="CharacterEllipsis"
-                                               IsHitTestVisible="False" IsVisible="{Binding Item.IsMinimized}" />
+                                               IsHitTestVisible="False" />
                                     <!-- Keep the disabled close target from passing clicks to the open button. -->
                                     <Border HorizontalAlignment="Right" VerticalAlignment="Top" Background="Transparent"
                                             Width="{DynamicResource MinimumHitTarget}" Height="{DynamicResource MinimumHitTarget}"
