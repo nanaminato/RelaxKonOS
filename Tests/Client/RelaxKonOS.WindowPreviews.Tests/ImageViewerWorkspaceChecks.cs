@@ -475,6 +475,11 @@ internal static class ImageViewerWorkspaceChecks
             var pilotViewport = pilotView.FindControl<ScrollViewer>("ImageViewport")!;
             var landscape = pilotViewport.Extent;
             var pilotImage = pilotView.FindControl<Image>("PreviewImage")!;
+            double HorizontalDetail() => pilotViewport.TranslatePoint(
+                new Point(pilotViewport.Bounds.Width / 2, pilotViewport.Bounds.Height / 2), pilotImage)!.Value.X;
+            pilotViewport.Offset = new Vector(52, 0);
+            Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+            var beforeTurn = HorizontalDetail();
             KeyPress(pilotWindow, Key.R, KeyModifiers.Control | KeyModifiers.Shift);
             Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
             var left = pilotImage.TranslatePoint(default, pilotViewport)!.Value;
@@ -483,6 +488,14 @@ internal static class ImageViewerWorkspaceChecks
                 && rotatedEnd.Y < left.Y && Math.Abs(left.X - rotatedEnd.X) < 1
                 && pilotViewport.Extent.Width < landscape.Width && pilotViewport.Extent.Height > landscape.Height,
                 "The Japanese pilot rotates left at manual zoom and exchanges the scroll axes.");
+            Check(Math.Abs(HorizontalDetail() - beforeTurn) <= 1,
+                $"Rotating left keeps the same detail centered along the long axis: {beforeTurn} -> {HorizontalDetail()}.");
+            KeyPress(pilotWindow, Key.R, KeyModifiers.Control);
+            Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+            Check(Math.Abs(HorizontalDetail() - beforeTurn) <= 1,
+                $"Rotating back restores the original detail: {beforeTurn} -> {HorizontalDetail()}.");
+            KeyPress(pilotWindow, Key.R, KeyModifiers.Control | KeyModifiers.Shift);
+            Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
             KeyPress(pilotWindow, Key.W, KeyModifiers.None);
             Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
             var widthAction = pilotView.FindControl<MenuItem>("FitWidthAction")!;

@@ -64,10 +64,20 @@ public partial class ImageViewerView : UserControl
                 if (!_pointerZoom) _wheelRemainder = 0;
             }
         };
+        Point? rotationDetail = null;
+        Point Center() => new(ImageViewport.Bounds.Width / 2, ImageViewport.Bounds.Height / 2);
+        // The rotation binding changes the coordinate transform before layout runs.
+        viewModel.ManualRotationStarting += () => rotationDetail = ImageViewport.TranslatePoint(Center(), PreviewImage);
         viewModel.ManualZoomChanged += () =>
         {
-            if (!_pointerZoom)
-                RestoreZoomAnchor(new Point(ImageViewport.Bounds.Width / 2, ImageViewport.Bounds.Height / 2));
+            if (rotationDetail is { } detail)
+            {
+                rotationDetail = null;
+                ImageViewport.UpdateLayout();
+                if (PreviewImage.TranslatePoint(detail, ImageViewport) is { } position)
+                    ImageViewport.Offset += position - Center();
+            }
+            else if (!_pointerZoom) RestoreZoomAnchor(Center());
         };
         window.KeyDown += (_, e) =>
         {

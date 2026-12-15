@@ -175,6 +175,7 @@ public sealed partial class ImageViewerViewModel : ObservableObject, IDisposable
 
     private void Rotate(int degrees)
     {
+        if (Mode == ZoomMode.Manual) ManualRotationStarting?.Invoke();
         Rotation = (Rotation + degrees) % 360;
         if (Mode != ZoomMode.Manual) ApplyFit(Mode);
         else ManualZoomChanged?.Invoke();
@@ -190,6 +191,7 @@ public sealed partial class ImageViewerViewModel : ObservableObject, IDisposable
         else ResetZoom();
     }
 
+    internal event Action? ManualRotationStarting;
     internal event Action? ManualZoomChanged;
 
     private void SetManualZoom(double percent)
