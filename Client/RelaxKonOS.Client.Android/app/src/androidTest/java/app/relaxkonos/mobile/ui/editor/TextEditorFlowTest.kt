@@ -14,6 +14,7 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.test.*
@@ -50,7 +51,8 @@ class TextEditorFlowTest {
     private val closed = mutableStateOf(false)
     private val darkTheme = mutableStateOf(false)
 
-    private fun showEditor(existingFile: Boolean = true) {
+    private fun showEditor(existingFile: Boolean = true, source: RemoteTextFile = file) {
+        readFile = source
         val app = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as RelaxKonApplication
         val gateway = object : RelaxKonGateway by app.container.gateway {
             override suspend fun login(serverUrl: String, identifier: String, password: CharArray) = ApiResult.Success(
@@ -68,11 +70,11 @@ class TextEditorFlowTest {
             rule.activity.window.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
             editor = TextEditorViewModel(session, TextEditorRepository(gateway, session))
             store.put("editor", editor)
-            editor.start(session.state.value as SessionState.Active, file.path.takeIf { existingFile })
+            editor.start(session.state.value as SessionState.Active, source.path.takeIf { existingFile })
         }
         rule.setContent { MaterialTheme(colorScheme = if (darkTheme.value) darkColorScheme() else lightColorScheme()) {
             if (closed.value) Text("Parent page")
-            else TextEditorContent(editor, file.path.takeIf { existingFile }, { savedCallbacks++ }, { closed.value = true })
+            else TextEditorContent(editor, source.path.takeIf { existingFile }, { savedCallbacks++ }, { closed.value = true })
         } }
         rule.waitUntil(5_000) { !editor.busy && (!existingFile || editor.baseline != null) }
     }
@@ -157,6 +159,25 @@ class TextEditorFlowTest {
         all.assertIsNotEnabled()
         rule.onNodeWithText(text(R.string.editor_no_matches)).performScrollTo().assertIsDisplayed()
         rule.runOnIdle { assertEquals("xxa", editor.value.text); assertEquals(0, writes) }
+    }
+
+    @Test fun longPathStartsAtFilenameAndScrollsWithoutDisplacingDraft() {
+        val path = "/" + "nested-folder/".repeat(48) + "review.txt"
+        showEditor(source = file.copy(path = path))
+        val title = rule.onNodeWithText(path)
+        val viewport = rule.onNode(SemanticsMatcher.keyIsDefined(SemanticsProperties.HorizontalScrollAxisRange)
+            and hasAnyDescendant(hasText(path)))
+        val axis = viewport.fetchSemanticsNode().config[SemanticsProperties.HorizontalScrollAxisRange]
+        assertTrue(axis.reverseScrolling && axis.value() == 0f && axis.maxValue() > 0f)
+        val body = rule.onNode(hasSetTextAction() and hasText("original"))
+        body.assertIsDisplayed().assertHeightIsAtLeast(56.dp)
+        val before = body.getUnclippedBoundsInRoot()
+        viewport.performTouchInput { swipeRight() }
+        rule.waitUntil(5_000) { axis.value() > 0f }
+        title.assertIsDisplayed()
+        assertEquals(before, body.getUnclippedBoundsInRoot())
+        rule.onNodeWithText(text(R.string.editor_save)).assertIsDisplayed()
+        rule.runOnIdle { assertEquals("original", editor.value.text); assertEquals(0, writes) }
     }
 
     @Test fun unsavedCloseCanReturnToDraftOrExplicitlyDiscard() {

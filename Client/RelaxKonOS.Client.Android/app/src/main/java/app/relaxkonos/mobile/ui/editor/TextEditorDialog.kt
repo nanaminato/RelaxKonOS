@@ -4,6 +4,7 @@ import app.relaxkonos.mobile.ui.common.ActionLabel
 import app.relaxkonos.mobile.ui.common.CheckboxOption
 import app.relaxkonos.mobile.ui.common.StatusTone
 import app.relaxkonos.mobile.ui.common.OperationMessageDialog
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
@@ -80,7 +81,12 @@ internal fun TextEditorContent(editor: TextEditorViewModel, path: String?,
             Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding().padding(Spacing.md), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
                 ScreenHeader(stringResource(R.string.editor_title), onBack = { if (!editor.busy) close() })
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-                    Text(editor.verificationPath ?: editor.baseline?.path ?: stringResource(R.string.editor_new), style = MaterialTheme.typography.titleSmall)
+                    val displayPath = editor.verificationPath ?: editor.baseline?.path ?: stringResource(R.string.editor_new)
+                    key(displayPath) {
+                        SelectionContainer(Modifier.horizontalScroll(rememberScrollState(), reverseScrolling = true)) {
+                            Text(displayPath, style = MaterialTheme.typography.titleSmall, maxLines = 1, softWrap = false)
+                        }
+                    }
                     OperationMessageDialog(if (editor.busy) null else if (editor.unknown) stringResource(R.string.editor_unknown) else if (editor.failed) stringResource(R.string.editor_failed) else null, tone = if (editor.unknown) StatusTone.Warning else StatusTone.Danger)
 
                     if (editor.saved) Text(stringResource(R.string.editor_saved), color = MaterialTheme.colorScheme.primary)
