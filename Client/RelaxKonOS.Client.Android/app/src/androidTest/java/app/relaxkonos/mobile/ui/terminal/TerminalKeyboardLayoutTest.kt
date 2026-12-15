@@ -112,6 +112,25 @@ class TerminalKeyboardLayoutTest {
         assertTrue("editor stays inside the visible window", bounds.bottom <= window.bottom)
     }
 
+    @OptIn(androidx.compose.ui.test.ExperimentalTestApi::class)
+    @Test fun heldEnterAndNumpadEnterSubmitOneLinePerPress() {
+        val sent = mutableListOf<String>()
+        showTablet {
+            ServerTerminalContent(owner, state, {}, {}, { sent.add(it) }, { _, _ -> }, {}, {},
+                imeInsets = WindowInsets(0))
+        }
+        val editor = rule.onNode(hasSetTextAction())
+        editor.performClick().performTextInput("echo first")
+        editor.performKeyInput {
+            keyDown(Key.Enter)
+            advanceEventTime(850)
+            keyUp(Key.Enter)
+        }
+        editor.performTextInput("echo second")
+        editor.performKeyInput { pressKey(Key.NumPadEnter) }
+        rule.runOnIdle { assertEquals(listOf("echo first\r", "echo second\r"), sent) }
+    }
+
     @Test fun phoneEditorStaysAboveKeyboardWithNavigationInsetConsumed() {
         show(360.dp, 640.dp, 330.dp, consumedBottom = 24.dp)
         assertReadableEditorAndOutput()

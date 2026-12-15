@@ -20,8 +20,6 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.Button
 import androidx.compose.material3.AlertDialog
@@ -31,7 +29,6 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -57,7 +54,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.unit.dp
@@ -68,6 +64,7 @@ import app.relaxkonos.mobile.servercenter.SshTerminalSessions
 import app.relaxkonos.mobile.ui.common.ScreenHeader
 import app.relaxkonos.mobile.ui.icons.DesktopIcon
 import app.relaxkonos.mobile.ui.icons.DesktopIcons
+import app.relaxkonos.mobile.ui.terminal.TerminalCommandField
 import app.relaxkonos.mobile.ui.terminal.TerminalChrome
 import app.relaxkonos.mobile.ui.terminal.TerminalScreenLayout
 import app.relaxkonos.mobile.ui.terminal.TerminalTopBar
@@ -376,16 +373,9 @@ internal fun SshTerminalContent(
     }, input = { compactInput ->
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
             verticalAlignment = Alignment.CenterVertically) {
-            OutlinedTextField(
-                value = input,
-                onValueChange = onDraftChange,
-                modifier = Modifier.weight(1f).heightIn(min = 56.dp),
-                label = { Text(stringResource(R.string.ssh_terminal_input)) },
-                maxLines = if (compactInput) 1 else 3,
-                enabled = state.connected,
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
-                keyboardActions = KeyboardActions(onSend = { sendLine() }),
-            )
+            TerminalCommandField(state.sessionId, input, onDraftChange, ::sendLine,
+                stringResource(R.string.ssh_terminal_input), state.connected, compactInput,
+                Modifier.weight(1f).heightIn(min = 56.dp))
             Button(onClick = { sendLine() }, enabled = state.connected) {
                 Text(stringResource(R.string.ssh_terminal_send))
             }

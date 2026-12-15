@@ -25,8 +25,6 @@ import androidx.compose.foundation.text.InlineTextContent
 import androidx.compose.foundation.text.appendInlineContent
 import androidx.compose.ui.text.Placeholder
 import androidx.compose.ui.text.PlaceholderVerticalAlign
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.DisableSelection
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.lazy.LazyColumn
@@ -44,7 +42,6 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -90,7 +87,6 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -544,22 +540,20 @@ internal fun ServerTerminalContent(
         }
     }, input = { compact ->
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Spacing.sm), verticalAlignment = Alignment.CenterVertically) {
-            OutlinedTextField(value = input, onValueChange = presentation::edit, modifier = Modifier.weight(1f).heightIn(min = 56.dp).focusRequester(commandFocus).onPreviewKeyEvent { event ->
-                if (event.type != KeyEventType.KeyDown) false
-                else if (event.isCtrlPressed && event.isShiftPressed && event.key == Key.V) { reviewClipboard(); true }
-                else if (event.isCtrlPressed && event.isShiftPressed && event.key == Key.C) { copyOutput(); true }
-                else if (event.isCtrlPressed && event.isShiftPressed && event.key == Key.F) {
-                    returnToCommand = true
-                    presentation.searchOpen = true
-                    true
-                }
-                else if (event.key == Key.Enter && !event.isShiftPressed) { sendLine(); true }
-                else if (state.canInput && input.isEmpty()) terminalHardwarePayload(event, state.frame.applicationCursor)?.let { onSend(it); true } ?: false
-                else false
-            },
-                label = { Text(stringResource(R.string.terminal_input)) }, enabled = state.canInput,
-                maxLines = if (compact) 1 else 3,
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send), keyboardActions = KeyboardActions(onSend = { sendLine() }))
+            TerminalCommandField(state.sessionId, input, presentation::edit, ::sendLine,
+                stringResource(R.string.terminal_input), state.canInput, compact,
+                Modifier.weight(1f).heightIn(min = 56.dp).focusRequester(commandFocus).onPreviewKeyEvent { event ->
+                    if (event.type != KeyEventType.KeyDown) false
+                    else if (event.isCtrlPressed && event.isShiftPressed && event.key == Key.V) { reviewClipboard(); true }
+                    else if (event.isCtrlPressed && event.isShiftPressed && event.key == Key.C) { copyOutput(); true }
+                    else if (event.isCtrlPressed && event.isShiftPressed && event.key == Key.F) {
+                        returnToCommand = true
+                        presentation.searchOpen = true
+                        true
+                    }
+                    else if (state.canInput && input.isEmpty()) terminalHardwarePayload(event, state.frame.applicationCursor)?.let { onSend(it); true } ?: false
+                    else false
+                })
             Button(onClick = { sendLine() }, enabled = state.canInput) { Text(stringResource(R.string.terminal_send)) }
         }
     }, collapsedInput = {

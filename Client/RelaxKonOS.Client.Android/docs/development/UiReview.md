@@ -14,6 +14,10 @@
 
 真实宿主副作用与设备矩阵按照 [验证要求](Verification.md) 执行。Git 不属于 Android 支持范围，其余功能边界见 [移动端功能精简](../design/MobileSimplification.md)。
 
+## 终端命令输入与确认
+
+emulator-5580 上 TerminalKeyboardLayoutTest、SshTerminalKeyboardLayoutTest 和 SshTerminalSessionsLayoutTest 共 25 项通过。Compose 注入按键，覆盖按住 Enter 850 ms 只发送一次、数字键盘回车、Shift+Enter 替换行中选区、多行确认取消后保留草稿。另测系统输入法、会话切换和键盘遮挡。使用测试会话，未接实体键盘或远端主机。
+
 ## 终端平板布局与键盘遮挡
 
 emulator-5580 上服务器终端和 SSH 终端的键盘布局、会话测试基线 23 项通过。加严断言后复跑 7 项平板用例通过。两种终端按 Compose 节点实际密度核对可见区域为 960 × 600 dp，模拟 330 dp 键盘时核对输入框底边未越过键盘上沿。覆盖父层已消费键盘边距、侧栏收起后保留草稿、切换会话和宽字符查找。平板尺寸通过局部密度模拟，系统输入法用例仍沿用设备密度。未连接真实业务主机。

@@ -31,6 +31,12 @@ import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.performTextInputSelection
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.test.withKeyDown
 import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.onRoot
@@ -99,6 +105,31 @@ class SshTerminalKeyboardLayoutTest {
         rule.onNode(hasSetTextAction()).performImeAction()
         rule.runOnIdle { assertEquals(listOf("echo 手机输入\r"), sent) }
         rule.onNode(hasSetTextAction()).assertIsDisplayed()
+    }
+
+    @OptIn(androidx.compose.ui.test.ExperimentalTestApi::class)
+    @Test fun enterSendsOnceAndMultilineStillRequiresConfirmation() {
+        show(360.dp, 640.dp, 0.dp)
+        val editor = rule.onNode(hasSetTextAction())
+        editor.performClick().performTextInput("echo first")
+        editor.performKeyInput {
+            keyDown(Key.Enter)
+            advanceEventTime(850)
+            keyUp(Key.Enter)
+        }
+        rule.runOnIdle { assertEquals(listOf("echo first\r"), sent) }
+        editor.performTextInput("line one -- line two")
+        editor.performTextInputSelection(TextRange(8, 12))
+        editor.performKeyInput { withKeyDown(Key.ShiftLeft) { pressKey(Key.Enter) } }
+        rule.runOnIdle { assertEquals(listOf("echo first\r"), sent) }
+        rule.onNodeWithText("line one\nline two").assertExists()
+        editor.performKeyInput { pressKey(Key.NumPadEnter) }
+        rule.runOnIdle { assertEquals(listOf("echo first\r"), sent) }
+        rule.onNodeWithText(rule.activity.getString(R.string.terminal_paste_title)).assertIsDisplayed()
+        rule.runOnIdle { assertEquals(1, sent.size) }
+        rule.onNodeWithText(rule.activity.getString(R.string.common_cancel)).performClick()
+        rule.onNodeWithText("line one\nline two").assertIsDisplayed()
+        rule.runOnIdle { assertEquals(1, sent.size) }
     }
 
     @Test fun tabletParentConsumedImeDoesNotApplyItTwice() {
