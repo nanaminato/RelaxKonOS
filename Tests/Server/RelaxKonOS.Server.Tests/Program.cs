@@ -533,7 +533,8 @@ if (args.Contains("--current-nginx-only"))
 if (args.Contains("--nginx-native-only"))
 {
     NginxNativeChecks.Syntax();
-    Console.WriteLine("Native Nginx syntax checks passed.");
+    await NginxNativeChecks.GraphAsync();
+    Console.WriteLine("Native Nginx syntax and graph checks passed.");
     return;
 }
 if (args.Contains("--webserver-only"))
