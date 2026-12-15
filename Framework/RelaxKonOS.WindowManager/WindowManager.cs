@@ -456,8 +456,15 @@ public sealed class WindowManager : IWindowManager
     {
         // A later veto must leave earlier editors intact. Check the foreground first,
         // including minimized editors, and reject a changed workspace rather than guessing.
-        var snapshot = _windows.Reverse().Select(w => (Window: w, Guard: w.CanCloseAsync)).ToArray();
-        if (IsSystemModalOpen || snapshot.Any(item => item.Window.IsModalDialog || item.Window.IsCheckingClose)) return false;
+        if (IsSystemModalOpen) return false;
+        var snapshot = _windows.OrderByDescending(w => w.IsOnScreen).ThenByDescending(w => w.View.ZIndex)
+            .Select(w => (Window: w, Guard: w.CanCloseAsync)).ToArray();
+        if (snapshot.FirstOrDefault(item => item.Window.IsModalDialog).Window is { } dialog)
+        {
+            RevealExitBlocker(dialog);
+            return false;
+        }
+        if (snapshot.Any(item => item.Window.IsCheckingClose)) return false;
         var approved = new List<RemoteWindow>();
         try
         {
@@ -465,7 +472,11 @@ public sealed class WindowManager : IWindowManager
             {
                 if (!_windows.Contains(window) || window.HasOpenDialog || window.CanCloseAsync != guard) return false;
                 if (guard is null) continue;
-                if (!await CheckCloseAsync(window)) return false;
+                if (!await CheckCloseAsync(window))
+                {
+                    RevealExitBlocker(window);
+                    return false;
+                }
                 // Do not accept more edits under a previous approval while another editor asks.
                 if (window.View.IsEnabled)
                 {
@@ -481,6 +492,14 @@ public sealed class WindowManager : IWindowManager
         {
             foreach (var view in approved) view.SetCurrentValue(InputElement.IsEnabledProperty, true);
         }
+    }
+
+    private void RevealExitBlocker(ManagedWindow window)
+    {
+        // The guard can complete after a session change. Leave newer windows and system prompts alone.
+        if (!_windows.Contains(window) || IsSystemModalOpen) return;
+        if (!window.IsOnScreen) Restore(window);
+        else if (window != _active || !window.View.IsKeyboardFocusWithin) Focus(window);
     }
 
     private async Task CloseWithGuardAsync(ManagedWindow window)

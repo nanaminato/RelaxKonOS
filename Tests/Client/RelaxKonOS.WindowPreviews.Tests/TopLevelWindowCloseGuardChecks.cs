@@ -32,8 +32,11 @@ internal static class TopLevelWindowCloseGuardChecks
             PumpUntil(() => exit.IsCompleted);
             Check(!exit.Result && calls == 1 && manager.Windows.Count == 2 && active.View.IsEnabled,
                 "A minimized editor can veto host exit without closing an earlier editor.");
+            Check(background.IsOnScreen && manager.ActiveWindow == background,
+                "A minimized editor that blocks exit is restored and activated.");
             background.CanCloseAsync = () => throw new InvalidOperationException();
             Check(!manager.CanCloseHostAsync().Result, "A failing guard cannot discard the workspace.");
+            manager.Focus(active);
             var gate = new TaskCompletionSource<bool>();
             active.CanCloseAsync = () => gate.Task;
             var pending = manager.CanCloseHostAsync();
@@ -43,6 +46,30 @@ internal static class TopLevelWindowCloseGuardChecks
             PumpUntil(() => pending.IsCompleted);
             Check(!pending.Result && manager.Windows.Single() == active, "A changed workspace invalidates host exit.");
             Check(manager.CanCloseHostAsync().Result, "Approving the remaining editor permits host exit.");
+        }
+
+        {
+            var manager = NewManager(out var first);
+            var second = manager.Create(new WindowCreateOptions(new AppId("test.other"), "Second",
+                new TextBox(), new Rect(20, 20, 400, 300)));
+            var order = new List<string>();
+            first.CanCloseAsync = () => { order.Add("first"); return Task.FromResult(true); };
+            second.CanCloseAsync = () => { order.Add("second"); return Task.FromResult(false); };
+            manager.Focus(first);
+            Check(!manager.CanCloseHostAsync().Result && order.SequenceEqual(["first", "second"]) &&
+                manager.ActiveWindow == second && first.View.IsEnabled,
+                "Host exit follows the visual stack and brings the blocking editor forward.");
+            order.Clear();
+            manager.Minimize(second);
+            Check(!manager.CanCloseHostAsync().Result && order.SequenceEqual(["first", "second"]),
+                "Minimizing the most recently raised window puts it after visible editors.");
+            manager.ShowDialogAsync<bool>(first, "Pending", _ => new TextBox());
+            var pendingDialog = manager.ActiveWindow;
+            manager.Focus(second);
+            order.Clear();
+            Check(pendingDialog?.IsModalDialog == true && !manager.CanCloseHostAsync().Result &&
+                manager.ActiveWindow == pendingDialog && order.Count == 0,
+                "An open dialog is surfaced before any further exit checks.");
         }
 
         // A window nothing guards keeps closing immediately; the shared close path must not

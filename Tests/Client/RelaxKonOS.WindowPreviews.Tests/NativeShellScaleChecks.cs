@@ -325,6 +325,21 @@ internal static class NativeShellScaleChecks
         fields[2].SetCurrentValue(TextBlock.TextProperty, "研发工作区");
         await Task.Delay(160);
         Capture("connection");
+        // Rendering the capture can finish before the native input surface reflects the panel.
+        // Require a real hit at the button centre before posting a single pointer gesture.
+        for (var frame = 0; ; frame++)
+        {
+            var center = dismiss.TranslatePoint(new Point(dismiss.Bounds.Width / 2, dismiss.Bounds.Height / 2), host)!.Value;
+            var hit = Avalonia.Input.InputExtensions.InputHitTest(host, center) as Visual;
+            if (hit == dismiss || (hit != null && dismiss.IsVisualAncestorOf(hit)))
+            {
+                if (frame > 0) Console.WriteLine($"Connection close became hittable after {frame} checks.");
+                break;
+            }
+            if (frame == 30)
+                throw new InvalidOperationException($"Connection close at {center} is covered by {hit?.GetType().Name}.");
+            await Task.Delay(16);
+        }
         var hitTrace = new List<string>();
         void RecordHit(object? sender, Avalonia.Input.PointerEventArgs e)
         {
@@ -377,6 +392,16 @@ internal static class NativeShellScaleChecks
         if (!owner.IsActive || !draft.IsFocused || draft.SelectedText != "fini")
             throw new InvalidOperationException($"{shell.Descriptor.Id} failed to restore the selection: {draft.SelectionStart}-{draft.SelectionEnd}.");
         Console.WriteLine($"PASS: {shell.Descriptor.Id} task button restores the selected text.");
+        var reviewDraft = owner.CanCloseAsync;
+        owner.CanCloseAsync = () => Task.FromResult(false);
+        windows.Minimize(owner);
+        await Task.Delay(120);
+        RequestHostClose(host);
+        for (var i = 0; i < 20 && !draft.IsFocused; i++) await Task.Delay(50);
+        if (!host.IsVisible || !owner.IsOnScreen || !owner.IsActive || !draft.IsFocused || draft.SelectedText != "fini")
+            throw new InvalidOperationException($"Host exit failed to reveal the minimized editor in {shell.Descriptor.Id}.");
+        owner.CanCloseAsync = reviewDraft;
+        Console.WriteLine($"PASS: {shell.Descriptor.Id} host exit reveals a minimized blocking editor and its selection.");
         Capture("caption");
         var close = owner.View.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "PART_Close");
         // A keyboard user who deliberately focused the caption should return there.
