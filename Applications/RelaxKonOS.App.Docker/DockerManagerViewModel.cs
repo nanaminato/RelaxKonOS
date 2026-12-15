@@ -28,6 +28,9 @@ public sealed partial class DockerManagerViewModel(IServerDockerResources resour
     [NotifyPropertyChangedFor(nameof(ShowEmptyContainers), nameof(ShowEmptyImages), nameof(ShowEmptyNetworks), nameof(ShowEmptyVolumes), nameof(ShowEmptyStacks))]
     private bool _inventoryRefreshFailed;
     [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(StartEngineCommand), nameof(StopEngineCommand), nameof(RestartEngineCommand))]
+    private bool _engineStatusFailed;
+    [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(ShowEmptyContainers), nameof(ShowEmptyImages), nameof(ShowEmptyNetworks), nameof(ShowEmptyVolumes), nameof(ShowEmptyStacks))]
     private bool _inventoryLoaded;
     private bool InventoryReady => InventoryLoaded && !InventoryRefreshFailed && IsDockerAvailable && !IsLoading;
@@ -55,7 +58,9 @@ public sealed partial class DockerManagerViewModel(IServerDockerResources resour
     public IReadOnlyList<string> RestartPolicies { get; } = ["no", "always", "unless-stopped", "on-failure"];
 
     [ObservableProperty] private DockerLabel _statusText;
-    [ObservableProperty] private bool _isLoading;
+    [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(StartEngineCommand), nameof(StopEngineCommand), nameof(RestartEngineCommand))]
+    private bool _isLoading;
     [ObservableProperty] private bool _isOperationRunning;
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasOperationActivity))]
@@ -67,6 +72,7 @@ public sealed partial class DockerManagerViewModel(IServerDockerResources resour
     [NotifyCanExecuteChangedFor(nameof(StopEngineCommand))]
     [NotifyCanExecuteChangedFor(nameof(RestartEngineCommand))]
     [NotifyPropertyChangedFor(nameof(ShowEmptyContainers), nameof(ShowEmptyImages), nameof(ShowEmptyNetworks), nameof(ShowEmptyVolumes), nameof(ShowEmptyStacks))]
+    [NotifyCanExecuteChangedFor(nameof(StartEngineCommand))]
     private bool _isDockerAvailable;
     [ObservableProperty] private string _engineVersion = "—";
     [ObservableProperty] private string _enginePlatform = "—";
@@ -279,17 +285,17 @@ public sealed partial class DockerManagerViewModel(IServerDockerResources resour
     {
         if (IsLoading) return;
         IsLoading = true;
+        Task<DockerStatusDto>? statusTask = null;
         try
         {
-            var statusTask = resources.GetStatusAsync();
+            statusTask = resources.GetStatusAsync();
             var containersTask = resources.ListContainersAsync();
             var imagesTask = resources.ListImagesAsync();
             var networksTask = resources.ListNetworksAsync();
             var volumesTask = resources.ListVolumesAsync();
             var stacksTask = resources.ListStacksAsync();
             await Task.WhenAll(statusTask, containersTask, imagesTask, networksTask, volumesTask, stacksTask);
-            var status = await statusTask;
-            ApplyEngineStatus(status);
+            ApplyEngineStatus(await statusTask);
             var selectedId = SelectedContainer?.Id;
             SelectedContainer = null;
             Replace(Containers, await containersTask);
@@ -321,7 +327,14 @@ public sealed partial class DockerManagerViewModel(IServerDockerResources resour
         catch (Exception exception)
         {
             InventoryRefreshFailed = true;
-            StatusText = text.Ref("docker.status.failed", exception.Message);
+            // A stopped engine may still report its status while inventory calls fail.
+            if (statusTask is { IsCompletedSuccessfully: true }) ApplyEngineStatus(await statusTask);
+            else
+            {
+                EngineStatusFailed = true;
+                IsDockerAvailable = false;
+                StatusText = text.Ref("docker.status.failed", statusTask?.Exception?.GetBaseException().Message ?? exception.Message);
+            }
         }
         finally { IsLoading = false; }
     }
@@ -335,17 +348,19 @@ public sealed partial class DockerManagerViewModel(IServerDockerResources resour
     /// Asked before a stop or restart, which terminates every running container on the host. The
     /// manager has no window of its own, so the shell supplies the dialog.
     /// </summary>
-    public Func<string, Task<bool>>? RequestEngineConfirmationAsync { get; set; }
+    public Func<string, string, Task<bool>>? RequestEngineConfirmationAsync { get; set; }
 
-    [ObservableProperty] private bool _isEngineActionRunning;
+    [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(StartEngineCommand), nameof(StopEngineCommand), nameof(RestartEngineCommand))]
+    private bool _isEngineActionRunning;
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasEngineFeedback))]
     private DockerLabel _engineActionText;
     public bool HasEngineFeedback => !string.IsNullOrWhiteSpace(EngineActionText.Resolve());
 
     /// <summary>A stopped engine can be started; only a reachable one can be stopped or restarted.</summary>
-    private bool CanStartEngine => !IsEngineActionRunning;
-    private bool CanStopEngine => !IsEngineActionRunning && IsDockerAvailable;
+    private bool CanStartEngine => !IsEngineActionRunning && !IsLoading && !EngineStatusFailed && !IsDockerAvailable;
+    private bool CanStopEngine => !IsEngineActionRunning && !IsLoading && IsDockerAvailable && !EngineStatusFailed;
 
     [RelayCommand(CanExecute = nameof(CanStartEngine))] private Task StartEngineAsync() => ApplyEngineActionAsync(DockerEngineAction.Start);
     [RelayCommand(CanExecute = nameof(CanStopEngine))] private Task StopEngineAsync() => ApplyEngineActionAsync(DockerEngineAction.Stop);
@@ -358,33 +373,43 @@ public sealed partial class DockerManagerViewModel(IServerDockerResources resour
     /// </summary>
     private async Task ApplyEngineActionAsync(DockerEngineAction action)
     {
-        if (IsEngineActionRunning) return;
+        var start = action == DockerEngineAction.Start;
+        if (start ? !CanStartEngine : !CanStopEngine) return;
         var segment = DockerEngineActionRoutes.Segment(action);
-        if (action != DockerEngineAction.Start && RequestEngineConfirmationAsync is not null
-            && !await RequestEngineConfirmationAsync(text.Get($"docker.engine.confirm.{segment}")))
-        {
-            EngineActionText = text.Ref("docker.engine.status.cancelled");
-            return;
-        }
-
         IsEngineActionRunning = true;
-        EngineActionText = text.Ref($"docker.engine.status.{segment}");
         try
         {
-            var result = await resources.ApplyEngineActionAsync(action, confirmed: true);
-            EngineActionText = result.Success
-                ? text.Ref("docker.engine.status.completed")
-                : text.Ref(result.ProblemCode);
+            if (!start)
+            {
+                if (RequestEngineConfirmationAsync is not { } confirm)
+                {
+                    EngineActionText = text.Ref("docker.engine.problem.confirmation_required");
+                    return;
+                }
+                if (!await confirm(text.Get($"docker.engine.confirm.{segment}"), text.Get($"docker.engine.{segment}")) ||
+                    !IsDockerAvailable || EngineStatusFailed || IsLoading)
+                {
+                    EngineActionText = text.Ref("docker.engine.status.cancelled");
+                    return;
+                }
+            }
+
+            EngineActionText = text.Ref($"docker.engine.status.{segment}");
+            try
+            {
+                var result = await resources.ApplyEngineActionAsync(action, confirmed: true);
+                if (result.Status is { } status) ApplyEngineStatus(status);
+                EngineActionText = result.Success
+                    ? text.Ref("docker.engine.status.completed")
+                    : text.Ref(result.ProblemCode);
+            }
+            finally { await RefreshAsync(); }
         }
         catch (Exception exception)
         {
             EngineActionText = text.Ref("docker.engine.status.failed", exception.Message);
         }
-        finally
-        {
-            IsEngineActionRunning = false;
-            await RefreshAsync();
-        }
+        finally { IsEngineActionRunning = false; }
     }
 
     [RelayCommand(CanExecute = nameof(HasSelectedContainer))] private Task StartContainerAsync() => ApplyContainerActionAsync("start");
@@ -1149,6 +1174,7 @@ public sealed partial class DockerManagerViewModel(IServerDockerResources resour
 
     private void ApplyEngineStatus(DockerStatusDto status, bool updateMessage = true)
     {
+        EngineStatusFailed = false;
         IsDockerAvailable = status.IsAvailable;
         EngineVersion = status.ServerVersion ?? "—";
         EnginePlatform = string.Join(" / ", new[] { status.OperatingSystem, status.Architecture }.Where(value => !string.IsNullOrWhiteSpace(value)));

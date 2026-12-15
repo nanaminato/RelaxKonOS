@@ -12,6 +12,7 @@ internal static class DockerSubmissionChecks
         var client = DispatchProxy.Create<IRemoteDockerClient, DockerSubmissionStub>();
         var stub = (DockerSubmissionStub)(object)client;
         var vm = new DockerManagerViewModel(client, DockerLocalization.ForLanguage(language)) { IsDockerAvailable = true, StackName = "draft", ComposeYaml = "services: {}" };
+        CheckEngineReview(vm.Labels);
         vm.ValidateStackCommand.ExecuteAsync(null).GetAwaiter().GetResult();
         Check(vm.HasStackPreview, "Successful validation exposes the preview.");
         vm.StackName = "next";
@@ -216,6 +217,70 @@ internal static class DockerSubmissionChecks
         }
     }
 
+    private static void CheckEngineReview(DockerText text)
+    {
+        var client = DispatchProxy.Create<IRemoteDockerClient, DockerSubmissionStub>();
+        var stub = (DockerSubmissionStub)(object)client;
+        var model = new DockerManagerViewModel(client, text) { IsDockerAvailable = true };
+        model.StopEngineCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+        Check(stub.EngineWrites.Count == 0 && model.EngineActionText.Resolve() == text.Get("docker.engine.problem.confirmation_required"),
+            "Missing engine confirmation must not authorize a stop.");
+        var decision = new TaskCompletionSource<bool>();
+        var reviews = new List<(string, string)>();
+        model.RequestEngineConfirmationAsync = (message, action) => { reviews.Add((message, action)); return decision.Task; };
+        var stop = model.StopEngineCommand.ExecuteAsync(null);
+        Check(!model.RestartEngineCommand.CanExecute(null) && !model.StartEngineCommand.CanExecute(null) &&
+            reviews.Single() == (text.Get("docker.engine.confirm.stop"), text.Get("docker.engine.stop")),
+            "A stop names the action and blocks concurrent engine commands.");
+        model.RestartEngineCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+        decision.SetResult(false);
+        stop.GetAwaiter().GetResult();
+        Check(reviews.Count == 1 && stub.EngineWrites.Count == 0 && stub.StatusReads == 0 && model.RestartEngineCommand.CanExecute(null),
+            "Cancellation restores controls without a write or refresh.");
+        decision = new();
+        var stale = model.RestartEngineCommand.ExecuteAsync(null);
+        model.IsDockerAvailable = false;
+        decision.SetResult(true);
+        stale.GetAwaiter().GetResult();
+        Check(stub.EngineWrites.Count == 0, "A stopped engine cannot consume a stale restart.");
+        model.IsDockerAvailable = true;
+        stub.StatusCheck = new();
+        var restart = model.RestartEngineCommand.ExecuteAsync(null);
+        Check(reviews.Last() == (text.Get("docker.engine.confirm.restart"), text.Get("docker.engine.restart")) &&
+            stub.EngineWrites.SequenceEqual([(DockerEngineAction.Restart, true)]) && stub.StatusReads == 1 &&
+            !model.StopEngineCommand.CanExecute(null), "Restart stays exclusive through status verification.");
+        stub.StatusCheck.SetResult(new(true, "", "test", "test", "test"));
+        restart.GetAwaiter().GetResult();
+        stub.FailInventory = true;
+        stub.StatusCheck = null;
+        stub.EngineAvailable = false;
+        model.StopEngineCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+        Check(stub.EngineWrites.Count == 2 && stub.EngineWrites.Last() == (DockerEngineAction.Stop, true) &&
+            model.InventoryRefreshFailed && model.StartEngineCommand.CanExecute(null) && !model.StopEngineCommand.CanExecute(null),
+            "A stopped engine can be started even when its inventory is unavailable.");
+        stub.EngineAvailable = true;
+        stub.FailInventory = false;
+        model.StartEngineCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+        Check(stub.EngineWrites.Count == 3 && stub.EngineWrites.Last().Action == DockerEngineAction.Start &&
+            reviews.Count == 4 && !model.StartEngineCommand.CanExecute(null) && model.StopEngineCommand.CanExecute(null),
+            "Start needs no interruption review and follows the refreshed engine status.");
+        stub.FailInventory = true;
+        model.RefreshCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+        Check(model.InventoryRefreshFailed && !model.EngineStatusFailed && model.StopEngineCommand.CanExecute(null),
+            "A list failure must not hide a verified engine.");
+        stub.StatusCheck = new();
+        stub.StatusCheck.SetException(new IOException("status unavailable"));
+        model.RefreshCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+        Check(model.EngineStatusFailed && model.StatusText.Resolve().Contains("status unavailable") &&
+            !model.StartEngineCommand.CanExecute(null) && !model.StopEngineCommand.CanExecute(null) &&
+            !model.RestartEngineCommand.CanExecute(null), "Unknown status cannot authorize engine actions.");
+        stub.StatusCheck = null;
+        stub.FailInventory = false;
+        model.RefreshCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+        Check(!model.EngineStatusFailed && model.RestartEngineCommand.CanExecute(null), "Refresh restores engine commands.");
+        Console.WriteLine("Docker engine confirmation, cancellation, exclusion and status verification passed.");
+    }
+
     private static void Check(bool condition, string message)
     {
         if (!condition) throw new InvalidOperationException(message);
@@ -250,6 +315,8 @@ public class DockerSubmissionStub : DispatchProxy
     public Func<string, Task<IReadOnlyList<DockerStackOperationDto>>> History =
         _ => Task.FromResult<IReadOnlyList<DockerStackOperationDto>>([]);
     public bool FailInventory;
+    public bool EngineAvailable = true;
+    public List<(DockerEngineAction Action, bool Confirmed)> EngineWrites = [];
     public TaskCompletionSource<DockerContainerLogsDto?> Logs = new();
     public TaskCompletionSource<DockerContainerStatsDto?> Stats = new();
     public TaskCompletionSource<DockerOperationResult> CreateResult = new();
@@ -335,10 +402,15 @@ public class DockerSubmissionStub : DispatchProxy
             Submissions++;
             return Pending.Task;
         }
+        if (method.Name == "ApplyEngineActionAsync")
+        {
+            EngineWrites.Add(((DockerEngineAction)args![0]!, (bool)args[1]!));
+            return Task.FromResult(new DockerEngineControlResult(true, "", null));
+        }
         if (method.Name == "GetStatusAsync")
         {
             StatusReads++;
-            return StatusCheck?.Task ?? Task.FromResult(new DockerStatusDto(true, "", "test", "test", "test"));
+            return StatusCheck?.Task ?? Task.FromResult(new DockerStatusDto(EngineAvailable, "", "test", "test", "test"));
         }
         var type = method.ReturnType.GetGenericArguments().Single();
         object? value = type.IsGenericType && type.GetGenericTypeDefinition() == typeof(IReadOnlyList<>)

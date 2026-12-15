@@ -33,7 +33,7 @@
                     <Button Content="{loc:Loc docker.engine.stop}" Command="{Binding StopEngineCommand}" />
                     <Button Content="{loc:Loc docker.engine.restart}" Command="{Binding RestartEngineCommand}" />
                 </WrapPanel>
-                <TextBlock Text="{loc:Loc docker.engine.control.warning}" Foreground="{DynamicResource WarningBrush}" FontSize="12" TextWrapping="Wrap" />
+                <TextBlock IsVisible="{Binding IsDockerAvailable}" Text="{loc:Loc docker.engine.control.warning}" Foreground="{DynamicResource WarningBrush}" FontSize="12" TextWrapping="Wrap" />
                 <TextBlock IsVisible="{Binding HasEngineFeedback}" Text="{Binding EngineActionText}" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap" />
             </StackPanel>
         </Border>

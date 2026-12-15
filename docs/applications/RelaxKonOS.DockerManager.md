@@ -8,7 +8,9 @@
 
 Developer 配置将 Docker Manager 列为交互式安装项。用户从应用安装器的官方应用列表获取归档并确认联合部署计划。应用包要求服务端 `relaxkonos.docker` 模块提供 `server.docker`。已启用且健康的兼容模块可复用。若服务端没有兼容模块，也没有可用的可信模块制品，计划会报告缺少依赖。Docker Engine 的运行时安装由组件中心单独处理。
 
-桌面 Docker Manager 通过 SDK 控制已安装引擎、读取代理状态和管理当前账户的镜像源。停止和重启仍需确认。运行时安装由组件中心处理，主机代理写入由桌面设置处理。
+桌面 Docker Manager 通过 SDK 控制已安装引擎、读取代理状态和管理当前账户的镜像源。运行时安装由组件中心处理，主机代理写入由桌面设置处理。
+
+桌面停止或重启引擎前说明对运行中容器的影响，提交按钮标明“停止引擎”或“重启引擎”。未接入确认窗口、取消或确认时引擎已不可用，均不发送操作。确认、提交和回读期间禁用其他引擎命令。启动沿用直接执行流程。资源列表刷新失败时保留成功读取的引擎状态，旧资源行仍禁止操作。若引擎状态请求失败，三个引擎命令均不可用，刷新成功后按实际状态恢复。
 
 > **模块归属（2026-10-28）**：容器/镜像/网络/卷编辑、Compose、栈操作协调器、引擎生命周期与 Docker 代理界面归官方模块 `relaxkonos.docker`，默认启用；设置 `Modules:Docker:Enabled=false` 并重启后，`/api/v1.0/docker/*` 与 `server.docker` 能力消失，桌面 Docker Manager 因缺少该能力在启动前被拒绝。**引擎传输本身留在 Core**：应用部署、Docker 运行时安装、Nginx/Mihomo/FRP 与受管运行时下载都直接使用 `IDockerEngineService`、`IDockerRuntimeInstaller`、`IDockerProxyResolver` 与 `IOutboundHttpClientFactory`，禁用管理界面既不会卸载 Docker，也不会让这些下载意外走直连。详见[模块设计实施记录](../architecture/RelaxKonOS.ModulesAndExtensions.Design.md#docker-模块与引擎传输边界2026-10-28)。
 > **停用门禁（2026-10-28）**：Compose 栈操作账本（`stack-operations.json`）留在 Core，并被 Host 的停用门禁读取。若账本里还有 `Queued`/`Running` 的操作，`Modules:Docker:Enabled=false` 会让 Server **拒绝启动**并打印具体操作 ID 与项目名——先启用模块让协调器把操作对账成 `interrupted`，再停用即可。账本不可读同样按「状态未知」阻止，不会为了允许停用而清账。
