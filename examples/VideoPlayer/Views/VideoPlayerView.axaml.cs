@@ -19,12 +19,31 @@ public partial class VideoPlayerView : UserControl
             if (change.Property == IsEnabledProperty && !PlaybackSpeed.IsEnabled && rates.IsOpen)
                 rates.Hide();
         };
+        void CancelSpeedMenu()
+        {
+            rates.Hide();
+            PlaybackSpeed.Focus(NavigationMethod.Directional);
+        }
         foreach (var speed in VideoPlayerViewModel.Speeds)
         {
             var option = new MenuItem
             {
                 Header = $"{speed:0.##}×", ToggleType = MenuItemToggleType.Radio, Tag = speed
             };
+            option.AddHandler(KeyDownEvent, (_, e) =>
+            {
+                if (!rates.IsOpen || !(e.KeyModifiers == KeyModifiers.None && e.Key is Key.Escape or Key.BrowserBack ||
+                    e.KeyModifiers == KeyModifiers.Alt && e.Key == Key.Left)) return;
+                e.Handled = true;
+                CancelSpeedMenu();
+            }, Avalonia.Interactivity.RoutingStrategies.Tunnel);
+            option.AddHandler(PointerPressedEvent, (_, e) =>
+            {
+                if (!rates.IsOpen || e.KeyModifiers != KeyModifiers.None ||
+                    e.GetCurrentPoint(option).Properties.PointerUpdateKind != PointerUpdateKind.XButton1Pressed) return;
+                e.Handled = true;
+                CancelSpeedMenu();
+            }, Avalonia.Interactivity.RoutingStrategies.Tunnel);
             option.Click += (_, _) =>
             {
                 if (DataContext is VideoPlayerViewModel current) current.ChangeSpeed(speed);

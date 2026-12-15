@@ -506,6 +506,12 @@ Windows 11 示例桌面同进程补验（2026-12-13）：`--native-video` 在 80
 
 ## 实施与验证记录
 
+### 视频播放器示例包 0.2.19-dev · 取消倍速选择
+
+Windows x64 Release 无头测试通过。640 × 420 播放窗口使用本地与回环 HTTP 静音样本，暂停后移动到另一倍速选项，验证 Esc、浏览器返回键、Alt+左箭头和鼠标后退侧键均关闭菜单并恢复按钮焦点，保持倍速、进度和暂停状态。HTTP 测试中 VLC 报告一次暂停读取预取错误，后续播放与连接失效断言通过。默认主题和缩放，未实测硬件侧键。
+
+DevCli 包通过 ZIP、版本及入口程序集比对。`--video-package-only` 隔离安装后验证返回取消、重新选择 2×、恢复播放、关闭释放和卸载。
+
 ### 三个示例应用包 · 隔离安装与实际渲染
 
 Windows Release 无头 `--example-packages-only` 使用 DevCli 重新打包的 ImageViewerPilot 0.1.18-dev、ServerMonitor 0.2.23-dev、HelpCenter 0.1.18-dev。三包均通过 ZIP 与入口程序集比对、隔离安装、从安装目录加载和卸载，进程退出后移除测试盘。

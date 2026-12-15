@@ -384,6 +384,28 @@ try
                 if (!Equals(speedButton.Content, $"{next:0.##}×") || model.IsPlaying || Math.Abs(player.Time - before) > 100)
                     throw new Exception($"Speed change disturbed paused playback: {speedButton.Content}, {player.Time}.");
             }
+            foreach (var cancel in new[] { Key.Escape, Key.BrowserBack, Key.Left, Key.None })
+            {
+                var position = player.Time;
+                speedButton.Focus();
+                Press(Key.Enter);
+                Press(Key.Down);
+                var hovered = speeds.Items.OfType<MenuItem>().Single(item => item.IsFocused);
+                if (hovered.IsChecked) throw new Exception("Speed navigation must not commit a rate.");
+                if (cancel == Key.None)
+                {
+                    var popup = TopLevel.GetTopLevel(hovered)!;
+                    var at = hovered.TranslatePoint(new Point(hovered.Bounds.Width / 2, hovered.Bounds.Height / 2), popup)!.Value;
+                    popup.MouseDown(at, MouseButton.XButton1);
+                    popup.MouseUp(at, MouseButton.XButton1);
+                    Dispatcher.UIThread.RunJobs();
+                }
+                else Press(cancel, cancel == Key.Left ? RawInputModifiers.Alt : RawInputModifiers.None);
+                if (speeds.IsOpen || !speedButton.IsFocused || model.Speed != 1f ||
+                    model.IsPlaying || Math.Abs(player.Time - position) > 100)
+                    throw new Exception($"Cancelling speed selection with {cancel} disturbed playback or focus.");
+            }
+            Console.WriteLine("PASS speed menu cancellation preserves focus, pause, rate and position");
             var speedTimeline = view.FindControl<Slider>("Timeline")!;
             if (!speedTimeline.Focus()) throw new Exception("Timeline cannot receive speed shortcuts.");
             var pausedTime = player.Time;

@@ -639,6 +639,17 @@ internal static class ExamplePackageChecks
                     Console.WriteLine("PASS: Installed playback speed shortcuts preserve the paused timeline.");
                     Enter(speed);
                     await Dispatcher.UIThread.InvokeAsync(host.UpdateLayout, DispatcherPriority.Background);
+                    Shortcut(Key.Down, PhysicalKey.ArrowDown, RawInputModifiers.None);
+                    if (speed.Flyout is not MenuFlyout { IsOpen: true } rates ||
+                        !rates.Items.OfType<MenuItem>().Any(item => item.IsFocused && !item.IsChecked))
+                        throw new InvalidOperationException("Installed speed menu did not focus another preset.");
+                    Shortcut(Key.BrowserBack, PhysicalKey.BrowserBack, RawInputModifiers.None);
+                    await Dispatcher.UIThread.InvokeAsync(host.UpdateLayout, DispatcherPriority.Background);
+                    if (rates.IsOpen || !speed.IsFocused || !Equals(speed.Content, "1×") || timeline.Value != position || playing.IsVisible)
+                        throw new InvalidOperationException("Installed speed cancellation disturbed focus or playback.");
+                    Console.WriteLine("PASS: Installed speed menu returns to the button without committing a rate.");
+                    Enter(speed);
+                    await Dispatcher.UIThread.InvokeAsync(host.UpdateLayout, DispatcherPriority.Background);
                     host.KeyPress(Key.End, default, PhysicalKey.End, null);
                     host.KeyRelease(Key.End, default, PhysicalKey.End, null);
                     host.KeyPress(Key.Enter, default, PhysicalKey.Enter, null);
