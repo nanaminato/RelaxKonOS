@@ -855,6 +855,24 @@ internal static class ApplicationReadinessShellChecks
                         smallerGrid.IconHeight >= 48 && largerGrid.IconHeight >= smallerGrid.IconHeight && wideGrid.IconHeight >= largerGrid.IconHeight,
                         $"Ubuntu preserves columns and artwork as the launcher grows: {smallerGrid}, {largerGrid}, {wideGrid}.");
                 }
+                if (kind == "windows")
+                {
+                    var railButtons = shell.View.GetVisualDescendants().OfType<Button>().Where(b => b.IsEffectivelyVisible).ToArray();
+                    var filesLink = railButtons.Single(b => b.Command == vm.OpenFileExplorerCommand);
+                    var terminalLink = railButtons.Single(b => b.Command == vm.OpenTerminalCommand);
+                    Check(Avalonia.Automation.AutomationProperties.GetName(filesLink) == LocalizedText.Get("shell.launcher.files") &&
+                        Avalonia.Automation.AutomationProperties.GetName(terminalLink) == LocalizedText.Get("shell.launcher.terminal") &&
+                        terminalLink.Focus(), "Windows Start exposes named Files and Terminal shortcuts.");
+                    host.Height = 180;
+                    Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+                    Check(!filesLink.IsVisible && !terminalLink.IsVisible && search.IsFocused &&
+                        railButtons.Single(b => b.Command == vm.ShutdownCommand).IsEffectivelyVisible,
+                        "Short Start keeps power and returns keyboard focus to search.");
+                    host.Height = 400;
+                    Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+                    Check(filesLink.IsEffectivelyVisible && terminalLink.IsEffectivelyVisible && search.IsFocused,
+                        "Growing Start restores shortcuts without taking focus.");
+                }
                 foreach (var height in new[] { 600, 320 })
                 {
                     host.Width = 320;

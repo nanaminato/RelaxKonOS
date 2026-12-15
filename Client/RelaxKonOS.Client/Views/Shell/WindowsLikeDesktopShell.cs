@@ -80,13 +80,10 @@ public sealed class WindowsLikeDesktopShell() : LauncherDesktopShellBase(BuiltIn
         panel.PointerPressed += (_, eventArgs) => eventArgs.Handled = true;
 
         var layout = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*"), RowDefinitions = new RowDefinitions("Auto,*") };
-        var rail = WindowsSystemRail(vm);
+        var search = new TextBox { Margin = new Thickness(12, 12, 12, 0) };
+        var rail = WindowsSystemRail(vm, search);
         Grid.SetRowSpan(rail, 2);
         layout.Children.Add(rail);
-        var search = new TextBox
-        {
-            Margin = new Thickness(12, 12, 12, 0),
-        };
         var searchRow = LauncherSearch(search, overlay, vm);
         Grid.SetColumn(searchRow, 1);
         layout.Children.Add(searchRow);
@@ -106,7 +103,7 @@ public sealed class WindowsLikeDesktopShell() : LauncherDesktopShellBase(BuiltIn
         return overlay;
     }
 
-    private static Control WindowsSystemRail(DesktopShellViewModel vm)
+    private static Control WindowsSystemRail(DesktopShellViewModel vm, TextBox search)
     {
         var rail = new Border
         {
@@ -114,13 +111,28 @@ public sealed class WindowsLikeDesktopShell() : LauncherDesktopShellBase(BuiltIn
         };
         ThemeResources.Bind(rail, Border.BackgroundProperty, "SurfaceSunkenBrush");
         ThemeResources.Bind(rail, Border.BorderBrushProperty, "BorderSubtleBrush");
-        var actions = new Grid { RowDefinitions = new RowDefinitions("*,Auto,Auto") };
+        var actions = new Grid { RowDefinitions = new RowDefinitions("*,Auto,Auto,Auto,Auto") };
+        var files = WindowsIconButton(ShellIconFactory.Line("M3,6 H10 L12,8 H21 V19 H3 Z M3,10 H21", 18),
+            "shell.launcher.files", vm.OpenFileExplorerCommand);
+        var terminal = WindowsIconButton(ShellIconFactory.Line("M2,4 H22 V20 H2 Z M6,9 L9,12 L6,15 M12,15 H17", 18),
+            "shell.launcher.terminal", vm.OpenTerminalCommand);
+        Grid.SetRow(files, 1);
+        Grid.SetRow(terminal, 2);
+        actions.Children.Add(files);
+        actions.Children.Add(terminal);
         var settings = WindowsIconButton(ShellIconFactory.Line(ShellIconFactory.Settings, 20), "common.settings", vm.OpenSettingsCommand);
-        Grid.SetRow(settings, 1);
+        Grid.SetRow(settings, 3);
         actions.Children.Add(settings);
         var shutdown = WindowsIconButton(ShellIconFactory.Power("TextPrimaryBrush", 18), "shell.launcher.power", vm.ShutdownCommand);
-        Grid.SetRow(shutdown, 2);
+        Grid.SetRow(shutdown, 4);
         actions.Children.Add(shutdown);
+        rail.SizeChanged += (_, e) =>
+        {
+            var showShortcuts = e.NewSize.Height >= 4 * settings.Height;
+            if (!showShortcuts && (files.IsFocused || terminal.IsFocused))
+                search.Focus(NavigationMethod.Directional);
+            files.IsVisible = terminal.IsVisible = showShortcuts;
+        };
         rail.Child = actions;
         return rail;
     }
