@@ -459,6 +459,11 @@ public partial class ExplorerMainView : UserControl, IExplorerBrowserView
 
     public void FocusSearchBox()
     {
+        if (CloudBrowser.IsVisible && CloudBrowser.Content is CloudBrowserView cloud)
+        {
+            cloud.FocusFilter();
+            return;
+        }
         if (CompactSearchButton.IsVisible) _searchFlyout.ShowAt(CompactSearchButton);
         ActiveSearchBox.Focus();
         ActiveSearchBox.SelectAll();

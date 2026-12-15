@@ -123,7 +123,7 @@
                         </Panel>
                     </Button>
                     <Button x:Name="ManageButton" Classes="cloud-command icon"
-                            ToolTip.Tip="{loc:Loc explorer.cloud.more}" AutomationProperties.Name="{loc:Loc explorer.cloud.more}">
+                            ToolTip.Tip="{loc:Loc explorer.cloud.manage_connection}" AutomationProperties.Name="{loc:Loc explorer.cloud.manage_connection}">
                         <PathIcon Width="15" Height="15" Data="{StaticResource CloudMoreIcon}" />
                         <Button.Flyout>
                             <MenuFlyout>
@@ -196,10 +196,10 @@
             </Border>
             <Border Grid.Column="1" x:Name="RailDivider" Width="1" Background="{DynamicResource BorderSubtleBrush}" />
 
-            <Grid Grid.Column="2" RowDefinitions="Auto,*">
+            <Grid Grid.Column="2" RowDefinitions="Auto,Auto,*">
                 <!-- The path is a set of stops, not a sentence: every crumb navigates back to its folder. -->
                 <Border Grid.Row="0" x:Name="LocationBar" IsVisible="False" Padding="12,6">
-                    <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="6">
+                    <Grid ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="6">
                         <Button x:Name="UpButton" Classes="cloud-command icon" Click="Up_Click"
                                 ToolTip.Tip="{loc:Loc explorer.cloud.up}" AutomationProperties.Name="{loc:Loc explorer.cloud.up}">
                             <Path Stroke="{Binding $parent[Button].Foreground}" StrokeThickness="1.2" StrokeLineCap="Round"
@@ -233,11 +233,27 @@
                             </ItemsControl>
                         </ScrollViewer>
                         <TextBlock Grid.Column="2" x:Name="EntryCount" VerticalAlignment="Center" FontSize="11"
-                                   Foreground="{DynamicResource TextTertiaryBrush}" Margin="4,0" />
+                                   Foreground="{DynamicResource TextTertiaryBrush}" Margin="4,0" AutomationProperties.LiveSetting="Polite" />
+                        <Button Grid.Column="3" x:Name="LoadFilteredPage" Classes="cloud-command" IsVisible="False"
+                                Click="More_Click" Content="{loc:Loc explorer.cloud.more}" />
+                        <Button Grid.Column="3" x:Name="FindEntries" Classes="cloud-command icon"
+                                ToolTip.Tip="{loc:Loc explorer.cloud.filter}" AutomationProperties.Name="{loc:Loc explorer.cloud.filter}">
+                            <Path Stroke="{Binding $parent[Button].Foreground}" StrokeThickness="1.5" Width="15" Height="15"
+                                  Stretch="Uniform" Data="M17,10 A7,7 0 1 1 3,10 A7,7 0 1 1 17,10 M15,15 L21,21" />
+                        </Button>
                     </Grid>
                 </Border>
+                <Grid Grid.Row="1" x:Name="FilterBar" IsVisible="False" Margin="12,0,12,6" ColumnDefinitions="*,Auto" ColumnSpacing="4">
+                    <TextBox x:Name="EntryFilter" MinWidth="0" PlaceholderText="{loc:Loc explorer.cloud.filter}"
+                             AutomationProperties.Name="{loc:Loc explorer.cloud.filter}" />
+                    <Button Grid.Column="1" x:Name="ClearEntryFilter" Classes="cloud-command icon"
+                            ToolTip.Tip="{loc:Loc explorer.clear_filter}" AutomationProperties.Name="{loc:Loc explorer.clear_filter}">
+                        <Path Stroke="{Binding $parent[Button].Foreground}" StrokeThickness="1.5" Width="12" Height="12"
+                              Stretch="Uniform" Data="M0,0 L12,12 M12,0 L0,12" />
+                    </Button>
+                </Grid>
 
-                <Grid Grid.Row="1">
+                <Grid Grid.Row="2">
                     <StackPanel x:Name="EmptyState" IsVisible="False" HorizontalAlignment="Center"
                                 VerticalAlignment="Center" MaxWidth="380" Margin="24" Spacing="12">
                         <Path Width="46" Height="46" Stretch="Uniform" HorizontalAlignment="Center" StrokeThickness="1.1"
@@ -289,6 +305,10 @@
                             </DataGrid.Columns>
                         </DataGrid>
                         <!-- An empty folder states its own fact above the actions that can fill it. -->
+                        <TextBlock x:Name="FilterEmpty" Margin="4,34,4,0" IsVisible="False" HorizontalAlignment="Center"
+                                   VerticalAlignment="Center" IsHitTestVisible="False" TextWrapping="Wrap"
+                                   Text="{loc:Loc explorer.cloud.no_matches}" AutomationProperties.LiveSetting="Polite"
+                                   FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" />
                         <TextBlock x:Name="FolderEmpty" IsVisible="False" HorizontalAlignment="Center"
                                    VerticalAlignment="Center" IsHitTestVisible="False"
                                    Text="{loc:Loc explorer.cloud.folder_empty}"

@@ -18,6 +18,7 @@ namespace RelaxKonOS.App.Explorer;
 public partial class CloudBrowserView : UserControl, IExplorerCloudBrowser, IExplorerLabels
 {
     private readonly ObservableCollection<CloudEntryRow> _entries = [];
+    private IReadOnlyList<CloudEntryRow> VisibleEntries { get; set; }
     private readonly List<CloudEntryDto> _folders = [];
     private readonly CloudAccountNavigation _navigation = new();
     private readonly CloudDirectoryCache _directoryCache = new();
@@ -54,7 +55,16 @@ public partial class CloudBrowserView : UserControl, IExplorerCloudBrowser, IExp
         InitializeComponent();
         BreadcrumbNavigation.Attach(CrumbScroll);
         SizeChanged += (_, e) => UpdateLayoutMode(e.NewSize);
-        CloudEntries.ItemsSource = _entries;
+        CloudEntries.ItemsSource = VisibleEntries = _entries;
+        FindEntries.Click += (_, _) => FocusFilter();
+        ClearEntryFilter.Click += (_, _) => CloseFilter();
+        EntryFilter.PropertyChanged += (_, change) =>
+        {
+            if (change.Property != TextBox.TextProperty) return;
+            ApplyFilter();
+            UpdateButtons();
+        };
+        FilterBar.AddHandler(KeyDownEvent, Navigation_KeyDown, RoutingStrategies.Tunnel);
         LocationBar.AddHandler(KeyDownEvent, Navigation_KeyDown, RoutingStrategies.Tunnel);
         CloudEntries.AddHandler(KeyDownEvent, Navigation_KeyDown, RoutingStrategies.Tunnel);
         CloudEntries.AddHandler(KeyDownEvent, Entries_KeyDown, RoutingStrategies.Tunnel);
@@ -141,16 +151,16 @@ public partial class CloudBrowserView : UserControl, IExplorerCloudBrowser, IExp
             Accounts.SelectedItem = _accounts.FirstOrDefault(row => row.Id == selected);
             _changing = false;
         }
+        var selectedReference = (CloudEntries.SelectedItem as CloudEntryRow)?.Reference;
         if (_entries.Count > 0)
         {
             // Entry kinds are statement-like: each row was built with the words of its own language.
-            var selectedReference = (CloudEntries.SelectedItem as CloudEntryRow)?.Reference;
             var rows = _entries.Select(row => EntryRow(row.Entry)).ToArray();
             _entries.Clear();
             foreach (var row in rows) _entries.Add(row);
-            RestoreEntry(selectedReference);
         }
         PresentPath();
+        RestoreEntry(selectedReference);
         UpdateButtons();
     }
 
@@ -207,6 +217,8 @@ public partial class CloudBrowserView : UserControl, IExplorerCloudBrowser, IExp
         Accounts.ItemsSource = null;
         Accounts.SelectedItem = null;
         _changing = false;
+        FilterBar.IsVisible = false;
+        EntryFilter.Text = string.Empty;
         _entries.Clear();
         _folders.Clear();
         Breadcrumbs.ItemsSource = null;
@@ -304,16 +316,21 @@ public partial class CloudBrowserView : UserControl, IExplorerCloudBrowser, IExp
                     ? _folders[folders.Count].Reference
                     : (CloudEntries.SelectedItem as CloudEntryRow)?.Reference;
             }
+            if (!folders.Select(folder => folder.Reference).SequenceEqual(_folders.Select(folder => folder.Reference)))
+            {
+                FilterBar.IsVisible = false;
+                EntryFilter.Text = string.Empty;
+            }
             _entries.Clear();
             _folders.Clear();
             _folders.AddRange(folders);
         }
         _hasDirectory = true;
         foreach (var item in page.Entries) _entries.Add(EntryRow(item));
-        RestoreEntry(restore);
         _navigation.Save(id, _folders);
         _cursor = page.NextCursor;
         PresentPath();
+        RestoreEntry(restore);
         UpdateButtons();
         if (returnToTable) CloudEntries.Focus(NavigationMethod.Directional);
     }
@@ -330,10 +347,12 @@ public partial class CloudBrowserView : UserControl, IExplorerCloudBrowser, IExp
             BreadcrumbNavigation.RevealLocation(CrumbScroll);
         }
         LocationBar.IsVisible = Current is not null;
-        var count = _entries.Count;
-        EntryCount.Text = !_hasDirectory ? "" : count == 0
-            ? Localize("explorer.cloud.item_none")
-            : Format(_cursor is null ? "explorer.cloud.item_count" : "explorer.cloud.item_count_more", count);
+        if (!_hasDirectory)
+        {
+            FilterBar.IsVisible = false;
+            EntryFilter.Text = string.Empty;
+        }
+        ApplyFilter();
         // The crumbs already state the path; the toolbar states what kind of account it is.
         UpdateIdleStatus();
         TitleSummary.Text = Current is null ? "" : Current.KindText + " · " + Current.AccessText;
@@ -445,8 +464,10 @@ public partial class CloudBrowserView : UserControl, IExplorerCloudBrowser, IExp
         RevokeButton.IsEnabled = selected;
         UpButton.IsEnabled = !_busy && browsing && _folders.Count > 0;
         Breadcrumbs.IsEnabled = !_busy;
-        MoreButton.IsVisible = browsing && _cursor is not null;
-        MoreButton.IsEnabled = selected && _cursor is not null;
+        FindEntries.IsVisible = !FilterBar.IsVisible;
+        MoreButton.IsVisible = browsing && _cursor is not null && !FilterBar.IsVisible;
+        LoadFilteredPage.IsVisible = browsing && _cursor is not null && FilterBar.IsVisible;
+        LoadFilteredPage.IsEnabled = MoreButton.IsEnabled = selected && _cursor is not null;
         var writable = CurrentConnection?.CanWrite == true;
         var canMutate = writable;
         CutButton.IsVisible = PasteButton.IsVisible = DeleteButton.IsVisible = canMutate;
@@ -465,6 +486,8 @@ public partial class CloudBrowserView : UserControl, IExplorerCloudBrowser, IExp
         OpenButton.IsEnabled = !_busy && browsing && CloudEntries.SelectedItem is CloudEntryRow { IsDirectory: true };
         DownloadButton.IsEnabled = selected && PickHostFiles is not null && SubmitTransfer is not null
             && CloudEntries.SelectedItem is CloudEntryRow;
+        FindEntries.IsEnabled = directoryReady;
+        FilterEmpty.IsVisible = browsing && _hasDirectory && !loading && _entries.Count > 0 && VisibleEntries.Count == 0;
         FolderEmpty.IsVisible = browsing && _hasDirectory && !loading && _entries.Count == 0;
     }
 
@@ -558,9 +581,41 @@ public partial class CloudBrowserView : UserControl, IExplorerCloudBrowser, IExp
         return RunAsync(ct => LoadAsync(source.Id, _folders.ToArray(), null, ct), loading: true);
     }
 
+    internal void FocusFilter()
+    {
+        if (!_hasDirectory || Current is null) return;
+        FilterBar.IsVisible = true;
+        UpdateButtons();
+        EntryFilter.Focus(NavigationMethod.Directional);
+        EntryFilter.SelectAll();
+    }
+
+    private void CloseFilter()
+    {
+        EntryFilter.Text = string.Empty;
+        FilterBar.IsVisible = false;
+        UpdateButtons();
+        CloudEntries.Focus(NavigationMethod.Directional);
+    }
+
+    private void ApplyFilter()
+    {
+        var previous = (CloudEntries.SelectedItem as CloudEntryRow)?.Reference;
+        var filtered = !string.IsNullOrWhiteSpace(EntryFilter.Text);
+        var matches = FileName.CreateFilter(EntryFilter.Text);
+        VisibleEntries = filtered ? _entries.Where(row => matches(row.Name)).ToArray() : _entries;
+        CloudEntries.ItemsSource = VisibleEntries;
+        RestoreEntry(previous);
+        var count = _entries.Count;
+        EntryCount.Text = !_hasDirectory ? "" : filtered
+            ? $"{VisibleEntries.Count} / {count}{(_cursor is null ? "" : "+")}"
+            : count == 0 ? Localize("explorer.cloud.item_none")
+            : Format(_cursor is null ? "explorer.cloud.item_count" : "explorer.cloud.item_count_more", count);
+    }
+
     private void RestoreEntry(string? reference)
     {
-        if (reference is null || _entries.FirstOrDefault(row => row.Reference == reference) is not { } entry) return;
+        if (reference is null || VisibleEntries.FirstOrDefault(row => row.Reference == reference) is not { } entry) return;
         CloudEntries.SelectedItem = entry;
         CloudEntries.ScrollIntoView(entry, null);
     }
@@ -568,6 +623,31 @@ public partial class CloudBrowserView : UserControl, IExplorerCloudBrowser, IExp
     private void Navigation_KeyDown(object? sender, KeyEventArgs e)
     {
         if (e.Handled || _busy || _loading is not null || CloudEntries.ContextMenu?.IsOpen == true) return;
+        if (e.Key == Key.F && e.KeyModifiers is KeyModifiers.Control or KeyModifiers.Meta && _hasDirectory)
+        {
+            FocusFilter();
+            e.Handled = true;
+            return;
+        }
+        if (FilterBar.IsVisible && e.Key == Key.Escape && e.KeyModifiers == KeyModifiers.None)
+        {
+            CloseFilter();
+            e.Handled = true;
+            return;
+        }
+        if (FilterBar.IsKeyboardFocusWithin)
+        {
+            if (EntryFilter.IsFocused && e.KeyModifiers == KeyModifiers.None && e.Key is Key.Enter or Key.Down or Key.Up)
+            {
+                if (VisibleEntries.Count > 0)
+                {
+                    RestoreEntry((e.Key == Key.Up ? VisibleEntries[^1] : VisibleEntries[0]).Reference);
+                    CloudEntries.Focus(NavigationMethod.Directional);
+                }
+                e.Handled = true;
+            }
+            return;
+        }
         switch (e.KeyModifiers, e.Key)
         {
             case (KeyModifiers.Alt, Key.Up) or (KeyModifiers.None, Key.Back) when UpButton.IsEnabled:
@@ -633,7 +713,10 @@ public partial class CloudBrowserView : UserControl, IExplorerCloudBrowser, IExp
     private async void More_Click(object? sender, RoutedEventArgs e)
     {
         if (CurrentConnection is { } source && _cursor is { } cursor)
+        {
+            if (sender == LoadFilteredPage) EntryFilter.Focus(NavigationMethod.Directional);
             await RunAsync(ct => LoadAsync(source.Id, _folders.ToArray(), cursor, ct), loading: true);
+        }
     }
 
     private async void Open_Click(object? sender, RoutedEventArgs e)

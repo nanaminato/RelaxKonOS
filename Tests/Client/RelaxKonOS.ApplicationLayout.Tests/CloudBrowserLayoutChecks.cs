@@ -172,6 +172,45 @@ internal static class CloudBrowserLayoutChecks
             && submitted.Items.Single().DestinationPath == "/server/downloads/annual-report.pdf",
             "Cloud download submits a cloud object reference and the selected host destination");
         var grid = view.FindControl<DataGrid>("CloudEntries")!;
+        var filter = view.FindControl<TextBox>("EntryFilter")!;
+        grid.Focus();
+        host.KeyPress(Key.F, RawInputModifiers.Control, PhysicalKey.F, null);
+        host.KeyRelease(Key.F, RawInputModifiers.Control, PhysicalKey.F, null);
+        Pump(host);
+        Check(filter.IsFocused, "Ctrl+F enters the loaded cloud item filter.");
+        filter.Text = "ＰＤＦ annual";
+        Pump(host);
+        Check(count.Text == "1 / 4" && grid.ItemsSource.Cast<CloudEntryRow>().Single() == entries[2] &&
+            grid.SelectedItem == entries[2], "Cloud filtering preserves a matching download target across width folding.");
+        filter.Text = "missing";
+        Pump(host);
+        Check(view.FindControl<TextBlock>("FilterEmpty")!.IsVisible && !view.FindControl<TextBlock>("FolderEmpty")!.IsVisible &&
+            grid.SelectedItem is null && !view.FindControl<Button>("DownloadButton")!.IsEnabled,
+            "No loaded matches hides the old download target without claiming the folder is empty.");
+        Set(view, "_cursor", "next");
+        Invoke(view, "PresentPath");
+        Invoke(view, "UpdateButtons");
+        Check(view.FindControl<Button>("LoadFilteredPage")!.IsEffectivelyVisible && count.Text == "0 / 4+",
+            "An unmatched query keeps paging available beside the partial count.");
+        entries.Add(new(new("ref-later", "missing.txt", false, 100, null), LocalizedText.Get, FileTransferMetrics.FormatBytes));
+        Set(view, "_cursor", null);
+        Invoke(view, "PresentPath");
+        Invoke(view, "UpdateButtons");
+        Pump(host);
+        Check(count.Text == "1 / 5" && grid.ItemsSource.Cast<CloudEntryRow>().Single() == entries[4] &&
+            !view.FindControl<Button>("LoadFilteredPage")!.IsVisible, "An appended page uses the existing cloud filter.");
+        entries.RemoveAt(4);
+        filter.Text = "design";
+        Pump(host);
+        host.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+        host.KeyRelease(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+        Pump(host);
+        Check(grid.IsKeyboardFocusWithin && grid.SelectedItem == entries[3], "Enter selects a cloud match without opening it.");
+        host.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
+        host.KeyRelease(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
+        Pump(host);
+        Check(!filter.IsEffectivelyVisible && grid.SelectedItem == entries[3] && grid.ItemsSource.Cast<object>().Count() == 4,
+            "Escape restores all loaded entries and keeps the selected cloud match.");
         view.FindControl<Button>("UploadFolderButton")!.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
         Check(picked is { Mode: ServerFilePickerMode.SelectFolder }
             && submitted is { Kind: FileOperationKind.CloudUpload, Cloud: { Reference: "ref-2026", Directory: true } }
@@ -445,6 +484,19 @@ internal static class CloudBrowserLayoutChecks
             using var image = new RenderTargetBitmap(new PixelSize(320, 360));
             image.Render(view);
             image.Save(Path.Combine(output, $"CloudBrowser-compact-{language}.png"), PngBitmapEncoderOptions.Default);
+            view.FindControl<Button>("FindEntries")!.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            filter.Text = "report";
+            Pump(host);
+            Check(filter.IsFocused && filter.Bounds.Width > 160 && count.Text == "1 / 4+" &&
+                view.FindControl<Button>("LoadFilteredPage") is { IsEffectivelyVisible: true, IsEnabled: true } && grid.SelectedItem == entries[2],
+                $"Compact {language} filtering keeps the selection and next page accessible.");
+            using var filtered = new RenderTargetBitmap(new PixelSize(320, 360));
+            filtered.Render(view);
+            filtered.Save(Path.Combine(output, $"CloudBrowser-filter-{language}.png"), PngBitmapEncoderOptions.Default);
+            view.FindControl<Button>("ClearEntryFilter")!.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            Pump(host);
+            Check(grid.IsKeyboardFocusWithin && grid.SelectedItem == entries[2] && !filter.IsEffectivelyVisible,
+                "Clearing the compact filter restores the cloud table.");
             var actions = view.FindControl<ScrollViewer>("EntryActions")!;
             var upload = view.FindControl<Button>("UploadFolderButton")!;
             Check(upload.Focus(), "The last cloud upload action accepts keyboard focus");
