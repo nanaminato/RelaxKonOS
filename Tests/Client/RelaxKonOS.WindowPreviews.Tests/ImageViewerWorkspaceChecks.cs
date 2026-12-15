@@ -228,6 +228,17 @@ internal static class ImageViewerWorkspaceChecks
             KeyPress(officialWindow, Key.Left, KeyModifiers.None);
             KeyPress(officialWindow, Key.Up, KeyModifiers.None);
             Check(viewport.Offset == default, "Reverse arrows return to the origin.");
+            KeyPress(officialWindow, Key.Right, KeyModifiers.Control);
+            KeyPress(officialWindow, Key.Down, KeyModifiers.Meta);
+            var detailStep = viewport.Offset;
+            Check(Math.Abs(detailStep.X - viewport.Viewport.Width / 8) < 1 &&
+                Math.Abs(detailStep.Y - viewport.Viewport.Height / 8) < 1, "Modified arrows move by one eighth of each viewport axis.");
+            KeyPress(officialWindow, Key.Right, KeyModifiers.Control | KeyModifiers.Shift);
+            Check(viewport.Offset.Y == detailStep.Y && Math.Abs(viewport.Offset.X - (viewport.Extent.Width - viewport.Viewport.Width)) < 1,
+                "Jumping to the right edge preserves the vertical reading position.");
+            KeyPress(officialWindow, Key.Left, KeyModifiers.Meta | KeyModifiers.Shift);
+            KeyPress(officialWindow, Key.Up, KeyModifiers.Control | KeyModifiers.Shift);
+            Check(viewport.Offset == default && model.ZoomPercent == 400, "Edge navigation returns to the origin at the original zoom.");
             viewport.Offset = new Vector(70, 0);
             KeyPress(officialWindow, Key.PageDown, KeyModifiers.Control);
             Check(viewport.Offset == new Vector(70, 0), "Modified page keys leave the image in place.");
@@ -629,6 +640,11 @@ internal static class ImageViewerWorkspaceChecks
             PageAcross(Key.PageUp, PhysicalKey.PageUp);
             Check(pilotViewport.Offset.X < 1 && pilotViewport.Offset.Y == startY && pilotModel.ZoomPercent == 400,
                 "The pilot pans back without changing zoom.");
+            host.KeyPress(Key.Right, RawInputModifiers.Control, PhysicalKey.ArrowRight, null);
+            host.KeyRelease(Key.Right, RawInputModifiers.Control, PhysicalKey.ArrowRight, null);
+            Dispatcher.UIThread.RunJobs();
+            Check(Math.Abs(pilotViewport.Offset.X - pilotViewport.Viewport.Width / 8) < 1 &&
+                pilotViewport.Offset.Y == startY && pilotZoom.IsFocused, "The pilot pans by a viewport fraction without leaving the toolbar.");
             settings.Language = "zh-CN";
             Dispatcher.UIThread.RunJobs();
             Check(pilotModel.ZoomLevelText == "缩放比例", "Zoom presets follow the pilot language.");

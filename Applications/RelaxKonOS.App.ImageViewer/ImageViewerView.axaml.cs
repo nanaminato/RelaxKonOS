@@ -158,6 +158,23 @@ public partial class ImageViewerView : UserControl
             var primary = e.Modifiers is RemoteKeyModifiers.Control or RemoteKeyModifiers.Meta;
             var shifted = e.Modifiers is (RemoteKeyModifiers.Control | RemoteKeyModifiers.Shift)
                 or (RemoteKeyModifiers.Meta | RemoteKeyModifiers.Shift);
+            if (!e.Handled && viewModel.HasImage && (primary || shifted) &&
+                (e.Key == RemoteKey.Left || e.Key == RemoteKey.Right || e.Key == RemoteKey.Up || e.Key == RemoteKey.Down))
+            {
+                var horizontal = e.Key == RemoteKey.Left || e.Key == RemoteKey.Right;
+                var forward = e.Key == RemoteKey.Right || e.Key == RemoteKey.Down;
+                var offset = ImageViewport.Offset;
+                var viewport = horizontal ? ImageViewport.Viewport.Width : ImageViewport.Viewport.Height;
+                var extent = horizontal ? ImageViewport.Extent.Width : ImageViewport.Extent.Height;
+                var position = horizontal ? offset.X : offset.Y;
+                var limit = Math.Max(0, extent - viewport);
+                var step = shifted ? limit : viewport / 8;
+                var next = Math.Clamp(position + (forward ? step : -step), 0, limit);
+                _finishPan?.Invoke(false);
+                ImageViewport.Offset = horizontal ? new Vector(next, offset.Y) : new Vector(offset.X, next);
+                e.Handled = true;
+                return;
+            }
             System.Windows.Input.ICommand? command = e.Key.Value switch
             {
                 "F5" when e.Modifiers == RemoteKeyModifiers.None => viewModel.RetryCommand,
