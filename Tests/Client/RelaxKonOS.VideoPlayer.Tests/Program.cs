@@ -331,6 +331,22 @@ try
                 if (!Equals(speedButton.Content, $"{next:0.##}×") || model.IsPlaying || Math.Abs(player.Time - before) > 100)
                     throw new Exception($"Speed change disturbed paused playback: {speedButton.Content}, {player.Time}.");
             }
+            var speedTimeline = view.FindControl<Slider>("Timeline")!;
+            if (!speedTimeline.Focus()) throw new Exception("Timeline cannot receive speed shortcuts.");
+            var pausedTime = player.Time;
+            var savedVolume = model.Volume;
+            const RawInputModifiers speedKeys = RawInputModifiers.Control | RawInputModifiers.Shift;
+            Press(Key.Up, speedKeys);
+            if (model.Speed != 1.25f) throw new Exception("Speed Up skipped the first preset.");
+            for (var i = 0; i < 5; i++) Press(Key.Up, speedKeys);
+            if (model.Speed != 2f) throw new Exception("Speed Up must stop at 2x.");
+            if (!view.FindControl<Slider>("VideoVolume")!.Focus()) throw new Exception("Volume cannot receive speed shortcuts.");
+            for (var i = 0; i < 8; i++) Press(Key.Down, speedKeys);
+            if (model.Speed != 0.5f) throw new Exception("Speed Down must stop at 0.5x.");
+            Press(Key.D0, RawInputModifiers.Control);
+            if (model.Speed != 1f || model.Volume != savedVolume || model.IsPlaying || Math.Abs(player.Time - pausedTime) > 100)
+                throw new Exception("Speed shortcuts changed volume, playback position or pause state.");
+            Console.WriteLine("PASS bounded speed shortcuts preserve pause, time and volume");
             SelectSpeed(1f, 1.5f);
             SelectSpeed(1.5f, 1f);
             Console.WriteLine("PASS paused speed selection and reset");

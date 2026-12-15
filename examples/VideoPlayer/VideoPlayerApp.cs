@@ -14,7 +14,7 @@ public sealed class VideoPlayerApp : IExternalRemoteApplication, IExternalFileOp
     public ApplicationManifest Manifest { get; } = new(
         new AppId("com.relaxkonos.example.video-player"),
         "Video Player",
-        "0.2.12-dev",
+        "0.2.13-dev",
         "🎞️",
         "VLC-based remote video player for Windows",
         [AppPermissions.ServerFilesRead],

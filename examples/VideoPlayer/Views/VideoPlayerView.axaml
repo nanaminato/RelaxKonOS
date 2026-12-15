@@ -136,7 +136,9 @@
             <TextBlock Grid.Column="2" TextAlignment="Right" Text="{Binding Volume, StringFormat='{}{0}%'}" VerticalAlignment="Center" />
             <Button x:Name="PlaybackSpeed" Grid.Column="3" HorizontalAlignment="Stretch" Padding="2,0"
                     MinHeight="32" HorizontalContentAlignment="Center" Content="{Binding SpeedText}"
-                    IsEnabled="{Binding CanChangeSpeed}" ToolTip.Tip="{Binding SpeedHint}"
+                    IsEnabled="{Binding CanChangeSpeed}"
+                    ToolTip.Tip="{Binding SpeedHint, StringFormat='{}{0} (Ctrl+Shift+↑ / ↓ · Ctrl+0 = 1×)'}"
+                    AutomationProperties.AcceleratorKey="Ctrl+Shift+Up, Ctrl+Shift+Down, Ctrl+0"
                     AutomationProperties.Name="{Binding SpeedHint}" />
           </Grid>
         </Grid>

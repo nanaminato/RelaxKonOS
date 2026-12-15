@@ -76,6 +76,23 @@ public partial class VideoPlayerView : UserControl
         };
         AddHandler(KeyDownEvent, (_, e) =>
         {
+            // Handle rate shortcuts before a focused timeline or volume slider can move.
+            if (DataContext is VideoPlayerViewModel { CanChangeSpeed: true } current &&
+                !rates.IsOpen && scrubbing is null)
+            {
+                if (e.KeyModifiers == (KeyModifiers.Control | KeyModifiers.Shift) && e.Key is Key.Up or Key.Down)
+                {
+                    current.StepSpeed(e.Key == Key.Up);
+                    e.Handled = true;
+                    return;
+                }
+                if (e.KeyModifiers == KeyModifiers.Control && e.Key is Key.D0 or Key.NumPad0)
+                {
+                    current.ChangeSpeed(1f);
+                    e.Handled = true;
+                    return;
+                }
+            }
             if (scrubbing is null) return;
             if (e.Key == Key.Escape)
             {

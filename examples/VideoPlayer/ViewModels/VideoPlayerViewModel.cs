@@ -358,6 +358,13 @@ public sealed partial class VideoPlayerViewModel : ObservableObject, IDisposable
     public string SpeedText => $"{Speed:0.##}×";
     public string SpeedHint => $"{_localizer.Get("command.speed", "Playback speed")} · {SpeedText}";
 
+    internal void StepSpeed(bool faster)
+    {
+        var next = faster ? Speeds.FirstOrDefault(rate => rate > Speed)
+                          : Speeds.LastOrDefault(rate => rate < Speed);
+        if (next > 0) ChangeSpeed(next);
+    }
+
     internal void ChangeSpeed(float speed)
     {
         if (!CanChangeSpeed || !Speeds.Contains(speed)) return;
