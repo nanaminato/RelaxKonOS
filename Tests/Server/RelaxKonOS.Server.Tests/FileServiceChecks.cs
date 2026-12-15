@@ -24,13 +24,9 @@ public static partial class FileServiceChecks
         var directory = Directory.CreateTempSubdirectory("smb-validation-");
         try
         {
-            var request = new CreateFileShareRequest("第一个文件夹共享", directory.FullName, "SMB share", false, true, false, []);
-            Check(SmbValidators.ValidateShare(request, OperatingSystem.IsWindows()) is null, "Existing directory outside former share root and Chinese name accepted");
-            Check(SmbValidators.ValidateShare(request with { GuestAllowed = true }, OperatingSystem.IsWindows()) is null, "Guest read-only access does not force authenticated users read-only");
-            Check(SmbValidators.ValidateShare(request with { GuestAllowed = true, ReadOnly = true }, OperatingSystem.IsWindows()) is null, "Read-only guest accepted");
-            Check(SmbValidators.ValidateShare(request with { Path = Path.Combine(directory.FullName, "missing") }, OperatingSystem.IsWindows()) is not null, "Missing directory rejected");
-            if (OperatingSystem.IsWindows())
-                Check(SmbValidators.ValidateShare(request with { Path = Path.GetPathRoot(directory.FullName)! }, true) is null, "Drive root accepted");
+            var location = new ShareCreationLocation("第一个文件夹共享", directory.FullName);
+            Check(SmbValidators.ValidCreationLocation(location), "Chinese share name accepted");
+            Check(!SmbValidators.ValidCreationLocation(location with { Path = "relative" }), "Relative path rejected");
         }
         finally { directory.Delete(); }
         var mixed = new RelaxKonOS.Protocol.Privileged.SmbManagedShareRequest("test", "中文共享", "/tmp", null, false, true, true,
@@ -127,11 +123,6 @@ public static partial class FileServiceChecks
         var provider = new FakeProvider();
         var manager = new FileServiceManager(new FileServiceProviderResolver([provider]));
         var full = provider.Capabilities;
-        var draft = new CreateFileShareRequest("fixture", "fixture", null, false, true, false, []);
-        provider.Capabilities = full with { ShareCreationSupported = false };
-        Check(!(await manager.CreateShareAsync(draft, default)).Succeeded, "Creation capability required");
-        provider.Capabilities = full with { SharePermissionChangeSupported = false, ShareRemovalSupported = false };
-        Check((await manager.CreateShareAsync(draft, default)).Succeeded, "Creation independent of permission edits");
         provider.Capabilities = full with { ServiceControlSupported = false, SambaCredentialsSupported = false };
         Check(!(await manager.LifecycleAsync(SmbLifecycleAction.Restart, default)).Succeeded && provider.LifecycleCalls == 0 &&
             !(await manager.SetUserEnabledAsync("fixture", true, default)).Succeeded &&
@@ -169,34 +160,12 @@ public static partial class FileServiceChecks
         var shareDirectory = Directory.CreateTempSubdirectory("smb-ledger-");
         try
         {
-            var createRequest = new CreateFileShareRequest("台账共享", shareDirectory.FullName, null, false, true, false, [new("S-1-5-32-544", FileShareAccess.Read)]);
-            sharePlatform.Complete = false;
-            var partialRefused = false;
-            try { await shareProvider.CreateShareAsync(createRequest, Guid.NewGuid(), default); }
-            catch (FileServiceReadException) { partialRefused = true; }
-            Check(partialRefused && sharePlatform.Shares.Count == 0, "Incomplete Windows inventory cannot authorize creation");
-            sharePlatform.Complete = true;
-            var unconfirmedPlatform = new FakeWindowsPlatform { ChangeAfterWrite = true };
-            var unconfirmedLedger = new FakeWindowsLedger();
-            var unconfirmed = new WindowsSmbFileServiceProvider(unconfirmedPlatform, unconfirmedLedger);
-            var creationId = Guid.NewGuid();
-            var failedCreation = await unconfirmed.CreateShareAsync(createRequest, creationId, default);
-            var pendingCreation = await unconfirmedLedger.GetAsync(createRequest.Name, default);
-            Check(!failedCreation.Succeeded && failedCreation.ProblemCode == FileServiceProblemCodes.ReconciliationRequired &&
-                pendingCreation is { HasCreationReceipt: false, ReconciliationRequired: true } &&
-                pendingCreation.PendingOperation == creationId &&
-                (await unconfirmed.ObserveSharesAsync(default)).Items.Single() is
-                    { Ownership: ShareOwnershipEvidence.Pending, Resource.Value.Managed: false },
-                "Changed creation readback was silently adopted");
-            unconfirmedPlatform.Shares.Clear();
-            Check(!(await unconfirmed.CreateShareAsync(createRequest, Guid.NewGuid(), default)).Succeeded &&
-                unconfirmedPlatform.Shares.Count == 0, "Missing native row released an unconfirmed creation");
-            var created = await shareProvider.CreateShareAsync(createRequest, Guid.NewGuid(), CancellationToken.None);
-            var fingerprint = await shareLedger.GetAsync(createRequest.Name, CancellationToken.None);
-            Check(created.Succeeded && fingerprint is not null && fingerprint.SnapshotHash.Length == 64 && !fingerprint.SnapshotHash.Contains('\n'),
-                "Ownership ledger records the SHA-256 share fingerprint instead of the raw snapshot text");
-            Check(fingerprint!.CreationOperation == created.OperationId && fingerprint.CreationSnapshot == fingerprint.SnapshotHash,
-                "Creation receipt was not bound to the initial snapshot");
+            const string name = "台账共享";
+            sharePlatform.Shares.Add(new(name, name, shareDirectory.FullName, null, false, true, false,
+                [new("S-1-5-32-544", FileShareAccess.Read)], true));
+            var digest = (await sharePlatform.ObserveSharesAsync(default)).Items.Single().Fingerprint()!;
+            var fingerprint = new WindowsSmbOwnershipRecord(name, name, WindowsSmbOwnershipLedger.PathHash(shareDirectory.FullName),
+                digest, false, Guid.NewGuid(), digest, null);
             await shareLedger.UpsertAsync(fingerprint with { CreationOperation = null, CreationSnapshot = null }, default);
             var historical = (await shareProvider.ObserveSharesAsync(default)).Items.Single();
             Check(historical is { Ownership: ShareOwnershipEvidence.Unknown, Resource.Value.Managed: false } &&
@@ -211,7 +180,7 @@ public static partial class FileServiceChecks
             Check(readOnly.Ownership == ShareOwnershipEvidence.Recorded && !readOnly.Resource.Value.Drifted &&
                 readOnly.Resource.Actions.Single(a => a.Action == "edit") is
                     { Availability: ActionAvailability.Denied, ReasonCode: "permissions_not_representable" } &&
-                await shareLedger.GetAsync(createRequest.Name, default) == fingerprint,
+                await shareLedger.GetAsync(name, default) == fingerprint,
                 "A lossy projection must stay observable without reserving a permission write");
             sharePlatform.Lossless = true;
             var restricted = RelaxKonOS.Server.Endpoints.FileServiceEndpoints.RestrictShareActions(listed, false);
@@ -220,7 +189,7 @@ public static partial class FileServiceChecks
                 && listed.Items.Single().Resource.Actions.Single(a => a.Action == "remove") is
                     { Availability: ActionAvailability.Denied, ReasonCode: "creation_continuity_unverified" },
                 "Read-only policy exposed share management actions or mutated the source observation");
-            Check(sharePlatform.Shares.Count == 1 && await shareLedger.GetAsync(createRequest.Name, default) == fingerprint,
+            Check(sharePlatform.Shares.Count == 1 && await shareLedger.GetAsync(name, default) == fingerprint,
                 "A matching snapshot alone authorized removal without identity continuity");
             sharePlatform.Complete = false;
             var partial = await shareProvider.ObserveSharesAsync(default);
@@ -253,7 +222,7 @@ public static partial class FileServiceChecks
                     "Missing ownership storage created a database or authorized a Windows share");
                 try
                 {
-                    await observer.CreateShareAsync(createRequest with { Name = "another" }, Guid.NewGuid(), default);
+                    await durable.TryReserveCreationAsync("another", fingerprint.PathHash, Guid.NewGuid(), default);
                     throw new Exception("Missing durable storage accepted share creation.");
                 }
                 catch (FileServiceReadException) { }
@@ -266,8 +235,6 @@ public static partial class FileServiceChecks
                 }
                 catch (OperationCanceledException) { }
             }
-            Check(!(await shareProvider.CreateShareAsync(createRequest with { GuestAllowed = true }, Guid.NewGuid(), default)).Succeeded &&
-                !sharePlatform.Shares.Single().GuestAllowed, "Duplicate creation replaced a Windows share");
             foreach (var hash in new[] { null, new string('B', 64) })
             {
                 sharePlatform.DescriptorHash = hash;
@@ -391,7 +358,6 @@ public static partial class FileServiceChecks
             return Task.FromResult(new Observation<FileShareItem>(ObservationSummary.Create(DateTimeOffset.UtcNow,
                 [new("fixture", ObservationSourceStatus.Succeeded, [])]), [item]));
         }
-        public Task<FileServiceOperationResultDto> CreateShareAsync(CreateFileShareRequest request, Guid id, CancellationToken ct) => Task.FromResult(new FileServiceOperationResultDto(id, true));
         public Task<IReadOnlyList<FileServiceUserDto>> ListUsersAsync(CancellationToken ct) => Task.FromResult<IReadOnlyList<FileServiceUserDto>>([]);
         public Task<FileServiceOperationResultDto> SetUserEnabledAsync(string username, bool enabled, Guid id, CancellationToken ct) => Task.FromResult(new FileServiceOperationResultDto(id, true));
         public Task<FileServiceOperationResultDto> SetUserPasswordAsync(string username, string password, Guid id, CancellationToken ct) => Task.FromResult(new FileServiceOperationResultDto(id, true));

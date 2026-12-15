@@ -48,15 +48,6 @@ public sealed record FileShareDto(
     [JsonIgnore] public bool? DisplayGuestAllowed => DiskFlags is null ? GuestAllowed : DiskFlags.GuestAllowed;
 }
 
-public sealed record CreateFileShareRequest(
-    [property: JsonPropertyName("name")] string Name,
-    [property: JsonPropertyName("path")] string Path,
-    [property: JsonPropertyName("description")] string? Description,
-    [property: JsonPropertyName("readOnly")] bool ReadOnly,
-    [property: JsonPropertyName("enabled")] bool Enabled,
-    [property: JsonPropertyName("guestAllowed")] bool GuestAllowed,
-    [property: JsonPropertyName("permissions")] IReadOnlyList<FileSharePermissionDto> Permissions);
-
 public sealed record FileServiceUserDto(
     [property: JsonPropertyName("username")] string Username,
     [property: JsonPropertyName("enabled")] bool Enabled,

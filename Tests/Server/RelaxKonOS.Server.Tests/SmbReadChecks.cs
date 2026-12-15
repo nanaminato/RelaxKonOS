@@ -64,8 +64,8 @@ internal static class SmbReadChecks
         {
             transport.Result = new(false, ProblemCode: PrivilegedProblemCode.HelperUnavailable);
             transport.Requests.Clear();
-            var provider = new LinuxSambaFileServiceProvider(linux);
-            await Refuses(() => provider.CreateShareAsync(new("NewShare", directory.FullName, null, false, true, false, []), Guid.NewGuid(), CancellationToken.None));
+            await Refuses(() => linux.ChangeManagedShareAsync(SmbLinuxChangeKind.Create, "NewShare",
+                new("NewShare", "NewShare", directory.FullName, null, false, true, false, [], true), Guid.NewGuid(), default));
             TestAssert.Assert(transport.Requests.All(request => request.Operation == PrivilegedOperationKind.SmbReadManagedConfiguration),
                 "A failed shared configuration read must not send a replacement configuration to the Helper.");
         }

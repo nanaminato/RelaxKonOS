@@ -92,6 +92,13 @@ internal static class SharePreviewHttpChecks
         app.MapFileServiceEndpoints();
         await app.StartAsync();
         using var client = new HttpClient { BaseAddress = new Uri(app.Urls.Single()) };
+        using (var create = new HttpRequestMessage(HttpMethod.Post, FileServiceApiRoutes.Shares))
+        {
+            create.Headers.Add("X-Test-Role", "manager");
+            using var rejected = await client.SendAsync(create);
+            TestAssert.Assert(rejected.StatusCode == HttpStatusCode.MethodNotAllowed,
+                "A manager can still bypass creation review.");
+        }
         using (var replace = new HttpRequestMessage(HttpMethod.Put, FileServiceApiRoutes.Shares + "/fixture"))
         {
             replace.Headers.Add("X-Test-Role", "manager");

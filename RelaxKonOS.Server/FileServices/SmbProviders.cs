@@ -34,19 +34,11 @@ public sealed class LinuxSambaFileServiceProvider(ISambaPlatformAdapter platform
     public Task<FileServiceOperationResultDto> InstallAsync(Guid id, CancellationToken ct) => platform.InstallAsync(id, ct);
     public Task<FileServiceOperationResultDto> LifecycleAsync(SmbLifecycleAction action, Guid id, CancellationToken ct) => platform.LifecycleAsync(action, id, ct);
     public Task<Observation<FileShareItem>> ObserveSharesAsync(CancellationToken ct) => platform.ObserveSharesAsync(ct);
-    public async Task<FileServiceOperationResultDto> CreateShareAsync(CreateFileShareRequest request, Guid id, CancellationToken ct)
-    {
-        if (SmbValidators.ValidateShare(request, windows: false) is { } invalid) return new FileServiceOperationResultDto(id, false, invalid);
-        var target = id.ToString("N");
-        return await platform.ChangeManagedShareAsync(SmbLinuxChangeKind.Create, target, ToDto(target, request), id, ct);
-    }
     public Task<IReadOnlyList<FileServiceUserDto>> ListUsersAsync(CancellationToken ct) => platform.ReadUsersAsync(ct);
     public Task<FileServiceOperationResultDto> SetUserEnabledAsync(string username, bool enabled, Guid id, CancellationToken ct) => !SmbValidators.IsValidUsername(username)
         ? Task.FromResult(new FileServiceOperationResultDto(id, false, FileServiceProblemCodes.SystemAccountNotFound)) : platform.SetUserAsync(username, enabled, null, id, ct);
     public Task<FileServiceOperationResultDto> SetUserPasswordAsync(string username, string password, Guid id, CancellationToken ct) => !SmbValidators.IsValidUsername(username) || !SmbValidators.IsValidPassword(password)
         ? Task.FromResult(new FileServiceOperationResultDto(id, false, FileServiceProblemCodes.SystemAccountNotFound)) : platform.SetUserAsync(username, true, password, id, ct);
-    private static FileShareDto ToDto(string id, CreateFileShareRequest request) => new(id, request.Name, Path.GetFullPath(request.Path), request.Description, request.ReadOnly,
-        request.Enabled, request.GuestAllowed, request.Permissions, true);
 }
 
 public sealed class WindowsSmbFileServiceProvider(IWindowsSmbPlatformAdapter platform, IWindowsSmbOwnershipLedger ledger) : IFileServiceProvider
@@ -76,13 +68,6 @@ public sealed class WindowsSmbFileServiceProvider(IWindowsSmbPlatformAdapter pla
         ? platform.InstallAsync(id, ct)
         : Task.FromResult(new FileServiceOperationResultDto(id, false, FileServiceProblemCodes.WindowsServerRequired));
     public Task<FileServiceOperationResultDto> LifecycleAsync(SmbLifecycleAction action, Guid id, CancellationToken ct) => platform.LifecycleAsync(action, id, ct);
-    private async Task<IReadOnlyList<SmbWindowsItem>> ReadCompleteSharesAsync(CancellationToken ct)
-    {
-        var inventory = await platform.ObserveSharesAsync(ct);
-        if (!inventory.Complete) throw new FileServiceReadException(FileServiceProblemCodes.DetectionFailed);
-        return inventory.Items;
-    }
-
     public Task<Observation<FileShareItem>> ObserveSharesAsync(CancellationToken ct) => ObserveParentAsync(null, ct);
 
     internal async Task<Observation<FileShareItem>> ObserveParentAsync(WindowsSmbOwnershipRecord? reservation, CancellationToken ct)
@@ -149,49 +134,7 @@ public sealed class WindowsSmbFileServiceProvider(IWindowsSmbPlatformAdapter pla
         record.PathHash == WindowsSmbOwnershipLedger.PathHash(item.Share.Path) &&
         item.Fingerprint() is { } digest && record.SnapshotHash == digest;
 
-    private async Task<FileServiceOperationResultDto> WriteAsync(FileShareDto target, SmbWindowsCreationEvidence evidence,
-        Guid operationId)
-    {
-        // The reservation survives client cancellation and every ambiguous native outcome.
-        try
-        {
-            var result = await platform.CreateShareAsync(target, evidence, operationId, CancellationToken.None);
-            if (result.Operation.Succeeded && result.Operation.OperationId == operationId)
-            {
-                var readback = (await ReadCompleteSharesAsync(CancellationToken.None)).SingleOrDefault(x => x.Share.Id == target.Id);
-                if (readback?.Fingerprint() is { } digest && digest == result.Fingerprint && digest == evidence.Fingerprint &&
-                    readback.Share.Path == target.Path && readback.Share.Name == target.Name &&
-                    await ledger.TryCompleteAsync(target.Name, operationId, digest, CancellationToken.None))
-                    return result.Operation;
-            }
-        }
-        catch (Exception e) when (e is FileServiceReadException or Microsoft.Data.Sqlite.SqliteException or IOException
-            or UnauthorizedAccessException or InvalidOperationException or TimeoutException or OperationCanceledException)
-        {
-            return new(operationId, false, FileServiceProblemCodes.ReconciliationRequired);
-        }
-        return new(operationId, false, FileServiceProblemCodes.ReconciliationRequired);
-    }
-
-    public async Task<FileServiceOperationResultDto> CreateShareAsync(CreateFileShareRequest request, Guid id, CancellationToken ct)
-    {
-        if (SmbValidators.ValidateShare(request, windows: true) is { } invalid) return new FileServiceOperationResultDto(id, false, invalid);
-        var actual = await ReadCompleteSharesAsync(ct);
-        if (actual.Any(s => string.Equals(s.Share.Name, request.Name, StringComparison.OrdinalIgnoreCase))) return new FileServiceOperationResultDto(id, false, FileServiceProblemCodes.ShareConflict);
-        // Windows NetShare APIs use the share name as their immutable system resource key.
-        // The ledger may never synthesize a second identifier that cannot be re-read from API state.
-        var share = ToDto(request.Name, request);
-        if ((await ledger.ListAsync(ct)).Values.Any(x => string.Equals(x.Name, share.Name, StringComparison.OrdinalIgnoreCase)))
-            return new(id, false, FileServiceProblemCodes.ReconciliationRequired);
-        var evidence = await platform.PreviewCreationAsync(share, ct);
-        if (evidence == null) return new(id, false, FileServiceProblemCodes.ConfigurationInvalid);
-        if (!await ledger.TryReserveCreationAsync(share.Name, WindowsSmbOwnershipLedger.PathHash(share.Path), id, ct))
-            return new(id, false, FileServiceProblemCodes.ReconciliationRequired);
-        return await WriteAsync(share, evidence, id);
-    }
     public Task<IReadOnlyList<FileServiceUserDto>> ListUsersAsync(CancellationToken ct) => Task.FromResult<IReadOnlyList<FileServiceUserDto>>([]);
     public Task<FileServiceOperationResultDto> SetUserEnabledAsync(string username, bool enabled, Guid id, CancellationToken ct) => Task.FromResult(new FileServiceOperationResultDto(id, false, FileServiceProblemCodes.WindowsApiUnavailable));
     public Task<FileServiceOperationResultDto> SetUserPasswordAsync(string username, string password, Guid id, CancellationToken ct) => Task.FromResult(new FileServiceOperationResultDto(id, false, FileServiceProblemCodes.WindowsApiUnavailable));
-    private static FileShareDto ToDto(string id, CreateFileShareRequest request) => new(id, request.Name, Path.GetFullPath(request.Path), request.Description, request.ReadOnly, request.Enabled, request.GuestAllowed, request.Permissions, true);
-
 }
