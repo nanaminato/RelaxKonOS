@@ -46,6 +46,8 @@ public static class UserExecutionExecutor
             return await WriteAsync(await ExecuteAsync(request, account.Home));
         }
         catch (ArchivePasswordException ex) { return await WriteAsync(Fail(ex.Code == "archive-password-required" ? UserExecutionProblemCode.ArchivePasswordRequired : UserExecutionProblemCode.ArchivePasswordInvalid, "archive password required or invalid")); }
+        catch (InvalidDataException) when (request.Operation is UserExecutionOperationKind.GitTextRead or UserExecutionOperationKind.GitTextWrite)
+        { return await WriteAsync(Fail(UserExecutionProblemCode.ContentTooLarge, "worktree text limit exceeded")); }
         catch (InvalidDataException) { return await WriteAsync(Fail(UserExecutionProblemCode.ArchiveInvalid, "invalid archive content")); }
         catch (ContentTooLargeException) { return await WriteAsync(Fail(UserExecutionProblemCode.ContentTooLarge, "user-execution content is too large")); }
         catch (UnauthorizedAccessException) { return await WriteAsync(Fail(UserExecutionProblemCode.AccessDenied, "access denied")); }
@@ -109,6 +111,9 @@ public static class UserExecutionExecutor
                 }),
             UserExecutionOperationKind.FileListDirectory => List(path!),
             UserExecutionOperationKind.FileGetSpecialLocations => Special(home),
+            UserExecutionOperationKind.GitTextRead => GitDirectoryIdentity.ReadText(path!, request.GitRootIdentity!, request.FileName!),
+            UserExecutionOperationKind.GitTextWrite => GitDirectoryIdentity.WriteText(path!, request.GitRootIdentity!, request.FileName!,
+                Convert.FromBase64String(request.ContentBase64!), request.ExpectedSha256!),
             UserExecutionOperationKind.GitDirectoryIdentity => GitDirectoryIdentity.Read(path!),
             UserExecutionOperationKind.GitConflictSnapshot => GitConflictFileAccess.Read(path!, request.FileName!),
             UserExecutionOperationKind.GitConflictWrite => GitConflictFileAccess.Write(path!, request.FileName!, Convert.FromBase64String(request.ContentBase64!), request.ExpectedSha256!),

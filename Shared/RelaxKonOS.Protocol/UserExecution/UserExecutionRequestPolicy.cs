@@ -13,7 +13,12 @@ public static class UserExecutionRequestPolicy
             || request.OperationId is not { } operationId || operationId == Guid.Empty
             || !Enum.IsDefined(request.Operation))
             return false;
-        if (request.Operation is not (UserExecutionOperationKind.FileWriteIfMatch or UserExecutionOperationKind.GitConflictWrite) && request.ExpectedSha256 is not null)
+        if (request.Operation is UserExecutionOperationKind.GitTextRead or UserExecutionOperationKind.GitTextWrite)
+        {
+            if (request.GitRootIdentity is not { Length: > 0 and <= 128 }) return false;
+        }
+        else if (request.GitRootIdentity is not null) return false;
+        if (request.Operation is not (UserExecutionOperationKind.FileWriteIfMatch or UserExecutionOperationKind.GitConflictWrite or UserExecutionOperationKind.GitTextWrite) && request.ExpectedSha256 is not null)
             return false;
 
         if (request.Recursive && request.Operation != UserExecutionOperationKind.FileSetUnixPermissions)
@@ -94,6 +99,11 @@ public static class UserExecutionRequestPolicy
                 && noDestination && noName && noContent && noMode && request.GitArguments is not null
                 && noTerminal && noStaging && !request.Overwrite
                 && (noGitCredentials || request.GitCredentials!.IsValid()),
+            UserExecutionOperationKind.GitTextRead or UserExecutionOperationKind.GitTextWrite =>
+                !terminal && request.Path is not null && noDestination && request.NewName is null
+                && GitDirectoryIdentity.ValidTextPath(request.FileName) && noMode && noGit && noTerminal && noStaging
+                && !request.Overwrite && (request.Operation == UserExecutionOperationKind.GitTextRead ? noContent
+                    : !noContent && request.ExpectedSha256 is { Length: 64 } textHash && textHash.All(Uri.IsHexDigit)),
             UserExecutionOperationKind.GitConflictSnapshot => !terminal && request.Path is not null
                 && noDestination && request.NewName is null && Git.GitConflictFileAccess.IsRelativePath(request.FileName)
                 && noContent && noMode && noGit && noTerminal && noStaging && !request.Overwrite,

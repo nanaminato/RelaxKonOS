@@ -96,7 +96,7 @@ internal static class WorktreeSessionChecks
             .UseSqlite($"Data Source={preferencePath};Pooling=False").Options);
         await using (var db = factory.CreateDbContext()) GitFavoriteStore.EnsureSchema(db);
         var store = new GitFavoriteStore(factory);
-        await WorktreeHttpChecks.RunAsync(root, sub, principal, git, resolver, auth, store, check);
+        await WorktreeHttpChecks.RunAsync(root, sub, principal, git, host, resolver, auth, store, check);
         var saved = await GitFavoriteEndpoints.AddAsync(new(main.Reference, "main"), principal, resolver, auth, store, default);
         var favorite = ((Ok<GitFavoriteDto>)saved).Value!;
         check(favorite.PathHint == root && (await GitFavoriteEndpoints.ListAsync(principal, auth, store, default))
@@ -111,12 +111,34 @@ internal static class WorktreeSessionChecks
         check((await resolver.ResolveAsync(principal, sub, default)).Tree?.Target == main.Target
             && await resolver.ResolveForOperationAsync(principal, main.Reference, default) == main,
             "Direct resolution and existing references are independent of favorite availability");
+        var editor = new GitTextEditor(host);
+        var validationCalled = false;
+        var savedUnderLock = await editor.SaveAsync(main.Target, "late.txt",
+            new("changed", new string('a', 64), "utf-8", false), async token =>
+            {
+                using var cancelled = CancellationTokenSource.CreateLinkedTokenSource(token);
+                var gate = host.AcquireWriteAsync(main.Target.CommonId, main.Target.RootId, main.Target.AdminId, cancelled.Token);
+                cancelled.Cancel();
+                try { using var unexpected = await gate; throw new Exception("Recheck must hold worktree locks"); }
+                catch (OperationCanceledException) { validationCalled = true; }
+                return false;
+            }, default);
+        check(validationCalled && savedUnderLock == null && !File.Exists(Path.Combine(root, "late.txt")),
+            "Lock-time target mismatch prevents writing or creating the file");
         var held = linked + ".original";
         Directory.Move(linked, held);
         try
         {
             Directory.CreateDirectory(linked);
             File.Copy(Path.Combine(held, ".git"), Path.Combine(linked, ".git"));
+            await File.WriteAllTextAsync(Path.Combine(linked, "stale.txt"), "replacement");
+            try
+            {
+                await editor.ReadAsync(other!.Target, "stale.txt", default);
+                throw new Exception("Stale worktree disclosed replacement bytes");
+            }
+            catch (IOException) { check(true, "Effective-user text access rejects a replaced root"); }
+            finally { File.Delete(Path.Combine(linked, "stale.txt")); }
             check(await resolver.ResolveForOperationAsync(principal, other!.Reference, default) == null,
                 "Same HEAD and git-dir cannot redirect a live reference to a new root");
         }

@@ -206,7 +206,12 @@ public static class GitEndpoints
             var resolved = await resolver.ResolveForOperationAsync(principal, id, ct);
             if (resolved is null) return Results.NotFound();
             var repoId = resolved.Target;
-            try { return Results.Ok(await editor.ReadAsync(repoId, GetUserId(principal), path, ct)); }
+            try
+            {
+                var text = await editor.ReadAsync(repoId, path, ct);
+                return (await resolver.ResolveForOperationAsync(principal, id, ct))?.Target == repoId
+                    ? Results.Ok(text) : Results.NotFound();
+            }
             catch (UserExecutionException ex) { return UserExecutionProblemResult.From(ex); }
             catch (FileNotFoundException) { return Results.Problem(statusCode: 404, type: ProblemBase + "text-not-found"); }
             catch (DirectoryNotFoundException) { return Results.Problem(statusCode: 404, type: ProblemBase + "text-not-found"); }
@@ -225,7 +230,9 @@ public static class GitEndpoints
             var repoId = resolved.Target;
             try
             {
-                var saved = await editor.SaveAsync(repoId, GetUserId(principal), path, request, ct);
+                if (string.IsNullOrWhiteSpace(request.ExpectedVersion)) return Results.StatusCode(428);
+                var saved = await editor.SaveAsync(repoId, path, request,
+                    async token => (await resolver.ResolveForOperationAsync(principal, id, token))?.Target == repoId, ct);
                 return saved is null ? Results.Problem(statusCode: 409, type: ProblemBase + "text-changed") : Results.Ok(saved);
             }
             catch (UserExecutionException ex) { return UserExecutionProblemResult.From(ex); }
@@ -236,7 +243,7 @@ public static class GitEndpoints
             catch (InvalidDataException) { return Results.Problem(statusCode: 413, type: ProblemBase + "text-too-large"); }
             catch (UnauthorizedAccessException) { return Results.Problem(statusCode: 403, type: ProblemBase + "text-access-denied"); }
             catch (IOException) { return Results.Problem(statusCode: 409, type: ProblemBase + "text-busy"); }
-        });
+        }).RequireAuthorization(RelaxKonOS.Server.Files.FileAuthorizationPolicies.Write);
 
         group.MapPost("/worktrees/{id}/revert", async (string id, [FromServices] GitWorktreeResolver resolver, GitRevertRequest request, ClaimsPrincipal principal, IGitRepositoryService service, CancellationToken ct) =>
         {

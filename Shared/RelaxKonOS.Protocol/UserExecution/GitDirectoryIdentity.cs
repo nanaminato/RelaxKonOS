@@ -4,7 +4,7 @@ using Microsoft.Win32.SafeHandles;
 namespace RelaxKonOS.Protocol.UserExecution;
 
 /// <summary>Host-local lock identity only. Call under the effective OS identity. Never an access grant.</summary>
-public static class GitDirectoryIdentity
+public static partial class GitDirectoryIdentity
 {
     public static string Read(string path)
     {
@@ -56,18 +56,24 @@ public static class GitDirectoryIdentity
                 close(fd);
                 fd = child;
             }
-            // AT_EMPTY_PATH, STATX_INO. Include device major/minor to distinguish filesystems.
-            if (statx(fd, "", 0x1000, 0x100, out var info) != 0 || (info.Mask & 0x100) == 0 || info.Inode == 0)
-                throw new IOException("Missing Git directory ID.");
-            return $"linux:{info.Major:x8}:{info.Minor:x8}:{info.Inode:x16}";
+            return LinuxIdentity(fd);
         }
         finally { close(fd); }
+    }
+
+    private static string LinuxIdentity(int fd)
+    {
+        if (statx(fd, "", 0x1000, 0x100, out var info) != 0 || (info.Mask & 0x100) == 0 || info.Inode == 0)
+            throw new IOException("Missing Git directory ID.");
+        return $"linux:{info.Major:x8}:{info.Minor:x8}:{info.Inode:x16}";
     }
 
     [StructLayout(LayoutKind.Explicit, Size = 256)]
     private struct Stat
     {
         [FieldOffset(0)] public uint Mask;
+        [FieldOffset(16)] public uint Links;
+        [FieldOffset(28)] public ushort Mode;
         [FieldOffset(32)] public ulong Inode;
         [FieldOffset(136)] public uint Major;
         [FieldOffset(140)] public uint Minor;
@@ -78,10 +84,10 @@ public static class GitDirectoryIdentity
     [StructLayout(LayoutKind.Sequential)]
     private struct FileId { public ulong Volume, Low, High; }
 
-    [DllImport("libc")] private static extern int openat(int parent, string path, int flags);
+    [DllImport("libc", SetLastError = true)] private static extern int openat(int parent, string path, int flags);
     [DllImport("libc")] private static extern int close(int fd);
     [DllImport("libc")] private static extern int statx(int fd, string path, int flags, uint mask, out Stat info);
-    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, ExactSpelling = true, SetLastError = true)]
     private static extern SafeFileHandle CreateFileW(string path, uint access, uint share, nint security,
         uint creation, uint flags, nint template);
     [DllImport("kernel32.dll")]

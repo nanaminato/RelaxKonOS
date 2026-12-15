@@ -1,4 +1,6 @@
 using System.Net;
+using RelaxKonOS.Protocol.Files;
+using RelaxKonOS.Server.Files;
 using System.Net.Http.Json;
 using System.Security.Claims;
 using Microsoft.AspNetCore.Builder;
@@ -13,15 +15,21 @@ using RelaxKonOS.ServerModule.Git.Contracts;
 
 internal static class WorktreeHttpChecks
 {
+    [System.Runtime.InteropServices.DllImport("kernel32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode, ExactSpelling = true)]
+    private static extern bool CreateHardLinkW(string link, string existing, nint reserved);
+    [System.Runtime.InteropServices.DllImport("libc", EntryPoint = "link")]
+    private static extern int Link(string existing, string link);
+
     internal static async Task RunAsync(string root, string sub, ClaimsPrincipal principal,
-        IGitRepositoryService git, GitWorktreeResolver resolver, GitWorktreeAuthorization auth,
+        IGitRepositoryService git, IGitRepositoryHost host, GitWorktreeResolver resolver, GitWorktreeAuthorization auth,
         IGitFavoriteStore favorites, Action<bool, string> check)
     {
         var builder = WebApplication.CreateBuilder();
         builder.WebHost.UseUrls("http://127.0.0.1:0");
         builder.Logging.ClearProviders();
         builder.Services.AddHttpContextAccessor();
-        builder.Services.AddAuthorization();
+        builder.Services.AddAuthorization(o => o.AddPolicy(FileAuthorizationPolicies.Write, p => p.RequireAuthenticatedUser()));
+        builder.Services.AddSingleton(host);
         builder.Services.AddSingleton(git);
         builder.Services.AddSingleton(resolver);
         builder.Services.AddSingleton(auth);
@@ -53,6 +61,40 @@ internal static class WorktreeHttpChecks
         using var removed = await client.DeleteAsync(GitApiRoutes.Favorite.Replace("{favoriteId}", favorite.FavoriteId)
             + "?revision=" + favorite.Revision);
         check(removed.StatusCode == HttpStatusCode.NoContent, "HTTP removes only the favorite");
+        var file = Path.Combine(sub, "草稿.txt");
+        var relative = "child folder/草稿.txt";
+        var text = Route(GitApiRoutes.TextFile) + "?path=" + Uri.EscapeDataString(relative);
+        await File.WriteAllBytesAsync(file, TextFileCodec.Encode("first", "utf-8", true));
+        var original = (await client.GetFromJsonAsync<TextFileDto>(text, json))!;
+        check(original.Path == relative && original.Bom && original.Content == "first", "HTTP Git text returns a relative path and preserves BOM");
+        var change = new SaveTextFileRequest("second", original.Version, original.Encoding, original.Bom);
+        using var saved = await client.PutAsJsonAsync(text, change, json);
+        saved.EnsureSuccessStatusCode();
+        check(File.ReadAllBytes(file).SequenceEqual(TextFileCodec.Encode("second", "utf-8", true)),
+            "HTTP Git conditional save preserves original byte encoding");
+        using var stale = await client.PutAsJsonAsync(text, change, json);
+        using var missing = await client.PutAsJsonAsync(text, change with { ExpectedVersion = "" }, json);
+        check(stale.StatusCode == HttpStatusCode.Conflict && (int)missing.StatusCode == 428
+            && File.ReadAllBytes(file).SequenceEqual(TextFileCodec.Encode("second", "utf-8", true)),
+            "HTTP stale and missing versions cannot overwrite saved content");
+        foreach (var invalid in new[] { "../outside", ".git/config", "nested/.GiT/HEAD", "/absolute", "file:stream" })
+        {
+            using var refused = await client.GetAsync(Route(GitApiRoutes.TextFile) + "?path=" + Uri.EscapeDataString(invalid));
+            check(refused.StatusCode == HttpStatusCode.BadRequest, "HTTP refuses unsafe worktree text paths");
+        }
+        var alias = Path.Combine(root, "second-name.txt");
+        check(OperatingSystem.IsWindows() ? CreateHardLinkW(alias, file, 0) : Link(file, alias) == 0,
+            "Created a test-only second link to the edited file");
+        var current = (await saved.Content.ReadFromJsonAsync<TextFileDto>(json))!;
+        try
+        {
+            using var linkedRead = await client.GetAsync(text);
+            using var linkedWrite = await client.PutAsJsonAsync(text, change with { ExpectedVersion = current.Version, Content = "unsafe" }, json);
+            check(linkedRead.StatusCode == HttpStatusCode.Conflict && linkedWrite.StatusCode == HttpStatusCode.Conflict
+                && File.ReadAllBytes(alias).SequenceEqual(TextFileCodec.Encode("second", "utf-8", true)),
+                "HTTP rejects hard-linked Git text without changing either name");
+        }
+        finally { File.Delete(alias); }
         await File.WriteAllTextAsync(Path.Combine(root, "http-file.txt"), "fixture");
         using var stage = await client.PostAsJsonAsync(Route(GitApiRoutes.Stage), new GitStageRequest(["http-file.txt"]), json);
         stage.EnsureSuccessStatusCode();

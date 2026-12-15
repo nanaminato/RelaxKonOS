@@ -133,6 +133,17 @@ internal static void VerifyUserExecutionContextContract()
     var request = new UserExecutionRequest(context.Identity, UserExecutionOperationKind.FileListDirectory,
         Path: "/home/nanami", OperationId: Guid.NewGuid());
     var directoryKey = request with { Operation = UserExecutionOperationKind.GitDirectoryIdentity };
+    var textRead = directoryKey with { Operation = UserExecutionOperationKind.GitTextRead, FileName = "src/Main.cs", GitRootIdentity = "test-id" };
+    var textWrite = textRead with { Operation = UserExecutionOperationKind.GitTextWrite, ExpectedSha256 = new string('a', 64), ContentBase64 = "" };
+    TestAssert.Assert(UserExecutionRequestPolicy.IsValid(textRead, false) && UserExecutionRequestPolicy.IsValid(textWrite, false)
+        && !UserExecutionRequestPolicy.IsValid(textRead with { ContentBase64 = "" }, false)
+        && !UserExecutionRequestPolicy.IsValid(textWrite with { ExpectedSha256 = "deleted" }, false)
+        && !UserExecutionRequestPolicy.IsValid(textWrite with { GitRootIdentity = null }, false)
+        && !UserExecutionRequestPolicy.IsValid(textWrite with { FileName = "../outside" }, false)
+        && !UserExecutionRequestPolicy.IsValid(textRead with { FileName = ".git/config" }, false)
+        && !UserExecutionRequestPolicy.IsValid(directoryKey with { GitRootIdentity = "unexpected" }, false)
+        && !UserExecutionRequestPolicy.IsValid(textWrite with { Version = "1.12" }, false),
+        "Git text I/O requires a dedicated root-bound request with an existing version for writes.");
     TestAssert.Assert(UserExecutionRequestPolicy.IsValid(directoryKey, terminal: false)
         && !UserExecutionRequestPolicy.IsValid(directoryKey with { Version = "1.11" }, terminal: false)
         && !UserExecutionRequestPolicy.IsValid(directoryKey with { GitArguments = ["status"] }, terminal: false)

@@ -61,6 +61,8 @@ internal static class WindowsUserExecutionExecutor
         }
         catch (OperationCanceledException) { return Fail(UserExecutionProblemCode.Cancelled, "user-execution operation was cancelled"); }
         catch (ArchivePasswordException ex) { return Fail(ex.Code == "archive-password-required" ? UserExecutionProblemCode.ArchivePasswordRequired : UserExecutionProblemCode.ArchivePasswordInvalid, "archive password required or invalid"); }
+        catch (InvalidDataException) when (request.Operation is UserExecutionOperationKind.GitTextRead or UserExecutionOperationKind.GitTextWrite)
+        { return Fail(UserExecutionProblemCode.ContentTooLarge, "worktree text limit exceeded"); }
         catch (InvalidDataException) { return Fail(UserExecutionProblemCode.ArchiveInvalid, "invalid archive content"); }
         catch (ContentTooLargeException) { return Fail(UserExecutionProblemCode.ContentTooLarge, "user-execution content is too large"); }
         catch (WindowsUserGit.OutputTooLargeException) { return Fail(UserExecutionProblemCode.ContentTooLarge, "Git output is too large"); }
@@ -86,6 +88,9 @@ internal static class WindowsUserExecutionExecutor
                 cancellationToken, progress).GetAwaiter().GetResult(),
             UserExecutionOperationKind.FileListDirectory => List(ValidatePath(request.Path!)),
             UserExecutionOperationKind.FileGetSpecialLocations => SpecialLocations(homeDirectory),
+            UserExecutionOperationKind.GitTextRead => GitDirectoryIdentity.ReadText(ValidatePath(request.Path!), request.GitRootIdentity!, request.FileName!),
+            UserExecutionOperationKind.GitTextWrite => GitDirectoryIdentity.WriteText(ValidatePath(request.Path!), request.GitRootIdentity!, request.FileName!,
+                Decode(request.ContentBase64!), request.ExpectedSha256!),
             UserExecutionOperationKind.GitDirectoryIdentity => GitDirectoryIdentity.Read(ValidatePath(request.Path!)),
             UserExecutionOperationKind.GitConflictSnapshot => GitConflictFileAccess.Read(ValidatePath(request.Path!), request.FileName!),
             UserExecutionOperationKind.GitConflictWrite => GitConflictFileAccess.Write(ValidatePath(request.Path!), request.FileName!, Decode(request.ContentBase64!), request.ExpectedSha256!),

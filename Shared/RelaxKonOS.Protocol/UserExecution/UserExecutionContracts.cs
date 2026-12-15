@@ -7,7 +7,7 @@ namespace RelaxKonOS.Protocol.UserExecution;
 /// <summary>Protocol constants for the dedicated, local-only user-execution channel.</summary>
 public static class UserExecutionProtocol
 {
-    public const string Version = "1.12";
+    public const string Version = "1.13";
     // A 12 MiB payload expands to 16 MiB in base64; leave bounded room for the JSON envelope.
     public const int MaximumRequestBytes = 17 * 1024 * 1024;
     public const int MaximumFileContentBytes = 12 * 1024 * 1024;
@@ -77,6 +77,8 @@ public enum UserExecutionOperationKind
     FileCommitStaging,
     GitExecute,
     GitDirectoryIdentity,
+    GitTextRead,
+    GitTextWrite,
     GitConflictSnapshot,
     GitConflictWrite,
     TerminalStart,
@@ -132,7 +134,8 @@ public sealed record UserExecutionRequest(
     [property: JsonPropertyName("terminalAdministrator")] bool TerminalAdministrator = false,
     [property: JsonPropertyName("terminalEnvironment")] Settings.TerminalEnvironmentOverrides? TerminalEnvironment = null,
     [property: JsonPropertyName("archiveCredentials")] Files.ArchiveCredentials? ArchiveCredentials = null,
-    [property: JsonPropertyName("gitCredentials")] GitExecutionCredentials? GitCredentials = null);
+    [property: JsonPropertyName("gitCredentials")] GitExecutionCredentials? GitCredentials = null,
+    [property: JsonPropertyName("gitRootIdentity")] string? GitRootIdentity = null);
 
 /// <summary>Transient username/password pair for one credentialed Git operation. Deliberately not the
 /// persisted <see cref="Git.GitCredentialRequest"/>: nothing on this channel may ask the Helper to

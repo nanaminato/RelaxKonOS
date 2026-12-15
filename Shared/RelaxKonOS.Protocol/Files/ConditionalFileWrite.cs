@@ -29,6 +29,13 @@ public static class ConditionalFileWrite
             throw new ArgumentException("Invalid conditional file write.");
         using var file = TryOpenExclusive(path);
         if (file is null) return false;
+        return ReplaceOpened(file, content, expectedVersion, limit);
+    }
+
+    internal static bool ReplaceOpened(FileStream file, byte[] content, string expectedVersion, int limit)
+    {
+        if (content.Length > limit || expectedVersion is not { Length: 64 } || !expectedVersion.All(Uri.IsHexDigit))
+            throw new ArgumentException("Invalid conditional file write.");
         if (file.Length > limit) throw new InvalidDataException("File exceeds the editor limit.");
         using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         var buffer = new byte[8192];
