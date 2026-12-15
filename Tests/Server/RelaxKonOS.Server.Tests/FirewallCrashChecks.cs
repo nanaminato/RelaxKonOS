@@ -12,6 +12,7 @@ internal static class FirewallCrashChecks
 {
     internal static async Task RunAsync()
     {
+        foreach (var kind in new[] { "rule", "enabled", "defaults" })
         foreach (var (point, live, recovered, effects) in new[]
         {
             ("prepared", Prepared, NotDispatched, 0),
@@ -29,15 +30,15 @@ internal static class FirewallCrashChecks
                 var id = Guid.NewGuid();
                 await HostGlobalMigrationRunner.MigrateAsync(new SqliteConnectionStringBuilder
                     { DataSource = Path.Combine(root.FullName, "host.db"), Pooling = false }.ToString(), default);
-                var reader = new Fixture(root.FullName, "query", id);
+                var reader = new Fixture(root.FullName, kind, "query", id);
                 using var worker = DockerProcessRecoveryChecks.StartWorker("--firewall-reviewed-worker",
-                    root.FullName, point, id.ToString("N"));
-                FirewallOperationRequest request;
+                    root.FullName, kind + ":" + point, id.ToString("N"));
+                string request;
                 try
                 {
                     var line = await worker.StandardOutput.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(30));
-                    request = JsonSerializer.Deserialize<FirewallOperationRequest>(line ?? throw new Exception("Missing barrier"))!;
-                    var active = await reader.Engine.GetOperationAsync(reader.Grant, id, default);
+                    request = line ?? throw new Exception("Missing barrier");
+                    var active = await reader.QueryAsync(id);
                     TestAssert.Assert(!worker.HasExited && active?.Phase == live && reader.Reads == 0,
                         "Recovery raced the active firewall process at " + point);
                     worker.Kill();
@@ -45,12 +46,12 @@ internal static class FirewallCrashChecks
                 }
                 finally { await DockerProcessRecoveryChecks.StopWorkerAsync(worker); }
 
-                var result = await reader.Engine.GetOperationAsync(reader.Grant, id, default);
-                var replay = await reader.Engine.ApplyRuleChangeAsync(reader.Grant, request, default);
+                var result = await reader.QueryAsync(id);
+                var replay = await reader.ReplayAsync(request);
                 TestAssert.Assert(result?.Phase == recovered && replay == result &&
                     (File.Exists(reader.Effects) ? File.ReadAllLines(reader.Effects).Length : 0) == effects,
                     $"Unexpected recovery after {point}: {result?.Phase}");
-                Console.WriteLine($"PASS Firewall process loss at {point} -> {recovered}, native effects={effects}.");
+                Console.WriteLine($"PASS Firewall {kind} process loss at {point} -> {recovered}, native effects={effects}.");
             }
             finally { root.Delete(true); }
         }
@@ -58,18 +59,36 @@ internal static class FirewallCrashChecks
 
     internal static async Task WorkerAsync(string root, string point, Guid id)
     {
-        var fixture = new Fixture(root, point, id);
+        var parts = point.Split(':');
+        var fixture = new Fixture(root, parts[0], parts[1], id);
         var snapshot = await fixture.Observer.ReadAsync(fixture.Grant, default);
-        var target = snapshot.Rules.Items.First();
-        var change = new FirewallRuleChange(FirewallRuleChangeKind.Remove, snapshot.RuleSetRevision,
-            target.ResourceKey, target.Revision, null);
-        var preview = await fixture.Review.PreviewRuleChangeAsync(fixture.Grant, change, default);
-        fixture.Request = new(id, change, preview.ReviewId!);
-        await fixture.Engine.ApplyRuleChangeAsync(fixture.Grant, fixture.Request, default);
+        if (parts[0] == "rule")
+        {
+            var target = snapshot.Rules.Items.First();
+            var change = new FirewallRuleChange(FirewallRuleChangeKind.Remove, snapshot.RuleSetRevision,
+                target.ResourceKey, target.Revision, null);
+            var preview = await fixture.Review.PreviewRuleChangeAsync(fixture.Grant, change, default);
+            var request = new FirewallOperationRequest(id, change, preview.ReviewId!);
+            fixture.Request = JsonSerializer.Serialize(request);
+            await fixture.Engine.ApplyRuleChangeAsync(fixture.Grant, request, default);
+        }
+        else
+        {
+            var intent = parts[0] switch
+            {
+                "enabled" => new FirewallPolicyIntent(FirewallPolicyAction.SetEnabled, snapshot.RuleSetRevision!, false),
+                "defaults" => new FirewallPolicyIntent(FirewallPolicyAction.SetDefaults, snapshot.RuleSetRevision!, null, "deny", "deny"),
+                _ => throw new InvalidDataException()
+            };
+            var preview = await fixture.PolicyReview.PreviewAsync(fixture.Grant, intent, default);
+            var request = new FirewallPolicyRequest(id, intent, preview.ReviewId!);
+            fixture.Request = JsonSerializer.Serialize(request);
+            await fixture.PolicyEngine.ApplyPolicyAsync(fixture.Grant, request, default);
+        }
         throw new Exception("Firewall interruption point was not reached");
     }
 
-    private sealed class Fixture : IConditionalFirewallHost<VerifiedFirewallChange>
+    private sealed class Fixture
     {
         private readonly string point;
         private readonly string receipt;
@@ -78,12 +97,25 @@ internal static class FirewallCrashChecks
         internal readonly FirewallRuleObservation Observer;
         internal readonly FirewallRuleReview Review;
         internal readonly ReviewedFirewallDeployment Engine;
-        internal FirewallOperationRequest? Request;
+        internal readonly FirewallPolicyReview PolicyReview;
+        internal readonly ReviewedPolicyDeployment PolicyEngine;
+        private readonly string kind;
+        internal string? Request;
+
+        internal Task<FirewallReceipt?> QueryAsync(Guid id) => kind == "rule"
+            ? Engine.GetOperationAsync(Grant, id, default)
+            : PolicyEngine.GetOperationAsync(Grant, id, default);
+
+        internal Task<FirewallReceipt> ReplayAsync(string request) => kind == "rule"
+            ? Engine.ApplyRuleChangeAsync(Grant, JsonSerializer.Deserialize<FirewallOperationRequest>(request)!, default)
+            : PolicyEngine.ApplyPolicyAsync(Grant, JsonSerializer.Deserialize<FirewallPolicyRequest>(request)!, default);
+
         internal int Reads;
         private int inspections;
 
-        internal Fixture(string root, string point, Guid id)
+        internal Fixture(string root, string kind, string point, Guid id)
         {
+            this.kind = kind;
             this.point = point;
             Effects = Path.Combine(root, "effects");
             receipt = Path.Combine(root, "native-receipt");
@@ -104,51 +136,63 @@ internal static class FirewallCrashChecks
                 return new(change.ExpectedRuleSetRevision!, null, "before", "refs", false, false,
                     true, true, "management", "console", "recovery", until);
             });
-            Engine = new(Review, journal, this, TimeProvider.System, Allow, (_, _, _) => Task.FromResult(point != "query"));
+            Engine = new(Review, journal, new Host<VerifiedFirewallChange>(this), TimeProvider.System, Allow,
+                (_, _, _) => Task.FromResult(point != "query"));
+            PolicyReview = new(Observer, TimeProvider.System, (_, _, _) => Task.FromResult(true), async (_, change, _) =>
+            {
+                if (++inspections == 3) await Barrier("prepared");
+                return new(change.ExpectedRevision, "before", true, true, "management", "console", "recovery",
+                    "allow-test", "deny-test", until);
+            });
+            PolicyEngine = new(PolicyReview, new(refs, keys, TimeProvider.System), new Host<VerifiedFirewallPolicy>(this),
+                TimeProvider.System, Allow, (_, _, _, _) => Task.FromResult(point != "query"));
         }
 
         private async Task Barrier(string name)
         {
             if (point != name) return;
-            Console.WriteLine(JsonSerializer.Serialize(Request));
+            Console.WriteLine(Request);
             await Console.Out.FlushAsync();
             await Task.Delay(Timeout.Infinite);
         }
 
-        public Task<FirewallRecoveryPlan<VerifiedFirewallChange>> PrepareAsync(Guid id, VerifiedFirewallChange approved, CancellationToken ct) =>
-            Task.FromResult(new FirewallRecoveryPlan<VerifiedFirewallChange>(id, approved, "after", "sealed-original"));
-
-        public async Task<FirewallNativeReceipt> ApplyIfCurrentAsync(FirewallRecoveryPlan<VerifiedFirewallChange> plan, CancellationToken ct)
+        private sealed class Host<TApproval>(Fixture fixture) : IConditionalFirewallHost<TApproval>
         {
-            await Barrier("dispatching");
-            await File.AppendAllLinesAsync(Effects, ["apply"], ct);
-            await Barrier("applied");
-            var proof = new FirewallNativeReceipt(plan.OperationId, "recovery", FirewallNativeOutcome.Applied, "after");
-            await File.WriteAllBytesAsync(receipt, JsonSerializer.SerializeToUtf8Bytes(proof), ct);
-            await Barrier("receipt");
-            return proof;
-        }
+            public Task<FirewallRecoveryPlan<TApproval>> PrepareAsync(Guid id, TApproval approved, CancellationToken ct) =>
+                Task.FromResult(new FirewallRecoveryPlan<TApproval>(id, approved, "after", "sealed-original"));
 
-        public async Task<FirewallNativeReceipt?> ReadReceiptAsync(FirewallRecoveryPlan<VerifiedFirewallChange> plan, CancellationToken ct)
-        {
-            Reads++;
-            return File.Exists(receipt) ? JsonSerializer.Deserialize<FirewallNativeReceipt>(await File.ReadAllBytesAsync(receipt, ct)) : null;
-        }
+            public async Task<FirewallNativeReceipt> ApplyIfCurrentAsync(FirewallRecoveryPlan<TApproval> plan, CancellationToken ct)
+            {
+                await fixture.Barrier("dispatching");
+                await File.AppendAllLinesAsync(fixture.Effects, ["apply"], ct);
+                await fixture.Barrier("applied");
+                var proof = new FirewallNativeReceipt(plan.OperationId, "recovery", FirewallNativeOutcome.Applied, "after");
+                await File.WriteAllBytesAsync(fixture.receipt, JsonSerializer.SerializeToUtf8Bytes(proof), ct);
+                await fixture.Barrier("receipt");
+                return proof;
+            }
 
-        public async Task<FirewallChecks> CheckAsync(FirewallRecoveryPlan<VerifiedFirewallChange> plan, bool original, CancellationToken ct)
-        {
-            await Barrier("committed");
-            return new(original ? "before" : "after", true, true, point is not ("restoring" or "restored"));
-        }
+            public async Task<FirewallNativeReceipt?> ReadReceiptAsync(FirewallRecoveryPlan<TApproval> plan, CancellationToken ct)
+            {
+                fixture.Reads++;
+                return File.Exists(fixture.receipt) ? JsonSerializer.Deserialize<FirewallNativeReceipt>(await File.ReadAllBytesAsync(fixture.receipt, ct)) : null;
+            }
 
-        public async Task<FirewallNativeReceipt> RestoreIfCurrentAsync(FirewallRecoveryPlan<VerifiedFirewallChange> plan, CancellationToken ct)
-        {
-            await Barrier("restoring");
-            await File.AppendAllLinesAsync(Effects, ["restore"], ct);
-            var proof = new FirewallNativeReceipt(plan.OperationId, "recovery", FirewallNativeOutcome.Restored, "before");
-            await File.WriteAllBytesAsync(receipt, JsonSerializer.SerializeToUtf8Bytes(proof), ct);
-            await Barrier("restored");
-            return proof;
+            public async Task<FirewallChecks> CheckAsync(FirewallRecoveryPlan<TApproval> plan, bool original, CancellationToken ct)
+            {
+                await fixture.Barrier("committed");
+                return new(original ? "before" : "after", true, true, fixture.point is not ("restoring" or "restored"));
+            }
+
+            public async Task<FirewallNativeReceipt> RestoreIfCurrentAsync(FirewallRecoveryPlan<TApproval> plan, CancellationToken ct)
+            {
+                await fixture.Barrier("restoring");
+                await File.AppendAllLinesAsync(fixture.Effects, ["restore"], ct);
+                var proof = new FirewallNativeReceipt(plan.OperationId, "recovery", FirewallNativeOutcome.Restored, "before");
+                await File.WriteAllBytesAsync(fixture.receipt, JsonSerializer.SerializeToUtf8Bytes(proof), ct);
+                await fixture.Barrier("restored");
+                return proof;
+            }
         }
     }
 }

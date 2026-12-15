@@ -1,5 +1,9 @@
 # 内置应用无状态化实施记录
 
+## P3-02 · 策略与规则进程中断矩阵
+
+Server.Tests --firewall-reviewed-recovery-only 通过 21 个独立进程用例。规则删除、停用和默认策略各覆盖七个中断点。存活期间查询不介入，进程退出后按操作证据恢复或保留未决，重放不增加模拟写入次数。临时 SQLite 及效果文件仅验证宿主恢复语义，未变更真实防火墙。
+
 ## P3-02 · 策略授权、持久执行与回执隔离
 
 Server.Tests --host-operation-authorization-only、--host-storage-only、--observations-only、--docker-reviewed-recovery-only、--firewall-reviewed-recovery-only 和 WindowPreviews.Tests --firewall-only 通过。Kestrel 授权夹具验证自动和记忆身份仍须申请具体目标。临时数据库与策略模拟执行器覆盖迟到撤权、跨类型互斥、回执隔离、丢失应答、换号防重放和条件恢复。防火墙七个独立进程中断用例使用规则夹具，策略专属进程中断、应用 HTTP 路由、客户端和真机写后连通性待验。
