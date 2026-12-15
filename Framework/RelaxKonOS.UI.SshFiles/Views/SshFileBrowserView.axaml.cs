@@ -136,6 +136,9 @@ internal partial class SshFileBrowserView : UserControl
         _presentation = new FileBrowserPresentation(EntriesHost, EntriesGrid, () => !_busy);
         _presentation.AttachSelectionMenu(EntriesGrid.ContextMenu, EntriesGrid.ContextMenu,
             () => FileMenu_Opening(EntriesGrid.ContextMenu, new System.ComponentModel.CancelEventArgs()));
+        if (!IsPackagePicker)
+            _presentation.AttachListEscape(() => _editingEntry != null,
+                () => !string.IsNullOrEmpty(SearchText), ClearFilter_Click);
         _presentation.AttachFilterNavigation(SearchBox);
         _presentation.AttachFilterNavigation(CompactSearchBox, _searchFlyout.Hide);
         _presentation.Items.AddHandler(PointerPressedEvent, EntriesGrid_PointerPressed, RoutingStrategies.Tunnel);

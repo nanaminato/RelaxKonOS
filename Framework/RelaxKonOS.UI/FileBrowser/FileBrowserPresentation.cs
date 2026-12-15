@@ -286,6 +286,30 @@ public sealed class FileBrowserPresentation
         }
     }
 
+    // Register after the marquee handler so a drag can restore its original selection first.
+    public void AttachListEscape(Func<bool> editing, Func<bool> filtered, Action<object?, RoutedEventArgs> clearFilter)
+    {
+        var escaping = false;
+        _host.AddHandler(InputElement.KeyDownEvent, (_, e) =>
+        {
+            if (e.Handled || e.Key != Key.Escape || e.KeyModifiers != KeyModifiers.None ||
+                !_enabled() || editing()) return;
+            if (!escaping)
+            {
+                if (_details.SelectedItems.Count > 1) ClearSelection();
+                else if (filtered()) clearFilter(_host, e);
+                else return;
+                escaping = true;
+            }
+            e.Handled = true;
+        }, RoutingStrategies.Tunnel);
+        _host.AddHandler(InputElement.KeyUpEvent, (_, e) =>
+        {
+            if (e.Key == Key.Escape) escaping = false;
+        }, RoutingStrategies.Tunnel);
+        _host.LostFocus += (_, _) => escaping = false;
+    }
+
     public void AttachFilterNavigation(TextBox filter, Action? dismiss = null)
     {
         filter.AddHandler(InputElement.KeyDownEvent, (_, e) =>

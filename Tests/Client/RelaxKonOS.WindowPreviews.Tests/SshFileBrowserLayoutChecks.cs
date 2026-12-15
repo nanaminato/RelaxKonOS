@@ -900,7 +900,21 @@ internal static class SshFileBrowserLayoutChecks
                 mode.SelectedIndex = index; Pump(); host.UpdateLayout();
                 fixture = grid.ItemsSource.Cast<SshFileEntry>().ToArray();
                 Control list = grid.IsVisible ? grid : icons;
+                view.SearchText = "file1"; Pump();
+                var matches = grid.ItemsSource.Cast<SshFileEntry>().ToArray();
                 list.Focus();
+                grid.SelectedItem = matches[0];
+                grid.SelectedItems.Add(matches[1]); Pump();
+                host.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null); Pump();
+                host.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
+                host.KeyRelease(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null); Pump();
+                Check(grid.SelectedItems.Count == 0 && view.SearchText == "file1" && list.IsKeyboardFocusWithin,
+                    $"Held Escape should only clear SSH multiple selection in mode {index}.");
+                host.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
+                host.KeyRelease(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null); Pump();
+                Check(view.SearchText == "" && list.IsKeyboardFocusWithin &&
+                    grid.ItemsSource.Cast<SshFileEntry>().Count() == fixture.Length,
+                    $"Escape should restore the SSH list and keep focus in mode {index}.");
                 grid.SelectedItem = fixture[0];
                 grid.SelectedItems.Add(fixture[1]);
                 Pump();
