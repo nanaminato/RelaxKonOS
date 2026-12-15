@@ -95,6 +95,7 @@ internal static class IdentityServiceRegistration
         builder.Services.AddSingleton<RelaxKonOS.Server.FileServices.IFileServiceProviderResolver, RelaxKonOS.Server.FileServices.FileServiceProviderResolver>();
         builder.Services.AddSingleton(new RelaxKonOS.Server.FileServices.ShareReferences(TimeProvider.System));
         builder.Services.AddScoped<RelaxKonOS.Server.FileServices.ShareReadSession>();
+        builder.Services.AddScoped<RelaxKonOS.Server.FileServices.ShareChangeReview>();
         builder.Services.AddScoped<RelaxKonOS.Server.FileServices.IShareDirectoryReader, RelaxKonOS.Server.FileServices.ShareDirectoryReader>();
         builder.Services.AddSingleton<RelaxKonOS.Server.FileServices.IFileServiceManager, RelaxKonOS.Server.FileServices.FileServiceManager>();
         return (linuxPamTransport, privilegedHelperOptions);

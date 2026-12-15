@@ -1,0 +1,105 @@
+using Microsoft.AspNetCore.Authorization;
+using RelaxKonOS.Protocol.Common;
+using RelaxKonOS.Protocol.FileServices;
+using RelaxKonOS.Protocol.Privileged;
+using RelaxKonOS.Protocol.UserExecution;
+
+namespace RelaxKonOS.Server.FileServices;
+
+internal sealed class ShareChangeReview(ShareReadSession reads, IFileServiceManager manager, ShareReferences references,
+    IShareDirectoryReader directories, IPrivilegedSmbOperations helper, IAuthorizationService authorization)
+{
+    internal async Task<IResult> PreviewAsync(HttpContext context, ShareChangeIntent intent, CancellationToken ct)
+    {
+        context.Response.Headers.CacheControl = "no-store";
+        var scope = await reads.CaptureAsync(context.User, ct);
+        if (scope == null || !await CanManage()) return Results.Forbid();
+        if (!intent.ValidShape()) return Results.BadRequest();
+        if (string.IsNullOrWhiteSpace(intent.ExpectedRevision)) return Results.StatusCode(428);
+        if (!references.Valid(scope, intent.ShareRef)) return Results.NotFound();
+        var inventory = await manager.ObserveSharesAsync(ct);
+        if (!await Current()) return Results.Forbid();
+        if (inventory.Summary.Outcome is ObservationOutcome.Unsupported or ObservationOutcome.Unavailable)
+            return Results.StatusCode(503);
+        var item = references.Resolve(scope, intent.ShareRef, inventory);
+        if (item == null || item.Resource.Revision != intent.ExpectedRevision) return Results.Conflict();
+        var share = item.Resource.Value;
+        var linux = item.Resource.ProviderId == "samba.disk";
+        var blockers = new List<string>();
+        var changes = new List<SharePropertyDifference>();
+        var remove = intent.Kind == ShareChangeKind.RemoveDefinition;
+        if (share.Drifted || item.Ownership == ShareOwnershipEvidence.Pending)
+            blockers.Add("reconciliation_required");
+        if (remove)
+        {
+            changes.Add(new("definition", share.Name, null));
+            // A ledger digest alone cannot establish continuity across a same-name recreation.
+            blockers.Add("creation_continuity_unverified");
+        }
+        else
+        {
+            if (intent.Patch!.Description is { } description)
+            {
+                if (description == (share.Description ?? "")) return Results.BadRequest();
+                changes.Add(new("description", share.Description, description));
+            }
+            if (intent.Patch.ReadOnly is { } readOnly)
+            {
+                if (!linux) return Results.BadRequest();
+                var before = share.DiskFlags?.ReadOnly;
+                if (before == readOnly) return Results.BadRequest();
+                if (before == null) blockers.Add("read_only_unknown");
+                changes.Add(new("readOnly", before?.ToString().ToLowerInvariant(), readOnly ? "true" : "false"));
+            }
+        }
+        var directory = await directories.ReadAsync(context.User, scope, share.Path, ct);
+        if (!await Current()) return Results.Forbid();
+        if (directory == null) blockers.Add("directory_unverified");
+        if (inventory.Summary.Outcome != ObservationOutcome.Complete) blockers.Add("coverage_incomplete");
+        SmbLinuxPatchEvidence? evidence = null;
+        if (linux && !remove)
+        {
+            var query = new SmbLinuxPatchQuery(share.Id, intent.ExpectedRevision, intent.Patch!.Description, intent.Patch.ReadOnly);
+            if (!query.IsValid()) return Results.BadRequest();
+            var response = await helper.PreviewLinuxPatchAsync(query, Guid.NewGuid(), ct);
+            if (!await Current()) return Results.Forbid();
+            if (!response.Success) return Results.StatusCode(503);
+            try { evidence = LinuxSambaPlatformAdapter.Decode<SmbLinuxPatchEvidence>(response); }
+            catch (FormatException) { return Results.StatusCode(503); }
+            if (evidence == null || evidence.Blocker == "source_unavailable") return Results.StatusCode(503);
+            if (evidence.Blocker is "target_unavailable" or "revision_changed") return Results.Conflict();
+            if (evidence.Blocker == "patch_not_isolated") blockers.Add("patch_not_isolated");
+            else if (evidence.Blocker != null || !Hash(evidence.BeforeHash) || !Hash(evidence.AfterHash)
+                || evidence.BeforeHash == evidence.AfterHash || evidence.ReloadRequired == null)
+                return Results.StatusCode(503);
+            else blockers.Add("candidate_validation_required");
+        }
+        else if (!remove) blockers.Add("remark_preservation_unverified");
+
+        var fresh = await manager.ObserveSharesAsync(ct);
+        if (!await Current()) return Results.Forbid();
+        if (inventory.Summary.Outcome != fresh.Summary.Outcome ||
+            references.Resolve(scope, intent.ShareRef, fresh) == null) return Results.Conflict();
+        if (directory != null && directory != await directories.ReadAsync(context.User, scope, share.Path, ct))
+            return Results.Conflict();
+        if (!await Current()) return Results.Forbid();
+        if (!references.Valid(scope, intent.ShareRef)) return Results.Conflict();
+
+        var expires = references.ExpiresAt(intent.ShareRef);
+        var id = references.ReviewId(intent, directory, evidence, changes, blockers);
+        var preview = new ShareChangePreview(id, expires, changes, linux ? evidence?.ReloadRequired : false,
+            remove || intent.Patch?.ReadOnly != null, true, blockers,
+            new("apply", ActionAvailability.Denied, blockers[0]));
+        return Results.Ok(preview);
+
+        async Task<bool> CanManage() =>
+            (await authorization.AuthorizeAsync(context.User, context, "FileServicesManage")).Succeeded;
+        async Task<bool> Current()
+        {
+            ct.ThrowIfCancellationRequested();
+            return scope == await reads.CaptureAsync(context.User, ct) && await CanManage();
+        }
+    }
+
+    private static bool Hash(string? digest) => digest is { Length: 64 } && digest.All(Uri.IsHexDigit);
+}

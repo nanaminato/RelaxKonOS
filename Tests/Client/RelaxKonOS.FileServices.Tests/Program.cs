@@ -298,6 +298,8 @@ sealed class FakeClient : IServerFileServices
  public FileServiceRuntimeState State = FileServiceRuntimeState.Running;
  public Task<FileServiceStatusDto> GetStatusAsync(CancellationToken ct = default) { Read("status"); StatusReads++; return Task.FromResult(new FileServiceStatusDto(FileServiceProtocol.Smb, State, "test", State == FileServiceRuntimeState.Running, true)); }
  public Task<FileServiceCapabilitiesDto> GetCapabilitiesAsync(CancellationToken ct = default) { Read("capabilities"); return Task.FromResult(new FileServiceCapabilitiesDto(Supported, Linux, Linux, true, !Linux)); }
+ public Task<ShareChangePreview> PreviewShareChangeAsync(ShareChangeIntent intent, CancellationToken ct = default) =>
+     throw new InvalidOperationException("Unexpected share preview");
  public Task<SharePermissionDetails> GetSharePermissionsAsync(string shareRef, CancellationToken ct = default) =>
      PermissionReader?.Invoke(shareRef) ?? throw new InvalidOperationException();
  public Func<string, Task<SharePermissionDetails>>? PermissionReader;

@@ -1,5 +1,9 @@
 # 内置应用无状态化实施记录
 
+## P2-03b · 属性与移除变更预览
+
+Windows AMD64 Debug，Server.Tests --smb-samples-only、--file-services-only、--managed-component-cleanup-only，客户端 FileServices.Tests 和 WindowPreviews.Tests --file-share-dialog-only 通过。回环 HTTP 以生产路由及模拟 Linux 传输验证管理授权、严格字段、目标重读和内存候选，无真实系统写入。会话测试覆盖缺失修订、旧修订、意图变化、过期引用和移除保留目录。预览仅报告差异和未放行原因，尚未替换现有写入入口。Android 观察结果契约修正已另提交，45 项 SMB 单测通过，设备测试仅编译。
+
 ## P2-03a · Linux 受限候选预览
 
 Windows AMD64 Debug，Helper 和 Server.Tests 构建及 --smb-samples-only、--file-services-only、--managed-component-cleanup-only 通过。SmbPreviewLinuxPatch 只接收目标标识、服务及图修订和属性差异。样本覆盖服务实例变化、名称替代标识、继承拒绝、候选摘要及重载提示。尚未在 Linux 运行 Helper、testparm 或发布。

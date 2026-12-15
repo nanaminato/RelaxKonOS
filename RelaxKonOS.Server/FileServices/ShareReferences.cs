@@ -61,6 +61,16 @@ internal sealed class ShareReferences(TimeProvider clock)
         return found;
     }
 
+    internal DateTimeOffset ExpiresAt(string reference) => DateTimeOffset.FromUnixTimeSeconds(
+        BinaryPrimitives.ReadInt64BigEndian(WebEncoders.Base64UrlDecode(reference[3..])) + 300);
+
+    // The signed reference in the intent already binds host, session and observation generation.
+    internal string ReviewId(ShareChangeIntent intent, RelaxKonOS.Protocol.UserExecution.DirectorySecurityEvidence? directory,
+        RelaxKonOS.Protocol.Privileged.SmbLinuxPatchEvidence? evidence,
+        IReadOnlyList<SharePropertyDifference> changes, IReadOnlyList<string> blockers) =>
+        "sr_" + WebEncoders.Base64UrlEncode(HMACSHA256.HashData(_secret,
+            JsonSerializer.SerializeToUtf8Bytes(new { Version = 1, intent, directory, evidence, changes, blockers })));
+
     private byte[] Sign(ObservationScope scope, byte[] bytes) =>
         HMACSHA256.HashData(_secret, JsonSerializer.SerializeToUtf8Bytes(new
         {

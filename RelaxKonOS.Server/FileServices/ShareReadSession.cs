@@ -14,7 +14,7 @@ namespace RelaxKonOS.Server.FileServices;
 internal sealed class ShareReadSession(ObservationScopeFactory scopes, SessionValidityService validity,
     IAuthorizationService authorization, IFileServiceManager manager, ShareReferences references, IShareDirectoryReader directories)
 {
-    private async Task<ObservationScope?> CaptureAsync(ClaimsPrincipal user, CancellationToken ct)
+    internal async Task<ObservationScope?> CaptureAsync(ClaimsPrincipal user, CancellationToken ct)
     {
         var scope = await scopes.CreateAsync(user, ObservationPolicy.Smb, ct);
         if (scope?.SessionId is not { } session || !long.TryParse(user.FindFirstValue("security_version"), out var version)

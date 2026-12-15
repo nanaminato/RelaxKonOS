@@ -7,6 +7,7 @@ public static class FileServiceChecks
     public static async Task RunAsync()
     {
         await SmbReadChecks.RunAsync();
+        await SharePreviewHttpChecks.RunAsync();
         var reads = new FakeProvider();
         await ShareReadSessionChecks.RunAsync(reads, callback => reads.OnObserve = callback);
         var replayTransport = new ReplayCheckingSmbTransport();

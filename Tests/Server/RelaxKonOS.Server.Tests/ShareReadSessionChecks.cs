@@ -83,6 +83,43 @@ internal static class ShareReadSessionChecks
         }
     }
 
+    private sealed class PreviewTransport : RelaxKonOS.Server.Privileged.IPrivilegedOperationTransport
+    {
+        internal int Calls;
+        public Task<PrivilegedOperationResult> ExecuteAsync(PrivilegedOperationRequest request, CancellationToken cancellationToken = default)
+        {
+            Calls++;
+            TestAssert.Assert(request.Operation == PrivilegedOperationKind.SmbPreviewLinuxPatch &&
+                request.SmbLinuxPatch?.IsValid() == true && request.SmbShare == null && request.SmbLinuxChange == null,
+                "A preview attempted a mutation or an unbounded read.");
+            var proof = new SmbLinuxPatchEvidence(new string('A', 64), new string('B', 64), true, null);
+            return Task.FromResult(new PrivilegedOperationResult(true, OutputBase64:
+                Convert.ToBase64String(JsonSerializer.SerializeToUtf8Bytes(proof))));
+        }
+    }
+
+    private static void CheckIntentWire()
+    {
+        var intent = new ShareChangeIntent(ShareChangeKind.Patch, "key", "rev", new("", false));
+        var payload = JsonSerializer.Serialize(intent, RelaxKonOsJsonOptions.Default);
+        TestAssert.Assert(JsonSerializer.Deserialize<ShareChangeIntent>(payload, RelaxKonOsJsonOptions.Default) == intent,
+            "Clearing a description or setting false was lost.");
+        foreach (var invalid in new[]
+        {
+            payload.Replace("\"readOnly\":false", "\"readOnly\":true,\"readOnly\":false"),
+            payload.Replace("\"readOnly\"", "\"ReadOnly\""), payload.Replace("\"description\"", "\"path\""),
+            payload.Replace("\"patch\":{", "\"patch\":{\"permissions\":[],"),
+            payload.Replace("\"patch\"", "\"removeDefinition\""),
+            payload.Replace("\"readOnly\":false", "\"readOnly\":null"),
+            payload.Replace("\"description\":\"\",\"readOnly\":false", "")
+        })
+        {
+            try { JsonSerializer.Deserialize<ShareChangeIntent>(invalid, RelaxKonOsJsonOptions.Default); }
+            catch (JsonException) { continue; }
+            throw new Exception("Unsafe property intent accepted.");
+        }
+    }
+
     private sealed class Clock : TimeProvider
     {
         internal DateTimeOffset Now = DateTimeOffset.UtcNow;
@@ -92,6 +129,7 @@ internal static class ShareReadSessionChecks
     internal static async Task RunAsync(IFileServiceProvider fixture, Action<Action> intercept)
     {
         CheckLocalDirectories();
+        CheckIntentWire();
         var services = new ServiceCollection();
         services.AddLogging();
         services.AddAuthorization(o =>
@@ -102,6 +140,8 @@ internal static class ShareReadSessionChecks
         });
         services.AddSingleton<IServerModeResolver, ProgressTestMode>();
         FileServicesLiveChecks.RegisterShareSession(services);
+        var previewTransport = new PreviewTransport();
+        services.AddSingleton<IPrivilegedSmbOperations>(new PrivilegedSmbOperations(previewTransport));
         var directories = new DirectoryFixture();
         services.AddSingleton<IShareDirectoryReader>(directories);
         var clock = new Clock();
@@ -155,9 +195,30 @@ internal static class ShareReadSessionChecks
         directories.Change = true;
         TestAssert.Assert(await session.ReadAsync(http, key, default) is Conflict,
             "Replaced directory retained its permission revision.");
+        directories.Change = false;
+        var review = resolve.GetRequiredService<ShareChangeReview>();
+        var intent = new ShareChangeIntent(ShareChangeKind.Patch, key, item.Resource.Revision, new("new"));
+        var before = calls;
+        TestAssert.Assert(await review.PreviewAsync(http, intent, default) is ForbidHttpResult && calls == before,
+            "Read-only user triggered a preview.");
+        ((ClaimsIdentity)http.User.Identity!).AddClaim(new Claim(ClaimTypes.Role, "manager"));
+        TestAssert.Assert(await review.PreviewAsync(http, intent with { ExpectedRevision = null }, default)
+            is IStatusCodeHttpResult { StatusCode: 428 } && calls == before &&
+            await review.PreviewAsync(http, intent with { ExpectedRevision = "stale" }, default) is Conflict,
+            "Missing or stale preview revision accepted.");
+        var patch = ((Ok<ShareChangePreview>)await review.PreviewAsync(http, intent, default)).Value!;
+        var changed = ((Ok<ShareChangePreview>)await review.PreviewAsync(http, intent with { Patch = new("different") }, default)).Value!;
+        var removal = ((Ok<ShareChangePreview>)await review.PreviewAsync(http,
+            intent with { Kind = ShareChangeKind.RemoveDefinition, Patch = null }, default)).Value!;
+        TestAssert.Assert(patch.ReviewId != changed.ReviewId && removal.ReviewId != patch.ReviewId &&
+            patch.Differences.Single() == new SharePropertyDifference("description", null, "new") &&
+            removal.DirectoryPreserved && removal.AccessMayChange && removal.Blockers.Contains("creation_continuity_unverified")
+            && removal.Apply.Availability == ActionAvailability.Denied && previewTransport.Calls == 0,
+            "Review lost its target, action or property boundaries.");
         var priorReads = calls;
         clock.Now = clock.Now.AddMinutes(5);
-        TestAssert.Assert(await session.ReadAsync(http, key, default) is NotFound && calls == priorReads,
+        TestAssert.Assert(await session.ReadAsync(http, key, default) is NotFound &&
+            await review.PreviewAsync(http, intent, default) is NotFound && calls == priorReads,
             "Expired share reference reached the provider.");
         intercept(() => resolve.GetRequiredService<SessionValidityService>().ExpireSession(http.User));
         TestAssert.Assert(await session.ReadAsync(http, null, default) is ForbidHttpResult,

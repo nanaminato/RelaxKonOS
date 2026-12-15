@@ -135,6 +135,7 @@ POST   /api/v1.0/file-services/smb/stop
 POST   /api/v1.0/file-services/smb/restart
 GET    /api/v1.0/file-services/smb/shares    # Observation<FileShareItem>
 GET    /api/v1.0/file-services/smb/shares/{shareRef}/permissions    # SharePermissionDetails
+POST   /api/v1.0/file-services/smb/shares/preview    # ShareChangeIntent -> ShareChangePreview
 POST   /api/v1.0/file-services/smb/shares
 PUT    /api/v1.0/file-services/smb/shares/{shareId}
 DELETE /api/v1.0/file-services/smb/shares/{shareId}
@@ -146,6 +147,10 @@ GET    /api/v1.0/file-services/smb/connection
 ```
 
 读操作要求 `FileServicesRead`，变更要求 `FileServicesManage`；安装、服务生命周期、配置/共享和凭据变更还必须验证当前 JWT `jti` 的精确 `HostElevationCapability.SmbManage`、目标 `smb:managed` 的五分钟授权。扩展现有 elevation enum、Endpoint 和 session-store 测试时，应直接迁移当前契约，不增加独立密码确认或宽泛“file services admin”票据。应用权限控制客户端 SDK 调用，HTTP 端点独立执行服务器授权。
+
+共享属性与移除预览要求 FileServicesRead 和 FileServicesManage，不触发主机提升。SDK 方法为 PreviewShareChangeAsync。请求使用当前观察返回的 shareRef 与 expectedRevision。kind 为 patch 时 patch 对象仅接受 description 和 Linux 的 readOnly，省略表示保持原值，空字符串表示清空备注。kind 为 removeDefinition 时不得附带 patch。拒绝重复键、大小写变体、路径、账号、权限和空补丁。缺失修订返回 428，旧修订或目标变化返回 409，无效引用返回 404。
+
+评审标识绑定短期共享引用、意图、目录证据、候选摘要、差异与阻断原因，过期时间不超过列表引用。返回字段级差异、目录保留、访问影响和重载提示。Linux 只在内存检查候选，Windows 备注保真和共享创建连续性仍需验证。当前评审返回禁止提交的原因，不能用作执行凭据。原有共享写入入口尚未切换至评审提交，不应将此版本作为 P2 发布版。
 
 密码更新请求只在 Linux Samba capability 启用时存在；它在 TLS 请求体中短暂存在，映射为 Helper 的一次性强类型请求后立即丢弃。Windows 不提供密码相关 Endpoint 或 UI。密码不得进入日志、审计、异常 detail、DTO、持久化实体、operation replay payload 或 UI state。
 
