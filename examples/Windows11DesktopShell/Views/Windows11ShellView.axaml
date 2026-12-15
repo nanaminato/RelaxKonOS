@@ -272,7 +272,23 @@
                         <TextBox x:Name="LauncherSearch" Text="{Binding SearchQuery, Mode=TwoWay}" PlaceholderText="{Binding SearchPlaceholder}"
                                  AutomationProperties.Name="{Binding SearchPlaceholder}" Height="38" Padding="36,0,38,0"
                                  VerticalContentAlignment="Center" CornerRadius="{DynamicResource ControlCornerRadius}" />
-                        <Path x:Name="SearchGlyph" Data="{StaticResource IconSearch}" Stroke="{DynamicResource TextSecondaryBrush}"
+                        <Viewbox x:Name="CompactResultCount" Width="26" Height="20" StretchDirection="DownOnly"
+                                 HorizontalAlignment="Left" VerticalAlignment="Center" Margin="6,0,0,0" IsHitTestVisible="False">
+                            <Viewbox.IsVisible>
+                                <MultiBinding Converter="{x:Static BoolConverters.And}">
+                                    <Binding ElementName="SectionHeading" Path="!IsVisible" />
+                                    <Binding Path="IsSearching" />
+                                    <Binding Path="ShowStartSection" />
+                                </MultiBinding>
+                            </Viewbox.IsVisible>
+                            <Border Background="{DynamicResource SelectionBackgroundBrush}" MinWidth="26" Height="20" CornerRadius="6">
+                                <TextBlock x:Name="CompactResultNumber" Text="{Binding FilteredApplications.Count}"
+                                           AutomationProperties.Name="{Binding StartSectionTitle}" AutomationProperties.LiveSetting="Polite"
+                                           Foreground="{DynamicResource SelectionForegroundBrush}" FontSize="12" FontWeight="SemiBold"
+                                           TextAlignment="Center" VerticalAlignment="Center" />
+                            </Border>
+                        </Viewbox>
+                        <Path x:Name="SearchGlyph" IsVisible="{Binding !#CompactResultCount.IsVisible}" Data="{StaticResource IconSearch}" Stroke="{DynamicResource TextSecondaryBrush}"
                               StrokeThickness="1.6" Fill="Transparent" Width="16" Height="16" Stretch="Uniform"
                               HorizontalAlignment="Left" VerticalAlignment="Center" Margin="11,0,0,0" IsHitTestVisible="False" />
                         <Button x:Name="ClearLauncherSearch" Width="32" Height="32" Margin="0,0,3,0" Padding="0"

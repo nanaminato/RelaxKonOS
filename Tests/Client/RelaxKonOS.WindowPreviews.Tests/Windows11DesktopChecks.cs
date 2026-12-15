@@ -475,8 +475,9 @@ internal static class Windows11DesktopChecks
             host.KeyRelease(key, modifiers, physical, null);
             Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
         }
-        var tiles = view.FindControl<ItemsControl>("AppTiles")!.GetVisualDescendants().OfType<Button>()
+        Button[] ResultTiles() => view.FindControl<ItemsControl>("AppTiles")!.GetVisualDescendants().OfType<Button>()
             .Where(button => button.Classes.Contains("start-tile")).ToArray();
+        var tiles = ResultTiles();
         Move(Key.Up, PhysicalKey.ArrowUp);
         Check(tiles[^1].IsFocused && catalogScroll.Offset.Y > 0 && search.Text == "tool",
             "Up from search reveals the final match without editing the query.");
@@ -499,6 +500,10 @@ internal static class Windows11DesktopChecks
             "The Start keyboard tip exposes the complete clipped title.");
         Move(Key.Home, PhysicalKey.Home);
         Check(!ToolTip.GetIsOpen(longTile) && tiles[0].IsFocused, "Moving to another tile dismisses the keyboard tip.");
+        var compactCount = view.FindControl<Viewbox>("CompactResultCount")!;
+        var resultNumber = view.FindControl<TextBlock>("CompactResultNumber")!;
+        var previewDirectory = Path.Combine(System.AppContext.BaseDirectory, "preview-qa", "readiness");
+        Directory.CreateDirectory(previewDirectory);
         var wideWidth = host.Width;
         foreach (var height in new[] { 700, 360 })
         {
@@ -506,6 +511,17 @@ internal static class Windows11DesktopChecks
             host.Height = height;
             Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
             Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+            Check(compactCount.IsEffectivelyVisible == (height == 360) && glyph.IsEffectivelyVisible == (height == 700) &&
+                heading.IsEffectivelyVisible == (height == 700), $"Start shows the result count exactly once at {height} DIP.");
+            if (height == 360)
+            {
+                Check(resultNumber.Text == "26" && Avalonia.Automation.AutomationProperties.GetName(resultNumber) == "Results (26)" &&
+                    !compactCount.IsHitTestVisible && compactCount.TranslatePoint(new Point(26, 0), search)!.Value.X <= search.Padding.Left,
+                    "The compact count is named and stays outside the editable query.");
+                using var preview = new Avalonia.Media.Imaging.RenderTargetBitmap(new PixelSize(320, height));
+                preview.Render(host);
+                preview.Save(Path.Combine(previewDirectory, "windows11-matches.png"), new Avalonia.Media.Imaging.PngBitmapEncoderOptions());
+            }
             var startPanel = search.GetVisualAncestors().OfType<Border>().First(b => b.MaxWidth == 590);
             var inset = search.TranslatePoint(default, startPanel)!.Value.X;
             Check(Math.Abs(startPanel.Bounds.Width - search.Bounds.Width - 2 * inset) <= 1,
@@ -637,6 +653,18 @@ internal static class Windows11DesktopChecks
         Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
         Check(!footerAction.IsEffectivelyVisible && search.IsFocused && vm.SearchQuery == "tool",
             "Hiding the focused Start footer returns focus to search without losing the query.");
+        foreach (var draft in new[] { "　", "no-matching-tool-in-the-catalog" })
+        {
+            search.Text = draft;
+            Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+            Check(!compactCount.IsEffectivelyVisible && glyph.IsEffectivelyVisible && search.IsFocused,
+                "Compact Start restores its glyph for whitespace and unmatched queries.");
+        }
+        search.Text = "tool";
+        Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+        tiles = ResultTiles();
+        Check(compactCount.IsEffectivelyVisible && resultNumber.Text == "26" && tiles.Length == 26,
+            "Compact Start restores the match count after editing.");
         Move(Key.Down, PhysicalKey.ArrowDown);
         Check(tiles[0].IsFocused, "Compact search still reaches the first result.");
         host.Height = 700;
@@ -705,8 +733,6 @@ internal static class Windows11DesktopChecks
         host.UpdateLayout(); Dispatcher.UIThread.RunJobs();
         Check(view.GetVisualDescendants().OfType<TextBlock>().Any(text => text.Text == "Needs components" && text.IsEffectivelyVisible),
             "application tiles render the host-provided readiness label separately from the name.");
-        var previewDirectory = Path.Combine(System.AppContext.BaseDirectory, "preview-qa", "readiness");
-        Directory.CreateDirectory(previewDirectory);
         using (var frame = new Avalonia.Media.Imaging.RenderTargetBitmap(new PixelSize(1000, 700)))
         {
             frame.Render(host);
