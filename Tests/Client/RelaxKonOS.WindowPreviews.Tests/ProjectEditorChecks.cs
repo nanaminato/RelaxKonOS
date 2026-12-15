@@ -445,6 +445,14 @@ internal static class ProjectEditorChecks
         Check(!plainGit.IsPickerMode && plainGit.SelectedRepository is null && plain.ProjectPath == "/work" && remote.Initializations == 0,
             "An ordinary directory opens for editing without initializing or registering Git.");
 
+        plainGit.ShowInitConfirmAsync = _ => Task.FromResult(false);
+        await plainGit.InitializeEditorProjectAsync("/work");
+        Check(remote.Initializations == 0 && !plainGit.IsBusy, "Cancelled confirmation does not submit Git initialization.");
+        plainGit.ShowInitConfirmAsync = _ => Task.FromResult(true);
+        await plainGit.InitializeEditorProjectAsync("/work");
+        Check(remote.Initializations == 1 && remote.LastInit == new GitInitRequest("/work", new string('d', 64)),
+            "Confirmed Git initialization submits the exact observed directory revision.");
+
         var nameInput = new TaskCompletionSource<string?>();
         plain.Editor.RequestEntryNameAsync = (_, _) => nameInput.Task;
         var create = plain.Editor.PerformTreeActionAsync(plain.Editor.WorkspaceRoots.Single(), EditorTreeAction.NewFile);
@@ -550,6 +558,7 @@ public class ProjectGit : DispatchProxy
     public List<GitCloneRequest> CloneRequests { get; } = [];
     public int Checkouts { get; private set; }
     public int Initializations { get; private set; }
+    public GitInitRequest? LastInit { get; private set; }
     public GitCommitRequest? LastCommit { get; private set; }
     public TaskCompletionSource<GitDiffDto>? PendingDiff { get; set; }
     protected override object? Invoke(MethodInfo? method, object?[]? args)
@@ -606,8 +615,8 @@ public class ProjectGit : DispatchProxy
                         "Cloned", GitHeadKind.Unborn, "main", null, null, new string('a', 64), new string('b', 64), [])));
             case nameof(IServerGit.ResolveWorktreeAsync): return Task.FromResult(new GitResolveResult(
                 GitResolveKind.PlainDirectory, ObservationSummary.Create(DateTimeOffset.UtcNow,
-                    [new("git.native", ObservationSourceStatus.Succeeded, [])])));
-            case nameof(IServerGit.InitRepositoryAsync): Initializations++; return Task.FromResult(new GitOperationResult(true));
+                    [new("git.native", ObservationSourceStatus.Succeeded, [])]), DirectoryRevision: new string('d', 64)));
+            case nameof(IServerGit.InitRepositoryAsync): LastInit = (GitInitRequest)args![0]!; Initializations++; return Task.FromResult(new GitOperationResult(true));
             default: throw new NotSupportedException(method.Name);
         }
     }

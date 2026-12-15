@@ -65,7 +65,8 @@ public interface IGitRepositoryService
     Task<GitOperationResult> UnstageAsync(GitWorktreeTarget target, Guid userId, GitUnstageRequest request, CancellationToken cancellationToken = default);
 
     // ── 路径探测与初始化（不依赖已注册仓库；用于"打开文件夹作为项目"流程）──
-    Task<GitOperationResult> InitRepositoryAsync(string path, Guid userId, CancellationToken cancellationToken = default);
+    Task<string?> InspectPlainAsync(string path, Guid userId, CancellationToken cancellationToken);
+    Task<GitOperationResult> InitRepositoryAsync(GitInitRequest request, Guid userId, CancellationToken cancellationToken = default);
 
     // ── 远程（remote）管理 ──
     Task<IReadOnlyList<GitRemoteDto>> ListRemotesAsync(GitWorktreeTarget target, Guid userId, CancellationToken cancellationToken = default);

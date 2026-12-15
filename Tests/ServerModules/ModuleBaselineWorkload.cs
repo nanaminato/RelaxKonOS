@@ -60,9 +60,11 @@ internal static class ModuleBaselineWorkload
         await Point("ready", new { startup_ms = watch.Elapsed.TotalMilliseconds, scope = "partial-production-service-fixture", connections = 0, sessions = 0 });
         await Point("idle", new { modules = "Git dormant; Terminal resident work identity" });
         if (order == "terminal-first") await Terminal();
-        var repository = Path.Combine(root, "worktree"); Directory.CreateDirectory(repository);
+        using var fixture = new GitFixtureDirectory();
+        var repository = fixture.Root;
+        var revision = await proxy.InspectPlainAsync(repository, owner, default) ?? throw new IOException("Use a TEMP outside a Git repository.");
         var business = Stopwatch.StartNew();
-        if (!(await proxy.InitRepositoryAsync(repository, owner)).Success) throw new IOException("Git init failed");
+        if (!(await proxy.InitRepositoryAsync(new(repository, revision), owner)).Success) throw new IOException("Git init failed");
         var tree = (await proxy.DiscoverAsync(repository, owner, default)).Tree ?? throw new IOException("Missing worktree");
         var id = new GitWorktreeTarget(owner, tree.Root, GitDirectoryIdentity.Read(tree.Root),
             GitDirectoryIdentity.Read(tree.GitDirectory), GitDirectoryIdentity.Read(tree.CommonDirectory));

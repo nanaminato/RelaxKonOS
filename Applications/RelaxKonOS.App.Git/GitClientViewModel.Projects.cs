@@ -144,7 +144,7 @@ public sealed partial class GitClientViewModel
 
                 if (!await ConfirmInitAsync(path)) return;
 
-                if (!await TryInitializeAsync(path)) return;
+                if (!await TryInitializeAsync(path, probe.DirectoryRevision!)) return;
                 probe = await client.ResolveWorktreeAsync(new(path));
                 if (probe.Worktree is null)
                 {
@@ -171,8 +171,25 @@ public sealed partial class GitClientViewModel
 
     public async Task InitializeEditorProjectAsync(string path)
     {
-        if (!await PrepareEditorAsync() || !await ConfirmInitAsync(path)) return;
-        if (await TryInitializeAsync(path)) await ProbeAndOpenAsync(path);
+        if (IsBusy || !await PrepareEditorAsync()) return;
+        IsBusy = true;
+        try
+        {
+            var probe = await client.ResolveWorktreeAsync(new(path));
+            if (probe.Kind != GitResolveKind.PlainDirectory)
+            {
+                if (probe.Worktree != null) await ProbeAndOpenAsync(path);
+                else await NotifyAsync(DescribeNotRepository(probe));
+                return;
+            }
+            if (await ConfirmInitAsync(path) && await TryInitializeAsync(path, probe.DirectoryRevision!))
+                await ProbeAndOpenAsync(path);
+        }
+        catch (Exception ex)
+        {
+            await NotifyAsync(FormatLabel("git.vm.init_failed_format", ex.Message));
+        }
+        finally { IsBusy = false; }
     }
 
     private string DescribeNotRepository(GitResolveResult probe)
@@ -191,11 +208,11 @@ public sealed partial class GitClientViewModel
         return init;
     }
 
-    private async Task<bool> TryInitializeAsync(string path)
+    private async Task<bool> TryInitializeAsync(string path, string revision)
     {
         try
         {
-            var initResult = await client.InitRepositoryAsync(path);
+            var initResult = await client.InitRepositoryAsync(new(path, revision));
             Log($"git init 返回: Success={initResult.Success} Message={initResult.Message}");
             if (!initResult.Success)
             {

@@ -206,8 +206,8 @@ public sealed class RemoteGitClient(HttpClient http, IAuthSession session) : ISe
         => SendAsync<GitWorktreeSnapshot>(HttpMethod.Get,
             GitApiRoutes.Worktree.Replace("{worktreeRef}", Uri.EscapeDataString(worktreeRef)), null, cancellationToken);
 
-    public Task<GitOperationResult> InitRepositoryAsync(string path, CancellationToken cancellationToken = default)
-        => SendAsync<GitOperationResult>(HttpMethod.Post, $"{GitApiRoutes.Init}?path={Uri.EscapeDataString(path)}", null, cancellationToken);
+    public Task<GitOperationResult> InitRepositoryAsync(GitInitRequest request, CancellationToken cancellationToken = default)
+        => SendAsync<GitOperationResult>(HttpMethod.Post, GitApiRoutes.Init, request, cancellationToken);
 
     public Task<IReadOnlyList<GitRemoteDto>> ListRemotesAsync(string id, CancellationToken cancellationToken = default)
         => SendAsync<IReadOnlyList<GitRemoteDto>>(HttpMethod.Get, GitApiRoutes.Remotes.Replace("{id}", Uri.EscapeDataString(id)), null, cancellationToken);

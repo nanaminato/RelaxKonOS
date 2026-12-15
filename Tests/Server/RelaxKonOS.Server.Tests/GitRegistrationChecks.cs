@@ -56,22 +56,17 @@ public static class GitRegistrationChecks
         // init must reach the same identity as registration: an existence check here would run as the
         // Server account and refuse every path inside a 0700 home that the user can open perfectly well.
         Assert(!Directory.Exists(path), "Fixture stays invisible to service-side existence checks");
-        Assert((await service.InitRepositoryAsync(path, user)).Success,
+        transport.Plain = true;
+        var revision = await service.InspectPlainAsync(path, user, default);
+        Assert(revision != null && (await service.InitRepositoryAsync(new(path, revision), user)).Success,
             "Initialising does not depend on the Server account being able to see the directory");
         Assert(transport.Requests.Last().GitArguments!.SequenceEqual(["init"]) && transport.Requests.Last().Path == path,
             "Initialisation runs Git under the authenticated user identity");
         transport.Missing = true;
-        try
-        {
-            await service.InitRepositoryAsync(Path.Combine(root, "absent"), user);
-            throw new Exception("Initialising a path the effective identity cannot enter must be rejected");
-        }
-        catch (ArgumentException exception)
-        {
-            Assert(exception.Message.Contains("does not exist", StringComparison.Ordinal),
-                "A missing path is still reported as a missing path");
-        }
+        Assert(await service.InspectPlainAsync(Path.Combine(root, "absent"), user, default) is null,
+            "A missing directory never receives an initialization revision");
         transport.Missing = false;
+        transport.Plain = false;
 
         // In system mode Git runs as the effective user, so the Server cannot apply a credential itself.
         // It has to travel through the closed user-execution contract instead of being refused there.
@@ -292,6 +287,7 @@ public static class GitRegistrationChecks
         public Dictionary<string, string> FetchUrls { get; } = new();
         public Dictionary<string, string> PushUrls { get; } = new();
         /// <summary>Simulates a working directory the effective identity cannot enter at all.</summary>
+        public bool Plain { get; set; }
         public bool Missing { get; set; }
         public string? ReplaceDirectory { get; set; }
         private int _matchingReads;
@@ -306,7 +302,13 @@ public static class GitRegistrationChecks
                     JsonSerializer.SerializeToUtf8Bytes(request.Path == ReplaceDirectory && ++_matchingReads > 1
                         ? "fixture:replaced" : "fixture:" + request.Path))));
             }
+            if (request.Operation == UserExecutionOperationKind.GitPlainRevision)
+                return Task.FromResult(new UserExecutionResult(true, Convert.ToBase64String(
+                    JsonSerializer.SerializeToUtf8Bytes(new string('a', 64)))));
             Requests.Add(request);
+            if (Plain && request.GitArguments![0] == "rev-parse" && !Missing)
+                return Task.FromResult(new UserExecutionResult(true, Convert.ToBase64String(JsonSerializer.SerializeToUtf8Bytes(
+                    new { Success = false, ExitCode = 128, Output = "", Error = "no repository" }, RelaxKonOsJsonOptions.Default))));
             if (Missing) return Task.FromResult(new UserExecutionResult(false, null, "path not found", UserExecutionProblemCode.NotFound));
             if (Failure == "inaccessible") return Task.FromResult(new UserExecutionResult(false));
             if (Failure == "dubious-ownership")

@@ -50,6 +50,25 @@ internal sealed class GitWorktreeResolver(GitWorktreeAuthorization authorization
         return key is null ? (null, "git.reference_unavailable") : (new(scope.SubjectId, key, target, native), null);
     }
 
+    internal async Task<(string Native, string Revision, Guid User)?> PlainAsync(
+        ClaimsPrincipal principal, string path, CancellationToken ct)
+    {
+        var scope = await authorization.CaptureAsync(principal, ct);
+        if (scope is null) return null;
+        try
+        {
+            var native = await repositories.InspectPlainAsync(path, scope.SubjectId, ct);
+            if (native is null || scope != await authorization.CaptureAsync(principal, ct)) return null;
+            return (native, references.DirectoryRevision(scope, native), scope.SubjectId);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or NotSupportedException
+            or ArgumentException or InvalidOperationException or FormatException or System.Text.Json.JsonException)
+        {
+            ct.ThrowIfCancellationRequested();
+            return null;
+        }
+    }
+
     internal async Task<GitResolvedWorktree?> ResolveForOperationAsync(
         ClaimsPrincipal principal, string reference, CancellationToken ct)
     {

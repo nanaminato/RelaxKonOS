@@ -1,5 +1,11 @@
 # 内置应用无状态化实施记录
 
+## P2-01 · 普通目录与条件初始化
+
+Windows AMD64，用户执行协议 1.14，首次部署需同步 Server 和 Helper。GitWorkspace.Tests 和 ServerModules 的初始化用例要求 TEMP 与 TMP 位于可读写、可核验祖先且不在现有仓库内的独立目录。系统临时目录在本机无法核验用户配置文件祖先，改用项目同级的临时目录，在构建后用 dotnet 直接执行测试 DLL。测试目录已清理。
+
+Debug GitWorkspace.Tests 132 项及账号、模拟 Helper 检查通过。回环 HTTP 覆盖普通目录只读、缺失及非法修订、同路径替换、损坏的 .git、裸仓库缺 HEAD、同时初始化仅一个成功、父仓库出现和首次解析未出生分支。WindowPreviews --git-capability-only、--project-editor-only、--git-dock-only 和 Server.Tests --user-execution-only、--terminal-contract-only 通过。独立包 --module-residency-checks 在补充裸仓库缺 HEAD 的判断前通过。Helper 构建成功，未执行实机 Helper 或外部 Git 进程并发验收。
+
 ## P2-01 · 有效用户工作树文本边界
 
 移除 GitTextEditor 以 Server 账号预读工作树属性的逻辑。用户执行协议 1.13 通过受限的相对路径和根目录实体读写现有文件，Windows 获取文件最终路径并拒绝重解析点，Linux 逐级相对已打开的父目录访问。写入在宿主锁内复查引用，再用同一句柄校验原始字节和写入。协议与 Helper 行为变化，首次部署需配套 Server 和 Helper。

@@ -44,9 +44,10 @@ internal static class GitRepositoryAssemblyChecks
             check(inventory.Single(module => module.Id == RelaxKonOS.Server.Startup.ServerModules.GitId) is
                 { Packaging: "independent", EffectiveVersion: "1.0.0", RestartRequired: false },
                 "the Git host selects and reports the verified independent package");
-            var repository = Path.Combine(root, "worktree");
-            Directory.CreateDirectory(repository);
-            check((await proxy.InitRepositoryAsync(repository, owner)).Success, "collectible repository service initializes a real worktree");
+            using var fixture = new GitFixtureDirectory();
+            var repository = fixture.Root;
+            var revision = await proxy.InspectPlainAsync(repository, owner, default) ?? throw new IOException("Use a TEMP outside a Git repository.");
+            check((await proxy.InitRepositoryAsync(new(repository, revision), owner)).Success, "collectible repository service initializes a real worktree");
             var beforeDiscovery = database.Last;
             var discovered = await proxy.DiscoverAsync(repository, owner, default);
             check(discovered.Tree?.Root == repository && discovered.Tree.Commit is null

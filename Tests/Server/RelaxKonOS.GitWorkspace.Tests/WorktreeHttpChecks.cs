@@ -28,7 +28,11 @@ internal static class WorktreeHttpChecks
         builder.WebHost.UseUrls("http://127.0.0.1:0");
         builder.Logging.ClearProviders();
         builder.Services.AddHttpContextAccessor();
-        builder.Services.AddAuthorization(o => o.AddPolicy(FileAuthorizationPolicies.Write, p => p.RequireAuthenticatedUser()));
+        builder.Services.AddAuthorization(o =>
+        {
+            o.AddPolicy(FileAuthorizationPolicies.Write, p => p.RequireAuthenticatedUser());
+            o.AddPolicy(FileAuthorizationPolicies.Manage, p => p.RequireAuthenticatedUser());
+        });
         builder.Services.AddSingleton(host);
         builder.Services.AddSingleton(git);
         builder.Services.AddSingleton(resolver);
@@ -46,6 +50,55 @@ internal static class WorktreeHttpChecks
         await app.StartAsync();
         using var client = new HttpClient { BaseAddress = new Uri(app.Urls.Single()) };
         var json = RelaxKonOsJsonOptions.Default;
+        async Task<GitResolveResult> InspectAsync(string path)
+        {
+            using var response = await client.PostAsJsonAsync(GitApiRoutes.ResolveWorktree, new GitResolveWorktreeRequest(path), json);
+            response.EnsureSuccessStatusCode();
+            return (await response.Content.ReadFromJsonAsync<GitResolveResult>(json))!;
+        }
+        async Task<int> InitializeAsync(string path, string? revision)
+        {
+            using var response = await client.PostAsJsonAsync(GitApiRoutes.Init, new GitInitRequest(path, revision), json);
+            return (int)response.StatusCode;
+        }
+        var plainRoot = Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), "git-plain-" + Guid.NewGuid().ToString("N")));
+        try
+        {
+            var parent = plainRoot.FullName;
+            var candidate = Directory.CreateDirectory(Path.Combine(parent, "ordinary")).FullName;
+            var proof = RelaxKonOS.Protocol.UserExecution.GitDirectoryIdentity.PlainRevision(candidate);
+            check(proof.Length == 64, "Ordinary directory has an independently verified native identity");
+            var observed = await InspectAsync(candidate);
+            check(observed is { Kind: GitResolveKind.PlainDirectory, DirectoryRevision.Length: 64, Worktree: null }
+                && !Directory.Exists(Path.Combine(candidate, ".git")), $"HTTP confirms a plain directory without initializing it ({observed.Kind}, {observed.Problem})");
+            check(await InitializeAsync(candidate, null) == 428 && await InitializeAsync(candidate, "wrong") == 400,
+                "HTTP initialization requires a well-formed precondition");
+            Directory.Move(candidate, candidate + "-old");
+            Directory.CreateDirectory(candidate);
+            check(await InitializeAsync(candidate, observed.DirectoryRevision) == 409
+                && !Directory.Exists(Path.Combine(candidate, ".git")), "HTTP rejects directory replacement before initialization");
+            var marker = Path.Combine(candidate, ".git");
+            await File.WriteAllTextAsync(marker, "gitdir: missing");
+            check((await InspectAsync(candidate)).Kind == GitResolveKind.Unavailable
+                && await InitializeAsync(candidate, observed.DirectoryRevision) == 409
+                && await File.ReadAllTextAsync(marker) == "gitdir: missing", "HTTP never initializes over broken metadata");
+            File.Delete(marker);
+            var damaged = Directory.CreateDirectory(Path.Combine(parent, "damaged.git")).FullName;
+            Directory.CreateDirectory(Path.Combine(damaged, "objects"));
+            Directory.CreateDirectory(Path.Combine(damaged, "refs"));
+            check((await InspectAsync(damaged)).Kind == GitResolveKind.Unavailable,
+                "HTTP never offers initialization for a bare repository missing HEAD");
+            var child = await InspectAsync(candidate);
+            var outside = await InspectAsync(parent);
+            var attempts = await Task.WhenAll(InitializeAsync(parent, outside.DirectoryRevision),
+                InitializeAsync(parent, outside.DirectoryRevision));
+            check(attempts.Order().SequenceEqual([200, 409]) && (await InspectAsync(parent)).Worktree?.HeadKind == GitHeadKind.Unborn,
+                "HTTP competing initialization has one winner and returns an unborn branch on reinspection");
+            check(await InitializeAsync(candidate, child.DirectoryRevision) == 409
+                && !Directory.Exists(marker) && (await InspectAsync(candidate)).Worktree?.RootPath == parent,
+                "HTTP rejects a stale initialization when a parent worktree appears");
+        }
+        finally { plainRoot.Delete(true); }
         using var resolved = await client.PostAsJsonAsync(GitApiRoutes.ResolveWorktree, new GitResolveWorktreeRequest(sub), json);
         resolved.EnsureSuccessStatusCode();
         var tree = (await resolved.Content.ReadFromJsonAsync<GitResolveResult>(json))!.Worktree!;

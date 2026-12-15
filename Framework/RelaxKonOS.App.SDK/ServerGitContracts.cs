@@ -64,7 +64,7 @@ public interface IServerGit
     // ── 路径探测与初始化（不依赖已注册仓库）──
     Task<GitResolveResult> ResolveWorktreeAsync(GitResolveWorktreeRequest request, CancellationToken cancellationToken = default);
     Task<GitWorktreeSnapshot> GetWorktreeAsync(string worktreeRef, CancellationToken cancellationToken = default);
-    Task<GitOperationResult> InitRepositoryAsync(string path, CancellationToken cancellationToken = default);
+    Task<GitOperationResult> InitRepositoryAsync(GitInitRequest request, CancellationToken cancellationToken = default);
 
     // ── 远程（remote）管理 ──
     Task<IReadOnlyList<GitRemoteDto>> ListRemotesAsync(string id, CancellationToken cancellationToken = default);

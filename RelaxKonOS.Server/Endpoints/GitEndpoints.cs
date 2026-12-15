@@ -321,12 +321,8 @@ public static class GitEndpoints
         app.MapPost(GitApiRoutes.ResolveWorktree, GitWorktreeEndpoints.ResolveAsync).RequireAuthorization().WithTags("Git");
         app.MapGet(GitApiRoutes.Worktree, GitWorktreeEndpoints.DetailsAsync).RequireAuthorization().WithTags("Git");
 
-        group.MapPost("/init", async (string path, ClaimsPrincipal principal, IGitRepositoryService service, CancellationToken ct) =>
-        {
-            try { return Results.Ok(await service.InitRepositoryAsync(path, GetUserId(principal), ct)); }
-            catch (ArgumentException ex) { return Results.Problem(detail: ex.Message, statusCode: 400, title: "Invalid path", type: ProblemBase + "invalid-path"); }
-            catch (InvalidOperationException ex) { return Results.Problem(detail: ex.Message, statusCode: 500, title: "Git error", type: ProblemBase + "init-failed"); }
-        });
+        group.MapPost("/init", GitWorktreeEndpoints.InitializeAsync)
+            .RequireAuthorization(RelaxKonOS.Server.Files.FileAuthorizationPolicies.Manage);
 
         // ── 远程（remote）管理 ──
         group.MapGet("/worktrees/{id}/remotes", async (string id, [FromServices] GitWorktreeResolver resolver, ClaimsPrincipal principal, IGitRepositoryService service, CancellationToken ct) =>

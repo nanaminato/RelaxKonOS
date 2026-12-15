@@ -318,7 +318,7 @@ Compose 编排的**每个变更都是持久操作，不是同步结果**（`stac
 | DELETE | `/api/v1.0/git/favorites/{favoriteId}` | revision | 204 | JWT |
 | POST | `/api/v1.0/git/worktrees/resolve` | GitResolveWorktreeRequest | GitResolveResult，路径仅放在请求体中 | JWT |
 | GET | `/api/v1.0/git/worktrees/{worktreeRef}` | 当前会话引用 | GitWorktreeSnapshot，重新核验授权及目录身份 | JWT |
-| POST           | `/api/v1.0/git/init`                                         | body: path + initialBranch + bare?                   | 仓库 DTO（201）               | JWT |
+| POST           | `/api/v1.0/git/init`                                         | GitInitRequest(path, expectedDirectoryRevision) | GitOperationResult（200），缺修订 428，冲突 409               | JWT |
 | GET            | `/api/v1.0/git/worktrees/{worktreeRef}/status`                     | —                                                    | 工作区状态 DTO（变更/暂存/冲突列表）     | JWT |
 | GET            | `/api/v1.0/git/worktrees/{worktreeRef}/branches`                   | query: remotes?                                      | 分支 DTO\[]                 | JWT |
 | GET/DELETE     | `/api/v1.0/git/worktrees/{worktreeRef}/branches/{name}`            | —                                                    | 分支详情 / 204                | JWT |

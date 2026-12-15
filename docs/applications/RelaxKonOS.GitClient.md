@@ -31,13 +31,15 @@
 
 路径解析和 Git 操作在有效系统身份下执行。System 模式通过用户执行助手访问当前登录账号的目录，User 模式使用进程身份。目录不可访问时拒绝打开，不扩大范围。
 
-探测使用调用主体的执行身份，通过固定 Git 查询读取顶层、管理目录、公共目录和 HEAD。子目录可定位到顶层，关联工作树保留独立管理目录。探测本身不登记仓库。裸仓库、引用损坏与无法验证的目录均阻止初始化。Problem 使用固定问题码，客户端不解析 stderr。当前尚不能单凭 Git 失败可靠确认普通目录，完整打开流程仍需接入实体授权和会话引用。
+探测使用调用主体的执行身份，通过固定 Git 查询读取顶层、管理目录、公共目录和 HEAD。子目录可定位到顶层，关联工作树保留独立管理目录。探测本身不登记仓库。裸仓库、引用损坏与无法验证的目录均阻止初始化。Problem 使用固定问题码，客户端不解析 stderr。普通目录须通过 Git 状态与配置查询、有效身份下的路径实体及祖先仓库标记检查。遇到不可访问或不确定的目录拒绝签发初始化修订，最多检查 128 层。打开普通目录保持文件模式。
+
+显式初始化时，由 SDK 管理权限、服务端文件管理策略和当前登录约束请求。先解析目录，在确认后提交 POST /git/init，正文含 path 与 expectedDirectoryRevision。修订绑定当前宿主、登录范围和目录链。缺失返回 428，格式错误返回 400，目标变化或忙碌返回 409。获取目录锁后再核对目录、祖先和 Git 结果。成功后重新解析，既不登记也不收藏。外部进程不受宿主锁约束，最后一次检查与 Git 执行之间仍有竞争窗口。
 
 GitClient 是项目编辑器的 Git 领域模块；项目壳与共享文件编辑组件一起提供编辑、审阅、提交的连续工作流。
 
 - **架构归属**：§6.2 Remote Service Application —— UI 完全在 Client 本地渲染；仓库状态、提交历史、分支列表与变更结果**数据来源在 Server 端通过 `git` 实时采集**（不持久化运行时状态，每次请求都是当下快照）。
 - **复用宿主 OS 权限**：Server 的 Git 操作使用有效身份执行；System/Helper 模式以登录账号绑定的宿主身份执行，User 模式使用当前进程身份。SSH 使用宿主 Git/SSH agent；HTTPS 的交互与保存范围见下述凭据说明。
-- **凭据边界**：不管理 SSH 私钥。现有 HTTPS 推送与本轮克隆可由用户输入凭据，经短期 askpass 传给子进程；只有用户选择保存时，才按用户和远程主机通过 Data Protection 加密存储。System Mode 下凭据随 `GitExecute` 请求的 `gitCredentials` 交给 Helper，由其在完成身份降权后生成一次性 askpass 脚本（用户执行协议 `1.13`，Server 与 Helper 必须同版本部署）；Windows Helper 使用受限 S4U primary token 和 `CreateProcessAsUserW` 执行同一 `GitExecute` 合约。
+- **凭据边界**：不管理 SSH 私钥。现有 HTTPS 推送与本轮克隆可由用户输入凭据，经短期 askpass 传给子进程；只有用户选择保存时，才按用户和远程主机通过 Data Protection 加密存储。System Mode 下凭据随 `GitExecute` 请求的 `gitCredentials` 交给 Helper，由其在完成身份降权后生成一次性 askpass 脚本（用户执行协议 `1.14`，Server 与 Helper 必须同版本部署）；Windows Helper 使用受限 S4U primary token 和 `CreateProcessAsUserW` 执行同一 `GitExecute` 合约。
 
 用户执行协议 1.13 为工作树文本提供 GitTextRead 与 GitTextWrite。Server 与 Helper 同步部署。两种请求均绑定根目录实体和相对路径，目标须为已存在的单链接普通文件。读取后复查会话与目标。写入需要文件写权限及原始字节版本，先获取公共目录和工作树锁再复查。缺失版本返回 428，版本不一致返回 409。原地写入不保证崩溃原子性，外部程序也不一定遵守平台锁。
 

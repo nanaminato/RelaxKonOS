@@ -11,6 +11,14 @@ internal sealed class GitWorktreeReferences : IDisposable
     private sealed record Entry(ObservationScope Scope, GitWorktreeTarget Target, long Created, long Used);
     private readonly Dictionary<string, Entry> _entries = new(StringComparer.Ordinal);
     private readonly TimeProvider _clock;
+    private readonly byte[] _directoryKey = RandomNumberGenerator.GetBytes(32);
+
+    internal string DirectoryRevision(ObservationScope scope, string revision) =>
+        Convert.ToHexStringLower(HMACSHA256.HashData(_directoryKey, System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(new
+        {
+            scope.HostId, scope.SubjectId, scope.WorkspaceId, scope.DeviceId, scope.SessionId, scope.AppId,
+            scope.Execution, Revision = revision
+        })));
     private readonly SessionValidityService _sessions;
     private bool _disposed;
     private const int HostLimit = 4096;

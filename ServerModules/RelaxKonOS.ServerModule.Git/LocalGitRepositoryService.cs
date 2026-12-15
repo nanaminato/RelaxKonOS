@@ -135,25 +135,35 @@ public sealed partial class LocalGitRepositoryService(
 
     // ── 路径探测与初始化 ──
 
-    public async Task<GitOperationResult> InitRepositoryAsync(string path, Guid userId, CancellationToken cancellationToken = default)
+    public async Task<string?> InspectPlainAsync(string path, Guid userId, CancellationToken cancellationToken)
     {
-        if (string.IsNullOrWhiteSpace(path))
-            throw new ArgumentException("Repository path must not be empty.", nameof(path));
-        if (!Path.IsPathRooted(path))
-            throw new ArgumentException("Repository path must be absolute.", nameof(path));
-        // No Directory.Exists here on purpose: that check would run as the Server account, and a path
-        // the effective user can open is routinely invisible to it (a 0700 home directory is the
-        // normal case). Git decides existence and permission under the identity that will use the
-        // repository, exactly as registration and probing do; only a missing path is reported as one.
-        var gitPath = ResolveGitPathOrThrow();
+        if (userId == Guid.Empty || host.CurrentUserId != userId || !ValidNativePath(path)) return null;
+        var git = ResolveGitPathOrThrow();
+        var revision = await host.PlainRevisionAsync(path, cancellationToken);
+        if (revision is not { Length: 64 }) return null;
+        var state = await RunGitAsync(git, path, ["rev-parse", "--is-inside-work-tree", "--is-bare-repository"], cancellationToken);
+        if (state.Success || state.ExitCode != 128 || state.Output.Length != 0) return null;
+        var config = await RunGitAsync(git, path, ["config", "--list", "--null"], cancellationToken);
+        cancellationToken.ThrowIfCancellationRequested();
+        if (!config.Success || host.CurrentUserId != userId) return null;
+        return revision == await host.PlainRevisionAsync(path, cancellationToken) ? revision : null;
+    }
 
-        var initResult = await RunGitAsync(gitPath, path, ["init"], cancellationToken);
-        if (initResult.Error == PathNotFoundCode)
-            throw new ArgumentException("Repository path does not exist.", nameof(path));
-        if (!initResult.Success)
-            return new GitOperationResult(false, "init", Message: DescribeGitFailure(initResult));
-        // git init 输出形如 "Initialized empty Git repository in /path/.git/"；不解析也行。
-        return new GitOperationResult(true, "init");
+    public async Task<GitOperationResult> InitRepositoryAsync(GitInitRequest request, Guid userId, CancellationToken cancellationToken = default)
+    {
+        if (userId == Guid.Empty || host.CurrentUserId != userId || !ValidNativePath(request.Path)
+            || request.ExpectedDirectoryRevision is not { Length: 64 } expected || !expected.All(char.IsAsciiHexDigit))
+            throw new ArgumentException("Invalid initialization request.");
+        var rootId = await host.DirectoryIdentityAsync(request.Path, cancellationToken);
+        using var lease = await host.AcquireWriteAsync(rootId, rootId, rootId, cancellationToken);
+        if (lease is null) return new(false, "busy");
+        if (await InspectPlainAsync(request.Path, userId, cancellationToken) != expected
+            || rootId != await host.DirectoryIdentityAsync(request.Path, cancellationToken)
+            || host.CurrentUserId != userId)
+            return new(false, "directory_changed");
+        cancellationToken.ThrowIfCancellationRequested();
+        var result = await RunGitAsync(ResolveGitPathOrThrow(), request.Path, ["init"], cancellationToken);
+        return result.Success ? new(true, "init") : new(false, "init", Message: "git.init_failed");
     }
 
     // ── Helpers ──
