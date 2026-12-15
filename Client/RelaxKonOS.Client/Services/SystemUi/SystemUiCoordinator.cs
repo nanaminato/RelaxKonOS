@@ -124,6 +124,7 @@ public sealed class SystemUiCoordinator : ObservableObject, IDisposable
     }
 
     internal event Action<WindowOverviewCard>? TitleMatched;
+    internal event Action? RevealSelectionRequested;
     public bool HasMultipleMatches => IsSearching && _matchCount > 1;
 
     internal long SearchRevision { get; private set; }
@@ -206,6 +207,13 @@ public sealed class SystemUiCoordinator : ObservableObject, IDisposable
 
     private (int Columns, int Column, WindowId LastWindow)? _shortRow;
 
+    private void NavigateToCard(int index)
+    {
+        // Manual scrolling can hide the selection without changing its index.
+        if (index >= 0 && index == SelectedIndex) RevealSelectionRequested?.Invoke();
+        else _overview.SelectIndex(index);
+    }
+
     private void MoveRow(int direction, bool page = false)
     {
         if (SelectedIndex < 0 || Cards.Count == 0) return;
@@ -219,7 +227,7 @@ public sealed class SystemUiCoordinator : ObservableObject, IDisposable
             ? saved.Column : SelectedIndex % columns;
         var target = row * columns + column;
         _shortRow = target >= Cards.Count ? (columns, column, Cards[^1].WindowId) : null;
-        _overview.SelectIndex(Math.Min(target, Cards.Count - 1));
+        NavigateToCard(Math.Min(target, Cards.Count - 1));
     }
 
     public bool HasWindows => _cards.Count > 0;
@@ -384,10 +392,10 @@ public sealed class SystemUiCoordinator : ObservableObject, IDisposable
                     HideOverview();
                     return true;
                 case Key.Home:
-                    _overview.SelectIndex(0);
+                    NavigateToCard(0);
                     return true;
                 case Key.End:
-                    _overview.SelectIndex(Cards.Count - 1);
+                    NavigateToCard(Cards.Count - 1);
                     return true;
                 case Key.PageUp:
                 case Key.PageDown:

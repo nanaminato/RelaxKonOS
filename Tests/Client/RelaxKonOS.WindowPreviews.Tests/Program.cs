@@ -1006,8 +1006,26 @@ static void CheckOverviewKeyboard(string recipe, bool scaled = false)
         systemUi.HandleKey(Key.Home, KeyModifiers.None);
         Dispatcher.UIThread.RunJobs();
         Check(systemUi.SelectedIndex == 0 && scroll.Offset.Y < 10, "Home reveals the first window.");
+        scroll.Offset = new Vector(0, scroll.Extent.Height);
+        Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+        Check(scroll.Offset.Y > 10, "Manual scrolling can move away from the first card.");
+        systemUi.HandleKey(Key.Home, KeyModifiers.None);
+        Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+        Check(scroll.Offset.Y < 10 && systemUi.SelectedIndex == 0 && windows.ActiveWindow == activeBeforePaging,
+            "Repeated Home reveals the selected window after manual scrolling without activating it.");
         systemUi.HandleKey(Key.End, KeyModifiers.None);
         Dispatcher.UIThread.RunJobs();
+        foreach (var boundaryKey in new[] { Key.End, Key.PageDown })
+        {
+            scroll.Offset = default;
+            Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+            Check(scroll.Offset.Y < 1, "Manual scrolling leaves the final selection intact.");
+            systemUi.HandleKey(boundaryKey, KeyModifiers.None);
+            Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+            var last = grid.ContainerFromIndex(8)!;
+            Check(systemUi.SelectedIndex == 8 && last.TranslatePoint(default, scroll)!.Value.Y + last.Bounds.Height <= scroll.Viewport.Height + 1 &&
+                windows.ActiveWindow == activeBeforePaging, $"{boundaryKey} brings the last selected card back into view.");
+        }
         var previousCard = systemUi.Cards[7].WindowId;
         systemUi.HandleKey(Key.Delete, KeyModifiers.None);
         Dispatcher.UIThread.RunJobs();

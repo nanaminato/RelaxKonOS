@@ -119,6 +119,7 @@ public partial class WindowOverviewView : UserControl
         {
             _observed.Changed -= SelectionChanged;
             _observed.TitleMatched -= ShowTitleMatch;
+            _observed.RevealSelectionRequested -= RevealSelection;
             if (_observed.MeasureOverviewGrid == MeasureGrid) _observed.MeasureOverviewGrid = null;
         }
         _observed = coordinator;
@@ -126,6 +127,7 @@ public partial class WindowOverviewView : UserControl
         {
             _observed.Changed += SelectionChanged;
             _observed.TitleMatched += ShowTitleMatch;
+            _observed.RevealSelectionRequested += RevealSelection;
             _observed.MeasureOverviewGrid = MeasureGrid;
         }
         RevealSelection();

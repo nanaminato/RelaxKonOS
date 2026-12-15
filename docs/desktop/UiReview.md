@@ -506,6 +506,12 @@ Windows 11 示例桌面同进程补验（2026-12-13）：`--native-video` 在 80
 
 ## 实施与验证记录
 
+### 窗口概览 · 手动滚动后恢复键盘定位
+
+手动滚动不会改变选中窗口。随后按 Home、End 或翻页键，即使已选中目标卡片，也会将它滚回可见区域，不激活窗口。
+
+Windows Release 下通过 `--overview-keyboard-only` 和 `--desktop-shell-switch-only`。Windows、macOS、Ubuntu 三套概览布局在常规和放大模式下分别验证 Home、End、Page Down 的边界定位。未在原生 macOS 或 Ubuntu 上执行。
+
 ### 资源管理器 1.0.19 压缩包目录筛选
 
 Ctrl+F 或 Cmd+F 定位当前目录筛选框，↓ 转到列表，Esc 清空。按文件名在本地匹配，进入子目录时清空，返回时恢复上级条件和文件夹焦点。匹配中的预览保持打开，筛掉文件时取消预览。无匹配和空目录分别提示。
