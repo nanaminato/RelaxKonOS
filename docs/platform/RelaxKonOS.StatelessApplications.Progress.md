@@ -1,5 +1,9 @@
 # 内置应用无状态化实施记录
 
+## P2-02a · 授权目录文件来源
+
+Windows AMD64 Debug，Server.Tests --nginx-native-only 通过。隔离目录实测 UTF-8 路径、无元数据发现、重复读取无额外对象、同内容不同文件、越界 include 与授权根替换。来源仅在当前执行身份下读取显式授权根，保守拒绝链接、硬链接、非常规文件及复杂通配。Linux openat、挂载与链接用例未在目标机执行。通配顺序仍需目标 Nginx 对照，未向生产接口开放。
+
 ## P2-02a · HTTP 站点投影
 
 Windows AMD64 Debug，Server.Tests --nginx-native-only 通过。仅统计 http 直接子级 server，保留监听、名称、来源、继承、TLS 声明与 location，复杂或共享场景附只读原因。合成样本覆盖同名多块、缺省名称、IPv6、重复引用、stream、mail、upstream 和不完整图。投影只在受信端内部使用，未签发外部编辑权或运行状态证明。
