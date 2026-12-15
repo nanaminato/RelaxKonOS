@@ -21,7 +21,9 @@
     <string name="docker_control_action_failed">The engine action failed. Read current host state before another action.</string>
     <string name="docker_control_add_mirror">Add mirror</string>
     <string name="docker_control_authorization">The host Helper or Docker access is unavailable. Check host authorization and configuration.</string>
-    <string name="docker_control_confirm">Confirm</string>
+    <string name="docker_control_before">Before editing</string>
+    <string name="docker_control_after">After editing</string>
+    <string name="docker_control_start_scope">Starts Docker for the entire host.</string>
     <string name="docker_control_conflict">Docker state or mirror selection changed. Refresh before continuing.</string>
     <string name="docker_control_default_mirror">Default resolver</string>
     <string name="docker_control_delete_mirror">Delete mirror</string>
@@ -32,7 +34,7 @@
     <string name="docker_control_engine_restart">Restart engine</string>
     <string name="docker_control_engine_start">Start engine</string>
     <string name="docker_control_engine_stop">Stop engine</string>
-    <string name="docker_control_engine_warning">This controls the whole host Docker engine. Stop and restart interrupt all running containers, including Compose and deployed applications.</string>
+    <string name="docker_control_engine_warning">All running containers on this host will be interrupted, including Compose and deployed applications.</string>
     <string name="docker_control_identify">I verified this ID belongs to the original Docker installation request</string>
     <string name="docker_control_install">Install Docker Engine</string>
     <string name="docker_control_install_note">Install the host Docker package through the current installation plan and Helper authorization. This changes the host. An uncertain submission must use its original request or ID for recovery.</string>
@@ -40,8 +42,8 @@
     <string name="docker_control_mirror_endpoint">HTTPS registry host</string>
     <string name="docker_control_mirror_format">Use a registry host with an optional port, or its HTTPS root URL. Credentials, paths, queries and fragments are not allowed.</string>
     <string name="docker_control_mirror_name">Mirror name</string>
-    <string name="docker_control_mirror_note">Mirror selection belongs to this account and resolves eligible Docker Hub pulls. It does not configure daemon registry mirrors or replace host outbound proxy preferences. Existing images and containers keep their current source.</string>
-    <string name="docker_control_mirror_warning">Confirm the registry source for future eligible image pulls by this account.</string>
+    <string name="docker_control_mirror_note">Applies only to eligible Docker Hub pulls for this account. Existing images, containers, engine settings and host proxy settings are unchanged.</string>
+    <string name="docker_control_mirror_warning">This account will use this source for future eligible Docker Hub pulls.</string>
     <string name="docker_control_mirrors">Docker Hub image mirrors</string>
     <string name="docker_control_not_installed">Docker is not installed on this host</string>
     <string name="docker_control_pending">The Docker change result is uncertain. Read and accept current host state before another change; do not repeat the original request.</string>

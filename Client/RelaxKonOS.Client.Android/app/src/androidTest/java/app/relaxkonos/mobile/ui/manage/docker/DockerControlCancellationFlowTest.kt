@@ -289,27 +289,51 @@ class DockerControlCancellationFlowTest {
         rule.waitUntil(5_000) { !model.state.busy && model.state.installation?.operationId == next.operationId }
         rule.runOnIdle { assertEquals(1, operationReads.get()); assertEquals(0, writes) }
     }
+    @Test fun selectedMirrorReviewDistinguishesEndpointsAndKeepsEditsOnCancel() {
+        val id = "33333333-3333-3333-3333-333333333333"
+        mirrors = listOf(DockerImageMirror(id, "Current mirror", "old.review.invalid", true))
+        show(includeMirrors = true)
+        rule.runOnIdle { section.value = "mirrors" }
+        rule.onNodeWithText(text(R.string.docker_control_edit_mirror)).performScrollTo().performClick()
+        rule.onNode(hasSetTextAction() and hasText(text(R.string.docker_control_mirror_endpoint)))
+            .performScrollTo().performTextReplacement("new.review.invalid")
+        Espresso.closeSoftKeyboard()
+        rule.onNodeWithText(text(R.string.common_save)).performScrollTo().performClick()
+        for (value in listOf(text(R.string.docker_control_before), "old.review.invalid",
+                text(R.string.docker_control_after), "new.review.invalid", text(R.string.docker_control_mirror_warning))) {
+            rule.onNode(hasText(value) and hasAnyAncestor(isDialog())).performScrollTo().assertIsDisplayed()
+        }
+        dialogButton(R.string.common_save).assertIsEnabled()
+        rule.runOnIdle {
+            val change = requireNotNull(model.confirmation).change
+            assertEquals(id, change.target)
+            assertEquals("new.review.invalid", change.mirror?.endpoint)
+        }
+        dialogButton(R.string.common_cancel).performClick()
+        rule.onNode(hasSetTextAction() and hasText("new.review.invalid")).assertExists()
+        rule.runOnIdle { assertNull(model.confirmation); assertEquals(0, writes) }
+    }
     @Test fun oldMirrorDiscardCancelCannotWithdrawReopenedDecision() {
         show(includeMirrors = true); rule.runOnIdle { section.value = "mirrors" }; openMirrorDraft()
         rule.onNodeWithText(text(R.string.common_cancel)).performScrollTo().performClick()
-        val oldCancel = clickAction(dialogButton(R.string.common_cancel))
-        dialogButton(R.string.common_cancel).performClick()
+        val oldCancel = clickAction(dialogButton(R.string.editor_continue_editing))
+        dialogButton(R.string.editor_continue_editing).performClick()
         rule.onNodeWithText(text(R.string.common_cancel)).performScrollTo().performClick()
         rule.runOnIdle { oldCancel() }
         rule.onNode(isDialog()).assertExists()
-        dialogButton(R.string.common_cancel).performClick()
+        dialogButton(R.string.editor_continue_editing).performClick()
         rule.onNodeWithText("Review mirror").assertExists()
         rule.runOnIdle { assertEquals(0, writes) }
     }
     @Test fun oldMirrorDiscardCannotConsumeReopenedDecision() {
         show(includeMirrors = true); rule.runOnIdle { section.value = "mirrors" }; openMirrorDraft()
         rule.onNodeWithText(text(R.string.common_cancel)).performScrollTo().performClick()
-        val oldDiscard = clickAction(dialogButton(R.string.docker_control_confirm))
-        dialogButton(R.string.common_cancel).performClick()
+        val oldDiscard = clickAction(dialogButton(R.string.editor_discard_changes))
+        dialogButton(R.string.editor_continue_editing).performClick()
         rule.onNodeWithText(text(R.string.common_cancel)).performScrollTo().performClick()
         rule.runOnIdle { oldDiscard() }
         rule.onNode(isDialog()).assertExists()
-        dialogButton(R.string.common_cancel).performClick()
+        dialogButton(R.string.editor_continue_editing).performClick()
         rule.onNodeWithText("Review mirror").assertExists()
         rule.runOnIdle { assertEquals(0, writes) }
     }
@@ -317,7 +341,7 @@ class DockerControlCancellationFlowTest {
         show(includeMirrors = true); rule.runOnIdle { section.value = "mirrors" }; openMirrorDraft()
         val oldSave = clickAction(rule.onNodeWithText(text(R.string.common_save)).performScrollTo())
         rule.onNodeWithText(text(R.string.common_cancel)).performScrollTo().performClick()
-        dialogButton(R.string.docker_control_confirm).performClick()
+        dialogButton(R.string.editor_discard_changes).performClick()
         openMirrorDraft("New mirror", "new.review.invalid")
         rule.runOnIdle { oldSave(); assertNull(model.confirmation); assertEquals(0, writes) }
         rule.onNode(isDialog()).assertDoesNotExist()
@@ -338,7 +362,7 @@ class DockerControlCancellationFlowTest {
         val oldField = requireNotNull(rule.onNode(hasSetTextAction() and hasText(text(R.string.docker_control_mirror_name)))
             .fetchSemanticsNode().config[SemanticsActions.SetText].action)
         rule.onNodeWithText(text(R.string.common_cancel)).performScrollTo().performClick()
-        dialogButton(R.string.docker_control_confirm).performClick()
+        dialogButton(R.string.editor_discard_changes).performClick()
         openMirrorDraft("New mirror", "new.review.invalid")
         rule.runOnIdle { oldField(androidx.compose.ui.text.AnnotatedString("Stale mirror")) }
         rule.onNodeWithText("New mirror").assertExists()
@@ -379,7 +403,7 @@ class DockerControlCancellationFlowTest {
         rule.onNodeWithText("Review mirror").assertExists()
         rule.onNodeWithText("mirror.review.invalid").assertExists()
         rule.onNodeWithText(text(R.string.common_save)).performScrollTo().performClick()
-        val submit = clickAction(dialogButton(R.string.docker_control_confirm))
+        val submit = clickAction(dialogButton(R.string.docker_control_add_mirror))
         rule.runOnIdle { submit(); submit() }
         rule.waitUntil(5_000) { !model.state.busy && model.state.pending.size == 1 }
         rule.onNodeWithText(text(R.string.common_dismiss)).performClick()
@@ -392,7 +416,7 @@ class DockerControlCancellationFlowTest {
         }
         refresh()
         rule.onNodeWithText(text(R.string.docker_control_discard_note)).assertIsDisplayed()
-        dialogButton(R.string.docker_control_confirm).performClick()
+        dialogButton(R.string.editor_discard_changes).performClick()
         rule.waitUntil(5_000) { !model.state.busy }
         rule.runOnIdle { assertEquals(1, writes); assertEquals(1, model.state.pending.size) }
     }
@@ -406,7 +430,9 @@ class DockerControlCancellationFlowTest {
         val fresh = requireNotNull(model.confirmation)
         rule.runOnIdle { oldClose(); assertSame(fresh, model.confirmation); assertEquals(0, writes) }
         rule.onNode(isDialog()).assertExists()
-        val submit = requireNotNull(rule.onNode(hasText(text(R.string.docker_control_confirm)) and hasClickAction() and hasAnyAncestor(isDialog()))
+        rule.onNodeWithText(text(R.string.docker_control_engine_warning)).assertIsDisplayed()
+        rule.onNodeWithText(text(R.string.docker_control_start_scope)).assertDoesNotExist()
+        val submit = requireNotNull(rule.onNode(hasText(text(R.string.docker_control_engine_restart)) and hasClickAction() and hasAnyAncestor(isDialog()))
             .fetchSemanticsNode().config[SemanticsActions.OnClick].action)
         rule.runOnIdle { submit(); submit() }
         rule.waitUntil(5_000) { !model.state.busy && model.state.pending.size == 1 }
@@ -475,7 +501,7 @@ class DockerControlCancellationFlowTest {
         } finally { rule.mainClock.autoAdvance = true }
         rule.onNode(isDialog()).assertDoesNotExist()
         rule.onNodeWithText(text(R.string.docker_control_engine_restart)).performScrollTo().performClick()
-        rule.onNodeWithText(text(R.string.docker_control_confirm)).performClick()
+        dialogButton(R.string.docker_control_engine_restart).performClick()
         rule.waitUntil(5_000) { !model.state.busy && model.state.pending.size == 1 }
         rule.runOnIdle { model.change(old); assertEquals(1, writes) }
     }
@@ -590,7 +616,7 @@ class DockerControlCancellationFlowTest {
     @Test fun cancelledChangeRetainsMarkerAndRefreshDoesNotReplayWrite() {
         show()
         rule.onNodeWithText(text(R.string.docker_control_engine_restart)).performScrollTo().performClick()
-        rule.onNode(hasClickAction() and hasText(text(R.string.docker_control_confirm))).performClick()
+        dialogButton(R.string.docker_control_engine_restart).performClick()
         rule.waitUntil(5_000) { !model.state.busy && model.state.pending.isNotEmpty() }
         dismissFailure()
         refresh()
@@ -650,7 +676,7 @@ class DockerControlCancellationFlowTest {
         rule.onNode(hasSetTextAction() and hasText(text(R.string.docker_control_mirror_endpoint))).performScrollTo().performTextInput("mirror.review.invalid")
         Espresso.closeSoftKeyboard()
         rule.onNodeWithText(text(R.string.common_save)).performScrollTo().performClick()
-        rule.onNode(hasText(text(R.string.docker_control_confirm)) and hasAnyAncestor(isDialog())).performClick()
+        dialogButton(R.string.docker_control_add_mirror).performClick()
     }
     @Test fun mirrorCreationClosesSubmittedDraftAndReusesOneVerification() {
         show(includeMirrors = true)
@@ -696,7 +722,7 @@ class DockerControlCancellationFlowTest {
         Espresso.closeSoftKeyboard()
         rule.runOnIdle { section.value = "overview"; successfulEngineAction = true }
         rule.onNodeWithText(text(R.string.docker_control_engine_restart)).performScrollTo().performClick()
-        rule.onNode(hasText(text(R.string.docker_control_confirm)) and hasAnyAncestor(isDialog())).performClick()
+        dialogButton(R.string.docker_control_engine_restart).performClick()
         rule.waitUntil(5_000) { !model.state.busy && model.state.saved == 1 }
         rule.runOnIdle { section.value = "mirrors" }
         rule.onNode(hasSetTextAction() and hasText(text(R.string.docker_control_mirror_name))).performScrollTo()

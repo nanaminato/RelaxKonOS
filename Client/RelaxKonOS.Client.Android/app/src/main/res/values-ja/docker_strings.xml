@@ -21,7 +21,9 @@
     <string name="docker_control_action_failed">エンジン操作が失敗しました。次の操作の前に現在のホスト状態を取得してください。</string>
     <string name="docker_control_add_mirror">ミラーを追加</string>
     <string name="docker_control_authorization">ホストの Helper または Docker アクセスが利用できません。ホストの認可と設定を確認してください。</string>
-    <string name="docker_control_confirm">確認</string>
+    <string name="docker_control_before">変更前</string>
+    <string name="docker_control_after">変更後</string>
+    <string name="docker_control_start_scope">ホスト全体の Docker エンジンを起動します。</string>
     <string name="docker_control_conflict">Docker の状態またはミラー選択が変更されました。更新してから続行してください。</string>
     <string name="docker_control_default_mirror">既定のリゾルバー</string>
     <string name="docker_control_delete_mirror">ミラーを削除</string>
@@ -32,7 +34,7 @@
     <string name="docker_control_engine_restart">エンジンを再起動</string>
     <string name="docker_control_engine_start">エンジンを開始</string>
     <string name="docker_control_engine_stop">エンジンを停止</string>
-    <string name="docker_control_engine_warning">ホスト全体の Docker エンジンを制御します。停止と再起動は Compose やデプロイ済みアプリを含むすべての稼働コンテナを中断します。</string>
+    <string name="docker_control_engine_warning">Compose とデプロイ済みアプリを含む、このホスト上のすべての稼働中コンテナが中断されます。</string>
     <string name="docker_control_identify">この ID が元の Docker インストール要求に属することを確認しました</string>
     <string name="docker_control_install">Docker Engine をインストール</string>
     <string name="docker_control_install_note">現在のインストール計画と Helper 認可を使用してホストに Docker パッケージをインストールします。ホストを変更します。結果不明の場合は元の要求または ID から復旧してください。</string>
@@ -40,8 +42,8 @@
     <string name="docker_control_mirror_endpoint">HTTPS レジストリホスト</string>
     <string name="docker_control_mirror_format">レジストリホストと任意のポート、または HTTPS のルート URL を使用してください。認証情報、パス、クエリ、フラグメントは使用できません。</string>
     <string name="docker_control_mirror_name">ミラー名</string>
-    <string name="docker_control_mirror_note">ミラー選択は現在のアカウントに属し、対象の Docker Hub プルを解決します。デーモンの registry-mirrors やホストの送信プロキシ設定は変更しません。既存のイメージとコンテナは現在のソースを維持します。</string>
-    <string name="docker_control_mirror_warning">このアカウントによる今後の対象イメージプルのソースを確認してください。</string>
+    <string name="docker_control_mirror_note">このアカウントの対象となる Docker Hub プルにのみ適用します。既存のイメージ、コンテナ、エンジンとホストのプロキシ設定は変更しません。</string>
+    <string name="docker_control_mirror_warning">このアカウントで今後対象となる Docker Hub のプルにこのソースを使用します。</string>
     <string name="docker_control_mirrors">Docker Hub イメージミラー</string>
     <string name="docker_control_not_installed">このホストには Docker がインストールされていません</string>
     <string name="docker_control_pending">Docker の変更結果が不明です。次の変更の前に現在のホスト状態を取得して受け入れてください。元の要求を繰り返さないでください。</string>

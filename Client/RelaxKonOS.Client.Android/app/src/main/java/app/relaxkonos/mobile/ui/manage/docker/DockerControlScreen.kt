@@ -241,17 +241,44 @@ WorkspaceSection(mirrorsOnly) {
         }
 }
             }
-    if (active) confirmation?.let { pending -> AlertDialog(onDismissRequest = { model.dismissConfirmation(pending) }, title = { Text(controlActionLabel(pending.change.kind)) }, text = { Column {
-        if (pending.change.engine != null) Text(stringResource(R.string.docker_control_engine_warning))
-        else {
-            Text(stringResource(R.string.docker_control_mirror_warning))
-            val target = pending.facts.mirrors.firstOrNull { it.id == pending.change.target }
-            target?.let { Text(if (it.default) stringResource(R.string.docker_control_default_mirror) else it.name); if (!it.default) Text(it.endpoint) }
-            pending.change.mirror?.let { Text(it.name); Text(it.endpoint) }
-            if (pending.change.kind == DockerControlKind.MirrorDelete && target?.selected == true) Text(stringResource(R.string.docker_control_delete_selected))
-        }
-    } }, confirmButton = { Button(enabled = ready, onClick = { model.change(pending) }) { Text(stringResource(R.string.docker_control_confirm)) } },
-        dismissButton = { TextButton(onClick = { model.dismissConfirmation(pending) }) { Text(stringResource(R.string.common_cancel)) } }) }
+    if (active) confirmation?.let { pending ->
+        val change = pending.change
+        val action = controlActionLabel(change.kind)
+        val submit = if (change.kind == DockerControlKind.MirrorUpdate) stringResource(R.string.common_save) else action
+        val dismiss = { model.dismissConfirmation(pending) }
+        AlertDialog(
+            onDismissRequest = dismiss,
+            title = { Text(action) },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    val target = pending.facts.mirrors.firstOrNull { it.id == change.target }
+                    val editing = change.kind == DockerControlKind.MirrorUpdate
+                    target?.let {
+                        if (editing) Text(stringResource(R.string.docker_control_before), style = MaterialTheme.typography.labelLarge)
+                        Text(if (it.default) stringResource(R.string.docker_control_default_mirror) else it.name,
+                            style = MaterialTheme.typography.titleMedium)
+                        if (!it.default) Text(it.endpoint)
+                    }
+                    change.mirror?.let {
+                        if (editing) Text(stringResource(R.string.docker_control_after), style = MaterialTheme.typography.labelLarge)
+                        Text(it.name, style = MaterialTheme.typography.titleMedium)
+                        Text(it.endpoint)
+                    }
+                    val impact = when (change.kind) {
+                        DockerControlKind.EngineStart -> R.string.docker_control_start_scope
+                        DockerControlKind.EngineStop, DockerControlKind.EngineRestart -> R.string.docker_control_engine_warning
+                        DockerControlKind.MirrorSelect -> R.string.docker_control_mirror_warning
+                        DockerControlKind.MirrorUpdate -> if (target?.selected == true) R.string.docker_control_mirror_warning else null
+                        DockerControlKind.MirrorDelete -> if (target?.selected == true) R.string.docker_control_delete_selected else null
+                        DockerControlKind.MirrorCreate -> null
+                    }
+                    if (impact != null) Text(stringResource(impact))
+                }
+            },
+            confirmButton = { Button(enabled = ready, onClick = { model.change(pending) }) { Text(submit) } },
+            dismissButton = { TextButton(onClick = dismiss) { Text(stringResource(R.string.common_cancel)) } }
+        )
+    }
     if (active) leave?.let { review -> key(review) {
         val currentDecision = { currentInteraction() && !model.state.busy && leave === review &&
             draftEditor === review.editor && draft === review.draft }
@@ -259,8 +286,8 @@ WorkspaceSection(mirrorsOnly) {
         AlertDialog(onDismissRequest = continueEditing, title = { Text(stringResource(R.string.docker_control_discard)) },
             text = { Text(stringResource(R.string.docker_control_discard_note)) }, confirmButton = { TextButton(onClick = {
                 if (currentDecision()) { leave = null; draft = null; review.action() }
-            }) { Text(stringResource(R.string.docker_control_confirm)) } },
-            dismissButton = { TextButton(onClick = continueEditing) { Text(stringResource(R.string.common_cancel)) } })
+            }) { Text(stringResource(R.string.editor_discard_changes)) } },
+            dismissButton = { TextButton(onClick = continueEditing) { Text(stringResource(R.string.editor_continue_editing)) } })
     } }
     if (active) cancel?.let { request -> AlertDialog(onDismissRequest = { model.dismissInstallationCancellation(request) }, title = { Text(stringResource(R.string.operations_request_cancel)) },
         text = { Column(Modifier.verticalScroll(rememberScrollState())) { Text(request.operation.operationId); Text(stringResource(R.string.operations_cancel_explanation)) } },

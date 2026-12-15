@@ -21,7 +21,9 @@
     <string name="docker_control_action_failed">引擎操作失败，其他操作前需读取主机当前状态。</string>
     <string name="docker_control_add_mirror">添加镜像源</string>
     <string name="docker_control_authorization">主机 Helper 或 Docker 访问不可用，请检查主机授权与配置。</string>
-    <string name="docker_control_confirm">确认</string>
+    <string name="docker_control_before">修改前</string>
+    <string name="docker_control_after">修改后</string>
+    <string name="docker_control_start_scope">将启动整台主机的 Docker 引擎。</string>
     <string name="docker_control_conflict">Docker 状态或镜像源选择已变化，请刷新后继续。</string>
     <string name="docker_control_default_mirror">默认解析源</string>
     <string name="docker_control_delete_mirror">删除镜像源</string>
@@ -32,7 +34,7 @@
     <string name="docker_control_engine_restart">重启引擎</string>
     <string name="docker_control_engine_start">启动引擎</string>
     <string name="docker_control_engine_stop">停止引擎</string>
-    <string name="docker_control_engine_warning">此操作控制整个主机 Docker 引擎。停止和重启会中断所有运行容器，包括 Compose 和部署应用。</string>
+    <string name="docker_control_engine_warning">将中断此主机上所有运行中的容器，包括 Compose 和已部署应用。</string>
     <string name="docker_control_identify">我已确认此 ID 属于原始 Docker 安装请求</string>
     <string name="docker_control_install">安装 Docker 引擎</string>
     <string name="docker_control_install_note">通过当前安装计划和 Helper 授权安装主机 Docker 软件包。这会修改主机；提交结果未知时必须使用原请求或 ID 恢复。</string>
@@ -40,8 +42,8 @@
     <string name="docker_control_mirror_endpoint">HTTPS 镜像仓库主机</string>
     <string name="docker_control_mirror_format">请输入可带端口的仓库主机或其 HTTPS 根 URL，不允许凭据、路径、查询或片段。</string>
     <string name="docker_control_mirror_name">镜像源名称</string>
-    <string name="docker_control_mirror_note">镜像源选择属于当前账户，用于符合条件的 Docker Hub 拉取；它不会配置 daemon 的 registry-mirrors，也不会替代主机出站代理偏好。已有镜像和容器保持原来源。</string>
-    <string name="docker_control_mirror_warning">请确认此账户后续符合条件的镜像拉取来源。</string>
+    <string name="docker_control_mirror_note">仅影响当前账户符合条件的 Docker Hub 拉取。已有镜像、容器、引擎配置和主机代理设置保持不变。</string>
+    <string name="docker_control_mirror_warning">当前账户后续符合条件的 Docker Hub 拉取将使用此来源。</string>
     <string name="docker_control_mirrors">Docker Hub 镜像源</string>
     <string name="docker_control_not_installed">此主机尚未安装 Docker</string>
     <string name="docker_control_pending">Docker 变更结果未知。其他变更前需读取并接受主机当前状态，请勿重复原请求。</string>
