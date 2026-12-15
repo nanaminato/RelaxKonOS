@@ -184,12 +184,15 @@ internal fun FileBatchConfirmation(
     onDismiss: () -> Unit, onConfirm: (String) -> Unit,
 ) {
     if (target.action == FileBatchAction.Delete) {
+        val warning = stringResource(if (target.entries.any { it.isDirectory })
+            R.string.files_delete_directory_message else R.string.files_delete_message)
+        val filteredLabel = stringResource(R.string.files_filtered_target)
         FileDeleteDialog(
             title = pluralStringResource(R.plurals.files_delete_title, target.entries.size, target.entries.size),
-            warning = stringResource(if (target.entries.any { it.isDirectory })
-                R.string.files_delete_directory_message else R.string.files_delete_message),
+            warning = if (target.filteredPaths.isEmpty()) warning else
+                stringResource(R.string.files_delete_filtered_count, target.filteredPaths.size) + "\n" + warning,
             entries = target.entries,
-            path = { it.path },
+            path = { if (it.path in target.filteredPaths) "$filteredLabel\n${it.path}" else it.path },
             onConfirm = { onConfirm("") },
             onDismiss = onDismiss,
             canConfirm = canConfirm,

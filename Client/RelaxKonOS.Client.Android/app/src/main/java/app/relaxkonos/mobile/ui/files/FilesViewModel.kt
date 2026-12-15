@@ -184,7 +184,7 @@ class FilesViewModel(application: Application) : AndroidViewModel(application) {
 
     fun requestBatchDelete() {
         val entries = checkedEntries
-        if (entries.isNotEmpty()) requestApproval(FileBatchTarget(FileBrowserPolicy.snapshot(entries), FileBatchAction.Delete), false)
+        if (entries.isNotEmpty()) requestApproval(FileBatchTarget.deletion(entries, visibleEntries), false)
     }
 
     fun paste() {
@@ -1368,4 +1368,20 @@ internal class FileSelection {
     }
 }
 
-data class FileBatchTarget(val entries: List<RemoteEntry>, val action: FileBatchAction)
+data class FileBatchTarget(
+    val entries: List<RemoteEntry>,
+    val action: FileBatchAction,
+    val filteredPaths: Set<String> = emptySet(),
+) {
+    companion object {
+        fun deletion(checked: List<RemoteEntry>, visible: List<RemoteEntry>): FileBatchTarget {
+            val entries = FileBrowserPolicy.snapshot(checked)
+            val filtered = entries.mapTo(mutableSetOf()) { it.path }
+            for (entry in visible) {
+                filtered.remove(entry.path)
+                if (filtered.isEmpty()) break
+            }
+            return FileBatchTarget(entries, FileBatchAction.Delete, filtered)
+        }
+    }
+}

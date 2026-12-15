@@ -199,6 +199,8 @@
     <string name="editor_match_count">一致数：%1$d</string>
     <string name="editor_no_matches">一致するテキストはありません</string>
     <string name="files_selection_limit">%1$s。ほかの項目を選ぶには、1 件選択を解除してください。</string>
+    <string name="files_delete_filtered_count">このうち %1$d 件は現在の絞り込み対象外です。</string>
+    <string name="files_filtered_target">現在の絞り込み対象外</string>
     <string name="files_selection_filtered">%1$d 件選択（うち %2$d 件は非表示）</string>
     <string name="files_select_only_visible">表示中の項目のみ選択</string>
 </resources>

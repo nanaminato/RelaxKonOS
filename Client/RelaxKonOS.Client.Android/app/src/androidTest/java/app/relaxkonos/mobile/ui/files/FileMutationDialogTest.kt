@@ -221,6 +221,34 @@ class FileMutationDialogTest {
         rule.runOnIdle { assertEquals("/source/item-400", submitted) }
     }
 
+    @Test fun filteredDeleteKeepsItsOriginalScopeAndLabelsOnlyExcludedPaths() {
+        val shown = RemoteEntry("/source/report-a.txt", "report-a.txt", false, 0, null, null)
+        val hidden = shown.copy(path = "/source/report-b.txt", name = "report-b.txt")
+        val visible = mutableListOf(shown)
+        val target = FileBatchTarget.deletion(listOf(shown, hidden), visible)
+        visible.add(hidden)
+        val approvals = FileApprovals()
+        approvals.open(target, false, "login", "/source")
+        rule.setContent {
+            MaterialTheme { FileApprovalDialog(approvals, true) { _, _ -> error("Unexpected deletion") } }
+        }
+        val summary = InstrumentationRegistry.getInstrumentation().targetContext
+            .getString(R.string.files_delete_filtered_count, 1)
+        rule.onNodeWithText(summary + "\n" + text(R.string.files_delete_message)).assertIsDisplayed()
+        rule.onNodeWithText(shown.path).assertIsDisplayed()
+        rule.onNodeWithText(text(R.string.files_filtered_target) + "\n" + hidden.path).assertIsDisplayed()
+        rule.runOnIdle { assertEquals(listOf(shown, hidden), approvals.current?.target?.entries) }
+        rule.onNodeWithText(text(R.string.common_cancel)).performClick()
+        rule.runOnIdle {
+            assertNull(approvals.current)
+            approvals.open(FileBatchTarget.deletion(target.entries, visible), false, "login", "/source")
+        }
+        rule.onNodeWithText(text(R.string.files_delete_message)).assertIsDisplayed()
+        rule.onNodeWithText(hidden.path).assertIsDisplayed()
+        rule.onNodeWithText(text(R.string.files_filtered_target), substring = true).assertDoesNotExist()
+        rule.onNodeWithText(text(R.string.common_cancel)).performClick()
+    }
+
     @Test fun longDeleteListKeepsWarningAndCancellationVisible() {
         val entries = List(500) { RemoteEntry("/source/$it/" + "目录".repeat(30) + "/item", "item", it == 0, 0, null, null) }
         val approvals = FileApprovals()

@@ -199,6 +199,8 @@
     <string name="editor_match_count">共 %1$d 处</string>
     <string name="editor_no_matches">没有匹配的文本</string>
     <string name="files_selection_limit">%1$s。取消勾选一项后可改选。</string>
+    <string name="files_delete_filtered_count">其中 %1$d 项不在当前筛选结果中。</string>
+    <string name="files_filtered_target">不在当前筛选结果中</string>
     <string name="files_selection_filtered">已选 %1$d 项，其中 %2$d 项未显示</string>
     <string name="files_select_only_visible">仅选可见项目</string>
 </resources>
