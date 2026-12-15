@@ -506,6 +506,12 @@ Windows 11 示例桌面同进程补验（2026-12-13）：`--native-video` 在 80
 
 ## 实施与验证记录
 
+### 程序坞与任务栏的键盘提示
+
+macOS 和 Ubuntu 风格程序坞、Windows 11 示例 1.7.23 的应用图标在键盘定位时显示原有名称与状态提示。横向栏向上展示，纵向栏向右展示。内置 Windows 继续使用窗口预览。启动器仅在标题截断时显示键盘提示。
+
+Windows Release `--desktop-shell-switch-only` 覆盖横纵程序坞两轮跨组定位，`--windows11-only` 验证屏幕外应用提示和 Home 切换，`--readiness-only` 回归启动器提示。`--shell-package-startup` 验证新版包加载和切换桌面。使用 Avalonia 测试宿主，未在 macOS 或 Ubuntu 原生环境运行。
+
 ### 程序坞跨组查找
 
 macOS、Ubuntu 风格程序坞的名称查找覆盖默认入口和运行中或已固定的应用。共享查找在手动切换焦点后清空旧查询，保留查找自身移动焦点时的查询。

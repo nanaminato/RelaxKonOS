@@ -714,13 +714,17 @@ internal static class DesktopShellSwitchChecks
                     if (!defaults[0].IsFocused || defaults[0].TranslatePoint(default, appStrip) is not { } point ||
                         point.X < -1 || point.Y < -1)
                         throw new Exception($"Typing {firstName} did not reveal the default shortcut on {next.Descriptor.Id}.");
+                    if (!ToolTip.GetIsOpen(defaults[0]) || !Equals(ToolTip.GetTip(defaults[0]), firstName))
+                        throw new Exception($"Missing keyboard shortcut label on {next.Descriptor.Id}.");
                     if (!defaults[^1].Focus()) throw new Exception("The last default shortcut cannot receive keyboard focus.");
                     SettleTasks();
                     host.KeyTextInput(((TaskbarGroupViewModel)tasks[^1].CommandParameter!).DisplayName);
                     SettleTasks();
                     if (!tasks[^1].IsFocused || windows.Windows.SingleOrDefault(window => window.IsActive) != active)
                         throw new Exception($"Typing from {defaults.Length} shortcuts did not reach the last running group on {next.Descriptor.Id}. Task={Array.FindIndex(tasks, b => b.IsFocused)}, shortcut={Array.FindIndex(defaults, b => b.IsFocused)}, active={windows.ActiveWindow?.Title}.");
-                    Console.WriteLine($"PASS: {next.Descriptor.Id} Dock search crosses both groups without activation.");
+                    if (ToolTip.GetIsOpen(defaults[0]) || !ToolTip.GetIsOpen(tasks[^1]))
+                        throw new Exception($"Keyboard tip did not follow Dock focus on {next.Descriptor.Id}.");
+                    Console.WriteLine($"PASS: {next.Descriptor.Id} Dock search and keyboard tips cross both groups without activation.");
                 }
                 tasks[0].Focus();
                 Move(vertical ? Key.Down : Key.Right, vertical ? PhysicalKey.ArrowDown : PhysicalKey.ArrowRight);

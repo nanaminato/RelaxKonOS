@@ -215,6 +215,7 @@ public sealed class UbuntuLikeDesktopShell() : LauncherDesktopShellBase(BuiltInS
         };
         LauncherInteraction.EnableSteppedWheel(dockScroller, DockRowHeight, vertical: true);
         LauncherInteraction.AttachTaskbarNavigation(running, dockScroller, vertical: true);
+        LauncherInteraction.AttachTaskbarTips(dockScroller, vertical: true);
         // Keep complete rows at the ends of the strip. The launcher stays outside the scroll area.
         var viewport = new Grid { RowDefinitions = new RowDefinitions("Auto,*,Auto") };
         Button PageButton(bool forward)

@@ -200,6 +200,7 @@ public partial class Windows11ShellView : UserControl
         LauncherInteraction.AttachButtonNavigation(TaskbarRow, arrowsOnly: true);
         AddHandler(KeyDownEvent, CycleShellFocus, RoutingStrategies.Tunnel);
         LauncherInteraction.AttachTaskbarNavigation(TaskbarApplications, TaskbarApplicationScroller);
+        LauncherInteraction.AttachTaskbarTips(TaskbarApplicationScroller);
         LauncherInteraction.AttachTaskbarNavigation(StyleChoices, StyleScroller, vertical: true);
         void AlignTaskbar()
         {

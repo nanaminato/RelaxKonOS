@@ -1768,7 +1768,10 @@ internal static class Windows11DesktopChecks
         host.KeyTextInput("7");
         Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
         Check(tasks[^1].IsFocused && strip.Offset.X > 0, $"Typing reveals an offscreen taskbar app across multiple inputs. Focus {Array.FindIndex(tasks, b => b.IsFocused)}, offset {strip.Offset.X}.");
+        Check(ToolTip.GetIsOpen(tasks[^1]) && ToolTip.GetTip(tasks[^1])?.ToString()?.Contains("Item 17") == true,
+            "Keyboard lookup displays the name of the offscreen application.");
         Move(Key.Home, PhysicalKey.Home);
+        Check(!ToolTip.GetIsOpen(tasks[^1]) && ToolTip.GetIsOpen(tasks[0]), "The application label follows Home.");
         tasks[0].Focus();
         Move(Key.PageDown, PhysicalKey.PageDown);
         Check(tasks[1].IsFocused, "A two-button taskbar advances one application per page.");

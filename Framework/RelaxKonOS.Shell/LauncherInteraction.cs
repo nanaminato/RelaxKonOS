@@ -544,10 +544,12 @@ public static class LauncherInteraction
         }, RoutingStrategies.Tunnel);
     }
 
-    /// <summary>Attach once when creating the launcher's search box and scrollable result list.</summary>
-    public static void Attach(TextBox search, Control items, ScrollViewer scroller, string tileClass)
+    /// <summary>Expose icon-only app labels and status during keyboard navigation.</summary>
+    public static void AttachTaskbarTips(ScrollViewer scroller, bool vertical = false) =>
+        AttachKeyboardTips((Control)scroller.Content!, scroller, null, vertical ? PlacementMode.Right : PlacementMode.Top);
+
+    private static void AttachKeyboardTips(Control items, ScrollViewer scroller, string? tileClass, PlacementMode placement)
     {
-        KeepFocusVisible(items, scroller);
         // Pointer users already have hover tips. Anchor keyboard tips to the focused
         // tile, even when the pointer is parked on another monitor.
         Button? keyboardTarget = null;
@@ -556,7 +558,7 @@ public static class LauncherInteraction
         {
             if (tipOpen == show) return;
             tipOpen = show;
-            if (show) ToolTip.SetPlacement(tile, PlacementMode.Bottom);
+            if (show) ToolTip.SetPlacement(tile, placement);
             ToolTip.SetIsOpen(tile, show);
             if (!show) tile.ClearValue(ToolTip.PlacementProperty);
         }
@@ -570,18 +572,19 @@ public static class LauncherInteraction
             if (keyboardTarget is not { } tile) return;
             if (!tile.IsFocused || !tile.IsEffectivelyVisible || tile.ContextMenu?.IsOpen == true ||
                 tile.TranslatePoint(default, scroller) is not { } p ||
+                p.X + tile.Bounds.Width <= 0 || p.X >= scroller.Viewport.Width ||
                 p.Y + tile.Bounds.Height <= 0 || p.Y >= scroller.Viewport.Height)
             {
                 CloseKeyboardTip();
                 return;
             }
-            ShowKeyboardTip(tile, tile.GetVisualDescendants().OfType<TextBlock>().Any(label =>
+            ShowKeyboardTip(tile, tileClass == null || tile.GetVisualDescendants().OfType<TextBlock>().Any(label =>
                 label.IsEffectivelyVisible && label.TextLayout.TextLines.Any(line => line.HasCollapsed)));
         }
         items.AddHandler(InputElement.GotFocusEvent, (_, e) =>
         {
             if (e.NavigationMethod is not (NavigationMethod.Tab or NavigationMethod.Directional) ||
-                e.Source is not Button tile || !tile.Classes.Contains(tileClass) || ToolTip.GetTip(tile) == null) return;
+                e.Source is not Button tile || (tileClass != null && !tile.Classes.Contains(tileClass)) || ToolTip.GetTip(tile) == null) return;
             CloseKeyboardTip();
             keyboardTarget = tile;
             Avalonia.Threading.Dispatcher.UIThread.Post(UpdateKeyboardTip, Avalonia.Threading.DispatcherPriority.Loaded);
@@ -592,6 +595,13 @@ public static class LauncherInteraction
         scroller.ScrollChanged += (_, _) => UpdateKeyboardTip();
         items.DetachedFromVisualTree += (_, _) => CloseKeyboardTip();
         items.AddHandler(InputElement.PointerPressedEvent, (_, _) => CloseKeyboardTip(), RoutingStrategies.Tunnel);
+    }
+
+    /// <summary>Attach once when creating the launcher's search box and scrollable result list.</summary>
+    public static void Attach(TextBox search, Control items, ScrollViewer scroller, string tileClass)
+    {
+        KeepFocusVisible(items, scroller);
+        AttachKeyboardTips(items, scroller, tileClass, PlacementMode.Bottom);
         // A short final row can force focus sideways. Keep the requested column
         // only for consecutive vertical moves within the same layout.
         double? preferredX = null;

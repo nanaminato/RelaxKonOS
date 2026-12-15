@@ -213,6 +213,7 @@ public sealed class MacosLikeDesktopShell() : LauncherDesktopShellBase(BuiltInSh
             Height = DockButtonSize,
         };
         LauncherInteraction.AttachTaskbarNavigation(runningApps, strip);
+        LauncherInteraction.AttachTaskbarTips(strip);
         LauncherInteraction.EnableSteppedWheel(strip, DockButtonSize + DockSpacing);
         var launchpad = MacosDockButton("launchpad", "shell.launcher.launchpad", vm.ToggleStartCommand);
         Grid.SetColumn(launchpad, 2);
