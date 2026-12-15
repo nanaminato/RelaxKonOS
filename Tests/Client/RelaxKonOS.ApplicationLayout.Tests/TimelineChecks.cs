@@ -52,6 +52,47 @@ internal static class TimelineChecks
                 throw new Exception("Actions outside compact viewport.");
             using var form = host.CaptureRenderedFrame() ?? throw new Exception("Timeline form capture failed.");
             form.Save(Path.Combine(output, $"timeline-form-{locale}.png"));
+            var fields = (ScrollViewer)expander.Content!;
+            var inputs = fields.GetVisualDescendants().OfType<TextBox>().ToArray();
+            var from = inputs[^2];
+            var to = inputs[^1];
+            var actions = controls.Children.OfType<WrapPanel>().Single();
+            var query = actions.Children.OfType<Button>().Single(button => Equals(button.Content, strings["timeline.query"]));
+            var live = actions.Children.OfType<CheckBox>().Single();
+            void Invalid(TextBox expected, string key)
+            {
+                query.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+                Pump();
+                if (calls.Count != 0 || !expander.IsExpanded || !expected.IsFocused ||
+                    expected.SelectedText != (expected.Text ?? "") ||
+                    expected.TranslatePoint(default, fields) is not { } point || point.Y < -1 ||
+                    point.Y + expected.Bounds.Height > fields.Viewport.Height + 1 ||
+                    !view.GetVisualDescendants().OfType<TextBlock>().Any(text => text.IsEffectivelyVisible && text.Text == strings[key]))
+                    throw new Exception($"Timeline validation failed for {locale} {key} focus={expected.IsFocused} y={expected.TranslatePoint(default, fields)} viewport={fields.Viewport}");
+            }
+            Invalid(inputs[0], "timeline.missingSource");
+            inputs[0].Text = "draft";
+            from.Text = "bad";
+            expander.IsExpanded = false;
+            Pump();
+            Invalid(from, "timeline.invalidStart");
+            from.Text = "2026-01-01T08:00:00Z";
+            to.Text = "bad";
+            Invalid(to, "timeline.invalidEnd");
+            using (var invalid = host.CaptureRenderedFrame() ?? throw new Exception("Validation capture failed."))
+                invalid.Save(Path.Combine(output, $"timeline-invalid-{locale}.png"));
+            live.IsChecked = true;
+            Invalid(to, "timeline.liveEnd");
+            live.IsChecked = false;
+            Pump();
+            if (to.Text != "bad" || view.GetVisualDescendants().OfType<TextBlock>().Any(text =>
+                    text.IsEffectivelyVisible && text.Text == strings["timeline.liveEnd"]))
+                throw new Exception("Turning off live refresh should dismiss the conflict without clearing the draft.");
+            to.Text = from.Text;
+            Invalid(to, "timeline.order");
+            to.Text = "2026-02-02T08:00:00Z";
+            Invalid(from, "timeline.range");
+            if (inputs[0].Text != "draft") throw new Exception("Validation discarded the source.");
             view.OpenAsync(target).GetAwaiter().GetResult();
             Pump();
             if (expander.IsExpanded || rows.Bounds.Height < 140 || rows.ItemCount != 1 || !older.IsEnabled)

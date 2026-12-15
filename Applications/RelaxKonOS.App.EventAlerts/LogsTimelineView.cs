@@ -110,7 +110,12 @@ internal sealed class LogsTimelineView : DockPanel
         }, Avalonia.Interactivity.RoutingStrategies.Tunnel);
         _query.Click += async (_, _) => await StartAsync(requestPermission: true);
         _older.Click += async (_, _) => await ReadOlderAsync();
-        _live.IsCheckedChanged += (_, _) => { if (_live.IsChecked != true) Stop(); };
+        _live.IsCheckedChanged += (_, _) =>
+        {
+            if (_live.IsChecked == true) return;
+            Stop();
+            if (_statusKey == "timeline.liveEnd") ShowStatus(null);
+        };
         Localize(strings);
         _older.IsEnabled = false;
     }
@@ -184,14 +189,24 @@ internal sealed class LogsTimelineView : DockPanel
         var follow = _live.IsChecked == true;
         var now = DateTimeOffset.UtcNow;
         var end = now;
-        if (targets.Length == 0 || !ReadDate(_from.Text, out var start)
-            || (!string.IsNullOrWhiteSpace(_to.Text) && !ReadDate(_to.Text, out end))
-            || start >= end || end - start > TimeSpan.FromDays(31) || follow && !string.IsNullOrWhiteSpace(_to.Text))
+        Task Invalid(TextBox field, string key)
         {
             _filters.IsExpanded = true;
-            ShowStatus("timeline.invalid");
+            ShowStatus(key);
+            UpdateLayout();
+            field.Focus(NavigationMethod.Directional);
+            field.SelectAll();
+            field.BringIntoView();
             return Task.CompletedTask;
         }
+
+        if (targets.Length == 0) return Invalid(_sources.Values.First().Input, "timeline.missingSource");
+        if (!ReadDate(_from.Text, out var start)) return Invalid(_from, "timeline.invalidStart");
+        var hasEnd = !string.IsNullOrWhiteSpace(_to.Text);
+        if (follow && hasEnd) return Invalid(_to, "timeline.liveEnd");
+        if (hasEnd && !ReadDate(_to.Text, out end)) return Invalid(_to, "timeline.invalidEnd");
+        if (start >= end) return Invalid(hasEnd ? _to : _from, "timeline.order");
+        if (end - start > TimeSpan.FromDays(31)) return Invalid(_from, "timeline.range");
         return ReadAsync(new LogsTimelineQuery(targets, start, end), follow, requestPermission);
     }
 
