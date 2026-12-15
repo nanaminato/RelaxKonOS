@@ -14,8 +14,8 @@ namespace RelaxKonOS.WindowManager;
 /// surface and must not be able to mutate window state, reorder z-index or reach the application.
 /// </summary>
 /// <remarks>
-/// Every listed window accepts a close request. Its guard may still ask the user or
-/// decline the request. Modal dialogs belong to their owner and are excluded.
+/// Modal dialogs are excluded. Their owners remain available for activation, but cannot
+/// be closed from the overview until the dialog is resolved.
 /// </remarks>
 public sealed record WindowOverviewItem(
     WindowId WindowId,
@@ -24,6 +24,7 @@ public sealed record WindowOverviewItem(
     string? IconGlyph,
     IImage? IconImage,
     bool IsActive,
+    bool HasOpenDialog,
     WindowState State,
     WindowThumbnail Thumbnail)
 {
@@ -200,7 +201,7 @@ public sealed class WindowOverviewController : IWindowOverviewController, IDispo
     public bool Close(WindowId windowId)
     {
         var target = FindManaged(windowId);
-        if (target is null) return false;
+        if (target is null || target.IsModalDialog || target.HasOpenDialog) return false;
 
         _manager.Close(target);
         // Closing raises WindowClosed, which rebuilds the list and re-clamps the selection.
@@ -283,6 +284,7 @@ public sealed class WindowOverviewController : IWindowOverviewController, IDispo
             info.IconGlyph,
             window.IconImage,
             info.IsFocused,
+            window.HasOpenDialog,
             info.State,
             window.Thumbnail);
     }
@@ -309,7 +311,7 @@ public sealed class WindowOverviewController : IWindowOverviewController, IDispo
     {
         if (sender is not ManagedWindow window) return;
         // State and title are what the overview renders; icon changes arrive with the same sync.
-        if (e.PropertyName is not (nameof(ManagedWindow.State) or nameof(ManagedWindow.Title) or nameof(ManagedWindow.IsActive)))
+        if (e.PropertyName is not (nameof(ManagedWindow.State) or nameof(ManagedWindow.Title) or nameof(ManagedWindow.IsActive) or nameof(ManagedWindow.HasOpenDialog)))
             return;
 
         var index = IndexOfWindow(window.Info.Id);

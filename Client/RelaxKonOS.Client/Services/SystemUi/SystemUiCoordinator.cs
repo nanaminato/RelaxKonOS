@@ -19,7 +19,7 @@ public sealed partial class WindowOverviewCard : ObservableObject
 {
     public WindowOverviewCard(WindowOverviewItem item) => Item = item;
 
-    [ObservableProperty] private WindowOverviewItem _item;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(CanCloseFromOverview))] private WindowOverviewItem _item;
 
     [ObservableProperty, NotifyPropertyChangedFor(nameof(ShowSelection))]
     private bool _isSelected;
@@ -28,7 +28,7 @@ public sealed partial class WindowOverviewCard : ObservableObject
     [ObservableProperty, NotifyPropertyChangedFor(nameof(ShowSelection)), NotifyPropertyChangedFor(nameof(IsTitleMatch)), NotifyPropertyChangedFor(nameof(CanCloseFromOverview))]
     private bool? _matchesQuery;
     public bool IsTitleMatch => MatchesQuery == true;
-    public bool CanCloseFromOverview => MatchesQuery != false;
+    public bool CanCloseFromOverview => MatchesQuery != false && !Item.HasOpenDialog;
     public bool ShowSelection => IsSelected && MatchesQuery != false;
 
     [ObservableProperty, NotifyPropertyChangedFor(nameof(AccessibleTitle))]
@@ -89,7 +89,9 @@ public sealed class SystemUiCoordinator : ObservableObject, IDisposable
     public bool ShowSingleMatchAction => NeedsMatchSelection && _matchCount == 1;
     public bool ShowMatchPosition => IsSearching && !HasNoMatches && !ShowSingleMatchAction;
     public bool ShowCycleHint => HasMultipleMatches && !HasUnmatchedSelection;
-    public bool ShowDefaultHint => !HasUnmatchedSelection && !HasMultipleMatches;
+    public bool ShowDialogHint => !HasUnmatchedSelection && !HasMultipleMatches &&
+        SelectedIndex >= 0 && SelectedIndex < Cards.Count && Cards[SelectedIndex].Item.HasOpenDialog;
+    public bool ShowDefaultHint => !HasUnmatchedSelection && !HasMultipleMatches && !ShowDialogHint;
     public string MatchPosition => !ShowMatchPosition ? "" :
         HasUnmatchedSelection ? $"– / {_matchCount}" : $"{_matchPosition} / {_matchCount}";
 
@@ -116,6 +118,7 @@ public sealed class SystemUiCoordinator : ObservableObject, IDisposable
         OnPropertyChanged(nameof(ShowSingleMatchAction));
         OnPropertyChanged(nameof(ShowMatchPosition));
         OnPropertyChanged(nameof(ShowCycleHint));
+        OnPropertyChanged(nameof(ShowDialogHint));
         OnPropertyChanged(nameof(ShowDefaultHint));
     }
 

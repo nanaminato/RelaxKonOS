@@ -670,6 +670,69 @@ static void CheckTaskbarFallback()
     finally { window.Close(); }
 }
 
+static void CheckOverviewDialogOwner()
+{
+    var desktop = new Canvas();
+    var panel = new Grid { Children = { desktop } };
+    var host = new Window { Width = 840, Height = 540, Content = panel };
+    host.Show();
+    try
+    {
+        var windows = new WindowManagerService();
+        windows.Attach(desktop);
+        windows.SetHostBounds(new WindowRect(0, 0, 840, 540));
+        var app = new AppId("preview.tests");
+        var owner = windows.Create(new WindowCreateOptions(app, "Document", new Border(), new WindowRect(0, 0, 400, 300)));
+        var sibling = windows.Create(new WindowCreateOptions(app, "Document", new Border(), new WindowRect(0, 0, 400, 300)));
+        using var controller = new WindowOverviewController(windows);
+        using var coordinator = new SystemUiCoordinator(windows, controller);
+        var overview = new WindowOverviewView { DataContext = coordinator };
+        panel.Children.Add(overview);
+        ModalDialog<bool>? prompt = null;
+        var result = windows.ShowDialogAsync<bool>(owner, "Pending", dialog =>
+        {
+            prompt = dialog;
+            return new TextBox { Text = "draft" };
+        });
+        windows.Focus(sibling);
+        Check(coordinator.ShowOverview(), "An application dialog permits task view.");
+        Pump(80); host.UpdateLayout();
+        WindowOverviewCard OwnerCard() => coordinator.Cards.Single(item => item.WindowId == owner.Info.Id);
+        var card = OwnerCard();
+        Check(coordinator.Cards.Count == 2 && card.Item.HasOpenDialog && !card.CanCloseFromOverview &&
+            coordinator.Cards.Single(item => item.WindowId == sibling.Info.Id).CanCloseFromOverview,
+            "Only the owner of the pending dialog is protected among same-name application windows.");
+        var status = overview.GetVisualDescendants().OfType<TextBlock>().Single(label =>
+            label.Classes.Contains("overview-status") && ReferenceEquals(label.DataContext, card));
+        var close = overview.GetVisualDescendants().OfType<Button>().Single(button =>
+            button.Classes.Contains("overview-card-close") && ReferenceEquals(button.DataContext, card));
+        Check(status.IsEffectivelyVisible && status.Text == RelaxKonOS.Client.Localization.LocalizedText.Get("shell.taskbar.attention") &&
+            !close.IsEffectivelyEnabled, "The overview marks the pending dialog and disables its owner's close button.");
+        controller.SelectIndex(coordinator.Cards.ToList().IndexOf(card));
+        Pump(220); host.UpdateLayout();
+        Check(overview.FindControl<TextBlock>("OverviewDialogHint")!.IsEffectivelyVisible && !coordinator.ShowDefaultHint,
+            "The selected owner offers a return to its dialog instead of a close shortcut.");
+        using (var frame = host.CaptureRenderedFrame() ?? throw new Exception("Missing dialog owner frame."))
+        {
+            var directory = Directory.CreateDirectory(Path.Combine(System.AppContext.BaseDirectory, "preview-qa"));
+            frame.Save(Path.Combine(directory.FullName, "overview-dialog-owner.png"));
+        }
+        Check(coordinator.HandleKey(Key.Delete, KeyModifiers.None) && !coordinator.CloseWindow(owner.Info.Id) &&
+            windows.Windows.Contains(owner) && !result.IsCompleted && coordinator.IsOverviewVisible,
+            "Delete and direct overview close cannot discard a pending dialog.");
+        Check(coordinator.ActivateSelection() && windows.ActiveWindow == prompt!.Window && !result.IsCompleted,
+            "Activating the marked owner returns to the original dialog.");
+        Check(coordinator.ShowOverview(), "Task view reopens with the dialog active.");
+        prompt!.Close(true);
+        var deadline = DateTime.UtcNow.AddSeconds(3);
+        while (windows.Windows.Contains(prompt.Window!) && DateTime.UtcNow < deadline) Pump(10);
+        Check(!OwnerCard().Item.HasOpenDialog && OwnerCard().CanCloseFromOverview && coordinator.CloseWindow(owner.Info.Id) &&
+            !windows.Windows.Contains(owner) && windows.Windows.Contains(sibling),
+            "Resolving a dialog restores close only for its original owner.");
+    }
+    finally { host.Close(); }
+}
+
 static void CheckOverviewKeyboard(string recipe, bool scaled = false)
 {
     var surface = new Canvas();
@@ -1392,6 +1455,7 @@ static void CheckOverviewKeyboard(string recipe, bool scaled = false)
 
 if (args.Contains("--overview-keyboard-only"))
 {
+    CheckOverviewDialogOwner();
     CheckWindowStackFallback();
     CheckTaskbarFallback();
     foreach (var recipe in new[] { TaskSwitcherRecipes.WindowsGrid, TaskSwitcherRecipes.MacOsStrip, TaskSwitcherRecipes.GnomeOverview })
@@ -1610,6 +1674,7 @@ if (args.Contains("--settings-interaction-only")) return;
 DesktopDisconnectChecks.Run(settings);
 CheckWindowStackFallback();
 CheckTaskbarFallback();
+CheckOverviewDialogOwner();
 foreach (var recipe in new[] { TaskSwitcherRecipes.WindowsGrid, TaskSwitcherRecipes.MacOsStrip, TaskSwitcherRecipes.GnomeOverview })
     CheckOverviewKeyboard(recipe);
 

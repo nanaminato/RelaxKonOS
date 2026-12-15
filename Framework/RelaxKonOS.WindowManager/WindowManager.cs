@@ -261,6 +261,7 @@ public sealed class WindowManager : IWindowManager
 
         var session = new ModalSession<TResult>(owner, dialogWindow, blocker, dialogHost, dialog);
         _modalSessions.Add(session);
+        owner.HasOpenDialog = true;
         Focus(dialogWindow);
         FocusFirstInteractiveControl(dialogWindow, fieldsOnly: true);
         _ = dialog.Result.ContinueWith(_ => Dispatcher.UIThread.Post(() => CloseModalSession(session, opener)),
@@ -502,6 +503,7 @@ public sealed class WindowManager : IWindowManager
         if (!_modalSessions.Remove(session))
             return;
 
+        session.Owner.HasOpenDialog = GetTopmostModal(session.Owner) is not null;
         session.Host.Children.Remove(session.Blocker);
 
         var wasActive = ReferenceEquals(_active, session.DialogWindow);

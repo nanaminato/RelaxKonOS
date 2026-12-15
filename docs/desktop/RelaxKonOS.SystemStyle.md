@@ -488,7 +488,7 @@ C# 构造的 UI 必须消费**会跟随主题变化**的令牌，因此：
 `ShellOverlayHost` → `InputBackdrop`。本实现的概览位于宿主窗口层，因此对内置与**外置** Shell 一视同仁；
 安全系统模态（`ShowSystemDialogAsync`，`coversFullDesktop: true`）优先于概览：
 `IWindowManager.IsSystemModalOpen` 为真时 `SystemUiCoordinator.ShowOverview()` 直接返回 `false`。
-应用模态只阻塞其 owner，因此概览仍可打开（`Focus` 会把激活重定向到该模态链顶端）。
+应用模态只阻塞其所属窗口，概览仍可打开。所属窗口卡片显示“等待处理”，激活后由 `Focus` 返回模态链顶端。概览中的关闭按钮和 Delete 在该窗口有未处理对话框时不可用，同应用的其他窗口不受影响。
 
 > 注：`ShellSurfaces.InputBackdrop` 由 Shell 注册后目前无人消费；概览使用的是宿主级叠加层，
 > 两者职责不重叠（前者留给 Shell 自己的弹出层）。此处如实记录，不做重复实现。

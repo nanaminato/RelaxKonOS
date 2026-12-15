@@ -32,6 +32,13 @@ public partial class ManagedWindow : ObservableObject
     /// <summary>Whether this window is a transient modal dialog rather than an application task.</summary>
     public bool IsModalDialog { get; }
 
+    private bool _hasOpenDialog;
+    internal bool HasOpenDialog
+    {
+        get => _hasOpenDialog;
+        set => SetProperty(ref _hasOpenDialog, value);
+    }
+
     /// <summary>
     /// Optional guard consulted before a user-initiated close (title-bar button, Alt+F4, taskbar
     /// or window overview). Return <c>false</c> to keep the window open, for example to confirm

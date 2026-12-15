@@ -63,6 +63,13 @@
         <Style Selector="Border.overview-card.minimized Button.overview-card-open">
             <Setter Property="AutomationProperties.HelpText" Value="{loc:Loc shell.overview.minimized}" />
         </Style>
+        <Style Selector="Border.overview-card.waiting TextBlock.overview-status">
+            <Setter Property="IsVisible" Value="True" />
+            <Setter Property="Text" Value="{loc:Loc shell.taskbar.attention}" />
+        </Style>
+        <Style Selector="Border.overview-card.waiting Button.overview-card-open">
+            <Setter Property="AutomationProperties.HelpText" Value="{loc:Loc shell.taskbar.attention}" />
+        </Style>
         <Style Selector="Button.overview-card-open">
             <Setter Property="HorizontalAlignment" Value="Stretch" />
             <Setter Property="VerticalAlignment" Value="Stretch" />
@@ -221,6 +228,7 @@
                             <Border Classes="overview-card"
                                     Classes.selected="{Binding ShowSelection}"
                                     Classes.active="{Binding Item.IsActive}"
+                                    Classes.waiting="{Binding Item.HasOpenDialog}"
                                     Classes.minimized="{Binding Item.IsMinimized}">
                                 <Grid>
                                     <Button Classes="overview-card-open"
@@ -291,6 +299,9 @@
                                TextAlignment="Center" TextWrapping="Wrap" FontSize="12"
                                Foreground="{DynamicResource TextPrimaryBrush}" />
                     <TextBlock Text="{loc:Loc shell.overview.edit}" IsVisible="{Binding HasNoMatches}"
+                               TextAlignment="Center" TextWrapping="Wrap" FontSize="12"
+                               Foreground="{DynamicResource TextPrimaryBrush}" />
+                    <TextBlock x:Name="OverviewDialogHint" Text="{loc:Loc shell.overview.dialog_hint}" IsVisible="{Binding ShowDialogHint}"
                                TextAlignment="Center" TextWrapping="Wrap" FontSize="12"
                                Foreground="{DynamicResource TextPrimaryBrush}" />
                     <TextBlock Text="{loc:Loc shell.overview.hint}" IsVisible="{Binding ShowDefaultHint}"

@@ -55,6 +55,7 @@
         "shell.overview.select_match": "Show match",
         "shell.overview.resume": "F3 to select a matching window · Esc to exit",
         "shell.overview.matches": "F3 next match · Shift+F3 previous match · Enter to switch · Esc to exit",
+        "shell.overview.dialog_hint": "Enter to return to the dialog · Arrows to select another window · Esc to exit",
         "shell.overview.hint": "Type to find · Arrows to select · Enter to switch · Delete to close · Esc to exit",
         "shell.overview.previous_match": "Previous matching window",
         "shell.overview.next_match": "Next matching window",

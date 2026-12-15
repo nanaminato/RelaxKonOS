@@ -55,6 +55,7 @@
         "shell.overview.select_match": "候補を選択",
         "shell.overview.resume": "F3 で一致するウィンドウを選択 · Esc で終了",
         "shell.overview.matches": "F3 で次の候補 · Shift+F3 で前の候補 · Enter で切り替え · Esc で終了",
+        "shell.overview.dialog_hint": "Enter でダイアログに戻る · 矢印キーで別のウィンドウを選択 · Esc で終了",
         "shell.overview.hint": "タイトル入力で検索 · 矢印で選択 · Enter で切り替え · Delete で閉じる · Esc で終了",
         "shell.overview.previous_match": "前の一致ウィンドウ",
         "shell.overview.next_match": "次の一致ウィンドウ",

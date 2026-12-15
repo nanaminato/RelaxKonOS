@@ -55,6 +55,7 @@
         "shell.overview.select_match": "定位匹配项",
         "shell.overview.resume": "F3 定位匹配窗口 · Esc 退出",
         "shell.overview.matches": "F3 下一项 · Shift+F3 上一项 · Enter 切换 · Esc 退出",
+        "shell.overview.dialog_hint": "Enter 返回对话框 · 方向键选择其他窗口 · Esc 退出",
         "shell.overview.hint": "输入标题定位 · 方向键选择 · Enter 切换 · Delete 关闭窗口 · Esc 退出",
         "shell.overview.previous_match": "上一匹配窗口",
         "shell.overview.next_match": "下一匹配窗口",
