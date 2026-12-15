@@ -24,7 +24,7 @@ public sealed class WindowTitleSearch
         return numbers;
     }
 
-    public static HashSet<string> DistinctFileTitles(IEnumerable<string> titles, Dictionary<string, string>? excerpts = null)
+    public static HashSet<string> DistinctFileTitles(IEnumerable<string> titles, Dictionary<string, string> excerpts)
     {
         // Sibling files need their names. Duplicate names need the distinguishing part of the path.
         var paths = titles.Select(title =>
@@ -56,23 +56,30 @@ public sealed class WindowTitleSearch
             foreach (var path in group)
                 if (useTail.Contains(path.Directory)) tails.Add(path.Title);
 
-            if (excerpts is null) continue;
-            // When both ends repeat, retain the folder containing the first difference.
-            var candidates = new Dictionary<string, string>(StringComparer.Ordinal);
+            // The first differing folder may itself repeat across projects (East/Dev, West/Dev).
+            // Compare the paths up to that folder backwards to retain just enough parents.
+            var roots = new List<(string Folder, string Root)>();
             for (var i = 0; i < folders.Length; i++)
             {
                 var folder = folders[i];
                 if (starts[i] == 0 || starts[i] >= folder.Length || ends[i] <= 1) continue;
-                var start = folder.AsSpan(0, starts[i]).LastIndexOfAny('/', '\\') + 1;
                 var end = folder.AsSpan(starts[i]).IndexOfAny('/', '\\');
-                if (start == 0 || end < 0 || starts[i] + end >= folder.Length - 1) continue;
-                var segment = folder[start..(starts[i] + end)];
-                if (segment.Length > 0) candidates[folder] = $"…{folder[start - 1]}{segment}{folder[^1]}…{folder[^1]}";
+                if (end < 0 || starts[i] + end >= folder.Length - 1) continue;
+                roots.Add((folder, folder[..(starts[i] + end)]));
             }
-            var counts = candidates.Values.CountBy(value => value, StringComparer.OrdinalIgnoreCase)
-                .ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.OrdinalIgnoreCase);
+            var shared = SharedLengths(roots.Select(path => new string(path.Root.Reverse().ToArray())).ToArray());
+            var candidates = new Dictionary<string, string>(StringComparer.Ordinal);
+            for (var i = 0; i < roots.Count; i++)
+            {
+                var (folder, root) = roots[i];
+                if (shared[i] >= root.Length) continue;
+                var split = root.AsSpan(0, root.Length - shared[i]).LastIndexOfAny('/', '\\');
+                if (split < 0 || split == root.Length - 1) continue;
+                var prefix = split == 0 ? root : "…" + root[split..];
+                candidates[folder] = $"{prefix}{folder[^1]}…{folder[^1]}";
+            }
             foreach (var path in group)
-                if (candidates.TryGetValue(path.Directory, out var prefix) && counts[prefix] == 1)
+                if (candidates.TryGetValue(path.Directory, out var prefix))
                     excerpts[path.Title] = prefix + path.Name;
         }
         return tails;

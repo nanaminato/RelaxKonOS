@@ -2372,6 +2372,9 @@ internal static class Windows11DesktopChecks
         var sharedBuild = new string('W', 80) + @"\build\";
         documents[24] = documents[24] with { Title = sharedWindowsDirectory + @"\East\" + sharedBuild + "preview.png" };
         documents[25] = documents[25] with { Title = sharedWindowsDirectory + @"\West\" + sharedBuild + "preview.png" };
+        var nested = new[] { @"East\Dev", @"East\Test", @"West\Dev", @"West\Test" };
+        for (var i = 0; i < nested.Length; i++)
+            documents[26 + i] = documents[26 + i] with { Title = sharedWindowsDirectory + "\\" + nested[i] + "\\" + sharedBuild + "app.log" };
         documents[18] = documents[18] with { Title = "Invoice" };
         documents[38] = documents[38] with { Title = "Invoice" };
         groupButton.Focus();
@@ -2463,6 +2466,14 @@ internal static class Windows11DesktopChecks
         var documentRows = groupMenu.Items.OfType<MenuItem>().Where(item => item.Tag is RelaxKonOS.Core.Windows.WindowId).ToArray();
         void CheckPathContext(MenuItem[] rows)
         {
+            for (var i = 0; i < nested.Length; i++)
+            {
+                var row = rows[26 + i];
+                var label = (TextBlock)row.Header!;
+                Check(label.Text == $@"…\{nested[i]}\…\app.log" && label.TextLayout.TextLines.All(line => !line.HasCollapsed) &&
+                    Equals(ToolTip.GetTip(row), documents[26 + i].Title),
+                    "Repeated build folders retain their project and configuration in the window menu.");
+            }
             foreach (var (index, folder) in new[] { (24, "East"), (25, "West") })
             {
                 var block = (TextBlock)rows[index].Header!;

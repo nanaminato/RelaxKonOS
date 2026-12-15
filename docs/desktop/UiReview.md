@@ -506,6 +506,10 @@ Windows 11 示例桌面同进程补验（2026-12-13）：`--native-video` 在 80
 
 ## 实施与验证记录
 
+### 同名文件的上级目录也重名时保留项目名
+
+Windows 无头宿主 Release `--windows11-only` 检查四个同名文件在切换和关闭菜单中的区分，`--overview-keyboard-only` 覆盖三种总览的常规和缩放布局，验证改名后自动去掉多余的上级目录。`--desktop-shell-switch-only` 两轮 Windows 预览均显示项目名和构建目录。未在原生 macOS 或 Ubuntu 运行。
+
 ### 窗口总览与任务栏预览区分同名文件
 
 Windows 无头宿主 Release `--overview-keyboard-only` 在 Windows 网格、macOS 横向列表、GNOME 总览的常规和缩放布局中检查保留中间目录、完整无障碍名称、查找及退出搜索恢复。六组均通过。`--desktop-shell-switch-only` 两轮切换均通过，Windows 任务栏预览检查缩写和完整路径提示。未在原生 macOS 或 Ubuntu 运行。

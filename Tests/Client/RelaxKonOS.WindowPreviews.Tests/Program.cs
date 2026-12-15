@@ -1104,6 +1104,18 @@ static void CheckOverviewKeyboard(string recipe, bool scaled = false)
         systemUi.ResetSearch();
         Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
         Check(pathLabel.Text == "…/North/…/report.txt", "Clearing search restores the distinguishing path.");
+        var peerWindow = windows.Windows.Single(item => item.Info.Id == systemUi.Cards[2].WindowId);
+        var peerTitle = peerWindow.Title;
+        targetWindow.Title = folderPath + "A/Dev" + buildPath;
+        sibling.Title = folderPath + "A/Test" + buildPath;
+        peerWindow.Title = folderPath + "B/Dev" + buildPath;
+        backupWindow.Title = folderPath + "B/Test" + buildPath;
+        Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+        Check(pathLabel.Text == "…/A/Dev/…/report.txt" && titleTarget.AccessibleTitle == targetWindow.Title,
+            "Task view includes the project when build directories repeat.");
+        peerWindow.Title = peerTitle;
+        Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+        Check(pathLabel.Text == "…/Dev/…/report.txt", "Task view drops the extra parent when the collision disappears.");
         backupWindow.Title = backupTitle;
         sibling.Title = previousTitle;
         Dispatcher.UIThread.RunJobs(); window.UpdateLayout();

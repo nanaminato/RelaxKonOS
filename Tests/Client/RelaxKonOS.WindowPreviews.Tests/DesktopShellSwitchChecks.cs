@@ -1087,6 +1087,17 @@ internal static class DesktopShellSwitchChecks
                         if (pathLabel.Text != "…/South/…/report.txt" || !Equals(ToolTip.GetTip(pathLabel), more[6].Title))
                             throw new Exception("Preview lost the distinguishing folder between long shared paths.");
                         Console.WriteLine("PASS preview displays the distinguishing middle folder and retains its full tooltip.");
+                        var savedPeer = more[2].Title;
+                        more[0].Title = pathPrefix + "A/Dev" + buildPath;
+                        more[1].Title = pathPrefix + "A/Test" + buildPath;
+                        more[2].Title = pathPrefix + "B/Test" + buildPath;
+                        more[6].Title = pathPrefix + "B/Dev" + buildPath;
+                        Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+                        if (pathLabel.Text != "…/B/Dev/…/report.txt" || !Equals(ToolTip.GetTip(pathLabel), more[6].Title))
+                            throw new Exception("Repeated build folders lost their project in the preview.");
+                        more[2].Title = savedPeer;
+                        more[6].Title = pathPrefix + "South" + buildPath;
+                        Console.WriteLine("PASS preview distinguishes repeated build folders by project.");
                         more[1].Title = backupTitle;
                         more[0].Title = savedTitle;
                         Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
