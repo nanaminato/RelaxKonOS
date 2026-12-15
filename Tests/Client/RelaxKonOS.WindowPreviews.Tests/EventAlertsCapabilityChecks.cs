@@ -105,10 +105,10 @@ internal static class EventAlertsCapabilityChecks
         public void Clear(AppId id) => throw new NotSupportedException();
     }
 
-    private sealed class AlertTransport : HttpMessageHandler
+    internal sealed class AlertTransport : HttpMessageHandler
     {
         public Guid AlertId { get; } = Guid.NewGuid();
-        public DateTimeOffset LastOccurredAt { get; } = DateTimeOffset.UtcNow.AddMinutes(-3);
+        public DateTimeOffset LastOccurredAt { get; set; } = DateTimeOffset.UtcNow.AddMinutes(-3);
         public List<string> Routes { get; } = [];
         public Action<string>? BeforeResponse { get; set; }
 

@@ -274,6 +274,8 @@ internal static class OfficialRoappChecks
         if (guardianPort is not null) http.DefaultRequestHeaders.Add("X-Test-Role", "reader");
         var alertPort = isEventAlerts ? Environment.GetEnvironmentVariable("RK_TEST_EVENT_ALERTS_PORT") : null;
         Uri? alertEndpoint = alertPort is null ? null : new Uri($"http://127.0.0.1:{int.Parse(alertPort)}/");
+        var alertFixture = isEventAlerts && alertEndpoint is null ? new EventAlertsCapabilityChecks.AlertTransport() : null;
+        using var alertHttp = alertFixture is null ? null : new HttpClient(alertFixture);
         var performancePort = isTaskManager ? Environment.GetEnvironmentVariable("RK_TEST_PERFORMANCE_PORT") : null;
         Uri? performanceEndpoint = performancePort is null ? null : new Uri($"http://127.0.0.1:{int.Parse(performancePort)}/");
         var registryPort = isRegistry ? Environment.GetEnvironmentVariable("RK_TEST_REGISTRY_PORT") : null;
@@ -750,24 +752,38 @@ internal static class OfficialRoappChecks
                 windows.ForceClose(editor);
                 Console.WriteLine("The installed Code Editor opened and saved an actual SFTP document.");
             }
-            if (alertEndpoint is not null)
+            if (isEventAlerts)
             {
                 windows.Attach(new Canvas { Width = 1100, Height = 800 });
                 Check(await packages.LaunchAsync(applicationId), "The installed Event & Alert Center opens from its archive.");
                 var alertWindow = windows.Windows.Single();
-                var tabs = (TabControl)alertWindow.View.Content!;
-                var alerts = (DockPanel)tabs.Items.OfType<TabItem>().First().Content!;
+                var alertTabs = (TabControl)alertWindow.View.Content!;
+                var alerts = (DockPanel)alertTabs.Items.OfType<TabItem>().First().Content!;
                 var alertList = alerts.Children.OfType<ListBox>().Single();
                 for (var attempt = 0; attempt < 100 && alertList.ItemsSource is null; attempt++)
                     await Task.Delay(50);
-                Check(alertList.ItemsSource?.Cast<ServerAlert>().SingleOrDefault()?.ProblemCode == "deployment.build_failed",
-                    "The installed window displays the server's durable alert through the read capability.");
+                var firstAlert = alertList.ItemsSource?.Cast<ServerAlert>().SingleOrDefault();
+                if (alertFixture is not null)
+                {
+                    Check(firstAlert?.AlertId == alertFixture.AlertId && firstAlert.LastOccurredAt == alertFixture.LastOccurredAt,
+                        "The installed alert package reads identity and occurrence time from the host SDK.");
+                    alertList.SelectedIndex = 0;
+                    alertFixture.LastOccurredAt = alertFixture.LastOccurredAt.AddMinutes(1);
+                    var refresh = alerts.Children.OfType<Grid>().Single().Children.OfType<Button>().Single(b => b.IsVisible);
+                    refresh.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    for (var attempt = 0; attempt < 100 && !refresh.IsEnabled; attempt++) await Task.Delay(50);
+                    Check(refresh.IsEnabled && alertList.SelectedItem is ServerAlert updated &&
+                        updated.AlertId == alertFixture.AlertId && updated.LastOccurredAt == alertFixture.LastOccurredAt,
+                        "The installed package refreshes the selected alert with the latest timestamp.");
+                    Console.WriteLine("Installed Event & Alert Center read and refreshed the selected alert via simulated HTTP.");
+                }
+                else
+                {
+                    Check(firstAlert?.ProblemCode == "deployment.build_failed",
+                        "The installed window displays the server's durable alert through the read capability.");
+                    Console.WriteLine("The installed Event & Alert Center displayed a durable alert over loopback HTTP.");
+                }
                 windows.ForceClose(alertWindow);
-                Console.WriteLine("The installed Event & Alert Center displayed a durable alert over loopback HTTP.");
-            }
-            if (isEventAlerts)
-            {
-                windows.Attach(new Canvas { Width = 1100, Height = 800 });
                 var route = RelaxKonOsActivationUris.LogsTimeline(
                     RelaxKonOS.Protocol.Observability.LogsTimelineSource.Guardian, "guardian-fixture");
                 Check(applications.Activate(new AppActivationRequest(route)).IsAccepted,
@@ -1550,9 +1566,9 @@ internal static class OfficialRoappChecks
             }
             var memory = new UsageMemoryStore(Path.Combine(root, "usage-memory.json"));
             var appPermissions = new CertificateCapabilityChecks.Permission(applicationId);
-            if (alertEndpoint is not null)
+            if (isEventAlerts)
             {
-                ((EventAlertsAuthFixture)(object)auth).ServiceId = alertEndpoint.AbsoluteUri;
+                if (alertEndpoint is not null) ((EventAlertsAuthFixture)(object)auth).ServiceId = alertEndpoint.AbsoluteUri;
                 appPermissions.Granted.Add(AppPermissions.ServerEventAlertsRead);
             }
             if (performanceEndpoint is not null)
@@ -1649,7 +1665,7 @@ internal static class OfficialRoappChecks
                 windows, performanceEndpoint is null ? null! : new RelaxKonOS.Client.Apps.TaskManager.TaskManagerClient(http, auth),
                 new ExplorerClient(http, auth, memory), ssh,
                 new SshExplorerClient(ssh), DispatchProxy.Create<ISettingsNavigation, UnusedPreviewServices>(),
-                null!, null!, apps, memory, encoding!, alertEndpoint is null ? null! : new RemoteEventAlertClient(http, auth), null!, null!,
+                null!, null!, apps, memory, encoding!, isEventAlerts ? new RemoteEventAlertClient(alertHttp ?? http, auth) : null!, null!, null!,
                 registry: registryEndpoint is null ? null : new RelaxKonOS.Client.Apps.Registry.RegistryClient(http, auth, null!, new PresentationSettingsChanges()),
                 browserData: isBrowser ? browserData : null, certificates: certificates, webServers: webServers, git: git,
                 fileServices: fileServices, firewall: firewall, guardian: guardian, portForwarding: forwarding, applicationDeployments: deployments, tunnels: tunnels, createSquidClient: squid is null ? null : () => squid,

@@ -25,6 +25,7 @@ internal sealed class LogsTimelineView : DockPanel
     private readonly ScrollViewer _fields = new() { HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
     private readonly ScrollViewer _feedback = new() { HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
     private readonly CancellationToken _closed;
+    internal bool IsClosed => _closed.IsCancellationRequested;
     private readonly TextBox _from = new();
     private readonly TextBox _to = new();
     private readonly Button _query = new();

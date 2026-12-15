@@ -16,7 +16,7 @@ public sealed class EventAlertCenterApp : IExternalRemoteApplication, IExternalA
     private LogsTimelineView? _timeline;
     private TabControl? _tabs;
     public ApplicationManifest Manifest { get; } = new(new AppId("relaxkonos.event-alerts"),
-        "Event & Alert Center", "1.0.3", "⚠", "View operational alerts on the connected server",
+        "Event & Alert Center", "1.0.4", "⚠", "View operational alerts on the connected server",
         [AppPermissions.ServerEventAlertsRead, AppPermissions.ServerLogsTimelineRead], InstancePolicy: ApplicationInstancePolicy.SingleWindow);
 
     public Task ActivateAsync(IExternalAppContext context, CancellationToken cancellationToken = default) =>
@@ -31,7 +31,8 @@ public sealed class EventAlertCenterApp : IExternalRemoteApplication, IExternalA
     private Task OpenAsync(IExternalAppContext context, LogsTimelineTarget? target, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        if (_tabs is not null && _timeline is not null)
+        // A deep link can arrive before the dispatcher clears the closed window's controls.
+        if (_tabs is not null && _timeline is { IsClosed: false })
         {
             if (target is null) return Task.CompletedTask;
             _tabs.SelectedIndex = 1;
