@@ -126,7 +126,8 @@ public abstract class LauncherDesktopShellBase : IDesktopShell
             FitDetails(Root.Bounds.Height);
             details.Offset = default;
         };
-        if (!vm.IsWorkspaceDesktop) EnableHintDismissal(button, flyout, panel);
+        if (vm.IsWorkspaceDesktop) AttachFlyoutBack(button, flyout, panel);
+        else EnableHintDismissal(button, flyout, panel);
         button.Bind(AutomationProperties.HelpTextProperty, new Binding(nameof(vm.HostZoneText)) { Source = vm });
         button.Bind(AutomationProperties.NameProperty, new MultiBinding
         {
@@ -136,9 +137,17 @@ public abstract class LauncherDesktopShellBase : IDesktopShell
         return button;
     }
 
+    private static void AttachFlyoutBack(Button anchor, Flyout flyout, Control content) =>
+        LauncherInteraction.AttachBackNavigation(content, () => flyout.IsOpen, () =>
+        {
+            flyout.Hide();
+            anchor.Focus(NavigationMethod.Directional);
+        });
+
     // A read-only flyout needs its own focus target so Escape cannot reach the launcher underneath.
     protected static void EnableHintDismissal(Button anchor, Flyout flyout, Control content)
     {
+        AttachFlyoutBack(anchor, flyout, content);
         content.Focusable = true;
         flyout.Opened += (_, _) => content.Focus(NavigationMethod.Directional);
         content.AddHandler(InputElement.KeyDownEvent, (_, e) =>

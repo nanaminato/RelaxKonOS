@@ -196,6 +196,15 @@ internal static class ApplicationReadinessShellChecks
                 Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
                 Check(!clock.Flyout.IsOpen && clock.IsFocused,
                     shell.GetType().Name + " Escape dismisses the read-only SSH clock and restores focus.");
+                host.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+                host.KeyRelease(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+                Dispatcher.UIThread.RunJobs();
+                Check(readOnlyPanel.IsFocused, "The read-only clock can be reopened.");
+                host.KeyPress(Key.BrowserBack, RawInputModifiers.None, PhysicalKey.BrowserBack, null);
+                host.KeyRelease(Key.BrowserBack, RawInputModifiers.None, PhysicalKey.BrowserBack, null);
+                Dispatcher.UIThread.RunJobs();
+                Check(!clock.Flyout.IsOpen && clock.IsFocused,
+                    shell.GetType().Name + " Browser Back returns from the SSH clock.");
                 host.Height = 600;
                 Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
                 Check(buttons.All(b => b.Command != vm.OpenTaskManagerCommand),
@@ -625,8 +634,29 @@ internal static class ApplicationReadinessShellChecks
                     LauncherShortcut(Key.Escape, PhysicalKey.Escape, RawInputModifiers.None);
                     Check(!flyout.IsOpen && button.IsFocused && clockRequests == beforeClock,
                         $"{kind} Escape returns to the clock without opening settings.");
+                    foreach (var (key, physical, modifiers) in new[]
+                    {
+                        (Key.BrowserBack, PhysicalKey.BrowserBack, RawInputModifiers.None),
+                        (Key.Left, PhysicalKey.ArrowLeft, RawInputModifiers.Alt)
+                    })
+                    {
+                        LauncherShortcut(Key.Enter, PhysicalKey.Enter, RawInputModifiers.None);
+                        Check(flyout.IsOpen && action.IsFocused, $"{kind} clock accepts Back on the settings action.");
+                        LauncherShortcut(key, physical, modifiers);
+                        Check(!flyout.IsOpen && button.IsFocused && clockRequests == beforeClock,
+                            $"{kind} {key} returns to the clock without opening settings.");
+                    }
                     LauncherShortcut(Key.Enter, PhysicalKey.Enter, RawInputModifiers.None);
                     Check(flyout.IsOpen && action.IsFocused, $"{kind} reopens with the time action focused.");
+                    var popupHost = TopLevel.GetTopLevel(action)!;
+                    popupHost.UpdateLayout();
+                    var actionCenter = action.TranslatePoint(new Point(action.Bounds.Width / 2, action.Bounds.Height / 2), popupHost)!.Value;
+                    popupHost.MouseDown(actionCenter, MouseButton.XButton1);
+                    popupHost.MouseUp(actionCenter, MouseButton.XButton1);
+                    Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+                    Check(!flyout.IsOpen && button.IsFocused && clockRequests == beforeClock,
+                        $"{kind} mouse Back over the time action dismisses only the clock.");
+                    LauncherShortcut(Key.Enter, PhysicalKey.Enter, RawInputModifiers.None);
                     LauncherShortcut(Key.Enter, PhysicalKey.Enter, RawInputModifiers.None);
                     Check(!flyout.IsOpen && clockRequests == beforeClock + 1,
                         $"{kind} closes the clock and opens Time & language once.");

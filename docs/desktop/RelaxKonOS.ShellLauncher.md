@@ -32,6 +32,8 @@ Ubuntu 风格应用面板按可用宽度调整左右边距，按可用高度调�
 
 macOS 风格启动台使用壁纸文字配套的阴影画刷覆盖背景，避免浅色壁纸影响应用名称和组件状态的可读性。搜索框和列表切换按钮保留独立表面。启动台可用高度不足 320 DIP 时暂时隐藏 Dock，为图标、名称和组件状态留出空间。关闭启动台或增大可用高度后恢复 Dock。
 
+在 Windows、macOS 和 Ubuntu 风格桌面的时钟面板中，按 Esc、Alt+左箭头、浏览器返回键或鼠标后退侧键可关闭面板并将焦点恢复到时钟。SSH 桌面的只读时钟也支持这些操作。Windows 11 示例的时钟入口打开快速设置，返回后焦点回到托盘入口。
+
 外置桌面从 `ShellDesktopState.Clock` 和 `DateText` 读取宿主按服务器时区、语言和用户格式生成的显示文本。展开的时钟面板使用 `ShellDesktopState.FullDateText`，按界面语言显示服务器所在时区的完整日期，任务栏优先使用用户配置的日期格式。`ShellDesktopState.HostZoneText` 提供当前 UTC 偏移和时区标识。服务器时间不可用时沿用宿主的占位提示，时区文本为空时隐藏对应行并清空无障碍提示。Windows 11 示例按窗口宽度为时钟预留空间。自定义日期过宽时显示宿主按服务器时区生成的 `ShellDesktopState.CompactDateText`（月/日），悬停仍可查看原格式。
 
 宿主通过 `ShellDesktopState.ConnectionUser` 提供当前 SSH 或服务端连接的用户名。Windows 11 示例在开始菜单页脚显示该名称，名称过长时可悬停查看全文。未提供名称时隐藏账户标识。
