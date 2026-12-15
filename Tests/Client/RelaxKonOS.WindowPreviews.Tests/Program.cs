@@ -1329,14 +1329,37 @@ static void CheckOverviewKeyboard(string recipe, bool scaled = false)
             Check(!queryMenu.IsOpen && switcher.IsFocused && windows.Windows.Count == countBeforeClear &&
                 windows.ActiveWindow == activeBeforeSearch, "Query commands restore overview focus without acting on a window.");
         }
-        window.KeyPress(Key.F10, RawInputModifiers.Shift, PhysicalKey.F10, null);
-        window.KeyRelease(Key.F10, RawInputModifiers.Shift, PhysicalKey.F10, null);
-        Dispatcher.UIThread.RunJobs();
+        void RouteHostKey(object? sender, KeyEventArgs e)
+        {
+            if (!e.Handled && !switcher.IsQueryMenuOpen)
+                e.Handled = systemUi.HandleKey(e.Key, e.KeyModifiers);
+        }
+        panel.AddHandler(InputElement.KeyDownEvent, RouteHostKey, Avalonia.Interactivity.RoutingStrategies.Tunnel);
+        void MenuKey(Key key, PhysicalKey physical, RawInputModifiers modifiers = RawInputModifiers.None)
+        {
+            window.KeyPress(key, modifiers, physical, null);
+            window.KeyRelease(key, modifiers, physical, null);
+            Dispatcher.UIThread.RunJobs();
+        }
+        var originalSelection = systemUi.SelectedIndex;
+        MenuKey(Key.F10, PhysicalKey.F10, RawInputModifiers.Shift);
         Check(queryMenu.IsOpen && systemUi.IsQuerySelected,
             $"Shift+F10 opens the query menu with the whole query selected (open={queryMenu.IsOpen}, selected={systemUi.IsQuerySelected}).");
-        queryMenu.Close();
-        Dispatcher.UIThread.RunJobs();
-        Check(switcher.IsFocused && systemUi.SearchText == "月报", "Dismissing the menu leaves the original query ready to edit.");
+        var queryItems = queryMenu.Items.OfType<MenuItem>().ToArray();
+        Check(queryItems[0].IsFocused, "Keyboard opening focuses the first clipboard action.");
+        MenuKey(Key.Down, PhysicalKey.ArrowDown);
+        Check(queryItems[1].IsFocused && systemUi.SelectedIndex == originalSelection,
+            "Down moves through the clipboard menu without moving the overview selection.");
+        MenuKey(Key.Escape, PhysicalKey.Escape);
+        Check(!queryMenu.IsOpen && switcher.IsFocused && systemUi.IsOverviewVisible && systemUi.SearchText == "月报",
+            "Escape dismisses only the menu and returns to the query.");
+        MenuKey(Key.F10, PhysicalKey.F10, RawInputModifiers.Shift);
+        MenuKey(Key.Down, PhysicalKey.ArrowDown);
+        MenuKey(Key.Enter, PhysicalKey.Enter);
+        panel.RemoveHandler(InputElement.KeyDownEvent, RouteHostKey);
+        Check(!queryMenu.IsOpen && switcher.IsFocused && systemUi.IsOverviewVisible &&
+            window.Clipboard!.TryGetTextAsync().GetAwaiter().GetResult() == "月报" && windows.ActiveWindow == activeBeforeSearch,
+            "Enter copies the query without activating the selected window.");
         QueryAction(1);
         Check(window.Clipboard!.TryGetTextAsync().GetAwaiter().GetResult() == "月报", "Query menu copies selected text.");
         window.Clipboard.SetTextAsync("Project42").GetAwaiter().GetResult();

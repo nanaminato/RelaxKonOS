@@ -581,6 +581,12 @@ public partial class MainWindow : Window
             e.Handled = true;
             return;
         }
+        // Popup key events can tunnel through the host before the menu handles them.
+        if (WindowOverview.IsQueryMenuOpen)
+        {
+            if (e.Key is Key.Enter or Key.Space or Key.Escape) _overviewActivationKey = e.Key;
+            return;
+        }
         // Closing the final card can expose an editor before Delete is released.
         if (e.Key == Key.Delete && _systemUi?.IsOverviewVisible == true)
             _overviewDeleteHeld = true;

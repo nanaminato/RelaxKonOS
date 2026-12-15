@@ -168,6 +168,8 @@ public partial class WindowOverviewView : UserControl
         }, DispatcherPriority.Loaded);
     }
 
+    internal bool IsQueryMenuOpen => QueryViewport.ContextMenu?.IsOpen == true;
+
     private int _clipboardVersion;
 
     private void QueryMenu_Opening(object? sender, System.ComponentModel.CancelEventArgs e)
@@ -209,7 +211,11 @@ public partial class WindowOverviewView : UserControl
         {
             e.Handled = true;
             coordinator.SelectQuery();
-            QueryViewport.ContextMenu?.Open(QueryViewport);
+            if (QueryViewport.ContextMenu is { } menu)
+            {
+                menu.Open(QueryViewport);
+                menu.Items.OfType<MenuItem>().FirstOrDefault()?.Focus(NavigationMethod.Tab);
+            }
             return;
         }
         if (coordinator.IsQuerySelected)
