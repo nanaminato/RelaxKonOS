@@ -40,7 +40,6 @@ import app.relaxkonos.mobile.ui.common.FileSearchField
 import app.relaxkonos.mobile.ui.common.FileSearchFocus
 import app.relaxkonos.mobile.ui.common.NoFileMatches
 import app.relaxkonos.mobile.ui.common.searchShortcuts
-import androidx.compose.ui.input.key.*
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -206,14 +205,8 @@ internal fun Modifier.sshFileSearchShortcuts(
         back = if (state.historyIndex > 0) model::backDirectory else null,
         forward = if (state.historyIndex < state.history.lastIndex) model::forwardDirectory else null,
         open = openAddress,
-    ).onPreviewKeyEvent { event ->
-        if (event.type == KeyEventType.KeyDown && event.key == Key.Escape &&
-            !event.isCtrlPressed && !event.isMetaPressed && !event.isAltPressed && !event.isShiftPressed &&
-            (state.selecting || query == "")
-        ) {
-            if (event.nativeKeyEvent.repeatCount == 0) model.backFromFiles()
-            true
-        } else false
+    ).let { keys ->
+        if (state.selecting || query == "") keys.dismissDirectoryOnEscape(model::backFromFiles) else keys
     }
     return if (query == null) keys.searchShortcuts("", focus = { model.search("") }, clear = {})
     else search.shortcuts(keys, query, model::search)

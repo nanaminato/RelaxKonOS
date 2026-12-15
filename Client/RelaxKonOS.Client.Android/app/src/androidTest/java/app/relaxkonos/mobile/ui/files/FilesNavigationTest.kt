@@ -98,6 +98,7 @@ import app.relaxkonos.mobile.data.UploadStage
 import app.relaxkonos.mobile.data.UploadState
 import androidx.test.espresso.Espresso
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -585,12 +586,15 @@ class FilesNavigationTest {
     @OptIn(ExperimentalTestApi::class)
     @Test fun directoryShortcutsReplaceAndClearSearchFromAFileRow() {
         val query = mutableStateOf("old")
+        val selecting = mutableStateOf(false)
+        val busy = mutableStateOf(false)
         val search = FileSearchFocus()
         lateinit var mode: InputModeManager
         rule.setContent {
             mode = LocalInputModeManager.current
             RelaxKonOSTheme(ColorMode.Light, false) {
-                Column(search.shortcuts(Modifier, query.value) { query.value = it }) {
+                val keys = Modifier.fileSelectionEscape(selecting.value, busy.value) { selecting.value = false }
+                Column(search.shortcuts(keys, query.value) { query.value = it }) {
                     FileSearchField(query.value, { query.value = it }, "Files", search = search)
                     Text("file.txt", Modifier.clickable { error("File opened") })
                 }
@@ -602,8 +606,25 @@ class FilesNavigationTest {
         row.performSemanticsAction(SemanticsActions.RequestFocus)
         row.assertIsFocused().performKeyInput { withKeyDown(Key.CtrlLeft) { pressKey(Key.F) } }
         field.assertIsFocused().performTextInput("new")
-        rule.runOnIdle { assertEquals("new", query.value) }
+        rule.runOnIdle {
+            assertEquals("new", query.value)
+            selecting.value = true
+            busy.value = true
+        }
         row.performSemanticsAction(SemanticsActions.RequestFocus)
+        row.assertIsFocused().performKeyInput { pressKey(Key.Escape) }
+        rule.runOnIdle {
+            assertTrue(selecting.value)
+            assertEquals("new", query.value)
+            busy.value = false
+        }
+        row.assertIsFocused().performKeyInput { withKeyDown(Key.ShiftLeft) { pressKey(Key.Escape) } }
+        rule.runOnIdle { assertTrue(selecting.value) }
+        row.assertIsFocused().performKeyInput { pressKey(Key.Escape) }
+        rule.runOnIdle {
+            assertFalse(selecting.value)
+            assertEquals("new", query.value)
+        }
         row.assertIsFocused().performKeyInput { pressKey(Key.Escape) }
         field.assertIsFocused()
         rule.runOnIdle { assertEquals("", query.value) }

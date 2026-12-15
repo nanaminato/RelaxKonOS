@@ -143,7 +143,7 @@ internal fun Modifier.dismissDirectoryOnEscape(dismiss: () -> Unit): Modifier =
         if (event.type == KeyEventType.KeyDown && event.key == Key.Escape &&
             !event.isCtrlPressed && !event.isMetaPressed && !event.isAltPressed && !event.isShiftPressed
         ) {
-            dismiss()
+            if (event.nativeKeyEvent.repeatCount == 0) dismiss()
             true
         } else false
     }

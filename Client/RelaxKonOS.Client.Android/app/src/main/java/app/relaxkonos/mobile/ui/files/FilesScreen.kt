@@ -2,6 +2,7 @@ package app.relaxkonos.mobile.ui.files
 
 import app.relaxkonos.mobile.data.bytePercent
 import app.relaxkonos.mobile.ui.common.directoryShortcut
+import app.relaxkonos.mobile.ui.common.dismissDirectoryOnEscape
 import androidx.compose.runtime.key
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.getValue
@@ -108,6 +109,9 @@ internal fun RevealFileNameResult(
     }
 }
 
+internal fun Modifier.fileSelectionEscape(selecting: Boolean, busy: Boolean, exit: () -> Unit): Modifier =
+    if (busy || selecting) dismissDirectoryOnEscape { if (!busy) exit() } else this
+
 @Composable
 internal fun FilesDirectoryBackHandler(
     canGoUp: Boolean,
@@ -202,7 +206,10 @@ fun FilesScreen(
     ) { child -> visible.indexOfFirst { it.isDirectory && it.path == child } }
     val search = remember(viewModel) { FileSearchFocus() }
     FileBrowserLayout(viewModel.path, browsing = true,
-        modifier = search.shortcuts(modifier, viewModel.query) { viewModel.query = it }
+        modifier = search.shortcuts(
+            modifier.fileSelectionEscape(viewModel.selectionMode, !canNavigate, viewModel::toggleSelection),
+            viewModel.query,
+        ) { viewModel.query = it }
             .directoryShortcut(
                 enabled = canNavigate && !locationOpen,
                 up = if (viewModel.canGoUp) viewModel::goUp else null,
