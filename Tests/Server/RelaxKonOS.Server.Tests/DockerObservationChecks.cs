@@ -11,6 +11,7 @@ internal static class DockerObservationChecks
         var scope = new ObservationScope("host", Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(),
             "docker", ObservationPolicy.Docker, null);
         var grant = new DockerReadGrant(scope, Guid.NewGuid(), "private-endpoint", "engine-a");
+        await DockerInventoryWireChecks.RunAsync(grant);
         var reader = new Inventory();
         var observer = new DockerEngineObservation(reader, TimeProvider.System);
         Task<Observation<ObservedResource<DockerResourceItem>>> Read(DockerReadGrant? target = null) =>

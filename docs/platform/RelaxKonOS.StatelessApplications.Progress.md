@@ -1,5 +1,11 @@
 # 内置应用无状态化实施记录
 
+## P3-01 · Docker 本机 Engine API 只读采集
+
+[采集器](../../RelaxKonOS.Server/Docker/LocalDockerInventoryReader.cs) 只接受默认 Linux Unix 套接字或 Windows 本机命名管道。按 [Engine API v1.47](https://docs.docker.com/reference/api/engine/version/v1.47/) 使用固定 GET 请求，不读取 CLI 上下文，不启用代理、重定向或断线重连。单响应上限 16 MiB，超时 15 秒。卷挂载按卷名关联。原始命令、其余标签及路径不进入观察结果。未启用生产注册。
+
+Windows x64 Debug，--docker-observation-only、--docker-resources-only 和 --observations-only 通过。回环 HTTP 覆盖固定连接、完整及重复身份、卷警告、重定向和中途断线。未连接真实守护进程，未验证本机管道、Linux 套接字与不同 Engine 版本。
+
 ## P3-01 · Docker Engine 资源观察隔离原型
 
 新增 DockerRead 观察策略和独立四类资源读取边界。读取前后核对 Engine 身份，按主机、登录、连接代次和原生身份生成进程内引用。完整容器、镜像和网络 ID 与卷驱动、范围、创建时间分别校验。停止容器仍保护卷。输出不携带宿主挂载路径或 Compose 文件线索原文。未核实来源和归属时不授权部署或删除。
