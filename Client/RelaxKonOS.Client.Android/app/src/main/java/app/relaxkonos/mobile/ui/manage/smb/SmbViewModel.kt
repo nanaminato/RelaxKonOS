@@ -70,6 +70,16 @@ internal class SmbViewModel(private val session: AuthSession, private val smb: S
         if (next !== state.owner) { withdrawConfirmation(); withdrawInstallationCancellation(); job?.cancel(); generation++; intent = null; state = SmbState(owner = next as? SessionState.Active) }
     } } }
     fun stop() { setInteractionActive(false); withdrawInstallationCancellation(); job?.cancel(); generation++; state = state.copy(busy = false, facts = null, installationVerified = false) }
+    suspend fun permissions(owner: SessionState.Active, facts: SmbFacts, share: SmbShare): SmbPermissionDetails? {
+        val request = generation
+        val interaction = interactionVersion
+        fun current() = interactionActive && interactionVersion == interaction && generation == request && !state.busy &&
+            state.owner === owner && state.facts === facts && facts.shares?.any { it === share } == true
+        if (!current()) return null
+        val result = smb.permissions(owner, share.shareRef)
+        return (result as? ApiResult.Success)?.value?.takeIf { current() }
+    }
+
     fun refresh() = work { owner ->
         load(owner)
         if (owner.privilegedOperations) {

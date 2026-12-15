@@ -74,6 +74,7 @@ class SmbCancellationFlowTest {
                 if (notInstalled) facts.status.copy(state = SmbRuntimeState.NotInstalled, serviceActive = false, port445Listening = false) else facts.status)
             override suspend fun smbConnection(serverUrl: String, accessToken: String) = ApiResult.Success(facts.connection)
             override suspend fun smbShares(serverUrl: String, accessToken: String): ApiResult<SmbShareObservation> = ApiResult.Success(SmbShareObservation("complete", currentShares))
+            override suspend fun smbPermissions(serverUrl: String, accessToken: String, shareRef: String): ApiResult<SmbPermissionDetails> = ApiResult.Transport(null)
             override suspend fun smbUsers(serverUrl: String, accessToken: String): ApiResult<List<SmbUser>> =
                 if (delayUsers) kotlin.coroutines.suspendCoroutine { pendingUsers = it }
                 else ApiResult.Success(if (includeUser) listOf(SmbUser("review-user", true, true)) else emptyList())

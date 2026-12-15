@@ -2,6 +2,7 @@ package app.relaxkonos.mobile.ui.manage.smb
 
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.activity.compose.BackHandler
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -243,6 +244,9 @@ WorkspaceSection(section == "overview") {
                                             draft == null && model.state.facts === facts
                                     }
                                 }
+                                if (!state.busy && chosen.shareRef.isNotEmpty()) key(chosen.shareRef, interactionVersion) {
+                                    SmbPermissionPanel { if (currentInteraction()) model.permissions(requireNotNull(owner), facts, chosen) else null }
+                                }
                                 if (!chosen.permissionsReadable) Text(stringResource(R.string.smb_acl_unknown))
                                 if (chosen.permissionsReadable) chosen.permissions.forEach { Text(it.principal + " · " + smbAccessLabel(it.access)) }
                                 if (!chosen.managed || chosen.drifted) Text(stringResource(if (chosen.drifted) R.string.smb_drifted else R.string.smb_external), color = MaterialTheme.colorScheme.error)
@@ -308,6 +312,61 @@ WorkspaceSection(section == "overview") {
         if (state.pendingInstallation) SmbCheck(identified, true, R.string.smb_identify_original) { identified = it }
     } }, confirmButton = { Button(enabled = !state.busy && (!state.pendingInstallation || identified) && runCatching { InstallationRoutes.operation(operationId.trim()) }.isSuccess,
         onClick = { recover = false; model.recoverInstall(operationId, identified) }) { ActionLabel(R.string.common_refresh) } }, dismissButton = { TextButton(onClick = { recover = false }) { Text(stringResource(R.string.common_cancel)) } })
+}
+
+@Composable private fun SmbPermissionPanel(read: suspend () -> SmbPermissionDetails?) {
+    val scope = rememberCoroutineScope()
+    var busy by remember { mutableStateOf(false) }
+    var failed by remember { mutableStateOf(false) }
+    var details by remember { mutableStateOf<SmbPermissionDetails?>(null) }
+    OutlinedButton(enabled = !busy, onClick = {
+        if (!busy) {
+            busy = true
+            failed = false
+            details = null
+            scope.launch {
+                try {
+                    details = read()
+                    failed = details == null
+                } finally { busy = false }
+            }
+        }
+    }) { Text(stringResource(R.string.smb_inspect)) }
+    if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+    if (failed) Text(stringResource(R.string.smb_inspect_failed))
+    details?.let { info ->
+        SmbPanel {
+            if (info.outcome != "complete") Text(stringResource(R.string.smb_evidence_partial))
+            SmbAclLine(R.string.smb_permissions, info.shareAcl)
+            val unix = info.unixDirectory
+            if (unix == null) SmbAclLine(R.string.smb_directory, info.directoryAcl)
+            else {
+                Text(stringResource(R.string.smb_directory) + " · " + unix.mode.toString(8).padStart(4, '0'))
+                Text(stringResource(R.string.smb_posix, smbFlag(unix.hasAccessAcl), smbFlag(unix.hasDefaultAcl)))
+            }
+            info.configuration?.let {
+                Text(stringResource(R.string.smb_disk, smbFlag(it.readOnly), smbFlag(it.available), smbFlag(it.guestAllowed)))
+            }
+            Text(stringResource(R.string.smb_effective_note), style = MaterialTheme.typography.bodySmall)
+        }
+    }
+}
+
+@Composable private fun smbFlag(value: Boolean?) = stringResource(when (value) {
+    true -> R.string.smb_yes
+    false -> R.string.smb_no
+    null -> R.string.smb_unknown_flag
+})
+
+@Composable private fun SmbAclLine(label: Int, acl: SmbAcl?) {
+    val kind = stringResource(when (acl?.kind) {
+        "present" -> R.string.smb_acl_present
+        "empty" -> R.string.smb_acl_empty
+        "absent" -> R.string.smb_acl_absent
+        else -> R.string.smb_unknown_flag
+    })
+    Text(stringResource(label) + " · " + kind)
+    if (acl != null) Text(stringResource(R.string.smb_aces, smbFlag(acl.hasDeny), smbFlag(acl.hasInherited)))
 }
 
 @Composable internal fun SmbPanel(content: @Composable ColumnScope.() -> Unit) {

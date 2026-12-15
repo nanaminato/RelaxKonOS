@@ -20,6 +20,11 @@ data class SmbShare(val id: String, val name: String, val path: String, val desc
     val diskFlags: SmbDiskFlags? = null)
 data class SmbDiskFlags(val readOnly: Boolean?, val available: Boolean?, val guestAllowed: Boolean?)
 data class SmbShareObservation(val outcome: String, val items: List<SmbShare>)
+data class SmbAcl(val kind: String, val hasDeny: Boolean, val hasInherited: Boolean)
+data class SmbUnixDirectory(val mode: Int, val hasAccessAcl: Boolean, val hasDefaultAcl: Boolean)
+data class SmbPermissionDetails(val shareRef: String, val outcome: String, val shareAcl: SmbAcl?,
+    val directoryAcl: SmbAcl?, val unixDirectory: SmbUnixDirectory?, val configuration: SmbDiskFlags?,
+    val permissionRevision: String?)
 data class SmbUser(val username: String, val enabled: Boolean, val eligible: Boolean)
 data class SmbConnection(val host: String, val port: Int, val windowsUncPrefix: String, val smbUriPrefix: String)
 data class SmbReceipt(val operationId: String, val succeeded: Boolean, val problemCode: String?)
@@ -47,6 +52,10 @@ object SmbRoutes {
         return URLEncoder.encode(value, "UTF-8").replace("+", "%20")
     }
     fun share(id: String) = "$ROOT/shares/${segment(id)}"
+    fun permissions(ref: String): String {
+        require(ref.matches(Regex("sh_[A-Za-z0-9_-]{118}")))
+        return share(ref) + "/permissions"
+    }
     fun user(username: String) = "$ROOT/users/${segment(username)}"
     fun route(change: SmbChange) = when (change.kind) {
         SmbChangeKind.Start -> "$ROOT/start"; SmbChangeKind.Stop -> "$ROOT/stop"; SmbChangeKind.Restart -> "$ROOT/restart"
@@ -67,8 +76,40 @@ internal object SmbWire {
         SmbCapabilities(it.getBoolean("supported"), it.getBoolean("installSupported"), it.getBoolean("sambaCredentialsSupported"),
             it.getBoolean("managedSharesSupported"), it.getBoolean("windowsShareSecuritySupported"), nullable(it, "problemCode"))
     }
-    fun shares(payload: String): SmbShareObservation {
+    fun permissions(payload: String, expectedRef: String): SmbPermissionDetails {
         val root = JSONObject(payload)
+        SmbRoutes.permissions(expectedRef)
+        require(root.getString("shareRef") == expectedRef)
+        val outcome = observationOutcome(root)
+        val revision = nullable(root, "permissionRevision")
+        require(revision == null || outcome == "complete" && revision.matches(Regex("[0-9A-F]{64}")))
+        val decision = root.getJSONObject("changePermissions")
+        require(decision.getString("action") == "permissions.change")
+        require(decision.getString("availability") == if (revision == null) "unknown" else "denied")
+        require(!nullable(decision, "reasonCode").isNullOrBlank())
+        fun field(key: String) = root.get(key).let { if (it === JSONObject.NULL) null else it as JSONObject }
+        fun acl(key: String) = field(key)?.let {
+            val kind = it.getString("kind")
+            require(kind in setOf("absent", "empty", "present"))
+            SmbAcl(kind, it.get("hasDeny") as Boolean, it.get("hasInherited") as Boolean)
+        }
+        val share = acl("shareAcl")
+        val directory = acl("directoryAcl")
+        val unix = field("unixDirectory")?.let {
+            val mode = it.get("mode") as Int
+            require(mode in 0..4095)
+            SmbUnixDirectory(mode, it.get("hasAccessAcl") as Boolean, it.get("hasDefaultAcl") as Boolean)
+        }
+        require(directory == null || unix == null)
+        require(outcome != "complete" || share != null && (directory != null || unix != null))
+        val configuration = field("configuration")?.let {
+            fun flag(key: String) = if (it.isNull(key)) null else it.get(key) as Boolean
+            SmbDiskFlags(flag("readOnly"), flag("available"), flag("guestAllowed"))
+        }
+        return SmbPermissionDetails(expectedRef, outcome, share, directory, unix, configuration, revision)
+    }
+
+    private fun observationOutcome(root: JSONObject): String {
         val summary = root.getJSONObject("summary")
         val outcome = summary.getString("outcome")
         require(summary.getString("observedAtUtc").isNotBlank())
@@ -95,6 +136,14 @@ internal object SmbWire {
             complete = complete && status == "succeeded" && issues.length() == 0
         }
         require(outcome == when { complete -> "complete"; succeeded -> "partial"; failed -> "unavailable"; else -> "unsupported" })
+        return outcome
+    }
+
+    fun shares(payload: String): SmbShareObservation {
+        val root = JSONObject(payload)
+        val outcome = observationOutcome(root)
+        val complete = outcome == "complete"
+        val succeeded = complete || outcome == "partial"
         val rows = root.getJSONArray("items")
         require(rows.length() <= 10000 && (succeeded || rows.length() == 0))
         val items = (0 until rows.length()).map { parseShare(rows.getJSONObject(it), complete) }

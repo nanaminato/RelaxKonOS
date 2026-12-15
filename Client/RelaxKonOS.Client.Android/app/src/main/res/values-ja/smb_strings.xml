@@ -101,4 +101,17 @@
     <string name="smb_refresh_failed">ホストは SMB の変更を受け付けましたが、現在の情報を確認できません。送信済みの下書きを閉じました。次の変更前に現在の情報を読み取り、明示的に採用してください。</string>
     <string name="smb_recovery_storage_failed">ホストの結果を受信しましたが、ローカルの復元記録を保存または削除できませんでした。受領 ID を保持し、次の変更前に現在の情報を明示的に確認してください。</string>
     <string name="smb_installation_refresh_failed">インストールタスクの結果は確認済みですが、現在の SMB 情報を読み取れません。記録でタスクの結果を確認できます。SMB の管理前に現在の情報を更新してください。</string>
+    <string name="smb_inspect">権限の詳細を確認</string>
+    <string name="smb_inspect_failed">権限を取得できません。共有一覧を更新して再試行してください。</string>
+    <string name="smb_evidence_partial">一部の権限情報を取得できません。</string>
+    <string name="smb_directory">ディレクトリ権限</string>
+    <string name="smb_posix">アクセス ACL %1$s · デフォルト ACL %2$s</string>
+    <string name="smb_disk">Samba 設定 · 読み取り専用 %1$s · 利用可能 %2$s · ゲスト %3$s</string>
+    <string name="smb_effective_note">この情報だけでは実効アクセス権を判定できません。</string>
+    <string name="smb_yes">はい</string>
+    <string name="smb_no">いいえ</string>
+    <string name="smb_acl_present">ACL エントリあり</string>
+    <string name="smb_acl_empty">空の ACL</string>
+    <string name="smb_acl_absent">ACL なし</string>
+    <string name="smb_aces">拒否エントリ %1$s · 継承エントリ %2$s</string>
 </resources>

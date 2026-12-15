@@ -101,4 +101,17 @@
     <string name="smb_refresh_failed">宿主已接受 SMB 变更，但无法核实当前事实。已关闭提交的草稿。再次变更前，请读取并明确采用当前事实。</string>
     <string name="smb_recovery_storage_failed">已收到宿主结果，但本地恢复记录保存或清理失败。请保留回执 ID，再次变更前明确核实当前事实。</string>
     <string name="smb_installation_refresh_failed">安装任务结果已核实，但无法读取当前 SMB 事实。操作记录仍保留任务结果；管理 SMB 前请刷新当前事实。</string>
+    <string name="smb_inspect">查看权限详情</string>
+    <string name="smb_inspect_failed">无法读取权限，请刷新共享列表后重试。</string>
+    <string name="smb_evidence_partial">部分权限信息不可用。</string>
+    <string name="smb_directory">目录权限</string>
+    <string name="smb_posix">访问 ACL %1$s · 默认 ACL %2$s</string>
+    <string name="smb_disk">Samba 配置 · 只读 %1$s · 可用 %2$s · 访客 %3$s</string>
+    <string name="smb_effective_note">仅凭这些信息无法确定实际访问权限。</string>
+    <string name="smb_yes">是</string>
+    <string name="smb_no">否</string>
+    <string name="smb_acl_present">ACL 包含条目</string>
+    <string name="smb_acl_empty">空 ACL</string>
+    <string name="smb_acl_absent">未设置 ACL</string>
+    <string name="smb_aces">拒绝条目 %1$s · 继承条目 %2$s</string>
 </resources>

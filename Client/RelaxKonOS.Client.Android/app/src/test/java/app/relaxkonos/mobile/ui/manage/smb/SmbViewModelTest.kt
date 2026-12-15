@@ -64,6 +64,29 @@ class SmbViewModelTest {
         session.login(ServerConnectionIdentityRules.direct("https://review.invalid"), "review-user", "test".toCharArray()) {}
     }
 
+    @Test fun `permissions cannot cross a refresh and never mutate an external share`() = runTest {
+        val ref = "sh_" + "x".repeat(118)
+        val share = SmbShare("id", "team", "/srv/team", null, false, true, false, emptyList(), false, false, ref)
+        gateway.onSmbShares = { ApiResult.Success(SmbShareObservation("partial", listOf(share))) }
+        login(); runCurrent(); model.refresh(); advanceUntilIdle()
+        val owner = requireNotNull(model.state.owner)
+        val first = requireNotNull(model.state.facts)
+        val info = SmbPermissionDetails(ref, "partial", null, null, null, null, null)
+        gateway.onSmbPermissions = { assertEquals(ref, it); ApiResult.Success(info) }
+        assertEquals(info, model.permissions(owner, first, share))
+        assertNull(model.permissions(owner, first, share.copy()))
+        gateway.onSmbPermissions = { ApiResult.Success(info.copy(shareRef = "wrong")) }
+        assertNull(model.permissions(owner, first, share))
+        val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
+        gateway.onSmbPermissions = { gate.await(); ApiResult.Success(info) }
+        val read = launch { assertNull(model.permissions(owner, first, share)) }
+        runCurrent()
+        model.refresh(); advanceUntilIdle()
+        gate.complete(Unit); read.join()
+        assertEquals(0, sends)
+        assertTrue(journal.pending(owner).isEmpty())
+    }
+
     @Test fun `cancelled refresh clears previously verified facts and permits explicit recovery`() = runTest {
         login(); runCurrent(); model.refresh(); advanceUntilIdle()
         assertEquals(facts, model.state.facts)

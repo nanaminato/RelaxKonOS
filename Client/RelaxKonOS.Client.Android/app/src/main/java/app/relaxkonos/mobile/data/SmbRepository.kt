@@ -15,6 +15,13 @@ class SmbRepository(private val gateway: RelaxKonGateway, private val session: A
     private val elevations: ElevationRepository, private val journal: SmbMutationJournal) {
     private val mutations = Mutex()
     fun pending(owner: SessionState.Active) = journal.pending(owner.also(::verify))
+    suspend fun permissions(owner: SessionState.Active, shareRef: String): ApiResult<SmbPermissionDetails> {
+        SmbRoutes.permissions(shareRef)
+        val result = call(owner) { url, token -> gateway.smbPermissions(url, token, shareRef) }
+        currentCoroutineContext().ensureActive()
+        return if (result is ApiResult.Success && result.value.shareRef != shareRef) ApiResult.Transport(null) else result
+    }
+
     suspend fun facts(owner: SessionState.Active): ApiResult<SmbFacts> {
         val caps = call(owner, gateway::smbCapabilities); if (caps !is ApiResult.Success) return failure(caps)
         val status = call(owner, gateway::smbStatus); if (status !is ApiResult.Success) return failure(status)

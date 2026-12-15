@@ -148,6 +148,9 @@ class FakeGateway : RelaxKonGateway {
     override suspend fun smbStatus(serverUrl: String, accessToken: String) = onSmbStatus?.invoke() ?: error("Unexpected SMB status")
     override suspend fun smbCapabilities(serverUrl: String, accessToken: String) = onSmbCapabilities?.invoke() ?: error("Unexpected SMB capabilities")
     override suspend fun smbShares(serverUrl: String, accessToken: String) = onSmbShares?.invoke() ?: error("Unexpected SMB shares")
+    var onSmbPermissions: (suspend (String) -> ApiResult<SmbPermissionDetails>)? = null
+    override suspend fun smbPermissions(serverUrl: String, accessToken: String, shareRef: String): ApiResult<SmbPermissionDetails> =
+        onSmbPermissions?.invoke(shareRef) ?: error("Unexpected SMB permissions")
     override suspend fun smbUsers(serverUrl: String, accessToken: String) = onSmbUsers?.invoke() ?: error("Unexpected SMB users")
     override suspend fun smbConnection(serverUrl: String, accessToken: String) = onSmbConnection?.invoke() ?: error("Unexpected SMB connection")
     override suspend fun smbChange(serverUrl: String, accessToken: String, change: SmbChange, password: CharArray?) = onSmbChange?.invoke(change, password) ?: error("Unexpected SMB change")

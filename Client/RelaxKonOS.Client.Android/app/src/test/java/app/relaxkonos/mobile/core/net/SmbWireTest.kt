@@ -10,6 +10,41 @@ class SmbWireTest {
     private fun row(value: String) =
         """{"resource":{"providerId":"windows.netshare","origin":"windows.netshare","resourceKey":"sh_${"a".repeat(118)}","revision":"r1","value":$value,"actions":[{"action":"edit","availability":"requiresConfirmation","reasonCode":"host_elevation"}]},"ownership":"recorded","sharePermissionsReadable":true}"""
     private val share = """{"id":"共有 A/../b","name":"共有 A","path":"/srv/data","description":null,"readOnly":true,"enabled":false,"guestAllowed":false,"permissions":[{"principal":"alice","access":"readWrite"}],"managed":false,"drifted":true}"""
+    @Test fun `permission summary binds the requested share and keeps absent empty and unknown ACLs distinct`() {
+        val ref = "sh_" + "b".repeat(118)
+        assertEquals(SmbRoutes.ROOT + "/shares/$ref/permissions", SmbRoutes.permissions(ref))
+        assertTrue(runCatching { SmbRoutes.permissions("path/../name") }.isFailure)
+        val json = JSONObject(observation("")).apply {
+            remove("items")
+            put("shareRef", ref)
+            put("shareAcl", JSONObject("""{"kind":"empty","hasDeny":false,"hasInherited":false}"""))
+            put("directoryAcl", JSONObject("""{"kind":"absent","hasDeny":false,"hasInherited":false}"""))
+            put("configuration", JSONObject.NULL)
+            put("unixDirectory", JSONObject.NULL)
+            put("permissionRevision", "A".repeat(64))
+            put("changePermissions", JSONObject("""{"action":"permissions.change","availability":"denied","reasonCode":"review_required"}"""))
+        }
+        fun parse() = SmbWire.permissions(json.toString(), ref)
+        assertEquals("empty", parse().shareAcl?.kind)
+        assertEquals("absent", parse().directoryAcl?.kind)
+        assertTrue(runCatching { SmbWire.permissions(json.toString(), "sh_" + "c".repeat(118)) }.isFailure)
+        json.put("directoryAcl", JSONObject.NULL)
+        assertTrue(runCatching { parse() }.isFailure)
+        json.put("shareAcl", JSONObject.NULL)
+        json.put("permissionRevision", JSONObject.NULL)
+        json.getJSONObject("changePermissions").put("availability", "unknown").put("reasonCode", "evidence_incomplete")
+        json.getJSONObject("summary").put("outcome", "partial").getJSONArray("sources").put(
+            JSONObject("""{"sourceId":"share.acl","status":"failed","issues":[{"sourceId":"share.acl","code":"unknown","retryable":true}]}"""))
+        json.put("configuration", JSONObject("""{"readOnly":false,"guestAllowed":null}"""))
+        json.put("unixDirectory", JSONObject("""{"mode":488,"hasAccessAcl":true,"hasDefaultAcl":false}"""))
+        val partial = parse()
+        assertNull(partial.shareAcl)
+        assertEquals(SmbUnixDirectory(488, true, false), partial.unixDirectory)
+        assertEquals(SmbDiskFlags(false, null, null), partial.configuration)
+        json.getJSONObject("unixDirectory").put("mode", 4096)
+        assertTrue(runCatching { parse() }.isFailure)
+    }
+
     @Test fun `current camelCase contracts preserve ownership drift and permissions`() {
         val value = SmbWire.shares(observation(row(share))).items.single()
         assertFalse(value.managed); assertTrue(value.drifted); assertEquals(SmbAccess.ReadWrite, value.permissions.single().access)

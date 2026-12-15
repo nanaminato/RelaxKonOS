@@ -21,6 +21,7 @@ interface RelaxKonHostGateway {
     suspend fun smbStatus(serverUrl: String, accessToken: String): ApiResult<SmbStatus>
     suspend fun smbCapabilities(serverUrl: String, accessToken: String): ApiResult<SmbCapabilities>
     suspend fun smbShares(serverUrl: String, accessToken: String): ApiResult<SmbShareObservation>
+    suspend fun smbPermissions(serverUrl: String, accessToken: String, shareRef: String): ApiResult<SmbPermissionDetails>
     suspend fun smbUsers(serverUrl: String, accessToken: String): ApiResult<List<SmbUser>>
     suspend fun smbConnection(serverUrl: String, accessToken: String): ApiResult<SmbConnection>
     suspend fun smbChange(serverUrl: String, accessToken: String, change: SmbChange, password: CharArray?): ApiResult<SmbReceipt>
@@ -86,6 +87,8 @@ internal object RelaxKonHostApi : RelaxKonHostGateway {
     override suspend fun smbStatus(serverUrl: String, accessToken: String): ApiResult<SmbStatus> = webPublishingRead(serverUrl, accessToken, SmbRoutes.ROOT + "/status", SmbWire::status)
     override suspend fun smbCapabilities(serverUrl: String, accessToken: String): ApiResult<SmbCapabilities> = webPublishingRead(serverUrl, accessToken, SmbRoutes.ROOT + "/capabilities", SmbWire::capabilities)
     override suspend fun smbShares(serverUrl: String, accessToken: String): ApiResult<SmbShareObservation> = webPublishingRead(serverUrl, accessToken, SmbRoutes.ROOT + "/shares", SmbWire::shares)
+    override suspend fun smbPermissions(serverUrl: String, accessToken: String, shareRef: String): ApiResult<SmbPermissionDetails> =
+        webPublishingRead(serverUrl, accessToken, SmbRoutes.permissions(shareRef)) { SmbWire.permissions(it, shareRef) }
     override suspend fun smbUsers(serverUrl: String, accessToken: String): ApiResult<List<SmbUser>> = webPublishingRead(serverUrl, accessToken, SmbRoutes.ROOT + "/users", SmbWire::users)
     override suspend fun smbConnection(serverUrl: String, accessToken: String): ApiResult<SmbConnection> = webPublishingRead(serverUrl, accessToken, SmbRoutes.ROOT + "/connection", SmbWire::connection)
     override suspend fun smbChange(serverUrl: String, accessToken: String, change: SmbChange, password: CharArray?): ApiResult<SmbReceipt> =
