@@ -1,5 +1,11 @@
 # 内置应用无状态化实施记录
 
+## P3-01 · 部署跨进程中断演练
+
+[原生部署协调器](../../RelaxKonOS.Server/Docker/ReviewedComposeDeployment.cs) 在预留前按操作号取得跨进程互斥锁，持有至终态或待核对状态写入。其他进程只能查询正在派发的操作。恢复取得锁后重新读取持久化状态。首次尝试按命名对象存在性判断，在预留后退出测试中未能恢复，改用互斥锁所有权及遗弃检测。
+
+Windows x64 Debug，--docker-reviewed-recovery-only 通过后连续复跑三轮。真实终止测试进程，预留后未派发记为 NotDispatched，进入派发但无证据记为 Unconfirmed，模拟外部效果存在并匹配操作号记为 Verified。移除源后按原请求重放，无重复写入。--docker-observation-only、--docker-process-recovery-only 通过。原生效果由临时文件模拟，未验证真实 Docker 子进程存活、Linux 锁及服务身份权限。
+
 ## P3-01 · 部署预留、回执与中断核对
 
 HostGlobal 迁移 26 新增 docker_compose_operations，仅存原生部署操作证据，不参与资源发现。与按名称管理的 stack-operations.json 分离，不读取旧台账作授权。作用域摘要、唯一操作号和请求摘要防止同号换意图或换号复用评审。未决操作按 Engine 排他，受保护记录保存状态序列和预期服务影响。预留后再次复核，进入派发后不因断连重发。核对不派发写入，同进程仍在派发时不能抢先认定完成。

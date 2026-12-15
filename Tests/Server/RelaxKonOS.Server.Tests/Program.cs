@@ -165,6 +165,16 @@ if (args is ["--docker-recovery-worker", var recoveryRoot, var recoveryPhase])
     await DockerProcessRecoveryChecks.RunWorkerAsync(recoveryRoot, recoveryPhase);
     return;
 }
+if (args is ["--docker-reviewed-worker", var reviewedRoot, var reviewedPhase, var reviewedId])
+{
+    await ComposeCrashChecks.WorkerAsync(reviewedRoot, reviewedPhase, Guid.ParseExact(reviewedId, "N"));
+    return;
+}
+if (args is ["--docker-reviewed-recovery-only"])
+{
+    await ComposeCrashChecks.RunAsync();
+    return;
+}
 if (args is ["--docker-process-recovery-only"])
 {
     await DockerProcessRecoveryChecks.RunAsync();

@@ -23,6 +23,13 @@ internal sealed class ReviewedComposeDeployment(ComposeDeploymentJournal journal
         }
 
         var initial = await sources.RevalidateAsync(grant, intent, canExecute, renderer, ct);
+        using var lease = TryEnter(id);
+        if (lease == null)
+        {
+            var active = await journal.FindAsync(grant, id, intent, ct);
+            await AuthorizeAsync(grant, ct);
+            return active?.Receipt ?? throw new DockerReadException("docker.engine_busy");
+        }
         var (entry, created) = await journal.ReserveAsync(grant, id, intent, initial, ct);
         if (!created)
         {
@@ -70,15 +77,66 @@ internal sealed class ReviewedComposeDeployment(ComposeDeploymentJournal journal
         return entry?.Receipt;
     }
 
-    // Run only after the previous dispatcher is known to have stopped. Never resume a write.
+    // Mutex ownership is thread-affine. Keep it on one short-lived dedicated thread while
+    // asynchronous code owns the lease. An abandoned mutex is also a successful acquisition.
+    private sealed class Lease : IDisposable
+    {
+        private readonly ManualResetEventSlim release = new();
+        private readonly Thread owner;
+        private readonly TaskCompletionSource<bool> ready = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        internal Lease(Guid id)
+        {
+            owner = new Thread(() => Hold(id)) { IsBackground = true, Name = "Compose operation lease" };
+            owner.Start();
+        }
+
+        internal bool Acquired => ready.Task.GetAwaiter().GetResult();
+
+        private void Hold(Guid id)
+        {
+            try
+            {
+                using var mutex = new Mutex(false, @"Global\RelaxKonOS.Compose." + id.ToString("N"));
+                bool acquired;
+                try { acquired = mutex.WaitOne(0); }
+                catch (AbandonedMutexException) { acquired = true; }
+                ready.SetResult(acquired);
+                if (!acquired) return;
+                try { release.Wait(); }
+                finally { mutex.ReleaseMutex(); }
+            }
+            catch (Exception error) { ready.TrySetException(error); }
+        }
+
+        public void Dispose()
+        {
+            release.Set();
+            owner.Join();
+            release.Dispose();
+        }
+    }
+
+    private static Lease? TryEnter(Guid id)
+    {
+        var lease = new Lease(id);
+        try { if (lease.Acquired) return lease; }
+        catch { lease.Dispose(); throw; }
+        lease.Dispose();
+        return null;
+    }
+
+    // A live dispatcher may only be observed. Recovery never resumes a native write.
     internal async Task<ComposeReceipt?> ReconcileAsync(DockerReadGrant grant, Guid id, CancellationToken ct)
     {
         await AuthorizeAsync(grant, ct);
         var entry = await journal.FindAsync(grant, id, null, ct);
         await AuthorizeAsync(grant, ct);
         if (entry == null || !entry.Pending) return entry?.Receipt;
-        if (entry.HostRun == ComposeDeploymentJournal.HostRun && entry.Phase != ComposePhase.Unconfirmed)
-            return entry.Receipt;
+        using var lease = TryEnter(id);
+        if (lease == null) return entry.Receipt;
+        entry = await journal.FindAsync(grant, id, null, ct);
+        if (entry == null || !entry.Pending) return entry?.Receipt;
         if (entry.Phase == ComposePhase.Prepared)
             return (await journal.AdvanceAsync(entry, ComposePhase.NotDispatched, ct)).Receipt;
         var verified = await host.VerifyAsync(grant, entry, ct);
