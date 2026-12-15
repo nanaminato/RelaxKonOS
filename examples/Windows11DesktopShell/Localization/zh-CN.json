@@ -30,6 +30,7 @@
     "start.quick_actions": "快捷操作",
     "start.filtered_apps": "匹配的应用尚未就绪，已被筛选隐藏。",
     "start.results": "{0} 个匹配应用",
+    "start.empty_catalog": "暂无可用应用",
     "start.no_matches": "没有匹配的应用",
     "start.all_apps": "所有应用",
     "quick.time_language": "时间和语言",

@@ -132,6 +132,7 @@ public partial class DesktopShellViewModel
     partial void OnStartSearchQueryChanged(string value) => RefreshStartSearchResults();
 
     public bool HasFilteredMatches { get; private set; }
+    public bool IsLauncherCatalogEmpty => string.IsNullOrWhiteSpace(StartSearchQuery) && StartSearchResults.Count == 0;
     public bool HasNoSearchMatches => !HasFilteredMatches && !string.IsNullOrWhiteSpace(StartSearchQuery) && StartSearchResults.Count == 0;
 
     private IReadOnlyList<AppEntryViewModel> _launcherPins = [];
@@ -185,6 +186,7 @@ public partial class DesktopShellViewModel
         HasFilteredMatches = entries.Length == 0 && HasReadinessFilteredMatches(StartSearchQuery);
         OnPropertyChanged(nameof(HasFilteredMatches));
         OnPropertyChanged(nameof(HasNoSearchMatches));
+        OnPropertyChanged(nameof(IsLauncherCatalogEmpty));
     }
 
     [RelayCommand]

@@ -30,6 +30,7 @@
     "start.quick_actions": "クイック操作",
     "start.filtered_apps": "準備ができていないため、一致するアプリは非表示です。",
     "start.results": "検索結果（{0} 件）",
+    "start.empty_catalog": "利用できるアプリはありません",
     "start.no_matches": "一致するアプリはありません",
     "start.all_apps": "すべてのアプリ",
     "quick.time_language": "時刻と言語",

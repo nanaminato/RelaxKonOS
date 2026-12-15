@@ -1151,6 +1151,19 @@ internal static class ApplicationReadinessShellChecks
                 SwitchList("ShowLauncherPins");
                 SwitchList("ShowAllLauncherApps");
                 Check(vm.StartSearchResults.SequenceEqual(vm.StartApps), kind + " restores full catalog order.");
+                var savedCatalog = vm.StartApps.ToArray();
+                vm.StartApps.Clear();
+                vm.ShowLauncherPins(false);
+                Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+                var noApps = shell.View.GetVisualDescendants().OfType<TextBlock>()
+                    .Single(text => text.Text == LocalizedText.Get("shell.launcher.empty_catalog") && text.IsEffectivelyVisible);
+                Check(!vm.HasNoSearchMatches && !vm.HasFilteredMatches && search.IsFocused,
+                    kind + " distinguishes an empty catalog from a failed search.");
+                foreach (var entry in savedCatalog) vm.StartApps.Add(entry);
+                vm.ShowLauncherPins(false);
+                Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+                Check(!noApps.IsEffectivelyVisible && vm.StartSearchResults.SequenceEqual(savedCatalog),
+                    kind + " removes the empty notice when the catalog returns.");
                 search.Text = "no-matching-application-in-this-catalog";
                 Dispatcher.UIThread.RunJobs();
                 var empty = shell.View.GetVisualDescendants().OfType<TextBlock>()

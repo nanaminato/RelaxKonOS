@@ -137,6 +137,7 @@ public sealed class Windows11ShellViewModel : ObservableObject, IDisposable
             if (!SetProperty(ref _isAllAppsOpen, value)) return;
             OnPropertyChanged(nameof(StartSectionTitle));
             OnPropertyChanged(nameof(AllAppsButtonText));
+            OnPropertyChanged(nameof(IsCatalogEmpty));
             OnPropertyChanged(nameof(IsPinnedOpen));
             OnPropertyChanged(nameof(IsApplicationListOpen));
         }
@@ -198,6 +199,8 @@ public sealed class Windows11ShellViewModel : ObservableObject, IDisposable
     public bool IsWorkspaceDesktop => _context.State.Desktop?.IsWorkspaceDesktop == true;
     public string FilteredApps => T("start.filtered_apps", "The ready-only filter hides matching apps.");
     public bool HasFilteredMatches { get; private set; }
+    public bool IsCatalogEmpty => IsAllAppsOpen && !IsSearching && Applications.Count == 0;
+    public string EmptyCatalog => T("start.empty_catalog", "No applications available");
     public bool IsSearchEmpty => IsSearching && FilteredApplications.Count == 0 && !HasFilteredMatches;
     public bool IsApplicationListOpen => IsAllAppsOpen || IsSearching;
     public bool IsPinnedOpen => !IsApplicationListOpen;
@@ -321,6 +324,7 @@ public sealed class Windows11ShellViewModel : ObservableObject, IDisposable
             && _context.Actions.HasReadinessFilteredMatches(SearchQuery);
         OnPropertyChanged(nameof(HasFilteredMatches));
         OnPropertyChanged(nameof(IsSearchEmpty));
+        OnPropertyChanged(nameof(IsCatalogEmpty));
     }
     private void OnLanguageChanged(object? sender, EventArgs args) => NotifyAll();
     private void OnDesktopStateChanged(object? sender, EventArgs args)

@@ -209,17 +209,23 @@ public abstract class LauncherDesktopShellBase : IDesktopShell
         LauncherInteraction.PreserveSearchPosition(launcher, search, scroller, () => scroller);
         LauncherInteraction.Attach(search, items, scroller, "launcher-app");
 
-        var message = new TextBlock
+        TextBlock EmptyNotice(string key)
         {
-            TextWrapping = TextWrapping.Wrap,
-            HorizontalAlignment = HorizontalAlignment.Center,
-            Margin = new Thickness(12),
-            IsHitTestVisible = false,
-        };
-        message.Bind(TextBlock.TextProperty, LocExtension.CreateBinding("shell.launcher.no_matching_apps"));
-        ThemeResources.Bind(message, TextBlock.ForegroundProperty, "TextSecondaryBrush");
+            var message = new TextBlock
+            {
+                TextWrapping = TextWrapping.Wrap,
+                HorizontalAlignment = HorizontalAlignment.Center,
+                Margin = new Thickness(12),
+                IsHitTestVisible = false,
+            };
+            AutomationProperties.SetLiveSetting(message, AutomationLiveSetting.Polite);
+            message.Bind(TextBlock.TextProperty, LocExtension.CreateBinding(key));
+            ThemeResources.Bind(message, TextBlock.ForegroundProperty, "TextSecondaryBrush");
+            return message;
+        }
 
         var reason = new TextBlock { TextWrapping = TextWrapping.Wrap, TextAlignment = TextAlignment.Center };
+        AutomationProperties.SetLiveSetting(reason, AutomationLiveSetting.Polite);
         reason.Bind(TextBlock.TextProperty, LocExtension.CreateBinding("shell.launcher.filtered_apps"));
         ThemeResources.Bind(reason, TextBlock.ForegroundProperty, "TextSecondaryBrush");
         var configure = new Button { Name = "ConfigureLauncherFilter", HorizontalAlignment = HorizontalAlignment.Center };
@@ -257,7 +263,8 @@ public abstract class LauncherDesktopShellBase : IDesktopShell
             Children =
             {
                 scroller,
-                Notice(message, nameof(DesktopShellViewModel.HasNoSearchMatches)),
+                Notice(EmptyNotice("shell.launcher.empty_catalog"), nameof(DesktopShellViewModel.IsLauncherCatalogEmpty)),
+                Notice(EmptyNotice("shell.launcher.no_matching_apps"), nameof(DesktopShellViewModel.HasNoSearchMatches)),
                 Notice(filtered, nameof(DesktopShellViewModel.HasFilteredMatches)),
             },
         };

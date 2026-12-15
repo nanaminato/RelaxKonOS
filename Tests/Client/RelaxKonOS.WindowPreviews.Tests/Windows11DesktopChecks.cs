@@ -783,6 +783,17 @@ internal static class Windows11DesktopChecks
         Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
         Check(search.IsFocused && search.SelectedText == "TERMINAL" && vm.IsSearchEmpty,
             "Removing a focused search result keeps the query ready for editing.");
+        search.Text = "";
+        Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+        var noApps = view.FindControl<TextBlock>("EmptyCatalogNotice")!;
+        Check(vm.IsPinnedOpen && !noApps.IsEffectivelyVisible, "An empty catalog never overlaps Start quick actions.");
+        SwitchList();
+        Check(noApps.IsEffectivelyVisible && noApps.Text == vm.EmptyCatalog && !vm.IsSearchEmpty && search.IsFocused,
+            "All apps distinguishes an empty catalog from a failed search.");
+        state.PublishDesktop(state.Desktop! with { Applications = [terminal] });
+        Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+        Check(!noApps.IsEffectivelyVisible && vm.FilteredApplications.Count == 1, "Catalog refresh removes the empty notice.");
+        SwitchList();
         state.PublishDesktop(state.Desktop! with { Applications = searchCatalog });
         search.Text = "missing";
         host.UpdateLayout(); Dispatcher.UIThread.RunJobs();

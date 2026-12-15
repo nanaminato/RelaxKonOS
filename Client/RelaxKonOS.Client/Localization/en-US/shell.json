@@ -96,6 +96,7 @@
         "shell.launcher.open_launchpad": "Open Launchpad",
         "shell.launcher.power": "Power",
         "shell.launcher.filtered_apps": "The ready-only filter hides matching apps.",
+        "shell.launcher.empty_catalog": "No applications available",
         "shell.launcher.no_matching_apps": "No matching applications",
     "shell.launcher.match_count": "Matching apps: {0}",
     "shell.launcher.pinned": "Pinned",
