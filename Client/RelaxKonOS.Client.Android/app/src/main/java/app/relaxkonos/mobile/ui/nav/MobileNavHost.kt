@@ -364,36 +364,43 @@ internal fun MoreDestination(
         if (target != route) guard.changeCategory { openFeature(target) }
     }
     CompositionLocalProvider(LocalSettingsNavigationGuard provides guard) {
-        if (layoutState == LayoutState.Expanded) {
-            Row(Modifier.fillMaxSize()) {
-                MoreScreen(
-                    scroll = settingsScroll,
-                    selectedRoute = route,
-                    onOpenRoute = selectCategory,
-                    onSignOut = onSignOut,
-                    onSwitchLogin = { onSwitchLogin(null) },
-                    modifier = Modifier.weight(1f),
-                )
-                Box(Modifier.weight(1.2f)) {
-                    if (route == Routes.MORE) {
-                        EmptyHint(stringResource(R.string.more_select_section), Modifier.padding(16.dp))
-                    } else {
-                        SettingsWorkspace(route = route, onOpenRoute = openFeature, onSelectCategory = selectCategory, onPaneBack = { navigator.pop() },
-                            onBack = if (route == Routes.MORE_SERVER_HTTPS) ({ navigator.pop(); Unit }) else null,
-                            onSwitchLogin = onSwitchLogin, onOpenManagedProxy = onOpenManagedProxy)
-                    }
-                }
-            }
-        } else if (route == Routes.MORE) {
+        val expanded = layoutState == LayoutState.Expanded
+        SettingsPanes(expanded, route == Routes.MORE, directory = { area ->
             MoreScreen(
                 scroll = settingsScroll,
+                selectedRoute = route.takeIf { expanded },
                 onOpenRoute = selectCategory,
                 onSignOut = onSignOut,
                 onSwitchLogin = { onSwitchLogin(null) },
-                modifier = Modifier.fillMaxSize(),
+                modifier = area,
             )
-        } else {
-            SettingsWorkspace(route = route, onOpenRoute = openFeature, onSelectCategory = selectCategory, onBack = { navigator.pop() }, onSwitchLogin = onSwitchLogin, onOpenManagedProxy = onOpenManagedProxy)
+        }) {
+            val back: () -> Unit = { navigator.pop() }
+            SettingsWorkspace(
+                route = route, onOpenRoute = openFeature, onSelectCategory = selectCategory,
+                onPaneBack = back.takeIf { expanded },
+                onBack = back.takeIf { !expanded || route == Routes.MORE_SERVER_HTTPS },
+                onSwitchLogin = onSwitchLogin, onOpenManagedProxy = onOpenManagedProxy,
+            )
+        }
+    }
+}
+
+/** Keep the editor and its effects at one call site when the directory appears beside it. */
+@Composable
+internal fun SettingsPanes(
+    expanded: Boolean,
+    atRoot: Boolean,
+    directory: @Composable (Modifier) -> Unit,
+    detail: @Composable () -> Unit,
+) {
+    Row(Modifier.fillMaxSize()) {
+        if (expanded || atRoot) directory(Modifier.weight(1f))
+        if (expanded || !atRoot) {
+            Box(Modifier.weight(1.2f)) {
+                if (atRoot) EmptyHint(stringResource(R.string.more_select_section), Modifier.padding(16.dp))
+                else detail()
+            }
         }
     }
 }

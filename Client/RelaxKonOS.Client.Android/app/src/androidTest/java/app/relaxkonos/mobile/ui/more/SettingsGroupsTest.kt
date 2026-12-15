@@ -2,6 +2,7 @@ package app.relaxkonos.mobile.ui.more
 
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalDensity
@@ -272,6 +273,43 @@ class SettingsGroupsTest {
         about.assertIsSelected().assertIsDisplayed()
         rule.runOnIdle { navigator.openSettings(Routes.MORE_APPEARANCE) }
         appearance.assertIsSelected().assertIsDisplayed()
+    }
+
+    @Test fun settingsSearchSurvivesChangingBetweenTabsAndDirectory() {
+        val navigator = MobileNavigator(Routes.MORE).apply { openSettings(Routes.MORE_HELP) }
+        val expanded = mutableStateOf(false)
+        val container = (rule.activity.application as RelaxKonApplication).container
+        rule.setContent {
+            MaterialTheme {
+                val pixels = androidx.compose.ui.platform.LocalWindowInfo.current.containerSize
+                val density = minOf(LocalDensity.current.density, pixels.width / 1080f, pixels.height / 720f)
+                CompositionLocalProvider(LocalAppContainer provides container, LocalDensity provides Density(density)) {
+                    Box(Modifier.width(if (expanded.value) 1080.dp else 390.dp).fillMaxHeight()) {
+                        MoreDestination(navigator, if (expanded.value) LayoutState.Expanded else LayoutState.Compact,
+                            settingsScroll = rememberScrollState(), onSignOut = {}, onSwitchLogin = {},
+                            clearTaskTarget = {}, onOpenManagedProxy = {})
+                    }
+                }
+            }
+        }
+        val field = rule.onNode(hasSetTextAction() and hasText(rule.activity.getString(R.string.help_search)))
+        field.performClick().performTextInput("Docker")
+        fun resize() {
+            for (wide in listOf(true, false)) {
+                rule.runOnIdle { expanded.value = wide }
+                field.assert(hasText("Docker")).assertIsDisplayed()
+                rule.runOnIdle { assertEquals(Routes.MORE_HELP, navigator.route) }
+            }
+        }
+        resize()
+        field.performImeAction()
+        resize()
+        val back = rule.onNodeWithContentDescription(rule.activity.getString(R.string.common_back))
+        back.performClick()
+        rule.runOnIdle { assertEquals(Routes.MORE_HELP, navigator.route) }
+        field.assert(hasText(""))
+        back.performClick()
+        rule.runOnIdle { assertEquals(Routes.MORE, navigator.route) }
     }
 
     @Test fun expandedSettingsUsesOneDirectoryAndCompactKeepsTabs() {

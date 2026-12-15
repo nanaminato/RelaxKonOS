@@ -19,6 +19,7 @@ import app.relaxkonos.mobile.R
 import app.relaxkonos.mobile.ui.nav.MobileNavigator
 import app.relaxkonos.mobile.ui.nav.Routes
 import app.relaxkonos.mobile.ui.nav.ShellNavigation
+import app.relaxkonos.mobile.ui.nav.SettingsPanes
 import app.relaxkonos.mobile.RelaxKonApplication
 import app.relaxkonos.mobile.ui.common.LocalAppContainer
 import app.relaxkonos.mobile.core.auth.*
@@ -37,6 +38,7 @@ class HostSettingsFeedbackFlowTest {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private lateinit var editor: HostSettingsEditor
     private var cancelRead = false
+    private val expanded = mutableStateOf(true)
     private var switches = 0
     private var signOuts = 0
     private var writes = 0
@@ -103,10 +105,14 @@ class HostSettingsFeedbackFlowTest {
             if (reviewExit) {
                 CompositionLocalProvider(LocalAppContainer provides app.container,
                     LocalSettingsNavigationGuard provides categories, LocalDensity provides Density(0.8f, 1f)) {
-                    Row(Modifier.requiredSize(720.dp, 640.dp)) {
-                        MoreScreen(androidx.compose.foundation.rememberScrollState(), {}, { signOuts++ }, { switches++ },
-                            modifier = Modifier.weight(1f))
-                        HostSettingsPresentation(editor, true, null, null, {}, Modifier.weight(1f))
+                    Box(Modifier.requiredSize(if (expanded.value) 960.dp else 390.dp, 640.dp)) {
+                        SettingsPanes(expanded.value, atRoot = false, directory = { area ->
+                            MoreScreen(androidx.compose.foundation.rememberScrollState(), {}, { signOuts++ }, { switches++ },
+                                modifier = area)
+                        }) {
+                            val back: () -> Unit = { backNavigations++ }
+                            HostSettingsPresentation(editor, true, back.takeUnless { expanded.value }, back, {})
+                        }
                     }
                 }
             } else if (shellWidth != null) {
@@ -229,6 +235,24 @@ class HostSettingsFeedbackFlowTest {
             assertEquals(target, navigator.route)
             assertEquals(0, writes)
             assertFalse(editor.dirty)
+        }
+    }
+
+    @Test fun resizingPreservesTheDraftAndStillReviewsSystemBack() {
+        show(reviewExit = true)
+        val field = rule.onNode(hasSetTextAction())
+        field.performScrollTo().performTextReplacement("Asia/Tokyo")
+        for (wide in listOf(false, true, false)) {
+            rule.runOnIdle { expanded.value = wide }
+            field.performScrollTo().assert(hasText("Asia/Tokyo"))
+            rule.runOnIdle { assertTrue(editor.dirty); assertEquals(0, writes) }
+        }
+        rule.runOnIdle { rule.activity.onBackPressedDispatcher.onBackPressed() }
+        button(R.string.common_cancel).performClick()
+        rule.runOnIdle {
+            assertEquals("Asia/Tokyo", editor.value)
+            assertEquals(0, backNavigations)
+            assertEquals(0, writes)
         }
     }
 
