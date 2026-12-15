@@ -1,5 +1,9 @@
 # 内置应用无状态化实施记录
 
+## P2-02a · 当前身份只读会话
+
+Windows AMD64 Debug。Server.Tests --nginx-native-only、--observations-only 通过。隔离目录、合成启动目录清单与实际本机身份下，未授权请求未触发提供者，替换入口后旧引用不可见，图读取中会话撤销拒绝返回。程序和配置授权根独立，启动参数无权扩大范围。当前身份管线不跨身份执行，尚未部署 Helper 或切换生产路由。
+
 ## P2-02a · 站点观察协议与范围隔离
 
 Windows AMD64 Debug。Server.Tests --nginx-native-only 与 --observations-only 通过。核对受限字段序列化、跨会话/工作区/设备/应用引用变化、无会话拒绝及启动证据冲突禁写。原始配置节点仅在服务内部使用。只读协议切片尚未映射生产路由，未替换客户端。

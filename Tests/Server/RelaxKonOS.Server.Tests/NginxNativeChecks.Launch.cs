@@ -16,7 +16,7 @@ internal static partial class NginxNativeChecks
             var source = new NginxDirectorySource([fixture.FullName]);
             var issues = new HashSet<string>();
             IReadOnlyList<NginxInstance> Resolve(params NginxLaunch[] probes) =>
-                NginxLaunchResolver.Resolve("host", probes, source.Identify, issues, default);
+                NginxLaunchResolver.Resolve("host", probes, source.Identify, source.Identify, issues, default);
             var service = new NginxLaunch(NginxEvidenceKind.Service, "svc", "unit-1", exe, fixture.FullName,
                 null, null, ["-p", "custom prefix", "-cconf/one.conf", "-g", "daemon on;"]);
             var process = service with { Kind = NginxEvidenceKind.MasterProcess, Generation = "pid-12-start-1" };

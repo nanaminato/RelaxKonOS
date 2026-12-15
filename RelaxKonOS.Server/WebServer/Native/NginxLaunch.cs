@@ -18,7 +18,7 @@ internal sealed record NginxInstance(string Stamp, string Prefix, string Entry,
 internal static class NginxLaunchResolver
 {
     internal static IReadOnlyList<NginxInstance> Resolve(string host, IEnumerable<NginxLaunch> launches,
-        Func<string, string> identify, ISet<string> issues, CancellationToken ct)
+        Func<string, string> identifyExecutable, Func<string, string> identifyEntry, ISet<string> issues, CancellationToken ct)
     {
         var candidates = new List<(string Key, string Prefix, string Entry, NginxLaunch Launch)>();
         var count = 0;
@@ -32,8 +32,8 @@ internal static class NginxLaunchResolver
                 if (string.IsNullOrEmpty(host) || string.IsNullOrWhiteSpace(launch.Origin)
                     || string.IsNullOrWhiteSpace(launch.Generation) || !Path.IsPathFullyQualified(launch.Executable))
                     throw new InvalidDataException();
-                var exe = identify(launch.Executable);
-                var config = identify(entry);
+                var exe = identifyExecutable(launch.Executable);
+                var config = identifyEntry(entry);
                 if (string.IsNullOrEmpty(exe) || string.IsNullOrEmpty(config)) throw new IOException();
                 var key = Hash([host, launch.Origin, exe, prefix, entry, config, global]);
                 candidates.Add((key, prefix, entry, launch));
