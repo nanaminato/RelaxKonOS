@@ -114,6 +114,9 @@
     <string name="cloud_cancel">認可をキャンセル</string>
     <string name="cloud_page_number">%1$d ページ目</string>
     <string name="cloud_previous_page">前のページ</string>
+    <string name="cloud_filter_page">このページを絞り込む</string>
+    <string name="cloud_end_filter">絞り込みを終了</string>
+    <string name="cloud_no_page_matches">このページに一致する項目はありません</string>
     <string name="cloud_empty">空のフォルダー</string>
     <string name="cloud_folder">フォルダーを開く</string>
     <string name="cloud_download">ダウンロード</string>

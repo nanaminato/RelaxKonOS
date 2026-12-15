@@ -1,5 +1,16 @@
 package app.relaxkonos.mobile.ui.files
 
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.text.input.ImeAction
+import app.relaxkonos.mobile.core.foldSearchWidth
+import app.relaxkonos.mobile.ui.common.searchTerms
+import app.relaxkonos.mobile.ui.common.filterScrollKey
+import app.relaxkonos.mobile.ui.common.searchShortcuts
+import app.relaxkonos.mobile.ui.common.searchClearIcon
 import app.relaxkonos.mobile.ui.common.IconBadge
 import app.relaxkonos.mobile.ui.common.ListRow
 import app.relaxkonos.mobile.ui.common.WaitingBar
@@ -128,7 +139,7 @@ private fun CloudBrowserContent(container: AppContainer, connection: CloudConnec
         })
 }
 
-// Store only navigation coordinates for earlier pages, never a second copy of their listings.
+// Keep navigation and filter state for earlier pages, never a second copy of their listings.
 private class CloudLocation(
     val name: String,
     val reference: String = "",
@@ -137,6 +148,9 @@ private class CloudLocation(
     val previous: CloudLocation? = null,
 ) {
     val pageNumber: Int = (previous?.pageNumber ?: 0) + 1
+    var filter by mutableStateOf<String?>(null)
+    var filteredRow = 0
+    var filteredOffset = 0
     var firstRow = 0
     var offset = 0
 }
@@ -180,13 +194,47 @@ internal fun CloudDirectoryDialog(
     var retry by remember { mutableStateOf<CloudLocation?>(null) }
     var page by remember { mutableStateOf<CloudDirectory?>(null) }
     val current = location
-    val scroll = remember(current) { LazyListState(current.firstRow, current.offset) }
+    val query = current.filter
+    val terms = remember(query) { searchTerms(query.orEmpty().foldSearchWidth()) }
+    val entries = page?.entries.orEmpty()
+    val matches = remember(page, terms) {
+        if (terms.isEmpty()) entries else entries.filter { entry ->
+            val name = entry.name.foldSearchWidth()
+            terms.all { name.contains(it, ignoreCase = true) }
+        }
+    }
+    val unfiltered = remember(current) { LazyListState(current.firstRow, current.offset) }
+    val scroll = if (terms.isEmpty()) unfiltered else remember(current, terms.filterScrollKey()) {
+        LazyListState(current.filteredRow, current.filteredOffset)
+    }
+    val field = remember { FocusRequester() }
+    var focusFilter by remember { mutableStateOf(false) }
+    fun editFilter(value: String?) {
+        if (terms.filterScrollKey() != searchTerms(value.orEmpty().foldSearchWidth()).filterScrollKey()) {
+            current.filteredRow = 0
+            current.filteredOffset = 0
+        }
+        current.filter = value
+    }
+    fun find() {
+        if (page == null || transferring || request != null) return
+        if (query == null) current.filter = ""
+        focusFilter = true
+    }
+    LaunchedEffect(focusFilter) {
+        if (focusFilter && query != null) field.requestFocus()
+        focusFilter = false
+    }
     val pending = request
     val busy = transferring || pending != null
     fun navigate(target: CloudLocation) {
         if (transferring || request != null) return
-        current.firstRow = scroll.firstVisibleItemIndex
-        current.offset = scroll.firstVisibleItemScrollOffset
+        current.firstRow = unfiltered.firstVisibleItemIndex
+        current.offset = unfiltered.firstVisibleItemScrollOffset
+        if (terms.isNotEmpty()) {
+            current.filteredRow = scroll.firstVisibleItemIndex
+            current.filteredOffset = scroll.firstVisibleItemScrollOffset
+        }
         request = target
     }
     LaunchedEffect(pending) {
@@ -194,6 +242,14 @@ internal fun CloudDirectoryDialog(
         retry = null
         val result = fetch(pending.reference, pending.cursor)
         if (result != null) {
+            // A retry keeps its cursor but uses the live query. A parent owns a separate filter.
+            if (pending.previous === current || current.previous === pending) {
+                if (pending.filter != current.filter) {
+                    pending.filteredRow = 0
+                    pending.filteredOffset = 0
+                    pending.filter = current.filter
+                }
+            }
             page = result
             location = pending
         } else retry = pending
@@ -202,7 +258,8 @@ internal fun CloudDirectoryDialog(
     AlertDialog(
         onDismissRequest = {
             val parent = current.parent
-            if (parent == null) onDismiss() else navigate(parent)
+            if (query != null) editFilter(null)
+            else if (parent == null) onDismiss() else navigate(parent)
         },
         title = {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -212,14 +269,32 @@ internal fun CloudDirectoryDialog(
                     }
                 }
                 Text(current.name, Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                if (page != null) {
+                    IconButton(enabled = !busy, onClick = { if (query == null) find() else editFilter(null) }) {
+                        if (query == null) DesktopIcon(DesktopIcons.search, contentDescription = stringResource(R.string.cloud_filter_page))
+                        else Icon(Icons.Filled.Close, contentDescription = stringResource(R.string.cloud_end_filter))
+                    }
+                }
                 if (current.parent?.parent != null) CloudParents(current, !busy, ::navigate)
             }
         },
         text = {
-            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                val provider = cloudProviderLabel(connection.protocol)
-                Text(if (current.parent == null) provider else "${connection.name} · $provider",
-                    style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            val keys = Modifier.fillMaxWidth().searchShortcuts(query.orEmpty(), ::find, { editFilter("") },
+                onEmptyEscape = if (query == null) null else ({ editFilter(null) }))
+            Column(keys, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                if (query == null) {
+                    val provider = cloudProviderLabel(connection.protocol)
+                    Text(if (current.parent == null) provider else "${connection.name} · $provider",
+                        style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                } else {
+                    OutlinedTextField(
+                        query, { editFilter(it) }, Modifier.fillMaxWidth().focusRequester(field),
+                        label = { Text(stringResource(R.string.cloud_filter_page)) },
+                        singleLine = true, readOnly = busy,
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                        trailingIcon = searchClearIcon(query, enabled = !busy) { editFilter("") },
+                    )
+                }
                 if (busy) WaitingBar(Modifier.fillMaxWidth())
                 LazyColumn(Modifier.weight(1f, fill = false).heightIn(max = 360.dp), state = scroll) {
                     item {
@@ -235,7 +310,10 @@ internal fun CloudDirectoryDialog(
                     if (page?.entries?.isEmpty() == true && page?.nextCursor == null && current.previous == null) {
                         item { Text(stringResource(R.string.cloud_empty)) }
                     }
-                    items(page?.entries.orEmpty()) { entry ->
+                    if (terms.isNotEmpty() && entries.isNotEmpty() && matches.isEmpty()) {
+                        item { Text(stringResource(R.string.cloud_no_page_matches)) }
+                    }
+                    items(matches) { entry ->
                         CloudEntryRow(entry, enabled = !busy) {
                             if (entry.isDirectory) navigate(CloudLocation(entry.name, entry.reference, current))
                             else if (request == null) download(entry)

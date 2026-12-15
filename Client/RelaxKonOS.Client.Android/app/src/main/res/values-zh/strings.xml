@@ -115,6 +115,9 @@
     <string name="cloud_close">关闭</string>
     <string name="cloud_page_number">第 %1$d 页</string>
     <string name="cloud_previous_page">上一页</string>
+    <string name="cloud_filter_page">筛选当前页</string>
+    <string name="cloud_end_filter">退出筛选</string>
+    <string name="cloud_no_page_matches">当前页没有匹配项</string>
     <string name="cloud_empty">文件夹为空</string>
     <string name="cloud_folder">打开文件夹</string>
     <string name="cloud_download">下载</string>

@@ -72,6 +72,77 @@ class CloudBrowserDialogTest {
         rule.runOnIdle { assertEquals(sheet, opened) }
     }
 
+    @Test fun filterFollowsPagingAndReturnsToTheParentQueryWithoutFetchingOnInput() {
+        val calls = mutableListOf<Pair<String, String?>>()
+        val target = CloudEntry("opaque-file", "Report 2025.pdf", false, 12)
+        var opened: CloudEntry? = null
+        rule.setContent {
+            RelaxKonOSTheme(ColorMode.Light, false) {
+                CloudDirectoryDialog(CloudConnection("one", "Work", "s3", false), false, null, { error("Unexpected exit") },
+                    fetch = { ref, cursor ->
+                        calls.add(ref to cursor)
+                        when {
+                            ref == "folder" -> CloudDirectory(listOf(CloudEntry("other", "Child", false, 4)), null)
+                            cursor == null -> CloudDirectory(listOf(CloudEntry("one", "Old.txt", false, 1)), "opaque+")
+                            else -> CloudDirectory(listOf(CloudEntry("folder", "Report 2025", true, null), target), null)
+                        }
+                    }, upload = { error("Unexpected upload") }, download = { opened = it })
+            }
+        }
+        rule.onNodeWithContentDescription(label(R.string.cloud_filter_page)).performClick()
+        val field = rule.onNode(hasSetTextAction())
+        val query = "２０２５　rePORT"
+        field.assertIsFocused().performTextInput(query)
+        rule.onNodeWithText("Old.txt").assertDoesNotExist()
+        rule.onNodeWithText(label(R.string.cloud_no_page_matches)).assertIsDisplayed()
+        rule.onNodeWithText(label(R.string.cloud_empty)).assertDoesNotExist()
+        rule.runOnIdle { assertEquals(1, calls.size) }
+        rule.onNodeWithContentDescription(label(R.string.cloud_next_page)).performClick()
+        field.assertTextContains(query)
+        click("Report 2025")
+        field.assertDoesNotExist()
+        rule.onNodeWithText("Child").assertIsDisplayed()
+        rule.onNodeWithContentDescription(label(R.string.cloud_parent)).performClick()
+        field.assertTextContains(query)
+        click(target.name)
+        rule.runOnIdle {
+            assertEquals(target, opened)
+            assertEquals(listOf("" to null, "" to "opaque+", "folder" to null, "" to "opaque+"), calls)
+        }
+        rule.onNodeWithContentDescription(label(R.string.cloud_end_filter)).performClick()
+        field.assertDoesNotExist()
+    }
+
+    @Test fun retryAndPreviousUseTheCurrentFilterWithoutReplayingOldText() {
+        val cursors = mutableListOf<String?>()
+        rule.setContent {
+            RelaxKonOSTheme(ColorMode.Dark, true) {
+                CloudDirectoryDialog(CloudConnection("one", "Work", "s3", false), false, null, {},
+                    fetch = { _, cursor ->
+                        cursors.add(cursor)
+                        when {
+                            cursor == null -> CloudDirectory(listOf(CloudEntry("a", "First.txt", false, 1)), "next")
+                            cursors.size == 2 -> null
+                            else -> CloudDirectory(listOf(CloudEntry("b", "Second.txt", false, 1)), null)
+                        }
+                    }, upload = { error("Unexpected upload") }, download = { error("Unexpected download") })
+            }
+        }
+        rule.onNodeWithContentDescription(label(R.string.cloud_filter_page)).performClick()
+        val field = rule.onNode(hasSetTextAction())
+        field.performTextInput("first")
+        rule.onNodeWithContentDescription(label(R.string.cloud_next_page)).performClick()
+        field.performTextReplacement("second")
+        rule.onNodeWithText(label(R.string.cloud_read_retry)).performClick()
+        field.assertTextContains("second")
+        rule.onNodeWithText("Second.txt").assertIsDisplayed()
+        rule.onNodeWithContentDescription(label(R.string.cloud_end_filter)).performClick()
+        rule.onNodeWithContentDescription(label(R.string.cloud_previous_page)).performClick()
+        field.assertDoesNotExist()
+        rule.onNodeWithText("First.txt").assertIsDisplayed()
+        rule.runOnIdle { assertEquals(listOf(null, "next", "next", null), cursors) }
+    }
+
     @Test fun failedPageRetriesSameCursorAndBackRestoresTheParentPage() {
         val calls = mutableListOf<Pair<String, String?>>()
         var exits = 0
