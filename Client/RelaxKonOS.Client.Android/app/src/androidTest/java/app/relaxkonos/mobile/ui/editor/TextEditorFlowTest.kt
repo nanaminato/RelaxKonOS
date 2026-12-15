@@ -111,6 +111,28 @@ class TextEditorFlowTest {
     }
 
     @OptIn(ExperimentalTestApi::class)
+    @Test fun missingRepeatSearchKeepsQueryAndDocumentSelectionSeparate() {
+        showEditor()
+        val field = rule.onNode(hasSetTextAction() and hasText("original"))
+        field.performTextInputSelection(TextRange(0, 3))
+        field.performKeyInput { withKeyDown(Key.CtrlLeft) { pressKey(Key.F) } }
+        rule.onNodeWithText(text(R.string.editor_replace)).performTextInput("saved")
+        rule.onNodeWithText(text(R.string.editor_find)).performClick().performImeAction()
+        field.performTextReplacement("changed")
+        val edited = rule.onNode(hasSetTextAction() and hasText("changed"))
+        edited.performTextInputSelection(TextRange(1, 4))
+        edited.performKeyInput { withKeyDown(Key.ShiftLeft) { pressKey(Key.F3) } }
+        val find = rule.onNode(hasSetTextAction() and hasText("ori")).assertIsFocused()
+        assertEquals(TextRange(0, 3), find.fetchSemanticsNode().config[SemanticsProperties.TextSelectionRange])
+        rule.onNodeWithText(text(R.string.editor_no_matches)).assertExists()
+        rule.onNode(hasSetTextAction() and hasText("saved")).assertExists()
+        rule.runOnIdle {
+            assertEquals(TextRange(1, 4), editor.value.selection)
+            assertEquals("changed", editor.value.text)
+        }
+    }
+
+    @OptIn(ExperimentalTestApi::class)
     @Test fun findFieldNavigatesWithoutEditingOrClosingOnMiss() {
         showEditor()
         val source = "one two one three one"
@@ -127,7 +149,8 @@ class TextEditorFlowTest {
         find.performImeAction()
         find.assertIsFocused()
         rule.onNodeWithText(text(R.string.editor_no_matches)).assertExists()
-        find.performTextReplacement("one")
+        assertEquals(TextRange(0, 6), find.fetchSemanticsNode().config[SemanticsProperties.TextSelectionRange])
+        find.performTextInput("one")
         find.performImeAction()
         rule.runOnIdle { assertEquals(TextRange(8, 11), editor.value.selection) }
         openFind()

@@ -79,11 +79,13 @@ class TextEditorViewModel(private val session: AuthSession, private val client: 
         return Matches(count, current, if (previous < 0) last else previous, if (next < 0) first else next)
     }
 
-    fun find(query: String, backwards: Boolean = false) {
-        if (busy || query.isEmpty()) return
+    fun find(query: String, backwards: Boolean = false): Boolean {
+        if (busy || query.isEmpty()) return false
         val matches = matches(query)
         val index = if (backwards) matches.previous else matches.next
-        if (index >= 0) value = value.copy(selection = TextRange(index, index + query.length), composition = null)
+        if (index < 0) return false
+        value = value.copy(selection = TextRange(index, index + query.length), composition = null)
+        return true
     }
 
     fun selectionMatches(query: String): Boolean = query.isNotEmpty() && value.selection.length == query.length &&

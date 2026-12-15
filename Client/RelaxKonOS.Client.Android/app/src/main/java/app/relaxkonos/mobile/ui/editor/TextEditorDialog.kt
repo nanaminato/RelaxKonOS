@@ -19,6 +19,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.*
@@ -55,7 +56,11 @@ fun TextEditorDialog(owner: SessionState.Active, path: String?,
 internal fun TextEditorContent(editor: TextEditorViewModel, path: String?,
     onSaved: (RemoteTextFile) -> Unit = {}, onClose: () -> Unit) {
     var confirmClose by remember { mutableStateOf(false) }
-    var query by remember { mutableStateOf("") }
+    var findValue by remember { mutableStateOf(TextFieldValue()) }
+    val query = findValue.text
+    fun selectQuery() {
+        findValue = TextFieldValue(findValue.text, TextRange(0, findValue.text.length))
+    }
     var replacement by remember { mutableStateOf("") }
     var diff by remember { mutableStateOf(false) }
     var formatDialog by remember { mutableStateOf(false) }
@@ -64,8 +69,9 @@ internal fun TextEditorContent(editor: TextEditorViewModel, path: String?,
         val selection = editor.value.selection
         if (!selection.collapsed) {
             val selected = editor.value.text.substring(selection.min, selection.max)
-            if ('\n' !in selected && '\r' !in selected) query = selected
+            if ('\n' !in selected && '\r' !in selected) findValue = TextFieldValue(selected)
         }
+        selectQuery()
         searchDialog = true
     }
     var saveAsDialog by remember { mutableStateOf(false) }
@@ -144,7 +150,13 @@ internal fun TextEditorContent(editor: TextEditorViewModel, path: String?,
                                     }
                                 }
                                 shortcut && !event.isShiftPressed && (event.key == Key.F || event.key == Key.H) -> openSearch()
-                                !shortcut && event.key == Key.F3 -> if (query.isEmpty()) openSearch() else editor.find(query, event.isShiftPressed)
+                                !shortcut && event.key == Key.F3 -> {
+                                    if (query.isEmpty()) openSearch()
+                                    else if (!editor.find(query, event.isShiftPressed)) {
+                                        selectQuery()
+                                        searchDialog = true
+                                    }
+                                }
                                 else -> return@onPreviewKeyEvent false
                             }
                             true
@@ -179,11 +191,11 @@ internal fun TextEditorContent(editor: TextEditorViewModel, path: String?,
             val findFocus = remember { FocusRequester() }
             LaunchedEffect(Unit) { findFocus.requestFocus() }
             fun navigate(backwards: Boolean) {
-                if (editor.busy || !hasMatch) return
-                editor.find(query, backwards)
-                searchDialog = false
+                if (editor.busy) return
+                if (editor.find(query, backwards)) searchDialog = false
+                else selectQuery()
             }
-            OutlinedTextField(query, { query = it }, label = { Text(stringResource(R.string.editor_find)) },
+            OutlinedTextField(findValue, { findValue = it }, label = { Text(stringResource(R.string.editor_find)) },
                 modifier = Modifier.fillMaxWidth().focusRequester(findFocus).onPreviewKeyEvent { event ->
                     if (event.key != Key.Enter && event.key != Key.NumPadEnter ||
                         event.isCtrlPressed || event.isAltPressed || event.isMetaPressed) return@onPreviewKeyEvent false
