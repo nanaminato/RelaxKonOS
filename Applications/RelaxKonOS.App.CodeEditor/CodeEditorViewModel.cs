@@ -357,10 +357,18 @@ public sealed partial class CodeEditorViewModel : ObservableObject, IDisposable
     {
         if (!CanEditDocument) return;
         document ??= ActiveDocument;
-        if (document is null) return;
-        if (document.IsDirty && !(await ((RequestCloseDocumentAsync ?? RequestDiscardChangesAsync)?.Invoke(document) ?? Task.FromResult(false)))) return;
+        if (_disposed || document is null || !OpenDocuments.Contains(document)) return;
+        if (document.IsDirty)
+        {
+            var snapshot = (document.Revision, document.Path, document.EncodingName, document.Version);
+            var prompt = RequestCloseDocumentAsync ?? RequestDiscardChangesAsync;
+            if (prompt is null || !await prompt(document) || _disposed || !CanEditDocument) return;
+            // A completed save can assign a new path. Discard applies only to the draft shown.
+            if (document.IsDirty && snapshot != (document.Revision, document.Path, document.EncodingName, document.Version)) return;
+        }
 
         var index = OpenDocuments.IndexOf(document);
+        if (index < 0) return;
         // Removing the selected ListBox item synchronously writes null through its two-way
         // binding. Capture identity first so that notification cannot suppress selecting a neighbor.
         var wasActive = ReferenceEquals(ActiveDocument, document);

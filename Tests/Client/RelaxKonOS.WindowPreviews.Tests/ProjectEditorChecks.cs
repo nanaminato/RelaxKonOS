@@ -121,6 +121,35 @@ internal static class ProjectEditorChecks
         git.EditorStagedFiles[0].Selection!.IsSelected = true;
         Check(git.SelectedCount == 1 && git.EditorUnstagedFiles[0].Selection!.IsSelected, "Selecting either side selects one path, without duplication.");
 
+        project.Editor.Text = "first draft";
+        project.Editor.NewDocumentCommand.Execute(null);
+        project.Editor.Text = "another draft";
+        var another = project.Editor.ActiveDocument!;
+        foreach (var decision in new[] { EditorDraftAction.Discard, EditorDraftAction.Save })
+        {
+            project.RequestDraftActionAsync = _ =>
+            {
+                project.Editor.Text += "!";
+                return Task.FromResult(decision);
+            };
+            Check(!await project.PrepareOperationAsync() && store.Writes == 1 && document.IsDirty &&
+                document.Text == "first draft" && another.IsDirty && project.Editor.OpenDocuments.Contains(another),
+                $"A later edit cancels {decision} before the first project draft changes.");
+        }
+        project.Editor.RequestCloseDocumentAsync = _ =>
+        {
+            project.Editor.Text = "newer edit";
+            return Task.FromResult(true);
+        };
+        await project.Editor.CloseDocumentCommand.ExecuteAsync(another);
+        Check(project.Editor.ActiveDocument == another && another.IsDirty && another.Text == "newer edit",
+            "A stale tab close confirmation leaves the newer edit open.");
+        project.Editor.RequestCloseDocumentAsync = _ => Task.FromResult(true);
+        await project.Editor.CloseDocumentCommand.ExecuteAsync(another);
+        project.Editor.RequestCloseDocumentAsync = null;
+        Check(project.Editor.ActiveDocument == document && !project.Editor.OpenDocuments.Contains(another),
+            "A fresh discard closes only the approved tab.");
+
         var originalBytes = store.Files["/work/app.cs"];
         project.Editor.Text = "unsaved local draft";
         store.Files["/work/app.cs"] = Encoding.UTF8.GetBytes("external change");

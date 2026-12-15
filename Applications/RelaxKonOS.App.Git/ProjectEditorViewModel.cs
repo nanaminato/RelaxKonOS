@@ -145,10 +145,17 @@ public sealed partial class ProjectEditorViewModel : ObservableObject, IDisposab
         try
         {
             var documents = Editor.OpenDocuments.Where(item => item.IsDirty).ToArray();
+            var snapshots = documents.ToDictionary(item => item,
+                item => (item.Revision, item.Path, item.EncodingName, item.Version));
+            bool IsCurrent(CodeEditorDocument item) => item.IsDirty && Editor.OpenDocuments.Contains(item) &&
+                snapshots[item] == (item.Revision, item.Path, item.EncodingName, item.Version);
             var action = await (RequestDraftActionAsync?.Invoke(documents) ?? Task.FromResult(EditorDraftAction.Cancel));
-            if (action == EditorDraftAction.Cancel || _disposed) return false;
+            // Validate the whole prompt before applying its first decision, then recheck after each await.
+            if (action == EditorDraftAction.Cancel || _disposed || !documents.All(IsCurrent) ||
+                Editor.OpenDocuments.Any(item => item.IsDirty && !snapshots.ContainsKey(item))) return false;
             foreach (var document in documents)
             {
+                if (_disposed || !IsCurrent(document)) return false;
                 if (action == EditorDraftAction.Save)
                 {
                     if (!await Editor.SaveDocumentAsync(document)) return false;
