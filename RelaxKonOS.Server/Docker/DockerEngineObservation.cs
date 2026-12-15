@@ -1,0 +1,137 @@
+using System.Security.Cryptography;
+using System.Text.Json;
+using RelaxKonOS.Protocol.Common;
+using RelaxKonOS.Server.Observations;
+
+namespace RelaxKonOS.Server.Docker;
+
+// A grant is issued after host, subject and Engine authorization. Never take it from a request body.
+internal sealed record DockerReadGrant(ObservationScope Scope, Guid Generation, string Endpoint, string EngineId);
+internal enum EngineResourceKind { Container, Image, Network, Volume }
+internal sealed record EngineMount(string Type, string Source, string Destination, bool Writable);
+internal sealed record ComposeHint(string Project, string WorkingDirectory, string OrderedFiles, string Service);
+internal sealed record EngineFact(EngineResourceKind Kind, string Name, string Id, string State,
+    string Driver = "", string Scope = "", string Created = "", IReadOnlyList<EngineMount>? Mounts = null,
+    ComposeHint? Compose = null, string ImageId = "");
+internal sealed record DockerResourceItem(EngineResourceKind Kind, string Name, string State,
+    IReadOnlyList<string> VolumeConsumers, bool HasComposeHint);
+
+internal interface IDockerInventoryReader
+{
+    // The reader must pin every read to the authorized endpoint, including identity probes.
+    Task<string> EngineIdAsync(DockerReadGrant grant, CancellationToken ct);
+    Task<IReadOnlyList<EngineFact>> ReadAsync(DockerReadGrant grant, EngineResourceKind kind, CancellationToken ct);
+}
+
+internal sealed class DockerEngineObservation(IDockerInventoryReader reader, TimeProvider clock)
+{
+    private readonly byte[] secret = RandomNumberGenerator.GetBytes(32);
+
+    private string Digest(params object?[] values) =>
+        Convert.ToHexString(HMACSHA256.HashData(secret, JsonSerializer.SerializeToUtf8Bytes(values)));
+
+    internal async Task<Observation<ObservedResource<DockerResourceItem>>> ObserveEngineResourcesAsync(
+        DockerReadGrant grant, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        if (grant.Scope.Policy != ObservationPolicy.Docker || grant.Scope.SubjectId == Guid.Empty ||
+            grant.Generation == Guid.Empty || string.IsNullOrWhiteSpace(grant.Endpoint) ||
+            string.IsNullOrWhiteSpace(grant.EngineId)) throw new UnauthorizedAccessException();
+
+        var sources = new List<ObservationSource>();
+        var facts = new List<EngineFact>();
+        try
+        {
+            if (await reader.EngineIdAsync(grant, ct) != grant.EngineId) return Missing();
+            foreach (var kind in Enum.GetValues<EngineResourceKind>())
+            {
+                ct.ThrowIfCancellationRequested();
+                var source = "docker." + kind.ToString().ToLowerInvariant();
+                try
+                {
+                    var rows = await reader.ReadAsync(grant, kind, ct);
+                    var seen = new HashSet<string>(StringComparer.Ordinal);
+                    var valid = new List<EngineFact>();
+                    foreach (var row in rows)
+                    {
+                        ct.ThrowIfCancellationRequested();
+                        if (row.Kind != kind || !Valid(row) || !seen.Add(kind == EngineResourceKind.Volume ? row.Name : row.Id))
+                            throw new DockerReadException("docker.invalid_inventory");
+                        valid.Add(row);
+                    }
+                    facts.AddRange(valid);
+                    sources.Add(new(source, ObservationSourceStatus.Succeeded, []));
+                }
+                catch (Exception e) when (ReadFailure(e))
+                {
+                    sources.Add(Failed(source, e is NotSupportedException));
+                }
+            }
+            if (await reader.EngineIdAsync(grant, ct) != grant.EngineId) return Missing();
+        }
+        catch (Exception e) when (ReadFailure(e)) { return Missing(e is NotSupportedException); }
+
+        ct.ThrowIfCancellationRequested();
+        var scope = grant.Scope;
+        var engine = Digest(scope.HostId, scope.SubjectId, scope.WorkspaceId, scope.DeviceId, scope.SessionId,
+            scope.AppId, grant.Generation, grant.Endpoint, grant.EngineId);
+        string Key(EngineFact item) => item.Kind == EngineResourceKind.Volume
+            ? Digest(engine, item.Kind, item.Name, item.Driver, item.Scope, item.Created)
+            : Digest(engine, item.Kind, item.Id);
+
+        var consumers = facts.Where(x => x.Kind == EngineResourceKind.Container)
+            .SelectMany(c => c.Mounts!.Where(m => m.Type == "volume").Select(m => (m.Source, Container: Key(c))))
+            .ToLookup(x => x.Source, x => x.Container, StringComparer.Ordinal);
+        var summary = ObservationSummary.Create(clock.GetUtcNow(), sources);
+        var result = new List<ObservedResource<DockerResourceItem>>();
+        foreach (var fact in facts)
+        {
+            ct.ThrowIfCancellationRequested();
+            var key = Key(fact);
+            string[] usedBy = fact.Kind == EngineResourceKind.Volume
+                ? consumers[fact.Name].Distinct().Order(StringComparer.Ordinal).ToArray() : [];
+            var mounts = fact.Mounts?.OrderBy(m => m.Destination, StringComparer.Ordinal).ToArray();
+            var revision = Digest(key, fact.Name, fact.State, fact.Driver, fact.Scope, fact.Created,
+                mounts, fact.Compose, fact.ImageId, usedBy, summary.Outcome);
+            var reason = usedBy.Length > 0 ? "volume_in_use" :
+                summary.Outcome != ObservationOutcome.Complete ? "inventory_incomplete" : "ownership_unverified";
+            result.Add(new("docker.engine", key, "native", revision,
+                new(fact.Kind, fact.Name, fact.State, usedBy, fact.Compose != null),
+                [new("remove", ActionAvailability.Denied, reason),
+                 new("deploy", ActionAvailability.Denied, "source_unverified")]));
+        }
+        return new(summary, result);
+
+        Observation<ObservedResource<DockerResourceItem>> Missing(bool unsupported = false)
+        {
+            ct.ThrowIfCancellationRequested();
+            return new(ObservationSummary.Create(clock.GetUtcNow(), [Failed("docker.engine", unsupported)]), []);
+        }
+    }
+
+    private static bool ReadFailure(Exception e) => e is DockerReadException or IOException or TimeoutException
+        or UnauthorizedAccessException or NotSupportedException or JsonException;
+
+    private static ObservationSource Failed(string source, bool unsupported) => new(source,
+        unsupported ? ObservationSourceStatus.Unsupported : ObservationSourceStatus.Failed,
+        [new(source, unsupported ? "unsupported" : "inventory_unavailable", !unsupported)]);
+
+    private static bool ImageId(string id) => id is { Length: 71 } && id.StartsWith("sha256:", StringComparison.Ordinal) && FullId(id[7..]);
+    private static bool FullId(string id) => id is { Length: 64 } && id.All(char.IsAsciiHexDigitLower);
+
+    private static bool Valid(EngineFact row) => !string.IsNullOrWhiteSpace(row.Name) && row.Kind switch
+    {
+        EngineResourceKind.Container => FullId(row.Id) && ImageId(row.ImageId)
+            && !string.IsNullOrWhiteSpace(row.State) && row.Mounts != null &&
+            row.Mounts.All(m => m.Type is "volume" or "bind" or "tmpfs" &&
+                (m.Type == "tmpfs" || !string.IsNullOrWhiteSpace(m.Source)) && !string.IsNullOrWhiteSpace(m.Destination)) &&
+            row.Mounts.DistinctBy(m => m.Destination).Count() == row.Mounts.Count,
+        EngineResourceKind.Network => FullId(row.Id),
+        EngineResourceKind.Image => ImageId(row.Id),
+        EngineResourceKind.Volume => !string.IsNullOrWhiteSpace(row.Driver) && !string.IsNullOrWhiteSpace(row.Scope)
+            && System.Text.RegularExpressions.Regex.IsMatch(row.Created, @"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,9})?(Z|[+-]\d{2}:\d{2})$")
+            && DateTimeOffset.TryParse(row.Created, System.Globalization.CultureInfo.InvariantCulture,
+                System.Globalization.DateTimeStyles.None, out var created) && created > DateTimeOffset.UnixEpoch,
+        _ => false
+    };
+}

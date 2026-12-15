@@ -1,6 +1,6 @@
 # P3 · 六个内置应用的原生管理推广实施方案
 
-**状态为设计待实施，尚未放行。** 基线取自 [P0 盘点](RelaxKonOS.StatelessApplications.P0.md) 和当前源码。遵循[总体设计](RelaxKonOS.StatelessApplications.Design.md)的 B02 → B03 → B04 → B08 → B09 → B07 顺序。本文给出目标接口与工作包，未修改现行协议或验证实机能力。
+**状态为隔离原型实施中，尚未放行。** 基线取自 [P0 盘点](RelaxKonOS.StatelessApplications.P0.md) 和当前源码。遵循[总体设计](RelaxKonOS.StatelessApplications.Design.md)的 B02 → B03 → B04 → B08 → B09 → B07 顺序。本文给出目标接口与工作包，未修改现行协议或验证实机能力。
 
 ## 1. 准入和目标
 
@@ -43,6 +43,8 @@
 跨模块契约放在已有 Contracts 程序集，传输模型放在 [Protocol](../../Shared/RelaxKonOS.Protocol/)，同步更新 [SDK](../../Framework/RelaxKonOS.App.SDK/)、宿主注册、能力代理、模块、Helper、路由常量、正式包、调用方、测试替身、示例和说明。每个领域一次切换，不保留旧路由别名、兼容解析或旧台账回退。沿用原有受限执行能力，按领域增加必要的枚举、复核和局部变更操作。
 
 ## 3. P3-01 · B02 Docker
+
+[Engine 观察原型](../../RelaxKonOS.Server/Docker/DockerEngineObservation.cs) 使用服务器内部授权范围和连接代次。[夹具](../../Tests/Server/RelaxKonOS.Server.Tests/DockerObservationChecks.cs) 通过 --docker-observation-only 执行。当前未接入生产路由，授权策略仅供新观察边界使用。进度与限制见[实施记录](RelaxKonOS.StatelessApplications.Progress.md)。
 
 **基线。** [DockerCliEngineService](../../RelaxKonOS.Server/Docker/DockerCliEngineService.cs) 读取 Engine。[Compose 执行器](../../ServerModules/RelaxKonOS.ServerModule.Docker/DockerComposeExecutor.cs) 的部分接口按项目名取定义、查服务及执行动作，另有受管计划与标签校验。[DockerComposePaths](../../RelaxKonOS.Server/Docker/DockerComposePaths.cs) 定位 stack-operations.json。系统 D/docker-compose 和 Windows 个人 D/compose 可能保存不可重建的输入。ImageMirrors 和 docker_proxy_settings 单独管理。
 

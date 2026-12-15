@@ -785,6 +785,11 @@ if (args.Contains("--event-alerts-only"))
     Console.WriteLine("Event projection, recovery, and authenticated alert HTTP read checks passed.");
     return;
 }
+if (args is ["--docker-observation-only"])
+{
+    await DockerObservationChecks.RunAsync();
+    return;
+}
 if (args.Contains("--docker-resources-only"))
 {
     await DockerResourceChecks.RunAsync();
