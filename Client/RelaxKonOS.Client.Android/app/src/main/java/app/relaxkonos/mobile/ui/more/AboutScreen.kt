@@ -17,6 +17,8 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.input.ImeAction
 import app.relaxkonos.mobile.ui.common.searchClearIcon
 import app.relaxkonos.mobile.ui.common.searchShortcuts
+import app.relaxkonos.mobile.core.foldSearchWidth
+import app.relaxkonos.mobile.ui.common.filterScrollKey
 import app.relaxkonos.mobile.ui.common.searchTerms
 import app.relaxkonos.mobile.ui.icons.DesktopIcon
 import app.relaxkonos.mobile.ui.icons.DesktopIcons
@@ -111,7 +113,7 @@ private fun LicenseNoticesScreen(onBack: () -> Unit, modifier: Modifier, active:
     val keyboard = LocalSoftwareKeyboardController.current
     val searchButton = remember { FocusRequester() }
     var restoreFocus by remember { mutableStateOf(false) }
-    val terms = remember(query) { searchTerms(query) }
+    val terms = remember(query) { searchTerms(query.foldSearchWidth()).filterScrollKey() }
     val matches = remember(notices, terms) { notices.filter { it.matches(terms) } }
     val reading = rememberScrollState()
     val scroll = if (terms.isEmpty()) reading else key(terms) { rememberScrollState() }
@@ -173,14 +175,14 @@ private fun LicenseNoticesScreen(onBack: () -> Unit, modifier: Modifier, active:
                 matches.forEach { notice ->
                     Column(verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
                         if (notice.title.isNotBlank()) Text(
-                            text = licenseDisplayText(notice.title),
+                            text = notice.title,
                             style = MaterialTheme.typography.titleSmall,
                             modifier = Modifier.semantics { heading() },
                         )
                         notice.blocks.forEach { block ->
                             Text(
-                                text = licenseDisplayText(block),
-                                style = if (block.startsWith("### ")) MaterialTheme.typography.titleSmall
+                                text = block.text,
+                                style = if (block.heading) MaterialTheme.typography.titleSmall
                                     else MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
                             )
                         }

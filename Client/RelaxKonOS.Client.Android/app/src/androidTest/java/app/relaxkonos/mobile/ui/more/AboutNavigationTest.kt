@@ -35,7 +35,7 @@ class AboutNavigationTest {
         val top = anchor.fetchSemanticsNode().boundsInRoot.top
         action(R.string.common_search).performClick()
         val field = rule.onNode(hasSetTextAction())
-        field.performTextInput("yamldotnet  aaubry")
+        field.performTextInput("ＹａｍｌＤｏｔＮｅｔ　aaubry")
         field.performImeAction()
         rule.onNodeWithText("YamlDotNet").assertIsDisplayed()
         anchor.assertDoesNotExist()
