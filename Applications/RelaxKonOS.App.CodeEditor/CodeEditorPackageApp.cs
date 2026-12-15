@@ -18,7 +18,7 @@ namespace RelaxKonOS.App.CodeEditor;
 public sealed class CodeEditorPackageApp : IExternalRemoteApplication, IExternalFileOpenApplication
 {
     public ApplicationManifest Manifest { get; } = new(new AppId("relaxkonos.codeeditor"), "Code Editor",
-        "1.0.7", "💻", "Syntax-highlighted editor for remote files",
+        "1.0.8", "💻", "Syntax-highlighted editor for remote files",
         [AppPermissions.ServerFilesRead, AppPermissions.ServerFilesWrite],
         SupportedFileExtensions: CodeEditorFileTypes.SupportedExtensions,
         SupportedFileNames: CodeEditorFileTypes.SupportedFileNames, SupportsTextFiles: true);

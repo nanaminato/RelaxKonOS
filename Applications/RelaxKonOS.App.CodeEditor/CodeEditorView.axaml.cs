@@ -187,7 +187,9 @@ public partial class CodeEditorView : UserControl
         if (_viewModel?.IsTextDocument != true || (replace && _viewModel.IsReadOnly)) return;
         _viewModel.IsCompactFolderOpen = false;
         var selection = Editor.TextArea.Selection;
-        if (_searchPanel.IsClosed && !selection.IsEmpty && selection is not RectangleSelection
+        // Switching modes inside the panel must not copy its own highlighted result.
+        var fromDocument = Editor.TextArea.IsKeyboardFocusWithin && !_searchPanel.IsKeyboardFocusWithin;
+        if ((_searchPanel.IsClosed || fromDocument) && !selection.IsEmpty && selection is not RectangleSelection
             && selection.StartPosition.Line == selection.EndPosition.Line)
         {
             var text = Editor.SelectedText;

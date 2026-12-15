@@ -638,6 +638,18 @@ internal static class EditorDraftStateChecks
             view.FocusFind();
             Dispatcher.UIThread.RunJobs();
             Check(search.SearchPattern == @"a\.b", "Regex mode treats selected source as literal text.");
+            editor.TextArea.Focus();
+            editor.Select(9, 4);
+            view.FocusReplace();
+            Dispatcher.UIThread.RunJobs();
+            Check(search.IsReplaceMode && search.SearchPattern == "beta" && search.ReplacePattern == "delta",
+                "Selecting a new identifier in the editor updates the open panel without discarding the replacement.");
+            editor.TextArea.Focus();
+            editor.Select(0, 3);
+            view.FocusFind();
+            Dispatcher.UIThread.RunJobs();
+            Check(!search.IsReplaceMode && search.SearchPattern == @"a\.b" && search.ReplacePattern == "delta",
+                "Reusing Find from source escapes the new selection and keeps the replacement draft.");
             search.Close();
             search.UseRegex = false;
             editor.Undo();
