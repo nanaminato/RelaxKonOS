@@ -10,6 +10,7 @@ using Avalonia.Controls.Templates;
 using Avalonia.Layout;
 using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
+using RelaxKonOS.Core.Input;
 using RelaxKonOS.Protocol.ProcessGuardian;
 
 namespace RelaxKonOS.App.ProcessGuardian;
@@ -76,12 +77,14 @@ public sealed class ProcessGuardianViews(Func<string, string> localize)
         };
         filter.TextChanged += (_, _) =>
         {
-            var terms = (filter.Text ?? "").Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+            var terms = SearchText.FoldWidth(filter.Text ?? "").Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
             clear.IsVisible = !string.IsNullOrEmpty(filter.Text);
             rows.Filter = terms.Length == 0 ? null : item =>
             {
                 var row = (GuardianWorkloadDto)item;
                 var fields = new[] { row.Name, row.Id, row.ProcessId?.ToString(), row.RunAs, row.ExecutablePath, row.WorkingDirectory };
+                for (var i = 0; i < fields.Length; i++)
+                    if (fields[i] is { } value) fields[i] = SearchText.FoldWidth(value);
                 return terms.All(term => fields.Any(field => field?.Contains(term, StringComparison.OrdinalIgnoreCase) == true));
             };
             UpdateEmpty();
@@ -101,6 +104,8 @@ public sealed class ProcessGuardianViews(Func<string, string> localize)
             }
             else if (e.Key == Key.Escape && e.KeyModifiers == KeyModifiers.None && !string.IsNullOrEmpty(filter.Text))
                 Clear();
+            else if (e.Key == Key.Enter && e.KeyModifiers == KeyModifiers.None && filter.IsFocused && empty.IsVisible)
+                filter.SelectAll();
             else if (e.Key == Key.Down && e.KeyModifiers == KeyModifiers.None && filter.IsFocused && rows.Count > 0)
             {
                 table.SelectedIndex = 0;
@@ -434,6 +439,8 @@ public sealed class ProcessGuardianViews(Func<string, string> localize)
             }
             else if (e.Key == Key.Escape && e.KeyModifiers == KeyModifiers.None && !string.IsNullOrEmpty(filter.Text))
                 Clear();
+            else if (e.Key == Key.Enter && e.KeyModifiers == KeyModifiers.None && filter.IsFocused && vm.NoMatches)
+                filter.SelectAll();
             else return;
             e.Handled = true;
         }, RoutingStrategies.Tunnel);

@@ -2,6 +2,7 @@ using System.Collections.ObjectModel;
 using System.Globalization;
 using CommunityToolkit.Mvvm.ComponentModel;
 using RelaxKonOS.AppSDK;
+using RelaxKonOS.Core.Input;
 using RelaxKonOS.Protocol.ProcessGuardian;
 
 namespace RelaxKonOS.App.ProcessGuardian;
@@ -25,7 +26,7 @@ public sealed class GuardianLogWindowViewModel(
 
     public void Filter(string? query)
     {
-        _query = query?.Trim() ?? string.Empty;
+        _query = SearchText.FoldWidth(query?.Trim() ?? string.Empty);
         UpdateLines();
     }
 
@@ -48,7 +49,7 @@ public sealed class GuardianLogWindowViewModel(
         var index = 0;
         foreach (var line in _displayed)
         {
-            if (!line.Contains(_query, StringComparison.OrdinalIgnoreCase)) continue;
+            if (_query.Length > 0 && !SearchText.FoldWidth(line).Contains(_query, StringComparison.OrdinalIgnoreCase)) continue;
             if (index == Lines.Count) Lines.Add(line);
             else if (Lines[index] != line) Lines[index] = line;
             index++;

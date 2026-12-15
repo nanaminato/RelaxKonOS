@@ -15,7 +15,7 @@ public sealed class ProcessGuardianPackageApp : IExternalRemoteApplication
     private const string TitleKey = "application.relaxkonos.processguardian.display_name";
     private const string HelperKey = "common.problem.privileged_helper_unavailable";
 
-    public ApplicationManifest Manifest { get; } = new(new AppId("relaxkonos.processguardian"), "Process Guardian", "1.1.2", "🛡",
+    public ApplicationManifest Manifest { get; } = new(new AppId("relaxkonos.processguardian"), "Process Guardian", "1.1.3", "🛡",
         "View and manage workloads supervised by the Guardian Agent",
         [AppPermissions.ServerGuardianRead, AppPermissions.ServerGuardianManage],
         ServerRequirements: new ApplicationServerRequirements(Capabilities: [ServerCapabilities.Guardian]),

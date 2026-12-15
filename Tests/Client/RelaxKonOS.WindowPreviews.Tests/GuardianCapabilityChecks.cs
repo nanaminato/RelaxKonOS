@@ -134,7 +134,7 @@ internal static class GuardianCapabilityChecks
             restored.Focus();
             Press(Key.F, PhysicalKey.F, RawInputModifiers.Control);
             if (!search.IsFocused || search.Bounds.Width < 200) throw new InvalidOperationException("Narrow workload search is inaccessible.");
-            host.KeyTextInput("WORKER  second 777");
+            host.KeyTextInput("ＷＯＲＫＥＲ　second ７７７");
             Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
             Press(Key.Down, PhysicalKey.ArrowDown);
             if (!grid.IsKeyboardFocusWithin || !ReferenceEquals(grid.SelectedItem, updated) || grid.ItemsSource.Cast<object>().Count() != 1)
@@ -149,6 +149,9 @@ internal static class GuardianCapabilityChecks
             if (grid.IsVisible || !list.GetVisualDescendants().OfType<TextBlock>().Single(b => b.Name == "NoWorkloadMatches").IsVisible)
                 throw new InvalidOperationException("A changed PID must leave no matching workload.");
             if (!search.IsFocused) throw new InvalidOperationException("A disappearing result lost keyboard focus.");
+            Press(Key.Enter, PhysicalKey.Enter);
+            if (search.SelectedText != "ＷＯＲＫＥＲ　second ７７７" || service.Writes != 1)
+                throw new InvalidOperationException("A missed workload query should be selected unchanged without submitting an action.");
             Press(Key.Escape, PhysicalKey.Escape);
             if (!search.IsFocused || !grid.IsVisible || grid.ItemsSource.Cast<GuardianWorkloadDto>().Single().ProcessId != 888 || service.Writes != 1)
                 throw new InvalidOperationException("Clearing search did not restore the refreshed list.");
@@ -193,7 +196,7 @@ internal static class GuardianCapabilityChecks
             Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
             if (!model.Paused || !pause.IsEnabled || pause.Classes.Contains("primary") || model.Lines.Count != 2 || !model.Lines[0].EndsWith("first"))
                 throw new InvalidOperationException("Paused log display moved.");
-            filter.Text = " ERROR ";
+            filter.Text = " ＥＲＲＯＲ ";
             Dispatcher.UIThread.RunJobs();
             if (!model.Lines.Single().EndsWith("Error 1")) throw new InvalidOperationException("Paused filtering lost the snapshot.");
             ClickPause();
@@ -213,14 +216,17 @@ internal static class GuardianCapabilityChecks
             view.GetLogicalDescendants().OfType<Button>().Single(b => Equals(b.Content, Label("process_guardian.logs_timeline"))).Focus();
             host.KeyPress(Key.F, RawInputModifiers.Control, PhysicalKey.F, null);
             host.KeyRelease(Key.F, RawInputModifiers.Control, PhysicalKey.F, null);
-            if (!filter.IsFocused || filter.SelectedText != " ERROR ") throw new InvalidOperationException("Cannot replace a log filter.");
+            if (!filter.IsFocused || filter.SelectedText != " ＥＲＲＯＲ ") throw new InvalidOperationException("Cannot replace a log filter.");
             pause.Focus();
             host.KeyPress(Key.F, RawInputModifiers.Meta, PhysicalKey.F, null);
             host.KeyRelease(Key.F, RawInputModifiers.Meta, PhysicalKey.F, null);
-            if (!filter.IsFocused || filter.SelectedText != " ERROR ") throw new InvalidOperationException("Command+F missed the log filter.");
+            if (!filter.IsFocused || filter.SelectedText != " ＥＲＲＯＲ ") throw new InvalidOperationException("Command+F missed the log filter.");
             host.KeyTextInput("missing");
             Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
             if (!model.NoMatches || model.Lines.Count != 0) throw new InvalidOperationException("Missing log filter empty state.");
+            host.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+            host.KeyRelease(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+            if (filter.SelectedText != "missing") throw new InvalidOperationException("A missed log query should be ready for correction.");
             host.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
             host.KeyRelease(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
             Dispatcher.UIThread.RunJobs();
