@@ -31,6 +31,7 @@
         "terminal.close_active.title": "ターミナルを閉じる",
         "terminal.close_active.message": "このウィンドウを閉じると、すべてのタブのサーバーセッションが終了します。",
         "terminal.close_active.confirm": "閉じてセッションを終了",
+        "terminal.context.clear_query": "検索語をクリア",
         "terminal.context.find": "出力を検索",
         "terminal.context.previous_match": "前の一致",
         "terminal.context.next_match": "次の一致",

@@ -31,6 +31,7 @@
         "terminal.close_active.title": "Close terminal",
         "terminal.close_active.message": "Closing this window ends all of its terminal sessions on the server.",
         "terminal.close_active.confirm": "Close and end session",
+        "terminal.context.clear_query": "Clear search",
         "terminal.context.find": "Find in output",
         "terminal.context.previous_match": "Previous match",
         "terminal.context.next_match": "Next match",

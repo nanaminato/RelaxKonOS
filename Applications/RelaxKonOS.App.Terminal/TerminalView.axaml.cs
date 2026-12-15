@@ -39,6 +39,11 @@ public partial class TerminalView : UserControl, ITerminalTabContent
         PreviousMatch.Click += (_, _) => MoveMatch(true);
         NextMatch.Click += (_, _) => MoveMatch(false);
         CloseFind.Click += (_, _) => EndFind(true);
+        ClearQuery.Click += (_, _) =>
+        {
+            FindBox.Focus();
+            FindBox.Clear();
+        };
         // The engine completes searches asynchronously without a status event.
         _findTimer.Tick += (_, _) => RefreshFindCount();
         FindBox.TextChanged += (_, _) =>
@@ -189,13 +194,21 @@ public partial class TerminalView : UserControl, ITerminalTabContent
         if (_surface is null || DataContext is not TerminalTabViewModel model) return;
         var (position, total) = _surface.SearchStatus;
         var empty = string.IsNullOrEmpty(FindBox.Text);
+        ClearQuery.IsVisible = !empty;
+        if (total <= 1 && (PreviousMatch.IsFocused || NextMatch.IsFocused)) FindBox.Focus();
         FindCount.Text = empty ? "" : total <= 0 ? model.NoMatchesLabel : $"{position} / {total}";
         PreviousMatch.IsEnabled = NextMatch.IsEnabled = !empty && total > 1;
     }
 
     private void MoveMatch(bool previous)
     {
-        if (_surface is null || !NextMatch.IsEnabled) return;
+        if (_surface is null) return;
+        RefreshFindCount();
+        if (!NextMatch.IsEnabled)
+        {
+            if (FindBox.IsFocused && _surface.SearchStatus.Total == 0) FindBox.SelectAll();
+            return;
+        }
         _surface.MoveSearch(previous);
         RefreshFindCount();
     }

@@ -31,6 +31,7 @@
         "terminal.close_active.title": "关闭终端",
         "terminal.close_active.message": "关闭此窗口会结束其中所有标签页对应的服务器终端会话。",
         "terminal.close_active.confirm": "关闭并结束会话",
+        "terminal.context.clear_query": "清除查找内容",
         "terminal.context.find": "查找输出",
         "terminal.context.previous_match": "上一项",
         "terminal.context.next_match": "下一项",

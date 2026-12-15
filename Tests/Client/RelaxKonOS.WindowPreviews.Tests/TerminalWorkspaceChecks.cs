@@ -165,6 +165,15 @@ internal static class TerminalWorkspaceChecks
         Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
         Check(find.IsFocused && count.Text == model.NoMatchesLabel && !next.IsEnabled && find.Bounds.Width > 60,
             "No-match feedback must leave the compact input available.");
+        Press(Key.Enter, PhysicalKey.Enter);
+        Check(find.SelectedText == "missing", "Submitting a miss should select the query for correction.");
+        var clearQuery = view.FindControl<Button>("ClearQuery")!;
+        Check(clearQuery.IsEffectivelyVisible && clearQuery.Focus(), "Clear search must be keyboard accessible.");
+        Press(Key.Space, PhysicalKey.Space);
+        Check(find.IsFocused && string.IsNullOrEmpty(find.Text) && first.Query == "" && count.Text == "" &&
+            !clearQuery.IsVisible && !next.IsEnabled, "Clearing search keeps focus in the compact search bar.");
+        window.KeyTextInput("missing");
+        Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
         var status = view.FindControl<TextBlock>("FindSessionStatus")!;
         Check(!status.IsEffectivelyVisible, "A connected search should leave room for output.");
         first.Disconnect();
