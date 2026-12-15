@@ -37,8 +37,12 @@ internal static partial class NginxNativeChecks
             var coverage = NginxFileCoverage.Build(inventory, graphs, instance, default)!;
             var check = new NginxRouteCheck("one.example", 80, "/", false, false,
                 new(200, new string('a', 64), null), new(404, new string('b', 64), null));
+            var directoryRef = "nd_" + new string('a', 64);
             var grant = new NginxEditGrant("plan", coverage, true, [check],
-                id => id == "approved" ? folder.FullName : null, _ => false, _ => true);
+                new Dictionary<string, NginxDirectoryBinding>
+                {
+                    [directoryRef] = new(folder.FullName, "identity", clock.Now.AddMinutes(10))
+                }, _ => false, _ => true);
             Task<NginxPlannedChange> Plan(SiteChangeIntent intent, string? token = null) =>
                 planner.PlanAsync(scope, instance, source, grant, intent, token, default);
             var update = new SiteChangeIntent(SiteChangeKind.Update, row.Revision, row.SiteRef, Changes:
@@ -91,7 +95,7 @@ internal static partial class NginxNativeChecks
             await Reject(deletion);
             var creation = new SiteChangeIntent(SiteChangeKind.Create, row.Revision,
                 CreateTargetRef: presenter.CreateTarget(scope, instance, graph.Revision!),
-                NewSite: new("three.example", 8080, "approved"));
+                NewSite: new("three.example", 8080, directoryRef));
             var created = await Plan(creation);
             TestAssert.Assert(created.Patch.Parsed.Directives.Single().Block!.Count == 3
                 && created.Preview.Differences.Last() is { Redacted: true, After: null }

@@ -12,14 +12,14 @@ public sealed record NativeSiteOption(string Label, SiteChangeKind Kind, string?
     SiteFieldKind? Field, string? FieldRef);
 
 public sealed partial class NativeSiteEditor(ISystemLanguage language, INativeWebSites api, string instance,
-    Func<bool> canManage, Func<CancellationToken, Task<string?>> chooseDirectory, TimeProvider clock,
+    Func<bool> canManage, TimeProvider clock,
     Action<WebServerSiteObservation?> observed) : ObservableObject, IDisposable
 {
     private WebServerSiteObservation? _snapshot;
     private CancellationTokenSource? _active;
     private (SiteChangeIntent Intent, SiteChangePreview Preview)? _review;
     private Guid? _pending;
-    private string? _directory;
+    private SiteDirectoryReference? _directory;
     private bool _disposed;
     private string _state = "";
     private long _version;
@@ -135,13 +135,13 @@ public sealed partial class NativeSiteEditor(ISystemLanguage language, INativeWe
         int Parse(string value) => int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out var n) ? n : 0;
         if (option.Kind == SiteChangeKind.Create)
             return new(option.Kind, revision, CreateTargetRef: _snapshot.CreateTargetRef,
-                NewSite: new(Value, Parse(Port), _directory ?? ""));
+                NewSite: new(Value, Parse(Port), _directory?.RootRef ?? ""));
         if (option.Kind == SiteChangeKind.Delete) return new(option.Kind, revision, option.SiteRef);
         var field = option.Field!.Value;
         return new(option.Kind, revision, option.SiteRef, Changes: [new(option.FieldRef!, field,
             Port: field == SiteFieldKind.ListenPort ? Parse(Value) : null,
             Name: field == SiteFieldKind.ServerName ? Value : null,
-            RootRef: field == SiteFieldKind.Root ? _directory : null,
+            RootRef: field == SiteFieldKind.Root ? _directory?.RootRef : null,
             Upstream: field == SiteFieldKind.ProxyPass ? Value : null)]);
     }
 
@@ -171,7 +171,9 @@ public sealed partial class NativeSiteEditor(ISystemLanguage language, INativeWe
         if (_pending != null || !ShowDirectory) return;
         Invalidate();
         var version = _version;
-        var reference = await chooseDirectory(ct);
+        _directory = null;
+        var reference = await api.ChooseDirectoryAsync(instance,
+            WebServerLocalization.Resolve(language, "webservers.site.dialog.choose_static_root"), ct);
         if (version == _version && !_disposed && canManage()) _directory = reference;
     });
 
@@ -180,6 +182,12 @@ public sealed partial class NativeSiteEditor(ISystemLanguage language, INativeWe
     {
         if (_pending != null) return;
         Invalidate();
+        if (ShowDirectory && _directory?.ExpiresAtUtc <= clock.GetUtcNow())
+        {
+            _directory = null;
+            State("expired");
+            return;
+        }
         if (Intent() is not { } intent || !intent.IsValid()) { State("invalid"); return; }
         var version = _version;
         try

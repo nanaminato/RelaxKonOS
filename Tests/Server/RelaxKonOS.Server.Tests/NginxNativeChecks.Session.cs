@@ -22,6 +22,12 @@ internal static partial class NginxNativeChecks
                 ServerProcessIdentity.CurrentStableIdentity()!, Environment.UserName, Path.GetTempPath()));
     }
 
+    private sealed class DirectoryPolicy(string root) : INginxDirectoryPolicy
+    {
+        public Task<NginxDirectorySource?> AuthorizedRootsAsync(ObservationScope scope, NginxInstance target,
+            CancellationToken ct) => Task.FromResult<NginxDirectorySource?>(new([root]));
+    }
+
     private sealed class Catalog(NginxProbePlan plan) : INginxLaunchCatalog
     {
         internal int Calls;
@@ -48,6 +54,7 @@ internal static partial class NginxNativeChecks
         services.AddAuthorization(o =>
         {
             o.AddPolicy(FileAuthorizationPolicies.Read, p => p.RequireClaim("read"));
+            o.AddPolicy(FileAuthorizationPolicies.List, p => p.RequireClaim("list"));
             o.AddPolicy(FileAuthorizationPolicies.Write, p => p.RequireClaim("write"));
         });
         using var provider = services.BuildServiceProvider();
@@ -100,10 +107,47 @@ internal static partial class NginxNativeChecks
             reference = await ListAsync();
             var approvedRoot = root.CreateSubdirectory("www").FullName;
             var authority = new FixtureAuthority(new(discovery, new NginxDirectorySource([config]), "approved",
-                false, [], id => id == "root-ref" ? approvedRoot : null, _ => false, _ => true));
+                false, [], _ => false, _ => true));
+            var directoryClock = new ReviewClock();
+            var directoryTokens = new NginxDirectoryTokens();
+            var directories = new NginxSiteDirectories(api, provider.GetRequiredService<IAuthorizationService>(),
+                new LocalFileService(new UploadSessionChecks.SystemMode()), new DirectoryPolicy(approvedRoot),
+                directoryTokens, directoryClock);
+            identity.AddClaim(new("write", "true"));
+            identity.AddClaim(new("list", "true"));
+            var selection = (Ok<SiteDirectoryReference>)await directories.SelectAsync(reference,
+                new(approvedRoot), principal, default);
+            var ticket = selection.Value!;
+            var actual = (await discovery.ObserveAsync(scope, default)).Items.Single();
+            var rawIntent = new SiteChangeIntent(SiteChangeKind.Create, new string('a', 64),
+                CreateTargetRef: "nc_" + new string('b', 64), NewSite: new("site.example", 8080, ticket.RootRef));
+            foreach (var foreign in new[]
+            {
+                presenter.InstanceRef(scope with { SessionId = Guid.NewGuid() }, actual),
+                presenter.InstanceRef(scope with { WorkspaceId = Guid.NewGuid() }, actual),
+                presenter.InstanceRef(scope, actual with { Stamp = "other" })
+            })
+            {
+                try
+                {
+                    directoryTokens.Open(foreign, ticket.RootRef);
+                    throw new Exception("Directory grant crossed a scope or instance.");
+                }
+                catch (UnauthorizedAccessException) { }
+            }
+            directoryClock.Now = ticket.ExpiresAtUtc;
+            try
+            {
+                await directories.ResolveAsync(principal, scope, actual, reference, rawIntent, default);
+                throw new Exception("Expired directory grant accepted.");
+            }
+            catch (UnauthorizedAccessException) { }
+            identity.RemoveClaim(identity.FindFirst("list")!);
+            identity.RemoveClaim(identity.FindFirst("write")!);
+            directoryClock.Now = DateTimeOffset.UtcNow;
             var preview = new NginxPreviewSession(api, provider.GetRequiredService<IAuthorizationService>(),
-                authority, presenter, new NginxChangePlanner(presenter, TimeProvider.System));
-            await HttpAsync(api, principal, reference, root.FullName, preview, authority);
+                authority, presenter, new NginxChangePlanner(presenter, TimeProvider.System), directories);
+            await HttpAsync(api, principal, reference, root.FullName, preview, authority, directories);
             var revokeAt = catalog.Calls + 2;
             catalog.During = calls => { if (calls == revokeAt) validity.ExpireSession(principal); };
             TestAssert.Assert(await api.SitesAsync(reference, principal, default) is ForbidHttpResult,

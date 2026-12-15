@@ -15,7 +15,7 @@ public sealed record SiteFieldPatch([property: JsonRequired] string FieldRef,
     {
         SiteFieldKind.ListenPort => Port is >= 1 and <= 65535 && Name == null && RootRef == null && Upstream == null,
         SiteFieldKind.ServerName => Name is { Length: > 0 and <= 253 } && Port == null && RootRef == null && Upstream == null,
-        SiteFieldKind.Root => RootRef is { Length: > 0 and <= 256 } && Name == null && Port == null && Upstream == null,
+        SiteFieldKind.Root => SiteDirectoryReference.Valid(RootRef) && Name == null && Port == null && Upstream == null,
         SiteFieldKind.ProxyPass => Upstream is { Length: > 0 and <= 2048 } && Name == null && Port == null && RootRef == null,
         _ => false
     };
@@ -35,7 +35,8 @@ public sealed record SiteChangeIntent(
         && Kind switch
         {
             SiteChangeKind.Create => SiteRef == null && WebServerSiteField.Reference(CreateTargetRef, "nc_")
-                && NewSite is { Name.Length: > 0 and <= 253, Port: >= 1 and <= 65535, RootRef.Length: > 0 and <= 256 }
+                && NewSite is { Name.Length: > 0 and <= 253, Port: >= 1 and <= 65535 }
+                && SiteDirectoryReference.Valid(NewSite.RootRef)
                 && Changes == null,
             SiteChangeKind.Update => WebServerSiteField.Reference(SiteRef, "ns_") && CreateTargetRef == null
                 && NewSite == null && Changes is { Count: > 0 and <= 64 } && Changes.All(c => c is { Valid: true })

@@ -87,7 +87,7 @@ internal static partial class NginxNativeChecks
     }
 
     private static async Task HttpAsync(NginxReadSession api, ClaimsPrincipal user, string reference, string root,
-        NginxPreviewSession preview, FixtureAuthority authority)
+        NginxPreviewSession preview, FixtureAuthority authority, NginxSiteDirectories directories)
     {
         var builder = WebApplication.CreateBuilder();
         builder.Logging.ClearProviders();
@@ -96,6 +96,7 @@ internal static partial class NginxNativeChecks
         builder.Services.AddSingleton<IServerModeResolver>(new UploadSessionChecks.SystemMode());
         builder.Services.AddSingleton(api);
         builder.Services.AddSingleton(preview);
+        builder.Services.AddSingleton(directories);
         using var state = new HostElevationSessionState();
         var elevations = new HostElevationSessionStore(new TestHostAccountPrivilegeService(),
             new UploadSessionChecks.SystemMode(), state);
@@ -138,12 +139,12 @@ internal static partial class NginxNativeChecks
         var row = sites.Items.Single();
         var intent = new SiteChangeIntent(SiteChangeKind.Update, row.Revision, row.SiteRef,
             Changes: [new(row.Listeners.Single().FieldRef, SiteFieldKind.ListenPort, Port: 8010)]);
-        TestAssert.Assert(await preview.PreviewAsync(reference, intent, user, default)
-            is Microsoft.AspNetCore.Http.HttpResults.ForbidHttpResult && authority.Calls == 0,
+        var route = WebServerApiRoutes.SitePreview.Replace("{id}", reference);
+        using var unauthorized = await client.PostAsJsonAsync(route, intent, json);
+        TestAssert.Assert(unauthorized.StatusCode == HttpStatusCode.Forbidden && authority.Calls == 0,
             "Read-only access never reaches the host-wide inventory.");
         var writeClaim = new Claim("write", "true");
         identity.AddClaim(writeClaim);
-        var route = WebServerApiRoutes.SitePreview.Replace("{id}", reference);
         using var response = await client.PostAsJsonAsync(route, intent, json);
         response.EnsureSuccessStatusCode();
         var result = await response.Content.ReadFromJsonAsync<SiteChangePreview>(json);
@@ -233,8 +234,30 @@ internal static partial class NginxNativeChecks
         var empty = await client.GetFromJsonAsync<WebServerSiteObservation>(sitesRoute, json);
         TestAssert.Assert(empty is { Revision: not null, CreateTargetRef: not null, Items.Count: 0 },
             "An empty graph has its own revision and a proposed insertion point.");
+        var pick = WebServerApiRoutes.SiteDirectory.Replace("{id}", reference);
+        var path = Path.Combine(root, "www");
+        Task<HttpResponseMessage> Choose(string selected) => client.PostAsJsonAsync(pick, new SiteDirectorySelection(selected), json);
+        using var noList = await Choose(path);
+        identity.AddClaim(new("list", "true"));
+        using var outside = await Choose(Path.Combine(root, "conf"));
+        using var choice = await Choose(path);
+        choice.EnsureSuccessStatusCode();
+        var ticket = await choice.Content.ReadFromJsonAsync<SiteDirectoryReference>(json);
+        TestAssert.Assert(noList.StatusCode == HttpStatusCode.Forbidden && outside.StatusCode == HttpStatusCode.Forbidden
+            && ticket != null && !(await choice.Content.ReadAsStringAsync()).Contains(Path.GetFileName(root)),
+            "File list and publication scope are independent and path disclosure is unnecessary.");
         var create = new SiteChangeIntent(SiteChangeKind.Create, empty!.Revision, CreateTargetRef: empty.CreateTargetRef,
-            NewSite: new("created.example", 8090, "root-ref"));
+            NewSite: new("created.example", 8090, ticket!.RootRef));
+        identity.RemoveClaim(identity.FindFirst("list")!);
+        using var revoked = await client.PostAsJsonAsync(route, create, json);
+        identity.AddClaim(new("list", "true"));
+        Directory.Move(path, path + ".old");
+        Directory.CreateDirectory(path);
+        using var replaced = await client.PostAsJsonAsync(route, create, json);
+        TestAssert.Assert(revoked.StatusCode == HttpStatusCode.Forbidden && replaced.StatusCode == HttpStatusCode.Forbidden,
+            "Neither revoked access nor a replacement at the same path inherits the grant.");
+        Directory.Delete(path);
+        Directory.Move(path + ".old", path);
         using var proposed = await client.PostAsJsonAsync(route, create, json);
         proposed.EnsureSuccessStatusCode();
         var approved = await proposed.Content.ReadFromJsonAsync<SiteChangePreview>(json);

@@ -7,6 +7,7 @@ namespace RelaxKonOS.AppSDK;
 public interface INativeWebSites
 {
     Task<WebServerSiteObservation> ListSitesAsync(string instanceRef, CancellationToken ct);
+    Task<SiteDirectoryReference?> ChooseDirectoryAsync(string instanceRef, string title, CancellationToken ct);
     Task<SiteChangePreview> PreviewSiteChangeAsync(string instanceRef, SiteChangeIntent intent, CancellationToken ct);
     Task<SiteChangeResult> ApplySiteChangeAsync(string instanceRef, ApplySiteChangeRequest request, CancellationToken ct);
     Task<SiteChangeResult> DeleteSiteAsync(string instanceRef, string siteRef, ApplySiteChangeRequest request, CancellationToken ct);

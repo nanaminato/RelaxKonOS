@@ -36,6 +36,17 @@ internal sealed class NginxLocalSiteExecution(Guid operation, NginxDirectorySour
         left.Identity == right.Identity && left.PathStamp == right.PathStamp && left.Security == right.Security
         && left.Bytes.AsSpan().SequenceEqual(right.Bytes);
 
+    private bool DirectoriesCurrent(NginxPlannedChange plan)
+    {
+        foreach (var directory in plan.Directories)
+        {
+            if (directory.ExpiresAtUtc <= clock.GetUtcNow()
+                || new NginxDirectorySource([directory.Path]).IdentifyDirectory(directory.Path) != directory.Stamp)
+                return false;
+        }
+        return true;
+    }
+
     public async Task<SiteExchange> ExchangeAsync(bool restore, CancellationToken ct)
     {
         if (_plan is not { } plan || _restoring || restore != _dispatched || restore && _written == null)
@@ -44,6 +55,7 @@ internal sealed class NginxLocalSiteExecution(Guid operation, NginxDirectorySour
         NginxFileImage current;
         try
         {
+            if (!restore && !DirectoriesCurrent(plan)) return SiteExchange.Conflict;
             snapshot = await vault.ReadAsync(operation, NativeSiteProof.From(plan), ct);
             current = await source.CaptureAsync(snapshot.Path, ct);
         }
@@ -68,6 +80,7 @@ internal sealed class NginxLocalSiteExecution(Guid operation, NginxDirectorySour
 
     private async Task<bool> StableAsync(bool original, CancellationToken ct) =>
         _written != null && _restoring == original
+        && (original || DirectoriesCurrent(_plan!))
         && Same(await source.CaptureAsync(_plan!.Patch.Origin.Path, ct), _written);
 
     public async Task<bool> ValidateAsync(bool original, CancellationToken ct) =>

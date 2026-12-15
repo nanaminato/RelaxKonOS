@@ -4,14 +4,15 @@
 
 以下路由只注册在隔离验收服务。生产切换仍需平台执行器、恢复核验、客户端和包清单同步完成，参见 [P2-02](../platform/RelaxKonOS.StatelessApplications.P2-02.md)。
 
+- POST `/{id}/sites/directory-reference` 将服务器文件选择器选定的目录换为有效期十分钟的 RootRef。目录必须位于执行端已获发布许可的范围内，且调用方拥有文件读取、列举和写入授权。服务端按当前系统身份核验目录，不自动授予 ACL。切换实例或会话、替换目录、撤权或进程重启后需重新选择。评审不能晚于引用到期。
 - POST `/{id}/sites/preview` 接收 SiteChangeIntent。目录和上游值不回显。调用方只提交当前作用域的引用，评审五分钟内有效。
 - POST `/{id}/sites` 接收 ApplySiteChangeRequest，包含 OperationId、ReviewId 和原创建或更新意图。DELETE `/{id}/sites/{siteId}` 使用相同请求结构，强制删除意图和路径一致。提交要求会话写权限和当前实例 NginxConfigurationWrite 提升。缺少修订返回 428。
 - GET `/operations/{operationId}` 在主机、主体、工作区、应用和执行身份范围内查询 SiteChangeResult。重复提交已登记的进行中请求返回 202 和 Location，同号异内容返回 409。响应丢失后先查询，查无结果不能证明未执行。
 - Switched、ValidationPassed、ReloadConfirmed、ProbePassed 记录候选配置的执行证据，空值表示没有确认。Restored 表示补偿完成，DiskVerified 表示停止实例仅通过磁盘验证。Unconfirmed 与 RecoveryRequired 均保留屏障，客户端按 Outcome 判断结果，不能只看 HTTP 状态码。
 
-隔离桌面视图通过 INativeWebSites 消费 WebServerSiteObservation。完整观察中的 preview 动作允许选择变更，直接写入仍受禁。单次可修改一个明确字段、提交一个静态站点模板或删除一个独立块。目录由调用方提供的授权选择器返回引用。评审展示行号、脱敏差异、重载要求和截止时间，改动草稿后须再次评审。
+隔离桌面视图通过 INativeWebSites 消费 WebServerSiteObservation。完整观察中的 preview 动作允许选择变更，直接写入仍受禁。单次可修改一个明确字段、提交一个静态站点模板或删除一个独立块。桌面能力代理使用服务器文件选择器，仅把短期引用传给编辑器。评审展示行号、脱敏差异、重载要求和截止时间，改动草稿后须再次评审。
 
-提交时生成操作号。连接中断后只查该号，未确认时锁定编辑。当前窗口在同一授权上下文切换实例时保留各自待查操作号，关闭或撤销授权时清除。冲突后保留文本草稿并取消目标选择。提交后的重新观察失败时旧列表显示原观察时间，禁用编辑。真实目录选择、跨窗口恢复和生产注册仍待接入。
+提交时生成操作号。连接中断后只查该号，未确认时锁定编辑。当前窗口在同一授权上下文切换实例时保留各自待查操作号，关闭或撤销授权时清除。冲突后保留文本草稿并取消目标选择。提交后的重新观察失败时旧列表显示原观察时间，禁用编辑。生产发布目录策略、跨窗口恢复和生产注册仍待接入。
 
 ## P2-02a · 首站引导核验
 

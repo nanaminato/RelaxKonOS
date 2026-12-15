@@ -9,7 +9,7 @@ namespace RelaxKonOS.App.WebServers;
 public sealed record NativeSiteRow(string SiteRef, string Names, string Listeners, bool ExplicitTls, string CurrentLanguage);
 
 public sealed partial class NativeSitesViewModel(ISystemLanguage language, Func<bool> canRead,
-    Func<bool> canManage, INativeWebSites api, Func<CancellationToken, Task<string?>> chooseDirectory, TimeProvider clock) : ObservableObject, IDisposable
+    Func<bool> canManage, INativeWebSites api, TimeProvider clock) : ObservableObject, IDisposable
 {
     public string CurrentLanguage => language.CurrentLanguage;
     private string? _instance;
@@ -93,7 +93,7 @@ public sealed partial class NativeSitesViewModel(ISystemLanguage language, Func<
         var resume = _operations.Remove(instance, out var operation);
         if (!resume && result?.Summary.Outcome != ObservationOutcome.Complete) return;
         var editor = new NativeSiteEditor(language, api, instance, () => canRead() && canManage(),
-            chooseDirectory, clock, latest =>
+            clock, latest =>
             {
                 _stale = latest == null;
                 _snapshot = latest ?? _snapshot;

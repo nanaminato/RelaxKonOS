@@ -28,6 +28,9 @@ internal static class NginxNativeRoutes
         group.MapGet(WebServerApiRoutes.OperationsPattern,
             (Guid operationId, [FromServices] NginxApplySession api, ClaimsPrincipal user,
                 CancellationToken ct) => api.GetAsync(operationId, user, ct));
+        group.MapPost(WebServerApiRoutes.SiteDirectoryPattern,
+            (string id, SiteDirectorySelection selection, [FromServices] NginxSiteDirectories api,
+                ClaimsPrincipal user, CancellationToken ct) => api.SelectAsync(id, selection, user, ct));
         group.MapPost(WebServerApiRoutes.SitePreviewPattern,
             (string id, SiteChangeIntent intent, [FromServices] NginxPreviewSession api, ClaimsPrincipal user,
                 CancellationToken ct) => api.PreviewAsync(id, intent, user, ct));

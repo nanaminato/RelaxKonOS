@@ -37,6 +37,10 @@ internal sealed class NativeSiteEditorChecks : INativeWebSites
                 [new("preview", ActionAvailability.Allowed, null)])], _revision, "nc_" + new string('e', 64)));
     }
 
+    private static readonly string RootReference = "nd_" + new string('e', 64);
+    public Task<SiteDirectoryReference?> ChooseDirectoryAsync(string instanceRef, string title, CancellationToken ct) =>
+        Task.FromResult<SiteDirectoryReference?>(new(RootReference, _clock.Now.AddMinutes(10)));
+
     private SiteChangePreview Preview() => new("nr_" + new string('a', 80), _clock.Now.AddMinutes(5),
         _revision, 3, 5, [new("ServerName", "old.example", "new.example", false)], true);
 
@@ -81,8 +85,7 @@ internal sealed class NativeSiteEditorChecks : INativeWebSites
         }
         var allowed = true;
         var language = CurrentNginxChecks.Language;
-        using var model = new NativeSitesViewModel(language, () => true, () => allowed, this,
-            _ => Task.FromResult<string?>("approved"), _clock);
+        using var model = new NativeSitesViewModel(language, () => true, () => allowed, this, _clock);
         model.SelectAsync("instance").GetAwaiter().GetResult();
         var editor = model.Editor!;
         var view = new NativeSitesView { DataContext = model };
@@ -100,8 +103,8 @@ internal sealed class NativeSiteEditorChecks : INativeWebSites
             void Confirm() => editor.ConfirmCommand.ExecuteAsync(null).GetAwaiter().GetResult();
             Review();
             Dispatcher.UIThread.RunJobs();
-            Assert(_draft?.NewSite is { RootRef: "approved", Port: 8090 } && editor.HasReview
-                && editor.Summary.Contains("new.example") && !editor.Summary.Contains("approved")
+            Assert(_draft?.NewSite is { Port: 8090 } && _draft.NewSite.RootRef == RootReference && editor.HasReview
+                && editor.Summary.Contains("new.example") && !editor.Summary.Contains(RootReference)
                 && view.GetVisualDescendants().OfType<Button>().Any(b => b.Command == editor.ConfirmCommand && b.IsVisible),
                 "A creation review needs a visible confirmation and a private directory grant.");
             editor.Port = "8091";

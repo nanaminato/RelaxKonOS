@@ -12,6 +12,20 @@ using RelaxKonOS.Protocol.Common;
 using RelaxKonOS.Protocol.Privileged;
 using RelaxKonOS.Protocol.WebServers;
 
+public class NativeSitePickerFixture : DispatchProxy
+{
+    internal bool Ssh;
+    internal string? Path;
+    protected override object? Invoke(MethodInfo? method, object?[]? args) => method?.Name switch
+    {
+        "get_Closed" => CancellationToken.None,
+        "get_IsSshSession" => Ssh,
+        "PickAsync" when args![1] is ServerFilePickerOptions { Mode: ServerFilePickerMode.SelectFolder }
+            => Task.FromResult(new ServerFilePickResult(AppCapabilityResult.Succeeded, Path)),
+        _ => throw new NotSupportedException()
+    };
+}
+
 internal static class NativeSiteCapabilityChecks
 {
     private sealed class Wire : HttpMessageHandler
@@ -67,11 +81,37 @@ internal static class NativeSiteCapabilityChecks
         var wire = new Wire();
         using var http = new HttpClient(wire);
         var broker = new Broker(instance);
-        var api = new NativeWebSitesCapability(app, permissions, new ExternalServerConnection(memory.Capture(auth)), http, broker);
+        var files = DispatchProxy.Create<IServerFiles, NativeSitePickerFixture>();
+        var picker = (NativeSitePickerFixture)(object)files;
+        var owner = DispatchProxy.Create<IExternalAppWindowHandle, NativeSitePickerFixture>();
+        var api = new NativeWebSitesCapability(app, permissions, new ExternalServerConnection(memory.Capture(auth)),
+            http, broker, files, owner);
         Reject<UnauthorizedAccessException>(() => api.ListSitesAsync(instance, default));
         permissions.Granted.Add(AppPermissions.ServerWebServersRead);
         Reject<UnauthorizedAccessException>(() => api.PreviewSiteChangeAsync(instance, intent, default));
         permissions.Granted.Add(AppPermissions.ServerWebServersManage);
+        Task<SiteDirectoryReference?> Pick() => api.ChooseDirectoryAsync(instance, "Choose", default);
+        Reject<UnauthorizedAccessException>(Pick);
+        permissions.Granted.Add(AppPermissions.ServerFilesRead);
+        picker.Ssh = true;
+        Reject<UnauthorizedAccessException>(Pick);
+        picker.Ssh = false;
+        if (Pick().GetAwaiter().GetResult() != null) throw new Exception("Picker cancellation issued a reference.");
+        picker.Path = "/srv/site";
+        var directory = new SiteDirectoryReference("nd_" + new string('f', 64), DateTimeOffset.UtcNow.AddMinutes(10));
+        wire.Reply = message =>
+        {
+            var selected = message.Content!.ReadFromJsonAsync<SiteDirectorySelection>(RelaxKonOsJsonOptions.Default)
+                .GetAwaiter().GetResult();
+            if (selected?.Path != picker.Path || message.RequestUri!.AbsolutePath != WebServerApiRoutes.SiteDirectory
+                .Replace("{id}", instance)) throw new Exception("Directory selection reached the wrong endpoint.");
+            return Reply(directory);
+        };
+        if (Pick().GetAwaiter().GetResult() != directory) throw new Exception("Directory reference missing.");
+        permissions.Granted.Remove(AppPermissions.ServerFilesRead);
+        var create = new SiteChangeIntent(SiteChangeKind.Create, intent.ExpectedRevision,
+            CreateTargetRef: "nc_" + new string('d', 64), NewSite: new("demo.example", 8080, directory.RootRef));
+        Reject<UnauthorizedAccessException>(() => api.PreviewSiteChangeAsync(instance, create, default));
         wire.Reply = _ => Reply(preview with { Differences = [new("Root", "hidden", null, true)] });
         Reject<JsonException>(() => api.PreviewSiteChangeAsync(instance, intent, default));
         wire.Reply = _ => Reply(preview);

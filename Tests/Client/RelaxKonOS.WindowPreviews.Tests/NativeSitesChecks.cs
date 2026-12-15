@@ -12,6 +12,7 @@ internal static class NativeSitesChecks
     private sealed class Sites(Func<string, CancellationToken, Task<WebServerSiteObservation>> read) : INativeWebSites
     {
         public Task<WebServerSiteObservation> ListSitesAsync(string instanceRef, CancellationToken ct) => read(instanceRef, ct);
+        public Task<SiteDirectoryReference?> ChooseDirectoryAsync(string id, string title, CancellationToken ct) => throw new NotSupportedException();
         public Task<SiteChangePreview> PreviewSiteChangeAsync(string id, SiteChangeIntent intent, CancellationToken ct) => throw new NotSupportedException();
         public Task<SiteChangeResult> ApplySiteChangeAsync(string id, ApplySiteChangeRequest request, CancellationToken ct) => throw new NotSupportedException();
         public Task<SiteChangeResult> DeleteSiteAsync(string id, string site, ApplySiteChangeRequest request, CancellationToken ct) => throw new NotSupportedException();
@@ -37,7 +38,7 @@ internal static class NativeSitesChecks
             "incomplete" => Task.FromResult(Result(true)),
             "offline" => Task.FromException<WebServerSiteObservation>(new IOException("sensitive path")),
             _ => Task.FromResult(Result(false))
-        }), _ => Task.FromResult<string?>(null), TimeProvider.System);
+        }), TimeProvider.System);
         var view = new NativeSitesView { DataContext = vm };
         var slow = vm.SelectAsync("slow");
         vm.SelectAsync("partial").GetAwaiter().GetResult();

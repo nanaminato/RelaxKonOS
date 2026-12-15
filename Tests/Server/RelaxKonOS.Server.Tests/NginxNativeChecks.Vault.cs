@@ -20,7 +20,7 @@ internal static partial class NginxNativeChecks
         var port = site.Listeners.Single().Directive.Arguments.Single();
         var patch = NginxDocumentPatch.Update(site, [new(port, "8444")], default);
         var plan = new NginxPlannedChange(patch, new SiteChangePreview("fixture", DateTimeOffset.UtcNow.AddMinutes(5),
-            graph.Revision!, 1, 1, [], false), graph.Revision!, []);
+            graph.Revision!, 1, 1, [], false), graph.Revision!, [], []);
         var proof = NativeSiteProof.From(plan);
         var original = await source.CaptureAsync(patch.Origin.Path, default);
         var vault = Open(directory);

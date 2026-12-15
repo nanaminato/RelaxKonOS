@@ -14,7 +14,8 @@ namespace RelaxKonOS.Client.Services.AppPermissions;
 
 // Isolated native contract. Never route an unrecognized response to the registered-site API.
 internal sealed class NativeWebSitesCapability(AppId app, IAppPermissionManager permissions,
-    ExternalServerConnection connection, HttpClient http, IHostElevationBroker elevation) : INativeWebSites
+    ExternalServerConnection connection, HttpClient http, IHostElevationBroker elevation,
+    IServerFiles files, IExternalAppWindowHandle owner) : INativeWebSites
 {
     private static readonly JsonSerializerOptions Json = RelaxKonOsJsonOptions.Default;
 
@@ -35,6 +36,29 @@ internal sealed class NativeWebSitesCapability(AppId app, IAppPermissionManager 
 
     public Task<WebServerSiteObservation> ListSitesAsync(string instanceRef, CancellationToken ct) =>
         SendAsync<WebServerSiteObservation>(HttpMethod.Get, Route(WebServerApiRoutes.Sites, instanceRef), null, ct);
+
+    private void CheckFiles(CancellationToken ct)
+    {
+        Check(true, ct);
+        owner.Closed.ThrowIfCancellationRequested();
+        if (!permissions.IsGranted(app, Permissions.ServerFilesRead) || files.IsSshSession)
+            throw new UnauthorizedAccessException();
+    }
+
+    public async Task<SiteDirectoryReference?> ChooseDirectoryAsync(string instanceRef, string title, CancellationToken ct)
+    {
+        CheckFiles(ct);
+        var route = Route(WebServerApiRoutes.SiteDirectory, instanceRef);
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, owner.Closed);
+        var selection = await files.PickAsync(owner, new(title, ServerFilePickerMode.SelectFolder));
+        CheckFiles(linked.Token);
+        if (selection.Status != AppCapabilityResult.Succeeded) throw new UnauthorizedAccessException();
+        if (selection.Path == null) return null;
+        var reference = await SendAsync<SiteDirectoryReference>(HttpMethod.Post, route,
+            new SiteDirectorySelection(selection.Path), linked.Token);
+        CheckFiles(linked.Token);
+        return reference;
+    }
 
     public async Task<SiteChangePreview> PreviewSiteChangeAsync(string instanceRef, SiteChangeIntent intent, CancellationToken ct)
     {
@@ -74,6 +98,9 @@ internal sealed class NativeWebSitesCapability(AppId app, IAppPermissionManager 
     {
         var manage = method != HttpMethod.Get;
         Check(manage, ct);
+        var intent = payload as SiteChangeIntent ?? (payload as ApplySiteChangeRequest)?.Intent;
+        var needsFiles = intent?.NewSite != null || intent?.Changes?.Any(field => field.Kind == SiteFieldKind.Root) == true;
+        if (needsFiles) CheckFiles(ct);
         var session = connection.Session;
         var address = session.EffectiveBaseUrl ?? throw new UnauthorizedAccessException();
         var tokens = session.Tokens ?? throw new UnauthorizedAccessException();
@@ -107,6 +134,7 @@ internal sealed class NativeWebSitesCapability(AppId app, IAppPermissionManager 
             || status == HttpStatusCode.Accepted && result.Outcome != SiteChangeOutcome.InProgress))
             throw new InvalidDataException("nginx.receipt");
         Check(manage, ct);
+        if (needsFiles) CheckFiles(ct);
         return value;
     }
 }

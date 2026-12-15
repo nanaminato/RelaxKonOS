@@ -1,5 +1,9 @@
 # 内置应用无状态化实施记录
 
+## P2-02b · 短期目录引用与权限复核
+
+Windows AMD64 Debug，Server.Tests --nginx-native-only（UseAppHost=false）、WindowPreviews.Tests --nginx-native-only、--current-nginx-only 通过。临时目录、LocalFileService 和隔离 Kestrel 验证物理目录替换、撤权、超时、跨实例和跨会话拒绝。桌面文件选择器代理测试覆盖取消、SSH 来源阻断、文件读取权限复核。目录令牌只在当前进程有效。生产可发布目录范围和工作进程访问证明尚无提供方，未启用生产写入。
+
 ## P2-02b · 桌面评审和操作追踪
 
 Windows AMD64 Debug，WindowPreviews.Tests --nginx-native-only、--current-nginx-only 通过。Avalonia 无窗口测试覆盖静态站点创建草稿、字段选择、显式确认、变更与到期作废、冲突保留文本、断线查原号、切换实例后恢复待查号、删除待恢复、重读失败标记时间和撤权后迟到结果。中英日资源同步。单字段编辑和目录授权回调仅接入隔离视图，未联调真实目录选择或生产包。

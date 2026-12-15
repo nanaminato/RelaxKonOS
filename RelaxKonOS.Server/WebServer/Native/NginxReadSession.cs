@@ -49,6 +49,14 @@ internal sealed class NginxReadSession(ObservationScopeFactory scopes, SessionVa
         return Results.Ok(new Observation<WebServerInstanceItem>(result.Summary, items));
     }
 
+    internal async Task<NginxInstance?> ResolveCompleteAsync(ObservationScope scope, string instanceRef, CancellationToken ct)
+    {
+        var inventory = await discovery.ObserveAsync(scope, ct);
+        return inventory.Summary.Outcome == ObservationOutcome.Complete
+            ? inventory.Items.SingleOrDefault(i => !i.Diverged && i.Prefix != null
+                && presenter.InstanceRef(scope, i) == instanceRef) : null;
+    }
+
     internal async Task<IResult> SitesAsync(string instanceRef, ClaimsPrincipal principal, CancellationToken ct)
     {
         if (!ValidInstanceRef(instanceRef)) return Results.NotFound();

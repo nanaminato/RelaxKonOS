@@ -11,9 +11,9 @@ namespace RelaxKonOS.Server.WebServer.Native;
 // every call. The client cannot supply a filename, ownership claim, validation plan or byte span.
 internal sealed record NginxEditGrant(string Stamp, NginxFileCoverage Coverage, bool RequiresReload,
     IReadOnlyList<NginxRouteCheck> Checks,
-    Func<string, string?> ResolveDirectory, Func<string, bool> AllowsUpstream, Func<NginxHttpSite, bool> MayDelete);
+    IReadOnlyDictionary<string, NginxDirectoryBinding> Directories, Func<string, bool> AllowsUpstream, Func<NginxHttpSite, bool> MayDelete);
 internal sealed record NginxPlannedChange(NginxDocumentPatch Patch, SiteChangePreview Preview, string GraphRevision,
-    IReadOnlyList<NginxRouteCheck> Checks);
+    IReadOnlyList<NginxRouteCheck> Checks, IReadOnlyList<NginxDirectoryBinding> Directories);
 
 internal sealed class NginxChangePlanner(NginxSiteObservation presenter, TimeProvider clock)
 {
@@ -38,7 +38,14 @@ internal sealed class NginxChangePlanner(NginxSiteObservation presenter, TimePro
         var projection = NginxSiteProjection.From(graph, ct);
         if (projection.Outcome != ObservationOutcome.Complete) throw new InvalidOperationException("nginx.incomplete");
         var rows = presenter.Project(scope, instance, graph, ct).Items;
-        string Resolve(string reference) => grant.ResolveDirectory(reference) ?? throw new UnauthorizedAccessException();
+        var directories = new List<NginxDirectoryBinding>();
+        string Resolve(string reference)
+        {
+            if (!grant.Directories.TryGetValue(reference, out var binding) || binding.ExpiresAtUtc <= clock.GetUtcNow())
+                throw new UnauthorizedAccessException();
+            directories.Add(binding);
+            return binding.Path;
+        }
         void RequireExclusive(NginxOrigin file)
         {
             if (grant.Coverage.InstanceStamp != instance.Stamp || grant.Coverage.GraphRevision != graph.Revision
@@ -129,13 +136,16 @@ internal sealed class NginxChangePlanner(NginxSiteObservation presenter, TimePro
 
         var now = clock.GetUtcNow();
         var expiry = now.AddMinutes(5).ToUnixTimeSeconds();
+        foreach (var directory in directories) expiry = Math.Min(expiry, directory.ExpiresAtUtc.ToUnixTimeSeconds());
+        var maximumExpiry = expiry;
+        if (expiry <= now.ToUnixTimeSeconds()) throw new InvalidOperationException("nginx.expired_directory");
         if (reviewId != null && (reviewId.Length != 83 || !reviewId.StartsWith("nr_", StringComparison.Ordinal)
             || !long.TryParse(reviewId.AsSpan(3, 16), NumberStyles.HexNumber, CultureInfo.InvariantCulture, out expiry)
-            || expiry <= now.ToUnixTimeSeconds() || expiry > now.AddMinutes(5).ToUnixTimeSeconds()))
+            || expiry <= now.ToUnixTimeSeconds() || expiry > maximumExpiry))
             throw new InvalidOperationException("nginx.expired_review");
         var payload = JsonSerializer.SerializeToUtf8Bytes(new
         {
-            instanceRef, grant.Stamp, grant.Coverage.InventoryStamp, grant.RequiresReload, checks, intent, expiry, graph.Revision, Candidate = candidate.Revision,
+            instanceRef, grant.Stamp, grant.Coverage.InventoryStamp, grant.RequiresReload, checks, directories, intent, expiry, graph.Revision, Candidate = candidate.Revision,
             patch.Origin.Identity, first, last
         });
         var token = $"nr_{expiry:x16}" + Convert.ToHexStringLower(HMACSHA256.HashData(_key, payload));
@@ -145,7 +155,7 @@ internal sealed class NginxChangePlanner(NginxSiteObservation presenter, TimePro
         int Line(int offset) => 1 + patch.Origin.Syntax.Source.Span[..offset].Count((byte)'\n');
         ct.ThrowIfCancellationRequested();
         return new(patch, new(token, DateTimeOffset.FromUnixTimeSeconds(expiry), intent.ExpectedRevision!,
-            Line(first), Line(last), differences, grant.RequiresReload), graph.Revision, Array.AsReadOnly(checks));
+            Line(first), Line(last), differences, grant.RequiresReload), graph.Revision, Array.AsReadOnly(checks), directories.AsReadOnly());
     }
 
     private static void RejectCollision(IReadOnlyList<NginxHttpSite> sites, int selected)

@@ -46,6 +46,12 @@ internal sealed partial class NginxDirectorySource : INginxSource
         throw new UnauthorizedAccessException();
     }
 
+    internal string IdentifyDirectory(string path)
+    {
+        using var opened = Authorized(path, true);
+        return opened.Stamp;
+    }
+
     internal string Identify(string path)
     {
         using var opened = Authorized(path, false);

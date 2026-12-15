@@ -10,7 +10,7 @@ namespace RelaxKonOS.Server.WebServer.Native;
 // Only an execution authority with host-wide inventory can supply this context.
 // User-filtered discovery cannot prove that another instance does not include a file.
 internal sealed record NginxReviewContext(INginxInstanceDiscovery Inventory, INginxSource Source,
-    string PlanStamp, bool RequiresReload, IReadOnlyList<NginxRouteCheck> Checks, Func<string, string?> ResolveDirectory,
+    string PlanStamp, bool RequiresReload, IReadOnlyList<NginxRouteCheck> Checks,
     Func<string, bool> AllowsUpstream, Func<NginxHttpSite, bool> MayDelete);
 
 internal interface INginxReviewAuthority
@@ -20,7 +20,7 @@ internal interface INginxReviewAuthority
 }
 
 internal sealed class NginxPreviewSession(NginxReadSession reads, IAuthorizationService authorization,
-    INginxReviewAuthority authority, NginxSiteObservation presenter, NginxChangePlanner planner)
+    INginxReviewAuthority authority, NginxSiteObservation presenter, NginxChangePlanner planner, NginxSiteDirectories directories)
 {
     internal async Task CheckAsync(ClaimsPrincipal user, ObservationScope scope, CancellationToken ct)
     {
@@ -50,7 +50,8 @@ internal sealed class NginxPreviewSession(NginxReadSession reads, IAuthorization
             ?? throw new InvalidOperationException();
         await CheckAsync(user, scope, ct);
         var grant = new NginxEditGrant(context.PlanStamp, coverage, context.RequiresReload, context.Checks,
-            context.ResolveDirectory, context.AllowsUpstream, context.MayDelete);
+            await directories.ResolveAsync(user, scope, target, instanceRef, intent, ct),
+            context.AllowsUpstream, context.MayDelete);
         var result = await planner.PlanAsync(scope, target, context.Source, grant, intent, review, ct);
         await CheckAsync(user, scope, ct);
         return result;
@@ -68,7 +69,7 @@ internal sealed class NginxPreviewSession(NginxReadSession reads, IAuthorization
             var verified = await EvaluateAsync(user, scope, id, intent, draft.Preview.ReviewId, ct);
             return Results.Ok(verified.Preview);
         }
-        catch (UnauthorizedAccessException) { return Results.Forbid(); }
+        catch (UnauthorizedAccessException) { return Results.StatusCode(StatusCodes.Status403Forbidden); }
         catch (ArgumentException) { return Results.BadRequest(); }
         catch (Exception ex) when (ex is IOException or InvalidOperationException or InvalidDataException)
         {
