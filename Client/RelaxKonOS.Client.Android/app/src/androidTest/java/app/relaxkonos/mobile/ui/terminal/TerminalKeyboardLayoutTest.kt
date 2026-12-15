@@ -244,6 +244,28 @@ class TerminalKeyboardLayoutTest {
     }
 
     @OptIn(androidx.compose.ui.test.ExperimentalTestApi::class)
+    @Test fun pendingSearchKeepsTypingUntilAConfirmedMissIsSubmitted() {
+        val p = TerminalPresentation()
+        val count = mutableStateOf<Int?>(null)
+        rule.setContent {
+            MaterialTheme { TerminalSearch(p, count.value) }
+        }
+        val field = rule.onNode(hasSetTextAction())
+        field.assertIsFocused().performTextInput("part")
+        field.performImeAction()
+        field.performTextInput("ial")
+        rule.runOnIdle {
+            assertEquals("partial", p.search)
+            count.value = 0
+        }
+        field.performTextInput("!")
+        rule.runOnIdle { assertEquals("partial!", p.search) }
+        field.performKeyInput { pressKey(Key.F3) }
+        field.performTextInput("new")
+        rule.runOnIdle { assertEquals("new", p.search) }
+    }
+
+    @OptIn(androidx.compose.ui.test.ExperimentalTestApi::class)
     @Test fun findSurvivesKeyboardAndNeverSendsTheCommandDraft() {
         val transcript = TerminalTranscript()
         val plain = transcript.append("item one item two".toByteArray())
@@ -272,6 +294,18 @@ class TerminalKeyboardLayoutTest {
         rule.runOnIdle { assertEquals(0, p.searchIndex) }
         search.performImeAction()
         rule.runOnIdle { assertEquals(1, p.searchIndex) }
+        rule.onNodeWithContentDescription(context.getString(R.string.catalog_clear_search))
+            .assertIsDisplayed().performClick()
+        rule.runOnIdle {
+            assertEquals("", p.search)
+            assertEquals(0, p.searchIndex)
+            assertEquals(0, writes.get())
+        }
+        search.assertIsFocused().performTextInput("absent")
+        search.performImeAction()
+        rule.onNodeWithText(context.getString(R.string.terminal_no_matches)).assertIsDisplayed()
+        search.performTextInput("item")
+        rule.runOnIdle { assertEquals("item", p.search) }
         search.performKeyInput { pressKey(Key.Escape) }
         rule.onNodeWithText("unsent").assertIsDisplayed()
         rule.runOnIdle { assertEquals("", p.search); assertEquals(0, writes.get()) }

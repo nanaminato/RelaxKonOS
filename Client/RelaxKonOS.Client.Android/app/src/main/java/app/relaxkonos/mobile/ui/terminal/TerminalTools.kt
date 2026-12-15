@@ -18,6 +18,8 @@ import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -93,8 +95,21 @@ internal fun TerminalSearch(p: TerminalPresentation, matchCount: Int?) {
         else -> stringResource(R.string.terminal_search_count, (p.searchIndex + 1).coerceAtMost(count), count)
     }
     val focus = remember { FocusRequester() }
+    var field by remember(p) { mutableStateOf(TextFieldValue(p.search, TextRange(p.search.length))) }
+    fun edit(value: TextFieldValue) {
+        val query = TerminalInputPolicy.boundedText(value.text, 256)
+        field = value.copy(text = query)
+        if (p.search != query) {
+            p.search = query
+            p.searchIndex = 0
+        }
+    }
     fun move(step: Int) {
         if (count > 0) p.searchIndex = (p.searchIndex + step + count) % count
+        else if (matchCount == 0 && p.search.isNotEmpty()) {
+            focus.requestFocus()
+            field = TextFieldValue(p.search, TextRange(0, p.search.length))
+        }
     }
     BackHandler { p.closeSearch() }
     LaunchedEffect(focus) { focus.requestFocus() }
@@ -113,7 +128,15 @@ internal fun TerminalSearch(p: TerminalPresentation, matchCount: Int?) {
             else -> false
         }
     }, verticalAlignment = Alignment.CenterVertically) {
-        OutlinedTextField(p.search, { p.search = TerminalInputPolicy.boundedText(it, 256); p.searchIndex = 0 },
+        OutlinedTextField(field, ::edit,
+            trailingIcon = if (p.search.isEmpty()) null else ({
+                IconButton(onClick = {
+                    edit(TextFieldValue())
+                    focus.requestFocus()
+                }, modifier = Modifier.size(48.dp)) {
+                    Icon(Icons.Default.Close, stringResource(R.string.catalog_clear_search))
+                }
+            }),
             singleLine = true, modifier = Modifier.weight(1f).focusRequester(focus).onPreviewKeyEvent { event ->
                 if (event.type != KeyEventType.KeyDown) false
                 else when (event.key) {
