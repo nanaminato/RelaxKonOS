@@ -59,9 +59,6 @@ internal sealed class WindowsTaskbarPreview : IDisposable
     private bool _suppressSpace;
     private bool _enterHeld;
     private readonly WindowTitleSearch _titleSearch = new();
-    private readonly Dictionary<ManagedWindow, string> _numberedTitles = new();
-    private string SearchTitle(ManagedWindow window) =>
-        _titleSearch.IncludesWindowNumber && _numberedTitles.TryGetValue(window, out var title) ? title : window.Title;
     private ManagedWindow? _pendingClose;
 
     public Canvas Host { get; } = new() { ClipToBounds = true };
@@ -253,7 +250,7 @@ internal sealed class WindowsTaskbarPreview : IDisposable
             if (!activate.IsFocused || string.IsNullOrWhiteSpace(e.Text) || e.Text.Any(char.IsControl) ||
                 _vm.OpenTaskbarGroup is not { } group) return;
             e.Handled = true;
-            var index = _titleSearch.Find(e.Text, group.Windows, SearchTitle);
+            var index = _titleSearch.Find(e.Text, group.Windows, SearchTitles(group));
             if (index < 0) title.SetCurrentValue(TextBlock.TextProperty, window.Title);
             else FocusMatch(group, index);
         };
@@ -354,7 +351,6 @@ internal sealed class WindowsTaskbarPreview : IDisposable
         if (e.PropertyName != nameof(_vm.OpenTaskbarGroup)) return;
         Trace("group.changed.begin");
         _titleSearch.Reset();
-        _numberedTitles.Clear();
         _pendingClose = null;
         if (_cards.ItemsSource is INotifyCollectionChanged previous)
             previous.CollectionChanged -= OnPreviewWindowsChanged;
@@ -401,11 +397,9 @@ internal sealed class WindowsTaskbarPreview : IDisposable
             var titles = group.Windows.Select(window => window.Title).ToArray();
             var tails = WindowTitleSearch.DistinctFileTitles(titles);
             var numbers = WindowTitleSearch.DuplicateNumbers(titles);
-            _numberedTitles.Clear();
             var index = 0;
             foreach (var window in group.Windows)
             {
-                if (numbers[index] is { } suffix) _numberedTitles[window] = $"{window.Title} {suffix}";
                 if (_cards.ContainerFromIndex(index)?.GetVisualDescendants().OfType<PreviewCard>().FirstOrDefault() is { } card &&
                     card.Window == window)
                     card.UpdateTitle(numbers[index], tails.Contains(window.Title));
@@ -527,6 +521,25 @@ internal sealed class WindowsTaskbarPreview : IDisposable
         Dismiss("outside.press");
     }
 
+    // A rename or removal can precede the posted card layout. Resolve numbers once per
+    // lookup from the live group, after Find or TryCorrect has updated the query.
+    private Func<ManagedWindow, string> SearchTitles(TaskbarGroupViewModel group)
+    {
+        Dictionary<ManagedWindow, string>? titles = null;
+        return window =>
+        {
+            if (!_titleSearch.IncludesWindowNumber) return window.Title;
+            if (titles is null)
+            {
+                var numbers = WindowTitleSearch.DuplicateNumbers(group.Windows.Select(item => item.Title).ToArray());
+                titles = [];
+                for (var i = 0; i < numbers.Length; i++)
+                    if (numbers[i] is { } suffix) titles[group.Windows[i]] = $"{group.Windows[i].Title} {suffix}";
+            }
+            return titles.GetValueOrDefault(window, window.Title);
+        };
+    }
+
     private void FocusMatch(TaskbarGroupViewModel group, int index)
     {
         var target = group.Windows[index];
@@ -620,7 +633,7 @@ internal sealed class WindowsTaskbarPreview : IDisposable
         if (index < 0) return;
         if (e.Key == Key.Back && e.KeyModifiers == KeyModifiers.None &&
             ReferenceEquals(button.Command, _vm.ActivateTaskbarWindowCommand) &&
-            _titleSearch.TryCorrect(current.Windows, SearchTitle, index, out var corrected))
+            _titleSearch.TryCorrect(current.Windows, SearchTitles(current), index, out var corrected))
         {
             e.Handled = true;
             if (corrected >= 0) FocusMatch(current, corrected);
@@ -631,7 +644,7 @@ internal sealed class WindowsTaskbarPreview : IDisposable
         if (_titleSearch.IsCycleShortcut(e.Key, e.KeyModifiers) &&
             ReferenceEquals(button.Command, _vm.ActivateTaskbarWindowCommand))
         {
-            var match = _titleSearch.FindNext(current.Windows, SearchTitle,
+            var match = _titleSearch.FindNext(current.Windows, SearchTitles(current),
                 index, e.KeyModifiers.HasFlag(KeyModifiers.Shift));
             if (match >= 0) FocusMatch(current, match);
             e.Handled = true;

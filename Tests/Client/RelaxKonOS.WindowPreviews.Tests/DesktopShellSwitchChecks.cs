@@ -1036,6 +1036,15 @@ internal static class DesktopShellSwitchChecks
                         Console.WriteLine("PASS: Preview search follows the visible duplicate number and cycles after Backspace.");
                         more[0].Title = pathPrefix + "North.txt";
                         more[6].Title = pathPrefix + "South.txt";
+                        // Dispatch before the queued layout updates the badges.
+                        var previewFocus = (Button)host.FocusManager!.GetFocusedElement()!;
+                        previewFocus.RaiseEvent(new TextInputEventArgs
+                        {
+                            RoutedEvent = InputElement.TextInputEvent, Text = "Report.txt #2"
+                        });
+                        ExpectPreview(first);
+                        Move(Key.Home, PhysicalKey.Home);
+                        Console.WriteLine("PASS: A renamed preview no longer matches its previous number before layout.");
                         Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
                         var pathLabel = next.View.GetVisualDescendants().OfType<TextBlock>()
                             .Single(block => block.Name == "PreviewTitle" && block.Text == more[6].Title);
