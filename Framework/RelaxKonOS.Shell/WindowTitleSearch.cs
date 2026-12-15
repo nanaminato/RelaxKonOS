@@ -109,6 +109,7 @@ public sealed class WindowTitleSearch
     private const int InputTimeoutMs = 1000;
 
     public string Query => _query;
+    public bool HasMissedQuery => _missedQuery.Length != 0;
     public bool IncludesWindowNumber => _query.Contains('#') || _query.Contains('＃');
 
     public bool IsCycleShortcut(Key key, KeyModifiers modifiers)

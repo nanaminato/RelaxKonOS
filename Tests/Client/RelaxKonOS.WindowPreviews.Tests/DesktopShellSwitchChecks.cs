@@ -1177,7 +1177,15 @@ internal static class DesktopShellSwitchChecks
                             !more[^1].IsActive || windows.Windows.Count != 11)
                             throw new Exception("Cycling title matches changed windows or left a stale title.");
                         host.KeyTextInput("错");
+                        var miss = previewAction.GetVisualDescendants().OfType<Border>().Single(b => b.Name == "PreviewNoMatches");
+                        if (!miss.IsEffectivelyVisible || miss.Child is not TextBlock { Text.Length: > 0 })
+                            throw new Exception("Missing preview search feedback.");
+                        Move(Key.Enter, PhysicalKey.Enter);
+                        Move(Key.Space, PhysicalKey.Space);
+                        ExpectPreview(more[6]);
+                        if (!more[^1].IsActive) throw new Exception("A failed search activated the old preview.");
                         Move(Key.Back, PhysicalKey.Backspace);
+                        if (miss.IsVisible) throw new Exception("A corrected search retained the failure hint.");
                         ExpectPreview(more[6]);
                         if (matchTitle.Text?.EndsWith("…报告") != true)
                             throw new Exception("Correcting the preview query did not restore the matching title.");
@@ -1185,7 +1193,13 @@ internal static class DesktopShellSwitchChecks
                         if (matchTitle.Text != more[6].Title) throw new Exception("Unmatched text retained the previous excerpt.");
                         Move(Key.Home, PhysicalKey.Home);
                         ExpectPreview(first);
-                        if (matchTitle.Text != more[6].Title) throw new Exception("Preview title was not restored.");
+                        if (matchTitle.Text != more[6].Title || miss.IsVisible) throw new Exception("Preview title was not restored.");
+                        host.KeyTextInput("错字");
+                        Move(Key.Back, PhysicalKey.Backspace);
+                        var firstHint = host.GetVisualDescendants().OfType<Border>()
+                            .Single(b => b.Name == "PreviewNoMatches" && b.IsEffectivelyVisible);
+                        Move(Key.Back, PhysicalKey.Backspace);
+                        if (firstHint.IsVisible) throw new Exception("Clearing the last unmatched character retained the hint.");
                         more[6].Title = "Renamed report";
                         Dispatcher.UIThread.RunJobs();
                         if (matchTitle.Text != more[6].Title) throw new Exception("Preview lost the title binding.");

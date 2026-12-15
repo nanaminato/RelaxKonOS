@@ -59,6 +59,14 @@ internal sealed class WindowsTaskbarPreview : IDisposable
     private bool _suppressSpace;
     private bool _enterHeld;
     private readonly WindowTitleSearch _titleSearch = new();
+    private Border? _missedSearch;
+
+    private void SetMissedSearch(Border? hint)
+    {
+        if (_missedSearch != null) _missedSearch.IsVisible = false;
+        _missedSearch = hint;
+        if (hint != null) hint.IsVisible = true;
+    }
     private ManagedWindow? _pendingClose;
 
     public Canvas Host { get; } = new() { ClipToBounds = true };
@@ -233,6 +241,18 @@ internal sealed class WindowsTaskbarPreview : IDisposable
             Source = label, Converter = Avalonia.Data.Converters.StringConverters.IsNotNullOrEmpty,
         });
         content.Children.Add(badge);
+        var noMatches = new TextBlock { FontSize = 12, TextWrapping = TextWrapping.Wrap };
+        noMatches.Bind(TextBlock.TextProperty, LocExtension.CreateBinding("shell.overview.no_matches"));
+        ThemeResources.Bind(noMatches, TextBlock.ForegroundProperty, "TextPrimaryBrush");
+        AutomationProperties.SetLiveSetting(noMatches, AutomationLiveSetting.Polite);
+        var hint = new Border
+        {
+            Name = "PreviewNoMatches", Child = noMatches, IsVisible = false, IsHitTestVisible = false,
+            HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Top,
+            Margin = new Thickness(8), Padding = new Thickness(8, 4), CornerRadius = new CornerRadius(4)
+        };
+        ThemeResources.Bind(hint, Border.BackgroundProperty, "SurfaceRaisedBrush");
+        content.Children.Add(hint);
         var activate = new Button
         {
             Content = content,
@@ -259,13 +279,18 @@ internal sealed class WindowsTaskbarPreview : IDisposable
             ScheduleTitleLayout();
         };
         title.Bind(WindowPathLabel.FullTitleProperty, new Binding(nameof(window.Title)) { Source = window });
-        activate.LostFocus += (_, _) => title.Match = null;
+        activate.LostFocus += (_, _) =>
+        {
+            title.Match = null;
+            if (_missedSearch == hint) SetMissedSearch(null);
+        };
         activate.TextInput += (_, e) =>
         {
             if (!activate.IsFocused || string.IsNullOrWhiteSpace(e.Text) || e.Text.Any(char.IsControl) ||
                 _vm.OpenTaskbarGroup is not { } group) return;
             e.Handled = true;
             var index = _titleSearch.Find(e.Text, group.Windows, SearchTitles(group));
+            SetMissedSearch(index < 0 ? hint : null);
             if (index < 0) title.Match = null;
             else FocusMatch(group, index);
         };
@@ -367,6 +392,7 @@ internal sealed class WindowsTaskbarPreview : IDisposable
         if (e.PropertyName != nameof(_vm.OpenTaskbarGroup)) return;
         Trace("group.changed.begin");
         _titleSearch.Reset();
+        SetMissedSearch(null);
         _pendingClose = null;
         if (_cards.ItemsSource is INotifyCollectionChanged previous)
             previous.CollectionChanged -= OnPreviewWindowsChanged;
@@ -621,7 +647,7 @@ internal sealed class WindowsTaskbarPreview : IDisposable
         }
 
         if (!_panel.IsKeyboardFocusWithin || _vm.OpenTaskbarGroup is not { } current) return;
-        if (e.KeyModifiers != KeyModifiers.None && e.Key is Key.Enter or Key.Space)
+        if ((e.KeyModifiers != KeyModifiers.None || _missedSearch != null) && e.Key is Key.Enter or Key.Space)
         {
             // Ignore repeats until release even if the modifier is released first.
             if (e.Key == Key.Enter) _enterHeld = true;
@@ -637,6 +663,7 @@ internal sealed class WindowsTaskbarPreview : IDisposable
                 return;
             }
             _titleSearch.Reset();
+            SetMissedSearch(null);
         }
         _keyboardMode = true;
         if (e.Source is not Button { CommandParameter: ManagedWindow window } button) return;
@@ -645,13 +672,18 @@ internal sealed class WindowsTaskbarPreview : IDisposable
         var index = current.Windows.IndexOf(window);
         if (index < 0) return;
         if (e.Key == Key.Back && e.KeyModifiers == KeyModifiers.None &&
-            ReferenceEquals(button.Command, _vm.ActivateTaskbarWindowCommand) &&
-            _titleSearch.TryCorrect(current.Windows, SearchTitles(current), index, out var corrected))
+            ReferenceEquals(button.Command, _vm.ActivateTaskbarWindowCommand))
         {
-            e.Handled = true;
+            if (!_titleSearch.TryCorrect(current.Windows, SearchTitles(current), index, out var corrected))
+            {
+                if (_missedSearch == null) return;
+                _titleSearch.Reset();
+            }
+            if (!_titleSearch.HasMissedQuery) SetMissedSearch(null);
             if (corrected >= 0) FocusMatch(current, corrected);
             else if (_cards.ContainerFromItem(window)?.GetVisualDescendants().OfType<WindowPathLabel>().FirstOrDefault() is { } label)
                 label.Match = null;
+            e.Handled = true;
             return;
         }
         if (_titleSearch.IsCycleShortcut(e.Key, e.KeyModifiers) &&
