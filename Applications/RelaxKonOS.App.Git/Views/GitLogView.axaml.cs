@@ -46,6 +46,22 @@ public partial class GitLogView : UserControl
     {
         InitializeComponent();
         CommitList.AddHandler(KeyDownEvent, CopyRevision_KeyDown, RoutingStrategies.Tunnel);
+        BranchTree.AddHandler(KeyDownEvent, (_, e) =>
+        {
+            if (e.Handled || e.Key != Key.F2 || e.KeyModifiers != KeyModifiers.None ||
+                BranchTree.SelectedItem is not BranchTreeNode { CanRename: true, Branch: { } branch } ||
+                _vm?.RenameBranchCommand.CanExecute(branch) != true) return;
+            e.Handled = true;
+            _vm.RenameBranchCommand.Execute(branch);
+        }, RoutingStrategies.Tunnel);
+        ChangedFileTree.AddHandler(KeyDownEvent, (_, e) =>
+        {
+            if (e.Handled || e.Key != Key.D || e.KeyModifiers != KeyModifiers.Control ||
+                ChangedFileTree.SelectedItem is not CommitFileTreeNode { File: { } file } ||
+                _vm?.ShowCommitFileDiffCommand.CanExecute(file) != true) return;
+            e.Handled = true;
+            _vm.ShowCommitFileDiffCommand.Execute(file);
+        }, RoutingStrategies.Tunnel);
         CompactPage.SelectionChanged += (_, _) =>
         {
             if (CompactPage.IsVisible) ApplyResponsiveLayout();

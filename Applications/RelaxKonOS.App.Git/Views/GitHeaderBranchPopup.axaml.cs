@@ -132,6 +132,7 @@ public partial class GitHeaderBranchPopup : UserControl
         void Add(string key, ICommand command, bool enabled = true)
         {
             var item = new MenuItem { Header = _vm.Labels(key), Command = command, CommandParameter = branch, IsEnabled = enabled && _vm.CanManage };
+            if (command == _vm.RenameBranchCommand) item.InputGesture = new KeyGesture(Key.F2);
             item.Click += (_, _) => _close?.Invoke();
             menu.Items.Add(item);
         }
@@ -169,8 +170,17 @@ public partial class GitHeaderBranchPopup : UserControl
     }
     private async void Branches_KeyDown(object? sender, KeyEventArgs e)
     {
-        if (e.Key != Key.Enter || HeaderBranchList.SelectedItem is not GitHeaderBranchNode { Branch: { } branch } || _vm is null || !_vm.CanManage) return;
-        e.Handled = true; _close?.Invoke();
-        await _vm.CheckoutBranchCommand.ExecuteAsync(branch);
+        if (e.Handled || e.KeyModifiers != KeyModifiers.None || _vm is null ||
+            HeaderBranchList.SelectedItem is not GitHeaderBranchNode { Branch: { } branch } node) return;
+        var command = e.Key switch
+        {
+            Key.F2 when !node.IsTag => _vm.RenameBranchCommand,
+            Key.Enter => _vm.CheckoutBranchCommand,
+            _ => null
+        };
+        if (command?.CanExecute(branch) != true) return;
+        e.Handled = true;
+        _close?.Invoke();
+        await command.ExecuteAsync(branch);
     }
 }

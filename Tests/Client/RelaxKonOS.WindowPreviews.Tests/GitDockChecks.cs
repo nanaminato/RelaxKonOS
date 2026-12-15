@@ -1331,6 +1331,36 @@ internal static class GitDockChecks
         Check(second.Session.Commits.Select(commit => commit.Sha).SequenceEqual(new[] { DockGitClient.B, DockGitClient.D }) && vm.Commits.Count == DockGitClient.Commits.Length,
             "Two log tabs contain different real query results without sharing collections or filters.");
         var secondView = (GitLogView)second.View;
+        var branchTree = secondView.FindControl<TreeView>("BranchTree")!;
+        var previousRename = second.Session.ShowRenameBranchDialogAsync;
+        var renameTargets = new List<string>();
+        second.Session.ShowRenameBranchDialogAsync = branch =>
+        {
+            renameTargets.Add(branch.Name);
+            return Task.FromResult<string?>(null);
+        };
+        void TreeKey(TreeView tree, Key key, KeyModifiers modifiers)
+        {
+            tree.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = key, KeyModifiers = modifiers });
+            Dispatcher.UIThread.RunJobs();
+        }
+        TreeKey(branchTree, Key.F2, KeyModifiers.Control);
+        TreeKey(branchTree, Key.F2, KeyModifiers.None);
+        Check(renameTargets.SequenceEqual(new[] { "feature/ui" }), "F2 targets the active log's local branch once.");
+        var branchPopup = new GitHeaderBranchPopup();
+        var dismissals = 0;
+        branchPopup.Configure(second.Session, () => dismissals++, _ => { }, () => { });
+        var headerTree = branchPopup.FindControl<TreeView>("HeaderBranchList")!;
+        foreach (var branch in second.Session.Branches)
+        {
+            var node = new GitHeaderBranchNode(branch.Name, branch);
+            branchPopup.Nodes.Add(node);
+            headerTree.SelectedItem = node;
+            TreeKey(headerTree, Key.F2, KeyModifiers.None);
+        }
+        Check(dismissals == 2 && renameTargets.Skip(1).SequenceEqual(new[] { "main", "feature/ui" }),
+            "The header opens Rename for local branches only, including the current branch.");
+        second.Session.ShowRenameBranchDialogAsync = previousRename;
         secondView.FindControl<CheckBox>("AuthorsOption")!.IsChecked = false;
         var copied = await view.NewLogTabAsync(duplicate: true);
         Dispatcher.UIThread.RunJobs();
@@ -1377,6 +1407,20 @@ internal static class GitDockChecks
         var fileNode = Leaves(log.CommitFileTreeRoots).First();
         log.FindControl<TreeView>("ChangedFileTree")!.SelectedItem = fileNode;
         Check(!vm.IsInlineDiffOpen && project.Editor.OpenDocuments.Count == 0, "A single file click selects it without opening an editor or diff.");
+        var changedFiles = log.FindControl<TreeView>("ChangedFileTree")!;
+        TreeKey(changedFiles, Key.D, KeyModifiers.Control | KeyModifiers.Shift);
+        Check(!vm.IsInlineDiffOpen, "Modified diff shortcuts leave the file selection alone.");
+        TreeKey(changedFiles, Key.D, KeyModifiers.Control);
+        var comparison = project.Editor.ActiveDocument;
+        Check(comparison?.ComparisonKey == $"{vm.SelectedRepository!.Id}:{DockGitClient.A}:{fileNode.File!.Path}" &&
+              !vm.IsInlineDiffOpen, "Ctrl+D opens the selected commit and file in an editor comparison.");
+        await project.Editor.CloseDocumentCommand.ExecuteAsync(comparison);
+        var openComparison = vm.OpenEditorDiffAsync;
+        vm.OpenEditorDiffAsync = null;
+        TreeKey(changedFiles, Key.D, KeyModifiers.Control);
+        Check(vm.IsInlineDiffOpen && vm.FileDiff?.Path == fileNode.File!.Path, "Ctrl+D uses inline diff without an editor.");
+        vm.OpenEditorDiffAsync = openComparison;
+        vm.CloseInlineDiffCommand.Execute(null);
         var preview = log.FindControl<Avalonia.Controls.Primitives.ToggleButton>("DiffPreviewToggle")!;
         preview.IsChecked = true; preview.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         Dispatcher.UIThread.RunJobs();
