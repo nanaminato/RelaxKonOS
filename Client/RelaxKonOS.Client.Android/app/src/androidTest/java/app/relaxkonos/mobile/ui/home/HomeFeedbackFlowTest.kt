@@ -13,6 +13,7 @@ import androidx.compose.ui.input.InputModeManager
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -164,6 +165,11 @@ class HomeFeedbackFlowTest {
         rule.onNodeWithText(text(R.string.common_retry)).assertDoesNotExist()
         assertSample(12.5); screenshot("home-retry-large-font.png")
     }
+    private fun recentAction(label: Int) = rule.onNode(SemanticsMatcher("Recent operation: " + text(label)) {
+        it.config.getOrNull(SemanticsActions.OnClick)?.label == text(label)
+    })
+
+    @OptIn(ExperimentalTestApi::class)
     @Test fun longRecentTargetExpandsLocallyAndDoesNotCarryOverToAnotherLogin() {
         show(fontScale = 1.8f)
         rule.waitUntil(5_000) { model.snapshot != null && !model.loading }
@@ -172,10 +178,10 @@ class HomeFeedbackFlowTest {
             val owner = (session.state.value as SessionState.Active).sessionInstanceId
             recent.record(owner, RecentOperationKind.Upload, target, 1700000000000L)
         }
-        val expand = rule.onNodeWithText(text(R.string.common_expand))
-        val collapse = rule.onNodeWithText(text(R.string.common_collapse))
+        val expand = recentAction(R.string.common_expand)
+        val collapse = recentAction(R.string.common_collapse)
         record("short.pdf")
-        rule.onNodeWithText("short.pdf").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("short.pdf").performScrollTo().assertIsDisplayed().assertHasNoClickAction()
         expand.assertDoesNotExist()
         record(path)
         val target = rule.onNodeWithText(path)
@@ -183,7 +189,10 @@ class HomeFeedbackFlowTest {
         expand.performScrollTo().performClick()
         collapse.performScrollTo().assertIsDisplayed()
         assertTrue(target.fetchSemanticsNode().size.height > compactHeight)
-        collapse.performClick()
+        rule.runOnIdle { inputMode.requestInputMode(InputMode.Keyboard) }
+        collapse.performSemanticsAction(SemanticsActions.RequestFocus)
+        collapse.assertIsFocused().performKeyInput { pressKey(Key.Enter) }
+        expand.assertIsFocused()
         assertEquals(compactHeight, target.fetchSemanticsNode().size.height)
         expand.performScrollTo().performClick()
         rule.runOnIdle { assertEquals(1, reads); login() }
@@ -204,7 +213,7 @@ class HomeFeedbackFlowTest {
         upload()
         val targets = rule.onAllNodesWithText(path)
         val compact = targets[0].fetchSemanticsNode().size.height
-        rule.onNodeWithText(text(R.string.common_expand)).performScrollTo().performClick()
+        recentAction(R.string.common_expand).performScrollTo().performClick()
         upload()
         fun checkRows() {
             targets.assertCountEquals(2)
@@ -214,7 +223,7 @@ class HomeFeedbackFlowTest {
         checkRows()
         restoration.emulateSavedInstanceStateRestore()
         checkRows()
-        rule.onNodeWithText(text(R.string.common_collapse)).performScrollTo().performClick()
+        recentAction(R.string.common_collapse).performScrollTo().performClick()
         assertEquals(compact, targets[1].fetchSemanticsNode().size.height)
     }
 

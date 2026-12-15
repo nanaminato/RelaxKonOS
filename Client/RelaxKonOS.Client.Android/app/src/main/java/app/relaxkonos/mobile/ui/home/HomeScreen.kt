@@ -16,7 +16,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material3.Icon
 import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.Surface
@@ -228,8 +233,18 @@ internal fun HomeContent(
 private fun RecentOperationRow(operation: RecentOperation) {
     val expanded = rememberSaveable { mutableStateOf(false) }
     val clipped = remember { mutableStateOf(false) }
+    val action = stringResource(if (expanded.value) R.string.common_collapse else R.string.common_expand)
     ListRow(
         title = recentOperationLabel(operation),
+        modifier = if (clipped.value) Modifier.semantics { onClick(label = action, action = null) } else Modifier,
+        onClick = if (clipped.value) ({ expanded.value = !expanded.value }) else null,
+        trailing = if (clipped.value) ({
+            Icon(
+                if (expanded.value) Icons.Filled.KeyboardArrowUp else Icons.Filled.KeyboardArrowDown,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }) else null,
         subtitle = operation.target,
         supporting = formatTimestamp(operation.atEpochMillis),
         leading = { IconBadge(icon = recentOperationIcon(operation.kind)) },
@@ -238,11 +253,6 @@ private fun RecentOperationRow(operation: RecentOperation) {
             clipped.value = layout.hasVisualOverflow || layout.lineCount > 2
         },
     )
-    if (clipped.value) {
-        androidx.compose.material3.TextButton(onClick = { expanded.value = !expanded.value }) {
-            Text(stringResource(if (expanded.value) R.string.common_collapse else R.string.common_expand))
-        }
-    }
 }
 
 /**
