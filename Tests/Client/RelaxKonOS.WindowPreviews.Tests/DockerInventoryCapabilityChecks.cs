@@ -61,6 +61,25 @@ internal static class DockerInventoryCapabilityChecks
         var snapshot = await capability.ObserveInventoryAsync();
         Check(snapshot.Resources.Items.Single().ResourceKey == snapshot.Projects.Items.Single().Value.Members.Single().ContainerRef &&
             transport.Requests == 7, "Docker native inventory associations lost.");
+        var target = new ComposeSourceTarget(new string('A', 64), new string('B', 64));
+        var select = new SelectComposeSource(target, new("/private-root", ["compose.yml"], ["private.env"], []));
+        await RejectAsync<UnauthorizedAccessException>(() => capability.SelectComposeSourceAsync(select));
+        grants.Files = true;
+        grants.Manage = false;
+        await RejectAsync<UnauthorizedAccessException>(() => capability.SelectComposeSourceAsync(select));
+        grants.Manage = true;
+        grants.Granted = false;
+        await RejectAsync<UnauthorizedAccessException>(() => capability.SelectComposeSourceAsync(select));
+        grants.Granted = true;
+        Check(transport.Requests == 7, "Missing Compose grant reached the network.");
+        var selected = await capability.SelectComposeSourceAsync(select);
+        var review = new ReviewComposeSource(target, selected.SourceRef);
+        var preview = await capability.ReviewComposeSourceAsync(review);
+        Check(preview.ReviewId == "review" && preview.SourceRevision == selected.SourceRevision,
+            "Compose preview lost the selected source.");
+        transport.BeforeResponse = () => grants.FilesRevision++;
+        await RejectAsync<UnauthorizedAccessException>(() => capability.ReviewComposeSourceAsync(review));
+        Check(transport.Requests == 10, "A changed permission revision was retried.");
         transport.BeforeResponse = () => session.ServiceId = "https://replacement.invalid";
         await RejectAsync<InvalidOperationException>(() => capability.ObserveInventoryAsync());
         await RejectAsync<InvalidOperationException>(() => capability.GetStatusAsync());
@@ -68,11 +87,11 @@ internal static class DockerInventoryCapabilityChecks
             "fixture-container", "stop", new(Confirmed: true)));
         await RejectAsync<InvalidOperationException>(() => mirrors.SelectAsync(null));
         await mirrorModel.SelectCommand.ExecuteAsync(mirrorModel.Mirrors.Single(item => item.IsDefault));
-        Check(transport.Requests == 8 && customMirror.IsSelected && !mirrorModel.IsLoading
+        Check(transport.Requests == 11 && customMirror.IsSelected && !mirrorModel.IsLoading
             && mirrorModel.StatusText.StartsWith("docker.mirrors.select_failed", StringComparison.Ordinal),
             "A stale mirror workspace contacted the replacement server or lost its observed selection.");
         await proxyModel.LoadAsync();
-        Check(transport.Requests == 8 && proxyModel.HasProblem && !proxyModel.HasDesktopProxy
+        Check(transport.Requests == 11 && proxyModel.HasProblem && !proxyModel.HasDesktopProxy
             && proxyModel.DesktopProxyHttp.Length == 0, "A stale proxy workspace retained data or contacted the replacement server.");
         Console.WriteLine("Docker inventory SDK permission checks and connection binding passed.");
     }
@@ -102,6 +121,23 @@ internal static class DockerInventoryCapabilityChecks
                 "The Docker capability did not use the captured authenticated connection.");
             Requests++;
             BeforeResponse?.Invoke();
+            if (request.Method == HttpMethod.Post && request.RequestUri!.AbsolutePath == DockerApiRoutes.ComposeSource)
+            {
+                var choice = await request.Content!.ReadFromJsonAsync<SelectComposeSource>(RelaxKonOsJsonOptions.Default, cancellationToken);
+                Check(choice?.Selection is { Root: "/private-root", Files: ["compose.yml"], EnvironmentFiles: ["private.env"] },
+                    "Selection did not preserve the explicit files.");
+                return new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(
+                    new ComposeSourceReference("opaque", new string('C', 64), DateTimeOffset.UtcNow.AddMinutes(5)),
+                    options: RelaxKonOsJsonOptions.Default) };
+            }
+            if (request.Method == HttpMethod.Post && request.RequestUri!.AbsolutePath == DockerApiRoutes.ComposeReview)
+            {
+                var review = await request.Content!.ReadFromJsonAsync<ReviewComposeSource>(RelaxKonOsJsonOptions.Default, cancellationToken);
+                Check(review?.SourceRef == "opaque", "Review did not use a reference-only body.");
+                return new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(
+                    new ComposePreview("review", DateTimeOffset.UtcNow.AddMinutes(1), new string('C', 64),
+                        [new("api", "create", 0, 0, 0)], []), options: RelaxKonOsJsonOptions.Default) };
+            }
             if (request.Method == HttpMethod.Get && request.RequestUri!.AbsolutePath == DockerApiRoutes.Inventory)
             {
                 var summary = ObservationSummary.Create(DateTimeOffset.UtcNow,
@@ -161,10 +197,13 @@ internal static class DockerInventoryCapabilityChecks
     {
         public bool Granted { get; set; }
         public bool Manage { get; set; }
+        public bool Files { get; set; }
+        public long FilesRevision { get; set; }
         public bool IsGranted(AppId id, string permission) =>
             id.Value == "relaxkonos.docker" && (permission == AppPermissions.ServerDockerRead && Granted
-                || permission == AppPermissions.ServerDockerManage && Manage);
-        public long GetRevision(AppId id, string permission) => 0;
+                || permission == AppPermissions.ServerDockerManage && Manage
+                || permission == AppPermissions.ServerFilesRead && Files);
+        public long GetRevision(AppId id, string permission) => permission == AppPermissions.ServerFilesRead ? FilesRevision : 0;
         public AppPermissionStatus GetUserDecision(AppId id, string permission) => AppPermissionStatus.Undecided;
         public AppPermissionStatus GetStatus(AppId id, string permission) =>
             IsGranted(id, permission) ? AppPermissionStatus.Granted : AppPermissionStatus.Denied;

@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.Data.Sqlite;
+using RelaxKonOS.Protocol.Docker;
 using RelaxKonOS.Server.Observations;
 using RelaxKonOS.Server.Storage;
 

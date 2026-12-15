@@ -1,5 +1,11 @@
 # 内置应用无状态化实施记录
 
+## P3-01 · 选源与引用评审 HTTP 及 SDK
+
+新增 [选源与评审契约](../../Shared/RelaxKonOS.Protocol/Docker/DockerComposeSourceContracts.cs)。隔离宿主在读取 Engine 前核验 controller 与文件权限，评审只接收目标及选源引用。桌面 SDK 检查 Docker 读取、管理和文件读取授权，拒绝连接或授权修订变化后的结果。正式包未新增授权，未切换路由。
+
+Windows Debug，--observations-only 的回环 HTTP 验证拒绝、缺修订、非法路径、配置变化、到期、额外字段和脱敏冲突。--docker-inventory-only 模拟传输验证资格、请求字段与授权变化。--docker-observation-only、--docker-reviewed-recovery-only、--docker-process-recovery-only、--host-storage-only、--docker-resources-only、--docker-compose-code-only、--docker-isolated-render-only 通过。HTTP 夹具使用模拟用户传输和渲染器，真实 Compose 单独验证。
+
 ## P3-01 · Compose 普通用户批量选源读取
 
 用户执行协议 1.18 新增 FileReadPinnedSet，Server 与 Helper 须同步升级。选源通过 [ComposeUserSourceAccess](../../RelaxKonOS.Server/Docker/ComposeUserSourceAccess.cs) 前后核对 Docker 和文件读取授权，以 OS 用户执行封闭请求。拒绝跨作用域、旧版本、越界路径、重复实体、超限与乱序结果。文件身份和用户身份进入选源修订，读取失败不尝试提升。Linux 在降权后读取，Windows 在模拟令牌范围内等待完成，Direct 复用相同文件校验。

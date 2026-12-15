@@ -14,11 +14,6 @@ internal interface IComposePreviewRenderer
 }
 
 internal sealed record ComposeRenderResult(string Version, ReadOnlyMemory<byte> Json, bool HasWarnings);
-internal sealed record ComposeServiceImpact(string Service, string Change, int ExistingContainers,
-    int NamedMounts, int PublishedPorts);
-internal sealed record ComposePreview(string? ReviewId, DateTimeOffset? ExpiresAt, string SourceRevision,
-    IReadOnlyList<ComposeServiceImpact> Services, IReadOnlyList<string> Issues);
-
 internal sealed record ComposeDeployIntent(ComposeSourceTarget Target, string SourceRef, string ReviewId);
 
 // Never serialize this server-side candidate. Only the pinned bytes may be passed to the execution boundary.

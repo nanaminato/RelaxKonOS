@@ -13,6 +13,28 @@ internal sealed class ServerDockerResourcesCapability(AppId appId, IAppPermissio
     UsageMemoryScope connection, IRemoteDockerClient client, IServerDockerImageMirrors mirrors)
     : IServerDockerResources, IServerDockerImageMirrors
 {
+    public Task<ComposeSourceReference> SelectComposeSourceAsync(SelectComposeSource request, CancellationToken cancellationToken) =>
+        WithSourceAccessAsync(() => client.SelectComposeSourceAsync(request, cancellationToken), cancellationToken);
+
+    public Task<ComposePreview> ReviewComposeSourceAsync(ReviewComposeSource request, CancellationToken cancellationToken) =>
+        WithSourceAccessAsync(() => client.ReviewComposeSourceAsync(request, cancellationToken), cancellationToken);
+
+    private async Task<T> WithSourceAccessAsync<T>(Func<Task<T>> action, CancellationToken ct)
+    {
+        string[] required = [CoreAppPermissions.ServerDockerRead, CoreAppPermissions.ServerDockerManage, CoreAppPermissions.ServerFilesRead];
+        ct.ThrowIfCancellationRequested();
+        var revisions = required.Select(permission => permissions.GetRevision(appId, permission)).ToArray();
+        foreach (var permission in required) EnsureAccess(permission);
+        var result = await action();
+        ct.ThrowIfCancellationRequested();
+        for (int i = 0; i < required.Length; i++)
+        {
+            EnsureAccess(required[i]);
+            if (permissions.GetRevision(appId, required[i]) != revisions[i]) throw new UnauthorizedAccessException();
+        }
+        return result;
+    }
+
     public Task<DockerInventorySnapshot> ObserveInventoryAsync(CancellationToken cancellationToken) =>
         ReadAsync(client.ObserveInventoryAsync, cancellationToken);
 

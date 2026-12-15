@@ -10,6 +10,15 @@ Developer 配置将 Docker Manager 列为交互式安装项。用户从应用安
 
 **P3-01 隔离接口**
 
+以下两个 POST 仅在隔离宿主注册，桌面 SDK 通过 ServerDockerRead、ServerDockerManage 和 ServerFilesRead 三项权限及其授权修订复核。正式包尚未切换，不请求新增文件权限。
+
+| SDK / HTTP | 请求 | 结果 |
+| --- | --- | --- |
+| SelectComposeSourceAsync · /api/v1.0/docker/compose/source | target 含 projectRef 和 expectedRevision，selection 含 root、files、environmentFiles 和 profiles | sourceRef、sourceRevision、expiresAt。路径仅在此请求提交 |
+| ReviewComposeSourceAsync · /api/v1.0/docker/compose/review | 同一 target 和 sourceRef。禁止附加路径及配置 | 返回脱敏服务影响、sourceRevision 和评审期限。存在阻断问题时仅给出 issues，不签发 reviewId |
+
+两次操作都要求服务器 controller 身份、选定 Engine、独立文件授权与普通 OS 身份。未授权返回 401/403，缺修订返回 428，非法输入返回 400，引用过期或目标漂移返回 409，读取不可用返回 503。响应不携带 YAML 和变量内容。失效后保留同一作用域的本地输入供重新选择，不自动重试。
+
 Compose 选源使用用户执行协议 1.18 的 FileReadPinnedSet。宿主独立核验 DockerRead、文件读取权限和有效 OS 用户，读取前后复核连接范围。每组最多 16 个有序定义文件与 16 个显式环境文件，合计不超过 1 MiB。未选中的 .env 不自动加载。文件读失败不尝试以服务身份或提权通道重读。选源引用绑定用户身份、目录和文件实体、文件内容、项目和连接代次。该适配器尚未开放生产选源路由。
 
 `IServerDockerResources.ObserveInventoryAsync` 通过 `GET /api/v1.0/docker/inventory` 读取同一轮 Engine 资源与 Compose 成员快照。仅在测试宿主映射，正式应用尚未切换。应用需要 ServerDockerRead，宿主还会检查 DockerRead 和已选 Engine，读取后复核授权及连接代次。资源和项目各自携带覆盖状态。卷占用者和项目成员使用同批容器引用，客户端拒绝悬空引用，缺少源文件不产生部署权限。

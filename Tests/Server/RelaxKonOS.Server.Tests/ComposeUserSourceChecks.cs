@@ -74,7 +74,7 @@ internal static class ComposeUserSourceChecks
         throw new Exception("Unauthorized Compose source access");
     }
 
-    private sealed class Transport : IUserExecutionTransport
+    internal sealed class Transport : IUserExecutionTransport
     {
         internal UserExecutionRequest? Last;
         internal int Calls;

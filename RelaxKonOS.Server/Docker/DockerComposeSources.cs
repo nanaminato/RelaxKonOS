@@ -8,9 +8,6 @@ using RelaxKonOS.Protocol.Docker;
 
 namespace RelaxKonOS.Server.Docker;
 
-internal sealed record ComposeSourceSelection(string Root, string[] Files, string[] EnvironmentFiles, string[] Profiles);
-internal sealed record ComposeSourceReference(string SourceRef, string SourceRevision, DateTimeOffset ExpiresAt);
-internal sealed record ComposeSourceTarget(string ProjectRef, string ExpectedRevision);
 internal sealed record ComposeSourceInput(string RelativePath, bool Environment, ReadOnlyMemory<byte> Bytes);
 internal sealed record ComposeSourceSnapshot(string Root, string[] Profiles, ComposeSourceInput[] Inputs, string Revision);
 

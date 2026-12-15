@@ -256,6 +256,9 @@ internal static class AuthenticationServiceRegistration
 
     internal static void AddDockerObservationPolicy(Microsoft.AspNetCore.Authorization.AuthorizationOptions options)
     {
+        options.AddPolicy(RelaxKonOS.Server.Endpoints.DockerInventoryEndpoints.ManagePolicy, policy =>
+            policy.RequireAuthenticatedUser().RequireAssertion(context => context.User.HasClaim("role", "controller")
+                || context.User.HasClaim(System.Security.Claims.ClaimTypes.Role, "controller")));
         options.AddPolicy(RelaxKonOS.Server.Observations.ObservationPolicy.Docker.ReadPolicy, policy =>
             policy.RequireAuthenticatedUser().RequireAssertion(context =>
                 context.User.HasClaim("role", "controller") || context.User.HasClaim("role", "observer")
