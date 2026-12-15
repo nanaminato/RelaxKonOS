@@ -1312,6 +1312,40 @@ static void CheckOverviewKeyboard(string recipe, bool scaled = false)
         window.KeyTextInput("月报");
         Check(systemUi.SearchText == "月报" && !systemUi.IsQuerySelected, "Typing replaces the selected title query.");
         var countBeforeClear = windows.Windows.Count;
+        var queryMenu = switcher.FindControl<ScrollViewer>("QueryViewport")!.ContextMenu!;
+        void QueryAction(int index)
+        {
+            Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+            var point = queryDisplay.TranslatePoint(new Point(3, 3), window)!.Value;
+            window.MouseDown(point, MouseButton.Right);
+            window.MouseUp(point, MouseButton.Right);
+            Dispatcher.UIThread.RunJobs();
+            var actions = queryMenu.Items.OfType<MenuItem>().ToArray();
+            Check(queryMenu.IsOpen && systemUi.IsQuerySelected && actions.Length == 3 &&
+                actions.All(item => item.Header is string label && label.Length > 0 && !label.StartsWith("common.")),
+                "Right-click selects the title query and exposes three localized clipboard actions.");
+            actions[index].RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(MenuItem.ClickEvent));
+            Dispatcher.UIThread.RunJobs();
+            Check(!queryMenu.IsOpen && switcher.IsFocused && windows.Windows.Count == countBeforeClear &&
+                windows.ActiveWindow == activeBeforeSearch, "Query commands restore overview focus without acting on a window.");
+        }
+        window.KeyPress(Key.F10, RawInputModifiers.Shift, PhysicalKey.F10, null);
+        window.KeyRelease(Key.F10, RawInputModifiers.Shift, PhysicalKey.F10, null);
+        Dispatcher.UIThread.RunJobs();
+        Check(queryMenu.IsOpen && systemUi.IsQuerySelected,
+            $"Shift+F10 opens the query menu with the whole query selected (open={queryMenu.IsOpen}, selected={systemUi.IsQuerySelected}).");
+        queryMenu.Close();
+        Dispatcher.UIThread.RunJobs();
+        Check(switcher.IsFocused && systemUi.SearchText == "月报", "Dismissing the menu leaves the original query ready to edit.");
+        QueryAction(1);
+        Check(window.Clipboard!.TryGetTextAsync().GetAwaiter().GetResult() == "月报", "Query menu copies selected text.");
+        window.Clipboard.SetTextAsync("Project42").GetAwaiter().GetResult();
+        QueryAction(2);
+        Check(systemUi.SearchText == "Project42", "Query menu paste replaces the selection.");
+        QueryAction(0);
+        Check(!systemUi.IsSearching && window.Clipboard.TryGetTextAsync().GetAwaiter().GetResult() == "Project42",
+            "Query menu cut clears only the search.");
+        window.KeyTextInput("月报");
         void ClipboardKey(Key key, PhysicalKey physical)
         {
             window.KeyPress(key, RawInputModifiers.Control, physical, null);

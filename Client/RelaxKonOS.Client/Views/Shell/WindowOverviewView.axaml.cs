@@ -100,6 +100,7 @@ public partial class WindowOverviewView : UserControl
         if (change.Property != IsVisibleProperty) return;
 
         _clipboardVersion++;
+        if (!IsVisible) QueryViewport?.ContextMenu?.Close();
         if (IsVisible)
         {
             PlayEnterTransition();
@@ -169,6 +170,33 @@ public partial class WindowOverviewView : UserControl
 
     private int _clipboardVersion;
 
+    private void QueryMenu_Opening(object? sender, System.ComponentModel.CancelEventArgs e)
+    {
+        if (Coordinator is not { IsSearching: true } coordinator || TopLevel.GetTopLevel(this)?.Clipboard is null)
+        {
+            e.Cancel = true;
+            return;
+        }
+        coordinator.SelectQuery();
+    }
+
+    private enum QueryAction { Cut, Copy, Paste }
+
+    private async void CutQuery_OnClick(object? sender, RoutedEventArgs e) => await EditQueryAsync(QueryAction.Cut);
+    private async void CopyQuery_OnClick(object? sender, RoutedEventArgs e) => await EditQueryAsync(QueryAction.Copy);
+    private async void PasteQuery_OnClick(object? sender, RoutedEventArgs e) => await EditQueryAsync(QueryAction.Paste);
+
+    private async Task EditQueryAsync(QueryAction action)
+    {
+        QueryViewport.ContextMenu?.Close();
+        if (Coordinator is not { IsSearching: true, IsQuerySelected: true } coordinator ||
+            TopLevel.GetTopLevel(this)?.Clipboard is not { } clipboard || !Focus()) return;
+        if (action == QueryAction.Paste)
+            await PasteTitleAsync(coordinator, async () => await clipboard.TryGetTextAsync());
+        else
+            await CopyQueryAsync(coordinator, action == QueryAction.Cut, text => clipboard.SetTextAsync(text));
+    }
+
     protected override async void OnKeyDown(KeyEventArgs e)
     {
         base.OnKeyDown(e);
@@ -176,6 +204,14 @@ public partial class WindowOverviewView : UserControl
             TopLevel.GetTopLevel(this) is not { Clipboard: { } clipboard } ||
             Application.Current?.PlatformSettings?.HotkeyConfiguration is not { } shortcuts) return;
 
+        if (coordinator.IsSearching && ((e.Key == Key.F10 && e.KeyModifiers == KeyModifiers.Shift) ||
+            (e.Key == Key.Apps && e.KeyModifiers == KeyModifiers.None)))
+        {
+            e.Handled = true;
+            coordinator.SelectQuery();
+            QueryViewport.ContextMenu?.Open(QueryViewport);
+            return;
+        }
         if (coordinator.IsQuerySelected)
         {
             var cut = shortcuts.Cut.Any(gesture => gesture.Matches(e));

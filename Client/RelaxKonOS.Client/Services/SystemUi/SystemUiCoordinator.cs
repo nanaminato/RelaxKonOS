@@ -127,6 +127,13 @@ public sealed class SystemUiCoordinator : ObservableObject, IDisposable
 
     internal long SearchRevision { get; private set; }
 
+    internal void SelectQuery()
+    {
+        if (!IsSearching) return;
+        SearchRevision++;
+        IsQuerySelected = true;
+    }
+
     internal void ResetSearch()
     {
         SearchRevision++;
@@ -323,8 +330,7 @@ public sealed class SystemUiCoordinator : ObservableObject, IDisposable
         {
             if (IsSearching && key == Key.A && modifiers is KeyModifiers.Control or KeyModifiers.Meta)
             {
-                SearchRevision++;
-                IsQuerySelected = true;
+                SelectQuery();
                 return true;
             }
             if (IsQuerySelected && modifiers == KeyModifiers.None && key is Key.Back or Key.Delete or Key.Space)
