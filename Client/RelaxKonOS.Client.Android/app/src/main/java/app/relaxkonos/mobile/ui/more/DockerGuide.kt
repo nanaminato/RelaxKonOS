@@ -2,6 +2,10 @@ package app.relaxkonos.mobile.ui.more
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.background
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.positionInParent
+import app.relaxkonos.mobile.core.foldSearchWidth
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
@@ -27,9 +31,38 @@ internal enum class DockerGuide(val title: Int, val file: String) {
     Uninstall(R.string.help_docker_uninstall, "uninstall.md"),
 }
 
+internal data class GuideArticle(val guide: DockerGuide, val path: String, val lines: List<String>) {
+    private val searchable = lines.map { line ->
+        if (line.startsWith("```") || line.startsWith("# ")) "" else line.removePrefix("## ").removePrefix("- ").foldSearchWidth()
+    }
+
+    // A title match should resume reading. For body matches, prefer the first passage
+    // containing the most remaining terms, without combining unrelated guides.
+    fun match(terms: List<String>, labels: String): GuideMatch? {
+        val remaining = terms.distinct().filterNot { labels.contains(it, ignoreCase = true) }
+        if (remaining.isEmpty()) return GuideMatch(this, null)
+        val missing = remaining.toMutableSet()
+        var best = 0
+        var target = 0
+        searchable.forEachIndexed { index, line ->
+            val count = remaining.count { word ->
+                val found = line.contains(word, ignoreCase = true)
+                if (found) missing.remove(word)
+                found
+            }
+            if (count > best) {
+                target = index
+                best = count
+            }
+        }
+        return if (missing.isEmpty()) GuideMatch(this, target) else null
+    }
+}
+
+internal data class GuideMatch(val article: GuideArticle, val target: Int?)
+
 @Composable
-internal fun DockerGuideReader(guide: DockerGuide, scroll: ScrollState, modifier: Modifier, onBack: () -> Unit) {
-    BackHandler(onBack = onBack)
+internal fun rememberGuideArticle(guide: DockerGuide): GuideArticle {
     val language = when (LocalConfiguration.current.locales[0].language) {
         "zh" -> "zh-CN"
         "ja" -> "ja-JP"
@@ -37,11 +70,20 @@ internal fun DockerGuideReader(guide: DockerGuide, scroll: ScrollState, modifier
     }
     val path = "$language/docker/${guide.file}"
     val assets = LocalContext.current.assets
-    val lines = remember(path, assets) {
-        try {
+    return remember(path, assets) {
+        val lines = try {
             assets.open("guides/$path").bufferedReader().use { it.readLines() }
         } catch (_: IOException) { emptyList() }
+        GuideArticle(guide, path, lines)
     }
+}
+
+@Composable
+internal fun DockerGuideReader(match: GuideMatch, scroll: ScrollState, modifier: Modifier, onBack: () -> Unit) {
+    BackHandler(onBack = onBack)
+    val (guide, path, lines) = match.article
+    var targetTop by remember(match) { mutableStateOf<Int?>(null) }
+    LaunchedEffect(targetTop) { targetTop?.let { scroll.scrollTo(it) } }
     val browser = LocalUriHandler.current
     var failed by remember(path) { mutableStateOf(false) }
     Column(modifier.fillMaxSize().padding(horizontal = Spacing.lg)) {
@@ -52,19 +94,26 @@ internal fun DockerGuideReader(guide: DockerGuide, scroll: ScrollState, modifier
                 Column(verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
                     // The bundled articles contain headings, lists, paragraphs and fenced command blocks.
                     var code = false
-                    lines.forEach { line ->
+                    lines.forEachIndexed { index, line ->
+                        val passage = if (index == match.target) Modifier
+                            .onPlaced { targetTop = it.positionInParent().y.toInt() }
+                            .background(MaterialTheme.colorScheme.secondaryContainer, MaterialTheme.shapes.small)
+                        else Modifier
                         when {
                             line.startsWith("```") -> code = !code
                             line.isBlank() || line.startsWith("# ") -> Unit
-                            code -> Surface(color = MaterialTheme.colorScheme.surfaceContainer,
-                                shape = MaterialTheme.shapes.small, modifier = Modifier.fillMaxWidth()) {
+                            code -> Surface(
+                                color = if (index == match.target) MaterialTheme.colorScheme.secondaryContainer
+                                    else MaterialTheme.colorScheme.surfaceContainer,
+                                shape = MaterialTheme.shapes.small, modifier = passage.fillMaxWidth(),
+                            ) {
                                 Text(line, Modifier.padding(12.dp), fontFamily = FontFamily.Monospace,
                                     style = MaterialTheme.typography.bodyMedium)
                             }
                             line.startsWith("## ") -> Text(line.removePrefix("## "),
-                                Modifier.padding(top = Spacing.sm).semantics { heading() },
+                                passage.padding(top = Spacing.sm).semantics { heading() },
                                 style = MaterialTheme.typography.titleMedium)
-                            else -> Text(if (line.startsWith("- ")) "• " + line.drop(2) else line,
+                            else -> Text(if (line.startsWith("- ")) "• " + line.drop(2) else line, passage,
                                 style = MaterialTheme.typography.bodyMedium)
                         }
                     }

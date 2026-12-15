@@ -251,6 +251,34 @@ class HelpScreenTest {
         rule.runOnIdle { assertEquals(1, exits) }
     }
 
+    @Test fun bodySearchOpensTheMatchingCommandWithoutLosingTheReadingPosition() {
+        rule.setContent {
+            MaterialTheme {
+                Box(Modifier.requiredSize(320.dp, 420.dp)) {
+                    HelpContent(null, {}, capabilities = null) { error("No launch") }
+                }
+            }
+        }
+        val search = rule.onNode(hasSetTextAction())
+        val install = rule.onNodeWithText(label(R.string.help_docker_install))
+        val source = rule.onNodeWithText(label(R.string.help_guide_source))
+        val back = rule.onNodeWithContentDescription(label(R.string.common_back))
+        install.performScrollTo().performClick()
+        source.performScrollTo().assertIsDisplayed()
+        back.performClick()
+        val query = "ＤＯＣＫＥＲ　ＳＹＳＴＥＭＣＴＬ"
+        search.performTextReplacement(query)
+        search.performImeAction()
+        rule.onNodeWithText(label(R.string.help_docker_uninstall)).assertDoesNotExist()
+        install.performScrollTo().performClick()
+        rule.onNodeWithText("sudo systemctl enable --now docker").assertIsDisplayed()
+        back.performClick()
+        search.assertTextContains(query)
+        search.performTextClearance()
+        install.performScrollTo().performClick()
+        source.assertIsDisplayed()
+    }
+
     @Test fun offlineDockerGuidesKeepSeparateReadingPositionsAndSearch() {
         for (folder in listOf("zh-CN", "en", "ja-JP")) {
             for (guide in DockerGuide.entries) {

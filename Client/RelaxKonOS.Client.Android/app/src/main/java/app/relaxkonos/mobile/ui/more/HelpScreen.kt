@@ -79,8 +79,19 @@ internal fun HelpContent(
     var article by rememberSaveable { mutableStateOf<DockerGuide?>(null) }
     val installScroll = rememberScrollState()
     val uninstallScroll = rememberScrollState()
-    article?.let { guide ->
-        DockerGuideReader(guide, if (guide == DockerGuide.Install) installScroll else uninstallScroll, modifier) {
+    val guideLabels = (stringResource(R.string.help_guides_title) + " " +
+        stringResource(R.string.help_guides_body)).foldSearchWidth()
+    val guides = DockerGuide.entries.mapNotNull { guide ->
+        val content = rememberGuideArticle(guide)
+        val title = stringResource(guide.title).foldSearchWidth()
+        remember(content, terms, guideLabels, title) { content.match(terms, "$guideLabels $title") }
+    }
+    val selectedGuide = guides.firstOrNull { it.article.guide == article }
+    if (article != null && selectedGuide == null) SideEffect { article = null }
+    selectedGuide?.let { match ->
+        val reading = if (match.target != null) rememberScrollState()
+            else if (article == DockerGuide.Install) installScroll else uninstallScroll
+        DockerGuideReader(match, reading, modifier) {
             article = null
         }
         return
@@ -96,8 +107,6 @@ internal fun HelpContent(
     val install = matches(R.string.help_install_title, R.string.help_install_body)
     val packages = matches(R.string.help_packages_title, R.string.help_packages_body)
     val recovery = matches(R.string.help_recovery_title, R.string.help_recovery_body)
-    val guides = matches(R.string.help_guides_title, R.string.help_guides_body,
-        R.string.help_docker_install, R.string.help_docker_uninstall)
     val ranked = if (capabilities == null) emptyList() else MobileFeatureCatalog.entries
         .filter { it.available(capabilities) }
         .mapNotNull { feature ->
@@ -108,7 +117,7 @@ internal fun HelpContent(
     val preferTasks = term.isNotEmpty() && ranked.firstOrNull()?.first?.let { it <= 1 } == true
     val tasks = features.isNotEmpty() || (capabilities == null && matches(R.string.help_tasks_title, R.string.help_sign_in))
     val firstTask = remember { FocusRequester() }
-    val noMatches = !connect && !install && !packages && !tasks && !recovery && !guides
+    val noMatches = !connect && !install && !packages && !tasks && !recovery && guides.isEmpty()
     BoxWithConstraints(modifier.fillMaxSize()) {
         val short = maxHeight < 240.dp * LocalDensity.current.fontScale.coerceAtLeast(1f)
         val scope = rememberCoroutineScope()
@@ -226,9 +235,10 @@ internal fun HelpContent(
                 if (recovery) SectionCard(stringResource(R.string.help_recovery_title)) {
                     Text(stringResource(R.string.help_recovery_body))
                 }
-                if (guides) SectionCard(stringResource(R.string.help_guides_title)) {
+                if (guides.isNotEmpty()) SectionCard(stringResource(R.string.help_guides_title)) {
                     Text(stringResource(R.string.help_guides_body))
-                    DockerGuide.entries.forEach { guide ->
+                    guides.forEach { match ->
+                        val guide = match.article.guide
                         OutlinedButton(onClick = {
                             keyboard?.hide()
                             focus.clearFocus()
