@@ -195,6 +195,35 @@ class FileMutationDialogTest {
         rule.runOnIdle { assertEquals("corrected name", submitted); assertFalse(closed) }
     }
 
+    @Test fun filteredTransferRetainsSourceScopeWhileReviewingLongList() {
+        val entries = List(500) { RemoteEntry("/source/report-$it.txt", "report-$it.txt", false, 0, null, null) }
+        val visible = entries.dropLast(1).toMutableList()
+        val approvals = FileApprovals()
+        rule.setContent { MaterialTheme {
+            FileApprovalDialog(approvals, true) { _, _ -> error("Unexpected transfer") }
+        } }
+        for (move in listOf(false, true)) {
+            val selection = FileSelection().apply { toggle(); selectVisible(entries) }
+            val target = requireNotNull(selection.capture(entries, visible, move))
+            visible.add(entries.last())
+            rule.runOnIdle { approvals.open(target, false, "login", "/dest") }
+            val summary = InstrumentationRegistry.getInstrumentation().targetContext
+                .getString(R.string.files_filtered_sources, entries.size, 1)
+            val list = rule.onNode(hasScrollToIndexAction())
+            list.performScrollToNode(hasText(summary))
+            rule.onNodeWithText(summary).assertIsDisplayed()
+            val last = text(R.string.files_filtered_source) + "\n" + entries.last().path
+            rule.onNodeWithText(last).assertDoesNotExist()
+            list.performScrollToIndex(entries.size + 3)
+            rule.onNodeWithText(last).assertIsDisplayed()
+            list.performScrollToIndex(0)
+            rule.onNode(hasSetTextAction()).assertTextContains("/dest")
+            rule.onNodeWithText(text(R.string.common_cancel)).performClick()
+            rule.runOnIdle { assertNull(approvals.current) }
+            visible.removeAt(visible.lastIndex)
+        }
+    }
+
     @Test fun pasteExplainsInvalidDestinationsBeforeSubmittingTheCorrectedDirectory() {
         val entries = (1..40).map { RemoteEntry("/source/item-$it", "item-$it", true, null, null, null) }
         val target = FileBatchTarget(entries, FileBatchAction.Move)
@@ -215,7 +244,8 @@ class FileMutationDialogTest {
         confirm.assertIsNotEnabled()
         field.performTextReplacement("/source/item-400")
         rule.onNodeWithText(text(R.string.files_invalid_destination)).assertDoesNotExist()
-        rule.onNodeWithText(entries.last().path).performScrollTo().assertIsDisplayed()
+        rule.onNode(hasScrollToIndexAction()).performScrollToNode(hasText(entries.last().path))
+        rule.onNodeWithText(entries.last().path).assertIsDisplayed()
         rule.runOnIdle { assertNull(submitted) }
         confirm.assertIsEnabled().performClick()
         rule.runOnIdle { assertEquals("/source/item-400", submitted) }
@@ -225,7 +255,7 @@ class FileMutationDialogTest {
         val shown = RemoteEntry("/source/report-a.txt", "report-a.txt", false, 0, null, null)
         val hidden = shown.copy(path = "/source/report-b.txt", name = "report-b.txt")
         val visible = mutableListOf(shown)
-        val target = FileBatchTarget.deletion(listOf(shown, hidden), visible)
+        val target = FileBatchTarget.fromSelection(listOf(shown, hidden), visible, FileBatchAction.Delete)
         visible.add(hidden)
         val approvals = FileApprovals()
         approvals.open(target, false, "login", "/source")
@@ -241,7 +271,7 @@ class FileMutationDialogTest {
         rule.onNodeWithText(text(R.string.common_cancel)).performClick()
         rule.runOnIdle {
             assertNull(approvals.current)
-            approvals.open(FileBatchTarget.deletion(target.entries, visible), false, "login", "/source")
+            approvals.open(FileBatchTarget.fromSelection(target.entries, visible, FileBatchAction.Delete), false, "login", "/source")
         }
         rule.onNodeWithText(text(R.string.files_delete_message)).assertIsDisplayed()
         rule.onNodeWithText(hidden.path).assertIsDisplayed()

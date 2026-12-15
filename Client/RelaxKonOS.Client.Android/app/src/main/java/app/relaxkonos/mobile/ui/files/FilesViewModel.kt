@@ -173,7 +173,7 @@ class FilesViewModel(application: Application) : AndroidViewModel(application) {
 
     fun copySelection(move: Boolean) {
         if (!canMutate) return
-        clipboard = selection.capture(listing?.entries.orEmpty(), move) ?: return
+        clipboard = selection.capture(listing?.entries.orEmpty(), visibleEntries, move) ?: return
     }
 
     private fun requestApproval(target: FileBatchTarget, single: Boolean) {
@@ -184,7 +184,7 @@ class FilesViewModel(application: Application) : AndroidViewModel(application) {
 
     fun requestBatchDelete() {
         val entries = checkedEntries
-        if (entries.isNotEmpty()) requestApproval(FileBatchTarget.deletion(entries, visibleEntries), false)
+        if (entries.isNotEmpty()) requestApproval(FileBatchTarget.fromSelection(entries, visibleEntries, FileBatchAction.Delete), false)
     }
 
     fun paste() {
@@ -1358,13 +1358,13 @@ internal class FileSelection {
             .take(FileBrowserPolicy.MAX_BATCH).map { it.path }.toSet()
     }
 
-    fun capture(entries: List<RemoteEntry>, move: Boolean): FileBatchTarget? {
+    fun capture(entries: List<RemoteEntry>, visible: List<RemoteEntry>, move: Boolean): FileBatchTarget? {
         if (!active) return null
         val checked = entries.filter { it.path in paths }
         if (checked.isEmpty() || checked.size != paths.size || checked.any { !FileBrowserPolicy.mutable(it) }) return null
-        val snapshot = FileBrowserPolicy.snapshot(checked)
+        val target = FileBatchTarget.fromSelection(checked, visible, if (move) FileBatchAction.Move else FileBatchAction.Copy)
         clear()
-        return FileBatchTarget(snapshot, if (move) FileBatchAction.Move else FileBatchAction.Copy)
+        return target
     }
 }
 
@@ -1374,14 +1374,14 @@ data class FileBatchTarget(
     val filteredPaths: Set<String> = emptySet(),
 ) {
     companion object {
-        fun deletion(checked: List<RemoteEntry>, visible: List<RemoteEntry>): FileBatchTarget {
+        fun fromSelection(checked: List<RemoteEntry>, visible: List<RemoteEntry>, action: FileBatchAction): FileBatchTarget {
             val entries = FileBrowserPolicy.snapshot(checked)
             val filtered = entries.mapTo(mutableSetOf()) { it.path }
             for (entry in visible) {
                 filtered.remove(entry.path)
                 if (filtered.isEmpty()) break
             }
-            return FileBatchTarget(entries, FileBatchAction.Delete, filtered)
+            return FileBatchTarget(entries, action, filtered)
         }
     }
 }

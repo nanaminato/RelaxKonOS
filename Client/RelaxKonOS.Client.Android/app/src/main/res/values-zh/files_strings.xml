@@ -42,7 +42,9 @@
     <string name="files_batch_completed">成功：%1$d</string>
     <string name="files_destination_absolute">请输入不含 . 或 .. 路径段的绝对路径。</string>
     <string name="files_destination_same">目标与源路径相同，请更换目标。</string>
-    <string name="files_batch_confirmation">确认对 %1$d 个项目执行此操作。</string>
+    <string name="files_batch_confirmation">来源共 %1$d 项</string>
+    <string name="files_filtered_sources">来源共 %1$d 项，其中 %2$d 项不在原筛选结果中。</string>
+    <string name="files_filtered_source">不在原筛选结果中</string>
     <string name="files_batch_failed">未完成：%1$d</string>
     <string name="files_batch_partial_hint">文件夹可能已部分更改，请核对相关路径。已完成的操作会保留。</string>
     <string name="files_batch_result">文件操作结果</string>

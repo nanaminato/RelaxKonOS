@@ -6,6 +6,8 @@ import app.relaxkonos.mobile.ui.common.FileSearchFocus
 import app.relaxkonos.mobile.ui.common.FileSearchField
 import app.relaxkonos.mobile.ui.common.ActionLabel
 import app.relaxkonos.mobile.ui.common.CheckboxOption
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -208,12 +210,18 @@ internal fun FileBatchConfirmation(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(action)) },
         text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-                FileDestinationField(directory, R.string.files_destination_directory, problem) { directory = it }
-                OutlinedButton(onClick = { browse = true }) { Text(stringResource(R.string.remote_path_browse)) }
-                Text(stringResource(R.string.files_no_overwrite))
-                Text(stringResource(R.string.files_batch_confirmation, target.entries.size))
-                target.entries.forEach { Text(it.path) }
+            LazyColumn(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+                item { FileDestinationField(directory, R.string.files_destination_directory, problem) { directory = it } }
+                item { OutlinedButton(onClick = { browse = true }) { Text(stringResource(R.string.remote_path_browse)) } }
+                item { Text(stringResource(R.string.files_no_overwrite)) }
+                item {
+                    Text(if (target.filteredPaths.isEmpty()) stringResource(R.string.files_batch_confirmation, target.entries.size)
+                        else stringResource(R.string.files_filtered_sources, target.entries.size, target.filteredPaths.size))
+                }
+                items(target.entries) { entry ->
+                    Text(if (entry.path in target.filteredPaths)
+                        stringResource(R.string.files_filtered_source) + "\n" + entry.path else entry.path)
+                }
             }
         },
         confirmButton = {

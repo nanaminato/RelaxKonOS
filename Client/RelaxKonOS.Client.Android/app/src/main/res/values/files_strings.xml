@@ -42,7 +42,9 @@
     <string name="files_batch_completed">Succeeded: %1$d</string>
     <string name="files_destination_absolute">Enter an absolute path without . or .. segments.</string>
     <string name="files_destination_same">Choose a destination different from the source.</string>
-    <string name="files_batch_confirmation">Confirm this operation for %1$d entries.</string>
+    <string name="files_batch_confirmation">Source items: %1$d</string>
+    <string name="files_filtered_sources">Source items: %1$d · Outside the original filter: %2$d</string>
+    <string name="files_filtered_source">Outside the original filter</string>
     <string name="files_batch_failed">Not completed: %1$d</string>
     <string name="files_batch_partial_hint">Folders may be partially changed. Check the affected paths. Completed work is kept.</string>
     <string name="files_batch_result">File operation results</string>

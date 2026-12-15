@@ -852,15 +852,15 @@ class FilesNavigationTest {
         for (move in listOf(false, true)) {
             selection.toggle()
             selection.check(file)
-            assertEquals(null, selection.capture(emptyList(), move))
+            assertEquals(null, selection.capture(emptyList(), emptyList(), move))
             assertEquals(true, selection.active)
             assertEquals(setOf(file.path), selection.paths)
-            val target = requireNotNull(selection.capture(listOf(file), move))
+            val target = requireNotNull(selection.capture(listOf(file), listOf(file), move))
             assertEquals(if (move) FileBatchAction.Move else FileBatchAction.Copy, target.action)
             assertEquals(listOf(file), target.entries)
             assertEquals(false, selection.active)
             assertEquals(emptySet<String>(), selection.paths)
-            assertEquals(null, selection.capture(listOf(file), move))
+            assertEquals(null, selection.capture(listOf(file), listOf(file), move))
         }
     }
 
