@@ -1073,14 +1073,17 @@ public abstract class LauncherDesktopShellBase : IDesktopShell
         if (app.IconImage is { } image)
             return new Image { Source = image, Width = size, Height = size, VerticalAlignment = VerticalAlignment.Center };
 
-        var glyph = new TextBlock
-        {
-            Text = string.IsNullOrWhiteSpace(app.IconGlyph) ? "◇" : app.IconGlyph,
-            FontSize = size * 0.56,
-            FontWeight = FontWeight.SemiBold,
-            HorizontalAlignment = HorizontalAlignment.Center,
-            VerticalAlignment = VerticalAlignment.Center
-        };
+        return ApplicationSymbol(size, new TextBlock { Text = SymbolText(app.IconGlyph) });
+    }
+
+    private static string SymbolText(string? value) => string.IsNullOrWhiteSpace(value) ? "◇" : value;
+
+    private static Border ApplicationSymbol(double size, TextBlock glyph)
+    {
+        glyph.FontSize = size * 0.56;
+        glyph.FontWeight = FontWeight.SemiBold;
+        glyph.HorizontalAlignment = HorizontalAlignment.Center;
+        glyph.VerticalAlignment = VerticalAlignment.Center;
         var surface = new Border
         {
             Classes = { "launcher-symbol" },
@@ -1508,12 +1511,15 @@ public abstract class LauncherDesktopShellBase : IDesktopShell
         var image = new Image { Width = size, Height = size };
         image.Bind(Image.SourceProperty, new Binding(nameof(group.IconImage)) { Source = group });
         image.Bind(Visual.IsVisibleProperty, new Binding(nameof(group.HasIconImage)) { Source = group });
-        var glyph = new TextBlock { FontSize = size - 3, TextAlignment = TextAlignment.Center };
-        glyph.Bind(TextBlock.TextProperty, new Binding(nameof(group.IconGlyph)) { Source = group });
-        glyph.Bind(Visual.IsVisibleProperty, new Binding("!" + nameof(group.HasIconImage)) { Source = group });
-        ThemeResources.Bind(glyph, TextBlock.ForegroundProperty, "TextPrimaryBrush");
+        var glyph = new TextBlock();
+        glyph.Bind(TextBlock.TextProperty, new Binding(nameof(group.IconGlyph))
+        {
+            Source = group, Converter = new FuncValueConverter<string?, string>(SymbolText)
+        });
+        var symbol = ApplicationSymbol(size, glyph);
+        symbol.Bind(Visual.IsVisibleProperty, new Binding("!" + nameof(group.HasIconImage)) { Source = group });
         content.Children.Add(image);
-        content.Children.Add(glyph);
+        content.Children.Add(symbol);
         return content;
     }
 
@@ -1592,7 +1598,6 @@ public abstract class LauncherDesktopShellBase : IDesktopShell
 
     private static Button TaskbarButton(DesktopShellViewModel vm, TaskbarGroupViewModel group)
     {
-        var glyph = group.IconGlyph ?? "◼";
         var button = new Button
         {
             Command = vm.ToggleTaskbarGroupCommand, CommandParameter = group,
@@ -1600,9 +1605,7 @@ public abstract class LauncherDesktopShellBase : IDesktopShell
         };
         ThemeResources.Bind(button, Avalonia.Controls.Documents.TextElement.ForegroundProperty, "TextPrimaryBrush");
         AttachTaskbarMenu(button, vm, group);
-        button.Content = group.IconImage is { } image
-            ? new Image { Source = image, Width = 22, Height = 22 }
-            : new TextBlock { Text = glyph, FontSize = 20, HorizontalAlignment = HorizontalAlignment.Center };
+        button.Content = GroupArtwork(group, 22);
         return button;
     }
 

@@ -238,6 +238,17 @@ internal static class DesktopShellSwitchChecks
                     Dispatcher.UIThread.RunJobs();
                     host.UpdateLayout();
                 }
+                SettleTasks();
+                foreach (var window in new[] { first, second })
+                {
+                    var appButton = TaskButton(vm.TaskbarGroups.Single(group => group.Windows.Contains(window)));
+                    var symbol = appButton.GetVisualDescendants().OfType<Border>().Single(b => b.Classes.Contains("launcher-symbol"));
+                    var image = appButton.GetVisualDescendants().OfType<Avalonia.Controls.Image>().Single();
+                    if (symbol.IsEffectivelyVisible == window.HasIconImage || image.IsEffectivelyVisible != window.HasIconImage ||
+                        (!window.HasIconImage && (symbol.Bounds.Width <= 0 || symbol.Bounds.Width != symbol.Bounds.Height ||
+                            symbol.GetVisualDescendants().OfType<TextBlock>().Single().Text != "G")))
+                        throw new Exception($"{next.Descriptor.Id} must show exactly the application image or a themed task symbol.");
+                }
                 if (next is MacosLikeDesktopShell)
                 {
                     var find = next.View.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "MacosSearch");

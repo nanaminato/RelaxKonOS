@@ -1,5 +1,7 @@
 # Windows 11 Desktop Shell example
 
+Start and the taskbar use the same themed symbol when an application has no image. Changing the artwork preserves keyboard focus and the running indicators.
+
 Start shares the taskbar pin list. Right-click an application in Start to pin or unpin it. Only applications in the current catalog appear above quick actions. Pinned apps and search results share a grid that fits two columns on a 320 DIP desktop and three on wider desktops.
 
 Drag from empty desktop space to select icons. Hold the pointer near either side to scroll across columns. Release to keep the selection or press Esc to clear it. Hold Ctrl, Meta or Shift when starting the drag to keep earlier selections. After a drag, Shift-click extends the range from the first selected icon.

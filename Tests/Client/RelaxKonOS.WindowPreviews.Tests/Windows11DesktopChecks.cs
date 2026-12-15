@@ -1938,10 +1938,18 @@ internal static class Windows11DesktopChecks
         PublishTasks([additional, .. taskbarItems]);
         Check(originalTask.IsFocused && ReferenceEquals(tasks[^1], originalTask),
             "Starting another application retains the focused taskbar button.");
+        Border TaskSymbol() => tasks[^1].GetVisualDescendants().OfType<Border>().Single(b => b.Classes.Contains("launcher-symbol"));
+        Check(TaskSymbol().IsEffectivelyVisible && TaskSymbol().Bounds.Size == new Size(24, 24),
+            "Taskbar symbols occupy the same slot as image artwork.");
+        using var taskArtwork = new Avalonia.Media.Imaging.RenderTargetBitmap(new PixelSize(24, 24));
+        PublishTasks([.. taskbarItems[..^1], taskbarItems[^1] with { IconImage = taskArtwork }]);
+        Check(tasks[^1].IsFocused && !TaskSymbol().IsEffectivelyVisible &&
+            tasks[^1].GetVisualDescendants().OfType<Avalonia.Controls.Image>().Any(i => i.IsEffectivelyVisible && i.Source == taskArtwork),
+            "An image replaces the symbol without stealing taskbar focus.");
         var updatedTasks = taskbarItems.ToArray();
         updatedTasks[^1] = updatedTasks[^1] with { WindowCount = 2, IsActive = true, DisplayName = "Renamed group" };
         PublishTasks(updatedTasks);
-        Check(tasks[^1].IsFocused && Equals(tasks[^1].CommandParameter, updatedTasks[^1]) &&
+        Check(TaskSymbol().IsEffectivelyVisible && tasks[^1].IsFocused && Equals(tasks[^1].CommandParameter, updatedTasks[^1]) &&
             Avalonia.Automation.AutomationProperties.GetName(tasks[^1]) == "Renamed group" &&
             Avalonia.Automation.AutomationProperties.GetHelpText(tasks[^1]) == "Active · Windows: 2 · Pinned" &&
             Equals(ToolTip.GetTip(tasks[^1]), "Renamed group\nActive · Windows: 2 · Pinned"),

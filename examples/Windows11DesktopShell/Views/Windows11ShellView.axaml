@@ -215,7 +215,14 @@
                                             </ToolTip.Tip>
                                             <Grid RowDefinitions="*,3" Width="32" Height="34">
                                                 <Image Source="{Binding IconImage}" IsVisible="{Binding HasIconImage}" Width="24" Height="24" />
-                                                <TextBlock Text="{Binding IconGlyph}" IsVisible="{Binding !HasIconImage}" FontSize="23" HorizontalAlignment="Center" />
+                                                <Border Classes="launcher-symbol" Background="{DynamicResource AccentBrush}"
+                                                        Width="24" Height="24" CornerRadius="6" Padding="3"
+                                                        HorizontalAlignment="Center" VerticalAlignment="Center" IsVisible="{Binding !HasIconImage}">
+                                                    <Viewbox Stretch="Uniform">
+                                                        <TextBlock Text="{Binding IconGlyph, TargetNullValue=◇}" FontWeight="SemiBold"
+                                                                   Foreground="{DynamicResource TextOnAccentBrush}" />
+                                                    </Viewbox>
+                                                </Border>
                                                 <StackPanel Grid.Row="1" Orientation="Horizontal" HorizontalAlignment="Center" Spacing="2">
                                                     <Grid>
                                                         <Border IsVisible="{Binding IsRunning}" Height="3" Width="5" CornerRadius="2" Background="{DynamicResource TextSecondaryBrush}" />

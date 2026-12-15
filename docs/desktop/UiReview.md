@@ -506,6 +506,10 @@ Windows 11 示例桌面同进程补验（2026-12-13）：`--native-video` 在 80
 
 ## 实施与验证记录
 
+### 任务栏及 Dock 缺图应用
+
+Release --desktop-shell-switch-only 两轮切换三个内置桌面，验证有图和缺图的运行窗口分别显示图片和圆角符号。--windows11-only 检查任务栏 24 DIP 图标位置、符号切换为图片再切回时的焦点及多窗口标记。--readiness-only 通过，复看窄屏 Windows 任务栏、Ubuntu Dock 和 macOS 启动器预览。--shell-package-startup 验证本地 1.8.6 示例包加载及四种桌面切换，保留窗口和草稿。以上均为 Avalonia 测试宿主结果。
+
 ### 启动器缺图应用
 
 Release --readiness-only 验证 Windows、macOS、Ubuntu 风格启动器在中英日、明暗主题、320 × 320 和 320 × 600 下使用圆角符号并保留原图。--windows11-only 验证 28 和 38 DIP 两种符号尺寸及双列布局。复看内置窄屏明暗预览、Windows 11 固定区和搜索结果。--shell-package-startup 加载本地 1.8.5 示例包并在四种桌面间切换，保留窗口和草稿。以上为 Avalonia 测试宿主结果。
