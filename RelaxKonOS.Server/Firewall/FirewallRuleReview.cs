@@ -116,6 +116,17 @@ internal sealed class FirewallRuleReview(FirewallRuleObservation observer, TimeP
                     before.Action != other.Value.Action || before.Direction != other.Value.Direction) throw Conflict();
                 affected.Add(new(other.ResourceKey, other.Value));
             }
+            // A single explicit endpoint fixes the family for every affected physical rule.
+            if (change.Kind == Update && change.Desired is { } replacement)
+            {
+                var endpoint = replacement.Source == "any" ? replacement.Destination : replacement.Source;
+                if (endpoint != "any")
+                {
+                    var family = endpoint.Contains(':') ? "IPv6" : "IPv4";
+                    if (affected.Any(item => item.Before.Ufw is { } range && range.Family != family))
+                        blockers.Add("unsupported_scope");
+                }
+            }
             if (proof.Collision) blockers.Add("rule_collision");
             if (!proof.ConditionalWrite || string.IsNullOrWhiteSpace(proof.NativeRevision)) blockers.Add("conditional_write_unavailable");
             if (!proof.CanRepresent) blockers.Add("unsupported_scope");

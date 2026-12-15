@@ -59,6 +59,14 @@ internal static class FirewallRuleReviewChecks
             await Preview(create with { Desired = desired with { Port = "443" } }) is { ReviewId: null } &&
             await Preview(update with { Kind = Remove, Desired = null }) is { ReviewId: not null, Affected.Count: 1 },
             "Create collision or unrelated family included");
+        async Task CheckScope(string sourceAddress, string destination, bool allowed)
+        {
+            var result = await Preview(update with { Desired = desired with { Source = sourceAddress, Destination = destination } });
+            TestAssert.Assert(allowed ? result.ReviewId != null :
+                result.ReviewId == null && result.Blockers.Contains("unsupported_scope"), "Incorrect UFW address family scope");
+        }
+        await CheckScope("192.0.2.1", "any", true);
+        await CheckScope("any", "2001:db8::1", false);
         await Block(null, "evidence_unavailable");
         await Block(original with { Referenced = true }, "references_unresolved");
         await Block(original with { ReferenceRevision = null }, "references_unresolved");
@@ -72,6 +80,8 @@ internal static class FirewallRuleReviewChecks
         proof = original with { CompanionRef = primary.ResourceKey };
         await Reject(() => Preview(update), 409);
         proof = original with { CompanionRef = other.ResourceKey };
+        await CheckScope("192.0.2.1", "any", false);
+        await CheckScope("any", "2001:db8::1", false);
         var review = await Preview(update);
         TestAssert.Assert(review.Affected.Count == 2 && review.ExpiresAt == proof.ValidUntil, "Dual-stack impact or expiry lost");
         var ticket = review.ReviewId!;
