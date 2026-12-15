@@ -6,7 +6,11 @@ import app.relaxkonos.mobile.ui.common.StatusTone
 import app.relaxkonos.mobile.ui.common.OperationMessageDialog
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -139,7 +143,23 @@ internal fun TextEditorContent(editor: TextEditorViewModel, path: String?,
             val matches = remember(query, editor.value) { editor.matches(query) }
             val hasMatch = matches.count > 0
             var invalidResult by remember(query, replacement, editor.value) { mutableStateOf(false) }
-            OutlinedTextField(query, { query = it }, label = { Text(stringResource(R.string.editor_find)) }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+            val findFocus = remember { FocusRequester() }
+            LaunchedEffect(Unit) { findFocus.requestFocus() }
+            fun navigate(backwards: Boolean) {
+                if (editor.busy || !hasMatch) return
+                editor.find(query, backwards)
+                searchDialog = false
+            }
+            OutlinedTextField(query, { query = it }, label = { Text(stringResource(R.string.editor_find)) },
+                modifier = Modifier.fillMaxWidth().focusRequester(findFocus).onPreviewKeyEvent { event ->
+                    if (event.key != Key.Enter && event.key != Key.NumPadEnter ||
+                        event.isCtrlPressed || event.isAltPressed || event.isMetaPressed) return@onPreviewKeyEvent false
+                    if (event.type == KeyEventType.KeyDown) navigate(event.isShiftPressed)
+                    true
+                },
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                keyboardActions = KeyboardActions(onSearch = { navigate(false) }),
+                singleLine = true)
             if (query.isNotEmpty()) Text(
                 when {
                     !hasMatch -> stringResource(R.string.editor_no_matches)
@@ -148,8 +168,8 @@ internal fun TextEditorContent(editor: TextEditorViewModel, path: String?,
                 }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             OutlinedTextField(replacement, { replacement = it }, label = { Text(stringResource(R.string.editor_replace)) }, modifier = Modifier.fillMaxWidth(), singleLine = true)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-                TextButton(onClick = { editor.find(query, backwards = true); searchDialog = false }, enabled = !editor.busy && hasMatch) { Text(stringResource(R.string.editor_find_previous)) }
-                TextButton(onClick = { editor.find(query); searchDialog = false }, enabled = !editor.busy && hasMatch) { Text(stringResource(R.string.editor_find_next)) }
+                TextButton(onClick = { navigate(true) }, enabled = !editor.busy && hasMatch) { Text(stringResource(R.string.editor_find_previous)) }
+                TextButton(onClick = { navigate(false) }, enabled = !editor.busy && hasMatch) { Text(stringResource(R.string.editor_find_next)) }
                 TextButton(onClick = { editor.replaceSelection(query, replacement); searchDialog = false },
                     enabled = !editor.busy && editor.selectionMatches(query) && query != replacement) {
                     Text(stringResource(R.string.editor_replace_selected))

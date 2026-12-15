@@ -109,6 +109,38 @@ class TextEditorFlowTest {
         }
     }
 
+    @OptIn(ExperimentalTestApi::class)
+    @Test fun findFieldNavigatesWithoutEditingOrClosingOnMiss() {
+        showEditor()
+        val source = "one two one three one"
+        rule.onNode(hasSetTextAction() and hasText("original")).performTextReplacement(source)
+        val field = rule.onNode(hasSetTextAction() and hasText(source))
+        field.performTextInputSelection(TextRange(0, 3))
+        fun openFind() {
+            field.performKeyInput { withKeyDown(Key.CtrlLeft) { pressKey(Key.F) } }
+            rule.onNode(hasSetTextAction() and hasText("one")).assertIsFocused()
+        }
+        openFind()
+        val find = rule.onNodeWithText(text(R.string.editor_find))
+        find.performTextReplacement("absent")
+        find.performImeAction()
+        find.assertIsFocused()
+        rule.onNodeWithText(text(R.string.editor_no_matches)).assertExists()
+        find.performTextReplacement("one")
+        find.performImeAction()
+        rule.runOnIdle { assertEquals(TextRange(8, 11), editor.value.selection) }
+        openFind()
+        find.performKeyInput { withKeyDown(Key.ShiftLeft) { pressKey(Key.Enter) } }
+        rule.runOnIdle { assertEquals(TextRange(0, 3), editor.value.selection) }
+        openFind()
+        find.performKeyInput { pressKey(Key.Enter) }
+        rule.runOnIdle {
+            assertEquals(TextRange(8, 11), editor.value.selection)
+            assertEquals(source, editor.value.text)
+            assertEquals(0, writes)
+        }
+    }
+
     @Test fun replaceAllShowsNonOverlappingCountAndUpdatesAfterEditing() {
         showEditor()
         rule.onNode(hasSetTextAction() and hasText("original")).performTextReplacement("aaaaa")

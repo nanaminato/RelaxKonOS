@@ -14,6 +14,10 @@
 
 真实宿主副作用与设备矩阵按照 [验证要求](Verification.md) 执行。Git 不属于 Android 支持范围，其余功能边界见 [移动端功能精简](../design/MobileSimplification.md)。
 
+## 文本编辑器查找导航
+
+emulator-5580 上 TextEditorFlowTest 共 10 项通过。新增用例从 Ctrl+F 进入，核对预填选区、焦点、无匹配时继续编辑、输入法搜索动作与 Enter 前进、Shift+Enter 后退，并验证正文未变化且没有写入。使用 Compose 注入按键与输入法动作，文件服务使用测试实现。未使用实体设备。
+
 ## 全屏图片系统方向切换
 
 emulator-5580 调试版 ImageViewerOrientationTest 和 ImagePreviewRecoveryTest 共 9 项通过。使用 MainActivity 和 FilesViewModel，向生产预览对话框提供 432 × 432 本地标记位图。设置 6 倍缩放和偏移后请求系统从竖屏转横屏再转回。三次采样均验证中心为绿色标记、侧方为黑色背景，两个方向切换后按视口短边换算的偏移误差不超过 1 像素。
