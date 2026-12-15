@@ -73,22 +73,55 @@ public partial class ServerMonitorMainView : UserControl
             DeviceFilter.SelectAll();
             RevealDevices();
         }
+        SelectableTextBlock[] VisibleDevices() => ResourcesGrid.GetVisualDescendants().OfType<SelectableTextBlock>()
+            .Where(name => name.IsEffectivelyVisible && name.Classes.Contains("device-name")).ToArray();
+
+        static void FocusDevice(SelectableTextBlock name)
+        {
+            if (name.Focus(NavigationMethod.Directional))
+                name.FindAncestorOfType<MetricRowPanel>()?.BringIntoView();
+        }
+
         void CycleDevices(bool backwards)
         {
             if (string.IsNullOrWhiteSpace(DeviceFilter.Text)) return;
             // Toolbar buttons receive focus before Click. Keep the row identity across that handoff.
-            var names = ResourcesGrid.GetVisualDescendants().OfType<SelectableTextBlock>()
-                .Where(name => name.IsEffectivelyVisible && name.Classes.Contains("device-name")).ToArray();
-            if (names.Length > 0)
-            {
-                var current = Array.FindIndex(names, name => ReferenceEquals(name.DataContext, activeDevice));
-                var next = backwards
-                    ? (current <= 0 ? names.Length - 1 : current - 1)
-                    : (current + 1) % names.Length;
-                if (names[next].Focus(NavigationMethod.Directional))
-                    names[next].FindAncestorOfType<MetricRowPanel>()?.BringIntoView();
-            }
+            var names = VisibleDevices();
+            if (names.Length == 0) return;
+            var current = Array.FindIndex(names, name => ReferenceEquals(name.DataContext, activeDevice));
+            var next = backwards
+                ? (current <= 0 ? names.Length - 1 : current - 1)
+                : (current + 1) % names.Length;
+            FocusDevice(names[next]);
         }
+
+        bool NavigateDevices(KeyEventArgs e)
+        {
+            if (e.KeyModifiers != KeyModifiers.None || string.IsNullOrWhiteSpace(DeviceFilter.Text) ||
+                e.Key is not (Key.Up or Key.Down or Key.Home or Key.End)) return false;
+            if (DeviceFilter.IsFocused)
+            {
+                if (e.Key is Key.Home or Key.End) return false;
+                CycleDevices(e.Key == Key.Up);
+                return true;
+            }
+            if (e.Source is not SelectableTextBlock { IsFocused: true } row ||
+                !row.Classes.Contains("device-name") || !string.IsNullOrEmpty(row.SelectedText)) return false;
+            var names = VisibleDevices();
+            var index = Array.IndexOf(names, row);
+            if (index < 0) return false;
+            var target = e.Key switch
+            {
+                Key.Home => 0,
+                Key.End => names.Length - 1,
+                Key.Up => index - 1,
+                _ => index + 1,
+            };
+            if (target < 0 || target >= names.Length) FindDevices(null);
+            else FocusDevice(names[target]);
+            return true;
+        }
+
         PreviousDevice.Click += (_, _) => CycleDevices(true);
         NextDevice.Click += (_, _) => CycleDevices(false);
         FindDevicesButton.Click += (_, _) => FindDevices(FindDevicesButton);
@@ -120,6 +153,11 @@ public partial class ServerMonitorMainView : UserControl
         AddHandler(KeyDownEvent, (_, e) =>
         {
             if (MonitorTabs.SelectedIndex != 0) return;
+            if (NavigateDevices(e))
+            {
+                e.Handled = true;
+                return;
+            }
             if (e.Key == Key.F && e.KeyModifiers is KeyModifiers.Control or KeyModifiers.Meta)
             {
                 FindDevices(e.Source as Control);

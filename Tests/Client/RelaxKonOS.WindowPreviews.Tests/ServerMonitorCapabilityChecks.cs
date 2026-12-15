@@ -482,6 +482,21 @@ internal static class ServerMonitorCapabilityChecks
             var matches = view.GetVisualDescendants().OfType<SelectableTextBlock>()
                 .Where(name => name.Classes.Contains("device-name") && name.IsEffectivelyVisible).ToArray();
             Check(matches.Length == 2, "Device navigation excludes filtered groups.");
+            Inspect(Key.Down, PhysicalKey.ArrowDown);
+            Check(matches[0].IsFocused, "Down enters the first matching device.");
+            Inspect(Key.End, PhysicalKey.End);
+            Check(matches[1].IsFocused, "End reaches the last visible device.");
+            Inspect(Key.Home, PhysicalKey.Home);
+            Check(matches[0].IsFocused, "Home returns to the first visible device.");
+            Inspect(Key.Up, PhysicalKey.ArrowUp);
+            Check(filter.IsFocused && filter.SelectedText == model.Labels.Adapters, "Up at the first device selects the query.");
+            Inspect(Key.Up, PhysicalKey.ArrowUp);
+            Check(matches[1].IsFocused, "Up enters the last matching device.");
+            Inspect(Key.Up, PhysicalKey.ArrowUp);
+            Check(matches[0].IsFocused, "Up skips hidden groups.");
+            Inspect(Key.Down, PhysicalKey.ArrowDown);
+            Inspect(Key.Down, PhysicalKey.ArrowDown);
+            Check(filter.IsFocused && filter.SelectedText == model.Labels.Adapters, "Down past the last device returns to search.");
             var previousDevice = view.FindControl<Button>("PreviousDevice")!;
             var nextDevice = view.FindControl<Button>("NextDevice")!;
             void ClickDevice(Button button)
