@@ -60,7 +60,7 @@ public sealed partial class LocalGitRepositoryService
         var gitPath = ResolveGitPathOrThrow();
         return await WithWriteLockAsync(repo, userId, cancellationToken, async () =>
         {
-            var args = new List<string> { "restore", "--worktree" };
+            var args = new List<string> { "--literal-pathspecs", "restore", "--worktree" };
             if (!string.IsNullOrWhiteSpace(request.Source)) args.Add($"--source={request.Source}");
             args.Add("--");
             args.AddRange(request.Paths);

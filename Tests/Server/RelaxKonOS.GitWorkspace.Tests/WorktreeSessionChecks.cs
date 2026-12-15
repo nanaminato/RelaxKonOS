@@ -114,9 +114,11 @@ internal static class WorktreeSessionChecks
             && await Remove(Guid.NewGuid().ToString("N")) is Conflict && await Remove(favorite.Revision) is NoContent,
             "Favorite deletion requires a matching revision, failed checks preserve the entry");
         await FavoriteChecks.RunAsync(main, other!, check);
-        check((await resolver.ResolveAsync(principal, sub, default)).Tree?.Target == main.Target
-            && await resolver.ResolveForOperationAsync(principal, main.Reference, default) == main,
-            "Direct resolution and existing references are independent of favorite availability");
+        var reopened = (await resolver.ResolveAsync(principal, sub, default)).Tree;
+        var refreshed = await resolver.ResolveForOperationAsync(principal, main.Reference, default);
+        check(reopened?.Target == main.Target && refreshed?.Target == main.Target
+            && refreshed.Native.Commit != main.Native.Commit && refreshed.Native == reopened.Native,
+            "Direct open and the original reference observe the same new commit independently of favorites");
         var editor = new GitTextEditor(host);
         var validationCalled = false;
         var savedUnderLock = await editor.SaveAsync(main.Target, "late.txt",

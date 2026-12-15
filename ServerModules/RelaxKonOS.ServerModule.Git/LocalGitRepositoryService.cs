@@ -76,10 +76,10 @@ public sealed partial class LocalGitRepositoryService(
                 foreach (var path in request.Paths)
                     if (!IsPathSafe(repo.Root, path))
                         return new GitOperationResult(false, "commit", Message: $"Path outside repository: {path}");
-                var add = await RunGitAsync(gitPath, repo.Root, ["add", "--", .. request.Paths], cancellationToken);
+                var add = await RunGitAsync(gitPath, repo.Root, ["--literal-pathspecs", "add", "--", .. request.Paths], cancellationToken);
                 if (!add.Success) return new GitOperationResult(false, "commit", Message: add.Error);
             }
-            var args = new List<string> { "commit", "-m", request.Message };
+            var args = new List<string> { "--literal-pathspecs", "commit", "-m", request.Message };
             if (request.Amend) args.Add("--amend");
             // --only commits the requested paths without sweeping unrelated staged work into a
             // mobile one-file commit. Git itself rejects unresolved conflicts on these paths.

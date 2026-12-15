@@ -207,5 +207,24 @@ internal static class WorktreeHttpChecks
         var status = await client.GetFromJsonAsync<GitStatusDto>(Route(GitApiRoutes.Status), json);
         check((await stage.Content.ReadFromJsonAsync<GitOperationResult>(json))!.Success
             && status!.Staged.Any(x => x.Path == "http-file.txt"), "HTTP stages and reads through the original reference after unfavoriting");
+        const string literal = "http-[a].txt";
+        const string neighbor = "http-a.txt";
+        await File.WriteAllTextAsync(Path.Combine(root, literal), "selected");
+        await File.WriteAllTextAsync(Path.Combine(root, neighbor), "untouched");
+        using var commit = await client.PostAsJsonAsync(Route(GitApiRoutes.Commit),
+            new GitCommitRequest("literal selection", [literal]), json);
+        commit.EnsureSuccessStatusCode();
+        status = await client.GetFromJsonAsync<GitStatusDto>(Route(GitApiRoutes.Status), json);
+        check((await commit.Content.ReadFromJsonAsync<GitOperationResult>(json))!.Success
+            && status!.Staged.Any(x => x.Path == "http-file.txt")
+            && status.Untracked.Any(x => x.Path == neighbor)
+            && !status.Untracked.Any(x => x.Path == literal), "HTTP commits only the literal selected file");
+        await File.WriteAllTextAsync(Path.Combine(root, literal), "changed");
+        using var restore = await client.PostAsJsonAsync(Route(GitApiRoutes.Restore), new GitRestoreRequest([literal]), json);
+        restore.EnsureSuccessStatusCode();
+        check((await restore.Content.ReadFromJsonAsync<GitOperationResult>(json))!.Success
+            && await File.ReadAllTextAsync(Path.Combine(root, literal)) == "selected"
+            && await File.ReadAllTextAsync(Path.Combine(root, neighbor)) == "untouched",
+            "HTTP restores a bracketed path without wildcard expansion");
     }
 }

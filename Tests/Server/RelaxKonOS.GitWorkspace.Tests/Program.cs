@@ -93,6 +93,8 @@ var linkedTree = (await service.DiscoverAsync(nativeLinked, user, default)).Tree
 Check(linkedTree.Branch is null && linkedTree.Commit != null && linkedTree.Commit == mainTree.Commit
     && linkedTree.Root == nativeLinked && linkedTree.CommonDirectory == mainTree.CommonDirectory
     && linkedTree.GitDirectory != mainTree.GitDirectory, "Detached linked tree preserves distinct admin and shared common directory");
+await Run(native, "config", "user.name", "Test");
+await Run(native, "config", "user.email", "test@example.invalid");
 await WorktreeSessionChecks.RunAsync(native, sub, nativeLinked, user, http, Check);
 var siblingHost = new HostGitRepositoryAccess(scopes.GetRequiredService<IServiceScopeFactory>(),
     DispatchProxy.Create<IUserExecutionTransport, RejectProxy>(), new UserMode(),
