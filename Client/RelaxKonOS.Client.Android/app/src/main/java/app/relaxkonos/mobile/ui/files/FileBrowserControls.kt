@@ -94,8 +94,10 @@ internal fun FileBrowserControls(
                     vm.toggleFileListCache()
                     options = false
                 }
-                DropdownMenuItem(text = { Text(stringResource(R.string.files_select)) },
-                    onClick = { vm.toggleSelection(); options = false }, enabled = !vm.batchRunning)
+                if (!vm.selectionMode) {
+                    DropdownMenuItem(text = { Text(stringResource(R.string.files_select)) },
+                        onClick = { vm.toggleSelection(); options = false }, enabled = !vm.batchRunning)
+                }
             }
         }
     }
@@ -122,6 +124,7 @@ internal fun FileSelectionActions(
         stringResource(R.string.files_selection_limit, summary) else summary
     Text(selectionStatus, Modifier.semantics { liveRegion = LiveRegionMode.Polite })
     FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+        TextButton(onClick = onExit, enabled = !running) { Text(stringResource(R.string.files_selection_done)) }
         val eligible = visible.asSequence().filter(FileBrowserPolicy::mutable).take(FileBrowserPolicy.MAX_BATCH + 1).toList()
         val limited = eligible.size > FileBrowserPolicy.MAX_BATCH
         val clear = count > 0 && outside == 0 && count == minOf(eligible.size, FileBrowserPolicy.MAX_BATCH) &&
@@ -134,7 +137,6 @@ internal fun FileSelectionActions(
                 else -> stringResource(R.string.files_select_visible)
             })
         }
-        TextButton(onClick = onExit, enabled = !running) { Text(stringResource(R.string.common_cancel)) }
         if (count > 0) {
             TextButton(onClick = { onCopy(false) }, enabled = canMutate) { Text(stringResource(R.string.files_action_copy)) }
             TextButton(onClick = { onCopy(true) }, enabled = canMutate) { Text(stringResource(R.string.files_cut)) }

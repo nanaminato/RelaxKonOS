@@ -22,6 +22,8 @@
     <string name="ssh_files_connection_failed">The SSH file operation failed. Check the password, connection and trusted host key.</string>
     <string name="ssh_files_copy">Copy</string>
     <string name="ssh_files_counts">Shown: %1$d / %2$d · Selected: %3$d</string>
+    <string name="ssh_files_shown">Showing %1$d of %2$d</string>
+    <string name="ssh_files_selected">%1$d selected</string>
     <string name="ssh_files_cut">Cut</string>
     <string name="ssh_files_delete">Delete</string>
     <string name="ssh_files_delete_file">Delete file?</string>
@@ -63,8 +65,6 @@
     <string name="ssh_files_save">Save changes</string>
     <string name="ssh_files_search">Filter filenames in this directory</string>
     <string name="ssh_files_select_all">Select all shown</string>
-    <string name="ssh_files_select_multiple">Select multiple</string>
-    <string name="ssh_files_selection_done">End selection</string>
     <string name="ssh_files_source_changed">The source changed or its current metadata could not be verified. Reload before preparing another action.</string>
     <string name="ssh_files_symlink_transfer">Symbolic links cannot be copied, cut, or downloaded.</string>
     <string name="ssh_files_text_too_large">This text file is larger than 1 MiB and is not opened on a phone.</string>

@@ -14,6 +14,10 @@
 
 真实宿主副作用与设备矩阵按照 [验证要求](Verification.md) 执行。Git 不属于 Android 支持范围，其余功能边界见 [移动端功能精简](../design/MobileSimplification.md)。
 
+## 文件多选操作和计数
+
+emulator-5580 的 FilesNavigationTest 5 项和 SshFilesControllerTest 3 项专项通过。普通文件在 280 × 360 dp、1.8 倍字体下验证结束选择和剪贴板命令可达。SSH 验证选中数量的礼貌播报语义、筛选后退出保留范围、符号链接限制。中英日资源和计数占位符经静态核对。未实测 TalkBack 朗读、实体键盘或远端文件操作。
+
 ## 终端命令输入与确认
 
 emulator-5580 上 TerminalKeyboardLayoutTest、SshTerminalKeyboardLayoutTest 和 SshTerminalSessionsLayoutTest 共 25 项通过。Compose 注入按键，覆盖按住 Enter 850 ms 只发送一次、数字键盘回车、Shift+Enter 替换行中选区、多行确认取消后保留草稿。另测系统输入法、会话切换和键盘遮挡。使用测试会话，未接实体键盘或远端主机。

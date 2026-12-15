@@ -1016,7 +1016,13 @@ class SshFilesControllerTest {
         rule.onNodeWithText("single item menu").assertIsDisplayed()
         rule.runOnIdle { model.selectMode() }
         rule.onNodeWithText("single item menu").assertDoesNotExist()
+        fun selected(count: Int) = rule.onNodeWithText(rule.activity.getString(R.string.ssh_files_selected, count))
+        selected(0).assertIsDisplayed()
         action(R.string.ssh_files_select_all).performClick()
+        val total = model.state.value.entries.size
+        val semantics = selected(total).assertIsDisplayed().fetchSemanticsNode().config
+        assertEquals(androidx.compose.ui.semantics.LiveRegionMode.Polite,
+            semantics[androidx.compose.ui.semantics.SemanticsProperties.LiveRegion])
         action(R.string.files_clear_checks).performClick()
         rule.runOnIdle { assertTrue(model.state.value.selecting); assertTrue(model.state.value.selectedPaths.isEmpty()) }
         action(R.string.ssh_files_select_all).performClick()
@@ -1035,7 +1041,12 @@ class SshFilesControllerTest {
         action(R.string.ssh_files_cut).assertIsEnabled()
         action(R.string.ssh_files_symlink_transfer).assertDoesNotExist()
         rule.runOnIdle { assertEquals(setOf(file.path), model.state.value.selectedPaths) }
-        action(R.string.ssh_files_selection_done).performClick()
+        rule.runOnIdle { model.search("notes") }
+        val filtered = rule.activity.getString(R.string.ssh_files_counts, 1, total, 1)
+        rule.onNodeWithText(filtered).assertIsDisplayed()
+        action(R.string.files_selection_done).performClick()
+        rule.onNodeWithText(filtered).assertDoesNotExist()
+        rule.onNodeWithText(rule.activity.getString(R.string.ssh_files_shown, 1, total)).assertIsDisplayed()
         rule.onNodeWithText("single item menu").assertIsDisplayed()
         action(R.string.ssh_files_delete).assertDoesNotExist()
         rule.runOnIdle {

@@ -153,7 +153,8 @@
     <!-- BP12 file browser and image viewer -->
     <string name="files_search">名前を検索</string>
     <string name="files_search_empty">一致するファイルまたはフォルダーはありません。</string>
-    <string name="files_select">項目を選択</string>
+    <string name="files_select">複数選択</string>
+    <string name="files_selection_done">選択を終了</string>
     <string name="files_clear_checks">選択を解除</string>
     <string name="files_select_first_visible">先頭の %1$d 件を選択</string>
     <string name="files_select_visible">表示中を選択</string>

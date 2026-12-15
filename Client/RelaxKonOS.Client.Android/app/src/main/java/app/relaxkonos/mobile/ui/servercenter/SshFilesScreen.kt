@@ -92,6 +92,9 @@ import androidx.compose.ui.Alignment
 import app.relaxkonos.mobile.ui.common.DirectoryToolbar
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.Lifecycle
@@ -331,10 +334,6 @@ private fun SshFilesContent(hostId: String, modifier: Modifier) {
                     FileSearchField(query, model::search, stringResource(R.string.ssh_files_search),
                         Modifier.fillMaxWidth(), enabled = !state.busy, focusOnOpen = true, search = search)
                 }
-                if (state.selecting || state.selectedPaths.isNotEmpty() || !state.search.isNullOrEmpty()) {
-                    Text(stringResource(R.string.ssh_files_counts, visibleEntries.size, state.entries.size, state.selectedPaths.size),
-                        style = MaterialTheme.typography.bodySmall)
-                }
                 Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     val searching = state.search != null
                     TextButton(onClick = { model.search(if (searching) null else "") }, enabled = !state.busy) {
@@ -356,7 +355,7 @@ private fun SshFilesContent(hostId: String, modifier: Modifier) {
                                 model.toggleFileListCache()
                                 fileActions = false
                             }
-                            if (!state.selecting) DropdownMenuItem(text = { Text(stringResource(R.string.ssh_files_select_multiple)) },
+                            if (!state.selecting) DropdownMenuItem(text = { Text(stringResource(R.string.files_select)) },
                                 onClick = { fileActions = false; model.selectMode() })
                             if (!inlineHistory) {
                                 DropdownMenuItem(text = { Text(stringResource(R.string.ssh_files_forward)) }, enabled = state.historyIndex < state.history.lastIndex,
@@ -423,11 +422,21 @@ private fun SshFilesContent(hostId: String, modifier: Modifier) {
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun SshSelectionActions(state: SshFilesUiState, model: SshFilesController, visible: List<SshFileEntry>) {
-    if (!state.selecting && state.selectedPaths.isEmpty()) return
+    val count = state.selectedPaths.size
+    if (!state.selecting && count == 0) {
+        if (!state.search.isNullOrEmpty()) {
+            Text(stringResource(R.string.ssh_files_shown, visible.size, state.entries.size),
+                style = MaterialTheme.typography.bodySmall)
+        }
+        return
+    }
+    val summary = if (state.search.isNullOrEmpty()) stringResource(R.string.ssh_files_selected, count)
+        else stringResource(R.string.ssh_files_counts, visible.size, state.entries.size, count)
+    Text(summary, Modifier.semantics { liveRegion = LiveRegionMode.Polite }, style = MaterialTheme.typography.bodySmall)
     val hasLink = state.entries.any { it.isSymbolicLink && it.path in state.selectedPaths }
     FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
         if (state.selecting) {
-            TextButton(model::selectMode, enabled = !state.busy) { Text(stringResource(R.string.ssh_files_selection_done)) }
+            TextButton(model::selectMode, enabled = !state.busy) { Text(stringResource(R.string.files_selection_done)) }
             val clear = visible.isNotEmpty() && visible.all { it.path in state.selectedPaths }
             TextButton(if (clear) model::clearChecks else model::selectAllVisible, enabled = !state.busy && visible.isNotEmpty()) {
                 Text(stringResource(if (clear) R.string.files_clear_checks else R.string.ssh_files_select_all))

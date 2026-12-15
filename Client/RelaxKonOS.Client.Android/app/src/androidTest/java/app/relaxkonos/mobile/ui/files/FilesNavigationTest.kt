@@ -988,7 +988,11 @@ class FilesNavigationTest {
         click(R.string.common_delete)
         click(R.string.files_paste)
         click(R.string.files_clipboard_clear)
-        rule.runOnIdle { assertEquals(listOf("delete", "paste", "clear"), calls) }
+        click(R.string.files_selection_done)
+        rule.runOnIdle {
+            assertEquals(0, count.value)
+            assertEquals(listOf("delete", "paste", "clear"), calls)
+        }
     }
 
     @Test fun pendingUploadsRemainReachableWithoutPushingFilesOffScreen() {
