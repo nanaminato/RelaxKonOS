@@ -92,6 +92,13 @@ internal static class SharePreviewHttpChecks
         app.MapFileServiceEndpoints();
         await app.StartAsync();
         using var client = new HttpClient { BaseAddress = new Uri(app.Urls.Single()) };
+        using (var direct = new HttpRequestMessage(HttpMethod.Delete, FileServiceApiRoutes.Shares + "/fixture"))
+        {
+            direct.Headers.Add("X-Test-Role", "manager");
+            using var rejected = await client.SendAsync(direct);
+            TestAssert.Assert(rejected.StatusCode is HttpStatusCode.MethodNotAllowed or HttpStatusCode.NotFound,
+                "An authenticated manager still has an unreviewed share deletion route.");
+        }
         async Task<HttpResponseMessage> Preview(string role, string body, string route = FileServiceApiRoutes.SharePreview)
         {
             using var message = new HttpRequestMessage(HttpMethod.Post, route)

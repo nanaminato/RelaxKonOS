@@ -132,8 +132,7 @@ public static partial class FileServiceChecks
             (await manager.UpdateShareAsync("fixture", draft, default)).Succeeded, "Creation is independent of permission changes");
         provider.Capabilities = full with { SharePermissionChangeSupported = false, ShareRemovalSupported = false };
         Check((await manager.CreateShareAsync(draft, default)).Succeeded &&
-            !(await manager.UpdateShareAsync("fixture", draft, default)).Succeeded &&
-            !(await manager.DeleteShareAsync("fixture", default)).Succeeded, "Creation grants neither permission changes nor removal");
+            !(await manager.UpdateShareAsync("fixture", draft, default)).Succeeded, "Creation does not grant permission changes");
         provider.Capabilities = full with { ServiceControlSupported = false, SambaCredentialsSupported = false };
         Check(!(await manager.LifecycleAsync(SmbLifecycleAction.Restart, default)).Succeeded && provider.LifecycleCalls == 0 &&
             !(await manager.SetUserEnabledAsync("fixture", true, default)).Succeeded &&
@@ -214,8 +213,7 @@ public static partial class FileServiceChecks
                 && listed.Items.Single().Resource.Actions.Single(a => a.Action == "remove") is
                     { Availability: ActionAvailability.Denied, ReasonCode: "creation_continuity_unverified" },
                 "Read-only policy exposed share management actions or mutated the source observation");
-            Check(!(await shareProvider.DeleteShareAsync(createRequest.Name, Guid.NewGuid(), default)).Succeeded &&
-                sharePlatform.Shares.Count == 1 && await shareLedger.GetAsync(createRequest.Name, default) == fingerprint,
+            Check(sharePlatform.Shares.Count == 1 && await shareLedger.GetAsync(createRequest.Name, default) == fingerprint,
                 "A matching snapshot alone authorized removal without identity continuity");
             sharePlatform.Complete = false;
             var partial = await shareProvider.ObserveSharesAsync(default);
@@ -271,8 +269,9 @@ public static partial class FileServiceChecks
             foreach (var hash in new[] { null, new string('B', 64) })
             {
                 sharePlatform.DescriptorHash = hash;
-                Check((await shareProvider.ObserveSharesAsync(default)).Items.Single().Resource.Value.Drifted &&
-                    !(await shareProvider.DeleteShareAsync(createRequest.Name, Guid.NewGuid(), default)).Succeeded,
+                var observed = (await shareProvider.ObserveSharesAsync(default)).Items.Single().Resource;
+                Check(observed.Value.Drifted && observed.Actions.Single(a => a.Action == "remove").Availability
+                        is ActionAvailability.Unknown or ActionAvailability.Denied,
                     "Unreadable or changed descriptor cannot authorize removal");
             }
             sharePlatform.DescriptorHash = new string('A', 64);
@@ -404,7 +403,6 @@ public static partial class FileServiceChecks
         }
         public Task<FileServiceOperationResultDto> CreateShareAsync(UpsertFileShareRequest request, Guid id, CancellationToken ct) => Task.FromResult(new FileServiceOperationResultDto(id, true));
         public Task<FileServiceOperationResultDto> UpdateShareAsync(string id, UpsertFileShareRequest request, Guid operationId, CancellationToken ct) => Task.FromResult(new FileServiceOperationResultDto(operationId, true));
-        public Task<FileServiceOperationResultDto> DeleteShareAsync(string id, Guid operationId, CancellationToken ct) => Task.FromResult(new FileServiceOperationResultDto(operationId, true));
         public Task<IReadOnlyList<FileServiceUserDto>> ListUsersAsync(CancellationToken ct) => Task.FromResult<IReadOnlyList<FileServiceUserDto>>([]);
         public Task<FileServiceOperationResultDto> SetUserEnabledAsync(string username, bool enabled, Guid id, CancellationToken ct) => Task.FromResult(new FileServiceOperationResultDto(id, true));
         public Task<FileServiceOperationResultDto> SetUserPasswordAsync(string username, string password, Guid id, CancellationToken ct) => Task.FromResult(new FileServiceOperationResultDto(id, true));

@@ -45,8 +45,6 @@ public sealed class LinuxSambaFileServiceProvider(ISambaPlatformAdapter platform
         if (SmbValidators.ValidateShare(request, windows: false) is { } invalid) return new FileServiceOperationResultDto(operationId, false, invalid);
         return await platform.ChangeManagedShareAsync(SmbLinuxChangeKind.Update, id, ToDto(id, request), operationId, ct);
     }
-    public Task<FileServiceOperationResultDto> DeleteShareAsync(string id, Guid operationId, CancellationToken ct) =>
-        platform.ChangeManagedShareAsync(SmbLinuxChangeKind.Delete, id, null, operationId, ct);
     public Task<IReadOnlyList<FileServiceUserDto>> ListUsersAsync(CancellationToken ct) => platform.ReadUsersAsync(ct);
     public Task<FileServiceOperationResultDto> SetUserEnabledAsync(string username, bool enabled, Guid id, CancellationToken ct) => !SmbValidators.IsValidUsername(username)
         ? Task.FromResult(new FileServiceOperationResultDto(id, false, FileServiceProblemCodes.SystemAccountNotFound)) : platform.SetUserAsync(username, enabled, null, id, ct);
@@ -200,12 +198,6 @@ public sealed class WindowsSmbFileServiceProvider(IWindowsSmbPlatformAdapter pla
         if (!await ledger.TryBeginChangeAsync(record, operationId, ct))
             return new(operationId, false, FileServiceProblemCodes.ReconciliationRequired);
         return await WriteAsync(replacement, record.SnapshotHash, operationId);
-    }
-    public Task<FileServiceOperationResultDto> DeleteShareAsync(string id, Guid operationId, CancellationToken ct)
-    {
-        ct.ThrowIfCancellationRequested();
-        // An identical same-name replacement cannot be distinguished by a snapshot.
-        return Task.FromResult(new FileServiceOperationResultDto(operationId, false, FileServiceProblemCodes.ReconciliationRequired));
     }
     public Task<IReadOnlyList<FileServiceUserDto>> ListUsersAsync(CancellationToken ct) => Task.FromResult<IReadOnlyList<FileServiceUserDto>>([]);
     public Task<FileServiceOperationResultDto> SetUserEnabledAsync(string username, bool enabled, Guid id, CancellationToken ct) => Task.FromResult(new FileServiceOperationResultDto(id, false, FileServiceProblemCodes.WindowsApiUnavailable));

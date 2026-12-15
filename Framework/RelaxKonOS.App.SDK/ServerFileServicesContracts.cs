@@ -25,7 +25,6 @@ public interface IServerFileServices
     Task<FileServiceOperationResultDto> LifecycleAsync(SmbLifecycleAction action, CancellationToken ct = default);
     Task<FileServiceOperationResultDto> CreateShareAsync(UpsertFileShareRequest request, CancellationToken ct = default);
     Task<FileServiceOperationResultDto> UpdateShareAsync(string id, UpsertFileShareRequest request, CancellationToken ct = default);
-    Task<FileServiceOperationResultDto> DeleteShareAsync(string id, CancellationToken ct = default);
     Task<IReadOnlyList<FileServiceUserDto>> ListUsersAsync(CancellationToken ct = default);
     Task<FileServiceOperationResultDto> SetUserEnabledAsync(string username, bool enabled, CancellationToken ct = default);
     Task<FileServiceOperationResultDto> SetSambaPasswordAsync(string username, SetSambaPasswordRequest request, CancellationToken ct = default);

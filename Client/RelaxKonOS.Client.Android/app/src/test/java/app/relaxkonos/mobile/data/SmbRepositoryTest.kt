@@ -27,6 +27,8 @@ class SmbRepositoryTest {
         listOf(SmbShare("opaque", "share", "/srv/data", null, false, true, false, emptyList(), true, false)),
         listOf(SmbUser("alice", true, true)), SmbConnection("host", 445, "prefix", "smb://host/"), "complete")
     private val receipt = SmbReceipt("11111111-1111-1111-1111-111111111111", true, null, false)
+    private val edit = SmbChange(SmbChangeKind.UpdateShare, "opaque",
+        SmbShareRequest("share", "/srv/data", null, false, true, false, emptyList()))
     private val change = SmbChange(SmbChangeKind.Password, "alice")
     private suspend fun signIn(manage: Boolean = true, account: String = "alice"): SessionState.Active {
         gateway.onLogin = { _, _, _ -> ApiResult.Success(loginSession().let { it.copy(userName = account,
@@ -39,14 +41,14 @@ class SmbRepositoryTest {
     }
     @Test fun `native shares remain observable with managed share operations disabled`() = runTest {
         val owner = signIn()
-        gateway.onSmbCapabilities = { ApiResult.Success(facts.capabilities.copy(shareRemovalSupported = false)) }
-        val rows = listOf(facts.shares!!.single().copy(canRemove = true))
+        gateway.onSmbCapabilities = { ApiResult.Success(facts.capabilities.copy(sharePermissionChangeSupported = false)) }
+        val rows = listOf(facts.shares!!.single().copy(canEdit = true))
         gateway.onSmbShares = { ApiResult.Success(SmbShareObservation("complete", rows)) }
         val snapshot = (repository.facts(owner) as ApiResult.Success).value
         assertEquals(rows, snapshot.shares)
         assertTrue(snapshot.completeShares)
         assertTrue(runCatching {
-            repository.change(owner, snapshot, SmbChange(SmbChangeKind.DeleteShare, "opaque"), null,
+            repository.change(owner, snapshot, edit, null,
                 ElevationAnswerProvider.Declines)
         }.isFailure)
         assertTrue(journal.pending(owner).isEmpty())
@@ -230,9 +232,9 @@ class SmbRepositoryTest {
         val base = facts.copy(shares = listOf(target))
         assertTrue(base.sameEvidence(base.copy(shares = listOf(target.copy(shareRef = "second")))))
         assertFalse(base.sameEvidence(base.copy(shares = listOf(target.copy(revision = "v2")))))
-        for (blocked in listOf(base, base.copy(shareOutcome = "partial", shares = listOf(target.copy(canRemove = true))))) {
+        for (blocked in listOf(base, base.copy(shareOutcome = "partial", shares = listOf(target.copy(canEdit = true))))) {
             assertTrue(runCatching {
-                repository.change(owner, blocked, SmbChange(SmbChangeKind.DeleteShare, target.id), null, ElevationAnswerProvider.Declines)
+                repository.change(owner, blocked, edit, null, ElevationAnswerProvider.Declines)
             }.isFailure)
         }
         assertTrue(repository.pending(owner).isEmpty())
@@ -249,7 +251,7 @@ class SmbRepositoryTest {
     @Test fun `only managed undrifted shares and eligible Samba accounts can change`() = runTest {
         val owner = signIn()
         listOf(facts.copy(shares = facts.shares!!.map { it.copy(managed = false) }), facts.copy(shares = facts.shares!!.map { it.copy(drifted = true) })).forEach {
-            assertTrue(runCatching { repository.change(owner, it, SmbChange(SmbChangeKind.DeleteShare, "opaque"), null, ElevationAnswerProvider.Declines) }.isFailure)
+            assertTrue(runCatching { repository.change(owner, it, edit, null, ElevationAnswerProvider.Declines) }.isFailure)
         }
         assertTrue(runCatching { repository.change(owner, facts.copy(users = listOf(SmbUser("alice", true, false))), change, "private-secret".toCharArray(), ElevationAnswerProvider.Declines) }.isFailure)
         assertTrue(runCatching { repository.change(owner, facts.copy(capabilities = facts.capabilities.copy(sambaCredentialsSupported = false)), change, "private-secret".toCharArray(), ElevationAnswerProvider.Declines) }.isFailure)

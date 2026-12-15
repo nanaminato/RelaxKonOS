@@ -152,12 +152,12 @@ public sealed partial class FileServicesViewModel(IServerFileServices client, IA
     public bool IneligibleSelection => SelectedUser is { Eligible: false };
     public bool ShowStart => RuntimeState == FileServiceRuntimeState.Stopped;
     public bool ShowRunningActions => RuntimeState == FileServiceRuntimeState.Running;
-    [ObservableProperty] [NotifyCanExecuteChangedFor(nameof(NewShareCommand), nameof(RefreshCommand), nameof(StartServiceCommand), nameof(StopCommand), nameof(RestartCommand), nameof(EditShareCommand), nameof(DeleteShareCommand), nameof(ToggleUserCommand), nameof(SetSambaPasswordCommand))] private bool _isBusy;
+    [ObservableProperty] [NotifyCanExecuteChangedFor(nameof(NewShareCommand), nameof(RefreshCommand), nameof(StartServiceCommand), nameof(StopCommand), nameof(RestartCommand), nameof(EditShareCommand), nameof(ToggleUserCommand), nameof(SetSambaPasswordCommand))] private bool _isBusy;
     // A modal confirmation or elevation prompt is local UI, not a submitted host operation.
     // Keep commands serialized while it is open without showing the operation progress bar.
-    [ObservableProperty] [NotifyCanExecuteChangedFor(nameof(NewShareCommand), nameof(RefreshCommand), nameof(StartServiceCommand), nameof(StopCommand), nameof(RestartCommand), nameof(EditShareCommand), nameof(DeleteShareCommand), nameof(ToggleUserCommand), nameof(SetSambaPasswordCommand))] private bool _isAwaitingInput;
+    [ObservableProperty] [NotifyCanExecuteChangedFor(nameof(NewShareCommand), nameof(RefreshCommand), nameof(StartServiceCommand), nameof(StopCommand), nameof(RestartCommand), nameof(EditShareCommand), nameof(ToggleUserCommand), nameof(SetSambaPasswordCommand))] private bool _isAwaitingInput;
     [ObservableProperty] [NotifyPropertyChangedFor(nameof(SupportsSambaCredentials))] private FileServiceCapabilitiesDto? _capabilities;
-    [ObservableProperty] [NotifyPropertyChangedFor(nameof(UnmanagedSelection), nameof(ShareOriginText), nameof(SelectedAddress))] [NotifyCanExecuteChangedFor(nameof(EditShareCommand), nameof(DeleteShareCommand))] private FileShareDto? _selectedShare;
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(UnmanagedSelection), nameof(ShareOriginText), nameof(SelectedAddress))] [NotifyCanExecuteChangedFor(nameof(EditShareCommand))] private FileShareDto? _selectedShare;
     [ObservableProperty] [NotifyPropertyChangedFor(nameof(UserToggleText), nameof(IneligibleSelection))] [NotifyCanExecuteChangedFor(nameof(ToggleUserCommand), nameof(SetSambaPasswordCommand))] private FileServiceUserDto? _selectedUser;
     [ObservableProperty] private string _shareName = string.Empty;
     [ObservableProperty] private string _sharePath = string.Empty;
@@ -227,7 +227,6 @@ public sealed partial class FileServicesViewModel(IServerFileServices client, IA
         var comparison = windows ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
         return normalized.Split(separator).Contains("..") || !(normalized.Equals(root, comparison) || normalized.StartsWith(root + separator, comparison));
     }
-    public Func<string, Task<bool>>? ConfirmDeleteAsync { get; set; }
     private bool CanStart() => CanManage && Capabilities?.ServiceControlSupported == true && RuntimeState == FileServiceRuntimeState.Stopped;
     private bool CanStop() => CanManage && Capabilities?.ServiceControlSupported == true && RuntimeState == FileServiceRuntimeState.Running;
     private string T(string key) => localize("file_services." + key);
@@ -257,7 +256,7 @@ public sealed partial class FileServicesViewModel(IServerFileServices client, IA
         NotifyConflict();
         NotifySubmission();
         PreviewPatchCommand.NotifyCanExecuteChanged();
-        foreach (var command in new IRelayCommand[] { RefreshCommand, StartServiceCommand, StopCommand, RestartCommand, NewShareCommand, EditShareCommand, DeleteShareCommand, ToggleUserCommand, SetSambaPasswordCommand }) command.NotifyCanExecuteChanged();
+        foreach (var command in new IRelayCommand[] { RefreshCommand, StartServiceCommand, StopCommand, RestartCommand, NewShareCommand, EditShareCommand, ToggleUserCommand, SetSambaPasswordCommand }) command.NotifyCanExecuteChanged();
         InspectPermissionsCommand.NotifyCanExecuteChanged();
         OnPropertyChanged(nameof(ShareCoverageIncomplete));
         OnPropertyChanged(nameof(ShareOriginText));
@@ -426,13 +425,6 @@ public sealed partial class FileServicesViewModel(IServerFileServices client, IA
         && current.Enabled == original.Enabled && current.GuestAllowed == original.GuestAllowed
         && current.Managed == original.Managed && current.Drifted == original.Drifted
         && current.Permissions.SequenceEqual(original.Permissions);
-    [RelayCommand(CanExecute = nameof(CanDeleteShare))] private async Task DeleteShareAsync()
-    {
-        if (!CanDeleteShare() || SelectedShare is not { Managed: true } share || ConfirmDeleteAsync is null) return;
-        var baseline = share with { Permissions = share.Permissions.ToArray() };
-        await Apply(() => client.DeleteShareAsync(share.Id), () => ConfirmDeleteAsync(share.Name),
-            () => FactsAvailable && AllowsShareAction(share.Id, "remove") && Shares.Any(current => current.Id == share.Id && current.Managed && SameShare(current, baseline)));
-    }
     [RelayCommand(CanExecute = nameof(CanUser))] private Task ToggleUserAsync() => CanUser() && SelectedUser is { } user
         ? Apply(() => client.SetUserEnabledAsync(user.Username, !user.Enabled), targetCurrent: () => UserCurrent(user), targetFailure: "user_target_changed") : Task.CompletedTask;
     private bool UserCurrent(FileServiceUserDto user) => FactsAvailable && SupportsSambaCredentials
@@ -459,7 +451,6 @@ public sealed partial class FileServicesViewModel(IServerFileServices client, IA
     }
     private bool CanRead() => isWindowSessionCurrent() && permissions.IsGranted(AppPermissions.ServerFileServicesRead) && !IsBusy && !IsAwaitingInput;
     private bool CanEditShare() => CanChangeShares() && Capabilities?.SharePermissionChangeSupported == true && SelectedShare is { Managed: true, Drifted: false } share && AllowsShareAction(share.Id, "edit");
-    private bool CanDeleteShare() => CanChangeShares() && Capabilities?.ShareRemovalSupported == true && SelectedShare is { Managed: true, Drifted: false } share && AllowsShareAction(share.Id, "remove");
     private bool CanUser() => CanManage && Capabilities?.SambaCredentialsSupported == true && SelectedUser is { Eligible: true };
     public async Task PickSharePathAsync()
     {

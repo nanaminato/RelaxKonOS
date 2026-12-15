@@ -13,7 +13,6 @@
         <WrapPanel ItemSpacing="8" LineSpacing="6">
             <Button Classes="primary" Content="{loc:Loc file_services.new_share}" Command="{Binding NewShareCommand}" />
             <Button Content="{loc:Loc file_services.edit}" Command="{Binding EditShareCommand}" />
-            <Button Content="{loc:Loc file_services.delete}" Command="{Binding DeleteShareCommand}" />
             <Button Content="{loc:Loc file_services.patch_pending}" Command="{Binding DiscoverCommand}" />
             <TextBlock IsVisible="{Binding ShowShareWarning}" Text="{Binding SharesNotice}" TextWrapping="Wrap" MaxWidth="420" VerticalAlignment="Center" />
         </WrapPanel>

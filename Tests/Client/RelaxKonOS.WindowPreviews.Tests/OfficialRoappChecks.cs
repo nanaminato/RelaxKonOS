@@ -264,8 +264,8 @@ internal static class OfficialRoappChecks
         using var services = new ServiceCollection().AddSingleton<IApplicationCompatibilityEvaluator>(compatibility).BuildServiceProvider();
         using var http = new HttpClient();
         var smbPort = isFileServices ? Environment.GetEnvironmentVariable("RK_TEST_SMB_PORT") : null;
-        var smbAction = smbPort is null ? null : Environment.GetEnvironmentVariable("RK_TEST_SMB_ACTION");
-        if (smbPort is not null) http.DefaultRequestHeaders.Add("X-Test-Role", smbAction is null ? "reader" : "manager");
+        var smbManager = smbPort is not null && Environment.GetEnvironmentVariable("RK_TEST_SMB_MANAGER") == "1";
+        if (smbPort is not null) http.DefaultRequestHeaders.Add("X-Test-Role", smbManager ? "manager" : "reader");
         var guardianPort = isGuardian ? Environment.GetEnvironmentVariable("RK_TEST_GUARDIAN_PORT") : null;
         var guardianVersion = guardianPort is null ? null : Environment.GetEnvironmentVariable("RK_TEST_GUARDIAN_VERSION")
             ?? throw new InvalidOperationException("Missing live Guardian version.");
@@ -1082,42 +1082,20 @@ internal static class OfficialRoappChecks
                     var expectedShare = Environment.GetEnvironmentVariable("RK_TEST_SMB_SHARE");
                     var shares = (System.Collections.IEnumerable)model.GetType().GetProperty("Shares")!.GetValue(model)!;
                     RelaxKonOS.Protocol.FileServices.FileShareDto? FindShare() => shares.Cast<RelaxKonOS.Protocol.FileServices.FileShareDto>()
-                        .SingleOrDefault(share => share.Name == expectedShare && share.Managed);
+                        .SingleOrDefault(share => share.Name == expectedShare);
                     bool ShowsLiveState() => state.GetValue(model)?.ToString() == "Running" && (expectedShare is null
-                        || smbAction == "create" || FindShare() is not null);
+                        || FindShare() is not null);
                     for (var attempt = 0; attempt < 100 && !ShowsLiveState(); attempt++) await Task.Delay(50);
-                    Check(ShowsLiveState() && Equals(model.GetType().GetProperty("CanManage")?.GetValue(model), smbAction is not null),
+                    Check(ShowsLiveState() && Equals(model.GetType().GetProperty("CanManage")?.GetValue(model), smbManager),
                         "The installed File Services workspace displays live SMB state and observes the expected management grant.");
-                    if (smbAction is not null)
+                    if (smbManager)
                     {
                         var type = model.GetType();
-                        void Set(string property, object? value) => type.GetProperty(property)!.SetValue(model, value);
-                        Set("RequestHostAdministratorCredentialsAsync",
-                            (Func<string?, Task<HostAdministratorCredentials?>>)(_ => Task.FromResult<HostAdministratorCredentials?>(
-                                new("isolated-fixture", "isolated-test-credential"))));
-                        if (smbAction == "create")
-                        {
-                            Check(FindShare() is null, "The managed share is absent before the window creates it.");
-                            Set("ShareName", expectedShare);
-                            Set("SharePath", Environment.GetEnvironmentVariable("RK_TEST_SMB_SHARE_PATH"));
-                            Set("ShareReadOnly", false);
-                            Set("ShareEnabled", true);
-                            Set("ShareGuestAllowed", false);
-                            ((System.Collections.IList)type.GetProperty("SharePermissions")!.GetValue(model)!).Clear();
-                            type.GetMethod("AddSharePermission")!.Invoke(model, ["rkshare", RelaxKonOS.Protocol.FileServices.FileShareAccess.ReadWrite]);
-                            var save = (Task<bool>)type.GetMethod("SaveShareAsync")!.Invoke(model, [false])!;
-                            Check(await save && FindShare() is not null, "The installed File Services window creates and refreshes the real Samba share.");
-                        }
-                        else
-                        {
-                            Set("SelectedShare", FindShare());
-                            Set("ConfirmDeleteAsync", (Func<string, Task<bool>>)(_ => Task.FromResult(true)));
-                            var remove = (System.Windows.Input.ICommand)type.GetProperty("DeleteShareCommand")!.GetValue(model)!;
-                            Check(remove.CanExecute(null), "The installed window can remove the selected managed share.");
-                            remove.Execute(null);
-                            await (Task)remove.GetType().GetProperty("ExecutionTask")!.GetValue(remove)!;
-                            Check(FindShare() is null, "The installed File Services window removes the real Samba share.");
-                        }
+                        var create = (System.Windows.Input.ICommand)type.GetProperty("NewShareCommand")!.GetValue(model)!;
+                        var edit = (System.Windows.Input.ICommand)type.GetProperty("EditShareCommand")!.GetValue(model)!;
+                        type.GetProperty("SelectedShare")!.SetValue(model, FindShare());
+                        Check(!create.CanExecute(null) && !edit.CanExecute(null) && type.GetProperty("DeleteShareCommand") == null,
+                            "A management grant alone must not expose direct Linux mutations.");
                     }
                 }
                 if (isFirewall)
@@ -1575,7 +1553,7 @@ internal static class OfficialRoappChecks
             appPermissions.Granted.Add(AppPermissions.ServerGitManage);
             if (isGit) appPermissions.Granted.UnionWith([AppPermissions.ServerFilesRead, AppPermissions.ServerFilesWrite]);
             appPermissions.Granted.Add(AppPermissions.ServerFileServicesRead);
-            if (smbAction is not null) appPermissions.Granted.Add(AppPermissions.ServerFileServicesManage);
+            if (smbManager) appPermissions.Granted.Add(AppPermissions.ServerFileServicesManage);
             var git = isGit ? DispatchProxy.Create<RelaxKonOS.AppSDK.IServerGit, OfficialGitFixture>() : null;
             IServerFileServices? fileServices = isFileServices ? DispatchProxy.Create<IServerFileServices, ShareDialogClient>() : null;
             if (smbPort is not null)

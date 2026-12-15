@@ -24,7 +24,7 @@ internal static class ShareObservations
         };
         // Observation-local key, never accepted as a mutation grant.
         return new(new(provider, Guid.NewGuid().ToString("N"), provider, revision, share,
-            [new("edit", decision, reason), provider == "windows.netshare" && decision != ActionAvailability.Unknown
+            [new("edit", decision, reason), decision != ActionAvailability.Unknown
                 ? new("remove", ActionAvailability.Denied, "creation_continuity_unverified")
                 : new("remove", decision, reason)]), ownership, readable);
     }

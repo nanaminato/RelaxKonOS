@@ -8,9 +8,6 @@ public partial class FileServicesConfirmationView : UserControl
     public static FileServicesConfirmationView ApplyPatch(string summary, ModalDialog<bool> dialog, Func<string, string> label) =>
         new(summary, dialog, label("file_services.patch_confirm"), label("file_services.patch_submit"), label("common.cancel"));
 
-    public static FileServicesConfirmationView RemoveShare(string name, ModalDialog<bool> dialog, Func<string, string> label) =>
-        new(name, dialog, label("file_services.delete_confirm"), label("file_services.delete"), label("common.cancel"));
-
     public static FileServicesConfirmationView ShareOutsideRoot(string path, ModalDialog<bool> dialog, Func<string, string> label) =>
         new(path, dialog, label("file_services.path_warning_message"), label("file_services.path_warning_continue"), label("common.cancel"));
 

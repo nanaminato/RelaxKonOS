@@ -280,7 +280,6 @@ WorkspaceSection(section == "overview") {
                                             draftEditor = Any(); draftFacts = facts; draft = SmbDraft.from(chosen, facts.capabilities.windowsShareSecuritySupported)
                                         }
                                     }) { Text(stringResource(R.string.smb_edit)) }
-                                    key(interactionVersion) { OutlinedButton(enabled = canManageShares && facts.capabilities.shareRemovalSupported && chosen.canRemove, onClick = { model.requestChange(interactionVersion, requireNotNull(owner), facts, SmbChange(SmbChangeKind.DeleteShare, chosen.id)) }, colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error)) { ActionLabel(R.string.common_delete) } }
                                 }
                                 TextButton(onClick = { selected = null }) { Text(stringResource(R.string.common_close)) }
                             }

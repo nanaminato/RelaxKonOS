@@ -141,7 +141,7 @@ GET    /api/v1.0/file-services/smb/operations/pending?after={guid}    # Guid[], 
 GET    /api/v1.0/file-services/smb/operations/{operationId}    # ShareChangeResult
 POST   /api/v1.0/file-services/smb/shares
 PUT    /api/v1.0/file-services/smb/shares/{shareId}
-DELETE /api/v1.0/file-services/smb/shares/{shareId}
+
 GET    /api/v1.0/file-services/smb/users
 POST   /api/v1.0/file-services/smb/users/{username}/enable
 POST   /api/v1.0/file-services/smb/users/{username}/disable
@@ -153,7 +153,7 @@ GET    /api/v1.0/file-services/smb/connection
 
 共享属性与移除预览要求 FileServicesRead 和 FileServicesManage，不触发主机提升。SDK 方法为 PreviewShareChangeAsync。请求使用当前观察返回的 shareRef 与 expectedRevision。kind 为 patch 时 patch 对象仅接受 description 和 Linux 的 readOnly，省略表示保持原值，空字符串表示清空备注。kind 为 removeDefinition 时不得附带 patch。拒绝重复键、大小写变体、路径、账号、权限和空补丁。缺失修订返回 428，旧修订或目标变化返回 409，无效引用返回 404。
 
-桌面端在 SMB 受支持、运行或停止且 `nativeSharesSupported` 为真时独立读取共享。`shareCreationSupported`、`sharePermissionChangeSupported` 和 `shareRemovalSupported` 分别控制创建、授权变更和移除，均须完整列表。`configurationValidationSupported` 仅表示可评审，不能证明可发布。`sharePermissionReadSupported` 控制详情，`serviceControlSupported` 控制启停。服务端在互斥区内复核直接写入能力。Linux 暂停旧共享写入，Windows 暂停移除，直至具备对应安全证据。
+桌面端在 SMB 受支持、运行或停止且 `nativeSharesSupported` 为真时独立读取共享。`shareCreationSupported` 和 `sharePermissionChangeSupported` 分别控制创建和授权变更，均须完整列表。`configurationValidationSupported` 仅表示可评审，不能证明可发布。`sharePermissionReadSupported` 控制详情，`serviceControlSupported` 控制启停。服务端在互斥区内复核直接写入能力。Linux 暂停旧共享写入。两平台 `shareRemovalSupported` 均为假，已移除按 ID 删除的路由。RemoveDefinition 只允许评审，缺少身份连续性证据时阻断。
 
 桌面端为有修订且无漂移的外部共享以及具备创建凭据的 Windows 共享提供变更预览。只发送改动的备注及 Samba 已知的只读标记。返回差异必须与原值和草稿一致。界面显示目录保留、访问影响、重载需求及阻断原因。切换行、修改草稿、刷新或结束会话使旧预览失效。遇到 409 或 404 时，窗口单独保留原值与修改字段并自动刷新。刷新失败时保留草稿，禁止恢复。只有新列表的提供方、标识、名称、路径均一致且所需字段可读时，才允许用户对照原值、现场值、草稿后显式恢复。匹配不能证明创建连续性。恢复只复制修改字段，不复用旧评审。窗口会话结束立即清除草稿。
 
@@ -198,7 +198,7 @@ SmbPreviewLinuxPatch(targetId, expectedRevision, description?, readOnly?) # Linu
 SmbReadManagedConfiguration                 # Linux only, private mutation precondition
 SmbObserveWindowsShares                     # Windows only, SmbWindowsInventory(Complete, Items)
 SmbPreviewWindowsRemark(name, expectedRevision, description) # Windows only, read-only
-SmbChangeLinuxShare(kind, id, expectedRevision, replacement, operationId) # Linux only, delete omits replacement
+SmbChangeLinuxShare(kind, id, expectedRevision, replacement, operationId) # Linux only, create/update only, replacement required
 SmbApplyWindowsShare(managedShare, expectedSnapshot, operationId)              # Windows only, immutable name and path on update
 # Windows removal is unavailable without proof of creation continuity.
 

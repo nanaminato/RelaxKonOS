@@ -70,7 +70,8 @@ internal static class SmbReadChecks
     {
         var first = new FileShareDto("one", "Team", "/srv/team", null, false, true, false, [], true);
         var other = first with { Id = "two", Name = "Unrelated", Path = "/srv/unrelated" };
-        var provider = new LinuxSambaFileServiceProvider(adapter);
+        Task<FileServiceOperationResultDto> Update(Guid operationId) =>
+            adapter.ChangeManagedShareAsync(SmbLinuxChangeKind.Update, first.Id, first with { Description = "new" }, operationId, default);
         void Respond(params FileShareDto[] items)
         {
             transport.Requests.Clear();
@@ -81,7 +82,7 @@ internal static class SmbReadChecks
             other with { Id = first.Id }, other with { Name = "team" } })
         {
             Respond(first, foreign);
-            var rejected = await provider.DeleteShareAsync(first.Id, Guid.NewGuid(), default);
+            var rejected = await Update(Guid.NewGuid());
             TestAssert.Assert(!rejected.Succeeded && transport.Requests is [{ Operation: PrivilegedOperationKind.SmbReadManagedConfiguration }],
                 "An ambiguous or mixed baseline must not reach a privileged share mutation.");
         }
@@ -89,24 +90,22 @@ internal static class SmbReadChecks
         Respond(first, other);
         var id = Guid.NewGuid();
         transport.WriteReceipt = new(id, true);
-        var result = await provider.DeleteShareAsync(first.Id, id, default);
+        var result = await Update(id);
         var sent = transport.Requests.Last();
         var wire = JsonSerializer.Serialize(sent);
         TestAssert.Assert(result.Succeeded && result.ConfigurationOnly && sent.Operation == PrivilegedOperationKind.SmbChangeLinuxShare
-            && sent.OperationId == id && sent.SmbLinuxChange is { Kind: SmbLinuxChangeKind.Delete, Id: "one", Replacement: null }
-            && !wire.Contains("Unrelated") && !wire.Contains("/srv/"), "A single delete carries no unrelated share content.");
+            && sent.OperationId == id && sent.SmbLinuxChange is { Kind: SmbLinuxChangeKind.Update, Id: "one", Replacement.Description: "new" }
+            && !wire.Contains("Unrelated") && !wire.Contains("/srv/unrelated"), "A single update carries no unrelated share content.");
         transport.WriteReceipt = new(Guid.NewGuid(), false);
-        TestAssert.Assert(!(await provider.DeleteShareAsync(first.Id, id, default)).Succeeded,
+        TestAssert.Assert(!(await Update(id)).Succeeded,
             "Mismatched Linux write receipt was accepted.");
         transport.WriteReceipt = null;
-        TestAssert.Assert(!(await provider.DeleteShareAsync(first.Id, id, default)).Succeeded,
+        TestAssert.Assert(!(await Update(id)).Succeeded,
             "A missing Linux write receipt was accepted.");
         var baseline = SambaShareConfiguration.Serialize([SmbLinuxShareChange.ToRequest(first), SmbLinuxShareChange.ToRequest(other)]);
         var change = JsonSerializer.Deserialize<PrivilegedOperationRequest>(wire)!.SmbLinuxChange!;
         string Apply(string text, SmbLinuxShareChange request) =>
             SambaShareConfiguration.Change(Encoding.UTF8.GetBytes(text), request, _ => true);
-        TestAssert.Assert(Apply(baseline, change) == SambaShareConfiguration.Serialize([SmbLinuxShareChange.ToRequest(other)]),
-            "Deleting one section must preserve the unrelated definition.");
         void Reject(string text, SmbLinuxShareChange request)
         {
             try { Apply(text, request); }
@@ -116,7 +115,7 @@ internal static class SmbReadChecks
         Reject("[External]\npath = /external\n" + baseline, change);
         Reject(baseline.Replace("SMB2", "SMB3"), change);
         Reject(baseline.Replace("/srv/unrelated", "/changed"), change);
-        Reject(baseline, change with { Replacement = SmbLinuxShareChange.ToRequest(first) });
+        Reject(baseline, change with { Kind = (SmbLinuxChangeKind)3, Replacement = null });
         var update = change with { Kind = SmbLinuxChangeKind.Update,
             Replacement = SmbLinuxShareChange.ToRequest(first with { Description = "new" }) };
         TestAssert.Assert(Apply(baseline, update) == baseline.Replace("[Team]\npath = /srv/team\n# relaxkonos-read-only:no\nread only = no\navailable = yes\nguest ok = no\n",

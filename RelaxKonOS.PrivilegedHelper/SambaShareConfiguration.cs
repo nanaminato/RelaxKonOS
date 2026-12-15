@@ -29,9 +29,6 @@ internal static class SambaShareConfiguration
             case SmbLinuxChangeKind.Update when index >= 0:
                 items[index] = change.Replacement!;
                 break;
-            case SmbLinuxChangeKind.Delete when index >= 0:
-                items.RemoveAt(index);
-                break;
             default: throw new InvalidDataException();
         }
         if (items.Any(item => item.GuestAllowed) != guestPolicy

@@ -35,7 +35,7 @@ internal static class FileShareDialogChecks
         {
             host.Show();
             foreach (var language in new[] { "en-US", "zh-CN", "ja-JP" })
-            foreach (var remove in new[] { true, false })
+            foreach (var patch in new[] { true, false })
             foreach (var accept in new[] { false, true })
             {
                 settings.Language = language;
@@ -49,7 +49,7 @@ internal static class FileShareDialogChecks
                     handle = dialog;
                     return new TextBlock();
                 }, new RelaxKonOS.Core.Primitives.Size(440, 220));
-                var view = remove ? FileServicesConfirmationView.RemoveShare(target, handle!, Label)
+                var view = patch ? FileServicesConfirmationView.ApplyPatch(target, handle!, Label)
                     : FileServicesConfirmationView.ShareOutsideRoot(target, handle!, Label);
                 host.Content = view;
                 Dispatcher.UIThread.RunJobs();
@@ -155,7 +155,7 @@ internal static class FileShareDialogChecks
                     Dispatcher.UIThread.RunJobs();
                     Check(!notice.IsVisible && grid.IsEffectivelyVisible && grid.Bounds.Height > 80 &&
                           (users ? vm.IneligibleSelection && !vm.ToggleUserCommand.CanExecute(null)
-                                 : vm.UnmanagedSelection && !vm.DeleteShareCommand.CanExecute(null)),
+                                 : vm.UnmanagedSelection),
                           "Selection explains disabled actions and the table fits a narrow window.");
                     if (!users)
                     {
@@ -505,7 +505,6 @@ internal static class FileShareDialogChecks
         await RejectAsync<UnauthorizedAccessException>(() => capability.GetShareOperationAsync(Guid.NewGuid(), default));
         await RejectAsync<UnauthorizedAccessException>(() => capability.PreviewShareChangeAsync(
             new(ShareChangeKind.RemoveDefinition, "ref", "rev"), default));
-        await RejectAsync<UnauthorizedAccessException>(() => capability.DeleteShareAsync("share", default));
         await RejectAsync<UnauthorizedAccessException>(() => capability.ElevateAsync(new("fixture", "unused"), default));
         session.ServiceId = "http://replacement.invalid";
         await RejectAsync<InvalidOperationException>(() => capability.GetStatusAsync(default));

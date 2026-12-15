@@ -60,7 +60,7 @@ class OperationCenterTest {
 
     @Test fun `SMB unknown synchronous writes appear without fake tasks and respect capability removal`() = runTest {
         val owner = signIn(ServerCapabilities.FILE_SERVICES)
-        smbJournal.begin(owner, SmbChange(SmbChangeKind.DeleteShare, "opaque"))
+        smbJournal.begin(owner, SmbChange(SmbChangeKind.UpdateShare, "opaque"))
         val snapshot = center.refresh(owner)
         assertEquals(1, snapshot.pendingSmb.size); assertTrue(snapshot.items.isEmpty())
         val unavailable = signIn()

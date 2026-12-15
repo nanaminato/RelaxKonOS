@@ -23,7 +23,6 @@
     <string name="smb_copy_uri">复制 SMB 地址</string>
     <string name="smb_create">创建共享</string>
     <string name="smb_credential_failed">无法更新 Samba 账户，请检查主机账户资格。</string>
-    <string name="smb_delete_note">这会移除 RelaxKonOS 管理的共享和访问入口，目录内文件保留。</string>
     <string name="smb_description">描述</string>
     <string name="smb_disabled">共享已禁用</string>
     <string name="smb_discard">放弃共享草稿？</string>

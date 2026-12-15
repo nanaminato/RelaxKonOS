@@ -38,7 +38,6 @@ internal fun SmbConfirmationDialog(pending: SmbConfirmation, busy: Boolean, read
                     if (request.guestAllowed) Text(stringResource(R.string.smb_guest_note), color = MaterialTheme.colorScheme.error)
                     request.permissions.forEach { Text(it.principal + " · " + smbAccessLabel(it.access)) }
                 }
-                if (pending.change.kind == SmbChangeKind.DeleteShare) Text(stringResource(R.string.smb_delete_note))
                 if (pending.change.kind == SmbChangeKind.Password) {
                     Text(stringResource(R.string.smb_password_note))
                     OutlinedTextField(password, { password = it }, enabled = !busy, singleLine = true, label = { Text(stringResource(R.string.smb_password)) }, visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password))

@@ -147,7 +147,7 @@ class SmbRepository(private val gateway: RelaxKonGateway, private val session: A
     }
     private fun SmbFacts.canConfirm(kind: SmbChangeKind) = !usersUnavailable && when (kind) {
         SmbChangeKind.PatchShare, SmbChangeKind.PatchOwnedShare -> false
-        SmbChangeKind.CreateShare, SmbChangeKind.UpdateShare, SmbChangeKind.DeleteShare -> completeShares
+        SmbChangeKind.CreateShare, SmbChangeKind.UpdateShare -> completeShares
         else -> true
     }
 
@@ -157,26 +157,22 @@ class SmbRepository(private val gateway: RelaxKonGateway, private val session: A
             SmbChangeKind.PatchShare, SmbChangeKind.PatchOwnedShare -> error("Use the reviewed patch workflow")
             SmbChangeKind.Start -> require(facts.capabilities.serviceControlSupported && facts.status.state == SmbRuntimeState.Stopped)
             SmbChangeKind.Stop, SmbChangeKind.Restart -> require(facts.capabilities.serviceControlSupported && facts.status.state == SmbRuntimeState.Running)
-            SmbChangeKind.CreateShare, SmbChangeKind.UpdateShare, SmbChangeKind.DeleteShare -> {
+            SmbChangeKind.CreateShare, SmbChangeKind.UpdateShare -> {
                 require(facts.capabilities.nativeSharesSupported && facts.completeShares && facts.shares != null)
                 require(when (change.kind) {
                     SmbChangeKind.CreateShare -> facts.capabilities.shareCreationSupported
                     SmbChangeKind.UpdateShare -> facts.capabilities.sharePermissionChangeSupported
-                    SmbChangeKind.DeleteShare -> facts.capabilities.shareRemovalSupported
                     else -> false
                 })
                 if (change.kind != SmbChangeKind.CreateShare) {
                     val target = facts.shares.single { it.id == change.target }
                     require(target.managed && !target.drifted)
-                    if (change.kind == SmbChangeKind.DeleteShare) require(target.canRemove)
-                    else {
-                        require(target.canEdit)
-                        if (facts.capabilities.windowsShareSecuritySupported)
-                            require(change.share?.name == target.name && change.share.path == target.path &&
-                                change.share.description.orEmpty() == target.description.orEmpty())
-                    }
+                    require(target.canEdit)
+                    if (facts.capabilities.windowsShareSecuritySupported)
+                        require(change.share?.name == target.name && change.share.path == target.path &&
+                            change.share.description.orEmpty() == target.description.orEmpty())
                 }
-                if (change.kind != SmbChangeKind.DeleteShare) require(SmbValidation.share(requireNotNull(change.share), facts.capabilities.windowsShareSecuritySupported))
+                require(SmbValidation.share(requireNotNull(change.share), facts.capabilities.windowsShareSecuritySupported))
             }
             SmbChangeKind.EnableUser, SmbChangeKind.DisableUser, SmbChangeKind.Password -> {
                 require(facts.capabilities.sambaCredentialsSupported && facts.users?.any { it.username == change.target && it.eligible } == true)

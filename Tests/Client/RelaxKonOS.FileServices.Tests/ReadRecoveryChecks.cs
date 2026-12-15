@@ -99,7 +99,7 @@ internal static class ReadRecoveryChecks
             else
             {
                 Check(!vm.FactsAvailable && !vm.CanManage && !vm.NewShareCommand.CanExecute(null)
-                    && !vm.DeleteShareCommand.CanExecute(null) && !vm.StopCommand.CanExecute(null), stage + " stale facts gate");
+                    && !vm.StopCommand.CanExecute(null), stage + " stale facts gate");
                 Check(vm.Shares.Single() == share && vm.SelectedShare == share && vm.SelectedUser == selectedUser
                     && vm.Users.Count == 1 && vm.ShareName == "unsaved draft", stage + " preserves display and draft");
             }

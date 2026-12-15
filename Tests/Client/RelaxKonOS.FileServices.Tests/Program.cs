@@ -86,9 +86,6 @@ Check(!await vm.SaveShareAsync(false), "Concurrent save blocked");
 authorization.SetResult(new("host-admin", "test"));
 Check(await save && client.Writes == writesBeforeShare + 1, "Guest-enabled writable share saves without global read-only");
 vm.SelectedShare = new("id", "test", "/test", null, true, true, false, [], true);
-vm.ConfirmDeleteAsync = _ => Task.FromResult(false);
-await vm.DeleteShareCommand.ExecuteAsync(null);
-Check(client.Writes == writesBeforeShare + 1, "Cancelled delete does not mutate");
 client.State = FileServiceRuntimeState.NotInstalled;
 await vm.RefreshCommand.ExecuteAsync(null);
 Check(!vm.NewShareCommand.CanExecute(null) && !vm.StartServiceCommand.CanExecute(null), "Not installed actions");
@@ -148,7 +145,7 @@ locationClient.PartialShares = true;
 await locationVm.RefreshCommand.ExecuteAsync(null);
 Check(locationVm.ShareCoverageIncomplete && locationVm.Shares.Count == 1 &&
     !locationVm.NewShareCommand.CanExecute(null) && !locationVm.EditShareCommand.CanExecute(null) &&
-    !locationVm.DeleteShareCommand.CanExecute(null) && locationVm.StopCommand.CanExecute(null) &&
+    locationVm.StopCommand.CanExecute(null) &&
     !await locationVm.SaveShareAsync(false) && locationClient.Writes == 0, "Partial coverage lost rows or opened share writes");
 locationClient.PartialShares = false;
 await locationVm.RefreshCommand.ExecuteAsync(null);
@@ -206,26 +203,6 @@ Check(targetVm.SharePath == "manually corrected path", "Late picker result prese
 targetClient.ShareData = [originalShare, otherShare];
 await targetVm.RefreshCommand.ExecuteAsync(null);
 targetVm.SelectedShare = originalShare;
-var deleteConfirmation = new TaskCompletionSource<bool>();
-targetVm.ConfirmDeleteAsync = _ => deleteConfirmation.Task;
-var deletion = targetVm.DeleteShareCommand.ExecuteAsync(null);
-Check(targetVm.IsAwaitingInput && !targetVm.IsBusy && !targetVm.RefreshCommand.CanExecute(null)
-    && !targetVm.NewShareCommand.CanExecute(null), "Deletion confirmation serializes commands without displaying remote progress");
-targetVm.SelectedShare = otherShare;
-deleteConfirmation.SetResult(true);
-await deletion;
-Check(targetClient.DeletedId == "original" && !targetVm.IsAwaitingInput && !targetVm.IsBusy,
-    "Deletion uses the confirmed share even when selection changes");
-targetVm.SelectedShare = targetVm.Shares.Single(share => share.Id == originalShare.Id);
-var changedDeleteConfirmation = new TaskCompletionSource<bool>();
-targetVm.ConfirmDeleteAsync = _ => changedDeleteConfirmation.Task;
-var writesBeforeChangedDelete = targetClient.Writes;
-var changedDeletion = targetVm.DeleteShareCommand.ExecuteAsync(null);
-targetVm.Shares[0] = originalShare with { Path = "/srv/relaxkonos-shares/replaced" };
-changedDeleteConfirmation.SetResult(true);
-await changedDeletion;
-Check(targetClient.Writes == writesBeforeChangedDelete && !targetVm.IsAwaitingInput,
-    "Deletion refuses a share whose observed configuration changed after confirmation opened");
 Check(!FileServicesViewModel.RequiresSharePathWarning(@"d:\RelaxKonOSShares\folder", true), "Default Windows subtree needs no warning");
 Check(FileServicesViewModel.RequiresSharePathWarning(@"D:\RelaxKonOSSharesOther", true), "Sibling prefix is outside default root");
 Check(FileServicesViewModel.RequiresSharePathWarning(@"D:\RelaxKonOSShares\..\private", true), "Traversal cannot skip warning");
@@ -274,7 +251,7 @@ await nonAdministratorVm.StopCommand.ExecuteAsync(null);
 Check(nonAdministratorErrors.Count == 2 && nonAdministratorErrors[0] is null && !string.IsNullOrWhiteSpace(nonAdministratorErrors[1])
     && nonAdministratorClient.ElevationCredentials.SequenceEqual([new("standard-user", "correct"), new("host-admin", "correct")]) && nonAdministratorClient.Writes == 1,
     "A non-administrator account asks for a different administrator credential before the operation runs");
-Console.WriteLine("Passed: platform discovery, lifecycle refresh, user eligibility, validation, authorization serialization, password retry, delete cancellation and installation routing.");
+Console.WriteLine("Passed: platform discovery, lifecycle refresh, user eligibility, validation, authorization serialization, password retry and installation routing.");
 
 sealed class Permissions : IAppPermissionScope
 {
@@ -288,7 +265,6 @@ sealed class FakeClient : IServerFileServices
  public string? FailRead;
  public Action<string>? BeforeRead;
  public string? UpdatedId;
- public string? DeletedId;
  public bool LoseWriteReceipt;
  public HttpStatusCode? RejectWrite;
  public Action? BeforeWriteReceipt;
@@ -335,7 +311,6 @@ sealed class FakeClient : IServerFileServices
  public Task<FileServiceOperationResultDto> LifecycleAsync(SmbLifecycleAction action, CancellationToken ct = default) { State = action == SmbLifecycleAction.Stop ? FileServiceRuntimeState.Stopped : FileServiceRuntimeState.Running; return Result(); }
  public Task<FileServiceOperationResultDto> CreateShareAsync(UpsertFileShareRequest r,CancellationToken ct = default) => Result();
  public Task<FileServiceOperationResultDto> UpdateShareAsync(string id,UpsertFileShareRequest r,CancellationToken ct = default) { UpdatedId = id; return Result(); }
- public Task<FileServiceOperationResultDto> DeleteShareAsync(string id,CancellationToken ct = default) { DeletedId = id; return Result(); }
  public Task<FileServiceOperationResultDto> SetUserEnabledAsync(string username,bool enabled,CancellationToken ct = default) => Result();
  public Task<FileServiceOperationResultDto> SetSambaPasswordAsync(string username,SetSambaPasswordRequest r,CancellationToken ct = default) => Result();
  public Task<bool> ElevateAsync(HostAdministratorCredentials credentials,CancellationToken ct = default)
