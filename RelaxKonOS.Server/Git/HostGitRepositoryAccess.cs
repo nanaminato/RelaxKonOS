@@ -26,6 +26,8 @@ public sealed class HostGitRepositoryAccess(IServiceScopeFactory scopes, IUserEx
     }
     public string UserHomeDirectory => CurrentContext().Identity.HomeDirectory;
     public bool IsPathWithin(string root, string candidate) => PathSafety.IsWithin(root, candidate);
+    public Task<GitDirectoryPage> SearchDirectoryAsync(string path, string expected, int? offset, CancellationToken ct) =>
+        FileCallAsync<GitDirectoryPage>(UserExecutionOperationKind.GitSearchDirectory, path, null, null, null, ct, expected, offset);
     public Task<string> PlainRevisionAsync(string path, CancellationToken ct) =>
         FileCallAsync<string>(UserExecutionOperationKind.GitPlainRevision, path, null, null, null, ct);
     public Task<string> DirectoryIdentityAsync(string path, CancellationToken cancellationToken) =>
@@ -54,12 +56,12 @@ public sealed class HostGitRepositoryAccess(IServiceScopeFactory scopes, IUserEx
     }
 
     private async Task<T> FileCallAsync<T>(UserExecutionOperationKind operation, string root, string? relative,
-        string? content, string? expectedHash, CancellationToken cancellationToken, string? rootId = null)
+        string? content, string? expectedHash, CancellationToken cancellationToken, string? rootId = null, int? offset = null)
     {
         if (mode.Mode == ServerMode.System)
         {
             var response = await transport.ExecuteAsync(new UserExecutionRequest(CurrentContext().Identity, operation, Path: root, FileName: relative,
-                ContentBase64: content, ExpectedSha256: expectedHash, OperationId: Guid.NewGuid(), GitRootIdentity: rootId), cancellationToken);
+                ContentBase64: content, ExpectedSha256: expectedHash, OperationId: Guid.NewGuid(), GitRootIdentity: rootId, Offset: offset), cancellationToken);
             if (!response.Success && rootId is not null)
                 throw new UserExecutionException(response.ProblemCode, "Worktree file access failed.");
             if (!response.Success || response.OutputBase64 is null) throw new InvalidOperationException("Conflict file access is unavailable.");
@@ -72,6 +74,7 @@ public sealed class HostGitRepositoryAccess(IServiceScopeFactory scopes, IUserEx
             UserExecutionOperationKind.GitTextWrite => GitDirectoryIdentity.WriteText(root, rootId!, relative!,
                 Convert.FromBase64String(content!), expectedHash!),
             UserExecutionOperationKind.GitDirectoryIdentity => GitDirectoryIdentity.Read(root),
+            UserExecutionOperationKind.GitSearchDirectory => GitDirectoryIdentity.Search(root, rootId!, offset, cancellationToken),
             UserExecutionOperationKind.GitPlainRevision => GitDirectoryIdentity.PlainRevision(root),
             UserExecutionOperationKind.FileGetInfo => new LocalFileService(mode).GetInfo(root),
             UserExecutionOperationKind.GitConflictSnapshot => GitConflictFileAccess.Read(root, relative!),

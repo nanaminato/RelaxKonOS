@@ -77,6 +77,7 @@ public static partial class GitDirectoryIdentity
         [FieldOffset(32)] public ulong Inode;
         [FieldOffset(136)] public uint Major;
         [FieldOffset(140)] public uint Minor;
+        [FieldOffset(144)] public ulong MountId;
     }
 
     [StructLayout(LayoutKind.Sequential)]

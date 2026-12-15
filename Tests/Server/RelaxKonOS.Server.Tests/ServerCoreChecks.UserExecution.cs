@@ -133,6 +133,15 @@ internal static void VerifyUserExecutionContextContract()
     var request = new UserExecutionRequest(context.Identity, UserExecutionOperationKind.FileListDirectory,
         Path: "/home/nanami", OperationId: Guid.NewGuid());
     var directoryKey = request with { Operation = UserExecutionOperationKind.GitDirectoryIdentity };
+    var scan = directoryKey with { Operation = UserExecutionOperationKind.GitSearchDirectory, GitRootIdentity = "test-id", Offset = 0 };
+    TestAssert.Assert(UserExecutionRequestPolicy.IsValid(scan, false)
+        && UserExecutionRequestPolicy.IsValid(scan with { Offset = null }, false)
+        && !UserExecutionRequestPolicy.IsValid(scan with { Offset = 65536 }, false)
+        && !UserExecutionRequestPolicy.IsValid(scan with { Offset = -1 }, false)
+        && !UserExecutionRequestPolicy.IsValid(scan with { Version = "1.14" }, false)
+        && !UserExecutionRequestPolicy.IsValid(scan with { FileName = "file" }, false)
+        && !UserExecutionRequestPolicy.IsValid(scan with { GitRootIdentity = null }, false),
+        "Directory discovery requires a bounded offset and the expected identity.");
     var plainRequest = directoryKey with { Operation = UserExecutionOperationKind.GitPlainRevision };
     TestAssert.Assert(UserExecutionRequestPolicy.IsValid(plainRequest, false)
         && !UserExecutionRequestPolicy.IsValid(plainRequest with { Version = "1.13" }, false)

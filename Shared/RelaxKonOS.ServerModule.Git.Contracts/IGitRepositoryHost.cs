@@ -1,4 +1,5 @@
 using RelaxKonOS.Protocol.Files;
+using RelaxKonOS.Protocol.UserExecution;
 using RelaxKonOS.Protocol.Git;
 
 namespace RelaxKonOS.ServerModule.Git.Contracts;
@@ -31,6 +32,7 @@ public interface IGitRepositoryHost
     Guid? CurrentUserId { get; }
     string UserHomeDirectory { get; }
     bool IsPathWithin(string root, string candidate);
+    Task<GitDirectoryPage> SearchDirectoryAsync(string path, string expected, int? offset, CancellationToken ct);
     Task<string> PlainRevisionAsync(string path, CancellationToken ct);
     Task<string> DirectoryIdentityAsync(string path, CancellationToken cancellationToken);
     Task<IDisposable?> AcquireWriteAsync(string common, string root, string admin, CancellationToken cancellationToken);

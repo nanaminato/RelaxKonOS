@@ -115,6 +115,7 @@ public static class UserExecutionExecutor
             UserExecutionOperationKind.GitTextWrite => GitDirectoryIdentity.WriteText(path!, request.GitRootIdentity!, request.FileName!,
                 Convert.FromBase64String(request.ContentBase64!), request.ExpectedSha256!),
             UserExecutionOperationKind.GitDirectoryIdentity => GitDirectoryIdentity.Read(path!),
+            UserExecutionOperationKind.GitSearchDirectory => GitDirectoryIdentity.Search(path!, request.GitRootIdentity!, (int?)request.Offset),
             UserExecutionOperationKind.GitPlainRevision => GitDirectoryIdentity.PlainRevision(path!),
             UserExecutionOperationKind.GitConflictSnapshot => GitConflictFileAccess.Read(path!, request.FileName!),
             UserExecutionOperationKind.GitConflictWrite => GitConflictFileAccess.Write(path!, request.FileName!, Convert.FromBase64String(request.ContentBase64!), request.ExpectedSha256!),
