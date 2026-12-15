@@ -24,6 +24,7 @@ public sealed partial class GitClientViewModel
     }
 
     private bool CanCheckout(GitBranchDto? branch) => CanManage && branch is { IsCurrent: false } && Branches.Contains(branch);
+    private bool CanEditLocalBranch(GitBranchDto? branch) => CanManage && branch is { IsRemote: false } && Branches.Contains(branch);
     private bool CanDeleteBranch(GitBranchDto? branch) => CanCheckout(branch) && branch is { IsRemote: false };
 
     // ── 分支右键菜单命令 ──
@@ -92,30 +93,22 @@ public sealed partial class GitClientViewModel
         await DeleteBranchAsync(branch);
     }
 
-    [RelayCommand(CanExecute = nameof(CanManage))]
+    [RelayCommand(CanExecute = nameof(CanEditLocalBranch))]
     private async Task RenameBranchAsync(GitBranchDto? branch)
     {
         branch ??= SelectedBranch;
-        if (branch is null || SelectedRepository is null) return;
+        if (branch is null || SelectedRepository is not { } repository) return;
         if (branch.IsRemote) { await NotifyAsync(localize("git.vm.rename_remote_branch")); return; }
-
-        // 弹输入框取新名称；对话框未接入壳时走二次确认+占位提示（服务端接口已就绪）
-        string? newName = null;
-        if (ShowRenameBranchDialogAsync is not null)
-            newName = await ShowRenameBranchDialogAsync(branch);
-        else if (ShowConfirmAsync is not null)
-        {
-            // 壳暂未注入重命名输入对话框时，降级为直接尝试一个合理默认行为：追加 "-2" 后缀（便于先跑通接口链路）
-            if (!await ShowConfirmAsync(FormatLabel("git.vm.rename_confirm_format", branch.Name)))
-                return;
-            newName = $"{branch.Name}-2";
-        }
-
-        if (string.IsNullOrWhiteSpace(newName)) return;
+        bool Current() => CanManage && ReferenceEquals(SelectedRepository, repository) && Branches.Contains(branch);
+        if (ShowRenameBranchDialogAsync is null || !Current()) return;
+        var newName = (await ShowRenameBranchDialogAsync(branch))?.Trim();
+        if (string.IsNullOrEmpty(newName) || newName == branch.Name || !GitClientDialogs.IsValidBranchName(newName) ||
+            Branches.Any(b => !b.IsRemote && b.Name == newName)) return;
+        if (!Current()) return;
         IsBusy = true;
         try
         {
-            var result = await client.RenameBranchAsync(SelectedRepository.Id, branch.Name,
+            var result = await client.RenameBranchAsync(repository.Id, branch.Name,
                 new GitBranchRenameRequest(newName));
             if (result.Success)
             {
@@ -310,31 +303,21 @@ public sealed partial class GitClientViewModel
     [RelayCommand(CanExecute = nameof(CanManage))]
     private async Task FetchBranchAsync(GitBranchDto? _) => await FetchAsync();
 
-    [RelayCommand(CanExecute = nameof(CanManage))]
+    [RelayCommand(CanExecute = nameof(CanEditLocalBranch))]
     private async Task SetUpstreamBranchAsync(GitBranchDto? branch)
     {
         branch ??= SelectedBranch;
-        if (branch is null || SelectedRepository is null) return;
+        if (branch is null || SelectedRepository is not { } repository) return;
         if (branch.IsRemote) { await NotifyAsync(localize("git.vm.cannot_set_tracking_remote")); return; }
-
-        GitBranchTrackingRequest? request;
-        if (ShowSetTrackingDialogAsync is not null)
-        {
-            request = await ShowSetTrackingDialogAsync(branch);
-            if (request is null) return;
-        }
-        else
-        {
-            // 默认：若分支名形式为 "origin/foo" 则尝试匹配远程分支；否则自动绑定 origin/<same-name>
-            if (ShowConfirmAsync is not null && !await ShowConfirmAsync(FormatLabel("git.vm.set_tracking_confirm_format", branch.Name)))
-                return;
-            request = new GitBranchTrackingRequest(Remote: "origin", Branch: branch.Name);
-        }
-
+        bool Current() => CanManage && ReferenceEquals(SelectedRepository, repository) && Branches.Contains(branch);
+        if (ShowSetTrackingDialogAsync is null || !Current()) return;
+        var request = await ShowSetTrackingDialogAsync(branch);
+        if (request is null) return;
+        if (!Current()) return;
         IsBusy = true;
         try
         {
-            var result = await client.SetBranchTrackingAsync(SelectedRepository.Id, branch.Name, request);
+            var result = await client.SetBranchTrackingAsync(repository.Id, branch.Name, request);
             if (result.Success)
             {
                 var unset = string.IsNullOrWhiteSpace(request.Upstream)

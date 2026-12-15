@@ -9,6 +9,10 @@
             <Button Content="{loc:Loc git.branches.new_branch}" Classes="primary" Command="{Binding CreateBranchCommand}" />
             <Button x:Name="Checkout" Content="{loc:Loc git.branches.checkout}" Command="{Binding CheckoutCommand}"
                     CommandParameter="{Binding SelectedBranch}" />
+            <Button x:Name="Rename" Content="{loc:Loc git.dialog.rename.rename_btn}" Command="{Binding RenameBranchCommand}"
+                    CommandParameter="{Binding SelectedBranch}" />
+            <Button x:Name="Tracking" Content="{loc:Loc git.log.menu.tracked_branch}" Command="{Binding SetUpstreamBranchCommand}"
+                    CommandParameter="{Binding SelectedBranch}" />
             <Button x:Name="Delete" Content="{loc:Loc git.branches.delete}" Command="{Binding DeleteBranchCommand}"
                     CommandParameter="{Binding SelectedBranch}" />
         </WrapPanel>

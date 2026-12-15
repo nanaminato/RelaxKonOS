@@ -135,6 +135,22 @@ internal static class GitDockChecks
             foreach (var culture in new[] { "en-US", "zh-CN", "ja-JP" })
             {
                 settings.Language = culture;
+                var renaming = dialogs.ShowRenameBranchDialogAsync(null!, vm.Branches[1], vm);
+                Dispatcher.UIThread.RunJobs();
+                var renameRoot = (Grid)host.Content!;
+                var edit = renameRoot.GetVisualDescendants().OfType<TextBox>().Single();
+                var rename = renameRoot.GetVisualDescendants().OfType<Button>().Single(b => b.Classes.Contains("primary"));
+                Check(edit.IsFocused && edit.SelectedText == "feature" && !rename.IsEnabled,
+                    "Rename starts with the original name selected and requires a change.");
+                foreach (var invalid in new[] { " ", " feature ", "bad..ref", "main" })
+                {
+                    edit.Text = invalid;
+                    Enter();
+                    Check(!rename.IsEnabled && !renaming.IsCompleted, "Invalid or unchanged names cannot submit.");
+                }
+                edit.Text = " feature/ui ";
+                Enter();
+                Check(renaming.IsCompleted && await renaming == "feature/ui", "Enter submits the trimmed branch name.");
                 var creating = dialogs.ShowCreateBranchDialogAsync(null!, vm, new GitBranchDto("origin/feature", "b", IsRemote: true));
                 Dispatcher.UIThread.RunJobs();
                 var root = (Grid)host.Content!;
@@ -951,6 +967,27 @@ internal static class GitDockChecks
         var vm = new GitClientViewModel(api, LocalizedText.Get) { SelectedRepository = repo };
         var branch = new GitBranchDto("feature", "abc");
         vm.Branches.Add(branch);
+        await vm.RenameBranchCommand.ExecuteAsync(branch);
+        await vm.SetUpstreamBranchCommand.ExecuteAsync(branch);
+        Check(remote.BranchWrites == 0, "Missing editors never imply a new name or an upstream.");
+        var rename = new TaskCompletionSource<string?>();
+        vm.ShowRenameBranchDialogAsync = _ => rename.Task;
+        var renaming = vm.RenameBranchCommand.ExecuteAsync(branch);
+        vm.Branches[0] = branch with { Sha = "moved" };
+        rename.SetResult("feature/ui");
+        await renaming;
+        Check(remote.BranchWrites == 0, "Rename cannot follow a changed tip.");
+        vm.Branches[0] = branch;
+        var tracking = new TaskCompletionSource<GitBranchTrackingRequest?>();
+        vm.ShowSetTrackingDialogAsync = _ => tracking.Task;
+        var setting = vm.SetUpstreamBranchCommand.ExecuteAsync(branch);
+        vm.SelectedRepository = other;
+        vm.Branches.Add(branch);
+        tracking.SetResult(new(Remote: "upstream", Branch: "feature"));
+        await setting;
+        Check(remote.BranchWrites == 0, "Tracking cannot follow a repository switch.");
+        vm.SelectedRepository = repo;
+        vm.Branches.Add(branch);
         await vm.DeleteBranchCommand.ExecuteAsync(branch);
         Check(remote.BranchWrites == 0, "Deletion requires a confirmation handler.");
         var confirmation = new TaskCompletionSource<bool>();
@@ -993,6 +1030,12 @@ internal static class GitDockChecks
         vm.Branches[0] = branch;
         await vm.DeleteBranchCommand.ExecuteAsync(branch);
         Check(remote.BranchWrites == 1, "An explicitly confirmed local branch deletion submits once.");
+        vm.ShowRenameBranchDialogAsync = _ => Task.FromResult<string?>("feature/new");
+        await vm.RenameBranchCommand.ExecuteAsync(vm.Branches.First(item => item.IsCurrent));
+        Check(remote.BranchWrites == 2, "An explicit new name submits once for the current local branch.");
+        vm.ShowSetTrackingDialogAsync = _ => Task.FromResult<GitBranchTrackingRequest?>(new(Remote: "origin", Branch: "main"));
+        await vm.SetUpstreamBranchCommand.ExecuteAsync(vm.Branches.First(item => item.IsCurrent));
+        Check(remote.BranchWrites == 3, "An explicitly chosen upstream submits once.");
     }
 
     public static async Task RunAsync(ShellSettings settings)
@@ -1054,12 +1097,16 @@ internal static class GitDockChecks
         Check(Equals(branchGrid.Columns[0].Header, LocalizedText.Get("git.branches.col_name")),
             "The application-owned branch page localizes its grid headers.");
         var checkoutButton = branches.FindControl<Button>("Checkout")!;
+        var renameButton = branches.FindControl<Button>("Rename")!;
+        var trackingButton = branches.FindControl<Button>("Tracking")!;
         var deleteButton = branches.FindControl<Button>("Delete")!;
         branchGrid.SelectedItem = vm.Branches.Single(branch => branch.IsCurrent);
         Dispatcher.UIThread.RunJobs();
+        Check(renameButton.IsEffectivelyEnabled && trackingButton.IsEffectivelyEnabled, "Current branch allows rename and upstream settings.");
         Check(!checkoutButton.IsEffectivelyEnabled && !deleteButton.IsEffectivelyEnabled, "A current branch cannot be checked out or deleted.");
         branchGrid.SelectedItem = vm.Branches.Single(branch => branch.IsRemote);
         Dispatcher.UIThread.RunJobs();
+        Check(!renameButton.IsEffectivelyEnabled && !trackingButton.IsEffectivelyEnabled, "Remote branches disable local edits.");
         Check(checkoutButton.IsEffectivelyEnabled && !deleteButton.IsEffectivelyEnabled, "Remote branches allow checkout but not local deletion.");
         branchGrid.SelectedItem = vm.Branches.Single(branch => branch.Name == "feature/ui");
         Dispatcher.UIThread.RunJobs();
@@ -1426,6 +1473,8 @@ public class DockGitClient : DispatchProxy
                 Pushes.Add((GitPushRequest)args![1]!);
                 return PendingPush!.Task;
             case nameof(IServerGit.GetPushPreviewAsync): return Preview?.Invoke() ?? Task.FromResult(new GitPushPreviewDto("main", "origin", "main", true, 1, [Commits[0]]));
+            case nameof(IServerGit.RenameBranchAsync):
+            case nameof(IServerGit.SetBranchTrackingAsync):
             case nameof(IServerGit.DeleteBranchAsync):
             case nameof(IServerGit.CreateBranchAsync):
             case nameof(IServerGit.CheckoutAsync):

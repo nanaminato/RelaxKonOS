@@ -444,11 +444,9 @@
         "git.dialog.unavailable.refresh": "検出を更新",
         "git.dialog.unavailable.exit": "キャンセル / 終了",
 
-        "git.dialog.rename.placeholder": "新しいブランチ名を入力…",
+        "git.dialog.rename.exists": "同じ名前のローカルブランチが既にあります。",
         "git.dialog.rename.rename_btn": "名前変更",
         "git.dialog.rename.cancel": "キャンセル",
-        "git.dialog.rename.current_branch_format": "現在のブランチ：{0}{1}",
-        "git.dialog.rename.current_suffix": "（現在）",
         "git.dialog.rename.new_name_label": "新しいブランチ名",
 
         "git.dialog.merge.unknown_branch": "(不明)",
@@ -526,7 +524,6 @@
         "git.vm.loading_project_format": "{0} を読み込み中…",
         "git.vm.ready_project_branch_format": "準備完了 — {0} @ {1}",
         "git.vm.rename_remote_branch": "リモートブランチを直接リネームできません。ローカルでリネームしてからプッシュしてください。",
-        "git.vm.rename_confirm_format": "ブランチ '{0}' をリネーム？（シェルにダイアログ未対応、「-2」サフィックスを付加します。カスタム名は後で再試行）",
         "git.vm.renamed_format": "'{0}' を '{1}' にリネームしました",
         "git.vm.rename_failed_format": "リネーム失敗：{0}",
         "git.vm.merge_confirm_format": "ブランチ '{0}' を現在のブランチにマージ（デフォルト merge 戦略）？",
@@ -536,7 +533,6 @@
         "git.vm.rebase_unimplemented_format": "ブランチ '{0}' のリベース：未実装（rebase エンドポイント追加が必要）",
         "git.vm.cannot_push_remote": "リモートブランチオブジェクトはプッシュできません",
         "git.vm.cannot_set_tracking_remote": "リモートブランチオブジェクトには追跡を設定できません。ローカルブランチを選択してください。",
-        "git.vm.set_tracking_confirm_format": "ローカルブランチ '{0}' に origin/{0} を追跡設定？（存在すればバインド、なければエラー。後でダイアログでカスタマイズ可）",
         "git.vm.tracking_unset_format": "ブランチ '{0}' の追跡を解除しました",
         "git.vm.tracking_set_format": "'{0}' を {1} に追跡設定しました",
         "git.vm.set_tracking_failed_format": "追跡設定失敗：{0}",

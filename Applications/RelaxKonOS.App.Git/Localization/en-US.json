@@ -444,11 +444,9 @@
         "git.dialog.unavailable.refresh": "Refresh detection",
         "git.dialog.unavailable.exit": "Cancel / Exit",
 
-        "git.dialog.rename.placeholder": "Enter new branch name…",
+        "git.dialog.rename.exists": "A local branch with this name already exists.",
         "git.dialog.rename.rename_btn": "Rename",
         "git.dialog.rename.cancel": "Cancel",
-        "git.dialog.rename.current_branch_format": "Current branch: {0}{1}",
-        "git.dialog.rename.current_suffix": " (current)",
         "git.dialog.rename.new_name_label": "New branch name",
 
         "git.dialog.merge.unknown_branch": "(unknown)",
@@ -526,7 +524,6 @@
         "git.vm.loading_project_format": "Loading {0}…",
         "git.vm.ready_project_branch_format": "Ready — {0} @ {1}",
         "git.vm.rename_remote_branch": "Cannot rename remote branch directly; rename locally first, then push.",
-        "git.vm.rename_confirm_format": "Rename branch '{0}'? (Shell has not provided an input dialog; will append \"-2\" suffix. Retry later for custom name.)",
         "git.vm.renamed_format": "Renamed '{0}' to '{1}'",
         "git.vm.rename_failed_format": "Rename failed: {0}",
         "git.vm.merge_confirm_format": "Merge branch '{0}' into current (default merge strategy)?",
@@ -536,7 +533,6 @@
         "git.vm.rebase_unimplemented_format": "Rebase branch '{0}': feature unimplemented (requires new rebase endpoint)",
         "git.vm.cannot_push_remote": "Cannot push a remote branch object",
         "git.vm.cannot_set_tracking_remote": "Cannot set tracking for a remote branch object; select a local branch.",
-        "git.vm.set_tracking_confirm_format": "Set tracking to origin/{0} for local branch '{0}'? (Binds if exists; otherwise returns error. Customize later in dialog.)",
         "git.vm.tracking_unset_format": "Unset tracking for branch '{0}'",
         "git.vm.tracking_set_format": "Set '{0}' to track {1}",
         "git.vm.set_tracking_failed_format": "Set tracking failed: {0}",

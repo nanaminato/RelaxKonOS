@@ -32,7 +32,7 @@ public sealed partial class GitClientDialogs(IGitDialogPresenter presenter, Func
 
         vm.ShowInitConfirmAsync = path => ShowInitConfirmAsync(window, path);
         vm.ShowRemoteDialogAsync = existing => ShowRemoteDialogAsync(window, existing);
-        vm.ShowRenameBranchDialogAsync = branch => ShowRenameBranchDialogAsync(window, branch);
+        vm.ShowRenameBranchDialogAsync = branch => ShowRenameBranchDialogAsync(window, branch, vm);
         vm.ShowMergeDialogAsync = branch => ShowMergeDialogAsync(window, branch, vm);
         vm.ShowSetTrackingDialogAsync = branch => ShowSetTrackingDialogAsync(window, branch, vm);
         vm.ShowPushDialogAsync = () => ShowPushDialogAsync(window, vm);
@@ -46,6 +46,7 @@ public sealed partial class GitClientDialogs(IGitDialogPresenter presenter, Func
             log.ShowPushDialogAsync = () => ShowPushDialogAsync(window, log);
             log.ShowCreateBranchDialogAsync = branch => ShowCreateBranchDialogAsync(window, log, branch);
             log.ShowPullDialogAsync = () => ShowPullDialogAsync(window, log);
+            log.ShowRenameBranchDialogAsync = branch => ShowRenameBranchDialogAsync(window, branch, log);
             log.ShowMergeDialogAsync = branch => ShowMergeDialogAsync(window, branch, log);
             log.ShowSetTrackingDialogAsync = branch => ShowSetTrackingDialogAsync(window, branch, log);
             log.ShowConflictResolutionDialogAsync = owner => ShowConflictResolutionDialogAsync(owner ?? window, log);
@@ -133,10 +134,10 @@ public sealed partial class GitClientDialogs(IGitDialogPresenter presenter, Func
             new RelaxKonOS.Core.Primitives.Size(480, 240));
 
     /// <summary>Prompts for a new branch name when renaming. Returns null on cancel.</summary>
-    public Task<string?> ShowRenameBranchDialogAsync(ManagedWindow owner, GitBranchDto branch)
+    public Task<string?> ShowRenameBranchDialogAsync(ManagedWindow owner, GitBranchDto branch, GitClientViewModel vm)
         => presenter.ShowDialogAsync<string?>(owner, Format("git.dialog.rename_branch.title_format", branch.Name),
-            dialog => BuildRenameBranchDialog(branch, dialog),
-            new RelaxKonOS.Core.Primitives.Size(420, 180));
+            dialog => BuildRenameBranchDialog(branch, vm, dialog),
+            new RelaxKonOS.Core.Primitives.Size(420, 220));
 
     /// <summary>Prompts for merge strategy (merge/no-ff/ff-only/squash) + optional message. Returns null on cancel.</summary>
     public Task<GitMergeRequest?> ShowMergeDialogAsync(ManagedWindow owner, GitBranchDto sourceBranch, GitClientViewModel vm)
@@ -531,57 +532,45 @@ public sealed partial class GitClientDialogs(IGitDialogPresenter presenter, Func
 
     // ── 分支管理对话框构建器 ──
 
-    private Control BuildRenameBranchDialog(GitBranchDto branch, ModalDialog<string?> dialog)
+    private Control BuildRenameBranchDialog(GitBranchDto branch, GitClientViewModel vm, ModalDialog<string?> dialog)
     {
-        var nameBox = new TextBox
+        var name = new TextBox { Text = branch.Name };
+        var problem = new TextBlock { TextWrapping = TextWrapping.Wrap, FontSize = 12 };
+        var submit = new Button { Content = localize("git.dialog.rename.rename_btn") };
+        submit.Classes.Add("primary");
+        var cancel = new Button { Content = localize("git.dialog.rename.cancel") };
+        void Update()
         {
-            PlaceholderText = localize("git.dialog.rename.placeholder"),
-            Text = branch.Name,
-        };
-        nameBox.SelectAll();
-
-        var renameBtn = new Button
+            var value = name.Text?.Trim() ?? "";
+            var changed = value.Length > 0 && value != branch.Name;
+            problem.Text = !changed ? null :
+                !IsValidBranchName(value) ? localize("git.dialog.new_branch.invalid") :
+                vm.Branches.Any(b => !b.IsRemote && b.Name == value) ? localize("git.dialog.rename.exists") : null;
+            problem.IsVisible = problem.Text is not null;
+            submit.IsEnabled = changed && !problem.IsVisible;
+        }
+        void Submit()
         {
-            Content = localize("git.dialog.rename.rename_btn"),
-            Background = RelaxKonOS.UI.Themes.ThemeResources.Brush("AccentBrush"),
-            Foreground = RelaxKonOS.UI.Themes.ThemeResources.Brush("TextOnAccentBrush"),
-            Padding = new Thickness(14, 6),
-        };
-        renameBtn.Click += (_, _) =>
+            Update();
+            if (submit.IsEnabled) dialog.Close(name.Text!.Trim());
+        }
+        name.TextChanging += (_, _) => Update();
+        name.KeyDown += (_, e) =>
         {
-            if (string.IsNullOrWhiteSpace(nameBox.Text)) return;
-            var newName = nameBox.Text!.Trim();
-            if (newName == branch.Name) return;
-            dialog.Close(newName);
+            if (e.Key != Key.Enter || e.KeyModifiers != KeyModifiers.None) return;
+            e.Handled = true;
+            Submit();
         };
-
-        var cancelBtn = new Button { Content = localize("git.dialog.rename.cancel"), Padding = new Thickness(14, 6), Margin = new Thickness(8, 0, 0, 0) };
-        cancelBtn.Click += (_, _) => dialog.Cancel();
-
-        var currentSuffix = branch.IsCurrent ? localize("git.dialog.rename.current_suffix") : string.Empty;
-
-        return new StackPanel
+        submit.Click += (_, _) => Submit();
+        cancel.Click += (_, _) => dialog.Cancel();
+        Update();
+        var layout = DialogLayout(new StackPanel
         {
-            Margin = new Thickness(16),
-            Spacing = 12,
-            Children =
-            {
-                new TextBlock
-                {
-                    Text = Format("git.dialog.rename.current_branch_format", branch.Name, currentSuffix),
-                    FontSize = 13,
-                    Foreground = RelaxKonOS.UI.Themes.ThemeResources.Brush("TextSecondaryBrush"),
-                },
-                new TextBlock { Text = localize("git.dialog.rename.new_name_label"), FontSize = 13 },
-                nameBox,
-                new StackPanel
-                {
-                    Orientation = Orientation.Horizontal,
-                    HorizontalAlignment = HorizontalAlignment.Right,
-                    Children = { renameBtn, cancelBtn },
-                },
-            },
-        };
+            Spacing = 6,
+            Children = { new TextBlock { Text = localize("git.dialog.rename.new_name_label") }, name, problem }
+        }, submit, cancel);
+        layout.Loaded += (_, _) => { name.Focus(); name.SelectAll(); };
+        return layout;
     }
 
     private Control BuildMergeDialog(GitBranchDto sourceBranch, GitClientViewModel vm, ModalDialog<GitMergeRequest?> dialog)

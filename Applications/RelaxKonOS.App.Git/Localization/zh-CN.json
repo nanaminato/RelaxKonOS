@@ -444,11 +444,9 @@
         "git.dialog.unavailable.refresh": "刷新检测",
         "git.dialog.unavailable.exit": "取消 / 退出",
 
-        "git.dialog.rename.placeholder": "输入新分支名称…",
+        "git.dialog.rename.exists": "已存在同名本地分支。",
         "git.dialog.rename.rename_btn": "重命名",
         "git.dialog.rename.cancel": "取消",
-        "git.dialog.rename.current_branch_format": "当前分支：{0}{1}",
-        "git.dialog.rename.current_suffix": "（当前）",
         "git.dialog.rename.new_name_label": "新分支名称",
 
         "git.dialog.merge.unknown_branch": "(未知)",
@@ -526,7 +524,6 @@
         "git.vm.loading_project_format": "正在加载 {0}…",
         "git.vm.ready_project_branch_format": "已就绪 — {0} @ {1}",
         "git.vm.rename_remote_branch": "不能直接重命名远程分支，请先在本地重命名后推送。",
-        "git.vm.rename_confirm_format": "重命名分支「{0}」？（壳暂未接入输入对话框，将自动追加 \"-2\" 后缀，如需自定义名称请稍后重试）",
         "git.vm.renamed_format": "已将「{0}」重命名为「{1}」",
         "git.vm.rename_failed_format": "重命名失败：{0}",
         "git.vm.merge_confirm_format": "将分支「{0}」合并到当前（使用默认 merge 策略）？",
@@ -536,7 +533,6 @@
         "git.vm.rebase_unimplemented_format": "变基分支「{0}」：功能待实现（需新增 rebase 端点）",
         "git.vm.cannot_push_remote": "不能推送远程分支对象",
         "git.vm.cannot_set_tracking_remote": "不能为远程分支对象设置跟踪；请选择本地分支。",
-        "git.vm.set_tracking_confirm_format": "为本地分支「{0}」设置跟踪远程 origin/{0}？（如存在则绑定成功，不存在会返回错误，稍后可在对话框中自定义）",
         "git.vm.tracking_unset_format": "已取消「{0}」的跟踪分支",
         "git.vm.tracking_set_format": "已设置「{0}」跟踪 {1}",
         "git.vm.set_tracking_failed_format": "设置跟踪失败：{0}",
