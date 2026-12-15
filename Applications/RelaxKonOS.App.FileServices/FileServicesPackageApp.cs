@@ -1,5 +1,6 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Input;
 using Avalonia.Media;
 using Avalonia.Threading;
 using RelaxKonOS.App.FileServices.Views;
@@ -14,7 +15,7 @@ namespace RelaxKonOS.App.FileServices;
 
 public sealed class FileServicesPackageApp : IExternalRemoteApplication
 {
-    public ApplicationManifest Manifest { get; } = new(new AppId("relaxkonos.file-services"), "File Services", "1.0.0", "🗄",
+    public ApplicationManifest Manifest { get; } = new(new AppId("relaxkonos.file-services"), "File Services", "1.0.1", "🗄",
         "Manage the host SMB control plane",
         [AppPermissions.ServerFileServicesRead, AppPermissions.ServerFileServicesManage,
             AppPermissions.ServerComponentsRead, AppPermissions.ServerFilesRead],
@@ -32,33 +33,63 @@ public sealed class FileServicesPackageApp : IExternalRemoteApplication
             var reason = context.ServerFiles.IsSshSession ? "file_services.ssh_unavailable"
                 : !context.HasAuthenticatedServer ? "file_services.login_required" : "file_services.session_changed";
             var message = new TextBlock { Text = Label(reason), TextWrapping = TextWrapping.Wrap };
-            var close = new Button { Content = Label("common.close"), HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Right };
+            var reopen = new Button
+            {
+                Name = "ReopenButton", Content = Label("file_services.reopen"),
+                IsVisible = !context.ServerFiles.IsSshSession, Classes = { "primary" }
+            };
+            var close = new Button { Name = "CloseButton", Content = Label("common.close") };
+            var actions = new StackPanel
+            {
+                Orientation = Avalonia.Layout.Orientation.Horizontal,
+                HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Right,
+                Spacing = 8, Children = { reopen, close }
+            };
             var body = new ScrollViewer
             {
                 HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled,
                 Content = message
             };
-            Grid.SetRow(close, 1);
+            Grid.SetRow(actions, 1);
             var panel = new Grid
             {
                 Margin = new Thickness(16), RowDefinitions = new RowDefinitions("*,Auto"), RowSpacing = 8,
-                Children = { body, close }
+                Children = { body, actions }
             };
             panel.Classes.Add("builtin-app");
             var notice = context.Windows.ShowWindow(Label("file_services.title"), panel,
                 new Rect(180, 160, 440, 200), Manifest.IconGlyph, false, false, false);
+            var noticeClosed = notice.Closed;
+            if (reopen.IsVisible)
+            {
+                var activation = context.Activations;
+                var uri = RelaxKonOsActivationUris.LaunchApplication(context.AppId);
+                reopen.Click += (_, _) =>
+                {
+                    if (noticeClosed.IsCancellationRequested) return;
+                    notice.Window.CloseCommand.Execute(null);
+                    if (noticeClosed.IsCancellationRequested) activation.Activate(uri);
+                };
+            }
             close.Click += (_, _) => notice.Window.CloseCommand.Execute(null);
-            close.Loaded += (_, _) => close.Focus();
+            panel.Loaded += (_, _) => (reopen.IsVisible ? reopen : close).Focus();
+            panel.KeyDown += (_, e) =>
+            {
+                if (e.Key != Key.Escape || e.KeyModifiers != KeyModifiers.None) return;
+                e.Handled = true;
+                notice.Window.CloseCommand.Execute(null);
+            };
             void UpdateNotice(object? sender, SystemLanguageChangedEventArgs args) =>
                 Dispatcher.UIThread.Post(() =>
                 {
-                    if (notice.Closed.IsCancellationRequested) return;
+                    if (noticeClosed.IsCancellationRequested) return;
                     notice.Window.Title = Label("file_services.title");
                     message.Text = Label(reason);
+                    reopen.Content = Label("file_services.reopen");
                     close.Content = Label("common.close");
                 });
             language.LanguageChanged += UpdateNotice;
-            notice.Closed.Register(() => language.LanguageChanged -= UpdateNotice);
+            noticeClosed.Register(() => language.LanguageChanged -= UpdateNotice);
             return;
         }
 

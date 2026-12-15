@@ -512,9 +512,11 @@ internal static class FileShareDialogChecks
         using var http = new HttpClient();
         var settings = new ShellSettings(null!);
         var language = (ISystemLanguage)RelaxKonOS.Client.App.Services.GetService(typeof(LocalizationService))!;
+        var ssh = new SshDesktopSession(null!, settings);
+        var navigation = new PackageNavigationProbe(permissions) { Accept = true };
         var factory = new ExternalAppContextFactory(permissions, permissions, language, settings, null!, auth, null!,
-            windows, null!, new ExplorerClient(http, auth, memory), new SshDesktopSession(null!, settings), null!,
-            null!, null!, null!, null!, memory, null!, null!, null!, null!,
+            windows, null!, new ExplorerClient(http, auth, memory), ssh, new SshExplorerClient(ssh),
+            null!, null!, null!, navigation, memory, null!, null!, null!, null!,
             fileServices: DispatchProxy.Create<IServerFileServices, ShareDialogClient>());
         var entry = new FileServicesPackageApp();
         await entry.ActivateAsync(factory.Create(entry.Manifest));
@@ -534,10 +536,31 @@ internal static class FileShareDialogChecks
             var reason = expired ? "file_services.session_changed" : "file_services.login_required";
             Check(message.Text == RelaxKonOS.Client.Localization.LocalizedText.Get(reason),
                 "The entry distinguishes an expired connection from a missing sign-in.");
-            panel.Children.OfType<Button>().Single().RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            var actions = panel.Children.OfType<StackPanel>().Single().Children.OfType<Button>().ToArray();
+            var reopen = actions.Single(button => button.Name == "ReopenButton");
+            Check(reopen.IsVisible && Equals(reopen.Content, RelaxKonOS.Client.Localization.LocalizedText.Get("file_services.reopen")),
+                "A disconnected server offers a localized fresh activation.");
+            var action = expired ? reopen : actions.Single(button => button.Name == "CloseButton");
+            action.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             PumpUntil(() => windows.Windows.Count == 0);
+            Check(expired ? navigation.Request?.Uri == RelaxKonOsActivationUris.LaunchApplication(entry.Manifest.Id)
+                : navigation.Request == null, "Only Reopen requests a new File Services context.");
+            navigation.Request = null;
+            reopen.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Check(navigation.Request == null, "A stale notice cannot issue a second activation.");
         }
         session.State = AuthSessionState.Authenticated;
+        var endpoint = typeof(SshDesktopSession).GetProperty(nameof(SshDesktopSession.Endpoint))!;
+        endpoint.SetValue(ssh, ServerCenterSshEndpoint.Create("fixture.invalid", 22, "fixture"));
+        await entry.ActivateAsync(factory.Create(entry.Manifest));
+        var sshNotice = (Grid)windows.Windows.Single().View.Content!;
+        var sshActions = sshNotice.Children.OfType<StackPanel>().Single().Children.OfType<Button>();
+        Check(sshActions.Single(button => button.IsVisible).Name == "CloseButton",
+            "SSH cannot reopen SMB management against the same unsupported session.");
+        sshNotice.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape });
+        PumpUntil(() => windows.Windows.Count == 0);
+        Check(navigation.Request == null, "Escape closes the SSH notice without a new activation.");
+        endpoint.SetValue(ssh, null);
         var context = factory.Create(entry.Manifest);
         var owner = context.Windows.ShowWindow("Fixture", new TextBlock());
         Check(await context.FileServicesAdministratorPrompt!.RequestAsync(owner, null) is null && windows.Windows.Count == 1,

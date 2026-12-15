@@ -2,7 +2,7 @@
   "id": "relaxkonos.file-services",
   "displayName": "File Services",
   "description": "Manage the host SMB control plane",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "permissionModelVersion": 2,
   "entryAssembly": "lib/net10.0/RelaxKonOS.App.FileServices.dll",
   "entryType": "RelaxKonOS.App.FileServices.FileServicesPackageApp",

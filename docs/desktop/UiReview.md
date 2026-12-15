@@ -506,6 +506,10 @@ Windows 11 示例桌面同进程补验（2026-12-13）：`--native-video` 在 80
 
 ## 实施与验证记录
 
+### UI-045 · 文件服务 1.0.1 登录与连接提示
+
+Windows Release 和 Avalonia 无头 `--file-share-dialog-only` 通过。模拟会话验证未登录时可关闭、连接失效后重新启动请求指向文件服务、旧按钮不重复触发。模拟 SSH 入口仅显示关闭，Esc 不触发启动。440 × 200 提示采用固定操作区，测试沿用默认主题和缩放，未验证真实服务器切换。安装包通过 ZIP、版本与入口程序集比对。
+
 ### UI-023 · Docker 管理器 0.3.5 登录提示
 
 Windows Release 构建及 Avalonia 无头 `--docker-dialogs-only` 通过。1100 × 800 宿主中的 470 × 210 提示窗口验证中英日按钮、初始焦点及按钮边界，Esc 和关闭按钮不请求启动。模拟会话验证旧窗口关闭后请求启动同一应用，重复点击旧按钮不再触发。默认主题和缩放，未实测真实登录切换。安装包已核对 ZIP 完整性、版本和入口程序集。
@@ -2288,7 +2292,7 @@ SSH 文件内联重命名在 Windows Release `--ssh-files-only` 使用 Avalonia 
 | 编号 / 界面 | 结构证据 | 分别审查的重点 | 状态 |
 |---|---|---|---|
 | UI-044 [删除共享](../../Applications/RelaxKonOS.App.FileServices/Views/FileServicesConfirmationView.axaml) | 确认、取消 | 显示可选取的共享名，明确目录和文件保留。 | 三语 320 × 180 长目标滚动、按钮可达、Enter 默认取消与显式确认已验。 |
-| UI-045 [File Services 登录提示](../../Applications/RelaxKonOS.App.FileServices/FileServicesPackageApp.cs) | 未登录、连接失效、SSH 会话 | 区分连接原因，提示重新连接后重开应用。 | 已验未登录、失效提示和关闭，已登录工作区、只读授权限制。SSH 实际入口待验。 |
+| UI-045 [File Services 登录提示](../../Applications/RelaxKonOS.App.FileServices/FileServicesPackageApp.cs) | 未登录、连接失效、SSH 会话 | 区分连接原因，提示重新连接后重开应用。 | 已验未登录关闭、失效后重新打开、模拟 SSH 仅关闭、已登录工作区与只读授权限制。真实连接切换待验。 |
 | UI-046 [FileServicesOverviewView](../../Applications/RelaxKonOS.App.FileServices/Views/FileServicesOverviewView.axaml) | ScrollViewer；入口：StartServiceCommand、StopCommand | 主要任务与状态；窄窗口/长文本；键盘/无障碍；刷新与身份切换 | 按状态显示启停操作，连接地址分别可选。三语 320 宽渲染、通用 SMB 能力、状态切换与会话清理已验。 |
 | UI-047 [FileServicesPasswordDialogView](../../Framework/RelaxKonOS.WindowManager/FileServicesPasswordDialogView.axaml) | Samba 新密码、组件中心管理员密码 | 新密码规则随输入显示，管理员密码只拒绝空值。长提示独立滚动。 | 已验 320 × 180 焦点、Enter、关闭清空、12 和 1024 边界、控制字符与取消。真实主机认证待验收。 |
 | UI-048 [共享路径警告](../../Applications/RelaxKonOS.App.FileServices/Views/FileServicesConfirmationView.axaml) | 确认、取消 | 分行显示路径与网络访问风险，保留敏感目录和权限提示。 | 三语 320 × 180 长目标滚动、按钮可达、Enter 默认取消与显式确认已验。 |
