@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Keep this feature file and its resource keys aligned across values, values-zh and values-ja. -->
 <resources>
-    <string name="editor_conflict">サーバー上のファイルが変更されました。比較してサーバーの内容を採用するか、最新版を基準に下書きを保持してください。</string>
+    <string name="editor_conflict">下書きとサーバーの内容が異なります。</string>
     <string name="editor_continue_editing">編集を続ける</string>
     <string name="editor_destination">新規ファイルのサーバー上の絶対パス（既存ファイルは上書きしません）</string>
     <string name="editor_discard_changes">変更を破棄</string>

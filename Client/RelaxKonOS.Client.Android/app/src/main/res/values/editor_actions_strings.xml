@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="editor_save">Save file</string>
-    <string name="editor_discard_draft">Use server file</string>
-    <string name="editor_compare_latest">Review draft against latest</string>
+    <string name="editor_discard_draft">Use server version</string>
+    <string name="editor_confirm_use_server">Discard your draft and load this server file?</string>
+    <string name="editor_compare_latest">Keep draft</string>
     <string name="editor_preview_diff">Review changes</string>
 </resources>

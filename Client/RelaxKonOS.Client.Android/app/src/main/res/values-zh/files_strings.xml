@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Keep this feature file and its resource keys aligned across values, values-zh and values-ja. -->
 <resources>
-    <string name="editor_conflict">服务器文件已变化。请比较后选择采用服务器内容或以新版本为基线保留草稿。</string>
+    <string name="editor_conflict">草稿与服务器文件不同。</string>
     <string name="editor_continue_editing">继续编辑</string>
     <string name="editor_destination">新文件完整服务器路径（已有目标不会覆盖）</string>
     <string name="editor_discard_changes">放弃修改</string>

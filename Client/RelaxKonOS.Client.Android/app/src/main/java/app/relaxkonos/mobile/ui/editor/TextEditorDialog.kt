@@ -104,8 +104,22 @@ internal fun TextEditorContent(editor: TextEditorViewModel, path: String?,
                             Text(lineDiff(latest.content, editor.value.text), fontFamily = FontFamily.Monospace)
                         }
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-                            OutlinedButton(onClick = editor::discardLatest, enabled = !editor.busy) { Text(stringResource(R.string.editor_discard_draft)) }
+                            var confirmDiscard by remember(latest) { mutableStateOf(false) }
                             OutlinedButton(onClick = editor::compareLatest, enabled = !editor.busy) { Text(stringResource(R.string.editor_compare_latest)) }
+                            TextButton(onClick = { confirmDiscard = true }, enabled = !editor.busy) { Text(stringResource(R.string.editor_discard_draft)) }
+                            if (confirmDiscard) AlertDialog(
+                                onDismissRequest = { confirmDiscard = false },
+                                title = { Text(stringResource(R.string.editor_confirm_use_server)) },
+                                text = { Text(latest.path, Modifier.verticalScroll(rememberScrollState())) },
+                                confirmButton = {
+                                    TextButton(onClick = editor::discardLatest, enabled = !editor.busy) {
+                                        Text(stringResource(R.string.editor_discard_changes), color = MaterialTheme.colorScheme.error)
+                                    }
+                                },
+                                dismissButton = {
+                                    TextButton(onClick = { confirmDiscard = false }) { Text(stringResource(R.string.common_cancel)) }
+                                }
+                            )
                         }
                         }
                     }

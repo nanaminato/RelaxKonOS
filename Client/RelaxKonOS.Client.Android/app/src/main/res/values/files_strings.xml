@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Keep this feature file and its resource keys aligned across values, values-zh and values-ja. -->
 <resources>
-    <string name="editor_conflict">The server file changed. Compare and choose the server content or keep your draft against the latest version.</string>
+    <string name="editor_conflict">The server file differs from your draft.</string>
     <string name="editor_continue_editing">Continue editing</string>
     <string name="editor_destination">Full server path for new file (existing targets are refused)</string>
     <string name="editor_discard_changes">Discard changes</string>

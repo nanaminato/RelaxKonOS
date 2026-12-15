@@ -309,6 +309,32 @@ class TextEditorFlowTest {
         }
     }
 
+    @Test fun usingServerVersionRequiresExplicitDiscardAndNeverWrites() {
+        showEditor()
+        rule.onNodeWithText("original").performTextReplacement("local draft")
+        Espresso.closeSoftKeyboard()
+        rule.runOnIdle { readFile = file.copy(content = "remote edit", version = "b".repeat(64)) }
+        rule.onNodeWithText(text(R.string.common_refresh)).performClick()
+        rule.waitUntil(5_000) { editor.latest != null && !editor.busy }
+        val useServer = rule.onNodeWithText(text(R.string.editor_discard_draft))
+        useServer.performScrollTo().performClick()
+        rule.onNodeWithText(text(R.string.editor_confirm_use_server)).assertIsDisplayed()
+        rule.onNode(hasText(file.path) and hasAnyAncestor(hasAnyDescendant(hasText(text(R.string.editor_confirm_use_server))))).assertIsDisplayed()
+        rule.onNodeWithText(text(R.string.common_cancel)).performClick()
+        rule.runOnIdle {
+            assertEquals("local draft", editor.value.text)
+            assertEquals("remote edit", editor.latest?.content)
+        }
+        useServer.performScrollTo().performClick()
+        rule.onNodeWithText(text(R.string.editor_discard_changes)).performClick()
+        rule.onNodeWithText(text(R.string.editor_conflict)).assertDoesNotExist()
+        rule.onNodeWithText("remote edit").assertIsDisplayed()
+        rule.runOnIdle {
+            assertFalse(editor.dirty); assertNull(editor.latest)
+            assertEquals(0, writes); assertEquals(0, savedCallbacks)
+        }
+    }
+
     @Test fun saveConflictShowsComparisonAndRetainsDraftWithoutGenericFailureModal() {
         showEditor()
         rule.onNode(hasSetTextAction() and hasText("original")).performTextReplacement("conflicting draft")
