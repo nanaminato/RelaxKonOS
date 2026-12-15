@@ -12,6 +12,8 @@
         "common.operation_running": "In progress",
         "common.operation_log": "Operation log",
         "common.connect": "Connect",
+        "common.snapLeft": "Snap left",
+        "common.snapRight": "Snap right",
         "common.maximize": "Maximize",
         "common.restore": "Restore",
         "common.cancel": "Cancel",

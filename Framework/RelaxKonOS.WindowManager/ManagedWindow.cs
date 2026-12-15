@@ -31,6 +31,9 @@ public partial class ManagedWindow : ObservableObject
 
     /// <summary>Whether this window is a transient modal dialog rather than an application task.</summary>
     public bool IsModalDialog { get; }
+    internal (bool Right, RelaxKonOS.Core.Primitives.Rect Original)? Snap { get; set; }
+    internal Func<bool>? CanSnap { get; set; }
+    internal Action<bool?>? Arrange { get; set; }
 
     /// <summary>Outermost document for an application dialog, including nested prompts.</summary>
     public WindowId? DialogRootId { get; internal init; }

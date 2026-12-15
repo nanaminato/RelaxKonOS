@@ -12,6 +12,8 @@
         "common.operation_running": "実行中",
         "common.operation_log": "操作ログ",
         "common.connect": "接続",
+        "common.snapLeft": "左に配置",
+        "common.snapRight": "右に配置",
         "common.maximize": "最大化",
         "common.restore": "元に戻す",
         "common.cancel": "キャンセル",

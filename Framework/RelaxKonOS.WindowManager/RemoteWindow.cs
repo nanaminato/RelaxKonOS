@@ -431,12 +431,22 @@ public class RemoteWindow : TemplatedControl
 
         var labels = WindowCaptionLabels.Current;
         var restore = window.IsMaximized || window.IsFullScreen;
+        var snapped = !restore && window.Snap.HasValue;
+        var showSnap = window.CanResize && window.CanMaximize && !window.IsModalDialog && !window.IsFullScreen;
+        MenuItem SnapItem(string label, bool right) => new()
+        {
+            Header = label, IsVisible = showSnap,
+            IsEnabled = window.CanSnap?.Invoke() == true && (!snapped || window.Snap?.Right != right),
+            Command = new CommunityToolkit.Mvvm.Input.RelayCommand(() => window.Arrange?.Invoke(right)),
+        };
         return
         [
             new MenuItem
             {
-                Header = labels.Restore, Command = window.ToggleMaximizeCommand,
-                IsVisible = restore, IsEnabled = window.IsFullScreen || window.CanMaximize,
+                Header = labels.Restore,
+                Command = snapped ? new CommunityToolkit.Mvvm.Input.RelayCommand(() => window.Arrange?.Invoke(null))
+                    : window.ToggleMaximizeCommand,
+                IsVisible = restore || snapped, IsEnabled = snapped || window.IsFullScreen || window.CanMaximize,
             },
             new MenuItem
             {
@@ -444,6 +454,9 @@ public class RemoteWindow : TemplatedControl
                 IsVisible = !restore, IsEnabled = window.CanMaximize,
             },
             new MenuItem { Header = labels.Minimize, Command = window.MinimizeCommand, IsEnabled = window.CanMinimize },
+            new Separator { IsVisible = showSnap },
+            SnapItem(labels.SnapLeft, false),
+            SnapItem(labels.SnapRight, true),
             new Separator(),
             new MenuItem { Header = labels.Close, Command = window.CloseCommand },
         ];

@@ -272,17 +272,17 @@ internal static class FusedWindowHeaderChecks
                 // screenshot stays the normal-state one.
                 windows.ToggleMaximize(managed); Pump();
                 var labels = WindowCaptionLabels.Current;
-                var originalLabels = (labels.Minimize, labels.Maximize, labels.Restore, labels.Close);
+                var originalLabels = (labels.Minimize, labels.Maximize, labels.Restore, labels.Close, labels.SnapLeft, labels.SnapRight);
                 try
                 {
-                    labels.Apply("最小化", "最大化", "还原", "关闭");
+                    labels.Apply("最小化", "最大化", "还原", "关闭", "靠左排列", "靠右排列");
                     Pump();
                     Check(Equals(ToolTip.GetTip(maximize), "还原") && Equals(ToolTip.GetTip(close), "关闭") &&
                         Equals(ToolTip.GetTip(minimize), "最小化"), $"{expectation.Recipe}: open captions follow the language change.");
                 }
                 finally
                 {
-                    labels.Apply(originalLabels.Minimize, originalLabels.Maximize, originalLabels.Restore, originalLabels.Close);
+                    labels.Apply(originalLabels.Minimize, originalLabels.Maximize, originalLabels.Restore, originalLabels.Close, originalLabels.SnapLeft, originalLabels.SnapRight);
                     Pump();
                 }
                 Check(Equals(ToolTip.GetTip(maximize), labels.Restore) &&
@@ -329,6 +329,28 @@ internal static class FusedWindowHeaderChecks
                 windows.Minimize(managed); Pump();
                 windows.Restore(managed); Pump();
                 Check(managed.Info.Bounds == dropped, $"{style}: minimizing lost the drop position.");
+
+                void Choose(string action)
+                {
+                    var at = center.TranslatePoint(new Point(12, 12), host)!.Value;
+                    host.MouseDown(at, MouseButton.Right);
+                    host.MouseUp(at, MouseButton.Right); Pump();
+                    var menu = bar.ContextMenu!;
+                    var item = menu.Items.OfType<MenuItem>().Single(i => Equals(i.Header, action));
+                    Check(menu.IsOpen && item.IsEffectivelyVisible && item.IsEnabled && item.Focus(),
+                        $"{style}: unavailable window action {action}.");
+                    host.KeyPress(Key.Enter, default, PhysicalKey.Enter, null);
+                    host.KeyRelease(Key.Enter, default, PhysicalKey.Enter, null); Pump();
+                    Check(!menu.IsOpen, $"{style}: menu remained open after {action}.");
+                }
+                windows.ToggleMaximize(managed); Pump();
+                Choose(WindowCaptionLabels.Current.SnapRight);
+                Check(managed.Info.Bounds == new WindowRect(550, 0, 550, 800) && !managed.IsMaximized,
+                    $"{style}: snap from maximized failed.");
+                Choose(WindowCaptionLabels.Current.SnapLeft);
+                Check(managed.Info.Bounds == new WindowRect(0, 0, 550, 800), $"{style}: snap left failed.");
+                Choose(WindowCaptionLabels.Current.Restore);
+                Check(managed.Info.Bounds == dropped, $"{style}: snap lost the original bounds.");
             }
             settings.SystemStyleId = SystemStyleIds.WindowsLike; Pump();
 
@@ -406,7 +428,7 @@ internal static class FusedWindowHeaderChecks
                 "A tab strip on its own no longer fuses the host title bar.");
 
             Console.WriteLine("PASS: fused title bar role slots under all three window-chrome recipes " +
-                              "(placement, cluster order, traffic-light geometry and palette, bar geometry, drag to restore, minimize after drop, " +
+                              "(placement, cluster order, traffic-light geometry and palette, bar geometry, drag to restore, minimize after drop, snap and restore, " +
                               "inline tab strip placement).");
         }
         finally

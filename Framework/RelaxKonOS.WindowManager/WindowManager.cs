@@ -107,9 +107,23 @@ public sealed class WindowManager : IWindowManager
     public void SetHostBounds(Rect bounds)
     {
         _hostBounds = bounds;
-        // Keep maximized windows filling the new area.
+        // The saved normal bounds also apply after a minimized or maximized window returns.
         foreach (var w in _windows)
         {
+            if (w.Snap is { } snap && bounds.Width > 0 && bounds.Height > 0)
+            {
+                if (FitsHalf(w)) w.Info.RestoreBounds = HalfBounds(snap.Right);
+                else
+                {
+                    w.Snap = null;
+                    w.Info.RestoreBounds = ClampDrag(snap.Original);
+                }
+                if (w.Info.State == WindowState.Normal)
+                {
+                    w.Info.Bounds = w.Info.RestoreBounds;
+                    w.View.ApplyBounds(w.Info.Bounds);
+                }
+            }
             if (w.Info.State == WindowState.Maximized)
             {
                 w.Info.Bounds = bounds;
@@ -174,6 +188,8 @@ public sealed class WindowManager : IWindowManager
         if (options.IsModalDialog)
             KeyboardNavigation.SetTabNavigation(view, KeyboardNavigationMode.Cycle);
         var managed = new ManagedWindow(info, view, options.IsModalDialog) { DialogRootId = dialogRootId };
+        managed.CanSnap = () => CanSnap(managed);
+        managed.Arrange = right => ArrangeWindow(managed, right);
         view.DataContext = managed;
 
         managed.KeyDownFallback += (_, e) => HandleWindowKeyDown(managed, e);
@@ -811,6 +827,41 @@ public sealed class WindowManager : IWindowManager
         window.View.ApplyState(state);
     }
 
+    private bool FitsHalf(ManagedWindow window) =>
+        _hostBounds.Width / 2 >= window.Info.MinSize.Width && _hostBounds.Height >= window.Info.MinSize.Height;
+
+    private Rect HalfBounds(bool right) => new(
+        _hostBounds.X + (right ? _hostBounds.Width / 2 : 0), _hostBounds.Y,
+        _hostBounds.Width / 2, _hostBounds.Height);
+
+    private bool CanSnap(ManagedWindow window) =>
+        window.CanResize && window.CanMaximize && !window.IsModalDialog && !window.HasActiveDialog &&
+        window.Info.State is (WindowState.Normal or WindowState.Maximized) && FitsHalf(window);
+
+    private void ArrangeWindow(ManagedWindow window, bool? right)
+    {
+        if (!_windows.Contains(window) || window.HasActiveDialog) return;
+        Rect target;
+        if (right is { } side)
+        {
+            if (!CanSnap(window)) return;
+            var normal = window.IsMaximized ? window.Info.RestoreBounds : window.Info.Bounds;
+            window.Snap = (side, window.Snap?.Original ?? normal);
+            target = HalfBounds(side);
+            if (window.IsMaximized) SetState(window, WindowState.Normal);
+        }
+        else
+        {
+            if (window.Snap is not { } snap || window.Info.State != WindowState.Normal) return;
+            target = ClampDrag(snap.Original);
+            window.Snap = null;
+        }
+        window.Info.Bounds = window.Info.RestoreBounds = target;
+        window.View.ApplyBounds(target);
+        UpdateDialogs(window);
+        Focus(window);
+    }
+
     private void OnDrag(ManagedWindow window, DragBoundsEventArgs e)
     {
         if (window.Info.State != WindowState.Normal)
@@ -818,6 +869,7 @@ public sealed class WindowManager : IWindowManager
 
         var moved = e.StartBounds.WithPosition(e.StartBounds.Position + e.Delta);
         moved = ClampDrag(moved);
+        if (moved != window.Info.Bounds) window.Snap = null;
         window.Info.Bounds = moved;
         window.Info.RestoreBounds = moved;
         window.View.ApplyBounds(moved);
@@ -830,6 +882,7 @@ public sealed class WindowManager : IWindowManager
             return;
 
         var resized = ComputeResize(e.StartBounds, e.Edge, e.Delta, window.Info.MinSize, _hostBounds);
+        if (resized != window.Info.Bounds) window.Snap = null;
         window.Info.Bounds = resized;
         window.Info.RestoreBounds = resized;
         window.View.ApplyBounds(resized);

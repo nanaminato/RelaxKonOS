@@ -2794,9 +2794,10 @@ internal static class Windows11DesktopChecks
         host.UpdateLayout(); Dispatcher.UIThread.RunJobs();
         Check(windowMenu.IsOpen, "right-clicking a title bar opens the window menu.");
         var windowActions = windowMenu.ItemsSource!.OfType<MenuItem>().ToArray();
-        Check(windowActions.Length == 4 && ReferenceEquals(windowActions[^1].Command, menuProbe.CloseCommand) &&
-              windowActions[0].Header as string == RelaxKonOS.WindowManager.WindowCaptionLabels.Current.Restore,
-            "the window menu lists restore, maximize, minimize and close in the host's language.");
+        Check(windowActions.Length == 6 && ReferenceEquals(windowActions[^1].Command, menuProbe.CloseCommand) &&
+              Equals(windowActions[3].Header, captions.SnapLeft) && Equals(windowActions[4].Header, captions.SnapRight) &&
+              Equals(windowActions[0].Header, captions.Restore),
+            "the window menu includes both snap commands in the host's language.");
         windowMenu.Close();
         // Alt+Space is the pointer-free route to the same menu. A keyboard open has no pointer to
         // anchor to, so the host places it under the caption instead.
@@ -2809,6 +2810,39 @@ internal static class Windows11DesktopChecks
         Check(windowMenu.IsOpen && windowMenu.Placement == PlacementMode.BottomEdgeAlignedLeft,
             "Alt+Space opens the window menu under the title bar.");
         windowMenu.Close();
+        var originalBounds = menuProbe.Info.Bounds;
+        void ChoosePlacement(string label)
+        {
+            manager.Focus(menuProbe);
+            Move(Key.Space, PhysicalKey.Space, RawInputModifiers.Alt);
+            var item = windowMenu.Items.OfType<MenuItem>().Single(i => Equals(i.Header, label));
+            Check(windowMenu.IsOpen && item.IsEffectivelyVisible && item.IsEnabled && item.Focus(),
+                $"Window menu offers {label}.");
+            Move(Key.Enter, PhysicalKey.Enter);
+            Check(!windowMenu.IsOpen, $"{label} closes the menu.");
+        }
+        ChoosePlacement(captions.SnapLeft);
+        Check(menuProbe.Info.Bounds == new RelaxKonOS.Core.Primitives.Rect(0, 0, 500, 650),
+            "Snap left uses half the workspace.");
+        ChoosePlacement(captions.SnapRight);
+        manager.Minimize(menuProbe);
+        manager.SetHostBounds(new RelaxKonOS.Core.Primitives.Rect(20, 30, 900, 600));
+        manager.Restore(menuProbe);
+        Check(menuProbe.Info.Bounds == new RelaxKonOS.Core.Primitives.Rect(470, 30, 450, 600),
+            "Snap right follows workspace changes while minimized.");
+        manager.SetHostBounds(new RelaxKonOS.Core.Primitives.Rect(0, 0, 1000, 650));
+        ChoosePlacement(captions.Restore);
+        Check(menuProbe.Info.Bounds == originalBounds, "Restore returns to the original unsnapped position.");
+        ChoosePlacement(captions.SnapRight);
+        manager.SetHostBounds(new RelaxKonOS.Core.Primitives.Rect(0, 0, 460, 600));
+        Check(menuProbe.Info.Bounds.Width == originalBounds.Width && menuProbe.Info.Bounds.X <= 340,
+            "A workspace too small for two panes releases the snap and keeps the title reachable.");
+        Move(Key.Space, PhysicalKey.Space, RawInputModifiers.Alt);
+        Check(windowMenu.IsOpen && windowMenu.Items.OfType<MenuItem>().Count(i =>
+            (Equals(i.Header, captions.SnapLeft) || Equals(i.Header, captions.SnapRight)) && !i.IsEnabled) == 2,
+            "A narrow workspace disables both halves.");
+        Move(Key.Escape, PhysicalKey.Escape);
+        manager.SetHostBounds(new RelaxKonOS.Core.Primitives.Rect(0, 0, 1000, 650));
         // An application's own menu inside the window keeps working: the boundary only stops
         // requests nobody claimed.
         var appContent = new Border { Background = Avalonia.Media.Brushes.DimGray, Margin = new Thickness(24) };

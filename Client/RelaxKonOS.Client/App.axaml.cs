@@ -59,7 +59,9 @@ public partial class App : Application
             localization.Get("common.minimize", "Minimize"),
             localization.Get("common.maximize", "Maximize"),
             localization.Get("common.restore", "Restore"),
-            localization.Get("common.close", "Close"));
+            localization.Get("common.close", "Close"),
+            localization.Get("common.snapLeft", "Snap left"),
+            localization.Get("common.snapRight", "Snap right"));
         ApplyCaptionLabels();
         localization.LanguageChanged += (_, _) => ApplyCaptionLabels();
 

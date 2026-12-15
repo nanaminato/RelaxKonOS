@@ -20,18 +20,22 @@ public sealed partial class WindowCaptionLabels : ObservableObject
     [ObservableProperty] private string _minimize = "Minimize";
     [ObservableProperty] private string _maximize = "Maximize";
     [ObservableProperty] private string _restore = "Restore";
+    [ObservableProperty] private string _snapLeft = "Snap left";
+    [ObservableProperty] private string _snapRight = "Snap right";
     [ObservableProperty] private string _close = "Close";
 
     /// <summary>
-    /// Replaces all four names at once - what a host does when it starts and again whenever the
-    /// display language changes. The four are one call because a partly translated caption would
+    /// Replaces all names at once - what a host does when it starts and again whenever the
+    /// display language changes. They use one call because a partly translated caption would
     /// announce one action in the old language and the next in the new one.
     /// </summary>
-    public void Apply(string minimize, string maximize, string restore, string close)
+    public void Apply(string minimize, string maximize, string restore, string close, string snapLeft, string snapRight)
     {
         Minimize = minimize;
         Maximize = maximize;
         Restore = restore;
         Close = close;
+        SnapLeft = snapLeft;
+        SnapRight = snapRight;
     }
 }
