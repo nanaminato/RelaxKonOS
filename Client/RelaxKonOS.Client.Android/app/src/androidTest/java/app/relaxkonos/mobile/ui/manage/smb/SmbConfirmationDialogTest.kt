@@ -170,14 +170,14 @@ class SmbConfirmationDialogTest {
     @Test fun longShareSummaryCancelKeepsFrozenDraftAndDoesNotSubmit() {
         val request = SmbShareRequest("review-share", "/tmp/review-share", null, false, true, true,
             (1..40).map { SmbPermission("review-user-$it", SmbAccess.Read) })
-        pending.value = SmbConfirmation(facts, SmbChange(SmbChangeKind.CreateShare, share = request))
+        pending.value = SmbConfirmation(facts, SmbChange(SmbChangeKind.CreateShare), request)
         show()
         rule.onNodeWithText("review-share").assertExists()
         rule.onNodeWithText(text(R.string.smb_path_warning)).assertExists()
         rule.onNodeWithText("review-user-40 · " + text(R.string.smb_access_read)).performScrollTo().assertIsDisplayed()
         action(R.string.common_cancel).performClick()
         rule.onNodeWithText("Parent page").assertIsDisplayed()
-        rule.runOnIdle { assertEquals(request, pending.value.change.share); assertEquals(0, sends); assertEquals(1, closes) }
+        rule.runOnIdle { assertEquals(request, pending.value.creation); assertEquals(0, sends); assertEquals(1, closes) }
     }
     @Test fun identicalReplacementRequiresFreshPasswordInput() {
         show(); fill()

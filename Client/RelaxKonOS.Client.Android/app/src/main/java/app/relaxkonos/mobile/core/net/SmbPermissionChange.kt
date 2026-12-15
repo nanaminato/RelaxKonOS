@@ -4,7 +4,6 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 sealed interface SmbReviewedChange {
-    val target: SmbShare
     fun applicable(): Boolean
 }
 
@@ -56,7 +55,7 @@ data class SmbPermissionIntent(val target: SmbShare, val permissionRevision: Str
 
 data class SmbPermissionReview(val intent: SmbPermissionIntent, val id: String, val expiresAt: Long,
     val blocked: Boolean) : SmbReviewedChange {
-    override val target get() = intent.target
+    val target get() = intent.target
     override fun applicable() = !blocked && expiresAt > System.currentTimeMillis()
     fun body(operationId: String) = JsonBody().string("operationId", InstallationRoutes.canonicalId(operationId))
         .string("reviewId", id).objectField("intent", intent.body())

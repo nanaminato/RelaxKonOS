@@ -66,12 +66,12 @@ import app.relaxkonos.mobile.ui.theme.Spacing
         TextButton(onClick = { advanced = !advanced }) { Text(stringResource(if (advanced) R.string.smb_advanced_hide else R.string.smb_advanced)) }
         if (advanced) {
             OutlinedTextField(draft.description, { change(draft.copy(description = it)) }, modifier = Modifier.fillMaxWidth(), enabled = locationEnabled, label = { Text(stringResource(R.string.smb_description)) })
-            SmbCheck(draft.enabled, enabled, R.string.smb_enabled) { change(draft.copy(enabled = it)) }
+            Text(stringResource(R.string.smb_enabled))
         }
         if (!draft.enabled && !advanced) Text(stringResource(R.string.smb_disabled))
         }
         if (draft.id == null) Text(stringResource(R.string.smb_path_note), style = MaterialTheme.typography.bodySmall)
-        val valid = SmbValidation.share(draft.request(), facts.capabilities.windowsShareSecuritySupported)
+        val valid = if (draft.id == null) draft.request().validCreation else SmbValidation.share(draft.request(), true)
         if (!valid) Text(stringResource(R.string.smb_invalid), color = MaterialTheme.colorScheme.error)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
             key(actionKey) {

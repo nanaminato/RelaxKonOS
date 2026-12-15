@@ -44,6 +44,46 @@ class SmbRepositoryTest {
         gateway.onSmbConnection = { ApiResult.Success(facts.connection) }
         return session.state.value as SessionState.Active
     }
+    @Test fun `creation reuses original references after elevation and recovers without resubmission`() = runTest {
+        val owner = signIn()
+        val provider = ElevationAnswerProvider { _, _ -> ElevationAnswer("root", "secret".toCharArray()) }
+        val draft = SmbShareRequest("team", "D:/private", null, true, true, false, owned.permissions)
+        val context = SmbCreationContext("sc_" + "a".repeat(118), "B".repeat(64), "sd_" + "x".repeat(90), Long.MAX_VALUE)
+        val review = SmbCreationReview(SmbCreationIntent(context, draft), "sr_" + "c".repeat(43), false)
+        var contexts = 0
+        var sends = 0
+        gateway.onCreationContext = { name, path ->
+            contexts++
+            assertEquals(draft.name, name)
+            assertEquals(draft.path, path)
+            ApiResult.Success(context)
+        }
+        gateway.onElevation = { _, _, _, _, _, _ -> ApiResult.Success(ElevationGrant(true, null)) }
+        gateway.onPreviewCreation = { assertEquals(review.intent, it); ApiResult.Success(review) }
+        assertEquals(review, (repository.previewCreation(owner, windows, draft) as ApiResult.Success).value)
+        gateway.onPreviewCreation = { ApiResult.Success(review.copy(id = "changed")) }
+        assertTrue(repository.applyPatch(owner, windows, review, provider) { true } is ApiResult.Problem)
+        assertTrue(journal.pending(owner).isEmpty())
+        gateway.onPreviewCreation = { assertEquals(review.intent, it); ApiResult.Success(review) }
+        gateway.onApplyCreation = { id, submitted ->
+            sends++
+            assertEquals(review, submitted)
+            assertEquals(journal.pending(owner).single().markerId, id)
+            ApiResult.Transport(null)
+        }
+        assertTrue(repository.applyPatch(owner, windows, review, provider) { true } is ApiResult.Transport)
+        val pending = journal.pending(owner).single()
+        assertEquals(SmbChangeKind.CreateShare, pending.kind)
+        assertFalse(storage.bytes!!.decodeToString().contains("private"))
+        assertTrue(runCatching { repository.applyPatch(owner, windows, review, provider) { true } }.isFailure)
+        gateway.onPatchOperation = { id -> ApiResult.Success(SmbPatchReceipt(id, "configurationOnly", true,
+            "recorded", "recorded", "configurationOnly", "none")) }
+        assertTrue(repository.queryPatch(owner, pending) is ApiResult.Success)
+        assertTrue(journal.pending(owner).isEmpty())
+        assertEquals(1, contexts)
+        assertEquals(1, sends)
+    }
+
     @Test fun `permission confirmation binds both revisions and lost writes use the original marker`() = runTest {
         val owner = signIn()
         val review = SmbPermissionReview(edit, "sp_" + "x".repeat(43), Long.MAX_VALUE, false)

@@ -107,10 +107,16 @@ class SmbWireTest {
         assertTrue(runCatching { SmbWire.shares(observation("", "partial")) }.isFailure)
         assertTrue(SmbWire.shares(observation("")).items.isEmpty())
     }
-    @Test fun `replacement includes every share field and current access spelling`() {
-        val body = JSONObject(SmbShareRequest("共有", "/srv/data", null, true, false, true, listOf(SmbPermission("alice", SmbAccess.ReadWrite))).body().toByteArray().decodeToString())
-        assertTrue(body.isNull("description")); assertTrue(body.getBoolean("guestAllowed"))
-        assertTrue(body.getBoolean("readOnly")); assertFalse(body.getBoolean("enabled"))
-        assertEquals("readWrite", body.getJSONArray("permissions").getJSONObject(0).getString("access"))
+    @Test fun `creation submits only reviewed directory references and explicit policy`() {
+        val context = SmbCreationContext("sc_" + "p".repeat(118), "B".repeat(64), "sd_" + "x".repeat(80), Long.MAX_VALUE)
+        val draft = SmbShareRequest("team", "D:/private", null, false, true, false, listOf(SmbPermission("S-1-5-32-544", SmbAccess.ReadWrite)))
+        val body = JSONObject(SmbCreationIntent(context, draft).body().toByteArray().decodeToString())
+        assertFalse(body.toString().contains("private"))
+        assertEquals(context.parent, body.getString("parentRef"))
+        val policy = body.getJSONObject("creation")
+        assertEquals(context.directory, policy.getString("directoryRef"))
+        assertEquals("readWrite", policy.getJSONArray("permissions").getJSONObject(0).getString("access"))
+        assertFalse(draft.copy(readOnly = true).validCreation)
+        assertFalse(draft.copy(permissions = emptyList()).validCreation)
     }
 }

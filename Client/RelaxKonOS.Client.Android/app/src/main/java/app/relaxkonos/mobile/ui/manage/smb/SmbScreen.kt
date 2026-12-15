@@ -119,7 +119,7 @@ internal fun SmbContent(model: SmbViewModel, owner: SessionState.Active?, onBack
         }
         if (visible && section == "records") state.pending.forEach { pending ->
             SmbPanel {
-            val conditional = pending.kind.isPatch
+            val conditional = pending.kind.isReviewed
             if (conditional) Text(stringResource(R.string.smb_receipt_id, pending.markerId))
             Text(stringResource(if (conditional) R.string.smb_patch_pending else R.string.smb_pending), color = MaterialTheme.colorScheme.error)
             Text(smbActionLabel(pending.kind)); pending.target?.let { Text(it) }
@@ -214,7 +214,7 @@ WorkspaceSection(section == "overview") {
             if (section == "shares" && facts.shares != null && (draft == null || facts.capabilities.nativeSharesSupported)) {
                 val canManageShares = ready && facts.capabilities.nativeSharesSupported && facts.completeShares
                 if (!facts.completeShares) Text(stringResource(if (facts.shareOutcome == "partial") R.string.smb_partial else R.string.smb_not_observed))
-                OutlinedButton(enabled = canManageShares && facts.capabilities.shareCreationSupported && draft == null, onClick = {
+                OutlinedButton(enabled = canManageShares && facts.canCreateShare && draft == null, onClick = {
                     if (currentInteraction() && !model.state.busy && draft == null && model.state.facts == facts) {
                         selected = null; draftEditor = Any(); draftFacts = facts; draft = SmbDraft()
                     }
@@ -246,17 +246,19 @@ WorkspaceSection(section == "overview") {
                         if (editing != null || chosen != null) Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
                             if (editing != null) {
                                 val currentEditor = { currentInteraction() && leave == null && model.changeReview == null && draftEditor === editor && draft != null }
-                                val editable = canManageShares && (if (editing.id == null) facts.capabilities.shareCreationSupported
-                                    else draftFacts === facts && chosen != null && chosen.id == editing.id && facts.canEditPermissions(chosen))
-                                SmbShareEditor(editing, facts, editable, { if (currentEditor() && !model.state.busy) draft = it }, {
-                                    if (editing.id == null && currentEditor() && draft === editing)
-                                        model.requestChange(interactionVersion, requireNotNull(owner), facts,
-                                            SmbChange(SmbChangeKind.CreateShare, share = editing.request()))
-                                }, { if (currentEditor()) navigate { draft = null } }, interactionVersion to editor)
-                                if (editing.id != null && chosen != null && draftFacts === facts && chosen.id == editing.id &&
-                                    facts.canEditPermissions(chosen)) key(editor, interactionVersion) {
-                                    PermissionReviewPanel(model, requireNotNull(owner), facts, chosen, editing, editable) {
-                                        currentEditor() && draft === editing && selected == chosen.id && model.state.facts === facts
+                                val changeDraft: (SmbDraft) -> Unit = { if (currentEditor() && !model.state.busy) draft = it }
+                                val dismissDraft = { if (currentEditor()) navigate { draft = null } }
+                                if (editing.id == null) key(editor, interactionVersion) {
+                                    SmbCreationEditor(model, requireNotNull(owner), facts, editing, ready && facts.canCreateShare,
+                                        changeDraft, dismissDraft) { currentEditor() && draft === editing }
+                                } else {
+                                    val editable = draftFacts === facts && chosen != null &&
+                                        chosen.id == editing.id && facts.canEditPermissions(chosen)
+                                    SmbShareEditor(editing, facts, canManageShares && editable, changeDraft, {}, dismissDraft, interactionVersion to editor)
+                                    if (editable && chosen != null) key(editor, interactionVersion) {
+                                        PermissionReviewPanel(model, requireNotNull(owner), facts, chosen, editing, canManageShares) {
+                                            currentEditor() && draft === editing && selected == chosen.id && model.state.facts === facts
+                                        }
                                     }
                                 }
                             }

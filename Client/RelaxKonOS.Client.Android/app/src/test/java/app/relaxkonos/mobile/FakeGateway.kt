@@ -152,6 +152,15 @@ class FakeGateway : RelaxKonGateway {
     var onPreviewPatch: ((SmbPatch) -> ApiResult<SmbPatchReview>)? = null
     var onApplyPatch: ((String, SmbPatchReview) -> ApiResult<SmbPatchReceipt>)? = null
     var onPatchOperation: ((String) -> ApiResult<SmbPatchReceipt>)? = null
+    var onCreationContext: ((String, String) -> ApiResult<SmbCreationContext>)? = null
+    var onPreviewCreation: ((SmbCreationIntent) -> ApiResult<SmbCreationReview>)? = null
+    var onApplyCreation: ((String, SmbCreationReview) -> ApiResult<SmbPatchReceipt>)? = null
+    override suspend fun smbCreationContext(serverUrl: String, accessToken: String, name: String, path: String): ApiResult<SmbCreationContext> =
+        onCreationContext?.invoke(name, path) ?: error("Unexpected creation context")
+    override suspend fun smbPreviewCreation(serverUrl: String, accessToken: String, intent: SmbCreationIntent): ApiResult<SmbCreationReview> =
+        onPreviewCreation?.invoke(intent) ?: error("Unexpected creation preview")
+    override suspend fun smbApplyCreation(serverUrl: String, accessToken: String, operationId: String, review: SmbCreationReview): ApiResult<SmbPatchReceipt> =
+        onApplyCreation?.invoke(operationId, review) ?: error("Unexpected creation")
     var onPreviewPermissions: ((SmbPermissionIntent) -> ApiResult<SmbPermissionReview>)? = null
     var onApplyPermissions: ((String, SmbPermissionReview) -> ApiResult<SmbPatchReceipt>)? = null
     override suspend fun smbPreviewPermissions(serverUrl: String, accessToken: String, intent: SmbPermissionIntent): ApiResult<SmbPermissionReview> =

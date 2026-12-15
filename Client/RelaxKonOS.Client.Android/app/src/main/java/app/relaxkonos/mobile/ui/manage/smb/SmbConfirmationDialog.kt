@@ -15,7 +15,7 @@ import app.relaxkonos.mobile.R
 import app.relaxkonos.mobile.core.net.*
 import app.relaxkonos.mobile.ui.theme.Spacing
 
-internal class SmbConfirmation(val expected: SmbFacts, val change: SmbChange)
+internal class SmbConfirmation(val expected: SmbFacts, val change: SmbChange, val creation: SmbShareRequest? = null)
 
 @Composable
 internal fun SmbConfirmationDialog(pending: SmbConfirmation, busy: Boolean, ready: Boolean,
@@ -30,8 +30,8 @@ internal fun SmbConfirmationDialog(pending: SmbConfirmation, busy: Boolean, read
             Column(Modifier.heightIn(max = 450.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
                 Text(smbActionLabel(pending.change.kind)); pending.change.target?.let { Text(it) }
                 Text(stringResource(R.string.smb_host_warning))
-                pending.change.share?.let { request ->
-                    Text(request.name); Text(request.path)
+                pending.creation?.let { request ->
+                    Text(request.name); Text(request.path); request.description?.let { Text(it) }
                     Text(stringResource(if (request.readOnly) R.string.smb_read_only else R.string.smb_read_write))
                     Text(stringResource(if (request.enabled) R.string.smb_enabled else R.string.smb_disabled))
                     if (request.enabled && SmbValidation.outsideSuggestedRoot(request.path, pending.expected.capabilities.windowsShareSecuritySupported)) Text(stringResource(R.string.smb_path_warning), color = MaterialTheme.colorScheme.error)

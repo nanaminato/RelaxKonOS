@@ -8,6 +8,51 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class SmbHttpTest {
+    @Test fun `creation uses one directory lookup and never posts a raw share`() = runTest {
+        val parent = "sc_" + "p".repeat(118)
+        val directory = "sd_" + "s".repeat(90)
+        val revision = "B".repeat(64)
+        val key = "sr_" + "x".repeat(43)
+        val id = "11111111-1111-1111-1111-111111111111"
+        val expires = "2099-01-01T00:00:00+00:00"
+        val draft = SmbShareRequest("team", "D:/private", null, true, true, false,
+            listOf(SmbPermission("S-1-5-32-544", SmbAccess.Read)))
+        val context = """{"parentRef":"$parent","directoryRef":"$directory","expectedRevision":"$revision","expiresAtUtc":"$expires"}"""
+        val differences = listOf("name" to draft.name, "directory" to draft.path, "description" to "",
+            "readOnly" to "true", "enabled" to "true", "guestAllowed" to "false", "grant" to "S-1-5-32-544:read")
+            .joinToString { (field, value) -> JSONObject().put("field", field).put("after", value).toString() }
+        val preview = """{"reviewId":"$key","expiresAtUtc":"$expires","differences":[$differences],"reloadRequired":false,"accessMayChange":true,"directoryPreserved":true,"blockers":[],"apply":{"action":"apply","availability":"requiresConfirmation","reasonCode":"host_elevation"}}"""
+        val receipt = """{"operationId":"$id","stage":"configurationOnly","nativeCommitted":true,"ledgerState":"recorded","auditState":"recorded","verificationState":"configurationOnly","reobserve":true,"recoveryObservation":"none"}"""
+        val requests = mutableListOf<Pair<String, String>>()
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        server.createContext("/") { exchange ->
+            requests += exchange.requestMethod + " " + exchange.requestURI.path to exchange.requestBody.readBytes().decodeToString()
+            val bytes = listOf(context, preview, receipt)[requests.lastIndex].toByteArray()
+            exchange.sendResponseHeaders(200, bytes.size.toLong())
+            exchange.responseBody.use { it.write(bytes) }
+            exchange.close()
+        }
+        server.start()
+        try {
+            val api = RelaxKonApi("test", "test")
+            val url = "http://127.0.0.1:${server.address.port}"
+            val scope = (api.smbCreationContext(url, "token", draft.name, draft.path) as ApiResult.Success).value
+            val intent = SmbCreationIntent(scope, draft)
+            val review = (api.smbPreviewCreation(url, "token", intent) as ApiResult.Success).value
+            assertTrue(review.applicable())
+            assertTrue(runCatching { SmbCreationReview.read(preview.replace("544:read", "544:readWrite"), intent) }.isFailure)
+            assertTrue(api.smbApplyCreation(url, "token", id, review) is ApiResult.Success)
+            assertEquals(listOf("creation-context", "preview", "apply").map { "POST " + SmbRoutes.ROOT + "/shares/" + it },
+                requests.map { it.first })
+            assertEquals(draft.path, JSONObject(requests.first().second).getString("path"))
+            assertTrue(requests.drop(1).none { it.second.contains("private") })
+            val submitted = JSONObject(requests.last().second)
+            assertEquals(key, submitted.getString("reviewId"))
+            assertEquals(id, submitted.getString("operationId"))
+            assertEquals(directory, submitted.getJSONObject("intent").getJSONObject("creation").getString("directoryRef"))
+        } finally { server.stop(0) }
+    }
+
     @Test fun `permission routes carry only SID deltas and validated dual revisions`() = runTest {
         val ref = "sh_" + "a".repeat(118)
         val sid = "S-1-5-32-544"
@@ -119,18 +164,16 @@ class SmbHttpTest {
         server.start()
         try {
             val api = RelaxKonApi("test", "test"); val url = "http://127.0.0.1:${server.address.port}"
-            val share = SmbShareRequest("共有", "/srv/share", null, true, false, false, listOf(SmbPermission("alice", SmbAccess.Read)))
             val changes = listOf(SmbChange(SmbChangeKind.Start), SmbChange(SmbChangeKind.Stop), SmbChange(SmbChangeKind.Restart),
-                SmbChange(SmbChangeKind.CreateShare, share = share),
                 SmbChange(SmbChangeKind.EnableUser, "alice"),
                 SmbChange(SmbChangeKind.DisableUser, "alice"), SmbChange(SmbChangeKind.Password, "alice"))
             changes.forEach { assertTrue(api.smbChange(url, "token", it, "private-secret".toCharArray()) is ApiResult.Success) }
-            assertEquals(listOf("POST", "POST", "POST", "POST", "POST", "POST", "PUT"), requests.map { it[0] })
-            assertEquals(listOf("start", "stop", "restart", "shares", "users/alice/enable", "users/alice/disable", "users/alice/password"), requests.map { it[1].removePrefix(SmbRoutes.ROOT + "/") })
+            assertEquals(listOf("POST", "POST", "POST", "POST", "POST", "PUT"), requests.map { it[0] })
+            assertEquals(listOf("start", "stop", "restart", "users/alice/enable", "users/alice/disable", "users/alice/password"), requests.map { it[1].removePrefix(SmbRoutes.ROOT + "/") })
             assertTrue(requests.all { it[3] == "Bearer token" && it[4].isEmpty() })
             assertEquals("private-secret", JSONObject(requests.last()[2]).getString("password"))
-            assertTrue(requests.take(6).none { it[2].contains("private-secret") })
-            assertTrue(requests[4][2].isEmpty()); assertFalse(JSONObject(requests[3][2]).getBoolean("enabled"))
+            assertTrue(requests.take(5).none { it[2].contains("private-secret") })
+            assertTrue(requests[4][2].isEmpty())
         } finally { server.stop(0) }
     }
 }

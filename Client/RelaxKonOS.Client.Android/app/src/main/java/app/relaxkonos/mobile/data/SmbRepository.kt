@@ -48,12 +48,24 @@ class SmbRepository(private val gateway: RelaxKonGateway, private val session: A
         return call(owner) { url, token -> gateway.smbPreviewPermissions(url, token, intent) }
     }
 
+    suspend fun previewCreation(owner: SessionState.Active, snapshot: SmbFacts, draft: SmbShareRequest): ApiResult<SmbCreationReview> {
+        verify(owner)
+        require(owner.privilegedOperations && snapshot.canCreateShare && draft.validCreation)
+        val context = call(owner) { url, token -> gateway.smbCreationContext(url, token, draft.name, draft.path) }
+        if (context !is ApiResult.Success) return failure(context)
+        val intent = SmbCreationIntent(context.value, draft)
+        return call(owner) { url, token -> gateway.smbPreviewCreation(url, token, intent) }
+    }
+
     suspend fun applyPatch(owner: SessionState.Active, snapshot: SmbFacts, review: SmbReviewedChange,
         provider: ElevationAnswerProvider, stillConfirmed: () -> Boolean): ApiResult<SmbPatchReceipt> = mutations.withLock {
         verify(owner)
         require(owner.privilegedOperations && snapshot.completeShares && !snapshot.usersUnavailable &&
-            snapshot.shares?.singleOrNull { it.shareRef == review.target.shareRef } == review.target &&
-            (review !is SmbPermissionReview || snapshot.canEditPermissions(review.target)) &&
+            when (review) {
+                is SmbCreationReview -> snapshot.canCreateShare && review.intent.draft.validCreation
+                is SmbPermissionReview -> snapshot.canEditPermissions(review.target)
+                is SmbPatchReview -> snapshot.shares?.singleOrNull { it.shareRef == review.target.shareRef } == review.target
+            } &&
             journal.pending(owner).isEmpty())
         val stale = ApiResult.Problem(409, "file-services.smb.facts_changed", null)
         if (!stillConfirmed() || !review.applicable()) return@withLock stale
@@ -66,6 +78,7 @@ class SmbRepository(private val gateway: RelaxKonGateway, private val session: A
         verify(owner)
         if (!stillConfirmed() || !review.applicable()) return@withLock stale
         val current = when (review) {
+            is SmbCreationReview -> call(owner) { url, token -> gateway.smbPreviewCreation(url, token, review.intent) }
             is SmbPatchReview -> previewPatch(owner, snapshot, review.patch)
             is SmbPermissionReview -> previewPermissions(owner, snapshot, review.intent)
         }
@@ -78,12 +91,14 @@ class SmbRepository(private val gateway: RelaxKonGateway, private val session: A
             if (sent != null) return@call ApiResult.Transport(null)
             if (!stillConfirmed() || !review.applicable()) return@call stale
             val marker = journal.begin(owner, SmbChange(when {
+                review is SmbCreationReview -> SmbChangeKind.CreateShare
                 review is SmbPermissionReview -> SmbChangeKind.Permissions
-                review.target.managed -> SmbChangeKind.PatchOwnedShare
+                review is SmbPatchReview && review.target.managed -> SmbChangeKind.PatchOwnedShare
                 else -> SmbChangeKind.PatchShare
             }))
             sent = marker
             when (review) {
+                is SmbCreationReview -> gateway.smbApplyCreation(url, token, marker.markerId, review)
                 is SmbPatchReview -> gateway.smbApplyPatch(url, token, marker.markerId, review)
                 is SmbPermissionReview -> gateway.smbApplyPermissions(url, token, marker.markerId, review)
             }
@@ -97,7 +112,7 @@ class SmbRepository(private val gateway: RelaxKonGateway, private val session: A
     suspend fun queryPatch(owner: SessionState.Active, pending: PendingSmbMutation): ApiResult<SmbPatchReceipt> =
         mutations.withLock {
             verify(owner)
-            require(owner.privilegedOperations && pending.kind.isPatch && pending in journal.pending(owner))
+            require(owner.privilegedOperations && pending.kind.isReviewed && pending in journal.pending(owner))
             val result = call(owner) { url, token -> gateway.smbPatchOperation(url, token, pending.markerId) }
             currentCoroutineContext().ensureActive()
             checkReceipt(pending, result)
@@ -155,7 +170,7 @@ class SmbRepository(private val gateway: RelaxKonGateway, private val session: A
         }
     } finally { password?.fill('\u0000') }
     suspend fun acceptFacts(owner: SessionState.Active, pending: PendingSmbMutation): ApiResult<SmbFacts> = mutations.withLock {
-        verify(owner); require(!pending.kind.isPatch && pending in journal.pending(owner))
+        verify(owner); require(!pending.kind.isReviewed && pending in journal.pending(owner))
         facts(owner).also {
             currentCoroutineContext().ensureActive()
             verify(owner)
@@ -163,22 +178,16 @@ class SmbRepository(private val gateway: RelaxKonGateway, private val session: A
         }
     }
     private fun SmbFacts.canConfirm(kind: SmbChangeKind) = !usersUnavailable && when (kind) {
-        SmbChangeKind.Permissions, SmbChangeKind.PatchShare, SmbChangeKind.PatchOwnedShare -> false
-        SmbChangeKind.CreateShare -> completeShares
+        SmbChangeKind.CreateShare, SmbChangeKind.Permissions, SmbChangeKind.PatchShare, SmbChangeKind.PatchOwnedShare -> false
         else -> true
     }
 
     private fun validate(facts: SmbFacts, change: SmbChange, password: CharArray?) {
         require(!facts.usersUnavailable)
         when (change.kind) {
-            SmbChangeKind.Permissions, SmbChangeKind.PatchShare, SmbChangeKind.PatchOwnedShare -> error("Use the reviewed patch workflow")
+            SmbChangeKind.CreateShare, SmbChangeKind.Permissions, SmbChangeKind.PatchShare, SmbChangeKind.PatchOwnedShare -> error("Use the reviewed patch workflow")
             SmbChangeKind.Start -> require(facts.capabilities.serviceControlSupported && facts.status.state == SmbRuntimeState.Stopped)
             SmbChangeKind.Stop, SmbChangeKind.Restart -> require(facts.capabilities.serviceControlSupported && facts.status.state == SmbRuntimeState.Running)
-            SmbChangeKind.CreateShare -> {
-                require(facts.capabilities.nativeSharesSupported && facts.completeShares && facts.shares != null)
-                require(facts.capabilities.shareCreationSupported && change.target == null)
-                require(SmbValidation.share(requireNotNull(change.share), facts.capabilities.windowsShareSecuritySupported))
-            }
             SmbChangeKind.EnableUser, SmbChangeKind.DisableUser, SmbChangeKind.Password -> {
                 require(facts.capabilities.sambaCredentialsSupported && facts.users?.any { it.username == change.target && it.eligible } == true)
                 if (change.kind == SmbChangeKind.Password) require(SmbValidation.password(requireNotNull(password)))

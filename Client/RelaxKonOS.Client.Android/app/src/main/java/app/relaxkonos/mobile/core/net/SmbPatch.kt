@@ -23,7 +23,7 @@ data class SmbPatch(val target: SmbShare, val description: String?, val readOnly
 
 data class SmbPatchReview(val patch: SmbPatch, val id: String, val expiresAt: Long, val reload: Boolean?,
     val blockers: List<String>) : SmbReviewedChange {
-    override val target get() = patch.target
+    val target get() = patch.target
     override fun applicable() = blockers.isEmpty() && reload != null && expiresAt > System.currentTimeMillis()
     fun body(operationId: String) = JsonBody().string("operationId", InstallationRoutes.canonicalId(operationId))
         .string("reviewId", id).objectField("intent", patch.body())
