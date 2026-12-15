@@ -255,7 +255,9 @@ internal static class SshFileBrowserLayoutChecks
         void CheckBreadcrumbs()
         {
             var scroll = view.FindControl<ScrollViewer>("BreadcrumbScroll")!;
-            Set("_path", "/home/demo/workspace/projects/annual/reports/2026/September/archives");
+            var longFolder = new string('w', 120) + "-reports";
+            var parent = "/home/demo/workspace/projects/annual/" + longFolder;
+            Set("_path", parent + "/archives");
             scroll.Width = 220;
             Invoke("BuildBreadcrumbs"); Pump(); host.UpdateLayout();
             var parts = scroll.GetVisualDescendants().OfType<Button>().ToArray();
@@ -277,6 +279,14 @@ internal static class SshFileBrowserLayoutChecks
             Check(parts[0].IsFocused, "Left returns to the previous SSH breadcrumb.");
             Move(Key.End, PhysicalKey.End);
             Check(parts[^1].IsFocused && scroll.Offset.X > 0, "End returns to the open SSH directory.");
+            Move(Key.Left, PhysicalKey.ArrowLeft);
+            var folder = parts[^2];
+            Check(folder.IsFocused && folder.Bounds.Width <= scroll.Viewport.Width + 1 &&
+                Avalonia.Automation.AutomationProperties.GetName(folder) == longFolder &&
+                Equals(ToolTip.GetTip(folder), parent) && ToolTip.GetIsOpen(folder),
+                "A long SSH folder fits and reveals its full path on keyboard focus.");
+            Move(Key.End, PhysicalKey.End);
+            Check(!ToolTip.GetIsOpen(folder) && !ToolTip.GetIsOpen(parts[^1]), "A short folder needs no keyboard tip.");
             var end = scroll.Offset.X;
             host.MouseWheel(scroll.TranslatePoint(new Point(80, 12), host)!.Value, new Vector(0, 1));
             Pump();

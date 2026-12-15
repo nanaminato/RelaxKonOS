@@ -513,7 +513,7 @@ internal static class FusedApplicationChecks
             MoveCrumb(Key.End, PhysicalKey.End, crumbs[^1]);
             MoveCrumb(Key.Left, PhysicalKey.ArrowLeft, crumbs[^2]);
             MoveCrumb(Key.Left, PhysicalKey.ArrowLeft, crumbs[^3]);
-            Check(Equals(ToolTip.GetTip(crumbs[^3]), deepParent), "The long breadcrumb retains its full path.");
+            Check(ToolTip.GetIsOpen(crumbs[^3]) && Equals(ToolTip.GetTip(crumbs[^3]), deepParent), "The long breadcrumb retains its full path.");
             host.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
             host.KeyRelease(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null); Pump();
             Check(explorer.AddressbarPath == deepParent, "Enter must navigate to the focused ancestor.");

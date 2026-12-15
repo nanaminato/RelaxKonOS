@@ -347,8 +347,12 @@ internal partial class SshFileBrowserView
             BreadcrumbsHost.Children.Add(new PathIcon { Width = 10, Height = 10,
                 Data = Avalonia.Media.Geometry.Parse("M10 6 L8.59 7.41 L13.17 12 L8.59 16.59 L10 18 L16 12 Z"),
                 VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center, Opacity = 0.5 });
-        var button = new Button { Content = label, Tag = path, Padding = new Thickness(7, 0),
+        var text = new TextBlock { Text = label, TextTrimming = Avalonia.Media.TextTrimming.CharacterEllipsis };
+        var button = new Button { Content = text, Tag = path, Padding = new Thickness(7, 0),
             Height = 26, MinHeight = 0, Background = Avalonia.Media.Brushes.Transparent, BorderThickness = new Thickness(0) };
+        button.Bind(MaxWidthProperty, new Avalonia.Data.Binding("Viewport.Width") { Source = BreadcrumbScroll });
+        Avalonia.Automation.AutomationProperties.SetName(button, label);
+        ToolTip.SetTip(button, path);
         button.Click += Breadcrumb_Click;
         BreadcrumbsHost.Children.Add(button);
     }

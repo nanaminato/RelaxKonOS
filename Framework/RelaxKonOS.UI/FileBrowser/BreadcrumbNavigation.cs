@@ -11,7 +11,36 @@ public static class BreadcrumbNavigation
 {
     public static void Attach(ScrollViewer scroll)
     {
-        scroll.SizeChanged += (_, _) => RevealLocation(scroll);
+        Button? keyboardTip = null;
+        void CloseTip()
+        {
+            if (keyboardTip is null) return;
+            ToolTip.SetIsOpen(keyboardTip, false);
+            keyboardTip = null;
+        }
+        scroll.AddHandler(InputElement.GotFocusEvent, (_, e) =>
+        {
+            if (e.NavigationMethod is not (NavigationMethod.Tab or NavigationMethod.Directional) ||
+                e.Source is not Button button) return;
+            // Wait until BringIntoView has positioned the button at its final width.
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (!button.IsFocused || !button.IsEffectivelyVisible || ToolTip.GetTip(button) is null ||
+                    !button.GetVisualDescendants().OfType<TextBlock>().Any(label =>
+                        label.TextLayout.TextLines.Any(line => line.HasCollapsed))) return;
+                keyboardTip = button;
+                ToolTip.SetIsOpen(button, true);
+            }, DispatcherPriority.Loaded);
+        }, RoutingStrategies.Bubble, handledEventsToo: true);
+        scroll.AddHandler(InputElement.LostFocusEvent, (_, _) => CloseTip(), RoutingStrategies.Bubble, handledEventsToo: true);
+        scroll.AddHandler(InputElement.PointerPressedEvent, (_, _) => CloseTip(), RoutingStrategies.Tunnel);
+        scroll.AddHandler(InputElement.PointerWheelChangedEvent, (_, _) => CloseTip(), RoutingStrategies.Tunnel);
+        scroll.DetachedFromVisualTree += (_, _) => CloseTip();
+        scroll.SizeChanged += (_, _) =>
+        {
+            CloseTip();
+            RevealLocation(scroll);
+        };
         scroll.AddHandler(InputElement.KeyDownEvent, (_, e) => BreadcrumbKeyDown(scroll, e), RoutingStrategies.Tunnel);
         scroll.AddHandler(InputElement.PointerWheelChangedEvent, (_, e) => BreadcrumbWheel(scroll, e), RoutingStrategies.Tunnel);
     }
