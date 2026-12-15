@@ -32,6 +32,7 @@ import app.relaxkonos.mobile.servercenter.SshFileEntry
 import app.relaxkonos.mobile.ui.servercenter.SshFilesUiState
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotFocused
+import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasSetTextAction
@@ -165,6 +166,7 @@ class FilesNavigationTest {
                         DirectoryToolbar(
                             path = "/folder", inlineHistory = inline, enabled = !busy.value,
                             onAddress = { actions.add("address") }, onUp = { actions.add("up") },
+                            onAncestor = { actions.add(it) },
                             onRefresh = { actions.add("refresh") },
                             onBack = if (index.value > 0) ({ index.value-- }) else null,
                             onForward = if (index.value < 1) ({ index.value++ }) else null,
@@ -202,6 +204,36 @@ class FilesNavigationTest {
         }
         listOf(back, forward, up, address, refresh).forEach { it.assertIsNotEnabled() }
         rule.onNodeWithText("entry").assertIsDisplayed()
+    }
+
+    @Test fun longPressUpJumpsToAnAncestorAndTracksTheOpenDirectory() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val path = mutableStateOf("/home/demo/files")
+        val busy = mutableStateOf(false)
+        val visits = mutableListOf<String>()
+        rule.setContent {
+            RelaxKonOSTheme(ColorMode.Light, false) {
+                DirectoryToolbar(path.value, inlineHistory = false, enabled = !busy.value,
+                    onAddress = { error("Unexpected address edit") }, onUp = { visits.add("up") },
+                    onAncestor = { visits.add(it) }, onRefresh = null, onBack = null, onForward = null)
+            }
+        }
+        val up = rule.onNodeWithContentDescription(context.getString(R.string.files_action_up))
+        up.performTouchInput { longClick() }
+        rule.onNodeWithText("/home").performClick()
+        up.performClick()
+        rule.runOnIdle {
+            assertEquals(listOf("/home", "up"), visits)
+            path.value = "C:\\work\\reports"
+        }
+        up.performTouchInput { longClick() }
+        rule.onNodeWithText("C:\\work").assertIsDisplayed()
+        rule.onNodeWithText("C:\\").performClick()
+        up.performTouchInput { longClick() }
+        rule.runOnIdle { busy.value = true }
+        rule.onNodeWithText("C:\\work").assertDoesNotExist()
+        up.assertIsNotEnabled()
+        rule.runOnIdle { assertEquals(listOf("/home", "up", "C:\\"), visits) }
     }
 
     @Test fun parentsUseTheOpenFolderAndPreserveDriveRoots() {

@@ -1,5 +1,9 @@
 package app.relaxkonos.mobile.ui.common
 
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Arrangement
@@ -35,6 +39,7 @@ internal fun DirectoryToolbar(
     enabled: Boolean,
     onAddress: () -> Unit,
     onUp: (() -> Unit)?,
+    onAncestor: (String) -> Unit,
     onRefresh: (() -> Unit)?,
     onBack: (() -> Unit)?,
     onForward: (() -> Unit)?,
@@ -50,7 +55,24 @@ internal fun DirectoryToolbar(
             DirectoryAction(DesktopIcons.back, R.string.files_back, enabled, onBack)
             DirectoryAction(DesktopIcons.back, R.string.files_forward, enabled, onForward, Modifier.scale(-1f, 1f))
         }
-        DirectoryAction(DesktopIcons.parentDirectory, R.string.files_action_up, enabled, onUp)
+        val parents = remember(path) { parentPaths(path) }
+        if (onUp == null || parents.size < 2) {
+            DirectoryAction(DesktopIcons.parentDirectory, R.string.files_action_up, enabled, onUp)
+        } else {
+            ParentMenu(path, parents, enabled, onAncestor) { expand ->
+                Box(
+                    Modifier.size(48.dp).clip(CircleShape).combinedClickable(
+                        enabled = enabled, role = Role.Button,
+                        onLongClickLabel = stringResource(R.string.files_parent_folders),
+                        onLongClick = expand, onClick = onUp,
+                    ),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    DesktopIcon(DesktopIcons.parentDirectory, Modifier.alpha(if (enabled) 1f else 0.38f),
+                        contentDescription = stringResource(R.string.files_action_up))
+                }
+            }
+        }
         DirectoryButton(path, enabled, addressModifier.weight(1f), onAddress)
         if (compactBack && !inlineHistory) DirectoryAction(DesktopIcons.back, R.string.files_back, enabled, onBack)
         DirectoryAction(DesktopIcons.refresh, R.string.common_refresh, enabled, onRefresh)
@@ -127,41 +149,56 @@ internal fun Modifier.dismissDirectoryOnEscape(dismiss: () -> Unit): Modifier =
     }
 
 /** Build targets from the open directory, never from a partially edited address. */
+private fun parentPaths(path: String): List<String> {
+    val rootLength = when {
+        path.startsWith('/') -> 1
+        path.length >= 3 && path[1] == ':' && path[2] in "/\\" -> 3
+        else -> 0
+    }
+    val separator = if (rootLength == 3) path[2] else '/'
+    val current = path.trimEnd(separator)
+    return if (rootLength == 0 || current.length <= rootLength) emptyList()
+    else buildList {
+        for (index in current.lastIndex downTo rootLength) {
+            if (path[index] == separator && path[index - 1] != separator) add(path.take(index))
+        }
+        add(path.take(rootLength))
+    }
+}
+
 @Composable
 internal fun directoryParents(path: String, enabled: Boolean, navigate: (String) -> Unit): (@Composable () -> Unit)? {
-    val parents = remember(path) {
-        val rootLength = when {
-            path.startsWith('/') -> 1
-            path.length >= 3 && path[1] == ':' && path[2] in "/\\" -> 3
-            else -> 0
-        }
-        val separator = if (rootLength == 3) path[2] else '/'
-        val current = path.trimEnd(separator)
-        if (rootLength == 0 || current.length <= rootLength) emptyList()
-        else buildList {
-            for (index in current.lastIndex downTo rootLength) {
-                if (path[index] == separator && path[index - 1] != separator) add(path.take(index))
-            }
-            add(path.take(rootLength))
-        }
-    }
+    val parents = remember(path) { parentPaths(path) }
     if (parents.isEmpty()) return null
     return {
-        val expanded = remember(path, enabled) { mutableStateOf(false) }
-        Box {
-            IconButton(enabled = enabled, onClick = { expanded.value = true }) {
+        ParentMenu(path, parents, enabled, navigate) { expand ->
+            IconButton(enabled = enabled, onClick = expand) {
                 DesktopIcon(DesktopIcons.parentDirectory, contentDescription = stringResource(R.string.files_parent_folders))
             }
-            DropdownMenu(expanded = expanded.value, onDismissRequest = { expanded.value = false }) {
-                parents.forEach { target ->
-                    DropdownMenuItem(
-                        text = { Text(target, maxLines = 1, overflow = TextOverflow.StartEllipsis) },
-                        onClick = {
-                            expanded.value = false
-                            if (enabled) navigate(target)
-                        },
-                    )
-                }
+        }
+    }
+}
+
+@Composable
+private fun ParentMenu(
+    path: String,
+    parents: List<String>,
+    enabled: Boolean,
+    navigate: (String) -> Unit,
+    anchor: @Composable (() -> Unit) -> Unit,
+) {
+    val expanded = remember(path, enabled) { mutableStateOf(false) }
+    Box {
+        anchor { expanded.value = true }
+        DropdownMenu(expanded = expanded.value, onDismissRequest = { expanded.value = false }) {
+            parents.forEach { target ->
+                DropdownMenuItem(
+                    text = { Text(target, maxLines = 1, overflow = TextOverflow.StartEllipsis) },
+                    onClick = {
+                        expanded.value = false
+                        if (enabled) navigate(target)
+                    },
+                )
             }
         }
     }

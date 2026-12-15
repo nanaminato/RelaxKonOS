@@ -219,6 +219,7 @@ fun FilesScreen(
             enabled = canNavigate,
             onAddress = { locationOpen = true },
             onUp = if (viewModel.canGoUp) viewModel::goUp else null,
+            onAncestor = viewModel::open,
             onRefresh = if (viewModel.loading) null else viewModel::refresh,
             onBack = if (viewModel.canGoBack) viewModel::goBack else null,
             onForward = if (viewModel.canGoForward) viewModel::goForward else null,

@@ -307,6 +307,7 @@ private fun SshFilesContent(hostId: String, modifier: Modifier) {
                     enabled = !state.busy,
                     onAddress = { editAddress = !editAddress },
                     onUp = if (state.path != "/") model::up else null,
+                    onAncestor = { model.navigate(it) },
                     onRefresh = { model.reload() },
                     onBack = if (state.historyIndex > 0) model::backDirectory else null,
                     onForward = if (state.historyIndex < state.history.lastIndex) model::forwardDirectory else null,
