@@ -174,6 +174,26 @@ public partial class ExplorerMainView : UserControl, IExplorerBrowserView
                 ? ViewModel?.FormatDriveCapacity(drive) : null);
         _presentation.AttachSelectionMenu(_entryContextMenu, EntriesScrollViewer.ContextMenu,
             () => EntryContextMenu_Opening(_entryContextMenu, new CancelEventArgs()));
+        // Handle Escape after the presentation has had a chance to cancel an active marquee.
+        var escaping = false;
+        EntriesScrollViewer.AddHandler(KeyDownEvent, (_, e) =>
+        {
+            if (e.Handled || e.Key != Key.Escape || e.KeyModifiers != KeyModifiers.None ||
+                ViewModel is not { IsBusy: false, EditingEntry: null } model) return;
+            if (!escaping)
+            {
+                if (model.SelectedEntries.Count > 1) _presentation.ClearSelection();
+                else if (!string.IsNullOrEmpty(model.SearchText)) ClearFilter_Click(this, e);
+                else return;
+                escaping = true;
+            }
+            e.Handled = true;
+        }, RoutingStrategies.Tunnel);
+        EntriesScrollViewer.AddHandler(KeyUpEvent, (_, e) =>
+        {
+            if (e.Key == Key.Escape) escaping = false;
+        }, RoutingStrategies.Tunnel);
+        EntriesScrollViewer.LostFocus += (_, _) => escaping = false;
         _presentation.AttachFilterNavigation(SearchBox);
         _presentation.AttachFilterNavigation(CompactSearchBox, _searchFlyout.Hide);
         _presentation.Items.AddHandler(PointerPressedEvent, EntriesGrid_PointerPressed, RoutingStrategies.Tunnel);

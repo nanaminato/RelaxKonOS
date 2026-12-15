@@ -691,6 +691,19 @@ internal static class FusedApplicationChecks
             Check(wideGrid.IsKeyboardFocusWithin && wideGrid.SelectedItems.Count == 1 &&
                 wideGrid.SelectedItem == explorer.Entries.Last() && explorer.SelectedEntries.Count == 1,
                 "Entering the last result from the inline filter replaces the previous multi-selection.");
+            var readsBeforeEscape = fake.DirectoryReads;
+            explorer.SearchText = "o"; Pump();
+            wideGrid.SelectAll(); Pump();
+            Check(explorer.SelectedEntries.Count > 1, "Escape test needs a multiple selection.");
+            host.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null); Pump();
+            host.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
+            host.KeyRelease(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null); Pump();
+            Check(explorer.SelectedEntries.Count == 0 && wideGrid.IsKeyboardFocusWithin &&
+                explorer.SearchText == "o" && fake.DirectoryReads == readsBeforeEscape,
+                "Holding Escape cancels multiple selection without clearing the filter or leaving the list.");
+            host.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
+            host.KeyRelease(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null); Pump();
+            Check(explorer.SearchText == "" && wideGrid.IsKeyboardFocusWithin, "The next Escape clears the filter.");
             Resize(explorerWindow, 320); Pump();
             explorerView.FocusSearchBox(); Pump();
             var searchBox = explorerView.ActiveSearchBox;
@@ -719,7 +732,12 @@ internal static class FusedApplicationChecks
             Check(explorerView.FindControl<Grid>("EntriesScrollViewer")!.IsKeyboardFocusWithin &&
                 explorer.SelectedEntry?.Name == "note.txt" && explorer.SearchText == "note",
                 "Compact search must enter the filtered file list without opening the file.");
+            host.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
+            host.KeyRelease(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null); Pump();
+            Check(!indicator.IsVisible && explorer.SearchText == "" && wideGrid.IsKeyboardFocusWithin &&
+                fake.DirectoryReads == readsBeforeEscape, "Escape from results restores the directory without a new read.");
             explorerView.FocusSearchBox(); Pump();
+            searchBox.SetCurrentValue(TextBox.TextProperty, "note"); Pump();
             clearFilter.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent)); Pump();
             Check(!indicator.IsVisible && explorer.SearchText == "", "Clear did not remove the compact filter.");
             explorerView.FocusSearchBox(); Pump();
