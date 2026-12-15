@@ -91,6 +91,7 @@ internal static class DockerObservationChecks
         reader.Rows = [first, second, external];
         var snapshot = await observer.ObserveAsync(grant, default);
         var project = snapshot.Projects.Items.Single();
+        await DockerComposeSourceChecks.RunAsync(grant, observer, new(project.ResourceKey, project.Revision!));
         var wire = JsonSerializer.Serialize(snapshot);
         TestAssert.Assert(snapshot.Resources.Items.Count == 3 && project.Value is
             { Name: "team", AssociationConflict: false, Members.Count: 2 } &&
