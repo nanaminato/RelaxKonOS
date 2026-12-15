@@ -92,6 +92,7 @@ internal static class WindowsUserExecutionExecutor
             UserExecutionOperationKind.GitTextWrite => GitDirectoryIdentity.WriteText(ValidatePath(request.Path!), request.GitRootIdentity!, request.FileName!,
                 Decode(request.ContentBase64!), request.ExpectedSha256!),
             UserExecutionOperationKind.GitDirectoryIdentity => GitDirectoryIdentity.Read(ValidatePath(request.Path!)),
+            UserExecutionOperationKind.GitPlainRevision => GitDirectoryIdentity.PlainRevision(ValidatePath(request.Path!)),
             UserExecutionOperationKind.GitConflictSnapshot => GitConflictFileAccess.Read(ValidatePath(request.Path!), request.FileName!),
             UserExecutionOperationKind.GitConflictWrite => GitConflictFileAccess.Write(ValidatePath(request.Path!), request.FileName!, Decode(request.ContentBase64!), request.ExpectedSha256!),
             UserExecutionOperationKind.FileGetInfo => GetInfo(ValidatePath(request.Path!)),

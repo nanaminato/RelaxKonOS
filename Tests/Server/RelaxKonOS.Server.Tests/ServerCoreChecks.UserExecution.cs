@@ -133,6 +133,12 @@ internal static void VerifyUserExecutionContextContract()
     var request = new UserExecutionRequest(context.Identity, UserExecutionOperationKind.FileListDirectory,
         Path: "/home/nanami", OperationId: Guid.NewGuid());
     var directoryKey = request with { Operation = UserExecutionOperationKind.GitDirectoryIdentity };
+    var plainRequest = directoryKey with { Operation = UserExecutionOperationKind.GitPlainRevision };
+    TestAssert.Assert(UserExecutionRequestPolicy.IsValid(plainRequest, false)
+        && !UserExecutionRequestPolicy.IsValid(plainRequest with { Version = "1.13" }, false)
+        && !UserExecutionRequestPolicy.IsValid(plainRequest with { GitArguments = ["init"] }, false)
+        && !UserExecutionRequestPolicy.IsValid(plainRequest with { FileName = ".git" }, false),
+        "Only a directory path can be supplied for ordinary-directory inspection.");
     var textRead = directoryKey with { Operation = UserExecutionOperationKind.GitTextRead, FileName = "src/Main.cs", GitRootIdentity = "test-id" };
     var textWrite = textRead with { Operation = UserExecutionOperationKind.GitTextWrite, ExpectedSha256 = new string('a', 64), ContentBase64 = "" };
     TestAssert.Assert(UserExecutionRequestPolicy.IsValid(textRead, false) && UserExecutionRequestPolicy.IsValid(textWrite, false)

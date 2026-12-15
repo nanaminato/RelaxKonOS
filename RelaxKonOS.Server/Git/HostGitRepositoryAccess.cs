@@ -26,6 +26,8 @@ public sealed class HostGitRepositoryAccess(IServiceScopeFactory scopes, IUserEx
     }
     public string UserHomeDirectory => CurrentContext().Identity.HomeDirectory;
     public bool IsPathWithin(string root, string candidate) => PathSafety.IsWithin(root, candidate);
+    public Task<string> PlainRevisionAsync(string path, CancellationToken ct) =>
+        FileCallAsync<string>(UserExecutionOperationKind.GitPlainRevision, path, null, null, null, ct);
     public Task<string> DirectoryIdentityAsync(string path, CancellationToken cancellationToken) =>
         FileCallAsync<string>(UserExecutionOperationKind.GitDirectoryIdentity, path, null, null, null, cancellationToken);
     public Task<IDisposable?> AcquireWriteAsync(string common, string root, string admin, CancellationToken cancellationToken) =>
@@ -70,6 +72,7 @@ public sealed class HostGitRepositoryAccess(IServiceScopeFactory scopes, IUserEx
             UserExecutionOperationKind.GitTextWrite => GitDirectoryIdentity.WriteText(root, rootId!, relative!,
                 Convert.FromBase64String(content!), expectedHash!),
             UserExecutionOperationKind.GitDirectoryIdentity => GitDirectoryIdentity.Read(root),
+            UserExecutionOperationKind.GitPlainRevision => GitDirectoryIdentity.PlainRevision(root),
             UserExecutionOperationKind.FileGetInfo => new LocalFileService(mode).GetInfo(root),
             UserExecutionOperationKind.GitConflictSnapshot => GitConflictFileAccess.Read(root, relative!),
             UserExecutionOperationKind.GitConflictWrite => GitConflictFileAccess.Write(root, relative!, Convert.FromBase64String(content!), expectedHash!),

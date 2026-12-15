@@ -31,6 +31,7 @@ public interface IGitRepositoryHost
     Guid? CurrentUserId { get; }
     string UserHomeDirectory { get; }
     bool IsPathWithin(string root, string candidate);
+    Task<string> PlainRevisionAsync(string path, CancellationToken ct);
     Task<string> DirectoryIdentityAsync(string path, CancellationToken cancellationToken);
     Task<IDisposable?> AcquireWriteAsync(string common, string root, string admin, CancellationToken cancellationToken);
     Task<GitHostCommandResult> ExecuteHelperAsync(string root, IReadOnlyList<string> arguments,

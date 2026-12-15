@@ -28,7 +28,7 @@ internal static class TerminalStreamFramesChecks
         Check(true, "Truncated framed output cannot be mistaken for successful process completion");
         using var raw = new MemoryStream("legacy raw output"u8.ToArray());
         try { await UserTerminalStreamProtocol.ReadAsync(raw); throw new Exception("Legacy raw output accepted"); } catch (InvalidDataException) { }
-        Check(UserExecutionProtocol.Version == "1.13", "Current 1.13 protocol rejects old unframed output without dual-format parsing");
+        Check(UserExecutionProtocol.Version == "1.14", "Current 1.14 protocol rejects old unframed output without dual-format parsing");
         stream.Position = 0; byte[]? forwarded = null;
         var code = await RelaxKonOS.Server.Terminal.TerminalOutputStream.ReadAsync(stream, (payload, _) => forwarded = payload);
         Check(code == -17 && forwarded!.SequenceEqual(bytes), "The actual Helper response reader forwards output before accepting explicit cleanup confirmation");
