@@ -15,6 +15,7 @@
         <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer"/>
         <PackageReference Include="Microsoft.AspNetCore.Authentication.Negotiate" />
         <PackageReference Include="Microsoft.Extensions.Hosting.WindowsServices" />
+        <PackageReference Include="System.Management" />
         <PackageReference Include="RoyalApps.RoyalTerminal.Terminal.Pty.Platform"/>
         <!-- EF Core + SQLite 持久化（User/Workspace/Device，含 TerminalSettings JSON 列） -->
         <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite"/>

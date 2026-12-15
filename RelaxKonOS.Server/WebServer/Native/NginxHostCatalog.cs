@@ -83,11 +83,13 @@ internal sealed class NginxHostCatalog(IReadOnlyList<NginxInstallGrant> grants) 
                 binaries.Add(bin);
                 configs.Add(grant.ConfigDirectory);
                 launches.Add(launch);
-                if (launch.Kind == NginxEvidenceKind.Service && grant.Service != null && OperatingSystem.IsLinux())
+                if (launch.Kind == NginxEvidenceKind.Service && grant.Service != null)
                 {
                     try
                     {
-                        var runtime = await NginxLinuxMaster.ObserveAsync(grant.Service, launch, ct);
+                        var runtime = OperatingSystem.IsWindows()
+                            ? NginxWindowsMaster.Observe(grant.Service, launch, ct)
+                            : await NginxLinuxMaster.ObserveAsync(grant.Service, launch, ct);
                         if (new NginxDirectorySource([bin]).Identify(grant.Executable) != executable)
                             throw new InvalidDataException();
                         launches.Add(runtime);

@@ -33,6 +33,29 @@ internal static partial class NginxNativeChecks
                 var command = NginxServiceArguments.Windows($"\"{exe}\" -p \"D:\\with spaces\" -c conf/test.conf");
                 TestAssert.Assert(command.Arguments is ["-p", @"D:\with spaces", "-c", "conf/test.conf"],
                     "SCM arguments use native Windows quoting.");
+                var definition = new NginxLaunch(NginxEvidenceKind.Service, "scm:NGINX", "generation",
+                    exe, null, null, null, command.Arguments);
+                var running = new NginxWindowsMaster.Service("Running", 51);
+                var stopped = new NginxWindowsMaster.Service("Stopped", 0);
+                var image = new NginxWindowsMaster.Image(51, exe,
+                    $"\"{exe}\" -p \"D:\\with spaces\" -c conf/active.conf", "20261216120000.000000+000");
+                var current = NginxWindowsMaster.Correlate(definition, running, image, running);
+                var next = NginxWindowsMaster.Correlate(definition, running,
+                    image with { CreationDate = "20261216130000.000000+000" }, running);
+                TestAssert.Assert(current.Kind == NginxEvidenceKind.MasterProcess && current.Generation != next.Generation
+                    && current.Arguments.Last() == "conf/active.conf" && current.Origin == definition.Origin
+                    && NginxWindowsMaster.Correlate(definition, stopped, null, stopped).Kind == NginxEvidenceKind.StoppedService,
+                    "Windows process evidence uses actual arguments, service origin and creation time.");
+                void Reject(NginxWindowsMaster.Image actual, NginxWindowsMaster.Service after)
+                {
+                    try { NginxWindowsMaster.Correlate(definition, running, actual, after); }
+                    catch (InvalidDataException) { return; }
+                    throw new Exception("Unverified Windows service identity accepted.");
+                }
+                Reject(image, stopped);
+                Reject(image with { Pid = 52 }, running);
+                Reject(image with { Executable = exe + ".wrapper" }, running);
+                Reject(image with { Command = @"C:\other\nginx.exe" }, running);
                 try { NginxServiceArguments.Windows(@"%CONFIG%\nginx.exe"); throw new Exception("Unexpanded path accepted."); }
                 catch (InvalidDataException) { }
             }
