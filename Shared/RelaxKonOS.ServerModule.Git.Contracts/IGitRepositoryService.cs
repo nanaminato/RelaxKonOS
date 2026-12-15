@@ -2,9 +2,14 @@ using RelaxKonOS.Protocol.Git;
 
 namespace RelaxKonOS.ServerModule.Git.Contracts;
 
+/// <summary>Host internal discovery facts. Directory names are neither grants nor client data.</summary>
+public sealed record GitNativeWorktree(string Root, string GitDirectory, string CommonDirectory,
+    string? Branch, string? Commit);
+
 /// <summary>The only server boundary allowed to invoke the host's git CLI and manage repository registrations.</summary>
 public interface IGitRepositoryService
 {
+    Task<(GitNativeWorktree? Tree, string? Problem)> DiscoverAsync(string path, Guid userId, CancellationToken ct);
     Task<IReadOnlyList<GitGraphCommitDto>> GetGraphAsync(Guid id, Guid userId, string? reference = null, CancellationToken cancellationToken = default);
     Task<IReadOnlyList<GitConsoleEntryDto>> GetConsoleAsync(Guid id, Guid userId, long after = 0, CancellationToken cancellationToken = default);
     Task<IReadOnlyList<GitTagDto>> ListTagsAsync(Guid id, Guid userId, CancellationToken cancellationToken = default);

@@ -1,5 +1,7 @@
 # RelaxKonOS GitClient 模块设计
 
+> P2-01 宿主内部解析。GitWorktreeResolver 使用当前登录与文件读取权限，检查所选目录及原生根、管理目录和公共目录的实体。引用按会话隔离，操作前重新探测，读取期间重新核对授权。内部实现已接入 Git 模块发现端口，现有 HTTP 入口与客户端尚未切换，不能单独发布。
+
 > 2026-12-15 · P2-01 执行环境。仓库服务直接执行和 Windows、Linux Helper 启动 Git 前清除继承的 GIT_* 变量，随后按策略配置进程和本次凭据。status、rev-parse 等检查关闭可选锁、按需拉取、文件监视器与凭据助手。显式写操作仍使用 Git 必需的锁。部署此变化需同步更新执行模块、共享协议程序集和 Helper。该策略不能单独保证任意仓库配置下零写入或零联网，工作树身份、授权与登记解耦仍在实施。
 
 > 2026-11-03 内存边界：Git 仓库、CLI 与构建实现已迁到 `ServerModules/RelaxKonOS.ServerModule.Git/`，由原 `relaxkonos.git` 运行时按代次加载/释放；台账格式、权限、静态路由和后台租约沿用当前契约。Host 通过窄端口持有元数据存储、当前身份、Helper 和冲突文件访问，仓库业务代码不再引用 EF/Server 实现。真实仓库与执行 DLL 的循环回收已验证，未宣称生产内存收益或真实 BuildKit 生命周期已验收。发布必须包含 `Modules/Git/RelaxKonOS.ServerModule.Git.dll` 及共享契约，缺失时调用明确失败；详见[边界实施记录](../architecture/server-module-evidence/Git.md#11-git-仓库实现与-host-端口2026-11-03mb-0203-后续)。

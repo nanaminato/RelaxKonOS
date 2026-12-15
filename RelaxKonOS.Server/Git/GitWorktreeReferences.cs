@@ -63,7 +63,7 @@ internal sealed class GitWorktreeReferences : IDisposable
     // Recheck scope and entity after asynchronous native I/O. Only a successful check renews idle time.
     internal async Task<GitWorktreeTarget?> ResolveAsync(string reference,
         Func<CancellationToken, Task<ObservationScope?>> authorize,
-        Func<string, CancellationToken, Task<GitWorktreeTarget?>> inspect, CancellationToken ct)
+        Func<ObservationScope, string, CancellationToken, Task<GitWorktreeTarget?>> inspect, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
         if (reference is not { Length: 51 } || !reference.StartsWith("wt_", StringComparison.Ordinal)) return null;
@@ -80,7 +80,7 @@ internal sealed class GitWorktreeReferences : IDisposable
             }
         }
         ct.ThrowIfCancellationRequested();
-        var target = await inspect(entry.Target.Root, ct);
+        var target = await inspect(scope, entry.Target.Root, ct);
         var current = await authorize(ct);
         ct.ThrowIfCancellationRequested();
         lock (_entries)

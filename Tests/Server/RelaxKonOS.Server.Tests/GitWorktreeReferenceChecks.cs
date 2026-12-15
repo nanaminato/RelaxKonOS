@@ -52,10 +52,10 @@ internal static class GitWorktreeReferenceChecks
         using var refs = new GitWorktreeReferences(validity, clock);
         var target = new GitWorktreeTarget(Path.GetFullPath("fixture"), "root", "admin", "common");
         var reads = 0;
-        Task<GitWorktreeTarget?> Inspect(string path, CancellationToken ct)
+        Task<GitWorktreeTarget?> Inspect(ObservationScope caller, string path, CancellationToken ct)
         {
             ++reads;
-            Check(path == target.Root);
+            Check(caller == scope && path == target.Root);
             return Task.FromResult<GitWorktreeTarget?>(target);
         }
         string Issue() => refs.Issue(scope, target) ?? throw new Exception("Failed to issue reference");
@@ -79,14 +79,14 @@ internal static class GitWorktreeReferenceChecks
                      target with { CommonId = "changed" }, target with { Root = target.Root + "-changed" } })
         {
             var stale = Issue();
-            Check(await refs.ResolveAsync(stale, Authorize, (_, _) => Task.FromResult<GitWorktreeTarget?>(other), default) == null);
+            Check(await refs.ResolveAsync(stale, Authorize, (_, _, _) => Task.FromResult<GitWorktreeTarget?>(other), default) == null);
             Check(await Open(stale) == null);
         }
         var denied = Issue();
-        Check(await refs.ResolveAsync(denied, Authorize, (path, ct) =>
+        Check(await refs.ResolveAsync(denied, Authorize, (caller, path, ct) =>
         {
             identity.RemoveClaim(identity.FindFirst("read")!);
-            return Inspect(path, ct);
+            return Inspect(caller, path, ct);
         }, default) == null);
         identity.AddClaim(new Claim("read", "true"));
         Check(await Open(denied) == null);

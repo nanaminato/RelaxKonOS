@@ -1,12 +1,10 @@
+using RelaxKonOS.ServerModule.Git.Contracts;
+
 namespace RelaxKonOS.ServerModule.Git;
 
 public sealed partial class LocalGitRepositoryService
 {
-    // Internal native facts only. Paths returned by Git are not grants or stable file identities.
-    internal sealed record NativeWorktree(string Root, string GitDirectory, string CommonDirectory,
-        string? Branch, string? Commit);
-
-    internal async Task<(NativeWorktree? Tree, string? Problem)> DiscoverAsync(
+    public async Task<(GitNativeWorktree? Tree, string? Problem)> DiscoverAsync(
         string path, Guid userId, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();

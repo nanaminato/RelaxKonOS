@@ -54,6 +54,7 @@ internal class GitModule : IServerModule, IServerModuleResidency, IServerModuleD
         builder.Services.AddSingleton(services => new GitWorktreeReferences(
             services.GetRequiredService<RelaxKonOS.Server.Identity.SessionValidityService>(), TimeProvider.System));
         builder.Services.AddScoped<GitWorktreeAuthorization>();
+        builder.Services.AddScoped<GitWorktreeResolver>();
         // Deferred Host ports: build-only usage and residency metadata never open repository storage.
         builder.Services.AddSingleton<IGitRepositoryStorage>(services => ActivatorUtilities.CreateInstance<HostGitRepositoryStorage>(services));
         builder.Services.AddSingleton<IGitRepositoryHost>(services => ActivatorUtilities.CreateInstance<HostGitRepositoryAccess>(services));
