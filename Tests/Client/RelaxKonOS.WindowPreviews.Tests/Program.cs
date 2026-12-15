@@ -1068,6 +1068,15 @@ static void CheckOverviewKeyboard(string recipe, bool scaled = false)
             window.KeyRelease(Key.V, RawInputModifiers.Control, PhysicalKey.V, null);
             Dispatcher.UIThread.RunJobs();
         }
+        var pendingTitle = new TaskCompletionSource<string?>();
+        var paste = switcher.PasteTitleAsync(systemUi, () => pendingTitle.Task);
+        window.KeyTextInput("x");
+        Check(systemUi.SearchText == "x", "A new search begins while the clipboard is pending.");
+        systemUi.HandleKey(Key.Back, KeyModifiers.None);
+        pendingTitle.SetResult("Project42");
+        Dispatcher.UIThread.RunJobs();
+        Check(paste.IsCompletedSuccessfully && !systemUi.IsSearching && windows.ActiveWindow == activeBeforeSearch,
+            "Erasing a new query invalidates a pending paste even when the original text returns.");
         PasteTitle(" Project42\r\n");
         Check(systemUi.SearchText == "Project42" && controller.SelectedWindowId == candidates[1].Info.Id &&
             systemUi.IsOverviewVisible && windows.ActiveWindow == activeBeforeSearch,

@@ -177,15 +177,20 @@ public partial class WindowOverviewView : UserControl
             Application.Current?.PlatformSettings?.HotkeyConfiguration.Paste.Any(gesture => gesture.Matches(e)) != true) return;
 
         e.Handled = true;
+        await PasteTitleAsync(coordinator, async () => await clipboard.TryGetTextAsync());
+    }
+
+    internal async Task PasteTitleAsync(SystemUiCoordinator coordinator, Func<Task<string?>> readText)
+    {
         var version = ++_pasteVersion;
-        var query = coordinator.SearchText;
+        var revision = coordinator.SearchRevision;
         string? text;
-        try { text = await clipboard.TryGetTextAsync(); }
+        try { text = await readText(); }
         catch (Exception) { return; }
 
         // Clipboard access can finish after a new overview session or another edit.
         if (version != _pasteVersion || !IsFocused || Coordinator != coordinator ||
-            coordinator.SearchText != query || string.IsNullOrWhiteSpace(text)) return;
+            !coordinator.IsOverviewVisible || coordinator.SearchRevision != revision || string.IsNullOrWhiteSpace(text)) return;
         coordinator.FindWindow(text.Trim());
     }
 

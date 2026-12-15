@@ -110,8 +110,11 @@ public sealed class SystemUiCoordinator : ObservableObject, IDisposable
     internal event Action<WindowOverviewCard>? TitleMatched;
     public bool HasMultipleMatches => IsSearching && _matchCount > 1;
 
+    internal long SearchRevision { get; private set; }
+
     internal void ResetSearch()
     {
+        SearchRevision++;
         _titleSearch.Reset();
         if (SelectedIndex >= 0 && SelectedIndex < Cards.Count) Cards[SelectedIndex].MatchedTitle = null;
         NotifySearch();
@@ -126,6 +129,7 @@ public sealed class SystemUiCoordinator : ObservableObject, IDisposable
 
     private void ShowSearchResult(int index)
     {
+        SearchRevision++;
         if (index >= 0) SelectMatch(index);
         else if (SelectedIndex >= 0 && SelectedIndex < Cards.Count) Cards[SelectedIndex].MatchedTitle = null;
         NotifySearch();
