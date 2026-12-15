@@ -34,9 +34,51 @@ internal static class EditorDraftStateChecks
         CodeEditorUndo();
         CodeEditorSelections();
         CodeEditorWindowClose();
+        CodeEditorSavePicker();
         CodeEditorWriteReceipt();
         CodeEditorPreviews();
         Console.WriteLine("Editor draft state checks passed.");
+    }
+
+    private static void CodeEditorSavePicker()
+    {
+        var files = new RecordingExplorerClient { ReadResult = "original"u8.ToArray() };
+        using var model = new CodeEditorViewModel(key => key, ExplorerEditorWorkspaceFiles.Wrap(files), pathCaseSensitive: false);
+        model.OpenPathAsync("/remote/open.cs").GetAwaiter().GetResult();
+        var other = model.ActiveDocument!;
+        model.NewDocumentCommand.Execute(null);
+        model.Text = "first";
+        var draft = model.ActiveDocument!;
+        var picker = new TaskCompletionSource<string?>();
+        model.RequestSavePathAsync = _ => picker.Task;
+        var saving = model.SaveCommand.ExecuteAsync(null);
+        model.Text = "later";
+        picker.SetResult("/remote/new.cs");
+        Pump(() => saving.IsCompleted);
+        Check(files.WriteCount == 0 && draft.IsDirty && draft.Path is null && model.StatusText.Contains("draft_changed"),
+            "A late destination cannot submit a newer draft.");
+        model.RequestSavePathAsync = _ => Task.FromResult<string?>("/remote/OPEN.cs");
+        model.SaveAsCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+        Check(files.WriteCount == 0 && model.StatusText.Contains("target_open") && other.Text == "original" && draft.IsDirty,
+            "Save As protects another open tab using the workspace path comparison.");
+        picker = new TaskCompletionSource<string?>();
+        model.RequestSavePathAsync = _ => picker.Task;
+        var closingSave = model.SaveDocumentAsync(draft);
+        model.RequestDiscardChangesAsync = _ => Task.FromResult(true);
+        model.CloseDocumentCommand.ExecuteAsync(draft).GetAwaiter().GetResult();
+        picker.SetResult("/remote/closed.cs");
+        Pump(() => closingSave.IsCompleted);
+        Check(!closingSave.Result && files.WriteCount == 0 && !model.OpenDocuments.Contains(draft),
+            "A closed draft cannot be written by a pending destination picker.");
+        picker = new TaskCompletionSource<string?>();
+        var copy = model.SaveAsCommand.ExecuteAsync(null);
+        model.NewDocumentCommand.Execute(null);
+        model.Text = "another tab";
+        picker.SetResult("/remote/copy.cs");
+        Pump(() => copy.IsCompleted);
+        Check(files.WriteCount == 1 && other.Path == "/remote/copy.cs" && model.CurrentPath is null
+            && model.Text == "another tab" && model.IsDirty,
+            "Switching tabs keeps Save As on its original document and leaves the new draft active.");
     }
 
     private static void CodeEditorWriteReceipt()

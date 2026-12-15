@@ -22,6 +22,8 @@
         "code_editor.status.folder_load_failed": "フォルダー {0} を読み込めません: {1}",
         "code_editor.status.folder_removed": "フォルダー {0} を閉じました",
         "code_editor.status.folder_already_open": "フォルダーは既に開かれています: {0}",
+        "code_editor.status.draft_changed": "{0} が変更されました。もう一度保存してください。",
+        "code_editor.status.target_open": "{0} は別のタブで開いています。別の名前を選んでください。",
         "code_editor.status.connect_before_save": "ファイルを保存する前に RelaxKonOS Server に接続してください。",
         "code_editor.status.save_unconfirmed": "保存結果を確認できません。再試行する前に {0} を確認してください。",
         "code_editor.status.save_verified": "{0} の内容が送信したデータと一致することを確認しました。",

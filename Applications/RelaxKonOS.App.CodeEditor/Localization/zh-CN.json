@@ -22,6 +22,8 @@
         "code_editor.status.folder_load_failed": "无法加载文件夹 {0}：{1}",
         "code_editor.status.folder_removed": "已关闭文件夹 {0}",
         "code_editor.status.folder_already_open": "文件夹已打开：{0}",
+        "code_editor.status.draft_changed": "{0} 已更改，请重新保存。",
+        "code_editor.status.target_open": "{0} 已在其他标签页打开，请选择不同的文件名。",
         "code_editor.status.connect_before_save": "保存文件前请先连接到 RelaxKonOS Server。",
         "code_editor.status.save_unconfirmed": "保存结果未确认。重试前请核对 {0}。",
         "code_editor.status.save_verified": "已核对 {0}，远端内容与提交内容一致。",

@@ -383,7 +383,7 @@ public sealed partial class CodeEditorViewModel : ObservableObject, IDisposable
         // tab the user switched to while the save-path picker was up.
         var path = document.Path;
         if (string.IsNullOrWhiteSpace(path))
-            path = await (RequestSavePathAsync?.Invoke("untitled.txt") ?? Task.FromResult<string?>(null));
+            path = await PickSavePathAsync(document, "untitled.txt");
         if (!string.IsNullOrWhiteSpace(path)) await SaveToPathAsync(document, path);
     }
 
@@ -396,7 +396,7 @@ public sealed partial class CodeEditorViewModel : ObservableObject, IDisposable
         if (document is null) return;
         if (_files is null) { SetStatus("code_editor.status.connect_before_save"); return; }
         var suggestedName = string.IsNullOrWhiteSpace(document.Path) ? "untitled.txt" : Path.GetFileName(document.Path) ?? "untitled.txt";
-        var path = await (RequestSavePathAsync?.Invoke(suggestedName) ?? Task.FromResult<string?>(null));
+        var path = await PickSavePathAsync(document, suggestedName);
         if (!string.IsNullOrWhiteSpace(path)) await SaveToPathAsync(document, path);
     }
 
@@ -571,6 +571,29 @@ public sealed partial class CodeEditorViewModel : ObservableObject, IDisposable
         return node;
     }
 
+    private async Task<string?> PickSavePathAsync(CodeEditorDocument document, string suggestedName)
+    {
+        if (_disposed || RequestSavePathAsync is null) return null;
+        var revision = document.Revision;
+        var source = document.Path;
+        var version = document.Version;
+        var encoding = document.EncodingName;
+        var target = await RequestSavePathAsync(suggestedName);
+        if (_disposed || string.IsNullOrWhiteSpace(target) || !OpenDocuments.Contains(document)) return null;
+        if (document.Revision != revision || document.Path != source || document.Version != version ||
+            document.EncodingName != encoding)
+        {
+            SetStatus("code_editor.status.draft_changed", document.DisplayName);
+            return null;
+        }
+        if (OpenDocuments.Any(other => !ReferenceEquals(other, document) && other.Path is { } path && PathEquals(path, target)))
+        {
+            SetStatus("code_editor.status.target_open", target);
+            return null;
+        }
+        return target;
+    }
+
     private async Task SaveToPathAsync(CodeEditorDocument document, string path, string? requestedEncoding = null)
     {
         if (_files is null) { SetStatus("code_editor.status.connect_before_save"); return; }
@@ -734,7 +757,7 @@ public sealed partial class CodeEditorViewModel : ObservableObject, IDisposable
     {
         if (!CanEditDocument || document.IsReadOnly || !OpenDocuments.Contains(document)) return false;
         var path = document.Path;
-        if (string.IsNullOrWhiteSpace(path)) path = await (RequestSavePathAsync?.Invoke(document.DisplayName) ?? Task.FromResult<string?>(null));
+        if (string.IsNullOrWhiteSpace(path)) path = await PickSavePathAsync(document, document.DisplayName);
         if (string.IsNullOrWhiteSpace(path)) return false;
         await SaveToPathAsync(document, path);
         return !document.IsDirty;

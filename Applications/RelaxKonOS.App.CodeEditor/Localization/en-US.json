@@ -22,6 +22,8 @@
         "code_editor.status.folder_load_failed": "Could not load folder {0}: {1}",
         "code_editor.status.folder_removed": "Closed folder {0}",
         "code_editor.status.folder_already_open": "Folder is already open: {0}",
+        "code_editor.status.draft_changed": "{0} changed. Save again.",
+        "code_editor.status.target_open": "{0} is open in another tab. Choose a different name.",
         "code_editor.status.connect_before_save": "Connect to RelaxKonOS Server before saving files.",
         "code_editor.status.save_unconfirmed": "Save unconfirmed. Check {0} before retrying.",
         "code_editor.status.save_verified": "Verified {0}. Remote content matches the submitted data.",
