@@ -506,6 +506,10 @@ Windows 11 示例桌面同进程补验（2026-12-13）：`--native-video` 在 80
 
 ## 实施与验证记录
 
+### 窗口概览 · 中等宽度下的卡片排列
+
+Windows Release 无头 `--overview-keyboard-only` 通过。680 × 480 中文浅色窗口下，Windows 和 macOS 风格从单列变为双列，GNOME 风格保留双列。200% 布局缩放及减少动态效果下均为单列。检查首行边界、方向键、翻页、标题查找和关闭目标。截图等待淡入完成，复核 `preview-qa/overview-active-*.png`。本轮未在原生 macOS 或 Wayland 上验收。
+
 ### 桌面文件筛选 · 取消过期定位
 
 Windows Release 构建及 Avalonia 无头 `--fused-apps-only` 通过。服务器文件选择器遍历全部视图模式，按住 Enter 刷新模拟目录后发送重复按下和松键事件，验证同名新条目不会被选中。按住 Shift+Enter 改写筛选词后仍保留输入焦点，选择器不提交。沿用套件默认缩放，未修改布局或重新发布独立包。

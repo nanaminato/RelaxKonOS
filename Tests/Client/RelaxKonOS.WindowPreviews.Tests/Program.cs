@@ -835,6 +835,13 @@ static void CheckOverviewKeyboard(string recipe, bool scaled = false)
         Check(headingSurface.Background is not null && hint.Background is not null,
             "Overview labels remain readable over desktop content.");
         Check(scroll.Extent.Height > scroll.Viewport.Height, "Test requires overflowing cards.");
+        var initialGrid = switcher.FindControl<ItemsControl>("PART_Cards")!;
+        var firstRow = initialGrid.ContainerFromIndex(0)!.Bounds;
+        var secondCard = initialGrid.ContainerFromIndex(1)!.Bounds;
+        Check(scaled ? secondCard.Top >= firstRow.Bottom :
+            secondCard.Top == firstRow.Top && secondCard.Left >= firstRow.Right &&
+            secondCard.Right <= scroll.Viewport.Width + 1,
+            $"{recipe} adapts the first row at {scroll.Viewport}: {firstRow}, {secondCard}.");
         for (var i = systemUi.SelectedIndex; i > 0; i--) systemUi.HandleKey(Key.Left, KeyModifiers.None);
         Check(systemUi.HandleKey(Key.Tab, taskView) && systemUi.IsOverviewVisible &&
             systemUi.SelectedIndex == 0 && windows.ActiveWindow == originalWindow,
@@ -847,6 +854,16 @@ static void CheckOverviewKeyboard(string recipe, bool scaled = false)
             !activeStatus.TextLayout.TextLines.Any(line => line.HasCollapsed),
             "The current window is explicitly labeled independently of keyboard selection.");
         window.UpdateLayout();
+        var overviewRoot = switcher.FindControl<Border>("PART_Root")!;
+        var deadline = DateTime.UtcNow.AddSeconds(2);
+        do
+        {
+            Dispatcher.UIThread.RunJobs();
+            AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+            if (initialGrid.Opacity == 1 && overviewRoot.Opacity == 1) break;
+            Thread.Sleep(10);
+        } while (DateTime.UtcNow < deadline);
+        Check(initialGrid.Opacity == 1 && overviewRoot.Opacity == 1, "Overview finishes fading in before capture.");
         using (var activeFrame = window.CaptureRenderedFrame() ?? throw new Exception("Missing active window frame."))
         {
             var directory = Directory.CreateDirectory(Path.Combine(System.AppContext.BaseDirectory, "preview-qa"));

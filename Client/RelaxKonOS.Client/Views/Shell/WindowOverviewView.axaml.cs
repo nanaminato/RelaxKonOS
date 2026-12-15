@@ -59,8 +59,9 @@ public partial class WindowOverviewView : UserControl
         SizeChanged += (_, e) =>
         {
             var shortWindow = e.NewSize.Height < 390;
+            var side = Math.Clamp((e.NewSize.Width - 656) / 2, 12, 40);
             OverviewLayout.Margin = shortWindow || e.NewSize.Width < 500
-                ? new Thickness(12) : new Thickness(40, 44, 40, 26);
+                ? new Thickness(12) : new Thickness(side, 44, side, 26);
             OverviewLayout.RowSpacing = shortWindow ? 4 : 18;
             OverviewHint.IsVisible = !shortWindow;
         };
@@ -73,7 +74,7 @@ public partial class WindowOverviewView : UserControl
         OverviewScroll.SizeChanged += (_, e) =>
         {
             // Reserve both card margins and room for the vertical scrollbar.
-            Resources["OverviewAvailableWidth"] = Math.Max(0, e.NewSize.Width - 40);
+            FitCardWidth(e.NewSize.Width);
             Resources["OverviewAvailableHeight"] = Math.Max(0, e.NewSize.Height - 20);
             if (_observed?.SelectedMatch is not null) RefreshTitleMatch();
             RevealSelection();
@@ -300,6 +301,21 @@ public partial class WindowOverviewView : UserControl
 
         foreach (var (className, expected) in RecipeClasses)
             PART_Root.Classes.Set(className, known ? recipe == expected : expected == TaskSwitcherRecipes.WindowsGrid);
+        if (OverviewScroll is { Bounds.Width: > 0 } scroll) FitCardWidth(scroll.Bounds.Width);
+    }
+
+    private void FitCardWidth(double width)
+    {
+        // Retain each recipe's preferred width on large screens. Allow two readable cards
+        // before the wrap panel would otherwise leave most of a medium window empty.
+        var minimum = (GetValue(RecipeProperty) as string) switch
+        {
+            TaskSwitcherRecipes.MacOsStrip => 288,
+            TaskSwitcherRecipes.GnomeOverview => 200,
+            _ => 232
+        };
+        var pairWidth = Math.Floor((width - 20) / 2) - 20;
+        Resources["OverviewAvailableWidth"] = pairWidth >= minimum ? pairWidth : Math.Max(0, width - 40);
     }
 
     /// <summary>
