@@ -115,11 +115,22 @@ internal sealed class LocalDockerInventoryReader : IDockerInventoryReader, IDisp
                 EngineResourceKind.Network => new(kind, Text(row, "Name"), Text(row, "Id"), "",
                     Text(row, "Driver"), Text(row, "Scope")),
                 EngineResourceKind.Volume => new(kind, Text(row, "Name"), "", "", Text(row, "Driver"),
-                    Text(row, "Scope"), Text(row, "CreatedAt")),
+                    Text(row, "Scope"), Text(row, "CreatedAt"), VolumeIdentity: VolumeIdentity(row)),
                 _ => throw Invalid()
             });
         }
         return result;
+    }
+
+    private static ComposeVolumeIdentity? VolumeIdentity(JsonElement row)
+    {
+        if (!row.TryGetProperty("Options", out var options) ||
+            options.ValueKind != JsonValueKind.Null &&
+                (options.ValueKind != JsonValueKind.Object || options.EnumerateObject().Any()) ||
+            !row.TryGetProperty("Labels", out var labels) || labels.ValueKind != JsonValueKind.Object ||
+            !labels.TryGetProperty("com.docker.compose.project", out var project) ||
+            !labels.TryGetProperty("com.docker.compose.volume", out var key)) return null;
+        return new(Value(project), Value(key));
     }
 
     private static EngineFact Image(JsonElement row)

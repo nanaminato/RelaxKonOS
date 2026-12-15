@@ -13,7 +13,8 @@ internal sealed record EngineMount(string Type, string Source, string Destinatio
 internal sealed record ComposeHint(string Project, string WorkingDirectory, string OrderedFiles, string Service);
 internal sealed record EngineFact(EngineResourceKind Kind, string Name, string Id, string State,
     string Driver = "", string Scope = "", string Created = "", IReadOnlyList<EngineMount>? Mounts = null,
-    ComposeHint? Compose = null, string ImageId = "", IReadOnlyList<EnginePort>? Ports = null);
+    ComposeHint? Compose = null, string ImageId = "", IReadOnlyList<EnginePort>? Ports = null,
+    ComposeVolumeIdentity? VolumeIdentity = null);
 internal interface IDockerInventoryReader
 {
     // The reader must pin every read to the authorized endpoint, including identity probes.
@@ -99,7 +100,7 @@ internal sealed partial class DockerEngineObservation(IDockerInventoryReader rea
                 ? consumers[fact.Name].Distinct().Order(StringComparer.Ordinal).ToArray() : [];
             var mounts = fact.Mounts?.OrderBy(m => m.Destination, StringComparer.Ordinal).ToArray();
             var revision = Digest(key, fact.Name, fact.State, fact.Driver, fact.Scope, fact.Created,
-                mounts, OrderedPorts(fact), fact.Compose, fact.ImageId, usedBy, summary.Outcome);
+                mounts, OrderedPorts(fact), fact.Compose, fact.ImageId, fact.VolumeIdentity, usedBy, summary.Outcome);
             var reason = usedBy.Length > 0 ? "volume_in_use" :
                 summary.Outcome != ObservationOutcome.Complete ? "inventory_incomplete" : "ownership_unverified";
             result.Add(new("docker.engine", key, "native", revision,

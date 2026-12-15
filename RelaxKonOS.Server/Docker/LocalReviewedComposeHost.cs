@@ -25,6 +25,8 @@ internal sealed class LocalReviewedComposeHost(IComposePublisher publisher, Time
         if (operation == Guid.Empty) throw Conflict();
         var retained = candidate.Impacts.Where(i => i.Change == "retain_orphan")
             .Select(i => i.Service).ToHashSet(StringComparer.Ordinal);
+        Dictionary<string, EngineFact>? originalVolumes = null;
+        string? volumeDigest = null;
         var started = 0;
         HashSet<ComposeMemberProof>? orphans = null;
 
@@ -44,7 +46,7 @@ internal sealed class LocalReviewedComposeHost(IComposePublisher publisher, Time
         var after = await ReadAsync(false, ct);
         if (after.Length != ids.Count || !after.Select(p => p.ContainerId).ToHashSet(StringComparer.Ordinal).SetEquals(ids) ||
             !orphans.SetEquals(after.Where(p => retained.Contains(p.Service)))) throw Conflict();
-        return new(operation, grant.EngineId, candidate.Fingerprint, after);
+        return new(operation, grant.EngineId, candidate.Fingerprint, after, volumeDigest ?? throw Conflict());
 
         async Task<ComposeMemberProof[]> ReadAsync(bool checkBaseline, CancellationToken token)
         {
@@ -55,6 +57,14 @@ internal sealed class LocalReviewedComposeHost(IComposePublisher publisher, Time
             var inventory = DockerComposeSources.InventoryDigest(snapshot);
             if (facts == null || inventory == null || checkBaseline && inventory != candidate.Inventory)
                 throw Conflict();
+            if (checkBaseline) originalVolumes = candidate.Volumes.Check(facts, true);
+            else
+            {
+                candidate.Volumes.CheckApplied(facts, candidate.Impacts, originalVolumes ?? throw Conflict());
+                volumeDigest = ComposeVolumePlan.Evidence(candidate.Project, candidate.Impacts,
+                    facts.Where(f => f.Kind == EngineResourceKind.Container).ToArray(),
+                    facts.Where(f => f.Kind == EngineResourceKind.Volume).ToArray());
+            }
             return facts.Where(f => f.Kind == EngineResourceKind.Container && f.Compose?.Project == candidate.Project)
                 .Select(ComposeMemberProof.From).ToArray();
         }

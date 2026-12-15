@@ -194,7 +194,7 @@ internal static class DockerComposeSourceChecks
         renderer.Warning = false;
         var valid = renderer.Json;
         foreach (var invalid in new[] { "{}", valid.Replace("team", "another"), valid.Replace("new", "unexpected"), valid.Replace("volume\"", "bind\""),
-            valid.Replace("8080", "999999999999"), valid.Replace("app:2", "bad image") })
+            valid.Replace("team_data", "other_data"), valid.Replace("8080", "999999999999"), valid.Replace("app:2", "bad image") })
         {
             renderer.Json = invalid;
             var preview = await Preview(selected.SourceRef);
@@ -220,7 +220,7 @@ internal static class DockerComposeSourceChecks
         internal string Json = """
             {"name":"team","services":{"api":{"image":"app:2","environment":{"TOKEN":"private-one"},
             "volumes":[{"type":"volume","source":"data","target":"/data"}],"ports":[{"target":8080}]},
-            "new":{"image":"app:3"}}}
+            "new":{"image":"app:3"}},"volumes":{"data":{"name":"team_data"}}}
             """;
 
         public Task<ComposeRenderResult> RenderAsync(string project, IReadOnlyList<ComposeSourceInput> inputs,

@@ -82,7 +82,7 @@ internal static class ReviewedComposeDeploymentChecks
                 !((proof with { Members = proof.Members.Skip(1).ToArray() }).Matches(grant, entry)),
                 "Foreign or incomplete receipt accepted");
             foreach (var drift in new[] { "engine", "replacement", "image", "mount",
-                "port", "stopped", "missing", "extra" })
+                "port", "stopped", "missing", "extra", "recreated-volume", "missing-volume", "shared" })
             {
                 host.Inventory.Drift = drift;
                 TestAssert.Assert(await fresh.ReconcileAsync(grant, id, default) == lost && host.Writes == 1,

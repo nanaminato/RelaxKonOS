@@ -1,5 +1,9 @@
 # 内置应用无状态化实施记录
 
+## P3-01 · 卷归属、挂载与恢复核对
+
+Windows Debug 重跑八组服务端检查通过。真实 Compose v2.40.3 config 验证逻辑卷解析和只读模式。回环 Engine API 验证驱动选项改变修订且标签不外泄。模拟启动与恢复拒绝同名闲置卷、外部停止容器共享、挂载路径或模式变化、同名重建和丢失卷。没有真实 Engine、远程验收连接文件或共享卷内容证据，D 系列实机项保持待验，暂不切换生产路由。
+
 ## P3-01 · 本机 Compose 执行器与启动前复核
 
 隔离实现 [LocalReviewedComposeHost](../../RelaxKonOS.Server/Docker/LocalReviewedComposeHost.cs)。Windows Debug 重跑上一节八组服务端检查通过。命令模拟覆盖同名换 ID、缺卷清单、连接代次变化、完整 ID 集不符、孤立成员替换和参数策略。暂存后撤权保留 NotDispatched 且释放 Engine 槽位，旧意图换号仍冲突。真实 Compose v2.40.3 仅运行 config 和帮助命令，真实暂存验证错误端点拒绝、启动前取消和清理。未对现用 Engine 发出 up 或 ps，未通过实机发布门槛。

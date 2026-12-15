@@ -26,6 +26,12 @@ internal static class DockerInventoryWireChecks
         var calls = new List<string>();
         var mode = "ok";
         var image = "sha256:" + new string('f', 64);
+        var volumeLabels = new Dictionary<string, string>
+        {
+            ["com.docker.compose.project"] = "secret-project",
+            ["com.docker.compose.volume"] = "secret-key"
+        };
+        var options = new Dictionary<string, string>();
         var container = new
         {
             Id = new string('a', 64), Names = new[] { "/web", "/other/link" }, State = "exited", ImageID = image[7..],
@@ -57,7 +63,8 @@ internal static class DockerInventoryWireChecks
                 "/v1.47/images/json?all=1" => JsonSerializer.Serialize(new[] { new { Id = image, RepoTags = new[] { "b:1", "a:1" } } }),
                 "/v1.47/networks" => JsonSerializer.Serialize(new[] { new { Id = new string('b', 64), Name = "test", Driver = "bridge", Scope = "local" } }),
                 "/v1.47/volumes" => mode == "warnings" ? """{"Volumes":null,"Warnings":["secret-warning"]}""" :
-                    """{"Volumes":[{"Name":"db","CreatedAt":"2025-01-01T00:00:00Z","Driver":"local","Scope":"local"}],"Warnings":null}""",
+                    JsonSerializer.Serialize(new { Volumes = new[] { new { Name = "db", CreatedAt = "2025-01-01T00:00:00Z",
+                        Driver = "local", Scope = "local", Labels = volumeLabels, Options = options } }, Warnings = (string[]?)null }),
                 _ => throw new InvalidOperationException()
             });
         });
@@ -100,6 +107,13 @@ internal static class DockerInventoryWireChecks
         TestAssert.Assert(repeated.Items.Select(i => (i.ResourceKey, i.Revision))
             .SequenceEqual(full.Items.Select(i => (i.ResourceKey, i.Revision))),
             "A fresh pinned connection invalidated an unchanged inventory in the same generation");
+        options["device"] = "/secret-volume";
+        var configured = await Read("ok");
+        var ordinary = full.Items.Single(i => i.Value.Name == "db");
+        var changed = configured.Items.Single(i => i.Value.Name == "db");
+        TestAssert.Assert(ordinary.ResourceKey == changed.ResourceKey && ordinary.Revision != changed.Revision &&
+            !JsonSerializer.Serialize(configured).Contains("secret"), "Local driver options did not invalidate volume eligibility");
+        options.Clear();
         container.Labels.Remove("com.docker.compose.project");
         using (var reader = new LocalDockerInventoryReader(grant.Endpoint, Connect))
         {

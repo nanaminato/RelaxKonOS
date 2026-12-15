@@ -18,8 +18,9 @@ internal sealed record ComposeRenderResult(string Version, ReadOnlyMemory<byte> 
 // Never serialize this server-side candidate. Only the pinned bytes may be passed to the execution boundary.
 internal sealed class VerifiedComposeCandidate(string project, ComposeSourceSnapshot source,
     string fingerprint, DateTimeOffset expiresAt, IReadOnlyList<ComposeServiceImpact> impacts,
-    string inventory, string toolDigest)
+    string inventory, string toolDigest, ComposeVolumePlan volumePlan)
 {
+    internal ComposeVolumePlan Volumes { get; } = volumePlan;
     internal string Inventory { get; } = inventory;
     internal string ToolDigest { get; } = toolDigest;
     internal string Project { get; } = project;
@@ -85,6 +86,7 @@ internal sealed partial class DockerComposeSources
             render.Json.Length is 0 or > 4194304) return Blocked(["render_unverified"]);
 
         ComposeServiceImpact[] impacts;
+        ComposeVolumePlan volumes;
         string fingerprint;
         try
         {
@@ -97,7 +99,8 @@ internal sealed partial class DockerComposeSources
                 return Blocked(["render_unverified"]);
             if (services.EnumerateObject().Any(s => !declared.Contains(s.Name)))
                 return Blocked(["render_unverified"]);
-            impacts = Impacts(services, project);
+            volumes = ComposeVolumePlan.Parse(name!, root, services);
+            impacts = Impacts(services, project, volumes);
             fingerprint = Digest("deploy", target, source.Revision, inventory, render.Version, Canonical(root), impacts);
         }
         catch (Exception e) when (e is JsonException or DockerStackException or InvalidDataException or InvalidOperationException)
@@ -114,7 +117,7 @@ internal sealed partial class DockerComposeSources
             if (expected.Fingerprint != fingerprint || expected.Expires <= clock.GetUtcNow() || expected.Expires > until)
                 throw Conflict();
             return new(new(null, null, source.Revision, impacts, []),
-                new(name!, latest.Snapshot, fingerprint, expected.Expires, impacts, inventory, render.Version));
+                new(name!, latest.Snapshot, fingerprint, expected.Expires, impacts, inventory, render.Version, volumes));
         }
         var expires = clock.GetUtcNow().AddMinutes(2);
         if (expires > until) expires = until;
@@ -162,7 +165,7 @@ internal sealed partial class DockerComposeSources
     }
 
     // A config render cannot prove that a running container is unchanged. Report the upper bound.
-    private static ComposeServiceImpact[] Impacts(JsonElement services, DockerProjectItem project)
+    private static ComposeServiceImpact[] Impacts(JsonElement services, DockerProjectItem project, ComposeVolumePlan volumes)
     {
         var existing = project.Members.GroupBy(m => m.Service!, StringComparer.Ordinal)
             .ToDictionary(g => g.Key, g => g.Count(), StringComparer.Ordinal);
@@ -174,15 +177,7 @@ internal sealed partial class DockerComposeSources
                 DockerStackValidation.IsApplicationResourceName(service.Name) ||
                 !service.Value.TryGetProperty("image", out var image) || !DockerImageReference.IsValid(image.GetString()))
                 throw new InvalidDataException();
-            int mounts = 0, ports = 0;
-            if (service.Value.TryGetProperty("volumes", out var volumes))
-                foreach (var entry in volumes.EnumerateArray())
-                {
-                    if (!entry.TryGetProperty("source", out var src) || string.IsNullOrWhiteSpace(src.GetString()) ||
-                        !entry.TryGetProperty("target", out var dst) || dst.GetString()?.StartsWith('/') != true)
-                        throw new InvalidDataException();
-                    mounts++;
-                }
+            int mounts = volumes.Mounts.Count(m => m.Service == service.Name), ports = 0;
             if (service.Value.TryGetProperty("ports", out var bindings))
                 foreach (var binding in bindings.EnumerateArray())
                 {

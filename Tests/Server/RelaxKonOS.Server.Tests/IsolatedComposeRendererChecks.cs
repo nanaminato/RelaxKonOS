@@ -36,6 +36,9 @@ internal static class IsolatedComposeRendererChecks
             using var config = JsonDocument.Parse(response.Json);
             var services = config.RootElement.GetProperty("services");
             var api = services.GetProperty("api");
+            var plan = ComposeVolumePlan.Parse("team", config.RootElement, services);
+            TestAssert.Assert(plan.Mounts.Single() == new ComposeVolumeMount("api", new("volume", "team_data", "/data", false)),
+                "Rendered read-only volume did not resolve to exact Engine name and mode");
             TestAssert.Assert(!response.HasWarnings && services.TryGetProperty("job", out _) &&
                 api.GetProperty("environment").GetProperty("SAMPLE").GetString() == "selected" &&
                 api.GetProperty("image").GetString() == "api:2" &&

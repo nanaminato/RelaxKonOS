@@ -138,13 +138,16 @@ internal static class DockerObservationChecks
     private static async Task CheckPublisherAsync(DockerReadGrant grant, Inventory reader, DockerInventorySnapshot snapshot)
     {
         var original = reader.Rows.ToArray();
-        var api = original[0] with { Id = new string('f', 64), State = "running" };
+        var api = original[0] with { Id = new string('f', 64), State = "running",
+            Mounts = [new("volume", "team_data", "/data", true)] };
         var worker = original[1];
+        CheckVolumeProtection(api);
         var publisher = new Publisher(reader, api, worker);
         var host = new LocalReviewedComposeHost(publisher, TimeProvider.System, _ => reader);
         var candidate = new VerifiedComposeCandidate("team", new("", [], [], "rev"), "fingerprint",
             DateTimeOffset.UtcNow.AddMinutes(1), [new("api", "possible_replacement", 1, 1, 0),
-                new("worker", "retain_orphan", 1, 0, 0)], DockerComposeSources.InventoryDigest(snapshot)!, "fixture");
+                new("worker", "retain_orphan", 1, 0, 0)], DockerComposeSources.InventoryDigest(snapshot)!, "fixture",
+            new("team", [new("api", api.Mounts[0])]));
         int began = 0;
         var operation = Guid.NewGuid();
         Task<ComposeCompletion> Launch() => host.DispatchAsync(grant, operation, candidate,
@@ -192,6 +195,41 @@ internal static class DockerObservationChecks
         }
     }
 
+    private static void CheckVolumeProtection(EngineFact api)
+    {
+        var volume = new EngineFact(Volume, "team_data", "", "", "local", "local", "2025-01-01T00:00:00Z",
+            VolumeIdentity: new("team", "data"));
+        var mount = api.Mounts!.Single();
+        var plan = new ComposeVolumePlan("team", [new("api", mount)]);
+        ComposeServiceImpact[] impacts = [new("api", "possible_replacement", 1, 1, 0)];
+        var baseline = plan.Check([api, volume], true);
+        plan.CheckApplied([api, volume], impacts, baseline);
+
+        static void Deny(Action action)
+        {
+            try { action(); }
+            catch (DockerReadException error) when (error.ProblemCode == "docker.source_conflict") { return; }
+            throw new Exception("Unverified volume accepted");
+        }
+
+        Deny(() => plan.Check([volume], true));
+        Deny(() => plan.Check([api], true));
+        Deny(() => plan.Check([api, volume with { VolumeIdentity = null }], true));
+        Deny(() => plan.Check([api, volume with { VolumeIdentity = new("other", "data") }], true));
+        Deny(() => plan.Check([api, volume with { Driver = "plugin" }], true));
+        Deny(() => plan.Check([api, volume with { Scope = "global" }], true));
+        var external = api with { Name = "outside", Id = new string('8', 64), State = "exited", Compose = null };
+        Deny(() => plan.Check([api, volume, external], true));
+        Deny(() => plan.CheckApplied([api, volume, external], impacts, baseline));
+        Deny(() => plan.CheckApplied([api, volume with { Created = "2026-02-01T00:00:00Z" }], impacts, baseline));
+        foreach (var changed in new[] { mount with { Writable = !mount.Writable }, mount with { Destination = "/elsewhere" },
+            mount with { Source = "foreign" }, mount with { Type = "bind" } })
+            Deny(() => plan.CheckApplied([api with { Mounts = [changed] }, volume], impacts, baseline));
+        TestAssert.Assert(ComposeVolumePlan.Evidence("team", impacts, [api, external], [volume]) == null,
+            "Late external consumer accepted during recovery");
+        Console.WriteLine("PASS Compose volume ownership, stopped foreign consumer, recreation and mount mode drift.");
+    }
+
     private sealed class Publisher(Inventory reader, EngineFact api, EngineFact worker) : IComposePublisher
     {
         internal string Drift = "";
@@ -212,6 +250,8 @@ internal static class DockerObservationChecks
                 {
                     Writes++;
                     reader.Rows[0] = api;
+                    reader.Rows.Add(new(Volume, "team_data", "", "", "local", "local",
+                        "2025-01-01T00:00:00Z", VolumeIdentity: new("team", "data")));
                     if (Drift == "orphan") reader.Rows[1] = worker with { Id = new string('9', 64) };
                     return Task.FromResult(ReadOnlyMemory<byte>.Empty);
                 }
