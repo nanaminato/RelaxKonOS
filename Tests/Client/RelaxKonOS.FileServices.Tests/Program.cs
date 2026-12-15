@@ -298,8 +298,8 @@ sealed class FakeClient : IServerFileServices
  public List<HostAdministratorCredentials> ElevationCredentials { get; } = [];
  public FileServiceRuntimeState State = FileServiceRuntimeState.Running;
  public Task<FileServiceStatusDto> GetStatusAsync(CancellationToken ct = default) { Read("status"); StatusReads++; return Task.FromResult(new FileServiceStatusDto(FileServiceProtocol.Smb, State, "test", State == FileServiceRuntimeState.Running, true)); }
- public bool ManagedSharesSupported = true;
- public Task<FileServiceCapabilitiesDto> GetCapabilitiesAsync(CancellationToken ct = default) { Read("capabilities"); return Task.FromResult(new FileServiceCapabilitiesDto(Supported, Linux, Linux, ManagedSharesSupported, !Linux)); }
+ public bool ShareCreationSupported = true;
+ public Task<FileServiceCapabilitiesDto> GetCapabilitiesAsync(CancellationToken ct = default) { Read("capabilities"); return Task.FromResult(new FileServiceCapabilitiesDto(Supported, Linux, Linux, !Linux, true, ShareCreationSupported, true, true, true, true, true, null)); }
  public Func<ApplyShareChange, Task<ShareChangeResult>>? SubmitPatch;
  public Func<Guid, Task<ShareChangeResult>>? QueryPatch;
  public Task<ShareChangeResult> ApplyShareChangeAsync(ApplyShareChange request, CancellationToken ct = default) =>

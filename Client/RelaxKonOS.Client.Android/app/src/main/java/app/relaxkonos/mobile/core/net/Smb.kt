@@ -10,8 +10,19 @@ enum class SmbRuntimeState(val wire: String) {
 }
 enum class SmbAccess(val wire: String) { Read("read"), ReadWrite("readWrite") }
 data class SmbStatus(val state: SmbRuntimeState, val version: String?, val serviceActive: Boolean, val port445Listening: Boolean, val healthProblemCode: String?)
-data class SmbCapabilities(val supported: Boolean, val installSupported: Boolean, val sambaCredentialsSupported: Boolean,
-    val managedSharesSupported: Boolean, val windowsShareSecuritySupported: Boolean, val problemCode: String?)
+data class SmbCapabilities(
+    val supported: Boolean,
+    val installSupported: Boolean,
+    val sambaCredentialsSupported: Boolean,
+    val windowsShareSecuritySupported: Boolean,
+    val nativeSharesSupported: Boolean,
+    val shareCreationSupported: Boolean,
+    val configurationValidationSupported: Boolean,
+    val sharePermissionReadSupported: Boolean,
+    val sharePermissionChangeSupported: Boolean,
+    val shareRemovalSupported: Boolean,
+    val serviceControlSupported: Boolean,
+    val problemCode: String?)
 data class SmbPermission(val principal: String, val access: SmbAccess)
 data class SmbShare(val id: String, val name: String, val path: String, val description: String?, val readOnly: Boolean,
     val enabled: Boolean, val guestAllowed: Boolean, val permissions: List<SmbPermission>, val managed: Boolean, val drifted: Boolean,
@@ -76,8 +87,19 @@ internal object SmbWire {
             it.getBoolean("serviceActive"), it.getBoolean("port445Listening"), nullable(it, "healthProblemCode"))
     }
     fun capabilities(payload: String): SmbCapabilities = JSONObject(payload).let {
-        SmbCapabilities(it.getBoolean("supported"), it.getBoolean("installSupported"), it.getBoolean("sambaCredentialsSupported"),
-            it.getBoolean("managedSharesSupported"), it.getBoolean("windowsShareSecuritySupported"), nullable(it, "problemCode"))
+        SmbCapabilities(
+            supported = it.get("supported") as Boolean,
+            installSupported = it.get("installSupported") as Boolean,
+            sambaCredentialsSupported = it.get("sambaCredentialsSupported") as Boolean,
+            windowsShareSecuritySupported = it.get("windowsShareSecuritySupported") as Boolean,
+            nativeSharesSupported = it.get("nativeSharesSupported") as Boolean,
+            shareCreationSupported = it.get("shareCreationSupported") as Boolean,
+            configurationValidationSupported = it.get("configurationValidationSupported") as Boolean,
+            sharePermissionReadSupported = it.get("sharePermissionReadSupported") as Boolean,
+            sharePermissionChangeSupported = it.get("sharePermissionChangeSupported") as Boolean,
+            shareRemovalSupported = it.get("shareRemovalSupported") as Boolean,
+            serviceControlSupported = it.get("serviceControlSupported") as Boolean,
+            problemCode = nullable(it, "problemCode"))
     }
     fun permissions(payload: String, expectedRef: String): SmbPermissionDetails {
         val root = JSONObject(payload)

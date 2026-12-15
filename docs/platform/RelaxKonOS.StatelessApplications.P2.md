@@ -146,7 +146,7 @@ flowchart TD
 
 - [FileServiceManager](../../RelaxKonOS.Server/FileServices/FileServiceManager.cs)存在无提供者返回空列表的路径。[Linux 提供者](../../RelaxKonOS.Server/FileServices/SmbProviders.cs#L22)已在 03a-1 隔离整表提交，改用单项目标和私有列表修订。Helper 只读 [/etc/samba/relaxkonos.conf](../../RelaxKonOS.PrivilegedHelper/Program.cs#L1081)，文件不存在时返回空集合。不能直接把扩大后的全量列表传给旧序列化器。
 - [Windows 原生操作](../../RelaxKonOS.PrivilegedHelper/WindowsSmbNativeOperations.cs#L77)已经列举有路径的非默认共享；当前排除 IPC$ 及名称以 $ 结尾的共享。提供者用 [WindowsSmbOwnershipLedger](../../RelaxKonOS.Server/FileServices/WindowsSmbOwnershipLedger.cs) 的 PathHash 和 SnapshotHash 标记 Managed 与 Drifted。更新要求台账命中且匹配，并可能调用 EnsureServerSecurityAsync。
-- [FileServicesViewModel](../../Applications/RelaxKonOS.App.FileServices/FileServicesViewModel.cs)当前用 ManagedSharesSupported 决定是否加载列表，部分编辑逻辑只允许 Managed。必须同时修改发现能力、服务端校验与客户端动作绑定，仅改 UI 无法解除耦合。
+- [FileServicesViewModel](../../Applications/RelaxKonOS.App.FileServices/FileServicesViewModel.cs)已分离原生枚举、配置评审、权限读写和服务动作。全量编辑路径仍需替换为专用意图。
 
 ### 5.2 接口与动作矩阵
 

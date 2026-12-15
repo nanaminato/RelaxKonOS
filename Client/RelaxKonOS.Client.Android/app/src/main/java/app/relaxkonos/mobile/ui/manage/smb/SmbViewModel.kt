@@ -75,7 +75,7 @@ internal class SmbViewModel(private val session: AuthSession, private val smb: S
         val request = generation
         val interaction = interactionVersion
         fun current() = interactionActive && interactionVersion == interaction && generation == request && !state.busy &&
-            state.owner === owner && state.facts === facts && facts.shares?.any { it === share } == true
+            state.owner === owner && state.facts === facts && facts.capabilities.sharePermissionReadSupported && facts.shares?.any { it === share } == true
         if (!current()) return null
         val result = smb.permissions(owner, share.shareRef)
         return (result as? ApiResult.Success)?.value?.takeIf { current() }

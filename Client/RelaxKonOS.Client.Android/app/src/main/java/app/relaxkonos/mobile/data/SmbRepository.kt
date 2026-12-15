@@ -27,7 +27,7 @@ class SmbRepository(private val gateway: RelaxKonGateway, private val session: A
         val status = call(owner, gateway::smbStatus); if (status !is ApiResult.Success) return failure(status)
         val connection = call(owner, gateway::smbConnection); if (connection !is ApiResult.Success) return failure(connection)
         val manageable = caps.value.supported && status.value.state.manageable
-        val shares = if (manageable) call(owner, gateway::smbShares) else null
+        val shares = if (manageable && caps.value.nativeSharesSupported) call(owner, gateway::smbShares) else null
         if (shares != null && shares !is ApiResult.Success) return failure(shares)
         val users = if (manageable && caps.value.sambaCredentialsSupported) call(owner, gateway::smbUsers) else null
         if (users is ApiResult.Problem && users.status < 500) return failure(users)
@@ -36,7 +36,7 @@ class SmbRepository(private val gateway: RelaxKonGateway, private val session: A
     }
     suspend fun previewPatch(owner: SessionState.Active, snapshot: SmbFacts, patch: SmbPatch): ApiResult<SmbPatchReview> {
         verify(owner)
-        require(owner.privilegedOperations && snapshot.capabilities.supported && snapshot.status.state.manageable &&
+        require(owner.privilegedOperations && snapshot.capabilities.supported && snapshot.capabilities.configurationValidationSupported && snapshot.status.state.manageable &&
             snapshot.shares?.singleOrNull { it.shareRef == patch.target.shareRef } == patch.target)
         return call(owner) { url, token -> gateway.smbPreviewPatch(url, token, patch) }
     }
@@ -155,10 +155,16 @@ class SmbRepository(private val gateway: RelaxKonGateway, private val session: A
         require(!facts.usersUnavailable)
         when (change.kind) {
             SmbChangeKind.PatchShare, SmbChangeKind.PatchOwnedShare -> error("Use the reviewed patch workflow")
-            SmbChangeKind.Start -> require(facts.status.state == SmbRuntimeState.Stopped)
-            SmbChangeKind.Stop, SmbChangeKind.Restart -> require(facts.status.state == SmbRuntimeState.Running)
+            SmbChangeKind.Start -> require(facts.capabilities.serviceControlSupported && facts.status.state == SmbRuntimeState.Stopped)
+            SmbChangeKind.Stop, SmbChangeKind.Restart -> require(facts.capabilities.serviceControlSupported && facts.status.state == SmbRuntimeState.Running)
             SmbChangeKind.CreateShare, SmbChangeKind.UpdateShare, SmbChangeKind.DeleteShare -> {
-                require(facts.capabilities.managedSharesSupported && facts.completeShares && facts.shares != null)
+                require(facts.capabilities.nativeSharesSupported && facts.completeShares && facts.shares != null)
+                require(when (change.kind) {
+                    SmbChangeKind.CreateShare -> facts.capabilities.shareCreationSupported
+                    SmbChangeKind.UpdateShare -> facts.capabilities.sharePermissionChangeSupported
+                    SmbChangeKind.DeleteShare -> facts.capabilities.shareRemovalSupported
+                    else -> false
+                })
                 if (change.kind != SmbChangeKind.CreateShare) {
                     val target = facts.shares.single { it.id == change.target }
                     require(target.managed && !target.drifted)

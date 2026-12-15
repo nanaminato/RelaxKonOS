@@ -13,7 +13,7 @@ internal static class PatchPreviewChecks
 
         var external = new FileShareDto("external", "external", @"D:\team", "before", false, true, false, [], false);
         var client = new FakeClient { ProviderId = "windows.netshare", ShareData = [external] };
-        client.ManagedSharesSupported = false;
+        client.ShareCreationSupported = false;
         var vm = new FileServicesViewModel(client, new Permissions(), () => true, key => key);
         await vm.StartAsync();
         Check(vm.Shares.Single() == external && !vm.NewShareCommand.CanExecute(null) && vm.StopCommand.CanExecute(null),

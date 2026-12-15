@@ -11,12 +11,18 @@ public sealed record FileServiceStatusDto(
     [property: JsonPropertyName("healthProblemCode")] string? HealthProblemCode = null);
 
 public sealed record FileServiceCapabilitiesDto(
-    [property: JsonPropertyName("supported")] bool Supported,
-    [property: JsonPropertyName("installSupported")] bool InstallSupported,
-    [property: JsonPropertyName("sambaCredentialsSupported")] bool SambaCredentialsSupported,
-    [property: JsonPropertyName("managedSharesSupported")] bool ManagedSharesSupported,
-    [property: JsonPropertyName("windowsShareSecuritySupported")] bool WindowsShareSecuritySupported,
-    [property: JsonPropertyName("problemCode")] string? ProblemCode = null);
+    [property: JsonRequired, JsonPropertyName("supported")] bool Supported,
+    [property: JsonRequired, JsonPropertyName("installSupported")] bool InstallSupported,
+    [property: JsonRequired, JsonPropertyName("sambaCredentialsSupported")] bool SambaCredentialsSupported,
+    [property: JsonRequired, JsonPropertyName("windowsShareSecuritySupported")] bool WindowsShareSecuritySupported,
+    [property: JsonRequired, JsonPropertyName("nativeSharesSupported")] bool NativeSharesSupported,
+    [property: JsonRequired, JsonPropertyName("shareCreationSupported")] bool ShareCreationSupported,
+    [property: JsonRequired, JsonPropertyName("configurationValidationSupported")] bool ConfigurationValidationSupported,
+    [property: JsonRequired, JsonPropertyName("sharePermissionReadSupported")] bool SharePermissionReadSupported,
+    [property: JsonRequired, JsonPropertyName("sharePermissionChangeSupported")] bool SharePermissionChangeSupported,
+    [property: JsonRequired, JsonPropertyName("shareRemovalSupported")] bool ShareRemovalSupported,
+    [property: JsonRequired, JsonPropertyName("serviceControlSupported")] bool ServiceControlSupported,
+    [property: JsonRequired, JsonIgnore(Condition = JsonIgnoreCondition.Never), JsonPropertyName("problemCode")] string? ProblemCode);
 
 public sealed record FileSharePermissionDto(
     [property: JsonPropertyName("principal")] string Principal,

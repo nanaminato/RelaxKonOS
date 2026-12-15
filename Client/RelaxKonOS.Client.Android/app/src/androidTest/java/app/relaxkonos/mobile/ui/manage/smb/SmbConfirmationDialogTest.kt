@@ -25,7 +25,7 @@ import org.junit.Test
 
 class SmbConfirmationDialogTest {
     @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
-    private val facts = SmbFacts(SmbCapabilities(true, true, true, true, false, null),
+    private val facts = SmbFacts(SmbCapabilities(true, true, true, false, true, true, true, true, true, true, true, null),
         SmbStatus(SmbRuntimeState.Running, "4", true, true, null), emptyList(), listOf(SmbUser("review-user", true, true)),
         SmbConnection("review-host", 445, "\\\\review-host", "smb://review-host"), "complete")
     private val pending = mutableStateOf(SmbConfirmation(facts, SmbChange(SmbChangeKind.Password, "review-user")))

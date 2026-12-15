@@ -17,7 +17,19 @@ public sealed class LinuxSambaFileServiceProvider(ISambaPlatformAdapter platform
         // an invalid Samba configuration. Only an explicit unsupported-platform result removes
         // Linux Samba capabilities.
         var supported = status.HealthProblemCode != FileServiceProblemCodes.UnsupportedPlatform;
-        return new FileServiceCapabilitiesDto(supported, supported, supported, supported, false, status.HealthProblemCode);
+        return new FileServiceCapabilitiesDto(
+            Supported: supported,
+            InstallSupported: supported,
+            SambaCredentialsSupported: supported,
+            WindowsShareSecuritySupported: false,
+            NativeSharesSupported: supported,
+            ShareCreationSupported: false,
+            ConfigurationValidationSupported: supported,
+            SharePermissionReadSupported: supported,
+            SharePermissionChangeSupported: false,
+            ShareRemovalSupported: false,
+            ServiceControlSupported: supported,
+            ProblemCode: status.HealthProblemCode);
     }
     public Task<FileServiceOperationResultDto> InstallAsync(Guid id, CancellationToken ct) => platform.InstallAsync(id, ct);
     public Task<FileServiceOperationResultDto> LifecycleAsync(SmbLifecycleAction action, Guid id, CancellationToken ct) => platform.LifecycleAsync(action, id, ct);
@@ -52,7 +64,20 @@ public sealed class WindowsSmbFileServiceProvider(IWindowsSmbPlatformAdapter pla
     public async Task<FileServiceCapabilitiesDto> GetCapabilitiesAsync(CancellationToken ct)
     {
         var status = await GetStatusAsync(ct);
-        return new FileServiceCapabilitiesDto(status.State != FileServiceRuntimeState.Unsupported, WindowsPlatformInfo.IsWindowsServer(), false, true, true, status.HealthProblemCode);
+        var supported = status.State != FileServiceRuntimeState.Unsupported;
+        return new FileServiceCapabilitiesDto(
+            Supported: supported,
+            InstallSupported: WindowsPlatformInfo.IsWindowsServer(),
+            SambaCredentialsSupported: false,
+            WindowsShareSecuritySupported: supported,
+            NativeSharesSupported: supported,
+            ShareCreationSupported: supported,
+            ConfigurationValidationSupported: supported,
+            SharePermissionReadSupported: supported,
+            SharePermissionChangeSupported: supported,
+            ShareRemovalSupported: false,
+            ServiceControlSupported: supported,
+            ProblemCode: status.HealthProblemCode);
     }
     public Task<FileServiceOperationResultDto> InstallAsync(Guid id, CancellationToken ct) => WindowsPlatformInfo.IsWindowsServer()
         ? platform.InstallAsync(id, ct)

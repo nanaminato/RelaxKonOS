@@ -79,7 +79,7 @@ public sealed partial class FileServicesViewModel
 
     public bool ShowPatch => _detached == null && PatchEligible;
 
-    private bool PatchEligible => CanManage && PermissionTarget() is
+    private bool PatchEligible => CanManage && Capabilities?.ConfigurationValidationSupported == true && PermissionTarget() is
     {
         Ownership: ShareOwnershipEvidence.NoRecord,
         Resource: { ProviderId: "windows.netshare" or "samba.disk", Revision.Length: > 0,

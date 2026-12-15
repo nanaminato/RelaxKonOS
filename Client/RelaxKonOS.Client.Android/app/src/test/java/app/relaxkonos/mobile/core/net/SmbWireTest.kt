@@ -5,6 +5,17 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class SmbWireTest {
+    @Test fun `native enumeration and creation require separate boolean fields`() {
+        val payload = JSONObject("""{"supported":true,"installSupported":false,"sambaCredentialsSupported":false,"windowsShareSecuritySupported":false,"nativeSharesSupported":true,"shareCreationSupported":false,"configurationValidationSupported":false,"sharePermissionReadSupported":false,"sharePermissionChangeSupported":false,"shareRemovalSupported":false,"serviceControlSupported":false,"problemCode":null}""")
+        val caps = SmbWire.capabilities(payload.toString())
+        assertTrue(caps.nativeSharesSupported)
+        assertFalse(caps.shareCreationSupported)
+        payload.put("shareCreationSupported", "true")
+        assertTrue(runCatching { SmbWire.capabilities(payload.toString()) }.isFailure)
+        payload.remove("shareCreationSupported")
+        assertTrue(runCatching { SmbWire.capabilities(payload.toString()) }.isFailure)
+    }
+
     @Test fun `synchronous SMB receipts explicitly distinguish disk only changes`() {
         val payload = """{"operationId":"11111111-1111-1111-1111-111111111111","succeeded":true,"problemCode":null,"configurationOnly":true}"""
         assertTrue(SmbWire.receipt(payload).configurationOnly)

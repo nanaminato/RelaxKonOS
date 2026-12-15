@@ -592,7 +592,7 @@ public class ShareDialogClient : DispatchProxy
     public bool Windows { get; set; }
     protected override object? Invoke(MethodInfo? method, object?[]? args) => method!.Name switch
     {
-        "GetCapabilitiesAsync" => Task.FromResult(new FileServiceCapabilitiesDto(true, false, Samba, true, Windows)),
+        "GetCapabilitiesAsync" => Task.FromResult(new FileServiceCapabilitiesDto(true, false, Samba, Windows, true, true, true, true, true, true, true, null)),
         "GetStatusAsync" => Task.FromResult(new FileServiceStatusDto(FileServiceProtocol.Smb, FileServiceRuntimeState.Running, "test", true, true)),
         "ListUsersAsync" => Task.FromResult<IReadOnlyList<FileServiceUserDto>>([]),
         "ObserveSharesAsync" => Task.FromResult(new Observation<FileShareItem>(

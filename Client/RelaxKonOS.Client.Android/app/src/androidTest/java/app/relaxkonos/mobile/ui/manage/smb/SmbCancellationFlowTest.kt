@@ -55,7 +55,7 @@ class SmbCancellationFlowTest {
         override fun read() = bytes
         override fun write(bytes: ByteArray) { this.bytes = bytes.copyOf() }
     }
-    private val facts = SmbFacts(SmbCapabilities(true, true, true, true, false, null),
+    private val facts = SmbFacts(SmbCapabilities(true, true, true, false, true, true, true, true, true, true, true, null),
         SmbStatus(SmbRuntimeState.Running, "4", true, true, null), emptyList(), emptyList(),
         SmbConnection("review-host", 445, "\\\\review-host\\", "smb://review-host/"), "complete")
     private fun show(includeUser: Boolean = false, notInstalled: Boolean = false) {

@@ -22,7 +22,7 @@ class SmbRepositoryTest {
     private val journal = SmbMutationJournal(storage)
     private val elevation = ElevationRepository(gateway, session, CredentialVault(InMemoryVaultStorage(), FakeVaultCrypto()), app.relaxkonos.mobile.data.UsageMemoryStore(app.relaxkonos.mobile.data.InMemoryUsageMemoryStorage()))
     private val repository = SmbRepository(gateway, session, elevation, journal)
-    private val facts = SmbFacts(SmbCapabilities(true, true, true, true, false, null),
+    private val facts = SmbFacts(SmbCapabilities(true, true, true, false, true, true, true, true, true, true, true, null),
         SmbStatus(SmbRuntimeState.Running, "4.20", true, true, null),
         listOf(SmbShare("opaque", "share", "/srv/data", null, false, true, false, emptyList(), true, false)),
         listOf(SmbUser("alice", true, true)), SmbConnection("host", 445, "prefix", "smb://host/"), "complete")
@@ -39,7 +39,7 @@ class SmbRepositoryTest {
     }
     @Test fun `native shares remain observable with managed share operations disabled`() = runTest {
         val owner = signIn()
-        gateway.onSmbCapabilities = { ApiResult.Success(facts.capabilities.copy(managedSharesSupported = false)) }
+        gateway.onSmbCapabilities = { ApiResult.Success(facts.capabilities.copy(shareRemovalSupported = false)) }
         val rows = listOf(facts.shares!!.single().copy(canRemove = true))
         gateway.onSmbShares = { ApiResult.Success(SmbShareObservation("complete", rows)) }
         val snapshot = (repository.facts(owner) as ApiResult.Success).value

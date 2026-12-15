@@ -37,7 +37,7 @@ class SmbViewModelTest {
     private val elevation = ElevationRepository(gateway, session, CredentialVault(InMemoryVaultStorage(), FakeVaultCrypto()), UsageMemoryStore(InMemoryUsageMemoryStorage()))
     private val smb = SmbRepository(gateway, session, elevation, journal)
     private val installations = InstallationRepository(gateway, session, elevation, index, InstallationRequestJournal(Storage()))
-    private val facts = SmbFacts(SmbCapabilities(true, true, true, true, false, null),
+    private val facts = SmbFacts(SmbCapabilities(true, true, true, false, true, true, true, true, true, true, true, null),
         SmbStatus(SmbRuntimeState.Running, "4", true, true, null), emptyList(), listOf(SmbUser("review-user", true, true)),
         SmbConnection("review-host", 445, "prefix", "smb://review-host"), "complete")
     private val store = ViewModelStore()

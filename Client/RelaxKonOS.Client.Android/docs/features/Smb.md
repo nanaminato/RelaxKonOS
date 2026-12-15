@@ -8,7 +8,7 @@
 
 ## 入口与当前事实
 
-主机支持 SMB 且服务处于运行或停止状态时，单独请求共享列表。即使 `managedSharesSupported` 为 false 也显示已观测的共享及权限详情。托管创建、更新和删除仍需该能力与完整列表，更新与删除还需要对应的逐项动作。
+服务运行或停止且 `nativeSharesSupported` 为真时读取共享。创建、编辑授权、删除分别检查 `shareCreationSupported`、`sharePermissionChangeSupported`、`shareRemovalSupported`，并校验列表完整性及目标动作。权限详情、配置评审、服务控制分别使用 `sharePermissionReadSupported`、`configurationValidationSupported`、`serviceControlSupported`。能力缺失或类型错误时拒绝该响应。
 
 共享卡片与详情按服务端证据分别显示 Windows 原生共享或 Samba 磁盘配置、创建记录、专属文件、归属未知、待核对，以及现场变更和权限缺口。仅 noRecord 显示为外部定义。专属文件不能证明当前安装拥有该共享。
 
