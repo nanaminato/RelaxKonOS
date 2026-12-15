@@ -1,3 +1,5 @@
+using Microsoft.AspNetCore.Authorization;
+using RelaxKonOS.Protocol.Common;
 using RelaxKonOS.Protocol.FileServices;
 using RelaxKonOS.Protocol.Privileged;
 using RelaxKonOS.Server.FileServices;
@@ -14,7 +16,12 @@ public static class FileServiceEndpoints
         var group = app.MapGroup(FileServiceApiRoutes.Smb).RequireAuthorization().WithTags("File Services").RequireHostFeature(ServerHostFeature.FileServices);
         group.MapGet(FileServiceApiRoutes.RelativeToSmb(FileServiceApiRoutes.Status), (IFileServiceManager manager, CancellationToken ct) => manager.GetStatusAsync(ct)).RequireAuthorization("FileServicesRead");
         group.MapGet(FileServiceApiRoutes.RelativeToSmb(FileServiceApiRoutes.Capabilities), (IFileServiceManager manager, CancellationToken ct) => manager.GetCapabilitiesAsync(ct)).RequireAuthorization("FileServicesRead");
-        group.MapGet(FileServiceApiRoutes.RelativeToSmb(FileServiceApiRoutes.Shares), (IFileServiceManager manager, CancellationToken ct) => ReadAsync(() => manager.ListSharesAsync(ct))).RequireAuthorization("FileServicesRead");
+        group.MapGet(FileServiceApiRoutes.RelativeToSmb(FileServiceApiRoutes.Shares), (HttpContext context,
+            IAuthorizationService authorization, IFileServiceManager manager, CancellationToken ct) => ReadAsync(async () =>
+        {
+            var canManage = (await authorization.AuthorizeAsync(context.User, context, "FileServicesManage")).Succeeded;
+            return RestrictShareActions(await manager.ObserveSharesAsync(ct), canManage);
+        })).RequireAuthorization("FileServicesRead");
         group.MapGet(FileServiceApiRoutes.RelativeToSmb(FileServiceApiRoutes.Connection), (IFileServiceManager manager) => Results.Ok(manager.GetConnectionInfo())).RequireAuthorization("FileServicesRead");
         group.MapPost(FileServiceApiRoutes.RelativeToSmb(FileServiceApiRoutes.Start), (HttpContext context, IHostElevationSessionStore elevations, IFileServiceAudit audit, IFileServiceManager manager, CancellationToken ct) => RunAsync(context, elevations, audit, "start", ElevationTarget, () => manager.LifecycleAsync(SmbLifecycleAction.Start, ct))).RequireAuthorization("FileServicesManage");
         group.MapPost(FileServiceApiRoutes.RelativeToSmb(FileServiceApiRoutes.Stop), (HttpContext context, IHostElevationSessionStore elevations, IFileServiceAudit audit, IFileServiceManager manager, CancellationToken ct) => RunAsync(context, elevations, audit, "stop", ElevationTarget, () => manager.LifecycleAsync(SmbLifecycleAction.Stop, ct))).RequireAuthorization("FileServicesManage");
@@ -46,6 +53,22 @@ public static class FileServiceEndpoints
         return result.Succeeded ? Results.Ok(result) : Results.Problem(statusCode: Status(result.ProblemCode), extensions: new Dictionary<string, object?> { ["problemCode"] = result.ProblemCode, ["operationId"] = result.OperationId });
     }
     private static int Status(string? code) => code is FileServiceProblemCodes.ShareConflict ? StatusCodes.Status409Conflict : StatusCodes.Status400BadRequest;
+    internal static Observation<FileShareItem> RestrictShareActions(Observation<FileShareItem> observation, bool canManage)
+    {
+        if (canManage) return observation;
+        return observation with
+        {
+            Items = observation.Items.Select(item => item with
+            {
+                Resource = item.Resource with
+                {
+                    Actions = item.Resource.Actions.Select(action => new ActionDecision(action.Action,
+                        ActionAvailability.Denied, "management_required")).ToArray()
+                }
+            }).ToArray()
+        };
+    }
+
     private static async Task<IResult> ReadAsync<T>(Func<Task<T>> read)
     {
         try { return Results.Ok(await read()); }

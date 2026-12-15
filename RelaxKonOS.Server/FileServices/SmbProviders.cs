@@ -1,3 +1,4 @@
+using RelaxKonOS.Protocol.Common;
 using RelaxKonOS.Protocol.FileServices;
 using RelaxKonOS.Protocol.Privileged;
 
@@ -20,7 +21,20 @@ public sealed class LinuxSambaFileServiceProvider(ISambaPlatformAdapter platform
     }
     public Task<FileServiceOperationResultDto> InstallAsync(Guid id, CancellationToken ct) => platform.InstallAsync(id, ct);
     public Task<FileServiceOperationResultDto> LifecycleAsync(SmbLifecycleAction action, Guid id, CancellationToken ct) => platform.LifecycleAsync(action, id, ct);
-    public Task<IReadOnlyList<FileShareDto>> ListSharesAsync(CancellationToken ct) => platform.ReadManagedSharesAsync(ct);
+    public async Task<Observation<FileShareItem>> ObserveSharesAsync(CancellationToken ct)
+    {
+        const string source = "samba.dedicated";
+        try
+        {
+            var shares = await platform.ReadManagedSharesAsync(ct);
+            var summary = ObservationSummary.Create(DateTimeOffset.UtcNow,
+                [new(source, ObservationSourceStatus.Succeeded, [new(source, "native_graph_unverified", false)])]);
+            return new(summary, shares.Select(share => ShareObservations.Item(source, share,
+                share.Managed ? ShareOwnershipEvidence.DedicatedFile : ShareOwnershipEvidence.Unknown,
+                null, true, false)).ToArray());
+        }
+        catch (FileServiceReadException) { return ShareObservations.Missing(source); }
+    }
     public async Task<FileServiceOperationResultDto> CreateShareAsync(UpsertFileShareRequest request, Guid id, CancellationToken ct)
     {
         if (SmbValidators.ValidateShare(request, windows: false) is { } invalid) return new FileServiceOperationResultDto(id, false, invalid);
@@ -64,13 +78,46 @@ public sealed class WindowsSmbFileServiceProvider(IWindowsSmbPlatformAdapter pla
         return inventory.Items;
     }
 
-    public async Task<IReadOnlyList<FileShareDto>> ListSharesAsync(CancellationToken ct)
+    public async Task<Observation<FileShareItem>> ObserveSharesAsync(CancellationToken ct)
     {
-        var shares = await ReadCompleteSharesAsync(ct);
-        var owned = await ledger.ListAsync(ct);
-        return shares.Select(item => owned.TryGetValue(item.Share.Id, out var snapshot)
-            ? item.Share with { Managed = true, Drifted = !Matches(snapshot, item) }
-            : item.Share with { Managed = false }).ToArray();
+        const string native = "windows.netshare";
+        const string ownership = "windows.ownership";
+        SmbWindowsInventory inventory;
+        try { inventory = await platform.ObserveSharesAsync(ct); }
+        catch (FileServiceReadException) { return ShareObservations.Missing(native); }
+        if (!inventory.Complete && inventory.Items.Count == 0) return ShareObservations.Missing(native);
+
+        var issues = new List<ObservationIssue>();
+        if (!inventory.Complete) issues.Add(new(native, "enumeration_incomplete", true));
+        if (inventory.Items.Any(x => x.Dacl == SmbDaclState.Unreadable))
+            issues.Add(new(native, "descriptor_unreadable", true));
+        IReadOnlyDictionary<string, WindowsSmbOwnershipRecord>? owned = null;
+        try { owned = await ledger.ListAsync(ct); }
+        catch (Exception e) when (e is Microsoft.Data.Sqlite.SqliteException or IOException or UnauthorizedAccessException
+            or InvalidOperationException or InvalidCastException) { ct.ThrowIfCancellationRequested(); }
+
+        var sources = new List<ObservationSource> { new(native, ObservationSourceStatus.Succeeded, issues) };
+        if (owned is null)
+            sources.Add(new(ownership, ObservationSourceStatus.Failed, [new(ownership, "ledger_unavailable", true)]));
+        else
+        {
+            var ids = inventory.Items.Select(x => x.Share.Id).ToHashSet(StringComparer.Ordinal);
+            var orphan = inventory.Complete && owned.Values.Any(x => !x.Name.EndsWith('$') && !ids.Contains(x.Id));
+            sources.Add(new(ownership, ObservationSourceStatus.Succeeded,
+                orphan ? [new(ownership, "unmatched_record", true)] : []));
+        }
+        var summary = ObservationSummary.Create(DateTimeOffset.UtcNow, sources);
+        return new(summary, inventory.Items.Select(item =>
+        {
+            var record = owned?.GetValueOrDefault(item.Share.Id);
+            var evidence = owned is null ? ShareOwnershipEvidence.Unknown :
+                record is null ? ShareOwnershipEvidence.NoRecord :
+                record.ReconciliationRequired ? ShareOwnershipEvidence.Pending : ShareOwnershipEvidence.Recorded;
+            var share = item.Share with { Managed = record is not null,
+                Drifted = record is not null && !Matches(record, item) };
+            return ShareObservations.Item(native, share, evidence, item.Fingerprint(),
+                item.Dacl != SmbDaclState.Unreadable, summary.Outcome == ObservationOutcome.Complete);
+        }).ToArray());
     }
 
     private static bool Matches(WindowsSmbOwnershipRecord record, SmbWindowsItem item) =>

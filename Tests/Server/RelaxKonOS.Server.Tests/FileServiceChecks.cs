@@ -1,3 +1,4 @@
+using RelaxKonOS.Protocol.Common;
 using RelaxKonOS.Protocol.FileServices;
 using RelaxKonOS.Server.FileServices;
 
@@ -135,9 +136,27 @@ public static class FileServiceChecks
             var fingerprint = await shareLedger.GetAsync(createRequest.Name, CancellationToken.None);
             Check(created.Succeeded && fingerprint is not null && fingerprint.SnapshotHash.Length == 64 && !fingerprint.SnapshotHash.Contains('\n'),
                 "Ownership ledger records the SHA-256 share fingerprint instead of the raw snapshot text");
-            var listed = await shareProvider.ListSharesAsync(CancellationToken.None);
-            Check(listed.Count == 1 && listed[0] is { Managed: true, Drifted: false },
+            var listed = await shareProvider.ObserveSharesAsync(CancellationToken.None);
+            Check(listed.Items.Count == 1 && listed.Items[0].Resource.Value is { Managed: true, Drifted: false },
                 "A freshly created Windows share is owned and never reported as drifted");
+            var restricted = RelaxKonOS.Server.Endpoints.FileServiceEndpoints.RestrictShareActions(listed, false);
+            Check(restricted.Items.Single().Resource.Actions.All(a => a.Availability == ActionAvailability.Denied)
+                && listed.Items.Single().Resource.Actions.All(a => a.Availability == ActionAvailability.RequiresConfirmation),
+                "Read-only policy exposed share management actions or mutated the source observation");
+            sharePlatform.Complete = false;
+            var partial = await shareProvider.ObserveSharesAsync(default);
+            Check(partial.Summary.Outcome == ObservationOutcome.Partial && partial.Items.Count == 1 &&
+                partial.Items[0].Resource.Actions.All(a => a.Availability == ActionAvailability.Unknown),
+                "Partial enumeration did not preserve read-only rows");
+            sharePlatform.Complete = true;
+            shareLedger.Offline = true;
+            var offline = await shareProvider.ObserveSharesAsync(default);
+            var json = JsonSerializer.Serialize(offline, RelaxKonOsJsonOptions.Default);
+            var decoded = JsonSerializer.Deserialize<Observation<FileShareItem>>(json, RelaxKonOsJsonOptions.Default)!;
+            Check(decoded.Summary.Outcome == ObservationOutcome.Partial &&
+                decoded.Items.Single() is { Ownership: ShareOwnershipEvidence.Unknown, Resource.Value.Managed: false } &&
+                !json.Contains("private ledger error"), "Ledger failure hid native shares or granted management");
+            shareLedger.Offline = false;
             foreach (var changed in new[] { createRequest with { Name = "renamed" },
                 createRequest with { Path = shareDirectory.CreateSubdirectory("other").FullName } })
             {
@@ -148,7 +167,7 @@ public static class FileServiceChecks
             foreach (var hash in new[] { null, new string('B', 64) })
             {
                 sharePlatform.DescriptorHash = hash;
-                Check((await shareProvider.ListSharesAsync(default)).Single().Drifted &&
+                Check((await shareProvider.ObserveSharesAsync(default)).Items.Single().Resource.Value.Drifted &&
                     !(await shareProvider.DeleteShareAsync(createRequest.Name, Guid.NewGuid(), default)).Succeeded,
                     "Unreadable or changed descriptor cannot authorize removal");
             }
@@ -161,7 +180,7 @@ public static class FileServiceChecks
             var raced = await shareProvider.UpdateShareAsync(createRequest.Name, createRequest with { Description = "own" }, Guid.NewGuid(), default);
             Check(!raced.Succeeded && raced.ProblemCode == FileServiceProblemCodes.ReconciliationRequired &&
                 await shareLedger.GetAsync(createRequest.Name, default) == (fingerprint! with { ReconciliationRequired = true }) &&
-                (await shareProvider.ListSharesAsync(default)).Single().Drifted,
+                (await shareProvider.ObserveSharesAsync(default)).Items.Single().Resource.Value.Drifted,
                 "A concurrent remark edit was adopted as an owned snapshot");
             await shareLedger.UpsertAsync(fingerprint!, default);
             sharePlatform.ChangeAfterWrite = false;
@@ -169,7 +188,7 @@ public static class FileServiceChecks
             var updated = await shareProvider.UpdateShareAsync(createRequest.Name, createRequest with { GuestAllowed = true }, Guid.NewGuid(), CancellationToken.None);
             Check(updated.Succeeded, "An untouched Windows share updates without a false reconciliation refusal");
             sharePlatform.Shares[0] = sharePlatform.Shares[0] with { ReadOnly = true };
-            var drifted = (await shareProvider.ListSharesAsync(CancellationToken.None))[0];
+            var drifted = (await shareProvider.ObserveSharesAsync(CancellationToken.None)).Items[0].Resource.Value;
             var refused = await shareProvider.UpdateShareAsync(createRequest.Name, createRequest, Guid.NewGuid(), CancellationToken.None);
             Check(drifted.Drifted && !refused.Succeeded && refused.ProblemCode == FileServiceProblemCodes.ReconciliationRequired,
                 "An externally modified Windows share is still detected as drifted and refuses overwrite");
@@ -257,7 +276,7 @@ public static class FileServiceChecks
             try { await Task.Delay(10, ct); return new(id, true); }
             finally { Interlocked.Decrement(ref _activeLifecycleCalls); }
         }
-        public Task<IReadOnlyList<FileShareDto>> ListSharesAsync(CancellationToken ct) => Task.FromResult<IReadOnlyList<FileShareDto>>([]);
+        public Task<Observation<FileShareItem>> ObserveSharesAsync(CancellationToken ct) => Task.FromResult(ShareObservations.Missing("fixture"));
         public Task<FileServiceOperationResultDto> CreateShareAsync(UpsertFileShareRequest request, Guid id, CancellationToken ct) => Task.FromResult(new FileServiceOperationResultDto(id, true));
         public Task<FileServiceOperationResultDto> UpdateShareAsync(string id, UpsertFileShareRequest request, Guid operationId, CancellationToken ct) => Task.FromResult(new FileServiceOperationResultDto(operationId, true));
         public Task<FileServiceOperationResultDto> DeleteShareAsync(string id, Guid operationId, CancellationToken ct) => Task.FromResult(new FileServiceOperationResultDto(operationId, true));
@@ -326,7 +345,9 @@ public static class FileServiceChecks
             return Task.FromResult(true);
         }
         public Task<WindowsSmbOwnershipRecord?> GetAsync(string id, CancellationToken ct) => Task.FromResult(_shares.GetValueOrDefault(id));
-        public Task<IReadOnlyDictionary<string, WindowsSmbOwnershipRecord>> ListAsync(CancellationToken ct) => Task.FromResult<IReadOnlyDictionary<string, WindowsSmbOwnershipRecord>>(_shares);
+        public bool Offline;
+        public Task<IReadOnlyDictionary<string, WindowsSmbOwnershipRecord>> ListAsync(CancellationToken ct) =>
+            Offline ? throw new IOException("private ledger error") : Task.FromResult<IReadOnlyDictionary<string, WindowsSmbOwnershipRecord>>(_shares);
         public Task UpsertAsync(WindowsSmbOwnershipRecord record, CancellationToken ct) { _shares[record.Id] = record; return Task.CompletedTask; }
         public Task RemoveAsync(string id, CancellationToken ct) { _shares.Remove(id); return Task.CompletedTask; }
         public Task<WindowsSmbServerSecurityRecord?> GetServerSecurityAsync(CancellationToken ct) => Task.FromResult(_security);

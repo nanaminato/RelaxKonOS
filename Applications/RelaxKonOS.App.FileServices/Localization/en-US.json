@@ -1,4 +1,5 @@
 {
+    "file_services.shares_partial": "Some share details could not be verified. Shares are read-only.",
   "Culture": "en-US",
   "Strings": {
     "file_services.path_warning_title": "Confirm shared directory",

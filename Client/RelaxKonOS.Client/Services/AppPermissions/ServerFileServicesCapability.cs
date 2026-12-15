@@ -1,3 +1,4 @@
+using RelaxKonOS.Protocol.Common;
 using RelaxKonOS.AppSDK;
 using RelaxKonOS.Core.Applications;
 using RelaxKonOS.Protocol.FileServices;
@@ -16,8 +17,8 @@ internal sealed class ServerFileServicesCapability(AppId appId, IAppPermissionMa
     public Task<FileServiceCapabilitiesDto> GetCapabilitiesAsync(CancellationToken ct) =>
         InvokeAsync(token => Client.GetCapabilitiesAsync(token), false, ct);
 
-    public Task<IReadOnlyList<FileShareDto>> ListSharesAsync(CancellationToken ct) =>
-        InvokeAsync(token => Client.ListSharesAsync(token), false, ct);
+    public Task<Observation<FileShareItem>> ObserveSharesAsync(CancellationToken ct) =>
+        InvokeAsync(token => Client.ObserveSharesAsync(token), false, ct);
 
     public Task<FileServiceConnectionInfoDto> GetConnectionAsync(CancellationToken ct) =>
         InvokeAsync(token => Client.GetConnectionAsync(token), false, ct);

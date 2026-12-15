@@ -1,4 +1,5 @@
 {
+    "file_services.shares_partial": "共有情報の一部を確認できないため、閲覧のみ可能です。",
   "Culture": "ja-JP",
   "Strings": {
     "file_services.path_warning_title": "共有ディレクトリの確認",

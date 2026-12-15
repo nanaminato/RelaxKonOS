@@ -1,3 +1,4 @@
+using RelaxKonOS.Protocol.Common;
 using RelaxKonOS.Protocol.FileServices;
 
 namespace RelaxKonOS.Server.FileServices;
@@ -9,7 +10,7 @@ public sealed class FileServiceManager(IFileServiceProviderResolver resolver) : 
     private IFileServiceProvider? Provider => resolver.Resolve(FileServiceProtocol.Smb);
     public Task<FileServiceStatusDto> GetStatusAsync(CancellationToken ct) => Provider?.GetStatusAsync(ct) ?? Task.FromResult(UnsupportedStatus());
     public Task<FileServiceCapabilitiesDto> GetCapabilitiesAsync(CancellationToken ct) => Provider?.GetCapabilitiesAsync(ct) ?? Task.FromResult(UnsupportedCapabilities());
-    public Task<IReadOnlyList<FileShareDto>> ListSharesAsync(CancellationToken ct) => Provider?.ListSharesAsync(ct) ?? Task.FromResult<IReadOnlyList<FileShareDto>>([]);
+    public Task<Observation<FileShareItem>> ObserveSharesAsync(CancellationToken ct) => Provider?.ObserveSharesAsync(ct) ?? Task.FromResult(ShareObservations.Missing("smb", unsupported: true));
     public Task<IReadOnlyList<FileServiceUserDto>> ListUsersAsync(CancellationToken ct) => Provider?.ListUsersAsync(ct) ?? Task.FromResult<IReadOnlyList<FileServiceUserDto>>([]);
     public Task<FileServiceOperationResultDto> InstallAsync(CancellationToken ct) => Mutate(p => p.InstallAsync(Guid.NewGuid(), ct), ct);
     public Task<FileServiceOperationResultDto> LifecycleAsync(SmbLifecycleAction action, CancellationToken ct) => Mutate(p => p.LifecycleAsync(action, Guid.NewGuid(), ct), ct);

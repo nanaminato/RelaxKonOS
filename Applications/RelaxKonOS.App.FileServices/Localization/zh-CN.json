@@ -1,4 +1,5 @@
 {
+    "file_services.shares_partial": "部分共享信息无法核实，当前仅可查看。",
   "Culture": "zh-CN",
   "Strings": {
     "file_services.path_warning_title": "确认共享此目录",

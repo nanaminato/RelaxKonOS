@@ -1,3 +1,4 @@
+using RelaxKonOS.Protocol.Common;
 using RelaxKonOS.App.FileServices;
 using RelaxKonOS.AppSDK;
 using RelaxKonOS.Client.Apps.FileServices;
@@ -120,6 +121,15 @@ locationVm.ShowShareEditorAsync = async editing =>
 };
 await locationVm.EditShareCommand.ExecuteAsync(null);
 Check(editChecked && locationVm.CanChangeShareLocation && locationClient.Writes == 0, "Windows edit leaked constraints or wrote a new target");
+locationClient.PartialShares = true;
+await locationVm.RefreshCommand.ExecuteAsync(null);
+Check(locationVm.ShareCoverageIncomplete && locationVm.Shares.Count == 1 &&
+    !locationVm.NewShareCommand.CanExecute(null) && !locationVm.EditShareCommand.CanExecute(null) &&
+    !locationVm.DeleteShareCommand.CanExecute(null) && locationVm.StopCommand.CanExecute(null) &&
+    !await locationVm.SaveShareAsync(false) && locationClient.Writes == 0, "Partial coverage lost rows or opened share writes");
+locationClient.PartialShares = false;
+await locationVm.RefreshCommand.ExecuteAsync(null);
+Check(!locationVm.ShareCoverageIncomplete && locationVm.EditShareCommand.CanExecute(null), "Complete share refresh failed to recover");
 var targetClient = new FakeClient { Linux = true, ShareData = [originalShare, otherShare] };
 var targetVm = new FileServicesViewModel(targetClient, new Permissions(), () => true, RelaxKonOS.Client.Localization.LocalizedText.Get)
 { RequestHostAdministratorCredentialsAsync = _ => Task.FromResult<HostAdministratorCredentials?>(new("admin", "test")) };
@@ -266,7 +276,17 @@ sealed class FakeClient : IServerFileServices
  public FileServiceRuntimeState State = FileServiceRuntimeState.Running;
  public Task<FileServiceStatusDto> GetStatusAsync(CancellationToken ct = default) { Read("status"); StatusReads++; return Task.FromResult(new FileServiceStatusDto(FileServiceProtocol.Smb, State, "test", State == FileServiceRuntimeState.Running, true)); }
  public Task<FileServiceCapabilitiesDto> GetCapabilitiesAsync(CancellationToken ct = default) { Read("capabilities"); return Task.FromResult(new FileServiceCapabilitiesDto(Supported, Linux, Linux, true, !Linux)); }
- public Task<IReadOnlyList<FileShareDto>> ListSharesAsync(CancellationToken ct = default) { Read("shares"); return Task.FromResult(ShareData); }
+ public bool PartialShares;
+ public Task<Observation<FileShareItem>> ObserveSharesAsync(CancellationToken ct = default)
+ {
+     Read("shares");
+     var summary = ObservationSummary.Create(DateTimeOffset.UtcNow, [new("fixture", ObservationSourceStatus.Succeeded,
+         PartialShares ? [new("fixture", "partial", true)] : [])]);
+     return Task.FromResult(new Observation<FileShareItem>(summary, ShareData.Select(x =>
+         new FileShareItem(new("fixture", x.Id, "fixture", "test", x,
+             [new("edit", ActionAvailability.RequiresConfirmation, "test"), new("remove", ActionAvailability.RequiresConfirmation, "test")]),
+             x.Managed ? ShareOwnershipEvidence.Recorded : ShareOwnershipEvidence.NoRecord, true)).ToArray()));
+ }
  public Task<IReadOnlyList<FileServiceUserDto>> ListUsersAsync(CancellationToken ct = default) { Read("users"); UserReads++; return Task.FromResult<IReadOnlyList<FileServiceUserDto>>(Linux ? [new("nanami", false, true)] : []); }
  public Task<FileServiceConnectionInfoDto> GetConnectionAsync(CancellationToken ct = default) { Read("connection"); return Task.FromResult(new FileServiceConnectionInfoDto("host",445,"\\\\host\\","smb://host/")); }
  private Task<FileServiceOperationResultDto> Result() { Writes++; BeforeWriteReceipt?.Invoke(); if (RejectWrite is { } status) throw new HttpRequestException("test refusal", null, status); if (LoseWriteReceipt) throw new HttpRequestException("test lost receipt"); return Task.FromResult(new FileServiceOperationResultDto(Guid.NewGuid(),true)); }

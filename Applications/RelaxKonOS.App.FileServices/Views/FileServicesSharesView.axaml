@@ -9,6 +9,7 @@
             <Button Classes="primary" Content="{loc:Loc file_services.new_share}" Command="{Binding NewShareCommand}" />
             <Button Content="{loc:Loc file_services.edit}" Command="{Binding EditShareCommand}" />
             <Button Content="{loc:Loc file_services.delete}" Command="{Binding DeleteShareCommand}" />
+            <TextBlock IsVisible="{Binding ShowShareWarning}" Text="{Binding SharesNotice}" TextWrapping="Wrap" MaxWidth="420" VerticalAlignment="Center" />
         </WrapPanel>
         <TextBlock x:Name="ListNotice" Grid.Row="1" IsVisible="{Binding !Shares.Count}" Text="{Binding SharesNotice}"
                    Margin="8" TextWrapping="Wrap" HorizontalAlignment="Center" VerticalAlignment="Center" />

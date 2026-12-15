@@ -1,5 +1,9 @@
 # 内置应用无状态化实施记录
 
+## P2-03a · 共享列表接入公共观察结果
+
+Windows AMD64 Debug，--smb-samples-only、--file-services-only、--managed-component-cleanup-only、FileServices.Tests 全套及 WindowPreviews.Tests --file-share-dialog-only 通过。GET shares 和 SDK 统一返回 Observation<FileShareItem>，已同步服务端和桌面。模拟台账中断、分页缺失、读取权限限制、局部列表保留和完整刷新恢复。Linux 目前仅有专属文件证据，桌面共享写入暂时关闭。真实原生来源、授权目标引用与变更评审未放行。
+
 ## P2-03a · Windows 原生指纹与写后复核
 
 Windows AMD64 Debug，Helper、Server.Tests 构建及 --host-storage-only、--smb-samples-only、--file-services-only、--managed-component-cleanup-only 通过。指纹纳入完整描述符摘要、备注及原生属性。更新和删除前按旧指纹条件登记待核对，SQLite 重开后仍阻断。写后 Helper 指纹须与独立回读匹配，模拟并发备注变化、描述符变化和不可读均未认领。更新补偿保留原始描述符，删除失败不按名称重建。旧简化指纹不会自动升级，Server 与 Helper 同步更新。未对真实共享写入。仍需身份连续性、独立评审、局部备注发布和真实 Windows Server 故障验证。

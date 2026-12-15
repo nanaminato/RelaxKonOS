@@ -1,3 +1,4 @@
+using RelaxKonOS.Protocol.Common;
 using RelaxKonOS.App.FileServices;
 using RelaxKonOS.AppSDK;
 using System.Reflection;
@@ -588,7 +589,8 @@ public class ShareDialogClient : DispatchProxy
         "GetCapabilitiesAsync" => Task.FromResult(new FileServiceCapabilitiesDto(true, false, Samba, true, Windows)),
         "GetStatusAsync" => Task.FromResult(new FileServiceStatusDto(FileServiceProtocol.Smb, FileServiceRuntimeState.Running, "test", true, true)),
         "ListUsersAsync" => Task.FromResult<IReadOnlyList<FileServiceUserDto>>([]),
-        "ListSharesAsync" => Task.FromResult<IReadOnlyList<FileShareDto>>([]),
+        "ObserveSharesAsync" => Task.FromResult(new Observation<FileShareItem>(
+            ObservationSummary.Create(DateTimeOffset.UtcNow, [new("fixture", ObservationSourceStatus.Succeeded, [])]), [])),
         "GetConnectionAsync" => Task.FromResult(new FileServiceConnectionInfoDto("test", 445, @"\\test\", "smb://test/")),
         _ => throw new NotSupportedException(method.Name)
     };

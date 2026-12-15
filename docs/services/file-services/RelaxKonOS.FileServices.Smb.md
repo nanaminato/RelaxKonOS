@@ -133,7 +133,7 @@ POST   /api/v1.0/file-services/smb/install
 POST   /api/v1.0/file-services/smb/start
 POST   /api/v1.0/file-services/smb/stop
 POST   /api/v1.0/file-services/smb/restart
-GET    /api/v1.0/file-services/smb/shares
+GET    /api/v1.0/file-services/smb/shares    # Observation<FileShareItem>
 POST   /api/v1.0/file-services/smb/shares
 PUT    /api/v1.0/file-services/smb/shares/{shareId}
 DELETE /api/v1.0/file-services/smb/shares/{shareId}
@@ -182,7 +182,11 @@ Server 服务账户、Client、普通文件 Explorer 与任何用户输入都不
 
 Linux 的普通共享请求只携带单个目标和私有列表修订。Helper 在执行端重读固定 include 并逐字节验证可无损还原，拒绝混合外部段、重复标识、未知配置和全局 guest 策略变化。缺少已集成的 include 时拒绝变更，普通请求不创建或移动全局锚点。当前仍限已有专属文件，不能据此认领外部共享。Server 与 Helper 须同步更新。
 
-Windows 使用独立的 `SmbObserveWindowsShares` 读取本机 NetShareEnum 502 分页。只返回普通磁盘共享，排除隐藏名称、特殊类型及无路径项。失败页、重复游标、重复名称或超过预算时保留已确认项，标记 `Complete=false`。完整性仅描述这次普通列表枚举，不能用于证明卸载安全。当前业务列表与依赖完整列表的写操作遇到部分结果会拒绝，原生观察接口和客户端局部展示尚待接入。
+Windows 使用独立的 `SmbObserveWindowsShares` 读取本机 NetShareEnum 502 分页。只返回普通磁盘共享，排除隐藏名称、特殊类型及无路径项。失败页、重复游标、重复名称或超过预算时保留已确认项，标记 `Complete=false`。完整性仅描述这次普通列表枚举，不能用于证明卸载安全。业务列表保留部分结果。覆盖不足时桌面关闭共享变更入口。
+
+`ObserveSharesAsync` 通过 SDK 和 HTTP 返回 `Observation<FileShareItem>`，不接受旧数组。每项包含 `ObservedResource<FileShareDto>`、归属证据及共享权限可读性。Windows 将原生枚举与台账分列，区分未登记、待核对、已记录和未知。台账失败不隐藏原生行，孤立记录不补造共享。只读主体的管理动作由端点拒绝。ResourceKey 仅标识本次观察中的行，不能作为写入授权。当前修订不证明物理目录和同名共享的身份连续性。绑定主体的操作引用及独立评审接口尚待接入。
+
+Linux 专属文件只能证明局部配置，返回 Partial，直到能核对服务入口和静态配置图。该状态不代表 Samba 服务不可用。
 
 Helper 对原始安全描述符做 SHA-256 摘要，区分不可读、无 DACL、空 DACL 和非空 DACL，并单列拒绝与继承标记。允许项投影不能证明有效访问。HostGlobal 的共享指纹覆盖名称、路径、备注、描述符摘要、权限状态、连接上限和原生权限字段。瞬时连接数不参与比较。旧摘要不自动重新登记。指纹不能证明同名重建后的身份连续。Server 与 Helper 须同步升级。
 
