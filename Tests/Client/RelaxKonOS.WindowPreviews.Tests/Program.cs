@@ -431,9 +431,20 @@ static void CheckWindowStackFallback()
         Check(first.View.IsFocused, "A disabled editor falls back to the window frame.");
         editor.IsEnabled = true;
         Check(editor.Focus(), "The editor can take focus again.");
+        editor.CaretIndex = 3;
+        editor.SelectionStart = editor.SelectionEnd = 3;
         windows.Minimize(first);
+        editor.SelectAll();
         windows.ToggleTaskbar(first);
-        Check(editor.IsFocused, "Restoring from the taskbar resumes keyboard input.");
+        Check(editor.IsFocused && editor.CaretIndex == 3 && editor.SelectionStart == 3 && editor.SelectionEnd == 3,
+            "Restoring from the taskbar resumes typing at the insertion point before minimization.");
+        windows.Focus(newest);
+        editor.SelectAll();
+        windows.Focus(first);
+        Check(editor.IsFocused && editor.CaretIndex == 3 && editor.SelectedText == "",
+            "Switching windows also restores the insertion point before editing.");
+        host.KeyTextInput("!");
+        Check(editor.Text == "upd!ated", "Typing on return inserts at the saved caret without replacing the draft.");
         void CheckDraft(string stage) =>
             Check(editor.IsFocused && editor.SelectionStart == 2 && editor.SelectionEnd == 5,
                 $"The selected draft survives {stage}.");

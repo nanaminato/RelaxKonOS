@@ -295,8 +295,7 @@ public class RemoteWindow : TemplatedControl
     internal void RememberSelection()
     {
         if (_lastChildFocus?.TryGetTarget(out var child) == true && child is TextBox { IsFocused: true, Text: { } text } box)
-            _draftSelection = box.SelectionStart == box.SelectionEnd
-                ? null : (new WeakReference<string>(text), box.SelectionStart, box.SelectionEnd);
+            _draftSelection = (new WeakReference<string>(text), box.SelectionStart, box.SelectionEnd);
     }
 
     internal void FocusContent()
@@ -315,6 +314,7 @@ public class RemoteWindow : TemplatedControl
         if (child is TextBox box && selection is { } saved &&
             saved.Text.TryGetTarget(out var text) && ReferenceEquals(text, box.Text))
         {
+            if (saved.Start == saved.End) box.CaretIndex = saved.Start;
             box.SelectionStart = saved.Start;
             box.SelectionEnd = saved.End;
         }
