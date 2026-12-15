@@ -1233,8 +1233,8 @@ public abstract class LauncherDesktopShellBase : IDesktopShell
                 var additive = (args.KeyModifiers & (KeyModifiers.Control | KeyModifiers.Meta)) != 0;
                 if (args.KeyModifiers.HasFlag(KeyModifiers.Shift) && range is not null)
                 {
-                    var span = range.ExtendTo(vm.DesktopItems, item, DesktopShellViewModel.IsDesktopItemSelected);
-                    vm.SetDesktopSelection(additive ? span.Union(vm.DesktopItems.Where(DesktopShellViewModel.IsDesktopItemSelected)) : span);
+                    var span = range.ExtendTo(vm.DesktopItems, item, DesktopShellViewModel.IsDesktopItemSelected, additive);
+                    vm.SetDesktopSelection(span);
                 }
                 else if (additive)
                 {
@@ -1296,8 +1296,8 @@ public abstract class LauncherDesktopShellBase : IDesktopShell
             if (extend)
             {
                 var span = panel.SelectionRange.Extend(vm.DesktopItems, item, vm.DesktopItems[index],
-                    DesktopShellViewModel.IsDesktopItemSelected);
-                vm.SetDesktopSelection(appendRange ? span.Union(vm.DesktopItems.Where(DesktopShellViewModel.IsDesktopItemSelected)) : span);
+                    DesktopShellViewModel.IsDesktopItemSelected, appendRange);
+                vm.SetDesktopSelection(span);
             }
             else if (!focusOnly) vm.SelectDesktopItemCommand.Execute(vm.DesktopItems[index]);
         }, RoutingStrategies.Tunnel);

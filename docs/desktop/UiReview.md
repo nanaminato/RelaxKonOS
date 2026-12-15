@@ -506,6 +506,12 @@ Windows 11 示例桌面同进程补验（2026-12-13）：`--native-video` 在 80
 
 ## 实施与验证记录
 
+### 桌面图标追加选择可反向收回
+
+Windows、macOS、Ubuntu 和 Windows 11 示例桌面 1.7.25 共用范围选择逻辑。按住 Ctrl 或 Command 配合 Shift 追加范围时，保留原有选择。反向缩小范围只取消本次经过的图标，鼠标和键盘可以接续操作。
+
+Windows Release 的 `--windows11-only` 和 `--readiness-only` 覆盖四套桌面的 Ctrl+Shift 点击补选中间图标后用 Ctrl+Shift+Home 收回。示例包通过 `--shell-package-startup` 安装启动及带两个窗口切换桌面的检查。使用 Avalonia 测试宿主，未在 macOS 或 Ubuntu 原生环境验证。
+
 ### 服务器监视器示例包 0.2.18-dev · 匹配设备导航
 
 概览顶部仅在筛选出多个设备时显示上下箭头。点击和 F3、Shift+F3 共用切换顺序，焦点高亮当前设备并滚动到对应行。保留筛选框内的匹配数和总数。

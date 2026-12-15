@@ -1303,6 +1303,9 @@ internal static class Windows11DesktopChecks
         ClickIcon(0, RawInputModifiers.Control);
         ClickIcon(2, RawInputModifiers.Control | RawInputModifiers.Shift);
         Check(vm.DesktopEntries.Count(item => item.IsSelected) == 3, "Ctrl+Shift-click fills the range even when its endpoint is selected.");
+        Move(Key.Home, PhysicalKey.Home, RawInputModifiers.Control | RawInputModifiers.Shift);
+        Check(vm.DesktopEntries.Where(item => item.IsSelected).SequenceEqual(new[] { vm.DesktopEntries[0], vm.DesktopEntries[2] }),
+            "Retracting an additive range restores both originally selected icons and drops the intermediate icon.");
         ClickIcon(0, RawInputModifiers.None);
         ClickIcon(2, RawInputModifiers.Control);
         ClickIcon(1, RawInputModifiers.Control | RawInputModifiers.Shift);

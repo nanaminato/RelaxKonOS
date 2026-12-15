@@ -34,9 +34,8 @@ public partial class DesktopShortcutsView : UserControl
         var additive = (e.KeyModifiers & (KeyModifiers.Control | KeyModifiers.Meta)) != 0;
         if (e.KeyModifiers.HasFlag(KeyModifiers.Shift) && properties.IsLeftButtonPressed)
         {
-            var span = _selectionRange.ExtendTo(viewModel.DesktopEntries, entry, item => item.IsSelected);
-            viewModel.SetDesktopSelection((additive ? span.Union(viewModel.DesktopEntries.Where(item => item.IsSelected)) : span)
-                .Select(item => item.Id));
+            var span = _selectionRange.ExtendTo(viewModel.DesktopEntries, entry, item => item.IsSelected, additive);
+            viewModel.SetDesktopSelection(span.Select(item => item.Id));
         }
         else if (additive && properties.IsLeftButtonPressed)
             ToggleSelection(viewModel, entry);
@@ -125,9 +124,8 @@ public partial class DesktopShortcutsView : UserControl
             var next = vm.DesktopEntries[index];
             if (extend)
             {
-                var span = _selectionRange.Extend(vm.DesktopEntries, entry, next, item => item.IsSelected);
-                vm.SetDesktopSelection((appendRange ? span.Union(vm.DesktopEntries.Where(item => item.IsSelected)) : span)
-                    .Select(item => item.Id));
+                var span = _selectionRange.Extend(vm.DesktopEntries, entry, next, item => item.IsSelected, appendRange);
+                vm.SetDesktopSelection(span.Select(item => item.Id));
             }
             else if (!focusOnly) vm.SelectDesktopEntry(next);
         }

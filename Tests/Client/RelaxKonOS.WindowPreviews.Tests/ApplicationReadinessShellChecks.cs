@@ -392,6 +392,9 @@ internal static class ApplicationReadinessShellChecks
                 ClickIcon(0, RawInputModifiers.Control);
                 ClickIcon(2, RawInputModifiers.Control | RawInputModifiers.Shift);
                 Check(vm.DesktopItems.Count(DesktopShellViewModel.IsDesktopItemSelected) == 3, "Ctrl+Shift-click fills the range even when its endpoint is selected.");
+                PressIconKey(Key.Home, PhysicalKey.Home, RawInputModifiers.Control | RawInputModifiers.Shift);
+                Check(vm.DesktopItems.Where(DesktopShellViewModel.IsDesktopItemSelected).SequenceEqual(new[] { vm.DesktopItems[0], vm.DesktopItems[2] }),
+                    "Retracting an additive range restores both originally selected icons and drops the intermediate icon.");
                 ClickIcon(0, RawInputModifiers.None);
                 ClickIcon(2, RawInputModifiers.Control);
                 ClickIcon(1, RawInputModifiers.Control | RawInputModifiers.Shift);
