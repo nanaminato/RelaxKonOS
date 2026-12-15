@@ -35,7 +35,9 @@ internal static partial class NginxNativeChecks
                 [new("nginx.instances", ObservationSourceStatus.Succeeded, [])]), [instance]);
             var graphs = new Dictionary<string, NginxGraph> { [instance.Stamp] = graph };
             var coverage = NginxFileCoverage.Build(inventory, graphs, instance, default)!;
-            var grant = new NginxEditGrant("plan", coverage, true,
+            var check = new NginxRouteCheck("one.example", 80, "/", false, false,
+                new(200, new string('a', 64), null), new(404, new string('b', 64), null));
+            var grant = new NginxEditGrant("plan", coverage, true, [check],
                 id => id == "approved" ? folder.FullName : null, _ => false, _ => true);
             Task<NginxPlannedChange> Plan(SiteChangeIntent intent, string? token = null) =>
                 planner.PlanAsync(scope, instance, source, grant, intent, token, default);
@@ -63,7 +65,11 @@ internal static partial class NginxNativeChecks
             await Reject(update with { Changes = [new(row.Names[0].FieldRef, SiteFieldKind.ServerName, Name: "two.example")] });
             await Reject(update with { Changes = [new(row.Listeners[0].FieldRef, SiteFieldKind.ListenPort, Port: 8080)] }, token);
             await Reject(update with { Changes = [update.Changes![0], update.Changes[0]] });
-            grant = grant with { RequiresReload = false };
+            grant = grant with { Checks = [] };
+            await Reject(update);
+            grant = grant with { Checks = [check with { Port = 9000 }] };
+            await Reject(update, token);
+            grant = grant with { RequiresReload = false, Checks = [] };
             await TransactionsAsync(presenter.InstanceRef(scope, instance), update, await Plan(update), id => Plan(update, id));
             await Reject(update, token);
             var second = instance with { Stamp = "second" };
@@ -72,7 +78,7 @@ internal static partial class NginxNativeChecks
                 "Missing graphs prevent exclusive access.");
             graphs.Add(second.Stamp, await new NginxConfigurationReader(source, clock)
                 .ReadGraphAsync(second.Stamp, second.Entry, default));
-            grant = grant with { RequiresReload = true, Coverage = NginxFileCoverage.Build(both, graphs, instance, default)! };
+            grant = grant with { RequiresReload = true, Checks = [check], Coverage = NginxFileCoverage.Build(both, graphs, instance, default)! };
             await Reject(update);
             grant = grant with { Coverage = coverage, Stamp = "different" };
             await Reject(update, token);

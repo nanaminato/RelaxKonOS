@@ -10,8 +10,10 @@ namespace RelaxKonOS.Server.WebServer.Native;
 // Rebuild this grant from the current authorization, full reverse index and execution plan on
 // every call. The client cannot supply a filename, ownership claim, validation plan or byte span.
 internal sealed record NginxEditGrant(string Stamp, NginxFileCoverage Coverage, bool RequiresReload,
+    IReadOnlyList<NginxRouteCheck> Checks,
     Func<string, string?> ResolveDirectory, Func<string, bool> AllowsUpstream, Func<NginxHttpSite, bool> MayDelete);
-internal sealed record NginxPlannedChange(NginxDocumentPatch Patch, SiteChangePreview Preview, string GraphRevision);
+internal sealed record NginxPlannedChange(NginxDocumentPatch Patch, SiteChangePreview Preview, string GraphRevision,
+    IReadOnlyList<NginxRouteCheck> Checks);
 
 internal sealed class NginxChangePlanner(NginxSiteObservation presenter, TimeProvider clock)
 {
@@ -23,6 +25,9 @@ internal sealed class NginxChangePlanner(NginxSiteObservation presenter, TimePro
         ct.ThrowIfCancellationRequested();
         if (!intent.IsValid()) throw new ArgumentException("nginx.intent");
         if (instance.Diverged || instance.Prefix == null || string.IsNullOrEmpty(grant.Stamp))
+            throw new UnauthorizedAccessException();
+        var checks = grant.Checks.ToArray();
+        if (grant.RequiresReload ? !NginxRouteChecks.Valid(checks) : checks.Length != 0)
             throw new UnauthorizedAccessException();
         var instanceRef = presenter.InstanceRef(scope, instance);
         var reader = new NginxConfigurationReader(source, clock);
@@ -130,7 +135,7 @@ internal sealed class NginxChangePlanner(NginxSiteObservation presenter, TimePro
             throw new InvalidOperationException("nginx.expired_review");
         var payload = JsonSerializer.SerializeToUtf8Bytes(new
         {
-            instanceRef, grant.Stamp, grant.Coverage.InventoryStamp, grant.RequiresReload, intent, expiry, graph.Revision, Candidate = candidate.Revision,
+            instanceRef, grant.Stamp, grant.Coverage.InventoryStamp, grant.RequiresReload, checks, intent, expiry, graph.Revision, Candidate = candidate.Revision,
             patch.Origin.Identity, first, last
         });
         var token = $"nr_{expiry:x16}" + Convert.ToHexStringLower(HMACSHA256.HashData(_key, payload));
@@ -140,7 +145,7 @@ internal sealed class NginxChangePlanner(NginxSiteObservation presenter, TimePro
         int Line(int offset) => 1 + patch.Origin.Syntax.Source.Span[..offset].Count((byte)'\n');
         ct.ThrowIfCancellationRequested();
         return new(patch, new(token, DateTimeOffset.FromUnixTimeSeconds(expiry), intent.ExpectedRevision!,
-            Line(first), Line(last), differences, grant.RequiresReload), graph.Revision);
+            Line(first), Line(last), differences, grant.RequiresReload), graph.Revision, Array.AsReadOnly(checks));
     }
 
     private static void RejectCollision(IReadOnlyList<NginxHttpSite> sites, int selected)

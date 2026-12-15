@@ -12,7 +12,7 @@ internal interface INginxPlatformSession
         ReadOnlyMemory<byte> replacement, bool restore, CancellationToken ct);
     Task<bool> ValidateEntryAsync(Guid id, bool original, CancellationToken ct);
     Task<SiteReload> ReloadAsync(Guid id, bool original, CancellationToken ct);
-    Task<bool> ProbeAsync(Guid id, bool original, CancellationToken ct);
+    Task<bool> OwnsListenersAsync(Guid id, IReadOnlyList<NginxRouteCheck> checks, CancellationToken ct);
 }
 
 internal sealed class NginxLocalSiteExecution(Guid operation, NginxDirectorySource source, NginxRecoveryVault vault,
@@ -27,6 +27,7 @@ internal sealed class NginxLocalSiteExecution(Guid operation, NginxDirectorySour
         if (_plan != null || plan.Preview.ExpiresAtUtc <= clock.GetUtcNow()) return false;
         var snapshot = await vault.SaveAsync(operation, source, plan, ct);
         if (!await platform.ValidateIsolatedAsync(snapshot, plan, ct)) return false;
+        if (plan.Preview.RequiresReload && !await VerifyRoutesAsync(plan, true, ct)) return false;
         _plan = plan;
         return true;
     }
@@ -77,7 +78,12 @@ internal sealed class NginxLocalSiteExecution(Guid operation, NginxDirectorySour
         _plan?.Preview.RequiresReload == true && await StableAsync(original, ct)
             ? await platform.ReloadAsync(operation, original, ct) : SiteReload.Unknown;
 
+    private async Task<bool> VerifyRoutesAsync(NginxPlannedChange plan, bool original, CancellationToken ct) =>
+        await platform.OwnsListenersAsync(operation, plan.Checks, ct)
+        && await NginxRouteChecks.VerifyAsync(plan.Checks, original, ct)
+        && await platform.OwnsListenersAsync(operation, plan.Checks, ct);
+
     public async Task<bool> ProbeAsync(bool original, CancellationToken ct) =>
         _plan?.Preview.RequiresReload == true && await StableAsync(original, ct)
-        && await platform.ProbeAsync(operation, original, ct) && await StableAsync(original, ct);
+        && await VerifyRoutesAsync(_plan, original, ct) && await StableAsync(original, ct);
 }

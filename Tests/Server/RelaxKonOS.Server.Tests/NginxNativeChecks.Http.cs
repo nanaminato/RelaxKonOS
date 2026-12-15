@@ -71,7 +71,7 @@ internal static partial class NginxNativeChecks
             return (original || !FailValidation) && (await reader.ReadGraphAsync("fixture", entry, ct)).Revision != null;
         }
         public Task<SiteReload> ReloadAsync(Guid id, bool original, CancellationToken ct) => throw new NotSupportedException();
-        public Task<bool> ProbeAsync(Guid id, bool original, CancellationToken ct) => throw new NotSupportedException();
+        public Task<bool> OwnsListenersAsync(Guid id, IReadOnlyList<NginxRouteCheck> checks, CancellationToken ct) => throw new NotSupportedException();
     }
 
     private sealed class FixtureAuthority(NginxReviewContext context) : INginxReviewAuthority

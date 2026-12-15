@@ -10,7 +10,7 @@ namespace RelaxKonOS.Server.WebServer.Native;
 // Only an execution authority with host-wide inventory can supply this context.
 // User-filtered discovery cannot prove that another instance does not include a file.
 internal sealed record NginxReviewContext(INginxInstanceDiscovery Inventory, INginxSource Source,
-    string PlanStamp, bool RequiresReload, Func<string, string?> ResolveDirectory,
+    string PlanStamp, bool RequiresReload, IReadOnlyList<NginxRouteCheck> Checks, Func<string, string?> ResolveDirectory,
     Func<string, bool> AllowsUpstream, Func<NginxHttpSite, bool> MayDelete);
 
 internal interface INginxReviewAuthority
@@ -49,7 +49,7 @@ internal sealed class NginxPreviewSession(NginxReadSession reads, IAuthorization
         var coverage = NginxFileCoverage.Build(inventory, graphs, target, ct)
             ?? throw new InvalidOperationException();
         await CheckAsync(user, scope, ct);
-        var grant = new NginxEditGrant(context.PlanStamp, coverage, context.RequiresReload,
+        var grant = new NginxEditGrant(context.PlanStamp, coverage, context.RequiresReload, context.Checks,
             context.ResolveDirectory, context.AllowsUpstream, context.MayDelete);
         var result = await planner.PlanAsync(scope, target, context.Source, grant, intent, review, ct);
         await CheckAsync(user, scope, ct);

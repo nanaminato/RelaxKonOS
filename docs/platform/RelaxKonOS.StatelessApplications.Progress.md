@@ -1,5 +1,9 @@
 # 内置应用无状态化实施记录
 
+## P2-02b · 受控回环业务核验
+
+Windows AMD64 Debug，使用 dotnet run --no-build -p:UseAppHost=false --project Tests/Server/RelaxKonOS.Server.Tests -- 加各筛选项，--host-storage-only、--certificate-renewal-records-only、--certificate-binding-only、--nginx-native-only、--webserver-sites-only、--managed-component-cleanup-only、--webserver-only 通过。当前环境默认 apphost 创建临时 Schannel 用户密钥被拒，直接 dotnet 托管同一程序集通过。真实 Kestrel 回环 HTTP/HTTPS 核验 Host、SNI、TLS 叶证书指纹、精确响应、对照站点、禁止跳转和响应上限。通用 200 不证明删除。运行实例评审绑定探测计划，平台需在探测前后证明监听归属。未验证真实 Nginx 重载或系统监听归属。
+
 ## P2-02b · 本地执行与真实临时文件回滚
 
 Windows AMD64 Debug，Server.Tests --host-storage-only、--certificate-renewal-records-only、--certificate-binding-only、--nginx-native-only、--webserver-sites-only、--managed-component-cleanup-only、--webserver-only 通过。隔离 Kestrel 通过本地执行器加密快照，临时文件测试适配器实际修改监听端口并重新发现，拒绝旧修订，删除校验失败后从快照恢复原字节，删除成功后重查为空。独立测试确认调度前丢失快照或属性变化会阻断切换。测试适配器仅操作测试文件，尚未实现生产原子替换、等价隔离视图和真实重载探测。

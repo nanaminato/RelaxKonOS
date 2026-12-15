@@ -98,7 +98,7 @@ internal static partial class NginxNativeChecks
                 "A new entry at the old path cannot inherit its reference.");
             reference = await ListAsync();
             var authority = new FixtureAuthority(new(discovery, new NginxDirectorySource([config]), "approved",
-                false, _ => null, _ => false, _ => true));
+                false, [], _ => null, _ => false, _ => true));
             var preview = new NginxPreviewSession(api, provider.GetRequiredService<IAuthorizationService>(),
                 authority, presenter, new NginxChangePlanner(presenter, TimeProvider.System));
             await HttpAsync(api, principal, reference, root.FullName, preview, authority);

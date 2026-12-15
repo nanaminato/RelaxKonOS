@@ -1,0 +1,109 @@
+using System.Net;
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
+using System.Text;
+using Microsoft.AspNetCore.Builder;
+using System.Collections.Concurrent;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.Logging;
+using RelaxKonOS.Server.WebServer.Native;
+
+internal static partial class NginxNativeChecks
+{
+    internal static async Task RoutesAsync()
+    {
+        const string host = "site.invalid";
+        const string control = "control.invalid";
+        static RSA CreateKey()
+        {
+            if (!OperatingSystem.IsWindows()) return RSA.Create(2048);
+            // Schannel requires a named server key. Remove this temporary user key on disposal.
+            return new RSACryptoServiceProvider(2048, new CspParameters
+            {
+                KeyContainerName = "rk-nginx-test-" + Guid.NewGuid().ToString("N")
+            }) { PersistKeyInCsp = false };
+        }
+        using var key = CreateKey();
+        var request = new CertificateRequest("CN=" + host, key, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+        var san = new SubjectAlternativeNameBuilder();
+        san.AddDnsName(host);
+        san.AddDnsName(control);
+        request.CertificateExtensions.Add(san.Build());
+        using var certificate = request.CreateSelfSigned(DateTimeOffset.UtcNow.AddHours(-1), DateTimeOffset.UtcNow.AddHours(1));
+        var fingerprint = Convert.ToHexStringLower(certificate.GetCertHash(HashAlgorithmName.SHA256));
+        var names = new ConcurrentDictionary<string, string>();
+        var builder = WebApplication.CreateBuilder();
+        builder.Logging.ClearProviders();
+        builder.WebHost.ConfigureKestrel(server =>
+        {
+            server.Listen(IPAddress.Loopback, 0);
+            server.Listen(IPAddress.Loopback, 0, listener => listener.UseHttps(options =>
+                options.ServerCertificateSelector = (connection, name) =>
+                {
+                    if (connection == null || name == null) return null;
+                    names[connection.ConnectionId] = name;
+                    return certificate;
+                }));
+        });
+        await using var app = builder.Build();
+        var body = "original";
+        var unrelated = "control";
+        var attempts = 0;
+        app.Run(async context =>
+        {
+            Interlocked.Increment(ref attempts);
+            var name = context.Request.Host.Host;
+            if (context.Request.IsHttps && names.GetValueOrDefault(context.Connection.Id) != name
+                || name is not (host or control))
+            {
+                context.Response.StatusCode = 400;
+                return;
+            }
+            if (context.Request.Path == "/redirect")
+            {
+                context.Response.Redirect("/marker");
+                return;
+            }
+            if (context.Request.Path != "/marker") { context.Response.StatusCode = 404; return; }
+            await context.Response.WriteAsync(name == control ? unrelated : body);
+        });
+        await app.StartAsync();
+        foreach (var url in app.Urls)
+        {
+            var endpoint = new Uri(url);
+            var pin = endpoint.Scheme == "https" ? fingerprint : null;
+            NginxRouteMarker Marker(string response) =>
+                new(200, Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(response))), pin);
+            var target = new NginxRouteCheck(host, endpoint.Port, "/marker", false, false, Marker("original"), Marker("fallback"));
+            var other = new NginxRouteCheck(control, endpoint.Port, "/marker", false, true, Marker("control"), Marker("control"));
+            Task<bool> Verify(NginxRouteCheck route, bool original = false) =>
+                NginxRouteChecks.VerifyAsync([route, other], original, default);
+            body = "original";
+            unrelated = "control";
+            TestAssert.Assert(await Verify(target, true) && !await Verify(target), $"Check original markers before dispatch. {endpoint.Scheme}, requests={attempts}, valid={NginxRouteChecks.Valid([target, other])}");
+            body = "generic 200";
+            TestAssert.Assert(!await Verify(target), "A generic default site cannot prove deletion.");
+            body = "fallback";
+            TestAssert.Assert(await Verify(target), "The exact reviewed fallback and control responses are required.");
+            unrelated = "changed";
+            TestAssert.Assert(!await Verify(target), "A control-site regression must fail the change.");
+            unrelated = "control";
+            var before = attempts;
+            TestAssert.Assert(!await Verify(target with { Path = "/redirect" }) && attempts == before + 1,
+                "Redirects cannot leave the reviewed target.");
+            body = new string('a', 65537);
+            TestAssert.Assert(!await Verify(target with { After = Marker(body) }), "Response evidence is bounded.");
+            body = "fallback";
+            before = attempts;
+            TestAssert.Assert(!await Verify(target with { Path = "//unreviewed" })
+                && !await Verify(target with { After = target.Before }) && attempts == before,
+                "Ambiguous checks cannot trigger network requests.");
+            if (pin != null)
+                TestAssert.Assert(!await Verify(target with { After = target.After with { CertificateHash = new string('0', 64) } })
+                    && !await Verify(target with { Host = "wrong.invalid" }),
+                    "HTTPS requires the reviewed TLS leaf, SNI and host.");
+        }
+        TestAssert.Assert(app.Urls.Count == 2, "Both HTTP and HTTPS must be exercised.");
+    }
+}

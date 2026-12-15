@@ -20,7 +20,7 @@ internal static partial class NginxNativeChecks
         var port = site.Listeners.Single().Directive.Arguments.Single();
         var patch = NginxDocumentPatch.Update(site, [new(port, "8444")], default);
         var plan = new NginxPlannedChange(patch, new SiteChangePreview("fixture", DateTimeOffset.UtcNow.AddMinutes(5),
-            graph.Revision!, 1, 1, [], true), graph.Revision!);
+            graph.Revision!, 1, 1, [], false), graph.Revision!, []);
         var proof = NativeSiteProof.From(plan);
         var original = await source.CaptureAsync(patch.Origin.Path, default);
         var vault = Open(directory);
@@ -62,7 +62,7 @@ internal static partial class NginxNativeChecks
                 .ReadGraphAsync("instance", entry, default)).Revision == graph.Revision,
             "Protected backup survives a fresh key provider without changing the native graph.");
         await Deny(() => Open(directory, "other").ReadAsync(id, proof, default));
-        await Deny(() => reopened.ReadAsync(id, proof with { Running = false }, default));
+        await Deny(() => reopened.ReadAsync(id, proof with { Running = true }, default));
         var other = Guid.NewGuid();
         File.Copy(path, Path.Combine(directory, other.ToString("N") + ".sealed"));
         await Deny(() => reopened.ReadAsync(other, proof, default));
