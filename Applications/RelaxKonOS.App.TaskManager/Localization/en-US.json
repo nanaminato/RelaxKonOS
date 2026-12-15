@@ -29,7 +29,7 @@
         "task_manager.next_match": "Next matching process (F3)",
         "task_manager.filter_placeholder": "Filter by name, PID, or user…",
         "task_manager.end_task": "End task",
-        "task_manager.end_task_tooltip": "End the selected process (elevate in the host OS if required)",
+        "task_manager.end_task_tooltip": "End the selected process",
         "task_manager.threads": "Threads",
         "task_manager.status.collecting": "Collecting system data…",
         "task_manager.status.sampler_error": "Sampler error",

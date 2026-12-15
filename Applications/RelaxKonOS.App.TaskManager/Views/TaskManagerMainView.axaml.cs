@@ -28,10 +28,19 @@ public partial class TaskManagerMainView : UserControl
     {
         var top = e.NewSize.Width < 916;
         NavigationPanel.Width = top ? double.NaN : 196;
+        NavigationPanel.BorderThickness = top ? new Thickness(0) : new Thickness(0, 0, 1, 0);
         NavigationPanel.Padding = top ? new Thickness(8, 4) : new Thickness(10, 16);
         NavigationActions.Orientation = top ? Avalonia.Layout.Orientation.Horizontal : Avalonia.Layout.Orientation.Vertical;
+        var inline = top && e.NewSize.Width >= 440;
+        ProcessIcon.IsVisible = PerformanceIcon.IsVisible = e.NewSize.Width >= 320;
+        PageHeading.IsVisible = !top;
         Grid.SetRow(NavigationPanel, top ? 0 : 1);
-        Grid.SetColumnSpan(NavigationPanel, top ? 2 : 1);
+        Grid.SetRowSpan(NavigationPanel, top ? 1 : 2);
+        Grid.SetColumnSpan(NavigationPanel, top && !inline ? 2 : 1);
+        Grid.SetRow(WorkspaceCommands, inline ? 0 : 1);
+        Grid.SetColumn(WorkspaceCommands, top && !inline ? 0 : 1);
+        Grid.SetColumnSpan(WorkspaceCommands, top && !inline ? 2 : 1);
+        WorkspaceCommands.Margin = top ? new Thickness(8, 4) : new Thickness(18, 8, 18, 6);
         Grid.SetColumn(WorkspaceBody, top ? 0 : 1);
         Grid.SetColumnSpan(WorkspaceBody, top ? 2 : 1);
     }

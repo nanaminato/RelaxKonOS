@@ -14,7 +14,7 @@ using RelaxKonOS.Protocol.SystemMonitor;
 
 internal static class TaskManagerSortingChecks
 {
-    public static void Run(Window host, RelaxKonOS.AppSDK.ISystemLanguage language)
+    public static void Run(Window host, RelaxKonOS.AppSDK.ISystemLanguage language, string theme)
     {
         var vm = new TaskManagerViewModel(null!, null!, null!, language)
         { IsAutoRefresh = false, ActiveTab = TaskManagerTab.Processes };
@@ -125,6 +125,35 @@ internal static class TaskManagerSortingChecks
         Check(Grid.GetRow(options) == 1 && filter.Bounds.Width > 200 && clear.IsEffectivelyVisible
             && empty.IsEffectivelyVisible && vm.FilteredProcesses.Count == 0, "Narrow process filter and empty state.");
         view.FocusProcessFilter();
+        var commands = view.FindControl<Grid>("WorkspaceCommands")!;
+        var navigation = view.FindControl<Border>("NavigationPanel")!;
+        var end = view.FindControl<Button>("EndProcess")!;
+        var refresh = view.FindControl<Button>("RefreshWorkspace")!;
+        var heading = view.FindControl<Grid>("PageHeading")!;
+        foreach (var width in new[] { 240, 360, 440, 680, 916, 480 })
+        {
+            host.Width = width;
+            Pump();
+            if (width is 240 or 440)
+            {
+                using var frame = host.CaptureRenderedFrame()!;
+                frame.Save(Path.Combine(System.AppContext.BaseDirectory, "layout-qa", $"tasks-{language.CurrentLanguage}-{theme}-{width}.png"),
+                    Avalonia.Media.Imaging.PngBitmapEncoderOptions.Default);
+            }
+            Check(clear.Content is Avalonia.Controls.Shapes.Path { Data: not null, Stroke: not null } icon &&
+                icon.Bounds.Width >= 10 && icon.Bounds.Height >= 10, "The filter clear button has a visible cross.");
+            var inline = width >= 440 && width < 916;
+            Check(heading.IsEffectivelyVisible == (width >= 916) &&
+                (inline ? commands.Bounds.Left >= navigation.Bounds.Right && commands.Bounds.Top < navigation.Bounds.Bottom
+                        : width >= 916 || commands.Bounds.Top >= navigation.Bounds.Bottom),
+                $"Task navigation and commands reflow at {width}.");
+            Check(end.IsEffectivelyVisible && refresh.IsEffectivelyVisible && refresh.Bounds.Right <= end.Bounds.Left &&
+                end.Bounds.Right <= commands.Bounds.Width + 1 && commands.Bounds.Right <= view.Bounds.Width + 1 &&
+                view.FindControl<StackPanel>("NavigationActions")!.Children.All(button =>
+                    button.TranslatePoint(new Point(button.Bounds.Width, 0), navigation)!.Value.X <= navigation.Bounds.Width + 1),
+                $"Task commands and tab labels fit at {width}.");
+            Check(filter.IsFocused && vm.ProcessFilter == "missing", $"Resizing preserves process search at {width}.");
+        }
         host.KeyPress(Key.Down, RawInputModifiers.None, PhysicalKey.ArrowDown, null);
         host.KeyRelease(Key.Down, RawInputModifiers.None, PhysicalKey.ArrowDown, null);
         Pump();
@@ -160,6 +189,8 @@ internal static class TaskManagerSortingChecks
             && vm.FilteredProcesses.Last().Process.Id == 404, "PID search reveals only the matching child and its parent.");
         vm.ActiveTab = TaskManagerTab.Performance;
         Pump();
+        Check(!end.IsEffectivelyVisible && refresh.IsEffectivelyVisible,
+            "Performance keeps refresh but hides the process action.");
         view.FocusProcessFilter();
         Pump();
         Check(vm.ActiveTab == TaskManagerTab.Processes && filter.IsFocused && filter.SelectedText == "404",

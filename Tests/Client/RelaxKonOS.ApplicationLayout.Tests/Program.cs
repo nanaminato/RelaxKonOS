@@ -91,7 +91,14 @@ if (args.Contains("--alert-list-only"))
 }
 if (args.Contains("--task-manager-only"))
 {
-    TaskManagerSortingChecks.Run(host, localization);
+    foreach (var culture in new[] { "en-US", "zh-CN", "ja-JP" })
+    foreach (var theme in new[] { ThemeKind.Light, ThemeKind.Dark })
+    {
+        settings.Language = culture;
+        appearance.Apply(theme, AppearancePreferencesDto.Default, SystemStyleIds.WindowsLike);
+        TaskManagerSortingChecks.Run(host, localization, theme.ToString());
+        Console.WriteLine($"PASS: Task Manager commands and content at {culture}, {theme}.");
+    }
     host.Close();
     return;
 }

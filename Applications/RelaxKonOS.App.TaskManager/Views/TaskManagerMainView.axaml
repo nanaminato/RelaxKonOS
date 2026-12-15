@@ -49,30 +49,29 @@
             </Grid>
         </Border>
 
-        <Grid ColumnDefinitions="Auto,*" RowDefinitions="Auto,*" SizeChanged="Workspace_SizeChanged">
+        <Grid ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto,*" SizeChanged="Workspace_SizeChanged">
+            <Border Grid.ColumnSpan="2" Background="{DynamicResource AppBackgroundBrush}" IsHitTestVisible="False" />
             <Border x:Name="NavigationPanel" Grid.Row="1" Grid.Column="0" Width="196" Classes="app-sidebar" Padding="10,16">
                 <StackPanel x:Name="NavigationActions" Spacing="4">
                     <Button Classes="workspace-nav" Command="{Binding SwitchToProcessesCommand}" Classes.task-selected="{Binding ActiveTab, Converter={x:Static conv:TabVisibilityConverter.Instance}, ConverterParameter=Processes}" HorizontalContentAlignment="Left" Padding="10,9" ToolTip.Tip="{loc:Loc task_manager.processes}">
-                        <StackPanel Orientation="Horizontal" Spacing="12"><TextBlock Text="▤" FontSize="16" /><TextBlock Text="{loc:Loc task_manager.processes}" VerticalAlignment="Center" /></StackPanel>
+                        <StackPanel Orientation="Horizontal" Spacing="12"><TextBlock x:Name="ProcessIcon" Text="▤" FontSize="16" /><TextBlock Text="{loc:Loc task_manager.processes}" VerticalAlignment="Center" /></StackPanel>
                     </Button>
                     <Button Classes="workspace-nav" Command="{Binding SwitchToPerformanceCommand}" Classes.task-selected="{Binding ActiveTab, Converter={x:Static conv:TabVisibilityConverter.Instance}, ConverterParameter=Performance}" HorizontalContentAlignment="Left" Padding="10,9" ToolTip.Tip="{loc:Loc task_manager.performance}">
-                        <StackPanel Orientation="Horizontal" Spacing="12"><TextBlock Text="◷" FontSize="16" /><TextBlock Text="{loc:Loc task_manager.performance}" VerticalAlignment="Center" /></StackPanel>
+                        <StackPanel Orientation="Horizontal" Spacing="12"><TextBlock x:Name="PerformanceIcon" Text="◷" FontSize="16" /><TextBlock Text="{loc:Loc task_manager.performance}" VerticalAlignment="Center" /></StackPanel>
                     </Button>
                 </StackPanel>
             </Border>
 
-            <Grid x:Name="WorkspaceBody" Grid.Row="1" Grid.Column="1" RowDefinitions="Auto,*">
-                <Grid Grid.Row="0" Margin="18,8,18,6" ColumnDefinitions="*,Auto" IsVisible="{Binding ActiveTab, Converter={x:Static conv:TabVisibilityConverter.Instance}, ConverterParameter=Performance}">
-                    <TextBlock Text="{loc:Loc task_manager.performance}" FontSize="20" FontWeight="SemiBold" VerticalAlignment="Center" />
-                    <Button Grid.Column="1" Classes="header-action header-refresh" Command="{Binding RefreshCommand}" ToolTip.Tip="{loc:Loc common.refresh}" AutomationProperties.Name="{loc:Loc common.refresh}"><Path Stroke="{Binding $parent[Button].Foreground}" StrokeThickness="1.2" Stretch="Uniform" Width="16" Height="16" Data="M19 8 A8 8 0 1 0 20 14 M19 3 V8 H14" /></Button>
+            <Grid x:Name="WorkspaceCommands" Grid.Row="1" Grid.Column="1" ColumnDefinitions="*,Auto,Auto" VerticalAlignment="Center">
+                <Grid x:Name="PageHeading">
+                    <TextBlock Text="{loc:Loc task_manager.performance}" FontSize="20" FontWeight="SemiBold" VerticalAlignment="Center" IsVisible="{Binding ActiveTab, Converter={x:Static conv:TabVisibilityConverter.Instance}, ConverterParameter=Performance}" />
+                    <TextBlock Text="{loc:Loc task_manager.processes}" FontSize="20" FontWeight="SemiBold" VerticalAlignment="Center" IsVisible="{Binding ActiveTab, Converter={x:Static conv:TabVisibilityConverter.Instance}, ConverterParameter=Processes}" />
                 </Grid>
-                <Grid Grid.Row="0" Margin="18,8,18,6" ColumnDefinitions="*,Auto,Auto" IsVisible="{Binding ActiveTab, Converter={x:Static conv:TabVisibilityConverter.Instance}, ConverterParameter=Processes}">
-                    <TextBlock Text="{loc:Loc task_manager.processes}" FontSize="20" FontWeight="SemiBold" VerticalAlignment="Center" />
-                    <Button Grid.Column="1" Classes="header-action header-refresh" Command="{Binding RefreshCommand}" ToolTip.Tip="{loc:Loc common.refresh}" AutomationProperties.Name="{loc:Loc common.refresh}"><Path Stroke="{Binding $parent[Button].Foreground}" StrokeThickness="1.2" Stretch="Uniform" Width="16" Height="16" Data="M19 8 A8 8 0 1 0 20 14 M19 3 V8 H14" /></Button>
-                    <Button Grid.Column="2" Content="{loc:Loc task_manager.end_task}" Command="{Binding KillProcessCommand}" Classes="danger" Padding="14,6" Margin="8,0,0,0" ToolTip.Tip="{loc:Loc task_manager.end_task_tooltip}" />
-                </Grid>
+                <Button x:Name="RefreshWorkspace" Grid.Column="1" Classes="header-action header-refresh" Command="{Binding RefreshCommand}" ToolTip.Tip="{loc:Loc common.refresh}" AutomationProperties.Name="{loc:Loc common.refresh}"><Path Stroke="{Binding $parent[Button].Foreground}" StrokeThickness="1.2" Stretch="Uniform" Width="16" Height="16" Data="M19 8 A8 8 0 1 0 20 14 M19 3 V8 H14" /></Button>
+                <Button x:Name="EndProcess" IsVisible="{Binding ActiveTab, Converter={x:Static conv:TabVisibilityConverter.Instance}, ConverterParameter=Processes}" Grid.Column="2" Content="{loc:Loc task_manager.end_task}" Command="{Binding KillProcessCommand}" Classes="danger" Padding="14,6" Margin="8,0,0,0" ToolTip.Tip="{loc:Loc task_manager.end_task_tooltip}" />
+            </Grid>
 
-            <Grid Grid.Row="1">
+            <Grid x:Name="WorkspaceBody" Grid.Row="2" Grid.Column="1">
             <Grid IsVisible="{Binding ActiveTab, Converter={x:Static conv:TabVisibilityConverter.Instance}, ConverterParameter=Performance}" ColumnDefinitions="Auto,*"
                   RowDefinitions="Auto,*" SizeChanged="Performance_SizeChanged">
                 <ComboBox x:Name="ResourcePicker" Grid.ColumnSpan="2" IsVisible="False" Margin="12,6"
@@ -101,9 +100,9 @@
                                                    ToolTip.Tip="{Binding DisplayTitle}" />
                                         <TextBlock Text="{Binding IdentityHint}" IsVisible="{Binding !!IdentityHint}"
                                                    Classes="metric-label" TextTrimming="LeadingCharacterEllipsis" ToolTip.Tip="{Binding IdentityHint}" />
-                                        <TextBlock Text="{Binding Metric}" FontSize="11" Opacity="0.82" TextTrimming="CharacterEllipsis" />
+                                        <TextBlock Text="{Binding Metric}" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}" TextTrimming="CharacterEllipsis" />
                                     </StackPanel>
-                                    <TextBlock Grid.Column="2" Text="{Binding SideDetail}" FontSize="10" Opacity="0.55" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" MaxWidth="62" />
+                                    <TextBlock Grid.Column="2" Text="{Binding SideDetail}" ToolTip.Tip="{Binding SideDetail}" FontSize="10" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" MaxWidth="62" />
                                 </Grid>
                             </DataTemplate>
                         </ListBox.ItemTemplate>
@@ -118,7 +117,7 @@
                                 <SelectableTextBlock x:Name="ResourceIdentity" Text="{Binding SelectedPerformanceItem.IdentityHint}"
                                                      IsVisible="{Binding !!SelectedPerformanceItem.IdentityHint}"
                                                      FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource TextSecondaryBrush}" />
-                                <TextBlock Text="{Binding SelectedPerformanceItem.Subtitle}" ToolTip.Tip="{Binding SelectedPerformanceItem.Subtitle}" FontSize="12" Opacity="0.65" TextTrimming="CharacterEllipsis" />
+                                <TextBlock Text="{Binding SelectedPerformanceItem.Subtitle}" ToolTip.Tip="{Binding SelectedPerformanceItem.Subtitle}" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" TextTrimming="CharacterEllipsis" />
                             </StackPanel>
                             <TextBlock x:Name="ResourceMetric" Grid.Column="1" TextWrapping="Wrap" Text="{Binding SelectedPerformanceItem.Metric}" FontSize="19" VerticalAlignment="Bottom" Margin="12,0,0,2" />
                         </Grid>
@@ -196,7 +195,8 @@
                             </StackPanel>
                             <Button x:Name="ClearProcessFilter" Grid.Column="2" Classes="header-action" IsVisible="{Binding ProcessFilter, Converter={x:Static conv:StringNonEmptyVisibilityConverter.Instance}}"
                                     Command="{Binding ClearFilterCommand}" Click="ClearFilter_Click" ToolTip.Tip="{loc:Loc common.clear}" AutomationProperties.Name="{loc:Loc common.clear}">
-                                <PathIcon Width="12" Height="12" Data="{StaticResource ChromeCloseIcon}" />
+                                <Path Width="12" Height="12" Stretch="Uniform" StrokeThickness="1.5"
+                                      Stroke="{Binding $parent[Button].Foreground}" Data="M1,1 L11,11 M11,1 L1,11" />
                             </Button>
                         </Grid>
                         <WrapPanel x:Name="ProcessOptions" Grid.Column="1" VerticalAlignment="Center">
@@ -255,7 +255,6 @@
                                Foreground="{DynamicResource TextSecondaryBrush}" />
                     </Grid>
                 </Border>
-            </Grid>
             </Grid>
             </Grid>
         </Grid>

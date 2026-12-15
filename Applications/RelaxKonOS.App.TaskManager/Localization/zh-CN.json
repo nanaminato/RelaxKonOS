@@ -29,7 +29,7 @@
         "task_manager.next_match": "下一个匹配进程 (F3)",
         "task_manager.filter_placeholder": "按名称、PID 或用户筛选…",
         "task_manager.end_task": "结束任务",
-        "task_manager.end_task_tooltip": "结束所选进程（如有需要，请在服务器操作系统中提升权限）",
+        "task_manager.end_task_tooltip": "结束所选进程",
         "task_manager.threads": "线程",
         "task_manager.status.collecting": "正在收集系统数据…",
         "task_manager.status.sampler_error": "采样异常",

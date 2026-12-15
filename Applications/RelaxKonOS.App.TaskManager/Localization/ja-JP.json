@@ -29,7 +29,7 @@
         "task_manager.next_match": "次の一致するプロセス (F3)",
         "task_manager.filter_placeholder": "名前、PID、またはユーザーでフィルター…",
         "task_manager.end_task": "タスクの終了",
-        "task_manager.end_task_tooltip": "選択したプロセスを終了します（必要な場合はホスト OS で権限を昇格してください）",
+        "task_manager.end_task_tooltip": "選択したプロセスを終了",
         "task_manager.threads": "スレッド",
         "task_manager.status.collecting": "システム データを収集しています…",
         "task_manager.status.sampler_error": "サンプリングエラー",
