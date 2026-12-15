@@ -13,18 +13,18 @@ internal static class NativeSitesChecks
         NativeSiteCapabilityChecks.Run();
         var authorized = true;
         var language = CurrentNginxChecks.Language;
-        var delayed = new TaskCompletionSource<Observation<WebServerSiteItem>>();
+        var delayed = new TaskCompletionSource<WebServerSiteObservation>();
         var site = new WebServerSiteItem("ns_" + new string('a', 64), null, [], [], [], [], true, []);
-        static Observation<WebServerSiteItem> Result(bool partial, params WebServerSiteItem[] sites) =>
+        static WebServerSiteObservation Result(bool partial, params WebServerSiteItem[] sites) =>
             new(ObservationSummary.Create(DateTimeOffset.UtcNow,
                 [new("nginx.config", ObservationSourceStatus.Succeeded,
-                    partial ? [new("nginx.config", "nginx.unreadable", true)] : [])]), sites);
+                    partial ? [new("nginx.config", "nginx.unreadable", true)] : [])]), sites, null, null);
         using var vm = new NativeSitesViewModel(language, () => authorized, (id, ct) => id switch
         {
             "slow" => delayed.Task,
             "partial" => Task.FromResult(Result(true, site)),
             "incomplete" => Task.FromResult(Result(true)),
-            "offline" => Task.FromException<Observation<WebServerSiteItem>>(new IOException("sensitive path")),
+            "offline" => Task.FromException<WebServerSiteObservation>(new IOException("sensitive path")),
             _ => Task.FromResult(Result(false))
         });
         var view = new NativeSitesView { DataContext = vm };

@@ -1,4 +1,6 @@
 using System.Security.Claims;
+using Microsoft.AspNetCore.Authorization;
+using RelaxKonOS.Server.Files;
 using RelaxKonOS.Protocol.Common;
 using RelaxKonOS.Protocol.WebServers;
 using RelaxKonOS.Server.Identity;
@@ -14,7 +16,7 @@ internal interface INginxInstanceDiscovery
 }
 
 internal sealed class NginxReadSession(ObservationScopeFactory scopes, SessionValidityService sessions,
-    INginxInstanceDiscovery discovery, NginxSiteObservation presenter)
+    INginxInstanceDiscovery discovery, NginxSiteObservation presenter, IAuthorizationService authorization)
 {
     internal async Task<ObservationScope?> CaptureAsync(ClaimsPrincipal principal, CancellationToken ct)
     {
@@ -71,7 +73,9 @@ internal sealed class NginxReadSession(ObservationScopeFactory scopes, SessionVa
                 Revision = null,
                 Outcome = graph.Outcome == ObservationOutcome.Complete ? ObservationOutcome.Partial : graph.Outcome
             };
-        var response = presenter.Project(scope, selected, graph, ct);
+        var mayReview = (await authorization.AuthorizeAsync(principal, FileAuthorizationPolicies.Write)).Succeeded;
+        if (scope != await CaptureAsync(principal, ct)) return Results.Forbid();
+        var response = presenter.Project(scope, selected, graph, ct, mayReview);
         ct.ThrowIfCancellationRequested();
         return Results.Ok(response);
     }

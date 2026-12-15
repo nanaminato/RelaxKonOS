@@ -37,8 +37,8 @@ internal sealed class NginxSiteObservation(TimeProvider clock)
     internal string CreateTarget(ObservationScope scope, NginxInstance instance, string graphRevision) =>
         "nc_" + Sign(Session(scope), "create", instance.Stamp, graphRevision);
 
-    internal Observation<WebServerSiteItem> Project(ObservationScope scope, NginxInstance instance, NginxGraph graph,
-        CancellationToken ct)
+    internal WebServerSiteObservation Project(ObservationScope scope, NginxInstance instance, NginxGraph graph,
+        CancellationToken ct, bool mayReview = false)
     {
         var key = Session(scope);
         var projection = NginxSiteProjection.From(graph, ct);
@@ -78,10 +78,18 @@ internal sealed class NginxSiteObservation(TimeProvider clock)
                 n.Directive.Arguments is [{ Value: "/" }] ? "/" : null)).ToArray();
             var reason = revision == null ? "nginx.incomplete" : site.ReadOnlyReasons.FirstOrDefault() ?? "nginx.review_required";
             sites.Add(new(siteRef, revision, listeners, names, roots, locations, site.ExplicitTls,
-                [new("read", ActionAvailability.Allowed, null), new("update", ActionAvailability.Denied, reason),
+                [new("read", ActionAvailability.Allowed, null),
+                    mayReview && revision != null && site.ReadOnlyReasons.Count == 0
+                        ? new("preview", ActionAvailability.Allowed, null)
+                        : new("preview", ActionAvailability.Denied, mayReview ? reason : "nginx.permission_required"),
+                    new("update", ActionAvailability.Denied, reason),
                     new("delete", ActionAvailability.Denied, reason)]));
         }
-        return new(summary, sites);
+        var create = mayReview && revision != null && instance.Prefix != null
+            && graph.Nodes.Where(n => n.Directive.Name.Value == "http").ToArray() is [var http]
+            && http.Origin.Path == instance.Entry && http.Directive.Block != null
+            ? CreateTarget(scope, instance, graph.Revision!) : null;
+        return new(summary, sites, revision, create);
     }
 
     private static string Number(int value) => value.ToString(System.Globalization.CultureInfo.InvariantCulture);

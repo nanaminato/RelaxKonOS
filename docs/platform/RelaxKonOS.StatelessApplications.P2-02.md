@@ -51,7 +51,7 @@ INginxConfigurationReader.ReadGraphAsync(scope, instanceRef, ct) 在受信执行
 | HTTP 与方法 | 输入 | 返回和约束 |
 | --- | --- | --- |
 | GET 集合、POST /discover，ListAsync、DiscoverAsync | 当前范围，主动发现可附授权入口引用 | Observation<WebServerDto>，统一只读管线。Items 带实例引用、来源、入口摘要、管理模式和独立动作 |
-| GET /{id}、/{id}/status、/{id}/sites，ListSitesAsync | id 为 InstanceRef | 分别返回实例详情、运行证据、Observation<WebServerSiteItem>。站点附 SiteRef、来源摘要、监听和域名集合、字段值与可编辑范围、修订及验证证据。集合附可选创建目标和父修订 |
+| GET /{id}、/{id}/status、/{id}/sites，ListSitesAsync | id 为 InstanceRef | 分别返回实例详情、运行证据、WebServerSiteObservation。站点附 SiteRef、来源摘要、监听和域名集合、字段值与可编辑范围、修订及验证证据。集合附可选创建目标和父修订 |
 | POST /{id}/sites/preview，PreviewSiteChangeAsync | SiteChangeIntent | 返回 ReviewId、到期时间、脱敏差异、影响文件与站点、校验及重载计划、阻断原因。无生产暂存、ACL 修改或重载 |
 | POST /{id}/sites，ApplySiteChangeAsync | Create 或 Update 意图、ReviewId、OperationId | 新建或局部修改，取代 UpsertSiteAsync。返回 SiteChangeResult |
 | DELETE /{id}/sites/{siteId}，DeleteSiteAsync | 路径为 SiteRef，请求体含 Delete 意图与同样的评审、操作标识 | 路径与意图严格一致。返回 SiteChangeResult，替代仅 204 的删除结果 |

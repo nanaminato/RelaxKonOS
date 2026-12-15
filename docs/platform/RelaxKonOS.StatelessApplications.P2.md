@@ -114,7 +114,7 @@ flowchart TD
 | --- | --- | --- |
 | INginxInstanceDiscovery.ObserveAsync | 服务定义、允许检查的进程及已知安装线索 → 实例观察结果 | 以主机、服务标识、可执行文件身份、有效前缀和配置入口区分实例。只用 PID 或 exe 不足以定位。同一入口有歧义时列出候选，禁写 |
 | INginxConfigurationReader.ReadGraphAsync | 已授权实例引用 → 入口、文件集合、include 边、匹配集合、原始字节、节点范围及诊断 | 图和原始配置留在受信执行端。对外只发脱敏字段和定位引用，不返回私钥或完整敏感指令 |
-| ListSitesAsync(instanceRef) | 当前 SitesPattern 的 GET → Observation<WebServerSiteItem> | 以 server 块为观察单位，允许多监听、多域名、无 server_name、同名项；返回可编辑字段、来源、磁盘修订和生效证据 |
+| ListSitesAsync(instanceRef) | 当前 SitesPattern 的 GET → WebServerSiteObservation | 以 server 块为观察单位，允许多监听、多域名、无 server_name、同名项；返回可编辑字段、来源、磁盘修订和生效证据 |
 | PreviewSiteChangeAsync | 目标节点或明确新建位置、ExpectedRevision、变更字段 → 脱敏差异、受影响文件及站点、校验能力与原因 | 只计算差异，不写临时生产配置、不改变 ACL 或重载。需暂存的真实原生校验归正式提交 |
 | ApplySiteChangeAsync / DeleteSiteAsync | 目标引用、ExpectedRevision、已评审差异标识、操作 ID → 新观察或恢复结果 | 直接替换 ExpectedUpdatedAt。保留时间作展示。删除是删除选定配置节点，绝不顺带删除站点根目录、证书、上游或包含其他节点的文件 |
 

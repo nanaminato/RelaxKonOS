@@ -33,8 +33,8 @@ internal sealed class NativeWebSitesCapability(AppId app, IAppPermissionManager 
         return pattern.Replace("{id}", instance);
     }
 
-    public Task<Observation<WebServerSiteItem>> ListSitesAsync(string instanceRef, CancellationToken ct) =>
-        SendAsync<Observation<WebServerSiteItem>>(HttpMethod.Get, Route(WebServerApiRoutes.Sites, instanceRef), null, ct);
+    public Task<WebServerSiteObservation> ListSitesAsync(string instanceRef, CancellationToken ct) =>
+        SendAsync<WebServerSiteObservation>(HttpMethod.Get, Route(WebServerApiRoutes.Sites, instanceRef), null, ct);
 
     public async Task<SiteChangePreview> PreviewSiteChangeAsync(string instanceRef, SiteChangeIntent intent, CancellationToken ct)
     {

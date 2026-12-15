@@ -24,7 +24,7 @@ internal static partial class NginxNativeChecks
             ObservationPolicy.Nginx, new(user, new(default, "os-id", "account", "home")));
         var observed = observer.Project(scope, instance, graph, default);
         var json = JsonSerializer.Serialize(observed, RelaxKonOsJsonOptions.Default);
-        var sites = JsonSerializer.Deserialize<Observation<WebServerSiteItem>>(json, RelaxKonOsJsonOptions.Default)!.Items;
+        var sites = JsonSerializer.Deserialize<WebServerSiteObservation>(json, RelaxKonOsJsonOptions.Default)!.Items;
         TestAssert.Assert(sites.Count == 2 && sites[0].Listeners.Single().Value == "[::]:443"
             && sites[0].Names.Single().Value == "demo.example" && sites[0].Roots.Single() is { IsInherited: true, Value: null }
             && sites[1].Listeners.Single().Value == null && sites[1].Names.Single().Value == null

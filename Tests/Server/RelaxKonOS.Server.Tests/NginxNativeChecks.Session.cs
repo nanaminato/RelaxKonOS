@@ -72,7 +72,8 @@ internal static partial class NginxNativeChecks
                 executable, root.FullName, root.FullName, entry, [])], []));
             var discovery = new LocalNginxDiscovery(catalog, TimeProvider.System);
             var presenter = new NginxSiteObservation(TimeProvider.System);
-            var api = new NginxReadSession(scopes, validity, discovery, presenter);
+            var api = new NginxReadSession(scopes, validity, discovery, presenter,
+                provider.GetRequiredService<IAuthorizationService>());
             TestAssert.Assert(await api.ListAsync(principal, default) is ForbidHttpResult && catalog.Calls == 0,
                 "Authorization precedes all native discovery.");
             identity.AddClaim(new("read", "true"));
@@ -91,14 +92,15 @@ internal static partial class NginxNativeChecks
                 && (await local.InspectAsync(scope, inventory.Items.Single(), default)).Outcome == ObservationOutcome.Complete
                 && Directory.GetFiles(config).Length == 1, "Approved layout evidence reads disk without running the executable or creating site metadata.");
             TestAssert.Assert(await api.SitesAsync(reference, principal, default) is
-                Ok<Observation<WebServerSiteItem>> { Value.Items.Count: 1 }, "A live session reads native sites without registration.");
+                Ok<WebServerSiteObservation> { Value.Items.Count: 1 }, "A live session reads native sites without registration.");
             File.Move(entry, entry + ".old");
             File.Copy(entry + ".old", entry);
             TestAssert.Assert(await api.SitesAsync(reference, principal, default) is NotFound,
                 "A new entry at the old path cannot inherit its reference.");
             reference = await ListAsync();
+            var approvedRoot = root.CreateSubdirectory("www").FullName;
             var authority = new FixtureAuthority(new(discovery, new NginxDirectorySource([config]), "approved",
-                false, [], _ => null, _ => false, _ => true));
+                false, [], id => id == "root-ref" ? approvedRoot : null, _ => false, _ => true));
             var preview = new NginxPreviewSession(api, provider.GetRequiredService<IAuthorizationService>(),
                 authority, presenter, new NginxChangePlanner(presenter, TimeProvider.System));
             await HttpAsync(api, principal, reference, root.FullName, preview, authority);

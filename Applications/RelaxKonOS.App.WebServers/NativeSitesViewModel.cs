@@ -9,13 +9,13 @@ namespace RelaxKonOS.App.WebServers;
 public sealed record NativeSiteRow(string SiteRef, string Names, string Listeners, bool ExplicitTls, string CurrentLanguage);
 
 public sealed partial class NativeSitesViewModel(ISystemLanguage language, Func<bool> canRead,
-    Func<string, CancellationToken, Task<Observation<WebServerSiteItem>>> load) : ObservableObject, IDisposable
+    Func<string, CancellationToken, Task<WebServerSiteObservation>> load) : ObservableObject, IDisposable
 {
     public string CurrentLanguage => language.CurrentLanguage;
     private string? _instance;
     private CancellationTokenSource? _pending;
     private bool _disposed;
-    private Observation<WebServerSiteItem>? _snapshot;
+    private WebServerSiteObservation? _snapshot;
     [ObservableProperty] private IReadOnlyList<NativeSiteRow> _rows = [];
     [ObservableProperty] private bool _isLoading;
     [ObservableProperty] private string _message = "";

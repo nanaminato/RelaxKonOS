@@ -126,8 +126,9 @@ internal static partial class NginxNativeChecks
             && inventory.Items.Single().InstanceRef == reference && list!.Items.Single().InstanceRef == reference
             && detail!.Items.Single().InstanceRef == reference, "HTTP discovery, list and detail use the same private reference.");
         var sitesRoute = WebServerApiRoutes.Sites.Replace("{id}", reference);
-        var sites = await client.GetFromJsonAsync<Observation<WebServerSiteItem>>(sitesRoute, json);
-        TestAssert.Assert(sites!.Summary.Outcome == ObservationOutcome.Complete
+        var sites = await client.GetFromJsonAsync<WebServerSiteObservation>(sitesRoute, json);
+        TestAssert.Assert(sites!.Summary.Outcome == ObservationOutcome.Complete && sites.CreateTargetRef == null
+            && sites.Items.Single().Actions.Single(a => a.Action == "preview").Availability == ActionAvailability.Denied
             && sites.Items.Single().Listeners.Single().Value == "8000", "HTTP finds native listeners without platform metadata.");
         using var obsolete = await client.GetAsync(WebServerApiRoutes.Sites.Replace("{id}", new string('a', 32)));
         using var write = await client.PostAsync(sitesRoute, null);
@@ -198,7 +199,7 @@ internal static partial class NginxNativeChecks
             && collision.StatusCode == HttpStatusCode.Conflict && executions.Target.Calls is ["prepare", "swap", "test"],
             "A scoped operation can be queried and repeated without redispatch.");
         using var stale = await client.PostAsJsonAsync(route, intent, json);
-        var refreshed = await client.GetFromJsonAsync<Observation<WebServerSiteItem>>(sitesRoute, json);
+        var refreshed = await client.GetFromJsonAsync<WebServerSiteObservation>(sitesRoute, json);
         row = refreshed!.Items.Single();
         TestAssert.Assert(stale.StatusCode == HttpStatusCode.Conflict && row.Listeners.Single().Value == "8010"
             && row.Revision != intent.ExpectedRevision, "HTTP reads the changed temporary configuration and rejects stale edits.");
@@ -218,7 +219,7 @@ internal static partial class NginxNativeChecks
         using var wrongVerb = await client.PostAsJsonAsync(sitesRoute, deleteRequest, json);
         executions.Target.FailValidation = true;
         using var compensated = await DeleteAsync(row.SiteRef);
-        var restored = await client.GetFromJsonAsync<Observation<WebServerSiteItem>>(sitesRoute, json);
+        var restored = await client.GetFromJsonAsync<WebServerSiteObservation>(sitesRoute, json);
         TestAssert.Assert(await compensated.Content.ReadFromJsonAsync<SiteChangeResult>(json)
                 is { Outcome: SiteChangeOutcome.Restored, ValidationPassed: false }
             && restored!.Items.Single().Revision == row.Revision, "Failed validation restores the authenticated original.");
@@ -227,8 +228,24 @@ internal static partial class NginxNativeChecks
         using var deleted = await DeleteAsync(row.SiteRef);
         TestAssert.Assert(mismatch.StatusCode == HttpStatusCode.BadRequest && wrongVerb.StatusCode == HttpStatusCode.BadRequest
             && deleted.IsSuccessStatusCode && executions.Target.Calls.Count == 11
-            && (await client.GetFromJsonAsync<Observation<WebServerSiteItem>>(sitesRoute, json))!.Items.Count == 0,
+            && (await client.GetFromJsonAsync<WebServerSiteObservation>(sitesRoute, json))!.Items.Count == 0,
             "Only the reviewed delete route may dispatch removal.");
+        var empty = await client.GetFromJsonAsync<WebServerSiteObservation>(sitesRoute, json);
+        TestAssert.Assert(empty is { Revision: not null, CreateTargetRef: not null, Items.Count: 0 },
+            "An empty graph has its own revision and a proposed insertion point.");
+        var create = new SiteChangeIntent(SiteChangeKind.Create, empty!.Revision, CreateTargetRef: empty.CreateTargetRef,
+            NewSite: new("created.example", 8090, "root-ref"));
+        using var proposed = await client.PostAsJsonAsync(route, create, json);
+        proposed.EnsureSuccessStatusCode();
+        var approved = await proposed.Content.ReadFromJsonAsync<SiteChangePreview>(json);
+        using var created = await client.PostAsJsonAsync(sitesRoute,
+            new ApplySiteChangeRequest(Guid.NewGuid(), approved!.ReviewId, create), json);
+        created.EnsureSuccessStatusCode();
+        var current = await client.GetFromJsonAsync<WebServerSiteObservation>(sitesRoute, json);
+        TestAssert.Assert(current!.Revision != empty.Revision && current.Items.Single().Names.Single().Value == "created.example"
+            && current.Items.Single().Actions.Single(a => a.Action == "preview").Availability == ActionAvailability.Allowed
+            && current.Items.Single().Actions.Single(a => a.Action == "update").Availability == ActionAvailability.Denied,
+            "Preview is distinct from write authorization, including for the first site.");
         identity.RemoveClaim(identity.FindFirst("write")!);
         var workspace = identity.FindFirst("workspace_id")!;
         identity.RemoveClaim(workspace);
