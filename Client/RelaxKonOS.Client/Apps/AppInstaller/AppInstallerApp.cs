@@ -141,7 +141,7 @@ public sealed class AppInstallerApp : RemoteApplicationBase, IFileOpenApplicatio
     {
         var choices = requirements.Select(requirement => new CheckBox
         {
-            Content = requirement.Package.Id,
+            Content = new TextBlock { Text = requirement.Package.Id, TextWrapping = Avalonia.Media.TextWrapping.Wrap },
             IsChecked = true,
         }).ToArray();
         return DeploymentDialog(new StackPanel { Children = { new ItemsControl { ItemsSource = choices } } },
@@ -186,23 +186,37 @@ public sealed class AppInstallerApp : RemoteApplicationBase, IFileOpenApplicatio
         return DeploymentDialog(content, "common.install", () => dialog.Close(true), dialog.Cancel);
     }
 
-    private static Control DeploymentDialog(Control content, string confirmKey, Action confirm, Action cancel)
+    internal static Control DeploymentDialog(Control content, string confirmKey, Action confirm, Action? cancel)
     {
         var accept = new Button { Content = LocalizedText.Get(confirmKey) };
         accept.Click += (_, _) => confirm();
-        var decline = new Button { Content = LocalizedText.Get("common.cancel") };
-        decline.Click += (_, _) => cancel();
-        return new StackPanel
+        var actions = new WrapPanel
         {
-            Margin = new Thickness(20),
-            Spacing = 16,
+            HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Right,
+            Margin = new Thickness(0, 8, 0, 0),
+        };
+        if (cancel is not null)
+        {
+            var decline = new Button { Content = LocalizedText.Get("common.cancel"), Margin = new Thickness(0, 0, 8, 0) };
+            decline.Click += (_, _) => cancel();
+            actions.Children.Add(decline);
+        }
+        if (confirmKey != "app_installer.store.uninstall") accept.Classes.Add("accent");
+        actions.Children.Add(accept);
+        DockPanel.SetDock(actions, Dock.Bottom);
+        return new DockPanel
+        {
+            Margin = new Thickness(16),
             Children =
             {
-                new ScrollViewer { MaxHeight = 340, Content = content },
-                new StackPanel { Orientation = Avalonia.Layout.Orientation.Horizontal,
-                    Spacing = 8, HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Right,
-                    Children = { decline, accept } },
-            }
+                actions,
+                new ScrollViewer
+                {
+                    HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled,
+                    VerticalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto,
+                    Content = content,
+                },
+            },
         };
     }
 
@@ -215,30 +229,8 @@ public sealed class AppInstallerApp : RemoteApplicationBase, IFileOpenApplicatio
 
     private static Control CreateMessageView(ModalDialog<bool> dialog, string message, bool confirmUninstall = false)
     {
-        var confirm = new Button { Content = LocalizedText.Get(confirmUninstall ? "app_installer.store.uninstall" : "common.ok"), Padding = new Thickness(16, 6) };
-        confirm.Click += (_, _) => dialog.Close(true);
-        var buttons = new StackPanel
-        {
-            Orientation = Avalonia.Layout.Orientation.Horizontal,
-            HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Right,
-            Spacing = 8,
-        };
-        if (confirmUninstall)
-        {
-            var cancel = new Button { Content = LocalizedText.Get("common.cancel"), Padding = new Thickness(16, 6) };
-            cancel.Click += (_, _) => dialog.Cancel();
-            buttons.Children.Add(cancel);
-        }
-        buttons.Children.Add(confirm);
-        return new StackPanel
-        {
-            Margin = new Thickness(20),
-            Spacing = 16,
-            Children =
-            {
-                new TextBlock { Text = message, TextWrapping = Avalonia.Media.TextWrapping.Wrap },
-                buttons,
-            },
-        };
+        return DeploymentDialog(new TextBlock { Text = message, TextWrapping = Avalonia.Media.TextWrapping.Wrap },
+            confirmUninstall ? "app_installer.store.uninstall" : "common.ok",
+            () => dialog.Close(true), confirmUninstall ? dialog.Cancel : null);
     }
 }

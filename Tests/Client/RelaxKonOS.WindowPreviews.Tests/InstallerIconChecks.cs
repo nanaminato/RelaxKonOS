@@ -10,6 +10,7 @@ using Avalonia.Threading;
 using Avalonia.VisualTree;
 using RelaxKonOS.Client.Apps.AppInstaller.ViewModels;
 using RelaxKonOS.Client.Apps.AppInstaller.Views;
+using RelaxKonOS.Client.Apps.AppInstaller;
 using RelaxKonOS.Client.Services.Installation;
 using RelaxKonOS.Client.Services.Developer;
 
@@ -37,6 +38,46 @@ internal static class InstallerIconChecks
         host.Close();
     }
 
+    private static void CheckDialogLayout(string language)
+    {
+        var host = new Window { Width = 320, Height = 190 };
+        try
+        {
+            host.Show();
+            foreach (var key in new[] { "common.ok", "common.install", "app_installer.store.uninstall" })
+            {
+                bool? decision = null;
+                var dialog = AppInstallerApp.DeploymentDialog(new TextBlock {
+                    Text = key == "common.ok" ? new string('W', 2048) : string.Join("\n", Enumerable.Repeat("org.example.dependency", 80)),
+                    TextWrapping = Avalonia.Media.TextWrapping.Wrap }, key, () => decision = true, () => decision = false);
+                host.Content = dialog;
+                Dispatcher.UIThread.RunJobs();
+                host.UpdateLayout();
+                var body = dialog.GetVisualDescendants().OfType<ScrollViewer>().Single();
+                var buttons = dialog.GetVisualDescendants().OfType<WrapPanel>().Single().Children.OfType<Button>().ToArray();
+                if (body.Viewport.Height <= 0 || body.Extent.Height <= body.Viewport.Height ||
+                    body.Extent.Width > body.Viewport.Width + 1 || buttons.Length != 2)
+                    throw new Exception($"{language} {key} viewport={body.Viewport} extent={body.Extent} actions={buttons.Length} host={host.Bounds}.");
+                body.ScrollToEnd();
+                Dispatcher.UIThread.RunJobs();
+                host.UpdateLayout();
+                if (body.Offset.Y <= 0) throw new Exception($"{language} {key} review did not scroll.");
+                foreach (var button in buttons)
+                {
+                    var origin = button.TranslatePoint(default, host)!.Value;
+                    if (origin.Y < body.TranslatePoint(default, host)!.Value.Y + body.Bounds.Height ||
+                        origin.Y + button.Bounds.Height > host.Bounds.Height || origin.X < 0 ||
+                        origin.X + button.Bounds.Width > host.Bounds.Width)
+                        throw new Exception($"{language} {key} action clipped or covering the review.");
+                }
+                buttons.Single(b => Equals(b.Content, LocalizedText.Get("common.cancel")))
+                    .RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+                if (decision != false) throw new Exception($"{language} {key} cancel did not decline.");
+            }
+        }
+        finally { host.Close(); }
+    }
+
     public static void CheckReview(ShellSettings settings)
     {
         var original = settings.Language;
@@ -49,6 +90,7 @@ internal static class InstallerIconChecks
                 settings.Language = language;
                 using var vm = new AppInstallerViewModel(null!);
                 var view = new AppInstallerView { DataContext = vm };
+                CheckDialogLayout(language);
                 var host = new Window { Width = 320, Height = 460, Content = view };
                 void Layout() { Dispatcher.UIThread.RunJobs(); host.UpdateLayout(); Dispatcher.UIThread.RunJobs(); }
                 void Check(bool condition, string reason)
