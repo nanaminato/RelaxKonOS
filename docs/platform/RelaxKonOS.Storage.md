@@ -62,7 +62,7 @@
 | **ImageMirrors** | ✅ SQLite | 按 User + 目标服务隔离的镜像仓库前缀与当前选择；Docker 拉取时由服务端读取，选择默认不使用镜像源。 |
 | **Bookmark / HistoryEntry**（浏览器） | ✅ SQLite | 书签与历史记录是用户长期数据；按 UserId 隔离，BrowserRepository（SQLite/EF）提供 CRUD。**不存 Cookie、Extension Config**（需单独加密存储，设计中）。 |
 | **RegistryEntry / RegistryKey**（配置注册表） | ✅ SQLite | 受 schema 约束的配置注册表；按 User+Scope+ScopeId 隔离。对应 `CachedSqliteRegistryRepository`。详见 [`RelaxKonOS.Registry.md`](../architecture/RelaxKonOS.Registry.md)。 |
-| **GitRepository** | ✅ SQLite | 仅持久化仓库元数据（Id/UserId/Name/Path/CreatedAt）；分支/提交/状态/差异为实时 `git` CLI 结果，**不持久化**；凭据走 `ISecretStore`，不入库。 |
+| **GitFavorite** | SQLite | 个人收藏路径提示、显示名和修订。凭据独立保护，工作树状态来自 Git。 |
 | **TunnelDefinition / TunnelSecret / TunnelServerProfile** | ✅ SQLite | FRP 隧道的用户声明与服务器配置；Secret 值经 `ISecretStore`（DataProtectionSecretStore）加密后以 `ValueCiphertext` 列存储，**绝不存明文**。 |
 | **TunnelAuditEntry** | ✅ SQLite | 隧道高风险操作脱敏审计（apply/stop/secret 变更等）；只存动作/目标/结果/问题码，无 payload 或秘密详情。REST `/tunnels/frps/audit` 分页返回。 |
 | **AuthenticationProtection**（账号失败状态 + 认证安全审计） | ✅ SQLite | 账号维度失败状态（`AccountFailureState`）跨重启保留递增冷却；IP 和账号+IP 维度短期内存；`AuthenticationSecurityEvent` 记录不含密码/令牌的安全事件审计，合规追溯。 |
@@ -74,7 +74,7 @@
 | FRP 运行时进程 / 托管 frps | ❌ 内存 + 文件系统 | 进程 PID、TOML 配置、原始二进制由 RuntimeManager 写入文件系统；数据库仅保存声明、审计和配置版本号。 |
 | Guardian 工作负载实际进程状态 | ❌ 内存（管道 IPC） + 文件（原生服务 unit/SCM） | SQLite 保存声明（重启后重新投递给 Agent）；运行时健康和日志通过 Guardian Agent 管道和 Hub 广播。 |
 
-> 结论：持久化 **User + Workspace + Device + Bookmark + HistoryEntry + AppSettings + ImageMirrors + RegistryEntry/Key + GitRepository + Tunnel*（Definition/Secret/ServerProfile/Audit）+ AuthenticationProtection + Certificate*/WebServer*（HostGlobal 元数据/Operation/审计）**。Session / refresh token / PTY / Performance 采样 / 运行时进程维持内存，符合各自语义。证书与 WebServer 属于宿主机全局资源，使用独立的 `HostGlobalMigrationRunner` 建库/迁移，不污染业务用户数据库。
+> 结论：持久化 **User + Workspace + Device + Bookmark + HistoryEntry + AppSettings + ImageMirrors + RegistryEntry/Key + GitFavorite + Tunnel*（Definition/Secret/ServerProfile/Audit）+ AuthenticationProtection + Certificate*/WebServer*（HostGlobal 元数据/Operation/审计）**。Session / refresh token / PTY / Performance 采样 / 运行时进程维持内存，符合各自语义。证书与 WebServer 属于宿主机全局资源，使用独立的 `HostGlobalMigrationRunner` 建库/迁移，不污染业务用户数据库。
 
 ---
 
@@ -207,18 +207,9 @@
 
 **约束**：复合主键 `(UserId, Scope, ScopeId, Path, Name)`。每个值都必须在 `RegistrySchema` 允许的列表中存在（Endpoint 层校验）；非法路径/值类型拒绝写入。**不直接支持删除注册表键路径**——通过写 null 值或 tombstone 保留审计轨迹，应用层后续 GC。
 
-### 5.9 git_repositories（Git 仓库登记）
+### 5.9 git_favorites（Git 个人收藏）
 
-| 列 | 类型 | 约束 |
-|----|------|------|
-| Id | TEXT | PK |
-| UserId | TEXT | NOT NULL，FK→users.Id |
-| Name | TEXT | NOT NULL，≤256（显示名，可重复） |
-| Path | TEXT | NOT NULL，≤1024（宿主机绝对路径） |
-| CreatedAt | TEXT | NOT NULL |
-
-- 索引：`(UserId, Path)` UNIQUE——同用户下同一宿主机路径只能注册一次。
-- **不保存**：分支、提交、变更、远程凭据。凭据走 `ISecretStore`（按仓库 id 加密保存 HTTPS token 或 SSH key 引用）。
+FavoriteId 为独立主键，UserId 与规范路径键 PathKey 构成唯一索引。DisplayName、PathHint 和 Revision 用于显示、重新解析及条件删除。不保存登录引用、远端、分支、令牌或工作树实体。旧登记表不再建表、查询或更新，升级时保留已有行。收藏故障不应阻塞 Git 原生操作。
 
 ### 5.10 tunnel_definitions（FRP 隧道定义 = profile）
 
@@ -440,7 +431,7 @@
 ### 6.2 新增 EF 实现
 
 [`RelaxKonOS.Server/Storage/Sqlite/`](../../RelaxKonOS.Server/Storage/Sqlite)：
-- [`RelaxKonOsDbContext`](../../RelaxKonOS.Server/Storage/Sqlite/RelaxKonOSDbContext.cs)：`DbSet<User/Workspace/Device/Bookmark/HistoryEntry/AppSetting/ImageMirror/GitRepository/RegistryEntry/TunnelDefinition/TunnelSecret/TunnelServerProfile/TunnelAuditEntry/AccountFailureState/AuthenticationSecurityEvent>` + `OnModelCreating`
+- [`RelaxKonOsDbContext`](../../RelaxKonOS.Server/Storage/Sqlite/RelaxKonOSDbContext.cs)：`DbSet<User/Workspace/Device/Bookmark/HistoryEntry/AppSetting/ImageMirror/GitFavorite/RegistryEntry/TunnelDefinition/TunnelSecret/TunnelServerProfile/TunnelAuditEntry/AccountFailureState/AuthenticationSecurityEvent>` + `OnModelCreating`
 - 各 `Sqlite*Repository`：注入 DbContext，用 EF 查询实现接口。`RelaxKonOsDbContext` 还保存 Workspace 拥有的 `TerminalSettings` / `BrowserSettings` / `Preferences`（含 `DesktopExperience` / `DesktopDisplay` / 文本编码）/ `WindowLayouts`，全部用 `OwnsOne + ToJson` JSON 列。`DesktopExperience` 内的 `Appearance`（颜色）与 `SystemStyleId`（形状）由同一次保存写入，但语义上相互独立；详见 [`RelaxKonOS.SystemStyle.md`](../desktop/RelaxKonOS.SystemStyle.md)。
 - HostGlobal 库：由 `HostGlobalMigrationRunner` 在 `Program.cs` 启动时独立执行 Migrations（`MigrateAsync()`），使用 `HostGlobalDbContext`（单独 EF Context，不与业务 `RelaxKonOsDbContext` 混用）。Certificate / WebServer / Operation / 审计 Repository 只操作 HostGlobal 库。
 
@@ -498,7 +489,7 @@ db.Database.ExecuteSqlRaw("""
     CREATE TABLE IF NOT EXISTS "history_entries" (...);
     CREATE TABLE IF NOT EXISTS "app_settings" (...);
     CREATE TABLE IF NOT EXISTS "image_mirrors" (...);
-    CREATE TABLE IF NOT EXISTS "git_repositories" (...);
+    CREATE TABLE IF NOT EXISTS "git_favorites" (...);
     CREATE TABLE IF NOT EXISTS "tunnel_server_profiles" (...);
     CREATE TABLE IF NOT EXISTS "tunnel_definitions" (...);
     CREATE TABLE IF NOT EXISTS "tunnel_secrets" (...);
@@ -516,7 +507,7 @@ await HostGlobalMigrationRunner.MigrateAsync(
 ### 8.1 业务库（User/Workspace 域）
 
 - **`EnsureCreated()`**：库不存在时按 `RelaxKonOsDbContext.OnModelCreating` 一次性建表；库已存在则跳过。
-- **增量补齐**：`EnsureCreated` 不会为既有库追加新表（例如新增的 `bookmarks` / `history_entries` / `app_settings` / `image_mirrors` / `git_repositories` / `tunnel_*` / `registry_*` / 安全防护表），因此紧接着以 `CREATE TABLE IF NOT EXISTS` 方式补齐。每批次 DDL 与 `OnModelCreating` 的列、类型、索引保持一致，保证「首次部署」和「升级部署」都能落到同一 schema。
+- **增量补齐**：`EnsureCreated` 不会为既有库追加新表（例如新增的 `bookmarks` / `history_entries` / `app_settings` / `image_mirrors` / `git_favorites` / `tunnel_*` / `registry_*` / 安全防护表），因此紧接着以 `CREATE TABLE IF NOT EXISTS` 方式补齐。每批次 DDL 与 `OnModelCreating` 的列、类型、索引保持一致，保证「首次部署」和「升级部署」都能落到同一 schema。
 - **新增列演进**：若后续需要给旧表加列，遵循相同模式——在 `ExecuteSqlRaw` 中追加 `ALTER TABLE ... ADD COLUMN ... IF NOT EXISTS` 风格的补丁（SQLite 原生支持 IF NOT EXISTS 加列需自行封装 `HasColumnAsync` 判断）。
 
 ### 8.2 HostGlobal 域（证书 / WebServer 宿主资源）

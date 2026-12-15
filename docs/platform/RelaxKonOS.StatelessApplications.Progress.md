@@ -1,5 +1,13 @@
 # 内置应用无状态化实施记录
 
+## P2-01 · 工作树操作、项目选择器和新库切换
+
+将仓库操作、关联工作树、冲突和文本编辑入口切换至工作树引用，移除 GUID 登记 API、服务和建表逻辑。已有表不删不读。执行模块接收宿主复核的主体和实体，已有工作树写锁比较本次解析的根、管理和公共目录。直接打开和克隆完成后均不创建收藏。收藏和最近项目只用于重新定位，不复用旧引用。三语选择器提供显式添加和取消收藏。
+
+Windows Debug GitWorkspace.Tests 112 项及账号与身份测试通过，含临时 SQLite 新库无登记表、回环 Kestrel 解析子目录、旧路由和 GUID 拒绝、显式收藏后删除、原引用暂存并复查。测试注入登录主体，未经过真实凭据登录。Server.Tests --git-conflicts-only、WindowPreviews --git-capability-only、--git-dock-only、--project-editor-only 通过。ServerModules --module-residency-checks 通过，含独立执行包 100 次代次重建。测试未覆盖正式客户端发布包、系统 Helper 或四模式实机。
+
+本次跨 Host、模块、协议、SDK、应用和恢复测试的切换不可分开发布。仍需细化条件提交、普通目录识别与初始化、发现搜索、文本边界及错误脱敏，P2-01 未验收。
+
 ## P2-01 · 工作树解析 HTTP 与 SDK
 
 移除 GET 探测与旧 DTO，新增 POST 解析、GET 详情和严格解析契约。Windows Debug GitWorkspace.Tests 108 项及账号、身份测试通过，覆盖处理程序调用、JSON 往返、拒绝 GUID 和收藏 ID、丢失路径。WindowPreviews --git-capability-only、--project-editor-only 通过。授权模拟 HTTP 覆盖读取权限、请求体和无查询路径。未运行 Android、正式包和网络联调。后续命令和项目列表仍待切换，不能独立上线。
