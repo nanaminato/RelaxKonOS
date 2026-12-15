@@ -242,10 +242,15 @@
                     </Button>
                 </Border>
                 <Border Grid.Row="2" IsVisible="{Binding HasExternalChanges}" Padding="10,6" Background="{DynamicResource WarningMutedBrush}">
-                    <Grid ColumnDefinitions="*,Auto">
-                        <TextBlock Text="{loc:Loc git.editor.external_changes}" TextWrapping="Wrap" VerticalAlignment="Center" />
-                        <Button Grid.Column="1" Content="{loc:Loc git.editor.reload}" Command="{Binding ReloadDocumentCommand}" />
-                    </Grid>
+                    <StackPanel Spacing="4">
+                        <TextBlock Text="{loc:Loc git.editor.external_changes}" TextWrapping="Wrap" />
+                        <WrapPanel>
+                            <Button Name="ConflictSaveAs" Margin="0,0,8,0" Content="{loc:Loc common.save_as_ellipsis}"
+                                    IsVisible="{Binding IsTextDocument}" Command="{Binding SaveAsCommand}" />
+                            <Button Name="ConflictReload" Content="{loc:Loc git.editor.reload}"
+                                    IsEnabled="{Binding CanEditDocument}" Command="{Binding ReloadDocumentCommand}" />
+                        </WrapPanel>
+                    </StackPanel>
                 </Border>
                 <editor:TextEditor Grid.Row="3" Name="Editor" IsVisible="{Binding IsTextDocument}" SearchResultsBrush="{DynamicResource AccentMutedBrush}" ShowLineNumbers="True" WordWrap="{Binding WordWrap}"
                                    BorderThickness="0" Padding="12,10" FontFamily="Cascadia Code, Consolas, Menlo, monospace"

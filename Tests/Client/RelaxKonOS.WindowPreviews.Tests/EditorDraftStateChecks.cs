@@ -92,6 +92,35 @@ internal static class EditorDraftStateChecks
         Check(!project.SaveDocumentAsync(source).GetAwaiter().GetResult() && source.IsDirty && source.HasExternalChanges
             && writer.ExpectedVersion == RelaxKonOS.Protocol.Git.GitTextFileWrite.Version("original"u8)
             && files.ReadCount == reads, "The next save uses the verified version and preserves an explicit conflict.");
+        var view = new CodeEditorView { DataContext = project };
+        var host = new Window { Width = 340, Height = 400, Content = view };
+        host.Show();
+        try
+        {
+            Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+            var copy = view.FindControl<Button>("ConflictSaveAs")!;
+            var reload = view.FindControl<Button>("ConflictReload")!;
+            foreach (var action in new[] { copy, reload })
+                Check(action.IsEffectivelyVisible && action.IsEffectivelyEnabled && action.Bounds.Width > 0 &&
+                    action.TranslatePoint(default, host) is { } point && point.X >= 0 && point.Y >= 0 &&
+                    point.X + action.Bounds.Width <= host.Bounds.Width && point.Y + action.Bounds.Height <= host.Bounds.Height,
+                    $"Conflict action {action.Name} fits the narrow editor.");
+            string? suggested = null;
+            project.RequestSavePathAsync = name => { suggested = name; return Task.FromResult<string?>(null); };
+            CodeEditorDocument? prompted = null;
+            project.RequestDiscardChangesAsync = doc => { prompted = doc; return Task.FromResult(false); };
+            foreach (var action in new[] { copy, reload })
+            {
+                var center = action.TranslatePoint(new Avalonia.Point(action.Bounds.Width / 2, action.Bounds.Height / 2), host)!.Value;
+                host.MouseDown(center, MouseButton.Left);
+                host.MouseUp(center, MouseButton.Left);
+                Dispatcher.UIThread.RunJobs();
+            }
+            Check(suggested == "code.cs" && ReferenceEquals(prompted, source) && source.IsDirty &&
+                source.HasExternalChanges && source.Text == "changed" && files.ReadCount == reads,
+                "Cancelling Save As and Reload keeps the conflicting draft and avoids a read.");
+        }
+        finally { host.Close(); }
     }
 
     private sealed class InterruptedWriter : RelaxKonOS.AppSDK.IEditorFileWriter

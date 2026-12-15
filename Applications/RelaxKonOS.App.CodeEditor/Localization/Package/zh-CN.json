@@ -25,9 +25,9 @@
     "git.editor.empty_log": "Git 日志                   Alt+9",
     "git.editor.empty_project": "项目视图                 Alt+1",
     "git.editor.empty_title": "项目编辑器",
-    "git.editor.external_changes": "服务端文件已被修改或删除，当前编辑内容已保留。请重新加载或另存副本。",
+    "git.editor.external_changes": "服务器文件已修改或删除。",
     "git.editor.readonly_large": "此文件为只读。请重新加载变更后的内容，或编辑大小不超过 256 KiB 的受支持文件。",
-    "git.editor.reload": "从服务端重新加载",
+    "git.editor.reload": "重新加载",
     "git.editor.target_exists": "目标文件已存在。请使用其他名称保存副本。",
     "application.relaxkonos.codeeditor.display_name": "代码编辑器",
     "code_editor.permission_denied": "请允许此应用访问远程文件。"

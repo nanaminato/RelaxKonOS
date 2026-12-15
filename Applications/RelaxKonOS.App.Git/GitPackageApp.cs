@@ -15,7 +15,7 @@ namespace RelaxKonOS.App.Git;
 
 public sealed class GitPackageApp : IExternalRemoteApplication
 {
-    public ApplicationManifest Manifest { get; } = new(new AppId("relaxkonos.git"), "Project Editor", "0.3.4", "💻",
+    public ApplicationManifest Manifest { get; } = new(new AppId("relaxkonos.git"), "Project Editor", "0.3.5", "💻",
         "Edit project files and manage Git repositories on the RelaxKonOS Server",
         [AppPermissions.ServerGitRead, AppPermissions.ServerGitManage, AppPermissions.ServerFilesRead,
             AppPermissions.ServerFilesWrite, AppPermissions.ServerComponentsRead],
@@ -98,8 +98,6 @@ public sealed class GitPackageApp : IExternalRemoteApplication
             return action == EditorDraftAction.Discard
                 || action == EditorDraftAction.Save && await project.Editor.SaveDocumentAsync(document);
         };
-        project.Editor.RequestDiscardChangesAsync = async document =>
-            await project.RequestDraftActionAsync([document]) == EditorDraftAction.Discard;
 
         if (context.ComponentDependencies is { } dependencies)
             view.OpenSettings = () => _ = owner.ShowDialogAsync<bool>(Label("common.settings"),

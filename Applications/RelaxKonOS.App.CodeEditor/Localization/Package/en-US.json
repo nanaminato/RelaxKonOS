@@ -25,9 +25,9 @@
     "git.editor.empty_log": "Git log                          Alt+9",
     "git.editor.empty_project": "Project view                 Alt+1",
     "git.editor.empty_title": "Project editor",
-    "git.editor.external_changes": "This file changed or was deleted on the server. Your buffer is preserved. Reload or save a copy.",
+    "git.editor.external_changes": "The server file changed or was deleted.",
     "git.editor.readonly_large": "This file is read-only. Reload changed content or use a supported file within the 256 KiB editing limit.",
-    "git.editor.reload": "Reload from server",
+    "git.editor.reload": "Reload",
     "git.editor.target_exists": "The destination already exists. Choose another name to save a copy.",
     "application.relaxkonos.codeeditor.display_name": "Code Editor",
     "code_editor.permission_denied": "Allow this app to access remote files."
