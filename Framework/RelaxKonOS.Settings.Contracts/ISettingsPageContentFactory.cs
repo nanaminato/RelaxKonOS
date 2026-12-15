@@ -6,7 +6,7 @@ namespace RelaxKonOS.Settings.Contracts;
 public interface ISettingsPageContentFactory
 {
     ISettingsHomePageContent CreateHome(IReadOnlyList<SettingsPageModel> pages,
-        Func<IReadOnlyList<string>> pinnedRoutes, Func<string, string> labels);
+        Func<IReadOnlyList<string>> pinnedRoutes, Action<string, bool> setPinned, Func<string, string> labels);
     ISettingsDefaultAppsContent CreateDefaultApps(Action save, Func<string, string> labels);
     ISettingsAboutContent CreateAbout(Func<string, string> labels);
     ISettingsPersonalizationEditor CreatePersonalization(ISettingsPersonalizationSource source,

@@ -7,6 +7,7 @@ namespace RelaxKonOS.App.Settings.Views;
 public sealed class SettingsHomePageContent(
     IReadOnlyList<SettingsPageModel> pages,
     Func<IReadOnlyList<string>> pinnedRoutes,
+    Action<string, bool> setPinned,
     Func<string, string> labels) : ObservableObject, ISettingsHomePageContent
 {
     public Func<string, string> Labels { get; } = labels;
@@ -28,6 +29,8 @@ public sealed class SettingsHomePageContent(
         .Select(route => pages.FirstOrDefault(page => page.Route == route)).OfType<SettingsPageModel>().ToArray();
 
     public bool HasPinnedEntries => PinnedEntries.Count > 0;
+
+    internal void TogglePin(string route) => setPinned(route, !pinnedRoutes().Contains(route));
 
     public void RefreshPinnedRoutes()
     {

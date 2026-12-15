@@ -54,6 +54,16 @@ public sealed class DesktopDevicePreferences : ObservableObject, IAccessibilityP
         catch (JsonException) { }
     }
 
+    public void SetPagePinned(string route, bool pinned)
+    {
+        if (!PinnableRoutes.Contains(route)) return;
+        Update(p => p with
+        {
+            PinnedSettings = pinned ? p.PinnedSettings.Append(route).ToArray()
+                : p.PinnedSettings.Where(item => item != route).ToArray()
+        });
+    }
+
     public void Update(Func<DesktopDeviceOptions, DesktopDeviceOptions> edit)
     {
         var next = Normalize(edit(Value));

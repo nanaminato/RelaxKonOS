@@ -14,7 +14,7 @@ public sealed class SettingsHomePageViewModel : SettingsPageViewModel
         : base(settings, null)
     {
         _preferences = preferences;
-        Content = presentation.CreateHome(pages, () => preferences.Value.PinnedSettings, key => T(key, key));
+        Content = presentation.CreateHome(pages, () => preferences.Value.PinnedSettings, preferences.SetPagePinned, key => T(key, key));
         preferences.Changed += OnPinnedChanged;
     }
 

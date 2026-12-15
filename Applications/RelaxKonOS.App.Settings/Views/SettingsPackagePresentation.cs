@@ -8,8 +8,8 @@ namespace RelaxKonOS.App.Settings.Views;
 public sealed class SettingsPackagePresentation : ISettingsPackagePresentation
 {
     public ISettingsHomePageContent CreateHome(IReadOnlyList<SettingsPageModel> pages,
-        Func<IReadOnlyList<string>> pinnedRoutes, Func<string, string> labels) =>
-        new SettingsHomePageContent(pages, pinnedRoutes, labels);
+        Func<IReadOnlyList<string>> pinnedRoutes, Action<string, bool> setPinned, Func<string, string> labels) =>
+        new SettingsHomePageContent(pages, pinnedRoutes, setPinned, labels);
 
     public ISettingsDefaultAppsContent CreateDefaultApps(Action save, Func<string, string> labels) =>
         new DefaultAppsPageContent(save, labels);

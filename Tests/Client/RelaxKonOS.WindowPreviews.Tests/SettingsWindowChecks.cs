@@ -592,6 +592,23 @@ internal static class SettingsWindowChecks
                     Click(window, homePin);
                     Check(!model.IsCurrentPagePinned && Equals(homePin.Content, model.Labels("settings.home.pin")),
                         $"{language} unpin did not restore the pin action.");
+                    model.OpenPageCommand.Execute("home"); Pump();
+                    Button SystemPin() => view.GetVisualDescendants().OfType<Button>()
+                        .Single(b => b.Classes.Contains("home-pin") && Equals(b.Tag, "system"));
+                    foreach (var action in new[] { "pin", "unpin" })
+                    {
+                        var button = SystemPin();
+                        var label = model.Labels("settings.home." + action);
+                        var name = Avalonia.Automation.AutomationProperties.GetName(button);
+                        Check(name?.StartsWith(label + " · ") == true && name.Length > label.Length + 3,
+                            $"{language} expected {label} with a page name, got {name}.");
+                        button.BringIntoView(); Pump();
+                        Click(window, button);
+                        Check(SystemPin().IsFocused && view.GetVisualDescendants().OfType<SettingsHomePageView>().Any(),
+                            $"{language} {action} lost the shortcut focus or left Home.");
+                    }
+                    Check(Equals(ToolTip.GetTip(SystemPin()), model.Labels("settings.home.pin")),
+                        "Home did not restore the shortcut to common settings.");
                 }
             }
             foreach (var width in new[] { 320, 640, 1024, 1440, 1920 })

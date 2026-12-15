@@ -142,9 +142,7 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable, I
         set
         {
             if (!CanPinCurrentPage || SelectedPage is not { } page) return;
-            _devicePreferences.Update(p => p with { PinnedSettings = value
-                ? p.PinnedSettings.Append(page.Route).Distinct().ToArray()
-                : p.PinnedSettings.Where(route => route != page.Route).ToArray() });
+            _devicePreferences.SetPagePinned(page.Route, value);
         }
     }
     public bool HasDeviceSaveFailure => _devicePreferences.SaveFailed && SelectedPage is not DailySettingsPageViewModel;
