@@ -506,6 +506,10 @@ Windows 11 示例桌面同进程补验（2026-12-13）：`--native-video` 在 80
 
 ## 实施与验证记录
 
+### 应用窗口 · 从最大化拖动还原
+
+Windows Release 无头 `--fused-apps-only` 通过。Windows、macOS、Ubuntu 三套标题栏分别验证轻微移动仍最大化、拖动后恢复原尺寸并保持横向抓取位置、继续移动无跳变、松开后最小化再打开保留落点。Windows 11 示例 `--windows11-only` 窗口菜单与焦点回归通过。拖动由 Avalonia 无头鼠标事件驱动，未在原生桌面或触摸屏复测。
+
 ### 任务栏窗口菜单 · 未命中反馈与键盘保护
 
 Windows Release 无头 `--desktop-shell-switch-only` 两轮及 `--windows11-only` 通过。四套桌面验证未命中后按 Enter 或空格不激活旧焦点窗口，后续输入或移动恢复选择。沿用测试默认缩放，未做系统读屏实测。共享 TaskbarWindowMenu 和 CreateWindowItems 增加未命中文案参数，调用方需同步更新。Windows 11 示例 1.8.17 核对 ZIP、版本和程序集，通过 `--shell-package-startup` 隔离安装、同名窗口切换关闭与四桌面切换。

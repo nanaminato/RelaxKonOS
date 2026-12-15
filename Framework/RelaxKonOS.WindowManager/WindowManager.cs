@@ -819,6 +819,7 @@ public sealed class WindowManager : IWindowManager
         var moved = e.StartBounds.WithPosition(e.StartBounds.Position + e.Delta);
         moved = ClampDrag(moved);
         window.Info.Bounds = moved;
+        window.Info.RestoreBounds = moved;
         window.View.ApplyBounds(moved);
         UpdateDialogs(window);
     }

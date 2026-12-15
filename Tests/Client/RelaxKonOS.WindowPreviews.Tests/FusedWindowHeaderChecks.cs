@@ -307,6 +307,31 @@ internal static class FusedWindowHeaderChecks
             host.MouseUp(dragOrigin + new Vector(16, 12), MouseButton.Left); Pump();
             Check(managed.Info.Bounds != before, "A role slot made the fused title bar undraggable.");
 
+            foreach (var style in new[] { SystemStyleIds.WindowsLike, SystemStyleIds.MacOsLike, SystemStyleIds.UbuntuLike })
+            {
+                settings.SystemStyleId = style;
+                var normal = managed.Info.Bounds;
+                windows.ToggleMaximize(managed); Pump();
+                var origin = center.TranslatePoint(new Point(center.Bounds.Width / 2, center.Bounds.Height / 2), host)!.Value;
+                host.MouseDown(origin, MouseButton.Left);
+                host.MouseMove(origin + new Vector(2, 2)); Pump();
+                Check(managed.IsMaximized, $"{style}: pointer jitter restored the window.");
+                host.MouseMove(origin + new Vector(30, 40)); Pump();
+                var moved = managed.Info.Bounds;
+                Check(!managed.IsMaximized && moved.Size == normal.Size &&
+                    Math.Abs(moved.X + origin.X / 1100 * moved.Width - origin.X - 30) < 2 &&
+                    Math.Abs(moved.Y - 40) < 2, $"{style}: drag did not restore at the title grip. {moved}");
+                host.MouseMove(origin + new Vector(48, 52));
+                host.MouseUp(origin + new Vector(48, 52), MouseButton.Left); Pump();
+                Check(managed.Info.Bounds.X == moved.X + 18 && managed.Info.Bounds.Y == moved.Y + 12,
+                    $"{style}: drag jumped after restoring.");
+                var dropped = managed.Info.Bounds;
+                windows.Minimize(managed); Pump();
+                windows.Restore(managed); Pump();
+                Check(managed.Info.Bounds == dropped, $"{style}: minimizing lost the drop position.");
+            }
+            settings.SystemStyleId = SystemStyleIds.WindowsLike; Pump();
+
             // The tab strip is the second consumer shape, and the one that forced a fourth role: a
             // window's tabs are its identity, so they take the whole flexible column and the host
             // stands both its own title text and the centred block down. Nothing here says "put the
@@ -381,7 +406,7 @@ internal static class FusedWindowHeaderChecks
                 "A tab strip on its own no longer fuses the host title bar.");
 
             Console.WriteLine("PASS: fused title bar role slots under all three window-chrome recipes " +
-                              "(placement, cluster order, traffic-light geometry and palette, bar geometry, drag, " +
+                              "(placement, cluster order, traffic-light geometry and palette, bar geometry, drag to restore, minimize after drop, " +
                               "inline tab strip placement).");
         }
         finally

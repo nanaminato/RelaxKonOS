@@ -153,6 +153,7 @@ public class RemoteWindow : TemplatedControl
     private readonly Dictionary<ResizeEdge, Border> _resizeBorders = new();
 
     private bool _dragging;
+    private Point? _maximizedPress;
     private Point _dragStart;
     private Rect _dragStartBounds;
 
@@ -489,31 +490,51 @@ public class RemoteWindow : TemplatedControl
 
         FocusRequested?.Invoke(this, EventArgs.Empty);
 
-        // No drag while maximized or full-screen (restore via the application command).
-        if (ViewModel?.State is WindowState.Maximized or WindowState.FullScreen)
-            return;
+        if (ViewModel?.State == WindowState.FullScreen) return;
 
-        _dragging = true;
-        UpdateVisualEffects();
         _dragStart = ToCore(e.GetPosition(null));
         _dragStartBounds = CurrentBounds();
+        if (ViewModel?.State == WindowState.Maximized)
+        {
+            if (!ViewModel.CanMaximize) return;
+            _maximizedPress = ToCore(e.GetPosition(this));
+        }
         e.Pointer.Capture(_titleDrag!);
+        if (_maximizedPress is null) BeginTitleDrag();
+    }
+
+    private void BeginTitleDrag()
+    {
+        _dragging = true;
+        UpdateVisualEffects();
         BoundsInteractionStarted?.Invoke(this, EventArgs.Empty);
     }
 
     private void OnTitleDragMoved(object? sender, PointerEventArgs e)
     {
-        if (!_dragging)
-            return;
-
         var delta = ToCore(e.GetPosition(null)) - _dragStart;
+        if (_maximizedPress is { } press)
+        {
+            // Let a click or double click finish without moving or hiding the window.
+            if (Math.Max(Math.Abs(delta.X), Math.Abs(delta.Y)) < 6) return;
+            if (ViewModel is not { State: WindowState.Maximized, CanMaximize: true } window) return;
+
+            _maximizedPress = null;
+            var restored = window.Info.RestoreBounds;
+            var fraction = Math.Clamp(press.X / Math.Max(1, _dragStartBounds.Width), 0, 1);
+            var left = _dragStartBounds.X + press.X - fraction * restored.Width;
+            _dragStartBounds = restored.WithPosition(new Point(left, _dragStartBounds.Y));
+            window.ToggleMaximizeCommand.Execute(null);
+            BeginTitleDrag();
+        }
+        if (!_dragging) return;
+
         DragRequested?.Invoke(this, new DragBoundsEventArgs(_dragStartBounds, delta));
     }
 
     private void OnTitleDragReleased(object? sender, PointerReleasedEventArgs e)
     {
-        if (!_dragging)
-            return;
+        if (!_dragging && _maximizedPress is null) return;
 
         EndBoundsInteraction();
         e.Pointer.Capture(null);
@@ -573,6 +594,7 @@ public class RemoteWindow : TemplatedControl
 
     private void EndBoundsInteraction()
     {
+        _maximizedPress = null;
         if (!_dragging && !_resizing)
             return;
 
