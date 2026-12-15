@@ -4,7 +4,7 @@ namespace RelaxKonOS.ServerModule.Git.Contracts;
 
 /// <summary>Host internal discovery facts. Directory names are neither grants nor client data.</summary>
 public sealed record GitNativeWorktree(string Root, string GitDirectory, string CommonDirectory,
-    string? Branch, string? Commit);
+    string? Branch, string? Commit, string? Upstream, string ConfigVersion);
 
 /// <summary>The only server boundary allowed to invoke the host's git CLI and manage repository registrations.</summary>
 public interface IGitRepositoryService
@@ -71,7 +71,6 @@ public interface IGitRepositoryService
     Task<GitOperationResult> UnstageAsync(Guid id, Guid userId, GitUnstageRequest request, CancellationToken cancellationToken = default);
 
     // ── 路径探测与初始化（不依赖已注册仓库；用于"打开文件夹作为项目"流程）──
-    Task<GitRepositoryProbeDto> ProbeRepositoryAsync(string path, Guid userId, CancellationToken cancellationToken = default);
     Task<GitOperationResult> InitRepositoryAsync(string path, Guid userId, CancellationToken cancellationToken = default);
 
     // ── 远程（remote）管理 ──

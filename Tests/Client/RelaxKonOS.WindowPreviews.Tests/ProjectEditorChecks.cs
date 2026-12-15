@@ -600,7 +600,9 @@ public class ProjectGit : DispatchProxy
             case nameof(IServerGit.GetDiffAsync): return PendingDiff?.Task ?? Task.FromResult(new GitDiffDto((string)args![1]!, "v", Patch: "@@ -1 +1 @@\n-old\n+new\n"));
             case nameof(IServerGit.CheckoutAsync): Checkouts++; return Task.FromResult(new GitOperationResult(true));
             case nameof(IServerGit.CommitAsync): LastCommit = (GitCommitRequest)args![1]!; return Task.FromResult(new GitOperationResult(true));
-            case nameof(IServerGit.ProbeRepositoryAsync): return Task.FromResult(new GitRepositoryProbeDto(false));
+            case nameof(IServerGit.ResolveWorktreeAsync): return Task.FromResult(new GitResolveResult(
+                GitResolveKind.PlainDirectory, ObservationSummary.Create(DateTimeOffset.UtcNow,
+                    [new("git.native", ObservationSourceStatus.Succeeded, [])])));
             case nameof(IServerGit.InitRepositoryAsync): Initializations++; return Task.FromResult(new GitOperationResult(true));
             default: throw new NotSupportedException(method.Name);
         }

@@ -68,7 +68,20 @@ public sealed partial class LocalGitRepositoryService
             if (existing.Success || existing.ExitCode != 1 || !string.IsNullOrEmpty(existing.Error))
                 return (null, "git.invalid_head");
         }
-        return (new(Path.GetFullPath(root), Path.GetFullPath(admin), Path.GetFullPath(common), branch, commit), null);
+        string? upstream = null;
+        if (branch != null && commit != null)
+        {
+            var tracking = await Query("for-each-ref", "--format=%(upstream:short)", prefix + branch);
+            if (!tracking.Success || Lines(tracking.Output) is not [var value])
+                return (null, "git.tracking_unavailable");
+            if (value.Length != 0) upstream = value;
+        }
+        var config = await Query("config", "--list", "--null");
+        if (!config.Success || config.Output.Length > 1024 * 1024) return (null, "git.config_unavailable");
+        var version = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(
+            System.Text.Encoding.UTF8.GetBytes(config.Output)));
+        return (new(Path.GetFullPath(root), Path.GetFullPath(admin), Path.GetFullPath(common),
+            branch, commit, upstream, version), null);
     }
 
     private static bool ValidNativePath(string path) => !string.IsNullOrWhiteSpace(path)

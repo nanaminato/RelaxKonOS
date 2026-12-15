@@ -46,13 +46,13 @@ public static class GitRegistrationChecks
         Assert(engine.IsAvailable && engine.Version == "test-helper" && engine.ExecutablePath is null
             && transport.Requests.Last().Path == identity.HomeDirectory,
             "Helper engine probing uses the target user's home and never probes the service PATH");
-        Assert((await service.ProbeRepositoryAsync(path, user)).IsRepository,
+        Assert((await service.DiscoverAsync(path, user, default)).Tree is not null,
             "Repository probing also uses the effective identity without a service-side existence check");
 
         // Failure must prevent init without disclosing the private path or Git's suggested commands.
         transport.Failure = "dubious-ownership";
-        var refused = await service.ProbeRepositoryAsync(path, user);
-        Assert(!refused.IsRepository && refused.Problem == "git.discovery_failed",
+        var refused = await service.DiscoverAsync(path, user, default);
+        Assert(refused.Tree is null && refused.Problem == "git.discovery_failed",
             "A refused work tree reports a stable problem without raw stderr");
         await RejectAsync(() => service.RegisterRepositoryAsync(new("refused", path), user),
             "detected dubious ownership");

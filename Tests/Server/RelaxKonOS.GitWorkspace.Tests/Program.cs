@@ -59,7 +59,7 @@ var sub = Directory.CreateDirectory(Path.Combine(native, "child folder")).FullNa
 var empty = await service.DiscoverAsync(sub, user, default);
 Check(empty.Tree is { Branch: "new-branch", Commit: null } && empty.Tree.Root == native,
     "Subdirectory resolves to an unborn branch without registration");
-Check((await service.ProbeRepositoryAsync(sub, user)) is { IsRepository: true, HasCommits: false, CurrentBranch: "new-branch" }
+Check((await service.DiscoverAsync(sub, user, default)).Tree is { Commit: null, Branch: "new-branch" }
     && (await service.ListRepositoriesAsync(user)).Count == 0, "Native probe leaves repository storage empty");
 Check((await service.DiscoverAsync(native, Guid.NewGuid(), default)).Problem == "git.identity_mismatch",
     "Rejects a mismatched caller");

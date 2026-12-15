@@ -99,22 +99,19 @@ public sealed partial class GitClientViewModel
 
     private async Task ProbeAndOpenAsync(string path)
     {
-        Log($"ProbeAndOpenAsync path={path}");
         IsProbing = true;
         IsBusy = true;
         ProbeHint = FormatLabel("git.picker.probing_format", path);
         try
         {
-            Log("调用 client.ProbeRepositoryAsync …");
-            var probe = await client.ProbeRepositoryAsync(path);
-            Log($"Probe 返回: IsRepository={probe.IsRepository} Problem={probe.Problem} HasCommits={probe.HasCommits} Branch={probe.CurrentBranch} Remotes={probe.Remotes?.Count ?? 0}");
-            if (!probe.IsRepository)
+            var probe = await client.ResolveWorktreeAsync(new(path));
+            if (probe.Worktree is null)
             {
                 ProbeHint = DescribeNotRepository(probe);
                 // Git refused to open the path (owner mismatch, permission denied, boundary down). That
                 // is not an empty directory: initialising would fail for the same reason and bury the
                 // real cause, so the reason itself is the answer.
-                if (!string.IsNullOrWhiteSpace(probe.Problem))
+                if (probe.Kind != GitResolveKind.PlainDirectory)
                 {
                     await NotifyAsync(ProbeHint);
                     return;
@@ -128,9 +125,8 @@ public sealed partial class GitClientViewModel
                 if (!await ConfirmInitAsync(path)) return;
 
                 if (!await TryInitializeAsync(path)) return;
-                probe = await client.ProbeRepositoryAsync(path);
-                Log($"重探测后: IsRepository={probe.IsRepository} DefaultBranch={probe.DefaultBranch} Problem={probe.Problem}");
-                if (!probe.IsRepository)
+                probe = await client.ResolveWorktreeAsync(new(path));
+                if (probe.Worktree is null)
                 {
                     ProbeHint = DescribeNotRepository(probe);
                     await NotifyAsync(ProbeHint);
@@ -138,7 +134,7 @@ public sealed partial class GitClientViewModel
                 }
             }
 
-            // 已是 Git 仓库：检查是否已注册
+            path = probe.Worktree.RootPath;
             var existing = Repositories.FirstOrDefault(r =>
                 string.Equals(r.Path, path, RepositoryPathComparison));
             if (existing is not null)
@@ -190,7 +186,7 @@ public sealed partial class GitClientViewModel
         if (await TryInitializeAsync(path)) await ProbeAndOpenAsync(path);
     }
 
-    private string DescribeNotRepository(GitRepositoryProbeDto probe)
+    private string DescribeNotRepository(GitResolveResult probe)
         => localize(probe.Problem switch
         {
             null or "" => "git.vm.not_repo",

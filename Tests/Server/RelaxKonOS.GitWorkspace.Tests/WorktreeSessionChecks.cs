@@ -1,4 +1,6 @@
 using System.Reflection;
+using System.Text.Json;
+using RelaxKonOS.Protocol.Common;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.EntityFrameworkCore;
 using RelaxKonOS.Protocol.Git;
@@ -66,6 +68,30 @@ internal static class WorktreeSessionChecks
             "Live login resolves subdirectory and linked worktree with a throwing registration store");
         check(await resolver.ResolveForOperationAsync(principal, main!.Reference, default) == main,
             "A new Git observation revalidates the reference without storage");
+        var resolved = (Ok<GitResolveResult>)await GitWorktreeEndpoints.ResolveAsync(new(sub), principal, resolver, default);
+        var wire = JsonSerializer.Serialize(resolved.Value, RelaxKonOsJsonOptions.Default);
+        var snapshot = JsonSerializer.Deserialize<GitResolveResult>(wire, RelaxKonOsJsonOptions.Default)!.Worktree!;
+        check(snapshot.RootPath == root && snapshot.HeadKind == GitHeadKind.Branch
+            && snapshot.HeadObjectId == main.Native.Commit && snapshot.ConfigVersion == main.Native.ConfigVersion
+            && !wire.Contains(".git", StringComparison.Ordinal) && !wire.Contains(main.Target.RootId, StringComparison.Ordinal),
+            "Resolve response identifies the worktree without exposing management paths or native file IDs");
+        var detail = (Ok<GitWorktreeSnapshot>)await GitWorktreeEndpoints.DetailsAsync(snapshot.WorktreeRef, principal, resolver, default);
+        check(detail.Value!.Revision == snapshot.Revision && detail.Value.WorktreeRef == snapshot.WorktreeRef,
+            "Details recheck the live worktree without changing its reference");
+        foreach (var invalid in new[] { Guid.NewGuid().ToString(), "fav_" + Guid.NewGuid().ToString("N") })
+        {
+            check(await GitWorktreeEndpoints.DetailsAsync(invalid, principal, resolver, default) is NotFound,
+                "Foreign identifier domains never select a worktree");
+            try
+            {
+                JsonSerializer.Deserialize<GitResolveResult>(wire.Replace(snapshot.WorktreeRef, invalid), RelaxKonOsJsonOptions.Default);
+                throw new Exception("Invalid reference accepted by the wire contract");
+            }
+            catch (JsonException) { }
+        }
+        var failed = (Ok<GitResolveResult>)await GitWorktreeEndpoints.ResolveAsync(new(Path.Combine(root, "missing")), principal, resolver, default);
+        check(failed.Value is { Kind: GitResolveKind.Unavailable, Worktree: null, Observation.Outcome: ObservationOutcome.Unavailable },
+            "A failed inspection cannot offer Git initialization or a worktree handle");
         var preferencePath = Path.Combine(Path.GetDirectoryName(root)!, "session-favorites.sqlite");
         var factory = new Factory(new DbContextOptionsBuilder<RelaxKonOsDbContext>()
             .UseSqlite($"Data Source={preferencePath};Pooling=False").Options);

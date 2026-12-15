@@ -135,17 +135,6 @@ public sealed record GitRemoteDto(
     [property: JsonPropertyName("fetchUrl")] string FetchUrl,
     [property: JsonPropertyName("pushUrl")] string? PushUrl = null);
 
-/// <summary>Probe result for an arbitrary path: is it a Git repo, current branch, configured remotes.
-/// <para>Problem is a stable discovery failure code. Never offer initialization on a
-/// failed inspection or display raw Git diagnostics.</para></summary>
-public sealed record GitRepositoryProbeDto(
-    [property: JsonPropertyName("isRepository")] bool IsRepository,
-    [property: JsonPropertyName("hasCommits")] bool HasCommits = false,
-    [property: JsonPropertyName("currentBranch")] string? CurrentBranch = null,
-    [property: JsonPropertyName("defaultBranch")] string? DefaultBranch = null,
-    [property: JsonPropertyName("remotes")] IReadOnlyList<GitRemoteDto>? Remotes = null,
-    [property: JsonPropertyName("problem")] string? Problem = null);
-
 /// <summary>Add or update a Git remote. <c>Name</c> is the remote name (origin/upstream/...);
 /// <c>Url</c> is the fetch URL; <c>PushUrl</c> overrides the push URL if non-null.</summary>
 public sealed record GitRemoteRequest(

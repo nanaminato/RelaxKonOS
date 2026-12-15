@@ -19,7 +19,7 @@
   "serverRequirements": { "capabilities": ["server.git"] },
   "dependencies": {
     "required": [
-      { "package": { "kind": 1, "id": "relaxkonos.git" }, "capability": "server.git", "contractVersion": "1.0" }
+      { "package": { "kind": 1, "id": "relaxkonos.git" }, "capability": "server.git", "contractVersion": "2.0" }
     ]
   },
   "localizedMetadata": {

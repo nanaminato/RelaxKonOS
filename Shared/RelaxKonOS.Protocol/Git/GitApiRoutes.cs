@@ -5,7 +5,7 @@ namespace RelaxKonOS.Protocol.Git;
 /// <summary>Routes for the server-side Git repository integration. Shared by server endpoint registration and client URL composition.</summary>
 public static class GitApiRoutes
 {
-    public const string CapabilityContractVersion = "1.0";
+    public const string CapabilityContractVersion = "2.0";
 
     private const string V1 = RelaxKonOsEndpoints.ApiVersionPrefix;
     public const string Favorites = $"/{V1}/git/favorites";
@@ -61,7 +61,8 @@ public static class GitApiRoutes
     public const string BuildRefs = Builds + "/refs";
 
     // ── 路径探测与初始化（不依赖已注册仓库）──
-    public const string Probe = $"/{V1}/git/probe";
+    public const string ResolveWorktree = $"/{V1}/git/worktrees/resolve";
+    public const string Worktree = $"/{V1}/git/worktrees/{{worktreeRef}}";
     public const string Init = $"/{V1}/git/init";
 
     // ── 远程仓库（remote）管理 ──

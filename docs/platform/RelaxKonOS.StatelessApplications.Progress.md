@@ -1,5 +1,9 @@
 # 内置应用无状态化实施记录
 
+## P2-01 · 工作树解析 HTTP 与 SDK
+
+移除 GET 探测与旧 DTO，新增 POST 解析、GET 详情和严格解析契约。Windows Debug GitWorkspace.Tests 108 项及账号、身份测试通过，覆盖处理程序调用、JSON 往返、拒绝 GUID 和收藏 ID、丢失路径。WindowPreviews --git-capability-only、--project-editor-only 通过。授权模拟 HTTP 覆盖读取权限、请求体和无查询路径。未运行 Android、正式包和网络联调。后续命令和项目列表仍待切换，不能独立上线。
+
 ## P2-01 · 收藏端点与 SDK
 
 Windows Debug GitWorkspace.Tests 103 项工作区检查及账号和身份测试通过。直接调用端点处理程序，验证只保存复核后的顶层路径、拒绝以收藏 ID 再次收藏、删除条件与过期登录。WindowPreviews --git-capability-only 通过，使用模拟 HTTP 传输验证 SDK 路由、读写授权、断连与取消。尚未运行真实 HTTP 联调，正式应用仍待切换到工作树引用。

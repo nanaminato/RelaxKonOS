@@ -215,8 +215,12 @@ public sealed class RemoteGitClient(HttpClient http, IAuthSession session) : ISe
     public Task<GitOperationResult> UnstageAsync(string id, GitUnstageRequest request, CancellationToken cancellationToken = default)
         => SendAsync<GitOperationResult>(HttpMethod.Post, GitApiRoutes.Unstage.Replace("{id}", Uri.EscapeDataString(id)), request, cancellationToken);
 
-    public Task<GitRepositoryProbeDto> ProbeRepositoryAsync(string path, CancellationToken cancellationToken = default)
-        => SendAsync<GitRepositoryProbeDto>(HttpMethod.Get, $"{GitApiRoutes.Probe}?path={Uri.EscapeDataString(path)}", null, cancellationToken);
+    public Task<GitResolveResult> ResolveWorktreeAsync(GitResolveWorktreeRequest request, CancellationToken cancellationToken = default)
+        => SendAsync<GitResolveResult>(HttpMethod.Post, GitApiRoutes.ResolveWorktree, request, cancellationToken);
+
+    public Task<GitWorktreeSnapshot> GetWorktreeAsync(string worktreeRef, CancellationToken cancellationToken = default)
+        => SendAsync<GitWorktreeSnapshot>(HttpMethod.Get,
+            GitApiRoutes.Worktree.Replace("{worktreeRef}", Uri.EscapeDataString(worktreeRef)), null, cancellationToken);
 
     public Task<GitOperationResult> InitRepositoryAsync(string path, CancellationToken cancellationToken = default)
         => SendAsync<GitOperationResult>(HttpMethod.Post, $"{GitApiRoutes.Init}?path={Uri.EscapeDataString(path)}", null, cancellationToken);

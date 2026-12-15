@@ -66,7 +66,8 @@ public interface IServerGit
     Task<GitOperationResult> UnstageAsync(string id, GitUnstageRequest request, CancellationToken cancellationToken = default);
 
     // ── 路径探测与初始化（不依赖已注册仓库）──
-    Task<GitRepositoryProbeDto> ProbeRepositoryAsync(string path, CancellationToken cancellationToken = default);
+    Task<GitResolveResult> ResolveWorktreeAsync(GitResolveWorktreeRequest request, CancellationToken cancellationToken = default);
+    Task<GitWorktreeSnapshot> GetWorktreeAsync(string worktreeRef, CancellationToken cancellationToken = default);
     Task<GitOperationResult> InitRepositoryAsync(string path, CancellationToken cancellationToken = default);
 
     // ── 远程（remote）管理 ──

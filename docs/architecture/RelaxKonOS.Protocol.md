@@ -316,7 +316,8 @@ Compose 编排的**每个变更都是持久操作，不是同步结果**（`stac
 | GET            | `/api/v1.0/git/repositories`                                 | —                                                    | 仓库摘要 DTO\[]               | JWT |
 | POST           | `/api/v1.0/git/repositories`                                 | body: CreateGitRepoRequest                           | 仓库 DTO（201）               | JWT |
 | GET/DELETE     | `/api/v1.0/git/repositories/{id}`                            | —                                                    | 仓库详情 / 204                | JWT |
-| GET            | `/api/v1.0/git/probe`                                        | query: path                                          | 路径是否已有 Git 仓库 + 摘要        | JWT |
+| POST | `/api/v1.0/git/worktrees/resolve` | GitResolveWorktreeRequest | GitResolveResult，路径仅放在请求体中 |
+| GET | `/api/v1.0/git/worktrees/{worktreeRef}` | 当前会话引用 | GitWorktreeSnapshot，重新核验授权及目录身份 |
 | POST           | `/api/v1.0/git/init`                                         | body: path + initialBranch + bare?                   | 仓库 DTO（201）               | JWT |
 | GET            | `/api/v1.0/git/repositories/{id}/status`                     | —                                                    | 工作区状态 DTO（变更/暂存/冲突列表）     | JWT |
 | GET            | `/api/v1.0/git/repositories/{id}/branches`                   | query: remotes?                                      | 分支 DTO\[]                 | JWT |

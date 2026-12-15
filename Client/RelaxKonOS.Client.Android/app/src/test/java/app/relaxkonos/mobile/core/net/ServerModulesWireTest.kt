@@ -35,7 +35,7 @@ class ServerModulesWireTest {
     }
     @Test fun `versioned server capability keeps the Android module inventory readable`() {
         val value = row().put("capabilities", JSONArray(listOf("server.git")))
-            .put("capabilityContractVersions", JSONObject().put("server.git", "1.0"))
+            .put("capabilityContractVersions", JSONObject().put("server.git", "2.0"))
         val fact = ServerModulesWire.facts(JSONArray().put(value).toString()).single()
         assertEquals(listOf("server.git"), fact.capabilities)
         assertTrue(fact.effectiveEnabled)

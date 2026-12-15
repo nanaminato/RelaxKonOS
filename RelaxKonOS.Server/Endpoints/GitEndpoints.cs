@@ -275,12 +275,8 @@ public static class GitEndpoints
         });
 
         // ── 路径探测与初始化（不依赖已注册仓库）──
-        group.MapGet("/probe", async (string path, ClaimsPrincipal principal, IGitRepositoryService service, CancellationToken ct) =>
-        {
-            try { return Results.Ok(await service.ProbeRepositoryAsync(path, GetUserId(principal), ct)); }
-            catch (ArgumentException ex) { return Results.Problem(detail: ex.Message, statusCode: 400, title: "Invalid path", type: ProblemBase + "invalid-path"); }
-            catch (InvalidOperationException ex) { return Results.Problem(detail: ex.Message, statusCode: 500, title: "Git error", type: ProblemBase + "probe-failed"); }
-        });
+        app.MapPost(GitApiRoutes.ResolveWorktree, GitWorktreeEndpoints.ResolveAsync).RequireAuthorization().WithTags("Git");
+        app.MapGet(GitApiRoutes.Worktree, GitWorktreeEndpoints.DetailsAsync).RequireAuthorization().WithTags("Git");
 
         group.MapPost("/init", async (string path, ClaimsPrincipal principal, IGitRepositoryService service, CancellationToken ct) =>
         {

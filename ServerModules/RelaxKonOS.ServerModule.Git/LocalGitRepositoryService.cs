@@ -181,28 +181,6 @@ public sealed partial class LocalGitRepositoryService(
 
     // ── 路径探测与初始化 ──
 
-    public async Task<GitRepositoryProbeDto> ProbeRepositoryAsync(string path, Guid userId, CancellationToken cancellationToken = default)
-    {
-        var (tree, problem) = await DiscoverAsync(path, userId, cancellationToken);
-        if (tree is null) return new GitRepositoryProbeDto(false, Problem: problem);
-        var gitPath = ResolveGitPathOrThrow();
-        var hasCommits = tree.Commit is not null;
-        var currentBranch = tree.Branch;
-        string? defaultBranch = null;
-
-        var defaultBranchResult = await RunGitAsync(gitPath, path,
-            ["config", "--get", "init.defaultBranch"], cancellationToken);
-        if (defaultBranchResult.Success)
-        {
-            var db = defaultBranchResult.Output.Trim();
-            defaultBranch = string.IsNullOrEmpty(db) ? null : db;
-        }
-        defaultBranch ??= "main";
-
-        return new GitRepositoryProbeDto(true, hasCommits, currentBranch, defaultBranch,
-            await GetRemotesAsync(gitPath, path, cancellationToken));
-    }
-
     public async Task<GitOperationResult> InitRepositoryAsync(string path, Guid userId, CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(path))
