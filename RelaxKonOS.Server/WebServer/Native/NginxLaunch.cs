@@ -12,7 +12,7 @@ internal sealed record NginxLaunch(NginxEvidenceKind Kind, string Origin, string
     string Executable, string? WorkingDirectory, string? DefaultPrefix, string? DefaultConfig,
     IReadOnlyList<string> Arguments);
 
-internal sealed record NginxInstance(string Stamp, string Prefix, string Entry,
+internal sealed record NginxInstance(string Stamp, string? Prefix, string Entry,
     IReadOnlyList<NginxLaunch> Evidence, bool Diverged);
 
 internal static class NginxLaunchResolver
@@ -20,7 +20,7 @@ internal static class NginxLaunchResolver
     internal static IReadOnlyList<NginxInstance> Resolve(string host, IEnumerable<NginxLaunch> launches,
         Func<string, string> identifyExecutable, Func<string, string> identifyEntry, ISet<string> issues, CancellationToken ct)
     {
-        var candidates = new List<(string Key, string Prefix, string Entry, NginxLaunch Launch)>();
+        var candidates = new List<(string Key, string? Prefix, string Entry, NginxLaunch Launch)>();
         var count = 0;
         foreach (var launch in launches)
         {
@@ -29,13 +29,14 @@ internal static class NginxLaunchResolver
             try
             {
                 var (prefix, entry, global) = ResolveOptions(launch, ct);
+                if (prefix == null) issues.Add("nginx.prefix_unresolved");
                 if (string.IsNullOrEmpty(host) || string.IsNullOrWhiteSpace(launch.Origin)
                     || string.IsNullOrWhiteSpace(launch.Generation) || !Path.IsPathFullyQualified(launch.Executable))
                     throw new InvalidDataException();
                 var exe = identifyExecutable(launch.Executable);
                 var config = identifyEntry(entry);
                 if (string.IsNullOrEmpty(exe) || string.IsNullOrEmpty(config)) throw new IOException();
-                var key = Hash([host, launch.Origin, exe, prefix, entry, config, global]);
+                var key = Hash([host, launch.Origin, exe, prefix ?? "", entry, config, global]);
                 candidates.Add((key, prefix, entry, launch));
             }
             catch (UnauthorizedAccessException) { issues.Add("nginx.launch_denied"); }
@@ -66,7 +67,7 @@ internal static class NginxLaunchResolver
     private static string Hash(string[] fields) =>
         Convert.ToHexStringLower(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(fields)));
 
-    private static (string Prefix, string Entry, string Global) ResolveOptions(NginxLaunch launch, CancellationToken ct)
+    private static (string? Prefix, string Entry, string Global) ResolveOptions(NginxLaunch launch, CancellationToken ct)
     {
         var args = launch.Arguments;
         if (args.Count > 32) throw new InvalidDataException();
@@ -81,7 +82,8 @@ internal static class NginxLaunchResolver
                 || !options.TryAdd(option[1], value)) throw new InvalidDataException();
         }
 
-        var prefix = Absolute(options.GetValueOrDefault('p') ?? launch.DefaultPrefix, launch.WorkingDirectory);
+        var rawPrefix = options.GetValueOrDefault('p') ?? launch.DefaultPrefix;
+        var prefix = rawPrefix == null ? null : Absolute(rawPrefix, launch.WorkingDirectory);
         var entry = Absolute(options.GetValueOrDefault('c') ?? launch.DefaultConfig, prefix);
         var global = options.GetValueOrDefault('g') ?? "";
         if (global.Length > 0)
@@ -90,7 +92,7 @@ internal static class NginxLaunchResolver
             if (syntax.Directives.Any(d => d.Block != null || d.Name.Value is not ("daemon" or "master_process")
                 || d.Arguments is not [{ Value: "on" or "off" }])) throw new InvalidDataException();
         }
-        return (Path.TrimEndingDirectorySeparator(prefix), entry, global);
+        return (prefix == null ? null : Path.TrimEndingDirectorySeparator(prefix), entry, global);
     }
 
     private static string Absolute(string? value, string? relativeTo)
@@ -98,7 +100,7 @@ internal static class NginxLaunchResolver
         if (string.IsNullOrWhiteSpace(value) || value.Any(char.IsControl) || value.IndexOfAny(['$', '%', '~']) >= 0)
             throw new InvalidDataException();
         if (Path.IsPathFullyQualified(value)) return Path.GetFullPath(value);
-        if (Path.IsPathRooted(value) || !Path.IsPathFullyQualified(relativeTo)) throw new InvalidDataException();
+        if (Path.IsPathRooted(value) || relativeTo == null || !Path.IsPathFullyQualified(relativeTo)) throw new InvalidDataException();
         return Path.GetFullPath(value, relativeTo);
     }
 }

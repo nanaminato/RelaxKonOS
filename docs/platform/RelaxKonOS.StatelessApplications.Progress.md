@@ -1,5 +1,9 @@
 # 内置应用无状态化实施记录
 
+## P2-02a · 安装线索与受信目录清单
+
+Windows AMD64 Debug，Server.Tests --nginx-native-only、--observations-only 通过。隔离目录验证仅有程序不构成受管证据，匹配的受管布局可读原生入口，不创建 sites.json。服务启动定义不能扩大程序和配置授权根。运行前缀未知且入口已明确时仅允许不完整观察。现有 Linux 用户模式受 ServerHostFeature.WebServer 禁用，不通过系统 Helper 升权。未切换生产路由。
+
 ## P2-02a · 服务启动定义读取
 
 Windows AMD64 Debug，Server.Tests --nginx-native-only 与 --observations-only 通过。合成 systemd 文件覆盖空服务、引号、同名 drop-in 的根顺序、ExecStart 重置、包装器拒绝。Windows 原生命令行解析验证带空格的路径和环境变量拒绝。未读取本机真实注册表或运行候选程序。服务存在、正在运行、配置已生效三者不等价，Linux 实机与 Windows SCM 实机仍待验。

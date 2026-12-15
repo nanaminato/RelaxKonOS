@@ -10,6 +10,7 @@ using RelaxKonOS.Server.Identity;
 using RelaxKonOS.Server.Observations;
 using RelaxKonOS.Server.Storage;
 using RelaxKonOS.Server.UserExecution;
+using RelaxKonOS.Server.WebServer;
 using RelaxKonOS.Server.WebServer.Native;
 
 internal static partial class NginxNativeChecks
@@ -73,6 +74,17 @@ internal static partial class NginxNativeChecks
             async Task<string> ListAsync() =>
                 ((Ok<Observation<NginxInstanceSummary>>)await api.ListAsync(principal, default)).Value!.Items.Single().InstanceRef;
             var reference = await ListAsync();
+            var scope = await scopes.CreateAsync(principal, ObservationPolicy.Nginx, default)
+                ?? throw new InvalidOperationException("No observation grant.");
+            var installed = new NginxHostCatalog([new(executable, config, root.FullName, entry, null, [], true)]);
+            var local = new LocalNginxDiscovery(installed, TimeProvider.System);
+            TestAssert.Assert((await local.ObserveAsync(scope, default)).Summary.Outcome == ObservationOutcome.Unavailable,
+                "A candidate executable alone cannot confer managed layout evidence.");
+            await File.WriteAllTextAsync(Path.Combine(bin, NginxManagedPaths.MarkerName), NginxManagedPaths.MarkerContent);
+            var inventory = await local.ObserveAsync(scope, default);
+            TestAssert.Assert(inventory.Summary.Outcome == ObservationOutcome.Complete
+                && (await local.InspectAsync(scope, inventory.Items.Single(), default)).Outcome == ObservationOutcome.Complete
+                && Directory.GetFiles(config).Length == 1, "Approved layout evidence reads disk without running the executable or creating site metadata.");
             TestAssert.Assert(await api.SitesAsync(reference, principal, default) is
                 Ok<Observation<WebServerSiteItem>> { Value.Items.Count: 1 }, "A live session reads native sites without registration.");
             File.Move(entry, entry + ".old");
