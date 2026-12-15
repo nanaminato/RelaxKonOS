@@ -1,5 +1,9 @@
 # 内置应用无状态化实施记录
 
+## P3-03 · 控制和登录拒绝后的模块释放
+
+Debug 对象回收失败已定位到挑战拒绝后仍被异常堆栈引用的加载上下文。Core 重建异常后，在保留失败任务且不放宽回收断言的情况下，Debug、Release 的 --tailscale-boundary-only 均通过 35 项，--tailscale-observation-only 均通过。未部署真机，未改变生产状态接口。
+
 ## P3-03 · 只读节点探测夹具
 
 P3-02 未放行，仅做隔离验证。Server.Tests --tailscale-observation-only 在 Debug 与 Release 均通过，覆盖 T01 的服务、节点、对端缺口和敏感载荷分离，未连接真实 daemon。--tailscale-boundary-only 在 Release 通过 34 项，Debug 在挑战读取后的对象回收断言失败，保留追踪。尚未验证真实日志移除与管理通道切换。

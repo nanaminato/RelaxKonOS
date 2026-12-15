@@ -121,7 +121,9 @@ internal static class TailscaleBoundaryChecks
             var reconnected = Principal(f.Actor, Guid.NewGuid());
             Check((await f.Login.GetAsync(reconnected, loginRequest.OperationId, default)).State == TailscaleLoginState.Issued
                 && f.Transport.Begins == 1, "The same owner can observe an issued login after reconnect and eviction without rerunning login");
-            try { await f.Login.ReadChallengeAsync(reconnected, loginRequest.OperationId, default); throw new Exception("New session received old challenge"); }
+            var deniedChallenge = f.Login.ReadChallengeAsync(reconnected, loginRequest.OperationId, default);
+            kept.Add(deniedChallenge);
+            try { await deniedChallenge; throw new Exception("New session received old challenge"); }
             catch (TailscaleControlException failure) when (failure.StatusCode == 404) { }
             Check(f.Transport.Challenges == 0, "A new session cannot consume the old session's one-time browser challenge");
             var challengeTask = f.Login.ReadChallengeAsync(f.Principal, loginRequest.OperationId, default); kept.Add(challengeTask);
@@ -162,11 +164,17 @@ internal static class TailscaleBoundaryChecks
                 && f.Transport.Begins == 2, "Only the original login receipt resolves Unknown; later daemon state never upgrades Issued to Completed or replays Begin");
             f.Grants.Allowed = false;
             var calls = f.Transport.Calls;
-            try { await f.Control.PrepareAsync(f.Principal, new(Guid.NewGuid(), f.Transport.Control.Revision, TailscaleAction.Connect), default); throw new Exception("Grant bypass"); }
+            var deniedControl = f.Control.PrepareAsync(f.Principal,
+                new(Guid.NewGuid(), f.Transport.Control.Revision, TailscaleAction.Connect), default);
+            kept.Add(deniedControl);
+            try { await deniedControl; throw new Exception("Grant bypass"); }
             catch (TailscaleControlException failure) when (failure.StatusCode == 403) { }
             Check(f.Transport.Calls == calls && f.Grants.Created == f.Grants.Disposed,
                 "Fresh scoped grant checks are disposed and denied work reaches no external Helper action");
 
+            graph = await CaptureGraphAsync(co); await SleepAndCollectAsync(co, graph);
+            Check(deniedControl.IsFaulted && deniedChallenge.IsFaulted,
+                "Retained denied control and challenge tasks release their execution contexts");
             await VerifyFailedJournalOpenAsync(root, f.App.Services.GetRequiredService<IDataProtectionProvider>(), Check);
             Check(await VerifySignedExecutionPackageAsync(root, "2.0.0"), "The second signed package version installs alongside version one");
             var pendingUpdate = await f.DescribeAsync();
@@ -249,7 +257,9 @@ internal static class TailscaleBoundaryChecks
         // Collection is a test oracle for object roots, never a production memory-control action.
         for (var i = 0; i < 8 && graph.Any(reference => reference.IsAlive); i++)
         { GC.Collect(); GC.WaitForPendingFinalizers(); GC.Collect(); await Task.Delay(20); }
-        if (graph.Any(reference => reference.IsAlive)) throw new Exception("A released Tailscale business graph remains rooted.");
+        string[] names = ["runtime", "manager", "control", "login", "load context", "control host", "login host", "authorization"];
+        if (graph.Any(reference => reference.IsAlive)) throw new Exception("A released Tailscale business graph remains rooted: " +
+            string.Join(", ", names.Where((_, i) => graph[i].IsAlive)));
     }
     private static void AssertNoDatabaseHandle(string database)
     {

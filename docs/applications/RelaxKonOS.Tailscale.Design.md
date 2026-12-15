@@ -1,5 +1,9 @@
 # Tailscale 管理器
 
+## 控制与登录异常的模块边界
+
+[TailscaleServiceBoundary](../../RelaxKonOS.Server/Tailscale/TailscaleServiceBoundary.cs) 位于 Core 对控制与登录代理的外层。宿主重新构造业务异常和取消异常，未知故障统一返回 503，不携带模块的原始堆栈或内部异常。调用方持有被拒绝的登录挑战、控制任务时，旧执行程序集仍可回收。此修复适用于现有服务注册，不改变原生控制或登录流程。Core 注册发生变化，真机部署时需同步更新 Server。
+
 ## P3-03 只读探测原型
 
 [TailscaleNodeProbe](../../RelaxKonOS.Server/Tailscale/TailscaleNodeProbe.cs) 在固定 status 命令两侧核对同一执行通道的服务实例。仅当服务缺失和命令未安装一致时报告未安装。区分服务停用、不可达、超时、读期间切换、损坏响应、启动、待登录、待设备授权、过期、离线与在线。登录状态变化时不沿用旧节点。挑战只记录是否存在，不保留 URL。缺失、损坏或身份重复的 Peer 不作为空网络发布。内部证据不能直接作为对外状态响应。
