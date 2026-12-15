@@ -290,9 +290,10 @@ internal class CatalogGridFocus {
 
 /** Manual scrolling can leave keyboard focus outside the viewport. Reveal before activating. */
 @Composable
-private fun Modifier.keyboardTile(focused: Boolean, columns: Int, row: Int): Modifier {
+private fun Modifier.keyboardTile(
+    focused: Boolean, columns: Int, row: Int, requester: BringIntoViewRequester,
+): Modifier {
     if (!focused) return this
-    val requester = remember { BringIntoViewRequester() }
     val scope = rememberCoroutineScope()
     var coordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
     var revealing by remember { mutableStateOf<Key?>(null) }
@@ -338,6 +339,8 @@ internal fun ApplicationTiles(
         val columns = (maxWidth.value / (78 * fontScale)).toInt().coerceIn(1, 8)
         val rowCount = (applications.size + columns - 1) / columns
         val targets = remember(applications.size) { List(applications.size) { FocusRequester() } }
+        val focusedTile = remember { BringIntoViewRequester() }
+        val scope = rememberCoroutineScope()
         // Consume the saved target only when the grid re-enters the composition.
         LaunchedEffect(Unit) {
             val id = returnId ?: return@LaunchedEffect
@@ -403,7 +406,7 @@ internal fun ApplicationTiles(
                     Column(
                         Modifier.weight(1f).fillMaxRowHeight().clip(MaterialTheme.shapes.medium)
                             .onSizeChanged { heights[rowIndex] = it.height }
-                            .keyboardTile(focused && inputMode.inputMode == InputMode.Keyboard, columns, rowIndex)
+                            .keyboardTile(focused && inputMode.inputMode == InputMode.Keyboard, columns, rowIndex, focusedTile)
                             .focusRequester(targets[index])
                             .onFocusChanged {
                                 if (focused && !it.isFocused && index == applications.lastIndex) clampedColumn = -1
@@ -434,8 +437,11 @@ internal fun ApplicationTiles(
                                     else -> return@onPreviewKeyEvent false
                                 }
                                 val next = requested.coerceAtMost(applications.lastIndex)
-                                if (next == index || targets[next].requestFocus())
+                                if (next == index || targets[next].requestFocus()) {
                                     clampedColumn = if (requested > next) column else -1
+                                    // Boundary keys do not trigger a focus change after manual scrolling.
+                                    if (next == index) scope.launch { focusedTile.bringIntoView() }
+                                }
                                 true
                             }
                             .then(if (focused) Modifier.border(2.dp, MaterialTheme.colorScheme.primary,

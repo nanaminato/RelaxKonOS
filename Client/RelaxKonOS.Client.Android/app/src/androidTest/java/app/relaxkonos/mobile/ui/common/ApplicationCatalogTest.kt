@@ -558,6 +558,20 @@ class ApplicationCatalogTest {
         rule.runOnIdle { mode.requestInputMode(InputMode.Keyboard) }
         val first = rule.onNodeWithText("Tool 1")
         first.performSemanticsAction(SemanticsActions.RequestFocus)
+        val last = rule.onNodeWithText("Tool 30")
+        for (key in listOf(Key.MoveHome, Key.PageUp)) {
+            last.performScrollTo()
+            first.assertIsFocused().assertIsNotDisplayed().performKeyInput { pressKey(key) }
+            first.assertIsFocused().assertIsDisplayed()
+        }
+        first.performKeyInput { pressKey(Key.MoveEnd) }
+        for (key in listOf(Key.MoveEnd, Key.PageDown)) {
+            first.performScrollTo()
+            last.assertIsFocused().assertIsNotDisplayed().performKeyInput { pressKey(key) }
+            last.assertIsFocused().assertIsDisplayed()
+        }
+        rule.runOnIdle { assertEquals(0, launches) }
+        last.performKeyInput { pressKey(Key.MoveHome) }
         for (key in listOf(Key.Enter, Key.Spacebar, Key.NumPadEnter, Key.DirectionCenter)) {
             rule.onNodeWithText("Tool 30").performScrollTo()
             first.assertIsFocused().assertIsNotDisplayed().performKeyInput { keyDown(key) }
