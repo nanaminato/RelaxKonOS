@@ -14,6 +14,10 @@
 
 真实宿主副作用与设备矩阵按照 [验证要求](Verification.md) 执行。Git 不属于 Android 支持范围，其余功能边界见 [移动端功能精简](../design/MobileSimplification.md)。
 
+## 普通与 SSH 文件多选行
+
+emulator-5580 上 FilesNavigationTest 八项专项和 PaletteContrastTest 两项通过。深色高对比度下检查普通与 SSH 文件行在未合并语义树中各只有一个复选框，空格只切换一次，忙碌时保留勾选且不提供点击动作，恢复后可点击取消勾选。回归详情模式、根目录、长名称、筛选、焦点及返回导航。使用测试数据和 Compose 注入按键，未验证 TalkBack 实际播报或实体键盘。
+
 ## 共享列表行的键盘焦点
 
 emulator-5580 上 PaletteContrastTest 两项、FilesNavigationTest 七项专项通过。读取列表行上边缘像素，确认焦点从已选行移到未选行时越过静态说明，旧轮廓消失且保留原选择。深色切换到深色高对比度时轮廓跟随主题，位置和尺寸不变，回车只触发一次。文件页覆盖地址栏 Esc 返回、普通与 SSH 长文件名、多选和返回导航。按键由 Compose 注入，未使用实体键盘或真机。

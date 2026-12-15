@@ -394,7 +394,7 @@ private fun SshFilesContent(hostId: String, modifier: Modifier) {
             items(visibleEntries, key = { it.path }) { entry ->
                 SshFileRow(
                     entry, state.selecting, entry.path in state.selectedPaths, state.selected?.path == entry.path,
-                    state.busy, onToggle = { model.toggle(entry) }, onOpen = {
+                    state.busy, onOpen = {
                         if (entry.isDirectory && !entry.isSymbolicLink && !state.selecting && !state.busy)
                             rememberFolder(entry.path)
                         model.open(entry)
@@ -436,7 +436,6 @@ internal fun SshFileRow(
     checked: Boolean,
     showingDetails: Boolean,
     busy: Boolean,
-    onToggle: () -> Unit,
     onOpen: () -> Unit,
     menu: @Composable () -> Unit,
 ) {
@@ -447,12 +446,13 @@ internal fun SshFileRow(
         subtitle = if (entry.isDirectory) stringResource(R.string.ssh_files_folder) else formatSize(entry.size),
         supporting = formatTimestamp(entry.modifiedAtEpochMillis),
         leading = {
-            if (selecting) Checkbox(checked = checked, onCheckedChange = { onToggle() }, enabled = !busy)
+            if (selecting) Checkbox(checked = checked, onCheckedChange = null, enabled = !busy)
             else IconBadge(DesktopIcons.fileFor(entry.name, entry.isDirectory))
         },
         trailing = menu,
-        onClick = onOpen,
+        onClick = if (selecting && busy) null else onOpen,
         selected = selected,
+        checkable = selecting,
     )
 }
 

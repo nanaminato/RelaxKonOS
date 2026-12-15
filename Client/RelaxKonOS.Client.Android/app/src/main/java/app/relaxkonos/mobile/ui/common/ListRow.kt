@@ -7,6 +7,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -86,6 +91,7 @@ fun ListRow(
     trailing: (@Composable () -> Unit)? = null,
     onClick: (() -> Unit)? = null,
     selected: Boolean = false,
+    checkable: Boolean = false,
     titleMaxLines: Int = 2,
     subtitleMaxLines: Int = 2,
     onSubtitleLayout: ((androidx.compose.ui.text.TextLayoutResult) -> Unit)? = null,
@@ -102,13 +108,18 @@ fun ListRow(
                 shape = shape,
             )
             .let {
-                if (onClick == null) it.semantics { this.selected = selected }
+                if (onClick == null && checkable) it.semantics(mergeDescendants = true) {
+                    role = Role.Checkbox
+                    toggleableState = ToggleableState(selected)
+                    disabled()
+                } else if (onClick == null) it.semantics { this.selected = selected }
                 else {
                     val focused = remember { mutableStateOf(false) }
-                    it.clip(shape)
+                    val action = it.clip(shape)
                         .then(if (focused.value) Modifier.border(2.dp, colors.primary, shape) else Modifier)
                         .onFocusChanged { state -> focused.value = state.isFocused }
-                        .selectable(selected = selected, role = Role.Button, onClick = onClick)
+                    if (checkable) action.toggleable(value = selected, role = Role.Checkbox) { onClick() }
+                    else action.selectable(selected = selected, role = Role.Button, onClick = onClick)
                 }
             }
             .drawBehind {

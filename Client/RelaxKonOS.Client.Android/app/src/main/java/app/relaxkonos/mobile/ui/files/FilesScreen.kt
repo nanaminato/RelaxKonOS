@@ -614,6 +614,7 @@ internal fun FileEntryRow(
         ).joinToString(" · "),
         leading = { IconBadge(icon = if (entry.isDrive) DesktopIcons.storage else DesktopIcons.fileFor(entry.name, entry.isDirectory)) },
         selected = selected,
+        checkable = selectionMode,
         trailing = {
             when {
                 selectionMode -> Checkbox(checked = checked, onCheckedChange = null, enabled = selectable)

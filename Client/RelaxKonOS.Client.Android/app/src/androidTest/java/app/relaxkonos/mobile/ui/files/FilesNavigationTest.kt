@@ -23,6 +23,7 @@ import app.relaxkonos.mobile.ui.common.FileBrowserLayout
 import androidx.compose.foundation.layout.height
 import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -403,7 +404,7 @@ class FilesNavigationTest {
                         if (ssh.value) {
                             app.relaxkonos.mobile.ui.servercenter.SshFileRow(
                                 SshFileEntry("/$name", name, false, false), selecting.value, checked.value,
-                                showingDetails = true, busy = false, onToggle = toggle, onOpen = toggle,
+                                showingDetails = true, busy = false, onOpen = toggle,
                             ) { Text("menu") }
                         } else {
                             FileEntryRow(
@@ -431,12 +432,50 @@ class FilesNavigationTest {
             row.assertIsSelected()
             checkName(true)
             rule.runOnIdle { selecting.value = true }
-            row.assertIsNotSelected()
+            row.assertIsOff()
             checkName(false)
-            row.performClick().assertIsSelected()
+            row.performClick().assertIsOn()
             checkName(true)
-            row.performClick().assertIsNotSelected()
+            row.performClick().assertIsOff()
             checkName(false)
+        }
+    }
+
+    @OptIn(ExperimentalTestApi::class)
+    @Test fun multiSelectHasOneKeyboardCheckboxPerFileInBothBrowsers() {
+        val ssh = mutableStateOf(false)
+        val checked = mutableStateOf(false)
+        val busy = mutableStateOf(false)
+        lateinit var mode: InputModeManager
+        var toggles = 0
+        val toggle = { toggles++; checked.value = !checked.value }
+        rule.setContent {
+            mode = LocalInputModeManager.current
+            RelaxKonOSTheme(ColorMode.Dark, true) {
+                if (ssh.value) {
+                    app.relaxkonos.mobile.ui.servercenter.SshFileRow(
+                        SshFileEntry("/item", "item", false, false), true, checked.value, false, busy.value, toggle,
+                    ) {}
+                } else {
+                    FileEntryRow(RemoteEntry("/item", "item", false, null, null, null),
+                        true, checked.value, false, busy.value, false, toggle, { error("Unexpected details") }) {}
+                }
+            }
+        }
+        rule.runOnIdle { mode.requestInputMode(InputMode.Keyboard) }
+        val row = rule.onNodeWithText("item")
+        for (remote in listOf(false, true)) {
+            rule.runOnIdle { ssh.value = remote; checked.value = false; busy.value = false; toggles = 0 }
+            rule.onAllNodes(SemanticsMatcher.expectValue(SemanticsProperties.Role, androidx.compose.ui.semantics.Role.Checkbox),
+                useUnmergedTree = true).assertCountEquals(1)
+            row.assertIsOff().performSemanticsAction(SemanticsActions.RequestFocus)
+            row.performKeyInput { pressKey(Key.Spacebar) }
+            row.assertIsOn()
+            rule.runOnIdle { assertEquals(1, toggles); busy.value = true }
+            row.assertIsOn().assertIsNotEnabled().assertHasNoClickAction()
+            rule.runOnIdle { busy.value = false }
+            row.performClick().assertIsOff()
+            rule.runOnIdle { assertEquals(2, toggles) }
         }
     }
 
@@ -461,10 +500,10 @@ class FilesNavigationTest {
         row.assertIsSelected()
         rule.onNodeWithText("menu").assertIsDisplayed()
         rule.runOnIdle { selection.value = true }
-        row.assertIsNotSelected().performClick()
-        row.assertIsSelected()
+        row.assertIsOff().performClick()
+        row.assertIsOn()
         rule.runOnIdle { running.value = true }
-        row.assertHasNoClickAction()
+        row.assertIsOn().assertIsNotEnabled().assertHasNoClickAction()
         rule.runOnIdle { running.value = false; checked.value = false }
         for (root in listOf(file.copy(path = "/", isDirectory = true), file.copy(isDrive = true))) {
             rule.runOnIdle { entry.value = root; selection.value = true }
