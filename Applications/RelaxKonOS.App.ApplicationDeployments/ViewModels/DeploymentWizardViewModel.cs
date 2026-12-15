@@ -724,13 +724,13 @@ public sealed partial class DeploymentWizardViewModel : DeploymentObservableObje
         NullIfBlank(SiteId));
 
     private DeploymentSourceInputDto BuildSource() => new(
-        NullIfBlank(ImageReference),
-        NullIfBlank(BaseImage),
+        RequiresImageReference ? NullIfBlank(ImageReference) : null,
+        RequiresArchive ? NullIfBlank(BaseImage) : null,
         RequiresArchive ? NullIfBlank(ArchiveReferenceId) : null,
-        NullIfBlank(RuntimeVersion),
-        NullIfBlank(ProgramEntry),
+        RequiresArchive ? NullIfBlank(RuntimeVersion) : null,
+        RequiresArchive ? NullIfBlank(ProgramEntry) : null,
         ParseArguments(),
-        SelfContained);
+        SupportsSelfContained && SelfContained);
 
     private ApplicationResourceLimitsDto? BuildLimits()
     {
@@ -847,7 +847,10 @@ public sealed partial class DeploymentWizardViewModel : DeploymentObservableObje
 
     private string? ValidateEntry()
     {
-        if (RuntimeVersion.Length > 64) return DeploymentText.Prefix + ".error.runtime_version_invalid";
+        if (ParseArguments() is { } arguments && (arguments.Count > 64 ||
+            arguments.Any(argument => argument.Length > 4096 || argument.Any(char.IsControl))))
+            return DeploymentText.Prefix + ".error.argument_invalid";
+        if (RequiresArchive && RuntimeVersion.Length > 64) return DeploymentText.Prefix + ".error.runtime_version_invalid";
         if (RequiresImageReference)
         {
             if (string.IsNullOrWhiteSpace(ImageReference)) return DeploymentText.Prefix + ".error.image_required";
@@ -884,8 +887,6 @@ public sealed partial class DeploymentWizardViewModel : DeploymentObservableObje
         if ((SplitLines(ConfigText).Length > 0 || SplitLines(SecretConfigText).Length > 0)
             && BuildConfiguration() is null)
             return DeploymentText.Prefix + ".error.configuration_invalid";
-        if (SplitLines(ArgumentsText).Any(argument => argument.Length > 4096))
-            return DeploymentText.Prefix + ".error.argument_invalid";
         if (!string.IsNullOrWhiteSpace(CpuCores) && ParseDouble(CpuCores) is not (> 0 and <= 64))
             return DeploymentText.Prefix + ".error.cpu_invalid";
         if (!string.IsNullOrWhiteSpace(MemoryMegabytes) && ParseLong(MemoryMegabytes) is not (>= 16 and <= 65536))
@@ -917,30 +918,43 @@ public sealed partial class DeploymentWizardViewModel : DeploymentObservableObje
 
     private void RefreshPreview()
     {
-        var source = SourceKind == ApplicationSourceKind.Image
-            ? ImageReference
-            : ArchiveFileName.Length > 0 ? ArchiveFileName : Localize(DeploymentText.Prefix + ".preview_no_archive");
-        var site = SiteId.Length > 0 ? SiteId : Localize(DeploymentText.Prefix + ".preview_site_none");
-        PreviewText = DeploymentMessage.Join("\n",
-        [
-            Message(DeploymentText.Prefix + ".preview_name", Name),
-            .. PublishesRevision ? new[]
-            {
-                Message(DeploymentText.Prefix + ".preview_source",
-                    Localize(DeploymentText.Enum(DeploymentText.SourcePrefix, SourceKind)), source),
-                Message(DeploymentText.Prefix + ".preview_entry", ProgramEntry.Length > 0 ? ProgramEntry : "—"),
-            } : new[] { Message(DeploymentText.Prefix + ".preview_kind",
-                Localize(DeploymentText.Enum(DeploymentText.SourcePrefix, SourceKind))) },
-            Message(DeploymentText.Prefix + ".preview_endpoint", BindAddress,
-                HostPort.Length > 0 ? HostPort : "—", ContainerPort),
-            Message(DeploymentText.Prefix + ".preview_readiness",
-                Localize(DeploymentText.Enum(DeploymentText.ReadinessPrefix, ReadinessLevel)),
-                HealthCheckPath.Length > 0 ? HealthCheckPath : "—"),
+        var site = NullIfBlank(SiteId) ?? Localize(DeploymentText.Prefix + ".preview_site_none");
+        var kind = Localize(DeploymentText.Enum(DeploymentText.SourcePrefix, SourceKind));
+        var readiness = Localize(DeploymentText.Enum(DeploymentText.ReadinessPrefix, ReadinessLevel));
+        var lines = new List<DeploymentMessage> { Message(DeploymentText.Prefix + ".preview_name", Name.Trim()) };
+        if (PublishesRevision)
+        {
+            var source = BuildSource();
+            lines.Add(Message(DeploymentText.Prefix + ".preview_source", kind, source.ImageReference ?? ArchiveFileName));
+            if (source.BaseImage is { } image) AddField("base_image", image);
+            if (source.RuntimeVersion is { } runtime) AddField("runtime_version", runtime);
+            if (source.ProgramEntry is { } entry) AddField("entry_point", entry);
+            if (source.SelfContained) lines.Add(Message(DeploymentText.Prefix + ".field.self_contained"));
+            if (source.Arguments is { } args)
+                AddField("arguments", string.Join("\n", args.Select((arg, index) => $"{index + 1}. “{arg}”")));
+        }
+        else lines.Add(Message(DeploymentText.Prefix + ".preview_kind", kind));
+
+        AddField("workload", Localize(DeploymentText.Enum(DeploymentText.WorkloadPrefix, WorkloadKind)));
+        lines.Add(ParseOptionalPort(HostPort) is { } port
+            ? Message(DeploymentText.Prefix + ".preview_endpoint", BindAddress, port, ContainerPort.Trim())
+            : Message(DeploymentText.Prefix + ".preview_unpublished", ContainerPort.Trim()));
+        if (IsReadinessHttp) lines.Add(Message(DeploymentText.Prefix + ".preview_readiness", readiness, HealthCheckPath.Trim()));
+        else AddField("readiness", readiness);
+        var limits = BuildLimits();
+        if (limits?.CpuCores is { } cpu) AddField("cpu", cpu);
+        if (limits?.MemoryBytes is { } memory) AddField("memory", memory / (1024 * 1024));
+        if (limits?.PidsLimit is { } pids) AddField("pids", pids);
+        lines.AddRange([
             Message(DeploymentText.Prefix + ".preview_volumes", SplitLines(VolumesText).Length),
             Message(DeploymentText.Prefix + ".preview_configuration",
                 SplitLines(ConfigText).Length, SplitLines(SecretConfigText).Length),
             Message(DeploymentText.Prefix + ".preview_site", site),
         ]);
+        PreviewText = DeploymentMessage.Join("\n", [.. lines]);
+
+        void AddField(string field, object value) => lines.Add(Message(DeploymentText.Prefix + ".preview_field",
+            Localize(DeploymentText.Prefix + ".field." + field), value));
     }
 
     partial void OnErrorTextChanged(DeploymentMessage value) => OnPropertyChanged(nameof(HasError));
@@ -964,8 +978,7 @@ public sealed partial class DeploymentWizardViewModel : DeploymentObservableObje
     /// <summary>One argument per line. An empty editor means no arguments, not an empty argument.</summary>
     private IReadOnlyList<string>? ParseArguments()
     {
-        var lines = SplitLines(ArgumentsText);
-        return lines.Length == 0 ? null : lines;
+        return string.IsNullOrEmpty(ArgumentsText) ? null : ArgumentsText.Replace("\r\n", "\n").Split('\n');
     }
 
     private static string? NullIfBlank(string value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();

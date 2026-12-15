@@ -124,7 +124,7 @@
                         </StackPanel>
                     </Grid>
 
-                    <StackPanel Spacing="4" IsVisible="{Binding RequiresArchive}">
+                    <StackPanel Spacing="4">
                         <TextBlock Text="{loc:Loc application_deployments.field.arguments}" FontSize="12"
                                    Foreground="{DynamicResource TextSecondaryBrush}" />
                         <TextBox Text="{Binding ArgumentsText, Mode=TwoWay}" AcceptsReturn="True" Height="64"

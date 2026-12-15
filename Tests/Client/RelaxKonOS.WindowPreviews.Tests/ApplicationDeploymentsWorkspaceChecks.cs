@@ -185,6 +185,17 @@ internal static class ApplicationDeploymentsWorkspaceChecks
         var revision = new DeploymentWizardViewModel(client, DeploymentWizardIntent.DeployNewRevision, [], DeploymentLabel, app);
         revision.DeployNow = false;
         revision.ImageReference = "nginx:1.27";
+        revision.BaseImage = "hidden:1";
+        revision.RuntimeVersion = new string('x', 65);
+        revision.ProgramEntry = "hidden";
+        revision.SelfContained = true;
+        foreach (var invalid in new[] { new string('a', 4097), new string('\n', 64), "bad\targument" })
+        {
+            revision.ArgumentsText = invalid;
+            revision.NextCommand.Execute(null);
+            Check(revision.ShowEntryStep && revision.HasError, "Invalid launch arguments stay on the revision input page.");
+        }
+        revision.ArgumentsText = "  first  \r\n\r\nlast";
         revision.SubmitCommand.ExecuteAsync(null).GetAwaiter().GetResult();
         Check(revision.ShowEntryStep && !revision.CanGoBack && revision.PublishesRevision &&
             revision.StepCounterText == "1 / 3" && host.DeployTargets.Count == 0,
@@ -193,12 +204,20 @@ internal static class ApplicationDeploymentsWorkspaceChecks
         Check(revision.ShowPreviewStep && revision.StepCounterText == "2 / 3" &&
             revision.PreviewText.ToString().Contains("shop-api") && revision.PreviewText.ToString().Contains("nginx:1.27"),
             "Revision review identifies the existing target and new image.");
+        var summary = revision.PreviewText.Resolve();
+        Check(summary.Contains("1. “  first  ”\n2. “”\n3. “last”") && summary.Contains("512") &&
+            summary.Contains("18080") && !summary.Contains("hidden"),
+            "Review preserves argument boundaries and shows published ports and memory without hidden overrides.");
         revision.BackCommand.Execute(null);
         Check(revision.ShowEntryStep && revision.ImageReference == "nginx:1.27", "Revision returns directly to the retained artifact.");
         revision.NextCommand.Execute(null);
         revision.SubmitCommand.ExecuteAsync(null).GetAwaiter().GetResult();
         Check(revision.ShowProgressStep && revision.HasError && !revision.Submitted &&
             host.DeployTargets.SequenceEqual(new[] { app.Id }), "A rejected publication reports failure on the original target, never creation.");
+
+        Check(host.LastSource is { ImageReference: "nginx:1.27", BaseImage: null, RuntimeVersion: null,
+            ProgramEntry: null, SelfContained: false, Arguments: ["  first  ", "", "last"] },
+            "Only the reviewed image inputs reach the deployment request.");
 
         foreach (var create in new[] { true, false })
         {
@@ -760,8 +779,11 @@ public class DeploymentHostStub : DispatchProxy
     public List<ApplicationDto> Applications { get; } = [];
     public List<Guid> DeployTargets { get; } = [];
 
-    private Task<DeploymentOperationDto> RejectDeployment(Guid target)
+    public DeploymentSourceInputDto? LastSource { get; private set; }
+
+    private Task<DeploymentOperationDto> RejectDeployment(Guid target, DeployApplicationRequest request)
     {
+        LastSource = request.Source;
         DeployTargets.Add(target);
         return Task.FromException<DeploymentOperationDto>(new IOException("test refusal"));
     }
@@ -853,7 +875,7 @@ public class DeploymentHostStub : DispatchProxy
         "PreviewCatalogTopologyAsync" => PreviewTopology((string)args![0]!, (string)args[1]!, (int)args[2]!),
         "InstallCatalogAsync" => Install((InstallCatalogApplicationRequest)args![0]!),
         "ListApplicationsAsync" => Task.FromResult<IReadOnlyList<ApplicationDto>>([.. Applications]),
-        "DeployAsync" => RejectDeployment((Guid)args![0]!),
+        "DeployAsync" => RejectDeployment((Guid)args![0]!, (DeployApplicationRequest)args[1]!),
         "CreateApplicationAsync" or "UpdateApplicationAsync" => Task.FromResult(Applications[0]),
         "UploadArchiveAsync" => Upload!,
         "CreateFileReferenceAsync" => StageFile(),
