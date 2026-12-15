@@ -12,8 +12,9 @@ namespace RelaxKonOS.Server.FileServices;
 internal enum ShareReservation { Accepted, Replay, Conflict, Busy }
 
 // The minimal before-image is protected with the host key ring; it is never part of the HTTP receipt.
+internal sealed record PriorShareGrant(string Sid, FileShareAccess? Access);
 internal sealed record ShareRecovery(string Provider, string Name, string? Description, bool? ReadOnly,
-    string BeforeRevision, string ExpectedAfterDigest);
+    string BeforeRevision, string ExpectedAfterDigest, IReadOnlyList<PriorShareGrant>? PriorGrants = null);
 internal sealed record ShareJournalEntry(Guid HostRun, string Owner, string Target, string IntentDigest, long Generation,
     ShareRecovery? Recovery, ShareChangeResult Result)
 {

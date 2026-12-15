@@ -239,18 +239,30 @@ public static partial class FileServiceChecks
             fixture.Pending = false;
             fixture.Name = "owned-mismatch";
             fixture.DropUnrelatedGrant = true;
-            fixture.Grants = [new("S-1-5-32-544", FileShareAccess.Read)];
+            fixture.Grants = [new("S-1-5-32-544", FileShareAccess.Read), new("S-1-5-32-545", FileShareAccess.Read)];
+            var mixedChanges = permissions with { Changes = [permissions.Changes.Single(),
+                new("S-1-5-32-545", FileShareAccess.Read, null)] };
             fixture.Revision = initial.SnapshotHash;
             await ledger.UpsertAsync(initial with { Name = fixture.Name, Id = fixture.Name, CreationOperation = Guid.NewGuid() }, default);
             var mismatchList = (Ok<Observation<FileShareItem>>)await reads.ReadAsync(Context(), null, default);
             var mismatchRef = mismatchList.Value!.Items.Single().Resource.ResourceKey;
-            var mismatchReview = (Ok<SharePermissionPreview>)await reviews.PreviewPermissionsAsync(Context(), mismatchRef, permissions, default);
-            var mismatchRequest = new ApplySharePermissions(Guid.NewGuid(), mismatchReview.Value!.ReviewId, permissions);
+            var mismatchReview = (Ok<SharePermissionPreview>)await reviews.PreviewPermissionsAsync(Context(), mismatchRef, mixedChanges, default);
+            var mismatchRequest = new ApplySharePermissions(Guid.NewGuid(), mismatchReview.Value!.ReviewId, mixedChanges);
             Check(await execution.ApplyPermissionsAsync(Context(), mismatchRef, mismatchRequest, default) is Ok<ShareChangeResult>
                 { Value: { Stage: ShareOperationStage.ReconciliationRequired, NativeCommitted: true,
                     VerificationState: ShareVerificationState.Failed, LedgerState: ShareRecordState.Pending } } &&
                 (await ledger.GetAsync(fixture.Name, default))?.PendingOperation == mismatchRequest.OperationId,
                 "Loss of an unrelated grant was masked by the candidate fingerprint.");
+            var permissionOwner = (await reads.CaptureAsync(user, default))!;
+            var reopened = new ShareOperationJournal(config, new TestHostEnvironment(root.FullName), DataProtectionProvider.Create(root));
+            var pendingPermissions = await reopened.FindAsync(permissionOwner, mismatchRequest.OperationId, default);
+            var completedPermissions = await reopened.FindAsync(permissionOwner, roundTrip.OperationId, default);
+            Check(pendingPermissions?.Recovery is { Description: null, ReadOnly: null,
+                    PriorGrants: [{ Sid: "S-1-5-21-11-22-33-1001", Access: null },
+                        { Sid: "S-1-5-32-545", Access: FileShareAccess.Read }] } &&
+                completedPermissions is { Pending: false, Recovery: null } &&
+                !JsonSerializer.Serialize(pendingPermissions.Result).Contains("S-1-5-21-11-22-33-1001"),
+                "Permission recovery lost a prior absence, retained unrelated data or exposed a SID in the receipt.");
             fixture.Pending = false;
             fixture.Name = "owned-remark";
             initial = initial with { Name = fixture.Name, Id = fixture.Name, SnapshotHash = fixture.Revision,

@@ -34,7 +34,8 @@ internal sealed class ShareChangeExecution(ShareReadSession reads, ShareChangeRe
 {
     private sealed record Publication(string ShareRef, FileShareItem Target, DirectorySecurityEvidence Directory,
         string ExpectedAfterRevision, WindowsSmbOwnershipRecord? Ownership, string AuditAction,
-        Func<Guid, Task<ShareWriteOutcome>> Publish, Func<Guid, Task<ShareVerificationState>> Verify, Func<FileShareItem, bool>? CheckReadback = null);
+        Func<Guid, Task<ShareWriteOutcome>> Publish, Func<Guid, Task<ShareVerificationState>> Verify, Func<FileShareItem, bool>? CheckReadback = null,
+        IReadOnlyList<PriorShareGrant>? PriorGrants = null);
 
     internal async Task<IResult> ApplyPermissionsAsync(HttpContext context, string shareRef,
         ApplySharePermissions request, CancellationToken ct)
@@ -55,7 +56,8 @@ internal sealed class ShareChangeExecution(ShareReadSession reads, ShareChangeRe
                 var plan = accepted.Plan;
                 return (null, new Publication(shareRef, plan.Target, plan.Directory, plan.Evidence.After,
                     plan.Ownership, "share-permissions", id => accepted.Publisher.PublishAsync(plan, id),
-                    id => accepted.Publisher.VerifyAsync(plan, id), plan.MatchesReadback));
+                    id => accepted.Publisher.VerifyAsync(plan, id), plan.MatchesReadback,
+                    plan.Intent.Changes.Select(change => new PriorShareGrant(change.Sid, change.Before)).ToArray()));
             }, ct);
     }
 
@@ -104,8 +106,10 @@ internal sealed class ShareChangeExecution(ShareReadSession reads, ShareChangeRe
                 return Results.Problem(statusCode: 503, extensions: new Dictionary<string, object?>
                     { ["problemCode"] = FileServiceProblemCodes.AuditUnavailable });
             var target = plan.Target.Resource;
-            var recovery = new ShareRecovery(target.ProviderId, target.Value.Name, target.Value.Description,
-                target.Value.DiskFlags?.ReadOnly, target.Revision!, plan.ExpectedAfterRevision);
+            var recovery = new ShareRecovery(target.ProviderId, target.Value.Name,
+                plan.PriorGrants == null ? target.Value.Description : null,
+                plan.PriorGrants == null ? target.Value.DiskFlags?.ReadOnly : null,
+                target.Revision!, plan.ExpectedAfterRevision, plan.PriorGrants);
             var reservation = await journal.ReserveReviewedAsync(scope, operationId, digest, recovery, ct);
             if (reservation.Status == ShareReservation.Replay)
                 return await reads.OperationAsync(context, journal, operationId, ct);
