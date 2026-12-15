@@ -17,8 +17,11 @@ internal sealed record ComposeRenderResult(string Version, ReadOnlyMemory<byte> 
 
 // Never serialize this server-side candidate. Only the pinned bytes may be passed to the execution boundary.
 internal sealed class VerifiedComposeCandidate(string project, ComposeSourceSnapshot source,
-    string fingerprint, DateTimeOffset expiresAt, IReadOnlyList<ComposeServiceImpact> impacts)
+    string fingerprint, DateTimeOffset expiresAt, IReadOnlyList<ComposeServiceImpact> impacts,
+    string inventory, string toolDigest)
 {
+    internal string Inventory { get; } = inventory;
+    internal string ToolDigest { get; } = toolDigest;
     internal string Project { get; } = project;
     internal ComposeSourceSnapshot Source { get; } = source;
     internal string Fingerprint { get; } = fingerprint;
@@ -111,7 +114,7 @@ internal sealed partial class DockerComposeSources
             if (expected.Fingerprint != fingerprint || expected.Expires <= clock.GetUtcNow() || expected.Expires > until)
                 throw Conflict();
             return new(new(null, null, source.Revision, impacts, []),
-                new(name!, latest.Snapshot, fingerprint, expected.Expires, impacts));
+                new(name!, latest.Snapshot, fingerprint, expected.Expires, impacts, inventory, render.Version));
         }
         var expires = clock.GetUtcNow().AddMinutes(2);
         if (expires > until) expires = until;

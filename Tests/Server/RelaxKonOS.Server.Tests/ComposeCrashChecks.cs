@@ -137,8 +137,10 @@ internal static class ComposeCrashChecks
             return new("fixture", """{"name":"team","services":{"api":{"image":"app:1"}}}"""u8.ToArray(), false);
         }
 
-        public async Task<ComposeCompletion> DispatchAsync(DockerReadGrant grant, Guid operation, VerifiedComposeCandidate candidate, CancellationToken ct)
+        public async Task<ComposeCompletion> DispatchAsync(DockerReadGrant grant, Guid operation, VerifiedComposeCandidate candidate,
+            Func<CancellationToken, Task> beginDispatch, CancellationToken ct)
         {
+            await beginDispatch(ct);
             Writes++;
             await Barrier("dispatching");
             await File.AppendAllLinesAsync(Witness, [operation.ToString("N")], ct);

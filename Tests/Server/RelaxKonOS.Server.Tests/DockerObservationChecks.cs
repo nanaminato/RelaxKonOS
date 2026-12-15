@@ -91,6 +91,7 @@ internal static class DockerObservationChecks
         reader.Rows = [first, second, external];
         var snapshot = await observer.ObserveAsync(grant, default);
         var project = snapshot.Projects.Items.Single();
+        await CheckPublisherAsync(grant, reader, snapshot);
         await DockerComposeSourceChecks.RunAsync(grant, observer, new(project.ResourceKey, project.Revision!), real, state =>
         {
             reader.Failure = state == "partial" ? Volume : null;
@@ -132,6 +133,99 @@ internal static class DockerObservationChecks
             "Missing container source presented as empty project list");
         reader.Failure = null;
         Console.WriteLine("PASS Docker Compose member grouping, source gaps, conflicting labels and generation isolation.");
+    }
+
+    private static async Task CheckPublisherAsync(DockerReadGrant grant, Inventory reader, DockerInventorySnapshot snapshot)
+    {
+        var original = reader.Rows.ToArray();
+        var api = original[0] with { Id = new string('f', 64), State = "running" };
+        var worker = original[1];
+        var publisher = new Publisher(reader, api, worker);
+        var host = new LocalReviewedComposeHost(publisher, TimeProvider.System, _ => reader);
+        var candidate = new VerifiedComposeCandidate("team", new("", [], [], "rev"), "fingerprint",
+            DateTimeOffset.UtcNow.AddMinutes(1), [new("api", "possible_replacement", 1, 1, 0),
+                new("worker", "retain_orphan", 1, 0, 0)], DockerComposeSources.InventoryDigest(snapshot)!, "fixture");
+        int began = 0;
+        var operation = Guid.NewGuid();
+        Task<ComposeCompletion> Launch() => host.DispatchAsync(grant, operation, candidate,
+            _ => { began++; return Task.CompletedTask; }, default);
+        async Task Reject()
+        {
+            try { await Launch(); }
+            catch (DockerReadException) { return; }
+            throw new Exception("Unverified Compose dispatch accepted");
+        }
+
+        reader.Rows[0] = original[0] with { Id = api.Id };
+        await Reject();
+        reader.Rows = [.. original];
+        reader.Failure = Volume;
+        await Reject();
+        reader.Failure = null;
+        await RejectForeignGeneration();
+        TestAssert.Assert(began == 0 && publisher.Writes == 0, "Changed baseline reached up");
+        foreach (var drift in new[] { "missing", "duplicate", "short", "wrong", "orphan" })
+        {
+            reader.Rows = [.. original];
+            publisher.Drift = drift;
+            await Reject();
+        }
+        reader.Rows = [.. original];
+        publisher.Drift = "";
+        var receipt = await Launch();
+        TestAssert.Assert(receipt.Operation == operation && receipt.EngineId == grant.EngineId &&
+            receipt.Fingerprint == candidate.Fingerprint && receipt.Members.ToHashSet().SetEquals(
+                [ComposeMemberProof.From(api), ComposeMemberProof.From(worker)]) && began == 6 && publisher.Writes == 6,
+            "Executor evidence lost operation or retained member");
+        reader.Rows = [.. original];
+        Console.WriteLine("PASS Compose launch guard, command policy, exact ps IDs and retained orphan identity.");
+
+        async Task RejectForeignGeneration()
+        {
+            try
+            {
+                await host.DispatchAsync(grant with { Generation = Guid.NewGuid() }, operation, candidate,
+                    _ => throw new Exception("Stale connection reached launch"), default);
+            }
+            catch (DockerReadException) { return; }
+            throw new Exception("Foreign generation accepted");
+        }
+    }
+
+    private sealed class Publisher(Inventory reader, EngineFact api, EngineFact worker) : IComposePublisher
+    {
+        internal string Drift = "";
+        internal int Writes;
+        public Task<IReadOnlyList<string>> PublishAsync(DockerReadGrant grant, VerifiedComposeCandidate candidate,
+            Func<CancellationToken, Task> beforeLaunch, CancellationToken ct)
+        {
+            var start = new System.Diagnostics.ProcessStartInfo();
+            start.ArgumentList.Add("--project-name");
+            start.ArgumentList.Add(candidate.Project);
+            return IsolatedComposeRenderer.UpAndListAsync(start, beforeLaunch, (info, up, _) =>
+            {
+                var prefix = new[] { "--project-name", "team" };
+                var expected = up ? new[] { "up", "--detach", "--no-build", "--pull", "never", "--wait", "--wait-timeout", "120" }
+                    : ["ps", "--all", "--quiet", "--no-trunc", "--orphans=true"];
+                TestAssert.Assert(info.ArgumentList.SequenceEqual(prefix.Concat(expected)), "Unsafe Compose command");
+                if (up)
+                {
+                    Writes++;
+                    reader.Rows[0] = api;
+                    if (Drift == "orphan") reader.Rows[1] = worker with { Id = new string('9', 64) };
+                    return Task.FromResult(ReadOnlyMemory<byte>.Empty);
+                }
+                var output = Drift switch
+                {
+                    "missing" => api.Id,
+                    "duplicate" => api.Id + "\n" + api.Id,
+                    "short" => api.Id[..12],
+                    "wrong" => api.Id + "\n" + new string('8', 64),
+                    _ => reader.Rows[1].Id + "\r\n" + api.Id + "\n"
+                };
+                return Task.FromResult<ReadOnlyMemory<byte>>(System.Text.Encoding.ASCII.GetBytes(output));
+            }, ct);
+        }
     }
 
     private static bool ContainsRevision(this IReadOnlyList<ObservedResource<DockerResourceItem>> items,

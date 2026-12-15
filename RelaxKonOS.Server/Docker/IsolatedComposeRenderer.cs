@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.Text;
 using System.Diagnostics;
 using System.Security.AccessControl;
 using System.Security.Cryptography;
@@ -10,10 +11,53 @@ namespace RelaxKonOS.Server.Docker;
 
 // Standalone Compose executable from a trusted, immutable local installation. Never search PATH.
 // This renderer is isolated from production registration pending platform acceptance.
-internal sealed class IsolatedComposeRenderer(string executable, string expectedSha256, TimeSpan? timeout = null) : IComposePreviewRenderer
+internal sealed class IsolatedComposeRenderer(string executable, string expectedSha256, TimeSpan? timeout = null) : IComposePreviewRenderer, IComposePublisher
 {
-    public async Task<ComposeRenderResult> RenderAsync(string project, IReadOnlyList<ComposeSourceInput> inputs,
-        IReadOnlyList<string> profiles, CancellationToken ct)
+    public Task<ComposeRenderResult> RenderAsync(string project, IReadOnlyList<ComposeSourceInput> inputs,
+        IReadOnlyList<string> profiles, CancellationToken ct) =>
+        StageAsync(project, inputs, profiles, (start, digest) =>
+        {
+            start.ArgumentList.Add("config");
+            start.ArgumentList.Add("--format");
+            start.ArgumentList.Add("json");
+            return ExecuteAsync(start, digest, ct);
+        }, ct);
+
+    public Task<IReadOnlyList<string>> PublishAsync(DockerReadGrant grant, VerifiedComposeCandidate candidate,
+        Func<CancellationToken, Task> beforeLaunch, CancellationToken ct) =>
+        StageAsync(candidate.Project, candidate.Source.Inputs, candidate.Source.Profiles, async (start, digest) =>
+        {
+            if (digest != candidate.ToolDigest) throw Invalid();
+            // Same closed local endpoint policy as inventory. Opening a reader does not connect.
+            using var endpoint = LocalDockerInventoryReader.Open(grant.Endpoint);
+            start.Environment["DOCKER_HOST"] = grant.Endpoint;
+            return await UpAndListAsync(start, beforeLaunch,
+                async (info, up, token) => (await ExecuteAsync(info, digest, token, up)).Json, ct);
+        }, ct);
+
+    internal static async Task<IReadOnlyList<string>> UpAndListAsync(ProcessStartInfo start,
+        Func<CancellationToken, Task> beforeLaunch,
+        Func<ProcessStartInfo, bool, CancellationToken, Task<ReadOnlyMemory<byte>>> run, CancellationToken ct)
+    {
+        var prefix = start.ArgumentList.Count;
+        foreach (var argument in new[] { "up", "--detach", "--no-build", "--pull", "never", "--wait", "--wait-timeout", "120" })
+            start.ArgumentList.Add(argument);
+        await beforeLaunch(ct);
+        ct.ThrowIfCancellationRequested();
+        await run(start, true, ct);
+        ct.ThrowIfCancellationRequested();
+        while (start.ArgumentList.Count > prefix) start.ArgumentList.RemoveAt(prefix);
+        foreach (var argument in new[] { "ps", "--all", "--quiet", "--no-trunc", "--orphans=true" })
+            start.ArgumentList.Add(argument);
+        var output = await run(start, false, ct);
+        var ids = Encoding.ASCII.GetString(output.Span).Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries);
+        if (ids.Length is 0 or > 4096 || ids.Any(id => id.Length != 64 || !id.All(char.IsAsciiHexDigitLower)) ||
+            ids.Distinct(StringComparer.Ordinal).Count() != ids.Length) throw Invalid();
+        return ids;
+    }
+
+    private async Task<T> StageAsync<T>(string project, IReadOnlyList<ComposeSourceInput> inputs,
+        IReadOnlyList<string> profiles, Func<ProcessStartInfo, string, Task<T>> execute, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
         if (timeout is { } budget && (budget <= TimeSpan.Zero || budget > TimeSpan.FromSeconds(20))) throw Invalid();
@@ -71,9 +115,7 @@ internal sealed class IsolatedComposeRenderer(string executable, string expected
                 }
                 Option(input.Environment ? "--env-file" : "--file", path);
             }
-            start.ArgumentList.Add("config");
-            Option("--format", "json");
-            return await ExecuteAsync(start, digest, ct);
+            return await execute(start, digest);
         }
         finally
         {
@@ -109,14 +151,14 @@ internal sealed class IsolatedComposeRenderer(string executable, string expected
         return path;
     }
 
-    private async Task<ComposeRenderResult> ExecuteAsync(ProcessStartInfo start, string digest, CancellationToken ct)
+    private async Task<ComposeRenderResult> ExecuteAsync(ProcessStartInfo start, string digest, CancellationToken ct, bool up = false)
     {
         ct.ThrowIfCancellationRequested();
         using var process = new Process { StartInfo = start };
         try { if (!process.Start()) throw Invalid(); }
         catch (Win32Exception) { throw Invalid(); }
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        limit.CancelAfter(timeout ?? TimeSpan.FromSeconds(20));
+        limit.CancelAfter(up ? TimeSpan.FromSeconds(150) : timeout ?? TimeSpan.FromSeconds(20));
         using var stop = limit.Token.Register(() =>
         {
             try { if (!process.HasExited) process.Kill(entireProcessTree: true); }
@@ -130,7 +172,7 @@ internal sealed class IsolatedComposeRenderer(string executable, string expected
             var error = DrainAsync(process.StandardError.BaseStream, 4096, limit.Token);
             await Task.WhenAll(output, error, process.WaitForExitAsync(limit.Token));
             limit.Token.ThrowIfCancellationRequested();
-            if (process.ExitCode != 0 || output.Result is not { Length: > 0 } json) throw Invalid();
+            if (process.ExitCode != 0 || output.Result is not { } json || !up && json.Length == 0) throw Invalid();
             return new(digest, json, error.Result is not { Length: 0 });
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested) { throw Invalid(); }

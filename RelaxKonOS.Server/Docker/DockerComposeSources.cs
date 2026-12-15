@@ -88,12 +88,15 @@ internal sealed partial class DockerComposeSources(IComposeSourceAccess access,
         var result = new ComposeSourceSnapshot(selection.Root, selection.Profiles, inputs,
             Digest(target, selection, set.DirectoryStamp, evidence));
         // Before an exact dependency graph is available, require a complete Engine-wide baseline.
-        var inventory = current.Resources.Summary.Outcome == ObservationOutcome.Complete &&
-            current.Resources.Items.All(r => !string.IsNullOrWhiteSpace(r.Revision))
+        return (result, project.Value, InventoryDigest(current));
+    }
+
+    internal static string? InventoryDigest(DockerInventorySnapshot current) =>
+        current.Projects.Summary.Outcome == ObservationOutcome.Complete &&
+        current.Resources.Summary.Outcome == ObservationOutcome.Complete &&
+        current.Resources.Items.All(r => !string.IsNullOrWhiteSpace(r.Revision))
             ? Digest("inventory", current.Resources.Items.OrderBy(r => r.ResourceKey, StringComparer.Ordinal)
                 .Select(r => new { r.ResourceKey, r.Revision }).ToArray()) : null;
-        return (result, project.Value, inventory);
-    }
 
     private static ComposeSourceSelection Validate(ComposeSourceSelection choice)
     {

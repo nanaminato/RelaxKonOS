@@ -1,5 +1,9 @@
 # 内置应用无状态化实施记录
 
+## P3-01 · 本机 Compose 执行器与启动前复核
+
+隔离实现 [LocalReviewedComposeHost](../../RelaxKonOS.Server/Docker/LocalReviewedComposeHost.cs)。Windows Debug 重跑上一节八组服务端检查通过。命令模拟覆盖同名换 ID、缺卷清单、连接代次变化、完整 ID 集不符、孤立成员替换和参数策略。暂存后撤权保留 NotDispatched 且释放 Engine 槽位，旧意图换号仍冲突。真实 Compose v2.40.3 仅运行 config 和帮助命令，真实暂存验证错误端点拒绝、启动前取消和清理。未对现用 Engine 发出 up 或 ps，未通过实机发布门槛。
+
 ## P3-01 · HTTP 未决回执核对
 
 GET 接入崩溃恢复的互斥及成员核对逻辑，恢复只收到清单读取委托。回环测试模拟挂载变化、切换 Engine、读回期间换连接、原证据恢复与终态重复查询，断言四次独立读回、一次派发，查询不重读文件或渲染。Windows Debug 的 --docker-reviewed-recovery-only、--docker-process-recovery-only、--host-storage-only、--docker-observation-only、--docker-resources-only、--observations-only、--docker-compose-code-only 和 --docker-isolated-render-only 通过。真实 Compose v2.40.3 仅执行配置渲染，Engine 仍为夹具。

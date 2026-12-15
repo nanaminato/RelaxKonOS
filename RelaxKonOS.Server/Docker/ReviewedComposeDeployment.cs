@@ -5,7 +5,8 @@ namespace RelaxKonOS.Server.Docker;
 // Dispatch and independent readback are separate boundaries. No path for deletion, pruning or retry.
 internal interface IReviewedComposeHost
 {
-    Task<ComposeCompletion> DispatchAsync(DockerReadGrant grant, Guid operation, VerifiedComposeCandidate candidate, CancellationToken ct);
+    Task<ComposeCompletion> DispatchAsync(DockerReadGrant grant, Guid operation, VerifiedComposeCandidate candidate,
+        Func<CancellationToken, Task> beginDispatch, CancellationToken ct);
     IDockerInventoryReader OpenInventory(DockerReadGrant grant);
 }
 
@@ -54,15 +55,30 @@ internal sealed class ReviewedComposeDeployment(ComposeDeploymentJournal journal
             throw;
         }
 
-        // After this compare-and-set even a disconnected caller may only query the original operation.
-        entry = await journal.AdvanceAsync(entry, ComposePhase.Dispatching, ct);
+        // Staging and final inventory checks remain Prepared. Only this durable transition permits up.
+        async Task BeginDispatch(CancellationToken token)
+        {
+            ct.ThrowIfCancellationRequested();
+            await AuthorizeAsync(grant, token);
+            ct.ThrowIfCancellationRequested();
+            if (entry.Phase != ComposePhase.Prepared || current.ExpiresAt <= clock.GetUtcNow())
+                throw new DockerReadException("docker.source_conflict");
+            entry = await journal.AdvanceAsync(entry, ComposePhase.Dispatching, CancellationToken.None);
+        }
+
         var phase = ComposePhase.Unconfirmed;
         try
         {
             using var budget = new CancellationTokenSource(TimeSpan.FromMinutes(5));
-            var completion = await host.DispatchAsync(grant, id, current, budget.Token);
+            var completion = await host.DispatchAsync(grant, id, current, BeginDispatch, budget.Token);
+            if (entry.Phase != ComposePhase.Dispatching) throw new DockerReadException("docker.source_conflict");
             entry = await journal.RecordCompletionAsync(grant, entry, completion, CancellationToken.None);
             if (await ComposeReadback.VerifyAsync(host.OpenInventory, grant, entry, budget.Token)) phase = ComposePhase.Verified;
+        }
+        catch when (entry.Phase == ComposePhase.Prepared)
+        {
+            await journal.AdvanceAsync(entry, ComposePhase.NotDispatched, CancellationToken.None);
+            throw;
         }
         catch (Exception ex) when (ex is IOException or DockerReadException or TimeoutException or
             OperationCanceledException or UnauthorizedAccessException)

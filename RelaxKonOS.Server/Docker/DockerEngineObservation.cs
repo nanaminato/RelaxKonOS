@@ -33,7 +33,12 @@ internal sealed partial class DockerEngineObservation(IDockerInventoryReader rea
         DockerReadGrant grant, CancellationToken ct) =>
         (await ObserveAsync(grant, ct)).Resources;
 
-    internal async Task<DockerInventorySnapshot> ObserveAsync(DockerReadGrant grant, CancellationToken ct)
+    internal Task<DockerInventorySnapshot> ObserveAsync(DockerReadGrant grant, CancellationToken ct) =>
+        ObserveAsync(grant, ct, null);
+
+    // Internal evidence only. Keep native IDs and labels off the wire.
+    internal async Task<DockerInventorySnapshot> ObserveAsync(DockerReadGrant grant, CancellationToken ct,
+        Action<IReadOnlyList<EngineFact>>? capture)
     {
         ct.ThrowIfCancellationRequested();
         if (grant.Scope.Policy != ObservationPolicy.Docker || grant.Scope.SubjectId == Guid.Empty ||
@@ -104,6 +109,7 @@ internal sealed partial class DockerEngineObservation(IDockerInventoryReader rea
         }
         var projects = ObserveProjects(summary, facts, result, ct);
         ct.ThrowIfCancellationRequested();
+        if (summary.Outcome == ObservationOutcome.Complete) capture?.Invoke(facts);
         return new(new(summary, result), projects);
 
         DockerInventorySnapshot Missing(bool unsupported = false)

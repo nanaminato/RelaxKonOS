@@ -114,7 +114,33 @@ internal static class DockerComposeSourceChecks
             var verified = await sources.RevalidateAsync(grant, new(target, selected.SourceRef, actual.ReviewId!),
                 (_, _) => Task.FromResult(true), real, default);
             TestAssert.Assert(verified.ExpiresAt == actual.ExpiresAt, "Real re-render renewed the review");
-            Console.WriteLine("PASS pinned file selection through real Compose to redacted review and re-render.");
+            if (real is IsolatedComposeRenderer cli)
+            {
+                var before = Directory.GetDirectories(Path.GetTempPath(), "rk-compose-*").ToHashSet();
+                var launches = 0;
+                Task Stop(CancellationToken token)
+                {
+                    launches++;
+                    throw new OperationCanceledException("Test stops before any Engine command");
+                }
+                try
+                {
+                    await cli.PublishAsync(grant, verified, Stop, default);
+                    throw new Exception("Foreign endpoint was accepted");
+                }
+                catch (NotSupportedException) { }
+                var local = grant with { Endpoint = OperatingSystem.IsWindows()
+                    ? "npipe:////./pipe/docker_engine" : "unix:///var/run/docker.sock" };
+                try
+                {
+                    await cli.PublishAsync(local, verified, Stop, default);
+                    throw new Exception("Launch guard ignored");
+                }
+                catch (OperationCanceledException) { }
+                TestAssert.Assert(launches == 1 && !Directory.GetDirectories(Path.GetTempPath(), "rk-compose-*").Except(before).Any(),
+                    "Launch staging reached foreign endpoint or leaked reviewed inputs");
+            }
+            Console.WriteLine("PASS pinned file selection, real Compose re-render, staged pre-launch cancellation and cleanup.");
         }
         var result = await Preview(selected.SourceRef);
         TestAssert.Assert(result.ReviewId != null && result.ExpiresAt <= selected.ExpiresAt &&

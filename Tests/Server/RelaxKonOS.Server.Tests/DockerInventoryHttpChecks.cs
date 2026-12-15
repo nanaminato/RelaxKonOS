@@ -234,10 +234,12 @@ internal static class DockerInventoryHttpChecks
             OnReadback?.Invoke();
             return Inventory;
         }
-        public Task<ComposeCompletion> DispatchAsync(DockerReadGrant grant, Guid operation, VerifiedComposeCandidate candidate, CancellationToken ct)
+        public async Task<ComposeCompletion> DispatchAsync(DockerReadGrant grant, Guid operation, VerifiedComposeCandidate candidate,
+            Func<CancellationToken, Task> beginDispatch, CancellationToken ct)
         {
+            await beginDispatch(ct);
             Writes++;
-            return Task.FromResult(Inventory.Complete(grant, operation, candidate));
+            return Inventory.Complete(grant, operation, candidate);
         }
         public void Dispose() => Root.Delete(true);
     }

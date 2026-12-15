@@ -30,8 +30,20 @@ internal static class ReviewedComposeDeploymentChecks
             var connection = new SqliteConnectionStringBuilder { DataSource = path, Pooling = false }.ToString();
             await HostGlobalMigrationRunner.MigrateAsync(connection, default);
             await HostGlobalMigrationRunner.MigrateAsync(connection, default);
+            var revoked = Guid.NewGuid();
+            var rejected = await sources.PreviewAsync(grant, intent.Target, intent.SourceRef, Can, renderer, default);
+            var rejectedIntent = intent with { ReviewId = rejected.ReviewId! };
+            host.BeforeLaunch = () => allowed = false;
+            try { await service.ApplyAsync(grant, revoked, rejectedIntent, default); throw new Exception("Revoked launch executed"); }
+            catch (UnauthorizedAccessException) { }
+            host.BeforeLaunch = null;
+            allowed = true;
+            TestAssert.Assert((await service.GetAsync(grant, revoked, default))?.Phase == ComposePhase.NotDispatched &&
+                host.Writes == 0, "Failed launch retained Engine reservation or dispatched");
+            await Reject(() => service.ApplyAsync(grant, Guid.NewGuid(), rejectedIntent, default), "docker.operation_conflict");
             var first = service.ApplyAsync(grant, id, intent, default);
-            await host.Started.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            if (await Task.WhenAny(host.Started.Task, first).WaitAsync(TimeSpan.FromSeconds(10)) == first)
+                throw new Exception("Submission returned before dispatch: " + (await first).Phase);
             try
             {
                 var replay = await Open().ApplyAsync(grant, id, intent, default);
@@ -122,11 +134,15 @@ internal static class ReviewedComposeDeploymentChecks
     private sealed class Host : IReviewedComposeHost
     {
         internal int Writes;
+        internal Action? BeforeLaunch;
         internal int Reads;
         internal readonly TaskCompletionSource Started = new(TaskCreationOptions.RunContinuationsAsynchronously);
         internal readonly TaskCompletionSource Release = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        public async Task<ComposeCompletion> DispatchAsync(DockerReadGrant grant, Guid operation, VerifiedComposeCandidate candidate, CancellationToken ct)
+        public async Task<ComposeCompletion> DispatchAsync(DockerReadGrant grant, Guid operation, VerifiedComposeCandidate candidate,
+            Func<CancellationToken, Task> beginDispatch, CancellationToken ct)
         {
+            BeforeLaunch?.Invoke();
+            await beginDispatch(ct);
             Interlocked.Increment(ref Writes);
             Started.TrySetResult();
             await Release.Task.WaitAsync(ct);
