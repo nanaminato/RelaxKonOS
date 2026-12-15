@@ -176,6 +176,7 @@ internal partial class SshFileBrowserView
     private void CommitListing(string absolute, SshFileEntry[] entries, bool addHistory, bool preserveViewport = false)
     {
         CancelRename();
+        var origin = _path;
         var anchor = preserveViewport && _path == absolute
             ? _presentation.CaptureViewportAnchor<SshFileEntry>() : null;
         // At the beginning, show new leading entries instead of scrolling past them.
@@ -199,6 +200,16 @@ internal partial class SshFileBrowserView
             _historyIndex = _history.Count - 1;
         }
         ApplyView();
+        var prefix = absolute.TrimEnd('/') + "/";
+        if (origin.Length > prefix.Length && origin.StartsWith(prefix, StringComparison.Ordinal))
+        {
+            // Resolve the direct child once, including when breadcrumbs skip levels.
+            var separator = origin.IndexOf('/', prefix.Length);
+            var childPath = separator < 0 ? origin : origin[..separator];
+            var child = EntriesGrid.ItemsSource.Cast<SshFileEntry>().FirstOrDefault(entry =>
+                entry.IsDirectory && !entry.IsLink && entry.Path == childPath);
+            if (child is not null) _presentation.RevealViewportAnchor(child);
+        }
         if (anchor is not null && entries.FirstOrDefault(entry => entry.Path == anchor.Path &&
             entry.IsDirectory == anchor.IsDirectory && entry.IsLink == anchor.IsLink) is { } current)
             _presentation.RevealViewportAnchor(current);

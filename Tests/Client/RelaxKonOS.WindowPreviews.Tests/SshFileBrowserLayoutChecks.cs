@@ -30,6 +30,8 @@ internal static class SshFileBrowserLayoutChecks
         CheckRefreshFailures();
         CheckTabSelection();
         CheckAddressHistory();
+        foreach (var picker in new[] { false, true })
+            for (var mode = 0; mode < 4; mode++) CheckParentReturn(mode, picker);
         for (var mode = 0; mode < 4; mode++) CheckRenameFocus(mode);
         var original = settings.ToPreferences();
         var labels = RelaxKonOS.Client.App.Services.GetRequiredService<LocalizationService>();
@@ -548,6 +550,54 @@ internal static class SshFileBrowserLayoutChecks
             Pump();
             Check(!file.IsEditing && !editor.IsReadOnly && stub.DirectoryReads == reads,
                 "Late SSH success cannot refresh the replacement connection or leave an editor locked.");
+        }
+        finally { host.Close(); }
+    }
+
+    private static void CheckParentReturn(int mode, bool picker)
+    {
+        var session = DispatchProxy.Create<ISshFileSession, DeferredSession>();
+        var stub = (DeferredSession)session;
+        stub.Read.SetResult(("/demo/folder185", []));
+        var selected = false;
+        var view = CreateView(session, picker ? _ => selected = true : null);
+        var host = new Window { Content = view, Width = 720, Height = 460 };
+        host.Show();
+        try
+        {
+            Pump();
+            view.FindControl<ComboBox>("ViewModeBox")!.SelectedIndex = mode;
+            Pump();
+            stub.Read = new();
+            var folders = Enumerable.Range(100, 120).Select(i =>
+                new SshDirectoryItem($"folder{i}", $"/demo/folder{i}", true, false, 0, DateTime.Now)).ToArray();
+            stub.Read.SetResult(("/demo", folders));
+            view.FindControl<Button>("UpButton")!.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            Pump(); host.UpdateLayout();
+            var grid = view.FindControl<DataGrid>("EntriesGrid")!;
+            Control list = grid.IsVisible ? grid : view.GetVisualDescendants().OfType<ListBox>()
+                .Single(item => ReferenceEquals(item.ItemsSource, grid.ItemsSource));
+            bool Revealed(string path) => !selected && grid.SelectedItems.Count == 0 &&
+                list.GetVisualDescendants().OfType<Control>().Any(row =>
+                row is DataGridRow or ListBoxItem && row.IsEffectivelyVisible &&
+                row.DataContext is SshFileEntry entry && entry.Path == path &&
+                row.TranslatePoint(new Point(row.Bounds.Width / 2, row.Bounds.Height / 2), list) is { } center &&
+                new Rect(list.Bounds.Size).Contains(center));
+            Check(Revealed("/demo/folder185"),
+                $"SSH Up must reveal the previous directory without selecting it in mode {mode}, picker={picker}.");
+            var address = view.FindControl<TextBox>("AddressBox")!;
+            address.Text = "/demo/folder160/nested";
+            stub.Read = new();
+            stub.Read.SetResult((address.Text, []));
+            address.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter });
+            Pump();
+            Check(!grid.ItemsSource.Cast<SshFileEntry>().Any(), "Nested fixture did not open.");
+            stub.Read = new();
+            stub.Read.SetResult(("/demo", folders));
+            view.FindControl<Button>("BackButton")!.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            Pump(); host.UpdateLayout();
+            Check(Revealed("/demo/folder160"),
+                $"SSH Back must reveal the direct child of the destination in mode {mode}, picker={picker}.");
         }
         finally { host.Close(); }
     }
