@@ -298,6 +298,42 @@ class CloudBrowserDialogTest {
         }
     }
 
+    @Test fun previousPageRestoresPositionOnlyForEquivalentFilters() {
+        val calls = mutableListOf<String?>()
+        rule.setContent {
+            RelaxKonOSTheme(ColorMode.Light, false) {
+                CloudDirectoryDialog(CloudConnection("one", "Work", "s3", false), false, null, {},
+                    fetch = { _, cursor ->
+                        calls.add(cursor)
+                        CloudDirectory(List(60) {
+                            CloudEntry("id$it", "Report ${cursor ?: "first"}-$it.txt", false, 1)
+                        }, if (cursor == null) "second" else null)
+                    }, upload = { error("Unexpected upload") }, download = { error("Unexpected download") })
+            }
+        }
+        rule.onNodeWithContentDescription(label(R.string.cloud_filter_page)).performClick()
+        val field = rule.onNode(hasSetTextAction())
+        val list = rule.onNode(hasScrollToIndexAction())
+        val next = rule.onNodeWithContentDescription(label(R.string.cloud_next_page))
+        val previous = rule.onNodeWithContentDescription(label(R.string.cloud_previous_page))
+        field.performTextInput("Report txt")
+        list.performScrollToIndex(41)
+        val original = rule.onNodeWithText("Report first-40.txt")
+        original.assertIsDisplayed()
+        next.performClick()
+        field.performTextReplacement("ＴＸＴ　report")
+        field.performTextInputSelection(TextRange(1))
+        previous.performClick()
+        field.assertTextContains("ＴＸＴ　report")
+        original.assertIsDisplayed()
+        next.performClick()
+        field.performTextReplacement("Report")
+        previous.performClick()
+        field.assertTextContains("Report")
+        rule.onNodeWithText("Report first-0.txt").assertIsDisplayed()
+        rule.runOnIdle { assertEquals(listOf(null, "second", null, "second", null), calls) }
+    }
+
     @Test fun pagingStaysVisibleWhenTheLastEntryIsOffscreen() {
         rule.setContent {
             RelaxKonOSTheme(ColorMode.Dark, false) {

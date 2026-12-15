@@ -157,6 +157,17 @@ private class CloudLocation(
 ) {
     val pageNumber: Int = (previous?.pageNumber ?: 0) + 1
     var filter by mutableStateOf<TextFieldValue?>(null)
+        private set
+
+    fun editFilter(value: TextFieldValue?) {
+        fun key(input: TextFieldValue?) = searchTerms(input?.text.orEmpty().foldSearchWidth()).filterScrollKey()
+        if (value?.text != filter?.text && key(value) != key(filter)) {
+            filteredRow = 0
+            filteredOffset = 0
+        }
+        filter = value
+    }
+
     var filteredRow = 0
     var filteredOffset = 0
     var firstRow = 0
@@ -220,18 +231,10 @@ internal fun CloudDirectoryDialog(
     val field = remember { FocusRequester() }
     var focusFilter by remember(current) { mutableStateOf(false) }
     var editing by remember(current) { mutableStateOf(false) }
-    fun editFilter(value: TextFieldValue?) {
-        if (value?.text != query &&
-            terms.filterScrollKey() != searchTerms(value?.text.orEmpty().foldSearchWidth()).filterScrollKey()
-        ) {
-            current.filteredRow = 0
-            current.filteredOffset = 0
-        }
-        current.filter = value
-    }
+    val editFilter = current::editFilter
     fun find() {
         if (page == null || transferring || request != null) return
-        if (query == null) current.filter = TextFieldValue()
+        if (query == null) editFilter(TextFieldValue())
         focusFilter = true
     }
     val pending = request
@@ -253,11 +256,7 @@ internal fun CloudDirectoryDialog(
         if (result != null) {
             // A retry keeps its cursor but uses the live query. A parent owns a separate filter.
             if (pending.previous === current || current.previous === pending) {
-                if (pending.filter != current.filter) {
-                    pending.filteredRow = 0
-                    pending.filteredOffset = 0
-                    pending.filter = current.filter
-                }
+                pending.editFilter(current.filter)
             }
             page = result
             location = pending
@@ -300,7 +299,7 @@ internal fun CloudDirectoryDialog(
                 LaunchedEffect(current, short) {
                     if (draft != null && current.filter?.text == draft.text) {
                         // Losing focus collapses the outgoing field's selection.
-                        current.filter = draft.copy(composition = null)
+                        editFilter(draft.copy(composition = null))
                         focusFilter = true
                     }
                 }
@@ -321,7 +320,7 @@ internal fun CloudDirectoryDialog(
                         val count = if (terms.isNotEmpty() && page != null)
                             stringResource(R.string.cloud_filter_count, matches.size, entries.size) else null
                         OutlinedTextField(
-                            input, ::editFilter,
+                            input, editFilter,
                             Modifier.fillMaxWidth().focusRequester(field).onFocusChanged { editing = it.isFocused }
                                 .semantics { if (count != null) stateDescription = count },
                             leadingIcon = { SearchMatchIndicator(if (count == null) 0 else matches.size) },
