@@ -14,6 +14,10 @@
 
 真实宿主副作用与设备矩阵按照 [验证要求](Verification.md) 执行。Git 不属于 Android 支持范围，其余功能边界见 [移动端功能精简](../design/MobileSimplification.md)。
 
+## 图片查看器宽屏工具栏
+
+按可用宽度、字号和切图按钮数量安排单行或双行工具栏。ViewerTransformTest 8 项通过。emulator-5580 上 ImagePreviewRecoveryTest 与 ImageViewerOrientationTest 共 12 项通过。720 → 400 → 720 dp 验证长文件名下的按钮间距和旋转按钮焦点，图片未就绪时关闭按钮仍在原位。横竖屏测试检查实际画面中心细节。
+
 ## 全屏图片键盘平移
 
 Ctrl+方向键平移，Ctrl+Shift+方向键到达边缘，沿用触控的旋转边界约束。ViewerTransformTest 8 项通过。emulator-5580 上 ImagePreviewRecoveryTest 和 ImageViewerOrientationTest 共 11 项通过，验证按钮聚焦时的平移、旋转后单轴居中与到边，以及横竖屏实际渲染中中心标记移出再返回。使用模拟按键。

@@ -64,6 +64,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.Layout as ComposeLayout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
@@ -297,17 +298,7 @@ private fun DownloadProgress(preview: ImagePreview.Downloading) {
     }
 }
 
-/**
- * The image at the size of the screen.
- *
- * The bytes are already in the cache and already decoded for the card, so opening this is a second
- * decode of a local file rather than a second transfer — which is exactly what the cache is for. The
- * surface follows the theme instead of forcing black: the app has one palette, and a light-mode user
- * who opens a photo should not be dropped into a different one.
- *
- * Back closes it, because a `Dialog` handles the back press and answers it through [onDismissRequest];
- * the shell's navigation is untouched while it is open.
- */
+/** Keep the same controls and focus when the action row moves beside the filename. */
 @Composable
 internal fun ViewerCommands(
     name: String, index: Int, count: Int, transform: ViewerTransform, ready: Boolean,
@@ -317,15 +308,20 @@ internal fun ViewerCommands(
         val labelWidth = 56.dp * LocalDensity.current.fontScale.coerceAtLeast(1f)
         val scrollTools = maxWidth < 240.dp
         val compact = !scrollTools && maxWidth < 240.dp + labelWidth
-        Column {
-            Row(Modifier.fillMaxWidth().padding(start = Spacing.md), verticalAlignment = Alignment.CenterVertically) {
-                val multiple = count > 1 && index in 0 until count
+        val multiple = count > 1 && index in 0 until count
+        val navigationWidth = if (multiple) 144.dp else 48.dp
+        val titleWidth = 144.dp * LocalDensity.current.fontScale.coerceAtLeast(1f)
+        val inline = ready && maxWidth >= titleWidth + navigationWidth + 240.dp + labelWidth + Spacing.md
+        ComposeLayout(content = {
+            Row(Modifier.padding(start = Spacing.md), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text(name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleMedium)
                     if (multiple) Text(stringResource(R.string.files_image_position, index + 1, count),
                         style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 if (ready && compact) ViewerZoomPercent(transform, Modifier.widthIn(max = labelWidth))
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
                 if (multiple) {
                     IconButton({ onSwitch(-1) }, Modifier.size(48.dp), enabled = index > 0) {
                         Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, stringResource(R.string.files_image_previous))
@@ -338,9 +334,9 @@ internal fun ViewerCommands(
                     Icon(Icons.Filled.Close, stringResource(R.string.common_close))
                 }
             }
-            if (!ready) return@Column
-            val tools = if (scrollTools) Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()) else Modifier.fillMaxWidth()
-            Row(tools, horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+            if (!ready) return@ComposeLayout
+            val tools = if (scrollTools) Modifier.horizontalScroll(rememberScrollState()) else Modifier
+            Row(tools, verticalAlignment = Alignment.CenterVertically) {
                 IconButton({ onTransform(transform.zoomAt(transform.zoom / 1.25f)) },
                     Modifier.size(48.dp), enabled = transform.zoom > .25f) {
                     Icon(painterResource(R.drawable.ic_viewer_zoom_out), stringResource(R.string.files_image_zoom_out))
@@ -359,6 +355,23 @@ internal fun ViewerCommands(
                 }
                 IconButton({ onTransform(transform.rotate()) }, Modifier.size(48.dp)) {
                     Icon(painterResource(R.drawable.ic_viewer_rotate), stringResource(R.string.files_image_rotate))
+                }
+            }
+        }) { children, constraints ->
+            val loose = constraints.copy(minWidth = 0, minHeight = 0)
+            val navigation = children[1].measure(loose)
+            val tools = children.getOrNull(2)?.measure(loose)
+            val width = constraints.maxWidth
+            val titleEnd = width - navigation.width - if (inline) tools!!.width else 0
+            val title = children[0].measure(loose.copy(maxWidth = titleEnd.coerceAtLeast(0)))
+            val top = maxOf(title.height, navigation.height, if (inline) tools!!.height else 0)
+            val height = top + if (inline) 0 else (tools?.height ?: 0)
+            layout(width, height.coerceAtMost(constraints.maxHeight)) {
+                title.placeRelative(0, (top - title.height) / 2)
+                navigation.placeRelative(width - navigation.width, (top - navigation.height) / 2)
+                if (tools != null) {
+                    if (inline) tools.placeRelative(titleEnd, (top - tools.height) / 2)
+                    else tools.placeRelative((width - tools.width) / 2, top)
                 }
             }
         }

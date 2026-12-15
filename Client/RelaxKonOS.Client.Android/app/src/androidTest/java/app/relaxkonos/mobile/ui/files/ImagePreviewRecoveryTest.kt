@@ -183,6 +183,38 @@ class ImagePreviewRecoveryTest {
         rule.runOnIdle { assertEquals(listOf(true, false), requests) }
     }
 
+    @Test fun wideToolbarSharesOneRowAndKeepsKeyboardFocusWhenStacked() {
+        var width by mutableStateOf(720.dp)
+        var ready by mutableStateOf(true)
+        rule.setContent {
+            CompositionLocalProvider(LocalDensity provides Density(1f, 1f)) {
+                MaterialTheme {
+                    Column(Modifier.requiredWidth(width)) {
+                        ViewerCommands("very-long-name".repeat(10), 1, 3, ViewerTransform(), ready, {}, {}, {})
+                    }
+                }
+            }
+        }
+        fun action(id: Int) = rule.onNodeWithContentDescription(context.getString(id))
+        val rotate = action(R.string.files_image_rotate)
+        val previous = action(R.string.files_image_previous)
+        val close = action(R.string.common_close)
+        fun bounds(node: SemanticsNodeInteraction) = node.assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        assertEquals(bounds(rotate).center.y, bounds(close).center.y, 1f)
+        assertTrue(bounds(rotate).right <= bounds(previous).left)
+        val edge = bounds(close).right
+        rotate.performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.RequestFocus)
+        rule.runOnIdle { width = 400.dp }
+        assertTrue(bounds(rotate).top >= bounds(close).bottom)
+        rotate.assertIsFocused()
+        rule.runOnIdle { width = 720.dp }
+        rotate.assertIsFocused()
+        assertEquals(bounds(rotate).center.y, bounds(close).center.y, 1f)
+        rule.runOnIdle { ready = false }
+        rotate.assertDoesNotExist()
+        assertEquals(edge, bounds(close).right, 1f)
+    }
+
     @Test fun toolbarReflowsWithoutLosingRotationOrHidingTheLastAction() {
         var width by mutableStateOf(400.dp)
         var transform by mutableStateOf(ViewerTransform())
