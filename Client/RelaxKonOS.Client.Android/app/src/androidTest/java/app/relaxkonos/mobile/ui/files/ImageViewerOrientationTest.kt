@@ -6,6 +6,11 @@ import android.graphics.Bitmap
 import android.graphics.Color
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.test.withKeyDown
 import androidx.activity.compose.setContent
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.test.assertIsDisplayed
@@ -19,6 +24,7 @@ import org.junit.Rule
 import org.junit.Test
 import kotlin.math.min
 
+@OptIn(ExperimentalTestApi::class)
 class ImageViewerOrientationTest {
     @get:Rule val rule = createAndroidComposeRule<MainActivity>()
 
@@ -70,6 +76,14 @@ class ImageViewerOrientationTest {
             checkRenderedDetail()
             for (landscape in listOf(true, false)) {
                 orient(landscape)
+                checkRenderedDetail()
+                val image = rule.onNodeWithContentDescription("detail.png")
+                image.performKeyInput { withKeyDown(Key.CtrlLeft) { pressKey(Key.DirectionRight) } }
+                rule.waitForIdle()
+                val shifted = image.captureToImage().asAndroidBitmap()
+                assertEquals(Color.BLACK, shifted.getPixel(shifted.width / 2, shifted.height / 2))
+                image.performKeyInput { withKeyDown(Key.CtrlLeft) { pressKey(Key.DirectionLeft) } }
+                rule.waitForIdle()
                 checkRenderedDetail()
                 rule.runOnIdle {
                     val side = min(viewport.width, viewport.height)

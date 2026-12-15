@@ -393,9 +393,29 @@ internal class ViewerViewport {
     var height = 0f
         private set
 
+    private var imageWidth = 0
+    private var imageHeight = 0
+
     fun reset() {
         width = 0f
         height = 0f
+        imageWidth = 0
+        imageHeight = 0
+    }
+
+    fun pan(current: ViewerTransform, direction: Key, toEdge: Boolean): ViewerTransform {
+        if (width <= 0 || height <= 0 || imageWidth <= 0 || imageHeight <= 0) return current
+        // Moving the viewport right translates the image left, including after rotation.
+        fun move(offset: Float, extent: Float, sign: Int) =
+            if (toEdge) sign * Float.MAX_VALUE else offset + sign * extent / 8f
+        val moved = when (direction) {
+            Key.DirectionLeft -> current.copy(x = move(current.x, width, 1))
+            Key.DirectionRight -> current.copy(x = move(current.x, width, -1))
+            Key.DirectionUp -> current.copy(y = move(current.y, height, 1))
+            Key.DirectionDown -> current.copy(y = move(current.y, height, -1))
+            else -> return current
+        }
+        return moved.bounded(width, height, imageWidth, imageHeight)
     }
 
     @Composable
@@ -407,6 +427,8 @@ internal class ViewerViewport {
         if (widthPx > 0 && heightPx > 0) SideEffect {
             width = widthPx
             height = heightPx
+            imageWidth = bitmap.width
+            imageHeight = bitmap.height
             if (adjusted != current) update(adjusted)
         }
         return adjusted
@@ -450,6 +472,7 @@ fun ImagePreviewViewer(viewModel: FilesViewModel) {
 @Composable
 internal fun Modifier.viewerShortcuts(
     ready: Boolean,
+    viewport: ViewerViewport,
     transform: () -> ViewerTransform,
     onTransform: (ViewerTransform) -> Unit,
     onSwitch: (Int) -> Unit,
@@ -471,6 +494,9 @@ internal fun Modifier.viewerShortcuts(
             command && event.key == Key.R -> if (first)
                 onTransform(if (event.isShiftPressed) transform().rotateLeft() else transform().rotate())
             plain && event.key == Key.F -> onTransform(transform().fit())
+            command && (event.key == Key.DirectionLeft || event.key == Key.DirectionRight ||
+                event.key == Key.DirectionUp || event.key == Key.DirectionDown) ->
+                onTransform(viewport.pan(transform(), event.key, event.isShiftPressed))
             else -> {
                 val current = transform()
                 val factor = when (event.nativeKeyEvent.keyCode) {
@@ -498,7 +524,7 @@ internal fun ImageViewerDialog(
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
             val ready = preview is ImagePreview.Ready && (preview.image != null || preview.placeholder != null)
             Column(Modifier.fillMaxSize().viewerShortcuts(
-                ready, { viewModel.viewerTransform }, viewModel::changeViewerTransform,
+                ready, viewModel.viewerViewport, { viewModel.viewerTransform }, viewModel::changeViewerTransform,
                 viewModel::switchViewer, viewModel::closeViewer,
             )) {
                 ViewerCommands(

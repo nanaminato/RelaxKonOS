@@ -218,11 +218,14 @@ class ImagePreviewRecoveryTest {
         var transform by mutableStateOf(ViewerTransform())
         var ready by mutableStateOf(true)
         val switches = mutableListOf<Int>()
+        val viewport = ViewerViewport()
+        val bitmap = Bitmap.createBitmap(200, 100, Bitmap.Config.ARGB_8888)
         var closed = 0
         rule.setContent {
             MaterialTheme {
-                Column(Modifier.testTag("viewer").viewerShortcuts(ready, { transform }, { transform = it },
+                Column(Modifier.testTag("viewer").viewerShortcuts(ready, viewport, { transform }, { transform = it },
                     { switches.add(it) }, { closed++ })) {
+                    viewport.layout(200f, 100f, bitmap, transform) { transform = it }
                     ViewerCommands("test.png", 1, 3, transform, ready, { switches.add(it) }, { transform = it }, { closed++ })
                 }
             }
@@ -239,7 +242,25 @@ class ImagePreviewRecoveryTest {
         close.performKeyInput { pressKey(Key.Equals); pressKey(Key.F) }
         rule.runOnIdle { assertEquals(ViewerTransform(turns = 1), transform) }
         close.performKeyInput { withKeyDown(Key.CtrlLeft) { withKeyDown(Key.ShiftLeft) { pressKey(Key.R) } } }
-        rule.runOnIdle { assertEquals(ViewerTransform(), transform); ready = false }
+        rule.runOnIdle { assertEquals(ViewerTransform(), transform); transform = ViewerTransform(4f, turns = 1) }
+        close.performKeyInput {
+            withKeyDown(Key.CtrlLeft) {
+                pressKey(Key.DirectionRight)
+                pressKey(Key.DirectionDown)
+            }
+        }
+        rule.runOnIdle {
+            assertEquals(0f, transform.x, .01f)
+            assertEquals(-12.5f, transform.y, .01f)
+        }
+        close.performKeyInput {
+            withKeyDown(Key.CtrlLeft) { withKeyDown(Key.ShiftLeft) { pressKey(Key.DirectionUp) } }
+        }
+        rule.runOnIdle {
+            assertEquals(150f, transform.y, .01f)
+            transform = ViewerTransform()
+            ready = false
+        }
         close.performKeyInput {
             withKeyDown(Key.CtrlLeft) { pressKey(Key.R) }
             pressKey(Key.Equals)

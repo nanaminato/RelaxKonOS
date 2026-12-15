@@ -14,6 +14,10 @@
 
 真实宿主副作用与设备矩阵按照 [验证要求](Verification.md) 执行。Git 不属于 Android 支持范围，其余功能边界见 [移动端功能精简](../design/MobileSimplification.md)。
 
+## 全屏图片键盘平移
+
+Ctrl+方向键平移，Ctrl+Shift+方向键到达边缘，沿用触控的旋转边界约束。ViewerTransformTest 8 项通过。emulator-5580 上 ImagePreviewRecoveryTest 和 ImageViewerOrientationTest 共 11 项通过，验证按钮聚焦时的平移、旋转后单轴居中与到边，以及横竖屏实际渲染中中心标记移出再返回。使用模拟按键。
+
 ## 全屏图片键盘操作
 
 ViewerTransformTest 8 项和 emulator-5580 上 ImagePreviewRecoveryTest 10 项通过。Compose 按键测试覆盖初始焦点、工具栏按钮获得焦点后的缩放、适配和双向旋转，以及未就绪时切图、关闭和变换限制。使用模拟器合成输入，未连接实体键盘。
