@@ -506,6 +506,10 @@ Windows 11 示例桌面同进程补验（2026-12-13）：`--native-video` 在 80
 
 ## 实施与验证记录
 
+### 窗口概览 · 搜索失配时的操作保护
+
+Windows Release 无头 `--overview-keyboard-only` 通过。Windows、macOS、GNOME 三套样式在常规与 200% 布局缩放下检查无结果时的悬停、卡片主体点击和关闭点击。直接调用激活或关闭也不会操作未匹配窗口。退格纠错后仅匹配卡片恢复激活能力。中文浅色，沿用窗口缩放测试，未做原生读屏测试。
+
 ### 任务栏与窗口概览 · 标题变化时撤下旧缩略图
 
 Windows Release 无头 `--overview-keyboard-only` 和 `--memory-lifecycle-only` 通过。640 × 400 下验证同标题复用、改标题立即清除、最小化时改标题不会恢复窗口、恢复后重新捕获的中心像素对应新内容。复核中文浅色 Windows 风格 200% 的 `overview-empty-windows-grid-True.png`，旧标题截图已由应用图标替代。未改变 300 ms 采集节流。

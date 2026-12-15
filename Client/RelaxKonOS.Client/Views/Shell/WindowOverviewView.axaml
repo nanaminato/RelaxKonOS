@@ -33,7 +33,7 @@
             <Setter Property="BoxShadow" Value="{DynamicResource ElevationShadow}" />
         </Style>
         <!-- The pointer is always over the card's own open-button, and therefore over the card. -->
-        <Style Selector="Border.overview-card:pointerover">
+        <Style Selector="Border.overview-card:not(:disabled):pointerover">
             <Setter Property="Background" Value="{DynamicResource SurfaceHoverBrush}" />
         </Style>
         <!-- Selected outranks hover, so the highlight does not flicker while the pointer moves. -->
@@ -232,7 +232,7 @@
                     </ItemsControl.ItemsPanel>
                     <ItemsControl.ItemTemplate>
                         <DataTemplate x:DataType="su:WindowOverviewCard">
-                            <Border Classes="overview-card"
+                            <Border Classes="overview-card" IsEnabled="{Binding CanActivateFromOverview}"
                                     Classes.selected="{Binding ShowSelection}"
                                     Classes.active="{Binding Item.IsCurrentTask}"
                                     Classes.waiting="{Binding Item.IsWaiting}"

@@ -25,10 +25,12 @@ public sealed partial class WindowOverviewCard : ObservableObject
     private bool _isSelected;
 
     // A missing query preserves the selection. An unmatched query preserves only its position.
-    [ObservableProperty, NotifyPropertyChangedFor(nameof(ShowSelection)), NotifyPropertyChangedFor(nameof(IsTitleMatch)), NotifyPropertyChangedFor(nameof(CanCloseFromOverview))]
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(ShowSelection)), NotifyPropertyChangedFor(nameof(IsTitleMatch)),
+     NotifyPropertyChangedFor(nameof(CanActivateFromOverview)), NotifyPropertyChangedFor(nameof(CanCloseFromOverview))]
     private bool? _matchesQuery;
     public bool IsTitleMatch => MatchesQuery == true;
-    public bool CanCloseFromOverview => MatchesQuery != false && !Item.HasOpenDialog;
+    public bool CanActivateFromOverview => MatchesQuery != false;
+    public bool CanCloseFromOverview => CanActivateFromOverview && !Item.HasOpenDialog;
     public bool ShowSelection => IsSelected && MatchesQuery != false;
 
     [ObservableProperty, NotifyPropertyChangedFor(nameof(AccessibleTitle))]
@@ -298,6 +300,7 @@ public sealed class SystemUiCoordinator : ObservableObject, IDisposable
     /// <summary>Brings the highlighted window forward. The target receives focus, so nothing is restored.</summary>
     public bool ActivateSelection()
     {
+        if (HasUnmatchedSelection) return false;
         _focusReturn = null;
         return _overview.ActivateSelection();
     }
@@ -305,6 +308,7 @@ public sealed class SystemUiCoordinator : ObservableObject, IDisposable
     /// <summary>Brings a specific window forward, used when a card is clicked.</summary>
     public bool ActivateWindow(WindowId windowId)
     {
+        if (!IsSearchTarget(windowId)) return false;
         // The target receives focus, so nothing needs to be restored afterwards.
         _focusReturn = null;
         return _overview.Activate(windowId);
@@ -316,10 +320,13 @@ public sealed class SystemUiCoordinator : ObservableObject, IDisposable
         return _windows.CanCloseHostAsync();
     }
 
-    public bool CloseSelection() => _overview.CloseSelection();
+    private bool IsSearchTarget(WindowId id) =>
+        !IsSearching || Cards.Any(card => card.WindowId == id && card.IsTitleMatch);
+
+    public bool CloseSelection() => !HasUnmatchedSelection && _overview.CloseSelection();
 
     /// <summary>Closes a specific window from its card; the overview yields to any confirmation dialog.</summary>
-    public bool CloseWindow(WindowId windowId) => _overview.Close(windowId);
+    public bool CloseWindow(WindowId windowId) => IsSearchTarget(windowId) && _overview.Close(windowId);
 
     public bool CycleApplication(int direction)
     {
