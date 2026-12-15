@@ -2,6 +2,13 @@ using RelaxKonOS.Settings.Contracts;
 
 namespace RelaxKonOS.App.Settings;
 
+internal static class SettingsSearchText
+{
+    // Keep UTF-16 offsets identical so document matches can select the original text.
+    internal static string Fold(string value) =>
+        RelaxKonOS.Core.Input.SearchText.FoldWidth(value).Replace('　', ' ');
+}
+
 public sealed class SettingsNavigationState : ISettingsNavigationState
 {
     private readonly Stack<SettingsNavigationLocation> _history = new();
@@ -47,21 +54,24 @@ public sealed class SettingsNavigationState : ISettingsNavigationState
 
     public IReadOnlyList<SettingsSearchEntry> Search(string query)
     {
-        var terms = query.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        var terms = SettingsSearchText.Fold(query).Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
         if (terms.Length == 0) return Array.Empty<SettingsSearchEntry>();
         const StringComparison comparison = StringComparison.OrdinalIgnoreCase;
         var phrase = string.Join(' ', terms);
         int Rank(SettingsSearchEntry entry)
         {
-            if (entry.Title.Equals(phrase, comparison) || entry.SettingId.Equals(phrase, comparison)) return 0;
-            if (entry.Title.StartsWith(phrase, comparison)) return 1;
-            if (entry.Title.Contains(phrase, comparison)) return 2;
+            var title = SettingsSearchText.Fold(entry.Title);
+            if (title.Equals(phrase, comparison) || SettingsSearchText.Fold(entry.SettingId).Equals(phrase, comparison)) return 0;
+            if (title.StartsWith(phrase, comparison)) return 1;
+            if (title.Contains(phrase, comparison)) return 2;
+            var category = SettingsSearchText.Fold(entry.Category);
+            var keywords = SettingsSearchText.Fold(entry.SearchText);
             var rank = 3;
             foreach (var term in terms)
             {
-                if (entry.Title.Contains(term, comparison)) continue;
-                if (entry.Category.Contains(term, comparison)) rank = Math.Max(rank, 4);
-                else if (entry.SearchText.Contains(term, comparison)) rank = 5;
+                if (title.Contains(term, comparison)) continue;
+                if (category.Contains(term, comparison)) rank = Math.Max(rank, 4);
+                else if (keywords.Contains(term, comparison)) rank = 5;
                 else return -1;
             }
             return rank;

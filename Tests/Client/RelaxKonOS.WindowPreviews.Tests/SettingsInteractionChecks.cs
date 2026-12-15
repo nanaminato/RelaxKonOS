@@ -328,6 +328,10 @@ internal static class SettingsInteractionChecks
         var presenter = document.GetVisualDescendants().OfType<Avalonia.Controls.Presenters.TextPresenter>().Single();
         var anchor = presenter.TextLayout.HitTestPoint(new Point(0, reading)).TextPosition;
         var inset = reading - presenter.TextLayout.HitTestTextPosition(anchor).Y;
+        query.Text = "Ｌｉｃｅｎｓｅ　Ｂ";
+        Dispatcher.UIThread.RunJobs();
+        Check(query.Text == "Ｌｉｃｅｎｓｅ　Ｂ" && document.SelectedText == "LICENSE B",
+            "Full-width input must select the exact original legal text.");
         query.Text = "LICENSE B";
         Dispatcher.UIThread.RunJobs();
         window.Width = 760;

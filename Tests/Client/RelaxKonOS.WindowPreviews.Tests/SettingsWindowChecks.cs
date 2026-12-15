@@ -413,6 +413,8 @@ internal static class SettingsWindowChecks
             ]);
             Check(ranking.Search("TIME　 zone").Select(item => item.SettingId).SequenceEqual(["exact", "prefix", "alias"]),
                 "An exact setting must precede a prefix and a keyword in earlier categories.");
+            Check(ranking.Search("ＴＩＭＥ　ＺＯＮＥ").Select(item => item.SettingId).SequenceEqual(["exact", "prefix", "alias"]),
+                "Full-width search must preserve title and keyword ranking.");
             Check(ranking.Search("System zone").Single().SettingId == "exact",
                 "A visible parent category can narrow the setting title.");
             var targetQuery = $"{region.Category}　{region.SettingId}";
@@ -2334,7 +2336,7 @@ internal static class SettingsWindowChecks
             Check(permissionQuery.IsEffectivelyVisible && !string.IsNullOrWhiteSpace(permissionQuery.PlaceholderText) &&
                 !permissionQuery.PlaceholderText.StartsWith("settings.", StringComparison.Ordinal),
                 "Installed Settings did not localize permission search.");
-            permissionQuery.Text = "desktop.wallpaper.write";
+            permissionQuery.Text = "ｄｅｓｋｔｏｐ．wallpaper.write";
             Pump();
             var choice = activeView.GetVisualDescendants().OfType<ComboBox>().Single(box => box.IsEffectivelyVisible);
             var original = choice.SelectedIndex;
@@ -2356,7 +2358,7 @@ internal static class SettingsWindowChecks
                 && installedApps.GetType().Assembly == packageAssembly,
                 "The installed Settings package did not supply its application list and detail editor.");
             var appQuery = PackageField("AppSearch");
-            appQuery.Text = "relaxkonos.taskmanager";
+            appQuery.Text = "ＲｅｌａｘＫｏｎＯＳ．taskmanager";
             Pump();
             var appList = (ISettingsInstalledAppsEditor)appQuery.DataContext!;
             appQuery.Focus();

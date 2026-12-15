@@ -54,10 +54,10 @@ internal sealed partial class InstalledAppsEditor : ObservableObject, ISettingsI
 
     private void FilterApps()
     {
-        var query = AppFilter?.Trim();
+        var query = SettingsSearchText.Fold(AppFilter ?? "").Trim();
         VisibleApps = string.IsNullOrEmpty(query) ? RegisteredApps :
-            RegisteredApps.Where(entry => entry.DisplayName.Contains(query, StringComparison.CurrentCultureIgnoreCase)
-                || entry.Id.Value.Contains(query, StringComparison.OrdinalIgnoreCase)).ToArray();
+            RegisteredApps.Where(entry => SettingsSearchText.Fold(entry.DisplayName).Contains(query, StringComparison.CurrentCultureIgnoreCase)
+                || SettingsSearchText.Fold(entry.Id.Value).Contains(query, StringComparison.OrdinalIgnoreCase)).ToArray();
         OnPropertyChanged(nameof(VisibleApps));
         OnPropertyChanged(nameof(HasVisibleApps));
     }

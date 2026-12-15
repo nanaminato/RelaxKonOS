@@ -12,6 +12,8 @@ public partial class LegalTextDialogView : UserControl
 {
     private readonly List<int> _matches = [];
     private int _index;
+    private string? _source;
+    private string _searchable = "";
     private (int Position, double LineOffset)? _readingAnchor;
 
     public LegalTextDialogView()
@@ -77,10 +79,15 @@ public partial class LegalTextDialogView : UserControl
     private void Find()
     {
         _matches.Clear();
-        var query = Query.Text ?? "";
+        var query = SettingsSearchText.Fold(Query.Text ?? "");
         ClearQuery.IsVisible = query.Length > 0;
         TrackReadingPosition(query.Length > 0);
-        var text = Document.Text ?? "";
+        if (!ReferenceEquals(_source, Document.Text))
+        {
+            _source = Document.Text;
+            _searchable = SettingsSearchText.Fold(_source ?? "");
+        }
+        var text = _searchable;
         if (query.Length > 0)
         {
             for (var i = text.IndexOf(query, StringComparison.OrdinalIgnoreCase); i >= 0;

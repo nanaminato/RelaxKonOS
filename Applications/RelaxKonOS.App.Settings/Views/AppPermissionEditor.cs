@@ -44,7 +44,7 @@ public sealed partial class AppPermissionEditor : ObservableObject, ISettingsApp
 
     private void ApplyFilter()
     {
-        var query = Query?.Trim() ?? string.Empty;
+        var query = SettingsSearchText.Fold(Query ?? "").Trim();
         foreach (var group in PermissionGroups) group.Filter(query);
         OnPropertyChanged(nameof(NoMatches));
         OnPropertyChanged(nameof(ShowFilteredHelp));
@@ -112,11 +112,11 @@ public sealed partial class AppPermissionCategoryViewModel : ObservableObject
 
     internal void Filter(string query)
     {
-        var categoryMatches = Name.Contains(query, StringComparison.CurrentCultureIgnoreCase);
+        var categoryMatches = SettingsSearchText.Fold(Name).Contains(query, StringComparison.CurrentCultureIgnoreCase);
         foreach (var item in Permissions)
-            item.Matches = categoryMatches || item.PermissionId.Contains(query, StringComparison.OrdinalIgnoreCase)
-                || item.DisplayName.Contains(query, StringComparison.CurrentCultureIgnoreCase)
-                || item.Description.Contains(query, StringComparison.CurrentCultureIgnoreCase);
+            item.Matches = categoryMatches || SettingsSearchText.Fold(item.PermissionId).Contains(query, StringComparison.OrdinalIgnoreCase)
+                || SettingsSearchText.Fold(item.DisplayName).Contains(query, StringComparison.CurrentCultureIgnoreCase)
+                || SettingsSearchText.Fold(item.Description).Contains(query, StringComparison.CurrentCultureIgnoreCase);
         OnPropertyChanged(nameof(HasMatches));
     }
 
