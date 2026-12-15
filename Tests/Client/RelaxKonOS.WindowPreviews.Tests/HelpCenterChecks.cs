@@ -254,6 +254,16 @@ internal static class HelpCenterChecks
             Check(scroll.Offset.Y == 0, "Page Up returns to the previous page");
             Press(Key.End, PhysicalKey.End);
             var bottom = scroll.Offset;
+            Press(Key.Home, PhysicalKey.Home, RawInputModifiers.Control);
+            Check(scroll.Offset.Y == 0, "Ctrl+Home reaches the first line");
+            Press(Key.End, PhysicalKey.End, RawInputModifiers.Control);
+            Check(scroll.Offset == bottom, "Ctrl+End reaches the last line");
+            Press(Key.F6, PhysicalKey.F6, RawInputModifiers.Shift);
+            Check(search.IsFocused, "Shift+F6 returns to compact search");
+            Press(Key.Home, PhysicalKey.Home, RawInputModifiers.Control);
+            Check(search.CaretIndex == 0, "Ctrl+Home moves the search caret");
+            Press(Key.F6, PhysicalKey.F6, RawInputModifiers.Shift);
+            Check(scroll.IsFocused && scroll.Offset == bottom, "Editing the query leaves the reader position intact");
             Resize(920);
             Resize(400);
             Check(scroll.Offset == bottom, "The last line stays visible after reflowing back to one column.");

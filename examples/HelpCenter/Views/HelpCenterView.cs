@@ -399,12 +399,7 @@ public sealed class HelpCenterView : UserControl
                     RoutedEvent = KeyDownEvent, Key = e.Key, KeyModifiers = e.KeyModifiers
                 });
             }
-            else if (e.KeyModifiers != KeyModifiers.None) return;
-            else if (e.Key is Key.BrowserBack or Key.BrowserForward)
-            {
-                Move(e.Key == Key.BrowserForward);
-            }
-            else if (e.Key == Key.F6)
+            else if (e.Key == Key.F6 && e.KeyModifiers is KeyModifiers.None or KeyModifiers.Shift)
             {
                 if (reader.IsKeyboardFocusWithin || matches.IsKeyboardFocusWithin || (compact && !browsing))
                 {
@@ -414,7 +409,8 @@ public sealed class HelpCenterView : UserControl
                 else FocusReader();
             }
             else if ((reader.IsKeyboardFocusWithin || matches.IsKeyboardFocusWithin || (toggle.IsFocused && !browsing))
-                     && e.Key is Key.PageUp or Key.PageDown or Key.Home or Key.End)
+                     && ((e.KeyModifiers == KeyModifiers.None && e.Key is Key.PageUp or Key.PageDown) ||
+                         (e.KeyModifiers is KeyModifiers.None or KeyModifiers.Control && e.Key is Key.Home or Key.End)))
             {
                 var page = Math.Max(1, reader.Viewport.Height - 24);
                 var bottom = Math.Max(0, reader.Extent.Height - reader.Viewport.Height);
@@ -426,6 +422,11 @@ public sealed class HelpCenterView : UserControl
                     _ => reader.Offset.Y + page,
                 };
                 reader.Offset = new Vector(reader.Offset.X, Math.Clamp(offset, 0, bottom));
+            }
+            else if (e.KeyModifiers != KeyModifiers.None) return;
+            else if (e.Key is Key.BrowserBack or Key.BrowserForward)
+            {
+                Move(e.Key == Key.BrowserForward);
             }
             else if (e.Key == Key.Back && search.Text is { Length: > 0 } query && ResumeQuery())
             {
