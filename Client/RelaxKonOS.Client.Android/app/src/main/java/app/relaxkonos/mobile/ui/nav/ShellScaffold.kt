@@ -26,14 +26,12 @@ import androidx.compose.material3.NavigationDrawerItem
 import androidx.compose.material3.NavigationDrawerItemDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.ScaffoldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.movableContentOf
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
@@ -77,18 +75,10 @@ fun ShellScaffold(
     onSignOut: () -> Unit,
     onSwitchLogin: (SavedLogin?) -> Unit,
 ) {
-    val currentSession by rememberUpdatedState(session)
-    val currentSignOut by rememberUpdatedState(onSignOut)
-    val currentSwitchLogin by rememberUpdatedState(onSwitchLogin)
-    // Moving the same composition between navigation layouts preserves local form state and effects.
-    val host = remember(container, navigator) {
-        movableContentOf<LayoutState, Modifier> { layout, modifier ->
-            MobileNavHost(container = container, navigator = navigator, session = currentSession,
-                layoutState = layout, onSignOut = currentSignOut, onSwitchLogin = currentSwitchLogin,
-                modifier = modifier)
-        }
+    ShellNavigation(session, navigator) { layout, modifier ->
+        MobileNavHost(container = container, navigator = navigator, session = session,
+            layoutState = layout, onSignOut = onSignOut, onSwitchLogin = onSwitchLogin, modifier = modifier)
     }
-    ShellNavigation(session, navigator, host)
 }
 
 @Composable
@@ -104,7 +94,6 @@ internal fun ShellNavigation(
     CompositionLocalProvider(LocalTerminalImmersive provides terminalImmersive, LocalSettingsNavigationGuard provides guard) {
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val layoutState = layoutStateFor(maxWidth)
-        val drawerContentLayout = layoutStateFor(maxWidth - 200.dp)
         val terminalKeyboardOpen = navigator.route == Routes.TERMINAL && WindowInsets.ime.getBottom(LocalDensity.current) > 0
         val destinations = remember(session.capabilities) { TopDestination.visible(session.capabilities) }
 
@@ -120,108 +109,122 @@ internal fun ShellNavigation(
             }
         }
 
-        when {
-            layoutState == LayoutState.Compact -> Scaffold(
-                containerColor = Color.Transparent,
-                bottomBar = {
-                    if (!terminalKeyboardOpen && !terminalImmersive.value) Column {
-                        HorizontalDivider(
-                            thickness = 1.dp,
-                            color = MaterialTheme.colorScheme.outlineVariant,
-                        )
-                        NavigationBar(
-                            containerColor = MaterialTheme.colorScheme.surface,
-                            tonalElevation = 0.dp,
+        val compact = layoutState == LayoutState.Compact
+        val drawer = maxWidth >= 1200.dp * LocalDensity.current.fontScale.coerceAtLeast(1f)
+        // Keep the destination in the same composition as navigation moves around it.
+        Scaffold(
+            containerColor = Color.Transparent,
+            contentWindowInsets = if (compact) ScaffoldDefaults.contentWindowInsets else WindowInsets(0),
+            bottomBar = {
+                if (compact && !terminalKeyboardOpen && !terminalImmersive.value) Column {
+                    HorizontalDivider(
+                        thickness = 1.dp,
+                        color = MaterialTheme.colorScheme.outlineVariant,
+                    )
+                    NavigationBar(
+                        containerColor = MaterialTheme.colorScheme.surface,
+                        tonalElevation = 0.dp,
+                    ) {
+                        destinations.forEach { destination ->
+                            NavigationBarItem(
+                                colors = NavigationBarItemDefaults.colors(
+                                    indicatorColor = MaterialTheme.colorScheme.primaryContainer,
+                                    selectedTextColor = MaterialTheme.colorScheme.primary,
+                                ),
+                                selected = navigator.currentDestination == destination.route,
+                                onClick = { select(destination) },
+                                icon = {
+                                    // Drawn with `Image`, not `Icon`: the desktop artwork is
+                                    // full colour, and a Material tint would flatten it.
+                                    DesktopIcon(icon = destination.iconRes, size = 26.dp)
+                                },
+                                label = { Text(stringResource(destination.labelRes)) },
+                            )
+                        }
+                    }
+                }
+            },
+        ) { padding ->
+            val area = if (compact) Modifier.padding(padding).consumeWindowInsets(padding)
+                else Modifier.safeDrawingPadding()
+            Row(Modifier.fillMaxSize().then(area)) {
+                if (drawer) {
+                    Surface(
+                        modifier = Modifier.width(200.dp).fillMaxHeight(),
+                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    ) {
+                        Column(
+                            Modifier.verticalScroll(rememberScrollState()).padding(Spacing.md),
                         ) {
+                            RailHeader()
                             destinations.forEach { destination ->
-                                NavigationBarItem(
-                                    colors = NavigationBarItemDefaults.colors(
-                                        indicatorColor = MaterialTheme.colorScheme.primaryContainer,
-                                        selectedTextColor = MaterialTheme.colorScheme.primary,
+                                val selected = navigator.currentDestination == destination.route
+                                val accent = MaterialTheme.colorScheme.primary
+                                NavigationDrawerItem(
+                                    selected = selected,
+                                    colors = NavigationDrawerItemDefaults.colors(
+                                        selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                                        selectedTextColor = MaterialTheme.colorScheme.onPrimaryContainer,
                                     ),
-                                    selected = navigator.currentDestination == destination.route,
                                     onClick = { select(destination) },
-                                    icon = {
-                                        // Drawn with `Image`, not `Icon`: the desktop artwork is
-                                        // full colour, and a Material tint would flatten it.
-                                        DesktopIcon(icon = destination.iconRes, size = 26.dp)
-                                    },
+                                    icon = { DesktopIcon(icon = destination.iconRes, size = 26.dp) },
                                     label = { Text(stringResource(destination.labelRes)) },
+                                    shape = MaterialTheme.shapes.medium,
+                                    modifier = Modifier.padding(vertical = Spacing.xs).drawWithContent {
+                                        drawContent()
+                                        if (selected) {
+                                            val width = 3.dp.toPx()
+                                            val height = 18.dp.toPx()
+                                            val x = if (layoutDirection == LayoutDirection.Ltr) 0f else size.width - width
+                                            drawRoundRect(accent, Offset(x, (size.height - height) / 2),
+                                                Size(width, height), CornerRadius(width / 2))
+                                        }
+                                    },
                                 )
                             }
                         }
                     }
-                },
-            ) { padding ->
-                host(layoutState, Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding))
-            }
-
-            maxWidth < 1200.dp * LocalDensity.current.fontScale.coerceAtLeast(1f) -> Row(Modifier.fillMaxSize().safeDrawingPadding()) {
-                NavigationRail(
-                    modifier = Modifier.fillMaxHeight().verticalScroll(rememberScrollState()),
-                    containerColor = MaterialTheme.colorScheme.surface,
-                    // The surrounding Row already applied the window insets.
-                    windowInsets = WindowInsets(0),
-                    header = { RailHeader() },
-                ) {
-                    destinations.forEach { destination ->
-                        NavigationRailItem(
-                            colors = NavigationRailItemDefaults.colors(
-                                indicatorColor = MaterialTheme.colorScheme.primaryContainer,
-                                selectedTextColor = MaterialTheme.colorScheme.primary,
-                            ),
-                            selected = navigator.currentDestination == destination.route,
-                            onClick = { select(destination) },
-                            icon = { DesktopIcon(icon = destination.iconRes, size = 26.dp) },
-                            label = {
-                                Text(stringResource(destination.labelRes))
-                            },
-                        )
-                    }
-                }
-                host(layoutState, Modifier.weight(1f).fillMaxHeight().padding(horizontal = Spacing.xs))
-            }
-
-            else -> Row(Modifier.fillMaxSize().safeDrawingPadding()) {
-                Surface(
-                    modifier = Modifier.width(200.dp).fillMaxHeight(),
-                    color = MaterialTheme.colorScheme.surfaceContainerLow,
-                ) {
-                    Column(
-                        Modifier.verticalScroll(rememberScrollState()).padding(Spacing.md),
+                } else if (!compact) {
+                    NavigationRail(
+                        modifier = Modifier.fillMaxHeight().verticalScroll(rememberScrollState()),
+                        containerColor = MaterialTheme.colorScheme.surface,
+                        // The surrounding Row already applied the window insets.
+                        windowInsets = WindowInsets(0),
+                        header = { RailHeader() },
                     ) {
-                        RailHeader()
                         destinations.forEach { destination ->
-                            val selected = navigator.currentDestination == destination.route
-                            val accent = MaterialTheme.colorScheme.primary
-                            NavigationDrawerItem(
-                                selected = selected,
-                                colors = NavigationDrawerItemDefaults.colors(
-                                    selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                                    selectedTextColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                            NavigationRailItem(
+                                colors = NavigationRailItemDefaults.colors(
+                                    indicatorColor = MaterialTheme.colorScheme.primaryContainer,
+                                    selectedTextColor = MaterialTheme.colorScheme.primary,
                                 ),
+                                selected = navigator.currentDestination == destination.route,
                                 onClick = { select(destination) },
                                 icon = { DesktopIcon(icon = destination.iconRes, size = 26.dp) },
-                                label = { Text(stringResource(destination.labelRes)) },
-                                shape = MaterialTheme.shapes.medium,
-                                modifier = Modifier.padding(vertical = Spacing.xs).drawWithContent {
-                                    drawContent()
-                                    if (selected) {
-                                        val width = 3.dp.toPx()
-                                        val height = 18.dp.toPx()
-                                        val x = if (layoutDirection == LayoutDirection.Ltr) 0f else size.width - width
-                                        drawRoundRect(accent, Offset(x, (size.height - height) / 2),
-                                            Size(width, height), CornerRadius(width / 2))
-                                    }
+                                label = {
+                                    Text(stringResource(destination.labelRes))
                                 },
                             )
                         }
                     }
                 }
-                host(drawerContentLayout, Modifier.weight(1f).fillMaxHeight().padding(horizontal = Spacing.sm))
+                val margin = when {
+                    compact -> 0.dp
+                    drawer -> Spacing.sm
+                    else -> Spacing.xs
+                }
+                WorkspaceContent(Modifier.weight(1f).fillMaxHeight().padding(horizontal = margin), host)
             }
         }
     }
+    }
+}
+
+// The rail width depends on its labels. Classify the space left after navigation and insets.
+@Composable
+private fun WorkspaceContent(modifier: Modifier, host: @Composable (LayoutState, Modifier) -> Unit) {
+    BoxWithConstraints(modifier) {
+        host(layoutStateFor(maxWidth), Modifier.fillMaxSize())
     }
 }
 

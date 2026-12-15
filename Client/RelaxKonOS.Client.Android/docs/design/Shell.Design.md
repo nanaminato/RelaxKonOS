@@ -518,7 +518,7 @@ connect/login（最近服务器摘要与按需展开表单；密码框 value 仅
 
 ## 公共视觉与自适应导航
 
-顶级目的地仍遵守 Compact `<600dp`、Medium `600–839dp`、Expanded `≥840dp` 的内容规则。Compact 使用底部栏；其余宽度使用导航轨，窗口达到 `1200dp × max(1, fontScale)` 时改用 200dp 带文字侧栏。侧栏可滚动以支持短窗口与大字体。宽侧栏模式按减去 200dp 后的内容宽度决定页面形态，避免为侧栏挤压双栏内容。
+外壳按窗口宽度选择导航。小于 600dp 使用底部栏，其余宽度使用导航轨，达到 `1200dp × max(1, fontScale)` 时改用 200dp 带文字侧栏。侧栏可滚动以支持短窗口与大字体。三种导航共享同一内容容器，切换时保留页面状态与正在运行的任务。页面按扣除系统边距、导航和内边距后的实际宽度选择 Compact（小于 600dp）、Medium（600–839dp）或 Expanded（至少 840dp）。例如窗口宽度为 840dp 时，扣除导航轨后文件页仍用单栏。
 
 公共页面标题采用 headlineMedium，分组使用 titleMedium；卡片使用 surfaceContainerLowest 与完整 outlineVariant 边界，在明暗和高对比主题保持分组清晰。现有固定蓝色品牌色、三语、危险操作确认和编辑离页规则继续由各自规范维护。管理目录与应用内分类的行为见 [应用内功能导航](../features/ApplicationNavigation.md)。
 
