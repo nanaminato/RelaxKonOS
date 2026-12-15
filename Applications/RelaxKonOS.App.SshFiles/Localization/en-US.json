@@ -63,6 +63,7 @@
     "ssh_files.download_failed": "Download failed",
     "ssh_files.downloaded": "Downloaded: {0}",
     "ssh_files.downloading": "Downloading {0}",
+    "ssh_files.result_hidden": "Hidden by current view: {0}",
     "ssh_files.exists": "Destination already exists",
     "ssh_files.file": "File",
     "ssh_files.file_open_failed": "Unable to open this file with an associated application",

@@ -32,7 +32,11 @@ internal static class SshFileBrowserLayoutChecks
         CheckAddressHistory();
         foreach (var picker in new[] { false, true })
             for (var mode = 0; mode < 4; mode++) CheckParentReturn(mode, picker);
-        for (var mode = 0; mode < 4; mode++) CheckRenameFocus(mode);
+        for (var mode = 0; mode < 4; mode++)
+        {
+            CheckRenameFocus(mode);
+            CheckRenameResult(mode);
+        }
         var original = settings.ToPreferences();
         var labels = RelaxKonOS.Client.App.Services.GetRequiredService<LocalizationService>();
         // Disconnected session and local fixtures keep layout checks independent of an SSH host.
@@ -461,6 +465,54 @@ internal static class SshFileBrowserLayoutChecks
             "RenamePathAsync" => RejectRename(),
             _ => throw new NotSupportedException(method?.Name)
         };
+    }
+
+    private static void CheckRenameResult(int mode)
+    {
+        var session = DispatchProxy.Create<ISshFileSession, DeferredSession>();
+        var stub = (DeferredSession)session;
+        SshDirectoryItem File(string name) => new(name, "/demo/" + name, false, false, 12, DateTime.Now);
+        var others = Enumerable.Range(0, 120).Select(i => File($"file{i}.txt")).ToArray();
+        stub.Read.SetResult(("/demo", [File("alpha.txt"), .. others]));
+        var view = CreateView(session);
+        var host = new Window { Content = view, Width = 720, Height = 460 };
+        host.Show();
+        try
+        {
+            Pump();
+            view.FindControl<ComboBox>("ViewModeBox")!.SelectedIndex = mode;
+            Pump(); host.UpdateLayout();
+            var grid = view.FindControl<DataGrid>("EntriesGrid")!;
+            void Rename(string name)
+            {
+                view.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.F2 });
+                Pump();
+                var editor = view.GetVisualDescendants().OfType<TextBox>()
+                    .Single(box => box.Classes.Contains("inline-rename") && box.IsEffectivelyVisible);
+                stub.Read = new();
+                stub.Read.SetResult(("/demo", [File(name), .. others]));
+                stub.RenameReply = new();
+                stub.RenameReply.SetResult(true);
+                editor.Text = name;
+                editor.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter });
+                Pump(); host.UpdateLayout();
+            }
+            grid.SelectedItem = grid.ItemsSource.Cast<SshFileEntry>().Single(f => f.Name == "alpha.txt");
+            Rename("zulu.txt");
+            Control list = grid.IsVisible ? grid : view.GetVisualDescendants().OfType<ListBox>()
+                .Single(item => ReferenceEquals(item.ItemsSource, grid.ItemsSource));
+            Check(grid.SelectedItem is SshFileEntry { Name: "zulu.txt" } && list.GetVisualDescendants().OfType<Control>()
+                .Any(row => row is DataGridRow or ListBoxItem && ReferenceEquals(row.DataContext, grid.SelectedItem) &&
+                    row.TranslatePoint(new Point(row.Bounds.Width / 2, row.Bounds.Height / 2), list) is { } center &&
+                    new Rect(list.Bounds.Size).Contains(center)), $"Rename lost its sorted result in mode {mode}.");
+            view.SearchText = "zulu";
+            Pump();
+            Rename("final.txt");
+            Check(view.SearchText == "zulu" && grid.SelectedItems.Count == 0 &&
+                view.FindControl<TextBlock>("StatusText")!.Text?.Contains("final.txt") == true,
+                $"A filtered rename must preserve the filter and identify the hidden result in mode {mode}.");
+        }
+        finally { host.Close(); }
     }
 
     private static void CheckRenameFocus(int mode)

@@ -54,8 +54,20 @@ internal partial class SshFileBrowserView
         var createdName = await dialog.ShowDialog<string?>(owner);
         if (createdName is null || !Current()) return;
         await RefreshAsync();
-        if (Current() && _entries.FirstOrDefault(item => item.Path == Child(directory, createdName)) is { } createdEntry)
-            EntriesGrid.SelectedItem = createdEntry;
+        if (Current()) RevealChangedEntry(Child(directory, createdName), directory: true, link: false);
+    }
+
+    private void RevealChangedEntry(string path, bool directory, bool link)
+    {
+        if (_showingCachedFiles || _entries.FirstOrDefault(item => item.Path == path &&
+            item.IsDirectory == directory && item.IsLink == link) is not { } result) return;
+        if (!EntriesGrid.ItemsSource.Cast<SshFileEntry>().Contains(result))
+        {
+            StatusMessage = SshStatus.Key("ssh_files.result_hidden", "Hidden by current view: {0}", result.Name);
+            return;
+        }
+        EntriesGrid.SelectedItem = result;
+        _presentation.RevealViewportAnchor(result);
     }
 
     private ISshFileConnection? _renameConnection;
@@ -202,7 +214,7 @@ internal partial class SshFileBrowserView
             var restoreFocus = HasBrowserFocus();
             await RefreshAsync();
             if (!ReferenceEquals(endpoint, _session.Connection)) return;
-            if (_entries.FirstOrDefault(file => file.Path == target) is { } renamed) EntriesGrid.SelectedItem = renamed;
+            RevealChangedEntry(target, entry.IsDirectory, entry.IsLink);
             if (restoreFocus && HasBrowserFocus()) _presentation.Focus();
         }
         else RestoreRenameFocus(entry);

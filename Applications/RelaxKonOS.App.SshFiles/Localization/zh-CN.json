@@ -63,6 +63,7 @@
     "ssh_files.download_failed": "下载失败",
     "ssh_files.downloaded": "已下载 {0} 项",
     "ssh_files.downloading": "正在下载 {0}",
+    "ssh_files.result_hidden": "当前视图已隐藏 {0}",
     "ssh_files.exists": "目标已存在",
     "ssh_files.file": "文件",
     "ssh_files.file_open_failed": "无法使用关联的应用打开此文件",

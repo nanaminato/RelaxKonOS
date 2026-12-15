@@ -37,6 +37,7 @@
     "ssh_files.open_failed": "フォルダーを開けません",
     "ssh_files.file_open_failed": "関連付けられたアプリでこのファイルを開けません",
     "ssh_files.tree_load_failed": "フォルダー ツリーを読み込めません",
+    "ssh_files.result_hidden": "現在の表示条件では非表示です：{0}",
     "ssh_files.exists": "保存先は既に存在します",
     "ssh_files.confirm_delete": "削除の確認",
     "ssh_files.cancel": "キャンセル",

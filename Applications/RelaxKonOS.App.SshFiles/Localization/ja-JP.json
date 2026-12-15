@@ -63,6 +63,7 @@
     "ssh_files.download_failed": "ダウンロードに失敗しました",
     "ssh_files.downloaded": "{0} 項目をダウンロードしました",
     "ssh_files.downloading": "{0} をダウンロード中",
+    "ssh_files.result_hidden": "現在の表示条件では非表示です：{0}",
     "ssh_files.exists": "保存先は既に存在します",
     "ssh_files.file": "ファイル",
     "ssh_files.file_open_failed": "関連付けられたアプリでこのファイルを開けません",
