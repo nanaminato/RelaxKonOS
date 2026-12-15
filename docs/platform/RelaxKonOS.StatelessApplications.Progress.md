@@ -1,5 +1,9 @@
 # 内置应用无状态化实施记录
 
+## P2-03a · Samba 静态来源图
+
+Windows AMD64 Debug，Server.Tests 构建和 --smb-samples-only、--file-services-only、--managed-component-cleanup-only 通过。内存授权样本验证 UTF-8 字节范围、BOM、混合换行、续行、重复键、重复引用上下文、不可达专属文件、动态来源、循环、缺失、超限、读取中变化。仅解析静态来源，不能证明服务生效或共享完整覆盖。真实服务入口、逐跳文件身份与路径授权待接入。
+
 ## P2-03a · 卸载引用与所有权分离
 
 Windows AMD64 Debug，Server.Tests 构建以及 --smb-samples-only、--file-services-only、--managed-component-cleanup-only 通过。维护入口不再调用业务列表或按 Managed 删除。模拟完整与不完整覆盖、目录及物理路径交叉、孤立或失效收据、重验时覆盖变化和个人模式。真实平台物理解析、来源覆盖和收据查询未接入，系统模式选择 SMB 清理或完整删除数据会阻断。仅验证模拟候选，未执行卸载，脚本和真实清理交 P5。

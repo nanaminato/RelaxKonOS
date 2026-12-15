@@ -2,6 +2,7 @@ using System.Runtime.Versioning;
 using System.Security.AccessControl;
 using System.Security.Principal;
 using RelaxKonOS.PrivilegedHelper;
+using RelaxKonOS.Server.FileServices;
 
 /// <summary>Isolated P2-03 inputs. No service calls, principal lookup or host ACL mutation.</summary>
 internal static class SmbNativeSamples
@@ -44,6 +45,49 @@ internal static class SmbNativeSamples
         return new(main, external, managed, Encoding.UTF8.GetByteCount(before), Encoding.UTF8.GetByteCount(before + comment));
     }
 
+    private sealed class MemorySource(Dictionary<string, byte[]> files) : ISambaSource
+    {
+        public bool Stable = true;
+        public SambaInput? Read(SambaInput? parent, string location, int remainingBytes, CancellationToken ct)
+            => files.TryGetValue(location, out var bytes) ? new(location, "fixture", bytes) : null;
+        public bool Unchanged(SambaInput file, CancellationToken ct) => Stable;
+    }
+
+    private static void CheckGraph(SambaInputs inputs)
+    {
+        var files = Directory.GetFiles(Path.GetDirectoryName(inputs.Main)!)
+            .ToDictionary(x => Path.GetFileName(x), File.ReadAllBytes);
+        var source = new MemorySource(files);
+        SambaSourceGraph Read(string name) => SambaSourceGraph.Read(source, name, default);
+        var graph = Read("smb.conf");
+        TestAssert.Assert(graph.Gaps.Count == 0 && graph.Files.Count == 2 &&
+            graph.Sections.SequenceEqual(["External", "Sibling"]) && graph.Files[1].Parent == 0 &&
+            graph.Files[1].Include?.Value == "external.conf", "Unreachable private include entered the source graph.");
+        var comment = graph.Assignments.Single(x => x.Section == "External" && x.Line.Parameter == "comment");
+        TestAssert.Assert(comment.Expansion == 1 && comment.Line.ValueStart == inputs.Start &&
+            comment.Line.ValueEnd == inputs.End && comment.Line.Value == "唯一备注", "Incorrect UTF-8 comment span.");
+        TestAssert.Assert(Read("ambiguous.conf").Assignments.Count(x => x.Section == "External" &&
+            x.Line.Parameter == "comment") == 2, "Duplicate assignments collapsed.");
+        TestAssert.Assert(Read("cycle.conf").Gaps.Contains("cycle") && Read("missing.conf").Gaps.Contains("unresolved") &&
+            Read("dynamic.conf").Gaps.Contains("dynamic") && Read("overlap.conf").Sections.Contains("Hidden$"),
+            "Missing, dynamic, recursive or hidden sources misclassified.");
+        files["repeat"] = "[a]\ninclude = attrs\n[b]\ninclude = attrs\n"u8.ToArray();
+        files["attrs"] = "\uFEFF  Write List = one \\\r\n two \t\r\n"u8.ToArray();
+        var repeated = Read("repeat");
+        TestAssert.Assert(repeated.Gaps.Count == 0 && repeated.Files.Select(x => x.InitialSection)
+            .SequenceEqual(["global", "a", "b"]) && repeated.Assignments.Last().Line is
+            { Key: "Write List", Continued: true, Value: "one  two" }, "Repeated include lost context or continuation.");
+        files["bad"] = [0xff];
+        files["special"] = "[A]\ncopy = b\n[a]\ninclude = registry\n"u8.ToArray();
+        files["limit"] = Encoding.UTF8.GetBytes(string.Concat(Enumerable.Repeat("include = attrs\n", 520)));
+        TestAssert.Assert(Read("bad").Gaps.Contains("unreadable") && Read("limit").Gaps.Contains("limit") &&
+            Read("special").Gaps.IsSupersetOf(["duplicate", "special_source", "nonstatic_include"]),
+            "Malformed, excessive or indirect sources claimed complete static coverage.");
+        source.Stable = false;
+        TestAssert.Assert(Read("smb.conf").Gaps.Contains("changed"), "Source changed during read.");
+        Console.WriteLine("PASS Samba source expansion, byte spans, limits and incomplete coverage.");
+    }
+
     internal static void Check()
     {
         var root = Directory.CreateTempSubdirectory("rk-smb-");
@@ -53,6 +97,7 @@ internal static class SmbNativeSamples
             Dictionary<string, (long, string)> Snapshot() => root.EnumerateFiles().ToDictionary(f => f.Name,
                 f => (f.LastWriteTimeUtc.Ticks, Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(f.FullName)))));
             var before = Snapshot();
+            CheckGraph(inputs);
             var raw = File.ReadAllBytes(inputs.External);
             TestAssert.Assert(!File.ReadAllText(inputs.Main).Contains("relaxkonos.conf")
                 && !Encoding.UTF8.GetString(raw).Contains("relaxkonos-share:"),

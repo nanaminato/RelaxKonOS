@@ -1,0 +1,128 @@
+namespace RelaxKonOS.Server.FileServices;
+
+// The platform reader owns path resolution, grants, physical identity, bounded IO and revision checks.
+// Never resolve a relative include against the Server working directory.
+internal sealed record SambaInput(string Identity, string Revision, ReadOnlyMemory<byte> Bytes);
+internal interface ISambaSource
+{
+    SambaInput? Read(SambaInput? parent, string location, int remainingBytes, CancellationToken ct);
+    bool Unchanged(SambaInput file, CancellationToken ct);
+}
+
+internal sealed record SambaExpansion(SambaInput Input, SambaDocument Document, int? Parent,
+    SambaLine? Include, string InitialSection);
+internal sealed record SambaAssignment(int Expansion, string Section, SambaLine Line);
+
+internal sealed record SambaSourceGraph(IReadOnlyList<SambaExpansion> Files,
+    IReadOnlyList<string> Sections, IReadOnlyList<SambaAssignment> Assignments, IReadOnlySet<string> Gaps)
+{
+    internal static SambaSourceGraph Read(ISambaSource source, string entry, CancellationToken ct)
+    {
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        timeout.CancelAfter(TimeSpan.FromSeconds(5));
+        var token = timeout.Token;
+        var files = new List<SambaExpansion>();
+        var sections = new List<string>();
+        var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var assignments = new List<SambaAssignment>();
+        var gaps = new HashSet<string>();
+        var stack = new HashSet<string>(StringComparer.Ordinal);
+        var section = "global";
+        var remaining = 16 * 1024 * 1024;
+        var attempts = 0;
+        var lines = 0;
+
+        try
+        {
+            Expand(null, null, entry);
+            foreach (var file in files)
+            {
+                token.ThrowIfCancellationRequested();
+                if (!source.Unchanged(file.Input, token)) gaps.Add("changed");
+            }
+            token.ThrowIfCancellationRequested();
+        }
+        catch (OperationCanceledException) when (timeout.IsCancellationRequested && !ct.IsCancellationRequested)
+        {
+            gaps.Add("timeout");
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException
+            or System.Text.DecoderFallbackException)
+        {
+            gaps.Add("unreadable");
+        }
+        ct.ThrowIfCancellationRequested();
+        return new(files, sections, assignments, gaps);
+
+        void Expand(int? parent, SambaLine? include, string location)
+        {
+            token.ThrowIfCancellationRequested();
+            if (stack.Count >= 32 || ++attempts > 512)
+            {
+                gaps.Add("limit");
+                return;
+            }
+            var input = source.Read(parent.HasValue ? files[parent.Value].Input : null, location, remaining, token);
+            if (input is null || string.IsNullOrWhiteSpace(input.Identity) || string.IsNullOrWhiteSpace(input.Revision))
+            {
+                gaps.Add("unresolved");
+                return;
+            }
+            if (input.Bytes.Length > remaining)
+            {
+                gaps.Add("limit");
+                return;
+            }
+            remaining -= input.Bytes.Length;
+            if (!stack.Add(input.Identity))
+            {
+                gaps.Add("cycle");
+                return;
+            }
+            var document = SambaDocument.Parse(input.Bytes.Span, token);
+            var index = files.Count;
+            files.Add(new(input, document, parent, include, section));
+            foreach (var line in document.Lines)
+            {
+                token.ThrowIfCancellationRequested();
+                if (++lines > 100_000)
+                {
+                    gaps.Add("limit");
+                    break;
+                }
+                if (line.Kind == SambaLineKind.Trivia) continue;
+                if (line.Kind == SambaLineKind.Unknown)
+                {
+                    gaps.Add("syntax");
+                    continue;
+                }
+                if (line.Kind == SambaLineKind.Section)
+                {
+                    section = line.Value;
+                    if (section.Equals("global", StringComparison.OrdinalIgnoreCase)) continue;
+                    sections.Add(section);
+                    if (!names.Add(section)) gaps.Add("duplicate");
+                    if (section.Contains('%') || section.Equals("homes", StringComparison.OrdinalIgnoreCase)
+                        || section.Equals("printers", StringComparison.OrdinalIgnoreCase)) gaps.Add("dynamic");
+                    continue;
+                }
+                assignments.Add(new(index, section, line));
+                if (line.Value.Contains('%')) gaps.Add("dynamic");
+                switch (line.Parameter)
+                {
+                    case "include":
+                        if (line.Value.Length == 0 || line.Continued || line.Value.IndexOfAny(['%', '*', '?', '"', '\'']) >= 0 ||
+                            line.Value.Equals("registry", StringComparison.OrdinalIgnoreCase))
+                            gaps.Add("nonstatic_include");
+                        else Expand(index, line, line.Value);
+                        break;
+                    case "copy" or "configfile" or "configbackend" or "registryshares" or "usersharepath"
+                        or "usersharemaxshares" or "loadprinters" or "preload" or "autoservices":
+                        gaps.Add("special_source");
+                        break;
+                }
+            }
+            stack.Remove(input.Identity);
+        }
+    }
+}
