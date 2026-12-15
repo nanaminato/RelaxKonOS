@@ -1,4 +1,5 @@
 using RelaxKonOS.Protocol.FileServices;
+using RelaxKonOS.PrivilegedHelper;
 using RelaxKonOS.Server.FileServices;
 
 internal static class SmbReadChecks
@@ -34,8 +35,67 @@ internal static class SmbReadChecks
                 "A failed shared configuration read must not send a replacement configuration to the Helper.");
         }
         finally { directory.Delete(); }
+        await ManagedBoundaryAsync(linux, transport);
         Console.WriteLine("SMB exact wire and failed-read protection checks passed.");
     }
+    private static async Task ManagedBoundaryAsync(LinuxSambaPlatformAdapter adapter, Transport transport)
+    {
+        var first = new FileShareDto("one", "Team", "/srv/team", null, false, true, false, [], true);
+        var other = first with { Id = "two", Name = "Unrelated", Path = "/srv/unrelated" };
+        var provider = new LinuxSambaFileServiceProvider(adapter);
+        void Respond(params FileShareDto[] items)
+        {
+            transport.Requests.Clear();
+            transport.Result = new(true, OutputBase64: Convert.ToBase64String(JsonSerializer.SerializeToUtf8Bytes(items)));
+        }
+
+        foreach (var foreign in new[] { other with { Managed = false }, other with { Drifted = true },
+            other with { Id = first.Id }, other with { Name = "team" } })
+        {
+            Respond(first, foreign);
+            var rejected = await provider.DeleteShareAsync(first.Id, Guid.NewGuid(), default);
+            TestAssert.Assert(!rejected.Succeeded && transport.Requests is [{ Operation: PrivilegedOperationKind.SmbReadManagedConfiguration }],
+                "An ambiguous or mixed baseline must not reach a privileged share mutation.");
+        }
+
+        Respond(first, other);
+        var id = Guid.NewGuid();
+        var result = await provider.DeleteShareAsync(first.Id, id, default);
+        var sent = transport.Requests.Last();
+        var wire = JsonSerializer.Serialize(sent);
+        TestAssert.Assert(result.Succeeded && sent.Operation == PrivilegedOperationKind.SmbChangeLinuxShare
+            && sent.OperationId == id && sent.SmbLinuxChange is { Kind: SmbLinuxChangeKind.Delete, Id: "one", Replacement: null }
+            && !wire.Contains("Unrelated") && !wire.Contains("/srv/"), "A single delete carries no unrelated share content.");
+        var baseline = SambaShareConfiguration.Serialize([SmbLinuxShareChange.ToRequest(first), SmbLinuxShareChange.ToRequest(other)]);
+        var change = JsonSerializer.Deserialize<PrivilegedOperationRequest>(wire)!.SmbLinuxChange!;
+        string Apply(string text, SmbLinuxShareChange request) =>
+            SambaShareConfiguration.Change(Encoding.UTF8.GetBytes(text), request, _ => true);
+        TestAssert.Assert(Apply(baseline, change) == SambaShareConfiguration.Serialize([SmbLinuxShareChange.ToRequest(other)]),
+            "Deleting one section must preserve the unrelated definition.");
+        void Reject(string text, SmbLinuxShareChange request)
+        {
+            try { Apply(text, request); }
+            catch (InvalidDataException) { return; }
+            throw new InvalidOperationException("Unsafe Samba replacement accepted.");
+        }
+        Reject("[External]\npath = /external\n" + baseline, change);
+        Reject(baseline.Replace("SMB2", "SMB3"), change);
+        Reject(baseline.Replace("/srv/unrelated", "/changed"), change);
+        Reject(baseline, change with { Replacement = SmbLinuxShareChange.ToRequest(first) });
+        var update = change with { Kind = SmbLinuxChangeKind.Update,
+            Replacement = SmbLinuxShareChange.ToRequest(first with { Description = "new" }) };
+        TestAssert.Assert(Apply(baseline, update) == baseline.Replace("[Team]\npath = /srv/team\n# relaxkonos-read-only:no\nread only = no\navailable = yes\nguest ok = no\n",
+            "[Team]\npath = /srv/team\n# relaxkonos-read-only:no\nread only = no\navailable = yes\nguest ok = no\ncomment = new\n"),
+            "An update may only affect the requested section.");
+        Reject(baseline, update with { Replacement = update.Replacement! with { GuestAllowed = true } });
+        Reject(baseline, update with { Replacement = update.Replacement! with { Name = "unrelated" } });
+        Reject(baseline, update with { Id = "two" });
+        var create = new SmbLinuxShareChange(SmbLinuxChangeKind.Create, "three", change.ExpectedRevision,
+            SmbLinuxShareChange.ToRequest(first with { Id = "three", Name = "New" }));
+        TestAssert.Assert(Apply(baseline, create).Contains("[New]"), "Create must add a single reviewed definition.");
+        Console.WriteLine("PASS Samba single-target mutation, drift, foreign rows and global policy isolation.");
+    }
+
     private static async Task Refuses<T>(Func<Task<T>> read)
     {
         var refused = false;

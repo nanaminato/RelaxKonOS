@@ -1,4 +1,5 @@
 using RelaxKonOS.Protocol.FileServices;
+using RelaxKonOS.Protocol.Privileged;
 
 namespace RelaxKonOS.Server.FileServices;
 
@@ -23,26 +24,16 @@ public sealed class LinuxSambaFileServiceProvider(ISambaPlatformAdapter platform
     public async Task<FileServiceOperationResultDto> CreateShareAsync(UpsertFileShareRequest request, Guid id, CancellationToken ct)
     {
         if (SmbValidators.ValidateShare(request, windows: false) is { } invalid) return new FileServiceOperationResultDto(id, false, invalid);
-        var shares = (await ListSharesAsync(ct)).ToList();
-        if (shares.Any(s => string.Equals(s.Name, request.Name, StringComparison.OrdinalIgnoreCase))) return new FileServiceOperationResultDto(id, false, FileServiceProblemCodes.ShareConflict);
-        shares.Add(ToDto(id.ToString("N"), request));
-        return await platform.ApplySharesAsync(shares, id, ct);
+        var target = id.ToString("N");
+        return await platform.ChangeManagedShareAsync(SmbLinuxChangeKind.Create, target, ToDto(target, request), id, ct);
     }
     public async Task<FileServiceOperationResultDto> UpdateShareAsync(string id, UpsertFileShareRequest request, Guid operationId, CancellationToken ct)
     {
         if (SmbValidators.ValidateShare(request, windows: false) is { } invalid) return new FileServiceOperationResultDto(operationId, false, invalid);
-        var shares = (await ListSharesAsync(ct)).ToList();
-        var index = shares.FindIndex(s => s.Id == id && s.Managed);
-        if (index < 0) return new FileServiceOperationResultDto(operationId, false, FileServiceProblemCodes.ConfigurationUnmanaged);
-        shares[index] = ToDto(id, request);
-        return await platform.ApplySharesAsync(shares, operationId, ct);
+        return await platform.ChangeManagedShareAsync(SmbLinuxChangeKind.Update, id, ToDto(id, request), operationId, ct);
     }
-    public async Task<FileServiceOperationResultDto> DeleteShareAsync(string id, Guid operationId, CancellationToken ct)
-    {
-        var shares = (await ListSharesAsync(ct)).ToList();
-        var removed = shares.RemoveAll(s => s.Id == id && s.Managed);
-        return removed == 0 ? new FileServiceOperationResultDto(operationId, false, FileServiceProblemCodes.ConfigurationUnmanaged) : await platform.ApplySharesAsync(shares, operationId, ct);
-    }
+    public Task<FileServiceOperationResultDto> DeleteShareAsync(string id, Guid operationId, CancellationToken ct) =>
+        platform.ChangeManagedShareAsync(SmbLinuxChangeKind.Delete, id, null, operationId, ct);
     public Task<IReadOnlyList<FileServiceUserDto>> ListUsersAsync(CancellationToken ct) => platform.ReadUsersAsync(ct);
     public Task<FileServiceOperationResultDto> SetUserEnabledAsync(string username, bool enabled, Guid id, CancellationToken ct) => !SmbValidators.IsValidUsername(username)
         ? Task.FromResult(new FileServiceOperationResultDto(id, false, FileServiceProblemCodes.SystemAccountNotFound)) : platform.SetUserAsync(username, enabled, null, id, ct);

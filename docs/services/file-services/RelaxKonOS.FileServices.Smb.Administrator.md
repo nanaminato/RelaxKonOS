@@ -21,7 +21,7 @@ Linux 可共享任意现有的真实目录；共享根目录或系统目录可�
 - `/etc/samba/relaxkonos.conf` 及其原子暂存/备份文件；
 - 带稳定 ID 的 share sections。
 
-若 marker 重复、目标 include 被改写、`[global]` 无法安全定位或 `testparm` 失败，操作返回 `file-services.smb.configuration_unmanaged` 或 `file-services.smb.configuration_invalid`；绝不接管、重写或删除管理员的 share/configuration。
+普通变更仅支持已经集成且内容可完整核对的受管文件。缺失或错位的 marker、手工改动、额外 include、链接、非 root 所有、无法保留的扩展属性，或需要改变全局访客策略的请求均会阻断。请单独核对主配置，勿为了通过检查覆盖现有文件。Server 与 Helper 需要一起更新。
 
 Windows 可共享任意已存在的本地目录，仍拒绝 reparse-point 路径。共享磁盘根目录或系统目录可能暴露敏感信息。HostGlobal ownership ledger 保存由 RelaxKonOS 创建的 **share name**、路径哈希和实际 API readback snapshot。`ADMIN$`、`C$`、`IPC$` 和任意 `$` share 永远不可管理。资源被重命名、删除、替换、路径或 ACL 改变时标记 drift，返回 `file-services.smb.reconciliation_required`，而不会覆盖外部改动。
 
@@ -29,7 +29,7 @@ Windows 可共享任意已存在的本地目录，仍拒绝 reparse-point 路径
 
 ## 事务与恢复
 
-Linux 每次写入：读取并验证 marker/include → 生成确定性配置 → 私有暂存 → `testparm` → 原子替换 → `smbd reload` → service/TCP 445/`testparm` 健康检查。失败时 Helper 原子恢复旧 include/marker、重新验证并 reload；若恢复失败，停止继续配置并保留不含秘密的 problem code。
+Linux 每次变更先验证单项意图与受管列表修订，再用临时主配置和私有候选执行 testparm。只有复核成功才替换专属文件，随后检查服务和 TCP 445。失败时先核对本次写后状态，再尝试恢复专属文件。主配置不随共享变更写入。
 
 Windows 每次写入：读取 NetShare 实际对象/security descriptor → 验证 ledger/snapshot 与 SID → 通过受限 `NetShare*` API apply → readback/LanmanServer/TCP 445 health check。失败时恢复 API snapshot；若无法恢复，标记 reconciliation-required。不要手工编辑 ledger 来“接管”外部 share。
 

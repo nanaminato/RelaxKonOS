@@ -46,7 +46,7 @@ Samba 用户列表、启用/禁用和密码更新路由只在 Linux 进程映射
 
 输入校验拒绝控制字符、换行、`[global]`、`include`、`=`、路径分隔符、option 前缀和默认 Windows share。Helper 再次校验所有固定枚举、用户名、share、路径和 SID，且没有 command、shell、PowerShell、任意服务/包/路径/SID 或通用配置写入字段。
 
-Linux 只在唯一 marker 和受管 include 都可验证时写入；候选配置先经 `testparm`，再原子替换、reload、健康检查，失败则原子还原。Windows 每次写前读取实际对象与 ACL snapshot；ledger 只表示所有权，绝不作为 desired state；检测到外部 drift 时拒绝覆盖。两者均将端口冲突、TOCTOU、Helper/pipe 认证失败、JWT jti/target/capability/TTL 不匹配和回滚失败映射为稳定 problem code。
+Linux 的 SmbChangeLinuxShare 只接收单项变更和当前私有列表修订。不会插入 marker、修复主配置或改变全局访客策略。仅在唯一 marker 和受管 include 都可验证时写入。候选配置先经 `testparm`，再原子替换、reload、健康检查，切换后发生失败时，只有现场仍匹配本次写后状态才尝试还原。Windows 每次写前读取实际对象与 ACL snapshot；ledger 只表示所有权，绝不作为 desired state；检测到外部 drift 时拒绝覆盖。两者均将端口冲突、TOCTOU、Helper/pipe 认证失败、JWT jti/target/capability/TTL 不匹配和回滚失败映射为稳定 problem code。
 
 ## 暂缓的受控集成测试
 

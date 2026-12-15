@@ -52,7 +52,7 @@ V1 不包括：
 | 平台 | Linux：Debian/Ubuntu 系 + systemd + Samba 4。Windows：Windows Server 2019+、`LanmanServer` 与 Windows `SmbShare` 管理能力。其他平台/发行版返回明确“不受支持”，不猜测其 service/package 命令。 |
 | 服务后端 | Linux 为 `smbd`；Windows 为 `LanmanServer`。`nmbd`/WS-Discovery、域控制器/AD 管理、打印服务和 cluster/Scale-Out File Server 不在范围。 |
 | 安装 | Linux 仅由平台适配器选择固定受信任包与固定包管理器，Helper 接受 `SmbPackageInstall`，不接受包名、版本、仓库、参数或 shell 文本。Windows Server 的同一封闭操作仅安装固定 `FS-FileServer` role；不支持客户端 Windows，也不接受 role/feature 名、源、参数或 shell 文本。 |
-| 管理模式 | 仅 `RelaxKonOS managed`。Linux 不编辑非托管 share，不能安全建立托管 include 时返回 `smb.configuration_unmanaged`。Windows 通过 HostGlobal ownership ledger 识别由 RelaxKonOS 创建的 share；实际 API 状态仍是数据来源，账本不重建、接管或覆盖外部 share。 |
+| 管理模式 | 仅 `RelaxKonOS managed`。Linux 不编辑非托管 share，缺少已核实的受管 include 时拒绝普通变更。Windows 通过 HostGlobal ownership ledger 识别由 RelaxKonOS 创建的 share；实际 API 状态仍是数据来源，账本不重建、接管或覆盖外部 share。 |
 | 配置数据来源 | Linux 为已解析、已验证的 Samba 实际配置；Windows 为 SMB 系统 API 返回的实际 service、share、share ACL 与 server configuration。数据库只保存 ownership、审计和操作记录，不能成为 shares 的第二个 Desired State。 |
 | 身份 | Linux 的 Samba user 关联现有本地系统账户；Windows share ACL 使用现有 local/domain account 或 group SID。它们都不是 RelaxKonOS 登录账户；本轮不管理任何宿主账户或密码，Linux 的 Samba password backend 设置是唯一例外。 |
 | 默认安全策略 | SMB1 禁用，最低协议 SMB2，guest 默认关闭，匿名写入禁止；SMB3 encryption 只在后端与 Windows Server 版本明确支持时声明/配置，不能伪造“已加密”。 |
@@ -159,7 +159,7 @@ SmbDetect
 SmbPackageInstall                           # Linux Samba or the fixed Windows Server FS-FileServer role
 SmbServiceAction(action = Start | Stop | Restart | Reload)
 SmbReadManagedConfiguration                 # Linux only
-SmbApplyManagedConfiguration(managedShares, globalSecurityPolicy, operationId) # Linux only
+SmbChangeLinuxShare(kind, id, expectedRevision, replacement, operationId) # Linux only, delete omits replacement
 SmbApplyWindowsShare(managedShare, expectedSnapshot, operationId)              # Windows only
 SmbRemoveWindowsShare(shareId, expectedSnapshot, operationId)                   # Windows only
 SmbSetWindowsServerSecurity(policy, expectedSnapshot, operationId)              # Windows only
@@ -179,7 +179,7 @@ Server 服务账户、Client、普通文件 Explorer 与任何用户输入都不
 
 ### 3.4 配置所有权、验证与恢复
 
-Linux 只管理一个 root-owned include 文件和其中带稳定 ID 的 share section。首轮允许在主 `smb.conf` 的 `[global]` 中维护一个唯一、精确、可识别的 RelaxKonOS include marker；首次接管前必须解析并确认该 marker 可安全插入。若主配置存在冲突、重复 marker、无法确定 `[global]`、include 被管理员改成其他目标或 `testparm` 不能验证，则停止并返回 `file-services.smb.configuration_unmanaged`，绝不猜测或覆盖管理员配置。
+Linux 的普通共享请求只携带单个目标和私有列表修订。Helper 在执行端重读固定 include 并逐字节验证可无损还原，拒绝混合外部段、重复标识、未知配置和全局 guest 策略变化。缺少已集成的 include 时拒绝变更，普通请求不创建或移动全局锚点。当前仍限已有专属文件，不能据此认领外部共享。Server 与 Helper 须同步更新。
 
 Windows 不写 `smb.conf` 或 PowerShell 脚本。它通过系统 SMB API 创建/更新 share 和 share ACL，并把由 RelaxKonOS 创建的 share ID、名称、路径哈希、首次观察到的 security descriptor/hash 与 revision 写入 HostGlobal ownership ledger。
 
@@ -192,13 +192,13 @@ Linux 配置事务在持有 SMB protocol lock 时严格执行：
 → 生成候选托管 include（固定序列化，不接受原始 Samba 指令）
 → 写私有临时文件（root-only）
 → testparm 验证完整候选配置
-→ 保存受限备份并原子替换
-→ smbd reload；必要时受控 restart
+→ 保留原字节，复核主配置及 include 后替换专属文件
+→ smbd reload
 → 检查 service active、TCP 445 listening、testparm
 → 成功并审计
 ```
 
-替换、reload、restart 或健康检查失败时，Linux Helper 必须原子还原旧 include/marker，并重新验证、重载旧配置；若旧配置也无法恢复，返回不可恢复的稳定 problem code 并留下不含秘密的管理员诊断。不能把 `systemctl` 返回 0 当作健康，也不能在坏配置上继续显示运行中。
+切换前失败不改原文件。切换后校验、重载或健康检查失败时，Helper 只在确认主配置与本次写入的 include 未发生漂移时尝试恢复，先验证再恢复并重新加载。未知结果要求人工核对。持久恢复与外部原生共享的局部发布仍待 P2-03b 验收。
 
 Windows 事务在同一 SMB lock 内执行：读取并验证实际 share/server security snapshot → 验证目标目录、SID 和 share ACL → 通过固定 Windows API apply → 重新读取实际对象/ACL、检查 `LanmanServer` 和 TCP 445 → 写入 ownership ledger 与审计。
 

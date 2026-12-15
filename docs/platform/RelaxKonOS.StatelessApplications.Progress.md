@@ -1,5 +1,9 @@
 # 内置应用无状态化实施记录
 
+## P2-03a · Linux 单目标写入隔离
+
+Windows AMD64 Debug，Helper 和 Server.Tests 构建通过，--smb-samples-only、--file-services-only、--managed-component-cleanup-only 通过。删除 Linux 整表写入接口，变更仅携带单个目标与私有清单修订。Helper 复核原字节，普通操作禁止修改主配置、建立锚点、覆盖外部段或改变全局访客策略。只支持已集成的可核实专属文件，无锚点时普通创建将被拒绝。Server 和 Helper 契约同时变更，不可混合部署。Linux 实际文件权限、testparm、服务与并发故障待实机验证。未切换原生发现生产路径。
+
 ## P2-02b · 运行中 HTTPS 对照站点
 
 Windows AMD64 NTFS，Server.Tests --nginx-windows-reload-only（UseAppHost=false），固定 1.30.6、动态回环端口、独立 Job、临时自签证书和空操作库。错误叶证书指纹被拒绝，四次重载均检查 HTTP 和 HTTPS 对照站点。失败补偿 b56cf0f6ccbe46418340cce098512d66 恢复图 7424d72b34e9，修改 49e01c587fef4db78904d6902905dddb 得到图 1eb8ae8e876c，删除 c08ee0ecead74784a5fd56106f4d5a91 得到图 4e1af8031810，证书和内容文件保留，临时进程组退出。仅验证对照站连续性，证书续期与跨实例联动仍待补验。

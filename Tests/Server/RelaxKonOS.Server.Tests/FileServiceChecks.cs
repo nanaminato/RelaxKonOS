@@ -36,12 +36,15 @@ public static class FileServiceChecks
         const string marker = "# RelaxKonOS SMB managed include - do not edit";
         const string include = "include = /etc/samba/relaxkonos.conf";
         var legacyMain = "[global]\n" + marker + "\n" + include + "\nworkgroup = WORKGROUP\n\n[printers]\npath = /var/tmp\n";
-        Check(RelaxKonOS.PrivilegedHelper.SambaMainConfiguration.TryEnsureManagedInclude(legacyMain, marker, include, out var repairedMain)
-            && repairedMain.IndexOf("workgroup = WORKGROUP", StringComparison.Ordinal) < repairedMain.IndexOf(marker, StringComparison.Ordinal)
-            && repairedMain.IndexOf(marker, StringComparison.Ordinal) < repairedMain.IndexOf("[printers]", StringComparison.Ordinal),
-            "The managed include follows all global options and repairs the legacy placement");
-        Check(!RelaxKonOS.PrivilegedHelper.SambaMainConfiguration.TryEnsureManagedInclude("[global]\n" + marker + "\n" + marker, marker, include, out _),
-            "Duplicate managed include markers remain unsafe to rewrite");
+        var integrated = "[global]\nworkgroup = WORKGROUP\n" + marker + "\n" + include + "\n[printers]\npath = /var/tmp\n";
+        Check(RelaxKonOS.PrivilegedHelper.SambaMainConfiguration.HasManagedInclude(integrated, marker, include)
+            && !RelaxKonOS.PrivilegedHelper.SambaMainConfiguration.HasManagedInclude(legacyMain, marker, include)
+            && !RelaxKonOS.PrivilegedHelper.SambaMainConfiguration.HasManagedInclude("[global]\n", marker, include)
+            && !RelaxKonOS.PrivilegedHelper.SambaMainConfiguration.HasManagedInclude(integrated + marker, marker, include),
+            "Ordinary share changes require an existing unambiguous include and never repair the main file.");
+        var view = RelaxKonOS.PrivilegedHelper.SambaMainConfiguration.ValidationView(integrated, "/etc/samba/relaxkonos.conf", "/etc/samba/staged");
+        Check(view == integrated.Replace("/etc/samba/relaxkonos.conf", "/etc/samba/staged"),
+            "The validation view changes only the private include target.");
         Check(RelaxKonOS.PrivilegedHelper.SambaCredentialCommand.SetPassword("nanami").SequenceEqual(["-a", "-s", "nanami"]),
             "Setting a Samba password creates and enables the missing Samba account");
         var enabledUsers = RelaxKonOS.PrivilegedHelper.SambaUserStatus.ParseEnabledUsers("""
@@ -200,7 +203,7 @@ public static class FileServiceChecks
         public Task<RelaxKonOS.Protocol.Privileged.PrivilegedOperationResult> ServiceAsync(RelaxKonOS.Protocol.Privileged.SmbServiceAction action, Guid operationId, CancellationToken ct) => TimedOut();
         public Task<RelaxKonOS.Protocol.Privileged.PrivilegedOperationResult> ReadManagedConfigurationAsync(Guid operationId, CancellationToken ct) => TimedOut();
         public Task<RelaxKonOS.Protocol.Privileged.PrivilegedOperationResult> ReadUsersAsync(Guid operationId, CancellationToken ct) => TimedOut();
-        public Task<RelaxKonOS.Protocol.Privileged.PrivilegedOperationResult> ApplyLinuxConfigurationAsync(IReadOnlyList<RelaxKonOS.Protocol.Privileged.SmbManagedShareRequest> shares, Guid operationId, CancellationToken ct) => TimedOut();
+        public Task<RelaxKonOS.Protocol.Privileged.PrivilegedOperationResult> ChangeLinuxShareAsync(RelaxKonOS.Protocol.Privileged.SmbLinuxShareChange change, Guid operationId, CancellationToken ct) => TimedOut();
         public Task<RelaxKonOS.Protocol.Privileged.PrivilegedOperationResult> ApplyWindowsShareAsync(RelaxKonOS.Protocol.Privileged.SmbManagedShareRequest share, string? snapshot, Guid operationId, CancellationToken ct) => TimedOut();
         public Task<RelaxKonOS.Protocol.Privileged.PrivilegedOperationResult> RemoveWindowsShareAsync(string id, string? snapshot, Guid operationId, CancellationToken ct) => TimedOut();
         public Task<RelaxKonOS.Protocol.Privileged.PrivilegedOperationResult> SetWindowsServerSecurityAsync(string? snapshot, Guid operationId, CancellationToken ct) => TimedOut();
@@ -267,7 +270,7 @@ public static class FileServiceChecks
         public Task<FileServiceOperationResultDto> LifecycleAsync(SmbLifecycleAction action, Guid id, CancellationToken ct) => Task.FromResult(new FileServiceOperationResultDto(id, true));
         public Task<IReadOnlyList<FileShareDto>> ReadManagedSharesAsync(CancellationToken ct) => Task.FromResult<IReadOnlyList<FileShareDto>>([]);
         public Task<IReadOnlyList<FileServiceUserDto>> ReadUsersAsync(CancellationToken ct) => Task.FromResult<IReadOnlyList<FileServiceUserDto>>([]);
-        public Task<FileServiceOperationResultDto> ApplySharesAsync(IReadOnlyList<FileShareDto> current, Guid operationId, CancellationToken ct) => Task.FromResult(new FileServiceOperationResultDto(operationId, true));
+        public Task<FileServiceOperationResultDto> ChangeManagedShareAsync(RelaxKonOS.Protocol.Privileged.SmbLinuxChangeKind kind, string id, FileShareDto? replacement, Guid operationId, CancellationToken ct) => Task.FromResult(new FileServiceOperationResultDto(operationId, true));
         public Task<FileServiceOperationResultDto> SetUserAsync(string username, bool enabled, string? password, Guid id, CancellationToken ct) => Task.FromResult(new FileServiceOperationResultDto(id, true));
     }
     private sealed class ReplayCheckingSmbTransport : RelaxKonOS.Server.Privileged.IPrivilegedOperationTransport

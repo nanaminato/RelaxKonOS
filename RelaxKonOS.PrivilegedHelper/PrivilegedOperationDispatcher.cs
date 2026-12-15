@@ -420,7 +420,7 @@ public static partial class PrivilegedOperationExecutor
                 PrivilegedOperationKind.SmbServiceAction => await ApplySmbServiceActionAsync(request.SmbServiceAction),
                 PrivilegedOperationKind.SmbReadManagedConfiguration => await ReadSmbManagedConfigurationAsync(),
                 PrivilegedOperationKind.SmbReadUsers => await ReadSambaUsersAsync(),
-                PrivilegedOperationKind.SmbApplyManagedConfiguration => await ApplySmbManagedConfigurationAsync(request.SmbShares),
+                PrivilegedOperationKind.SmbChangeLinuxShare => await ChangeLinuxShareAsync(request.SmbLinuxChange),
                 PrivilegedOperationKind.SmbSetUserEnabled => await SetSambaUserEnabledAsync(request.SmbUsername, request.SmbUserEnabled),
                 PrivilegedOperationKind.SmbSetUserPassword => await SetSambaUserPasswordAsync(request.SmbUsername, request.SmbPassword),
                 PrivilegedOperationKind.AuthenticateSystemUser => LinuxPamAuthentication.Execute(request),
