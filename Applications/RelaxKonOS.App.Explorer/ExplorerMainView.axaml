@@ -263,16 +263,16 @@
                         <Button.Content><PathIcon Width="16" Height="16" Data="{StaticResource ChromeMoreIcon}" /></Button.Content>
                         <Button.Flyout>
                             <MenuFlyout>
-                                <MenuItem Header="{loc:Loc explorer.new_folder}" Command="{Binding NewFolderCommand}" />
-                                <MenuItem Header="{loc:Loc explorer.cut}" Command="{Binding CutCommand}" />
-                                <MenuItem Header="{loc:Loc explorer.copy}" Command="{Binding CopyCommand}" />
-                                <MenuItem Header="{loc:Loc explorer.paste}" Command="{Binding PasteCommand}" />
-                                <MenuItem Header="{loc:Loc common.rename}" Command="{Binding RenameCommand}" />
-                                <MenuItem Header="{loc:Loc common.delete}" Command="{Binding DeleteCommand}" />
-                                <Separator />
-                                <MenuItem Header="{loc:Loc explorer.up}" Command="{Binding GoUpCommand}" />
-                                <MenuItem Header="{loc:Loc common.refresh}" Command="{Binding RefreshCommand}" />
-                                <Separator />
+                                <MenuItem IsVisible="{Binding !#NewFolderLabel.IsVisible}" Header="{loc:Loc explorer.new_folder}" Command="{Binding NewFolderCommand}" />
+                                <MenuItem IsVisible="{Binding !#CutAction.IsVisible}" Header="{loc:Loc explorer.cut}" Command="{Binding CutCommand}" />
+                                <MenuItem IsVisible="{Binding !#CopyAction.IsVisible}" Header="{loc:Loc explorer.copy}" Command="{Binding CopyCommand}" />
+                                <MenuItem IsVisible="{Binding !#PasteAction.IsVisible}" Header="{loc:Loc explorer.paste}" Command="{Binding PasteCommand}" />
+                                <MenuItem IsVisible="{Binding !#RenameAction.IsVisible}" Header="{loc:Loc common.rename}" Command="{Binding RenameCommand}" />
+                                <MenuItem IsVisible="{Binding !#DeleteAction.IsVisible}" Header="{loc:Loc common.delete}" Command="{Binding DeleteCommand}" />
+                                <Separator IsVisible="{Binding !#RenameAction.IsVisible}" />
+                                <MenuItem IsVisible="{Binding !#GoUpButton.IsVisible}" Header="{loc:Loc explorer.up}" Command="{Binding GoUpCommand}" />
+                                <MenuItem IsVisible="{Binding !#RefreshButton.IsVisible}" Header="{loc:Loc common.refresh}" Command="{Binding RefreshCommand}" />
+                                <Separator IsVisible="{Binding !#GoUpButton.IsVisible}" />
                                 <MenuItem Header="{loc:Loc explorer.operations.title}" Command="{Binding ShowOperationsCommand}" />
                                 <MenuItem Header="{loc:Loc explorer.menu.move}" Command="{Binding MoveCommand}" />
                                 <Separator />

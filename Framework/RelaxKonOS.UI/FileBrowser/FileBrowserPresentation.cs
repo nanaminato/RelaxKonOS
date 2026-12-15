@@ -252,6 +252,23 @@ public sealed class FileBrowserPresentation
         }, RoutingStrategies.Tunnel);
     }
 
+    public static void LayoutCommands(Button more, bool visible, params ReadOnlySpan<Button> commands)
+    {
+        foreach (var command in commands)
+        {
+            if (command.IsVisible == visible) continue;
+            if (more.Flyout is { IsOpen: true } menu)
+            {
+                menu.Hide();
+                more.Focus(NavigationMethod.Directional);
+            }
+            else if (!visible && command.IsKeyboardFocusWithin)
+                more.Focus(NavigationMethod.Directional);
+
+            command.IsVisible = visible;
+        }
+    }
+
     public static void LayoutSearch(double width, Control inlineHost, TextBox inlineInput,
         Button button, Flyout flyout, TextBox popupInput)
     {

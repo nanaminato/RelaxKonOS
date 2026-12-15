@@ -167,16 +167,16 @@
                 </Button>
                 <Button x:Name="MoreActionsButton" Classes="command-action icon-command" ToolTip.Tip="{views:Loc explorer.more}" AutomationProperties.Name="{views:Loc explorer.more}"><PathIcon Width="16" Height="16" Data="{StaticResource ChromeMoreIcon}" />
                     <Button.Flyout><MenuFlyout>
-<MenuItem x:Name="OverflowNewFolder" Header="{views:Loc ssh_files.new_folder}" Click="NewFolder_Click" IsEnabled="{Binding #NewFolderButton.IsEnabled}" />
-<MenuItem x:Name="OverflowCut" Header="{views:Loc ssh_files.cut}" Click="Cut_Click" IsEnabled="{Binding #CutButton.IsEnabled}" />
-<MenuItem x:Name="OverflowCopy" Header="{views:Loc ssh_files.copy}" Click="Copy_Click" IsEnabled="{Binding #CopyButton.IsEnabled}" />
-<MenuItem x:Name="OverflowPaste" Header="{views:Loc ssh_files.paste}" Click="Paste_Click" IsEnabled="{Binding #PasteButton.IsEnabled}" />
-<MenuItem x:Name="OverflowRename" Header="{views:Loc ssh_files.rename}" Click="Rename_Click" IsEnabled="{Binding #RenameButton.IsEnabled}" />
-<MenuItem x:Name="OverflowDelete" Header="{views:Loc ssh_files.delete}" Click="Delete_Click" IsEnabled="{Binding #DeleteButton.IsEnabled}" />
-                        <Separator />
-<MenuItem x:Name="OverflowUp" Header="{views:Loc explorer.up}" Click="Up_Click" IsEnabled="{Binding #UpButton.IsEnabled}" />
-<MenuItem x:Name="OverflowRefresh" Header="{views:Loc common.refresh}" Click="Refresh_Click" IsEnabled="{Binding #RefreshButton.IsEnabled}" />
-                        <Separator />
+<MenuItem IsVisible="{Binding !#NewFolderLabel.IsVisible}" x:Name="OverflowNewFolder" Header="{views:Loc ssh_files.new_folder}" Click="NewFolder_Click" IsEnabled="{Binding #NewFolderButton.IsEnabled}" />
+<MenuItem IsVisible="{Binding !#CutButton.IsVisible}" x:Name="OverflowCut" Header="{views:Loc ssh_files.cut}" Click="Cut_Click" IsEnabled="{Binding #CutButton.IsEnabled}" />
+<MenuItem IsVisible="{Binding !#CopyButton.IsVisible}" x:Name="OverflowCopy" Header="{views:Loc ssh_files.copy}" Click="Copy_Click" IsEnabled="{Binding #CopyButton.IsEnabled}" />
+<MenuItem IsVisible="{Binding !#PasteButton.IsVisible}" x:Name="OverflowPaste" Header="{views:Loc ssh_files.paste}" Click="Paste_Click" IsEnabled="{Binding #PasteButton.IsEnabled}" />
+<MenuItem IsVisible="{Binding !#RenameButton.IsVisible}" x:Name="OverflowRename" Header="{views:Loc ssh_files.rename}" Click="Rename_Click" IsEnabled="{Binding #RenameButton.IsEnabled}" />
+<MenuItem IsVisible="{Binding !#DeleteButton.IsVisible}" x:Name="OverflowDelete" Header="{views:Loc ssh_files.delete}" Click="Delete_Click" IsEnabled="{Binding #DeleteButton.IsEnabled}" />
+                        <Separator IsVisible="{Binding !#RenameButton.IsVisible}" />
+<MenuItem IsVisible="{Binding !#UpButton.IsVisible}" x:Name="OverflowUp" Header="{views:Loc explorer.up}" Click="Up_Click" IsEnabled="{Binding #UpButton.IsEnabled}" />
+<MenuItem IsVisible="{Binding !#RefreshButton.IsVisible}" x:Name="OverflowRefresh" Header="{views:Loc common.refresh}" Click="Refresh_Click" IsEnabled="{Binding #RefreshButton.IsEnabled}" />
+                        <Separator IsVisible="{Binding !#UpButton.IsVisible}" />
                         <MenuItem x:Name="UploadButton" Header="{views:Loc ssh_files.upload}" Click="Upload_Click" />
                         <MenuItem x:Name="UploadFolderButton" Header="{views:Loc ssh_files.upload_folder}" Click="UploadFolder_Click" />
                         <MenuItem x:Name="DownloadButton" Header="{views:Loc ssh_files.download}" Click="Download_Click" />

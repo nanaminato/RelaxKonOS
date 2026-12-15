@@ -98,6 +98,7 @@ internal static class SshFileBrowserLayoutChecks
                         $"{style}/{language}/{width}: SSH command {action.Name} overflows.");
                     Check(Math.Abs(point.Y - actions[0].TranslatePoint(default, bar)!.Value.Y) < 1, "SSH toolbar wraps.");
                 }
+                FusedApplicationChecks.CheckOverflow(view, true);
                 Check(view.FindControl<Button>("MoreActionsButton")!.IsEffectivelyVisible, "SSH overflow entry disappeared.");
                 Check(Equals(ToolTip.GetTip(view.FindControl<Button>("CompactSearchButton")!),
                     labels.Get("ssh_files.search", "Filter this folder")), "SSH toolbar labels retained the previous language.");

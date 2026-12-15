@@ -311,6 +311,7 @@ internal static class FusedApplicationChecks
                         var compactSearch = explorerView.FindControl<Button>("CompactSearchButton")!;
                         Check(toolbar.Bounds.Width < 600 ? compactSearch.IsVisible && compactSearch.Bounds.Width > 0 : search.Bounds.Width > 0,
                             "Folder search disappeared.");
+                        CheckOverflow(explorerView, false);
                         var more = explorerView.FindControl<Button>("MoreActionsButton")!;
                         Check(more.TranslatePoint(default, view)!.Value.X + more.Bounds.Width <= view.Bounds.Width,
                             "Narrow command toolbar lost its overflow actions.");
@@ -1546,6 +1547,19 @@ internal static class FusedApplicationChecks
         window.View.Width = width;
     }
     private static void Pump() => Dispatcher.UIThread.RunJobs();
+    internal static void CheckOverflow(Control view, bool ssh)
+    {
+        var more = view.FindControl<Button>("MoreActionsButton")!;
+        var menu = (MenuFlyout)more.Flyout!;
+        var suffix = ssh ? "Button" : "Action";
+        string[] sources = ["NewFolderLabel", "Cut" + suffix, "Copy" + suffix, "Paste" + suffix,
+            "Rename" + suffix, "Delete" + suffix, "Rename" + suffix,
+            ssh ? "UpButton" : "GoUpButton", "RefreshButton", ssh ? "UpButton" : "GoUpButton"];
+        for (var i = 0; i < sources.Length; i++)
+            Check(((Control)menu.Items[i]!).IsVisible != view.FindControl<Control>(sources[i])!.IsVisible,
+                $"Overflow item {i} duplicates or loses {sources[i]}.");
+    }
+
     private static void Check(bool value, string message) { if (!value) throw new InvalidOperationException(message); }
 }
 
