@@ -22,7 +22,7 @@ internal interface INginxReviewAuthority
 internal sealed class NginxPreviewSession(NginxReadSession reads, IAuthorizationService authorization,
     INginxReviewAuthority authority, NginxSiteObservation presenter, NginxChangePlanner planner)
 {
-    private async Task CheckAsync(ClaimsPrincipal user, ObservationScope scope, CancellationToken ct)
+    internal async Task CheckAsync(ClaimsPrincipal user, ObservationScope scope, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
         if (scope != await reads.CaptureAsync(user, ct)
@@ -58,6 +58,7 @@ internal sealed class NginxPreviewSession(NginxReadSession reads, IAuthorization
 
     internal async Task<IResult> PreviewAsync(string id, SiteChangeIntent intent, ClaimsPrincipal user, CancellationToken ct)
     {
+        if (intent.ExpectedRevision == null) return Results.StatusCode(StatusCodes.Status428PreconditionRequired);
         if (!NginxReadSession.ValidInstanceRef(id) || !intent.IsValid()) return Results.BadRequest();
         var scope = await reads.CaptureAsync(user, ct);
         if (scope == null) return Results.Forbid();

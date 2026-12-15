@@ -13,7 +13,8 @@ internal enum NativeSiteStage
 internal sealed record NativeSiteProof(string FileHash, string OriginalHash, string CandidateHash,
     string GraphHash, bool Running);
 internal sealed record NativeSiteCheckpoint(string RequestHash, NativeSiteStage Stage,
-    NativeSiteProof? Proof = null, NativeSiteStage? InterruptedAt = null);
+    NativeSiteProof? Proof = null, NativeSiteStage? InterruptedAt = null,
+    bool? Switched = null, bool? ValidationPassed = null, bool? ReloadConfirmed = null, bool? ProbePassed = null);
 
 internal sealed partial class WebServerOperationStore
 {
@@ -79,6 +80,26 @@ internal sealed partial class WebServerOperationStore
         }
     }
 
+    private async Task<NativeSiteCheckpoint?> ExistingSiteAsync(Guid id, string actor, string instance,
+        string requestHash, CancellationToken ct)
+    {
+        await _gate.WaitAsync(ct);
+        try
+        {
+            RequireReady();
+            return ExistingSite(id, actor, instance, requestHash);
+        }
+        finally { _gate.Release(); }
+    }
+
+    private NativeSiteCheckpoint? ExistingSite(Guid id, string actor, string instance, string requestHash)
+    {
+        if (!_operations.TryGetValue(id, out var op)) return null;
+        if (op.Actor != actor || op.InstanceId != instance || op.SiteChange?.RequestHash != requestHash)
+            throw new InvalidOperationException("nginx.operation_conflict");
+        return op.SiteChange;
+    }
+
     private async Task<NativeSiteCheckpoint?> AdmitSiteAsync(Guid id, string actor, string instance,
         string requestHash, CancellationToken ct)
     {
@@ -86,12 +107,7 @@ internal sealed partial class WebServerOperationStore
         try
         {
             RequireReady();
-            if (_operations.TryGetValue(id, out var op))
-            {
-                if (op.Actor != actor || op.InstanceId != instance || op.SiteChange?.RequestHash != requestHash)
-                    throw new InvalidOperationException("nginx.operation_conflict");
-                return op.SiteChange;
-            }
+            if (ExistingSite(id, actor, instance, requestHash) is { } prior) return prior;
             if (_operations.Values.Any(item => item.State is WebServerOperationState.Queued or WebServerOperationState.Running
                 || item.ProblemCode is NativeRecoveryRequired or IntegrationCleanupRequired))
                 throw new InvalidOperationException("nginx.busy");
@@ -105,7 +121,8 @@ internal sealed partial class WebServerOperationStore
         finally { _gate.Release(); }
     }
 
-    private async Task<NativeSiteCheckpoint> RecordSiteAsync(Guid id, NativeSiteStage stage, NativeSiteProof? proof = null)
+    private async Task<NativeSiteCheckpoint> RecordSiteAsync(Guid id, NativeSiteStage stage, NativeSiteProof? proof = null,
+        bool? validation = null, bool? reload = null, bool? probe = null)
     {
         await _gate.WaitAsync(CancellationToken.None);
         try
@@ -114,7 +131,23 @@ internal sealed partial class WebServerOperationStore
             var op = _operations[id];
             if (op.State != WebServerOperationState.Running || op.SiteChange == null)
                 throw new InvalidOperationException("nginx.operation_conflict");
-            if (proof != null) op = op with { SiteChange = op.SiteChange with { Proof = proof } };
+            var prior = op.SiteChange;
+            op = op with
+            {
+                SiteChange = prior with
+                {
+                    Proof = proof ?? prior.Proof,
+                    Switched = stage switch
+                    {
+                        NativeSiteStage.Switched => true,
+                        NativeSiteStage.Rejected or NativeSiteStage.Conflict => false,
+                        _ => prior.Switched
+                    },
+                    ValidationPassed = validation ?? prior.ValidationPassed,
+                    ReloadConfirmed = reload ?? prior.ReloadConfirmed,
+                    ProbePassed = probe ?? prior.ProbePassed
+                }
+            };
             var updated = WithSiteStage(op, stage);
             await PersistSiteAsync(updated);
             return updated.SiteChange!;

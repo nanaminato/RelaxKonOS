@@ -7,9 +7,9 @@ namespace RelaxKonOS.Server.WebServer.Native;
 
 // Map as one group in the isolated acceptance host. Production switches together with the
 // write contract and package manifest, never alongside a second handler for the same route.
-internal static class NginxReadRoutes
+internal static class NginxNativeRoutes
 {
-    internal static void MapNginxReads(this IEndpointRouteBuilder app)
+    internal static void MapNativeNginx(this IEndpointRouteBuilder app)
     {
         var group = app.MapGroup(WebServerApiRoutes.WebServers).RequireAuthorization()
             .RequireHostFeature(ServerHostFeature.WebServer).WithTags("WebServers");
@@ -19,6 +19,15 @@ internal static class NginxReadRoutes
             ([FromServices] NginxReadSession api, ClaimsPrincipal user, CancellationToken ct) => api.ListAsync(user, ct));
         group.MapGet(WebServerApiRoutes.ByIdPattern,
             (string id, [FromServices] NginxReadSession api, ClaimsPrincipal user, CancellationToken ct) => api.ListAsync(user, ct, id));
+        group.MapPost(WebServerApiRoutes.SitesPattern,
+            (string id, ApplySiteChangeRequest request, [FromServices] NginxApplySession api, ClaimsPrincipal user,
+                CancellationToken ct) => api.ApplyAsync(id, null, request, user, ct));
+        group.MapDelete(WebServerApiRoutes.SiteByIdPattern,
+            (string id, string siteId, [FromBody] ApplySiteChangeRequest request, [FromServices] NginxApplySession api,
+                ClaimsPrincipal user, CancellationToken ct) => api.ApplyAsync(id, siteId, request, user, ct));
+        group.MapGet(WebServerApiRoutes.OperationsPattern,
+            (Guid operationId, [FromServices] NginxApplySession api, ClaimsPrincipal user,
+                CancellationToken ct) => api.GetAsync(operationId, user, ct));
         group.MapPost(WebServerApiRoutes.SitePreviewPattern,
             (string id, SiteChangeIntent intent, [FromServices] NginxPreviewSession api, ClaimsPrincipal user,
                 CancellationToken ct) => api.PreviewAsync(id, intent, user, ct));

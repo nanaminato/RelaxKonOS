@@ -5,6 +5,12 @@ using System.Text.Json;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Logging.Abstractions;
+using RelaxKonOS.Protocol.Privileged;
+using RelaxKonOS.Server.Privileged;
+using RelaxKonOS.Server.Certificate;
+using RelaxKonOS.Server.WebServer;
 using Microsoft.Extensions.Logging;
 using RelaxKonOS.Protocol.Common;
 using RelaxKonOS.Protocol.WebServers;
@@ -14,6 +20,12 @@ using RelaxKonOS.Server.WebServer.Native;
 
 internal static partial class NginxNativeChecks
 {
+    private sealed class FixtureExecutions : INativeSiteExecutionFactory
+    {
+        internal readonly Execution Target = new("ok", _ => { });
+        public INativeSiteExecution Bind(ObservationScope scope, string instanceRef, ApplySiteChangeRequest request) => Target;
+    }
+
     private sealed class FixtureAuthority(NginxReviewContext context) : INginxReviewAuthority
     {
         internal int Calls;
@@ -36,10 +48,21 @@ internal static partial class NginxNativeChecks
         builder.Services.AddSingleton<IServerModeResolver>(new UploadSessionChecks.SystemMode());
         builder.Services.AddSingleton(api);
         builder.Services.AddSingleton(preview);
+        using var state = new HostElevationSessionState();
+        var elevations = new HostElevationSessionStore(new TestHostAccountPrivilegeService(),
+            new UploadSessionChecks.SystemMode(), state);
+        var environment = new TestHostEnvironment(root);
+        var config = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?> { ["Storage:Provider"] = "memory" }).Build();
+        using var operations = new WebServerOperationStore(environment, new HostOperationJournal(environment, config),
+            NullLogger<WebServerOperationStore>.Instance, new TestResidentBackgroundLeases());
+        await operations.StartAsync(default);
+        var executions = new FixtureExecutions();
+        builder.Services.AddSingleton(new NginxApplySession(api, preview, elevations, operations, executions));
         await using var app = builder.Build();
         app.Use(async (context, next) => { context.User = user; await next(); });
         app.UseAuthorization();
-        app.MapNginxReads();
+        app.MapNativeNginx();
         await app.StartAsync();
         using var client = new HttpClient { BaseAddress = new Uri(app.Urls.Single()) };
         var json = RelaxKonOsJsonOptions.Default;
@@ -59,7 +82,7 @@ internal static partial class NginxNativeChecks
             && sites.Items.Single().Listeners.Single().Value == "8000", "HTTP finds native listeners without platform metadata.");
         using var obsolete = await client.GetAsync(WebServerApiRoutes.Sites.Replace("{id}", new string('a', 32)));
         using var write = await client.PostAsync(sitesRoute, null);
-        TestAssert.Assert(obsolete.StatusCode == HttpStatusCode.NotFound && write.StatusCode == HttpStatusCode.MethodNotAllowed,
+        TestAssert.Assert(obsolete.StatusCode == HttpStatusCode.NotFound && write.StatusCode == HttpStatusCode.BadRequest,
             "Old executable identifiers and unreviewed writes cannot enter the isolated reader.");
         var identity = (ClaimsIdentity)user.Identity!;
         var row = sites.Items.Single();
@@ -76,6 +99,67 @@ internal static partial class NginxNativeChecks
         var result = await response.Content.ReadFromJsonAsync<SiteChangePreview>(json);
         TestAssert.Assert(result?.Differences is [{ Before: "8000", After: "8010" }] && authority.Calls == 2,
             "HTTP preview reauthorizes the complete plan.");
+        identity.AddClaim(new("jti", Guid.NewGuid().ToString()));
+        var request = new ApplySiteChangeRequest(Guid.NewGuid(), result!.ReviewId, intent);
+        var query = WebServerApiRoutes.Operations.Replace("{operationId}", request.OperationId.ToString());
+        elevations.Grant(user, HostElevationCapability.NginxConfigurationWrite, "other", false, "fixture");
+        using var denied = await client.PostAsJsonAsync(sitesRoute, request, json);
+        TestAssert.Assert(denied.StatusCode == HttpStatusCode.Forbidden && executions.Target.Calls.Count == 0,
+            "Another instance's elevation must not authorize the reviewed write.");
+        elevations.Grant(user, HostElevationCapability.NginxConfigurationWrite, reference, false, "fixture");
+        using var missing = await client.PostAsJsonAsync(sitesRoute,
+            request with { Intent = intent with { ExpectedRevision = null } }, json);
+        TestAssert.Assert((int)missing.StatusCode == 428, "Missing native revision is a precondition failure.");
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var resume = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        executions.Target.BeforePrepare = async ct =>
+        {
+            started.TrySetResult();
+            await resume.Task.WaitAsync(TimeSpan.FromSeconds(15), ct);
+        };
+        var applying = client.PostAsJsonAsync(sitesRoute, request, json);
+        try
+        {
+            await started.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            using var pending = await client.PostAsJsonAsync(sitesRoute, request, json);
+            TestAssert.Assert(pending.StatusCode == HttpStatusCode.Accepted
+                && pending.Headers.Location?.OriginalString == query
+                && await pending.Content.ReadFromJsonAsync<SiteChangeResult>(json)
+                    is { Outcome: SiteChangeOutcome.InProgress, Switched: null },
+                "A duplicate in flight returns the operation location without waiting for the writer.");
+        }
+        finally { resume.TrySetResult(); }
+        using var applied = await applying;
+        executions.Target.BeforePrepare = null;
+        applied.EnsureSuccessStatusCode();
+        var receipt = await applied.Content.ReadFromJsonAsync<SiteChangeResult>(json);
+        using var duplicate = await client.PostAsJsonAsync(sitesRoute, request, json);
+        using var collision = await client.PostAsJsonAsync(sitesRoute,
+            request with { ReviewId = "nr_" + new string('0', 80) }, json);
+        TestAssert.Assert(receipt is { Outcome: SiteChangeOutcome.DiskVerified, Switched: true, ValidationPassed: true,
+                ReloadConfirmed: null, ProbePassed: null } && receipt.OperationId == request.OperationId
+            && receipt == await duplicate.Content.ReadFromJsonAsync<SiteChangeResult>(json)
+            && receipt == await client.GetFromJsonAsync<SiteChangeResult>(query, json)
+            && collision.StatusCode == HttpStatusCode.Conflict && executions.Target.Calls is ["prepare", "swap", "test"],
+            "A scoped operation can be queried and repeated without redispatch.");
+        var delete = new SiteChangeIntent(SiteChangeKind.Delete, row.Revision, row.SiteRef);
+        using var deletePreview = await client.PostAsJsonAsync(route, delete, json);
+        deletePreview.EnsureSuccessStatusCode();
+        var deleteRequest = new ApplySiteChangeRequest(Guid.NewGuid(),
+            (await deletePreview.Content.ReadFromJsonAsync<SiteChangePreview>(json))!.ReviewId, delete);
+        async Task<HttpResponseMessage> DeleteAsync(string site)
+        {
+            using var message = new HttpRequestMessage(HttpMethod.Delete,
+                WebServerApiRoutes.SiteById.Replace("{id}", reference).Replace("{siteId}", site))
+                { Content = JsonContent.Create(deleteRequest, options: json) };
+            return await client.SendAsync(message);
+        }
+        using var mismatch = await DeleteAsync("ns_" + new string('0', 64));
+        using var wrongVerb = await client.PostAsJsonAsync(sitesRoute, deleteRequest, json);
+        using var deleted = await DeleteAsync(row.SiteRef);
+        TestAssert.Assert(mismatch.StatusCode == HttpStatusCode.BadRequest && wrongVerb.StatusCode == HttpStatusCode.BadRequest
+            && deleted.IsSuccessStatusCode && executions.Target.Calls.Count == 6,
+            "Only the reviewed delete route may dispatch removal.");
         authority.Drift = true;
         using var drift = await client.PostAsJsonAsync(route, intent, json);
         identity.RemoveClaim(identity.FindFirst("write")!);
@@ -87,6 +171,8 @@ internal static partial class NginxNativeChecks
         identity.AddClaim(new("workspace_id", Guid.NewGuid().ToString()));
         try
         {
+            using var foreign = await client.GetAsync(query);
+            TestAssert.Assert(foreign.StatusCode == HttpStatusCode.NotFound, "Operation queries are workspace-bound.");
             using var other = await client.GetAsync(sitesRoute);
             TestAssert.Assert(other.StatusCode == HttpStatusCode.NotFound, "The HTTP reader never reuses another workspace's reference.");
         }
@@ -94,6 +180,7 @@ internal static partial class NginxNativeChecks
         {
             identity.RemoveClaim(identity.FindFirst("workspace_id")!);
             identity.AddClaim(workspace);
+            await operations.StopAsync(default);
         }
     }
 }

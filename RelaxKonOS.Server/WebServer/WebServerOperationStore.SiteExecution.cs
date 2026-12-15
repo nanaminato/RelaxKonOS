@@ -39,14 +39,16 @@ internal sealed partial class WebServerOperationStore
         var hash = Digest(JsonSerializer.SerializeToUtf8Bytes(new { intent, review }));
         using var work = await _workOwner.AdmitAsync(ct);
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, work.Token);
+        if (await ExistingSiteAsync(id, actor, instance, hash, linked.Token) is { } prior) return prior;
         await NginxWebServerManager.IntegrationGate.WaitAsync(linked.Token);
         try
         {
             if (await AdmitSiteAsync(id, actor, instance, hash, linked.Token) is { } existing) return existing;
             var stage = Preparing;
+            bool? validated = null, reloaded = null, probed = null;
             async Task<NativeSiteCheckpoint> Save(NativeSiteStage next, NativeSiteProof? proof = null)
             {
-                var checkpoint = await RecordSiteAsync(id, next, proof);
+                var checkpoint = await RecordSiteAsync(id, next, proof, validated, reloaded, probed);
                 stage = next;
                 return checkpoint;
             }
@@ -87,14 +89,17 @@ internal sealed partial class WebServerOperationStore
                 if (exchange == SiteExchange.Conflict) return await Save(Conflict);
                 if (exchange != SiteExchange.Applied) return await Save(RecoveryRequired);
                 await Save(Switched);
-                if (!await execution.ValidateAsync(false, drain)) return await Restore(running);
+                validated = await execution.ValidateAsync(false, drain);
+                if (validated != true) return await Restore(running);
                 if (!running) return await Save(DiskVerified);
                 await Save(Reloading);
                 var receipt = await execution.ReloadAsync(false, drain);
+                reloaded = receipt switch { SiteReload.Failed => false, SiteReload.Confirmed => true, _ => null };
                 if (receipt == SiteReload.Failed) return await Restore(true);
                 if (receipt != SiteReload.Confirmed) return await Save(RecoveryRequired);
                 await Save(Reloaded);
-                if (!await execution.ProbeAsync(false, drain)) return await Restore(true);
+                probed = await execution.ProbeAsync(false, drain);
+                if (probed != true) return await Restore(true);
                 return await Save(Verified);
             }
             catch (Exception error) when (_ready && error is not OutOfMemoryException)

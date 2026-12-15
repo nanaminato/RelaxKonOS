@@ -1,5 +1,14 @@
 # RelaxKonOS WebServerManager / Nginx 集成设计
 
+## P2-02b · 隔离站点评审与提交
+
+以下路由只注册在隔离验收服务。生产切换仍需平台执行器、恢复核验、客户端和包清单同步完成，参见 [P2-02](../platform/RelaxKonOS.StatelessApplications.P2-02.md)。
+
+- POST `/{id}/sites/preview` 接收 SiteChangeIntent。目录和上游值不回显。调用方只提交当前作用域的引用，评审五分钟内有效。
+- POST `/{id}/sites` 接收 ApplySiteChangeRequest，包含 OperationId、ReviewId 和原创建或更新意图。DELETE `/{id}/sites/{siteId}` 使用相同请求结构，强制删除意图和路径一致。提交要求会话写权限和当前实例 NginxConfigurationWrite 提升。缺少修订返回 428。
+- GET `/operations/{operationId}` 在主机、主体、工作区、应用和执行身份范围内查询 SiteChangeResult。重复提交已登记的进行中请求返回 202 和 Location，同号异内容返回 409。响应丢失后先查询，查无结果不能证明未执行。
+- Switched、ValidationPassed、ReloadConfirmed、ProbePassed 记录候选配置的执行证据，空值表示没有确认。Restored 表示补偿完成，DiskVerified 表示停止实例仅通过磁盘验证。Unconfirmed 与 RecoveryRequired 均保留屏障，客户端按 Outcome 判断结果，不能只看 HTTP 状态码。
+
 ## P2-02a · 首站引导核验
 
 Linux 系统包的现有首站引导流程新增只读检查。读取 /etc/nginx/nginx.conf 可达配置，要求完整图、唯一 HTTP 目标通配入口、零站点及零命中。无法核实的链接、权限或缺失依赖会阻止引导。首次写入前以及暂存后重新核验修订，原有锚点、服务、端口、特权校验和重载回执检查仍然生效。移除临时站点时复核唯一可达站点、操作内容与回执。发布执行器收到不可用的站点列表时停止。站点列表与发布绑定尚未切换到原生接口。

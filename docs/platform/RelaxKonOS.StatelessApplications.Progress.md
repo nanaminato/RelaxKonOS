@@ -1,5 +1,9 @@
 # 内置应用无状态化实施记录
 
+## P2-02b · 隔离提交和操作查询
+
+Windows AMD64 Debug，Server.Tests --nginx-native-only 通过。Kestrel 与 HostElevationSessionStore 验证实例级提升、缺修订 428、删除意图和路径、并发重复 202 + Location、终态幂等、异内容 409、跨工作区隔离。操作日志分别记录候选切换、验证、重载及请求证据。测试执行器模拟停止实例，未执行真实主机切换。
+
 ## P2-02b · 原生站点事务与重启屏障
 
 Windows AMD64 Debug，Server.Tests --host-storage-only、--certificate-renewal-records-only、--certificate-binding-only、--nginx-native-only、--webserver-sites-only、--managed-component-cleanup-only、--webserver-only 通过。真实操作日志配隔离执行器，覆盖同号幂等与冲突、停止仅验盘、切换冲突、重载与请求失败补偿、外部漂移拒绝恢复、未知回执、审计写失败和逐阶段日志重启。切换可能已发生时保留屏障，未证明跨会话物理实例等价前按全机串行处理。尚无真实系统执行器、受保护快照、现场比对恢复或生产注册。
