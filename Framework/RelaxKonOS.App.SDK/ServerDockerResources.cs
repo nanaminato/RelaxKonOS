@@ -2,6 +2,10 @@ using RelaxKonOS.Protocol.Docker;
 
 namespace RelaxKonOS.AppSDK;
 
+/// <summary>The client could not authorize the operation and sent no deployment request.</summary>
+public sealed class ComposeAuthorizationException(Exception? inner = null)
+    : UnauthorizedAccessException("Compose dispatch was not authorized.", inner);
+
 /// <summary>Docker resource inventory and operations for the captured server session.</summary>
 public interface IServerDockerResources
 {

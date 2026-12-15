@@ -1,5 +1,9 @@
 # 内置应用无状态化实施记录
 
+## P3-01 · 桌面部署确认与丢回执恢复
+
+WindowPreviews.Tests --docker-inventory-only 构建与执行通过。模拟授权拒绝、授权期间文件权限修订变化均未发出 POST。模拟 SDK 在部署后丢失响应，关闭编辑器并刷新清单后仍按原编号读回 Verified，写入计数为一。确认随编辑失效。界面有中英日文案。没有真实密码交互、Engine 写入或跨窗口恢复验收，正式入口仍关闭。
+
 ## P3-01 · 评审部署与回执查询边界
 
 Server.Tests --observations-only 通过。回环 HTTP 使用临时 SQLite、模拟授权与模拟 Engine，核对跨角色拒绝、错误提权目标、缺文件授权、同编号意图冲突、独立读回和过期后查询。相同意图重复提交只派发一次。WindowPreviews.Tests --docker-inventory-only 通过，SDK 验证撤销文件权限后仍可按编号查询，拒收其他编号回执。尚未接入正式路由、桌面部署确认、真实提权及 Engine 执行。

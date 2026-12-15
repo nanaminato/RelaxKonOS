@@ -78,6 +78,9 @@ public sealed partial class DockerNativeInventoryViewModel
 
     private void InvalidateReview()
     {
+        dispatch?.Cancel();
+        intent = null;
+        Confirmed = false;
         draftVersion++;
         var request = reviewing;
         reviewing = null;
@@ -100,6 +103,7 @@ public sealed partial class DockerNativeInventoryViewModel
         OnPropertyChanged(nameof(ReviewStatus));
         OnPropertyChanged(nameof(Impacts));
         ReviewCommand.NotifyCanExecuteChanged();
+        NotifyOperation();
     }
 
     [RelayCommand]
@@ -124,7 +128,7 @@ public sealed partial class DockerNativeInventoryViewModel
         }
     }
 
-    private bool CanReview() => !retired && Editing && reviewing == null &&
+    private bool CanReview() => !retired && Editing && reviewing == null && dispatch == null && !unresolved &&
         !string.IsNullOrWhiteSpace(SourceRoot) && !string.IsNullOrWhiteSpace(ComposeFiles);
 
     private static string[] Lines(string value) => value.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries);
@@ -157,7 +161,12 @@ public sealed partial class DockerNativeInventoryViewModel
             if (next.SourceRevision != source.SourceRevision || next.ExpiresAt > source.ExpiresAt ||
                 next.ExpiresAt <= DateTimeOffset.UtcNow || source.ExpiresAt <= DateTimeOffset.UtcNow)
                 throw new DockerStackRequestException("docker.source_conflict");
-            if (reviewing == request) preview = next;
+            if (reviewing == request)
+            {
+                preview = next;
+                if (next.ReviewId is { } review && next.Issues.Count == 0)
+                    intent = new(target, source.SourceRef, review);
+            }
         }
         catch (OperationCanceledException) when (request.IsCancellationRequested) { }
         catch (Exception error)

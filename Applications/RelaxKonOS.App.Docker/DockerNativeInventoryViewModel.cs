@@ -75,6 +75,7 @@ public sealed partial class DockerNativeInventoryViewModel(IServerDockerResource
     public void Retire()
     {
         retired = true;
+        ForgetOperation();
         CloseSource();
         SelectedProject = null;
         var request = pending;

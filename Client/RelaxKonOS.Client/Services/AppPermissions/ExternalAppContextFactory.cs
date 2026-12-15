@@ -228,7 +228,7 @@ public sealed class ExternalAppContextFactory
         var fileSession = _usageMemory.Capture(_session);
         var connection = new ExternalServerConnection(fileSession);
         var permissions = new ContextPermissions(_permissions, lifetime);
-        var docker = new ServerDockerResourcesCapability(appId, permissions, fileSession, _docker, _dockerMirrors);
+        var docker = new ServerDockerResourcesCapability(appId, permissions, fileSession, _docker, _dockerMirrors, _elevationBroker);
         var tailscale = new ServerTailscaleCapability(appId, permissions, connection, _tailscale, _tailscaleLogin, _elevationBroker, lifetime,
             _tailscaleReferences, _tailscaleLoginReferences);
         var databases = new ServerDatabaseCapability(appId, permissions, connection, _createPostgreSqlClient, lifetime, _createMySqlClient, _createInstallationClient, _elevationBroker);

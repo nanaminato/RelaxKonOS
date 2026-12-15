@@ -1,4 +1,6 @@
 using System.Net;
+using RelaxKonOS.Client.Services.Privileged;
+using RelaxKonOS.Protocol.Privileged;
 using System.Net.Http.Json;
 using System.Reflection;
 using RelaxKonOS.App.Docker;
@@ -22,8 +24,9 @@ internal static class DockerInventoryCapabilityChecks
         var memory = new UsageMemoryStore(Path.Combine(System.AppContext.BaseDirectory, "preview-qa", "docker-memory.json"));
         using var transport = new StatusTransport();
         using var http = new HttpClient(transport);
+        var broker = new Broker();
         var sdk = new ServerDockerResourcesCapability(new AppId("relaxkonos.docker"), grants,
-            memory.Capture(auth), new RemoteDockerClient(http, auth), new DockerImageMirrorClient(http, auth));
+            memory.Capture(auth), new RemoteDockerClient(http, auth), new DockerImageMirrorClient(http, auth), broker);
         IServerDockerResources capability = sdk;
         IServerDockerImageMirrors mirrors = sdk;
 
@@ -78,6 +81,12 @@ internal static class DockerInventoryCapabilityChecks
         Check(preview.ReviewId == "review" && preview.SourceRevision == selected.SourceRevision,
             "Compose preview lost the selected source.");
         var apply = new ApplyReviewedCompose(Guid.NewGuid(), new(target, selected.SourceRef, preview.ReviewId!));
+        await RejectAsync<ComposeAuthorizationException>(() => capability.ApplyReviewedComposeAsync(apply));
+        broker.Target = apply.ElevationTarget();
+        broker.DuringPrompt = () => grants.FilesRevision++;
+        await RejectAsync<ComposeAuthorizationException>(() => capability.ApplyReviewedComposeAsync(apply));
+        broker.DuringPrompt = null;
+        Check(transport.Requests == 9, "Authorization failure dispatched a deployment.");
         var receipt = await capability.ApplyReviewedComposeAsync(apply);
         grants.Files = false;
         await RejectAsync<UnauthorizedAccessException>(() => capability.ApplyReviewedComposeAsync(apply));
@@ -114,6 +123,20 @@ internal static class DockerInventoryCapabilityChecks
     private static void Check(bool condition, string message)
     {
         if (!condition) throw new InvalidOperationException(message);
+    }
+
+    private sealed class Broker : IHostElevationBroker
+    {
+        public string? Target;
+        public Action? DuringPrompt;
+        public Task<bool> RequestGrantAsync(HostElevationCapability capability, string target, CancellationToken cancellationToken)
+        {
+            DuringPrompt?.Invoke();
+            return Task.FromResult(capability == HostElevationCapability.DockerComposeDeploy && target == Target);
+        }
+
+        public Task<T> ExecuteAsync<T>(HostElevationCapability capability, string target, Func<Task<T>> operation,
+            CancellationToken cancellationToken) => throw new InvalidOperationException("Retry is forbidden.");
     }
 
     private sealed class StatusTransport : HttpMessageHandler

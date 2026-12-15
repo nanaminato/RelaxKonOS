@@ -1,4 +1,6 @@
 using RelaxKonOS.AppSDK;
+using RelaxKonOS.Client.Services.Privileged;
+using RelaxKonOS.Protocol.Privileged;
 using RelaxKonOS.Client.Apps.Docker;
 using RelaxKonOS.Client.Localization;
 using RelaxKonOS.Client.Services.Auth;
@@ -10,7 +12,7 @@ using CoreAppPermissions = RelaxKonOS.Core.Applications.AppPermissions;
 namespace RelaxKonOS.Client.Services.AppPermissions;
 
 internal sealed class ServerDockerResourcesCapability(AppId appId, IAppPermissionManager permissions,
-    UsageMemoryScope connection, IRemoteDockerClient client, IServerDockerImageMirrors mirrors)
+    UsageMemoryScope connection, IRemoteDockerClient client, IServerDockerImageMirrors mirrors, IHostElevationBroker? elevation)
     : IServerDockerResources, IServerDockerImageMirrors
 {
     public Task<ComposeSourceReference> SelectComposeSourceAsync(SelectComposeSource request, CancellationToken cancellationToken) =>
@@ -20,26 +22,46 @@ internal sealed class ServerDockerResourcesCapability(AppId appId, IAppPermissio
         WithComposeAccessAsync(() => client.ReviewComposeSourceAsync(request, cancellationToken), cancellationToken);
 
     public Task<ComposeReceipt> ApplyReviewedComposeAsync(ApplyReviewedCompose request, CancellationToken cancellationToken) =>
-        WithComposeAccessAsync(() => client.ApplyReviewedComposeAsync(request, cancellationToken), cancellationToken);
+        WithComposeAccessAsync(() => client.ApplyReviewedComposeAsync(request, cancellationToken), cancellationToken, deployment: request);
 
     public Task<ComposeReceipt> GetReviewedComposeOperationAsync(Guid operationId, CancellationToken cancellationToken) =>
         WithComposeAccessAsync(() => client.GetReviewedComposeOperationAsync(operationId, cancellationToken), cancellationToken, false);
 
-    private async Task<T> WithComposeAccessAsync<T>(Func<Task<T>> action, CancellationToken ct, bool files = true)
+    private async Task<T> WithComposeAccessAsync<T>(Func<Task<T>> action, CancellationToken ct, bool files = true,
+        ApplyReviewedCompose? deployment = null)
     {
         string[] required = files
             ? [CoreAppPermissions.ServerDockerRead, CoreAppPermissions.ServerDockerManage, CoreAppPermissions.ServerFilesRead]
             : [CoreAppPermissions.ServerDockerRead, CoreAppPermissions.ServerDockerManage];
-        ct.ThrowIfCancellationRequested();
         var revisions = required.Select(permission => permissions.GetRevision(appId, permission)).ToArray();
-        foreach (var permission in required) EnsureAccess(permission);
-        var result = await action();
-        ct.ThrowIfCancellationRequested();
-        for (int i = 0; i < required.Length; i++)
+        void CheckAccess()
         {
-            EnsureAccess(required[i]);
-            if (permissions.GetRevision(appId, required[i]) != revisions[i]) throw new UnauthorizedAccessException();
+            ct.ThrowIfCancellationRequested();
+            for (int i = 0; i < required.Length; i++)
+            {
+                EnsureAccess(required[i]);
+                if (permissions.GetRevision(appId, required[i]) != revisions[i]) throw new UnauthorizedAccessException();
+            }
         }
+
+        try
+        {
+            CheckAccess();
+            if (deployment != null)
+            {
+                if (elevation == null || !await elevation.RequestGrantAsync(HostElevationCapability.DockerComposeDeploy,
+                        deployment.ElevationTarget(), ct)) throw new UnauthorizedAccessException();
+                CheckAccess();
+            }
+        }
+        catch (Exception error) when (deployment != null)
+        {
+            throw new ComposeAuthorizationException(error);
+        }
+
+        // No retry on grant failure or an ambiguous transport outcome.
+        var result = await action();
+        CheckAccess();
         return result;
     }
 

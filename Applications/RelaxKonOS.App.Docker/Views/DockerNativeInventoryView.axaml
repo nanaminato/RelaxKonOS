@@ -12,7 +12,7 @@
             </StackPanel>
         </DataTemplate>
     </UserControl.Resources>
-    <Grid RowDefinitions="Auto,*" RowSpacing="12">
+    <Grid RowDefinitions="Auto,*,Auto" RowSpacing="12">
         <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
             <TextBlock Text="{docker:Loc docker.native.read_only}" TextWrapping="Wrap" VerticalAlignment="Center" />
             <Button Grid.Column="1" IsVisible="{Binding !Editing}" Content="{docker:Loc common.refresh}" Command="{Binding RefreshCommand}" />
@@ -63,8 +63,18 @@
                             </DataTemplate>
                         </ItemsControl.ItemTemplate>
                     </ItemsControl>
+                    <StackPanel IsVisible="{Binding ShowConfirmation}" Spacing="6">
+                        <CheckBox IsChecked="{Binding Confirmed, Mode=TwoWay}">
+                            <TextBlock Text="{docker:Loc docker.dispatch.confirm}" TextWrapping="Wrap" />
+                        </CheckBox>
+                        <Button Content="{docker:Loc docker.dispatch.apply}" Command="{Binding DeployCommand}" />
+                    </StackPanel>
                 </StackPanel>
             </Border>
         </ScrollViewer>
+        <StackPanel Grid.Row="2" Spacing="4" IsVisible="{Binding HasOperation}">
+            <SelectableTextBlock Text="{Binding OperationStatus}" TextWrapping="Wrap" />
+            <Button Content="{docker:Loc docker.dispatch.recover}" Command="{Binding RecoverCommand}" />
+        </StackPanel>
     </Grid>
 </UserControl>

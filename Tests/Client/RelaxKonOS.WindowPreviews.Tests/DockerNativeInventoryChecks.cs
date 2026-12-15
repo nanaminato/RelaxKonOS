@@ -190,6 +190,26 @@ internal static class DockerNativeInventoryChecks
         mock.Review = null;
         await model.ReviewAsync();
         if (mock.Review != null || model.ReviewStatus != "docker.review.stale") throw new Exception("Expired reference submitted");
+        mock.Source = Task.FromResult(source);
+        mock.Response = Task.FromResult(result);
+        await model.ReviewAsync();
+        await model.DeployAsync();
+        if (!model.ShowConfirmation || mock.Writes != 0) throw new Exception("Missing explicit confirmation");
+        model.Confirmed = true;
+        model.Profiles = "changed";
+        if (model.Confirmed || model.ShowConfirmation) throw new Exception("Confirmation survived edits");
+        await model.ReviewAsync();
+        model.Confirmed = true;
+        await model.DeployAsync();
+        model.CloseSourceCommand.Execute(null);
+        await model.RefreshAsync();
+        await model.DeployAsync();
+        if (mock.Writes != 1 || mock.Request?.Intent != new ComposeDeployIntent(mock.Review!.Target, "opaque", "review") ||
+            !model.OperationStatus.Contains("docker.dispatch.unknown") || !model.RecoverCommand.CanExecute(null))
+            throw new Exception("Lost response did not retain the original operation");
+        await model.RecoverAsync();
+        if (!model.OperationStatus.Contains("docker.dispatch.verified") || mock.Writes != 1 || model.RecoverCommand.CanExecute(null))
+            throw new Exception("Recovery dispatched a write or lost receipt");
         model.Retire();
         if (model.SourceRoot.Length != 0 || model.Editing) throw new Exception("Closed session retained a source draft");
         Console.WriteLine("PASS Docker Compose draft edits, selected input order, stale evidence, missing inputs and project isolation.");
@@ -202,9 +222,22 @@ internal static class DockerNativeInventoryChecks
         internal Task<ComposePreview> Response = null!;
         internal SelectComposeSource? Selection;
         internal ReviewComposeSource? Review;
+        internal ApplyReviewedCompose? Request;
+        internal int Writes;
         internal Task<DockerInventorySnapshot> Next = null!;
         protected override object? Invoke(MethodInfo? method, object?[]? args)
         {
+            if (method?.Name == nameof(IServerDockerResources.ApplyReviewedComposeAsync))
+            {
+                Writes++;
+                Request = (ApplyReviewedCompose)args![0]!;
+                return Task.FromException<ComposeReceipt>(new IOException("lost"));
+            }
+            if (method?.Name == nameof(IServerDockerResources.GetReviewedComposeOperationAsync))
+            {
+                if (Request?.OperationId != (Guid)args![0]!) throw new Exception("Wrong receipt");
+                return Task.FromResult(new ComposeReceipt(Request.OperationId, ComposePhase.Verified, DateTimeOffset.UtcNow));
+            }
             if (method?.Name == nameof(IServerDockerResources.SelectComposeSourceAsync))
             {
                 Selection = (SelectComposeSource)args![0]!;
