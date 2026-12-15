@@ -431,18 +431,23 @@ internal static class ExamplePackageChecks
                     throw new InvalidOperationException("Denied video access must offer explicit permission recovery.");
                 void CheckCompact(string culture)
                 {
-                    host.UpdateLayout();
-                    foreach (var control in new Control[] { hint, open, recovery })
+                    foreach (var width in new[] { 240, 320 })
                     {
-                        var start = control.TranslatePoint(default, view)!.Value;
-                        if (start.X < 0 || start.Y < 0 || start.X + control.Bounds.Width > view.Bounds.Width + 1 ||
-                            start.Y + control.Bounds.Height > view.Bounds.Height + 1)
-                            throw new InvalidOperationException($"Clipped video recovery in {culture}: {start} {control.Bounds} in {view.Bounds}.");
+                        view.Width = width;
+                        host.UpdateLayout();
+                        foreach (var control in new Control[] { hint, open, recovery })
+                        {
+                            var start = control.TranslatePoint(default, view)!.Value;
+                            if (start.X < 0 || start.Y < 0 || start.X + control.Bounds.Width > view.Bounds.Width + 1 ||
+                                start.Y + control.Bounds.Height > view.Bounds.Height + 1)
+                                throw new InvalidOperationException($"Clipped video recovery in {culture}: {start} {control.Bounds} in {view.Bounds}.");
+                        }
+                        var output = Directory.CreateDirectory(Path.Combine(System.AppContext.BaseDirectory, "preview-qa"));
+                        using var frame = new RenderTargetBitmap(new PixelSize(width, 180));
+                        frame.Render(view);
+                        var suffix = width == 320 ? "" : $"-{width}";
+                        frame.Save(Path.Combine(output.FullName, $"video-recovery-{culture}{suffix}.png"), PngBitmapEncoderOptions.Default);
                     }
-                    var output = Directory.CreateDirectory(Path.Combine(System.AppContext.BaseDirectory, "preview-qa"));
-                    using var frame = new RenderTargetBitmap(new PixelSize(320, 180));
-                    frame.Render(view);
-                    frame.Save(Path.Combine(output.FullName, $"video-recovery-{culture}.png"), PngBitmapEncoderOptions.Default);
                 }
                 CheckCompact("zh-CN");
                 settings.Language = "en-US";

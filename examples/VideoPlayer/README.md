@@ -1,5 +1,7 @@
 # RelaxKonOS Video Player example
 
+Below 280 DIP, the player reduces the side margins and spacing around the timeline. Volume and speed share a separate row below 480 DIP. Playback buttons keep their hit areas as the window narrows.
+
 This is a Windows `win-x64` development package that uses `LibVLCSharp.Avalonia` 3.10.1 and the official `VideoLAN.LibVLC.Windows` 3.0.24 runtime. The native runtime makes the resulting `.roapp` large (roughly 100 MB), but allows broad codec support without requiring VLC to be installed separately.
 
 For seekable videos, press a number on the top row or numeric keypad to jump through the timeline. **0** returns to the start, **5** goes halfway and **9** goes to 90%. A jump cancels any pending drag and keeps paused playback paused.

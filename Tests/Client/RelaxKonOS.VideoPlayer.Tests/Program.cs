@@ -548,6 +548,7 @@ try
                 if (view.VideoSurface.FindAncestorOfType<Border>()!.Bounds.Height < pictureBeforeResize)
                     throw new Exception("Growing the window reduced the video viewport.");
                 CheckControls(479, 300);
+                CheckControls(240);
                 CheckControls(540);
                 CheckControls(480);
             }
@@ -562,6 +563,11 @@ try
                     endPoint.X > hostWindow.ClientSize.Width || timeToggle.Bounds.Height < 32)
                     throw new Exception($"Time toggle overlaps or constrains the slider at {width}: {slider.Bounds}, {timeToggle.Bounds}, {endPoint}, {hostWindow.ClientSize}.");
                 var sound = view.FindControl<Slider>("VideoVolume")!;
+                var group = view.FindControl<Grid>("SoundControls")!;
+                var groupLeft = group.TranslatePoint(default, hostWindow)!.Value.X;
+                var parent = (Grid)group.Parent!;
+                if (group.Bounds.Width > parent.Bounds.Width || groupLeft < 0 || groupLeft + group.Bounds.Width > width)
+                    throw new Exception($"Sound controls exceed available width at {width}: {group.Bounds} in {parent.Bounds}.");
                 var origin = sound.TranslatePoint(default, hostWindow)!.Value;
                 var speedEdge = speedButton.TranslatePoint(new Point(speedButton.Bounds.Width, 0), hostWindow)!.Value;
                 if (speedButton.Bounds.Width < 48 || speedEdge.X > hostWindow.ClientSize.Width ||

@@ -240,6 +240,7 @@ internal static class NativeVideoChecks
                 Console.WriteLine("PASS overlapping desktop layers hide video without restarting playback");
                 return;
             }
+            await CheckFrames(240, 240);
             await CheckFrames(320, 240);
             await CheckSpeedMenu();
             await CheckFrames(540, 240);
