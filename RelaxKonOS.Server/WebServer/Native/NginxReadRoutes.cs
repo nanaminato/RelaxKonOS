@@ -19,6 +19,9 @@ internal static class NginxReadRoutes
             ([FromServices] NginxReadSession api, ClaimsPrincipal user, CancellationToken ct) => api.ListAsync(user, ct));
         group.MapGet(WebServerApiRoutes.ByIdPattern,
             (string id, [FromServices] NginxReadSession api, ClaimsPrincipal user, CancellationToken ct) => api.ListAsync(user, ct, id));
+        group.MapPost(WebServerApiRoutes.SitePreviewPattern,
+            (string id, SiteChangeIntent intent, [FromServices] NginxPreviewSession api, ClaimsPrincipal user,
+                CancellationToken ct) => api.PreviewAsync(id, intent, user, ct));
         group.MapGet(WebServerApiRoutes.SitesPattern,
             (string id, [FromServices] NginxReadSession api, ClaimsPrincipal user, CancellationToken ct) => api.SitesAsync(id, user, ct));
     }

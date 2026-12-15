@@ -9,11 +9,25 @@ using Microsoft.Extensions.Logging;
 using RelaxKonOS.Protocol.Common;
 using RelaxKonOS.Protocol.WebServers;
 using RelaxKonOS.Server.HostMode;
+using RelaxKonOS.Server.Observations;
 using RelaxKonOS.Server.WebServer.Native;
 
 internal static partial class NginxNativeChecks
 {
-    private static async Task HttpAsync(NginxReadSession api, ClaimsPrincipal user, string reference, string root)
+    private sealed class FixtureAuthority(NginxReviewContext context) : INginxReviewAuthority
+    {
+        internal int Calls;
+        internal bool Drift;
+        public Task<NginxReviewContext?> AuthorizeAsync(ObservationScope scope, string instanceRef,
+            SiteChangeIntent intent, CancellationToken ct)
+        {
+            Calls++;
+            return Task.FromResult<NginxReviewContext?>(Drift ? context with { PlanStamp = Guid.NewGuid().ToString() } : context);
+        }
+    }
+
+    private static async Task HttpAsync(NginxReadSession api, ClaimsPrincipal user, string reference, string root,
+        NginxPreviewSession preview, FixtureAuthority authority)
     {
         var builder = WebApplication.CreateBuilder();
         builder.Logging.ClearProviders();
@@ -21,6 +35,7 @@ internal static partial class NginxNativeChecks
         builder.Services.AddAuthorization();
         builder.Services.AddSingleton<IServerModeResolver>(new UploadSessionChecks.SystemMode());
         builder.Services.AddSingleton(api);
+        builder.Services.AddSingleton(preview);
         await using var app = builder.Build();
         app.Use(async (context, next) => { context.User = user; await next(); });
         app.UseAuthorization();
@@ -47,6 +62,26 @@ internal static partial class NginxNativeChecks
         TestAssert.Assert(obsolete.StatusCode == HttpStatusCode.NotFound && write.StatusCode == HttpStatusCode.MethodNotAllowed,
             "Old executable identifiers and unreviewed writes cannot enter the isolated reader.");
         var identity = (ClaimsIdentity)user.Identity!;
+        var row = sites.Items.Single();
+        var intent = new SiteChangeIntent(SiteChangeKind.Update, row.Revision, row.SiteRef,
+            Changes: [new(row.Listeners.Single().FieldRef, SiteFieldKind.ListenPort, Port: 8010)]);
+        TestAssert.Assert(await preview.PreviewAsync(reference, intent, user, default)
+            is Microsoft.AspNetCore.Http.HttpResults.ForbidHttpResult && authority.Calls == 0,
+            "Read-only access never reaches the host-wide inventory.");
+        var writeClaim = new Claim("write", "true");
+        identity.AddClaim(writeClaim);
+        var route = WebServerApiRoutes.SitePreview.Replace("{id}", reference);
+        using var response = await client.PostAsJsonAsync(route, intent, json);
+        response.EnsureSuccessStatusCode();
+        var result = await response.Content.ReadFromJsonAsync<SiteChangePreview>(json);
+        TestAssert.Assert(result?.Differences is [{ Before: "8000", After: "8010" }] && authority.Calls == 2,
+            "HTTP preview reauthorizes the complete plan.");
+        authority.Drift = true;
+        using var drift = await client.PostAsJsonAsync(route, intent, json);
+        identity.RemoveClaim(identity.FindFirst("write")!);
+        TestAssert.Assert(drift.StatusCode == HttpStatusCode.Conflict
+            && await File.ReadAllTextAsync(Path.Combine(root, "conf", "nginx.conf")) == "http { server { listen 8000; } }",
+            "A changed authorization plan invalidates preview without changing the entry.");
         var workspace = identity.FindFirst("workspace_id")!;
         identity.RemoveClaim(workspace);
         identity.AddClaim(new("workspace_id", Guid.NewGuid().ToString()));

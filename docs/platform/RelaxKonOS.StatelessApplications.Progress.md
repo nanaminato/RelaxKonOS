@@ -1,5 +1,9 @@
 # 内置应用无状态化实施记录
 
+## P2-02b · 隔离 HTTP 预览
+
+Windows AMD64 Debug，Server.Tests --nginx-native-only 通过。POST /{id}/sites/preview 在隔离 Kestrel 上验证端口差异、执行计划漂移冲突与配置原文不变。会话层验证缺少 files.write 时不访问全机清单。两轮授权分别构图并用同一评审复核。执行授权由测试夹具提供，生产尚无全机授权提供方，未注册生产路由。
+
 ## P2-02b · 跨实例独占性和脱敏差异
 
 Windows AMD64 Debug，Server.Tests --nginx-native-only 通过。隔离夹具验证完整清单缺图拒绝、共享物理文件禁写、重载要求变化使评审失效。域名和端口显示差异，目录与上游值隐藏。尚未验证真实主机清单完整性。

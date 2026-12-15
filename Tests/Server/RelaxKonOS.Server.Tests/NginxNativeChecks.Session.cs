@@ -45,7 +45,11 @@ internal static partial class NginxNativeChecks
         services.AddLogging();
         services.AddSingleton<IUserRepository>(users);
         services.AddSingleton<ISessionRepository>(sessions);
-        services.AddAuthorization(o => o.AddPolicy(FileAuthorizationPolicies.Read, p => p.RequireClaim("read")));
+        services.AddAuthorization(o =>
+        {
+            o.AddPolicy(FileAuthorizationPolicies.Read, p => p.RequireClaim("read"));
+            o.AddPolicy(FileAuthorizationPolicies.Write, p => p.RequireClaim("write"));
+        });
         using var provider = services.BuildServiceProvider();
         var validity = new SessionValidityService(provider.GetRequiredService<IServiceScopeFactory>());
         var scopes = new ObservationScopeFactory(provider.GetRequiredService<IAuthorizationService>(),
@@ -66,8 +70,9 @@ internal static partial class NginxNativeChecks
             await File.WriteAllTextAsync(entry, "http { server { listen 8000; } }");
             var catalog = new Catalog(new([bin], [config], [new(NginxEvidenceKind.Service, "unit", "1",
                 executable, root.FullName, root.FullName, entry, [])], []));
-            var api = new NginxReadSession(scopes, validity, new LocalNginxDiscovery(catalog, TimeProvider.System),
-                new NginxSiteObservation(TimeProvider.System));
+            var discovery = new LocalNginxDiscovery(catalog, TimeProvider.System);
+            var presenter = new NginxSiteObservation(TimeProvider.System);
+            var api = new NginxReadSession(scopes, validity, discovery, presenter);
             TestAssert.Assert(await api.ListAsync(principal, default) is ForbidHttpResult && catalog.Calls == 0,
                 "Authorization precedes all native discovery.");
             identity.AddClaim(new("read", "true"));
@@ -92,7 +97,11 @@ internal static partial class NginxNativeChecks
             TestAssert.Assert(await api.SitesAsync(reference, principal, default) is NotFound,
                 "A new entry at the old path cannot inherit its reference.");
             reference = await ListAsync();
-            await HttpAsync(api, principal, reference, root.FullName);
+            var authority = new FixtureAuthority(new(discovery, new NginxDirectorySource([config]), "approved",
+                false, _ => null, _ => false, _ => false));
+            var preview = new NginxPreviewSession(api, provider.GetRequiredService<IAuthorizationService>(),
+                authority, presenter, new NginxChangePlanner(presenter, TimeProvider.System));
+            await HttpAsync(api, principal, reference, root.FullName, preview, authority);
             var revokeAt = catalog.Calls + 2;
             catalog.During = calls => { if (calls == revokeAt) validity.ExpireSession(principal); };
             TestAssert.Assert(await api.SitesAsync(reference, principal, default) is ForbidHttpResult,

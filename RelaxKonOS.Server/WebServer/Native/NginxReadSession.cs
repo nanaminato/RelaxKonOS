@@ -16,12 +16,16 @@ internal interface INginxInstanceDiscovery
 internal sealed class NginxReadSession(ObservationScopeFactory scopes, SessionValidityService sessions,
     INginxInstanceDiscovery discovery, NginxSiteObservation presenter)
 {
-    private async Task<ObservationScope?> CaptureAsync(ClaimsPrincipal principal, CancellationToken ct)
+    internal async Task<ObservationScope?> CaptureAsync(ClaimsPrincipal principal, CancellationToken ct)
     {
         if (!sessions.IsLiveSession(principal)) return null;
         var scope = await scopes.CreateAsync(principal, ObservationPolicy.Nginx, ct);
         return scope?.SessionId != null && scope.Execution != null ? scope : null;
     }
+
+    internal static bool ValidInstanceRef(string value) => value is { Length: 67 }
+        && value.StartsWith("ni_", StringComparison.Ordinal)
+        && value.AsSpan(3).IndexOfAnyExcept("0123456789abcdef") < 0;
 
     internal async Task<IResult> ListAsync(ClaimsPrincipal principal, CancellationToken ct, string? instanceRef = null)
     {
@@ -45,8 +49,7 @@ internal sealed class NginxReadSession(ObservationScopeFactory scopes, SessionVa
 
     internal async Task<IResult> SitesAsync(string instanceRef, ClaimsPrincipal principal, CancellationToken ct)
     {
-        if (instanceRef is not { Length: 67 } || !instanceRef.StartsWith("ni_", StringComparison.Ordinal)
-            || instanceRef.AsSpan(3).IndexOfAnyExcept("0123456789abcdef") >= 0) return Results.NotFound();
+        if (!ValidInstanceRef(instanceRef)) return Results.NotFound();
         var scope = await CaptureAsync(principal, ct);
         if (scope == null) return Results.Forbid();
         var before = await discovery.ObserveAsync(scope, ct);
