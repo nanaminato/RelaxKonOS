@@ -23,6 +23,7 @@ internal sealed record ObservationPolicy
         new(RuntimeCatalogEndpoints.ReadPolicy, ServerHostFeature.PrivilegedOperations, false);
     public static ObservationPolicy ListFiles { get; } = new(FileAuthorizationPolicies.List, null, true);
     public static ObservationPolicy ReadFile { get; } = new(FileAuthorizationPolicies.Read, null, true);
+    public static ObservationPolicy Nginx { get; } = new(FileAuthorizationPolicies.Read, ServerHostFeature.WebServer, true);
 }
 
 internal sealed record ObservationScope(string HostId, Guid SubjectId, Guid WorkspaceId, Guid DeviceId,
@@ -49,7 +50,7 @@ internal sealed class ObservationScopeFactory(IAuthorizationService authorizatio
 
         var capability = principal.HasClaim(RelaxKonOsAuthSchemes.TokenTypeClaim, RelaxKonOsAuthSchemes.FileCapabilityTokenType);
         var app = principal.FindFirstValue("app_id");
-        if (capability && (!policy.EffectiveUser || string.IsNullOrWhiteSpace(app))) return null;
+        if (capability && (policy == ObservationPolicy.Nginx || !policy.EffectiveUser || string.IsNullOrWhiteSpace(app))) return null;
         if (!(await authorization.AuthorizeAsync(principal, null, policy.ReadPolicy)).Succeeded) return null;
         ct.ThrowIfCancellationRequested();
         if (!validity.IsValid(principal)) return null;

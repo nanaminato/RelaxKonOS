@@ -1,5 +1,9 @@
 # 内置应用无状态化实施记录
 
+## P2-02a · 站点观察协议与范围隔离
+
+Windows AMD64 Debug。Server.Tests --nginx-native-only 与 --observations-only 通过。核对受限字段序列化、跨会话/工作区/设备/应用引用变化、无会话拒绝及启动证据冲突禁写。原始配置节点仅在服务内部使用。只读协议切片尚未映射生产路由，未替换客户端。
+
 ## P2-02a · 续期重载前核验
 
 Windows AMD64 Debug。Server.Tests 七组存储、证书、原生图、清理和 WebServer 检查通过，含隔离配置无绑定阻断、域名不匹配、额外同路径引用、同名重建和原文变化。官网证书、生产 Helper、Linux 重载、跨实例别名和重载后 TLS 握手未验。升级前仅有旧 JSON 的站点不自动获得续期部署权，需显式重新确认 TLS 配置。
