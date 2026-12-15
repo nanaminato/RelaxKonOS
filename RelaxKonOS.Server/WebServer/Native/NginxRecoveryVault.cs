@@ -16,10 +16,10 @@ internal sealed partial class NginxDirectorySource
     {
         // The execution plan must include every allowed configuration root, including
         // currently empty glob directories. Never add a backup there.
-        if (_roots.Count == 0) throw new UnauthorizedAccessException();
+        if (AuthorizedRoots.Count == 0) throw new UnauthorizedAccessException();
         var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
         var vault = Validate(directory) + Path.DirectorySeparatorChar;
-        foreach (var root in _roots.Keys)
+        foreach (var root in AuthorizedRoots)
         {
             var path = root + Path.DirectorySeparatorChar;
             if (path.StartsWith(vault, comparison) || vault.StartsWith(path, comparison))

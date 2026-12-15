@@ -1,5 +1,9 @@
 # 内置应用无状态化实施记录
 
+## P3-01 · 提取目录句柄检查
+
+将 Nginx 的目录祖先核对、文件身份、拒绝链接与限长读取提取至 [PinnedDirectoryReader](../../RelaxKonOS.Server/Files/PinnedDirectoryReader.cs)。调用方仍需先授权并在正确 OS 身份下运行。Nginx 保留自己的通配规则、事务打开和恢复目录判定。Windows Debug 的 --nginx-native-only、--docker-observation-only、--docker-resources-only、--observations-only 通过，未重跑 Linux 和 Windows 实机事务。
+
 ## P3-01 · 跨请求重读引用
 
 本机 Engine 采集每轮独占连接，观察密钥改为进程内共享。同进程同一授权代次的未变资源可跨连接复核，进程重启与作用域变化仍使引用失效。Windows Debug 的 --docker-observation-only 使用两次独立 HTTP 连接比较资源键与修订，连同 --docker-resources-only 和 --observations-only 通过。

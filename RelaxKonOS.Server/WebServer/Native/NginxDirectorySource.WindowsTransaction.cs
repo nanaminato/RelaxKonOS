@@ -35,7 +35,7 @@ internal sealed partial class NginxDirectorySource
             if (transaction.IsInvalid) return SiteExchange.Conflict;
             // Closing an uncommitted transaction discards all staged writes. Close the data
             // handle first but keep the ancestors pinned until commit has returned.
-            using (var current = Authorized(path, false, transaction))
+            using (var current = Authorized(path, false, target => OpenTransactionalTarget(target, transaction)))
             {
                 if (current.Identity != expected.Identity || current.Stamp != expected.PathStamp)
                     return SiteExchange.Conflict;
