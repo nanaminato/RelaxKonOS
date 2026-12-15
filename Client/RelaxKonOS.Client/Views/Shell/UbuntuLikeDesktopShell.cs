@@ -123,6 +123,9 @@ public sealed class UbuntuLikeDesktopShell() : LauncherDesktopShellBase(BuiltInS
         var layout = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto,*") };
         activities = new Button
         {
+            Name = "UbuntuActivities",
+            VerticalAlignment = VerticalAlignment.Center,
+            VerticalContentAlignment = VerticalAlignment.Center,
             Height = 30, Padding = new Thickness(14, 0),
             BorderThickness = new Thickness(1),
         };

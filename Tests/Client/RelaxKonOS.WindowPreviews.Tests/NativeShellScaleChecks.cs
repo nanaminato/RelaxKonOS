@@ -1,6 +1,8 @@
 using System.Reflection;
 using System.Runtime.InteropServices;
 using RelaxKonOS.Client.Services.Dialogs;
+using RelaxKonOS.Client.Services.HostSettings;
+using RelaxKonOS.Protocol.Settings;
 using RelaxKonOS.Core.Applications;
 using Rect = RelaxKonOS.Core.Primitives.Rect;
 using RelaxKonOS.Client.Apps.Explorer.Dialogs;
@@ -536,9 +538,21 @@ internal static class NativeShellScaleChecks
         typeof(RelaxKonOS.Client.App).GetProperty("Services")!.SetValue(null, services);
         var apps = new ApplicationManager(windows, services);
         var previewSession = DispatchProxy.Create<IAuthSession, SettingsWindowSession>();
+        // Supply a real clock snapshot so the one-second tick cannot replace the preview time with a placeholder.
+        var time = DispatchProxy.Create<IHostTimeService, RemoteClockProxy>();
+        var connection = new RelaxKonOS.AppSDK.HostSettingsConnection("native-scale", Guid.NewGuid(), Guid.NewGuid());
+        var observed = new DateTimeOffset(2026, 12, 12, 12, 59, 0, TimeSpan.Zero);
+        ((RemoteClockProxy)time).Handler = (method, _) => method.Name switch
+        {
+            "CaptureConnection" => connection,
+            "IsCurrent" => true,
+            "ReadAsync" => Task.FromResult(new HostTimeSnapshot(new("Australia/Lord_Howe", [], "test", observed, "test"),
+                new("host/time", SettingsScope.HostMachine), new(SettingsCapabilityState.Available))),
+            _ => throw new InvalidOperationException(method.Name)
+        };
         var vm = new DesktopShellViewModel(windows, apps, settings,
             language, previewSession, ssh, () => { },
-            null!, null!, null!, null!, null!, null!, null!, null!, null!, null!, null!, null!, null);
+            null!, null!, null!, null!, null!, null!, null!, null!, null!, null!, null!, time, null);
         var launcherName = locale switch
         {
             "zh-CN" => "跨区域服务器应用安装与组件管理中心（国际化工作区部署、长标题显示、系统组件配置与多语言窗口无障碍键盘导航验证）",
@@ -571,12 +585,14 @@ internal static class NativeShellScaleChecks
         var overlays = DispatchProxy.Create<IShellOverlayService, DesktopClipboardProxy>();
         var state = new ShellStateStore();
         state.Publish(vm);
-        vm.Clock = "23:59";
-        vm.DateText = "2026-12-12";
-        vm.FullDateText = new DateTime(2026, 12, 12).ToString("D", System.Globalization.CultureInfo.GetCultureInfo(language.CurrentLanguage));
+        if (!closeChecks && exercise is null)
+        {
+            ((SettingsWindowSession)(object)previewSession).State = AuthSessionState.Authenticated;
+            vm.ResetHostClock();
+        }
         state.PublishDesktop(new ShellDesktopState([new(new("test.native"), launcherName, "N", null)], [], true,
             IsWorkspaceDesktop: true, Wallpaper: settings.CurrentWallpaper, TaskbarEntries: groups,
-            Clock: vm.Clock, DateText: vm.DateText, FullDateText: vm.FullDateText));
+            Clock: vm.Clock, DateText: vm.DateText, FullDateText: vm.FullDateText, HostZoneText: vm.HostZoneText));
         var snapshot = DispatchProxy.Create<ILocalizationSnapshot, DesktopClipboardProxy>();
         ((DesktopClipboardProxy)(object)snapshot).Handler = (method, args) =>
             method.Name == "get_Language" ? language.CurrentLanguage :
@@ -728,6 +744,15 @@ internal static class NativeShellScaleChecks
                             $"clipped={tile.GetVisualDescendants().OfType<TextBlock>().Any(b => b.TextLayout.TextLines.Any(line => line.HasCollapsed))}");
                     if (shell is UbuntuLikeDesktopShell)
                     {
+                        var activities = shell.View.GetVisualDescendants().OfType<Button>()
+                            .Single(button => button.Name == "UbuntuActivities");
+                        var caption = activities.GetVisualDescendants().OfType<TextBlock>()
+                            .First(text => Equals(text.Text, activities.Content));
+                        var bar = activities.GetVisualAncestors().OfType<Grid>().Single(grid => grid.Name == "UbuntuTopBar");
+                        var captionCenter = caption.TranslatePoint(new Point(0, caption.Bounds.Height / 2), bar)!.Value.Y;
+                        if (Math.Abs(captionCenter - bar.Bounds.Height / 2) > 1.5 ||
+                            caption.TextLayout.TextLines.Any(line => line.HasCollapsed))
+                            throw new InvalidOperationException($"Ubuntu Activities label clipped or off center at {scale}%: {captionCenter} in {bar.Bounds}.");
                         var dock = shell.View.GetVisualDescendants().OfType<Button>()
                             .First(b => b.CommandParameter is TaskbarGroupViewModel).FindAncestorOfType<ScrollViewer>()!;
                         var track = dock.GetVisualDescendants().OfType<Avalonia.Controls.Primitives.ScrollBar>()
@@ -796,8 +821,12 @@ internal static class NativeShellScaleChecks
                     example.ToggleQuickSettingsCommand.Execute(null);
                     await Task.Delay(120);
                     var quick = shell.View.FindControl<ScrollViewer>("QuickScroll")!;
-                    foreach (var name in new[] { "QuickDisplaySettings", "QuickPersonalization", "QuickOpenSettings" })
-                        CheckVisible(shell.View.FindControl<Button>(name)!, quick);
+                    if (shell.View.FindControl<TextBlock>("QuickHostZone")?.Text != vm.HostZoneText ||
+                        !vm.HostZoneText.Contains("Australia/Lord_Howe") || vm.Clock == "—:—")
+                        throw new InvalidOperationException("Quick settings lost the host time or time zone.");
+                    foreach (var name in new[] { "QuickClock", "QuickDate", "QuickHostZone", "QuickDisplaySettings",
+                                 "QuickPersonalization", "QuickTimeLanguage", "QuickOpenSettings" })
+                        CheckVisible(shell.View.FindControl<Control>(name)!, quick);
                     CaptureScale("quick-settings-200");
                     var top = quick.TranslatePoint(default, host)!.Value;
                     var bottom = quick.TranslatePoint(new Point(quick.Bounds.Width, quick.Bounds.Height), host)!.Value;
@@ -805,7 +834,7 @@ internal static class NativeShellScaleChecks
                         throw new InvalidOperationException("Quick settings exceed the desktop area.");
                     DismissDesktop();
                     if (example.IsQuickSettingsOpen) throw new InvalidOperationException("Quick settings remained open.");
-                    Console.WriteLine("PASS: all three quick settings fit at 200% scale.");
+                    Console.WriteLine("PASS: host clock, zone and all four quick settings fit at 200% scale.");
                 }
                 else
                 {
