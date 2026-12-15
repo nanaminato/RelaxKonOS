@@ -42,7 +42,20 @@ public sealed class CloudEntryRow(CloudEntryDto entry, Func<string, string> labe
 /// A crumb in the cloud path bar; the depth counts folders below the connection root, so the
 /// last crumb is the folder currently open and is the one without a separator after it.
 /// </summary>
-public sealed record CloudBreadcrumb(string Label, int Depth, bool IsLast = false)
+public sealed record CloudBreadcrumb(string Label, string DisplayPath, int Depth, bool IsLast)
 {
+    public static IReadOnlyList<CloudBreadcrumb> Build(string account, IReadOnlyList<CloudEntryDto> folders)
+    {
+        var result = new List<CloudBreadcrumb>(folders.Count + 1) { new(account, account, 0, folders.Count == 0) };
+        var path = account;
+        for (var index = 0; index < folders.Count; index++)
+        {
+            var label = folders[index].Name;
+            path += " › " + label;
+            result.Add(new(label, path, index + 1, index + 1 == folders.Count));
+        }
+        return result;
+    }
+
     public override string ToString() => Label;
 }

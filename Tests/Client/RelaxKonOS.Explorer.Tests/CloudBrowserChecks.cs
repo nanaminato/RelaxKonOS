@@ -74,10 +74,12 @@ internal static class CloudBrowserChecks
         cache.Append(account.Id, null, "third", new([], null));
         check(!cache.TryGet(account.Id, null, out _), "Cloud listings expire after five minutes");
 
-        var crumbs = new CloudBreadcrumb[]
-        {
-            new("Personal", 0), new("Photos", 1), new("2026", 2),
-        };
+        var crumbs = CloudBreadcrumb.Build("Personal", [
+            new("id-a", "Photos", true, null, null), new("id-b", "Photos", true, null, null)
+        ]);
+        check(crumbs[0].DisplayPath == "Personal" && crumbs[1].DisplayPath == "Personal › Photos" &&
+            crumbs[2].DisplayPath == "Personal › Photos › Photos" && !crumbs[1].IsLast && crumbs[2].IsLast,
+            "Cloud paths distinguish repeated names without exposing provider references");
         check(crumbs[0].Depth == 0 && crumbs[^1].Depth == 2,
             "A crumb counts the folders below the connection root so the first crumb returns to it");
     }

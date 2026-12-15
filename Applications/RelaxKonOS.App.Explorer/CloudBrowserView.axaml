@@ -217,7 +217,8 @@
                                             <Button Classes="crumb" Content="{Binding Label}" Tag="{Binding Depth}"
                                                     MaxWidth="{Binding $parent[ScrollViewer].Viewport.Width}"
                                                     AutomationProperties.Name="{Binding Label}"
-                                                    Click="Breadcrumb_Click" ToolTip.Tip="{Binding Label}">
+                                                    AutomationProperties.HelpText="{Binding DisplayPath}"
+                                                    Click="Breadcrumb_Click" ToolTip.Tip="{Binding DisplayPath}">
                                                 <Button.ContentTemplate>
                                                     <DataTemplate><TextBlock Text="{Binding}" TextTrimming="CharacterEllipsis" /></DataTemplate>
                                                 </Button.ContentTemplate>

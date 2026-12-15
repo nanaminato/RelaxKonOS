@@ -320,9 +320,7 @@ public partial class CloudBrowserView : UserControl, IExplorerCloudBrowser, IExp
     private void PresentPath()
     {
         var name = Current?.Name ?? "";
-        var crumbs = new List<CloudBreadcrumb> { new(name, 0, _folders.Count == 0) };
-        for (var depth = 0; depth < _folders.Count; depth++)
-            crumbs.Add(new CloudBreadcrumb(_folders[depth].Name, depth + 1, depth + 1 == _folders.Count));
+        var crumbs = CloudBreadcrumb.Build(name, _folders);
         // Paging and status updates must not replace the focused ancestor.
         if (Breadcrumbs.ItemsSource is not IEnumerable<CloudBreadcrumb> previous || !previous.SequenceEqual(crumbs))
         {

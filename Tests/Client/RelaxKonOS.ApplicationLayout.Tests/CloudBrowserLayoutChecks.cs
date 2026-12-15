@@ -234,7 +234,7 @@ internal static class CloudBrowserLayoutChecks
         var trail = view.FindControl<ScrollViewer>("CrumbScroll")!;
         var longFolder = new string('W', 150);
         folders.Add(new("ref-photos", longFolder, true, null, null));
-        folders.Add(new("ref-nested", "Nested", true, null, null));
+        folders.Add(new("ref-nested", "2026", true, null, null));
         Invoke(view, "PresentPath");
         Pump(host);
         var crumbs = trail.GetVisualDescendants().OfType<Button>().ToArray();
@@ -256,7 +256,11 @@ internal static class CloudBrowserLayoutChecks
         TrailKey(Key.End, PhysicalKey.End);
         TrailKey(Key.Left, PhysicalKey.ArrowLeft);
         Check(crumbs[^2].IsFocused && crumbs[^2].Bounds.Width <= trail.Viewport.Width + 1 &&
-            Equals(ToolTip.GetTip(crumbs[^2]), longFolder), "Long cloud folders fit and expose the full name");
+            ToolTip.GetIsOpen(crumbs[^2]) && Equals(ToolTip.GetTip(crumbs[^2]), $"{accountName} › 2026 › {longFolder}"),
+            "Keyboard focus on a clipped cloud folder reveals its path from the account");
+        Check(Avalonia.Automation.AutomationProperties.GetHelpText(crumbs[1]) == $"{accountName} › 2026" &&
+            Avalonia.Automation.AutomationProperties.GetHelpText(crumbs[^1]) == $"{accountName} › 2026 › {longFolder} › 2026",
+            "Repeated cloud folder names have distinct accessible paths");
         TrailKey(Key.Left, PhysicalKey.ArrowLeft);
         var offsetBeforeRefresh = trail.Offset;
         Invoke(view, "PresentPath");
