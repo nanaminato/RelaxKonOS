@@ -62,8 +62,14 @@ internal static class ReviewedComposeDeploymentChecks
             catch (UnauthorizedAccessException) { }
             allowed = true;
             TestAssert.Assert(await fresh.ReconcileAsync(grant, id, default) == lost, "Unknown readback promoted to success");
-            host.Verified = true;
-            foreach (var drift in new[] { "operation", "fingerprint", "engine", "replacement", "image", "mount",
+            var entry = await Journal().FindAsync(grant, id, intent, default) ?? throw new Exception("Missing journal");
+            var proof = entry.Completion ?? throw new Exception("Missing completion");
+            TestAssert.Assert(!((proof with { Operation = Guid.NewGuid() }).Matches(grant, entry)) &&
+                !((proof with { Fingerprint = "other" }).Matches(grant, entry)) &&
+                !((proof with { Members = [proof.Members[0], proof.Members[0]] }).Matches(grant, entry)) &&
+                !((proof with { Members = proof.Members.Skip(1).ToArray() }).Matches(grant, entry)),
+                "Foreign or incomplete receipt accepted");
+            foreach (var drift in new[] { "engine", "replacement", "image", "mount",
                 "port", "stopped", "missing", "extra" })
             {
                 host.Inventory.Drift = drift;
@@ -88,6 +94,18 @@ internal static class ReviewedComposeDeploymentChecks
             }
             try { await fresh.ApplyAsync(grant, id, intent, default); throw new Exception("Damaged journal accepted"); }
             catch (InvalidDataException) { }
+            using (var db = new SqliteConnection(connection))
+            {
+                await db.OpenAsync();
+                using var command = db.CreateCommand();
+                command.CommandText = """
+                    UPDATE docker_compose_operations SET generation=generation-1,
+                        protected_record=zeroblob(length(protected_record))
+                    """;
+                await command.ExecuteNonQueryAsync();
+            }
+            try { await fresh.ReconcileAsync(grant, id, default); throw new Exception("Tampered completion accepted"); }
+            catch (System.Security.Cryptography.CryptographicException) { }
             TestAssert.Assert(host.Writes == 1, "Damaged journal caused replay");
             Console.WriteLine("PASS Compose durable reservation, concurrent replay, lost reply, scoped lookup and read-only recovery.");
         }
@@ -105,22 +123,21 @@ internal static class ReviewedComposeDeploymentChecks
     {
         internal int Writes;
         internal int Reads;
-        internal bool Verified;
         internal readonly TaskCompletionSource Started = new(TaskCreationOptions.RunContinuationsAsynchronously);
         internal readonly TaskCompletionSource Release = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        public async Task DispatchAsync(DockerReadGrant grant, Guid operation, VerifiedComposeCandidate candidate, CancellationToken ct)
+        public async Task<ComposeCompletion> DispatchAsync(DockerReadGrant grant, Guid operation, VerifiedComposeCandidate candidate, CancellationToken ct)
         {
             Interlocked.Increment(ref Writes);
             Started.TrySetResult();
             await Release.Task.WaitAsync(ct);
-            throw new IOException("Lost receipt");
+            Inventory.Drift = "missing";
+            return Inventory.Complete(grant, operation, candidate);
         }
         internal readonly ComposeReadbackFixture Inventory = new();
-        public IDockerInventoryReader OpenInventory(DockerReadGrant grant) => Inventory;
-        public Task<ComposeCompletion?> ReadCompletionAsync(DockerReadGrant grant, ComposeEntry expected, CancellationToken ct)
+        public IDockerInventoryReader OpenInventory(DockerReadGrant grant)
         {
-            Reads++;
-            return Task.FromResult(Verified ? Inventory.Complete(grant, expected) : null);
+            if (++Reads == 1) throw new IOException("Lost readback");
+            return Inventory;
         }
     }
 }

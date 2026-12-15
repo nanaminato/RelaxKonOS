@@ -1,5 +1,11 @@
 # 内置应用无状态化实施记录
 
+## P3-01 · 完成凭据持久化与四个中断点
+
+执行端返回完成凭据后，先检查操作号、Engine、评审指纹、完整容器 ID 与各服务成员数，再将最小成员摘要和 CompletionRecorded 阶段原子写入原受保护记录，保留 Engine 排他。只有已存凭据与独立观察匹配才可转 Verified。恢复不从现有容器或外部效果重新生成凭据。
+
+Windows x64 Debug 重新运行 --docker-reviewed-recovery-only。真实终止测试子进程，预留后为 NotDispatched，开始派发及模拟效果出现但凭据未存时均为 Unconfirmed，凭据落盘后独立回读匹配为 Verified。此结果更新前述三阶段演练的模拟效果判定。损坏密文、改动代次、凭据缺员及重复 ID 均拒绝。--docker-process-recovery-only、--host-storage-only、--docker-observation-only、--docker-resources-only、--docker-compose-code-only、--observations-only、--docker-isolated-render-only 通过。派发和成员事实仍由夹具提供。
+
 ## P3-01 · 操作完成凭据与容器独立回读
 
 [回读判定](../../RelaxKonOS.Server/Docker/ComposeReadback.cs) 不再接受单个成功布尔值。核对执行端提供的操作号、Engine、评审指纹及成员证明，再独立读取容器，验证完整 ID、镜像、状态、Compose 来源线索、卷挂载和端口映射。端口协议、目标、地址与发布端口进入观察修订。缺失凭据或不匹配时不得记为成功。

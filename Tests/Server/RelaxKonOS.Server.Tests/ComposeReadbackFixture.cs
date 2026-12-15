@@ -2,24 +2,18 @@ using RelaxKonOS.Server.Docker;
 
 internal sealed class ComposeReadbackFixture : IDockerInventoryReader
 {
-    private EngineFact[] rows = [];
+    internal EngineFact[] Rows = [];
     internal string Drift = "";
 
-    internal ComposeCompletion Complete(DockerReadGrant grant, ComposeEntry entry)
+    internal ComposeCompletion Complete(DockerReadGrant grant, Guid id, VerifiedComposeCandidate entry)
     {
-        rows = entry.Impacts.Select((impact, i) => new EngineFact(EngineResourceKind.Container,
+        Rows = entry.Impacts.Select((impact, i) => new EngineFact(EngineResourceKind.Container,
             impact.Service, new string("abcdef"[i], 64), "running",
             Mounts: impact.NamedMounts == 0 ? [] : [new("volume", "data", "/data", false)],
             Compose: new(entry.Project, "/root", "compose.yaml", impact.Service),
             ImageId: "sha256:" + new string('c', 64),
             Ports: impact.PublishedPorts == 0 ? [] : [new("tcp", 80, "127.0.0.1", 8080)])).ToArray();
-        var proof = new ComposeCompletion(entry.Id, grant.EngineId, entry.Fingerprint, rows.Select(ComposeMemberProof.From).ToArray());
-        return Drift switch
-        {
-            "operation" => proof with { Operation = Guid.NewGuid() },
-            "fingerprint" => proof with { Fingerprint = "other" },
-            _ => proof
-        };
+        return new(id, grant.EngineId, entry.Fingerprint, Rows.Select(ComposeMemberProof.From).ToArray());
     }
 
     public Task<string> EngineIdAsync(DockerReadGrant grant, CancellationToken ct) =>
@@ -27,7 +21,7 @@ internal sealed class ComposeReadbackFixture : IDockerInventoryReader
 
     public Task<IReadOnlyList<EngineFact>> ReadAsync(DockerReadGrant grant, EngineResourceKind kind, CancellationToken ct)
     {
-        var data = rows.ToArray();
+        var data = Rows.ToArray();
         var first = data[0];
         data[0] = Drift switch
         {

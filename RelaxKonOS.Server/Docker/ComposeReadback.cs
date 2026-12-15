@@ -6,7 +6,27 @@ namespace RelaxKonOS.Server.Docker;
 // The executor must supply a protected, operation-bound completion record. Never construct one
 // from a project label, a client request, or the verification scan itself.
 internal sealed record ComposeCompletion(Guid Operation, string EngineId, string Fingerprint,
-    IReadOnlyList<ComposeMemberProof> Members);
+    IReadOnlyList<ComposeMemberProof> Members)
+{
+    internal bool Matches(DockerReadGrant grant, ComposeEntry entry)
+    {
+        if (Operation != entry.Id || EngineId != grant.EngineId || Fingerprint != entry.Fingerprint ||
+            Members is not { Count: > 0 and <= 4096 }) return false;
+
+        var ids = new HashSet<string>(StringComparer.Ordinal);
+        var counts = new Dictionary<string, int>(StringComparer.Ordinal);
+        foreach (var member in Members)
+        {
+            if (member == null || member.ContainerId is not { Length: 64 } || !member.ContainerId.All(char.IsAsciiHexDigitLower) ||
+                member.Digest is not { Length: 64 } || !member.Digest.All(char.IsAsciiHexDigitUpper) ||
+                member.Service is not { Length: > 0 and <= 128 } || !ids.Add(member.ContainerId)) return false;
+            counts[member.Service] = counts.GetValueOrDefault(member.Service) + 1;
+        }
+        return counts.Count == entry.Impacts.Length &&
+            entry.Impacts.All(i => counts.TryGetValue(i.Service, out var count) &&
+                count == (i.Change == "retain_orphan" ? i.ExistingContainers : 1));
+    }
+}
 
 internal sealed record ComposeMemberProof(string Service, string ContainerId, string Digest)
 {
@@ -28,10 +48,8 @@ internal static class ComposeReadback
         CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
-        var receipt = await host.ReadCompletionAsync(grant, entry, ct);
-        if (receipt == null || receipt.Operation != entry.Id || receipt.EngineId != grant.EngineId ||
-            receipt.Fingerprint != entry.Fingerprint || receipt.Members.Count == 0 ||
-            receipt.Members.DistinctBy(m => m.ContainerId).Count() != receipt.Members.Count) return false;
+        var receipt = entry.Completion;
+        if (receipt == null || !receipt.Matches(grant, entry)) return false;
 
         var reader = host.OpenInventory(grant);
         using var cleanup = reader as IDisposable;

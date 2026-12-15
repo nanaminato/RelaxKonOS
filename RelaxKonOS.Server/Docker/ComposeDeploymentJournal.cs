@@ -7,14 +7,14 @@ using RelaxKonOS.Server.Storage;
 
 namespace RelaxKonOS.Server.Docker;
 
-internal enum ComposePhase { Prepared, Dispatching, Unconfirmed, Verified, NotDispatched }
+internal enum ComposePhase { Prepared, Dispatching, Unconfirmed, Verified, NotDispatched, CompletionRecorded }
 internal sealed record ComposeTransition(ComposePhase Phase, DateTimeOffset At);
 internal sealed record ComposeReceipt(Guid OperationId, ComposePhase Phase, DateTimeOffset UpdatedAt);
 internal sealed record ComposeEntry(Guid Id, Guid HostRun, string Owner, string Engine, string Request, string Project,
-    string Fingerprint, ComposeServiceImpact[] Impacts, ComposeTransition[] History)
+    string Fingerprint, ComposeServiceImpact[] Impacts, ComposeTransition[] History, ComposeCompletion? Completion)
 {
     internal ComposePhase Phase => History[^1].Phase;
-    internal bool Pending => Phase is ComposePhase.Prepared or ComposePhase.Dispatching or ComposePhase.Unconfirmed;
+    internal bool Pending => Phase is ComposePhase.Prepared or ComposePhase.Dispatching or ComposePhase.CompletionRecorded or ComposePhase.Unconfirmed;
     internal ComposeReceipt Receipt => new(Id, Phase, History[^1].At);
 }
 
@@ -75,7 +75,10 @@ internal sealed class ComposeDeploymentJournal(IConfiguration config, IHostEnvir
         if (entry.Id != id || entry.HostRun == Guid.Empty || entry.Request != row.GetString(5) ||
             entry.Owner != owner || entry.Engine != Engine(grant) || entry.Engine != row.GetString(1) ||
             entry.History is not { Length: > 0 } || entry.History.Length - 1 != row.GetInt64(3) ||
-            entry.Pending != row.GetBoolean(2)) throw new InvalidDataException();
+            entry.Pending != row.GetBoolean(2) ||
+            (entry.Completion != null) != entry.History.Any(h => h.Phase == ComposePhase.CompletionRecorded) ||
+            entry.Completion != null && !entry.Completion.Matches(grant, entry) ||
+            entry.Phase == ComposePhase.Verified && entry.Completion == null) throw new InvalidDataException();
         if (intent != null && entry.Request != Hash(intent)) throw new DockerReadException("docker.operation_conflict");
         return entry;
     }
@@ -86,7 +89,7 @@ internal sealed class ComposeDeploymentJournal(IConfiguration config, IHostEnvir
         ct.ThrowIfCancellationRequested();
         if (id == Guid.Empty || candidate.ExpiresAt <= clock.GetUtcNow()) throw new DockerReadException("docker.source_conflict");
         var entry = new ComposeEntry(id, HostRun, Owner(grant), Engine(grant), Hash(intent), candidate.Project,
-            candidate.Fingerprint, candidate.Impacts.ToArray(), [new(ComposePhase.Prepared, clock.GetUtcNow())]);
+            candidate.Fingerprint, candidate.Impacts.ToArray(), [new(ComposePhase.Prepared, clock.GetUtcNow())], null);
         if (await SaveAsync(entry, ct)) return (entry, true);
         var existing = await FindAsync(grant, id, intent, ct);
         if (existing != null) return (existing, false);
@@ -98,11 +101,28 @@ internal sealed class ComposeDeploymentJournal(IConfiguration config, IHostEnvir
             ? "docker.operation_conflict" : "docker.engine_busy");
     }
 
+    internal async Task<ComposeEntry> RecordCompletionAsync(DockerReadGrant grant, ComposeEntry prior,
+        ComposeCompletion completion, CancellationToken ct)
+    {
+        if (prior.Phase != ComposePhase.Dispatching || prior.Completion != null ||
+            prior.Owner != Owner(grant) || prior.Engine != Engine(grant) || !completion.Matches(grant, prior))
+            throw new DockerReadException("docker.completion_unverified");
+        var entry = prior with
+        {
+            Completion = completion with { Members = completion.Members.ToArray() },
+            History = [.. prior.History, new(ComposePhase.CompletionRecorded, clock.GetUtcNow())]
+        };
+        if (!await SaveAsync(entry, ct)) throw new DockerReadException("docker.operation_conflict");
+        return entry;
+    }
+
     internal async Task<ComposeEntry> AdvanceAsync(ComposeEntry prior, ComposePhase next, CancellationToken ct)
     {
         if ((prior.Phase, next) is not ((ComposePhase.Prepared, ComposePhase.NotDispatched or ComposePhase.Dispatching)
-            or (ComposePhase.Dispatching, ComposePhase.Unconfirmed or ComposePhase.Verified)
-            or (ComposePhase.Unconfirmed, ComposePhase.Verified))) throw new InvalidOperationException();
+            or (ComposePhase.Dispatching, ComposePhase.Unconfirmed)
+            or (ComposePhase.CompletionRecorded, ComposePhase.Unconfirmed or ComposePhase.Verified)
+            or (ComposePhase.Unconfirmed, ComposePhase.Verified)) ||
+            next == ComposePhase.Verified && prior.Completion == null) throw new InvalidOperationException();
         var entry = prior with { History = [.. prior.History, new(next, clock.GetUtcNow())] };
         if (!await SaveAsync(entry, ct)) throw new DockerReadException("docker.operation_conflict");
         return entry;

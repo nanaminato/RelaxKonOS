@@ -10,7 +10,7 @@ internal static class ComposeCrashChecks
 {
     internal static async Task RunAsync()
     {
-        foreach (var phase in new[] { "prepared", "dispatching", "applied" })
+        foreach (var phase in new[] { "prepared", "dispatching", "applied", "recorded" })
         {
             var root = Directory.CreateTempSubdirectory("rk-reviewed-");
             try
@@ -30,7 +30,8 @@ internal static class ComposeCrashChecks
                     intent = JsonSerializer.Deserialize<ComposeDeployIntent>(line ?? throw new Exception("Missing barrier"))!;
                     var current = await service.ReconcileAsync(fixture.Grant, id, default);
                     TestAssert.Assert(!worker.HasExited && fixture.Reads == 0 &&
-                        current?.Phase == (phase == "prepared" ? ComposePhase.Prepared : ComposePhase.Dispatching),
+                        current?.Phase == (phase == "prepared" ? ComposePhase.Prepared :
+                            phase == "recorded" ? ComposePhase.CompletionRecorded : ComposePhase.Dispatching),
                         "Recovery raced a live dispatcher in a different process");
                     worker.Kill();
                     await worker.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(15));
@@ -42,15 +43,15 @@ internal static class ComposeCrashChecks
                 var expected = phase switch
                 {
                     "prepared" => ComposePhase.NotDispatched,
-                    "dispatching" => ComposePhase.Unconfirmed,
+                    "dispatching" or "applied" => ComposePhase.Unconfirmed,
                     _ => ComposePhase.Verified
                 };
-                TestAssert.Assert(result?.Phase == expected && fixture.Reads == (phase == "prepared" ? 0 : 1),
+                TestAssert.Assert(result?.Phase == expected && fixture.Reads == (phase == "recorded" ? 1 : 0),
                     $"Wrong recovery state after {phase}: {result?.Phase}, reads={fixture.Reads}");
                 File.Delete(Path.Combine(root.FullName, "compose.yml"));
                 TestAssert.Assert(await fixture.Service().ApplyAsync(fixture.Grant, id, intent, default) == result &&
                     fixture.Renders == 0 && fixture.Writes == 0 &&
-                    (phase == "applied" ? File.ReadAllLines(fixture.Witness).SequenceEqual([id.ToString("N")])
+                    (phase is "applied" or "recorded" ? File.ReadAllLines(fixture.Witness).SequenceEqual([id.ToString("N")])
                         : !File.Exists(fixture.Witness)), "Retry dispatched or depended on a removed source");
                 Console.WriteLine($"PASS reviewed Compose process loss at {phase} -> {expected}, no redispatch.");
             }
@@ -134,20 +135,24 @@ internal static class ComposeCrashChecks
             return new("fixture", """{"name":"team","services":{"api":{"image":"app:1"}}}"""u8.ToArray(), false);
         }
 
-        public async Task DispatchAsync(DockerReadGrant grant, Guid operation, VerifiedComposeCandidate candidate, CancellationToken ct)
+        public async Task<ComposeCompletion> DispatchAsync(DockerReadGrant grant, Guid operation, VerifiedComposeCandidate candidate, CancellationToken ct)
         {
             Writes++;
             await Barrier("dispatching");
             await File.AppendAllLinesAsync(Witness, [operation.ToString("N")], ct);
+            var completion = Inventory.Complete(grant, operation, candidate);
+            await File.WriteAllBytesAsync(Path.Combine(root, "members.json"), JsonSerializer.SerializeToUtf8Bytes(Inventory.Rows), ct);
             await Barrier("applied");
+            return completion;
         }
 
         internal readonly ComposeReadbackFixture Inventory = new();
-        public IDockerInventoryReader OpenInventory(DockerReadGrant grant) => Inventory;
-        public Task<ComposeCompletion?> ReadCompletionAsync(DockerReadGrant grant, ComposeEntry expected, CancellationToken ct)
+        public IDockerInventoryReader OpenInventory(DockerReadGrant grant)
         {
+            Barrier("recorded").GetAwaiter().GetResult();
             Reads++;
-            return Task.FromResult(File.Exists(Witness) && File.ReadAllLines(Witness).SequenceEqual([expected.Id.ToString("N")]) ? Inventory.Complete(grant, expected) : null);
+            Inventory.Rows = JsonSerializer.Deserialize<EngineFact[]>(File.ReadAllBytes(Path.Combine(root, "members.json")))!;
+            return Inventory;
         }
     }
 }

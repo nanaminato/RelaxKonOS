@@ -3,8 +3,7 @@ namespace RelaxKonOS.Server.Docker;
 // Dispatch and independent readback are separate boundaries. No path for deletion, pruning or retry.
 internal interface IReviewedComposeHost
 {
-    Task DispatchAsync(DockerReadGrant grant, Guid operation, VerifiedComposeCandidate candidate, CancellationToken ct);
-    Task<ComposeCompletion?> ReadCompletionAsync(DockerReadGrant grant, ComposeEntry expected, CancellationToken ct);
+    Task<ComposeCompletion> DispatchAsync(DockerReadGrant grant, Guid operation, VerifiedComposeCandidate candidate, CancellationToken ct);
     IDockerInventoryReader OpenInventory(DockerReadGrant grant);
 }
 
@@ -59,7 +58,8 @@ internal sealed class ReviewedComposeDeployment(ComposeDeploymentJournal journal
         try
         {
             using var budget = new CancellationTokenSource(TimeSpan.FromMinutes(5));
-            await host.DispatchAsync(grant, id, current, budget.Token);
+            var completion = await host.DispatchAsync(grant, id, current, budget.Token);
+            entry = await journal.RecordCompletionAsync(grant, entry, completion, CancellationToken.None);
             if (await ComposeReadback.VerifyAsync(host, grant, entry, budget.Token)) phase = ComposePhase.Verified;
         }
         catch (Exception ex) when (ex is IOException or DockerReadException or TimeoutException or
