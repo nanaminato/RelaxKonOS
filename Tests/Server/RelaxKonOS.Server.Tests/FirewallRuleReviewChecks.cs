@@ -102,6 +102,55 @@ internal static class FirewallRuleReviewChecks
         Console.WriteLine("PASS Firewall review grant, revisions, collision, explicit dual stack, recovery, references, late drift and expiry.");
     }
 
+    internal static async Task CheckLedgerAsync(FirewallReferenceLedger ledger)
+    {
+        var scope = new RelaxKonOS.Server.Observations.ObservationScope("fixture", Guid.NewGuid(), Guid.NewGuid(),
+            Guid.NewGuid(), Guid.NewGuid(), "firewall", RelaxKonOS.Server.Observations.ObservationPolicy.Firewall, null);
+        var grant = new FirewallReadGrant(scope, Guid.NewGuid(), HostPlatformKind.Linux);
+        var clock = new Clock();
+        var source = new Reader();
+        var observer = new FirewallRuleObservation(source, source, clock, (_, _) => Task.FromResult(true));
+        var set = await observer.ReadAsync(grant, default);
+        var first = set.Rules.Items[0];
+        var second = set.Rules.Items[1];
+        var remove = new FirewallRuleChange(Remove, set.RuleSetRevision, first.ResourceKey, first.Revision, null);
+        var evidence = new FirewallChangeEvidence(set.RuleSetRevision!, second.ResourceKey, "native", "external",
+            false, false, true, true, "primary", "independent", "rollback", clock.Now.AddMinutes(1));
+        FirewallReferenceTarget Target(string name, string key)
+        {
+            var binding = new FirewallBinding(scope.HostId, grant.Platform, "fixture", name);
+            var state = new FirewallNativeState(binding, new string('A', 64),
+                new("allow", "in", "tcp", "any", "any", "443"), null);
+            return new(key, binding, state);
+        }
+        var companion = Target("ipv6", second.ResourceKey);
+        var inspection = new FirewallInspection(evidence, [Target("ipv4", first.ResourceKey), companion]);
+        var review = new FirewallRuleReview(observer, clock, (_, _) => Task.FromResult(true),
+            (g, change, ct) => ledger.InspectAsync(g, change, inspection, ct));
+        var approved = await review.PreviewRuleChangeAsync(grant, remove, default);
+        var consumer = new FirewallConsumer(Guid.NewGuid(), "fixture.owner");
+        TestAssert.Assert(approved.ReviewId != null &&
+            await ledger.RecordAsync(Guid.NewGuid(), consumer, companion.Current, companion.Current!, default),
+            "Could not prepare independent dual-stack reference check");
+        async Task Stale()
+        {
+            try
+            {
+                await review.RevalidateAsync(grant, remove, approved.ReviewId!, default);
+                throw new Exception("Stale dual-stack review survived a reference change");
+            }
+            catch (FirewallReviewException error) when (error.Status == 409) { }
+        }
+        await Stale();
+        var release = await ledger.PreviewReleaseAsync(companion.Binding, consumer, companion.Current, default);
+        TestAssert.Assert(await ledger.ReleaseAsync(companion.Binding, consumer, companion.Current, release, default)
+            is { Decision: FirewallReleaseDecision.Reused }, "External rule acquired deletion authority");
+        await Stale();
+        TestAssert.Assert((await review.PreviewRuleChangeAsync(grant, remove, default)).ReviewId != null,
+            "Fresh explicit review remained blocked after release");
+        Console.WriteLine("PASS Firewall linked-family approval invalidated after dependency acquire and release.");
+    }
+
     private sealed class Clock : TimeProvider
     {
         internal DateTimeOffset Now = DateTimeOffset.UtcNow;

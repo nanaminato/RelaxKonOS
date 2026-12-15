@@ -445,6 +445,18 @@ internal static class HostGlobalMigrationRunner
                 INSERT INTO relaxkonos_host_schema_migrations(version, applied_at) VALUES (26, CURRENT_TIMESTAMP);
                 """, cancellationToken);
         }
+        if (!await IsAppliedAsync(connection, transaction, 27, cancellationToken))
+        {
+            await ExecuteAsync(connection, transaction, """
+                CREATE TABLE firewall_rule_responsibilities (
+                    binding_hash TEXT PRIMARY KEY NOT NULL,
+                    receipt_id TEXT NOT NULL UNIQUE,
+                    generation INTEGER NOT NULL CHECK(generation >= 0),
+                    protected_record BLOB NOT NULL
+                );
+                INSERT INTO relaxkonos_host_schema_migrations(version, applied_at) VALUES (27, CURRENT_TIMESTAMP);
+                """, cancellationToken);
+        }
         transaction.Commit();
     }
 

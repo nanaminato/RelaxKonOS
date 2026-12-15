@@ -23,7 +23,8 @@ internal static class FirewallObservationEndpoints
 
     internal static void MapFirewallObservation(this IEndpointRouteBuilder routes,
         Func<ObservationScope, CancellationToken, Task<FirewallReadGrant?>> authorize,
-        Func<FirewallReadGrant, FirewallRuleChange, CancellationToken, Task<FirewallChangeEvidence?>> inspect)
+        FirewallReferenceLedger references,
+        Func<FirewallReadGrant, FirewallRuleChange, CancellationToken, Task<FirewallInspection?>> inspect)
     {
         var policy = ObservationPolicy.Firewall;
         routes.MapGet(FirewallApiRoutes.Rules, (HttpContext context, CancellationToken ct) =>
@@ -57,7 +58,10 @@ internal static class FirewallObservationEndpoints
             {
                 if (change != null)
                 {
-                    var review = new FirewallRuleReview(observer, clock, Manage, inspect);
+                    async Task<FirewallChangeEvidence?> Inspect(FirewallReadGrant target, FirewallRuleChange intent,
+                        CancellationToken token) => await references.InspectAsync(target, intent,
+                            await inspect(target, intent, token), token);
+                    var review = new FirewallRuleReview(observer, clock, Manage, Inspect);
                     return Results.Ok(await review.PreviewRuleChangeAsync(grant, change, ct));
                 }
                 var snapshot = await observer.ReadAsync(grant, ct);
