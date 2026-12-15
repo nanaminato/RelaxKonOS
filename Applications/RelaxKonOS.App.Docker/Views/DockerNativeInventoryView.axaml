@@ -14,7 +14,7 @@
     </UserControl.Resources>
     <Grid RowDefinitions="Auto,*,Auto" RowSpacing="12">
         <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
-            <TextBlock Text="{docker:Loc docker.native.read_only}" TextWrapping="Wrap" VerticalAlignment="Center" />
+            <TextBlock Text="{docker:Loc docker.native.notice}" TextWrapping="Wrap" VerticalAlignment="Center" />
             <Button Grid.Column="1" IsVisible="{Binding !Editing}" Content="{docker:Loc common.refresh}" Command="{Binding RefreshCommand}" />
         </Grid>
         <Grid Grid.Row="1" ColumnDefinitions="*,*" ColumnSpacing="12" x:Name="Columns" IsVisible="{Binding !Editing}">
@@ -72,9 +72,14 @@
                 </StackPanel>
             </Border>
         </ScrollViewer>
-        <StackPanel Grid.Row="2" Spacing="4" IsVisible="{Binding HasOperation}">
-            <SelectableTextBlock Text="{Binding OperationStatus}" TextWrapping="Wrap" />
-            <Button Content="{docker:Loc docker.dispatch.recover}" Command="{Binding RecoverCommand}" />
+        <StackPanel Grid.Row="2" Spacing="6">
+            <SelectableTextBlock IsVisible="{Binding HasOperation}" Text="{Binding OperationStatus}" TextWrapping="Wrap" />
+            <Button IsVisible="{Binding ShowRecovery}" Content="{docker:Loc docker.dispatch.recover}" Command="{Binding RecoverCommand}" />
+            <Grid IsVisible="{Binding ShowLookup}" ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                <TextBox x:Name="ReceiptIdInput" Text="{Binding ReceiptId, Mode=TwoWay}" IsEnabled="{Binding LookupEnabled}"
+                         Watermark="{docker:Loc docker.dispatch.id}" />
+                <Button Grid.Column="1" Content="{docker:Loc docker.dispatch.recover}" Command="{Binding LookupCommand}" />
+            </Grid>
         </StackPanel>
     </Grid>
 </UserControl>

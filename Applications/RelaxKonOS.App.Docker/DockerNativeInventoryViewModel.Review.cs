@@ -48,7 +48,7 @@ public sealed partial class DockerNativeInventoryViewModel
     partial void OnEnvironmentFilesChanged(string value) => InvalidateReview();
     partial void OnProfilesChanged(string value) => InvalidateReview();
 
-    private bool CanOpenSource() => !retired && pending == null && !Editing &&
+    private bool CanOpenSource() => !retired && pending == null && !Editing && dispatch == null && !unresolved &&
         SelectedProject?.Target != null && Projects.Any(p => ReferenceEquals(p, SelectedProject));
 
     [RelayCommand(CanExecute = nameof(CanOpenSource))]

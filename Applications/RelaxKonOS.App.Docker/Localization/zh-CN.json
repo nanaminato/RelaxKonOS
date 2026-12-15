@@ -13,6 +13,8 @@
     "docker.dispatch.confirm": "我已检查影响，允许创建或替换服务容器。",
     "docker.dispatch.apply": "部署已评审的配置",
     "docker.dispatch.recover": "查询回执",
+    "docker.dispatch.id": "粘贴部署操作编号",
+    "docker.native.notice": "发现资源不代表拥有管理或删除权限。",
     "docker.dispatch.querying": "正在查询回执…",
     "docker.dispatch.sending": "正在授权或提交，请勿重复操作。",
     "docker.dispatch.verified": "已核实部署结果。请刷新资源清单。",

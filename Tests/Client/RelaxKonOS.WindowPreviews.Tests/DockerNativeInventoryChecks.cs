@@ -39,6 +39,12 @@ internal static class DockerNativeInventoryChecks
             if (!model.Editing || input.Bounds.Width <= 0 || input.Bounds.Width > 420 ||
                 view.FindControl<Grid>("Columns")!.IsVisible)
                 throw new Exception($"Source panel unavailable: editing={model.Editing}, input={input.Bounds}");
+            model.CloseSourceCommand.Execute(null);
+            Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+            window.UpdateLayout();
+            var receipt = view.FindControl<TextBox>("ReceiptIdInput")!;
+            if (!receipt.IsEffectivelyVisible || receipt.Bounds.Width <= 0 || receipt.Bounds.Width > 420)
+                throw new Exception("Receipt lookup unavailable in compact layout");
         }
         finally { window.Close(); }
         Console.WriteLine("PASS Docker native inventory wide and compact layouts.");
@@ -212,6 +218,42 @@ internal static class DockerNativeInventoryChecks
             throw new Exception("Recovery dispatched a write or lost receipt");
         model.Retire();
         if (model.SourceRoot.Length != 0 || model.Editing) throw new Exception("Closed session retained a source draft");
+        var reopened = new DockerNativeInventoryViewModel(sdk, new DockerText(k => k));
+        await reopened.RefreshAsync();
+        if (reopened.HasOperation || reopened.ReceiptId.Length != 0) throw new Exception("Receipt leaked across windows");
+        var id = mock.Request.OperationId;
+        var before = mock.Queries;
+        foreach (var invalid in new[] { "", "invalid", Guid.Empty.ToString(), id.ToString("N"), id + "x" })
+        {
+            reopened.ReceiptId = invalid;
+            await reopened.LookupAsync();
+        }
+        if (mock.Queries != before) throw new Exception("Malformed lookup reached transport");
+        reopened.ReceiptId = Guid.NewGuid().ToString();
+        await reopened.LookupAsync();
+        if (!reopened.LookupEnabled || !reopened.OperationStatus.Contains("docker.dispatch.unknown"))
+            throw new Exception("Unknown receipt disabled correction or showed success");
+        reopened.ReceiptId = id.ToString();
+        mock.Phase = ComposePhase.CompletionRecorded;
+        await reopened.LookupAsync();
+        reopened.SelectedProject = reopened.Projects[0];
+        if (!reopened.ShowRecovery || reopened.ShowLookup || reopened.OpenSourceCommand.CanExecute(null) ||
+            reopened.OperationStatus.Contains("docker.dispatch.verified"))
+            throw new Exception("Unverified completion permitted redeployment");
+        mock.Phase = ComposePhase.Verified;
+        await reopened.RecoverAsync();
+        if (!reopened.OperationStatus.Contains("docker.dispatch.verified") || mock.Writes != 1 || mock.Queries != before + 3)
+            throw new Exception("Cross-window receipt did not resolve with GET only");
+        var delayed = new TaskCompletionSource<ComposeReceipt>(TaskCreationOptions.RunContinuationsAsynchronously);
+        mock.Delayed = delayed.Task;
+        reopened.ReceiptId = id.ToString();
+        var lookup = reopened.LookupAsync();
+        reopened.Retire();
+        delayed.SetResult(new(id, ComposePhase.Verified, DateTimeOffset.UtcNow));
+        await lookup;
+        if (reopened.HasOperation || reopened.ReceiptId.Length != 0 || reopened.ShowLookup)
+            throw new Exception("Retired window displayed a late receipt");
+        Console.WriteLine("PASS Docker Compose receipt lookup, invalid IDs, unresolved operation and late reply.");
         Console.WriteLine("PASS Docker Compose draft edits, selected input order, stale evidence, missing inputs and project isolation.");
     }
 
@@ -224,6 +266,9 @@ internal static class DockerNativeInventoryChecks
         internal ReviewComposeSource? Review;
         internal ApplyReviewedCompose? Request;
         internal int Writes;
+        internal int Queries;
+        internal ComposePhase Phase = ComposePhase.Verified;
+        internal Task<ComposeReceipt>? Delayed;
         internal Task<DockerInventorySnapshot> Next = null!;
         protected override object? Invoke(MethodInfo? method, object?[]? args)
         {
@@ -235,8 +280,9 @@ internal static class DockerNativeInventoryChecks
             }
             if (method?.Name == nameof(IServerDockerResources.GetReviewedComposeOperationAsync))
             {
+                Queries++;
                 if (Request?.OperationId != (Guid)args![0]!) throw new Exception("Wrong receipt");
-                return Task.FromResult(new ComposeReceipt(Request.OperationId, ComposePhase.Verified, DateTimeOffset.UtcNow));
+                return Delayed ?? Task.FromResult(new ComposeReceipt(Request.OperationId, Phase, DateTimeOffset.UtcNow));
             }
             if (method?.Name == nameof(IServerDockerResources.SelectComposeSourceAsync))
             {

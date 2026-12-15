@@ -13,6 +13,8 @@
     "docker.dispatch.confirm": "I reviewed the impact and allow service containers to be created or replaced.",
     "docker.dispatch.apply": "Deploy reviewed configuration",
     "docker.dispatch.recover": "Check receipt",
+    "docker.dispatch.id": "Paste deployment operation ID",
+    "docker.native.notice": "Discovery grants no management or deletion rights.",
     "docker.dispatch.querying": "Checking receipt…",
     "docker.dispatch.sending": "Authorizing or submitting. Do not resubmit.",
     "docker.dispatch.verified": "Deployment verified. Refresh the inventory.",

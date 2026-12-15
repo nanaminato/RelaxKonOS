@@ -13,6 +13,8 @@
     "docker.dispatch.confirm": "影響を確認し、サービスコンテナーの作成または置換を許可します。",
     "docker.dispatch.apply": "確認済みの構成をデプロイ",
     "docker.dispatch.recover": "実行結果を照会",
+    "docker.dispatch.id": "デプロイ操作 ID を貼り付け",
+    "docker.native.notice": "検出しても管理権限や削除権限は付与されません。",
     "docker.dispatch.querying": "実行結果を照会中…",
     "docker.dispatch.sending": "認証または送信中です。再送信しないでください。",
     "docker.dispatch.verified": "デプロイを確認しました。一覧を更新してください。",

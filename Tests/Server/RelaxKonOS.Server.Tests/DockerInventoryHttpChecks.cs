@@ -76,8 +76,9 @@ internal static class DockerInventoryHttpChecks
         app.MapDockerSourceReview((scope, _) => Task.FromResult<DockerReadGrant?>(
             new(scope, generation, "local", "engine")), (grant, ct) =>
             new DockerEngineObservation(new Reader(false), clock).ObserveAsync(grant, ct));
+        var receiptEngine = "engine";
         app.MapReviewedCompose((scope, _) => Task.FromResult<DockerReadGrant?>(
-            new(scope, generation, "local", "engine")), (grant, ct) =>
+            new(scope, generation, "local", receiptEngine)), (grant, ct) =>
             new DockerEngineObservation(new Reader(false), clock).ObserveAsync(grant, ct));
         await app.StartAsync();
         using var http = new HttpClient { BaseAddress = new Uri(app.Urls.Single()) };
@@ -182,6 +183,11 @@ internal static class DockerInventoryHttpChecks
             clock.Now = reference.ExpiresAt;
             using var expired = await Post(DockerApiRoutes.ComposeReview, review, HttpStatusCode.Conflict);
             using var replay = await Post(route, apply, HttpStatusCode.OK, fileGrant: false);
+            generation = Guid.NewGuid();
+            receiptEngine = "replacement";
+            using var foreign = await Query("controller");
+            TestAssert.Assert(foreign.StatusCode == HttpStatusCode.Forbidden, "Receipt crossed Engine identity");
+            receiptEngine = "engine";
             using var query = await Query("controller");
             TestAssert.Assert(await replay.Content.ReadFromJsonAsync<ComposeReceipt>(RelaxKonOsJsonOptions.Default) == receipt &&
                 await query.Content.ReadFromJsonAsync<ComposeReceipt>(RelaxKonOsJsonOptions.Default) == receipt &&

@@ -1,5 +1,9 @@
 # 内置应用无状态化实施记录
 
+## P3-01 · 按原编号跨窗口查询
+
+窗口退役清除编号和状态。WindowPreviews.Tests --docker-inventory-only 通过，覆盖 420 宽度输入、无效编号、纠错、未核实阶段、晚到回执和新窗口按原编号查询。Server.Tests --observations-only 回环验证同一 Engine 重新连接可查询，替换 Engine 被拒绝。未连接真实 Engine 或执行真实主机部署。
+
 ## P3-01 · 桌面部署确认与丢回执恢复
 
 WindowPreviews.Tests --docker-inventory-only 构建与执行通过。模拟授权拒绝、授权期间文件权限修订变化均未发出 POST。模拟 SDK 在部署后丢失响应，关闭编辑器并刷新清单后仍按原编号读回 Verified，写入计数为一。确认随编辑失效。界面有中英日文案。没有真实密码交互、Engine 写入或跨窗口恢复验收，正式入口仍关闭。

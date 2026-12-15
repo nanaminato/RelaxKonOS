@@ -18,14 +18,42 @@ public sealed partial class DockerNativeInventoryViewModel
     [NotifyCanExecuteChangedFor(nameof(DeployCommand))]
     private bool confirmed;
 
+    [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(LookupCommand))]
+    private string receiptId = "";
+
+    public bool ShowLookup => !retired && !Editing && !unresolved;
+    public bool LookupEnabled => ShowLookup && dispatch == null;
+    public bool ShowRecovery => unresolved;
+
+    private bool CanLookup() => LookupEnabled && owner?.Closed.IsCancellationRequested != true &&
+        Guid.TryParseExact(ReceiptId, "D", out var id) && id != Guid.Empty;
+
+    [RelayCommand(CanExecute = nameof(CanLookup))]
+    public async Task LookupAsync()
+    {
+        if (!CanLookup()) return;
+        var id = Guid.ParseExact(ReceiptId, "D");
+        operationProject = "";
+        operation = id;
+        // Only a matching receipt can attach a pending operation to this window.
+        // A mistyped or inaccessible ID must remain editable.
+        await TrackAsync(id, null, Timeout.InfiniteTimeSpan);
+    }
+
     public bool ShowConfirmation => intent != null && !unresolved && dispatch == null;
     public bool HasOperation => operationMessage != null;
     public string OperationStatus => operationMessage == null ? "" :
         operation == null ? text.Get(operationMessage) :
-        $"{operationProject} · {operation:D}\n{text.Get(operationMessage)}";
+        (operationProject.Length == 0 ? "" : operationProject + " · ") + $"{operation:D}\n{text.Get(operationMessage)}";
 
     private void NotifyOperation()
     {
+        OnPropertyChanged(nameof(ShowLookup));
+        OnPropertyChanged(nameof(LookupEnabled));
+        OnPropertyChanged(nameof(ShowRecovery));
+        LookupCommand.NotifyCanExecuteChanged();
+        OpenSourceCommand.NotifyCanExecuteChanged();
         OnPropertyChanged(nameof(ShowConfirmation));
         OnPropertyChanged(nameof(HasOperation));
         OnPropertyChanged(nameof(OperationStatus));
@@ -45,6 +73,7 @@ public sealed partial class DockerNativeInventoryViewModel
         var remaining = expiry - DateTimeOffset.UtcNow;
         if (remaining <= TimeSpan.Zero) return;
         var request = new ApplyReviewedCompose(Guid.NewGuid(), approved);
+        ReceiptId = "";
         operationProject = ProjectName;
         operation = request.OperationId;
         unresolved = true;
@@ -75,6 +104,7 @@ public sealed partial class DockerNativeInventoryViewModel
             if (retired) return;
             receipt.OnDeserialized();
             if (receipt.OperationId != id) throw new InvalidDataException();
+            if (!unresolved) ReceiptId = "";
             unresolved = receipt.Phase is not (ComposePhase.Verified or ComposePhase.NotDispatched);
             operationMessage = receipt.Phase switch
             {
@@ -105,6 +135,7 @@ public sealed partial class DockerNativeInventoryViewModel
     private void ForgetOperation()
     {
         dispatch?.Cancel();
+        ReceiptId = "";
         operation = null;
         operationProject = "";
         operationMessage = null;
