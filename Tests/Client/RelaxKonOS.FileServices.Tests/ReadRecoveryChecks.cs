@@ -89,10 +89,20 @@ internal static class ReadRecoveryChecks
             client.ShareData = [share with { Name = "replacement" }];
             client.FailRead = stage;
             await vm.RefreshCommand.ExecuteAsync(null);
-            Check(!vm.FactsAvailable && !vm.CanManage && !vm.NewShareCommand.CanExecute(null)
-                && !vm.DeleteShareCommand.CanExecute(null) && !vm.StopCommand.CanExecute(null), stage + " stale facts gate");
-            Check(vm.Shares.Single() == share && vm.SelectedShare == share && vm.SelectedUser == selectedUser
-                && vm.Users.Count == 1 && vm.ShareName == "unsaved draft", stage + " preserves display and draft");
+            if (stage == "users")
+            {
+                Check(vm.FactsAvailable && !vm.CanManage && vm.Shares.Single().Name == "replacement"
+                    && vm.Users.Count == 0 && vm.SelectedUser == null && vm.ShareName == "unsaved draft"
+                    && !vm.NewShareCommand.CanExecute(null) && !vm.ToggleUserCommand.CanExecute(null),
+                    "User lookup failure preserves fresh shares without retaining stale accounts or enabling writes");
+            }
+            else
+            {
+                Check(!vm.FactsAvailable && !vm.CanManage && !vm.NewShareCommand.CanExecute(null)
+                    && !vm.DeleteShareCommand.CanExecute(null) && !vm.StopCommand.CanExecute(null), stage + " stale facts gate");
+                Check(vm.Shares.Single() == share && vm.SelectedShare == share && vm.SelectedUser == selectedUser
+                    && vm.Users.Count == 1 && vm.ShareName == "unsaved draft", stage + " preserves display and draft");
+            }
             Check(vm.RefreshCommand.CanExecute(null) && !await vm.SaveShareAsync(true) && client.Writes == 0,
                 stage + " recovery remains available, direct save blocked");
             client.FailRead = null;
@@ -100,6 +110,14 @@ internal static class ReadRecoveryChecks
             Check(vm.FactsAvailable && vm.CanManage && vm.Shares.Single().Name == "replacement"
                 && vm.SelectedShare?.Id == share.Id && vm.ShareName == "unsaved draft", stage + " complete recovery");
         }
+        var denied = new FakeClient { Linux = true, BeforeRead = stage =>
+        {
+            if (stage == "users") throw new HttpRequestException("Denied", null, System.Net.HttpStatusCode.Forbidden);
+        } };
+        var deniedVm = new FileServicesViewModel(denied, new Permissions(), () => true, RelaxKonOS.Client.Localization.LocalizedText.Get);
+        await deniedVm.StartAsync();
+        Check(!deniedVm.FactsAvailable && !deniedVm.CanManage, "Authorization failure must invalidate the refresh");
+
         var failed = new FakeClient { FailRead = "connection" };
         var initial = new FileServicesViewModel(failed, new Permissions(), () => true, RelaxKonOS.Client.Localization.LocalizedText.Get);
         await initial.StartAsync();

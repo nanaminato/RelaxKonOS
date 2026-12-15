@@ -53,8 +53,9 @@ public sealed partial class FileServicesViewModel(IServerFileServices client, IA
         ShareCoverageIncomplete ? T(_shareObservation!.Summary.Outcome == ObservationOutcome.Partial
             ? "shares_partial" : "shares_unavailable") :
         T(CanList && Capabilities?.ManagedSharesSupported == true ? "shares_empty" : "shares_unavailable");
+    private bool _usersUnavailable;
     public string UsersNotice => !FactsAvailable ? string.Empty :
-        T(CanList && SupportsSambaCredentials ? "users_empty" : "users_unavailable");
+        T(CanList && !_usersUnavailable && SupportsSambaCredentials ? "users_empty" : "users_unavailable");
     private SharePermissionDetails? _permissionDetails;
     private bool _permissionReadFailed;
     private long _permissionVersion;
@@ -166,7 +167,7 @@ public sealed partial class FileServicesViewModel(IServerFileServices client, IA
         OnPropertyChanged(nameof(CanEditShareDraft));
         NotifyActions();
     }
-    public bool CanManage => isWindowSessionCurrent() && FactsAvailable && permissions.IsGranted(AppPermissions.ServerFileServicesManage) && !IsBusy && !IsAwaitingInput && Capabilities is { Supported: true, ManagedSharesSupported: true } && RuntimeState is FileServiceRuntimeState.Running or FileServiceRuntimeState.Stopped;
+    public bool CanManage => isWindowSessionCurrent() && FactsAvailable && !_usersUnavailable && permissions.IsGranted(AppPermissions.ServerFileServicesManage) && !IsBusy && !IsAwaitingInput && Capabilities is { Supported: true, ManagedSharesSupported: true } && RuntimeState is FileServiceRuntimeState.Running or FileServiceRuntimeState.Stopped;
     public FileServiceRuntimeState? RuntimeState { get; private set; }
     public string PlatformText => !isWindowSessionCurrent() ? T("session_ended") : Capabilities switch
     {
@@ -274,17 +275,27 @@ public sealed partial class FileServicesViewModel(IServerFileServices client, IA
         EnsureWindowSession();
         Observation<FileShareItem>? shares = null;
         IReadOnlyList<FileServiceUserDto> users = [];
+        var usersUnavailable = false;
         if (capabilities.Supported && status.State is FileServiceRuntimeState.Running or FileServiceRuntimeState.Stopped)
         {
             if (capabilities.ManagedSharesSupported) shares = await client.ObserveSharesAsync();
             EnsureWindowSession();
-            if (capabilities.SambaCredentialsSupported) users = await client.ListUsersAsync();
+            if (capabilities.SambaCredentialsSupported)
+            {
+                try { users = await client.ListUsersAsync(); }
+                catch (Exception ex) when (ex is HttpRequestException { StatusCode: null or >= System.Net.HttpStatusCode.InternalServerError }
+                    or TimeoutException or OperationCanceledException { InnerException: TimeoutException }
+                    or System.Text.Json.JsonException)
+                {
+                    usersUnavailable = true;
+                }
+            }
             EnsureWindowSession();
         }
         var connection = await client.GetConnectionAsync();
         EnsureWindowSession();
-        // Publish a complete snapshot only after every required read succeeds. A failed
-        // refresh preserves the last display, but it cannot authorize another mutation.
+        // A missing account list still permits inspection of fresh shares, never a mutation.
+        _usersUnavailable = usersUnavailable;
         var selectedShareId = SelectedShare?.Id;
         var selectedUsername = SelectedUser?.Username;
         Capabilities = capabilities;

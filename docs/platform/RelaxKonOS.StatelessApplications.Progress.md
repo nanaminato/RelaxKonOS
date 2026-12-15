@@ -1,5 +1,9 @@
 # 内置应用无状态化实施记录
 
+## P2-03b · 桌面端隔离 Samba 账号读取失败
+
+账号请求网络失败、超时、服务端 5xx 或 JSON 损坏时显示最新共享，清除账号与选择，保留草稿并阻止管理操作，完整刷新后恢复。403 仍阻断整次刷新。Windows Debug FileServices.Tests 和 WindowPreviews.Tests --file-share-dialog-only 通过。
+
 ## P2-03b · Windows 备注局部变更核验
 
 Windows AMD64 Debug，Helper 和 Server.Tests 构建通过，host-storage、smb-samples、file-services、managed-component-cleanup 四组通过。合成共享覆盖拒绝与继承 ACE、顺序和路径漂移、策略变化、回读失败、健康失败补偿及并发修改保护。新 Helper 仅开放只读预览，未改动现场共享。真实 Windows Server 的 1004 写入和回滚保真待补验。
