@@ -375,7 +375,7 @@ private fun SshFilesContent(hostId: String, modifier: Modifier) {
                         }
                     }
                 }
-                SshSelectionActions(state, model)
+                SshSelectionActions(state, model, visibleEntries)
                 SshClipboardActions(state, model)
                 if (state.showingCachedFiles) Text(stringResource(R.string.files_cache_refreshing))
             }
@@ -423,14 +423,15 @@ private fun SshFilesContent(hostId: String, modifier: Modifier) {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun SshSelectionActions(state: SshFilesUiState, model: SshFilesController) {
+internal fun SshSelectionActions(state: SshFilesUiState, model: SshFilesController, visible: List<SshFileEntry>) {
     if (!state.selecting && state.selectedPaths.isEmpty()) return
     val hasLink = state.entries.any { it.isSymbolicLink && it.path in state.selectedPaths }
     FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
         if (state.selecting) {
             TextButton(model::selectMode, enabled = !state.busy) { Text(stringResource(R.string.ssh_files_selection_done)) }
-            TextButton(model::selectAllVisible, enabled = !state.busy && state.visibleEntries.isNotEmpty()) {
-                Text(stringResource(R.string.ssh_files_select_all))
+            val clear = visible.isNotEmpty() && visible.all { it.path in state.selectedPaths }
+            TextButton(if (clear) model::clearChecks else model::selectAllVisible, enabled = !state.busy && visible.isNotEmpty()) {
+                Text(stringResource(if (clear) R.string.files_clear_checks else R.string.ssh_files_select_all))
             }
         }
         if (state.selectedPaths.isNotEmpty()) {

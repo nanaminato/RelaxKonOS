@@ -165,6 +165,7 @@ class SshFilesController(
     fun sort(value: FileSort, descending: Boolean) {
         if (currentWorkspace() && !state.value.busy) mutable.update { it.copy(sort = value, descending = descending) }
     }
+    fun clearChecks() { mutable.update { if (it.busy) it else it.copy(selectedPaths = emptySet()) } }
     fun selectAllVisible() { if (!state.value.busy) mutable.update { it.copy(selecting = true, selectedPaths = it.visibleEntries.map(SshFileEntry::path).toSet()) } }
 
     private fun hasUnsavedText() = (state.value.preview as? SshPreview.Text)?.changed == true

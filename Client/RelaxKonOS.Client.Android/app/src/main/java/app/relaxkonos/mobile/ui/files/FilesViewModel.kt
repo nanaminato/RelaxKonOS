@@ -169,6 +169,7 @@ class FilesViewModel(application: Application) : AndroidViewModel(application) {
     fun toggleSelection() { if (!batchRunning) selection.toggle() }
     fun check(entry: RemoteEntry) { if (!batchRunning) selection.check(entry) }
     fun selectVisible() { if (!batchRunning) selection.selectVisible(visibleEntries) }
+    fun clearChecks() { if (!batchRunning) selection.clearChecks() }
 
     fun copySelection(move: Boolean) {
         if (!canMutate) return
@@ -1349,6 +1350,8 @@ internal class FileSelection {
         if (entry.path in paths) paths -= entry.path
         else if (paths.size < FileBrowserPolicy.MAX_BATCH) paths += entry.path
     }
+
+    fun clearChecks() { paths = emptySet() }
 
     fun selectVisible(entries: List<RemoteEntry>) {
         if (active) paths = entries.asSequence().filter(FileBrowserPolicy::mutable)

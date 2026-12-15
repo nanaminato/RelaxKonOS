@@ -949,7 +949,7 @@ class SshFilesControllerTest {
         rule.setContent {
             val state by model.state.collectAsState()
             androidx.compose.foundation.layout.Column {
-                SshSelectionActions(state, model)
+                SshSelectionActions(state, model, state.visibleEntries)
                 SshFileRow(link, state.selecting, link.path in state.selectedPaths, false, state.busy,
                     { model.open(link) }) { androidx.compose.material3.Text("single item menu") }
             }
@@ -958,6 +958,9 @@ class SshFilesControllerTest {
         rule.onNodeWithText("single item menu").assertIsDisplayed()
         rule.runOnIdle { model.selectMode() }
         rule.onNodeWithText("single item menu").assertDoesNotExist()
+        action(R.string.ssh_files_select_all).performClick()
+        action(R.string.files_clear_checks).performClick()
+        rule.runOnIdle { assertTrue(model.state.value.selecting); assertTrue(model.state.value.selectedPaths.isEmpty()) }
         action(R.string.ssh_files_select_all).performClick()
         action(R.string.ssh_files_download).assertIsNotEnabled()
         action(R.string.ssh_files_copy).assertIsNotEnabled()

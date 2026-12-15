@@ -98,7 +98,7 @@ internal fun FileBrowserControls(
     }
     if (vm.selectionMode) {
         FileSelectionActions(vm.checkedPaths, visible, vm.canMutate, vm.batchRunning,
-            vm::selectVisible, vm::toggleSelection, vm::copySelection, vm::requestBatchDelete)
+            vm::selectVisible, vm::clearChecks, vm::toggleSelection, vm::copySelection, vm::requestBatchDelete)
     }
     vm.clipboard?.let { clipboard ->
         FileClipboardActions(clipboard, vm.canMutate && vm.path.isNotBlank(), !vm.batchRunning,
@@ -109,7 +109,7 @@ internal fun FileBrowserControls(
 @Composable
 internal fun FileSelectionActions(
     checked: Set<String>, visible: List<RemoteEntry>, canMutate: Boolean, running: Boolean,
-    onSelectVisible: () -> Unit, onExit: () -> Unit, onCopy: (Boolean) -> Unit, onDelete: () -> Unit,
+    onSelectVisible: () -> Unit, onClearChecks: () -> Unit, onExit: () -> Unit, onCopy: (Boolean) -> Unit, onDelete: () -> Unit,
 ) {
     val count = checked.size
     val outside = if (count == 0) 0 else count - visible.count { it.path in checked }
@@ -117,8 +117,17 @@ internal fun FileSelectionActions(
         else stringResource(R.string.files_selection_count, count, FileBrowserPolicy.MAX_BATCH)
     Text(summary, Modifier.semantics { liveRegion = LiveRegionMode.Polite })
     FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Spacing.xs)) {
-        TextButton(onClick = onSelectVisible, enabled = !running && visible.any(FileBrowserPolicy::mutable)) {
-            Text(stringResource(if (outside > 0) R.string.files_select_only_visible else R.string.files_select_visible))
+        val eligible = visible.asSequence().filter(FileBrowserPolicy::mutable).take(FileBrowserPolicy.MAX_BATCH + 1).toList()
+        val limited = eligible.size > FileBrowserPolicy.MAX_BATCH
+        val clear = count > 0 && outside == 0 && count == minOf(eligible.size, FileBrowserPolicy.MAX_BATCH) &&
+            eligible.take(count).all { it.path in checked }
+        TextButton(onClick = if (clear) onClearChecks else onSelectVisible, enabled = !running && eligible.isNotEmpty()) {
+            Text(when {
+                clear -> stringResource(R.string.files_clear_checks)
+                limited -> stringResource(R.string.files_select_first_visible, FileBrowserPolicy.MAX_BATCH)
+                outside > 0 -> stringResource(R.string.files_select_only_visible)
+                else -> stringResource(R.string.files_select_visible)
+            })
         }
         TextButton(onClick = onExit, enabled = !running) { Text(stringResource(R.string.common_cancel)) }
         if (count > 0) {

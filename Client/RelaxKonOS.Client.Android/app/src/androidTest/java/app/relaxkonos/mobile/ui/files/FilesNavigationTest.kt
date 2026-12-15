@@ -98,6 +98,7 @@ import app.relaxkonos.mobile.data.UploadStage
 import app.relaxkonos.mobile.data.UploadState
 import androidx.test.espresso.Espresso
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 
@@ -873,7 +874,7 @@ class FilesNavigationTest {
             RelaxKonOSTheme(ColorMode.Light, false) {
                 androidx.compose.foundation.layout.Column {
                     FileSelectionActions(selection.paths, visible.value, true, false,
-                        { selection.selectVisible(visible.value) }, selection::toggle, {}, {})
+                        { selection.selectVisible(visible.value) }, selection::clearChecks, selection::toggle, {}, {})
                 }
             }
         }
@@ -889,7 +890,19 @@ class FilesNavigationTest {
         restrict.performClick()
         rule.runOnIdle { assertEquals(setOf(second.path), selection.paths) }
         restrict.assertDoesNotExist()
-        rule.onNodeWithText(context.getString(R.string.files_select_visible)).assertIsEnabled()
+        val clear = rule.onNodeWithText(context.getString(R.string.files_clear_checks))
+        clear.performClick()
+        rule.runOnIdle {
+            assertTrue(selection.active)
+            assertTrue(selection.paths.isEmpty())
+            assertEquals(listOf(second), visible.value)
+            visible.value = listOf(first.copy(path = "/", isDirectory = true)) +
+                (1..FileBrowserPolicy.MAX_BATCH + 1).map { first.copy(path = "/$it") }
+        }
+        rule.onNodeWithText(context.getString(R.string.files_select_first_visible, FileBrowserPolicy.MAX_BATCH)).performClick()
+        rule.runOnIdle { assertEquals((1..FileBrowserPolicy.MAX_BATCH).map { "/$it" }.toSet(), selection.paths) }
+        clear.performClick()
+        rule.runOnIdle { assertTrue(selection.paths.isEmpty()); assertTrue(selection.active) }
     }
 
     @Test fun narrowSelectionAndClipboardExposeActionsWithoutHorizontalScrolling() {
@@ -903,7 +916,7 @@ class FilesNavigationTest {
                 CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 1.8f)) {
                     FileBrowserLayout("/", browsing = true, modifier = Modifier.requiredSize(280.dp, 360.dp),
                         controls = {
-                            FileSelectionActions(if (count.value == 0) emptySet() else setOf(file.path), listOf(file), true, false, { count.value = 1 }, { count.value = 0 },
+                            FileSelectionActions(if (count.value == 0) emptySet() else setOf(file.path), listOf(file), true, false, { count.value = 1 }, { count.value = 0 }, { count.value = 0 },
                                 { move -> action.value = if (move) FileBatchAction.Move else FileBatchAction.Copy },
                                 { calls.add("delete") })
                             FileClipboardActions(FileBatchTarget(listOf(file), action.value), true, true,

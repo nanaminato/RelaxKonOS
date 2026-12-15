@@ -151,6 +151,8 @@
     <string name="files_search">Search names</string>
     <string name="files_search_empty">No matching files or folders.</string>
     <string name="files_select">Select entries</string>
+    <string name="files_clear_checks">Clear selection</string>
+    <string name="files_select_first_visible">Select first %1$d items</string>
     <string name="files_select_visible">Select visible</string>
     <string name="files_selection_count">%1$d selected · up to %2$d entries</string>
     <string name="files_show_hidden">Show hidden entries</string>
