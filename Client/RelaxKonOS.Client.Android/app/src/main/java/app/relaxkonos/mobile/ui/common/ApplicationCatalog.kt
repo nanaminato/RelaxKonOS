@@ -174,7 +174,7 @@ internal fun ApplicationCatalog(applications: List<CatalogApplication>, modifier
                             CatalogEntry.First else CatalogEntry.Visible
                         else -> return@onPreviewKeyEvent false
                     }
-                    focusResults(target)
+                    if (event.nativeKeyEvent.repeatCount == 0) focusResults(target)
                     true
                 },
                 singleLine = true,
@@ -242,7 +242,7 @@ internal fun ApplicationCatalog(applications: List<CatalogApplication>, modifier
                 }
                 ApplicationTiles(
                     matches, grid, gridFocus = results, scroll = scroll,
-                    returnTarget = returnTarget, onMissingReturn = ::focusSearch, onUpFromFirstRow = ::focusSearch,
+                    returnTarget = returnTarget, onMissingReturn = ::focusSearch, onReturnToSearch = ::focusSearch,
                 ) { id, focused ->
                     if (focused) focusedId = id else if (focusedId == id) focusedId = null
                 }
@@ -267,7 +267,7 @@ internal fun ApplicationTiles(
     scroll: ScrollState? = null,
     returnTarget: MutableState<String?> = rememberSaveable { mutableStateOf(null) },
     onMissingReturn: (() -> Unit)? = null,
-    onUpFromFirstRow: (() -> Unit)? = null,
+    onReturnToSearch: (() -> Unit)? = null,
     onTileFocus: ((String, Boolean) -> Unit)? = null,
 ) {
     val inputMode = LocalInputModeManager.current
@@ -352,8 +352,10 @@ internal fun ApplicationTiles(
                                 if (event.type != KeyEventType.KeyDown || event.isAltPressed || event.isMetaPressed ||
                                     event.isCtrlPressed || event.isShiftPressed
                                 ) return@onPreviewKeyEvent false
-                                if (event.key == Key.DirectionUp && rowIndex == 0 && onUpFromFirstRow != null) {
-                                    onUpFromFirstRow()
+                                val leavesGrid = (event.key == Key.DirectionUp && rowIndex == 0) ||
+                                    (event.key == Key.DirectionDown && rowIndex == rowCount - 1)
+                                if (leavesGrid && onReturnToSearch != null) {
+                                    if (event.nativeKeyEvent.repeatCount == 0) onReturnToSearch()
                                     return@onPreviewKeyEvent true
                                 }
                                 val column = if (index == applications.lastIndex && clampedColumn >= 0)

@@ -451,6 +451,8 @@ class ApplicationCatalogTest {
         val field = rule.onNode(hasSetTextAction())
         field.assertIsFocused().assertIsDisplayed().performKeyInput { pressKey(Key.DirectionUp) }
         last.assertIsFocused().assertIsDisplayed().performKeyInput { withKeyDown(Key.CtrlLeft) { pressKey(Key.F) } }
+        field.assertIsFocused().assertIsDisplayed().performKeyInput { pressKey(Key.DirectionUp) }
+        last.assertIsFocused().assertIsDisplayed().performKeyInput { pressKey(Key.DirectionDown) }
         field.assertIsFocused().assertIsDisplayed().performTextInput("missing")
         field.performKeyInput { pressKey(Key.DirectionUp) }
         field.assertIsFocused().assertIsDisplayed()
@@ -602,6 +604,16 @@ class ApplicationCatalogTest {
         last.assertIsFocused().assertIsDisplayed().performKeyInput { pressKey(Key.MoveHome) }
         first.assertIsFocused().assertIsDisplayed()
         field.assertTextContains("tool 1")
+        field.performSemanticsAction(SemanticsActions.RequestFocus)
+        field.performKeyInput { pressKey(Key.DirectionUp) }
+        last.assertIsFocused().performKeyInput { keyDown(Key.DirectionDown) }
+        field.assertIsFocused().performKeyInput {
+            advanceEventTime(800)
+            keyUp(Key.DirectionDown)
+        }
+        field.assertIsFocused().performTextInput("31")
+        field.assertTextContains("31")
+        rule.onNodeWithText("Tool 1").assertDoesNotExist()
     }
 
     @OptIn(ExperimentalTestApi::class)
