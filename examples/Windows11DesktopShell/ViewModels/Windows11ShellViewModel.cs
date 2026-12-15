@@ -280,6 +280,7 @@ public sealed class Windows11ShellViewModel : ObservableObject, IDisposable
         IsQuickSettingsOpen = open;
     }
     private void CloseFlyouts() { IsStartOpen = false; IsAllAppsOpen = false; SearchQuery = string.Empty; IsQuickSettingsOpen = false; }
+    internal event Action? WorkspaceActionsHiding;
     internal event Action? SearchChanging;
     internal event Action<bool>? LauncherItemsChanging;
     internal event Action<bool>? LauncherItemsChanged;
@@ -328,6 +329,7 @@ public sealed class Windows11ShellViewModel : ObservableObject, IDisposable
     private void ReloadDesktopState()
     {
         var state = _context.State.Desktop;
+        if (IsQuickSettingsOpen && !IsWorkspaceDesktop) WorkspaceActionsHiding?.Invoke();
         OnPropertyChanged(nameof(IsWorkspaceDesktop));
         var previousClock = (Clock, Date, HostZoneText);
         Clock = state?.Clock ?? "—:—";

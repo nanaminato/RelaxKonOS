@@ -266,6 +266,26 @@ internal static class Windows11DesktopChecks
         Move(Key.Home, PhysicalKey.Home);
         Check(view.FindControl<Button>("QuickDisplaySettings")!.IsFocused && quickScroll.Offset.Y == 0,
             "Home restores the heading and first quick setting.");
+        foreach (var (workspaceAction, quickFallback) in new[]
+        {
+            (view.FindControl<Button>("QuickDisplaySettings")!, personalization),
+            (timeLanguage, openSettings)
+        })
+        {
+            Check(workspaceAction.Focus(), "Workspace action accepts focus before switching.");
+            state.PublishDesktop(state.Desktop! with { IsWorkspaceDesktop = false });
+            Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+            Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+            Check(!workspaceAction.IsEffectivelyVisible && quickFallback.IsFocused && vm.IsQuickSettingsOpen &&
+                quickFallback.TranslatePoint(default, quickScroll) is { } point && point.Y >= -1 &&
+                point.Y + quickFallback.Bounds.Height <= quickScroll.Viewport.Height + 1,
+                $"SSH quick settings keep {quickFallback.Name} focused and visible after hiding {workspaceAction.Name}.");
+            state.PublishDesktop(state.Desktop! with { IsWorkspaceDesktop = true });
+            Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+            Check(workspaceAction.IsEffectivelyVisible && quickFallback.IsFocused,
+                "Restoring workspace actions does not steal quick settings focus.");
+        }
+        Move(Key.Home, PhysicalKey.Home);
         using var quickFrame = host.CaptureRenderedFrame();
         var outside = new Point(4, 4);
         host.MouseDown(outside, MouseButton.Left); host.MouseUp(outside, MouseButton.Left);
@@ -955,7 +975,7 @@ internal static class Windows11DesktopChecks
         Check(vm.SearchQuery.Length == 0 && vm.IsPinnedOpen, "closing Start resets its search.");
         var styleEntries = Enumerable.Range(1, 8).Select(i =>
             new ShellDesktopStyleEntry($"style-{i}", $"桌面 {i} · Long desktop style name for accessibility", "1.0")).ToArray();
-        var currentStyle = new ShellDesktopStyleEntry("com.example.windows11-desktop", "Windows 11", "1.7.18");
+        var currentStyle = new ShellDesktopStyleEntry("com.example.windows11-desktop", "Windows 11", "1.7.19");
         state.PublishDesktop(state.Desktop! with { DesktopStyles = [currentStyle] });
         Check(!vm.HasDesktopStyles && vm.DesktopStyleEntries.Count == 0, "The current shell alone needs no switcher.");
         host.Width = 320;

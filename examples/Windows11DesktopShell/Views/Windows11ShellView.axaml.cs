@@ -61,6 +61,7 @@ public partial class Windows11ShellView : UserControl
             if (launcher is not null)
             {
                 launcher.PropertyChanged -= LauncherChanged;
+                launcher.WorkspaceActionsHiding -= MoveQuickFocus;
                 launcher.SearchChanging -= FocusSearch;
                 launcher.LauncherItemsChanging -= RememberApp;
                 launcher.LauncherItemsChanged -= RestoreApp;
@@ -74,6 +75,7 @@ public partial class Windows11ShellView : UserControl
             if (launcher is not null)
             {
                 launcher.PropertyChanged += LauncherChanged;
+                launcher.WorkspaceActionsHiding += MoveQuickFocus;
                 launcher.SearchChanging += FocusSearch;
                 launcher.LauncherItemsChanging += RememberApp;
                 launcher.LauncherItemsChanged += RestoreApp;
@@ -144,6 +146,13 @@ public partial class Windows11ShellView : UserControl
             var next = buttons.FirstOrDefault(b => b.DataContext is ShellTaskbarEntry task && task.Id == previous.Id)
                 ?? (buttons.Length == 0 ? StartButton : buttons[Math.Clamp(taskIndex, 0, buttons.Length - 1)]);
             if (next.IsFocused || next.Focus(NavigationMethod.Directional)) next.BringIntoView();
+        }
+
+        void MoveQuickFocus()
+        {
+            // Once the binding hides the button, Avalonia has already dropped its focus.
+            if (QuickDisplaySettings.IsFocused) QuickPersonalization.Focus(NavigationMethod.Directional);
+            else if (QuickTimeLanguage.IsFocused) QuickOpenSettings.Focus(NavigationMethod.Directional);
         }
 
         void FocusSearch()
