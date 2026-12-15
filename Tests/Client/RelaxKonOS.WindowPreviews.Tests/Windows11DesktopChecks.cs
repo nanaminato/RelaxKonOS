@@ -2369,6 +2369,9 @@ internal static class Windows11DesktopChecks
         documents[15] = documents[15] with { Title = sharedWindowsDirectory + @"\North\report.txt" };
         documents[16] = documents[16] with { Title = sharedWindowsDirectory + @"\South\report.txt" };
         documents[17] = documents[17] with { Title = @"D:\Backup\REPORT.txt" };
+        var sharedBuild = new string('W', 80) + @"\build\";
+        documents[24] = documents[24] with { Title = sharedWindowsDirectory + @"\East\" + sharedBuild + "preview.png" };
+        documents[25] = documents[25] with { Title = sharedWindowsDirectory + @"\West\" + sharedBuild + "preview.png" };
         documents[18] = documents[18] with { Title = "Invoice" };
         documents[38] = documents[38] with { Title = "Invoice" };
         groupButton.Focus();
@@ -2458,6 +2461,19 @@ internal static class Windows11DesktopChecks
         Move(Key.End, PhysicalKey.End);
         Check(((TextBlock)report.Header!).Text == documents[22].Title, "Leaving a match restores the original window title.");
         var documentRows = groupMenu.Items.OfType<MenuItem>().Where(item => item.Tag is RelaxKonOS.Core.Windows.WindowId).ToArray();
+        void CheckPathContext(MenuItem[] rows)
+        {
+            foreach (var (index, folder) in new[] { (24, "East"), (25, "West") })
+            {
+                var block = (TextBlock)rows[index].Header!;
+                Check(block.Text!.Contains(folder) && block.Text.EndsWith("preview.png") &&
+                    block.TextLayout.TextLines.All(line => !line.HasCollapsed) &&
+                    Equals(ToolTip.GetTip(rows[index]), documents[index].Title) &&
+                    Avalonia.Automation.AutomationProperties.GetName(rows[index])!.EndsWith(documents[index].Title),
+                    "A shared root and build path leave the distinguishing folder and filename visible.");
+            }
+        }
+        CheckPathContext(documentRows);
         host.KeyTextInput("终稿");
         Dispatcher.UIThread.RunJobs(); groupMenu.UpdateLayout();
         var lastTitle = (TextBlock)documentRows[^1].Header!;
@@ -2494,6 +2510,7 @@ internal static class Windows11DesktopChecks
         closeGroup.IsSubMenuOpen = true;
         Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
         var closeRows = closeGroup.Items.OfType<MenuItem>().ToArray();
+        CheckPathContext(closeRows);
         Check(((TextBlock)closeRows[12].Header!).TextTrimming == Avalonia.Media.TextTrimming.CharacterEllipsis &&
             ((TextBlock)closeRows[14].Header!).TextTrimming == Avalonia.Media.TextTrimming.CharacterEllipsis &&
             ((TextBlock)closeRows[17].Header!).TextTrimming == Avalonia.Media.TextTrimming.CharacterEllipsis,

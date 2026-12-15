@@ -24,7 +24,7 @@ public sealed class WindowTitleSearch
         return numbers;
     }
 
-    public static HashSet<string> DistinctFileTitles(IEnumerable<string> titles)
+    public static HashSet<string> DistinctFileTitles(IEnumerable<string> titles, Dictionary<string, string>? excerpts = null)
     {
         // Sibling files need their names. Duplicate names need the distinguishing part of the path.
         var paths = titles.Select(title =>
@@ -55,6 +55,25 @@ public sealed class WindowTitleSearch
                 if (starts[i] > ends[i] + first.Name.Length) useTail.Add(folders[i]);
             foreach (var path in group)
                 if (useTail.Contains(path.Directory)) tails.Add(path.Title);
+
+            if (excerpts is null) continue;
+            // When both ends repeat, retain the folder containing the first difference.
+            var candidates = new Dictionary<string, string>(StringComparer.Ordinal);
+            for (var i = 0; i < folders.Length; i++)
+            {
+                var folder = folders[i];
+                if (starts[i] == 0 || starts[i] >= folder.Length || ends[i] <= 1) continue;
+                var start = folder.AsSpan(0, starts[i]).LastIndexOfAny('/', '\\') + 1;
+                var end = folder.AsSpan(starts[i]).IndexOfAny('/', '\\');
+                if (start == 0 || end < 0 || starts[i] + end >= folder.Length - 1) continue;
+                var segment = folder[start..(starts[i] + end)];
+                if (segment.Length > 0) candidates[folder] = $"…{folder[start - 1]}{segment}{folder[^1]}…{folder[^1]}";
+            }
+            var counts = candidates.Values.CountBy(value => value, StringComparer.OrdinalIgnoreCase)
+                .ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.OrdinalIgnoreCase);
+            foreach (var path in group)
+                if (candidates.TryGetValue(path.Directory, out var prefix) && counts[prefix] == 1)
+                    excerpts[path.Title] = prefix + path.Name;
         }
         return tails;
     }

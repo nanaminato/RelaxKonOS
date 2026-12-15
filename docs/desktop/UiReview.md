@@ -506,6 +506,10 @@ Windows 11 示例桌面同进程补验（2026-12-13）：`--native-video` 在 80
 
 ## 实施与验证记录
 
+### 分组窗口菜单区分长路径中的同名文件
+
+Windows 无头宿主 Release `--windows11-only` 检查 48 个窗口的切换列表和关闭子菜单。相同长根目录和构建目录中的 preview.png 显示 East 或 West，提示和无障碍名称保留完整路径。`--desktop-shell-switch-only` 验证 Windows、macOS、Ubuntu 内置布局的分组切换和菜单返回。未在原生 macOS、Ubuntu 上验证。
+
 ### Git 工作区表单固定操作栏并支持逐项键盘输入和就地校验
 
 0.3.21 的 Windows Release --git-dock-only 和 --project-editor-only 通过。中英日三语 320 × 200 无头窗口验证工作树表单路径、修订、可选分支名、初始焦点、长按回车抑制和底栏提交。模拟客户端验证新建标签参数和克隆重试，未在真实服务器创建工作树或克隆仓库。

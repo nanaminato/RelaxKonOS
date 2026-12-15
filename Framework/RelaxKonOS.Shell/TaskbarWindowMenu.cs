@@ -135,11 +135,28 @@ public sealed class TaskbarWindowMenu : ContextMenu
     /// <summary>Build searchable rows for one menu opening. The caller revalidates the selected window ID.</summary>
     public static MenuItem[] CreateWindowItems(IReadOnlyList<ShellTaskbarWindow> windows, Action<WindowId> action, string minimizedLabel, string activeLabel, string attentionLabel, string? label = null)
     {
-        var tails = WindowTitleSearch.DistinctFileTitles(windows.Select(window => window.Title));
+        var excerpts = new Dictionary<string, string>(StringComparer.Ordinal);
+        var tails = WindowTitleSearch.DistinctFileTitles(windows.Select(window => window.Title), excerpts);
         var numbers = WindowTitleSearch.DuplicateNumbers(windows.Select(window => window.Title).ToArray());
         var titles = new TextBlock[windows.Count];
         var rows = windows.Select((window, index) => WindowItem(window, action, minimizedLabel, activeLabel, attentionLabel, label,
             tails.Contains(window.Title), numbers[index], out titles[index])).ToArray();
+        var display = windows.Select(window => window.Title).ToArray();
+        for (var i = 0; i < rows.Length; i++)
+        {
+            var index = i;
+            var title = titles[index];
+            if (excerpts.TryGetValue(display[index], out var excerpt))
+            {
+                title.Loaded += (_, _) =>
+                {
+                    if (title.Text != windows[index].Title || !title.TextLayout.TextLines.Any(line => line.HasCollapsed)) return;
+                    display[index] = excerpt;
+                    title.Text = excerpt;
+                };
+            }
+            rows[index].LostFocus += (_, _) => title.Text = display[index];
+        }
         GuardWindowKeys(rows);
         var search = new WindowTitleSearch();
         var numbered = windows.Select((window, index) => (window, number: numbers[index]))
@@ -164,7 +181,7 @@ public sealed class TaskbarWindowMenu : ContextMenu
             if (index < 0)
             {
                 var current = Array.IndexOf(rows, (MenuItem)sender);
-                titles[current].Text = windows[current].Title;
+                titles[current].Text = display[current];
                 return;
             }
             FocusMatch(index);
@@ -195,7 +212,7 @@ public sealed class TaskbarWindowMenu : ContextMenu
                 if (!search.TryCorrect(windows, SearchTitle, rowIndex, out var corrected)) return;
                 e.Handled = true;
                 if (corrected >= 0) FocusMatch(corrected);
-                else titles[rowIndex].Text = windows[rowIndex].Title;
+                else titles[rowIndex].Text = display[rowIndex];
                 return;
             }
             if (label is null && search.IsCycleShortcut(e.Key, e.KeyModifiers) &&
@@ -213,7 +230,7 @@ public sealed class TaskbarWindowMenu : ContextMenu
                 search.Reset();
                 // At a list boundary navigation can keep focus, so LostFocus won't restore the title.
                 var focusedIndex = Array.IndexOf(rows, (MenuItem)sender!);
-                titles[focusedIndex].Text = windows[focusedIndex].Title;
+                titles[focusedIndex].Text = display[focusedIndex];
             }
             if (e.KeyModifiers != KeyModifiers.None || e.Key is not (Key.Home or Key.End or Key.PageUp or Key.PageDown) ||
                 sender is not MenuItem current || current.FindAncestorOfType<ScrollViewer>() is not { } scroll ||
@@ -303,7 +320,6 @@ public sealed class TaskbarWindowMenu : ContextMenu
             item.Icon = marker;
         }
         DescribeWindow(item, window, name, minimizedLabel, activeLabel, attentionLabel);
-        item.LostFocus += (_, _) => label.Text = window.Title;
         item.IsEnabled = actionLabel is null || !window.HasOpenDialog;
         item.Click += (_, _) => { if (item.IsEnabled) action(window.Id); };
         return item;
