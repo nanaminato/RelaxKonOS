@@ -26,6 +26,9 @@ import app.relaxkonos.mobile.core.net.CloudDirectory
 import app.relaxkonos.mobile.core.net.CloudEntry
 import app.relaxkonos.mobile.ui.theme.ColorMode
 import app.relaxkonos.mobile.ui.theme.RelaxKonOSTheme
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -74,6 +77,52 @@ class CloudBrowserDialogTest {
         rule.onNode(hasText("Reports.v2") and hasText(label(R.string.cloud_folder))).performScrollTo()
             .assertIsNotEnabled().assertHasNoClickAction()
         rule.runOnIdle { assertEquals(sheet, opened) }
+    }
+
+    @Test fun cancellingPageKeepsFilterAndIgnoresLateResultsDuringRetry() {
+        val reads = List(3) { CompletableDeferred<CloudDirectory>() }
+        val cursors = mutableListOf<String?>()
+        fun listing(name: String) = CloudDirectory(listOf(CloudEntry(name, name, false, 1)), null)
+        rule.setContent {
+            RelaxKonOSTheme(ColorMode.Light, false) {
+                CloudDirectoryDialog(CloudConnection("one", "Work", "s3", false), false, null, { error("Unexpected exit") },
+                    fetch = { _, cursor ->
+                        cursors.add(cursor)
+                        if (cursor == null) listing("Report original").copy(nextCursor = "opaque")
+                        else {
+                            val response = reads[cursors.size - 2]
+                            withContext(NonCancellable) { response.await() }
+                        }
+                    }, upload = { error("Unexpected upload") }, download = { error("Unexpected download") })
+            }
+        }
+        rule.onNodeWithContentDescription(label(R.string.cloud_filter_page)).performClick()
+        val field = rule.onNode(hasSetTextAction())
+        field.performTextInput("Report")
+        field.performImeAction()
+        val next = rule.onNodeWithContentDescription(label(R.string.cloud_next_page))
+        val cancel = rule.onNodeWithText(label(R.string.cloud_cancel_read))
+        next.performClick()
+        cancel.assertIsDisplayed().performClick()
+        field.assertTextContains("Report")
+        next.assertIsEnabled().performClick()
+        cancel.assertIsDisplayed()
+        Espresso.pressBack()
+        cancel.assertDoesNotExist()
+        field.assertTextContains("Report")
+        next.assertIsEnabled().performClick()
+        rule.runOnIdle {
+            reads[1].complete(listing("Report obsolete"))
+            reads[0].complete(listing("Report late"))
+        }
+        cancel.assertIsDisplayed()
+        rule.onNodeWithText("Report original").assertIsDisplayed()
+        rule.runOnIdle { reads[2].complete(listing("Report newest")) }
+        rule.onNodeWithText("Report newest").assertIsDisplayed()
+        cancel.assertDoesNotExist()
+        field.assertTextContains("Report")
+        rule.runOnIdle { assertEquals(listOf(null, "opaque", "opaque", "opaque"), cursors) }
+        Espresso.closeSoftKeyboard()
     }
 
     @Test fun emptyPageKeepsPagingAndSearchReportsOnlyTheLoadedPage() {
@@ -284,8 +333,10 @@ class CloudBrowserDialogTest {
         click("Reports")
         previous.assertDoesNotExist()
         rule.onNodeWithText(label(R.string.cloud_empty)).assertIsDisplayed()
+        Espresso.closeSoftKeyboard()
         Espresso.pressBack()
-        rule.waitForIdle()
+        // Reports is also the child dialog title. Wait for the restored parent page itself.
+        rule.waitUntil(5_000) { page(2).isDisplayed() }
         rule.onNodeWithText("Reports").assertIsDisplayed()
         page(2).assertIsDisplayed()
         previous.assertIsDisplayed().performClick()

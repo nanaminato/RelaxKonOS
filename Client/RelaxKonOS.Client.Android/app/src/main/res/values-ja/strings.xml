@@ -122,6 +122,7 @@
     <string name="cloud_empty">空のフォルダー</string>
     <string name="cloud_folder">フォルダーを開く</string>
     <string name="cloud_download">ダウンロード</string>
+    <string name="cloud_cancel_read">読み込みを中止</string>
     <string name="cloud_read_retry">読み込み失敗。再試行</string>
     <string name="cloud_parent">上の階層</string>
     <string name="cloud_refresh">更新</string>

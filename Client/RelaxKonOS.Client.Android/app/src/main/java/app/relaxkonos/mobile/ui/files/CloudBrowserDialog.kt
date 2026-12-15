@@ -147,6 +147,9 @@ private fun CloudBrowserContent(container: AppContainer, connection: CloudConnec
         })
 }
 
+// Refresh and retry can target the same location. Each read needs its own cancellation identity.
+private class CloudRead(val target: CloudLocation)
+
 // Keep navigation and filter state for earlier pages, never a second copy of their listings.
 private class CloudLocation(
     val name: String,
@@ -210,7 +213,7 @@ internal fun CloudDirectoryDialog(
     modifier: Modifier = Modifier,
 ) {
     var location by remember { mutableStateOf(CloudLocation(connection.name)) }
-    var request by remember { mutableStateOf<CloudLocation?>(location) }
+    var request by remember { mutableStateOf<CloudRead?>(CloudRead(location)) }
     var retry by remember { mutableStateOf<CloudLocation?>(null) }
     var page by remember { mutableStateOf<CloudDirectory?>(null) }
     val current = location
@@ -237,8 +240,12 @@ internal fun CloudDirectoryDialog(
         if (query == null) editFilter(TextFieldValue())
         focusFilter = true
     }
-    val pending = request
-    val busy = transferring || pending != null
+    val read = request
+    val busy = transferring || read != null
+    val canCancelRead = read != null && page != null && !transferring
+    fun cancelRead() {
+        if (canCancelRead && request === read) request = null
+    }
     fun navigate(target: CloudLocation) {
         if (transferring || request != null) return
         current.firstRow = unfiltered.firstVisibleItemIndex
@@ -247,12 +254,14 @@ internal fun CloudDirectoryDialog(
             current.filteredRow = scroll.firstVisibleItemIndex
             current.filteredOffset = scroll.firstVisibleItemScrollOffset
         }
-        request = target
+        request = CloudRead(target)
     }
-    LaunchedEffect(pending) {
-        if (pending == null) return@LaunchedEffect
+    LaunchedEffect(read) {
+        val pending = read?.target ?: return@LaunchedEffect
         retry = null
         val result = fetch(pending.reference, pending.cursor)
+        ensureActive()
+        if (request !== read) return@LaunchedEffect
         if (result != null) {
             // A retry keeps its cursor but uses the live query. A parent owns a separate filter.
             if (pending.previous === current || current.previous === pending) {
@@ -267,7 +276,8 @@ internal fun CloudDirectoryDialog(
         modifier = modifier,
         onDismissRequest = {
             val parent = current.parent
-            if (query != null) editFilter(null)
+            if (canCancelRead) cancelRead()
+            else if (query != null) editFilter(null)
             else if (parent == null) onDismiss() else navigate(parent)
         },
         title = {
@@ -288,8 +298,13 @@ internal fun CloudDirectoryDialog(
             }
         },
         text = {
-            val keys = Modifier.fillMaxWidth().searchShortcuts(query.orEmpty(), ::find, { editFilter(TextFieldValue()) },
-                onEmptyEscape = if (query == null) null else ({ editFilter(null) }))
+            val keys = Modifier.fillMaxWidth().searchShortcuts(query.orEmpty(), ::find,
+                clear = { if (canCancelRead) cancelRead() else editFilter(TextFieldValue()) },
+                onEmptyEscape = when {
+                    canCancelRead -> ::cancelRead
+                    query != null -> ({ editFilter(null) })
+                    else -> null
+                })
             BoxWithConstraints(keys) {
                 // Keep controls in the first list item when fixed chrome would consume the file viewport.
                 val minimumHeight = if (notice != null) 300.dp else 220.dp
@@ -407,6 +422,9 @@ internal fun CloudDirectoryDialog(
                 }
             }
         },
+        dismissButton = if (canCancelRead) {
+            { TextButton(onClick = ::cancelRead) { Text(stringResource(R.string.cloud_cancel_read)) } }
+        } else null,
         confirmButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cloud_close)) } },
     )
 }

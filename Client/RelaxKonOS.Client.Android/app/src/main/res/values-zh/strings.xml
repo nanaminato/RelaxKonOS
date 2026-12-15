@@ -123,6 +123,7 @@
     <string name="cloud_empty">文件夹为空</string>
     <string name="cloud_folder">打开文件夹</string>
     <string name="cloud_download">下载</string>
+    <string name="cloud_cancel_read">取消读取</string>
     <string name="cloud_read_retry">加载失败，重试</string>
     <string name="cloud_files_failed">操作失败或结果未确认。请刷新后再重试；下载目标可能保留不完整文件。</string>
     <string name="cloud_download_done">下载完成。</string>

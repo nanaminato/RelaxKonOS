@@ -127,6 +127,7 @@
     <string name="cloud_empty">Empty folder</string>
     <string name="cloud_folder">Open folder</string>
     <string name="cloud_download">Download</string>
+    <string name="cloud_cancel_read">Cancel loading</string>
     <string name="cloud_read_retry">Could not load. Retry</string>
     <string name="cloud_files_failed">Operation failed or outcome is unconfirmed. Refresh before retrying; partial downloads may remain.</string>
     <string name="cloud_download_done">Download complete.</string>
