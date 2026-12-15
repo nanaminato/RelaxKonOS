@@ -14,14 +14,42 @@ public sealed record GitStatusDto(
     [property: JsonPropertyName("upstream")] string? Upstream = null,
     [property: JsonPropertyName("ahead")] int Ahead = 0,
     [property: JsonPropertyName("behind")] int Behind = 0,
-    [property: JsonPropertyName("isDetached")] bool IsDetached = false);
+    [property: JsonPropertyName("isDetached")] bool IsDetached = false)
+{
+    public GitOperationPreconditions? Review(IReadOnlyList<string> paths)
+    {
+        var observed = new Dictionary<string, string?>(StringComparer.Ordinal);
+        foreach (var change in Staged.Concat(Unstaged).Concat(Untracked).Concat(Conflicts))
+            observed[change.Path] = change.ContentRevision;
+        var versions = new List<string>(paths.Count);
+        foreach (var path in paths)
+        {
+            if (!observed.TryGetValue(path, out var version) || version == null) return null;
+            versions.Add(version);
+        }
+        return new(StatusRevision, versions);
+    }
+}
+
+public sealed record GitOperationPreconditions(string StatusRevision, IReadOnlyList<string> ContentRevisions)
+{
+    public static bool IsRevision(string? value) => value is { Length: 64 }
+        && value.AsSpan().IndexOfAnyExcept("0123456789abcdef") < 0;
+
+    public bool ValidFor(IReadOnlyList<string>? paths) => paths != null && IsRevision(StatusRevision)
+        && ContentRevisions != null && ContentRevisions.Count == paths.Count
+        && ContentRevisions.All(v => v == "absent" || IsRevision(v))
+        && paths.All(UserExecution.GitDirectoryIdentity.ValidTextPath)
+        && paths.Distinct(StringComparer.Ordinal).Count() == paths.Count;
+}
 
 /// <summary>Single file change entry.</summary>
 public sealed record GitFileChangeDto(
     [property: JsonPropertyName("path")] string Path,
     [property: JsonPropertyName("oldPath")] string? OldPath = null,
     [property: JsonPropertyName("status")] string Status = "modified",
-    [property: JsonPropertyName("staged")] bool Staged = false);
+    [property: JsonPropertyName("staged")] bool Staged = false,
+    [property: JsonPropertyName("contentRevision")] string? ContentRevision = null);
 
 /// <summary>Branch item.</summary>
 public sealed record GitBranchDto(
@@ -122,6 +150,7 @@ public sealed record GitRemoteRequest(
 
 /// <summary>Commit request.</summary>
 public sealed record GitCommitRequest(
+    [property: JsonPropertyName("expected")] GitOperationPreconditions? Expected,
     [property: JsonPropertyName("message")] string Message,
     [property: JsonPropertyName("paths")] IReadOnlyList<string> Paths,
     [property: JsonPropertyName("amend")] bool Amend = false);
@@ -220,11 +249,13 @@ public sealed record GitResetRequest(
 
 /// <summary>Restore tracked paths from a commit into the working tree. The default source is HEAD.</summary>
 public sealed record GitRestoreRequest(
+    [property: JsonPropertyName("expected")] GitOperationPreconditions? Expected,
     [property: JsonPropertyName("paths")] IReadOnlyList<string> Paths,
     [property: JsonPropertyName("source")] string? Source = null);
 
 /// <summary>Paths to add to the Git index without creating a commit.</summary>
 public sealed record GitStageRequest(
+    [property: JsonPropertyName("expected")] GitOperationPreconditions? Expected,
     [property: JsonPropertyName("paths")] IReadOnlyList<string> Paths);
 
 /// <summary>Paths whose index entries should be restored from HEAD while leaving their working-tree contents intact.</summary>

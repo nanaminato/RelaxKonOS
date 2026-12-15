@@ -114,7 +114,10 @@ public static class GitEndpoints
             var resolved = await resolver.ResolveForOperationAsync(principal, id, ct);
             if (resolved is null) return Results.NotFound();
             var repoId = resolved.Target;
-            return Results.Ok(await service.CommitAsync(repoId, GetUserId(principal), request, ct));
+            if (request.Expected == null) return Results.StatusCode(428);
+            if (!request.Expected.ValidFor(request.Paths)) return Results.BadRequest();
+            var result = await service.CommitAsync(repoId, GetUserId(principal), request, ct);
+            return result.Operation == "status_changed" ? Results.Conflict() : Results.Ok(result);
         });
 
         group.MapPost("/worktrees/{id}/merge", async (string id, [FromServices] GitWorktreeResolver resolver, GitMergeRequest request, ClaimsPrincipal principal, IGitRepositoryService service, CancellationToken ct) =>
@@ -302,7 +305,10 @@ public static class GitEndpoints
             var resolved = await resolver.ResolveForOperationAsync(principal, id, ct);
             if (resolved is null) return Results.NotFound();
             var repoId = resolved.Target;
-            return Results.Ok(await service.RestoreAsync(repoId, GetUserId(principal), request, ct));
+            if (request.Expected == null) return Results.StatusCode(428);
+            if (!request.Expected.ValidFor(request.Paths)) return Results.BadRequest();
+            var result = await service.RestoreAsync(repoId, GetUserId(principal), request, ct);
+            return result.Operation == "status_changed" ? Results.Conflict() : Results.Ok(result);
         });
 
         group.MapPost("/worktrees/{id}/stage", async (string id, [FromServices] GitWorktreeResolver resolver, GitStageRequest request, ClaimsPrincipal principal, IGitRepositoryService service, CancellationToken ct) =>
@@ -310,7 +316,10 @@ public static class GitEndpoints
             var resolved = await resolver.ResolveForOperationAsync(principal, id, ct);
             if (resolved is null) return Results.NotFound();
             var repoId = resolved.Target;
-            return Results.Ok(await service.StageAsync(repoId, GetUserId(principal), request, ct));
+            if (request.Expected == null) return Results.StatusCode(428);
+            if (!request.Expected.ValidFor(request.Paths)) return Results.BadRequest();
+            var result = await service.StageAsync(repoId, GetUserId(principal), request, ct);
+            return result.Operation == "status_changed" ? Results.Conflict() : Results.Ok(result);
         });
 
         group.MapPost("/worktrees/{id}/unstage", async (string id, [FromServices] GitWorktreeResolver resolver, GitUnstageRequest request, ClaimsPrincipal principal, IGitRepositoryService service, CancellationToken ct) =>
@@ -319,9 +328,7 @@ public static class GitEndpoints
             if (resolved is null) return Results.NotFound();
             var repoId = resolved.Target;
             if (request.ExpectedStatusRevision is null) return Results.StatusCode(428);
-            if (request.ExpectedStatusRevision.Length != 64
-                || request.ExpectedStatusRevision.AsSpan().IndexOfAnyExcept("0123456789abcdef") >= 0)
-                return Results.BadRequest();
+            if (!GitOperationPreconditions.IsRevision(request.ExpectedStatusRevision)) return Results.BadRequest();
             var result = await service.UnstageAsync(repoId, GetUserId(principal), request, ct);
             return result.Operation == "status_changed" ? Results.Conflict() : Results.Ok(result);
         });

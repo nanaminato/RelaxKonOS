@@ -69,7 +69,7 @@ internal static class ModuleBaselineWorkload
         var id = new GitWorktreeTarget(owner, tree.Root, GitDirectoryIdentity.Read(tree.Root),
             GitDirectoryIdentity.Read(tree.GitDirectory), GitDirectoryIdentity.Read(tree.CommonDirectory));
         await File.WriteAllTextAsync(Path.Combine(repository, "tracked.txt"), "MB-01 deterministic fixture\n");
-        var staged = await proxy.StageAsync(id, owner, new(["tracked.txt"]));
+        var staged = await proxy.StageAsync(id, owner, new((await proxy.GetStatusAsync(id, owner)).Review(["tracked.txt"]), ["tracked.txt"]));
         if (!staged.Success) throw new IOException("Git stage failed: " + staged.Message);
         VerifyStatus(await proxy.GetStatusAsync(id, owner));
         if ((await proxy.DiscoverAsync(repository, owner, default)).Tree?.Root != repository)

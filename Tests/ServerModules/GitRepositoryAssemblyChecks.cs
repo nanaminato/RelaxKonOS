@@ -68,7 +68,7 @@ internal static class GitRepositoryAssemblyChecks
                 && (await proxy.ListCredentialAccountsAsync(Guid.NewGuid())).Count == 0,
                 "materialized repository and credential reads retain user isolation");
             await File.WriteAllTextAsync(Path.Combine(repository, "tracked.txt"), "collectible repository test");
-            await proxy.StageAsync(id, owner, new(["tracked.txt"]));
+            await proxy.StageAsync(id, owner, new((await proxy.GetStatusAsync(id, owner)).Review(["tracked.txt"]), ["tracked.txt"]));
             check((await proxy.GetConsoleAsync(id, owner)).Any(value => value.Command.Contains(" add ", StringComparison.Ordinal)),
                 "real repository console records remain caller scoped inside the module");
             await coordinator.TrySleepAsync(RelaxKonOS.Server.Startup.ServerModules.GitId, default);
@@ -123,7 +123,7 @@ internal static class GitRepositoryAssemblyChecks
                     && (await nextProxy.GetStatusAsync(id, owner)).Staged.Any(file => file.Path == "tracked.txt"),
                     "the updated Git host reads the original repository registration and index");
                 await File.WriteAllTextAsync(Path.Combine(repository, "updated.txt"), "staged by the updated Git package");
-                check((await nextProxy.StageAsync(id, owner, new(["updated.txt"]))).Success,
+                check((await nextProxy.StageAsync(id, owner, new((await nextProxy.GetStatusAsync(id, owner)).Review(["updated.txt"]), ["updated.txt"]))).Success,
                     "the updated package stages a real file in the existing worktree");
             }
             await InstalledModuleInstaller.RollbackAsync(root, app.Configuration, RelaxKonOS.Server.Startup.ServerModules.GitId, "1.0.0");

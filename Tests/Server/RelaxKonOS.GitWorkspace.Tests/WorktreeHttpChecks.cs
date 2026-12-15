@@ -202,7 +202,20 @@ internal static class WorktreeHttpChecks
         }
         finally { File.Delete(alias); }
         await File.WriteAllTextAsync(Path.Combine(root, "http-file.txt"), "fixture");
-        using var stage = await client.PostAsJsonAsync(Route(GitApiRoutes.Stage), new GitStageRequest(["http-file.txt"]), json);
+        async Task<GitOperationPreconditions?> ReviewAsync(params string[] paths) =>
+            (await client.GetFromJsonAsync<GitStatusDto>(Route(GitApiRoutes.Status), json))!.Review(paths);
+        var stageReview = await ReviewAsync("http-file.txt");
+        async Task<int> TryStageAsync(GitOperationPreconditions? expected)
+        {
+            using var response = await client.PostAsJsonAsync(Route(GitApiRoutes.Stage),
+                new GitStageRequest(expected, ["http-file.txt"]), json);
+            return (int)response.StatusCode;
+        }
+        check(await TryStageAsync(null) == 428 && await TryStageAsync(new("bad", [])) == 400,
+            "HTTP stage rejects missing or malformed review");
+        await File.WriteAllTextAsync(Path.Combine(root, "http-file.txt"), "updated");
+        check(await TryStageAsync(stageReview) == 409, "HTTP stale untracked bytes cannot enter index");
+        using var stage = await client.PostAsJsonAsync(Route(GitApiRoutes.Stage), new GitStageRequest(await ReviewAsync("http-file.txt"), ["http-file.txt"]), json);
         stage.EnsureSuccessStatusCode();
         var status = await client.GetFromJsonAsync<GitStatusDto>(Route(GitApiRoutes.Status), json);
         check((await stage.Content.ReadFromJsonAsync<GitOperationResult>(json))!.Success
@@ -212,7 +225,7 @@ internal static class WorktreeHttpChecks
         await File.WriteAllTextAsync(Path.Combine(root, literal), "selected");
         await File.WriteAllTextAsync(Path.Combine(root, neighbor), "untouched");
         using var commit = await client.PostAsJsonAsync(Route(GitApiRoutes.Commit),
-            new GitCommitRequest("literal selection", [literal]), json);
+            new GitCommitRequest(await ReviewAsync(literal), "literal selection", [literal]), json);
         commit.EnsureSuccessStatusCode();
         status = await client.GetFromJsonAsync<GitStatusDto>(Route(GitApiRoutes.Status), json);
         check((await commit.Content.ReadFromJsonAsync<GitOperationResult>(json))!.Success
@@ -220,7 +233,17 @@ internal static class WorktreeHttpChecks
             && status.Untracked.Any(x => x.Path == neighbor)
             && !status.Untracked.Any(x => x.Path == literal), "HTTP commits only the literal selected file");
         await File.WriteAllTextAsync(Path.Combine(root, literal), "changed");
-        using var restore = await client.PostAsJsonAsync(Route(GitApiRoutes.Restore), new GitRestoreRequest([literal]), json);
+        var beforeEdit = await ReviewAsync(literal);
+        await File.WriteAllTextAsync(Path.Combine(root, literal), "changed again");
+        using var staleRestore = await client.PostAsJsonAsync(Route(GitApiRoutes.Restore), new GitRestoreRequest(beforeEdit, [literal]), json);
+        using var staleCommit = await client.PostAsJsonAsync(Route(GitApiRoutes.Commit),
+            new GitCommitRequest(beforeEdit, "stale", [literal]), json);
+        check(staleRestore.StatusCode == HttpStatusCode.Conflict && staleCommit.StatusCode == HttpStatusCode.Conflict
+            && await File.ReadAllTextAsync(Path.Combine(root, literal)) == "changed again"
+            && !(await client.GetFromJsonAsync<GitStatusDto>(Route(GitApiRoutes.Status), json))!.Staged.Any(x => x.Path == literal),
+            "HTTP same-status edits block stale restore and commit before staging");
+        using var restore = await client.PostAsJsonAsync(Route(GitApiRoutes.Restore),
+            new GitRestoreRequest(await ReviewAsync(literal), [literal]), json);
         restore.EnsureSuccessStatusCode();
         check((await restore.Content.ReadFromJsonAsync<GitOperationResult>(json))!.Success
             && await File.ReadAllTextAsync(Path.Combine(root, literal)) == "selected"
@@ -237,11 +260,11 @@ internal static class WorktreeHttpChecks
         var reviewed = (await client.GetFromJsonAsync<GitStatusDto>(Route(GitApiRoutes.Status), json))!;
         await File.WriteAllTextAsync(Path.Combine(root, "http-file.txt"), "other window");
         using var restage = await client.PostAsJsonAsync(Route(GitApiRoutes.Stage),
-            new GitStageRequest(["http-file.txt"]), json);
+            new GitStageRequest(await ReviewAsync("http-file.txt"), ["http-file.txt"]), json);
         restage.EnsureSuccessStatusCode();
         check(await UnstageAsync(reviewed.StatusRevision) == 409, "HTTP rejects an obsolete index blob");
         var latest = (await client.GetFromJsonAsync<GitStatusDto>(Route(GitApiRoutes.Status), json))!;
-        check(latest.Staged.SequenceEqual(reviewed.Staged) && latest.StatusRevision != reviewed.StatusRevision
+        check(latest.Staged.Select(x => x.Path).SequenceEqual(reviewed.Staged.Select(x => x.Path)) && latest.StatusRevision != reviewed.StatusRevision
             && await UnstageAsync(latest.StatusRevision) == 200
             && !(await client.GetFromJsonAsync<GitStatusDto>(Route(GitApiRoutes.Status), json))!.Staged.Any()
             && await File.ReadAllTextAsync(Path.Combine(root, "http-file.txt")) == "other window",

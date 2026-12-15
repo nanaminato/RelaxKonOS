@@ -1,5 +1,11 @@
 # 内置应用无状态化实施记录
 
+## P2-01 · 暂存、提交和还原的操作前提
+
+Windows AMD64 Debug。GitWorkspace.Tests 155 项通过，回环 HTTP 覆盖请求缺失、格式错误、同状态下未跟踪和已跟踪文件内容变化、旧提交在暂存前拒绝及按字面路径提交。Server.Tests --git-conflicts-only 通过，含仅提交索引保留未暂存内容。WindowPreviews 初次构建缺少 UI 引用，增量重试时 Notepad 预编译 XAML 缺失，单独重建 Notepad 并串行运行 --git-capability-only、--project-editor-only、--git-dock-only 后全部通过。ServerModules --module-residency-checks 通过，含 100 代工作树检查。联合部署调用方已构建，未在设备上执行。
+
+每次状态读取会分批核验变更路径，写锁内只复核选中路径。大工作树刷新成本、不可读条目、外部 Git 与复核后的竞争仍需实测。单个文件超过 128 MiB 或不符合安全打开条件时无法按路径操作。未放行 P2-01。
+
 ## P2-01 · 有效身份下的文件修订读取
 
 Windows AMD64，用户执行协议 1.16。Helper 和 Server 构建通过，Server.Tests --user-execution-only、--terminal-contract-only、GitWorkspace.Tests 152 项通过。直接执行覆盖不同二进制内容但同字节数、空文件、缺失与非文件。策略拒绝路径逃逸、元数据、重复、超量、附带命令和旧协议。Helper 实机与 Linux 文件系统边界待补验。部署需同步更新 Server 和 Helper。

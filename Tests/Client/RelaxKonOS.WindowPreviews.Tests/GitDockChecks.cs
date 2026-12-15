@@ -120,7 +120,7 @@ internal static class GitDockChecks
                 var message = view.FindControl<TextBox>("CommitMessageInput")!;
                 var commit = view.FindControl<Button>("CommitButton")!;
                 var push = view.FindControl<Button>("PushButton")!;
-                var status = new GitStatusDto(new string('a', 64), "main", [new("work.cs", Staged: true)], [new("work.cs")],
+                var status = new GitStatusDto(new string('a', 64), "main", [new("work.cs", Staged: true, ContentRevision: new string('b', 64))], [new("work.cs", ContentRevision: new string('b', 64))],
                     [new("src/" + new string('w', 90))], [], "v");
                 fake.ReadStatus = () => Task.FromResult(status);
                 await vm.RefreshChangesCommand.ExecuteAsync(null);
@@ -947,7 +947,7 @@ internal static class GitDockChecks
         vm.Repositories.Add(repo); await vm.OpenProjectCommand.ExecuteAsync(repo);
         Check(!vm.CommitCommand.CanExecute(null) && !vm.CommitAndPushCommand.CanExecute(null),
             "An empty repository cannot submit a commit.");
-        remote.ReadStatus = () => Task.FromResult(new GitStatusDto(new string('a', 64), "main", [], [new("work.cs")], [], [], "v"));
+        remote.ReadStatus = () => Task.FromResult(new GitStatusDto(new string('a', 64), "main", [], [new("work.cs", ContentRevision: new string('b', 64))], [], [], "v"));
         await vm.RefreshChangesCommand.ExecuteAsync(null);
         vm.SelectAllChangesCommand.Execute(null);
         vm.CommitMessage = "Ready";

@@ -233,7 +233,7 @@ internal static partial class JointDeploymentAcceptance
             Require(before is [{ IsHead: true }] && beforeStatus.Staged.Select(item => item.Path).SequenceEqual(["staged.txt"])
                 && beforeStatus.Untracked.Select(item => item.Path).SequenceEqual(["draft.txt"]),
                 "the fixture starts with one Git commit and the isolated staged and untracked files");
-            var commit = await git.CommitAsync(tree.WorktreeRef, new("Project Editor fixture commit", ["draft.txt"]));
+            var commit = await git.CommitAsync(tree.WorktreeRef, new(beforeStatus.Review(["draft.txt"]), "Project Editor fixture commit", ["draft.txt"]));
             Require(commit is { Success: true, Operation: "commit" }, "the desktop Git client commits the selected file");
             var after = await git.GetGraphAsync(tree.WorktreeRef);
             var status = await git.GetStatusAsync(tree.WorktreeRef);

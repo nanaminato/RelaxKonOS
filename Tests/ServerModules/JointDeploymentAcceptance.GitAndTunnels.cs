@@ -98,7 +98,8 @@ internal static partial class JointDeploymentAcceptance
         var repository = (await resolution.Content.ReadFromJsonAsync<GitResolveResult>(RelaxKonOsJsonOptions.Default))!.Worktree!;
         await File.WriteAllTextAsync(Path.Combine(worktree, "joint.txt"), "signed Git deployment");
         using var staged = await businessClient.PostAsJsonAsync(GitApiRoutes.Stage.Replace("{id}", repository.WorktreeRef),
-            new GitStageRequest(["joint.txt"]), RelaxKonOsJsonOptions.Default);
+            new GitStageRequest((await businessClient.GetFromJsonAsync<GitStatusDto>(
+                GitApiRoutes.Status.Replace("{id}", repository.WorktreeRef), RelaxKonOsJsonOptions.Default))!.Review(["joint.txt"]), ["joint.txt"]), RelaxKonOsJsonOptions.Default);
         staged.EnsureSuccessStatusCode();
         var worktreeStatus = await businessClient.GetFromJsonAsync<GitStatusDto>(GitApiRoutes.Status.Replace("{id}", repository.WorktreeRef),
             RelaxKonOsJsonOptions.Default);

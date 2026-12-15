@@ -186,7 +186,7 @@ public static class GitConflictChecks
         await Run(renameDir, "mv", "--", oldName, newName);
         var renamed = (await service.GetStatusAsync(renameId, user)).Staged.Single();
         Check(renamed.Path == newName && renamed.OldPath == oldName, "Status preserves quoted Unicode rename pairs and leading whitespace");
-        await service.CommitAsync(renameId, user, new("rename", []));
+        await service.CommitAsync(renameId, user, new((await service.GetStatusAsync(renameId, user)).Review([]), "rename", []));
         var renameSha = (await Run(renameDir, "rev-parse", "HEAD")).Trim();
         var renameDetail = (await service.GetCommitDetailAsync(renameId, user, renameSha)).ChangedFiles.Single();
         Check(renameDetail.Path == newName && renameDetail.OldPath == oldName, "Commit detail preserves exact old and new rename names");
@@ -200,13 +200,13 @@ public static class GitConflictChecks
         await File.WriteAllTextAsync(Path.Combine(dir, untrackedPath), "changed file\n");
         Check((await service.GetDiffAsync(id, user, untrackedPath)).Version != untrackedDiff.Version,
             "Diff version changes when contents change without changing status");
-        Check((await service.StageAsync(id, user, new([untrackedPath]))).Success, "Explicit staging succeeds");
+        Check((await service.StageAsync(id, user, new((await service.GetStatusAsync(id, user)).Review([untrackedPath]), [untrackedPath]))).Success, "Explicit staging succeeds");
         var stagedDiff = await service.GetDiffAsync(id, user, untrackedPath, staged: true);
         await File.WriteAllTextAsync(Path.Combine(dir, untrackedPath), "unstaged content\n");
         Check((await service.GetDiffAsync(id, user, untrackedPath, staged: true)).Version == stagedDiff.Version,
             "Staged patch ignores later unstaged content");
         var commitMessage = "snapshot commit\n\nfirst body line\n" + new string('f', 40) + "\x01not a record\nlast body line";
-        Check((await service.CommitAsync(id, user, new(commitMessage, []))).Success, "Empty commit paths commit only the index");
+        Check((await service.CommitAsync(id, user, new((await service.GetStatusAsync(id, user)).Review([]), commitMessage, []))).Success, "Empty commit paths commit only the index");
         Check((await Run(dir, "show", $"HEAD:{untrackedPath}")).Trim() == "changed file", "Committed content is the staged version");
         Check((await File.ReadAllTextAsync(Path.Combine(dir, untrackedPath))) == "unstaged content\n", "Unstaged contents survive commit");
         var history = await service.GetLogAsync(id, user, 1);
@@ -241,7 +241,7 @@ public static class GitConflictChecks
             "All push destinations participate in the version, including a non-final URL");
         Check(UserExecutionGitPolicy.IsAllowed(["config", "--list", "--null"]) && !UserExecutionGitPolicy.IsAllowed(["config", "remote.origin.url", "replacement"]),
             "Config fingerprint command is read-only and the closed Git policy still denies writes");
-        Check((await service.StageAsync(id, user, new([untrackedPath]))).Success, "Working-tree edit can be staged independently");
+        Check((await service.StageAsync(id, user, new((await service.GetStatusAsync(id, user)).Review([untrackedPath]), [untrackedPath]))).Success, "Working-tree edit can be staged independently");
         Check((await service.UnstageAsync(id, user, new((await service.GetStatusAsync(id, user)).StatusRevision, [untrackedPath]))).Success, "Explicit unstage succeeds");
         Check((await service.GetStatusAsync(id, user)).Staged.Count == 0 &&
               await File.ReadAllTextAsync(Path.Combine(dir, untrackedPath)) == "unstaged content\n", "Unstage preserves the working tree");

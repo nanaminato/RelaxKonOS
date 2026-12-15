@@ -60,6 +60,8 @@ public sealed partial class LocalGitRepositoryService
         var gitPath = ResolveGitPathOrThrow();
         return await WithWriteLockAsync(repo, userId, cancellationToken, async () =>
         {
+            if (!await MatchesReviewAsync(repo, userId, request.Paths, request.Expected, cancellationToken))
+                return new GitOperationResult(false, "status_changed");
             var args = new List<string> { "--literal-pathspecs", "restore", "--worktree" };
             if (!string.IsNullOrWhiteSpace(request.Source)) args.Add($"--source={request.Source}");
             args.Add("--");
@@ -81,6 +83,8 @@ public sealed partial class LocalGitRepositoryService
         var gitPath = ResolveGitPathOrThrow();
         return await WithWriteLockAsync(repo, userId, cancellationToken, async () =>
         {
+            if (!await MatchesReviewAsync(repo, userId, request.Paths, request.Expected, cancellationToken))
+                return new GitOperationResult(false, "status_changed");
             var args = new List<string> { "--literal-pathspecs", "add", "--" };
             args.AddRange(request.Paths);
             var result = await RunGitAsync(gitPath, repo.Root, [.. args], cancellationToken);
@@ -100,7 +104,7 @@ public sealed partial class LocalGitRepositoryService
         var gitPath = ResolveGitPathOrThrow();
         return await WithWriteLockAsync(repo, userId, cancellationToken, async () =>
         {
-            var current = await GetStatusAsync(repo, userId, cancellationToken);
+            var current = await ReadStatusAsync(repo, userId, [], cancellationToken);
             if (current.StatusRevision != request.ExpectedStatusRevision
                 || request.Paths.Any(path => !current.Staged.Any(item => item.Path == path)))
                 return new GitOperationResult(false, "status_changed");

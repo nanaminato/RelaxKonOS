@@ -113,7 +113,7 @@ public sealed class RemoteGitClient(HttpClient http, IAuthSession session) : ISe
         => SendAsync<GitOperationResult>(HttpMethod.Post, GitApiRoutes.Checkout.Replace("{id}", Uri.EscapeDataString(id)), request, cancellationToken);
 
     public Task<GitOperationResult> CommitAsync(string id, GitCommitRequest request, CancellationToken cancellationToken = default)
-        => SendAsync<GitOperationResult>(HttpMethod.Post, GitApiRoutes.Commit.Replace("{id}", Uri.EscapeDataString(id)), request, cancellationToken);
+        => SendReviewedAsync(GitApiRoutes.Commit, id, request, cancellationToken);
 
     public Task<GitOperationResult> MergeBranchAsync(string id, GitMergeRequest request, CancellationToken cancellationToken = default)
         => SendAsync<GitOperationResult>(HttpMethod.Post, GitApiRoutes.Merge.Replace("{id}", Uri.EscapeDataString(id)), request, cancellationToken);
@@ -191,17 +191,20 @@ public sealed class RemoteGitClient(HttpClient http, IAuthSession session) : ISe
         => SendAsync<GitOperationResult>(HttpMethod.Post, GitApiRoutes.Reset.Replace("{id}", Uri.EscapeDataString(id)), request, cancellationToken);
 
     public Task<GitOperationResult> RestoreAsync(string id, GitRestoreRequest request, CancellationToken cancellationToken = default)
-        => SendAsync<GitOperationResult>(HttpMethod.Post, GitApiRoutes.Restore.Replace("{id}", Uri.EscapeDataString(id)), request, cancellationToken);
+        => SendReviewedAsync(GitApiRoutes.Restore, id, request, cancellationToken);
 
     public Task<GitOperationResult> StageAsync(string id, GitStageRequest request, CancellationToken cancellationToken = default)
-        => SendAsync<GitOperationResult>(HttpMethod.Post, GitApiRoutes.Stage.Replace("{id}", Uri.EscapeDataString(id)), request, cancellationToken);
+        => SendReviewedAsync(GitApiRoutes.Stage, id, request, cancellationToken);
 
-    public async Task<GitOperationResult> UnstageAsync(string id, GitUnstageRequest request, CancellationToken cancellationToken = default)
+    public Task<GitOperationResult> UnstageAsync(string id, GitUnstageRequest request, CancellationToken cancellationToken = default)
+        => SendReviewedAsync(GitApiRoutes.Unstage, id, request, cancellationToken);
+
+    private async Task<GitOperationResult> SendReviewedAsync(string route, string id, object request, CancellationToken cancellationToken)
     {
         try
         {
             return await SendAsync<GitOperationResult>(HttpMethod.Post,
-                GitApiRoutes.Unstage.Replace("{id}", Uri.EscapeDataString(id)), request, cancellationToken);
+                route.Replace("{id}", Uri.EscapeDataString(id)), request, cancellationToken);
         }
         catch (RelaxKonOsAuthException error) when (error.Status == 409)
         {

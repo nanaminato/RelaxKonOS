@@ -6,6 +6,10 @@
 
 选择器仅在用户主动选定搜索目录时调用 DiscoverWorktreesAsync。请求体 roots 限 1 至 4 个绝对路径，maxDepth 为 0 至 3，续页提交相同参数与 cursor。服务端按有效用户身份检查目录，每页最多 50 项、1,000 次目录处理或 5 秒。GitDiscoveryPage 包含 observation 与 nextCursor。候选不携带授权引用。结果不完整时显示提示，取消搜索清空候选。单次搜索最多记录 4,096 个不同工作树，单目录最多枚举 65,536 项。达到硬上限时报告不完整，可缩小范围重新搜索。游标仅在当前服务进程和原登录作用域有效，单次使用，两分钟过期，每会话最多保留 4 个，全局 64 个。
 
+暂存、提交和还原要求在确认前从同一份 GitStatusDto 调用 Review(paths)，将结果放入请求体 expected。该对象包含 statusRevision 和与 paths 同序的 contentRevisions。只提交索引时 paths 和 contentRevisions 均为空。服务端在写锁内重新读取状态和选中路径的原始字节。缺前提返回 428，格式错误返回 400，修订变化返回 409。冲突后刷新列表，保留草稿，由用户重新确认。按字面路径执行，不能用目录或通配符批量选择未评审的文件。
+
+变更行的 contentRevision 为小写 SHA-256 或 absent。链接、非普通文件、超过 128 MiB 的文件及无法核验的条目缺少内容修订，不能按该路径暂存、还原或提交。取消暂存只核对索引状态。只读状态检查会分批读取变更文件，成本随变更字节数上升。外部进程不受宿主锁控制，复核与 Git 命令之间仍有竞争窗口。
+
 > server.git 2.0。POST /git/worktrees/resolve 在正文中传入绝对路径。GET /git/worktrees/{worktreeRef} 和对应子路由按当前会话重新核验工作树。工作树引用仅供当前登录使用，不写入最近项目或收藏。Server、Git 模块、Helper、SDK 和应用包必须配套更新。
 
 > 2026-12-15 · P2-01 执行环境。仓库服务直接执行和 Windows、Linux Helper 启动 Git 前清除继承的 GIT_* 变量，随后按策略配置进程和本次凭据。status、rev-parse 等检查关闭可选锁、按需拉取、文件监视器与凭据助手。显式写操作仍使用 Git 必需的锁。部署此变化需同步更新执行模块、共享协议程序集和 Helper。该策略不能单独保证任意仓库配置下零写入或零联网，工作树身份、授权与登记解耦仍在实施。
@@ -141,7 +145,7 @@ Fetch              = /api/v1.0/git/worktrees/{worktreeRef}/fetch             (PO
 | `GitOperationResult` | Success / Operation / Conflicts (list of path) / Message? / RequiresCredentials (bool) / CredentialHost? | 操作结果（pull/push/merge/revert 通用） |
 | `GitConflictFileDto` | Path / Status / OursVersion? / TheirsVersion? | 冲突文件项 |
 | `AddGitFavoriteRequest` | WorktreeRef / DisplayName | 显式收藏 |
-| `GitCommitRequest` | Message / Paths (要暂存的文件) / Amend (bool) | 提交请求 |
+| `GitCommitRequest` | Expected / Message / Paths (要暂存的文件) / Amend (bool) | 提交请求 |
 | `GitBranchCreateRequest` | Name / StartPoint? / Track (bool) | 新建分支 |
 | `GitPullRequest` | Strategy (Merge/Rebase) / Remote? / Refspec? / Branch? / Credentials? | 拉取策略；`Branch` 指定未检出的本地分支时，服务端 fetch 后仅允许快进该 ref |
 | `GitPushRequest` | Credentials? / LocalBranch? / Remote? / RemoteBranch? | 推送选项；显式 refspec 支持在 HEAD 位于 a 时推送 b |
@@ -238,9 +242,9 @@ Windows 直接执行与 Linux 共用无 BOM、LF 换行的 `#!/bin/sh` askpass �
 | GET | `/api/v1.0/git/worktrees/{worktreeRef}/diff` | 文件 diff（query: path, staged, ref） |
 | POST | `/api/v1.0/git/worktrees/{worktreeRef}/revert` | 反向提交 |
 | POST | `/api/v1.0/git/worktrees/{worktreeRef}/resolve` | 保存选定版本/编辑结果并暂存 |
-| POST | `/api/v1.0/git/worktrees/{worktreeRef}/stage` | 仅暂存指定文件 |
+| POST | `/api/v1.0/git/worktrees/{worktreeRef}/stage` | 仅暂存指定文件，要求 expected |
 | POST | `/api/v1.0/git/worktrees/{worktreeRef}/unstage` | 提交 paths，expectedStatusRevision 取自列表返回的 statusRevision，仅取消暂存指定文件。缺版本 428，格式错误 400，索引或状态改变 409，刷新后重新选择 |
-| POST | `/api/v1.0/git/worktrees/{worktreeRef}/restore` | 从 HEAD（或指定提交）还原指定文件 |
+| POST | `/api/v1.0/git/worktrees/{worktreeRef}/restore` | 从索引（或指定提交）还原指定文件，要求 expected |
 | POST | `/api/v1.0/git/worktrees/{worktreeRef}/reset` | 安全重置到提交（仅 `--soft` / `--mixed`） |
 
 `Program.cs` 注册：`app.MapGitEndpoints()`。
@@ -399,7 +403,7 @@ DispatcherTimer (10s tick) → RefreshStatusAsync (仅 status，轻量)
 
 1. 选择「提交」或「提交并推送」。勾选「修订上次提交」时需额外确认。
 2. 处理未保存的编辑器文档。取消、保存失败、切换仓库或提交内容选择改变时中止本次提交。
-3. 向 `POST /api/v1.0/git/worktrees/{worktreeRef}/commit` 发送 `GitCommitRequest(message, paths, amend)`。失败时保留说明和勾选。成功后清空本次说明与选择并刷新。
+3. 向 `POST /api/v1.0/git/worktrees/{worktreeRef}/commit` 发送 `GitCommitRequest(expected, message, paths, amend)`。失败时保留说明和勾选。成功后清空本次说明与选择并刷新。
 4. 仅「提交并推送」打开推送预览，关闭预览不会撤销已经完成的本地提交。预览区分服务器返回的提交总数与实际列出的条数，文件汇总仅覆盖已列出的提交。
 
 ### 6.3 拉取与冲突解决流
@@ -499,7 +503,7 @@ GitOperationResult
 - **[右键菜单已占位] 在新标签页中显示差异**：纯 UI 增强（与主窗口同窗口内开新 Tab），当前 diff 弹窗/侧栏模式；需扩展 Shell Tab 容器或复用 CodeEditor 打开 patch。
 - **[右键菜单已占位] 将之前版本与本地版本进行比较（三元 diff）**：当前 diff 仅支持两两比较；三元 diff（父提交 vs HEAD vs 工作区）后续调用 CodeEditor 做三方合并视图。
 - **[右键菜单已占位] 编辑源 / 打开仓库版本**：复用 CodeEditor / 已存文件管理器，仓库版本（旧内容）需先写入临时文件再打开，临时文件生命周期由 Workspace 缓存。
-- **还原所选更改**：已支持 `POST /worktrees/{worktreeRef}/restore`；默认从 HEAD 还原工作树，也可通过 `source` 指定提交。所有路径均在服务端校验必须位于仓库根目录。
+- **还原所选更改**：已支持 `POST /worktrees/{worktreeRef}/restore`；默认从索引还原工作树，也可通过 `source` 指定提交。所有路径均在服务端校验必须位于仓库根目录。
 - **[右键菜单已占位] 优选所选更改 / 将所选更改提取到单独的提交**：交互性提交重排，基于 `git add -p` / interactive add，后续与 reset --soft + recommit 组合实现；当前提交接口 `Paths` 字段仅支持全文件暂存。
 - **[右键菜单已占位] 删除所选更改**：等价于还原 + 工作区删除，需二次确认（工作区文件将被覆盖/删除）。
 - **[右键菜单已占位] 从修订中获取**：`git show <sha>:<path>` 将指定提交版本的文件内容提取到工作区（可选另存路径），与「打开仓库版本」同用 show 命令。

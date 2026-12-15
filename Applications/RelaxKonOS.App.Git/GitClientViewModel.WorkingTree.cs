@@ -99,7 +99,10 @@ public sealed partial class GitClientViewModel
         if (!CanSubmitCommit || SelectedRepository is not { } repository) return;
         var version = _commitProjectVersion;
         var branch = Status?.Branch;
-        var request = new GitCommitRequest(CommitMessage, SelectedFilePaths, AmendCommit);
+        var paths = SelectedFilePaths;
+        var expected = Status?.Review(paths);
+        if (expected == null) { await NotifyAsync(localize("git.vm.no_revision")); return; }
+        var request = new GitCommitRequest(expected, CommitMessage, paths, AmendCommit);
         bool Current() => version == _commitProjectVersion && branch == Status?.Branch;
         PreparingCommit = true;
         var writing = false;
@@ -117,7 +120,12 @@ public sealed partial class GitClientViewModel
             if (!Current()) return;
             if (!result.Success)
             {
-                await NotifyAsync(FormatLabel("git.status.commit_failed_format", result.Message));
+                if (result.Operation == "status_changed")
+                {
+                    await NotifyAsync(localize("git.vm.status_changed"));
+                    await RefreshAllAsync();
+                }
+                else await NotifyAsync(FormatLabel("git.status.commit_failed_format", result.Message));
                 return;
             }
             if (CommitMessage == request.Message) CommitMessage = string.Empty;
@@ -274,14 +282,18 @@ public sealed partial class GitClientViewModel
     [RelayCommand]
     private async Task StageFileAsync(GitFileChangeDto file)
     {
-        if (SelectedRepository is null || file is null) return;
-        if (!await PrepareEditorAsync()) return;
+        if (SelectedRepository is not { } repository || file is null) return;
+        var expected = Status?.Review([file.Path]);
+        if (expected == null) { await NotifyAsync(localize("git.vm.no_revision")); return; }
+        if (!await PrepareEditorAsync() || SelectedRepository != repository) return;
         IsBusy = true;
         try
         {
-            var result = await client.StageAsync(SelectedRepository.Id, new GitStageRequest([file.Path]));
+            var result = await client.StageAsync(repository.Id, new GitStageRequest(expected, [file.Path]));
             if (result.Success)
                 SetStatus("git.vm.staged_format", file.Path);
+            else if (result.Operation == "status_changed")
+                await NotifyAsync(localize("git.vm.status_changed"));
             else
                 await NotifyAsync(FormatLabel("git.vm.stage_failed_format", result.Message));
             await RefreshAllAsync();

@@ -327,9 +327,9 @@ Compose 编排的**每个变更都是持久操作，不是同步结果**（`stac
 | PUT            | `/api/v1.0/git/worktrees/{worktreeRef}/branches/{name}/tracking`   | body: remote + remoteBranch                          | 跟踪设置结果                    | JWT |
 | GET            | `/api/v1.0/git/worktrees/{worktreeRef}/branches/{name}/comparison` | query: base                                          | A/B 差异 DTO                | JWT |
 | POST           | `/api/v1.0/git/worktrees/{worktreeRef}/checkout`                   | body: ref（branch/tag/commit）+ b?（新建）                 | 检出结果 DTO                  | JWT |
-| POST           | `/api/v1.0/git/worktrees/{worktreeRef}/stage`                      | body: paths\[] 或 "."                                 | 暂存结果                      | JWT |
+| POST           | `/api/v1.0/git/worktrees/{worktreeRef}/stage` | expected, paths | GitOperationResult，缺前提 428，非法 400，变化 409 | JWT |
 | POST           | `/api/v1.0/git/worktrees/{worktreeRef}/unstage`                    | GitUnstageRequest(paths, expectedStatusRevision) | 缺版本 428，非法 400，状态已变 409，成功返回取消暂存结果                    | JWT |
-| POST           | `/api/v1.0/git/worktrees/{worktreeRef}/commit`                     | body: message + author + amend?                      | 提交 DTO（201）               | JWT |
+| POST           | `/api/v1.0/git/worktrees/{worktreeRef}/commit` | expected, message, paths, amend | GitOperationResult，缺前提 428，非法 400，变化 409 | JWT |
 | POST           | `/api/v1.0/git/worktrees/{worktreeRef}/fetch`                      | body: remote?                                        | 抓取结果                      | JWT |
 | POST           | `/api/v1.0/git/worktrees/{worktreeRef}/pull`                       | body: remote + branch + rebase?                      | 合并/变基结果 DTO               | JWT |
 | POST           | `/api/v1.0/git/worktrees/{worktreeRef}/push`                       | body: remote + branch + force? + setUpstream?        | 推送结果（含凭据请求 401）           | JWT |
@@ -340,7 +340,7 @@ Compose 编排的**每个变更都是持久操作，不是同步结果**（`stac
 | POST           | `/api/v1.0/git/worktrees/{worktreeRef}/merge`                      | body: source（分支/提交）+ noCommit? + strategy?           | 合并结果 DTO（可能返回冲突列表）        | JWT |
 | POST           | `/api/v1.0/git/worktrees/{worktreeRef}/revert`                     | body: sha                                            | 还原结果 DTO                  | JWT |
 | POST           | `/api/v1.0/git/worktrees/{worktreeRef}/reset`                      | body: mode（soft/mixed/hard）+ target（commit/branch）   | 重置结果                      | JWT |
-| POST           | `/api/v1.0/git/worktrees/{worktreeRef}/restore`                    | body: paths\[] + source（staged/HEAD/commit）+ staged? | 恢复结果                      | JWT |
+| POST           | `/api/v1.0/git/worktrees/{worktreeRef}/restore` | expected, paths, source? | GitOperationResult，缺前提 428，非法 400，变化 409 | JWT |
 | POST           | `/api/v1.0/git/worktrees/{worktreeRef}/resolve`                    | body: ResolveRequest（冲突路径 + 策略 theirs/ours/内容）       | 冲突解决结果                    | JWT |
 | GET            | `/api/v1.0/git/worktrees/{worktreeRef}/remotes`                    | —                                                    | 远程 DTO\[]                 | JWT |
 | POST           | `/api/v1.0/git/worktrees/{worktreeRef}/remotes`                    | body: CreateRemoteRequest（name + url）                | 远程 DTO（201）               | JWT |

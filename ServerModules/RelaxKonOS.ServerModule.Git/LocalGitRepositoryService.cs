@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using RelaxKonOS.Protocol.UserExecution;
 using System.Text.Json;
 using System.Security.Cryptography;
 using System.Text;
@@ -57,6 +58,12 @@ public sealed partial class LocalGitRepositoryService(
 
     public async Task<GitStatusDto> GetStatusAsync(GitWorktreeTarget target, Guid userId, CancellationToken cancellationToken = default)
     {
+        return await ReadStatusAsync(target, userId, null, cancellationToken);
+    }
+
+    private async Task<GitStatusDto> ReadStatusAsync(GitWorktreeTarget target, Guid userId,
+        IReadOnlyList<string>? selection, CancellationToken cancellationToken)
+    {
         var repo = RequireTarget(target, userId, cancellationToken);
         var gitPath = ResolveGitPathOrThrow();
         var result = await RunGitAsync(gitPath, repo.Root, ["status", "--porcelain=v2", "--branch", "-uall"], cancellationToken);
@@ -66,7 +73,35 @@ public sealed partial class LocalGitRepositoryService(
         // This binds index actions only. It cannot prove the bytes of an unstaged file.
         var revision = Convert.ToHexStringLower(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(
             new[] { repo.RootId, repo.AdminId, repo.CommonId, result.Output })));
-        return ParseStatus(result.Output, await ReadConfigVersionAsync(gitPath, repo.Root, cancellationToken), revision);
+        var status = ParseStatus(result.Output, await ReadConfigVersionAsync(gitPath, repo.Root, cancellationToken), revision);
+        if (selection is { Count: 0 }) return status;
+        var selected = selection?.ToHashSet(StringComparer.Ordinal);
+        var paths = status.Staged.Concat(status.Unstaged).Concat(status.Untracked).Concat(status.Conflicts)
+            .Select(change => change.Path).Distinct(StringComparer.Ordinal)
+            .Where(path => (selected == null || selected.Contains(path)) && GitDirectoryIdentity.ValidTextPath(path));
+        var versions = new Dictionary<string, string?>(StringComparer.Ordinal);
+        foreach (var batch in paths.Chunk(GitDirectoryIdentity.RevisionBatchSize))
+        {
+            var hashes = await host.FileRevisionsAsync(repo, batch, cancellationToken);
+            if (hashes.Length != batch.Length) throw new InvalidOperationException("Invalid Git revision batch.");
+            for (var i = 0; i < batch.Length; i++) versions.Add(batch[i], hashes[i]);
+        }
+        GitFileChangeDto Attach(GitFileChangeDto change) =>
+            change with { ContentRevision = versions.GetValueOrDefault(change.Path) };
+        return status with
+        {
+            Staged = status.Staged.Select(Attach).ToArray(), Unstaged = status.Unstaged.Select(Attach).ToArray(),
+            Untracked = status.Untracked.Select(Attach).ToArray(), Conflicts = status.Conflicts.Select(Attach).ToArray()
+        };
+    }
+
+    private async Task<bool> MatchesReviewAsync(GitWorktreeTarget target, Guid user, IReadOnlyList<string> paths,
+        GitOperationPreconditions? expected, CancellationToken ct)
+    {
+        if (expected == null || !expected.ValidFor(paths)) return false;
+        var actual = (await ReadStatusAsync(target, user, paths, ct)).Review(paths);
+        return actual != null && actual.StatusRevision == expected.StatusRevision
+            && actual.ContentRevisions.SequenceEqual(expected.ContentRevisions);
     }
 
     public async Task<GitOperationResult> CommitAsync(GitWorktreeTarget target, Guid userId, GitCommitRequest request, CancellationToken cancellationToken = default)
@@ -75,6 +110,8 @@ public sealed partial class LocalGitRepositoryService(
         var gitPath = ResolveGitPathOrThrow();
         return await WithWriteLockAsync(repo, userId, cancellationToken, async () =>
         {
+            if (!await MatchesReviewAsync(repo, userId, request.Paths, request.Expected, cancellationToken))
+                return new GitOperationResult(false, "status_changed");
             if (request.Paths.Count > 0)
             {
                 foreach (var path in request.Paths)

@@ -575,6 +575,7 @@
         "git.vm.revert_file_success_format": "Restored file '{0}'",
         "git.vm.revert_file_failed_format": "Restore file failed: {0}",
         "git.vm.unstaged_format": "Unstaged '{0}'",
+        "git.vm.no_revision": "Cannot verify the selected files. Refresh and check file type, size and read access.",
         "git.vm.status_changed": "Git status changed. No action was taken. Review the refreshed changes and select again.",
         "git.vm.unstage_failed_format": "Unstage failed: {0}",
         "git.vm.file_history_unimplemented_format": "'{0}' history: feature unimplemented (git log -- <path> endpoint)",
