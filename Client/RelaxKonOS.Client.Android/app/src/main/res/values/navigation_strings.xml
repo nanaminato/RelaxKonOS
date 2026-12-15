@@ -143,5 +143,6 @@
     <string name="certificates_recovery_fingerprint">Issued SHA-256: %1$s</string>
     <string name="certificates_apply_recovery">Apply Kestrel recovery</string>
     <string name="certificates_apply_recovery_confirm">Use the certificate from this original order for Kestrel HTTPS?</string>
+    <string name="catalog_match_count">Matches: %1$d of %2$d</string>
     <string name="catalog_clear_search">Clear search</string>
 </resources>

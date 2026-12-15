@@ -29,6 +29,8 @@ import kotlinx.coroutines.launch
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.CollectionInfo
 import androidx.compose.ui.semantics.CollectionItemInfo
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -162,9 +164,13 @@ internal fun ApplicationCatalog(applications: List<CatalogApplication>, modifier
             if (short) keys.verticalScroll(scroll) else keys,
             verticalArrangement = Arrangement.spacedBy(if (short) Spacing.sm else Spacing.lg),
         ) {
+            val resultStatus = if (term.isEmpty()) null else
+                stringResource(R.string.catalog_match_count, matches.size, applications.size)
             OutlinedTextField(
                 value = input, onValueChange = { input = it },
-                modifier = Modifier.fillMaxWidth().onSizeChanged { fieldHeight = it.height }.focusRequester(field).onPreviewKeyEvent { event ->
+                modifier = Modifier.fillMaxWidth().semantics {
+                    if (resultStatus != null) stateDescription = resultStatus
+                }.onSizeChanged { fieldHeight = it.height }.focusRequester(field).onPreviewKeyEvent { event ->
                     if (event.type != KeyEventType.KeyDown ||
                         event.isAltPressed || event.isMetaPressed || event.isCtrlPressed || event.isShiftPressed
                     ) return@onPreviewKeyEvent false
@@ -181,7 +187,21 @@ internal fun ApplicationCatalog(applications: List<CatalogApplication>, modifier
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                 keyboardActions = KeyboardActions(onSearch = { focusResults() }),
                 label = { Text(stringResource(R.string.manage_search_applications)) },
-                leadingIcon = { DesktopIcon(DesktopIcons.search, size = 20.dp) },
+                leadingIcon = {
+                    if (resultStatus == null || matches.isEmpty()) {
+                        DesktopIcon(DesktopIcons.search, size = 20.dp)
+                    } else {
+                        // The field already announces the localized count and total.
+                        Box(Modifier.clearAndSetSemantics { }) {
+                            Text(
+                                matches.size.toString(),
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.primary,
+                                maxLines = 1,
+                            )
+                        }
+                    }
+                },
                 trailingIcon = searchClearIcon(query, onClear = ::clearFromButton),
                 shape = MaterialTheme.shapes.large,
             )

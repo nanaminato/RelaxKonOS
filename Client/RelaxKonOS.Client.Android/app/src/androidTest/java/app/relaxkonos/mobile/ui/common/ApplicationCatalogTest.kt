@@ -854,6 +854,31 @@ class ApplicationCatalogTest {
         rule.onNodeWithText("Terminal").assertIsDisplayed()
     }
 
+    @Test fun matchCountTracksAvailableAppsWithoutChangingTheQuery() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val files = CatalogApplication("files", "Files", "Remote files", DesktopIcons.navFiles) {}
+        var apps by mutableStateOf(listOf(files, files.copy(id = "local", title = "Local", description = "Disk")))
+        rule.setContent {
+            RelaxKonOSTheme(ColorMode.Light, false) {
+                ApplicationCatalog(apps, Modifier.requiredSize(320.dp, 360.dp))
+            }
+        }
+        val field = rule.onNode(hasSetTextAction())
+        val noCount = SemanticsMatcher.keyNotDefined(SemanticsProperties.StateDescription)
+        fun count(n: Int, total: Int) = SemanticsMatcher.expectValue(
+            SemanticsProperties.StateDescription, context.getString(R.string.catalog_match_count, n, total),
+        )
+        field.assert(noCount).performTextInput("Remote")
+        field.assert(count(1, 2))
+        rule.onNodeWithText("1", useUnmergedTree = true).assertIsDisplayed()
+        rule.runOnIdle { apps = apps + files.copy(id = "ssh", title = "SSH") }
+        field.assert(count(2, 3)).assertTextContains("Remote")
+        field.performTextReplacement("missing")
+        field.assert(count(0, 3))
+        field.performTextClearance()
+        field.assert(noCount)
+    }
+
     @Test fun searchFiltersLocallyAndOnlyClickOpensAnApplication() {
         var opened = 0
         rule.setContent {
