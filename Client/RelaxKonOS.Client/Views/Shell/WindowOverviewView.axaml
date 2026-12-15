@@ -160,9 +160,13 @@
                                Text="{loc:Loc shell.overview.no_matches}" VerticalAlignment="Center"
                                ToolTip.Tip="{loc:Loc shell.overview.edit}" AutomationProperties.LiveSetting="Polite"
                                Foreground="{DynamicResource TextSecondaryBrush}" />
-                    <TextBlock x:Name="OverviewPosition" Grid.Column="1" IsVisible="{Binding !HasNoMatches}" Text="{Binding MatchPosition}"
+                    <TextBlock x:Name="OverviewPosition" Grid.Column="1" IsVisible="{Binding ShowMatchPosition}" Text="{Binding MatchPosition}"
                                VerticalAlignment="Center" AutomationProperties.LiveSetting="Polite" Foreground="{DynamicResource TextPrimaryBrush}" />
-                    <StackPanel Grid.Column="2" IsVisible="{Binding CanCycleMatches}" Orientation="Horizontal" Spacing="2">
+                    <Button x:Name="SelectOverviewMatch" Grid.Column="2" IsVisible="{Binding ShowSingleMatchAction}"
+                            Height="32" Padding="10,0" VerticalContentAlignment="Center" Focusable="False" Click="CycleMatch_OnClick"
+                            Content="{loc:Loc shell.overview.select_match}" ToolTip.Tip="{loc:Loc shell.overview.resume}"
+                            AutomationProperties.Name="{loc:Loc shell.overview.select_match}" AutomationProperties.LiveSetting="Polite" />
+                    <StackPanel Grid.Column="2" IsVisible="{Binding HasMultipleMatches}" Orientation="Horizontal" Spacing="2">
                         <Button x:Name="PreviousOverviewMatch" Width="32" Height="32" Padding="0" Focusable="False"
                                 AutomationProperties.Name="{loc:Loc shell.overview.previous_match}"
                                 ToolTip.Tip="{loc:Loc shell.overview.previous_match}" Click="CycleMatch_OnClick">
@@ -266,7 +270,10 @@
 
             <Border Classes="overview-label" Grid.Row="2" x:Name="OverviewHint">
                 <Grid>
-                    <TextBlock Text="{loc:Loc shell.overview.matches}" IsVisible="{Binding CanCycleMatches}"
+                    <TextBlock x:Name="OverviewResumeHint" Text="{loc:Loc shell.overview.resume}" IsVisible="{Binding NeedsMatchSelection}"
+                               TextAlignment="Center" TextWrapping="Wrap" FontSize="12"
+                               Foreground="{DynamicResource TextPrimaryBrush}" />
+                    <TextBlock Text="{loc:Loc shell.overview.matches}" IsVisible="{Binding ShowCycleHint}"
                                TextAlignment="Center" TextWrapping="Wrap" FontSize="12"
                                Foreground="{DynamicResource TextPrimaryBrush}" />
                     <TextBlock Text="{loc:Loc shell.overview.edit}" IsVisible="{Binding HasNoMatches}"

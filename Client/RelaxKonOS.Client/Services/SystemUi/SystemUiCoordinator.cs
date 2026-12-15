@@ -85,8 +85,13 @@ public sealed class SystemUiCoordinator : ObservableObject, IDisposable
     private int _matchPosition;
     public bool HasNoMatches => IsSearching && _matchCount == 0;
     public bool CanCycleMatches => HasUnmatchedSelection ? !HasNoMatches : HasMultipleMatches;
+    public bool NeedsMatchSelection => HasUnmatchedSelection && !HasNoMatches;
+    public bool ShowSingleMatchAction => NeedsMatchSelection && _matchCount == 1;
+    public bool ShowMatchPosition => IsSearching && !HasNoMatches && !ShowSingleMatchAction;
+    public bool ShowCycleHint => HasMultipleMatches && !HasUnmatchedSelection;
     public bool ShowDefaultHint => !HasUnmatchedSelection && !HasMultipleMatches;
-    public string MatchPosition => IsSearching ? $"{_matchPosition} / {_matchCount}" : "";
+    public string MatchPosition => !ShowMatchPosition ? "" :
+        HasUnmatchedSelection ? $"– / {_matchCount}" : $"{_matchPosition} / {_matchCount}";
 
     private void NotifySearch()
     {
@@ -107,6 +112,10 @@ public sealed class SystemUiCoordinator : ObservableObject, IDisposable
         OnPropertyChanged(nameof(HasUnmatchedSelection));
         OnPropertyChanged(nameof(HasNoMatches));
         OnPropertyChanged(nameof(CanCycleMatches));
+        OnPropertyChanged(nameof(NeedsMatchSelection));
+        OnPropertyChanged(nameof(ShowSingleMatchAction));
+        OnPropertyChanged(nameof(ShowMatchPosition));
+        OnPropertyChanged(nameof(ShowCycleHint));
         OnPropertyChanged(nameof(ShowDefaultHint));
     }
 

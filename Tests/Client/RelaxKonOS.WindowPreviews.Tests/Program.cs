@@ -1039,7 +1039,32 @@ static void CheckOverviewKeyboard(string recipe, bool scaled = false)
         var matchedBeforeRename = targetWindow.Title;
         targetWindow.Title = "Renamed";
         Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
-        Check(counter.Text == "0 / 1" && systemUi.CanCycleMatches, "Renaming the selection keeps the remaining match reachable.");
+        var selectMatch = switcher.FindControl<Button>("SelectOverviewMatch")!;
+        Check(!counter.IsEffectivelyVisible && selectMatch.IsEffectivelyVisible && !nextMatch.IsEffectivelyVisible &&
+            !previousMatch.IsEffectivelyVisible && systemUi.CanCycleMatches &&
+            switcher.FindControl<TextBlock>("OverviewResumeHint")!.IsVisible,
+            "A single remaining match offers selection instead of a zero position and two equivalent arrows.");
+        Check(systemUi.HandleKey(Key.Enter, KeyModifiers.None) && systemUi.IsOverviewVisible &&
+            windows.ActiveWindow == activeBeforeSearch, "Enter cannot activate an unmatched card.");
+        using (var recovery = window.CaptureRenderedFrame() ?? throw new Exception("Missing recovery frame."))
+            recovery.Save(Path.Combine(System.AppContext.BaseDirectory, "preview-qa", $"overview-recovery-{recipe}-{scaled}.png"));
+        backupWindow.Title = "月报 3";
+        Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+        Check(counter.Text == "– / 2" && !selectMatch.IsEffectivelyVisible &&
+            previousMatch.IsEffectivelyVisible && nextMatch.IsEffectivelyVisible && systemUi.NeedsMatchSelection &&
+            !systemUi.ShowCycleHint, "Multiple remaining candidates offer both directions without suggesting Enter.");
+        backupWindow.Title = backupTitle;
+        Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+        ClickMatch(selectMatch);
+        Check(controller.SelectedWindowId == otherCard.WindowId && counter.Text == "1 / 1" &&
+            !selectMatch.IsEffectivelyVisible && switcher.IsFocused && windows.ActiveWindow == activeBeforeSearch,
+            "The recovery button selects the remaining match without activating it.");
+        targetWindow.Title = matchedBeforeRename;
+        Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+        systemUi.HandleKey(Key.F3, KeyModifiers.Shift);
+        targetWindow.Title = "Renamed";
+        Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
+        Check(selectMatch.IsEffectivelyVisible, "A second rename offers keyboard recovery.");
         systemUi.HandleKey(Key.F3, KeyModifiers.None);
         Check(controller.SelectedWindowId == otherCard.WindowId && counter.Text == "1 / 1",
             "F3 reaches a sole remaining match after a rename.");

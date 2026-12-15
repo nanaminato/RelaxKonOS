@@ -52,6 +52,8 @@
         "shell.overview.empty": "No windows are open.",
         "shell.overview.no_matches": "No matches",
         "shell.overview.edit": "Backspace to edit · Ctrl+Backspace to clear",
+        "shell.overview.select_match": "Show match",
+        "shell.overview.resume": "F3 to select a matching window · Esc to exit",
         "shell.overview.matches": "F3 next match · Shift+F3 previous match · Enter to switch · Esc to exit",
         "shell.overview.hint": "Type to find · Arrows to select · Enter to switch · Delete to close · Esc to exit",
         "shell.overview.previous_match": "Previous matching window",
