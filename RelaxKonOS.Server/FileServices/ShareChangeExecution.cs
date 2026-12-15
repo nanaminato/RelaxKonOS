@@ -13,7 +13,7 @@ using RelaxKonOS.Server.Privileged;
 namespace RelaxKonOS.Server.FileServices;
 
 internal sealed record SharePatchPlan(ShareChangeIntent Intent, FileShareItem Target, DirectorySecurityEvidence Directory,
-    string ExpectedAfterRevision, string PlatformProof);
+    string ExpectedAfterRevision, string PlatformProof, WindowsSmbOwnershipRecord? Ownership = null);
 
 internal enum ShareWriteOutcome { Conflict, Rejected, Committed, Unknown }
 
@@ -30,7 +30,7 @@ internal interface ISharePatchPublisher
 
 internal sealed class ShareChangeExecution(ShareReadSession reads, ShareChangeReview reviews,
     ShareOperationJournal journal, IAuthorizationService authorization, IHostElevationSessionStore elevations,
-    IFileServiceAudit audit, IFileServiceManager manager, IShareDirectoryReader directories, ShareReferences references)
+    IFileServiceAudit audit, IFileServiceManager manager, IShareDirectoryReader directories, ShareReferences references, IWindowsSmbOwnershipLedger? ledger = null)
 {
     internal async Task<IResult> ApplyAsync(HttpContext context, ApplyShareChange request, CancellationToken ct)
     {
@@ -84,16 +84,35 @@ internal sealed class ShareChangeExecution(ShareReadSession reads, ShareChangeRe
     {
         var id = entry.Result.OperationId;
         var ct = CancellationToken.None;
+        var ledgerState = plan.Ownership == null ? ShareRecordState.NotRequired : ShareRecordState.Pending;
         entry = await journal.AdvanceAsync(entry, entry.Result with
         {
-            Stage = ShareOperationStage.Dispatching, NativeCommitted = null, LedgerState = ShareRecordState.NotRequired
+            Stage = ShareOperationStage.Dispatching, NativeCommitted = null, LedgerState = ledgerState
         }, ct);
         ShareWriteOutcome outcome;
         try
         {
             var authorized = scope == await reads.CaptureAsync(context.User, ct) && await ManageAsync(context) &&
                 Elevated(context.User) && references.Valid(scope, plan.Intent.ShareRef);
-            outcome = authorized ? await publisher.PublishAsync(plan, id) : ShareWriteOutcome.Rejected;
+            if (!authorized)
+            {
+                ledgerState = ShareRecordState.NotRequired;
+                outcome = ShareWriteOutcome.Rejected;
+            }
+            else if (plan.Ownership is { } record && (ledger == null || !await ledger.TryBeginChangeAsync(record, id, ct)))
+            {
+                ledgerState = ShareRecordState.NotRequired;
+                outcome = ShareWriteOutcome.Conflict;
+            }
+            else
+            {
+                // The durable ownership reservation may have waited on SQLite.
+                var stillAuthorized = plan.Ownership == null ||
+                    scope == await reads.CaptureAsync(context.User, ct) && await ManageAsync(context) &&
+                    Elevated(context.User) && references.Valid(scope, plan.Intent.ShareRef) &&
+                    await directories.ReadAsync(context.User, scope, plan.Target.Resource.Value.Path, ct) == plan.Directory;
+                outcome = stillAuthorized ? await publisher.PublishAsync(plan, id) : ShareWriteOutcome.Rejected;
+            }
         }
         catch (Exception) { outcome = ShareWriteOutcome.Unknown; }
 
@@ -110,7 +129,11 @@ internal sealed class ShareChangeExecution(ShareReadSession reads, ShareChangeRe
                     x.Resource.Value.Id == original.Value.Id);
                 var directory = await directories.ReadAsync(context.User, scope, original.Value.Path, ct);
                 verification = current.Summary.Outcome == ObservationOutcome.Complete && after != null &&
-                    !after.Resource.Value.Managed && !after.Resource.Value.Drifted && after.Ownership == plan.Target.Ownership &&
+                    (plan.Ownership == null
+                        ? !after.Resource.Value.Managed && !after.Resource.Value.Drifted && after.Ownership == plan.Target.Ownership
+                        : after.Resource.Value.Managed && after.Ownership == ShareOwnershipEvidence.Pending &&
+                          await ledger!.GetAsync(original.Value.Id, ct) ==
+                              (plan.Ownership with { PendingOperation = id, ReconciliationRequired = true })) &&
                     after.Resource.Value.Name == original.Value.Name && after.Resource.Value.Path == original.Value.Path &&
                     after.Resource.Revision == plan.ExpectedAfterRevision && directory == plan.Directory
                     ? await publisher.VerifyAsync(plan, id) : ShareVerificationState.Failed;
@@ -126,11 +149,14 @@ internal sealed class ShareChangeExecution(ShareReadSession reads, ShareChangeRe
             ShareWriteOutcome.Committed => ShareOperationStage.ReconciliationRequired,
             _ => ShareOperationStage.Unknown
         };
+        if (ledgerState == ShareRecordState.Pending && outcome is ShareWriteOutcome.Conflict or ShareWriteOutcome.Rejected)
+            stage = ShareOperationStage.ReconciliationRequired;
         var auditState = ShareRecordState.Recorded;
         try
         {
             var success = stage is ShareOperationStage.Verified or ShareOperationStage.ConfigurationOnly;
-            await audit.WriteAsync(context.User, "share-patch", entry.Target + "." + entry.IntentDigest,
+            await audit.WriteAsync(context.User, plan.Ownership == null ? "share-patch" : "share-patch-native",
+                entry.Target + "." + entry.IntentDigest,
                 success, success ? null : "smb." + stage.ToString().ToLowerInvariant(), id, ct);
         }
         catch (Exception)
@@ -138,10 +164,32 @@ internal sealed class ShareChangeExecution(ShareReadSession reads, ShareChangeRe
             auditState = ShareRecordState.Failed;
             stage = ShareOperationStage.ReconciliationRequired;
         }
+        // Never release the ownership marker on an ambiguous write, failed verification or audit gap.
+        if (plan.Ownership is { } owned && stage is ShareOperationStage.Verified or ShareOperationStage.ConfigurationOnly)
+        {
+            try
+            {
+                ledgerState = await ledger!.TryCompleteAsync(owned.Name, id, plan.ExpectedAfterRevision, ct)
+                    ? ShareRecordState.Recorded : ShareRecordState.Failed;
+            }
+            catch (Exception) { ledgerState = ShareRecordState.Failed; }
+            if (ledgerState != ShareRecordState.Recorded) stage = ShareOperationStage.ReconciliationRequired;
+            try
+            {
+                var recorded = ledgerState == ShareRecordState.Recorded;
+                await audit.WriteAsync(context.User, "share-patch", entry.Target + "." + entry.IntentDigest,
+                    recorded, recorded ? null : "smb.ledger_failed", id, ct);
+            }
+            catch (Exception)
+            {
+                auditState = ShareRecordState.Failed;
+                stage = ShareOperationStage.ReconciliationRequired;
+            }
+        }
         return await journal.AdvanceAsync(entry, entry.Result with
         {
             NativeCommitted = outcome == ShareWriteOutcome.Unknown ? null : outcome == ShareWriteOutcome.Committed,
-            Stage = stage, AuditState = auditState, VerificationState = verification
+            Stage = stage, LedgerState = ledgerState, AuditState = auditState, VerificationState = verification
         }, ct);
     }
 

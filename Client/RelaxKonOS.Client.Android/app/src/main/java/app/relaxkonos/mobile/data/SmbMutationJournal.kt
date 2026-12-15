@@ -18,7 +18,7 @@ class FileSmbMutationStorage(private val directory: File) : InstallationRequestS
 class SmbMutationJournal(private val storage: InstallationRequestStorage) {
     @Synchronized fun pending(owner: SessionState.Active) = read().filter { it.serviceId == owner.serviceId && it.account == owner.userName }
     @Synchronized fun begin(owner: SessionState.Active, change: SmbChange): PendingSmbMutation {
-        if (change.kind == SmbChangeKind.PatchShare) require(change.target == null && change.share == null)
+        if (change.kind.isPatch) require(change.target == null && change.share == null)
         val entries = read(); require(entries.size < 100 && entries.none { it.serviceId == owner.serviceId && it.account == owner.userName })
         change.target?.let(SmbRoutes::segment)
         return PendingSmbMutation(owner.serviceId, owner.userName, change.kind, change.target, UUID.randomUUID().toString()).also { write(entries + it) }

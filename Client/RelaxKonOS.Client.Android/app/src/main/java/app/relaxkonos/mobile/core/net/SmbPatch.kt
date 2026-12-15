@@ -2,16 +2,19 @@ package app.relaxkonos.mobile.core.net
 
 import org.json.JSONObject
 
+val SmbShare.patchEligible get() = !drifted && !revision.isNullOrBlank() &&
+    (ownership == "noRecord" && !managed && providerId in setOf("windows.netshare", "samba.disk") ||
+        ownership == "recorded" && managed && providerId == "windows.netshare")
+
 data class SmbPatch(val target: SmbShare, val description: String?, val readOnly: Boolean?) {
     init {
         SmbRoutes.permissions(target.shareRef)
-        require(target.ownership == "noRecord" && !target.managed && !target.drifted)
+        require(target.patchEligible)
         require(!target.revision.isNullOrBlank() && target.revision.length <= 128)
         require(description != null || readOnly != null)
         require(description == null || description != target.description.orEmpty() && description.length <= 255 &&
             description.trim() == description && description.none(Char::isISOControl))
         require(readOnly == null || target.providerId == "samba.disk" && target.diskFlags?.readOnly == !readOnly)
-        require(target.providerId in setOf("windows.netshare", "samba.disk"))
     }
     fun body() = JsonBody().string("kind", "patch").string("shareRef", target.shareRef)
         .string("expectedRevision", target.revision).objectField("patch", JsonBody().string("description", description)
@@ -27,7 +30,7 @@ data class SmbPatchReview(val patch: SmbPatch, val id: String, val expiresAt: Lo
 
 data class SmbPatchReceipt(val id: String, val stage: String, val committed: Boolean?, val ledger: String,
     val audit: String, val verification: String, val recovery: String) {
-    val resolved get() = ledger == "notRequired" && audit == "recorded" && when (stage) {
+    val resolved get() = ledger in setOf("notRequired", "recorded") && audit == "recorded" && when (stage) {
         "verified" -> committed == true && verification == "verified"
         "configurationOnly" -> committed == true && verification == "configurationOnly"
         "conflict", "rejected" -> committed == false

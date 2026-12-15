@@ -15,7 +15,7 @@ import app.relaxkonos.mobile.core.net.*
     SmbChangeKind.Start -> R.string.smb_start; SmbChangeKind.Stop -> R.string.smb_stop; SmbChangeKind.Restart -> R.string.smb_restart
     SmbChangeKind.CreateShare -> R.string.smb_create; SmbChangeKind.UpdateShare -> R.string.smb_edit; SmbChangeKind.DeleteShare -> R.string.common_delete
     SmbChangeKind.EnableUser -> R.string.smb_user_enable; SmbChangeKind.DisableUser -> R.string.smb_user_disable; SmbChangeKind.Password -> R.string.smb_password
-    SmbChangeKind.PatchShare -> R.string.smb_patch_title
+    SmbChangeKind.PatchShare, SmbChangeKind.PatchOwnedShare -> R.string.smb_patch_title
 })
 @Composable internal fun smbAccessLabel(access: SmbAccess) = stringResource(if (access == SmbAccess.Read) R.string.smb_access_read else R.string.smb_access_write)
 @Composable internal fun smbProblem(code: String) = if (code.startsWith("installation.")) installationProblemLabel(code) else stringResource(when (code) {

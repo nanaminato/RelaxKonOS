@@ -134,7 +134,7 @@ internal class SmbViewModel(private val session: AuthSession, private val smb: S
         if (!interactionActive || version != interactionVersion || state.owner !== owner || session.state.value !== owner ||
             state.pending.none { it === pending }) return
         work { currentOwner ->
-            if (pending.kind == SmbChangeKind.PatchShare) {
+            if (pending.kind.isPatch) {
                 finishPatch(currentOwner, smb.queryPatch(currentOwner, pending))
                 return@work
             }

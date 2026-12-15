@@ -389,7 +389,8 @@ public sealed partial class FileServicesViewModel(IServerFileServices client, IA
         var id = _shareEditorOpen ? _editingShareId : SelectedShare?.Id;
         bool TargetCurrent() => FactsAvailable && _shareObservation?.Summary.Outcome == ObservationOutcome.Complete && (!editing || (id is not null && AllowsShareAction(id, "edit")
             && Shares.Any(share => share.Id == id && share.Managed
-                && (!IsWindowsServer || share.Name == request.Name && share.Path == request.Path)
+                && (!IsWindowsServer || share.Name == request.Name && share.Path == request.Path &&
+                    (share.Description ?? "") == (request.Description ?? ""))
                 && (_editingShareBaseline is null || SameShare(share, _editingShareBaseline)))));
         if (editing && (id is null || !TargetCurrent())) { Status = Ref("share_target_changed"); return false; }
         return await Apply(() => editing ? client.UpdateShareAsync(id!, request) : client.CreateShareAsync(request),

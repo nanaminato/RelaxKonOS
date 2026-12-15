@@ -117,7 +117,7 @@ internal fun SmbContent(model: SmbViewModel, owner: SessionState.Active?, onBack
         }
         if (visible && section == "records") state.pending.forEach { pending ->
             SmbPanel {
-            val conditional = pending.kind == SmbChangeKind.PatchShare
+            val conditional = pending.kind.isPatch
             if (conditional) Text(stringResource(R.string.smb_receipt_id, pending.markerId))
             Text(stringResource(if (conditional) R.string.smb_patch_pending else R.string.smb_pending), color = MaterialTheme.colorScheme.error)
             Text(smbActionLabel(pending.kind)); pending.target?.let { Text(it) }
@@ -260,8 +260,7 @@ WorkspaceSection(section == "overview") {
                                 if (!state.busy && chosen.shareRef.isNotEmpty()) key(chosen.shareRef, interactionVersion) {
                                     SmbPermissionPanel { if (currentInteraction()) model.permissions(requireNotNull(owner), facts, chosen) else null }
                                 }
-                                if (canManage && chosen.ownership == "noRecord" && !chosen.managed && !chosen.drifted &&
-                                    chosen.providerId in setOf("windows.netshare", "samba.disk") && !chosen.revision.isNullOrBlank()) {
+                                if (canManage && chosen.patchEligible) {
                                     key(chosen.shareRef, interactionVersion) {
                                         SmbPatchPanel(model, requireNotNull(owner), facts, chosen, ready) {
                                             currentInteraction() && section == "shares" && selected == chosen.id &&

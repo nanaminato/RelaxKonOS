@@ -84,6 +84,11 @@ public sealed partial class FileServicesViewModel
         Ownership: ShareOwnershipEvidence.NoRecord,
         Resource: { ProviderId: "windows.netshare" or "samba.disk", Revision.Length: > 0,
             Value: { Managed: false, Drifted: false } }
+    } or
+    {
+        Ownership: ShareOwnershipEvidence.Recorded,
+        Resource: { ProviderId: "windows.netshare", Revision.Length: > 0,
+            Value: { Managed: true, Drifted: false } }
     };
 
     public bool ShowPatchReadOnly => PermissionTarget()?.Resource is

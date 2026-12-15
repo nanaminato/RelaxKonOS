@@ -151,6 +151,33 @@ class SmbRepositoryTest {
         assertEquals(1, sends)
     }
 
+    @Test fun `recorded windows remarks require ledger confirmation even after reopening the journal`() = runTest {
+        val owner = signIn()
+        val original = patchReview()
+        val target = original.patch.target.copy(managed = true, ownership = "recorded", providerId = "windows.netshare")
+        val review = original.copy(patch = SmbPatch(target, "reviewed", null), reload = false)
+        assertFalse(target.copy(ownership = "unknown").patchEligible)
+        assertFalse(target.copy(drifted = true).patchEligible)
+        assertFalse(target.copy(providerId = "samba.disk").patchEligible)
+        val snapshot = facts.copy(shares = listOf(target))
+        gateway.onElevation = { _, _, _, _, _, _ -> ApiResult.Success(ElevationGrant(true, null)) }
+        gateway.onPreviewPatch = { ApiResult.Success(review) }
+        fun reply(id: String, ledger: String) = ApiResult.Success(
+            SmbPatchReceipt(id, "verified", true, ledger, "recorded", "verified", "none"))
+        gateway.onApplyPatch = { id, _ -> reply(id, "notRequired") }
+        val provider = ElevationAnswerProvider { _, _ -> ElevationAnswer("root", "secret".toCharArray()) }
+        assertTrue(repository.applyPatch(owner, snapshot, review, provider) { true } is ApiResult.Transport)
+        val reopened = SmbRepository(gateway, session, elevation, SmbMutationJournal(storage))
+        val marker = reopened.pending(owner).single()
+        assertEquals(SmbChangeKind.PatchOwnedShare, marker.kind)
+        gateway.onPatchOperation = { reply(it, "notRequired") }
+        assertTrue(reopened.queryPatch(owner, marker) is ApiResult.Transport)
+        assertEquals(marker, reopened.pending(owner).single())
+        gateway.onPatchOperation = { reply(it, "recorded") }
+        assertTrue(reopened.queryPatch(owner, marker) is ApiResult.Success)
+        assertTrue(reopened.pending(owner).isEmpty())
+    }
+
     @Test fun `patch denied expired drifted or abandoned during elevation never dispatches`() = runTest {
         val owner = signIn()
         val review = patchReview()

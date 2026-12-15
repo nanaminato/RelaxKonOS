@@ -168,7 +168,8 @@ public sealed class WindowsSmbFileServiceProvider(IWindowsSmbPlatformAdapter pla
         var actual = (await ReadCompleteSharesAsync(ct)).SingleOrDefault(s => s.Share.Id == id);
         if (record is null || actual is null || !Matches(record, actual))
             return new(operationId, false, FileServiceProblemCodes.ReconciliationRequired);
-        if (request.Name != actual.Share.Name || request.Path != actual.Share.Path)
+        if (request.Name != actual.Share.Name || request.Path != actual.Share.Path ||
+            (request.Description ?? "") != (actual.Share.Description ?? ""))
             return new(operationId, false, FileServiceProblemCodes.ConfigurationInvalid);
         var replacement = ToDto(id, request);
         if (!await ledger.TryBeginChangeAsync(record, operationId, ct))

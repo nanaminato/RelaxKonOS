@@ -1,5 +1,9 @@
 # 内置应用无状态化实施记录
 
+## P2-03b · Windows 备注与权限更新分离
+
+Server 和 Helper 拒绝旧更新通道修改备注，托管备注改用创建凭据绑定的条件评审。Windows AMD64 Debug 四组服务端专项、桌面 FileServices.Tests 和 WindowPreviews.Tests --file-share-dialog-only 通过。隔离发布器覆盖替换创建凭据、原生提交、台账失败、审计失败和回执判定。生产发布器仍未开放，Windows 真实备注写入与补偿尚未验收。
+
 ## P2-03b · Windows 新建前独占登记与条件确认
 
 HostGlobal v25 持久化创建号、首次指纹和待核对号。Helper 写后回执绑定操作号。Windows AMD64 Debug 服务端四组通过，包含 SQLite 名称及操作号排他、重开后的条件更新、迟到回执、历史记录无凭据、创建后并发改写和原生行消失后禁止重建。新凭据不证明身份连续性，不能用来放开删除。托管创建尚未统一接入客户端评审与操作查询，实机未验。

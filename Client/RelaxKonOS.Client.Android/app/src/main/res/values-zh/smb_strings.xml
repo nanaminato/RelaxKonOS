@@ -114,7 +114,7 @@
     <string name="smb_acl_empty">空 ACL</string>
     <string name="smb_acl_absent">未设置 ACL</string>
     <string name="smb_aces">拒绝条目 %1$s · 继承条目 %2$s</string>
-    <string name="smb_patch_title">外部共享属性</string>
+    <string name="smb_patch_title">共享属性</string>
     <string name="smb_patch_preview">预览变更</string>
     <string name="smb_patch_apply">提交已评审变更</string>
     <string name="smb_patch_query">查询操作结果</string>

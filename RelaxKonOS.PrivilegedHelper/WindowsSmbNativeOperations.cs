@@ -170,14 +170,15 @@ internal static class WindowsSmbNativeOperations
             var existing = GetShare(request.Name);
             if (existing is null ? expectedSnapshot is not null :
                 string.IsNullOrEmpty(expectedSnapshot) || Fingerprint(existing) != expectedSnapshot ||
-                existing.Name != request.Name || existing.Path != request.Path)
+                existing.Name != request.Name || existing.Path != request.Path ||
+                (existing.Remark ?? "") != (request.Description ?? ""))
                 return Fail(PrivilegedProblemCode.Conflict, "Windows SMB share changed externally");
             var descriptor = WindowsSmbShareSecurity.CreateDescriptor(request.Permissions, request.ReadOnly, request.GuestAllowed);
             var descriptorMemory = Marshal.AllocHGlobal(descriptor.Length);
             try
             {
                 Marshal.Copy(descriptor, 0, descriptorMemory, descriptor.Length);
-                var info = new ShareInfo502(request.Name, 0, request.Description, request.Path, null, 0, descriptorMemory)
+                var info = new ShareInfo502(request.Name, 0, existing is null ? request.Description : existing.Remark, request.Path, null, 0, descriptorMemory)
                 {
                     MaxUses = existing?.MaxUses ?? uint.MaxValue,
                     Permissions = existing?.NativePermissions ?? 0

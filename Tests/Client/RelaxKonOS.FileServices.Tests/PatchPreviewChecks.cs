@@ -153,6 +153,25 @@ internal static class PatchPreviewChecks
         vm.InvalidateWindowSession();
         Check(!vm.HasPatchReceipt && !vm.HasPendingPatch, "Receipt leaked across sessions");
         Console.WriteLine("PASS: conditional SMB submission, confirmation, lost receipt and read-only recovery.");
+        var ownedClient = new FakeClient { ProviderId = "windows.netshare", ShareData = [external with { Managed = true }] };
+        var ownedVm = new FileServicesViewModel(ownedClient, new Permissions(), () => true, key => key)
+        {
+            ConfirmPatchAsync = _ => Task.FromResult(true),
+            RequestHostAdministratorCredentialsAsync = vm.RequestHostAdministratorCredentialsAsync
+        };
+        await ownedVm.StartAsync();
+        ownedVm.SelectedShare = ownedVm.Shares.Single();
+        ownedVm.PatchDescription = "after";
+        ownedClient.PreviewReader = _ => Task.FromResult(accepted with { ReloadRequired = false, Differences = result.Differences });
+        ownedClient.SubmitPatch = request => Task.FromResult(verified with { OperationId = request.OperationId });
+        Check(ownedVm.ShowPatch && !ownedVm.ShowPatchReadOnly, "Recorded Windows remark did not use field review");
+        await ownedVm.PreviewPatchCommand.ExecuteAsync(null);
+        await ownedVm.SubmitPatchCommand.ExecuteAsync(null);
+        Check(ownedVm.HasPendingPatch, "Managed change was accepted without ledger confirmation");
+        ownedClient.QueryPatch = id => Task.FromResult(verified with { OperationId = id, LedgerState = ShareRecordState.Recorded });
+        await ownedVm.QueryPatchCommand.ExecuteAsync(null);
+        Check(!ownedVm.HasPendingPatch && ownedVm.PatchReceipt.Contains("patch_verified"),
+            "Managed receipt remained blocked after audited ledger confirmation");
 
         var reopened = new FileServicesViewModel(client, new Permissions(), () => true, key => key);
         var ids = Enumerable.Range(0, 33).Select(_ => Guid.NewGuid()).Order().ToArray();

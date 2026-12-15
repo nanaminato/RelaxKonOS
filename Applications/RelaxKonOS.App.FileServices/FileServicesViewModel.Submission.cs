@@ -8,7 +8,7 @@ namespace RelaxKonOS.App.FileServices;
 public sealed partial class FileServicesViewModel
 {
     public Func<string, Task<bool>>? ConfirmPatchAsync { get; set; }
-    private sealed record PendingPatch(Guid Id, DetachedPatch? Draft);
+    private sealed record PendingPatch(Guid Id, DetachedPatch? Draft, bool? Managed = null);
     private PendingPatch? _pendingPatch;
     private Guid? _lastPatchId;
     private string? _patchResult;
@@ -135,7 +135,7 @@ public sealed partial class FileServicesViewModel
             if (!await EnsureElevatedAsync()) { Status = Ref("status.manage_required"); return; }
             if (!Current()) { Status = Ref("share_target_changed"); return; }
             var request = new ApplyShareChange(Guid.NewGuid(), review.ReviewId, intent);
-            _pendingPatch = new(request.OperationId, draft);
+            _pendingPatch = new(request.OperationId, draft, target.Resource.Value.Managed);
             _lastPatchId = request.OperationId;
             _patchResult = null;
             IsBusy = true;
@@ -184,7 +184,10 @@ public sealed partial class FileServicesViewModel
             _patchResult = result.NativeCommitted == true ? "patch_native" : "patch_reconcile";
             return;
         }
-        if (result.AuditState != ShareRecordState.Recorded || result.LedgerState != ShareRecordState.NotRequired) return;
+        if (result.AuditState != ShareRecordState.Recorded ||
+            result.LedgerState is not (ShareRecordState.NotRequired or ShareRecordState.Recorded)) return;
+        if (result.NativeCommitted == true && pending.Managed is { } managed &&
+            managed != (result.LedgerState == ShareRecordState.Recorded)) return;
         switch (result.Stage, result.NativeCommitted, result.VerificationState)
         {
             case (ShareOperationStage.Verified, true, ShareVerificationState.Verified):

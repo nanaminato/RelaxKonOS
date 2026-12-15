@@ -70,7 +70,7 @@ internal sealed class ShareReferences(TimeProvider clock)
         RelaxKonOS.Protocol.Privileged.SmbWindowsRemarkEvidence? remark,
         IReadOnlyList<SharePropertyDifference> changes, IReadOnlyList<string> blockers, SharePatchPlan? plan) =>
         "sr_" + WebEncoders.Base64UrlEncode(HMACSHA256.HashData(_secret,
-            JsonSerializer.SerializeToUtf8Bytes(new { Version = 3, intent, directory, evidence, remark, changes, blockers, plan?.PlatformProof, plan?.ExpectedAfterRevision })));
+            JsonSerializer.SerializeToUtf8Bytes(new { Version = 4, plan?.Ownership, intent, directory, evidence, remark, changes, blockers, plan?.PlatformProof, plan?.ExpectedAfterRevision })));
 
     private byte[] Sign(ObservationScope scope, byte[] bytes) =>
         HMACSHA256.HashData(_secret, JsonSerializer.SerializeToUtf8Bytes(new

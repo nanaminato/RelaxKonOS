@@ -16,7 +16,9 @@ public static partial class FileServiceChecks
 {
     private sealed class PublicationFixture : ISharePatchPublisher, IFileServiceAudit, IShareDirectoryReader
     {
-        public string ProviderId => "fixture";
+        internal bool Managed;
+        internal bool Pending;
+        public string ProviderId => Managed ? "windows.netshare" : "fixture";
         internal int Writes;
         internal int Audits;
         internal bool FailAudit;
@@ -26,8 +28,8 @@ public static partial class FileServiceChecks
         internal string Name = "example";
         internal string Description = "old";
         internal FileShareItem Observe() => ShareObservations.Item(ProviderId,
-            new(Name, Name, "/fixture", Description, true, true, false, [], false),
-            ShareOwnershipEvidence.NoRecord, Revision, true, true);
+            new(Name, Name, "/fixture", Description, true, true, false, [], Managed, Pending),
+            Pending ? ShareOwnershipEvidence.Pending : Managed ? ShareOwnershipEvidence.Recorded : ShareOwnershipEvidence.NoRecord, Revision, true, true);
 
         public Task<DirectorySecurityEvidence?> ReadAsync(ClaimsPrincipal principal, ObservationScope scope,
             string path, CancellationToken ct) => Task.FromResult<DirectorySecurityEvidence?>(
@@ -42,6 +44,7 @@ public static partial class FileServiceChecks
         public async Task<ShareWriteOutcome> PublishAsync(SharePatchPlan plan, Guid id)
         {
             Writes++;
+            Pending = Managed;
             Dispatched?.Invoke();
             await Task.Yield();
             if (LoseReply) throw new IOException("unknown");
@@ -89,7 +92,12 @@ public static partial class FileServiceChecks
             services.AddSingleton<ISharePatchPublisher>(fixture);
             services.AddSingleton<IShareDirectoryReader>(fixture);
             services.AddSingleton<IFileServiceAudit>(fixture);
-            services.AddSingleton<IPrivilegedSmbOperations>(new TimedOutSmbOperations());
+            var ledger = new FakeWindowsLedger();
+            services.AddSingleton<IWindowsSmbOwnershipLedger>(ledger);
+            services.AddSingleton<IPrivilegedSmbOperations>(new TimedOutSmbOperations
+            {
+                Remark = query => new(new string(query.ExpectedRevision[0] == 'A' ? 'B' : 'A', 64), new string('C', 64))
+            });
             services.AddSingleton<IFileServiceManager>(new FileServiceManager(
                 new FileServiceProviderResolver([new FakeProvider { Observed = fixture.Observe }])));
             services.AddSingleton(new ShareOperationJournal(config, new TestHostEnvironment(root.FullName),
@@ -156,6 +164,41 @@ public static partial class FileServiceChecks
                 ids.Contains(failed.OperationId) && ids.Contains(unknown.OperationId) &&
                 context.Response.Headers.CacheControl == "no-store" && fixture.Writes == 3,
                 "Pending discovery omitted unresolved operations, exposed history or replayed a write.");
+
+            fixture.Managed = true;
+            fixture.LoseReply = false;
+            fixture.Name = "owned";
+            var initial = new WindowsSmbOwnershipRecord(fixture.Name, fixture.Name, WindowsSmbOwnershipLedger.PathHash("/fixture"),
+                fixture.Revision, false, Guid.NewGuid(), fixture.Revision, null);
+            await ledger.UpsertAsync(initial, default);
+            var stale = await Prepare("reviewed");
+            var replaced = initial with { CreationOperation = Guid.NewGuid() };
+            await ledger.UpsertAsync(replaced, default);
+            Check(await execution.ApplyAsync(Context(), stale, default) is Conflict && fixture.Writes == 3,
+                "Changing only the creation receipt did not invalidate a managed review.");
+            var managed = await Prepare("reviewed");
+            Check(await execution.ApplyAsync(Context(), managed, default) is Ok<ShareChangeResult>
+                { Value.Stage: ShareOperationStage.ConfigurationOnly, Value.LedgerState: ShareRecordState.Recorded } &&
+                fixture.Writes == 4 && await ledger.GetAsync(fixture.Name, default) == (replaced with { SnapshotHash = fixture.Revision }),
+                "Reviewed remark did not preserve creation evidence and advance only the current digest.");
+            foreach (var auditFailure in new[] { true, false })
+            {
+                fixture.Name = auditFailure ? "owned-audit" : "owned-ledger";
+                fixture.Pending = false;
+                fixture.FailAudit = auditFailure;
+                ledger.FailCompletion = !auditFailure;
+                var before = initial with { Id = fixture.Name, Name = fixture.Name, CreationOperation = Guid.NewGuid(),
+                    SnapshotHash = fixture.Revision };
+                await ledger.UpsertAsync(before, default);
+                var attempt = await Prepare(fixture.Name + "-new");
+                var outcome = await execution.ApplyAsync(Context(), attempt, default);
+                Check(outcome is Ok<ShareChangeResult> { Value: { Stage: ShareOperationStage.ReconciliationRequired,
+                        NativeCommitted: true } receipt } &&
+                    receipt.LedgerState == (auditFailure ? ShareRecordState.Pending : ShareRecordState.Failed) &&
+                    (await ledger.GetAsync(fixture.Name, default)) == (before with
+                        { PendingOperation = attempt.OperationId, ReconciliationRequired = true }),
+                    "Failed managed accounting released ownership or hid native commit.");
+            }
         }
         finally
         {

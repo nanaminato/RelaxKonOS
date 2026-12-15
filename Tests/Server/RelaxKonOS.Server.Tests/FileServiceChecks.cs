@@ -243,14 +243,19 @@ public static partial class FileServiceChecks
             await shareLedger.UpsertAsync(fingerprint!, default);
             sharePlatform.ChangeAfterWrite = true;
             var racedId = Guid.NewGuid();
-            var raced = await shareProvider.UpdateShareAsync(createRequest.Name, createRequest with { Description = "own" }, racedId, default);
+            var mixedRemark = await shareProvider.UpdateShareAsync(createRequest.Name,
+                createRequest with { Description = "own", GuestAllowed = true }, Guid.NewGuid(), default);
+            Check(!mixedRemark.Succeeded && mixedRemark.ProblemCode == FileServiceProblemCodes.ConfigurationInvalid &&
+                await shareLedger.GetAsync(createRequest.Name, default) == fingerprint && sharePlatform.Shares[0].Description == null,
+                "A mixed remark and permission update bypassed review");
+            var raced = await shareProvider.UpdateShareAsync(createRequest.Name, createRequest with { GuestAllowed = true }, racedId, default);
             Check(!raced.Succeeded && raced.ProblemCode == FileServiceProblemCodes.ReconciliationRequired &&
                 await shareLedger.GetAsync(createRequest.Name, default) == (fingerprint! with { ReconciliationRequired = true, PendingOperation = racedId }) &&
                 (await shareProvider.ObserveSharesAsync(default)).Items.Single().Resource.Value.Drifted,
                 "A concurrent remark edit was adopted as an owned snapshot");
             await shareLedger.UpsertAsync(fingerprint!, default);
             sharePlatform.ChangeAfterWrite = false;
-            sharePlatform.Shares[0] = sharePlatform.Shares[0] with { Description = null };
+            sharePlatform.Shares[0] = sharePlatform.Shares[0] with { Description = null, GuestAllowed = createRequest.GuestAllowed };
             var updated = await shareProvider.UpdateShareAsync(createRequest.Name, createRequest with { GuestAllowed = true }, Guid.NewGuid(), CancellationToken.None);
             Check(updated.Succeeded, "An untouched Windows share updates without a false reconciliation refusal");
             sharePlatform.Shares[0] = sharePlatform.Shares[0] with { ReadOnly = true };
@@ -317,7 +322,10 @@ public static partial class FileServiceChecks
         public Task<RelaxKonOS.Protocol.Privileged.PrivilegedOperationResult> ServiceAsync(RelaxKonOS.Protocol.Privileged.SmbServiceAction action, Guid operationId, CancellationToken ct) => TimedOut();
         public Task<RelaxKonOS.Protocol.Privileged.PrivilegedOperationResult> ReadManagedConfigurationAsync(Guid operationId, CancellationToken ct) => TimedOut();
         public Task<RelaxKonOS.Protocol.Privileged.PrivilegedOperationResult> ObserveWindowsSharesAsync(Guid operationId, CancellationToken ct) => TimedOut();
-        public Task<PrivilegedOperationResult> PreviewWindowsRemarkAsync(SmbWindowsRemarkQuery query, Guid operationId, CancellationToken ct) => TimedOut();
+        internal Func<SmbWindowsRemarkQuery, SmbWindowsRemarkEvidence>? Remark;
+        public Task<PrivilegedOperationResult> PreviewWindowsRemarkAsync(SmbWindowsRemarkQuery query, Guid operationId, CancellationToken ct) =>
+            Remark == null ? TimedOut() : Task.FromResult(new PrivilegedOperationResult(true,
+                OutputBase64: Convert.ToBase64String(JsonSerializer.SerializeToUtf8Bytes(Remark(query)))));
         public Task<PrivilegedOperationResult> PreviewLinuxPatchAsync(SmbLinuxPatchQuery query, Guid operationId, CancellationToken ct) => TimedOut();
         public Task<RelaxKonOS.Protocol.Privileged.PrivilegedOperationResult> ObserveLinuxSharesAsync(Guid operationId, CancellationToken ct) => TimedOut();
         public Task<RelaxKonOS.Protocol.Privileged.PrivilegedOperationResult> ReadUsersAsync(Guid operationId, CancellationToken ct) => TimedOut();
@@ -415,8 +423,10 @@ public static partial class FileServiceChecks
         public Task<bool> TryReserveCreationAsync(string name, string pathHash, Guid operation, CancellationToken ct) =>
             Task.FromResult(_shares.TryAdd(name, new(name, name, pathHash, "", true, operation, null, operation)));
 
+        internal bool FailCompletion;
         public Task<bool> TryCompleteAsync(string name, Guid operation, string fingerprint, CancellationToken ct)
         {
+            if (FailCompletion) throw new IOException("unavailable");
             if (!_shares.TryGetValue(name, out var row) || row.PendingOperation != operation) return Task.FromResult(false);
             _shares[name] = row with { SnapshotHash = fingerprint, CreationSnapshot = row.CreationSnapshot ?? fingerprint,
                 ReconciliationRequired = false, PendingOperation = null };

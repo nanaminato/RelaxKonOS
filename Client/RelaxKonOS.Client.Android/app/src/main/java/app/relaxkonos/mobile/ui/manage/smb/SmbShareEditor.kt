@@ -63,7 +63,7 @@ import app.relaxkonos.mobile.ui.theme.Spacing
         SmbPanel {
         TextButton(onClick = { advanced = !advanced }) { Text(stringResource(if (advanced) R.string.smb_advanced_hide else R.string.smb_advanced)) }
         if (advanced) {
-            OutlinedTextField(draft.description, { change(draft.copy(description = it)) }, modifier = Modifier.fillMaxWidth(), enabled = enabled, label = { Text(stringResource(R.string.smb_description)) })
+            OutlinedTextField(draft.description, { change(draft.copy(description = it)) }, modifier = Modifier.fillMaxWidth(), enabled = locationEnabled, label = { Text(stringResource(R.string.smb_description)) })
             SmbCheck(draft.enabled, enabled, R.string.smb_enabled) { change(draft.copy(enabled = it)) }
         }
         if (!draft.enabled && !advanced) Text(stringResource(R.string.smb_disabled))

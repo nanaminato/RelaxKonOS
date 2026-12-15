@@ -12,7 +12,8 @@ internal sealed record ShareReviewResult(ShareChangePreview Preview, SharePatchP
 }
 
 internal sealed class ShareChangeReview(ShareReadSession reads, IFileServiceManager manager, ShareReferences references,
-    IShareDirectoryReader directories, IPrivilegedSmbOperations helper, IAuthorizationService authorization, IEnumerable<ISharePatchPublisher> publishers)
+    IShareDirectoryReader directories, IPrivilegedSmbOperations helper, IAuthorizationService authorization, IEnumerable<ISharePatchPublisher> publishers,
+    IWindowsSmbOwnershipLedger? ledger = null)
 {
     internal async Task<IResult> PreviewAsync(HttpContext context, ShareChangeIntent intent, CancellationToken ct)
     {
@@ -107,9 +108,22 @@ internal sealed class ShareChangeReview(ShareReadSession reads, IFileServiceMana
         ISharePatchPublisher? publisher = null;
         if (!remove)
         {
-            // This path never creates or updates ownership records. Managed edits require a separate ledger transaction.
-            if (share.Managed) blockers.Add("ledger_transaction_required");
-            if (item.Ownership != ShareOwnershipEvidence.NoRecord) blockers.Add("ownership_unverified");
+            WindowsSmbOwnershipRecord? ownership = null;
+            if (share.Managed && item.Resource.ProviderId == "windows.netshare" &&
+                item.Ownership == ShareOwnershipEvidence.Recorded && ledger != null && remark != null)
+            {
+                try { ownership = await ledger.GetAsync(share.Id, ct); }
+                catch (Exception error) when (error is FileServiceReadException or Microsoft.Data.Sqlite.SqliteException
+                    or IOException or InvalidDataException or UnauthorizedAccessException)
+                { ct.ThrowIfCancellationRequested(); return Results.StatusCode(503); }
+                if (!await Current()) return Results.Forbid();
+                if (ownership is not { HasCreationReceipt: true, ReconciliationRequired: false, PendingOperation: null }
+                    || ownership.Id != share.Id || ownership.Name != share.Name || share.Id != share.Name
+                    || ownership.PathHash != WindowsSmbOwnershipLedger.PathHash(share.Path)
+                    || ownership.SnapshotHash != intent.ExpectedRevision) return Results.Conflict();
+            }
+            else if (share.Managed || item.Ownership != ShareOwnershipEvidence.NoRecord)
+                blockers.Add("ownership_unverified");
             if (blockers.Count == 0 && directory != null)
             {
                 publisher = publishers.SingleOrDefault(x => x.ProviderId == item.Resource.ProviderId);
@@ -121,6 +135,7 @@ internal sealed class ShareChangeReview(ShareReadSession reads, IFileServiceMana
                         !Hash(plan.ExpectedAfterRevision) || plan.ExpectedAfterRevision == intent.ExpectedRevision ||
                         !Hash(plan.PlatformProof) || remark != null && (plan.PlatformProof != remark.Proof ||
                         plan.ExpectedAfterRevision != remark.ExpectedAfterRevision))) return Results.StatusCode(503);
+                    if (plan != null) plan = plan with { Ownership = ownership };
                 }
             }
             if (plan == null) blockers.Add(linux ? "candidate_validation_required" : "remark_preservation_unverified");
