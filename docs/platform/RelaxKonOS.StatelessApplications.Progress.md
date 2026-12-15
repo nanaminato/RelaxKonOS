@@ -1,5 +1,11 @@
 # 内置应用无状态化实施记录
 
+## P2-01 · Git 原生探测与执行环境
+
+2026-12-15，按项目方安排将 P1 环境项[延期补验](RelaxKonOS.StatelessApplications.P1-07.md)。Windows 本机 Debug 运行 Tests/Server/RelaxKonOS.GitWorkspace.Tests，72 项工作区检查、账号凭据隔离与登记身份检查通过。使用真实 Git 和独立 SQLite，验证未登记子目录、未出生分支、裸仓库、分离 HEAD 的关联工作树、损坏引用、主体不符及索引时间戳。模拟 Helper 验证私有目录与拒绝信息脱敏。PrivilegedHelper 构建通过，WindowPreviews --project-editor-only 退出 0。
+
+本批只接入探测，未返回原生管理目录给客户端。实体权限、会话引用、命令锁、收藏分离与正式应用直接打开仍待实施。未部署 Helper，未执行跨主机验收。
+
 ## E0-112 · 离线矩阵产物核验
 
 [候选 e2b49e515](RelaxKonOS.StatelessApplications.P1-07.E0.md#候选-e2b49e515--未放行) 完整矩阵 13 项构建成功，测试 51 通过、1 跳过、1 失败。部署选择另测 4 项通过。运行器新增测试产物前后摘要比对。临时模拟入口核对专属成功行、无关提示、重复提示、文件替换和缺失五种结果，只有首项通过。模拟只验证报告判定逻辑。

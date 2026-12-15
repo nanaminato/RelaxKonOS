@@ -53,6 +53,30 @@ async Task<(string Path, Guid Id)> Setup(string name)
     await Run(path, "add", "."); await Run(path, "commit", "-m", "base");
     return (path, Guid.Parse((await service.RegisterRepositoryAsync(new(name, path), user)).Id));
 }
+var native = Directory.CreateDirectory(Path.Combine(root, "原生 worktree")).FullName;
+await Run(native, "init", "-b", "new-branch");
+var sub = Directory.CreateDirectory(Path.Combine(native, "child folder")).FullName;
+var empty = await service.DiscoverAsync(sub, user, default);
+Check(empty.Tree is { Branch: "new-branch", Commit: null } && empty.Tree.Root == native,
+    "Subdirectory resolves to an unborn branch without registration");
+Check((await service.ProbeRepositoryAsync(sub, user)) is { IsRepository: true, HasCommits: false, CurrentBranch: "new-branch" }
+    && (await service.ListRepositoriesAsync(user)).Count == 0, "Native probe leaves repository storage empty");
+Check((await service.DiscoverAsync(native, Guid.NewGuid(), default)).Problem == "git.identity_mismatch",
+    "Rejects a mismatched caller");
+var bare = Path.Combine(root, "bare.git");
+await Run(root, "init", "--bare", bare);
+Check((await service.DiscoverAsync(bare, user, default)).Problem == "git.bare_repository", "Bare repository is not an empty folder");
+await Run(native, "-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "--allow-empty", "-m", "initial");
+var nativeLinked = Path.Combine(root, "linked tree");
+await Run(native, "worktree", "add", "--detach", nativeLinked, "HEAD");
+var mainTree = (await service.DiscoverAsync(sub, user, default)).Tree!;
+var linkedTree = (await service.DiscoverAsync(nativeLinked, user, default)).Tree!;
+Check(linkedTree.Branch is null && linkedTree.Commit != null && linkedTree.Commit == mainTree.Commit
+    && linkedTree.Root == nativeLinked && linkedTree.CommonDirectory == mainTree.CommonDirectory
+    && linkedTree.GitDirectory != mainTree.GitDirectory, "Detached linked tree preserves distinct admin and shared common directory");
+File.WriteAllText(Path.Combine(native, ".git", "refs", "heads", "new-branch"), new string('a', 40) + "\n");
+Check((await service.DiscoverAsync(native, user, default)).Problem == "git.invalid_head",
+    "An existing ref pointing at a missing object is not an unborn branch");
 var (path, id) = await Setup("workspace");
 var indexPath = Path.Combine(path, ".git", "index");
 var indexBytes = File.ReadAllBytes(indexPath);

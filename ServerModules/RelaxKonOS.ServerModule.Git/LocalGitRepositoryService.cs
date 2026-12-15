@@ -185,34 +185,12 @@ public sealed partial class LocalGitRepositoryService(
 
     public async Task<GitRepositoryProbeDto> ProbeRepositoryAsync(string path, Guid userId, CancellationToken cancellationToken = default)
     {
-        if (string.IsNullOrWhiteSpace(path))
-            throw new ArgumentException("Repository path must not be empty.", nameof(path));
-        if (!Path.IsPathRooted(path))
-            throw new ArgumentException("Repository path must be absolute.", nameof(path));
+        var (tree, problem) = await DiscoverAsync(path, userId, cancellationToken);
+        if (tree is null) return new GitRepositoryProbeDto(false, Problem: problem);
         var gitPath = ResolveGitPathOrThrow();
-
-        // Let the effective Git identity open the directory, as in registration.
-        var revParse = await RunGitAsync(gitPath, path, ["rev-parse", "--is-inside-work-tree"], cancellationToken);
-        if (!revParse.Success)
-            return new GitRepositoryProbeDto(false, Problem: DescribeGitFailure(revParse));
-        if (!revParse.Output.Trim().Equals("true", StringComparison.OrdinalIgnoreCase))
-            return new GitRepositoryProbeDto(false);
-
-        // 是否有提交
-        var headSha = await RunGitAsync(gitPath, path, ["rev-parse", "HEAD"], cancellationToken);
-        var hasCommits = headSha.Success && !string.IsNullOrWhiteSpace(headSha.Output.Trim());
-
-        string? currentBranch = null;
+        var hasCommits = tree.Commit is not null;
+        var currentBranch = tree.Branch;
         string? defaultBranch = null;
-        if (hasCommits)
-        {
-            var branchResult = await RunGitAsync(gitPath, path, ["rev-parse", "--abbrev-ref", "HEAD"], cancellationToken);
-            if (branchResult.Success)
-            {
-                var name = branchResult.Output.Trim();
-                currentBranch = string.IsNullOrEmpty(name) || name == "HEAD" ? null : name;
-            }
-        }
 
         var defaultBranchResult = await RunGitAsync(gitPath, path,
             ["config", "--get", "init.defaultBranch"], cancellationToken);

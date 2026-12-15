@@ -190,14 +190,14 @@ public sealed partial class GitClientViewModel
         if (await TryInitializeAsync(path)) await ProbeAndOpenAsync(path);
     }
 
-    /// <summary>"Not a repository" and "git refused to open this repository" are different answers, and
-    /// only the second one tells the user to fix permissions or ownership instead of initialising.</summary>
     private string DescribeNotRepository(GitRepositoryProbeDto probe)
-        => probe.Problem?.Contains("detected dubious ownership", StringComparison.OrdinalIgnoreCase) == true
-            ? localize("git.vm.ownership_mismatch")
-            : string.IsNullOrWhiteSpace(probe.Problem)
-            ? localize("git.vm.not_repo")
-            : FormatLabel("git.vm.not_repo_reason_format", probe.Problem);
+        => localize(probe.Problem switch
+        {
+            null or "" => "git.vm.not_repo",
+            "git.bare_repository" => "git.vm.bare_repository",
+            "git.invalid_head" => "git.vm.invalid_head",
+            _ => "git.vm.discovery_failed"
+        });
 
     private async Task<bool> ConfirmInitAsync(string path)
     {

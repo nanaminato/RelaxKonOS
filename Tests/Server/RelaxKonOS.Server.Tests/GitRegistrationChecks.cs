@@ -49,13 +49,11 @@ public static class GitRegistrationChecks
         Assert((await service.ProbeRepositoryAsync(path, user)).IsRepository,
             "Repository probing also uses the effective identity without a service-side existence check");
 
-        // A work tree the effective identity may not open is not an empty directory. The reason Git
-        // gives is the only thing that tells the user to fix ownership or permissions, so it travels
-        // with the probe result instead of being reported as a plain "not a repository".
+        // Failure must prevent init without disclosing the private path or Git's suggested commands.
         transport.Failure = "dubious-ownership";
         var refused = await service.ProbeRepositoryAsync(path, user);
-        Assert(!refused.IsRepository && refused.Problem == "fatal: detected dubious ownership in repository at '/home/nanami/repository'",
-            "A refused work tree reports Git's own reason with the probe result");
+        Assert(!refused.IsRepository && refused.Problem == "git.discovery_failed",
+            "A refused work tree reports a stable problem without raw stderr");
         await RejectAsync(() => service.RegisterRepositoryAsync(new("refused", path), user),
             "detected dubious ownership");
         transport.Failure = null;
@@ -310,7 +308,11 @@ public static class GitRegistrationChecks
             var isWorktree = request.GitArguments!.SequenceEqual(["rev-parse", "--is-inside-work-tree"]);
             var arguments = request.GitArguments!;
             string? configured = null;
-            if (arguments[0] == "symbolic-ref") configured = "main";
+            if (arguments is ["rev-parse", "--is-inside-work-tree", "--is-bare-repository"]) configured = "true\nfalse\n";
+            else if (arguments is ["rev-parse", "--path-format=absolute", "--show-toplevel", "--absolute-git-dir", "--git-common-dir"])
+                configured = $"{request.Path}\n{request.Path}/.git\n{request.Path}/.git\n";
+            else if (arguments is ["symbolic-ref", "--quiet", "HEAD"]) configured = "refs/heads/main";
+            else if (arguments[0] == "symbolic-ref") configured = "main";
             else if (arguments is ["config", "--get", var key]) Configuration.TryGetValue(key, out configured);
             else if (arguments[0] == "remote" && arguments.Count > 1 && arguments[1] == "get-url")
                 (arguments.Contains("--push") ? PushUrls : FetchUrls).TryGetValue(arguments[^1], out configured);

@@ -136,11 +136,8 @@ public sealed record GitRemoteDto(
     [property: JsonPropertyName("pushUrl")] string? PushUrl = null);
 
 /// <summary>Probe result for an arbitrary path: is it a Git repo, current branch, configured remotes.
-/// <para><c>Problem</c> carries Git's own first stderr line when the probe could not open the path as a
-/// work tree. "Not a repository" and "the effective identity may not open this repository" are
-/// different answers to the user — an ownership mismatch or a permission denial looks identical to a
-/// plain empty directory without it, and sends the user to <c>git init</c> over a repo that already
-/// exists.</para></summary>
+/// <para>Problem is a stable discovery failure code. Never offer initialization on a
+/// failed inspection or display raw Git diagnostics.</para></summary>
 public sealed record GitRepositoryProbeDto(
     [property: JsonPropertyName("isRepository")] bool IsRepository,
     [property: JsonPropertyName("hasCommits")] bool HasCommits = false,
