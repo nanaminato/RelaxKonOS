@@ -165,17 +165,29 @@ internal static class ApplicationReadinessShellChecks
                 Check(clock.Flyout!.IsOpen, "Enter opens the read-only SSH clock.");
                 var readOnlyPanel = (StackPanel)((Flyout)clock.Flyout).Content!;
                 var clockDetails = readOnlyPanel.Children.OfType<ScrollViewer>().Single();
-                var oldZone = vm.HostZoneText;
-                vm.HostZoneText = string.Join(" ", Enumerable.Repeat("UTC+05:45 · Asia/Kathmandu", 30));
+                // Keep the sample stable while the dispatcher processes resize events and clock ticks.
+                var zone = ((StackPanel)clockDetails.Content!).Children.OfType<TextBlock>().Last();
+                var sampleZone = string.Join(" ", Enumerable.Repeat("UTC+05:45 · Asia/Kathmandu", 30));
+                using var zoneText = zone.SetValue(TextBlock.TextProperty, sampleZone, Avalonia.Data.BindingPriority.Animation);
+                using var zoneVisible = zone.SetValue(Visual.IsVisibleProperty, true, Avalonia.Data.BindingPriority.Animation);
                 var clockRoot = TopLevel.GetTopLevel(readOnlyPanel)!;
                 clockRoot.UpdateLayout();
-                // Dispatch directly so the one-second clock timer cannot replace the sample.
                 Check(readOnlyPanel.IsFocused, "The SSH clock receives keyboard focus.");
                 readOnlyPanel.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.PageDown });
                 clockRoot.UpdateLayout();
                 Check(clockDetails.Offset.Y > 0 && clockDetails.Bounds.Height <= 124 && readOnlyPanel.IsFocused,
                     shell.GetType().Name + " SSH clock pages through long details in a short window.");
-                vm.HostZoneText = oldZone;
+                var pageOffset = clockDetails.Offset.Y;
+                foreach (var height in new[] { 480, 220 })
+                {
+                    host.Height = height;
+                    Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+                    clockRoot.UpdateLayout();
+                    Check(clock.Flyout.IsOpen && readOnlyPanel.IsFocused &&
+                        clockDetails.Bounds.Height == (height == 480 ? 260 : 124) &&
+                        clockDetails.Offset.Y == pageOffset,
+                        shell.GetType().Name + $" resizes the open clock at {height} DIP without losing the reading position.");
+                }
                 host.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
                 host.KeyRelease(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
                 Dispatcher.UIThread.RunJobs(); host.UpdateLayout();

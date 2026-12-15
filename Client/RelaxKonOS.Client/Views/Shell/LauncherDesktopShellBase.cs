@@ -113,11 +113,17 @@ public abstract class LauncherDesktopShellBase : IDesktopShell
             VerticalAlignment = VerticalAlignment.Center,
             Flyout = flyout
         };
+        // Reserve space for the bar, flyout padding and the fixed settings action.
+        void FitDetails(double height) =>
+            details.MaxHeight = Math.Clamp(height - (vm.IsWorkspaceDesktop ? 152 : 96), 64, 260);
+
+        Root.SizeChanged += (_, e) =>
+        {
+            if (flyout.IsOpen && e.HeightChanged) FitDetails(e.NewSize.Height);
+        };
         flyout.Opening += (_, _) =>
         {
-            // Reserve space for the bar, flyout padding and the fixed settings action.
-            var height = TopLevel.GetTopLevel(button)?.Bounds.Height ?? 480;
-            details.MaxHeight = Math.Clamp(height - (vm.IsWorkspaceDesktop ? 152 : 96), 64, 260);
+            FitDetails(Root.Bounds.Height);
             details.Offset = default;
         };
         if (!vm.IsWorkspaceDesktop) EnableHintDismissal(button, flyout, panel);

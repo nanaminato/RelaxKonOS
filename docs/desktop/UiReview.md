@@ -508,9 +508,9 @@ Windows 11 示例桌面同进程补验（2026-12-13）：`--native-video` 在 80
 
 ### 内置桌面时钟详情
 
-Windows、macOS 和 Ubuntu 风格桌面在打开时钟时按宿主高度限制正文高度。时间和时区可换行，工作区设置入口固定。上下方向键、Page Up、Page Down、Home 和 End 滚动正文，重新打开从顶部阅读。
+Windows、macOS 和 Ubuntu 风格桌面在打开时钟及桌面高度变化时按桌面可用高度限制正文高度。时间和时区可换行，工作区设置入口固定。上下方向键、Page Up、Page Down、Home 和 End 滚动正文，重新打开从顶部阅读。
 
-Release `--readiness-only` 在 Avalonia 测试宿主中覆盖三种桌面。长时区下 End 和 Home 保持设置按钮位置与焦点。模拟 SSH 在 220 DIP 高的窗口内用 Enter 打开只读详情，向聚焦面板派发 Page Down 验证翻页，再用 Esc 返回时钟。未在 macOS 或 Ubuntu 原生宿主验收。
+Release `--readiness-only` 在 Avalonia 测试宿主中覆盖三种桌面。长时区下 End 和 Home 保持设置按钮位置与焦点。模拟 SSH 在 220 DIP 高的窗口内用 Enter 打开只读详情，向聚焦面板派发 Page Down 验证翻页，将窗口高度调至 480 DIP 后再缩回 220 DIP，确认正文高度随之变化，滚动位置和焦点保持不变，再用 Esc 返回时钟。未在 macOS 或 Ubuntu 原生宿主验收。
 
 ### Windows 11 示例桌面 1.7.19 快捷设置焦点
 
