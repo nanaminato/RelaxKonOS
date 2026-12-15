@@ -207,6 +207,15 @@ public static partial class FileServiceChecks
             var listed = await shareProvider.ObserveSharesAsync(CancellationToken.None);
             Check(listed.Items.Count == 1 && listed.Items[0].Resource.Value is { Managed: true, Drifted: false },
                 "A freshly created Windows share is owned and never reported as drifted");
+            sharePlatform.Lossless = false;
+            var readOnly = (await shareProvider.ObserveSharesAsync(default)).Items.Single();
+            Check(readOnly.Ownership == ShareOwnershipEvidence.Recorded && !readOnly.Resource.Value.Drifted &&
+                readOnly.Resource.Actions.Single(a => a.Action == "edit") is
+                    { Availability: ActionAvailability.Denied, ReasonCode: "permissions_not_representable" } &&
+                !(await shareProvider.UpdateShareAsync(createRequest.Name, createRequest, Guid.NewGuid(), default)).Succeeded &&
+                await shareLedger.GetAsync(createRequest.Name, default) == fingerprint,
+                "A lossy projection must stay observable without reserving a permission write");
+            sharePlatform.Lossless = true;
             var restricted = RelaxKonOS.Server.Endpoints.FileServiceEndpoints.RestrictShareActions(listed, false);
             Check(restricted.Items.Single().Resource.Actions.All(a => a.Availability == ActionAvailability.Denied)
                 && listed.Items.Single().Resource.Actions.Single(a => a.Action == "edit").Availability == ActionAvailability.RequiresConfirmation
@@ -416,9 +425,10 @@ public static partial class FileServiceChecks
         public bool Complete { get; set; } = true;
         public string? DescriptorHash = new string('A', 64);
         public bool ChangeAfterWrite;
+        public bool Lossless = true;
         private SmbWindowsItem Describe(FileShareDto x) => new(x,
             DescriptorHash == null ? SmbDaclState.Unreadable : SmbDaclState.Present,
-            DescriptorHash, false, false, uint.MaxValue, 0);
+            DescriptorHash, false, false, uint.MaxValue, 0, DescriptorHash != null && Lossless);
         public Task<SmbWindowsInventory> ObserveSharesAsync(CancellationToken ct) =>
             Task.FromResult(new SmbWindowsInventory(Complete, Shares.Select(Describe).ToArray()));
         public Task<WindowsShareWrite> ApplyShareAsync(FileShareDto share, string? snapshot, Guid id, CancellationToken ct)

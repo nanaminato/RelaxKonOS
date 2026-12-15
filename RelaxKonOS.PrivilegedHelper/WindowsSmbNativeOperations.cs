@@ -170,6 +170,7 @@ internal static class WindowsSmbNativeOperations
             var existing = GetShare(request.Name);
             if (existing is null ? expectedSnapshot is not null :
                 string.IsNullOrEmpty(expectedSnapshot) || Fingerprint(existing) != expectedSnapshot ||
+                !WindowsSmbInventory.Describe(existing).PermissionProjectionLossless ||
                 existing.Name != request.Name || existing.Path != request.Path ||
                 (existing.Remark ?? "") != (request.Description ?? ""))
                 return Fail(PrivilegedProblemCode.Conflict, "Windows SMB share changed externally");

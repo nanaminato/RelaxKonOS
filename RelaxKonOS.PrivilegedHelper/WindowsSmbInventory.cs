@@ -87,6 +87,14 @@ internal static class WindowsSmbInventory
         var share = new FileShareDto(row.Name!, row.Name!, row.Path!, row.Remark,
             permissions.Count > 0 && permissions.All(p => p.Access == FileShareAccess.Read), true,
             permissions.Any(p => p.Principal == "S-1-5-7"), permissions.OrderBy(p => p.Principal, StringComparer.Ordinal).ToArray(), false);
-        return new(share, state, digest, denied, inherited, row.MaxUses, row.NativePermissions);
+        // Compare the complete descriptor, including owner, group, control bits, ACE order and masks.
+        // A readable or owned descriptor alone cannot authorize a round trip through the editor.
+        var lossless = state == SmbDaclState.Present && !denied && !inherited && !share.GuestAllowed &&
+            share.Permissions.Count is > 0 and <= 128 &&
+            share.Permissions.Select(p => p.Principal).Distinct(StringComparer.Ordinal).Count() == share.Permissions.Count &&
+            row.Descriptor!.AsSpan().SequenceEqual(WindowsSmbShareSecurity.CreateDescriptor(
+                share.Permissions.Select(p => new SmbSharePermissionRequest(p.Principal, p.Access.ToString())).ToArray(),
+                share.ReadOnly, false));
+        return new(share, state, digest, denied, inherited, row.MaxUses, row.NativePermissions, lossless);
     }
 }

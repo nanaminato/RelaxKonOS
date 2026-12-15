@@ -446,6 +446,32 @@ internal static class SmbNativeSamples
             inventory.Items[2] is { HasDeny: true, HasInherited: true } &&
             inventory.Items[3].Dacl == SmbDaclState.Absent && inventory.Items[4].Dacl == SmbDaclState.Empty,
             "Native enumeration lost ACL evidence or exposed a protected share.");
+        TestAssert.Assert(inventory.Items[1].PermissionProjectionLossless &&
+            inventory.Items.Skip(2).All(item => !item.PermissionProjectionLossless),
+            "Only representable permissions can be offered for editing.");
+        var canonical = Rows(0)[1];
+        var descriptor = new RawSecurityDescriptor(canonical.Descriptor!, 0);
+        var entry = (CommonAce)descriptor.DiscretionaryAcl![0];
+        var originalMask = entry.AccessMask;
+        void RequireReadOnly(string reason)
+        {
+            var bytes = new byte[descriptor.BinaryLength];
+            descriptor.GetBinaryForm(bytes, 0);
+            var evidence = WindowsSmbInventory.Describe(canonical with { Descriptor = bytes });
+            TestAssert.Assert(!evidence.PermissionProjectionLossless && evidence.Dacl == SmbDaclState.Present &&
+                evidence.Share.Permissions.Count > 0, reason);
+        }
+        entry.AccessMask = 1;
+        RequireReadOnly("A custom mask was collapsed into a writable Read grant.");
+        entry.AccessMask = originalMask;
+        entry.AceFlags = AceFlags.Inherited;
+        RequireReadOnly("Inheritance would be lost on save.");
+        entry.AceFlags = AceFlags.None;
+        descriptor.DiscretionaryAcl.InsertAce(1, entry.Copy());
+        RequireReadOnly("Duplicate SID grants would be merged on save.");
+        descriptor.DiscretionaryAcl.RemoveAce(1);
+        descriptor.Owner = new SecurityIdentifier(WellKnownSidType.LocalSystemSid, null);
+        RequireReadOnly("Permission editing would replace an unrelated owner.");
         var interrupted = WindowsSmbInventory.Read(cursor => cursor == 0 ? new(234, 7, Rows(0)) : new(5, 0, []));
         var stalled = WindowsSmbInventory.Read(_ => new(234, 0, Rows(0)));
         var duplicate = WindowsSmbInventory.Read(_ => new(0, 0, [Rows(0)[0], Rows(0)[0] with { Name = "EXTERNAL" }]));

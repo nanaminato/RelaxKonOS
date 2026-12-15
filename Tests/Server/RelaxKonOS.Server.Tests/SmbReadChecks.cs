@@ -45,12 +45,20 @@ internal static class SmbReadChecks
             transport.Requests.Last().Operation == PrivilegedOperationKind.SmbObserveLinuxShares,
             "Ordinary Samba discovery accepted a private array or used the private write inventory.");
         var row = new FileShareDto("Team", "Team", @"D:\Team", null, false, true, false, [], false);
-        var partial = new SmbWindowsInventory(false, [new(row, SmbDaclState.Unreadable, null, false, false, uint.MaxValue, 0)]);
+        var partial = new SmbWindowsInventory(false, [new(row, SmbDaclState.Unreadable, null, false, false, uint.MaxValue, 0, false)]);
         transport.Result = new(true, OutputBase64: Convert.ToBase64String(JsonSerializer.SerializeToUtf8Bytes(partial)));
         var observed = await windows.ObserveSharesAsync(default);
         TestAssert.Assert(!observed.Complete && observed.Items.Single().Share.Name == "Team" &&
             transport.Requests.Last().Operation == PrivilegedOperationKind.SmbObserveWindowsShares,
             "Windows partial inventory was lost or routed through a managed file read.");
+        var incomplete = JsonSerializer.SerializeToNode(partial)!;
+        var item = incomplete["Items"]![0]!.AsObject();
+        item.Remove(nameof(SmbWindowsItem.PermissionProjectionLossless));
+        transport.Result = new(true, OutputBase64: Convert.ToBase64String(JsonSerializer.SerializeToUtf8Bytes(incomplete)));
+        await Refuses(() => windows.ObserveSharesAsync(default));
+        item[nameof(SmbWindowsItem.PermissionProjectionLossless)] = true;
+        transport.Result = new(true, OutputBase64: Convert.ToBase64String(JsonSerializer.SerializeToUtf8Bytes(incomplete)));
+        await Refuses(() => windows.ObserveSharesAsync(default));
         var directory = Directory.CreateTempSubdirectory("smb-read-failure-");
         try
         {

@@ -327,7 +327,7 @@ public sealed record SmbWindowsServerSecuritySnapshot(string SnapshotHash, bool 
 public enum SmbDaclState { Unreadable, Absent, Empty, Present }
 public sealed record SmbWindowsItem(FileServices.FileShareDto Share, SmbDaclState Dacl,
     string? DescriptorHash, bool HasDeny, bool HasInherited, [property: JsonRequired] uint MaxUses,
-    [property: JsonRequired] uint NativePermissions)
+    [property: JsonRequired] uint NativePermissions, [property: JsonRequired] bool PermissionProjectionLossless)
 {
     // Includes the whole self-relative descriptor via its digest, not an allow-only projection.
     // CurrentUses varies with clients connecting and is deliberately excluded.

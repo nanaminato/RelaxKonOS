@@ -128,7 +128,8 @@ public sealed class WindowsSmbFileServiceProvider(IWindowsSmbPlatformAdapter pla
             var share = item.Share with { Managed = record?.HasCreationReceipt == true,
                 Drifted = record is not null && !Matches(record, item) };
             return ShareObservations.Item(native, share, evidence, item.Fingerprint(),
-                item.Dacl != SmbDaclState.Unreadable, summary.Outcome == ObservationOutcome.Complete) with
+                item.Dacl != SmbDaclState.Unreadable, summary.Outcome == ObservationOutcome.Complete,
+                item.PermissionProjectionLossless) with
             {
                 ShareAcl = item.Dacl == SmbDaclState.Unreadable ? null :
                     new(item.Dacl switch
@@ -189,7 +190,7 @@ public sealed class WindowsSmbFileServiceProvider(IWindowsSmbPlatformAdapter pla
         if (SmbValidators.ValidateShare(request, windows: true) is { } invalid) return new FileServiceOperationResultDto(operationId, false, invalid);
         var record = await ledger.GetAsync(id, ct);
         var actual = (await ReadCompleteSharesAsync(ct)).SingleOrDefault(s => s.Share.Id == id);
-        if (record is null || actual is null || !Matches(record, actual))
+        if (record is null || actual is null || !actual.PermissionProjectionLossless || !Matches(record, actual))
             return new(operationId, false, FileServiceProblemCodes.ReconciliationRequired);
         if (request.Name != actual.Share.Name || request.Path != actual.Share.Path ||
             (request.Description ?? "") != (actual.Share.Description ?? ""))

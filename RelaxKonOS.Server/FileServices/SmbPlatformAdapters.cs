@@ -206,6 +206,10 @@ public sealed class WindowsSmbPlatformAdapter(IPrivilegedSmbOperations helper) :
                 item?.Share is { Permissions: not null } share && !string.IsNullOrWhiteSpace(share.Name)
                 && share.Name == share.Id && !share.Name.EndsWith('$') && names.Add(share.Name)
                 && !string.IsNullOrWhiteSpace(share.Path) && Enum.IsDefined(item.Dacl)
+                && (!item.PermissionProjectionLossless || item is { Dacl: SmbDaclState.Present, HasDeny: false, HasInherited: false }
+                    && !share.GuestAllowed && share.Permissions.Count is > 0 and <= 128
+                    && share.Permissions.All(p => p is not null && !string.IsNullOrEmpty(p.Principal) && Enum.IsDefined(p.Access))
+                    && share.Permissions.Select(p => p.Principal).Distinct(StringComparer.Ordinal).Count() == share.Permissions.Count)
                 && (item.Dacl == SmbDaclState.Unreadable || item.DescriptorHash is { Length: 64 } hash && hash.All(Uri.IsHexDigit))))
                 return inventory;
         }
