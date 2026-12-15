@@ -86,32 +86,56 @@ internal sealed record SambaSourceGraph(IReadOnlyList<SambaExpansion> Files,
         ct.ThrowIfCancellationRequested();
         return new(files, sections, assignments, gaps);
 
+        void Gap(string code)
+        {
+            gaps.Add(code);
+            // An unexpanded include could have switched section. Resume attribution
+            // only at an explicit header, never attach following keys to the prior share.
+            section = "";
+        }
+
         void Expand(int? parent, SambaLine? include, string location)
         {
             token.ThrowIfCancellationRequested();
             if (stack.Count >= 32 || ++attempts > 512)
             {
-                gaps.Add("limit");
+                Gap("limit");
                 return;
             }
-            var input = source.Read(parent.HasValue ? files[parent.Value].Input : null, location, remaining, token);
+            SambaInput? input;
+            try { input = source.Read(parent.HasValue ? files[parent.Value].Input : null, location, remaining, token); }
+            catch (Exception e) when (parent.HasValue && e is IOException or UnauthorizedAccessException
+                or InvalidDataException or System.Text.DecoderFallbackException)
+            {
+                token.ThrowIfCancellationRequested();
+                Gap("include_unreadable");
+                return;
+            }
             if (input is null || string.IsNullOrWhiteSpace(input.Identity) || string.IsNullOrWhiteSpace(input.Revision))
             {
-                gaps.Add("unresolved");
+                Gap("unresolved");
                 return;
             }
             if (input.Bytes.Length > remaining)
             {
-                gaps.Add("limit");
+                Gap("limit");
                 return;
             }
             remaining -= input.Bytes.Length;
             if (!stack.Add(input.Identity))
             {
-                gaps.Add("cycle");
+                Gap("cycle");
                 return;
             }
-            var document = SambaDocument.Parse(input.Bytes.Span, token);
+            SambaDocument document;
+            try { document = SambaDocument.Parse(input.Bytes.Span, token); }
+            catch (Exception e) when (parent.HasValue && e is InvalidDataException or System.Text.DecoderFallbackException)
+            {
+                stack.Remove(input.Identity);
+                token.ThrowIfCancellationRequested();
+                Gap("include_unreadable");
+                return;
+            }
             var index = files.Count;
             files.Add(new(input, document, parent, include, section));
             foreach (var line in document.Lines)
@@ -119,7 +143,7 @@ internal sealed record SambaSourceGraph(IReadOnlyList<SambaExpansion> Files,
                 token.ThrowIfCancellationRequested();
                 if (++lines > 100_000)
                 {
-                    gaps.Add("limit");
+                    Gap("limit");
                     break;
                 }
                 if (line.Kind == SambaLineKind.Trivia) continue;
@@ -138,14 +162,14 @@ internal sealed record SambaSourceGraph(IReadOnlyList<SambaExpansion> Files,
                         || section.Equals("printers", StringComparison.OrdinalIgnoreCase)) gaps.Add("dynamic");
                     continue;
                 }
-                assignments.Add(new(index, section, line));
+                if (section.Length != 0) assignments.Add(new(index, section, line));
                 if (line.Value.Contains('%')) gaps.Add("dynamic");
                 switch (line.Parameter)
                 {
                     case "include":
                         if (line.Value.Length == 0 || line.Continued || line.Value.IndexOfAny(['%', '*', '?', '"', '\'']) >= 0 ||
                             line.Value.Equals("registry", StringComparison.OrdinalIgnoreCase))
-                            gaps.Add("nonstatic_include");
+                            Gap("nonstatic_include");
                         else Expand(index, line, line.Value);
                         break;
                     case "copy" or "configfile" or "configbackend" or "registryshares" or "usersharepath"

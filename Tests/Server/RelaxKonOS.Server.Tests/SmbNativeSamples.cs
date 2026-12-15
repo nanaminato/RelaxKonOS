@@ -50,7 +50,8 @@ internal static class SmbNativeSamples
     {
         public bool Stable = true;
         public SambaInput? Read(SambaInput? parent, string location, int remainingBytes, CancellationToken ct)
-            => files.TryGetValue(location, out var bytes) ? new(location, "fixture", bytes) : null;
+            => location == "denied.conf" ? throw new UnauthorizedAccessException("private failure") :
+                files.TryGetValue(location, out var bytes) ? new(location, "fixture", bytes) : null;
         public bool Unchanged(SambaInput file, CancellationToken ct) => Stable;
     }
 
@@ -115,6 +116,22 @@ internal static class SmbNativeSamples
         TestAssert.Assert(graph.Gaps.Count == 0 && graph.Files.Count == 2 &&
             graph.Sections.SequenceEqual(["External", "Sibling"]) && graph.Files[1].Parent == 0 &&
             graph.Files[1].Include?.Value == "external.conf", "Unreachable private include entered the source graph.");
+        files["invalid.conf"] = [0xff, 0xff];
+        foreach (var child in new[] { "denied.conf", "invalid.conf", "not-present.conf", "%m.conf" })
+        {
+            files["partial.conf"] = Encoding.UTF8.GetBytes(
+                $"[first]\npath=/first\n[ambiguous]\ninclude={child}\npath=/misattributed\n[last]\npath=/last\n");
+            var partialGraph = Read("partial.conf");
+            var partialView = SambaNativeObservation.Project(partialGraph, default);
+            TestAssert.Assert(partialView.Summary.Outcome == RelaxKonOS.Protocol.Common.ObservationOutcome.Partial &&
+                partialView.Items.Select(x => x.Resource.Value.Name).SequenceEqual(["first", "last"]) &&
+                !partialGraph.Assignments.Any(x => x.Line.Value == "/misattributed") &&
+                !JsonSerializer.Serialize(partialView).Contains("private failure") &&
+                SambaPropertyPatch.Plan(partialGraph, partialGraph.Revision(), "last", "note", null, default) == null,
+                "An unreadable include lost a sibling, leaked details or attributed an unknown path.");
+        }
+        TestAssert.Assert(SambaNativeObservation.Project(Read("denied.conf"), default).Summary.Outcome ==
+            RelaxKonOS.Protocol.Common.ObservationOutcome.Unavailable, "A denied root became a partial success.");
         var revision = graph.Revision();
         var patch = SambaPropertyPatch.Plan(graph, revision, "External", "new", null, default);
         var entry = new SambaServiceEntry("/etc/samba/smb.conf", 42, "instance", "smbd");
