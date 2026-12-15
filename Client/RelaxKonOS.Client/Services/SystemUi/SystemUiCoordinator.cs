@@ -213,7 +213,7 @@ public sealed class SystemUiCoordinator : ObservableObject, IDisposable
             var field = TopLevel.GetTopLevel(active.View)?.FocusManager?.GetFocusedElement() as Control;
             if (field is not null && !active.View.IsVisualAncestorOf(field)) field = null;
             _focusReturn = new FocusReturn(active.Info.Id, field is null ? null : new WeakReference<Control>(field),
-                field is TextBox { Text: { } text } box && box.SelectionStart != box.SelectionEnd
+                field is TextBox { Text: { } text } box
                     ? (new WeakReference<string>(text), box.SelectionStart, box.SelectionEnd) : null);
         }
         if (!_overview.ShowOverview())
@@ -400,12 +400,14 @@ public sealed class SystemUiCoordinator : ObservableObject, IDisposable
         var window = _windows.Windows.FirstOrDefault(candidate => candidate.Info.Id == previous.Id);
         if (window is null) return;
         _windows.Focus(window);
-        if (_windows.ActiveWindow != window || previous.Field?.TryGetTarget(out var field) != true ||
+        if (_windows.ActiveWindow != window || previous.Field is null ||
+            !previous.Field.TryGetTarget(out var field) ||
             !field.IsEffectivelyVisible || !field.IsEffectivelyEnabled || !window.View.IsVisualAncestorOf(field) ||
             !field.Focus()) return;
         if (field is TextBox box && previous.Selection is { } selection &&
             selection.Text.TryGetTarget(out var text) && ReferenceEquals(text, box.Text))
         {
+            if (selection.Start == selection.End) box.CaretIndex = selection.Start;
             box.SelectionStart = selection.Start;
             box.SelectionEnd = selection.End;
         }

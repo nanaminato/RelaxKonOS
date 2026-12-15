@@ -1163,6 +1163,17 @@ static void CheckOverviewKeyboard(string recipe, bool scaled = false)
         systemUi.HandleKey(Key.Escape, KeyModifiers.None);
         Dispatcher.UIThread.RunJobs();
         Check(editor.IsFocused && editor.SelectedText == "raf", $"Escape restores the original editor and selection: {editor.IsFocused} {editor.SelectionStart}-{editor.SelectionEnd} active={windows.ActiveWindow?.Title}.");
+        editor.CaretIndex = 2;
+        editor.SelectionStart = editor.SelectionEnd = 2;
+        systemUi.ShowOverview();
+        Dispatcher.UIThread.RunJobs();
+        editor.SelectAll();
+        systemUi.HandleKey(Key.Escape, KeyModifiers.None);
+        Dispatcher.UIThread.RunJobs();
+        Check(editor.IsFocused && editor.CaretIndex == 2 && editor.SelectionStart == 2 && editor.SelectionEnd == 2,
+            "Leaving overview restores a single insertion point even if the editor selected all on blur.");
+        editor.SelectionStart = 1;
+        editor.SelectionEnd = 4;
         systemUi.ShowOverview();
         Dispatcher.UIThread.RunJobs();
         editor.Text = "updated";
