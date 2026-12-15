@@ -512,6 +512,23 @@ try
             var backward = view.FindControl<Button>("SkipBackward")!;
             var playIcon = view.FindControl<PathIcon>("PlayIcon")!;
             var pauseIcon = view.FindControl<PathIcon>("PauseIcon")!;
+            void CheckResponsiveControls()
+            {
+                CheckControls(800);
+                CheckControls(768, 300);
+                CheckControls(767, 300);
+                CheckControls(660, 300);
+                CheckControls(659, 300);
+                CheckControls(540, 420);
+                CheckControls(480, 299);
+                var pictureBeforeResize = view.VideoSurface.FindAncestorOfType<Border>()!.Bounds.Height;
+                CheckControls(480, 300);
+                if (view.VideoSurface.FindAncestorOfType<Border>()!.Bounds.Height < pictureBeforeResize)
+                    throw new Exception("Growing the window reduced the video viewport.");
+                CheckControls(479, 300);
+                CheckControls(540);
+                CheckControls(480);
+            }
             void CheckControls(int width, int height = 240)
             {
                 hostWindow.Width = width;
@@ -531,7 +548,7 @@ try
                 if (sound.Bounds.Width < 48 || origin.Y + sound.Bounds.Height > hostWindow.ClientSize.Height)
                     throw new Exception($"Volume layout {sound.Bounds} in {width}");
                 var picture = view.VideoSurface.FindAncestorOfType<Border>()!;
-                var inline = width >= 800 || (width >= 480 && height < 300);
+                var inline = width >= 480;
                 if (picture.Bounds.Height < (inline ? 96 : 64) || picture.Bounds.Width < width - 1)
                     throw new Exception($"Video area {picture.Bounds} in {hostWindow.ClientSize}");
                 Console.WriteLine($"PASS {width}x{height} video area {picture.Bounds.Height}");
@@ -547,13 +564,17 @@ try
                     if (track != sound.Bounds || sound.TranslatePoint(default, hostWindow) != origin)
                         throw new Exception($"Volume slider moved at {level}%");
                 }
-                var compact = width < 540 || (height < 300 && width < 800);
+                var compact = width < 768;
                 if (playIcon.IsEffectivelyVisible != compact || pauseIcon.IsEffectivelyVisible)
                     throw new Exception($"Wrong paused icon at {width}");
                 foreach (var button in ((StackPanel)forward.Parent!).Children.OfType<Button>())
                 {
                     var caption = button.GetVisualDescendants().OfType<TextBlock>().Single(b => b.Classes.Contains("caption"));
                     var x = button.TranslatePoint(default, hostWindow)!.Value.X;
+                    var soundLeft = view.FindControl<Grid>("SoundControls")!.TranslatePoint(default, hostWindow)!.Value.X;
+                    if (button.Bounds.Width < 44 || button.Bounds.Height < 32 || (inline && x + button.Bounds.Width > soundLeft) ||
+                        (!compact && caption.TextLayout.TextLines.Any(line => line.HasCollapsed || line.Width > caption.Bounds.Width + 1)))
+                        throw new Exception($"Playback action {caption.Text} at {x} ({button.Bounds}) overlaps audio at {soundLeft} or clips text at {width} in {language.CurrentLanguage}.");
                     if (caption.IsEffectivelyVisible == compact || x < 0 || x + button.Bounds.Width > width ||
                         Avalonia.Automation.AutomationProperties.GetName(button) != caption.Text || string.IsNullOrEmpty(caption.Text))
                         throw new Exception($"Playback action {caption.Text} visible={caption.IsEffectivelyVisible} name={Avalonia.Automation.AutomationProperties.GetName(button)} at {x} size={button.Bounds.Width} in {width}");
@@ -584,10 +605,7 @@ try
             Press(Key.M, RawInputModifiers.Control);
             if (!AtVolume(40) || volume.Value != 40) throw new Exception("Unmute lost volume");
             Console.WriteLine("PASS paused volume and mute");
-            CheckControls(800);
-            CheckControls(540, 420);
-            CheckControls(540);
-            CheckControls(480);
+            CheckResponsiveControls();
             CheckControls(260);
             hostWindow.Width = 320;
             Dispatcher.UIThread.RunJobs();
@@ -611,19 +629,13 @@ try
             Expect("一時停止中", "再生");
             if (!Equals(ToolTip.GetTip(timeToggle), "残り時間を表示")) throw new Exception("Missing Japanese time action");
             model.ToggleTimeCommand.Execute(null);
-            CheckControls(800);
-            CheckControls(540, 420);
-            CheckControls(540);
-            CheckControls(480);
+            CheckResponsiveControls();
             CheckControls(320);
             language.Change("zh-CN");
             Expect("已暂停", "播放");
             if (!Equals(ToolTip.GetTip(timeToggle), "显示总时长")) throw new Exception("Missing Chinese time action");
             model.ToggleTimeCommand.Execute(null);
-            CheckControls(800);
-            CheckControls(540, 420);
-            CheckControls(540);
-            CheckControls(480);
+            CheckResponsiveControls();
             CheckControls(320);
             if (!slider.IsFocused) throw new Exception("Pause moved focus off the timeline");
             Press(Key.M, RawInputModifiers.Control);

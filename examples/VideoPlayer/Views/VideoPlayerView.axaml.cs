@@ -148,9 +148,10 @@ public partial class VideoPlayerView : UserControl
         PlaybackActions.Classes.Set("compact", true);
         SizeChanged += (_, e) =>
         {
-            var shortWindow = e.NewSize.Height < 300;
-            var inline = e.NewSize.Width >= 800 || (shortWindow && e.NewSize.Width >= 480);
-            PlaybackActions.Classes.Set("compact", e.NewSize.Width < 540 || (inline && e.NewSize.Width < 800));
+            // The compact controls need 200 DIP, sound needs 228, and the panel has 28 DIP of padding.
+            // Keep the video viewport stable when only the window height changes.
+            var inline = e.NewSize.Width >= 480;
+            PlaybackActions.Classes.Set("compact", e.NewSize.Width < 768);
             Grid.SetColumn(SoundControls, inline ? 1 : 0);
             Grid.SetRow(SoundControls, inline ? 0 : 1);
         };
