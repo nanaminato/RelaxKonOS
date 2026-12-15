@@ -14,6 +14,12 @@
 
 真实宿主副作用与设备矩阵按照 [验证要求](Verification.md) 执行。Git 不属于 Android 支持范围，其余功能边界见 [移动端功能精简](../design/MobileSimplification.md)。
 
+## 普通与 SSH 文件目录历史快捷键
+
+普通文件页接入已有前进和后退操作，沿用目录历史与操作忙碌限制。文件和 SSH 文件页共用的目录快捷键忽略长按重复事件。
+
+emulator-5580 调试版通过 FilesNavigationTest.addressShortcutsRespectBusyStateAndEscapeReturnsToTheFileRow 和 SshFilesControllerTest.directoryKeysFollowSshHistoryAndIgnoreAddressEditing。普通文件用测试回调检查禁用状态和长按 800 毫秒后退再前进，SSH 用控制器验证历史路径和编辑地址期间的隔离。未连接远端文件服务或使用实体键盘。
+
 ## 应用目录末行返回搜索
 
 在 emulator-5580 上，ApplicationCatalogTest 与 MobileApplicationsTest 共 32 项通过，覆盖短窗口末行返回、筛选结果、键盘导航和主页网格。随后将筛选网格用例改成长按并单独复测通过。Compose 模拟在末项按住 ↓ 800 毫秒，搜索框保持焦点，输入 31 替换原查询，未启动应用。未使用真机或实体键盘。

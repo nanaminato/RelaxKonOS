@@ -61,7 +61,7 @@ internal fun Modifier.directoryShortcut(
             }
             else -> null
         } ?: return@onPreviewKeyEvent false
-        action()
+        if (event.nativeKeyEvent.repeatCount == 0) action()
         true
     }
 
