@@ -10,6 +10,7 @@ internal static class NativeSitesChecks
 {
     public static void Run()
     {
+        NativeSiteCapabilityChecks.Run();
         var authorized = true;
         var language = CurrentNginxChecks.Language;
         var delayed = new TaskCompletionSource<Observation<WebServerSiteItem>>();

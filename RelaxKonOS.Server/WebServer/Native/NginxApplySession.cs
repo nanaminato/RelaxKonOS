@@ -74,7 +74,8 @@ internal sealed class NginxApplySession(NginxReadSession reads, NginxPreviewSess
         try
         {
             await previews.CheckAsync(user, scope, ct);
-            if (!Granted()) return Results.StatusCode(StatusCodes.Status403Forbidden);
+            if (!Granted()) return Results.Json(new { problemCode = "webserver.elevation_required" },
+                statusCode: StatusCodes.Status403Forbidden);
             var checkpoint = await store.ExecuteSiteAsync(request.OperationId, Actor(scope), id, intent, request.ReviewId,
                 Evaluate, executions.Bind(scope, id, request), ct);
             if (scope != await reads.CaptureAsync(user, ct)) return Results.Forbid();

@@ -19,4 +19,22 @@ public sealed record SiteChangeResult([property: JsonRequired] Guid OperationId,
     [property: JsonRequired, JsonIgnore(Condition = JsonIgnoreCondition.Never)] bool? ValidationPassed,
     [property: JsonRequired, JsonIgnore(Condition = JsonIgnoreCondition.Never)] bool? ReloadConfirmed,
     [property: JsonRequired, JsonIgnore(Condition = JsonIgnoreCondition.Never)] bool? ProbePassed,
-    [property: JsonRequired] bool RefreshRequired);
+    [property: JsonRequired] bool RefreshRequired) : IJsonOnDeserialized
+{
+    public void OnDeserialized()
+    {
+        ObservationGuard.Require(OperationId != Guid.Empty && ObservationGuard.Identifier(Stage)
+            && RefreshRequired == (Outcome != SiteChangeOutcome.InProgress)
+            && Outcome switch
+            {
+                SiteChangeOutcome.Verified => Switched == true && ValidationPassed == true
+                    && ReloadConfirmed == true && ProbePassed == true,
+                SiteChangeOutcome.DiskVerified => Switched == true && ValidationPassed == true
+                    && ReloadConfirmed == null && ProbePassed == null,
+                SiteChangeOutcome.Restored => Switched == true,
+                SiteChangeOutcome.Conflict or SiteChangeOutcome.Rejected => Switched != true,
+                SiteChangeOutcome.InProgress or SiteChangeOutcome.Unconfirmed or SiteChangeOutcome.RecoveryRequired => true,
+                _ => false
+            });
+    }
+}

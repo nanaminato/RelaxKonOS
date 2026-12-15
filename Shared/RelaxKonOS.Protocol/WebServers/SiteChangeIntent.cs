@@ -56,4 +56,21 @@ public sealed record SiteChangePreview([property: JsonRequired] string ReviewId,
     [property: JsonRequired] DateTimeOffset ExpiresAtUtc, [property: JsonRequired] string ExpectedRevision,
     [property: JsonRequired] int FirstLine, [property: JsonRequired] int LastLine,
     [property: JsonRequired] IReadOnlyList<SiteChangeDifference> Differences,
-    [property: JsonRequired] bool RequiresReload);
+    [property: JsonRequired] bool RequiresReload) : IJsonOnDeserialized
+{
+    public void OnDeserialized()
+    {
+        ObservationGuard.Require(ReviewId is { Length: 83 } && ReviewId.StartsWith("nr_", StringComparison.Ordinal)
+            && ReviewId.AsSpan(3).IndexOfAnyExcept("0123456789abcdef") < 0
+            && ExpectedRevision is { Length: 64 } && ExpectedRevision.All(char.IsAsciiHexDigitLower)
+            && FirstLine > 0 && LastLine >= FirstLine && Differences is { Count: > 0 and <= 64 });
+        foreach (var change in Differences)
+        {
+            ObservationGuard.Require(change != null && change.Field is "ServerName" or "ListenPort" or "Root" or "ProxyPass" or "Delete");
+            if (change.Redacted) ObservationGuard.Require(change.Before == null && change.After == null);
+            else ObservationGuard.Require(change.Field is "ServerName" or "ListenPort"
+                && (change.Before == null || Visible(change.Before)) && Visible(change.After));
+        }
+        static bool Visible(string? text) => text is { Length: > 0 and <= 512 } && !text.Any(char.IsControl);
+    }
+}

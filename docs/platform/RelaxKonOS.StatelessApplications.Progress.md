@@ -1,5 +1,9 @@
 # 内置应用无状态化实施记录
 
+## P2-02b · 隔离 SDK 与桌面能力代理
+
+Windows AMD64 Debug，WindowPreviews.Tests --nginx-native-only、--current-nginx-only 和 Server.Tests --nginx-native-only（UseAppHost=false）通过。隔离 INativeWebSites 支持观察、预览、提交、删除和查询。测试验证读与管理权限、提升重试复用操作号、普通拒绝不重试、跨会话返回丢弃、错操作号和不完整验证回执拒绝。生产 SDK、清单与路由未切换。
+
 ## P2-02b · 受控回环业务核验
 
 Windows AMD64 Debug，使用 dotnet run --no-build -p:UseAppHost=false --project Tests/Server/RelaxKonOS.Server.Tests -- 加各筛选项，--host-storage-only、--certificate-renewal-records-only、--certificate-binding-only、--nginx-native-only、--webserver-sites-only、--managed-component-cleanup-only、--webserver-only 通过。当前环境默认 apphost 创建临时 Schannel 用户密钥被拒，直接 dotnet 托管同一程序集通过。真实 Kestrel 回环 HTTP/HTTPS 核验 Host、SNI、TLS 叶证书指纹、精确响应、对照站点、禁止跳转和响应上限。通用 200 不证明删除。运行实例评审绑定探测计划，平台需在探测前后证明监听归属。未验证真实 Nginx 重载或系统监听归属。
