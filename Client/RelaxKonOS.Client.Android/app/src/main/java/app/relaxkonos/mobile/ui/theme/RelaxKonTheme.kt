@@ -3,6 +3,8 @@ package app.relaxkonos.mobile.ui.theme
 import android.content.Context
 import androidx.appcompat.app.AppCompatDelegate
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.text.selection.LocalTextSelectionColors
+import androidx.compose.foundation.text.selection.TextSelectionColors
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -216,7 +218,14 @@ fun RelaxKonOSTheme(
             colorScheme = scheme,
             shapes = RelaxKonShapes,
             typography = RelaxKonTypography,
-            content = content,
-        )
+        ) {
+            // Selection is drawn behind the original text. A light accent needs less
+            // opacity on raised dark surfaces to preserve the text contrast.
+            val selection = if (dark) TextSelectionColors(
+                handleColor = scheme.primary,
+                backgroundColor = scheme.primary.copy(alpha = if (highContrast) 0.24f else 0.32f),
+            ) else LocalTextSelectionColors.current
+            CompositionLocalProvider(LocalTextSelectionColors provides selection, content = content)
+        }
     }
 }

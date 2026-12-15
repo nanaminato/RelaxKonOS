@@ -4,6 +4,10 @@ import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.foundation.text.selection.LocalTextSelectionColors
+import androidx.compose.foundation.text.selection.TextSelectionColors
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -17,13 +21,18 @@ class PaletteContrastTest {
 
     @Test fun switchingModesReplacesBothMaterialAndStatusColors() {
         val mode = mutableStateOf(ColorMode.Light to false)
+        lateinit var selection: TextSelectionColors
         lateinit var scheme: ColorScheme
         lateinit var status: RelaxKonColors
         rule.setContent {
             RelaxKonOSTheme(mode.value.first, mode.value.second) {
+                val selected = LocalTextSelectionColors.current
+                val field = OutlinedTextFieldDefaults.colors()
                 val colors = MaterialTheme.colorScheme
                 val extras = MaterialTheme.relaxKon
                 SideEffect {
+                    assertEquals(selected, field.textSelectionColors)
+                    selection = selected
                     scheme = colors
                     status = extras
                 }
@@ -61,6 +70,8 @@ class PaletteContrastTest {
                     listOf(surface, surfaceContainerLowest, surfaceContainerLow, surfaceContainer,
                         surfaceContainerHigh, surfaceContainerHighest).forEachIndexed { i, fill ->
                         verify("surface[$i]", onSurface, fill)
+                        verify("selected text[$i]", onSurface, selection.backgroundColor.compositeOver(fill))
+                        verify("selection handle[$i]", selection.handleColor, fill)
                         verify("secondary text[$i]", onSurfaceVariant, fill)
                         verify("action[$i]", primary, fill)
                         verify("error[$i]", error, fill)
