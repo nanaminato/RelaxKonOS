@@ -14,8 +14,10 @@ public static class AccessibilityPaletteDefaults
             colors[key] = "#FFFFFF";
         foreach (var key in new[] { "Accent", "AccentHover", "AccentPressed", "FocusBorder", "FocusRing" })
             colors[key] = "#FFFF00";
-        foreach (var key in new[] { "SurfaceHover", "SurfacePressed", "AccentMuted", "SelectionBackground", "TextSelection", "SuccessMuted", "WarningMuted" })
+        foreach (var key in new[] { "SurfaceHover", "SurfacePressed", "AccentMuted", "SelectionBackground", "SuccessMuted", "WarningMuted" })
             colors[key] = "#333333";
+        // Text selection retains the original ink. Distinguish it from black without losing white text.
+        colors["TextSelection"] = "#606060";
         colors["SelectionForeground"] = "#FFFFFF";
         colors["TextOnAccent"] = "#000000";
         colors["TextDisabled"] = "#BFBFBF";

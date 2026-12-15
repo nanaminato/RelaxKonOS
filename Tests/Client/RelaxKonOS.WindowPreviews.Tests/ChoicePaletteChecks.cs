@@ -19,10 +19,12 @@ internal static class ChoicePaletteChecks
         var output = Path.GetFullPath("artifacts/modern-ui/choices");
         Directory.CreateDirectory(output);
         foreach (var mode in new[] { ThemeKind.Light, ThemeKind.Dark })
+        foreach (var (name, palette) in NativeShellScaleChecks.SamplePalettes(mode)
+            .Prepend((Name: "default", Preferences: RelaxKonOS.Protocol.Workspace.AppearancePreferencesDto.Default with { Mode = mode })))
         foreach (var contrast in new[] { true, false })
         {
             appearance.SetAccessibility(true, contrast);
-            appearance.Apply(mode, null, "relaxkonos.windows-like");
+            appearance.Apply(mode, palette, "relaxkonos.windows-like");
             var check = new CheckBox { Content = "自动连接", IsChecked = true };
             var radio = new RadioButton { GroupName = "theme", Content = "Light", IsChecked = true };
             var toggle = new ToggleSwitch { IsChecked = true };
@@ -41,20 +43,33 @@ internal static class ChoicePaletteChecks
             Row(new CheckBox { Content = "只读", IsChecked = true, IsEnabled = false },
                 new RadioButton { GroupName = "locked", Content = "Locked", IsChecked = true, IsEnabled = false },
                 new ToggleSwitch { IsChecked = true, IsEnabled = false });
+            var input = new TextBox { Text = "项目 / Project 2026" };
+            panel.Children.Add(input);
             var surface = new Border { Child = panel };
-            var host = new Window { Width = 424, Height = 190, Content = surface };
+            var host = new Window { Width = 424, Height = 244, Content = surface };
             host.Show();
             try
             {
                 surface.Background = (IBrush)panel.FindResource("SurfaceBrush")!;
+                input.Focus(NavigationMethod.Tab);
+                input.SelectionStart = 0;
+                input.SelectionEnd = 12;
                 Dispatcher.UIThread.RunJobs();
                 host.UpdateLayout();
+                var selection = ((ISolidColorBrush)input.SelectionBrush!).Color;
+                var paper = ((ISolidColorBrush)input.Background!).Color;
+                var ink = ((ISolidColorBrush)(input.SelectionForegroundBrush ?? input.Foreground)!).Color;
+                var edgeRatio = ApplicationReadinessShellChecks.Contrast(selection, paper);
+                var textRatio = ApplicationReadinessShellChecks.Contrast(ink, selection);
+                if (!input.IsFocused || input.SelectedText != "项目 / Project" || textRatio < 4.5 || contrast && edgeRatio < 3)
+                    throw new InvalidOperationException($"{name} {mode} contrast={contrast}: {input.SelectedText}, ink {ink}, selection {selection}, background {paper}, text {textRatio:F2}, edge {edgeRatio:F2}.");
+                Console.WriteLine($"PASS: {name} {mode} contrast={contrast} selected text {textRatio:F2}:1, edge {edgeRatio:F2}:1.");
                 foreach (var scale in new[] { 1, 2 })
                 {
-                    using var image = new RenderTargetBitmap(new PixelSize(424 * scale, 190 * scale),
+                    using var image = new RenderTargetBitmap(new PixelSize(424 * scale, 244 * scale),
                         new Vector(96 * scale, 96 * scale));
                     image.Render(surface);
-                    image.Save(Path.Combine(output, $"{mode}-{contrast}-{scale}.png"));
+                    image.Save(Path.Combine(output, $"{name}-{mode}-{contrast}-{scale}.png"));
                 }
 
                 void Expect(IBrush? actual, string key)
