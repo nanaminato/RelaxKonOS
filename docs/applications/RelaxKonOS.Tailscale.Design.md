@@ -78,6 +78,8 @@ POST 接收 TailscaleScopedClose，要求匹配操作号、ReviewId 和显式确
 
 ExecuteAsync 与 ExecuteLoginAsync 只接受本实例最新准备返回的计划对象，要求 Confirmed 为真、未过期且动作域匹配。重新观察、重新申请权限或发起新准备都会使旧计划失效。发出执行请求前原子消费计划及其观察，迟到的准备响应不可恢复确认资格。调用方须在提交前保留操作号与操作域。响应丢失或解析失败时通过 GetReceiptAsync 或 GetLoginReceiptAsync 查询，禁止据此自动重发。查询重新检查当前连接和权限，服务端裁定回执归属。提交时另查控制动作是否一致，Issued 只代表挑战已签发。
 
+桌面试点 SDK 使用 ReadRecoveryAsync 按操作号和流程读取恢复预览。预览、节点观察和申请授权共用同一轮次，切换后旧确认失效。CloseAsync 和 CloseLoginAsync 只接受本实例最新取得、未过期且有 ReviewId 的原预览对象，提交前消费一次。关账和查询共用回执校验，拒绝已关闭却报告 Applied 或 Completed 的响应。若响应丢失，保留原操作号和流程，仅查询对应回执。
+
 ### 隔离宿主的公共观察接口
 
 [TailscaleObservationEndpoints](../../RelaxKonOS.Server/Endpoints/TailscaleObservationEndpoints.cs) 仅在试点宿主映射 GET `/api/v1.0/tailscale/status`，返回 `Observation<TailscaleNodeItem>`，不与现行路由并存。须具备特权操作通道和有效 observer 或 controller 身份。文件能力令牌不得读取。连接代次、主体、工作区、设备和会话在 Helper 返回后重新核对。响应禁止缓存，查询参数被拒绝。

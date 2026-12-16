@@ -15,7 +15,9 @@ using RelaxKonOS.Protocol.Workspace;
 internal sealed class TailscaleObservationCapabilityChecks : HttpMessageHandler
 {
     private bool signIn, mixed, tamper;
-    private int reads, plans, submissions;
+    private int reads, plans, submissions, closures;
+    private bool switchedDomain, promoted;
+    private readonly HashSet<Guid> closed = [];
     private bool drop, wrongAction, expired, cacheable, unsafeUrl;
     private const string ChallengeUrl = "https://login.tailscale.com/a/testChallenge123";
     private TaskCompletionSource? planDelay, dispatchDelay;
@@ -86,6 +88,62 @@ internal sealed class TailscaleObservationCapabilityChecks : HttpMessageHandler
         await Reject<UnauthorizedAccessException>(() => client.ExecuteAsync(confirm, default));
         if ((await client.GetReceiptAsync(confirm.Plan.Request.OperationId, default)).State != TailscaleOperationState.Unknown ||
             handler.submissions != 1) throw new Exception("Lost response was replayed");
+        async Task Recovery(Guid operationId, bool loginDomain)
+        {
+            Task<TailscaleScopedRecovery> Preview() => client.ReadRecoveryAsync(operationId, loginDomain, default);
+            Task Close(TailscaleScopedRecovery p, bool confirmed = true) => loginDomain
+                ? client.CloseLoginAsync(p, confirmed, default) : client.CloseAsync(p, confirmed, default);
+            var count = handler.closures;
+            handler.switchedDomain = true;
+            await Reject<JsonException>(Preview);
+            handler.switchedDomain = false;
+            handler.expired = true;
+            await Reject<JsonException>(Preview);
+            handler.expired = false;
+            var stale = await Preview();
+            await Read();
+            await Reject<UnauthorizedAccessException>(() => Close(stale));
+            var firstPreview = await Preview();
+            var preview = await Preview();
+            await Reject<UnauthorizedAccessException>(() => Close(firstPreview));
+            await Reject<UnauthorizedAccessException>(() => Close(preview with { }));
+            await Reject<UnauthorizedAccessException>(() => Close(preview, false));
+            await Reject<UnauthorizedAccessException>(() => loginDomain
+                ? client.CloseAsync(preview, true, default) : (Task)client.CloseLoginAsync(preview, true, default));
+            if (handler.closures != count) throw new Exception("Invalid closure reached server");
+            if (loginDomain)
+            {
+                var result = await client.CloseLoginAsync(preview, true, default);
+                if (!result.Closed || result.State != TailscaleLoginState.Issued) throw new Exception("Login outcome changed");
+            }
+            else
+            {
+                handler.drop = true;
+                await Reject<HttpRequestException>(() => Close(preview));
+                handler.drop = false;
+                if (await client.GetReceiptAsync(operationId, default) is not { Closed: true, State: TailscaleOperationState.Unknown })
+                    throw new Exception("Missing original closure after response loss");
+            }
+            await Reject<UnauthorizedAccessException>(() => Close(preview));
+            var done = await Preview();
+            if (!done.Closed || done.ReviewId != null || handler.closures != count + 1)
+                throw new Exception("Repeated closure");
+            await Reject<UnauthorizedAccessException>(() => Close(done));
+            var invalid = await client.ReadRecoveryAsync(Guid.NewGuid(), loginDomain, default);
+            handler.promoted = true;
+            await Reject<JsonException>(() => Close(invalid));
+            await Reject<JsonException>(() => loginDomain
+                ? client.GetLoginReceiptAsync(invalid.OperationId, default) : (Task)client.GetReceiptAsync(invalid.OperationId, default));
+            handler.promoted = false;
+            var revoked = await client.ReadRecoveryAsync(Guid.NewGuid(), loginDomain, default);
+            handler.beforeReturn = () => auth.Role = DeviceRole.Observer;
+            await Reject<InvalidOperationException>(() => Close(revoked));
+            await Reject<UnauthorizedAccessException>(Preview);
+            handler.beforeReturn = null;
+            auth.Role = DeviceRole.Controller;
+            await Reject<UnauthorizedAccessException>(() => Close(revoked));
+        }
+        await Recovery(confirm.Plan.Request.OperationId, false);
         var awaitedPlan = await Prepare(await Read());
         handler.wrongAction = true;
         await Reject<JsonException>(() => client.ExecuteAsync(new(awaitedPlan, true), default));
@@ -116,6 +174,8 @@ internal sealed class TailscaleObservationCapabilityChecks : HttpMessageHandler
         handler.unsafeUrl = true;
         await Reject<JsonException>(Challenge);
         handler.unsafeUrl = false;
+        await Recovery(issued.OperationId, true);
+        Console.WriteLine("PASS Tailscale desktop recovery scope, single-use closure, lost reply and outcome preservation.");
         handler.tamper = true;
         await Reject<JsonException>(Challenge);
         handler.beforeReturn = () => auth.Role = DeviceRole.Observer;
@@ -170,6 +230,24 @@ internal sealed class TailscaleObservationCapabilityChecks : HttpMessageHandler
         {
             var post = request.Method == HttpMethod.Post;
             var id = Guid.ParseExact(path[prefix.Length..].Split('/')[0], "D");
+            if (!post && path == prefix + id + "/recovery")
+            {
+                var done = closed.Contains(id);
+                return Response(new TailscaleScopedRecovery(id, switchedDomain != signIn, signIn ? "NeedsLogin" : "Running",
+                    done, done ? null : Revision, done ? null : DateTimeOffset.UtcNow.AddSeconds(expired ? -1 : 45)));
+            }
+            if (post && path == prefix + id + "/recovery/close")
+            {
+                var close = await request.Content!.ReadFromJsonAsync<TailscaleScopedClose>(RelaxKonOsJsonOptions.Default, ct);
+                if (close != new TailscaleScopedClose(id, Revision, true) || !closed.Add(id))
+                    throw new Exception("Unexpected recovery confirmation");
+                closures++;
+                if (drop) throw new HttpRequestException("Lost closure response");
+                return signIn ? Response(new TailscaleScopedLoginReceipt(id,
+                    promoted ? TailscaleLoginState.Completed : TailscaleLoginState.Issued, true))
+                    : Response(new TailscaleScopedReceipt(id, TailscaleAction.Disconnect,
+                        promoted ? TailscaleOperationState.Applied : TailscaleOperationState.Unknown, true));
+            }
             if (signIn && request.Method == HttpMethod.Get && path == prefix + id + "/challenge")
             {
                 var reply = Response(new TailscaleLoginChallengeResponse(tamper ? Guid.NewGuid() : id,
@@ -192,9 +270,10 @@ internal sealed class TailscaleObservationCapabilityChecks : HttpMessageHandler
                 }
                 if (drop) throw new HttpRequestException("Dropped response");
             }
-            return signIn ? Response(new TailscaleScopedLoginReceipt(tamper ? Guid.NewGuid() : id, TailscaleLoginState.Issued, false))
+            return signIn ? Response(new TailscaleScopedLoginReceipt(tamper ? Guid.NewGuid() : id,
+                promoted ? TailscaleLoginState.Completed : TailscaleLoginState.Issued, closed.Contains(id)))
                 : Response(new TailscaleScopedReceipt(id, wrongAction ? TailscaleAction.Logout : TailscaleAction.Disconnect,
-                    TailscaleOperationState.Unknown, false));
+                    promoted ? TailscaleOperationState.Applied : TailscaleOperationState.Unknown, closed.Contains(id)));
         }
         if (request.Method != HttpMethod.Post || path != (signIn ? TailscaleEndpoints.LoginOperations : TailscaleEndpoints.Operations))
             throw new Exception("Wrong Tailscale operation domain");

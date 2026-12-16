@@ -28,6 +28,8 @@ internal sealed class ServerTailscaleObservationCapability(AppId appId, IAppPerm
     private readonly object selectionGate = new();
     private Selection? selected;
     private TailscaleScopedPlan? pending;
+    private sealed record RecoverySelection(long Generation, Scope Scope, TailscaleScopedRecovery Preview);
+    private RecoverySelection? recovery;
     private long generation;
 
     private long BeginObservation()
@@ -36,6 +38,7 @@ internal sealed class ServerTailscaleObservationCapability(AppId appId, IAppPerm
         {
             selected = null;
             pending = null;
+            recovery = null;
             return Interlocked.Increment(ref generation);
         }
     }
@@ -175,6 +178,54 @@ internal sealed class ServerTailscaleObservationCapability(AppId appId, IAppPerm
         return challenge;
     }
 
+    private static string OperationPath(Guid id, bool login) =>
+        (login ? TailscaleEndpoints.LoginOperations : TailscaleEndpoints.Operations) + "/" + id.ToString("D");
+
+    public async Task<TailscaleScopedRecovery> ReadRecoveryAsync(Guid operationId, bool login, CancellationToken ct)
+    {
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, lifetime);
+        using var subscription = connection.ObserveInvalidation(linked.Cancel);
+        var attempt = BeginObservation();
+        var scope = Capture();
+        if (!scope.Manage || operationId == Guid.Empty) throw new UnauthorizedAccessException();
+        var preview = await SendAsync<TailscaleScopedRecovery>(scope, attempt,
+            OperationPath(operationId, login) + "/recovery", null, linked.Token);
+        if (preview.OperationId != operationId || preview.Login != login || preview.ExpiresAt <= DateTimeOffset.UtcNow)
+            throw new JsonException("Invalid Tailscale recovery preview");
+        lock (selectionGate)
+        {
+            if (attempt != generation) throw new InvalidOperationException("tailscale.observation_changed");
+            if (preview.ReviewId != null) recovery = new(attempt, scope, preview);
+        }
+        return preview;
+    }
+
+    public Task<TailscaleScopedReceipt> CloseAsync(TailscaleScopedRecovery preview, bool confirmed, CancellationToken ct) =>
+        CloseCoreAsync<TailscaleScopedReceipt>(preview, false, confirmed, ct);
+
+    public Task<TailscaleScopedLoginReceipt> CloseLoginAsync(TailscaleScopedRecovery preview, bool confirmed, CancellationToken ct) =>
+        CloseCoreAsync<TailscaleScopedLoginReceipt>(preview, true, confirmed, ct);
+
+    private async Task<T> CloseCoreAsync<T>(TailscaleScopedRecovery preview, bool login, bool confirmed,
+        CancellationToken ct) where T : class
+    {
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, lifetime);
+        using var subscription = connection.ObserveInvalidation(linked.Cancel);
+        RecoverySelection selection;
+        lock (selectionGate)
+        {
+            if (!confirmed || recovery == null || !ReferenceEquals(preview, recovery.Preview) || preview.Login != login ||
+                preview.Closed || preview.ReviewId == null || !(preview.ExpiresAt > DateTimeOffset.UtcNow))
+                throw new UnauthorizedAccessException();
+            selection = recovery;
+            recovery = null;
+        }
+        var id = preview.OperationId;
+        var receipt = await SendAsync<T>(selection.Scope, selection.Generation, OperationPath(id, login) + "/recovery/close",
+            new TailscaleScopedClose(id, preview.ReviewId, true), linked.Token);
+        return ValidateReceipt(receipt, id, login, null, requireClosed: true);
+    }
+
     private Task<T> SubmitAsync<T>(TailscaleScopedExecution execution, bool login, CancellationToken ct) where T : class
     {
         Selection selection;
@@ -199,13 +250,22 @@ internal sealed class ServerTailscaleObservationCapability(AppId appId, IAppPerm
         var attempt = selection?.Generation ?? Interlocked.Read(ref generation);
         var scope = selection?.Scope ?? Capture();
         if (!scope.Manage || id == Guid.Empty) throw new UnauthorizedAccessException();
-        var route = (login ? TailscaleEndpoints.LoginOperations : TailscaleEndpoints.Operations) + "/" + id.ToString("D");
+        var route = OperationPath(id, login);
         if (execution != null) route += "/execute";
         var receipt = await SendAsync<T>(scope, attempt, route, execution, linked.Token);
+        return ValidateReceipt(receipt, id, login, execution, requireClosed: false);
+    }
+
+    private static T ValidateReceipt<T>(T receipt, Guid id, bool login, TailscaleScopedExecution? execution,
+        bool requireClosed) where T : class
+    {
         var valid = receipt switch
         {
-            TailscaleScopedLoginReceipt value => login && value.OperationId == id && value.State != TailscaleLoginState.Prepared,
+            TailscaleScopedLoginReceipt value => login && value.OperationId == id && value.State != TailscaleLoginState.Prepared &&
+                (!requireClosed || value.Closed) && (!value.Closed || value.State is TailscaleLoginState.Unknown or
+                    TailscaleLoginState.Issued or TailscaleLoginState.ApprovalRequired),
             TailscaleScopedReceipt value => !login && value.OperationId == id && value.State != TailscaleOperationState.Prepared &&
+                (!requireClosed || value.Closed) && (!value.Closed || value.State == TailscaleOperationState.Unknown) &&
                 value.Action switch
                 {
                     TailscaleAction.Connect => execution == null || execution.Plan.Request.Action == "connect",

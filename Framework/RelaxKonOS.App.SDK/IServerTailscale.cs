@@ -14,6 +14,9 @@ public interface IServerTailscaleObservation
         string action, TailscalePreferences? preferences, CancellationToken ct);
     Task<TailscaleScopedReceipt> ExecuteAsync(TailscaleScopedExecution execution, CancellationToken ct);
     Task<TailscaleScopedLoginReceipt> ExecuteLoginAsync(TailscaleScopedExecution execution, CancellationToken ct);
+    Task<TailscaleScopedRecovery> ReadRecoveryAsync(Guid operationId, bool login, CancellationToken ct);
+    Task<TailscaleScopedReceipt> CloseAsync(TailscaleScopedRecovery preview, bool confirmed, CancellationToken ct);
+    Task<TailscaleScopedLoginReceipt> CloseLoginAsync(TailscaleScopedRecovery preview, bool confirmed, CancellationToken ct);
     Task<TailscaleScopedReceipt> GetReceiptAsync(Guid operationId, CancellationToken ct);
     Task<TailscaleScopedLoginReceipt> GetLoginReceiptAsync(Guid operationId, CancellationToken ct);
     Task<TailscaleLoginChallengeResponse> ReadLoginChallengeAsync(Guid operationId, CancellationToken ct);
