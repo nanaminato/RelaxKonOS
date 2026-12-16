@@ -20,6 +20,8 @@ import androidx.compose.material3.Icon
 import app.relaxkonos.mobile.ui.manage.TaskDetailFocus
 import app.relaxkonos.mobile.ui.manage.rememberTaskDetailFocus
 import app.relaxkonos.mobile.ui.manage.closeTaskDetailOnEscape
+import androidx.compose.foundation.focusGroup
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import app.relaxkonos.mobile.ui.common.searchClearIcon
@@ -186,14 +188,15 @@ internal fun ProcessesContent(
     fun refreshPage() = viewModel.loadProcesses()
     val canCloseSearch = canSearch && showSearch
     BackHandler(enabled = canCloseSearch) { closeSearch() }
+    var detailFocused by remember(viewModel.processSelected?.rowKey(), twoPanes) { mutableStateOf(false) }
     val shortcuts = if (active && singleDetail) {
         Modifier.closeTaskDetailOnEscape(::closeDetails)
     } else if (canSearch) {
         Modifier.searchShortcuts(
-            query = if (showSearch) searchText else "",
+            query = if (showSearch && !detailFocused) searchText else "",
             focus = ::findProcesses,
             clear = ::clearSearch,
-            onEmptyEscape = if (canCloseSearch) ::closeSearch else null,
+            onEmptyEscape = if (canCloseSearch && !detailFocused) ::closeSearch else null,
         )
     } else Modifier
 
@@ -364,13 +367,16 @@ internal fun ProcessesContent(
                 SideEffect { twoPanes = split }
                 val selected = viewModel.processSelected
                 if (!split && selected != null) {
-                    ProcessDetails(selected, viewModel, Modifier.fillMaxSize().then(navigation.detail(selected.rowKey(), active)), split = false)
+                    ProcessDetails(selected, viewModel, Modifier.fillMaxSize().then(navigation.detail(selected.rowKey(), active)))
                 } else {
                     Column(Modifier.fillMaxSize()) {
                         if (split) {
                             Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Spacing.lg)) {
-                                ProcessList(viewModel, listState, Modifier.width((360 * scale).coerceAtMost(460f).dp))
-                                if (selected != null) ProcessDetails(selected, viewModel, Modifier.weight(1f), split = true)
+                                ProcessList(viewModel, listState, Modifier.width((360 * scale).coerceAtMost(460f).dp), navigation)
+                                if (selected != null) ProcessDetails(selected, viewModel,
+                                    Modifier.weight(1f).onFocusChanged { detailFocused = it.hasFocus }.focusGroup()
+                                        .then(if (active) Modifier.closeTaskDetailOnEscape(::closeDetails) else Modifier),
+                                    onClose = ::closeDetails)
                                 else Text(stringResource(R.string.manage_processes_select_details), modifier = Modifier.weight(1f))
                             }
                         } else ProcessList(viewModel, listState, Modifier.weight(1f).fillMaxWidth(),
@@ -452,16 +458,15 @@ private fun RemoteProcess.rowKey() = "$pid:$startTime"
 
 @Composable
 private fun ProcessList(model: ManageViewModel, state: LazyListState, modifier: Modifier,
-    navigation: TaskDetailFocus? = null) {
+    navigation: TaskDetailFocus) {
     // The outgoing list can still measure during a filter change. Keep its page intact.
     val page = model.processItems
     SectionGroup(modifier) {
         LazyColumn(state = state, verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
             items(page, key = { it.rowKey() }) { process ->
-                val rowModifier = navigation?.row(process.rowKey()) ?: Modifier
+                val rowModifier = navigation.row(process.rowKey())
                 // Two lines per entry: the name, then the sampled facts. A third line costs ~20dp of
                 // list height for every visible process, and the owner is already in the details.
-                var focused by remember { mutableStateOf(false) }
                 ListRow(title = process.name, modifier = rowModifier,
                     supporting = listOfNotNull(
                         stringResource(R.string.manage_processes_pid, process.pid),
@@ -469,14 +474,14 @@ private fun ProcessList(model: ManageViewModel, state: LazyListState, modifier: 
                         formatSize(process.memoryBytes),
                     ).joinToString(" · "),
                     leading = { IconBadge(icon = DesktopIcons.processes) },
-                    onClick = { navigation?.open(process.rowKey()); model.selectProcess(process) }, selected = model.processSelected?.let { it.pid == process.pid && it.startTime == process.startTime } == true)
+                    onClick = { navigation.open(process.rowKey()); model.selectProcess(process) }, selected = model.processSelected?.let { it.pid == process.pid && it.startTime == process.startTime } == true)
             }
         }
     }
 }
 
 @Composable
-private fun ProcessDetails(process: RemoteProcess, model: ManageViewModel, modifier: Modifier, split: Boolean) {
+private fun ProcessDetails(process: RemoteProcess, model: ManageViewModel, modifier: Modifier, onClose: (() -> Unit)? = null) {
     val rows = listOf(
         R.string.manage_processes_sort_cpu to stringResource(R.string.home_value_percent, process.cpuPercent),
         R.string.manage_processes_sort_memory to formatSize(process.memoryBytes).orEmpty(),
@@ -491,7 +496,7 @@ private fun ProcessDetails(process: RemoteProcess, model: ManageViewModel, modif
                 Text(stringResource(R.string.manage_processes_pid, process.pid),
                     style = MaterialTheme.typography.titleMedium, modifier = Modifier.testTag("process-identity"))
             }
-            if (split) IconButton(onClick = { model.selectProcess(null) }) {
+            if (onClose != null) IconButton(onClick = onClose) {
                 Icon(Icons.Filled.Close, contentDescription = stringResource(R.string.taskmanager_close_details))
             }
         }

@@ -648,6 +648,41 @@ class ProcessFeedbackFlowTest {
         row.assertDoesNotExist()
     }
 
+    @OptIn(ExperimentalTestApi::class)
+    @Test fun splitKeyboardCloseReturnsToTheOriginatingProcess() {
+        failFirstRead = false
+        listedProcesses = listOf(process, process.copy(pid = 43, name = "another-worker"))
+        var exits = 0
+        show(wide = true, onBack = { exits++ })
+        rule.runOnIdle { model.startProcessObserving() }
+        rule.waitUntil(5_000) { model.processItems.size == 2 }
+        rule.runOnIdle { inputMode.requestInputMode(androidx.compose.ui.input.InputMode.Keyboard) }
+        val row = rule.onNodeWithText("another-worker")
+        row.performScrollTo().performSemanticsAction(SemanticsActions.RequestFocus)
+        fun openAndClose(key: Key) {
+            row.assertIsFocused().performKeyInput { pressKey(Key.Enter) }
+            val close = rule.onNodeWithContentDescription(text(R.string.taskmanager_close_details))
+            close.performSemanticsAction(SemanticsActions.RequestFocus)
+            close.assertIsFocused().performKeyInput { withKeyDown(Key.ShiftLeft) { pressKey(Key.Escape) } }
+            close.assertIsFocused().performKeyInput { pressKey(key) }
+            rule.onNodeWithTag("process-details").assertDoesNotExist()
+            row.assertIsFocused()
+        }
+        openAndClose(Key.Escape)
+        openAndClose(Key.Enter)
+        row.performKeyInput { withKeyDown(Key.CtrlLeft) { pressKey(Key.F) } }
+        rule.onNode(hasSetTextAction()).assertIsFocused().performTextInput("worker")
+        row.performSemanticsAction(SemanticsActions.RequestFocus)
+        openAndClose(Key.Escape)
+        rule.runOnIdle {
+            assertEquals("worker", model.processFilter)
+            assertNull(model.processSelected)
+            assertEquals(0, exits)
+            assertEquals(1, reads)
+            assertEquals(0, kills)
+        }
+    }
+
     @Test fun splitProcessDetailsStartAtTopAndHeaderBackLeavesWorkspace() {
         failFirstRead = false
         listedProcesses = listOf(process, process.copy(pid = 43, name = "another-worker"))
