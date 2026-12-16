@@ -1,5 +1,11 @@
 # 内置应用无状态化实施记录
 
+## P3-05 · frpc 配置脱敏读取
+
+[FrpcConfigurationReader](../../RelaxKonOS.Server/Tunnels/FrpcConfigurationReader.cs) 仅识别内置生成器使用的一部分固定顺序 TOML。限制 1 MiB、8192 条有效行、512 个代理，未知语法、重复项、模板或引用返回缺口，不输出半份列表。服务端地址按作用域生成引用，代理保留名称、协议和端口。TokenDeclared 仅指配置声明，不代表秘密可恢复或可用于发布。结果仅供已授权的内部观察使用。
+
+Server.Tests Debug 构建与 --frpc-state-only 通过。使用实际模块生成的 HTTPS、TCP 配置核对转义、脱敏及拒绝路径。未验证通用 TOML、实际加载状态或隧道通信，未打开任何宿主配置。
+
 ## P3-05 · frpc 运行实例身份
 
 [FrpcInstanceEvidence](../../RelaxKonOS.Server/Tunnels/FrpcInstanceEvidence.cs) 接收两次受信采样。按 Linux systemd、Windows 组件和 Server 子进程区分运行归属，要求程序与归属已验证、启动代次一致、参数精确匹配 -c 与配置路径。将文件身份纳入实例引用，配置内容另生成修订。输出不含资料号、PID、路径、令牌或连通性判断。

@@ -436,6 +436,27 @@ internal static void VerifyFrpTomlSafety()
     TestAssert.Assert(toml.Contains("token = \"token-with-\\\\-and-\\\"quote\"", StringComparison.Ordinal), "FRP TOML token escaping changed.");
     TestAssert.Assert(toml.Contains("customDomains = [\"app.example.test\"]", StringComparison.Ordinal) && toml.Contains("[proxies.transport]", StringComparison.Ordinal),
         "FRP TOML generator lost HTTPS domain or transport options.");
+    var key = System.Security.Cryptography.RandomNumberGenerator.GetBytes(32);
+    var parsed = FrpcConfigurationReader.Read(System.Text.Encoding.UTF8.GetBytes(toml), key);
+    TestAssert.Assert(parsed is { TokenDeclared: true, ServerPort: 7000,
+        Proxies: [{ Name: "api", Protocol: TunnelProtocol.Https, LocalPort: 8443, RemotePort: null }] },
+        "Generated HTTPS configuration not recognized.");
+    var projection = System.Text.Json.JsonSerializer.Serialize(parsed);
+    TestAssert.Assert(!projection.Contains("token-with-") && !projection.Contains("example.test") && !projection.Contains("::1"),
+        "Native projection exposed private fields.");
+    var plain = execution.Module.GenerateConfiguration(profile with { AuthKind = TunnelAuthKind.None, TlsMode = TunnelTlsMode.Default },
+        [tunnel with { Protocol = TunnelProtocol.Tcp, RemotePort = 6000, Domain = null, Compression = false, Encryption = false }], null);
+    var tcp = FrpcConfigurationReader.Read(System.Text.Encoding.UTF8.GetBytes(plain), key);
+    TestAssert.Assert(tcp is { TokenDeclared: false, Proxies: [{ Protocol: TunnelProtocol.Tcp, RemotePort: 6000 }] }
+        && tcp.ServerRef == parsed!.ServerRef, "Unexpected TCP projection.");
+    foreach (var unsupported in new[] { toml + "\nincludes = [\"other.toml\"]", toml.Replace("api", "{{ .Envs.NAME }}"),
+        toml.Replace("api", "$" + "{NAME}"), toml.Replace("https", "plugin"), toml.Replace("8443", "65536"),
+        toml.Replace("7000", "07000"), toml + toml[toml.IndexOf("[[proxies]]", StringComparison.Ordinal)..],
+        toml.Replace("serverAddr", "unknown"), toml.Replace("token = ", "token = \"first\"\ntoken = ") })
+        TestAssert.Assert(FrpcConfigurationReader.Read(System.Text.Encoding.UTF8.GetBytes(unsupported), key) == null,
+            "Ambiguous frpc configuration accepted.");
+    TestAssert.Assert(FrpcConfigurationReader.Read([0xff], key) == null &&
+        FrpcConfigurationReader.Read(new byte[1048577], key) == null, "Invalid FRP input accepted.");
 }
 
 internal static async Task VerifyFrpRuntimeInstallAndRollbackAsync(string root)
