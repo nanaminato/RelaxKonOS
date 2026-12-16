@@ -1,5 +1,11 @@
 # 内置应用无状态化实施记录
 
+## P3-04 · 冻结原生校验文件图
+
+[SquidValidationTree](../../RelaxKonOS.PrivilegedHelper/SquidValidationTree.cs) 复制已观察的文件字节，按目录结构重算通配匹配与顺序，核对原修订和文件数量后再构造入口补丁。实例携带内部二进制身份供后续校验器复查。仅向空暂存目录创建新文件，原始入口和被引用文件均不改动。
+
+Helper、Server.Tests Debug 构建与 --squid-only、--observations-only 通过。内存和临时目录样本核对通配顺序冲突、生成后的 ACL 改写隔离、文件数量、候选摘要、拒绝重复写入与原修订变化。未调用原生解析器。
+
 ## P3-04 · 独立监听端口的内存候选
 
 [SquidListenerPatch](../../RelaxKonOS.PrivilegedHelper/SquidListenerPatch.cs) 仅在实例和完整修订一致、入口文件有唯一独立 http_port、无未分类依赖或认证缺口时尝试生成候选。冻结原始字节和通配展开集，重新解析并逐项比对声明、位置与参数，只替换 1024 至 65535 间的十进制端口。拒绝被包含文件的监听、多个监听、额外参数、未解析引用和原生文件图漂移。对项目渲染器的三种固定辅助声明只显示指令名。候选不等于可发布，未开放客户端写入。

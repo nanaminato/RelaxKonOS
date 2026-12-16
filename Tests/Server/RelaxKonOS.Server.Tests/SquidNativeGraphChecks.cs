@@ -159,6 +159,33 @@ internal sealed class SquidNativeGraphChecks : ISquidSource
             patch.Candidate.SequenceEqual(Encoding.UTF8.GetBytes(patchable.Replace(":3128", ":12345"))) &&
             source.files[Main].Bytes.SequenceEqual(Encoding.UTF8.GetBytes(patchable)) &&
             !patch.ToString().Contains(Main), "Candidate touched non-target bytes or original content");
+        var bound = instance with { BinaryStamp = "verified-binary" };
+        async Task<SquidValidationTree?> Stage(SquidNativeGraph graph) =>
+            await SquidValidationTree.BuildAsync(new(bound, graph, null), bound.Identity!, graph.Revision!, 1, 12345, default);
+        Check(await Stage(original) == null, "Different wildcard order was accepted");
+        source.matches = [A, B];
+        var ordered = await Read();
+        var bundle = await Stage(ordered) ?? throw new Exception("Equivalent validation graph rejected");
+        var privateRoot = Directory.CreateTempSubdirectory("squid-parse-");
+        try
+        {
+            var originalAcl = source.files[A].Bytes.ToArray();
+            source.files[A].Bytes[0] = (byte)'x';
+            await bundle.MaterializeAsync(privateRoot.FullName, default);
+            var stagedEntry = await File.ReadAllBytesAsync(Path.Combine(privateRoot.FullName, "squid.conf"));
+            var stagedAcl = await File.ReadAllBytesAsync(Path.Combine(privateRoot.FullName, "d", "a.conf"));
+            Check(stagedEntry.SequenceEqual(patch!.Candidate) && stagedAcl.SequenceEqual(originalAcl) &&
+                Directory.GetFiles(privateRoot.FullName, "*", SearchOption.AllDirectories).Length == 3 &&
+                bundle.CandidateHash == Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(stagedEntry)),
+                "Validation used live bytes or omitted original files");
+            try { await bundle.MaterializeAsync(privateRoot.FullName, default); throw new Exception("Overwrote staging tree"); }
+            catch (IOException) { }
+            Check(await Stage(ordered) == null, "Changed inputs accepted by validation");
+            Put(A, Encoding.UTF8.GetString(originalAcl));
+        }
+        finally { privateRoot.Delete(true); }
+        source.matches = [B, A];
+        Console.WriteLine("PASS Squid frozen validation tree, wildcard equivalence, private materialization and drift.");
         Check(await Patch(original, 3128) == null && await Patch(original, 80) == null &&
             await Patch(original, 65536) == null && await Patch(original, order: 3) == null &&
             await Patch(original, identity: new('B', 64)) == null && await Patch(original, revision: new('C', 64)) == null,

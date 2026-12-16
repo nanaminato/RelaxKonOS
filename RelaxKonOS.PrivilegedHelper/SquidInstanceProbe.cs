@@ -6,7 +6,7 @@ using System.Text.Json;
 
 namespace RelaxKonOS.PrivilegedHelper;
 
-internal sealed record SquidInstance(SquidServiceState State, string? Entry = null, string? Identity = null)
+internal sealed record SquidInstance(SquidServiceState State, string? Entry = null, string? Identity = null, string? BinaryStamp = null)
 {
     public override string ToString() => $"Squid service {State}";
 }
@@ -84,7 +84,7 @@ internal static class SquidInstanceProbe
         {
             unit.State, unit.Pid, unit.Invocation, unit.Definition, binaryStamp, commandLine, unit.Configuration
         }));
-        return new(unit.State, unit.Configuration ?? Default, Convert.ToHexString(identity));
+        return new(unit.State, unit.Configuration ?? Default, Convert.ToHexString(identity), binaryStamp);
     }
 
     internal static async Task<SquidObservation> ObserveAsync(Func<CancellationToken, Task<SquidInstance>> inspect,
