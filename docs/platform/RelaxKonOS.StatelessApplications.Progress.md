@@ -1,5 +1,11 @@
 # 内置应用无状态化实施记录
 
+## P3-05 · 按授权清单读取与绑定的隔离 HTTP 接口
+
+[FrpcObservationEndpoints](../../RelaxKonOS.Server/Endpoints/FrpcObservationEndpoints.cs) 在隔离宿主提供 drafts、instances、instances/{instanceRef}/proxies、bindings 和 bindings/remove。草稿只返回自身编号、名称、修订和认证方式。实例按已授权目标逐项观察并审计，超过 64 个目标拒绝不完整枚举。观察使用公共摘要，配置缺口和实例不可用分别表示。引用签名覆盖会话、授权代次、来源和原生实例。绑定要求 TunnelsManage、目标 Bind 权限、草稿归属与双修订复核。解除关联仅删除对应平台记录。
+
+本机 Kestrel、内存 SQLite、模拟原生源覆盖未登录、访客、文件能力、无草稿、角色差异、跨用户、未知字段、双修订、篡改引用、显式解绑和撤权。Helper 与 Server.Tests Debug 构建，--observations-only、--frpc-state-only、--frpc-lifecycle-only、--squid-only 通过。未注册生产路由，未验证实际服务和流量。
+
 ## P3-05 · 单目标授权与草稿绑定存储
 
 [FrpcAccessStore](../../RelaxKonOS.Server/Tunnels/FrpcAccessStore.cs) 在平台 SQLite 内显式建表，按宿主、主体、工作区、设备、应用、来源与服务隔离授权，保留权限、期限和随机代次。观察不要求草稿，权限由宿主回调核对。撤销及到期后重新授予均隔离旧代次。[绑定](../../RelaxKonOS.Server/Tunnels/FrpcBindingStore.cs) 先独立核对管理权限、草稿归属与修订，再按引用复查实时证据，最终在短事务中复核授权、写入唯一关联和审计。绑定仅表示关联，不证明部署或授予发布权限。删除草稿清除关联，解除绑定不停止服务。

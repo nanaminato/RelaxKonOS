@@ -22,7 +22,7 @@ internal interface IFrpcObservationSource
     Task<FrpcConfiguration?> ProjectAsync(FrpcSample expected, ReadOnlyMemory<byte> key, CancellationToken ct);
 }
 
-internal sealed class FrpcObserver(IFrpcObservationSource source, FrpcServiceReader? services = null)
+internal sealed partial class FrpcObserver(IFrpcObservationSource source, FrpcServiceReader? services = null)
 {
     private readonly byte[] secret = RandomNumberGenerator.GetBytes(32);
 
