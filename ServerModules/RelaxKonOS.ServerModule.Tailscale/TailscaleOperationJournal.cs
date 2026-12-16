@@ -88,4 +88,5 @@ public sealed class TailscaleOperationJournal
 
 internal sealed record TailscaleRecoveryPlan(Guid SessionId, string ExpectedRevision, DateTimeOffset ExpiresAt);
 internal sealed record StoredTailscaleOperation(TailscaleOperationOwner Owner, Guid SessionId, TailscaleOperation Operation, TailscaleControlSnapshot Baseline,
-    TailscaleRecoveryPlan? RecoveryPlan = null, TailscaleCloseRequest? ClosingRequest = null);
+    TailscaleRecoveryPlan? RecoveryPlan = null, TailscaleCloseRequest? ClosingRequest = null,
+    TailscaleScopedPlan? Review = null);

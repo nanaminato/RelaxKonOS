@@ -175,6 +175,47 @@ internal static class TailscaleBoundaryChecks
             graph = await CaptureGraphAsync(co); await SleepAndCollectAsync(co, graph);
             Check(deniedControl.IsFaulted && deniedChallenge.IsFaulted,
                 "Retained denied control and challenge tasks release their execution contexts");
+            static TailscaleScopedExecution Reviewed(string action, TailscaleNodeState before) =>
+                new(new(new(Guid.NewGuid(), new('A', 64), new('B', 64), action), before, null,
+                    DateTimeOffset.UtcNow.AddMinutes(1), new('C', 64)), true);
+            static Task<string> NoRetry(CancellationToken _) => throw new Exception("Reviewed operation was repeated");
+            static async Task Reject(Task task, int status)
+            {
+                try { await task; throw new Exception("Unexpected reviewed dispatch"); }
+                catch (TailscaleControlException e) when (e.StatusCode == status) { }
+            }
+
+            f.Grants.Allowed = true;
+            f.Transport.Control = f.Transport.Control with { Connected = false };
+            f.Transport.LoginObservation = f.Transport.LoginObservation with { BackendState = "NeedsLogin", CanStart = true };
+            var connect = Reviewed("connect", TailscaleNodeState.Offline);
+            var login = Reviewed("login", TailscaleNodeState.NeedsLogin);
+            var executions = f.Transport.Executions;
+            var begins = f.Transport.Begins;
+            await Reject(f.Control.ExecuteReviewedAsync(f.Principal, connect with { Confirmed = false }, NoRetry, default), 400);
+            await Reject(f.Control.ExecuteReviewedAsync(f.Principal, connect, _ => Task.FromResult(new string('0', 64)), default), 409);
+            await Reject(f.Login.ExecuteReviewedAsync(f.Principal, login, _ =>
+            {
+                f.Grants.Allowed = false;
+                return Task.FromResult(f.Transport.LoginObservation.Revision);
+            }, default), 403);
+            f.Grants.Allowed = true;
+            Check(f.Transport.Executions == executions && f.Transport.Begins == begins,
+                "Missing confirmation, stale baseline and revoked grant never dispatch reviewed requests");
+
+            f.Transport.DropControlReply = f.Transport.DropLoginReply = true;
+            f.Transport.ExposeControlReceipt = f.Transport.ExposeLoginReceipt = false;
+            Check((await f.Control.ExecuteReviewedAsync(f.Principal, connect, _ => Task.FromResult(f.Transport.Control.Revision), default)).State == TailscaleOperationState.Unknown
+                && (await f.Login.ExecuteReviewedAsync(f.Principal, login, _ => Task.FromResult(f.Transport.LoginObservation.Revision), default)).State == TailscaleLoginState.Unknown,
+                "Lost reviewed control and login replies remain unknown");
+            await Reject(f.Control.ExecuteReviewedAsync(f.Principal, connect with { Plan = connect.Plan with { ReviewId = new('D', 64) } }, NoRetry, default), 409);
+            await Reject(f.Login.ExecuteReviewedAsync(reconnected, login, NoRetry, default), 404);
+            graph = await CaptureGraphAsync(co); await SleepAndCollectAsync(co, graph);
+            f.Transport.ExposeControlReceipt = f.Transport.ExposeLoginReceipt = true;
+            Check((await f.Control.GetAsync(f.Principal, connect.Plan.Request.OperationId, default)).State == TailscaleOperationState.Applied
+                && (await f.Login.GetAsync(f.Principal, login.Plan.Request.OperationId, default)).State == TailscaleLoginState.Issued
+                && f.Transport.Executions == executions + 1 && f.Transport.Begins == begins + 1,
+                "Reviewed requests recover original receipts after eviction without redispatch");
             await VerifyFailedJournalOpenAsync(root, f.App.Services.GetRequiredService<IDataProtectionProvider>(), Check);
             Check(await VerifySignedExecutionPackageAsync(root, "2.0.0"), "The second signed package version installs alongside version one");
             var pendingUpdate = await f.DescribeAsync();
@@ -184,6 +225,10 @@ internal static class TailscaleBoundaryChecks
             Check(await updated.DescribeAsync() is { EffectiveVersion: "2.0.0", RestartRequired: false }
                 && (await updated.Control.GetAsync(f.Principal, controlRequest.OperationId, default)).State == TailscaleOperationState.Applied,
                 "The next Core generation runs version two and reads the original control receipt");
+            Check((await updated.Control.ExecuteReviewedAsync(f.Principal, connect, NoRetry, default)).State == TailscaleOperationState.Applied
+                && (await updated.Login.ExecuteReviewedAsync(f.Principal, login, NoRetry, default)).State == TailscaleLoginState.Issued
+                && updated.Transport.Executions == 0 && updated.Transport.Begins == 0,
+                "A new Core generation returns both reviewed receipts without repeating the actions");
             await InstalledModuleInstaller.RollbackAsync(root, updated.App.Configuration, ModuleId, "1.0.0");
             Check(await updated.DescribeAsync() is { EffectiveVersion: "2.0.0", DesiredVersion: "1.0.0", RestartRequired: true },
                 "A rollback preserves the effective version until Core restarts");

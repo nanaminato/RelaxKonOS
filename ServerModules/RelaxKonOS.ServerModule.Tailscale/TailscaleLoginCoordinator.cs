@@ -54,6 +54,46 @@ public sealed class TailscaleLoginCoordinator(TailscaleLoginJournal journal, ITa
         ct.ThrowIfCancellationRequested();
         if (stored.Operation.ExpiresAt <= Now)
             return SaveState(stored, TailscaleLoginState.Rejected, "tailscale.plan_expired").Operation;
+        return await DispatchAsync(stored);
+    }
+
+    public async Task<TailscaleLoginOperation> ExecuteReviewedAsync(ClaimsPrincipal principal, TailscaleScopedExecution execution,
+        Func<CancellationToken, Task<string>> revalidate, CancellationToken ct)
+    {
+        var (owner, session) = TailscaleOperationOwner.Read(principal);
+        if (!execution.Confirmed || execution.Plan == null)
+            throw new TailscaleControlException(400, "tailscale.confirmation_required");
+        var plan = execution.Plan;
+        plan.OnDeserialized();
+        if (plan.Request.Action != "login") throw new TailscaleControlException(400, "tailscale.invalid_request");
+        var id = plan.Request.OperationId;
+        RequireGrant(principal);
+        using var lease = await journal.AcquireAsync(ct);
+        RequireGrant(principal);
+        var hostId = HostId();
+        if (journal.Read(id) is { } existing)
+        {
+            if (existing.Owner != owner || existing.SessionId != session || existing.HostId != hostId) throw NotFound();
+            if (existing.Review != plan) throw new TailscaleControlException(409, "tailscale.idempotency_conflict");
+            return Normalize(existing).Operation;
+        }
+        if (plan.ExpiresAt <= Now) throw new TailscaleControlException(409, "tailscale.plan_expired");
+        var observation = await host.ObserveAsync(ct);
+        if (!Valid(observation) || !observation.CanStart || observation.BackendState != "NeedsLogin" ||
+            observation.Revision != await revalidate(ct) || HostId() != hostId)
+            throw new TailscaleControlException(409, "tailscale.login.state_changed");
+        RequireGrant(principal);
+        ct.ThrowIfCancellationRequested();
+        var now = Now;
+        if (plan.ExpiresAt <= now) throw new TailscaleControlException(409, "tailscale.plan_expired");
+        var operation = new TailscaleLoginOperation(id, TailscaleLoginState.Applying, observation.Revision,
+            plan.ExpiresAt, now);
+        return await DispatchAsync(new(owner, session, hostId, operation, observation, Review: plan));
+    }
+
+    private async Task<TailscaleLoginOperation> DispatchAsync(StoredTailscaleLoginOperation stored)
+    {
+        var operationId = stored.Operation.OperationId;
         stored = SaveState(stored, TailscaleLoginState.Applying);
         TailscaleLoginReceipt receipt;
         try { receipt = await host.BeginAsync(new TailscaleLoginCommand(Intent(stored), true), CancellationToken.None); }

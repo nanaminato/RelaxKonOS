@@ -68,6 +68,54 @@ public sealed class TailscaleOperationCoordinator(TailscaleOperationJournal jour
         RequireGrant(principal);
         ct.ThrowIfCancellationRequested();
         if (stored.Operation.ExpiresAt <= Now) return Save(stored, TailscaleOperationState.Rejected, "tailscale.plan_expired");
+        return await DispatchAsync(stored, request);
+    }
+
+    public async Task<TailscaleOperation> ExecuteReviewedAsync(ClaimsPrincipal principal, TailscaleScopedExecution execution,
+        Func<CancellationToken, Task<string>> revalidate, CancellationToken ct)
+    {
+        var (owner, session) = TailscaleOperationOwner.Read(principal);
+        if (!execution.Confirmed || execution.Plan == null)
+            throw new TailscaleControlException(400, "tailscale.confirmation_required");
+        var plan = execution.Plan;
+        plan.OnDeserialized();
+        var intent = plan.Request;
+        var action = intent.Action switch
+        {
+            "connect" => TailscaleAction.Connect,
+            "disconnect" => TailscaleAction.Disconnect,
+            "preferences" => TailscaleAction.ConfigurePreferences,
+            "logout" => TailscaleAction.Logout,
+            _ => throw new TailscaleControlException(400, "tailscale.invalid_request")
+        };
+        RequireGrant(principal);
+        using var lease = await journal.AcquireAsync(ct);
+        RequireGrant(principal);
+        if (journal.Read(intent.OperationId) is { } existing)
+        {
+            if (existing.Owner != owner || existing.SessionId != session || existing.Review != plan)
+                throw new TailscaleControlException(409, "tailscale.idempotency_conflict");
+            return Normalize(existing).Operation;
+        }
+        if (plan.ExpiresAt <= Now) throw new TailscaleControlException(409, "tailscale.plan_expired");
+        var baseline = await host.ReadAsync(ct);
+        var revision = await revalidate(ct);
+        var request = new TailscalePrepareRequest(intent.OperationId, revision, action, Preferences: intent.Preferences);
+        ValidateBaseline(baseline, request);
+        if (intent.Preferences is { } desired && (!ValidPreferences(desired) || plan.PreviousPreferences != baseline.Preferences))
+            throw new TailscaleControlException(409, "tailscale.revision_conflict");
+        RequireGrant(principal);
+        ct.ThrowIfCancellationRequested();
+        var now = Now;
+        if (plan.ExpiresAt <= now) throw new TailscaleControlException(409, "tailscale.plan_expired");
+        var operation = new TailscaleOperation(intent.OperationId, action, TailscaleOperationState.Applying, revision,
+            plan.ExpiresAt, now, Preferences: intent.Preferences);
+        return await DispatchAsync(new(owner, session, operation, baseline, Review: plan), request);
+    }
+
+    private async Task<TailscaleOperation> DispatchAsync(StoredTailscaleOperation stored, TailscalePrepareRequest request)
+    {
+        var operationId = request.OperationId;
         Save(stored, TailscaleOperationState.Applying);
         try
         {

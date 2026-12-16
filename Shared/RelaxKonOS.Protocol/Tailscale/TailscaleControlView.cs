@@ -41,6 +41,10 @@ public sealed record TailscaleScopedPrepare(
     TailscalePreferences? Preferences = null);
 
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record TailscaleScopedExecution([property: JsonRequired] TailscaleScopedPlan Plan,
+    [property: JsonRequired] bool Confirmed);
+
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record TailscaleScopedPlan(
     [property: JsonRequired] TailscaleScopedPrepare Request,
     [property: JsonRequired, JsonConverter(typeof(ObservationEnumConverter<TailscaleNodeState>))] TailscaleNodeState Before,

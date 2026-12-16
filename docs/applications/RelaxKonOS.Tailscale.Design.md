@@ -48,6 +48,12 @@ Helper 的 TailscaleControlRead、TailscaleLoginObserve 在目录缺失时直接
 
 [TailscaleControlReview](../../RelaxKonOS.Server/Tailscale/TailscaleControlReview.cs) 使用进程内随机密钥对范围和修订分别计算 HMAC，后者还绑定原生修订及宿主提供的管理和恢复证据。准备检查接收操作号、ScopeRef、ExpectedRevision、动作及对应偏好。缺失依据返回 428，重新读取后不一致返回 409。只向宿主内部返回原生修订。隔离 POST `/api/v1.0/tailscale/operations` 仅接受 connect、disconnect、preferences、logout，POST `/api/v1.0/tailscale/login/operations` 仅接受 login。请求须符合 TailscaleScopedPrepare，拒绝附加字段、重复字段和不完整的偏好。准备阶段不打开操作日志、不分派命令。响应 TailscaleScopedPlan 包含原始请求、原节点状态、偏好变更前值、过期时间和 ReviewId。有效期最长两分钟，且不超过恢复证据的有效期。具体出口地址还要求两轮均唯一匹配同一可用候选节点，节点身份参与评审签名。重验时重新读取原生修订和范围，不能通过修改请求或过期时间续期。签名密钥不落盘，Core 重启后需重新预览。尚未映射隔离 Execute，也未切换生产路由。
 
+### 确认后的模块分派（隔离试点）
+
+控制与首次登录各自通过 ExecuteReviewedAsync 接收已确认计划。调用方负责提供服务端复核回调，回调在日志租约内重新检查计划并返回原生修订。模块比对刚读取的基线、授权与期限，首次登录另查主机标识和 NeedsLogin。通过后先将评审和 Applying 一起写入加密日志，再调用原有 Helper 分派路径。观察与准备阶段不创建操作记录。
+
+同一操作号仅允许原主体、会话及相同计划取回原结果。重启后已分派请求可读取日志，未分派计划仍须通过当前进程复核。响应丢失保留 Unknown，查询原回执才能恢复，Issued 仅表示已发起登录。HTTP 执行端点、桌面确认及真机验收另行接入。
+
 ### 桌面试点 SDK
 
 [ServerTailscaleObservationCapability](../../Client/RelaxKonOS.Client/Services/AppPermissions/ServerTailscaleObservationCapability.cs) 实现 IServerTailscaleObservation。ObserveAsync 不自动申请提升。应用只有读取权限时，SDK 还会在本地剔除账号、网络、节点、对端和管理引用。RequestAccessAsync 由用户明确触发，申请后须重新读取。只有最新一轮匹配的状态和控制对象可用于 PrepareAsync。用户、设备、工作区、会话、连接地址、控制角色和读写权限修订在请求前后核对。回复须匹配请求、原始状态及变更前偏好。SDK 仅在隔离测试中装配，尚未替换生产工作区。
