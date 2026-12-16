@@ -149,19 +149,17 @@ public partial class DesktopShellViewModel : ObservableObject, ITaskbarPreviewCo
     /// 由 View 的 Loaded 回调调用，确保对话框基础设施（WindowManager/回调委托）已就绪。</summary>
     public async Task TryTriggerFirstTimeSetupAsync()
     {
-        if (_session.State != AuthSessionState.Authenticated) return;
+        if (_sshDesktop.IsConnected || _session.State != AuthSessionState.Authenticated) return;
+        var owner = CurrentDesktopOwner;
+        bool Current() => _session.State == AuthSessionState.Authenticated && owner == CurrentDesktopOwner;
         await EnsureWorkspacePreferencesAsync();
-        if (_session.State != AuthSessionState.Authenticated) return;
+        if (!Current()) return;
         if (_settings.HasCompletedFirstTimeSetup) return;
         if (_desktopWelcomePreferences.HasCompleted(_session.ServiceId, _session.CurrentUser?.Username)) return;
         if (RequestFirstTimeDesktopSetupAsync is null) return;
 
-        var login = _session.CurrentSession?.Id;
-        var workspace = _session.CurrentWorkspace?.Id;
-        var service = _session.ServiceId;
         var saved = await RequestFirstTimeDesktopSetupAsync();
-        if (_session.State != AuthSessionState.Authenticated || _session.CurrentSession?.Id != login ||
-            _session.ServiceId != service || _session.CurrentWorkspace?.Id != workspace) return;
+        if (!Current()) return;
         _settings.HasCompletedFirstTimeSetup = true;
         _desktopWelcomePreferences.MarkCompleted(_session.ServiceId, _session.CurrentUser?.Username);
         if (!saved) _ = SavePreferencesFireAndForgetAsync();
@@ -327,7 +325,10 @@ public partial class DesktopShellViewModel : ObservableObject, ITaskbarPreviewCo
             if (endpoint is not null)
                 _sshDesktop.SavePreferences(preferences);
             else if (workspace is { } id && _session.EffectiveBaseUrl is { } url && _session.Tokens is { } tokens)
-                await _settingsClient.SaveAsync(url, tokens.AccessToken, id, preferences);
+            {
+                try { await _settingsClient.SaveAsync(url, tokens.AccessToken, id, preferences); }
+                catch (Exception) when (!Current()) { return false; }
+            }
             else return false;
             return Current();
         };

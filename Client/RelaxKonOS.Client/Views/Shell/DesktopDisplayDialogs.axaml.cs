@@ -218,6 +218,8 @@ public partial class DesktopDisplayDialogs : UserControl
         EmptySearch.IsVisible = AppListViewer.IsVisible && !AppList.Children.Any(child => child.IsVisible);
     }
 
+    private bool _targetChanged;
+
     private void CancelOrSkipButton_OnClick(object? sender, RoutedEventArgs e)
     {
         if (!IsSaving) _close(false);
@@ -225,7 +227,7 @@ public partial class DesktopDisplayDialogs : UserControl
 
     private async void SaveButton_OnClick(object? sender, RoutedEventArgs e)
     {
-        if (IsSaving) return;
+        if (IsSaving || _targetChanged) return;
         _buffer.OnlyReadyApplications = ReadyAppsToggle.IsChecked == true;
         _buffer.ShowServerDesktopFiles = ShowFilesToggle.IsChecked == true;
         _buffer.ShowServerDesktopShortcuts = ShowShortcutsToggle.IsChecked == true;
@@ -239,6 +241,9 @@ public partial class DesktopDisplayDialogs : UserControl
         {
             if (!await _saveAsync(draft))
             {
+                _targetChanged = true;
+                SaveButton.IsVisible = false;
+                CancelOrSkipButton.Content = T("common.close", "Close");
                 SaveError.Text = T("shell.desktop_display.target_changed", "The desktop session changed. Reopen desktop settings.");
                 SaveError.IsVisible = true;
                 return;
@@ -254,9 +259,10 @@ public partial class DesktopDisplayDialogs : UserControl
         {
             IsSaving = false;
             Progress.IsVisible = false;
-            Editor.IsEnabled = true;
-            CancelOrSkipButton.IsEnabled = SaveButton.IsEnabled = true;
-            if (SaveError.IsVisible) SaveButton.Focus();
+            Editor.IsEnabled = SaveButton.IsEnabled = !_targetChanged;
+            CancelOrSkipButton.IsEnabled = true;
+            if (_targetChanged) CancelOrSkipButton.Focus();
+            else if (SaveError.IsVisible) SaveButton.Focus();
         }
         _settings.ShowBuiltInApps = draft.ShowBuiltInApps;
         _settings.OnlyReadyApplications = draft.OnlyReadyApplications;

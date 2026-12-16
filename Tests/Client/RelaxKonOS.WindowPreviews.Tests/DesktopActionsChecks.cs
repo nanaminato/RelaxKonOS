@@ -184,10 +184,10 @@ internal static class DesktopActionsChecks
             Click(cancel);
             check(view.IsSaving && !cancel.IsEnabled && !save.IsEnabled && calls == 1 && closed.Count == 0
                 && settings.ShowServerDesktopFiles, "A pending display save locks actions and does not change live settings.");
-            pending.SetResult(false);
+            pending.SetException(new IOException());
             Dispatcher.UIThread.RunJobs();
             check(error.IsVisible && settings.ShowServerDesktopFiles && !view.IsSaving && files.IsChecked == false,
-                "A rejected save keeps the desktop unchanged and the draft editable.");
+                "A delayed connection failure keeps the desktop unchanged and the draft editable.");
             Click(save);
             var mark = view.FindControl<PathIcon>("ErrorMark")!;
             check(save.IsFocused && mark.IsEffectivelyVisible && error.Foreground != null && Equals(error.Foreground, mark.Foreground)
@@ -200,6 +200,37 @@ internal static class DesktopActionsChecks
                 "Only a successful retry applies the selected display settings.");
         }
         finally { window.Close(); }
+
+        foreach (var firstRun in new[] { false, true })
+        {
+            var staleCalls = 0;
+            bool? saved = null;
+            var stale = new DesktopDisplayDialogs(settings, applications, _ =>
+            {
+                staleCalls++;
+                return Task.FromResult(false);
+            }, result => saved = result, firstRun);
+            var owner = new Window { Width = 320, Height = 280, Content = stale };
+            try
+            {
+                owner.Show();
+                Dispatcher.UIThread.RunJobs();
+                var submit = stale.FindControl<Button>("SaveButton")!;
+                var close = stale.FindControl<Button>("CancelOrSkipButton")!;
+                stale.FindControl<CheckBox>("ShowFilesToggle")!.IsChecked = true;
+                Click(submit);
+                Dispatcher.UIThread.RunJobs();
+                check(close.IsFocused && Equals(close.Content, LocalizedText.Get("common.close")) &&
+                    !submit.IsVisible && !stale.FindControl<ScrollViewer>("Editor")!.IsEnabled &&
+                    stale.FindControl<TextBlock>("SaveError")!.Text == LocalizedText.Get("shell.desktop_display.target_changed"),
+                    "A changed desktop offers only Close, including during first-run setup.");
+                Click(submit);
+                Click(close);
+                check(staleCalls == 1 && saved == false && !settings.ShowServerDesktopFiles,
+                    "A stale save event cannot retry or publish the draft.");
+            }
+            finally { owner.Close(); }
+        }
 
         var empty = new DesktopDisplayDialogs(settings, applications, draft =>
         {
@@ -313,8 +344,9 @@ internal static class DesktopActionsChecks
         auth.State = AuthSessionState.Authenticated;
         var prefs = new SettingsWindowPreferences();
         var displaySettings = new ShellSettings(null!) { PinnedAppIds = ["kept"], ShowBuiltInApps = true };
+        var displaySsh = new SshDesktopSession(null!, displaySettings);
         var displayVm = new DesktopShellViewModel(manager, applications, displaySettings, localization, session,
-            new SshDesktopSession(null!, displaySettings), () => { }, null!, null!, null!, new DefaultAppRegistry(),
+            displaySsh, () => { }, null!, null!, null!, new DefaultAppRegistry(),
             prefs, null!, null!, null!, null!, null!, null!, null!, null);
         var saveDisplay = displayVm.CreateDisplaySave(true);
         var draft = new RelaxKonOS.Protocol.Desktop.DesktopDisplaySettingsDto { ShowBuiltInApps = false };
@@ -325,6 +357,19 @@ internal static class DesktopActionsChecks
         auth.SwitchWorkspace();
         prefs.Pending.SetResult(prefs.Submitted!);
         Check(!await saving && !await saveDisplay(draft), "A workspace switch rejects both late completion and stale retries.");
+        prefs.Pending = new();
+        var interrupted = displayVm.CreateDisplaySave(false)(draft);
+        auth.SwitchWorkspace();
+        prefs.Pending.SetException(new IOException());
+        Check(!await interrupted, "A failed response after switching workspaces does not offer a stale retry.");
+        var workspaceSave = displayVm.CreateDisplaySave(false);
+        typeof(SshDesktopSession).GetProperty(nameof(SshDesktopSession.Endpoint))!.SetValue(displaySsh,
+            ServerCenterSshEndpoint.Create("fixture.invalid", 22, "fixture"));
+        var welcomeShown = false;
+        displayVm.RequestFirstTimeDesktopSetupAsync = () => { welcomeShown = true; return Task.FromResult(false); };
+        await displayVm.TryTriggerFirstTimeSetupAsync();
+        Check(!welcomeShown && !displaySettings.HasCompletedFirstTimeSetup && !await workspaceSave(draft),
+            "An SSH desktop skips workspace setup and rejects a pending workspace draft.");
         var drive = new VirtualSystemDrive();
         typeof(VirtualSystemDrive).GetField("<Root>k__BackingField", BindingFlags.Instance | BindingFlags.NonPublic)!
             .SetValue(drive, Path.Combine(System.AppContext.BaseDirectory, "preview-qa", "desktop-actions", Guid.NewGuid().ToString("N")));
