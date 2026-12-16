@@ -216,9 +216,7 @@ internal static class AuthenticationServiceRegistration
             AddDockerObservationPolicy(options);
             AddFirewallObservationPolicy(options);
             AddTailscaleObservationPolicy(options);
-            options.AddPolicy("ProxyRead", policy => policy.RequireAuthenticatedUser().RequireAssertion(context =>
-                context.User.HasClaim("role", "controller") || context.User.HasClaim("role", "observer")
-                || context.User.HasClaim(System.Security.Claims.ClaimTypes.Role, "controller") || context.User.HasClaim(System.Security.Claims.ClaimTypes.Role, "observer")));
+            AddSquidObservationPolicy(options);
             options.AddPolicy(RelaxKonOS.Server.Endpoints.RuntimeCatalogEndpoints.ReadPolicy, policy =>
                 policy.RequireAuthenticatedUser().RequireAssertion(context =>
                     context.User.HasClaim("role", "controller") || context.User.HasClaim("role", "observer")
@@ -254,6 +252,13 @@ internal static class AuthenticationServiceRegistration
                     context.User.HasClaim("role", "controller") || context.User.HasClaim(System.Security.Claims.ClaimTypes.Role, "controller")));
         });
         return forwardedHeaders;
+    }
+
+    internal static void AddSquidObservationPolicy(Microsoft.AspNetCore.Authorization.AuthorizationOptions options)
+    {
+        options.AddPolicy(RelaxKonOS.Server.Observations.ObservationPolicy.Squid.ReadPolicy, policy => policy.RequireAuthenticatedUser().RequireAssertion(context =>
+                context.User.HasClaim("role", "controller") || context.User.HasClaim("role", "observer")
+                || context.User.HasClaim(System.Security.Claims.ClaimTypes.Role, "controller") || context.User.HasClaim(System.Security.Claims.ClaimTypes.Role, "observer")));
     }
 
     internal static void AddTailscaleObservationPolicy(Microsoft.AspNetCore.Authorization.AuthorizationOptions options)

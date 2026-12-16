@@ -1,5 +1,11 @@
 # 内置应用无状态化实施记录
 
+## P3-04 · 隔离服务端配置观察
+
+[SquidObservationEndpoints](../../RelaxKonOS.Server/Endpoints/SquidObservationEndpoints.cs) 在独立宿主映射 GET GatewayProxyRoutes.Configuration。沿用 ProxyRead 与公共作用域工厂，仅系统模式且具备 Proxy、PrivilegedOperations 的有效会话可走 Helper。拒绝请求路径参数，返回前复核权限与代次。SquidConfigurationObservation 将服务状态、认证来源与有序 Observation<ObservedResource<SquidDirectiveItem>> 分列。实例引用、修订和条目引用绑定当前作用域及连接代次，禁止编辑。固定服务缺失只表示该服务不存在，不推断所有外部进程均不存在。
+
+Server.Tests Debug 的 --squid-only、--observations-only 通过。Kestrel 无快照存储，模拟传输检查无权限、文件能力令牌、用户模式、无代次、连接切换、停止但可读、部分不可读、缺失、平台不支持、畸形回复和无缓存。生产路由、真实 Linux IPC、运行和恢复证据及桌面端仍待接入。
+
 ## P3-04 · 受限 Helper 观察契约
 
 新增 SquidObserveConfiguration，仅允许标准操作号及匹配的 privileged.operation 关联信息。固定读取 squid.service，经 [SquidNativeSample](../../Shared/RelaxKonOS.Protocol/GatewayProxy/SquidNativeSample.cs) 返回有序脱敏投影和内部摘要。超过 2048 条声明或 4096 个条件时返回 response_limit，不交付截断配置。该调用不经过受管配置快照、发布日志和账户变更入口。
