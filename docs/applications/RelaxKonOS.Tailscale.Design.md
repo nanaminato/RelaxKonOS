@@ -80,6 +80,10 @@ ExecuteAsync 与 ExecuteLoginAsync 只接受本实例最新准备返回的计划
 
 桌面试点 SDK 使用 ReadRecoveryAsync 按操作号和流程读取恢复预览。预览、节点观察和申请授权共用同一轮次，切换后旧确认失效。CloseAsync 和 CloseLoginAsync 只接受本实例最新取得、未过期且有 ReviewId 的原预览对象，提交前消费一次。关账和查询共用回执校验，拒绝已关闭却报告 Applied 或 Completed 的响应。若响应丢失，保留原操作号和流程，仅查询对应回执。
 
+### 桌面恢复面板（隔离试点）
+
+TailscaleRecoveryView 绑定单个宿主、流程和操作号。先读原回执，再主动检查当前状态。即使无法关账，也显示服务端返回的观察。仅有效预览显示风险勾选和确认按钮。确认后不自动重试，响应丢失时提供原回执查询。宿主工作区负责提供作用域有效性检查并在切换时销毁面板。面板定时检查失效和预览到期，移出视觉树时取消请求并清空显示。当前通过无头窗口装配，生产工作区尚未切换。
+
 ### 隔离宿主的公共观察接口
 
 [TailscaleObservationEndpoints](../../RelaxKonOS.Server/Endpoints/TailscaleObservationEndpoints.cs) 仅在试点宿主映射 GET `/api/v1.0/tailscale/status`，返回 `Observation<TailscaleNodeItem>`，不与现行路由并存。须具备特权操作通道和有效 observer 或 controller 身份。文件能力令牌不得读取。连接代次、主体、工作区、设备和会话在 Helper 返回后重新核对。响应禁止缓存，查询参数被拒绝。

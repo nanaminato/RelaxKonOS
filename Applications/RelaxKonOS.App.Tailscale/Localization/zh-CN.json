@@ -133,6 +133,7 @@
     "tailscale.confirmation_required": "执行前请预览并确认变更。",
     "tailscale.receipt_updated": "回执更新时间",
     "tailscale.backend_unknown": "连接状态未知",
+    "tailscale.backend.Unauthenticated": "尚未认证",
     "tailscale.backend.Running": "已连接",
     "tailscale.backend.Stopped": "已断开",
     "tailscale.backend.Starting": "正在连接",

@@ -1,0 +1,31 @@
+<UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+ xmlns:loc="clr-namespace:RelaxKonOS.App.Tailscale.Views" xmlns:vm="clr-namespace:RelaxKonOS.App.Tailscale"
+ x:Class="RelaxKonOS.App.Tailscale.Views.TailscaleRecoveryView" x:DataType="vm:TailscaleRecoveryViewModel">
+ <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+  <StackPanel Spacing="14" Margin="16">
+   <Border Classes="app-panel" Padding="18">
+    <StackPanel Spacing="10">
+     <TextBlock Text="{loc:Loc tailscale.operations}" FontSize="19" FontWeight="SemiBold" />
+     <TextBlock Text="{Binding Target}" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap" />
+     <TextBlock Text="{Binding Action}" FontWeight="SemiBold" />
+     <TextBlock Text="{Binding Outcome}" TextWrapping="Wrap" />
+     <TextBlock Text="{Binding Status}" TextWrapping="Wrap" Foreground="{DynamicResource TextSecondaryBrush}" />
+     <WrapPanel ItemSpacing="8" LineSpacing="8">
+      <Button Content="{loc:Loc tailscale.reopen}" Command="{Binding ReadCommand}" />
+      <Button Content="{loc:Loc tailscale.recovery.inspect}" Command="{Binding InspectCommand}" />
+     </WrapPanel>
+    </StackPanel>
+   </Border>
+   <Border Classes="app-panel" Padding="18" IsVisible="{Binding HasObservation}">
+    <StackPanel Spacing="12">
+     <TextBlock Text="{loc:Loc tailscale.recovery.observed}" FontWeight="SemiBold" TextWrapping="Wrap" />
+     <TextBlock Text="{Binding Observation}" FontSize="17" />
+     <CheckBox IsVisible="{Binding Reviewing}" IsChecked="{Binding Accepted, Mode=TwoWay}">
+      <TextBlock Text="{Binding Risk}" TextWrapping="Wrap" />
+     </CheckBox>
+     <Button IsVisible="{Binding Reviewing}" Content="{loc:Loc tailscale.recovery.confirm_close}" Command="{Binding CloseCommand}" />
+    </StackPanel>
+   </Border>
+  </StackPanel>
+ </ScrollViewer>
+</UserControl>

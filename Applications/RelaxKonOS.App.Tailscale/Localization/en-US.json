@@ -133,6 +133,7 @@
     "tailscale.confirmation_required": "Review and confirm the change before executing.",
     "tailscale.receipt_updated": "Receipt updated",
     "tailscale.backend_unknown": "Unknown connection state",
+    "tailscale.backend.Unauthenticated": "Not authenticated",
     "tailscale.backend.Running": "Connected",
     "tailscale.backend.Stopped": "Disconnected",
     "tailscale.backend.Starting": "Connecting",

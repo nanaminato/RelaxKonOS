@@ -41,6 +41,7 @@ async Task RunChecksAsync()
 var checks = 0;
 void Check(bool value, string message) { if (!value) throw new Exception(message); checks++; }
 var text = new TailscaleText(language, (key, fallback) => TailscaleLocalization.Resolve(language, key, fallback));
+await ScopedRecoveryChecks.RunAsync(text, Check);
 var emptyPreferences = new TailscalePreferences(true, false, false, null, false, false, false, false);
 var emptyEditor = new TailscalePreferencesEditor(emptyPreferences, [], "linux", false, text);
 Check(emptyEditor.NoCandidates && !emptyEditor.PeersRestricted, "authorized empty exit-node list is not a permission failure");

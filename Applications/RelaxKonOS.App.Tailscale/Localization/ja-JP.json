@@ -133,6 +133,7 @@
     "tailscale.confirmation_required": "実行する前に変更を確認してください。",
     "tailscale.receipt_updated": "記録の更新日時",
     "tailscale.backend_unknown": "接続状態は不明",
+    "tailscale.backend.Unauthenticated": "未認証",
     "tailscale.backend.Running": "接続中",
     "tailscale.backend.Stopped": "切断中",
     "tailscale.backend.Starting": "接続しています",
