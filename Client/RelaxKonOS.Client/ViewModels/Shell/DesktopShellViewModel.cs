@@ -175,6 +175,8 @@ public partial class DesktopShellViewModel : ObservableObject, ITaskbarPreviewCo
     private void NotifyConnectionDetails()
     {
         OnPropertyChanged(nameof(ServerConnectionStatus));
+        OnPropertyChanged(nameof(ConnectionBarHost));
+        OnPropertyChanged(nameof(ConnectionBarPort));
         OnPropertyChanged(nameof(ConnectionServer));
         OnPropertyChanged(nameof(ConnectionUser));
         OnPropertyChanged(nameof(ConnectionWorkspace));
@@ -191,6 +193,28 @@ public partial class DesktopShellViewModel : ObservableObject, ITaskbarPreviewCo
     public bool CanCopyUser => ConnectionUserName is not null;
     public bool CanCopyWorkspace => WorkspaceName is not null;
     public string ConnectionServer => ConnectionAddress ?? T("shell.connection.not_connected", "Not connected");
+    public string ConnectionBarHost => BarEndpoint.Host;
+    public string ConnectionBarPort => BarEndpoint.Port;
+
+    private (string Host, string Port) BarEndpoint
+    {
+        get
+        {
+            if (_sshDesktop.Endpoint is { } ssh)
+            {
+                var address = ssh.DisplayName;
+                var separator = address.LastIndexOf(':');
+                return (address[..separator], address[separator..]);
+            }
+            if (!Uri.TryCreate(ConnectionAddress, UriKind.Absolute, out var uri) ||
+                uri.Scheme is not ("https" or "http") || uri.PathAndQuery != "/" || uri.Fragment.Length != 0)
+                return (ConnectionServer, string.Empty);
+
+            var host = uri.Scheme == "http" ? "http://" + uri.Host : uri.Host;
+            return (host, uri.IsDefaultPort ? string.Empty : $":{uri.Port}");
+        }
+    }
+
     public string ConnectionUser => ConnectionUserName ?? T("shell.connection.unknown_user", "Unknown user");
     public string ConnectionWorkspace => WorkspaceName ?? T("shell.connection.default_workspace", "Default workspace");
 

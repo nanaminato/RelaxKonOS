@@ -133,16 +133,29 @@ internal static class ApplicationReadinessShellChecks
             identity.ChangeAddress("https://fixture.invalid/");
             Dispatcher.UIThread.RunJobs();
             Check(vm.CanCopyServer && vm.ConnectionServer == identity.Address &&
-                changed.IsSupersetOf([nameof(vm.ConnectionServer), nameof(vm.ConnectionUser), nameof(vm.ConnectionWorkspace),
+                changed.IsSupersetOf([nameof(vm.ConnectionBarHost), nameof(vm.ConnectionBarPort), nameof(vm.ConnectionServer), nameof(vm.ConnectionUser), nameof(vm.ConnectionWorkspace),
                     nameof(vm.CanCopyServer), nameof(vm.CanCopyUser), nameof(vm.CanCopyWorkspace)]),
                 "A session change refreshes all displayed fields and copy actions.");
+            Check(vm.ConnectionBarHost == "fixture.invalid" && vm.ConnectionBarPort == "", "HTTPS root omits default port and scheme.");
+            foreach (var (address, label, port) in new[]
+            {
+                ("https://[2001:db8::1]:8443/", "[2001:db8::1]", ":8443"),
+                ("http://fixture.invalid:8080/", "http://fixture.invalid", ":8080"),
+                ("https://fixture.invalid/team/", "https://fixture.invalid/team/", "")
+            })
+            {
+                identity.ChangeAddress(address);
+                Dispatcher.UIThread.RunJobs();
+                Check(vm.ConnectionBarHost == label && vm.ConnectionBarPort == port && vm.ConnectionServer == address,
+                    "Compact connection labels preserve address identity and copy source for " + address);
+            }
             identity.ChangeAddress(null);
             Dispatcher.UIThread.RunJobs();
-            Check(!vm.CanCopyServer, "Clearing a session removes its copy target.");
+            Check(!vm.CanCopyServer && vm.ConnectionBarPort == "" && vm.ConnectionBarHost == vm.ConnectionServer, "Clearing a session removes its copy target and port.");
             Render(vm, settings, state, windows, availability, applications);
             typeof(SshDesktopSession).GetProperty(nameof(SshDesktopSession.Endpoint))!.SetValue(ssh,
                 ServerCenterSshEndpoint.Create("fixture.invalid", 22, "fixture"));
-            Check(vm.CanCopyServer && vm.CanCopyUser && vm.ConnectionUser == "fixture" &&
+            Check(vm.ConnectionBarHost == "fixture.invalid" && vm.ConnectionBarPort == ":22" && vm.CanCopyServer && vm.CanCopyUser && vm.ConnectionUser == "fixture" &&
                 !vm.IsWorkspaceDesktop && !vm.CanCopyWorkspace, "SSH exposes only its own address and user.");
             settings.OnlyReadyApplications = true;
             vm.PopulateDesktop();

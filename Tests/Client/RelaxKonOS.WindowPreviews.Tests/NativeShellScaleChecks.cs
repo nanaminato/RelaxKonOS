@@ -154,6 +154,12 @@ internal static class NativeShellScaleChecks
         double Left() => bar.TranslatePoint(default, host)!.Value.X;
         var opener = host.FindControl<Button>("InfoButton")!;
         var server = host.FindControl<TextBlock>("ConnectionServerLabel")!;
+        var port = host.FindControl<TextBlock>("ConnectionPortLabel")!;
+        if (server.Text != "workspace-production-east.example.invalid" || port.Text != ":8443" ||
+            port.Bounds.Width <= 0 || port.TextLayout.TextLines.Any(line => line.HasCollapsed) ||
+            port.TranslatePoint(new Point(port.Bounds.Width, 0), opener)!.Value.X > opener.Bounds.Width ||
+            !Equals(ToolTip.GetTip(port), session.BaseUrl))
+            throw new InvalidOperationException("The compact connection bar lost the host or nondefault port.");
         var account = user.Children.OfType<TextBlock>().Last();
         if (!server.TextLayout.TextLines.Any(line => line.HasCollapsed) ||
             !account.TextLayout.TextLines.Any(line => line.HasCollapsed) ||

@@ -237,9 +237,12 @@
                         ToolTip.Tip="{loc:Loc shell.connection.info_tooltip}">
                     <StackPanel Orientation="Horizontal" Spacing="7">
                         <TextBlock Text="●" FontSize="12" Foreground="{DynamicResource SuccessBrush}" VerticalAlignment="Center" />
-                        <TextBlock x:Name="ConnectionServerLabel" Text="{Binding ConnectionServer}" FontSize="12" MaxWidth="106"
-                                   ToolTip.Tip="{Binding ConnectionServer}"
-                                   TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                        <Grid ColumnDefinitions="*,Auto" MaxWidth="106" VerticalAlignment="Center">
+                            <TextBlock x:Name="ConnectionServerLabel" Text="{Binding ConnectionBarHost}" FontSize="12"
+                                       ToolTip.Tip="{Binding ConnectionServer}" TextTrimming="CharacterEllipsis" />
+                            <TextBlock x:Name="ConnectionPortLabel" Grid.Column="1" Text="{Binding ConnectionBarPort}"
+                                       FontSize="12" ToolTip.Tip="{Binding ConnectionServer}" />
+                        </Grid>
                     </StackPanel>
                 </Button>
                 <Border Grid.Column="1" Width="1" Background="{DynamicResource BorderSubtleBrush}" Margin="0,7" />
