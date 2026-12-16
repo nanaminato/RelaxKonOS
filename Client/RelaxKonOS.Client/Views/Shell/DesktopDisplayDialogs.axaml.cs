@@ -153,13 +153,13 @@ public partial class DesktopDisplayDialogs : UserControl
         {
             ClearFilter();
         }
-        else if (e.Key == Key.Down && e.KeyModifiers == KeyModifiers.None && AppSearch.IsFocused &&
+        else if (e.Key is Key.Down or Key.Enter && e.KeyModifiers == KeyModifiers.None && AppSearch.IsFocused &&
                  AppList.Children.FirstOrDefault(row => row.IsVisible) is CheckBox first)
         {
             first.Focus(NavigationMethod.Directional);
         }
         else if (e.KeyModifiers == KeyModifiers.None && AppList.IsKeyboardFocusWithin &&
-                 e.Key is Key.Up or Key.Down or Key.Home or Key.End)
+                 e.Key is Key.Up or Key.Down or Key.Home or Key.End or Key.PageUp or Key.PageDown)
         {
             var rows = AppList.Children.OfType<CheckBox>().Where(row => row.IsVisible).ToArray();
             var current = Array.FindIndex(rows, row => row.IsFocused);
@@ -169,6 +169,8 @@ public partial class DesktopDisplayDialogs : UserControl
                 Key.Home => 0,
                 Key.End => rows.Length - 1,
                 Key.Up => current - 1,
+                Key.PageUp => PageTarget(rows, current, -1),
+                Key.PageDown => PageTarget(rows, current, 1),
                 _ => Math.Min(current + 1, rows.Length - 1)
             };
             if (next < 0)
@@ -179,6 +181,21 @@ public partial class DesktopDisplayDialogs : UserControl
         }
         else return;
         e.Handled = true;
+    }
+
+    private int PageTarget(CheckBox[] rows, int current, int direction)
+    {
+        // Wrapped names can occupy several lines, and a short dialog clips the inner list.
+        var height = Math.Min(Editor.Viewport.Height, AppListViewer.Viewport.Height);
+        var target = Math.Clamp(current + direction, 0, rows.Length - 1);
+        while (target + direction >= 0 && target + direction < rows.Length)
+        {
+            var candidate = target + direction;
+            var span = rows[Math.Max(current, candidate)].Bounds.Bottom - rows[Math.Min(current, candidate)].Bounds.Top;
+            if (span > height) break;
+            target = candidate;
+        }
+        return target;
     }
 
     private void AppSearch_OnTextChanged(object? sender, TextChangedEventArgs e)

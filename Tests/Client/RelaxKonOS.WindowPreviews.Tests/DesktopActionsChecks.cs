@@ -66,7 +66,9 @@ internal static class DesktopActionsChecks
             search.Focus();
             var matches = view.FindControl<StackPanel>("AppList")!.Children.OfType<CheckBox>()
                 .Where(row => row.IsVisible).ToArray();
-            Press(Key.Down, PhysicalKey.ArrowDown);
+            Press(Key.Enter, PhysicalKey.Enter);
+            Press(Key.PageDown, PhysicalKey.PageDown);
+            check(matches[1].IsFocused && !result.IsCompleted, "Page Down skips filtered shortcuts in the shell modal.");
             Press(Key.End, PhysicalKey.End);
             check(matches.Length == 2 && matches[1].IsFocused, "End reaches the last visible application.");
             Press(Key.Home, PhysicalKey.Home);
@@ -149,6 +151,31 @@ internal static class DesktopActionsChecks
             Press(Key.Escape, PhysicalKey.Escape);
             check(search.IsFocused && !clear.IsVisible && closed.Count == 0, "Escape clears before closing.");
             check(rows.All(row => row.IsVisible) && rows.Count(row => row.IsChecked == true) == 3, "Clearing search retains selections.");
+            var choices = rows.Select(row => row.IsChecked).ToArray();
+            Press(Key.Enter, PhysicalKey.Enter);
+            check(rows[0].IsFocused && calls == 0, "Enter in desktop search focuses the first result without saving.");
+            Press(Key.PageDown, PhysicalKey.PageDown);
+            var page = Array.FindIndex(rows, row => row.IsFocused);
+            check(page > 0 && rows[page].Bounds.Bottom - rows[0].Bounds.Top <= list.Viewport.Height,
+                "Page Down advances focus by the visible checklist height.");
+            Press(Key.PageUp, PhysicalKey.PageUp);
+            check(rows[0].IsFocused, "Page Up returns to the first shortcut.");
+            rows[1].MinHeight = list.Viewport.Height * 0.8;
+            window.UpdateLayout();
+            Press(Key.PageDown, PhysicalKey.PageDown);
+            check(rows[1].IsFocused, "Paging never skips a tall shortcut.");
+            rows[1].MinHeight = 0;
+            window.UpdateLayout();
+            Press(Key.End, PhysicalKey.End);
+            Press(Key.PageDown, PhysicalKey.PageDown);
+            var editor = view.FindControl<ScrollViewer>("Editor")!;
+            var center = new Point(rows[^1].Bounds.Width / 2, rows[^1].Bounds.Height / 2);
+            check(new Rect(list.Bounds.Size).Contains(rows[^1].TranslatePoint(center, list)!.Value) &&
+                new Rect(editor.Bounds.Size).Contains(rows[^1].TranslatePoint(center, editor)!.Value),
+                "The focused shortcut stays visible in the list and the outer editor.");
+            check(rows[^1].IsFocused && choices.SequenceEqual(rows.Select(row => row.IsChecked)),
+                "Paging at the end retains focus and does not toggle shortcuts.");
+            Press(Key.F, PhysicalKey.F, RawInputModifiers.Control);
             search.Text = "second";
             Dispatcher.UIThread.RunJobs();
             files.IsChecked = false;
