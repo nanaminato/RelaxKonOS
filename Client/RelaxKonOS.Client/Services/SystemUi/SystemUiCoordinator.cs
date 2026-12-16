@@ -151,9 +151,12 @@ public sealed class SystemUiCoordinator : ObservableObject, IDisposable
     private string SearchTitle(WindowOverviewCard card) =>
         _titleSearch.IncludesWindowNumber ? card.AccessibleTitle : card.Item.Title;
 
+    internal static bool IsValidQueryText(string text) =>
+        !string.IsNullOrWhiteSpace(text) && !text.Any(ch => char.IsControl(ch) || ch is '\u2028' or '\u2029');
+
     internal void FindWindow(string text)
     {
-        if (!IsOverviewVisible || _windows.IsSystemModalOpen || string.IsNullOrWhiteSpace(text) || text.Any(char.IsControl)) return;
+        if (!IsOverviewVisible || _windows.IsSystemModalOpen || !IsValidQueryText(text)) return;
         if (IsQuerySelected)
         {
             IsQuerySelected = false;

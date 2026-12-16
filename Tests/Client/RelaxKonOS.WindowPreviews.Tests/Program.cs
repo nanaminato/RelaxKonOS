@@ -1546,7 +1546,20 @@ static void CheckOverviewKeyboard(string recipe, bool scaled = false)
             systemUi.IsOverviewVisible && windows.ActiveWindow == activeBeforeSearch,
             "Pasting a copied title selects its prefix match without activating it.");
         PasteTitle("line one\nline two");
-        Check(systemUi.SearchText == "Project42", "Multiline clipboard data leaves window search unchanged.");
+        var invalidPaste = switcher.FindControl<TextBlock>("InvalidPaste")!;
+        var accessError = switcher.FindControl<TextBlock>("ClipboardAccessError")!;
+        Check(systemUi.SearchText == "Project42" && invalidPaste.IsEffectivelyVisible && !accessError.IsEffectivelyVisible,
+            "Multiline clipboard data leaves window search unchanged and explains the format.");
+        foreach (var data in new string?[] { null, "  ", "one\u2028two", "one\u2029two", "one\ttwo" })
+        {
+            switcher.PasteTitleAsync(systemUi, () => Task.FromResult(data)).GetAwaiter().GetResult();
+            Check(invalidPaste.IsEffectivelyVisible && systemUi.SearchText == "Project42" &&
+                controller.SelectedWindowId == candidates[1].Info.Id && switcher.IsFocused,
+                "Unsupported clipboard data preserves the highlighted window, query and focus.");
+        }
+        switcher.PasteTitleAsync(systemUi, () => Task.FromException<string?>(new IOException())).GetAwaiter().GetResult();
+        Check(!invalidPaste.IsEffectivelyVisible && accessError.IsEffectivelyVisible,
+            "An access error replaces the formatting guidance.");
         systemUi.HandleKey(Key.Back, KeyModifiers.Control);
         window.KeyTextInput("Ｐroject42x");
         Check(systemUi.HasNoMatches, "An unmatched draft starts outside both candidate windows.");

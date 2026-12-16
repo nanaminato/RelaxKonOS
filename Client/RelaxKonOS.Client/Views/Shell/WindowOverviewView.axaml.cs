@@ -186,8 +186,9 @@ public partial class WindowOverviewView : UserControl
     private int _clipboardVersion;
     private long _failureRevision;
 
-    private void SetClipboardFailure(bool failed)
+    private void SetClipboardFailure(bool failed, bool invalidPaste = false)
     {
+        InvalidPaste.IsVisible = invalidPaste;
         ClipboardFailure.IsVisible = failed;
         OverviewHint.IsVisible = !failed && Bounds.Height >= 390;
     }
@@ -287,8 +288,15 @@ public partial class WindowOverviewView : UserControl
 
         // Clipboard access can finish after a new overview session or another edit.
         if (version != _clipboardVersion || !IsFocused || Coordinator != coordinator ||
-            !coordinator.IsOverviewVisible || coordinator.SearchRevision != revision || string.IsNullOrWhiteSpace(text)) return;
-        coordinator.FindWindow(text.Trim());
+            !coordinator.IsOverviewVisible || coordinator.SearchRevision != revision) return;
+        var query = text?.Trim() ?? string.Empty;
+        if (!SystemUiCoordinator.IsValidQueryText(query))
+        {
+            _failureRevision = revision;
+            SetClipboardFailure(true, invalidPaste: true);
+            return;
+        }
+        coordinator.FindWindow(query);
     }
 
     protected override void OnTextInput(TextInputEventArgs e)

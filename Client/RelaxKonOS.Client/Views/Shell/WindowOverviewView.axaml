@@ -298,8 +298,14 @@
             </Grid>
 
             <Border Classes="overview-label" Grid.Row="2" x:Name="ClipboardFailure" IsVisible="False">
-                <TextBlock Text="{loc:Loc shell.overview.clipboard_failed}" AutomationProperties.LiveSetting="Polite"
-                           TextWrapping="Wrap" TextAlignment="Center" Foreground="{DynamicResource TextPrimaryBrush}" />
+                <Grid>
+                    <TextBlock x:Name="ClipboardAccessError" IsVisible="{Binding !#InvalidPaste.IsVisible}" Text="{loc:Loc shell.overview.clipboard_failed}"
+                               AutomationProperties.LiveSetting="Polite" TextWrapping="Wrap" TextAlignment="Center"
+                               Foreground="{DynamicResource TextPrimaryBrush}" />
+                    <TextBlock x:Name="InvalidPaste" IsVisible="False" Text="{loc:Loc shell.overview.paste_single_line}"
+                               AutomationProperties.LiveSetting="Polite" TextWrapping="Wrap" TextAlignment="Center"
+                               Foreground="{DynamicResource TextPrimaryBrush}" />
+                </Grid>
             </Border>
             <Border Classes="overview-label" Grid.Row="2" x:Name="OverviewHint">
                 <Grid>

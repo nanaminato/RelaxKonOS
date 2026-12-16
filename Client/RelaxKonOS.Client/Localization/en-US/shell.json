@@ -51,6 +51,7 @@
         "shell.full_screen.enter": "Full screen",
         "shell.full_screen.enter_tooltip": "Enter full screen",
         "shell.full_screen.exit": "Exit full screen",
+        "shell.overview.paste_single_line": "Paste a single line of text.",
         "shell.overview.clipboard_failed": "Can’t access the clipboard. Try again.",
         "shell.overview.title": "Window overview",
         "shell.overview.empty": "No windows are open.",
