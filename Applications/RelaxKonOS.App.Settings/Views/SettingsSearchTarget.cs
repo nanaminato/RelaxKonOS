@@ -14,6 +14,11 @@ public sealed class SettingsSearchTarget : AvaloniaObject
     public static string? GetId(Control control) => control.GetValue(IdProperty);
     public static void SetId(Control control, string? value) => control.SetValue(IdProperty, value);
 
+    public static readonly AttachedProperty<Control?> PrerequisiteProperty =
+        AvaloniaProperty.RegisterAttached<SettingsSearchTarget, Control, Control?>("Prerequisite");
+    public static Control? GetPrerequisite(Control control) => control.GetValue(PrerequisiteProperty);
+    public static void SetPrerequisite(Control control, Control? value) => control.SetValue(PrerequisiteProperty, value);
+
     public static Control? Find(Control root, string id) => root.GetVisualDescendants().OfType<Control>()
         .Prepend(root).FirstOrDefault(control => GetId(control) == id && control.IsEffectivelyVisible);
 
@@ -27,6 +32,9 @@ public sealed class SettingsSearchTarget : AvaloniaObject
         var focus = target.Focusable && target.IsEffectivelyEnabled ? target
             : target.GetVisualDescendants().OfType<Control>().FirstOrDefault(control =>
                 control.Focusable && control.IsEffectivelyVisible && control.IsEffectivelyEnabled);
+        if (!target.IsEffectivelyEnabled && GetPrerequisite(target) is
+            { IsEffectivelyEnabled: true, IsEffectivelyVisible: true, Focusable: true } prerequisite)
+            focus = prerequisite;
         if (focus is not null) focus.Focus(NavigationMethod.Tab);
         else if (highlight.IsEffectivelyEnabled)
         {
@@ -42,6 +50,7 @@ public sealed class SettingsSearchTarget : AvaloniaObject
             highlight.Focus(NavigationMethod.Tab);
         }
         target.BringIntoView();
+        if (!target.IsEffectivelyEnabled) focus?.BringIntoView();
         return new SettingsSearchHighlight(highlight, temporaryFocus, temporaryName, originalName);
     }
 }

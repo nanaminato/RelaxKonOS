@@ -583,6 +583,35 @@ internal static class SettingsInteractionChecks
             using var image = new RenderTargetBitmap(new PixelSize(320, 720));
             image.Render(window);
             image.Save(Path.Combine(output, $"daily-{culture}-{ssh}.png"), PngBitmapEncoderOptions.Default);
+            var daily = (DailySettingsPageContent)page.Content;
+            var master = SettingsSearchTarget.Find(view, "client.notifications")!;
+            var quiet = SettingsSearchTarget.Find(view, "client.doNotDisturb")!;
+            daily.DoNotDisturb = true;
+            Dispatcher.UIThread.RunJobs();
+            Check(AutomationProperties.GetHelpText(master) == daily.Labels("settings.device.notifications_paused"),
+                "The active pause is explained on the master switch.");
+            daily.NotificationsEnabled = false;
+            Dispatcher.UIThread.RunJobs();
+            using (SettingsSearchTarget.HighlightAndFocus(quiet))
+            {
+                Dispatcher.UIThread.RunJobs();
+                Check(master is ToggleSwitch { IsChecked: false } && quiet is ToggleSwitch { IsChecked: true },
+                    "The switches preserve the paused preference while banners are disabled.");
+                AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+                Thread.Sleep(250);
+                AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+                Dispatcher.UIThread.RunJobs();
+                using var disabled = new RenderTargetBitmap(new PixelSize(320, 720));
+                disabled.Render(window);
+                disabled.Save(Path.Combine(output, $"daily-muted-{culture}-{ssh}.png"), PngBitmapEncoderOptions.Default);
+                Check(master.IsFocused && !quiet.IsEffectivelyEnabled && !daily.NotificationsEnabled && daily.DoNotDisturb &&
+                    AutomationProperties.GetHelpText(quiet) == daily.Labels("settings.device.dnd_requires_notifications"),
+                    "Disabled quiet mode leads to the master switch without changing either preference.");
+            }
+            daily.NotificationsEnabled = true;
+            Dispatcher.UIThread.RunJobs();
+            using (SettingsSearchTarget.HighlightAndFocus(quiet))
+                Check(quiet.IsFocused && daily.DoNotDisturb, "Re-enabling banners restores direct quiet mode navigation.");
             window.Close();
         }
     }

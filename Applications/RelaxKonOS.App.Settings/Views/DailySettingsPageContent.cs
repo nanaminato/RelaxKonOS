@@ -28,6 +28,12 @@ public sealed partial class DailySettingsPageContent : ObservableObject, ISettin
         set => _preferences.DailySettings = _preferences.DailySettings with { NotificationsEnabled = value };
     }
 
+    public string NotificationHint => Text(NotificationsEnabled && DoNotDisturb
+        ? "settings.device.notifications_paused" : "settings.device.notifications_hint");
+
+    public string DoNotDisturbHint => Text(NotificationsEnabled
+        ? "settings.device.dnd_hint" : "settings.device.dnd_requires_notifications");
+
     public bool DoNotDisturb
     {
         get => _preferences.DailySettings.DoNotDisturb;
