@@ -88,6 +88,7 @@ public partial class LoginView : UserControl
     private void ConfigureProfileSearch()
     {
         var popup = FindProfile.Flyout!;
+        LauncherInteraction.AttachClearSearch(ProfileSearch, ClearProfileSearch, ProfileSearch.Clear);
         Key? held = null;
         ProfileSearchPanel.AddHandler(KeyUpEvent, (_, e) =>
         {
@@ -164,7 +165,9 @@ public partial class LoginView : UserControl
         };
         ProfileSearch.PropertyChanged += (_, change) =>
         {
-            if (change.Property == TextBox.TextProperty) Refresh();
+            if (change.Property != TextBox.TextProperty) return;
+            ClearProfileSearch.IsVisible = !string.IsNullOrEmpty(ProfileSearch.Text);
+            Refresh();
         };
         AddHandler(KeyDownEvent, (_, e) =>
         {

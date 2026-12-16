@@ -261,6 +261,7 @@ public partial class LoginViewModel : ObservableObject
     public string ComputerLabel => T("login.computer", "Computer:");
     public bool ShowAddressPicker => UseSshLogin || SavedProfiles.Count > 0;
     public bool CanSearchSavedProfiles => (UseSshLogin ? SavedSshHosts.Count : SavedProfiles.Count) >= 5;
+    public string ClearProfileSearchText => T("shell.launcher.clear_search", "Clear search");
     public string SearchProfilesText => T("login.search_profiles", "Search saved connections");
     public string NoProfilesFoundText => T("login.no_profiles_found", "No matching connections.");
     public string SavedConnectionsText => T("login.saved_connections", "Saved connections");

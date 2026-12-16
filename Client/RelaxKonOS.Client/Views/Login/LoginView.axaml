@@ -107,7 +107,17 @@
                                         <Flyout Placement="BottomEdgeAlignedRight">
                                             <StackPanel x:Name="ProfileSearchPanel" Width="254" Spacing="6">
                                                 <TextBox x:Name="ProfileSearch" PlaceholderText="{Binding SearchProfilesText}"
-                                                         AutomationProperties.Name="{Binding SearchProfilesText}" />
+                                                         AutomationProperties.Name="{Binding SearchProfilesText}">
+                                                    <TextBox.InnerRightContent>
+                                                        <Button x:Name="ClearProfileSearch" Width="32" Height="30" Padding="0"
+                                                                VerticalAlignment="Center" HorizontalContentAlignment="Center"
+                                                                VerticalContentAlignment="Center" Background="Transparent" BorderThickness="0"
+                                                                IsVisible="False" ToolTip.Tip="{Binding ClearProfileSearchText}"
+                                                                AutomationProperties.Name="{Binding ClearProfileSearchText}">
+                                                            <PathIcon Width="12" Height="12" Data="M1 0 L7 6 L13 0 L14 1 L8 7 L14 13 L13 14 L7 8 L1 14 L0 13 L6 7 L0 1 Z" />
+                                                        </Button>
+                                                    </TextBox.InnerRightContent>
+                                                </TextBox>
                                                 <TextBlock x:Name="ProfileSearchEmpty" AutomationProperties.LiveSetting="Polite" Text="{Binding NoProfilesFoundText}" TextWrapping="Wrap" />
                                                 <ScrollViewer x:Name="ProfileScroll" MaxHeight="220" HorizontalScrollBarVisibility="Disabled">
                                                     <StackPanel x:Name="ProfileResults" Spacing="2" />

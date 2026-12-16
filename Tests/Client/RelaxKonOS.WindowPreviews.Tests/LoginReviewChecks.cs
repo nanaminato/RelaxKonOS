@@ -393,6 +393,8 @@ internal static class LoginReviewChecks
             var results = view.FindControl<StackPanel>("ProfileResults")!;
             Check(search.IsFocused && results.Children.Count == 5 && search.PlaceholderText == vm.SearchProfilesText,
                 "Ctrl+F opens a localized saved connection search.");
+            var clearSearch = view.FindControl<Button>("ClearProfileSearch")!;
+            Check(!clearSearch.IsVisible, "Empty saved history search has no redundant clear action.");
             var historyScroll = view.FindControl<ScrollViewer>("ProfileScroll")!;
             SearchKey(Key.Up, PhysicalKey.ArrowUp);
             Check(results.Children[^1].IsFocused && historyScroll.Offset.Y > 0,
@@ -413,6 +415,26 @@ internal static class LoginReviewChecks
             Dispatcher.UIThread.RunJobs();
             SearchKey(Key.Home, PhysicalKey.Home);
             Check(search.IsFocused && search.CaretIndex == 0, "Home inside the query still moves the caret.");
+            window.UpdateLayout();
+            Check(clearSearch.IsEffectivelyVisible && clearSearch.Bounds.Width >= 30 &&
+                Avalonia.Automation.AutomationProperties.GetName(clearSearch) == vm.ClearProfileSearchText &&
+                clearSearch.TranslatePoint(new Point(clearSearch.Bounds.Width, 0), search) is { } corner &&
+                corner.X <= search.Bounds.Width && clearSearch.Focus(NavigationMethod.Tab),
+                "The named clear button fits inside narrow saved history search.");
+            SearchKey(Key.Enter, PhysicalKey.Enter);
+            Check(search.IsFocused && string.IsNullOrEmpty(search.Text) && !clearSearch.IsVisible &&
+                results.Children.Count == 5 && find.Flyout!.IsOpen && vm.SelectedProfile == second && vm.Password == "",
+                "Clearing restores all connections without applying a record or dismissing search.");
+            search.Text = "not-found-7842";
+            Dispatcher.UIThread.RunJobs();
+            var popupHost = TopLevel.GetTopLevel(clearSearch)!;
+            popupHost.UpdateLayout();
+            var clearPoint = clearSearch.TranslatePoint(new Point(clearSearch.Bounds.Width / 2, clearSearch.Bounds.Height / 2), popupHost)!.Value;
+            popupHost.MouseDown(clearPoint, MouseButton.Left);
+            popupHost.MouseUp(clearPoint, MouseButton.Left);
+            Dispatcher.UIThread.RunJobs();
+            Check(find.Flyout!.IsOpen && search.IsFocused && results.Children.Count == 5 && !clearSearch.IsVisible &&
+                vm.SelectedProfile == second, "Pointer clear restores the catalog without dismissing the popup.");
             search.Text = "test-only-value";
             Dispatcher.UIThread.RunJobs();
             Check(results.Children.Count == 0 && view.FindControl<TextBlock>("ProfileSearchEmpty")!.IsEffectivelyVisible,
@@ -422,6 +444,13 @@ internal static class LoginReviewChecks
                 "An empty result selects the failed query without applying an account.");
             window.KeyTextInput("ｐｒｅｖｉｅｗ　ＯＰＥＲ");
             Dispatcher.UIThread.RunJobs();
+            window.UpdateLayout();
+            var panel = search.GetVisualAncestors().OfType<FlyoutPresenter>().Single();
+            using (var shot = new Avalonia.Media.Imaging.RenderTargetBitmap(PixelSize.FromSize(panel.Bounds.Size, 1)))
+            {
+                shot.Render(panel);
+                shot.Save(Path.Combine(directory, "saved-search-320.png"), Avalonia.Media.Imaging.PngBitmapEncoderOptions.Default);
+            }
             SearchKey(Key.Down, PhysicalKey.ArrowDown);
             Check(results.Children.Count == 1 && results.Children[0].IsFocused && vm.SelectedProfile == second && vm.Password == "",
                 "Browsing cross-field matches keeps the original login draft.");
