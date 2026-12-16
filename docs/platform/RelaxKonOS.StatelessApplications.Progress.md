@@ -1,5 +1,11 @@
 # 内置应用无状态化实施记录
 
+## P3-04 · 监听发布原值与回执保护
+
+[SquidListenerJournal](../../RelaxKonOS.PrivilegedHelper/SquidListenerJournal.cs) 在隔离事务内使用宿主专用密钥与 AES-GCM 保护一次性许可、原值和终态。操作号由宿主签发。切换前持久化并回读实例、文件身份、原始字节及修订，消费许可。未决记录阻止下一次发布。终态按主体范围与操作号查询，完整意图匹配才可返回原提交结果。缺失、损坏或无法解密时转人工核对，读取不重建许可。
+
+Windows 上 Helper、Server.Tests Debug 构建及 --squid-only、--observations-only 通过。25 个隔离宿主场景使用临时文件，覆盖重新打开日志、错误密钥、跨主体、回执损坏及丢失、切换前原值丢失。Linux 仅定义预置 root 私有目录 /var/lib/relaxkonos-squid-recovery 和目录同步要求。密钥托管、容量与过期清理、断电恢复、真实代理与生产入口待验，未创建系统目录或启用发布。
+
 ## P3-04 · 条件发布事务与访问证据判定
 
 [SquidListenerTransaction](../../RelaxKonOS.PrivilegedHelper/SquidListenerTransaction.cs) 定义隔离宿主边界。在共享锁内核对授权、原操作、恢复条件、实例、图修订和候选摘要。原生解析通过后，运行中实例先检查旧端口访问基线，写前保存意图与原值。切换后核对完整图和安全属性证据，再验证活动配置。停止实例不重载，运行实例要求重载及目标代理和源站关联的允许、拒绝、适用时的 407 挑战证据。仅当前仍为本次写入值时允许条件恢复，恢复后复验。提交状态和待核对状态分别保留，外部改写不覆盖。

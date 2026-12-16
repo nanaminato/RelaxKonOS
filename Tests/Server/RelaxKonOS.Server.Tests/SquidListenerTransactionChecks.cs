@@ -12,8 +12,11 @@ internal sealed class SquidListenerTransactionChecks : ISquidListenerHost, ISqui
     private SquidSourceFile live = new("entry", Encoding.UTF8.GetBytes(Original), "initial");
     private SquidInstance instance = new(SquidServiceState.Running, Entry, new string('A', 64), "trusted");
     private readonly HashSet<Guid> nonces = [];
-    private SquidPublishIntent? saved;
-    private SquidPublishResult? receipt;
+    private readonly DirectoryInfo directory = Directory.CreateTempSubdirectory();
+    private readonly byte[] key = RandomNumberGenerator.GetBytes(32);
+    private string receiptName = "";
+    private bool Started => File.Exists(Path.Combine(directory.FullName, "pending"));
+    public SquidListenerJournal OpenJournal() => new(directory.FullName, key, () => { });
     private bool locked;
     private int writes, reloads;
     private string? fault;
@@ -26,11 +29,8 @@ internal sealed class SquidListenerTransactionChecks : ISquidListenerHost, ISqui
         locked = true;
         return Task.FromResult<IDisposable>(new Lease(() => locked = false));
     }
-    public Task<SquidPublishResult?> LookupAsync(SquidPublishIntent intent, CancellationToken ct) =>
-        Task.FromResult(saved == null ? null : saved != intent ? new(SquidCommitState.NotSubmitted, SquidPublishOutcome.Conflict)
-            : receipt ?? new SquidPublishResult(SquidCommitState.Unknown, SquidPublishOutcome.Reconcile));
     public Task<bool> AuthorizedAsync(SquidPublishIntent intent, CancellationToken ct) =>
-        Task.FromResult(fault != "unauthorized" && !(fault == "revoked" && saved != null));
+        Task.FromResult(fault != "unauthorized" && !(fault == "revoked" && Started));
     public Task<bool> ReadyAsync(SquidPublishIntent intent, CancellationToken ct) => Task.FromResult(fault != "blocked");
     public Task<SquidSourceFile> ReadAsync(string path, int remainingBytes, CancellationToken ct) =>
         Task.FromResult(path == Entry ? live with { Bytes = live.Bytes.ToArray() } : throw new IOException());
@@ -43,28 +43,17 @@ internal sealed class SquidListenerTransactionChecks : ISquidListenerHost, ISqui
         if (fault == "changed") live = live with { Identity = "other" };
         return Task.FromResult(fault == "parse" ? SquidParseOutcome.Rejected : SquidParseOutcome.Accepted);
     }
-    public Task SaveIntentAsync(SquidPublishIntent intent, SquidSourceFile original, CancellationToken ct)
-    {
-        if (!locked || saved != null || !original.Bytes.SequenceEqual(live.Bytes)) throw new Exception("Bad recovery intent");
-        if (fault == "journal") throw new IOException();
-        saved = intent;
-        return Task.CompletedTask;
-    }
-    public Task SaveResultAsync(SquidPublishIntent intent, SquidPublishResult result)
-    {
-        if (fault == "receipt") throw new IOException();
-        receipt = result;
-        return Task.CompletedTask;
-    }
     public async Task<SquidSourceFile?> ReplaceAsync(SquidSourceFile expected, ReadOnlyMemory<byte> content, Func<Task<bool>> current)
     {
-        if (!locked || saved == null) throw new Exception("Switch without intent");
+        if (!locked || !Started) throw new Exception("Switch without intent");
+        if (fault == "lost-image") File.Delete(Path.Combine(directory.FullName, "pending"));
         if (writes == 1 && fault == "late-drift") live = live with { Stamp = "external" };
         if (!await current() || live.Identity != expected.Identity || live.Stamp != expected.Stamp ||
             !live.Bytes.AsSpan().SequenceEqual(expected.Bytes)) return null;
         writes++;
         live = new("file-" + writes, content.ToArray(), "stamp-" + writes);
         if (fault == "disconnect") disconnect.Cancel();
+        if (fault == "receipt") File.WriteAllBytes(Path.Combine(directory.FullName, receiptName), []);
         if (fault == "switch") throw new IOException();
         return live with { Bytes = live.Bytes.ToArray() };
     }
@@ -102,47 +91,84 @@ internal sealed class SquidListenerTransactionChecks : ISquidListenerHost, ISqui
     internal static async Task RunAsync()
     {
         foreach (var scenario in new[] { "success", "stopped", "unauthorized", "blocked", "changed", "revoked",
-            "baseline", "parse", "journal", "switch", "receipt", "disconnect", "reload", "drift", "late-drift",
+            "baseline", "parse", "journal", "lost-image", "switch", "receipt", "disconnect", "reload", "drift", "late-drift",
             "direct", "deny", "challenge", "replay", "timeout", "invalid-live", "rollback", "hash", "expired" })
         {
             var host = new SquidListenerTransactionChecks { fault = scenario };
-            using var lifetime = host.disconnect;
-            if (scenario == "stopped") host.instance = host.instance with { State = SquidServiceState.Stopped };
-            var graph = (await host.ObserveAsync(default)).Graph!;
-            var candidate = Encoding.UTF8.GetBytes(Original.Replace(":3128", ":12345"));
-            var intent = new SquidPublishIntent(Guid.NewGuid(), "owner",
-                new(host.instance.Identity!, graph.Revision!, 1, 12345),
-                scenario == "hash" ? new('F', 64) : Convert.ToHexString(SHA256.HashData(candidate)),
-                DateTimeOffset.UtcNow.AddMinutes(scenario == "expired" ? -1 : 1));
-            var transaction = new SquidListenerTransaction(host, TimeProvider.System);
-            var result = await transaction.ApplyAsync(intent, lifetime.Token);
-            var ok = scenario switch
-            {
-                "success" or "disconnect" => host.writes == 1 && host.reloads == 1 && host.nonces.Count == 6 &&
-                    result is { Commit: SquidCommitState.Published, Outcome: SquidPublishOutcome.Verified },
-                "stopped" => host.writes == 1 && host.reloads == 0 && host.nonces.Count == 0 &&
-                    result.Outcome == SquidPublishOutcome.ConfigurationOnly,
-                "revoked" or "unauthorized" => host.writes == 0 && result == new SquidPublishResult(
-                    SquidCommitState.NotSubmitted, SquidPublishOutcome.Denied),
-                "journal" => host.writes == 0 && result.Outcome == SquidPublishOutcome.Reconcile,
-                "switch" => host.writes == 1 && result is { Commit: SquidCommitState.Unknown, Outcome: SquidPublishOutcome.Reconcile },
-                "drift" or "late-drift" or "receipt" => host.writes == 1 &&
-                    result is { Commit: SquidCommitState.Published, Outcome: SquidPublishOutcome.Reconcile },
-                "rollback" => host.writes == 2 && result is { Commit: SquidCommitState.Restored, Outcome: SquidPublishOutcome.Reconcile },
-                "direct" or "deny" or "challenge" or "replay" or "timeout" or "invalid-live" or "reload" =>
-                    host.writes == 2 && host.nonces.Count >= 6 && Encoding.UTF8.GetString(host.live.Bytes) == Original &&
-                    result is { Commit: SquidCommitState.Restored, Outcome: SquidPublishOutcome.Compensated },
-                _ => host.writes == 0 && result.Commit == SquidCommitState.NotSubmitted
-            };
-            if (!ok || host.locked) throw new Exception($"Squid transaction {scenario} failed: {result}");
-            if (host.saved == null) continue;
-            var count = host.writes;
-            var replay = await transaction.ApplyAsync(intent, default);
-            var conflict = await transaction.ApplyAsync(intent with { Scope = "different" }, default);
-            if (host.writes != count || host.receipt != null && scenario != "revoked" && replay != host.receipt ||
-                conflict.Outcome is not (SquidPublishOutcome.Conflict or SquidPublishOutcome.Denied))
-                throw new Exception("Squid intent replayed or crossed owners");
+            try { await host.RunScenarioAsync(scenario); }
+            finally { host.directory.Delete(true); }
         }
-        Console.WriteLine("PASS Squid conditional listener publication, probe evidence, drift and recovery (24 isolated scenarios).");
+        Console.WriteLine("PASS Squid conditional listener publication, protected recovery and replay (25 isolated scenarios).");
+    }
+
+    private async Task RunScenarioAsync(string scenario)
+    {
+        using var lifetime = disconnect;
+        if (scenario == "stopped") instance = instance with { State = SquidServiceState.Stopped };
+        var graph = (await ObserveAsync(default)).Graph!;
+        var candidate = Encoding.UTF8.GetBytes(Original.Replace(":3128", ":12345"));
+        using var journal = OpenJournal();
+        var intent = journal.Reserve("owner",
+            new(instance.Identity!, graph.Revision!, 1, 12345),
+            scenario == "hash" ? new('F', 64) : Convert.ToHexString(SHA256.HashData(candidate)),
+            DateTimeOffset.UtcNow.AddMinutes(scenario == "expired" ? -1 : 1));
+        receiptName = $"{intent.OperationId:N}.receipt";
+        if (scenario == "journal") File.Delete(Path.Combine(directory.FullName, $"{intent.OperationId:N}.permit"));
+        var transaction = new SquidListenerTransaction(this, TimeProvider.System);
+        var result = await transaction.ApplyAsync(intent, lifetime.Token);
+        var ok = scenario switch
+        {
+            "success" or "disconnect" => writes == 1 && reloads == 1 && nonces.Count == 6 &&
+                result is { Commit: SquidCommitState.Published, Outcome: SquidPublishOutcome.Verified },
+            "stopped" => writes == 1 && reloads == 0 && nonces.Count == 0 &&
+                result.Outcome == SquidPublishOutcome.ConfigurationOnly,
+            "revoked" or "unauthorized" => writes == 0 && result == new SquidPublishResult(
+                SquidCommitState.NotSubmitted, SquidPublishOutcome.Denied),
+            "journal" or "lost-image" => writes == 0 && result.Outcome == SquidPublishOutcome.Reconcile,
+            "switch" => writes == 1 && result is { Commit: SquidCommitState.Unknown, Outcome: SquidPublishOutcome.Reconcile },
+            "drift" or "late-drift" or "receipt" => writes == 1 &&
+                result is { Commit: SquidCommitState.Published, Outcome: SquidPublishOutcome.Reconcile },
+            "rollback" => writes == 2 && result is { Commit: SquidCommitState.Restored, Outcome: SquidPublishOutcome.Reconcile },
+            "direct" or "deny" or "challenge" or "replay" or "timeout" or "invalid-live" or "reload" =>
+                writes == 2 && nonces.Count >= 6 && Encoding.UTF8.GetString(live.Bytes) == Original &&
+                result is { Commit: SquidCommitState.Restored, Outcome: SquidPublishOutcome.Compensated },
+            _ => writes == 0 && result.Commit == SquidCommitState.NotSubmitted
+        };
+        if (!ok || locked) throw new Exception($"Squid transaction {scenario} failed: {result}");
+        if (writes == 0 && scenario != "revoked") return;
+        var count = writes;
+        using var reopened = OpenJournal();
+        var replay = await transaction.ApplyAsync(intent, default);
+        if (replay != reopened.Lookup(intent) || writes != count ||
+            reopened.Lookup(intent with { Scope = "different" })?.Outcome != SquidPublishOutcome.Reconcile ||
+            reopened.Lookup(intent with { Check = intent.Check with { DesiredPort = 12346 } })?.Outcome != SquidPublishOutcome.Reconcile)
+            throw new Exception("Squid operation replayed or crossed owners");
+        if (result.Outcome == SquidPublishOutcome.Reconcile)
+        {
+            var image = reopened.Recovery(intent);
+            if (image == null || image.Instance != instance || Encoding.UTF8.GetString(image.Original.Bytes) != Original ||
+                replay.Outcome != SquidPublishOutcome.Reconcile || reopened.Recovery(intent with { Scope = "other" }) != null)
+                throw new Exception("Squid recovery lost");
+            try { reopened.Reserve(intent.Scope, intent.Check, intent.CandidateHash, intent.ExpiresAt); throw new Exception("Pending bypass"); }
+            catch (IOException) { }
+        }
+        else if (replay != result || Started || reopened.Query(intent.Scope, intent.OperationId) != result ||
+            reopened.Query("other", intent.OperationId).Outcome != SquidPublishOutcome.Reconcile) throw new Exception("Squid receipt lost");
+        foreach (var file in directory.GetFiles())
+            if (Encoding.UTF8.GetString(File.ReadAllBytes(file.FullName)).Contains("http_port"))
+                throw new Exception("Unprotected recovery");
+        if (scenario == "success")
+        {
+            using var wrong = new SquidListenerJournal(directory.FullName, RandomNumberGenerator.GetBytes(32), () => { });
+            if (wrong.Lookup(intent)?.Outcome != SquidPublishOutcome.Reconcile) throw new Exception("Wrong key accepted");
+            var path = Path.Combine(directory.FullName, receiptName);
+            live = new("entry", Encoding.UTF8.GetBytes(Original), "initial");
+            File.WriteAllBytes(path, RandomNumberGenerator.GetBytes(80));
+            if ((await transaction.ApplyAsync(intent, default)).Outcome != SquidPublishOutcome.Reconcile)
+                throw new Exception("Corrupt receipt accepted");
+            File.Delete(path);
+            if ((await transaction.ApplyAsync(intent, default)).Outcome != SquidPublishOutcome.Reconcile || writes != count)
+                throw new Exception("Missing receipt replayed");
+        }
     }
 }

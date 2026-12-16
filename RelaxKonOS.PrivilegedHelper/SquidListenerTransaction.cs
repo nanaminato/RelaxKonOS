@@ -32,13 +32,11 @@ internal sealed record SquidTrialEvidence(SquidTrialRequest Request, int Status,
 internal interface ISquidListenerHost
 {
     Task<IDisposable> AcquireAsync(CancellationToken ct);
-    Task<SquidPublishResult?> LookupAsync(SquidPublishIntent intent, CancellationToken ct);
+    SquidListenerJournal OpenJournal();
     Task<bool> AuthorizedAsync(SquidPublishIntent intent, CancellationToken ct);
     Task<bool> ReadyAsync(SquidPublishIntent intent, CancellationToken ct);
     Task<SquidObservation> ObserveAsync(CancellationToken ct);
     Task<SquidParseOutcome> ParseAsync(SquidValidationTree tree, CancellationToken ct);
-    Task SaveIntentAsync(SquidPublishIntent intent, SquidSourceFile original, CancellationToken ct);
-    Task SaveResultAsync(SquidPublishIntent intent, SquidPublishResult result);
     Task<SquidSourceFile?> ReplaceAsync(SquidSourceFile expected, ReadOnlyMemory<byte> content, Func<Task<bool>> current);
     Task<bool> ValidateActiveAsync(SquidInstance instance);
     Task<bool> ReloadAsync(SquidInstance instance);
@@ -55,12 +53,6 @@ internal sealed class SquidListenerTransaction(ISquidListenerHost host, TimeProv
     {
         var state = SquidCommitState.NotSubmitted;
         var journalStarted = false;
-        async Task<SquidPublishResult> Finish(SquidPublishOutcome outcome)
-        {
-            var result = new SquidPublishResult(state, outcome);
-            await host.SaveResultAsync(intent, result);
-            return result;
-        }
         try
         {
             intent.Check.OnDeserialized();
@@ -68,7 +60,14 @@ internal sealed class SquidListenerTransaction(ISquidListenerHost host, TimeProv
                 intent.CandidateHash is not { Length: 64 } || !intent.CandidateHash.All(char.IsAsciiHexDigitUpper)) return Invalid;
             using var lease = await host.AcquireAsync(ct);
             if (!await host.AuthorizedAsync(intent, ct)) return Denied;
-            if (await host.LookupAsync(intent, ct) is { } previous) return previous;
+            using var journal = host.OpenJournal();
+            if (journal.Lookup(intent) is { } previous) return previous;
+            SquidPublishResult Finish(SquidPublishOutcome outcome)
+            {
+                var result = new SquidPublishResult(state, outcome);
+                journal.Finish(intent, result);
+                return result;
+            }
             if (intent.ExpiresAt <= clock.GetUtcNow() || !await host.ReadyAsync(intent, ct)) return Conflict;
 
             var before = await host.ObserveAsync(ct);
@@ -92,6 +91,7 @@ internal sealed class SquidListenerTransaction(ISquidListenerHost host, TimeProv
                 var latest = await host.ObserveAsync(ct);
                 if (latest.Instance != instance || latest.Problem != null || latest.Graph?.Revision != check.Revision ||
                     !await host.ReadyAsync(intent, ct)) return false;
+                if (journalStarted && journal.Recovery(intent) == null) return false;
                 revoked = !await host.AuthorizedAsync(intent, ct);
                 return !revoked && intent.ExpiresAt > clock.GetUtcNow() && !ct.IsCancellationRequested;
             }
@@ -100,13 +100,13 @@ internal sealed class SquidListenerTransaction(ISquidListenerHost host, TimeProv
             if (!await Current()) return revoked ? Denied : Conflict;
             ct.ThrowIfCancellationRequested();
             journalStarted = true;
-            await host.SaveIntentAsync(intent, original, ct);
+            journal.Begin(intent, instance, original);
             state = SquidCommitState.Unknown;
             var written = await host.ReplaceAsync(original, patch.Candidate, Current);
             if (written == null)
             {
                 state = SquidCommitState.NotSubmitted;
-                return await Finish(revoked ? SquidPublishOutcome.Denied : SquidPublishOutcome.Conflict);
+                return Finish(revoked ? SquidPublishOutcome.Denied : SquidPublishOutcome.Conflict);
             }
             // Disconnects must not interrupt post-switch verification or guarded compensation.
             state = SquidCommitState.Published;
@@ -139,14 +139,14 @@ internal sealed class SquidListenerTransaction(ISquidListenerHost host, TimeProv
             try { verified = await Verify(written, patch.Candidate, patch.DesiredPort); }
             catch (Exception e) when (e is IOException or TimeoutException or OperationCanceledException)
             { verified = false; }
-            if (verified) return await Finish(running ? SquidPublishOutcome.Verified : SquidPublishOutcome.ConfigurationOnly);
+            if (verified) return Finish(running ? SquidPublishOutcome.Verified : SquidPublishOutcome.ConfigurationOnly);
             if (!await Matches(written, patch.Candidate)) return new(state, SquidPublishOutcome.Reconcile);
             state = SquidCommitState.Unknown;
-            var restored = await host.ReplaceAsync(written, original.Bytes, () => Matches(written, patch.Candidate));
+            var restored = await host.ReplaceAsync(written, original.Bytes, async () => journal.Recovery(intent) != null && await Matches(written, patch.Candidate));
             if (restored == null) return new(SquidCommitState.Published, SquidPublishOutcome.Reconcile);
             state = SquidCommitState.Restored;
             if (!await Verify(restored, original.Bytes, patch.PreviousPort)) return new(state, SquidPublishOutcome.Reconcile);
-            return await Finish(SquidPublishOutcome.Compensated);
+            return Finish(SquidPublishOutcome.Compensated);
         }
         catch (OperationCanceledException) when (!journalStarted && ct.IsCancellationRequested) { throw; }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidOperationException or
