@@ -1,5 +1,25 @@
 # RelaxKonOS GitClient 模块设计
 
+> P2-01 已将登记和工作树操作分离。打开、克隆和切换项目不会创建收藏。既有登记行保留在原库，不自动读取或导入。升级前请独立保存旧数据库和保护密钥，按需导出名称和路径。新库只建收藏表，不建 Git 登记表。
+
+相对 API 前缀，GET /git/favorites 读取当前登录用户的偏好，POST /git/favorites 通过请求体 worktreeRef 和 displayName 显式收藏。DELETE /git/favorites/{favoriteId}?revision=... 缺版本返回 428，格式错误返回 400，未匹配返回 409，删除成功返回 204。SDK 列表要求 Git 读取权限，写入要求同时具备 Git 管理权限。服务端要求实时登录、文件读取范围及主体隔离。
+
+选择器仅在用户主动选定搜索目录时调用 DiscoverWorktreesAsync。请求体 roots 限 1 至 4 个绝对路径，maxDepth 为 0 至 3，续页提交相同参数与 cursor。服务端按有效用户身份检查目录，每页最多 50 项、1,000 次目录处理或 5 秒。GitDiscoveryPage 包含 observation 与 nextCursor。候选不携带授权引用。结果不完整时显示提示，取消搜索清空候选。单次搜索最多记录 4,096 个不同工作树，单目录最多枚举 65,536 项。达到硬上限时报告不完整，可缩小范围重新搜索。游标仅在当前服务进程和原登录作用域有效，单次使用，两分钟过期，每会话最多保留 4 个，全局 64 个。
+
+暂存、提交和还原要求在确认前从同一份 GitStatusDto 调用 Review(paths)，将结果放入请求体 expected。该对象包含 statusRevision 和与 paths 同序的 contentRevisions。只提交索引时 paths 和 contentRevisions 均为空。服务端在写锁内重新读取状态和选中路径的原始字节。缺前提返回 428，格式错误返回 400，修订变化返回 409。冲突后刷新列表，保留草稿，由用户重新确认。按字面路径执行，不能用目录或通配符批量选择未评审的文件。
+
+变更行的 contentRevision 为小写 SHA-256 或 absent。链接、非普通文件、超过 128 MiB 的文件及无法核验的条目缺少内容修订，不能按该路径暂存、还原或提交。取消暂存只核对索引状态。只读状态检查会分批读取变更文件，成本随变更字节数上升。外部进程不受宿主锁控制，复核与 Git 命令之间仍有竞争窗口。
+
+远端配置通过 GET /git/worktrees/{worktreeRef}/remotes 返回 GitRemoteSnapshot，包含 configVersion 与 items。读取列表前后两次配置摘要必须一致。新增、修改和删除分别用 POST remotes、PUT remotes/{name} 和 DELETE remotes/{name}，查询参数 expectedConfigVersion 必须来自打开编辑或确认对话框前的列表。服务端在共同仓库锁内复核，缺失 428，非法 400，版本变化 409。客户端重新加载后由用户决定是否再次编辑。配置摘要覆盖有效 Git 配置，其他配置变化也可能触发刷新。多条 Git 命令按序执行，后续命令失败时应核对真实配置。
+
+抓取时锁内重查配置摘要，拉取时锁内重查完整工作区摘要。workspaceRevision 包含 statusRevision、有效配置版本、引用名称与对象及符号目标、变更文件路径与内容修订。引用输出大于 4 MiB 或无法核验任一变更文件时，完整工作区修订不可用。缺失修订 428，格式错误 400，已变化 409。提供凭据后仅对同一项目和同一版本重试，切换项目后丢弃。拉取前本机无法预知远端将返回的新提交，原生 Git 负责同步和冲突检测。
+
+分支创建、删除、改名、跟踪设置、检出、合并、还原提交、重置、创建标签、变基、拣选、暂存栈操作和应用补丁统一要求查询参数 expectedRevision。其值取自确认前的 GitStatusDto.workspaceRevision。SDK 在取消令牌前传入该版本。服务端取得共同仓库与工作树锁后重新读取状态，缺版本返回 428，格式错误返回 400，版本变化返回 409 并要求重新评审。补丁文件位于工作树外时，其内容不在该摘要内。
+
+> server.git 2.0。POST /git/worktrees/resolve 在正文中传入绝对路径。GET /git/worktrees/{worktreeRef} 和对应子路由按当前会话重新核验工作树。工作树引用仅供当前登录使用，不写入最近项目或收藏。Server、Git 模块、Helper、SDK 和应用包必须配套更新。
+
+> 2026-12-15 · P2-01 执行环境。仓库服务直接执行和 Windows、Linux Helper 启动 Git 前清除继承的 GIT_* 变量，随后按策略配置进程和本次凭据。status、rev-parse 等检查关闭可选锁、按需拉取、文件监视器与凭据助手。显式写操作仍使用 Git 必需的锁。部署此变化需同步更新执行模块、共享协议程序集和 Helper。该策略不能单独保证任意仓库配置下零写入或零联网，工作树身份、授权与登记解耦仍在实施。
+
 > 2026-11-03 内存边界：Git 仓库、CLI 与构建实现已迁到 `ServerModules/RelaxKonOS.ServerModule.Git/`，由原 `relaxkonos.git` 运行时按代次加载/释放；台账格式、权限、静态路由和后台租约沿用当前契约。Host 通过窄端口持有元数据存储、当前身份、Helper 和冲突文件访问，仓库业务代码不再引用 EF/Server 实现。真实仓库与执行 DLL 的循环回收已验证，未宣称生产内存收益或真实 BuildKit 生命周期已验收。发布必须包含 `Modules/Git/RelaxKonOS.ServerModule.Git.dll` 及共享契约，缺失时调用明确失败；详见[边界实施记录](../architecture/server-module-evidence/Git.md#11-git-仓库实现与-host-端口2026-11-03mb-0203-后续)。
 
 > **模块归属（2026-10-28）**：Git 客户端与源码构建归官方模块 `relaxkonos.git`，默认启用。设置 `Modules:Git:Enabled=false` 并重启后，`IGitRepositoryService`、`GitBuildService`、`/api/v1.0/git/*`（含 workspace/build 路由）与 `server.git` 能力一并消失，桌面项目编辑器因缺少该能力在启动前被拒绝。部署域通过 `IDeploymentImageBuildSource` 端口询问某次源码构建能否作为镜像来源，因此禁用 Git 时部署返回 `application-deployment.git_build_unavailable`(503)，不会误报「找不到镜像」，也不会改用归档来源。该开关不删除服务器上的仓库、构建账本或项目文件；详见[模块设计实施记录](../architecture/RelaxKonOS.ModulesAndExtensions.Design.md#git-模块与部署端口拆分2026-10-28)。
@@ -15,38 +35,45 @@
 > - 登录与身份认证见 [`RelaxKonOS.Authentication.md`](../platform/RelaxKonOS.Authentication.md)（GitClient 复用 `IAuthSession` JWT）
 > - 通信协议契约见 [`RelaxKonOS.Protocol.md`](../architecture/RelaxKonOS.Protocol.md)（§Git DTO 与路由）
 > - 安全设计见 [`RelaxKonOS.Security.md`](../platform/RelaxKonOS.Security.md)（§不存储凭据 / 危险操作确认）
-> - 服务端持久化见 [`RelaxKonOS.Storage.md`](../platform/RelaxKonOS.Storage.md)（GitClient 仅注册仓库元数据落库，提交/分支/历史均为 `git` 实时结果）
+> - 服务端持久化见[存储说明](../platform/RelaxKonOS.Storage.md)，收藏、受保护凭据和构建记录各自管理。
 
 ---
 
 ## 1. 定位
 
-仓库注册、路径探测与 `git init` 仅在服务端校验绝对路径格式，随后由 Git 的有效执行身份打开工作目录并执行（`rev-parse --is-inside-work-tree` / `init`）。System 模式使用当前登录账号绑定的宿主身份经用户执行助手检查；User 模式使用当前进程身份。不得先用服务账号的 `Directory.Exists` 判断用户工作树是否存在，否则私有家目录会被误判为不存在。目录不可访问、不存在或不是工作树时不写入注册记录，无需放宽用户家目录权限。
+路径解析和 Git 操作在有效系统身份下执行。System 模式通过用户执行助手访问当前登录账号的目录，User 模式使用进程身份。目录不可访问时拒绝打开，不扩大范围。
 
-「探测返回不是仓库」有四种不同原因，界面上必须能区分：目录根本不是仓库（提示初始化）、git 拒绝打开（`detected dubious ownership`——工作树属于别的账号，通常是提权文件管理或 root 克隆造成的）、权限不足、以及用户执行边界不可用。因此 `GitRepositoryProbeDto.Problem` 携带 Git 自己的首行 stderr，客户端把它拼在提示里；服务端不再把「git 失败」与「不是仓库」压成同一个布尔值，否则用户会被引导去 `git init` 一个早就存在的仓库。修法是校正工作树属主（`chown -R <user>:<user> <path>`），不是放宽 git 的 `safe.directory`。
+探测使用调用主体的执行身份，通过固定 Git 查询读取顶层、管理目录、公共目录和 HEAD。子目录可定位到顶层，关联工作树保留独立管理目录。探测本身不登记仓库。裸仓库、引用损坏与无法验证的目录均阻止初始化。Problem 使用固定问题码，客户端不解析 stderr。普通目录须通过 Git 状态与配置查询、有效身份下的路径实体及祖先仓库标记检查。遇到不可访问或不确定的目录拒绝签发初始化修订，最多检查 128 层。打开普通目录保持文件模式。
+
+显式初始化时，由 SDK 管理权限、服务端文件管理策略和当前登录约束请求。先解析目录，在确认后提交 POST /git/init，正文含 path 与 expectedDirectoryRevision。修订绑定当前宿主、登录范围和目录链。缺失返回 428，格式错误返回 400，目标变化或忙碌返回 409。获取目录锁后再核对目录、祖先和 Git 结果。成功后重新解析，既不登记也不收藏。外部进程不受宿主锁约束，最后一次检查与 Git 执行之间仍有竞争窗口。
 
 GitClient 是项目编辑器的 Git 领域模块；项目壳与共享文件编辑组件一起提供编辑、审阅、提交的连续工作流。
 
 - **架构归属**：§6.2 Remote Service Application —— UI 完全在 Client 本地渲染；仓库状态、提交历史、分支列表与变更结果**数据来源在 Server 端通过 `git` 实时采集**（不持久化运行时状态，每次请求都是当下快照）。
 - **复用宿主 OS 权限**：Server 的 Git 操作使用有效身份执行；System/Helper 模式以登录账号绑定的宿主身份执行，User 模式使用当前进程身份。SSH 使用宿主 Git/SSH agent；HTTPS 的交互与保存范围见下述凭据说明。
-- **凭据边界**：不管理 SSH 私钥。现有 HTTPS 推送与本轮克隆可由用户输入凭据，经短期 askpass 传给子进程；只有用户选择保存时，才按用户和远程主机通过 Data Protection 加密存储。System Mode 下凭据随 `GitExecute` 请求的 `gitCredentials` 交给 Helper，由其在完成身份降权后生成一次性 askpass 脚本（用户执行协议 `1.11`，Server 与 Helper 必须同版本部署）；Windows Helper 使用受限 S4U primary token 和 `CreateProcessAsUserW` 执行同一 `GitExecute` 合约。
+- **凭据边界**：不管理 SSH 私钥。现有 HTTPS 推送与本轮克隆可由用户输入凭据，经短期 askpass 传给子进程；只有用户选择保存时，才按用户和远程主机通过 Data Protection 加密存储。System Mode 下凭据随 `GitExecute` 请求的 `gitCredentials` 交给 Helper，由其在完成身份降权后生成一次性 askpass 脚本（用户执行协议 `1.18`，Server 与 Helper 必须同版本部署）；Windows Helper 使用受限 S4U primary token 和 `CreateProcessAsUserW` 执行同一 `GitExecute` 合约。
+
+用户执行协议 1.13 为工作树文本提供 GitTextRead 与 GitTextWrite。Server 与 Helper 同步部署。两种请求均绑定根目录实体和相对路径，目标须为已存在的单链接普通文件。读取后复查会话与目标。写入需要文件写权限及原始字节版本，先获取公共目录和工作树锁再复查。缺失版本返回 428，版本不一致返回 409。原地写入不保证崩溃原子性，外部程序也不一定遵守平台锁。
+
+用户执行协议 1.12 新增仅接受目录路径的 `GitDirectoryIdentity`。本机和 Helper 在有效用户身份下读取 Windows 卷与文件 ID 或 Linux 设备号与 inode。拒绝路径中的链接与非目录。结果仅用于宿主内的实体比较，不能授予访问权，也不保证后续 Git 进程打开路径期间未发生替换。
 - **跨平台抽象**：与 `IIdentityProvider` / `ISystemMetricsProvider` 同模式——`IGitRepositoryService` 接口 + 平台无关的 `LocalGitRepositoryService`（`git` CLI 在 Windows/Linux 行为一致），仅在探测 `git` 可执行文件路径与 shell 启动环境时按宿主 OS 处理。平台差异封装在服务之后，Server 端单一代码库跨 Ubuntu + Windows Server。
 
 **核心功能（MVP 范围）**：
 
 | 功能 | 能力 | 数据源 |
 |------|------|--------|
-| 仓库选择 | 已注册仓库列表 + 当前选中仓库 + 切换 | `GET /api/v1.0/git/repositories` |
-| 工作区状态 | 已暂存/未暂存/未跟踪/冲突文件清单 + 当前分支 + upstream 落后/领先计数 | `GET /api/v1.0/git/repositories/{id}/status` |
-| 分支管理 | 本地+远程分支列表、切换(checkout)、新建、删除 | `GET/POST/DELETE /api/v1.0/git/repositories/{id}/branches` |
-| 提交 | 对请求路径暂存并使用 `git commit --only` 提交，不附带其他已暂存文件 | `POST /api/v1.0/git/repositories/{id}/commit` |
-| 拉取 | 当前分支 fetch+merge/fetch+rebase；未检出分支可仅安全快进更新 | `POST /api/v1.0/git/repositories/{id}/pull` |
-| 推送 | 推送当前或指定本地分支到指定 remote/分支，无需 checkout；目标分支不存在时由推送创建 | `POST /api/v1.0/git/repositories/{id}/push` |
-| 推送预览 | 待推送提交与文件；目标分支尚未存在于远端时同样可算出（用于推送对话框） | `GET /api/v1.0/git/repositories/{id}/push/preview` |
-| 提交历史 | log 列表（hash/作者/时间/消息）+ 单提交详情 | `GET /api/v1.0/git/repositories/{id}/log` |
-| Revert | 反向提交指定 commit | `POST /api/v1.0/git/repositories/{id}/revert` |
-| Diff | 单文件 diff（工作区/已暂存/某提交） | `GET /api/v1.0/git/repositories/{id}/diff` |
-| 冲突解决 | 三栏编辑、逐块选择、逐文件暂存与独立继续/中止 | `POST /api/v1.0/git/repositories/{id}/resolve` |
+| 主动搜索 | 选定目录后按页发现候选，打开时重新解析 | `POST /api/v1.0/git/worktrees/discover` |
+| 仓库选择 | 打开目录或从收藏重新解析 | `POST /api/v1.0/git/worktrees/resolve` |
+| 工作区状态 | 已暂存/未暂存/未跟踪/冲突文件清单 + 当前分支 + upstream 落后/领先计数 | `GET /api/v1.0/git/worktrees/{worktreeRef}/status` |
+| 分支管理 | 本地+远程分支列表、切换(checkout)、新建、删除 | `GET/POST/DELETE /api/v1.0/git/worktrees/{worktreeRef}/branches` |
+| 提交 | 对请求路径暂存并使用 `git commit --only` 提交，不附带其他已暂存文件 | `POST /api/v1.0/git/worktrees/{worktreeRef}/commit` |
+| 拉取 | 当前分支 fetch+merge/fetch+rebase；未检出分支可仅安全快进更新 | `POST /api/v1.0/git/worktrees/{worktreeRef}/pull` |
+| 推送 | 推送当前或指定本地分支到指定 remote/分支，无需 checkout；目标分支不存在时由推送创建 | `POST /api/v1.0/git/worktrees/{worktreeRef}/push` |
+| 推送预览 | 待推送提交与文件；目标分支尚未存在于远端时同样可算出（用于推送对话框） | `GET /api/v1.0/git/worktrees/{worktreeRef}/push/preview` |
+| 提交历史 | log 列表（hash/作者/时间/消息）+ 单提交详情 | `GET /api/v1.0/git/worktrees/{worktreeRef}/log` |
+| Revert | 反向提交指定 commit | `POST /api/v1.0/git/worktrees/{worktreeRef}/revert` |
+| Diff | 单文件 diff（工作区/已暂存/某提交） | `GET /api/v1.0/git/worktrees/{worktreeRef}/diff` |
+| 冲突解决 | 三栏编辑、逐块选择、逐文件暂存与独立继续/中止 | `POST /api/v1.0/git/worktrees/{worktreeRef}/resolve` |
 
 **尚未支持**：交互式 rebase 编辑、submodule 深度管理、标签删除/注释标签、远程分支删除、PR 的应用内审阅/创建、跨重启最近记录。普通 rebase、cherry-pick、stash、轻量标签列表/创建、工作树、补丁导出/应用及托管平台浏览器链接已接入，见末尾当前实现说明。
 
@@ -89,33 +116,33 @@ GitPackageApp (IExternalRemoteApplication)
 路径含 `/api/v1.0` 前缀，Server 注册路由与 Client 拼接 URL 共用：
 
 ```text
-Repositories       = /api/v1.0/git/repositories                       (GET, POST)   # 列表 / 注册
-RepositoryById     = /api/v1.0/git/repositories/{id}                  (GET, DELETE) # 详情 / 注销
-Status             = /api/v1.0/git/repositories/{id}/status            (GET)         # 工作区状态
-Branches           = /api/v1.0/git/repositories/{id}/branches          (GET, POST)   # 列表 / 新建
-BranchByName       = /api/v1.0/git/repositories/{id}/branches/{name}  (DELETE)      # 删除
-Checkout           = /api/v1.0/git/repositories/{id}/checkout          (POST)        # 切换分支
-Commit             = /api/v1.0/git/repositories/{id}/commit            (POST)        # 提交
-Pull               = /api/v1.0/git/repositories/{id}/pull              (POST)        # 拉取
-Push               = /api/v1.0/git/repositories/{id}/push              (POST)        # 推送
-PushPreview        = /api/v1.0/git/repositories/{id}/push/preview      (GET)         # ?localBranch=&remote=&remoteBranch= 待推送提交
-Log                = /api/v1.0/git/repositories/{id}/log              (GET)         # 历史
-Diff               = /api/v1.0/git/repositories/{id}/diff             (GET)         # 文件 diff
-Revert             = /api/v1.0/git/repositories/{id}/revert            (POST)        # 反向提交
-Conflicts          = /api/v1.0/git/repositories/{id}/conflicts         (GET)         # 操作状态和冲突路径
-Conflict           = /api/v1.0/git/repositories/{id}/conflicts/file    (GET)         # ?path= 单文件版本
-ConflictOperation  = /api/v1.0/git/repositories/{id}/conflicts/operation (POST)       # continue / abort
-Resolve            = /api/v1.0/git/repositories/{id}/resolve           (POST)        # 标记冲突已解决
-Fetch              = /api/v1.0/git/repositories/{id}/fetch             (POST)        # 仅抓取
+Favorites          = /api/v1.0/git/favorites                         (GET, POST)
+Worktree           = /api/v1.0/git/worktrees/{worktreeRef}         (GET)
+Status             = /api/v1.0/git/worktrees/{worktreeRef}/status            (GET)         # 工作区状态
+Branches           = /api/v1.0/git/worktrees/{worktreeRef}/branches          (GET, POST)   # 列表 / 新建
+BranchByName       = /api/v1.0/git/worktrees/{worktreeRef}/branches/{name}  (DELETE)      # 删除
+Checkout           = /api/v1.0/git/worktrees/{worktreeRef}/checkout          (POST)        # 切换分支
+Commit             = /api/v1.0/git/worktrees/{worktreeRef}/commit            (POST)        # 提交
+Pull               = /api/v1.0/git/worktrees/{worktreeRef}/pull              (POST)        # 拉取
+Push               = /api/v1.0/git/worktrees/{worktreeRef}/push              (POST)        # 推送
+PushPreview        = /api/v1.0/git/worktrees/{worktreeRef}/push/preview      (GET)         # ?localBranch=&remote=&remoteBranch= 待推送提交
+Log                = /api/v1.0/git/worktrees/{worktreeRef}/log              (GET)         # 历史
+Diff               = /api/v1.0/git/worktrees/{worktreeRef}/diff             (GET)         # 文件 diff
+Revert             = /api/v1.0/git/worktrees/{worktreeRef}/revert            (POST)        # 反向提交
+Conflicts          = /api/v1.0/git/worktrees/{worktreeRef}/conflicts         (GET)         # 操作状态和冲突路径
+Conflict           = /api/v1.0/git/worktrees/{worktreeRef}/conflicts/file    (GET)         # ?path= 单文件版本
+ConflictOperation  = /api/v1.0/git/worktrees/{worktreeRef}/conflicts/operation (POST)       # continue / abort
+Resolve            = /api/v1.0/git/worktrees/{worktreeRef}/resolve           (POST)        # 标记冲突已解决
+Fetch              = /api/v1.0/git/worktrees/{worktreeRef}/fetch             (POST)        # 仅抓取
 ```
 
 ### 3.2 DTO
 
 | DTO | 字段 | 说明 |
 |-----|------|------|
-| `GitRepositoryDto` | Id / Name / Path / CurrentBranch? / DefaultBranch? / HeadAhead / HeadBehind / HasUpstream / UncommittedCount | 注册仓库元数据 + 仓库级摘要（列表项） |
-| `GitRepositoryDetailDto` | Id / Name / Path / CurrentBranch / UpstreamBranch? / RemoteUrl? / IsDetached / IsClean / AheadCount / BehindCount | 仓库详情 |
-| `GitStatusDto` | Branch / Upstream? / Ahead / Behind / Staged / Unstaged / Untracked / Conflicts | 工作区状态聚合 |
+| `GitWorktreeSnapshot` | WorktreeRef / RootPath / DisplayName / HeadKind / Branch / HeadObjectId / Upstream / ConfigVersion / Revision / Actions | 当前工作树 |
+| `GitFavoriteDto` | FavoriteId / DisplayName / PathHint / Revision | 私有收藏 |
+| `GitStatusDto` | StatusRevision / WorkspaceRevision / Branch / Upstream? / Ahead / Behind / Staged / Unstaged / Untracked / Conflicts | 工作区状态聚合 |
 | `GitFileChangeDto` | Path / OldPath? / Status (Modified/Added/Deleted/Renamed/Copied/Untracked/Conflicted) / Staged (bool) | 单文件变更项 |
 | `GitBranchDto` | Name / IsRemote (bool) / IsCurrent (bool) / IsDefault (bool) / Tracking? / Ahead / Behind | 分支项 |
 | `GitCommitDto` | Sha / ShortSha / Author / AuthorEmail / AuthorDate / Committer? / Subject / Body? | 提交项 |
@@ -123,11 +150,11 @@ Fetch              = /api/v1.0/git/repositories/{id}/fetch             (POST)   
 | `GitDiffDto` | Path / OldPath? / Patch / Additions / Deletions / Binary (bool) | 单文件 diff 文本与统计 |
 | `GitOperationResult` | Success / Operation / Conflicts (list of path) / Message? / RequiresCredentials (bool) / CredentialHost? | 操作结果（pull/push/merge/revert 通用） |
 | `GitConflictFileDto` | Path / Status / OursVersion? / TheirsVersion? | 冲突文件项 |
-| `GitRepositoryRegistration` | Name / Path | 注册仓库请求体 |
-| `GitCommitRequest` | Message / Paths (要暂存的文件) / Amend (bool) | 提交请求 |
+| `AddGitFavoriteRequest` | WorktreeRef / DisplayName | 显式收藏 |
+| `GitCommitRequest` | Expected / Message / Paths (要暂存的文件) / Amend (bool) | 提交请求 |
 | `GitBranchCreateRequest` | Name / StartPoint? / Track (bool) | 新建分支 |
-| `GitPullRequest` | Strategy (Merge/Rebase) / Remote? / Refspec? / Branch? / Credentials? | 拉取策略；`Branch` 指定未检出的本地分支时，服务端 fetch 后仅允许快进该 ref |
-| `GitPushRequest` | Credentials? / LocalBranch? / Remote? / RemoteBranch? | 推送选项；显式 refspec 支持在 HEAD 位于 a 时推送 b |
+| `GitPullRequest` | ExpectedRevision / Strategy (Merge/Rebase) / Remote? / Refspec? / Branch? / Credentials? | 拉取策略；`Branch` 指定未检出的本地分支时，服务端 fetch 后仅允许快进该 ref |
+| `GitPushRequest` | ExpectedRevision / Credentials? / LocalBranch? / Remote? / RemoteBranch? | 推送选项；显式 refspec 支持在 HEAD 位于 a 时推送 b |
 | `GitCheckoutRequest` | Branch / CreateIfMissing (bool) | 切换请求 |
 | `GitRevertRequest` | Sha / NoCommit (bool) | 反向提交请求 |
 | `GitResolveRequest` | Paths / ContinueMerge (bool) | 标记冲突已解决 |
@@ -146,15 +173,15 @@ Fetch              = /api/v1.0/git/repositories/{id}/fetch             (POST)   
 IGitRepositoryService (接口)
     │
     └── LocalGitRepositoryService (Singleton, 依赖 IHostGitCli)
-          ├── 仓库注册表：从 RelaxKonOsDbContext 读写 GitRepository(Name, Path) 记录
+          ├── 工作树引用：宿主内存，绑定登录范围和目录实体
           ├── 所有 git 操作：捕获 stdout/stderr + exit code → GitOperationResult
-          ├── 路径校验：Path.IsPathRooted + 白名单根（注册时记的 Path，禁止越权到仓库外）
+          ├── 目标校验：有效身份下核对工作树、管理目录与公共目录
           └── 凭据：SSH/宿主助手；HTTPS 使用现有受保护 askpass 流程（Helper 限制见正文）
 ```
 
 `IHostGitCli` 仅负责解析 `git` 可执行路径（Linux 用 `which git` / 常见路径 `/usr/bin/git`；Windows 用 `where git` / PATH 探测），**不**硬编码盘符或注册表。命令参数以**结构化数组**传递（`ArgumentBuilder`），不拼接 shell 字符串（符合约束 §4 路径与命令规则）。
 
-**注册与寿命**：`Startup/Modules/GitModule.cs` 在根容器注册 `IGitRepositoryService` / `IGitBuildService` 的租约代理，具体 `IHostGitCli`、仓库服务和构建服务由 `GitModuleRuntime` 的私有容器按需创建。同一运行时代次内共享仓库写锁；业务调用和持续工作结束后才允许释放对象，下次请求创建新代次。根容器不能直接注册这些具体实现为常驻单例，否则会绕过驻留边界。
+**注册与寿命**：`Startup/Modules/GitModule.cs` 在根容器注册 `IGitRepositoryService` / `IGitBuildService` 的租约代理，具体 `IHostGitCli`、仓库服务和构建服务由 `GitModuleRuntime` 的私有容器按需创建。不同运行时代次通过宿主共享仓库写锁。业务调用和持续工作结束后才允许释放对象，下次请求创建新代次。根容器不能直接注册这些具体实现为常驻单例，否则会绕过驻留边界。
 
 源码构建在写入队列记录前取得当前代次的独立后台租约。HTTP 返回或断连不取消已受理构建，重复幂等键返回原记录，不创建第二个工作租约。租约持续到终态台账、操作自有镜像清理及命令进程收尾完成；宿主停止通过独立令牌触发中断并等待清理，记录 interrupted，与用户显式取消区分。台账无法读取时 CanUnload 阻止释放；终态持久化或进程收尾无法确认时保留恢复阻止，不能靠重新加载实例伪装干净。
 
@@ -176,9 +203,11 @@ IGitRepositoryService (接口)
 
 **写操作**（commit/checkout/pull/push/revert/merge）：捕获 exit code + stderr + 是否进入冲突状态（`git status --porcelain=v2` 含 `u` 行 = 冲突）。
 
+推送确认必须带预览的 revision，字段名 expectedRevision。摘要绑定工作树身份、本地提交、分支、目标远端、目标分支、有效配置与本机的远端跟踪引用。未出生分支的 revision 为空，不允许确认。提交前在锁内复核，配置或引用改变返回 409，需重新预览。凭据确认沿用同一版本。推送用已核验对象 ID 作为 refspec 的源，不使用强制推送。预览不会联系远端，无法证明服务器端实际分支未变化。网络回执丢失时应先重新核验远端。
+
 **推送预览的基线**（`GET .../push/preview` → `GitPushPreviewDto`）：先按 `branch.<name>.pushRemote`/`.remote`/唯一 remote/`origin` 解析目标 remote，再按 `branch.<name>.merge` 或本地分支名解析目标分支。目标 `refs/remotes/<remote>/<branch>` 存在 → 只算它缺少的提交；不存在 → 算该 remote 尚不包含的提交（`--not --remotes=<remote>`），因为推送会新建该分支。**不要用 `GitBranchDto.ahead` / `GitStatusDto.ahead` 判断"是否可推送"**：它们来自 `%(upstream:track)`，本地分支没有 upstream（从未推送过）时恒为 `ahead 0`，这正是"推送对话框显示 0 个提交"的成因。
 
-**并发与 index.lock**：同一仓库的写操作用 `SemaphoreSlim(1,1)`（按 repoId 缓存）串行化；读操作不串行（git 读不持锁）。3 秒 timeout 获取信号量失败返回 `Success=false, Message="仓库繁忙"`。
+**并发与 index.lock**。已有仓库的写入口按有效用户读取公共目录、工作树根及管理目录的实体标识，先锁公共目录，再按稳定顺序锁工作树和管理目录。宿主按等待者和持有者计数回收锁。三秒等待超时返回 busy。锁内重读以上标识和所选目录，变化时返回 worktree_changed。保留 Git 自身的索引锁与引用检查。
 
 **凭据**：Git 保持非交互环境。HTTPS 推送、克隆、抓取和拉取返回 `RequiresCredentials` 时，桌面可请求用户输入并重试；密码通过短期 askpass 环境传递，不进入命令行，按用户意愿加密保存。fetch、pull 及非当前分支更新复用同一用户为有效 HTTPS 下载地址保存的凭据；按分支 remote 或显式 remote/URL 解析，不使用单独的 pushurl，并计入 Git 的 insteadOf 重写。未保存的输入仍仅用于当次操作。System Mode（Helper 后端）的显式凭据随 `GitExecute` 请求的 `gitCredentials` 下发，Helper 在降权后生成一次性 askpass 脚本，因此推送对话框在该模式下同样可用。
 
@@ -190,7 +219,7 @@ IGitRepositoryService (接口)
 | 强制 push | MVP 不暴露 `--force` | 不支持 |
 | checkout | 工作区有未提交变更且会覆盖时，`git checkout` 失败 → 返回冲突文件列表 | 客户端提示先提交或 stash（stash 见 §8） |
 | revert | 若会产生冲突，返回冲突文件，不自动提交 | 客户端提示冲突需手动解决 |
-| 删除仓库注册 | 仅删除注册记录，**不**删除磁盘仓库目录 | 客户端二次确认 |
+| 取消收藏 | 按当前用户、收藏 ID 和修订号删除偏好，工作树不变 | 独立操作 |
 
 Windows 直接执行与 Linux 共用无 BOM、LF 换行的 `#!/bin/sh` askpass 脚本；Windows 由 Git for Windows 自带的 shell 执行，避免 CMD 的 BOM、代码页与特殊字符展开破坏凭据。回归测试通过真实 `git credential fill` 验证普通凭据、中文及 shell 特殊字符，禁用宿主 credential helper，不访问真实凭据库或远端。Windows Helper 同样使用该脚本，并在目标用户私有临时目录中创建；Git 以用户 primary token 启动，挂入 kill-on-close Job Object 后才运行，超时、输出超限或 Helper 退出时回收整个进程树。Helper 模式不以 Server 的 PATH 判定 Git 可用性；Windows Helper 从目标用户的 PATH 解析绝对 `git.exe` 路径，版本探测在其家目录执行。普通用户令牌原生集成测试，以及 Windows Server 2022 上普通用户与 Administrator 的真实 LocalService → LocalSystem → S4U Git 专项均已通过，详见 [Windows Helper Git 验收](RelaxKonOS.GitClient.WindowsAcceptance.md)。S4U 网络登录下的 OS Credential Manager 不可用，应用显式/加密保存凭据的 push/clone 已实测；不保证交互 SSH agent 或映射盘可用，HTTPS fetch/pull 已补齐应用保存凭据的复用，并通过同一测试主机的真实 HTTPS 拉取验收。
 
@@ -202,32 +231,33 @@ Windows 直接执行与 Linux 共用无 BOM、LF 换行的 `#!/bin/sh` askpass �
 
 | Method | Route | 用途 |
 |--------|-------|------|
-| GET | `/api/v1.0/git/repositories` | 已注册仓库列表 |
-| POST | `/api/v1.0/git/repositories` | 注册新仓库（校验路径存在 + 是 git 仓库） |
-| GET | `/api/v1.0/git/repositories/{id}` | 仓库详情（含当前分支/upstream/ahead-behind） |
-| DELETE | `/api/v1.0/git/repositories/{id}` | 注销仓库注册（不删目录） |
-| GET | `/api/v1.0/git/repositories/{id}/status` | 工作区状态 |
-| GET | `/api/v1.0/git/repositories/{id}/branches` | 分支列表（local+remote） |
-| POST | `/api/v1.0/git/repositories/{id}/branches` | 新建分支 |
-| DELETE | `/api/v1.0/git/repositories/{id}/branches/{name}` | 删除分支 |
-| POST | `/api/v1.0/git/repositories/{id}/checkout` | 切换分支 |
-| POST | `/api/v1.0/git/repositories/{id}/commit` | 提交 |
-| POST | `/api/v1.0/git/repositories/{id}/fetch` | 仅抓取 |
-| POST | `/api/v1.0/git/repositories/{id}/pull` | 拉取（merge/rebase） |
-| POST | `/api/v1.0/git/repositories/{id}/push` | 推送 |
-| GET | `/api/v1.0/git/repositories/{id}/push/preview` | 待推送提交预览（query: localBranch, remote, remoteBranch, limit） |
-| GET | `/api/v1.0/git/repositories/{id}/log` | 提交历史（query: limit, skip） |
-| GET | `/api/v1.0/git/repositories/{id}/diff` | 文件 diff（query: path, staged, ref） |
-| POST | `/api/v1.0/git/repositories/{id}/revert` | 反向提交 |
-| POST | `/api/v1.0/git/repositories/{id}/resolve` | 保存选定版本/编辑结果并暂存 |
-| POST | `/api/v1.0/git/repositories/{id}/stage` | 仅暂存指定文件 |
-| POST | `/api/v1.0/git/repositories/{id}/unstage` | 仅取消暂存指定文件 |
-| POST | `/api/v1.0/git/repositories/{id}/restore` | 从 HEAD（或指定提交）还原指定文件 |
-| POST | `/api/v1.0/git/repositories/{id}/reset` | 提交 `sha`、`mode`（仅 `soft` 或 `mixed`）、`expectedHead`（完整提交号）和 `expectedBranch`（分离时为空字符串）。服务端在仓库写锁内复核分支和 HEAD，变化时拒绝重置。撤销仅适用于当前 HEAD，与日志筛选和排序无关。 |
+| GET / POST | `/api/v1.0/git/favorites` | 列表 / 显式收藏 |
+| POST | `/api/v1.0/git/worktrees/discover` | GitDiscoverRequest | GitDiscoveryPage，需读取和列举权限，游标失效返回 409 | JWT |
+| POST | `/api/v1.0/git/worktrees/resolve` | 读取原生工作树 |
+| GET | `/api/v1.0/git/worktrees/{worktreeRef}` | 复核工作树 |
+| DELETE | `/api/v1.0/git/favorites/{favoriteId}?revision=…` | 取消收藏 |
+| GET | `/api/v1.0/git/worktrees/{worktreeRef}/status` | 工作区状态 |
+| GET | `/api/v1.0/git/worktrees/{worktreeRef}/branches` | 分支列表（local+remote） |
+| POST | `/api/v1.0/git/worktrees/{worktreeRef}/branches` | 新建分支 |
+| DELETE | `/api/v1.0/git/worktrees/{worktreeRef}/branches/{name}` | 删除分支 |
+| POST | `/api/v1.0/git/worktrees/{worktreeRef}/checkout` | 切换分支 |
+| POST | `/api/v1.0/git/worktrees/{worktreeRef}/commit` | 提交 |
+| POST | `/api/v1.0/git/worktrees/{worktreeRef}/fetch` | 仅抓取，expectedConfigVersion 取自远端列表 |
+| POST | `/api/v1.0/git/worktrees/{worktreeRef}/pull` | 拉取（merge/rebase），expectedRevision 取自工作区状态的 workspaceRevision |
+| POST | `/api/v1.0/git/worktrees/{worktreeRef}/push` | 推送 |
+| GET | `/api/v1.0/git/worktrees/{worktreeRef}/push/preview` | 待推送提交预览（query: localBranch, remote, remoteBranch, limit） |
+| GET | `/api/v1.0/git/worktrees/{worktreeRef}/log` | 提交历史（query: limit, skip） |
+| GET | `/api/v1.0/git/worktrees/{worktreeRef}/diff` | 文件 diff（query: path, staged, ref） |
+| POST | `/api/v1.0/git/worktrees/{worktreeRef}/revert` | 反向提交 |
+| POST | `/api/v1.0/git/worktrees/{worktreeRef}/resolve` | 保存选定版本/编辑结果并暂存 |
+| POST | `/api/v1.0/git/worktrees/{worktreeRef}/stage` | 仅暂存指定文件，要求 expected |
+| POST | `/api/v1.0/git/worktrees/{worktreeRef}/unstage` | 提交 paths，expectedStatusRevision 取自列表返回的 statusRevision，仅取消暂存指定文件。缺版本 428，格式错误 400，索引或状态改变 409，刷新后重新选择 |
+| POST | `/api/v1.0/git/worktrees/{worktreeRef}/restore` | 从索引（或指定提交）还原指定文件，要求 expected |
+| POST | `/api/v1.0/git/worktrees/{worktreeRef}/reset` | 提交 `sha`、`mode`（仅 `soft` 或 `mixed`）、`expectedHead`（完整提交号）和 `expectedBranch`（分离时为空字符串），并携带 `expectedRevision`。服务端在仓库写锁内复核工作区修订、分支和 HEAD，变化时拒绝重置。撤销仅适用于当前 HEAD，与日志筛选和排序无关。 |
 
 `Program.cs` 注册：`app.MapGitEndpoints()`。
 
-> **持久化范围**：仅 `GitRepository` 注册记录落 SQLite（Id/Name/Path + 所属 Workspace），提交/分支/历史/diff 均为 `git` 实时结果，不落库、不缓存。
+> **持久化范围**。项目选择器只保存显式收藏，提交、分支、历史与差异实时读取。
 
 ---
 
@@ -246,7 +276,7 @@ Windows 直接执行与 Linux 共用无 BOM、LF 换行的 `#!/bin/sh` askpass �
 
 `relaxkonos.git.roapp` 声明 Git Server 模块、`server.git` 能力及 Git 和文件权限。Developer 配置提供交互式安装，通过应用安装器审阅并提交联合部署计划。官方包支持多窗口，每个窗口载入独立的工作区。
 
-未连接 RelaxKonOS Server 或缺少 Git 读取权限时，入口显示本地化提示。连接可用时，入口创建项目选择器并加载已注册仓库，通过 SDK 打开远程文件选择器及模态对话框。
+未连接 RelaxKonOS Server 或缺少 Git 读取权限时，入口显示本地化提示。连接可用时，入口创建项目选择器并加载个人收藏，通过 SDK 打开远程文件选择器及模态对话框。
 
 ### 5.3 ViewModel（`GitClientViewModel`）
 
@@ -263,8 +293,8 @@ Windows 直接执行与 Linux 共用无 BOM、LF 换行的 `#!/bin/sh` askpass �
 
 ```text
 GitClientViewModel
-    ├── Repositories: ObservableCollection<GitRepositoryDto>   # 仓库列表（左上选择器）
-    ├── SelectedRepository: GitRepositoryDto?                  # 当前仓库
+    ├── Repositories: ObservableCollection<GitProjectItem>   # 仓库列表（左上选择器）
+    ├── SelectedRepository: GitProjectItem?                  # 当前仓库
     ├── ActivePage: GitClientPage (Overview/Workspace/Log/Remotes)
     ├── Status: GitStatusDto?                                  # 工作区状态
     │     ├── StagedFiles / UnstagedFiles / UntrackedFiles / ConflictFiles
@@ -298,7 +328,7 @@ GitClientViewModel
 | `StageCommand`/`UnstageCommand` | `POST stage` / `POST unstage` 暂存调整 | SelectedFile != null |
 | `ViewDiffCommand` | `GET diff` | SelectedFile != null |
 | `ResolveConflictCommand` | 采用整个 ours/theirs 或删除文件 → `POST resolve` | 已加载冲突且空闲 |
-| `RegisterRepositoryCommand` | 弹注册对话框 → `POST repositories` | server.git.manage 权限 |
+| `AddFavoriteCommand / RemoveFavoriteCommand` | 添加或移除个人收藏 | server.git.manage 权限 |
 
 **冲突解决流程**：`pull`/`merge`/`revert`/checkout 等操作返回 `Conflicts` 非空时刷新并弹出多文件冲突解决窗口。通过 `GET conflicts` 读取真实操作类型和精确路径，`GET conflicts/file?path=…` 读取 base/ours/theirs/工作区结果。三栏编辑器支持逐冲突块采用 ours/theirs/双方、整文件采用、删除以及手动编辑。`POST resolve` 使用 `{ path, revision, choice, content }` 保存并暂存单文件；全部解决后独立调用 `POST conflicts/operation`，请求 `{ operation, action: "continue" }`。中止使用 `action: "abort"` 并要求界面确认。推送若因非快进被拒绝，会先弹出 merge/rebase/cancel 选择；整合同样产生冲突时会打开该窗口。无操作状态（如 squash）时解决后在工作区提交，不执行 rebase。详见 [冲突可视化设计](RelaxKonOS.GitClient.ConflictResolution.md)。
 
@@ -330,7 +360,7 @@ GitClientViewModel
 | `ShowCreateBranchDialogAsync` | 分支名 + 起点 + 是否 track | `GitBranchCreateRequest?` |
 | `ShowPullDialogAsync` | merge/rebase 策略选择 | `GitPullRequest?` |
 | `ShowResolveConflictDialogAsync` | 冲突文件 + ours/theirs 选择 | `GitResolveRequest?` |
-| `ShowRegisterRepositoryDialogAsync` | 仓库名 + 路径 | `GitRepositoryRegistration?` |
+| `ShowFavoriteDialogAsync` | 显示名和路径 | `GitFavoriteInput?` |
 | `ShowConfirmAsync` | 危险操作二次确认 | `bool` |
 
 ### 5.6 diff 视图（`Framework/RelaxKonOS.UI/TextEditing/Diff/`）
@@ -365,7 +395,7 @@ diff 的解析与渲染与对话框解耦，放在共享控件目录里，不再
 
 ```text
 StartAsync
-    ├── GET /api/v1.0/git/repositories (JWT) → Repositories
+    ├── GET /api/v1.0/git/favorites (JWT) → Repositories
     ├── SelectedRepository = Repositories.FirstOrDefault()
     └── RefreshAllAsync (Interlocked 重入保护)
           ├── GET status      → Status (StagedFiles/UnstagedFiles/UntrackedFiles/ConflictFiles)
@@ -381,7 +411,7 @@ DispatcherTimer (10s tick) → RefreshStatusAsync (仅 status，轻量)
 
 1. 选择「提交」或「提交并推送」。勾选「修订上次提交」时需额外确认。
 2. 处理未保存的编辑器文档。取消、保存失败、切换仓库或提交内容选择改变时中止本次提交。
-3. 向 `POST /api/v1.0/git/repositories/{id}/commit` 发送 `GitCommitRequest(message, paths, amend)`。失败时保留说明和勾选。成功后清空本次说明与选择并刷新。
+3. 向 `POST /api/v1.0/git/worktrees/{worktreeRef}/commit` 发送 `GitCommitRequest(expected, message, paths, amend)`。失败时保留说明和勾选。成功后清空本次说明与选择并刷新。
 4. 仅「提交并推送」打开推送预览，关闭预览不会撤销已经完成的本地提交。预览区分服务器返回的提交总数与实际列出的条数，文件汇总仅覆盖已列出的提交。
 
 ### 6.3 拉取与冲突解决流
@@ -391,7 +421,7 @@ DispatcherTimer (10s tick) → RefreshStatusAsync (仅 status，轻量)
     ↓
 ShowPullDialogAsync → GitPullRequest(strategy)
     ↓
-POST /api/v1.0/git/repositories/{id}/pull (JWT)
+POST /api/v1.0/git/worktrees/{worktreeRef}/pull (JWT)
     ↓
 GitOperationResult
     ├── Success=true                              → StatusText="已拉取"；RefreshAllAsync
@@ -409,7 +439,7 @@ GitOperationResult
 ```text
 用户在分支页选中分支 → 点「切换」
     ↓
-POST /api/v1.0/git/repositories/{id}/checkout (JWT, branch)
+POST /api/v1.0/git/worktrees/{worktreeRef}/checkout?expectedRevision={workspaceRevision} (JWT, branch)
     ↓
 GitOperationResult
     ├── Success=true            → StatusText="已切换到 {branch}"；RefreshAllAsync
@@ -423,7 +453,7 @@ GitOperationResult
     ↓
 ShowConfirmAsync("将创建反向提交，撤销 {shortSha} 的变更？")
     ↓
-POST /api/v1.0/git/repositories/{id}/revert (JWT, sha)
+POST /api/v1.0/git/worktrees/{worktreeRef}/revert?expectedRevision={workspaceRevision} (JWT, sha)
     ↓
 GitOperationResult
     ├── Success=true                → StatusText="已 Revert"；RefreshAllAsync
@@ -435,16 +465,16 @@ GitOperationResult
 ## 7. 关键技术坑
 
 1. **保护 Git 凭据**：不处理 SSH 私钥；HTTPS 令牌仅经已认证连接用于短期 askpass，用户选择保存或在账号管理中显式保存时，使用 Data Protection 按用户、主机与账号绑定加密。账号列表不返回令牌，不写入命令行或诊断日志。
-2. **index.lock 并发**：同一仓库的写操作（commit/checkout/pull/push/revert/merge）用按 repoId 缓存的 `SemaphoreSlim(1,1)` 串行化，避免 `git` 因 `.git/index.lock` 失败。读操作（status/branches/log/diff）不串行。3 秒获取信号量超时返回「仓库繁忙」。
+2. **关联工作树并发**。同一宿主进程内不同入口共享目录锁，关联工作树因公共目录相同也会互斥。读取不持写锁。
 3. **porcelain 解析而非人类文案**：所有 `git` 输出用 `--porcelain=v2` / `--pretty=format` / `--for-each-ref --format` 等机器可读格式，按 NUL/制表符切分，不解析人类文案（避免本地化 git 输出导致解析失败）。
-4. **路径越权防护**：所有 `git` 命令的 `cwd` 设为注册时记录的仓库 `Path`；diff/commit 的 `<path>` 参数必须 `Path.IsPathRooted` 后判断是否在仓库根下（`Path.GetRelativePath` 不抛异常即合法），禁止 `../` 越权到仓库外。
-5. **危险操作确认**：删除未合并分支、revert、checkout 覆盖未提交变更、删除仓库注册均需二次确认（`ShowConfirmAsync`）；MVP 不暴露 `git push --force` / `reset --hard`。
+4. **路径越权防护**：所有 `git` 命令的 `cwd` 设为本次复核的工作树 `Path`；diff/commit 的 `<path>` 参数必须 `Path.IsPathRooted` 后判断是否在仓库根下（`Path.GetRelativePath` 不抛异常即合法），禁止 `../` 越权到仓库外。
+5. **危险操作确认**：删除未合并分支、revert、checkout 覆盖未提交变更均需二次确认（`ShowConfirmAsync`）；MVP 不暴露 `git push --force` / `reset --hard`。
 6. **冲突状态机**：`pull`/`revert` 可能进入冲突状态（`git status --porcelain=v2` 含 `u` 行）。冲突时弹出冲突解决窗口，未解决完不允许其他写操作（`IsBusy` 或 `HasConflicts` 门禁）。
 7. **DispatcherTimer 生命周期**：View `Unloaded`（窗口关闭/卸载）时必须调 `viewModel.Stop()` 停止定时器（`DispatcherTimer` 不会随视图卸载自动停止）。`RefreshStatusAsync` 用 `Interlocked` 重入保护防止请求堆积。
-8. **Singleton Provider 持信号量**：`IGitRepositoryService` 为 Singleton——持有按 repoId 缓存的 `SemaphoreSlim` 字典，跨请求的写操作串行化靠单例保证。禁止 Scoped/Transient。
+8. **锁的寿命**。`GitWriteCoordinator` 位于宿主，模块卸载不会销毁另一调用正在等待的锁。
 9. **detached HEAD**：`git status --porcelain=v2 --branch` 的 `# branch.head` 为 `(detached)` 时，`IsDetached=true`，客户端禁用分支操作并提示「当前处于 detached HEAD，请先 checkout 分支」。
-10. **注册仓库校验**：`POST repositories` 时服务端校验 `Path` 存在 + `.git` 存在（`git -C {path} rev-parse --is-inside-work-tree`），失败返回 RFC 7807 `problem`。注册记录落 SQLite（Workspace 隔离）。
-11. **不持久化运行时状态**：提交/分支/历史/diff 均为 `git` 实时结果，不落库、不缓存。仅 `GitRepository` 注册记录持久化。Server 重启后下次请求重新从 `git` 读取。
+10. **工作树校验**。服务端复核登录和文件读取权限，重新查询根目录和 Git 元数据，旧引用不能重定向到同路径的新实体。
+11. **实时状态**。分支、提交、差异由 Git 查询。宿主重启后必须重新解析。
 12. **diff 安全边界**：diff 文本可能很大，`GitDiffDto.Patch` 服务端截断（默认 200KB，超出则 `Truncated=true` + 仅返回 `--stat`），客户端只读展示，不执行 patch。二进制文件 `Binary=true`，不返回 patch。
 13. **编译验证**：`dotnet build RelaxKonOS.sln -c Debug` 必须 0 错误。
 
@@ -456,23 +486,23 @@ GitOperationResult
 
 ### 8.1 分支树右键菜单（左栏）
 
-- **重命名分支（已实现）**：`POST /repositories/{id}/branches/{name}/rename`，允许当前本地分支重命名；远程分支不在此入口操作。
+- **重命名分支（已实现）**：`POST /worktrees/{worktreeRef}/branches/{name}/rename`，允许当前本地分支重命名；远程分支不在此入口操作。
 - **合并分支**：`git merge <source>`。冲突时沿用 `GitOperationResult.Conflicts` 通道弹出多文件冲突解决窗口（与 pull/revert 同构）。
-- **普通变基（已实现）**：`POST /repositories/{id}/rebase`，将输入引用解析为提交后执行；冲突沿用现有继续/中止流程。交互式 todo 编辑仍未实现。
-- **设置跟踪分支（已实现）**：`PUT /repositories/{id}/branches/{name}/tracking`，支持自定义上游及解绑。
+- **普通变基（已实现）**：`POST /worktrees/{worktreeRef}/rebase`，将输入引用解析为提交后执行；冲突沿用现有继续/中止流程。交互式 todo 编辑仍未实现。
+- **设置跟踪分支（已实现）**：`PUT /worktrees/{worktreeRef}/branches/{name}/tracking`，支持自定义上游及解绑。
 - **与工作树比较（已实现）**：通过分支 comparison 接口加载变化文件，标题栏入口打开日志面板呈现结果。
 
 ### 8.2 提交列表右键菜单（中栏）
 
-- **创建补丁（已实现）**：`POST /repositories/{id}/patch`，导出工作树、索引或所选提交的统一文本补丁；在新标签中另存为 `.patch`，不是包含邮件元数据的 format-patch。
+- **创建补丁（已实现）**：`POST /worktrees/{worktreeRef}/patch`，导出工作树、索引或所选提交的统一文本补丁；在新标签中另存为 `.patch`，不是包含邮件元数据的 format-patch。
 - **[右键菜单已占位] 签出修订（detached）**：`git checkout <sha>`。复用现有 checkout 接口，传入分支名=SHA 且 `CreateIfMissing=false`，进入 detached HEAD 状态；UI 需同步禁用分支写操作。
-- **重置 / 撤销提交**：已支持 `POST /repositories/{id}/reset` 的 `--soft` 与 `--mixed`；工作区「重置 HEAD」可选择重置暂存区（mixed，默认）或保留暂存状态（soft）。两种模式都保留工作区文件。点击「继续」后仍需核对分支和目标引用并确认。日志中的「重置到此处」使用 mixed，「撤销提交」仅允许当前 HEAD 并使用 soft，保留暂存内容。`--hard` 仍不暴露。
+- **重置 / 撤销提交**：已支持 `POST /worktrees/{worktreeRef}/reset` 的 `--soft` 与 `--mixed`；工作区「重置 HEAD」可选择重置暂存区（mixed，默认）或保留暂存状态（soft）。两种模式都保留工作区文件。点击「继续」后仍需核对分支和目标引用并确认。日志中的「重置到此处」使用 mixed，「撤销提交」仅允许当前 HEAD 并使用 soft，保留暂存内容。`--hard` 仍不暴露。
 - **[右键菜单已占位] 编辑提交消息**：`git commit --amend -m <newMsg>`，当前 `POST /commit` 已有 `Amend` 参数，需校验是 HEAD 提交（无未暂存变更或允许 amend+暂存）。
 - **[右键菜单已占位] Fixup / 压缩到 / 删除提交 / 压缩提交**：均基于交互式 rebase（`git rebase -i <sha>^`），后续与 8.1 的变基一起补齐；动作分别对应 fixup/squash/drop/squash 行。
 - **[右键菜单已占位] 交互式变基**：`git rebase -i <startPoint>`，需返回 todo 列表供客户端编辑，再 `POST /rebase/continue` 提交 todo 文本。
 - **[右键菜单已占位] 推送此前所有提交**：`git push <remote> <sha>:<branch>`，当前 push 接口仅支持当前分支 → upstream，需扩展指定源/目标 refspec。
-- **新建标签（已实现）**：`GET/POST /repositories/{id}/tags`，目前创建轻量标签；提交右键可预填目标 SHA。
-- **cherry-pick（已实现）/ rebase -i（未实现）**：前者通过 `POST /repositories/{id}/cherry-pick` 应用选中提交，并复用冲突生命周期；后者仍需交互式编辑器。
+- **新建标签（已实现）**：`GET/POST /worktrees/{worktreeRef}/tags`，目前创建轻量标签；提交右键可预填目标 SHA。
+- **cherry-pick（已实现）/ rebase -i（未实现）**：前者通过 `POST /worktrees/{worktreeRef}/cherry-pick` 应用选中提交，并复用冲突生命周期；后者仍需交互式编辑器。
 - **tag 管理**：标题栏分支弹窗已显示标签并支持检出；删除、注释标签及签名仍待实现。
 - **历史搜索 / 责怪 (blame)**：当前仅 log + 搜索过滤。后续加 `git log -S`（按 diff 内容搜索）/ `git blame <path>`（逐行最后修改人+SHA），右栏文件右键菜单补充「显示 Blame」。
 
@@ -481,7 +511,7 @@ GitOperationResult
 - **[右键菜单已占位] 在新标签页中显示差异**：纯 UI 增强（与主窗口同窗口内开新 Tab），当前 diff 弹窗/侧栏模式；需扩展 Shell Tab 容器或复用 CodeEditor 打开 patch。
 - **[右键菜单已占位] 将之前版本与本地版本进行比较（三元 diff）**：当前 diff 仅支持两两比较；三元 diff（父提交 vs HEAD vs 工作区）后续调用 CodeEditor 做三方合并视图。
 - **[右键菜单已占位] 编辑源 / 打开仓库版本**：复用 CodeEditor / 已存文件管理器，仓库版本（旧内容）需先写入临时文件再打开，临时文件生命周期由 Workspace 缓存。
-- **还原所选更改**：已支持 `POST /repositories/{id}/restore`；默认从 HEAD 还原工作树，也可通过 `source` 指定提交。所有路径均在服务端校验必须位于仓库根目录。
+- **还原所选更改**：已支持 `POST /worktrees/{worktreeRef}/restore`；默认从索引还原工作树，也可通过 `source` 指定提交。所有路径均在服务端校验必须位于仓库根目录。
 - **[右键菜单已占位] 优选所选更改 / 将所选更改提取到单独的提交**：交互性提交重排，基于 `git add -p` / interactive add，后续与 reset --soft + recommit 组合实现；当前提交接口 `Paths` 字段仅支持全文件暂存。
 - **[右键菜单已占位] 删除所选更改**：等价于还原 + 工作区删除，需二次确认（工作区文件将被覆盖/删除）。
 - **[右键菜单已占位] 从修订中获取**：`git show <sha>:<path>` 将指定提交版本的文件内容提取到工作区（可选另存路径），与「打开仓库版本」同用 show 命令。
@@ -490,7 +520,7 @@ GitOperationResult
 
 ### 8.4 其它后续演进
 
-- **stash（已实现）**：`GET/POST /repositories/{id}/stashes` 提供列表、保存（含未跟踪文件）、应用并保留、应用并移除、显式删除；按选中 SHA 重新核对，恢复失败保留记录。
+- **stash（已实现）**：`GET/POST /worktrees/{worktreeRef}/stashes` 提供列表、保存（含未跟踪文件）、应用并保留、应用并移除、显式删除；按选中 SHA 重新核对，恢复失败保留记录。
 - **submodule**：当前未含。后续按需新增（`.gitmodules` 探测 + submodule add/init/update/sync）。
 - **内置冲突编辑器（已实现）**：现有多文件三方冲突解析器支持逐块选择、编辑、暂存和独立继续/中止；本轮新变基/cherry-pick/stash 冲突复用其入口。
 - **多远程管理（已实现）**：现有远程页支持添加、编辑及移除远程；标题栏和 Git 菜单均有入口。
@@ -503,17 +533,17 @@ GitOperationResult
 
 > 实现与维护本模块时必须遵守的规则。
 
-1. **数据来源在 Server 实时采集**：仓库状态/分支/历史/diff 均由 `IGitRepositoryService` 以宿主 OS 进程身份调用 `git` 实时读取，**不持久化运行时状态**（仅 `GitRepository` 注册记录落 SQLite）。每次请求返回当下快照。禁止为提交/分支/历史新建数据库表。
+1. **数据来源**。服务端按有效用户实时读取工作树，用户收藏仅作定位提示。
 2. **跨平台抽象**：与 `IIdentityProvider` 同模式——`IGitRepositoryService` 接口 + `LocalGitRepositoryService` 实现，平台差异（`git` 可执行路径探测）封装在 `IHostGitCli`。Server 端单一 CLI 实现跨 Ubuntu + Windows Server（`git` 行为一致）。
-3. **Provider 必须 Singleton**：`IGitRepositoryService` 持有按 repoId 缓存的 `SemaphoreSlim` 字典（写操作串行化，避免 index.lock 冲突），必须 Singleton。禁止 Scoped/Transient。
+3. **宿主协调**。执行模块通过 `IGitRepositoryHost` 访问实体和写锁，不能在每个仓库服务实例中单独建锁。
 4. **复用 `IAuthSession` JWT**：`IServerGit` 不持有独立凭据；未登录时 `GitPackageApp.ActivateAsync` 弹提示窗，不崩溃。`RemoteGitClient` 每请求检查 `State == Authenticated`。
 5. **Git 凭据隔离**：HTTPS 凭据不得进入命令行或诊断日志，保存必须尊重用户选择并通过既有 Data Protection 用户/主机范围隔离；不处理 SSH 私钥。有效身份和 Helper 限制见 §4.2。
 6. **不 mutate `HttpClient.BaseAddress`**：每请求用绝对 URI，与 `TaskManagerClient` / `DockerClient` 同模式。
 7. **路由常量共用 `GitApiRoutes`**：Server 注册路由与 Client 拼接 URL 必须用同一常量，`{id}`/`{name}` 用 `Uri.EscapeDataString` 替换，禁止硬编码字符串。
 8. **DTO 用 `sealed record` + `[property: JsonPropertyName]`**（Protocol 约定），JSON 用 `RelaxKonOsJsonOptions.Default`。
 9. **porcelain 而非人类文案**：所有 `git` 输出用 `--porcelain=v2` / `--pretty=format` / `--for-each-ref --format` 机器可读格式，不解析本地化人类文案。
-10. **路径越权防护**：所有 `git` 命令 `cwd` = 注册仓库 `Path`；`<path>` 参数校验在仓库根下，禁止 `../` 越权。
-11. **危险操作确认**：删除未合并分支、revert、checkout 覆盖、删除仓库注册需二次确认；MVP 不暴露 `--force` / `reset --hard`。
+10. **路径越权防护**：所有 `git` 命令 `cwd` = 工作树根；`<path>` 参数校验在仓库根下，禁止 `../` 越权。
+11. **危险操作确认**：删除未合并分支、revert、checkout 覆盖需二次确认；MVP 不暴露 `--force` / `reset --hard`。
 12. **错误统一 RFC 7807**：Server `Results.Problem(..., type: "https://relaxkonos.app/problems/git-" + suffix)`；Client 解析 `ProblemDetails` 抛 `RelaxKonOsAuthException`，VM catch 后写 `StatusText`。
 13. **DispatcherTimer 生命周期**：View `Unloaded` 时必须调 `viewModel.Stop()` 停止定时器。`RefreshStatusAsync` 用 `Interlocked` 重入保护。
 14. **国际化三语言**：所有可见文案用 `loc:Loc` 绑定 key，`en-US`/`zh-CN`/`ja-JP` 同步新增，key 层级 `git.*` 隔离。
@@ -525,7 +555,7 @@ GitOperationResult
 
 | 场景 | 验收点 |
 |------|--------|
-| 仓库列表 | 登录后显示已注册仓库；切换仓库刷新全部状态 |
+| 仓库列表 | 登录后显示收藏列表；切换仓库刷新全部状态 |
 | 工作区状态 | 修改文件后 status 显示未暂存；暂存后移到已暂存栏 |
 | 提交 | 输入消息 + 暂存文件 → 提交成功 → 历史出现新提交 |
 | 分支新建/切换/删除 | 新建分支 → 切换 → 历史正确；删除未合并分支有确认；删除当前分支被拒 |
@@ -569,7 +599,7 @@ Server、Helper 使用当前 user-execution 1.5 协议，`FileReadText` 在实�
 ## 标题栏菜单与工作区扩展（2026-10-24）
 
 - 简要模式为菜单按钮、前进/后退、项目按钮与分支按钮；点击展开详细菜单，离开且子菜单关闭后收起。窄窗口的详细菜单横向滚动，文件/编辑/视图/导航/代码/重命名文件/工具/Git/窗口/帮助入口使用实际能力。
-- 项目弹窗提供新建空目录项目、打开目录、从版本控制克隆、当前项目、会话内最近项目及其他已注册项目，显示路径和分支；切换前复用保存/放弃/取消保护。不是 Rider 的 `.sln` 模板生成器，也没有跨窗口项目激活列表。
+- 项目弹窗提供新建空目录项目、打开目录、从版本控制克隆、当前项目、会话内最近项目及其他收藏项目，显示路径和分支；切换前复用保存/放弃/取消保护。不是 Rider 的 `.sln` 模板生成器，也没有跨窗口项目激活列表。
 - 分支弹窗按截图提供操作搜索、更新/提交/推送、新建/检出、最近/本地/远程/标签树、路径分组、跟踪名称和会话收藏；叶节点打开以该分支为目标的菜单，Enter 可检出。项目与分支最近记录、收藏仅在当前窗口会话内保留。
 - Git 菜单按截图分组增加标签、普通变基、HEAD soft/mixed reset、工作树/stash 管理、日志、补丁和当前文件操作。GitLab/GitHub/Gitee/Azure DevOps 子菜单在存在对应远程时启用，打开仓库或合并请求网页；不声称拥有应用内 PR/API 集成。
 
@@ -577,16 +607,16 @@ Server、Helper 使用当前 user-execution 1.5 协议，`FileReadText` 在实�
 
 | 方法 | 路径（前缀 `/api/v1.0/git`） | 行为 |
 |---|---|---|
-| GET / POST | `/repositories/{id}/tags` | 轻量标签列表/创建 |
-| POST | `/repositories/{id}/rebase`、`/repositories/{id}/cherry-pick` | 验证引用后执行，复用冲突处理 |
-| GET / POST | `/repositories/{id}/stashes` | 列表及 save/apply/pop/drop，操作现存记录时使用 SHA |
-| GET / POST | `/repositories/{id}/worktrees` | 工作树列表/创建；可选新分支，留空则 detached |
-| POST | `/repositories/{id}/worktrees/remove` | 移除干净且未锁定的关联工作树，不使用 force |
-| POST | `/repositories/{id}/patch` | 导出完整文本补丁，超过 200 KiB、二进制或非 UTF-8 内容拒绝导出 |
-| POST | `/repositories/{id}/patch/apply` | 输入服务器上补丁的绝对路径；先 check 再 apply，不使用 unsafe-paths |
-| POST | `/clone` | 克隆至服务器上的目标绝对路径；返回操作结果与成功注册的仓库，可提示 HTTPS 凭据重试 |
+| GET / POST | `/worktrees/{worktreeRef}/tags` | 轻量标签列表/创建 |
+| POST | `/worktrees/{worktreeRef}/rebase`、`/worktrees/{worktreeRef}/cherry-pick` | 验证引用后执行，复用冲突处理 |
+| GET / POST | `/worktrees/{worktreeRef}/stashes` | 列表及 save/apply/pop/drop，操作现存记录时使用 SHA |
+| GET / POST | `/worktrees/{worktreeRef}/linked-worktrees` | 列表只展示可重新核验的同仓库工作树。创建需传 expectedRevision（workspaceRevision），目标父目录须已存在，目标路径须未占用。可选新分支，留空则 detached |
+| POST | `/worktrees/{worktreeRef}/linked-worktrees/remove` | 传入 path 及 expectedRevision（列表中该项的 removalRevision）。主工作树、当前工作树或已锁定项无移除修订。锁内复核目录身份、HEAD 和分支，拒绝含未跟踪、忽略文件或未完成原生操作的目标，不使用 force |
+| POST | `/worktrees/{worktreeRef}/patch` | 导出完整文本补丁，超过 200 KiB、二进制或非 UTF-8 内容拒绝导出 |
+| POST | `/worktrees/{worktreeRef}/patch/apply` | 输入服务器上补丁的绝对路径；先 check 再 apply，不使用 unsafe-paths |
+| POST | `/clone` | 克隆至服务器上的目标绝对路径；返回操作结果与目标路径，随后重新解析，可提示 HTTPS 凭据重试 |
 
-所有变更使用有效身份和仓库级写锁；读结果在项目切换后丢弃，延迟对话框不得改变其他仓库。仓库锁无法协调外部 Git 进程或多个注册 ID 的跨工作树事务，克隆仍受既有 30 秒 Git 进程超时约束。Windows 本地临时仓库验证结果与远程/Helper 尚未验收的范围见 [实施记录](./RelaxKonOS.GitEditor.Progress.md)。
+所有变更使用有效身份和仓库级写锁；读结果在项目切换后丢弃，延迟对话框不得改变其他仓库。仓库锁无法协调外部 Git 进程或多个宿主进程的跨工作树事务，克隆仍受既有 30 秒 Git 进程超时约束。Windows 本地临时仓库验证结果与远程/Helper 尚未验收的范围见 [实施记录](./RelaxKonOS.GitEditor.Progress.md)。
 
 ## 底部 Git 多标签与日志
 
@@ -594,7 +624,7 @@ Server、Helper 使用当前 user-execution 1.5 协议，`FileReadText` 在实�
 
 日志采用分支/标签树、提交图、变更文件树与提交详情四区布局，提交行固定 26 DIP。图线来自真实父提交关系，缺失或被筛掉的父节点显示截断线；HEAD、分支和标签按真实 SHA 标识。支持路径历史、引用/作者/日期/文本筛选、正则/大小写、列显示、文件状态和单击选择/双击打开差异、独立差异预览。默认日志覆盖全部引用，每次查询最多 100 条，图元数据最多 500 条；没有无限历史索引。
 
-新增 `GET /repositories/{id}/graph?reference=` 返回 `sha/parents/isHead`，`GET /repositories/{id}/console?after=` 返回 `sequence/timestamp/command/output/error/exitCode`，均位于 `/api/v1.0/git` 并按用户和仓库校验。注释标签解析为目标提交。Android 继续使用既有日志接口。
+新增 `GET /worktrees/{worktreeRef}/graph?reference=` 返回 `sha/parents/isHead`，`GET /worktrees/{worktreeRef}/console?after=` 返回 `sequence/timestamp/command/output/error/exitCode`，均位于 `/api/v1.0/git` 并按用户和仓库校验。注释标签解析为目标提交。Android 继续使用既有日志接口。
 
 控制台显示服务端实际完成的 Git 领域命令及结果，支持换行、滚动到底部和清空。记录不含日常查询/配置输出，去除显式密码与 URL 凭据/查询参数；内存最多保留 500 条，每字段最多 8192 字符，客户端文本最多约 256k 字符。记录随服务端重启消失，不是交互终端或实时流式进度；清空和关闭不会回放已消费记录。
 
@@ -609,7 +639,7 @@ Server、Helper 使用当前 user-execution 1.5 协议，`FileReadText` 在实�
 
 「抓取全部远程」逐个远程执行，每个目标独立解析账号并在需要时提示一次认证；失败或取消时停止，已成功抓取的结果保留。远程管理页可以单独抓取选中的远程。认证提示显示服务端实际解析出的 HTTPS 主机。fetch/pull 和 clone 通过 Git 的 `ls-remote --get-url` 解析 `insteadOf`；push 使用 `remote get-url --push --all` 解析推送目标，避免拿下载地址的令牌用于不同的 pushurl。单个 remote 的多个 pushurl 只有 HTTPS 主机、端口和用户名一致时才能共用凭据；不同身份的推送目标需配置为独立 remote。
 
-新增账号 API 位于 `/api/v1.0/git/credential-accounts`：`GET` 返回 `id/host/username/isDefault` 列表，`PUT` 接受 `host/username/password?/isDefault`，`DELETE /{accountId}` 删除账号。`POST /repositories/{id}/fetch` 必须提交 `GitFetchRequest(remote?, credentials?)`；`GitPullRequest` 新增 `credentials`，`GitOperationResult` 新增 `credentialHost`。保存格式直接升级为每主机多账号，旧单账号文档不会被读取或转换，需要重新录入；服务端与桌面应同步升级。不增加兼容路由或双格式解析。
+新增账号 API 位于 `/api/v1.0/git/credential-accounts`：`GET` 返回 `id/host/username/isDefault` 列表，`PUT` 接受 `host/username/password?/isDefault`，`DELETE /{accountId}` 删除账号。`POST /worktrees/{worktreeRef}/fetch` 必须提交 `GitFetchRequest(remote?, credentials?)`；`GitPullRequest` 新增 `credentials`，`GitOperationResult` 新增 `credentialHost`。保存格式直接升级为每主机多账号，旧单账号文档不会被读取或转换，需要重新录入；服务端与桌面应同步升级。不增加兼容路由或双格式解析。
 
 SSH 继续使用宿主 SSH 配置，HTTP 和本地传输不附带 HTTPS 令牌。GitHub、GitLab、Gitee、Azure DevOps 菜单打开对应仓库和 PR/MR 网页，Gitee 同时提供议题入口。自建服务使用通用 Git 传输；任意自建域名的品牌判断和应用内托管平台 API 集成不属于当前能力。
 

@@ -7,11 +7,11 @@ namespace RelaxKonOS.Client.Services.WindowLayout;
 
 public sealed class WindowLayoutClient(HttpClient http) : IWindowLayoutClient
 {
-    public Task<WorkspaceWindowLayoutDto> GetAsync(string serverUrl, string accessToken, Guid workspaceId, CancellationToken ct = default)
-        => SendAsync<WorkspaceWindowLayoutDto>(HttpMethod.Get, serverUrl, accessToken, workspaceId, null, ct);
+    public Task<WorkspaceSettingsSnapshot<WorkspaceWindowLayoutDto>> GetAsync(string serverUrl, string accessToken, Guid workspaceId, CancellationToken ct = default)
+        => SendAsync<WorkspaceSettingsSnapshot<WorkspaceWindowLayoutDto>>(HttpMethod.Get, serverUrl, accessToken, workspaceId, null, ct);
 
-    public Task<WorkspaceWindowLayoutDto> SaveAsync(string serverUrl, string accessToken, Guid workspaceId, WorkspaceWindowLayoutDto layouts, CancellationToken ct = default)
-        => SendAsync<WorkspaceWindowLayoutDto>(HttpMethod.Put, serverUrl, accessToken, workspaceId, layouts, ct);
+    public Task<WorkspaceSettingsSnapshot<WorkspaceWindowLayoutDto>> SaveAsync(string serverUrl, string accessToken, Guid workspaceId, WorkspaceSettingsUpdate<WorkspaceWindowLayoutDto> layouts, CancellationToken ct = default)
+        => SendAsync<WorkspaceSettingsSnapshot<WorkspaceWindowLayoutDto>>(HttpMethod.Put, serverUrl, accessToken, workspaceId, layouts, ct);
 
     private async Task<T> SendAsync<T>(HttpMethod method, string serverUrl, string accessToken, Guid workspaceId, object? body, CancellationToken ct)
     {

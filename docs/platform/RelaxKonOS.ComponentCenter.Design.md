@@ -1,5 +1,9 @@
 # RelaxKonOS 组件中心设计
 
+Linux 系统包的软件源刷新与官方源配置入口使用 repair 决定。仅缺候选索引时可按权限维护软件源。事务恢复另用 recover，活动、待核对或要求恢复的事务会禁用源维护。
+
+组件状态的必填字段 operationStatus 与 observation、actions 一起返回。none 表示未发现待核对事务。active 要求同产品、同待办 ID、可见的排队或运行记录与存活的执行任务一致。recoveryRequired 要求领域恢复标记、可见的失败、取消或中断记录，且没有冲突任务。其余证据冲突或台账不可读返回 reviewRequired。无权查看的操作引用不下发。该结果只用于展示和控制入口，安装协调器仍负责执行时的冲突检查。
+
 > 2026-11-02：十个桌面宿主组件的编译期目录已改为[随部署携带的本地声明式目录](RelaxKonOS.ComponentCatalog.Design.md)。下文早期切片记录按当时证据保留；当前 provider 接入与计划中边界以该文及实施进度为准。
 
 > 当前逐组件实施状态与 Nginx 平台边界见[组件中心实施进度](RelaxKonOS.ComponentCenter.Progress.md)；下文历史切片的验收范围保持原记录。
@@ -441,10 +445,14 @@ CC-02 的「可更新」页现在区分安装观察未知、非受管安装、�
 
 **一条路由，N 个组件。** 此前每个产品各自一组路由（`/managed-runtimes/sing-box/plan`、`/managed-runtimes/mihomo/plan`），计划语义写在服务里，服务端一变就得再写一份。现在新增：
 
-- `GET /api/v1/components/{componentId}/state` → `ComponentStateView`（归一化状态 + 该主机声明的安装方式 + 读不到时的原因）
+- `GET /api/v1/components/{componentId}/state` → `ComponentStateView`（归一化状态、主机安装方式、问题、必填 observation 和 actions）
 - `POST /api/v1/components/{componentId}/plan` → `ComponentPlanResult`（冻结目标 + 问题码）
 
 两者沿用运行时的读取/管理授权边界；写操作仍按产品各自权限判定（`InstallationServiceId`），所以共享路由没有扩大任何人的权限。管理权限不足时返回 403，组件未注册时返回 404 `component.unknown`——两者必须可区分，否则拼错组件名会被误读成平台不支持。
+
+状态读取在 Server 端按当前会话复核范围。各适配器通过 ReadFactsAsync 返回本次来源与原生事实，Server 在采集完成后生成 UTC 时间和动作决定。observation 包含 outcome、observedAtUtc、sources。只有 complete 且明确 absent 才能据此判定依赖缺失。partial 保留可验证事实，unavailable 与 unsupported 分别表示读取失败与平台限制。pendingOperationId 仅表示存在关联操作，不能独立证明必须恢复。
+
+actions 每项由 mode 和 decision 组成，后者包含 action、availability、reasonCode。allowed 或 requiresConfirmation 仅允许进入相应流程。用户仍需具备本地应用许可及宿主权限。未声明、unknown 和 denied 的动作不可执行。更新、卸载、登记和恢复分别核对，客户端不能凭已安装状态自动授权。选择组件不主动申请额外权限、查询发布目录或冻结计划。协议切换必须同步更新客户端、Server 与 Helper。
 
 **适配器注册表是闭集。** `IComponentLifecycleAdapter` 只做一件事：把某个产品的领域事实翻译成 `ComponentState`/`ComponentPlanResult`。注册表在组合期校验（未知名或同组件重复注册直接失败），运行期只认注册过的组件。本切片只注册两个：
 

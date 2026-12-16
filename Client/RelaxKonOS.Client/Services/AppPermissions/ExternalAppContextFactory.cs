@@ -51,7 +51,7 @@ public sealed class ExternalAppContextFactory
     private readonly IExplorerClient _files;
     private readonly SshDesktopSession _sshSession;
     private readonly object _sshFilesGate = new();
-    private (ServerCenterSshEndpoint Endpoint, CancellationToken Lifetime, ExternalSshFileSession Session)? _sshFileCapability;
+    private (SshFileSource Source, CancellationToken Lifetime, ExternalSshFileSession Session)? _sshFileCapability;
     private readonly SshExplorerClient _sshFiles;
     private readonly ISettingsNavigation _settingsNavigation;
     private readonly IAppCapabilityClient _capabilities;
@@ -80,7 +80,7 @@ public sealed class ExternalAppContextFactory
     private readonly ITailscaleOperationReferences? _tailscaleReferences;
     private readonly ITailscaleOperationReferences? _tailscaleLoginReferences;
     private readonly IServerApplicationDeployments? _applicationDeployments;
-    private readonly IPortForwardingService? _portForwarding;
+    private readonly Func<IPortForwardingService>? _portForwarding;
     private readonly ClientPresentationPreferences? _presentationPreferences;
     private readonly IBrowserData? _browserData;
     private readonly ISettingsWindow? _settingsWindow;
@@ -127,7 +127,7 @@ public sealed class ExternalAppContextFactory
         IServerFileServices? fileServices = null,
         IServerFirewall? firewall = null,
         IServerGuardian? guardian = null,
-        IPortForwardingService? portForwarding = null,
+        Func<IPortForwardingService>? portForwarding = null,
         IServerApplicationDeployments? applicationDeployments = null,
         IServerTunnels? tunnels = null,
         Func<IServerSquid>? createSquidClient = null,
@@ -221,43 +221,45 @@ public sealed class ExternalAppContextFactory
         IServerCenterPackageWorkspace? serverCenterWorkspace)
     {
         var appId = manifest.Id;
-        var sshEndpoint = _sshSession.Endpoint;
-        var sshFiles = sshEndpoint is null ? null : _sshFiles.Bind(sshEndpoint);
+        var fileSource = _sshSession.CaptureFileSource();
+        var sshEndpoint = fileSource.Endpoint;
+        var sshFiles = sshEndpoint is null ? null : _sshFiles.Bind(fileSource, lifetime);
         var sshEditor = sshFiles is not null && appId.Value == "relaxkonos.codeeditor";
         var fileSession = _usageMemory.Capture(_session);
         var connection = new ExternalServerConnection(fileSession);
-        var docker = new ServerDockerResourcesCapability(appId, _permissions, fileSession, _docker, _dockerMirrors);
-        var tailscale = new ServerTailscaleCapability(appId, _permissions, connection, _tailscale, _tailscaleLogin, _elevationBroker, lifetime,
+        var permissions = new ContextPermissions(_permissions, lifetime);
+        var docker = new ServerDockerResourcesCapability(appId, permissions, fileSession, _docker, _dockerMirrors, _elevationBroker);
+        var tailscale = new ServerTailscaleCapability(appId, permissions, connection, _tailscale, _tailscaleLogin, _elevationBroker, lifetime,
             _tailscaleReferences, _tailscaleLoginReferences);
-        var databases = new ServerDatabaseCapability(appId, _permissions, connection, _createPostgreSqlClient, lifetime, _createMySqlClient, _createInstallationClient, _elevationBroker);
+        var databases = new ServerDatabaseCapability(appId, permissions, connection, _createPostgreSqlClient, lifetime, _createMySqlClient, _createInstallationClient, _elevationBroker);
         return new ExternalAppContext(
         appId,
-        new AppPermissionScope(appId, _permissionRequests),
-        new DesktopAppearanceCapability(appId, _permissions, _settings, _settingsClient, _session, _defaultApps),
-        new ServerMonitorCapability(appId, _permissions, connection, _systemMonitor),
-        new ServerProcessesCapability(appId, _permissions, connection, _systemMonitor, _elevationBroker),
-        new ServerRegistryCapability(appId, _permissions, connection, _registry),
-        new ServerCertificatesCapability(appId, _permissions, connection, _certificates),
-        new ServerWebServersCapability(appId, _permissions, connection, _webServers, _elevationBroker),
-        new ServerGitCapability(appId, _permissions, connection, _git, lifetime),
-        new ServerFileServicesCapability(appId, _permissions, connection, _fileServices, lifetime),
-        new ServerFirewallCapability(appId, _permissions, connection, _firewall, lifetime),
-        new ServerGuardianCapability(appId, _permissions, connection, _guardian, lifetime),
-        new ServerTunnelsCapability(appId, _permissions, connection, _tunnels, lifetime),
-        new ServerSquidCapability(appId, _permissions, connection, _createSquidClient, lifetime),
-        new ServerProxyServerCapability(appId, _permissions, connection, _createProxyServerClient, lifetime),
-        new ServerProxyCapability(appId, _permissions, connection, _createProxyClient, lifetime),
+        new AppPermissionScope(appId, _permissionRequests, lifetime),
+        new DesktopAppearanceCapability(appId, permissions, _settings, _settingsClient, _session, _defaultApps),
+        new ServerMonitorCapability(appId, permissions, connection, _systemMonitor),
+        new ServerProcessesCapability(appId, permissions, connection, _systemMonitor, _elevationBroker),
+        new ServerRegistryCapability(appId, permissions, connection, _registry),
+        new ServerCertificatesCapability(appId, permissions, connection, _certificates),
+        new ServerWebServersCapability(appId, permissions, connection, _webServers, _elevationBroker),
+        new ServerGitCapability(appId, permissions, connection, _git, lifetime),
+        new ServerFileServicesCapability(appId, permissions, connection, _fileServices, lifetime),
+        new ServerFirewallCapability(appId, permissions, connection, _firewall, lifetime),
+        new ServerGuardianCapability(appId, permissions, connection, _guardian, lifetime),
+        new ServerTunnelsCapability(appId, permissions, connection, _tunnels, lifetime),
+        new ServerSquidCapability(appId, permissions, connection, _createSquidClient, lifetime),
+        new ServerProxyServerCapability(appId, permissions, connection, _createProxyServerClient, lifetime),
+        new ServerProxyCapability(appId, permissions, connection, _createProxyClient, lifetime),
         tailscale,
         tailscale,
-        new ServerApplicationDeploymentsCapability(appId, _permissions, connection, _applicationDeployments, lifetime),
+        new ServerApplicationDeploymentsCapability(appId, permissions, connection, _applicationDeployments, lifetime),
         databases,
         databases,
         databases,
-        appId.Value == "relaxkonos.processguardian" ? new GuardianHostInteraction(appId, _permissions, connection, fileSession, _windowManager, lifetime, _guardian as ProcessGuardianClient) : null,
+        appId.Value == "relaxkonos.processguardian" ? new GuardianHostInteraction(appId, permissions, connection, fileSession, _windowManager, lifetime, _guardian as ProcessGuardianClient) : null,
         appId.Value == "relaxkonos.port-forwarding" && _portForwarding is { } forwarding
             && manifest.Permissions.Contains(CoreAppPermissions.DesktopPortForwardingManage)
-            ? new PortForwardingCapability(appId, _permissions, forwarding, lifetime) : null,
-        appId.Value == "relaxkonos.file-services" ? new FileServicesAdministratorPrompt(appId, _permissions, connection, fileSession, _windowManager) : null,
+            ? new PortForwardingCapability(appId, permissions, forwarding(), lifetime) : null,
+        appId.Value == "relaxkonos.file-services" ? new FileServicesAdministratorPrompt(appId, permissions, connection, fileSession, _windowManager) : null,
         appId.Value == "relaxkonos.registry" && _presentationPreferences is not null
             ? new ExternalRegistryAppearance(_presentationPreferences, connection) : null,
         appId.Value == "relaxkonos.browser" && _browserData is not null ? new ExternalBrowserData(_browserData, connection) : null,
@@ -274,28 +276,28 @@ public sealed class ExternalAppContextFactory
         appId.Value == "relaxkonos.terminal"
             ? new ExternalTerminal(connection.IsCurrent ? connection : null, _sshSession, _diagnostics) : null,
         appId.Value == "relaxkonos.ssh-files" && sshEndpoint is not null
-            ? GetSshFileCapability(sshEndpoint, lifetime) : null,
+            ? GetSshFileCapability(fileSource, lifetime) : null,
         appId.Value == "relaxkonos.ssh-files" && sshEndpoint is not null
             ? new SshTransferPicker(() => fileSession) : null,
         appId.Value == "relaxkonos.ssh-files" && sshEndpoint is not null && _activations is ApplicationManager applications
             ? new SshFileOpener(applications,
-                () => !lifetime.IsCancellationRequested && ReferenceEquals(_sshSession.Endpoint, sshEndpoint)) : null,
-        new ServerAlertsCapability(appId, _permissions, _session, fileSession, _alerts),
+                () => !lifetime.IsCancellationRequested && _sshSession.IsFileSourceCurrent(fileSource)) : null,
+        new ServerAlertsCapability(appId, permissions, _session, fileSession, _alerts),
         docker,
         docker,
         _session.State == AuthSessionState.Authenticated,
         connection,
         ComponentCatalog.LaunchGate(appId.Value) is null ? null
-            : new ExternalComponentDependencies(appId, fileSession, _componentLifecycle, _permissionRequests, _activations, _windowManager),
-        new ServerFilesCapability(appId, _permissions,
+            : new ExternalComponentDependencies(appId, fileSession, _componentLifecycle, _permissionRequests, _permissions, _activations, _windowManager, lifetime),
+        new ServerFilesCapability(appId, permissions,
             (path, ct) => (sshFiles as IExplorerClient ?? _files).DownloadAsync(path, ct),
             sshEndpoint is not null, sshEndpoint is not null || _session.CurrentServer?.Platform != RelaxKonOS.Protocol.Common.HostPlatformKind.Windows,
             openedFile, sshEditor ? sshFiles! : _files, fileSession, _windowManager,
-            () => sshEditor && ReferenceEquals(_sshSession.Endpoint, sshEndpoint)),
+            sshEditor, () => !lifetime.IsCancellationRequested && _sshSession.IsFileSourceCurrent(fileSource)),
         appId.Value is "relaxkonos.notepad" or "relaxkonos.codeeditor"
             ? new EditorEncodingPreferences(_textEncoding, fileSession, appId.Value == "relaxkonos.codeeditor") : null,
-        new ExternalFileApiAccess(appId, _permissions, _session, _capabilities),
-        new ExternalMediaService(appId, _permissions, connection, _capabilities),
+        new ExternalFileApiAccess(appId, permissions, _session, _capabilities),
+        new ExternalMediaService(appId, permissions, connection, _capabilities),
         new ExternalAppSettings(appId, _appSettings),
         _systemLanguage,
         new ExternalAppActivation(appId, _activations),
@@ -303,15 +305,17 @@ public sealed class ExternalAppContextFactory
         new ExternalAppWindowService(manifest, _windowManager, lifetime, onWindowCreated), settingsWindow, componentCenterWorkspace, explorerWorkspace, serverCenterWorkspace);
     }
 
-    private ISshFileSession GetSshFileCapability(ServerCenterSshEndpoint endpoint, CancellationToken lifetime)
+    private ISshFileSession GetSshFileCapability(SshFileSource source, CancellationToken lifetime)
     {
         lock (_sshFilesGate)
         {
             // Windows from the same installed package share clipboard and drag-and-drop state.
-            if (_sshFileCapability is { } current && ReferenceEquals(current.Endpoint, endpoint) && current.Lifetime == lifetime)
+            if (_sshFileCapability is { } current && current.Source == source
+                && ReferenceEquals(current.Source.Endpoint, source.Endpoint) && current.Lifetime == lifetime)
                 return current.Session;
-            var session = new ExternalSshFileSession(_sshSession, endpoint, lifetime);
-            _sshFileCapability = (endpoint, lifetime, session);
+            var session = new ExternalSshFileSession(_sshSession, source.Endpoint!,
+                () => _sshSession.IsFileSourceCurrent(source), lifetime);
+            _sshFileCapability = (source, lifetime, session);
             return session;
         }
     }
@@ -452,8 +456,8 @@ public sealed class ExternalAppContextFactory
         : IExternalAppContext, ISettingsPackageContext, IComponentCenterPackageContext, IExplorerPackageContext, IServerCenterPackageContext;
 
     private sealed class ExternalComponentDependencies(AppId appId, UsageMemoryScope connection,
-        IComponentLifecycleClient? lifecycle, IAppPermissionRequestService permissions,
-        IAppActivationService activations, IWindowManager windows) : IExternalAppComponentDependencies
+        IComponentLifecycleClient? lifecycle, IAppPermissionRequestService permissions, IAppPermissionManager store,
+        IAppActivationService activations, IWindowManager windows, CancellationToken lifetime) : IExternalAppComponentDependencies
     {
         public bool OpenManagement(string componentId)
         {
@@ -470,7 +474,8 @@ public sealed class ExternalAppContextFactory
                 return null;
 
             var model = new ComponentDependencySettingsViewModel(appId.Value, connection.Session, lifecycle,
-                new AppPermissionScope(appId, permissions), componentId => OpenManagement(componentId));
+                new AppPermissionScope(appId, permissions, lifetime),
+                () => store.GetRevision(appId, CoreAppPermissions.ServerComponentsRead), componentId => OpenManagement(componentId));
             var view = new ComponentDependencySettingsView { DataContext = model };
             view.AttachedToVisualTree += (_, _) => _ = model.RefreshAsync();
             owner.Closed.Register(model.Dispose);
@@ -795,6 +800,13 @@ public sealed class ExternalAppContextFactory
                 var created = await capabilities.CreateMediaLeaseAsync(appId.Value, path, cancellationToken);
                 if (!connection.IsCurrent)
                     return new ExternalMediaLeaseResult(AppCapabilityResult.Unavailable, null);
+                if (cancellationToken.IsCancellationRequested || !permissions.IsGranted(appId, CoreAppPermissions.ServerFilesRead))
+                {
+                    try { await capabilities.RevokeMediaLeaseAsync(created.LeaseId, CancellationToken.None); }
+                    catch { /* A lost revocation must never publish the URL. */ }
+                    cancellationToken.ThrowIfCancellationRequested();
+                    return new ExternalMediaLeaseResult(AppCapabilityResult.PermissionDenied, null);
+                }
                 var playbackUri = new Uri(new Uri(baseUrl, UriKind.Absolute),
                     AppCapabilityRoutes.MediaStream(created.LeaseId).TrimStart('/'));
                 return new ExternalMediaLeaseResult(AppCapabilityResult.Succeeded,
@@ -889,6 +901,13 @@ public sealed class ExternalAppContextFactory
                     try
                     {
                         var renewed = await _capabilities.RenewMediaLeaseAsync(_leaseId, _shutdown.Token);
+                        if (!_connection.IsCurrent || _shutdown.IsCancellationRequested) return;
+                        if (!_canRenew() || renewed.LeaseId != _leaseId)
+                        {
+                            try { await _capabilities.RevokeMediaLeaseAsync(_leaseId, _shutdown.Token); }
+                            catch { /* Never adopt an invalid or unauthorized renewal. */ }
+                            return;
+                        }
                         lock (_gate)
                             _expiresAt = renewed.ExpiresAt;
                     }
@@ -910,15 +929,34 @@ public sealed class ExternalAppContextFactory
         }
     }
 
+    internal sealed class ContextPermissions(IAppPermissionManager store, CancellationToken lifetime) : IAppPermissionManager
+    {
+        public long GetRevision(AppId id, string permission) => lifetime.IsCancellationRequested ? -1 : store.GetRevision(id, permission);
+        public AppPermissionStatus GetUserDecision(AppId id, string permission) =>
+            lifetime.IsCancellationRequested ? AppPermissionStatus.Denied : store.GetUserDecision(id, permission);
+        public AppPermissionStatus GetStatus(AppId id, string permission) =>
+            lifetime.IsCancellationRequested ? AppPermissionStatus.Denied : store.GetStatus(id, permission);
+        public bool IsGranted(AppId id, string permission) => !lifetime.IsCancellationRequested && store.IsGranted(id, permission);
+        public void SetStatus(AppId id, string permission, AppPermissionStatus status) => throw new NotSupportedException();
+        public void SetGranted(AppId id, string permission, bool granted) => throw new NotSupportedException();
+        public void Clear(AppId id) => throw new NotSupportedException();
+    }
+
     private sealed class AppPermissionScope(
         AppId appId,
-        IAppPermissionRequestService requests) : IAppPermissionScope
+        IAppPermissionRequestService requests, CancellationToken lifetime) : IAppPermissionScope
     {
-        public AppPermissionStatus GetStatus(string permissionId) => requests.GetStatus(appId, permissionId);
+        public AppPermissionStatus GetStatus(string permissionId) =>
+            lifetime.IsCancellationRequested ? AppPermissionStatus.Denied : requests.GetStatus(appId, permissionId);
         public bool IsGranted(string permissionId) => GetStatus(permissionId) == AppPermissionStatus.Granted;
 
-        public Task<AppPermissionStatus> RequestAsync(string permissionId, CancellationToken cancellationToken = default) =>
-            requests.RequestAsync(appId, permissionId, cancellationToken);
+        public async Task<AppPermissionStatus> RequestAsync(string permissionId, CancellationToken cancellationToken = default)
+        {
+            if (lifetime.IsCancellationRequested) return AppPermissionStatus.Denied;
+            using var linked = CancellationTokenSource.CreateLinkedTokenSource(lifetime, cancellationToken);
+            var result = await requests.RequestAsync(appId, permissionId, linked.Token);
+            return lifetime.IsCancellationRequested ? AppPermissionStatus.Denied : result;
+        }
 
         public Task OpenSettingsAsync() => requests.OpenSettingsAsync(appId);
     }
@@ -965,26 +1003,37 @@ public sealed class ExternalAppContextFactory
         IExplorerClient files,
         UsageMemoryScope session,
         IWindowManager windows,
-        Func<bool> isSshEditorCurrent) : IServerFiles
+        bool sshEditor,
+        Func<bool> sourceCurrent) : IServerFiles
     {
         public bool IsSshSession => isSshSession;
         public bool IsPathCaseSensitive => isPathCaseSensitive;
-        private bool IsServerSession => !isSshSession && session.Session.State == AuthSessionState.Authenticated && session.IsCurrent;
-        private bool HasWorkspace => IsServerSession || isSshEditorCurrent();
+        private bool HasSource => sourceCurrent() && (isSshSession ||
+            session.Session.State == AuthSessionState.Authenticated && session.IsCurrent);
+        private bool HasWorkspace => HasSource && (!isSshSession || sshEditor);
 
         public async Task<ServerFileReadResult> OpenReadAsync(string path, CancellationToken cancellationToken = default)
         {
+            if (!sourceCurrent()) return new ServerFileReadResult(AppCapabilityResult.Unavailable, null, null);
             if (!permissions.IsGranted(appId, CoreAppPermissions.ServerFilesRead))
                 return new ServerFileReadResult(AppCapabilityResult.PermissionDenied, null, null);
             // SSH file access is limited to the selection handed off by the host file browser.
             if (string.IsNullOrWhiteSpace(path) || (isSshSession && !string.Equals(path, openedFile, StringComparison.Ordinal)))
                 return new ServerFileReadResult(AppCapabilityResult.InvalidArgument, null, null);
-            if (!isSshSession && !IsServerSession)
+            if (!HasSource)
                 return new ServerFileReadResult(AppCapabilityResult.Unavailable, null, null);
 
             try
             {
                 var result = await downloadFile(path, cancellationToken);
+                var granted = permissions.IsGranted(appId, CoreAppPermissions.ServerFilesRead);
+                if (!HasSource || !granted || cancellationToken.IsCancellationRequested)
+                {
+                    result?.Stream.Dispose();
+                    cancellationToken.ThrowIfCancellationRequested();
+                    return new ServerFileReadResult(!HasSource || granted ? AppCapabilityResult.Unavailable
+                        : AppCapabilityResult.PermissionDenied, null, null);
+                }
                 return result is { } download
                     ? new ServerFileReadResult(AppCapabilityResult.Succeeded, download.Stream, download.FileName)
                     : new ServerFileReadResult(AppCapabilityResult.InvalidArgument, null, null);
@@ -1001,6 +1050,7 @@ public sealed class ExternalAppContextFactory
 
         public async Task<ServerFileContentResult> ReadAsync(string path, CancellationToken cancellationToken = default)
         {
+            if (!sourceCurrent()) return new ServerFileContentResult(AppCapabilityResult.Unavailable);
             if (!permissions.IsGranted(appId, CoreAppPermissions.ServerFilesRead))
                 return new ServerFileContentResult(AppCapabilityResult.PermissionDenied);
             if (string.IsNullOrWhiteSpace(path)) return new ServerFileContentResult(AppCapabilityResult.InvalidArgument);
@@ -1015,6 +1065,7 @@ public sealed class ExternalAppContextFactory
         public async Task<ServerDirectoryResult> ListDirectoryAsync(string path, CancellationToken cancellationToken = default)
         {
             cancellationToken.ThrowIfCancellationRequested();
+            if (!sourceCurrent()) return new ServerDirectoryResult(AppCapabilityResult.Unavailable);
             if (!permissions.IsGranted(appId, CoreAppPermissions.ServerFilesRead))
                 return new ServerDirectoryResult(AppCapabilityResult.PermissionDenied);
             if (string.IsNullOrWhiteSpace(path)) return new ServerDirectoryResult(AppCapabilityResult.InvalidArgument);
@@ -1034,6 +1085,7 @@ public sealed class ExternalAppContextFactory
         public async Task<ServerFileEntryResult> GetEntryAsync(string path, CancellationToken cancellationToken = default)
         {
             cancellationToken.ThrowIfCancellationRequested();
+            if (!sourceCurrent()) return new ServerFileEntryResult(AppCapabilityResult.Unavailable);
             if (!permissions.IsGranted(appId, CoreAppPermissions.ServerFilesRead))
                 return new ServerFileEntryResult(AppCapabilityResult.PermissionDenied);
             if (string.IsNullOrWhiteSpace(path)) return new ServerFileEntryResult(AppCapabilityResult.InvalidArgument);
@@ -1053,7 +1105,7 @@ public sealed class ExternalAppContextFactory
             var status = CheckWriteAccess(path, cancellationToken);
             if (status != AppCapabilityResult.Succeeded) return status;
             await files.WriteFileAsync(path, content, cancellationToken);
-            return AppCapabilityResult.Succeeded;
+            return CheckWriteAccess(path, cancellationToken);
         }
 
         public async Task<AppCapabilityResult> CreateDirectoryAsync(string path, CancellationToken cancellationToken)
@@ -1061,7 +1113,19 @@ public sealed class ExternalAppContextFactory
             var status = CheckWriteAccess(path, cancellationToken);
             if (status != AppCapabilityResult.Succeeded) return status;
             await files.CreateDirectoryAsync(path, cancellationToken);
-            return AppCapabilityResult.Succeeded;
+            return CheckWriteAccess(path, cancellationToken);
+        }
+
+        public EditorWriteCapabilities GetEditorWriteCapabilities(string path)
+        {
+            var status = CheckWriteAccess(path, default);
+            if (status == AppCapabilityResult.Succeeded && isSshSession && sshEditor && files is SshExplorerClient)
+                return new(true, false, null, Array.MaxLength, status);
+            if (status == AppCapabilityResult.Succeeded && (isSshSession || files is not IEditorFileWriter))
+                status = AppCapabilityResult.Unavailable;
+            return status == AppCapabilityResult.Succeeded
+                ? new(true, true, null, RelaxKonOS.Protocol.Files.ConditionalFileWrite.MaximumBytes, status)
+                : new(false, false, null, null, status);
         }
 
         public async Task<ServerFileWriteResult> WriteConditionalAsync(string path, byte[] content, string? expectedVersion,
@@ -1069,16 +1133,25 @@ public sealed class ExternalAppContextFactory
         {
             var status = CheckWriteAccess(path, cancellationToken);
             if (status != AppCapabilityResult.Succeeded) return new ServerFileWriteResult(status);
-            if (files is not IEditorFileWriter writer) return new ServerFileWriteResult(AppCapabilityResult.Unavailable);
+            var capability = GetEditorWriteCapabilities(path);
+            if (capability.Status != AppCapabilityResult.Succeeded) return new(capability.Status);
+            if (!(expectedVersion is null ? capability.CanCreateExclusive : capability.CanReplaceIfMatch))
+                return new(AppCapabilityResult.Unavailable);
+            if (capability.MaximumWriteBytes is not { } limit || content.LongLength > limit)
+                return new(AppCapabilityResult.InvalidArgument);
             try
             {
-                var version = await writer.WriteEditorFileAsync(path, content, expectedVersion, cancellationToken);
-                return IsServerSession ? new ServerFileWriteResult(AppCapabilityResult.Succeeded, version) : new ServerFileWriteResult(AppCapabilityResult.Unavailable);
+                var version = isSshSession && files is SshExplorerClient ssh && expectedVersion is null
+                    ? await ssh.CreateEditorFileAsync(path, content, cancellationToken)
+                    : await ((IEditorFileWriter)files).WriteEditorFileAsync(path, content, expectedVersion, cancellationToken);
+                status = CheckWriteAccess(path, cancellationToken);
+                return new ServerFileWriteResult(status, status == AppCapabilityResult.Succeeded ? version : null);
             }
             catch (RelaxKonOsAuthException error) when (error.Status == 409
                 && error.Type == "https://relaxkonos.app/problems/text-file-changed")
             {
-                return new ServerFileWriteResult(AppCapabilityResult.Conflict);
+                status = CheckWriteAccess(path, cancellationToken);
+                return new ServerFileWriteResult(status == AppCapabilityResult.Succeeded ? AppCapabilityResult.Conflict : status);
             }
         }
 
@@ -1089,7 +1162,8 @@ public sealed class ExternalAppContextFactory
             if (string.IsNullOrWhiteSpace(newName) || newName is "." or ".." || newName.IndexOfAny(['/', '\\', '\0', ':']) >= 0)
                 return new ServerFileRenameResult(AppCapabilityResult.InvalidArgument);
             var renamed = await files.RenameAsync(path, newName, cancellationToken);
-            return HasWorkspace ? new ServerFileRenameResult(AppCapabilityResult.Succeeded, renamed.Path) : new ServerFileRenameResult(AppCapabilityResult.Unavailable);
+            status = CheckWriteAccess(path, cancellationToken);
+            return new ServerFileRenameResult(status, status == AppCapabilityResult.Succeeded ? renamed.Path : null);
         }
 
         public async Task<AppCapabilityResult> DeleteAsync(string path, CancellationToken cancellationToken)
@@ -1097,12 +1171,13 @@ public sealed class ExternalAppContextFactory
             var status = CheckWriteAccess(path, cancellationToken);
             if (status != AppCapabilityResult.Succeeded) return status;
             await files.DeleteAsync(path, cancellationToken);
-            return AppCapabilityResult.Succeeded;
+            return CheckWriteAccess(path, cancellationToken);
         }
 
         private AppCapabilityResult CheckWriteAccess(string path, CancellationToken cancellationToken)
         {
             cancellationToken.ThrowIfCancellationRequested();
+            if (!sourceCurrent()) return AppCapabilityResult.Unavailable;
             if (!permissions.IsGranted(appId, CoreAppPermissions.ServerFilesWrite))
                 return AppCapabilityResult.PermissionDenied;
             if (string.IsNullOrWhiteSpace(path)) return AppCapabilityResult.InvalidArgument;
@@ -1116,6 +1191,7 @@ public sealed class ExternalAppContextFactory
             bool HasGrants() => permissions.IsGranted(appId, CoreAppPermissions.ServerFilesRead)
                 && (!save || permissions.IsGranted(appId, CoreAppPermissions.ServerFilesWrite));
 
+            if (!sourceCurrent()) return new ServerFilePickResult(AppCapabilityResult.Unavailable);
             if (!HasGrants()) return new ServerFilePickResult(AppCapabilityResult.PermissionDenied);
             if (!HasWorkspace) return new ServerFilePickResult(AppCapabilityResult.Unavailable);
             if (owner is not ExternalAppWindowHandle handle || handle.Window.Info.OwnerAppId != appId || !windows.Windows.Contains(handle.Window))
@@ -1147,6 +1223,7 @@ public sealed class ExternalAppContextFactory
                 return ServerFilePickerView.ForDialog(picker, dialog.Result);
             }, new Size(760, 520));
 
+            if (!sourceCurrent()) return new ServerFilePickResult(AppCapabilityResult.Unavailable);
             if (!HasGrants()) return new ServerFilePickResult(AppCapabilityResult.PermissionDenied);
             return HasWorkspace ? new ServerFilePickResult(AppCapabilityResult.Succeeded, path) : new ServerFilePickResult(AppCapabilityResult.Unavailable);
         }

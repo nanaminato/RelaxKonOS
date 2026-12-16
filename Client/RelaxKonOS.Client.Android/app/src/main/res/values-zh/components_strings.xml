@@ -97,4 +97,7 @@
     <string name="components_official_versions_note">服务器和手机同时请求官方版本列表。选择后仍由服务器校验并安装，期间服务可能重启。</string>
     <string name="components_versions_failed">版本列表读取失败，请重试。</string>
     <string name="components_versions_empty">未发现适配当前平台的更新版本。</string>
+    <string name="components_partial">部分组件信息无法核实。</string>
+    <string name="components_pending_check">有待核对的操作，请先查看任务状态。</string>
+    <string name="components_manage_denied">当前账号可查看此组件，但没有管理权限。</string>
 </resources>

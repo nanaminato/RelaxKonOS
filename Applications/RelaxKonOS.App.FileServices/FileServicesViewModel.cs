@@ -1,3 +1,4 @@
+using RelaxKonOS.Protocol.Common;
 using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -44,20 +45,119 @@ public sealed partial class FileServicesViewModel(IServerFileServices client, IA
     public string RuntimeText => FactsAvailable && RuntimeState is { } state ? T("state." + state) : "—";
     private bool CanList => FactsAvailable && Capabilities?.Supported == true &&
         RuntimeState is FileServiceRuntimeState.Running or FileServiceRuntimeState.Stopped;
+    private Observation<FileShareItem>? _shareObservation;
+    public bool ShareCoverageIncomplete => FactsAvailable && _shareObservation is not null &&
+        _shareObservation.Summary.Outcome != ObservationOutcome.Complete;
+    public bool ShowShareWarning => ShareCoverageIncomplete && Shares.Count > 0;
     public string SharesNotice => !FactsAvailable ? string.Empty :
-        T(CanList && Capabilities?.ManagedSharesSupported == true ? "shares_empty" : "shares_unavailable");
+        ShareCoverageIncomplete ? T(_shareObservation!.Summary.Outcome == ObservationOutcome.Partial
+            ? "shares_partial" : "shares_unavailable") :
+        T(CanList && _shareObservation is not null ? "shares_empty" : "shares_unavailable");
+    private bool _usersUnavailable;
     public string UsersNotice => !FactsAvailable ? string.Empty :
-        T(CanList && SupportsSambaCredentials ? "users_empty" : "users_unavailable");
+        T(CanList && !_usersUnavailable && SupportsSambaCredentials ? "users_empty" : "users_unavailable");
+    private SharePermissionDetails? _permissionDetails;
+    private bool _permissionReadFailed;
+    private long _permissionVersion;
+    public string PermissionText
+    {
+        get
+        {
+            if (_permissionReadFailed) return T("refresh_failed");
+            if (_permissionDetails is not { } details) return string.Empty;
+            string Acl(ShareAclSummary? acl) => acl == null ? T("acl.unknown") :
+                string.Join(" · ", new[] { T("acl." + acl.Kind),
+                    acl.HasDeny ? T("acl.deny") : null, acl.HasInherited ? T("acl.inherited") : null }
+                    .Where(text => text != null));
+            var directory = details.UnixDirectory is { } unix
+                ? string.Join(" · ", new[] { Convert.ToString(unix.Mode, 8).PadLeft(4, '0'),
+                    unix.HasAccessAcl ? T("acl.access") : null, unix.HasDefaultAcl ? T("acl.default") : null }
+                    .Where(text => text != null))
+                : Acl(details.DirectoryAcl);
+            return T("share_permissions") + " — " + Acl(details.ShareAcl) + "    " +
+                T("acl.directory") + " — " + directory;
+        }
+    }
+
+    private void ClearPermissionDetails()
+    {
+        _permissionVersion++;
+        _permissionDetails = null;
+        _permissionReadFailed = false;
+        OnPropertyChanged(nameof(PermissionText));
+        InspectPermissionsCommand.NotifyCanExecuteChanged();
+    }
+
+    partial void OnSelectedShareChanged(FileShareDto? value)
+    {
+        ClearPermissionDetails();
+        ResetPatch();
+    }
+
+    private FileShareItem? PermissionTarget() => SelectedShare is { } selected
+        ? _shareObservation?.Items.FirstOrDefault(x => x.Resource.Value.Id == selected.Id) : null;
+
+    private bool CanInspectPermissions() => FactsAvailable && !IsBusy && !IsAwaitingInput && isWindowSessionCurrent()
+        && Capabilities?.SharePermissionReadSupported == true && PermissionTarget() != null;
+
+    [RelayCommand(CanExecute = nameof(CanInspectPermissions))]
+    private async Task InspectPermissionsAsync()
+    {
+        if (!CanInspectPermissions() || PermissionTarget() is not { } item) return;
+        ClearPermissionDetails();
+        var version = _permissionVersion;
+        var key = item.Resource.ResourceKey;
+        bool Current() => isWindowSessionCurrent() && version == _permissionVersion && FactsAvailable
+            && PermissionTarget()?.Resource.ResourceKey == key;
+        try
+        {
+            var details = await client.GetSharePermissionsAsync(key);
+            if (!Current()) return;
+            if (details.ShareRef == key) _permissionDetails = details;
+            else _permissionReadFailed = true;
+        }
+        catch (Exception)
+        {
+            if (Current()) _permissionReadFailed = true;
+        }
+        finally
+        {
+            if (!isWindowSessionCurrent()) InvalidateWindowSession();
+            else OnPropertyChanged(nameof(PermissionText));
+        }
+    }
+
     public bool UnmanagedSelection => SelectedShare is { Managed: false };
+    public string ShareOriginText
+    {
+        get
+        {
+            if (!FactsAvailable || PermissionTarget() is not { } item) return "";
+            var parts = new List<string>();
+            if (item.Resource.ProviderId == "samba.disk") parts.Add(T("origin.source_samba"));
+            if (item.Resource.ProviderId == "windows.netshare") parts.Add(T("origin.source_windows"));
+            parts.Add(T(item.Ownership switch
+            {
+                ShareOwnershipEvidence.NoRecord => "origin.external",
+                ShareOwnershipEvidence.DedicatedFile => "origin.dedicated",
+                ShareOwnershipEvidence.Pending => "origin.ownership_pending",
+                ShareOwnershipEvidence.Recorded => "origin.recorded",
+                _ => "origin.ownership_unknown"
+            }));
+            if (item.Resource.Value.Drifted) parts.Add(T("origin.source_drift"));
+            if (!item.SharePermissionsReadable) parts.Add(T("origin.acl_unverified"));
+            return string.Join(" · ", parts);
+        }
+    }
     public bool IneligibleSelection => SelectedUser is { Eligible: false };
     public bool ShowStart => RuntimeState == FileServiceRuntimeState.Stopped;
     public bool ShowRunningActions => RuntimeState == FileServiceRuntimeState.Running;
-    [ObservableProperty] [NotifyCanExecuteChangedFor(nameof(NewShareCommand), nameof(RefreshCommand), nameof(StartServiceCommand), nameof(StopCommand), nameof(RestartCommand), nameof(EditShareCommand), nameof(DeleteShareCommand), nameof(ToggleUserCommand), nameof(SetSambaPasswordCommand))] private bool _isBusy;
+    [ObservableProperty] [NotifyCanExecuteChangedFor(nameof(NewShareCommand), nameof(RefreshCommand), nameof(StartServiceCommand), nameof(StopCommand), nameof(RestartCommand), nameof(EditShareCommand), nameof(ToggleUserCommand), nameof(SetSambaPasswordCommand))] private bool _isBusy;
     // A modal confirmation or elevation prompt is local UI, not a submitted host operation.
     // Keep commands serialized while it is open without showing the operation progress bar.
-    [ObservableProperty] [NotifyCanExecuteChangedFor(nameof(NewShareCommand), nameof(RefreshCommand), nameof(StartServiceCommand), nameof(StopCommand), nameof(RestartCommand), nameof(EditShareCommand), nameof(DeleteShareCommand), nameof(ToggleUserCommand), nameof(SetSambaPasswordCommand))] private bool _isAwaitingInput;
+    [ObservableProperty] [NotifyCanExecuteChangedFor(nameof(NewShareCommand), nameof(RefreshCommand), nameof(StartServiceCommand), nameof(StopCommand), nameof(RestartCommand), nameof(EditShareCommand), nameof(ToggleUserCommand), nameof(SetSambaPasswordCommand))] private bool _isAwaitingInput;
     [ObservableProperty] [NotifyPropertyChangedFor(nameof(SupportsSambaCredentials))] private FileServiceCapabilitiesDto? _capabilities;
-    [ObservableProperty] [NotifyPropertyChangedFor(nameof(UnmanagedSelection), nameof(SelectedAddress))] [NotifyCanExecuteChangedFor(nameof(EditShareCommand), nameof(DeleteShareCommand))] private FileShareDto? _selectedShare;
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(UnmanagedSelection), nameof(ShareOriginText), nameof(SelectedAddress))] [NotifyCanExecuteChangedFor(nameof(EditShareCommand))] private FileShareDto? _selectedShare;
     [ObservableProperty] [NotifyPropertyChangedFor(nameof(UserToggleText), nameof(IneligibleSelection))] [NotifyCanExecuteChangedFor(nameof(ToggleUserCommand), nameof(SetSambaPasswordCommand))] private FileServiceUserDto? _selectedUser;
     [ObservableProperty] private string _shareName = string.Empty;
     [ObservableProperty] private string _sharePath = string.Empty;
@@ -81,6 +181,16 @@ public sealed partial class FileServicesViewModel(IServerFileServices client, IA
     {
         FactsAvailable = false;
         Capabilities = null; RuntimeState = null; VersionText = "—"; Connection = null; AddressFormat = 0;
+        _shareObservation = null;
+        _permissionEditorTarget = null;
+        _permissionEditorRevision = null;
+        _detached = null;
+        _pendingPatch = null;
+        SetRecovered([]);
+        _lastPatchId = null;
+        _patchResult = null;
+        ResetPatch();
+        ClearPermissionDetails();
         Shares.Clear(); Users.Clear(); SelectedShare = null; SelectedUser = null;
         ShareName = SharePath = ShareDescription = string.Empty;
         ShareReadOnly = ShareGuestAllowed = false; ShareEnabled = true;
@@ -90,7 +200,7 @@ public sealed partial class FileServicesViewModel(IServerFileServices client, IA
         OnPropertyChanged(nameof(CanEditShareDraft));
         NotifyActions();
     }
-    public bool CanManage => isWindowSessionCurrent() && FactsAvailable && permissions.IsGranted(AppPermissions.ServerFileServicesManage) && !IsBusy && !IsAwaitingInput && Capabilities is { Supported: true, ManagedSharesSupported: true } && RuntimeState is FileServiceRuntimeState.Running or FileServiceRuntimeState.Stopped;
+    public bool CanManage => !HasPendingPatch && isWindowSessionCurrent() && FactsAvailable && !_usersUnavailable && permissions.IsGranted(AppPermissions.ServerFileServicesManage) && !IsBusy && !IsAwaitingInput && Capabilities is { Supported: true } && RuntimeState is FileServiceRuntimeState.Running or FileServiceRuntimeState.Stopped;
     public FileServiceRuntimeState? RuntimeState { get; private set; }
     public string PlatformText => !isWindowSessionCurrent() ? T("session_ended") : Capabilities switch
     {
@@ -119,9 +229,8 @@ public sealed partial class FileServicesViewModel(IServerFileServices client, IA
         var comparison = windows ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
         return normalized.Split(separator).Contains("..") || !(normalized.Equals(root, comparison) || normalized.StartsWith(root + separator, comparison));
     }
-    public Func<string, Task<bool>>? ConfirmDeleteAsync { get; set; }
-    private bool CanStart() => CanManage && RuntimeState == FileServiceRuntimeState.Stopped;
-    private bool CanStop() => CanManage && RuntimeState == FileServiceRuntimeState.Running;
+    private bool CanStart() => CanManage && Capabilities?.ServiceControlSupported == true && RuntimeState == FileServiceRuntimeState.Stopped;
+    private bool CanStop() => CanManage && Capabilities?.ServiceControlSupported == true && RuntimeState == FileServiceRuntimeState.Running;
     private string T(string key) => localize("file_services." + key);
     private Func<string> Ref(string key) => Message("file_services." + key);
     private Func<string> Problem(string code) => Message("file_services.problem." + code, code);
@@ -146,7 +255,14 @@ public sealed partial class FileServicesViewModel(IServerFileServices client, IA
 
     private void NotifyActions()
     {
-        foreach (var command in new IRelayCommand[] { RefreshCommand, StartServiceCommand, StopCommand, RestartCommand, NewShareCommand, EditShareCommand, DeleteShareCommand, ToggleUserCommand, SetSambaPasswordCommand }) command.NotifyCanExecuteChanged();
+        NotifyConflict();
+        NotifySubmission();
+        PreviewPatchCommand.NotifyCanExecuteChanged();
+        foreach (var command in new IRelayCommand[] { RefreshCommand, StartServiceCommand, StopCommand, RestartCommand, NewShareCommand, EditShareCommand, ToggleUserCommand, SetSambaPasswordCommand }) command.NotifyCanExecuteChanged();
+        InspectPermissionsCommand.NotifyCanExecuteChanged();
+        OnPropertyChanged(nameof(ShareCoverageIncomplete));
+        OnPropertyChanged(nameof(ShareOriginText));
+        OnPropertyChanged(nameof(ShowShareWarning));
         OnPropertyChanged(nameof(SharesNotice));
         OnPropertyChanged(nameof(UsersNotice));
         OnPropertyChanged(nameof(RuntimeText));
@@ -155,6 +271,7 @@ public sealed partial class FileServicesViewModel(IServerFileServices client, IA
         OnPropertyChanged(nameof(PlatformText)); OnPropertyChanged(nameof(PlatformHelp)); OnPropertyChanged(nameof(SupportsInstall)); OnPropertyChanged(nameof(VersionText));
         OnPropertyChanged(nameof(FactsAvailable)); OnPropertyChanged(nameof(CanManage));
     }
+    public bool CanChangeShareLocation => _editingShareId is null;
     public bool IsWindowsServer => Capabilities?.WindowsShareSecuritySupported == true;
     public void AddSharePermission(string principal = "", FileShareAccess access = FileShareAccess.Read) => SharePermissions.Add(new FileSharePermissionEditor(localize, principal, access, IsWindowsServer,
         SupportsSambaCredentials ? Users.Where(user => user.Eligible).Select(user => user.Username) : []));
@@ -167,7 +284,6 @@ public sealed partial class FileServicesViewModel(IServerFileServices client, IA
     public Func<Task<string?>>? RequestSambaPasswordAsync { get; set; }
     private bool _shareEditorOpen;
     private string? _editingShareId;
-    private FileShareDto? _editingShareBaseline;
     private long _shareEditorVersion;
     private bool _pickingSharePath;
     public async Task StartAsync() => await RefreshAsync();
@@ -185,33 +301,49 @@ public sealed partial class FileServicesViewModel(IServerFileServices client, IA
     private async Task LoadAsync()
     {
         EnsureWindowSession();
+        ClearPermissionDetails();
         FactsAvailable = false;
         NotifyActions();
+        InvalidatePatch();
         var capabilities = await client.GetCapabilitiesAsync();
         EnsureWindowSession();
         var status = await client.GetStatusAsync();
         EnsureWindowSession();
-        IReadOnlyList<FileShareDto> shares = [];
+        Observation<FileShareItem>? shares = null;
         IReadOnlyList<FileServiceUserDto> users = [];
+        var usersUnavailable = false;
         if (capabilities.Supported && status.State is FileServiceRuntimeState.Running or FileServiceRuntimeState.Stopped)
         {
-            if (capabilities.ManagedSharesSupported) shares = await client.ListSharesAsync();
+            if (capabilities.NativeSharesSupported) shares = await client.ObserveSharesAsync();
             EnsureWindowSession();
-            if (capabilities.SambaCredentialsSupported) users = await client.ListUsersAsync();
+            if (capabilities.SambaCredentialsSupported)
+            {
+                try { users = await client.ListUsersAsync(); }
+                catch (Exception ex) when (ex is HttpRequestException { StatusCode: null or >= System.Net.HttpStatusCode.InternalServerError }
+                    or TimeoutException or OperationCanceledException { InnerException: TimeoutException }
+                    or System.Text.Json.JsonException)
+                {
+                    usersUnavailable = true;
+                }
+            }
             EnsureWindowSession();
         }
         var connection = await client.GetConnectionAsync();
         EnsureWindowSession();
-        // Publish a complete snapshot only after every required read succeeds. A failed
-        // refresh preserves the last display, but it cannot authorize another mutation.
+        // A missing account list still permits inspection of fresh shares, never a mutation.
+        _usersUnavailable = usersUnavailable;
         var selectedShareId = SelectedShare?.Id;
         var selectedUsername = SelectedUser?.Username;
         Capabilities = capabilities;
         RuntimeState = status.State; VersionText = status.Version ?? "—";
         Shares.Clear(); Users.Clear();
-        foreach (var share in shares) Shares.Add(share);
+        _shareObservation = shares;
+        if (shares is not null)
+            foreach (var item in shares.Items) Shares.Add(item.Resource.Value);
         foreach (var user in users) Users.Add(user);
+        _patchRefreshRequired = false;
         SelectedShare = Shares.FirstOrDefault(share => share.Id == selectedShareId);
+        ResetPatch();
         SelectedUser = Users.FirstOrDefault(user => user.Username == selectedUsername);
         Connection = connection;
         Status = status.HealthProblemCode is { } code ? Problem(code) :
@@ -227,60 +359,45 @@ public sealed partial class FileServicesViewModel(IServerFileServices client, IA
         targetCurrent: () => FactsAvailable && RuntimeState == FileServiceRuntimeState.Running, targetFailure: "operation_failed") : Task.CompletedTask;
     [RelayCommand(CanExecute = nameof(CanStop))] private Task RestartAsync() => CanStop() ? Apply(() => client.LifecycleAsync(SmbLifecycleAction.Restart),
         targetCurrent: () => FactsAvailable && RuntimeState == FileServiceRuntimeState.Running, targetFailure: "operation_failed") : Task.CompletedTask;
-    [RelayCommand(CanExecute = nameof(CanManage))] private async Task NewShareAsync()
+    private bool CanChangeShares() => CanManage && Capabilities?.NativeSharesSupported == true && _shareObservation?.Summary.Outcome == ObservationOutcome.Complete;
+    private bool AllowsShareAction(string id, string action) =>
+        _shareObservation?.Summary.Outcome == ObservationOutcome.Complete &&
+        _shareObservation.Items.Any(item => item.Resource.Value.Id == id &&
+            item.Resource.Value is { Managed: true, Drifted: false } &&
+            item.Resource.Actions.Any(a => a.Action == action &&
+                a.Availability is ActionAvailability.Allowed or ActionAvailability.RequiresConfirmation));
+
+    private bool CanCreateShare() => CanChangeShares() && IsWindowsServer && Capabilities?.ShareCreationSupported == true &&
+        permissions.IsGranted(AppPermissions.ServerFileServicesRead);
+    [RelayCommand(CanExecute = nameof(CanCreateShare))] private async Task NewShareAsync()
     {
-        if (!CanManage || _shareEditorOpen) return;
+        if (!CanCreateShare() || _shareEditorOpen) return;
         ClearEditor();
         await OpenShareEditorAsync(false);
     }
-    [RelayCommand(CanExecute = nameof(CanEditShare))] private async Task EditShareAsync()
-    {
-        if (!CanManage || _shareEditorOpen) return;
-        if (SelectedShare is null || !SelectedShare.Managed) { Status = Message("file_services.status.managed_only", "Only RelaxKonOS-managed shares can be edited."); return; }
-        ShareName = SelectedShare.Name; SharePath = SelectedShare.Path; ShareDescription = SelectedShare.Description ?? string.Empty; ShareReadOnly = SelectedShare.ReadOnly; ShareEnabled = SelectedShare.Enabled; ShareGuestAllowed = SelectedShare.GuestAllowed;
-        SharePermissions.Clear();
-        foreach (var permission in SelectedShare.Permissions.Where(permission => !IsGeneratedWindowsGuestPermission(permission)))
-            AddSharePermission(permission.Principal, permission.Access);
-        if (SharePermissions.Count == 0) AddSharePermission();
-        await OpenShareEditorAsync(true);
-    }
+    [RelayCommand(CanExecute = nameof(CanEditShare))] private Task EditShareAsync() => EditPermissionsAsync();
     private async Task OpenShareEditorAsync(bool editing)
     {
         if (ShowShareEditorAsync is null) return;
         _shareEditorOpen = true;
         _shareEditorVersion++;
         _editingShareId = editing ? SelectedShare?.Id : null;
-        _editingShareBaseline = editing && SelectedShare is { } original
-            ? original with { Permissions = original.Permissions.ToArray() } : null;
+        OnPropertyChanged(nameof(CanChangeShareLocation));
         try { await ShowShareEditorAsync(editing); }
-        finally { _shareEditorOpen = false; _editingShareId = null; _editingShareBaseline = null; _shareEditorVersion++; }
+        finally
+        {
+            _shareEditorOpen = false;
+            _editingShareId = null;
+            _shareEditorVersion++;
+            OnPropertyChanged(nameof(CanChangeShareLocation));
+        }
     }
     public async Task<bool> SaveShareAsync(bool editing)
     {
         if (_shareEditorOpen && editing != (_editingShareId is not null))
         { Status = Ref("share_target_changed"); return false; }
-        if (!CanManage || !TryShareRequest(out var request)) return false;
-        var id = _shareEditorOpen ? _editingShareId : SelectedShare?.Id;
-        bool TargetCurrent() => FactsAvailable && (!editing || (id is not null
-            && Shares.Any(share => share.Id == id && share.Managed
-                && (_editingShareBaseline is null || SameShare(share, _editingShareBaseline)))));
-        if (editing && (id is null || !TargetCurrent())) { Status = Ref("share_target_changed"); return false; }
-        return await Apply(() => editing ? client.UpdateShareAsync(id!, request) : client.CreateShareAsync(request),
-            request.Enabled && RequiresSharePathWarning(request.Path, IsWindowsServer)
-                ? () => ConfirmSharePathAsync?.Invoke(request.Path) ?? Task.FromResult(false) : null, TargetCurrent);
-    }
-    private static bool SameShare(FileShareDto current, FileShareDto original) =>
-        current.Id == original.Id && current.Name == original.Name && current.Path == original.Path
-        && current.Description == original.Description && current.ReadOnly == original.ReadOnly
-        && current.Enabled == original.Enabled && current.GuestAllowed == original.GuestAllowed
-        && current.Managed == original.Managed && current.Drifted == original.Drifted
-        && current.Permissions.SequenceEqual(original.Permissions);
-    [RelayCommand(CanExecute = nameof(CanEditShare))] private async Task DeleteShareAsync()
-    {
-        if (!CanEditShare() || SelectedShare is not { Managed: true } share || ConfirmDeleteAsync is null) return;
-        var baseline = share with { Permissions = share.Permissions.ToArray() };
-        await Apply(() => client.DeleteShareAsync(share.Id), () => ConfirmDeleteAsync(share.Name),
-            () => FactsAvailable && Shares.Any(current => current.Id == share.Id && current.Managed && SameShare(current, baseline)));
+        if (editing) return await SavePermissionsAsync();
+        return await SaveCreationAsync();
     }
     [RelayCommand(CanExecute = nameof(CanUser))] private Task ToggleUserAsync() => CanUser() && SelectedUser is { } user
         ? Apply(() => client.SetUserEnabledAsync(user.Username, !user.Enabled), targetCurrent: () => UserCurrent(user), targetFailure: "user_target_changed") : Task.CompletedTask;
@@ -307,18 +424,24 @@ public sealed partial class FileServicesViewModel(IServerFileServices client, IA
         finally { password = null!; }
     }
     private bool CanRead() => isWindowSessionCurrent() && permissions.IsGranted(AppPermissions.ServerFileServicesRead) && !IsBusy && !IsAwaitingInput;
-    private bool CanEditShare() => CanManage && SelectedShare is { Managed: true };
+    private bool CanEditShare() => CanChangeShares() && IsWindowsServer &&
+        permissions.IsGranted(AppPermissions.ServerFileServicesRead) &&
+        Capabilities is { SharePermissionReadSupported: true, SharePermissionChangeSupported: true } &&
+        PermissionTarget() is { Ownership: ShareOwnershipEvidence.Recorded, SharePermissionsReadable: true,
+            Resource: { ProviderId: "windows.netshare", Revision.Length: > 0,
+                Value: { Managed: true, Drifted: false, GuestAllowed: false } share } } &&
+        AllowsShareAction(share.Id, "edit");
     private bool CanUser() => CanManage && Capabilities?.SambaCredentialsSupported == true && SelectedUser is { Eligible: true };
     public async Task PickSharePathAsync()
     {
-        if (ShowSharePathPickerAsync is null || !CanEditShareDraft || _pickingSharePath) return;
+        if (ShowSharePathPickerAsync is null || !CanChangeShareLocation || !CanEditShareDraft || _pickingSharePath) return;
         var version = _shareEditorVersion;
         var originalPath = SharePath;
         _pickingSharePath = true;
         try
         {
             var path = await ShowSharePathPickerAsync();
-            if (version == _shareEditorVersion && CanEditShareDraft && SharePath == originalPath
+            if (version == _shareEditorVersion && CanChangeShareLocation && CanEditShareDraft && SharePath == originalPath
                 && !string.IsNullOrWhiteSpace(path)) SharePath = path;
         }
         finally { _pickingSharePath = false; }
@@ -330,22 +453,6 @@ public sealed partial class FileServicesViewModel(IServerFileServices client, IA
         AddSharePermission();
         ShareReadOnly = ShareGuestAllowed = false;
         ShareEnabled = true;
-    }
-    private bool IsGeneratedWindowsGuestPermission(FileSharePermissionDto permission) =>
-        IsWindowsServer && ShareGuestAllowed && (permission.Principal is "S-1-5-7" or "S-1-5-32-546");
-    private bool TryShareRequest(out UpsertFileShareRequest request)
-    {
-        request = default!;
-        if (string.IsNullOrWhiteSpace(ShareName) || string.IsNullOrWhiteSpace(SharePath))
-        { Status = Ref("validation"); return false; }
-        var rules = new List<FileSharePermissionDto>();
-        foreach (var item in SharePermissions)
-        {
-            if (string.IsNullOrWhiteSpace(item.Principal)) { Status = Message("file_services.share_permission_invalid", "Each permission requires a principal."); return false; }
-            if (!item.HasValidPrincipal) { Status = Ref("windows_sid_required"); return false; }
-            rules.Add(new FileSharePermissionDto(item.Principal.Trim(), item.SelectedAccess.Value));
-        }
-        request = new UpsertFileShareRequest(ShareName.Trim(), SharePath.Trim(), string.IsNullOrWhiteSpace(ShareDescription) ? null : ShareDescription.Trim(), ShareReadOnly, ShareEnabled, ShareGuestAllowed, rules); return true;
     }
     private async Task<bool> Apply(Func<Task<FileServiceOperationResultDto>> action, Func<Task<bool>>? confirm = null, Func<bool>? targetCurrent = null, string targetFailure = "share_target_changed")
     {
@@ -384,7 +491,9 @@ public sealed partial class FileServicesViewModel(IServerFileServices client, IA
                 Status = result.Succeeded ? Ref("success_refresh_failed") : FailedRefresh(result.ProblemCode);
                 return result.Succeeded;
             }
-            Status = result.Succeeded ? Message("file_services.status.operation_completed", "SMB operation completed.") : result.ProblemCode is { } code ? Problem(code) : Ref("operation_failed");
+            Status = result.Succeeded
+                ? result.ConfigurationOnly ? Ref("patch_configuration") : Message("file_services.status.operation_completed", "SMB operation completed.")
+                : result.ProblemCode is { } code ? Problem(code) : Ref("operation_failed");
             return result.Succeeded;
         }
         catch (HttpRequestException ex) when (ex.StatusCode is not null && ex.Message.StartsWith("file-services.", StringComparison.Ordinal))

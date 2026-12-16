@@ -215,31 +215,48 @@ public sealed partial class TaskManagerViewModel : ObservableObject, IAsyncDispo
         else await RefreshPerformanceAsync();
     }
 
+    public Func<string, string, string, Task<bool>>? ConfirmTerminationAsync { get; set; }
+
     [RelayCommand(CanExecute = nameof(CanKill))]
     private async Task KillProcessAsync()
     {
         var process = SelectedProcess?.Process;
-        if (!CanKill || process?.StartTime is null) return;
-        KillFeedback = _text.Format("task_manager.process.terminating", process.Name, process.Id);
+        if (!CanKill || process?.StartTime is not { } start || ConfirmTerminationAsync is not { } confirm) return;
+        var generation = _processModeGeneration;
+        var administrator = IsAdministratorMode;
+        bool SameTarget() => CanKill && _connection.IsCurrent && _processModeGeneration == generation
+            && IsAdministratorMode == administrator && SelectedProcess?.Process is { } selected
+            && selected.Id == process.Id && selected.StartTime == start;
+        var submitted = false;
         try
         {
-            if (!await EnsureProcessPermissionAsync(request: true)) return;
-            var result = await _processes.TerminateAsync(process.Id, process.StartTime.Value, IsAdministratorMode, _lifetime.Token);
-            if (_disposed != 0 || !_connection.IsCurrent) return;
-            if (result.Success) { KillFeedback = _text.Format("task_manager.process.terminated", process.Name, process.Id); SelectedProcess = null; }
+            if (!SameTarget() || !await EnsureProcessPermissionAsync(request: true) || !SameTarget()) return;
+            var label = _text.Get("task_manager.end_task");
+            if (!await confirm(label, _text.Format("task_manager.process.confirm_end", process.Name, process.Id,
+                    start.ToLocalTime().ToString("O")), label)
+                || !SameTarget() || !await EnsureProcessPermissionAsync(request: false) || !SameTarget()) return;
+            KillFeedback = _text.Format("task_manager.process.terminating", process.Name, process.Id);
+            submitted = true;
+            var result = await _processes.TerminateAsync(process.Id, start, administrator, _lifetime.Token);
+            if (_disposed != 0 || !_connection.IsCurrent || generation != _processModeGeneration) return;
+            if (result.Success)
+            {
+                KillFeedback = _text.Format("task_manager.process.terminated", process.Name, process.Id);
+                if (SameTarget()) SelectedProcess = null;
+            }
             else if (result.ProblemCode == "process.termination_unverified") KillFeedback = TerminationProblem(result);
-            else if (result.RequiresElevation) KillFeedback = _text.Format("task_manager.process.elevation_required", process.Name, process.Id, TerminationProblem(result));
+            else if (result.RequiresElevation && result.ProblemCode == "process.permission_denied") KillFeedback = _text.Format("task_manager.process.elevation_required", process.Name, process.Id, TerminationProblem(result));
             else KillFeedback = _text.Format("task_manager.process.termination_failed", TerminationProblem(result));
         }
         catch (Exception)
         {
-            if (_disposed == 0 && _connection.IsCurrent)
+            if (submitted && _disposed == 0 && _connection.IsCurrent)
                 KillFeedback = _text.Get("task_manager.termination.unverified");
         }
         finally
         {
             // A transport failure leaves the outcome unknown. Reconcile without replaying the mutation.
-            if (_disposed == 0 && _connection.IsCurrent)
+            if (submitted && _disposed == 0 && _connection.IsCurrent && generation == _processModeGeneration)
                 await RefreshProcessesAsync();
         }
     }
@@ -251,7 +268,8 @@ public sealed partial class TaskManagerViewModel : ObservableObject, IAsyncDispo
         "process.termination_unverified" => "task_manager.termination.unverified",
         _ => "task_manager.termination.failed",
     });
-    private bool CanKill => CanRefresh && !_processListExpired && SelectedProcess?.Process.StartTime is not null;
+    private bool CanKill => CanRefresh && !_processListExpired
+        && SelectedProcess?.Process is { Id: > 0, StartTime: { } start } && start != default;
     partial void OnIsLoadingChanged(bool value) => NotifyActions();
     private void NotifyActions()
     {

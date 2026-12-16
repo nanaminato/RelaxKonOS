@@ -18,15 +18,20 @@ internal sealed class ExternalTerminalWorkspacePreferences(ExternalServerConnect
 
     public Task LoadAsync() => connection.IsCurrent ? preferences.EnsureLoadedAsync() : Task.CompletedTask;
 
-    public async Task SaveAsync(TerminalSettingsDto appearance)
+    public long? AppearanceRevision => connection.IsCurrent ? preferences.TerminalRevision : null;
+
+    public async Task<WorkspaceSettingsSnapshot<TerminalSettingsDto>> SaveAsync(WorkspaceSettingsUpdate<TerminalSettingsDto> update)
     {
         if (!connection.IsCurrent || connection.Session is not
             { EffectiveBaseUrl: { } url, Tokens: { } tokens, CurrentWorkspace.Id: var workspace })
-            return;
+            throw new OperationCanceledException();
         using var lifetime = new CancellationTokenSource();
         using var invalidation = connection.ObserveInvalidation(lifetime.Cancel);
         lifetime.Token.ThrowIfCancellationRequested();
-        await client.SaveAsync(url, tokens.AccessToken, workspace, appearance, lifetime.Token);
+        if (update.ExpectedRevision is null or < 0) throw new InvalidOperationException("settings.revision_required");
+        var saved = await client.SaveAsync(url, tokens.AccessToken, workspace, update, lifetime.Token);
+        if (!connection.IsCurrent) throw new OperationCanceledException();
+        return saved;
     }
 
     private sealed class Observer : IDisposable

@@ -719,6 +719,33 @@ internal static class ImageViewerWorkspaceChecks
             Check(picker.HasImage && picker.CurrentPath == "/test/chosen.svg" && blank.Title == "chosen.svg · Image Viewer Pilot"
                 && fixture.Options is { Mode: ServerFilePickerMode.OpenFile, Title: "Open image" }
                 && fixture.Options.Filters!.Single().Patterns.Contains("*.svg"), "Ctrl+O did not open a filtered server image.");
+            var pendingPicker = fixture.PendingPicker = new();
+            var picking = picker.OpenImageCommand.ExecuteAsync(null);
+            picker.OpenPathAsync("/newer.svg").GetAwaiter().GetResult();
+            pendingPicker.SetResult(new(AppCapabilityResult.Succeeded, "/older.svg"));
+            picking.GetAwaiter().GetResult();
+            fixture.PendingPicker = null;
+            Check(picker.CurrentPath == "/newer.svg" && fixture.ReadPath == "/newer.svg",
+                "A late picker read the superseded path.");
+            var slow = fixture.Pending = new();
+            var slowLoad = picker.OpenPathAsync("/slow.svg");
+            fixture.Pending = null;
+            picker.OpenPathAsync("/fast.svg").GetAwaiter().GetResult();
+            var stale = new MemoryStream(Svg);
+            slow.SetResult(new(AppCapabilityResult.Succeeded, stale, "slow.svg"));
+            slowLoad.GetAwaiter().GetResult();
+            Check(!stale.CanRead && picker.CurrentPath == "/fast.svg", "Late stream replaced the current selection.");
+            var revoked = fixture.Pending = new();
+            var revokedLoad = picker.OpenPathAsync("/revoked.svg");
+            fixture.Pending = null;
+            fixture.ReadPermission = AppPermissionStatus.Denied;
+            var rejected = new MemoryStream(Svg);
+            revoked.SetResult(new(AppCapabilityResult.Succeeded, rejected, "revoked.svg"));
+            revokedLoad.GetAwaiter().GetResult();
+            Check(!rejected.CanRead && !picker.HasImage && picker.CurrentPath is null && picker.NeedsPermission,
+                "Late image survived permission loss.");
+            fixture.ReadPermission = AppPermissionStatus.Granted;
+            picker.OpenPathAsync("/test/chosen.svg").GetAwaiter().GetResult();
             picker.ResetZoomCommand.Execute(null);
             var displayed = picker.ImageSource;
             fixture.PickResult = new(AppCapabilityResult.Succeeded);
@@ -831,8 +858,12 @@ internal static class ImageViewerWorkspaceChecks
             denied.ResetZoomCommand.Execute(null);
             denied.RotateRightCommand.Execute(null);
             var original = denied.ImageSource;
-            fixture.ReadPermission = AppPermissionStatus.Denied;
+            // Per-file rejection while the app still has its read grant.
+            fixture.Pending = new();
+            fixture.Pending.SetResult(new(AppCapabilityResult.PermissionDenied, null, null));
             denied.OpenPathAsync("/test/replacement.svg").GetAwaiter().GetResult();
+            fixture.Pending = null;
+            fixture.ReadPermission = AppPermissionStatus.Denied;
             Dispatcher.UIThread.RunJobs();
             host.UpdateLayout();
             Check(deniedView.FindControl<Button>("RetryReplacement")!.IsEffectivelyVisible &&
@@ -941,11 +972,9 @@ internal static class ImageViewerWorkspaceChecks
             fixture.ReadPermission = AppPermissionStatus.Denied;
             denied.OpenImageCommand.ExecuteAsync(null).GetAwaiter().GetResult();
             Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
-            Check(!denied.CanRetry && denied.NeedsPermission, "Picker denial must not retry an unrelated path.");
-            Check(!link.IsEffectivelyVisible && zoomControl.IsEffectivelyVisible &&
-                zoomControl.TranslatePoint(default, deniedView)!.Value.Y >=
-                    notice.TranslatePoint(default, deniedView)!.Value.Y + notice.Bounds.Height,
-                "Zoom returns to the action row when the retry target disappears.");
+            Check(!denied.HasImage && !denied.CanRetry && denied.NeedsPermission, "Revoked picker retained image or retry path.");
+            Check(!link.IsEffectivelyVisible && !zoomControl.IsEffectivelyVisible,
+                "Revoked permission clears the image, retry link and zoom bar.");
             fixture.ReadPermission = AppPermissionStatus.Granted;
             denied.OpenPathAsync("/test/replacement.svg").GetAwaiter().GetResult();
             Dispatcher.UIThread.RunJobs();
@@ -1043,6 +1072,8 @@ public class ImageViewerPackageFixture : DispatchProxy, IServerFiles, IExternalA
     public AppPermissionStatus ReadPermission { get; set; } = AppPermissionStatus.Granted;
     public int PermissionRequests { get; private set; }
     public bool IsSshSession { get; set; }
+    public EditorWriteCapabilities GetEditorWriteCapabilities(string path) =>
+        new(false, false, null, null, AppCapabilityResult.Unavailable);
     public bool IsPathCaseSensitive => true;
     public IAppActivation? Activations { get; set; }
     public ITerminalSessionDiscovery? TerminalSessions { get; set; }
@@ -1092,12 +1123,13 @@ public class ImageViewerPackageFixture : DispatchProxy, IServerFiles, IExternalA
         => throw new NotSupportedException();
     public Task<AppCapabilityResult> DeleteAsync(string path, CancellationToken cancellationToken = default)
         => throw new NotSupportedException();
+    public TaskCompletionSource<ServerFilePickResult>? PendingPicker { get; set; }
     public ServerFilePickResult PickResult { get; set; } = new(AppCapabilityResult.Succeeded);
     public ServerFilePickerOptions? Options { get; private set; }
     public Task<ServerFilePickResult> PickAsync(IExternalAppWindowHandle owner, ServerFilePickerOptions options, ManagedWindow? dialogOwner = null)
     {
         Options = options;
-        return PendingPick?.Task ?? Task.FromResult(PickResult);
+        return PendingPick?.Task ?? PendingPicker?.Task ?? Task.FromResult(PickResult);
     }
 
     public AppPermissionStatus GetStatus(string permissionId) => ReadPermission;

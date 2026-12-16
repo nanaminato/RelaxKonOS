@@ -576,12 +576,14 @@ internal static void VerifyLinuxUserStagingOperations(string root)
         && File.ReadAllBytes(destination).SequenceEqual<byte>([1, 2, 3, 4, 5, 6]),
         "Committing a staging file did not rename it onto its destination.");
 
-    RelaxKonOS.PrivilegedHelper.LinuxUserFileOperations.DeleteStagingFile(destination);
-    var secondDeleteThrew = false;
-    try { RelaxKonOS.PrivilegedHelper.LinuxUserFileOperations.DeleteStagingFile(destination); }
-    catch { secondDeleteThrew = true; }
-    TestAssert.Assert(!File.Exists(destination) && !secondDeleteThrew,
+    TestAssert.Assert(RelaxKonOS.PrivilegedHelper.LinuxUserFileOperations.DeleteStagingFile(destination)
+        && !File.Exists(destination) && RelaxKonOS.PrivilegedHelper.LinuxUserFileOperations.DeleteStagingFile(destination),
         "Deleting a staging file must remove it and must not fail when it is already gone.");
+    Directory.CreateDirectory(destination);
+    var child = Path.Combine(destination, "keep.txt");
+    File.WriteAllText(child, "keep");
+    TestAssert.Assert(!RelaxKonOS.PrivilegedHelper.LinuxUserFileOperations.DeleteStagingFile(destination)
+        && File.ReadAllText(child) == "keep", "A directory replacing a staging file must survive cleanup.");
 }
 
 [System.Runtime.InteropServices.DllImport("libc.so.6", EntryPoint = "mkfifo", SetLastError = true)]

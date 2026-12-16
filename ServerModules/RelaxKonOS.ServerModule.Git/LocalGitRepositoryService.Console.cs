@@ -1,3 +1,4 @@
+using RelaxKonOS.ServerModule.Git.Contracts;
 using System.Security.Claims;
 using System.Collections.Concurrent;
 using System.Text.Json;
@@ -41,28 +42,28 @@ public sealed partial class LocalGitRepositoryService
         }
         return result;
     }
-    public async Task<IReadOnlyList<GitConsoleEntryDto>> GetConsoleAsync(Guid id, Guid userId, long after = 0, CancellationToken cancellationToken = default)
+    public async Task<IReadOnlyList<GitConsoleEntryDto>> GetConsoleAsync(GitWorktreeTarget target, Guid userId, long after = 0, CancellationToken cancellationToken = default)
     {
-        var repo = await GetRepoOrThrowAsync(id, userId, cancellationToken);
+        var repo = RequireTarget(target, userId, cancellationToken);
         var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
-        var root = Path.GetFullPath(repo.Path);
+        var root = Path.GetFullPath(repo.Root);
         return _consoleRecords.Where(record => record.User == userId && record.Entry.Sequence > after && string.Equals(record.Root, root, comparison))
             .Select(record => record.Entry).OrderBy(entry => entry.Sequence).ToArray();
     }
-    public async Task<IReadOnlyList<GitGraphCommitDto>> GetGraphAsync(Guid id, Guid userId, string? reference = null, CancellationToken cancellationToken = default)
+    public async Task<IReadOnlyList<GitGraphCommitDto>> GetGraphAsync(GitWorktreeTarget target, Guid userId, string? reference = null, CancellationToken cancellationToken = default)
     {
-        var repo = await GetRepoOrThrowAsync(id, userId, cancellationToken);
+        var repo = RequireTarget(target, userId, cancellationToken);
         var git = ResolveGitPathOrThrow();
         List<string> args = ["log", "--topo-order", "--format=%H%x09%P", "-n", "500"];
-        var head = await RunGitAsync(git, repo.Path, ["rev-parse", "--verify", "HEAD"], cancellationToken);
+        var head = await RunGitAsync(git, repo.Root, ["rev-parse", "--verify", "HEAD"], cancellationToken);
         var headSha = head.Success ? head.Output.Trim() : null;
-        if (!string.IsNullOrWhiteSpace(reference)) args.Add(await CommitShaAsync(git, repo.Path, reference, cancellationToken));
+        if (!string.IsNullOrWhiteSpace(reference)) args.Add(await CommitShaAsync(git, repo.Root, reference, cancellationToken));
         else
         {
             args.Add("--all");
             if (head.Success) args.Add("HEAD");
         }
-        var result = await RunGitAsync(git, repo.Path, args, cancellationToken);
+        var result = await RunGitAsync(git, repo.Root, args, cancellationToken);
         if (!result.Success) throw new InvalidOperationException("Cannot read Git graph.");
         return result.Output.Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(line => line.TrimEnd('\r').Split('\t'))
             .Select(parts => new GitGraphCommitDto(parts[0], parts.Length > 1 ? parts[1].Split(' ', StringSplitOptions.RemoveEmptyEntries) : [], parts[0] == headSha)).ToArray();

@@ -29,7 +29,13 @@ public sealed class DataProtectionSecretStore(RelaxKonOsDbContext db, IDataProte
     {
         var record = await db.TunnelSecrets.AsNoTracking().SingleOrDefaultAsync(x => x.ServerProfileId == profileId && x.Purpose == "token", ct);
         if (record is null) return null;
-        try { return _protector.Unprotect(record.ProtectedValue); }
+        return UnprotectSnapshot(record.ProtectedValue);
+    }
+
+    // A publish review must decrypt the exact ciphertext whose version it recorded.
+    internal string UnprotectSnapshot(string ciphertext)
+    {
+        try { return _protector.Unprotect(ciphertext); }
         catch { throw new SecretValidationException("tunnel.secret_unavailable"); }
     }
 

@@ -7,7 +7,7 @@ namespace RelaxKonOS.Protocol.UserExecution;
 /// <summary>Protocol constants for the dedicated, local-only user-execution channel.</summary>
 public static class UserExecutionProtocol
 {
-    public const string Version = "1.11";
+    public const string Version = "1.18";
     // A 12 MiB payload expands to 16 MiB in base64; leave bounded room for the JSON envelope.
     public const int MaximumRequestBytes = 17 * 1024 * 1024;
     public const int MaximumFileContentBytes = 12 * 1024 * 1024;
@@ -76,10 +76,24 @@ public enum UserExecutionOperationKind
     FileDeleteStaging,
     FileCommitStaging,
     GitExecute,
+    GitDirectoryIdentity,
+    GitPlainRevision,
+    GitSearchDirectory,
+    GitFileRevisions,
+    GitTextRead,
+    GitTextWrite,
     GitConflictSnapshot,
     GitConflictWrite,
     TerminalStart,
+    FileDirectorySecurity,
+    FileReadPinnedSet,
 }
+
+public sealed record DirectorySecurityEvidence(
+    [property: JsonRequired] string Identity,
+    [property: JsonRequired] string Revision,
+    [property: JsonRequired, JsonIgnore(Condition = JsonIgnoreCondition.Never)] FileServices.ShareAclSummary? Windows,
+    [property: JsonRequired, JsonIgnore(Condition = JsonIgnoreCondition.Never)] FileServices.UnixDirectoryPermissions? Unix);
 
 /// <summary>
 /// A server-derived stable OS identity reference. It is never an HTTP request field. Linux uses
@@ -131,7 +145,10 @@ public sealed record UserExecutionRequest(
     [property: JsonPropertyName("terminalAdministrator")] bool TerminalAdministrator = false,
     [property: JsonPropertyName("terminalEnvironment")] Settings.TerminalEnvironmentOverrides? TerminalEnvironment = null,
     [property: JsonPropertyName("archiveCredentials")] Files.ArchiveCredentials? ArchiveCredentials = null,
-    [property: JsonPropertyName("gitCredentials")] GitExecutionCredentials? GitCredentials = null);
+    [property: JsonPropertyName("gitCredentials")] GitExecutionCredentials? GitCredentials = null,
+    [property: JsonPropertyName("gitPaths")] IReadOnlyList<string>? GitPaths = null,
+    [property: JsonPropertyName("gitRootIdentity")] string? GitRootIdentity = null,
+    [property: JsonPropertyName("pinnedPaths")] IReadOnlyList<string>? PinnedPaths = null);
 
 /// <summary>Transient username/password pair for one credentialed Git operation. Deliberately not the
 /// persisted <see cref="Git.GitCredentialRequest"/>: nothing on this channel may ask the Helper to

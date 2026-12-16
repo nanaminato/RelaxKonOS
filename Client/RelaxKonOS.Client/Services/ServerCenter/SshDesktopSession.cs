@@ -5,6 +5,8 @@ using Renci.SshNet;
 
 namespace RelaxKonOS.Client.Services.ServerCenter;
 
+internal readonly record struct SshFileSource(ServerCenterSshEndpoint? Endpoint, long Generation, string? Fingerprint);
+
 /// <summary>The SSH desktop's in-memory connection identity. Each terminal opens its own SSH channel.</summary>
 public sealed partial class SshDesktopSession(IServerCenterConnectionResolver connections, ShellSettings settings, string? preferencesDirectory = null)
     : ISshFileSession
@@ -64,6 +66,18 @@ public sealed partial class SshDesktopSession(IServerCenterConnectionResolver co
     }
 
     private long _connectionGeneration;
+    private long _fileSourceGeneration;
+
+    internal SshFileSource CaptureFileSource()
+    {
+        lock (_gate) return new(Endpoint, _fileSourceGeneration, HostKeyFingerprint);
+    }
+
+    internal bool IsFileSourceCurrent(SshFileSource source)
+    {
+        lock (_gate) return source.Generation == _fileSourceGeneration && ReferenceEquals(Endpoint, source.Endpoint)
+            && string.Equals(source.Fingerprint, HostKeyFingerprint, StringComparison.Ordinal);
+    }
     public ServerCenterSshEndpoint? Endpoint { get; private set; }
     public string? Password { get; private set; }
     public string? HostKeyFingerprint { get; private set; }
@@ -85,21 +99,24 @@ public sealed partial class SshDesktopSession(IServerCenterConnectionResolver co
 
     ISshFileConnection? ISshFileSession.Connection => Endpoint;
 
-    private SftpClient OpenBoundFileClient(ISshFileConnection connection) =>
-        connection is ServerCenterSshEndpoint endpoint
-            ? OpenFileClient(endpoint)
-            : throw new InvalidOperationException("SSH session ended.");
-
-    internal SftpClient OpenFileClient(ServerCenterSshEndpoint? expectedEndpoint)
+    private SftpClient OpenBoundFileClient(ISshFileConnection connection)
     {
-        var (endpoint, password, fingerprint) = GetFileConnection(expectedEndpoint);
+        var source = CaptureFileSource();
+        if (!ReferenceEquals(source.Endpoint, connection)) throw new InvalidOperationException("SSH session ended.");
+        return OpenFileClient(source);
+    }
+
+    internal SftpClient OpenFileClient(SshFileSource source)
+    {
+        var (endpoint, password, fingerprint) = GetFileConnection(source.Endpoint);
+        if (!IsFileSourceCurrent(source)) throw new OperationCanceledException("SSH session changed.");
         var client = new SftpClient(endpoint.Host, endpoint.Port, endpoint.UserName, password);
         client.HostKeyReceived += (_, args) =>
             args.CanTrust = string.Equals(ServerHostTrustRules.Fingerprint(args.HostKey), fingerprint, StringComparison.Ordinal);
         try
         {
             client.Connect();
-            _ = GetFileConnection(endpoint);
+            if (!IsFileSourceCurrent(source)) throw new OperationCanceledException("SSH session changed.");
             return client;
         }
         catch
@@ -193,6 +210,7 @@ public sealed partial class SshDesktopSession(IServerCenterConnectionResolver co
         {
             cancellationToken.ThrowIfCancellationRequested();
             if (generation != _connectionGeneration) throw new OperationCanceledException("SSH connection was superseded.");
+            _fileSourceGeneration++;
             Endpoint = endpoint;
             Password = password;
             HostKeyFingerprint = observed.Fingerprint;
@@ -207,6 +225,7 @@ public sealed partial class SshDesktopSession(IServerCenterConnectionResolver co
         {
             _connectionGeneration++;
             if (Endpoint is null) return;
+            _fileSourceGeneration++;
             Endpoint = null;
             Password = null;
             HostKeyFingerprint = null;

@@ -16,6 +16,9 @@ internal static class RegistryChecks
 {
     public static async Task RunAsync(RelaxKonOS.Client.Services.ShellSettings settings)
     {
+        await CheckHostRevocationAsync();
+        await CheckEditorRevocationAsync();
+        await CheckReadRevocationAsync();
         await PresentationPreferencesChecks.RunAsync();
         await ServerRuntimeClientChecks.RunAsync(settings);
         var client = new FakeRegistryClient();
@@ -187,6 +190,119 @@ internal static class RegistryChecks
         model.MoveHistory(-1);
         Check(client.Deletes == 2 && model.SelectedKey != child && !root.Children.Contains(child),
             "History must not reopen a deleted key.");
+    }
+
+    private static async Task CheckHostRevocationAsync()
+    {
+        var client = new FakeRegistryClient();
+        var vm = new RegistryViewModel(client);
+        var probes = new List<RegistryElevationQuery>();
+        client.Probe = query => { probes.Add(query); return Task.FromResult(true); };
+        await vm.RefreshAsync();
+        await vm.CheckVisibleAccessAsync();
+        Check(probes.Count == 0, "A personal tree must not poll host grants.");
+        var users = vm.Keys.Single().Children.Single(k => k.Kind == RegistryKeyKind.Users);
+        await vm.LoadChildrenAsync(users);
+        var other = users.Children.Single(k => k.TargetUserId == client.Other).Children.Single();
+        vm.SelectedKey = other;
+        await Until(() => vm.Entries.Count == 1 && !vm.IsLoading);
+        Check(probes.Last().Users && probes.Last().Owners.SequenceEqual([client.Other]) && !probes.Last().ServerRuntime,
+            "A foreign workspace requires both the listing and the specific owner grant.");
+        var editor = vm.CaptureEditorAccess();
+        var slow = new TaskCompletionSource<IReadOnlyList<RegistryEntryDto>>();
+        client.Pending = slow.Task;
+        var refresh = vm.RefreshAsync();
+        client.Probe = _ => Task.FromResult(false);
+        await vm.CheckVisibleAccessAsync();
+        Check(vm.Keys.Count == 0 && !editor() && vm.PaneState == RegistryPaneState.Denied,
+            "Lost host authority must invalidate cached nodes and editors independently of application permissions.");
+        client.Pending = null;
+        client.Probe = _ => Task.FromResult(true);
+        await vm.RefreshAsync();
+        slow.SetResult([client.Value(client.Other, "stale")]);
+        await refresh;
+        Check(vm.Entries.Count == 0 && vm.SelectedKey?.Kind == RegistryKeyKind.CurrentUser,
+            "A delayed foreign response cannot populate the reopened tree.");
+        client.Probe = _ => Task.FromException<bool>(new HttpRequestException("offline"));
+        await vm.LoadChildrenAsync(vm.Keys.Single().Children.Single(k => k.Kind == RegistryKeyKind.Users));
+        Check(vm.Keys.Count == 0 && vm.PaneState == RegistryPaneState.Disconnected,
+            "Unavailable authorization evidence must suppress the fresh listing and preserve failure semantics.");
+    }
+
+    private static async Task CheckEditorRevocationAsync()
+    {
+        var connected = true;
+        var client = new FakeRegistryClient();
+        var vm = new RegistryViewModel(client, connectionCurrent: () => connected);
+        await vm.RefreshAsync();
+        var pending = new TaskCompletionSource<RegistryKeyDto>();
+        client.KeyWrite = pending.Task;
+        var dismissed = 0;
+        var published = false;
+        var editor = new RegistryKeyDialogViewModel(RegistryScope.Workspace, "Workspace", client.ForUser(client.Owner),
+            _ => published = true, _ => published = true) { Name = "private" };
+        editor.BindAccess(vm.CaptureEditorAccess(), () => dismissed++);
+        var save = editor.SaveCommand.ExecuteAsync(null);
+        Check(editor.IsSaving, "The first save must reach the registry.");
+        connected = false;
+        Check(!editor.CheckAccess() && dismissed == 1 && vm.Keys.Count == 0,
+            "Connection loss must dismiss a dirty editor even during save.");
+        connected = true;
+        await vm.RefreshAsync();
+        pending.SetResult(new RegistryKeyDto(RegistryScope.Workspace, @"Workspace\private"));
+        await save;
+        Check(!published && !editor.CanEdit && !editor.CheckAccess() && dismissed == 1,
+            "Reconnection cannot revive an expired editor or deliver a stale receipt.");
+
+        var access = vm.CaptureEditorAccess();
+        connected = false;
+        vm.CheckReadAccess();
+        connected = true;
+        await vm.RefreshAsync();
+        Check(!access(), "A dialog must observe a revoked generation even if its own timer missed the transition.");
+    }
+
+    private static async Task CheckReadRevocationAsync()
+    {
+        var readable = true;
+        var permissions = TaskManagerProbe.CreateFor<RelaxKonOS.AppSDK.IAppPermissionScope>((name, args) =>
+        {
+            var allowed = readable && Equals(args![0], RelaxKonOS.Core.Applications.AppPermissions.ServerRegistryRead);
+            var status = allowed ? RelaxKonOS.AppSDK.AppPermissionStatus.Granted : RelaxKonOS.AppSDK.AppPermissionStatus.Undecided;
+            return name switch
+            {
+                "GetStatus" => status,
+                "IsGranted" => allowed,
+                "RequestAsync" => Task.FromResult(status),
+                _ => throw new InvalidOperationException(name)
+            };
+        });
+        var client = new FakeRegistryClient();
+        var vm = new RegistryViewModel(client, permissions: permissions);
+        await vm.RefreshAsync();
+        var root = vm.Keys.Single();
+        var users = root.Children.Single(k => k.Kind == RegistryKeyKind.Users);
+        vm.SelectedKey = users;
+        var own = root.Children.Single(k => k.Kind == RegistryKeyKind.CurrentUser).Children.Single();
+        vm.SelectedKey = own;
+        vm.SelectedEntry = vm.Entries.Single();
+        Check(!await vm.EnsurePermissionAsync(true) && vm.SelectedEntry != null && vm.BackCommand.CanExecute(null),
+            "Write denial must preserve readable values.");
+        var slow = new TaskCompletionSource<IReadOnlyList<RegistryEntryDto>>();
+        client.Pending = slow.Task;
+        var other = users.Children.Single(k => k.TargetUserId == client.Other).Children.Single();
+        var expansion = vm.LoadChildrenAsync(other);
+        readable = false;
+        Check(!vm.CheckReadAccess() && vm.SelectedKey is null && vm.SelectedEntry is null &&
+            vm.Keys.Count == 0 && vm.Entries.Count == 0 && !vm.BackCommand.CanExecute(null) &&
+            vm.NavigationPathInput == "HKEY_USERS", "Read revocation must clear the entire registry view.");
+        readable = true;
+        client.Pending = null;
+        await vm.RefreshAsync();
+        slow.SetResult([]);
+        await expansion;
+        Check(!other.ChildrenLoaded && vm.Keys.Single() != root && vm.SelectedKey?.Parent == vm.Keys.Single(),
+            "An old expansion cannot publish after reauthorization.");
     }
 
     private static async Task CheckCreateKeyAsync(FakeRegistryClient client)
@@ -637,6 +753,9 @@ internal static class RegistryChecks
         private FakeRegistryClient(FakeRegistryClient root, Guid target) { _root = root; _target = target; }
         public IServerRegistry ForServer(Guid instanceId) => throw new NotSupportedException();
         public IServerRegistry ForUser(Guid targetUserId) => new FakeRegistryClient(Root, targetUserId);
+        public Func<RegistryElevationQuery, Task<bool>>? Probe { get; set; }
+        public Task<bool> CheckElevationAsync(RegistryElevationQuery query, CancellationToken ct = default) =>
+            Root.Probe?.Invoke(query) ?? Task.FromResult(true);
         public Task<RegistryContextDto> GetContextAsync(CancellationToken cancellationToken = default) => Task.FromResult(new RegistryContextDto("server", Root.Owner, "nanami", Root.Workspace, true, null, Guid.NewGuid()));
         public Task<IReadOnlyList<RegistryUserDto>> ListUsersAsync(CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyList<RegistryUserDto>>([
             new(Root.Owner, "nanami", true, Root.Workspace), new(Root.Other, "alice", false, Root.OtherWorkspace)]);

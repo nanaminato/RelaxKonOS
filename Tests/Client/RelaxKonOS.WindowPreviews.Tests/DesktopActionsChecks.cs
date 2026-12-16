@@ -39,7 +39,7 @@ internal static class DesktopActionsChecks
         try
         {
             host.Show();
-            var filtered = manager.ShowShellDialogAsync<bool>("Filter", dialog =>
+            var filtered = manager.ShowShellDialogAsync<DesktopSetupResult>("Filter", dialog =>
                 new DesktopDisplayDialogs(new ShellSettings(null!) { OnlyReadyApplications = true, ShowBuiltInApps = true, VisibleAppIds = ["actions.first"] }, applications,
                     _ => throw new InvalidOperationException(), dialog.Close, false, focusReadyApps: true),
                 new RelaxKonOS.Core.Primitives.Size(320, 250));
@@ -51,8 +51,8 @@ internal static class DesktopActionsChecks
                 ready.TranslatePoint(new Point(8, ready.Bounds.Height / 2), edit) is { } point &&
                 new Rect(edit.Bounds.Size).Contains(point), "Filtered launch focuses the visible readiness toggle without changing it.");
             Press(Key.Escape, PhysicalKey.Escape);
-            check(filtered.IsCompletedSuccessfully && !filtered.Result, "Escape leaves the filter unchanged.");
-            var result = manager.ShowShellDialogAsync<bool>("Display", dialog =>
+            check(filtered.IsCompletedSuccessfully && filtered.Result == DesktopSetupResult.Cancelled, "Escape leaves the filter unchanged.");
+            var result = manager.ShowShellDialogAsync<DesktopSetupResult>("Display", dialog =>
                 new DesktopDisplayDialogs(new ShellSettings(null!) { ShowBuiltInApps = true }, applications,
                     _ => throw new InvalidOperationException(), dialog.Close, false),
                 new RelaxKonOS.Core.Primitives.Size(560, 520));
@@ -95,7 +95,7 @@ internal static class DesktopActionsChecks
             check(!result.IsCompleted && search.IsFocused && string.IsNullOrEmpty(search.Text),
                 "The shell keeps the modal open when Escape clears its filter.");
             Press(Key.Escape, PhysicalKey.Escape);
-            check(result.IsCompletedSuccessfully && !result.Result, "A second Escape cancels the shell modal.");
+            check(result.IsCompletedSuccessfully && result.Result == DesktopSetupResult.Cancelled, "A second Escape cancels the shell modal.");
         }
         finally { host.Close(); }
     }
@@ -105,7 +105,7 @@ internal static class DesktopActionsChecks
         var settings = new ShellSettings(null!) { ShowBuiltInApps = true, ShowServerDesktopFiles = true };
         var pending = new TaskCompletionSource<bool>();
         var calls = 0;
-        var closed = new List<bool>();
+        var closed = new List<DesktopSetupResult>();
         var view = new DesktopDisplayDialogs(settings, applications, draft =>
         {
             calls++;
@@ -226,7 +226,7 @@ internal static class DesktopActionsChecks
             check(calls == 2 && error.IsVisible && closed.Count == 0 && settings.ShowServerDesktopFiles,
                 "A failed display write stays open for retry.");
             Click(save);
-            check(calls == 3 && closed.SequenceEqual([true]) && !settings.ShowServerDesktopFiles && settings.VisibleAppIds.Count == 3,
+            check(calls == 3 && closed.SequenceEqual([DesktopSetupResult.Saved]) && !settings.ShowServerDesktopFiles && settings.VisibleAppIds.Count == 3,
                 "Only a successful retry applies the selected display settings.");
         }
         finally { window.Close(); }
@@ -234,7 +234,7 @@ internal static class DesktopActionsChecks
         foreach (var firstRun in new[] { false, true })
         {
             var staleCalls = 0;
-            bool? saved = null;
+            DesktopSetupResult? saved = null;
             var stale = new DesktopDisplayDialogs(settings, applications, _ =>
             {
                 staleCalls++;
@@ -256,7 +256,7 @@ internal static class DesktopActionsChecks
                     "A changed desktop offers only Close, including during first-run setup.");
                 Click(submit);
                 Click(close);
-                check(staleCalls == 1 && saved == false && !settings.ShowServerDesktopFiles,
+                check(staleCalls == 1 && saved == DesktopSetupResult.Cancelled && !settings.ShowServerDesktopFiles,
                     "A stale save event cannot retry or publish the draft.");
             }
             finally { owner.Close(); }
@@ -289,7 +289,7 @@ internal static class DesktopActionsChecks
         var first = new DesktopDisplayDialogs(settings, applications, _ => throw new InvalidOperationException(), closed.Add, true);
         first.FindControl<CheckBox>("ShowFilesToggle")!.IsChecked = true;
         Click(first.FindControl<Button>("CancelOrSkipButton")!);
-        check(!settings.ShowServerDesktopFiles && closed.SequenceEqual([true, false]), "Skipping setup discards changes.");
+        check(!settings.ShowServerDesktopFiles && closed.SequenceEqual([DesktopSetupResult.Saved, DesktopSetupResult.Skipped]), "Skipping setup discards changes.");
     }
 
     public static async Task RunAsync(ShellSettings settings, LocalizationService localization, IServiceProvider services)
@@ -389,6 +389,7 @@ internal static class DesktopActionsChecks
             }
         }
         finally { change.Invoke(localization, [originalLanguage]); }
+        await DesktopWelcomeChecks.RunAsync();
         var session = DispatchProxy.Create<IAuthSession, SettingsWindowSession>();
         var auth = (SettingsWindowSession)(object)session;
         auth.State = AuthSessionState.Authenticated;
@@ -398,8 +399,10 @@ internal static class DesktopActionsChecks
         var displayVm = new DesktopShellViewModel(manager, applications, displaySettings, localization, session,
             displaySsh, () => { }, null!, null!, null!, new DefaultAppRegistry(),
             prefs, null!, null!, null!, null!, null!, null!, null!, null);
-        var saveDisplay = displayVm.CreateDisplaySave(true);
+        var saveDisplay = displayVm.CreateDisplaySave(() => Task.FromResult(true));
         var draft = new RelaxKonOS.Protocol.Desktop.DesktopDisplaySettingsDto { ShowBuiltInApps = false };
+        var reject = displayVm.CreateDisplaySave(() => Task.FromResult(false));
+        Check(!await reject(draft) && prefs.Submitted is null, "Unverified setup identity cannot issue a workspace write.");
         var saving = saveDisplay(draft);
         Check(prefs.Submitted?.DesktopDisplay is { ShowBuiltInApps: false, HasCompletedFirstTimeSetup: true } submitted
             && submitted.PinnedAppIds.SequenceEqual(["kept"]) && displaySettings.ShowBuiltInApps,
@@ -408,15 +411,15 @@ internal static class DesktopActionsChecks
         prefs.Pending.SetResult(prefs.Submitted!);
         Check(!await saving && !await saveDisplay(draft), "A workspace switch rejects both late completion and stale retries.");
         prefs.Pending = new();
-        var interrupted = displayVm.CreateDisplaySave(false)(draft);
+        var interrupted = displayVm.CreateDisplaySave(null)(draft);
         auth.SwitchWorkspace();
         prefs.Pending.SetException(new IOException());
         Check(!await interrupted, "A failed response after switching workspaces does not offer a stale retry.");
-        var workspaceSave = displayVm.CreateDisplaySave(false);
+        var workspaceSave = displayVm.CreateDisplaySave(null);
         typeof(SshDesktopSession).GetProperty(nameof(SshDesktopSession.Endpoint))!.SetValue(displaySsh,
             ServerCenterSshEndpoint.Create("fixture.invalid", 22, "fixture"));
         var welcomeShown = false;
-        displayVm.RequestFirstTimeDesktopSetupAsync = () => { welcomeShown = true; return Task.FromResult(false); };
+        displayVm.RequestFirstTimeDesktopSetupAsync = _ => { welcomeShown = true; return Task.FromResult(DesktopSetupResult.Cancelled); };
         await displayVm.TryTriggerFirstTimeSetupAsync();
         Check(!welcomeShown && !displaySettings.HasCompletedFirstTimeSetup && !await workspaceSave(draft),
             "An SSH desktop skips workspace setup and rejects a pending workspace draft.");

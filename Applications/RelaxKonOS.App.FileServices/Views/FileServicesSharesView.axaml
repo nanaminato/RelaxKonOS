@@ -4,36 +4,82 @@
              xmlns:fsApp="clr-namespace:RelaxKonOS.App.FileServices"
              xmlns:views="clr-namespace:RelaxKonOS.App.FileServices.Views"
              x:Class="RelaxKonOS.App.FileServices.Views.FileServicesSharesView" x:DataType="fsApp:FileServicesViewModel" Classes="builtin-app">
-    <Grid RowDefinitions="Auto,*,Auto" RowSpacing="8">
+    <Grid RowSpacing="4">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" MinHeight="84" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
         <WrapPanel ItemSpacing="8" LineSpacing="6">
             <Button Classes="primary" Content="{loc:Loc file_services.new_share}" Command="{Binding NewShareCommand}" />
             <Button Content="{loc:Loc file_services.edit}" Command="{Binding EditShareCommand}" />
-            <Button Content="{loc:Loc file_services.delete}" Command="{Binding DeleteShareCommand}" />
+            <Button Content="{loc:Loc file_services.patch_pending}" Command="{Binding DiscoverCommand}" />
+            <TextBlock IsVisible="{Binding ShowShareWarning}" Text="{Binding SharesNotice}" TextWrapping="Wrap" MaxWidth="420" VerticalAlignment="Center" />
         </WrapPanel>
         <TextBlock x:Name="ListNotice" Grid.Row="1" IsVisible="{Binding !Shares.Count}" Text="{Binding SharesNotice}"
                    Margin="8" TextWrapping="Wrap" HorizontalAlignment="Center" VerticalAlignment="Center" />
-        <StackPanel Grid.Row="2" IsVisible="{Binding !!SelectedShare}" Spacing="4">
-            <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8">
-                <ComboBox x:Name="AddressFormat" SelectedIndex="{Binding AddressFormat, Mode=TwoWay}"
-                          AutomationProperties.Name="{loc:Loc file_services.address_format}">
-                    <ComboBoxItem Content="{loc:Loc file_services.column.Path}" />
-                    <ComboBoxItem Content="Windows" />
-                    <ComboBoxItem Content="SMB" />
-                </ComboBox>
-                <TextBox Grid.Column="1" x:Name="SelectedPath" Text="{Binding SelectedAddress, Mode=OneWay}"
-                         IsReadOnly="True" AutomationProperties.Name="{loc:Loc file_services.share_address}" />
-            </Grid>
-            <TextBlock IsVisible="{Binding UnmanagedSelection}" Text="{loc:Loc file_services.status.managed_only}"
-                       TextWrapping="Wrap" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" />
-        </StackPanel>
+        <ScrollViewer Grid.Row="2" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+            <StackPanel Spacing="4">
+                <WrapPanel IsVisible="{Binding HasRecoveredIds}" ItemSpacing="8" LineSpacing="6">
+                    <ComboBox ItemsSource="{Binding RecoveredIds}" SelectedItem="{Binding SelectedOperation, Mode=TwoWay}"
+                              AutomationProperties.Name="{loc:Loc file_services.patch_pending}" MaxWidth="280" />
+                    <Button Content="{loc:Loc file_services.patch_query}" Command="{Binding InspectRecoveredCommand}" />
+                    <Button Content="{loc:Loc file_services.patch_next}" Command="{Binding NextPageCommand}" />
+                </WrapPanel>
+                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8" IsVisible="{Binding HasPatchReceipt}">
+                    <SelectableTextBlock Text="{Binding PatchReceipt}" TextWrapping="Wrap" />
+                    <Button Grid.Column="1" IsVisible="{Binding HasPendingPatch}" Command="{Binding QueryPatchCommand}"
+                            Content="{loc:Loc file_services.patch_query}" />
+                </Grid>
+                <StackPanel IsVisible="{Binding HasPatchConflict}" Spacing="4">
+                    <ScrollViewer MaxHeight="144" HorizontalScrollBarVisibility="Disabled">
+                        <SelectableTextBlock Text="{Binding PatchComparison}" TextWrapping="Wrap" />
+                    </ScrollViewer>
+                    <WrapPanel ItemSpacing="8">
+                        <Button Command="{Binding RestorePatchCommand}" Content="{loc:Loc file_services.preview_restore}" />
+                        <Button Command="{Binding DiscardPatchCommand}" Content="{loc:Loc file_services.preview_discard}" />
+                    </WrapPanel>
+                </StackPanel>
+                <StackPanel IsVisible="{Binding !!SelectedShare}" Spacing="4">
+                    <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8">
+                        <ComboBox x:Name="AddressFormat" SelectedIndex="{Binding AddressFormat, Mode=TwoWay}"
+                                  AutomationProperties.Name="{loc:Loc file_services.address_format}">
+                            <ComboBoxItem Content="{loc:Loc file_services.column.Path}" />
+                            <ComboBoxItem Content="Windows" />
+                            <ComboBoxItem Content="SMB" />
+                        </ComboBox>
+                        <TextBox Grid.Column="1" x:Name="SelectedPath" Text="{Binding SelectedAddress, Mode=OneWay}"
+                                 IsReadOnly="True" AutomationProperties.Name="{loc:Loc file_services.share_address}" />
+                    </Grid>
+                    <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8">
+                        <Button Content="{loc:Loc file_services.share_permissions}" Command="{Binding InspectPermissionsCommand}" />
+                        <TextBlock Grid.Column="1" Text="{Binding PermissionText}" TextWrapping="Wrap" VerticalAlignment="Center" />
+                    </Grid>
+                    <StackPanel IsVisible="{Binding ShowPatch}" Spacing="4">
+                        <Grid ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto" ColumnSpacing="8">
+                            <TextBox Text="{Binding PatchDescription, Mode=TwoWay}" MaxLength="255"
+                                     Watermark="{loc:Loc file_services.share_description}"
+                                     AutomationProperties.Name="{loc:Loc file_services.share_description}" />
+                            <CheckBox Grid.Column="1" IsVisible="{Binding ShowPatchReadOnly}" IsChecked="{Binding PatchReadOnly}"
+                                      Content="{loc:Loc file_services.share_read_only}" />
+                            <Button Grid.Row="1" Grid.ColumnSpan="2" Command="{Binding PreviewPatchCommand}" Content="{loc:Loc file_services.preview}" />
+                        </Grid>
+                        <TextBlock Text="{Binding PatchSummary}" TextWrapping="Wrap" />
+                        <Button Content="{loc:Loc file_services.patch_submit}" Command="{Binding SubmitPatchCommand}" />
+                    </StackPanel>
+                    <TextBlock Text="{Binding ShareOriginText}"
+                               TextWrapping="Wrap" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" />
+                </StackPanel>
+            </StackPanel>
+        </ScrollViewer>
         <DataGrid x:Name="ShareList" Grid.Row="1" ItemsSource="{Binding Shares}" SelectedItem="{Binding SelectedShare, Mode=TwoWay}" AutoGenerateColumns="False" IsReadOnly="True" SelectionMode="Single" CanUserResizeColumns="True" CanUserReorderColumns="False" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto" MinHeight="0" IsVisible="{Binding !!Shares.Count}" Classes="resource-table">
             <DataGrid.Columns>
                 <DataGridTextColumn Header="{loc:Loc file_services.column.Name}" Binding="{ReflectionBinding Name}" Width="160" MinWidth="140" />
                 <DataGridTextColumn Header="{loc:Loc file_services.column.Path}" Binding="{ReflectionBinding Path}" Width="260" MinWidth="220" />
                 <DataGridTextColumn Header="{loc:Loc file_services.column.Description}" Binding="{ReflectionBinding Description}" Width="*" MinWidth="180" />
-                <DataGridCheckBoxColumn Header="{loc:Loc file_services.column.ReadOnly}" Binding="{ReflectionBinding ReadOnly}" Width="110" MinWidth="96" />
-                <DataGridCheckBoxColumn Header="{loc:Loc file_services.column.Enabled}" Binding="{ReflectionBinding Enabled}" Width="110" MinWidth="96" />
-                <DataGridCheckBoxColumn Header="{loc:Loc file_services.column.GuestAllowed}" Binding="{ReflectionBinding GuestAllowed}" Width="110" MinWidth="96" />
+                <DataGridCheckBoxColumn Header="{loc:Loc file_services.column.ReadOnly}" IsThreeState="True" Binding="{ReflectionBinding DisplayReadOnly}" Width="110" MinWidth="96" />
+                <DataGridCheckBoxColumn Header="{loc:Loc file_services.column.Enabled}" IsThreeState="True" Binding="{ReflectionBinding DisplayEnabled}" Width="110" MinWidth="96" />
+                <DataGridCheckBoxColumn Header="{loc:Loc file_services.column.GuestAllowed}" IsThreeState="True" Binding="{ReflectionBinding DisplayGuestAllowed}" Width="110" MinWidth="96" />
                 <DataGridCheckBoxColumn Header="{loc:Loc file_services.column.Managed}" Binding="{ReflectionBinding Managed}" Width="110" MinWidth="96" />
                 <DataGridCheckBoxColumn Header="{loc:Loc file_services.column.Drifted}" Binding="{ReflectionBinding Drifted}" Width="110" MinWidth="96" />
                 <DataGridTextColumn Header="{loc:Loc file_services.column.Permissions}" Binding="{views:SharePermissionsBinding}" Width="240" MinWidth="180" />

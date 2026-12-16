@@ -1,4 +1,42 @@
 using RelaxKonOS.Protocol.Proxy;
+if (args is ["-c", var fixtureConfig] && Path.GetFileName(fixtureConfig) == "frpc.toml" &&
+    Environment.GetEnvironmentVariable("RK_TEST_FRPC_CHILD") == "1")
+{
+    Console.WriteLine("fixture ready");
+    await Console.In.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(30));
+    return;
+}
+if (args is ["--squid-linux-validate-only"])
+{
+    await SquidNativeGraphChecks.ValidateLinuxAsync();
+    return;
+}
+if (args is ["--squid-linux-source-only"])
+{
+    await SquidNativeGraphChecks.RunLinuxAsync();
+    return;
+}
+if (args is ["--smb-testparm-only"])
+{
+    if (!OperatingSystem.IsLinux()) throw new PlatformNotSupportedException("Requires Linux and /usr/bin/testparm.");
+    await SmbNativeSamples.CheckTestparmAsync();
+    return;
+}
+if (args is ["--smb-samples-only"])
+{
+    await SmbReadChecks.RunAsync();
+    SmbNativeSamples.Check();
+    return;
+}
+if (args is ["--observations-only"])
+{
+    ObservationContractChecks.Run();
+    ServerCoreChecks.VerifyAppPermissionEvaluator();
+    Console.WriteLine("PASS: Permission identity, scope, explicit denial and temporary grant expiration.");
+    ReadOnlyControlGateChecks.Run();
+    await ObservationAuthorizationChecks.RunAsync();
+    return;
+}
 if (args is ["--logs-timeline-only"])
 {
     await LogsTimelineChecks.RunAsync();
@@ -27,6 +65,22 @@ if (args is ["--module-domain-boundaries-only"])
     await TailscaleBoundaryChecks.RunAsync();
     await FirewallReadChecks.RunAsync();
     if (OperatingSystem.IsWindows()) await WindowsFirewallChecks.RunAsync();
+    return;
+}
+if (args is ["--tailscale-node-live-only"])
+{
+    await TailscaleNodeProbeChecks.LiveNodeAsync();
+    return;
+}
+if (args is ["--tailscale-service-sample-only"])
+{
+    await TailscaleNodeProbeChecks.SampleServiceAsync();
+    return;
+}
+if (args is ["--tailscale-observation-only"])
+{
+    await TailscaleNodeProbeChecks.RunAsync();
+    await TailscaleControlReviewChecks.RunAsync();
     return;
 }
 if (args is ["--tailscale-boundary-only"])
@@ -142,6 +196,26 @@ if (args is ["--docker-live-crash-worker", var crashLedger, var crashCompose, va
 if (args is ["--docker-recovery-worker", var recoveryRoot, var recoveryPhase])
 {
     await DockerProcessRecoveryChecks.RunWorkerAsync(recoveryRoot, recoveryPhase);
+    return;
+}
+if (args is ["--firewall-reviewed-worker", var fwRoot, var fwPhase, var fwId])
+{
+    await FirewallCrashChecks.WorkerAsync(fwRoot, fwPhase, Guid.ParseExact(fwId, "N"));
+    return;
+}
+if (args is ["--firewall-reviewed-recovery-only"])
+{
+    await FirewallCrashChecks.RunAsync();
+    return;
+}
+if (args is ["--docker-reviewed-worker", var reviewedRoot, var reviewedPhase, var reviewedId])
+{
+    await ComposeCrashChecks.WorkerAsync(reviewedRoot, reviewedPhase, Guid.ParseExact(reviewedId, "N"));
+    return;
+}
+if (args is ["--docker-reviewed-recovery-only"])
+{
+    await ComposeCrashChecks.RunAsync();
     return;
 }
 if (args is ["--docker-process-recovery-only"])
@@ -354,14 +428,6 @@ if (args.Contains("--managed-component-cleanup-only"))
     Console.WriteLine("Managed component cleanup failure/receipt checks passed.");
     return;
 }
-if (args.Contains("--managed-component-cleanup-only"))
-{
-    var cleanupRoot = Path.Combine(Path.GetTempPath(), "relaxkonos-cleanup-" + Guid.NewGuid().ToString("N"));
-    try { await ManagedComponentCleanupChecks.RunAsync(cleanupRoot); }
-    finally { if (Directory.Exists(cleanupRoot)) Directory.Delete(cleanupRoot, recursive: true); }
-    Console.WriteLine("Managed component cleanup failure/receipt checks passed.");
-    return;
-}
 if (args.Contains("--certificate-renewal-records-only"))
 {
     var renewalRoot = Path.Combine(Path.GetTempPath(), "relaxkonos-renewal-tests-" + Guid.NewGuid().ToString("N"));
@@ -515,6 +581,35 @@ if (args.Contains("--current-nginx-only"))
     finally { Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools(); Directory.Delete(nginxSelectionRoot, true); }
     return;
 }
+if (args is ["--nginx-windows-reload-only", var reloadArchive])
+{
+    if (!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException();
+    await NginxNativeChecks.WindowsReloadAsync(reloadArchive);
+    return;
+}
+if (args is ["--nginx-ntfs-validation-only", var pinnedNginxArchive])
+{
+    await NginxNativeChecks.SessionAsync(pinnedNginxArchive);
+    return;
+}
+if (args.Contains("--nginx-native-only"))
+{
+    NginxNativeChecks.Syntax();
+    await NginxNativeChecks.GraphAsync();
+    await NginxNativeChecks.SitesAsync();
+    await NginxNativeChecks.FilesAsync();
+    await NginxNativeChecks.LaunchAsync();
+    await NginxNativeChecks.ServiceAsync();
+    NginxNativeChecks.LinuxMaster();
+    await NginxNativeChecks.CertificateAsync();
+    await NginxNativeChecks.ObservationAsync();
+    await NginxNativeChecks.SessionAsync();
+    await NginxNativeChecks.PatchAsync();
+    await NginxNativeChecks.ReviewAsync();
+    await NginxNativeChecks.RoutesAsync();
+    Console.WriteLine("Native Nginx graph, file identity, launch, TLS and scoped observation checks passed.");
+    return;
+}
 if (args.Contains("--webserver-only"))
 {
     WebServerChecks.VerifyStaticSiteRootValidation();
@@ -647,9 +742,21 @@ if (args.Contains("--guardian-read-only"))
     await GuardianReadChecks.RunAsync();
     return;
 }
+if (args.Contains("--media-leases-only"))
+{
+    await MediaLeaseChecks.RunAsync();
+    await MediaLeaseChecks.CheckHttpAsync();
+    return;
+}
+if (args is ["--installed-editor-loopback", var editorPackages])
+{
+    await EditorHttpChecks.RunAsync(Path.GetFullPath(editorPackages));
+    return;
+}
 if (args.Contains("--text-editor-only"))
 {
     await TextEditorChecks.RunAsync();
+    await EditorHttpChecks.RunAsync();
     return;
 }
 if (args.Length == 3 && args[0] == "--user-execution-copy-worker")
@@ -693,7 +800,7 @@ if (args.Contains("--certificate-replay-only"))
 }
 if (args.Contains("--frpc-state-only"))
 {
-    FrpcAppliedStateChecks.Run();
+    await FrpcAppliedStateChecks.RunAsync();
     NetworkProxyTunnelChecks.VerifyTunnelProtocolContract();
     NetworkProxyTunnelChecks.VerifyFrpTomlSafety();
     Console.WriteLine("FRP applied-state, protocol, and TOML safety checks passed.");
@@ -729,6 +836,16 @@ if (args.Contains("--event-alerts-only"))
     }
     finally { Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools(); Directory.Delete(eventRoot, recursive: true); }
     Console.WriteLine("Event projection, recovery, and authenticated alert HTTP read checks passed.");
+    return;
+}
+if (args is ["--docker-isolated-render-only", var composeBinary])
+{
+    await IsolatedComposeRendererChecks.RunAsync(composeBinary);
+    return;
+}
+if (args is ["--docker-observation-only"])
+{
+    await DockerObservationChecks.RunAsync();
     return;
 }
 if (args.Contains("--docker-resources-only"))
@@ -768,10 +885,9 @@ if (args is ["--file-services-live-socket", var smbSocket, var smbSocketDesktop,
     await FileServicesLiveChecks.RunSocketAsync(smbSocket, smbSocketDesktop, smbSocketPackage, smbShare);
     return;
 }
-if (args is ["--file-services-live-socket-mutation", var mutationSocket, var mutationDesktop, var mutationPackage,
-    var mutationShare, "create" or "delete", var mutationPath, "--confirm-isolated-host"])
+if (args is ["--file-services-live-socket-manager", var managerSocket, var managerDesktop, var managerPackage, var managerShare])
 {
-    await FileServicesLiveChecks.RunSocketAsync(mutationSocket, mutationDesktop, mutationPackage, mutationShare, args[5], mutationPath);
+    await FileServicesLiveChecks.RunSocketAsync(managerSocket, managerDesktop, managerPackage, managerShare, manage: true);
     return;
 }
 if (args.Contains("--file-services-only"))
@@ -852,7 +968,10 @@ if (args.Contains("--frpc-lifecycle-only"))
     Directory.CreateDirectory(frpRoot);
     try
     {
-        FrpcAppliedStateChecks.Run();
+        await FrpcAppliedStateChecks.RunAsync();
+        await FrpcAccessChecks.RunAsync(frpRoot);
+        await FrpcPublicationChecks.RunAsync(frpRoot);
+        if (OperatingSystem.IsWindows()) IndependentComponentServiceChecks.RunWindowsHost(frpRoot);
         await NetworkProxyTunnelChecks.VerifyFrpRuntimeInstallAndRollbackAsync(frpRoot);
         await NetworkProxyTunnelChecks.VerifyTunnelSecretLifecycleAsync(frpRoot);
     }
@@ -915,6 +1034,22 @@ try
     // The only check that needs a Docker host. It is never part of the default sequence: a suite that
     // silently depends on a local Engine fails for reasons that are not about this repository.
     if (args.Contains("--stack-live-only")) { await DockerChecks.VerifyStackOperationsLiveAsync(root); return; }
+    if (args.Contains("--uploads-only")) { await UploadSessionChecks.RunAsync(root); Console.WriteLine("File upload session checks passed."); return; }
+    if (args.Contains("--user-execution-only"))
+    {
+        ServerCoreChecks.VerifyUserExecutionContextContract();
+        ServerCoreChecks.VerifyUserExecutionEligibility();
+        ServerCoreChecks.VerifyXdgUserDirectoryResolution(root);
+        await ServerCoreChecks.VerifyUserExecutionTransportLifecycleAsync(root);
+        ServerCoreChecks.VerifyLinuxUserFileOperationCommit(root);
+        ServerCoreChecks.VerifyLinuxUserStagingOperations(root);
+        await ServerCoreChecks.VerifyUserExecutionFailsClosedAsync();
+        await ServerCoreChecks.VerifyUserExecutionBackendSelectionAsync();
+        await FileDownloadChecks.RunAsync(root);
+        await ServerCoreChecks.VerifyWindowsUserExecutionTransportAsync();
+        Console.WriteLine("User-execution contract checks passed.");
+        return;
+    }
     await FirewallBoundaryChecks.RunAsync();
     await TailscaleBoundaryChecks.RunAsync();
     await ResidentModuleCatalogChecks.RunAsync();
@@ -929,7 +1064,7 @@ try
     Directory.CreateDirectory(certificateBindingRoot);
     await CertificateOperationReplayChecks.RunAsync(certificateReplayRoot);
     await CertificateBindingChecks.RunAsync(certificateBindingRoot);
-    FrpcAppliedStateChecks.Run();
+    await FrpcAppliedStateChecks.RunAsync();
     ObservabilityChecks.VerifyProtocolAndSanitization();
     await BackupRecoveryKeyProviderChecks.RunAsync(root);
     await EventAlertChecks.VerifyAppendProjectionAndRecoveryAsync(root);
@@ -959,25 +1094,9 @@ try
         await ApplicationDeploymentProgressVerification.RunAsync(root);
         return;
     }
-    if (args.Contains("--user-execution-only"))
-    {
-        ServerCoreChecks.VerifyUserExecutionContextContract();
-        ServerCoreChecks.VerifyUserExecutionEligibility();
-        ServerCoreChecks.VerifyXdgUserDirectoryResolution(root);
-        await ServerCoreChecks.VerifyUserExecutionTransportLifecycleAsync(root);
-        ServerCoreChecks.VerifyLinuxUserFileOperationCommit(root);
-        ServerCoreChecks.VerifyLinuxUserStagingOperations(root);
-        await ServerCoreChecks.VerifyUserExecutionFailsClosedAsync();
-        await ServerCoreChecks.VerifyUserExecutionBackendSelectionAsync();
-        await FileDownloadChecks.RunAsync(root);
-        await ServerCoreChecks.VerifyWindowsUserExecutionTransportAsync();
-        Console.WriteLine("User-execution contract checks passed.");
-        return;
-    }
     if (args.Contains("--helper-allowlist-only")) { await DeveloperUserSidAllowListVerification.RunAsync(); return; }
 if (args.Contains("--privileged-helper-socket-only")) { await PrivilegedHelperSocketChecks.RunAsync(); return; }
     if (args.Contains("--host-os-only")) { HostOperatingSystemChecks.Run(); return; }
-    if (args.Contains("--uploads-only")) { await UploadSessionChecks.RunAsync(root); Console.WriteLine("File upload session checks passed."); return; }
     // This verifies the in-memory authorization decision only. Keep it ahead of the Alias HTTP
     // suite so a routing regression can run in constrained environments where opening a loopback
     // listener is deliberately disallowed.

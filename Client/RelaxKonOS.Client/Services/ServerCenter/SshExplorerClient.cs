@@ -1,6 +1,5 @@
 using RelaxKonOS.Client.Apps.Explorer;
 using RelaxKonOS.Protocol.Files;
-using RelaxKonOS.Protocol.ServerCenter;
 using Renci.SshNet;
 using Renci.SshNet.Sftp;
 
@@ -13,12 +12,15 @@ namespace RelaxKonOS.Client.Services.ServerCenter;
 /// </summary>
 public sealed class SshExplorerClient(SshDesktopSession session) : IExplorerClient
 {
-    private readonly ServerCenterSshEndpoint? _expectedEndpoint;
+    private SshFileSource? Source { get; init; }
+    private CancellationToken Lifetime { get; init; }
+    private readonly Func<SshFileSource, ISftpClient> _connect = session.OpenFileClient;
 
-    private SshExplorerClient(SshDesktopSession session, ServerCenterSshEndpoint endpoint) : this(session) =>
-        _expectedEndpoint = endpoint;
+    internal SshExplorerClient(SshDesktopSession session, Func<SshFileSource, ISftpClient> connect) : this(session) =>
+        _connect = connect;
 
-    internal SshExplorerClient Bind(ServerCenterSshEndpoint endpoint) => new(session, endpoint);
+    internal SshExplorerClient Bind(SshFileSource source, CancellationToken lifetime) =>
+        new(session, _connect) { Source = source, Lifetime = lifetime };
 
     public Task<IReadOnlyList<DriveDto>> GetDrivesAsync(CancellationToken ct = default) =>
         Task.FromResult<IReadOnlyList<DriveDto>>([new DriveDto("/", "/", null, null, true, true)]);
@@ -27,10 +29,11 @@ public sealed class SshExplorerClient(SshDesktopSession session) : IExplorerClie
         Task.FromResult<IReadOnlyList<SpecialLocationDto>>([]);
 
     public Task<DirectoryDto> GetDirectoryAsync(string? path, CancellationToken ct = default) =>
-        ExecuteAsync(client =>
+        ExecuteAsync((client, check) =>
         {
             client.ChangeDirectory(string.IsNullOrWhiteSpace(path) ? "." : path);
             var directoryPath = client.WorkingDirectory;
+            check();
             var entries = client.ListDirectory(directoryPath)
                 .Where(entry => entry.Name is not ("." or ".."))
                 .ToArray();
@@ -45,82 +48,141 @@ public sealed class SshExplorerClient(SshDesktopSession session) : IExplorerClie
         }, ct);
 
     public Task<FileSystemEntryDto?> GetInfoAsync(string path, CancellationToken ct = default) =>
-        ExecuteAsync<FileSystemEntryDto?>(client =>
+        ExecuteAsync<FileSystemEntryDto?>((client, check) =>
         {
             if (!client.Exists(path)) return null;
+            check();
             var entry = client.Get(path);
             return entry.IsDirectory && !entry.IsSymbolicLink ? ToDirectoryEntry(entry) : ToFileSystemEntry(entry);
         }, ct);
 
-    public Task<(Stream Stream, string FileName)?> DownloadAsync(string path, CancellationToken ct = default, Func<bool>? isCurrent = null) =>
-        ExecuteAsync<(Stream Stream, string FileName)?>(client =>
+    public async Task<(Stream Stream, string FileName)?> DownloadAsync(string path, CancellationToken ct = default, Func<bool>? isCurrent = null)
+    {
+        var stream = new MemoryStream();
+        try
         {
-            if (isCurrent?.Invoke() == false) throw new InvalidOperationException("SSH session ended.");
-            if (!client.Exists(path)) return null;
-            var stream = new MemoryStream();
-            client.DownloadFile(path, stream);
-            stream.Position = 0;
-            return (stream, Path.GetFileName(path));
-        }, ct);
+            var found = await ExecuteAsync((client, check) =>
+            {
+                if (!client.Exists(path)) return false;
+                check();
+                client.DownloadFile(path, stream);
+                return true;
+            }, ct, isCurrent).ConfigureAwait(false);
+            if (found)
+            {
+                stream.Position = 0;
+                return (stream, Path.GetFileName(path));
+            }
+        }
+        catch { stream.Dispose(); throw; }
+        stream.Dispose();
+        return null;
+    }
 
     public Task<byte[]?> ReadFileAsync(string path, CancellationToken ct = default) =>
-        ExecuteAsync<byte[]?>(client =>
+        ExecuteAsync<byte[]?>((client, check) =>
         {
             if (!client.Exists(path)) return null;
+            check();
             using var stream = new MemoryStream();
             client.DownloadFile(path, stream);
             return stream.ToArray();
         }, ct);
 
     public Task<FileEntryDto> WriteFileAsync(string path, byte[] content, CancellationToken ct = default) =>
-        ExecuteAsync(client =>
+        ExecuteAsync((client, check) =>
         {
-            using var stream = new MemoryStream(content, writable: false);
-            client.UploadFile(stream, path, canOverride: true);
-            return ToFileEntry(client.Get(path));
+            // Never recreate a destination deleted after the editor's last read.
+            return ToFileEntry(WriteEditorContent(client, path, content, FileMode.Truncate, check));
         }, ct);
 
+    // The provider can request exclusive creation, but cannot compare a previous content digest.
+    internal Task<string> CreateEditorFileAsync(string path, byte[] content, CancellationToken ct) =>
+        ExecuteAsync((client, check) =>
+        {
+            if (client.Exists(path)) throw new RelaxKonOS.AppSDK.EditorWriteConflictException("Destination already exists.");
+            check();
+            WriteEditorContent(client, path, content, FileMode.CreateNew, check);
+            return RelaxKonOS.Protocol.Git.GitTextFileWrite.Version(content);
+        }, ct);
+
+    private static ISftpFile WriteEditorContent(ISftpClient client, string path, byte[] content, FileMode mode, Action check)
+    {
+        // An OPEN rejection (e.g. an exclusive-create race) is not a lost WRITE receipt.
+        var target = client.Open(path, mode, FileAccess.Write);
+        try
+        {
+            using (target)
+            {
+                using var stream = new MemoryStream(content, writable: false);
+                using var input = new TransferInput(stream, check);
+                input.CopyTo(target);
+            }
+            check();
+            var entry = client.Get(path);
+            if (entry.Length != content.LongLength) throw new IOException("SFTP write was not confirmed.");
+            return entry;
+        }
+        catch (Renci.SshNet.Common.SshException error)
+        {
+            throw new IOException("SFTP write was not confirmed.", error);
+        }
+    }
+
     public Task<FileSystemEntryDto> CreateDirectoryAsync(string path, CancellationToken ct = default) =>
-        ExecuteAsync(client =>
+        ExecuteAsync((client, check) =>
         {
             client.CreateDirectory(path);
+            check();
             return ToDirectoryEntry(client.Get(path));
         }, ct);
 
     public Task DeleteAsync(string path, CancellationToken ct = default) =>
-        ExecuteAsync(client =>
+        ExecuteAsync((client, check) =>
         {
             var entry = client.Get(path);
+            check();
             if (entry.IsDirectory && !entry.IsSymbolicLink) client.DeleteDirectory(path);
             else client.DeleteFile(path);
             return true;
         }, ct);
 
     public Task<FileSystemEntryDto> RenameAsync(string sourcePath, string newName, CancellationToken ct = default) =>
-        ExecuteAsync(client =>
+        ExecuteAsync((client, check) =>
         {
             var target = Combine(ParentPath(sourcePath), newName);
             client.RenameFile(sourcePath, target);
+            check();
             var entry = client.Get(target);
             return entry.IsDirectory && !entry.IsSymbolicLink ? ToDirectoryEntry(entry) : ToFileSystemEntry(entry);
         }, ct);
 
     public Task<FileSystemEntryDto> MoveAsync(string sourcePath, string destinationPath, bool overwrite = false, CancellationToken ct = default) =>
-        ExecuteAsync(client =>
+        ExecuteAsync((client, check) =>
         {
             if (!overwrite && client.Exists(destinationPath)) throw new IOException("Destination already exists.");
+            check();
             client.RenameFile(sourcePath, destinationPath);
+            check();
             var entry = client.Get(destinationPath);
             return entry.IsDirectory && !entry.IsSymbolicLink ? ToDirectoryEntry(entry) : ToFileSystemEntry(entry);
         }, ct);
 
     public Task<FileEntryDto> UploadAsync(string targetDirectoryPath, string fileName, Stream content,
         IProgress<long>? progress = null, CancellationToken ct = default) =>
-        ExecuteAsync(client =>
+        ExecuteAsync((client, check) =>
         {
             var target = Combine(targetDirectoryPath, fileName);
             if (client.Exists(target)) throw new IOException("Destination already exists.");
-            client.UploadFile(content, target, uploaded => progress?.Report((long)uploaded));
+            check();
+            using var upload = new TransferInput(content, check);
+            client.UploadFile(upload, target, canOverride: false, uploaded =>
+            {
+                try { check(); }
+                catch (OperationCanceledException) { return; }
+                progress?.Report((long)uploaded);
+            });
+            check();
             return ToFileEntry(client.Get(target));
         }, ct);
 
@@ -136,15 +198,52 @@ public sealed class SshExplorerClient(SshDesktopSession session) : IExplorerClie
     public Task<FilePropertiesDto> SetUnixOwnershipAsync(string path, string owner, string group, bool recursive, CancellationToken ct = default) => Unsupported<FilePropertiesDto>();
     public Task<FileSystemEntryDto> CopyAsync(string sourcePath, string destinationPath, bool overwrite = false, CancellationToken ct = default) => Unsupported<FileSystemEntryDto>();
 
-    private async Task<T> ExecuteAsync<T>(Func<SftpClient, T> action, CancellationToken ct)
+    private async Task<T> ExecuteAsync<T>(Func<ISftpClient, Action, T> action, CancellationToken ct,
+        Func<bool>? isCurrent = null)
     {
-        ct.ThrowIfCancellationRequested();
-        using var client = await Task.Run(() => session.OpenFileClient(_expectedEndpoint), ct).ConfigureAwait(false);
-        return await Task.Run(() =>
+        var source = Source ?? session.CaptureFileSource();
+        void Check()
         {
             ct.ThrowIfCancellationRequested();
-            return action(client);
+            Lifetime.ThrowIfCancellationRequested();
+            if (source.Endpoint is null || !session.IsFileSourceCurrent(source) || isCurrent?.Invoke() == false)
+                throw new OperationCanceledException("SSH file source changed.");
+        }
+
+        Check();
+        return await Task.Run(() =>
+        {
+            Check();
+            using var client = _connect(source);
+            Check();
+            T result;
+            try { result = action(client, Check); }
+            catch { Check(); throw; }
+            Check();
+            return result;
         }, ct).ConfigureAwait(false);
+    }
+
+    // SSH.NET reads input synchronously. Do not consume another chunk after the binding expires.
+    // The original stream belongs to the caller.
+    private sealed class TransferInput(Stream input, Action check) : Stream
+    {
+        public override bool CanRead => input.CanRead;
+        public override bool CanSeek => input.CanSeek;
+        public override bool CanWrite => false;
+        public override long Length => input.Length;
+        public override long Position { get => input.Position; set => input.Position = value; }
+        public override long Seek(long offset, SeekOrigin origin) => input.Seek(offset, origin);
+        public override int Read(byte[] buffer, int offset, int count)
+        {
+            check();
+            var read = input.Read(buffer, offset, count);
+            check();
+            return read;
+        }
+        public override void Flush() { }
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
     }
 
     private static Task<T> Unsupported<T>() => Task.FromException<T>(new NotSupportedException("This SFTP operation is not available in an SSH desktop."));

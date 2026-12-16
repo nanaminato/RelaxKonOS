@@ -13,10 +13,11 @@ namespace RelaxKonOS.Client.Apps.Registry;
 /// <summary>Server-owned configuration uses the server management route, never a fabricated user.</summary>
 public sealed class ServerRuntimeRegistryClient(HttpClient http, IAuthSession session, IHostElevationBroker grants, Guid instanceId) : IServerRegistry
 {
-    private readonly string? _origin = session.EffectiveBaseUrl;
-    private readonly Guid? _actor = session.CurrentUser?.Id;
+    private readonly RegistrySessionBinding _binding = new(session);
     public IServerRegistry ForUser(Guid user) => throw new InvalidOperationException("Server runtime settings have no user owner.");
     public IServerRegistry ForServer(Guid expectedInstance) => expectedInstance == instanceId ? this : throw new InvalidOperationException("Server instance changed.");
+    public Task<bool> CheckElevationAsync(RegistryElevationQuery query, CancellationToken ct = default) =>
+        RegistryClient.SendCoreAsync<bool>(http, session, _binding, HttpMethod.Post, RegistryApiRoutes.CheckElevation, query, ct);
     public Task<RegistryContextDto> GetContextAsync(CancellationToken ct = default) => throw new NotSupportedException();
     public Task<IReadOnlyList<RegistryUserDto>> ListUsersAsync(CancellationToken ct = default) => throw new NotSupportedException();
     public async Task<IReadOnlyList<RegistryEntryDto>> ListValuesAsync(RegistryScope scope, string path, CancellationToken ct = default)
@@ -34,17 +35,26 @@ public sealed class ServerRuntimeRegistryClient(HttpClient http, IAuthSession se
     private Task<ServerRuntimeSnapshot> SendAsync(HttpMethod method, PutServerRuntimeFieldRequest? body, CancellationToken ct) =>
         grants.ExecuteAsync(HostElevationCapability.ServerRuntimeConfigure, ServerRuntimeRoutes.ElevationTarget, async () =>
         {
-            if (session.State != AuthSessionState.Authenticated || session.EffectiveBaseUrl != _origin || session.CurrentUser?.Id != _actor || session.Tokens is null)
+            _binding.Check(ct);
+            if (session.Tokens is null || _binding.Origin is null)
                 throw new InvalidOperationException("The server management session changed.");
-            using var request = new HttpRequestMessage(method, new Uri(new Uri(_origin!), ServerRuntimeRoutes.Settings.TrimStart('/')));
+            using var request = new HttpRequestMessage(method, new Uri(new Uri(_binding.Origin!), ServerRuntimeRoutes.Settings.TrimStart('/')));
             request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", session.Tokens.AccessToken);
+            _binding.Bind(request);
             if (body is not null) request.Content = JsonContent.Create(body, options: RelaxKonOsJsonOptions.Default);
             using var response = await http.SendAsync(request, ct);
+            _binding.Check(ct);
             if (!response.IsSuccessStatusCode)
-                throw new RelaxKonOsAuthException(await response.Content.ReadFromJsonAsync<ProblemDetails>(RelaxKonOsJsonOptions.Default, ct)
+            {
+                var problem = await response.Content.ReadFromJsonAsync<ProblemDetails>(RelaxKonOsJsonOptions.Default, ct);
+                _binding.Check(ct);
+                throw new RelaxKonOsAuthException(problem
                     ?? new ProblemDetails("about:blank", "Server settings", (int)response.StatusCode, null, null));
-            return await response.Content.ReadFromJsonAsync<ServerRuntimeSnapshot>(RelaxKonOsJsonOptions.Default, ct)
+            }
+            var snapshot = await response.Content.ReadFromJsonAsync<ServerRuntimeSnapshot>(RelaxKonOsJsonOptions.Default, ct)
                 ?? throw new InvalidOperationException("Missing server runtime settings.");
+            _binding.Check(ct);
+            return snapshot;
         }, ct);
     private IReadOnlyList<RegistryEntryDto> Fields(ServerRuntimeSnapshot snapshot)
     {
@@ -57,7 +67,7 @@ public sealed class ServerRuntimeRegistryClient(HttpClient http, IAuthSession se
             return new RegistryEntryDto(RegistryScope.Server, "Server\\Runtime", property.Name, boolean ? RegistryValueType.Boolean : RegistryValueType.Number, property.Value.Clone(), snapshot.Revision,
                 RegistryEntryState.Synced, snapshot.UpdatedAt, snapshot.UpdatedAt, RegistryApplyMode.Immediate, null, null, null)
             {
-                Address = new RegistryAddress(new Uri(_origin!).GetLeftPart(UriPartial.Authority), null, RegistryScope.Server, snapshot.InstanceId, "Server\\Runtime"),
+                Address = new RegistryAddress(new Uri(_binding.Origin!).GetLeftPart(UriPartial.Authority), null, RegistryScope.Server, snapshot.InstanceId, "Server\\Runtime"),
                 Schema = new RegistryValueSchemaDto(property.Name, true, false, false, defaults.GetProperty(property.Name).Clone())
                 { Editor = boolean ? RegistryEditorKind.Boolean : RegistryEditorKind.Integer, Minimum = boolean ? null : bounds.Item1, Maximum = boolean ? null : bounds.Item2 },
             };

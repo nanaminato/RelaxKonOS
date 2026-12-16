@@ -103,6 +103,7 @@ internal static class AuthenticationServiceRegistration
         builder.Services.AddSingleton<AuthenticationGate>();
         builder.Services.AddSingleton<AliasPasswordService>();
         builder.Services.AddSingleton<SessionValidityService>();
+        builder.Services.AddScoped<RelaxKonOS.Server.Observations.ObservationScopeFactory>();
         builder.Services.AddSingleton<SessionValidityHubFilter>();
         builder.Services.AddSingleton<OwnerDeviceKeyService>();
         builder.Services.AddScoped<CanonicalUserResolver>();
@@ -212,9 +213,10 @@ internal static class AuthenticationServiceRegistration
             }
             AddTunnelPolicies(options);
             AddEventAlertPolicies(options);
-            options.AddPolicy("ProxyRead", policy => policy.RequireAuthenticatedUser().RequireAssertion(context =>
-                context.User.HasClaim("role", "controller") || context.User.HasClaim("role", "observer")
-                || context.User.HasClaim(System.Security.Claims.ClaimTypes.Role, "controller") || context.User.HasClaim(System.Security.Claims.ClaimTypes.Role, "observer")));
+            AddDockerObservationPolicy(options);
+            AddFirewallObservationPolicy(options);
+            AddTailscaleObservationPolicy(options);
+            AddSquidObservationPolicy(options);
             options.AddPolicy(RelaxKonOS.Server.Endpoints.RuntimeCatalogEndpoints.ReadPolicy, policy =>
                 policy.RequireAuthenticatedUser().RequireAssertion(context =>
                     context.User.HasClaim("role", "controller") || context.User.HasClaim("role", "observer")
@@ -229,8 +231,7 @@ internal static class AuthenticationServiceRegistration
                     RelaxKonOS.Server.Endpoints.ServerModuleManagementEndpoints.CanManage(context.User)));
             options.AddPolicy("ProxyServerExport", policy => policy.RequireAuthenticatedUser().RequireAssertion(context =>
                 context.User.HasClaim("role", "controller") || context.User.HasClaim(System.Security.Claims.ClaimTypes.Role, "controller")));
-            options.AddPolicy("ProxyManage", policy => policy.RequireAuthenticatedUser().RequireAssertion(context =>
-                context.User.HasClaim("role", "controller") || context.User.HasClaim(System.Security.Claims.ClaimTypes.Role, "controller")));
+            AddSquidManagementPolicy(options);
             options.AddPolicy("ProxyDangerous", policy => policy.RequireAuthenticatedUser().RequireAssertion(context =>
                 context.User.HasClaim("role", "controller") || context.User.HasClaim(System.Security.Claims.ClaimTypes.Role, "controller")));
             options.AddPolicy("FileServicesRead", policy => policy.RequireAuthenticatedUser().RequireAssertion(context =>
@@ -250,6 +251,48 @@ internal static class AuthenticationServiceRegistration
                     context.User.HasClaim("role", "controller") || context.User.HasClaim(System.Security.Claims.ClaimTypes.Role, "controller")));
         });
         return forwardedHeaders;
+    }
+
+    internal static void AddSquidManagementPolicy(Microsoft.AspNetCore.Authorization.AuthorizationOptions options)
+    {
+        options.AddPolicy("ProxyManage", policy => policy.RequireAuthenticatedUser().RequireAssertion(context =>
+                context.User.HasClaim("role", "controller") || context.User.HasClaim(System.Security.Claims.ClaimTypes.Role, "controller")));
+    }
+
+    internal static void AddSquidObservationPolicy(Microsoft.AspNetCore.Authorization.AuthorizationOptions options)
+    {
+        options.AddPolicy(RelaxKonOS.Server.Observations.ObservationPolicy.Squid.ReadPolicy, policy => policy.RequireAuthenticatedUser().RequireAssertion(context =>
+                context.User.HasClaim("role", "controller") || context.User.HasClaim("role", "observer")
+                || context.User.HasClaim(System.Security.Claims.ClaimTypes.Role, "controller") || context.User.HasClaim(System.Security.Claims.ClaimTypes.Role, "observer")));
+    }
+
+    internal static void AddTailscaleObservationPolicy(Microsoft.AspNetCore.Authorization.AuthorizationOptions options)
+    {
+        options.AddPolicy(RelaxKonOS.Server.Observations.ObservationPolicy.Tailscale.ReadPolicy, policy =>
+            policy.RequireAuthenticatedUser().RequireAssertion(context => context.User.Claims.Any(c =>
+                (c.Type is "role" or System.Security.Claims.ClaimTypes.Role) && (c.Value is "observer" or "controller"))));
+    }
+
+    internal static void AddFirewallObservationPolicy(Microsoft.AspNetCore.Authorization.AuthorizationOptions options)
+    {
+        options.AddPolicy(RelaxKonOS.Server.Endpoints.FirewallObservationEndpoints.ManagePolicy, policy =>
+            policy.RequireAuthenticatedUser().RequireAssertion(context => context.User.HasClaim("role", "controller")
+                || context.User.HasClaim(System.Security.Claims.ClaimTypes.Role, "controller")));
+        options.AddPolicy(RelaxKonOS.Server.Observations.ObservationPolicy.Firewall.ReadPolicy, policy =>
+            policy.RequireAuthenticatedUser().RequireAssertion(context => context.User.Claims.Any(c =>
+                (c.Type is "role" or System.Security.Claims.ClaimTypes.Role) && (c.Value is "observer" or "controller"))));
+    }
+
+    internal static void AddDockerObservationPolicy(Microsoft.AspNetCore.Authorization.AuthorizationOptions options)
+    {
+        options.AddPolicy(RelaxKonOS.Server.Endpoints.DockerInventoryEndpoints.ManagePolicy, policy =>
+            policy.RequireAuthenticatedUser().RequireAssertion(context => context.User.HasClaim("role", "controller")
+                || context.User.HasClaim(System.Security.Claims.ClaimTypes.Role, "controller")));
+        options.AddPolicy(RelaxKonOS.Server.Observations.ObservationPolicy.Docker.ReadPolicy, policy =>
+            policy.RequireAuthenticatedUser().RequireAssertion(context =>
+                context.User.HasClaim("role", "controller") || context.User.HasClaim("role", "observer")
+                || context.User.HasClaim(System.Security.Claims.ClaimTypes.Role, "controller")
+                || context.User.HasClaim(System.Security.Claims.ClaimTypes.Role, "observer")));
     }
 
     internal static void AddEventAlertPolicies(Microsoft.AspNetCore.Authorization.AuthorizationOptions options)

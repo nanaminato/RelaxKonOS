@@ -28,7 +28,7 @@ internal static class TailscaleRecoveryChecks
         {
             var helperRoot=Path.Combine(folder.FullName,"helper");Directory.CreateDirectory(helperRoot);
             var native=new Native();
-            var engine=new TailscaleControlOperations(helperRoot,_=>{},native);
+            var engine=new TailscaleControlOperations(helperRoot,_=>{}, _ => { },native);
             var transport=new Transport(engine);
             var host=new HelperTailscaleControlHost(transport);
             var environment=WebApplication.CreateBuilder(new WebApplicationOptions { ContentRootPath=folder.FullName }).Environment;
@@ -37,8 +37,8 @@ internal static class TailscaleRecoveryChecks
             var grants=new StubGrants { Allowed=true };
             var coordinator=new TailscaleOperationCoordinator(journal,host,grants);
             var actor=Guid.NewGuid().ToString("D");
-            var principal=new ClaimsPrincipal(new ClaimsIdentity([new("sub",actor)],"test"));
-            var other=new ClaimsPrincipal(new ClaimsIdentity([new("sub",Guid.NewGuid().ToString("D"))],"test"));
+            var principal=new ClaimsPrincipal(new ClaimsIdentity([.. TailscaleTestIdentity.Session(), new("sub",actor)],"test"));
+            var other=new ClaimsPrincipal(new ClaimsIdentity([.. TailscaleTestIdentity.Session(), new("sub",Guid.NewGuid().ToString("D"))],"test"));
             var request=new TailscalePrepareRequest(Guid.NewGuid(),native.Snapshot.Revision,TailscaleAction.Connect);
             await coordinator.PrepareAsync(principal,request,default);
             native.Fail=true;
@@ -46,7 +46,7 @@ internal static class TailscaleRecoveryChecks
             Check(unknown.State==TailscaleOperationState.Unknown && unknown.Closure is null && native.Executions==1);
             string Evidence(string suffix)=>Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(Path.Combine(helperRoot,request.OperationId.ToString("N")+"."+suffix+".json"))));
             var intentHash=Evidence("intent");var resultHash=Evidence("result");
-            await Reject(()=>coordinator.ReadRecoveryAsync(new ClaimsPrincipal(new ClaimsIdentity([new("sub",Guid.Empty.ToString("D"))],"test")),request.OperationId,default),401,"tailscale.unauthenticated");
+            await Reject(()=>coordinator.ReadRecoveryAsync(new ClaimsPrincipal(new ClaimsIdentity([.. TailscaleTestIdentity.Session(), new("sub",Guid.Empty.ToString("D"))],"test")),request.OperationId,default),401,"tailscale.unauthenticated");
             await Reject(()=>coordinator.ReadRecoveryAsync(other,request.OperationId,default),404,"tailscale.operation.not_found");
             grants.Allowed=false;
             await Reject(()=>coordinator.ReadRecoveryAsync(principal,request.OperationId,default),403,"tailscale.elevation_required");
@@ -64,6 +64,8 @@ internal static class TailscaleRecoveryChecks
             close=close with { ExpectedRevision=ready.Observation!.Revision };
             await Reject(()=>coordinator.CloseAsync(principal,close with { Confirmed=false },default),400,"tailscale.confirmation_required");
             await Reject(()=>coordinator.CloseAsync(principal,close with { ExpectedRevision=new('C',64) },default),409,"tailscale.recovery.preview_required");
+            await Reject(()=>coordinator.CloseAsync(TailscaleTestIdentity.Replace(principal,"sid"),close,default),
+                409,"tailscale.recovery.preview_required");
             var stored=journal.Read(request.OperationId)!;
             journal.Save(stored with { RecoveryPlan=stored.RecoveryPlan! with { ExpiresAt=DateTimeOffset.UtcNow.AddSeconds(-1) } });
             await Reject(()=>coordinator.CloseAsync(principal,close,default),409,"tailscale.recovery.preview_required");

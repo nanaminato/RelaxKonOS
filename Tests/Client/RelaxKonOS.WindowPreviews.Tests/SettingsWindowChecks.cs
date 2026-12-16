@@ -838,6 +838,17 @@ internal static class SettingsWindowChecks
             Pump();
             Check(!layoutFailure.IsVisible && !retryLayout.IsVisible && settings.SelectedShellId == alternate.Id && resetLayout.IsEffectivelyEnabled && settings.SystemStyleId == originalStyle,
                 "Layout switch failed or unexpectedly changed the style.");
+            var resetEditor = model.Pages.OfType<PersonalizationPageViewModel>().Single().Editor;
+            resetEditor.ConfirmResetAsync = _ => Task.FromResult(false);
+            resetLayout.Command!.Execute(null);
+            Pump();
+            Check(settings.SelectedShellId == alternate.Id, "Cancelled layout reset changed the active shell.");
+            resetEditor.ConfirmResetAsync = intent => Task.FromResult(intent.Group switch
+            {
+                PreferenceResetGroup.Layout => intent.Changes.Single().LabelKey == "settings.shell",
+                PreferenceResetGroup.Style => intent.Changes.Single().LabelKey == "settings.system_style",
+                _ => false
+            });
             Check(resetLayout.Focus(), "Reset layout must accept keyboard focus.");
             window.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
             window.KeyRelease(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
@@ -1130,6 +1141,7 @@ internal static class SettingsWindowChecks
                 using var componentSources = new ComponentCatalogSourceStore(
                     Path.Combine(Path.GetTempPath(), "rk-center-sources-" + Guid.NewGuid().ToString("N")), "center-package-test");
                 using var centerServices = new ServiceCollection()
+                    .AddSingleton<IAppPermissionManager>(new RoappCatalogChecks.Permissions())
                     .AddSingleton<IHttpClientFactory>(new FixtureModuleHttpFactory(moduleHttp))
                     .AddSingleton<RelaxKonOS.WindowManager.IWindowManager>(windows)
                     .AddSingleton(session)

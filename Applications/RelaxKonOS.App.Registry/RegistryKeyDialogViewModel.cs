@@ -30,7 +30,7 @@ public sealed partial class RegistryKeyDialogViewModel : RegistryDialogModel
     [RelayCommand(CanExecute = nameof(CanSave))]
     private async Task SaveAsync()
     {
-        if (!CanSave) return;
+        if (!CheckAccess() || !CanSave) return;
         var name = Name.Trim();
         if (name.IndexOfAny(['\\', '/', ':']) >= 0 || name.Any(char.IsControl))
         {
@@ -42,6 +42,7 @@ public sealed partial class RegistryKeyDialogViewModel : RegistryDialogModel
         try
         {
             var saved = await _client.CreateKeyAsync(new CreateRegistryKeyRequest(Scope, ParentPath + "\\" + name));
+            if (!CheckAccess()) return;
             _saved(saved);
             _close(true);
         }

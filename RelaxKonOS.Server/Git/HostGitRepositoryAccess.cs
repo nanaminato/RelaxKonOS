@@ -26,6 +26,14 @@ public sealed class HostGitRepositoryAccess(IServiceScopeFactory scopes, IUserEx
     }
     public string UserHomeDirectory => CurrentContext().Identity.HomeDirectory;
     public bool IsPathWithin(string root, string candidate) => PathSafety.IsWithin(root, candidate);
+    public Task<GitDirectoryPage> SearchDirectoryAsync(string path, string expected, int? offset, CancellationToken ct) =>
+        FileCallAsync<GitDirectoryPage>(UserExecutionOperationKind.GitSearchDirectory, path, null, null, null, ct, expected, offset);
+    public Task<string> PlainRevisionAsync(string path, CancellationToken ct) =>
+        FileCallAsync<string>(UserExecutionOperationKind.GitPlainRevision, path, null, null, null, ct);
+    public Task<string> DirectoryIdentityAsync(string path, CancellationToken cancellationToken) =>
+        FileCallAsync<string>(UserExecutionOperationKind.GitDirectoryIdentity, path, null, null, null, cancellationToken);
+    public Task<IDisposable?> AcquireWriteAsync(string common, string root, string admin, CancellationToken cancellationToken) =>
+        GitWriteCoordinator.AcquireAsync(common, root, admin, cancellationToken);
 
     public async Task<GitHostCommandResult> ExecuteHelperAsync(string root, IReadOnlyList<string> arguments,
         GitCredentialRequest? credentials, CancellationToken cancellationToken)
@@ -48,18 +56,28 @@ public sealed class HostGitRepositoryAccess(IServiceScopeFactory scopes, IUserEx
     }
 
     private async Task<T> FileCallAsync<T>(UserExecutionOperationKind operation, string root, string? relative,
-        string? content, string? expectedHash, CancellationToken cancellationToken)
+        string? content, string? expectedHash, CancellationToken cancellationToken, string? rootId = null, int? offset = null,
+        IReadOnlyList<string>? gitPaths = null)
     {
         if (mode.Mode == ServerMode.System)
         {
             var response = await transport.ExecuteAsync(new UserExecutionRequest(CurrentContext().Identity, operation, Path: root, FileName: relative,
-                ContentBase64: content, ExpectedSha256: expectedHash, OperationId: Guid.NewGuid()), cancellationToken);
+                ContentBase64: content, ExpectedSha256: expectedHash, OperationId: Guid.NewGuid(), GitRootIdentity: rootId, Offset: offset, GitPaths: gitPaths), cancellationToken);
+            if (!response.Success && rootId is not null)
+                throw new UserExecutionException(response.ProblemCode, "Worktree file access failed.");
             if (!response.Success || response.OutputBase64 is null) throw new InvalidOperationException("Conflict file access is unavailable.");
             return JsonSerializer.Deserialize<T>(Convert.FromBase64String(response.OutputBase64), RelaxKonOsJsonOptions.Default)!;
         }
         cancellationToken.ThrowIfCancellationRequested();
         object? value = operation switch
         {
+            UserExecutionOperationKind.GitFileRevisions => GitDirectoryIdentity.FileRevisions(root, rootId!, gitPaths!, cancellationToken),
+            UserExecutionOperationKind.GitTextRead => GitDirectoryIdentity.ReadText(root, rootId!, relative!),
+            UserExecutionOperationKind.GitTextWrite => GitDirectoryIdentity.WriteText(root, rootId!, relative!,
+                Convert.FromBase64String(content!), expectedHash!),
+            UserExecutionOperationKind.GitDirectoryIdentity => GitDirectoryIdentity.Read(root),
+            UserExecutionOperationKind.GitSearchDirectory => GitDirectoryIdentity.Search(root, rootId!, offset, cancellationToken),
+            UserExecutionOperationKind.GitPlainRevision => GitDirectoryIdentity.PlainRevision(root),
             UserExecutionOperationKind.FileGetInfo => new LocalFileService(mode).GetInfo(root),
             UserExecutionOperationKind.GitConflictSnapshot => GitConflictFileAccess.Read(root, relative!),
             UserExecutionOperationKind.GitConflictWrite => GitConflictFileAccess.Write(root, relative!, Convert.FromBase64String(content!), expectedHash!),
@@ -69,6 +87,14 @@ public sealed class HostGitRepositoryAccess(IServiceScopeFactory scopes, IUserEx
     }
     public Task<FileSystemEntryDto?> GetInfoAsync(string path, CancellationToken cancellationToken) =>
         FileCallAsync<FileSystemEntryDto?>(UserExecutionOperationKind.FileGetInfo, path, null, null, null, cancellationToken);
+    public Task<string?[]> FileRevisionsAsync(GitWorktreeTarget target, IReadOnlyList<string> paths, CancellationToken ct) =>
+        FileCallAsync<string?[]>(UserExecutionOperationKind.GitFileRevisions, target.Root, null, null, null, ct,
+            target.RootId, gitPaths: paths);
+    public Task<byte[]> ReadTextAsync(GitWorktreeTarget target, string relative, CancellationToken ct) =>
+        FileCallAsync<byte[]>(UserExecutionOperationKind.GitTextRead, target.Root, relative, null, null, ct, target.RootId);
+    public Task<bool> WriteTextAsync(GitWorktreeTarget target, string relative, byte[] content, string version, CancellationToken ct) =>
+        FileCallAsync<bool>(UserExecutionOperationKind.GitTextWrite, target.Root, relative,
+            Convert.ToBase64String(content), version, ct, target.RootId);
     public Task<GitConflictSnapshot> ReadConflictAsync(string root, string relative, CancellationToken cancellationToken) =>
         FileCallAsync<GitConflictSnapshot>(UserExecutionOperationKind.GitConflictSnapshot, root, relative, null, null, cancellationToken);
     public Task<bool> WriteConflictAsync(string root, string relative, string contentBase64, string expectedHash, CancellationToken cancellationToken) =>

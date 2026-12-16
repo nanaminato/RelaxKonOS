@@ -80,6 +80,8 @@ internal sealed class ServerCenterHostWorkspace(IServiceProvider services, IWind
                     selectPackage: path => picker.Close(path), cancelPicker: picker.Cancel),
                 new RelaxKonOS.Core.Primitives.Size(860, 580))));
         var hostId = viewModel.SelectedHost?.HostId;
+        if (section == "uninstall")
+            view.DetachedFromVisualTree += (_, _) => viewModel.CloseUninstallPreview();
         var configuration = CurrentConfiguration();
         var repair = CurrentRepair();
         var uninstall = CurrentUninstall();

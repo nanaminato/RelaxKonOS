@@ -1,3 +1,4 @@
+using RelaxKonOS.Protocol.Common;
 using System.Text;
 using System.Text.Json;
 using RelaxKonOS.Protocol.FileServices;
@@ -10,24 +11,22 @@ public interface ISambaPlatformAdapter
     Task<FileServiceStatusDto> DetectAsync(CancellationToken ct);
     Task<FileServiceOperationResultDto> InstallAsync(Guid id, CancellationToken ct);
     Task<FileServiceOperationResultDto> LifecycleAsync(SmbLifecycleAction action, Guid id, CancellationToken ct);
-    Task<IReadOnlyList<FileShareDto>> ReadManagedSharesAsync(CancellationToken ct);
+    Task<Observation<FileShareItem>> ObserveSharesAsync(CancellationToken ct);
     Task<IReadOnlyList<FileServiceUserDto>> ReadUsersAsync(CancellationToken ct);
-    Task<FileServiceOperationResultDto> ApplySharesAsync(IReadOnlyList<FileShareDto> current, Guid operationId, CancellationToken ct);
     Task<FileServiceOperationResultDto> SetUserAsync(string username, bool enabled, string? password, Guid id, CancellationToken ct);
 }
+
+public sealed record WindowsShareWrite(FileServiceOperationResultDto Operation, string? Fingerprint);
 
 public interface IWindowsSmbPlatformAdapter
 {
     Task<FileServiceStatusDto> DetectAsync(CancellationToken ct);
     Task<FileServiceOperationResultDto> InstallAsync(Guid id, CancellationToken ct);
     Task<FileServiceOperationResultDto> LifecycleAsync(SmbLifecycleAction action, Guid id, CancellationToken ct);
-    Task<IReadOnlyList<FileShareDto>> ReadManagedSharesAsync(CancellationToken ct);
-    Task<FileServiceOperationResultDto> ApplyShareAsync(FileShareDto share, string? expectedSnapshot, Guid id, CancellationToken ct);
-    Task<FileServiceOperationResultDto> RemoveShareAsync(string id, string? expectedSnapshot, Guid operationId, CancellationToken ct);
-    Task<WindowsSmbSecurityOperationResult> ApplyServerSecurityAsync(string? expectedSnapshot, Guid operationId, CancellationToken ct);
+    Task<SmbWindowsInventory> ObserveSharesAsync(CancellationToken ct);
+    Task<SmbWindowsCreationEvidence?> PreviewCreationAsync(FileShareDto share, CancellationToken ct);
+    Task<WindowsShareWrite> CreateShareAsync(FileShareDto share, SmbWindowsCreationEvidence evidence, Guid id, CancellationToken ct);
 }
-
-public sealed record WindowsSmbSecurityOperationResult(FileServiceOperationResultDto Operation, string? SnapshotHash);
 
 public sealed class LinuxSambaPlatformAdapter(IPrivilegedSmbOperations helper) : ISambaPlatformAdapter
 {
@@ -50,21 +49,25 @@ public sealed class LinuxSambaPlatformAdapter(IPrivilegedSmbOperations helper) :
     }
     public async Task<FileServiceOperationResultDto> LifecycleAsync(SmbLifecycleAction action, Guid id, CancellationToken ct) => Result(id,
         await helper.ServiceAsync(action switch { SmbLifecycleAction.Start => SmbServiceAction.Start, SmbLifecycleAction.Stop => SmbServiceAction.Stop, _ => SmbServiceAction.Restart }, id, ct));
-    public async Task<IReadOnlyList<FileShareDto>> ReadManagedSharesAsync(CancellationToken ct)
+    public async Task<Observation<FileShareItem>> ObserveSharesAsync(CancellationToken ct)
     {
-        var result = await helper.ReadManagedConfigurationAsync(Guid.NewGuid(), ct);
-        return ReadCollection<FileShareDto>(result);
+        var result = await helper.ObserveLinuxSharesAsync(Guid.NewGuid(), ct);
+        if (result.Success)
+        {
+            try
+            {
+                var observation = Decode<Observation<FileShareItem>>(result);
+                if (observation != null) return observation;
+            }
+            catch (FormatException) { }
+        }
+        return ShareObservations.Missing("samba.disk");
     }
+
     public async Task<IReadOnlyList<FileServiceUserDto>> ReadUsersAsync(CancellationToken ct)
     {
         var result = await helper.ReadUsersAsync(Guid.NewGuid(), ct);
         return ReadCollection<FileServiceUserDto>(result);
-    }
-    public async Task<FileServiceOperationResultDto> ApplySharesAsync(IReadOnlyList<FileShareDto> current, Guid operationId, CancellationToken ct)
-    {
-        var shares = current.Select(s => new SmbManagedShareRequest(s.Id, s.Name, s.Path, s.Description, s.ReadOnly, s.Enabled, s.GuestAllowed,
-            s.Permissions.Select(p => new SmbSharePermissionRequest(p.Principal, p.Access.ToString())).ToArray())).ToArray();
-        return Result(operationId, await helper.ApplyLinuxConfigurationAsync(shares, operationId, ct));
     }
     public async Task<FileServiceOperationResultDto> SetUserAsync(string username, bool enabled, string? password, Guid id, CancellationToken ct) => CredentialResult(id, password is null
         ? await helper.SetUserEnabledAsync(username, enabled, id, ct) : await helper.SetUserPasswordAsync(username, password, id, ct));
@@ -159,33 +162,56 @@ public sealed class WindowsSmbPlatformAdapter(IPrivilegedSmbOperations helper) :
     }
     public async Task<FileServiceOperationResultDto> LifecycleAsync(SmbLifecycleAction action, Guid id, CancellationToken ct) => LinuxSambaPlatformAdapter.Result(id,
         await helper.ServiceAsync(action switch { SmbLifecycleAction.Start => SmbServiceAction.Start, SmbLifecycleAction.Stop => SmbServiceAction.Stop, _ => SmbServiceAction.Restart }, id, ct));
-    public async Task<IReadOnlyList<FileShareDto>> ReadManagedSharesAsync(CancellationToken ct)
+    public async Task<SmbWindowsInventory> ObserveSharesAsync(CancellationToken ct)
     {
-        var result = await helper.ReadManagedConfigurationAsync(Guid.NewGuid(), ct);
-        return LinuxSambaPlatformAdapter.ReadCollection<FileShareDto>(result);
-    }
-    public async Task<FileServiceOperationResultDto> ApplyShareAsync(FileShareDto share, string? expectedSnapshot, Guid id, CancellationToken ct) => LinuxSambaPlatformAdapter.Result(id,
-        await helper.ApplyWindowsShareAsync(new SmbManagedShareRequest(share.Id, share.Name, share.Path, share.Description, share.ReadOnly, share.Enabled, share.GuestAllowed,
-            share.Permissions.Select(p => new SmbSharePermissionRequest(p.Principal, p.Access.ToString())).ToArray()), expectedSnapshot, id, ct));
-    public async Task<FileServiceOperationResultDto> RemoveShareAsync(string id, string? expectedSnapshot, Guid operationId, CancellationToken ct) => LinuxSambaPlatformAdapter.Result(operationId,
-        await helper.RemoveWindowsShareAsync(id, expectedSnapshot, operationId, ct));
-    public async Task<WindowsSmbSecurityOperationResult> ApplyServerSecurityAsync(string? expectedSnapshot, Guid operationId, CancellationToken ct)
-    {
-        // Baseline verification and the following mutation belong to one public operation,
-        // but the Helper replay guard requires a distinct ID for each wire request.
-        var result = await helper.SetWindowsServerSecurityAsync(expectedSnapshot, Guid.NewGuid(), ct);
-        if (!result.Success)
+        var result = await helper.ObserveWindowsSharesAsync(Guid.NewGuid(), ct);
+        if (!result.Success) throw new FileServiceReadException(LinuxSambaPlatformAdapter.Problem(result));
+        try
         {
-            var code = result.ProblemCode switch
-            {
-                PrivilegedProblemCode.Conflict => FileServiceProblemCodes.ReconciliationRequired,
-                PrivilegedProblemCode.HelperUnavailable => FileServiceProblemCodes.HelperUnavailable,
-                _ => FileServiceProblemCodes.WindowsApiUnavailable,
-            };
-            return new WindowsSmbSecurityOperationResult(new FileServiceOperationResultDto(operationId, false, code), null);
+            var inventory = LinuxSambaPlatformAdapter.Decode<SmbWindowsInventory>(result);
+            var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            if (inventory?.Items is { Count: <= 8192 } items && items.All(item =>
+                item?.Share is { Permissions: not null } share && !string.IsNullOrWhiteSpace(share.Name)
+                && share.Name == share.Id && !share.Name.EndsWith('$') && names.Add(share.Name)
+                && !string.IsNullOrWhiteSpace(share.Path) && Enum.IsDefined(item.Dacl)
+                && (!item.PermissionProjectionLossless || item is { Dacl: SmbDaclState.Present, HasDeny: false, HasInherited: false }
+                    && !share.GuestAllowed && share.Permissions.Count is > 0 and <= 128
+                    && share.Permissions.All(p => p is not null && !string.IsNullOrEmpty(p.Principal) && Enum.IsDefined(p.Access))
+                    && share.Permissions.Select(p => p.Principal).Distinct(StringComparer.Ordinal).Count() == share.Permissions.Count)
+                && (item.Dacl == SmbDaclState.Unreadable || item.DescriptorHash is { Length: 64 } hash && hash.All(Uri.IsHexDigit))))
+                return inventory;
         }
-        var snapshot = LinuxSambaPlatformAdapter.Decode<SmbWindowsServerSecuritySnapshot>(result);
-        return snapshot is { Compliant: true } ? new WindowsSmbSecurityOperationResult(new FileServiceOperationResultDto(operationId, true), snapshot.SnapshotHash)
-            : new WindowsSmbSecurityOperationResult(new FileServiceOperationResultDto(operationId, false, FileServiceProblemCodes.WindowsApiUnavailable), null);
+        catch (FormatException) { }
+        throw new FileServiceReadException(FileServiceProblemCodes.DetectionFailed);
+    }
+    private static SmbManagedShareRequest Creation(FileShareDto share) =>
+        new(share.Id, share.Name, share.Path, share.Description, share.ReadOnly, share.Enabled, share.GuestAllowed,
+            share.Permissions.Select(p => new SmbSharePermissionRequest(p.Principal, p.Access.ToString())).ToArray());
+
+    public async Task<SmbWindowsCreationEvidence?> PreviewCreationAsync(FileShareDto share, CancellationToken ct)
+    {
+        var result = await helper.PreviewWindowsCreationAsync(Creation(share), Guid.NewGuid(), ct);
+        if (!result.Success) return null;
+        try
+        {
+            var evidence = LinuxSambaPlatformAdapter.Decode<SmbWindowsCreationEvidence>(result);
+            return evidence?.IsValid() == true ? evidence : null;
+        }
+        catch (FormatException) { return null; }
+    }
+
+    public async Task<WindowsShareWrite> CreateShareAsync(FileShareDto share, SmbWindowsCreationEvidence evidence, Guid id, CancellationToken ct)
+    {
+        if (!evidence.IsValid() || id == Guid.Empty) return new(new(id, false, FileServiceProblemCodes.ConfigurationInvalid), null);
+        var result = await helper.CreateWindowsShareAsync(Creation(share), evidence, id, ct);
+        if (!result.Success) return new(LinuxSambaPlatformAdapter.Result(id, result), null);
+        try
+        {
+            var receipt = LinuxSambaPlatformAdapter.Decode<SmbWindowsWriteReceipt>(result);
+            if (receipt?.OperationId == id && receipt.Evidence == evidence)
+                return new(new(id, true), evidence.Fingerprint);
+        }
+        catch (FormatException) { }
+        return new(new(id, false, FileServiceProblemCodes.ReconciliationRequired), null);
     }
 }

@@ -11,16 +11,24 @@ public sealed record FileServiceStatusDto(
     [property: JsonPropertyName("healthProblemCode")] string? HealthProblemCode = null);
 
 public sealed record FileServiceCapabilitiesDto(
-    [property: JsonPropertyName("supported")] bool Supported,
-    [property: JsonPropertyName("installSupported")] bool InstallSupported,
-    [property: JsonPropertyName("sambaCredentialsSupported")] bool SambaCredentialsSupported,
-    [property: JsonPropertyName("managedSharesSupported")] bool ManagedSharesSupported,
-    [property: JsonPropertyName("windowsShareSecuritySupported")] bool WindowsShareSecuritySupported,
-    [property: JsonPropertyName("problemCode")] string? ProblemCode = null);
+    [property: JsonRequired, JsonPropertyName("supported")] bool Supported,
+    [property: JsonRequired, JsonPropertyName("installSupported")] bool InstallSupported,
+    [property: JsonRequired, JsonPropertyName("sambaCredentialsSupported")] bool SambaCredentialsSupported,
+    [property: JsonRequired, JsonPropertyName("windowsShareSecuritySupported")] bool WindowsShareSecuritySupported,
+    [property: JsonRequired, JsonPropertyName("nativeSharesSupported")] bool NativeSharesSupported,
+    [property: JsonRequired, JsonPropertyName("shareCreationSupported")] bool ShareCreationSupported,
+    [property: JsonRequired, JsonPropertyName("configurationValidationSupported")] bool ConfigurationValidationSupported,
+    [property: JsonRequired, JsonPropertyName("sharePermissionReadSupported")] bool SharePermissionReadSupported,
+    [property: JsonRequired, JsonPropertyName("sharePermissionChangeSupported")] bool SharePermissionChangeSupported,
+    [property: JsonRequired, JsonPropertyName("shareRemovalSupported")] bool ShareRemovalSupported,
+    [property: JsonRequired, JsonPropertyName("serviceControlSupported")] bool ServiceControlSupported,
+    [property: JsonRequired, JsonIgnore(Condition = JsonIgnoreCondition.Never), JsonPropertyName("problemCode")] string? ProblemCode);
 
 public sealed record FileSharePermissionDto(
     [property: JsonPropertyName("principal")] string Principal,
     [property: JsonPropertyName("access")] FileShareAccess Access);
+
+public sealed record SambaDiskFlags(bool? ReadOnly, bool? Available, bool? GuestAllowed);
 
 public sealed record FileShareDto(
     [property: JsonPropertyName("id")] string Id,
@@ -32,16 +40,13 @@ public sealed record FileShareDto(
     [property: JsonPropertyName("guestAllowed")] bool GuestAllowed,
     [property: JsonPropertyName("permissions")] IReadOnlyList<FileSharePermissionDto> Permissions,
     [property: JsonPropertyName("managed")] bool Managed,
-    [property: JsonPropertyName("drifted")] bool Drifted = false);
-
-public sealed record UpsertFileShareRequest(
-    [property: JsonPropertyName("name")] string Name,
-    [property: JsonPropertyName("path")] string Path,
-    [property: JsonPropertyName("description")] string? Description,
-    [property: JsonPropertyName("readOnly")] bool ReadOnly,
-    [property: JsonPropertyName("enabled")] bool Enabled,
-    [property: JsonPropertyName("guestAllowed")] bool GuestAllowed,
-    [property: JsonPropertyName("permissions")] IReadOnlyList<FileSharePermissionDto> Permissions);
+    [property: JsonPropertyName("drifted")] bool Drifted = false,
+    [property: JsonPropertyName("diskFlags")] SambaDiskFlags? DiskFlags = null)
+{
+    [JsonIgnore] public bool? DisplayReadOnly => DiskFlags is null ? ReadOnly : DiskFlags.ReadOnly;
+    [JsonIgnore] public bool? DisplayEnabled => DiskFlags is null ? Enabled : DiskFlags.Available;
+    [JsonIgnore] public bool? DisplayGuestAllowed => DiskFlags is null ? GuestAllowed : DiskFlags.GuestAllowed;
+}
 
 public sealed record FileServiceUserDto(
     [property: JsonPropertyName("username")] string Username,
@@ -54,7 +59,8 @@ public sealed record SetSambaPasswordRequest([property: JsonPropertyName("passwo
 public sealed record FileServiceOperationResultDto(
     [property: JsonPropertyName("operationId")] Guid OperationId,
     [property: JsonPropertyName("succeeded")] bool Succeeded,
-    [property: JsonPropertyName("problemCode")] string? ProblemCode = null);
+    [property: JsonPropertyName("problemCode")] string? ProblemCode = null,
+    [property: JsonRequired, JsonPropertyName("configurationOnly"), JsonIgnore(Condition = JsonIgnoreCondition.Never)] bool ConfigurationOnly = false);
 
 public sealed record FileServiceConnectionInfoDto(
     [property: JsonPropertyName("host")] string Host,

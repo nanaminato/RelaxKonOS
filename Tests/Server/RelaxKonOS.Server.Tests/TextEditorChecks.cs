@@ -1,3 +1,4 @@
+using System.Reflection;
 using RelaxKonOS.Server.Files;
 using RelaxKonOS.Protocol.Git;
 
@@ -11,6 +12,7 @@ public static class TextEditorChecks
     }
     public static async Task RunAsync()
     {
+        await EditorExecutionChecks.RunAsync(new TestSystemModeResolver());
         var count = 0;
         void Check(bool value, string message) { if (!value) throw new Exception(message); Console.WriteLine($"PASS TEXT {++count}: {message}"); }
         void Reject(Action action, string message)
@@ -40,7 +42,9 @@ public static class TextEditorChecks
         Directory.CreateDirectory(root);
         try
         {
-            var editor = new TextFileEditor(new LocalFileService(new TestSystemModeResolver()));
+            var direct = new LocalFileService(new TestSystemModeResolver());
+            var editor = new TextFileEditor(direct);
+            await VerifyCreationAsync(Directory.CreateDirectory(Path.Combine(root, "faults")).FullName, direct, Check);
             var largePath = Path.Combine(root, "large.txt");
             await File.WriteAllTextAsync(largePath, new string('a', TextFileCodec.MaximumBytes + 1));
             var tooLarge = false;
@@ -77,7 +81,7 @@ public static class TextEditorChecks
             var createRefused = await conditional.SaveAsync(new(rawPath, originalBytes, null), default) is null;
             Check(createRefused && (await File.ReadAllBytesAsync(rawPath)).SequenceEqual(replacement), "Save-as cannot overwrite an existing file");
             var oversizeRefused = false;
-            try { await conditional.SaveAsync(new(rawPath, new byte[TextFileCodec.MaximumBytes + 1], receipt.Version), default); }
+            try { await conditional.SaveAsync(new(rawPath, new byte[ConditionalFileWrite.MaximumBytes + 1], receipt.Version), default); }
             catch (InvalidDataException) { oversizeRefused = true; }
             Check(oversizeRefused, "Editor writes enforce the byte limit before mutation");
             var versionRefused = false;
@@ -89,6 +93,29 @@ public static class TextEditorChecks
             catch (ArgumentException) { relativeRefused = true; }
             Check(relativeRefused, "Editor creation rejects relative destinations");
             Check(Directory.GetFiles(root).Length == 3, "Failed exclusive creation cleans its staging file");
+            var sample = Path.Combine(root, "boundary.txt");
+            foreach (var size in new[] { 0, 1, 262143, 262144, 262145, 524288, 1048576,
+                ConditionalFileWrite.MaximumBytes - 1, ConditionalFileWrite.MaximumBytes })
+            {
+                var content = new byte[size];
+                Array.Fill(content, (byte)'a');
+                var request = new ConditionalFileWriteRequest(sample, content, null);
+                var initial = await conditional.SaveAsync(request, default);
+                Check(initial?.Version == GitTextFileWrite.Version(content) &&
+                    (await File.ReadAllBytesAsync(sample)).SequenceEqual(content), $"Exclusive create {size}");
+                if (size > 0) content[^1] = (byte)'b';
+                var overwrite = request with { ExpectedVersion = initial!.Version };
+                Check(JsonSerializer.SerializeToUtf8Bytes(overwrite, RelaxKonOsJsonOptions.Default).Length
+                    <= ConditionalFileWrite.MaximumRequestBytes, $"HTTP envelope fits {size}");
+                if (size > GitTextFileWrite.MaximumBytes)
+                    Reject(() => GitTextFileWrite.ReplaceIfVersion(sample, content, initial.Version),
+                        $"Git retains its independent byte limit at {size}");
+                var updated = await conditional.SaveAsync(overwrite, default);
+                Check(updated?.Version == GitTextFileWrite.Version(content)
+                    && await conditional.SaveAsync(new(sample, [], new string('0', 64)), default) is null
+                    && (await File.ReadAllBytesAsync(sample)).SequenceEqual(content), $"Replace and reject stale bytes {size}");
+                File.Delete(sample);
+            }
         }
         finally { Directory.Delete(root, recursive: true); }
         Check(JsonSerializer.Serialize(new SaveTextFileRequest("x", new string('a', 64), "utf-8", false), RelaxKonOsJsonOptions.Default)
@@ -106,5 +133,68 @@ public static class TextEditorChecks
         Check(UserExecutionRequestPolicy.IsValid(readRequest, false)
             && !UserExecutionRequestPolicy.IsValid(readRequest with { ContentBase64 = "eA==" }, false)
             && !UserExecutionRequestPolicy.IsValid(readRequest with { ExpectedBytes = 9999999 }, false), "Helper text read has a fixed closed request shape");
+    }
+
+    private static async Task VerifyCreationAsync(string root, IFileService direct, Action<bool, string> check)
+    {
+        foreach (var text in new[] { true, false })
+        foreach (var fault in new[] { "reuse", "lost", "lost-reuse", "short", "cancel", "missing", "wrong-path", "wrong-size", "wrong-type" })
+        {
+            var path = Path.Combine(root, $"create-{text}-{fault}.txt");
+            var files = DispatchProxy.Create<IFileService, CreationProbe>();
+            var probe = (CreationProbe)(object)files;
+            probe.Direct = direct;
+            probe.Fault = fault;
+            using var lifetime = new CancellationTokenSource();
+            if (fault == "cancel") lifetime.Cancel();
+            try
+            {
+                if (text) await new TextFileEditor(files).CreateAsync(path, new("draft", "utf-8", false), lifetime.Token);
+                else if (await new ConditionalFileEditor(files).SaveAsync(new(path, "draft"u8.ToArray(), null), lifetime.Token) is null)
+                    throw new Exception("An unconfirmed creation was reported as a conflict");
+                if (fault != "reuse") throw new Exception($"Unexpected success for {fault}");
+            }
+            catch (IOException) when (fault is "lost" or "lost-reuse" or "short" or "missing" or "wrong-path" or "wrong-size" or "wrong-type") { }
+            catch (OperationCanceledException) when (fault == "cancel") { }
+            check(fault switch
+            {
+                "reuse" or "lost-reuse" => File.ReadAllText(path) == "draft" && File.ReadAllText(probe.Staging!) == "other" && probe.Deletes == 0,
+                "lost" or "missing" or "wrong-path" or "wrong-size" or "wrong-type" =>
+                    File.ReadAllText(path) == "draft" && !File.Exists(probe.Staging) && probe.Deletes == 0,
+                "short" => !File.Exists(path) && !File.Exists(probe.Staging) && probe.Deletes == 1,
+                _ => probe.Staging is null && !File.Exists(path)
+            }, $"Exclusive creation text={text} preserves ownership and outcome for {fault}");
+        }
+    }
+
+    public class CreationProbe : DispatchProxy
+    {
+        public IFileService Direct = null!;
+        public string Fault = "";
+        public string? Staging;
+        public int Deletes;
+
+        protected override object? Invoke(MethodInfo? method, object?[]? args)
+        {
+            if (method!.Name == nameof(IFileService.CreateStagingFile)) Staging = (string)args![0]!;
+            if (method.Name == nameof(IFileService.DeleteStagingFile)) Deletes++;
+            if (method.Name == nameof(IFileService.AppendStagingAsync) && Fault == "short") return Task.FromResult(0L);
+            var result = method.Invoke(Direct, args);
+            if (method.Name == nameof(IFileService.Move))
+            {
+                if (Fault is "reuse" or "lost-reuse") File.WriteAllText(Staging!, "other");
+                if (Fault is "lost" or "lost-reuse") throw new IOException("Lost move receipt");
+                var receipt = (FileSystemEntryDto)result!;
+                return Fault switch
+                {
+                    "missing" => null,
+                    "wrong-path" => receipt with { Path = receipt.Path + ".other" },
+                    "wrong-size" => receipt with { Size = 0 },
+                    "wrong-type" => receipt with { Type = FileSystemEntryType.Directory },
+                    _ => receipt
+                };
+            }
+            return result;
+        }
     }
 }

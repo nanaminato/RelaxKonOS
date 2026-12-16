@@ -62,7 +62,7 @@ public sealed record PermissionGrant(
     GrantSource Source,
     DateTimeOffset? ExpiresAt = null)
 {
-    public bool IsActive(DateTimeOffset now) => Source != GrantSource.Temporary || ExpiresAt is null || ExpiresAt > now;
+    public bool IsActive(DateTimeOffset now) => Source != GrantSource.Temporary || ExpiresAt > now;
 }
 
 public enum PermissionDecision
@@ -105,7 +105,9 @@ public sealed class AppPermissionEvaluator(IAppPolicyProvider policies, IAppPerm
             return PermissionDecision.Deny;
 
         var now = _clock.GetUtcNow();
-        var grants = store.Get(identity.AppId, capability).Where(grant => grant.IsActive(now)).ToArray();
+        var grants = store.Get(identity.AppId, capability)
+            .Where(grant => grant.AppId == identity.AppId && grant.Capability == capability && grant.IsActive(now))
+            .ToArray();
         if (grants.Any(grant => grant.Source == GrantSource.ExplicitDeny && grant.Scope.Matches(effectiveScope)))
             return PermissionDecision.Deny;
         if (grants.Any(grant => (grant.Source == GrantSource.User || grant.Source == GrantSource.Temporary)

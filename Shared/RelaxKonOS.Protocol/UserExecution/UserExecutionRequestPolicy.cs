@@ -13,7 +13,15 @@ public static class UserExecutionRequestPolicy
             || request.OperationId is not { } operationId || operationId == Guid.Empty
             || !Enum.IsDefined(request.Operation))
             return false;
-        if (request.Operation is not (UserExecutionOperationKind.FileWriteIfMatch or UserExecutionOperationKind.GitConflictWrite) && request.ExpectedSha256 is not null)
+        if (request.Operation != UserExecutionOperationKind.FileReadPinnedSet && request.PinnedPaths != null) return false;
+        if (request.Operation != UserExecutionOperationKind.GitFileRevisions && request.GitPaths != null) return false;
+        if (request.Operation is UserExecutionOperationKind.GitTextRead or UserExecutionOperationKind.GitTextWrite
+            or UserExecutionOperationKind.GitSearchDirectory or UserExecutionOperationKind.GitFileRevisions)
+        {
+            if (request.GitRootIdentity is not { Length: > 0 and <= 128 }) return false;
+        }
+        else if (request.GitRootIdentity is not null) return false;
+        if (request.Operation is not (UserExecutionOperationKind.FileWriteIfMatch or UserExecutionOperationKind.GitConflictWrite or UserExecutionOperationKind.GitTextWrite) && request.ExpectedSha256 is not null)
             return false;
 
         if (request.Recursive && request.Operation != UserExecutionOperationKind.FileSetUnixPermissions)
@@ -48,10 +56,16 @@ public static class UserExecutionRequestPolicy
                 && noDestination && noName && noContent && noMode && noGit && noTerminal && noStaging
                 && !request.Overwrite,
             UserExecutionOperationKind.FileListDirectory or UserExecutionOperationKind.FileGetInfo
+                or UserExecutionOperationKind.GitDirectoryIdentity or UserExecutionOperationKind.GitPlainRevision
                 or UserExecutionOperationKind.FileReadText or UserExecutionOperationKind.FileDelete
                 or UserExecutionOperationKind.FileCreateDirectory or UserExecutionOperationKind.FileGetProperties
+                or UserExecutionOperationKind.FileDirectorySecurity
                 => !terminal && request.Path is not null && noDestination && noName && noContent
                     && noMode && noGit && noTerminal && noStaging && !request.Overwrite,
+            UserExecutionOperationKind.FileReadPinnedSet => !terminal && noDestination && noName && noContent &&
+                noMode && noGit && noTerminal && noStaging && !request.Overwrite &&
+                request.Identity.StableIdentity is { Length: > 0 } and not ("0" or "S-1-5-18") &&
+                PinnedInputSet.ValidSelection(request.Path, request.PinnedPaths),
             UserExecutionOperationKind.FileRead => !terminal && request.Path is not null
                 && noDestination && noName && noContent && noMode && noGit && noTerminal
                 && request.Offset is >= 0 && request.ExpectedBytes is >= 0 and <= UserExecutionFileReads.MaximumChunkBytes
@@ -89,10 +103,22 @@ public static class UserExecutionRequestPolicy
             UserExecutionOperationKind.FileCommitStaging => !terminal && request.Path is not null
                 && request.DestinationPath is not null && noName && noContent && noMode && noGit
                 && noTerminal && noStaging && !request.Overwrite,
+            UserExecutionOperationKind.GitFileRevisions => !terminal && request.Path is not null
+                && noDestination && noName && noContent && noMode && noGit && noTerminal && noStaging
+                && !request.Overwrite && GitDirectoryIdentity.ValidRevisionPaths(request.GitPaths),
+            UserExecutionOperationKind.GitSearchDirectory => !terminal && request.Path is not null
+                && noDestination && noName && noContent && noMode && noGit && noTerminal
+                && request.ExpectedBytes is null && !request.Overwrite
+                && request.Offset is null or >= 0 and < GitDirectoryIdentity.MaxDirectoryOffset,
             UserExecutionOperationKind.GitExecute => !terminal && request.Path is not null
                 && noDestination && noName && noContent && noMode && request.GitArguments is not null
                 && noTerminal && noStaging && !request.Overwrite
                 && (noGitCredentials || request.GitCredentials!.IsValid()),
+            UserExecutionOperationKind.GitTextRead or UserExecutionOperationKind.GitTextWrite =>
+                !terminal && request.Path is not null && noDestination && request.NewName is null
+                && GitDirectoryIdentity.ValidTextPath(request.FileName) && noMode && noGit && noTerminal && noStaging
+                && !request.Overwrite && (request.Operation == UserExecutionOperationKind.GitTextRead ? noContent
+                    : !noContent && request.ExpectedSha256 is { Length: 64 } textHash && textHash.All(Uri.IsHexDigit)),
             UserExecutionOperationKind.GitConflictSnapshot => !terminal && request.Path is not null
                 && noDestination && request.NewName is null && Git.GitConflictFileAccess.IsRelativePath(request.FileName)
                 && noContent && noMode && noGit && noTerminal && noStaging && !request.Overwrite,

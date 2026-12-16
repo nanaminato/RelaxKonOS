@@ -171,7 +171,7 @@ Server MVC（`AddControllers().AddJsonOptions`）与 SignalR（`AddSignalR().Add
 | GET    | `/api/v1.0/files/thumbnail`   | query: `path`、`maxEdge`（16–1024，默认 256） | `image/jpeg` 或 `image/png` 字节流       | JWT |
 | GET    | `/api/v1.0/files/content`     | query: `path`                       | 原始文件字节流                            | JWT |
 | PUT    | `/api/v1.0/files/content`     | query: `path` + 请求体字节流              | `FileEntryDto`                     | JWT |
-| PUT    | `/api/v1.0/files/conditional-content` | `ConditionalFileWriteRequest(Path, Content, ExpectedVersion)`；最多 256 KiB 原始字节 | `ConditionalFileWriteResult(Version)`；版本冲突或排他新建碰撞返回 `409 text-file-changed` | JWT，Files Write |
+| PUT    | `/api/v1.0/files/conditional-content` | `ConditionalFileWriteRequest(Path, Content, ExpectedVersion)`；最多 12 MiB 原始字节，JSON 请求体上限 17 MiB | `ConditionalFileWriteResult(Version)`；版本冲突或排他新建碰撞返回 `409 text-file-changed` | JWT，Files Write |
 | GET    | `/api/v1.0/files/properties`  | query: `path`                       | `FilePropertiesDto`                | JWT |
 | PUT    | `/api/v1.0/files/permissions` | `UpdateUnixPermissionsRequest`      | `FilePropertiesDto`                | JWT |
 | POST   | `/api/v1.0/files/directory`   | query: `path`                       | `FileSystemEntryDto`（201）          | JWT |
@@ -304,45 +304,51 @@ Compose 编排的**每个变更都是持久操作，不是同步结果**（`stac
 
 ### Git（Git 客户端）
 
-路由常量见 `GitApiRoutes`。服务端调用宿主 `git` CLI（`IHostGitCli`），仓库元数据持久化到 SQLite（按 Workspace 隔离）。详见 [`RelaxKonOS.GitClient.md`](../applications/RelaxKonOS.GitClient.md)。
+路由常量见 `GitApiRoutes`。服务端调用宿主 `git` CLI（`IHostGitCli`），工作树直接读取原生 Git，工作树引用绑定当前登录，收藏单独存储。详见 [`RelaxKonOS.GitClient.md`](../applications/RelaxKonOS.GitClient.md)。
 
-`GitWorkspaceContracts.cs` 增加轻量标签、提交引用操作、stash SHA、工作树、文本补丁及克隆的显式 DTO；路由包括 tags、rebase/cherry-pick、stashes、worktrees、patch/patch/apply 和 clone。克隆返回 `GitCloneResult`（操作结果及成功注册的仓库），不返回失败时的伪仓库；HTTPS 凭据使用现有 askpass 边界。完整请求语义、上限与验证范围由 [GitClient 当前实现](../applications/RelaxKonOS.GitClient.md#标题栏菜单与工作区扩展2026-10-24) 维护。
+关联工作树创建和移除在请求正文传 expectedRevision，创建取 workspaceRevision，移除取所选条目的 removalRevision。移除时拒绝目录或 HEAD 已变化的目标，拒绝未跟踪和忽略文件。
+
+分支创建、删除、改名、跟踪设置、检出、合并、还原提交、重置、创建标签、变基、拣选、暂存栈操作和应用补丁统一要求查询参数 expectedRevision。其值取自确认前的 GitStatusDto.workspaceRevision。SDK 在取消令牌前传入该版本。服务端取得共同仓库与工作树锁后重新读取状态，缺版本返回 428，格式错误返回 400，版本变化返回 409 并要求重新评审。补丁文件位于工作树外时，其内容不在该摘要内。
+
+`GitWorkspaceContracts.cs` 增加轻量标签、提交引用操作、stash SHA、工作树、文本补丁及克隆的显式 DTO；路由包括 tags、rebase/cherry-pick、stashes、linked-worktrees、patch/patch/apply 和 clone。克隆返回 `GitCloneResult`（操作结果及成功后的目标路径，另行解析工作树），不返回失败时的伪仓库；HTTPS 凭据使用现有 askpass 边界。完整请求语义、上限与验证范围由 [GitClient 当前实现](../applications/RelaxKonOS.GitClient.md#标题栏菜单与工作区扩展2026-10-24) 维护。
 
 
 | 方法             | 路径                                                         | 请求                                                   | 响应                        | 认证  |
 | -------------- | ---------------------------------------------------------- | ---------------------------------------------------- | ------------------------- | --- |
 | GET            | `/api/v1.0/git/engine/status`                                | —                                                    | 引擎状态 DTO（版本/是否安装）         | JWT |
 | POST           | `/api/v1.0/git/engine/install`                               | —                                                    | 安装结果                      | JWT |
-| GET            | `/api/v1.0/git/repositories`                                 | —                                                    | 仓库摘要 DTO\[]               | JWT |
-| POST           | `/api/v1.0/git/repositories`                                 | body: CreateGitRepoRequest                           | 仓库 DTO（201）               | JWT |
-| GET/DELETE     | `/api/v1.0/git/repositories/{id}`                            | —                                                    | 仓库详情 / 204                | JWT |
-| GET            | `/api/v1.0/git/probe`                                        | query: path                                          | 路径是否已有 Git 仓库 + 摘要        | JWT |
-| POST           | `/api/v1.0/git/init`                                         | body: path + initialBranch + bare?                   | 仓库 DTO（201）               | JWT |
-| GET            | `/api/v1.0/git/repositories/{id}/status`                     | —                                                    | 工作区状态 DTO（变更/暂存/冲突列表）     | JWT |
-| GET            | `/api/v1.0/git/repositories/{id}/branches`                   | query: remotes?                                      | 分支 DTO\[]                 | JWT |
-| GET/DELETE     | `/api/v1.0/git/repositories/{id}/branches/{name}`            | —                                                    | 分支详情 / 204                | JWT |
-| POST           | `/api/v1.0/git/repositories/{id}/branches/{name}/rename`     | body: newName                                        | 分支 DTO                    | JWT |
-| PUT            | `/api/v1.0/git/repositories/{id}/branches/{name}/tracking`   | body: remote + remoteBranch                          | 跟踪设置结果                    | JWT |
-| GET            | `/api/v1.0/git/repositories/{id}/branches/{name}/comparison` | query: base                                          | A/B 差异 DTO                | JWT |
-| POST           | `/api/v1.0/git/repositories/{id}/checkout`                   | body: ref（branch/tag/commit）+ b?（新建）                 | 检出结果 DTO                  | JWT |
-| POST           | `/api/v1.0/git/repositories/{id}/stage`                      | body: paths\[] 或 "."                                 | 暂存结果                      | JWT |
-| POST           | `/api/v1.0/git/repositories/{id}/unstage`                    | body: paths\[]                                       | 取消暂存结果                    | JWT |
-| POST           | `/api/v1.0/git/repositories/{id}/commit`                     | body: message + author + amend?                      | 提交 DTO（201）               | JWT |
-| POST           | `/api/v1.0/git/repositories/{id}/fetch`                      | body: remote?                                        | 抓取结果                      | JWT |
-| POST           | `/api/v1.0/git/repositories/{id}/pull`                       | body: remote + branch + rebase?                      | 合并/变基结果 DTO               | JWT |
-| POST           | `/api/v1.0/git/repositories/{id}/push`                       | body: remote + branch + force? + setUpstream?        | 推送结果（含凭据请求 401）           | JWT |
-| GET            | `/api/v1.0/git/repositories/{id}/push/preview`               | query: localBranch/remote/remoteBranch/limit         | 待推送提交 DTO（目标分支不存在也可算）      | JWT |
-| GET            | `/api/v1.0/git/repositories/{id}/log`                        | query: limit/skip/branch/author                      | 提交摘要 DTO\[]（分页）           | JWT |
-| GET            | `/api/v1.0/git/repositories/{id}/commits/{sha}`              | —                                                    | 完整提交 DTO（含父提交、作者、消息、变更统计） | JWT |
-| GET            | `/api/v1.0/git/repositories/{id}/diff`                       | query: from/to/path/cached?                          | 统一差异 DTO\[]               | JWT |
-| POST           | `/api/v1.0/git/repositories/{id}/merge`                      | body: source（分支/提交）+ noCommit? + strategy?           | 合并结果 DTO（可能返回冲突列表）        | JWT |
-| POST           | `/api/v1.0/git/repositories/{id}/revert`                     | body: sha                                            | 还原结果 DTO                  | JWT |
-| POST           | `/api/v1.0/git/repositories/{id}/reset`                      | 必填 sha、mode（soft/mixed）、expectedHead（完整提交号）、expectedBranch（分离时为空字符串）   | 重置结果                      | JWT |
-| POST           | `/api/v1.0/git/repositories/{id}/restore`                    | body: paths\[] + source（staged/HEAD/commit）+ staged? | 恢复结果                      | JWT |
-| POST           | `/api/v1.0/git/repositories/{id}/resolve`                    | body: ResolveRequest（冲突路径 + 策略 theirs/ours/内容）       | 冲突解决结果                    | JWT |
-| GET            | `/api/v1.0/git/repositories/{id}/remotes`                    | —                                                    | 远程 DTO\[]                 | JWT |
-| POST           | `/api/v1.0/git/repositories/{id}/remotes`                    | body: CreateRemoteRequest（name + url）                | 远程 DTO（201）               | JWT |
-| GET/PUT/DELETE | `/api/v1.0/git/repositories/{id}/remotes/{name}`             | —                                                    | 远程详情 / 更新 URL / 删除        | JWT |
+| GET | `/api/v1.0/git/favorites` | — | GitFavoriteDto[] | JWT |
+| POST | `/api/v1.0/git/favorites` | AddGitFavoriteRequest | GitFavoriteDto | JWT |
+| DELETE | `/api/v1.0/git/favorites/{favoriteId}` | revision | 204 | JWT |
+| POST | `/api/v1.0/git/worktrees/discover` | GitDiscoverRequest | GitDiscoveryPage，需读取和列举权限，游标失效返回 409 | JWT |
+| POST | `/api/v1.0/git/worktrees/resolve` | GitResolveWorktreeRequest | GitResolveResult，路径仅放在请求体中 | JWT |
+| GET | `/api/v1.0/git/worktrees/{worktreeRef}` | 当前会话引用 | GitWorktreeSnapshot，重新核验授权及目录身份 | JWT |
+| POST           | `/api/v1.0/git/init`                                         | GitInitRequest(path, expectedDirectoryRevision) | GitOperationResult（200），缺修订 428，冲突 409               | JWT |
+| GET            | `/api/v1.0/git/worktrees/{worktreeRef}/status`                     | —                                                    | 工作区状态 DTO（含 statusRevision、workspaceRevision、变更、暂存与冲突列表）     | JWT |
+| GET            | `/api/v1.0/git/worktrees/{worktreeRef}/branches`                   | query: remotes?                                      | 分支 DTO\[]                 | JWT |
+| GET/DELETE     | `/api/v1.0/git/worktrees/{worktreeRef}/branches/{name}`            | —                                                    | 分支详情 / 204                | JWT |
+| POST           | `/api/v1.0/git/worktrees/{worktreeRef}/branches/{name}/rename`     | body: newName                                        | 分支 DTO                    | JWT |
+| PUT            | `/api/v1.0/git/worktrees/{worktreeRef}/branches/{name}/tracking`   | body: remote + remoteBranch                          | 跟踪设置结果                    | JWT |
+| GET            | `/api/v1.0/git/worktrees/{worktreeRef}/branches/{name}/comparison` | query: base                                          | A/B 差异 DTO                | JWT |
+| POST           | `/api/v1.0/git/worktrees/{worktreeRef}/checkout`                   | body: ref（branch/tag/commit）+ b?（新建）                 | 检出结果 DTO                  | JWT |
+| POST           | `/api/v1.0/git/worktrees/{worktreeRef}/stage` | expected, paths | GitOperationResult，缺前提 428，非法 400，变化 409 | JWT |
+| POST           | `/api/v1.0/git/worktrees/{worktreeRef}/unstage`                    | GitUnstageRequest(paths, expectedStatusRevision) | 缺版本 428，非法 400，状态已变 409，成功返回取消暂存结果                    | JWT |
+| POST           | `/api/v1.0/git/worktrees/{worktreeRef}/commit` | expected, message, paths, amend | GitOperationResult，缺前提 428，非法 400，变化 409 | JWT |
+| POST           | `/api/v1.0/git/worktrees/{worktreeRef}/fetch`                      | GitFetchRequest，含 expectedConfigVersion | 抓取结果，缺失 428，非法 400，变化 409                      | JWT |
+| POST           | `/api/v1.0/git/worktrees/{worktreeRef}/pull`                       | GitPullRequest，含 expectedRevision | 合并/变基结果，缺失 428，非法 400，变化 409               | JWT |
+| POST           | `/api/v1.0/git/worktrees/{worktreeRef}/push`                       | GitPushRequest，含 expectedRevision | 缺版本 428，非法 400，预览变化 409           | JWT |
+| GET            | `/api/v1.0/git/worktrees/{worktreeRef}/push/preview`               | query: localBranch/remote/remoteBranch/limit         | GitPushPreviewDto（含 revision，未出生分支为空）      | JWT |
+| GET            | `/api/v1.0/git/worktrees/{worktreeRef}/log`                        | query: limit/skip/branch/author                      | 提交摘要 DTO\[]（分页）           | JWT |
+| GET            | `/api/v1.0/git/worktrees/{worktreeRef}/commits/{sha}`              | —                                                    | 完整提交 DTO（含父提交、作者、消息、变更统计） | JWT |
+| GET            | `/api/v1.0/git/worktrees/{worktreeRef}/diff`                       | query: from/to/path/cached?                          | 统一差异 DTO\[]               | JWT |
+| POST           | `/api/v1.0/git/worktrees/{worktreeRef}/merge`                      | body: source（分支/提交）+ noCommit? + strategy?           | 合并结果 DTO（可能返回冲突列表）        | JWT |
+| POST           | `/api/v1.0/git/worktrees/{worktreeRef}/revert`                     | body: sha                                            | 还原结果 DTO                  | JWT |
+| POST           | `/api/v1.0/git/worktrees/{worktreeRef}/reset`                      | 必填 sha、mode（soft/mixed）、expectedHead（完整提交号）、expectedBranch（分离时为空字符串），并携带 expectedRevision   | 重置结果                      | JWT |
+| POST           | `/api/v1.0/git/worktrees/{worktreeRef}/restore` | expected, paths, source? | GitOperationResult，缺前提 428，非法 400，变化 409 | JWT |
+| POST           | `/api/v1.0/git/worktrees/{worktreeRef}/resolve`                    | body: ResolveRequest（冲突路径 + 策略 theirs/ours/内容）       | 冲突解决结果                    | JWT |
+| GET | `/api/v1.0/git/worktrees/{worktreeRef}/remotes` | — | GitRemoteSnapshot(configVersion, items) | JWT |
+| POST | `/api/v1.0/git/worktrees/{worktreeRef}/remotes` | 查询 expectedConfigVersion，正文 GitRemoteRequest | GitOperationResult，缺失 428，非法 400，版本变化 409 | JWT |
+| PUT/DELETE | `/api/v1.0/git/worktrees/{worktreeRef}/remotes/{name}` | 查询 expectedConfigVersion，PUT 正文 GitRemoteRequest | GitOperationResult，缺失 428，非法 400，版本变化 409 | JWT |
 
 ### Tunnels（FRP 隧道管理）
 
@@ -530,6 +536,14 @@ Docker 拉取镜像时的加速前缀；按 User + Target（如 docker）隔离�
 | GET | `/health/ready` | 200 或 503：数据库、可选守护管道、SignalR 背板等关键依赖就绪状态 + `ProblemDetails` 列表  |
 
 ***
+
+### 大文件上传会话
+
+提权上传查询、幂等恢复、追加、提交和取消都要求原主体对同一目录具有相同来源的有效授权。过期返回 403 elevation-required，重新授权后可继续原会话。其他用户取消仍按幂等处理，不披露会话存在性。单个会话的并发变更返回 409 upload-concurrent-chunk。提交前检查暂存长度，长度不符返回 409 upload-incomplete。后台清理跳过忙碌会话。
+
+### 媒体播放租约
+
+签发、续期和撤销使用当前登录身份。服务端将租约绑定到用户、工作空间、设备、登录会话、认证方式和账号安全版本，仅签发会话可续期和撤销。匿名播放链接属于短期持有者凭据，不得记录或转发。GET、HEAD 和 Range 请求在原会话过期后返回 404。长响应每秒复核，失效时中断传输，已发送或已缓冲的数据无法撤回。登录会话标识及主机执行身份不下发给播放器。
 
 ## 6. SignalR Hub 契约
 

@@ -2,6 +2,10 @@ using RelaxKonOS.Protocol.Docker;
 
 namespace RelaxKonOS.AppSDK;
 
+/// <summary>The client could not authorize the operation and sent no deployment request.</summary>
+public sealed class ComposeAuthorizationException(Exception? inner = null)
+    : UnauthorizedAccessException("Compose dispatch was not authorized.", inner);
+
 /// <summary>Docker resource inventory and operations for the captured server session.</summary>
 public interface IServerDockerResources
 {
@@ -9,6 +13,11 @@ public interface IServerDockerResources
     /// <summary>Stops and restarts require explicit operator confirmation.</summary>
     Task<DockerEngineControlResult> ApplyEngineActionAsync(DockerEngineAction action, bool confirmed,
         CancellationToken cancellationToken = default);
+    Task<ComposeSourceReference> SelectComposeSourceAsync(SelectComposeSource request, CancellationToken cancellationToken = default);
+    Task<ComposeReceipt> ApplyReviewedComposeAsync(ApplyReviewedCompose request, CancellationToken cancellationToken = default);
+    Task<ComposeReceipt> GetReviewedComposeOperationAsync(Guid operationId, CancellationToken cancellationToken = default);
+    Task<ComposePreview> ReviewComposeSourceAsync(ReviewComposeSource request, CancellationToken cancellationToken = default);
+    Task<DockerInventorySnapshot> ObserveInventoryAsync(CancellationToken cancellationToken = default);
     Task<DockerStatusDto> GetStatusAsync(CancellationToken cancellationToken = default);
     Task<IReadOnlyList<DockerContainerDto>> ListContainersAsync(CancellationToken cancellationToken = default);
     Task<IReadOnlyList<DockerImageDto>> ListImagesAsync(CancellationToken cancellationToken = default);

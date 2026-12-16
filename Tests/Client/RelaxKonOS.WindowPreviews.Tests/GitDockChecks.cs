@@ -206,13 +206,13 @@ internal static class GitDockChecks
                     Check(reset.IsCompleted && (mode == "cancel" ? await reset is null :
                         await reset == ("HEAD~2", mode == "soft")), "Reset returns the explicit choice for " + mode);
                 }
-                var known = new GitRepositoryDto("known", "Shared project", @"D:\Work\Shared");
+                var known = new GitProjectItem("known", "Shared project", @"D:\Work\Shared");
                 vm.Repositories.Add(known);
-                GitRepositoryDto? openedProject = null;
+                GitProjectItem? openedProject = null;
                 vm.OpenEditorProjectAsync = item => { openedProject = item; return Task.FromResult(false); };
-                vm.ShowRegisterRepositoryDialogAsync = () => dialogs.ShowRegisterRepositoryDialogAsync(null!, vm);
+                vm.ShowFavoriteDialogAsync = () => dialogs.ShowFavoriteDialogAsync(null!, vm);
                 vm.RepositoryPathComparison = StringComparison.Ordinal;
-                var opening = vm.RegisterRepositoryCommand.ExecuteAsync(null);
+                var opening = vm.AddFavoriteCommand.ExecuteAsync(null);
                 Dispatcher.UIThread.RunJobs();
                 var registrationForm = (Grid)host.Content!;
                 var inputs = registrationForm.GetVisualDescendants().OfType<TextBox>().ToArray();
@@ -240,7 +240,7 @@ internal static class GitDockChecks
                 vm.RepositoryPathComparison = StringComparison.Ordinal;
                 foreach (var location in new[] { "/srv/" + new string('p', 100) + "/项目 A/", @"D:\work\项目 A\", @"\\host\share\项目 A" })
                 {
-                    var registering = dialogs.ShowRegisterRepositoryDialogAsync(null!, vm);
+                    var registering = dialogs.ShowFavoriteDialogAsync(null!, vm);
                     Dispatcher.UIThread.RunJobs();
                     var registration = (Grid)host.Content!;
                     var boxes = registration.GetVisualDescendants().OfType<TextBox>().ToArray();
@@ -264,7 +264,7 @@ internal static class GitDockChecks
                     path.Text = location;
                     if (location.StartsWith('/')) title.Text = "";
                     Enter();
-                    Check(registering.IsCompleted && await registering == new GitRepositoryRegistration(
+                    Check(registering.IsCompleted && await registering == new GitFavoriteInput(
                         location.StartsWith('/') ? "项目 A" : "Custom", location), "Registration keeps the exact server path and uses the chosen name.");
                 }
                 foreach (var selected in new[] { vm.Branches[1] with { Tracking = "team/ui" }, new GitBranchDto("team/feature/ui", "c", IsRemote: true) })
@@ -414,15 +414,15 @@ internal static class GitDockChecks
                 settings.Language = culture;
                 var api = DispatchProxy.Create<IServerGit, DockGitClient>();
                 var fake = (DockGitClient)(object)api;
-                var repo = new GitRepositoryDto("one", "One", "/one");
+                var repo = new GitProjectItem("one", "One", "/one");
                 var vm = new GitClientViewModel(api, LocalizedText.Get) { SelectedRepository = repo };
                 var view = new GitCommitToolView { DataContext = vm };
                 host.Content = view;
                 var message = view.FindControl<TextBox>("CommitMessageInput")!;
                 var commit = view.FindControl<Button>("CommitButton")!;
                 var push = view.FindControl<Button>("PushButton")!;
-                var status = new GitStatusDto("main", [new("work.cs", Staged: true)], [new("work.cs")],
-                    [new("src/" + new string('w', 90))], [], "v");
+                var status = new GitStatusDto(new string('a', 64), "main", [new("work.cs", Staged: true, ContentRevision: new string('b', 64))], [new("work.cs", ContentRevision: new string('b', 64))],
+                    [new("src/" + new string('w', 90))], [], "v") { WorkspaceRevision = new string('c', 64) };
                 fake.ReadStatus = () => Task.FromResult(status);
                 await vm.RefreshChangesCommand.ExecuteAsync(null);
                 Layout();
@@ -519,7 +519,7 @@ internal static class GitDockChecks
                 var vm = new GitClientViewModel(api, LocalizedText.Get)
                 {
                     SelectedRepository = new("repo", "Repo", "/repo"),
-                    Status = new("main", [], [], [], [], "v")
+                    Status = new(new string('a', 64), "main", [], [], [], [], "v") { WorkspaceRevision = new string('c', 64) }
                 };
                 var late = new TaskCompletionSource<GitPushPreviewDto>();
                 fake.Preview = () => late.Task;
@@ -536,7 +536,7 @@ internal static class GitDockChecks
                 Check(!submit.IsEnabled && cancel.IsEnabled && vm.PushIsLoading, "Preview waits without blocking cancellation.");
                 var target = "feature/" + new string('x', 90);
                 vm.PushSelectedBranch = target;
-                var preview = new GitPushPreviewDto("main", "origin", target, true, 122, [DockGitClient.Commits[0]]);
+                var preview = new GitPushPreviewDto(new string('a', 64), "main", "origin", target, true, 122, [DockGitClient.Commits[0]]);
                 fake.Preview = () => Task.FromResult(preview);
                 await vm.LoadPushPreviewAsync();
                 late.SetException(new IOException("old"));
@@ -590,7 +590,7 @@ internal static class GitDockChecks
                 Check(!await result, "Cancellation closes the idle push dialog.");
                 vm.SelectedRepository = new("two", "Other", "/two");
                 Check(!vm.CanConfirmPush && !await vm.ExecutePushFromDialogAsync(null), "Project changes invalidate the confirmation.");
-                vm.Status = new("main", [], [], [], [], "v");
+                vm.Status = new(new string('a', 64), "main", [], [], [], [], "v") { WorkspaceRevision = new string('c', 64) };
                 var delayed = new TaskCompletionSource<GitPushPreviewDto>();
                 fake.Preview = () => delayed.Task;
                 vm.ShowPushDialogAsync = () => dialogs.ShowPushDialogAsync(null!, vm);
@@ -705,7 +705,7 @@ internal static class GitDockChecks
                 settings.Language = culture;
                 var api = DispatchProxy.Create<IServerGit, DockGitClient>();
                 var fake = (DockGitClient)(object)api;
-                var first = new GitRepositoryDto("one", "One", "/one");
+                var first = new GitProjectItem("one", "One", "/one");
                 var vm = new GitClientViewModel(api, LocalizedText.Get) { SelectedRepository = first };
                 var view = new GitRemotesView(vm);
                 host.Content = view;
@@ -807,13 +807,13 @@ internal static class GitDockChecks
                 settings.Language = culture;
                 var api = DispatchProxy.Create<IServerGit, DockGitClient>();
                 var fake = (DockGitClient)(object)api;
-                GitRepositoryDto? opened = null;
+                GitProjectItem? opened = null;
                 var vm = new GitClientViewModel(api, LocalizedText.Get) { IsStarting = false };
                 vm.OpenEditorProjectAsync = repo => { opened = repo; return Task.FromResult(false); };
                 var view = new GitProjectPickerView(vm);
                 host.Content = view;
                 bool Visible(string name) => view.FindControl<Control>(name)!.IsEffectivelyVisible;
-                var pending = new TaskCompletionSource<IReadOnlyList<GitRepositoryDto>>();
+                var pending = new TaskCompletionSource<IReadOnlyList<GitFavoriteDto>>();
                 fake.ListProjects = () => pending.Task;
                 var load = vm.RefreshRepositoriesAsync();
                 Layout();
@@ -822,12 +822,32 @@ internal static class GitDockChecks
                 await load;
                 Layout();
                 Check(Visible("Retry") && !Visible("Empty") && !Visible("Loading"), "Failure offers retry.");
-                fake.ListProjects = () => Task.FromResult<IReadOnlyList<GitRepositoryDto>>([]);
+                fake.ListProjects = () => Task.FromResult<IReadOnlyList<GitFavoriteDto>>([]);
                 view.FindControl<Button>("Retry")!.Focus();
                 Press(Key.Enter, PhysicalKey.Enter);
                 Check(Visible("Empty") && !Visible("Retry"), "Retry can return an empty catalog.");
-                var repo = new GitRepositoryDto("one", "Alpha" + new string('a', 80), "/workspace/" + new string('b', 130));
-                fake.ListProjects = () => Task.FromResult<IReadOnlyList<GitRepositoryDto>>([repo, new("two", "Beta", "/two")]);
+                var delayed = new TaskCompletionSource<GitDiscoveryPage>();
+                vm.ShowRemotePathPickerAsync = () => Task.FromResult<string?>("/chosen");
+                fake.Discover = query => query is { Roots: ["/chosen"], MaxDepth: 3, Cursor: null }
+                    ? delayed.Task : throw new InvalidOperationException();
+                var discovery = vm.SearchWorktreesCommand.ExecuteAsync(null);
+                Check(vm.IsSearching && !discovery.IsCompleted, "Search only starts for an explicitly selected folder.");
+                vm.CancelDiscoveryCommand.Execute(null);
+                var result = new GitDiscoveryPage(new(
+                    RelaxKonOS.Protocol.Common.ObservationSummary.Create(DateTimeOffset.UtcNow,
+                        [new("git.search", RelaxKonOS.Protocol.Common.ObservationSourceStatus.Succeeded, [])]),
+                    [new("/chosen/project", "project")]), null);
+                delayed.SetResult(result);
+                await discovery;
+                Check(!vm.IsSearching && vm.DiscoveryResults.Count == 0, "Ignore cancelled discovery replies.");
+                fake.Discover = _ => Task.FromResult(result);
+                await vm.SearchWorktreesCommand.ExecuteAsync(null);
+                Check(vm.DiscoveryResults.Count == 1 && vm.PickerProjects.Count == 0, "Discovery never favorites candidates.");
+                vm.CancelDiscoveryCommand.Execute(null);
+                vm.ShowRemotePathPickerAsync = null;
+                var favorite = new GitFavoriteDto("one", "Alpha" + new string('a', 80), "/workspace/" + new string('b', 130), "revision");
+                var repo = GitProjectItem.FromFavorite(favorite);
+                fake.ListProjects = () => Task.FromResult<IReadOnlyList<GitFavoriteDto>>([favorite, new("two", "Beta", "/two", "revision")]);
                 await vm.RefreshRepositoriesAsync();
                 Layout();
                 var search = view.FindControl<TextBox>("Search")!;
@@ -840,11 +860,11 @@ internal static class GitDockChecks
                 search.Text = " WORKSPACE ";
                 await vm.RefreshRepositoriesAsync();
                 Layout();
-                var card = view.GetVisualDescendants().OfType<Button>().Single(b => b.CommandParameter is GitRepositoryDto);
-                Check(card.Command == vm.OpenProjectCommand && card.IsEffectivelyEnabled && card.CommandParameter == repo,
+                var card = view.GetVisualDescendants().OfType<Button>().Single(b => b.CommandParameter is GitProjectItem && b.Command == vm.OpenProjectCommand);
+                Check(card.Command == vm.OpenProjectCommand && card.IsEffectivelyEnabled && Equals(card.CommandParameter, repo) && ReferenceEquals(card.CommandParameter, vm.PickerProjects.Single()),
                     "Filtered project action targets the matching path after refresh.");
                 Press(Key.Enter, PhysicalKey.Enter);
-                Check(opened == repo, "Enter opens the only match.");
+                Check(opened?.Path == repo.Path && opened.Id.StartsWith("wt_"), "Enter resolves the only match.");
                 Press(Key.Escape, PhysicalKey.Escape);
                 Check(vm.PickerProjects.Count == 2, "Escape restores all projects.");
                 search.Text = "alpha";
@@ -869,7 +889,7 @@ internal static class GitDockChecks
                 var changes = overview.FindControl<Border>("Changes")!;
                 var tracking = overview.FindControl<TextBlock>("Tracking")!;
                 Check(!changes.IsEffectivelyVisible, "Unknown working tree counts stay hidden.");
-                vm.Status = new("feature/" + new string('c', 90), [], [], [], [], "v", Upstream: "origin/" + new string('d', 110));
+                vm.Status = new(new string('a', 64), "feature/" + new string('c', 90), [], [], [], [], "v", Upstream: "origin/" + new string('d', 110)) { WorkspaceRevision = new string('c', 64) };
                 Layout();
                 var body = overview.FindControl<ScrollViewer>("Body")!;
                 Check(changes.IsEffectivelyVisible && tracking.IsEffectivelyVisible && body.Extent.Width <= body.Viewport.Width,
@@ -887,7 +907,7 @@ internal static class GitDockChecks
         var original = settings.Language;
         var api = DispatchProxy.Create<IServerGit, DockGitClient>();
         var fake = (DockGitClient)(object)api;
-        var repo = new GitRepositoryDto("one", "First", "/one");
+        var repo = new GitProjectItem("one", "First", "/one");
         var vm = new GitClientViewModel(api, LocalizedText.Get) { SelectedRepository = repo };
         await vm.RefreshCommand.ExecuteAsync(null);
         var first = vm.Commits[0];
@@ -955,6 +975,7 @@ internal static class GitDockChecks
                 Check(!retry.IsEffectivelyVisible && count.Text == LocalizedText.Format("git.log.file_count_format", 0) &&
                       vm.SelectedCommit == second && !expand.IsEnabled && !collapse.IsEnabled, "Successful retry reports an actual empty file list without changing selection.");
             }
+            vm.Status = await fake.ReadStatus();
             await vm.RevertCommand.ExecuteAsync(second);
             Check(fake.Reverted.Count == 0, "Revert requires explicit confirmation.");
             var confirmation = new TaskCompletionSource<bool>();
@@ -966,6 +987,7 @@ internal static class GitDockChecks
             var reverting = vm.RevertCommand.ExecuteAsync(second);
             vm.SelectedRepository = new("two", "Second", "/two");
             vm.Commits.Add(second);
+            vm.Status = await fake.ReadStatus();
             confirmation.SetResult(true);
             await reverting;
             Check(fake.Reverted.Count == 0, "A different repository cannot inherit the revert confirmation.");
@@ -1100,8 +1122,8 @@ internal static class GitDockChecks
     {
         var api = DispatchProxy.Create<IServerGit, DockGitClient>();
         var fake = (DockGitClient)(object)api;
-        var first = new GitRepositoryDto("one", "First", "/one");
-        var second = new GitRepositoryDto("two", "Second", "/two");
+        var first = new GitProjectItem("one", "First", "/one");
+        var second = new GitProjectItem("two", "Second", "/two");
         var vm = new GitClientViewModel(api, LocalizedText.Get) { SelectedRepository = first };
         fake.ConflictState = new("merge", ["a", "b"]);
         var pending = new TaskCompletionSource<GitConflictFileDto>();
@@ -1175,11 +1197,12 @@ internal static class GitDockChecks
     {
         var api = DispatchProxy.Create<IServerGit, DockGitClient>();
         var remote = (DockGitClient)(object)api;
-        var repo = new GitRepositoryDto("one", "First", "/one");
-        var other = new GitRepositoryDto("two", "Second", "/two");
+        var repo = new GitProjectItem("one", "First", "/one");
+        var other = new GitProjectItem("two", "Second", "/two");
         var vm = new GitClientViewModel(api, LocalizedText.Get) { SelectedRepository = repo };
         var branch = new GitBranchDto("feature", "abc");
         vm.Branches.Add(branch);
+        vm.Status = await remote.ReadStatus();
         await vm.RenameBranchCommand.ExecuteAsync(branch);
         await vm.SetUpstreamBranchCommand.ExecuteAsync(branch);
         Check(remote.BranchWrites == 0, "Missing editors never imply a new name or an upstream.");
@@ -1196,11 +1219,13 @@ internal static class GitDockChecks
         var setting = vm.SetUpstreamBranchCommand.ExecuteAsync(branch);
         vm.SelectedRepository = other;
         vm.Branches.Add(branch);
+        vm.Status = await remote.ReadStatus();
         tracking.SetResult(new(Remote: "upstream", Branch: "feature"));
         await setting;
         Check(remote.BranchWrites == 0, "Tracking cannot follow a repository switch.");
         vm.SelectedRepository = repo;
         vm.Branches.Add(branch);
+        vm.Status = await remote.ReadStatus();
         await vm.DeleteBranchCommand.ExecuteAsync(branch);
         Check(remote.BranchWrites == 0, "Deletion requires a confirmation handler.");
         var confirmation = new TaskCompletionSource<bool>();
@@ -1215,6 +1240,7 @@ internal static class GitDockChecks
         deleting = vm.DeleteBranchCommand.ExecuteAsync(branch);
         vm.SelectedRepository = other;
         vm.Branches.Add(branch);
+        vm.Status = await remote.ReadStatus();
         confirmation.SetResult(true);
         await deleting;
         Check(remote.BranchWrites == 0, "A matching branch in another repository cannot inherit confirmation.");
@@ -1223,6 +1249,7 @@ internal static class GitDockChecks
         var switching = vm.CheckoutCommand.ExecuteAsync(branch);
         vm.SelectedRepository = repo;
         vm.Branches.Add(branch);
+        vm.Status = await remote.ReadStatus();
         preparation.SetResult(true);
         await switching;
         Check(remote.BranchWrites == 0, "Checkout rechecks its repository after the draft prompt.");
@@ -1231,6 +1258,7 @@ internal static class GitDockChecks
         var creating = vm.CreateBranchCommand.ExecuteAsync(null);
         vm.SelectedRepository = other;
         vm.Branches.Add(branch);
+        vm.Status = await remote.ReadStatus();
         creation.SetResult(new("new"));
         await creating;
         Check(remote.BranchWrites == 0, "A new branch cannot be created in a replacement repository.");
@@ -1323,7 +1351,7 @@ internal static class GitDockChecks
         await vm.ResetHeadCommand.ExecuteAsync(null);
         Check(remote.Resets.Count == 3 && remote.Resets.Last() == new GitResetRequest("HEAD~2", "soft", latest.Sha, "main"),
             "The workspace preserves the chosen reset mode through confirmation.");
-        vm.ShowPullDialogAsync = _ => Task.FromResult<GitPullRequest?>(new("rebase"));
+        vm.ShowPullDialogAsync = _ => Task.FromResult<GitPullRequest?>(new(null, "rebase"));
         vm.PrepareEditorOperationAsync = () => Task.FromResult(false);
         await vm.PullBranchCommand.ExecuteAsync(vm.Branches.Single(item => item.Name == "feature/ui"));
         Check(remote.Pulls.Single() is { Branch: "feature/ui", Strategy: "ff-only" },
@@ -1337,7 +1365,7 @@ internal static class GitDockChecks
         var pulling = vm.PullCommand.ExecuteAsync(null);
         Check(!pulling.IsCompleted && ReferenceEquals(vm.SelectedRepository, other), "Pull waits for a strategy in the second repository.");
         vm.SelectedRepository = repo;
-        prompt.SetResult(new());
+        prompt.SetResult(new(null));
         await pulling;
         Check(remote.Pulls.Count == 2, "A repository switch cancels a pending pull.");
     }
@@ -1369,11 +1397,11 @@ internal static class GitDockChecks
         vm.CommitCommand.CanExecuteChanged += (_, _) => commitStateChanges++;
         vm.CommitAndPushCommand.CanExecuteChanged += (_, _) => pushCommitStateChanges++;
         Check(!vm.CommitCommand.CanExecute(null) && !vm.CommitAndPushCommand.CanExecute(null), "Commit requires an open repository.");
-        var repo = new GitRepositoryDto("dock", "Workspace", "/dock");
+        var repo = new GitProjectItem("dock", "Workspace", "/dock");
         vm.Repositories.Add(repo); await vm.OpenProjectCommand.ExecuteAsync(repo);
         Check(!vm.CommitCommand.CanExecute(null) && !vm.CommitAndPushCommand.CanExecute(null),
             "An empty repository cannot submit a commit.");
-        remote.ReadStatus = () => Task.FromResult(new GitStatusDto("main", [], [new("work.cs")], [], [], "v"));
+        remote.ReadStatus = () => Task.FromResult(new GitStatusDto(new string('a', 64), "main", [], [new("work.cs", ContentRevision: new string('b', 64))], [], [], "v") { WorkspaceRevision = new string('c', 64) });
         await vm.RefreshChangesCommand.ExecuteAsync(null);
         vm.SelectAllChangesCommand.Execute(null);
         vm.CommitMessage = "Ready";
@@ -1790,23 +1818,33 @@ public class DockGitClient : DispatchProxy
     public int BranchWrites;
     public TaskCompletionSource<GitOperationResult>? PendingCheckout;
     public TaskCompletionSource<IReadOnlyList<GitConsoleEntryDto>>? PendingConsole;
-    public Func<Task<IReadOnlyList<GitRepositoryDto>>>? ListProjects;
+    public Func<Task<IReadOnlyList<GitFavoriteDto>>>? ListProjects;
+    private async Task<GitRemoteSnapshot> ReadRemotesAsync() => new(new string('a', 64), await ListRemotes());
     public Func<Task<IReadOnlyList<GitRemoteDto>>> ListRemotes = () => Task.FromResult<IReadOnlyList<GitRemoteDto>>([]);
     public List<GitPullRequest> Pulls { get; } = [];
     public Func<Task<IReadOnlyList<GitBranchDto>>>? ReadBranches;
     public Func<Task<GitPushPreviewDto>>? Preview;
     public TaskCompletionSource<GitOperationResult>? PendingPush;
-    public Func<Task<GitStatusDto>> ReadStatus = () => Task.FromResult(new GitStatusDto("main", [], [], [], [], "v"));
+    public Func<Task<GitStatusDto>> ReadStatus = () => Task.FromResult(new GitStatusDto(new string('a', 64), "main", [], [], [], [], "v") { WorkspaceRevision = new string('c', 64) });
     public List<GitCommitRequest> CommitRequests { get; } = [];
     public bool CommitSuccess;
     public List<GitPushRequest> Pushes { get; } = [];
     public List<string> RemoteWrites { get; } = [];
     public List<GitConsoleEntryDto> ConsoleEntries { get; } = [];
+    public Func<GitDiscoverRequest, Task<GitDiscoveryPage>>? Discover { get; set; }
     protected override object? Invoke(MethodInfo? method, object?[]? args)
     {
         switch (method!.Name)
         {
-            case nameof(IServerGit.ListRepositoriesAsync): return ListProjects!();
+            case nameof(IServerGit.ResolveWorktreeAsync):
+                var selected = ((GitResolveWorktreeRequest)args![0]!).Path;
+                return Task.FromResult(new GitResolveResult(GitResolveKind.Worktree,
+                    RelaxKonOS.Protocol.Common.ObservationSummary.Create(DateTimeOffset.UtcNow,
+                        [new("git.native", RelaxKonOS.Protocol.Common.ObservationSourceStatus.Succeeded, [])]),
+                    new("wt_" + new string('a', 48), selected, "selected", GitHeadKind.Unborn, "main", null, null,
+                        new string('b', 64), new string('c', 64), [])));
+            case nameof(IServerGit.DiscoverWorktreesAsync): return Discover!((GitDiscoverRequest)args![0]!);
+            case nameof(IServerGit.ListFavoritesAsync): return ListProjects!();
             case nameof(IServerGit.GetStatusAsync): return ReadStatus();
             case nameof(IServerGit.CommitAsync):
                 CommitRequests.Add((GitCommitRequest)args![1]!);
@@ -1814,10 +1852,11 @@ public class DockGitClient : DispatchProxy
             case nameof(IServerGit.ListBranchesAsync): return ReadBranches?.Invoke() ?? Task.FromResult<IReadOnlyList<GitBranchDto>>([new("main", A, IsCurrent: true), new("feature/ui", B), new("origin/main", A, IsRemote: true)]);
             case nameof(IServerGit.GetGraphAsync): return Task.FromResult<IReadOnlyList<GitGraphCommitDto>>(new GitGraphCommitDto[] { new(A, [B, C], true), new(B, [D], false), new(C, [D], false), new(D, [ExtraSha(0)], false) }.Concat(Enumerable.Range(0, 20).Select(index => new GitGraphCommitDto(ExtraSha(index), index == 19 ? [] : [ExtraSha(index + 1)], false))).ToArray());
             case nameof(IServerGit.ListTagsAsync): return Task.FromResult<IReadOnlyList<GitTagDto>>([new("v1.0", D)]);
-            case nameof(IServerGit.ListRemotesAsync): return ListRemotes();
+            case nameof(IServerGit.ListRemotesAsync): return ReadRemotesAsync();
             case nameof(IServerGit.AddRemoteAsync):
             case nameof(IServerGit.UpdateRemoteAsync):
             case nameof(IServerGit.RemoveRemoteAsync):
+                if ((string)args![^2]! != new string('a', 64)) throw new Exception("Missing reviewed remote configuration.");
                 RemoteWrites.Add((string)args![0]!);
                 return Task.FromResult(new GitOperationResult(true));
             case nameof(IServerGit.GetConflictStateAsync): return Task.FromResult(ConflictState);
@@ -1836,6 +1875,7 @@ public class DockGitClient : DispatchProxy
                 if (query?.Search == "slow" && PendingLog is not null) return PendingLog.Task;
                 return Task.FromResult<IReadOnlyList<GitCommitDto>>(query?.Path is { Length: > 0 } ? [Commits[2], Commits[3]] : query?.Reference == "feature/ui" ? [Commits[1], Commits[3]] : Commits);
             case nameof(IServerGit.RevertAsync):
+                if ((string)args![^2]! != new string('c', 64)) throw new Exception("Revert lost its reviewed revision.");
                 Reverted.Add(((string)args![0]!, ((GitRevertRequest)args[1]!).Sha));
                 return Task.FromResult(new GitOperationResult(true));
             case nameof(IServerGit.GetCommitDetailAsync):
@@ -1846,7 +1886,7 @@ public class DockGitClient : DispatchProxy
             case nameof(IServerGit.PushAsync):
                 Pushes.Add((GitPushRequest)args![1]!);
                 return PendingPush!.Task;
-            case nameof(IServerGit.GetPushPreviewAsync): return Preview?.Invoke() ?? Task.FromResult(new GitPushPreviewDto("main", "origin", "main", true, 1, [Commits[0]]));
+            case nameof(IServerGit.GetPushPreviewAsync): return Preview?.Invoke() ?? Task.FromResult(new GitPushPreviewDto(new string('a', 64), "main", "origin", "main", true, 1, [Commits[0]]));
             case nameof(IServerGit.PullAsync):
                 Pulls.Add((GitPullRequest)args![1]!);
                 return Task.FromResult(new GitOperationResult(true));

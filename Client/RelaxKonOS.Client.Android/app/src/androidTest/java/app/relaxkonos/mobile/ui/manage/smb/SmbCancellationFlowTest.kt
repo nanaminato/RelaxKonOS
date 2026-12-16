@@ -41,7 +41,7 @@ class SmbCancellationFlowTest {
     private var delayUsers = false
     private var pendingUsers: kotlin.coroutines.Continuation<ApiResult<List<SmbUser>>>? = null
     private var currentShares = emptyList<SmbShare>()
-    private val receipt = SmbReceipt("33333333-3333-3333-3333-333333333333", true, null)
+    private val receipt = SmbReceipt("33333333-3333-3333-3333-333333333333", true, null, false)
     private val task = InstallationOperation("11111111-1111-1111-1111-111111111111", InstallationService.Smb,
         InstallationKind.Install, InstallationState.Running, InstallationStage.Installing, null, null, 1, 1, null, true)
     private val tasks = mutableMapOf(task.operationId to task)
@@ -55,9 +55,9 @@ class SmbCancellationFlowTest {
         override fun read() = bytes
         override fun write(bytes: ByteArray) { this.bytes = bytes.copyOf() }
     }
-    private val facts = SmbFacts(SmbCapabilities(true, true, true, true, false, null),
+    private val facts = SmbFacts(SmbCapabilities(true, true, true, false, true, true, true, true, true, true, true, null),
         SmbStatus(SmbRuntimeState.Running, "4", true, true, null), emptyList(), emptyList(),
-        SmbConnection("review-host", 445, "\\\\review-host\\", "smb://review-host/"))
+        SmbConnection("review-host", 445, "\\\\review-host\\", "smb://review-host/"), "complete")
     private fun show(includeUser: Boolean = false, notInstalled: Boolean = false) {
         val app = context.applicationContext as RelaxKonApplication
         val gateway = object : RelaxKonGateway by app.container.gateway {
@@ -68,12 +68,31 @@ class SmbCancellationFlowTest {
                 capabilityReads++
                 readFailure?.let { throw it }
                 if (cancelRead) throw CancellationException("private cancelled read")
-                return ApiResult.Success(facts.capabilities)
+                return ApiResult.Success(facts.capabilities.copy(windowsShareSecuritySupported = true))
             }
             override suspend fun smbStatus(serverUrl: String, accessToken: String) = ApiResult.Success(
                 if (notInstalled) facts.status.copy(state = SmbRuntimeState.NotInstalled, serviceActive = false, port445Listening = false) else facts.status)
             override suspend fun smbConnection(serverUrl: String, accessToken: String) = ApiResult.Success(facts.connection)
-            override suspend fun smbShares(serverUrl: String, accessToken: String): ApiResult<List<SmbShare>> = ApiResult.Success(currentShares)
+            override suspend fun smbShares(serverUrl: String, accessToken: String): ApiResult<SmbShareObservation> = ApiResult.Success(SmbShareObservation("complete", currentShares))
+            override suspend fun smbCreationContext(serverUrl: String, accessToken: String, name: String, path: String): ApiResult<SmbCreationContext> =
+                ApiResult.Success(SmbCreationContext("sc_" + "a".repeat(118), "B".repeat(64), "sd_" + "d".repeat(90), Long.MAX_VALUE))
+            override suspend fun smbPreviewCreation(serverUrl: String, accessToken: String, intent: SmbCreationIntent): ApiResult<SmbCreationReview> =
+                ApiResult.Success(SmbCreationReview(intent, "sr_" + "q".repeat(43), false))
+            override suspend fun smbApplyCreation(serverUrl: String, accessToken: String, operationId: String, review: SmbCreationReview): ApiResult<SmbPatchReceipt> {
+                writes++
+                if (!successfulWrite) throw CancellationException("private cancelled write")
+                val share = review.intent.draft
+                currentShares = listOf(SmbShare("opaque", share.name, share.path, share.description, share.readOnly,
+                    share.enabled, share.guestAllowed, share.permissions, true, false))
+                if (failVerification) readFailure = IllegalStateException("private verification failure")
+                return ApiResult.Success(SmbPatchReceipt(operationId, "configurationOnly", true, "recorded", "recorded", "configurationOnly", "none"))
+            }
+            override suspend fun smbPreviewPermissions(serverUrl: String, accessToken: String, intent: SmbPermissionIntent): ApiResult<SmbPermissionReview> = ApiResult.Transport(null)
+            override suspend fun smbApplyPermissions(serverUrl: String, accessToken: String, operationId: String, review: SmbPermissionReview): ApiResult<SmbPatchReceipt> = ApiResult.Transport(null)
+            override suspend fun smbPreviewPatch(serverUrl: String, accessToken: String, patch: SmbPatch): ApiResult<SmbPatchReview> = ApiResult.Transport(null)
+            override suspend fun smbApplyPatch(serverUrl: String, accessToken: String, operationId: String, review: SmbPatchReview): ApiResult<SmbPatchReceipt> = ApiResult.Transport(null)
+            override suspend fun smbPatchOperation(serverUrl: String, accessToken: String, operationId: String): ApiResult<SmbPatchReceipt> = ApiResult.Transport(null)
+            override suspend fun smbPermissions(serverUrl: String, accessToken: String, shareRef: String): ApiResult<SmbPermissionDetails> = ApiResult.Transport(null)
             override suspend fun smbUsers(serverUrl: String, accessToken: String): ApiResult<List<SmbUser>> =
                 if (delayUsers) kotlin.coroutines.suspendCoroutine { pendingUsers = it }
                 else ApiResult.Success(if (includeUser) listOf(SmbUser("review-user", true, true)) else emptyList())
@@ -97,10 +116,6 @@ class SmbCancellationFlowTest {
             override suspend fun smbChange(serverUrl: String, accessToken: String, change: SmbChange, password: CharArray?): ApiResult<SmbReceipt> {
                 writes++
                 if (!successfulWrite) throw CancellationException("private cancelled write")
-                change.share?.let { share ->
-                    currentShares = listOf(SmbShare("opaque", share.name, share.path, share.description, share.readOnly,
-                        share.enabled, share.guestAllowed, share.permissions, true, false))
-                }
                 if (failVerification) readFailure = IllegalStateException("private verification failure")
                 return ApiResult.Success(receipt)
             }
@@ -286,8 +301,9 @@ class SmbCancellationFlowTest {
         rule.onNodeWithText(text(R.string.smb_create)).performScrollTo().performClick()
         rule.onNode(hasSetTextAction() and hasText(text(R.string.smb_name))).performScrollTo().performTextInput("review-share")
         rule.onNode(hasSetTextAction() and hasText(text(R.string.smb_path))).performScrollTo()
-            .performTextInput("/srv/relaxkonos-shares/review-share")
+            .performTextInput("D:/RelaxKonOSShares/review-share")
         Espresso.closeSoftKeyboard()
+        rule.onNodeWithText(text(R.string.smb_guest)).performScrollTo().performClick()
     }
     private fun discardDraft() {
         rule.onNodeWithText(text(R.string.common_cancel)).performScrollTo().performClick()
@@ -344,7 +360,7 @@ class SmbCancellationFlowTest {
         rule.onNode(hasSetTextAction() and hasText(text(R.string.smb_name))).performScrollTo()
             .assertTextEquals(text(R.string.smb_name), "review-share")
         rule.onNode(hasSetTextAction() and hasText(text(R.string.smb_path))).performScrollTo()
-            .assertTextEquals(text(R.string.smb_path), "/srv/relaxkonos-shares/review-share")
+            .assertTextEquals(text(R.string.smb_path), "D:/RelaxKonOSShares/review-share")
         rule.onNodeWithText(text(R.string.common_save)).performScrollTo().performClick()
         rule.onNodeWithText(text(R.string.smb_submit)).performClick()
         rule.waitUntil(5_000) { !model.state.busy && model.state.saved == 1 }
@@ -378,25 +394,26 @@ class SmbCancellationFlowTest {
         rule.onNodeWithText(text(R.string.common_save)).assertDoesNotExist()
         rule.onNodeWithText("review-share").performScrollTo().assertIsDisplayed()
         rule.runOnIdle {
-            assertEquals(3, capabilityReads - before); assertEquals(1, writes)
-            assertEquals(receipt, model.state.receipt); assertNull(model.state.problem); assertTrue(model.state.pending.isEmpty())
+            assertEquals(1, capabilityReads - before); assertEquals(1, writes)
+            assertEquals("configurationOnly", model.state.patchReceipt?.stage); assertNull(model.state.problem); assertTrue(model.state.pending.isEmpty())
         }
     }
     @Test fun verifiedReceiptSurvivesReadFailureAndSubmittedShareCannotBeReplayed() {
         show(); successfulWrite = true; failVerification = true
         submitNewShare()
         rule.waitUntil(5_000) { !model.state.busy && model.state.saved == 1 }
-        rule.onNodeWithText(text(R.string.smb_refresh_failed)).assertIsDisplayed()
-        rule.onNodeWithText(text(R.string.common_save)).assertDoesNotExist()
         rule.onNodeWithText(text(R.string.common_dismiss)).performClick()
-        rule.onNodeWithText(text(R.string.smb_records_attention)).performScrollTo().performClick()
-        rule.onAllNodesWithText(context.getString(R.string.smb_receipt_id, receipt.operationId)).onFirst().performScrollTo().assertIsDisplayed()
-        rule.runOnIdle { readFailure = null }
-        rule.onNodeWithText(text(R.string.smb_accept_facts)).performScrollTo().performClick()
-        rule.waitUntil(5_000) { !model.state.busy && model.state.pending.isEmpty() }
+        rule.onNodeWithText(text(R.string.common_save)).assertDoesNotExist()
+        rule.runOnIdle {
+            assertEquals("configurationOnly", model.state.patchReceipt?.stage)
+            assertTrue(model.state.pending.isEmpty())
+            readFailure = null
+        }
+        refresh()
+        rule.waitUntil(5_000) { !model.state.busy && model.state.facts != null }
         rule.onNodeWithText(text(R.string.workspace_shares)).performClick()
         rule.onNodeWithText("review-share").performScrollTo().assertIsDisplayed()
-        rule.runOnIdle { assertEquals(1, writes); assertEquals(receipt, model.state.receipt) }
+        rule.runOnIdle { assertEquals(1, writes) }
     }
     @Test fun repeatedImmediateReadFailureReopensDismissedFeedback() {
         show()

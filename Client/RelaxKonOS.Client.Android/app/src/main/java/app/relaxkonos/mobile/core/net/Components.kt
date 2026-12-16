@@ -72,12 +72,17 @@ data class ComponentPinnedArchive(
  */
 data class ComponentInstalledPackage(val packageName: String, val version: String, val architecture: String, val executableSha256: String)
 
+data class ComponentDecision(val mode: String?, val action: String, val availability: String, val reason: String?)
+
 data class ComponentStateView(
     val componentId: String,
     val state: ComponentState?,
     val modes: List<ComponentModeSupport>,
     val problems: List<String>,
     val pendingOperationId: String?,
+    val outcome: String,
+    val actions: List<ComponentDecision>,
+    val operationStatus: String,
     val pinnedArchives: List<ComponentPinnedArchive> = emptyList(),
     val pinRevision: Long = 0,
     val committedOperationId: String? = null,
@@ -85,13 +90,17 @@ data class ComponentStateView(
     val externalPackageChange: Boolean = false,
     val recordedPackageVersion: String? = null,
 ) {
-    val recoveryRequired: Boolean get() = state?.recoveryRequired == true || pendingOperationId != null
+    val recoveryRequired: Boolean get() = operationStatus == "recoveryRequired"
+
+    fun canEnter(action: String): Boolean = state != null && actions.any {
+        it.mode == state.mode && it.action == action && it.availability in setOf("allowed", "requiresConfirmation")
+    }
 
     val version: String? get() = state?.activeVersion
 
     val ownership: String? get() = state?.ownership
 
-    val unsupported: Boolean get() = state == null && modes.isNotEmpty() && modes.none { it.available }
+    val unsupported: Boolean get() = state == null && outcome == "unsupported"
 
     val installed: Boolean get() = ownership == "managed" || ownership == "external"
 }
@@ -110,6 +119,55 @@ object ComponentWire {
         else -> throw IllegalArgumentException("Unknown component mode")
     }
 
+    private fun observation(summary: JSONObject): String {
+        val time = java.time.OffsetDateTime.parse(summary.getString("observedAtUtc"))
+        require(time.offset == java.time.ZoneOffset.UTC)
+        val sources = summary.getJSONArray("sources")
+        val ids = mutableSetOf<String>()
+        var succeeded = false
+        var failed = false
+        var complete = true
+        require(sources.length() > 0)
+        for (index in 0 until sources.length()) {
+            val source = sources.getJSONObject(index)
+            val id = source.getString("sourceId")
+            require(id.isNotBlank() && ids.add(id))
+            val issues = source.getJSONArray("issues")
+            val status = source.getString("status")
+            when (status) {
+                "succeeded" -> succeeded = true
+                "failed" -> failed = true
+                "unsupported" -> Unit
+                else -> throw IllegalArgumentException("Invalid observation status")
+            }
+            require(status == "succeeded" || issues.length() > 0)
+            if (status != "succeeded" || issues.length() > 0) complete = false
+            for (i in 0 until issues.length()) {
+                val issue = issues.getJSONObject(i)
+                require(issue.getString("sourceId") == id && issue.getString("code").isNotBlank()
+                    && issue.get("retryable") is Boolean)
+            }
+        }
+        val outcome = when {
+            complete -> "complete"
+            succeeded -> "partial"
+            failed -> "unavailable"
+            else -> "unsupported"
+        }
+        require(summary.getString("outcome") == outcome)
+        return outcome
+    }
+
+    // JSONObject numeric and boolean getters otherwise accept strings and truncate fractions.
+    private fun JSONObject.counter(name: String): Long = when (val value = get(name)) {
+        is Int -> value.toLong()
+        is Long -> value
+        else -> throw IllegalArgumentException("Invalid component counter")
+    }
+
+    private fun JSONObject.flag(name: String): Boolean =
+        get(name) as? Boolean ?: throw IllegalArgumentException("Invalid component flag")
+
     fun stateView(payload: String, expectedComponentId: String): ComponentStateView {
         val value = JSONObject(payload)
         require(value.getString("componentId") == expectedComponentId) { "Component identity changed" }
@@ -120,28 +178,31 @@ object ComponentWire {
             val target = stateValue.getJSONObject("target")
             ComponentState(
                 componentId = expectedComponentId,
-                hostId = stateValue.getString("hostId"),
-                revision = stateValue.getLong("revision"),
+                hostId = stateValue.getString("hostId").also { require(it.isNotBlank()) },
+                revision = stateValue.counter("revision"),
                 ownership = componentOwnership(stateValue.getString("ownership")),
                 mode = componentMode(stateValue.getString("mode")),
                 target = listOf("os", "architecture", "serviceHost").joinToString(" / ") { target.getString(it) },
                 activeVersion = stateValue.optNullableString("activeVersion"),
-                recoveryRequired = stateValue.getBoolean("recoveryRequired"),
+                recoveryRequired = stateValue.flag("recoveryRequired"),
             )
         }
 
-        val modeArray = value.optJSONArray("modes") ?: JSONArray()
+        val outcome = observation(value.getJSONObject("observation"))
+        require(outcome != "complete" || state != null)
+        require(state == null || outcome == "complete" || outcome == "partial")
+        val modeArray = value.getJSONArray("modes")
         val modes = (0 until modeArray.length()).map { index ->
             val mode = modeArray.getJSONObject(index)
             ComponentModeSupport(
                 mode = componentMode(mode.getString("mode")),
                 platform = mode.getString("platform"),
-                available = mode.getBoolean("available"),
+                available = mode.flag("available"),
                 problemCode = mode.optNullableString("problemCode"),
             )
         }
 
-        val problemArray = value.optJSONArray("problems") ?: JSONArray()
+        val problemArray = value.getJSONArray("problems")
         val problems = (0 until problemArray.length()).map { problemArray.getString(it) }
 
         val pinArray = value.optJSONArray("pinnedArchives") ?: JSONArray()
@@ -171,19 +232,53 @@ object ComponentWire {
             "Pinned archive does not apply to this component"
         }
 
+        val decisions = value.getJSONArray("actions")
+        val actions = (0 until decisions.length()).map { i ->
+            val entry = decisions.getJSONObject(i)
+            require(entry.has("mode"))
+            val mode = if (entry.isNull("mode")) null else componentMode(entry.getString("mode"))
+            require(mode == null || modes.any { it.mode == mode })
+            val decision = entry.getJSONObject("decision")
+            val action = decision.getString("action")
+            require(action in setOf("install", "update", "uninstall", "register", "recover", "repair", "rollback"))
+            val availability = decision.getString("availability")
+            require(availability in setOf("allowed", "requiresConfirmation", "denied", "unknown"))
+            require(decision.has("reasonCode"))
+            val reason = decision.optNullableString("reasonCode")
+            require(if (availability == "allowed") reason == null else !reason.isNullOrBlank())
+            require(state != null || availability in setOf("unknown", "denied"))
+            ComponentDecision(mode, action, availability, reason)
+        }
+        require(actions.distinctBy { it.mode to it.action }.size == actions.size)
+        val operation = value.getString("operationStatus")
+        val pending = value.optNullableString("pendingOperationId")
+        require(when (operation) {
+            "none" -> pending == null && state?.recoveryRequired != true
+            "active" -> !pending.isNullOrBlank()
+            "recoveryRequired" -> !pending.isNullOrBlank() && state?.recoveryRequired == true
+            "reviewRequired" -> true
+            else -> false
+        })
+        require(actions.none {
+            it.availability in setOf("allowed", "requiresConfirmation") &&
+                operation != (if (it.action == "recover") "recoveryRequired" else "none")
+        })
         return ComponentStateView(
+            outcome = outcome,
+            actions = actions,
             componentId = expectedComponentId,
             state = state,
             modes = modes,
             problems = problems,
-            pendingOperationId = value.optNullableString("pendingOperationId"),
+            pendingOperationId = pending,
+            operationStatus = operation,
             pinnedArchives = pins,
-            pinRevision = value.optLong("pinRevision", 0),
+            pinRevision = if (value.has("pinRevision")) value.counter("pinRevision") else 0L,
             committedOperationId = value.optNullableString("committedOperationId"),
             installedPackage = value.optJSONObject("installedPackage")?.let {
                 ComponentInstalledPackage(it.getString("packageName"), it.getString("version"), it.getString("architecture"), it.getString("executableSha256"))
             },
-            externalPackageChange = value.optBoolean("externalPackageChange", false),
+            externalPackageChange = if (value.has("externalPackageChange")) value.flag("externalPackageChange") else false,
             recordedPackageVersion = value.optNullableString("recordedPackageVersion"),
         )
     }
@@ -265,6 +360,7 @@ data class ComponentPlanResult(
 ) {
     val allowed: Boolean get() = problems.isEmpty() && requestJson != null && targetJson != null
     val hostId: String? get() = requestJson?.let(::JSONObject)?.optNullableString("hostId")
+    val expectedRevision: Long? get() = requestJson?.let(::JSONObject)?.getLong("expectedRevision")
     private val artifact: JSONObject? get() = targetJson?.let(::JSONObject)?.let {
         it.optJSONObject("installer") ?: it.optJSONObject("package") ?: it.optJSONObject("pin") ?: it.optJSONObject("installedPackage")
     }

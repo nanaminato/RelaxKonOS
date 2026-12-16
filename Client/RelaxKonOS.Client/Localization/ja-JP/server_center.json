@@ -314,7 +314,7 @@
     "server_center.firewall_help": "ネットワークアクセス用です。ファイアウォールが無効な場合は通知し、規則は追加しません。",
     "server_center.firewall_disabled": "ホストのファイアウォールが無効なため、規則は追加していません。",
     "server_center.firewall_added": "ファイアウォールでサーバーの TCP ポートを許可しました。",
-    "server_center.components_note": "削除するコンポーネントを選択します。既定ではデータを保持します。データを削除すると展開記録と設定が消えます。Docker のコンテナーとボリュームには影響しません。",
+    "server_center.components_note": "既定ではデータを保持しますが、選択したコンポーネントは削除対象です。データ削除時はデータベース、バックアップ、コンテナーが参照するファイルも失われる場合があります。",
     "server_center.remove_smb": "管理対象 SMB 共有を削除",
     "server_center.remove_nginx": "管理対象 Nginx を削除",
     "server_center.remove_frp": "管理対象 FRP を削除",

@@ -25,6 +25,12 @@ public static partial class PrivilegedOperationExecutor
             return Fail(64, PrivilegedProblemCode.InvalidRequest, "operation id is required");
         if (request.Correlation is not { } correlation || !correlation.IsValid())
             return Fail(64, PrivilegedProblemCode.InvalidRequest, "valid correlation metadata is required");
+        if (request.Operation == PrivilegedOperationKind.FrpcObserveService)
+            return await FrpcObservationOperation.DispatchAsync(request, policy.WindowsRuntimes);
+        if (request.FrpcQuery != null) return Fail(64, PrivilegedProblemCode.InvalidRequest, "Unexpected frpc query");
+        if (request.Operation == PrivilegedOperationKind.SquidValidateListener)
+            return await SquidListenerValidation.ExecuteAsync(request, SquidListenerValidation.ValidateAsync);
+        if (request.SquidListener != null) return Fail(64, PrivilegedProblemCode.InvalidRequest, "Unexpected Squid listener");
         if (request.Operation is PrivilegedOperationKind.MySqlQuery or PrivilegedOperationKind.MySqlExecute)
             return await ExecuteMySqlAsync(request);
         if (request.MySql is not null || request.MySqlSecrets is not null || request.MySqlTls is not null) return Fail(64, PrivilegedProblemCode.InvalidRequest, "MySQL fields require a dedicated operation");
@@ -49,13 +55,13 @@ public static partial class PrivilegedOperationExecutor
                       || request.ContentBase64 is not null || request.UnixMode is not null || request.Overwrite
                       || request.Offset is not null || request.ReadCount is not null):
                 return Fail(64, PrivilegedProblemCode.InvalidRequest, "invalid ownership operation shape");
-            case PrivilegedOperationKind.SingBoxRuntimeQuery or PrivilegedOperationKind.SingBoxRuntimePlan
+            case PrivilegedOperationKind.SingBoxComponentObservation or PrivilegedOperationKind.SingBoxRuntimeQuery or PrivilegedOperationKind.SingBoxRuntimePlan
                 or PrivilegedOperationKind.SingBoxRuntimeExecute or PrivilegedOperationKind.SingBoxRuntimeRecover
                 or PrivilegedOperationKind.SingBoxRuntimeCancel
                 or PrivilegedOperationKind.SingBoxRuntimeRecoveryQuery or PrivilegedOperationKind.SingBoxRuntimeRecoveryStop
                 or PrivilegedOperationKind.SingBoxRuntimeRecoveryClose:
                 return await SingBoxRuntimeOperations.ExecuteAsync(request, report: progress);
-            case PrivilegedOperationKind.MihomoRuntimeQuery or PrivilegedOperationKind.MihomoRuntimeInventoryQuery
+            case PrivilegedOperationKind.MihomoComponentObservation or PrivilegedOperationKind.MihomoRuntimeQuery or PrivilegedOperationKind.MihomoRuntimeInventoryQuery
                 or PrivilegedOperationKind.MihomoRuntimeResponsibilityQuery
                 or PrivilegedOperationKind.MihomoRuntimePlan
                 or PrivilegedOperationKind.MihomoRuntimeExecute or PrivilegedOperationKind.MihomoRuntimeRecover
@@ -180,6 +186,11 @@ public static partial class PrivilegedOperationExecutor
                 return OperatingSystem.IsWindows()
                     ? await WindowsManagedRuntimeHost.PinnedNginxAsync(request, policy.WindowsRuntimes)
                     : Fail(64, PrivilegedProblemCode.UnsupportedOperation, "nginx archive host unsupported");
+            case PrivilegedOperationKind.SquidObserveRuntime:
+                return await SquidObservationOperation.RuntimeAsync(request, SquidLinuxSource.InspectInstanceAsync,
+                    new SquidLinuxSource(), HasPendingSquidPackage);
+            case PrivilegedOperationKind.SquidObserveConfiguration:
+                return await SquidObservationOperation.ExecuteAsync(request, SquidLinuxSource.ObserveInstanceAsync);
             case PrivilegedOperationKind.SquidStatus or PrivilegedOperationKind.SquidApplyConfiguration
                 or PrivilegedOperationKind.SquidConfigurationReceipt or PrivilegedOperationKind.SquidLifecycleReceipt or PrivilegedOperationKind.SquidTrackedLifecycle
                 or PrivilegedOperationKind.SquidAccountReceipt
@@ -240,6 +251,9 @@ public static partial class PrivilegedOperationExecutor
             return Fail(64, PrivilegedProblemCode.InvalidRequest, "Tailscale fields require a dedicated operation");
         switch (request.Operation)
         {
+            case PrivilegedOperationKind.TailscaleObserveNode:
+                return await TailscaleServiceProbe.ExecuteAsync(request, new TailscaleOperations.ProtectedStatusCommand(),
+                    TailscaleServiceProbe.ReadAsync);
             case PrivilegedOperationKind.TailscaleStatus:
                 return await TailscaleOperations.ExecuteAsync(request);
             case PrivilegedOperationKind.HostNetworkRead or PrivilegedOperationKind.HostNetworkApply or PrivilegedOperationKind.HostNetworkConfirm:
@@ -270,7 +284,11 @@ public static partial class PrivilegedOperationExecutor
         if (OperatingSystem.IsWindows() && request.Operation is PrivilegedOperationKind.NginxWriteManagedFile
                 or PrivilegedOperationKind.NginxMoveManagedFile or PrivilegedOperationKind.NginxDeleteManagedFile)
             return await WindowsManagedRuntimeHost.FileAsync(request, policy.WindowsRuntimes);
-        if (OperatingSystem.IsWindows() && request.Operation is >= PrivilegedOperationKind.SmbDetect and <= PrivilegedOperationKind.SmbSetUserPassword)
+        if (OperatingSystem.IsWindows() && request.Operation is (>= PrivilegedOperationKind.SmbDetect
+            and <= PrivilegedOperationKind.SmbSetUserPassword) or PrivilegedOperationKind.SmbObserveWindowsShares
+            or PrivilegedOperationKind.SmbPreviewWindowsRemark or PrivilegedOperationKind.SmbPreviewWindowsPermissions
+            or PrivilegedOperationKind.SmbApplyWindowsPermissions or PrivilegedOperationKind.SmbCreateWindowsShare
+            or PrivilegedOperationKind.SmbPreviewWindowsCreation)
         {
             if (request.Operation == PrivilegedOperationKind.SmbPackageInstall && progress is not null)
                 await progress(PrivilegedOperationFrame.Report(InstallationStage.Installing));
@@ -312,7 +330,8 @@ public static partial class PrivilegedOperationExecutor
                 : request.ReadCount is not null)
             return Fail(64, PrivilegedProblemCode.InvalidRequest, "invalid file read range");
 
-        if (request.Operation is >= PrivilegedOperationKind.FirewallWindowsStatus and <= PrivilegedOperationKind.FirewallWindowsDeleteRule)
+        if (request.Operation is >= PrivilegedOperationKind.FirewallWindowsStatus and <= PrivilegedOperationKind.FirewallWindowsDeleteRule
+            or PrivilegedOperationKind.FirewallObserveWindowsRules)
             return OperatingSystem.IsWindows() ? WindowsFirewallOperations.Execute(request)
                 : Fail(64, PrivilegedProblemCode.UnsupportedOperation, "Windows firewall is unavailable");
 
@@ -418,9 +437,14 @@ public static partial class PrivilegedOperationExecutor
                 PrivilegedOperationKind.SmbDetect => await DetectSmbAsync(),
                 PrivilegedOperationKind.SmbPackageInstall => await InstallSambaPackageAsync(),
                 PrivilegedOperationKind.SmbServiceAction => await ApplySmbServiceActionAsync(request.SmbServiceAction),
-                PrivilegedOperationKind.SmbReadManagedConfiguration => await ReadSmbManagedConfigurationAsync(),
+                PrivilegedOperationKind.SmbPreviewLinuxPatch => request.OperationId is { } previewId &&
+                    previewId != Guid.Empty && request.SmbLinuxPatch is { } patch && patch.IsValid() &&
+                    request == new PrivilegedOperationRequest(request.Operation, OperationId: previewId,
+                        Correlation: request.Correlation, Version: request.Version, SmbLinuxPatch: patch)
+                    ? SmbOutput(await RelaxKonOS.Server.FileServices.SambaNativeObservation.PreviewAsync(patch, CancellationToken.None))
+                    : Fail(64, PrivilegedProblemCode.InvalidRequest, "invalid Samba preview request"),
+                PrivilegedOperationKind.SmbObserveLinuxShares => SmbOutput(await RelaxKonOS.Server.FileServices.SambaNativeObservation.ReadAsync(CancellationToken.None)),
                 PrivilegedOperationKind.SmbReadUsers => await ReadSambaUsersAsync(),
-                PrivilegedOperationKind.SmbApplyManagedConfiguration => await ApplySmbManagedConfigurationAsync(request.SmbShares),
                 PrivilegedOperationKind.SmbSetUserEnabled => await SetSambaUserEnabledAsync(request.SmbUsername, request.SmbUserEnabled),
                 PrivilegedOperationKind.SmbSetUserPassword => await SetSambaUserPasswordAsync(request.SmbUsername, request.SmbPassword),
                 PrivilegedOperationKind.AuthenticateSystemUser => LinuxPamAuthentication.Execute(request),
@@ -428,7 +452,7 @@ public static partial class PrivilegedOperationExecutor
                     request.HostAdministratorUsername, request.HostAdministratorUid),
                 // Windows SMB operations are intentionally rejected by this cross-platform executor.
                 // The LocalSystem implementation must use compiled Windows APIs, never a command string.
-                PrivilegedOperationKind.SmbApplyWindowsShare or PrivilegedOperationKind.SmbRemoveWindowsShare or PrivilegedOperationKind.SmbSetWindowsServerSecurity
+                PrivilegedOperationKind.SmbCreateWindowsShare
                     => Fail(64, PrivilegedProblemCode.UnsupportedOperation, "windows SMB API operation is unavailable"),
                 _ => Fail(64, PrivilegedProblemCode.UnsupportedOperation, "unsupported operation"),
             };

@@ -1,0 +1,85 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:docker="clr-namespace:RelaxKonOS.App.Docker"
+             x:Class="RelaxKonOS.App.Docker.Views.DockerNativeInventoryView"
+             x:DataType="docker:DockerNativeInventoryViewModel" Classes="builtin-app">
+    <UserControl.Resources>
+        <DataTemplate x:Key="InventoryRow" x:DataType="docker:DockerInventoryRow">
+            <StackPanel Spacing="3" Margin="4,6">
+                <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextWrapping="Wrap" />
+                <TextBlock Text="{Binding Category}" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap" />
+                <TextBlock Text="{Binding Detail}" TextWrapping="Wrap" />
+            </StackPanel>
+        </DataTemplate>
+    </UserControl.Resources>
+    <Grid RowDefinitions="Auto,*,Auto" RowSpacing="12">
+        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+            <TextBlock Text="{docker:Loc docker.native.notice}" TextWrapping="Wrap" VerticalAlignment="Center" />
+            <Button Grid.Column="1" IsVisible="{Binding !Editing}" Content="{docker:Loc common.refresh}" Command="{Binding RefreshCommand}" />
+        </Grid>
+        <Grid Grid.Row="1" ColumnDefinitions="*,*" ColumnSpacing="12" x:Name="Columns" IsVisible="{Binding !Editing}">
+            <Border Grid.Column="0" x:Name="ResourcesPane" Classes="app-panel" Padding="12">
+                <Grid RowDefinitions="Auto,Auto,*" RowSpacing="8">
+                    <TextBlock Text="{docker:Loc docker.native.resources}" FontSize="18" FontWeight="SemiBold" />
+                    <TextBlock Grid.Row="1" Text="{Binding ResourceStatus}" TextWrapping="Wrap" />
+                    <ListBox Grid.Row="2" ItemsSource="{Binding Resources}" ItemTemplate="{StaticResource InventoryRow}"
+                             ScrollViewer.HorizontalScrollBarVisibility="Disabled" />
+                </Grid>
+            </Border>
+            <Border Grid.Column="1" x:Name="ProjectsPane" Classes="app-panel" Padding="12">
+                <Grid RowDefinitions="Auto,Auto,*,Auto" RowSpacing="8">
+                    <TextBlock Text="{docker:Loc docker.stack.projects}" FontSize="18" FontWeight="SemiBold" />
+                    <TextBlock Grid.Row="1" Text="{Binding ProjectStatus}" TextWrapping="Wrap" />
+                    <ListBox Grid.Row="2" SelectedItem="{Binding SelectedProject, Mode=TwoWay}" ItemsSource="{Binding Projects}" ItemTemplate="{StaticResource InventoryRow}"
+                             ScrollViewer.HorizontalScrollBarVisibility="Disabled" />
+                    <Button Grid.Row="3" Content="{docker:Loc docker.review.open}" Command="{Binding OpenSourceCommand}" />
+                </Grid>
+            </Border>
+        </Grid>
+        <ScrollViewer Grid.Row="1" IsVisible="{Binding Editing}" HorizontalScrollBarVisibility="Disabled">
+            <Border Classes="app-panel" Padding="16" MaxWidth="760" HorizontalAlignment="Stretch">
+                <StackPanel Spacing="8">
+                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+                        <TextBlock Text="{Binding ProjectName}" FontSize="19" FontWeight="SemiBold" TextWrapping="Wrap" />
+                        <Button Grid.Column="1" Content="{docker:Loc common.close}" Command="{Binding CloseSourceCommand}" />
+                    </Grid>
+                    <TextBlock Text="{docker:Loc docker.review.root}" TextWrapping="Wrap" />
+                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                        <TextBox x:Name="SourceRootInput" Text="{Binding SourceRoot, Mode=TwoWay}" />
+                        <Button Grid.Column="1" IsVisible="{Binding CanBrowse}" Content="{docker:Loc docker.review.browse}" Command="{Binding BrowseCommand}" />
+                    </Grid>
+                    <TextBlock Text="{docker:Loc docker.review.files}" TextWrapping="Wrap" />
+                    <TextBox Text="{Binding ComposeFiles, Mode=TwoWay}" AcceptsReturn="True" MinHeight="64" MaxHeight="140" />
+                    <TextBlock Text="{docker:Loc docker.review.env}" TextWrapping="Wrap" />
+                    <TextBox Text="{Binding EnvironmentFiles, Mode=TwoWay}" AcceptsReturn="True" MinHeight="46" MaxHeight="110" />
+                    <TextBlock Text="{docker:Loc docker.review.profiles}" TextWrapping="Wrap" />
+                    <TextBox Text="{Binding Profiles, Mode=TwoWay}" AcceptsReturn="True" MaxHeight="100" />
+                    <Button Classes="primary" Content="{docker:Loc docker.review.preview}" Command="{Binding ReviewCommand}" />
+                    <TextBlock Text="{Binding ReviewStatus}" TextWrapping="Wrap" />
+                    <ItemsControl ItemsSource="{Binding Impacts}">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate x:DataType="x:String">
+                                <TextBlock Text="{Binding}" TextWrapping="Wrap" Margin="0,4" />
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                    <StackPanel IsVisible="{Binding ShowConfirmation}" Spacing="6">
+                        <CheckBox IsChecked="{Binding Confirmed, Mode=TwoWay}">
+                            <TextBlock Text="{docker:Loc docker.dispatch.confirm}" TextWrapping="Wrap" />
+                        </CheckBox>
+                        <Button Content="{docker:Loc docker.dispatch.apply}" Command="{Binding DeployCommand}" />
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+        </ScrollViewer>
+        <StackPanel Grid.Row="2" Spacing="6">
+            <SelectableTextBlock IsVisible="{Binding HasOperation}" Text="{Binding OperationStatus}" TextWrapping="Wrap" />
+            <Button IsVisible="{Binding ShowRecovery}" Content="{docker:Loc docker.dispatch.recover}" Command="{Binding RecoverCommand}" />
+            <Grid IsVisible="{Binding ShowLookup}" ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                <TextBox x:Name="ReceiptIdInput" Text="{Binding ReceiptId, Mode=TwoWay}" IsEnabled="{Binding LookupEnabled}"
+                         Watermark="{docker:Loc docker.dispatch.id}" />
+                <Button Grid.Column="1" Content="{docker:Loc docker.dispatch.recover}" Command="{Binding LookupCommand}" />
+            </Grid>
+        </StackPanel>
+    </Grid>
+</UserControl>

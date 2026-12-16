@@ -42,6 +42,7 @@
         "task_manager.process.refresh_failed": "プロセス一覧が古い可能性があります。終了する前に更新してください。",
         "task_manager.process.mode_failed": "プロセスモードを切り替えられません。権限を確認してください。",
         "task_manager.process.terminating": "プロセス {0} (PID {1}) を終了しています…",
+        "task_manager.process.confirm_end": "プロセス {0}（PID {1}、開始日時 {2}）を終了しますか？未保存のデータが失われる可能性があります。",
         "task_manager.process.terminated": "プロセス {0} (PID {1}) を終了しました。",
         "task_manager.process.elevation_required": "アクセスが拒否されました。{0} (PID {1}) を終了できませんでした。{2}",
         "task_manager.process.termination_failed": "プロセスを終了できませんでした：{0}",

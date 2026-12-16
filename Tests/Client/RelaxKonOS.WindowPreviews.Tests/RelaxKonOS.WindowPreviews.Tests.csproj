@@ -7,6 +7,7 @@
     <ApplicationManifest>../../../Client/RelaxKonOS.Client.Desktop/app.manifest</ApplicationManifest>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="../ComponentViewFixture.cs" />
     <Compile Include="../NativeWindowPixel.cs" />
     <Compile Include="../SilentPlaybackSample.cs" />
     <ProjectReference Include="../../../Applications/RelaxKonOS.App.Settings/RelaxKonOS.App.Settings.csproj" />

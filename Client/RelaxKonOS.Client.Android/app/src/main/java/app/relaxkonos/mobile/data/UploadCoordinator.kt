@@ -9,6 +9,7 @@ import app.relaxkonos.mobile.core.net.RelaxKonGateway
 import app.relaxkonos.mobile.core.net.UploadChunkResult
 import app.relaxkonos.mobile.core.net.UploadProblemCodes
 import app.relaxkonos.mobile.core.net.UploadProtocol
+import app.relaxkonos.mobile.core.net.UploadSession
 import app.relaxkonos.mobile.core.net.isSessionExpired
 import java.util.UUID
 import java.util.concurrent.ThreadLocalRandom
@@ -194,7 +195,8 @@ class UploadCoordinator(
         private set
 
     /** The session the running transfer is using, so [cancel] can abandon exactly that one. */
-    private var activeUploadId: String? = null
+    @Volatile private var activeServerKey: String? = null
+    @Volatile private var activeUploadId: String? = null
 
     /** Highest byte count shown so far, so a resynchronisation can never rewind the bar. */
     private var shownBytes = 0L
@@ -208,7 +210,7 @@ class UploadCoordinator(
     @Synchronized
     fun sessionChanged() {
         val previous = stateFlow.value ?: return
-        if (previous.loginId == currentLogin()) return
+        if (previous.loginId == currentLogin() && activeServerKey == serverKey()) return
         stateFlow.value = null
         job?.cancel()
     }
@@ -216,14 +218,14 @@ class UploadCoordinator(
     fun owns(entry: UploadResumeEntry): Boolean = entry.serverKey == serverKey()
 
     @Synchronized
-    private inline fun updateCard(change: (UploadState) -> UploadState) {
+    private fun updateCard(change: (UploadState) -> UploadState) {
         val current = stateFlow.value ?: return
-        if (current.loginId == currentLogin()) stateFlow.value = change(current)
+        if (current.loginId == currentLogin() && activeServerKey == serverKey()) stateFlow.value = change(current)
     }
 
     private fun checkLogin() {
         val login = stateFlow.value?.loginId
-        if (login == null || login != currentLogin()) throw CancellationException("Upload login changed")
+        if (login == null || login != currentLogin() || activeServerKey != serverKey()) throw CancellationException("Upload login changed")
     }
 
     /** Starts a fresh upload of a document the user just picked. */
@@ -239,6 +241,7 @@ class UploadCoordinator(
      */
     @Synchronized
     fun resume(entry: UploadResumeEntry) {
+        val owner = currentLogin() ?: return
         if (isRunning || !owns(entry) || entry !in resumableFlow.value) return
         // A provider grant can disappear across a restart. If this source was already staged, its
         // complete private copy is sufficient to continue without reopening the provider URI.
@@ -249,9 +252,13 @@ class UploadCoordinator(
                 open = { source.openAt(0) }, openAt = source::openAt,
                 sourceKeyOverride = entry.sourceKey)
         } else runCatching { documents.open(entry.sourceUri) }.getOrNull()
+        if (owner != currentLogin() || !owns(entry) || entry !in journal.entries(entry.serverKey)) return
         if (document == null) {
+            // Failure belongs to this selection, never to a previously stopped transfer's card.
+            stateFlow.value = null
+            activeServerKey = entry.serverKey
             failWith(entry.fileName, UploadFailure.SourceUnreadable)
-            journal.remove(entry.uploadId)?.let { stager.discardCache(it.sourceKey) }
+            if (journal.removeMatching(entry)) discardUnusedCache(entry.sourceKey)
             refreshResumable()
             return
         }
@@ -259,6 +266,7 @@ class UploadCoordinator(
     }
 
     /** Stops network work while retaining a resumable session after a service interruption. */
+    @Synchronized
     fun interrupt(expectedLease: Long = lease) { if (expectedLease == lease) job?.cancel() }
 
     /**
@@ -271,22 +279,32 @@ class UploadCoordinator(
      */
     @Synchronized
     fun cancel(expectedLease: Long = lease) {
-        if (expectedLease != lease) return
+        if (expectedLease != lease || clearingEntry) return
         val owner = stateFlow.value?.loginId ?: return
-        if (owner != currentLogin()) return
+        val key = activeServerKey ?: return
+        if (owner != currentLogin() || key != serverKey()) return
         val running = job ?: return
         val uploadId = activeUploadId
+        if (uploadId != null) clearingEntry = true
         running.cancel()
         if (uploadId == null) return
         // The abandon work belongs to the coordinator, not to the job being cancelled: running it inside
         // that job would stop it at the first suspension point.
-        scope.launch {
+        scope.launch(dispatcher) {
             withContext(NonCancellable) {
-                abortSession(uploadId, owner)
-                journal.remove(uploadId)?.let { stager.discardCache(it.sourceKey) }
+                // Let the worker finish recording progress before retiring its checkpoint.
+                try {
+                    running.join()
+                    journal.remove(key, uploadId)?.let { discardUnusedCache(it.sourceKey) }
+                    refreshResumable()
+                } finally {
+                    synchronized(this@UploadCoordinator) {
+                        if (lease == expectedLease) stateFlow.value = null
+                        clearingEntry = false
+                    }
+                }
+                abortSession(uploadId, owner, key)
             }
-            if (lease == expectedLease) stateFlow.value = null
-            refreshResumable()
         }
     }
 
@@ -301,7 +319,7 @@ class UploadCoordinator(
         scope.launch(dispatcher) {
             try {
                 if (!journal.removeMatching(entry)) return@launch
-                stager.discardCache(entry.sourceKey)
+                discardUnusedCache(entry.sourceKey)
                 synchronized(this@UploadCoordinator) {
                     if (stateFlow.value?.uploadId == entry.uploadId && owner == currentLogin()) stateFlow.value = null
                 }
@@ -309,11 +327,12 @@ class UploadCoordinator(
                 refreshResumable()
                 clearingEntry = false
             }
-            abortSession(entry.uploadId, owner)
+            abortSession(entry.uploadId, owner, entry.serverKey)
         }
     }
 
     /** Clears a finished or failed card. A running transfer is not dismissed by this. */
+    @Synchronized
     fun dismiss() {
         if (isRunning) return
         stateFlow.value = null
@@ -335,22 +354,26 @@ class UploadCoordinator(
         val key = serverKey() ?: return
         val removed = journal.keepServer(key)
         for (entry in removed) {
-            stager.discardCache(entry.sourceKey)
+            discardUnusedCache(entry.sourceKey)
         }
         trimOrphanedCache()
         refreshResumable()
     }
 
     /** Removes any cache copy no live entry owns. */
+    @Synchronized
     fun trimOrphanedCache() {
-        val key = serverKey() ?: return
-        stager.trim(journal.entries(key).mapTo(HashSet()) { it.sourceKey })
+        if (isRunning || serverKey() == null) return
+        journal.retainedSources()?.let { stager.trim(it) }
     }
 
     @Synchronized
     private fun launch(targetDirectoryPath: String, document: PickedDocument, resume: UploadResumeEntry?) {
         if (isRunning) return
         val login = currentLogin() ?: return
+        val key = serverKey() ?: return
+        if (resume != null && resume.serverKey != key) return
+        activeServerKey = key
         shownBytes = 0L
         activeUploadId = null
         stateFlow.value = UploadState(
@@ -364,12 +387,17 @@ class UploadCoordinator(
             resumed = resume != null,
         )
         lease++
-        job = scope.launch(dispatcher) { execute(targetDirectoryPath, document, resume) }
+        job = scope.launch(dispatcher) { execute(targetDirectoryPath, document, resume, key) }
     }
 
-    private suspend fun execute(targetDirectoryPath: String, document: PickedDocument, resume: UploadResumeEntry?) {
+    private suspend fun execute(targetDirectoryPath: String, document: PickedDocument, resume: UploadResumeEntry?, key: String) {
         var uploadId: String? = null
         try {
+            checkLogin()
+            if (journal.retainedSources() == null) {
+                failWith(document.displayName, UploadFailure.LocalCache)
+                return
+            }
             val staged = stager.stage(document) {
                 // The provider had to copy the document into the cache: still nothing has left the device.
                 updateCard { it.copy(stage = UploadStage.Preparing, totalBytes = null) }
@@ -377,9 +405,10 @@ class UploadCoordinator(
             checkLogin()
             val source = staged.source
             val length = source.length
-            val key = serverKey()
-            if (key == null) {
-                failWith(source.displayName, UploadFailure.SessionLost)
+            if (resume != null && (resume.sourceKey != document.sourceKey || resume.totalLength != length)) {
+                failWith(document.displayName, UploadFailure.SourceChanged)
+                if (journal.removeMatching(resume)) discardUnusedCache(resume.sourceKey)
+                refreshResumable()
                 return
             }
             updateCard { it.copy(fileName = source.displayName, totalBytes = length) }
@@ -389,13 +418,16 @@ class UploadCoordinator(
             // old session still exists.
             val adopted = when (val adoption = resume?.let { adoptResume(it) } ?: Adoption.Gone) {
                 is Adoption.Adopted -> adoption.session
-                Adoption.Gone -> createSession(targetDirectoryPath, document, length) ?: return
+                Adoption.Gone -> createSession(targetDirectoryPath, document, length, key) ?: return
                 Adoption.Failed -> return
             }
             checkLogin()
             uploadId = adopted.uploadId
             activeUploadId = adopted.uploadId
-            recordEntry(key, targetDirectoryPath, document, length, adopted.uploadId, adopted.offset)
+            if (!recordEntry(key, targetDirectoryPath, document, length, adopted.uploadId, adopted.offset, resume)) {
+                failWith(document.displayName, UploadFailure.LocalCache)
+                return
+            }
             updateCard { it.copy(stage = UploadStage.Uploading, uploadId = adopted.uploadId) }
 
             // The commit phase can send more data (an incomplete session answers with a lower offset), so
@@ -410,7 +442,7 @@ class UploadCoordinator(
                 updateCard { it.copy(stage = UploadStage.Committing, inFlightBytes = 0) }
                 when (val committed = commit(adopted.uploadId)) {
                     CommitOutcome.Done -> {
-                        journal.remove(adopted.uploadId)?.let { stager.discardCache(it.sourceKey) }
+                        journal.remove(key, adopted.uploadId)?.let { discardUnusedCache(it.sourceKey) }
                         activeUploadId = null
                         updateCard { it.copy(stage = UploadStage.Finished, confirmedBytes = length, inFlightBytes = 0) }
                         refreshResumable()
@@ -469,7 +501,7 @@ class UploadCoordinator(
      * floor for shrinking is therefore the *smaller* of our preference and the server's ceiling — halving
      * a chunk that is already too large would keep being refused until the retry budget ran out.
      */
-    private class ActiveSession(uploadId: String, offset: Long, ceiling: Int) {
+    private class ActiveSession(uploadId: String, offset: Long, ceiling: Int, val length: Long) {
         val uploadId: String = uploadId
         var offset: Long = offset
 
@@ -505,7 +537,7 @@ class UploadCoordinator(
      *
      *  - [Adoption.Adopted] — the session is alive and its offset is the truth;
      *  - [Adoption.Gone] — the server no longer has it (expired, swept, or owned by another identity).
-     *    The entry is dropped first so the dead session cannot be offered again, and a fresh one is opened;
+     *    The checkpoint continues to own the staged source until a new session replaces it;
      *  - [Adoption.Failed] — nothing was decided. A transport failure is *not* [Adoption.Gone]: opening a
      *    second session for the same document while the first may still be alive would leave a staging
      *    file nobody owns, so the transfer stops and the entry is kept for the next attempt.
@@ -521,17 +553,19 @@ class UploadCoordinator(
         val result = gateway.uploadSession(url, token, entry.uploadId)
         checkLogin()
         return when (result) {
-            is ApiResult.Success -> Adoption.Adopted(
-                ActiveSession(
-                    uploadId = result.value.uploadId,
-                    offset = result.value.offset,
-                    ceiling = result.value.chunkSize.coerceAtLeast(1),
-                ),
-            )
+            is ApiResult.Success -> {
+                val active = result.value.validated(entry.totalLength, entry.uploadId)
+                if (active != null) Adoption.Adopted(active) else {
+                    failWith(entry.fileName, UploadFailure.Server)
+                    Adoption.Failed
+                }
+            }
 
             is ApiResult.Problem -> {
-                journal.remove(entry.uploadId)?.let { stager.discardCache(it.sourceKey) }
-                refreshResumable()
+                if (!UploadProblemCodes.isSessionLost(result.code, result.status)) {
+                    failWith(entry.fileName, failureFor(result.code, result.status))
+                    return Adoption.Failed
+                }
                 Adoption.Gone
             }
 
@@ -540,6 +574,12 @@ class UploadCoordinator(
                 Adoption.Failed
             }
         }
+    }
+
+    private fun UploadSession.validated(expectedLength: Long, expectedId: String? = null): ActiveSession? {
+        if (uploadId.isBlank() || (expectedId != null && uploadId != expectedId)
+            || length != expectedLength || offset !in 0L..length || chunkSize <= 0) return null
+        return ActiveSession(uploadId, offset, chunkSize, length)
     }
 
     /** What asking the server about a remembered session established. */
@@ -562,8 +602,9 @@ class UploadCoordinator(
         targetDirectoryPath: String,
         document: PickedDocument,
         length: Long,
+        key: String,
     ): ActiveSession? {
-        val key = serverKey() ?: return null
+        checkLogin()
         val idempotencyKey = UUID.nameUUIDFromBytes(
             "$key\u0000$targetDirectoryPath\u0000${document.displayName}\u0000${document.sourceKey}\u0000$length".toByteArray(Charsets.UTF_8),
         ).toString().replace("-", "")
@@ -586,12 +627,9 @@ class UploadCoordinator(
             )
         }
         return when (result) {
-            is ApiResult.Success -> ActiveSession(
-                uploadId = result.value.uploadId,
-                // A fresh session may already hold bytes: the server answers with the truth, not with zero.
-                offset = result.value.offset,
-                ceiling = result.value.chunkSize.coerceAtLeast(1),
-            )
+            is ApiResult.Success -> result.value.validated(length).also {
+                if (it == null) failWith(document.displayName, UploadFailure.Server)
+            }
 
             is ApiResult.Problem -> {
                 failWith(document.displayName, failureFor(result.code, result.status))
@@ -652,6 +690,10 @@ class UploadCoordinator(
             checkLogin()
             when (result) {
                 is UploadChunkResult.Confirmed -> {
+                    if (result.offset > active.offset + length) {
+                        failWith(source.displayName, UploadFailure.Server)
+                        return false
+                    }
                     if (result.offset <= active.offset) {
                         // The server named no new byte. Counting a chunk it cannot prove arrived is the one
                         // thing resumption exists to prevent, so this resynchronises — and shares the retry
@@ -700,7 +742,7 @@ class UploadCoordinator(
                         }
                     }
 
-                    UploadProblemCodes.isSessionLost(result.code) -> {
+                    UploadProblemCodes.isSessionLost(result.code, result.status) -> {
                         failWith(source.displayName, UploadFailure.SessionLost)
                         return false
                     }
@@ -767,11 +809,12 @@ class UploadCoordinator(
      */
     private suspend fun resynchronise(active: ActiveSession, hint: Long?): Boolean {
         if (hint != null) {
+            if (hint !in 0L..active.length) return false
             active.offset = hint
             return true
         }
         updateCard { it.copy(resynchronising = true) }
-        val resolved = resolveOffset(active.uploadId)
+        val resolved = resolveOffset(active.uploadId, active.length)
         updateCard { it.copy(resynchronising = false) }
         if (resolved == null) return false
         active.offset = resolved
@@ -779,12 +822,14 @@ class UploadCoordinator(
     }
 
     /** The server's own number, or `null` when it cannot be asked. Never a local guess. */
-    private suspend fun resolveOffset(uploadId: String): Long? {
+    private suspend fun resolveOffset(uploadId: String, length: Long): Long? {
         val url = session.effectiveBaseUrl ?: return null
         val token = session.accessToken ?: return null
         checkLogin()
-        return when (val result = gateway.uploadSession(url, token, uploadId)) {
-            is ApiResult.Success -> result.value.offset
+        val result = gateway.uploadSession(url, token, uploadId)
+        checkLogin()
+        return when (result) {
+            is ApiResult.Success -> result.value.validated(length, uploadId)?.offset
             // Unreadable for now. Reporting the local estimate here would be the one thing the whole
             // design forbids, so "no answer" stays distinguishable from "an answer".
             else -> null
@@ -819,7 +864,9 @@ class UploadCoordinator(
             val token = session.accessToken
             checkLogin()
             if (url == null || token == null) return CommitOutcome.Failed(UploadFailure.SessionLost)
-            when (val result = gateway.commitUpload(url, token, uploadId)) {
+            val result = gateway.commitUpload(url, token, uploadId)
+            checkLogin()
+            when (result) {
                 is ApiResult.Success -> return CommitOutcome.Done
 
                 is ApiResult.Problem -> when {
@@ -848,6 +895,7 @@ class UploadCoordinator(
     @Synchronized
     private fun publish(confirmed: Long, inFlight: Long) {
         val current = stateFlow.value ?: return
+        if (current.loginId != currentLogin() || activeServerKey != serverKey()) return
         val total = current.totalBytes
         val value = total?.let { minOf(confirmed + inFlight, it) } ?: (confirmed + inFlight)
         shownBytes = maxOf(shownBytes, value)
@@ -864,8 +912,10 @@ class UploadCoordinator(
         length: Long,
         uploadId: String,
         confirmed: Long,
-    ) {
-        journal.record(
+        replacing: UploadResumeEntry? = null,
+    ): Boolean {
+        checkLogin()
+        val recorded = journal.record(
             UploadResumeEntry(
                 serverKey = key,
                 uploadId = uploadId,
@@ -877,14 +927,20 @@ class UploadCoordinator(
                 totalLength = length,
                 recordedAtMillis = System.currentTimeMillis(),
             ),
+            replacing,
         )
         refreshResumable()
+        return recorded
     }
 
-    private suspend fun abortSession(uploadId: String, owner: String) {
+    private suspend fun abortSession(uploadId: String, owner: String, key: String) {
         val url = session.effectiveBaseUrl ?: return
         val token = session.accessToken ?: return
-        if (currentLogin() == owner) gateway.abortUpload(url, token, uploadId)
+        if (currentLogin() == owner && serverKey() == key) gateway.abortUpload(url, token, uploadId)
+    }
+
+    private fun discardUnusedCache(sourceKey: String) {
+        if (!journal.references(sourceKey)) stager.discardCache(sourceKey)
     }
 
     private fun refreshResumable() {
@@ -897,7 +953,7 @@ class UploadCoordinator(
         val current = stateFlow.value
         if (current == null && isRunning) return
         val login = currentLogin() ?: return
-        if (current != null && current.loginId != login) return
+        if (current != null && (current.loginId != login || activeServerKey != serverKey())) return
         stateFlow.value = UploadState(
             fileName = current?.fileName ?: fileName,
             stage = current?.stage ?: UploadStage.Uploading,
@@ -918,7 +974,7 @@ class UploadCoordinator(
         // explains can no longer be used — never merely because a transfer stopped.
         val dead = current?.uploadId?.takeIf { !failure.keepsResumeEntry }
         if (dead != null) {
-            journal.remove(dead)?.let { stager.discardCache(it.sourceKey) }
+            activeServerKey?.let { journal.remove(it, dead) }?.let { discardUnusedCache(it.sourceKey) }
         }
         refreshResumable()
     }
@@ -927,7 +983,7 @@ class UploadCoordinator(
         code == UploadProblemCodes.INSUFFICIENT_STORAGE || status == 507 -> UploadFailure.ServerStorage
         code == ProblemCodes.ELEVATION_REQUIRED || status == 403 -> UploadFailure.ElevationRequired
         code == UploadProblemCodes.INVALID_FILE_NAME -> UploadFailure.NameUnusable
-        UploadProblemCodes.isSessionLost(code) -> UploadFailure.SessionLost
+        UploadProblemCodes.isSessionLost(code, status) -> UploadFailure.SessionLost
         else -> UploadFailure.Server
     }
 

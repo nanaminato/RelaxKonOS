@@ -25,6 +25,8 @@ public interface IServerRegistry
 {
     IServerRegistry ForUser(Guid targetUserId);
     IServerRegistry ForServer(Guid instanceId);
+    /// <summary>Recheck all displayed elevated targets without prompting or extending any grant.</summary>
+    Task<bool> CheckElevationAsync(RegistryElevationQuery query, CancellationToken cancellationToken = default);
     Task<RegistryContextDto> GetContextAsync(CancellationToken cancellationToken = default);
     Task<IReadOnlyList<RegistryUserDto>> ListUsersAsync(CancellationToken cancellationToken = default);
     Task<IReadOnlyList<RegistryEntryDto>> ListValuesAsync(RegistryScope scope, string path, CancellationToken cancellationToken = default);

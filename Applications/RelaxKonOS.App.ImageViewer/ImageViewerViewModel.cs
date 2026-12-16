@@ -18,6 +18,10 @@ public sealed partial class ImageViewerViewModel : ObservableObject, IDisposable
     private readonly Func<string, string?, string?>? _title;
     private CancellationTokenSource? _loadCts;
     private int _statusVersion;
+    private long _selection;
+    internal long BeginSelection() => ++_selection;
+    internal bool IsSelected(long selection) => CanReadFiles && selection == _selection;
+    internal Func<bool>? HasReadPermission { get; set; }
     private string _statusKey = "image_viewer.status.open_hint";
     private bool _disposed;
     private bool _expired;
@@ -307,20 +311,23 @@ public sealed partial class ImageViewerViewModel : ObservableObject, IDisposable
     private async Task OpenImageAsync()
     {
         if (!CanOpenImage) return;
+        var selection = BeginSelection();
         SetPicking(true);
         try
         {
             var path = await RequestImageAsync!();
-            if (!_disposed && !string.IsNullOrWhiteSpace(path)) await OpenPathAsync(path);
+            if (IsSelected(selection) && !string.IsNullOrWhiteSpace(path)) await OpenPathAsync(path);
         }
         catch (OperationCanceledException) { }
         catch (UnauthorizedAccessException)
         {
-            if (CanReadFiles) SetStatus("image_viewer.status.permission_denied");
+            if (!IsSelected(selection)) return;
+            if (HasReadPermission?.Invoke() == false) ClearPreview();
+            SetStatus("image_viewer.status.permission_denied");
         }
         catch (Exception)
         {
-            if (CanReadFiles) SetStatus("image_viewer.status.open_failed");
+            if (IsSelected(selection)) SetStatus("image_viewer.status.open_failed");
         }
         finally { SetPicking(false); }
     }
@@ -328,6 +335,7 @@ public sealed partial class ImageViewerViewModel : ObservableObject, IDisposable
     public async Task OpenPathAsync(string path, CancellationToken cancellationToken = default)
     {
         if (!CanReadFiles || cancellationToken.IsCancellationRequested) return;
+        var selection = BeginSelection();
         if (_readFile is null)
         {
             SetStatus("image_viewer.status.connect_before_open");
@@ -345,6 +353,8 @@ public sealed partial class ImageViewerViewModel : ObservableObject, IDisposable
         {
             var bytes = await _readFile(path, ct);
             ct.ThrowIfCancellationRequested();
+            if (!IsSelected(selection)) return;
+            if (HasReadPermission?.Invoke() == false) throw new UnauthorizedAccessException();
             if (bytes is null)
             {
                 SetStatus("image_viewer.status.file_missing");
@@ -352,12 +362,17 @@ public sealed partial class ImageViewerViewModel : ObservableObject, IDisposable
             }
 
             var image = ImageDecoder.Load(path, bytes);
-            if (ct.IsCancellationRequested)
+            if (ct.IsCancellationRequested || !IsSelected(selection))
             {
                 (image as IDisposable)?.Dispose();
                 return;
             }
 
+            if (HasReadPermission?.Invoke() == false)
+            {
+                (image as IDisposable)?.Dispose();
+                throw new UnauthorizedAccessException();
+            }
             var previous = ImageSource;
             Rotation = 0;
             ImageSource = image;
@@ -376,7 +391,11 @@ public sealed partial class ImageViewerViewModel : ObservableObject, IDisposable
         }
         catch (UnauthorizedAccessException)
         {
-            if (!ct.IsCancellationRequested) SetStatus("image_viewer.status.permission_denied", path);
+            if (!ct.IsCancellationRequested && IsSelected(selection))
+            {
+                if (HasReadPermission?.Invoke() == false) ClearPreview();
+                SetStatus("image_viewer.status.permission_denied", path);
+            }
         }
         catch (ImageTooLargeException)
         {
@@ -412,11 +431,16 @@ public sealed partial class ImageViewerViewModel : ObservableObject, IDisposable
         OpenPermissionsAsync = null;
         _loadCts?.Cancel();
         IsLoading = false;
+        ClearPreview();
+        SetStatus("image_viewer.status.reopen");
+    }
+
+    private void ClearPreview()
+    {
         ReleaseImage();
         CurrentPath = null;
         PixelWidth = PixelHeight = 0;
         DisplayWidth = DisplayHeight = 0;
-        SetStatus("image_viewer.status.reopen");
     }
 
     private void ReleaseImage()

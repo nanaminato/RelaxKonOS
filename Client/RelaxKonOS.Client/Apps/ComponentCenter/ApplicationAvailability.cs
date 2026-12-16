@@ -1,6 +1,7 @@
 using Microsoft.Extensions.DependencyInjection;
 using RelaxKonOS.AppSDK;
 using RelaxKonOS.Client.Services.Auth;
+using RelaxKonOS.Client.Services.AppPermissions;
 using RelaxKonOS.Core.Applications;
 using RelaxKonOS.Deployment;
 using RelaxKonOS.Protocol.ManagedRuntimes;
@@ -20,6 +21,8 @@ public sealed record ApplicationAvailability(AppId ApplicationId, string? Server
     ComponentAvailabilityKind State, string? ActualHostId = null, Guid? InstallationId = null,
     DeploymentPackageKind? PackageKind = null)
 {
+    internal long PermissionRevision { get; init; }
+
     /// <summary>An installed service being stopped or unhealthy is still a reason to open its business console.</summary>
     public bool CanOpen => State is ComponentAvailabilityKind.Installed or ComponentAvailabilityKind.NotRequired
         // An external copy is usable only where the application itself resolves the executable; the
@@ -59,6 +62,7 @@ public sealed partial class ApplicationAvailabilityService : IApplicationLaunchG
     }
     private void SessionChanged(object? sender, AuthSessionStateChangedEventArgs e) => Clear();
     private long _generation;
+    private readonly Dictionary<string, object> _componentRequests = [];
     private readonly object _cacheLock = new();
     private readonly Dictionary<(string Server, Guid User, string Application), ApplicationAvailability> _observations = [];
     public event EventHandler? Changed;
@@ -70,7 +74,32 @@ public sealed partial class ApplicationAvailabilityService : IApplicationLaunchG
         if (_session.State != AuthSessionState.Authenticated
             || _session.ServiceId is not { } server || _session.CurrentUser is not { } user)
             return ReadOfflinePackageAvailability(app);
-        lock (_cacheLock) return _observations.GetValueOrDefault((server, user.Id, app.Value));
+        var key = (server, user.Id, app.Value);
+        ApplicationAvailability? cached;
+        lock (_cacheLock) cached = _observations.GetValueOrDefault(key);
+        if (cached is { PackageKind: null, ServerIdentity: not null }
+            && (!CanRead(app) || cached.PermissionRevision != ReadRevision(app))) return null;
+        lock (_cacheLock) return ReferenceEquals(cached, _observations.GetValueOrDefault(key)) ? cached : null;
+    }
+
+    private long ReadRevision(AppId app) => _services.GetRequiredService<IAppPermissionManager>()
+        .GetRevision(app, AppPermissions.ServerComponentsRead);
+
+    private bool CanRead(AppId app)
+    {
+        if (_services.GetService<IAppPermissionRequestService>()?.GetStatus(app, AppPermissions.ServerComponentsRead)
+            == AppPermissionStatus.Granted) return true;
+        if (_session.ServiceId is { } server && _session.CurrentUser is { } user)
+        {
+            var key = (server, user.Id, app.Value);
+            lock (_cacheLock)
+            {
+                _componentRequests.Remove(app.Value);
+                if (_observations.GetValueOrDefault(key) is { PackageKind: null })
+                    _observations.Remove(key);
+            }
+        }
+        return false;
     }
 
     public async Task<bool> CheckAsync(AppContext context, ManagedWindow? existingWindow)
@@ -103,10 +132,11 @@ public sealed partial class ApplicationAvailabilityService : IApplicationLaunchG
             if (ComponentCatalog.LaunchGate(context.AppId.Value) is null) return true;
         }
         var result = await ObserveAsync(context, requestPermission: true);
-        if (result is null || !Current()) return false;
+        if (result is null || !Current() || !ReferenceEquals(result, GetCached(context.AppId))) return false;
         if (result.CanOpen) return true;
         var openCenter = await _ui.ShowAsync(result);
-        if (openCenter && Current() && result.State is ComponentAvailabilityKind.Missing or ComponentAvailabilityKind.External
+        if (openCenter && Current() && ReferenceEquals(result, GetCached(context.AppId))
+            && result.State is ComponentAvailabilityKind.Missing or ComponentAvailabilityKind.External
             or ComponentAvailabilityKind.Recovery or ComponentAvailabilityKind.Busy)
             ComponentCenterEntry.OpenManagement(ComponentCenterNavigation.Component(server!, context.AppId.Value, result.ComponentId,
                 result.State is ComponentAvailabilityKind.Recovery or ComponentAvailabilityKind.Busy ? ComponentCenterPage.Tasks : ComponentCenterPage.All),
@@ -137,12 +167,17 @@ public sealed partial class ApplicationAvailabilityService : IApplicationLaunchG
         if (_session.State != AuthSessionState.Authenticated || login is null || server is null || user is null) return null;
         bool Current() => ReferenceEquals(login, _session.CurrentSession) && _session.State == AuthSessionState.Authenticated
             && _session.ServiceId == server && _session.CurrentUser?.Id == user;
-        long generation;
-        lock (_cacheLock) generation = _generation;
+        var request = new object();
+        lock (_cacheLock) _componentRequests[context.AppId.Value] = request;
+        bool Latest()
+        {
+            lock (_cacheLock) return _componentRequests.GetValueOrDefault(context.AppId.Value) == request;
+        }
         using var lifetime = new CancellationTokenSource();
         EventHandler<AuthSessionStateChangedEventArgs> changed = (_, _) => { if (!Current()) lifetime.Cancel(); };
         _session.StateChanged += changed;
         ApplicationAvailability result;
+        long revision = -1;
         try
         {
             // Reading component state is the only capability this check needs, so it asks for exactly
@@ -150,16 +185,22 @@ public sealed partial class ApplicationAvailabilityService : IApplicationLaunchG
             var permission = context.Permissions.GetStatus(AppPermissions.ServerComponentsRead);
             if (requestPermission && permission == AppPermissionStatus.Undecided)
                 permission = await context.Permissions.RequestAsync(AppPermissions.ServerComponentsRead, lifetime.Token);
-            if (!Current()) return null;
-            if (permission != AppPermissionStatus.Granted)
+            if (!Current() || !Latest()) return null;
+            if (permission != AppPermissionStatus.Granted
+                || context.Permissions.GetStatus(AppPermissions.ServerComponentsRead) != AppPermissionStatus.Granted)
                 result = new ApplicationAvailability(context.AppId, null, gate.ComponentIds[0], ComponentAvailabilityKind.NoPermission);
             else
             {
                 // Resolve the typed client after authentication, so it binds this login rather than process startup.
+                revision = ReadRevision(context.AppId);
                 lifetime.CancelAfter(TimeSpan.FromSeconds(15));
                 var lifecycle = _services.GetRequiredService<IComponentLifecycleClient>();
                 var readings = await Task.WhenAll(gate.ComponentIds.Select(componentId =>
-                    ComponentAvailabilityProbe.ReadAsync(lifecycle, componentId, lifetime.Token)));
+                {
+                    if (!Current() || !Latest() || lifetime.IsCancellationRequested || !CanRead(context.AppId) || revision != ReadRevision(context.AppId))
+                        return Task.FromResult(new ComponentAvailabilityReading(componentId, ComponentAvailabilityKind.Unknown));
+                    return ComponentAvailabilityProbe.ReadAsync(lifecycle, componentId, lifetime.Token);
+                }));
                 if (!Current() || lifetime.IsCancellationRequested) return null;
                 result = Combine(context.AppId, server, readings);
             }
@@ -174,11 +215,16 @@ public sealed partial class ApplicationAvailabilityService : IApplicationLaunchG
             result = new ApplicationAvailability(context.AppId, server, gate.ComponentIds[0], ComponentAvailabilityKind.Unknown);
         }
         finally { _session.StateChanged -= changed; }
-        if (!Current()) return null;
+        if (!Current() || !Latest()) return null;
+        if (result.ServerIdentity is not null)
+        {
+            if (revision < 0 || !CanRead(context.AppId) || revision != ReadRevision(context.AppId)) return null;
+            result = result with { PermissionRevision = revision };
+        }
         bool didChange;
         lock (_cacheLock)
         {
-            if (generation != _generation) return null;
+            if (_componentRequests.GetValueOrDefault(context.AppId.Value) != request) return null;
             var key = (server, user.Value, context.AppId.Value);
             didChange = !_observations.TryGetValue(key, out var previous) || previous != result;
             _observations[key] = result;
@@ -194,11 +240,16 @@ public sealed partial class ApplicationAvailabilityService : IApplicationLaunchG
     /// </summary>
     public static ComponentAvailabilityKind Classify(ComponentStateView view)
     {
-        if (view.State is not { } state || state.ComponentId != view.ComponentId)
-            return view.Problems.Contains(ComponentProblemCodes.PlatformUnsupported)
+        if (view.State is { } measured && measured.ComponentId != view.ComponentId) return ComponentAvailabilityKind.Unknown;
+        if (view.OperationStatus == ComponentOperationStatus.Active) return ComponentAvailabilityKind.Busy;
+        if (view.State is not { } state)
+            return view.OperationStatus == ComponentOperationStatus.None
+                && view.Observation.Outcome == RelaxKonOS.Protocol.Common.ObservationOutcome.Unsupported
                 ? ComponentAvailabilityKind.NotRequired : ComponentAvailabilityKind.Unknown;
-        if (state.RecoveryRequired) return ComponentAvailabilityKind.Recovery;
-        if (view.PendingOperationId is not null) return ComponentAvailabilityKind.Busy;
+        if (view.OperationStatus == ComponentOperationStatus.RecoveryRequired) return ComponentAvailabilityKind.Recovery;
+        if (view.OperationStatus == ComponentOperationStatus.ReviewRequired) return ComponentAvailabilityKind.Unknown;
+        if (view.Observation.Outcome != RelaxKonOS.Protocol.Common.ObservationOutcome.Complete)
+            return ComponentAvailabilityKind.Unknown;
         return state.Ownership switch
         {
             RuntimeOwnership.Unknown => ComponentAvailabilityKind.Unknown,
@@ -221,12 +272,14 @@ public sealed partial class ApplicationAvailabilityService : IApplicationLaunchG
                     ComponentAvailabilityKind.NotRequired }
                 .Select(kind => readings.FirstOrDefault(reading => reading.State == kind))
                 .First(reading => reading is not null)!;
+        if (chosen.State == ComponentAvailabilityKind.Missing && readings.Any(r => r.State != ComponentAvailabilityKind.Missing))
+            return new ApplicationAvailability(app, server, chosen.ComponentId, ComponentAvailabilityKind.Unknown);
         return new ApplicationAvailability(app, server, chosen.ComponentId, chosen.State, chosen.ActualHostId, chosen.InstallationId);
     }
 
     public void Clear()
     {
-        lock (_cacheLock) { _generation++; _observations.Clear(); }
+        lock (_cacheLock) { _generation++; _componentRequests.Clear(); _observations.Clear(); }
         Changed?.Invoke(this, EventArgs.Empty);
     }
     public void Dispose() { _session.StateChanged -= SessionChanged; Clear(); }

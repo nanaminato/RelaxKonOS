@@ -27,7 +27,9 @@ public sealed record RegistryValueSchemaDto(string ValueId, bool CanWrite, bool 
     public double? Maximum { get; init; }
 }
 
-/// <summary>A safe, schema-approved value visible to the current authenticated owner.</summary>
+public enum RegistryValueSource { Stored, Default }
+
+/// <summary>Projected defaults have revision zero and no write or persistence timestamps.</summary>
 public sealed record RegistryEntryDto(
     RegistryScope Scope,
     string Path,
@@ -36,13 +38,16 @@ public sealed record RegistryEntryDto(
     JsonElement DesiredValue,
     long Revision,
     RegistryEntryState State,
-    DateTimeOffset DesiredUpdatedAt,
+    DateTimeOffset? DesiredUpdatedAt,
     DateTimeOffset? AppliedAt,
     RegistryApplyMode ApplyMode,
     string? RestartTarget,
     string? LastErrorCode,
     string? LastErrorMessage)
 {
+    public RegistryValueSource Source => Revision == 0 && Scope is RegistryScope.Device or RegistryScope.Workspace
+        ? RegistryValueSource.Default : RegistryValueSource.Stored;
+    public long? AppliedRevision { get; init; }
     public RegistryAddress Address { get; init; } = null!;
     public string OwnerUsername { get; init; } = "";
     public RegistryValueSchemaDto Schema { get; init; } = null!;
@@ -71,10 +76,14 @@ public sealed record CreateRegistryKeyRequest(RegistryScope Scope, string Path);
 /// </summary>
 public sealed record RenameRegistryEntryRequest(RegistryScope Scope, string Path, string Name, string NewName, long ExpectedRevision);
 
+/// <summary>All elevated targets retained by one registry window.</summary>
+public sealed record RegistryElevationQuery(bool Users, Guid[] Owners, bool ServerRuntime);
+
 /// <summary>Stable REST routes for the server-owned registry control plane.</summary>
 public static class RegistryApiRoutes
 {
     private const string V1 = RelaxKonOsEndpoints.ApiVersionPrefix;
+    public const string CheckElevation = $"/{V1}/registry/check-elevation";
     public const string Context = $"/{V1}/registry/context";
     public const string Values = $"/{V1}/registry/users/{{userId:guid}}/values";
     public const string Keys = $"/{V1}/registry/users/{{userId:guid}}/keys";

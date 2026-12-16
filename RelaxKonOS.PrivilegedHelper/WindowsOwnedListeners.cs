@@ -12,6 +12,9 @@ internal sealed record WindowsOwnedListener(int ProcessId, bool Udp, IPAddress A
 [SupportedOSPlatform("windows")]
 internal static class WindowsOwnedListeners
 {
+    internal static IReadOnlyList<WindowsOwnedListener> ReadTcp(bool ipv6) =>
+        Parse(ReadTable(ipv6, false), ipv6, false);
+
     internal static IReadOnlyList<WindowsOwnedListener> Read()
     {
         var result = new List<WindowsOwnedListener>();

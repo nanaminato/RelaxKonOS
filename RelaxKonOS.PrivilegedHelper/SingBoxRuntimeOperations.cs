@@ -21,7 +21,7 @@ internal static class SingBoxRuntimeOperations
             return new PrivilegedOperationResult(false, 64, ProblemCode: PrivilegedProblemCode.InvalidRequest, Error: "runtime.request_invalid");
         var valid = request.Operation switch
         {
-            PrivilegedOperationKind.SingBoxRuntimeQuery => input is null,
+            PrivilegedOperationKind.SingBoxRuntimeQuery or PrivilegedOperationKind.SingBoxComponentObservation => input is null,
             PrivilegedOperationKind.SingBoxRuntimePlan => input is { Plan: not null, Authorization: null, FrozenPlan: null, Confirmed: false, RecoveryOperationId: null, CancelOperationId: null }
                 && RuntimeValidation.Identifier(input.SourceId),
             PrivilegedOperationKind.SingBoxRuntimeExecute => input is { SourceId: null, Plan: null, Authorization: not null, Confirmed: false, FrozenPlan: { RuntimeId: "sing-box", Request: not null }, RecoveryOperationId: null, CancelOperationId: null }
@@ -52,6 +52,7 @@ internal static class SingBoxRuntimeOperations
             return request.Operation switch
             {
                 PrivilegedOperationKind.SingBoxRuntimeQuery => Json(await lifecycle.QueryAsync(default, id)),
+                PrivilegedOperationKind.SingBoxComponentObservation => Json(await lifecycle.ObserveComponentAsync(default)),
                 PrivilegedOperationKind.SingBoxRuntimePlan => Json(await lifecycle.PlanAsync(input!.SourceId!, input.Plan!, default)),
                 PrivilegedOperationKind.SingBoxRuntimeExecute => Json(await lifecycle.ExecuteAsync(id, input!.FrozenPlan!, input.Authorization!, default, progress, request.DownloadProxy)),
                 PrivilegedOperationKind.SingBoxRuntimeRecover => Json(await lifecycle.RecoverAsync(input!.Authorization!, input.RecoveryOperationId!.Value, default, progress)),

@@ -17,6 +17,22 @@
                     <TextBlock Text="{loc:Loc git.picker.title}" Classes="app-title" VerticalAlignment="Center" />
                     <Button Content="{loc:Loc git.accounts.title}" Command="{Binding ManageCredentialAccountsCommand}" />
                 </WrapPanel>
+                <WrapPanel ItemSpacing="8" LineSpacing="6">
+                    <Button Command="{Binding SearchWorktreesCommand}" IsEnabled="{Binding !IsSearching}" Content="{loc:Loc git.discovery.start}" />
+                    <Button Command="{Binding CancelDiscoveryCommand}" IsVisible="{Binding IsSearching}" Content="{loc:Loc git.discovery.cancel}" />
+                </WrapPanel>
+                <TextBlock Text="{Binding DiscoveryHint}" TextWrapping="Wrap" IsVisible="{Binding DiscoveryHint, Converter={x:Static ObjectConverters.IsNotNull}}" />
+                <ItemsControl ItemsSource="{Binding DiscoveryResults}">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="proto:GitWorktreeCandidate">
+                            <Button Classes="project-card" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
+                                    Command="{ReflectionBinding $parent[UserControl].DataContext.OpenCandidateCommand}" CommandParameter="{Binding}">
+                                <TextBlock Text="{Binding RootPath}" TextWrapping="Wrap" />
+                            </Button>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+                <Button IsVisible="{Binding HasMoreCandidates}" Command="{Binding MoreCandidatesCommand}" Content="{loc:Loc git.discovery.more}" />
                 <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
                     <TextBox x:Name="Search" Text="{Binding ProjectSearch, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
                              PlaceholderText="{loc:Loc git.picker.search}" AutomationProperties.Name="{loc:Loc git.picker.search}"
@@ -45,7 +61,8 @@
                 </StackPanel>
                 <ItemsControl x:Name="Projects" ItemsSource="{Binding PickerProjects}" IsEnabled="{Binding !IsLoadingProjects}">
                     <ItemsControl.ItemTemplate>
-                        <DataTemplate x:DataType="proto:GitRepositoryDto">
+                        <DataTemplate x:DataType="gitApp:GitProjectItem">
+                            <Grid ColumnDefinitions="*,Auto">
                             <Button Classes="project-card" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
                                     Padding="12,10" Margin="0,0,0,6" CommandParameter="{Binding}"
                                     Command="{ReflectionBinding $parent[UserControl].DataContext.OpenProjectCommand}">
@@ -58,6 +75,10 @@
                                     </StackPanel>
                                 </Grid>
                             </Button>
+                            <Button Grid.Column="1" Margin="4,0,0,6" VerticalAlignment="Center" Content="☆"
+                                    ToolTip.Tip="{loc:Loc git.picker.remove_favorite}" CommandParameter="{Binding}"
+                                    Command="{ReflectionBinding $parent[UserControl].DataContext.RemoveFavoriteCommand}" />
+                            </Grid>
                         </DataTemplate>
                     </ItemsControl.ItemTemplate>
                 </ItemsControl>
@@ -66,7 +87,7 @@
         <Border Grid.Row="1" Background="{DynamicResource SurfaceBrush}" Padding="12,10">
             <WrapPanel HorizontalAlignment="Right" ItemSpacing="8" LineSpacing="6" IsEnabled="{Binding !IsLoadingProjects}">
                 <Button x:Name="OpenFolder" Classes="primary" Content="{loc:Loc git.picker.open_folder}" Command="{Binding OpenFolderCommand}" />
-                <Button x:Name="Register" Content="{loc:Loc git.picker.register_path}" Command="{Binding RegisterRepositoryCommand}" />
+                <Button x:Name="Register" Content="{loc:Loc git.picker.register_path}" Command="{Binding AddFavoriteCommand}" />
             </WrapPanel>
         </Border>
     </Grid>

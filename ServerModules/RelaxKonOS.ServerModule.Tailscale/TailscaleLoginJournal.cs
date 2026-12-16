@@ -86,8 +86,9 @@ public sealed class TailscaleLoginJournal
     }
 }
 
-internal sealed record TailscaleLoginRecoveryPlan(string ExpectedRevision, DateTimeOffset ExpiresAt);
+internal sealed record TailscaleLoginRecoveryPlan(Guid SessionId, string ExpectedRevision, DateTimeOffset ExpiresAt);
 
-internal sealed record StoredTailscaleLoginOperation(string Actor, Guid SessionId, Guid HostId,
+internal sealed record StoredTailscaleLoginOperation(TailscaleOperationOwner Owner, Guid SessionId, Guid HostId,
     TailscaleLoginOperation Operation, TailscaleLoginObservation Baseline,
-    TailscaleLoginRecoveryPlan? RecoveryPlan = null, TailscaleLoginCloseRequest? ClosingRequest = null);
+    TailscaleLoginRecoveryPlan? RecoveryPlan = null, TailscaleLoginCloseRequest? ClosingRequest = null,
+    TailscaleScopedPlan? Review = null, bool ChallengeClaimed = false);

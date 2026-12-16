@@ -3,6 +3,24 @@ namespace RelaxKonOS.Protocol.Files;
 /// <summary>Appends a confirmed chunk and restores the last durable offset after an interrupted write.</summary>
 public static class ResumableUploadStaging
 {
+    /// <summary>Never descend into a directory that has replaced the staging file.</summary>
+    public static bool TryDeleteFile(string path)
+    {
+        try
+        {
+            if ((File.GetAttributes(path) & (FileAttributes.Directory | FileAttributes.ReparsePoint | FileAttributes.Device)) != 0)
+                return false;
+            File.Delete(path);
+            return true;
+        }
+        catch (FileNotFoundException) { return true; }
+        catch (DirectoryNotFoundException) { return true; }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            return false;
+        }
+    }
+
     public static async Task<long> AppendAsync(string stagingPath, long offset, long expectedBytes,
         Stream content, CancellationToken cancellationToken = default, bool requireEndOfBody = false)
     {

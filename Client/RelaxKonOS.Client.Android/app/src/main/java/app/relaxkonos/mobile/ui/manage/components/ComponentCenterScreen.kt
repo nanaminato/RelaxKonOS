@@ -323,18 +323,18 @@ private fun ComponentCard(
     // pinned releases (frpc/frps) is installed from one explicitly chosen version; other archives are
     // observed and navigated only, because this build refuses their execution.
     val packageBacked = canManage && read.componentId in ComponentCatalog.changeableIds && state != null &&
-        state.mode in setOf("systemPackage", "nativeInstaller") && view.problems.isEmpty() && !view.recoveryRequired
-    val installable = packageBacked && state?.ownership == "absent"
+        state.mode in setOf("systemPackage", "nativeInstaller") && !view.recoveryRequired && view.pendingOperationId == null
+    val installable = packageBacked && state?.ownership == "absent" && view.canEnter("install")
     val archiveInstallable = canManage && read.componentId in ComponentCatalog.archiveInstallableIds && state != null &&
         state.mode == "managedArchive" && state.ownership == "absent" && view.problems.isEmpty() &&
-        view.pinnedArchives.isNotEmpty() && !view.recoveryRequired
+        view.pinnedArchives.isNotEmpty() && !view.recoveryRequired && view.canEnter("install")
     val archiveObservedOnly = canManage && read.componentId in ComponentCatalog.changeableIds && state != null &&
         state.ownership == "absent" && state.mode == "managedArchive" && view.problems.isEmpty() &&
         read.componentId !in ComponentCatalog.archiveInstallableIds &&
         read.componentId !in ComponentCatalog.fileInstallableIds
     // A file reference installs the same domain service from an archive the operator supplies.
     val fileInstallable = canManage && read.componentId in ComponentCatalog.fileInstallableIds && state != null &&
-        state.ownership == "absent" && view.problems.isEmpty() && !view.recoveryRequired
+        state.ownership == "absent" && view.problems.isEmpty() && !view.recoveryRequired && view.canEnter("install")
     // FRP maintenance is the one lifecycle the center owns for an installed archive pair.
     val frpMaintenance = canManage && read.componentId in setOf("frpc", "frps") && state?.ownership == "managed" && state.mode == "managedArchive" &&
         view.problems.isEmpty() && !view.recoveryRequired
@@ -375,13 +375,13 @@ private fun ComponentCard(
             if (view.externalPackageChange) Text(stringResource(R.string.components_external_package_change,
                 view.recordedPackageVersion ?: "—", view.version ?: "—"), style = MaterialTheme.typography.bodySmall)
         }
-        if (canManage && read.componentId == "tailscale" && view != null && state?.mode == "systemPackage") {
+        if (canManage && read.componentId == "tailscale" && view?.canEnter("repair") == true && state?.mode == "systemPackage") {
             val setup = "component.host_policy_required" in view.problems
             TextButton(enabled = !busy, onClick = { onMaintenance(if (setup) "ConfigureOfficialSource" else "RefreshSources") }) {
                 Text(stringResource(if (setup) R.string.components_tailscale_source_setup else R.string.components_tailscale_refresh))
             }
         }
-        if (canManage && read.componentId == "tailscale" && view?.recoveryRequired == true && view.pendingOperationId != null) {
+        if (canManage && read.componentId == "tailscale" && view?.recoveryRequired == true && view.pendingOperationId != null && view.canEnter("recover")) {
             Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
                 TextButton(enabled = !busy, onClick = { onMaintenance("Stop") }) { Text(stringResource(R.string.components_tailscale_stop)) }
                 TextButton(enabled = !busy, onClick = { onMaintenance("Close") }) { Text(stringResource(R.string.components_tailscale_close)) }
@@ -395,10 +395,10 @@ private fun ComponentCard(
                     }
                 }
                 if (manageable) {
-                    TextButton(enabled = !busy, onClick = { onChange(ComponentChange.Update, null) }) {
+                    TextButton(enabled = !busy && view?.canEnter("update") == true, onClick = { onChange(ComponentChange.Update, null) }) {
                         Text(stringResource(R.string.components_action_update))
                     }
-                    TextButton(enabled = !busy, onClick = { onChange(ComponentChange.Uninstall, null) }) {
+                    TextButton(enabled = !busy && view?.canEnter("uninstall") == true, onClick = { onChange(ComponentChange.Uninstall, null) }) {
                         Text(stringResource(R.string.components_action_uninstall))
                     }
                 }
@@ -425,23 +425,23 @@ private fun ComponentCard(
         }
         if (frpMaintenance) {
             Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm), verticalAlignment = Alignment.CenterVertically) {
-                TextButton(enabled = !busy, onClick = { onFrpMaintenance(InstallationKind.Upgrade) }) {
+                TextButton(enabled = !busy && view?.canEnter("update") == true, onClick = { onFrpMaintenance(InstallationKind.Upgrade) }) {
                     Text(stringResource(R.string.components_action_update))
                 }
-                TextButton(enabled = !busy, onClick = { onFrpMaintenance(InstallationKind.Repair) }) {
+                TextButton(enabled = !busy && view?.canEnter("rollback") == true, onClick = { onFrpMaintenance(InstallationKind.Repair) }) {
                     Text(stringResource(R.string.components_frp_rollback))
                 }
-                TextButton(enabled = !busy, onClick = { onFrpMaintenance(InstallationKind.Uninstall) }) {
+                TextButton(enabled = !busy && view?.canEnter("uninstall") == true, onClick = { onFrpMaintenance(InstallationKind.Uninstall) }) {
                     Text(stringResource(R.string.components_action_uninstall))
                 }
             }
         }
         if (nginxUninstallable) {
             Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm), verticalAlignment = Alignment.CenterVertically) {
-                TextButton(enabled = !busy, onClick = { onFrpMaintenance(InstallationKind.Upgrade) }) {
+                TextButton(enabled = !busy && view?.canEnter("update") == true, onClick = { onFrpMaintenance(InstallationKind.Upgrade) }) {
                     Text(stringResource(R.string.components_action_update))
                 }
-                TextButton(enabled = !busy, onClick = onNginxUninstall) {
+                TextButton(enabled = !busy && view?.canEnter("uninstall") == true, onClick = onNginxUninstall) {
                     Text(stringResource(R.string.components_action_uninstall))
                 }
             }
@@ -708,6 +708,10 @@ private fun NginxSelectionDialog(
 @Composable
 private fun ComponentSummary(view: ComponentStateView) {
     val state = view.state
+    if (view.outcome == "partial") Text(stringResource(R.string.components_partial))
+    if (view.operationStatus == "reviewRequired") Text(stringResource(R.string.components_pending_check))
+    if (view.operationStatus == "active") Text(stringResource(R.string.components_launch_busy_message, view.componentId))
+    if (view.actions.any { it.reason == "observation.denied" }) Text(stringResource(R.string.components_manage_denied))
     if (state == null) {
         Text(stringResource(if (view.unsupported) R.string.components_unsupported else R.string.components_state_unavailable),
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

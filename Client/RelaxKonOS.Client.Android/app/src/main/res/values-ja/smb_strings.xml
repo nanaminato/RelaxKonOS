@@ -1,6 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Keep this feature file and its resource keys aligned across values, values-zh and values-ja. -->
 <resources>
+    <string name="smb_partial">共有情報が不完全なため変更できません。</string>
+    <string name="smb_not_observed">共有情報を取得できません。</string>
+    <string name="smb_acl_unknown">共有権限は不明です</string>
+    <string name="smb_unknown_flag">不明</string>
     <string name="smb_accept_facts">現在のホスト状態を取得して受け入れる</string>
     <string name="smb_access_read">読み取り</string>
     <string name="smb_access_write">読み書き</string>
@@ -10,6 +14,8 @@
     <string name="smb_advanced_hide">詳細を閉じる</string>
     <string name="smb_authorization">SMB 管理にはホストの認可と利用可能な Helper が必要です。</string>
     <string name="smb_confirm">SMB の変更を確認</string>
+    <string name="smb_audit_unavailable">監査ストレージを利用できないため変更は実行されませんでした。</string>
+    <string name="smb_audit_incomplete">監査記録が不完全です。現在の状態を確認し、再送信しないでください。</string>
     <string name="smb_conflict">ホストの共有設定が変更されました。更新してから続行してください。</string>
     <string name="smb_connect">他の端末から接続</string>
     <string name="smb_connect_help">同じネットワークでサーバーのアカウントを使用します。共有を選ぶと完全なアドレスを確認できます。接続にはネットワークへのアクセスが必要です。</string>
@@ -17,7 +23,6 @@
     <string name="smb_copy_uri">SMB アドレスをコピー</string>
     <string name="smb_create">共有を作成</string>
     <string name="smb_credential_failed">Samba アカウントを更新できません。ホストアカウントの適格性を確認してください。</string>
-    <string name="smb_delete_note">管理対象の共有とアクセス設定を削除します。ディレクトリ内のファイルは残ります。</string>
     <string name="smb_description">説明</string>
     <string name="smb_disabled">共有は無効です</string>
     <string name="smb_discard">共有の下書きを破棄しますか？</string>
@@ -26,7 +31,15 @@
     <string name="smb_drifted">管理対象の共有にホスト側の変更があります。ホストで調整するまで編集できません。</string>
     <string name="smb_edit">共有を編集</string>
     <string name="smb_enabled">共有は有効です</string>
-    <string name="smb_external">外部共有：表示のみ</string>
+    <string name="smb_external">外部定義、作成記録なし</string>
+    <string name="smb_dedicated">専用設定ファイル、所有権は未確認</string>
+    <string name="smb_ownership_unknown">所有権不明</string>
+    <string name="smb_ownership_pending">所有権の確認が必要</string>
+    <string name="smb_recorded">作成記録あり</string>
+    <string name="smb_source_windows">Windows ネイティブ共有</string>
+    <string name="smb_source_samba">Samba ディスク設定</string>
+    <string name="smb_source_drift">ホスト側の変更を検出</string>
+    <string name="smb_acl_unverified">共有権限は未確認</string>
     <string name="smb_failed">SMB サービスが失敗しました</string>
     <string name="smb_folder_help">スマートフォンではなく、サーバー上の既存フォルダーを選びます。</string>
     <string name="smb_guest">ゲストアクセスを許可</string>
@@ -97,4 +110,33 @@
     <string name="smb_refresh_failed">ホストは SMB の変更を受け付けましたが、現在の情報を確認できません。送信済みの下書きを閉じました。次の変更前に現在の情報を読み取り、明示的に採用してください。</string>
     <string name="smb_recovery_storage_failed">ホストの結果を受信しましたが、ローカルの復元記録を保存または削除できませんでした。受領 ID を保持し、次の変更前に現在の情報を明示的に確認してください。</string>
     <string name="smb_installation_refresh_failed">インストールタスクの結果は確認済みですが、現在の SMB 情報を読み取れません。記録でタスクの結果を確認できます。SMB の管理前に現在の情報を更新してください。</string>
+    <string name="smb_inspect">権限の詳細を確認</string>
+    <string name="smb_inspect_failed">権限を取得できません。共有一覧を更新して再試行してください。</string>
+    <string name="smb_evidence_partial">一部の権限情報を取得できません。</string>
+    <string name="smb_directory">ディレクトリ権限</string>
+    <string name="smb_posix">アクセス ACL %1$s · デフォルト ACL %2$s</string>
+    <string name="smb_disk">Samba 設定 · 読み取り専用 %1$s · 利用可能 %2$s · ゲスト %3$s</string>
+    <string name="smb_effective_note">この情報だけでは実効アクセス権を判定できません。</string>
+    <string name="smb_yes">はい</string>
+    <string name="smb_no">いいえ</string>
+    <string name="smb_acl_present">ACL エントリあり</string>
+    <string name="smb_acl_empty">空の ACL</string>
+    <string name="smb_acl_absent">ACL なし</string>
+    <string name="smb_aces">拒否エントリ %1$s · 継承エントリ %2$s</string>
+    <string name="smb_patch_title">共有のプロパティ</string>
+    <string name="smb_patch_preview">変更をプレビュー</string>
+    <string name="smb_patch_apply">確認済みの変更を適用</string>
+    <string name="smb_patch_query">操作結果を確認</string>
+    <string name="smb_patch_impact">ディレクトリとファイルは保持されます。</string>
+    <string name="smb_patch_access">アクセス権が変わる可能性があります。</string>
+    <string name="smb_patch_reload">サービスの再読み込みが必要</string>
+    <string name="smb_patch_blocked">送信できません。現在の情報を確認してください。</string>
+    <string name="smb_permission_delta_invalid">重複のない有効な SID または権限を変更し、少なくとも 1 件の許可を残してください。</string>
+    <string name="smb_patch_failed">プレビューに失敗しました。更新して共有を確認してください。</string>
+    <string name="smb_patch_pending">結果が未確認です。元の操作を確認し、再送信しないでください。</string>
+    <string name="smb_patch_native">変更は適用済みです。検証または記録が未完了です。</string>
+    <string name="smb_patch_verified">変更を検証しました</string>
+    <string name="smb_patch_config">設定を保存しました。実行状態は未確認です。</string>
+    <string name="smb_patch_compensated">変更を取り消し、元の設定への復元を確認しました。</string>
+    <string name="smb_patch_rejected">変更が拒否されました。再確認してください。</string>
 </resources>

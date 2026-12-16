@@ -37,7 +37,8 @@ public sealed partial class DeveloperPackageManager
     private readonly VirtualSystemDriveService _drive;
     private readonly string _root;
     private readonly string _catalogPath;
-    private readonly ConcurrentDictionary<string, DeveloperAppRecord> _catalog;
+    private volatile ConcurrentDictionary<string, DeveloperAppRecord> _catalog = new(StringComparer.Ordinal);
+    private bool _catalogComplete;
     private readonly SemaphoreSlim _mutations = new(1, 1);
     private readonly OfficialDesktopPackages _official;
 
@@ -81,7 +82,6 @@ public sealed partial class DeveloperPackageManager
         _drive.EnsureCreated();
         _root = _drive.ExternalProgramsDirectory;
         _catalogPath = _drive.ResolveRootChild("System/external-catalog.json");
-        _catalog = new ConcurrentDictionary<string, DeveloperAppRecord>(LoadCatalog(_catalogPath), StringComparer.Ordinal);
     }
 
     internal OfficialDesktopPackages OfficialSource => _official;
@@ -198,30 +198,18 @@ public sealed partial class DeveloperPackageManager
         // Startup invokes this from Avalonia's UI thread. Package discovery reads JSON from disk,
         // so it must remain asynchronous; synchronously waiting here prevents the UI dispatcher
         // from running the file I/O continuations and stops the login window from being created.
-        await DiscoverExternalPackagesAsync(cancellationToken);
-        CleanupStagingDebris();
-        CleanupDeferredUninstalls();
-        foreach (var record in _catalog.Values.ToArray())
+        var result = await RefreshInstalledAsync(cancellationToken);
+        if (!result.Complete) return;
+
+        // Independent startup maintenance, never entered by a manual refresh.
+        await _mutations.WaitAsync(cancellationToken);
+        try
         {
-            if (record.PermissionModelVersion != 2)
-            {
-                _catalog.TryRemove(record.Id, out _);
-                _permissions.Clear(new AppId(record.Id));
-                TryDeleteDirectory(AppDirectory(record.Id));
-                RecordActivationDiagnostic($"Package rejected: app={record.Id}, reason=permission-model-v2-required");
-                continue;
-            }
-            // Register manifest metadata only. In particular, do not load a package's native
-            // dependencies before the compatibility gate has approved its first launch.
-            try { Register(record); }
-            catch (Exception exception)
-            {
-                RecordActivationDiagnostic($"Package registration failed: app={record.Id}, error={exception.GetType().Name}: {exception.Message}");
-            }
+            if (!_catalogComplete || result.Generation != Volatile.Read(ref _scanGeneration)) return;
+            CleanupStagingDebris();
+            await DrainDesktopDependencyReleasesAsync();
         }
-        SaveCatalog(_catalogPath, _catalog);
-        NotifyPackagesChanged();
-        await RetryDesktopDependencyReleasesAsync();
+        finally { _mutations.Release(); }
     }
 
     public Task<DeveloperAppInfo> InstallAsync(Stream package, bool launch, CancellationToken cancellationToken = default) =>
@@ -250,7 +238,7 @@ public sealed partial class DeveloperPackageManager
                 }
             }
             await CommitVersionAsync(record, cancellationToken);
-            if (launch && !IsDesktopShellPackage(record.Path)) await LaunchAsync(record.Id);
+            if (launch && !record.IsDesktopShell) await LaunchAsync(record.Id);
             return ToInfo(record);
         }
         finally
@@ -283,6 +271,8 @@ public sealed partial class DeveloperPackageManager
             if (release is not null && !AppPackageInstallerService.CanInstallRelease(release, installed))
                 throw new InvalidOperationException("Choose the installed version or a newer official desktop release.");
 
+            var payloadDigest = await Task.Run(() => ArchiveDigest(package, cancellationToken), cancellationToken);
+            package.Position = 0;
             var record = await StageAsync(async (staging, ct) =>
             {
                 var manifest = await ExtractAndReadManifestAsync(package, staging, ct, official: true);
@@ -293,6 +283,8 @@ public sealed partial class DeveloperPackageManager
             }, PackageOrigin.OfficialDistribution, cancellationToken, verifyDeployment);
             try
             {
+                await RecordEvidenceAsync(record, payloadDigest, cancellationToken);
+                record = record with { VerifiedDigest = payloadDigest };
                 var result = await PromoteAsync(record, launch: false, writePointer: true, cancellationToken);
                 if (!result.Ok) throw new InvalidOperationException(result.Message ?? result.Code);
                 return ToInfo(record);
@@ -300,7 +292,10 @@ public sealed partial class DeveloperPackageManager
             finally
             {
                 if (_catalog.GetValueOrDefault(appId)?.Path != record.Path)
+                {
+                    ForgetEvidence(record.Id, record.Path);
                     TryDeleteDirectory(record.Path);
+                }
             }
         }
         finally
@@ -347,6 +342,8 @@ public sealed partial class DeveloperPackageManager
             Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
             await MoveStagingDirectoryAsync(staging, destination, cancellationToken);
             var record = CreateRecord(destination, manifest, origin);
+            if (origin != PackageOrigin.OfficialDistribution)
+                record = await VerifyInstalledAsync(record, cancellationToken);
             destination = null;
             return record;
         }
@@ -424,7 +421,9 @@ public sealed partial class DeveloperPackageManager
                 _catalog.TryRemove(appId, out _);
                 _lastResults.TryRemove(appId, out _);
             });
-            // The retired version may still be locked. Startup retries physical cleanup.
+            // Only explicit uninstall authorizes removing this directory. A missing
+            // pointer on a later scan is not proof of a completed uninstall.
+            ForgetInstalledEvidence(appId);
             TryDeleteDirectory(AppDirectory(appId));
             NotifyPackagesChanged();
             await DrainDesktopDependencyReleasesAsync();
@@ -472,7 +471,7 @@ public sealed partial class DeveloperPackageManager
         if (_applications.IsBuiltIn(new AppId(record.Id)))
             throw new InvalidOperationException("The application id is already registered by the host.");
         UnregisterAndUnload(record.Id);
-        if (IsDesktopShellPackage(record.Path)) return;
+        if (record.IsDesktopShell) return;
         _applications.Register(CreateAdapter(record));
     }
 
@@ -570,42 +569,6 @@ public sealed partial class DeveloperPackageManager
         record.SupportedFileExtensions, record.SupportedUriSchemes, record.InstancePolicy.ToString(),
         record.ClientPlatforms, record.PermissionModelVersion);
 
-    /// <summary>Rebuilds the package cache from fixed VSD current pointers without loading DLLs.</summary>
-    private async Task DiscoverExternalPackagesAsync(CancellationToken cancellationToken)
-    {
-        _catalog.Clear();
-        string[] directories;
-        try
-        {
-            directories = Directory.EnumerateDirectories(_root).ToArray();
-        }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
-        {
-            RecordActivationDiagnostic($"VSD package discovery unavailable: code=vsd-package-root-unreadable, error={exception.GetType().Name}.");
-            return;
-        }
-        foreach (var rawDirectory in directories)
-        {
-            var appId = Path.GetFileName(rawDirectory);
-            if (appId.Equals(".staging", StringComparison.Ordinal) || !ApplicationDescriptorValidator.IsValidAppId(appId))
-                continue;
-            try
-            {
-                var current = await ReadPointerAsync(appId, cancellationToken);
-                _catalog[appId] = await ReadVersionAsync(appId, current.VersionId, cancellationToken);
-            }
-            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or InvalidOperationException or JsonException or VirtualSystemDriveException)
-            {
-                var code = exception is VirtualSystemDriveException vsd
-                    ? vsd.ProblemCode
-                    : VirtualSystemDriveProblemCode.PackageLayoutInvalid;
-                // Keep the directory intact: an update can repair a damaged descriptor, and
-                // deleting it here makes a transient parser mismatch look like an uninstall.
-                RecordActivationDiagnostic($"VSD package discovery: app={SafeDiagnosticId(appId)}, code={code}, error={exception.GetType().Name}.");
-            }
-        }
-    }
-
     private static string SafeDiagnosticId(string value) => ApplicationDescriptorValidator.IsValidAppId(value) ? value : "<unknown>";
 
     private async Task<DeveloperPackageManifest> ExtractAndReadManifestAsync(Stream package, string destination,
@@ -661,7 +624,7 @@ public sealed partial class DeveloperPackageManager
                 || !new[] { ".png", ".jpg", ".jpeg", ".webp", ".bmp", ".gif", ".ico" }.Contains(extension, StringComparer.OrdinalIgnoreCase))
                 throw new InvalidOperationException("iconPath must be a package-relative PNG, JPEG, WebP, BMP, GIF, or ICO file.");
         }
-        if (manifest.LocalizedMetadata?.Any(pair => string.IsNullOrWhiteSpace(pair.Key) || string.IsNullOrWhiteSpace(pair.Value.DisplayName)) == true)
+        if (manifest.LocalizedMetadata?.Any(pair => string.IsNullOrWhiteSpace(pair.Key) || pair.Value is null || string.IsNullOrWhiteSpace(pair.Value.DisplayName)) == true)
             throw new InvalidOperationException("localizedMetadata must use non-empty culture names and display names.");
         if (manifest.SupportedUriSchemes?.Any(scheme => string.IsNullOrWhiteSpace(scheme)
                 || !System.Text.RegularExpressions.Regex.IsMatch(scheme, "^[a-z][a-z0-9+.-]{0,31}$", System.Text.RegularExpressions.RegexOptions.IgnoreCase)
@@ -694,21 +657,6 @@ public sealed partial class DeveloperPackageManager
                 || requirement.MaximumVersionExclusive is { } upper && !RuntimeSemanticVersion.TryParse(upper, out maximum)
                 || minimum is not null && maximum is not null && minimum.CompareTo(maximum) >= 0)
                 throw new InvalidDataException("Invalid deployment dependency version range.");
-        }
-    }
-
-    private static bool IsDesktopShellPackage(string packageRoot)
-    {
-        try
-        {
-            using var document = JsonDocument.Parse(File.ReadAllText(Path.Combine(packageRoot, "manifest.json")));
-            return document.RootElement.TryGetProperty("packageType", out var packageType)
-                && packageType.ValueKind == JsonValueKind.String
-                && string.Equals(packageType.GetString(), "desktopShell", StringComparison.Ordinal);
-        }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or JsonException)
-        {
-            return false;
         }
     }
 
@@ -761,35 +709,6 @@ public sealed partial class DeveloperPackageManager
         foreach (var directory in directories) TryDeleteDirectory(directory);
     }
 
-    /// <summary>Removes package directories left behind by a prior successful logical uninstall.</summary>
-    private void CleanupDeferredUninstalls()
-    {
-        if (!Directory.Exists(_root)) return;
-        string[] directories;
-        try
-        {
-            directories = Directory.EnumerateDirectories(_root).ToArray();
-        }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
-        {
-            RecordActivationDiagnostic($"VSD deferred cleanup unavailable: code=vsd-package-root-unreadable, error={exception.GetType().Name}.");
-            return;
-        }
-        foreach (var directory in directories)
-        {
-            var appId = Path.GetFileName(directory);
-            if (appId.Equals(".staging", StringComparison.OrdinalIgnoreCase) || _catalog.ContainsKey(appId))
-                continue;
-            // Uninstall removes current.json before attempting to remove its directory. A
-            // package that still has a current pointer is installed but failed discovery, so it
-            // must remain available for recovery or a later repaired startup.
-            if (ApplicationDescriptorValidator.IsValidAppId(appId)
-                && File.Exists(Path.Combine(directory, "current.json")))
-                continue;
-            TryDeleteDirectory(directory);
-        }
-    }
-
     private static void TryDeleteDirectory(string directory)
     {
         try
@@ -825,35 +744,24 @@ public sealed partial class DeveloperPackageManager
             throw new InvalidOperationException("Invalid developer application id.");
     }
 
-    private static Dictionary<string, DeveloperAppRecord> LoadCatalog(string path)
-    {
-        try
-        {
-            if (File.Exists(path))
-                return JsonSerializer.Deserialize<Dictionary<string, DeveloperAppRecord>>(File.ReadAllText(path))
-                    ?? new Dictionary<string, DeveloperAppRecord>(StringComparer.Ordinal);
-        }
-        catch (JsonException) { }
-        catch (IOException) { }
-        return new Dictionary<string, DeveloperAppRecord>(StringComparer.Ordinal);
-    }
-
     /// <summary>
     /// The external-package catalog is rebuilt from fixed <c>current.json</c> pointers and validated
     /// descriptors on every startup, so it is a cache. A read-only or sandboxed VSD may deny this
     /// write; keep the in-memory registry usable and let the next startup rebuild the file.
     /// </summary>
-    private void SaveCatalog(string path, IReadOnlyDictionary<string, DeveloperAppRecord> catalog)
+    private bool SaveCatalog(string path, IReadOnlyDictionary<string, DeveloperAppRecord> catalog)
     {
-        var temporaryPath = path + ".tmp";
+        var temporaryPath = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
         try
         {
+            _ = _drive.ResolveRootChild("System/external-catalog.json");
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);
             File.WriteAllText(temporaryPath, JsonSerializer.Serialize(catalog, new JsonSerializerOptions { WriteIndented = true }));
             File.Move(temporaryPath, path, overwrite: true);
+            return true;
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException
-            or JsonException or NotSupportedException)
+            or JsonException or NotSupportedException or VirtualSystemDriveException)
         {
             try
             {
@@ -863,6 +771,7 @@ public sealed partial class DeveloperPackageManager
             catch (IOException) { }
             catch (UnauthorizedAccessException) { }
             RecordActivationDiagnostic($"VSD external catalog not written: code=vsd-external-catalog-unavailable, error={exception.GetType().Name}.");
+            return false;
         }
     }
 
@@ -933,7 +842,7 @@ public sealed partial class DeveloperPackageManager
         DeveloperAssemblyLoadContext LoadContext,
         IExternalRemoteApplication Application);
 
-    private class ExternalApplicationAdapter : RemoteApplicationBase, IAppActivationHandler
+    private class ExternalApplicationAdapter : RemoteApplicationBase, IAppActivationHandler, IPackageCapabilityLifetime
     {
         protected readonly DeveloperAppRecord Record;
         protected readonly DeveloperPackageManager Owner;
@@ -952,12 +861,43 @@ public sealed partial class DeveloperPackageManager
         public override ApplicationManifest Manifest => ToApplicationManifest(Record);
         internal IReadOnlyList<DeploymentRequirement>? RequiredDependencies => Record.Dependencies?.Required;
         internal bool IsLoaded => _loaded is not null;
+        internal DeveloperAppRecord InstalledRecord => Record;
+        private CancellationTokenSource _capabilities = new();
+        public CancellationToken Capabilities => _capabilities.Token;
+        public string PermissionSubject => Record.ContentDigest is { } digest
+            ? $"{Record.Origin}:{EvidenceIdentity(Record.Id, Record.Path)}:{digest}"
+            : throw new InvalidOperationException("app.permissions.subject.unavailable");
+        internal bool DiscoveryBlocked
+        {
+            get => Capabilities.IsCancellationRequested;
+            set
+            {
+                if (value)
+                {
+                    try { _capabilities.Cancel(); }
+                    catch (AggregateException error)
+                    {
+                        Owner.RecordActivationDiagnostic($"Capability cancellation failed: app={Record.Id}, error={error.GetType().Name}.");
+                    }
+                }
+                else if (DiscoveryBlocked && !_lifetime.IsCancellationRequested)
+                {
+                    // Never reactivate contexts held by pre-refresh windows.
+                    _capabilities = new();
+                }
+            }
+        }
         protected CancellationToken Lifetime => _lifetime.Token;
 
-        internal void ValidateLoad() => _loaded ??= Owner.CreateLoaded(Record, verifyDependencies: true);
+        internal void ValidateLoad()
+        {
+            Owner.CheckActivationEvidence(Record, committed: false);
+            _loaded ??= Owner.CreateLoaded(Record, verifyDependencies: true);
+        }
 
         internal void Retire()
         {
+            DiscoveryBlocked = true;
             try { _lifetime.Cancel(); }
             catch (AggregateException exception)
             {
@@ -967,12 +907,19 @@ public sealed partial class DeveloperPackageManager
             _loaded = null;
         }
 
-        protected IExternalAppContext CreateContext(string? openedFile = null) => ContextFactory.CreateForInstalledPackage(Manifest, Record.Origin, _lifetime.Token,
+        protected IExternalAppContext CreateContext(string? openedFile = null) => ContextFactory.CreateForInstalledPackage(Manifest, Record.Origin, Capabilities,
             _observedWindows is { } windows ? window => windows.Add(window) : null, openedFile);
 
-        protected IExternalRemoteApplication GetOrLoad()
+        protected IExternalRemoteApplication GetOrLoad(bool committed = true)
         {
             _lifetime.Token.ThrowIfCancellationRequested();
+            if (DiscoveryBlocked) throw new InvalidOperationException("vsd.package.discovery-required");
+            try { Owner.CheckActivationEvidence(Record, committed); }
+            catch
+            {
+                DiscoveryBlocked = true;
+                throw new InvalidOperationException("vsd.package.evidence.required");
+            }
             try { return (_loaded ??= Owner.CreateLoaded(Record)).Application; }
             catch
             {
@@ -985,7 +932,7 @@ public sealed partial class DeveloperPackageManager
         {
             _observedWindows = windows;
             using var linked = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token, cancellationToken);
-            try { await GetOrLoad().ActivateAsync(CreateContext(), linked.Token).WaitAsync(linked.Token); }
+            try { await GetOrLoad(committed: false).ActivateAsync(CreateContext(), linked.Token).WaitAsync(linked.Token); }
             finally { _observedWindows = null; }
         }
 
@@ -1001,7 +948,7 @@ public sealed partial class DeveloperPackageManager
             {
                 Owner.RecordActivationDiagnostic($"External app launch failed: app={Manifest.Id.Value}, error={exception.GetType().Name}: {exception.Message}");
                 ShowFailure(context, exception);
-                if (Record.Origin == PackageOrigin.OfficialDistribution && !_lifetime.IsCancellationRequested)
+                if (!DiscoveryBlocked && Record.Origin == PackageOrigin.OfficialDistribution && !_lifetime.IsCancellationRequested)
                     _ = Owner.RestoreFallbackAsync(Record);
             }
         }
@@ -1151,7 +1098,17 @@ internal sealed record DeveloperAppRecord(
     int PermissionModelVersion = 0,
     PackageOrigin Origin = PackageOrigin.LocalPackage,
     bool SupportsTextFiles = false,
-    PackageDeploymentDependencies? Dependencies = null);
+    PackageDeploymentDependencies? Dependencies = null,
+    bool IsDesktopShell = false)
+{
+    [System.Text.Json.Serialization.JsonIgnore]
+    internal string? VerifiedDigest { get; init; }
+    // Local identity is a change detector only. It conveys no publisher trust.
+    [System.Text.Json.Serialization.JsonIgnore]
+    internal string? LocalDigest { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore]
+    internal string? ContentDigest => VerifiedDigest ?? LocalDigest;
+}
 
 internal sealed record ExternalCurrentVersion(int SchemaVersion, string AppId, string VersionId,
     [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]

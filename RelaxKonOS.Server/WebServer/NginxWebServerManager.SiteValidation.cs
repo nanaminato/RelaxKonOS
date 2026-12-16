@@ -77,7 +77,7 @@ internal sealed partial class NginxWebServerManager
         return true;
     }
 
-    private static bool TryNormalizeRootPath(string? supplied, out string? root, bool requireAccessibleDirectory)
+    internal static bool TryNormalizeRootPath(string? supplied, out string? root, bool requireAccessibleDirectory)
     {
         root = null;
         if (string.IsNullOrWhiteSpace(supplied)) return true;
@@ -95,7 +95,7 @@ internal sealed partial class NginxWebServerManager
         catch (Exception) when (supplied is not null) { return false; }
     }
 
-    private static bool TryNormalizeUpstream(string? supplied, out string upstream)
+    internal static bool TryNormalizeUpstream(string? supplied, out string upstream)
     {
         upstream = string.Empty;
         if (!Uri.TryCreate(supplied?.Trim(), UriKind.Absolute, out var uri) || uri.Scheme is not ("http" or "https")
@@ -104,7 +104,7 @@ internal sealed partial class NginxWebServerManager
         return true;
     }
 
-    private static bool IsValidRoutePath(string value) => RoutePathPattern().IsMatch(value);
+    internal static bool IsValidRoutePath(string value) => RoutePathPattern().IsMatch(value);
 
     /// <summary>
     /// Nginx accepts duplicate server names on a listener with only a warning, then silently

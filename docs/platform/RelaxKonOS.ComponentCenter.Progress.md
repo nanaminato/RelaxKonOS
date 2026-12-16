@@ -1,5 +1,21 @@
 # 组件中心实施进度
 
+## P2-02a · MR-05 系统集成清理边界
+
+RelaxKonOS 组件批量清理中的 Linux 系统集成检查不再调用 Nginx 发现、业务站点删除、锚点移动或重载。仅核对 /etc/nginx/conf.d 下已知的集成入口、暂存文件、回滚文件与 relaxkonos.d。发现遗留对象、目录为链接或无法完成检查时，返回 webserver.configuration_changed 并保留现场。旧 sites.json、文件注释和当前观察列表均不提供删除权。清理收据应保留阻断结果，等待独立维护计划核实归属。个人模式及具备独立受管安装标记的卸载分支未修改。未在现用主机执行卸载。
+
+## P1-03 · MR-02、MR-03 桌面授权修订
+
+组件中心按登录、工作区、设备和传输身份绑定窗口。sing-box 和 Mihomo 共用读取与管理授权检查。授权修订变化时清除相应观察或冻结计划，确认后与提权重试前重新检查。已受理操作仍由服务端台账负责。测试范围见[实施记录 E0-107](RelaxKonOS.StatelessApplications.Progress.md)。
+
+## 2026-12-13 · P1-03 观察结果与客户端
+
+组件状态 GET 已切换到必填观察摘要与分模式动作决定。桌面和 Android 同步更新。MR-03 相关 Mihomo 官方版本指针增加本机可执行文件一致性校验，归档观察独立于显式计划。未核实的历史版本不自动登记。本轮仅记录开发与本地测试，设备验收与发布仍按原跟踪项管理。
+
+## 2026-12-13 · P1-03 组件读取与 Helper 边界
+
+组件适配器改用 ReadFactsAsync，来源证据保留在服务端。MR-11 的 Windows Tailscale 安装查询和 PostgreSQL 状态、备份调度查询独立于写入初始化。Helper 协议升为 1.2，Server 和 Helper 须成套部署。部署前应验证既有锁、未决记录和原操作回执。详见[无状态化实施记录](RelaxKonOS.StatelessApplications.Progress.md)。本次不改变安装来源、版本策略和卸载权限，尚未完成 Windows MSI 或 Linux PostgreSQL 实机验收。
+
 ## Nginx 桌面卸载入口（MR-05）
 
 组件中心持有 Nginx 安装任务和回执。实例选择面板将已确认的卸载交给现有安装任务。确认期间如果连接、权限或所选实例变化，面板会停止提交。Windows Release 专项验证卸载派发与实例变化阻断，实机卸载仍待验收。

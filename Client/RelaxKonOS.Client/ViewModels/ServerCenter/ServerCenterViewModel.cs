@@ -1,3 +1,4 @@
+using RelaxKonOS.Client.Services.ServerCenter.UninstallPreview;
 using RelaxKonOS.UI.ServerInstallation;
 using RelaxKonOS.UI;
 using System.Collections.ObjectModel;
@@ -189,12 +190,18 @@ public partial class ServerCenterViewModel : ObservableObject, IServerCenterWork
     [ObservableProperty] private bool _removeNginx;
     [ObservableProperty] private bool _removeFrp;
     [ObservableProperty] private bool _removeMihomo;
-    public string ComponentSelectionText => T("server_center.components_note", "Select components to remove. Data is kept by default. Deleting data removes deployment records and configuration. Docker containers and volumes are unaffected.");
+    public string ComponentSelectionText => T("server_center.components_note", "Data is kept by default. Selected components can still be removed. Deleting data may also remove databases, backups and files used by containers.");
     public string RemoveSmbText => T("server_center.remove_smb", "Remove managed SMB shares");
     public string RemoveNginxText => T("server_center.remove_nginx", "Remove managed Nginx");
     public string RemoveFrpText => T("server_center.remove_frp", "Remove managed FRP");
     public string RemoveMihomoText => T("server_center.remove_mihomo", "Remove managed Mihomo");
-    private string SelectedComponents => string.Join(",", new[] { RemoveSmb ? "smb" : null, RemoveNginx ? "nginx" : null, RemoveFrp ? "frp" : null, RemoveMihomo ? "mihomo" : null }.Where(x => x is not null));
+    private long _selectionGeneration;
+    private SelectionOrigin _selectionOrigin;
+    private bool _linkingSelection;
+    internal UninstallSelection CaptureUninstallSelection() => new(
+        DeleteServerData ? ServerDataRetention.Delete : ServerDataRetention.Retain,
+        (RemoveSmb ? Removal.Smb : 0) | (RemoveNginx ? Removal.Nginx : 0) |
+        (RemoveFrp ? Removal.Frp : 0) | (RemoveMihomo ? Removal.Mihomo : 0), _selectionOrigin);
     [ObservableProperty] private ServerCenterOperationRecord? _selectedOperation;
 
     /// <summary>Workspace-owned modal presentation; the view model owns the deployment action only.</summary>
@@ -400,6 +407,7 @@ public partial class ServerCenterViewModel : ObservableObject, IServerCenterWork
 
     partial void OnSelectedHostChanged(ServerHostTarget? value)
     {
+        CloseUninstallPreview();
         // A selector may briefly clear its selection while its current item is replaced.
         // Refreshing the same SSH target must not reset its detected platform or trust state.
         OnPropertyChanged(nameof(HasSelectedHost));
@@ -451,6 +459,7 @@ public partial class ServerCenterViewModel : ObservableObject, IServerCenterWork
     }
     partial void OnIsBusyChanged(bool value)
     {
+        InvalidatePreview();
         if (!value) MaintenanceSudoPassword = string.Empty;
         UpdateCommand.NotifyCanExecuteChanged();
         OnPropertyChanged(nameof(ShowWorkspaceProgress));
@@ -474,7 +483,11 @@ public partial class ServerCenterViewModel : ObservableObject, IServerCenterWork
         OnPropertyChanged(nameof(HasError));
         OnPropertyChanged(nameof(HasManagementStatus));
     }
-    partial void OnNeedsHostKeyConfirmationChanged(bool value) => ConfirmHostKeyCommand.NotifyCanExecuteChanged();
+    partial void OnNeedsHostKeyConfirmationChanged(bool value)
+    {
+        InvalidatePreview();
+        ConfirmHostKeyCommand.NotifyCanExecuteChanged();
+    }
     partial void OnHostKeyReplacesPinnedKeyChanged(bool value)
     {
         OnPropertyChanged(nameof(ConfirmHostKeyText));
@@ -483,6 +496,7 @@ public partial class ServerCenterViewModel : ObservableObject, IServerCenterWork
     }
     partial void OnHostKeyChangedChanged(bool value)
     {
+        InvalidatePreview();
         ProbeHostCommand.NotifyCanExecuteChanged();
         OpenInstallationWizardCommand.NotifyCanExecuteChanged();
         RecoverCommand.NotifyCanExecuteChanged();
@@ -496,6 +510,7 @@ public partial class ServerCenterViewModel : ObservableObject, IServerCenterWork
     }
     partial void OnSelectedPlatformChanged(HostPlatformOption? value)
     {
+        InvalidatePreview();
         OnPropertyChanged(nameof(SelectedPlatformText));
         OnPropertyChanged(nameof(ShowMaintenanceSudoPassword));
         ProbeHostCommand.NotifyCanExecuteChanged();
@@ -519,14 +534,28 @@ public partial class ServerCenterViewModel : ObservableObject, IServerCenterWork
         RollbackCommand.NotifyCanExecuteChanged();
         UninstallCommand.NotifyCanExecuteChanged();
     }
-    partial void OnDeleteServerDataChanged(bool value) {
-        if (value) { RemoveSmb = RemoveNginx = RemoveFrp = RemoveMihomo = true; }
+    partial void OnDeleteServerDataChanged(bool value) => ChangeSelection(SelectionOrigin.Retention, value);
+    partial void OnRemoveSmbChanged(bool value) => ChangeSelection(SelectionOrigin.Smb, value);
+    partial void OnRemoveNginxChanged(bool value) => ChangeSelection(SelectionOrigin.Nginx, value);
+    partial void OnRemoveFrpChanged(bool value) => ChangeSelection(SelectionOrigin.Frp, value);
+    partial void OnRemoveMihomoChanged(bool value) => ChangeSelection(SelectionOrigin.Mihomo, value);
+
+    private void ChangeSelection(SelectionOrigin origin, bool value)
+    {
+        if (_linkingSelection) return;
+        _selectionOrigin = origin;
+        _selectionGeneration++;
+        _linkingSelection = true;
+        try
+        {
+            if (origin == SelectionOrigin.Retention && value)
+                RemoveSmb = RemoveNginx = RemoveFrp = RemoveMihomo = true;
+            else if (!value) DeleteServerData = false;
+        }
+        finally { _linkingSelection = false; }
+        InvalidatePreview();
         UninstallCommand.NotifyCanExecuteChanged();
     }
-    partial void OnRemoveSmbChanged(bool value) { if (!value) DeleteServerData = false; }
-    partial void OnRemoveNginxChanged(bool value) { if (!value) DeleteServerData = false; }
-    partial void OnRemoveFrpChanged(bool value) { if (!value) DeleteServerData = false; }
-    partial void OnRemoveMihomoChanged(bool value) { if (!value) DeleteServerData = false; }
     partial void OnSelectedOperationChanged(ServerCenterOperationRecord? value)
     {
         OperationDiagnostics = string.Empty;

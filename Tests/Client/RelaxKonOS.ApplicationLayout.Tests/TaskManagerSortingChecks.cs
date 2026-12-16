@@ -825,6 +825,20 @@ internal static class TaskManagerSortingChecks
         var row = vm.FilteredProcesses.Single();
         vm.SelectedProcess = row;
         var notice = view.FindControl<TextBlock>("ProcessNotice")!;
+        vm.ConfirmTerminationAsync = (_, _, _) => Task.FromResult(false);
+        vm.KillProcessCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+        Check(attempts == 0 && queries == 1, "Cancelled confirmation must not submit or refresh.");
+        using var reused = new ProcessTreeItemViewModel(row.Process with { StartTime = now.AddTicks(1) });
+        vm.ConfirmTerminationAsync = (_, _, _) =>
+        {
+            vm.SelectedProcess = reused;
+            return Task.FromResult(true);
+        };
+        vm.KillProcessCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+        Check(attempts == 0 && queries == 1, "A reused PID must invalidate the confirmation.");
+        vm.SelectedProcess = row;
+        vm.ConfirmTerminationAsync = (_, message, _) => Task.FromResult(message.Contains("previous")
+            && message.Contains(now.ToLocalTime().ToString("O")));
         vm.KillProcessCommand.ExecuteAsync(null).GetAwaiter().GetResult();
         Check(attempts == 1 && vm.KillFeedback == TaskManagerLocalization.Resolve(language, "task_manager.termination.unverified"),
             "Transport failure must show an unverified outcome and only refresh the list.");

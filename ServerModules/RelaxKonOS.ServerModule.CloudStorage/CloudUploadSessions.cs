@@ -6,7 +6,7 @@ using RelaxKonOS.Protocol.Files;
 
 namespace RelaxKonOS.ServerModule.CloudStorage;
 
-internal sealed class CloudUploadSessions(string dataPath)
+internal sealed class CloudUploadSessions(string dataPath, Func<Guid, Guid, string, bool> current)
 {
     internal const long MaximumFileBytes = 4L * 1024 * 1024 * 1024;
     private const long QuotaBytes = 2 * MaximumFileBytes;
@@ -14,7 +14,28 @@ internal sealed class CloudUploadSessions(string dataPath)
     private readonly string _root = Path.Combine(dataPath, "uploads");
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly CancellationTokenSource _stopping = new();
-    private readonly Dictionary<string, (Task Task, CancellationTokenSource Cancellation)> _publishing = [];
+    private sealed class Publication(Session session, CancellationTokenSource cancellation)
+    {
+        internal Session Session { get; } = session;
+        internal CancellationTokenSource Cancellation { get; } = cancellation;
+        internal Task Task { get; set; } = System.Threading.Tasks.Task.CompletedTask;
+    }
+
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, Publication> _publishing = new();
+
+    // Connection writes can be triggered by OAuth refresh inside a publication. Never wait
+    // on the staging gate or provider callbacks while holding the connection writer lock.
+    internal void CancelInvalidPublications()
+    {
+        foreach (var job in _publishing.Values)
+        {
+            if (IsCurrent(job.Session)) continue;
+            try { _ = job.Cancellation.CancelAsync(); }
+            catch (ObjectDisposedException) { /* The publication already finished. */ }
+        }
+    }
+
+    private bool IsCurrent(Session session) => current(session.Owner, session.Connection, session.Revision);
     private Task? _sweeper;
 
     internal void StartSweep() => _sweeper = SweepAsync();
@@ -32,13 +53,16 @@ internal sealed class CloudUploadSessions(string dataPath)
         await _gate.WaitAsync(ct);
         try
         {
+            if (!current(owner, connection, revision)) return Problem(404, FileUploadProblemCodes.SessionNotFound);
             Directory.CreateDirectory(_root);
             var active = new List<Session>();
             foreach (var file in Directory.EnumerateFiles(_root, "*.json"))
             {
                 var record = await ReadAsync(Path.GetFileNameWithoutExtension(file), ct);
                 if (record is null) continue;
-                if (record.ExpiresAt <= DateTimeOffset.UtcNow && !_publishing.ContainsKey(record.Id)) Remove(record);
+                if ((record.ExpiresAt <= DateTimeOffset.UtcNow || record.Owner == owner && record.Connection == connection
+                    && !IsCurrent(record)) && !_publishing.ContainsKey(record.Id))
+                    Remove(record);
                 else active.Add(record);
             }
 
@@ -57,6 +81,7 @@ internal sealed class CloudUploadSessions(string dataPath)
             if (reserved + length > QuotaBytes
                 || new DriveInfo(Path.GetPathRoot(Path.GetFullPath(_root))!).AvailableFreeSpace < length + remaining)
                 return Problem(507, FileUploadProblemCodes.InsufficientStorage);
+            if (!current(owner, connection, revision)) return Problem(404, FileUploadProblemCodes.SessionNotFound);
             var session = new Session(Guid.NewGuid().ToString("N"), owner, connection, revision, key, path, length, lastModifiedUtc, 0,
                 DateTimeOffset.UtcNow + Lifetime, Replace: replace);
             using (File.Open(Data(session.Id), FileMode.CreateNew, FileAccess.Write, FileShare.None)) { }
@@ -77,7 +102,8 @@ internal sealed class CloudUploadSessions(string dataPath)
         try
         {
             var session = await ReadAsync(id, ct);
-            if (session is null || session.Owner != owner || session.Connection != connection || session.Revision != revision)
+            if (session is null || session.Owner != owner || session.Connection != connection || session.Revision != revision
+                || !IsCurrent(session))
                 return Problem(404, FileUploadProblemCodes.SessionNotFound);
             if (session.ExpiresAt <= DateTimeOffset.UtcNow && !_publishing.ContainsKey(id))
             {
@@ -124,6 +150,7 @@ internal sealed class CloudUploadSessions(string dataPath)
                     {
                         return Problem(400, "cloud-upload-chunk-length-mismatch");
                     }
+                    if (!IsCurrent(session)) return Problem(404, FileUploadProblemCodes.SessionNotFound);
                     await SaveAsync(session with { Offset = confirmed, ExpiresAt = DateTimeOffset.UtcNow + Lifetime }, ct);
                     http.Response.Headers[FileUploadProtocol.OffsetHeader] = confirmed.ToString(CultureInfo.InvariantCulture);
                     return Results.NoContent();
@@ -148,10 +175,13 @@ internal sealed class CloudUploadSessions(string dataPath)
                 return Problem(400, "cloud-upload-invalid-hash");
             if (_publishing.Count >= 4) return Problem(429, FileUploadProblemCodes.TooManyUploads);
             if (canPublish is not null && !await canPublish(ct)) return Problem(503, CloudStorageApi.ProviderUnavailable);
+            if (!IsCurrent(session)) return Problem(404, FileUploadProblemCodes.SessionNotFound);
             session = session with { State = "publishing", ExpiresAt = DateTimeOffset.UtcNow + Lifetime };
             await SaveAsync(session, ct);
             var cancellation = CancellationTokenSource.CreateLinkedTokenSource(_stopping.Token);
-            _publishing.Add(id, (PublishAsync(session, contentHash, publish, cancellation), cancellation));
+            var job = new Publication(session, cancellation);
+            _publishing[id] = job;
+            job.Task = PublishAsync(session, contentHash, publish, cancellation);
             return Results.Accepted();
         }
         finally { _gate.Release(); }
@@ -165,11 +195,14 @@ internal sealed class CloudUploadSessions(string dataPath)
         try
         {
             await using var file = File.OpenRead(Data(session.Id));
-            if (contentHash is not null && !Convert.ToHexString(await System.Security.Cryptography.SHA256.HashDataAsync(file,
+            if (file.Length != session.Length) status = 422;
+            else if (contentHash is not null && !Convert.ToHexString(await System.Security.Cryptography.SHA256.HashDataAsync(file,
                 cancellation.Token)).Equals(contentHash, StringComparison.OrdinalIgnoreCase))
                 status = 422;
             else
             {
+                cancellation.Token.ThrowIfCancellationRequested();
+                if (!IsCurrent(session)) throw new InvalidOperationException("cloud-storage-connection-changed");
                 file.Position = 0;
                 await publish(session.Path, file, session.Replace, cancellation.Token);
             }
@@ -184,7 +217,7 @@ internal sealed class CloudUploadSessions(string dataPath)
         await _gate.WaitAsync();
         try
         {
-            if (cancellation.IsCancellationRequested && !_stopping.IsCancellationRequested) Remove(session);
+            if (!IsCurrent(session) || cancellation.IsCancellationRequested && !_stopping.IsCancellationRequested) Remove(session);
             else
             {
                 await SaveAsync(session with { State = status == 0 ? "complete" : "failed", FailureStatus = status, CredentialsRejected = credentialsRejected }, default);
@@ -193,7 +226,7 @@ internal sealed class CloudUploadSessions(string dataPath)
         }
         catch (IOException) { }
         catch (UnauthorizedAccessException) { }
-        finally { _publishing.Remove(session.Id); cancellation.Dispose(); _gate.Release(); }
+        finally { _publishing.TryRemove(session.Id, out _); cancellation.Dispose(); _gate.Release(); }
     }
 
     internal async Task StopAsync(CancellationToken ct)
@@ -226,7 +259,11 @@ internal sealed class CloudUploadSessions(string dataPath)
                             && !_publishing.ContainsKey(session.Id)) Remove(session);
                     }
                     foreach (var file in Directory.EnumerateFiles(_root, "*" + FileUploadProtocol.StagingExtension))
-                        if (!File.Exists(Metadata(Path.GetFileNameWithoutExtension(file)))) File.Delete(file);
+                    {
+                        var id = Path.GetFileNameWithoutExtension(file);
+                        if (id.Length == 32 && id.All(char.IsAsciiHexDigitLower) && !_publishing.ContainsKey(id)
+                            && !File.Exists(Metadata(id))) File.Delete(file);
+                    }
                 }
                 catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException) { }
                 finally { _gate.Release(); }
@@ -239,7 +276,10 @@ internal sealed class CloudUploadSessions(string dataPath)
     {
         if (id.Length != 32 || !id.All(char.IsAsciiHexDigitLower)) return null;
         var file = Metadata(id);
-        return File.Exists(file) ? JsonSerializer.Deserialize<Session>(await File.ReadAllBytesAsync(file, ct)) : null;
+        if (!File.Exists(file)) return null;
+        var record = JsonSerializer.Deserialize<Session>(await File.ReadAllBytesAsync(file, ct));
+        return record is not null && record.Id == id && record.Length is >= 0 and <= MaximumFileBytes
+            && record.Offset >= 0 && record.Offset <= record.Length ? record : null;
     }
 
     private async Task SaveAsync(Session session, CancellationToken ct)

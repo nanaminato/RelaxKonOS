@@ -1,3 +1,4 @@
+using RelaxKonOS.Protocol.Common;
 using RelaxKonOS.App.FileServices;
 using RelaxKonOS.AppSDK;
 using RelaxKonOS.Client.Apps.FileServices;
@@ -17,6 +18,7 @@ using var services = new ServiceCollection()
     .BuildServiceProvider();
 typeof(RelaxKonOS.Client.App).GetProperty(nameof(RelaxKonOS.Client.App.Services))!.SetValue(null, services);
 await EditorWriteChecks.RunAsync();
+await UploadTransportChecks.RunAsync();
 if (args.Contains("--editor-write-only")) return;
 
 static void Check(bool condition, string message) { if (!condition) throw new Exception(message); }
@@ -41,6 +43,7 @@ Check(vm.SharePermissions[0].SelectedPrincipal is null, "Editing the SID clears 
 vm.SharePermissions[0].Principal = "S-1-5-32-544";
 Check(vm.SharePermissions[0].SelectedPrincipal == vm.SharePermissions[0].PrincipalOptions[0], "Entering a known SID selects its group");
 vm.SharePermissions[0].Principal = "Administrator";
+vm.ConfirmPatchAsync = _ => Task.FromResult(true);
 Check(!await vm.SaveShareAsync(false) && client.Writes == 1, "Account name receives SID validation before submission");
 vm.SharePermissions.Clear();
 client.Linux = true;
@@ -74,7 +77,14 @@ Check(!vm.ToggleUserCommand.CanExecute(null), "Ineligible user blocked");
 vm.ShareName = "test"; vm.SharePath = "/srv/relaxkonos-shares/test"; vm.SharePermissions.Clear(); vm.AddSharePermission();
 var writesBeforeShare = client.Writes;
 Check(!await vm.SaveShareAsync(false) && client.Writes == writesBeforeShare, "Empty permission rejected");
-vm.SharePermissions[0].Principal = "user"; vm.ShareGuestAllowed = true;
+Check(!vm.NewShareCommand.CanExecute(null), "Linux creation requires a complete native scope");
+client.Linux = false;
+await vm.RefreshCommand.ExecuteAsync(null);
+client.EnableCreation(vm);
+vm.SharePath = @"D:\RelaxKonOSShares\test";
+vm.SharePermissions.Clear();
+vm.AddSharePermission("S-1-5-32-544");
+vm.ShareGuestAllowed = true;
 vm.SharePermissions[0].SelectedAccess = vm.SharePermissions[0].AccessOptions.Single(x => x.Value == FileShareAccess.ReadWrite);
 var authorization = new TaskCompletionSource<HostAdministratorCredentials?>();
 vm.RequestHostAdministratorCredentialsAsync = _ => authorization.Task;
@@ -84,9 +94,7 @@ Check(!await vm.SaveShareAsync(false), "Concurrent save blocked");
 authorization.SetResult(new("host-admin", "test"));
 Check(await save && client.Writes == writesBeforeShare + 1, "Guest-enabled writable share saves without global read-only");
 vm.SelectedShare = new("id", "test", "/test", null, true, true, false, [], true);
-vm.ConfirmDeleteAsync = _ => Task.FromResult(false);
-await vm.DeleteShareCommand.ExecuteAsync(null);
-Check(client.Writes == writesBeforeShare + 1, "Cancelled delete does not mutate");
+client.Linux = true;
 client.State = FileServiceRuntimeState.NotInstalled;
 await vm.RefreshCommand.ExecuteAsync(null);
 Check(!vm.NewShareCommand.CanExecute(null) && !vm.StartServiceCommand.CanExecute(null), "Not installed actions");
@@ -96,47 +104,140 @@ Check(vm.SupportsInstall, "Host install capability stays a reported fact even wh
 client.Supported = true;
 await InstallationRoutingChecks.RunAsync(vm);
 await ReadRecoveryChecks.RunAsync();
+await PatchPreviewChecks.RunAsync();
 var originalShare = new FileShareDto("original", "original", "/srv/relaxkonos-shares/original", null, false, true, false, [new("nanami", FileShareAccess.Read)], true);
 var otherShare = originalShare with { Id = "other", Name = "other" };
-var targetClient = new FakeClient { Linux = true, ShareData = [originalShare, otherShare] };
-var targetVm = new FileServicesViewModel(targetClient, new Permissions(), () => true, RelaxKonOS.Client.Localization.LocalizedText.Get)
+var windowsOriginal = originalShare with { Path = @"D:\RelaxKonOSShares\original", Permissions = [new("S-1-5-32-544", FileShareAccess.Read)] };
+SharePermissionDetails CompleteAcl(string key) => new(key, ObservationSummary.Create(DateTimeOffset.UtcNow,
+    [new("directory.acl", ObservationSourceStatus.Succeeded, [])]), new(ShareAclKind.Present, false, false),
+    new(ShareAclKind.Present, false, false), null, new string('B', 64),
+    new("permissions.change", ActionAvailability.Denied, "review_required"));
+var locationClient = new FakeClient { ShareData = [windowsOriginal], ProviderId = "windows.netshare",
+    PermissionReader = key => Task.FromResult(CompleteAcl(key)) };
+var locationVm = new FileServicesViewModel(locationClient, new Permissions(), () => true, RelaxKonOS.Client.Localization.LocalizedText.Get);
+await locationVm.StartAsync();
+locationVm.SelectedShare = windowsOriginal;
+var editChecked = false;
+locationVm.ShowSharePathPickerAsync = () => throw new Exception("Windows edit opened a path picker");
+locationVm.RequestHostAdministratorCredentialsAsync = _ => throw new Exception("Changed Windows target requested elevation");
+locationVm.ShowShareEditorAsync = async editing =>
+{
+    Check(editing && !locationVm.CanChangeShareLocation, "Windows edit must lock name and path");
+    await locationVm.PickSharePathAsync();
+    locationVm.SharePath = @"D:\RelaxKonOSShares\other";
+    Check(!await locationVm.SaveShareAsync(true), "Windows draft changed path");
+    locationVm.SharePath = windowsOriginal.Path;
+    locationVm.ShareName = "renamed";
+    Check(!await locationVm.SaveShareAsync(true), "Windows draft changed name");
+    editChecked = true;
+};
+await locationVm.EditShareCommand.ExecuteAsync(null);
+Check(editChecked && locationVm.CanChangeShareLocation && locationClient.Writes == 0, "Windows edit leaked constraints or wrote a new target");
+SharePermissionDetails Details(string key) => new(key, ObservationSummary.Create(DateTimeOffset.UtcNow,
+    [new("directory.acl", ObservationSourceStatus.Failed, [new("directory.acl", "unknown", false)])]),
+    new(ShareAclKind.Present, true, true), null, null, null, new("permissions.change", ActionAvailability.Unknown, "unknown"));
+var latePermissions = new TaskCompletionSource<SharePermissionDetails>();
+locationClient.PermissionReader = key => latePermissions.Task;
+var readingPermissions = locationVm.InspectPermissionsCommand.ExecuteAsync(null);
+locationVm.SelectedShare = null;
+locationVm.SelectedShare = windowsOriginal;
+latePermissions.SetResult(Details(windowsOriginal.Id));
+await readingPermissions;
+Check(locationVm.PermissionText == string.Empty, "A late ACL reply survived a selection change");
+locationClient.PermissionReader = key => Task.FromResult(Details(key));
+await locationVm.InspectPermissionsCommand.ExecuteAsync(null);
+Check(locationVm.PermissionText.Contains(locationVm.Labels("file_services.acl.deny")) &&
+    locationVm.PermissionText.Contains(locationVm.Labels("file_services.acl.unknown")) && locationClient.Writes == 0,
+    "ACL details confused directory access with share rules");
+locationClient.PermissionReader = key => Task.FromResult(Details(key) with
+    { ShareAcl = null, UnixDirectory = new(493, true, true) });
+await locationVm.InspectPermissionsCommand.ExecuteAsync(null);
+Check(locationVm.PermissionText.Contains("0755") &&
+    locationVm.PermissionText.Contains(locationVm.Labels("file_services.acl.default")),
+    "POSIX directory mode or default ACL was not distinguished from share rules.");
+locationClient.PartialShares = true;
+await locationVm.RefreshCommand.ExecuteAsync(null);
+Check(locationVm.ShareCoverageIncomplete && locationVm.Shares.Count == 1 &&
+    !locationVm.NewShareCommand.CanExecute(null) && !locationVm.EditShareCommand.CanExecute(null) &&
+    locationVm.StopCommand.CanExecute(null) &&
+    !await locationVm.SaveShareAsync(false) && locationClient.Writes == 0, "Partial coverage lost rows or opened share writes");
+locationClient.PartialShares = false;
+await locationVm.RefreshCommand.ExecuteAsync(null);
+Check(!locationVm.ShareCoverageIncomplete && locationVm.EditShareCommand.CanExecute(null), "Complete share refresh failed to recover");
+var targetClient = new FakeClient { ProviderId = "windows.netshare", ShareRevision = new string('A', 64),
+    ShareData = [windowsOriginal, otherShare], PermissionReader = key => Task.FromResult(CompleteAcl(key)) };
+var targetVm = new FileServicesViewModel(targetClient, new Permissions(), () => true, key => key)
 { RequestHostAdministratorCredentialsAsync = _ => Task.FromResult<HostAdministratorCredentials?>(new("admin", "test")) };
 await targetVm.StartAsync();
-targetVm.SelectedShare = originalShare;
+targetVm.SelectedShare = windowsOriginal;
+var permissionPreviews = 0;
+var permissionSubmissions = 0;
+var signedReview = "sp_" + new string('R', 43);
+targetClient.PermissionPreview = (key, intent) =>
+{
+    permissionPreviews++;
+    Check(key == windowsOriginal.Id && intent.ExpectedRevision == targetClient.ShareRevision &&
+        intent.PermissionRevision == new string('B', 64) && intent.Changes is
+        [{ Sid: "S-1-5-32-545", Before: null, After: FileShareAccess.ReadWrite }], "Wrong permission delta");
+    return Task.FromResult(new SharePermissionPreview(signedReview, DateTimeOffset.UtcNow.AddMinutes(1), intent,
+        new("apply", ActionAvailability.RequiresConfirmation, "host_elevation")));
+};
+var validPreview = targetClient.PermissionPreview;
+targetVm.ConfirmPatchAsync = _ => throw new Exception("Unexpected confirmation");
 targetVm.ShowShareEditorAsync = async editing =>
 {
-    var beforeWrongMode = targetClient.Writes;
-    Check(!await targetVm.SaveShareAsync(false) && targetClient.Writes == beforeWrongMode,
-        "An edit dialog cannot be submitted as a new share through a mismatched mode");
+    Check(!await targetVm.SaveShareAsync(false), "Edit dialog submitted a create request");
+    targetVm.AddSharePermission("S-1-5-32-545", FileShareAccess.ReadWrite);
     targetVm.SelectedShare = otherShare;
-    Check(await targetVm.SaveShareAsync(editing) && targetClient.UpdatedId == "original", "An open editor retains its original share target");
-    targetClient.ShareData = [otherShare];
+    Check(!await targetVm.SaveShareAsync(editing) && permissionPreviews == 0, "A changed selection redirected an edit");
+    targetVm.SelectedShare = windowsOriginal;
+    targetClient.PermissionPreview = async (key, intent) =>
+    {
+        var valid = await validPreview(key, intent);
+        return valid with { Intent = intent with { PermissionRevision = new string('C', 64) } };
+    };
+    Check(!await targetVm.SaveShareAsync(editing) && targetVm.StatusText.Contains("preview_blocked"),
+        "Mismatched ACL evidence was accepted");
+    targetClient.PermissionPreview = async (key, intent) => (await validPreview(key, intent)) with
+        { Apply = new("apply", ActionAvailability.Denied, "permission_publication_unverified") };
+    Check(!await targetVm.SaveShareAsync(editing) && targetVm.StatusText.Contains("preview_blocked"),
+        "Unavailable publisher reached confirmation");
+    targetClient.PermissionPreview = validPreview;
+    targetVm.ConfirmPatchAsync = _ => { targetVm.SharePermissions[1].Principal = "S-1-5-11"; return Task.FromResult(true); };
+    Check(!await targetVm.SaveShareAsync(editing) && targetClient.ElevationCredentials.Count == 0, "Changed draft reached elevation");
+    targetVm.SharePermissions[1].Principal = "S-1-5-32-545";
     await targetVm.RefreshCommand.ExecuteAsync(null);
-    var writes = targetClient.Writes;
-    Check(!await targetVm.SaveShareAsync(editing) && targetClient.Writes == writes, "A removed original share cannot redirect the draft to another selection");
+    Check(!await targetVm.SaveShareAsync(editing) && permissionPreviews == 3, "Refresh reused a stale permission draft");
 };
 await targetVm.EditShareCommand.ExecuteAsync(null);
-targetClient.ShareData = [originalShare, otherShare];
-await targetVm.RefreshCommand.ExecuteAsync(null);
-targetVm.SelectedShare = originalShare;
+targetVm.SelectedShare = windowsOriginal;
+targetVm.ConfirmPatchAsync = summary => Task.FromResult(summary.Contains("S-1-5-32-545") && !summary.Contains("S-1-5-32-544"));
+Guid sent = default;
+targetClient.PermissionSubmit = (key, request) =>
+{
+    permissionSubmissions++;
+    Check(key == windowsOriginal.Id && request.ReviewId == signedReview, "Wrong submission reference or review");
+    sent = request.OperationId;
+    throw new IOException("lost receipt");
+};
 targetVm.ShowShareEditorAsync = async editing =>
 {
-    targetVm.ShareDescription = "local unsaved change";
-    targetClient.ShareData = [originalShare with { Permissions = [new("nanami", FileShareAccess.ReadWrite)] }, otherShare];
-    await targetVm.RefreshCommand.ExecuteAsync(null);
-    var before = targetClient.Writes;
-    Check(!await targetVm.SaveShareAsync(editing) && targetClient.Writes == before
-        && targetVm.ShareDescription == "local unsaved change", "Refreshed remote permission changes block the old editor and preserve its draft");
+    targetVm.AddSharePermission("S-1-5-32-545", FileShareAccess.ReadWrite);
+    Check(await targetVm.SaveShareAsync(editing), "Unknown write left the editor open for resubmission");
 };
 await targetVm.EditShareCommand.ExecuteAsync(null);
-targetClient.ShareData = [originalShare, otherShare];
-await targetVm.RefreshCommand.ExecuteAsync(null);
-targetVm.SelectedShare = originalShare;
+Check(sent != Guid.Empty && targetVm.HasPendingPatch && !targetVm.EditShareCommand.CanExecute(null),
+    "Permission submission failed to block duplicate writes");
+targetClient.QueryPatch = id => Task.FromResult(new ShareChangeResult(id, ShareOperationStage.ConfigurationOnly, true,
+    ShareRecordState.Recorded, ShareRecordState.Recorded, ShareVerificationState.ConfigurationOnly, true));
+await targetVm.QueryPatchCommand.ExecuteAsync(null);
+Check(!targetVm.HasPendingPatch && permissionSubmissions == 1 && targetVm.PatchReceipt.Contains(sent.ToString("D")),
+    "Permission receipt recovery resubmitted or lost the operation");
 var pickedPath = new TaskCompletionSource<string?>();
 Task? pendingPicker = null;
 targetVm.ShowSharePathPickerAsync = () => pickedPath.Task;
 targetVm.ShowShareEditorAsync = _ => { pendingPicker = targetVm.PickSharePathAsync(); return Task.CompletedTask; };
-await targetVm.EditShareCommand.ExecuteAsync(null);
+await targetVm.NewShareCommand.ExecuteAsync(null);
 targetVm.SharePath = "new draft path";
 pickedPath.SetResult("late old path");
 await pendingPicker!;
@@ -151,36 +252,15 @@ Check(targetVm.SharePath == "manually corrected path", "Late picker result prese
 targetClient.ShareData = [originalShare, otherShare];
 await targetVm.RefreshCommand.ExecuteAsync(null);
 targetVm.SelectedShare = originalShare;
-var deleteConfirmation = new TaskCompletionSource<bool>();
-targetVm.ConfirmDeleteAsync = _ => deleteConfirmation.Task;
-var deletion = targetVm.DeleteShareCommand.ExecuteAsync(null);
-Check(targetVm.IsAwaitingInput && !targetVm.IsBusy && !targetVm.RefreshCommand.CanExecute(null)
-    && !targetVm.NewShareCommand.CanExecute(null), "Deletion confirmation serializes commands without displaying remote progress");
-targetVm.SelectedShare = otherShare;
-deleteConfirmation.SetResult(true);
-await deletion;
-Check(targetClient.DeletedId == "original" && !targetVm.IsAwaitingInput && !targetVm.IsBusy,
-    "Deletion uses the confirmed share even when selection changes");
-targetVm.SelectedShare = targetVm.Shares.Single(share => share.Id == originalShare.Id);
-var changedDeleteConfirmation = new TaskCompletionSource<bool>();
-targetVm.ConfirmDeleteAsync = _ => changedDeleteConfirmation.Task;
-var writesBeforeChangedDelete = targetClient.Writes;
-var changedDeletion = targetVm.DeleteShareCommand.ExecuteAsync(null);
-targetVm.Shares[0] = originalShare with { Path = "/srv/relaxkonos-shares/replaced" };
-changedDeleteConfirmation.SetResult(true);
-await changedDeletion;
-Check(targetClient.Writes == writesBeforeChangedDelete && !targetVm.IsAwaitingInput,
-    "Deletion refuses a share whose observed configuration changed after confirmation opened");
 Check(!FileServicesViewModel.RequiresSharePathWarning(@"d:\RelaxKonOSShares\folder", true), "Default Windows subtree needs no warning");
 Check(FileServicesViewModel.RequiresSharePathWarning(@"D:\RelaxKonOSSharesOther", true), "Sibling prefix is outside default root");
 Check(FileServicesViewModel.RequiresSharePathWarning(@"D:\RelaxKonOSShares\..\private", true), "Traversal cannot skip warning");
 Check(!FileServicesViewModel.RequiresSharePathWarning("/srv/relaxkonos-shares/folder", false), "Default Linux subtree needs no warning");
-foreach (var linux in new[] { false, true })
 {
-    var warningClient = new FakeClient { Linux = linux };
+    var warningClient = new FakeClient();
     var warningVm = new FileServicesViewModel(warningClient, new Permissions(), () => true, RelaxKonOS.Client.Localization.LocalizedText.Get);
     await warningVm.StartAsync();
-    warningVm.ShareName = "共享"; warningVm.SharePath = linux ? "/mnt/data" : @"E:\Test";
+    warningVm.ShareName = "共享"; warningClient.EnableCreation(warningVm); warningVm.AddSharePermission("S-1-5-32-544"); warningVm.SharePath = @"E:\Test";
     var passwordRequests = 0;
     warningVm.RequestHostAdministratorCredentialsAsync = _ => { passwordRequests++; return Task.FromResult<HostAdministratorCredentials?>(new("host-admin", "test")); };
     var confirmation = new TaskCompletionSource<bool>();
@@ -191,6 +271,20 @@ foreach (var linux in new[] { false, true })
     confirmation.SetResult(false);
     Check(!await pendingSave && warningClient.Writes == 0 && passwordRequests == 0, "Cancel leaves share untouched");
     warningVm.ConfirmSharePathAsync = _ => Task.FromResult(true);
+    var previewCreation = warningClient.PreviewReader!;
+    var confirmations = 0;
+    warningVm.ConfirmPatchAsync = _ => { confirmations++; return Task.FromResult(true); };
+    warningClient.PreviewReader = async intent => (await previewCreation(intent)) with
+        { Differences = [new("directory", null, "unexpected")] };
+    Check(!await warningVm.SaveShareAsync(false) && confirmations == 0 && passwordRequests == 0,
+        "Altered creation preview reached confirmation");
+    warningClient.PreviewReader = previewCreation;
+    warningVm.ConfirmPatchAsync = _ => { warningVm.SharePath = @"E:\Other"; return Task.FromResult(true); };
+    Check(!await warningVm.SaveShareAsync(false) && passwordRequests == 0 && warningClient.Writes == 0,
+        "Changing the directory during confirmation reused the original review");
+    warningVm.SharePath = @"E:\Test";
+    warningVm.ConfirmPatchAsync = summary => Task.FromResult(summary.Contains(warningVm.ShareName) &&
+        summary.Contains(warningVm.SharePath) && summary.Contains("S-1-5-32-544"));
     Check(await warningVm.SaveShareAsync(false) && warningClient.Writes == 1 && passwordRequests == 1, "Confirmed non-default path is shared");
 }
 var retryClient = new FakeClient { InvalidElevationAttempts = 1 };
@@ -219,7 +313,7 @@ await nonAdministratorVm.StopCommand.ExecuteAsync(null);
 Check(nonAdministratorErrors.Count == 2 && nonAdministratorErrors[0] is null && !string.IsNullOrWhiteSpace(nonAdministratorErrors[1])
     && nonAdministratorClient.ElevationCredentials.SequenceEqual([new("standard-user", "correct"), new("host-admin", "correct")]) && nonAdministratorClient.Writes == 1,
     "A non-administrator account asks for a different administrator credential before the operation runs");
-Console.WriteLine("Passed: platform discovery, lifecycle refresh, user eligibility, validation, authorization serialization, password retry, delete cancellation and installation routing.");
+Console.WriteLine("Passed: platform discovery, lifecycle refresh, user eligibility, validation, authorization serialization, password retry and installation routing.");
 
 sealed class Permissions : IAppPermissionScope
 {
@@ -232,8 +326,8 @@ sealed class FakeClient : IServerFileServices
 {
  public string? FailRead;
  public Action<string>? BeforeRead;
- public string? UpdatedId;
- public string? DeletedId;
+ public Func<string, SharePermissionIntent, Task<SharePermissionPreview>>? PermissionPreview;
+ public Func<string, ApplySharePermissions, Task<ShareChangeResult>>? PermissionSubmit;
  public bool LoseWriteReceipt;
  public HttpStatusCode? RejectWrite;
  public Action? BeforeWriteReceipt;
@@ -243,15 +337,69 @@ sealed class FakeClient : IServerFileServices
  public List<HostAdministratorCredentials> ElevationCredentials { get; } = [];
  public FileServiceRuntimeState State = FileServiceRuntimeState.Running;
  public Task<FileServiceStatusDto> GetStatusAsync(CancellationToken ct = default) { Read("status"); StatusReads++; return Task.FromResult(new FileServiceStatusDto(FileServiceProtocol.Smb, State, "test", State == FileServiceRuntimeState.Running, true)); }
- public Task<FileServiceCapabilitiesDto> GetCapabilitiesAsync(CancellationToken ct = default) { Read("capabilities"); return Task.FromResult(new FileServiceCapabilitiesDto(Supported, Linux, Linux, true, !Linux)); }
- public Task<IReadOnlyList<FileShareDto>> ListSharesAsync(CancellationToken ct = default) { Read("shares"); return Task.FromResult(ShareData); }
+ public bool ShareCreationSupported = true;
+ public Task<FileServiceCapabilitiesDto> GetCapabilitiesAsync(CancellationToken ct = default) { Read("capabilities"); return Task.FromResult(new FileServiceCapabilitiesDto(Supported, Linux, Linux, !Linux, true, ShareCreationSupported, true, true, true, true, true, null)); }
+ public Func<ApplyShareChange, Task<ShareChangeResult>>? SubmitPatch;
+ public Func<Guid, Task<ShareChangeResult>>? QueryPatch;
+ public Task<ShareChangeResult> ApplyShareChangeAsync(ApplyShareChange request, CancellationToken ct = default) =>
+     SubmitPatch?.Invoke(request) ?? throw new InvalidOperationException("Unexpected share submission");
+ public Func<Guid?, Task<IReadOnlyList<Guid>>>? PendingReader;
+ public Task<IReadOnlyList<Guid>> ListPendingShareOperationsAsync(Guid? after, CancellationToken ct = default) =>
+     PendingReader?.Invoke(after) ?? throw new InvalidOperationException("Unexpected pending query");
+ public Task<ShareChangeResult> GetShareOperationAsync(Guid operationId, CancellationToken ct = default) =>
+     QueryPatch?.Invoke(operationId) ?? throw new InvalidOperationException("Unexpected share operation query");
+ public Func<ShareChangeIntent, Task<ShareChangePreview>>? PreviewReader;
+ public string ProviderId = "fixture";
+ public string? ShareReference;
+ public string ShareRevision = "test";
+ public Task<ShareChangePreview> PreviewShareChangeAsync(ShareChangeIntent intent, CancellationToken ct = default) =>
+     PreviewReader?.Invoke(intent) ?? throw new InvalidOperationException("Unexpected share preview");
+ public Task<ShareChangeResult> ApplySharePermissionsAsync(string shareRef, ApplySharePermissions request, CancellationToken ct = default) =>
+    PermissionSubmit?.Invoke(shareRef, request) ?? throw new InvalidOperationException("Unexpected permission submission.");
+ public Task<ShareCreationContext> GetShareCreationContextAsync(ShareCreationLocation location, CancellationToken ct = default) =>
+    CreationReader?.Invoke(location) ?? throw new InvalidOperationException("Unexpected share creation context.");
+ public Func<ShareCreationLocation, Task<ShareCreationContext>>? CreationReader;
+ public void EnableCreation(FileServicesViewModel model)
+ {
+     model.ConfirmPatchAsync = _ => Task.FromResult(true);
+     var scope = new ShareCreationContext("sc_" + new string('x', 118), new string('B', 64),
+         "sd_" + new string('a', 90), DateTimeOffset.UtcNow.AddMinutes(4));
+     var review = "sr_" + new string('c', 43);
+     string path = "";
+     CreationReader = location => { path = location.Path; return Task.FromResult(scope); };
+     PreviewReader = intent => Task.FromResult(new ShareChangePreview(review, scope.ExpiresAtUtc,
+         intent.Creation!.Differences(path), false, true, true, [],
+         new("apply", ActionAvailability.RequiresConfirmation, "host_elevation")));
+     SubmitPatch = request =>
+     {
+         if (request.ReviewId != review || request.Intent.Kind != ShareChangeKind.Create ||
+             request.Intent.Creation?.DirectoryRef != scope.DirectoryRef || request.Intent.ShareRef != scope.ParentRef ||
+             request.Intent.ExpectedRevision != scope.ExpectedRevision) throw new Exception("Wrong creation evidence");
+         Result();
+         return Task.FromResult(new ShareChangeResult(request.OperationId, ShareOperationStage.ConfigurationOnly, true,
+             ShareRecordState.Recorded, ShareRecordState.Recorded, ShareVerificationState.ConfigurationOnly, true));
+     };
+ }
+ public Task<SharePermissionPreview> PreviewSharePermissionsAsync(string shareRef, SharePermissionIntent intent, CancellationToken ct = default) =>
+    PermissionPreview?.Invoke(shareRef, intent) ?? throw new InvalidOperationException("Unexpected permission preview.");
+ public Task<SharePermissionDetails> GetSharePermissionsAsync(string shareRef, CancellationToken ct = default) =>
+     PermissionReader?.Invoke(shareRef) ?? throw new InvalidOperationException();
+ public Func<string, Task<SharePermissionDetails>>? PermissionReader;
+ public bool PartialShares;
+ public Task<Observation<FileShareItem>> ObserveSharesAsync(CancellationToken ct = default)
+ {
+     Read("shares");
+     var summary = ObservationSummary.Create(DateTimeOffset.UtcNow, [new("fixture", ObservationSourceStatus.Succeeded,
+         PartialShares ? [new("fixture", "partial", true)] : [])]);
+     return Task.FromResult(new Observation<FileShareItem>(summary, ShareData.Select(x =>
+         new FileShareItem(new(ProviderId, ShareReference ?? x.Id, "fixture", ShareRevision, x,
+             [new("edit", ActionAvailability.RequiresConfirmation, "test"), new("remove", ActionAvailability.RequiresConfirmation, "test")]),
+             x.Managed ? ShareOwnershipEvidence.Recorded : ShareOwnershipEvidence.NoRecord, true)).ToArray()));
+ }
  public Task<IReadOnlyList<FileServiceUserDto>> ListUsersAsync(CancellationToken ct = default) { Read("users"); UserReads++; return Task.FromResult<IReadOnlyList<FileServiceUserDto>>(Linux ? [new("nanami", false, true)] : []); }
  public Task<FileServiceConnectionInfoDto> GetConnectionAsync(CancellationToken ct = default) { Read("connection"); return Task.FromResult(new FileServiceConnectionInfoDto("host",445,"\\\\host\\","smb://host/")); }
  private Task<FileServiceOperationResultDto> Result() { Writes++; BeforeWriteReceipt?.Invoke(); if (RejectWrite is { } status) throw new HttpRequestException("test refusal", null, status); if (LoseWriteReceipt) throw new HttpRequestException("test lost receipt"); return Task.FromResult(new FileServiceOperationResultDto(Guid.NewGuid(),true)); }
  public Task<FileServiceOperationResultDto> LifecycleAsync(SmbLifecycleAction action, CancellationToken ct = default) { State = action == SmbLifecycleAction.Stop ? FileServiceRuntimeState.Stopped : FileServiceRuntimeState.Running; return Result(); }
- public Task<FileServiceOperationResultDto> CreateShareAsync(UpsertFileShareRequest r,CancellationToken ct = default) => Result();
- public Task<FileServiceOperationResultDto> UpdateShareAsync(string id,UpsertFileShareRequest r,CancellationToken ct = default) { UpdatedId = id; return Result(); }
- public Task<FileServiceOperationResultDto> DeleteShareAsync(string id,CancellationToken ct = default) { DeletedId = id; return Result(); }
  public Task<FileServiceOperationResultDto> SetUserEnabledAsync(string username,bool enabled,CancellationToken ct = default) => Result();
  public Task<FileServiceOperationResultDto> SetSambaPasswordAsync(string username,SetSambaPasswordRequest r,CancellationToken ct = default) => Result();
  public Task<bool> ElevateAsync(HostAdministratorCredentials credentials,CancellationToken ct = default)

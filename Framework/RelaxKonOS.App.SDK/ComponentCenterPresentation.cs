@@ -122,7 +122,8 @@ public interface IComponentPackageCandidate : IComponentInstallationProgress
     bool ShowPackageInstall { get; }
     bool ShowPackageChangeActions { get; }
     ICommand UpdatePackageCommand { get; }
-    bool CanChangeInstalledPackage { get; }
+    bool CanUpdatePackage { get; }
+    bool CanUninstallPackage { get; }
     bool ShowRegisterPackage { get; }
     string RegisterPackageText { get; }
     ICommand RegisterPackageCommand { get; }

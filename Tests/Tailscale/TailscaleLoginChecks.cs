@@ -44,9 +44,17 @@ internal static class TailscaleLoginChecks
         var raw=new TailscaleCommandResult("observed",frame);
         Check(!JsonSerializer.Serialize(raw).Contains("private-marker") && !raw.ToString().Contains("0123456789abcdef"));
         var commands=new Commands(frame,url);
-        var native=new TailscaleNativeLogin(commands.Run,()=>commands.TrustChecks++);
+        var native=new TailscaleNativeLogin(commands.Run,()=>commands.TrustChecks++,commands.Service);
         var baseline=await native.ReadAsync(default);
         Check(baseline.CanStart && baseline.BackendState=="NeedsLogin");
+        commands.Instance = "service-b";
+        try { using var ignored = await native.BeginAsync(baseline.Revision, default); throw new Exception("Restart reused login"); }
+        catch (InvalidDataException) { Check(commands.UpCalls == 0); }
+        commands.Instance = "service-a";
+        var generation = 0;
+        var torn = new TailscaleNativeLogin(commands.Run, () => { }, _ => Task.FromResult((++generation).ToString()));
+        try { await torn.ReadAsync(default); throw new Exception("Torn service accepted"); }
+        catch (InvalidDataException) { Check(commands.UpCalls == 0); }
         using(var pending=await native.BeginAsync(baseline.Revision,default))
         {
             Check(pending.State=="awaiting-browser" && pending.Observation?.PreferencesRevision==baseline.PreferencesRevision);
@@ -74,7 +82,7 @@ internal static class TailscaleLoginChecks
         {
             if(args[0]=="status" && ++reads==4) commands.WrongChallenge=true;
             return commands.Run(args,ct);
-        },()=>{});
+        },()=>{},commands.Service);
         try { using var ignored=await changing.ReadChallengeAsync(fingerprint,baseline.PreferencesRevision,default);throw new Exception("Mid-read challenge change accepted"); }
         catch(InvalidDataException) { Check(commands.UpCalls==1); }
         commands.WrongChallenge=false;
@@ -97,17 +105,17 @@ internal static class TailscaleLoginChecks
         commands.ChangePreferences=true;
         try { using var ignored=await native.BeginAsync(baseline.Revision,default);throw new Exception("Preference changes hidden"); }
         catch(InvalidDataException ex) { Check(ex.Message=="tailscale.login.invalid_output"); }
-        commands=new Commands(frame,url) { WrongChallenge=true }; native=new(commands.Run,()=>{});baseline=await native.ReadAsync(default);
+        commands=new Commands(frame,url) { WrongChallenge=true }; native=new(commands.Run,()=>{},commands.Service);baseline=await native.ReadAsync(default);
         try { using var ignored=await native.BeginAsync(baseline.Revision,default);throw new Exception("Foreign challenge accepted"); }
         catch(InvalidDataException ex) { Check(ex.Message=="tailscale.login.invalid_output"); }
-        commands=new Commands(frame+"\n{\"BackendState\":\"Running\"}",url) { Complete=true };native=new(commands.Run,()=>{});baseline=await native.ReadAsync(default);
+        commands=new Commands(frame+"\n{\"BackendState\":\"Running\"}",url) { Complete=true };native=new(commands.Run,()=>{},commands.Service);baseline=await native.ReadAsync(default);
         using(var done=await native.BeginAsync(baseline.Revision,default)) Check(done.State=="completed" && done.Observation?.BackendState=="Running" && done.TakeAuthenticationUrl() is null);
-        commands=new Commands(frame,url) { CaptureTimedOut=true }; native=new(commands.Run,()=>{});baseline=await native.ReadAsync(default);
+        commands=new Commands(frame,url) { CaptureTimedOut=true }; native=new(commands.Run,()=>{},commands.Service);baseline=await native.ReadAsync(default);
         try { using var ignored=await native.BeginAsync(baseline.Revision,default);throw new Exception("Process timeout accepted as a challenge"); }
         catch(InvalidDataException ex) { Check(ex.Message=="tailscale.login.invalid_output" && commands.UpCalls==1); }
         using(var cancellation=new CancellationTokenSource())
         {
-            commands=new Commands(frame,url) { CancelAfterUp=cancellation }; native=new(commands.Run,()=>{});baseline=await native.ReadAsync(default);
+            commands=new Commands(frame,url) { CancelAfterUp=cancellation }; native=new(commands.Run,()=>{},commands.Service);baseline=await native.ReadAsync(default);
             try { using var ignored=await native.BeginAsync(baseline.Revision,cancellation.Token);throw new Exception("In-flight cancellation ignored"); }
             catch(OperationCanceledException ex) { Check(commands.UpCalls==1 && !ex.ToString().Contains("0123456789abcdef")); }
         }
@@ -121,6 +129,9 @@ internal static class TailscaleLoginChecks
     }
     internal sealed class Commands(string output,string url)
     {
+        internal string Instance = "service-a";
+        internal string? Network;
+        internal Task<string> Service(CancellationToken ct) => Task.FromResult(Instance);
         internal bool Started,ChangePreferences,WrongChallenge,Complete,CaptureTimedOut;
         internal CancellationTokenSource? CancelAfterUp;
         internal int UpCalls,TrustChecks;
@@ -134,7 +145,8 @@ internal static class TailscaleLoginChecks
             }
             if(!arguments.SequenceEqual(new[]{arguments[0],"--json"}) || arguments[0] is not ("status" or "get")) throw new Exception("Unexpected login observation command");
             var text=arguments[0]=="get" ? JsonSerializer.Serialize(new Dictionary<string,object> { ["accept-dns"]=!(Started&&ChangePreferences),["accept-routes"]=false })
-                : JsonSerializer.Serialize(new { Version="1.test",BackendState=Started&&Complete?"Running":"NeedsLogin",Self=new { ID=Started&&Complete?"node":"" },
+                : JsonSerializer.Serialize(new { Version="1.test",BackendState=Started&&Complete?"Running":"NeedsLogin",Self=new { ID=Started&&Complete?"node":"", UserID=Started&&Complete?17:0 },
+                    CurrentTailnet=Started&&Complete || Network != null ? new { Name=Network ?? "network" } : null,
                     AuthURL=Started&&!Complete?(WrongChallenge?url.Replace("0123456789abcdef","abcdef0123456789"):url):"" });
             return Task.FromResult(new TailscaleCapturedResult("exited",0,text));
         }

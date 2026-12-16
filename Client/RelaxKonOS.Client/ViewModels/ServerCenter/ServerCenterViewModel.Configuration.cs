@@ -53,7 +53,7 @@ public partial class ServerCenterViewModel
             ErrorMessage = T("server_center.settings_first", "Apply or discard setting changes before firewall actions.");
             return Task.CompletedTask;
         }
-        return PerformInstalledOperationAsync(ServerDeploymentKind.Firewall, ServerDataRetention.Retain, cancellationToken, removeFirewallRules: remove);
+        return PerformInstalledOperationAsync(ServerDeploymentKind.Firewall, cancellationToken, removeFirewallRules: remove);
     }
     public string ComponentsText => T("server_center.components", "Components");
     public string SettingsText => T("server_center.installation_settings", "Installation settings");
@@ -153,6 +153,6 @@ public partial class ServerCenterViewModel
             ErrorMessage = T("server_center.configuration_unknown", "Refresh the installation first; complete configuration facts are required.");
             return;
         }
-        await PerformInstalledOperationAsync(ServerDeploymentKind.Configure, ServerDataRetention.Retain, cancellationToken);
+        await PerformInstalledOperationAsync(ServerDeploymentKind.Configure, cancellationToken);
     }
 }

@@ -73,6 +73,7 @@ public sealed class AppPermissionRequestService : IAppPermissionRequestService
 
             var decision = await OnUiThreadAsync(() => ShowPromptAsync(appId, permissionId, cancellationToken));
             cancellationToken.ThrowIfCancellationRequested();
+            cancellationToken.ThrowIfCancellationRequested();
             if (decision is { } persisted)
             {
                 _permissions.SetStatus(appId, permissionId, persisted);

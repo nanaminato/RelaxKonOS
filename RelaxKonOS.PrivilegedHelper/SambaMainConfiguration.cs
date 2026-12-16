@@ -1,27 +1,78 @@
+using RelaxKonOS.Server.FileServices;
+
 namespace RelaxKonOS.PrivilegedHelper;
 
-/// <summary>Owns placement of RelaxKonOS's single Samba include inside the global section.</summary>
+/// <summary>Ordinary share edits never insert, repair or move global configuration.</summary>
 internal static class SambaMainConfiguration
 {
-    internal static bool TryEnsureManagedInclude(string main, string marker, string include, out string candidate)
+    internal static bool HasManagedInclude(string main, string marker, string include)
     {
-        candidate = main;
-        var lines = main.Split('\n').ToList();
-        var markerCount = lines.Count(line => line.TrimEnd('\r') == marker);
-        var includeCount = lines.Count(line => line.Trim().Equals(include, StringComparison.OrdinalIgnoreCase));
-        if (markerCount > 1 || includeCount > 1 || markerCount != includeCount) return false;
-
-        // Normalize our own pair even when it already exists. Older builds put it immediately
-        // after [global]; an included share then made later global options belong to that share.
-        lines.RemoveAll(line => line.TrimEnd('\r') == marker || line.Trim().Equals(include, StringComparison.OrdinalIgnoreCase));
-        var global = lines.FindIndex(line => line.Trim().Equals("[global]", StringComparison.OrdinalIgnoreCase));
-        if (global < 0) return false;
-        var firstShare = lines.FindIndex(global + 1, line => IsSectionHeader(line));
-        if (firstShare < 0) firstShare = lines.Count;
-        lines.Insert(firstShare, marker);
-        lines.Insert(firstShare + 1, include);
-        candidate = string.Join("\n", lines);
+        var lines = main.Split('\n').Select(line => line.Trim()).ToArray();
+        var position = Array.IndexOf(lines, marker);
+        if (position <= 0 || position + 1 >= lines.Length || lines[position + 1] != include
+            || lines.Count(line => line == marker) != 1
+            || lines.Count(line => line.Equals("[global]", StringComparison.OrdinalIgnoreCase)) != 1)
+            return false;
+        var section = "";
+        for (var index = 0; index < lines.Length; index++)
+        {
+            var line = lines[index];
+            if (line.EndsWith('\\')) return false;
+            if (IsSectionHeader(line)) { section = line; continue; }
+            if (index == position && !section.Equals("[global]", StringComparison.OrdinalIgnoreCase)) return false;
+            if (line.Length == 0 || line[0] is '#' or ';' || index == position + 1) continue;
+            var separator = line.IndexOf('=');
+            if (separator < 1) return false;
+            var key = string.Concat(line[..separator].Where(c => !char.IsWhiteSpace(c))).ToLowerInvariant();
+            if (key is "include" or "configfile" or "configbackend" or "registryshares"
+                || index > position && section.Equals("[global]", StringComparison.OrdinalIgnoreCase)) return false;
+        }
         return true;
+    }
+
+    internal const string Main = "/etc/samba/smb.conf";
+    internal const string Dedicated = "/etc/samba/relaxkonos.conf";
+    private const string Marker = "# RelaxKonOS SMB managed include - do not edit";
+
+    // The candidate must have exactly the same two-file topology as the existing
+    // managed entry. Neither the main file nor a sibling share may be rewritten.
+    internal static SambaSourceGraph Inspect(SambaServiceEntry service, byte[] main, byte[] body)
+    {
+        if (service.Configuration != Main ||
+            !HasManagedInclude(System.Text.Encoding.UTF8.GetString(main), Marker, "include = " + Dedicated))
+            throw new InvalidDataException();
+        var graph = SambaSourceGraph.Read(new Pair(main, body), Main, default);
+        if (graph.Gaps.Count != 0 || graph.Files.Count != 2 || graph.Files[1] is not
+            { Parent: 0, Dedicated: true, Include: { Continued: false, Value: Dedicated } }
+            || !graph.Files[1].InitialSection.Equals("global", StringComparison.OrdinalIgnoreCase))
+            throw new InvalidDataException();
+        var fields = new SambaFields(graph);
+        if (graph.Sections.Any(name => fields.Ownership(name) ==
+            RelaxKonOS.Protocol.FileServices.ShareOwnershipEvidence.Unknown)) throw new InvalidDataException();
+        return graph;
+    }
+
+    private sealed class Pair(byte[] main, byte[] body) : ISambaSource
+    {
+        public SambaInput? Read(SambaInput? parent, string location, int remainingBytes, CancellationToken ct) =>
+            (parent?.Identity, location) switch
+            {
+                (null, Main) => new(Main, "main", main),
+                (Main, Dedicated) => new(Dedicated, "include", body),
+                _ => null
+            };
+        public bool Unchanged(SambaInput file, CancellationToken ct) => true;
+    }
+
+    internal enum Publication { Changed, Failed, ConfigurationOnly, Reloaded }
+
+    internal static async Task<Publication> VerifyAsync(SambaServiceEntry entry, Func<Task<bool>> current,
+        Func<Task<bool>> reload, Func<Task<bool>> healthy)
+    {
+        if (!await current()) return Publication.Changed;
+        if (entry.Pid == 0) return Publication.ConfigurationOnly;
+        if (!await reload() || !await healthy()) return Publication.Failed;
+        return await current() ? Publication.Reloaded : Publication.Changed;
     }
 
     private static bool IsSectionHeader(string line)

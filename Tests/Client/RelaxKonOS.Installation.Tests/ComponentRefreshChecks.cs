@@ -36,6 +36,22 @@ internal static class ComponentRefreshChecks
                     && model.RegisterPackageText.Resolve() == LocalizedText.Get("component_center.package.acknowledge"),
                     "A managed package verified after an external update reports the change and offers acknowledgement");
             }
+            var delayed = new TaskCompletionSource<ComponentStateView>(TaskCreationOptions.RunContinuationsAsynchronously);
+            lifecycle.Delayed = delayed;
+            var refresh = model.RefreshComponentStatesAsync();
+            Check(!refresh.IsCompleted, "Refresh has a pending read");
+            var pendingId = lifecycle.Reads.Last();
+            var count = lifecycle.Reads.Count;
+            runtime.CanRead = false;
+            Check(lifecycle.PendingToken.IsCancellationRequested, "Revocation cancels the outstanding read");
+            runtime.CanRead = true;
+            lifecycle.Delayed = null;
+            delayed.SetResult(ComponentViewFixture.Create(pendingId, null, [], []));
+            await refresh;
+            Check(lifecycle.Reads.Count == count && lifecycle.Plans == 0,
+                "A previous refresh cannot resume after read access is restored");
+            Check(model.VisibleRoots.SelectMany(root => root.DescendantsAndSelf()).All(node => node.Version != "1.2.3"),
+                "Revocation clears the old component state");
             lifecycle.Denied = true;
             await model.RefreshComponentStatesAsync();
             Check(model.VisibleRoots.SelectMany(root => root.DescendantsAndSelf()).Where(node => node.ComponentId != null).All(node => node.Version != "1.2.3"), "Failed refresh removes stale versions");
@@ -46,13 +62,16 @@ internal static class ComponentRefreshChecks
         public readonly List<string> Reads = [];
         public int Plans;
         public bool Denied;
+        public TaskCompletionSource<ComponentStateView>? Delayed;
+        public CancellationToken PendingToken;
         public Task<ComponentStateView> StateAsync(string id, CancellationToken ct)
         {
             Reads.Add(id);
+            if (Delayed is not null) { PendingToken = ct; return Delayed.Task; }
             if (Denied || id == "nginx") throw new HttpRequestException("offline");
             var target = new RuntimeTarget(platform, "x64", null, null, RuntimeInstallMode.SystemPackage, "systemd");
             var verified = new ComponentInstalledPackage(id, "1.2.3", "amd64", new('a', 64));
-            var managed = new ComponentStateView(id, new(id, "host", 1, RuntimeOwnership.Managed, ComponentSourceMode.SystemPackage,
+            var managed = ComponentViewFixture.Create(id, new(id, "host", 1, RuntimeOwnership.Managed, ComponentSourceMode.SystemPackage,
                 target, "1.2.3", false), [], [], InstalledPackage: verified);
             return Task.FromResult(id switch
             {

@@ -23,7 +23,7 @@ internal sealed partial class NginxWebServerManager
     {
         var instance = (await DiscoverAsync(cancellationToken)).FirstOrDefault(candidate => candidate.Id == instanceId);
         if (instance is null || instance.ManagementMode is not (WebServerManagementMode.Integrated or WebServerManagementMode.Managed)) return null;
-        return await ReadSitesAsync(instance, cancellationToken);
+        return await ReadSiteMetadataAsync(instance, cancellationToken);
     }
 
     public Task<WebServerSiteDto?> UpsertSiteAsync(string instanceId, UpsertWebServerSiteRequest request, CancellationToken cancellationToken) =>
@@ -62,7 +62,7 @@ internal sealed partial class NginxWebServerManager
         {
             if (await operations.HasPendingConfigurationBarrierAsync(instance.Id, cancellationToken))
                 throw new WebServerSiteApplyException("webserver.site_save_failed");
-            var sites = (await ReadSitesAsync(instance, cancellationToken)).ToList();
+            var sites = (await ReadSiteMetadataAsync(instance, cancellationToken)).ToList();
             var index = sites.FindIndex(item => item.Id == site.Id);
             WebServerSiteConcurrency.RequireCurrent(index >= 0 ? sites[index] : null, request.ExpectedUpdatedAt);
             var config = Path.Combine(directory, site.Id + ".conf");
@@ -126,9 +126,11 @@ internal sealed partial class NginxWebServerManager
                 throw new WebServerSiteApplyException(applyProblem);
             }
             if (recordTrackedBinding is not null) return site; // The receipt-backed reconciliation owns metadata and backup retirement.
+            var changesTls = site.HttpsEnabled || index >= 0 && sites[index].HttpsEnabled;
             if (index >= 0) sites[index] = site; else sites.Add(site);
-            if (!await WriteSitesAsync(directory, sites, cancellationToken))
+            if (!await WriteSiteMetadataAsync(directory, sites, cancellationToken))
                 throw new WebServerSiteApplyException("webserver.site_save_failed");
+            if (changesTls) await RecordCertificateBindingAsync(instance, site, directory, cancellationToken);
             logger.LogInformation("Nginx site saved successfully. InstanceId={InstanceId}, SiteId={SiteId}, ListenPort={ListenPort}, SitesDirectory={SitesDirectory}", instance.Id, site.Id, site.Bindings[0].Port, directory);
             return site;
         }
@@ -147,7 +149,7 @@ internal sealed partial class NginxWebServerManager
         try
         {
             if (await operations.HasPendingConfigurationBarrierAsync(instance.Id, cancellationToken)) return null;
-            var sites = (await ReadSitesAsync(instance, cancellationToken)).ToList();
+            var sites = (await ReadSiteMetadataAsync(instance, cancellationToken)).ToList();
             var existing = sites.SingleOrDefault(site => site.Id == siteId);
             WebServerSiteConcurrency.RequireCurrent(existing, request.ExpectedUpdatedAt);
             if (!sites.RemoveAll(site => site.Id == siteId).Equals(1)) return false;
@@ -159,7 +161,8 @@ internal sealed partial class NginxWebServerManager
             {
                 if (await ReloadAfterTestAsync(instance, cancellationToken) is not null) { _ = await MoveNginxFileAsync(backup, config, overwrite: false, cancellationToken); _ = await ReloadAfterTestAsync(instance, cancellationToken); return null; }
                 if (!await DeleteNginxFileAsync(backup, cancellationToken)) return null;
-                if (!await WriteSitesAsync(directory, sites, cancellationToken)) return null;
+                if (!await WriteSiteMetadataAsync(directory, sites, cancellationToken)) return null;
+                if (existing?.HttpsEnabled == true) await metadata.SetBindingAsync(instance.Id, siteId, null, cancellationToken);
                 return true;
             }
             finally { if (File.Exists(backup) && !File.Exists(config)) _ = await MoveNginxFileAsync(backup, config, overwrite: false, CancellationToken.None); }
@@ -183,7 +186,7 @@ internal sealed partial class NginxWebServerManager
         await IntegrationGate.WaitAsync(cancellationToken);
         try
         {
-            var sites = await ReadSitesAsync(instance, cancellationToken);
+            var sites = await ReadSiteMetadataAsync(instance, cancellationToken);
             var path = Path.Combine(directory, $"{siteId}.conf");
             bool? markerMatches;
             try
@@ -200,7 +203,7 @@ internal sealed partial class NginxWebServerManager
         finally { IntegrationGate.Release(); }
     }
 
-    private async Task<IReadOnlyList<WebServerSiteDto>> ReadSitesAsync(WebServerDto instance, CancellationToken cancellationToken)
+    private async Task<IReadOnlyList<WebServerSiteDto>> ReadSiteMetadataAsync(WebServerDto instance, CancellationToken cancellationToken)
     {
         var directory = GetSitesDirectory(instance);
         if (directory is null) return [];
@@ -252,7 +255,7 @@ internal sealed partial class NginxWebServerManager
         return null;
     }
 
-    private async Task<bool> WriteSitesAsync(string directory, IReadOnlyList<WebServerSiteDto> sites, CancellationToken cancellationToken)
+    private async Task<bool> WriteSiteMetadataAsync(string directory, IReadOnlyList<WebServerSiteDto> sites, CancellationToken cancellationToken)
     {
         var path = Path.Combine(directory, "sites.json");
         var stage = path + ".stage";

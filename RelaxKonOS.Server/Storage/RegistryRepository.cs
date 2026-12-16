@@ -54,7 +54,9 @@ public sealed class InMemoryRegistryRepository : IRegistryRepository
         {
             var revision = _entries.TryGetValue(Key(entry), out var current) ? current.Revision : 0;
             if (revision != expectedRevision) return null;
-            return Upsert(entry);
+            var next = Copy(entry);
+            next.Revision = revision + 1;
+            return Upsert(next);
         }
     }
     public bool Delete(Guid userId, RegistryScope scope, Guid scopeId, string path, string name)

@@ -31,6 +31,9 @@ public interface ILargeFileUploader
         Action<LargeFileUploadProgress>? progress, CancellationToken ct = default);
 }
 
+/// <summary>Only the stable journal key survives a login. In-flight work belongs to the exact login instance.</summary>
+public sealed record UploadBinding(string JournalKey, object Login);
+
 /// <summary>
 /// Drives one session from "nothing sent" to "file exists on the server".
 /// </summary>
@@ -50,7 +53,7 @@ public interface ILargeFileUploader
 public sealed class LargeFileUploader(
     IExplorerUploadChannel channel,
     UploadResumeJournal journal,
-    Func<string?> serverKey,
+    Func<UploadBinding?> currentBinding,
     Func<int, TimeSpan>? retryDelay = null) : ILargeFileUploader
 {
     /// <summary>Chunk attempts allowed before the file is reported as failed (the session is kept).</summary>
@@ -74,7 +77,7 @@ public sealed class LargeFileUploader(
         if (!FileUploadNamePolicyBridge.IsSingleComponent(request.FileName))
             throw new ArgumentException(LocalizedText.Format("explorer.upload.problem.invalid_file_name", request.FileName), nameof(request));
 
-        var key = serverKey();
+        var key = currentBinding() ?? throw Expired();
         UploadSessionDto session;
         try
         {
@@ -86,47 +89,69 @@ public sealed class LargeFileUploader(
             // terminal, so that session and its entry go together. A session this attempt had itself just
             // opened is the one case nothing can be done about: its id never reached the client, so the
             // server's idle lifetime is the only cleanup left.
-            if (key is not null
-                && journal.Find(key, request.SourcePath, request.Length, request.LastWriteUtc) is { } remembered)
-                await AbandonAsync(remembered.UploadId);
+            if (journal.Find(key.JournalKey, request.SourcePath, request.TargetDirectoryPath, request.FileName, request.Length, request.LastWriteUtc) is { } remembered)
+                await AbandonAsync(key, remembered.UploadId);
             throw;
         }
 
+        RequireCurrent(key);
+        ValidateSession(session, request.Length);
         var uploadId = session.UploadId;
         var confirmed = session.Offset;
+        var resumedBytes = confirmed > 0;
         var chunkSize = CeilingOf(session);
         var floor = FloorOf(session);
         var failures = 0;
 
         using var source = new FileStream(request.SourcePath, FileMode.Open, FileAccess.Read, FileShare.Read, 81_920,
             FileOptions.Asynchronous | FileOptions.SequentialScan);
+        async Task VerifySourceAsync()
+        {
+            RequireCurrent(key);
+            if (source.Length == request.Length && File.GetLastWriteTimeUtc(source.SafeFileHandle) == request.LastWriteUtc.UtcDateTime)
+                return;
+            await AbandonAsync(key, uploadId);
+            throw new IOException(LocalizedText.Get("explorer.upload.problem.local_file_changed"));
+        }
+
         try
         {
-            // A file that changed after the session was opened would be published as a mix of two versions.
-            if (source.Length != request.Length)
-            {
-                await AbandonAsync(uploadId);
-                throw new IOException(LocalizedText.Get("explorer.upload.problem.local_file_changed"));
-            }
-
+            await VerifySourceAsync();
             Record(key, request, uploadId);
             await PumpAsync();
 
+            var commitPrompted = false;
             while (true)
             {
+                await VerifySourceAsync();
                 try
                 {
-                    var entry = await channel.CommitAsync(uploadId, null, ct);
-                    journal.Remove(uploadId);
+                    string? contentHash = null;
+                    if (resumedBytes)
+                    {
+                        // The prefix was uploaded by a different attempt. Matching length and
+                        // timestamp do not establish that it still belongs to this source.
+                        source.Position = 0;
+                        contentHash = "sha256-" + Convert.ToHexStringLower(await SHA256.HashDataAsync(source, ct));
+                        await VerifySourceAsync();
+                    }
+                    var entry = await channel.CommitAsync(uploadId, contentHash, ct);
+                    RequireCurrent(key);
+                    journal.Remove(key.JournalKey, uploadId);
                     return entry;
+                }
+                catch (UploadChannelException exception) when (exception.ProblemCode == FileUploadProblemCodes.HashMismatch)
+                {
+                    RequireCurrent(key);
+                    await AbandonAsync(key, uploadId);
+                    throw new IOException(LocalizedText.Get("explorer.upload.problem.local_file_changed"), exception);
                 }
                 catch (UploadChannelException exception) when (exception.ProblemCode == FileUploadProblemCodes.Incomplete
                                                               || exception.ProblemCode == FileUploadProblemCodes.OffsetMismatch)
                 {
                     // The server holds fewer bytes than the client believed. Adopt its number and send the
                     // remainder instead of failing a transfer that is nearly done.
-                    var authoritative = exception.AuthoritativeOffset
-                        ?? (await channel.GetSessionAsync(uploadId, ct)).Offset;
+                    var authoritative = await ResynchroniseAsync(exception.AuthoritativeOffset);
                     confirmed = authoritative;
                     if (authoritative >= request.Length)
                         throw new IOException(LocalizedText.Get("explorer.upload.problem.server_length_mismatch"));
@@ -134,8 +159,9 @@ public sealed class LargeFileUploader(
                 }
                 catch (UploadChannelException exception) when (exception.IsElevationRequired)
                 {
-                    // The directory refused a write that succeeded at create time. Authorization is asked for
-                    // once more here; a session that was created directly normally never reaches this branch.
+                    RequireCurrent(key);
+                    if (commitPrompted) throw;
+                    commitPrompted = true;
                     if (!await requestElevation([request.TargetDirectoryPath], FileElevationCapability.Upload))
                         throw new UnauthorizedAccessException(LocalizedText.Get("explorer.upload.problem.elevation_required"));
                 }
@@ -146,43 +172,90 @@ public sealed class LargeFileUploader(
             // Cancelling is terminal and must leave nothing behind. Without this, a cancelled multi-gigabyte
             // upload keeps a hidden staging file in the user's own directory for the rest of the session's
             // idle lifetime, and the journal still offers to "continue" a file the user cancelled.
-            await AbandonAsync(uploadId);
+            await AbandonAsync(key, uploadId);
             throw;
+        }
+
+        async Task<long> ResynchroniseAsync(long? hint)
+        {
+            RequireCurrent(key);
+            progress?.Invoke(new LargeFileUploadProgress(0, 0, true));
+            RequireCurrent(key);
+            if (hint is { } offset)
+            {
+                if (offset < 0 || offset > request.Length)
+                    throw new IOException(LocalizedText.Get("explorer.upload.problem.server_length_mismatch"));
+                return offset;
+            }
+            UploadSessionDto current;
+            try { current = await channel.GetSessionAsync(uploadId, ct); }
+            catch (UploadChannelException error) when (error.IsElevationRequired)
+            {
+                RequireCurrent(key);
+                if (!await requestElevation([request.TargetDirectoryPath], FileElevationCapability.Upload))
+                    throw new UnauthorizedAccessException(LocalizedText.Get("explorer.upload.problem.elevation_required"));
+                RequireCurrent(key);
+                current = await channel.GetSessionAsync(uploadId, ct);
+            }
+            RequireCurrent(key);
+            ValidateSession(current, request.Length, uploadId);
+            return current.Offset;
         }
 
         async Task PumpAsync()
         {
+            var prompted = false;
             while (confirmed < request.Length)
             {
                 ct.ThrowIfCancellationRequested();
+                RequireCurrent(key);
                 var length = Math.Min(chunkSize, request.Length - confirmed);
                 try
                 {
-                    var newOffset = await SendChunkAsync(uploadId, source, confirmed, length, progress, ct);
-                    if (newOffset <= confirmed)
+                    var newOffset = await SendChunkAsync(key, uploadId, source, confirmed, length, progress, ct);
+                    RequireCurrent(key);
+                    if (newOffset <= confirmed || newOffset > confirmed + length)
                         throw new UploadChannelException(null, null, null, isTransport: true, LocalizedText.Get("explorer.upload.problem.server_confirmed_nothing"));
+                    prompted = false;
                     confirmed = newOffset;
                     failures = 0;
                     var ceiling = CeilingOf(session);
                     if (chunkSize < ceiling) chunkSize = Math.Min(ceiling, chunkSize * 2);
                     progress?.Invoke(new LargeFileUploadProgress(confirmed, 0, false));
                 }
+                catch (UploadChannelException exception) when (exception.IsElevationRequired)
+                {
+                    RequireCurrent(key);
+                    if (prompted || !await requestElevation([request.TargetDirectoryPath], FileElevationCapability.Upload))
+                        throw new UnauthorizedAccessException(LocalizedText.Get("explorer.upload.problem.elevation_required"));
+                    prompted = true;
+                    RequireCurrent(key);
+                    var resumed = await channel.GetSessionAsync(uploadId, ct);
+                    RequireCurrent(key);
+                    ValidateSession(resumed, request.Length, uploadId);
+                    confirmed = resumed.Offset;
+                }
                 catch (UploadChannelException exception) when (exception.IsSessionLost)
                 {
+                    RequireCurrent(key);
                     // The server does not know this session any more: open a fresh one rather than retrying.
-                    journal.Remove(uploadId);
+                    journal.Remove(key.JournalKey, uploadId);
                     session = await CreateSessionAsync(request, key, requestElevation, ct);
+                    RequireCurrent(key);
+                    ValidateSession(session, request.Length);
                     uploadId = session.UploadId;
                     confirmed = session.Offset;
+                    resumedBytes = confirmed > 0;
                     chunkSize = CeilingOf(session);
                     floor = FloorOf(session);
                     Record(key, request, uploadId);
                 }
                 catch (UploadChannelException exception) when (exception.IsUnauthorized)
                 {
+                    RequireCurrent(key);
                     if (!await channel.RefreshSessionAsync(ct))
                         throw new UnauthorizedAccessException(LocalizedText.Get("explorer.upload.problem.session_expired"));
-                    confirmed = await ResynchroniseAsync(uploadId, exception.AuthoritativeOffset, progress, ct);
+                    confirmed = await ResynchroniseAsync(exception.AuthoritativeOffset);
                 }
                 catch (UploadChannelException exception) when (exception.CanContinue)
                 {
@@ -195,7 +268,7 @@ public sealed class LargeFileUploader(
                     var previous = confirmed;
                     if (exception.ProblemCode == FileUploadProblemCodes.ChunkTooLarge)
                         chunkSize = Math.Max(floor, chunkSize / 2);
-                    confirmed = await ResynchroniseAsync(uploadId, exception.AuthoritativeOffset, progress, ct);
+                    confirmed = await ResynchroniseAsync(exception.AuthoritativeOffset);
                     if (confirmed <= previous)
                     {
                         if (++failures >= MaximumTransportFailures)
@@ -213,28 +286,40 @@ public sealed class LargeFileUploader(
                         throw new IOException(LocalizedText.Format("explorer.upload.problem.retry_exhausted", failures), exception);
                     await DelayAsync(failures, ct);
                     chunkSize = Math.Max(floor, chunkSize / 2);
-                    confirmed = await ResynchroniseAsync(uploadId, null, progress, ct);
+                    confirmed = await ResynchroniseAsync(null);
                 }
             }
         }
     }
 
-    private async Task<UploadSessionDto> EnsureSessionAsync(LargeFileUploadRequest request, string? key,
+    private async Task<UploadSessionDto> EnsureSessionAsync(LargeFileUploadRequest request, UploadBinding key,
         Func<IReadOnlyList<string>, FileElevationCapability, Task<bool>> requestElevation,
         Action<LargeFileUploadProgress>? progress, CancellationToken ct)
     {
-        if (key is not null
-            && journal.Find(key, request.SourcePath, request.Length, request.LastWriteUtc) is { } remembered)
+        if (journal.Find(key.JournalKey, request.SourcePath, request.TargetDirectoryPath, request.FileName, request.Length, request.LastWriteUtc) is { } remembered)
         {
             try
             {
-                var existing = await channel.GetSessionAsync(remembered.UploadId, ct);
+                UploadSessionDto existing;
+                RequireCurrent(key);
+                try { existing = await channel.GetSessionAsync(remembered.UploadId, ct); }
+                catch (UploadChannelException error) when (error.IsElevationRequired)
+                {
+                    RequireCurrent(key);
+                    if (!await requestElevation([request.TargetDirectoryPath], FileElevationCapability.Upload))
+                        throw new UnauthorizedAccessException(LocalizedText.Get("explorer.upload.problem.elevation_required"));
+                    RequireCurrent(key);
+                    existing = await channel.GetSessionAsync(remembered.UploadId, ct);
+                }
+                RequireCurrent(key);
+                ValidateSession(existing, request.Length, remembered.UploadId);
                 progress?.Invoke(new LargeFileUploadProgress(existing.Offset, 0, false));
                 return existing;
             }
-            catch (UploadChannelException exception) when (exception.IsSessionLost || exception.StatusCode == 403)
+            catch (UploadChannelException exception) when (exception.IsSessionLost)
             {
-                journal.Remove(remembered.UploadId);
+                RequireCurrent(key);
+                journal.Remove(key.JournalKey, remembered.UploadId);
             }
             catch (Exception exception) when (exception is UploadChannelException or HttpRequestException
                                                   or IOException or OperationCanceledException)
@@ -250,27 +335,46 @@ public sealed class LargeFileUploader(
         return await CreateSessionAsync(request, key, requestElevation, ct);
     }
 
-    private async Task<UploadSessionDto> CreateSessionAsync(LargeFileUploadRequest request, string? key,
+    private void RequireCurrent(UploadBinding key)
+    {
+        if (!IsCurrent(key)) throw Expired();
+    }
+
+    private bool IsCurrent(UploadBinding key) => currentBinding() is { } current
+        && current.JournalKey == key.JournalKey && ReferenceEquals(current.Login, key.Login);
+
+    private static UnauthorizedAccessException Expired() =>
+        new(LocalizedText.Get("explorer.upload.problem.session_expired"));
+
+    private static void ValidateSession(UploadSessionDto session, long length, string? expectedId = null)
+    {
+        if (string.IsNullOrWhiteSpace(session.UploadId) || expectedId != null && session.UploadId != expectedId
+            || session.Length != length || session.Offset < 0 || session.Offset > length || session.ChunkSize <= 0)
+            throw new IOException(LocalizedText.Get("explorer.upload.problem.server_length_mismatch"));
+    }
+
+    private async Task<UploadSessionDto> CreateSessionAsync(LargeFileUploadRequest request, UploadBinding key,
         Func<IReadOnlyList<string>, FileElevationCapability, Task<bool>> requestElevation, CancellationToken ct)
     {
         var body = new CreateUploadRequest(request.TargetDirectoryPath, request.FileName, request.Length, request.LastWriteUtc);
         var idempotencyKey = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(
-            $"{key}\0{request.TargetDirectoryPath}\0{request.FileName}\0{request.SourcePath}\0{request.Length}\0{request.LastWriteUtc:O}")))[..32];
+            $"{key.JournalKey}\0{request.TargetDirectoryPath}\0{request.FileName}\0{request.SourcePath}\0{request.Length}\0{request.LastWriteUtc:O}")))[..32];
         try
         {
+            RequireCurrent(key);
             return await channel.CreateSessionAsync(body, idempotencyKey, ct);
         }
         catch (UploadChannelException exception) when (exception.IsElevationRequired)
         {
-            // Elevation is settled once, here. The session then carries the decision, so no chunk can be
-            // refused mid-transfer and no dialog appears after forty minutes of uploading.
+            RequireCurrent(key);
             if (!await requestElevation([request.TargetDirectoryPath], FileElevationCapability.Upload))
                 throw new UnauthorizedAccessException(LocalizedText.Get("explorer.upload.problem.elevation_required"));
+            RequireCurrent(key);
             return await channel.CreateSessionAsync(body, idempotencyKey, ct);
         }
     }
 
-    private async Task<long> SendChunkAsync(string uploadId, Stream source, long offset, long length,
+    private async Task<long> SendChunkAsync(UploadBinding key, string uploadId, Stream source, long offset, long length,
         Action<LargeFileUploadProgress>? progress, CancellationToken ct)
     {
         using var stall = new CancellationTokenSource();
@@ -282,6 +386,7 @@ public sealed class LargeFileUploader(
         {
             return await channel.SendChunkAsync(uploadId, offset, length, source, () =>
             {
+                RequireCurrent(key);
                 inFlight += 81_920;
                 if (inFlight > length) inFlight = length;
                 watchdog.Touch();
@@ -296,22 +401,9 @@ public sealed class LargeFileUploader(
         }
     }
 
-    private async Task<long> ResynchroniseAsync(string uploadId, long? hint, Action<LargeFileUploadProgress>? progress,
-        CancellationToken ct)
+    private void Record(UploadBinding key, LargeFileUploadRequest request, string uploadId)
     {
-        progress?.Invoke(new LargeFileUploadProgress(0, 0, true));
-        if (hint is { } offset) return offset;
-        try { return (await channel.GetSessionAsync(uploadId, ct)).Offset; }
-        catch (UploadChannelException exception) when (exception.IsSessionLost)
-        {
-            throw new UploadChannelException(exception.ProblemCode, exception.StatusCode, null, false, exception.Message);
-        }
-    }
-
-    private void Record(string? key, LargeFileUploadRequest request, string uploadId)
-    {
-        if (key is null) return;
-        journal.Record(new UploadJournalEntry(uploadId, key, request.TargetDirectoryPath, request.FileName,
+        journal.Record(new UploadJournalEntry(uploadId, key.JournalKey, request.TargetDirectoryPath, request.FileName,
             request.SourcePath, request.Length, request.LastWriteUtc, DateTimeOffset.UtcNow));
     }
 
@@ -322,10 +414,12 @@ public sealed class LargeFileUploader(
     /// not be completed. A session the client never learns the id of is left to the server's idle lifetime,
     /// which exists for exactly this.
     /// </summary>
-    private async Task AbandonAsync(string uploadId)
+    private async Task AbandonAsync(UploadBinding key, string uploadId)
     {
-        try { journal.Remove(uploadId); }
+        if (!IsCurrent(key)) return;
+        try { journal.Remove(key.JournalKey, uploadId); }
         catch (Exception) { /* A journal that cannot be written is a separate problem; the cancel stands. */ }
+        if (!IsCurrent(key)) return;
         try { await channel.AbortAsync(uploadId, CancellationToken.None); }
         catch (Exception) { /* The server expires it on its own. */ }
     }

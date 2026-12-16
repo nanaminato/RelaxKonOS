@@ -15,12 +15,28 @@ public sealed class RemoteFileServicesClient(HttpClient http, IAuthSession sessi
 {
     public Task<FileServiceStatusDto> GetStatusAsync(CancellationToken ct = default) => Send<FileServiceStatusDto>(HttpMethod.Get, FileServiceApiRoutes.Status, ct);
     public Task<FileServiceCapabilitiesDto> GetCapabilitiesAsync(CancellationToken ct = default) => Send<FileServiceCapabilitiesDto>(HttpMethod.Get, FileServiceApiRoutes.Capabilities, ct);
-    public Task<IReadOnlyList<FileShareDto>> ListSharesAsync(CancellationToken ct = default) => Send<IReadOnlyList<FileShareDto>>(HttpMethod.Get, FileServiceApiRoutes.Shares, ct);
+    public Task<Observation<FileShareItem>> ObserveSharesAsync(CancellationToken ct = default) => Send<Observation<FileShareItem>>(HttpMethod.Get, FileServiceApiRoutes.Shares, ct);
+    public Task<ShareChangeResult> ApplyShareChangeAsync(ApplyShareChange request, CancellationToken ct = default) =>
+        Send<ShareChangeResult>(HttpMethod.Post, FileServiceApiRoutes.ShareApply, ct, request);
+    public Task<IReadOnlyList<Guid>> ListPendingShareOperationsAsync(Guid? after, CancellationToken ct = default) =>
+        Send<IReadOnlyList<Guid>>(HttpMethod.Get, FileServiceApiRoutes.PendingOperations(after), ct);
+    public Task<ShareChangeResult> GetShareOperationAsync(Guid operationId, CancellationToken ct = default) =>
+        Send<ShareChangeResult>(HttpMethod.Get, FileServiceApiRoutes.Operation(operationId), ct);
+    public Task<ShareChangePreview> PreviewShareChangeAsync(ShareChangeIntent intent, CancellationToken ct = default) =>
+        Send<ShareChangePreview>(HttpMethod.Post, FileServiceApiRoutes.SharePreview, ct, intent);
+    public Task<ShareChangeResult> ApplySharePermissionsAsync(string shareRef, ApplySharePermissions request, CancellationToken ct = default) =>
+        Send<ShareChangeResult>(HttpMethod.Post, FileServiceApiRoutes.SharePermissionApply.Replace("{shareRef}",
+            Uri.EscapeDataString(shareRef), StringComparison.Ordinal), ct, request);
+    public Task<ShareCreationContext> GetShareCreationContextAsync(ShareCreationLocation location, CancellationToken ct = default) =>
+        Send<ShareCreationContext>(HttpMethod.Post, FileServiceApiRoutes.ShareCreationContext, ct, location);
+    public Task<SharePermissionPreview> PreviewSharePermissionsAsync(string shareRef, SharePermissionIntent intent, CancellationToken ct = default) =>
+        Send<SharePermissionPreview>(HttpMethod.Post, FileServiceApiRoutes.SharePermissionPreview.Replace("{shareRef}",
+            Uri.EscapeDataString(shareRef), StringComparison.Ordinal), ct, intent);
+    public Task<SharePermissionDetails> GetSharePermissionsAsync(string shareRef, CancellationToken ct = default) =>
+        Send<SharePermissionDetails>(HttpMethod.Get, FileServiceApiRoutes.SharePermissions.Replace("{shareRef}",
+            Uri.EscapeDataString(shareRef), StringComparison.Ordinal), ct);
     public Task<FileServiceConnectionInfoDto> GetConnectionAsync(CancellationToken ct = default) => Send<FileServiceConnectionInfoDto>(HttpMethod.Get, FileServiceApiRoutes.Connection, ct);
     public Task<FileServiceOperationResultDto> LifecycleAsync(SmbLifecycleAction action, CancellationToken ct = default) => Send<FileServiceOperationResultDto>(HttpMethod.Post, action switch { SmbLifecycleAction.Start => FileServiceApiRoutes.Start, SmbLifecycleAction.Stop => FileServiceApiRoutes.Stop, SmbLifecycleAction.Restart => FileServiceApiRoutes.Restart, _ => throw new ArgumentOutOfRangeException(nameof(action)) }, ct);
-    public Task<FileServiceOperationResultDto> CreateShareAsync(UpsertFileShareRequest request, CancellationToken ct = default) => Send<FileServiceOperationResultDto>(HttpMethod.Post, FileServiceApiRoutes.Shares, ct, request);
-    public Task<FileServiceOperationResultDto> UpdateShareAsync(string id, UpsertFileShareRequest request, CancellationToken ct = default) => Send<FileServiceOperationResultDto>(HttpMethod.Put, FileServiceApiRoutes.ShareById.Replace("{shareId}", Uri.EscapeDataString(id), StringComparison.Ordinal), ct, request);
-    public Task<FileServiceOperationResultDto> DeleteShareAsync(string id, CancellationToken ct = default) => Send<FileServiceOperationResultDto>(HttpMethod.Delete, FileServiceApiRoutes.ShareById.Replace("{shareId}", Uri.EscapeDataString(id), StringComparison.Ordinal), ct);
     public Task<IReadOnlyList<FileServiceUserDto>> ListUsersAsync(CancellationToken ct = default) => Send<IReadOnlyList<FileServiceUserDto>>(HttpMethod.Get, FileServiceApiRoutes.Users, ct);
     public Task<FileServiceOperationResultDto> SetUserEnabledAsync(string username, bool enabled, CancellationToken ct = default) => Send<FileServiceOperationResultDto>(HttpMethod.Post, (enabled ? FileServiceApiRoutes.EnableUser : FileServiceApiRoutes.DisableUser).Replace("{username}", Uri.EscapeDataString(username), StringComparison.Ordinal), ct);
     public Task<FileServiceOperationResultDto> SetSambaPasswordAsync(string username, SetSambaPasswordRequest request, CancellationToken ct = default) => Send<FileServiceOperationResultDto>(HttpMethod.Put, FileServiceApiRoutes.UserPassword.Replace("{username}", Uri.EscapeDataString(username), StringComparison.Ordinal), ct, request);

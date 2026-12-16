@@ -1,0 +1,133 @@
+using RelaxKonOS.Client.Services.ServerCenter.UninstallPreview;
+using RelaxKonOS.Protocol.Common;
+using RelaxKonOS.Protocol.ServerCenter;
+
+internal static class UninstallImpactChecks
+{
+    private static PathFact Path(string name) => new(name, name, "volume", PathKind.Verified);
+    private static RootEvidence Root(RootRole role, string name) => new(role, Path(name));
+    private static ResourceReference Ref(ResourceKind kind, string name) => new(kind, Path(name));
+
+    public static void Run()
+    {
+        Check(ImpactPaths.CompareNames("/srv/rk-data", "/srv/rk-data-old", false) == PathRelation.Separate);
+        Check(ImpactPaths.CompareNames("/srv/rk-data", "/srv", false) == PathRelation.Inside);
+        Check(ImpactPaths.CompareNames("/srv/Web", "/srv/web", false) == PathRelation.Separate);
+        Check(ImpactPaths.CompareNames(@"C:\Local", "c:/local/app", true) == PathRelation.Contains);
+        Check(ImpactPaths.CompareNames(@"C:\Local", "D:/local/app", true) == PathRelation.Separate);
+        foreach (var bad in new[] { @"C:\", @"C:\a\..", @"\\host\folder", "C:/x:y", "C:/a\nb", "C:/a.", "C:/AUX" })
+            Check(ImpactPaths.CompareNames(bad, "C:/x", true) == PathRelation.Unknown);
+        foreach (var kind in Enum.GetValues<PathKind>().Except([PathKind.Verified]))
+            Check(ImpactPaths.Compare(Path("/data"), Path("/data/x") with { Kind = kind }, false).Relation == PathRelation.Unknown);
+        Check(ImpactPaths.Compare(Path("/data"), Path("/data/x") with { Volume = "other" }, false).Problem == PathProblem.Volume);
+        Check(ImpactPaths.Compare(Path("/data"), Path("/alias") with { Physical = "/data" }, false).Problem == PathProblem.Alias);
+
+        const string id = "rki-26691ddcd2e74b6080ee10052cddbe11";
+        var target = new PreviewTargetBinding(PreviewEntry.RemoteSsh, "host", 1, "account", "key", ServerInstallMode.LinuxSystem, id);
+        var summary = ObservationSummary.Create(DateTimeOffset.UnixEpoch, [new("metadata", ObservationSourceStatus.Succeeded, [])]);
+        var facts = new UninstallEvidence(target, summary, target.Mode, id, Finding.Present,
+            [Root(RootRole.Data, "/var/lib/relaxkonos"), Root(RootRole.Program, "/opt/relaxkonos")],
+            [Ref(ResourceKind.PostgreSql, "/var/lib/relaxkonos/databases/a/data"),
+             Ref(ResourceKind.DatabaseBackup, "/var/lib/relaxkonos/postgresql-control/backups/a"),
+             Ref(ResourceKind.MySql, "/var/lib/relaxkonos/mysql/b/data"),
+             Ref(ResourceKind.Frp, "/var/lib/relaxkonos-components/frp") with { ManagedComponent = Removal.Frp },
+             Ref(ResourceKind.Share, "/var/lib"),
+             new(ResourceKind.Certificate, Path("/var/lib/relaxkonos/cert"), ResourceKind.Site, UsePhase.Reload),
+             new(ResourceKind.Job, Path("/srv/tasks"), null, UsePhase.Schedule, PlatformExecutor: true)],
+            "943938DB1F36E02314CAE8EA6DDDFE29C11FA0A9CCE6B3E34AD5D915C90214F0",
+            "98620A0F5B8C140116F64E5B9F98D58578573A190BE6EF2FB702538192B9D065",
+            EngineSource.Installed, Finding.Present, Finding.Present, Finding.Present, Finding.Absent, Finding.Present,
+            ReferenceInventoryComplete: true);
+        UninstallReport Evaluate(UninstallEvidence sample, bool delete = true) => UninstallImpactEvaluator.Evaluate(
+            new(sample.Target, new(delete ? ServerDataRetention.Delete : ServerDataRetention.Retain, Removal.None, SelectionOrigin.Retention), 1), sample);
+        var result = Evaluate(facts);
+        Check(result.Disposition == Disposition.ExpectedRefusal && result.Steps.Single(s => s.Action == ActionStep.Mihomo).Failure == Failure.MissingOwnership);
+        Check(result.Steps.Last().Reach == Reach.Blocked && result.Steps[1].Reach == Reach.Conditional);
+        Check(result.Impacts.Count(i => i.Location == RootRole.Data && i.Effect == ImpactKind.Delete) == 4);
+        Check(result.Impacts.Any(i => i.Effect == ImpactKind.SharedBackupRoot));
+        Check(result.Impacts.Single(i => i.Resource == ResourceKind.Frp).Step == ActionStep.Frp);
+        Check(result.Impacts.Any(i => i.Resource == ResourceKind.Share && i.Effect == ImpactKind.PartialTree));
+        Check(result.Impacts.Any(i => i.Consumer == ResourceKind.Site && i.Effect == ImpactKind.LostReference && i.Phase == UsePhase.Reload));
+        Check(result.Impacts.Count(i => i.Resource == ResourceKind.Job && i.Effect is ImpactKind.Retain or ImpactKind.Stop) == 2);
+        Check(result.Impacts.SequenceEqual(Evaluate(facts with { Resources = facts.Resources.Reverse().ToArray() }).Impacts));
+        Check(Evaluate(facts with { ShareConflict = Finding.Present }).Steps.Single(s => s.Failure != Failure.None).Failure == Failure.ShareConflict);
+        Check(Evaluate(facts with { CleanupProgram = Finding.Absent }).Steps.Single(s => s.Failure != Failure.None).Action == ActionStep.StopPlatform);
+        Check(Evaluate(facts with { EngineHash = null }).Disposition == Disposition.Indeterminate);
+        Check(Evaluate(facts with { InstallationId = ServerInstallationId.NewId() }).Impacts.Count == 0);
+        var user = facts with
+        {
+            Target = target with { Mode = ServerInstallMode.LinuxUser }, Mode = ServerInstallMode.LinuxUser,
+            EngineHash = "3EE6FF95C4F9C70A8ACBB333285EF6F4424924C9B66D885EB754A6221C3A06EC",
+            PersonalIdentityMatches = Finding.Present, ManifestInScope = Finding.Present,
+            Roots = [Root(RootRole.Data, "/d"), Root(RootRole.Config, "/cfg"), Root(RootRole.State, "/state"), Root(RootRole.Cache, "/cache")],
+            Resources = [Ref(ResourceKind.Program, "/d/server"), Ref(ResourceKind.Program, "/d/bin/tool"),
+                Ref(ResourceKind.PlatformDatabase, "/state/server/relaxkonos.db"), Ref(ResourceKind.Other, "/d/sibling")]
+        };
+        Check(Evaluate(user, false).Impacts.Count(i => i.Effect == ImpactKind.Delete) == 2);
+        Check(Evaluate(user).Impacts.Count(i => i.Effect == ImpactKind.Delete) == 3);
+        Check(Evaluate(user).Steps.All(s => s.Action is not (ActionStep.Smb or ActionStep.Mihomo)));
+        Check(Evaluate(user with { ManifestInScope = Finding.Absent }).Steps.First().Failure == Failure.ScopeRejected);
+        Check(Evaluate(user with { ManifestInScope = Finding.Absent }, false).Disposition == Disposition.Conditional);
+        var uncertainManifest = Evaluate(user with { ManifestInScope = Finding.Unknown });
+        Check(uncertainManifest.Disposition == Disposition.Indeterminate &&
+            uncertainManifest.Steps.First().Failure == Failure.None &&
+            uncertainManifest.Issues.Any(i => i.Code == "uninstall.manifest.unknown"));
+        var privateData = user with { Resources = [Ref(ResourceKind.Credentials, "/cfg/secrets"),
+            Ref(ResourceKind.Cache, "/cache"), Ref(ResourceKind.Audit, "/state/server/security-audit.db")] };
+        var erase = Evaluate(privateData);
+        Check(erase.Impacts.Any(i => i.Resource == ResourceKind.Credentials && i.Location == RootRole.Config
+            && i.Severity == Severity.Critical && i.Effect == ImpactKind.Delete));
+        Check(erase.Impacts.Any(i => i.Resource == ResourceKind.Cache && i.Location == RootRole.Cache && i.Effect == ImpactKind.Delete));
+        Check(erase.Impacts.Any(i => i.Resource == ResourceKind.Audit && i.Location == RootRole.State && i.Effect == ImpactKind.Delete));
+        Check(Evaluate(privateData, false).Impacts.Count(i => i.Effect == ImpactKind.Retain) == 3);
+        var mounts = user with { MountedScopes = new HashSet<RootRole> { RootRole.UserBin, RootRole.State } };
+        var keep = Evaluate(mounts, false);
+        Check(keep.Disposition == Disposition.Indeterminate &&
+            keep.Impacts.Single(i => i.Resource == ResourceKind.NestedMount) is
+                { Location: RootRole.UserBin, Step: ActionStep.Integration, Severity: Severity.Critical });
+        Check(Evaluate(mounts).Impacts.Any(i => i.Resource == ResourceKind.NestedMount
+            && i.Location == RootRole.State && i.Step == ActionStep.Data && i.Effect == ImpactKind.Unknown));
+        var windows = facts with
+        {
+            Target = target with { Mode = ServerInstallMode.WindowsUser }, Mode = ServerInstallMode.WindowsUser,
+            LauncherHash = "FFF02DC46EF6A5A90ED992631804CA1DA2EEC420B2B394B9954449C15272377F",
+            EngineHash = "94E23649EF5DDA8A68CF42E3CBB7EC17303E3510573647A3B365BB9F86031A60",
+            Roots = [Root(RootRole.Data, "C:/Data"), Root(RootRole.Program, "C:/App")],
+            Resources = [Ref(ResourceKind.PlatformDatabase, "c:/data/server/file")],
+            PersonalIdentityMatches = Finding.Present, MihomoRemnants = Finding.Absent, Junction = LinkState.Expected
+        };
+        foreach (var sample in new[] { user, windows })
+        {
+            var runtime = Evaluate(sample with { Integrations =
+                [new(ResourceKind.Server, Finding.Present, Finding.Present, Finding.Present)] }, false);
+            var process = runtime.Impacts.Single(i => i.Resource == ResourceKind.Server);
+            Check(process.Effect == ImpactKind.Stop && process.Step == ActionStep.StopPlatform);
+            var stale = Evaluate(sample with { Integrations =
+                [new(ResourceKind.Server, Finding.Present, Finding.Unknown, Finding.Present)] }, false);
+            Check(stale.Impacts.Single(i => i.Resource == ResourceKind.Server).Effect == ImpactKind.Unknown);
+        }
+        var configured = windows with { WindowsConfiguration = new(true, true) };
+        Check(!Evaluate(configured, false).Impacts.Any(i => i.Effect is ImpactKind.CopyToData or ImpactKind.Replace));
+        Check(Evaluate(configured, false).Impacts.Any(i => i.Resource == ResourceKind.HostConfiguration
+            && i.Effect == ImpactKind.Delete && i.Location == RootRole.Program));
+        var system = configured with { Target = configured.Target with { Mode = ServerInstallMode.WindowsSystem },
+            Mode = ServerInstallMode.WindowsSystem };
+        Check(Evaluate(system, false).Impacts.Count(i => i.Effect is ImpactKind.CopyToData or ImpactKind.Replace) == 2);
+        Check(!Evaluate(system).Impacts.Any(i => i.Effect is ImpactKind.CopyToData or ImpactKind.Replace));
+        Check(!Evaluate(system with { Payload = Finding.Absent }, false).Impacts.Any(i => i.Effect is ImpactKind.CopyToData or ImpactKind.Replace));
+        Check(Evaluate(system with { WindowsConfiguration = new(null, true) }, false).Impacts
+            .Single(i => i.Resource == ResourceKind.RetainedEnvironment).Effect == ImpactKind.Unknown);
+        Check(Evaluate(windows, false).Impacts.Any(i => i.Effect == ImpactKind.Unlink));
+        Check(Evaluate(windows, false).Impacts.All(i => i.Effect != ImpactKind.Delete));
+        Check(Evaluate(windows).Steps.Single(s => s.Action == ActionStep.Smb).Reach == Reach.Skipped);
+        Check(Evaluate(windows with { Junction = LinkState.Foreign }).Steps.Last().Reach == Reach.Blocked);
+        Check(Evaluate(windows with { Payload = Finding.Absent }).Impacts.Single().Effect == ImpactKind.Delete);
+        Check(Evaluate(windows with { PersonalIdentityMatches = Finding.Absent }).Impacts.Count == 0);
+        Console.WriteLine("PASS: Target paths, database and backup, dependency timing, cleanup order and personal modes.");
+    }
+
+    private static void Check(bool ok, [System.Runtime.CompilerServices.CallerLineNumber] int line = 0)
+    {
+        if (!ok) throw new InvalidOperationException($"Uninstall impact assertion failed at {line}.");
+    }
+}

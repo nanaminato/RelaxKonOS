@@ -21,7 +21,7 @@ internal static class TailscaleHelperBridgeChecks
         {
             var helperRoot = Path.Combine(folder.FullName, "helper"); Directory.CreateDirectory(helperRoot);
             var native = new BridgeNative();
-            var engine = new TailscaleControlOperations(helperRoot, _ => { }, native);
+            var engine = new TailscaleControlOperations(helperRoot, _ => { }, _ => { }, native);
             var transport = new BridgeTransport(engine);
             var host = new HelperTailscaleControlHost(transport);
             Check((await host.ReadAsync(default)).Revision == native.Snapshot.Revision);
@@ -30,7 +30,7 @@ internal static class TailscaleHelperBridgeChecks
             var journal = new TailscaleOperationJournal(environment, protection);
             var grants = new StubGrants { Allowed = true };
             var coordinator = new TailscaleOperationCoordinator(journal, host, grants);
-            var principal = new ClaimsPrincipal(new ClaimsIdentity([new("sub", Guid.NewGuid().ToString())], "test"));
+            var principal = new ClaimsPrincipal(new ClaimsIdentity([.. TailscaleTestIdentity.Session(), new("sub", Guid.NewGuid().ToString())], "test"));
             var request = new TailscalePrepareRequest(Guid.NewGuid(), native.Snapshot.Revision, TailscaleAction.Connect);
             await coordinator.PrepareAsync(principal, request, default);
             transport.DropReply = true;

@@ -24,6 +24,8 @@ public static class UploadSessionChecks
         await VerifySessionLifecycleAsync(root, Check);
         await VerifyAbandonAndSweepAsync(root, Check);
         await VerifyRestartRecoveryAsync(root, Check);
+        await VerifyInterruptedCommitAsync(root, Check);
+        await VerifyBackgroundSweepAsync(root, Check);
         await VerifyIndexWriteFailureAsync(root, Check);
         await VerifyConcurrentCreateAsync(root, Check);
         await VerifyExpiredIdempotencyKeyAsync(root, Check);
@@ -190,6 +192,10 @@ public static class UploadSessionChecks
         await gated.Entered.Task.WaitAsync(TimeSpan.FromSeconds(10));
         var concurrent = await ThrowsAsync(() => service.AppendAsync(user, secondSession.UploadId, 0, 40, Content(40, 7), default));
         check(concurrent?.ProblemCode == FileUploadProblemCodes.ConcurrentChunk, "A second concurrent chunk is refused");
+        var abort = await ThrowsAsync(() => service.AbortAsync(user, secondSession.UploadId, default));
+        var commit = await ThrowsAsync(() => service.CommitAsync(user, secondSession.UploadId, null, default));
+        check(abort?.ProblemCode == FileUploadProblemCodes.ConcurrentChunk && commit?.ProblemCode == FileUploadProblemCodes.ConcurrentChunk,
+            "Neither abort nor commit can race an active append");
         gated.Release.TrySetResult();
         check(await pending == 40, "The first concurrent chunk completes normally");
         await service.AbortAsync(user, secondSession.UploadId, default);
@@ -205,13 +211,32 @@ public static class UploadSessionChecks
         check(wrongHash?.ProblemCode == FileUploadProblemCodes.HashMismatch, "A wrong hash is refused");
         check(!File.Exists(Path.Combine(directory, "big.iso")), "A refused hash does not replace the destination");
 
-        var committed = await service.CommitAsync(user, session.UploadId, null, default);
+        var completeBytes = await File.ReadAllBytesAsync(staging);
+        await File.AppendAllTextAsync(staging, "extra");
+        var altered = await ThrowsAsync(() => service.CommitAsync(user, session.UploadId, null, default));
+        check(altered?.ProblemCode == FileUploadProblemCodes.Incomplete && !File.Exists(Path.Combine(directory, "big.iso")),
+            "An unconfirmed staging tail cannot be published even without a client hash");
+        await File.WriteAllBytesAsync(staging, completeBytes);
+        var committed = await service.CommitAsync(user, session.UploadId, Convert.ToHexString(SHA256.HashData(completeBytes)), default);
         var destination = Path.Combine(directory, "big.iso");
         check(File.Exists(destination), "A commit creates the destination file");
         check(committed.Size == 100, "The committed entry reports the declared length");
         check(new FileInfo(destination).Length == 100, "The destination holds every confirmed byte");
         check(!File.Exists(staging), "The staging file is gone after a commit");
         check(!store.TryGet(session.UploadId, out _), "The session record is dropped after a commit");
+
+        var mixed = await service.CreateAsync(user, new CreateUploadRequest(directory, "big.iso", 6), "mixed", default);
+        await service.AppendAsync(user, mixed.UploadId, 0, 3, Content(3, 1), default);
+        await service.AppendAsync(user, mixed.UploadId, 3, 3, Content(3, 2), default);
+        var newHash = "sha256-" + Convert.ToHexStringLower(SHA256.HashData(Bytes(6, 2)));
+        var rejected = await ThrowsAsync(() => service.CommitAsync(user, mixed.UploadId, newHash, default));
+        check(rejected?.ProblemCode == FileUploadProblemCodes.HashMismatch
+            && store.TryGet(mixed.UploadId, out var rejectedSession) && !rejectedSession.CommitStarted
+            && File.ReadAllBytes(destination).SequenceEqual(completeBytes),
+            "Mixed resumed content fails before dispatch and preserves the existing destination");
+        await service.AbortAsync(user, mixed.UploadId, default);
+        check(!store.TryGet(mixed.UploadId, out _) && File.ReadAllBytes(destination).SequenceEqual(completeBytes),
+            "Aborting mismatched content leaves the prior destination intact");
 
         // Commit overwrites silently, exactly as the single-shot route does.
         var overwrite = await service.CreateAsync(user, new CreateUploadRequest(directory, "big.iso", 5), "key-8", default);
@@ -357,6 +382,139 @@ public static class UploadSessionChecks
         await service.AbortAsync(user, session.UploadId, default);
     }
 
+    private static async Task VerifyBackgroundSweepAsync(string root, Action<bool, string> check)
+    {
+        var (_, store, _, _, files) = Build(root, "background-sweep");
+        var directory = Directory.CreateDirectory(Path.Combine(root, "background-target")).FullName;
+        var expired = DateTimeOffset.UtcNow.AddDays(-10);
+        UploadSessionRecord Add(bool started)
+        {
+            var id = Guid.NewGuid().ToString("N");
+            var path = Path.Combine(directory, FileUploadNamePolicy.BuildStagingFileName("test.bin", id));
+            var session = new UploadSessionRecord(id, "owner", directory, "test.bin", path, 1, 1,
+                FileUploadProtocol.DefaultChunkSize, null, null, null, expired, expired) { CommitStarted = started };
+            store.Add(session);
+            return session;
+        }
+        var pending = Add(true);
+        var ordinary = Add(false);
+        Directory.CreateDirectory(ordinary.StagingPath);
+        var nested = Path.Combine(ordinary.StagingPath, "keep.txt");
+        File.WriteAllText(nested, "keep");
+        check(!files.DeleteStagingFile(ordinary.StagingPath) && File.ReadAllText(nested) == "keep",
+            "Staging cleanup refuses a replacement directory and preserves its children");
+
+        var transport = new SweepTransport();
+        using var services = new ServiceCollection().AddScoped<IUserExecutionContextResolver, SweepOwner>().BuildServiceProvider();
+        var concurrency = new UploadSessionConcurrency();
+        using var sweeper = new UploadSessionSweeper(store, BuildOptions(), concurrency, files, transport,
+            new SystemMode(), services.GetRequiredService<IServiceScopeFactory>(), NullLogger<UploadSessionSweeper>.Instance);
+        using (concurrency.Enter(ordinary))
+            await sweeper.SweepOnceAsync(default);
+        check(store.Count == 1 && !store.TryGet(pending.SessionId, out _) && transport.Calls.Count == 0,
+            "A sweep forgets an uncertain commit without touching its path and skips an active upload");
+        foreach (var reply in new string?[] { "ZmFsc2U=", null, "!", "e30=" })
+        {
+            transport.Reply = new(true, reply);
+            await sweeper.SweepOnceAsync(default);
+            check(store.TryGet(ordinary.SessionId, out _) && File.Exists(nested),
+                "False, missing or malformed deletion receipts preserve the index for retry");
+        }
+        check(transport.Calls.Count == 4 && transport.Calls.All(call =>
+                call.Operation == UserExecutionOperationKind.FileDeleteStaging && call.Path == ordinary.StagingPath
+                && call.Identity.StableIdentity == "1001"),
+            "The sweeper deletes only through the resolved original owner");
+        transport.Reply = new(true, "dHJ1ZQ==");
+        await sweeper.SweepOnceAsync(default);
+        check(store.Count == 0 && transport.Calls.Count == 5, "Confirmed deletion retires the session");
+        Add(false);
+        transport.Reply = new(false, ProblemCode: UserExecutionProblemCode.NotFound);
+        await sweeper.SweepOnceAsync(default);
+        check(store.Count == 0 && transport.Calls.Count == 6, "Confirmed absence is an idempotent cleanup");
+    }
+
+    private sealed class SweepOwner : IUserExecutionContextResolver
+    {
+        public UserExecutionContext Resolve(ClaimsPrincipal principal)
+        {
+            if (principal.FindFirst("sub")?.Value != "owner") throw new Exception("Wrong upload owner");
+            return new(Guid.NewGuid(), new(HostPlatformKind.Linux, "1001", "owner", "/home/owner"));
+        }
+    }
+
+    private sealed class SweepTransport : IUserExecutionTransport
+    {
+        public List<UserExecutionRequest> Calls { get; } = [];
+        public UserExecutionResult Reply = new(false);
+        public Task<UserExecutionResult> ExecuteAsync(UserExecutionRequest request, CancellationToken cancellationToken = default)
+        {
+            Calls.Add(request);
+            return Task.FromResult(Reply);
+        }
+    }
+
+    private static async Task VerifyInterruptedCommitAsync(string root, Action<bool, string> check)
+    {
+        foreach (var expire in new[] { false, true })
+        {
+            var name = $"lost-commit-{expire}";
+            var directory = Directory.CreateDirectory(Path.Combine(root, name + "-target")).FullName;
+            var (_, store, elevations, privileged, direct) = Build(root, name);
+            var files = DispatchProxy.Create<IFileService, LostCommitReply>();
+            ((LostCommitReply)(object)files).Inner = direct;
+            var service = new UploadSessionService(files, (IPrivilegedFileService)(object)privileged,
+                new TestHostFileAuthorizationService(elevations), store, BuildOptions(), new UploadSessionConcurrency(),
+                NullLogger<UploadSessionService>.Instance);
+            var user = Principal("commit-owner");
+            var request = new CreateUploadRequest(directory, "target.bin", 3);
+            var id = (await service.CreateAsync(user, request, "commit-key", default)).UploadId;
+            await service.AppendAsync(user, id, 0, 3, Content(3, 7), default);
+            var destination = Path.Combine(directory, request.FileName);
+            var blocked = store.IndexPath + ".tmp";
+            Directory.CreateDirectory(blocked);
+            try
+            {
+                try { await service.CommitAsync(user, id, null, default); }
+                catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
+                check(!File.Exists(destination) && service.Get(user, id).Offset == 3,
+                    "Failure to persist commit intent prevents dispatch without losing progress");
+            }
+            finally { Directory.Delete(blocked); }
+
+            try { await service.CommitAsync(user, id, null, default); throw new Exception("Expected lost reply"); }
+            catch (IOException error) when (error.Message == "lost commit reply") { }
+            var (restarted, index, _, _, _) = Build(root, name);
+            check(index.TryGet(id, out var record) && record.CommitStarted && File.ReadAllBytes(destination).SequenceEqual(Bytes(3, 7)),
+                "A committed move without a receipt remains fenced across restart");
+            File.WriteAllBytes(record.StagingPath, Bytes(3, 9));
+            var retry = await ThrowsAsync(() => restarted.CommitAsync(user, id, null, default));
+            var replay = await ThrowsAsync(() => restarted.CreateAsync(user, request, "commit-key", default));
+            check(retry?.ProblemCode == "staging-unavailable" && replay?.ProblemCode == "staging-unavailable",
+                "Neither commit nor idempotent creation replays an uncertain move");
+            if (expire)
+            {
+                index.Remove(id);
+                index.Add(record with { LastActivityAt = DateTimeOffset.UtcNow.AddDays(-2) });
+                await restarted.SweepAsync(default);
+            }
+            else await restarted.AbortAsync(user, id, default);
+            check(index.Count == 0 && File.ReadAllBytes(record.StagingPath).SequenceEqual(Bytes(3, 9))
+                && File.ReadAllBytes(destination).SequenceEqual(Bytes(3, 7)),
+                $"Abandoning uncertain commit removes only its record (expiry={expire})");
+        }
+    }
+
+    public class LostCommitReply : DispatchProxy
+    {
+        public IFileService Inner = null!;
+        protected override object? Invoke(MethodInfo? method, object?[]? args)
+        {
+            var result = method!.Invoke(Inner, args);
+            if (method.Name == nameof(IFileService.CommitStagingFile)) throw new IOException("lost commit reply");
+            return result;
+        }
+    }
+
     private static async Task VerifyConcurrentCreateAsync(string root, Action<bool, string> check)
     {
         var (service, store, _, _, _) = Build(root, "concurrent-create");
@@ -418,11 +576,28 @@ public static class UploadSessionChecks
         check(new FileInfo(staging).Length == 12, "The elevated append wrote the bytes through the Helper");
 
         elevations.Granted = false;
+        var before = privileged.Calls.Count;
+        var readDenied = await ThrowsAsync(() => Task.FromResult(service.Get(user, elevated)));
+        var abortDenied = await ThrowsAsync(() => service.AbortAsync(user, elevated, default));
+        check(readDenied?.ProblemCode == FileUploadProblemCodes.ElevationRequired &&
+            abortDenied?.ProblemCode == FileUploadProblemCodes.ElevationRequired && File.Exists(staging)
+            && privileged.Calls.Count == before && store.TryGet(elevated, out _),
+            "Expired authorization cannot query or delete protected staging");
         var revoked = await ThrowsAsync(() => service.CommitAsync(user, elevated, null, default));
         check(revoked?.ProblemCode == FileUploadProblemCodes.ElevationRequired,
             "A revoked grant cannot commit an existing protected session");
         elevations.Granted = true;
-        var committed = await service.CommitAsync(user, elevated, null, default);
+        elevations.Expired = () => store.TryGet(elevated, out var current) && current.CommitStarted;
+        var expiredAtDispatch = await ThrowsAsync(() => service.CommitAsync(user, elevated, null, default));
+        check(expiredAtDispatch?.ProblemCode == FileUploadProblemCodes.ElevationRequired
+            && store.TryGet(elevated, out var resumable) && !resumable.CommitStarted && resumable.Offset == 12
+            && File.Exists(staging) && !privileged.Calls.Contains(nameof(IPrivilegedFileService.CommitAsync)),
+            "Expiry after persisting intent stops dispatch and preserves the confirmed upload");
+        elevations.Expired = null;
+        var hash = "sha256-" + Convert.ToHexStringLower(SHA256.HashData(Bytes(12, 31)));
+        var committed = await service.CommitAsync(user, elevated, hash, default);
+        check(privileged.Calls.Contains(nameof(IPrivilegedFileService.OpenReadAsync)),
+            "Elevated resumed content is verified through the same Helper");
         check(privileged.Calls.Contains(nameof(IPrivilegedFileService.CommitAsync)),
             "An elevated commit goes through the Helper");
         check(elevations.Checks > checksBefore + 1, "An elevated commit revalidates the grant");
@@ -462,6 +637,14 @@ public static class UploadSessionChecks
         var created = await service.CreateAsync(user, new CreateUploadRequest(directory, "locked.bin", 8), "ereq-2", default);
         check(created.Elevated, "After authorization the session is created through the Helper");
         check(store.Count == 1, "The authorized session is recorded");
+        elevations.Granted = false;
+        var replay = await ThrowsAsync(() => service.CreateAsync(user,
+            new CreateUploadRequest(directory, "locked.bin", 8), "ereq-2", default));
+        check(replay?.ProblemCode == FileUploadProblemCodes.ElevationRequired,
+            "An idempotent retry cannot resume after grant loss");
+        elevations.Granted = true;
+        var resumed = await service.CreateAsync(user, new CreateUploadRequest(directory, "locked.bin", 8), "ereq-2", default);
+        check(resumed.UploadId == created.UploadId && resumed.Offset == 0, "Reauthorization resumes the original session");
     }
 
     private static async Task VerifyRootSessionAsync(string root, Action<bool, string> check)
@@ -493,7 +676,13 @@ public static class UploadSessionChecks
             && service.Get(user, opened.UploadId).Offset == 0,
             "An unavailable Helper reports a stable error without confirming bytes");
         privileged.ThrowOnAppend = false;
+        privileged.RefuseCleanup = true;
         await service.AbortAsync(user, opened.UploadId, default);
+        check(store.TryGet(opened.UploadId, out var retained) && File.Exists(retained.StagingPath),
+            "A privileged false deletion receipt leaves the session available for cleanup");
+        privileged.RefuseCleanup = false;
+        await service.AbortAsync(user, opened.UploadId, default);
+        check(store.Count == 0 && !File.Exists(retained.StagingPath), "Privileged cleanup retries the retained session");
     }
 
     private static byte[] Bytes(int length, byte value)
@@ -522,11 +711,12 @@ public static class UploadSessionChecks
     {
         public int Checks { get; private set; }
         public bool Granted { get; set; }
+        public Func<bool>? Expired { get; set; }
 
         public bool IsElevated(ClaimsPrincipal principal, FileElevationCapability capability, params string[] paths)
         {
             Checks++;
-            return Granted;
+            return Granted && Expired?.Invoke() != true;
         }
 
         public DateTimeOffset Grant(ClaimsPrincipal principal, FileElevationCapability capability, string path,
@@ -572,6 +762,7 @@ public static class UploadSessionChecks
     {
         public List<string> Calls { get; } = [];
         public bool ThrowOnAppend { get; set; }
+        public bool RefuseCleanup { get; set; }
 
         protected override object? Invoke(MethodInfo? method, object?[]? args)
         {
@@ -597,6 +788,11 @@ public static class UploadSessionChecks
                     }
                     return Task.FromResult(length);
                 }
+                case nameof(IPrivilegedFileService.OpenReadAsync):
+                    var staged = (string)args![1]!;
+                    return Task.FromResult<(Stream, string)>((File.OpenRead(staged), Path.GetFileName(staged)));
+                case nameof(IPrivilegedFileService.StagingLengthAsync):
+                    return Task.FromResult(new FileInfo((string)args![1]!).Length);
                 case nameof(IPrivilegedFileService.CommitAsync):
                 {
                     var staging = (string)args![1]!;
@@ -607,6 +803,7 @@ public static class UploadSessionChecks
                         false, false, "application/octet-stream"));
                 }
                 case nameof(IPrivilegedFileService.DeleteStagingAsync):
+                    if (RefuseCleanup) return Task.FromResult(false);
                     if (File.Exists((string)args![1]!)) File.Delete((string)args![1]!);
                     return Task.FromResult(true);
                 default:

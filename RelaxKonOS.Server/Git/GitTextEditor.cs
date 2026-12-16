@@ -1,52 +1,38 @@
 using RelaxKonOS.Protocol.Files;
-using RelaxKonOS.Protocol.Git;
-using RelaxKonOS.Server.Files;
+using RelaxKonOS.Protocol.UserExecution;
 using RelaxKonOS.ServerModule.Git.Contracts;
 
 namespace RelaxKonOS.Server.Git;
 
-/// <summary>Small working-tree text edits under the same effective OS identity as Files.</summary>
-public sealed class GitTextEditor(IGitRepositoryService repositories, IFileService files)
+public sealed class GitTextEditor(IGitRepositoryHost host)
 {
-
-    public async Task<TextFileDto> ReadAsync(Guid repositoryId, Guid userId, string relativePath, CancellationToken cancellationToken)
+    private void Validate(GitWorktreeTarget target, string relative)
     {
-        var path = await ResolveAsync(repositoryId, userId, relativePath, cancellationToken);
-        return (await new TextFileEditor(files).ReadAsync(path, cancellationToken)) with { Path = relativePath };
+        if (target.SubjectId == Guid.Empty || target.SubjectId != host.CurrentUserId)
+            throw new UnauthorizedAccessException();
+        if (!GitDirectoryIdentity.ValidTextPath(relative)) throw new ArgumentException("Invalid worktree text path.");
     }
 
-    public async Task<TextFileDto?> SaveAsync(Guid repositoryId, Guid userId, string relativePath,
-        SaveTextFileRequest request, CancellationToken cancellationToken)
+    public async Task<TextFileDto> ReadAsync(GitWorktreeTarget target, string relative, CancellationToken ct)
     {
-        var path = await ResolveAsync(repositoryId, userId, relativePath, cancellationToken);
-        var saved = await new TextFileEditor(files).SaveAsync(path, request, cancellationToken);
-        return saved is null ? null : saved with { Path = relativePath };
+        Validate(target, relative);
+        var bytes = await host.ReadTextAsync(target, relative, ct);
+        ct.ThrowIfCancellationRequested();
+        return TextFileCodec.Decode(relative, bytes);
     }
 
-    private async Task<string> ResolveAsync(Guid repositoryId, Guid userId,
-        string relativePath, CancellationToken cancellationToken)
+    public async Task<TextFileDto?> SaveAsync(GitWorktreeTarget target, string relative, SaveTextFileRequest request,
+        Func<CancellationToken, Task<bool>> revalidate, CancellationToken ct)
     {
-        var repository = await repositories.GetRepositoryAsync(repositoryId, userId, cancellationToken)
-            ?? throw new FileNotFoundException("Git repository not found.");
-        if (string.IsNullOrWhiteSpace(relativePath) || Path.IsPathRooted(relativePath)
-            || relativePath.Contains('\\') || relativePath.Contains(':')
-            || relativePath.Split('/').Any(part => part is "" or "." or ".."
-                || part.Equals(".git", StringComparison.OrdinalIgnoreCase)))
-            throw new ArgumentException("Invalid Git text path.");
-        var root = PathSafety.Normalize(repository.Path);
-        var target = Path.GetFullPath(Path.Combine(root, relativePath));
-        if (string.Equals(root, PathSafety.Normalize(target), PathSafety.Comparison) || !PathSafety.IsWithin(root, target))
-            throw new ArgumentException("Git text path leaves the repository.");
-        // A repository entry may itself be a symlink; an edited child may not be. The actual
-        // content read/write still goes through the effective-user file service.
-        var current = root;
-        foreach (var component in relativePath.Split('/'))
-        {
-            current = Path.Combine(current, component);
-            if ((File.GetAttributes(current) & FileAttributes.ReparsePoint) != 0)
-                throw new ArgumentException("Symbolic links cannot be edited as Git text.");
-        }
-        if (!File.Exists(target)) throw new FileNotFoundException("Git text file not found.");
-        return target;
+        Validate(target, relative);
+        if (request.ExpectedVersion is not { Length: 64 } || !request.ExpectedVersion.All(char.IsAsciiHexDigit))
+            throw new ArgumentException("Invalid text version.");
+        var bytes = TextFileCodec.Encode(request.Content, request.Encoding, request.Bom);
+        using var lease = await host.AcquireWriteAsync(target.CommonId, target.RootId, target.AdminId, ct);
+        if (lease is null || !await revalidate(ct)) return null;
+        Validate(target, relative);
+        ct.ThrowIfCancellationRequested();
+        return await host.WriteTextAsync(target, relative, bytes, request.ExpectedVersion, ct)
+            ? TextFileCodec.Decode(relative, bytes) : null;
     }
 }

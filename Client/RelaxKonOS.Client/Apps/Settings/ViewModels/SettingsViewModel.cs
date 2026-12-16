@@ -80,6 +80,19 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable, I
         localization ??= App.Services.GetRequiredService<LocalizationService>();
 
         var save = (Action)Save;
+        var activateLayout = App.Services.GetRequiredService<ActivateDesktopLayout>();
+        async Task<bool> ActivateLayoutAsync(string id)
+        {
+            var source = sshDesktop?.CaptureFileSource();
+            var origin = (_session.ServiceId, _session.CurrentWorkspace?.Id, _session.CurrentSession?.Id);
+            var revision = settings.PreferencesRevision;
+            bool Current() => !_disposed && (source is null ||
+                sshDesktop!.IsFileSourceCurrent(source.Value))
+                && (IsLocal || (origin == (_session.ServiceId, _session.CurrentWorkspace?.Id, _session.CurrentSession?.Id)
+                    && settings.PreferencesRevision == revision));
+            // Activation can outlive the confirmation dialog and the originating login.
+            return Current() && await activateLayout(id) && Current();
+        }
         _sessionOverview = new SettingsSessionOverview(session, remote,
             App.Services.GetRequiredService<RelaxKonOS.Client.Services.Modules.IServerModuleCatalog>());
         _devicePreferences = App.Services.GetRequiredService<DesktopDevicePreferences>();
@@ -94,7 +107,7 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable, I
             new AccountSecurityPageViewModel(settings, App.Services.GetRequiredService<AccountSecurityClient>(), session,
                 App.Services.GetRequiredService<IRememberedSessionStore>(),
                 App.Services.GetRequiredService<IOwnerDevicePairingEndpointStore>()),
-            new PersonalizationPageViewModel(settings, pages, save),
+            new PersonalizationPageViewModel(settings, pages, save, activateShell: ActivateLayoutAsync),
             new TimeLanguagePageViewModel(settings, localization, pages, save,
                 new HostTimeEditorViewModel(App.Services.GetRequiredService<Services.HostSettings.IHostTimeService>(), session, localization)),
             new NetworkPageViewModel(settings, pages, _sessionOverview, localization,

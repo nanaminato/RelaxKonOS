@@ -10,10 +10,12 @@ using RelaxKonOS.Client.Services.Diagnostics;
 using RelaxKonOS.Client.Services.ServerCenter;
 using RelaxKonOS.Client.Services.DesktopRestore;
 using RelaxKonOS.Protocol.Desktop;
+using RelaxKonOS.Protocol.Workspace;
 using RelaxKonOS.Client.Services.VirtualSystemDrive;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using RelaxKonOS.AppSDK;
+using RelaxKonOS.Shell;
 using RelaxKonOS.Core.Applications;
 using RelaxKonOS.Core.VirtualSystemDrive;
 using RelaxKonOS.Runtime;
@@ -42,7 +44,8 @@ public partial class DesktopShellViewModel : ObservableObject, ITaskbarPreviewCo
     private readonly IAppActivationDiagnostics _activationDiagnostics;
     private readonly ITextFileSniffer _textSniffer;
     private readonly PreferencesSync _preferencesSync;
-    private readonly DesktopWelcomePreferenceStore _desktopWelcomePreferences;
+    private readonly DesktopSetupFlow _setup;
+    internal IServerRegistry? WelcomeRegistry { get; set; }
     private readonly ShortcutStore _shortcuts;
     private readonly ShortcutActivationRouter _shortcutRouter;
     private int _desktopFileLoadGeneration;
@@ -64,7 +67,7 @@ public partial class DesktopShellViewModel : ObservableObject, ITaskbarPreviewCo
     public Func<bool, Task>? RequestOpenDesktopDisplaySettingsAsync { get; set; }
 
     /// <summary>请求首次桌面配置引导弹窗的回调。由 View 层设置。</summary>
-    public Func<Task<bool>>? RequestFirstTimeDesktopSetupAsync { get; set; }
+    internal Func<Func<Task<bool>>, Task<DesktopSetupResult>>? RequestFirstTimeDesktopSetupAsync { get; set; }
 
     /// <summary>请求切换宿主远程桌面窗口的全屏状态。由 MainWindow 设置。</summary>
     public Action? RequestToggleHostFullScreen { get; set; }
@@ -106,7 +109,7 @@ public partial class DesktopShellViewModel : ObservableObject, ITaskbarPreviewCo
         _activationDiagnostics = activationDiagnostics;
         _textSniffer = textSniffer;
         _preferencesSync = preferencesSync;
-        _desktopWelcomePreferences = desktopWelcomePreferences;
+        _setup = new(desktopWelcomePreferences);
         _shortcuts = shortcuts;
         _shortcutRouter = shortcutRouter;
         _hostTime = hostTime;
@@ -147,23 +150,31 @@ public partial class DesktopShellViewModel : ObservableObject, ITaskbarPreviewCo
 
     /// <summary>首次桌面配置引导。仅在回调已就绪且需要时触发。
     /// 由 View 的 Loaded 回调调用，确保对话框基础设施（WindowManager/回调委托）已就绪。</summary>
-    public async Task TryTriggerFirstTimeSetupAsync()
+    public async Task<DesktopSetupResult> TryTriggerFirstTimeSetupAsync(bool manual = false, CancellationToken ct = default)
     {
-        if (_sshDesktop.IsConnected || _session.State != AuthSessionState.Authenticated) return;
-        var owner = CurrentDesktopOwner;
-        bool Current() => _session.State == AuthSessionState.Authenticated && owner == CurrentDesktopOwner;
+        if (_sshDesktop.IsConnected || WelcomeLogin.Capture(_session) is not { } login ||
+            WelcomeRegistry is not { } registry || RequestFirstTimeDesktopSetupAsync is not { } show)
+            return DesktopSetupResult.Cancelled;
+        ct.ThrowIfCancellationRequested();
         await EnsureWorkspacePreferencesAsync();
-        if (!Current()) return;
-        if (_settings.HasCompletedFirstTimeSetup) return;
-        if (_desktopWelcomePreferences.HasCompleted(_session.ServiceId, _session.CurrentUser?.Username)) return;
-        if (RequestFirstTimeDesktopSetupAsync is null) return;
-
-        var saved = await RequestFirstTimeDesktopSetupAsync();
-        if (!Current()) return;
-        _settings.HasCompletedFirstTimeSetup = true;
-        _desktopWelcomePreferences.MarkCompleted(_session.ServiceId, _session.CurrentUser?.Username);
-        if (!saved) _ = SavePreferencesFireAndForgetAsync();
-        Dispatcher.UIThread.Post(PopulateDesktop);
+        if (_preferencesSync.AppliedGeneration is not { } generation) return DesktopSetupResult.Cancelled;
+        bool Current() => !ct.IsCancellationRequested && !generation.IsCancellationRequested &&
+            !_sshDesktop.IsConnected && WelcomeLogin.Capture(_session) == login;
+        async Task<DesktopSetupResult> Show(WelcomeScope scope)
+        {
+            async Task<bool> VerifyAsync() => Current() &&
+                (scope.ServerInstanceId == Guid.Empty || await login.ResolveAsync(registry) == scope) && Current();
+            return await show(VerifyAsync);
+        }
+        var result = await _setup.RunAsync(login, Current, () => _settings.HasCompletedFirstTimeSetup,
+            () => login.ResolveAsync(registry), Show, manual);
+        if (!Current()) return DesktopSetupResult.Cancelled;
+        if (result == DesktopSetupResult.Saved)
+        {
+            _settings.HasCompletedFirstTimeSetup = true;
+            PopulateDesktop();
+        }
+        return result;
     }
 
     /// <summary>Loads the workspace-owned shell preference before a desktop shell is selected.</summary>
@@ -324,12 +335,13 @@ public partial class DesktopShellViewModel : ObservableObject, ITaskbarPreviewCo
             await RequestOpenDesktopDisplaySettingsAsync(focusReadyApps == true);
     }
 
-    internal Func<DesktopDisplaySettingsDto, Task<bool>> CreateDisplaySave(bool firstTime)
+    internal Func<DesktopDisplaySettingsDto, Task<bool>> CreateDisplaySave(Func<Task<bool>>? verifySetup)
     {
         var endpoint = _sshDesktop.Endpoint;
         var service = _session.ServiceId;
         var login = _session.CurrentSession?.Id;
         var workspace = _session.CurrentWorkspace?.Id;
+        var expectedRevision = _settings.PreferencesRevision;
         bool Current() => ReferenceEquals(endpoint, _sshDesktop.Endpoint) &&
             (endpoint is not null || (_session.State == AuthSessionState.Authenticated &&
                 service == _session.ServiceId && login == _session.CurrentSession?.Id &&
@@ -337,7 +349,8 @@ public partial class DesktopShellViewModel : ObservableObject, ITaskbarPreviewCo
 
         return async draft =>
         {
-            if (!Current()) return false;
+            if (verifySetup is not null && !await verifySetup()) return false;
+            if (!Current() || _settings.PreferencesRevision != expectedRevision) return false;
             var preferences = _settings.ToPreferences(endpoint is null ? _defaultApps.Snapshot : []);
             var display = preferences.DesktopDisplay!;
             display.ShowBuiltInApps = draft.ShowBuiltInApps;
@@ -345,13 +358,19 @@ public partial class DesktopShellViewModel : ObservableObject, ITaskbarPreviewCo
             display.OnlyReadyApplications = draft.OnlyReadyApplications;
             display.ShowServerDesktopFiles = draft.ShowServerDesktopFiles;
             display.ShowServerDesktopShortcuts = draft.ShowServerDesktopShortcuts;
-            if (firstTime) display.HasCompletedFirstTimeSetup = true;
+            if (verifySetup is not null) display.HasCompletedFirstTimeSetup = true;
             if (endpoint is not null)
                 _sshDesktop.SavePreferences(preferences);
             else if (workspace is { } id && _session.EffectiveBaseUrl is { } url && _session.Tokens is { } tokens)
             {
-                try { await _settingsClient.SaveAsync(url, tokens.AccessToken, id, preferences); }
+                WorkspacePreferencesDto saved;
+                try { saved = await _settingsClient.SaveAsync(url, tokens.AccessToken, id, preferences); }
                 catch (Exception) when (!Current()) { return false; }
+                if (verifySetup is not null && (saved.DesktopDisplay?.HasCompletedFirstTimeSetup != true || !await verifySetup()))
+                    return false;
+                if (!Current()) return false;
+                if (_settings.PreferencesRevision != expectedRevision && _settings.PreferencesRevision != saved.Revision)
+                    return false;
             }
             else return false;
             return Current();

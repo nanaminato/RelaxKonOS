@@ -12,6 +12,7 @@
     <Using Include="Microsoft.Extensions.Hosting" />
     <InternalsVisibleTo Include="RelaxKonOS.ServerModules.Tests" />
     <InternalsVisibleTo Include="RelaxKonOS.Server.Tests" />
+    <InternalsVisibleTo Include="RelaxKonOS.GitWorkspace.Tests" />
   </ItemGroup>
   <Target Name="ValidateGitModuleBoundary" BeforeTargets="ResolveReferences">
     <ItemGroup>

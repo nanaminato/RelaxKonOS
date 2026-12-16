@@ -1,3 +1,4 @@
+using RelaxKonOS.ServerModule.Git.Contracts;
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Security.Cryptography;
@@ -10,10 +11,10 @@ namespace RelaxKonOS.ServerModule.Git;
 
 public sealed partial class LocalGitRepositoryService
 {
-    public async Task<IReadOnlyList<GitCommitDto>> GetLogAsync(Guid id, Guid userId, int limit = 200, int skip = 0,
+    public async Task<IReadOnlyList<GitCommitDto>> GetLogAsync(GitWorktreeTarget target, Guid userId, int limit = 200, int skip = 0,
         GitLogQuery? query = null, CancellationToken cancellationToken = default)
     {
-        var repo = await GetRepoOrThrowAsync(id, userId, cancellationToken);
+        var repo = RequireTarget(target, userId, cancellationToken);
         var gitPath = ResolveGitPathOrThrow();
         // NUL fields preserve multiline bodies and avoid inventing records from body lines.
         var format = CommitLogFormat;
@@ -43,31 +44,31 @@ public sealed partial class LocalGitRepositoryService
         {
             if (query.Reference.StartsWith("-", StringComparison.Ordinal))
                 throw new ArgumentException("Invalid Git reference.", nameof(query));
-            var verify = await RunGitAsync(gitPath, repo.Path, ["rev-parse", "--verify", $"{query.Reference}^{{commit}}"], cancellationToken);
+            var verify = await RunGitAsync(gitPath, repo.Root, ["rev-parse", "--verify", $"{query.Reference}^{{commit}}"], cancellationToken);
             if (!verify.Success) throw new ArgumentException("The selected branch no longer exists.", nameof(query));
             args.Add(query.Reference);
         }
         else
         {
             args.Add("--all");
-            if ((await RunGitAsync(gitPath, repo.Path, ["rev-parse", "--verify", "HEAD"], cancellationToken)).Success) args.Add("HEAD");
+            if ((await RunGitAsync(gitPath, repo.Root, ["rev-parse", "--verify", "HEAD"], cancellationToken)).Success) args.Add("HEAD");
         }
         if (!string.IsNullOrWhiteSpace(query?.Path))
         {
-            if (!IsPathSafe(repo.Path, query.Path))
+            if (!IsPathSafe(repo.Root, query.Path))
                 throw new ArgumentException("Path outside repository.", nameof(query));
             args.Add("--");
             args.Add(query.Path);
         }
-        var result = await RunGitAsync(gitPath, repo.Path, args, cancellationToken);
+        var result = await RunGitAsync(gitPath, repo.Root, args, cancellationToken);
         if (!result.Success)
         {
-            var head = await RunGitAsync(gitPath, repo.Path, ["rev-parse", "--verify", "HEAD"], cancellationToken);
-            var symbolic = await RunGitAsync(gitPath, repo.Path, ["symbolic-ref", "--quiet", "HEAD"], cancellationToken);
+            var head = await RunGitAsync(gitPath, repo.Root, ["rev-parse", "--verify", "HEAD"], cancellationToken);
+            var symbolic = await RunGitAsync(gitPath, repo.Root, ["symbolic-ref", "--quiet", "HEAD"], cancellationToken);
             // An unborn branch legitimately has an empty history; an unreadable repository does not.
             if (!head.Success && head.ExitCode == 128 && symbolic.Success && query?.Reference is null)
             {
-                var reference = await RunGitAsync(gitPath, repo.Path, ["show-ref", "--verify", "--quiet", symbolic.Output.Trim()], cancellationToken);
+                var reference = await RunGitAsync(gitPath, repo.Root, ["show-ref", "--verify", "--quiet", symbolic.Output.Trim()], cancellationToken);
                 if (reference.ExitCode == 1) return [];
             }
             throw new InvalidOperationException("Git history could not be read.");
@@ -77,16 +78,16 @@ public sealed partial class LocalGitRepositoryService
         return commits;
     }
 
-    public async Task<GitCommitDetailDto> GetCommitDetailAsync(Guid id, Guid userId, string sha, CancellationToken cancellationToken = default)
+    public async Task<GitCommitDetailDto> GetCommitDetailAsync(GitWorktreeTarget target, Guid userId, string sha, CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(sha) || sha.StartsWith("-", StringComparison.Ordinal))
             throw new ArgumentException("A commit SHA is required.", nameof(sha));
 
-        var repo = await GetRepoOrThrowAsync(id, userId, cancellationToken);
+        var repo = RequireTarget(target, userId, cancellationToken);
         var gitPath = ResolveGitPathOrThrow();
 
         var format = "%H%x00%an%x00%aI%x00%s%x00%b%x00%P";
-        var commitResult = await RunGitAsync(gitPath, repo.Path, ["show", "-s", $"--format={format}", sha], cancellationToken);
+        var commitResult = await RunGitAsync(gitPath, repo.Root, ["show", "-s", $"--format={format}", sha], cancellationToken);
         if (!commitResult.Success)
             throw new InvalidOperationException($"git show failed: {commitResult.Error}");
 
@@ -94,7 +95,7 @@ public sealed partial class LocalGitRepositoryService
         if (fields.Length < 6 || string.IsNullOrWhiteSpace(fields[0]))
             throw new InvalidOperationException("git show returned an invalid commit record.");
 
-        var filesResult = await RunGitAsync(gitPath, repo.Path,
+        var filesResult = await RunGitAsync(gitPath, repo.Root,
             ["diff-tree", "--root", "--no-commit-id", "--name-status", "-r", "-M", sha], cancellationToken);
         if (!filesResult.Success)
             throw new InvalidOperationException($"git diff-tree failed: {filesResult.Error}");
@@ -107,11 +108,11 @@ public sealed partial class LocalGitRepositoryService
             string.IsNullOrEmpty(body) ? null : body);
     }
 
-    public async Task<GitDiffDto> GetDiffAsync(Guid id, Guid userId, string path, bool staged = false, string? @ref = null, CancellationToken cancellationToken = default)
+    public async Task<GitDiffDto> GetDiffAsync(GitWorktreeTarget target, Guid userId, string path, bool staged = false, string? @ref = null, CancellationToken cancellationToken = default)
     {
-        var repo = await GetRepoOrThrowAsync(id, userId, cancellationToken);
+        var repo = RequireTarget(target, userId, cancellationToken);
         var gitPath = ResolveGitPathOrThrow();
-        if (!IsPathSafe(repo.Path, path))
+        if (!IsPathSafe(repo.Root, path))
             throw new ArgumentException("Path outside repository.", nameof(path));
 
         // A commit reference means "show this commit", i.e. its patch against its parent
@@ -120,7 +121,7 @@ public sealed partial class LocalGitRepositoryService
         var isUntracked = false;
         if (!isCommitDiff && !staged)
         {
-            var untracked = await RunGitAsync(gitPath, repo.Path,
+            var untracked = await RunGitAsync(gitPath, repo.Root,
                 ["--literal-pathspecs", "ls-files", "--others", "--exclude-standard", "--", path], cancellationToken);
             isUntracked = untracked.Success && untracked.Output
                 .Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries)
@@ -141,7 +142,7 @@ public sealed partial class LocalGitRepositoryService
             args.Add(path);
         }
 
-        var result = await RunGitAsync(gitPath, repo.Path, [.. args], cancellationToken);
+        var result = await RunGitAsync(gitPath, repo.Root, [.. args], cancellationToken);
         // Git --no-index uses exit 1 for a successful comparison containing differences.
         // Other errors must not be projected as an empty, apparently unchanged file.
         if (!result.Success && (!isUntracked || result.ExitCode != 1))
@@ -158,7 +159,7 @@ public sealed partial class LocalGitRepositoryService
                     : new List<string> { "--literal-pathspecs", "diff", "--no-ext-diff", "--no-textconv", "--stat" };
             if (!isCommitDiff && !isUntracked && staged) statArgs.Add("--cached");
             if (!isCommitDiff && !isUntracked) { statArgs.Add("--"); statArgs.Add(path); }
-            var statResult = await RunGitAsync(gitPath, repo.Path, [.. statArgs], cancellationToken);
+            var statResult = await RunGitAsync(gitPath, repo.Root, [.. statArgs], cancellationToken);
             if (!statResult.Success && (!isUntracked || statResult.ExitCode != 1)) throw new InvalidOperationException("Git diff statistics could not be read.");
             patch = statResult.Output;
             truncated = true;
@@ -171,7 +172,7 @@ public sealed partial class LocalGitRepositoryService
                 : new List<string> { "--literal-pathspecs", "diff", "--no-ext-diff", "--no-textconv", "--numstat" };
         if (!isCommitDiff && !isUntracked && staged) numstatArgs.Add("--cached");
         if (!isCommitDiff && !isUntracked) { numstatArgs.Add("--"); numstatArgs.Add(path); }
-        var numstat = await RunGitAsync(gitPath, repo.Path, [.. numstatArgs], cancellationToken);
+        var numstat = await RunGitAsync(gitPath, repo.Root, [.. numstatArgs], cancellationToken);
         if (!numstat.Success && (!isUntracked || numstat.ExitCode != 1)) throw new InvalidOperationException("Git diff statistics could not be read.");
         var (additions, deletions) = ParseNumstat(numstat.Output);
 

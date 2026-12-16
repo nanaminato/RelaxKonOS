@@ -15,6 +15,17 @@ public sealed class InstallationCoordinator(InstallationOperationStore store, IE
     private readonly ConcurrentDictionary<Guid, Task> _running = new();
     private bool _ready;
 
+    internal (InstallationEntry Entry, bool Live)[] Inspect(InstallationServiceId service)
+    {
+        lock (_gate)
+        {
+            if (!_ready) throw new InstallationException(InstallationProblemCodes.StoreUnavailable, 503);
+            return _operationStore.Read().Where(e => e.Operation.Service == service)
+                .Select(e => (e, _running.TryGetValue(e.Operation.OperationId, out var worker) && !worker.IsCompleted))
+                .ToArray();
+        }
+    }
+
     public InstallationOperationDto Start(InstallationServiceId service, InstallationOperationKind kind, JsonElement options, string actor, string key) =>
         StartCore(service, kind, options, actor, key, null);
 

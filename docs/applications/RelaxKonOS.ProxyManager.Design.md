@@ -1,5 +1,9 @@
 # RelaxKonOS 内置代理管理器实现规范
 
+桌面组件中心的 Mihomo 运行时与 sing-box 共用授权检查。读取许可变化后重新获取安装事实，管理许可变化后须重新确认冻结计划。客户端许可变化不撤销宿主已受理的事务。
+
+组件中心区分归档发布台账、官方版本指针和系统包。MihomoComponentObservation 不初始化归档状态。官方版本核对不访问控制器、不从订阅内容推测归属。新版本经原安装流程成功激活后，在现有版本指针中同时保留 ExecutableSha256。此摘要用于验证本机文件是否仍与激活时一致，不能代替发布源或包验证。没有摘要或摘要不一致时不自动认领，已有版本目录不能仅凭目录名作为可信安装输入复用。
+
 > 2026-11-03 任务责任门禁：Proxy 禁用检查同时读取活动任务、保留的失败 scope 和持久 operation ledger；损坏/未知执行责任拒绝禁用与新键受理，检查不改台账也不启动任务。原 publication pending 门禁保留；持续安全责任的跨禁用交接仍未完成，Proxy 继续 resident。见[边界设计 §18](../architecture/server-module-evidence/Proxy-Publication.md#18-proxy-任务准入停机与禁用责任门禁2026-11-03mb-04-部分)。
 
 > 2026-11-03：共享设置观察已改为 Core 的 `IProxySettingsReader` / `ProxySettingsReader`，Docker、运行时下载和安装材料选择不再依赖设置管理实现；系统代理对账与 TUN 控制分别由 `MihomoSystemProxyReconciler`、`MihomoTunRuntimeController` 执行，设置 writer 按调用创建；三者继续共用原发布锁，受管写入/对账仍核验当前身份。损坏元数据拒绝回落默认值，首次安装在凭据/发布意图前以 `runtime.settings_drift` 拒绝。Proxy 的 guard、TUN 恢复与授权到期职责未交接，聚合模块仍常驻，未宣称休眠或生产内存收益。接口与共享读取见边界设计 §12；guard 审计见 §14，当前 TUN/writer 引用、恢复/补偿及锁竞争验证见[边界实施记录 §15](../architecture/server-module-evidence/Proxy-Safety.md#15-tun-运行控制与设置写入执行边界2026-11-03mb-04-部分)。

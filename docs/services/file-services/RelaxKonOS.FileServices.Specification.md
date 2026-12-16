@@ -12,7 +12,7 @@ RelaxKonOS 只负责：
 - 安装或配置文件服务组件
 - 启动、停止、重启文件服务
 - 配置监听端口与绑定地址
-- 创建与删除共享
+- 创建共享与移除评审。缺少创建身份连续性证据时禁止移除。
 - 管理文件服务用户
 - 管理共享目录访问权限
 - 管理认证方式
@@ -344,17 +344,12 @@ public interface IFileServiceProvider
     Task<IReadOnlyList<FileShare>> GetSharesAsync(
         CancellationToken cancellationToken);
 
-    Task CreateShareAsync(
-        FileShare share,
-        CancellationToken cancellationToken);
+    Task<ShareCreationContext> GetShareCreationContextAsync(ShareCreationLocation location, CancellationToken ct = default);
+    Task<ShareChangeResult> ApplyShareChangeAsync(ApplyShareChange request, CancellationToken ct = default);
+    Task<SharePermissionPreview> PreviewSharePermissionsAsync(string shareRef, SharePermissionIntent intent, CancellationToken ct = default);
+    Task<ShareChangeResult> ApplySharePermissionsAsync(string shareRef, ApplySharePermissions request, CancellationToken ct = default);
 
-    Task UpdateShareAsync(
-        FileShare share,
-        CancellationToken cancellationToken);
-
-    Task DeleteShareAsync(
-        string shareId,
-        CancellationToken cancellationToken);
+    Task<ShareChangePreview> PreviewShareChangeAsync(ShareChangeIntent intent, CancellationToken ct = default);
 
     Task<IReadOnlyList<FileServiceUser>> GetUsersAsync(
         CancellationToken cancellationToken);
@@ -1312,9 +1307,9 @@ StopFileServiceRequest
 RestartFileServiceRequest
 
 GetFileSharesRequest
-CreateFileShareRequest
-UpdateFileShareRequest
-DeleteFileShareRequest
+ShareCreationLocation
+ShareChangeIntent
+ApplyShareChange
 
 GetFileServiceUsersRequest
 CreateFileServiceUserRequest
@@ -1912,7 +1907,7 @@ sftp://server
 4. 停止
 5. 重启
 6. 创建 SMB Share
-7. 删除 SMB Share
+7. 评审移除 SMB Share，身份连续性无法证明时必须阻断
 8. 配置 Read
 9. 配置 ReadWrite
 10. 配置用户访问权限

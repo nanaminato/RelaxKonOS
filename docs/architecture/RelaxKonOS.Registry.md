@@ -1,5 +1,11 @@
 # RelaxKonOS 注册表与配置同步架构
 
+## 受管配置的首次读取和保存
+
+登录不创建默认配置。授权后按用户、范围和范围 ID 查询。Workspace 的 Desktop、Terminal、WindowManager、Explorer、Browser 和 Device 的 Client 下 Terminal、Synchronization、Registry 均由模式提供缺失时的字段和键树。未知路径不产生默认记录。字段响应的 `source` 区分 Default 和 Stored，默认投影的 `revision` 为 0，`desiredUpdatedAt`、`appliedAt` 和 `appliedRevision` 为空。缓存接受写入后的修订不能用作刷盘凭据。
+
+注册表字段和桌面偏好首次显式保存传入修订 0。不同字段共享根修订，一个写入成功后旧修订收到 HTTP 409，缺少修订返回 428。受管根读取或字段修改发现无效文档时返回 409 和 `settings.invalid_document`，不会自动覆盖原始数据。终端和窗口布局接口以 value 和 expectedRevision 保存，与各自的注册表字段共享根修订。
+
 > 本文档定义 RelaxKonOS 的服务端注册表（Registry）架构：它如何成为可编辑配置的期望状态数据来源、如何在多用户/多设备下隔离，以及如何将变更安全地同步为有效配置与运行时状态。
 >
 > **状态：第一阶段已实现。** 已提供按用户/作用域隔离的持久化注册表、Workspace 配置的直接注册表存储、客户端 Device 偏好和可编辑的内置注册表应用。同步状态仅作为服务端实现细节，不在用户界面展示。
@@ -241,6 +247,10 @@ server.registry.write
 
 
 ## 当前字段编辑与跨用户管理
+
+桌面注册表通过 SDK 的 `IServerRegistry.CheckElevationAsync` 调用 `POST /registry/check-elevation`。请求体示例为 `{"users":true,"owners":[],"serverRuntime":false}`。三个字段分别表示账户枚举、已读取的其他用户 ID 和服务器运行时配置。每次最多传 64 个目标用户，不能包含本人或空 GUID，至少检查一个目标。服务端按当前登录逐项调用现有授权判定，全部有效才返回 JSON 布尔值 `true`，响应禁止缓存。检查不申请或续期提权，不返回账户、配置或令牌。各资源操作继续在服务端独立鉴权。
+
+桌面端在展示新读取的受保护内容前复核。主视图加载期间每秒检查一次已保留的提权目标，上次定时复核未完成时跳过本次，整轮限时 5 秒。只有本人数据时不发起后台请求。拒绝、超时或无法验证时清空整棵树和历史，撤销旧编辑窗口的授权。重新刷新后可重新进入。服务端撤销到客户端发现之间存在轮询和网络延迟。
 
 Workspace 托管键包含 Desktop、Terminal、Browser、Explorer 和 WindowManager；Device 托管键包含 Client\Terminal 和 Client\Registry。注册表在 JSON 对象上提供字段值和子对象键；全部字段更新仍对一个 `(Default)` 文档做校验和 CAS，不引入第二份配置。Explorer 的 schemaVersion=3 默认视图及文件列表缓存开关也由此文档提供，应用设置路由直接使用这一真源。
 

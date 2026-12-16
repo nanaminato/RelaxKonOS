@@ -138,6 +138,6 @@ public static class DockerEndpoints
 
     private static async Task<IResult> ReadAsync<T>(Func<Task<T>> read) => await HandleAsync(async () => Results.Ok(await read()));
 
-    private static IResult Problem(string code, int status) => Results.Problem(statusCode: status, title: code,
+    internal static IResult Problem(string code, int status) => Results.Problem(statusCode: status, title: code,
         type: "https://relaxkonos.app/problems/" + code, extensions: new Dictionary<string, object?> { ["problemCode"] = code });
 }

@@ -1,0 +1,61 @@
+<UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+ xmlns:loc="clr-namespace:RelaxKonOS.App.Squid.Views" xmlns:vm="clr-namespace:RelaxKonOS.App.Squid"
+ x:Class="RelaxKonOS.App.Squid.Views.SquidObservationView" x:DataType="vm:SquidObservationViewModel">
+ <Grid RowDefinitions="Auto,Auto,*" Margin="16" RowSpacing="12">
+  <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+   <TextBlock Text="{loc:Loc squid.observe.title}" FontSize="20" FontWeight="SemiBold" TextWrapping="Wrap" VerticalAlignment="Center" />
+   <Button Grid.Column="1" Content="{loc:Loc common.refresh}" Command="{Binding RefreshCommand}" />
+  </Grid>
+  <TextBlock Grid.Row="1" Text="{Binding Problem}" TextWrapping="Wrap" Foreground="{DynamicResource WarningBrush}" />
+  <ScrollViewer Grid.Row="2" IsVisible="{Binding HasEvidence}" HorizontalScrollBarVisibility="Disabled">
+   <StackPanel Spacing="12">
+    <Border Classes="app-panel" Padding="16">
+     <StackPanel Spacing="9">
+      <TextBlock Text="{loc:Loc squid.observe.runtime}" FontSize="16" FontWeight="SemiBold" TextWrapping="Wrap" />
+      <TextBlock Text="{Binding Service}" FontWeight="SemiBold" TextWrapping="Wrap" />
+      <TextBlock Text="{Binding Recovery}" TextWrapping="Wrap" />
+      <TextBlock Text="{loc:Loc squid.observe.unverified}" TextWrapping="Wrap" Foreground="{DynamicResource TextSecondaryBrush}" />
+     </StackPanel>
+    </Border>
+    <Border Classes="app-panel" Padding="16" IsVisible="{Binding ShowListener}">
+     <StackPanel Spacing="9">
+      <TextBlock Text="{loc:Loc squid.observe.listener}" FontSize="16" FontWeight="SemiBold" />
+      <TextBlock Text="{Binding ListenerLocation}" TextWrapping="Wrap" />
+      <WrapPanel ItemSpacing="8" LineSpacing="8">
+       <TextBox Text="{Binding DesiredPort, Mode=TwoWay}" IsEnabled="{Binding CanEnterPort}" Width="144"
+                MaxLength="5" Watermark="1024–65535" AutomationProperties.Name="{loc:Loc squid.port}" />
+       <Button Content="{loc:Loc squid.preview}" Command="{Binding PreviewCommand}" />
+       <Button Content="{loc:Loc squid.validate}" Command="{Binding ValidateCommand}" />
+      </WrapPanel>
+      <TextBlock Text="{Binding PortProblem}" Foreground="{DynamicResource WarningBrush}" TextWrapping="Wrap" />
+      <StackPanel IsVisible="{Binding HasReview}" Spacing="8">
+       <TextBlock Text="{Binding Difference}" FontWeight="SemiBold" TextWrapping="Wrap" />
+       <TextBlock Text="{Binding Validation}" TextWrapping="Wrap" />
+      </StackPanel>
+     </StackPanel>
+    </Border>
+    <Border Classes="app-panel" Padding="16">
+     <StackPanel Spacing="9">
+      <TextBlock Text="{loc:Loc squid.observe.declarations}" FontSize="16" FontWeight="SemiBold" TextWrapping="Wrap" />
+      <TextBlock Text="{Binding Coverage}" TextWrapping="Wrap" />
+      <TextBlock Text="{Binding Authentication}" TextWrapping="Wrap" />
+      <ListBox ItemsSource="{Binding Rows}" MaxHeight="440" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+               AutomationProperties.Name="{loc:Loc squid.observe.declarations}">
+       <ListBox.ItemTemplate>
+        <DataTemplate x:DataType="vm:SquidObservationRow">
+         <Grid ColumnDefinitions="44,*" ColumnSpacing="8">
+          <TextBlock Text="{Binding Order}" Foreground="{DynamicResource TextSecondaryBrush}" />
+          <StackPanel Grid.Column="1" Spacing="3">
+           <TextBlock Text="{Binding Declaration}" TextWrapping="Wrap" FontWeight="SemiBold" />
+           <TextBlock Text="{Binding Location}" TextWrapping="Wrap" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" />
+          </StackPanel>
+         </Grid>
+        </DataTemplate>
+       </ListBox.ItemTemplate>
+      </ListBox>
+     </StackPanel>
+    </Border>
+   </StackPanel>
+  </ScrollViewer>
+ </Grid>
+</UserControl>

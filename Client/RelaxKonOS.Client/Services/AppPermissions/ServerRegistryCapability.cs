@@ -22,6 +22,9 @@ internal sealed class ServerRegistryCapability(AppId appId, IAppPermissionManage
         return new ServerRegistryCapability(appId, permissions, connection, bind(Client));
     }
 
+    public Task<bool> CheckElevationAsync(RegistryElevationQuery query, CancellationToken token) =>
+        RunAsync(() => Client.CheckElevationAsync(query, token), CoreAppPermissions.ServerRegistryRead, token);
+
     public Task<RegistryContextDto> GetContextAsync(CancellationToken token) =>
         RunAsync(() => Client.GetContextAsync(token), CoreAppPermissions.ServerRegistryRead, token);
 

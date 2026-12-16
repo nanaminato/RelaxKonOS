@@ -37,7 +37,7 @@ internal static class PostgreSqlChecks
         Check(remoteBypass,"ordinary lifecycle cannot submit remote access");
         var healthy = state;
         state = state with { Managed = false, ConnectionVerified = false, ProblemCode = "database.native_failed" };
-        Check((await adapter.StateAsync(default)).State?.RecoveryRequired == true, "lost administrator opens recovery rather than classifying healthy external installation");
+        Check((await adapter.ReadFactsAsync(default)).State?.RecoveryRequired == true, "lost administrator opens recovery rather than classifying healthy external installation");
         state = healthy;
         var dto = new InstallationOperationDto(id, InstallationServiceId.PostgreSql, InstallationOperationKind.Configure,
             InstallationOperationState.Running, InstallationStage.Configuring, null, null, DateTimeOffset.UtcNow, null, null, false);

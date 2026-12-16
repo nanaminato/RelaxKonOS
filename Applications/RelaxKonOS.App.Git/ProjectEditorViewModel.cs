@@ -105,7 +105,7 @@ public sealed partial class ProjectEditorViewModel : ObservableObject, IDisposab
         Git.ActivePage = page;
     }
 
-    private async Task<bool> OpenRepositoryAsync(GitRepositoryDto repository)
+    private async Task<bool> OpenRepositoryAsync(GitProjectItem repository)
     {
         if (!await PrepareOperationAsync()) return false;
         return await OpenFolderCoreAsync(repository.Path, repository.Name);

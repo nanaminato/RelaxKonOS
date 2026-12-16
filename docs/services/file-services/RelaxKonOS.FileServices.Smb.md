@@ -32,7 +32,7 @@ RelaxKonOS Client → Server → PrivilegedHelper  # 仅管理和状态控制
 - 受支持 Linux 发行版上的受控 Samba 安装；安装源、包名和包管理器在 Server 平台适配层固定，Client 不传递包名或命令。Windows Server 使用固定的 File Server role（`FS-FileServer`）和 `LanmanServer`；安装仅由受限 Helper 调用 Windows Server Manager WMI 部署 API 完成，不接受 feature 名、源、参数或命令文本。
 - 服务启动、停止、重启；Linux 额外支持安全 reload。所有写操作使用已存在的受限 Helper transport。
 - 只管理 RelaxKonOS 拥有的 Samba 配置片段和共享；读到的系统实际配置是状态数据来源。
-- 创建、修改、禁用和删除 RelaxKonOS 托管 SMB 共享；支持只读、禁用、描述、guest 开关以及用户/组的 Read 或 ReadWrite 访问规则。
+- 创建、修改、禁用和按平台能力移除 RelaxKonOS 托管 SMB 共享；支持只读、禁用、描述、guest 开关以及用户/组的 Read 或 ReadWrite 访问规则。
 - Linux：列出、启用/禁用已存在的宿主本地账户的 Samba 凭据，并只允许设置或更改 Samba 密码，绝不读取或回显密码。Windows：使用现有 Windows local/domain account 或 group 的 SID 作为 share ACL principal，不管理 Windows 帐户或密码。
 - Linux 使用 `testparm` 验证、原子配置应用、配置备份、reload 后端口/服务健康检查，以及失败回滚；Windows 使用受限系统 API 的 preflight、受管资源快照、apply、服务/端口健康检查和失败回滚。
 - 明确显示 SMB 连接示例（如 `\\host\share` 与 `smb://host/share`），但不启动客户端、不代理或上传文件。
@@ -54,16 +54,16 @@ V1 不包括：
 | 平台 | Linux：Debian/Ubuntu 系 + systemd + Samba 4。Windows：Windows Server 2019+、`LanmanServer` 与 Windows `SmbShare` 管理能力。其他平台/发行版返回明确“不受支持”，不猜测其 service/package 命令。 |
 | 服务后端 | Linux 为 `smbd`；Windows 为 `LanmanServer`。`nmbd`/WS-Discovery、域控制器/AD 管理、打印服务和 cluster/Scale-Out File Server 不在范围。 |
 | 安装 | Linux 仅由平台适配器选择固定受信任包与固定包管理器，Helper 接受 `SmbPackageInstall`，不接受包名、版本、仓库、参数或 shell 文本。Windows Server 的同一封闭操作仅安装固定 `FS-FileServer` role；不支持客户端 Windows，也不接受 role/feature 名、源、参数或 shell 文本。 |
-| 管理模式 | 仅 `RelaxKonOS managed`。Linux 不编辑非托管 share，不能安全建立托管 include 时返回 `smb.configuration_unmanaged`。Windows 通过 HostGlobal ownership ledger 识别由 RelaxKonOS 创建的 share；实际 API 状态仍是数据来源，账本不重建、接管或覆盖外部 share。 |
+| 管理模式 | 两平台按原生清单展示共享，权限和归属分别判断。Linux 未放行共享写入，私有配置不再提供独立读写入口。Windows 创建须经条件提交，历史台账不能授权覆盖外部共享。 |
 | 配置数据来源 | Linux 为已解析、已验证的 Samba 实际配置；Windows 为 SMB 系统 API 返回的实际 service、share、share ACL 与 server configuration。数据库只保存 ownership、审计和操作记录，不能成为 shares 的第二个 Desired State。 |
 | 身份 | Linux 的 Samba user 关联现有本地系统账户；Windows share ACL 使用现有 local/domain account 或 group SID。它们都不是 RelaxKonOS 登录账户；本轮不管理任何宿主账户或密码，Linux 的 Samba password backend 设置是唯一例外。 |
-| 默认安全策略 | SMB1 禁用，最低协议 SMB2，guest 默认关闭，匿名写入禁止；SMB3 encryption 只在后端与 Windows Server 版本明确支持时声明/配置，不能伪造“已加密”。 |
+| 默认安全策略 | 建议禁用 SMB1，最低协议 SMB2，Windows 仅检测全机策略，guest 默认关闭，匿名写入禁止；SMB3 encryption 只在后端与 Windows Server 版本明确支持时声明/配置，不能伪造“已加密”。 |
 | 防火墙 | 只读诊断或跳转到现有 Firewall 应用；不由 Samba Provider 写 UFW/nftables/iptables。 |
-| 特权模型 | Server 保持最小权限。Linux 的写配置、安装、服务控制和 Samba password backend 经 root-owned Helper；Windows 的 share/ACL/service/security 策略经现有 LocalSystem named-pipe Helper。HTTP Endpoint、ViewModel 和 Manager 均不得启动特权进程或 PowerShell。 |
+| 特权模型 | Server 保持最小权限。Linux 的写配置、安装、服务控制和 Samba password backend 经 root-owned Helper；Windows 的 share/ACL/service 操作和全机安全状态读取经现有 LocalSystem named-pipe Helper。HTTP Endpoint、ViewModel 和 Manager 均不得启动特权进程或 PowerShell。 |
 
 所有新线协议与本地 Helper contract 均直接采用本文定义的当前接口。项目尚未正式发布，不保留旧路由、旧 DTO 字段、兼容别名、双格式解析或 legacy Provider adapter；同一提交必须更新全部仓内调用方、测试、示例和文档。
 
-Windows 适配器的能力依据 Windows Server 的 SMB Share / SMB Server 管理面：系统能够读取/创建 share、授予 share access，并配置 SMB server 安全策略；实现必须通过受限的编译绑定 API，而非把这些管理命令当作可拼接的 PowerShell 文本。
+Windows 适配器的能力依据 Windows Server 的 SMB Share / SMB Server 管理面：系统能够读取/创建 share、授予 share access，并只读核对 SMB server 安全策略；实现必须通过受限的编译绑定 API，而非把这些管理命令当作可拼接的 PowerShell 文本。
 
 [Microsoft 的 SMB Share 文档](https://learn.microsoft.com/en-us/powershell/module/smbshare/new-smbshare?view=windowsserver2025-ps)与 [SMB server security 文档](https://learn.microsoft.com/en-us/windows-server/storage/file-server/smb-security)仅用作能力与行为参考，不构成对任意 Windows 命令执行的授权。
 
@@ -135,10 +135,16 @@ POST   /api/v1.0/file-services/smb/install
 POST   /api/v1.0/file-services/smb/start
 POST   /api/v1.0/file-services/smb/stop
 POST   /api/v1.0/file-services/smb/restart
-GET    /api/v1.0/file-services/smb/shares
-POST   /api/v1.0/file-services/smb/shares
-PUT    /api/v1.0/file-services/smb/shares/{shareId}
-DELETE /api/v1.0/file-services/smb/shares/{shareId}
+GET    /api/v1.0/file-services/smb/shares    # Observation<FileShareItem>
+GET    /api/v1.0/file-services/smb/shares/{shareRef}/permissions    # SharePermissionDetails
+POST   /api/v1.0/file-services/smb/shares/{shareRef}/permissions/preview    # SharePermissionIntent -> SharePermissionPreview
+POST   /api/v1.0/file-services/smb/shares/{shareRef}/permissions/apply      # ApplySharePermissions -> ShareChangeResult
+POST   /api/v1.0/file-services/smb/shares/creation-context    # ShareCreationLocation -> ShareCreationContext
+POST   /api/v1.0/file-services/smb/shares/preview    # ShareChangeIntent -> ShareChangePreview
+POST   /api/v1.0/file-services/smb/shares/apply      # ApplyShareChange -> ShareChangeResult
+GET    /api/v1.0/file-services/smb/operations/pending?after={guid}    # Guid[], optional exclusive cursor
+GET    /api/v1.0/file-services/smb/operations/{operationId}    # ShareChangeResult
+
 GET    /api/v1.0/file-services/smb/users
 POST   /api/v1.0/file-services/smb/users/{username}/enable
 POST   /api/v1.0/file-services/smb/users/{username}/disable
@@ -147,6 +153,38 @@ GET    /api/v1.0/file-services/smb/connection
 ```
 
 读操作要求 `FileServicesRead`，变更要求 `FileServicesManage`；安装、服务生命周期、配置/共享和凭据变更还必须验证当前 JWT `jti` 的精确 `HostElevationCapability.SmbManage`、目标 `smb:managed` 的五分钟授权。扩展现有 elevation enum、Endpoint 和 session-store 测试时，应直接迁移当前契约，不增加独立密码确认或宽泛“file services admin”票据。应用权限控制客户端 SDK 调用，HTTP 端点独立执行服务器授权。
+
+共享属性与移除预览要求 FileServicesRead 和 FileServicesManage，不触发主机提升。SDK 方法为 PreviewShareChangeAsync。请求使用当前观察返回的 shareRef 与 expectedRevision。kind 为 patch 时 patch 对象仅接受 description 和 Linux 的 readOnly，省略表示保持原值，空字符串表示清空备注。kind 为 removeDefinition 时不得附带 patch。拒绝重复键、大小写变体、路径、账号、权限和空补丁。缺失修订返回 428，旧修订或目标变化返回 409，无效引用返回 404。
+
+桌面端在 SMB 受支持、运行或停止且 `nativeSharesSupported` 为真时独立读取共享。`shareCreationSupported` 和 `sharePermissionChangeSupported` 分别控制创建和授权变更，均须完整列表。`configurationValidationSupported` 仅表示可评审，不能证明可发布。`sharePermissionReadSupported` 控制详情，`serviceControlSupported` 控制启停。服务端在互斥区内复核直接写入能力。Linux 暂停旧共享写入。两平台 `shareRemovalSupported` 均为假，已移除按 ID 删除的路由。RemoveDefinition 只允许评审，缺少身份连续性证据时阻断。
+
+桌面端为有修订且无漂移的外部共享以及具备创建凭据的 Windows 共享提供变更预览。只发送改动的备注及 Samba 已知的只读标记。返回差异必须与原值和草稿一致。界面显示目录保留、访问影响、重载需求及阻断原因。切换行、修改草稿、刷新或结束会话使旧预览失效。遇到 409 或 404 时，窗口单独保留原值与修改字段并自动刷新。刷新失败时保留草稿，禁止恢复。只有新列表的提供方、标识、名称、路径均一致且所需字段可读时，才允许用户对照原值、现场值、草稿后显式恢复。匹配不能证明创建连续性。恢复只复制修改字段，不复用旧评审。窗口会话结束立即清除草稿。
+
+桌面端仅在列表完整、评审未过期、没有阻断项且服务端明确要求确认及主机提升时允许提交。确认框展示名称、路径和精确差异。确认和提升后各检查一次当前会话、权限、选择、草稿版本与评审期限。一次生成一个操作号，提交原评审及意图。生产环境尚无通过验收的发布器，因此实际预览仍阻止提交。
+
+断连或回执缺失后，同一窗口保留操作号并暂停管理操作。用户可按原操作号查询并刷新现场，不会重放请求。操作号错配、审计缺口或原生已提交但核验未完成时保持冻结。仅配置生效和完整验证分别提示。窗口会话结束清除本地状态，新窗口可通过“查找未决操作”重新查询。
+
+`ListPendingShareOperationsAsync` 需要读取和管理权限，读取前后重新校验会话及授权。按主机、用户、工作区、设备和应用限定范围，只返回经过解密及索引一致性检查的未决操作号。按 GUID 的 N 格式升序每页最多 32 条，首请求省略 after，后续传上一页最后一个非空操作号。分页期间记录可能变化，重新查询首页可发现落在旧游标之前的新记录。结果禁止缓存。查找由用户主动发起，不参与原生共享的观察流程。列表为空不能证明某个操作成功，选择记录后仍需查询原操作回执。
+
+评审标识绑定短期共享引用、意图、目录证据、候选摘要、差异与阻断原因，过期时间不超过列表引用。返回字段级差异、目录保留、访问影响和重载提示。Linux 只在内存检查候选，Windows 备注保真和共享创建连续性仍需验证。当前评审返回禁止提交的原因，不能用作执行凭据。原有共享写入入口尚未切换至评审提交，不应将此版本作为 P2 发布版。
+
+条件提交通过 ApplyShareChangeAsync 发送 operationId、reviewId 和原 intent。只有读取及管理授权均有效时才查询同号操作。相同请求返回已有回执，同号不同意图返回 409。新请求在 SMB 互斥锁内重新检查登录、提升、目标、修订、目录和候选。未放行的候选返回 409，不写入操作记录。该通道覆盖 Windows 创建、外部共享属性和具备创建凭据的 Windows 共享备注。属性及备注的生产发布器尚未注册。
+
+Windows 备注变更统一走字段评审。权限编辑器锁定备注，Server 与 Helper 已移除全量更新，权限更新保留原生备注。托管备注评审号绑定创建操作、初始摘要和当前快照。执行前先条件标记台账，再复核权限、目录与操作范围。只有独立回读符合预期、发布器验证通过且原生结果已审计时才条件完成台账。最终记录另行审计。托管成功回执要求 ledgerState 为 recorded，外部成功回执要求 notRequired。原生提交后任何核验、台账或审计缺口都不能报告完整成功。
+
+桌面权限编辑器仅对完整观测、归属已确认且允许编辑的 Windows 共享开放。打开时读取目录与共享 ACL 证据，绑定当前短期引用和双修订。仅允许编辑 SID 与授权，名称、路径、备注、访客、启用和全局只读字段不可在这里更改。保存时只发送发生变化的 SID，确认框显示主体、原授权和新授权。收到拒绝、修订不符或草稿变化时不提交。发生断连后按首次操作号核实，不重新发送。Server 和桌面 SDK 均已删除按 ID 全量更新。
+
+通过评审后先保留目标及操作号，再派发。客户端断开后继续记录原生结果、重新观察、核对目录和审计。原生提交与访问验证、审计完成分别记录，丢失响应不重放。外部共享属性变更不建立所有权记录。SDK 调用方遇到不确定结果应查询原操作号。
+
+HostGlobal v24 新增 smb_share_operations。记录仅用于条件变更的去重、核对与恢复，普通观察不查询该表。操作号全局唯一，未决操作在同主机、提供者和规范共享名下互斥。记录使用主机 Data Protection 密钥保护，阶段推进按代次条件更新，结束后移除恢复原值。无法访问 SQLite 或密钥时不能依赖内存替代持久记录。
+
+SMB 变更要求已有持久审计库。同步变更和条件提交在派发前检查现有 SQLite 审计表，禁用连接池，不创建缺失文件，不回退内存队列。库无法打开、表缺失或使用 memory 时返回 HTTP 503 和 `file-services.smb.audit_unavailable`，本次未派发。检查不会为后续写入提供成功保证。审计插入与 90 天保留清理使用同一事务。
+
+同步操作执行后审计失败返回 HTTP 503 和 `file-services.smb.audit_incomplete`，同时保留 operationId、operationSucceeded 和 operationProblemCode。此时不得自动重发。条件提交的记录失败继续通过 ShareChangeResult 的阶段、原生提交、台账和审计状态表示。普通观察和预览不查询审计表。
+
+GetShareOperationAsync 同时要求 FileServicesRead 和 FileServicesManage，核对主机、主体、工作区、设备和应用。当前实例处理中返回 202 和查询地址。未知结果单独返回，NativeCommitted 允许为空。无对应记录或其他主体返回 404，存储不可用返回 503。响应不含恢复原值、目标名称或评审内容。现有直接写入不生成新式回执，未查到记录不能据此判断是否已经写入。
+
+查询其他服务实例遗留的未决记录时只读观察现场，返回 200 及 RecoveryObservation，区分原修订、预期修订、其他修订、未找到和证据不足。只在来源完整时判断缺失。未派发或已确认提交但未收尾的记录报告待核对，派发后失去回执的记录报告未知。修订相同不能证明操作归属。查询不会恢复写入、自动补偿或解锁目标。
 
 密码更新请求只在 Linux Samba capability 启用时存在；它在 TLS 请求体中短暂存在，映射为 Helper 的一次性强类型请求后立即丢弃。Windows 不提供密码相关 Endpoint 或 UI。密码不得进入日志、审计、异常 detail、DTO、持久化实体、operation replay payload 或 UI state。
 
@@ -160,11 +198,16 @@ GET    /api/v1.0/file-services/smb/connection
 SmbDetect
 SmbPackageInstall                           # Linux Samba or the fixed Windows Server FS-FileServer role
 SmbServiceAction(action = Start | Stop | Restart | Reload)
-SmbReadManagedConfiguration                 # Linux only
-SmbApplyManagedConfiguration(managedShares, globalSecurityPolicy, operationId) # Linux only
-SmbApplyWindowsShare(managedShare, expectedSnapshot, operationId)              # Windows only
-SmbRemoveWindowsShare(shareId, expectedSnapshot, operationId)                   # Windows only
-SmbSetWindowsServerSecurity(policy, expectedSnapshot, operationId)              # Windows only
+SmbObserveLinuxShares                       # Linux only, fixed service, no caller-supplied path
+SmbPreviewLinuxPatch(targetId, expectedRevision, description?, readOnly?) # Linux only, no disk writes
+SmbObserveWindowsShares                     # Windows only, SmbWindowsInventory(Complete, Items)
+SmbPreviewWindowsRemark(name, expectedRevision, description) # Windows only, read-only
+SmbPreviewWindowsPermissions(name, expectedRevision, changes) # Windows only, before/after fingerprints and policy proof
+SmbApplyWindowsPermissions(query, evidence, operationId) # Windows only, operation- and proof-bound receipt
+SmbPreviewWindowsCreation(managedShare, operationId) # Windows only, candidate fingerprint and policy proof
+SmbCreateWindowsShare(managedShare, evidence, operationId) # Windows only, exclusive NetShareAdd
+# Windows removal is unavailable without proof of creation continuity.
+
 SmbSetUserEnabled(username, enabled)        # Linux Samba only
 SmbSetUserPassword(username, password)      # Linux Samba only; input never enters results/audit
 ```
@@ -181,9 +224,65 @@ Server 服务账户、Client、普通文件 Explorer 与任何用户输入都不
 
 ### 3.4 配置所有权、验证与恢复
 
-Linux 只管理一个 root-owned include 文件和其中带稳定 ID 的 share section。首轮允许在主 `smb.conf` 的 `[global]` 中维护一个唯一、精确、可识别的 RelaxKonOS include marker；首次接管前必须解析并确认该 marker 可安全插入。若主配置存在冲突、重复 marker、无法确定 `[global]`、include 被管理员改成其他目标或 `testparm` 不能验证，则停止并返回 `file-services.smb.configuration_unmanaged`，绝不猜测或覆盖管理员配置。
+Linux 的普通共享请求只携带单个目标和私有列表修订。Helper 在执行端重读固定 include 并逐字节验证可无损还原，拒绝混合外部段、重复标识、未知配置和全局 guest 策略变化。缺少已集成的 include 时拒绝变更，普通请求不创建或移动全局锚点。当前仍限已有专属文件，不能据此认领外部共享。Server 与 Helper 须同步更新。
 
-Windows 不写 `smb.conf` 或 PowerShell 脚本。它通过系统 SMB API 创建/更新 share 和 share ACL，并把由 RelaxKonOS 创建的 share ID、名称、路径哈希、首次观察到的 security descriptor/hash 与 revision 写入 HostGlobal ownership ledger。
+专属文件变更必须与已核实的 smbd.service 入口一致。现有配置与候选分别按主文件和专属文件建图，要求只存在一个从 global 到专属文件的静态引用，拒绝动态来源、跨来源混合段及重名段。验证副本按 include 参数字节区间替换目标，保持其余字节，交给 testparm 校验。切换前、重载前后和补偿时都复核服务入口、进程身份与配置文件。服务身份发生变化时不向新实例重载，不用旧配置覆盖现场。
+
+服务明确停止且入口可以核实时，变更和补偿均只验证配置文件，不启动服务、不重载、不声明运行验证成功。服务运行时才重载并验证健康及实例一致性。Helper 成功回执 `SmbLinuxWriteReceipt` 必须携带匹配的操作号与 configurationOnly。同步 HTTP 回执 `FileServiceOperationResultDto` 必须返回布尔字段 configurationOnly，值为 true 表示只确认磁盘配置。此字段为 false 也不能证明远端用户的有效访问权。Helper、Server 与客户端需要配套更新。
+
+Windows 使用独立的 `SmbObserveWindowsShares` 读取本机 NetShareEnum 502 分页。只返回普通磁盘共享，排除隐藏名称、特殊类型及无路径项。失败页、重复游标、重复名称或超过预算时保留已确认项，标记 `Complete=false`。完整性仅描述这次普通列表枚举，不能用于证明卸载安全。业务列表保留部分结果。覆盖不足时桌面关闭共享变更入口。
+
+Windows 外部备注预览通过 [NetShareGetInfo](https://learn.microsoft.com/en-us/windows/win32/api/lmshare/nf-lmshare-netsharegetinfo) 复核 502 原始描述符和 1005 标志，排除 DFS、隐藏共享及不可逆的空备注。评审绑定目标修订、预期修订、标志及服务器安全策略摘要。Helper 只返回预期修订和证明摘要。任一证据变化均需重新预览。
+
+隔离事务只向 [NetShareSetInfo 1004](https://learn.microsoft.com/en-us/windows/win32/api/lmshare/nf-lmshare-netsharesetinfo) 传递备注。健康检查失败时仅在现场仍精确匹配预期结果时恢复旧备注，随后再次核对。写入已确认但回读失败或出现第三方变更时保留待核对状态。生产 Helper 未开放此事务写入，仍需隔离 Windows Server 实测描述符、目录和策略保真。
+
+`ObserveSharesAsync` 通过 SDK 和 HTTP 返回 `Observation<FileShareItem>`，不接受旧数组。每项包含 `ObservedResource<FileShareDto>`、归属证据及共享权限可读性。Windows 将原生枚举与台账分列，区分未登记、待核对、已记录和未知。台账失败不隐藏原生行，孤立记录不补造共享。只读主体的管理动作由端点拒绝。当前修订不证明物理目录和同名共享的身份连续性。
+
+Windows 归属台账及 SMB 条件操作记录仅打开已存在的 HostGlobal SQLite 文件。查询使用只读连接，变更使用读写连接，两者均禁用连接池，初始化由 HostGlobal 迁移负责。库缺失、不可访问或使用 memory 提供程序时，Windows 归属来源报告不可用，原生枚举成功的共享仍可查看，归属为未知。此时不能授权依赖台账的创建、更新或删除。更换数据库后不会从旧连接继承任何共享归属或操作回执。
+
+列表和权限详情经 FileServicesRead 校验，在读取前后核对主机、主体、工作区、设备和活动登录会话。ResourceKey 是五分钟有效的只读 shareRef，绑定当前作用域、观察代次、共享身份字段、修订和归属状态。服务端仅保存进程内签名密钥，重启后旧引用失效。无效或过期引用返回 404，重新观察后目标不匹配返回 409，来源不可用返回 503。引用不授权写入。
+
+SDK 的 GetSharePermissionsAsync 仅接收 shareRef。Windows 详情区分无 DACL、空 DACL、存在 DACL、拒绝和继承标记。Linux 共享规则仅返回可核实的配置标志。不会根据共享规则推断账号对目录的实际访问。
+
+目录读取另外检查 files.read、登录会话与有效系统身份。仅使用用户执行协议 1.18 的 FileDirectorySecurity，路径取自重新观察的目标，禁止提权重试。Windows 仅接受本地固定盘目录，在模拟用户身份下逐级打开并拒绝重解析点，返回 DirectoryAcl。Linux 在降权后逐层 openat，拒绝符号链接，返回 UnixDirectory 的模式位、访问 ACL 与默认 ACL 存在标记。原始描述符、扩展属性和目录身份不进入 HTTP 响应。
+
+先读目录，再重新核对共享和目录。身份或摘要变化返回冲突。没有目录证据时标记未知，完整权限修订为空。仅在来源完整且共享与目录证据均可核实时生成 PermissionRevision。此修订不能授权写入。
+
+Linux 系统模式通过独立的 `SmbObserveLinuxShares` 只读观察。Helper 核对 systemd 合并后的 smbd.service 命令、运行时主进程可执行路径与参数。仅接受直接执行 /usr/sbin/smbd 的已知参数组合。默认入口须由编译信息确认。停止时只接受无需环境变量展开的固定入口。前后复核服务状态及来源文件。
+
+只读取 /etc/samba/ 下的绝对 .conf 路径。逐层 openat 禁止跟随链接，核对 root 属主、写权限、普通文件和链接数，使用设备号、inode、变更时间和字节摘要复核。相对 include、动态来源、重复定义与参数歧义不能证明完整。普通列表排除隐藏、特殊和路径未知的定义，不输出任意指令或原始账号规则。未被引用的专属文件不进入列表。
+
+Linux 属性预览由受限 Helper 在内存中生成。目标是系统观察得到的磁盘标识，修订同时包含入口、服务实例和配置图。仅支持唯一且显式的备注及只读字段。候选需重新解析并复核其他字段，返回变更前后摘要、重载提示或阻断原因。此步骤不写配置、不调用 testparm、不重载、不提供发布授权。
+
+当前结果仅描述磁盘配置。DiskFlags 的可空值表示静态只读、可用及访客配置，未知值由桌面三态显示，不证明实际访问权。目录 ACL、动态覆盖和身份连续性仍未核验，返回 Partial，不授予管理权。入口或文件身份无法核实则返回 Unavailable。
+
+静态图无缺口时，根据段头和段内参数来自的实际文件判定来源。只出现在普通文件中的段为 noRecord，允许请求属性预览。只出现在已从入口读取的 /etc/samba/relaxkonos.conf 中的段为 dedicatedFile。跨两类文件或有图缺口时为 unknown。文件类别参与图修订，文件位置不构成创建凭据，专属及未知来源均不能走外部属性补丁。目录和有效访问等覆盖不足时仍禁止提交。 桌面选中共享后分别显示配置来源、归属证据、现场变化及权限缺口，不以 Managed=false 推断外部定义。
+
+外部属性预览要求实际入口路径与来源图一致，仅接受允许范围内的绝对路径和无重复物理身份的文件。按捕获的文件字节重新展开整棵候选树，检查段顺序、引用上下文、参数位置与目标值。隔离验证副本仅按字节范围重定向实际 include，重新解析后核对完整结构和所有非 include 参数。验证副本与待发布原文分离。预览只在内存生成副本，不启动工具或写入磁盘。
+
+外部属性事务在校验前、校验后及替换时核对整图和服务身份。写后以暂存文件的物理身份和回读修订重新绑定目标，其他文件仍须与评审时一致。切换后脱离客户端取消令牌，正式入口或重载检查失败时先验证原配置候选，再核对本次写后状态才允许补偿，补偿后仍需重新验证。无法归属的变化进入待核对，不按路径覆盖。该流程已接入隔离测试，不授予生产发布权限。
+
+Linux 文件适配器从已核验服务入口重新生成候选，要求目标、旧修订、前后摘要及重载要求与原评审相符。仅允许 /etc/samba 下现有普通配置文件，逐跳无跟随打开，核对设备、inode、变更时间及字节。专属文件不能经外部路径替换。当前仅支持 root:root、单链接、无扩展属性且无特殊模式或组及其他用户写权限的目标。临时文件与目标同目录，确认权限、设备、字节和当前身份后替换，同步目录，并按暂存 inode 再次核实现场。无法保留扩展 ACL 或安全标签的文件拒绝变更。该内部适配器没有对外派发入口，仍需隔离 Linux 环境验证竞态、元数据、重载与访问。
+
+执行阶段的 SambaTestparm 使用固定 /usr/bin/testparm，核对程序及父目录的所有者、类型和写权限。候选验证在 /tmp 下独占创建随机 0700 目录，按顺序写入 0600 文件，运行隔离主入口，丢弃工具输出，超时结束进程。验证后逐个回读字节，并在退出时清理本次文件。正式发布和回滚均重新校验真实入口，服务健康检查使用核实过的服务配置路径。专属共享变更已接入该校验，外部属性发布仍未开放。
+
+在具备可信 testparm 的隔离 Linux 环境运行 `dotnet run --project Tests/Server/RelaxKonOS.Server.Tests -- --smb-testparm-only`。该用例以内存入口生成隔离文件，要求有效配置通过、子文件非法安全模式被拒绝，不启动服务或修改现有配置。
+
+子 include 拒绝访问、无法解码、缺失、动态展开、循环或超限时保留已核实的静态段，报告覆盖缺口。未展开的内容可能改变段上下文，后续参数在遇到显式段头前不归入原共享。存在缺口时禁止生成写入候选。主入口本身不可读、已读取文件复核失败或读取期间发生变化时不返回可信列表。
+
+Helper 对原始安全描述符做 SHA-256 摘要，区分不可读、无 DACL、空 DACL 和非空 DACL，并单列拒绝与继承标记。允许项投影不能证明有效访问。HostGlobal 的共享指纹覆盖名称、路径、备注、描述符摘要、权限状态、连接上限和原生权限字段。瞬时连接数不参与比较。旧摘要不自动重新登记。指纹不能证明同名重建后的身份连续。Server 与 Helper 须同步升级。
+
+Helper 回传必填的 `PermissionProjectionLossless`。仅对包含 1 至 128 个不重复 SID、无访客、拒绝或继承项的非空 DACL，尝试按客户端可见顺序重建描述符。整个二进制结果须与现场逐字节一致，包括所有者、组、控制位、掩码与 ACE 顺序。不能无损还原时仍展示可读信息，权限编辑返回 `permissions_not_representable`。Server 在登记写入前检查，Helper 重新取证后再检查。该证据只判断当前授权能否表示，不证明所有权、实际访问、目录授权或写入审批。主体差异意图须绑定权限修订。
+
+独立权限评审要求读和管理授权、有效短期引用、完整观察、可无损表达的自有 Windows 共享及匹配的创建收据。请求中的 `expectedRevision` 来自共享，`permissionRevision` 来自权限详情。每项 `changes` 必须显式给出 `sid`、`before`、`after`。授权值限于 `read`、`readWrite` 或表示不存在的 null。缺修订返回 428，重复字段、目录 ACL、口令或重复主体返回 400。Helper 只读单项并计算候选指纹。服务端复核会话、授权、目录、共享及收据，变更返回 409。评审签名绑定原意图、作用域引用、归属、候选证据和执行决定。当前 `permission_publication_unverified` 表示尚未开放独立提交，按 ID 替换共享的 PUT 已撤销。
+
+独立权限提交使用 `operationId`、`reviewId` 与原始 `intent`。提交路径在共享互斥区内核验授权、提权、评审与审计可用性，操作日志按共享目标排他，权限摘要覆盖操作种类、引用、评审号和主体差异。相同请求只返回已有回执，同号异意图返回 409。写后检查完整授权列表、备注、目录证据、候选指纹及原归属记录。核验失败保留待核对标记，禁止把原生提交判为已验证。当前仅隔离测试注册权限执行器，生产环境未注册时拒绝执行。
+
+权限变更的加密恢复记录仅保留涉及的 SID 和原权限（null 表示原先无授权）、目标与前后指纹，不保存无关授权、共享备注或原始描述符。待核对记录跨进程保留，完成时清除恢复内容。HTTP 操作回执不含主体明细。
+
+Windows Helper 在评审和执行准备时核对共享标志、服务状态、全局安全策略摘要及 SID 解析，拒绝 DFS 或无法解析的主体。候选摘要和以上策略证据参与评审。内部执行器通过 [NetShareSetInfo](https://learn.microsoft.com/en-us/windows/win32/api/lmshare/nf-lmshare-netsharesetinfo) 的 [SHARE_INFO_1501](https://learn.microsoft.com/en-us/windows/win32/api/lmshare/ns-lmshare-share_info_1501) 只传共享描述符，保留字段为零。健康检查持续失败时，仅在目标和策略仍匹配写后状态时恢复原描述符。此调用没有原子比较交换保证。仅验证了注入的读写样本，Helper 已接入专用写入分派，生产 Server 尚未注册权限发布器，真实 API、目录授权和网络访问仍待隔离验收。
+
+Helper 回执必须匹配操作号和评审指纹。丢失或不匹配时报告未知。已写入但现场异常时保留原生提交事实和待核对状态。补偿时按原始指纹、完整原授权、目录及待处理记录核验，审计和台账完成后返回 `compensated`，桌面端提示原配置已恢复。配置写入不证明网络用户可访问。
 
 账本只定义“是否允许本模块修改/删除此资源”，不是 share Desired State：每次变更均先从 Windows API 读取实际对象，发现 share 被删除、改名、替换、路径或 ACL 在外部变更时，显示 drift 并要求用户重新确认或解除管理，绝不静默覆盖。系统默认管理共享（如 `ADMIN$`、`C$`、`IPC$`）和 cluster share 永远不可管理。
 
@@ -194,17 +293,27 @@ Linux 配置事务在持有 SMB protocol lock 时严格执行：
 → 生成候选托管 include（固定序列化，不接受原始 Samba 指令）
 → 写私有临时文件（root-only）
 → testparm 验证完整候选配置
-→ 保存受限备份并原子替换
-→ smbd reload；必要时受控 restart
+→ 保留原字节，复核主配置及 include 后替换专属文件
+→ smbd reload
 → 检查 service active、TCP 445 listening、testparm
 → 成功并审计
 ```
 
-替换、reload、restart 或健康检查失败时，Linux Helper 必须原子还原旧 include/marker，并重新验证、重载旧配置；若旧配置也无法恢复，返回不可恢复的稳定 problem code 并留下不含秘密的管理员诊断。不能把 `systemctl` 返回 0 当作健康，也不能在坏配置上继续显示运行中。
+切换前失败不改原文件。切换后校验、重载或健康检查失败时，Helper 只在确认主配置与本次写入的 include 未发生漂移时尝试恢复，先验证再恢复并重新加载。未知结果要求人工核对。持久恢复与外部原生共享的局部发布仍待 P2-03b 验收。
 
-Windows 事务在同一 SMB lock 内执行：读取并验证实际 share/server security snapshot → 验证目标目录、SID 和 share ACL → 通过固定 Windows API apply → 重新读取实际对象/ACL、检查 `LanmanServer` 和 TCP 445 → 写入 ownership ledger 与审计。
+Windows 创建在 SMB 互斥区内核对原生清单和归属，独占保留名称并调用 NetShareAdd。名称已存在时返回冲突，不转为覆盖。Server 与 Helper 须同步升级。条件创建使用公共评审和提交。桌面 SDK 已移除原直接创建方法，Android 已改用条件提交，服务端已撤销直接创建入口。
 
-任何 apply 或 health failure 都要使用 snapshot 回滚已修改的 share/ACL/server security setting；无法安全回滚时，将资源标记为 `reconciliation-required`，返回稳定 problem code，绝不写入“成功”。
+桌面创建仅在支持 Windows 共享创建且原生清单完整时开放。目录超出建议范围时先提示暴露风险，随后获取创建上下文并按名称、路径、描述、初始策略和逐项授权核对预览。确认后提权，草稿、观察代次、会话或有效期变化均停止提交。回执不明时关闭编辑器并按首次操作号核对，普通刷新不会解除未决写入。
+
+创建上下文是只读请求。请求严格限定 name 和 path，需同时具备共享读取、管理和普通用户文件读取权限。Windows 原生与归属来源均完整时，按名称排序，以带版本和长度的二进制编码计算父范围修订。名称冲突、部分覆盖或目录身份变化均不签发引用。响应包含 parentRef、expectedRevision、directoryRef、expiresAtUtc。目录引用使用进程密钥加密名称、路径与普通用户目录证据，并绑定本次父引用。五分钟到期，跨会话、重启或混用引用均失效。探测不创建目录、不保留名称、不新增归属记录。Linux 尚不签发创建上下文。
+
+公共 `POST /shares/preview` 接受 `kind=create`、`parentRef`、`expectedRevision` 和 `creation`。创建对象要求 directoryRef、name、description、readOnly、enabled、guestAllowed、permissions。初始授权采用 principal 和 access（read 或 readWrite），不能用重复 SID、隐式访客 SID 或空策略代替。名称须与签发时一致。禁止传入 path 或 shareRef。缺少父修订返回 428，过期或不匹配的引用返回 404，清单、名称或目录变化返回 409。预览确认目录、初始属性和每个主体的访问级别。缺少执行端或有效策略证据时返回 creation_publication_unverified，禁用状态的创建也不开放。
+
+Windows 条件创建提交时按操作号和意图摘要去重，在写入前记录父范围修订与预期原生指纹，保留名称后重新枚举并仅排除本次对应的待定归属记录。原生同名对象始终参与判重。再次检查用户目录证据、会话、提权、引用及名称保留记录后才调用独占新增。收到匹配回执并独立回读一致后，先审计原生结果，再完成归属登记并审计最终结果。成功返回 configurationOnly，不推断实际网络访问。未知回执、第三方替换或原生审计缺失时冻结该目标，不自动重试、删除或认领。
+
+HostGlobal v25 为 Windows 所有权表增加创建操作号、首次回读摘要、待核对操作号和规范共享名。旧记录不补造凭据。Helper 只读准备候选，核对 SID 和服务状态并绑定初始授权、原生候选指纹及全局策略。写入前独占保留名称与操作号，冲突时不调用新增接口。该条记录在完成前不能证明归属。Helper 的 SmbWindowsWriteReceipt 返回操作号、原生指纹和策略证据。Server 比较操作号、路径、名称及独立回读指纹后，才允许以原操作号条件完成登记。后续更新不覆盖创建摘要。派发后发生断连仍继续核对，回读失败或完成登记失败保留待核对状态。Server、Helper 和 HostGlobal 迁移须同步部署。
+
+已有记录的更新在调用 Helper 前按原指纹条件标记待核对。更新与新建核对 Helper 返回的写后指纹与 Server 独立回读。回读不符不能刷新台账。更新健康检查失败仅在现场匹配本次写后指纹时尝试恢复原始描述符和共享属性。Windows 目前无法证明共享身份连续性。移除预览明确返回 creation_continuity_unverified，移除动作不可用，直接删除请求也不会触达 Helper。新建后健康检查失败时保留现场，不按名称自动删除。新建未取得可靠回执时不得确认归属，不释放原保留记录。
 
 Windows API 的共享权限与 NTFS ACL 分别检查、分别显示，share ACL 允许访问不意味着文件系统访问一定成功。
 
@@ -223,7 +332,7 @@ Windows API 的共享权限与 NTFS ACL 分别检查、分别显示，share ACL 
 - Helper 对每个 SMB operation 的 allowlist、Linux 系统账户/Windows SID 检验、固定 package/service/API 资源、请求大小/超时/operation ID、secret redaction 和 fail-closed 行为。
 - fake adapter/transport 的 install、service、share、Linux credential、Windows ACL/security 和审计集成测试；CI 不要求 root、LocalSystem、真实 Samba、Windows SMB 或 TCP 445。
 
-隔离 VM 手工验证至少覆盖：Linux 的 Samba 未安装/安装、stop/start/restart、Samba password 改动、主配置人工 drift、无效 share 配置回滚；Windows 的 `LanmanServer`、share/ACL CRUD、外部 share/ACL drift、security policy change/recovery；两平台均验证只读/读写 share、关闭 guest、Windows Explorer 或 `smbclient` 的真实访问、445 被占用、Server 非 root/LocalSystem 运行、Helper 不可用和授权过期。
+隔离 VM 手工验证至少覆盖：Linux 的 Samba 未安装/安装、stop/start/restart、Samba password 改动、主配置人工 drift、无效 share 配置回滚；Windows 的 `LanmanServer`、share/ACL CRUD、外部 share/ACL drift、全机安全策略在共享操作前后保持一致；两平台均验证只读/读写 share、关闭 guest、Windows Explorer 或 `smbclient` 的真实访问、445 被占用、Server 非 root/LocalSystem 运行、Helper 不可用和授权过期。
 
 不要在开发机或生产服务器首次验证 root-owned Helper 或 LocalSystem SMB mutation。
 
@@ -232,7 +341,7 @@ SMB V1 只有同时满足以下条件才可标记完成：
 1. 功能、安全与平台验收全部满足，且 Linux/Samba 与 Windows Server SMB 支持范围清楚可操作。
 2. RelaxKonOS 是 SMB 控制面而非数据面：没有协议栈、代理、传输会话或文件客户端实现。
 3. 所有特权变更经封闭、版本化的 Helper contract；无 shell、任意服务/包、任意路径或 generic config-write 接口。
-4. Linux 托管配置先验证后原子应用，Windows 受管 share/ACL/security 先 snapshot 再 apply；失败时保留或恢复最后一个已知可工作状态；管理员未托管配置/share 不被覆盖。
-5. SMB1/guest/anonymous-write 安全默认值、路径边界、系统账户验证和文件系统权限提示均已落实。
+4. Linux 托管配置先验证后原子应用，Windows 受管 share/ACL 先 snapshot 再 apply；失败时保留或恢复最后一个已知可工作状态；管理员未托管配置/share 不被覆盖。
+5. Windows SMB1 状态检测、guest/anonymous-write 安全默认值、路径边界、系统账户验证和文件系统权限提示均已落实。
 6. 密码和其他秘密不出现在 API、Client 状态、日志、审计、异常或普通持久化中。
 7. UI/API/审计中的状态可反映实际 Samba 或 Windows SMB 服务与配置，不把“请求已接受”伪装为“SMB 已健康”。

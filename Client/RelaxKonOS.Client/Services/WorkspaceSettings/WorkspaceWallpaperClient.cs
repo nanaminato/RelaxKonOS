@@ -11,7 +11,7 @@ namespace RelaxKonOS.Client.Services.WorkspaceSettings;
 public sealed class WorkspaceWallpaperClient(HttpClient http) : IWallpaperClient
 {
     public async Task<WorkspacePreferencesDto> UploadAsync(string serverUrl, string accessToken, Guid workspaceId,
-        Stream image, string fileName, CancellationToken ct = default)
+        long expectedRevision, Stream image, string fileName, CancellationToken ct = default)
     {
         var route = WorkspaceApiRoutes.Wallpaper.Replace("{id}", workspaceId.ToString("D"));
         using var form = new MultipartFormDataContent();
@@ -19,6 +19,8 @@ public sealed class WorkspaceWallpaperClient(HttpClient http) : IWallpaperClient
         content.Headers.ContentType = new MediaTypeHeaderValue("application/octet-stream");
         form.Add(content, "file", string.IsNullOrWhiteSpace(fileName) ? "wallpaper" : fileName);
         using var request = CreateRequest(HttpMethod.Post, serverUrl, accessToken, route);
+        if (expectedRevision < 0) throw new ArgumentOutOfRangeException(nameof(expectedRevision));
+        request.Headers.IfMatch.Add(new EntityTagHeaderValue($"\"{expectedRevision}\""));
         request.Content = form;
         using var response = await http.SendAsync(request, ct);
         await EnsureSuccessAsync(response, ct);

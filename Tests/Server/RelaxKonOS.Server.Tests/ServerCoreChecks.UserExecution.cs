@@ -132,6 +132,50 @@ internal static void VerifyUserExecutionContextContract()
 
     var request = new UserExecutionRequest(context.Identity, UserExecutionOperationKind.FileListDirectory,
         Path: "/home/nanami", OperationId: Guid.NewGuid());
+    var directoryKey = request with { Operation = UserExecutionOperationKind.GitDirectoryIdentity };
+    var scan = directoryKey with { Operation = UserExecutionOperationKind.GitSearchDirectory, GitRootIdentity = "test-id", Offset = 0 };
+    TestAssert.Assert(UserExecutionRequestPolicy.IsValid(scan, false)
+        && UserExecutionRequestPolicy.IsValid(scan with { Offset = null }, false)
+        && !UserExecutionRequestPolicy.IsValid(scan with { Offset = 65536 }, false)
+        && !UserExecutionRequestPolicy.IsValid(scan with { Offset = -1 }, false)
+        && !UserExecutionRequestPolicy.IsValid(scan with { Version = "1.14" }, false)
+        && !UserExecutionRequestPolicy.IsValid(scan with { FileName = "file" }, false)
+        && !UserExecutionRequestPolicy.IsValid(scan with { GitRootIdentity = null }, false),
+        "Directory discovery requires a bounded offset and the expected identity.");
+    var plainRequest = directoryKey with { Operation = UserExecutionOperationKind.GitPlainRevision };
+    TestAssert.Assert(UserExecutionRequestPolicy.IsValid(plainRequest, false)
+        && !UserExecutionRequestPolicy.IsValid(plainRequest with { Version = "1.13" }, false)
+        && !UserExecutionRequestPolicy.IsValid(plainRequest with { GitArguments = ["init"] }, false)
+        && !UserExecutionRequestPolicy.IsValid(plainRequest with { FileName = ".git" }, false),
+        "Only a directory path can be supplied for ordinary-directory inspection.");
+    var revisions = directoryKey with { Operation = UserExecutionOperationKind.GitFileRevisions, GitRootIdentity = "root", GitPaths = ["src/a", "b"] };
+    TestAssert.Assert(UserExecutionRequestPolicy.IsValid(revisions, false)
+        && !UserExecutionRequestPolicy.IsValid(revisions with { Version = "1.15" }, false)
+        && !UserExecutionRequestPolicy.IsValid(revisions with { GitPaths = [".git/index"] }, false)
+        && !UserExecutionRequestPolicy.IsValid(revisions with { GitPaths = ["../a"] }, false)
+        && !UserExecutionRequestPolicy.IsValid(revisions with { GitPaths = ["a", "a"] }, false)
+        && !UserExecutionRequestPolicy.IsValid(revisions with { GitPaths = Enumerable.Range(0, 33).Select(i => $"f{i}").ToArray() }, false)
+        && !UserExecutionRequestPolicy.IsValid(revisions with { GitArguments = ["status"] }, false)
+        && !UserExecutionRequestPolicy.IsValid(directoryKey with { GitPaths = ["a"] }, false),
+        "File revisions accept only bounded distinct relative paths under a verified worktree.");
+    var textRead = directoryKey with { Operation = UserExecutionOperationKind.GitTextRead, FileName = "src/Main.cs", GitRootIdentity = "test-id" };
+    var textWrite = textRead with { Operation = UserExecutionOperationKind.GitTextWrite, ExpectedSha256 = new string('a', 64), ContentBase64 = "" };
+    TestAssert.Assert(UserExecutionRequestPolicy.IsValid(textRead, false) && UserExecutionRequestPolicy.IsValid(textWrite, false)
+        && !UserExecutionRequestPolicy.IsValid(textRead with { ContentBase64 = "" }, false)
+        && !UserExecutionRequestPolicy.IsValid(textWrite with { ExpectedSha256 = "deleted" }, false)
+        && !UserExecutionRequestPolicy.IsValid(textWrite with { GitRootIdentity = null }, false)
+        && !UserExecutionRequestPolicy.IsValid(textWrite with { FileName = "../outside" }, false)
+        && !UserExecutionRequestPolicy.IsValid(textRead with { FileName = ".git/config" }, false)
+        && !UserExecutionRequestPolicy.IsValid(directoryKey with { GitRootIdentity = "unexpected" }, false)
+        && !UserExecutionRequestPolicy.IsValid(textWrite with { Version = "1.12" }, false),
+        "Git text I/O requires a dedicated root-bound request with an existing version for writes.");
+    TestAssert.Assert(UserExecutionRequestPolicy.IsValid(directoryKey, terminal: false)
+        && !UserExecutionRequestPolicy.IsValid(directoryKey with { Version = "1.11" }, terminal: false)
+        && !UserExecutionRequestPolicy.IsValid(directoryKey with { GitArguments = ["status"] }, terminal: false)
+        && !UserExecutionRequestPolicy.IsValid(directoryKey with { Path = null }, terminal: false)
+        && !UserExecutionRequestPolicy.IsValid(directoryKey with { Overwrite = true }, terminal: false)
+        && !UserExecutionRequestPolicy.IsValid(directoryKey, terminal: true),
+        "Git directory identity requires a path-only request on the current user execution channel.");
     TestAssert.Assert(UserExecutionRequestPolicy.IsValid(request, terminal: false)
         && !UserExecutionRequestPolicy.IsValid(request with { FileName = "ignored.txt" }, terminal: false)
         && !UserExecutionRequestPolicy.IsValid(request with { Overwrite = true }, terminal: false)

@@ -1,0 +1,70 @@
+# PowerShell 7. Execute only the request parser and the bootstrap selection statements.
+$ErrorActionPreference = 'Stop'
+Set-StrictMode -Version Latest
+$repository = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../..'))
+$protocolVersion = 1
+$requestParser = Join-Path $repository 'deployment/launcher/src/windows/request.inc.ps1'
+
+function Stop-Launcher([string]$Code, [string]$Message) {
+    throw "$Code $Message"
+}
+
+$bootstrap = [IO.File]::ReadAllText((Join-Path $repository 'deployment/bootstrap/Uninstall-RelaxKonOS.ps1'))
+$start = $bootstrap.IndexOf('if ($RemoveData -and -not $RemoveComponents)', [StringComparison]::Ordinal)
+$end = $bootstrap.IndexOf('if ($RemoveData -and -not $ConfirmRemoveData)', [StringComparison]::Ordinal)
+if ($start -lt 0 -or $end -le $start) { throw 'Review bootstrap selection boundaries.' }
+$selectionParser = [scriptblock]::Create($bootstrap.Substring($start, $end - $start))
+$commands = $selectionParser.Ast.FindAll({param($node) $node -is [Management.Automation.Language.CommandAst]}, $true)
+foreach ($command in $commands) {
+    if ($command.GetCommandName() -notin @('Where-Object','Select-Object')) { throw 'Unexpected bootstrap dependency.' }
+}
+
+function Test-Selection([string]$Mode, [string]$Retention, [string]$Selection, [bool]$Allowed,
+                        [bool]$Confirmed = $true, [string]$Kind = 'uninstall') {
+    $options = @{ source = 'officialStable'; network = 'loopback'; mode = $Mode; retention = $Retention; confirmed = $Confirmed }
+    if ($Selection) { $options.removeComponents = $Selection }
+    $request = @{ schemaVersion = 1; operationId = [guid]::NewGuid().ToString(); kind = $Kind; options = $options }
+    $script:record = @{}
+    try {
+        Parse-Request
+        if (-not $Allowed) { throw "Accepted invalid selection $Mode $Retention $Selection $Kind" }
+        if ($script:optionsRemoveComponents -cne $Selection -or $script:optionsMode -cne $Mode -or
+            $script:optionsRetention -cne $Retention) { throw 'Parser changed selection or target.' }
+    } catch {
+        if ($Allowed -or $_.Exception.Message -notlike 'server-deployment.invalid_request *') { throw }
+    }
+}
+
+$components = @('smb','nginx','frp','mihomo')
+foreach ($mask in 0..15) {
+    $items = @(foreach ($i in 0..3) { if ($mask -band (1 -shl $i)) { $components[$i] } })
+    $canonical = $items -join ','
+    [array]::Reverse($items)
+    foreach ($retention in 'retain','delete') {
+        $RemoveData = $retention -eq 'delete'
+        $allowed = -not $RemoveData -or $mask -in @(0,15)
+        foreach ($mode in 'windowsSystem','windowsUser') {
+            # Initialize script-scoped options for each standalone request.
+            . $requestParser
+            Test-Selection $mode $retention ($items -join ',') $allowed
+        }
+        $RemoveComponents = $items -join ','
+        try {
+            . $selectionParser
+            if (-not $allowed) { throw 'Bootstrap accepted a partial purge.' }
+            $expected = if ($RemoveData) { $components -join ',' } else { $canonical }
+            if ($RemoveComponents -cne $expected) { throw "Unexpected selection for mask $mask and $retention" }
+        } catch {
+            if ($allowed -or $_.Exception.Message -notlike 'Invalid component selection*') { throw }
+        }
+    }
+}
+foreach ($bad in 'frp,frp','docker','nginx,') {
+    . $requestParser
+    Test-Selection windowsSystem retain $bad $false
+}
+. $requestParser
+Test-Selection windowsSystem retain frp $false $false
+. $requestParser
+Test-Selection windowsSystem retain frp $false $true probe
+Write-Output 'PASS: 64 Windows launcher selections, 32 bootstrap normalizations and 5 malformed requests.'

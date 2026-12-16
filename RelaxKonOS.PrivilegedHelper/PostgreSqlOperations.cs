@@ -39,6 +39,8 @@ public static partial class PrivilegedOperationExecutor
         await PgGate.WaitAsync();
         try
         {
+            if (request.Operation is PrivilegedOperationKind.PostgreSqlQuery or PrivilegedOperationKind.PostgreSqlBackupScheduleQuery)
+                return await PgObserveReadOnly(request);
             PgNoLinks(PgRoot);
             Directory.CreateDirectory(PgRoot, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
             if ((await PgRun("/usr/bin/stat", ["-c", "%u", PgRoot])).Output.Trim() != "0") throw new PgFailure("database.state_untrusted");
@@ -51,9 +53,6 @@ public static partial class PrivilegedOperationExecutor
             var ledger = PgSelectLedger(primary, instances, request, id);
             switch (request.Operation)
             {
-                case PrivilegedOperationKind.PostgreSqlBackupScheduleQuery:
-                    return PgReply(new PostgreSqlState(true,ledger.Package is not null&&!ledger.PackageRemoved,ledger.Package is not null,ledger.Package?.Version,ledger.Revision,ledger.Instance,ledger.Port,false,false,
-                        ledger.Pending?.Id,null,null,PendingMaintenance:ledger.Pending?.Request.Maintenance,BackupSchedule:ledger.BackupSchedule));
                 case PrivilegedOperationKind.PostgreSqlMaintenancePlan or PrivilegedOperationKind.PostgreSqlMigrationPlan
                     when instances.Any(instance => !instance.DataDeleted):
                     throw new PgFailure("database.maintenance_invalid");
@@ -63,8 +62,8 @@ public static partial class PrivilegedOperationExecutor
                     return PgReply((await PgObserve(ledger,id)) with { Candidate = await PgResolveMajor() });
                 case PrivilegedOperationKind.PostgreSqlMaintenancePlan:
                     return PgReply((await PgObserve(ledger,id)) with { Candidate = await PgResolveMaintenance(ledger) });
-                case PrivilegedOperationKind.PostgreSqlQuery or PrivilegedOperationKind.PostgreSqlInstallPlan:
-                    return PgReply((await PgObserve(ledger, id, resolveInstallCandidate: request.Operation == PrivilegedOperationKind.PostgreSqlInstallPlan))
+                case PrivilegedOperationKind.PostgreSqlInstallPlan:
+                    return PgReply((await PgObserve(ledger, id, resolveInstallCandidate: true))
                         with { Instances = PgInstanceSummaries(primary, instances) });
             }
 
@@ -124,13 +123,44 @@ public static partial class PrivilegedOperationExecutor
             if (request.Operation == PrivilegedOperationKind.PostgreSqlRecover) ledger = PgRecoveryReceipt(ledger, id, options);
             return PgReply(await PgObserve(ledger, options.RecoverOperationId ?? id));
         }
-        catch (Exception ex) when (ex is PgFailure or IOException or UnauthorizedAccessException or JsonException
+        catch (Exception ex) when (ex is PgFailure or IOException or InvalidDataException or UnauthorizedAccessException or JsonException
                                        or InvalidOperationException or System.ComponentModel.Win32Exception or OperationCanceledException or System.Net.Sockets.SocketException)
         {
             return new PrivilegedOperationResult(false, 65, Error: ex is PgFailure ? ex.Message : "database.operation_unavailable",
                 ProblemCode: PrivilegedProblemCode.RecoveryRequired);
         }
         finally { PgGate.Release(); }
+    }
+
+    [System.Runtime.Versioning.SupportedOSPlatform("linux")]
+    private static async Task<PrivilegedOperationResult> PgObserveReadOnly(PrivilegedOperationRequest request)
+    {
+        PgNoLinks(PgRoot);
+        var present = ReadOnlyControlGate.Exists(PgRoot);
+        async Task VerifyRoot()
+        {
+            PgNoLinks(PgRoot);
+            if (present != ReadOnlyControlGate.Exists(PgRoot) || present &&
+                (await PgRun("/usr/bin/stat", ["-c", "%u:%a", PgRoot])).Output.Trim() != "0:700")
+                throw new PgFailure("database.state_untrusted");
+        }
+        await VerifyRoot();
+        IEnumerable<string> Records() => present
+            ? Directory.EnumerateFiles(PgRoot, "instance-*.json").Prepend(PgLedgerPath(null)).Where(ReadOnlyControlGate.Exists)
+            : [];
+        using var gate = new ReadOnlyControlGate(PgRoot + "/lock", Records, PgNoLinks, 2097152);
+        var primary = present ? PgRead(flush: false) : new PgLedger(1, null, null, null, null, 5432, null, null, [], [], []);
+        var instances = present ? PgReadAdditional(flush: false) : [];
+        var id = request.OperationId!.Value;
+        var ledger = PgSelectLedger(primary, instances, request, id);
+        var state = request.Operation == PrivilegedOperationKind.PostgreSqlBackupScheduleQuery
+            ? new PostgreSqlState(true, ledger.Package is not null && !ledger.PackageRemoved, ledger.Package is not null,
+                ledger.Package?.Version, ledger.Revision, ledger.Instance, ledger.Port, false, false, ledger.Pending?.Id,
+                null, null, PendingMaintenance: ledger.Pending?.Request.Maintenance, BackupSchedule: ledger.BackupSchedule)
+            : (await PgObserve(ledger, id)) with { Instances = PgInstanceSummaries(primary, instances) };
+        await VerifyRoot();
+        gate.Verify();
+        return PgReply(state);
     }
 
     private static PostgreSqlState PgUnsupported() => new(false, false, false, null, 0, null, 5432, false, false, null, null, "database.platform_unsupported");
@@ -151,14 +181,14 @@ public static partial class PrivilegedOperationExecutor
             if (new FileInfo(p).LinkTarget is not null || new DirectoryInfo(p).LinkTarget is not null)
                 throw new PgFailure("database.path_untrusted");
     }
-    private static PgLedger PgRead(Guid? instance = null)
+    private static PgLedger PgRead(Guid? instance = null, bool flush = true)
     {
         var path = PgLedgerPath(instance);
         PgNoLinks(path);
         if (!File.Exists(path) && instance is not null) throw new PgFailure("database.state_invalid");
         if (!File.Exists(path)) return new PgLedger(1, null, null, null, null, 5432, null, null, [], [], []);
         if (new FileInfo(path).Length > 2097152) throw new PgFailure("database.state_invalid");
-        LinuxDirectorySync.Flush(PgRoot);
+        if (flush) LinuxDirectorySync.Flush(PgRoot);
         var value = JsonSerializer.Deserialize<PgLedger>(File.ReadAllBytes(path), PgJson) ?? throw new PgFailure("database.state_invalid");
         if (value.LedgerInstance != instance || value.Databases is null || value.Accounts is null || value.Revision < 1 || value.Receipts is null || value.Receipts.Any(x => x.Id == Guid.Empty || string.IsNullOrEmpty(x.Identity))
             || value.Receipts.Select(x => x.Id).Distinct().Count() != value.Receipts.Count

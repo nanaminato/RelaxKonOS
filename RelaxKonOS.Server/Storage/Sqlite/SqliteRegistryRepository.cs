@@ -81,6 +81,7 @@ public sealed class SqliteRegistryRepository(RelaxKonOsDbContext db) : IRegistry
         {
             if (db.RegistryEntries.AsNoTracking().Any(x => x.UserId == entry.UserId && x.Scope == entry.Scope
                 && x.ScopeId == entry.ScopeId && x.Path == entry.Path && x.Name == entry.Name)) return null;
+            entry.Revision = 1;
             db.RegistryEntries.Add(entry);
             try { db.SaveChanges(); Notify(entry); return entry; }
             catch (DbUpdateException ex) when (ex.InnerException is Microsoft.Data.Sqlite.SqliteException { SqliteErrorCode: 19 })

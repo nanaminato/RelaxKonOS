@@ -1,20 +1,11 @@
 using RelaxKonOS.Protocol.Files;
+using RelaxKonOS.Protocol.UserExecution;
 using RelaxKonOS.Protocol.Git;
 
 namespace RelaxKonOS.ServerModule.Git.Contracts;
 
-/// <summary>Materialized registration metadata; never an EF entity or query provider.</summary>
-public sealed class GitRepositoryRecord
-{
-    public Guid Id { get; set; }
-    public Guid UserId { get; set; }
-    public string Name { get; set; } = "";
-    public string Path { get; set; } = "";
-    public DateTimeOffset CreatedAt { get; set; }
-    public GitRepositoryDto ToDto(string? currentBranch = null, string? defaultBranch = null,
-        int headAhead = 0, int headBehind = 0, bool hasUpstream = false, int uncommittedCount = 0) =>
-        new(Id.ToString(), Name, Path, currentBranch, defaultBranch, headAhead, headBehind, hasUpstream, uncommittedCount);
-}
+/// <summary>Validated host target passed across a module lease. Never a request-body contract.</summary>
+public sealed record GitWorktreeTarget(Guid SubjectId, string Root, string RootId, string AdminId, string CommonId);
 
 public sealed record GitCredentialSetting(string Key, string ValueJson);
 
@@ -25,12 +16,8 @@ public interface IGitCredentialUpdate : IAsyncDisposable
     Task SaveAsync(string key, string? valueJson, CancellationToken cancellationToken);
 }
 
-public interface IGitRepositoryStorage
+public interface IGitCredentialStore
 {
-    Task<IReadOnlyList<GitRepositoryRecord>> ListAsync(Guid userId, CancellationToken cancellationToken);
-    Task<GitRepositoryRecord?> FindAsync(Guid id, Guid userId, CancellationToken cancellationToken);
-    Task AddAsync(GitRepositoryRecord repository, CancellationToken cancellationToken);
-    Task<bool> RemoveAsync(Guid id, Guid userId, CancellationToken cancellationToken);
     Task<IReadOnlyList<GitCredentialSetting>> CredentialsAsync(Guid userId, CancellationToken cancellationToken);
     Task<GitCredentialSetting?> FindCredentialAsync(Guid userId, string key, CancellationToken cancellationToken);
     Task<IGitCredentialUpdate> BeginCredentialUpdateAsync(Guid userId, string? key, CancellationToken cancellationToken);
@@ -45,9 +32,16 @@ public interface IGitRepositoryHost
     Guid? CurrentUserId { get; }
     string UserHomeDirectory { get; }
     bool IsPathWithin(string root, string candidate);
+    Task<GitDirectoryPage> SearchDirectoryAsync(string path, string expected, int? offset, CancellationToken ct);
+    Task<string> PlainRevisionAsync(string path, CancellationToken ct);
+    Task<string> DirectoryIdentityAsync(string path, CancellationToken cancellationToken);
+    Task<IDisposable?> AcquireWriteAsync(string common, string root, string admin, CancellationToken cancellationToken);
     Task<GitHostCommandResult> ExecuteHelperAsync(string root, IReadOnlyList<string> arguments,
         GitCredentialRequest? credentials, CancellationToken cancellationToken);
     Task<FileSystemEntryDto?> GetInfoAsync(string path, CancellationToken cancellationToken);
+    Task<string?[]> FileRevisionsAsync(GitWorktreeTarget target, IReadOnlyList<string> paths, CancellationToken ct);
+    Task<byte[]> ReadTextAsync(GitWorktreeTarget target, string relative, CancellationToken ct);
+    Task<bool> WriteTextAsync(GitWorktreeTarget target, string relative, byte[] content, string version, CancellationToken ct);
     Task<GitConflictSnapshot> ReadConflictAsync(string root, string relative, CancellationToken cancellationToken);
     Task<bool> WriteConflictAsync(string root, string relative, string contentBase64, string expectedHash, CancellationToken cancellationToken);
 }

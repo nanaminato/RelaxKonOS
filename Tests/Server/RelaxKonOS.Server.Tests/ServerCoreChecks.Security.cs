@@ -166,11 +166,13 @@ internal static void VerifyLinuxSystemAuthenticationProvider()
 internal static void VerifySmbProtocolAndElevationContract()
 {
     TestAssert.Assert(Enum.GetValues<FileServiceProtocol>().SequenceEqual([FileServiceProtocol.Smb]), "File Services V1 must expose SMB only.");
-    TestAssert.Assert(Enum.IsDefined(PrivilegedOperationKind.SmbDetect) && Enum.IsDefined(PrivilegedOperationKind.SmbApplyManagedConfiguration)
-        && Enum.IsDefined(PrivilegedOperationKind.SmbApplyWindowsShare) && Enum.IsDefined(PrivilegedOperationKind.SmbSetWindowsServerSecurity) && Enum.IsDefined(PrivilegedOperationKind.SmbReadUsers)
+    TestAssert.Assert(Enum.IsDefined(PrivilegedOperationKind.SmbDetect)
+        && Enum.IsDefined(PrivilegedOperationKind.SmbCreateWindowsShare)
+        && Enumerable.Range(1, 4).All(i => !Enum.IsDefined(PrivilegedOperationKind.SmbReadUsers + i))
+        && Enum.IsDefined(PrivilegedOperationKind.SmbReadUsers)
         && Enum.IsDefined(PrivilegedOperationKind.SmbSetUserPassword), "Closed SMB Helper operations are missing.");
     TestAssert.Assert(FileServiceApiRoutes.Status.EndsWith("/file-services/smb/status", StringComparison.Ordinal)
-        && FileServiceApiRoutes.ShareById.Contains("{shareId}", StringComparison.Ordinal)
+        && FileServiceApiRoutes.SharePermissionApply.EndsWith("/{shareRef}/permissions/apply", StringComparison.Ordinal)
         && FileServiceApiRoutes.UserPassword.EndsWith("/password", StringComparison.Ordinal), "SMB API routes changed unexpectedly.");
     var properties = typeof(FileShareDto).GetProperties().Select(x => x.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
     TestAssert.Assert(!properties.Contains("password"), "A share response must never contain a password.");
@@ -213,6 +215,17 @@ internal static void VerifyAppPermissionEvaluator()
         [new PermissionGrant(appId, AppPermissions.ServerFilesRead, PermissionScope.None, GrantSource.Temporary, DateTimeOffset.UtcNow.AddSeconds(-1))]);
     TestAssert.Assert(evaluator.Evaluate(development, manifest, AppPermissions.ServerFilesRead) == PermissionDecision.Prompt,
         "Expired temporary grant was treated as active.");
+
+    var instant = DateTimeOffset.UnixEpoch;
+    var temporary = new PermissionGrant(appId, AppPermissions.ServerFilesRead, PermissionScope.None, GrantSource.Temporary);
+    TestAssert.Assert(!temporary.IsActive(instant) && !(temporary with { ExpiresAt = instant }).IsActive(instant)
+        && (temporary with { ExpiresAt = instant.AddTicks(1) }).IsActive(instant),
+        "Temporary approvals require an explicit, strictly future expiration.");
+    store.Replace(appId, AppPermissions.ServerFilesRead,
+        [temporary, temporary with { Source = GrantSource.User, AppId = new("other.app") },
+            temporary with { Source = GrantSource.User, Capability = AppPermissions.ServerFilesWrite }]);
+    TestAssert.Assert(evaluator.Evaluate(development, manifest, AppPermissions.ServerFilesRead) == PermissionDecision.Prompt,
+        "A grant from another subject or capability must not authorize this request.");
 
     var scope = PermissionScope.Path(Path.Combine(Path.GetTempPath(), "relaxkonos-permission-root"));
     TestAssert.Assert(scope.Matches(PermissionScope.Path(Path.Combine(Path.GetTempPath(), "relaxkonos-permission-root", "nested", "file.txt"))),

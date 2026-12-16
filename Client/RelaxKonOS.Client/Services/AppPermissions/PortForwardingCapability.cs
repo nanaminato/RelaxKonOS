@@ -9,8 +9,48 @@ internal sealed class PortForwardingCapability(AppId appId, IAppPermissionManage
 {
     public event EventHandler? ForwardsChanged
     {
-        add { CheckAccess(); service.ForwardsChanged += value; }
-        remove => service.ForwardsChanged -= value;
+        add
+        {
+            CheckAccess();
+            lock (_subscriptions)
+            {
+                if (_changed is null)
+                {
+                    service.ForwardsChanged += OnChanged;
+                    _registration = lifetime.Register(Detach);
+                }
+                _changed += value;
+            }
+        }
+        remove
+        {
+            lock (_subscriptions)
+            {
+                _changed -= value;
+                if (_changed is null) Detach();
+            }
+        }
+    }
+
+    private readonly object _subscriptions = new();
+    private EventHandler? _changed;
+    private CancellationTokenRegistration _registration;
+
+    private void Detach()
+    {
+        lock (_subscriptions)
+        {
+            _registration.Unregister();
+            service.ForwardsChanged -= OnChanged;
+            _changed = null;
+        }
+    }
+
+    private void OnChanged(object? sender, EventArgs args)
+    {
+        // A final empty notification lets the view discard old rows. List still checks ownership.
+        if (lifetime.IsCancellationRequested) return;
+        _changed?.Invoke(this, args);
     }
 
     public IReadOnlyList<PortForwardInfo> List()
@@ -60,11 +100,13 @@ internal sealed class PortForwardingCapability(AppId appId, IAppPermissionManage
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(lifetime, cancellationToken);
         CheckAccess(linked.Token);
         await operation(linked.Token);
+        CheckAccess(linked.Token);
     }
 
     private void CheckAccess(CancellationToken cancellationToken = default)
     {
         lifetime.ThrowIfCancellationRequested();
+        if (service is Apps.PortForwarding.PortForwardingService host) host.OwnerLifetime.ThrowIfCancellationRequested();
         cancellationToken.ThrowIfCancellationRequested();
         if (!permissions.IsGranted(appId, CoreAppPermissions.DesktopPortForwardingManage))
             throw new UnauthorizedAccessException();

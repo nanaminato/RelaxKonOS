@@ -1080,7 +1080,7 @@ foreach (var enabled in new[] { true, false })
     // Network addresses stay a Core route: the proxy application reads them without reading metrics.
     Check(await GetAsync(client, SystemMonitorApiRoutes.NetworkAddresses) == HttpStatusCode.Unauthorized,
         $"core network address route survives module state enabled={enabled}");
-    Check(await GetAsync(client, $"/{RelaxKonOsEndpoints.ApiVersionPrefix}/git/repositories") == (enabled ? HttpStatusCode.Unauthorized : HttpStatusCode.NotFound),
+    Check(await GetAsync(client, $"/{RelaxKonOsEndpoints.ApiVersionPrefix}/git/engine/status") == (enabled ? HttpStatusCode.Unauthorized : HttpStatusCode.NotFound),
         $"real git repository route and authorization enabled={enabled}");
     Check(await PostAsync(client, $"/{RelaxKonOsEndpoints.ApiVersionPrefix}/git/builds/resolve") == (enabled ? HttpStatusCode.Unauthorized : HttpStatusCode.NotFound),
         $"real git build route and authorization enabled={enabled}");
@@ -1332,14 +1332,14 @@ foreach (var enabled in new[] { true, false })
 
     Check(pilotResidency.Describe(RelaxKonOS.Server.Startup.ServerModules.GitId)!.State == ModuleResidencyState.Dormant,
         "the git pilot is dormant after startup");
-    var repositoriesRoute = $"/{RelaxKonOsEndpoints.ApiVersionPrefix}/git/repositories";
-    Check((await pilotClient.GetAsync(repositoriesRoute)).StatusCode == HttpStatusCode.OK,
+    var gitEngineRoute = $"/{RelaxKonOsEndpoints.ApiVersionPrefix}/git/engine/status";
+    Check((await pilotClient.GetAsync(gitEngineRoute)).StatusCode == HttpStatusCode.OK,
         "a git read-only request succeeds and loads the pilot");
     Check(pilotResidency.Describe(RelaxKonOS.Server.Startup.ServerModules.GitId)!.State == ModuleResidencyState.Active,
         "the pilot is active while it serves the request");
     Check(await WaitForAsync(() => pilotResidency.Describe(RelaxKonOS.Server.Startup.ServerModules.GitId)!.State == ModuleResidencyState.Dormant),
         "the idle sweep releases the pilot after the grace period");
-    Check((await pilotClient.GetAsync(repositoriesRoute)).StatusCode == HttpStatusCode.OK,
+    Check((await pilotClient.GetAsync(gitEngineRoute)).StatusCode == HttpStatusCode.OK,
         "the next git request after a release succeeds again");
     Check(pilotResidency.Describe(RelaxKonOS.Server.Startup.ServerModules.GitId)!.Generation == 2,
         "the wake after a release is a new runtime generation");

@@ -33,6 +33,12 @@ using WindowManagerService = RelaxKonOS.WindowManager.WindowManager;
 using WindowState = RelaxKonOS.Core.Windows.WindowState;
 using WindowRect = RelaxKonOS.Core.Primitives.Rect;
 
+if (args is ["--forward-test-child"])
+{
+    await Task.Delay(TimeSpan.FromSeconds(30));
+    return;
+}
+
 if (args is ["--direct-deploy-desktop"])
 {
     DirectDeployDesktopHost.Run(args);
@@ -362,6 +368,7 @@ if (args.Contains("--settings-only"))
     HostTimeCompletionChecks.Run(localization);
     HostIdentityCompletionChecks.Run(localization);
     SettingsInteractionChecks.Run(settings, localization);
+    HostNetworkChecks.Run(settings, localization);
     return;
 }
 if (args.Contains("--language-switch-only")) { LanguageSwitchChecks.Run(settings, localization); return; }
@@ -393,6 +400,7 @@ if (args is ["--help-center-preview", var helpOutput]) { HelpCenterChecks.Render
 if (args.Contains("--help-center-only")) { HelpCenterChecks.Run(); return; }
 if (args.Contains("--image-viewer-only")) { ImageViewerWorkspaceChecks.Run(settings, localization); return; }
 if (args.Contains("--welcome-only")) { WelcomeWorkspaceChecks.Run(settings, localization, services); return; }
+if (args.Contains("--editor-capacity-only")) { NotepadWorkspaceChecks.MeasureCapacity(settings, localization); return; }
 if (args.Contains("--notepad-only")) { NotepadWorkspaceChecks.Run(settings, localization); EditorDraftStateChecks.Run(); return; }
 if (args.Contains("--event-alerts-capability-only")) { Task.Run(() => EventAlertsCapabilityChecks.RunAsync(settings, localization)).GetAwaiter().GetResult(); return; }
 if (args.Contains("--certificates-only"))
@@ -436,6 +444,7 @@ if (args.Contains("--browser-capability-only"))
 if (args.Contains("--registry-capability-only"))
 {
     Task.Run(RegistryCapabilityChecks.RunAsync).GetAwaiter().GetResult();
+    Console.WriteLine("PASS: Registry capability checks.");
     return;
 }
 static void CheckWindowStackFallback()
@@ -1763,8 +1772,10 @@ if (args.Contains("--server-monitor-only"))
 }
 if (args.Contains("--docker-inventory-only"))
 {
+    DockerNativeInventoryChecks.Layout(localization);
     Task.Run(async () =>
     {
+        await DockerNativeInventoryChecks.RunAsync();
         await DockerInventoryCapabilityChecks.RunAsync();
         DockerSubmissionChecks.Run(localization);
     }).GetAwaiter().GetResult();
@@ -1785,6 +1796,12 @@ if (args is ["--example-packages-worker", var packageRoot, .. var archives] && a
     ExamplePackageChecks.Run(settings, localization, packageRoot, archives);
     return;
 }
+if (args is ["--editor-loopback-client", var editorArtifact])
+{
+    var target = System.Text.Json.JsonSerializer.Deserialize<NotepadWorkspaceChecks.LoopbackTarget>(Console.ReadLine()!)!;
+    OfficialRoappChecks.Run(editorArtifact, settings, localization, loopback: target);
+    return;
+}
 if (args is ["--official-roapp-only", var artifact]) { OfficialRoappChecks.Run(artifact, settings, localization); return; }
 if (args is ["--desktop-distribution-only", var distribution]) { DesktopDistributionChecks.Run(distribution); return; }
 if (args is ["--direct-dependencies-only", var directArtifact]) { DirectDeployDependencyChecks.Run(directArtifact); return; }
@@ -1794,6 +1811,7 @@ if (args is ["--offline-bundle-only", var offlineInitial, var offlineUpgrade])
 { OfflineSoftwareBundleChecks.Run(offlineInitial, offlineUpgrade, settings, localization); return; }
 if (args is ["--official-store-only", var indexedStoreArtifact, var storeCatalog])
 { OfficialStoreChecks.Run(indexedStoreArtifact, storeCatalog); return; }
+if (args.Contains("--nginx-native-only")) { NativeSitesChecks.Run(); return; }
 if (args.Contains("--current-nginx-only")) { CurrentNginxChecks.Run(); return; }
 if (args.Contains("--roapp-catalog-only")) { RoappCatalogChecks.Run(settings); return; }
 if (args.Contains("--developer-release-only")) { DeveloperReleaseChecks.Run(); return; }
@@ -1836,7 +1854,7 @@ if (args.Contains("--firewall-only"))
 }
 if (args.Contains("--database-scope-only")) { Task.Run(DatabaseScopeChecks.RunAsync).GetAwaiter().GetResult(); return; }
 if (args.Contains("--tailscale-scope-only")) { Task.Run(TailscaleScopeChecks.RunAsync).GetAwaiter().GetResult(); return; }
-if (args.Contains("--tunnels-scope-only")) { TunnelCapabilityChecks.CheckEditor(settings, localization); Task.Run(TunnelCapabilityChecks.RunAsync).GetAwaiter().GetResult(); return; }
+if (args.Contains("--tunnels-scope-only")) { Task.Run(FrpcCapabilityChecks.RunAsync).GetAwaiter().GetResult(); FrpcViewChecks.Run(settings, localization); TunnelCapabilityChecks.CheckEditor(settings, localization); Task.Run(TunnelCapabilityChecks.RunAsync).GetAwaiter().GetResult(); return; }
 if (args.Contains("--deployments-only"))
 {
     Task.Run(ApplicationDeploymentsWorkspaceChecks.CheckSdkAsync).GetAwaiter().GetResult();
@@ -1913,7 +1931,12 @@ if (args.Contains("--server-installation-dialogs-only"))
     LocalInstallationCloseChecks.Run();
     return;
 }
-if (args.Contains("--forward-submission-only")) { PortForwardSubmissionChecks.Run(settings, localization); return; }
+if (args.Contains("--forward-submission-only"))
+{
+    PortForwardSubmissionChecks.Run(settings, localization);
+    PortForwardOwnershipChecks.Run(settings);
+    return;
+}
 if (args.Contains("--forward-runtime-only"))
 {
     SynchronizationContext.SetSynchronizationContext(null);

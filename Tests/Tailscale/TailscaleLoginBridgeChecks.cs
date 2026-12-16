@@ -18,8 +18,8 @@ internal static class TailscaleLoginBridgeChecks
             var clock = new Clock();
             var commands = new TailscaleLoginChecks.Commands(frame, url);
             var native = new Native();
-            var login = new TailscaleNativeLogin(commands.Run, () => { });
-            var engine = new TailscaleControlOperations(folder.FullName, _ => { }, native, login, clock);
+            var login = new TailscaleNativeLogin(commands.Run, () => { }, commands.Service);
+            var engine = new TailscaleControlOperations(folder.FullName, _ => { }, _ => { }, native, login, clock);
             var baseline = await login.ReadAsync(default);
             var intent = new TailscaleLoginIntent(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(),
                 baseline.Revision, clock.Now.AddMinutes(4));

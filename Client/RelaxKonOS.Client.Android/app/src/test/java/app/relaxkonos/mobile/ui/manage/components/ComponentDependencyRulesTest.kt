@@ -18,8 +18,10 @@ class ComponentDependencyRulesTest {
         assertEquals(ComponentDependencyVerdict.Missing, componentVerdict(read("nginx", state("nginx", "absent"))))
         assertEquals(ComponentDependencyVerdict.Ready, componentVerdict(read("nginx", state("nginx", "managed"))))
         assertEquals(ComponentDependencyVerdict.Ready, componentVerdict(read("nginx", state("nginx", "external"))))
-        assertEquals(ComponentDependencyVerdict.Ready,
+        assertEquals(ComponentDependencyVerdict.Unknown,
             componentVerdict(read("nginx", state("nginx", "unknown"))))
+        assertEquals(ComponentDependencyVerdict.Unknown,
+            componentVerdict(read("nginx", state("nginx", "absent").copy(outcome = "partial"))))
     }
 
     @Test
@@ -28,9 +30,9 @@ class ComponentDependencyRulesTest {
         assertEquals(ComponentDependencyVerdict.Ready, componentVerdict(read("samba",
             ComponentStateView("samba", null,
                 listOf(ComponentModeSupport("systemPackage", "windows", false, "component.platform_unsupported")),
-                listOf("component.platform_unsupported"), null))))
+                listOf("component.platform_unsupported"), null, "unsupported", emptyList(), "none"))))
         assertEquals(ComponentDependencyVerdict.Unknown, componentVerdict(read("samba",
-            ComponentStateView("samba", null, emptyList(), listOf("component.state_unavailable"), null))))
+            ComponentStateView("samba", null, emptyList(), listOf("component.state_unavailable"), null, "unavailable", emptyList(), "none"))))
     }
 
     @Test
@@ -48,6 +50,33 @@ class ComponentDependencyRulesTest {
         val installed = read("frps", state("frps", "managed"))
         assertEquals(ComponentDependencyVerdict.Ready, dependencyVerdict(listOf(missing, installed)))
         assertEquals(ComponentDependencyVerdict.Missing, dependencyVerdict(listOf(missing, missing)))
+    }
+
+    @Test
+    fun `both alternatives must be measured absent in either order`() {
+        fun alternatives(id: String): List<ComponentRead> = listOf(
+            read(id, state(id, "absent")),
+            read(id, state(id, "managed")),
+            read(id, state(id, "absent", pending = "task")),
+            read(id, state(id, "managed", recovery = true, pending = "task")),
+            read(id, state(id, "absent").copy(operationStatus = "reviewRequired")),
+            read(id, state(id, "absent").copy(outcome = "partial")),
+            read(id, state(id, "absent").copy(state = null, outcome = "unsupported")),
+            read(id, null, "component.unavailable"),
+        )
+        for ((i, left) in alternatives("frpc").withIndex()) {
+            for ((j, right) in alternatives("frps").withIndex()) {
+                val expected = when {
+                    i == 1 || j == 1 -> ComponentDependencyVerdict.Ready
+                    i == 3 || j == 3 -> ComponentDependencyVerdict.Recovery
+                    i == 2 || j == 2 -> ComponentDependencyVerdict.Busy
+                    i == 0 && j == 0 -> ComponentDependencyVerdict.Missing
+                    i == 6 && j == 6 -> ComponentDependencyVerdict.Ready
+                    else -> ComponentDependencyVerdict.Unknown
+                }
+                assertEquals("alternatives $i and $j", expected, dependencyVerdict(listOf(left, right)))
+            }
+        }
     }
 
     @Test
@@ -103,5 +132,6 @@ class ComponentDependencyRulesTest {
     private fun state(componentId: String, ownership: String, recovery: Boolean = false, pending: String? = null) =
         ComponentStateView(componentId,
             ComponentState(componentId, "host-1", 3, ownership, "systemPackage", "linux / x64 / systemd", "1.0", recovery),
-            listOf(ComponentModeSupport("systemPackage", "linux", true, null)), emptyList(), pending)
+            listOf(ComponentModeSupport("systemPackage", "linux", true, null)), emptyList(), pending, "complete", emptyList(),
+            if (recovery) "recoveryRequired" else if (pending != null) "active" else "none")
 }

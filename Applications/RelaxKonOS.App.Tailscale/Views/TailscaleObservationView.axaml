@@ -1,0 +1,50 @@
+<UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+ xmlns:loc="clr-namespace:RelaxKonOS.App.Tailscale.Views" xmlns:vm="clr-namespace:RelaxKonOS.App.Tailscale"
+ x:Class="RelaxKonOS.App.Tailscale.Views.TailscaleObservationView" x:DataType="vm:TailscaleObservationViewModel">
+ <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+  <StackPanel Margin="16" Spacing="12">
+   <Border Classes="app-panel" Padding="16">
+    <StackPanel Spacing="10">
+     <TextBlock Text="{Binding Host}" FontSize="20" FontWeight="SemiBold" TextWrapping="Wrap" />
+     <TextBlock Text="{Binding State}" FontSize="16" />
+     <TextBlock Text="{Binding Identity}" TextWrapping="Wrap" />
+     <TextBlock Text="{Binding Status}" TextWrapping="Wrap" Foreground="{DynamicResource TextSecondaryBrush}" />
+     <WrapPanel IsEnabled="{Binding Idle}" ItemSpacing="8" LineSpacing="8">
+      <Button Content="{loc:Loc tailscale.refresh}" Command="{Binding RefreshCommand}" />
+      <Button Content="{loc:Loc tailscale.observe.authorize}" Command="{Binding AuthorizeCommand}" />
+      <Button Content="{loc:Loc tailscale.login.start}" IsVisible="{Binding CanLogin}" Command="{Binding PrepareCommand}" CommandParameter="login" />
+      <Button Content="{loc:Loc tailscale.connect}" IsVisible="{Binding CanConnect}" Command="{Binding PrepareCommand}" CommandParameter="connect" />
+      <Button Content="{loc:Loc tailscale.disconnect}" IsVisible="{Binding CanDisconnect}" Command="{Binding PrepareCommand}" CommandParameter="disconnect" />
+      <Button Content="{loc:Loc tailscale.preferences.title}" IsVisible="{Binding CanEdit}" Command="{Binding PrepareCommand}" CommandParameter="preferences" />
+      <Button Content="{loc:Loc tailscale.action.Logout}" IsVisible="{Binding CanLogout}" Command="{Binding PrepareCommand}" CommandParameter="logout" />
+     </WrapPanel>
+    </StackPanel>
+   </Border>
+   <Border Classes="app-panel" Padding="16" IsVisible="{Binding Reviewing}">
+    <StackPanel Spacing="10">
+     <TextBlock Text="{Binding ReviewTitle}" FontWeight="SemiBold" TextWrapping="Wrap" />
+     <TextBlock Text="{Binding Changes}" TextWrapping="Wrap" />
+     <TextBlock Text="{Binding Risk}" TextWrapping="Wrap" Foreground="{DynamicResource WarningBrush}" />
+     <WrapPanel IsEnabled="{Binding Idle}" ItemSpacing="8" LineSpacing="8">
+      <Button Content="{loc:Loc common.cancel}" Command="{Binding CancelCommand}" />
+      <Button Content="{loc:Loc tailscale.confirm_execute}" Command="{Binding ConfirmCommand}" />
+     </WrapPanel>
+    </StackPanel>
+   </Border>
+   <Border Classes="app-panel" Padding="16">
+    <StackPanel Spacing="10">
+     <TextBlock Text="{loc:Loc tailscale.operations}" FontWeight="SemiBold" />
+     <ComboBox IsEnabled="{Binding Idle}" ItemsSource="{Binding History}" SelectedItem="{Binding Selected, Mode=TwoWay}"
+         HorizontalAlignment="Stretch" AutomationProperties.Name="{loc:Loc tailscale.operations}" />
+     <Button IsEnabled="{Binding Idle}" Content="{loc:Loc tailscale.reopen}" Command="{Binding ReopenCommand}" />
+    </StackPanel>
+   </Border>
+   <ContentControl Content="{Binding Recovery}">
+    <ContentControl.ContentTemplate>
+     <DataTemplate DataType="vm:TailscaleRecoveryViewModel"><loc:TailscaleRecoveryView /></DataTemplate>
+    </ContentControl.ContentTemplate>
+   </ContentControl>
+   <TextBlock Text="{Binding Devices}" TextWrapping="Wrap" />
+  </StackPanel>
+ </ScrollViewer>
+</UserControl>

@@ -71,9 +71,9 @@ if (args.Contains("--git-natural"))
     const string firewall = "relaxkonos.firewall";
     async Task ReadGit()
     {
-        var repositories = await http.GetFromJsonAsync<JsonElement>("/api/v1.0/git/repositories");
-        if (repositories.GetArrayLength() != 0 || !await IsState(git, "active"))
-            throw new InvalidOperationException("Git did not serve the expected empty repository list as Active.");
+        var engine = await http.GetFromJsonAsync<JsonElement>("/api/v1.0/git/engine/status");
+        if (!engine.TryGetProperty("isAvailable", out _) || !await IsState(git, "active"))
+            throw new InvalidOperationException("Git did not serve the engine availability as Active.");
     }
     if (!await IsState(git, "dormant"))
         throw new InvalidOperationException("Git was already awake before the first request.");

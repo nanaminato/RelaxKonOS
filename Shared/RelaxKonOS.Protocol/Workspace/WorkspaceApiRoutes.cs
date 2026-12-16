@@ -33,7 +33,7 @@ public static class WorkspaceApiRoutes
     /// <summary>Workspace 用户偏好（壁纸/主题/时间格式/语言/区域/默认程序，GET/PUT）。{id} 为 Workspace ID。</summary>
     public const string Preferences = $"/{V1}/workspaces/{{id}}/preferences";
 
-    /// <summary>上传并设为当前 Workspace 图片壁纸（POST multipart/form-data）。{id} 为 Workspace ID。</summary>
+    /// <summary>上传 Workspace 图片壁纸（POST multipart/form-data）。If-Match 必须为带双引号的桌面偏好修订号。</summary>
     public const string Wallpaper = $"/{V1}/workspaces/{{id}}/wallpaper";
 
     /// <summary>读取当前 Workspace 的图片壁纸资源（GET）。{id} 为 Workspace ID，{blobId} 为服务端生成的资源 ID。</summary>

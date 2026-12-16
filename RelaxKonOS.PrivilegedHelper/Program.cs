@@ -1,6 +1,7 @@
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
+using SambaServiceEntry = RelaxKonOS.Server.FileServices.SambaServiceEntry;
 using RelaxKonOS.PrivilegedHelper;
 using RelaxKonOS.Protocol.Files;
 using RelaxKonOS.Protocol.FileServices;
@@ -734,13 +735,9 @@ namespace RelaxKonOS.PrivilegedHelper
         static PrivilegedOperationResult DeleteStaging(string? path, IReadOnlyList<string> roots)
         {
             var canonical = ValidateStagingPath(path, roots);
-            if (OperatingSystem.IsLinux())
-            {
-                RelaxKonOS.PrivilegedHelper.LinuxUserFileOperations.DeleteStagingFile(canonical);
-                return FileOutput(true);
-            }
-            if (File.Exists(canonical)) File.Delete(canonical);
-            return FileOutput(true);
+            return FileOutput(OperatingSystem.IsLinux()
+                ? RelaxKonOS.PrivilegedHelper.LinuxUserFileOperations.DeleteStagingFile(canonical)
+                : ResumableUploadStaging.TryDeleteFile(canonical));
         }
 
         static PrivilegedOperationResult CreateStaging(string? path, IReadOnlyList<string> roots)
@@ -1041,10 +1038,6 @@ namespace RelaxKonOS.PrivilegedHelper
 
 // SMB is a deliberately self-contained, fixed-resource Helper surface. None of these methods
 // accepts executable names, service names, package names, config paths, or Samba directives.
-        const string SmbMainConfiguration = "/etc/samba/smb.conf";
-        const string SmbManagedConfiguration = "/etc/samba/relaxkonos.conf";
-        const string SmbMarker = "# RelaxKonOS SMB managed include - do not edit";
-        const string SmbInclude = "include = /etc/samba/relaxkonos.conf";
 
         static async Task<PrivilegedOperationResult> DetectSmbAsync()
         {
@@ -1078,14 +1071,6 @@ namespace RelaxKonOS.PrivilegedHelper
             return result;
         }
 
-        static async Task<PrivilegedOperationResult> ReadSmbManagedConfigurationAsync()
-        {
-            if (!OperatingSystem.IsLinux()) return Fail(64, PrivilegedProblemCode.UnsupportedOperation, "Samba configuration is unavailable");
-            if (!File.Exists(SmbManagedConfiguration)) return SmbOutput<IReadOnlyList<FileShareDto>>([]);
-            try { return SmbOutput<IReadOnlyList<FileShareDto>>(ParseManagedShares(await File.ReadAllLinesAsync(SmbManagedConfiguration))); }
-            catch (InvalidDataException) { return Fail(64, PrivilegedProblemCode.Conflict, "Samba managed configuration is externally modified"); }
-        }
-
         static async Task<PrivilegedOperationResult> ReadSambaUsersAsync()
         {
             if (!OperatingSystem.IsLinux() || !File.Exists("/etc/passwd")) return Fail(64, PrivilegedProblemCode.UnsupportedOperation, "Samba users are unavailable");
@@ -1101,31 +1086,13 @@ namespace RelaxKonOS.PrivilegedHelper
             return SmbOutput<IReadOnlyList<FileServiceUserDto>>(users);
         }
 
-        static async Task<PrivilegedOperationResult> ApplySmbManagedConfigurationAsync(IReadOnlyList<SmbManagedShareRequest>? requested)
+        [System.Runtime.Versioning.SupportedOSPlatform("linux")]
+        static async Task<SambaServiceEntry> ReadSambaEntryAsync()
         {
-            if (!OperatingSystem.IsLinux() || !IsSupportedDebianFamily() || !File.Exists("/usr/bin/testparm") || !File.Exists("/usr/bin/systemctl"))
-                return Fail(64, PrivilegedProblemCode.UnsupportedOperation, "Samba configuration is unavailable");
-            if (requested is null || requested.Count > 128 || requested.Any(InvalidSmbShare)) return Fail(64, PrivilegedProblemCode.InvalidRequest, "invalid Samba share request");
-            if (requested.Select(x => x.Name).Distinct(StringComparer.OrdinalIgnoreCase).Count() != requested.Count) return Fail(17, PrivilegedProblemCode.Conflict, "duplicate Samba share name");
-            if (!File.Exists(SmbMainConfiguration)) return Fail(2, PrivilegedProblemCode.NotFound, "Samba main configuration is unavailable");
-            var originalMain = await File.ReadAllTextAsync(SmbMainConfiguration);
-            var originalInclude = File.Exists(SmbManagedConfiguration) ? await File.ReadAllBytesAsync(SmbManagedConfiguration) : null;
-            if (!SambaMainConfiguration.TryEnsureManagedInclude(originalMain, SmbMarker, SmbInclude, out var candidateMain)) return Fail(64, PrivilegedProblemCode.Conflict, "Samba main configuration is not safely managed");
-            var candidateInclude = SerializeManagedShares(requested);
-            var staging = SmbManagedConfiguration + ".new";
-            try
-            {
-                await File.WriteAllTextAsync(staging, candidateInclude, new System.Text.UTF8Encoding(false));
-                File.Move(staging, SmbManagedConfiguration, overwrite: true);
-                if (!string.Equals(originalMain, candidateMain, StringComparison.Ordinal)) await AtomicWriteTextAsync(SmbMainConfiguration, candidateMain);
-                var tested = await RunFixedCommandAsync("/usr/bin/testparm", ["--suppress-prompt", SmbMainConfiguration], TimeSpan.FromSeconds(30), "Samba configuration validation failed");
-                if (!tested.Success) return await RestoreSmbConfigurationAsync(originalMain, originalInclude, "Samba configuration validation failed");
-                var reload = await ApplySmbServiceActionAsync(SmbServiceAction.Reload);
-                if (!reload.Success || !await IsSmbHealthyAsync()) return await RestoreSmbConfigurationAsync(originalMain, originalInclude, "Samba reload or health check failed");
-                return new PrivilegedOperationResult(true);
-            }
-            catch (IOException) { return await RestoreSmbConfigurationAsync(originalMain, originalInclude, "Samba configuration apply failed"); }
-            finally { if (File.Exists(staging)) File.Delete(staging); }
+            using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+            try { return await SambaServiceEntry.ReadAsync(deadline.Token); }
+            catch (Exception e) when (e is OperationCanceledException or System.ComponentModel.Win32Exception
+                or DecoderFallbackException) { throw new InvalidDataException("Samba entry unavailable.", e); }
         }
 
         static async Task<PrivilegedOperationResult> SetSambaUserEnabledAsync(string? username, bool? enabled)
@@ -1153,46 +1120,23 @@ namespace RelaxKonOS.PrivilegedHelper
             return Fail(1, PrivilegedProblemCode.InternalError, "Samba credential update failed");
         }
 
+        [System.Runtime.Versioning.SupportedOSPlatform("linux")]
         static async Task<bool> IsSmbHealthyAsync()
-        {
-            var active = await RunFixedCommandAsync("/usr/bin/systemctl", ["is-active", "--quiet", "smbd.service"], TimeSpan.FromSeconds(10), "Samba service inactive");
-            var test = await RunFixedCommandAsync("/usr/bin/testparm", ["--suppress-prompt", SmbMainConfiguration], TimeSpan.FromSeconds(30), "Samba configuration invalid");
-            return active.Success && test.Success && IsTcpPortListening(445);
-        }
-
-        static async Task<PrivilegedOperationResult> RestoreSmbConfigurationAsync(string main, byte[]? include, string reason)
         {
             try
             {
-                await AtomicWriteTextAsync(SmbMainConfiguration, main);
-                if (include is null) { if (File.Exists(SmbManagedConfiguration)) File.Delete(SmbManagedConfiguration); }
-                else await AtomicWriteBytesAsync(SmbManagedConfiguration, include);
-                var tested = await RunFixedCommandAsync("/usr/bin/testparm", ["--suppress-prompt", SmbMainConfiguration], TimeSpan.FromSeconds(30), "Samba rollback validation failed");
-                var reload = tested.Success ? await ApplySmbServiceActionAsync(SmbServiceAction.Reload) : tested;
-                return reload.Success ? Fail(1, PrivilegedProblemCode.Conflict, reason) : Fail(1, PrivilegedProblemCode.InternalError, "Samba rollback failed");
+                var service = await ReadSambaEntryAsync();
+                return service.Pid > 1 && await SambaTestparm.LiveAsync(service.Configuration, CancellationToken.None)
+                    && service == await ReadSambaEntryAsync() && IsTcpPortListening(445);
             }
-            catch { return Fail(1, PrivilegedProblemCode.InternalError, "Samba rollback failed"); }
+            catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException)
+            {
+                return false;
+            }
         }
 
-        static string SerializeManagedShares(IReadOnlyList<SmbManagedShareRequest> shares) => SambaShareConfiguration.Serialize(shares);
-        static IReadOnlyList<FileShareDto> ParseManagedShares(string[] lines) => SambaShareConfiguration.Parse(lines, IsValidSmbShare);
-
-        static bool InvalidSmbShare(SmbManagedShareRequest share) => !IsValidSmbShare(share);
-        static bool IsValidSmbShare(SmbManagedShareRequest share) => share.Id.Length is > 0 and <= 64 && System.Text.RegularExpressions.Regex.IsMatch(share.Id, "^[A-Za-z0-9-]+$")
-            && System.Text.RegularExpressions.Regex.IsMatch(share.Name, "^[\\p{L}\\p{N}][\\p{L}\\p{N}\\p{M}._ -]{0,79}$") && Path.IsPathFullyQualified(share.Path)
-            && Directory.Exists(share.Path) && !HasSmbReparsePoint(share.Path)
-            && !HasUnsafeSmbText(share.Name) && !HasUnsafeSmbText(share.Path) && !HasUnsafeSmbText(share.Description)
-            && (!share.GuestAllowed || share.Permissions.All(x => x.Access != "ReadWrite" || (IsValidSmbUsername(x.Principal) && x.Principal != "nobody")))
-            && share.Permissions.All(x => System.Text.RegularExpressions.Regex.IsMatch(x.Principal, "^[A-Za-z0-9._@\\\\-]{1,256}$") && x.Access is "Read" or "ReadWrite");
-        static bool HasUnsafeSmbText(string? value) => value is not null && (value.Any(char.IsControl) || value.Contains('=') || value.Contains('[') || value.Contains(']') || value.StartsWith('-'));
         static bool IsValidSmbUsername(string? username) => username is not null && System.Text.RegularExpressions.Regex.IsMatch(username, "^[a-z_][a-z0-9_-]{0,63}$");
         static bool UserExists(string username) => File.ReadLines("/etc/passwd").Any(line => line.StartsWith(username + ":", StringComparison.Ordinal));
-        static bool HasSmbReparsePoint(string path)
-        {
-            for (var directory = new DirectoryInfo(path); directory is not null; directory = directory.Parent)
-                if (directory.Exists && directory.Attributes.HasFlag(FileAttributes.ReparsePoint)) return true;
-            return false;
-        }
         static bool IsSupportedDebianFamily() => LinuxDistributionSupport.IsSambaSupported();
         static bool IsTcpPortListening(int port) => System.Net.NetworkInformation.IPGlobalProperties.GetIPGlobalProperties().GetActiveTcpListeners().Any(endpoint => endpoint.Port == port);
         static string? DecodeUtf8(string? output) { try { return output is null ? null : System.Text.Encoding.UTF8.GetString(Convert.FromBase64String(output)); } catch (FormatException) { return null; } }

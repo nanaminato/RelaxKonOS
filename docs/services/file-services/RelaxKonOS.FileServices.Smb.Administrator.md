@@ -13,6 +13,18 @@ Server 本身不应以 root、Administrator 或 LocalSystem 运行。Helper 不�
 
 首次 Linux 安装由 Helper 从受信任默认 APT 源安装固定 `samba` 包；Windows Server 安装由 Helper 通过 Windows Server Manager WMI 部署 API 启用固定 `FS-FileServer` role。该操作不接受 role 名、源、参数或命令文本；客户端 Windows 不支持此安装。防火墙不由本模块更改：TCP 445 冲突和防火墙状态只会显示为诊断。
 
+Windows 仅检测主机 SMB 安全策略。服务控制与共享操作不会自动禁用 SMB1、启用 SMB2 或重设空会话列表。请由主机管理员独立核对策略。Server 和 Helper 须同时升级。
+
+## 共享列表覆盖范围
+
+Windows 枚举中断或台账不可用时仍展示已确认的共享。Linux 系统模式从已核实的 smbd.service 入口读取原生配置，无需专属文件。仅支持 /etc/samba/ 下可核实的绝对 .conf 路径。包装脚本、无法确认的启动参数、相对 include 或动态共享可能导致列表不完整或不可用。未知配置显示为不确定状态。
+
+Linux 当前仅能核对磁盘定义，不能证明账号实际访问权限。列表提示信息不完整时，桌面暂停共享新建、编辑和移除，保留独立的服务和账号操作。请勿将空白列表视为主机没有共享。Helper、服务端、SDK 和桌面应用需要同步更新。
+
+选择共享后可点“访问权限”查看共享与目录两组证据。Windows 的无 DACL、空 DACL 和未读到 DACL 分别显示。目录权限未知时，请勿据此判断某个账号一定能访问。列表引用五分钟后或服务端重启后失效，请刷新后重试。切换共享或刷新不会保留旧权限结果。
+
+查看目录权限还需要文件读取授权及有效的普通系统账号。Windows 仅检查本地固定磁盘，Linux 显示八进制模式位及扩展 ACL 是否存在。链接、无法解析的账号或访问被拒绝时目录权限可能未知。不会自动提权。请同步部署使用用户执行协议 1.18 的 Server 与 Helper。
+
 ## 所有权与共享根
 
 Linux 可共享任意现有的真实目录；共享根目录或系统目录可能暴露敏感信息。它只拥有：
@@ -21,17 +33,19 @@ Linux 可共享任意现有的真实目录；共享根目录或系统目录可�
 - `/etc/samba/relaxkonos.conf` 及其原子暂存/备份文件；
 - 带稳定 ID 的 share sections。
 
-若 marker 重复、目标 include 被改写、`[global]` 无法安全定位或 `testparm` 失败，操作返回 `file-services.smb.configuration_unmanaged` 或 `file-services.smb.configuration_invalid`；绝不接管、重写或删除管理员的 share/configuration。
+普通变更仅支持已经集成且内容可完整核对的受管文件。缺失或错位的 marker、手工改动、额外 include、链接、非 root 所有、无法保留的扩展属性，或需要改变全局访客策略的请求均会阻断。请单独核对主配置，勿为了通过检查覆盖现有文件。Server 与 Helper 需要一起更新。
 
 Windows 可共享任意已存在的本地目录，仍拒绝 reparse-point 路径。共享磁盘根目录或系统目录可能暴露敏感信息。HostGlobal ownership ledger 保存由 RelaxKonOS 创建的 **share name**、路径哈希和实际 API readback snapshot。`ADMIN$`、`C$`、`IPC$` 和任意 `$` share 永远不可管理。资源被重命名、删除、替换、路径或 ACL 改变时标记 drift，返回 `file-services.smb.reconciliation_required`，而不会覆盖外部改动。
 
 允许 share ACL 并不等同于 Unix/NTFS 文件系统 ACL 允许。V1 只检测并显示控制面规则，不修改 chown/chmod/Unix ACL/NTFS ACL。
 
+Windows 仅在新建共享时设置名称和路径。编辑时这两个字段与目录选择器锁定，提交到其他目标的请求会被拒绝。若共享已被外部移除，请刷新清单重新核对，更新操作不会自动重建共享。
+
 ## 事务与恢复
 
-Linux 每次写入：读取并验证 marker/include → 生成确定性配置 → 私有暂存 → `testparm` → 原子替换 → `smbd reload` → service/TCP 445/`testparm` 健康检查。失败时 Helper 原子恢复旧 include/marker、重新验证并 reload；若恢复失败，停止继续配置并保留不含秘密的 problem code。
+Linux 每次变更先验证单项意图与受管列表修订，再用临时主配置和私有候选执行 testparm。只有复核成功才替换专属文件，随后检查服务和 TCP 445。失败时先核对本次写后状态，再尝试恢复专属文件。主配置不随共享变更写入。
 
-Windows 每次写入：读取 NetShare 实际对象/security descriptor → 验证 ledger/snapshot 与 SID → 通过受限 `NetShare*` API apply → readback/LanmanServer/TCP 445 health check。失败时恢复 API snapshot；若无法恢复，标记 reconciliation-required。不要手工编辑 ledger 来“接管”外部 share。
+Windows 每次写入：读取 NetShare 实际对象/security descriptor → 验证 ledger/snapshot 与 SID → 通过受限 `NetShare*` API apply → readback/LanmanServer/TCP 445 health check。已有共享在变更前按原指纹条件写入待核对标记。更新与创建要求 Helper 写后指纹和 Server 独立回读一致。更新健康检查失败时仅在写后指纹仍匹配时使用原始描述符尝试还原。删除后核验失败不会自动重建。已有记录未完成核验时保留待核对标记。不要手工编辑 ledger 来“接管”外部 share。
 
 一旦 typed Helper 请求提交，HTTP 取消不会中断事务；它受 Helper 固定超时限制。管理者应刷新状态和审计，而不是假设客户端关闭意味着操作撤销。
 
@@ -52,7 +66,9 @@ Windows principal 必须是现有 SID，且只能用于 share ACL；V1 不管理
 - `file-services.smb.reconciliation_required`：检查 Windows share API 实际状态与 ACL，选择保持外部修改或在 UI 中重新确认新的受管资源；不要编辑数据库账本。
 - `file-services.smb.system_account_not_found`：先在宿主操作系统中准备用户；V1 不提供账户创建。
 
-卸载时先删除所有 RelaxKonOS 管理 share；Linux 再删除唯一 marker 与 `/etc/samba/relaxkonos.conf`，但绝不删除 Samba 包、宿主用户、共享目录或管理员 share。Windows 仅删除 ledger 仍拥有且 API snapshot 未 drift 的 share；drift 资源必须由管理员手工处置，且不会移除 File Server role。SFTP、FTP/FTPS、WebDAV 和 NFS 均不属于 V1。
+系统模式下，卸载维护必须先核对所有共享对数据根的引用，再独立核对创建收据。业务列表、Windows 台账或 Linux 专属 include 都不能单独授权删除。当前版本尚未接入完整的原生维护检查器，选择 SMB 清理会返回 `deployment.smb_references_unknown` 并停止后续清理。完整删除数据也会选择 SMB，因此同样受阻。请保留数据和共享，勿手动绕过失败回执。个人模式仍跳过该步骤。
+
+此维护步骤不会删除 share、marker、专属配置、Samba 包、宿主用户、共享目录或 Windows File Server role。SFTP、FTP/FTPS、WebDAV 和 NFS 均不属于 V1。
 
 ## Desktop file service pages
 
@@ -74,4 +90,4 @@ Samba uses a read-only default plus an explicit write list for authenticated use
 
 Enabling a share outside `D:\RelaxKonOSShares` (Windows) or `/srv/relaxkonos-shares` (Linux) opens a confirmation dialog owned by the share editor. Continue proceeds to administrator authentication; Cancel closes the warning without saving or enabling the share. The server accepts existing directories outside these defaults. Administrator authentication uses a system modal that covers the desktop, including the share editor.
 
-The Helper uses a unique request ID for server-security verification, distinct from the subsequent share or lifecycle mutation ID. Reusing the public operation ID for both requests triggers replay protection and must not be mistaken for actual configuration drift. Real external share/security changes remain protected by snapshot checks.
+Windows share and service operations no longer issue a separate server-security mutation. Host policy is inspected during status checks. Share snapshot checks still apply.

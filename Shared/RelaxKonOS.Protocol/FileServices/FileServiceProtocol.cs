@@ -36,6 +36,8 @@ public static class FileServiceProblemCodes
     public const string InstallationFailed = "file-services.smb.installation_failed";
     public const string WindowsServerRequired = "file-services.smb.windows_server_required";
     public const string RestartRequired = "file-services.smb.restart_required";
+    public const string AuditUnavailable = "file-services.smb.audit_unavailable";
+    public const string AuditIncomplete = "file-services.smb.audit_incomplete";
     public const string ReconciliationRequired = "file-services.smb.reconciliation_required";
     public const string ElevationRequired = "file-services.smb.elevation_required";
 }

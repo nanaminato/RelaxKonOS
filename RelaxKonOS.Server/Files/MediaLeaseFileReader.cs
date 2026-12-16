@@ -14,7 +14,7 @@ namespace RelaxKonOS.Server.Files;
 public sealed class MediaLeaseFileReader(LocalFileService direct, IUserExecutionTransport transport,
     IServerModeResolver mode)
 {
-    public async Task<(Stream Stream, string ContentType, string FileName)?> OpenReadAsync(MediaLease lease,
+    internal async Task<(Stream Stream, string ContentType, string FileName)?> OpenReadAsync(MediaLease lease,
         CancellationToken cancellationToken = default)
     {
         if (mode.Mode == ServerMode.User)

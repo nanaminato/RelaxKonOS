@@ -1,4 +1,5 @@
 using System.Reflection;
+using RelaxKonOS.Protocol.Identity;
 using RelaxKonOS.AppSDK;
 using RelaxKonOS.Client.Services;
 using RelaxKonOS.Client.Services.AppPermissions;
@@ -62,6 +63,8 @@ internal static class TailscaleScopeChecks
             || !await scoped.RequestPeerAccessAsync(identity, default) || broker.PeerGrants != 1)
             throw new InvalidOperationException("The Tailscale capability did not restrict native authorization to the intended scope.");
 
+        await TailscaleObservationCapabilityChecks.RunAsync(new Broker());
+
         broker.BeforeOperation = () =>
         {
             auth.ServiceId = "https://replacement.invalid";
@@ -124,7 +127,16 @@ public class TailscaleScopeAuthFixture : ProxyServerScopeAuthFixture
         DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, default, Guid.NewGuid(), "test", DateTimeOffset.UtcNow);
 
     protected override object? Invoke(MethodInfo? method, object?[]? args) =>
-        method?.Name == "get_CurrentSession" ? _login : base.Invoke(method, args);
+        method?.Name switch
+        {
+            "get_CurrentSession" => _login,
+            "get_CurrentUser" => new UserDto(_login.UserId, "fixture", RelaxKonOS.Protocol.Common.HostPlatformKind.Windows,
+                "fixture", DateTimeOffset.UtcNow, null),
+            "get_CurrentWorkspace" => new WorkspaceDto(_login.WorkspaceId, _login.UserId, "fixture", WorkspaceState.Running,
+                DateTimeOffset.UtcNow, null),
+            "GetAccessTokenAsync" => Task.FromResult<string?>("fixture-token"),
+            _ => base.Invoke(method, args)
+        };
 }
 
 public class TailscaleScopeTransport : DispatchProxy

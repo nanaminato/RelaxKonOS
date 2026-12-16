@@ -41,6 +41,8 @@ async Task RunChecksAsync()
 var checks = 0;
 void Check(bool value, string message) { if (!value) throw new Exception(message); checks++; }
 var text = new TailscaleText(language, (key, fallback) => TailscaleLocalization.Resolve(language, key, fallback));
+await ScopedRecoveryChecks.RunAsync(text, Check);
+await ScopedWorkspaceChecks.RunAsync(text, Check);
 var emptyPreferences = new TailscalePreferences(true, false, false, null, false, false, false, false);
 var emptyEditor = new TailscalePreferencesEditor(emptyPreferences, [], "linux", false, text);
 Check(emptyEditor.NoCandidates && !emptyEditor.PeersRestricted, "authorized empty exit-node list is not a permission failure");
@@ -238,10 +240,40 @@ try
     Check(probe.HasControl && probeClient.ControlReads == 1 && probeBroker.Calls == 0 && probeBroker.GrantCalls == 0, "connection page loads itself without elevation");
     probeClient.StatusError = true;
     await probe.AutoRefreshOnceAsync();
-    Check(probe.HasControl && probe.Peers.Count == 1 && probe.StatusText == text.Get("tailscale.auto_refresh_failed", ""), "failed background refresh keeps the last snapshot");
+    Check(!probe.HasControl && !probe.CanConnect && probe.Peers.Count == 0 && !probe.IsLoginRequired &&
+        probe.StatusText == text.Get("tailscale.auto_refresh_failed", ""), "failed background refresh drops stale identity and write access");
     probeClient.StatusError = false;
     await probe.AutoRefreshOnceAsync();
     Check(probe.StatusText == text.Get("tailscale.state.observed", ""), "recovered background refresh clears the failure");
+    probeClient.ControlError = true;
+    await probe.RefreshAsync();
+    Check(!probe.HasControl && !probe.CanConnect && !probe.CanEditPreferences,
+        "a failed control refresh retained write access");
+    probeClient.ControlError = false;
+    await probe.RefreshAsync();
+    probe.SelectedPeer = probe.Peers[0];
+    probeClient.Restricted = true;
+    await probe.AutoRefreshOnceAsync();
+    Check(probe.AccountLogin.Length == 0 && probe.SelectedPeer == null && probe.Peers.All(p => string.IsNullOrEmpty(p.Owner)),
+        "restricted status kept previous account or selection");
+    probeClient.Restricted = false;
+    await probe.RefreshAsync();
+    probe.EditPreferencesDialogAsync = async (current, _, _, _) =>
+    {
+        probeClient.Network = "another.example";
+        probeClient.Control = probeClient.Control with { Revision = new('E', 64) };
+        await probe.RefreshAsync();
+        return current with { AcceptDns = !current.AcceptDns };
+    };
+    await probe.EditPreferencesAsync();
+    Check(probeClient.Prepares == 0 && probe.TailnetDisplay == "another.example",
+        "preference draft followed a changed network");
+    probeClient.Backend = "NeedsMachineAuth";
+    probeClient.Control = probeClient.Control with { Authenticated = false, CanControl = false };
+    await probe.RefreshAsync();
+    Check(!probe.IsLoginRequired && !probe.IsConnected && !probe.IsDisconnected &&
+        probe.ConnectionStateText == text.Get("tailscale.backend.NeedsMachineAuth", ""),
+        "pending device approval became logged out or disconnected");
     probe.Deactivate();
     var unreachable = new TailscaleViewModel(new FakeClient { ControlError = true },
         new TailscaleOperationReferences(Path.Combine(folder.FullName, "unreachable.json")), language, text.Get);
@@ -282,7 +314,8 @@ try
         settings.Appearance = settings.Appearance with { Mode = RelaxKonOS.Protocol.Desktop.ThemeKind.Light }; Dispatcher.UIThread.RunJobs();
         var layoutClient = new FakeClient();
         var layout = new TailscaleViewModel(layoutClient, new TailscaleOperationReferences(Path.Combine(folder.FullName, "layout.json")), language, text.Get);
-        var loginLayout = new TailscaleLoginViewModel(new LoginFake { Connection = layoutClient.Connection }, new TailscaleOperationReferences(Path.Combine(folder.FullName, "login-layout.json")), language, text.Get)
+        var loginLayout = new TailscaleLoginViewModel(new LoginFake { Connection = layoutClient.Connection }, new TailscaleOperationReferences(Path.Combine(folder.FullName, "login-layout.json")), language, text.Get,
+            () => true, (_, _) => Task.FromResult<string?>("NeedsLogin"))
             { AccountLineProvider = () => layout.AccountLine };
         var workspace = new TailscaleWorkspace(layout, loginLayout);
         var window = new Window { Content = workspace, Width = 980, Height = 640 }; window.Show(); Dispatcher.UIThread.RunJobs(); window.UpdateLayout();
@@ -389,6 +422,8 @@ sealed class FakeClient : RelaxKonOS.AppSDK.IExternalTailscale
     public int ControlReads, Prepares, Executions;
     public bool LoseResponse, BadPlan, UnknownResult, LoseCloseResponse, BadClosure, BadClosureTimestamp, PreparedRead, SuppressClosure;
     public bool Restricted, StatusError, ControlError, WithExitNodePeer, LoggedOut;
+    public string Network = "example.ts.net";
+    public string? Backend;
     public bool RecoveryReady = true;
     public int CloseCalls;
     public TaskCompletionSource<TailscaleOperation>? HoldPlan, HoldExecute;
@@ -407,8 +442,8 @@ sealed class FakeClient : RelaxKonOS.AppSDK.IExternalTailscale
             ? new[] { new TailscalePeerDto("exit", "gateway", "gateway.example", ["100.64.0.9"], true, false,
                 Os: "linux", ExitNodeOption: true, Tags: ["exit"], Owner: "owner@example.com") }
             : [];
-        return Task.FromResult(new TailscaleStatusDto("observed","1.test",LoggedOut ? "NeedsLogin" : "Stopped",self,
-            Restricted ? null : peers, PeersRestricted: Restricted, TailnetName: LoggedOut ? null : "example.ts.net",
+        return Task.FromResult(new TailscaleStatusDto("observed","1.test",Backend ?? (LoggedOut ? "NeedsLogin" : Control.Connected ? "Running" : "Stopped"),self,
+            Restricted ? null : peers, PeersRestricted: Restricted, TailnetName: LoggedOut ? null : Network,
             MagicDnsSuffix: "example.ts.net", Account: LoggedOut ? null : new("owner@example.com", "Owner Name")));
     }
     public Task<TailscaleControlSnapshot> GetControlAsync(HostSettingsConnection connection, CancellationToken ct)

@@ -24,5 +24,16 @@ public sealed class MihomoOfficialRuntimeState(IProxyPlatformPaths paths)
     internal static string ReleaseDirectoryId(string version) => version + "-" + MihomoRuntimeManifest.CurrentRid();
     internal static string BinaryName() => OperatingSystem.IsWindows() ? "mihomo.exe" : "mihomo";
 
-    internal sealed record RuntimeState(string ActiveVersion, string? PreviousVersion, DateTimeOffset ActivatedAt);
+    internal async Task<string> MeasureExecutableAsync(string version, CancellationToken ct)
+    {
+        var path = ExecutablePath(version);
+        RelaxKonOS.ManagedRuntimes.RuntimeSourceStore.RequireNoLinks(path);
+        await using var input = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+        if (input.Length is <= 0 or > MihomoRuntimeManifest.MaximumArchiveBytes)
+            throw new InvalidDataException("proxy.runtime_integrity_failed");
+        return Convert.ToHexString(await System.Security.Cryptography.SHA256.HashDataAsync(input, ct));
+    }
+
+    internal sealed record RuntimeState(string ActiveVersion, string? PreviousVersion, DateTimeOffset ActivatedAt,
+        string? ExecutableSha256 = null);
 }

@@ -581,6 +581,7 @@ public sealed class DesktopShellOverlayService : IShellOverlayService
     private DesktopShellViewModel? _vm;
     public void Configure(DesktopShellViewModel vm)
     {
+        vm.WelcomeRegistry = App.Services.GetRequiredService<RelaxKonOS.AppSDK.IServerRegistry>();
         ConfigureDisplay(vm, App.Services.GetRequiredService<ApplicationManager>());
         vm.RequestDesktopConfirmAsync = (title, message, confirm) => Dialog<bool>(vm, title, new Size(460, 220), done => new ConfirmDialogView
         { DataContext = new ConfirmDialogViewModel(message, done, confirm) }).ContinueWith(task => task.Result == true);
@@ -626,21 +627,26 @@ public sealed class DesktopShellOverlayService : IShellOverlayService
     internal void ConfigureDisplay(DesktopShellViewModel vm, ApplicationManager applications)
     {
         _vm = vm;
-        Task<bool> ShowDisplayAsync(bool firstTime, bool focusReadyApps) => vm.WindowManager.ShowShellDialogAsync<bool>(
-            LocalizedText.Get(firstTime ? "shell.desktop_display.welcome_title" : "shell.desktop_display.title"),
-            dialog =>
-            {
-                var view = new Views.Shell.DesktopDisplayDialogs(vm.Settings, applications, vm.CreateDisplaySave(firstTime),
-                    dialog.Close, firstTime, focusReadyApps);
-                dialog.CanCancelAsync = () => Task.FromResult(!view.IsSaving);
-                return view;
-            }, firstTime ? new Size(580, 560) : new Size(560, 520));
-        vm.RequestOpenDesktopDisplaySettingsAsync = focusReadyApps => ShowDisplayAsync(false, focusReadyApps);
-        vm.RequestFirstTimeDesktopSetupAsync = () => ShowDisplayAsync(true, false);
+        Task<DesktopSetupResult> ShowDisplayAsync(Func<Task<bool>>? setupCurrent, bool focusReadyApps)
+        {
+            var firstTime = setupCurrent is not null;
+            return vm.WindowManager.ShowShellDialogAsync<DesktopSetupResult>(
+                LocalizedText.Get(firstTime ? "shell.desktop_display.welcome_title" : "shell.desktop_display.title"),
+                dialog =>
+                {
+                    var view = new Views.Shell.DesktopDisplayDialogs(vm.Settings, applications, vm.CreateDisplaySave(setupCurrent),
+                        dialog.Close, firstTime, focusReadyApps);
+                    dialog.CanCancelAsync = () => Task.FromResult(!view.IsSaving);
+                    return view;
+                }, firstTime ? new Size(580, 560) : new Size(560, 520));
+        }
+        vm.RequestOpenDesktopDisplaySettingsAsync = focusReadyApps => ShowDisplayAsync(null, focusReadyApps);
+        vm.RequestFirstTimeDesktopSetupAsync = setupCurrent => ShowDisplayAsync(setupCurrent, false);
     }
     public Task ShowDesktopDisplaySettingsAsync(bool focusReadyApps, CancellationToken cancellationToken = default) =>
         _vm?.OpenDesktopDisplaySettingsCommand.ExecuteAsync(focusReadyApps) ?? Task.CompletedTask;
-    public Task<bool> ShowFirstRunDesktopSetupAsync(CancellationToken cancellationToken = default) => _vm?.RequestFirstTimeDesktopSetupAsync?.Invoke() ?? Task.FromResult(false);
+    public Task<DesktopSetupResult> ShowFirstRunDesktopSetupAsync(CancellationToken cancellationToken = default) =>
+        _vm?.TryTriggerFirstTimeSetupAsync(manual: true, cancellationToken) ?? Task.FromResult(DesktopSetupResult.Cancelled);
 
     private static Task<TResult?> Dialog<TResult>(DesktopShellViewModel vm, string title, Size size, Func<Action<TResult?>, Control> content) =>
         vm.WindowManager.ShowShellDialogAsync<TResult>(title, dialog => content(result => dialog.Close(result!)), size);

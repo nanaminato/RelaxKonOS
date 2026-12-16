@@ -28,6 +28,9 @@ public sealed class PreferencesSync : IDisposable
     private readonly object _loadGate = new();
     private Task _currentLoadTask = Task.CompletedTask;
     private string? _currentLoadScope;
+    private CancellationToken? _appliedGeneration;
+    internal CancellationToken? AppliedGeneration => _appliedGeneration is { IsCancellationRequested: false } token
+        && _streamCancellation?.Token == token ? token : null;
     private bool _desktopRetryScheduled;
     private int _desktopRetrySeconds = 1;
 
@@ -80,7 +83,7 @@ public sealed class PreferencesSync : IDisposable
         if (_session is not { State: AuthSessionState.Authenticated, EffectiveBaseUrl: { } url, Tokens: { } tokens, CurrentWorkspace: { } ws })
             return Task.CompletedTask;
 
-        var scope = $"{url}\n{ws.Id}\n{tokens.AccessToken}";
+        var scope = $"{_session.ServiceId}\n{_session.CurrentSession?.Id}\n{url}\n{ws.Id}\n{tokens.AccessToken}";
         lock (_loadGate)
         {
             if (string.Equals(_currentLoadScope, scope, StringComparison.Ordinal))
@@ -186,6 +189,7 @@ public sealed class PreferencesSync : IDisposable
                     _registry.SetMappings(prefs.DefaultApps);
                     TaskbarPreviewDiagnostics.Record("pin.sync.apply", new { readId });
                     await _wallpapers.ApplyAsync(prefs, cancellationToken);
+                    if (!cancellationToken.IsCancellationRequested) _appliedGeneration = cancellationToken;
                 });
             }
             finally { _refreshGate.Release(); }

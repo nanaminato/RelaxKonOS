@@ -11,7 +11,7 @@
 
 ## 条件保存
 
-`PUT /api/v1.0/files/conditional-content` 接收 `ConditionalFileWriteRequest(Path, Content, ExpectedVersion)`。正文以 Base64 表示原始字节，保留编码和换行。覆盖时提交读入字节的 SHA-256，新建及另存为使用排他创建。成功响应返回新版本，版本冲突返回 `409 text-file-changed` 并保留草稿。条件编辑上限为 256 KiB，超过上限的文本以只读方式打开。
+`PUT /api/v1.0/files/conditional-content` 接收 `ConditionalFileWriteRequest(Path, Content, ExpectedVersion)`。正文以 Base64 表示原始字节，保留编码和换行。覆盖时提交读入字节的 SHA-256，新建及另存为使用排他创建。成功响应返回新版本，版本冲突返回 `409 text-file-changed` 并保留草稿。通用条件接口支持 12 MiB，Git 项目编辑器单独限制编码后最多 256 KiB，超过上限的文本以只读方式打开。
 
 服务端在文件写入协调范围内比较版本并提交变更。校验以同一份原始字节为依据，外部进程仍可独立修改文件。应用内写锁的范围限于使用同一协调机制的调用者。
 

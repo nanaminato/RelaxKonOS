@@ -18,6 +18,30 @@ internal static void VerifyStaticSiteRootValidation()
 }
 internal static void VerifyUninstallCapabilities()
 {
+    var fixture = Directory.CreateTempSubdirectory("nginx-cleanup-");
+    try
+    {
+        var external = Path.Combine(fixture.FullName, "external.conf");
+        File.WriteAllText(external, "server { listen 8080; }");
+        TestAssert.Assert(NginxWebServerManager.CheckIntegratedCleanup(fixture.FullName) is null,
+            "External configuration alone is outside the integration cleanup boundary.");
+        var anchor = Path.Combine(fixture.FullName, "relaxkonos.conf");
+        File.WriteAllText(anchor, "# generated\ninclude relaxkonos.d/*.conf;");
+        TestAssert.Assert(NginxWebServerManager.CheckIntegratedCleanup(fixture.FullName) == "webserver.configuration_changed"
+            && File.Exists(anchor), "An anchor is not a deletion receipt.");
+        File.Delete(anchor);
+        var sites = fixture.CreateSubdirectory("relaxkonos.d");
+        var metadata = Path.Combine(sites.FullName, "sites.json");
+        var declaration = Path.Combine(sites.FullName, "one.conf");
+        File.WriteAllText(metadata, "[]");
+        File.WriteAllText(declaration, "server {}");
+        TestAssert.Assert(NginxWebServerManager.CheckIntegratedCleanup(fixture.FullName) == "webserver.configuration_changed"
+            && File.ReadAllText(metadata) == "[]" && File.ReadAllText(declaration) == "server {}"
+            && File.ReadAllText(external) == "server { listen 8080; }",
+            "Orphaned snippets and apparently empty metadata cannot authorize cleanup.");
+    }
+    finally { fixture.Delete(true); }
+
     TestAssert.Assert(NginxWebServerManager.CanUninstallInstallation(true, false, false, "nginx.exe", null), "Managed installation must support uninstall.");
     TestAssert.Assert(NginxWebServerManager.CanUninstallInstallation(false, true, true, "/usr/sbin/nginx", "/etc/nginx/nginx.conf"), "Integrated APT installation must support uninstall.");
     TestAssert.Assert(!NginxWebServerManager.CanUninstallInstallation(false, true, false, "/usr/sbin/nginx", "/etc/nginx/nginx.conf"), "Unintegrated host installation must not support uninstall.");
@@ -77,7 +101,20 @@ internal static async Task VerifyCurrentNginxAsync(string root)
     TestAssert.Assert(WebServerMetadataRepository.ResolveCurrentNginx(null, [first, second]).ServerId is null, "Multiple Nginx instances require a selection.");
     TestAssert.Assert(WebServerMetadataRepository.ResolveCurrentNginx(second.Id, [first, second]).ServerId == second.Id, "Explicit host selection must win.");
     TestAssert.Assert(WebServerMetadataRepository.ResolveCurrentNginx("removed", [first]).ServerId is null, "A stale selection must never fall back to another Nginx.");
-    Console.WriteLine("Current Nginx persistence and resolution checks passed (8 assertions).");
+    var cert = Guid.NewGuid();
+    var binding = new NginxCertificateBinding("instance", "site", cert, new string('a', 64));
+    TestAssert.Assert((await selection.BindingsAsync(cert, default)).Count == 0, "Selection does not grant TLS deployment.");
+    await selection.SetBindingAsync("instance", "site", binding, default);
+    await selection.SetBindingAsync("instance", "site", binding, default);
+    TestAssert.Assert((await reopened.BindingsAsync(cert, default)).Single() == binding, "TLS deployment survives reopening without duplicates.");
+    var rotated = binding with { CertificateId = Guid.NewGuid() };
+    await reopened.SetBindingAsync("instance", "site", rotated, default);
+    TestAssert.Assert((await selection.BindingsAsync(cert, default)).Count == 0
+        && (await selection.BindingsAsync(rotated.CertificateId, default)).Single() == rotated,
+        "Rebinding a site retires the prior certificate.");
+    await reopened.SetBindingAsync("instance", "site", null, default);
+    TestAssert.Assert((await selection.BindingsAsync(rotated.CertificateId, default)).Count == 0, "Retired sites lose renewal authority.");
+    Console.WriteLine("Current Nginx selection and certificate deployment checks passed.");
 }
 internal static async Task VerifyDeploymentAndNginxSnapshotsAsync(string root)
 {

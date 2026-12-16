@@ -37,9 +37,13 @@ public sealed class VirtualSystemDrive
     public void EnsureCreated()
     {
         EnsureSafeDirectory(Root);
+        // Initial provisioning may create an empty programs root. On an existing drive
+        // a missing external tree is an observation failure, not evidence of uninstall.
+        var provisionExternal = !Directory.Exists(SystemDirectory) && !Directory.Exists(ResolveRootChild("Programs"));
+        if (provisionExternal) EnsureSafeDirectory(ExternalProgramsDirectory);
         foreach (var relative in new[]
         {
-            "System", "System/automation-audit", "Programs/BuiltIn", "Programs/External", "Shells",
+            "System", "System/automation-audit", "Programs/BuiltIn", "Shells",
             "Users", $"Users/{LocalProfileId}", $"Users/{LocalProfileId}/Desktop",
             $"Users/{LocalProfileId}/Documents", $"Users/{LocalProfileId}/Downloads",
             $"Users/{LocalProfileId}/Scripts", $"Users/{LocalProfileId}/AppData",
@@ -72,6 +76,20 @@ public sealed class VirtualSystemDrive
             throw new VirtualSystemDriveException(VirtualSystemDriveProblemCode.PathEscape);
         RejectReparsePoints(baseDirectory, candidate);
         return candidate;
+    }
+
+    internal T ReadJson<T>(string path)
+    {
+        EnsureReadableFile(path);
+        using var stream = File.OpenRead(path);
+        if (stream.Length > MaximumJsonBytes)
+            throw new VirtualSystemDriveException(VirtualSystemDriveProblemCode.DocumentTooLarge);
+        try
+        {
+            return JsonSerializer.Deserialize<T>(stream, JsonOptions)
+                ?? throw new VirtualSystemDriveException(VirtualSystemDriveProblemCode.JsonInvalid);
+        }
+        catch (JsonException) { throw new VirtualSystemDriveException(VirtualSystemDriveProblemCode.JsonInvalid); }
     }
 
     public async Task<T> ReadJsonAsync<T>(string path, CancellationToken cancellationToken = default)

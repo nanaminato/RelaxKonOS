@@ -16,13 +16,14 @@ public sealed partial class GitClientViewModel
     [RelayCommand(CanExecute = nameof(CanCheckout))]
     private async Task CheckoutAsync(GitBranchDto branch)
     {
+        if (await CaptureWorkspaceReviewAsync() is not { } review) return;
         if (SelectedRepository is not { } repository || !CanCheckout(branch)) return;
         if (!await PrepareEditorAsync() || !ReferenceEquals(repository, SelectedRepository) || !CanCheckout(branch)) return;
         IsBusy = true;
         SetStatus("git.vm.checkout_progress_format", branch.Name);
         try
         {
-            var result = await client.CheckoutAsync(repository.Id, new GitCheckoutRequest(branch.Name));
+            var result = await RunReviewedAsync(review, revision => client.CheckoutAsync(repository.Id, new GitCheckoutRequest(branch.Name), revision));
             if (!ReferenceEquals(repository, SelectedRepository)) return;
             if (result.Success)
             {
@@ -49,13 +50,14 @@ public sealed partial class GitClientViewModel
     [RelayCommand(CanExecute = nameof(CanDeleteBranch))]
     private async Task DeleteBranchAsync(GitBranchDto branch)
     {
+        if (await CaptureWorkspaceReviewAsync() is not { } review) return;
         if (SelectedRepository is not { } repository || !CanDeleteBranch(branch) || ShowConfirmAsync is null) return;
         if (!await ShowConfirmAsync(FormatLabel("git.vm.delete_confirm_format", branch.Name)) ||
             !ReferenceEquals(repository, SelectedRepository) || !CanDeleteBranch(branch)) return;
         IsBusy = true;
         try
         {
-            var result = await client.DeleteBranchAsync(repository.Id, branch.Name);
+            var result = await RunReviewedAsync(review, revision => client.DeleteBranchAsync(repository.Id, branch.Name, revision));
             if (!ReferenceEquals(repository, SelectedRepository)) return;
             if (result.Success)
                 SetStatus("git.vm.branch_deleted_format", branch.Name);
@@ -70,7 +72,7 @@ public sealed partial class GitClientViewModel
     private readonly Dictionary<string, string> _commitDrafts = new(StringComparer.Ordinal);
     private int _commitProjectVersion;
 
-    partial void OnSelectedRepositoryChanging(GitRepositoryDto? oldValue, GitRepositoryDto? newValue)
+    partial void OnSelectedRepositoryChanging(GitProjectItem? oldValue, GitProjectItem? newValue)
     {
         _commitProjectVersion++;
         ChangesReadError = null;
@@ -99,7 +101,10 @@ public sealed partial class GitClientViewModel
         if (!CanSubmitCommit || SelectedRepository is not { } repository) return;
         var version = _commitProjectVersion;
         var branch = Status?.Branch;
-        var request = new GitCommitRequest(CommitMessage, SelectedFilePaths, AmendCommit);
+        var paths = SelectedFilePaths;
+        var expected = Status?.Review(paths);
+        if (expected == null) { await NotifyAsync(localize("git.vm.no_revision")); return; }
+        var request = new GitCommitRequest(expected, CommitMessage, paths, AmendCommit);
         bool Current() => version == _commitProjectVersion && branch == Status?.Branch;
         PreparingCommit = true;
         var writing = false;
@@ -117,7 +122,12 @@ public sealed partial class GitClientViewModel
             if (!Current()) return;
             if (!result.Success)
             {
-                await NotifyAsync(FormatLabel("git.status.commit_failed_format", result.Message));
+                if (result.Operation == "status_changed")
+                {
+                    await NotifyAsync(localize("git.vm.status_changed"));
+                    await RefreshAllAsync();
+                }
+                else await NotifyAsync(FormatLabel("git.status.commit_failed_format", result.Message));
                 return;
             }
             if (CommitMessage == request.Message) CommitMessage = string.Empty;
@@ -153,11 +163,13 @@ public sealed partial class GitClientViewModel
 
     private async Task PullCoreAsync(GitBranchDto? branch)
     {
-        if (SelectedRepository is not { } repository || ShowPullDialogAsync is null) return;
+        if (SelectedRepository is not { } repository) return;
+        var version = _remoteProjectVersion;
+        if (Status?.WorkspaceRevision is not { } reviewed) { await NotifyAsync(localize("git.vm.no_revision")); return; }
         var current = Branches.FirstOrDefault(item => item.IsCurrent);
         var head = Status?.Branch;
         var upstream = Status?.Upstream;
-        bool SameTarget() => ReferenceEquals(SelectedRepository, repository) &&
+        bool SameTarget() => version == _remoteProjectVersion && ReferenceEquals(SelectedRepository, repository) &&
             Status?.Branch == head && Status?.Upstream == upstream &&
             Branches.FirstOrDefault(item => item.IsCurrent) == current &&
             (branch is null || Branches.Contains(branch));
@@ -168,7 +180,7 @@ public sealed partial class GitClientViewModel
             await NotifyAsync(localize("git.vm.invalid_remote_branch"));
             return;
         }
-        var request = await ShowPullDialogAsync(branch);
+        GitPullRequest? request = ShowPullDialogAsync is null ? new(reviewed) : await ShowPullDialogAsync(branch);
         if (request is null || !CanManage || !SameTarget()) return;
         if (branch is { IsRemote: true })
             request = request with { Remote = branch.Name[..slash], Refspec = branch.Name[(slash + 1)..] };
@@ -180,7 +192,7 @@ public sealed partial class GitClientViewModel
         SetStatus("git.vm.pull_progress");
         try
         {
-            var result = await PullWithCredentialsAsync(request, stillCurrent: SameTarget);
+            var result = await PullWithCredentialsAsync(request with { ExpectedRevision = reviewed }, stillCurrent: SameTarget);
             if (!SameTarget()) return;
             if (result.Conflicts is { Count: > 0 })
             {
@@ -222,7 +234,10 @@ public sealed partial class GitClientViewModel
         IsBusy = true;
         try
         {
-            var remotes = await client.ListRemotesAsync(SelectedRepository.Id);
+            var version = _remoteProjectVersion;
+            var snapshot = await client.ListRemotesAsync(SelectedRepository.Id);
+            if (version != _remoteProjectVersion) return;
+            var remotes = snapshot.Items;
             if (remotes.Count == 0)
             {
                 await NotifyAsync(localize("git.remotes.empty"));
@@ -231,7 +246,9 @@ public sealed partial class GitClientViewModel
             var succeeded = true;
             foreach (var remote in remotes)
             {
-                var result = await FetchWithCredentialsAsync(new GitFetchRequest(remote.Name));
+                if (version != _remoteProjectVersion) return;
+                var result = await FetchWithCredentialsAsync(new GitFetchRequest(snapshot.ConfigVersion, remote.Name));
+                if (version != _remoteProjectVersion) return;
                 if (result.Success) continue;
                 succeeded = false;
                 await NotifyAsync(FormatLabel("git.vm.failed_format", result.Message));
@@ -269,6 +286,7 @@ public sealed partial class GitClientViewModel
     [RelayCommand(CanExecute = nameof(CanManage))]
     private async Task RevertAsync(GitCommitDto commit)
     {
+        if (await CaptureWorkspaceReviewAsync() is not { } review) return;
         if (SelectedRepository is not { } repo || commit is null || ShowConfirmAsync is null) return;
         bool Current() => ReferenceEquals(SelectedRepository, repo) && Commits.Any(item => item.Sha == commit.Sha);
         if (!Current() || IsBusy || !await ShowConfirmAsync(FormatLabel("git.vm.revert_confirm_format", commit.ShortSha, commit.Subject))) return;
@@ -276,7 +294,7 @@ public sealed partial class GitClientViewModel
         IsBusy = true;
         try
         {
-            var result = await client.RevertAsync(repo.Id, new GitRevertRequest(commit.Sha));
+            var result = await RunReviewedAsync(review, revision => client.RevertAsync(repo.Id, new GitRevertRequest(commit.Sha), revision));
             if (!ReferenceEquals(SelectedRepository, repo)) return;
             await RefreshAllAsync();
             if (!ReferenceEquals(SelectedRepository, repo)) return;
@@ -294,14 +312,18 @@ public sealed partial class GitClientViewModel
     [RelayCommand]
     private async Task StageFileAsync(GitFileChangeDto file)
     {
-        if (SelectedRepository is null || file is null) return;
-        if (!await PrepareEditorAsync()) return;
+        if (SelectedRepository is not { } repository || file is null) return;
+        var expected = Status?.Review([file.Path]);
+        if (expected == null) { await NotifyAsync(localize("git.vm.no_revision")); return; }
+        if (!await PrepareEditorAsync() || SelectedRepository != repository) return;
         IsBusy = true;
         try
         {
-            var result = await client.StageAsync(SelectedRepository.Id, new GitStageRequest([file.Path]));
+            var result = await client.StageAsync(repository.Id, new GitStageRequest(expected, [file.Path]));
             if (result.Success)
                 SetStatus("git.vm.staged_format", file.Path);
+            else if (result.Operation == "status_changed")
+                await NotifyAsync(localize("git.vm.status_changed"));
             else
                 await NotifyAsync(FormatLabel("git.vm.stage_failed_format", result.Message));
             await RefreshAllAsync();

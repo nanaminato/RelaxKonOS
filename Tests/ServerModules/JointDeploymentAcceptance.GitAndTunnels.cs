@@ -80,20 +80,28 @@ internal static partial class JointDeploymentAcceptance
         var engine = await businessClient.GetFromJsonAsync<GitEngineStatusDto>(GitApiRoutes.EngineStatus, RelaxKonOsJsonOptions.Default);
         Require(engine is { IsAvailable: true, Version.Length: > 0 },
             "the Git endpoint invokes the real local Git CLI through the installed signed execution package");
-        var worktree = Directory.CreateDirectory(Path.Combine(root, "checkout")).FullName;
-        using var initialized = await businessClient.PostAsync(GitApiRoutes.Init + "?path=" + Uri.EscapeDataString(worktree), null);
+        using var fixture = new GitFixtureDirectory();
+        var worktree = fixture.Root;
+        using var inspected = await businessClient.PostAsJsonAsync(GitApiRoutes.ResolveWorktree,
+            new GitResolveWorktreeRequest(worktree), RelaxKonOsJsonOptions.Default);
+        inspected.EnsureSuccessStatusCode();
+        var plain = await inspected.Content.ReadFromJsonAsync<GitResolveResult>(RelaxKonOsJsonOptions.Default);
+        Require(plain?.Kind == GitResolveKind.PlainDirectory, "initialization requires a verified ordinary directory");
+        using var initialized = await businessClient.PostAsJsonAsync(GitApiRoutes.Init,
+            new GitInitRequest(worktree, plain!.DirectoryRevision), RelaxKonOsJsonOptions.Default);
         initialized.EnsureSuccessStatusCode();
         Require((await initialized.Content.ReadFromJsonAsync<GitOperationResult>(RelaxKonOsJsonOptions.Default))?.Success == true,
             "the installed Git package initializes a real temporary worktree through HTTP");
-        using var registration = await businessClient.PostAsJsonAsync(GitApiRoutes.Repositories,
-            new GitRepositoryRegistration("Signed Git", worktree), RelaxKonOsJsonOptions.Default);
-        registration.EnsureSuccessStatusCode();
-        var repository = (await registration.Content.ReadFromJsonAsync<GitRepositoryDto>(RelaxKonOsJsonOptions.Default))!;
+        using var resolution = await businessClient.PostAsJsonAsync(GitApiRoutes.ResolveWorktree,
+            new GitResolveWorktreeRequest(worktree), RelaxKonOsJsonOptions.Default);
+        resolution.EnsureSuccessStatusCode();
+        var repository = (await resolution.Content.ReadFromJsonAsync<GitResolveResult>(RelaxKonOsJsonOptions.Default))!.Worktree!;
         await File.WriteAllTextAsync(Path.Combine(worktree, "joint.txt"), "signed Git deployment");
-        using var staged = await businessClient.PostAsJsonAsync(GitApiRoutes.Stage.Replace("{id}", repository.Id),
-            new GitStageRequest(["joint.txt"]), RelaxKonOsJsonOptions.Default);
+        using var staged = await businessClient.PostAsJsonAsync(GitApiRoutes.Stage.Replace("{id}", repository.WorktreeRef),
+            new GitStageRequest((await businessClient.GetFromJsonAsync<GitStatusDto>(
+                GitApiRoutes.Status.Replace("{id}", repository.WorktreeRef), RelaxKonOsJsonOptions.Default))!.Review(["joint.txt"]), ["joint.txt"]), RelaxKonOsJsonOptions.Default);
         staged.EnsureSuccessStatusCode();
-        var worktreeStatus = await businessClient.GetFromJsonAsync<GitStatusDto>(GitApiRoutes.Status.Replace("{id}", repository.Id),
+        var worktreeStatus = await businessClient.GetFromJsonAsync<GitStatusDto>(GitApiRoutes.Status.Replace("{id}", repository.WorktreeRef),
             RelaxKonOsJsonOptions.Default);
         Require((await staged.Content.ReadFromJsonAsync<GitOperationResult>(RelaxKonOsJsonOptions.Default))?.Success == true
             && worktreeStatus?.Staged is [{ Path: "joint.txt" }], "the joint-installed Git package stages and reads the real Git index");

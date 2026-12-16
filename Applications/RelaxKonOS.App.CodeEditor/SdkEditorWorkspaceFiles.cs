@@ -27,6 +27,8 @@ public sealed class SdkEditorWorkspaceFiles(IServerFiles files, Func<string, str
         await RequireGrantAsync(AppPermissions.ServerFilesRead, ct);
         var result = await files.ReadAsync(path, ct);
         RequireSuccess(result.Status);
+        if (result.Content is { } bytes && result.Version != RelaxKonOS.Protocol.Git.GitTextFileWrite.Version(bytes))
+            throw new InvalidOperationException(localize("code_editor.status.invalid_baseline"));
         return result.Content;
     }
 
@@ -59,6 +61,13 @@ public sealed class SdkEditorWorkspaceFiles(IServerFiles files, Func<string, str
     public async Task<string> WriteEditorFileAsync(string path, byte[] content, string? expectedVersion, CancellationToken ct)
     {
         await RequireGrantAsync(AppPermissions.ServerFilesWrite, ct);
+        var capability = files.GetEditorWriteCapabilities(path);
+        RequireSuccess(capability.Status);
+        if (!(expectedVersion is null ? capability.CanCreateExclusive : capability.CanReplaceIfMatch)
+            || capability.MaximumWriteBytes is not { } limit)
+            throw new InvalidOperationException(localize("code_editor.context.creation_unavailable"));
+        if (content.LongLength > limit)
+            throw new InvalidOperationException(string.Format(localize("code_editor.status.editor_limit"), limit / 1024));
         var result = await files.WriteConditionalAsync(path, content, expectedVersion, ct);
         if (result.Status == AppCapabilityResult.Conflict)
             throw new EditorWriteConflictException(localize("git.editor.external_changes"));

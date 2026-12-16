@@ -25,6 +25,8 @@ internal static class TerminalDisconnectChecks
         builder.Services.AddSignalR();
         var received = new ConcurrentQueue<(string Connection, string Text)>();
         builder.Services.AddSingleton(received);
+        var registry = new Registry();
+        builder.Services.AddSingleton(registry);
         var app = builder.Build();
         app.MapHub<LoopbackHub>("/hubs/terminals");
         var window = new Window { Width = 560, Height = 340 };
@@ -55,6 +57,8 @@ internal static class TerminalDisconnectChecks
             window.Content = new TerminalView { DataContext = model };
             WaitFor(() => model.CanPaste, "replacement");
             var second = (BuiltInTerminalSurface)model.Surface!;
+            if (registry.Starts != 1 || registry.Attachments != 1)
+                throw new Exception("Reconnect spawned a replacement PTY instead of attaching.");
             if (ReferenceEquals(first, second)) throw new Exception("Reused the disconnected surface.");
             input.SendInput("stale");
             second.Control.TerminalSessionService.SendInput("current");
@@ -74,6 +78,16 @@ internal static class TerminalDisconnectChecks
                 "expired connection detach");
             if (received.Any(entry => entry.Text is "kill" or "expired"))
                 throw new Exception("Invalidation sent input or terminated the remote session.");
+            registry.Exists = false;
+            var stale = new SignalRTransportOptions(app.Urls.Single() + "/hubs/terminals",
+                new RoyalTerminal.Terminal.TerminalSessionDimensions(80, 24, 800, 480), sessionId: "previous");
+            using var transport = new SignalRTerminalTransport(stale);
+            var restore = Task.Run(async () => await transport.StartAsync(stale, default));
+            WaitFor(() => restore.IsCompleted, "stale restore");
+            if (restore.Exception?.GetBaseException().Message != "terminal.session_not_found"
+                || registry.Starts != 1 || registry.Attachments != 1 || transport.IsRunning)
+                throw new Exception("A missing PTY was silently replaced during restore.");
+            Console.WriteLine("PASS: a disconnected tab restores the exact PTY and a missing PTY never starts a shell.");
             Console.WriteLine("PASS: invalidation disables paste and detaches without terminating the remote session.");
             Console.WriteLine("PASS: loopback SignalR disconnect disables paste and isolates delayed input from the new surface.");
         }
@@ -98,9 +112,28 @@ internal static class TerminalDisconnectChecks
             method?.Name == nameof(IAuthSession.GetAccessTokenAsync) ? Task.FromResult<string?>(null) : base.Invoke(method, args);
     }
 
-    public sealed class LoopbackHub(ConcurrentQueue<(string Connection, string Text)> received) : Hub
+    public sealed class Registry
     {
-        public AttachTerminalResponse Start(StartTerminalRequest request, string? sessionId) => new(Context.ConnectionId, true);
+        public int Starts, Attachments;
+        public volatile bool Exists;
+    }
+
+    public sealed class LoopbackHub(ConcurrentQueue<(string Connection, string Text)> received, Registry registry) : Hub
+    {
+        public AttachTerminalResponse Start(StartTerminalRequest request, string? sessionId)
+        {
+            Interlocked.Increment(ref registry.Starts);
+            registry.Exists = true;
+            return new("previous", true);
+        }
+        public List<TerminalSessionInfo> ListSessions() =>
+            registry.Exists ? [new("previous", DateTimeOffset.UtcNow, false, false)] : [];
+        public AttachTerminalResponse AttachExisting(string id)
+        {
+            if (!registry.Exists || id != "previous") throw new HubException("terminal.session_not_found");
+            Interlocked.Increment(ref registry.Attachments);
+            return new(id, false);
+        }
         public void Input(byte[] input)
         {
             var text = System.Text.Encoding.UTF8.GetString(input);

@@ -1,5 +1,28 @@
 # RelaxKonOS WebServerManager / Nginx 集成设计
 
+## P2-02b · 隔离站点评审与提交
+
+以下路由只注册在隔离验收服务。生产切换仍需平台执行器、恢复核验、客户端和包清单同步完成，参见 [P2-02](../platform/RelaxKonOS.StatelessApplications.P2-02.md)。
+
+- 实例观察中的 ProcessState 仅描述进程证据。Running 需要唯一主进程代次，Stopped 需要服务管理器确认，Unknown 只读。运行中评审必须包含业务探测与重载，停止实例仅校验磁盘。进程存在不代表已加载当前修订。
+- POST `/{id}/sites/directory-reference` 将服务器文件选择器选定的目录换为有效期十分钟的 RootRef。目录必须位于执行端已获发布许可的范围内，且调用方拥有文件读取、列举和写入授权。服务端按当前系统身份核验目录，不自动授予 ACL。切换实例或会话、替换目录、撤权或进程重启后需重新选择。评审不能晚于引用到期。
+- POST `/{id}/sites/preview` 接收 SiteChangeIntent。目录和上游值不回显。调用方只提交当前作用域的引用，评审五分钟内有效。
+- POST `/{id}/sites` 接收 ApplySiteChangeRequest，包含 OperationId、ReviewId 和原创建或更新意图。DELETE `/{id}/sites/{siteId}` 使用相同请求结构，强制删除意图和路径一致。提交要求会话写权限和当前实例 NginxConfigurationWrite 提升。缺少修订返回 428。切换前校验失败返回 422 和 ValidationFailed 回执，未修改磁盘配置，不触发权限重试。
+- GET `/operations/{operationId}` 在主机、主体、工作区、应用和执行身份范围内查询 SiteChangeResult。重复提交已登记的进行中请求返回 202 和 Location，同号异内容返回 409。响应丢失后先查询，查无结果不能证明未执行。
+- Switched、ValidationPassed、ReloadConfirmed、ProbePassed 记录候选配置的执行证据，空值表示没有确认。Restored 表示补偿完成，DiskVerified 表示停止实例仅通过磁盘验证。Unconfirmed 与 RecoveryRequired 均保留屏障，客户端按 Outcome 判断结果，不能只看 HTTP 状态码。
+
+隔离桌面视图通过 INativeWebSites 消费 WebServerSiteObservation。完整观察中的 preview 动作允许选择变更，直接写入仍受禁。单次可修改一个明确字段、提交一个静态站点模板或删除一个独立块。桌面能力代理使用服务器文件选择器，仅把短期引用传给编辑器。评审展示行号、脱敏差异、重载要求和截止时间，改动草稿后须再次评审。
+
+提交时生成操作号。连接中断后只查该号，未确认时锁定编辑。当前窗口在同一授权上下文切换实例时保留各自待查操作号，关闭或撤销授权时清除。冲突后保留文本草稿并取消目标选择。提交后的重新观察失败时旧列表显示原观察时间，禁用编辑。生产发布目录策略、跨窗口恢复和生产注册仍待接入。
+
+## P2-02a · 首站引导核验
+
+Linux 系统包的现有首站引导流程新增只读检查。读取 /etc/nginx/nginx.conf 可达配置，要求完整图、唯一 HTTP 目标通配入口、零站点及零命中。无法核实的链接、权限或缺失依赖会阻止引导。首次写入前以及暂存后重新核验修订，原有锚点、服务、端口、特权校验和重载回执检查仍然生效。移除临时站点时复核唯一可达站点、操作内容与回执。发布执行器收到不可用的站点列表时停止。站点列表与发布绑定尚未切换到原生接口。
+
+## P2-02a · MR-05 系统集成清理边界
+
+RelaxKonOS 组件批量清理中的 Linux 系统集成检查不再调用 Nginx 发现、业务站点删除、锚点移动或重载。仅核对 /etc/nginx/conf.d 下已知的集成入口、暂存文件、回滚文件与 relaxkonos.d。发现遗留对象、目录为链接或无法完成检查时，返回 webserver.configuration_changed 并保留现场。旧 sites.json、文件注释和当前观察列表均不提供删除权。清理收据应保留阻断结果，等待独立维护计划核实归属。个人模式及具备独立受管安装标记的卸载分支未修改。未在现用主机执行卸载。
+
 > MB-05A（2026-11-04）：网站发布协调器已用异步准入和真实 resident 工作租约保护 queued 到实际业务/终态持久化收尾；注册先于执行，Stop 关闭准入并等待实际 Task，超时不提前释放。未知终态写入失败隔离当前代并阻止新副作用。启动仍按原规则把未完成发布标为 interrupted，不重放证书或站点写入。Core `IWebServerManager`、Nginx 共享操作账本与已发布站点继续独立存续；本项不表示 Core Nginx 执行器已可休眠，也不证明真实 Nginx/证书故障或生产内存收益。整体状态由[模块边界设计](../architecture/RelaxKonOS.ServerModuleBoundaries.Design.md)拥有。
 
 > 2026-11-02：Nginx 的组件中心元数据已迁入[本地 manifest](../platform/RelaxKonOS.ComponentCatalog.Design.md)，Linux APT 与 Windows 归档通过既有领域路径处理。官方页版本发现/有限模板选择及通用冻结计划/执行经 provider 派发，仓库、制品、冻结期望、所有权与 Helper 校验保持权威；目录不是新的可信来源，也不代表新增实机生命周期验收。
@@ -1415,7 +1438,7 @@ CertificateOperation(renew) succeeded
         │
         ▼
 NginxCertificateRenewalCoordinator
-        │  从续期台账接管证书版本并记录受管站点实例
+        │  从续期台账接管证书版本，按独立证书部署绑定选择目标
         ▼
 按 Nginx instanceId 分组并过滤 Integrated / Managed
         │
@@ -1425,6 +1448,10 @@ NginxCertificateRenewalCoordinator
         ▼
 写入 certificate_deployment_records 与 WebServerOperation
 ```
+
+HostGlobal v23 的 nginx_certificate_bindings 在显式 TLS 保存或网站绑定回执核实后记录实例、站点、证书与部署摘要。关闭 TLS 或删除站点撤销对应绑定。普通 HTTP 站点不为续期创建记录。空库和旧 sites.json 不会自动授权重载，升级前已有站点需由管理员核对并显式重新保存 TLS 配置。未绑定时原配置继续存在，证书续期成功不表示服务已载入新证书。
+
+重载前以当前可达原生图核对部署文件的物理身份和原始字节、证书链及密钥指令、全部绑定域名与额外引用。校验后再次比对图修订、绑定及证书版本。部分图、歧义、额外同路径消费者或配置漂移阻断自动重载，不读取私钥内容。跨实例别名、原生链接和重载后的实际 TLS 服务仍需实机验证。绑定写入与 Nginx 配置不属于一个原子事务，写入中断需核对实际配置与绑定。
 
 续期在原台账持久化成功版本。WebServer 操作按实例使用 `certificate-renew:{certificateId}:{version}` 幂等键和 `renewal-worker` 执行者。自动操作使用现有 Helper 或固定参数执行路径，无需用户会话授权。已停止、站点配置漂移或证书版本失配时，原操作记录未执行重载的原因。
 

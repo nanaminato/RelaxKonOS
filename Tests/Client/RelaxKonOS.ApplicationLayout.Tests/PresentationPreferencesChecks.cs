@@ -123,7 +123,8 @@ internal static class PresentationPreferencesChecks
         await delayed;
         Check(preferences.Registry.ScrollbarThickness == 8, "A delayed read overwrote a newer successful write notification.");
         var terminal = TerminalSettingsDto.Default with { ScrollbackLines = 0, CursorStyle = "bar", CursorBlink = false };
-        changes.Publish("https://example.test", workspace, terminal);
+        changes.Publish("https://example.test", workspace, new(terminal, 42, null));
+        changes.Publish("https://example.test", workspace, new(TerminalSettingsDto.Default, 41, 41));
         Check(preferences.Terminal == terminal, "Terminal settings writes must notify other active views.");
         var hkcu = vm.Keys.Single().Children.Single(node => node.Kind == RegistryKeyKind.CurrentUser);
         hkcu.IsExpanded = true;
@@ -173,6 +174,7 @@ internal static class PresentationPreferencesChecks
         private Guid Device => ((DeviceDto)state.Values["CurrentDevice"]!).Id;
         public IServerRegistry ForServer(Guid instanceId) => throw new NotSupportedException();
         public IServerRegistry ForUser(Guid id) { Check(id == owner, "Wrong settings owner."); return this; }
+        public Task<bool> CheckElevationAsync(RegistryElevationQuery query, CancellationToken ct = default) => throw new InvalidOperationException("Preferences must not require host elevation.");
         public Task<RegistryContextDto> GetContextAsync(CancellationToken ct = default) => Task.FromResult(new RegistryContextDto("https://example.test", owner, "owner", workspace, false, Device, Guid.NewGuid()));
         public async Task<IReadOnlyList<RegistryEntryDto>> ListValuesAsync(RegistryScope scope, string path, CancellationToken ct = default)
         {

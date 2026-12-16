@@ -38,7 +38,8 @@ public static class RegistryConfigurationFields
             { JsonValueKind.String => RegistryValueType.String, JsonValueKind.Number => RegistryValueType.Number,
               JsonValueKind.True or JsonValueKind.False => RegistryValueType.Boolean, _ => RegistryValueType.Json };
             return new RegistryEntryDto(entry.Scope, path, pair.Key, type, value, entry.Revision, entry.State,
-                entry.DesiredUpdatedAt, entry.AppliedAt, schema.ApplyMode, schema.RestartTarget, entry.LastErrorCode, entry.LastErrorMessage);
+                entry.Revision == 0 ? null : entry.DesiredUpdatedAt, entry.AppliedAt, schema.ApplyMode, schema.RestartTarget, entry.LastErrorCode, entry.LastErrorMessage)
+                { AppliedRevision = entry.AppliedRevision };
         }).ToArray() ?? [];
     }
     public static IEnumerable<RegistryKeyDto> Children(RegistryEntry entry, string path) =>
@@ -121,9 +122,9 @@ public static class RegistryConfigurationFields
         (WorkspaceConfigurationRegistry.DesktopDisplayPath, "visibleAppIds") => RegistryEditorKind.StringList,
         _ => null,
     };
-    public static JsonElement? DefaultValue(string root, string path, string name)
-    {
-        object? defaults = root switch
+
+    internal static object? Defaults(string root) =>
+        root switch
         {
             WorkspaceConfigurationRegistry.DesktopPath => WorkspacePreferencesDto.Default,
             WorkspaceConfigurationRegistry.TerminalPath => TerminalSettingsDto.Default,
@@ -135,7 +136,10 @@ public static class RegistryConfigurationFields
             WorkspaceConfigurationRegistry.WindowManagerPath => WorkspaceWindowLayoutDto.Default,
             _ => null,
         };
-        var entry = new RegistryEntry { Path = root, ValueJson = JsonSerializer.Serialize(defaults, RelaxKonOsJsonOptions.Default) };
+
+    public static JsonElement? DefaultValue(string root, string path, string name)
+    {
+        var entry = new RegistryEntry { Path = root, ValueJson = JsonSerializer.Serialize(Defaults(root), RelaxKonOsJsonOptions.Default) };
         var node = ObjectAt(entry, path);
         return node is not null && node.TryGetPropertyValue(name, out var value)
             ? JsonSerializer.SerializeToElement(value, RelaxKonOsJsonOptions.Default) : null;

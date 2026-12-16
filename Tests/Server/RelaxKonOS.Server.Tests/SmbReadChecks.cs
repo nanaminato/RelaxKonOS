@@ -1,4 +1,5 @@
 using RelaxKonOS.Protocol.FileServices;
+using RelaxKonOS.PrivilegedHelper;
 using RelaxKonOS.Server.FileServices;
 
 internal static class SmbReadChecks
@@ -9,6 +10,21 @@ internal static class SmbReadChecks
         using var document = JsonDocument.Parse(json);
         TestAssert.Assert(document.RootElement.GetProperty("protocol").GetString() == "smb" && document.RootElement.GetProperty("state").GetString() == "running",
             "SMB REST enums must follow the current shared camelCase serialization options.");
+        var unit = new SambaServiceEntry("/etc/samba/smb.conf", 42, "instance", "smbd");
+        var calls = new List<string>();
+        Task<bool> Step(string name, bool result = true) { calls.Add(name); return Task.FromResult(result); }
+        var stopped = await SambaMainConfiguration.VerifyAsync(unit with { Pid = 0 }, () => Step("current"),
+            () => Step("reload"), () => Step("health"));
+        TestAssert.Assert(stopped == SambaMainConfiguration.Publication.ConfigurationOnly && calls.SequenceEqual(["current"]),
+            "Stopped Samba attempted a service action or claimed live verification.");
+        calls.Clear();
+        var running = await SambaMainConfiguration.VerifyAsync(unit, () => Step("current"), () => Step("reload"), () => Step("health"));
+        TestAssert.Assert(running == SambaMainConfiguration.Publication.Reloaded &&
+            calls.SequenceEqual(["current", "reload", "health", "current"]), "Reload skipped evidence or health checks.");
+        calls.Clear();
+        TestAssert.Assert(await SambaMainConfiguration.VerifyAsync(unit, () => Step("changed", false), () => Step("reload"),
+            () => Step("health")) == SambaMainConfiguration.Publication.Changed && calls.SequenceEqual(["changed"]),
+            "A replacement service was reloaded.");
         var transport = new Transport();
         var linux = new LinuxSambaPlatformAdapter(new PrivilegedSmbOperations(transport));
         var windows = new WindowsSmbPlatformAdapter(new PrivilegedSmbOperations(transport));
@@ -17,23 +33,42 @@ internal static class SmbReadChecks
             new PrivilegedOperationResult(true, OutputBase64: Convert.ToBase64String(Encoding.UTF8.GetBytes("{broken"))) })
         {
             transport.Result = result;
-            await Refuses(() => linux.ReadManagedSharesAsync(CancellationToken.None));
+            var failed = await linux.ObserveSharesAsync(default);
+            TestAssert.Assert(failed.Summary.Outcome == RelaxKonOS.Protocol.Common.ObservationOutcome.Unavailable &&
+                transport.Requests.Last().Operation == PrivilegedOperationKind.SmbObserveLinuxShares,
+                "Failed native discovery must stay unavailable without private fallback.");
             await Refuses(() => linux.ReadUsersAsync(CancellationToken.None));
-            await Refuses(() => windows.ReadManagedSharesAsync(CancellationToken.None));
+            await Refuses(() => windows.ObserveSharesAsync(CancellationToken.None));
         }
         transport.Result = new(true, OutputBase64: Convert.ToBase64String(Encoding.UTF8.GetBytes("[]")));
-        TestAssert.Assert((await linux.ReadManagedSharesAsync(CancellationToken.None)).Count == 0, "Explicit valid empty list should be accepted.");
-        var directory = Directory.CreateTempSubdirectory("smb-read-failure-");
-        try
-        {
-            transport.Result = new(false, ProblemCode: PrivilegedProblemCode.HelperUnavailable);
-            transport.Requests.Clear();
-            var provider = new LinuxSambaFileServiceProvider(linux);
-            await Refuses(() => provider.CreateShareAsync(new("NewShare", directory.FullName, null, false, true, false, []), Guid.NewGuid(), CancellationToken.None));
-            TestAssert.Assert(transport.Requests.All(request => request.Operation == PrivilegedOperationKind.SmbReadManagedConfiguration),
-                "A failed shared configuration read must not send a replacement configuration to the Helper.");
-        }
-        finally { directory.Delete(); }
+        TestAssert.Assert(!Enum.IsDefined(PrivilegedOperationKind.SmbServiceAction + 1) &&
+            PrivilegedOperationKind.SmbReadUsers == PrivilegedOperationKind.SmbServiceAction + 2,
+            "Retired private Samba inventory slot was reused.");
+        await Refuses(() => windows.ObserveSharesAsync(default));
+        var missing = await linux.ObserveSharesAsync(default);
+        TestAssert.Assert(missing.Summary.Outcome == RelaxKonOS.Protocol.Common.ObservationOutcome.Unavailable &&
+            transport.Requests.Last().Operation == PrivilegedOperationKind.SmbObserveLinuxShares,
+            "Ordinary Samba discovery accepted a private array or used the private write inventory.");
+        var row = new FileShareDto("Team", "Team", @"D:\Team", null, false, true, false, [], false);
+        var partial = new SmbWindowsInventory(false, [new(row, SmbDaclState.Unreadable, null, false, false, uint.MaxValue, 0, false)]);
+        transport.Result = new(true, OutputBase64: Convert.ToBase64String(JsonSerializer.SerializeToUtf8Bytes(partial)));
+        var observed = await windows.ObserveSharesAsync(default);
+        TestAssert.Assert(!observed.Complete && observed.Items.Single().Share.Name == "Team" &&
+            transport.Requests.Last().Operation == PrivilegedOperationKind.SmbObserveWindowsShares,
+            "Windows partial inventory was lost or routed through a managed file read.");
+        var incomplete = JsonSerializer.SerializeToNode(partial)!;
+        var item = incomplete["Items"]![0]!.AsObject();
+        item.Remove(nameof(SmbWindowsItem.PermissionProjectionLossless));
+        transport.Result = new(true, OutputBase64: Convert.ToBase64String(JsonSerializer.SerializeToUtf8Bytes(incomplete)));
+        await Refuses(() => windows.ObserveSharesAsync(default));
+        item[nameof(SmbWindowsItem.PermissionProjectionLossless)] = true;
+        transport.Result = new(true, OutputBase64: Convert.ToBase64String(JsonSerializer.SerializeToUtf8Bytes(incomplete)));
+        await Refuses(() => windows.ObserveSharesAsync(default));
+        TestAssert.Assert(typeof(PrivilegedOperationRequest).GetProperty("SmbLinuxChange") == null &&
+            Enumerable.Range(1, 4).All(offset => !Enum.IsDefined(PrivilegedOperationKind.SmbReadUsers + offset)) &&
+            PrivilegedOperationKind.SmbSetUserEnabled == PrivilegedOperationKind.SmbReadUsers + 5,
+            "Retired Samba writes must stay unreachable without renumbering credential operations.");
+        await SambaPublicationChecks.RunAsync();
         Console.WriteLine("SMB exact wire and failed-read protection checks passed.");
     }
     private static async Task Refuses<T>(Func<Task<T>> read)
@@ -48,6 +83,9 @@ internal static class SmbReadChecks
         internal PrivilegedOperationResult Result = new(false, ProblemCode: PrivilegedProblemCode.HelperUnavailable);
         internal List<PrivilegedOperationRequest> Requests = [];
         public Task<PrivilegedOperationResult> ExecuteAsync(PrivilegedOperationRequest request, CancellationToken cancellationToken = default)
-        { Requests.Add(request); return Task.FromResult(Result); }
+        {
+            Requests.Add(request);
+            return Task.FromResult(Result);
+        }
     }
 }

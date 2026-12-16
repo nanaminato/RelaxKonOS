@@ -1,0 +1,136 @@
+using System.Net;
+using System.Net.Sockets;
+using System.Text.Json;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.Logging;
+using RelaxKonOS.Protocol.Common;
+using RelaxKonOS.Server.Docker;
+
+internal static class DockerInventoryWireChecks
+{
+    internal static async Task RunAsync(DockerReadGrant grant)
+    {
+        try
+        {
+            using var unexpected = LocalDockerInventoryReader.Open("tcp://localhost:2375");
+            throw new Exception("Unselected transport accepted");
+        }
+        catch (NotSupportedException) { }
+
+        var builder = WebApplication.CreateBuilder();
+        builder.WebHost.UseUrls("http://127.0.0.1:0");
+        builder.Logging.ClearProviders();
+        await using var app = builder.Build();
+        var calls = new List<string>();
+        var mode = "ok";
+        var image = "sha256:" + new string('f', 64);
+        var volumeLabels = new Dictionary<string, string>
+        {
+            ["com.docker.compose.project"] = "secret-project",
+            ["com.docker.compose.volume"] = "secret-key"
+        };
+        var options = new Dictionary<string, string>();
+        var container = new
+        {
+            Id = new string('a', 64), Names = new[] { "/web", "/other/link" }, State = "exited", ImageID = image[7..],
+            Command = "secret-command",
+            Ports = new[] { new { Type = "tcp", PrivatePort = 80, PublicPort = 8080, IP = "127.0.0.1" } },
+            Labels = new Dictionary<string, string>
+            {
+                ["com.docker.compose.project"] = "team", ["com.docker.compose.service"] = "web",
+                ["com.docker.compose.project.working_dir"] = "/secret-source",
+                ["com.docker.compose.project.config_files"] = "/secret-file",
+                ["other"] = "secret-label"
+            },
+            Mounts = new[] { new { Type = "volume", Name = "db", Source = "/secret-data", Destination = "/db", RW = false } }
+        };
+        app.Run(async context =>
+        {
+            var path = context.Request.Path + context.Request.QueryString;
+            calls.Add(context.Request.Method + " " + path);
+            if (mode == "disconnect") context.Response.Headers.Connection = "close";
+            if (mode == "redirect" && path == "/v1.47/networks")
+            {
+                context.Response.Redirect("/unexpected");
+                return;
+            }
+            await context.Response.WriteAsync(path switch
+            {
+                "/v1.47/info" => mode == "duplicate" ? """{"ID":"hidden","ID":"engine-a"}""" : """{"ID":"engine-a"}""",
+                "/v1.47/containers/json?all=1" => JsonSerializer.Serialize(new[] { container }),
+                "/v1.47/images/json?all=1" => JsonSerializer.Serialize(new[] { new { Id = image, RepoTags = new[] { "b:1", "a:1" } } }),
+                "/v1.47/networks" => JsonSerializer.Serialize(new[] { new { Id = new string('b', 64), Name = "test", Driver = "bridge", Scope = "local" } }),
+                "/v1.47/volumes" => mode == "warnings" ? """{"Volumes":null,"Warnings":["secret-warning"]}""" :
+                    JsonSerializer.Serialize(new { Volumes = new[] { new { Name = "db", CreatedAt = "2025-01-01T00:00:00Z",
+                        Driver = "local", Scope = "local", Labels = volumeLabels, Options = options } }, Warnings = (string[]?)null }),
+                _ => throw new InvalidOperationException()
+            });
+        });
+        await app.StartAsync();
+        var target = new Uri(app.Urls.Single());
+        int connections = 0;
+        async ValueTask<Stream> Connect(CancellationToken ct)
+        {
+            connections++;
+            var client = new Socket(SocketType.Stream, ProtocolType.Tcp);
+            try
+            {
+                await client.ConnectAsync(IPAddress.Loopback, target.Port, ct);
+                return new NetworkStream(client, ownsSocket: true);
+            }
+            catch { client.Dispose(); throw; }
+        }
+
+        async Task<Observation<ObservedResource<DockerResourceItem>>> Read(string scenario)
+        {
+            mode = scenario;
+            calls.Clear();
+            using var reader = new LocalDockerInventoryReader(grant.Endpoint, Connect);
+            return await new DockerEngineObservation(reader, TimeProvider.System).ObserveEngineResourcesAsync(grant, default);
+        }
+        using (var reader = new LocalDockerInventoryReader("wrong", Connect))
+            TestAssert.Assert((await new DockerEngineObservation(reader, TimeProvider.System)
+                .ObserveEngineResourcesAsync(grant, default)).Summary.Outcome == ObservationOutcome.Unavailable &&
+                connections == 0, "Wrong endpoint contacted");
+
+        var full = await Read("ok");
+        TestAssert.Assert(full.Summary.Outcome == ObservationOutcome.Complete && full.Items.Count == 4 &&
+            calls.SequenceEqual(["GET /v1.47/info", "GET /v1.47/containers/json?all=1", "GET /v1.47/images/json?all=1",
+                "GET /v1.47/networks", "GET /v1.47/volumes", "GET /v1.47/info"]) && connections == 1 &&
+            full.Items.Single(i => i.Value.Name == "web").Value.HasComposeHint &&
+            full.Items.Single(i => i.Value.Name == "db").Value.VolumeConsumers.Count == 1 &&
+            full.Items.Any(i => i.Value.Name == "a:1, b:1") && !JsonSerializer.Serialize(full).Contains("secret"),
+            "Engine API request, label projection, volume identity or redaction failed");
+        var repeated = await Read("ok");
+        TestAssert.Assert(repeated.Items.Select(i => (i.ResourceKey, i.Revision))
+            .SequenceEqual(full.Items.Select(i => (i.ResourceKey, i.Revision))),
+            "A fresh pinned connection invalidated an unchanged inventory in the same generation");
+        options["device"] = "/secret-volume";
+        var configured = await Read("ok");
+        var ordinary = full.Items.Single(i => i.Value.Name == "db");
+        var changed = configured.Items.Single(i => i.Value.Name == "db");
+        TestAssert.Assert(ordinary.ResourceKey == changed.ResourceKey && ordinary.Revision != changed.Revision &&
+            !JsonSerializer.Serialize(configured).Contains("secret"), "Local driver options did not invalidate volume eligibility");
+        options.Clear();
+        container.Labels.Remove("com.docker.compose.project");
+        using (var reader = new LocalDockerInventoryReader(grant.Endpoint, Connect))
+        {
+            var snapshot = await new DockerEngineObservation(reader, TimeProvider.System).ObserveAsync(grant, default);
+            var unbound = snapshot.Projects.Items.Single();
+            TestAssert.Assert(unbound.Value.AssociationConflict && unbound.Value.MissingInputs.Contains("project_hint") &&
+                !JsonSerializer.Serialize(snapshot).Contains("secret"), "Partial Compose labels disappeared or disclosed source");
+        }
+        TestAssert.Assert((await Read("warnings")) is { Summary.Outcome: ObservationOutcome.Partial, Items.Count: 3 },
+            "Volume warnings treated as confirmed empty");
+        TestAssert.Assert((await Read("redirect")).Summary.Outcome == ObservationOutcome.Partial &&
+            calls.All(c => !c.Contains("unexpected")), "Redirect followed");
+        TestAssert.Assert((await Read("duplicate")).Summary.Outcome == ObservationOutcome.Unavailable &&
+            calls.Count == 1, "Duplicate Engine identity accepted");
+        var before = connections;
+        TestAssert.Assert((await Read("disconnect")) is { Summary.Outcome: ObservationOutcome.Unavailable, Items.Count: 0 } &&
+            connections == before + 1 && calls.Count == 1, "Connection replaced during inventory");
+        Console.WriteLine("PASS Docker local Engine wire, fixed connection, warning, redirect and duplicate rejection.");
+    }
+}

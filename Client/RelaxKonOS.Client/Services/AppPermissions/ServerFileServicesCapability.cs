@@ -1,3 +1,4 @@
+using RelaxKonOS.Protocol.Common;
 using RelaxKonOS.AppSDK;
 using RelaxKonOS.Core.Applications;
 using RelaxKonOS.Protocol.FileServices;
@@ -16,23 +17,36 @@ internal sealed class ServerFileServicesCapability(AppId appId, IAppPermissionMa
     public Task<FileServiceCapabilitiesDto> GetCapabilitiesAsync(CancellationToken ct) =>
         InvokeAsync(token => Client.GetCapabilitiesAsync(token), false, ct);
 
-    public Task<IReadOnlyList<FileShareDto>> ListSharesAsync(CancellationToken ct) =>
-        InvokeAsync(token => Client.ListSharesAsync(token), false, ct);
+    public Task<Observation<FileShareItem>> ObserveSharesAsync(CancellationToken ct) =>
+        InvokeAsync(token => Client.ObserveSharesAsync(token), false, ct);
+
+    public Task<ShareChangeResult> ApplyShareChangeAsync(ApplyShareChange request, CancellationToken ct) =>
+        InvokeAsync(token => Client.ApplyShareChangeAsync(request, token), true, ct);
+    public Task<IReadOnlyList<Guid>> ListPendingShareOperationsAsync(Guid? after, CancellationToken ct) =>
+        InvokeAsync(token => Client.ListPendingShareOperationsAsync(after, token), true, ct);
+    public Task<ShareChangeResult> GetShareOperationAsync(Guid operationId, CancellationToken ct) =>
+        InvokeAsync(token => Client.GetShareOperationAsync(operationId, token), true, ct);
+
+    public Task<ShareChangePreview> PreviewShareChangeAsync(ShareChangeIntent intent, CancellationToken ct) =>
+        InvokeAsync(token => Client.PreviewShareChangeAsync(intent, token), true, ct);
+
+    public Task<ShareChangeResult> ApplySharePermissionsAsync(string shareRef, ApplySharePermissions request, CancellationToken ct) =>
+        InvokeAsync(token => Client.ApplySharePermissionsAsync(shareRef, request, token), true, ct);
+
+    public Task<ShareCreationContext> GetShareCreationContextAsync(ShareCreationLocation location, CancellationToken ct) =>
+        InvokeAsync(token => Client.GetShareCreationContextAsync(location, token), true, ct);
+
+    public Task<SharePermissionPreview> PreviewSharePermissionsAsync(string shareRef, SharePermissionIntent intent, CancellationToken ct) =>
+        InvokeAsync(token => Client.PreviewSharePermissionsAsync(shareRef, intent, token), true, ct);
+
+    public Task<SharePermissionDetails> GetSharePermissionsAsync(string shareRef, CancellationToken ct) =>
+        InvokeAsync(token => Client.GetSharePermissionsAsync(shareRef, token), false, ct);
 
     public Task<FileServiceConnectionInfoDto> GetConnectionAsync(CancellationToken ct) =>
         InvokeAsync(token => Client.GetConnectionAsync(token), false, ct);
 
     public Task<FileServiceOperationResultDto> LifecycleAsync(SmbLifecycleAction action, CancellationToken ct) =>
         InvokeAsync(token => Client.LifecycleAsync(action, token), true, ct);
-
-    public Task<FileServiceOperationResultDto> CreateShareAsync(UpsertFileShareRequest request, CancellationToken ct) =>
-        InvokeAsync(token => Client.CreateShareAsync(request, token), true, ct);
-
-    public Task<FileServiceOperationResultDto> UpdateShareAsync(string id, UpsertFileShareRequest request, CancellationToken ct) =>
-        InvokeAsync(token => Client.UpdateShareAsync(id, request, token), true, ct);
-
-    public Task<FileServiceOperationResultDto> DeleteShareAsync(string id, CancellationToken ct) =>
-        InvokeAsync(token => Client.DeleteShareAsync(id, token), true, ct);
 
     public Task<IReadOnlyList<FileServiceUserDto>> ListUsersAsync(CancellationToken ct) =>
         InvokeAsync(token => Client.ListUsersAsync(token), false, ct);

@@ -10,6 +10,35 @@
 
 Developer 配置将 Docker Manager 列为交互式安装项。用户从应用安装器的官方应用列表获取归档并确认联合部署计划。应用包要求服务端 `relaxkonos.docker` 模块提供 `server.docker`。已启用且健康的兼容模块可复用。若服务端没有兼容模块，也没有可用的可信模块制品，计划会报告缺少依赖。Docker Engine 的运行时安装由组件中心单独处理。
 
+**P3-01 隔离接口**
+
+以下接口仅在隔离宿主注册。三个 POST 的桌面 SDK 通过 ServerDockerRead、ServerDockerManage 和 ServerFilesRead 三项权限及其授权修订复核。正式包尚未切换，不请求新增文件权限。
+
+| SDK / HTTP | 请求 | 结果 |
+| --- | --- | --- |
+| SelectComposeSourceAsync · POST /api/v1.0/docker/compose/source | target 含 projectRef 和 expectedRevision，selection 含 root、files、environmentFiles 和 profiles | sourceRef、sourceRevision、expiresAt。路径仅在此请求提交 |
+| ReviewComposeSourceAsync · POST /api/v1.0/docker/compose/review | 同一 target 和 sourceRef。禁止附加路径及配置 | 返回脱敏服务影响、sourceRevision 和评审期限。存在阻断问题时仅给出 issues，不签发 reviewId |
+| ApplyReviewedComposeAsync · POST /api/v1.0/docker/compose/apply | operationId 和 intent（target、sourceRef、reviewId） | 仅返回 operationId、phase、updatedAt。相同编号不同意图返回 409 |
+| GetReviewedComposeOperationAsync · GET /api/v1.0/docker/compose/operations/{operationId} | 无请求体，仅要求 Docker 读与管理权限 | 复核当前身份、Engine 与操作归属。404 表示未知，不代表从未执行 |
+
+新部署额外核验 DockerComposeDeploy。临时授权目标为 docker:compose: 加操作编号（N 格式）、换行和 reviewId 三者拼接后的 SHA-256 大写十六进制摘要。授权不扩展文件访问。服务端命中已有同意图回执直接返回，不重读源文件或再次执行。响应丢失后只按原编号查询，仅 Verified 表示已独立核实。禁止将 Unconfirmed、CompletionRecorded、查询失败或编号不符视作成功或自动重发。
+
+GET 对已结束操作直接返回存档。对未决操作，若派发者仍持有互斥锁，只返回已知阶段。取得锁后重新读取操作并复核授权。未派发的 Prepared 可落为 NotDispatched。已进入派发但缺少完成凭据时保持 Unconfirmed。凭据存在时只通过清单读取接口核对 Engine 和容器完整成员证据，匹配后才记为 Verified。恢复可更新内部回执，不修改 Engine，不读取项目源，不提权。核对期间连接变化会拒绝返回结果。
+
+隔离执行器 LocalReviewedComposeHost 使用评审时固定的 Compose 二进制摘要、按序文件字节、显式环境文件及 profile。仅允许本机 Docker 默认管道或 Unix 套接字。暂存后再次读取完整清单，核对受连接代次约束的资源修订摘要，再核验权限与到期时间。日志从 Prepared 转为 Dispatching 后才允许启动进程。暂存或授权失败记为 NotDispatched，已进入派发但缺少可靠结果时保留未核实状态。
+
+执行参数固定为 `up --detach --no-build --pull never --wait --wait-timeout 120`，要求镜像已在本地，不请求删除孤立容器、卷或网络。成功后在同一工作目录运行 `ps --all --quiet --no-trunc --orphans=true`。只接受完整且不重复的容器 ID，必须与执行端独立读取的项目成员完全一致。保留的孤立成员须与执行前的 ID 和成员摘要一致。操作日志另行读回验证。外部程序仍可能在最后一次观察后修改资源，Engine 端没有跨命令事务。尚未验证真实 up、ps、卷保护、临时来源标签和中断后残留清理，未开放正式入口。
+
+**卷保护范围**。评审把每个服务的逻辑卷名解析成 Compose 默认的项目级实际卷名，并保留容器挂载路径和读写模式。执行前，已有目标卷必须同时满足 local 驱动和作用域、明确无驱动选项、项目和逻辑卷标签匹配、已有使用者且每个使用者均在本次计划的相同服务和挂载中。停止的容器也计入。拒绝同名闲置卷、外部共享卷和来源不明的卷。执行后逐项比对挂载集合与已有卷身份。加密回执只保存卷证据摘要，恢复时重新读取容器和卷，发现卷重建、证据缺失或外部使用者时保持未核实。创建时间精度由 Engine 决定，身份一致不能证明卷内数据未变。真实数据仍须用隔离环境的内容校验验收。
+
+桌面试点在影响清单后要求显式勾选确认。修改输入、关闭编辑器或评审到期会撤销确认。SDK 在发送前调用 RequestGrantAsync，重新检查连接与三项授权修订，未取得授权时抛出 ComposeAuthorizationException，不发送部署请求。提交后无确定响应时显示项目和可复制的操作编号，关闭编辑器、刷新清单仍保留该编号。结果未核实期间禁止再次部署，仅允许 GET 查询。窗口退役清除内存中的编号，重新打开后可在资源清单下方粘贴原操作编号（带连字符的 GUID），仅按当前授权查询。编号不识别时可更正。匹配到未核实的操作后锁定该编号，直到返回 Verified 或 NotDispatched。客户端不持久化历史。
+
+选源、评审与新部署都要求服务器 controller 身份、选定 Engine、独立文件授权与普通 OS 身份。未授权返回 401/403，缺修订返回 428，非法输入返回 400，引用过期或目标漂移返回 409，读取不可用返回 503。响应不携带 YAML 和变量内容。失效后保留同一作用域的本地输入供重新选择，不自动重试。
+
+Compose 选源使用用户执行协议 1.18 的 FileReadPinnedSet。宿主独立核验 DockerRead、文件读取权限和有效 OS 用户，读取前后复核连接范围。每组最多 16 个有序定义文件与 16 个显式环境文件，合计不超过 1 MiB。未选中的 .env 不自动加载。文件读失败不尝试以服务身份或提权通道重读。选源引用绑定用户身份、目录和文件实体、文件内容、项目和连接代次。该适配器尚未开放生产选源路由。
+
+`IServerDockerResources.ObserveInventoryAsync` 通过 `GET /api/v1.0/docker/inventory` 读取同一轮 Engine 资源与 Compose 成员快照。仅在测试宿主映射，正式应用尚未切换。应用需要 ServerDockerRead，宿主还会检查 DockerRead 和已选 Engine，读取后复核授权及连接代次。资源和项目各自携带覆盖状态。卷占用者和项目成员使用同批容器引用，客户端拒绝悬空引用，缺少源文件不产生部署权限。
+
 桌面 Docker Manager 通过 SDK 控制已安装引擎、读取代理状态和管理当前账户的镜像源。运行时安装由组件中心处理，主机代理写入由桌面设置处理。
 
 桌面 Compose 项目启动直接执行。停止、重启、删除前显示项目名称、列表中可用的 Compose 文件信息和对服务或数据的影响。等待确认时禁用同一列表的启动、停止、重启和删除命令。切换项目、刷新项目列表或重新读取服务详情后必须重新确认。删除仍保留命名卷。

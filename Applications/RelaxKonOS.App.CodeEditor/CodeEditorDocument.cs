@@ -30,7 +30,13 @@ public sealed partial class CodeEditorDocument : ObservableObject, IDisposable
     [ObservableProperty] private bool _isReadOnly;
     // Null means no confirmed text exists, even if an undo restores the initial buffer.
     internal string? SavedText { get; set; }
-    public string? Version { get; set; }
+    // Reopening identical bytes must still invalidate outstanding dialogs and receipts.
+    internal long BaselineGeneration { get; private set; }
+    public string? Version
+    {
+        get;
+        set { field = value; BaselineGeneration++; }
+    }
     public string? ComparisonKey { get; init; }
     public DiffDocument? Comparison { get; set; }
     public string? ComparisonNoticeKey { get; set; }
@@ -64,6 +70,8 @@ public sealed partial class CodeEditorDocument : ObservableObject, IDisposable
 
     partial void OnPathChanged(string? value)
     {
+        // A rename (including a move away and back) invalidates outstanding picker results.
+        BaselineGeneration++;
         OnPropertyChanged(nameof(DisplayName));
         OnPropertyChanged(nameof(Kind));
     }

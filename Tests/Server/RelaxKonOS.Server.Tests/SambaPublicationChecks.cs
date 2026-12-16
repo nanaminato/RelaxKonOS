@@ -1,0 +1,110 @@
+using RelaxKonOS.PrivilegedHelper;
+using RelaxKonOS.Server.FileServices;
+
+internal static class SambaPublicationChecks
+{
+    private const string Main = "/etc/samba/main.conf";
+    private const string Target = "/etc/samba/child.conf";
+    private const string Before = "[example]\r\npath=/srv/data\r\ncomment=before\r\n";
+    private const string After = "[example]\r\npath=/srv/data\r\ncomment=after\r\n";
+
+    private sealed class Fixture : ISambaPatchHost, ISambaSource
+    {
+        public SambaServiceEntry Entry = new(Main, 42, "instance", "smbd");
+        public string MainText = "[global]\ninclude = " + Target + "\n";
+        public string Child = Before;
+        public int Writes, Reloads, Checks, Generation;
+        public Action? Validating, Switching, Switched, Reloading;
+        public bool Invalid, Unhealthy, RefuseRollback, BadLive;
+
+        public SambaInput? Read(SambaInput? parent, string location, int remainingBytes, CancellationToken ct) =>
+            location switch
+            {
+                Main => new("main", "root", Encoding.UTF8.GetBytes(MainText)),
+                Target => new("inode-" + Generation, "rev-" + Generation, Encoding.UTF8.GetBytes(Child)),
+                _ => null
+            };
+        public bool Unchanged(SambaInput file, CancellationToken ct) => true;
+        public SambaSourceGraph Capture() => SambaSourceGraph.Read(this, Main, default);
+        public Task<SambaSourceGraph?> CaptureAsync(SambaServiceEntry expected, CancellationToken ct)
+        {
+            ct.ThrowIfCancellationRequested();
+            return Task.FromResult(expected == Entry ? Capture() : null);
+        }
+        public Task<bool> ValidateAsync(SambaSourceGraph graph, CancellationToken ct)
+        {
+            var view = SambaCandidateTree.ValidationView(graph, Guid.NewGuid(), ct)!;
+            TestAssert.Assert(view.Count == 2 && Encoding.UTF8.GetString(view.Values.Last().Bytes.Span) ==
+                (Writes == 0 ? After : Before), "Wrong complete validation candidate.");
+            Validating?.Invoke();
+            return Task.FromResult(!Invalid && !(Writes > 0 && RefuseRollback));
+        }
+        public async Task<SambaInput?> ReplaceAsync(SambaExpansion target, ReadOnlyMemory<byte> bytes,
+            Func<Task<bool>> current, CancellationToken ct)
+        {
+            Switching?.Invoke();
+            if (!await current()) return null;
+            TestAssert.Assert(target.Location == Target && Encoding.UTF8.GetString(target.Input.Bytes.Span) == Child,
+                "Replacement used another file or stale bytes.");
+            Writes++;
+            Generation++;
+            Child = Encoding.UTF8.GetString(bytes.Span);
+            var result = Read(null, Target, 1024, ct);
+            Switched?.Invoke();
+            return result;
+        }
+        public Task<bool> ValidateLiveAsync(SambaServiceEntry expected) => Task.FromResult(!BadLive || Writes == 2);
+        public Task<bool> ReloadAsync(SambaServiceEntry expected)
+        {
+            Reloads++;
+            Reloading?.Invoke();
+            return Task.FromResult(true);
+        }
+        public Task<bool> HealthyAsync(SambaServiceEntry expected)
+        {
+            Checks++;
+            return Task.FromResult(!Unhealthy || Writes == 2);
+        }
+        public Task<SambaPatchOutcome> Apply(CancellationToken ct = default)
+        {
+            var plan = SambaCandidateTree.Plan(Capture(), Entry, "example", "after", null, ct)!;
+            return new SambaPatchTransaction(this).ApplyAsync(plan, ct);
+        }
+    }
+
+    internal static async Task RunAsync()
+    {
+        var running = new Fixture();
+        TestAssert.Assert(await running.Apply() == SambaPatchOutcome.Reloaded && running is
+            { Child: After, Writes: 1, Reloads: 1, Checks: 1 }, "Running publication did not reload exactly once.");
+        var stopped = new Fixture { Entry = new(Main, 0, "", "smbd") };
+        TestAssert.Assert(await stopped.Apply() == SambaPatchOutcome.ConfigurationOnly &&
+            stopped is { Child: After, Writes: 1, Reloads: 0, Checks: 0 }, "Stopped publication touched runtime.");
+        var denied = new Fixture { Invalid = true };
+        TestAssert.Assert(await denied.Apply() == SambaPatchOutcome.Rejected && denied.Writes == 0,
+            "Invalid candidate was published.");
+        var drift = new Fixture();
+        drift.Validating = () => drift.MainText += "# changed\n";
+        TestAssert.Assert(await drift.Apply() == SambaPatchOutcome.Conflict && drift.Writes == 0,
+            "Main file change during validation did not invalidate publication.");
+        var restart = new Fixture();
+        restart.Switching = () => restart.Entry = restart.Entry with { Invocation = "other" };
+        TestAssert.Assert(await restart.Apply() == SambaPatchOutcome.Conflict && restart.Writes == 0,
+            "A replacement service inherited the old review.");
+        using var cancellation = new CancellationTokenSource();
+        var recovery = new Fixture { Unhealthy = true, Switched = cancellation.Cancel };
+        TestAssert.Assert(await recovery.Apply(cancellation.Token) == SambaPatchOutcome.Compensated &&
+            recovery is { Writes: 2, Reloads: 2, Checks: 2, Child: Before }, "Disconnect interrupted compensation.");
+        var invalidLive = new Fixture { BadLive = true };
+        TestAssert.Assert(await invalidLive.Apply() == SambaPatchOutcome.Compensated &&
+            invalidLive is { Writes: 2, Reloads: 1, Child: Before }, "Invalid live configuration was reloaded.");
+        var replaced = new Fixture { Unhealthy = true };
+        replaced.Reloading = () => replaced.Generation++;
+        TestAssert.Assert(await replaced.Apply() == SambaPatchOutcome.ReconciliationRequired && replaced.Writes == 1,
+            "Identical content from a new inode was overwritten.");
+        var failed = new Fixture { Unhealthy = true, RefuseRollback = true };
+        TestAssert.Assert(await failed.Apply() == SambaPatchOutcome.ReconciliationRequired && failed.Writes == 1,
+            "Unvalidated rollback was published.");
+        Console.WriteLine("PASS Samba isolated publication, service binding, disconnect and guarded rollback.");
+    }
+}

@@ -10,7 +10,7 @@ namespace RelaxKonOS.Client.Services.ServerCenter;
 /// <para>主机密钥在握手回调中判定：只有守卫返回 <see cref="ServerHostKeyTrust.Trusted"/> 才继续。
 /// 不存在等价于 <c>StrictHostKeyChecking=no</c> 的静默接受路径。</para>
 /// </summary>
-public sealed class SshNetServerCenterTransport : IServerCenterSshTransport
+public sealed partial class SshNetServerCenterTransport : IServerCenterSshTransport, UninstallPreview.IUninstallProbeTransport
 {
     private static readonly TimeSpan ConnectTimeout = TimeSpan.FromSeconds(20);
 

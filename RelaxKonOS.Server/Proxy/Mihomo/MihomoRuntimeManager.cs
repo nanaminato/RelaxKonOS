@@ -56,7 +56,8 @@ public sealed class MihomoRuntimeManager(
                 : described;
             var nativeRelease = new MihomoRuntimeRelease(version, release.Rid, release.FileName, release.Format, release.Sha256 ?? "");
             var final = official.VersionDirectory(version);
-            if (!Directory.Exists(final))
+            var stagingNewVersion = !Directory.Exists(final);
+            if (stagingNewVersion)
             {
                 await StageAndInstallReleaseAsync(nativeRelease, final, async (_, destination, token) =>
                 {
@@ -66,6 +67,9 @@ public sealed class MihomoRuntimeManager(
                     else await RelaxKonOS.ManagedRuntimes.ComponentPackages.OfficialComponentReleases.CopyAsync(source.Stream, output, null, token);
                 }, stage => ReportStageAsync(progress, stage), ct);
             }
+            var executableDigest = await official.MeasureExecutableAsync(version, ct);
+            if (!stagingNewVersion && (before?.ActiveVersion != version || before.ExecutableSha256 != executableDigest))
+                return Failure(before, ProxyProblemCodes.RuntimeIntegrityFailed);
             // The download must not reserve Core safety. With the validator gate held, use
             // immediate admission here so a configuration writer cannot form a lock cycle.
             if (publication is not null && !await publication.Gate.WaitAsync(0, ct))
@@ -91,7 +95,7 @@ public sealed class MihomoRuntimeManager(
                 if (!started.Succeeded) return await RestorePreviousAsync(before, version, started.ProblemCode, true, ct);
                 var health = await WaitForControllerReadinessAsync(ct);
                 if (!health.Succeeded) return await RestorePreviousAsync(before, version, health.ProblemCode, true, ct);
-                await WriteStateAsync(new RuntimeState(version, before?.ActiveVersion, DateTimeOffset.UtcNow), ct);
+                await WriteStateAsync(new RuntimeState(version, before?.ActiveVersion, DateTimeOffset.UtcNow, executableDigest), ct);
                 return new ProxyRuntimeDto(MihomoEngine.Id, ProxyRuntimeMode.Managed, ProxyRuntimeState.Running, version, before?.ActiveVersion, true, false);
             }
             finally { publication?.Gate.Release(); }

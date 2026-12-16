@@ -677,27 +677,62 @@ internal sealed class MihomoRuntimeLifecycle(string root, RuntimeArchiveStateSto
             installationPlan is null ? new Authorization(channel) : new MihomoInstallationAuthorizationReader(states, installationPlan,
                 ct => RuntimeAuthorizationClient.ReadAsync<MihomoInstallationAuthorization>(channel, channel.OperationId, ct)), protect, progress, _environment), progress);
 
-    private async Task<RuntimeArchiveState> EnsureStateAsync(CancellationToken ct)
+    internal async Task<RuntimeInstallationSnapshot> ObserveComponentAsync(CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        var state = await EnsureStateAsync(ct, observeOnly: true);
+        var installation = state.Installation;
+        var problem = state.Pending?.RecoveryProblemCode ?? state.Pending?.ProblemCode
+            ?? state.Removal?.RecoveryProblemCode ?? state.Removal?.ProblemCode
+            ?? state.Configuration?.RecoveryProblemCode ?? state.Configuration?.ProblemCode;
+        if (!HasPending(state))
+        {
+            var measured = await ObserveInstallationAsync(state, ct);
+            installation = measured.Installation;
+            problem ??= measured.Problem;
+        }
+        ct.ThrowIfCancellationRequested();
+        return new(installation, installation.Ownership == RuntimeOwnership.Managed ? state.Active?.MeasuredVersion : null,
+            state.Active?.RevisionId, state.ConfigurationIdentity,
+            state.Pending?.OperationId ?? state.Removal?.OperationId ?? state.Configuration?.OperationId,
+            state.Pending?.Stage ?? state.Removal?.Stage ?? state.Configuration?.Stage, problem);
+    }
+
+    private async Task<RuntimeArchiveState> EnsureStateAsync(CancellationToken ct, bool observeOnly = false)
     {
         if (!OperatingSystem.IsLinux() || MihomoNativeValidation.ArchitectureName.Length == 0) throw new RuntimePolicyException("runtime.platform_unsupported");
         var target = new RuntimeTarget(MihomoNativeValidation.PlatformName, MihomoNativeValidation.ArchitectureName, null, null,
             RuntimeInstallMode.Archive, OperatingSystem.IsWindows() ? "scm" : "systemd");
         var hostId = HostIdentity();
-        var existing = states.Read();
+        var existing = observeOnly ? states.ObserveExisting(RuntimeSourceProtection.VerifyExisting) : states.Read();
         if (existing is not null)
         {
             if (existing.Installation.HostId != hostId || existing.Installation.RuntimeId != "mihomo" || existing.Installation.Target != target)
                 throw new RuntimePolicyException("runtime.installation_mismatch");
             return existing;
         }
-        protect(root);
+        if (!observeOnly) protect(root);
+        var ownership = await ObserveUnmanagedAsync(ct);
+        if (observeOnly)
+        {
+            // An unregistered observation cannot be submitted as an installation identity.
+            if (states.ObserveExisting(RuntimeSourceProtection.VerifyExisting) is not null)
+                throw new RuntimePolicyException("runtime.instance_busy");
+            return new(new RuntimeInstallation(Guid.Empty, hostId, "mihomo", 0, ownership, target, null, false),
+                null, null, [], null, []);
+        }
+        return states.Initialize(new RuntimeInstallation(Guid.NewGuid(), hostId, "mihomo", 0, ownership, target, null, false), null);
+    }
+
+    private async Task<RuntimeOwnership> ObserveUnmanagedAsync(CancellationToken ct)
+    {
         var ownership = RuntimeOwnership.Absent;
         try { if ((await host.ObserveAsync(ct)).Exists) ownership = RuntimeOwnership.External; }
         catch (RuntimePolicyException ex) when (ex.ProblemCode == "runtime.external_installation") { ownership = RuntimeOwnership.External; }
         if (ownership == RuntimeOwnership.Absent && (File.Exists(Path.Combine(root, "active.yaml"))
             || File.Exists(Path.Combine(root, OperatingSystem.IsWindows() ? "mihomo.exe" : "mihomo"))
             || File.Exists(Path.Combine(root, "installed.json")))) ownership = RuntimeOwnership.Unknown;
-        return states.Initialize(new RuntimeInstallation(Guid.NewGuid(), hostId, "mihomo", 0, ownership, target, null, false), null);
+        return ownership;
     }
 
     private static string HostIdentity()

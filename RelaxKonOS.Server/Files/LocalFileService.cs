@@ -30,7 +30,7 @@ public sealed class LocalFileService(IServerModeResolver mode) : IFileService
     {
         EnsureUserModePath(path);
         cancellationToken.ThrowIfCancellationRequested();
-        return Task.FromResult(GitTextFileWrite.ReplaceIfVersion(path, content, expectedSha256));
+        return Task.FromResult(ConditionalFileWrite.ReplaceIfVersion(path, content, expectedSha256));
     }
 
     public async Task<byte[]> ReadTextBytesAsync(string path, CancellationToken cancellationToken = default)
@@ -534,8 +534,7 @@ public sealed class LocalFileService(IServerModeResolver mode) : IFileService
         try
         {
             EnsureUserModePath(stagingPath);
-            if (File.Exists(stagingPath)) File.Delete(stagingPath);
-            return !File.Exists(stagingPath);
+            return ResumableUploadStaging.TryDeleteFile(stagingPath);
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException)
         {

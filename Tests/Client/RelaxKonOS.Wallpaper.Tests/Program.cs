@@ -74,7 +74,7 @@ static void Check(bool condition, string message)
 sealed class NoImageTransferClient : IWallpaperClient
 {
     public Task<WorkspacePreferencesDto> UploadAsync(string serverUrl, string accessToken, Guid workspaceId,
-        Stream image, string fileName, CancellationToken ct = default) =>
+        long expectedRevision, Stream image, string fileName, CancellationToken ct = default) =>
         throw new Exception("A built-in wallpaper tried to upload an image.");
 
     public Task<byte[]> DownloadAsync(string serverUrl, string accessToken, Guid workspaceId,

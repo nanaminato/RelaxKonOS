@@ -19,6 +19,10 @@ internal static class SquidGatewayChecks
 {
     public static async Task RunAsync()
     {
+        await SquidListenerTransactionChecks.RunAsync();
+        await SquidRecoveryProbeChecks.RunAsync();
+        await SquidInstanceChecks.RunAsync();
+        await SquidNativeGraphChecks.RunAsync();
         foreach (var system in RelaxKonOS.Protocol.ServerCenter.ServerHostPlatformSupport.SupportedLinuxSystems)
         {
             var split = system.LastIndexOf('-');

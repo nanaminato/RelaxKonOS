@@ -19,15 +19,9 @@ public sealed class WorkspaceSettingsService(IRegistryRepository registry) : IWo
 {
     public WorkspacePreferencesDto Read(Workspace workspace)
     {
-        var entry = registry.Find(workspace.UserId, RegistryScope.Workspace, workspace.Id,
-            WorkspaceConfigurationRegistry.DesktopPath, WorkspaceConfigurationRegistry.DefaultValueName);
-        if (entry is null)
-        {
-            // Insert-only and durable through the repository's normal persistence path.
-            registry.CompareExchange(CreateEntry(workspace, WorkspacePreferencesDto.Default, "system"), 0);
-            entry = registry.Find(workspace.UserId, RegistryScope.Workspace, workspace.Id,
-                WorkspaceConfigurationRegistry.DesktopPath, WorkspaceConfigurationRegistry.DefaultValueName)!;
-        }
+        var entry = RegistrySettingsReader.Read(registry, workspace.UserId, RegistryScope.Workspace, workspace.Id,
+            WorkspaceConfigurationRegistry.DesktopPath)
+            ?? throw new InvalidDataException("Stored workspace preferences are invalid.");
         var value = JsonSerializer.Deserialize<WorkspacePreferencesDto>(entry.ValueJson, RelaxKonOsJsonOptions.Default);
         if (value is null || !WorkspacePreferencesValidator.TryNormalize(value, out var normalized, out _))
             throw new InvalidDataException("Stored workspace preferences are invalid; they have not been overwritten.");
@@ -38,7 +32,7 @@ public sealed class WorkspaceSettingsService(IRegistryRepository registry) : IWo
 
     public WorkspacePreferencesDto? Save(Workspace workspace, WorkspacePreferencesDto draft, string actor)
     {
-        if (draft.Revision is not > 0) throw new ArgumentException("settings.revision_required");
+        if (draft.Revision is null or < 0) throw new ArgumentException("settings.revision_required");
         if (!WorkspacePreferencesValidator.TryNormalize(draft, out var normalized, out _))
             throw new ArgumentException("Invalid workspace preferences.");
         var saved = registry.CompareExchange(CreateEntry(workspace, normalized, actor), draft.Revision.Value);

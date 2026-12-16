@@ -1,21 +1,31 @@
 using RelaxKonOS.Protocol.Certificates;
 using RelaxKonOS.Protocol.WebServers;
 using RelaxKonOS.Server.Certificate;
+using RelaxKonOS.Server.WebServer.Native;
 
 namespace RelaxKonOS.Server.WebServer;
 
 internal sealed partial class NginxWebServerManager
 {
-    internal async Task<string[]> GetCertificateReloadTargetsAsync(Guid certificateId, CancellationToken ct)
+    internal async Task<string[]> GetCertificateReloadTargetsAsync(Guid certificateId, CancellationToken ct) =>
+        (await metadata.BindingsAsync(certificateId, ct)).Select(binding => binding.InstanceId)
+            .Distinct(StringComparer.Ordinal).ToArray();
+
+    private async Task RecordCertificateBindingAsync(WebServerDto instance, WebServerSiteDto site, string directory, CancellationToken ct)
     {
-        var targets = new List<string>();
-        foreach (var instance in await DiscoverAsync(ct))
+        if (!site.HttpsEnabled || site.CertificateId is not { } certificateId)
         {
-            if (instance.Capabilities.CanReload && (await ReadSitesAsync(instance, ct))
-                .Any(site => site.HttpsEnabled && site.CertificateId == certificateId))
-                targets.Add(instance.Id);
+            await metadata.SetBindingAsync(instance.Id, site.Id, null, ct);
+            return;
         }
-        return targets.Distinct(StringComparer.Ordinal).ToArray();
+        var paths = await certificates.GetNginxPathsAsync(certificateId, ct);
+        if (paths == null || instance.ConfigurationPath is not { } entry)
+            throw new WebServerSiteApplyException("webserver.site_certificate_not_usable");
+        var challenge = site.AcmeHttp01 || IsAcmeHttp01Enabled(directory) ? webRootChallenges.RootPath : null;
+        var stamp = await new NginxCertificateEvidence(instance.ExecutablePath, entry).CaptureAsync(
+            Path.Combine(directory, site.Id + ".conf"), RenderSiteConfiguration(site, paths, challenge), ct);
+        if (stamp == null) throw new WebServerSiteApplyException("webserver.configuration_changed");
+        await metadata.SetBindingAsync(instance.Id, site.Id, new(instance.Id, site.Id, certificateId, stamp), ct);
     }
 
     internal async Task<WebServerOperationDto> StartCertificateReloadAsync(PendingNginxRenewal renewal, string instanceId,
@@ -40,21 +50,27 @@ internal sealed partial class NginxWebServerManager
             return "webserver.reload_not_permitted";
         var paths = await certificates.GetNginxPathsAsync(renewal.CertificateId, ct);
         if (paths is null) return "webserver.site_certificate_not_usable";
-        var sites = (await ReadSitesAsync(instance, ct)).Where(site => site.HttpsEnabled && site.CertificateId == renewal.CertificateId);
-        var hasOwnedBinding = false;
-        foreach (var site in sites)
-        {
-            var file = Path.Combine(directory, site.Id + ".conf");
-            var challengeRoot = site.AcmeHttp01 || IsAcmeHttp01Enabled(directory) ? webRootChallenges.RootPath : null;
-            if (!File.Exists(file) || IsSymbolicLink(file)
-                || !await MatchesSiteConfigAsync(file, RenderSiteConfiguration(site, paths, challengeRoot), ct))
-                return "webserver.configuration_changed";
-            hasOwnedBinding = true;
-        }
-        if (!hasOwnedBinding) return "webserver.reload_not_permitted";
+        if (instance.ConfigurationPath is not { } entry) return "webserver.reload_not_permitted";
+        var bindings = (await metadata.BindingsAsync(renewal.CertificateId, ct))
+            .Where(binding => binding.InstanceId == instance.Id).ToArray();
+        if (bindings.Length == 0 || bindings.Any(binding => !SiteIdPattern().IsMatch(binding.SiteId)))
+            return "webserver.reload_not_permitted";
+        var expected = bindings.ToDictionary(binding => Path.Combine(directory, binding.SiteId + ".conf"),
+            binding => binding.DeploymentStamp, StringComparer.Ordinal);
+        var evidence = new NginxCertificateEvidence(instance.ExecutablePath, entry);
+        Task<string?> VerifyAsync() => evidence.VerifyAsync(expected, NginxConfigPath(paths.Value.FullChainPath),
+            NginxConfigPath(paths.Value.PrivateKeyPath), domain => CertificateUsagePolicy.Covers(certificate.Domains, domain), ct);
+        var reviewed = await VerifyAsync();
+        if (reviewed == null) return "webserver.configuration_changed";
         var running = UsesSystemPackageNginx(instance) ? await IsSystemdNginxActiveAsync(ct)
             : instance.ManagementMode == WebServerManagementMode.Managed
                 ? IsManagedNginxRunning(GetManagedLayout()) : IsNginxRunning(instance.ExecutablePath);
-        return running ? await TestConfigurationAsync(instance, ct) : "webserver.reload_not_permitted";
+        if (!running) return "webserver.reload_not_permitted";
+        var problem = await TestConfigurationAsync(instance, ct);
+        if (problem != null) return problem;
+        if ((await certificates.GetAsync(renewal.CertificateId, ct))?.Version != renewal.Version
+            || !(await metadata.BindingsAsync(renewal.CertificateId, ct)).Where(b => b.InstanceId == instance.Id).SequenceEqual(bindings)
+            || await VerifyAsync() != reviewed) return "webserver.configuration_changed";
+        return null;
     }
 }

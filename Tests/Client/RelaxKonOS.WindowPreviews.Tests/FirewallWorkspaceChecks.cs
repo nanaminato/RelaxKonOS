@@ -52,6 +52,7 @@ internal static class FirewallWorkspaceChecks
             {
                 settings.Language = language;
                 Dispatcher.UIThread.RunJobs();
+                FirewallObservationViewChecks.Layout();
                 Render(language, output);
             }
         }

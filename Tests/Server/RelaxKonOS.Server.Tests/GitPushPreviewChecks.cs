@@ -19,10 +19,18 @@ public static class GitPushPreviewChecks
         using var executionScopeProvider = new ServiceCollection()
             .AddSingleton(DispatchProxy.Create<IUserExecutionContextResolver, RejectProxy>())
             .BuildServiceProvider();
-        var service = new LocalGitRepositoryService(new HostGitRepositoryStorage(factory), new HostGitCli(), new EphemeralDataProtectionProvider(), NullLogger<LocalGitRepositoryService>.Instance,
-            new HostGitRepositoryAccess(executionScopeProvider.GetRequiredService<IServiceScopeFactory>(), DispatchProxy.Create<IUserExecutionTransport, RejectProxy>(), new TestUserModeResolver(), new UserExecutionBackendSelection(UserExecutionBackend.Helper), new Microsoft.AspNetCore.Http.HttpContextAccessor()));
-
         var user = Guid.NewGuid();
+        var http = new Microsoft.AspNetCore.Http.HttpContextAccessor
+        {
+            HttpContext = new Microsoft.AspNetCore.Http.DefaultHttpContext
+            {
+                User = new System.Security.Claims.ClaimsPrincipal(new System.Security.Claims.ClaimsIdentity(
+                    [new System.Security.Claims.Claim("sub", user.ToString())], "test"))
+            }
+        };
+        var service = new LocalGitRepositoryService(new(() => new HostGitCredentialStore(factory)), new HostGitCli(), new EphemeralDataProtectionProvider(), NullLogger<LocalGitRepositoryService>.Instance,
+            new HostGitRepositoryAccess(executionScopeProvider.GetRequiredService<IServiceScopeFactory>(), DispatchProxy.Create<IUserExecutionTransport, RejectProxy>(), new TestUserModeResolver(), new UserExecutionBackendSelection(UserExecutionBackend.Helper), http));
+
         var count = 0;
         void Check(bool value, string name) { if (!value) throw new Exception(name); Console.WriteLine($"PASS GIT PUSH {++count}: {name}"); }
         async Task<string> Run(string dir, params string[] args)
@@ -60,7 +68,7 @@ public static class GitPushPreviewChecks
         await File.WriteAllTextAsync(Path.Combine(dir, "Program.cs.txt"), "changed\n");
         await Run(dir, "add", ".");
         await Run(dir, "commit", "-m", "test");
-        var repoId = Guid.Parse((await service.RegisterRepositoryAsync(new("push-new-branch", dir), user)).Id);
+        var repoId = await GitRegistrationChecks.BindAsync(service, dir, user);
 
         var status = await service.GetStatusAsync(repoId, user);
         Check(status.Upstream is null && status.Ahead == 0,
@@ -74,7 +82,11 @@ public static class GitPushPreviewChecks
         Check((await service.GetPushPreviewAsync(repoId, user, "aaa")).AheadCount == 1,
             "Preview falls back to the repository's remote and the local branch name");
 
-        var pushed = await service.PushAsync(repoId, user, new(LocalBranch: "aaa", Remote: "origin", RemoteBranch: "aaa"));
+        await Run(dir, "config", "branch.aaa.pushRemote", "origin");
+        Check((await service.PushAsync(repoId, user, new(preview.Revision, LocalBranch: "aaa", Remote: "origin", RemoteBranch: "aaa")))
+            .Operation == "push_changed", "Changing effective configuration invalidates push confirmation");
+        preview = await service.GetPushPreviewAsync(repoId, user, "aaa", "origin", "aaa");
+        var pushed = await service.PushAsync(repoId, user, new(preview.Revision, LocalBranch: "aaa", Remote: "origin", RemoteBranch: "aaa"));
         Check(pushed.Success, $"Push creates the missing remote branch ({pushed.Message})");
         Check((await Run(bare, "rev-parse", "--verify", "aaa")).Trim().Length is 40 or 64,
             "The remote branch exists after the push that had nothing to build on");
@@ -85,6 +97,10 @@ public static class GitPushPreviewChecks
 
         await File.WriteAllTextAsync(Path.Combine(dir, "Program.cs.txt"), "changed again\n");
         await Run(dir, "commit", "-am", "second");
+        var previousTip = (await Run(bare, "rev-parse", "aaa")).Trim();
+        Check((await service.PushAsync(repoId, user, new(synced.Revision, LocalBranch: "aaa", Remote: "origin", RemoteBranch: "aaa")))
+            .Operation == "push_changed" && (await Run(bare, "rev-parse", "aaa")).Trim() == previousTip,
+            "A newer local commit cannot be pushed through an old preview");
         var ahead = await service.GetPushPreviewAsync(repoId, user, "aaa", "origin", "aaa");
         Check(ahead.RemoteBranchExists && ahead.AheadCount == 1 && ahead.Commits.Single().Subject == "second",
             "A tracked destination previews only the commit it lacks");
@@ -118,7 +134,7 @@ public static class GitPushPreviewChecks
         var unborn = Path.Combine(root, "push-unborn");
         Directory.CreateDirectory(unborn);
         await Run(unborn, "init", "-b", "main");
-        var unbornId = Guid.Parse((await service.RegisterRepositoryAsync(new("push-unborn", unborn), user)).Id);
+        var unbornId = await GitRegistrationChecks.BindAsync(service, unborn, user);
         var unbornPreview = await service.GetPushPreviewAsync(unbornId, user, "main");
         Check(!unbornPreview.RemoteBranchExists && unbornPreview.AheadCount == 0 && unbornPreview.Commits.Count == 0,
             "An unborn branch previews an empty push instead of failing");

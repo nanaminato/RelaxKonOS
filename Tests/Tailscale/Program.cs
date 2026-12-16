@@ -29,7 +29,7 @@ if (args is ["--tailscale-live-control-read"])
         var request = new PrivilegedOperationRequest(PrivilegedOperationKind.TailscaleControlRead,
             OperationId: operation, Correlation: CorrelationContext.Create(operation, "privileged.operation"));
         var handler = new RelaxKonOS.PrivilegedHelper.TailscaleControlOperations(controlRoot.FullName,
-            _ => { }, new RelaxKonOS.PrivilegedHelper.TailscaleNativeControl());
+            _ => { }, _ => { }, new RelaxKonOS.PrivilegedHelper.TailscaleNativeControl());
         var result = await handler.HandleAsync(request);
         Console.WriteLine($"Tailscale native control read: {(result.Success ? "observed" : result.ProblemCode.ToString())}");
         Check(result.Success && result.TailscaleControl is { Revision.Length: 64 });
@@ -104,7 +104,13 @@ if (args.Length is 1 or 2 && args[0] == "--official-tailscale-source")
     Console.WriteLine(JsonSerializer.Serialize(new { CheckedAt = DateTimeOffset.UtcNow, Latest = latest, ExplicitVersionMatches = true, Historical = historical }));
     return;
 }
-if (args.Length != 0) throw new ArgumentException("Unknown Tailscale test mode or invalid arguments.");
+if (args is ["--quiescence-only"])
+{
+    await TailscaleQuiescenceChecks.RunAsync();
+    return;
+}
+var offlineContracts = args is ["--offline-contracts"];
+if (!offlineContracts && args.Length != 0) throw new ArgumentException("Unknown Tailscale test mode or invalid arguments.");
 using var document = JsonDocument.Parse("""
 {"BackendState":"Running","Version":"1.90.0","AuthURL":"secret","PrivateKey":"secret",
 "CurrentTailnet":{"Name":"example.ts.net","MagicDNSSuffix":"example.ts.net","MagicDNSEnabled":true},
@@ -188,12 +194,12 @@ try
     var loginProxy = residentRoot.GetRequiredService<ITailscaleLogin>();
     Check(residentCoordinator.Describe(module.Id)!.State == ModuleResidencyState.Dormant);
     try { await controlProxy.ReadAsync(new System.Security.Claims.ClaimsPrincipal(new System.Security.Claims.ClaimsIdentity(
-        [new("sub", Guid.NewGuid().ToString())], "test")), default); throw new Exception("Missing Helper was accepted"); }
+        [.. TailscaleTestIdentity.Session(), new("sub", Guid.NewGuid().ToString())], "test")), default); throw new Exception("Missing Helper was accepted"); }
     catch (TailscaleControlException ex) { Check(ex.ProblemCode == "tailscale.control_unavailable"); }
     try
     {
         await loginProxy.GetAsync(new System.Security.Claims.ClaimsPrincipal(new System.Security.Claims.ClaimsIdentity(
-            [new("sub", Guid.NewGuid().ToString()), new("sid", Guid.NewGuid().ToString("D"))], "test")), Guid.NewGuid(), default);
+            [.. TailscaleTestIdentity.Scope(), new("sub", Guid.NewGuid().ToString()), new("sid", Guid.NewGuid().ToString("D"))], "test")), Guid.NewGuid(), default);
         throw new Exception("Missing login operation was accepted");
     }
     catch (TailscaleControlException ex) { Check(ex.ProblemCode == "tailscale.operation.not_found"); }
@@ -282,7 +288,7 @@ TailscaleInventoryChecks.Run();
 TailscaleInstallationObservationChecks.Run();
 await TailscaleHelperBridgeChecks.RunAsync();
 await TailscaleRecoveryChecks.RunAsync();
-await TailscaleQuiescenceChecks.RunAsync();
+if (!offlineContracts) await TailscaleQuiescenceChecks.RunAsync();
 await TailscaleLoginChecks.RunAsync();
 await TailscaleLoginLedgerChecks.RunAsync();
 await TailscaleLoginBridgeChecks.RunAsync();
@@ -458,7 +464,7 @@ sealed class TestAuthenticationHandler(Microsoft.Extensions.Options.IOptionsMoni
         if (Request.Headers.Authorization != "test") return Task.FromResult(Microsoft.AspNetCore.Authentication.AuthenticateResult.NoResult());
         var actor = Request.Headers["X-Test-Actor"] == "other" ? "a192be55-f4ea-4277-9b98-5c95b3be23af" : "b192be55-f4ea-4277-9b98-5c95b3be23af";
         var session = Request.Headers["X-Test-Session"] == "reconnected" ? "6f0b9c1e-6a1d-4c2e-8b3a-1d2e3f4a5b6c" : "5f0b9c1e-6a1d-4c2e-8b3a-1d2e3f4a5b6c";
-        var principal = new System.Security.Claims.ClaimsPrincipal(new System.Security.Claims.ClaimsIdentity([new("sub", actor), new("sid", session)], "test"));
+        var principal = new System.Security.Claims.ClaimsPrincipal(new System.Security.Claims.ClaimsIdentity([.. TailscaleTestIdentity.Scope(), new("sub", actor), new("sid", session)], "test"));
         return Task.FromResult(Microsoft.AspNetCore.Authentication.AuthenticateResult.Success(new(principal, "test")));
     }
 }

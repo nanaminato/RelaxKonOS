@@ -38,30 +38,30 @@ public sealed class TailscaleConfirmationText(TailscaleOperation operation, Tail
     };
     public string Risk => Text(operation.Action == TailscaleAction.Logout ? "tailscale.logout_risk" : "tailscale.network_risk");
     public bool HasDetails => operation.Action == TailscaleAction.ConfigurePreferences;
-    public string Details
+    public string Details => baseline.Preferences is { } before && operation.Preferences is { } after
+        ? DescribePreferences(before, after, Labels) : "";
+
+    internal static string DescribePreferences(TailscalePreferences before, TailscalePreferences after, Func<string, string> Text)
     {
-        get
+        string Flag(bool value) => Text(value ? "tailscale.enabled" : "tailscale.disabled");
+        var lines = new List<string>();
+        void Line(string key, string from, string to)
         {
-            if (baseline.Preferences is not { } before || operation.Preferences is not { } after) return "";
-            var lines = new List<string>();
-            void Line(string key, string from, string to)
-            {
-                var next = to == from ? "" : " → " + to;
-                lines.Add(string.Format(System.Globalization.CultureInfo.CurrentCulture, Text("tailscale.preference.change"),
-                    Text("tailscale.preference." + key), from) + next);
-            }
-            Line("dns", Flag(before.AcceptDns), Flag(after.AcceptDns));
-            Line("routes", Flag(before.AcceptRoutes), Flag(after.AcceptRoutes));
-            Line("incoming", Text(before.ShieldsUp ? "tailscale.blocked" : "tailscale.allowed"),
-                Text(after.ShieldsUp ? "tailscale.blocked" : "tailscale.allowed"));
-            Line("exit_node", before.ExitNode is { Length: > 0 } oldExit ? oldExit : Text("tailscale.exit_node.none"),
-                after.ExitNode is { Length: > 0 } newExit ? newExit : Text("tailscale.exit_node.none"));
-            Line("lan_access", Flag(before.ExitNodeAllowLanAccess), Flag(after.ExitNodeAllowLanAccess));
-            Line("unattended", Flag(before.Unattended), Flag(after.Unattended));
-            Line("auto_update", Flag(before.AutoUpdate), Flag(after.AutoUpdate));
-            Line("advertise_exit_node", Flag(before.AdvertiseExitNode), Flag(after.AdvertiseExitNode));
-            return string.Join("\n", lines);
+            var next = to == from ? "" : " → " + to;
+            lines.Add(string.Format(System.Globalization.CultureInfo.CurrentCulture, Text("tailscale.preference.change"),
+                Text("tailscale.preference." + key), from) + next);
         }
+        Line("dns", Flag(before.AcceptDns), Flag(after.AcceptDns));
+        Line("routes", Flag(before.AcceptRoutes), Flag(after.AcceptRoutes));
+        Line("incoming", Text(before.ShieldsUp ? "tailscale.blocked" : "tailscale.allowed"),
+            Text(after.ShieldsUp ? "tailscale.blocked" : "tailscale.allowed"));
+        Line("exit_node", before.ExitNode is { Length: > 0 } oldExit ? oldExit : Text("tailscale.exit_node.none"),
+            after.ExitNode is { Length: > 0 } newExit ? newExit : Text("tailscale.exit_node.none"));
+        Line("lan_access", Flag(before.ExitNodeAllowLanAccess), Flag(after.ExitNodeAllowLanAccess));
+        Line("unattended", Flag(before.Unattended), Flag(after.Unattended));
+        Line("auto_update", Flag(before.AutoUpdate), Flag(after.AutoUpdate));
+        Line("advertise_exit_node", Flag(before.AdvertiseExitNode), Flag(after.AdvertiseExitNode));
+        return string.Join("\n", lines);
     }
     internal void Changed(object? sender, SystemLanguageChangedEventArgs e)
     { OnPropertyChanged(nameof(Labels)); OnPropertyChanged(nameof(Summary)); OnPropertyChanged(nameof(Details)); OnPropertyChanged(nameof(Risk)); }

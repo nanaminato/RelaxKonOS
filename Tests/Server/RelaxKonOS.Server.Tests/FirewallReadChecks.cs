@@ -5,6 +5,7 @@ internal static class FirewallReadChecks
 {
     internal static async Task RunAsync()
     {
+        await UfwObservationChecks.RunAsync();
         var transport = new Transport();
         await using var firewallExecution = new CollectibleFirewallExecution(new(HostPlatformKind.Linux,
             new FirewallHostOperations(transport), new FirewallExecutionLog(NullLogger.Instance)));

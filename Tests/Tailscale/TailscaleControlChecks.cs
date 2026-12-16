@@ -28,10 +28,14 @@ internal static class TailscaleControlChecks
             var host = new ControlHost();
             var grants = new StubGrants { Allowed = true };
             var coordinator = new TailscaleOperationCoordinator(journal, host, grants);
-            var principal = new ClaimsPrincipal(new ClaimsIdentity([new("sub", Guid.NewGuid().ToString())], "test"));
-            var other = new ClaimsPrincipal(new ClaimsIdentity([new("sub", Guid.NewGuid().ToString())], "test"));
+            var principal = new ClaimsPrincipal(new ClaimsIdentity([.. TailscaleTestIdentity.Session(), new("sub", Guid.NewGuid().ToString())], "test"));
+            var other = new ClaimsPrincipal(new ClaimsIdentity([.. TailscaleTestIdentity.Session(), new("sub", Guid.NewGuid().ToString())], "test"));
             TailscalePrepareRequest Request(TailscaleAction action = TailscaleAction.Connect) =>
                 new(Guid.NewGuid(), host.Snapshot.Revision, action);
+            var duplicate = new ClaimsIdentity(principal.Identity!);
+            duplicate.AddClaim(new Claim("device_id", Guid.NewGuid().ToString()));
+            await Reject(() => coordinator.PrepareAsync(new ClaimsPrincipal(duplicate), Request(), default),
+                401, "tailscale.unauthenticated");
             await Reject(() => coordinator.PrepareAsync(new ClaimsPrincipal(), Request(), default), 401, "tailscale.unauthenticated");
             await Reject(() => coordinator.PrepareAsync(principal, Request() with { OperationId = Guid.Empty }, default), 400, "tailscale.invalid_request");
             await Reject(() => coordinator.PrepareAsync(principal, Request() with { ExpectedRevision = "bad" }, default), 400, "tailscale.invalid_request");
@@ -67,6 +71,14 @@ internal static class TailscaleControlChecks
             Check(JsonSerializer.SerializeToUtf8Bytes(persisted, RelaxKonOsJsonOptions.Default)
                 .SequenceEqual(JsonSerializer.SerializeToUtf8Bytes(persisted, TailscaleJournalJsonContext.Format.StoredTailscaleOperation)));
             Check(prepared.State == TailscaleOperationState.Prepared && host.Executions == 0);
+            foreach (var key in new[] { "device_id", "workspace_id", "sid" })
+            {
+                var foreign = TailscaleTestIdentity.Replace(principal, key);
+                await Reject(() => coordinator.ExecuteAsync(foreign, request.OperationId, true, default), 404, "tailscale.operation.not_found");
+                if (key == "sid") Check(await coordinator.GetAsync(foreign, request.OperationId, default) == prepared);
+                else await Reject(() => coordinator.GetAsync(foreign, request.OperationId, default), 404, "tailscale.operation.not_found");
+            }
+            Check(host.Executions == 0);
             Check(await coordinator.PrepareAsync(principal, request, default) == prepared);
             await Reject(() => coordinator.PrepareAsync(principal, request with { Action = TailscaleAction.Disconnect }, default), 409, "tailscale.idempotency_conflict");
             await Reject(() => coordinator.GetAsync(other, request.OperationId, default), 404, "tailscale.operation.not_found");

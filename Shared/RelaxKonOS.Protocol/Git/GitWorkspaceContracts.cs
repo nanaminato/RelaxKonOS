@@ -19,14 +19,18 @@ public sealed record GitStashRequest(
     [property: JsonPropertyName("sha")] string? Sha = null,
     [property: JsonPropertyName("message")] string? Message = null);
 public sealed record GitWorktreeDto(
+    [property: JsonRequired, JsonIgnore(Condition = JsonIgnoreCondition.Never)] string? RemovalRevision,
     [property: JsonPropertyName("path")] string Path,
     [property: JsonPropertyName("branch")] string? Branch,
     [property: JsonPropertyName("isLocked")] bool IsLocked = false);
 public sealed record GitWorktreeCreateRequest(
+    [property: JsonPropertyName("expectedRevision")] string? ExpectedRevision,
     [property: JsonPropertyName("path")] string Path,
     [property: JsonPropertyName("reference")] string Reference = "HEAD",
     [property: JsonPropertyName("newBranch")] string? NewBranch = null);
-public sealed record GitWorktreeRemoveRequest([property: JsonPropertyName("path")] string Path);
+public sealed record GitWorktreeRemoveRequest(
+    [property: JsonPropertyName("expectedRevision")] string? ExpectedRevision,
+    [property: JsonPropertyName("path")] string Path);
 public sealed record GitPatchRequest(
     [property: JsonPropertyName("reference")] string? Reference = null,
     [property: JsonPropertyName("staged")] bool Staged = false);
@@ -37,7 +41,7 @@ public sealed record GitPatchApplyRequest(
     [property: JsonPropertyName("stage")] bool Stage = false);
 public sealed record GitCloneResult(
     [property: JsonPropertyName("result")] GitOperationResult Result,
-    [property: JsonPropertyName("repository")] GitRepositoryDto? Repository = null);
+    [property: JsonPropertyName("destinationPath")] string? DestinationPath = null);
 public sealed record GitCloneRequest(
     [property: JsonPropertyName("url")] string Url,
     [property: JsonPropertyName("path")] string Path,

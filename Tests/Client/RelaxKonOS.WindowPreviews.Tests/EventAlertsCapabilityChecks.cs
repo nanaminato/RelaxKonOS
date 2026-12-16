@@ -97,6 +97,7 @@ internal static class EventAlertsCapabilityChecks
         public bool IsGranted(AppId id, string permission) =>
             id.Value == "relaxkonos.event-alerts" && (permission == AppPermissions.ServerEventAlertsRead && Granted
                 || permission == AppPermissions.ServerLogsTimelineRead && TimelineGranted);
+        public long GetRevision(AppId id, string permission) => 0;
         public AppPermissionStatus GetUserDecision(AppId id, string permission) => AppPermissionStatus.Undecided;
         public AppPermissionStatus GetStatus(AppId id, string permission) =>
             IsGranted(id, permission) ? AppPermissionStatus.Granted : AppPermissionStatus.Denied;

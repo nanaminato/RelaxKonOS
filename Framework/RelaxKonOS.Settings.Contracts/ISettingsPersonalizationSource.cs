@@ -7,6 +7,7 @@ namespace RelaxKonOS.Settings.Contracts;
 
 public interface ISettingsPersonalizationSource : INotifyPropertyChanged
 {
+    long? Revision { get; }
     AppearancePreferencesDto Appearance { get; set; }
     IBrush CurrentWallpaper { get; }
     int WallpaperIndex { get; set; }
@@ -25,6 +26,7 @@ public sealed record PersonalizationWallpaperSource(string Key, string Name, IBr
 public interface ISettingsPersonalizationEditor : IPersonalizationColors, IPersonalizationBackground,
     IPersonalizationStyle, IPersonalizationLayout, IDisposable
 {
+    Func<PreferenceResetIntent, Task<bool>>? ConfirmResetAsync { get; set; }
     ThemeKind Theme { get; set; }
     Func<Task>? RequestCustomWallpaperAsync { get; set; }
     Func<Task>? RequestThemeImportAsync { get; set; }

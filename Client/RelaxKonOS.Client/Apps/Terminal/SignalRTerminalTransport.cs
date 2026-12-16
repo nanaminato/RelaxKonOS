@@ -18,7 +18,7 @@ public sealed class SignalRTerminalTransport : ITerminalTransport
 {
     private readonly SignalRTransportOptions _options;
     private HubConnection? _conn;
-    private StartTerminalRequest? _lastRequest;
+    private int _started;
 
     private volatile bool _running;
     private volatile bool _ended;
@@ -39,17 +39,29 @@ public sealed class SignalRTerminalTransport : ITerminalTransport
         if (options is not SignalRTransportOptions opts)
             throw new ArgumentException($"Expected {nameof(SignalRTransportOptions)}.", nameof(options));
 
-        _conn = TerminalHubConnection.Build(opts);
-
-        _conn.On<byte[]>(TerminalHubEvents.OnOutput, data => DataReceived?.Invoke(data, data.Length));
-        _conn.On<int>(TerminalHubEvents.OnProcessExited, code =>
+        if (Interlocked.Exchange(ref _started, 1) != 0 || _ended || opts.IsCurrent?.Invoke() == false)
+            throw new InvalidOperationException("terminal.connection_expired");
+        var conn = _conn = TerminalHubConnection.Build(opts);
+        bool Current() => ReferenceEquals(conn, _conn) && !_ended && opts.IsCurrent?.Invoke() != false;
+        void RequireCurrent()
         {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (!Current()) throw new OperationCanceledException("terminal.connection_expired");
+        }
+
+        conn.On<byte[]>(TerminalHubEvents.OnOutput, data =>
+        {
+            if (Current()) DataReceived?.Invoke(data, data.Length);
+        });
+        conn.On<int>(TerminalHubEvents.OnProcessExited, code =>
+        {
+            if (!Current()) return;
             _ended = true;
             ProcessExited?.Invoke(code);
         });
-        _conn.Closed += _ =>
+        conn.Closed += _ =>
         {
-            if (!_ended)
+            if (Current())
             {
                 _ended = true;
                 opts.NotifyDisconnected();
@@ -60,19 +72,34 @@ public sealed class SignalRTerminalTransport : ITerminalTransport
         var stopwatch = System.Diagnostics.Stopwatch.StartNew();
         try
         {
-            await _conn.StartAsync(cancellationToken).ConfigureAwait(false);
-
-        _lastRequest = new StartTerminalRequest(
-            opts.Dimensions.Columns, opts.Dimensions.Rows,
-            opts.Dimensions.WidthPixels, opts.Dimensions.HeightPixels,
-            opts.Shell, opts.WorkingDirectory);
-
-        // Start = attach/create。服务端在返回前会先把缓冲快照经 OnOutput 回放（恢复历史输出）。
-            var resp = await _conn.InvokeAsync<AttachTerminalResponse>(
-            opts.IsAdministrator ? TerminalHubMethods.StartAdministrator : TerminalHubMethods.Start,
-            _lastRequest, opts.SessionId, cancellationToken)
-            .ConfigureAwait(false);
-            SessionId = resp?.SessionId;
+            RequireCurrent();
+            await conn.StartAsync(cancellationToken).ConfigureAwait(false);
+            RequireCurrent();
+            AttachTerminalResponse response;
+            if (opts.SessionId is { } existing)
+            {
+                var available = await conn.InvokeAsync<List<TerminalSessionInfo>>(
+                    TerminalHubMethods.ListSessions, cancellationToken).ConfigureAwait(false);
+                RequireCurrent();
+                if (!available.Any(item => item.SessionId == existing && !item.HasExited && item.IsAdministrator == opts.IsAdministrator))
+                    throw new InvalidOperationException("terminal.session_not_found");
+                response = await conn.InvokeAsync<AttachTerminalResponse>(
+                    TerminalHubMethods.AttachExisting, existing, cancellationToken).ConfigureAwait(false);
+                if (response.Created || response.SessionId != existing)
+                    throw new InvalidOperationException("terminal.session_mismatch");
+            }
+            else
+            {
+                var request = new StartTerminalRequest(opts.Dimensions.Columns, opts.Dimensions.Rows,
+                    opts.Dimensions.WidthPixels, opts.Dimensions.HeightPixels, opts.Shell, opts.WorkingDirectory);
+                response = await conn.InvokeAsync<AttachTerminalResponse>(
+                    opts.IsAdministrator ? TerminalHubMethods.StartAdministrator : TerminalHubMethods.Start,
+                    request, (string?)null, cancellationToken).ConfigureAwait(false);
+                if (!response.Created || string.IsNullOrWhiteSpace(response.SessionId))
+                    throw new InvalidOperationException("terminal.session_mismatch");
+            }
+            RequireCurrent();
+            SessionId = response.SessionId;
 
             _running = true;
             stopwatch.Stop();
@@ -81,6 +108,12 @@ public sealed class SignalRTerminalTransport : ITerminalTransport
         }
         catch (Exception exception)
         {
+            _ended = true;
+            if (ReferenceEquals(Interlocked.CompareExchange(ref _conn, null, conn), conn))
+            {
+                try { await conn.DisposeAsync().ConfigureAwait(false); }
+                catch { /* Preserve the original attachment failure. */ }
+            }
             stopwatch.Stop();
             if (opts.Diagnostics is not null)
                 TerminalHubConnection.Record(opts.Diagnostics, TerminalHubMethods.Start, stopwatch.Elapsed,
@@ -108,7 +141,6 @@ public sealed class SignalRTerminalTransport : ITerminalTransport
     /// <summary>关闭连接但<b>不</b>终止服务端会话（PTY 存活，供再次登录恢复）。用于关窗 / 切换会话 / 桌面关闭。</summary>
     public async ValueTask StopAsync()
     {
-        if (!IsRunning) return;
         _ended = true;
         var conn = _conn;
         if (conn is null) return;
@@ -120,7 +152,7 @@ public sealed class SignalRTerminalTransport : ITerminalTransport
     /// <summary>显式终止服务端会话（按会话 ID 杀 PTY 并从注册表移除）。对应"断开"按钮 / 关闭终端窗口。</summary>
     public async ValueTask KillAsync()
     {
-        if (!IsRunning) return;
+        if (!CanSend) { await StopAsync().ConfigureAwait(false); return; }
         _ended = true;
         var conn = _conn;
         var sessionId = SessionId;
@@ -135,17 +167,17 @@ public sealed class SignalRTerminalTransport : ITerminalTransport
     public async Task<List<TerminalSessionInfo>> ListSessionsAsync(CancellationToken ct = default)
     {
         var conn = _conn;
-        if (conn is null || conn.State != HubConnectionState.Connected)
+        if (!CanSend || conn is null || conn.State != HubConnectionState.Connected)
             return new List<TerminalSessionInfo>();
-        return await conn.InvokeAsync<List<TerminalSessionInfo>>(
-            TerminalHubMethods.ListSessions, ct).ConfigureAwait(false) ?? new List<TerminalSessionInfo>();
+        var result = await conn.InvokeAsync<List<TerminalSessionInfo>>(
+            TerminalHubMethods.ListSessions, ct).ConfigureAwait(false);
+        return CanSend && ReferenceEquals(conn, _conn) ? result : [];
     }
 
     public void Dispose()
     {
         _ended = true;
-        var conn = _conn;
-        _conn = null;
+        var conn = Interlocked.Exchange(ref _conn, null);
         if (conn is not null)
             Fire(conn.DisposeAsync().AsTask());
     }

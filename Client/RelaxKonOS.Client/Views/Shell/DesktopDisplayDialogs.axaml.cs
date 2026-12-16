@@ -19,7 +19,7 @@ public partial class DesktopDisplayDialogs : UserControl
     private ShellSettings _settings = null!;
     private Func<DesktopDisplaySettingsDto, Task<bool>> _saveAsync = null!;
     internal bool IsSaving { get; private set; }
-    private Action<bool> _close = _ => { };
+    private Action<DesktopSetupResult> _close = _ => { };
     private readonly bool _isFirstTime;
     private DesktopDisplayEditBuffer _buffer = null!;
 
@@ -41,7 +41,7 @@ public partial class DesktopDisplayDialogs : UserControl
         ShellSettings settings,
         ApplicationManager applications,
         Func<DesktopDisplaySettingsDto, Task<bool>> saveAsync,
-        Action<bool> close,
+        Action<DesktopSetupResult> close,
         bool isFirstTime, bool focusReadyApps = false)
         : this()
     {
@@ -259,7 +259,7 @@ public partial class DesktopDisplayDialogs : UserControl
 
     private void CancelOrSkipButton_OnClick(object? sender, RoutedEventArgs e)
     {
-        if (!IsSaving) _close(false);
+        if (!IsSaving) _close(_isFirstTime && !_targetChanged ? DesktopSetupResult.Skipped : DesktopSetupResult.Cancelled);
     }
 
     private async void SaveButton_OnClick(object? sender, RoutedEventArgs e)
@@ -306,7 +306,7 @@ public partial class DesktopDisplayDialogs : UserControl
         _settings.ShowServerDesktopFiles = draft.ShowServerDesktopFiles;
         _settings.ShowServerDesktopShortcuts = draft.ShowServerDesktopShortcuts;
         _settings.VisibleAppIds = draft.VisibleAppIds;
-        _close(true);
+        _close(DesktopSetupResult.Saved);
     }
 
     private static string T(string key, string fallback) => LocalizedText.Get(key, fallback);

@@ -39,7 +39,7 @@ public sealed partial class LocalGitRepositoryService
 
     public async Task<IReadOnlyList<GitCredentialAccountDto>> ListCredentialAccountsAsync(Guid userId, CancellationToken cancellationToken = default)
     {
-        var settings = await storage.CredentialsAsync(userId, cancellationToken);
+        var settings = await credentialStore.Value.CredentialsAsync(userId, cancellationToken);
         return settings.Select(ReadHost).OfType<StoredGitHostCredentials>().SelectMany(stored =>
             stored.Accounts.Select(account => ToDto(stored.Host, account))).OrderBy(x => x.Host, StringComparer.Ordinal)
             .ThenBy(x => x.Username, StringComparer.Ordinal).ToArray();
@@ -56,7 +56,7 @@ public sealed partial class LocalGitRepositoryService
         if (request.Password is not null && (string.IsNullOrWhiteSpace(request.Password) || request.Password.Length > 16384 || request.Password.Any(char.IsControl)))
             throw new ArgumentException("A valid access token is required.");
         var key = CredentialKey(uri);
-        await using var edit = await storage.BeginCredentialUpdateAsync(userId, key, cancellationToken);
+        await using var edit = await credentialStore.Value.BeginCredentialUpdateAsync(userId, key, cancellationToken);
         {
             var setting = edit.Settings.SingleOrDefault(x => x.Key == key);
             var stored = setting is null ? null : ReadHost(setting);
@@ -78,7 +78,7 @@ public sealed partial class LocalGitRepositoryService
 
     public async Task<bool> DeleteCredentialAccountAsync(Guid userId, string accountId, CancellationToken cancellationToken = default)
     {
-        await using var edit = await storage.BeginCredentialUpdateAsync(userId, null, cancellationToken);
+        await using var edit = await credentialStore.Value.BeginCredentialUpdateAsync(userId, null, cancellationToken);
         {
             var settings = edit.Settings;
             foreach (var setting in settings)
@@ -120,7 +120,7 @@ public sealed partial class LocalGitRepositoryService
     {
         if (remoteUri.Scheme != Uri.UriSchemeHttps) return null;
         var key = CredentialKey(remoteUri);
-        var setting = await storage.FindCredentialAsync(userId, key, cancellationToken);
+        var setting = await credentialStore.Value.FindCredentialAsync(userId, key, cancellationToken);
         if (setting is null) return null;
         try
         {

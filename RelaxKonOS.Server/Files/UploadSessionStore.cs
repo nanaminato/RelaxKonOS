@@ -62,6 +62,8 @@ public sealed record UploadSessionRecord(
     DateTimeOffset CreatedAt,
     DateTimeOffset LastActivityAt)
 {
+    // Once a move may have consumed this name, neither retries nor cleanup own it.
+    public bool CommitStarted { get; init; }
     public bool Elevated => AuthorizationSource is not null;
     public DateTimeOffset ExpiresAt(UploadSessionOptions options)
     {
@@ -161,6 +163,21 @@ public sealed class UploadSessionStore
             _sessions[sessionId] = updated;
             try { Persist(); }
             catch { _sessions[sessionId] = session; throw; }
+            return updated;
+        }
+    }
+
+    internal UploadSessionRecord SetCommitStarted(UploadSessionRecord expected, bool started)
+    {
+        lock (_gate)
+        {
+            if (!_sessions.TryGetValue(expected.SessionId, out var current) || current != expected
+                || current.CommitStarted == started || current.Offset != current.Length)
+                throw new InvalidOperationException("Upload session changed before commit.");
+            var updated = current with { CommitStarted = started };
+            _sessions[current.SessionId] = updated;
+            try { Persist(); }
+            catch { _sessions[current.SessionId] = current; throw; }
             return updated;
         }
     }

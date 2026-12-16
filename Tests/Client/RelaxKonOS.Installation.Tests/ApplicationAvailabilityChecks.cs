@@ -40,7 +40,7 @@ internal static class ApplicationAvailabilityChecks
 
         var target = new RuntimeTarget("linux", "x64", null, null, RuntimeInstallMode.SystemPackage, "systemd");
         static ComponentStateView View(string componentId, RuntimeOwnership ownership,
-            bool recovery = false, Guid? pending = null, RuntimeTarget? target = null) => new(componentId,
+            bool recovery = false, Guid? pending = null, RuntimeTarget? target = null) => ComponentViewFixture.Create(componentId,
             new(componentId, "host-a", 3, ownership, ComponentSourceMode.SystemPackage,
                 target ?? new RuntimeTarget("linux", "x64", null, null, RuntimeInstallMode.SystemPackage, "systemd"),
                 "1.24.0", recovery),
@@ -69,14 +69,14 @@ internal static class ApplicationAvailabilityChecks
             "An absent component is the only state that reports a missing dependency");
         Check(ApplicationAvailabilityService.Classify(View("nginx", RuntimeOwnership.Unknown)) == ComponentAvailabilityKind.Unknown,
             "Unknown ownership is never treated as not installed");
-        Check(ApplicationAvailabilityService.Classify(new("nginx", null,
+        Check(ApplicationAvailabilityService.Classify(ComponentViewFixture.Create("nginx", null,
                 [new(ComponentSourceMode.SystemPackage, "linux", false, ComponentProblemCodes.PlatformUnsupported, "apt")],
                 [ComponentProblemCodes.PlatformUnsupported])) == ComponentAvailabilityKind.NotRequired,
             "A component the host platform cannot provide is not a missing dependency");
-        Check(ApplicationAvailabilityService.Classify(new("nginx", null,
+        Check(ApplicationAvailabilityService.Classify(ComponentViewFixture.Create("nginx", null,
                 [new(ComponentSourceMode.SystemPackage, "linux", true, null, "apt")], [ComponentProblemCodes.StateUnavailable]))
             == ComponentAvailabilityKind.Unknown, "An unreadable state stays unknown rather than missing");
-        Check(ApplicationAvailabilityService.Classify(new("other", null, [], [])) == ComponentAvailabilityKind.Unknown,
+        Check(ApplicationAvailabilityService.Classify(ComponentViewFixture.Create("other", null, [], [])) == ComponentAvailabilityKind.Unknown,
             "A component answer for a different identity is never accepted");
 
         var tunnels = new AppId("relaxkonos.tunnels");
@@ -95,6 +95,19 @@ internal static class ApplicationAvailabilityChecks
         [
             new("frpc", ComponentAvailabilityKind.NotRequired), new("frps", ComponentAvailabilityKind.NotRequired)
         ]).CanOpen, "Alternatives the host cannot provide never block the application");
+
+        var unsupported = ComponentViewFixture.Create("frpc", null, [], [ComponentProblemCodes.PlatformUnsupported]);
+        Check(ApplicationAvailabilityService.Classify(unsupported with { OperationStatus = ComponentOperationStatus.Active,
+            PendingOperationId = Guid.NewGuid() }) == ComponentAvailabilityKind.Busy,
+            "A known active operation remains busy without an installation snapshot.");
+        foreach (var left in Enum.GetValues<ComponentAvailabilityKind>())
+        foreach (var right in Enum.GetValues<ComponentAvailabilityKind>())
+        {
+            var verdict = ApplicationAvailabilityService.Combine(tunnels, "server-a", [new("frpc", left), new("frps", right)]);
+            Check((verdict.State == ComponentAvailabilityKind.Missing) ==
+                (left == ComponentAvailabilityKind.Missing && right == ComponentAvailabilityKind.Missing),
+                $"Missing guidance needs two measured absences ({left}, {right}).");
+        }
 
         var app = new AppId("relaxkonos.proxy-server");
         var server = "server-a";
@@ -115,12 +128,16 @@ internal static class ApplicationAvailabilityChecks
         object? Remove(EventHandler<AuthSessionStateChangedEventArgs> handler) { changed -= handler; return null; }
         var permission = AppPermissionStatus.Granted;
         var permissionPrompts = 0;
+        long revision = 0;
+        var store = Probe<RelaxKonOS.Client.Services.AppPermissions.IAppPermissionManager>((method, _) =>
+            method.Name == "GetRevision" ? revision : throw new NotSupportedException(method.Name));
+        TaskCompletionSource<AppPermissionStatus>? prompt = null;
         var permissionApi = Probe<IAppPermissionRequestService>((method, _) => method.Name switch
         {
             "GetStatus" => permission, "RequestAsync" => AskPermission(),
             _ => throw new NotSupportedException(method.Name)
         });
-        Task<AppPermissionStatus> AskPermission() { permissionPrompts++; return Task.FromResult(permission); }
+        Task<AppPermissionStatus> AskPermission() { permissionPrompts++; return prompt?.Task ?? Task.FromResult(permission); }
         var observed = View("sing-box", RuntimeOwnership.Managed);
         var reads = 0;
         var fail = false;
@@ -148,7 +165,7 @@ internal static class ApplicationAvailabilityChecks
         });
         var windows = new RelaxKonOS.WindowManager.WindowManager();
         using var services = new ServiceCollection().AddSingleton<IWindowManager>(windows)
-            .AddSingleton<IComponentLifecycleClient>(lifecycle).AddSingleton(permissionApi).AddSingleton(activation)
+            .AddSingleton<IComponentLifecycleClient>(lifecycle).AddSingleton(permissionApi).AddSingleton(store).AddSingleton(activation)
             .BuildServiceProvider();
         var ui = new AvailabilityUiProbe();
         using var guard = new ApplicationAvailabilityService(session, services, ui);
@@ -190,6 +207,33 @@ internal static class ApplicationAvailabilityChecks
             && ui.Shown.Last() is { State: ComponentAvailabilityKind.NoPermission, ServerIdentity: null },
             "Denied component read permission sends no observation and exposes no host detail");
         permission = AppPermissionStatus.Granted;
+        await guard.RefreshAsync(manifest);
+        permission = AppPermissionStatus.Denied;
+        Check(guard.GetCached(app) is null, "Revocation hides cached component details");
+        permission = AppPermissionStatus.Granted;
+        Check(guard.GetCached(app) is null, "Regrant requires fresh component evidence");
+        held = new();
+        var older = held;
+        var previousRead = guard.RefreshAsync(manifest);
+        held = null;
+        await guard.RefreshAsync(manifest);
+        older.SetResult(View("sing-box", RuntimeOwnership.Managed));
+        Check(await previousRead is null && guard.GetCached(app)?.State == ComponentAvailabilityKind.Missing,
+            "A late result cannot replace newer evidence for the same application");
+        held = new();
+        var beforeRevocation = ui.Shown.Count;
+        var revoked = guard.CheckAsync(context, null);
+        permission = AppPermissionStatus.Denied;
+        held.SetResult(View("sing-box", RuntimeOwnership.Managed));
+        Check(!await revoked && ui.Shown.Count == beforeRevocation && guard.GetCached(app) is null,
+            "A late installed response cannot open the app after revocation");
+        permission = AppPermissionStatus.Granted;
+        held = null;
+        ui.OnShown = () => permission = AppPermissionStatus.Denied;
+        Check(!await guard.CheckAsync(context, null) && activations.Count == 1 && guard.GetCached(app) is null,
+            "Revocation in the dialog prevents management navigation");
+        ui.OnShown = null;
+        permission = AppPermissionStatus.Granted;
         held = new();
         var staleAfterLifecycle = guard.CheckAsync(context, null);
         guard.Clear();
@@ -205,12 +249,30 @@ internal static class ApplicationAvailabilityChecks
             "Switching servers discards the old response and clears readiness without opening anything");
         server = "server-a"; login = Login();
         held = null;
-        observed = new("sing-box", null,
+        observed = ComponentViewFixture.Create("sing-box", null,
             [new(ComponentSourceMode.ManagedArchive, "linux", true, null)], [ComponentProblemCodes.PlatformUnsupported]);
         Check(await guard.CheckAsync(context, null) && ui.Shown.Count == dialogsBeforeSwitch,
             "A host that cannot provide the component never blocks its application");
         Check(guard.RequiresCheck(manifest) && guard.RequiresCheck(dockerManifest),
             "Every catalog-backed application asks the same host question");
+        permission = AppPermissionStatus.Undecided;
+        prompt = new();
+        var waiting = guard.CheckAsync(context, null);
+        Check(!waiting.IsCompleted, "The launch request waits for an explicit grant.");
+        permission = AppPermissionStatus.Granted;
+        var latest = await guard.RefreshAsync(manifest);
+        var beforeLateGrant = reads;
+        prompt.SetResult(permission);
+        Check(!await waiting && reads == beforeLateGrant && latest is not null && ReferenceEquals(latest, guard.GetCached(app)),
+            "A superseded permission prompt neither reads the host nor invalidates the newer result.");
+        revision += 2;
+        Check(guard.GetCached(app) is null, "A regrant cannot revive the previous permission revision.");
+        held = new();
+        var delayedGrant = guard.CheckAsync(context, null);
+        revision += 2;
+        held.SetResult(View("sing-box", RuntimeOwnership.Managed));
+        Check(!await delayedGrant && guard.GetCached(app) is null,
+            "Revocation followed by regrant while reading cannot authorize a late launch.");
         Check(planned == 0, "Availability never freezes or executes a component change");
         VerifyRuntimeGate();
     }
@@ -260,7 +322,8 @@ internal sealed class AvailabilityUiProbe : IApplicationAvailabilityUi
 {
     public List<ApplicationAvailability> Shown { get; } = [];
     public bool OpenCenter { get; set; }
-    public Task<bool> ShowAsync(ApplicationAvailability result) { Shown.Add(result); return Task.FromResult(OpenCenter); }
+    public Action? OnShown { get; set; }
+    public Task<bool> ShowAsync(ApplicationAvailability result) { Shown.Add(result); OnShown?.Invoke(); return Task.FromResult(OpenCenter); }
 }
 internal sealed class LaunchGuardProbe : IApplicationLaunchGuard
 {

@@ -111,7 +111,7 @@ internal static class ComponentInstallationChecks
         foreach (var id in new[] { "frpc", "frps" })
         {
             var adapter = new FrpComponentAdapter(id, runtime, options, helper);
-            var view = await adapter.StateAsync(default);
+            var view = await adapter.ReadFactsAsync(default);
             Check(view.State?.Ownership == RuntimeOwnership.Absent && view.PinnedArchives?.Count == 1,
                 id + " exposes only host and Helper-approved bundle releases");
             var pin = view.PinnedArchives!.Single();
@@ -123,25 +123,31 @@ internal static class ComponentInstallationChecks
             var conflict = await adapter.PlanAsync(request with { ExpectedSourceRevision = view.PinRevision + 1 }, default);
             Check(!conflict.Allowed && conflict.Problems.Contains(ComponentProblemCodes.StateRevisionConflict), id + " stale pin directories refuse installation");
             probe.Partial = true;
-            Check((await adapter.StateAsync(default)).State is { RecoveryRequired: true, Ownership: RuntimeOwnership.Unknown },
+            Check((await adapter.ReadFactsAsync(default)).State is { RecoveryRequired: true, Ownership: RuntimeOwnership.Unknown },
                 id + " a partial bundle is unknown and cannot be overwritten");
             probe.Partial = false;
             probe.Managed = true;
-            var managed = await adapter.StateAsync(default);
+            var managed = await adapter.ReadFactsAsync(default);
             var removal = request with { Change = RuntimeChange.Uninstall, ExpectedRevision = managed.State!.Revision,
                 SourceId = null, ReleaseId = null, RequestedVersion = null };
             Check((await adapter.PlanAsync(removal, default)).Allowed, id + " managed bundle can be removed without an archive target");
+            var unavailable = new FrpComponentAdapter(id, runtime, options, new Transport(_ => new(false)));
+            var partial = await unavailable.ReadFactsAsync(default);
+            Check(partial.State?.ActiveVersion == managed.State.ActiveVersion
+                && partial.Sources.Count == 3 && partial.Sources[0].Status == RelaxKonOS.Protocol.Common.ObservationSourceStatus.Failed
+                && !(await unavailable.PlanAsync(request, default)).Allowed,
+                id + " catalog failure preserves measured versions without authorizing a deployment");
             var sameVersion = request with { Change = RuntimeChange.Update, ExpectedRevision = managed.State.Revision };
             Check(!(await adapter.PlanAsync(sameVersion, default)).Allowed, id + " same-version reinstall is not an update");
             probe.CurrentVersion = "v0.70.0";
-            var older = await adapter.StateAsync(default);
+            var older = await adapter.ReadFactsAsync(default);
             Check((await adapter.PlanAsync(request with { Change = RuntimeChange.Update, ExpectedRevision = older.State!.Revision }, default)).Allowed,
                 id + " a newer trusted bundle is a valid update");
             probe.CurrentVersion = "v0.71.0";
             probe.Managed = false;
         }
         pins = [pins.Single() with { Sha256 = new('b', 64) }];
-        var blocked = await new FrpComponentAdapter("frpc", runtime, options, helper).StateAsync(default);
+        var blocked = await new FrpComponentAdapter("frpc", runtime, options, helper).ReadFactsAsync(default);
         Check(blocked.PinnedArchives?.Count == 0, "Server-only pin changes cannot widen Helper archive trust");
     }
     private static async Task VerifyWindowsPinsAsync()

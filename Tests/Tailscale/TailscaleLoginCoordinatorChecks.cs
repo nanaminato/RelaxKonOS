@@ -34,7 +34,7 @@ internal static class TailscaleLoginCoordinatorChecks
             var actor = Guid.NewGuid();
             var session = Guid.NewGuid();
             ClaimsPrincipal Principal(Guid? subject = null, Guid? loginSession = null) => new(new ClaimsIdentity(
-                [new("sub", (subject ?? actor).ToString("D")), new("sid", (loginSession ?? session).ToString("D"))], "test"));
+                [.. TailscaleTestIdentity.Scope(), new("sub", (subject ?? actor).ToString("D")), new("sid", (loginSession ?? session).ToString("D"))], "test"));
             var principal = Principal();
             var other = Principal(Guid.NewGuid());
             TailscaleLoginPrepareRequest Request(Guid? id = null) => new(id ?? Guid.NewGuid());
@@ -46,6 +46,8 @@ internal static class TailscaleLoginCoordinatorChecks
             await Reject(() => coordinator.PrepareAsync(principal, Request(), default), 403, "tailscale.elevation_required");
             grants.Allowed = true;
             host.Observation = host.Observation with { BackendState = "Running", CanStart = false };
+            await Reject(() => coordinator.PrepareAsync(principal, Request(), default), 409, "tailscale.login.not_available");
+            host.Observation = host.Observation with { CanStart = true };
             await Reject(() => coordinator.PrepareAsync(principal, Request(), default), 409, "tailscale.login.not_available");
             host.Observation = host.Observation with { BackendState = "NeedsLogin", CanStart = true };
             var observes = host.Observes;
@@ -87,6 +89,12 @@ internal static class TailscaleLoginCoordinatorChecks
                 && command.Intent.HostId == settings.Current.InstanceId && command.Intent.Actor == actor && command.Intent.SessionId == session
                 && command.Intent.ExpectedRevision == issuedPrepared.ExpectedRevision && command.Intent.ExpiresAt == issuedPrepared.ExpiresAt);
             Check((await coordinator.ExecuteAsync(principal, successRequest.OperationId, true, default)).State == TailscaleLoginState.Issued && host.Begins == 1);
+            foreach (var key in new[] { "device_id", "workspace_id" })
+            {
+                var foreign = TailscaleTestIdentity.Replace(principal, key);
+                await Reject(() => coordinator.GetAsync(foreign, successRequest.OperationId, default), 404, "tailscale.operation.not_found");
+                await Reject(() => coordinator.ReadChallengeAsync(foreign, successRequest.OperationId, default), 404, "tailscale.operation.not_found");
+            }
             var reconnected = Principal(actor, Guid.NewGuid());
             Check((await coordinator.GetAsync(reconnected, successRequest.OperationId, default)).State == TailscaleLoginState.Issued);
             await Reject(() => coordinator.ExecuteAsync(reconnected, successRequest.OperationId, true, default), 404, "tailscale.operation.not_found");
@@ -117,8 +125,10 @@ internal static class TailscaleLoginCoordinatorChecks
             host.Observation = new(new('D', 64), new('B', 64), "Running", false);
             var recovery = await coordinator.ReadRecoveryAsync(reconnected, successRequest.OperationId, default);
             Check(recovery.CanClose && recovery.Observation == host.Observation && recovery.ExpiresAt > DateTimeOffset.UtcNow);
-            host.OnRecovery = () => clock.Offset = TimeSpan.FromMinutes(6);
             await Reject(() => coordinator.CloseAsync(principal, new(successRequest.OperationId, host.Observation.Revision, true), default),
+                409, "tailscale.login.recovery.preview_required");
+            host.OnRecovery = () => clock.Offset = TimeSpan.FromMinutes(6);
+            await Reject(() => coordinator.CloseAsync(reconnected, new(successRequest.OperationId, host.Observation.Revision, true), default),
                 409, "tailscale.login.recovery.preview_required");
             Check(host.Closes == 0);
             host.OnRecovery = null;

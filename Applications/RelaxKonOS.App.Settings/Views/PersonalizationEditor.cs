@@ -37,7 +37,23 @@ internal sealed partial class PersonalizationEditor : ObservableObject, ISetting
     public Func<string, string> Labels => key => T(key, key);
 
     private string T(string key, string fallback) => _localize(key, fallback);
-    private void Save() => _save();
+    private long _editGeneration;
+    private bool _disposed;
+    public Func<PreferenceResetIntent, Task<bool>>? ConfirmResetAsync { get; set; }
+
+    private async Task<bool> ConfirmAsync(PreferenceResetGroup group, params PreferenceResetChange[] changes)
+    {
+        if (_disposed || changes.Length == 0 || ConfirmResetAsync is not { } confirm) return false;
+        var generation = _editGeneration;
+        var revision = _source.Revision;
+        return await confirm(new(group, revision, changes)) && !_disposed &&
+            generation == _editGeneration && revision == _source.Revision;
+    }
+
+    private void Save()
+    {
+        if (!_disposed) _save();
+    }
 
     private void OnLanguageChanged(object? sender, SystemLanguageChangedEventArgs args)
     {
@@ -49,6 +65,7 @@ internal sealed partial class PersonalizationEditor : ObservableObject, ISetting
 
     private void OnSourceChanged(object? sender, PropertyChangedEventArgs args)
     {
+        _editGeneration++;
         if (!string.IsNullOrEmpty(args.PropertyName)) OnPropertyChanged(args.PropertyName);
         switch (args.PropertyName)
         {
@@ -111,6 +128,8 @@ internal sealed partial class PersonalizationEditor : ObservableObject, ISetting
 
     public void Dispose()
     {
+        _disposed = true;
+        ConfirmResetAsync = null;
         _source.PropertyChanged -= OnSourceChanged;
         _language.LanguageChanged -= OnLanguageChanged;
     }
@@ -217,6 +236,7 @@ internal sealed partial class PersonalizationEditor : ObservableObject, ISetting
         {
             value ??= string.Empty;
             if (_accentInput == value) return;
+            _editGeneration++;
             _accentInput = value;
             OnPropertyChanged();
             OnPropertyChanged(nameof(HasAccentOverride));
@@ -477,11 +497,11 @@ internal sealed partial class PersonalizationEditor : ObservableObject, ISetting
             if (string.IsNullOrWhiteSpace(value)) return;
 
             if (IsSwitchingShell) return;
-            ApplyShellAsync(value);
+            _ = ApplyShellAsync(value);
         }
     }
 
-    private async void ApplyShellAsync(string id)
+    private async Task ApplyShellAsync(string id)
     {
         IsSwitchingShell = true;
         SetFailedLayout(null);
@@ -536,33 +556,76 @@ internal sealed partial class PersonalizationEditor : ObservableObject, ISetting
     private bool CanResetColors => Theme != ThemeKind.Light || PaletteId != AppearancePreferencesDto.DefaultPaletteId
         || HasAccentOverride || _source.Appearance.AccentOverride is not null;
 
+    private PreferenceResetChange AccentChange(string color) =>
+        new("settings.accent", color, T("settings.reset.palette_accent", "Use palette colour"));
+
     [RelayCommand(CanExecute = nameof(CanResetColors))]
-    private void ResetColors()
+    private async Task ResetColorsAsync()
     {
-        AccentError = null;
-        if (Theme == ThemeKind.Light && PaletteId == AppearancePreferencesDto.DefaultPaletteId && _source.Appearance.AccentOverride is null)
+        if (!CanResetColors) return;
+        var changes = new List<PreferenceResetChange>();
+        if (Theme != ThemeKind.Light)
+            changes.Add(new("settings.theme", Theme == ThemeKind.System
+                ? T("settings.theme.system", "System") : T("settings.theme.dark", "Dark"), T("settings.theme.light", "Light")));
+        if (PaletteId != AppearancePreferencesDto.DefaultPaletteId)
+            changes.Add(new("settings.palette", PaletteName,
+                PaletteChoices.First(choice => choice.Id == AppearancePreferencesDto.DefaultPaletteId).Name));
+        if (_source.Appearance.AccentOverride is { } color) changes.Add(AccentChange(color));
+        if (changes.Count == 0)
         {
-            AccentInput = "";
+            CancelAccentEdit();
             return;
         }
-        _source.Appearance = _source.Appearance with { Mode = ThemeKind.Light, PaletteId = AppearancePreferencesDto.DefaultPaletteId, AccentOverride = null };
+        if (!await ConfirmAsync(PreferenceResetGroup.Colors, changes.ToArray())) return;
+        AccentError = null;
+        _source.Appearance = _source.Appearance with
+        {
+            Mode = ThemeKind.Light, PaletteId = AppearancePreferencesDto.DefaultPaletteId, AccentOverride = null
+        };
         Save();
     }
 
     [RelayCommand]
     private void CancelAccentEdit() => AccentInput = _source.Appearance.AccentOverride ?? "";
+
     [RelayCommand(CanExecute = nameof(CanResetStyle))]
-    private void ResetStyle() => SelectedSystemStyleId = SystemStyleIds.WindowsLike;
+    private async Task ResetStyleAsync()
+    {
+        if (!CanResetStyle) return;
+        var target = SystemStyleChoices.First(choice => choice.Id == SystemStyleIds.WindowsLike);
+        if (await ConfirmAsync(PreferenceResetGroup.Style,
+            new PreferenceResetChange("settings.system_style", StyleName, target.SelectionDisplayName)) && CanResetStyle)
+            SelectedSystemStyleId = target.Id;
+    }
+
     private bool CanResetLayout => !IsSwitchingShell && SelectedShellId != _source.DefaultShellId
         && ShellChoices.Any(choice => choice.Id == _source.DefaultShellId && !choice.HasUnavailableReason);
     [RelayCommand(CanExecute = nameof(CanResetLayout))]
-    private void ResetLayout() => SelectedShellId = _source.DefaultShellId;
-    private bool CanResetBackground => !ChoosingImage && WallpaperIndex != 0;
+    private async Task ResetLayoutAsync()
+    {
+        if (!CanResetLayout) return;
+        var target = ShellChoices.First(choice => choice.Id == _source.DefaultShellId);
+        if (await ConfirmAsync(PreferenceResetGroup.Layout,
+            new PreferenceResetChange("settings.shell", LayoutName, target.SelectionDisplayName)) && CanResetLayout)
+            await ApplyShellAsync(target.Id);
+    }
+
+    private bool CanResetBackground => !ChoosingImage && WallpaperIndex != 0 && Wallpapers.Count > 0;
     [RelayCommand(CanExecute = nameof(CanResetBackground))]
-    private void ResetBackground() => WallpaperIndex = 0;
+    private async Task ResetBackgroundAsync()
+    {
+        if (CanResetBackground && await ConfirmAsync(PreferenceResetGroup.Background,
+            new PreferenceResetChange("settings.wallpaper", WallpaperName, Wallpapers[0].Name)) && CanResetBackground)
+            WallpaperIndex = 0;
+    }
 
     [RelayCommand]
-    private void ResetAccent() => AccentInput = string.Empty;
+    private async Task ResetAccentAsync()
+    {
+        if (_source.Appearance.AccentOverride is { } color &&
+            !await ConfirmAsync(PreferenceResetGroup.Accent, AccentChange(color))) return;
+        AccentInput = string.Empty;
+    }
 
     [RelayCommand]
     private async Task ImportThemeAsync()

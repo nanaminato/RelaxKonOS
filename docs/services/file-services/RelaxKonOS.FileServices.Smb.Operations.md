@@ -30,9 +30,9 @@ Windows share 管理通过 LocalSystem Helper 内的 `NetShareEnum`、`NetShareG
 
 该宿主行为可用 `Tools/verify-windows-share-path.py` 在目标 Windows 主机上复验。
 
-Windows SMB Server 全局安全状态通过 Helper 内固定绑定的 `ROOT\\Microsoft\\Windows\\Smb:MSFT_SmbServerConfiguration` 读取和设置，不提供通用 WMI/CIM 入口。它仅可强制 V1 基线：禁用 SMB1、启用 SMB2、启用 authenticated-user sharing，并清空 null-session share/pipe 列表。
+Windows SMB Server 全局安全状态通过 Helper 固定绑定的 `MSFT_SmbServerConfiguration` 只读检测。服务启停、共享创建、更新和移除均不会修改协议版本、身份验证或空会话设置。
 
-原始配置不会离开 LocalSystem Helper；Server 只在 HostGlobal 中保存不可逆 snapshot hash，之后的外部变更会进入 `reconciliation-required`，不会静默覆盖。SMB3 encryption 仅报告为 Windows 后端能力，V1 不宣称已配置全局加密。
+检测到策略不符合基线时，状态查询报告 `file-services.smb.windows_security_configuration_required`。原策略台账保留，普通操作不读写它。当前没有全机策略变更入口，未来需单独授权、预览全机影响并保存恢复证据。
 
 Samba 用户列表、启用/禁用和密码更新路由只在 Linux 进程映射。Windows Server 不映射这些路由，也不显示相关 UI；Windows 只将既有 local/domain SID 用于 share ACL，绝不读取、设置或保存 Windows 帐户密码。
 
@@ -46,7 +46,7 @@ Samba 用户列表、启用/禁用和密码更新路由只在 Linux 进程映射
 
 输入校验拒绝控制字符、换行、`[global]`、`include`、`=`、路径分隔符、option 前缀和默认 Windows share。Helper 再次校验所有固定枚举、用户名、share、路径和 SID，且没有 command、shell、PowerShell、任意服务/包/路径/SID 或通用配置写入字段。
 
-Linux 只在唯一 marker 和受管 include 都可验证时写入；候选配置先经 `testparm`，再原子替换、reload、健康检查，失败则原子还原。Windows 每次写前读取实际对象与 ACL snapshot；ledger 只表示所有权，绝不作为 desired state；检测到外部 drift 时拒绝覆盖。两者均将端口冲突、TOCTOU、Helper/pipe 认证失败、JWT jti/target/capability/TTL 不匹配和回滚失败映射为稳定 problem code。
+Linux 已撤销私有共享列表创建指令。读取旧配置不会触发写入。外部共享属性的条件发布仅通过隔离测试，生产环境尚未放行。Windows 每次写前读取实际对象与完整描述符摘要。旧的简化指纹、待核对记录或外部改动会阻止覆盖。写后回执须与独立读取一致，删除后不按名称重建。两者均将端口冲突、TOCTOU、Helper/pipe 认证失败、JWT jti/target/capability/TTL 不匹配和回滚失败映射为稳定 problem code。
 
 ## 暂缓的受控集成测试
 

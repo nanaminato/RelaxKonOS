@@ -1,0 +1,82 @@
+using System.Security.Claims;
+using Microsoft.AspNetCore.Authorization;
+using RelaxKonOS.Protocol.Common;
+using RelaxKonOS.Server.Endpoints;
+using RelaxKonOS.Server.Files;
+using RelaxKonOS.Server.HostMode;
+using RelaxKonOS.Server.Identity;
+using RelaxKonOS.Server.UserExecution;
+
+namespace RelaxKonOS.Server.Observations;
+
+// Only server-owned policies may select a read boundary. No caller-supplied policy names.
+internal sealed record ObservationPolicy
+{
+    private ObservationPolicy(string readPolicy, ServerHostFeature? feature, bool effectiveUser)
+        => (ReadPolicy, Feature, EffectiveUser) = (readPolicy, feature, effectiveUser);
+
+    public string ReadPolicy { get; }
+    public ServerHostFeature? Feature { get; }
+    public bool EffectiveUser { get; }
+
+    public static ObservationPolicy Components { get; } =
+        new(RuntimeCatalogEndpoints.ReadPolicy, ServerHostFeature.PrivilegedOperations, false);
+    public static ObservationPolicy ListFiles { get; } = new(FileAuthorizationPolicies.List, null, true);
+    public static ObservationPolicy ReadFile { get; } = new(FileAuthorizationPolicies.Read, null, true);
+    public static ObservationPolicy Tunnels { get; } = new("TunnelsRead", ServerHostFeature.Tunnels, false);
+    public static ObservationPolicy Squid { get; } = new("ProxyRead", ServerHostFeature.Proxy, false);
+    public static ObservationPolicy Tailscale { get; } = new("TailscaleRead", ServerHostFeature.PrivilegedOperations, false);
+    public static ObservationPolicy Firewall { get; } = new("FirewallRead", ServerHostFeature.Firewall, false);
+    public static ObservationPolicy Docker { get; } = new("DockerRead", ServerHostFeature.Docker, false);
+    public static ObservationPolicy Smb { get; } = new("FileServicesRead", ServerHostFeature.FileServices, false);
+    public static ObservationPolicy Nginx { get; } = new(FileAuthorizationPolicies.Read, ServerHostFeature.WebServer, true);
+}
+
+internal sealed record ObservationScope(string HostId, Guid SubjectId, Guid WorkspaceId, Guid DeviceId,
+    Guid? SessionId, string? AppId, ObservationPolicy Policy, UserExecutionContext? Execution);
+
+internal interface IResourceObserver<TQuery, TItem>
+{
+    Task<Observation<TItem>> ObserveAsync(ObservationScope scope, TQuery query, CancellationToken ct);
+}
+
+internal sealed class ObservationScopeFactory(IAuthorizationService authorization, IServerModeResolver mode,
+    SessionValidityService validity, IUserExecutionContextResolver users)
+{
+    // An endpoint still applies its own authentication scheme and policy before calling this method.
+    public async Task<ObservationScope?> CreateAsync(ClaimsPrincipal principal, ObservationPolicy policy, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        if (principal.Identity?.IsAuthenticated != true
+            || policy.Feature is { } feature && !mode.Supports(feature)
+            || !Guid.TryParse(principal.FindFirstValue("sub") ?? principal.FindFirstValue(ClaimTypes.NameIdentifier), out var user)
+            || !Guid.TryParse(principal.FindFirstValue("workspace_id"), out var workspace)
+            || !Guid.TryParse(principal.FindFirstValue("device_id"), out var device))
+            return null;
+
+        var capability = principal.HasClaim(RelaxKonOsAuthSchemes.TokenTypeClaim, RelaxKonOsAuthSchemes.FileCapabilityTokenType);
+        var app = principal.FindFirstValue("app_id");
+        if (capability && (policy == ObservationPolicy.Nginx || !policy.EffectiveUser || string.IsNullOrWhiteSpace(app))) return null;
+        if (!(await authorization.AuthorizeAsync(principal, null, policy.ReadPolicy)).Succeeded) return null;
+        ct.ThrowIfCancellationRequested();
+        if (!validity.IsValid(principal)) return null;
+        Guid? session = Guid.TryParse(principal.FindFirstValue("sid"), out var sid) ? sid : null;
+        var execution = policy.EffectiveUser ? users.Resolve(principal) : null;
+        if (execution is not null && execution.RelaxKonOsUserId != user) return null;
+        return new(Environment.MachineName, user, workspace, device, session, app, policy, execution);
+    }
+
+    // Revalidate after potentially slow provider I/O, before disclosing any data.
+    public async Task<IResult> ReadAsync<T>(ClaimsPrincipal principal, ObservationPolicy policy,
+        Func<ObservationScope, CancellationToken, Task<T>> read, CancellationToken ct)
+    {
+        if (principal.Identity?.IsAuthenticated != true) return Results.Unauthorized();
+        var scope = await CreateAsync(principal, policy, ct);
+        if (scope is null) return Results.Forbid();
+        var value = await read(scope, ct);
+        ct.ThrowIfCancellationRequested();
+        if (await CreateAsync(principal, policy, ct) != scope) return Results.Forbid();
+        ct.ThrowIfCancellationRequested();
+        return Results.Ok(value);
+    }
+}

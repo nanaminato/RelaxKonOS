@@ -23,8 +23,8 @@ internal static class TailscaleLoginLedgerChecks
             var clock = new Clock();
             var commands = new TailscaleLoginChecks.Commands(frame, url);
             var native = new Native();
-            var login = new TailscaleNativeLogin(commands.Run, () => { });
-            TailscaleControlOperations Engine() => new(folder.FullName, _ => { }, native, login, clock);
+            var login = new TailscaleNativeLogin(commands.Run, () => { }, commands.Service);
+            TailscaleControlOperations Engine() => new(folder.FullName, _ => { }, _ => { }, native, login, clock);
             var engine = Engine();
             var baseline = await login.ReadAsync(default);
             var intent = new TailscaleLoginIntent(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), baseline.Revision, clock.Now.AddMinutes(4));
@@ -63,7 +63,7 @@ internal static class TailscaleLoginLedgerChecks
             {
                 if (args[0] == "up") Check(File.Exists(PathFor(intent.OperationId, "login-intent")) && !File.Exists(PathFor(intent.OperationId, "login-result")));
                 return originalRun.Run(args, ct);
-            }, () => { });
+            }, () => { }, originalRun.Service);
             engine = Engine();
             var receipt = await engine.BeginLoginAsync(intent, true, default);
             Check(receipt.State == TailscaleLoginState.Issued && receipt.ChallengeFingerprint == TailscaleNativeLogin.FingerprintChallenge(url) && commands.UpCalls == 1);
@@ -79,6 +79,9 @@ internal static class TailscaleLoginLedgerChecks
                 await Reject(() => engine.BeginLoginAsync(foreign, true, default));
                 await Reject(() => engine.ReadLoginChallengeAsync(foreign, default));
             }
+            commands.Network = "other";
+            await Reject(() => engine.ReadLoginChallengeAsync(intent, default));
+            commands.Network = null;
             using (var challenge = await engine.ReadLoginChallengeAsync(intent, default))
                 Check(challenge.TakeAuthenticationUrl() == url && commands.UpCalls == 1);
             await CheckBlocked(true);
@@ -123,7 +126,7 @@ internal static class TailscaleLoginLedgerChecks
             catch (JsonException) { Check(true); }
             File.Delete(PathFor(interrupted.OperationId, "login-result"));
             commands = new TailscaleLoginChecks.Commands(frame + "\n{\"BackendState\":\"Running\"}", url) { Complete = true };
-            login = new(commands.Run, () => { }); engine = Engine();
+            login = new(commands.Run, () => { }, commands.Service); engine = Engine();
             var fresh = intent with { OperationId = Guid.NewGuid(), ExpectedRevision = (await login.ReadAsync(default)).Revision, ExpiresAt = clock.Now.AddMinutes(4) };
             var complete = await engine.BeginLoginAsync(fresh, true, default);
             Check(complete.State == TailscaleLoginState.Completed && complete.ChallengeFingerprint is null && commands.UpCalls == 1);
@@ -131,7 +134,7 @@ internal static class TailscaleLoginLedgerChecks
             await Reject(() => engine.ReadLoginChallengeAsync(fresh, default));
             await Reject(() => engine.ReadLoginRecoveryAsync(fresh, default));
             commands = new TailscaleLoginChecks.Commands(frame, url) { CaptureTimedOut = true };
-            login = new(commands.Run, () => { }); engine = Engine();
+            login = new(commands.Run, () => { }, commands.Service); engine = Engine();
             var failed = fresh with { OperationId = Guid.NewGuid(), ExpectedRevision = (await login.ReadAsync(default)).Revision };
             var unknown = await engine.BeginLoginAsync(failed, true, default);
             Check(unknown.State == TailscaleLoginState.Unknown && unknown.ChallengeFingerprint is null && commands.UpCalls == 1);
@@ -143,7 +146,7 @@ internal static class TailscaleLoginLedgerChecks
             using(var caller = new CancellationTokenSource())
             {
                 commands = new TailscaleLoginChecks.Commands(frame, url) { CancelAfterUp = caller };
-                login = new(commands.Run, () => { }); engine = Engine();
+                login = new(commands.Run, () => { }, commands.Service); engine = Engine();
                 var disconnected = fresh with { OperationId = Guid.NewGuid(), ExpectedRevision = (await login.ReadAsync(default)).Revision };
                 var issued = await engine.BeginLoginAsync(disconnected, true, caller.Token);
                 Check(caller.IsCancellationRequested && issued.State == TailscaleLoginState.Issued && commands.UpCalls == 1);

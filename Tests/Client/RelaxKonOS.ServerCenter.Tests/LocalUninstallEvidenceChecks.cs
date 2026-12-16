@@ -1,0 +1,159 @@
+using System.Runtime.Versioning;
+using System.Text.Json;
+using RelaxKonOS.Client.Services.ServerCenter;
+using RelaxKonOS.Client.Services.ServerCenter.UninstallPreview;
+using RelaxKonOS.Protocol.Common;
+using RelaxKonOS.Protocol.ServerCenter;
+
+[SupportedOSPlatform("windows")]
+internal static class LocalUninstallEvidenceChecks
+{
+    public static async Task RunAsync()
+    {
+        var fixture = Directory.CreateTempSubdirectory("uninstall-preview-");
+        try { await VerifyAsync(fixture.FullName); }
+        finally { fixture.Delete(recursive: true); }
+    }
+
+    private static async Task VerifyAsync(string root)
+    {
+        var identity = new WindowsPreviewIdentity("fixture-user", false, root, root, root);
+        static IReadOnlyList<IntegrationFact> Probe(bool personal, string program) => personal
+            ? [new(ResourceKind.Startup, Finding.Present, Finding.Present, Finding.Unknown)]
+            : [new(ResourceKind.Server, Finding.Present, Finding.Present, Finding.Absent)];
+        var reader = new LocalWindowsEvidenceReader(() => identity, Probe);
+        var program = Directory.CreateDirectory(Path.Combine(root, @"RelaxKonOS-Personal\program")).FullName;
+        var data = Directory.CreateDirectory(Path.Combine(root, @"RelaxKonOS-Personal\data")).FullName;
+        var id = ServerInstallationId.NewId();
+        var target = new PreviewTargetBinding(PreviewEntry.LocalWindows, LocalWindowsServerInstaller.JournalHostId, 1,
+            identity.Sid, "local", ServerInstallMode.WindowsUser, id, program, data, "1.0");
+        var state = Path.Combine(data, "install-state.json");
+        string State(string mode) => JsonSerializer.Serialize(new { schemaVersion = 1, installed = true, mode,
+            installationId = id, version = "1.0", installRoot = program, dataRoot = data });
+        File.WriteAllText(state, State("windowsUser"), System.Text.Encoding.UTF8);
+        var engine = Directory.CreateDirectory(Path.Combine(program, @"deployment\bootstrap"));
+        File.WriteAllText(Path.Combine(engine.FullName, "Uninstall-RelaxKonOS.ps1"), "throw 'must never execute'");
+        var exe = Directory.CreateDirectory(Path.Combine(program, "server"));
+        File.WriteAllText(Path.Combine(exe.FullName, "RelaxKonOS.Server.exe"), "not an executable");
+        var server = Directory.CreateDirectory(Path.Combine(data, "server"));
+        var db = Path.Combine(server.FullName, "relaxkonos.db");
+        File.WriteAllText(db, "not a database");
+        var version = Directory.CreateDirectory(Path.Combine(program, @"versions\1.0\server"));
+        var config = Path.Combine(version.FullName, "appsettings.host.json");
+        File.WriteAllText(config, "private");
+        Directory.CreateDirectory(Path.Combine(server.FullName, "managed-certificates"));
+        File.WriteAllText(Path.Combine(server.FullName, "security-audit.db"), "audit");
+        var proxy = Directory.CreateDirectory(Path.Combine(data, @"Proxy\state"));
+        File.WriteAllText(Path.Combine(proxy.FullName, "mihomo-runtime.json"), "private marker");
+        Directory.CreateDirectory(Path.Combine(data, "compose"));
+        string[] Snapshot() => Directory.EnumerateFileSystemEntries(root, "*", SearchOption.AllDirectories)
+            .Order(StringComparer.Ordinal).Select(p => p + File.GetLastWriteTimeUtc(p).Ticks +
+                (File.Exists(p) ? Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(p))) : "")).ToArray();
+        var original = Snapshot();
+        using (File.Open(config, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+        using (File.Open(db, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+        {
+            for (var i = 0; i < 3; i++)
+            {
+                var result = await reader.ReadAsync(target, default);
+                Check(result.Observation.Outcome == ObservationOutcome.Partial && result.Installed == Finding.Present);
+                Check(result.Resources.Any(r => r.Resource == ResourceKind.PlatformDatabase) &&
+                    result.Resources.Any(r => r.Resource == ResourceKind.Deployment));
+                Check(result.WindowsConfiguration is { Source: true, Retained: false });
+                Check(result.Resources.Any(r => r.Resource == ResourceKind.Certificate) &&
+                    result.Resources.Any(r => r.Resource == ResourceKind.Audit));
+                Check(result.CleanupProgram == Finding.Present && result.MihomoRemnants == Finding.Present);
+                var rules = UninstallRules.Resolve(target.Entry, target.Mode, result.LauncherHash, result.EngineHash, result.Source);
+                Check(rules.LauncherKnown && !rules.EngineKnown);
+            }
+        }
+        Check(original.SequenceEqual(Snapshot()));
+        Directory.CreateDirectory(Path.Combine(data, @"deployment\appsettings.host.json"));
+        File.WriteAllText(Path.Combine(server.FullName, "database-secrets"), "not a directory");
+        var ambiguous = await reader.ReadAsync(target, default);
+        Check(ambiguous.WindowsConfiguration is { Source: true, Retained: null });
+        Check(ambiguous.UnverifiedResources?.Contains(ResourceKind.Credentials) == true);
+        var marker = Path.Combine(proxy.FullName, "mihomo-runtime.json");
+        File.Move(marker, marker + ".bak");
+        Directory.CreateDirectory(marker);
+        Check((await reader.ReadAsync(target, default)).MihomoRemnants == Finding.Unknown);
+        Directory.Delete(marker);
+        File.WriteAllText(Path.Combine(data, @"Proxy\engines"), "blocked");
+        Check((await reader.ReadAsync(target, default)).MihomoRemnants == Finding.Unknown);
+        async Task CheckJunctionAsync(string destination, LinkState? expected, bool broken = false, bool current = false)
+        {
+            // Create only the fixture junction outside the reader. No administrative symlink privilege is needed.
+            var start = new System.Diagnostics.ProcessStartInfo(
+                Path.Combine(Environment.SystemDirectory, @"WindowsPowerShell\v1.0\powershell.exe"))
+            {
+                UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true,
+                ArgumentList = { "-NoProfile", "-NonInteractive", "-Command",
+                    "New-Item -ItemType Junction -Path $env:RK_FIXTURE_LINK -Target $env:RK_FIXTURE_TARGET -ErrorAction Stop | Out-Null" }
+            };
+            var link = current ? Path.Combine(program, "current") : Path.Combine(exe.FullName, "data");
+            start.Environment["RK_FIXTURE_LINK"] = link;
+            start.Environment["RK_FIXTURE_TARGET"] = destination;
+            using var process = System.Diagnostics.Process.Start(start)!;
+            await process.WaitForExitAsync();
+            Check(process.ExitCode == 0 && new DirectoryInfo(link).LinkTarget is not null);
+            try
+            {
+                if (broken) Directory.Move(destination, destination + ".held");
+                var evidence = await reader.ReadAsync(target, default);
+                if (expected is null)
+                {
+                    Check(evidence.Installed == Finding.Unknown && evidence.Resources.Count == 0);
+                    return;
+                }
+                if (evidence.Junction != expected)
+                    throw new InvalidOperationException($"Expected {expected}, got {evidence.Junction}, issues={string.Join(",", evidence.Observation.Sources.SelectMany(s => s.Issues).Select(i => i.Code))}");
+                Check(new DirectoryInfo(link).LinkTarget is not null);
+                Check(evidence.Integrations?.Single(i => i.Kind == ResourceKind.Startup).Installed == Finding.Present);
+                Check(evidence.Integrations?.Single(i => i.Kind == ResourceKind.Server).Running == Finding.Unknown);
+            }
+            finally
+            {
+                Directory.Delete(link);
+                if (broken) Directory.Move(destination + ".held", destination);
+            }
+        }
+        await CheckJunctionAsync(version.Parent!.FullName, LinkState.None, current: true);
+        var other = Directory.CreateDirectory(Path.Combine(program, "versions", "2.0"));
+        await CheckJunctionAsync(other.FullName, null, current: true);
+        await CheckJunctionAsync(server.FullName, LinkState.Expected);
+        await CheckJunctionAsync(Path.Combine(data, "compose"), LinkState.Foreign);
+        await CheckJunctionAsync(root, LinkState.Unknown);
+        await CheckJunctionAsync(server.FullName, LinkState.Broken, true);
+        async Task RejectAsync(PreviewTargetBinding binding)
+        {
+            var result = await reader.ReadAsync(binding, default);
+            Check(result.Observation.Outcome == ObservationOutcome.Unavailable && result.Resources.Count == 0);
+        }
+        await RejectAsync(target with { AccountRef = "another-user" });
+        await RejectAsync(target with { Version = "2.0" });
+        await RejectAsync(target with { InstallationId = ServerInstallationId.NewId() });
+        await RejectAsync(target with { DataRoot = program });
+        identity = identity with { Elevated = true };
+        await RejectAsync(target);
+        identity = identity with { Elevated = false };
+        var calls = 0;
+        var switched = new LocalWindowsEvidenceReader(() => calls++ == 0 ? identity : identity with { Sid = "changed" }, Probe);
+        Check((await switched.ReadAsync(target, default)).Resources.Count == 0);
+        File.WriteAllText(state, State("windowsSystem"));
+        target = target with { Mode = ServerInstallMode.WindowsSystem };
+        Check((await reader.ReadAsync(target, default)).Payload == Finding.Present);
+        File.WriteAllText(state, State("windowsSystem").Replace("{", "{\"installed\":false,"));
+        await RejectAsync(target);
+        var view = new UninstallPreviewCoordinator(reader);
+        File.WriteAllBytes(state, new byte[262145]);
+        await view.RefreshAsync(new(target, UninstallSelection.Local(ServerDataRetention.Delete), 1));
+        Check(view.Status == PreviewStatus.Unavailable && view.Result!.Report.Issues.Any(i => i.Code == "uninstall.invalid"));
+        view.Dispose();
+        Console.WriteLine("PASS: Local Windows metadata, locked database, read-only snapshots, identity isolation and bounded state.");
+    }
+
+    private static void Check(bool ok, [System.Runtime.CompilerServices.CallerLineNumber] int line = 0)
+    {
+        if (!ok) throw new InvalidOperationException($"Local Windows uninstall evidence failed at {line}.");
+    }
+}

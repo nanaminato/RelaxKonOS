@@ -151,7 +151,7 @@ internal static class ComponentInstallEntryChecks
     private sealed class EntryLifecycle(string id) : IComponentLifecycleClient
     {
         private bool Pin => id is "nginx" or "frpc" or "frps";
-        public Task<ComponentStateView> StateAsync(string componentId, CancellationToken ct) => Task.FromResult(new ComponentStateView(id,
+        public Task<ComponentStateView> StateAsync(string componentId, CancellationToken ct) => Task.FromResult(ComponentViewFixture.Create(id,
             new(id, "host", 42, RuntimeOwnership.Absent, Pin ? ComponentSourceMode.ManagedArchive : ComponentSourceMode.SystemPackage,
                 new("linux", "x64", null, null, Pin ? RuntimeInstallMode.Archive : RuntimeInstallMode.SystemPackage, "systemd"), null, false),
             Pin ? [new(ComponentSourceMode.ManagedArchive, "linux", true, null)]
@@ -167,7 +167,12 @@ internal static class ComponentInstallEntryChecks
 }
 public class EntrySession : SiteEditorSession
 {
-    protected override object? Invoke(MethodInfo? method, object?[]? args) => method!.Name == "GetAccessTokenAsync" ? Task.FromResult("token") : base.Invoke(method, args);
+    protected override object? Invoke(MethodInfo? method, object?[]? args) => method!.Name switch
+    {
+        "GetAccessTokenAsync" => Task.FromResult("token"),
+        "get_AssignedRole" => RelaxKonOS.Protocol.Workspace.DeviceRole.Controller,
+        _ => base.Invoke(method, args)
+    };
 }
 
 public class ComponentGitStatusFixture : DispatchProxy

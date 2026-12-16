@@ -14,7 +14,7 @@ using RelaxKonOS.ServerModule.Tunnels.Contracts;
 namespace RelaxKonOS.Server.Tunnels;
 
 /// <summary>Applies validated desired state to isolated frpc child processes. It never downloads FRP or forwards traffic.</summary>
-public sealed class FrpTunnelProvider(IServiceScopeFactory scopes, IHostEnvironment environment, IRuntimeManager runtimes, ManagedRuntimeOperations windowsRuntime, Func<ITunnelExecution> execution) : ITunnelProvider, IHostedService
+public sealed partial class FrpTunnelProvider(IServiceScopeFactory scopes, IHostEnvironment environment, IRuntimeManager runtimes, ManagedRuntimeOperations windowsRuntime, Func<ITunnelExecution> execution) : ITunnelProvider, IHostedService
 {
     private readonly ConcurrentDictionary<Guid, SemaphoreSlim> _profileLocks = new();
     private readonly ConcurrentDictionary<Guid, ManagedProcess> _processes = new();
@@ -286,6 +286,9 @@ public sealed class FrpTunnelProvider(IServiceScopeFactory scopes, IHostEnvironm
     }
     private static void SetPrivateDirectory(string path) { if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute); }
     private static void SetPrivateFile(string path) { if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite); }
-    private sealed record ManagedProcess(Process Process, int ProcessId, DateTime StartedAt, bool IsManaged);
+    private sealed record ManagedProcess(Process Process, int ProcessId, DateTime StartedAt, bool IsManaged)
+    {
+        internal Guid Generation { get; } = Guid.NewGuid();
+    }
     private sealed record RuntimeSnapshot(TunnelConnectionState State, string ProblemCode);
 }

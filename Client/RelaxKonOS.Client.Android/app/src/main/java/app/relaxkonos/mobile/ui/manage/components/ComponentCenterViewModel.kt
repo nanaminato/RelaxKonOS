@@ -167,7 +167,7 @@ class ComponentCenterViewModel(
         if (mutable.value.busy || session.state.value !== active) return
         val view = mutable.value.rows.firstOrNull { it.componentId == componentId }?.view ?: return
         val state = view.state ?: return
-        if (componentId !in setOf("nginx", "frpc", "frps") || state.mode != "managedArchive" || state.ownership != "managed" ||
+        if (!active.controller || !view.canEnter("update") || componentId !in setOf("nginx", "frpc", "frps") || state.mode != "managedArchive" || state.ownership != "managed" ||
             view.recoveryRequired || view.problems.isNotEmpty()) return
         releaseWork?.cancel()
         val choice = ComponentReleaseChoice(componentId, state)
@@ -200,7 +200,7 @@ class ComponentCenterViewModel(
         if (session.state.value !== active || mutable.value.busy || mutable.value.releases !== choice || choice.loading || choice.failed ||
             choice.releases.none { it.version == version }) return
         val view = mutable.value.rows.firstOrNull { it.componentId == choice.componentId }?.view ?: return
-        if (view.state != choice.reviewed || view.recoveryRequired || view.problems.isNotEmpty()) return
+        if (!active.controller || !view.canEnter("update") || view.state != choice.reviewed || view.recoveryRequired || view.problems.isNotEmpty()) return
         closeReleases()
         if (choice.componentId == "nginx") submit(active, InstallationKind.Install, NginxInstallationRequest(true, version))
         else maintainFrp(active, choice.componentId, InstallationKind.Upgrade, version)
@@ -217,6 +217,7 @@ class ComponentCenterViewModel(
         if (mutable.value.busy || session.state.value !== active) return
         val view = mutable.value.rows.firstOrNull { it.componentId == componentId }?.view ?: return
         val component = view.state ?: return
+        if (!active.controller || !view.canEnter(change.wire.lowercase())) return
         // The host grants install to an absent component and update/uninstall to a managed package
         // or to an external system package whose installed identity it independently verified.
         if (change == ComponentChange.Install) { if (component.ownership != "absent") return }
@@ -253,6 +254,9 @@ class ComponentCenterViewModel(
     fun confirmChange(active: SessionState.Active, provider: ElevationAnswerProvider) {
         val review = mutable.value.review ?: return
         if (mutable.value.busy || session.state.value !== active || review.componentId.isEmpty()) return
+        val latest = mutable.value.rows.firstOrNull { it.componentId == review.componentId }?.view ?: return
+        if (!active.controller || !latest.canEnter(review.change.wire.lowercase()) ||
+            latest.state?.hostId != review.plan.hostId || latest.state?.revision != review.plan.expectedRevision) return
         action?.cancel()
         action = viewModelScope.launch {
             mutable.value = mutable.value.copy(busy = true, actionProblem = null)
@@ -281,6 +285,7 @@ class ComponentCenterViewModel(
     fun installArchiveFromFile(active: SessionState.Active, componentId: String, version: String, referenceId: String) {
         if (mutable.value.busy || session.state.value !== active) return
         if (!validFileInstall(componentId, version, referenceId)) return
+        if (!active.controller || mutable.value.rows.firstOrNull { it.componentId == componentId }?.view?.canEnter("install") != true) return
         val target = version.trim()
         val request: InstallationRequest = when (componentId) {
             "nginx" -> NginxInstallationRequest(true, target, referenceId)
@@ -298,6 +303,13 @@ class ComponentCenterViewModel(
         version: String? = null, rollback: Boolean = false) {
         if (mutable.value.busy || session.state.value !== active) return
         if (!validFrpMaintenance(componentId, kind, version.orEmpty(), rollback)) return
+        val required = when (kind) {
+            InstallationKind.Upgrade -> "update"
+            InstallationKind.Uninstall -> "uninstall"
+            InstallationKind.Repair -> if (rollback) "rollback" else "repair"
+            else -> return
+        }
+        if (!active.controller || mutable.value.rows.firstOrNull { it.componentId == componentId }?.view?.canEnter(required) != true) return
         val request = FrpInstallationRequest(true, version?.trim()?.takeIf(String::isNotBlank), rollback)
         submit(active, kind, request)
     }
@@ -335,6 +347,7 @@ class ComponentCenterViewModel(
      */
     fun uninstallNginx(active: SessionState.Active, componentId: String) {
         if (!validNginxUninstall(componentId) || mutable.value.busy || session.state.value !== active) return
+        if (!active.controller || mutable.value.rows.firstOrNull { it.componentId == componentId }?.view?.canEnter("uninstall") != true) return
         submit(active, InstallationKind.Uninstall, NginxInstallationRequest(true))
     }
 
@@ -345,6 +358,7 @@ class ComponentCenterViewModel(
         val view = mutable.value.rows.firstOrNull { it.componentId == "tailscale" }?.view ?: return
         val component = view.state ?: return
         if (component.revision != expectedRevision) return
+        if (maintenance in setOf("ConfigureOfficialSource", "RefreshSources") && !view.canEnter("repair")) return
         val target = when (maintenance) {
             "ConfigureOfficialSource" -> {
                 if (component.mode != "systemPackage" || "component.host_policy_required" !in view.problems) return
@@ -355,7 +369,7 @@ class ComponentCenterViewModel(
                 "00000000-0000-0000-0000-000000000000"
             }
             "Stop", "Close" -> {
-                if (!view.recoveryRequired) return
+                if (!view.recoveryRequired || !view.canEnter("recover")) return
                 view.pendingOperationId ?: return
             }
             else -> return

@@ -1,6 +1,6 @@
 using System.Diagnostics;
+using RelaxKonOS.Protocol.UserExecution;
 using System.Text.Json;
-using System.Collections.Concurrent;
 using System.Security.Cryptography;
 using System.Text;
 using Microsoft.AspNetCore.DataProtection;
@@ -9,20 +9,18 @@ using RelaxKonOS.ServerModule.Git.Contracts;
 
 namespace RelaxKonOS.ServerModule.Git;
 
-/// <summary>Singleton service that invokes the host git CLI and manages repository registrations.
-/// Write operations are serialized per-repository via SemaphoreSlim to avoid index.lock conflicts.
-/// Runtime state (status/branches/log/diff) is never persisted—only GitRepository registration records.</summary>
+/// <summary>Singleton service that invokes the host git CLI for host-validated worktrees.
+/// Write operations are serialized by host-owned common and worktree directory identities.
+/// Runtime state (status/branches/log/diff) is never persisted—favorites are managed by the host.</summary>
 public sealed partial class LocalGitRepositoryService(
-    IGitRepositoryStorage storage,
+    Lazy<IGitCredentialStore> credentialStore,
     IHostGitCli gitCli,
     IDataProtectionProvider dataProtection,
     ILogger<LocalGitRepositoryService> logger,
     IGitRepositoryHost host) : IGitRepositoryService, IDisposable
 {
     private const int MaxDiffPatchSize = 200 * 1024; // 200KB
-    private static readonly TimeSpan SemaphoreTimeout = TimeSpan.FromSeconds(3);
 
-    private readonly ConcurrentDictionary<Guid, SemaphoreSlim> _writeLocks = new();
     private readonly IDataProtector _credentialProtector = dataProtection.CreateProtector("RelaxKonOS.GitCredentials.v2");
 
     // ── Host Git engine probe & install ──
@@ -56,78 +54,91 @@ public sealed partial class LocalGitRepositoryService(
         return OperatingSystem.IsLinux() && File.Exists("/usr/bin/apt-get");
     }
 
-    // ── Repository registration ──
-
-    public async Task<IReadOnlyList<GitRepositoryDto>> ListRepositoriesAsync(Guid userId, CancellationToken cancellationToken = default)
-    {
-        var repos = await storage.ListAsync(userId, cancellationToken);
-        return repos.Select(repo => repo.ToDto()).ToArray();
-    }
-
-    public async Task<GitRepositoryDto?> GetRepositoryAsync(Guid id, Guid userId, CancellationToken cancellationToken = default)
-    {
-        var repo = await storage.FindAsync(id, userId, cancellationToken);
-        if (repo is null) return null;
-        var (branch, upstream, ahead, behind, isDetached, uncommitted) = await GetBranchSummaryAsync(repo.Path, cancellationToken);
-        return repo.ToDto(branch, null, ahead, behind, !string.IsNullOrEmpty(upstream), uncommitted);
-    }
-
-    public async Task<GitRepositoryDto> RegisterRepositoryAsync(GitRepositoryRegistration registration, Guid userId, CancellationToken cancellationToken = default)
-    {
-        if (!Path.IsPathRooted(registration.Path))
-            throw new ArgumentException("Repository path must be absolute.", nameof(registration.Path));
-        var gitPath = ResolveGitPathOrThrow();
-
-        // Opening the working directory and checking the worktree must use the same
-        // execution identity. The service account need not be able to traverse a user's home.
-        var revParse = await RunGitAsync(gitPath, registration.Path, ["rev-parse", "--is-inside-work-tree"], cancellationToken);
-        if (!revParse.Success)
-            throw new ArgumentException($"The path is not a Git repository: {DescribeGitFailure(revParse)}", nameof(registration.Path));
-        if (!revParse.Output.Trim().Equals("true", StringComparison.OrdinalIgnoreCase))
-            throw new ArgumentException("The path is not a Git repository.", nameof(registration.Path));
-
-        var repo = new GitRepositoryRecord
-        {
-            Id = Guid.NewGuid(),
-            UserId = userId,
-            Name = registration.Name,
-            Path = registration.Path,
-            CreatedAt = DateTimeOffset.UtcNow
-        };
-        await storage.AddAsync(repo, cancellationToken);
-        return repo.ToDto();
-    }
-
-    public Task<bool> UnregisterRepositoryAsync(Guid id, Guid userId, CancellationToken cancellationToken = default)
-        => storage.RemoveAsync(id, userId, cancellationToken);
-
     // ── Real-time git operations ──
 
-    public async Task<GitStatusDto> GetStatusAsync(Guid id, Guid userId, CancellationToken cancellationToken = default)
+    public async Task<GitStatusDto> GetStatusAsync(GitWorktreeTarget target, Guid userId, CancellationToken cancellationToken = default)
     {
-        var repo = await GetRepoOrThrowAsync(id, userId, cancellationToken);
-        var gitPath = ResolveGitPathOrThrow();
-        var result = await RunGitAsync(gitPath, repo.Path, ["status", "--porcelain=v2", "--branch", "-uall"], cancellationToken);
-        if (!result.Success)
-            throw new InvalidOperationException($"git status failed: {result.Error}");
-        return ParseStatus(result.Output, await ReadConfigVersionAsync(gitPath, repo.Path, cancellationToken));
+        return await ReadStatusAsync(target, userId, null, cancellationToken);
     }
 
-    public async Task<GitOperationResult> CommitAsync(Guid id, Guid userId, GitCommitRequest request, CancellationToken cancellationToken = default)
+    private async Task<GitStatusDto> ReadStatusAsync(GitWorktreeTarget target, Guid userId,
+        IReadOnlyList<string>? selection, CancellationToken cancellationToken)
     {
-        var repo = await GetRepoOrThrowAsync(id, userId, cancellationToken);
+        var repo = RequireTarget(target, userId, cancellationToken);
         var gitPath = ResolveGitPathOrThrow();
-        return await WithWriteLockAsync(id, async () =>
+        var result = await RunGitAsync(gitPath, repo.Root, ["status", "--porcelain=v2", "--branch", "-uall"], cancellationToken);
+        if (!result.Success)
+            throw new InvalidOperationException($"git status failed: {result.Error}");
+        // Porcelain v2 carries branch.oid, branch.head, staged blob IDs, modes and conflict stages.
+        // This binds index actions only. It cannot prove the bytes of an unstaged file.
+        var revision = Convert.ToHexStringLower(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(
+            new[] { repo.RootId, repo.AdminId, repo.CommonId, result.Output })));
+        var status = ParseStatus(result.Output, await ReadConfigVersionAsync(gitPath, repo.Root, cancellationToken), revision);
+        if (selection is { Count: 0 }) return status;
+        var selected = selection?.ToHashSet(StringComparer.Ordinal);
+        var paths = status.Staged.Concat(status.Unstaged).Concat(status.Untracked).Concat(status.Conflicts)
+            .Select(change => change.Path).Distinct(StringComparer.Ordinal)
+            .Where(path => (selected == null || selected.Contains(path)) && GitDirectoryIdentity.ValidTextPath(path));
+        var versions = new Dictionary<string, string?>(StringComparer.Ordinal);
+        foreach (var batch in paths.Chunk(GitDirectoryIdentity.RevisionBatchSize))
         {
+            var hashes = await host.FileRevisionsAsync(repo, batch, cancellationToken);
+            if (hashes.Length != batch.Length) throw new InvalidOperationException("Invalid Git revision batch.");
+            for (var i = 0; i < batch.Length; i++) versions.Add(batch[i], hashes[i]);
+        }
+        GitFileChangeDto Attach(GitFileChangeDto change) =>
+            change with { ContentRevision = versions.GetValueOrDefault(change.Path) };
+        string? workspace = null;
+        if (selection == null && status.Staged.Concat(status.Unstaged).Concat(status.Untracked).Concat(status.Conflicts)
+            .All(file => versions.GetValueOrDefault(file.Path) != null))
+        {
+            var refs = await RunGitAsync(gitPath, repo.Root,
+                ["for-each-ref", "--format=%(refname) %(objectname) %(symref)"], cancellationToken);
+            if (refs.Success && refs.Output.Length <= 4 * 1024 * 1024)
+            {
+                var evidence = new List<string> { status.StatusRevision, status.ConfigVersion, refs.Output };
+                foreach (var (path, value) in versions.OrderBy(pair => pair.Key, StringComparer.Ordinal))
+                {
+                    evidence.Add(path);
+                    evidence.Add(value!);
+                }
+                workspace = Convert.ToHexStringLower(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(evidence)));
+            }
+        }
+        return status with
+        {
+            WorkspaceRevision = workspace,
+            Staged = status.Staged.Select(Attach).ToArray(), Unstaged = status.Unstaged.Select(Attach).ToArray(),
+            Untracked = status.Untracked.Select(Attach).ToArray(), Conflicts = status.Conflicts.Select(Attach).ToArray()
+        };
+    }
+
+    private async Task<bool> MatchesReviewAsync(GitWorktreeTarget target, Guid user, IReadOnlyList<string> paths,
+        GitOperationPreconditions? expected, CancellationToken ct)
+    {
+        if (expected == null || !expected.ValidFor(paths)) return false;
+        var actual = (await ReadStatusAsync(target, user, paths, ct)).Review(paths);
+        return actual != null && actual.StatusRevision == expected.StatusRevision
+            && actual.ContentRevisions.SequenceEqual(expected.ContentRevisions);
+    }
+
+    public async Task<GitOperationResult> CommitAsync(GitWorktreeTarget target, Guid userId, GitCommitRequest request, CancellationToken cancellationToken = default)
+    {
+        var repo = RequireTarget(target, userId, cancellationToken);
+        var gitPath = ResolveGitPathOrThrow();
+        return await WithWriteLockAsync(repo, userId, cancellationToken, async () =>
+        {
+            if (!await MatchesReviewAsync(repo, userId, request.Paths, request.Expected, cancellationToken))
+                return new GitOperationResult(false, "status_changed");
             if (request.Paths.Count > 0)
             {
                 foreach (var path in request.Paths)
-                    if (!IsPathSafe(repo.Path, path))
+                    if (!IsPathSafe(repo.Root, path))
                         return new GitOperationResult(false, "commit", Message: $"Path outside repository: {path}");
-                var add = await RunGitAsync(gitPath, repo.Path, ["add", "--", .. request.Paths], cancellationToken);
+                var add = await RunGitAsync(gitPath, repo.Root, ["--literal-pathspecs", "add", "--", .. request.Paths], cancellationToken);
                 if (!add.Success) return new GitOperationResult(false, "commit", Message: add.Error);
             }
-            var args = new List<string> { "commit", "-m", request.Message };
+            var args = new List<string> { "--literal-pathspecs", "commit", "-m", request.Message };
             if (request.Amend) args.Add("--amend");
             // --only commits the requested paths without sweeping unrelated staged work into a
             // mobile one-file commit. Git itself rejects unresolved conflicts on these paths.
@@ -137,18 +148,18 @@ public sealed partial class LocalGitRepositoryService(
                 args.Add("--");
                 args.AddRange(request.Paths);
             }
-            var result = await RunGitAsync(gitPath, repo.Path, [.. args], cancellationToken);
+            var result = await RunGitAsync(gitPath, repo.Root, [.. args], cancellationToken);
             return new GitOperationResult(result.Success, "commit", Message: result.Success ? null : result.Error);
         });
     }
 
-    public async Task<GitOperationResult> MergeBranchAsync(Guid id, Guid userId, GitMergeRequest request, CancellationToken cancellationToken = default)
+    public async Task<GitOperationResult> MergeBranchAsync(GitWorktreeTarget target, string expectedRevision, Guid userId, GitMergeRequest request, CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(request.Source))
             return new GitOperationResult(false, "merge", Message: "Source branch is required.");
-        var repo = await GetRepoOrThrowAsync(id, userId, cancellationToken);
+        var repo = RequireTarget(target, userId, cancellationToken);
         var gitPath = ResolveGitPathOrThrow();
-        return await WithWriteLockAsync(id, async () =>
+        return await WithWorkspaceRevisionAsync(repo, expectedRevision, userId, cancellationToken, async () =>
         {
             var args = new List<string> { "merge" };
             switch ((request.Strategy ?? "merge").Trim().ToLowerInvariant())
@@ -172,8 +183,8 @@ public sealed partial class LocalGitRepositoryService(
             }
             args.Add(request.Source);
 
-            var result = await RunGitAsync(gitPath, repo.Path, [.. args], cancellationToken);
-            var conflicts = await TryGetConflictPathsAsync(gitPath, repo.Path, cancellationToken);
+            var result = await RunGitAsync(gitPath, repo.Root, [.. args], cancellationToken);
+            var conflicts = await TryGetConflictPathsAsync(gitPath, repo.Root, cancellationToken);
             // 与 pull/revert 同语义：即使 git exit != 0，只要检测到冲突文件就仍然返回 Success=false 但带 Conflicts 负载
             return new GitOperationResult(result.Success, "merge",
                 Conflicts: conflicts,
@@ -183,69 +194,35 @@ public sealed partial class LocalGitRepositoryService(
 
     // ── 路径探测与初始化 ──
 
-    public async Task<GitRepositoryProbeDto> ProbeRepositoryAsync(string path, Guid userId, CancellationToken cancellationToken = default)
+    public async Task<string?> InspectPlainAsync(string path, Guid userId, CancellationToken cancellationToken)
     {
-        if (string.IsNullOrWhiteSpace(path))
-            throw new ArgumentException("Repository path must not be empty.", nameof(path));
-        if (!Path.IsPathRooted(path))
-            throw new ArgumentException("Repository path must be absolute.", nameof(path));
-        var gitPath = ResolveGitPathOrThrow();
-
-        // Let the effective Git identity open the directory, as in registration.
-        var revParse = await RunGitAsync(gitPath, path, ["rev-parse", "--is-inside-work-tree"], cancellationToken);
-        if (!revParse.Success)
-            return new GitRepositoryProbeDto(false, Problem: DescribeGitFailure(revParse));
-        if (!revParse.Output.Trim().Equals("true", StringComparison.OrdinalIgnoreCase))
-            return new GitRepositoryProbeDto(false);
-
-        // 是否有提交
-        var headSha = await RunGitAsync(gitPath, path, ["rev-parse", "HEAD"], cancellationToken);
-        var hasCommits = headSha.Success && !string.IsNullOrWhiteSpace(headSha.Output.Trim());
-
-        string? currentBranch = null;
-        string? defaultBranch = null;
-        if (hasCommits)
-        {
-            var branchResult = await RunGitAsync(gitPath, path, ["rev-parse", "--abbrev-ref", "HEAD"], cancellationToken);
-            if (branchResult.Success)
-            {
-                var name = branchResult.Output.Trim();
-                currentBranch = string.IsNullOrEmpty(name) || name == "HEAD" ? null : name;
-            }
-        }
-
-        var defaultBranchResult = await RunGitAsync(gitPath, path,
-            ["config", "--get", "init.defaultBranch"], cancellationToken);
-        if (defaultBranchResult.Success)
-        {
-            var db = defaultBranchResult.Output.Trim();
-            defaultBranch = string.IsNullOrEmpty(db) ? null : db;
-        }
-        defaultBranch ??= "main";
-
-        return new GitRepositoryProbeDto(true, hasCommits, currentBranch, defaultBranch,
-            await GetRemotesAsync(gitPath, path, cancellationToken));
+        if (userId == Guid.Empty || host.CurrentUserId != userId || !ValidNativePath(path)) return null;
+        var git = ResolveGitPathOrThrow();
+        var revision = await host.PlainRevisionAsync(path, cancellationToken);
+        if (revision is not { Length: 64 }) return null;
+        var state = await RunGitAsync(git, path, ["rev-parse", "--is-inside-work-tree", "--is-bare-repository"], cancellationToken);
+        if (state.Success || state.ExitCode != 128 || state.Output.Length != 0) return null;
+        var config = await RunGitAsync(git, path, ["config", "--list", "--null"], cancellationToken);
+        cancellationToken.ThrowIfCancellationRequested();
+        if (!config.Success || host.CurrentUserId != userId) return null;
+        return revision == await host.PlainRevisionAsync(path, cancellationToken) ? revision : null;
     }
 
-    public async Task<GitOperationResult> InitRepositoryAsync(string path, Guid userId, CancellationToken cancellationToken = default)
+    public async Task<GitOperationResult> InitRepositoryAsync(GitInitRequest request, Guid userId, CancellationToken cancellationToken = default)
     {
-        if (string.IsNullOrWhiteSpace(path))
-            throw new ArgumentException("Repository path must not be empty.", nameof(path));
-        if (!Path.IsPathRooted(path))
-            throw new ArgumentException("Repository path must be absolute.", nameof(path));
-        // No Directory.Exists here on purpose: that check would run as the Server account, and a path
-        // the effective user can open is routinely invisible to it (a 0700 home directory is the
-        // normal case). Git decides existence and permission under the identity that will use the
-        // repository, exactly as registration and probing do; only a missing path is reported as one.
-        var gitPath = ResolveGitPathOrThrow();
-
-        var initResult = await RunGitAsync(gitPath, path, ["init"], cancellationToken);
-        if (initResult.Error == PathNotFoundCode)
-            throw new ArgumentException("Repository path does not exist.", nameof(path));
-        if (!initResult.Success)
-            return new GitOperationResult(false, "init", Message: DescribeGitFailure(initResult));
-        // git init 输出形如 "Initialized empty Git repository in /path/.git/"；不解析也行。
-        return new GitOperationResult(true, "init");
+        if (userId == Guid.Empty || host.CurrentUserId != userId || !ValidNativePath(request.Path)
+            || request.ExpectedDirectoryRevision is not { Length: 64 } expected || !expected.All(char.IsAsciiHexDigit))
+            throw new ArgumentException("Invalid initialization request.");
+        var rootId = await host.DirectoryIdentityAsync(request.Path, cancellationToken);
+        using var lease = await host.AcquireWriteAsync(rootId, rootId, rootId, cancellationToken);
+        if (lease is null) return new(false, "busy");
+        if (await InspectPlainAsync(request.Path, userId, cancellationToken) != expected
+            || rootId != await host.DirectoryIdentityAsync(request.Path, cancellationToken)
+            || host.CurrentUserId != userId)
+            return new(false, "directory_changed");
+        cancellationToken.ThrowIfCancellationRequested();
+        var result = await RunGitAsync(ResolveGitPathOrThrow(), request.Path, ["init"], cancellationToken);
+        return result.Success ? new(true, "init") : new(false, "init", Message: "git.init_failed");
     }
 
     // ── Helpers ──
@@ -257,21 +234,12 @@ public sealed partial class LocalGitRepositoryService(
     private string ResolveGitPathOrThrow() => ResolveGitPath() is { Length: > 0 } path ? path
         : throw new InvalidOperationException("Git executable not found on the host.");
 
-    private async Task<GitRepositoryRecord> GetRepoOrThrowAsync(Guid id, Guid userId, CancellationToken cancellationToken)
+    private GitWorktreeTarget RequireTarget(GitWorktreeTarget target, Guid user, CancellationToken ct)
     {
-        return await storage.FindAsync(id, userId, cancellationToken)
-            ?? throw new InvalidOperationException($"Repository {id} not found.");
-    }
-
-    private async Task<(string branch, string? upstream, int ahead, int behind, bool isDetached, int uncommitted)> GetBranchSummaryAsync(string repoPath, CancellationToken cancellationToken)
-    {
-        var gitPath = ResolveGitPath();
-        if (string.IsNullOrEmpty(gitPath)) return ("unknown", null, 0, 0, false, 0);
-        var result = await RunGitAsync(gitPath, repoPath, ["status", "--porcelain=v2", "--branch", "-uall"], cancellationToken);
-        if (!result.Success) return ("unknown", null, 0, 0, false, 0);
-        var status = ParseStatus(result.Output, await ReadConfigVersionAsync(gitPath, repoPath, cancellationToken));
-        var uncommitted = status.Staged.Count + status.Unstaged.Count + status.Untracked.Count + status.Conflicts.Count;
-        return (status.Branch, status.Upstream, status.Ahead, status.Behind, status.IsDetached, uncommitted);
+        ct.ThrowIfCancellationRequested();
+        if (user == Guid.Empty || target.SubjectId != user || host.CurrentUserId != user)
+            throw new InvalidOperationException("Worktree is unavailable.");
+        return target;
     }
 
     private async Task<string> ReadConfigVersionAsync(string gitPath, string root, CancellationToken ct)
@@ -285,8 +253,6 @@ public sealed partial class LocalGitRepositoryService(
 
     public void Dispose()
     {
-        foreach (var gate in _writeLocks.Values) gate.Dispose();
-        _writeLocks.Clear();
         _consoleRecords.Clear();
     }
 

@@ -1,5 +1,13 @@
 # RelaxKonOS Workspace 模型设计文档
 
+## 壁纸文件生命周期
+
+SQLite 缓存只记录被替换的图片 ID。刷盘成功且持久化修订与当前 Desktop 修订一致时，在同一写锁内排除仍在用的图片，再清理旧引用。缓存接收、刷盘失败、过期回执和冲突都不能触发旧图删除。清理失败写入独立警告，下次同一根成功刷盘时再试。清理队列只在内存中，退出或崩溃后可能遗留无引用图片，不扫描目录推断归属。内存模式没有持久化确认，不自动清理被替换的图片。明确提交冲突时只清理本次未被接受的新文件。
+
+## 自定义壁纸上传
+
+桌面端打开文件选择器前捕获登录、工作空间和 Desktop 偏好修订。POST 壁纸时以 multipart/form-data 提交 file，并使用强 ETag 格式的 If-Match，例如初次保存为 `"0"`。缺失、格式非法和修订冲突分别返回 428、400 和 409。服务端在读取表单前检查修订，以同一修订有条件地保存新引用。成功响应为这次提交的偏好快照，不能据此推断 SQLite 已刷盘。
+
 > 本文档定义 RelaxKonOS 的用户环境模型：User、Workspace、Device、Session、Controller / Observer、Workspace 生命周期、多设备连接模型。
 >
 > 本文档描述 RelaxKonOS 作为**云操作系统**时的运行模型。**落地状态**：Workspace 持久化已实现（EF Core + SQLite，User/Workspace(含 TerminalSettings)/Device 落库）；终端 PTY 会话由 `TerminalSessionManager` 持有，断开仅 detach 保留、再次登录 `Start(Attach)` 回放 1MB 缓冲恢复；多设备 Controller/Observer 协调、Workspace 生命周期（Idle/Sleep）等待后续实现。详见 [`RelaxKonOS.Storage.md`](../platform/RelaxKonOS.Storage.md) 与 [`RelaxKonOS.Terminal.md`](../applications/RelaxKonOS.Terminal.md)。
@@ -157,7 +165,9 @@ Desktop
   Icons:     Browser, Terminal, Explorer    (desktopDisplay.visibleAppIds 过滤)
 ```
 
-除偏好 JSON 外，窗口位置与尺寸作为独立的 Workspace 状态持久化：`WorkspaceWindowLayoutDto.Windows: IReadOnlyList<WindowSizeDto>(key,width,height)`，每个 key 由应用自身声明（例如 `appId + ":" + windowInstanceId`）。路由 `GET/PUT /workspaces/{id}/window-layout` 读写该快照，登录后 `PreferencesSync` 按 key 恢复窗口尺寸（位置由窗口管理器的"打开偏好"策略再次决定）。
+窗口尺寸存储在注册表 `Workspace\\WindowManager` 根。GET `/api/v1.0/workspaces/{id}/window-layouts` 返回 `{value, revision, persistedRevision}`，其中 `value.windows` 按应用声明的键保存宽高。PUT 同一路由提交 `{value, expectedRevision}` 并返回新快照。缺失、负数、过期修订分别返回 428、400、409。仅确认缺失的根以 0 首次保存。未刷盘时 persistedRevision 为空。
+
+桌面 WindowLayoutStore 按服务、用户、工作空间、登录会话和设备隔离尺寸。读取失败时仅保留当前会话内的尺寸。读取期间发生的调整优先于迟到快照。冲突时停止自动提交，当前登录的本地尺寸保留到切换会话，重新登录后加载服务器快照。显式断开前尝试限时保存，退出后不补写。SSH 桌面不使用被挂起的工作空间布局。
 
 ---
 
@@ -474,7 +484,7 @@ User → One Persistent Workspace → Multiple Device Session
 > - **桌面体验**：`DesktopExperiencePreferencesDto`（`appearance`：mode/paletteId/accentOverride/customPalettes[]，每调色板包含 Light/Dark 双色变体，需通过 ThemePaletteValidator 对比度校验；`systemStyleId`：系统风格的用户意图，可用性由设备本地的 SystemStyleRegistry 解析；`shell`：桌面布局选择）。三者独立存储，可自由组合，详见 [`RelaxKonOS.SystemStyle.md`](../desktop/RelaxKonOS.SystemStyle.md)。
 > - **桌面显示**：`DesktopDisplaySettingsDto`（内置应用显隐、可见应用白名单、服务器桌面文件/快捷方式、首次配置完成位）。
 > - **文本编码**：`notepadDefaultEncoding` / `codeEditorDefaultEncoding` 默认均为 `UTF-8`。记事本独立包通过宿主管理的编码设置接口使用原工作区字段，并复用 Code Editor 的编码对话框。见[记事本](../applications/RelaxKonOS.Notepad.md)。
-> - **窗口布局**：`WorkspaceWindowLayoutDto` 作为独立 Workspace 状态（GET/PUT `/workspaces/{id}/window-layout`），保存每个窗口 key 的 (width,height)，登录后恢复尺寸。
+> - 窗口布局通过 GET/PUT `/api/v1.0/workspaces/{id}/window-layouts` 按注册表根修订读写，登录后恢复尺寸。
 >
 > 终端外观配置 TerminalSettings 随 Workspace 以 JSON 列持久，跨重启保留。终端 PTY 会话由 `TerminalSessionManager` 持有（与 Hub 连接解耦），断开仅 detach 保留、再次登录 `Start(Attach)` 回放 1MB 环形缓冲恢复历史输出——契合 §7 Runtime State "Client 断开 → Workspace Running → Runtime Continue → 重新连接 Restore" 模型。详见 [`RelaxKonOS.Storage.md`](../platform/RelaxKonOS.Storage.md)、[`RelaxKonOS.Terminal.md`](../applications/RelaxKonOS.Terminal.md) 与 [`RelaxKonOS.Settings.md`](../desktop/RelaxKonOS.Settings.md)。
 

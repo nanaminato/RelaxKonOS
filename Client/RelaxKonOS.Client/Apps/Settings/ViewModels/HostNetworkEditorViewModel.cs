@@ -121,6 +121,11 @@ public sealed partial class HostNetworkEditorViewModel : ObservableObject, IDisp
             Gateway = value.Value.Gateways.FirstOrDefault(g => g.Contains('.')) ?? "";
             DnsServers = string.Join(", ", value.Value.DnsServers.Where(d => d.Contains('.')));
         }
+        else
+        {
+            Dhcp = AutomaticDns = false;
+            Address = PrefixLength = Gateway = DnsServers = "";
+        }
         SetProblem();
         OnPropertyChanged(nameof(HasDetails)); OnPropertyChanged(nameof(UnavailableReason)); OnPropertyChanged(nameof(HasUnavailableReason));
         UpdateCommands();
@@ -136,7 +141,8 @@ public sealed partial class HostNetworkEditorViewModel : ObservableObject, IDisp
         {
             var connection = _service.CaptureConnection();
             var snapshot = await _service.ReadAsync(connection);
-            if (_disposed || generation != _generation || !_service.IsCurrent(connection)) return;
+            if (_disposed || generation != _generation) return;
+            if (!_service.IsCurrent(connection)) throw new InvalidOperationException("settings.connection_changed");
             _connection = connection;
             var selectedId = SelectedAdapter?.Value.Id;
             Adapters.Clear();
@@ -144,7 +150,14 @@ public sealed partial class HostNetworkEditorViewModel : ObservableObject, IDisp
             SelectedAdapter = Adapters.FirstOrDefault(a => a.Value.Id == selectedId) ?? Adapters.FirstOrDefault();
             OnPropertyChanged(nameof(Target));
         }
-        catch (Exception error) { if (generation == _generation) Failure(error, "settings.network.read_failed"); }
+        catch (Exception error)
+        {
+            if (_disposed || generation != _generation) return;
+            _connection = null;
+            Adapters.Clear();
+            SelectedAdapter = null;
+            Failure(error, "settings.network.read_failed");
+        }
         finally { IsBusy = false; }
     }
 

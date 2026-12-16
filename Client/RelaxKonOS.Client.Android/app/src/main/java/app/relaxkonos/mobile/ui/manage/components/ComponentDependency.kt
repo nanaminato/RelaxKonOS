@@ -60,11 +60,11 @@ enum class ComponentDependencyVerdict { Ready, Missing, Recovery, Busy, Unknown 
  */
 fun componentVerdict(read: ComponentRead): ComponentDependencyVerdict {
     val view = read.view ?: return ComponentDependencyVerdict.Unknown
-    // A pending operation is the live task; ComponentStateView.recoveryRequired already folds it in,
-    // so it must be checked first or a running install would read as a broken transaction.
-    if (view.pendingOperationId != null) return ComponentDependencyVerdict.Busy
     if (view.recoveryRequired) return ComponentDependencyVerdict.Recovery
+    if (view.operationStatus == "active") return ComponentDependencyVerdict.Busy
+    if (view.operationStatus == "reviewRequired") return ComponentDependencyVerdict.Unknown
     val state = view.state ?: return if (view.unsupported) ComponentDependencyVerdict.Ready else ComponentDependencyVerdict.Unknown
+    if (view.outcome != "complete" || state.ownership == "unknown") return ComponentDependencyVerdict.Unknown
     return if (state.ownership == "absent") ComponentDependencyVerdict.Missing else ComponentDependencyVerdict.Ready
 }
 
@@ -72,12 +72,14 @@ fun componentVerdict(read: ComponentRead): ComponentDependencyVerdict {
 fun dependencyVerdict(reads: List<ComponentRead>): ComponentDependencyVerdict {
     if (reads.isEmpty()) return ComponentDependencyVerdict.Ready
     val verdicts = reads.map(::componentVerdict)
-    if (verdicts.any { it == ComponentDependencyVerdict.Ready }) return ComponentDependencyVerdict.Ready
-    for (kind in listOf(ComponentDependencyVerdict.Recovery, ComponentDependencyVerdict.Busy,
-        ComponentDependencyVerdict.Missing, ComponentDependencyVerdict.Unknown)) {
-        if (verdicts.any { it == kind }) return kind
-    }
-    return ComponentDependencyVerdict.Ready
+    // An unsupported provider does not block entry on its own or establish a usable sibling.
+    if (reads.all { it.view?.unsupported == true && it.view.operationStatus == "none" } ||
+        reads.indices.any { verdicts[it] == ComponentDependencyVerdict.Ready && reads[it].view?.unsupported == false }
+    ) return ComponentDependencyVerdict.Ready
+    if (ComponentDependencyVerdict.Recovery in verdicts) return ComponentDependencyVerdict.Recovery
+    if (ComponentDependencyVerdict.Busy in verdicts) return ComponentDependencyVerdict.Busy
+    return if (verdicts.all { it == ComponentDependencyVerdict.Missing }) ComponentDependencyVerdict.Missing
+    else ComponentDependencyVerdict.Unknown
 }
 
 /** A blocked entry; [rows] keeps the host answer so the prompt can name the decisive component. */

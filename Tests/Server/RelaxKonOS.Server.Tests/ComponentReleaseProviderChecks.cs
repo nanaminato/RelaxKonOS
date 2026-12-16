@@ -65,7 +65,7 @@ internal static class ComponentReleaseProviderChecks
         public int Reads;
         public string ComponentId => "git";
         public IReadOnlyList<ComponentModeSupport> Modes => [new(ComponentSourceMode.SystemPackage, "linux", true, null)];
-        public Task<ComponentStateView> StateAsync(CancellationToken ct) => throw new Exception("Unexpected second state read");
+        public Task<ComponentObservationFacts> ReadFactsAsync(CancellationToken ct) => throw new Exception("Unexpected second state read");
         public Task<ComponentPlanResult> PlanAsync(ComponentPlanRequest request, CancellationToken ct)
         {
             Reads++;

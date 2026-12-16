@@ -1,0 +1,164 @@
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
+using RelaxKonOS.App.WebServers;
+using RelaxKonOS.App.WebServers.Views;
+using RelaxKonOS.AppSDK;
+using RelaxKonOS.Protocol.Common;
+using RelaxKonOS.Protocol.WebServers;
+
+internal sealed class NativeSiteEditorChecks : INativeWebSites
+{
+    private sealed class Clock : TimeProvider
+    {
+        internal DateTimeOffset Now = DateTimeOffset.UtcNow;
+        public override DateTimeOffset GetUtcNow() => Now;
+    }
+
+    private readonly Clock _clock = new();
+    private readonly string _revision = new('1', 64);
+    private SiteChangeIntent? _draft;
+    private ApplySiteChangeRequest? _submitted;
+    private int _dispatches, _queries, _loads;
+    private bool _loseResponse, _offline;
+    private TaskCompletionSource<SiteChangePreview>? _delayed;
+
+    public Task<WebServerSiteObservation> ListSitesAsync(string instanceRef, CancellationToken ct)
+    {
+        _loads++;
+        if (_offline) throw new IOException("secret");
+        return Task.FromResult(new WebServerSiteObservation(ObservationSummary.Create(_clock.Now,
+            [new("nginx.config", ObservationSourceStatus.Succeeded, [])]),
+            [new("ns_" + new string('a', 64), _revision,
+                [new("nf_" + new string('b', 64), "8080", false, false)],
+                [new("nf_" + new string('c', 64), "demo.example", false, false)],
+                [new("nf_" + new string('d', 64), null, false, true)], [], false,
+                [new("preview", ActionAvailability.Allowed, null)])], _revision, "nc_" + new string('e', 64)));
+    }
+
+    private static readonly string RootReference = "nd_" + new string('e', 64);
+    public Task<SiteDirectoryReference?> ChooseDirectoryAsync(string instanceRef, string title, CancellationToken ct) =>
+        Task.FromResult<SiteDirectoryReference?>(new(RootReference, _clock.Now.AddMinutes(10)));
+
+    private SiteChangePreview Preview() => new("nr_" + new string('a', 80), _clock.Now.AddMinutes(5),
+        _revision, 3, 5, [new("ServerName", "old.example", "new.example", false)], true);
+
+    public Task<SiteChangePreview> PreviewSiteChangeAsync(string instanceRef, SiteChangeIntent intent, CancellationToken ct)
+    {
+        _draft = intent;
+        return _delayed?.Task ?? Task.FromResult(Preview());
+    }
+
+    public Task<SiteChangeResult> ApplySiteChangeAsync(string instanceRef, ApplySiteChangeRequest request, CancellationToken ct)
+    {
+        _dispatches++;
+        _submitted = request;
+        if (_loseResponse) throw new IOException("secret");
+        return Task.FromResult(new SiteChangeResult(request.OperationId, SiteChangeOutcome.Conflict, "Conflict", false,
+            null, null, null, true));
+    }
+
+    public Task<SiteChangeResult> DeleteSiteAsync(string instanceRef, string siteRef, ApplySiteChangeRequest request,
+        CancellationToken ct)
+    {
+        if (request.Intent.SiteRef != siteRef || request.Intent.Kind != SiteChangeKind.Delete) throw new Exception("Wrong target.");
+        _dispatches++;
+        _submitted = request;
+        return Task.FromResult(new SiteChangeResult(request.OperationId, SiteChangeOutcome.RecoveryRequired, "Restoring",
+            true, false, null, null, true));
+    }
+
+    public Task<SiteChangeResult> GetSiteChangeAsync(Guid id, CancellationToken ct)
+    {
+        _queries++;
+        if (_submitted?.OperationId != id) throw new Exception("Wrong operation.");
+        if (_queries == 1) throw new IOException("secret");
+        return Task.FromResult(new SiteChangeResult(id, SiteChangeOutcome.Verified, "Verified", true, true, true, true, true));
+    }
+
+    internal void Run()
+    {
+        static void Assert(bool value, string reason)
+        {
+            if (!value) throw new InvalidOperationException(reason);
+        }
+        var allowed = true;
+        var language = CurrentNginxChecks.Language;
+        using var model = new NativeSitesViewModel(language, () => true, () => allowed, this, _clock);
+        model.SelectAsync("instance").GetAwaiter().GetResult();
+        var editor = model.Editor!;
+        var view = new NativeSitesView { DataContext = model };
+        var window = new Window { Width = 420, Height = 580, Content = view };
+        window.Show();
+        try
+        {
+            Assert(editor.Options.Count == 4 && !editor.Options.Any(o => o.Field == SiteFieldKind.Root),
+                "Inherited fields cannot be edited.");
+            editor.Selected = editor.Options.Single(o => o.Kind == SiteChangeKind.Create);
+            editor.Value = "new.example";
+            editor.Port = "8090";
+            editor.ChooseCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+            void Review() => editor.PreviewCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+            void Confirm() => editor.ConfirmCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+            Review();
+            Dispatcher.UIThread.RunJobs();
+            Assert(_draft?.NewSite is { Port: 8090 } && _draft.NewSite.RootRef == RootReference && editor.HasReview
+                && editor.Summary.Contains("new.example") && !editor.Summary.Contains(RootReference)
+                && view.GetVisualDescendants().OfType<Button>().Any(b => b.Command == editor.ConfirmCommand && b.IsVisible),
+                "A creation review needs a visible confirmation and a private directory grant.");
+            editor.Port = "8091";
+            Confirm();
+            Assert(!editor.HasReview && _dispatches == 0, "Changed drafts invalidate the review.");
+            Review();
+            _clock.Now = _clock.Now.AddMinutes(5);
+            Confirm();
+            Assert(!editor.HasReview && _dispatches == 0, "Expired review dispatched.");
+            editor.Selected = editor.Options.Single(o => o.Field == SiteFieldKind.ServerName);
+            editor.Value = "new.example";
+            Review();
+            Confirm();
+            Assert(_dispatches == 1 && _loads == 2 && editor.Value == "new.example"
+                && editor.Selected == null && !editor.HasReview && _submitted?.Intent == _draft,
+                "Conflict must retain the draft and require explicit reselection.");
+            editor.Selected = editor.Options.Single(o => o.Field == SiteFieldKind.ServerName);
+            _loseResponse = true;
+            Review();
+            Confirm();
+            Confirm();
+            model.RefreshCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+            Assert(model.Editor == editor && editor.Locked && editor.HasOperation && _queries == 1 && _dispatches == 2
+                && !editor.Message.Contains("secret"), "A lost result must not lead to another submit.");
+            var unresolved = editor.Operation;
+            model.SelectAsync("other").GetAwaiter().GetResult();
+            Assert(model.Editor is { HasOperation: false }, "A different instance inherited the operation.");
+            model.SelectAsync("instance").GetAwaiter().GetResult();
+            editor = model.Editor!;
+            Assert(editor.Locked && editor.Operation == unresolved, "Selecting the instance again lost the pending operation.");
+            editor.QueryCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+            Assert(!editor.Locked && _loads == 5 && editor.Value == "" && _queries == 2, "Verified outcome must refresh.");
+            editor.Selected = editor.Options.Single(o => o.Kind == SiteChangeKind.Delete);
+            Review();
+            _offline = true;
+            Confirm();
+            Assert(editor.Locked && editor.HasOperation && editor.Options.Count == 0 && _dispatches == 3
+                && model.Message.Contains(WebServerLocalization.Resolve(language, "webservers.native.stale"))
+                && !editor.Summary.Contains("secret"), "Recovery is blocked even when re-observation fails.");
+            _offline = false;
+            model.Clear();
+            model.SelectAsync("another").GetAwaiter().GetResult();
+            editor = model.Editor!;
+            editor.Selected = editor.Options.Single(o => o.Kind == SiteChangeKind.Delete);
+            _delayed = new();
+            var task = editor.PreviewCommand.ExecuteAsync(null);
+            allowed = false;
+            model.RefreshLanguage();
+            _delayed.SetResult(Preview());
+            Dispatcher.UIThread.RunJobs();
+            task.GetAwaiter().GetResult();
+            Assert(model.Editor == null && editor.Options.Count == 0 && !editor.HasReview && !editor.HasOperation,
+                "A late preview cannot recreate revoked state.");
+        }
+        finally { window.Close(); }
+    }
+}

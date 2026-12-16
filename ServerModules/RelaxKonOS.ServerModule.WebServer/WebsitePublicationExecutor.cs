@@ -43,7 +43,8 @@ public sealed class WebsitePublicationExecutor(IWebsitePublicationPorts ports) :
                 throw new WebsitePublicationException("website.application_site_server_conflict");
             if (application.SiteId is not null && ports.ReadApplications().Any(candidate => candidate.Id != application.Id && candidate.SiteId == application.SiteId))
                 throw new WebsitePublicationException("website.site_in_use");
-            var existingSites = await ports.ListSitesAsync(server.Id, stopping) ?? [];
+            var existingSites = await ports.ListSitesAsync(server.Id, stopping)
+                ?? throw new WebsitePublicationException("website.recheck_required");
             stopping.ThrowIfCancellationRequested();
             var existingByDomain = existingSites.FirstOrDefault(site => site.Bindings.Any(binding => string.Equals(binding.Domain, request.Domain, StringComparison.OrdinalIgnoreCase)));
             var existingSite = application.SiteId is null ? null : existingSites.FirstOrDefault(site => site.Id == application.SiteId);

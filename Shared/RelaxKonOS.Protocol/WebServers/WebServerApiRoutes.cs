@@ -31,6 +31,10 @@ public static class WebServerApiRoutes
     public const string Reload = $"{WebServers}/{{id}}/reload";
     public const string ReloadPattern = "/{id}/reload";
     public const string Sites = $"{WebServers}/{{id}}/sites";
+    public const string SiteDirectory = Sites + "/directory-reference";
+    public const string SiteDirectoryPattern = SitesPattern + "/directory-reference";
+    public const string SitePreview = Sites + "/preview";
+    public const string SitePreviewPattern = SitesPattern + "/preview";
     public const string SitesPattern = "/{id}/sites";
     public const string SiteById = $"{WebServers}/{{id}}/sites/{{siteId}}";
     public const string SiteByIdPattern = "/{id}/sites/{siteId}";

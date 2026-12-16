@@ -11,29 +11,43 @@ internal static class TailscaleHelperControlChecks
     {
         var count = 0;
         void Check(bool value) { if (!value) throw new Exception("Helper control assertion " + count); count++; }
-        const string stopped = """{"Version":"1.test","BackendState":"Stopped","Self":{"ID":"node"},"Peer":{"secret":"not used"}}""";
+        const string stopped = """{"Version":"1.test","BackendState":"Stopped","Self":{"ID":"node","UserID":17},"CurrentTailnet":{"Name":"network","MagicDNSSuffix":"example.test"},"Peer":{"secret":"not used"}}""";
         const string prefs = """{"accept-dns":true,"accept-routes":false,"hostname":"host"}""";
-        var snapshot = TailscaleNativeControl.Parse(stopped, prefs, stopped);
+        var snapshot = TailscaleNativeControl.Parse("service-a", stopped, prefs, stopped);
+        Check(snapshot.Revision != TailscaleNativeControl.Parse("service-b", stopped, prefs, stopped).Revision);
+        foreach (var changed in new[] { stopped.Replace("node", "new-node"), stopped.Replace("network", "other"),
+            stopped.Replace("17", "18"), stopped.Replace("example.test", "other.test") })
+        {
+            Check(snapshot.Revision != TailscaleNativeControl.Parse("service-a", changed, prefs, changed).Revision);
+            try { TailscaleNativeControl.Parse("service-a", stopped, prefs, changed); throw new Exception("Torn scope accepted"); }
+            catch (IOException) { Check(true); }
+        }
+        foreach (var invalid in new[] { stopped.Replace("CurrentTailnet", "Missing"),
+            stopped.Replace("17", "0"), stopped.Replace("17", "17,\"UserID\":18") })
+        {
+            try { TailscaleNativeControl.Parse("service-a", invalid, prefs, invalid); throw new Exception("Ambiguous scope accepted"); }
+            catch (IOException) { Check(true); }
+        }
         Check(!snapshot.Connected && snapshot.Authenticated && snapshot.Configuration == new TailscaleConfiguration(true, false));
         Check(snapshot.Preferences == new TailscalePreferences(true, false, false, null, false, false, false, false));
         Check(snapshot.Platform is "windows" or "linux");
         const string fullPrefs = """{"accept-dns":true,"accept-routes":false,"shields-up":true,"exit-node":"100.64.0.9","exit-node-allow-lan-access":true,"auto-update":true,"advertise-exit-node":true,"unattended":false}""";
-        var full = TailscaleNativeControl.Parse(stopped, fullPrefs, stopped);
+        var full = TailscaleNativeControl.Parse("service-a", stopped, fullPrefs, stopped);
         Check(full.Preferences == new TailscalePreferences(true, false, true, "100.64.0.9", true, false, true, true));
-        Check(snapshot.Revision == TailscaleNativeControl.Parse(stopped, """{"hostname":"host","accept-routes":false,"accept-dns":true}""", stopped).Revision);
-        Check(snapshot.Revision != TailscaleNativeControl.Parse(stopped, prefs.Replace("host", "newhost"), stopped).Revision);
-        Check(snapshot.Revision == TailscaleNativeControl.Parse(stopped.Replace("not used", "changed"), prefs, stopped).Revision);
+        Check(snapshot.Revision == TailscaleNativeControl.Parse("service-a", stopped, """{"hostname":"host","accept-routes":false,"accept-dns":true}""", stopped).Revision);
+        Check(snapshot.Revision != TailscaleNativeControl.Parse("service-a", stopped, prefs.Replace("host", "newhost"), stopped).Revision);
+        Check(snapshot.Revision == TailscaleNativeControl.Parse("service-a", stopped.Replace("not used", "changed"), prefs, stopped).Revision);
         foreach (var invalid in new[] { prefs.Replace("true", "\"true\""), "[]", "{", """{"accept-dns":true,"accept-dns":false,"accept-routes":false}""",
             """{"accept-dns":true,"accept-routes":false,"exit-node":"not-an-ip"}""", """{"accept-dns":true,"accept-routes":false,"exit-node":5}""" })
         {
-            try { TailscaleNativeControl.Parse(stopped, invalid, stopped); throw new Exception("Malformed preferences accepted"); }
+            try { TailscaleNativeControl.Parse("service-a", stopped, invalid, stopped); throw new Exception("Malformed preferences accepted"); }
             catch (Exception ex) when (ex is IOException or JsonException or InvalidOperationException or KeyNotFoundException) { Check(true); }
         }
-        try { TailscaleNativeControl.Parse(stopped, prefs, stopped.Replace("Stopped", "Running")); throw new Exception("Changed identity accepted"); }
+        try { TailscaleNativeControl.Parse("service-a", stopped, prefs, stopped.Replace("Stopped", "Running")); throw new Exception("Changed identity accepted"); }
         catch (IOException) { Check(true); }
-        var loggedOutSnapshot = TailscaleNativeControl.Parse(stopped.Replace("Stopped", "NeedsLogin"), prefs, stopped.Replace("Stopped", "NeedsLogin"));
+        var loggedOutSnapshot = TailscaleNativeControl.Parse("service-a", stopped.Replace("Stopped", "NeedsLogin"), prefs, stopped.Replace("Stopped", "NeedsLogin"));
         Check(!loggedOutSnapshot.Authenticated && !loggedOutSnapshot.CanControl && loggedOutSnapshot.Preferences is not null);
-        try { TailscaleNativeControl.Parse(stopped.Replace("Stopped", "NoState"), prefs, stopped.Replace("Stopped", "NoState")); throw new Exception("Unknown backend state accepted"); }
+        try { TailscaleNativeControl.Parse("service-a", stopped.Replace("Stopped", "NoState"), prefs, stopped.Replace("Stopped", "NoState")); throw new Exception("Unknown backend state accepted"); }
         catch (IOException) { Check(true); }
         var target = new TailscalePrepareRequest(Guid.NewGuid(), snapshot.Revision, TailscaleAction.Connect);
         Check(TailscaleNativeControl.Arguments(target).SequenceEqual(new[] { "up" }));
@@ -57,7 +71,7 @@ internal static class TailscaleHelperControlChecks
         try
         {
             var preferenceNative = new Native { Snapshot = full };
-            var preferenceEngine = new TailscaleControlOperations(preferenceFolder.FullName, _ => { }, preferenceNative);
+            var preferenceEngine = new TailscaleControlOperations(preferenceFolder.FullName, _ => { }, _ => { }, preferenceNative);
             var id = Guid.NewGuid();
             var plan = new TailscalePrepareRequest(id, full.Revision, TailscaleAction.ConfigurePreferences, Preferences: preferences);
             var envelope = new PrivilegedOperationRequest(PrivilegedOperationKind.TailscaleControlExecute, OperationId: id,
@@ -72,7 +86,7 @@ internal static class TailscaleHelperControlChecks
             // Logout publishes a completed receipt only after the daemon reports a signed-out node.
             var logoutId = Guid.NewGuid();
             var logoutNative = new Native { Snapshot = full with { Connected = true, Authenticated = true, CanControl = true } };
-            var logoutEngine = new TailscaleControlOperations(preferenceFolder.FullName, _ => { }, logoutNative);
+            var logoutEngine = new TailscaleControlOperations(preferenceFolder.FullName, _ => { }, _ => { }, logoutNative);
             var logoutPlan = new TailscalePrepareRequest(logoutId, logoutNative.Snapshot.Revision, TailscaleAction.Logout);
             var logoutEnvelope = new PrivilegedOperationRequest(PrivilegedOperationKind.TailscaleControlExecute, OperationId: logoutId,
                 Correlation: CorrelationContext.Create(logoutId, "privileged.operation")) { TailscaleChange = logoutPlan };
@@ -96,7 +110,7 @@ internal static class TailscaleHelperControlChecks
         try
         {
             var native = new Native { Snapshot = snapshot };
-            var engine = new TailscaleControlOperations(folder.FullName, _ => { }, native);
+            var engine = new TailscaleControlOperations(folder.FullName, _ => { }, _ => { }, native);
             PrivilegedOperationRequest Envelope(PrivilegedOperationKind kind, Guid id) => new(kind, OperationId: id,
                 Correlation: CorrelationContext.Create(id, "privileged.operation"));
             var execute = Envelope(PrivilegedOperationKind.TailscaleControlExecute, target.OperationId) with { TailscaleChange = target };
@@ -112,7 +126,7 @@ internal static class TailscaleHelperControlChecks
             var result = await engine.HandleAsync(execute);
             Check(result.Success && result.TailscaleResult?.Completed == true && native.Executions == 1);
             Check((await engine.HandleAsync(execute)).TailscaleResult == result.TailscaleResult && native.Executions == 1);
-            var reopened = new TailscaleControlOperations(folder.FullName, _ => { }, native);
+            var reopened = new TailscaleControlOperations(folder.FullName, _ => { }, _ => { }, native);
             Check((await reopened.HandleAsync(Envelope(PrivilegedOperationKind.TailscaleControlReceipt, target.OperationId))).TailscaleResult == result.TailscaleResult);
             var resultPath = Path.Combine(folder.FullName,target.OperationId.ToString("N")+".result.json");
             var originalResult = File.ReadAllText(resultPath);

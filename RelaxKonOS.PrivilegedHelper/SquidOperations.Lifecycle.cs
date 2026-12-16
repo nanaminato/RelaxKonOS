@@ -1,6 +1,5 @@
 using System.Runtime.Versioning;
 using System.Text.Json;
-using System.Text.Json.Serialization;
 using RelaxKonOS.Protocol.GatewayProxy;
 using RelaxKonOS.Protocol.Privileged;
 
@@ -8,12 +7,6 @@ namespace RelaxKonOS.PrivilegedHelper;
 
 internal static partial class SquidOperations
 {
-    private const string LifecyclePendingPath = DirectoryPath + "/relaxkonos-lifecycle.pending";
-    private const string LifecycleDirectory = DirectoryPath + "/relaxkonos-lifecycle";
-    [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
-    private sealed record LifecycleRecord([property: JsonRequired] Guid OperationId,
-        [property: JsonRequired] SquidServiceAction Action, [property: JsonRequired] bool Completed);
-
     [SupportedOSPlatform("linux")]
     private static async Task<PrivilegedOperationResult> RunLifecycleAsync(Guid id, SquidServiceAction? action)
     {

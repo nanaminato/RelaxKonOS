@@ -23,7 +23,7 @@ public sealed partial class GitClientDialogs(IGitDialogPresenter presenter, Func
         vm.ShowPullDialogAsync = branch => ShowPullDialogAsync(window, vm, branch);
         vm.ShowConflictResolutionDialogAsync = owner => ShowConflictResolutionDialogAsync(owner ?? window, vm);
         vm.ShowPushRejectedDialogAsync = owner => ShowPushRejectedDialogAsync(owner ?? window);
-        vm.ShowRegisterRepositoryDialogAsync = () => ShowRegisterRepositoryDialogAsync(window, vm);
+        vm.ShowFavoriteDialogAsync = () => ShowFavoriteDialogAsync(window, vm);
         vm.ShowConfirmAsync = message => ShowConfirmAsync(window, message);
         vm.ShowMessageAsync = message => ShowMessageAsync(window, message);
         vm.ShowGitUnavailableAsync = async () =>
@@ -86,8 +86,8 @@ public sealed partial class GitClientDialogs(IGitDialogPresenter presenter, Func
             new RelaxKonOS.Core.Primitives.Size(1120, 740));
     }
 
-    public Task<GitRepositoryRegistration?> ShowRegisterRepositoryDialogAsync(ManagedWindow owner, GitClientViewModel vm) =>
-        presenter.ShowDialogAsync<GitRepositoryRegistration?>(owner, localize("git.dialog.register.title"),
+    public Task<GitFavoriteInput?> ShowFavoriteDialogAsync(ManagedWindow owner, GitClientViewModel vm) =>
+        presenter.ShowDialogAsync<GitFavoriteInput?>(owner, localize("git.dialog.register.title"),
             dialog => BuildRegisterDialog(vm, dialog),
             new RelaxKonOS.Core.Primitives.Size(500, 260));
 
@@ -361,9 +361,9 @@ public sealed partial class GitClientDialogs(IGitDialogPresenter presenter, Func
             Foreground = RelaxKonOS.UI.Themes.ThemeResources.Brush("TextOnAccentBrush"),
             Padding = new Thickness(14, 6),
         };
-        merge.Click += (_, _) => dialog.Close(new GitPullRequest("merge"));
+        merge.Click += (_, _) => dialog.Close(new GitPullRequest(null, "merge"));
         var rebase = new Button { Content = localize("git.dialog.push_rejected.rebase"), Padding = new Thickness(14, 6), Margin = new Thickness(8, 0, 0, 0) };
-        rebase.Click += (_, _) => dialog.Close(new GitPullRequest("rebase"));
+        rebase.Click += (_, _) => dialog.Close(new GitPullRequest(null, "rebase"));
         var cancel = new Button { Content = localize("git.dialog.push_rejected.cancel"), Padding = new Thickness(14, 6), Margin = new Thickness(8, 0, 0, 0) };
         cancel.Click += (_, _) => dialog.Cancel();
         return new StackPanel
@@ -535,7 +535,7 @@ public sealed partial class GitClientDialogs(IGitDialogPresenter presenter, Func
         };
         var pull = new Button { Content = localize("git.dialog.pull.pull_btn"), IsEnabled = !string.IsNullOrWhiteSpace(destination) };
         pull.Classes.Add("primary");
-        pull.Click += (_, _) => dialog.Close(new GitPullRequest(fastForwardOnly || strategy.SelectedIndex == 2
+        pull.Click += (_, _) => dialog.Close(new GitPullRequest(null, fastForwardOnly || strategy.SelectedIndex == 2
             ? "ff-only" : strategy.SelectedIndex == 1 ? "rebase" : "merge"));
         var cancel = new Button { Content = localize("git.dialog.pull.cancel") };
         cancel.Click += (_, _) => dialog.Cancel();
@@ -554,7 +554,7 @@ public sealed partial class GitClientDialogs(IGitDialogPresenter presenter, Func
         return layout;
     }
 
-    private Control BuildRegisterDialog(GitClientViewModel vm, ModalDialog<GitRepositoryRegistration?> dialog)
+    private Control BuildRegisterDialog(GitClientViewModel vm, ModalDialog<GitFavoriteInput?> dialog)
     {
         var path = new TextBox { PlaceholderText = localize("git.dialog.register.path_placeholder") };
         var name = new TextBox();
@@ -564,7 +564,7 @@ public sealed partial class GitClientDialogs(IGitDialogPresenter presenter, Func
         var cancel = new Button { Content = localize("git.dialog.register.cancel") };
         var nameLabel = new TextBlock { Text = localize("git.dialog.register.name_label") };
         var match = new TextBlock { TextWrapping = TextWrapping.Wrap };
-        GitRepositoryDto? existing = null;
+        GitProjectItem? existing = null;
         string suggestedName = "";
         string EffectiveName() => string.IsNullOrWhiteSpace(name.Text) ? suggestedName : name.Text.Trim();
         void Update()
@@ -586,7 +586,7 @@ public sealed partial class GitClientDialogs(IGitDialogPresenter presenter, Func
             var previous = existing;
             Update();
             if (register.IsEnabled && previous == existing)
-                dialog.Close(new GitRepositoryRegistration(existing?.Name ?? EffectiveName(), path.Text!));
+                dialog.Close(new GitFavoriteInput(existing?.Name ?? EffectiveName(), path.Text!));
         }
         foreach (var box in new[] { path, name })
         {

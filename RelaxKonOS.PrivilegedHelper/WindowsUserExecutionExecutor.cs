@@ -61,6 +61,8 @@ internal static class WindowsUserExecutionExecutor
         }
         catch (OperationCanceledException) { return Fail(UserExecutionProblemCode.Cancelled, "user-execution operation was cancelled"); }
         catch (ArchivePasswordException ex) { return Fail(ex.Code == "archive-password-required" ? UserExecutionProblemCode.ArchivePasswordRequired : UserExecutionProblemCode.ArchivePasswordInvalid, "archive password required or invalid"); }
+        catch (InvalidDataException) when (request.Operation is UserExecutionOperationKind.GitTextRead or UserExecutionOperationKind.GitTextWrite)
+        { return Fail(UserExecutionProblemCode.ContentTooLarge, "worktree text limit exceeded"); }
         catch (InvalidDataException) { return Fail(UserExecutionProblemCode.ArchiveInvalid, "invalid archive content"); }
         catch (ContentTooLargeException) { return Fail(UserExecutionProblemCode.ContentTooLarge, "user-execution content is too large"); }
         catch (WindowsUserGit.OutputTooLargeException) { return Fail(UserExecutionProblemCode.ContentTooLarge, "Git output is too large"); }
@@ -86,14 +88,22 @@ internal static class WindowsUserExecutionExecutor
                 cancellationToken, progress).GetAwaiter().GetResult(),
             UserExecutionOperationKind.FileListDirectory => List(ValidatePath(request.Path!)),
             UserExecutionOperationKind.FileGetSpecialLocations => SpecialLocations(homeDirectory),
+            UserExecutionOperationKind.GitTextRead => GitDirectoryIdentity.ReadText(ValidatePath(request.Path!), request.GitRootIdentity!, request.FileName!),
+            UserExecutionOperationKind.GitTextWrite => GitDirectoryIdentity.WriteText(ValidatePath(request.Path!), request.GitRootIdentity!, request.FileName!,
+                Decode(request.ContentBase64!), request.ExpectedSha256!),
+            UserExecutionOperationKind.GitDirectoryIdentity => GitDirectoryIdentity.Read(ValidatePath(request.Path!)),
+            UserExecutionOperationKind.GitFileRevisions => GitDirectoryIdentity.FileRevisions(ValidatePath(request.Path!), request.GitRootIdentity!, request.GitPaths!, cancellationToken),
+            UserExecutionOperationKind.GitSearchDirectory => GitDirectoryIdentity.Search(ValidatePath(request.Path!), request.GitRootIdentity!, (int?)request.Offset, cancellationToken),
+            UserExecutionOperationKind.GitPlainRevision => GitDirectoryIdentity.PlainRevision(ValidatePath(request.Path!)),
             UserExecutionOperationKind.GitConflictSnapshot => GitConflictFileAccess.Read(ValidatePath(request.Path!), request.FileName!),
             UserExecutionOperationKind.GitConflictWrite => GitConflictFileAccess.Write(ValidatePath(request.Path!), request.FileName!, Decode(request.ContentBase64!), request.ExpectedSha256!),
             UserExecutionOperationKind.FileGetInfo => GetInfo(ValidatePath(request.Path!)),
             UserExecutionOperationKind.FileRead => Read(ValidatePath(request.Path!), request.Offset!.Value, request.ExpectedBytes!.Value, cancellationToken),
+            UserExecutionOperationKind.FileReadPinnedSet => RelaxKonOS.Server.Files.PinnedInputSetReader.ReadAsync(request.Path!, request.PinnedPaths!, cancellationToken).GetAwaiter().GetResult(),
             UserExecutionOperationKind.FileReadText => ReadText(ValidatePath(request.Path!), cancellationToken),
             UserExecutionOperationKind.FileWrite => Write(ValidatePath(request.Path!),
                 Decode(request.ContentBase64!), cancellationToken),
-            UserExecutionOperationKind.FileWriteIfMatch => GitTextFileWrite.ReplaceIfVersion(
+            UserExecutionOperationKind.FileWriteIfMatch => ConditionalFileWrite.ReplaceIfVersion(
                 ValidatePath(request.Path!), Decode(request.ContentBase64!), request.ExpectedSha256!),
             UserExecutionOperationKind.FileDelete => Delete(ValidatePath(request.Path!), cancellationToken),
             UserExecutionOperationKind.FileRename => Rename(ValidatePath(request.Path!), request.NewName!),
@@ -104,6 +114,7 @@ internal static class WindowsUserExecutionExecutor
             UserExecutionOperationKind.FileUpload => Upload(ValidatePath(request.Path!),
                 request.FileName!, Decode(request.ContentBase64!), cancellationToken),
             UserExecutionOperationKind.FileCreateDirectory => CreateDirectory(ValidatePath(request.Path!)),
+            UserExecutionOperationKind.FileDirectorySecurity => ShareDirectorySecurity.Read(request.Path!),
             UserExecutionOperationKind.FileGetProperties => GetProperties(ValidatePath(request.Path!)),
             UserExecutionOperationKind.FileSetUnixPermissions => throw new UserExecutionUnsupportedException(),
             UserExecutionOperationKind.FileCreateStaging => CreateStaging(ValidatePath(request.Path!)),
@@ -355,13 +366,7 @@ internal static class WindowsUserExecutionExecutor
 
     private static bool DeleteStaging(string path)
     {
-        try { if (Exists(path)) DeletePath(path); }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException
-            or ArgumentException)
-        {
-            // Cleanup is retried by the session sweep and must never fail the caller's final operation.
-        }
-        return true;
+        return ResumableUploadStaging.TryDeleteFile(path);
     }
 
     private static FileEntryDto CommitStaging(string path, string destination)

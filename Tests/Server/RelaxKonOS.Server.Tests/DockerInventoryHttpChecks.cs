@@ -1,0 +1,278 @@
+using System.Net;
+using Microsoft.AspNetCore.DataProtection;
+using Microsoft.Data.Sqlite;
+using RelaxKonOS.Protocol.Privileged;
+using RelaxKonOS.Server.Privileged;
+using RelaxKonOS.Server.Storage.Sqlite;
+using System.Net.Http.Json;
+using System.Security.Claims;
+using System.Text.Json;
+using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.Extensions.DependencyInjection;
+using RelaxKonOS.Protocol.Common;
+using RelaxKonOS.Server.Endpoints;
+using RelaxKonOS.Server.Observations;
+using RelaxKonOS.Server.Startup;
+using RelaxKonOS.Server.UserExecution;
+using RelaxKonOS.Server.Files;
+using RelaxKonOS.Server.Identity;
+
+internal static class DockerInventoryHttpChecks
+{
+    internal static async Task RunAsync(ObservationScopeFactory factory, ClaimsPrincipal principal)
+    {
+        var builder = WebApplication.CreateBuilder();
+        builder.Logging.ClearProviders();
+        builder.WebHost.UseUrls("http://127.0.0.1:0");
+        builder.Services.AddAuthentication("test").AddScheme<AuthenticationSchemeOptions, ProgressTestAuthentication>("test", _ => { });
+        builder.Services.AddAuthorization(AuthenticationServiceRegistration.AddDockerObservationPolicy);
+        builder.Services.AddSingleton(factory);
+        var files = new ComposeUserSourceChecks.Transport();
+        var renderer = new Renderer();
+        var clock = new Clock();
+        builder.Services.AddSingleton<IUserExecutionTransport>(files);
+        builder.Services.AddSingleton<IComposePreviewRenderer>(renderer);
+        builder.Services.AddSingleton<TimeProvider>(clock);
+        using var fixture = new Deployment();
+        var path = Path.Combine(fixture.Root.FullName, "host.db");
+        await HostGlobalMigrationRunner.MigrateAsync(new SqliteConnectionStringBuilder
+            { DataSource = path, Pooling = false }.ToString(), default);
+        var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+            { ["Storage:Provider"] = "sqlite", ["Storage:DatabasePath"] = path }).Build();
+        builder.Services.AddSingleton(new ComposeDeploymentJournal(config, new TestHostEnvironment(fixture.Root.FullName),
+            new EphemeralDataProtectionProvider(), clock));
+        builder.Services.AddSingleton<IHostElevationSessionStore>(fixture);
+        builder.Services.AddSingleton<IReviewedComposeHost>(fixture);
+        await using var app = builder.Build();
+        app.UseAuthentication();
+        app.Use((context, next) =>
+        {
+            if (context.User.IsInRole("observer")) context.User = principal;
+            else if (context.User.IsInRole("controller"))
+            {
+                var identity = new ClaimsIdentity(principal.Identity!);
+                identity.AddClaim(new("role", "controller"));
+                if (context.Request.Headers.ContainsKey("X-Test-Files"))
+                    identity.AddClaim(new(RelaxKonOsAuthSchemes.ScopeClaim,
+                        FileAuthorizationPolicies.ScopeForPolicy(FileAuthorizationPolicies.Read)));
+                context.User = new ClaimsPrincipal(identity);
+            }
+            return next(context);
+        });
+        app.UseAuthorization();
+        bool selected = false, rotate = false, partial = true;
+        var generation = Guid.NewGuid();
+        var calls = 0;
+        app.MapDockerInventory((scope, _) => Task.FromResult(selected
+            ? new DockerReadGrant(scope, generation, "local", "engine") : null), async (grant, ct) =>
+        {
+            calls++;
+            var result = await new DockerEngineObservation(new Reader(partial), TimeProvider.System).ObserveAsync(grant, ct);
+            if (rotate) generation = Guid.NewGuid();
+            return result;
+        });
+        app.MapDockerSourceReview((scope, _) => Task.FromResult<DockerReadGrant?>(
+            new(scope, generation, "local", "engine")), (grant, ct) =>
+            new DockerEngineObservation(new Reader(false), clock).ObserveAsync(grant, ct));
+        var receiptEngine = "engine";
+        app.MapReviewedCompose((scope, _) => Task.FromResult<DockerReadGrant?>(
+            new(scope, generation, "local", receiptEngine)), (grant, ct) =>
+            new DockerEngineObservation(new Reader(false), clock).ObserveAsync(grant, ct));
+        await app.StartAsync();
+        using var http = new HttpClient { BaseAddress = new Uri(app.Urls.Single()) };
+        async Task<HttpResponseMessage> Read(string? role)
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Get, DockerApiRoutes.Inventory);
+            if (role != null) request.Headers.Add("X-Test-Role", role);
+            return await http.SendAsync(request);
+        }
+        using var anonymous = await Read(null);
+        using var denied = await Read("unknown");
+        using var missing = await Read("observer");
+        TestAssert.Assert(anonymous.StatusCode == HttpStatusCode.Unauthorized && denied.StatusCode == HttpStatusCode.Forbidden &&
+            missing.StatusCode == HttpStatusCode.Forbidden && calls == 0, "Unselected Engine or unauthorized inventory reached reader");
+        selected = true;
+        using var ok = await Read("observer");
+        var result = await ok.Content.ReadFromJsonAsync<DockerInventorySnapshot>(RelaxKonOsJsonOptions.Default);
+        var key = result!.Resources.Items.Single().ResourceKey;
+        TestAssert.Assert(ok.IsSuccessStatusCode && result.Projects.Items.Single().Value.Members.Single().ContainerRef == key &&
+            result.Resources.Summary.Outcome == ObservationOutcome.Partial && result.Projects.Summary.Outcome == ObservationOutcome.Complete,
+            "Inventory HTTP projection lost members or collapsed source coverage");
+        var json = await ok.Content.ReadAsStringAsync();
+        TestAssert.Assert(!json.Contains("private"), "Source path escaped HTTP");
+        try
+        {
+            JsonSerializer.Deserialize<DockerInventorySnapshot>(json.Replace("\"containerRef\":\"" + key, "\"containerRef\":\"other"),
+                RelaxKonOsJsonOptions.Default);
+            throw new Exception("Broken project association accepted");
+        }
+        catch (JsonException) { }
+        partial = false;
+        using var complete = await Read("observer");
+        var completeResult = await complete.Content.ReadFromJsonAsync<DockerInventorySnapshot>(RelaxKonOsJsonOptions.Default);
+        var project = completeResult!.Projects.Items.Single();
+        var target = new ComposeSourceTarget(project.ResourceKey, project.Revision);
+        var folder = fixture.Root;
+        {
+            var file = Path.Combine(folder.FullName, "compose.yml");
+            await File.WriteAllTextAsync(file, "services: {api: {image: app:1}}");
+            var select = new SelectComposeSource(target, new(folder.FullName, ["compose.yml"], [], []));
+            async Task<HttpResponseMessage> Post(string route, object value, HttpStatusCode expected,
+                string role = "controller", bool fileGrant = true)
+            {
+                using var request = new HttpRequestMessage(HttpMethod.Post, route)
+                    { Content = JsonContent.Create(value, options: RelaxKonOsJsonOptions.Default) };
+                request.Headers.Add("X-Test-Role", role);
+                if (fileGrant) request.Headers.Add("X-Test-Files", "yes");
+                var response = await http.SendAsync(request);
+                TestAssert.Assert(response.StatusCode == expected, $"Compose {route}: {response.StatusCode} instead of {expected}");
+                return response;
+            }
+            using var forbidden = await Post(DockerApiRoutes.ComposeSource, select, HttpStatusCode.Forbidden, "observer");
+            using var noFiles = await Post(DockerApiRoutes.ComposeSource, select, HttpStatusCode.Forbidden, fileGrant: false);
+            using var noRevision = await Post(DockerApiRoutes.ComposeSource,
+                select with { Target = target with { ExpectedRevision = null } }, HttpStatusCode.PreconditionRequired);
+            using var traversal = await Post(DockerApiRoutes.ComposeSource, select with
+                { Selection = select.Selection with { Files = ["../outside"] } }, HttpStatusCode.BadRequest);
+            TestAssert.Assert(files.Calls == 0, "Rejected source request read files");
+            using var accepted = await Post(DockerApiRoutes.ComposeSource, select, HttpStatusCode.OK);
+            var reference = (await accepted.Content.ReadFromJsonAsync<ComposeSourceReference>(RelaxKonOsJsonOptions.Default))!;
+            var review = new ReviewComposeSource(target, reference.SourceRef);
+            using var mixed = await Post(DockerApiRoutes.ComposeReview, new { target, review.SourceRef, root = folder.FullName },
+                HttpStatusCode.BadRequest);
+            using var approved = await Post(DockerApiRoutes.ComposeReview, review, HttpStatusCode.OK);
+            var preview = (await approved.Content.ReadFromJsonAsync<ComposePreview>(RelaxKonOsJsonOptions.Default))!;
+            TestAssert.Assert(approved.Headers.CacheControl?.NoStore == true && preview.ReviewId != null &&
+                preview.SourceRevision == reference.SourceRevision && renderer.Calls == 1 && files.Calls == 3 &&
+                !JsonSerializer.Serialize(new { reference, preview }).Contains("compose.yml"), "Review leaked or skipped revalidation");
+            var apply = new ApplyReviewedCompose(Guid.NewGuid(), new(target, reference.SourceRef, preview.ReviewId!));
+            const string route = DockerApiRoutes.ComposeApply;
+            async Task<HttpResponseMessage> Query(string role)
+            {
+                using var request = new HttpRequestMessage(HttpMethod.Get,
+                    DockerApiRoutes.ComposeOperation.Replace("{operationId:guid}", apply.OperationId.ToString("D")));
+                request.Headers.Add("X-Test-Role", role);
+                return await http.SendAsync(request);
+            }
+            using var unknown = await Query("controller");
+            using var deniedQuery = await Query("observer");
+            using var deniedApply = await Post(route, apply, HttpStatusCode.Forbidden, "observer");
+            using var deniedFiles = await Post(route, apply, HttpStatusCode.Forbidden, fileGrant: false);
+            fixture.Target = (apply with { OperationId = Guid.NewGuid() }).ElevationTarget();
+            using var deniedGrant = await Post(route, apply, HttpStatusCode.Forbidden);
+            TestAssert.Assert(unknown.StatusCode == HttpStatusCode.NotFound && deniedQuery.StatusCode == HttpStatusCode.Forbidden &&
+                (await deniedGrant.Content.ReadAsStringAsync()).Contains("elevation-required") && files.Calls == 3 &&
+                fixture.Writes == 0, "Compose operation crossed authority boundary");
+            fixture.Target = apply.ElevationTarget();
+            fixture.Inventory.Drift = "mount";
+            using var applied = await Post(route, apply, HttpStatusCode.OK);
+            var receipt = await applied.Content.ReadFromJsonAsync<ComposeReceipt>(RelaxKonOsJsonOptions.Default);
+            TestAssert.Assert(receipt?.Phase == ComposePhase.Unconfirmed && receipt.OperationId == apply.OperationId &&
+                fixture.Writes == 1, "Compose dispatch missing verification");
+            fixture.Target = null;
+            using var mismatch = await Post(route, apply with { Intent = apply.Intent with { ReviewId = "different" } },
+                HttpStatusCode.Conflict, fileGrant: false);
+            var reads = files.Calls;
+            var renders = renderer.Calls;
+            await File.WriteAllTextAsync(file, "services: {api: {image: app:2}}");
+            using var changed = await Post(DockerApiRoutes.ComposeReview, review, HttpStatusCode.Conflict);
+            using var conflict = JsonDocument.Parse(await changed.Content.ReadAsStringAsync());
+            TestAssert.Assert(conflict.RootElement.GetProperty("problemCode").GetString() == "docker.source_conflict" &&
+                !conflict.RootElement.GetRawText().Contains("compose.yml"), "Source conflict leaked path or lost its domain code");
+            clock.Now = reference.ExpiresAt;
+            using var expired = await Post(DockerApiRoutes.ComposeReview, review, HttpStatusCode.Conflict);
+            using var replay = await Post(route, apply, HttpStatusCode.OK, fileGrant: false);
+            generation = Guid.NewGuid();
+            receiptEngine = "replacement";
+            using var foreign = await Query("controller");
+            TestAssert.Assert(foreign.StatusCode == HttpStatusCode.Forbidden, "Receipt crossed Engine identity");
+            receiptEngine = "engine";
+            using var drifted = await Query("controller");
+            TestAssert.Assert(await drifted.Content.ReadFromJsonAsync<ComposeReceipt>(RelaxKonOsJsonOptions.Default) == receipt,
+                "Changed volume was accepted during recovery");
+            fixture.Inventory.Drift = "";
+            fixture.OnReadback = () => generation = Guid.NewGuid();
+            using var switched = await Query("controller");
+            TestAssert.Assert(switched.StatusCode == HttpStatusCode.Forbidden, "Receipt escaped a late connection switch");
+            fixture.OnReadback = null;
+            using var query = await Query("controller");
+            var recovered = await query.Content.ReadFromJsonAsync<ComposeReceipt>(RelaxKonOsJsonOptions.Default);
+            using var terminal = await Query("controller");
+            TestAssert.Assert(await replay.Content.ReadFromJsonAsync<ComposeReceipt>(RelaxKonOsJsonOptions.Default) == receipt &&
+                recovered?.Phase == ComposePhase.Verified && recovered.OperationId == apply.OperationId &&
+                await terminal.Content.ReadFromJsonAsync<ComposeReceipt>(RelaxKonOsJsonOptions.Default) == recovered &&
+                fixture.Readbacks == 4 &&
+                query.Headers.CacheControl?.NoStore == true && fixture.Writes == 1, "Receipt query redispatched or lost state");
+            TestAssert.Assert(renderer.Calls == renders && files.Calls == reads + 1, "Invalid source rendered or expired source read");
+            Console.WriteLine("PASS Docker Compose HTTP selection, review, denied, stale, expiry, Engine isolation and receipt reconciliation.");
+        }
+
+        rotate = true;
+        using var stale = await Read("observer");
+        TestAssert.Assert(stale.StatusCode == HttpStatusCode.Forbidden && calls == 3, "Late Engine response escaped scope");
+        Console.WriteLine("PASS Docker inventory HTTP authorization, mixed coverage, membership integrity and late target switch.");
+    }
+
+    private sealed class Deployment : IHostElevationSessionStore, IReviewedComposeHost, IDisposable
+    {
+        internal readonly DirectoryInfo Root = Directory.CreateTempSubdirectory("docker-http-");
+        internal readonly ComposeReadbackFixture Inventory = new();
+        internal int Readbacks;
+        internal Action? OnReadback;
+        internal string? Target;
+        internal int Writes;
+        public bool IsGranted(ClaimsPrincipal principal, HostElevationCapability capability, string target) =>
+            capability == HostElevationCapability.DockerComposeDeploy && target == Target;
+        public DateTimeOffset Grant(ClaimsPrincipal principal, HostElevationCapability capability, string target,
+            bool includeDescendants, string authenticationMethod, string? correlationId = null) => throw new NotSupportedException();
+        public void Revoke(ClaimsPrincipal principal) => Target = null;
+        public IDockerInventoryReader OpenInventory(DockerReadGrant grant)
+        {
+            Readbacks++;
+            OnReadback?.Invoke();
+            return Inventory;
+        }
+        public async Task<ComposeCompletion> DispatchAsync(DockerReadGrant grant, Guid operation, VerifiedComposeCandidate candidate,
+            Func<CancellationToken, Task> beginDispatch, CancellationToken ct)
+        {
+            await beginDispatch(ct);
+            Writes++;
+            return Inventory.Complete(grant, operation, candidate);
+        }
+        public void Dispose() => Root.Delete(true);
+    }
+
+    private sealed class Clock : TimeProvider
+    {
+        internal DateTimeOffset Now = DateTimeOffset.UtcNow;
+        public override DateTimeOffset GetUtcNow() => Now;
+    }
+
+    private sealed class Renderer : IComposePreviewRenderer
+    {
+        internal int Calls;
+        public Task<ComposeRenderResult> RenderAsync(string project, IReadOnlyList<ComposeSourceInput> inputs,
+            IReadOnlyList<string> profiles, CancellationToken ct)
+        {
+            Calls++;
+            return Task.FromResult(new ComposeRenderResult("fixture",
+                """{"name":"team","services":{"api":{"image":"app:1"}}}"""u8.ToArray(), false));
+        }
+    }
+
+    private sealed class Reader(bool partial = true) : IDockerInventoryReader
+    {
+        public Task<string> EngineIdAsync(DockerReadGrant grant, CancellationToken ct) => Task.FromResult("engine");
+
+        public Task<IReadOnlyList<EngineFact>> ReadAsync(DockerReadGrant grant, EngineResourceKind kind, CancellationToken ct) =>
+            Task.FromResult<IReadOnlyList<EngineFact>>(kind switch
+            {
+                EngineResourceKind.Container => [new(kind, "api", new string('a', 64), "running", Mounts: [],
+                    Compose: new("team", "/private", "private.yml", "api"), ImageId: "sha256:" + new string('b', 64), Ports: [])],
+                EngineResourceKind.Volume when partial => throw new DockerReadException("private"),
+                _ => []
+            });
+    }
+}

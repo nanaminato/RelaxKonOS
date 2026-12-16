@@ -15,8 +15,8 @@ public sealed partial class CodeEditorViewModel
     private bool _treeOperation;
     public bool IsTreeOperationPending => _treeOperation;
     private bool _closingDocuments;
-    private readonly bool _allowExclusiveCreation;
-    public bool CanCreateWorkspaceFile => _allowExclusiveCreation && (_conditionalWriter is not null || _files is IEditorFileWriter);
+
+    public bool CanCreateWorkspaceFile => _files is not null && _exclusiveCreator is not null;
     public Func<EditorTreeAction, CodeEditorFolderNode, Task<string?>>? RequestEntryNameAsync { get; set; }
     public Func<string, bool, Task<bool>>? RequestDeleteEntryAsync { get; set; }
     public Func<string, Task>? ShowTreeOperationErrorAsync { get; set; }
@@ -90,11 +90,19 @@ public sealed partial class CodeEditorViewModel
             if (action == EditorTreeAction.Delete)
             {
                 if (!await (RequestDeleteEntryAsync?.Invoke(node.Path, node.IsDirectory) ?? Task.FromResult(false))) return;
-                foreach (var document in OpenDocuments.Where(doc => doc.Path is not null && AtOrBelow(doc.Path, node.Path) && doc.IsDirty).ToArray())
+                bool AffectedDraft(CodeEditorDocument doc) => doc.IsDirty && doc.Path is not null && AtOrBelow(doc.Path, node.Path);
+                var approved = new Dictionary<CodeEditorDocument, (int Revision, long Generation)>();
+                foreach (var document in OpenDocuments.Where(AffectedDraft).ToArray())
                 {
+                    if (_disposed || !CanEditDocument || !OpenDocuments.Contains(document) || !AffectedDraft(document)) return;
+                    var snapshot = (document.Revision, document.BaselineGeneration);
                     if (!await ((RequestCloseDocumentAsync ?? RequestDiscardChangesAsync)?.Invoke(document) ?? Task.FromResult(false))) return;
                     changed |= !document.IsDirty;
+                    if (document.IsDirty) approved.Add(document, snapshot);
                 }
+                // A later prompt may have allowed edits to an earlier tab or another descendant.
+                if (OpenDocuments.Where(AffectedDraft).Any(doc => !approved.TryGetValue(doc, out var snapshot)
+                    || snapshot != (doc.Revision, doc.BaselineGeneration))) return;
             }
             else
             {
@@ -137,8 +145,7 @@ public sealed partial class CodeEditorViewModel
                     if (action == EditorTreeAction.NewFolder) await _files.CreateDirectoryAsync(path, _lifetime.Token);
                     else
                     {
-                        // Exclusive creation uses the same conditional writer as project saves.
-                        var writer = _conditionalWriter ?? _files as IEditorFileWriter;
+                        var writer = _exclusiveCreator;
                         if (writer is null) throw new InvalidOperationException(_localize("code_editor.context.creation_unavailable"));
                         await writer.WriteEditorFileAsync(path, [], null, _lifetime.Token);
                         createdPath = path;

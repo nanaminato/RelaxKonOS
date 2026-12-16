@@ -34,6 +34,7 @@ public sealed partial class GitClientViewModel
     [RelayCommand(CanExecute = nameof(CanManage))]
     private async Task CheckoutCommitAsync(GitCommitDto? commit)
     {
+        if (await CaptureWorkspaceReviewAsync() is not { } review) return;
         commit ??= SelectedCommit;
         if (commit is null || SelectedRepository is not { } repo || ShowConfirmAsync is null) return;
         var before = CurrentRevision();
@@ -43,7 +44,7 @@ public sealed partial class GitClientViewModel
         IsBusy = true;
         try
         {
-            var result = await client.CheckoutAsync(repo.Id, new GitCheckoutRequest(commit.Sha));
+            var result = await RunReviewedAsync(review, revision => client.CheckoutAsync(repo.Id, new GitCheckoutRequest(commit.Sha), revision));
             if (result.Success)
                 SetStatus("git.vm.checked_out_format", commit.ShortSha);
             else
@@ -73,6 +74,7 @@ public sealed partial class GitClientViewModel
 
     private async Task ConfirmResetAsync(string reference, string mode, GitCommitDto? undo = null)
     {
+        if (await CaptureWorkspaceReviewAsync() is not { } review) return;
         if (!CanManage || SelectedRepository is not { } repo || ShowConfirmAsync is null) return;
         if (CurrentRevision() is not { } head)
         {
@@ -93,7 +95,7 @@ public sealed partial class GitClientViewModel
         var failed = undo is null ? "git.vm.reset_failed_format" : "git.vm.undo_failed_format";
         try
         {
-            var result = await client.ResetAsync(repo.Id, new GitResetRequest(reference, mode, head.Sha, head.Branch));
+            var result = await RunReviewedAsync(review, revision => client.ResetAsync(repo.Id, new GitResetRequest(reference, mode, head.Sha, head.Branch), revision));
             if (!ReferenceEquals(SelectedRepository, repo)) return;
             if (!result.Success) await NotifyAsync(FormatLabel(failed, result.Message));
             else if (undo is not null) SetStatus("git.vm.undo_success_format", undo.ShortSha);
@@ -115,10 +117,11 @@ public sealed partial class GitClientViewModel
     [RelayCommand(CanExecute = nameof(CanManage))]
     private async Task CherryPickCommitAsync(GitCommitDto? commit)
     {
+        if (await CaptureWorkspaceReviewAsync() is not { } review) return;
         commit ??= SelectedCommit;
         if (commit is null) return;
         if (ShowConfirmAsync is null || !await ShowConfirmAsync(FormatLabel("git.workspace.cherry_pick_confirm", commit.ShortSha))) return;
-        await ExecuteWorkspaceOperationAsync(SelectedRepository, id => client.CherryPickAsync(id, new GitReferenceRequest(commit.Sha)));
+        await ExecuteWorkspaceOperationAsync(SelectedRepository, id => RunReviewedAsync(review, revision => client.CherryPickAsync(id, new GitReferenceRequest(commit.Sha), revision)));
     }
 
     [RelayCommand]
@@ -156,11 +159,12 @@ public sealed partial class GitClientViewModel
     [RelayCommand]
     private async Task CreateTagFromCommitAsync(GitCommitDto? commit)
     {
+        if (await CaptureWorkspaceReviewAsync() is not { } review) return;
         commit ??= SelectedCommit;
         if (commit is null) return;
         var repo = SelectedRepository;
         var values = await InputAsync("git.workspace.new_tag", new GitInputField("git.workspace.name"), new GitInputField("git.workspace.reference", commit.Sha));
-        if (values is not null) await ExecuteWorkspaceOperationAsync(repo, id => client.CreateTagAsync(id, new GitTagCreateRequest(values[0], values[1])), false);
+        if (values is not null) await ExecuteWorkspaceOperationAsync(repo, id => RunReviewedAsync(review, revision => client.CreateTagAsync(id, new GitTagCreateRequest(values[0], values[1]), revision)), false);
     }
 
     [RelayCommand]

@@ -21,7 +21,8 @@ public sealed class HostPackageComponentAdapter(string componentId, IPrivilegedO
         var result = await helper.ExecuteAsync(new PrivilegedOperationRequest(PrivilegedOperationKind.ComponentPackageQuery, ComponentId: ComponentId,
             OperationId: operationId), ct);
         if (!result.Success && result.ProblemCode == PrivilegedProblemCode.UnsupportedOperation)
-            throw new ComponentLifecycleException(ComponentProblemCodes.PlatformUnsupported);
+            throw new ComponentLifecycleException(OperatingSystem.IsLinux()
+                ? ComponentProblemCodes.StateUnavailable : ComponentProblemCodes.PlatformUnsupported);
         if (!result.Success || result.ComponentPackage is not { } resolution || resolution.PackageName != _definition.PackageName)
             throw new ComponentLifecycleException(ComponentProblemCodes.PackageIndexUnavailable);
         return resolution;
@@ -32,18 +33,22 @@ public sealed class HostPackageComponentAdapter(string componentId, IPrivilegedO
         resolution.Managed ? RuntimeOwnership.Managed : resolution.InstalledVersion is null ? RuntimeOwnership.Absent : RuntimeOwnership.External,
         ComponentSourceMode.SystemPackage, new RuntimeTarget("linux", NginxPackagePlan.HostArchitecture() ?? "unknown", null, null,
             RuntimeInstallMode.SystemPackage, _definition.Service.Length == 0 ? "none" : "systemd"), resolution.InstalledVersion, resolution.RecoveryRequired);
-    public async Task<ComponentStateView> StateAsync(CancellationToken ct)
+    public async Task<ComponentObservationFacts> ReadFactsAsync(CancellationToken ct)
     {
-        if (!OperatingSystem.IsLinux()) return new ComponentStateView(ComponentId, null, Modes, [ComponentProblemCodes.PlatformUnsupported]);
+        if (!OperatingSystem.IsLinux()) return new ComponentObservationFacts(ComponentId, null, Modes, [ComponentProblemCodes.PlatformUnsupported]).From("systemPackage");
         try
         {
             var resolution = await ResolveAsync(ct);
-            return new ComponentStateView(ComponentId, Map(resolution), Modes, StateProblems(resolution), CommittedOperationId: resolution.CommittedOperationId,
-                PendingOperationId: resolution.PendingOperationId, InstalledPackage: resolution.InstalledPackage,
-                ExternalPackageChange: resolution.ExternalPackageChange, RecordedPackageVersion: resolution.RecordedPackageVersion);
+            return PackageFacts(resolution);
         }
-        catch (ComponentLifecycleException ex) { return new ComponentStateView(ComponentId, null, Modes, [ex.ProblemCode]); }
+        catch (ComponentLifecycleException ex) { return new ComponentObservationFacts(ComponentId, null, Modes, [ex.ProblemCode]).From("systemPackage"); }
     }
+
+    internal ComponentObservationFacts PackageFacts(ComponentPackageResolution resolution) =>
+        new ComponentObservationFacts(ComponentId, Map(resolution), Modes, StateProblems(resolution),
+            CommittedOperationId: resolution.CommittedOperationId, PendingOperationId: resolution.PendingOperationId,
+            InstalledPackage: resolution.InstalledPackage, ExternalPackageChange: resolution.ExternalPackageChange,
+            RecordedPackageVersion: resolution.RecordedPackageVersion).From("systemPackage");
 
     /// <summary>
     /// Problems that explain an action the center cannot offer. A version without a verified package

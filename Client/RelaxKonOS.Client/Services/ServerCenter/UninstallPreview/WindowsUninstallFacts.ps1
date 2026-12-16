@@ -1,0 +1,286 @@
+# Fixed Windows PowerShell 5.1 checks. All external strings are data only.
+function Assert-Fact($ok) { if (-not $ok) { throw 'Unverified installation' } }
+
+function Get-LocalPath([string] $path) {
+    Assert-Fact ($path -match '^[a-z]:[\\/]' -and $path.Length -le 4096)
+    $path = $path.Replace('/', '\').TrimEnd('\')
+    Assert-Fact ($path.Length -gt 3 -and $path.Substring(3) -notmatch '[:*?"<>|\x00-\x1f]')
+    foreach ($segment in $path.Substring(3).Split('\')) {
+        Assert-Fact ($segment -and $segment -notmatch '[. ]$' -and $segment -notmatch '^(CON|PRN|AUX|NUL|COM\d|LPT\d)(\.|$)')
+    }
+    Assert-Fact ([IO.DriveInfo]::new($path.Substring(0,3)).DriveType -eq [IO.DriveType]::Fixed)
+    return $path
+}
+
+function Get-Entry([string] $path, [bool] $leafLink = $false) {
+    $path = Get-LocalPath $path
+    $cursor = $path.Substring(0,3)
+    foreach ($part in $path.Substring(3).Split('\')) {
+        $cursor = [IO.Path]::Combine($cursor, $part)
+        try { $attr = [IO.File]::GetAttributes($cursor) }
+        catch [IO.FileNotFoundException] { return $null }
+        catch [IO.DirectoryNotFoundException] { return $null }
+        if ($attr -band [IO.FileAttributes]::ReparsePoint) {
+            Assert-Fact ($leafLink -and $cursor -eq $path)
+            return 'link'
+        }
+        Assert-Fact ($cursor -eq $path -or ($attr -band [IO.FileAttributes]::Directory))
+    }
+    if ($attr -band [IO.FileAttributes]::Directory) { return 'directory' }
+    return 'file'
+}
+
+function Read-Bounded([string] $path) {
+    Assert-Fact ((Get-Entry $path) -eq 'file')
+    $stream = [IO.File]::OpenRead($path)
+    try {
+        Assert-Fact ($stream.Length -gt 0 -and $stream.Length -le 262144)
+        $reader = [IO.BinaryReader]::new($stream)
+        $bytes = $reader.ReadBytes([int]$stream.Length)
+        Assert-Fact ($bytes.Length -eq $stream.Length)
+        return ,$bytes
+    } finally { $stream.Dispose() }
+}
+
+function Read-Object([string] $path) {
+    $raw = [Text.UTF8Encoding]::new($false,$true).GetString((Read-Bounded $path)).TrimStart([char]0xfeff)
+    return ConvertFrom-StrictJsonObject $raw
+}
+
+function Get-Roots {
+    if ($personal) {
+        $base = [Environment]::GetFolderPath('LocalApplicationData', 'DoNotVerify')
+        Assert-Fact ($base -and $base -eq $env:LOCALAPPDATA)
+        return @((Get-LocalPath "$base\RelaxKonOS-Personal\program"), (Get-LocalPath "$base\RelaxKonOS-Personal\data"))
+    }
+    $locator = "$env:ProgramData\RelaxKonOS-Deployment\roots.json"
+    $config = @{}
+    if (Get-Entry $locator) { $config = Read-Object $locator }
+    $p = "$env:ProgramFiles\RelaxKonOS"
+    $d = "$env:ProgramData\RelaxKonOS"
+    if ($config.Contains('installRoot')) { Assert-Fact ($config.installRoot -is [string]); $p = $config.installRoot }
+    if ($config.Contains('dataRoot')) { Assert-Fact ($config.dataRoot -is [string]); $d = $config.dataRoot }
+    return @((Get-LocalPath $p), (Get-LocalPath $d))
+}
+
+function Check-Identity {
+    $who = [Security.Principal.WindowsIdentity]::GetCurrent()
+    try {
+        Assert-Fact ($who.Name -eq $expected.account -or $who.Name.Split('\')[-1] -eq $expected.account)
+        if ($personal) {
+            Assert-Fact (-not [Security.Principal.WindowsPrincipal]::new($who).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator))
+        }
+        return $who.User.Value
+    } finally { $who.Dispose() }
+}
+
+function Check-State {
+    $found = Get-Roots
+    Assert-Fact ($found[0] -eq $program -and $found[1] -eq $data)
+    Assert-Fact ((Get-Entry $program) -eq 'directory' -and (Get-Entry $data) -eq 'directory')
+    $record = Read-Object "$data\install-state.json"
+    Assert-Fact ($record.schemaVersion -eq 1 -and $record.installed -is [bool] -and $record.installed)
+    Assert-Fact ($record.mode -eq $expected.mode -and $record.installationId -ceq $expected.id -and $record.version -ceq $expected.version)
+    Assert-Fact ((Get-LocalPath $record.installRoot) -eq $program -and (Get-LocalPath $record.dataRoot) -eq $data)
+}
+
+function Get-Digest {
+    $path = "$program\deployment\bootstrap\Uninstall-RelaxKonOS.ps1"
+    if (-not (Get-Entry $path)) { return '' }
+    $sha = [Security.Cryptography.SHA256]::Create()
+    try { return [BitConverter]::ToString($sha.ComputeHash((Read-Bounded $path))).Replace('-','') }
+    finally { $sha.Dispose() }
+}
+
+function New-Row([string] $kind, [string] $path) {
+    return @{ kind = $kind; path = $path; volume = $path.Substring(0,2).ToUpperInvariant() }
+}
+
+function Get-Configuration {
+    $source = $false
+    $retained = $null
+    try {
+        $folders = @($active, "$program\runtime", $program)
+        if ($personal) { $folders = @("$program\versions\$($expected.version)") }
+        foreach ($folder in $folders) {
+            $entry = Get-Entry "$folder\server\appsettings.host.json"
+            if ($entry -eq 'directory') { $source = $null; break }
+            if ($entry -eq 'file') { $source = $true; break }
+        }
+    } catch { $source = $null }
+    try {
+        $entry = Get-Entry "$data\deployment\appsettings.host.json"
+        if ($entry -ne 'directory') { $retained = $entry -eq 'file' }
+    } catch { }
+    return @{ source = $source; retained = $retained }
+}
+
+function Get-Active {
+    $current = "$program\current"
+    $entry = Get-Entry $current $true
+    Assert-Fact ($entry -ne 'file')
+    if ($entry -ne 'link') { return $current }
+    $dest = Get-LocalPath ([string](Get-Item -LiteralPath $current -Force).Target)
+    Assert-Fact ($dest -eq "$program\versions\$($expected.version)" -and (Get-Entry $dest) -eq 'directory')
+    return $dest
+}
+
+function Get-Links {
+    $seen = 'None'
+    $folders = @($program, "$program\runtime", $active)
+    if ((Get-Entry "$program\versions") -eq 'directory') {
+        foreach ($dir in [IO.Directory]::EnumerateDirectories("$program\versions")) {
+            Assert-Fact ($folders.Count -lt 64)
+            $folders += $dir
+        }
+    }
+    foreach ($dir in $folders) {
+        $link = "$dir\server\data"
+        if ((Get-Entry $link $true) -ne 'link') { continue }
+        $dest = Get-LocalPath ([string](Get-Item -LiteralPath $link -Force).Target)
+        if ($dest -ne "$data\server") {
+            if ($dest.StartsWith($data + '\', [StringComparison]::OrdinalIgnoreCase) -and (Get-Entry $dest) -eq 'directory') { return 'Foreign' }
+            return 'Unknown'
+        }
+        if ((Get-Entry $dest) -ne 'directory') { return 'Broken' }
+        $seen = 'Expected'
+    }
+    return $seen
+}
+
+function Read-Integration([string] $kind, [string] $name, [string] $suffix) {
+    $row = @{ kind = $kind; installed = $null; associated = $null; running = $null }
+    try {
+        if ($kind -eq 'Startup') {
+            $key = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Software\Microsoft\Windows\CurrentVersion\Run', $false)
+            if ($null -eq $key) { $row.installed = $false; return $row }
+            try { $cmd = $key.GetValue('RelaxKonOSPersonal', $null, [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames) }
+            finally { $key.Dispose() }
+            $row.installed = $null -ne $cmd
+            if ($row.installed -and $cmd -is [string] -and $cmd.EndsWith('"' + $program + '\Start-PersonalServer.ps1"', [StringComparison]::OrdinalIgnoreCase)) {
+                $row.associated = $true
+            }
+        } elseif ($personal) {
+            $record = Read-Object "$data\runtime.json"
+            Assert-Fact ($record.pid -is [long] -and $record.pid -gt 0)
+            Assert-Fact ($record.executable -eq "$program\versions\$($expected.version)\$suffix" -and (Get-Entry $record.executable) -eq 'file')
+            $process = [Diagnostics.Process]::GetProcessById([int]$record.pid)
+            try {
+                $exe = $process.MainModule.FileName
+                Assert-Fact ($exe -eq "$program\versions\$($expected.version)\$suffix" -and $exe -eq $record.executable)
+                Assert-Fact ($process.StartTime.ToUniversalTime().ToString('O') -ceq $record.startedAtUtc)
+                $row.installed = $true
+                $row.associated = $true
+                $row.running = -not $process.HasExited
+            } finally { $process.Dispose() }
+        } else {
+            $key = [Microsoft.Win32.Registry]::LocalMachine.OpenSubKey("SYSTEM\CurrentControlSet\Services\$name", $false)
+            if ($null -eq $key) { $row.installed = $false; return $row }
+            try { $cmd = $key.GetValue('ImagePath', $null, [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames) }
+            finally { $key.Dispose() }
+            $service = Get-Service -Name $name -ErrorAction Stop
+            try {
+                $row.installed = $true
+                if ($service.Status -eq 'Running') { $row.running = $true }
+                if ($service.Status -eq 'Stopped') { $row.running = $false }
+            } finally { $service.Dispose() }
+            if ($cmd -is [string] -and $cmd -match '^"([^"]+)"(?:\s|$)') {
+                $exe = Get-LocalPath $Matches[1]
+                if ($exe -in @("$program\$suffix", "$active\$suffix", "$program\versions\$($expected.version)\$suffix", "$program\runtime\$suffix") -and (Get-Entry $exe) -eq 'file') {
+                    $row.associated = $true
+                }
+            }
+        }
+    } catch { }
+    return $row
+}
+
+function Read-WindowsFacts {
+    $personal = $expected.mode -ceq 'WindowsUser'
+    Assert-Fact ($personal -or $expected.mode -ceq 'WindowsSystem')
+    Assert-Fact ($expected.version -cmatch '^[0-9a-zA-Z][0-9a-zA-Z._-]{0,63}$')
+    $sid = Check-Identity
+    $program,$data = Get-Roots
+    Assert-Fact ($program -ne $data -and -not $program.StartsWith($data + '\',[StringComparison]::OrdinalIgnoreCase) -and -not $data.StartsWith($program + '\',[StringComparison]::OrdinalIgnoreCase))
+    Check-State
+    $active = Get-Active
+    $hash = Get-Digest
+    $payload = ((Get-Entry "$program\versions") -eq 'directory' -or $null -ne (Get-Entry "$program\current" $true) -or
+        (Get-Entry "$program\server\RelaxKonOS.Server.exe") -eq 'file' -or
+        (Get-Entry "$program\guardian\RelaxKonOS.Guardian.Agent.exe") -eq 'file' -or
+        (Get-Entry "$program\privileged-helper\RelaxKonOS.PrivilegedHelper.exe") -eq 'file')
+    $cleanup = $false
+    foreach ($base in @($active,"$program\runtime",$program)) {
+        if ((Get-Entry "$base\server\RelaxKonOS.Server.exe") -eq 'file') { $cleanup = $true; break }
+    }
+    try { $links = Get-Links } catch { $links = 'Unknown' }
+    $locations = @{ PlatformDatabase = "$data\server\relaxkonos.db"; Credentials = "$data\server\database-secrets" }
+    if ($personal) {
+        $locations.Deployment = "$data\compose"
+        $locations.Proxy = "$data\Proxy"
+        $locations.Helper = "$env:ProgramFiles\RelaxKonOS-Personal\$sid\helper.json"
+    } else {
+        $locations.Deployment = "$data\docker-compose"
+        $locations.Proxy = "$env:ProgramData\RelaxKonOS\Proxy"
+        $locations.Helper = "$data\privileged-helper\helper.json"
+    }
+    if ($payload) { $locations.Program = $program }
+    $configuration = Get-Configuration
+    $resources = @()
+    $unverified = @()
+    $logs = if ($personal) { "$data\logs" } else { "$data\logs\runtime" }
+    foreach ($item in @(
+        @{ kind = 'Certificate'; path = "$data\server\certificates\bootstrap.pfx"; type = 'file' },
+        @{ kind = 'Certificate'; path = "$data\server\managed-certificates"; type = 'directory' },
+        @{ kind = 'Audit'; path = "$data\server\security-audit.db"; type = 'file' },
+        @{ kind = 'Audit'; path = $logs; type = 'directory' }
+    )) {
+        try {
+            $entry = Get-Entry $item.path
+            if ($entry -eq $item.type) { $resources += New-Row $item.kind $item.path }
+            elseif ($entry) { $unverified += $item.kind }
+        } catch { $unverified += $item.kind }
+    }
+    foreach ($key in $locations.Keys) {
+        try {
+            $entry = Get-Entry $locations[$key]
+            $type = if ($key -in @('PlatformDatabase', 'Helper')) { 'file' } else { 'directory' }
+            if ($entry -eq $type) { $resources += New-Row $key $locations[$key] }
+            elseif ($entry) { $unverified += $key }
+        } catch { $unverified += $key }
+    }
+    $proxy = $locations.Proxy
+    try {
+        $marker = Get-Entry "$proxy\state\mihomo-runtime.json"
+        Assert-Fact ($marker -ne 'directory')
+        $remnants = $marker -eq 'file'
+        $versions = "$proxy\engines\mihomo\versions"
+        if (-not $remnants) {
+            $entry = Get-Entry $versions
+            Assert-Fact ($entry -ne 'file')
+        }
+        if (-not $remnants -and $entry -eq 'directory') {
+            foreach ($item in [IO.Directory]::EnumerateFileSystemEntries($versions)) { $remnants = $true; break }
+        }
+    } catch { $remnants = $null }
+    $integrations = @(
+        Read-Integration 'Server' 'RelaxKonOSServer' 'server\RelaxKonOS.Server.exe'
+        if ($personal) {
+            Read-Integration 'Startup' '' ''
+        } else {
+            Read-Integration 'Guardian' 'RelaxKonOSGuardian' 'guardian\RelaxKonOS.Guardian.Agent.exe'
+            Read-Integration 'Helper' 'RelaxKonOSPrivilegedHelper' 'privileged-helper\RelaxKonOS.PrivilegedHelper.exe'
+        }
+    )
+    Check-State
+    Assert-Fact ((Check-Identity) -eq $sid -and (Get-Active) -eq $active -and (Get-Digest) -eq $hash)
+    if ($links -ne 'Unknown') { Assert-Fact ((Get-Links) -eq $links) }
+    $after = Get-Configuration
+    Assert-Fact ($after.source -eq $configuration.source -and $after.retained -eq $configuration.retained)
+    return @{ mode = $expected.mode; id = $expected.id; version = $expected.version
+        windowsConfiguration = $configuration
+        unverified = @($unverified | Sort-Object -Unique); truncated = $false
+        mounted = $null; deployment = $null; integrations = $integrations
+        roots = @((New-Row 'Data' $data), (New-Row 'Program' $program)); resources = $resources
+        engine = $hash; cleanup = $cleanup; manifest = $null; remnants = $remnants; payload = $payload; junction = $links }
+}

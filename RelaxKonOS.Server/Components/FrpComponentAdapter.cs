@@ -6,6 +6,7 @@ using System.Security.Cryptography;
 using System.Text;
 using Microsoft.Extensions.Options;
 using RelaxKonOS.Protocol.ManagedRuntimes;
+using RelaxKonOS.Protocol.Common;
 using RelaxKonOS.Protocol.Tunnels;
 using RelaxKonOS.Server.Runtimes;
 
@@ -30,36 +31,51 @@ public sealed class FrpComponentAdapter(string componentId, IRuntimeManager runt
             release.Version, release.Rid, release.Url, release.Sha256.ToLowerInvariant(), release.ArchiveFormat,
             options.Value.MaximumArchiveBytes, [ComponentIds.Frpc, ComponentIds.Frps])).ToArray();
 
-    public async Task<ComponentStateView> StateAsync(CancellationToken ct)
+    public async Task<ComponentObservationFacts> ReadFactsAsync(CancellationToken ct)
     {
         var trusted = await helper.ExecuteAsync(new PrivilegedOperationRequest(PrivilegedOperationKind.FrpArchiveCatalog), ct);
-        if (!trusted.Success || trusted.PinnedArchives is null)
-            return new ComponentStateView(ComponentId, null, Modes, [ComponentProblemCodes.StateUnavailable]);
-        var pins = Pins.Where(pin => trusted.PinnedArchives.Any(allowed => allowed.Version == pin.Version && allowed.Rid == pin.Rid
+        var catalog = trusted.Success ? trusted.PinnedArchives : null;
+        var pins = catalog is null ? [] : Pins.Where(pin => catalog.Any(allowed => allowed.Version == pin.Version && allowed.Rid == pin.Rid
             && allowed.Sha256 == pin.Sha256 && allowed.SourceUri == pin.SourceUri && allowed.Format == pin.Format
             && pin.MaximumBytes > 0 && pin.MaximumBytes <= allowed.MaximumBytes)).ToArray();
-        var pinRevision = ComponentRevision.Of(pins.Select(pin => pin.ReleaseId + "|" + pin.SourceUri + "|" + pin.MaximumBytes).ToArray());
+        var pinRevision = catalog is null ? 0 : ComponentRevision.Of(pins.Select(pin => pin.ReleaseId + "|" + pin.SourceUri + "|" + pin.MaximumBytes).ToArray());
         var client = await runtime.GetManagedFrpcStatusAsync(ct);
         var server = await runtime.GetManagedFrpsStatusAsync(ct);
         var selected = ComponentId == ComponentIds.Frpc ? client : server;
         var absent = client.State == TunnelRuntimeState.NotInstalled && client.Version is null
             && server.State == TunnelRuntimeState.NotInstalled && server.Version is null;
         var ready = client.State == TunnelRuntimeState.Available && server.State == TunnelRuntimeState.Available
-            && client.IntegrityVerified && server.IntegrityVerified && client.Version == server.Version;
+            && client.IntegrityVerified && server.IntegrityVerified && !string.IsNullOrWhiteSpace(client.Version) && client.Version == server.Version;
         var ownership = ready ? RuntimeOwnership.Managed : absent ? RuntimeOwnership.Absent : RuntimeOwnership.Unknown;
-        return new ComponentStateView(ComponentId, new ComponentState(ComponentId, Environment.MachineName,
+        return new ComponentObservationFacts(ComponentId, new ComponentState(ComponentId, Environment.MachineName,
             ComponentRevision.Of(client.Version, client.State.ToString(), server.Version, server.State.ToString(),
                 client.IntegrityVerified.ToString(), server.IntegrityVerified.ToString()), ownership, ComponentSourceMode.ManagedArchive,
             new RuntimeTarget(ComponentPlatforms.Name, RuntimeInformation.ProcessArchitecture.ToString().ToLowerInvariant(), null, null,
                 RuntimeInstallMode.Archive, OperatingSystem.IsWindows() ? "scm" : "systemd"), selected.Version, !ready && !absent),
-            Modes, [], pins, pinRevision);
+            Modes, catalog is null ? [ComponentProblemCodes.StateUnavailable] : [], pins, pinRevision)
+        {
+            Sources = [
+                catalog is null
+                    ? new("archiveCatalog", ObservationSourceStatus.Failed, [new("archiveCatalog", ComponentProblemCodes.StateUnavailable, true)])
+                    : new("archiveCatalog", ObservationSourceStatus.Succeeded, []),
+                Status("frpcStatus", client),
+                Status("frpsStatus", server)
+            ]
+        };
+
+        ObservationSource Status(string id, TunnelRuntimeDto item) => item.State == TunnelRuntimeState.Unknown
+            ? new(id, ObservationSourceStatus.Failed, [new(id, ComponentProblemCodes.StateUnavailable, true)])
+            : new(id, ObservationSourceStatus.Succeeded,
+                ready || absent ? [] : [new(id, "observation.insufficientEvidence", false)]);
     }
     public async Task<ComponentPlanResult> PlanAsync(ComponentPlanRequest request, CancellationToken ct)
     {
         if (request.ComponentId != ComponentId) throw new ComponentLifecycleException(ComponentProblemCodes.UnknownComponent);
-        var view = await StateAsync(ct);
+        var view = await ReadFactsAsync(ct);
         if (view.State is not { } state) return new ComponentPlanResult(null, null, null, view.Problems, []);
         var problems = new List<string>();
+        if (view.Problems.Contains(ComponentProblemCodes.StateUnavailable))
+            problems.Add(ComponentProblemCodes.StateUnavailable);
         if (request.HostId != state.HostId || string.IsNullOrWhiteSpace(request.IdempotencyKey)) problems.Add(ComponentProblemCodes.RequestInvalid);
         if (request.Mode != ComponentSourceMode.ManagedArchive) problems.Add(ComponentProblemCodes.SourceModeUnsupported);
         if (request.ExpectedRevision != state.Revision || request.ExpectedSourceRevision != view.PinRevision)

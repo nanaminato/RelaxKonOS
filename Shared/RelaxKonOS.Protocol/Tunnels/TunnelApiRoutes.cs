@@ -7,6 +7,11 @@ public static class TunnelApiRoutes
 {
     private const string V1 = RelaxKonOsEndpoints.ApiVersionPrefix;
     public const string Tunnels = $"/{V1}/tunnels";
+    public const string Drafts = $"{Tunnels}/drafts";
+    public const string Instances = $"{Tunnels}/instances";
+    public const string InstanceProxies = $"{Instances}/{{instanceRef}}/proxies";
+    public const string Bind = $"{Tunnels}/bindings";
+    public const string Unbind = $"{Bind}/remove";
     public const string Profiles = $"{Tunnels}/profiles";
     public const string ProfilePattern = "/profiles/{profileId:guid}";
     public const string ProfilesPattern = "/profiles";

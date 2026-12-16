@@ -58,7 +58,30 @@ internal static class TailscaleSerializationChecks
             File.WriteAllText(change, "{");
             Check(TailscalePackageInterlock.HasPending(packageRoot, _ => { }));
             var commands = new TailscaleLoginChecks.Commands("{}","https://login.tailscale.com/a/0123456789abcdef");
-            var engine = new TailscaleControlOperations(folder.FullName,_=>{},native,new(commands.Run,()=>{}));
+            var engine = new TailscaleControlOperations(folder.FullName,_=>{}, _ => { },native,new(commands.Run,()=>{},commands.Service));
+            var untouched = Path.Combine(folder.FullName, "never-managed");
+            var readOnly = new TailscaleControlOperations(untouched,
+                _ => throw new Exception("Read created control state"), _ => { }, native,
+                new(commands.Run, () => { }, commands.Service));
+            foreach (var directoryExists in new[] { false, true })
+            {
+                if (directoryExists) Directory.CreateDirectory(untouched);
+                var control = await readOnly.HandleAsync(Envelope(PrivilegedOperationKind.TailscaleControlRead, Guid.NewGuid()));
+                var login = await readOnly.HandleAsync(Envelope(PrivilegedOperationKind.TailscaleLoginObserve, Guid.NewGuid()));
+                Check(control is { Success: true, TailscaleControl: not null } &&
+                    login is { Success: true, TailscaleLoginObservation: not null } &&
+                    Directory.Exists(untouched) == directoryExists && (!directoryExists || !Directory.EnumerateFileSystemEntries(untouched).Any()),
+                    "Observation created a control directory, lock or receipt");
+            }
+            native.OnRead = () => File.WriteAllText(Path.Combine(untouched, "native.lock"), "");
+            var raced = await readOnly.HandleAsync(Envelope(PrivilegedOperationKind.TailscaleControlRead, Guid.NewGuid()));
+            native.OnRead = null;
+            Check(!raced.Success && raced.ProblemCode == PrivilegedProblemCode.Conflict && raced.TailscaleControl == null,
+                "First mutation crossed an unlocked observation");
+            var denied = new TailscaleControlOperations(untouched, _ => throw new Exception("Prepared root while reading"),
+                _ => throw new UnauthorizedAccessException(), native);
+            Check((await denied.HandleAsync(Envelope(PrivilegedOperationKind.TailscaleControlRead, Guid.NewGuid()))).ProblemCode
+                == PrivilegedProblemCode.AccessDenied, "Existing ledger did not require trust validation");
             var actor = Guid.NewGuid().ToString("D");
             foreach (var kind in new[] { PrivilegedOperationKind.TailscaleControlRead,PrivilegedOperationKind.TailscaleControlReceipt,
                 PrivilegedOperationKind.TailscaleRecoveryRead,PrivilegedOperationKind.TailscaleRecoveryReceipt,
@@ -87,7 +110,7 @@ internal static class TailscaleSerializationChecks
                 { TailscaleChange = new(firstId,native.Snapshot.Revision,TailscaleAction.Disconnect) };
             var active = engine.HandleAsync(first); tasks.Add(active);
             Check(native.Executions == 2 && !active.IsCompleted);
-            var second = new TailscaleControlOperations(folder.FullName,_=>{},native);
+            var second = new TailscaleControlOperations(folder.FullName,_=>{}, _ => { },native);
             var duplicate = second.HandleAsync(first); tasks.Add(duplicate);
             var read = second.HandleAsync(Envelope(PrivilegedOperationKind.TailscaleControlRead,Guid.NewGuid())); tasks.Add(read);
             var otherId = Guid.NewGuid();
@@ -115,9 +138,10 @@ internal static class TailscaleSerializationChecks
     private sealed class Native : ITailscaleNativeControl
     {
         internal int Reads,Executions;
+        internal Action? OnRead;
         internal TaskCompletionSource<bool>? Hold;
         internal TailscaleControlSnapshot Snapshot = new(new('A',64),false,true,new(true,false),true);
-        public Task<TailscaleControlSnapshot> ReadAsync(CancellationToken ct) { Reads++; return Task.FromResult(Snapshot); }
+        public Task<TailscaleControlSnapshot> ReadAsync(CancellationToken ct) { Reads++; OnRead?.Invoke(); return Task.FromResult(Snapshot); }
         public Task<bool> IsQuiescentAsync(CancellationToken ct) => Task.FromResult(true);
         public async Task<bool> ApplyAsync(TailscalePrepareRequest request, CancellationToken ct)
         {

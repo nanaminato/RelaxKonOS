@@ -113,7 +113,7 @@ internal sealed partial class NginxWebServerManager
     /// or a literal IP address for LAN and pre-DNS use.
     /// The value is later emitted into Nginx's server_name directive, so never accept an
     /// arbitrary host string here.</summary>
-    private static bool IsValidServerName(string value) => value.Length <= 253 &&
+    internal static bool IsValidServerName(string value) => value.Length <= 253 &&
         (value.Equals("localhost", StringComparison.OrdinalIgnoreCase)
             || IPAddress.TryParse(value, out _)
             || Uri.CheckHostName(value) == UriHostNameType.Dns && DomainPattern().IsMatch(value));

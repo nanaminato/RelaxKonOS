@@ -115,6 +115,12 @@ public sealed class HostElevationSessionStore(IHostAccountPrivilegeService privi
     private static readonly TimeSpan Lifetime = TimeSpan.FromMinutes(5);
     private readonly ConcurrentDictionary<string, HostElevationSessionState.ElevationGrant> _grants = state.Grants;
 
+    internal static bool RequiresFirewallReview(HostElevationCapability capability) => capability is
+        HostElevationCapability.FirewallRuleApply or HostElevationCapability.FirewallSetEnabled or HostElevationCapability.FirewallSetDefaults;
+
+    internal const string AutomaticReview = "firewall-current-administrator";
+    internal const string RememberedReview = "firewall-remembered-administrator";
+
     public bool IsGranted(ClaimsPrincipal principal, HostElevationCapability capability, string target)
     {
         if (!mode.Supports(RelaxKonOS.Server.HostMode.ServerHostFeature.PrivilegedOperations) || !Enum.IsDefined(capability)) return false;
@@ -126,6 +132,17 @@ public sealed class HostElevationSessionStore(IHostAccountPrivilegeService privi
         PruneExpired();
         if (!TryIdentity(principal, out var tokenId, out var subject)) return false;
         var canonical = CanonicalTarget(capability, target);
+        if (RequiresFirewallReview(capability))
+        {
+            if (!_grants.TryGetValue(Key(tokenId, capability, canonical), out var grant) ||
+                grant.Subject != subject || grant.ExpiresAt <= DateTimeOffset.UtcNow) return false;
+            return grant.AuthenticationMethod switch
+            {
+                AutomaticReview => privileges.Classify(principal) is HostAccountPrivilege.HostAdministrator or HostAccountPrivilege.HostRoot,
+                RememberedReview => state.IsRemembered(principal, tokenId, subject),
+                _ => true
+            };
+        }
         if (state.IsRemembered(principal, tokenId, subject)) return true;
         // Automatic authorization is recomputed for every operation and is never cached as a
         // five-minute grant. File routing keeps its separate authorization-source/root policy.
@@ -154,7 +171,8 @@ public sealed class HostElevationSessionStore(IHostAccountPrivilegeService privi
         var canonical = CanonicalTarget(capability, target);
         _grants[Key(tokenId, capability, canonical)] = new HostElevationSessionState.ElevationGrant(subject, capability, canonical, includeDescendants,
             expiresAt, authenticationMethod, correlationId);
-        return state.Remember(principal, tokenId, subject, authenticationMethod) ?? expiresAt;
+        var remembered = state.Remember(principal, tokenId, subject, authenticationMethod);
+        return RequiresFirewallReview(capability) ? expiresAt : remembered ?? expiresAt;
     }
 
     public void Revoke(ClaimsPrincipal principal)

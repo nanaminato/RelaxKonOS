@@ -10,7 +10,7 @@ internal static class EditorWriteChecks
 {
     public static async Task RunAsync()
     {
-        foreach (var kind in new[] { "success", "route", "parent", "permission" })
+        foreach (var kind in new[] { "success", "route", "parent", "permission", "partial", "timeout", "bad-json", "empty" })
         {
             var calls = 0;
             using var http = new HttpClient(new Handler(async request =>
@@ -23,6 +23,11 @@ internal static class EditorWriteChecks
                     throw new Exception("New file must submit empty bytes and an explicit null version.");
                 return kind switch
                 {
+                    "partial" => new(HttpStatusCode.ServiceUnavailable) { Content = JsonContent.Create(new ProblemDetails(
+                        "https://relaxkonos.app/problems/text-file-unavailable", "Unavailable", 503, null, null)) },
+                    "timeout" => new(HttpStatusCode.RequestTimeout),
+                    "bad-json" => new(HttpStatusCode.OK) { Content = new StringContent("{") },
+                    "empty" => new(HttpStatusCode.OK) { Content = new StringContent("null") },
                     "success" => new(HttpStatusCode.OK) { Content = JsonContent.Create(new ConditionalFileWriteResult(new string('a', 64))) },
                     "route" => new(HttpStatusCode.NotFound) { Content = new StringContent("") },
                     "parent" => new(HttpStatusCode.NotFound) { Content = JsonContent.Create(new ProblemDetails(
@@ -37,6 +42,7 @@ internal static class EditorWriteChecks
                 var version = await client.WriteEditorFileAsync("C:/project/new.cs", [], null);
                 if (kind != "success" || version != new string('a', 64)) throw new Exception("Unexpected write success.");
             }
+            catch (IOException) when (kind is "partial" or "timeout" or "bad-json" or "empty") { }
             catch (RelaxKonOsAuthException error)
             {
                 var expected = kind switch { "route" => "editor-endpoint-unavailable", "parent" => "not-found", "permission" => "access-denied", _ => "unexpected" };

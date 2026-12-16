@@ -53,7 +53,7 @@ public sealed class UploadResumeJournal
     /// whose length or timestamp changed is not the file the session started with, so resuming would
     /// produce a file that is neither the old nor the new one; such an entry is discarded instead.
     /// </summary>
-    public UploadJournalEntry? Find(string serverKey, string sourcePath, long length, DateTimeOffset lastWriteUtc)
+    public UploadJournalEntry? Find(string serverKey, string sourcePath, string targetDirectory, string fileName, long length, DateTimeOffset lastWriteUtc)
     {
         lock (_gate)
         {
@@ -62,7 +62,9 @@ public sealed class UploadResumeJournal
             {
                 var entry = _entries[index];
                 if (!string.Equals(entry.ServerKey, serverKey, StringComparison.Ordinal)
-                    || !string.Equals(entry.SourcePath, sourcePath, StringComparison.Ordinal)) continue;
+                    || !string.Equals(entry.SourcePath, sourcePath, StringComparison.Ordinal)
+                    || !string.Equals(entry.TargetDirectoryPath, targetDirectory, StringComparison.Ordinal)
+                    || !string.Equals(entry.FileName, fileName, StringComparison.Ordinal)) continue;
                 if (entry.SourceLength != length || entry.SourceLastWriteUtc != lastWriteUtc)
                 {
                     _entries.RemoveAt(index);
@@ -84,7 +86,7 @@ public sealed class UploadResumeJournal
             // server had forgotten is replaced by a new one with a new id, and leaving its predecessor behind
             // means a later resume can pick a session that no longer exists.
             _entries.RemoveAll(existing =>
-                string.Equals(existing.UploadId, entry.UploadId, StringComparison.Ordinal)
+                (existing.ServerKey == entry.ServerKey && existing.UploadId == entry.UploadId)
                 || (string.Equals(existing.ServerKey, entry.ServerKey, StringComparison.Ordinal)
                     && string.Equals(existing.SourcePath, entry.SourcePath, StringComparison.Ordinal)
                     && string.Equals(existing.TargetDirectoryPath, entry.TargetDirectoryPath, StringComparison.Ordinal)
@@ -95,12 +97,12 @@ public sealed class UploadResumeJournal
         }
     }
 
-    public void Remove(string uploadId)
+    public void Remove(string? serverKey, string uploadId)
     {
         lock (_gate)
         {
             EnsureLoaded();
-            if (_entries.RemoveAll(entry => string.Equals(entry.UploadId, uploadId, StringComparison.Ordinal)) > 0) Save();
+            if (_entries.RemoveAll(entry => entry.ServerKey == serverKey && entry.UploadId == uploadId) > 0) Save();
         }
     }
 

@@ -19,6 +19,9 @@ public sealed class RuntimeLifecycleException(string code) : Exception(code)
 public sealed class SingBoxRuntimeService(IPrivilegedOperationTransport helper, ProxyServerStore store,
     ProxyServerRuntimeAuthorizationProvider authorization, IServerModeResolver mode, IRuntimeDownloadProxyProvider downloadProxy)
 {
+    internal Task<RuntimeInstallationSnapshot> ObserveComponentAsync(CancellationToken ct) =>
+        CallAsync<RuntimeInstallationSnapshot>(new PrivilegedOperationRequest(PrivilegedOperationKind.SingBoxComponentObservation), ct);
+
     public Task<RuntimeInstallationSnapshot> QueryAsync(CancellationToken ct, Guid? receiptOperationId = null) =>
         CallAsync<RuntimeInstallationSnapshot>(new PrivilegedOperationRequest(PrivilegedOperationKind.SingBoxRuntimeQuery, OperationId: receiptOperationId), ct);
 

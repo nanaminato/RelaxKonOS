@@ -79,6 +79,8 @@ public partial class ProxyServerRuntimeViewModel(IRuntimeCatalogClient client) :
 
     [ObservableProperty] private bool _canRead;
     [ObservableProperty] private bool _canManage;
+    private long _readRevision, _manageRevision;
+    private long _startedReadRevision, _startedManageRevision;
     public Action? RefreshAccess { get; set; }
     public void SynchronizeAccess() => RefreshAccess?.Invoke();
     [ObservableProperty] private bool _isBusy;
@@ -327,6 +329,7 @@ public partial class ProxyServerRuntimeViewModel(IRuntimeCatalogClient client) :
         RequireManage();
         if (_recovery?.OperationId is not { } id) return;
         var receipt = await client.RetryRecoveryAsync(id, _lifetime.Token);
+        RequireRead();
         OutcomeText = receipt.Outcome == RuntimeSwitchOutcome.Succeeded
             ? LocalizedStatus.Key("proxy_server.runtime.recovery_retried")
             : receipt.ProblemCode is { } problem ? ProblemText(problem)
@@ -339,7 +342,9 @@ public partial class ProxyServerRuntimeViewModel(IRuntimeCatalogClient client) :
     {
         RequireManage();
         if (_recovery?.OperationId is not { } id) return;
-        _recovery = await client.StopRecoveryAsync(id, _lifetime.Token);
+        var recovery = await client.StopRecoveryAsync(id, _lifetime.Token);
+        RequireRead();
+        _recovery = recovery;
         OutcomeText = LocalizedStatus.Key("proxy_server.runtime.recovery_stopped");
         await ReloadStateAsync();
     }));
@@ -368,6 +373,7 @@ public partial class ProxyServerRuntimeViewModel(IRuntimeCatalogClient client) :
         RequireManage();
         if (_recovery is not { CanCompensateDirectSettings: true } current || current.OperationId != id) return;
         var receipt = await client.CompensateRecoveryAsync(id, _lifetime.Token);
+        RequireRead();
         if (receipt.OperationId != id || receipt.CompensationOperationId is not { } compensation || compensation == Guid.Empty || compensation == id)
             throw new InvalidDataException("runtime.operation_id_conflict");
         OutcomeText = LocalizedStatus.Format(receipt.Outcome == RuntimeSwitchOutcome.Interrupted
@@ -446,7 +452,10 @@ public partial class ProxyServerRuntimeViewModel(IRuntimeCatalogClient client) :
         if (!CanCancelDownload || _cancelTarget is not { } id) return;
         try
         {
+            var revision = _readRevision;
             await client.CancelAsync(id, Guid.NewGuid().ToString("N"), _lifetime.Token);
+            SynchronizeAccess();
+            if (!CanRead || _invalidated || revision != _readRevision || _cancelTarget != id) return;
             _cancelRequested = id;
             _operationCancellable = false;
             OperationText = LocalizedStatus.Key("proxy_server.runtime.cancel_requested");
@@ -459,11 +468,13 @@ public partial class ProxyServerRuntimeViewModel(IRuntimeCatalogClient client) :
     private async Task<bool> ExecuteAsync(RuntimeChange change, RuntimeRelease? release, long catalogRevision, long trustRevision,
         bool keepData)
     {
+        RequireManage();
         if (_installation is null) return false;
         var request = new RuntimePlanRequest(_installation.Installation.InstallationId, _installation.Installation.HostId,
             change, _installation.Installation.StateRevision, catalogRevision, trustRevision,
             release?.ReleaseId, Guid.NewGuid().ToString("N"), IncludePrerelease, keepData);
         var plan = await client.PlanAsync(_catalog?.Source.Identity.SourceId, request, _lifetime.Token);
+        RequireManage();
         _blockedDependencies = plan.Plan is null ? plan.Dependencies : null;
         NotifyDerived();
         if (!plan.Allowed || plan.Plan is null)
@@ -487,8 +498,10 @@ public partial class ProxyServerRuntimeViewModel(IRuntimeCatalogClient client) :
         InstallationOperationDto? submitted = null;
         await RunElevatedAsync(async () =>
         {
+            RequireManage();
             submitted = await client.StartAsync(Kind(change), new ManagedRuntimeInstallationRequest(true, plan.Plan), key, _lifetime.Token);
         });
+        RequireRead();
         var operation = submitted ?? throw new InvalidOperationException("runtime.operation_failed");
         ValidateOperation(operation, operation.OperationId);
         OperationText = LocalizedStatus.Format("proxy_server.operation_pending", operation.OperationId.ToString("D"));
@@ -497,8 +510,10 @@ public partial class ProxyServerRuntimeViewModel(IRuntimeCatalogClient client) :
         {
             for (var attempt = 0; ; attempt++)
             {
+                RequireRead();
                 var current = await client.OperationAsync(operation.OperationId, _lifetime.Token)
                     ?? throw new InvalidOperationException("runtime.operation_failed");
+                RequireRead();
                 ValidateOperation(current, operation.OperationId);
                 _observedOperation = current;
                 OperationText = OperationSummary(current);
@@ -617,7 +632,13 @@ public partial class ProxyServerRuntimeViewModel(IRuntimeCatalogClient client) :
     private async Task LoadRecoveryAsync()
     {
         _recovery = null;
-        if (NeedsRecovery) _recovery = await client.RecoveryAsync(_lifetime.Token);
+        if (NeedsRecovery)
+        {
+            RequireRead();
+            var recovery = await client.RecoveryAsync(_lifetime.Token);
+            RequireRead();
+            _recovery = recovery;
+        }
         NotifyDerived();
     }
 
@@ -681,7 +702,9 @@ public partial class ProxyServerRuntimeViewModel(IRuntimeCatalogClient client) :
         if (SelectedSource is not { } source) return;
         try
         {
-            _catalog = await client.RefreshAsync(source.Identity.SourceId, IncludePrerelease, _lifetime.Token);
+            var catalog = await client.RefreshAsync(source.Identity.SourceId, IncludePrerelease, _lifetime.Token);
+            RequireManage();
+            _catalog = catalog;
             _refreshFailed = false;
         }
         catch (Exception ex) when (ex is HttpRequestException or InvalidDataException or FormatException)
@@ -696,10 +719,11 @@ public partial class ProxyServerRuntimeViewModel(IRuntimeCatalogClient client) :
     private async Task LoadCatalogAsync(bool refresh, RuntimeSourceView source)
     {
         RequireRead();
-        _catalog = refresh
+        var catalog = refresh
             ? await client.RefreshAsync(source.Identity.SourceId, IncludePrerelease, _lifetime.Token)
             : await client.CatalogAsync(source.Identity.SourceId, IncludePrerelease, _lifetime.Token);
         RequireRead();
+        _catalog = catalog;
         _refreshFailed = false;
         RebuildReleases();
         NotifyDerived();
@@ -775,6 +799,10 @@ public partial class ProxyServerRuntimeViewModel(IRuntimeCatalogClient client) :
     private async Task RunAsync(Func<Task> action)
     {
         if (IsBusy || _invalidated) return;
+        SynchronizeAccess();
+        if (_invalidated) return;
+        _startedReadRevision = _readRevision;
+        _startedManageRevision = _manageRevision;
         IsBusy = true; OutcomeText = LocalizedStatus.Literal("");
         NotifyDerived();
         try { await action(); }
@@ -787,17 +815,27 @@ public partial class ProxyServerRuntimeViewModel(IRuntimeCatalogClient client) :
     private void RequireRead()
     {
         SynchronizeAccess();
-        if (!CanRead || _invalidated) throw new InvalidOperationException("proxy_server.permission_denied");
+        if (!CanRead || _invalidated || (IsBusy && _readRevision != _startedReadRevision)) throw new InvalidOperationException("proxy_server.permission_denied");
     }
     partial void OnCanReadChanged(bool value)
     {
-        if (!value) { CanManage = false; ClearObservations(); }
+        if (!value) { _readRevision++; CanManage = false; ClearObservations(); }
+        NotifyDerived();
+    }
+    partial void OnCanManageChanged(bool value)
+    {
+        if (value) return;
+        _manageRevision++;
+        PlanText = LocalizedStatus.Literal("");
+        _blockedDependencies = null;
         NotifyDerived();
     }
     private void ClearObservations()
     {
         _cancelTarget = null; _cancelRequested = null; _operationCancellable = false; _observedOperation = null;
         _installation = null; _recovery = null; _catalog = null;
+        _blockedDependencies = null;
+        PlanText = OperationText = OutcomeText = LocalizedStatus.Literal("");
         _loading = true;
         try { Sources.Clear(); Releases.Clear(); SelectedSource = null; SelectedRelease = null; }
         finally { _loading = false; }
@@ -805,7 +843,7 @@ public partial class ProxyServerRuntimeViewModel(IRuntimeCatalogClient client) :
     private void RequireManage()
     {
         RequireRead();
-        if (!CanManage) throw new InvalidOperationException("proxy_server.permission_denied");
+        if (!CanManage || (IsBusy && _manageRevision != _startedManageRevision)) throw new InvalidOperationException("proxy_server.permission_denied");
     }
 
     /// <summary>
@@ -817,11 +855,13 @@ public partial class ProxyServerRuntimeViewModel(IRuntimeCatalogClient client) :
         try { await action(); }
         catch (HttpRequestException ex) when (ex.Message == "elevation-required")
         {
+            RequireManage();
             var password = PasswordPromptAsync is { } prompt ? await prompt() : null;
             RequireManage();
             if (string.IsNullOrEmpty(password)) throw new InvalidOperationException("runtime.elevation_cancelled");
             if (!await client.ElevateAsync(password, _lifetime.Token))
                 throw new InvalidOperationException("proxy_server.permission_denied");
+            RequireManage();
             await action();
         }
     }

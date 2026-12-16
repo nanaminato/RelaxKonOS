@@ -9,8 +9,26 @@ namespace RelaxKonOS.Client.Services;
 /// 图片本身由服务端保存并按需下载；ShellSettings 只持有当前会话的渲染缓存。</summary>
 public sealed class WallpaperService(IAuthSession session, IWallpaperClient client, ShellSettings settings, ServerCenter.SshDesktopSession sshDesktop)
 {
-    public async Task UploadAndApplyAsync(Stream image, string fileName, CancellationToken ct = default)
+    internal Func<Stream, string, CancellationToken, Task> CaptureUpload()
     {
+        var fileSource = sshDesktop.CaptureFileSource();
+        var endpoint = fileSource.Endpoint;
+        var generation = settings.DesktopWriteGeneration;
+        var revision = settings.PreferencesRevision;
+        var identity = endpoint is null ? session.Tokens : null;
+        var service = endpoint is null ? session.ServiceId : null;
+        var workspaceId = endpoint is null ? session.CurrentWorkspace?.Id : null;
+        bool Current() => sshDesktop.IsFileSourceCurrent(fileSource)
+            && settings.DesktopWriteGeneration == generation && settings.PreferencesRevision == revision
+            && (endpoint is not null || (identity is not null && service is not null && workspaceId.HasValue
+                && IsCurrent(service, identity.AccessToken, workspaceId.Value)));
+        return (image, name, ct) => UploadAndApplyAsync(image, name, revision, Current, ct);
+    }
+
+    private async Task UploadAndApplyAsync(Stream image, string fileName, long? revision, Func<bool> current, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        if (!current()) throw new OperationCanceledException();
         if (sshDesktop.IsConnected)
         {
             var directory = sshDesktop.PreferencesDirectory;
@@ -18,17 +36,20 @@ public sealed class WallpaperService(IAuthSession session, IWallpaperClient clie
             var path = Path.Combine(directory, "wallpaper");
             using var bytes = new MemoryStream();
             await image.CopyToAsync(bytes, ct);
+            if (!current()) throw new OperationCanceledException();
             bytes.Position = 0;
             var bitmap = new Bitmap(bytes);
             await File.WriteAllBytesAsync(path, bytes.ToArray(), ct);
+            if (!current()) { bitmap.Dispose(); return; }
             settings.SetCustomWallpaper("custom:ssh-local", bitmap);
             sshDesktop.SavePreferences();
             return;
         }
         if (session is not { State: AuthSessionState.Authenticated, ServiceId: { } serviceId, EffectiveBaseUrl: { } url, Tokens: { } tokens, CurrentWorkspace: { } workspace })
             throw new InvalidOperationException("Sign in before setting a synchronized wallpaper.");
-        var preferences = await client.UploadAsync(url, tokens.AccessToken, workspace.Id, image, fileName, ct);
-        if (!IsCurrent(serviceId, tokens.AccessToken, workspace.Id) || ct.IsCancellationRequested) return;
+        if (revision is null or < 0) throw new InvalidOperationException("settings.revision_required");
+        var preferences = await client.UploadAsync(url, tokens.AccessToken, workspace.Id, revision.Value, image, fileName, ct);
+        if (!current() || !IsCurrent(serviceId, tokens.AccessToken, workspace.Id) || ct.IsCancellationRequested) return;
         await ApplyAsync(preferences, ct);
     }
 

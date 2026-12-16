@@ -59,6 +59,14 @@ Direct Deploy 将清单中的依赖随候选版本登记。启动检查读取候
 | `logs/`、`browser/` | 诊断日志；Windows WebView2、Linux GTK/WPE 的浏览器数据及缓存 |
 | `SystemDrive/`、`app-data/`、`app-permissions-v2.*`、`developer-mode.json`、`.client.lock` | 虚拟系统盘、应用数据和权限、开发者配置及 Debug 进程锁 |
 
+首次配置使用 IShellOverlayService.ShowFirstRunDesktopSetupAsync，结果为 DesktopSetupResult。Saved 通过工作空间保存完成位，Skipped 只在本机记住跳过，Cancelled 只抑制当前登录的重复提示。自动引导等待当前代次偏好应用成功，任一完成标记为真即跳过。手动打开 Welcome 应用独立于该流程。
+
+desktop-welcome.json 存储 Version 1 和 Completed 摘要集合。摘要输入包括保留路径大小写的稳定 ServiceId、已认证 Registry 上下文的 ServerInstanceId、用户 ID 及设备 ID。实例不可验证时跳过仅本会话有效。ClearCurrent 只清对应身份。旧格式和损坏文件不读取为有效决定，也不会被空列表覆盖。
+
+授权文件仅持久化用户允许与明确拒绝。首次启动没有文件时按宿主策略判断。启动遇到不可读、解密失败或格式损坏时拒绝授权，保留原件，禁止覆盖保存。需在关闭客户端后从可信备份恢复并重启。会话授权不会写入文件。
+
+每项持久决定由 Subject 与 Decision 组成。允许决定绑定宿主身份或包来源、应用标识、安装目录和实际载荷摘要。开发包的摘要只用于发现变化，不提升信任等级。明确拒绝按应用标识优先，临时许可另绑定当前上下文。未携带主体的旧授权记录会触发文件隔离，不自动转换。开发环境升级如无当前格式备份，需退出客户端并自行妥善保管旧文件后再初始化，重新核对授权及拒绝决定。
+
 边界：`data-location.txt` 仅用于启动时发现数据根目录。传输、剪贴板、安装暂存及受保护的本机部署暂存仍按临时文件规则管理，用户主动保存或导出的文件使用用户所选目标。macOS Keychain 和 Linux Secret Service 继续由操作系统安全存储管理，不改为明文文件；WKWebView 不提供任意数据目录覆盖，macOS 内嵌网页存储使用非持久模式，Cookie 等状态不跨客户端重启保留。未在 macOS/Linux 实机验收该平台行为。
 
 切换目录不自动读取、合并或迁移旧目录的凭据和信任记录。需要保留时应在关闭客户端后显式复制对应文件；Windows DPAPI 文件仍绑定原 Windows 用户，不能通过复制给其他用户解密。旧开发包目录的启动迁移入口已移除，使用当前 VSD 包布局。

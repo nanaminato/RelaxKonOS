@@ -20,6 +20,7 @@ internal sealed class FirewallHostOperations(IPrivilegedOperationTransport trans
             FirewallHostOperation.UfwDeleteRule => PrivilegedOperationKind.FirewallUfwDeleteRule,
             FirewallHostOperation.WindowsStatus => PrivilegedOperationKind.FirewallWindowsStatus,
             FirewallHostOperation.WindowsRules => PrivilegedOperationKind.FirewallWindowsRules,
+            FirewallHostOperation.WindowsObserveRules => PrivilegedOperationKind.FirewallObserveWindowsRules,
             FirewallHostOperation.WindowsSetEnabled => PrivilegedOperationKind.FirewallWindowsSetEnabled,
             FirewallHostOperation.WindowsSetDefaults => PrivilegedOperationKind.FirewallWindowsSetDefaults,
             FirewallHostOperation.WindowsCreateRule => PrivilegedOperationKind.FirewallWindowsCreateRule,
@@ -42,7 +43,7 @@ internal sealed class FirewallHostOperations(IPrivilegedOperationTransport trans
         FirewallHostRequest? shape = request.Operation switch
         {
             FirewallHostOperation.UfwStatus => new FirewallHostRequest(request.Operation, FirewallNumberedStatus: request.FirewallNumberedStatus),
-            FirewallHostOperation.WindowsStatus or FirewallHostOperation.WindowsRules => new FirewallHostRequest(request.Operation),
+            FirewallHostOperation.WindowsStatus or FirewallHostOperation.WindowsRules or FirewallHostOperation.WindowsObserveRules => new FirewallHostRequest(request.Operation),
             FirewallHostOperation.UfwSetEnabled or FirewallHostOperation.WindowsSetEnabled when request.FirewallEnabled is not null
                 => new FirewallHostRequest(request.Operation, FirewallEnabled: request.FirewallEnabled),
             FirewallHostOperation.UfwSetDefaults or FirewallHostOperation.WindowsSetDefaults when request.FirewallIncomingPolicy is not null && request.FirewallOutgoingPolicy is not null

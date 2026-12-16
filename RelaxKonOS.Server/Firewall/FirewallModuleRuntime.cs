@@ -34,7 +34,8 @@ internal sealed class FirewallModuleRuntime : IServerModuleRuntime
             new FirewallExecutionLog(root.GetRequiredService<ILoggerFactory>().CreateLogger("RelaxKonOS.Firewall"))), created);
         _service = new FirewallServiceBoundary(_execution.Module.Firewall);
     }
-    public object Resolve(Type serviceType) => serviceType == typeof(IHostFirewallService) ? _service
+    public object Resolve(Type serviceType) => serviceType == typeof(IHostFirewallService) ||
+        serviceType == typeof(IUfwObservation) || serviceType == typeof(IWindowsFirewallObservation) ? _service
         : throw new InvalidOperationException("Unsupported Firewall service contract.");
     // Every operation returns a fully materialized DTO and is covered by the proxy's task lease.
     // There are no module-owned background duties or long-lived streams to transfer on release.

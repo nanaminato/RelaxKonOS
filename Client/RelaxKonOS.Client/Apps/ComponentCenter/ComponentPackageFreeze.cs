@@ -6,6 +6,7 @@ using CommunityToolkit.Mvvm.Input;
 using RelaxKonOS.Client.Localization;
 using RelaxKonOS.Client.Services.Auth;
 using RelaxKonOS.Protocol.Common;
+using RelaxKonOS.Protocol.Workspace;
 using RelaxKonOS.Protocol.ManagedRuntimes;
 using RelaxKonOS.Protocol.Installations;
 using RelaxKonOS.Client.Services.Installation;
@@ -27,9 +28,16 @@ public sealed class ComponentLifecycleClient(HttpClient http, IAuthSession sessi
 {
     private readonly object? _login = session.CurrentSession;
     private readonly Guid? _actor = session.CurrentUser?.Id;
+    private readonly string? _server = session.ServiceId;
+    private readonly string? _baseUrl = session.EffectiveBaseUrl;
+    private readonly DeviceRole _role = session.AssignedRole;
 
-    public async Task<ComponentStateView> StateAsync(string componentId, CancellationToken ct) =>
-        await SendAsync<ComponentStateView>(HttpMethod.Get, ComponentRoutes.State(componentId), null, ct);
+    public async Task<ComponentStateView> StateAsync(string componentId, CancellationToken ct)
+    {
+        var view = await SendAsync<ComponentStateView>(HttpMethod.Get, ComponentRoutes.State(componentId), null, ct);
+        if (view.ComponentId != componentId) throw new InvalidDataException("component.response_invalid");
+        return view;
+    }
 
     public async Task<ComponentPlanResult> PlanAsync(ComponentPlanRequest request, CancellationToken ct) =>
         await SendAsync<ComponentPlanResult>(HttpMethod.Post, ComponentRoutes.Plan(request.ComponentId), request, ct);
@@ -91,7 +99,7 @@ public sealed class ComponentLifecycleClient(HttpClient http, IAuthSession sessi
         Verify();
         var token = await session.GetAccessTokenAsync(TimeSpan.FromMinutes(1), ct: ct);
         Verify();
-        using var request = new HttpRequestMessage(method, new Uri(new Uri(session.EffectiveBaseUrl!), route.TrimStart('/')));
+        using var request = new HttpRequestMessage(method, new Uri(new Uri(_baseUrl!), route.TrimStart('/')));
         if (body is not null)
             request.Content = new ByteArrayContent(JsonSerializer.SerializeToUtf8Bytes(body, RelaxKonOsJsonOptions.Default))
             { Headers = { ContentType = new MediaTypeHeaderValue("application/json") } };
@@ -120,13 +128,19 @@ public sealed class ComponentLifecycleClient(HttpClient http, IAuthSession sessi
             buffer.Write(chunk, 0, read);
         }
         Verify();
-        return JsonSerializer.Deserialize<T>(buffer.ToArray(), RelaxKonOsJsonOptions.Default)
-            ?? throw new InvalidDataException("component.response_invalid");
+        try
+        {
+            return JsonSerializer.Deserialize<T>(buffer.ToArray(), RelaxKonOsJsonOptions.Default)
+                ?? throw new InvalidDataException("component.response_invalid");
+        }
+        catch (JsonException) { throw new InvalidDataException("component.response_invalid"); }
     }
 
     private void Verify()
     {
-        if (!ReferenceEquals(session.CurrentSession, _login) || session.CurrentUser?.Id != _actor)
+        if (_login is null || _actor is null || string.IsNullOrWhiteSpace(_server) || string.IsNullOrWhiteSpace(_baseUrl)
+            || !ReferenceEquals(session.CurrentSession, _login) || session.CurrentUser?.Id != _actor
+            || session.ServiceId != _server || session.EffectiveBaseUrl != _baseUrl || session.AssignedRole != _role)
             throw new InvalidOperationException("component.session_changed");
     }
 }
@@ -159,6 +173,9 @@ public partial class ComponentCenterViewModel
     public bool CanApplyPackagePlan => CanResolvePackage && Runtime.CanManage && PackageInstallation is not null
         && !_packageInstallations.Values.Any(task => task.IsActive) && SelectedComponentFreeze is { Allowed: true } freeze
         && freeze.Request?.Change is RuntimeChange.Install or RuntimeChange.Update or RuntimeChange.Uninstall
+        && SelectedComponentState is { State: { } measured } current
+        && current.CanEnter(ActionName(freeze.Request.Change), freeze.Request.Mode)
+        && freeze.Request.HostId == measured.HostId && freeze.Request.ExpectedRevision == measured.Revision
         && freeze.State?.Target.Os == HostPlatform
         && (freeze.Target?.Package is not null
                 && (SelectedPackageManager is null || PackageManagers.Contains(SelectedPackageManager))
@@ -167,7 +184,18 @@ public partial class ComponentCenterViewModel
             || freeze.Request is { ComponentId: "frpc" or "frps", Change: RuntimeChange.Uninstall });
     public bool ShowPackageInstall => IsSystemPackage || IsNativeInstaller || CanInstallPackage;
     public bool CanInstallPackage => CanApplyPackagePlan && SelectedComponentFreeze?.Request?.Change == RuntimeChange.Install;
-    public bool CanChangeInstalledPackage => CanResolvePackage && Runtime.CanManage && PackageInstallation is not null
+    private static string ActionName(RuntimeChange change) => change switch
+    {
+        RuntimeChange.Install => "install",
+        RuntimeChange.Update => "update",
+        RuntimeChange.Uninstall => "uninstall",
+        _ => throw new ArgumentOutOfRangeException(nameof(change))
+    };
+    private bool MayEnter(string action) => SelectedComponentState is { State: { } state } view
+        && view.CanEnter(action, state.Mode);
+    public bool CanUpdatePackage => CanChangeInstalledPackage && MayEnter("update");
+    public bool CanUninstallPackage => CanChangeInstalledPackage && MayEnter("uninstall");
+    private bool CanChangeInstalledPackage => CanResolvePackage && Runtime.CanManage && PackageInstallation is not null
         && !_packageInstallations.Values.Any(task => task.IsActive)
         && SelectedComponentState?.State is { RecoveryRequired: false } installed
         && (installed.Mode == ComponentSourceMode.SystemPackage
@@ -239,7 +267,7 @@ public partial class ComponentCenterViewModel
     [RelayCommand] private async Task UninstallPackageAsync() => await PreparePackageChangeAsync(RuntimeChange.Uninstall);
     private async Task PreparePackageChangeAsync(RuntimeChange change)
     {
-        if (!CanChangeInstalledPackage || SelectedDefinition is not { } component) return;
+        if (!CanChangeInstalledPackage || !MayEnter(ActionName(change)) || SelectedDefinition is not { } component) return;
         await ResolvePackageChangeAsync(change);
         if (SelectedDefinition?.ComponentId == component.ComponentId && SelectedComponentFreeze?.Request?.Change == change)
             await ApplyPackagePlanAsync();
@@ -247,12 +275,19 @@ public partial class ComponentCenterViewModel
     public async Task RefreshPackageInstallationAsync(string componentId)
     {
         _componentFreezes.Clear(); // A completed host mutation can change dependencies of another frozen component.
-        if (_lifecycle is not null && !Runtime.IsInvalidated)
+        if (_lifecycle is not null && Runtime.CanRead && !Runtime.IsInvalidated && !_taskDisposed)
         {
             var affected = componentId is "frpc" or "frps" ? new[] { "frpc", "frps" } : new[] { componentId };
             foreach (var id in affected)
-                _componentStates[id] = await _lifecycle.StateAsync(id, _inspectionLifetime.Token);
+            {
+                using var ticket = _stateReads.Begin(id, _inspectionLifetime.Token);
+                var view = await _lifecycle.StateAsync(id, ticket.Token);
+                if (!ticket.IsCurrent || !Runtime.CanRead || Runtime.IsInvalidated) return;
+                if (view.ComponentId != id) throw new InvalidDataException("component.response_invalid");
+                _componentStates[id] = view;
+            }
         }
+        if (!Runtime.CanRead || Runtime.IsInvalidated || _taskDisposed) return;
         switch (componentId)
         {
             case "nginx" when NginxSelection is not null:
@@ -273,9 +308,11 @@ public partial class ComponentCenterViewModel
     }
     private async Task ApplyPackagePlanAsync()
     {
+        Runtime.SynchronizeAccess();
         if (!CanApplyPackagePlan || SelectedComponentFreeze is not { } freeze || ConfirmPackageInstallAsync is null) return;
-        if (!await ConfirmPackageInstallAsync(freeze) || !CanApplyPackagePlan
-            || !ReferenceEquals(freeze, SelectedComponentFreeze)) return;
+        if (!await ConfirmPackageInstallAsync(freeze)) return;
+        Runtime.SynchronizeAccess();
+        if (!CanApplyPackagePlan || !ReferenceEquals(freeze, SelectedComponentFreeze)) return;
         var execution = new ComponentExecuteRequest(freeze.Request!.ComponentId, freeze.Request, freeze.Target);
         object request = execution.ComponentId switch
         {
@@ -298,7 +335,7 @@ public partial class ComponentCenterViewModel
     public Func<ComponentInstalledPackage, Task<bool>>? ConfirmPackageRegistrationAsync { get; set; }
     public bool ShowRegisterPackage => IsSystemPackage && SelectedComponentState?.InstalledPackage is not null
         && (SelectedComponentState.State?.Ownership == RuntimeOwnership.External || SelectedComponentState.ExternalPackageChange);
-    public bool CanRegisterPackage => ShowRegisterPackage && CanChangeInstalledPackage && ConfirmPackageRegistrationAsync is not null;
+    public bool CanRegisterPackage => ShowRegisterPackage && CanChangeInstalledPackage && MayEnter("register") && ConfirmPackageRegistrationAsync is not null;
     public bool HasExternalPackageChange => IsSystemPackage && SelectedComponentState?.ExternalPackageChange == true;
     public LocalizedStatus ExternalPackageChangeText => HasExternalPackageChange
         ? LocalizedStatus.Format("component_center.package.external_change", SelectedComponentState?.RecordedPackageVersion ?? "—", SelectedComponentState?.State?.ActiveVersion ?? "—")
@@ -325,7 +362,7 @@ public partial class ComponentCenterViewModel
 
     public bool CanRefreshPackageSources => SelectedDefinition?.ComponentId is "nginx" or "squid" or "samba" or "docker" or "git" or "tailscale" or "sing-box" or "mihomo"
         && SelectedComponentState?.Modes.Any(mode => mode.Platform == "linux" && mode.Mode == ComponentSourceMode.SystemPackage && mode.Available) == true
-        && !SelectedComponentState.Problems.Contains(ComponentProblemCodes.PlatformUnsupported) && Runtime.CanManage && !Runtime.IsInvalidated
+        && MayEnter("repair") && !SelectedComponentState.Problems.Contains(ComponentProblemCodes.PlatformUnsupported) && Runtime.CanManage && !Runtime.IsInvalidated
         && PackageInstallation is not null && !_packageInstallations.Values.Any(task => task.IsActive);
     public LocalizedStatus PackageSourceActionText => LocalizedStatus.Key(SelectedDefinition?.ComponentId is "tailscale" or "sing-box"
         && SelectedComponentState?.Problems.Contains(ComponentProblemCodes.HostPolicyRequired) == true
@@ -352,7 +389,7 @@ public partial class ComponentCenterViewModel
         await PackageInstallation!.SubmitAsync(InstallationOperationKind.Repair, request);
     }
 
-    public bool CanRecoverPostgreSql => SelectedDefinition?.ComponentId == "postgresql" && Runtime.CanManage && !Runtime.IsInvalidated
+    public bool CanRecoverPostgreSql => SelectedDefinition?.ComponentId == "postgresql" && Runtime.CanManage && !Runtime.IsInvalidated && MayEnter("recover")
         && PackageInstallation is not null && !_packageInstallations.Values.Any(task => task.IsActive)
         && SelectedComponentState is { State.RecoveryRequired: true, PendingOperationId: not null };
     public Func<Task<bool>>? ConfirmPostgreSqlRecoveryAsync { get; set; }
@@ -366,6 +403,7 @@ public partial class ComponentCenterViewModel
     }
 
     public bool CanRecoverPackage => SelectedDefinition?.ComponentId is "nginx" or "squid" or "samba" or "docker" or "git" or "tailscale" or "sing-box" or "mihomo"
+        && MayEnter("recover")
         && Runtime.CanManage && !Runtime.IsInvalidated && PackageInstallation is not null
         && !_packageInstallations.Values.Any(task => task.IsActive)
         && SelectedComponentState is { State.RecoveryRequired: true, PendingOperationId: not null };
@@ -439,10 +477,22 @@ public partial class ComponentCenterViewModel
     /// problem here keeps an unreadable package index from looking like a form nobody has touched,
     /// which is exactly how a host-side refusal used to become invisible.
     /// </summary>
-    public LocalizedStatus PackageStateText => SelectedComponentState is { Problems.Count: > 0 } view
-        ? LocalizedStatus.Format("component_center.package.blocked",
-            LocalizedStatus.Join(" · ", view.Problems.Select(ProblemText)))
-        : LocalizedStatus.Literal("");
+    public LocalizedStatus PackageStateText
+    {
+        get
+        {
+            if (SelectedComponentState is not { } view) return LocalizedStatus.Literal("");
+            var messages = view.Problems.Distinct().Select(ProblemText).ToList();
+            if (view.Observation.Outcome == ObservationOutcome.Partial)
+                messages.Add(LocalizedStatus.Key("component_center.observation.partial"));
+            if (view.OperationStatus == ComponentOperationStatus.ReviewRequired)
+                messages.Add(LocalizedStatus.Key("component_center.observation.pending"));
+            if (view.Actions.Any(a => a.Decision.ReasonCode == "observation.denied"))
+                messages.Add(LocalizedStatus.Key("component_center.observation.denied"));
+            return messages.Count == 0 ? LocalizedStatus.Literal("") :
+                LocalizedStatus.Format("component_center.package.blocked", LocalizedStatus.Join(" · ", messages));
+        }
+    }
     public bool HasPackageStateProblem => !PackageStateText.IsEmpty;
 
     private static LocalizedStatus ProblemText(string code) => LocalizedStatus.Key(code switch
@@ -473,12 +523,19 @@ public partial class ComponentCenterViewModel
         if (!CanResolvePackage || SelectedDefinition is not { } definition) return;
         var componentId = definition.ComponentId;
         _componentFreezes.Remove(componentId);
+        using var ticket = _stateReads.Begin(componentId, _inspectionLifetime.Token);
+        var accessRevision = _taskAccessRevision;
+        bool Current() => ticket.IsCurrent && accessRevision == _taskAccessRevision && Runtime.CanRead
+            && !Runtime.IsInvalidated && SelectedDefinition?.ComponentId == componentId;
         IsResolvingPackage = true;
         PackageFreezeNotice = LocalizedStatus.Key("component_center.package.running");
         NotifyPackage();
         try
         {
-            var view = await _lifecycle!.StateAsync(componentId, _inspectionLifetime.Token);
+            var view = await _lifecycle!.StateAsync(componentId, ticket.Token);
+            Runtime.SynchronizeAccess();
+            if (!Current()) return;
+            if (view.ComponentId != componentId) throw new InvalidDataException("component.response_invalid");
             _componentStates[componentId] = view;
             if (SelectedDefinition?.ComponentId != componentId) return;
             if (SelectedDefinition?.ComponentId == componentId)
@@ -506,7 +563,15 @@ public partial class ComponentCenterViewModel
                     change ?? (state.Ownership == RuntimeOwnership.Absent ? RuntimeChange.Install : RuntimeChange.Update),
                     state.Revision, state.Mode, change == RuntimeChange.Uninstall || pin is null ? null : "host-pins", view.PinRevision,
                     0, change == RuntimeChange.Uninstall ? null : pin?.ReleaseId, change == RuntimeChange.Uninstall ? null : pin?.Version, KeepData: true, Guid.NewGuid().ToString("N"));
-                _componentFreezes[componentId] = await _lifecycle.PlanAsync(request, _inspectionLifetime.Token);
+                if (!Runtime.CanManage || !view.CanEnter(ActionName(request.Change), request.Mode))
+                {
+                    PackageFreezeNotice = LocalizedStatus.Key("component_center.package.denied");
+                    return;
+                }
+                var plan = await _lifecycle.PlanAsync(request, ticket.Token);
+                Runtime.SynchronizeAccess();
+                if (!Current()) return;
+                _componentFreezes[componentId] = plan;
                 PackageFreezeNotice = LocalizedStatus.Literal("");
             }
             else
@@ -521,6 +586,7 @@ public partial class ComponentCenterViewModel
         catch (OperationCanceledException) when (_inspectionLifetime.IsCancellationRequested) { }
         catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException or InvalidDataException or OperationCanceledException)
         {
+            if (!Current()) return;
             PackageFreezeNotice = LocalizedStatus.Key(ex.Message switch
             {
                 "component.permission_denied" => "component_center.package.denied",
@@ -533,6 +599,8 @@ public partial class ComponentCenterViewModel
 
     private void NotifyPackage()
     {
+        OnPropertyChanged(nameof(CanUpdatePackage));
+        OnPropertyChanged(nameof(CanUninstallPackage));
         foreach (var property in new[] { nameof(ShowRegisterPackage), nameof(CanRegisterPackage), nameof(HasExternalPackageChange), nameof(ExternalPackageChangeText), nameof(RegisterPackageText), nameof(PackageSourceActionText), nameof(ShowPackageInstall), nameof(CanApplyPackagePlan), nameof(CanChangeInstalledPackage), nameof(IsSystemPackage), nameof(IsNativeInstaller), nameof(IsDirectDownload), nameof(PackageManagers), nameof(HasPackageManagerChoice), nameof(SelectedPackageManagerText), nameof(PackageMethodTitle), nameof(PackageMethodHint), nameof(PlatformMethodText), nameof(ShowPackageChangeActions), nameof(ShowInstallOnlyNote), nameof(CanRefreshPackageSources), nameof(CanRecoverPackage), nameof(CanRecoverPostgreSql), nameof(PackageRecoveryText), nameof(PinnedArchiveCandidates), nameof(HasPinnedArchiveCandidates), nameof(PackageInstallation), nameof(CanInstallPackage), nameof(ShowPackageFreeze), nameof(CanResolvePackage), nameof(HasPackageFreeze),
             nameof(PackageInstalledText), nameof(PackageCandidateText), nameof(PackageRepositoryText),
             nameof(PackageDigestText), nameof(PackageAlsoInstallsText), nameof(PackageVerdictText), nameof(PackageStateText), nameof(HasPackageStateProblem) })

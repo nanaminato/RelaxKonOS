@@ -26,6 +26,7 @@ public sealed class TerminalSession
     private readonly Action<TerminalSession> _onClosed;
     private readonly IModuleWorkLease _lease;
     private readonly Task _writer, _lifetime;
+    private long _generation;
     private string? _connection;
     private Action? _abort;
     private bool _writingComplete;
@@ -53,24 +54,62 @@ public sealed class TerminalSession
         _lease.Stopping.ThrowIfCancellationRequested();
         if (_close.Task.IsCompleted) throw new HubException("terminal.session_closing");
     }
-    public void Write(byte[] bytes)
-    { lock (_ptyGate) { ThrowIfClosing(); Pty.Write(bytes, 0, bytes.Length); } }
-    public void Resize(int columns, int rows, int width, int height)
-    { lock (_ptyGate) { ThrowIfClosing(); Pty.Resize(columns, rows, width, height); } }
-    public async ValueTask AttachAsync(string connection, Action abort)
+    internal void RequireAttachment(string connection, long generation)
+    {
+        lock (_gate)
+        {
+            ThrowIfClosing();
+            if (_connection != connection || _generation != generation)
+                throw new HubException("terminal.session_not_attached");
+        }
+    }
+
+    internal void Write(string connection, long generation, byte[] bytes)
+    {
+        lock (_ptyGate)
+        {
+            RequireAttachment(connection, generation);
+            Pty.Write(bytes, 0, bytes.Length);
+        }
+    }
+
+    internal void Resize(string connection, long generation, int columns, int rows, int width, int height)
+    {
+        lock (_ptyGate)
+        {
+            RequireAttachment(connection, generation);
+            Pty.Resize(columns, rows, width, height);
+        }
+    }
+
+    public async ValueTask<long> AttachAsync(string connection, Action abort)
     {
         Output? replay = null;
+        long generation;
+        lock (_ptyGate)
         lock (_gate)
         {
             ThrowIfClosing();
             if (_length > MaximumQueuedBytes - _queuedBytes || _queuedItems >= MaximumQueuedItems) throw new HubException("terminal.slow_consumer");
+            generation = ++_generation;
             _connection = connection; _abort = abort;
             if (_length > 0) replay = Enqueue(connection, abort, Snapshot(), null);
         }
         if (replay is not null) await replay.Done.Task;
+        RequireAttachment(connection, generation);
+        return generation;
     }
-    public void Detach(string connection)
-    { lock (_gate) if (_connection == connection) { _connection = null; _abort = null; } }
+    public void Detach(string connection, long generation)
+    {
+        lock (_ptyGate)
+        lock (_gate)
+            if (_connection == connection && _generation == generation)
+            {
+                _generation++;
+                _connection = null;
+                _abort = null;
+            }
+    }
     private void OnData(byte[] buffer, int count)
     {
         if (count <= 0 || count > buffer.Length) return;
@@ -80,7 +119,7 @@ public sealed class TerminalSession
             if (_writingComplete) return;
             Append(buffer, count);
             if (_connection is not { } connection) return;
-            if (count > MaximumQueuedBytes - _queuedBytes || _queuedItems >= MaximumQueuedItems) { abort = _abort; _connection = null; _abort = null; }
+            if (count > MaximumQueuedBytes - _queuedBytes || _queuedItems >= MaximumQueuedItems) { abort = _abort; _generation++; _connection = null; _abort = null; }
             else Enqueue(connection, _abort!, buffer.AsSpan(0, count).ToArray(), null);
         }
         TryAbort(abort);
@@ -89,7 +128,7 @@ public sealed class TerminalSession
     { lock (_gate) { HasExited = true; _exitCode = code; } _close.TrySetResult(); }
     private Output Enqueue(string connection, Action abort, byte[]? data, int? code)
     {
-        var item = new Output(connection, abort, data, code); _output.Enqueue(item);
+        var item = new Output(connection, _generation, abort, data, code); _output.Enqueue(item);
         _queuedBytes += data?.Length ?? 0; _queuedItems++; _signal.Release(); return item;
     }
     private async Task WriteAsync()
@@ -101,11 +140,28 @@ public sealed class TerminalSession
             Exception? failure = null;
             try
             {
+                lock (_gate)
+                {
+                    if (item.Generation != _generation)
+                    {
+                        item.Done.TrySetCanceled();
+                        continue;
+                    }
+                }
                 if (item.Data is { } bytes) await _hub.Clients.Client(item.Connection).OnOutput(bytes);
                 else await _hub.Clients.Client(item.Connection).OnProcessExited(item.Code!.Value);
             }
             catch (Exception error)
-            { Detach(item.Connection); TryAbort(item.Abort); failure = error; }
+            {
+                bool current;
+                lock (_gate) current = _generation == item.Generation;
+                if (current)
+                {
+                    Detach(item.Connection, item.Generation);
+                    TryAbort(item.Abort);
+                }
+                failure = error;
+            }
             finally { lock (_gate) { _queuedBytes -= item.Data?.Length ?? 0; _queuedItems--; } }
             if (failure is null) item.Done.TrySetResult();
             else { item.Done.TrySetException(failure); _ = item.Done.Task.Exception; }
@@ -151,6 +207,6 @@ public sealed class TerminalSession
         var data = new byte[_length]; var first = Math.Min(BufferSize - _start, _length);
         Array.Copy(_buffer, _start, data, 0, first); if (first < _length) Array.Copy(_buffer, 0, data, first, _length - first); return data;
     }
-    private sealed record Output(string Connection, Action Abort, byte[]? Data, int? Code)
+    private sealed record Output(string Connection, long Generation, Action Abort, byte[]? Data, int? Code)
     { internal TaskCompletionSource Done { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously); }
 }

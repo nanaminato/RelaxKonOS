@@ -18,7 +18,6 @@ public sealed class RelaxKonOsDbContext : DbContext
     public DbSet<HistoryEntry> History => Set<HistoryEntry>();
     public DbSet<AppSetting> AppSettings => Set<AppSetting>();
     public DbSet<ImageMirror> ImageMirrors => Set<ImageMirror>();
-    public DbSet<GitRepository> GitRepositories => Set<GitRepository>();
     public DbSet<TunnelServerProfile> TunnelServerProfiles => Set<TunnelServerProfile>();
     public DbSet<TunnelDefinition> TunnelDefinitions => Set<TunnelDefinition>();
     public DbSet<TunnelSecret> TunnelSecrets => Set<TunnelSecret>();
@@ -272,18 +271,14 @@ public sealed class RelaxKonOsDbContext : DbContext
             e.HasIndex(mirror => new { mirror.UserId, mirror.Target });
         });
 
-        // ── git_repositories ── registered Git repository metadata (user-isolated).
-        // Only Id/Name/Path/UserId/CreatedAt are persisted; branch/commit/status/diff are real-time git results.
-        mb.Entity<GitRepository>(e =>
+        mb.Entity<RelaxKonOS.Server.Git.GitFavorite>(e =>
         {
-            e.ToTable("git_repositories");
-            e.HasKey(r => r.Id);
-            e.Property(r => r.Id).HasColumnType("TEXT");
-            e.Property(r => r.UserId).HasColumnType("TEXT");
-            e.Property(r => r.Name).HasMaxLength(256).IsRequired();
-            e.Property(r => r.Path).HasMaxLength(4096).IsRequired();
-            e.Property(r => r.CreatedAt).HasColumnType("TEXT");
-            e.HasIndex(r => r.UserId);
+            e.ToTable("git_favorites");
+            e.HasKey(r => r.FavoriteId);
+            e.Property(r => r.DisplayName).HasMaxLength(256).IsRequired();
+            e.Property(r => r.PathHint).HasMaxLength(4096).IsRequired();
+            e.HasIndex(r => new { r.UserId, r.PathKey }).IsUnique();
         });
+
     }
 }

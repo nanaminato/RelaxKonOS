@@ -14,6 +14,12 @@
     </PropertyGroup>
 
     <ItemGroup>
+    <EmbeddedResource Include="Services/ServerCenter/UninstallPreview/WindowsUninstallFacts.ps1"
+                      LogicalName="RelaxKonOS.Preview.WindowsUninstallFacts.ps1" />
+    <EmbeddedResource Include="../../deployment/launcher/src/windows/json-reader.inc.ps1"
+                      LogicalName="RelaxKonOS.Preview.StrictJson.ps1" />
+    <EmbeddedResource Include="Services/ServerCenter/UninstallPreview/LinuxUninstallFacts.py"
+                      LogicalName="RelaxKonOS.Preview.LinuxUninstallFacts.py" />
     <EmbeddedResource Include="../../Applications/RelaxKonOS.App.ComponentCenter/Localization/*.json"
                       LogicalName="ComponentCenter.Localization.%(Filename).json" />
     <EmbeddedResource Include="../../Applications/RelaxKonOS.App.Terminal/Localization/*.json"

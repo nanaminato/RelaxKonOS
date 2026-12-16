@@ -199,10 +199,11 @@ internal static class OfficialRoappChecks
         }
     }
 
-    public static void Run(string artifact, ShellSettings settings, RelaxKonOS.AppSDK.ISystemLanguage language, Uri? nativeBrowserPage = null)
+    public static void Run(string artifact, ShellSettings settings, RelaxKonOS.AppSDK.ISystemLanguage language, Uri? nativeBrowserPage = null,
+        NotepadWorkspaceChecks.LoopbackTarget? loopback = null)
     {
         if (DeveloperProfile.IsDebug) throw new InvalidOperationException("Build this check in Release.");
-        var task = RunAsync(Path.GetFullPath(artifact), settings, language, nativeBrowserPage);
+        var task = RunAsync(Path.GetFullPath(artifact), settings, language, nativeBrowserPage, loopback);
         if (nativeBrowserPage is not null)
         {
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(45));
@@ -219,7 +220,8 @@ internal static class OfficialRoappChecks
         task.GetAwaiter().GetResult();
     }
 
-    private static async Task RunAsync(string artifact, ShellSettings settings, RelaxKonOS.AppSDK.ISystemLanguage language, Uri? nativeBrowserPage)
+    private static async Task RunAsync(string artifact, ShellSettings settings, RelaxKonOS.AppSDK.ISystemLanguage language, Uri? nativeBrowserPage,
+        NotepadWorkspaceChecks.LoopbackTarget? loopback)
     {
         var applicationId = Path.GetFileNameWithoutExtension(artifact);
         if (nativeBrowserPage is not null && (!OperatingSystem.IsWindows() || !nativeBrowserPage.IsLoopback
@@ -253,6 +255,9 @@ internal static class OfficialRoappChecks
         var sftpPort = isSshFiles || isCodeEditor ? Environment.GetEnvironmentVariable("RK_TEST_SFTP_PORT") : null;
         var sftpRoot = Environment.GetEnvironmentVariable("RK_TEST_SFTP_ROOT") ?? "/";
         string SftpFixturePath(string relative) => sftpRoot.TrimEnd('/') + "/" + relative;
+        using var editorFixture = (isNotepad || isCodeEditor) && sftpPort is null
+            ? new NotepadWorkspaceChecks.InstalledEditorFixture(loopback) : null;
+        using var gitEditor = isGit ? new NotepadWorkspaceChecks.InstalledEditorFixture(loopback) : null;
         var opensFiles = isCodeEditor || applicationId is "relaxkonos.notepad" or "relaxkonos.imageviewer";
         var samplePath = isCodeEditor ? "/files/sample.cs" : isNotepad ? "/files/README" : "/images/test.JFIF";
         var parent = Path.GetFullPath(Path.Combine(System.AppContext.BaseDirectory, "preview-qa"));
@@ -264,8 +269,8 @@ internal static class OfficialRoappChecks
         using var services = new ServiceCollection().AddSingleton<IApplicationCompatibilityEvaluator>(compatibility).BuildServiceProvider();
         using var http = new HttpClient();
         var smbPort = isFileServices ? Environment.GetEnvironmentVariable("RK_TEST_SMB_PORT") : null;
-        var smbAction = smbPort is null ? null : Environment.GetEnvironmentVariable("RK_TEST_SMB_ACTION");
-        if (smbPort is not null) http.DefaultRequestHeaders.Add("X-Test-Role", smbAction is null ? "reader" : "manager");
+        var smbManager = smbPort is not null && Environment.GetEnvironmentVariable("RK_TEST_SMB_MANAGER") == "1";
+        if (smbPort is not null) http.DefaultRequestHeaders.Add("X-Test-Role", smbManager ? "manager" : "reader");
         var guardianPort = isGuardian ? Environment.GetEnvironmentVariable("RK_TEST_GUARDIAN_PORT") : null;
         var guardianVersion = guardianPort is null ? null : Environment.GetEnvironmentVariable("RK_TEST_GUARDIAN_VERSION")
             ?? throw new InvalidOperationException("Missing live Guardian version.");
@@ -728,6 +733,8 @@ internal static class OfficialRoappChecks
                 }
                 finally { host.Close(); }
             }
+            if (editorFixture is not null)
+                await editorFixture.CheckAsync(applications, windows, id, samplePath, settings);
             if (isCodeEditor && sftpPort is not null)
             {
                 windows.Attach(new Canvas { Width = 1100, Height = 800 });
@@ -746,9 +753,62 @@ internal static class OfficialRoappChecks
                 }
                 Check(Equals(document?.GetType().GetProperty("Text")?.GetValue(document), "RelaxKonOS SFTP fixture\n"),
                     "The installed Code Editor reads the SSH file through the host SDK.");
-                document!.GetType().GetProperty("Text")!.SetValue(document, "RelaxKonOS SFTP edit\n");
-                var save = (Task<bool>)model.GetType().GetMethod("SaveDocumentAsync")!.Invoke(model, [document])!;
-                Check(await save, "The installed Code Editor saves the SSH file through the host SDK.");
+                var editorText = model.GetType().GetProperty("Text")!;
+                editorText.SetValue(model, "RelaxKonOS SFTP edit\n");
+                var confirm = model.GetType().GetProperty("ConfirmSftpOverwriteAsync")!;
+                Check(confirm.GetValue(model) is not null, "The installed editor must ask before an unconditional SSH overwrite.");
+                Task<bool> Save() => (Task<bool>)model.GetType().GetMethod("SaveDocumentAsync")!.Invoke(model, [document])!;
+                confirm.SetValue(model, new Func<string, Task<bool>>(_ => Task.FromResult(false)));
+                Check(!await Save() && Equals(document!.GetType().GetProperty("IsDirty")!.GetValue(document), true),
+                    "Cancelled SSH overwrite lost the draft.");
+                confirm.SetValue(model, new Func<string, Task<bool>>(_ =>
+                {
+                    editorText.SetValue(model, "newer draft");
+                    return Task.FromResult(true);
+                }));
+                Check(!await Save() && Equals(editorText.GetValue(model), "newer draft"), "Stale SSH confirmation was accepted.");
+                editorText.SetValue(model, "RelaxKonOS SFTP edit\n");
+                confirm.SetValue(model, new Func<string, Task<bool>>(target => Task.FromResult(target == SftpFixturePath("fixture.txt"))));
+                var fixtureChecks = Environment.GetEnvironmentVariable("RK_TEST_SFTP_EXCLUSIVE_COPY") == "1";
+                if (fixtureChecks)
+                {
+                    Check(applications.OpenFile(id, SftpFixturePath("fixture.txt")), "Second SSH editor declined the file.");
+                    for (var attempt = 0; attempt < 100 && windows.Windows.Count < 2; attempt++) await Task.Delay(20);
+                    var other = windows.Windows.Single(w => w != editor);
+                    var second = ((Control)other.View.Content!).DataContext!;
+                    for (var attempt = 0; attempt < 100 && active.GetValue(second) is null; attempt++) await Task.Delay(20);
+                    Check(Equals(editorText.GetValue(second), "RelaxKonOS SFTP fixture\n"), "Second window needs the same baseline.");
+                    editorText.SetValue(second, "older draft");
+                    confirm.SetValue(second, new Func<string, Task<bool>>(_ => Task.FromResult(true)));
+                    Check(await Save(), "SSH first writer failed.");
+                    var stale = active.GetValue(second)!;
+                    var submitted = (Task<bool>)second.GetType().GetMethod("SaveDocumentAsync")!.Invoke(second, [stale])!;
+                    Check(!await submitted && Equals(editorText.GetValue(second), "older draft")
+                        && Equals(stale.GetType().GetProperty("HasExternalChanges")!.GetValue(stale), true),
+                        "A stale SSH window must retain its draft and mark the conflict.");
+                    windows.ForceClose(other);
+                }
+                else Check(await Save(), "The installed Code Editor saves the SSH file through the host SDK.");
+                if (fixtureChecks)
+                {
+                    editorText.SetValue(model, "safe copy");
+                    var saveAs = model.GetType().GetProperty("SaveAsCommand")!.GetValue(model)!;
+                    async Task Copy(string destination)
+                    {
+                        model.GetType().GetProperty("RequestSavePathAsync")!.SetValue(model,
+                            new Func<string, Task<string?>>(_ => Task.FromResult<string?>(SftpFixturePath(destination))));
+                        await (Task)saveAs.GetType().GetMethod("ExecuteAsync", [typeof(object)])!.Invoke(saveAs, [null])!;
+                    }
+                    await Copy("raced.txt");
+                    Check(Equals(model.GetType().GetProperty("CurrentPath")!.GetValue(model), SftpFixturePath("fixture.txt"))
+                        && Equals(document.GetType().GetProperty("IsDirty")!.GetValue(document), true),
+                        "A competing SSH creation must retain the original draft and path.");
+                    await Copy("safe.txt");
+                    Check(Equals(model.GetType().GetProperty("CurrentPath")!.GetValue(model), SftpFixturePath("safe.txt"))
+                        && Equals(document.GetType().GetProperty("IsDirty")!.GetValue(document), false),
+                        "Exclusive SSH Save As did not commit the copy.");
+                    await InstalledSftpEditorChecks.RunAsync(model, SftpFixturePath, Copy);
+                }
                 windows.ForceClose(editor);
                 Console.WriteLine("The installed Code Editor opened and saved an actual SFTP document.");
             }
@@ -806,6 +866,7 @@ internal static class OfficialRoappChecks
                 for (var attempt = 0; attempt < 50 && windows.Windows.Count == 0; attempt++)
                     await Task.Delay(20);
                 var workspace = windows.Windows.Single();
+                if (gitEditor is not null) await gitEditor.CheckGitAsync((Control)workspace.View.Content!);
                 if (registryEndpoint is not null)
                 {
                     var model = ((Control)workspace.View.Content!).DataContext!;
@@ -997,9 +1058,17 @@ internal static class OfficialRoappChecks
                         try
                         {
                             using var rejected = new MemoryStream();
+                            Check(!files.IsConnected && files.Connection is null, "Changing the host key must expire the existing capability.");
+                            var staleRejected = false;
+                            try { await files.DownloadFileAsync(connection, SftpFixturePath("fixture.txt"), rejected, _ => { }); }
+                            catch (InvalidOperationException) { staleRejected = true; }
+                            Check(staleRejected && rejected.Length == 0, "A stale file capability returned host bytes.");
+
+                            // A new channel bound to the modified pin must still fail the actual host-key handshake.
+                            ISshFileSession fresh = sshFixture;
                             try
                             {
-                                await files.DownloadFileAsync(connection, SftpFixturePath("fixture.txt"), rejected, _ => { });
+                                await fresh.DownloadFileAsync(fresh.Connection!, SftpFixturePath("fixture.txt"), rejected, _ => { });
                                 throw new InvalidOperationException("A mismatched SSH host key was accepted.");
                             }
                             catch (Renci.SshNet.Common.SshConnectionException)
@@ -1090,42 +1159,20 @@ internal static class OfficialRoappChecks
                     var expectedShare = Environment.GetEnvironmentVariable("RK_TEST_SMB_SHARE");
                     var shares = (System.Collections.IEnumerable)model.GetType().GetProperty("Shares")!.GetValue(model)!;
                     RelaxKonOS.Protocol.FileServices.FileShareDto? FindShare() => shares.Cast<RelaxKonOS.Protocol.FileServices.FileShareDto>()
-                        .SingleOrDefault(share => share.Name == expectedShare && share.Managed);
+                        .SingleOrDefault(share => share.Name == expectedShare);
                     bool ShowsLiveState() => state.GetValue(model)?.ToString() == "Running" && (expectedShare is null
-                        || smbAction == "create" || FindShare() is not null);
+                        || FindShare() is not null);
                     for (var attempt = 0; attempt < 100 && !ShowsLiveState(); attempt++) await Task.Delay(50);
-                    Check(ShowsLiveState() && Equals(model.GetType().GetProperty("CanManage")?.GetValue(model), smbAction is not null),
+                    Check(ShowsLiveState() && Equals(model.GetType().GetProperty("CanManage")?.GetValue(model), smbManager),
                         "The installed File Services workspace displays live SMB state and observes the expected management grant.");
-                    if (smbAction is not null)
+                    if (smbManager)
                     {
                         var type = model.GetType();
-                        void Set(string property, object? value) => type.GetProperty(property)!.SetValue(model, value);
-                        Set("RequestHostAdministratorCredentialsAsync",
-                            (Func<string?, Task<HostAdministratorCredentials?>>)(_ => Task.FromResult<HostAdministratorCredentials?>(
-                                new("isolated-fixture", "isolated-test-credential"))));
-                        if (smbAction == "create")
-                        {
-                            Check(FindShare() is null, "The managed share is absent before the window creates it.");
-                            Set("ShareName", expectedShare);
-                            Set("SharePath", Environment.GetEnvironmentVariable("RK_TEST_SMB_SHARE_PATH"));
-                            Set("ShareReadOnly", false);
-                            Set("ShareEnabled", true);
-                            Set("ShareGuestAllowed", false);
-                            ((System.Collections.IList)type.GetProperty("SharePermissions")!.GetValue(model)!).Clear();
-                            type.GetMethod("AddSharePermission")!.Invoke(model, ["rkshare", RelaxKonOS.Protocol.FileServices.FileShareAccess.ReadWrite]);
-                            var save = (Task<bool>)type.GetMethod("SaveShareAsync")!.Invoke(model, [false])!;
-                            Check(await save && FindShare() is not null, "The installed File Services window creates and refreshes the real Samba share.");
-                        }
-                        else
-                        {
-                            Set("SelectedShare", FindShare());
-                            Set("ConfirmDeleteAsync", (Func<string, Task<bool>>)(_ => Task.FromResult(true)));
-                            var remove = (System.Windows.Input.ICommand)type.GetProperty("DeleteShareCommand")!.GetValue(model)!;
-                            Check(remove.CanExecute(null), "The installed window can remove the selected managed share.");
-                            remove.Execute(null);
-                            await (Task)remove.GetType().GetProperty("ExecutionTask")!.GetValue(remove)!;
-                            Check(FindShare() is null, "The installed File Services window removes the real Samba share.");
-                        }
+                        var create = (System.Windows.Input.ICommand)type.GetProperty("NewShareCommand")!.GetValue(model)!;
+                        var edit = (System.Windows.Input.ICommand)type.GetProperty("EditShareCommand")!.GetValue(model)!;
+                        type.GetProperty("SelectedShare")!.SetValue(model, FindShare());
+                        Check(!create.CanExecute(null) && !edit.CanExecute(null) && type.GetProperty("DeleteShareCommand") == null,
+                            "A management grant alone must not expose direct Linux mutations.");
                     }
                 }
                 if (isFirewall)
@@ -1354,7 +1401,14 @@ internal static class OfficialRoappChecks
                 archive => archive.CreateEntry("../outside.dll"));
             await RejectAsync(async () => await installer.InstallAsync(await installer.InspectLocalAsync(path)), "Unsafe archive path");
 
-            await PublishCandidateAsync(manifest => manifest["version"] = updateVersion);
+            await PublishCandidateAsync(manifest => manifest["version"] = updateVersion, archive =>
+            {
+                if (isNotepad)
+                {
+                    using var payload = archive.CreateEntry("lib/evidence.dat").Open();
+                    payload.WriteByte(42);
+                }
+            });
             ManagedWindow? guarded = null;
             if (isNotepad)
             {
@@ -1451,6 +1505,44 @@ internal static class OfficialRoappChecks
                     "A higher offline profile floor should upgrade an installed application through the coordinator despite the first-install receipt.");
             }
 
+            if (isNotepad)
+            {
+                var payload = Path.Combine(upgraded.InstallationPath, "lib", "evidence.dat");
+                var extra = Path.Combine(upgraded.InstallationPath, "extra.dll");
+                async Task RejectDriftAsync()
+                {
+                    var scan = await packages.Scanner.ScanAsync(default);
+                    Check(scan.Issues.Any(issue => issue.AppId == applicationId && issue.Code == "vsd.package.payload.invalid")
+                        && scan.Candidates.All(candidate => candidate.Record.Id != applicationId), "Payload drift must block discovery.");
+                }
+                await File.WriteAllBytesAsync(payload, [43]);
+                await RejectDriftAsync();
+                File.Delete(payload);
+                await RejectDriftAsync();
+                await File.WriteAllBytesAsync(payload, [42]);
+                await File.WriteAllBytesAsync(extra, [44]);
+                await RejectDriftAsync();
+                File.Delete(extra);
+                if (OperatingSystem.IsWindows())
+                {
+                    var evidence = drive.ResolveRootChild("System/package-evidence");
+                    Directory.Move(evidence, evidence + ".saved");
+                    try
+                    {
+                        Check((await packages.Scanner.ScanAsync(default)).Candidates.Any(candidate => candidate.Record.Id == applicationId),
+                            "Matching trusted bundle should permit recovery.");
+                        Check(!Directory.Exists(evidence), "Discovery cannot persist replacement evidence.");
+                        File.Move(path, path + ".saved");
+                        try
+                        {
+                            Check((await packages.Scanner.ScanAsync(default)).Issues.Any(issue => issue.AppId == applicationId
+                                && issue.Retryable && issue.Code == "vsd.package.evidence.unavailable"), "Origin alone cannot prove identity.");
+                        }
+                        finally { File.Move(path + ".saved", path); }
+                    }
+                    finally { Directory.Move(evidence + ".saved", evidence); }
+                }
+            }
             var receipt = Path.Combine(upgraded.InstallationPath, OfficialDesktopPackages.OriginFileName);
             await File.WriteAllTextAsync(receipt, "\"directDeploy\"");
             var (releaseReader, releaseApplications, _, _) = CreateRuntime();
@@ -1462,6 +1554,9 @@ internal static class OfficialRoappChecks
                 && releaseApplications.SupportsFile(id, samplePath) == opensFiles
                 && !releaseApplications.IsBuiltIn(id), "Release must rediscover the verified package from VSD.");
             Check(await releaseReader.UninstallAsync(applicationId) && !releaseApplications.IsRegistered(id), "Uninstall must unregister the package.");
+            if (isNotepad && OperatingSystem.IsWindows())
+                Check(!Directory.EnumerateFiles(drive.ResolveRootChild("System/package-evidence")).Any(),
+                    "Explicit uninstall must retire evidence for both current and previous versions.");
             await releaseReader.LoadInstalledAsync();
             var releaseInstaller = new AppPackageInstallerService(releaseReader, null!, catalog);
             await new BundledApplicationProvisioner(releaseReader, releaseInstaller,
@@ -1591,8 +1686,9 @@ internal static class OfficialRoappChecks
             var webServers = isWebServers ? DispatchProxy.Create<IServerWebServers, CurrentNginxClient>() : null;
             appPermissions.Granted.Add(AppPermissions.ServerGitRead);
             appPermissions.Granted.Add(AppPermissions.ServerGitManage);
+            if (isGit) appPermissions.Granted.UnionWith([AppPermissions.ServerFilesRead, AppPermissions.ServerFilesWrite]);
             appPermissions.Granted.Add(AppPermissions.ServerFileServicesRead);
-            if (smbAction is not null) appPermissions.Granted.Add(AppPermissions.ServerFileServicesManage);
+            if (smbManager) appPermissions.Granted.Add(AppPermissions.ServerFileServicesManage);
             var git = isGit ? DispatchProxy.Create<RelaxKonOS.AppSDK.IServerGit, OfficialGitFixture>() : null;
             IServerFileServices? fileServices = isFileServices ? DispatchProxy.Create<IServerFileServices, ShareDialogClient>() : null;
             if (smbPort is not null)
@@ -1660,15 +1756,16 @@ internal static class OfficialRoappChecks
                 }
             }
             var encoding = isCodeEditor || isNotepad ? new TextEditorEncodingSettings(settings, null!, auth, new DefaultAppRegistry()) : null;
-            var context = new ExternalAppContextFactory(scopedPermissions ? appPermissions : permissions,
+            var context = editorFixture?.CreateContext(windows, settings, language, memory)
+                ?? new ExternalAppContextFactory(scopedPermissions ? appPermissions : permissions,
                 scopedPermissions ? appPermissions : null!, language, settings, null!, auth, null!,
                 windows, performanceEndpoint is null ? null! : new RelaxKonOS.Client.Apps.TaskManager.TaskManagerClient(http, auth),
-                new ExplorerClient(http, auth, memory), ssh,
+                new ExplorerClient(gitEditor?.FileClient ?? http, auth, memory), ssh,
                 new SshExplorerClient(ssh), DispatchProxy.Create<ISettingsNavigation, UnusedPreviewServices>(),
                 null!, null!, apps, memory, encoding!, isEventAlerts ? new RemoteEventAlertClient(alertHttp ?? http, auth) : null!, null!, null!,
                 registry: registryEndpoint is null ? null : new RelaxKonOS.Client.Apps.Registry.RegistryClient(http, auth, null!, new PresentationSettingsChanges()),
                 browserData: isBrowser ? browserData : null, certificates: certificates, webServers: webServers, git: git,
-                fileServices: fileServices, firewall: firewall, guardian: guardian, portForwarding: forwarding, applicationDeployments: deployments, tunnels: tunnels, createSquidClient: squid is null ? null : () => squid,
+                fileServices: fileServices, firewall: firewall, guardian: guardian, portForwarding: forwarding is null ? null : () => forwarding, applicationDeployments: deployments, tunnels: tunnels, createSquidClient: squid is null ? null : () => squid,
                 createProxyServerClient: proxyServer is null ? null : () => proxyServer,
                 createProxyClient: proxyManager is null ? null : () => proxyManager, tailscale: tailscale,
                 createPostgreSqlClient: postgres is null ? null : () => postgres);
@@ -1775,8 +1872,8 @@ public class OfficialGitFixture : DispatchProxy
     {
         nameof(RelaxKonOS.AppSDK.IServerGit.GetEngineStatusAsync) =>
             Task.FromResult(new RelaxKonOS.Protocol.Git.GitEngineStatusDto(true, string.Empty)),
-        nameof(RelaxKonOS.AppSDK.IServerGit.ListRepositoriesAsync) =>
-            Task.FromResult<IReadOnlyList<RelaxKonOS.Protocol.Git.GitRepositoryDto>>([]),
+        nameof(RelaxKonOS.AppSDK.IServerGit.ListFavoritesAsync) =>
+            Task.FromResult<IReadOnlyList<RelaxKonOS.Protocol.Git.GitFavoriteDto>>([]),
         _ => throw new NotSupportedException(method?.Name),
     };
 }

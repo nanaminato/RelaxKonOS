@@ -14,7 +14,10 @@ public static class TextFileEncodings
 
     public static string Decode(byte[] bytes, string encodingName)
     {
-        var text = GetEncoding(encodingName).GetString(bytes);
+        // A replacement character would become an irreversible edit on the next save.
+        var encoding = (Encoding)GetEncoding(encodingName).Clone();
+        encoding.DecoderFallback = DecoderFallback.ExceptionFallback;
+        var text = encoding.GetString(bytes);
         return text.Length > 0 && text[0] == '\uFEFF' ? text[1..] : text;
     }
 

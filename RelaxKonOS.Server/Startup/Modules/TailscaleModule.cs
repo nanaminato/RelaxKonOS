@@ -18,9 +18,11 @@ internal class TailscaleModule : IServerModule, IServerModuleResidency
         builder.Services.AddSingleton<ITailscaleManager>(services =>
             ModuleServiceProxy<ITailscaleManager>.Create(services.GetRequiredService<ModuleResidencyCoordinator>(), Id));
         builder.Services.AddSingleton<ITailscaleControl>(services =>
-            ModuleServiceProxy<ITailscaleControl>.Create(services.GetRequiredService<ModuleResidencyCoordinator>(), Id));
+            new TailscaleServiceBoundary.Control(ModuleServiceProxy<ITailscaleControl>.Create(
+                services.GetRequiredService<ModuleResidencyCoordinator>(), Id)));
         builder.Services.AddSingleton<ITailscaleLogin>(services =>
-            ModuleServiceProxy<ITailscaleLogin>.Create(services.GetRequiredService<ModuleResidencyCoordinator>(), Id));
+            new TailscaleServiceBoundary.Login(ModuleServiceProxy<ITailscaleLogin>.Create(
+                services.GetRequiredService<ModuleResidencyCoordinator>(), Id)));
     }
     public virtual void MapEndpoints(IEndpointRouteBuilder endpoints, ServerModuleContext context)
     {

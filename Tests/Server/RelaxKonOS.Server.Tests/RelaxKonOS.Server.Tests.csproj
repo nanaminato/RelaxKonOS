@@ -15,6 +15,10 @@
     <ProjectReference Include="../../../ServerModules/RelaxKonOS.ServerModule.Tailscale/RelaxKonOS.ServerModule.Tailscale.csproj" />
     <ProjectReference Include="../../../RelaxKonOS.Guardian.Agent/RelaxKonOS.Guardian.Agent.csproj" />
     <ProjectReference Include="../../../Client/RelaxKonOS.Client/RelaxKonOS.Client.csproj" Aliases="desktopclient" />
+    <Compile Include="../../../RelaxKonOS.PrivilegedHelper/TailscaleOperations.cs" Link="TailscaleOperations.cs" />
+    <Compile Include="../../../RelaxKonOS.PrivilegedHelper/TailscaleControlProtection.cs" Link="TailscaleControlProtection.cs" />
+    <Compile Include="../../../RelaxKonOS.PrivilegedHelper/TailscaleServiceProbe.cs" Link="TailscaleServiceProbe.cs" />
+    <Compile Include="../../../RelaxKonOS.PrivilegedHelper/WindowsFirewallObservation.cs" Link="WindowsFirewallObservation.cs" />
     <Compile Include="../../../RelaxKonOS.PrivilegedHelper/WindowsFirewallOperations.cs" Link="WindowsFirewallOperations.cs" />
     <Compile Include="../../../RelaxKonOS.PrivilegedHelper/WindowsManagedRuntimePolicy.cs" Link="WindowsManagedRuntimePolicy.cs" />
     <Compile Include="../../../RelaxKonOS.PrivilegedHelper/WindowsNginxStaticSiteAccess.cs" Link="WindowsNginxStaticSiteAccess.cs" />
@@ -25,14 +29,41 @@
     <Compile Include="../../../RelaxKonOS.PrivilegedHelper/WindowsRuntimeConfigurationWriter.cs" Link="WindowsRuntimeConfigurationWriter.cs" />
     <PackageReference Include="Microsoft.AspNetCore.SignalR.Client" />
     <Compile Include="../../../Client/RelaxKonOS.Client/Apps/ApplicationDeployments/DeploymentUploadContent.cs" Link="DeploymentUploadContent.cs" />
-    <Compile Include="../../../RelaxKonOS.PrivilegedHelper/SambaShareConfiguration.cs" Link="SambaShareConfiguration.cs" />
     <Compile Include="../../../RelaxKonOS.PrivilegedHelper/SambaMainConfiguration.cs" Link="SambaMainConfiguration.cs" />
+    <Compile Include="../../../RelaxKonOS.PrivilegedHelper/SambaManagedFile.cs" Link="SambaManagedFile.cs" />
+    <Compile Include="../../../RelaxKonOS.PrivilegedHelper/SquidDirectiveProjection.cs" Link="SquidDirectiveProjection.cs" />
+    <Compile Include="../../../RelaxKonOS.PrivilegedHelper/SquidRecoveryRecords.cs" Link="SquidRecoveryRecords.cs" />
+    <Compile Include="../../../RelaxKonOS.PrivilegedHelper/SquidRecoveryProbe.cs" Link="SquidRecoveryProbe.cs" />
+    <Compile Include="../../../RelaxKonOS.PrivilegedHelper/SquidInstanceProbe.cs" Link="SquidInstanceProbe.cs" />
+    <Compile Include="../../../RelaxKonOS.PrivilegedHelper/SquidLinuxInstance.cs" Link="SquidLinuxInstance.cs" />
+    <Compile Include="../../../RelaxKonOS.PrivilegedHelper/SquidObservationOperation.cs" Link="SquidObservationOperation.cs" />
+    <Compile Include="../../../RelaxKonOS.PrivilegedHelper/SquidListenerValidation.cs" Link="SquidListenerValidation.cs" />
+    <Compile Include="../../../RelaxKonOS.PrivilegedHelper/SquidNativeValidation.cs" Link="SquidNativeValidation.cs" />
+    <Compile Include="../../../RelaxKonOS.PrivilegedHelper/SquidValidationTree.cs" Link="SquidValidationTree.cs" />
+    <Compile Include="../../../RelaxKonOS.PrivilegedHelper/SquidListenerJournal.cs" Link="SquidListenerJournal.cs" />
+    <Compile Include="../../../RelaxKonOS.PrivilegedHelper/SquidListenerTransaction.cs" Link="SquidListenerTransaction.cs" />
+    <Compile Include="../../../RelaxKonOS.PrivilegedHelper/SquidListenerPatch.cs" Link="SquidListenerPatch.cs" />
+    <Compile Include="../../../RelaxKonOS.PrivilegedHelper/LinuxTrustedFiles.cs" Link="LinuxTrustedFiles.cs" />
+    <Compile Include="../../../RelaxKonOS.PrivilegedHelper/LinuxFrpServiceManager.cs" Link="LinuxFrpServiceManager.cs" />
+    <Compile Include="../../../RelaxKonOS.PrivilegedHelper/LinuxFrpcObservation.cs" Link="LinuxFrpcObservation.cs" />
+    <Compile Include="../../../RelaxKonOS.PrivilegedHelper/WindowsFrpcObservation.cs" Link="WindowsFrpcObservation.cs" />
+    <Compile Include="../../../RelaxKonOS.PrivilegedHelper/FrpcObservationOperation.cs" Link="FrpcObservationOperation.cs" />
+    <Compile Include="../../../RelaxKonOS.PrivilegedHelper/SquidLinuxSource.cs" Link="SquidLinuxSource.cs" />
+    <Compile Include="../../../RelaxKonOS.PrivilegedHelper/SquidNativeGraph.cs" Link="SquidNativeGraph.cs" />
+    <Compile Include="../../../RelaxKonOS.PrivilegedHelper/SambaTestparm.cs" Link="SambaTestparm.cs" />
+    <Compile Include="../../../RelaxKonOS.PrivilegedHelper/SambaPatchTransaction.cs" Link="SambaPatchTransaction.cs" />
     <Compile Include="../../../RelaxKonOS.PrivilegedHelper/SambaCredentialCommand.cs" Link="SambaCredentialCommand.cs" />
     <Compile Include="../../../RelaxKonOS.PrivilegedHelper/SambaUserStatus.cs" Link="SambaUserStatus.cs" />
     <Compile Include="../../../RelaxKonOS.PrivilegedHelper/LinuxDistributionSupport.cs" Link="LinuxDistributionSupport.cs" />
     <Compile Include="../../../RelaxKonOS.PrivilegedHelper/XdgUserDirectories.cs" Link="XdgUserDirectories.cs" />
     <Compile Include="../../../RelaxKonOS.PrivilegedHelper/LinuxUserFileOperations.cs" Link="LinuxUserFileOperations.cs" />
     <Compile Include="../../../RelaxKonOS.PrivilegedHelper/WindowsSmbShareSecurity.cs" Link="WindowsSmbShareSecurity.cs" />
+    <Compile Include="../../../RelaxKonOS.PrivilegedHelper/WindowsPermissionTransaction.cs" Link="WindowsPermissionTransaction.cs" />
+    <Compile Include="../../../RelaxKonOS.PrivilegedHelper/WindowsShareCreationPlan.cs" Link="WindowsShareCreationPlan.cs" />
+    <Compile Include="../../../RelaxKonOS.PrivilegedHelper/WindowsSharePermissionPlan.cs" Link="WindowsSharePermissionPlan.cs" />
+    <Compile Include="../../../RelaxKonOS.PrivilegedHelper/ShareDirectorySecurity.cs" Link="ShareDirectorySecurity.cs" />
+    <Compile Include="../../../RelaxKonOS.PrivilegedHelper/WindowsSmbInventory.cs" Link="WindowsSmbInventory.cs" />
+    <Compile Include="../../../RelaxKonOS.PrivilegedHelper/WindowsRemarkTransaction.cs" Link="WindowsRemarkTransaction.cs" />
     <Compile Include="../../../RelaxKonOS.PrivilegedHelper/DeveloperUserSidAllowList.cs" Link="DeveloperUserSidAllowList.cs" />
     <Compile Include="../../../RelaxKonOS.PrivilegedHelper/WindowsPrivilegedPipeSecurity.cs" Link="WindowsPrivilegedPipeSecurity.cs" />
     <Compile Include="../../../RelaxKonOS.PrivilegedHelper/LinuxPrivilegedHelperConfiguration.cs" Link="LinuxPrivilegedHelperConfiguration.cs" />
@@ -40,6 +71,7 @@
     <Compile Include="../../../RelaxKonOS.PrivilegedHelper/LinuxHostAdministratorPolicy.cs" Link="LinuxHostAdministratorPolicy.cs" />
     <Compile Include="../../../RelaxKonOS.PrivilegedHelper/LinuxUnixSocketPrivilegedServer.cs" Link="LinuxUnixSocketPrivilegedServer.cs" />
     <Compile Include="../../../RelaxKonOS.PrivilegedHelper/PrivilegedOperationReplayPolicy.cs" Link="PrivilegedOperationReplayPolicy.cs" />
+    <Compile Include="../../../RelaxKonOS.PrivilegedHelper/ReadOnlyControlGate.cs" Link="ReadOnlyControlGate.cs" />
     <Compile Include="../../../RelaxKonOS.PrivilegedHelper/WindowsFeatureInstallationState.cs" Link="WindowsFeatureInstallationState.cs" />
     <ProjectReference Include="../../../Applications/RelaxKonOS.App.ProcessGuardian/RelaxKonOS.App.ProcessGuardian.csproj" />
     <ProjectReference Include="../../../Applications/RelaxKonOS.App.Git/RelaxKonOS.App.Git.csproj" />

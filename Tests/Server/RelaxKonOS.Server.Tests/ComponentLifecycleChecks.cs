@@ -69,7 +69,7 @@ internal static class ComponentLifecycleChecks
                 calls++; source = s; forwarded = request;
                 return Task.FromResult(new RuntimePlanResult(null, ["runtime.publication_unconfirmed"]));
             });
-            var state = await adapter.StateAsync(default);
+            var state = await adapter.ReadFactsAsync(default);
             Check(state.State is { RecoveryRequired: true, Revision: 12, ActiveVersion: "1.0.0" }
                 && state.State.ComponentId == id, id + " preserves domain recovery, revision and measured version.");
             var request = new ComponentPlanRequest(id, "host", RuntimeChange.Update, 12,
@@ -90,14 +90,14 @@ internal static class ComponentLifecycleChecks
                 id + " cannot bypass domain publication using component execute.");
             var wrong = new ArchiveProbe(id, _ => Task.FromResult(snapshot with
                 { Installation = installation with { RuntimeId = "another-runtime" } }), (_, _, _) => throw new Exception());
-            Check((await wrong.StateAsync(default)).State is null,
+            Check((await wrong.ReadFactsAsync(default)).State is null,
                 id + " rejects observations belonging to another runtime.");
         }
     }
 
     private sealed class ArchiveProbe(string id, Func<CancellationToken, Task<RuntimeInstallationSnapshot>> query,
         Func<string?, RuntimePlanRequest, CancellationToken, Task<RuntimePlanResult>> plan)
-        : ArchiveComponentAdapter(id, query, plan);
+        : ArchiveComponentAdapter(id, query, plan, query);
 
     private static async Task VerifyPackageLedgerAsync()
     {
@@ -517,8 +517,9 @@ internal static class ComponentLifecycleChecks
     /// <summary>The client renders these modes; changing the shape without the client is a silent mismatch.</summary>
     private static void VerifyClientContract()
     {
-        var view = new ComponentStateView(ComponentIds.Nginx, null,
-            [new ComponentModeSupport(ComponentSourceMode.SystemPackage, "linux", true, null)], []);
+        var view = new ComponentObservationFacts(ComponentIds.Nginx, null,
+            [new ComponentModeSupport(ComponentSourceMode.SystemPackage, "linux", true, null)], [ComponentProblemCodes.StateUnavailable])
+            .From("systemPackage").Project(ComponentIds.Nginx, DateTimeOffset.UnixEpoch, false);
         var json = System.Text.Json.JsonSerializer.Serialize(view, RelaxKonOS.Protocol.Common.RelaxKonOsJsonOptions.Default);
         Check(json.Contains("\"systemPackage\"", StringComparison.Ordinal) && json.Contains("\"modes\"", StringComparison.Ordinal),
             "Component enums travel as names so a client never has to guess ordinals.");
@@ -552,7 +553,7 @@ internal static class ComponentLifecycleChecks
     {
         public string ComponentId => componentId;
         public IReadOnlyList<ComponentModeSupport> Modes => [new(ComponentSourceMode.ManagedArchive, "linux", true, null)];
-        public Task<ComponentStateView> StateAsync(CancellationToken ct) => Task.FromResult(new ComponentStateView(componentId, null, Modes, []));
+        public Task<ComponentObservationFacts> ReadFactsAsync(CancellationToken ct) => Task.FromResult(new ComponentObservationFacts(componentId, null, Modes, []));
         public Task<ComponentPlanResult> PlanAsync(ComponentPlanRequest request, CancellationToken ct) =>
             Task.FromResult(new ComponentPlanResult(null, null, null, [ComponentProblemCodes.RequestInvalid], []));
         public Task<ComponentExecutionResult> ExecuteAsync(ComponentExecuteRequest request, CancellationToken ct) =>

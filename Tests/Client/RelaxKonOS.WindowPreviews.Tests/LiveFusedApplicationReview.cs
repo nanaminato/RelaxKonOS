@@ -167,12 +167,12 @@ internal static class LiveFusedApplicationReview
             var modelType = gitModel?.GetType();
             var pickerMode = modelType?.GetProperty("IsPickerMode");
             if (pickerMode?.GetValue(gitModel) is true
-                && modelType?.GetProperty("Repositories")?.GetValue(gitModel) is IEnumerable<GitRepositoryDto> repositories
-                && repositories.FirstOrDefault() is { } repository
+                && modelType?.GetProperty("Repositories")?.GetValue(gitModel) is System.Collections.IEnumerable repositories
+                && repositories.Cast<object>().FirstOrDefault() is { } repository
                 && modelType.GetProperty("OpenProjectCommand")?.GetValue(gitModel) is System.Windows.Input.ICommand open
                 && open.CanExecute(repository))
             {
-                // Only open an existing registered repository; never create or modify one for QA.
+                // Only resolve an existing favorite; never create or modify one for QA.
                 open.Execute(repository);
                 await Task.Delay(500, ct);
                 Console.WriteLine($"LIVE GIT WORKSPACE: existing repository selected; opened={pickerMode.GetValue(gitModel) is false}; fused={gitWindow.View.HasTitleBarContent}.");

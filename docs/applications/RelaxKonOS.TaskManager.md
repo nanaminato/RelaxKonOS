@@ -1,5 +1,7 @@
 # RelaxKonOS 任务管理器
 
+桌面端结束任务前展示进程名、PID 和启动时间，确认后复核选择、模式和连接。缺少有效启动时间时拒绝提交。普通请求只有明确返回 process.permission_denied 且要求提升时才进入提权流程。宿主仅在服务端明确拒绝过期或缺失的授权时允许重新授权后重试。
+
 > 当前实现：2026-10-01。Server 统一性能采样、内存历史与 SignalR；进程列表独立按需查询。Android 行为与验收由 [Android 文档](../../Client/RelaxKonOS.Client.Android/docs/README.md) 管理。
 
 > 模块归属（2026-10-28）：性能采样与进程链路由官方模块 `relaxkonos.system-performance` 拥有并默认启用。设置 `Modules:SystemPerformance:Enabled=false` 并重启后，`PerformanceSampler` 后台采样、`/api/v1.0/system/performance/*`、`/api/v1.0/system/processes/*`、`/hubs/performance` 与 `server.metrics`/`server.processes` 能力同时消失；桌面端声明这两项能力，Server 未公布时拒绝启动而不是打开空窗口。宿主网络地址 `/api/v1.0/system/network-addresses` 属于 Core，不受该开关影响。详见[模块设计实施记录](../architecture/RelaxKonOS.ModulesAndExtensions.Design.md#firewall-与-system-performance-迁移2026-10-28)。

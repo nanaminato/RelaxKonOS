@@ -45,6 +45,24 @@ if (args.Contains("--host-key-review-only"))
     await HostKeyReviewChecks.RunAsync();
     return;
 }
+if (args.Length == 0 || args is ["--uninstall-preview-only"])
+{
+    UninstallPreviewChecks.Run();
+    UninstallImpactChecks.Run();
+    await UninstallPreviewCoordinatorChecks.RunAsync();
+    await SshUninstallEvidenceChecks.RunAsync();
+    await SshPreviewChannelChecks.RunAsync();
+    if (OperatingSystem.IsWindows())
+    {
+        await LocalUninstallEvidenceChecks.RunAsync();
+        await WindowsPreviewChannelChecks.RunAsync();
+    }
+}
+if (args is ["--uninstall-preview-only"])
+{
+    UninstallPreviewChecks.VerifyArtifacts();
+    return;
+}
 if (args.Contains("--rollback-only"))
 {
     await RollbackConfirmationChecks.RunAsync();

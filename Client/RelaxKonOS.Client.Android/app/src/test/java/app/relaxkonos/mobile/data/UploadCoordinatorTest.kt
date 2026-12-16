@@ -128,6 +128,8 @@ class UploadCoordinatorTest {
         session.login(ServerConnectionIdentityRules.direct(SERVER_URL), "nana", "pw".toCharArray()) {}
     }
 
+    private var currentKey = SERVER_KEY
+
     private fun start(
         scope: CoroutineScope,
         dispatcher: CoroutineDispatcher,
@@ -141,7 +143,7 @@ class UploadCoordinatorTest {
             stager = stager,
             documents = documents,
             elevationAnswers = answers,
-            serverKey = { SERVER_KEY },
+            serverKey = { currentKey },
             scope = scope,
             retryDelayMillis = { 0L },
             dispatcher = dispatcher,
@@ -282,6 +284,75 @@ class UploadCoordinatorTest {
         assertEquals(UploadFailure.Network, coordinator!!.state.value?.failure)
         // Interrupted, not dead: the session and the entry stay, and "continue" is offered.
         assertEquals(listOf(SESSION), journal.entries(SERVER_KEY).map { it.uploadId })
+    }
+
+    @Test
+    fun `ambiguous replies cannot retire or redirect an upload`() = runTest {
+        signIn()
+        reopenable = document()
+        val saved = entry(confirmedOffset = CHUNK.toLong())
+        journal.record(saved)
+        var creates = 0
+        var chunks = 0
+        gateway.onCreateUploadSession = { _, _, _, _, _, _, _ -> creates++; ApiResult.Success(remoteSession()) }
+        gateway.onSendUploadChunk = { _, _, _, offset, length, _, _ ->
+            chunks++
+            UploadChunkResult.Confirmed(offset + length)
+        }
+        val uploads = start(this, StandardTestDispatcher(testScheduler))
+        for (reply in listOf(
+            ApiResult.Problem(403, ProblemCodes.ELEVATION_REQUIRED, null),
+            ApiResult.Problem(503, UploadProblemCodes.SESSION_NOT_FOUND, null),
+            ApiResult.Problem(404, "route-missing", null),
+            ApiResult.Problem(410, UploadProblemCodes.SESSION_NOT_FOUND, null),
+            ApiResult.Success(remoteSession(uploadId = "other")),
+            ApiResult.Success(remoteSession(offset = -1L)),
+            ApiResult.Success(remoteSession(offset = payload.length() + 1)),
+            ApiResult.Success(remoteSession().copy(length = payload.length() + 1)),
+            ApiResult.Success(remoteSession(chunkSize = 0)),
+        )) {
+            gateway.onUploadSession = { _, _, _ -> reply }
+            uploads.resume(saved)
+            advanceUntilIdle()
+            assertTrue(uploads.state.value?.failure != null)
+            assertEquals(listOf(saved), journal.entries(SERVER_KEY))
+            assertEquals(listOf(saved), uploads.resumable.value)
+        }
+        assertEquals(0, creates)
+        assertEquals(0, chunks)
+        assertTrue(gateway.committedUploadIds.isEmpty())
+    }
+
+    @Test
+    fun `a typed expiry restarts from the only cached copy before releasing it`() = runTest {
+        signIn()
+        val saved = entry(confirmedOffset = CHUNK.toLong())
+        journal.record(saved)
+        val cache = stager.cacheFileFor(saved.sourceKey)
+        cache.parentFile!!.mkdirs()
+        payload.copyTo(cache)
+        gateway.onUploadSession = { _, _, _ -> ApiResult.Problem(410, UploadProblemCodes.SESSION_EXPIRED, null) }
+        gateway.onCreateUploadSession = { _, _, _, _, _, _, _ -> ApiResult.Transport("offline") }
+        val uploads = start(this, StandardTestDispatcher(testScheduler))
+        uploads.resume(saved)
+        advanceUntilIdle()
+        assertEquals(UploadFailure.Network, uploads.state.value?.failure)
+        assertEquals(listOf(saved), journal.entries(SERVER_KEY))
+        assertTrue(cache.exists())
+        gateway.onCreateUploadSession = { _, _, _, _, _, _, _ -> ApiResult.Success(remoteSession(uploadId = "fresh")) }
+        acceptAllChunks()
+        val received = ByteArrayOutputStream()
+        gateway.onSendUploadChunk = { _, _, id, offset, length, source, _ ->
+            assertEquals("fresh", id)
+            received.write(drain(source, length))
+            UploadChunkResult.Confirmed(offset + length)
+        }
+        uploads.resume(saved)
+        advanceUntilIdle()
+        assertTrue(payload.readBytes().contentEquals(received.toByteArray()))
+        assertEquals(listOf("fresh"), gateway.committedUploadIds)
+        assertTrue(uploads.state.value!!.isFinished)
+        assertFalse(cache.exists())
     }
 
     @Test
@@ -497,6 +568,27 @@ class UploadCoordinatorTest {
     }
 
     @Test
+    fun `an unreadable selection cannot retire the previous stopped upload`() = runTest {
+        signIn()
+        val unavailable = entry(0L).copy(uploadId = "missing", fileName = "gone.mp4", sourceKey = "missing-source")
+        journal.record(unavailable)
+        gateway.onCreateUploadSession = { _, _, _, _, _, _, _ -> ApiResult.Success(remoteSession()) }
+        gateway.onUploadSession = { _, _, _ -> ApiResult.Success(remoteSession()) }
+        gateway.onSendUploadChunk = { _, _, _, _, length, source, _ ->
+            drain(source, length)
+            UploadChunkResult.Unreachable("offline")
+        }
+        val uploads = start(this, StandardTestDispatcher(testScheduler))
+        uploads.start(DIRECTORY, document())
+        advanceUntilIdle()
+        assertEquals(SESSION, uploads.state.value?.uploadId)
+        uploads.resume(unavailable)
+        assertEquals(UploadFailure.SourceUnreadable, uploads.state.value?.failure)
+        assertEquals(unavailable.fileName, uploads.state.value?.fileName)
+        assertEquals(listOf(SESSION), journal.entries(SERVER_KEY).map { it.uploadId })
+    }
+
+    @Test
     fun `a finished upload clears the resume entry and its cache copy together`() = runTest {
         signIn()
         val target = document()
@@ -519,6 +611,29 @@ class UploadCoordinatorTest {
         assertFalse(cacheCopy.exists())
         assertTrue(coordinator!!.resumable.value.isEmpty())
         assertEquals(listOf(SESSION), gateway.committedUploadIds)
+    }
+
+    @Test
+    fun `commit response after workspace change cannot remove a same id checkpoint`() = runTest {
+        signIn()
+        reopenable = document()
+        val saved = entry(confirmedOffset = 0L)
+        val other = saved.copy(serverKey = "other", confirmedOffset = 7L)
+        journal.record(saved)
+        gateway.onUploadSession = { _, _, _ -> ApiResult.Success(remoteSession(offset = payload.length())) }
+        gateway.onCommitUpload = { _, _, _, _ ->
+            currentKey = other.serverKey
+            journal.record(other)
+            ApiResult.Success(Unit)
+        }
+        val uploads = start(this, StandardTestDispatcher(testScheduler))
+        uploads.resume(saved)
+        advanceUntilIdle()
+        assertEquals(listOf(SESSION), gateway.committedUploadIds)
+        assertNull(uploads.state.value)
+        assertEquals(listOf(other), journal.entries(other.serverKey))
+        assertEquals(listOf(other), uploads.resumable.value)
+        assertEquals(listOf(SESSION), journal.entries(SERVER_KEY).map { it.uploadId })
     }
 
     @Test
@@ -649,6 +764,45 @@ class UploadCoordinatorTest {
     }
 
     @Test
+    fun `a pending cancel receipt cannot expose a retired checkpoint or clear a newer transfer`() = runTest {
+        signIn()
+        reopenable = document()
+        val saved = entry(confirmedOffset = 0L)
+        journal.record(saved)
+        val response = CompletableDeferred<Unit>()
+        val parked = CompletableDeferred<Unit>()
+        gateway.onUploadSession = { _, _, _ -> ApiResult.Success(remoteSession(offset = 0L)) }
+        gateway.onSendUploadChunk = { _, _, _, _, length, source, _ ->
+            drain(source, length)
+            parked.await()
+            UploadChunkResult.Confirmed(0L)
+        }
+        gateway.onAbortUpload = { _, _, _ -> response.await(); ApiResult.Success(Unit) }
+        val uploads = start(this, StandardTestDispatcher(testScheduler))
+        uploads.resume(saved)
+        advanceUntilIdle()
+        val lease = uploads.lease
+        uploads.cancel(lease)
+        uploads.cancel(lease)
+        advanceUntilIdle()
+        assertTrue(journal.entries(SERVER_KEY).isEmpty())
+        assertTrue(uploads.resumable.value.isEmpty())
+        assertFalse(uploads.isRunning)
+        uploads.resume(saved)
+        assertEquals(lease, uploads.lease)
+        gateway.onCreateUploadSession = { _, _, _, _, _, _, _ -> ApiResult.Success(remoteSession(uploadId = "new")) }
+        acceptAllChunks()
+        uploads.start("/other", document())
+        advanceUntilIdle()
+        val newer = uploads.state.value
+        assertEquals(UploadStage.Finished, newer?.stage)
+        response.complete(Unit)
+        advanceUntilIdle()
+        assertEquals(newer, uploads.state.value)
+        assertEquals(listOf(SESSION), gateway.abortedUploadIds)
+    }
+
+    @Test
     fun `cancelling abandons the session and deletes the entry with its cache copy`() = runTest {
         signIn()
         val target = document()
@@ -692,14 +846,36 @@ class UploadCoordinatorTest {
     }
 
     @Test
+    fun `unreadable journal keeps the only cache copy and prevents session creation`() = runTest {
+        signIn()
+        val cache = stager.cacheFileFor(document().sourceKey)
+        cache.parentFile!!.mkdirs()
+        payload.copyTo(cache)
+        File(folder.root, "upload-resume.txt").writeBytes(byteArrayOf(0xc3.toByte()))
+        var creates = 0
+        gateway.onCreateUploadSession = { _, _, _, _, _, _, _ -> creates++; ApiResult.Success(remoteSession()) }
+        val uploads = start(this, StandardTestDispatcher(testScheduler))
+        uploads.forgetOtherServers()
+        uploads.start(DIRECTORY, document())
+        advanceUntilIdle()
+        assertEquals(0, creates)
+        assertEquals(UploadFailure.LocalCache, uploads.state.value?.failure)
+        assertTrue(cache.readBytes().contentEquals(payload.readBytes()))
+    }
+
+    @Test
     fun `an entry for another server is dropped and never offered`() = runTest {
         signIn()
         val mine = entry(confirmedOffset = 0L)
         journal.record(mine)
         journal.record(mine.copy(uploadId = "theirs", serverKey = "https://other.local|bob|studio|device"))
 
+        val cache = stager.cacheFileFor(mine.sourceKey)
+        cache.parentFile?.mkdirs()
+        cache.writeBytes(byteArrayOf(1))
         val uploads = start(this, StandardTestDispatcher(testScheduler))
         uploads.forgetOtherServers()
+        assertTrue(cache.exists())
 
         assertEquals(listOf(SESSION), uploads.resumable.value.map { it.uploadId })
     }

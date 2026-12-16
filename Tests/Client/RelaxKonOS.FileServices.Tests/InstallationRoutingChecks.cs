@@ -12,7 +12,7 @@ internal static class InstallationRoutingChecks
         if (typeof(FileServicesViewModel).GetProperty("ManageComponentCommand") is not null)
             throw new Exception("SMB must not keep a duplicate component navigation outside its settings area.");
         var navigations = new List<string>();
-        var dependency = new ComponentDependencySettingsViewModel("relaxkonos.file-services", null, null, null!,
+        var dependency = new ComponentDependencySettingsViewModel("relaxkonos.file-services", null, null, null!, () => 0,
             componentId => navigations.Add(componentId));
         if (dependency.Components.Count != 1 || dependency.Components[0].ComponentId != "samba")
             throw new Exception("SMB dependency settings must observe exactly the catalog's samba component.");

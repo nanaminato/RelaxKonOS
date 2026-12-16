@@ -46,6 +46,8 @@ public static class UserExecutionExecutor
             return await WriteAsync(await ExecuteAsync(request, account.Home));
         }
         catch (ArchivePasswordException ex) { return await WriteAsync(Fail(ex.Code == "archive-password-required" ? UserExecutionProblemCode.ArchivePasswordRequired : UserExecutionProblemCode.ArchivePasswordInvalid, "archive password required or invalid")); }
+        catch (InvalidDataException) when (request.Operation is UserExecutionOperationKind.GitTextRead or UserExecutionOperationKind.GitTextWrite)
+        { return await WriteAsync(Fail(UserExecutionProblemCode.ContentTooLarge, "worktree text limit exceeded")); }
         catch (InvalidDataException) { return await WriteAsync(Fail(UserExecutionProblemCode.ArchiveInvalid, "invalid archive content")); }
         catch (ContentTooLargeException) { return await WriteAsync(Fail(UserExecutionProblemCode.ContentTooLarge, "user-execution content is too large")); }
         catch (UnauthorizedAccessException) { return await WriteAsync(Fail(UserExecutionProblemCode.AccessDenied, "access denied")); }
@@ -109,13 +111,21 @@ public static class UserExecutionExecutor
                 }),
             UserExecutionOperationKind.FileListDirectory => List(path!),
             UserExecutionOperationKind.FileGetSpecialLocations => Special(home),
+            UserExecutionOperationKind.GitTextRead => GitDirectoryIdentity.ReadText(path!, request.GitRootIdentity!, request.FileName!),
+            UserExecutionOperationKind.GitTextWrite => GitDirectoryIdentity.WriteText(path!, request.GitRootIdentity!, request.FileName!,
+                Convert.FromBase64String(request.ContentBase64!), request.ExpectedSha256!),
+            UserExecutionOperationKind.GitDirectoryIdentity => GitDirectoryIdentity.Read(path!),
+            UserExecutionOperationKind.GitFileRevisions => GitDirectoryIdentity.FileRevisions(path!, request.GitRootIdentity!, request.GitPaths!),
+            UserExecutionOperationKind.GitSearchDirectory => GitDirectoryIdentity.Search(path!, request.GitRootIdentity!, (int?)request.Offset),
+            UserExecutionOperationKind.GitPlainRevision => GitDirectoryIdentity.PlainRevision(path!),
             UserExecutionOperationKind.GitConflictSnapshot => GitConflictFileAccess.Read(path!, request.FileName!),
             UserExecutionOperationKind.GitConflictWrite => GitConflictFileAccess.Write(path!, request.FileName!, Convert.FromBase64String(request.ContentBase64!), request.ExpectedSha256!),
             UserExecutionOperationKind.FileGetInfo => Info(path),
             UserExecutionOperationKind.FileRead => await ReadAsync(path!, request.Offset!.Value, request.ExpectedBytes!.Value),
+            UserExecutionOperationKind.FileReadPinnedSet => await RelaxKonOS.Server.Files.PinnedInputSetReader.ReadAsync(request.Path!, request.PinnedPaths!, CancellationToken.None),
             UserExecutionOperationKind.FileReadText => await ReadTextAsync(path!),
             UserExecutionOperationKind.FileWrite => await WriteAsync(path!, request.ContentBase64!),
-            UserExecutionOperationKind.FileWriteIfMatch => GitTextFileWrite.ReplaceIfVersion(path!,
+            UserExecutionOperationKind.FileWriteIfMatch => ConditionalFileWrite.ReplaceIfVersion(path!,
                 Convert.FromBase64String(request.ContentBase64!), request.ExpectedSha256!),
             UserExecutionOperationKind.FileDelete => Delete(path!),
             UserExecutionOperationKind.FileRename => Rename(path!, request.NewName!, home),
@@ -123,13 +133,14 @@ public static class UserExecutionExecutor
             UserExecutionOperationKind.FileCopy => Copy(path!, destination!, request.Overwrite),
             UserExecutionOperationKind.FileUpload => await UploadAsync(path!, request.FileName!, request.ContentBase64!, home),
             UserExecutionOperationKind.FileCreateDirectory => Create(path!),
+            UserExecutionOperationKind.FileDirectorySecurity => ShareDirectorySecurity.Read(request.Path!),
             UserExecutionOperationKind.FileGetProperties => Properties(path!),
             UserExecutionOperationKind.FileSetUnixPermissions => SetMode(path!, request.UnixMode, request.Recursive),
             UserExecutionOperationKind.FileCreateStaging => CreateStaging(path!),
             UserExecutionOperationKind.FileAppendStaging => AppendStaging(path!, request.Offset!.Value,
                 request.ExpectedBytes!.Value, request.ContentBase64!),
             UserExecutionOperationKind.FileGetStagingLength => LinuxUserFileOperations.StagingLength(path!),
-            UserExecutionOperationKind.FileDeleteStaging => DeleteStaging(path!),
+            UserExecutionOperationKind.FileDeleteStaging => LinuxUserFileOperations.DeleteStagingFile(path!),
             UserExecutionOperationKind.FileCommitStaging => ToFileEntry(LinuxUserFileOperations.CommitStagingFile(path!, destination!)),
             UserExecutionOperationKind.GitExecute => await GitAsync(path!, request.GitArguments, request.GitCredentials),
             _ => throw new ArgumentException(),
@@ -213,7 +224,7 @@ public static class UserExecutionExecutor
     private static bool CreateStaging(string path) => LinuxUserFileOperations.CreateStagingFile(path);
     private static long AppendStaging(string path, long offset, long expectedBytes, string content)
         => LinuxUserFileOperations.AppendStaging(path, offset, expectedBytes, Decode(content));
-    private static bool DeleteStaging(string path) { LinuxUserFileOperations.DeleteStagingFile(path); return true; }
+
     private static async Task<GitResult> GitAsync(string workingDirectory, IReadOnlyList<string>? arguments, GitExecutionCredentials? credentials)
     {
         if (!UserExecutionGitPolicy.IsAllowed(arguments)) throw new ArgumentException();
@@ -223,7 +234,7 @@ public static class UserExecutionExecutor
         // account, by root, or by another local account.
         using var askPass = GitAskPassScope.Create(credentials?.Username, credentials?.Password);
         using var process = new Process { StartInfo = new ProcessStartInfo(git) { WorkingDirectory = workingDirectory, UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true } };
-        UserExecutionGitPolicy.ApplySafeEnvironment(process.StartInfo);
+        UserExecutionGitPolicy.ApplySafeEnvironment(process.StartInfo, arguments!);
         askPass?.ApplyTo(process.StartInfo);
         foreach (var argument in arguments!) process.StartInfo.ArgumentList.Add(argument);
         process.Start();

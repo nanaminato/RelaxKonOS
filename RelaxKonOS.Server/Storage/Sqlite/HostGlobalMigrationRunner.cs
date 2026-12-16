@@ -386,6 +386,92 @@ internal static class HostGlobalMigrationRunner
                 INSERT INTO relaxkonos_host_schema_migrations(version, applied_at) VALUES (22, CURRENT_TIMESTAMP);
                 """, cancellationToken);
         }
+        if (!await IsAppliedAsync(connection, transaction, 23, cancellationToken))
+        {
+            // Only explicit TLS deployments create bindings. No backfill from site metadata.
+            await ExecuteAsync(connection, transaction, """
+                CREATE TABLE nginx_certificate_bindings (
+                    instance_id TEXT NOT NULL,
+                    site_id TEXT NOT NULL,
+                    certificate_id TEXT NOT NULL,
+                    deployment_stamp TEXT NOT NULL,
+                    PRIMARY KEY(instance_id, site_id)
+                );
+                CREATE INDEX ix_nginx_certificate_bindings_certificate
+                    ON nginx_certificate_bindings(certificate_id, instance_id);
+                INSERT INTO relaxkonos_host_schema_migrations(version, applied_at) VALUES (23, CURRENT_TIMESTAMP);
+                """, cancellationToken);
+        }
+        if (!await IsAppliedAsync(connection, transaction, 24, cancellationToken))
+        {
+            await ExecuteAsync(connection, transaction, """
+                CREATE TABLE smb_share_operations (
+                    operation_id TEXT PRIMARY KEY NOT NULL,
+                    owner_hash TEXT NOT NULL,
+                    target_hash TEXT NOT NULL,
+                    pending INTEGER NOT NULL CHECK(pending IN (0,1)),
+                    generation INTEGER NOT NULL CHECK(generation >= 0),
+                    protected_record BLOB NOT NULL
+                );
+                CREATE UNIQUE INDEX ix_smb_share_operations_pending ON smb_share_operations(target_hash) WHERE pending=1;
+                INSERT INTO relaxkonos_host_schema_migrations(version, applied_at) VALUES (24, CURRENT_TIMESTAMP);
+                """, cancellationToken);
+        }
+        if (!await IsAppliedAsync(connection, transaction, 25, cancellationToken))
+        {
+            await ExecuteAsync(connection, transaction, """
+                ALTER TABLE smb_windows_ownership_ledger ADD COLUMN creation_operation TEXT;
+                ALTER TABLE smb_windows_ownership_ledger ADD COLUMN creation_snapshot TEXT;
+                ALTER TABLE smb_windows_ownership_ledger ADD COLUMN pending_operation TEXT;
+                ALTER TABLE smb_windows_ownership_ledger ADD COLUMN normalized_name TEXT;
+                CREATE UNIQUE INDEX ix_smb_windows_creation ON smb_windows_ownership_ledger(creation_operation);
+                CREATE UNIQUE INDEX ix_smb_windows_name ON smb_windows_ownership_ledger(normalized_name);
+                INSERT INTO relaxkonos_host_schema_migrations(version, applied_at) VALUES (25, CURRENT_TIMESTAMP);
+                """, cancellationToken);
+        }
+        if (!await IsAppliedAsync(connection, transaction, 26, cancellationToken))
+        {
+            await ExecuteAsync(connection, transaction, """
+                CREATE TABLE docker_compose_operations (
+                    operation_id TEXT PRIMARY KEY NOT NULL,
+                    owner_hash TEXT NOT NULL,
+                    engine_hash TEXT NOT NULL,
+                    request_hash TEXT NOT NULL UNIQUE,
+                    pending INTEGER NOT NULL CHECK(pending IN (0,1)),
+                    generation INTEGER NOT NULL CHECK(generation >= 0),
+                    protected_record BLOB NOT NULL
+                );
+                CREATE UNIQUE INDEX ix_docker_compose_pending ON docker_compose_operations(engine_hash) WHERE pending=1;
+                INSERT INTO relaxkonos_host_schema_migrations(version, applied_at) VALUES (26, CURRENT_TIMESTAMP);
+                """, cancellationToken);
+        }
+        if (!await IsAppliedAsync(connection, transaction, 27, cancellationToken))
+        {
+            await ExecuteAsync(connection, transaction, """
+                CREATE TABLE firewall_rule_responsibilities (
+                    binding_hash TEXT PRIMARY KEY NOT NULL,
+                    receipt_id TEXT NOT NULL UNIQUE,
+                    generation INTEGER NOT NULL CHECK(generation >= 0),
+                    protected_record BLOB NOT NULL
+                );
+                INSERT INTO relaxkonos_host_schema_migrations(version, applied_at) VALUES (27, CURRENT_TIMESTAMP);
+                """, cancellationToken);
+        }
+        if (!await IsAppliedAsync(connection, transaction, 28, cancellationToken))
+        {
+            await ExecuteAsync(connection, transaction, """
+                CREATE TABLE firewall_rule_operations (
+                    operation_id TEXT PRIMARY KEY NOT NULL,
+                    owner_hash TEXT NOT NULL,
+                    request_hash TEXT NOT NULL UNIQUE,
+                    pending INTEGER NOT NULL CHECK(pending IN (0,1)),
+                    generation INTEGER NOT NULL CHECK(generation >= 0),
+                    protected_record BLOB NOT NULL
+                );
+                CREATE UNIQUE INDEX ix_firewall_host_pending ON firewall_rule_operations(pending) WHERE pending=1;
+                INSERT INTO relaxkonos_host_schema_migrations(version, applied_at) VALUES (28, CURRENT_TIMESTAMP);
+                """, cancellationToken);
+        }
         transaction.Commit();
     }
 

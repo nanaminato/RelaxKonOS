@@ -2,6 +2,7 @@ package app.relaxkonos.mobile.ui.manage.smb
 
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.activity.compose.BackHandler
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -54,7 +55,7 @@ internal fun SmbContent(model: SmbViewModel, owner: SessionState.Active?, onBack
     val visible = state.owner === owner; val facts = state.facts.takeIf { visible }
     val canManage = visible && owner?.privilegedOperations == true
     val ready = canManage && !state.busy && state.pending.isEmpty() && !state.pendingInstallation && state.installation?.state?.active != true &&
-        (state.installation == null || state.installationVerified) && facts?.capabilities?.supported == true && facts.status.state.manageable
+        (state.installation == null || state.installationVerified) && facts?.capabilities?.supported == true && facts.status.state.manageable && !facts.usersUnavailable
     var section by rememberSaveable(owner) { mutableStateOf("overview") }
     var diagnostics by rememberSaveable(owner) { mutableStateOf(false) }
     var selected by remember(owner) { mutableStateOf<String?>(null) }
@@ -96,7 +97,7 @@ internal fun SmbContent(model: SmbViewModel, owner: SessionState.Active?, onBack
     BackHandler(section == "shares" && (draft != null || selected != null)) { navigate { draft = null; selected = null } }
     val pages = buildList {
         add(WorkspaceDestination("overview", R.string.workspace_overview))
-        if (facts?.capabilities?.managedSharesSupported == true || draft != null && draftFacts?.capabilities?.managedSharesSupported == true) add(WorkspaceDestination("shares", R.string.workspace_shares))
+        if (facts?.shares != null || draft != null && draftFacts?.capabilities?.nativeSharesSupported == true) add(WorkspaceDestination("shares", R.string.workspace_shares))
         if (facts?.capabilities?.sambaCredentialsSupported == true) add(WorkspaceDestination("users", R.string.workspace_users))
         add(WorkspaceDestination("records", R.string.smb_records))
     }
@@ -111,18 +112,22 @@ internal fun SmbContent(model: SmbViewModel, owner: SessionState.Active?, onBack
         RefreshProgressIndicator(visible = visible && state.busy)
         OperationMessageDialog(state.problem?.takeIf { visible && !state.busy }?.let { smbProblem(it) },
             eventKey = owner to state.feedbackVersion)
+        if (visible && section != "records" && state.receipt?.configurationOnly == true)
+            Text(stringResource(R.string.smb_patch_config))
         if (visible && section != "records" && (state.pending.isNotEmpty() || state.pendingInstallation || state.installation != null && !state.installationVerified)) {
             TextButton(onClick = { navigate { draft = null; section = "records" } }) { Text(stringResource(R.string.smb_records_attention)) }
         }
         if (visible && section == "records") state.pending.forEach { pending ->
             SmbPanel {
-            Text(stringResource(R.string.smb_pending), color = MaterialTheme.colorScheme.error)
+            val conditional = pending.kind.isReviewed
+            if (conditional) Text(stringResource(R.string.smb_receipt_id, pending.markerId))
+            Text(stringResource(if (conditional) R.string.smb_patch_pending else R.string.smb_pending), color = MaterialTheme.colorScheme.error)
             Text(smbActionLabel(pending.kind)); pending.target?.let { Text(it) }
             pending.receiptId?.let { Text(stringResource(R.string.smb_receipt_id, it), style = MaterialTheme.typography.bodySmall) }
             key(interactionVersion, state.feedbackVersion, pending) {
                 OutlinedButton(enabled = !state.busy, onClick = {
                     model.accept(interactionVersion, requireNotNull(owner), pending)
-                }) { Text(stringResource(R.string.smb_accept_facts)) }
+                }) { Text(stringResource(if (conditional) R.string.smb_patch_query else R.string.smb_accept_facts)) }
             }
             }
         }
@@ -147,7 +152,7 @@ WorkspaceSection(section == "overview") {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
                 if (canManage) SmbChangeKind.entries.filter { it in setOf(SmbChangeKind.Start, SmbChangeKind.Stop, SmbChangeKind.Restart) }.forEach { action ->
                     val allowed = if (action == SmbChangeKind.Start) facts.status.state == SmbRuntimeState.Stopped else facts.status.state == SmbRuntimeState.Running
-                    key(interactionVersion, action) { OutlinedButton(enabled = ready && allowed && draft == null, onClick = { model.requestChange(interactionVersion, requireNotNull(owner), facts, SmbChange(action)) }) { Text(smbActionLabel(action)) } }
+                    key(interactionVersion, action) { OutlinedButton(enabled = ready && facts.capabilities.serviceControlSupported && allowed && draft == null, onClick = { model.requestChange(interactionVersion, requireNotNull(owner), facts, SmbChange(action)) }) { Text(smbActionLabel(action)) } }
                 }
             }
             }
@@ -185,17 +190,31 @@ WorkspaceSection(section == "overview") {
             } else Text(stringResource(R.string.smb_unverified))
             }
         }
+        state.patchReceipt?.let { result -> SmbPanel {
+            Text(stringResource(R.string.smb_receipt_id, result.id))
+            Text(stringResource(when {
+                !result.resolved && result.committed == true -> R.string.smb_patch_native
+                !result.resolved -> R.string.smb_patch_pending
+                result.stage == "compensated" -> R.string.smb_patch_compensated
+                result.stage == "verified" -> R.string.smb_patch_verified
+                result.stage == "configurationOnly" -> R.string.smb_patch_config
+                else -> R.string.smb_patch_rejected
+            }))
+        } }
         state.receipt?.let { receipt -> SmbPanel {
             Text(stringResource(R.string.smb_receipt_id, receipt.operationId), style = MaterialTheme.typography.titleSmall)
-            SmbStatusBadge(installationStateLabel(if (receipt.succeeded) InstallationState.Succeeded else InstallationState.Failed), receipt.succeeded)
+            if (receipt.configurationOnly) Text(stringResource(R.string.smb_patch_config))
+            else SmbStatusBadge(installationStateLabel(if (receipt.succeeded) InstallationState.Succeeded else InstallationState.Failed), receipt.succeeded)
             receipt.problemCode?.let { Text(smbProblem(it), color = MaterialTheme.colorScheme.error) }
             Text(stringResource(R.string.smb_receipt_note), style = MaterialTheme.typography.bodySmall)
         } }
-        if (state.pending.isEmpty() && !state.pendingInstallation && state.installation == null && state.receipt == null) SmbPanel { Text(stringResource(R.string.smb_records_empty)) }
+        if (state.pending.isEmpty() && !state.pendingInstallation && state.installation == null && state.receipt == null && state.patchReceipt == null) SmbPanel { Text(stringResource(R.string.smb_records_empty)) }
         }
         if (facts != null && facts.capabilities.supported && facts.status.state.manageable) {
-            if (section == "shares" && facts.capabilities.managedSharesSupported) {
-                OutlinedButton(enabled = ready && draft == null, onClick = {
+            if (section == "shares" && facts.shares != null && (draft == null || facts.capabilities.nativeSharesSupported)) {
+                val canManageShares = ready && facts.capabilities.nativeSharesSupported && facts.completeShares
+                if (!facts.completeShares) Text(stringResource(if (facts.shareOutcome == "partial") R.string.smb_partial else R.string.smb_not_observed))
+                OutlinedButton(enabled = canManageShares && facts.canCreateShare && draft == null, onClick = {
                     if (currentInteraction() && !model.state.busy && draft == null && model.state.facts == facts) {
                         selected = null; draftEditor = Any(); draftFacts = facts; draft = SmbDraft()
                     }
@@ -204,7 +223,7 @@ WorkspaceSection(section == "overview") {
                     val wide = maxWidth >= 600.dp
                     Row(horizontalArrangement = Arrangement.spacedBy(Spacing.md)) {
                         if (wide || draft == null && selected == null) Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-                            if (facts.shares?.isEmpty() == true) SmbPanel { Text(stringResource(R.string.smb_no_shares)) }
+                            if (facts.completeShares && facts.shares?.isEmpty() == true) SmbPanel { Text(stringResource(R.string.smb_no_shares)) }
                             facts.shares.orEmpty().forEach { share ->
                                 OutlinedCard(onClick = { navigate { draft = null; selected = share.id } }, modifier = Modifier.fillMaxWidth(),
                                     border = BorderStroke(if (selected == share.id) 2.dp else 1.dp, if (selected == share.id) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant)) {
@@ -212,11 +231,11 @@ WorkspaceSection(section == "overview") {
                                         Text(share.name, style = MaterialTheme.typography.titleMedium)
                                         Text(share.path, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                         FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.sm), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-                                            SmbStatusBadge(stringResource(if (share.enabled) R.string.smb_enabled else R.string.smb_disabled), share.enabled)
-                                            SmbStatusBadge(stringResource(if (share.readOnly) R.string.smb_read_only else R.string.smb_read_write))
-                                            SmbStatusBadge(stringResource(if (share.guestAllowed) R.string.smb_guest else R.string.smb_guest_disabled))
+                                            SmbStatusBadge(stringResource(if (share.diskFlags != null && share.diskFlags.available == null) R.string.smb_unknown_flag else if (share.enabled) R.string.smb_enabled else R.string.smb_disabled), share.enabled)
+                                            SmbStatusBadge(stringResource(if (share.diskFlags != null && share.diskFlags.readOnly == null) R.string.smb_unknown_flag else if (share.readOnly) R.string.smb_read_only else R.string.smb_read_write))
+                                            SmbStatusBadge(stringResource(if (share.diskFlags != null && share.diskFlags.guestAllowed == null) R.string.smb_unknown_flag else if (share.guestAllowed) R.string.smb_guest else R.string.smb_guest_disabled))
                                         }
-                                        if (share.drifted || !share.managed) Text(stringResource(if (share.drifted) R.string.smb_drifted else R.string.smb_external), style = MaterialTheme.typography.bodySmall)
+                                        Text(smbOriginLabel(share), style = MaterialTheme.typography.bodySmall)
                                     }
                                 }
                             }
@@ -227,30 +246,53 @@ WorkspaceSection(section == "overview") {
                         if (editing != null || chosen != null) Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
                             if (editing != null) {
                                 val currentEditor = { currentInteraction() && leave == null && model.changeReview == null && draftEditor === editor && draft != null }
-                                SmbShareEditor(editing, facts, ready, { if (currentEditor() && !model.state.busy) draft = it }, {
-                                    if (currentEditor() && draft === editing) model.requestChange(interactionVersion, requireNotNull(owner), facts, SmbChange(if (editing.id == null) SmbChangeKind.CreateShare else SmbChangeKind.UpdateShare, editing.id, editing.request()))
-                                }, { if (currentEditor()) navigate { draft = null } }, interactionVersion to editor)
+                                val changeDraft: (SmbDraft) -> Unit = { if (currentEditor() && !model.state.busy) draft = it }
+                                val dismissDraft = { if (currentEditor()) navigate { draft = null } }
+                                if (editing.id == null) key(editor, interactionVersion) {
+                                    SmbCreationEditor(model, requireNotNull(owner), facts, editing, ready && facts.canCreateShare,
+                                        changeDraft, dismissDraft) { currentEditor() && draft === editing }
+                                } else {
+                                    val editable = draftFacts === facts && chosen != null &&
+                                        chosen.id == editing.id && facts.canEditPermissions(chosen)
+                                    SmbShareEditor(editing, facts, canManageShares && editable, changeDraft, {}, dismissDraft, interactionVersion to editor)
+                                    if (editable && chosen != null) key(editor, interactionVersion) {
+                                        PermissionReviewPanel(model, requireNotNull(owner), facts, chosen, editing, canManageShares) {
+                                            currentEditor() && draft === editing && selected == chosen.id && model.state.facts === facts
+                                        }
+                                    }
+                                }
                             }
                             else if (chosen != null) SmbPanel {
                                 Text(chosen.name, style = MaterialTheme.typography.titleMedium); SelectionContainer { Text(chosen.path) }; chosen.description?.let { Text(it) }
-                                Text(stringResource(if (chosen.enabled) R.string.smb_enabled else R.string.smb_disabled))
-                                Text(stringResource(if (chosen.readOnly) R.string.smb_read_only else R.string.smb_read_write))
-                                Text(stringResource(if (chosen.guestAllowed) R.string.smb_guest else R.string.smb_guest_disabled))
+                                Text(stringResource(if (chosen.diskFlags != null && chosen.diskFlags.available == null) R.string.smb_unknown_flag else if (chosen.enabled) R.string.smb_enabled else R.string.smb_disabled))
+                                Text(stringResource(if (chosen.diskFlags != null && chosen.diskFlags.readOnly == null) R.string.smb_unknown_flag else if (chosen.readOnly) R.string.smb_read_only else R.string.smb_read_write))
+                                Text(stringResource(if (chosen.diskFlags != null && chosen.diskFlags.guestAllowed == null) R.string.smb_unknown_flag else if (chosen.guestAllowed) R.string.smb_guest else R.string.smb_guest_disabled))
                                 key(interactionVersion, chosen.id, facts.connection) {
                                     SmbAddresses(facts.connection, chosen.name) {
                                         currentInteraction() && section == "shares" && selected == chosen.id &&
                                             draft == null && model.state.facts === facts
                                     }
                                 }
-                                chosen.permissions.forEach { Text(it.principal + " · " + smbAccessLabel(it.access)) }
-                                if (!chosen.managed || chosen.drifted) Text(stringResource(if (chosen.drifted) R.string.smb_drifted else R.string.smb_external), color = MaterialTheme.colorScheme.error)
+                                if (!state.busy && facts.capabilities.sharePermissionReadSupported && chosen.shareRef.isNotEmpty()) key(chosen.shareRef, interactionVersion) {
+                                    SmbPermissionPanel { if (currentInteraction()) model.permissions(requireNotNull(owner), facts, chosen) else null }
+                                }
+                                if (canManage && facts.capabilities.configurationValidationSupported && chosen.patchEligible) {
+                                    key(chosen.shareRef, interactionVersion) {
+                                        SmbPatchPanel(model, requireNotNull(owner), facts, chosen, ready) {
+                                            currentInteraction() && section == "shares" && selected == chosen.id &&
+                                                draft == null && model.state.facts === facts
+                                        }
+                                    }
+                                }
+                                if (!chosen.permissionsReadable) Text(stringResource(R.string.smb_acl_unknown))
+                                if (chosen.permissionsReadable) chosen.permissions.forEach { Text(it.principal + " · " + smbAccessLabel(it.access)) }
+                                Text(smbOriginLabel(chosen), style = MaterialTheme.typography.bodySmall)
                                 FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-                                    Button(enabled = ready && chosen.managed && !chosen.drifted, onClick = {
+                                    Button(enabled = canManageShares && facts.canEditPermissions(chosen), onClick = {
                                         if (currentInteraction() && !model.state.busy && draft == null && model.state.facts == facts) {
                                             draftEditor = Any(); draftFacts = facts; draft = SmbDraft.from(chosen, facts.capabilities.windowsShareSecuritySupported)
                                         }
                                     }) { Text(stringResource(R.string.smb_edit)) }
-                                    key(interactionVersion) { OutlinedButton(enabled = ready && chosen.managed && !chosen.drifted, onClick = { model.requestChange(interactionVersion, requireNotNull(owner), facts, SmbChange(SmbChangeKind.DeleteShare, chosen.id)) }, colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error)) { ActionLabel(R.string.common_delete) } }
                                 }
                                 TextButton(onClick = { selected = null }) { Text(stringResource(R.string.common_close)) }
                             }
@@ -259,6 +301,7 @@ WorkspaceSection(section == "overview") {
                 }
             } else if (section == "users" && facts.capabilities.sambaCredentialsSupported) {
                 Text(stringResource(R.string.smb_users_note))
+                if (facts.usersUnavailable) Text(stringResource(R.string.smb_not_observed))
                 if (facts.users?.isEmpty() == true) SmbPanel { Text(stringResource(R.string.smb_no_users)) }
                 facts.users.orEmpty().forEach { user ->
                     SmbPanel {
@@ -273,7 +316,7 @@ WorkspaceSection(section == "overview") {
                 }
             }
         }
-        if (visible && draft != null && (facts == null || !facts.capabilities.supported || !facts.capabilities.managedSharesSupported || !facts.status.state.manageable)) {
+        if (visible && draft != null && (facts == null || !facts.capabilities.supported || !facts.capabilities.nativeSharesSupported || !facts.status.state.manageable)) {
             val retainedFacts = draftFacts
             val retainedDraft = requireNotNull(draft)
             val retainedEditor = draftEditor
@@ -305,6 +348,61 @@ WorkspaceSection(section == "overview") {
         if (state.pendingInstallation) SmbCheck(identified, true, R.string.smb_identify_original) { identified = it }
     } }, confirmButton = { Button(enabled = !state.busy && (!state.pendingInstallation || identified) && runCatching { InstallationRoutes.operation(operationId.trim()) }.isSuccess,
         onClick = { recover = false; model.recoverInstall(operationId, identified) }) { ActionLabel(R.string.common_refresh) } }, dismissButton = { TextButton(onClick = { recover = false }) { Text(stringResource(R.string.common_cancel)) } })
+}
+
+@Composable private fun SmbPermissionPanel(read: suspend () -> SmbPermissionDetails?) {
+    val scope = rememberCoroutineScope()
+    var busy by remember { mutableStateOf(false) }
+    var failed by remember { mutableStateOf(false) }
+    var details by remember { mutableStateOf<SmbPermissionDetails?>(null) }
+    OutlinedButton(enabled = !busy, onClick = {
+        if (!busy) {
+            busy = true
+            failed = false
+            details = null
+            scope.launch {
+                try {
+                    details = read()
+                    failed = details == null
+                } finally { busy = false }
+            }
+        }
+    }) { Text(stringResource(R.string.smb_inspect)) }
+    if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+    if (failed) Text(stringResource(R.string.smb_inspect_failed))
+    details?.let { info ->
+        SmbPanel {
+            if (info.outcome != "complete") Text(stringResource(R.string.smb_evidence_partial))
+            SmbAclLine(R.string.smb_permissions, info.shareAcl)
+            val unix = info.unixDirectory
+            if (unix == null) SmbAclLine(R.string.smb_directory, info.directoryAcl)
+            else {
+                Text(stringResource(R.string.smb_directory) + " · " + unix.mode.toString(8).padStart(4, '0'))
+                Text(stringResource(R.string.smb_posix, smbFlag(unix.hasAccessAcl), smbFlag(unix.hasDefaultAcl)))
+            }
+            info.configuration?.let {
+                Text(stringResource(R.string.smb_disk, smbFlag(it.readOnly), smbFlag(it.available), smbFlag(it.guestAllowed)))
+            }
+            Text(stringResource(R.string.smb_effective_note), style = MaterialTheme.typography.bodySmall)
+        }
+    }
+}
+
+@Composable internal fun smbFlag(value: Boolean?) = stringResource(when (value) {
+    true -> R.string.smb_yes
+    false -> R.string.smb_no
+    null -> R.string.smb_unknown_flag
+})
+
+@Composable private fun SmbAclLine(label: Int, acl: SmbAcl?) {
+    val kind = stringResource(when (acl?.kind) {
+        "present" -> R.string.smb_acl_present
+        "empty" -> R.string.smb_acl_empty
+        "absent" -> R.string.smb_acl_absent
+        else -> R.string.smb_unknown_flag
+    })
+    Text(stringResource(label) + " · " + kind)
+    if (acl != null) Text(stringResource(R.string.smb_aces, smbFlag(acl.hasDeny), smbFlag(acl.hasInherited)))
 }
 
 @Composable internal fun SmbPanel(content: @Composable ColumnScope.() -> Unit) {

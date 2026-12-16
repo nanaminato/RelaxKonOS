@@ -314,7 +314,7 @@
     "server_center.firewall_help": "Applies to network access. If the host firewall is disabled, you will be notified and no rule will be added.",
     "server_center.firewall_disabled": "The host firewall is disabled; no firewall rule was added.",
     "server_center.firewall_added": "The server TCP port was allowed through the firewall.",
-    "server_center.components_note": "Select components to remove. Data is kept by default. Deleting data removes deployment records and configuration. Docker containers and volumes are unaffected.",
+    "server_center.components_note": "Data is kept by default. Selected components can still be removed. Deleting data may also remove databases, backups and files used by containers.",
     "server_center.remove_smb": "Remove managed SMB shares",
     "server_center.remove_nginx": "Remove managed Nginx",
     "server_center.remove_frp": "Remove managed FRP",

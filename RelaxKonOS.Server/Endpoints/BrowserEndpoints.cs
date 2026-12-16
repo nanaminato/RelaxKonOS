@@ -17,7 +17,9 @@ public static class BrowserEndpoints
         app.MapGet(BrowserApiRoutes.Settings, (ClaimsPrincipal principal, IWorkspaceRepository workspaces, IRegistryRepository registry) =>
         {
             var workspace = workspaces.FindByUserId(GetUserId(principal));
-            return workspace is null ? Results.NotFound() : Results.Ok(ReadSettings(registry, workspace));
+            if (workspace is null) return Results.NotFound();
+            try { return Results.Ok(ReadSettings(registry, workspace)); }
+            catch (InvalidDataException) { return Results.Problem(statusCode: 409, title: "settings.invalid_document"); }
         })
         .RequireAuthorization()
         .WithTags("Browser");
@@ -126,7 +128,7 @@ public static class BrowserEndpoints
     }
 
     private static BrowserSettingsDto ReadSettings(IRegistryRepository registry, RelaxKonOS.Server.Domain.Workspace workspace) =>
-        WorkspaceConfigurationRegistry.Read(registry, workspace, WorkspaceConfigurationRegistry.BrowserPath, BrowserSettingsDto.Default).Normalize();
+        WorkspaceConfigurationRegistry.Read<BrowserSettingsDto>(registry, workspace, WorkspaceConfigurationRegistry.BrowserPath).Normalize();
 
     /// <summary>The stable code doubles as the title; clients localize it (see FileEndpoints for why).</summary>
     private static IResult Problem(int status, string typeSuffix, string detail)

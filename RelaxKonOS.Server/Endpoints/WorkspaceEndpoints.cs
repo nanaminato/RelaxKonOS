@@ -1,5 +1,8 @@
 using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
+using System.Text.Json;
+using RelaxKonOS.Protocol.Common;
+using RelaxKonOS.Protocol.Registry;
 using static RelaxKonOS.Server.Settings.WorkspacePreferencesValidator;
 using RelaxKonOS.Server.Settings;
 using RelaxKonOS.Protocol.Desktop;
@@ -36,32 +39,29 @@ public static class WorkspaceEndpoints
         app.MapGet(WorkspaceApiRoutes.TerminalSettings, (Guid id, ClaimsPrincipal principal, IWorkspaceRepository workspaces, IRegistryRepository registry) =>
         {
             var workspace = FindAuthorizedWorkspace(id, principal, workspaces);
-            if (workspace is null) return Results.NotFound();
-            return Results.Ok(ReadTerminalSettings(registry, workspace));
+            return workspace is null ? Results.NotFound() : ReadRoot<TerminalSettingsDto>(registry, workspace,
+                WorkspaceConfigurationRegistry.TerminalPath, TryNormalize);
         }).RequireAuthorization().WithTags("Workspace");
 
-        app.MapPut(WorkspaceApiRoutes.TerminalSettings, (Guid id, TerminalSettingsDto request, ClaimsPrincipal principal, IWorkspaceRepository workspaces, IRegistryRepository registry) =>
+        app.MapPut(WorkspaceApiRoutes.TerminalSettings, (Guid id, WorkspaceSettingsUpdate<TerminalSettingsDto> request,
+            ClaimsPrincipal principal, IWorkspaceRepository workspaces, IRegistryRepository registry) =>
         {
             var workspace = FindAuthorizedWorkspace(id, principal, workspaces);
-            if (workspace is null)
-                return Results.NotFound();
-
-            if (!TryNormalize(request, out var normalized))
-                return Results.BadRequest(new { message = "Invalid terminal appearance settings." });
-
-            WriteTerminalSettings(registry, workspace, normalized, workspace.UserId.ToString("D"));
-            return Results.Ok(normalized);
+            return workspace is null ? Results.NotFound() : SaveRoot(registry, workspace,
+                WorkspaceConfigurationRegistry.TerminalPath, request, TryNormalize);
         }).RequireAuthorization().WithTags("Workspace");
 
         // Workspace preference snapshots and conditional writes share the independent domain service.
         app.MapGet(WorkspaceApiRoutes.Preferences, (Guid id, ClaimsPrincipal principal, IWorkspaceRepository workspaces, IWorkspaceSettingsService preferencesService) =>
         {
             var workspace = FindAuthorizedWorkspace(id, principal, workspaces);
-            return workspace is null ? Results.NotFound() : Results.Ok(preferencesService.Read(workspace));
+            if (workspace is null) return Results.NotFound();
+            try { return Results.Ok(preferencesService.Read(workspace)); }
+            catch (InvalidDataException) { return Results.Problem(statusCode: 409, title: "settings.invalid_document"); }
         }).RequireAuthorization().WithTags("Workspace");
 
-        app.MapPut(WorkspaceApiRoutes.Preferences, async (Guid id, WorkspacePreferencesDto request, ClaimsPrincipal principal,
-            IWorkspaceRepository workspaces, IWorkspaceSettingsService preferencesService, WorkspaceWallpaperStore wallpapers,
+        app.MapPut(WorkspaceApiRoutes.Preferences, (Guid id, WorkspacePreferencesDto request, ClaimsPrincipal principal,
+            IWorkspaceRepository workspaces, IWorkspaceSettingsService preferencesService,
             IEventLogger events) =>
         {
             var workspace = FindAuthorizedWorkspace(id, principal, workspaces);
@@ -80,23 +80,15 @@ public static class WorkspaceEndpoints
             {
                 case null:
                     return Results.Problem(statusCode: 428, title: "settings.revision_required");
-                case <= 0:
+                case < 0:
                     return Results.Problem(statusCode: 400, title: "settings.invalid_revision");
             }
 
             normalized.Revision = request.Revision;
-            var previousKey = preferencesService.Read(workspace).WallpaperKey;
+            try { _ = preferencesService.Read(workspace); }
+            catch (InvalidDataException) { return Results.Problem(statusCode: 409, title: "settings.invalid_document"); }
             var saved = preferencesService.Save(workspace, normalized, workspace.UserId.ToString("D"));
             if (saved is null) return Results.Problem(statusCode: 409, title: "settings.revision_conflict");
-            // Switching back to a preset must not leave the previously selected private image
-            // on disk indefinitely. Cleanup is best-effort: the updated preference remains valid
-            // even if a transient filesystem error delays removal.
-            if (TryGetCustomWallpaperId(previousKey, out var previousId)
-                && !string.Equals(previousKey, normalized.WallpaperKey, StringComparison.OrdinalIgnoreCase))
-            {
-                try { await wallpapers.DeleteAsync(id, previousId); }
-                catch { /* best-effort orphan cleanup */ }
-            }
             return Results.Ok(saved);
         }).RequireAuthorization().WithTags("Workspace");
 
@@ -110,6 +102,19 @@ public static class WorkspaceEndpoints
             if (!context.Request.HasFormContentType)
                 return Results.BadRequest(new { message = "Wallpaper upload must be multipart/form-data." });
 
+            if (!context.Request.Headers.TryGetValue("If-Match", out var values))
+                return Results.Problem(statusCode: 428, title: "settings.revision_required");
+            if (values.Count != 1 || values[0] is not { Length: >= 3 } tag || tag[0] != '"' || tag[^1] != '"'
+                || !long.TryParse(tag.AsSpan(1, tag.Length - 2), System.Globalization.NumberStyles.None,
+                    System.Globalization.CultureInfo.InvariantCulture, out var expected))
+                return Results.Problem(statusCode: 400, title: "settings.invalid_revision");
+
+            WorkspacePreferencesDto currentPreferences;
+            try { currentPreferences = preferencesService.Read(workspace); }
+            catch (InvalidDataException) { return Results.Problem(statusCode: 409, title: "settings.invalid_document"); }
+            if (currentPreferences.Revision != expected)
+                return Results.Problem(statusCode: 409, title: "settings.revision_conflict");
+
             var form = await context.Request.ReadFormAsync(context.RequestAborted);
             var file = form.Files.FirstOrDefault();
             if (file is null)
@@ -117,32 +122,13 @@ public static class WorkspaceEndpoints
             try
             {
                 var stored = await wallpapers.SaveAsync(id, file, context.RequestAborted);
-                var currentPreferences = preferencesService.Read(workspace);
-                var previousKey = currentPreferences.WallpaperKey;
-                try
-                {
-                    var updated = currentPreferences with { WallpaperKey = WorkspacePreferencesDto.CustomWallpaperPrefix + stored.Id };
-                    if (preferencesService.Save(workspace, updated, workspace.UserId.ToString("D")) is null)
-                    {
-                        await wallpapers.DeleteAsync(id, stored.Id);
-                        return Results.Problem(statusCode: 409, title: "settings.revision_conflict");
-                    }
-                }
-                catch
-                {
-                    // The blob has no registry reference until the cached write is accepted.
-                    // Delete it on every persistence failure so retries do not leak files.
-                    try { await wallpapers.DeleteAsync(id, stored.Id); }
-                    catch { /* best-effort cleanup; preserve the database failure */ }
-                    throw;
-                }
-
-                if (TryGetCustomWallpaperId(previousKey, out var previousId))
-                {
-                    try { await wallpapers.DeleteAsync(id, previousId); }
-                    catch { /* best-effort orphan cleanup */ }
-                }
-                return Results.Ok(preferencesService.Read(workspace));
+                var updated = currentPreferences with { WallpaperKey = WorkspacePreferencesDto.CustomWallpaperPrefix + stored.Id };
+                // A thrown notification may follow acceptance. Only a definite CAS rejection
+                // proves this newly allocated blob was never published.
+                var saved = preferencesService.Save(workspace, updated, workspace.UserId.ToString("D"));
+                if (saved is not null) return Results.Ok(saved);
+                wallpapers.TryRemove(id, stored.Id);
+                return Results.Problem(statusCode: 409, title: "settings.revision_conflict");
             }
             catch (InvalidWallpaperException ex)
             {
@@ -166,19 +152,16 @@ public static class WorkspaceEndpoints
         app.MapGet(WorkspaceApiRoutes.WindowLayouts, (Guid id, ClaimsPrincipal principal, IWorkspaceRepository workspaces, IRegistryRepository registry) =>
         {
             var workspace = FindAuthorizedWorkspace(id, principal, workspaces);
-            return workspace is null ? Results.NotFound() : Results.Ok(ReadWindowLayouts(registry, workspace));
+            return workspace is null ? Results.NotFound() : ReadRoot<WorkspaceWindowLayoutDto>(registry, workspace,
+                WorkspaceConfigurationRegistry.WindowManagerPath, TryNormalize);
         }).RequireAuthorization().WithTags("Workspace");
 
-        app.MapPut(WorkspaceApiRoutes.WindowLayouts, (Guid id, WorkspaceWindowLayoutDto request, ClaimsPrincipal principal, IWorkspaceRepository workspaces, IRegistryRepository registry) =>
+        app.MapPut(WorkspaceApiRoutes.WindowLayouts, (Guid id, WorkspaceSettingsUpdate<WorkspaceWindowLayoutDto> request,
+            ClaimsPrincipal principal, IWorkspaceRepository workspaces, IRegistryRepository registry) =>
         {
             var workspace = FindAuthorizedWorkspace(id, principal, workspaces);
-            if (workspace is null)
-                return Results.NotFound();
-            if (!TryNormalize(request, out var layouts))
-                return Results.BadRequest(new { message = "Invalid workspace window layouts." });
-
-            WriteWindowLayouts(registry, workspace, layouts, workspace.UserId.ToString("D"));
-            return Results.Ok(layouts);
+            return workspace is null ? Results.NotFound() : SaveRoot(registry, workspace,
+                WorkspaceConfigurationRegistry.WindowManagerPath, request, TryNormalize);
         }).RequireAuthorization().WithTags("Workspace");
 
         return app;
@@ -225,27 +208,35 @@ public static class WorkspaceEndpoints
         return true;
     }
 
-    private static TerminalSettingsDto ReadTerminalSettings(IRegistryRepository registry, RelaxKonOS.Server.Domain.Workspace workspace)
+    private delegate bool Normalize<T>(T value, out T normalized);
+
+    private static IResult ReadRoot<T>(IRegistryRepository registry, RelaxKonOS.Server.Domain.Workspace workspace,
+        string path, Normalize<T> normalize) where T : class
     {
-        var value = WorkspaceConfigurationRegistry.Read(registry, workspace, WorkspaceConfigurationRegistry.TerminalPath, TerminalSettingsDto.Default);
-        if (TryNormalize(value, out var normalized)) return normalized;
-        WriteTerminalSettings(registry, workspace, TerminalSettingsDto.Default, "system");
-        return TerminalSettingsDto.Default;
+        var entry = RegistrySettingsReader.Read(registry, workspace.UserId, RegistryScope.Workspace, workspace.Id, path);
+        if (entry is null || JsonSerializer.Deserialize<T>(entry.ValueJson, RelaxKonOsJsonOptions.Default) is not { } value
+            || !normalize(value, out var normalized))
+            return Results.Problem(statusCode: 409, title: "settings.invalid_document");
+        return Results.Ok(new WorkspaceSettingsSnapshot<T>(normalized, entry.Revision, entry.AppliedRevision));
     }
 
-    private static void WriteTerminalSettings(IRegistryRepository registry, RelaxKonOS.Server.Domain.Workspace workspace, TerminalSettingsDto settings, string updatedBy) =>
-        WorkspaceConfigurationRegistry.Write(registry, workspace, WorkspaceConfigurationRegistry.TerminalPath, settings, updatedBy);
-
-    private static WorkspaceWindowLayoutDto ReadWindowLayouts(IRegistryRepository registry, RelaxKonOS.Server.Domain.Workspace workspace)
+    private static IResult SaveRoot<T>(IRegistryRepository registry, RelaxKonOS.Server.Domain.Workspace workspace,
+        string path, WorkspaceSettingsUpdate<T> request, Normalize<T> normalize) where T : class
     {
-        var value = WorkspaceConfigurationRegistry.Read(registry, workspace, WorkspaceConfigurationRegistry.WindowManagerPath, WorkspaceWindowLayoutDto.Default);
-        if (TryNormalize(value, out var normalized)) return normalized;
-        WriteWindowLayouts(registry, workspace, WorkspaceWindowLayoutDto.Default, "system");
-        return WorkspaceWindowLayoutDto.Default;
+        if (request.ExpectedRevision is not { } revision)
+            return Results.Problem(statusCode: 428, title: "settings.revision_required");
+        if (revision < 0) return Results.Problem(statusCode: 400, title: "settings.invalid_revision");
+        if (request.Value is null || !normalize(request.Value, out var normalized))
+            return Results.Problem(statusCode: 400, title: "settings.invalid_document");
+        var entry = RegistrySettingsReader.Read(registry, workspace.UserId, RegistryScope.Workspace, workspace.Id, path);
+        if (entry is null) return Results.Problem(statusCode: 409, title: "settings.invalid_document");
+        entry.ValueJson = JsonSerializer.Serialize(normalized, RelaxKonOsJsonOptions.Default);
+        entry.DesiredUpdatedBy = workspace.UserId.ToString("D");
+        entry.DesiredUpdatedAt = DateTimeOffset.UtcNow;
+        var saved = registry.CompareExchange(entry, revision);
+        return saved is null ? Results.Problem(statusCode: 409, title: "settings.revision_conflict")
+            : Results.Ok(new WorkspaceSettingsSnapshot<T>(normalized, saved.Revision, saved.AppliedRevision));
     }
-
-    private static void WriteWindowLayouts(IRegistryRepository registry, RelaxKonOS.Server.Domain.Workspace workspace, WorkspaceWindowLayoutDto layouts, string updatedBy) =>
-        WorkspaceConfigurationRegistry.Write(registry, workspace, WorkspaceConfigurationRegistry.WindowManagerPath, layouts, updatedBy);
 
     private static bool IsHexColor(string? color) => color is { Length: 7 }
         && color[0] == '#'
@@ -254,13 +245,14 @@ public static class WorkspaceEndpoints
     public static bool TryNormalize(WorkspaceWindowLayoutDto request, out WorkspaceWindowLayoutDto layouts)
     {
         layouts = WorkspaceWindowLayoutDto.Default;
-        var source = request.Windows ?? Array.Empty<WindowSizeDto>();
-        if (source.Count > 128)
+        var source = request.Windows;
+        if (source is null || source.Count > 128)
             return false;
 
         var normalized = new Dictionary<string, WindowSizeDto>(StringComparer.Ordinal);
         foreach (var entry in source)
         {
+            if (entry is null) return false;
             var key = entry.Key?.Trim();
             if (string.IsNullOrWhiteSpace(key) || key.Length > 256
                 || !double.IsFinite(entry.Width) || !double.IsFinite(entry.Height)

@@ -26,10 +26,8 @@ public sealed class ExplorerUploadChannel(HttpClient http, IAuthSession session)
     public async Task<UploadSessionDto> CreateSessionAsync(CreateUploadRequest request, string idempotencyKey,
         CancellationToken ct = default)
     {
-        using var message = new HttpRequestMessage(HttpMethod.Post, BuildUri(FileApiRoutes.Uploads))
-        {
-            Content = JsonContent.Create(request, options: RelaxKonOsJsonOptions.Default),
-        };
+        using var message = UploadAuthenticationHandler.CreateRequest(session, HttpMethod.Post, FileApiRoutes.Uploads);
+        message.Content = JsonContent.Create(request, options: RelaxKonOsJsonOptions.Default);
         message.Headers.TryAddWithoutValidation(FileUploadProtocol.IdempotencyKeyHeader, idempotencyKey);
         using var response = await http.SendAsync(message, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
         return await ReadAsync<UploadSessionDto>(response, ct).ConfigureAwait(false);
@@ -37,7 +35,7 @@ public sealed class ExplorerUploadChannel(HttpClient http, IAuthSession session)
 
     public async Task<UploadSessionDto> GetSessionAsync(string uploadId, CancellationToken ct = default)
     {
-        using var message = new HttpRequestMessage(HttpMethod.Get, BuildUri(SessionRoute(uploadId)));
+        using var message = UploadAuthenticationHandler.CreateRequest(session, HttpMethod.Get, SessionRoute(uploadId));
         using var response = await http.SendAsync(message, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
         return await ReadAsync<UploadSessionDto>(response, ct).ConfigureAwait(false);
     }
@@ -50,22 +48,22 @@ public sealed class ExplorerUploadChannel(HttpClient http, IAuthSession session)
         using var content = new ChunkContent(source, offset, length, onInFlight);
         content.Headers.ContentType = new MediaTypeHeaderValue("application/octet-stream");
         var route = SessionRoute(uploadId);
-        using var message = new HttpRequestMessage(HttpMethod.Patch, BuildUri(route)) { Content = content };
+        using var message = UploadAuthenticationHandler.CreateRequest(session, HttpMethod.Patch, route);
+        message.Content = content;
         message.Headers.TryAddWithoutValidation(FileUploadProtocol.OffsetHeader,
             offset.ToString(CultureInfo.InvariantCulture));
         using var response = await http.SendAsync(message, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
         if (!response.IsSuccessStatusCode) throw await FailureAsync(response, ct).ConfigureAwait(false);
         // The header is the server's own number. Falling back to local arithmetic would confirm bytes that
         // the server never flushed, which is exactly what resumption must not do.
-        return ReadOffset(response) ?? offset + length;
+        return ReadOffset(response) ?? throw new UploadChannelException(null, null, null, isTransport: true,
+            LocalizedText.Get("explorer.upload.problem.server_confirmed_nothing"));
     }
 
     public async Task<FileEntryDto> CommitAsync(string uploadId, string? contentHash, CancellationToken ct = default)
     {
-        using var message = new HttpRequestMessage(HttpMethod.Post, BuildUri($"{SessionRoute(uploadId)}/commit"))
-        {
-            Content = JsonContent.Create(new CommitUploadRequest(contentHash), options: RelaxKonOsJsonOptions.Default),
-        };
+        using var message = UploadAuthenticationHandler.CreateRequest(session, HttpMethod.Post, $"{SessionRoute(uploadId)}/commit");
+        message.Content = JsonContent.Create(new CommitUploadRequest(contentHash), options: RelaxKonOsJsonOptions.Default);
         using var response = await http.SendAsync(message, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
         return await ReadAsync<FileEntryDto>(response, ct).ConfigureAwait(false);
     }
@@ -74,7 +72,7 @@ public sealed class ExplorerUploadChannel(HttpClient http, IAuthSession session)
     {
         try
         {
-            using var message = new HttpRequestMessage(HttpMethod.Delete, BuildUri(SessionRoute(uploadId)));
+            using var message = UploadAuthenticationHandler.CreateRequest(session, HttpMethod.Delete, SessionRoute(uploadId));
             using var response = await http.SendAsync(message, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
         }
         catch (Exception exception) when (exception is HttpRequestException or IOException or TaskCanceledException)
@@ -92,16 +90,9 @@ public sealed class ExplorerUploadChannel(HttpClient http, IAuthSession session)
 
     private string SessionRoute(string uploadId) => $"{FileApiRoutes.Uploads}/{Uri.EscapeDataString(uploadId)}";
 
-    private Uri BuildUri(string route)
-    {
-        if (session.State != AuthSessionState.Authenticated || session.EffectiveBaseUrl is null)
-            throw new InvalidOperationException(LocalizedText.Get("explorer.error.not_signed_in"));
-        return new Uri(new Uri(session.EffectiveBaseUrl, UriKind.Absolute), route.TrimStart('/'));
-    }
-
     private static long? ReadOffset(HttpResponseMessage response)
         => response.Headers.TryGetValues(FileUploadProtocol.OffsetHeader, out var values)
-            && long.TryParse(values.FirstOrDefault(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var offset)
+            && values.ToArray() is [var value] && long.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out var offset)
             ? offset : null;
 
     private static async Task<T> ReadAsync<T>(HttpResponseMessage response, CancellationToken ct)

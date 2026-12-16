@@ -24,6 +24,7 @@ internal static class SquidWorkspaceChecks
 {
     public static async Task VerifyCapabilityAsync()
     {
+        await SquidObservationChecks.RunAsync();
         var id = new AppId("relaxkonos.squid");
         var permissions = new CertificateCapabilityChecks.Permission(id.Value);
         var session = DispatchProxy.Create<IAuthSession, SquidCapabilityAuthFixture>();
@@ -170,6 +171,7 @@ internal static class SquidWorkspaceChecks
         Check(manifest.IconPath == "avares://RelaxKonOS.App.Squid/Assets/squid.png",
             "Squid must render its own icon instead of the proxy manager icon.");
 
+        VerifyObservation(settings, language);
         VerifyHttpContract();
         var updates = new SquidClientStub();
         using (var refreshed = new SquidViewModel(updates, Label) { CanRead = true, CanManage = true })
@@ -387,7 +389,7 @@ internal static class SquidWorkspaceChecks
             "Squid no longer exposes installation or removal; both belong to Component Center.");
         var navigations = new List<string>();
         using (var dependency = new RelaxKonOS.Client.Apps.ComponentCenter.ComponentDependencySettingsViewModel(
-            "relaxkonos.squid", null, null, null!, componentId => navigations.Add(componentId)))
+            "relaxkonos.squid", null, null, null!, () => 0, componentId => navigations.Add(componentId)))
         {
             Check(dependency.Components.Count == 1 && dependency.Components[0].ComponentId == "squid",
                 "Squid settings observes the catalog's squid component dependency.");
@@ -701,6 +703,126 @@ internal static class SquidWorkspaceChecks
         catch (InvalidOperationException) { }
         Check(handler.Calls == before, "A stale application window must never mutate the newly selected host.");
     }
+    private sealed class ObservationClient : RelaxKonOS.AppSDK.IServerSquidObservation
+    {
+        public bool Current = true;
+        public bool Manage;
+        public bool CanPreview(RelaxKonOS.AppSDK.SquidWorkspaceObservation observation) => Manage && IsCurrent(observation);
+        public Task<SquidListenerReview> PreviewAsync(RelaxKonOS.AppSDK.SquidWorkspaceObservation observation, int desiredPort, CancellationToken ct)
+        {
+            var config = observation.Configuration!;
+            return Task.FromResult(new SquidListenerReview(new(config.InstanceRef!, config.Directives.Items[0].ResourceKey,
+                config.Revision!, desiredPort), 3128, false, DateTimeOffset.UtcNow.AddMinutes(1), new('D', 64)));
+        }
+        public TaskCompletionSource? ValidationDelay;
+        public async Task<SquidListenerReport> ValidateAsync(SquidListenerReview review, CancellationToken ct)
+        {
+            if (ValidationDelay != null) await ValidationDelay.Task;
+            return new SquidListenerReport(review, SquidParseOutcome.Accepted, new('E', 64));
+        }
+        public RelaxKonOS.AppSDK.SquidWorkspaceObservation Result = new(SquidObservationChecks.Configuration(), SquidObservationChecks.Runtime());
+        public TaskCompletionSource<RelaxKonOS.AppSDK.SquidWorkspaceObservation>? Pending;
+        public bool IsCurrent(RelaxKonOS.AppSDK.SquidWorkspaceObservation observation) => Current && ReferenceEquals(Result, observation);
+        public Task<RelaxKonOS.AppSDK.SquidWorkspaceObservation> ObserveAsync(CancellationToken ct) => Pending?.Task ?? Task.FromResult(Result);
+    }
+
+    private static void VerifyObservation(ShellSettings settings, LocalizationService language)
+    {
+        var client = new ObservationClient();
+        using var model = new SquidObservationViewModel(client, language);
+        var view = new SquidObservationView { DataContext = model };
+        var window = new Window { Content = view, Width = 480, Height = 720 };
+        var original = settings.Language;
+        try
+        {
+            window.Show();
+            Complete(model.RefreshCommand.ExecuteAsync(null));
+            var locations = new HashSet<string>();
+            foreach (var culture in new[] { "zh-CN", "en-US", "ja-JP" })
+            {
+                settings.Language = culture;
+                Dispatcher.UIThread.RunJobs();
+                window.UpdateLayout();
+                Check(model.Rows is [{ Order: 1, Declaration: "http_port · 3128" }, { Order: 2, Declaration: "ACL #1 · src" },
+                    { Order: 3, Declaration: "http_access deny !ACL #1" }, { Order: 4, Declaration: "access_log" }], "Native Squid order, listener or negation lost");
+                locations.Add(model.Rows[0].Location);
+                var visible = view.GetVisualDescendants().OfType<TextBlock>().Where(t => t.IsEffectivelyVisible).ToArray();
+                Check(visible.Any(t => t.Text == model.Service) && visible.Any(t => t.Text == model.Recovery) &&
+                    model.Recovery.Contains(model.Labels("squid.observe.file.Diverged")) &&
+                    !visible.Any(t => t.Text?.Contains("squid.observe.") == true), "Squid recovery or localization lost");
+                Check(view.GetVisualDescendants().OfType<Button>().Where(b => b.IsEffectivelyVisible && b.Command != null)
+                    .All(b => b.Command == model.RefreshCommand) && !view.GetVisualDescendants().OfType<TextBox>().Any(t => t.IsEffectivelyVisible),
+                    "Read-only observation exposed editing controls");
+            }
+            Check(locations.Count == 3, "Squid row labels did not track the language");
+            client.Manage = true;
+            Complete(model.RefreshCommand.ExecuteAsync(null));
+            Dispatcher.UIThread.RunJobs();
+            window.UpdateLayout();
+            var input = view.GetVisualDescendants().OfType<TextBox>().Single(t => t.IsEffectivelyVisible);
+            input.Text = "3128";
+            Check(!model.PreviewCommand.CanExecute(null) && model.PortProblem.Length > 0, "Unchanged listener accepted");
+            input.Text = "80";
+            Check(!model.PreviewCommand.CanExecute(null), "Privileged listener accepted");
+            input.Text = "12345";
+            Check(model.PreviewCommand.CanExecute(null) && !model.ValidateCommand.CanExecute(null), "Listener bypassed preview");
+            Complete(model.PreviewCommand.ExecuteAsync(null));
+            Check(model.Difference.Contains("3128 → 12345") && model.ValidateCommand.CanExecute(null),
+                "Missing scoped listener preview");
+            Complete(model.ValidateCommand.ExecuteAsync(null));
+            Check(model.Validation == model.Labels("squid.observe.validation.Accepted") && !model.ValidateCommand.CanExecute(null),
+                "Validation evidence missing or reusable");
+            input.Text = "12346";
+            Check(!model.HasReview && model.Validation == "" && !model.ValidateCommand.CanExecute(null), "Draft edit retained result");
+            Complete(model.PreviewCommand.ExecuteAsync(null));
+            var delay = client.ValidationDelay = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            var validating = model.ValidateCommand.ExecuteAsync(null);
+            Check(!validating.IsCompleted && !model.CanEnterPort, "Duplicate validation not blocked");
+            model.DesiredPort = "23456";
+            delay.SetResult();
+            Complete(validating);
+            Check(!model.HasReview && model.Validation == "" && !model.ValidateCommand.CanExecute(null),
+                "Late validation restored an edited draft");
+            Complete(model.PreviewCommand.ExecuteAsync(null));
+            client.Current = false;
+            model.CheckScope();
+            Check(!model.ShowListener && !model.HasReview && model.DesiredPort == "", "Revoked scope retained draft");
+            client.Current = true;
+            client.Manage = false;
+            Console.WriteLine("PASS Squid listener preview, explicit validation and draft invalidation.");
+            var configured = client.Result.Configuration!;
+            var partial = ObservationSummary.Create(DateTimeOffset.UtcNow,
+                [new("squid.service", ObservationSourceStatus.Succeeded, []),
+                new("squid.configuration", ObservationSourceStatus.Failed, [new("squid.configuration", "denied", false)])]);
+            client.Result = new(configured with { Revision = null, Authentication = SquidAuthenticationSource.Unknown,
+                Directives = new(partial, []) }, null);
+            Complete(model.RefreshCommand.ExecuteAsync(null));
+            Check(model.HasEvidence && model.Rows.Count == 0 && model.Coverage != model.Labels("squid.observe.empty") &&
+                model.Recovery == model.Labels("squid.unavailable"), "Partial Squid scan presented as empty or recovered");
+            client.Result = new(null, SquidObservationChecks.Runtime());
+            Complete(model.RefreshCommand.ExecuteAsync(null));
+            Check(model.Rows.Count == 0 && model.Coverage == model.Labels("squid.unavailable") &&
+                model.Recovery.Contains(model.Labels("squid.observe.file.Diverged")), "Unavailable configuration hid independent evidence");
+            client.Current = false;
+            model.CheckScope();
+            Check(!model.HasEvidence && model.Rows.Count == 0 && !model.Recovery.Contains(model.Labels("squid.observe.file.Diverged")),
+                "Old scope retained recovery information");
+            client.Current = true;
+            client.Pending = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            var late = model.RefreshCommand.ExecuteAsync(null);
+            window.Close();
+            client.Pending.SetResult(client.Result);
+            Complete(late);
+            Check(!model.HasEvidence && !model.RefreshCommand.CanExecute(null), "Closed Squid window accepted late data");
+        }
+        finally
+        {
+            if (window.IsVisible) window.Close();
+            settings.Language = original;
+        }
+        Console.WriteLine("PASS Squid native workspace localization, ordered rows, recovery gaps and scope retirement.");
+    }
+
     private static void Complete(Task task)
     {
         var deadline = DateTime.UtcNow.AddSeconds(10);

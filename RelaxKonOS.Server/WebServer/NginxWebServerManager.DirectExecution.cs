@@ -158,7 +158,7 @@ internal sealed partial class NginxWebServerManager
                 if (!OperatingSystem.IsWindows()) Directory.CreateDirectory(directory);
                 if (File.Exists(_marker + ".stage") || Directory.Exists(_marker + ".stage"))
                     return new WebRootSitePlan("webserver.ownership_conflict", []);
-                var sites = await nginx.ReadSitesAsync(instance, ct);
+                var sites = await nginx.ReadSiteMetadataAsync(instance, ct);
                 // A new enablement must not reload earlier sites before discovering an unresolved backup.
                 foreach (var site in sites)
                 {

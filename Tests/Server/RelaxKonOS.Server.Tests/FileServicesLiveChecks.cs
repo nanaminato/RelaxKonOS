@@ -1,4 +1,9 @@
 using System.Diagnostics;
+using RelaxKonOS.Server.Observations;
+using RelaxKonOS.Server.UserExecution;
+using RelaxKonOS.Server.Identity;
+using RelaxKonOS.Server.Storage;
+using RelaxKonOS.Protocol.Workspace;
 using System.Security.Claims;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Builder;
@@ -17,6 +22,52 @@ using RelaxKonOS.Server.Privileged;
 
 internal static class FileServicesLiveChecks
 {
+    private sealed class NoDirectoryGrant : IShareDirectoryReader
+    {
+        public Task<RelaxKonOS.Protocol.UserExecution.DirectorySecurityEvidence?> ReadAsync(ClaimsPrincipal principal,
+            ObservationScope shareScope, string path, CancellationToken ct) =>
+            Task.FromResult<RelaxKonOS.Protocol.UserExecution.DirectorySecurityEvidence?>(null);
+    }
+
+    private sealed class TestIdentity : IUserExecutionContextResolver
+    {
+        public UserExecutionContext Resolve(ClaimsPrincipal principal) => throw new InvalidOperationException();
+    }
+
+    private sealed class SessionClaims(Claim[] claims) : IClaimsTransformation
+    {
+        public Task<ClaimsPrincipal> TransformAsync(ClaimsPrincipal principal)
+        {
+            if (principal.Identity is ClaimsIdentity { IsAuthenticated: true } identity && !principal.HasClaim(c => c.Type == "sub"))
+                identity.AddClaims(claims);
+            return Task.FromResult(principal);
+        }
+    }
+
+    internal static void RegisterShareSession(IServiceCollection services)
+    {
+        var users = new InMemoryUserRepository();
+        var sessions = new InMemorySessionRepository();
+        var user = users.Add(new() { Id = Guid.NewGuid(), SecurityVersion = 1 });
+        var login = sessions.Add(new() { Id = Guid.NewGuid(), UserId = user.Id, WorkspaceId = Guid.NewGuid(),
+            DeviceId = Guid.NewGuid(), AuthenticationMethod = "system", Status = SessionStatus.Active });
+        services.AddSingleton<IUserRepository>(users);
+        services.AddSingleton<ISessionRepository>(sessions);
+        services.AddSingleton<IUserExecutionContextResolver, TestIdentity>();
+        services.AddSingleton<SessionValidityService>();
+        services.AddScoped<ObservationScopeFactory>();
+        services.AddScoped<ShareReadSession>();
+        services.AddScoped<ShareChangeReview>();
+        services.AddScoped<ShareChangeExecution>();
+        services.AddDataProtection();
+        services.AddSingleton<ShareOperationJournal>();
+        services.AddSingleton<IShareDirectoryReader, NoDirectoryGrant>();
+        services.AddSingleton(new RelaxKonOS.Server.FileServices.ShareReferences(TimeProvider.System));
+        services.AddSingleton<IClaimsTransformation>(new SessionClaims([new("sub", user.Id.ToString()),
+            new("workspace_id", login.WorkspaceId.ToString()), new("device_id", login.DeviceId.ToString()),
+            new("sid", login.Id.ToString()), new("security_version", "1"), new("auth_time", "1"), new("amr", "system")]));
+    }
+
     private sealed record PipeConfiguration(string? PipeName, string? SharedSecret);
 
     internal static Task RunAsync(string helper, string desktopRunner, string package)
@@ -47,18 +98,17 @@ internal static class FileServicesLiveChecks
     }
 
     internal static Task RunSocketAsync(string socketPath, string desktopRunner, string package, string expectedShare,
-        string? action = null, string? sharePath = null)
+        bool manage = false)
     {
         if (!OperatingSystem.IsLinux()) throw new PlatformNotSupportedException("This check uses Linux Samba.");
         var options = new PrivilegedHelperOptions { SocketPath = Path.GetFullPath(socketPath) };
         return RunAsync(new UnixSocketPrivilegedOperationTransport(options,
-            NullLogger<UnixSocketPrivilegedOperationTransport>.Instance), desktopRunner, package, expectedShare, action, sharePath);
+            NullLogger<UnixSocketPrivilegedOperationTransport>.Instance), desktopRunner, package, expectedShare, manage);
     }
 
     private static async Task RunAsync(IPrivilegedOperationTransport transport, string desktopRunner, string package,
-        string? expectedShare = null, string? action = null, string? sharePath = null)
+        string? expectedShare = null, bool manage = false)
     {
-        var manage = action is "create" or "delete";
         var builder = WebApplication.CreateBuilder();
         builder.WebHost.UseUrls("http://127.0.0.1:0");
         builder.Configuration["Storage:Provider"] = "memory";
@@ -69,11 +119,12 @@ internal static class FileServicesLiveChecks
             options.AddPolicy("FileServicesManage", policy => policy.RequireAssertion(context => manage && context.User.IsInRole("manager")));
         });
         builder.Services.AddSingleton<IServerModeResolver, ProgressTestMode>();
+        RegisterShareSession(builder.Services);
         var audit = new ManagementAudit();
         var grant = new ManagementGrant(manage);
         builder.Services.AddSingleton<IHostElevationSessionStore>(grant);
         builder.Services.AddSingleton<IFileServiceAudit>(audit);
-        var observedHelper = new ObservedHelper(transport, manage);
+        var observedHelper = new ObservedHelper(transport);
         builder.Services.AddSingleton<IPrivilegedOperationTransport>(observedHelper);
         builder.Services.AddSingleton<IPrivilegedSmbOperations, PrivilegedSmbOperations>();
         if (OperatingSystem.IsLinux())
@@ -93,16 +144,6 @@ internal static class FileServicesLiveChecks
         app.UseAuthentication();
         app.UseAuthorization();
         app.MapFileServiceEndpoints();
-        if (manage)
-        {
-            app.MapPost(PrivilegedApiRoutes.Elevation, (ClaimsPrincipal principal, HostElevationRequest request) =>
-            {
-                if (request.Password != "isolated-test-credential" || request.AdministratorUsername != "isolated-fixture"
-                    || request.Capability != HostElevationCapability.SmbManage || request.Target != "smb:managed")
-                    return Results.BadRequest();
-                return Results.Ok(new HostElevationResult(true, grant.Grant(principal, request.Capability, request.Target, false, "fixture")));
-            }).RequireAuthorization("FileServicesManage");
-        }
         await app.StartAsync();
         var address = app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.Single();
         var runner = Path.GetFullPath(desktopRunner);
@@ -113,13 +154,7 @@ internal static class FileServicesLiveChecks
         start.ArgumentList.Add(Path.GetFullPath(package));
         start.Environment["RK_TEST_SMB_PORT"] = new Uri(address).Port.ToString(System.Globalization.CultureInfo.InvariantCulture);
         if (expectedShare is not null) start.Environment["RK_TEST_SMB_SHARE"] = expectedShare;
-        start.Environment.Remove("RK_TEST_SMB_ACTION");
-        start.Environment.Remove("RK_TEST_SMB_SHARE_PATH");
-        if (manage)
-        {
-            start.Environment["RK_TEST_SMB_ACTION"] = action!;
-            start.Environment["RK_TEST_SMB_SHARE_PATH"] = sharePath!;
-        }
+        start.Environment["RK_TEST_SMB_MANAGER"] = manage ? "1" : "0";
         using var desktop = Process.Start(start) ?? throw new InvalidOperationException("Desktop test did not start.");
         using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(2));
         try { await desktop.WaitForExitAsync(timeout.Token); }
@@ -130,11 +165,11 @@ internal static class FileServicesLiveChecks
         }
         if (desktop.ExitCode != 0) throw new InvalidOperationException($"Desktop test exited with code {desktop.ExitCode}.");
         observedHelper.VerifyObservedReads();
-        if (manage && audit.CompletedAction != "share-" + action)
-            throw new InvalidOperationException("The installed File Services package did not complete the expected audited share mutation.");
+        if (audit.CompletedAction != null)
+            throw new InvalidOperationException("The installed File Services package unexpectedly submitted a mutation.");
     }
 
-    private sealed class ManagementGrant(bool enabled) : IHostElevationSessionStore
+    internal sealed class ManagementGrant(bool enabled) : IHostElevationSessionStore
     {
         private DateTimeOffset _expires;
         public bool IsGranted(ClaimsPrincipal principal, HostElevationCapability capability, string target) =>
@@ -145,9 +180,10 @@ internal static class FileServicesLiveChecks
         public void Revoke(ClaimsPrincipal principal) => _expires = default;
     }
 
-    private sealed class ManagementAudit : IFileServiceAudit
+    internal sealed class ManagementAudit : IFileServiceAudit
     {
         public string? CompletedAction { get; private set; }
+        public Task<bool> AvailableAsync(CancellationToken ct) => Task.FromResult(true);
         public Task WriteAsync(ClaimsPrincipal actor, string action, string resource, bool succeeded, string? problemCode,
             Guid operationId, CancellationToken ct)
         {
@@ -156,22 +192,22 @@ internal static class FileServicesLiveChecks
         }
     }
 
-    private sealed class ObservedHelper(IPrivilegedOperationTransport transport, bool manage) : IPrivilegedOperationTransport
+    private sealed class ObservedHelper(IPrivilegedOperationTransport transport) : IPrivilegedOperationTransport
     {
         private int _successfulDetect;
         private int _successfulConfigurationRead;
 
         public async Task<PrivilegedOperationResult> ExecuteAsync(PrivilegedOperationRequest request, CancellationToken cancellationToken = default)
         {
-            if (request.Operation is not (PrivilegedOperationKind.SmbDetect or PrivilegedOperationKind.SmbReadManagedConfiguration
-                or PrivilegedOperationKind.SmbReadUsers) && !(manage && request.Operation == PrivilegedOperationKind.SmbApplyManagedConfiguration))
+            if (request.Operation is not (PrivilegedOperationKind.SmbDetect
+                or PrivilegedOperationKind.SmbObserveLinuxShares or PrivilegedOperationKind.SmbObserveWindowsShares or PrivilegedOperationKind.SmbReadUsers))
                 throw new InvalidOperationException("Unexpected Helper operation in the live SMB check.");
             var result = await transport.ExecuteAsync(request, cancellationToken);
             if (result.Success)
             {
                 if (request.Operation == PrivilegedOperationKind.SmbDetect)
                     Interlocked.Increment(ref _successfulDetect);
-                else if (request.Operation == PrivilegedOperationKind.SmbReadManagedConfiguration)
+                else if (request.Operation == (OperatingSystem.IsWindows() ? PrivilegedOperationKind.SmbObserveWindowsShares : PrivilegedOperationKind.SmbObserveLinuxShares))
                     Interlocked.Increment(ref _successfulConfigurationRead);
             }
             return result;

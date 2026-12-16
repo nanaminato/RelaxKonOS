@@ -1,4 +1,5 @@
 using System.Reflection;
+using System.Security.Cryptography;
 using RelaxKonOS.Client.Apps.Explorer;
 using RelaxKonOS.Client.Apps.Explorer.Models;
 using RelaxKonOS.Client.Apps.Explorer.Uploads;
@@ -12,6 +13,84 @@ using RelaxKonOS.Protocol.Files;
 /// </summary>
 public static class LargeUploadChecks
 {
+    private static async Task VerifyBindingAsync(string root, Action<bool, string> check)
+    {
+        var (source, length) = WriteFile(root, "binding.bin", 4096);
+        var journal = new UploadResumeJournal(Path.Combine(root, "binding-journal.json"));
+        var modified = File.GetLastWriteTimeUtc(source);
+        var request = new LargeFileUploadRequest(source, "/target", "binding.bin", length, modified);
+        var channel = new FakeUploadChannel();
+        var key = "server-a";
+        var login = new object();
+        var uploader = new LargeFileUploader(channel, journal, () => new(key, login), _ => TimeSpan.Zero);
+        var prompts = 0;
+        channel.Rejections.Enqueue(new UploadChannelException(FileUploadProblemCodes.ElevationRequired, 403, null, false, "expired"));
+        await uploader.UploadAsync(request, (paths, capability) =>
+        {
+            prompts++;
+            return Task.FromResult(paths.Single() == "/target" && capability == FileElevationCapability.Upload);
+        }, null);
+        check(prompts == 1 && channel.GetCalls == 1 && channel.CreateCalls == 1 && channel.StoredBytes == length,
+            "Expired elevation rechecks the same upload and resumes once");
+        channel = new FakeUploadChannel();
+        uploader = new LargeFileUploader(channel, journal, () => new(key, login), _ => TimeSpan.Zero);
+        try
+        {
+            await uploader.UploadAsync(request, (_, _) => Task.FromResult(false), progress => key = "server-b");
+            throw new Exception("A changed server committed the old request");
+        }
+        catch (UnauthorizedAccessException) { }
+        check(channel.CommittedUploadId is null && !channel.Aborted, "Server switch prevents late commit and cancellation");
+        key = "stable-key";
+        channel = new FakeUploadChannel();
+        uploader = new LargeFileUploader(channel, journal, () => new(key, login), _ => TimeSpan.Zero);
+        try
+        {
+            await uploader.UploadAsync(request, (_, _) => Task.FromResult(false), _ => login = new object());
+            throw new Exception("A replacement login inherited an active transfer");
+        }
+        catch (UnauthorizedAccessException) { }
+        check(channel.CommittedUploadId is null && !channel.Aborted
+            && journal.Find(key, source, "/target", "binding.bin", length, modified) is not null,
+            "Same-account relogin stops the old pump but preserves its stable resume record");
+        await uploader.UploadAsync(request, (_, _) => Task.FromResult(false), null);
+        check(channel.GetCalls == 1 && channel.CreateCalls == 1 && channel.CommittedUploadId is not null,
+            "A new explicit upload can resume after relogin using the server's confirmed offset");
+        var (changedPath, changedLength) = WriteFile(root, "changed.bin", 4096);
+        var before = File.GetLastWriteTimeUtc(changedPath);
+        var changed = new LargeFileUploadRequest(changedPath, "/target", "changed.bin", changedLength, before);
+        File.WriteAllBytes(changedPath, new byte[changedLength]);
+        File.SetLastWriteTimeUtc(changedPath, before.AddMinutes(1));
+        channel = new FakeUploadChannel();
+        uploader = new LargeFileUploader(channel, journal, () => new(key, login), _ => TimeSpan.Zero);
+        try
+        {
+            await uploader.UploadAsync(changed, (_, _) => Task.FromResult(false), null);
+            throw new Exception("An equal-length replacement inherited the old source identity");
+        }
+        catch (IOException) { }
+        check(channel.ChunkAttempts == 0 && channel.CommittedUploadId is null && channel.Aborted,
+            "A changed source timestamp at the same length stops the upload before sending bytes");
+        foreach (var wrongId in new[] { true, false })
+        {
+            key = wrongId ? "server-c" : "server-d";
+            channel = new FakeUploadChannel
+            {
+                ResponseLostAtOffset = 0,
+                AlterResponse = dto => wrongId ? dto with { UploadId = "foreign" } : dto with { Offset = length + 1 }
+            };
+            uploader = new LargeFileUploader(channel, journal, () => new(key, login), _ => TimeSpan.Zero);
+            try
+            {
+                await uploader.UploadAsync(request, (_, _) => Task.FromResult(false), null);
+                throw new Exception("An unrelated or invalid session was accepted");
+            }
+            catch (IOException) { }
+            check(channel.GetCalls == 1 && channel.CommittedUploadId is null && !channel.Aborted,
+                "Resynchronization rejects an invalid upload identity or offset without mutating the target");
+        }
+    }
+
     public static async Task RunAsync(Action<bool, string> check)
     {
         var root = Path.Combine(Path.GetTempPath(), $"relaxkonos-upload-{Guid.NewGuid():N}");
@@ -19,6 +98,8 @@ public static class LargeUploadChecks
         try
         {
             await VerifyPumpAsync(root, check);
+            await VerifyBindingAsync(root, check);
+            await VerifyResumedContentAsync(root, check);
             await VerifyCreateResponseLostAsync(root, check);
             await VerifyLostResponseAsync(root, check);
             await VerifyShortCommitAsync(root, check);
@@ -43,7 +124,7 @@ public static class LargeUploadChecks
         var (source, length) = WriteFile(root, "create-response.bin", 1024 * 1024);
         var channel = new FakeUploadChannel { LoseCreateResponseOnce = true };
         var uploader = new LargeFileUploader(channel,
-            new UploadResumeJournal(Path.Combine(root, "create-response-journal.json")), () => "server/user/workspace/device");
+            new UploadResumeJournal(Path.Combine(root, "create-response-journal.json")), () => new("server/user/workspace/device", channel));
         var request = new LargeFileUploadRequest(source, "/target", "create-response.bin", length,
             File.GetLastWriteTimeUtc(source));
         try { await uploader.UploadAsync(request, (_, _) => Task.FromResult(false), null); }
@@ -58,7 +139,7 @@ public static class LargeUploadChecks
         var (source, length) = WriteFile(root, "pump.bin", 20 * 1024 * 1024);
         var channel = new FakeUploadChannel { ChunkSize = FileUploadProtocol.DefaultChunkSize };
         var journal = new UploadResumeJournal(Path.Combine(root, "pump-journal.json"));
-        var uploader = new LargeFileUploader(channel, journal, () => "server/user/workspace/device", _ => TimeSpan.Zero);
+        var uploader = new LargeFileUploader(channel, journal, () => new("server/user/workspace/device", channel), _ => TimeSpan.Zero);
         var progress = new List<LargeFileUploadProgress>();
 
         var entry = await uploader.UploadAsync(new LargeFileUploadRequest(source, "/target", "pump.bin", length,
@@ -93,7 +174,7 @@ public static class LargeUploadChecks
             ResponseLostAtOffset = 8 * 1024 * 1024,
         };
         var journal = new UploadResumeJournal(Path.Combine(root, "resume-journal.json"));
-        var uploader = new LargeFileUploader(channel, journal, () => "server/user/workspace/device", _ => TimeSpan.Zero);
+        var uploader = new LargeFileUploader(channel, journal, () => new("server/user/workspace/device", channel), _ => TimeSpan.Zero);
         var progress = new List<LargeFileUploadProgress>();
 
         var entry = await uploader.UploadAsync(new LargeFileUploadRequest(source, "/target", "resume.bin", length,
@@ -124,7 +205,7 @@ public static class LargeUploadChecks
             DropBeforeCommit = 4 * 1024 * 1024,
         };
         var journal = new UploadResumeJournal(Path.Combine(root, "short-journal.json"));
-        var uploader = new LargeFileUploader(channel, journal, () => "key", _ => TimeSpan.Zero);
+        var uploader = new LargeFileUploader(channel, journal, () => new("key", channel), _ => TimeSpan.Zero);
 
         var entry = await uploader.UploadAsync(new LargeFileUploadRequest(source, "/target", "short.bin", length,
             File.GetLastWriteTimeUtc(source)), (_, _) => Task.FromResult(false), null);
@@ -144,7 +225,7 @@ public static class LargeUploadChecks
         channel.Rejections.Enqueue(new UploadChannelException(FileUploadProblemCodes.SessionNotFound, 404, null,
             false, "会话不存在"));
         var journal = new UploadResumeJournal(Path.Combine(root, "vanish-journal.json"));
-        var uploader = new LargeFileUploader(channel, journal, () => "key", _ => TimeSpan.Zero);
+        var uploader = new LargeFileUploader(channel, journal, () => new("key", channel), _ => TimeSpan.Zero);
 
         await uploader.UploadAsync(new LargeFileUploadRequest(source, "/target", "vanish.bin", length,
             File.GetLastWriteTimeUtc(source)), (_, _) => Task.FromResult(false), null);
@@ -167,7 +248,7 @@ public static class LargeUploadChecks
             AlwaysReject = new UploadChannelException(null, null, null, true, "网络不可用"),
         };
         var journal = new UploadResumeJournal(Path.Combine(root, "budget-journal.json"));
-        var uploader = new LargeFileUploader(channel, journal, () => "key", _ => TimeSpan.Zero);
+        var uploader = new LargeFileUploader(channel, journal, () => new("key", channel), _ => TimeSpan.Zero);
 
         var failed = false;
         try
@@ -193,7 +274,7 @@ public static class LargeUploadChecks
         var (source, length) = WriteFile(root, "cancel.bin", 20 * 1024 * 1024);
         var channel = new FakeUploadChannel { ChunkSize = FileUploadProtocol.DefaultChunkSize };
         var journal = new UploadResumeJournal(Path.Combine(root, "cancel-journal.json"));
-        var uploader = new LargeFileUploader(channel, journal, () => "key", _ => TimeSpan.Zero);
+        var uploader = new LargeFileUploader(channel, journal, () => new("key", channel), _ => TimeSpan.Zero);
         using var cancellation = new CancellationTokenSource();
         channel.CancelOnFirstChunk = cancellation;
 
@@ -226,7 +307,7 @@ public static class LargeUploadChecks
                 offset, false, "服务器持有的偏移与请求不一致。"),
         };
         var journal = new UploadResumeJournal(Path.Combine(root, "stalled-journal.json"));
-        var uploader = new LargeFileUploader(channel, journal, () => "key", _ => TimeSpan.Zero);
+        var uploader = new LargeFileUploader(channel, journal, () => new("key", channel), _ => TimeSpan.Zero);
 
         var failed = false;
         try
@@ -254,7 +335,7 @@ public static class LargeUploadChecks
         var (source, length) = WriteFile(root, "ceiling.bin", 256 * 1024);
         var channel = new FakeUploadChannel { ChunkSize = ceiling };
         var journal = new UploadResumeJournal(Path.Combine(root, "ceiling-journal.json"));
-        var uploader = new LargeFileUploader(channel, journal, () => "key", _ => TimeSpan.Zero);
+        var uploader = new LargeFileUploader(channel, journal, () => new("key", channel), _ => TimeSpan.Zero);
 
         var entry = await uploader.UploadAsync(new LargeFileUploadRequest(source, "/target", "ceiling.bin", length,
             File.GetLastWriteTimeUtc(source)), (_, _) => Task.FromResult(false), null);
@@ -271,14 +352,17 @@ public static class LargeUploadChecks
         var journal = new UploadResumeJournal(path);
         var now = DateTimeOffset.UtcNow;
         journal.Record(new UploadJournalEntry("s1", "server-a", "/target", "a.bin", "/local/a.bin", 10, now, now));
-        check(journal.Find("server-a", "/local/a.bin", 10, now)?.UploadId == "s1", "A recorded entry is found again");
-        check(journal.Find("server-b", "/local/a.bin", 10, now) is null, "Another server never resumes this entry");
-        check(journal.Find("server-a", "/local/a.bin", 11, now) is null, "A changed length is not resumed");
-        check(journal.Find("server-a", "/local/a.bin", 10, now.AddMinutes(-1)) is null, "A changed timestamp is not resumed");
+        check(journal.Find("server-a", "/local/a.bin", "/target", "a.bin", 10, now)?.UploadId == "s1", "A recorded entry is found again");
+        check(journal.Find("server-a", "/local/a.bin", "/other", "a.bin", 10, now) is null
+            && journal.Find("server-a", "/local/a.bin", "/target", "renamed.bin", 10, now) is null,
+            "Resuming one local source requires both the original directory and the destination name");
+        check(journal.Find("server-b", "/local/a.bin", "/target", "a.bin", 10, now) is null, "Another server never resumes this entry");
+        check(journal.Find("server-a", "/local/a.bin", "/target", "a.bin", 11, now) is null, "A changed length is not resumed");
+        check(journal.Find("server-a", "/local/a.bin", "/target", "a.bin", 10, now.AddMinutes(-1)) is null, "A changed timestamp is not resumed");
         check(journal.Snapshot().Count == 0, "An entry that no longer matches the local file is dropped");
 
         journal.Record(new UploadJournalEntry("s2", "server-a", "/target", "b.bin", "/local/b.bin", 10, now, now));
-        check(new UploadResumeJournal(path).Find("server-a", "/local/b.bin", 10, now)?.UploadId == "s2",
+        check(new UploadResumeJournal(path).Find("server-a", "/local/b.bin", "/target", "b.bin", 10, now)?.UploadId == "s2",
             "The journal survives a restart");
 
         journal.Record(new UploadJournalEntry("old", "server-a", "/target", "c.bin", "/local/c.bin", 10, now,
@@ -295,6 +379,45 @@ public static class LargeUploadChecks
     /// its size. A regression here is invisible in every other check, because the upload still succeeds —
     /// it just needs as much RAM as the file is large.
     /// </summary>
+    private static async Task VerifyResumedContentAsync(string root, Action<bool, string> check)
+    {
+        var (source, length) = WriteFile(root, "same-metadata.bin", 4096);
+        var modified = File.GetLastWriteTimeUtc(source);
+        var request = new LargeFileUploadRequest(source, "/target", "same-metadata.bin", length, modified);
+        var journal = new UploadResumeJournal(Path.Combine(root, "same-metadata.json"));
+        var channel = new FakeUploadChannel { Staged = new byte[length] };
+        var opened = await channel.CreateSessionAsync(new("/target", request.FileName, length), "test");
+        using (var prefix = File.OpenRead(source))
+            await channel.SendChunkAsync(opened.UploadId, 0, length / 2, prefix, null);
+        journal.Record(new(opened.UploadId, "key", "/target", request.FileName, source, length, modified, DateTimeOffset.UtcNow));
+        var uploader = new LargeFileUploader(channel, journal, () => new("key", channel), _ => TimeSpan.Zero);
+        var replacement = new byte[length];
+        Array.Fill<byte>(replacement, 7);
+        File.WriteAllBytes(source, replacement);
+        File.SetLastWriteTimeUtc(source, modified);
+        try
+        {
+            await uploader.UploadAsync(request, (_, _) => Task.FromResult(false), null);
+            throw new Exception("A mixed upload was committed");
+        }
+        catch (IOException error) when (error.InnerException is UploadChannelException { ProblemCode: FileUploadProblemCodes.HashMismatch }) { }
+        check(channel.LastHash == "sha256-" + Convert.ToHexStringLower(SHA256.HashData(replacement))
+            && channel.CommittedUploadId is null && channel.Aborted && channel.Chunks.Count == 2
+            && journal.Find("key", source, "/target", request.FileName, length, modified) is null,
+            "A replaced source with identical timestamp and length cannot commit a mixed prefix and suffix");
+
+        var complete = new FakeUploadChannel { Staged = new byte[length] };
+        var prior = await complete.CreateSessionAsync(new("/target", request.FileName, length), "complete");
+        using (var body = File.OpenRead(source))
+            await complete.SendChunkAsync(prior.UploadId, 0, length, body, null);
+        journal.Record(new(prior.UploadId, "key", "/target", request.FileName, source, length, modified, DateTimeOffset.UtcNow));
+        var retry = new LargeFileUploader(complete, journal, () => new("key", complete), _ => TimeSpan.Zero);
+        await retry.UploadAsync(request, (_, _) => Task.FromResult(false), null);
+        check(complete.LastHash == channel.LastHash && complete.CommittedUploadId == prior.UploadId
+            && complete.ChunkAttempts == 1 && !complete.Aborted,
+            "A fully staged resume verifies the whole source without resending any chunks");
+    }
+
     private static async Task VerifyMemoryAsync(string root, Action<bool, string> check)
     {
         const long size = 64L * 1024 * 1024;
@@ -305,7 +428,7 @@ public static class LargeUploadChecks
         }
         var channel = new FakeUploadChannel { ChunkSize = FileUploadProtocol.DefaultChunkSize };
         var uploader = new LargeFileUploader(channel, new UploadResumeJournal(Path.Combine(root, "memory-journal.json")),
-            () => "key", _ => TimeSpan.Zero);
+            () => new("key", channel), _ => TimeSpan.Zero);
         var before = GC.GetTotalAllocatedBytes(precise: false);
         await uploader.UploadAsync(new LargeFileUploadRequest(path, "/target", "memory.bin", size,
             File.GetLastWriteTimeUtc(path)), (_, _) => Task.FromResult(false), null);
@@ -420,6 +543,8 @@ public static class LargeUploadChecks
         public int RefreshCalls { get; private set; }
         public bool Aborted { get; private set; }
         public string? CommittedUploadId { get; private set; }
+        public byte[]? Staged { get; init; }
+        public string? LastHash { get; private set; }
 
         /// <summary>When set, the chunk at this offset is stored and then its response is lost in transit.</summary>
         public long? ResponseLostAtOffset { get; set; }
@@ -462,10 +587,11 @@ public static class LargeUploadChecks
             return Task.FromResult(Describe());
         }
 
+        public Func<UploadSessionDto, UploadSessionDto>? AlterResponse { get; init; }
         public Task<UploadSessionDto> GetSessionAsync(string uploadId, CancellationToken ct = default)
         {
             GetCalls++;
-            return Task.FromResult(Describe());
+            return Task.FromResult(AlterResponse?.Invoke(Describe()) ?? Describe());
         }
 
         public async Task<long> SendChunkAsync(string uploadId, long offset, long length, Stream source,
@@ -494,6 +620,7 @@ public static class LargeUploadChecks
             {
                 var count = source.Read(buffer, 0, (int)Math.Min(buffer.Length, remaining));
                 if (count <= 0) break;
+                if (Staged is not null) Array.Copy(buffer, 0, Staged, offset + read, count);
                 remaining -= count;
                 read += count;
                 BytesReceived += count;
@@ -527,6 +654,9 @@ public static class LargeUploadChecks
             }
             if (StoredBytes < _length)
                 throw new UploadChannelException(FileUploadProblemCodes.Incomplete, 409, Offset, false, "上传未完成。");
+            LastHash = contentHash;
+            if (Staged is not null && contentHash is not null && contentHash != "sha256-" + Convert.ToHexStringLower(SHA256.HashData(Staged)))
+                throw new UploadChannelException(FileUploadProblemCodes.HashMismatch, 409, null, false, "Content mismatch");
             CommittedUploadId = uploadId;
             return Task.FromResult(new FileEntryDto($"{_target}/{_fileName}", _fileName, null, StoredBytes,
                 null, null, null, false, false, "application/octet-stream"));

@@ -1,3 +1,4 @@
+using RelaxKonOS.Protocol.Common;
 using RelaxKonOS.App.FileServices;
 using RelaxKonOS.AppSDK;
 using System.Reflection;
@@ -34,7 +35,7 @@ internal static class FileShareDialogChecks
         {
             host.Show();
             foreach (var language in new[] { "en-US", "zh-CN", "ja-JP" })
-            foreach (var remove in new[] { true, false })
+            foreach (var patch in new[] { true, false })
             foreach (var accept in new[] { false, true })
             {
                 settings.Language = language;
@@ -48,7 +49,7 @@ internal static class FileShareDialogChecks
                     handle = dialog;
                     return new TextBlock();
                 }, new RelaxKonOS.Core.Primitives.Size(440, 220));
-                var view = remove ? FileServicesConfirmationView.RemoveShare(target, handle!, Label)
+                var view = patch ? FileServicesConfirmationView.ApplyPatch(target, handle!, Label)
                     : FileServicesConfirmationView.ShareOutsideRoot(target, handle!, Label);
                 host.Content = view;
                 Dispatcher.UIThread.RunJobs();
@@ -154,7 +155,7 @@ internal static class FileShareDialogChecks
                     Dispatcher.UIThread.RunJobs();
                     Check(!notice.IsVisible && grid.IsEffectivelyVisible && grid.Bounds.Height > 80 &&
                           (users ? vm.IneligibleSelection && !vm.ToggleUserCommand.CanExecute(null)
-                                 : vm.UnmanagedSelection && !vm.DeleteShareCommand.CanExecute(null)),
+                                 : vm.UnmanagedSelection),
                           "Selection explains disabled actions and the table fits a narrow window.");
                     if (!users)
                     {
@@ -498,7 +499,18 @@ internal static class FileShareDialogChecks
         permissions.Granted.Add(AppPermissions.ServerFileServicesRead);
         Check((await capability.GetStatusAsync(default)).State == FileServiceRuntimeState.Running,
             "The SMB SDK forwards reads with a valid app grant and connection.");
-        await RejectAsync<UnauthorizedAccessException>(() => capability.DeleteShareAsync("share", default));
+        await RejectAsync<UnauthorizedAccessException>(() => capability.ApplyShareChangeAsync(
+            new(Guid.NewGuid(), "review", new(ShareChangeKind.RemoveDefinition, "ref", "rev")), default));
+        await RejectAsync<UnauthorizedAccessException>(() => capability.ListPendingShareOperationsAsync(null, default));
+        await RejectAsync<UnauthorizedAccessException>(() => capability.GetShareOperationAsync(Guid.NewGuid(), default));
+        await RejectAsync<UnauthorizedAccessException>(() => capability.ApplySharePermissionsAsync(
+            "ref", new(Guid.NewGuid(), "review", new("rev", "acl", [new("S-1-5-32-544", null, FileShareAccess.Read)])), default));
+        await RejectAsync<UnauthorizedAccessException>(() => capability.GetShareCreationContextAsync(
+            new("example", "/private"), default));
+        await RejectAsync<UnauthorizedAccessException>(() => capability.PreviewSharePermissionsAsync(
+            "ref", new("rev", "acl", [new("S-1-5-32-544", null, FileShareAccess.Read)]), default));
+        await RejectAsync<UnauthorizedAccessException>(() => capability.PreviewShareChangeAsync(
+            new(ShareChangeKind.RemoveDefinition, "ref", "rev"), default));
         await RejectAsync<UnauthorizedAccessException>(() => capability.ElevateAsync(new("fixture", "unused"), default));
         session.ServiceId = "http://replacement.invalid";
         await RejectAsync<InvalidOperationException>(() => capability.GetStatusAsync(default));
@@ -608,10 +620,11 @@ public class ShareDialogClient : DispatchProxy
     public bool Windows { get; set; }
     protected override object? Invoke(MethodInfo? method, object?[]? args) => method!.Name switch
     {
-        "GetCapabilitiesAsync" => Task.FromResult(new FileServiceCapabilitiesDto(true, false, Samba, true, Windows)),
+        "GetCapabilitiesAsync" => Task.FromResult(new FileServiceCapabilitiesDto(true, false, Samba, Windows, true, true, true, true, true, true, true, null)),
         "GetStatusAsync" => Task.FromResult(new FileServiceStatusDto(FileServiceProtocol.Smb, FileServiceRuntimeState.Running, "test", true, true)),
         "ListUsersAsync" => Task.FromResult<IReadOnlyList<FileServiceUserDto>>([]),
-        "ListSharesAsync" => Task.FromResult<IReadOnlyList<FileShareDto>>([]),
+        "ObserveSharesAsync" => Task.FromResult(new Observation<FileShareItem>(
+            ObservationSummary.Create(DateTimeOffset.UtcNow, [new("fixture", ObservationSourceStatus.Succeeded, [])]), [])),
         "GetConnectionAsync" => Task.FromResult(new FileServiceConnectionInfoDto("test", 445, @"\\test\", "smb://test/")),
         _ => throw new NotSupportedException(method.Name)
     };

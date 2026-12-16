@@ -98,6 +98,47 @@ public sealed class SettingsWindow(IServiceProvider services) : ISettingsWindow
         };
         context.WindowManager.WindowClosed += closed;
 
+        var resetDesktop = context.Services.GetRequiredService<Services.ServerCenter.SshDesktopSession>();
+        var resetSource = resetDesktop.CaptureFileSource();
+        var endpoint = resetSource.Endpoint;
+        var owner = UsageMemoryStore.Capture(context);
+        bool CanResetPreferences() => ReferenceEquals(_window, window) && resetDesktop.IsFileSourceCurrent(resetSource)
+            && (endpoint is not null || owner.IsCurrent);
+        async Task<bool> ConfirmPreferenceResetAsync(PreferenceResetIntent intent)
+        {
+            var personal = intent.Group is PreferenceResetGroup.Background or PreferenceResetGroup.Colors
+                or PreferenceResetGroup.Accent or PreferenceResetGroup.Style or PreferenceResetGroup.Layout;
+            bool Current() => CanResetPreferences() && (!personal || endpoint is not null ||
+                (intent.Revision.HasValue && settings.PreferencesRevision == intent.Revision && !settings.IsDesktopWritePending));
+            if (!Current() || intent.Changes.Count == 0) return false;
+            var title = LocalizedText.Get(intent.Group switch
+            {
+                PreferenceResetGroup.Accessibility => "settings.device.reset_accessibility",
+                PreferenceResetGroup.Daily => "settings.device.reset_daily",
+                PreferenceResetGroup.SshStartup => "settings.device.ssh_terminal",
+                PreferenceResetGroup.Background => "settings.reset.background",
+                PreferenceResetGroup.Colors => "settings.reset.colors",
+                PreferenceResetGroup.Accent => "settings.accent",
+                PreferenceResetGroup.Style => "settings.reset.style",
+                PreferenceResetGroup.Layout => "settings.reset.layout",
+                _ => throw new ArgumentOutOfRangeException(nameof(intent)),
+            });
+            var scope = personal && endpoint is null ? "settings.reset.workspace_scope"
+                : intent.Group == PreferenceResetGroup.SshStartup || personal ? "settings.device.reset_ssh_scope"
+                : "settings.device.reset_scope";
+            var message = LocalizedText.Get(scope) + "\n\n" +
+                string.Join("\n", intent.Changes.Select(field => $"{LocalizedText.Get(field.LabelKey)}  {field.Before} → {field.After}"));
+            var approved = false;
+            await context.ShowDialogAsync<bool>(window, title, dialog => new ConfirmDialogView
+            {
+                DataContext = new ConfirmDialogViewModel(message, result => { approved = result; dialog.Close(result); },
+                    LocalizedText.Get("settings.device.reset_confirm")),
+            });
+            return approved && Current();
+        }
+        viewModel.Pages.OfType<AccessibilityPageViewModel>().Single().Content.ConfirmResetAsync = ConfirmPreferenceResetAsync;
+        viewModel.Pages.OfType<DailySettingsPageViewModel>().Single().Content.ConfirmResetAsync = ConfirmPreferenceResetAsync;
+
         var outboundProxy = viewModel.Pages.OfType<NetworkPageViewModel>().Single().OutboundProxy;
         outboundProxy.RequestConfirmationAsync = async message =>
         {
@@ -386,11 +427,13 @@ public sealed class SettingsWindow(IServiceProvider services) : ISettingsWindow
                     key => LocalizedText.Get(key)), new Size(500, 440));
         var appsPage = viewModel.Pages.OfType<AppsPageViewModel>().Single().Editor;
         var personalizationPage = viewModel.Pages.OfType<PersonalizationPageViewModel>().Single().Editor;
+        personalizationPage.ConfirmResetAsync = ConfirmPreferenceResetAsync;
         personalizationPage.RequestCustomWallpaperAsync = async () =>
         {
             var topLevel = AvaloniaApplication.Current?.ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop
                 ? desktop.MainWindow : null;
             if (topLevel is null) return;
+            var upload = wallpapers.CaptureUpload();
             var selected = await UsageFilePicker.OpenFilePickerAsync(topLevel.StorageProvider, new FilePickerOpenOptions
             {
                 Title = LocalizedText.Get("settings.wallpaper.choose_image"),
@@ -420,7 +463,7 @@ public sealed class SettingsWindow(IServiceProvider services) : ISettingsWindow
                         break;
                 }
 
-                await wallpapers.UploadAndApplyAsync(stream, file.Name);
+                await upload(stream, file.Name, CancellationToken.None);
             }
             catch (OperationCanceledException)
             {

@@ -23,9 +23,9 @@ class SmbRetainedShareEditorTest {
         val busy = mutableStateOf(false)
         val draft = SmbDraft(name = "review-share", path = "/srv/review-share", readOnly = true,
             permissions = listOf(SmbPermission("review-user", SmbAccess.Read)))
-        val facts = SmbFacts(SmbCapabilities(true, true, true, true, false, null),
+        val facts = SmbFacts(SmbCapabilities(true, true, true, false, true, true, true, true, true, true, true, null),
             SmbStatus(SmbRuntimeState.Running, null, true, true, null), emptyList(), emptyList(),
-            SmbConnection("review-host", 445, "\\\\review-host", "smb://review-host"))
+            SmbConnection("review-host", 445, "\\\\review-host", "smb://review-host"), "complete")
         var refreshed = 0
         var discarded = false
         rule.setContent { MaterialTheme { Column(Modifier.verticalScroll(rememberScrollState())) {

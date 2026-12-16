@@ -61,12 +61,26 @@ public static class UserExecutionGitPolicy
         }
     }
 
-    public static void ApplySafeEnvironment(ProcessStartInfo startInfo)
+    public static void ApplySafeEnvironment(ProcessStartInfo startInfo, IReadOnlyList<string> arguments)
     {
+        // A host launched from a Git hook can inherit a different repository, index and config.
+        foreach (var name in startInfo.Environment.Keys.Where(k => k.StartsWith("GIT_", StringComparison.OrdinalIgnoreCase)).ToArray())
+            startInfo.Environment.Remove(name);
+        var command = arguments is ["--literal-pathspecs", var literal, ..] ? literal : arguments.FirstOrDefault();
+        var inspect = command is "status" or "rev-parse" or "ls-files" or "diff" or "diff-tree"
+            or "log" or "show" or "show-ref" or "for-each-ref" or "cat-file" or "rev-list" or "merge-base"
+            || arguments is ["config", "--get" or "--list", ..] or ["symbolic-ref", "HEAD"];
+        if (inspect)
+        {
+            startInfo.Environment["GIT_OPTIONAL_LOCKS"] = "0";
+            startInfo.Environment["GIT_NO_LAZY_FETCH"] = "1";
+            SetConfiguration(startInfo, 7, "core.fsmonitor", "false");
+            SetConfiguration(startInfo, 8, "credential.helper", "");
+        }
         startInfo.Environment["GIT_TERMINAL_PROMPT"] = "0";
         startInfo.Environment["GIT_EDITOR"] = "true";
         startInfo.Environment["GIT_SEQUENCE_EDITOR"] = "true";
-        startInfo.Environment["GIT_CONFIG_COUNT"] = "7";
+        startInfo.Environment["GIT_CONFIG_COUNT"] = inspect ? "9" : "7";
         SetConfiguration(startInfo, 0, "core.hooksPath", "/dev/null");
         SetConfiguration(startInfo, 1, "protocol.allow", "never");
         SetConfiguration(startInfo, 2, "protocol.file.allow", "always");

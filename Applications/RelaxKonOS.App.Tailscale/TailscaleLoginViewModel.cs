@@ -13,7 +13,8 @@ namespace RelaxKonOS.App.Tailscale;
 /// explained instead of failing a login attempt with a generic error.
 /// </summary>
 public sealed partial class TailscaleLoginViewModel(IServerTailscaleLogin client, ITailscaleOperationReferences references,
-    ISystemLanguage language, Func<string, string, string> localize) : ObservableObject
+    ISystemLanguage language, Func<string, string, string> localize, Func<bool> mayManage,
+    Func<HostSettingsConnection, CancellationToken, Task<string?>> readState) : ObservableObject
 {
     public Func<string, string> Labels => key => localize(key, key);
 
@@ -46,7 +47,7 @@ public sealed partial class TailscaleLoginViewModel(IServerTailscaleLogin client
     public ObservableCollection<TailscaleOperationItem> Operations { get; } = [];
     public Func<string, Guid, bool, Task<bool>>? ConfirmAsync { get; set; }
     public Func<Uri, Task<bool>>? OpenBrowserAsync { get; set; }
-    public Func<CancellationToken, Task<string?>>? ReadBackendStateAsync { get; set; }
+    private long _observation;
     public Func<string?>? AccountLineProvider { get; set; }
     public Action? HostMayHaveChanged { get; set; }
     public string Target => _connection?.ServiceId ?? "";
@@ -74,17 +75,18 @@ public sealed partial class TailscaleLoginViewModel(IServerTailscaleLogin client
     public bool NoOperations => Operations.Count == 0;
     public bool CompletionDetected => _completionDetected;
     public bool Ready => _lifetime is not null && !IsBusy && _connection is { } connection && client.IsCurrent(connection);
-    public bool CanStart => Ready && _pending is null && !AlreadyLoggedIn && (_operation is null || _operation.Closure is not null
+    public bool ShowStart => _backendState == "NeedsLogin" && mayManage();
+    public bool CanStart => Ready && _pending is null && ShowStart && (_operation is null || _operation.Closure is not null
         || _operation.State is TailscaleLoginState.Prepared or TailscaleLoginState.Completed or TailscaleLoginState.Rejected);
     public bool CanRead => Ready && Selected is not null;
-    public bool CanOpen => CanRead && _pending is null && _operation is { State: TailscaleLoginState.Issued, Closure: null }
+    public bool CanOpen => CanRead && mayManage() && _pending is null && _operation is { State: TailscaleLoginState.Issued, Closure: null }
         && _operation.OperationId == Selected?.Id && _operation.ExpiresAt > DateTimeOffset.UtcNow;
-    public bool CanInspect => CanRead && _operation is { Closure: null, State: TailscaleLoginState.Unknown or TailscaleLoginState.Issued or TailscaleLoginState.ApprovalRequired }
+    public bool CanInspect => CanRead && mayManage() && _operation is { Closure: null, State: TailscaleLoginState.Unknown or TailscaleLoginState.Issued or TailscaleLoginState.ApprovalRequired }
         && _operation.OperationId == Selected?.Id;
     public bool CanClose => CanInspect && _recovery is { CanClose: true, Observation: not null, ExpiresAt: not null }
         && _recovery.OperationId == Selected?.Id && _recovery.ExpiresAt > DateTimeOffset.UtcNow;
     public bool CanFinish => CanInspect;
-    private bool AlreadyLoggedIn => _backendState is "Running" or "Stopped" or "NeedsMachineAuth";
+    private bool CanObserve() => Ready;
 
     public void Activate()
     {
@@ -130,6 +132,7 @@ public sealed partial class TailscaleLoginViewModel(IServerTailscaleLogin client
     }
     partial void OnSelectedChanged(TailscaleOperationItem? value)
     {
+        _completionDetected = false; _completionRead = false;
         _operation = null; _recovery = null; _readId = null; _readAt = null; Notify();
         if (_visible) _ = AutoReadAsync();
     }
@@ -138,7 +141,8 @@ public sealed partial class TailscaleLoginViewModel(IServerTailscaleLogin client
     {
         foreach (var name in new[] { nameof(Target), nameof(AccountLine), nameof(HasAccountLine), nameof(Message), nameof(MessageIsError), nameof(MessageIsInfo), nameof(Result),
             nameof(Observation), nameof(AvailabilityText), nameof(HasOperations), nameof(NoOperations), nameof(CompletionDetected),
-            nameof(Ready), nameof(CanStart), nameof(CanRead), nameof(CanOpen), nameof(CanInspect), nameof(CanClose), nameof(CanFinish) }) OnPropertyChanged(name);
+            nameof(Ready), nameof(ShowStart), nameof(CanStart), nameof(CanRead), nameof(CanOpen), nameof(CanInspect), nameof(CanClose), nameof(CanFinish) }) OnPropertyChanged(name);
+        ObserveCommand.NotifyCanExecuteChanged();
         StartCommand.NotifyCanExecuteChanged(); ReadCommand.NotifyCanExecuteChanged(); OpenCommand.NotifyCanExecuteChanged();
         InspectCommand.NotifyCanExecuteChanged(); CloseCommand.NotifyCanExecuteChanged(); FinishCommand.NotifyCanExecuteChanged();
     }
@@ -190,6 +194,7 @@ public sealed partial class TailscaleLoginViewModel(IServerTailscaleLogin client
         return Run(async (generation, connection, ct) =>
         {
             _message = ""; _completionDetected = false; _completionRead = false; Notify();
+            if (!await CheckLoginAsync(generation, connection, ct)) return;
             var id = Guid.NewGuid();
             var plan = await client.PrepareAsync(connection, id, ct);
             if (!Current(generation, connection, ct)) return;
@@ -202,6 +207,7 @@ public sealed partial class TailscaleLoginViewModel(IServerTailscaleLogin client
             { throw new InvalidOperationException("tailscale.operation_reference_failed", ex); }
             var item = new TailscaleOperationItem(id); Operations.Insert(0, item); Selected = item; _operation = plan; RememberRead(id); Notify();
             if (ConfirmAsync is null || !await ConfirmAsync(connection.ServiceId, id, false) || !Current(generation, connection, ct)) return;
+            if (!await CheckLoginAsync(generation, connection, ct)) return;
             if (plan.ExpiresAt <= DateTimeOffset.UtcNow) { _message = "tailscale.plan_expired"; Notify(); return; }
             _pending = id; _closingPending = false; _recovery = null; HostMayHaveChanged?.Invoke(); Notify();
             var result = await client.ExecuteAsync(connection, id, ct);
@@ -218,7 +224,11 @@ public sealed partial class TailscaleLoginViewModel(IServerTailscaleLogin client
                 case TailscaleLoginState.Issued:
                     await OpenBrowserCoreAsync(generation, connection, ct);
                     break;
-                case TailscaleLoginState.Completed or TailscaleLoginState.ApprovalRequired:
+                case TailscaleLoginState.ApprovalRequired:
+                    _backendState = "NeedsMachineAuth";
+                    break;
+                case TailscaleLoginState.Completed:
+                    _backendState = "Running";
                     _completionDetected = true;
                     break;
             }
@@ -249,9 +259,9 @@ public sealed partial class TailscaleLoginViewModel(IServerTailscaleLogin client
     }
     private async Task OpenBrowserCoreAsync(int generation, HostSettingsConnection connection, CancellationToken ct)
     {
-        if (OpenBrowserAsync is null || _operation is not { } operation) return;
+        if (!mayManage() || OpenBrowserAsync is null || _operation is not { } operation) return;
         var challenge = await client.ChallengeAsync(connection, operation.OperationId, ct);
-        if (!Current(generation, connection, ct) || Selected?.Id != operation.OperationId) return;
+        if (!Current(generation, connection, ct) || !mayManage() || Selected?.Id != operation.OperationId) return;
         if (challenge.OperationId != operation.OperationId || challenge.ExpiresAt != operation.ExpiresAt
             || challenge.ExpiresAt <= DateTimeOffset.UtcNow || !TailscaleLoginUrl.IsOfficial(challenge.AuthenticationUrl))
             throw new InvalidDataException("tailscale.invalid_response");
@@ -321,7 +331,21 @@ public sealed partial class TailscaleLoginViewModel(IServerTailscaleLogin client
     }
 
     /// <summary>Reads the selected receipt and host availability again; used by the page and tests.</summary>
+    [RelayCommand(CanExecute = nameof(CanObserve))]
     public Task ObserveAsync() => ObserveAndSettleAsync();
+
+    private async Task<bool> CheckLoginAsync(int generation, HostSettingsConnection connection, CancellationToken ct)
+    {
+        ++_observation;
+        _backendState = null;
+        Notify();
+        if (!mayManage()) return false;
+        var state = await readState(connection, ct);
+        if (!Current(generation, connection, ct)) return false;
+        _backendState = state;
+        Notify();
+        return ShowStart;
+    }
     private void RememberRead(Guid id) { _readId = id; _readAt = DateTimeOffset.UtcNow; }
     private void StartPollingIfNeeded()
     {
@@ -343,31 +367,34 @@ public sealed partial class TailscaleLoginViewModel(IServerTailscaleLogin client
     }
     private async Task ObserveAndSettleAsync()
     {
-        if (_lifetime is null || IsBusy) return;
-        var generation = _generation; var connection = _connection; var ct = _lifetime.Token;
+        if (!Ready || _connection is not { } connection) return;
+        var sequence = ++_observation;
+        var generation = _generation; var ct = _lifetime!.Token;
+        bool Live() => sequence == _observation && Current(generation, connection, ct);
+        _backendState = null;
+        Notify();
         try
         {
-            if (ReadBackendStateAsync is not null)
+            var state = await readState(connection, ct);
+            if (!Live()) return;
+            _backendState = state;
+            if (!_completionDetected && _operation is { Closure: null, State: TailscaleLoginState.Issued or TailscaleLoginState.Unknown or TailscaleLoginState.ApprovalRequired }
+                && state == "Running")
             {
-                var state = await ReadBackendStateAsync(ct);
-                if (generation != _generation || ct.IsCancellationRequested) return;
-                var wasCompleted = _completionDetected;
-                _backendState = state;
-                if (!wasCompleted && _operation is { Closure: null, State: TailscaleLoginState.Issued or TailscaleLoginState.Unknown or TailscaleLoginState.ApprovalRequired }
-                    && state is "Running" or "NeedsMachineAuth")
-                { _completionDetected = true; _message = "tailscale.login.completed_detected"; }
-                Notify();
+                _completionDetected = true;
+                _message = "tailscale.login.completed_detected";
             }
-            if (_completionDetected && !_completionRead && connection is not null && Selected is not null)
+            Notify();
+            if (_completionDetected && !_completionRead && Selected is { } selected)
             {
-                var result = await client.GetAsync(connection, Selected.Id, ct);
-                if (generation != _generation || ct.IsCancellationRequested) return;
-                Verify(result, Selected.Id, connection); _operation = result; _recovery = null; RememberRead(Selected.Id);
+                var result = await client.GetAsync(connection, selected.Id, ct);
+                if (!Live() || Selected != selected || IsBusy) return;
+                Verify(result, selected.Id, connection); _operation = result; _recovery = null; RememberRead(Selected.Id);
                 _completionRead = true; StopPolling();
                 Notify();
             }
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
-        catch (Exception ex) when (Handled(ex)) { if (generation == _generation && !ct.IsCancellationRequested) { _message = ProblemCode(ex) ?? _message; Notify(); } }
+        catch (Exception ex) when (Handled(ex)) { if (Live()) { _message = ProblemCode(ex) ?? _message; Notify(); } }
     }
 }

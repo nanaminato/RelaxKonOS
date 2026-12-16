@@ -25,6 +25,18 @@ internal static class LifecycleChecks
             var created = 0;
             SingBoxRuntimeLifecycle Create() { created++; return lifecycle; }
             var query = new PrivilegedOperationRequest(PrivilegedOperationKind.SingBoxRuntimeQuery, OperationId: Guid.NewGuid());
+            var probe = query with { Operation = PrivilegedOperationKind.SingBoxComponentObservation };
+            for (var attempt = 0; attempt < 2; attempt++)
+            {
+                var probeResult = await SingBoxRuntimeOperations.ExecuteAsync(probe, () => lifecycle);
+                Check(probeResult.Success && !Directory.EnumerateFileSystemEntries(root).Any(),
+                    "Component observation must not create the runtime root or a lock");
+                var item = JsonSerializer.Deserialize<RuntimeInstallationSnapshot>(Convert.FromBase64String(probeResult.OutputBase64!))!;
+                Check(item.Installation.InstallationId == Guid.Empty && item.Installation.Ownership == RuntimeOwnership.Absent,
+                    "No installation identity is minted by a read");
+            }
+            Check(!(await SingBoxRuntimeOperations.ExecuteAsync(probe with { RuntimeLifecycle = new() }, Create)).Success,
+                "Observation refuses mutation fields");
             var observation = await SingBoxRuntimeOperations.ExecuteAsync(query, Create);
             Check(observation.Success, "Helper lifecycle query observes installation independently of a catalog");
             var snapshot = JsonSerializer.Deserialize<RuntimeInstallationSnapshot>(Convert.FromBase64String(observation.OutputBase64!))!;
@@ -33,6 +45,14 @@ internal static class LifecycleChecks
             Check((await lifecycle.QueryAsync(default)).Installation.InstallationId == snapshot.Installation.InstallationId,
                 "Installation and host identities persist across reads");
             var originalState = states.Read()!;
+            var statePath = Path.Combine(root, "runtime", "state", "archive-state.json");
+            var before = File.ReadAllBytes(statePath);
+            var readOnly = new RuntimeArchiveStateStore(Path.GetDirectoryName(statePath)!,
+                _ => throw new Exception("Read tried to prepare the control root"));
+            var verified = false;
+            Check(readOnly.ObserveExisting(_ => verified = true)?.Installation == originalState.Installation
+                && verified && before.SequenceEqual(File.ReadAllBytes(statePath)),
+                "Reading an existing ledger checks its protection without preparing or rewriting it");
             // Simulate a disk snapshot copied from another machine; the normal store API forbids changing host identity.
             await File.WriteAllBytesAsync(root + "/runtime/state/archive-state.json", RuntimeJson.Serialize(originalState with { Installation = originalState.Installation with { HostId = "other-host" } }));
             try { await lifecycle.QueryAsync(default); throw new Exception("Another host's installation state was adopted"); }

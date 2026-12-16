@@ -1,3 +1,4 @@
+using RelaxKonOS.ServerModule.Git.Contracts;
 using System.Text.Json;
 using System.Security.Cryptography;
 using System.Text;
@@ -9,12 +10,12 @@ namespace RelaxKonOS.ServerModule.Git;
 
 public sealed partial class LocalGitRepositoryService
 {
-    public async Task<GitConflictStateDto> GetConflictStateAsync(Guid id, Guid userId, CancellationToken cancellationToken = default)
+    public async Task<GitConflictStateDto> GetConflictStateAsync(GitWorktreeTarget target, Guid userId, CancellationToken cancellationToken = default)
     {
-        var repo = await GetRepoOrThrowAsync(id, userId, cancellationToken);
+        var repo = RequireTarget(target, userId, cancellationToken);
         var git = ResolveGitPathOrThrow();
-        return new GitConflictStateDto(await ConflictOperationNameAsync(git, repo.Path, cancellationToken),
-            await TryGetConflictPathsAsync(git, repo.Path, cancellationToken) ?? []);
+        return new GitConflictStateDto(await ConflictOperationNameAsync(git, repo.Root, cancellationToken),
+            await TryGetConflictPathsAsync(git, repo.Root, cancellationToken) ?? []);
     }
 
     private async Task<string?> ConflictOperationNameAsync(string git, string root, CancellationToken ct)
@@ -39,10 +40,10 @@ public sealed partial class LocalGitRepositoryService
         return target;
     }
 
-    public async Task<GitConflictFileDto> GetConflictAsync(Guid id, Guid userId, string path, CancellationToken cancellationToken = default)
+    public async Task<GitConflictFileDto> GetConflictAsync(GitWorktreeTarget target, Guid userId, string path, CancellationToken cancellationToken = default)
     {
-        var repo = await GetRepoOrThrowAsync(id, userId, cancellationToken);
-        return await ReadConflictAsync(ResolveGitPathOrThrow(), repo.Path, path, cancellationToken);
+        var repo = RequireTarget(target, userId, cancellationToken);
+        return await ReadConflictAsync(ResolveGitPathOrThrow(), repo.Root, path, cancellationToken);
     }
 
     private async Task<GitConflictFileDto> ReadConflictAsync(string git, string root, string path, CancellationToken ct)
@@ -77,19 +78,19 @@ public sealed partial class LocalGitRepositoryService
             editable ? versions[3] : null, editable ? working : null, editable);
     }
 
-    public async Task<GitOperationResult> ResolveConflictsAsync(Guid id, Guid userId, GitResolveRequest request, CancellationToken cancellationToken = default)
+    public async Task<GitOperationResult> ResolveConflictsAsync(GitWorktreeTarget target, Guid userId, GitResolveRequest request, CancellationToken cancellationToken = default)
     {
-        var repo = await GetRepoOrThrowAsync(id, userId, cancellationToken);
+        var repo = RequireTarget(target, userId, cancellationToken);
         var git = ResolveGitPathOrThrow();
-        return await WithWriteLockAsync(id, async () =>
+        return await WithWriteLockAsync(repo, userId, cancellationToken, async () =>
         {
             try
             {
                 if (request.Choice is not ("ours" or "theirs" or "edited" or "delete"))
                     return new GitOperationResult(false, "resolve", Message: "Unknown resolution choice.");
-                var current = await ReadConflictAsync(git, repo.Path, request.Path, cancellationToken);
+                var current = await ReadConflictAsync(git, repo.Root, request.Path, cancellationToken);
                 if (current.Revision != request.Revision) return new GitOperationResult(false, "resolve", Message: "File changed. Reload before resolving.");
-                var target = ConflictTarget(repo.Path, request.Path);
+                var target = ConflictTarget(repo.Root, request.Path);
                 switch (request.Choice)
                 {
                     case "edited":
@@ -99,32 +100,32 @@ public sealed partial class LocalGitRepositoryService
                         if (request.Content.Split('\n').Any(line => line.StartsWith("<<<<<<<") || line.StartsWith("=======") || line.StartsWith(">>>>>>>") || line.StartsWith("|||||||")))
                             return new GitOperationResult(false, "resolve", Message: "Remove conflict markers before saving.");
                         var snapshot = await ConflictFileCallAsync<GitConflictSnapshot>(UserExecutionOperationKind.GitConflictSnapshot,
-                            repo.Path, request.Path, null, null, cancellationToken);
+                            repo.Root, request.Path, null, null, cancellationToken);
                         // Recheck the revision before an ordinary-identity, conditional file write.
-                        if ((await ReadConflictAsync(git, repo.Path, request.Path, cancellationToken)).Revision != current.Revision)
+                        if ((await ReadConflictAsync(git, repo.Root, request.Path, cancellationToken)).Revision != current.Revision)
                             return new GitOperationResult(false, "resolve", Message: "File changed. Reload before resolving.");
                         var bytes = new UTF8Encoding(false, true).GetBytes(request.Content);
-                        if (!await ConflictFileCallAsync<bool>(UserExecutionOperationKind.GitConflictWrite, repo.Path, request.Path,
+                        if (!await ConflictFileCallAsync<bool>(UserExecutionOperationKind.GitConflictWrite, repo.Root, request.Path,
                                 Convert.ToBase64String(bytes), snapshot.Hash, cancellationToken))
                             return new GitOperationResult(false, "resolve", Message: "File changed. Reload before resolving.");
                         break;
                     }
                     case "delete":
                     {
-                        var delete = await RunGitAsync(git, repo.Path, ["--literal-pathspecs", "rm", "-f", "--", request.Path], cancellationToken);
+                        var delete = await RunGitAsync(git, repo.Root, ["--literal-pathspecs", "rm", "-f", "--", request.Path], cancellationToken);
                         return new GitOperationResult(delete.Success, "resolve", Message: delete.Success ? null : delete.Error);
                     }
                     default:
                     {
                         var stage = request.Choice == "ours" ? "2" : "3";
-                        var exists = await RunGitAsync(git, repo.Path, ["cat-file", "-e", $":{stage}:{request.Path}"], cancellationToken);
+                        var exists = await RunGitAsync(git, repo.Root, ["cat-file", "-e", $":{stage}:{request.Path}"], cancellationToken);
                         if (!exists.Success) return new GitOperationResult(false, "resolve", Message: "This side deleted the file. Choose Delete explicitly.");
-                        var checkout = await RunGitAsync(git, repo.Path, ["--literal-pathspecs", "checkout", "--" + request.Choice, "--", request.Path], cancellationToken);
+                        var checkout = await RunGitAsync(git, repo.Root, ["--literal-pathspecs", "checkout", "--" + request.Choice, "--", request.Path], cancellationToken);
                         if (!checkout.Success) return new GitOperationResult(false, "resolve", Message: checkout.Error);
                         break;
                     }
                 }
-                var add = await RunGitAsync(git, repo.Path, ["--literal-pathspecs", "add", "-A", "--", request.Path], cancellationToken);
+                var add = await RunGitAsync(git, repo.Root, ["--literal-pathspecs", "add", "-A", "--", request.Path], cancellationToken);
                 return new GitOperationResult(add.Success, "resolve", Message: add.Success ? null : add.Error);
             }
             catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or IOException)
@@ -132,20 +133,20 @@ public sealed partial class LocalGitRepositoryService
         });
     }
 
-    public async Task<GitOperationResult> ConflictOperationAsync(Guid id, Guid userId, GitConflictOperationRequest request, CancellationToken cancellationToken = default)
+    public async Task<GitOperationResult> ConflictOperationAsync(GitWorktreeTarget target, Guid userId, GitConflictOperationRequest request, CancellationToken cancellationToken = default)
     {
-        var repo = await GetRepoOrThrowAsync(id, userId, cancellationToken);
+        var repo = RequireTarget(target, userId, cancellationToken);
         var git = ResolveGitPathOrThrow();
-        return await WithWriteLockAsync(id, async () =>
+        return await WithWriteLockAsync(repo, userId, cancellationToken, async () =>
         {
-            var operation = await ConflictOperationNameAsync(git, repo.Path, cancellationToken);
+            var operation = await ConflictOperationNameAsync(git, repo.Root, cancellationToken);
             if (operation is null || operation != request.Operation || request.Action is not ("continue" or "abort"))
                 return new GitOperationResult(false, "resolve", Message: "Operation changed. Refresh the repository.");
-            var conflicts = await TryGetConflictPathsAsync(git, repo.Path, cancellationToken);
+            var conflicts = await TryGetConflictPathsAsync(git, repo.Root, cancellationToken);
             if (request.Action == "continue" && conflicts is not null)
                 return new GitOperationResult(false, operation, conflicts, "Resolve every conflict before continuing.");
-            var result = await RunGitAsync(git, repo.Path, [operation, "--" + request.Action], cancellationToken);
-            return new GitOperationResult(result.Success, operation, await TryGetConflictPathsAsync(git, repo.Path, cancellationToken), result.Success ? null : result.Error);
+            var result = await RunGitAsync(git, repo.Root, [operation, "--" + request.Action], cancellationToken);
+            return new GitOperationResult(result.Success, operation, await TryGetConflictPathsAsync(git, repo.Root, cancellationToken), result.Success ? null : result.Error);
         });
     }
     private async Task<T> ConflictFileCallAsync<T>(UserExecutionOperationKind operation, string root, string? relative,

@@ -90,8 +90,8 @@ def measure_git(origin, credentials, capture):
 
     token = request('/auth/login', {**credentials, 'clientPlatform': 0 if sys.platform == 'win32' else 1,
                                     'deviceName': 'MB-01B', 'clientVersion': '1.0.0'})['tokens']['accessToken']
-    if state() != 'dormant' or request('/git/repositories') != [] or state() != 'active':
-        raise RuntimeError('Git did not activate with the expected empty repository set')
+    if state() != 'dormant' or 'isAvailable' not in request('/git/engine/status') or state() != 'active':
+        raise RuntimeError('Git did not activate with the engine availability')
     last_business = time.monotonic()
     while time.monotonic() - last_business < 380:
         capture('git-natural-idle')
@@ -100,7 +100,7 @@ def measure_git(origin, credentials, capture):
             if elapsed < 299:
                 raise RuntimeError('Git reached Dormant before the natural grace period')
             capture('git-dormant')
-            if request('/git/repositories') != [] or state() != 'active':
+            if 'isAvailable' not in request('/git/engine/status') or state() != 'active':
                 raise RuntimeError('Git failed to serve the repository set after natural release')
             capture('git-reawakened')
             return elapsed

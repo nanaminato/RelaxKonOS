@@ -27,15 +27,18 @@ public sealed partial class CodeEditorViewModel : ObservableObject, IDisposable
     private bool _disposed;
     private readonly CancellationTokenSource _lifetime = new();
     private readonly IEditorFileWriter? _conditionalWriter;
+    private readonly IEditorFileWriter? _exclusiveCreator;
+    public Func<string, Task<bool>>? ConfirmSftpOverwriteAsync { get; set; }
 
     public CodeEditorViewModel(Func<string, string> text, IEditorWorkspaceFiles? files, bool pathCaseSensitive = true, string defaultEncodingName = "UTF-8",
-        IEditorFileWriter? conditionalWriter = null, bool allowExclusiveCreation = true)
+        IEditorFileWriter? conditionalWriter = null, IEditorFileWriter? createOnlyWriter = null)
     {
         _files = files;
         _localize = text;
         Labels = new CodeEditorLabels(text);
         _conditionalWriter = conditionalWriter;
-        _allowExclusiveCreation = allowExclusiveCreation;
+        _exclusiveCreator = createOnlyWriter ?? conditionalWriter;
+
         _pathComparer = pathCaseSensitive ? StringComparer.Ordinal : StringComparer.OrdinalIgnoreCase;
         DefaultEncodingName = TextFileEncodings.IsSupported(defaultEncodingName) ? defaultEncodingName : "UTF-8";
         EncodingName = DefaultEncodingName;
@@ -102,6 +105,7 @@ public sealed partial class CodeEditorViewModel : ObservableObject, IDisposable
     public bool IsTextDocument => ActiveDocument?.ContentKind == CodeEditorContentKind.Text || (HasImageSourceText && ShowImageSource);
     public bool IsImageDocument => ActiveDocument?.ContentKind == CodeEditorContentKind.Image && !ShowImageSource;
     public bool IsBinaryDocument => ActiveDocument?.ContentKind == CodeEditorContentKind.Binary;
+    private int EditorByteLimit => IsProjectWorkspace ? GitTextFileWrite.MaximumBytes : ConditionalFileWrite.MaximumBytes;
     public bool CanSaveDocument => CanEditDocument && ActiveDocument?.IsReadOnly != true && (ActiveDocument is null || IsTextDocument);
     public bool IsComparisonDocument => ActiveDocument?.ContentKind == CodeEditorContentKind.Comparison;
     public DiffDocument? Comparison => ActiveDocument?.Comparison;
@@ -358,15 +362,15 @@ public sealed partial class CodeEditorViewModel : ObservableObject, IDisposable
         if (!CanEditDocument) return;
         document ??= ActiveDocument;
         if (_disposed || document is null || !OpenDocuments.Contains(document)) return;
-        if (document.IsDirty)
-        {
-            var snapshot = (document.Revision, document.Path, document.EncodingName, document.Version);
-            var prompt = RequestCloseDocumentAsync ?? RequestDiscardChangesAsync;
-            if (prompt is null || !await prompt(document) || _disposed || !CanEditDocument) return;
-            // A completed save can assign a new path. Discard applies only to the draft shown.
-            if (document.IsDirty && snapshot != (document.Revision, document.Path, document.EncodingName, document.Version)) return;
-        }
+        var revision = document.Revision;
+        var generation = document.BaselineGeneration;
+        var snapshot = (document.Path, document.EncodingName, document.Version);
+        if (document.IsDirty && !(await ((RequestCloseDocumentAsync ?? RequestDiscardChangesAsync)?.Invoke(document) ?? Task.FromResult(false)))) return;
 
+        // A successful Save in the prompt can advance the baseline. Discard only the approved draft.
+        if (_disposed || !CanEditDocument || !OpenDocuments.Contains(document) || revision != document.Revision
+            || (document.IsDirty && (generation != document.BaselineGeneration
+                || snapshot != (document.Path, document.EncodingName, document.Version)))) return;
         var index = OpenDocuments.IndexOf(document);
         if (index < 0) return;
         // Removing the selected ListBox item synchronously writes null through its two-way
@@ -390,8 +394,10 @@ public sealed partial class CodeEditorViewModel : ObservableObject, IDisposable
         // Fix the document and its target before any picker opens, so the write cannot follow a
         // tab the user switched to while the save-path picker was up.
         var path = document.Path;
+        var generation = document.BaselineGeneration;
         if (string.IsNullOrWhiteSpace(path))
             path = await PickSavePathAsync(document, "untitled.txt");
+        if (generation != document.BaselineGeneration) return;
         if (!string.IsNullOrWhiteSpace(path)) await SaveToPathAsync(document, path);
     }
 
@@ -404,7 +410,9 @@ public sealed partial class CodeEditorViewModel : ObservableObject, IDisposable
         if (document is null) return;
         if (_files is null) { SetStatus("code_editor.status.connect_before_save"); return; }
         var suggestedName = string.IsNullOrWhiteSpace(document.Path) ? "untitled.txt" : Path.GetFileName(document.Path) ?? "untitled.txt";
+        var generation = document.BaselineGeneration;
         var path = await PickSavePathAsync(document, suggestedName);
+        if (generation != document.BaselineGeneration) return;
         if (!string.IsNullOrWhiteSpace(path)) await SaveToPathAsync(document, path);
     }
 
@@ -413,8 +421,9 @@ public sealed partial class CodeEditorViewModel : ObservableObject, IDisposable
     {
         if (!CanSaveDocument || ActiveDocument is not { Path: { } path } document || RequestEncodingAsync is null) return;
         var revision = document.Revision;
+        var generation = document.BaselineGeneration;
         bool IsCurrent() => !_disposed && CanSaveDocument && ReferenceEquals(ActiveDocument, document)
-            && document.Path == path && document.Revision == revision;
+            && document.Path == path && document.Revision == revision && generation == document.BaselineGeneration;
 
         var choice = await RequestEncodingAsync();
         if (choice is null || !TextFileEncodings.IsSupported(choice.Encoding) || !IsCurrent()) return;
@@ -470,12 +479,14 @@ public sealed partial class CodeEditorViewModel : ObservableObject, IDisposable
         // Reserve the next read revision: a newer open or a new tab wins over this late result.
         var revision = ++_openRevision;
         var existingRevision = existing?.Revision;
+        var existingGeneration = existing?.BaselineGeneration;
         try
         {
             var bytes = await _files.ReadFileAsync(path, _lifetime.Token);
             if (_disposed || revision != _openRevision) return;
-            if (existing is not null && (!OpenDocuments.Contains(existing) || existing.Path is null || !PathEquals(existing.Path, path) ||
-                existing.Revision != existingRevision))
+            if (existing is not null && (!OpenDocuments.Contains(existing) || existing.BaselineGeneration != existingGeneration
+                || existing.Path is null || !PathEquals(existing.Path, path))) return;
+            if (existing is not null && existing.Revision != existingRevision)
             {
                 SetStatus("code_editor.status.save_or_discard");
                 return;
@@ -488,13 +499,14 @@ public sealed partial class CodeEditorViewModel : ObservableObject, IDisposable
                 return;
             }
             if (bytes is null) { SetStatus("code_editor.status.file_missing"); return; }
-            var encoding = requestedEncoding ?? existing?.EncodingName ?? EditorFileContent.DetectEncoding(bytes, DefaultEncodingName);
+            var encoding = requestedEncoding ?? EditorFileContent.DetectEncoding(bytes, existing?.EncodingName ?? DefaultEncodingName);
             IImage? image = null;
             var text = string.Empty;
             var contentKind = CodeEditorContentKind.Text;
             if (EditorFileContent.IsImage(path))
             {
                 var svg = string.Equals(Path.GetExtension(path), ".svg", StringComparison.OrdinalIgnoreCase);
+                if (svg) text = TextFileEncodings.Decode(bytes, encoding);
                 try
                 {
                     image = ImageDecoder.Load(path, bytes);
@@ -505,7 +517,10 @@ public sealed partial class CodeEditorViewModel : ObservableObject, IDisposable
                     // Invalid SVG remains editable; unreadable raster files get the binary card.
                     contentKind = svg ? CodeEditorContentKind.Text : CodeEditorContentKind.Binary;
                 }
-                if (svg) text = TextFileEncodings.Decode(bytes, encoding);
+            }
+            else if (EditorFileContent.IsBinary(path, string.Empty))
+            {
+                contentKind = CodeEditorContentKind.Binary;
             }
             else
             {
@@ -535,12 +550,16 @@ public sealed partial class CodeEditorViewModel : ObservableObject, IDisposable
             existing.ByteLength = bytes.LongLength;
             existing.Version = GitTextFileWrite.Version(bytes);
             existing.HasExternalChanges = false;
-            existing.IsReadOnly = _conditionalWriter is not null && bytes.Length > TextFileCodec.MaximumBytes;
+            existing.IsReadOnly = _conditionalWriter is not null && bytes.Length > EditorByteLimit;
             ActivateDocument(existing);
             if (contentKind == CodeEditorContentKind.Text)
                 SetStatus(null);
             else
                 SetStatus("code_editor.preview.opened", Path.GetFileName(path));
+        }
+        catch (System.Text.DecoderFallbackException)
+        {
+            if (!_disposed && revision == _openRevision) SetStatus("code_editor.status.invalid_encoding");
         }
         catch (Exception ex)
         {
@@ -583,13 +602,14 @@ public sealed partial class CodeEditorViewModel : ObservableObject, IDisposable
     {
         if (_disposed || RequestSavePathAsync is null) return null;
         var revision = document.Revision;
+        var generation = document.BaselineGeneration;
         var source = document.Path;
         var version = document.Version;
         var encoding = document.EncodingName;
         var target = await RequestSavePathAsync(suggestedName);
         if (_disposed || string.IsNullOrWhiteSpace(target) || !OpenDocuments.Contains(document)) return null;
-        if (document.Revision != revision || document.Path != source || document.Version != version ||
-            document.EncodingName != encoding)
+        if (document.Revision != revision || document.BaselineGeneration != generation || document.Path != source
+            || document.Version != version || document.EncodingName != encoding)
         {
             SetStatus("code_editor.status.draft_changed", document.DisplayName);
             return null;
@@ -602,11 +622,16 @@ public sealed partial class CodeEditorViewModel : ObservableObject, IDisposable
         return target;
     }
 
-    private async Task SaveToPathAsync(CodeEditorDocument document, string path, string? requestedEncoding = null)
+    private async Task<bool> SaveToPathAsync(CodeEditorDocument document, string path, string? requestedEncoding = null)
     {
-        if (_files is null) { SetStatus("code_editor.status.connect_before_save"); return; }
+        if (_files is null) { SetStatus("code_editor.status.connect_before_save"); return false; }
+        if (_disposed || !OpenDocuments.Contains(document)) return false;
+        var baseline = document.BaselineGeneration;
+        var sourcePath = document.Path;
+        bool Current() => !_disposed && OpenDocuments.Contains(document)
+            && document.BaselineGeneration == baseline && document.Path == sourcePath;
         if (!CanEditDocument || document.IsReadOnly || (document.ContentKind != CodeEditorContentKind.Text
-            && !string.Equals(Path.GetExtension(document.Path), ".svg", StringComparison.OrdinalIgnoreCase))) return;
+            && !string.Equals(Path.GetExtension(document.Path), ".svg", StringComparison.OrdinalIgnoreCase))) return false;
         // Snapshot the revision, bytes and encoding so the write describes exactly the tab the
         // user asked to save.
         var revision = document.Revision;
@@ -617,48 +642,84 @@ public sealed partial class CodeEditorViewModel : ObservableObject, IDisposable
         catch (System.Text.EncoderFallbackException)
         {
             SetStatus("code_editor.status.unrepresentable", encoding);
-            return;
+            return false;
+        }
+        if (IsProjectWorkspace && content.Length > GitTextFileWrite.MaximumBytes)
+        {
+            SetStatus("code_editor.status.project_limit", GitTextFileWrite.MaximumBytes / 1024);
+            return false;
         }
         var saved = false;
         IsSaving = true;
         try
         {
             var sameTarget = document.Path is not null && PathEquals(document.Path, path);
-            string? version = null;
+            if (!Current()) return false;
+            var version = GitTextFileWrite.Version(content);
             var verified = false;
-            try
+            var unconfirmed = false;
+            var writer = sameTarget ? _conditionalWriter : _exclusiveCreator;
+            if (writer is not null)
             {
-                if (_conditionalWriter is not null)
-                    version = await _conditionalWriter.WriteEditorFileAsync(path, content,
-                        sameTarget ? document.Version : null, _lifetime.Token);
-                else
-                    await _files.WriteFileAsync(path, content, _lifetime.Token);
-            }
-            catch (Exception error) when (!_disposed && EditorWriteVerification.IsUnconfirmed(error))
-            {
-                var matches = await EditorWriteVerification.MatchesAsync(path, content, _files.ReadFileAsync, _lifetime.Token);
-                if (_disposed) return;
-                if (!matches)
+                if (sameTarget && document.Version is null)
+                    throw new EditorWriteConflictException("Missing editor baseline.");
+                var attempt = new EditorSaveAttempt(path, content, sameTarget ? document.Version : null);
+                var result = await attempt.SubmitAsync(writer, _files.ReadFileAsync, Current, _lifetime.Token);
+                if (!Current() || result.Outcome == EditorSaveOutcome.Superseded) return false;
+                if (result.Outcome == EditorSaveOutcome.Conflict) throw new EditorWriteConflictException("Conflict");
+                if (result.Outcome == EditorSaveOutcome.Rejected)
                 {
-                    if (sameTarget)
-                    {
-                        document.SavedText = null;
-                        document.IsDirty = true;
-                        if (ReferenceEquals(ActiveDocument, document)) IsDirty = true;
-                    }
-                    SetStatus("code_editor.status.save_unconfirmed", path);
-                    return;
+                    SetStatus("code_editor.status.save_failed", result.Error!.Message);
+                    return false;
                 }
-                verified = true;
+                verified = result.Outcome == EditorSaveOutcome.VerifiedContent;
+                unconfirmed = result.Outcome == EditorSaveOutcome.Unconfirmed;
             }
-            if (_disposed) return;
+            else
+            {
+                if (_exclusiveCreator is not null)
+                {
+                    if (ConfirmSftpOverwriteAsync is null || !await ConfirmSftpOverwriteAsync(path)
+                        || !Current() || document.Revision != revision) return false;
+                    // This detects prior edits only. SFTP v3 cannot make the check and overwrite atomic.
+                    var remote = await _files.ReadFileAsync(path, _lifetime.Token);
+                    if (!Current() || document.Revision != revision) return false;
+                    if (remote is null || GitTextFileWrite.Version(remote) != document.Version)
+                        throw new EditorWriteConflictException("The remote file changed or disappeared.");
+                }
+                try { await _files.WriteFileAsync(path, content, _lifetime.Token); }
+                catch (Exception error) when (Current() && EditorWriteVerification.IsUnconfirmed(error))
+                {
+                    verified = await EditorWriteVerification.MatchesAsync(path, content, _files.ReadFileAsync, _lifetime.Token);
+                    unconfirmed = !verified;
+                }
+            }
+            if (!Current()) return false;
+            // SFTP reports length only. Verify even a successful receipt, once per submission.
+            if (_conditionalWriter is null && _exclusiveCreator is not null && !verified && !unconfirmed)
+            {
+                verified = await EditorWriteVerification.MatchesAsync(path, content, _files.ReadFileAsync, _lifetime.Token);
+                if (!Current()) return false;
+                unconfirmed = !verified;
+            }
+            if (unconfirmed)
+            {
+                if (sameTarget)
+                {
+                    document.SavedText = null;
+                    document.IsDirty = true;
+                    if (ReferenceEquals(ActiveDocument, document)) IsDirty = true;
+                }
+                SetStatus("code_editor.status.save_unconfirmed", path);
+                return false;
+            }
             if (sameTarget || document.Revision == revision)
             {
-                document.Version = version ?? GitTextFileWrite.Version(content);
+                document.Version = version;
                 document.SavedText = submittedText;
                 document.IsDirty = !string.Equals(document.Text, submittedText, StringComparison.Ordinal);
+                document.HasExternalChanges = false;
             }
-            document.HasExternalChanges = false;
             // An edit made while the write was in flight keeps its dirty flag.
             if (document.Revision == revision)
             {
@@ -683,17 +744,21 @@ public sealed partial class CodeEditorViewModel : ObservableObject, IDisposable
             OnPropertyChanged(nameof(DocumentName));
             SetStatus(verified ? "code_editor.status.save_verified" : "code_editor.status.saved", Path.GetFileName(path), encoding);
             saved = true;
+            return !document.IsDirty && document.Path == path;
         }
         catch (EditorWriteConflictException)
         {
+            if (!Current()) return false;
             var samePath = document.Path is not null && PathEquals(document.Path, path);
             if (samePath) document.HasExternalChanges = true;
             SetStatus(samePath ? "git.editor.external_changes" : "git.editor.target_exists");
             NotifyContentChanged();
+            return false;
         }
         catch (Exception ex)
         {
-            SetStatus("code_editor.status.save_failed", ex.Message);
+            if (Current()) SetStatus("code_editor.status.save_failed", ex.Message);
+            return false;
         }
         finally
         {
@@ -765,10 +830,10 @@ public sealed partial class CodeEditorViewModel : ObservableObject, IDisposable
     {
         if (!CanEditDocument || document.IsReadOnly || !OpenDocuments.Contains(document)) return false;
         var path = document.Path;
+        var generation = document.BaselineGeneration;
         if (string.IsNullOrWhiteSpace(path)) path = await PickSavePathAsync(document, document.DisplayName);
-        if (string.IsNullOrWhiteSpace(path)) return false;
-        await SaveToPathAsync(document, path);
-        return !document.IsDirty;
+        if (generation != document.BaselineGeneration || string.IsNullOrWhiteSpace(path)) return false;
+        return await SaveToPathAsync(document, path);
     }
 
     public async Task<bool> DiscardDocumentAsync(CodeEditorDocument document)
@@ -805,10 +870,12 @@ public sealed partial class CodeEditorViewModel : ObservableObject, IDisposable
         {
             var revision = document.Revision;
             var path = document.Path!;
+            var generation = document.BaselineGeneration;
             try
             {
                 var bytes = await _files.ReadFileAsync(path, _lifetime.Token);
-                if (_disposed || !OpenDocuments.Contains(document) || document.Revision != revision || document.Path != path) continue;
+                if (_disposed || IsSaving || !OpenDocuments.Contains(document) || document.Revision != revision
+                    || document.BaselineGeneration != generation || document.Path != path) continue;
                 var version = bytes is null ? null : GitTextFileWrite.Version(bytes);
                 if (version == document.Version)
                 {
@@ -826,21 +893,24 @@ public sealed partial class CodeEditorViewModel : ObservableObject, IDisposable
                 document.HasExternalChanges = true;
                 if (bytes is not null && !document.IsDirty && document.ContentKind == CodeEditorContentKind.Text)
                 {
-                    var text = TextFileEncodings.Decode(bytes, document.EncodingName);
+                    var encoding = EditorFileContent.DetectEncoding(bytes, document.EncodingName);
+                    var text = TextFileEncodings.Decode(bytes, encoding);
                     if (EditorFileContent.IsBinary(path, text)) document.IsReadOnly = true;
                     else
                     {
+                        document.EncodingName = encoding;
                         document.SavedText = text;
                         document.Text = text;
                         document.Version = version;
                         document.ByteLength = bytes.LongLength;
-                        document.IsReadOnly = _conditionalWriter is not null && bytes.Length > TextFileCodec.MaximumBytes;
+                        document.IsReadOnly = _conditionalWriter is not null && bytes.Length > EditorByteLimit;
                         document.HasExternalChanges = false;
                     }
                 }
                 if (ReferenceEquals(document, ActiveDocument)) ActivateDocument(document);
             }
             catch (OperationCanceledException) when (_disposed) { return; }
+            catch (System.Text.DecoderFallbackException) { SetStatus("code_editor.status.invalid_encoding"); }
             catch (Exception ex) { SetStatus("code_editor.status.open_failed", ex.Message); }
         }
     }
@@ -849,12 +919,13 @@ public sealed partial class CodeEditorViewModel : ObservableObject, IDisposable
     private async Task ReloadDocumentAsync()
     {
         var document = ActiveDocument;
-        if (!CanEditDocument || document?.Path is null) return;
-        var path = document.Path;
+        if (_disposed || !CanEditDocument || document?.Path is not { } path) return;
         var revision = document.Revision;
+        var generation = document.BaselineGeneration;
         if (document.IsDirty && !(await (RequestDiscardChangesAsync?.Invoke(document) ?? Task.FromResult(false)))) return;
-        if (_disposed || !CanEditDocument || !ReferenceEquals(ActiveDocument, document) ||
-            document.Path != path || document.Revision != revision) return;
+        if (_disposed || !CanEditDocument || !ReferenceEquals(ActiveDocument, document)
+            || !OpenDocuments.Contains(document) || document.Revision != revision
+            || document.BaselineGeneration != generation || document.Path != path) return;
         await OpenPathAsync(path, forceReload: true, allowDiscardDirty: true);
     }
 

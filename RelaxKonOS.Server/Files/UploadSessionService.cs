@@ -24,8 +24,22 @@ public sealed class UploadSessionException(string problemCode, int statusCode, s
 /// <summary>Process-wide gates shared by every request scope that operates on upload sessions.</summary>
 public sealed class UploadSessionConcurrency
 {
-    public System.Collections.Concurrent.ConcurrentDictionary<string, SemaphoreSlim> SessionGates { get; } =
-        new(StringComparer.Ordinal);
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, byte> _busy = new(StringComparer.Ordinal);
+
+    internal IDisposable? TryEnter(string id) => _busy.TryAdd(id, 0) ? new Reservation(this, id) : null;
+
+    internal IDisposable Enter(UploadSessionRecord record) => TryEnter(record.SessionId)
+        ?? throw new UploadSessionException(FileUploadProblemCodes.ConcurrentChunk, 409,
+            "Another operation is using this upload session.") { AuthoritativeOffset = record.Offset };
+
+    private sealed class Reservation(UploadSessionConcurrency owner, string id) : IDisposable
+    {
+        private int _disposed;
+        public void Dispose()
+        {
+            if (Interlocked.Exchange(ref _disposed, 1) == 0) owner._busy.TryRemove(id, out _);
+        }
+    }
 
     public SemaphoreSlim CreationGate { get; } = new(1, 1);
 }
@@ -85,6 +99,10 @@ public sealed class UploadSessionService(
         var digest = DigestOf(request);
         if (store.FindByIdempotencyKey(identityKey, idempotencyKey) is { } existing)
         {
+            using var reservation = concurrency.Enter(existing);
+            if (!store.TryGet(existing.SessionId, out existing))
+                throw new UploadSessionException(FileUploadProblemCodes.SessionNotFound, 404, "The upload session ended.");
+            if (existing.Elevated) RequireSessionAuthorization(user, existing);
             if (existing.IsExpired(options, DateTimeOffset.UtcNow))
             {
                 // A deterministic client key may be used again after the session lifetime. Expired
@@ -100,7 +118,7 @@ public sealed class UploadSessionService(
                         "That Idempotency-Key was already used for a request with different content.");
                 // The retry gets the same session back, so a lost response never leaks a staging file and a
                 // client can simply continue from the offset reported here.
-                return ToDto(existing);
+                return ToDto(RequireLive(user, existing.SessionId));
             }
         }
 
@@ -152,13 +170,18 @@ public sealed class UploadSessionService(
         {
             if (authorization is { } source)
             {
-                try { await privileged.DeleteStagingAsync(source, stagingPath, CancellationToken.None); }
+                try
+                {
+                    if (!await privileged.DeleteStagingAsync(source, stagingPath, CancellationToken.None))
+                        logger.LogWarning("Unindexed staging file cleanup was not confirmed. SessionId={SessionId}", sessionId);
+                }
                 catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or InvalidOperationException)
                 {
                     logger.LogWarning(exception, "Failed to clean up an unindexed staging file. SessionId={SessionId}", sessionId);
                 }
             }
-            else _ = files.DeleteStagingFile(stagingPath);
+            else if (!files.DeleteStagingFile(stagingPath))
+                logger.LogWarning("Unindexed staging file cleanup was not confirmed. SessionId={SessionId}", sessionId);
             throw;
         }
         logger.LogInformation(
@@ -192,67 +215,53 @@ public sealed class UploadSessionService(
                 "This chunk would exceed the declared session length; the data was discarded.")
             { AuthoritativeOffset = session.Offset };
 
-        // A session-level latch, not just an offset comparison: two chunks racing on the same offset would
-        // both pass the check above and then interleave their writes into one file.
-        var gate = concurrency.SessionGates.GetOrAdd(sessionId, _ => new SemaphoreSlim(1, 1));
-        if (!await gate.WaitAsync(TimeSpan.Zero, cancellationToken))
-            throw new UploadSessionException(FileUploadProblemCodes.ConcurrentChunk, 409,
-                "Another chunk is already being written to this session.")
+        using var reservation = concurrency.Enter(session);
+        // The first offset check ran before the gate. A previous chunk may have completed while this
+        // request was waiting to enter, so never truncate a now-confirmed tail using that stale view.
+        session = RequireLive(user, sessionId);
+        if (offset.Value != session.Offset)
+            throw new UploadSessionException(FileUploadProblemCodes.OffsetMismatch, 409,
+                $"Upload-Offset does not match the server offset ({session.Offset}).")
             { AuthoritativeOffset = session.Offset };
-
-        try
+        long newOffset;
+        if (session.Elevated)
         {
-            // The first offset check ran before the gate. A previous chunk may have completed while this
-            // request was waiting to enter, so never truncate a now-confirmed tail using that stale view.
-            var current = RequireLive(user, sessionId);
-            if (offset.Value != current.Offset)
-                throw new UploadSessionException(FileUploadProblemCodes.OffsetMismatch, 409,
-                    $"Upload-Offset does not match the server offset ({current.Offset}).")
-                { AuthoritativeOffset = current.Offset };
-            long newOffset;
-            if (session.Elevated)
+            var source = RequireSessionAuthorization(user, session);
+            var appended = await PrivilegedAsync(() => privileged.AppendChunkAsync(
+                source, session.StagingPath, offset.Value, body, cancellationToken));
+            if (appended != offset.Value + contentLength.Value)
             {
-                var source = RequireSessionAuthorization(user, session);
-                var appended = await PrivilegedAsync(() => privileged.AppendChunkAsync(
-                    source, session.StagingPath, offset.Value, body, cancellationToken));
-                if (appended != offset.Value + contentLength.Value)
-                {
-                    // An inconsistent staging file cannot be repaired through the shape-constrained Helper
-                    // primitives, so the honest answer is that this session no longer exists. A well-formed
-                    // HTTP request cannot produce this state; it is a guard, not a path.
-                    await AbandonAsync(session, cancellationToken);
-                    throw new UploadSessionException(FileUploadProblemCodes.SessionNotFound, 404,
-                        "The staging file no longer matches the server record; the session was discarded. Start again.");
-                }
-                newOffset = appended;
+                // An inconsistent staging file cannot be repaired through the shape-constrained Helper
+                // primitives, so the honest answer is that this session no longer exists. A well-formed
+                // HTTP request cannot produce this state; it is a guard, not a path.
+                await AbandonAsync(session, cancellationToken);
+                throw new UploadSessionException(FileUploadProblemCodes.SessionNotFound, 404,
+                    "The staging file no longer matches the server record; the session was discarded. Start again.");
             }
-            else
-            {
-                try
-                {
-                    newOffset = await files.AppendStagingAsync(session.StagingPath, offset.Value, contentLength.Value, body, cancellationToken);
-                }
-                catch (FileNotFoundException)
-                {
-                    await AbandonAsync(session, cancellationToken);
-                    throw new UploadSessionException(FileUploadProblemCodes.SessionNotFound, 404,
-                        "The staging file no longer exists; the session was discarded. Start again.");
-                }
-                catch (DirectoryNotFoundException)
-                {
-                    await AbandonAsync(session, cancellationToken);
-                    throw new UploadSessionException(FileUploadProblemCodes.SessionNotFound, 404,
-                        "The target directory no longer exists; the session was discarded. Start again.");
-                }
-            }
-
-            store.Advance(sessionId, newOffset, DateTimeOffset.UtcNow);
-            return newOffset;
+            newOffset = appended;
         }
-        finally
+        else
         {
-            gate.Release();
+            try
+            {
+                newOffset = await files.AppendStagingAsync(session.StagingPath, offset.Value, contentLength.Value, body, cancellationToken);
+            }
+            catch (FileNotFoundException)
+            {
+                await AbandonAsync(session, cancellationToken);
+                throw new UploadSessionException(FileUploadProblemCodes.SessionNotFound, 404,
+                    "The staging file no longer exists; the session was discarded. Start again.");
+            }
+            catch (DirectoryNotFoundException)
+            {
+                await AbandonAsync(session, cancellationToken);
+                throw new UploadSessionException(FileUploadProblemCodes.SessionNotFound, 404,
+                    "The target directory no longer exists; the session was discarded. Start again.");
+            }
         }
+
+        store.Advance(sessionId, newOffset, DateTimeOffset.UtcNow);
+        return newOffset;
     }
 
     /// <summary>Publishes a fully received session as the destination file. This is the only step that
@@ -261,19 +270,49 @@ public sealed class UploadSessionService(
         CancellationToken cancellationToken)
     {
         var session = RequireLive(user, sessionId);
+        using var reservation = concurrency.Enter(session);
+        session = RequireLive(user, sessionId);
         if (session.Offset != session.Length)
             throw new UploadSessionException(FileUploadProblemCodes.Incomplete, 409,
                 $"The session has received only {session.Offset}/{session.Length} bytes.")
             { AuthoritativeOffset = session.Offset };
 
-        var source = session.Elevated ? RequireSessionAuthorization(user, session) : (PrivilegedFileAuthorizationSource?)null;
+        var actualLength = session.AuthorizationSource is { } source
+            ? await PrivilegedAsync(() => privileged.StagingLengthAsync(source, session.StagingPath, cancellationToken))
+            : files.StagingLength(session.StagingPath);
+        if (actualLength < 0)
+            throw new UploadSessionException("staging-unavailable", 503, "Cannot verify the staged upload.");
+        if (actualLength != session.Length)
+            throw new UploadSessionException(FileUploadProblemCodes.Incomplete, 409,
+                "The staging length no longer matches the confirmed upload. Restart the upload.");
         if (!string.IsNullOrWhiteSpace(contentHash))
             await VerifyHashAsync(session, contentHash, cancellationToken);
+
+        cancellationToken.ThrowIfCancellationRequested();
+        session = RequireLive(user, sessionId);
+        // Persist before dispatch. A lost reply or failed index removal must not let a
+        // restarted service rename or delete a new file occupying the old staging path.
+        session = store.SetCommitStarted(session, true);
+        PrivilegedFileAuthorizationSource AuthorizeMove()
+        {
+            try
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                return session.Elevated ? RequireSessionAuthorization(user, session)
+                    : RequireAuthorization(user, session.TargetDirectoryPath);
+            }
+            catch (Exception error) when (error is UploadSessionException or OperationCanceledException)
+            {
+                // No privileged move was dispatched. A renewed grant can resume the same bytes.
+                store.SetCommitStarted(session, false);
+                throw;
+            }
+        }
 
         FileEntryDto dto;
         if (session.Elevated)
         {
-            dto = await CommitPrivilegedAsync(session, source!.Value, cancellationToken);
+            dto = await CommitPrivilegedAsync(session, AuthorizeMove(), cancellationToken);
         }
         else
         {
@@ -284,7 +323,7 @@ public sealed class UploadSessionService(
             }
             catch (UnauthorizedAccessException)
             {
-                dto = await CommitPrivilegedAsync(session, RequireAuthorization(user, session.TargetDirectoryPath), cancellationToken);
+                dto = await CommitPrivilegedAsync(session, AuthorizeMove(), cancellationToken);
             }
             catch (DirectoryNotFoundException ex)
             {
@@ -293,7 +332,6 @@ public sealed class UploadSessionService(
         }
 
         store.Remove(sessionId);
-        concurrency.SessionGates.TryRemove(sessionId, out _);
         logger.LogInformation(
             "File upload session committed. SessionId={SessionId}, Bytes={Bytes}, Elevated={Elevated}, TargetDirectoryHash={TargetDirectoryHash}",
             sessionId, session.Length, session.Elevated, Hash(session.TargetDirectoryPath));
@@ -305,6 +343,9 @@ public sealed class UploadSessionService(
     public async Task AbortAsync(ClaimsPrincipal user, string sessionId, CancellationToken cancellationToken)
     {
         if (!store.TryGet(sessionId, out var session) || !OwnedBy(session, user)) return;
+        using var reservation = concurrency.Enter(session);
+        if (!store.TryGet(sessionId, out session) || !OwnedBy(session, user)) return;
+        if (session.Elevated) RequireSessionAuthorization(user, session);
         if (await AbandonAsync(session, cancellationToken))
             logger.LogInformation("File upload session abandoned. SessionId={SessionId}, Bytes={Bytes}", sessionId, session.Offset);
     }
@@ -328,6 +369,8 @@ public sealed class UploadSessionService(
     public async Task<bool> SweepAsync(string sessionId, CancellationToken cancellationToken)
     {
         if (!store.TryGet(sessionId, out var session) || !session.IsExpired(options, DateTimeOffset.UtcNow)) return false;
+        using var reservation = concurrency.TryEnter(sessionId);
+        if (reservation is null || !store.TryGet(sessionId, out session) || !session.IsExpired(options, DateTimeOffset.UtcNow)) return false;
         using var auditActor = PrivilegedAuditActorScope.Enter(session.IdentityKey);
         if (!await AbandonAsync(session, cancellationToken)) return false;
         logger.LogInformation("File upload session expired and was removed. SessionId={SessionId}, Bytes={Bytes}, CreatedAt={CreatedAt}",
@@ -348,13 +391,13 @@ public sealed class UploadSessionService(
                 session.SessionId);
             return false;
         }
+        if (session.CommitStarted) return store.Remove(session.SessionId);
         var removed = false;
         if (session.AuthorizationSource is { } source)
         {
             try
             {
-                await privileged.DeleteStagingAsync(source, session.StagingPath, cancellationToken);
-                removed = true;
+                removed = await privileged.DeleteStagingAsync(source, session.StagingPath, cancellationToken);
             }
             catch (FileNotFoundException) { removed = true; }
             catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or InvalidOperationException)
@@ -368,7 +411,6 @@ public sealed class UploadSessionService(
         }
         if (!removed) return false;
         store.Remove(session.SessionId);
-        concurrency.SessionGates.TryRemove(session.SessionId, out _);
         return true;
     }
 
@@ -399,10 +441,10 @@ public sealed class UploadSessionService(
             ? contentHash["sha256-".Length..] : contentHash;
         string actual;
         var opened = session.AuthorizationSource is { } source
-            ? await PrivilegedAsync(() => privileged.OpenReadAsync(source, session.StagingPath, cancellationToken))
-            : ((Stream)new FileStream(session.StagingPath, FileMode.Open, FileAccess.Read, FileShare.Read, 81920,
-                FileOptions.Asynchronous | FileOptions.SequentialScan), string.Empty);
-        await using (var stream = opened.Item1)
+            ? (await PrivilegedAsync(() => privileged.OpenReadAsync(source, session.StagingPath, cancellationToken))).Stream
+            : files.OpenRead(session.StagingPath)?.Stream
+                ?? throw new UploadSessionException("staging-unavailable", 503, "Cannot read the staged upload.");
+        await using (var stream = opened)
         {
             actual = Convert.ToHexStringLower(await SHA256.HashDataAsync(stream, cancellationToken));
         }
@@ -418,6 +460,12 @@ public sealed class UploadSessionService(
             throw new UploadSessionException(FileUploadProblemCodes.SessionNotFound, 404, "The upload session does not exist or belongs to another identity.");
         if (session.IsExpired(options, DateTimeOffset.UtcNow))
             throw new UploadSessionException(FileUploadProblemCodes.SessionExpired, 410, "The upload session expired; start again.");
+        if (!IsOwnedStagingPath(session))
+            throw new UploadSessionException(FileUploadProblemCodes.SessionNotFound, 404, "Invalid upload staging record.");
+        if (session.Elevated) RequireSessionAuthorization(user, session);
+        if (session.CommitStarted)
+            throw new UploadSessionException("staging-unavailable", 503,
+                "The previous commit outcome is unknown. Verify the destination before abandoning this upload.");
         return session;
     }
 

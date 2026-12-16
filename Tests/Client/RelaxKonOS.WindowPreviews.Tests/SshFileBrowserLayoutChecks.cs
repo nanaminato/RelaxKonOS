@@ -26,6 +26,7 @@ internal static class SshFileBrowserLayoutChecks
     public static void Run(ShellSettings settings)
     {
         CheckExternalSessionBinding();
+        Task.Run(SshExplorerBindingChecks.RunAsync).GetAwaiter().GetResult();
         CheckLateResponses();
         CheckRefreshFailures();
         CheckTabSelection();
@@ -495,6 +496,13 @@ internal static class SshFileBrowserLayoutChecks
     {
         public ISshFileConnection Endpoint = new ConnectionToken();
         public int RenameCalls;
+        public Action<ulong>? Progress;
+        public TaskCompletionSource<bool> Upload = new();
+        private Task<bool> StartUpload(Action<ulong> progress)
+        {
+            Progress = progress;
+            return Upload.Task;
+        }
         public int DirectoryReads;
         private Task<(string, SshDirectoryItem[])> ReadDirectory()
         {
@@ -514,6 +522,7 @@ internal static class SshFileBrowserLayoutChecks
             "get_IsConnected" => true,
             "ReadDirectoryAsync" => ReadDirectory(),
             "RenamePathAsync" => RejectRename(),
+            "UploadFileAsync" => StartUpload((Action<ulong>)args![3]!),
             _ => throw new NotSupportedException(method?.Name)
         };
     }
@@ -1292,8 +1301,33 @@ internal static class SshFileBrowserLayoutChecks
         var endpoint = ServerCenterSshEndpoint.Create("example.test", 22, "user");
         endpointProperty.SetValue(host, endpoint);
         using var lifetime = new CancellationTokenSource();
-        var session = new ExternalSshFileSession(host, endpoint, lifetime.Token);
-        var otherSession = new ExternalSshFileSession(host, endpoint, CancellationToken.None);
+        var session = new ExternalSshFileSession(host, endpoint, () => true, lifetime.Token);
+        var otherSession = new ExternalSshFileSession(host, endpoint, () => true, CancellationToken.None);
+
+        var provider = DispatchProxy.Create<ISshFileSession, DeferredSession>();
+        var stub = (DeferredSession)provider;
+        var generation = 1;
+        var bound = new ExternalSshFileSession(provider, stub.Endpoint, () => generation == 1, lifetime.Token);
+        var original = bound.Connection!;
+        var read = bound.ReadDirectoryAsync(original, "/");
+        stub.RenameReply = new();
+        var rename = bound.RenamePathAsync(original, "/a", "/b");
+        ulong transferred = 0;
+        var upload = bound.UploadFileAsync(original, Stream.Null, "/upload", bytes => transferred = bytes);
+        stub.Progress!(10);
+        generation++;
+        stub.Progress!(20);
+        Check(transferred == 10, "Late SSH progress crossed connection generations.");
+        stub.Upload.SetResult(true);
+        stub.Read.SetResult(("/old", []));
+        stub.RenameReply.SetResult(true);
+        foreach (var operation in new Task[] { read, rename, upload })
+        {
+            try { operation.GetAwaiter().GetResult(); throw new Exception("Stale SSH result returned."); }
+            catch (OperationCanceledException) { }
+        }
+        Check(!bound.IsConnected && bound.Connection is null && stub.RenameCalls == 1,
+            "A reused endpoint must not revive a previous generation or replay its mutation.");
         var connection = session.Connection!;
         Check(session.IsConnected && connection is not null && !ReferenceEquals(connection, endpoint),
             "External SSH sessions expose an opaque connection reference.");

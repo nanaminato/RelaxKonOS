@@ -63,16 +63,20 @@ public sealed partial class GitClientViewModel
     private async Task RevertFileChangeAsync(GitFileChangeDto? file)
     {
         file ??= SelectedFile;
-        if (file is null || SelectedRepository is null) return;
-        if (ShowConfirmAsync is not null && !await ShowConfirmAsync(FormatLabel("git.vm.revert_file_confirm_format", file.Path)))
+        if (file is null || SelectedRepository is not { } repository) return;
+        var expected = Status?.Review([file.Path]);
+        if (expected == null) { await NotifyAsync(localize("git.vm.no_revision")); return; }
+        if (ShowConfirmAsync is null || !await ShowConfirmAsync(FormatLabel("git.vm.revert_file_confirm_format", file.Path)))
             return;
-        if (!await PrepareEditorAsync()) return;
+        if (!await PrepareEditorAsync() || SelectedRepository != repository) return;
         IsBusy = true;
         try
         {
-            var result = await client.RestoreAsync(SelectedRepository.Id, new GitRestoreRequest([file.Path]));
+            var result = await client.RestoreAsync(repository.Id, new GitRestoreRequest(expected, [file.Path]));
             if (result.Success)
                 SetStatus("git.vm.revert_file_success_format", file.Path);
+            else if (result.Operation == "status_changed")
+                await NotifyAsync(localize("git.vm.status_changed"));
             else
                 await NotifyAsync(FormatLabel("git.vm.revert_file_failed_format", result.Message));
             await RefreshAllAsync();
@@ -93,14 +97,17 @@ public sealed partial class GitClientViewModel
     private async Task UnstageFileAsync(GitFileChangeDto? file)
     {
         file ??= SelectedFile;
-        if (file is null || SelectedRepository is null) return;
-        if (!await PrepareEditorAsync()) return;
+        if (file is null || SelectedRepository is not { } repository || Status is not { } status
+            || !status.Staged.Contains(file)) return;
+        if (!await PrepareEditorAsync() || SelectedRepository != repository || Status != status) return;
         IsBusy = true;
         try
         {
-            var result = await client.UnstageAsync(SelectedRepository.Id, new GitUnstageRequest([file.Path]));
+            var result = await client.UnstageAsync(repository.Id, new GitUnstageRequest(status.StatusRevision, [file.Path]));
             if (result.Success)
                 SetStatus("git.vm.unstaged_format", file.Path);
+            else if (result.Operation == "status_changed")
+                await NotifyAsync(localize("git.vm.status_changed"));
             else
                 await NotifyAsync(FormatLabel("git.vm.unstage_failed_format", result.Message));
             await RefreshAllAsync();

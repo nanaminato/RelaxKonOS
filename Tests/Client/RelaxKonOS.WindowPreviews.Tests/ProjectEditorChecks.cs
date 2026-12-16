@@ -100,7 +100,7 @@ internal static class ProjectEditorChecks
             Dispatcher.UIThread.RunJobs();
             host.UpdateLayout();
         }
-        var repository = new GitRepositoryDto("repo", "Project", "/work");
+        var repository = new GitProjectItem("repo", "Project", "/work");
         git.Repositories.Add(repository);
         git.IsStarting = false;
         git.HasLoadedRepositories = true;
@@ -424,7 +424,7 @@ internal static class ProjectEditorChecks
         }
         project.IsGitVisible = false;
         Check(project.Editor.OpenDocuments.Contains(document), "Hiding Git tools does not discard editor documents.");
-        var other = new GitRepositoryDto("other", "Other", "/other");
+        var other = new GitProjectItem("other", "Other", "/other");
         store.Directories.Add("/other"); git.Repositories.Add(other);
         project.Editor.ActiveDocument = document;
         project.Editor.Text += " dirty";
@@ -460,7 +460,7 @@ internal static class ProjectEditorChecks
         await git.CloneRepositoryCommand.ExecuteAsync(null);
         Check(remote.CloneRequests.Count == 2 && remote.CloneRequests[0].Credentials is null
             && remote.CloneRequests[1].Credentials?.Username == "user" && project.ProjectPath == "/cloned",
-            "Clone retries with user-supplied credentials and opens its registered result.");
+            "Clone retries with user-supplied credentials and resolves the native result.");
         remote.Remotes = [new("origin", "https://github.com/org/repo"), new("mirror", "https://gitee.com/org/repo")];
         var promptedHosts = new List<string?>();
         git.ShowGitCredentialsDialogAsync = (_, hostName) =>
@@ -474,9 +474,9 @@ internal static class ProjectEditorChecks
             "Fetch all handles each remote separately and prompts with its effective HTTPS host.");
         Check(remote.FetchRequests.Where(x => x.Credentials is not null).All(x => !x.Credentials!.SaveCredentials),
             "Fetch retries preserve the user's save opt-out.");
-        git.ShowPullDialogAsync = _ => Task.FromResult<GitPullRequest?>(new(Remote: "mirror"));
+        git.ShowPullDialogAsync = _ => Task.FromResult<GitPullRequest?>(new(null, Remote: "mirror"));
         await git.PullCommand.ExecuteAsync(null);
-        Check(remote.PullRequests.Count == 2 && remote.PullRequests.All(x => x.Remote == "mirror")
+        Check(remote.PullRequests.Count == 2 && remote.PullRequests.All(x => x.Remote == "mirror" && x.ExpectedRevision == new string('c', 64))
             && remote.PullRequests[1].Credentials?.Password == "one-operation-token", "Pull retries exactly the selected remote with the entered credential.");
         var beforeCancel = remote.PullRequests.Count;
         git.ShowGitCredentialsDialogAsync = (_, _) => Task.FromResult<GitCredentialRequest?>(null);
@@ -500,7 +500,7 @@ internal static class ProjectEditorChecks
         remote.PendingStatuses[repository.Id] = pendingStatus;
         var openingFirst = git.OpenProjectCommand.ExecuteAsync(repository);
         var openingSecond = git.OpenProjectCommand.ExecuteAsync(other);
-        pendingStatus.SetResult(new GitStatusDto("old-branch", [], [], [], [], "v"));
+        pendingStatus.SetResult(new GitStatusDto(new string('a', 64), "old-branch", [], [], [], [], "v"));
         await Task.WhenAll(openingFirst, openingSecond);
         remote.PendingStatuses.Remove(repository.Id);
         Check(git.SelectedRepository?.Id == other.Id && git.Status?.Branch == "main" && git.StatusText.ToString().Contains("Other"),
@@ -518,6 +518,14 @@ internal static class ProjectEditorChecks
         await plainGit.OpenFolderCommand.ExecuteAsync(null);
         Check(!plainGit.IsPickerMode && plainGit.SelectedRepository is null && plain.ProjectPath == "/work" && remote.Initializations == 0,
             "An ordinary directory opens for editing without initializing or registering Git.");
+
+        plainGit.ShowInitConfirmAsync = _ => Task.FromResult(false);
+        await plainGit.InitializeEditorProjectAsync("/work");
+        Check(remote.Initializations == 0 && !plainGit.IsBusy, "Cancelled confirmation does not submit Git initialization.");
+        plainGit.ShowInitConfirmAsync = _ => Task.FromResult(true);
+        await plainGit.InitializeEditorProjectAsync("/work");
+        Check(remote.Initializations == 1 && remote.LastInit == new GitInitRequest("/work", new string('d', 64)),
+            "Confirmed Git initialization submits the exact observed directory revision.");
 
         var nameInput = new TaskCompletionSource<string?>();
         plain.Editor.RequestEntryNameAsync = (_, _) => nameInput.Task;
@@ -629,6 +637,7 @@ public class ProjectGit : DispatchProxy
     public List<GitCloneRequest> CloneRequests { get; } = [];
     public int Checkouts { get; private set; }
     public int Initializations { get; private set; }
+    public GitInitRequest? LastInit { get; private set; }
     public GitCommitRequest? LastCommit { get; private set; }
     public TaskCompletionSource<GitDiffDto>? PendingDiff { get; set; }
     protected override object? Invoke(MethodInfo? method, object?[]? args)
@@ -659,8 +668,8 @@ public class ProjectGit : DispatchProxy
                 var request = (GitCloneRequest)args![0]!; CloneRequests.Add(request);
                 return Task.FromResult(request.Credentials is null
                     ? new GitCloneResult(new(false, "clone", RequiresCredentials: true))
-                    : new GitCloneResult(new(true, "clone"), new("cloned", "Cloned", request.Path)));
-            case nameof(IServerGit.GetStatusAsync): return PendingStatuses.TryGetValue((string)args![0]!, out var pendingStatus) ? pendingStatus.Task : Task.FromResult(new GitStatusDto("main", [new("app.cs", Staged: true)], [new("app.cs")], [], [], "v"));
+                    : new GitCloneResult(new(true, "clone"), request.Path));
+            case nameof(IServerGit.GetStatusAsync): return PendingStatuses.TryGetValue((string)args![0]!, out var pendingStatus) ? pendingStatus.Task : Task.FromResult(new GitStatusDto(new string('a', 64), "main", [new("app.cs", Staged: true, ContentRevision: new string('b', 64))], [new("app.cs", ContentRevision: new string('b', 64))], [], [], "v") { WorkspaceRevision = new string('c', 64) });
             case nameof(IServerGit.ListBranchesAsync): return Task.FromResult<IReadOnlyList<GitBranchDto>>([new("main", "abc", IsCurrent: true), new("feature", "abc"), new("other", "def")]);
             case nameof(IServerGit.GetGraphAsync): return Task.FromResult<IReadOnlyList<GitGraphCommitDto>>([]);
             case nameof(IServerGit.GetConsoleAsync): return Task.FromResult<IReadOnlyList<GitConsoleEntryDto>>([]);
@@ -674,13 +683,19 @@ public class ProjectGit : DispatchProxy
                 MaintenanceReads++;
                 if (FailMaintenanceReads) throw new HttpRequestException("Not Found", null, System.Net.HttpStatusCode.NotFound);
                 return Task.FromResult<IReadOnlyList<GitWorktreeDto>>([]);
-            case nameof(IServerGit.ListRemotesAsync): return Task.FromResult(Remotes);
+            case nameof(IServerGit.ListRemotesAsync): return Task.FromResult(new GitRemoteSnapshot(new string('a', 64), Remotes));
             case nameof(IServerGit.GetConflictStateAsync): return Task.FromResult(new GitConflictStateDto(null, []));
             case nameof(IServerGit.GetDiffAsync): return PendingDiff?.Task ?? Task.FromResult(new GitDiffDto((string)args![1]!, "v", Patch: "@@ -1 +1 @@\n-old\n+new\n"));
             case nameof(IServerGit.CheckoutAsync): Checkouts++; return Task.FromResult(new GitOperationResult(true));
             case nameof(IServerGit.CommitAsync): LastCommit = (GitCommitRequest)args![1]!; return Task.FromResult(new GitOperationResult(true));
-            case nameof(IServerGit.ProbeRepositoryAsync): return Task.FromResult(new GitRepositoryProbeDto(false));
-            case nameof(IServerGit.InitRepositoryAsync): Initializations++; return Task.FromResult(new GitOperationResult(true));
+            case nameof(IServerGit.ResolveWorktreeAsync) when args![0] is GitResolveWorktreeRequest { Path: "/cloned" }:
+                return Task.FromResult(new GitResolveResult(GitResolveKind.Worktree, ObservationSummary.Create(DateTimeOffset.UtcNow,
+                    [new("git.native", ObservationSourceStatus.Succeeded, [])]), new("wt_" + new string('c', 48), "/cloned",
+                        "Cloned", GitHeadKind.Unborn, "main", null, null, new string('a', 64), new string('b', 64), [])));
+            case nameof(IServerGit.ResolveWorktreeAsync): return Task.FromResult(new GitResolveResult(
+                GitResolveKind.PlainDirectory, ObservationSummary.Create(DateTimeOffset.UtcNow,
+                    [new("git.native", ObservationSourceStatus.Succeeded, [])]), DirectoryRevision: new string('d', 64)));
+            case nameof(IServerGit.InitRepositoryAsync): LastInit = (GitInitRequest)args![0]!; Initializations++; return Task.FromResult(new GitOperationResult(true));
             default: throw new NotSupportedException(method.Name);
         }
     }

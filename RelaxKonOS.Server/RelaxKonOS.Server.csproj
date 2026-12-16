@@ -10,11 +10,14 @@
     <ItemGroup>
         <Compile Include="../RelaxKonOS.PrivilegedHelper/LinuxEnvironmentDocument.cs" Link="Settings/LinuxEnvironmentDocument.cs" />
         <Compile Include="../RelaxKonOS.PrivilegedHelper/LinuxFileOwnership.cs" Link="Files/LinuxFileOwnership.cs" />
+        <Compile Include="../RelaxKonOS.PrivilegedHelper/WindowsOwnedListeners.cs" Link="WebServer/Native/WindowsOwnedListeners.cs" />
+        <PackageReference Include="YamlDotNet" />
         <PackageReference Include="Microsoft.AspNetCore.OpenApi"/>
         <PackageReference Include="Microsoft.OpenApi" />
         <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer"/>
         <PackageReference Include="Microsoft.AspNetCore.Authentication.Negotiate" />
         <PackageReference Include="Microsoft.Extensions.Hosting.WindowsServices" />
+        <PackageReference Include="System.Management" />
         <PackageReference Include="RoyalApps.RoyalTerminal.Terminal.Pty.Platform"/>
         <!-- EF Core + SQLite 持久化（User/Workspace/Device，含 TerminalSettings JSON 列） -->
         <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite"/>

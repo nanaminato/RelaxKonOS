@@ -2,33 +2,9 @@ using System.Text.Json.Serialization;
 
 namespace RelaxKonOS.Protocol.Git;
 
-/// <summary>Registered repository metadata + summary (list item).</summary>
-public sealed record GitRepositoryDto(
-    [property: JsonPropertyName("id")] string Id,
-    [property: JsonPropertyName("name")] string Name,
-    [property: JsonPropertyName("path")] string Path,
-    [property: JsonPropertyName("currentBranch")] string? CurrentBranch = null,
-    [property: JsonPropertyName("defaultBranch")] string? DefaultBranch = null,
-    [property: JsonPropertyName("headAhead")] int HeadAhead = 0,
-    [property: JsonPropertyName("headBehind")] int HeadBehind = 0,
-    [property: JsonPropertyName("hasUpstream")] bool HasUpstream = false,
-    [property: JsonPropertyName("uncommittedCount")] int UncommittedCount = 0);
-
-/// <summary>Repository detail with branch/upstream info.</summary>
-public sealed record GitRepositoryDetailDto(
-    [property: JsonPropertyName("id")] string Id,
-    [property: JsonPropertyName("name")] string Name,
-    [property: JsonPropertyName("path")] string Path,
-    [property: JsonPropertyName("currentBranch")] string CurrentBranch,
-    [property: JsonPropertyName("upstreamBranch")] string? UpstreamBranch = null,
-    [property: JsonPropertyName("remoteUrl")] string? RemoteUrl = null,
-    [property: JsonPropertyName("isDetached")] bool IsDetached = false,
-    [property: JsonPropertyName("isClean")] bool IsClean = true,
-    [property: JsonPropertyName("aheadCount")] int AheadCount = 0,
-    [property: JsonPropertyName("behindCount")] int BehindCount = 0);
-
 /// <summary>Working tree status aggregate.</summary>
 public sealed record GitStatusDto(
+    [property: JsonPropertyName("statusRevision"), JsonRequired] string StatusRevision,
     [property: JsonPropertyName("branch")] string Branch,
     [property: JsonPropertyName("staged")] IReadOnlyList<GitFileChangeDto> Staged,
     [property: JsonPropertyName("unstaged")] IReadOnlyList<GitFileChangeDto> Unstaged,
@@ -38,14 +14,45 @@ public sealed record GitStatusDto(
     [property: JsonPropertyName("upstream")] string? Upstream = null,
     [property: JsonPropertyName("ahead")] int Ahead = 0,
     [property: JsonPropertyName("behind")] int Behind = 0,
-    [property: JsonPropertyName("isDetached")] bool IsDetached = false);
+    [property: JsonPropertyName("isDetached")] bool IsDetached = false)
+{
+    [JsonRequired, JsonIgnore(Condition = JsonIgnoreCondition.Never)]
+    public string? WorkspaceRevision { get; init; }
+
+    public GitOperationPreconditions? Review(IReadOnlyList<string> paths)
+    {
+        var observed = new Dictionary<string, string?>(StringComparer.Ordinal);
+        foreach (var change in Staged.Concat(Unstaged).Concat(Untracked).Concat(Conflicts))
+            observed[change.Path] = change.ContentRevision;
+        var versions = new List<string>(paths.Count);
+        foreach (var path in paths)
+        {
+            if (!observed.TryGetValue(path, out var version) || version == null) return null;
+            versions.Add(version);
+        }
+        return new(StatusRevision, versions);
+    }
+}
+
+public sealed record GitOperationPreconditions(string StatusRevision, IReadOnlyList<string> ContentRevisions)
+{
+    public static bool IsRevision(string? value) => value is { Length: 64 }
+        && value.AsSpan().IndexOfAnyExcept("0123456789abcdef") < 0;
+
+    public bool ValidFor(IReadOnlyList<string>? paths) => paths != null && IsRevision(StatusRevision)
+        && ContentRevisions != null && ContentRevisions.Count == paths.Count
+        && ContentRevisions.All(v => v == "absent" || IsRevision(v))
+        && paths.All(UserExecution.GitDirectoryIdentity.ValidTextPath)
+        && paths.Distinct(StringComparer.Ordinal).Count() == paths.Count;
+}
 
 /// <summary>Single file change entry.</summary>
 public sealed record GitFileChangeDto(
     [property: JsonPropertyName("path")] string Path,
     [property: JsonPropertyName("oldPath")] string? OldPath = null,
     [property: JsonPropertyName("status")] string Status = "modified",
-    [property: JsonPropertyName("staged")] bool Staged = false);
+    [property: JsonPropertyName("staged")] bool Staged = false,
+    [property: JsonPropertyName("contentRevision")] string? ContentRevision = null);
 
 /// <summary>Branch item.</summary>
 public sealed record GitBranchDto(
@@ -135,19 +142,9 @@ public sealed record GitRemoteDto(
     [property: JsonPropertyName("fetchUrl")] string FetchUrl,
     [property: JsonPropertyName("pushUrl")] string? PushUrl = null);
 
-/// <summary>Probe result for an arbitrary path: is it a Git repo, current branch, configured remotes.
-/// <para><c>Problem</c> carries Git's own first stderr line when the probe could not open the path as a
-/// work tree. "Not a repository" and "the effective identity may not open this repository" are
-/// different answers to the user — an ownership mismatch or a permission denial looks identical to a
-/// plain empty directory without it, and sends the user to <c>git init</c> over a repo that already
-/// exists.</para></summary>
-public sealed record GitRepositoryProbeDto(
-    [property: JsonPropertyName("isRepository")] bool IsRepository,
-    [property: JsonPropertyName("hasCommits")] bool HasCommits = false,
-    [property: JsonPropertyName("currentBranch")] string? CurrentBranch = null,
-    [property: JsonPropertyName("defaultBranch")] string? DefaultBranch = null,
-    [property: JsonPropertyName("remotes")] IReadOnlyList<GitRemoteDto>? Remotes = null,
-    [property: JsonPropertyName("problem")] string? Problem = null);
+public sealed record GitRemoteSnapshot(
+    [property: JsonRequired] string ConfigVersion,
+    [property: JsonRequired] IReadOnlyList<GitRemoteDto> Items);
 
 /// <summary>Add or update a Git remote. <c>Name</c> is the remote name (origin/upstream/...);
 /// <c>Url</c> is the fetch URL; <c>PushUrl</c> overrides the push URL if non-null.</summary>
@@ -158,13 +155,9 @@ public sealed record GitRemoteRequest(
 
 // ── Request bodies ──
 
-/// <summary>Register a new repository.</summary>
-public sealed record GitRepositoryRegistration(
-    [property: JsonPropertyName("name")] string Name,
-    [property: JsonPropertyName("path")] string Path);
-
 /// <summary>Commit request.</summary>
 public sealed record GitCommitRequest(
+    [property: JsonPropertyName("expected")] GitOperationPreconditions? Expected,
     [property: JsonPropertyName("message")] string Message,
     [property: JsonPropertyName("paths")] IReadOnlyList<string> Paths,
     [property: JsonPropertyName("amend")] bool Amend = false);
@@ -185,6 +178,7 @@ public sealed record GitBranchCreateRequest(
 /// </para>
 /// </remarks>
 public sealed record GitPullRequest(
+    [property: JsonPropertyName("expectedRevision")] string? ExpectedRevision,
     [property: JsonPropertyName("strategy")] string Strategy = "merge",
     [property: JsonPropertyName("remote")] string? Remote = null,
     [property: JsonPropertyName("refspec")] string? Refspec = null,
@@ -212,6 +206,7 @@ public sealed record GitCredentialRequest(
 /// </para>
 /// </remarks>
 public sealed record GitPushRequest(
+    [property: JsonPropertyName("expectedRevision")] string? ExpectedRevision,
     [property: JsonPropertyName("credentials")] GitCredentialRequest? Credentials = null,
     [property: JsonPropertyName("saveCredentials")] bool SaveCredentials = true,
     [property: JsonPropertyName("localBranch")] string? LocalBranch = null,
@@ -227,6 +222,7 @@ public sealed record GitPushRequest(
 /// merely because <c>refs/remotes/&lt;remote&gt;/&lt;branch&gt;</c> is missing.</para>
 /// <para><c>AheadCount</c> is the total; <c>Commits</c> is capped for display.</para></summary>
 public sealed record GitPushPreviewDto(
+    [property: JsonPropertyName("revision"), JsonRequired] string? Revision,
     [property: JsonPropertyName("localBranch")] string LocalBranch,
     [property: JsonPropertyName("remote")] string Remote,
     [property: JsonPropertyName("remoteBranch")] string RemoteBranch,
@@ -265,15 +261,18 @@ public sealed record GitResetRequest(
 
 /// <summary>Restore tracked paths from a commit into the working tree. The default source is HEAD.</summary>
 public sealed record GitRestoreRequest(
+    [property: JsonPropertyName("expected")] GitOperationPreconditions? Expected,
     [property: JsonPropertyName("paths")] IReadOnlyList<string> Paths,
     [property: JsonPropertyName("source")] string? Source = null);
 
 /// <summary>Paths to add to the Git index without creating a commit.</summary>
 public sealed record GitStageRequest(
+    [property: JsonPropertyName("expected")] GitOperationPreconditions? Expected,
     [property: JsonPropertyName("paths")] IReadOnlyList<string> Paths);
 
 /// <summary>Paths whose index entries should be restored from HEAD while leaving their working-tree contents intact.</summary>
 public sealed record GitUnstageRequest(
+    [property: JsonPropertyName("expectedStatusRevision")] string? ExpectedStatusRevision,
     [property: JsonPropertyName("paths")] IReadOnlyList<string> Paths);
 
 /// <summary>Merge a source branch into the current branch. <c>Strategy</c> values:

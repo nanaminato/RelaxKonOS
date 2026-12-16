@@ -7,6 +7,8 @@ namespace RelaxKonOS.Server.Identity;
 
 public sealed class SessionValidityService(IServiceScopeFactory scopes)
 {
+    internal event Action<Guid>? LoginExpired;
+
     /// <summary>Logout expires the authenticated session so TaskPlan policy cannot reuse its live authority.</summary>
     public void ExpireSession(ClaimsPrincipal principal)
     {
@@ -18,6 +20,7 @@ public sealed class SessionValidityService(IServiceScopeFactory scopes)
         if (repository.FindById(sessionId) is not { } session || session.UserId != userId) return;
         session.Status = RelaxKonOS.Protocol.Workspace.SessionStatus.Expired;
         repository.Update(session);
+        LoginExpired?.Invoke(sessionId);
     }
 
     public bool IsValid(Guid userId, long version)
@@ -63,6 +66,23 @@ public sealed class SessionValidityService(IServiceScopeFactory scopes)
         catch { return false; }
     }
 
+    internal bool IsActiveSession(Guid userId, Guid sessionId, Guid workspaceId, Guid deviceId,
+        string method, long securityVersion)
+    {
+        if (userId == Guid.Empty || sessionId == Guid.Empty || workspaceId == Guid.Empty || deviceId == Guid.Empty
+            || method is not ("system" or "alias" or "owner-device-key") || !IsValid(userId, securityVersion))
+            return false;
+        try
+        {
+            using var scope = scopes.CreateScope();
+            var session = scope.ServiceProvider.GetRequiredService<ISessionRepository>().FindById(sessionId);
+            return session is { Status: RelaxKonOS.Protocol.Workspace.SessionStatus.Active }
+                && session.UserId == userId && session.WorkspaceId == workspaceId && session.DeviceId == deviceId
+                && session.AuthenticationMethod == method && (method != "owner-device-key" || IsOwnerDeviceValid(userId, deviceId));
+        }
+        catch { return false; }
+    }
+
     public bool IsOwnerDeviceValid(Guid userId, Guid deviceId)
     {
         using var scope = scopes.CreateScope();
@@ -76,11 +96,13 @@ public sealed class SessionValidityHubFilter(SessionValidityService validity, Au
     // revocation is pushed by AuthSessionStore and token expiry is enforced by
     // CloseOnAuthenticationExpiration. Polling the database here used one users query per hub
     // connection every two seconds without improving either guarantee.
-    private readonly ConcurrentDictionary<string, (Action<Guid> User, Action<Guid, Guid> Device)> _revocationHandlers = new();
+    private readonly ConcurrentDictionary<string, (Action<Guid> User, Action<Guid, Guid> Device, Action<Guid>? Login)> _revocationHandlers = new();
 
     public async ValueTask<object?> InvokeMethodAsync(HubInvocationContext context, Func<HubInvocationContext, ValueTask<object?>> next)
     {
-        if (!validity.IsValid(context.Context.User)) { context.Context.Abort(); throw new HubException("Session expired."); }
+        var valid = context.Hub is Hubs.TerminalHub && context.Context.User is { } principal
+            ? validity.IsLiveSession(principal) : validity.IsValid(context.Context.User);
+        if (!valid) { context.Context.Abort(); throw new HubException("Session expired."); }
         return await next(context);
     }
     public async Task OnConnectedAsync(HubLifetimeContext context, Func<HubLifetimeContext, Task> next)
@@ -95,10 +117,23 @@ public sealed class SessionValidityHubFilter(SessionValidityService validity, Au
         }
         sessions.UserRevoked += Revoke;
         sessions.DeviceRevoked += RevokeDevice;
-        if (!_revocationHandlers.TryAdd(context.Context.ConnectionId, (Revoke, RevokeDevice)))
+        Action<Guid>? login = null;
+        if (context.Hub is Hubs.TerminalHub && Guid.TryParse(context.Context.User.FindFirstValue("sid"), out var sid))
+        {
+            login = expired => { if (expired == sid) context.Context.Abort(); };
+            validity.LoginExpired += login;
+        }
+        if (!_revocationHandlers.TryAdd(context.Context.ConnectionId, (Revoke, RevokeDevice, login)))
         {
             sessions.UserRevoked -= Revoke;
             sessions.DeviceRevoked -= RevokeDevice;
+            validity.LoginExpired -= login;
+            context.Context.Abort();
+            return;
+        }
+        if (context.Hub is Hubs.TerminalHub && (login is null || !validity.IsLiveSession(context.Context.User)))
+        {
+            RemoveRevocationHandler(context.Context.ConnectionId);
             context.Context.Abort();
             return;
         }
@@ -123,6 +158,7 @@ public sealed class SessionValidityHubFilter(SessionValidityService validity, Au
         {
             sessions.UserRevoked -= handler.User;
             sessions.DeviceRevoked -= handler.Device;
+            validity.LoginExpired -= handler.Login;
         }
     }
 }

@@ -731,7 +731,7 @@ internal sealed class LayoutLifecycleClient : IComponentLifecycleClient
         "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef", 540432, [new("nginx-common_1.26.3-3+deb13u1_all.deb", "http://deb.debian.org/debian/pool/main/n/nginx/nginx-common_1.26.3-3+deb13u1_all.deb", 102400, "fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210")]);
 
     public Task<RelaxKonOS.Protocol.ManagedRuntimes.ComponentStateView> StateAsync(string componentId, CancellationToken ct) =>
-        Task.FromResult(new RelaxKonOS.Protocol.ManagedRuntimes.ComponentStateView(componentId,
+        Task.FromResult(ComponentViewFixture.Create(componentId,
             new RelaxKonOS.Protocol.ManagedRuntimes.ComponentState(componentId, "host-1", 42,
                 RelaxKonOS.Protocol.ManagedRuntimes.RuntimeOwnership.Absent,
                 RelaxKonOS.Protocol.ManagedRuntimes.ComponentSourceMode.SystemPackage,
@@ -755,7 +755,7 @@ internal sealed class LayoutLifecycleClient : IComponentLifecycleClient
 internal sealed class UnreadablePackageLifecycleClient : IComponentLifecycleClient
 {
     public Task<ComponentStateView> StateAsync(string componentId, CancellationToken ct) =>
-        Task.FromResult(new ComponentStateView(componentId, null,
+        Task.FromResult(ComponentViewFixture.Create(componentId, null,
             [new ComponentModeSupport(ComponentSourceMode.SystemPackage, "linux", true, null, "apt")],
             [ComponentProblemCodes.PackageIndexUnavailable]));
 
@@ -771,7 +771,7 @@ internal sealed class WindowsArchiveLifecycleClient : IComponentLifecycleClient{
         "https://releases.example/nginx-1.26.3.zip", new string('b', 64), "zip", 104857600, ["nginx"]);
 
     public Task<ComponentStateView> StateAsync(string componentId, CancellationToken ct) =>
-        Fail ? throw new HttpRequestException("unavailable") : Task.FromResult(new ComponentStateView(componentId,
+        Fail ? throw new HttpRequestException("unavailable") : Task.FromResult(ComponentViewFixture.Create(componentId,
             new ComponentState(componentId, "win-host", 7, RuntimeOwnership.Absent, ComponentSourceMode.ManagedArchive,
                 new RuntimeTarget("windows", "x64", null, null, RuntimeInstallMode.Archive, "scm"), null, false),
             [new ComponentModeSupport(ComponentSourceMode.ManagedArchive, "windows", true, null)], [], Empty ? [] : [Pin], 9));

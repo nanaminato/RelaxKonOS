@@ -18,7 +18,12 @@ public partial class FileServicesShareDialogView : UserControl
         _editing = editing;
         InitializeComponent();
         DataContext = viewModel;
-        Loaded += (_, _) => NameBox.Focus();
+        Loaded += (_, _) =>
+        {
+            if (_viewModel.CanChangeShareLocation) NameBox.Focus();
+            else if (_viewModel.SharePermissions.FirstOrDefault() is { } first) FocusPrincipal(first);
+            else AddPermission.Focus();
+        };
         var initial = (viewModel.ShareName, viewModel.SharePath, viewModel.ShareDescription,
             viewModel.ShareReadOnly, viewModel.ShareEnabled, viewModel.ShareGuestAllowed);
         var permissions = viewModel.SharePermissions.Select(permission => (permission.Principal, permission.SelectedAccess.Value)).ToArray();

@@ -37,9 +37,9 @@ class SmbViewModelTest {
     private val elevation = ElevationRepository(gateway, session, CredentialVault(InMemoryVaultStorage(), FakeVaultCrypto()), UsageMemoryStore(InMemoryUsageMemoryStorage()))
     private val smb = SmbRepository(gateway, session, elevation, journal)
     private val installations = InstallationRepository(gateway, session, elevation, index, InstallationRequestJournal(Storage()))
-    private val facts = SmbFacts(SmbCapabilities(true, true, true, true, false, null),
+    private val facts = SmbFacts(SmbCapabilities(true, true, true, false, true, true, true, true, true, true, true, null),
         SmbStatus(SmbRuntimeState.Running, "4", true, true, null), emptyList(), listOf(SmbUser("review-user", true, true)),
-        SmbConnection("review-host", 445, "prefix", "smb://review-host"))
+        SmbConnection("review-host", 445, "prefix", "smb://review-host"), "complete")
     private val store = ViewModelStore()
     private lateinit var model: SmbViewModel
     private var sends = 0
@@ -51,7 +51,7 @@ class SmbViewModelTest {
         gateway.onSmbCapabilities = { ApiResult.Success(facts.capabilities) }
         gateway.onSmbStatus = { ApiResult.Success(facts.status) }
         gateway.onSmbConnection = { ApiResult.Success(facts.connection) }
-        gateway.onSmbShares = { ApiResult.Success(facts.shares!!) }
+        gateway.onSmbShares = { ApiResult.Success(SmbShareObservation("complete", facts.shares!!)) }
         gateway.onSmbUsers = { ApiResult.Success(facts.users!!) }
         gateway.onActiveInstallation = { ApiResult.Success(null) }
         gateway.onSmbChange = { _, _ -> sends++; ApiResult.Transport(null) }
@@ -62,6 +62,68 @@ class SmbViewModelTest {
             it.copy(server = it.server.copy(capabilities = setOf(ServerCapabilities.FILE_SERVICES), privilegedOperations = true))
         }) }
         session.login(ServerConnectionIdentityRules.direct("https://review.invalid"), "review-user", "test".toCharArray()) {}
+    }
+
+    @Test fun `permissions cannot cross a refresh and never mutate an external share`() = runTest {
+        val ref = "sh_" + "x".repeat(118)
+        val share = SmbShare("id", "team", "/srv/team", null, false, true, false, emptyList(), false, false, ref)
+        gateway.onSmbShares = { ApiResult.Success(SmbShareObservation("partial", listOf(share))) }
+        login(); runCurrent(); model.refresh(); advanceUntilIdle()
+        val owner = requireNotNull(model.state.owner)
+        val first = requireNotNull(model.state.facts)
+        val info = SmbPermissionDetails(ref, "partial", null, null, null, null, null)
+        gateway.onSmbPermissions = { assertEquals(ref, it); ApiResult.Success(info) }
+        assertEquals(info, model.permissions(owner, first, share))
+        assertNull(model.permissions(owner, first, share.copy()))
+        gateway.onSmbPermissions = { ApiResult.Success(info.copy(shareRef = "wrong")) }
+        assertNull(model.permissions(owner, first, share))
+        val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
+        gateway.onSmbPermissions = { gate.await(); ApiResult.Success(info) }
+        val read = launch { assertNull(model.permissions(owner, first, share)) }
+        runCurrent()
+        model.refresh(); advanceUntilIdle()
+        gate.complete(Unit); read.join()
+        assertEquals(0, sends)
+        assertTrue(journal.pending(owner).isEmpty())
+    }
+
+    @Test fun `dedicated unknown and pending ownership do not imply an external share`() {
+        val share = SmbShare("id", "team", "/srv/team", null, false, true, false, emptyList(), false,
+            false, providerId = "samba.disk", ownership = "dedicatedFile")
+        val labels = smbOriginLabels(share)
+        assertEquals(listOf(app.relaxkonos.mobile.R.string.smb_source_samba,
+            app.relaxkonos.mobile.R.string.smb_dedicated, app.relaxkonos.mobile.R.string.smb_acl_unverified), labels)
+        for (kind in listOf("unknown", "pending", "dedicatedFile")) {
+            assertFalse(smbOriginLabels(share.copy(ownership = kind)).contains(app.relaxkonos.mobile.R.string.smb_external))
+        }
+    }
+
+    @Test fun `patch recovery checks original operation only and refresh cannot dismiss pending marker`() = runTest {
+        login(); runCurrent()
+        val owner = requireNotNull(model.state.owner)
+        val marker = journal.begin(owner, SmbChange(SmbChangeKind.PatchShare))
+        var reads = 0
+        val receipt = SmbPatchReceipt(marker.markerId, "verified", true, "notRequired", "recorded", "verified", "none")
+        gateway.onPatchOperation = {
+            assertEquals(marker.markerId, it)
+            reads++
+            ApiResult.Success(if (reads == 1) receipt.copy(stage = "reconciliationRequired") else receipt)
+        }
+        model.refresh(); advanceUntilIdle()
+        assertEquals(marker, model.state.pending.single())
+        val stale = model.state.pending.single()
+        model.refresh(); advanceUntilIdle()
+        model.accept(model.interactionVersion, owner, stale); advanceUntilIdle()
+        assertEquals(0, reads)
+        model.accept(model.interactionVersion, owner, model.state.pending.single()); advanceUntilIdle()
+        assertEquals(marker, model.state.pending.single())
+        assertFalse(requireNotNull(model.state.patchReceipt).resolved)
+        assertEquals(1, reads)
+        model.accept(model.interactionVersion, owner, model.state.pending.single()); advanceUntilIdle()
+        assertEquals(2, reads)
+        assertTrue(model.state.pending.isEmpty())
+        assertEquals(receipt, model.state.patchReceipt)
+        assertEquals(0, sends)
     }
 
     @Test fun `cancelled refresh clears previously verified facts and permits explicit recovery`() = runTest {
@@ -238,7 +300,7 @@ class SmbViewModelTest {
         assertTrue(model.state.pending.isEmpty()); assertEquals(1, reads)
         assertEquals(0, sends); assertFalse(model.state.busy)
     }
-    private val receipt = SmbReceipt("11111111-1111-1111-1111-111111111111", true, null)
+    private val receipt = SmbReceipt("11111111-1111-1111-1111-111111111111", true, null, false)
     private fun submitStop() {
         model.requestChange(model.interactionVersion, requireNotNull(model.state.owner), facts, SmbChange(SmbChangeKind.Stop))
         model.change(requireNotNull(model.changeReview))

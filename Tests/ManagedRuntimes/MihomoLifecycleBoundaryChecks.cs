@@ -23,6 +23,9 @@ internal static class MihomoLifecycleBoundaryChecks
         var id = Guid.NewGuid();
         var channel = new RuntimeAuthorizationChannel(Guid.NewGuid(), id, "mihomo", new string('0', 64));
         var query = new PrivilegedOperationRequest(PrivilegedOperationKind.MihomoRuntimeQuery, OperationId: id);
+        var probe = query with { Operation = PrivilegedOperationKind.MihomoComponentObservation };
+        var observed = await MihomoRuntimeOperations.ExecuteAsync(probe, () => lifecycle);
+        Check(observed.Success && !Directory.Exists(root), "Observing a missing runtime does not initialize it");
         var uninstall = new RuntimeChangePlan(new(Guid.NewGuid(), "host", RuntimeChange.Uninstall, 0, 0, 0, null, "key"), "mihomo", null, null);
         var configuration = new RuntimeConfigurationPlan(Guid.NewGuid(), "host", "mihomo", 0, Guid.NewGuid(), new string('a', 64), new string('b', 64), "configuration");
         try

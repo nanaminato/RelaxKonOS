@@ -7,8 +7,7 @@ using RelaxKonOS.Protocol.Privileged;
 namespace RelaxKonOS.PrivilegedHelper;
 
 /// <summary>
-/// Fixed binding to the Windows SMB Server WMI provider. This is deliberately not a general WMI
-/// surface: namespace, class, methods, and writable properties are all compile-time constants.
+/// Read-only binding to the Windows SMB Server WMI provider.
 /// </summary>
 [SupportedOSPlatform("windows")]
 internal static class WindowsSmbServerSecurity
@@ -23,41 +22,6 @@ internal static class WindowsSmbServerSecurity
             using var configurationClass = OpenConfigurationClass();
             using var configuration = GetConfiguration(configurationClass);
             return Output(Snapshot(configuration));
-        }
-        catch (ManagementException) { return Fail(PrivilegedProblemCode.NotFound, "Windows SMB Server configuration API is unavailable"); }
-        catch (UnauthorizedAccessException) { return Fail(PrivilegedProblemCode.AccessDenied, "Windows SMB Server configuration access was denied"); }
-        catch (InvalidOperationException) { return Fail(PrivilegedProblemCode.NotFound, "Windows SMB Server configuration API is unavailable"); }
-    }
-
-    /// <summary>Applies the one frozen V1 baseline after checking the last observed server snapshot.</summary>
-    public static PrivilegedOperationResult ApplyBaseline(string? expectedSnapshot)
-    {
-        try
-        {
-            using var configurationClass = OpenConfigurationClass();
-            using var configuration = GetConfiguration(configurationClass);
-            var before = Snapshot(configuration);
-            if (!string.IsNullOrWhiteSpace(expectedSnapshot) && !string.Equals(before.SnapshotHash, expectedSnapshot, StringComparison.Ordinal))
-                return Fail(PrivilegedProblemCode.Conflict, "Windows SMB Server security changed externally");
-
-            if (!before.Compliant)
-            {
-                using var parameters = configurationClass.GetMethodParameters("SetConfiguration");
-                CopyCurrentMethodValues(configuration, parameters);
-                // These are the only five global SMB server values V1 may mutate. No caller can
-                // supply a WMI class, method, property name, or value.
-                parameters["EnableSMB1Protocol"] = false;
-                parameters["EnableSMB2Protocol"] = true;
-                parameters["EnableAuthenticateUserSharing"] = true;
-                parameters["NullSessionShares"] = Array.Empty<string>();
-                parameters["NullSessionPipes"] = Array.Empty<string>();
-                var result = configurationClass.InvokeMethod("SetConfiguration", parameters, null);
-                if (ReturnCode(result) != 0) return Fail(PrivilegedProblemCode.InternalError, "Windows SMB Server security apply failed");
-            }
-
-            using var verified = GetConfiguration(configurationClass);
-            var after = Snapshot(verified);
-            return after.Compliant ? Output(after) : Fail(PrivilegedProblemCode.InternalError, "Windows SMB Server security verification failed");
         }
         catch (ManagementException) { return Fail(PrivilegedProblemCode.NotFound, "Windows SMB Server configuration API is unavailable"); }
         catch (UnauthorizedAccessException) { return Fail(PrivilegedProblemCode.AccessDenied, "Windows SMB Server configuration access was denied"); }
@@ -82,15 +46,6 @@ internal static class WindowsSmbServerSecurity
         if (ReturnCode(result) != 0 || result?["Output"] is not ManagementBaseObject configuration)
             throw new InvalidOperationException("SMB server configuration was not found");
         return configuration;
-    }
-
-    private static void CopyCurrentMethodValues(ManagementBaseObject configuration, ManagementBaseObject parameters)
-    {
-        foreach (PropertyData parameter in parameters.Properties)
-        {
-            try { parameters[parameter.Name] = configuration[parameter.Name]; }
-            catch (ManagementException) { /* Output-only method properties are intentionally untouched. */ }
-        }
     }
 
     private static SmbWindowsServerSecuritySnapshot Snapshot(ManagementBaseObject configuration)

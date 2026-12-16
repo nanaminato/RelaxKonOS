@@ -3,7 +3,6 @@ using System.Runtime.Versioning;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
-using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 using RelaxKonOS.Protocol.GatewayProxy;
 using RelaxKonOS.Protocol.Privileged;
@@ -12,12 +11,6 @@ namespace RelaxKonOS.PrivilegedHelper;
 
 internal static partial class SquidOperations
 {
-    private const string AccountPendingPath = DirectoryPath + "/relaxkonos-account.pending";
-    private const string AccountReceiptDirectory = DirectoryPath + "/relaxkonos-account-operations";
-    [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
-    private sealed record AccountRecord([property: JsonRequired] Guid OperationId,
-        [property: JsonRequired] string RequestIdentity, [property: JsonRequired] SquidAccountReceipt? Receipt);
-
     private const string AccountsPath = DirectoryPath + "/relaxkonos-users.json";
     private const string PasswordPath = DirectoryPath + "/relaxkonos.passwd";
     private const string AuthenticationHelper = "/usr/lib/squid/basic_ncsa_auth";
@@ -98,8 +91,6 @@ internal static partial class SquidOperations
 
     private static string AccountReceiptPath(Guid id) => Path.Combine(AccountReceiptDirectory, id.ToString("N") + ".json");
 
-    private static bool KnownAccountProblem(string? problem) => problem is "squid.accounts.exists" or "squid.accounts.limit"
-        or "squid.accounts.not_found" or "squid.accounts.last_enabled_required" or "squid.accounts.failed_rolled_back";
 
     [SupportedOSPlatform("linux")]
     private static async Task<PrivilegedOperationResult> MutateAccountAsync(SquidAccountMutation? request)

@@ -1,28 +1,32 @@
+using RelaxKonOS.Protocol.Common;
 using RelaxKonOS.Protocol.FileServices;
 using RelaxKonOS.Server.FileServices;
 
-public static class FileServiceChecks
+public static partial class FileServiceChecks
 {
     public static async Task RunAsync()
     {
         await SmbReadChecks.RunAsync();
+        await SharePreviewHttpChecks.RunAsync();
+        await CheckConditionalApplyAsync();
+        var reads = new FakeProvider();
+        await ShareReadSessionChecks.RunAsync(reads, callback => reads.OnObserve = callback);
         var replayTransport = new ReplayCheckingSmbTransport();
         var wireAdapter = new WindowsSmbPlatformAdapter(new PrivilegedSmbOperations(replayTransport));
         var publicOperation = Guid.NewGuid();
-        var securityStep = await wireAdapter.ApplyServerSecurityAsync(null, publicOperation, CancellationToken.None);
-        var shareStep = await wireAdapter.ApplyShareAsync(new("共享", "共享", @"E:\Test", null, false, true, true, [], true), null, publicOperation, CancellationToken.None);
-        Check(securityStep.Operation.Succeeded && shareStep.Succeeded && replayTransport.RequestIds.Count == 2,
-            "Security check and share creation use distinct Helper request IDs within one public operation");
+        var expectedCreation = new SmbWindowsCreationEvidence(new string('A', 64), new string('B', 64));
+        var shareStep = await wireAdapter.CreateShareAsync(new("共享", "共享", @"E:\Test", null, false, true, true, [], true), expectedCreation, publicOperation, CancellationToken.None);
+        Check(shareStep.Operation.Succeeded && replayTransport.RequestIds.SetEquals([publicOperation]),
+            "Share creation sends a single Helper operation");
+        replayTransport.WrongOperation = true;
+        Check(!(await wireAdapter.CreateShareAsync(new("team", "team", @"E:\Test", null, false, true, false, [], true),
+            expectedCreation, Guid.NewGuid(), default)).Operation.Succeeded, "A receipt from another operation authorized ownership");
         var directory = Directory.CreateTempSubdirectory("smb-validation-");
         try
         {
-            var request = new UpsertFileShareRequest("第一个文件夹共享", directory.FullName, "SMB share", false, true, false, []);
-            Check(SmbValidators.ValidateShare(request, OperatingSystem.IsWindows()) is null, "Existing directory outside former share root and Chinese name accepted");
-            Check(SmbValidators.ValidateShare(request with { GuestAllowed = true }, OperatingSystem.IsWindows()) is null, "Guest read-only access does not force authenticated users read-only");
-            Check(SmbValidators.ValidateShare(request with { GuestAllowed = true, ReadOnly = true }, OperatingSystem.IsWindows()) is null, "Read-only guest accepted");
-            Check(SmbValidators.ValidateShare(request with { Path = Path.Combine(directory.FullName, "missing") }, OperatingSystem.IsWindows()) is not null, "Missing directory rejected");
-            if (OperatingSystem.IsWindows())
-                Check(SmbValidators.ValidateShare(request with { Path = Path.GetPathRoot(directory.FullName)! }, true) is null, "Drive root accepted");
+            var location = new ShareCreationLocation("第一个文件夹共享", directory.FullName);
+            Check(SmbValidators.ValidCreationLocation(location), "Chinese share name accepted");
+            Check(!SmbValidators.ValidCreationLocation(location with { Path = "relative" }), "Relative path rejected");
         }
         finally { directory.Delete(); }
         var mixed = new RelaxKonOS.Protocol.Privileged.SmbManagedShareRequest("test", "中文共享", "/tmp", null, false, true, true,
@@ -36,12 +40,40 @@ public static class FileServiceChecks
         const string marker = "# RelaxKonOS SMB managed include - do not edit";
         const string include = "include = /etc/samba/relaxkonos.conf";
         var legacyMain = "[global]\n" + marker + "\n" + include + "\nworkgroup = WORKGROUP\n\n[printers]\npath = /var/tmp\n";
-        Check(RelaxKonOS.PrivilegedHelper.SambaMainConfiguration.TryEnsureManagedInclude(legacyMain, marker, include, out var repairedMain)
-            && repairedMain.IndexOf("workgroup = WORKGROUP", StringComparison.Ordinal) < repairedMain.IndexOf(marker, StringComparison.Ordinal)
-            && repairedMain.IndexOf(marker, StringComparison.Ordinal) < repairedMain.IndexOf("[printers]", StringComparison.Ordinal),
-            "The managed include follows all global options and repairs the legacy placement");
-        Check(!RelaxKonOS.PrivilegedHelper.SambaMainConfiguration.TryEnsureManagedInclude("[global]\n" + marker + "\n" + marker, marker, include, out _),
-            "Duplicate managed include markers remain unsafe to rewrite");
+        var integrated = "[global]\nworkgroup = WORKGROUP\n" + marker + "\n" + include + "\n[printers]\npath = /var/tmp\n";
+        Check(RelaxKonOS.PrivilegedHelper.SambaMainConfiguration.HasManagedInclude(integrated, marker, include)
+            && !RelaxKonOS.PrivilegedHelper.SambaMainConfiguration.HasManagedInclude(legacyMain, marker, include)
+            && !RelaxKonOS.PrivilegedHelper.SambaMainConfiguration.HasManagedInclude("[global]\n", marker, include)
+            && !RelaxKonOS.PrivilegedHelper.SambaMainConfiguration.HasManagedInclude(integrated + marker, marker, include),
+            "Ordinary share changes require an existing unambiguous include and never repair the main file.");
+        var service = new SambaServiceEntry("/etc/samba/smb.conf", 42, "instance", "smbd");
+        var staging = Guid.NewGuid();
+        var baseline = "# /etc/samba/relaxkonos.conf\r\n" + integrated.Replace("[printers]", "[external]");
+        var tree = RelaxKonOS.PrivilegedHelper.SambaMainConfiguration.Inspect(service,
+            Encoding.UTF8.GetBytes(baseline), Encoding.UTF8.GetBytes(config));
+        var view = SambaCandidateTree.ValidationView(tree, staging, default)!;
+        var isolated = SambaCandidateTree.ValidationDirectory(staging);
+        Check(Encoding.UTF8.GetString(view[isolated + "/0000.conf"].Bytes.Span) ==
+                baseline.Replace(include, "include = " + isolated + "/0001.conf") &&
+            Encoding.UTF8.GetString(view[isolated + "/0001.conf"].Bytes.Span) == config &&
+            SambaCandidateTree.ValidationView(tree, Guid.Empty, default) == null,
+            "Only the active include value changed in the validation entry.");
+        foreach (var (entry, body) in new[] {
+            (service with { Configuration = "/etc/samba/other.conf" }, config),
+            (service, config + "[EXTERNAL]\npath=/other\n"),
+            (service, config + "include=/etc/samba/other.conf\n"),
+            (service, config + "copy=other\n"),
+            (service, config + "[homes]\npath=/fixture\n")
+        })
+        {
+            try
+            {
+                RelaxKonOS.PrivilegedHelper.SambaMainConfiguration.Inspect(entry, Encoding.UTF8.GetBytes(baseline),
+                    Encoding.UTF8.GetBytes(body));
+                throw new InvalidOperationException("Unsafe Samba candidate accepted");
+            }
+            catch (InvalidDataException) { }
+        }
         Check(RelaxKonOS.PrivilegedHelper.SambaCredentialCommand.SetPassword("nanami").SequenceEqual(["-a", "-s", "nanami"]),
             "Setting a Samba password creates and enables the missing Samba account");
         var enabledUsers = RelaxKonOS.PrivilegedHelper.SambaUserStatus.ParseEnabledUsers("""
@@ -90,6 +122,12 @@ public static class FileServiceChecks
                 "Windows failed or unknown installation state never succeeds");
         var provider = new FakeProvider();
         var manager = new FileServiceManager(new FileServiceProviderResolver([provider]));
+        var full = provider.Capabilities;
+        provider.Capabilities = full with { ServiceControlSupported = false, SambaCredentialsSupported = false };
+        Check(!(await manager.LifecycleAsync(SmbLifecycleAction.Restart, default)).Succeeded && provider.LifecycleCalls == 0 &&
+            !(await manager.SetUserEnabledAsync("fixture", true, default)).Succeeded &&
+            !(await manager.SetUserPasswordAsync("fixture", "fixture", default)).Succeeded, "Unavailable actions never reach the provider");
+        provider.Capabilities = full;
         var status = await manager.GetStatusAsync(CancellationToken.None);
         Check(status.Protocol == FileServiceProtocol.Smb && status.State == FileServiceRuntimeState.Running, "SMB resolver selects the applicable provider");
         var connection = manager.GetConnectionInfo();
@@ -113,12 +151,8 @@ public static class FileServiceChecks
         var windows = new FakeWindowsPlatform(); var windowsLedger = new FakeWindowsLedger();
         var windowsProvider = new WindowsSmbFileServiceProvider(windows, windowsLedger);
         var lifecycle = await windowsProvider.LifecycleAsync(SmbLifecycleAction.Start, Guid.NewGuid(), CancellationToken.None);
-        Check(lifecycle.Succeeded && windows.SecurityCalls == 1 && (await windowsLedger.GetServerSecurityAsync(CancellationToken.None))?.SnapshotHash == "security-snapshot",
-            "Windows lifecycle establishes the fixed server-security snapshot before service mutation");
-        windows.FailSecurityWithDrift = true;
-        var drift = await windowsProvider.LifecycleAsync(SmbLifecycleAction.Restart, Guid.NewGuid(), CancellationToken.None);
-        Check(!drift.Succeeded && drift.ProblemCode == FileServiceProblemCodes.ReconciliationRequired && (await windowsLedger.GetServerSecurityAsync(CancellationToken.None))?.ReconciliationRequired == true,
-            "Windows server-security drift is fail-closed and marked for reconciliation");
+        Check(lifecycle.Succeeded && await windowsLedger.GetServerSecurityAsync(CancellationToken.None) is null,
+            "Windows lifecycle leaves global policy ownership untouched");
         // Share fingerprint lifecycle: the ledger must hold the digest, and that same digest is what
         // drift comparison and the Helper's expected-snapshot check consume.
         var sharePlatform = new FakeWindowsPlatform(); var shareLedger = new FakeWindowsLedger();
@@ -126,23 +160,100 @@ public static class FileServiceChecks
         var shareDirectory = Directory.CreateTempSubdirectory("smb-ledger-");
         try
         {
-            var createRequest = new UpsertFileShareRequest("台账共享", shareDirectory.FullName, null, false, true, false, [new("S-1-5-32-544", FileShareAccess.Read)]);
-            var created = await shareProvider.CreateShareAsync(createRequest, Guid.NewGuid(), CancellationToken.None);
-            var fingerprint = await shareLedger.GetAsync(createRequest.Name, CancellationToken.None);
-            Check(created.Succeeded && fingerprint is not null && fingerprint.SnapshotHash.Length == 64 && !fingerprint.SnapshotHash.Contains('\n'),
-                "Ownership ledger records the SHA-256 share fingerprint instead of the raw snapshot text");
-            var listed = await shareProvider.ListSharesAsync(CancellationToken.None);
-            Check(listed.Count == 1 && listed[0] is { Managed: true, Drifted: false },
+            const string name = "台账共享";
+            sharePlatform.Shares.Add(new(name, name, shareDirectory.FullName, null, false, true, false,
+                [new("S-1-5-32-544", FileShareAccess.Read)], true));
+            var digest = (await sharePlatform.ObserveSharesAsync(default)).Items.Single().Fingerprint()!;
+            var fingerprint = new WindowsSmbOwnershipRecord(name, name, WindowsSmbOwnershipLedger.PathHash(shareDirectory.FullName),
+                digest, false, Guid.NewGuid(), digest, null);
+            await shareLedger.UpsertAsync(fingerprint with { CreationOperation = null, CreationSnapshot = null }, default);
+            var historical = (await shareProvider.ObserveSharesAsync(default)).Items.Single();
+            Check(historical is { Ownership: ShareOwnershipEvidence.Unknown, Resource.Value.Managed: false } &&
+                historical.Resource.Actions.All(a => a.Availability == ActionAvailability.Unknown),
+                "A historical digest without a receipt authorized a write");
+            await shareLedger.UpsertAsync(fingerprint, default);
+            var listed = await shareProvider.ObserveSharesAsync(CancellationToken.None);
+            Check(listed.Items.Count == 1 && listed.Items[0].Resource.Value is { Managed: true, Drifted: false },
                 "A freshly created Windows share is owned and never reported as drifted");
-            var updated = await shareProvider.UpdateShareAsync(createRequest.Name, createRequest with { GuestAllowed = true }, Guid.NewGuid(), CancellationToken.None);
-            Check(updated.Succeeded, "An untouched Windows share updates without a false reconciliation refusal");
+            sharePlatform.Lossless = false;
+            var readOnly = (await shareProvider.ObserveSharesAsync(default)).Items.Single();
+            Check(readOnly.Ownership == ShareOwnershipEvidence.Recorded && !readOnly.Resource.Value.Drifted &&
+                readOnly.Resource.Actions.Single(a => a.Action == "edit") is
+                    { Availability: ActionAvailability.Denied, ReasonCode: "permissions_not_representable" } &&
+                await shareLedger.GetAsync(name, default) == fingerprint,
+                "A lossy projection must stay observable without reserving a permission write");
+            sharePlatform.Lossless = true;
+            var restricted = RelaxKonOS.Server.Endpoints.FileServiceEndpoints.RestrictShareActions(listed, false);
+            Check(restricted.Items.Single().Resource.Actions.All(a => a.Availability == ActionAvailability.Denied)
+                && listed.Items.Single().Resource.Actions.Single(a => a.Action == "edit").Availability == ActionAvailability.RequiresConfirmation
+                && listed.Items.Single().Resource.Actions.Single(a => a.Action == "remove") is
+                    { Availability: ActionAvailability.Denied, ReasonCode: "creation_continuity_unverified" },
+                "Read-only policy exposed share management actions or mutated the source observation");
+            Check(sharePlatform.Shares.Count == 1 && await shareLedger.GetAsync(name, default) == fingerprint,
+                "A matching snapshot alone authorized removal without identity continuity");
+            sharePlatform.Complete = false;
+            var partial = await shareProvider.ObserveSharesAsync(default);
+            Check(partial.Summary.Outcome == ObservationOutcome.Partial && partial.Items.Count == 1 &&
+                partial.Items[0].Resource.Actions.All(a => a.Availability == ActionAvailability.Unknown),
+                "Partial enumeration did not preserve read-only rows");
+            sharePlatform.Complete = true;
+            shareLedger.Offline = true;
+            var offline = await shareProvider.ObserveSharesAsync(default);
+            var json = JsonSerializer.Serialize(offline, RelaxKonOsJsonOptions.Default);
+            var decoded = JsonSerializer.Deserialize<Observation<FileShareItem>>(json, RelaxKonOsJsonOptions.Default)!;
+            Check(decoded.Summary.Outcome == ObservationOutcome.Partial &&
+                decoded.Items.Single() is { Ownership: ShareOwnershipEvidence.Unknown, Resource.Value.Managed: false } &&
+                !json.Contains("private ledger error"), "Ledger failure hid native shares or granted management");
+            shareLedger.Offline = false;
+            foreach (var storage in new[] { "sqlite", "memory" })
+            {
+                var missingDb = Path.Combine(shareDirectory.FullName, "missing;ownership.db");
+                var ledgerConfig = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+                {
+                    ["Storage:Provider"] = storage, ["Storage:DatabasePath"] = missingDb
+                }).Build();
+                var durable = new WindowsSmbOwnershipLedger(ledgerConfig, new TestHostEnvironment(shareDirectory.FullName));
+                var observer = new WindowsSmbFileServiceProvider(sharePlatform, durable);
+                var nativeOnly = await observer.ObserveSharesAsync(default);
+                Check(nativeOnly.Summary.Outcome == ObservationOutcome.Partial &&
+                    nativeOnly.Items.Single().Ownership == ShareOwnershipEvidence.Unknown &&
+                    nativeOnly.Items.Single().Resource.Actions.All(action => action.Availability == ActionAvailability.Unknown) &&
+                    !Directory.EnumerateFiles(shareDirectory.FullName).Any(),
+                    "Missing ownership storage created a database or authorized a Windows share");
+                try
+                {
+                    await durable.TryReserveCreationAsync("another", fingerprint.PathHash, Guid.NewGuid(), default);
+                    throw new Exception("Missing durable storage accepted share creation.");
+                }
+                catch (FileServiceReadException) { }
+                Check(sharePlatform.Shares.Count == 1 && !File.Exists(missingDb),
+                    "Share creation reached native dispatch or initialized missing storage");
+                try
+                {
+                    await observer.ObserveSharesAsync(new CancellationToken(true));
+                    throw new Exception("Cancelled ownership read became a partial inventory.");
+                }
+                catch (OperationCanceledException) { }
+            }
+            foreach (var hash in new[] { null, new string('B', 64) })
+            {
+                sharePlatform.DescriptorHash = hash;
+                var observed = (await shareProvider.ObserveSharesAsync(default)).Items.Single().Resource;
+                Check(observed.Value.Drifted && observed.Actions.Single(a => a.Action == "remove").Availability
+                        is ActionAvailability.Unknown or ActionAvailability.Denied,
+                    "Unreadable or changed descriptor cannot authorize removal");
+            }
+            sharePlatform.DescriptorHash = new string('A', 64);
+            await shareLedger.UpsertAsync(fingerprint! with { ReconciliationRequired = true }, default);
+            Check((await shareProvider.ObserveSharesAsync(default)).Items.Single().Ownership == ShareOwnershipEvidence.Pending,
+                "Pending ownership reconciliation blocks matching snapshots");
+            await shareLedger.UpsertAsync(fingerprint!, default);
             sharePlatform.Shares[0] = sharePlatform.Shares[0] with { ReadOnly = true };
-            var drifted = (await shareProvider.ListSharesAsync(CancellationToken.None))[0];
-            var refused = await shareProvider.UpdateShareAsync(createRequest.Name, createRequest, Guid.NewGuid(), CancellationToken.None);
-            Check(drifted.Drifted && !refused.Succeeded && refused.ProblemCode == FileServiceProblemCodes.ReconciliationRequired,
-                "An externally modified Windows share is still detected as drifted and refuses overwrite");
+            var drifted = (await shareProvider.ObserveSharesAsync(default)).Items.Single().Resource;
+            Check(drifted.Value.Drifted && drifted.Actions.All(a => a.Availability == ActionAvailability.Denied),
+                "External change must block managed writes");
         }
-        finally { shareDirectory.Delete(); }
+        finally { shareDirectory.Delete(recursive: true); }
         // Host-side share failures must not be reported as an invalid configuration: the Helper has
         // already validated the payload before it touches the Windows API.
         Check(LinuxSambaPlatformAdapter.Problem(new(false, 1, Error: "Windows SMB share health check failed", ProblemCode: RelaxKonOS.Protocol.Privileged.PrivilegedProblemCode.InternalError))
@@ -198,12 +309,21 @@ public static class FileServiceChecks
         public Task<RelaxKonOS.Protocol.Privileged.PrivilegedOperationResult> DetectAsync(Guid operationId, CancellationToken ct) => TimedOut();
         public Task<RelaxKonOS.Protocol.Privileged.PrivilegedOperationResult> InstallAsync(Guid operationId, CancellationToken ct) => TimedOut();
         public Task<RelaxKonOS.Protocol.Privileged.PrivilegedOperationResult> ServiceAsync(RelaxKonOS.Protocol.Privileged.SmbServiceAction action, Guid operationId, CancellationToken ct) => TimedOut();
-        public Task<RelaxKonOS.Protocol.Privileged.PrivilegedOperationResult> ReadManagedConfigurationAsync(Guid operationId, CancellationToken ct) => TimedOut();
+        public Task<RelaxKonOS.Protocol.Privileged.PrivilegedOperationResult> ObserveWindowsSharesAsync(Guid operationId, CancellationToken ct) => TimedOut();
+        public Task<PrivilegedOperationResult> ApplyWindowsPermissionsAsync(SmbWindowsPermissionWrite write, Guid operationId, CancellationToken ct) => TimedOut();
+        internal Func<SmbWindowsPermissionsQuery, SmbWindowsPermissionsEvidence>? Permissions;
+        public Task<PrivilegedOperationResult> PreviewWindowsPermissionsAsync(SmbWindowsPermissionsQuery query, Guid operationId, CancellationToken ct) =>
+            Permissions == null ? TimedOut() : Task.FromResult(new PrivilegedOperationResult(true,
+                OutputBase64: Convert.ToBase64String(JsonSerializer.SerializeToUtf8Bytes(Permissions(query)))));
+        internal Func<SmbWindowsRemarkQuery, SmbWindowsRemarkEvidence>? Remark;
+        public Task<PrivilegedOperationResult> PreviewWindowsRemarkAsync(SmbWindowsRemarkQuery query, Guid operationId, CancellationToken ct) =>
+            Remark == null ? TimedOut() : Task.FromResult(new PrivilegedOperationResult(true,
+                OutputBase64: Convert.ToBase64String(JsonSerializer.SerializeToUtf8Bytes(Remark(query)))));
+        public Task<PrivilegedOperationResult> PreviewLinuxPatchAsync(SmbLinuxPatchQuery query, Guid operationId, CancellationToken ct) => TimedOut();
+        public Task<RelaxKonOS.Protocol.Privileged.PrivilegedOperationResult> ObserveLinuxSharesAsync(Guid operationId, CancellationToken ct) => TimedOut();
         public Task<RelaxKonOS.Protocol.Privileged.PrivilegedOperationResult> ReadUsersAsync(Guid operationId, CancellationToken ct) => TimedOut();
-        public Task<RelaxKonOS.Protocol.Privileged.PrivilegedOperationResult> ApplyLinuxConfigurationAsync(IReadOnlyList<RelaxKonOS.Protocol.Privileged.SmbManagedShareRequest> shares, Guid operationId, CancellationToken ct) => TimedOut();
-        public Task<RelaxKonOS.Protocol.Privileged.PrivilegedOperationResult> ApplyWindowsShareAsync(RelaxKonOS.Protocol.Privileged.SmbManagedShareRequest share, string? snapshot, Guid operationId, CancellationToken ct) => TimedOut();
-        public Task<RelaxKonOS.Protocol.Privileged.PrivilegedOperationResult> RemoveWindowsShareAsync(string id, string? snapshot, Guid operationId, CancellationToken ct) => TimedOut();
-        public Task<RelaxKonOS.Protocol.Privileged.PrivilegedOperationResult> SetWindowsServerSecurityAsync(string? snapshot, Guid operationId, CancellationToken ct) => TimedOut();
+        public Task<RelaxKonOS.Protocol.Privileged.PrivilegedOperationResult> PreviewWindowsCreationAsync(SmbManagedShareRequest share, Guid operationId, CancellationToken ct) => TimedOut();
+        public Task<PrivilegedOperationResult> CreateWindowsShareAsync(SmbManagedShareRequest share, SmbWindowsCreationEvidence evidence, Guid operationId, CancellationToken ct) => TimedOut();
         public Task<RelaxKonOS.Protocol.Privileged.PrivilegedOperationResult> SetUserEnabledAsync(string username, bool enabled, Guid operationId, CancellationToken ct) => TimedOut();
         public Task<RelaxKonOS.Protocol.Privileged.PrivilegedOperationResult> SetUserPasswordAsync(string username, string password, Guid operationId, CancellationToken ct) => TimedOut();
     }
@@ -215,7 +335,8 @@ public static class FileServiceChecks
         public FileServiceProtocol Protocol => FileServiceProtocol.Smb;
         public bool IsApplicable => true;
         public Task<FileServiceStatusDto> GetStatusAsync(CancellationToken ct) => Task.FromResult(new FileServiceStatusDto(FileServiceProtocol.Smb, FileServiceRuntimeState.Running, "fake", true, true));
-        public Task<FileServiceCapabilitiesDto> GetCapabilitiesAsync(CancellationToken ct) => Task.FromResult(new FileServiceCapabilitiesDto(true, false, false, true, false));
+        public FileServiceCapabilitiesDto Capabilities { get; set; } = new(true, true, true, false, true, true, true, true, true, true, true, null);
+        public Task<FileServiceCapabilitiesDto> GetCapabilitiesAsync(CancellationToken ct) => Task.FromResult(Capabilities);
         public Task<FileServiceOperationResultDto> InstallAsync(Guid id, CancellationToken ct) => Task.FromResult(new FileServiceOperationResultDto(id, true));
         public async Task<FileServiceOperationResultDto> LifecycleAsync(SmbLifecycleAction action, Guid id, CancellationToken ct)
         {
@@ -225,71 +346,119 @@ public static class FileServiceChecks
             try { await Task.Delay(10, ct); return new(id, true); }
             finally { Interlocked.Decrement(ref _activeLifecycleCalls); }
         }
-        public Task<IReadOnlyList<FileShareDto>> ListSharesAsync(CancellationToken ct) => Task.FromResult<IReadOnlyList<FileShareDto>>([]);
-        public Task<FileServiceOperationResultDto> CreateShareAsync(UpsertFileShareRequest request, Guid id, CancellationToken ct) => Task.FromResult(new FileServiceOperationResultDto(id, true));
-        public Task<FileServiceOperationResultDto> UpdateShareAsync(string id, UpsertFileShareRequest request, Guid operationId, CancellationToken ct) => Task.FromResult(new FileServiceOperationResultDto(operationId, true));
-        public Task<FileServiceOperationResultDto> DeleteShareAsync(string id, Guid operationId, CancellationToken ct) => Task.FromResult(new FileServiceOperationResultDto(operationId, true));
+        internal Action? OnObserve;
+        internal Func<FileShareItem>? Observed;
+        public Task<Observation<FileShareItem>> ObserveSharesAsync(CancellationToken ct)
+        {
+            OnObserve?.Invoke();
+            var item = Observed?.Invoke() ?? ShareObservations.Item("fixture", new("Team", "Team", "/data", null, true, true, false, [], false),
+                ShareOwnershipEvidence.NoRecord, "revision", true, true) with { ShareAcl = new(ShareAclKind.Present, true, true) };
+            return Task.FromResult(new Observation<FileShareItem>(ObservationSummary.Create(DateTimeOffset.UtcNow,
+                [new("fixture", ObservationSourceStatus.Succeeded, [])]), [item]));
+        }
         public Task<IReadOnlyList<FileServiceUserDto>> ListUsersAsync(CancellationToken ct) => Task.FromResult<IReadOnlyList<FileServiceUserDto>>([]);
         public Task<FileServiceOperationResultDto> SetUserEnabledAsync(string username, bool enabled, Guid id, CancellationToken ct) => Task.FromResult(new FileServiceOperationResultDto(id, true));
         public Task<FileServiceOperationResultDto> SetUserPasswordAsync(string username, string password, Guid id, CancellationToken ct) => Task.FromResult(new FileServiceOperationResultDto(id, true));
     }
     private sealed class FakeWindowsPlatform : IWindowsSmbPlatformAdapter
     {
-        public int SecurityCalls { get; private set; }
-        public bool FailSecurityWithDrift { get; set; }
         public List<FileShareDto> Shares { get; } = [];
         public Task<FileServiceStatusDto> DetectAsync(CancellationToken ct) => Task.FromResult(new FileServiceStatusDto(FileServiceProtocol.Smb, FileServiceRuntimeState.Running, "fake", true, true));
         public Task<FileServiceOperationResultDto> InstallAsync(Guid id, CancellationToken ct) => Task.FromResult(new FileServiceOperationResultDto(id, true));
         public Task<FileServiceOperationResultDto> LifecycleAsync(SmbLifecycleAction action, Guid id, CancellationToken ct) => Task.FromResult(new FileServiceOperationResultDto(id, true));
-        public Task<IReadOnlyList<FileShareDto>> ReadManagedSharesAsync(CancellationToken ct) => Task.FromResult<IReadOnlyList<FileShareDto>>(Shares.ToArray());
-        public Task<FileServiceOperationResultDto> ApplyShareAsync(FileShareDto share, string? snapshot, Guid id, CancellationToken ct)
+        public bool Complete { get; set; } = true;
+        public string? DescriptorHash = new string('A', 64);
+        public bool ChangeAfterWrite;
+        public bool LoseCreationReceipt;
+        public int CreationCalls;
+        public string CreationProof = new('B', 64);
+        public bool Lossless = true;
+        private SmbWindowsItem Describe(FileShareDto x) => new(x,
+            DescriptorHash == null ? SmbDaclState.Unreadable : SmbDaclState.Present,
+            DescriptorHash, false, false, uint.MaxValue, 0, DescriptorHash != null && Lossless);
+        public Task<SmbWindowsInventory> ObserveSharesAsync(CancellationToken ct) =>
+            Task.FromResult(new SmbWindowsInventory(Complete, Shares.Select(Describe).ToArray()));
+        public Task<SmbWindowsCreationEvidence?> PreviewCreationAsync(FileShareDto share, CancellationToken ct) =>
+            Task.FromResult<SmbWindowsCreationEvidence?>(new(Describe(share).Fingerprint()!, CreationProof));
+        public Task<WindowsShareWrite> CreateShareAsync(FileShareDto share, SmbWindowsCreationEvidence evidence, Guid id, CancellationToken ct)
         {
-            Shares.RemoveAll(item => item.Id == share.Id); Shares.Add(share with { Managed = true });
-            return Task.FromResult(new FileServiceOperationResultDto(id, true));
+            CreationCalls++;
+            var digest = Describe(share).Fingerprint();
+            if (Shares.Any(item => item.Id == share.Id)) throw new Exception("Duplicate share reached creation");
+            Shares.Add(share with { Managed = true, Description = ChangeAfterWrite ? "external" : share.Description });
+            if (LoseCreationReceipt) throw new IOException("Lost creation reply");
+            return Task.FromResult(new WindowsShareWrite(new(id, true), digest));
         }
-        public Task<FileServiceOperationResultDto> RemoveShareAsync(string id, string? snapshot, Guid operationId, CancellationToken ct)
-        {
-            Shares.RemoveAll(item => item.Id == id);
-            return Task.FromResult(new FileServiceOperationResultDto(operationId, true));
-        }
-        public Task<WindowsSmbSecurityOperationResult> ApplyServerSecurityAsync(string? expectedSnapshot, Guid operationId, CancellationToken ct)
-        {
-            SecurityCalls++;
-            return Task.FromResult(FailSecurityWithDrift
-                ? new WindowsSmbSecurityOperationResult(new(operationId, false, FileServiceProblemCodes.ReconciliationRequired), null)
-                : new WindowsSmbSecurityOperationResult(new(operationId, true), "security-snapshot"));
-        }
+
     }
     private sealed class FakeLinuxPlatform(FileServiceStatusDto status) : ISambaPlatformAdapter
     {
         public Task<FileServiceStatusDto> DetectAsync(CancellationToken ct) => Task.FromResult(status);
         public Task<FileServiceOperationResultDto> InstallAsync(Guid id, CancellationToken ct) => Task.FromResult(new FileServiceOperationResultDto(id, true));
         public Task<FileServiceOperationResultDto> LifecycleAsync(SmbLifecycleAction action, Guid id, CancellationToken ct) => Task.FromResult(new FileServiceOperationResultDto(id, true));
-        public Task<IReadOnlyList<FileShareDto>> ReadManagedSharesAsync(CancellationToken ct) => Task.FromResult<IReadOnlyList<FileShareDto>>([]);
+        public Task<Observation<FileShareItem>> ObserveSharesAsync(CancellationToken ct) => Task.FromResult(ShareObservations.Missing("fixture"));
         public Task<IReadOnlyList<FileServiceUserDto>> ReadUsersAsync(CancellationToken ct) => Task.FromResult<IReadOnlyList<FileServiceUserDto>>([]);
-        public Task<FileServiceOperationResultDto> ApplySharesAsync(IReadOnlyList<FileShareDto> current, Guid operationId, CancellationToken ct) => Task.FromResult(new FileServiceOperationResultDto(operationId, true));
         public Task<FileServiceOperationResultDto> SetUserAsync(string username, bool enabled, string? password, Guid id, CancellationToken ct) => Task.FromResult(new FileServiceOperationResultDto(id, true));
     }
     private sealed class ReplayCheckingSmbTransport : RelaxKonOS.Server.Privileged.IPrivilegedOperationTransport
     {
         public HashSet<Guid> RequestIds { get; } = [];
+        public bool WrongOperation;
+        public bool WrongProof;
+        public PermissionOutcome PermissionResult = PermissionOutcome.Committed;
         public Task<RelaxKonOS.Protocol.Privileged.PrivilegedOperationResult> ExecuteAsync(RelaxKonOS.Protocol.Privileged.PrivilegedOperationRequest request, CancellationToken cancellationToken = default)
         {
             if (!RequestIds.Add(request.OperationId!.Value))
                 return Task.FromResult(new RelaxKonOS.Protocol.Privileged.PrivilegedOperationResult(false, ProblemCode: RelaxKonOS.Protocol.Privileged.PrivilegedProblemCode.Conflict));
-            var snapshot = new RelaxKonOS.Protocol.Privileged.SmbWindowsServerSecuritySnapshot("security", false, true, true, true, true);
-            return Task.FromResult(new RelaxKonOS.Protocol.Privileged.PrivilegedOperationResult(true,
-                OutputBase64: Convert.ToBase64String(System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(snapshot))));
+            if (request.Operation == PrivilegedOperationKind.SmbApplyWindowsPermissions)
+            {
+                var write = request.SmbWindowsPermissionWrite!;
+                Check(!cancellationToken.CanBeCanceled && write.IsValid() && request.SmbShare == null,
+                    "Permission dispatch mixed a full replacement or retained cancellation.");
+                var receipt = new SmbWindowsPermissionReceipt(WrongOperation ? Guid.NewGuid() : request.OperationId.Value,
+                    WrongProof ? "different" : write.Evidence.Proof, PermissionResult);
+                return Task.FromResult(new PrivilegedOperationResult(true,
+                    OutputBase64: Convert.ToBase64String(JsonSerializer.SerializeToUtf8Bytes(receipt))));
+            }
+            return Task.FromResult(new RelaxKonOS.Protocol.Privileged.PrivilegedOperationResult(
+                request.Operation == RelaxKonOS.Protocol.Privileged.PrivilegedOperationKind.SmbCreateWindowsShare,
+                OutputBase64: Convert.ToBase64String(JsonSerializer.SerializeToUtf8Bytes(new SmbWindowsWriteReceipt(WrongOperation ? Guid.NewGuid() : request.OperationId.Value, request.SmbCreationEvidence!)))));
         }
     }
     private sealed class FakeWindowsLedger : IWindowsSmbOwnershipLedger
     {
         private readonly Dictionary<string, WindowsSmbOwnershipRecord> _shares = new(StringComparer.Ordinal);
         private WindowsSmbServerSecurityRecord? _security;
+        public Action? AfterReserve;
+        public Task<bool> TryReserveCreationAsync(string name, string pathHash, Guid operation, CancellationToken ct)
+        {
+            var reserved = _shares.TryAdd(name, new(name, name, pathHash, "", true, operation, null, operation));
+            if (reserved) AfterReserve?.Invoke();
+            return Task.FromResult(reserved);
+        }
+
+        internal bool FailCompletion;
+        public Task<bool> TryCompleteAsync(string name, Guid operation, string fingerprint, CancellationToken ct)
+        {
+            if (FailCompletion) throw new IOException("unavailable");
+            if (!_shares.TryGetValue(name, out var row) || row.PendingOperation != operation) return Task.FromResult(false);
+            _shares[name] = row with { SnapshotHash = fingerprint, CreationSnapshot = row.CreationSnapshot ?? fingerprint,
+                ReconciliationRequired = false, PendingOperation = null };
+            return Task.FromResult(true);
+        }
+
+        public Task<bool> TryBeginChangeAsync(WindowsSmbOwnershipRecord expected, Guid operation, CancellationToken ct)
+        {
+            if (expected.ReconciliationRequired || _shares.GetValueOrDefault(expected.Id) != expected)
+                return Task.FromResult(false);
+            _shares[expected.Id] = expected with { ReconciliationRequired = true, PendingOperation = operation };
+            return Task.FromResult(true);
+        }
         public Task<WindowsSmbOwnershipRecord?> GetAsync(string id, CancellationToken ct) => Task.FromResult(_shares.GetValueOrDefault(id));
-        public Task<IReadOnlyDictionary<string, WindowsSmbOwnershipRecord>> ListAsync(CancellationToken ct) => Task.FromResult<IReadOnlyDictionary<string, WindowsSmbOwnershipRecord>>(_shares);
+        public bool Offline;
+        public Task<IReadOnlyDictionary<string, WindowsSmbOwnershipRecord>> ListAsync(CancellationToken ct) =>
+            Offline ? throw new IOException("private ledger error") : Task.FromResult<IReadOnlyDictionary<string, WindowsSmbOwnershipRecord>>(_shares);
         public Task UpsertAsync(WindowsSmbOwnershipRecord record, CancellationToken ct) { _shares[record.Id] = record; return Task.CompletedTask; }
-        public Task RemoveAsync(string id, CancellationToken ct) { _shares.Remove(id); return Task.CompletedTask; }
         public Task<WindowsSmbServerSecurityRecord?> GetServerSecurityAsync(CancellationToken ct) => Task.FromResult(_security);
         public Task UpsertServerSecurityAsync(WindowsSmbServerSecurityRecord record, CancellationToken ct) { _security = record; return Task.CompletedTask; }
     }

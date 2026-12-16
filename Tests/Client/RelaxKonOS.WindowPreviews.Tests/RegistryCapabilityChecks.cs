@@ -36,6 +36,7 @@ internal static class RegistryCapabilityChecks
         var request = new CreateRegistryKeyRequest(RegistryScope.User, "fixture");
 
         await RejectAsync<UnauthorizedAccessException>(() => registry.GetContextAsync());
+        await RejectAsync<UnauthorizedAccessException>(() => registry.CheckElevationAsync(new(true, [target], false)));
         await RejectAsync<UnauthorizedAccessException>(() => scoped.CreateKeyAsync(request));
         permissions.Read = true;
         await RejectAsync<UnauthorizedAccessException>(() => scoped.CreateKeyAsync(request));
@@ -82,6 +83,7 @@ internal static class RegistryCapabilityChecks
         public bool Write { get; set; }
         public bool IsGranted(AppId id, string permission) => id.Value == "relaxkonos.registry"
             && (permission == AppPermissions.ServerRegistryRead && Read || permission == AppPermissions.ServerRegistryWrite && Write);
+        public long GetRevision(AppId id, string permission) => 0;
         public AppPermissionStatus GetUserDecision(AppId id, string permission) => AppPermissionStatus.Undecided;
         public AppPermissionStatus GetStatus(AppId id, string permission) =>
             IsGranted(id, permission) ? AppPermissionStatus.Granted : AppPermissionStatus.Denied;

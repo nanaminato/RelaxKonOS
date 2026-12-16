@@ -28,6 +28,8 @@ internal static class EditorDraftStateChecks
 {
     public static void Run()
     {
+        InvalidEditorBytes();
+        NotepadEncodings();
         Notepad();
         NotepadSearch();
         CodeEditor();
@@ -36,6 +38,7 @@ internal static class EditorDraftStateChecks
         CodeEditorWindowClose();
         CodeEditorSavePicker();
         CodeEditorWriteReceipt();
+        ConditionalReceipts();
         CodeEditorPreviews();
         Console.WriteLine("Editor draft state checks passed.");
     }
@@ -165,6 +168,84 @@ internal static class EditorDraftStateChecks
         finally { host.Close(); }
     }
 
+    private static void ConditionalReceipts()
+    {
+        var files = new RecordingExplorerClient { ReadResult = "other"u8.ToArray() };
+        var writer = new ReceiptWriter();
+        using var model = new CodeEditorViewModel(key => key, ExplorerEditorWorkspaceFiles.Wrap(files), conditionalWriter: writer)
+        {
+            RequestSavePathAsync = _ => Task.FromResult<string?>("/project/test.cs")
+        };
+        model.NewDocumentCommand.Execute(null);
+        model.Text = "draft";
+        var doc = model.ActiveDocument!;
+        var save = model.SaveDocumentAsync(doc);
+        writer.Reply.SetResult(new string('0', 64));
+        Pump(() => save.IsCompleted);
+        Check(!save.Result && doc.IsDirty && doc.Path is null && doc.Version is null && files.ReadCount == 1
+            && writer.Calls == 1 && files.WriteCount == 0, "A wrong digest must not become the baseline or trigger a retry.");
+
+        writer.Reply = new();
+        files.ReadResult = "draft"u8.ToArray();
+        save = model.SaveDocumentAsync(doc);
+        writer.Reply.SetResult("bad");
+        Pump(() => save.IsCompleted);
+        var digest = RelaxKonOS.Protocol.Git.GitTextFileWrite.Version("draft"u8);
+        Check(save.Result && doc.Version == digest && files.ReadCount == 2 && writer.Calls == 2,
+            "A mismatched receipt requires original bytes before advancing the baseline.");
+
+        model.Text = "next";
+        writer.Reply = new();
+        save = model.SaveDocumentAsync(doc);
+        doc.Version = digest;
+        writer.Reply.SetException(new TimeoutException());
+        Pump(() => save.IsCompleted);
+        Check(!save.Result && doc.IsDirty && doc.Version == digest && files.ReadCount == 2 && writer.Calls == 3,
+            "A new baseline with identical bytes invalidates the old request before readback.");
+        files.PendingRead = new();
+        var refresh = model.RefreshOpenDocumentsAsync();
+        writer.Reply = new();
+        save = model.SaveDocumentAsync(doc);
+        var latest = RelaxKonOS.Protocol.Git.GitTextFileWrite.Version("next"u8);
+        writer.Reply.SetResult(latest);
+        Pump(() => save.IsCompleted);
+        files.PendingRead.SetResult("draft"u8.ToArray());
+        Pump(() => refresh.IsCompleted);
+        Check(save.Result && refresh.IsCompletedSuccessfully && doc.Version == latest && doc.Text == "next"
+            && !doc.IsDirty && !doc.HasExternalChanges, "A read begun before a successful save cannot restore the old baseline.");
+        model.IsProjectWorkspace = true;
+        model.Text = new string('界', RelaxKonOS.Protocol.Git.GitTextFileWrite.MaximumBytes / 3 + 1);
+        Check(!model.SaveDocumentAsync(doc).GetAwaiter().GetResult() && writer.Calls == 4 && doc.IsDirty
+            && model.StatusText.Contains("project_limit"), "Project saves enforce the byte limit after encoding.");
+        model.Text = "new draft";
+        doc.Version = null;
+        Check(!model.SaveDocumentAsync(doc).GetAwaiter().GetResult() && writer.Calls == 4 && files.WriteCount == 0,
+            "An existing document without a version cannot be submitted as a creation.");
+
+        doc.Version = latest;
+        model.RequestSavePathAsync = _ => Task.FromResult<string?>("/project/copy.cs");
+        writer.Reply = new();
+        var copy = model.SaveAsCommand.ExecuteAsync(null);
+        doc.Text = "newer draft";
+        writer.Reply.SetResult(RelaxKonOS.Protocol.Git.GitTextFileWrite.Version("new draft"u8));
+        Pump(() => copy.IsCompleted);
+        Check(copy.IsCompletedSuccessfully && writer.Calls == 5 && doc.Path == "/project/test.cs"
+            && doc.Version == latest && doc.Text == "newer draft" && doc.IsDirty && doc.HasExternalChanges,
+            "A completed copy cannot clear the original file conflict when the draft changed during Save As.");
+    }
+
+    private sealed class ReceiptWriter : RelaxKonOS.AppSDK.IEditorFileWriter
+    {
+        public TaskCompletionSource<string> Reply { get; set; } = new();
+        public int Calls { get; private set; }
+        public Task<string> WriteEditorFileAsync(string path, byte[] content, string? expectedVersion, CancellationToken ct)
+        {
+            Calls++;
+            Array.Clear(content);
+            return Reply.Task;
+        }
+    }
+
     private sealed class InterruptedWriter : RelaxKonOS.AppSDK.IEditorFileWriter
     {
         public string? ExpectedVersion { get; private set; }
@@ -248,7 +329,7 @@ internal static class EditorDraftStateChecks
     private static void NotepadSearch()
     {
         using var model = new NotepadViewModel(new NotepadText(RelaxKonOS.Client.App.Services.GetRequiredService<LocalizationService>()),
-            (path, _) => Task.FromResult<byte[]?>(path == "/missing" ? null : "Sun moon SUN"u8.ToArray()), null)
+            (path, _) => Task.FromResult(Versioned(path == "/missing" ? null : "Sun moon SUN"u8.ToArray())), null)
         {
             RequestDocumentChoiceAsync = () => Task.FromResult(DocumentCloseChoice.Discard)
         };
@@ -429,11 +510,75 @@ internal static class EditorDraftStateChecks
         finally { host.Close(); }
     }
 
+    private static void InvalidEditorBytes()
+    {
+        const string path = "/remote/encoding.txt";
+        var files = new RecordingExplorerClient { ReadResult = "original"u8.ToArray() };
+        using var note = new NotepadViewModel(new NotepadText(RelaxKonOS.Client.App.Services.GetRequiredService<LocalizationService>()),
+            async (target, ct) => Versioned(await files.ReadFileAsync(target, ct)), new DraftWriter(files))
+        {
+            RequestDocumentChoiceAsync = () => Task.FromResult(DocumentCloseChoice.Discard),
+        };
+        using var code = new CodeEditorViewModel(key => key, ExplorerEditorWorkspaceFiles.Wrap(files));
+        note.OpenPathAsync(path).GetAwaiter().GetResult();
+        note.Text = "draft";
+        code.OpenPathAsync(path).GetAwaiter().GetResult();
+        var tab = code.ActiveDocument!;
+        var version = tab.Version;
+        foreach (var invalid in new byte[][] { [0xe4, 0xb8], [0xff, 0xfe, 0x41], [0, 0, 0xfe, 0xff, 1] })
+        {
+            files.ReadResult = invalid;
+            note.OpenPathAsync("/remote/other.txt").GetAwaiter().GetResult();
+            code.RefreshOpenDocumentsAsync().GetAwaiter().GetResult();
+            code.OpenPathAsync(path, forceReload: true).GetAwaiter().GetResult();
+            Check(note.CurrentPath == path && note.Text == "draft" && note.IsDirty && files.WriteCount == 0,
+                "A malformed file must not replace the Notepad draft.");
+            Check(tab.HasExternalChanges && tab.Version == version && tab.Text == "original" && code.Text == tab.Text
+                && code.EncodingName == "UTF-8" && code.StatusText.Contains("invalid_encoding"),
+                "Malformed external bytes must not become an editable baseline.");
+        }
+        files.ReadResult = TextFileEncodings.Encode("更新\uFFFD", "UTF-16 BE");
+        code.RefreshOpenDocumentsAsync().GetAwaiter().GetResult();
+        Check(code.Text == "更新\uFFFD" && code.EncodingName == "UTF-16 BE" && !tab.HasExternalChanges
+            && tab.Version == RelaxKonOS.Protocol.Git.GitTextFileWrite.Version(files.ReadResult),
+            "A valid BOM change and a literal replacement character must reload normally.");
+    }
+
+    private static void NotepadEncodings()
+    {
+        const string path = "/remote/notes.txt";
+        const string original = "中文\r\nabc\n行";
+        var files = new RecordingExplorerClient();
+        var writer = new DraftWriter(files);
+        using var model = new NotepadViewModel(new NotepadText(RelaxKonOS.Client.App.Services.GetRequiredService<LocalizationService>()),
+            async (target, ct) => Versioned(await files.ReadFileAsync(target, ct)), writer);
+        foreach (var encoding in new[] { "UTF-8 BOM", "UTF-16 LE", "UTF-16 BE", "UTF-32 LE", "UTF-32 BE", "UTF-8" })
+        {
+            files.ReadResult = TextFileEncodings.Encode(original, encoding);
+            model.OpenPathAsync(path).GetAwaiter().GetResult();
+            Check(model.EncodingName == encoding && model.DefaultEncodingName == "UTF-8" && model.Text == original,
+                $"Notepad must detect {encoding} without changing the workspace preference.");
+            model.Text += "!";
+            model.SaveCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+            Check(!model.IsDirty && writer.ExpectedVersion == RelaxKonOS.Protocol.Git.GitTextFileWrite.Version(files.ReadResult)
+                && writer.Content.SequenceEqual(TextFileEncodings.Encode(original + "!", encoding)),
+                $"Notepad lost the original baseline, BOM or mixed line endings for {encoding}.");
+        }
+        model.DefaultEncodingName = "GB18030";
+        files.ReadResult = TextFileEncodings.Encode(original, "GB18030");
+        model.OpenPathAsync(path).GetAwaiter().GetResult();
+        Check(model.Text == original && model.EncodingName == "GB18030", "No BOM must respect the default.");
+        files.ReadResult = TextFileEncodings.Encode(original, "UTF-8 BOM");
+        model.OpenPathAsync(path, "UTF-8").GetAwaiter().GetResult();
+        Check(model.Text == original && model.EncodingName == "UTF-8" && model.DefaultEncodingName == "GB18030",
+            "Explicit reopen must take precedence over both BOM and default.");
+    }
+
     private static void Notepad()
     {
         var files = new RecordingExplorerClient();
         using var notepad = new NotepadViewModel(new NotepadText(RelaxKonOS.Client.App.Services.GetRequiredService<LocalizationService>()),
-            files.ReadFileAsync, async (path, bytes, ct) => { await files.WriteFileAsync(path, bytes, ct); })
+            async (path, ct) => Versioned(await files.ReadFileAsync(path, ct)), new DraftWriter(files))
         {
             RequestDocumentChoiceAsync = () => Task.FromResult(DocumentCloseChoice.Discard),
         };
@@ -976,6 +1121,23 @@ internal static class EditorDraftStateChecks
     }
 
     /// <summary>Minimal file client: only reads and writes are exercised by these editors.</summary>
+    private static RelaxKonOS.AppSDK.ServerFileContentResult Versioned(byte[]? content) =>
+        new(RelaxKonOS.AppSDK.AppCapabilityResult.Succeeded, content,
+            content == null ? null : RelaxKonOS.Protocol.Git.GitTextFileWrite.Version(content));
+
+    private sealed class DraftWriter(RecordingExplorerClient files) : RelaxKonOS.AppSDK.IEditorFileWriter
+    {
+        public byte[] Content { get; private set; } = [];
+        public string? ExpectedVersion { get; private set; }
+        public async Task<string> WriteEditorFileAsync(string path, byte[] content, string? expectedVersion, CancellationToken ct)
+        {
+            ExpectedVersion = expectedVersion;
+            Content = content.ToArray();
+            await files.WriteFileAsync(path, content, ct);
+            return RelaxKonOS.Protocol.Git.GitTextFileWrite.Version(content);
+        }
+    }
+
     private sealed class RecordingExplorerClient : IExplorerClient
     {
         public byte[]? ReadResult { get; set; }

@@ -114,8 +114,8 @@ public sealed class FileServicesPackageApp : IExternalRemoteApplication
         model.RequestSambaPasswordAsync = () => owner.ShowDialogAsync<string?>(Label("file_services.samba_password"),
             dialog => new FileServicesPasswordDialogView(dialog, Label, Label("file_services.samba_password"),
                 Label("file_services.password_rules"), validate: FileServicesViewModel.ValidSambaPassword), new Size(460, 210));
-        model.ConfirmDeleteAsync = name => owner.ShowDialogAsync<bool>(Label("file_services.delete"),
-            dialog => FileServicesConfirmationView.RemoveShare(name, dialog, Label), new Size(440, 220));
+        model.ConfirmPatchAsync = summary => owner.ShowDialogAsync<bool>(Label("file_services.patch_submit"),
+            dialog => FileServicesConfirmationView.ApplyPatch(summary, dialog, Label), new Size(560, 360));
         model.ShowShareEditorAsync = ShowShareEditorAsync;
 
         void Dispatch(Action action)
@@ -142,11 +142,14 @@ public sealed class FileServicesPackageApp : IExternalRemoteApplication
 
         async Task ShowShareEditorAsync(bool editing)
         {
+            var confirmPatch = model.ConfirmPatchAsync;
             try
             {
                 var title = Label(editing ? "file_services.share_edit_title" : "file_services.share_new_title");
                 await owner.ShowDialogAsync<bool>(title, dialog =>
                 {
+                    model.ConfirmPatchAsync = summary => dialog.ShowDialogAsync<bool>(Label("file_services.patch_submit"),
+                            review => FileServicesConfirmationView.ApplyPatch(summary, review, Label), new Size(560, 360));
                     model.ConfirmSharePathAsync = path => dialog.ShowDialogAsync<bool>(Label("file_services.path_warning_title"),
                         warning => FileServicesConfirmationView.ShareOutsideRoot(path, warning, Label), new Size(480, 260));
                     model.ShowSharePathPickerAsync = async () =>
@@ -170,6 +173,7 @@ public sealed class FileServicesPackageApp : IExternalRemoteApplication
             }
             finally
             {
+                model.ConfirmPatchAsync = confirmPatch;
                 model.ConfirmSharePathAsync = null;
                 model.ShowSharePathPickerAsync = null;
             }

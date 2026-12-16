@@ -21,7 +21,7 @@ internal static class MihomoRuntimeOperations
             return new PrivilegedOperationResult(false, 64, ProblemCode: PrivilegedProblemCode.InvalidRequest, Error: "runtime.request_invalid");
         var valid = request.Operation switch
         {
-            PrivilegedOperationKind.MihomoRuntimeQuery or PrivilegedOperationKind.MihomoRuntimeInventoryQuery
+            PrivilegedOperationKind.MihomoComponentObservation or PrivilegedOperationKind.MihomoRuntimeQuery or PrivilegedOperationKind.MihomoRuntimeInventoryQuery
                 or PrivilegedOperationKind.MihomoRuntimeResponsibilityQuery => input is null,
             PrivilegedOperationKind.MihomoRuntimeTunStop => input is { SourceId: null, Plan: null, Authorization: null,
                 FrozenPlan: null, Confirmed: false, RecoveryOperationId: null, CancelOperationId: null, MihomoTunPublicationId: { } owner }
@@ -64,6 +64,7 @@ internal static class MihomoRuntimeOperations
             return request.Operation switch
             {
                 PrivilegedOperationKind.MihomoRuntimeQuery => Json(await lifecycle.QueryAsync(default, id)),
+                PrivilegedOperationKind.MihomoComponentObservation => Json(await lifecycle.ObserveComponentAsync(default)),
                 PrivilegedOperationKind.MihomoRuntimeInventoryQuery => Json(await lifecycle.QueryAsync(default, includeEnvironment: true)),
                 PrivilegedOperationKind.MihomoRuntimeResponsibilityQuery => Json(await lifecycle.QueryResponsibilityAsync(default)),
                 PrivilegedOperationKind.MihomoRuntimeTunStop => Json(await lifecycle.StopCommittedTunAsync(id, input!.MihomoTunPublicationId!.Value, default, progress)),
@@ -85,7 +86,7 @@ internal static class MihomoRuntimeOperations
             };
         }
         catch (RuntimePolicyException ex) { return new PrivilegedOperationResult(false, 1, Error: ex.ProblemCode, ProblemCode: PrivilegedProblemCode.Conflict); }
-        catch (TimeoutException) when (request.Operation is PrivilegedOperationKind.MihomoRuntimeQuery
+        catch (TimeoutException) when (request.Operation is PrivilegedOperationKind.MihomoComponentObservation or PrivilegedOperationKind.MihomoRuntimeQuery
             or PrivilegedOperationKind.MihomoRuntimeInventoryQuery or PrivilegedOperationKind.MihomoRuntimeResponsibilityQuery
             or PrivilegedOperationKind.MihomoRuntimeTunStop)
         {

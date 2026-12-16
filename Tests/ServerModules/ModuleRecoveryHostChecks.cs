@@ -82,7 +82,7 @@ internal static class ModuleRecoveryHostChecks
             check(host.Limitations.Contains("module-recovery-mode") && !host.Capabilities.Files && !host.Capabilities.Guardian
                 && !host.Capabilities.Docker && !host.Capabilities.PrivilegedOperations,
                 "recovery capabilities do not advertise omitted Core or module business routes");
-            foreach (var route in new[] { "/api/v1.0/git/repositories", "/api/v1.0/files", "/api/v1.0/installations", "/hubs/terminals", OwnerDeviceKeyApiRoutes.Bootstrap })
+            foreach (var route in new[] { "/api/v1.0/git/engine/status", "/api/v1.0/files", "/api/v1.0/installations", "/hubs/terminals", OwnerDeviceKeyApiRoutes.Bootstrap })
                 check((await client.PostAsync(route, null)).StatusCode == HttpStatusCode.NotFound, "recovery host omits business or enrollment route " + route);
             var denied = store.Preview(ModuleTestAuthentication.Admin, request with
                 { Action = ServerModuleAction.Disable, EnabledModuleIds = [], IdempotencyKey = "deny-disable" }, facts);

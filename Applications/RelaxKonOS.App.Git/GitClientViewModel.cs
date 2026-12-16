@@ -13,6 +13,15 @@ using RelaxKonOS.WindowManager;
 
 namespace RelaxKonOS.App.Git;
 
+public sealed record GitFavoriteInput(string Name, string Path);
+
+public sealed record GitProjectItem(string Id, string Name, string Path, string? CurrentBranch = null,
+    GitFavoriteDto? Favorite = null)
+{
+    public static GitProjectItem FromFavorite(GitFavoriteDto favorite) =>
+        new(string.Empty, favorite.DisplayName, favorite.PathHint, Favorite: favorite);
+}
+
 public enum GitClientPage { Overview, Workspace, Log, Remotes }
 
 /// <summary>A display/value pair used by the compact history filter controls.</summary>
@@ -22,7 +31,7 @@ public sealed record GitLogFilterOption(string Value, string Label);
 /// Each window owns its own ViewModel instance — supports multiple projects open simultaneously (MultiWindow instance policy).</summary>
 public sealed partial class GitClientViewModel(IServerGit client, Func<string, string> localize) : ObservableObject
 {
-    public Func<GitRepositoryDto, Task<bool>>? OpenEditorProjectAsync { get; set; }
+    public Func<GitProjectItem, Task<bool>>? OpenEditorProjectAsync { get; set; }
     public Func<string, Task>? OpenPlainFolderAsync { get; set; }
     public Func<Task<bool>>? PrepareEditorOperationAsync { get; set; }
     public Func<GitFileChangeDto, Task>? OpenEditorFileAsync { get; set; }
@@ -38,7 +47,7 @@ public sealed partial class GitClientViewModel(IServerGit client, Func<string, s
         finally { _preparingEditor = false; }
     }
 
-    public ObservableCollection<GitRepositoryDto> Repositories { get; } = [];
+    public ObservableCollection<GitProjectItem> Repositories { get; } = [];
     public ObservableCollection<GitBranchDto> Branches { get; } = [];
     public ObservableCollection<GitCommitDto> Commits { get; } = [];
     public ObservableCollection<GitFileChangeDto> StagedFiles { get; } = [];
@@ -92,7 +101,7 @@ public sealed partial class GitClientViewModel(IServerGit client, Func<string, s
     // disabled state is retained by Avalonia.
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(CanManage), nameof(CanOpenProject))]
-    [NotifyCanExecuteChangedFor(nameof(ApplyPatchFileCommand), nameof(CheckoutReferenceCommand), nameof(OpenWorktreeCommand), nameof(NewTagCommand), nameof(RebaseOntoCommand), nameof(MergeIntoHeadCommand), nameof(ResetHeadCommand), nameof(NewWorktreeCommand), nameof(RemoveWorktreeCommand), nameof(SaveStashCommand), nameof(ApplyStashCommand), nameof(PopStashCommand), nameof(DropStashCommand), nameof(ExportWorkingPatchCommand), nameof(CloneRepositoryCommand), nameof(NewProjectCommand), nameof(OpenProjectCommand), nameof(OpenFolderCommand), nameof(RegisterRepositoryCommand))]
+    [NotifyCanExecuteChangedFor(nameof(ApplyPatchFileCommand), nameof(CheckoutReferenceCommand), nameof(OpenWorktreeCommand), nameof(NewTagCommand), nameof(RebaseOntoCommand), nameof(MergeIntoHeadCommand), nameof(ResetHeadCommand), nameof(NewWorktreeCommand), nameof(RemoveWorktreeCommand), nameof(SaveStashCommand), nameof(ApplyStashCommand), nameof(PopStashCommand), nameof(DropStashCommand), nameof(ExportWorkingPatchCommand), nameof(CloneRepositoryCommand), nameof(NewProjectCommand), nameof(OpenProjectCommand), nameof(OpenFolderCommand), nameof(AddFavoriteCommand), nameof(RemoveFavoriteCommand))]
     [NotifyCanExecuteChangedFor(nameof(RefreshRemotesCommand), nameof(AddRemoteCommand), nameof(EditRemoteCommand),
         nameof(RemoveRemoteCommand), nameof(FetchSelectedRemoteCommand))]
     [NotifyCanExecuteChangedFor(nameof(PullCommand), nameof(PushCommand), nameof(FetchCommand), nameof(RefreshCommand), nameof(ApplyLogFiltersCommand))]
@@ -101,7 +110,7 @@ public sealed partial class GitClientViewModel(IServerGit client, Func<string, s
     [NotifyCanExecuteChangedFor(nameof(FetchBranchCommand), nameof(MergeBranchCommand), nameof(PullBranchCommand), nameof(PushAllBeforeCommand), nameof(PushBranchCommand), nameof(RebaseBranchCommand))]
     [NotifyCanExecuteChangedFor(nameof(RefreshChangesCommand), nameof(RenameBranchCommand), nameof(ResetToCommitCommand), nameof(RevertCommand), nameof(RevertFileChangeCommand))]
     [NotifyCanExecuteChangedFor(nameof(SetUpstreamBranchCommand), nameof(StageFileContextCommand), nameof(UndoCommitCommand), nameof(UnstageFileCommand))]
-    private GitRepositoryDto? _selectedRepository;
+    private GitProjectItem? _selectedRepository;
     [ObservableProperty] private GitClientPage _activePage = GitClientPage.Overview;
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasUpstream), nameof(HasRepositoryStatus))]
@@ -139,7 +148,7 @@ public sealed partial class GitClientViewModel(IServerGit client, Func<string, s
         : string.Format(CultureInfo.CurrentCulture, localize(key), arguments);
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(CanManage), nameof(CanOpenProject))]
-    [NotifyCanExecuteChangedFor(nameof(ApplyPatchFileCommand), nameof(CheckoutReferenceCommand), nameof(OpenWorktreeCommand), nameof(NewTagCommand), nameof(RebaseOntoCommand), nameof(MergeIntoHeadCommand), nameof(ResetHeadCommand), nameof(NewWorktreeCommand), nameof(RemoveWorktreeCommand), nameof(SaveStashCommand), nameof(ApplyStashCommand), nameof(PopStashCommand), nameof(DropStashCommand), nameof(ExportWorkingPatchCommand), nameof(CloneRepositoryCommand), nameof(NewProjectCommand), nameof(OpenProjectCommand), nameof(OpenFolderCommand), nameof(RegisterRepositoryCommand))]
+    [NotifyCanExecuteChangedFor(nameof(ApplyPatchFileCommand), nameof(CheckoutReferenceCommand), nameof(OpenWorktreeCommand), nameof(NewTagCommand), nameof(RebaseOntoCommand), nameof(MergeIntoHeadCommand), nameof(ResetHeadCommand), nameof(NewWorktreeCommand), nameof(RemoveWorktreeCommand), nameof(SaveStashCommand), nameof(ApplyStashCommand), nameof(PopStashCommand), nameof(DropStashCommand), nameof(ExportWorkingPatchCommand), nameof(CloneRepositoryCommand), nameof(NewProjectCommand), nameof(OpenProjectCommand), nameof(OpenFolderCommand), nameof(AddFavoriteCommand), nameof(RemoveFavoriteCommand))]
     [NotifyCanExecuteChangedFor(nameof(RefreshRemotesCommand), nameof(AddRemoteCommand), nameof(EditRemoteCommand),
         nameof(RemoveRemoteCommand), nameof(FetchSelectedRemoteCommand))]
     [NotifyCanExecuteChangedFor(nameof(PullCommand), nameof(PushCommand), nameof(FetchCommand), nameof(RefreshCommand), nameof(ApplyLogFiltersCommand))]
@@ -216,18 +225,10 @@ public sealed partial class GitClientViewModel(IServerGit client, Func<string, s
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(PickerProjects), nameof(ShowNoProjectMatches))]
     private string? _projectSearch;
-    public IReadOnlyList<GitRepositoryDto> PickerProjects => ProjectSearch?.Trim() is { Length: > 0 } query
+    public IReadOnlyList<GitProjectItem> PickerProjects => ProjectSearch?.Trim() is { Length: > 0 } query
         ? Repositories.Where(repo => repo.Name.Contains(query, StringComparison.OrdinalIgnoreCase)
             || repo.Path.Contains(query, StringComparison.OrdinalIgnoreCase)).ToArray()
         : Repositories;
-    private void AddRegisteredProject(GitRepositoryDto repo)
-    {
-        Repositories.Add(repo);
-        OnPropertyChanged(nameof(PickerProjects));
-        OnPropertyChanged(nameof(ShowEmptyProjects));
-        OnPropertyChanged(nameof(ShowNoProjectMatches));
-    }
-
     public bool ShowEmptyProjects => HasLoadedRepositories && Repositories.Count == 0;
     public bool ShowNoProjectMatches => HasLoadedRepositories && Repositories.Count > 0 && PickerProjects.Count == 0;
     [ObservableProperty] private string? _repositoryLoadError;
@@ -257,7 +258,7 @@ public sealed partial class GitClientViewModel(IServerGit client, Func<string, s
     public Func<ManagedWindow?, Task>? ShowConflictResolutionDialogAsync { get; set; }
     /// <summary>Offers merge/rebase integration when a push is rejected because the remote advanced.</summary>
     public Func<ManagedWindow?, Task<GitPullRequest?>>? ShowPushRejectedDialogAsync { get; set; }
-    public Func<Task<GitRepositoryRegistration?>>? ShowRegisterRepositoryDialogAsync { get; set; }
+    public Func<Task<GitFavoriteInput?>>? ShowFavoriteDialogAsync { get; set; }
     public Func<string, Task<bool>>? ShowConfirmAsync { get; set; }
     /// <summary>Assigned by the app shell so operations can surface an unavailable engine immediately.</summary>
     public Func<Task>? ShowGitUnavailableAsync { get; set; }
@@ -350,7 +351,7 @@ public sealed partial class GitClientViewModel(IServerGit client, Func<string, s
         _timer.Start();
     }
 
-    /// <summary>Reloads the registered repository list (project picker source) without leaving picker mode.</summary>
+    /// <summary>Reloads the current user’s favorites (project picker source) without leaving picker mode.</summary>
     [RelayCommand]
     public async Task RefreshRepositoriesAsync()
     {
@@ -358,12 +359,12 @@ public sealed partial class GitClientViewModel(IServerGit client, Func<string, s
         IsLoadingRepositories = true;
         HasLoadedRepositories = false;
         RepositoryLoadError = null;
-        Log("RefreshRepositoriesAsync 开始调用 client.ListRepositoriesAsync …");
+        Log("RefreshRepositoriesAsync 开始调用 client.ListFavoritesAsync …");
         try
         {
-            var repos = await client.ListRepositoriesAsync();
+            var repos = await client.ListFavoritesAsync();
             Repositories.Clear();
-            foreach (var repo in repos) Repositories.Add(repo);
+            foreach (var favorite in repos) Repositories.Add(GitProjectItem.FromFavorite(favorite));
             HasLoadedRepositories = true;
             Log($"RefreshRepositoriesAsync 完成，项目数={Repositories.Count}");
         }

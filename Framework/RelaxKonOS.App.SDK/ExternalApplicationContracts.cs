@@ -116,7 +116,9 @@ public interface ITerminalWorkspacePreferences
     RelaxKonOS.Protocol.Registry.TerminalPaddingSettings Padding { get; }
     IDisposable Observe(Action changed);
     Task LoadAsync();
-    Task SaveAsync(RelaxKonOS.Protocol.Workspace.TerminalSettingsDto appearance);
+    long? AppearanceRevision { get; }
+    Task<RelaxKonOS.Protocol.Workspace.WorkspaceSettingsSnapshot<RelaxKonOS.Protocol.Workspace.TerminalSettingsDto>>
+        SaveAsync(RelaxKonOS.Protocol.Workspace.WorkspaceSettingsUpdate<RelaxKonOS.Protocol.Workspace.TerminalSettingsDto> update);
 }
 
 /// <summary>Observes the authenticated server connection captured for an application launch.</summary>
@@ -171,7 +173,7 @@ public sealed record ExternalAppSettingsDocument(
     JsonElement Value,
     int SchemaVersion,
     long Revision,
-    DateTimeOffset UpdatedAt);
+    DateTimeOffset? UpdatedAt);
 
 /// <summary>Host-mediated desktop appearance operations available to package applications.</summary>
 public interface IDesktopAppearance

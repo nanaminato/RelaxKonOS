@@ -11,6 +11,7 @@ import kotlinx.coroutines.*
 
 internal data class SmbState(val owner: SessionState.Active? = null, val busy: Boolean = false, val facts: SmbFacts? = null,
     val pending: List<PendingSmbMutation> = emptyList(), val installation: InstallationOperation? = null, val installationVerified: Boolean = false,
+    val patchReceipt: SmbPatchReceipt? = null,
     val pendingInstallation: Boolean = false, val receipt: SmbReceipt? = null, val problem: String? = null, val checkedAtMillis: Long? = null, val saved: Int = 0, val feedbackVersion: Long = 0)
 internal class SmbChangeReview(val owner: SessionState.Active, val confirmation: SmbConfirmation)
 internal class SmbInstallationCancellation(val owner: SessionState.Active, val operation: InstallationOperation)
@@ -48,6 +49,7 @@ internal class SmbViewModel(private val session: AuthSession, private val smb: S
             state.facts != expected || state.pending.isNotEmpty() || state.pendingInstallation ||
             state.installation?.state?.active == true || state.installation != null && !state.installationVerified ||
             !expected.capabilities.supported || !expected.status.state.manageable) return
+        if (change.kind.isReviewed) return
         changeReview = SmbChangeReview(owner, SmbConfirmation(expected, change))
     }
     suspend fun observeInstallation(canObserve: () -> Boolean) {
@@ -70,6 +72,16 @@ internal class SmbViewModel(private val session: AuthSession, private val smb: S
         if (next !== state.owner) { withdrawConfirmation(); withdrawInstallationCancellation(); job?.cancel(); generation++; intent = null; state = SmbState(owner = next as? SessionState.Active) }
     } } }
     fun stop() { setInteractionActive(false); withdrawInstallationCancellation(); job?.cancel(); generation++; state = state.copy(busy = false, facts = null, installationVerified = false) }
+    suspend fun permissions(owner: SessionState.Active, facts: SmbFacts, share: SmbShare): SmbPermissionDetails? {
+        val request = generation
+        val interaction = interactionVersion
+        fun current() = interactionActive && interactionVersion == interaction && generation == request && !state.busy &&
+            state.owner === owner && state.facts === facts && facts.capabilities.sharePermissionReadSupported && facts.shares?.any { it === share } == true
+        if (!current()) return null
+        val result = smb.permissions(owner, share.shareRef)
+        return (result as? ApiResult.Success)?.value?.takeIf { current() }
+    }
+
     fun refresh() = work { owner ->
         load(owner)
         if (owner.privilegedOperations) {
@@ -88,10 +100,70 @@ internal class SmbViewModel(private val session: AuthSession, private val smb: S
             } else state = state.copy(installationVerified = false)
         }
     }
+    suspend fun previewPatch(owner: SessionState.Active, facts: SmbFacts, patch: SmbPatch): SmbPatchReview? {
+        val version = interactionVersion
+        val request = generation
+        fun current() = interactionActive && interactionVersion == version && request == generation &&
+            state.owner === owner && state.facts === facts && !state.busy && state.pending.isEmpty()
+        if (!current()) return null
+        val result = smb.previewPatch(owner, facts, patch)
+        return (result as? ApiResult.Success)?.value?.takeIf { current() && it.patch == patch }
+    }
+
+    suspend fun previewCreation(owner: SessionState.Active, facts: SmbFacts, draft: SmbShareRequest): SmbCreationReview? {
+        val version = interactionVersion
+        val request = generation
+        fun current() = interactionActive && interactionVersion == version && request == generation &&
+            state.owner === owner && session.state.value === owner && state.facts === facts && !state.busy &&
+            state.pending.isEmpty() && facts.canCreateShare && draft.validCreation
+        if (!current()) return null
+        val result = smb.previewCreation(owner, facts, draft)
+        return (result as? ApiResult.Success)?.value?.takeIf { current() && it.intent.draft == draft }
+    }
+
+    suspend fun previewPermissions(owner: SessionState.Active, facts: SmbFacts, intent: SmbPermissionIntent): SmbPermissionReview? {
+        val version = interactionVersion
+        val request = generation
+        fun current() = interactionActive && interactionVersion == version && request == generation &&
+            state.owner === owner && state.facts === facts && !state.busy && state.pending.isEmpty() &&
+            facts.canEditPermissions(intent.target)
+        if (!current()) return null
+        val result = smb.previewPermissions(owner, facts, intent)
+        return (result as? ApiResult.Success)?.value?.takeIf { current() && it.intent == intent }
+    }
+
+    fun submitPatch(version: Long, owner: SessionState.Active, facts: SmbFacts, review: SmbReviewedChange,
+        selected: () -> Boolean) {
+        fun current() = interactionActive && version == interactionVersion && state.owner === owner &&
+            session.state.value === owner && state.facts === facts && state.pending.isEmpty() &&
+            !state.pendingInstallation && (state.installation == null ||
+                state.installationVerified && state.installation?.state?.active == false) && selected()
+        if (state.busy || !current() || !review.applicable() || !facts.completeShares) return
+        work {
+            state = state.copy(patchReceipt = null)
+            val result = smb.applyPatch(owner, facts, review, elevationAnswers, ::current)
+            verify(owner)
+            if ((review is SmbPermissionReview || review is SmbCreationReview) && (result is ApiResult.Success || smb.pending(owner).isNotEmpty()))
+                state = state.copy(saved = state.saved + 1)
+            finishPatch(owner, result)
+        }
+    }
+
+    private suspend fun finishPatch(owner: SessionState.Active, result: ApiResult<SmbPatchReceipt>) {
+        verify(owner)
+        state = state.copy(patchReceipt = (result as? ApiResult.Success)?.value)
+        load(owner)
+        resultProblem(result)?.let { state = state.copy(problem = it) }
+    }
+
     fun accept(version: Long, owner: SessionState.Active, pending: PendingSmbMutation) {
         if (!interactionActive || version != interactionVersion || state.owner !== owner || session.state.value !== owner ||
             state.pending.none { it === pending }) return
         work { currentOwner ->
+            if (pending.kind.isReviewed) {
+                finishPatch(currentOwner, smb.queryPatch(currentOwner, pending))
+                return@work
+            }
             val result = smb.acceptFacts(currentOwner, pending); verify(currentOwner)
             showFacts(currentOwner, result)
         }

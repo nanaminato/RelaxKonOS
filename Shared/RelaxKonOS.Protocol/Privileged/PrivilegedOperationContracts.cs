@@ -10,7 +10,7 @@ namespace RelaxKonOS.Protocol.Privileged;
 /// <summary>Versioning and size limits for the local Helper protocol.</summary>
 public static class PrivilegedOperationProtocol
 {
-    public const string Version = "1.1";
+    public const string Version = "1.2";
     public const int MaximumRequestBytes = 16 * 1024 * 1024;
     public const int MaximumFileContentBytes = 12 * 1024 * 1024;
 }
@@ -201,13 +201,10 @@ public enum PrivilegedOperationKind
     SmbDetect,
     SmbPackageInstall,
     SmbServiceAction,
-    SmbReadManagedConfiguration,
-    SmbReadUsers,
-    SmbApplyManagedConfiguration,
-    SmbApplyWindowsShare,
-    SmbRemoveWindowsShare,
-    SmbSetWindowsServerSecurity,
-    SmbSetUserEnabled,
+    // Retired private configuration read.
+    SmbReadUsers = SmbServiceAction + 2,
+    // Retired creation, full write, removal and global policy slots stay unused.
+    SmbSetUserEnabled = SmbReadUsers + 5,
     SmbSetUserPassword,
     AuthenticateSystemUser,
     /// <summary>Checks the current host sudo policy for a canonical Linux account. This is a
@@ -244,6 +241,22 @@ public enum PrivilegedOperationKind
     /// <summary>Reads the Mihomo installation inventory with the current Host prerequisite report.</summary>
     MihomoRuntimeInventoryQuery,
     MihomoRuntimeResponsibilityQuery,
+    SingBoxComponentObservation,
+    MihomoComponentObservation,
+    SmbObserveWindowsShares,
+    SmbObserveLinuxShares,
+    SmbPreviewLinuxPatch,
+    SmbPreviewWindowsRemark,
+    SmbPreviewWindowsPermissions,
+    SmbApplyWindowsPermissions,
+    SmbCreateWindowsShare,
+    SmbPreviewWindowsCreation,
+    FirewallObserveWindowsRules,
+    TailscaleObserveNode,
+    SquidObserveConfiguration,
+    SquidObserveRuntime,
+    SquidValidateListener,
+    FrpcObserveService,
 }
 
 /// <summary>
@@ -318,6 +331,59 @@ public sealed record SmbManagedShareRequest(string Id, string Name, string Path,
 /// </summary>
 public sealed record SmbWindowsServerSecuritySnapshot(string SnapshotHash, bool Smb1Enabled, bool Smb2Enabled,
     bool AuthenticatedUserSharingEnabled, bool NullSessionsDisabled, bool Compliant);
+
+public enum SmbDaclState { Unreadable, Absent, Empty, Present }
+public sealed record SmbWindowsItem(FileServices.FileShareDto Share, SmbDaclState Dacl,
+    string? DescriptorHash, bool HasDeny, bool HasInherited, [property: JsonRequired] uint MaxUses,
+    [property: JsonRequired] uint NativePermissions, [property: JsonRequired] bool PermissionProjectionLossless)
+{
+    // Includes the whole self-relative descriptor via its digest, not an allow-only projection.
+    // CurrentUses varies with clients connecting and is deliberately excluded.
+    public string? Fingerprint()
+    {
+        if (Dacl == SmbDaclState.Unreadable || !Enum.IsDefined(Dacl) ||
+            DescriptorHash is not { Length: 64 } || !DescriptorHash.All(Uri.IsHexDigit)) return null;
+        var bytes = System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(new object?[]
+        {
+            "windows-smb-502", Share.Name, Share.Path, Share.Description, Share.ReadOnly, Share.Enabled,
+            Share.GuestAllowed, MaxUses, NativePermissions, Dacl, DescriptorHash, HasDeny, HasInherited
+        });
+        return Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes));
+    }
+}
+
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record SmbLinuxPatchQuery(string TargetId, string ExpectedRevision, string? Description, bool? ReadOnly)
+{
+    public bool IsValid() => TargetId is { Length: 69 } && TargetId.StartsWith("disk-", StringComparison.Ordinal)
+        && TargetId[5..].All(Uri.IsHexDigit) && ExpectedRevision is { Length: 64 } && ExpectedRevision.All(Uri.IsHexDigit)
+        && (Description != null || ReadOnly != null) && (Description == null ||
+            Description.Length <= 255 && !Description.Any(char.IsControl));
+}
+
+public sealed record SmbLinuxPatchEvidence(string? BeforeHash, string? AfterHash, bool? ReloadRequired, string? Blocker);
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record SmbWindowsRemarkQuery(string Name, string ExpectedRevision, string Description)
+{
+    public bool IsValid() => Name is { Length: > 0 and <= 80 } && !Name.EndsWith('$') &&
+        Name.Trim() == Name && !Name.Any(c => char.IsControl(c) || c is '\\' or '/' or '[' or ']' or '=') &&
+        ExpectedRevision is { Length: 64 } && ExpectedRevision.All(Uri.IsHexDigit) &&
+        Description is { Length: > 0 and <= 255 } && Description.Trim() == Description &&
+        !Description.Any(char.IsControl);
+}
+
+public sealed record SmbWindowsRemarkEvidence(string ExpectedAfterRevision, string Proof);
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record SmbWindowsCreationEvidence([property: JsonRequired] string Fingerprint, [property: JsonRequired] string Proof)
+{
+    public bool IsValid() => Fingerprint is { Length: 64 } && Fingerprint.All(Uri.IsHexDigit)
+        && Proof is { Length: 64 } && Proof.All(Uri.IsHexDigit);
+}
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record SmbWindowsWriteReceipt([property: JsonRequired] Guid OperationId,
+    [property: JsonRequired] SmbWindowsCreationEvidence Evidence);
+public sealed record SmbWindowsInventory([property: JsonRequired] bool Complete,
+    [property: JsonRequired] IReadOnlyList<SmbWindowsItem> Items);
 
 /// <summary>
 /// Structured Linux Docker daemon proxy. The Helper validates every value again and can only write
@@ -471,10 +537,12 @@ public sealed record PrivilegedOperationRequest(
     [property: JsonPropertyName("smbUsername")] string? SmbUsername = null,
     [property: JsonPropertyName("smbPassword")] string? SmbPassword = null,
     [property: JsonPropertyName("smbUserEnabled")] bool? SmbUserEnabled = null,
-    [property: JsonPropertyName("smbShareId")] string? SmbShareId = null,
-    [property: JsonPropertyName("smbShares")] IReadOnlyList<SmbManagedShareRequest>? SmbShares = null,
+    [property: JsonPropertyName("smbWindowsPermissionWrite")] SmbWindowsPermissionWrite? SmbWindowsPermissionWrite = null,
+    [property: JsonPropertyName("smbWindowsPermissions")] SmbWindowsPermissionsQuery? SmbWindowsPermissions = null,
+    [property: JsonPropertyName("smbWindowsRemark")] SmbWindowsRemarkQuery? SmbWindowsRemark = null,
+    [property: JsonPropertyName("smbLinuxPatch")] SmbLinuxPatchQuery? SmbLinuxPatch = null,
+    [property: JsonPropertyName("smbCreationEvidence")] SmbWindowsCreationEvidence? SmbCreationEvidence = null,
     [property: JsonPropertyName("smbShare")] SmbManagedShareRequest? SmbShare = null,
-    [property: JsonPropertyName("smbExpectedSnapshot")] string? SmbExpectedSnapshot = null,
     [property: JsonPropertyName("systemAuthenticationUsername")] string? SystemAuthenticationUsername = null,
     [property: JsonPropertyName("systemAuthenticationPassword")] string? SystemAuthenticationPassword = null,
     [property: JsonPropertyName("hostAdministratorUsername")] string? HostAdministratorUsername = null,
@@ -505,6 +573,7 @@ public sealed record PrivilegedOperationRequest(
     [property: JsonPropertyName("postgreSqlTls")] RelaxKonOS.Protocol.Databases.PostgreSqlTlsMaterial? PostgreSqlTls = null,
     [property: JsonPropertyName("postgreSqlInstance")] Guid? PostgreSqlInstance = null,
     [property: JsonPropertyName("postgreSql")] RelaxKonOS.Protocol.Databases.PostgreSqlInstallationRequest? PostgreSql = null,
+    [property: JsonPropertyName("squidListener")] RelaxKonOS.Protocol.GatewayProxy.SquidListenerCheck? SquidListener = null,
     [property: JsonPropertyName("squidConfiguration")] RelaxKonOS.Protocol.GatewayProxy.ApplySquidConfigurationRequest? SquidConfiguration = null,
     [property: JsonPropertyName("squidServiceAction")] RelaxKonOS.Protocol.GatewayProxy.SquidServiceAction? SquidServiceAction = null,
     [property: JsonPropertyName("squidAccount")] RelaxKonOS.Protocol.GatewayProxy.SquidAccountMutation? SquidAccount = null,
@@ -512,7 +581,8 @@ public sealed record PrivilegedOperationRequest(
     [property: JsonPropertyName("proxyServer")] RelaxKonOS.Protocol.ProxyServer.ProxyServerHelperRequest? ProxyServer = null,
     [property: JsonPropertyName("runtimeSourceId")] string? RuntimeSourceId = null,
     [property: JsonPropertyName("downloadProxy")] RelaxKonOS.Protocol.ManagedRuntimes.RuntimeDownloadProxy? DownloadProxy = null,
-    [property: JsonPropertyName("runtimeLifecycle")] RelaxKonOS.Protocol.ManagedRuntimes.RuntimeLifecycleRequest? RuntimeLifecycle = null);
+    [property: JsonPropertyName("runtimeLifecycle")] RelaxKonOS.Protocol.ManagedRuntimes.RuntimeLifecycleRequest? RuntimeLifecycle = null,
+    [property: JsonPropertyName("frpcQuery")] FrpcServiceQuery? FrpcQuery = null);
 
 /// <summary>Original fixed Mihomo probe worker exit, sealed before the native unit was released.</summary>
 public sealed record MihomoProbeExitWitness(Guid OperationId, Guid BootId, Guid InvocationId, int Pid,
@@ -569,6 +639,10 @@ public sealed record PrivilegedOperationResult(
     [property: JsonPropertyName("tailscaleLoginChallenge")] RelaxKonOS.Protocol.Tailscale.TailscaleLoginChallenge? TailscaleLoginChallenge = null,
     [property: JsonPropertyName("tailscaleLoginRecovery")] RelaxKonOS.Protocol.Tailscale.TailscaleLoginRecoverySnapshot? TailscaleLoginRecovery = null,
     [property: JsonPropertyName("tailscaleLoginClosure")] RelaxKonOS.Protocol.Tailscale.TailscaleLoginClosure? TailscaleLoginClosure = null,
+    [property: JsonPropertyName("squidListenerResult")] RelaxKonOS.Protocol.GatewayProxy.SquidListenerCheckResult? SquidListenerResult = null,
+    [property: JsonPropertyName("squidRuntime")] RelaxKonOS.Protocol.GatewayProxy.SquidRuntimeSample? SquidRuntime = null,
+    [property: JsonPropertyName("squidNative")] RelaxKonOS.Protocol.GatewayProxy.SquidNativeSample? SquidNative = null,
+    [property: JsonPropertyName("tailscaleNode")] RelaxKonOS.Protocol.Tailscale.TailscaleNodeSample? TailscaleNode = null,
     [property: JsonPropertyName("tailscaleStatus")] RelaxKonOS.Protocol.Tailscale.TailscaleStatusDto? TailscaleStatus = null,
     [property: JsonPropertyName("hostNetwork")] HostNetworkSnapshot? HostNetwork = null,
     [property: JsonPropertyName("networkCheckpoint")] string? NetworkCheckpoint = null,
@@ -588,7 +662,8 @@ public sealed record PrivilegedOperationResult(
     [property: JsonPropertyName("linuxSystemProxyReceipt")] LinuxSystemProxyReceipt? LinuxSystemProxyReceipt = null,
     [property: JsonPropertyName("squidPublicationReceipt")] SquidPublicationReceipt? SquidPublicationReceipt = null,
     [property: JsonPropertyName("mihomoProbeExit")] MihomoProbeExitWitness? MihomoProbeExit = null,
-    [property: JsonPropertyName("mihomoProbeHost")] MihomoProbeHostIdentity? MihomoProbeHost = null);
+    [property: JsonPropertyName("mihomoProbeHost")] MihomoProbeHostIdentity? MihomoProbeHost = null,
+    [property: JsonPropertyName("frpcService")] FrpcServiceReceipt? FrpcService = null);
 
 /// <summary>Root-owned terminal evidence for a fixed Nginx reload.</summary>
 public sealed record NginxNativeReloadReceipt(Guid OperationId, [property: JsonRequired] bool Succeeded);

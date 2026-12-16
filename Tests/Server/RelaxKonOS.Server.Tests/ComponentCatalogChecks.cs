@@ -9,7 +9,9 @@ internal static class ComponentCatalogChecks
     {
         await ComponentReleaseProviderChecks.RunAsync();
         var catalog = BundledComponentCatalog.Current;
-        Check(catalog.Components.Count == 10, "all existing components ship as manifests");
+        string[] expected = ["docker", "frpc", "frps", "git", "mihomo", "nginx", "postgresql", "samba", "sing-box", "squid", "tailscale"];
+        Check(catalog.Components.Select(c => c.Id).Order(StringComparer.Ordinal).SequenceEqual(expected),
+            "all existing components ship exactly once as manifests");
         var nginx = catalog.Components.Single(component => component.Id == "nginx");
         var mihomo = catalog.Components.Single(component => component.Id == "mihomo");
         Check(CompatibilityResolver.Resolve(nginx, "linux", "x64", target => target.Installer.Type == "apt").Status == ComponentCompatibility.Supported, "Linux nginx selects APT");
@@ -69,7 +71,8 @@ internal static class ComponentCatalogChecks
                 InvalidReference(() => source.ResolveReference("linked/nginx.json"));
                 Directory.Delete(link);
             }
-            catch (UnauthorizedAccessException) when (OperatingSystem.IsWindows())
+            catch (Exception ex) when (OperatingSystem.IsWindows() &&
+                (ex is UnauthorizedAccessException || ex is IOException { HResult: unchecked((int)0x80070522) }))
             { Console.WriteLine("SKIP directory symlink creation: Windows host lacks symlink privilege."); }
         }
         finally
@@ -121,7 +124,7 @@ internal static class ComponentCatalogChecks
         public IReadOnlyList<ComponentModeSupport> Modes => [new(ComponentSourceMode.SystemPackage, "linux", true, null)];
         public ComponentPlanRequest? Request;
         public ComponentExecuteRequest? Frozen;
-        public Task<ComponentStateView> StateAsync(CancellationToken ct) => Task.FromResult(new ComponentStateView(ComponentId, null, Modes, []));
+        public Task<ComponentObservationFacts> ReadFactsAsync(CancellationToken ct) => Task.FromResult(new ComponentObservationFacts(ComponentId, null, Modes, []));
         public Task<ComponentPlanResult> PlanAsync(ComponentPlanRequest request, CancellationToken ct)
         { Request = request; return Task.FromResult(new ComponentPlanResult(request, null, null, ["domain.refused"], [])); }
         public Task<ComponentExecutionResult> ExecuteAsync(ComponentExecuteRequest frozen, CancellationToken ct)

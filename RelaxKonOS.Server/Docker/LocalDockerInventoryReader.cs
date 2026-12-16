@@ -1,0 +1,198 @@
+using System.IO.Pipes;
+using System.Net;
+using System.Net.Sockets;
+using System.Security.Principal;
+using System.Text.Json;
+using RelaxKonOS.Protocol.Docker;
+
+namespace RelaxKonOS.Server.Docker;
+
+// One observation per instance. A lost connection must not splice data from a replacement daemon.
+internal sealed class LocalDockerInventoryReader : IDockerInventoryReader, IDisposable
+{
+    private readonly string endpoint;
+    private readonly HttpClient http;
+    private int disconnected;
+
+    internal static LocalDockerInventoryReader Open(string endpoint)
+    {
+        if (OperatingSystem.IsLinux() && endpoint == "unix:///var/run/docker.sock")
+            return new(endpoint, async ct =>
+            {
+                var socket = new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
+                try
+                {
+                    await socket.ConnectAsync(new UnixDomainSocketEndPoint("/var/run/docker.sock"), ct);
+                    return new NetworkStream(socket, ownsSocket: true);
+                }
+                catch { socket.Dispose(); throw; }
+            });
+        if (OperatingSystem.IsWindows() && endpoint == "npipe:////./pipe/docker_engine")
+            return new(endpoint, async ct =>
+            {
+                var pipe = new NamedPipeClientStream(".", "docker_engine", PipeDirection.InOut,
+                    PipeOptions.Asynchronous, TokenImpersonationLevel.Identification);
+                try { await pipe.ConnectAsync(ct); return pipe; }
+                catch { pipe.Dispose(); throw; }
+            });
+        throw new NotSupportedException();
+    }
+
+    internal LocalDockerInventoryReader(string endpoint, Func<CancellationToken, ValueTask<Stream>> connect)
+    {
+        this.endpoint = endpoint;
+        int opened = 0;
+        http = new(new SocketsHttpHandler
+        {
+            AllowAutoRedirect = false, UseProxy = false, UseCookies = false, MaxConnectionsPerServer = 1,
+            ConnectCallback = (_, ct) =>
+            {
+                if (Interlocked.Exchange(ref opened, 1) != 0)
+                {
+                    Interlocked.Exchange(ref disconnected, 1);
+                    throw new IOException("Engine connection changed.");
+                }
+                return connect(ct);
+            }
+        })
+        {
+            BaseAddress = new("http://localhost/v1.47/"),
+            MaxResponseContentBufferSize = 16 * 1024 * 1024,
+            Timeout = TimeSpan.FromSeconds(15)
+        };
+    }
+
+    public void Dispose() => http.Dispose();
+
+    private async Task<JsonDocument> GetAsync(DockerReadGrant grant, string path, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        if (endpoint != grant.Endpoint) throw new UnauthorizedAccessException();
+        if (Volatile.Read(ref disconnected) != 0) throw new IOException();
+        try
+        {
+            using var response = await http.GetAsync(path, ct);
+            if (response.StatusCode != HttpStatusCode.OK) throw new DockerReadException("docker.read_failed");
+            return JsonDocument.Parse(await response.Content.ReadAsByteArrayAsync(ct),
+                new JsonDocumentOptions { MaxDepth = 48, AllowDuplicateProperties = false });
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested) { throw new TimeoutException(); }
+        catch (HttpRequestException) { throw new DockerReadException("docker.connection_failed"); }
+    }
+
+    public async Task<string> EngineIdAsync(DockerReadGrant grant, CancellationToken ct)
+    {
+        using var doc = await GetAsync(grant, "info", ct);
+        return Text(doc.RootElement, "ID");
+    }
+
+    public async Task<IReadOnlyList<EngineFact>> ReadAsync(DockerReadGrant grant, EngineResourceKind kind, CancellationToken ct)
+    {
+        using var doc = await GetAsync(grant, kind switch
+        {
+            EngineResourceKind.Container => "containers/json?all=1",
+            EngineResourceKind.Image => "images/json?all=1",
+            EngineResourceKind.Network => "networks",
+            EngineResourceKind.Volume => "volumes",
+            _ => throw new NotSupportedException()
+        }, ct);
+        var rows = doc.RootElement;
+        if (kind == EngineResourceKind.Volume)
+        {
+            if (Field(rows, "Warnings").ValueKind != JsonValueKind.Null && Array(Field(rows, "Warnings")).Any())
+                throw Invalid();
+            rows = Field(rows, "Volumes");
+            if (rows.ValueKind == JsonValueKind.Null) return [];
+        }
+        var result = new List<EngineFact>();
+        foreach (var row in Array(rows))
+        {
+            ct.ThrowIfCancellationRequested();
+            result.Add(kind switch
+            {
+                EngineResourceKind.Container => Container(row),
+                EngineResourceKind.Image => Image(row),
+                EngineResourceKind.Network => new(kind, Text(row, "Name"), Text(row, "Id"), "",
+                    Text(row, "Driver"), Text(row, "Scope")),
+                EngineResourceKind.Volume => new(kind, Text(row, "Name"), "", "", Text(row, "Driver"),
+                    Text(row, "Scope"), Text(row, "CreatedAt"), VolumeIdentity: VolumeIdentity(row)),
+                _ => throw Invalid()
+            });
+        }
+        return result;
+    }
+
+    private static ComposeVolumeIdentity? VolumeIdentity(JsonElement row)
+    {
+        if (!row.TryGetProperty("Options", out var options) ||
+            options.ValueKind != JsonValueKind.Null &&
+                (options.ValueKind != JsonValueKind.Object || options.EnumerateObject().Any()) ||
+            !row.TryGetProperty("Labels", out var labels) || labels.ValueKind != JsonValueKind.Object ||
+            !labels.TryGetProperty("com.docker.compose.project", out var project) ||
+            !labels.TryGetProperty("com.docker.compose.volume", out var key)) return null;
+        return new(Value(project), Value(key));
+    }
+
+    private static EngineFact Image(JsonElement row)
+    {
+        var id = Text(row, "Id");
+        var tags = Field(row, "RepoTags");
+        string[] names = tags.ValueKind == JsonValueKind.Null ? [] :
+            Array(tags).Select(Value).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray();
+        return new(EngineResourceKind.Image, names.Length == 0 ? id : string.Join(", ", names), id, "");
+    }
+
+    private static EngineFact Container(JsonElement row)
+    {
+        var names = Array(Field(row, "Names")).Select(Value).Select(n => n.TrimStart('/'))
+            .Where(n => !n.Contains('/')).Distinct(StringComparer.Ordinal).ToArray();
+        if (names.Length != 1) throw Invalid();
+        var labels = Field(row, "Labels");
+        if (labels.ValueKind is not (JsonValueKind.Object or JsonValueKind.Null)) throw Invalid();
+        string Label(string suffix) => labels.ValueKind == JsonValueKind.Object &&
+            labels.TryGetProperty("com.docker.compose." + suffix, out var value) ? Value(value) : "";
+        var hint = new ComposeHint(Label("project"), Label("project.working_dir"),
+            Label("project.config_files"), Label("service"));
+        var mounts = Array(Field(row, "Mounts")).Select(m =>
+        {
+            var type = Text(m, "Type");
+            var rw = Field(m, "RW");
+            if (rw.ValueKind is not (JsonValueKind.True or JsonValueKind.False)) throw Invalid();
+            return new EngineMount(type, type switch
+            {
+                "volume" => Text(m, "Name"),
+                "bind" => Text(m, "Source"),
+                "tmpfs" => "",
+                _ => throw Invalid()
+            }, Text(m, "Destination"), rw.GetBoolean());
+        }).ToArray();
+        var ports = Array(Field(row, "Ports")).Select(port =>
+        {
+            var target = Field(port, "PrivatePort");
+            if (target.ValueKind != JsonValueKind.Number || !target.TryGetInt32(out var number)) throw Invalid();
+            int? published = null;
+            if (port.TryGetProperty("PublicPort", out var value))
+            {
+                if (value.ValueKind != JsonValueKind.Number || !value.TryGetInt32(out var host)) throw Invalid();
+                published = host;
+            }
+            return new EnginePort(Text(port, "Type"), number,
+                port.TryGetProperty("IP", out var address) ? Value(address) : "", published);
+        }).ToArray();
+        var image = Text(row, "ImageID");
+        if (image.Length == 64 && image.All(char.IsAsciiHexDigitLower)) image = "sha256:" + image;
+        return new(EngineResourceKind.Container, names[0], Text(row, "Id"), Text(row, "State"),
+            Mounts: mounts, ImageId: image, Ports: ports,
+            Compose: hint is { Project: "", WorkingDirectory: "", OrderedFiles: "", Service: "" } ? null : hint);
+    }
+
+    private static DockerReadException Invalid() => new("docker.invalid_inventory");
+    private static JsonElement Field(JsonElement row, string key) =>
+        row.ValueKind == JsonValueKind.Object && row.TryGetProperty(key, out var field) ? field : throw Invalid();
+    private static JsonElement.ArrayEnumerator Array(JsonElement value) =>
+        value.ValueKind == JsonValueKind.Array ? value.EnumerateArray() : throw Invalid();
+    private static string Value(JsonElement value) =>
+        value.ValueKind == JsonValueKind.String && value.GetString() is { Length: <= 4096 } text &&
+        !text.Any(char.IsControl) ? text : throw Invalid();
+    private static string Text(JsonElement row, string key) => Value(Field(row, key));
+}

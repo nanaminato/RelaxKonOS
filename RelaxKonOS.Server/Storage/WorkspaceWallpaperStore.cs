@@ -11,12 +11,15 @@ public sealed class WorkspaceWallpaperStore
     public const long MaxFileBytes = WorkspaceWallpaperUploadLimits.MaxFileBytes;
     private readonly string _root;
 
-    public WorkspaceWallpaperStore(IHostEnvironment environment, IOptions<StorageOptions> options)
+    private readonly ILogger<WorkspaceWallpaperStore> _logger;
+
+    public WorkspaceWallpaperStore(IHostEnvironment environment, IOptions<StorageOptions> options,
+        ILogger<WorkspaceWallpaperStore> logger)
     {
         var configured = options.Value.WallpaperPath;
         _root = Path.GetFullPath(Path.Combine(environment.ContentRootPath,
             string.IsNullOrWhiteSpace(configured) ? "data/wallpapers" : configured));
-        Directory.CreateDirectory(_root);
+        _logger = logger;
     }
 
     public async Task<StoredWallpaper> SaveAsync(Guid workspaceId, IFormFile file, CancellationToken ct)
@@ -64,14 +67,21 @@ public sealed class WorkspaceWallpaperStore
         return contentType is null ? null : (File.OpenRead(path), contentType);
     }
 
-    public Task DeleteAsync(Guid workspaceId, string id)
+    internal bool Exists(Guid workspaceId, string id) => IsBlobId(id) && File.Exists(BlobPath(workspaceId, id));
+
+    internal bool TryRemove(Guid workspaceId, string id)
     {
-        if (IsBlobId(id))
+        if (!IsBlobId(id)) return false;
+        try
         {
-            var path = BlobPath(workspaceId, id);
-            if (File.Exists(path)) File.Delete(path);
+            File.Delete(BlobPath(workspaceId, id));
+            return true;
         }
-        return Task.CompletedTask;
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            _logger.LogWarning("Workspace wallpaper cleanup failed ({ErrorType}).", ex.GetType().Name);
+            return false;
+        }
     }
 
     private string WorkspaceDirectory(Guid workspaceId) => Path.Combine(_root, workspaceId.ToString("D"));

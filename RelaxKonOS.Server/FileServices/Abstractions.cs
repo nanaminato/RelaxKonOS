@@ -1,3 +1,4 @@
+using RelaxKonOS.Protocol.Common;
 using RelaxKonOS.Protocol.FileServices;
 
 namespace RelaxKonOS.Server.FileServices;
@@ -10,10 +11,7 @@ public interface IFileServiceProvider
     Task<FileServiceCapabilitiesDto> GetCapabilitiesAsync(CancellationToken ct);
     Task<FileServiceOperationResultDto> InstallAsync(Guid operationId, CancellationToken ct);
     Task<FileServiceOperationResultDto> LifecycleAsync(SmbLifecycleAction action, Guid operationId, CancellationToken ct);
-    Task<IReadOnlyList<FileShareDto>> ListSharesAsync(CancellationToken ct);
-    Task<FileServiceOperationResultDto> CreateShareAsync(UpsertFileShareRequest request, Guid operationId, CancellationToken ct);
-    Task<FileServiceOperationResultDto> UpdateShareAsync(string id, UpsertFileShareRequest request, Guid operationId, CancellationToken ct);
-    Task<FileServiceOperationResultDto> DeleteShareAsync(string id, Guid operationId, CancellationToken ct);
+    Task<Observation<FileShareItem>> ObserveSharesAsync(CancellationToken ct);
     Task<IReadOnlyList<FileServiceUserDto>> ListUsersAsync(CancellationToken ct);
     Task<FileServiceOperationResultDto> SetUserEnabledAsync(string username, bool enabled, Guid operationId, CancellationToken ct);
     Task<FileServiceOperationResultDto> SetUserPasswordAsync(string username, string password, Guid operationId, CancellationToken ct);
@@ -26,10 +24,7 @@ public interface IFileServiceManager
     Task<FileServiceCapabilitiesDto> GetCapabilitiesAsync(CancellationToken ct);
     Task<FileServiceOperationResultDto> InstallAsync(CancellationToken ct);
     Task<FileServiceOperationResultDto> LifecycleAsync(SmbLifecycleAction action, CancellationToken ct);
-    Task<IReadOnlyList<FileShareDto>> ListSharesAsync(CancellationToken ct);
-    Task<FileServiceOperationResultDto> CreateShareAsync(UpsertFileShareRequest request, CancellationToken ct);
-    Task<FileServiceOperationResultDto> UpdateShareAsync(string id, UpsertFileShareRequest request, CancellationToken ct);
-    Task<FileServiceOperationResultDto> DeleteShareAsync(string id, CancellationToken ct);
+    Task<Observation<FileShareItem>> ObserveSharesAsync(CancellationToken ct);
     Task<IReadOnlyList<FileServiceUserDto>> ListUsersAsync(CancellationToken ct);
     Task<FileServiceOperationResultDto> SetUserEnabledAsync(string username, bool enabled, CancellationToken ct);
     Task<FileServiceOperationResultDto> SetUserPasswordAsync(string username, string password, CancellationToken ct);

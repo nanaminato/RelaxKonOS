@@ -13,6 +13,7 @@ public enum FirewallHostOperation
 {
     UfwStatus, UfwSetEnabled, UfwSetDefaults, UfwCreateRule, UfwReplaceRule, UfwDeleteRule,
     WindowsStatus, WindowsRules, WindowsSetEnabled, WindowsSetDefaults, WindowsCreateRule, WindowsReplaceRule, WindowsDeleteRule,
+    WindowsObserveRules,
 }
 
 public sealed record FirewallHostRequest(FirewallHostOperation Operation,
@@ -29,6 +30,11 @@ public interface IFirewallExecutionLog
     void OperationFailed(FirewallHostOperation operation, PrivilegedProblemCode problem);
 }
 public sealed record FirewallExecutionContext(HostPlatformKind Platform, IFirewallHostOperations Host, IFirewallExecutionLog Log);
+public interface IWindowsFirewallObservation
+{
+    Task<RelaxKonOS.Protocol.Firewall.WindowsFirewallSnapshot> ObserveWindowsAsync(CancellationToken cancellationToken);
+}
+
 public interface IFirewallExecutionModule : IAsyncDisposable
 {
     IHostFirewallService Firewall { get; }

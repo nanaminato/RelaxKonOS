@@ -1,3 +1,4 @@
+using RelaxKonOS.ServerModule.Git.Contracts;
 using RelaxKonOS.ServerModule.Git;
 using System.Diagnostics;
 using Microsoft.AspNetCore.DataProtection;
@@ -20,9 +21,17 @@ public static class GitConflictChecks
         using var executionScopeProvider = new ServiceCollection()
             .AddSingleton(DispatchProxy.Create<IUserExecutionContextResolver, RejectProxy>())
             .BuildServiceProvider();
-        var service = new LocalGitRepositoryService(new HostGitRepositoryStorage(factory), new HostGitCli(), new EphemeralDataProtectionProvider(), NullLogger<LocalGitRepositoryService>.Instance,
-            new HostGitRepositoryAccess(executionScopeProvider.GetRequiredService<IServiceScopeFactory>(), DispatchProxy.Create<IUserExecutionTransport, RejectProxy>(), new TestUserModeResolver(), new UserExecutionBackendSelection(UserExecutionBackend.Helper), new Microsoft.AspNetCore.Http.HttpContextAccessor()));
         var user = Guid.NewGuid();
+        var http = new Microsoft.AspNetCore.Http.HttpContextAccessor
+        {
+            HttpContext = new Microsoft.AspNetCore.Http.DefaultHttpContext
+            {
+                User = new System.Security.Claims.ClaimsPrincipal(new System.Security.Claims.ClaimsIdentity(
+                    [new System.Security.Claims.Claim("sub", user.ToString())], "test"))
+            }
+        };
+        var service = new LocalGitRepositoryService(new(() => new HostGitCredentialStore(factory)), new HostGitCli(), new EphemeralDataProtectionProvider(), NullLogger<LocalGitRepositoryService>.Instance,
+            new HostGitRepositoryAccess(executionScopeProvider.GetRequiredService<IServiceScopeFactory>(), DispatchProxy.Create<IUserExecutionTransport, RejectProxy>(), new TestUserModeResolver(), new UserExecutionBackendSelection(UserExecutionBackend.Helper), http));
         var count = 0;
         void Check(bool value, string name) { if (!value) throw new Exception(name); Console.WriteLine($"PASS GIT {++count}: {name}"); }
 
@@ -43,7 +52,7 @@ public static class GitConflictChecks
             if (process.ExitCode != 0 && args[0] is not ("merge" or "rebase" or "revert" or "cherry-pick")) throw new Exception(await error);
             return text;
         }
-        async Task<(string Dir, Guid Id)> Setup(string name, bool binary = false, bool delete = false)
+        async Task<(string Dir, GitWorktreeTarget Id)> Setup(string name, bool binary = false, bool delete = false)
         {
             var dir = Path.Combine(root, name); Directory.CreateDirectory(dir);
             await Run(dir, "init", "-b", "main");
@@ -59,12 +68,12 @@ public static class GitConflictChecks
             if (delete) await Run(dir, "rm", "--", "a space 文件.txt");
             else await File.WriteAllTextAsync(Path.Combine(dir, "a space 文件.txt"), binary ? "ours\0data" : "ours\n");
             await Run(dir, "commit", "-am", "main");
-            var repo = await service.RegisterRepositoryAsync(new(name, dir), user);
-            return (dir, Guid.Parse(repo.Id));
+            var repo = await GitRegistrationChecks.BindAsync(service, dir, user);
+            return (dir, repo);
         }
         const string path = "a space 文件.txt";
         var (dir, id) = await Setup("merge");
-        var merge = await service.MergeBranchAsync(id, user, new("topic"));
+        var merge = await service.MergeBranchAsync(id, (await service.GetStatusAsync(id, user)).WorkspaceRevision!, user, new("topic"));
         Check(!merge.Success && merge.Conflicts?.Single() == path, "Merge failure returns exact Unicode/space conflict path");
         var state = await service.GetConflictStateAsync(id, user);
         Check(state.Operation == "merge" && state.Paths.Single() == path, "Merge state detected");
@@ -100,22 +109,22 @@ public static class GitConflictChecks
         (dir, id) = await Setup("worktree");
         var worktree = Path.Combine(root, "linked");
         await Run(dir, "worktree", "add", "-b", "linked", worktree, "main");
-        id = Guid.Parse((await service.RegisterRepositoryAsync(new("linked", worktree), user)).Id);
-        await service.MergeBranchAsync(id, user, new("topic"));
+        id = await GitRegistrationChecks.BindAsync(service, worktree, user);
+        await service.MergeBranchAsync(id, (await service.GetStatusAsync(id, user)).WorkspaceRevision!, user, new("topic"));
         Check((await service.GetConflictStateAsync(id, user)).Operation == "merge", "Worktree .git file supported");
         Check(!(await service.ConflictOperationAsync(id, user, new("rebase", "abort"))).Success, "Stale operation type rejected");
         Check((await service.ConflictOperationAsync(id, user, new("merge", "abort"))).Success, "Worktree merge abort works");
         Check(await File.ReadAllTextAsync(Path.Combine(worktree, path)) == "ours\n", "Abort restores original contents");
 
         (dir, id) = await Setup("binary", binary: true);
-        await service.MergeBranchAsync(id, user, new("topic"));
+        await service.MergeBranchAsync(id, (await service.GetStatusAsync(id, user)).WorkspaceRevision!, user, new("topic"));
         file = await service.GetConflictAsync(id, user, path);
         Check(!file.CanEdit, "Binary text editing disabled");
         Check((await service.ResolveConflictsAsync(id, user, new(path, file.Revision, "theirs"))).Success, "Binary side can be accepted");
         Check((await File.ReadAllBytesAsync(Path.Combine(dir, path))).SequenceEqual(System.Text.Encoding.UTF8.GetBytes("theirs\0data")), "Binary selection preserves bytes");
 
         (dir, id) = await Setup("delete", delete: true);
-        await service.MergeBranchAsync(id, user, new("topic"));
+        await service.MergeBranchAsync(id, (await service.GetStatusAsync(id, user)).WorkspaceRevision!, user, new("topic"));
         file = await service.GetConflictAsync(id, user, path);
         Check(file.OursVersion is null && file.TheirsVersion is not null, "Missing side is distinct from empty content");
         Check(!(await service.ResolveConflictsAsync(id, user, new(path, file.Revision, "ours"))).Success, "Missing side requires explicit delete");
@@ -127,13 +136,13 @@ public static class GitConflictChecks
             (dir, id) = await Setup("pull-" + strategy);
             // Opposite config proves the explicit strategy, rather than host config, controls pull.
             await Run(dir, "config", "pull.rebase", strategy == "merge" ? "true" : "false");
-            var pull = await service.PullAsync(id, user, new(strategy, ".", "topic"));
+            var pull = await service.PullAsync(id, user, new((await service.GetStatusAsync(id, user)).WorkspaceRevision, strategy, ".", "topic"));
             Check(!pull.Success && pull.Conflicts?.Single() == path, $"Pull {strategy} returns conflicts");
             Check((await service.GetConflictStateAsync(id, user)).Operation == strategy, $"Pull honors {strategy} strategy");
             Check((await service.ConflictOperationAsync(id, user, new(strategy, "abort"))).Success, $"Pull {strategy} aborts");
         }
         (dir, id) = await Setup("squash");
-        await service.MergeBranchAsync(id, user, new("topic", "squash"));
+        await service.MergeBranchAsync(id, (await service.GetStatusAsync(id, user)).WorkspaceRevision!, user, new("topic", "squash"));
         state = await service.GetConflictStateAsync(id, user);
         Check(state.Operation is null && state.Paths.Count == 1, "Squash conflicts do not invent a continue operation");
         file = await service.GetConflictAsync(id, user, path);
@@ -145,7 +154,7 @@ public static class GitConflictChecks
         Check((await service.ConflictOperationAsync(id, user, new("cherry-pick", "abort"))).Success, "Cherry-pick abort supported");
 
         (dir, id) = await Setup("revert");
-        await service.RevertAsync(id, user, new("topic"));
+        await service.RevertAsync(id, (await service.GetStatusAsync(id, user)).WorkspaceRevision!, user, new("topic"));
         Check((await service.GetConflictStateAsync(id, user)).Operation == "revert", "Revert state detected");
         Check((await service.ConflictOperationAsync(id, user, new("revert", "abort"))).Success, "Revert abort supported");
 
@@ -177,7 +186,7 @@ public static class GitConflictChecks
         await Run(renameDir, "mv", "--", oldName, newName);
         var renamed = (await service.GetStatusAsync(renameId, user)).Staged.Single();
         Check(renamed.Path == newName && renamed.OldPath == oldName, "Status preserves quoted Unicode rename pairs and leading whitespace");
-        await service.CommitAsync(renameId, user, new("rename", []));
+        await service.CommitAsync(renameId, user, new((await service.GetStatusAsync(renameId, user)).Review([]), "rename", []));
         var renameSha = (await Run(renameDir, "rev-parse", "HEAD")).Trim();
         var renameDetail = (await service.GetCommitDetailAsync(renameId, user, renameSha)).ChangedFiles.Single();
         Check(renameDetail.Path == newName && renameDetail.OldPath == oldName, "Commit detail preserves exact old and new rename names");
@@ -191,13 +200,13 @@ public static class GitConflictChecks
         await File.WriteAllTextAsync(Path.Combine(dir, untrackedPath), "changed file\n");
         Check((await service.GetDiffAsync(id, user, untrackedPath)).Version != untrackedDiff.Version,
             "Diff version changes when contents change without changing status");
-        Check((await service.StageAsync(id, user, new([untrackedPath]))).Success, "Explicit staging succeeds");
+        Check((await service.StageAsync(id, user, new((await service.GetStatusAsync(id, user)).Review([untrackedPath]), [untrackedPath]))).Success, "Explicit staging succeeds");
         var stagedDiff = await service.GetDiffAsync(id, user, untrackedPath, staged: true);
         await File.WriteAllTextAsync(Path.Combine(dir, untrackedPath), "unstaged content\n");
         Check((await service.GetDiffAsync(id, user, untrackedPath, staged: true)).Version == stagedDiff.Version,
             "Staged patch ignores later unstaged content");
         var commitMessage = "snapshot commit\n\nfirst body line\n" + new string('f', 40) + "\x01not a record\nlast body line";
-        Check((await service.CommitAsync(id, user, new(commitMessage, []))).Success, "Empty commit paths commit only the index");
+        Check((await service.CommitAsync(id, user, new((await service.GetStatusAsync(id, user)).Review([]), commitMessage, []))).Success, "Empty commit paths commit only the index");
         Check((await Run(dir, "show", $"HEAD:{untrackedPath}")).Trim() == "changed file", "Committed content is the staged version");
         Check((await File.ReadAllTextAsync(Path.Combine(dir, untrackedPath))) == "unstaged content\n", "Unstaged contents survive commit");
         var history = await service.GetLogAsync(id, user, 1);
@@ -232,8 +241,8 @@ public static class GitConflictChecks
             "All push destinations participate in the version, including a non-final URL");
         Check(UserExecutionGitPolicy.IsAllowed(["config", "--list", "--null"]) && !UserExecutionGitPolicy.IsAllowed(["config", "remote.origin.url", "replacement"]),
             "Config fingerprint command is read-only and the closed Git policy still denies writes");
-        Check((await service.StageAsync(id, user, new([untrackedPath]))).Success, "Working-tree edit can be staged independently");
-        Check((await service.UnstageAsync(id, user, new([untrackedPath]))).Success, "Explicit unstage succeeds");
+        Check((await service.StageAsync(id, user, new((await service.GetStatusAsync(id, user)).Review([untrackedPath]), [untrackedPath]))).Success, "Working-tree edit can be staged independently");
+        Check((await service.UnstageAsync(id, user, new((await service.GetStatusAsync(id, user)).StatusRevision, [untrackedPath]))).Success, "Explicit unstage succeeds");
         Check((await service.GetStatusAsync(id, user)).Staged.Count == 0 &&
               await File.ReadAllTextAsync(Path.Combine(dir, untrackedPath)) == "unstaged content\n", "Unstage preserves the working tree");
         var binaryPath = "binary data.bin";
@@ -251,13 +260,13 @@ public static class GitConflictChecks
         try { await service.GetDiffAsync(id, user, path, @ref: "missing-reference"); throw new Exception("Invalid diff should fail"); }
         catch (InvalidOperationException) { Check(true, "Unreadable diff never becomes empty success"); }
         var unborn = Path.Combine(root, "unborn"); Directory.CreateDirectory(unborn); await Run(unborn, "init", "-b", "main");
-        var unbornId = (await service.RegisterRepositoryAsync(new("unborn", unborn), user)).Id;
-        Check((await service.GetLogAsync(Guid.Parse(unbornId), user)).Count == 0, "Unborn branches legitimately have empty history");
+        var unbornId = await GitRegistrationChecks.BindAsync(service, unborn, user);
+        Check((await service.GetLogAsync(unbornId, user)).Count == 0, "Unborn branches legitimately have empty history");
         await File.WriteAllTextAsync(Path.Combine(unborn, ".git", "config"), "[broken config");
         foreach (var read in new Func<Task>[] {
-                     async () => { await service.GetStatusAsync(Guid.Parse(unbornId), user); },
-                     async () => { await service.GetLogAsync(Guid.Parse(unbornId), user); },
-                     async () => { await service.ListRemotesAsync(Guid.Parse(unbornId), user); } })
+                     async () => { await service.GetStatusAsync(unbornId, user); },
+                     async () => { await service.GetLogAsync(unbornId, user); },
+                     async () => { await service.ListRemotesAsync(unbornId, user); } })
         {
             try { await read(); throw new Exception("Corrupt config should fail"); }
             catch (InvalidOperationException) { Check(true, "Unreadable config fails closed instead of projecting empty repository facts"); }

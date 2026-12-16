@@ -91,7 +91,7 @@ internal sealed partial class TailscaleControlOperations
         if (intent is null || intent != identity || intent.ExpiresAt <= LoginNow || receipt?.State != TailscaleLoginState.Issued
             || ReadLoginClosure(intent) is not null || !await native.IsQuiescentAsync(deadline.Token)) throw LoginConflict();
         var result = await Login.ReadChallengeAsync(receipt.ChallengeFingerprint!, receipt.PreferencesRevision!, deadline.Token);
-        if (intent.ExpiresAt <= LoginNow || deadline.IsCancellationRequested)
+        if (result.Observation?.Revision != receipt.ObservedRevision || intent.ExpiresAt <= LoginNow || deadline.IsCancellationRequested)
         { result.Dispose(); throw LoginConflict(); }
         return result;
     }

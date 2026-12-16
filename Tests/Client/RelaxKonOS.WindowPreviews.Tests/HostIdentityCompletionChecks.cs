@@ -28,6 +28,17 @@ internal static class HostIdentityCompletionChecks
                     vm.NameProblem == localization.Get("settings.hostname.required", "missing"),
                     "Empty names need a localized correction instead of a length counter");
             }
+            vm.ResetDraftCommand.Execute(null);
+            stub.NativeValue = "new-host";
+            vm.ReloadCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+            Check(vm.CurrentHostName == stub.NativeValue && !vm.HasDraft && !vm.CanApply, "Refresh must show the native value without a draft.");
+            stub.Current = false;
+            vm.ReloadCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+            Check(!vm.CanEdit && vm.CurrentHostName == "" && vm.CanReload && stub.PlanId == Guid.Empty && stub.ApplyCalls == 0,
+                "A stale read must discard editable state without creating or applying a plan.");
+            stub.Current = true;
+            stub.NativeValue = "old-host";
+            vm.ReloadCommand.ExecuteAsync(null).GetAwaiter().GetResult();
             vm.DraftName = "WIN-3QLG75ESVRUX";
             Check(stub.MaximumLength == 15 ? vm.HasNameProblem && !vm.CanApply
                 && vm.NameProblem.Contains("16") && vm.NameProblem.Contains("15")
@@ -73,6 +84,11 @@ internal static class HostIdentityCompletionChecks
             applying.GetAwaiter().GetResult();
             Check(!vm.CanEdit && !vm.CanReload && !vm.IsCompleted && vm.ShowQueryAction, "Unknown outcome retains query and disables reload");
             Check(!vm.HasDraft && !vm.ResetDraftCommand.CanExecute(null), "Unknown submitted operation cannot be discarded as a draft");
+            stub.WrongReceipt = true;
+            vm.QueryCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+            Check(!vm.IsCompleted && vm.ShowQueryAction && !vm.CanEdit && vm.ProblemCode == "settings.operation_mismatch",
+                "A receipt for another plan cannot complete the pending operation.");
+            stub.WrongReceipt = false;
             vm.QueryCommand.ExecuteAsync(null).GetAwaiter().GetResult();
             Check(vm.IsCompleted && vm.CanEdit && !vm.ShowQueryAction, "Query-confirmed completion");
             stub.FailPreview = true;
@@ -105,6 +121,9 @@ public class IdentityCompletionServiceStub : DispatchProxy
     public TaskCompletionSource<SettingsOperation> Pending = new();
     public HostnamePreviewRequest? Request;
     public int ApplyCalls;
+    public bool Current = true;
+    public bool WrongReceipt;
+    public string NativeValue = "old-host";
     public bool FailPreview;
     public Guid RollbackId;
     public string? RollbackRevision;
@@ -118,9 +137,9 @@ public class IdentityCompletionServiceStub : DispatchProxy
         switch (method!.Name)
         {
             case "CaptureConnection": return _connection;
-            case "IsCurrent": return true;
+            case "IsCurrent": return Current;
             case "ReadAsync": return Task.FromResult(new HostIdentitySnapshot(
-                new("old-host", "old-host", MaximumLength, "r1", DateTimeOffset.UtcNow, "test"),
+                new(NativeValue, NativeValue, MaximumLength, "r1", DateTimeOffset.UtcNow, "test"),
                 _target, new(SettingsCapabilityState.Available), Effective));
             case "PreviewAsync":
                 if (FailPreview) return Task.FromException<SettingsPlan>(new InvalidOperationException("host name preview failed"));
@@ -129,7 +148,9 @@ public class IdentityCompletionServiceStub : DispatchProxy
                     [new("host.identity.hostname", "old-host", Request.Change.HostName)], default, "test", Effective, "test-impact");
                 return Task.FromResult(_plan);
             case "ApplyAsync": ApplyCalls++; return Pending.Task;
-            case "GetOperationAsync": return Task.FromResult(Result(SettingsOperationState.Applied, "r4"));
+            case "GetOperationAsync":
+                var result = Result(SettingsOperationState.Applied, "r4");
+                return Task.FromResult(WrongReceipt ? result with { OperationId = Guid.NewGuid() } : result);
             case "RollbackAsync":
                 RollbackId = (Guid)args![1]!;
                 RollbackRevision = (string)args![2]!;

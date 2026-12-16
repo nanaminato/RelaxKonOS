@@ -117,11 +117,13 @@ public sealed partial class EnvironmentPageViewModel : SettingsPageViewModel
 
     /// <summary>Open the machine store first. Windows elevation expands to both registry stores;
     /// Linux has only the explicitly supported PAM machine-login store.</summary>
-    public Task InitializeAsync() => RunAsync(async ct =>
+    public Task InitializeAsync() => !CanLoad ? Task.CompletedTask : RunAsync(async ct =>
     {
+        Clear();
+        _connection = null;
         var connection = _service.CaptureConnection();
         _connection = connection;
-        if (!await Authorize(connection, SettingsScope.HostMachine, HostElevationCapability.HostEnvironmentChange, ct)) return;
+        if (!await Authorize(connection, SettingsScope.HostMachine, HostElevationCapability.HostEnvironmentRead, ct)) return;
         await LoadHostScopesAsync(connection, ct);
         StatusText = T("settings.host_time.loaded", "Loaded");
     });
@@ -129,7 +131,9 @@ public sealed partial class EnvironmentPageViewModel : SettingsPageViewModel
     private async Task LoadHostScopesAsync(HostSettingsConnection connection, CancellationToken ct)
     {
         var machine = await _service.ReadAsync(connection, SettingsScope.HostMachine, ct);
-        ct.ThrowIfCancellationRequested();
+        VerifyConnection(connection, ct);
+        if (machine.Target.Scope != SettingsScope.HostMachine)
+            throw new InvalidOperationException("settings.environment.identity_mismatch");
         if (machine.CaseSensitiveNames)
         {
             MachineScope = true;
@@ -144,7 +148,9 @@ public sealed partial class EnvironmentPageViewModel : SettingsPageViewModel
             return;
         }
         var user = await _service.ReadAsync(connection, SettingsScope.HostUser, ct);
-        ct.ThrowIfCancellationRequested();
+        VerifyConnection(connection, ct);
+        if (user.Target.Scope != SettingsScope.HostUser || user.CaseSensitiveNames || user.Provider != machine.Provider)
+            throw new InvalidOperationException("settings.environment.identity_mismatch");
         _userSnapshot = user;
         _machineSnapshot = machine;
         SelectedUserVariable = SelectedSystemVariable = null;
@@ -170,16 +176,28 @@ public sealed partial class EnvironmentPageViewModel : SettingsPageViewModel
         Update();
     }
     [RelayCommand(CanExecute = nameof(CanLoad))]
-    private Task LoadAsync() => LoadCoreAsync();
-    private Task LoadCoreAsync() => RunAsync(async ct =>
+    private Task LoadAsync() => InitializeAsync();
+
+    private void VerifyConnection(HostSettingsConnection connection, CancellationToken ct)
     {
-        var connection = _service.CaptureConnection(); _connection = connection;
-        if (!await Authorize(connection, HostElevationCapability.HostEnvironmentRead, ct)) return;
-        var snapshot = await _service.ReadAsync(connection, Scope, ct);
         ct.ThrowIfCancellationRequested();
-        _snapshot = snapshot; SelectedVariable = null; VariableName = ""; VariableValue = ""; RefreshVariables();
-        StatusText = T("settings.host_time.loaded", "Loaded");
-    });
+        if (_disposed || connection != Connection()) throw new InvalidOperationException("settings.connection_changed");
+    }
+
+    private void VerifyPlan(HostSettingsConnection connection, HostEnvironmentSnapshot baseline, SettingsPlan plan, CancellationToken ct)
+    {
+        VerifyConnection(connection, ct);
+        if (plan.PlanId == Guid.Empty || plan.Target != baseline.Target || plan.ExpectedRevision != baseline.Revision
+            || plan.RequiredCapability != HostElevationCapability.HostEnvironmentChange || plan.AuthorizationTarget != baseline.Target.ResourceId)
+            throw new InvalidOperationException("settings.environment.identity_mismatch");
+    }
+
+    private void VerifyReceipt(HostSettingsConnection connection, SettingsPlan plan, SettingsOperation operation, CancellationToken ct)
+    {
+        VerifyConnection(connection, ct);
+        if (operation.OperationId != plan.PlanId || operation.Target != plan.Target || operation.SettingId != "host.environment")
+            throw new InvalidOperationException("settings.operation_mismatch");
+    }
 
     [RelayCommand(CanExecute = nameof(CanEdit))]
     private Task NewUserVariableAsync() => EditEnvironmentVariableAsync(SettingsScope.HostUser, null);
@@ -216,17 +234,22 @@ public sealed partial class EnvironmentPageViewModel : SettingsPageViewModel
         var change = new EnvironmentChangeSet([mutation], ConfirmHighImpact: true);
         if (EnvironmentValidation.Validate(change, windows: true) is { } error) throw new InvalidOperationException(error);
         var connection = Connection();
-        var plan = await _service.PreviewAsync(connection, new EnvironmentPreviewRequest(scope, baseline.Revision, Guid.NewGuid().ToString("N"), change), ct);
         ct.ThrowIfCancellationRequested();
+        if (!await Authorize(connection, scope, HostElevationCapability.HostEnvironmentChange, ct)) return;
+        var plan = await _service.PreviewAsync(connection, new EnvironmentPreviewRequest(scope, baseline.Revision, Guid.NewGuid().ToString("N"), change), ct);
+        VerifyPlan(connection, baseline, plan, ct);
         _submitted = true;
         try
         {
             var operation = await _service.ApplyAsync(connection, plan.PlanId, ct);
-            ct.ThrowIfCancellationRequested();
+            VerifyReceipt(connection, plan, operation, ct);
+            if (operation.State == SettingsOperationState.Applied)
+            {
+                Clear();
+                await LoadHostScopesAsync(connection, ct);
+            }
             StatusText = Ref("settings.operation." + operation.State.ToString().ToLowerInvariant(), operation.State.ToString());
             ProblemCode = operation.ProblemCode ?? "";
-            if (operation.State == SettingsOperationState.Applied)
-                await LoadHostScopesAsync(connection, ct);
         }
         finally { _submitted = false; }
     }
@@ -239,15 +262,17 @@ public sealed partial class EnvironmentPageViewModel : SettingsPageViewModel
     {
         if (IsWindowsEnvironment || SelectedVariable is not { } variable || RequestEnvironmentDeletionConfirmationAsync is null
             || !await RequestEnvironmentDeletionConfirmationAsync(Scope, variable)) return;
-        Stage(new EnvironmentMutation(variable.Name, EnvironmentMutationKind.Delete));
         ct.ThrowIfCancellationRequested();
+        _ = Connection();
+        Stage(new EnvironmentMutation(variable.Name, EnvironmentMutationKind.Delete));
     });
     private Task EditBatchVariableAsync(EnvironmentVariable? variable) => RunAsync(async ct =>
     {
         if (IsWindowsEnvironment || RequestEnvironmentMutationAsync is null) return;
         var mutation = await RequestEnvironmentMutationAsync(Scope, variable);
-        if (mutation is { } edit) Stage(edit);
         ct.ThrowIfCancellationRequested();
+        _ = Connection();
+        if (mutation is { } edit) Stage(edit);
     });
     [RelayCommand(CanExecute = nameof(CanEdit))]
     private void StageSet() => Stage(new EnvironmentMutation(VariableName, EnvironmentMutationKind.Set, VariableValue,
@@ -278,13 +303,14 @@ public sealed partial class EnvironmentPageViewModel : SettingsPageViewModel
                 || !await Authorize(connection, Scope, HostElevationCapability.HostEnvironmentChange, ct)) return;
             var change = new EnvironmentChangeSet(_draft.ToArray(), ConfirmHighImpact: true);
             if (EnvironmentValidation.Validate(change, !_snapshot!.CaseSensitiveNames) is { } error) throw new InvalidOperationException(error);
-            var plan = await _service.PreviewAsync(connection, new EnvironmentPreviewRequest(Scope, _snapshot.Revision, Guid.NewGuid().ToString("N"), change), ct);
-            ct.ThrowIfCancellationRequested();
+            var baseline = _snapshot;
+            var plan = await _service.PreviewAsync(connection, new EnvironmentPreviewRequest(Scope, baseline.Revision, Guid.NewGuid().ToString("N"), change), ct);
+            VerifyPlan(connection, baseline, plan, ct);
             _submitted = true;
             try
             {
                 var operation = await _service.ApplyAsync(connection, plan.PlanId, ct);
-                ct.ThrowIfCancellationRequested();
+                VerifyReceipt(connection, plan, operation, ct);
                 applied = operation.State == SettingsOperationState.Applied;
                 if (!applied)
                 {
@@ -302,17 +328,21 @@ public sealed partial class EnvironmentPageViewModel : SettingsPageViewModel
         Clear();
         RequestClose?.Invoke();
     }
-    private Task<bool> Authorize(HostSettingsConnection connection, HostElevationCapability capability, CancellationToken ct)
-        => Authorize(connection, Scope, capability, ct);
     private async Task<bool> Authorize(HostSettingsConnection connection, SettingsScope scope, HostElevationCapability capability, CancellationToken ct)
     {
         if (RequestAuthorizationAsync is null || !await RequestAuthorizationAsync(connection, scope, capability))
         { StatusText = Ref("settings.host_time.authorization_cancelled", "Authorization cancelled"); return false; }
         ct.ThrowIfCancellationRequested();
-        if (!_service.IsCurrent(connection)) throw new InvalidOperationException("settings.connection_changed");
+        VerifyConnection(connection, ct);
         return true;
     }
-    private HostSettingsConnection Connection() => _connection is { } c && _service.IsCurrent(c) ? c : throw new InvalidOperationException("settings.connection_changed");
+    private HostSettingsConnection Connection()
+    {
+        if (_connection is { } connection && _service.IsCurrent(connection)) return connection;
+        _connection = null;
+        Clear();
+        throw new InvalidOperationException("settings.connection_changed");
+    }
     public bool NoFilterMatches => !string.IsNullOrWhiteSpace(Filter) && (IsWindowsEnvironment
         ? UserVariables.Count == 0 && SystemVariables.Count == 0 : Variables.Count == 0);
 

@@ -25,9 +25,9 @@ import org.junit.Test
 
 class SmbConfirmationDialogTest {
     @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
-    private val facts = SmbFacts(SmbCapabilities(true, true, true, true, false, null),
+    private val facts = SmbFacts(SmbCapabilities(true, true, true, false, true, true, true, true, true, true, true, null),
         SmbStatus(SmbRuntimeState.Running, "4", true, true, null), emptyList(), listOf(SmbUser("review-user", true, true)),
-        SmbConnection("review-host", 445, "\\\\review-host", "smb://review-host"))
+        SmbConnection("review-host", 445, "\\\\review-host", "smb://review-host"), "complete")
     private val pending = mutableStateOf(SmbConfirmation(facts, SmbChange(SmbChangeKind.Password, "review-user")))
     private val visible = mutableStateOf(true)
     private val busy = mutableStateOf(false)
@@ -170,14 +170,14 @@ class SmbConfirmationDialogTest {
     @Test fun longShareSummaryCancelKeepsFrozenDraftAndDoesNotSubmit() {
         val request = SmbShareRequest("review-share", "/tmp/review-share", null, false, true, true,
             (1..40).map { SmbPermission("review-user-$it", SmbAccess.Read) })
-        pending.value = SmbConfirmation(facts, SmbChange(SmbChangeKind.CreateShare, share = request))
+        pending.value = SmbConfirmation(facts, SmbChange(SmbChangeKind.CreateShare), request)
         show()
         rule.onNodeWithText("review-share").assertExists()
         rule.onNodeWithText(text(R.string.smb_path_warning)).assertExists()
         rule.onNodeWithText("review-user-40 · " + text(R.string.smb_access_read)).performScrollTo().assertIsDisplayed()
         action(R.string.common_cancel).performClick()
         rule.onNodeWithText("Parent page").assertIsDisplayed()
-        rule.runOnIdle { assertEquals(request, pending.value.change.share); assertEquals(0, sends); assertEquals(1, closes) }
+        rule.runOnIdle { assertEquals(request, pending.value.creation); assertEquals(0, sends); assertEquals(1, closes) }
     }
     @Test fun identicalReplacementRequiresFreshPasswordInput() {
         show(); fill()

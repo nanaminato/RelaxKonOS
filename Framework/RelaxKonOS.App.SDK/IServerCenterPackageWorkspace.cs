@@ -252,6 +252,16 @@ public interface IServerCenterManagementPresentation : INotifyPropertyChanged
     string StatusMessage { get; }
     string UninstallActionDescription { get; }
     ICommand UninstallCommand { get; }
+    ICommand CheckUninstallCommand { get; }
+    ICommand CancelPreviewCommand { get; }
+    bool ShowUninstallComponents { get; }
+    bool ReadingUninstallPreview { get; }
+    bool HasUninstallPreview { get; }
+    string CheckUninstallText { get; }
+    string CancelPreviewText { get; }
+    string PreviewDetailsText { get; }
+    string UninstallPreviewSummary { get; }
+    string UninstallPreviewDetails { get; }
     string UninstallText { get; }
     string VerifiedStateText { get; }
 }

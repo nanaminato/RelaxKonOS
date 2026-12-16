@@ -63,7 +63,7 @@ internal static class TailscaleLifecycleClientChecks
             "Desktop native uninstall retains login and configuration data");
         lifecycle.State = lifecycle.State with { Ownership = RuntimeOwnership.External };
         await model.RefreshPackageInstallationAsync("tailscale");
-        Check(!model.CanChangeInstalledPackage, "External Windows Tailscale is observed without an implicit update or removal grant");
+        Check(!model.CanUpdatePackage && !model.CanUninstallPackage, "External Windows Tailscale is observed without an implicit update or removal grant");
     }
     private sealed class NativeLifecycle : IComponentLifecycleClient
     {
@@ -71,7 +71,7 @@ internal static class TailscaleLifecycleClientChecks
             new("windows", "x64", null, null, RuntimeInstallMode.NativeInstaller, "scm"), null, false);
         private readonly ComponentDownloadRelease release = new("1.104.4", "win-x64",
             "https://pkgs.tailscale.com/stable/tailscale-setup-1.104.4-amd64.msi", "tailscale-setup-1.104.4-amd64.msi", "msi", new('a', 64));
-        public Task<ComponentStateView> StateAsync(string id, CancellationToken ct) => Task.FromResult(new ComponentStateView(id,
+        public Task<ComponentStateView> StateAsync(string id, CancellationToken ct) => Task.FromResult(ComponentViewFixture.Create(id,
             State with { ComponentId = id }, [new(ComponentSourceMode.NativeInstaller, "windows", true, null, "msi")], []));
         public Task<ComponentPlanResult> PlanAsync(ComponentPlanRequest request, CancellationToken ct) =>
             Task.FromResult(TailscaleInstallerPlan.Evaluate(request, State, release));

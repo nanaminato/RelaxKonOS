@@ -1,5 +1,103 @@
 # Tailscale 管理器
 
+## 控制与登录异常的模块边界
+
+[TailscaleServiceBoundary](../../RelaxKonOS.Server/Tailscale/TailscaleServiceBoundary.cs) 位于 Core 对控制与登录代理的外层。宿主重新构造业务异常和取消异常，未知故障统一返回 503，不携带模块的原始堆栈或内部异常。调用方持有被拒绝的登录挑战、控制任务时，旧执行程序集仍可回收。此修复适用于现有服务注册，不改变原生控制或登录流程。Core 注册发生变化，真机部署时需同步更新 Server。
+
+## P3-03 只读探测原型
+
+[TailscaleNodeProbe](../../RelaxKonOS.Server/Tailscale/TailscaleNodeProbe.cs) 在固定 status 命令两侧核对同一执行通道的服务实例。仅当服务缺失和命令未安装一致时报告未安装。区分服务停用、不可达、超时、读期间切换、损坏响应、启动、待登录、待设备授权、过期、离线与在线。登录状态变化时不沿用旧节点。挑战只记录是否存在，不保留 URL。缺失、损坏或身份重复的 Peer 不作为空网络发布。内部证据不能直接作为对外状态响应。
+
+Server.Tests --tailscale-observation-only 使用合成服务及命令输出，无登录、控制日志或网络变更。现行生产状态接口仍保持原有行为。
+
+[TailscaleServiceProbe](../../RelaxKonOS.PrivilegedHelper/TailscaleServiceProbe.cs) 仅接受 TailscaleObserveNode 和匹配的操作关联信息，沿用受保护的固定 status --json。Windows 从 Tailscale 服务取得 PID，再限定 tailscaled.exe 读取进程创建时间。Linux 固定读取 tailscaled.service 的 LoadState、ActiveState、MainPID 和 InvocationID。两次服务采样不一致时丢弃节点结果。实例仅传摘要，节点身份限于 Helper 私有协议。Server 端 [HelperTailscaleNodeReader](../../RelaxKonOS.Server/Tailscale/HelperTailscaleNodeReader.cs) 拒绝混合回包、错误版本与矛盾状态。Windows 命名管道和 Unix 套接字采用只读超时，需成对部署更新的 Server 和 Helper。
+
+Server.Tests --tailscale-service-sample-only 只检查服务采样。--tailscale-node-live-only 要求已有可读取的本机服务，在测试进程内运行 Helper 代码，输出服务状态、节点分类和对端完整性，不输出明细。此测试不覆盖已部署进程间传输。
+
+接收 Windows 安装快照时，快照和 Facts 两层均拒绝未声明的字段，包括旧 View、用户动作和观察摘要。Facts 必须给出 Tailscale 的 Windows MSI 模式、目标、宿主、正修订号及问题列表。恢复标记与待办引用必须一致，非空 VerifiedOperationId 必须对应已提交操作。用户可执行的动作由 Server 在读取事实后按当前权限计算。
+
+Windows MSI 安装状态查询使用 Helper 协议 1.2 的 TailscaleInstallerSnapshot.Facts，返回原生状态、模式、问题、提交与待办引用。VerifiedOperationId 只证明所查操作，不能用当前版本或一次新的查询号替代。查询不创建控制目录或 native.lock，不删除 pending.json。待办与已验证提交并存时分别上报，仅授权写入或恢复流程可关闭待办。此路径独立于节点登录和网络控制。
+
+### 桌面登录可用性
+
+登录页按当前连接主动读取状态，只有控制端同时获得读取和管理权限，且状态明确为 NeedsLogin 时才展示发起登录入口。未知、服务启动中和等待设备批准时可手动刷新。准备前及确认后分别读取当前状态，不复用概览缓存。晚到响应不得覆盖较新的读取。授权或连接失效时不得打开浏览器。观察到 Running 仅提示复核当前连接与原始操作回执，不能证明本次操作成功。登录挑战与恢复仍由服务端独立验证。
+
+### 桌面状态与控制快照失效
+
+状态读取失败时清空设备列表、账号、选中项和控制基线，保留未决回执引用。控制读取失败也会撤销旧的编辑资格。观察到节点、网络、账号或对端权限变化时不沿用旧选择或控制快照。偏好编辑器等待授权后重新取得基线，弹窗期间基线被替换时丢弃本次提交。等待设备批准和服务启动中单独显示，不能仅凭控制接口的 Authenticated=false 认定需要登录。
+
+### 操作日志归属与重新连接
+
+控制和登录日志由 [TailscaleOperationOwner](../../ServerModules/RelaxKonOS.ServerModule.Tailscale/TailscaleOperationOwner.cs) 从已认证声明提取主体、工作区和设备，另存发起会话。缺失、重复、冲突或空标识均拒绝。新登录只接受明确 NeedsLogin 且原生 CanStart 为真的基线。准备操作在读取后复核提升授权。登录记录还核对当前主机实例。
+
+同一归属的新会话可查原回执和重新预览恢复。发起操作的会话才可执行或读取挑战，恢复预览只供生成预览的会话确认。更换工作区或设备后不能领取原操作。旧日志缺少归属依据，不能推断为当前操作者所有。升级前须在原版本核实并处理未决记录，保留恢复证据，禁止自动补写归属或重放命令。
+
+### 控制与登录观察不初始化控制目录
+
+Helper 的 TailscaleControlRead、TailscaleLoginObserve 在目录缺失时直接获取原生基线，不调用 PrepareRoot。已有目录先做只读信任检查，已有 native.lock 仅以 Open 方式取得原互斥。锁或目录在无锁读取期间首次出现时，返回冲突并丢弃快照。未决安装、控制和登录证据仍参与写入资格判断。此约束只覆盖上述两种观察，不能推断回执、恢复或执行路径不需要受保护存储。
+
+### 原生控制和登录的修订边界
+
+[TailscaleNativeIdentity](../../RelaxKonOS.PrivilegedHelper/TailscaleNativeIdentity.cs) 在读取 status、get、status 前后核对系统服务实例。两轮原生状态的节点 ID、UserID、网络名和 DNS 后缀参与身份核对。已登录时缺少节点、用户或网络依据则停止生成控制基线。偏好以规范化内容计入修订。对端流量、在线计数和时间戳不参与。服务重启后旧修订失效。服务和网络身份仅作为摘要输入，不把这些原值带入控制回执。
+
+登录偏好修订同时绑定服务实例。读取挑战时，Helper 在返回 URL 前校验签发回执中的 ObservedRevision，防止网络变更后误用同一挑战。部署前需排空或核对未决操作，旧评审不能直接复用。该校验不提供跨外部 CLI 写入者的原子比较能力。
+
+### 隔离宿主的控制范围
+
+隔离 GET `/api/v1.0/tailscale/control` 返回 TailscaleControlView，将 login、connect、disconnect、preferences、logout 分开判定。状态与控制读取使用相同的 ScopeRef。引用绑定主机、主体、工作区、设备、应用、会话、连接代次、服务实例及可见节点和网络身份。待登录时只绑定服务。控制读取在原生基线两侧重新读取节点，并在慢操作后重查授权。未决挑战、缺少独立恢复通道或身份不一致时不发控制修订。未取得管理授权时不读取偏好或登录基线。对端覆盖不完整时阻断偏好编辑。
+
+[TailscaleControlReview](../../RelaxKonOS.Server/Tailscale/TailscaleControlReview.cs) 使用进程内随机密钥对范围和修订分别计算 HMAC，后者还绑定原生修订及宿主提供的管理和恢复证据。准备检查接收操作号、ScopeRef、ExpectedRevision、动作及对应偏好。缺失依据返回 428，重新读取后不一致返回 409。只向宿主内部返回原生修订。隔离 POST `/api/v1.0/tailscale/operations` 仅接受 connect、disconnect、preferences、logout，POST `/api/v1.0/tailscale/login/operations` 仅接受 login。请求须符合 TailscaleScopedPrepare，拒绝附加字段、重复字段和不完整的偏好。准备阶段不打开操作日志、不分派命令。响应 TailscaleScopedPlan 包含原始请求、原节点状态、偏好变更前值、过期时间和 ReviewId。有效期最长两分钟，且不超过恢复证据的有效期。具体出口地址还要求两轮均唯一匹配同一可用候选节点，节点身份参与评审签名。重验时重新读取原生修订和范围，不能通过修改请求或过期时间续期。签名密钥不落盘，Core 重启后需重新预览。尚未映射隔离 Execute，也未切换生产路由。
+
+### 确认后的模块分派（隔离试点）
+
+控制与首次登录各自通过 ExecuteReviewedAsync 接收已确认计划。调用方负责提供服务端复核回调，回调在日志租约内重新检查计划并返回原生修订。模块比对刚读取的基线、授权与期限，首次登录另查主机标识和 NeedsLogin。通过后先将评审和 Applying 一起写入加密日志，再调用原有 Helper 分派路径。观察与准备阶段不创建操作记录。
+
+同一操作号仅允许原主体、会话及相同计划取回原结果。重启后已分派请求可读取日志，未分派计划仍须通过当前进程复核。响应丢失保留 Unknown，查询原回执才能恢复，Issued 仅表示已发起登录。桌面确认及真机验收另行接入。
+
+隔离宿主映射 Operations 和 LoginOperations 下的 POST /{operationId}/execute 与 GET /{operationId}。POST 接收 TailscaleScopedExecution，要求显式确认、操作号一致、动作匹配路由。服务端在租约内核对签名、访问证据与当前授权。两类请求均要求控制者和主机网络授权，在响应前再检查连接代次。返回禁止缓存的 TailscaleScopedReceipt 或 TailscaleScopedLoginReceipt，仅含操作号、状态、关闭标志和控制类动作，不返回登录地址、身份、原生修订或恢复证据。
+
+### 预览和关账前的原回执核对
+
+控制与登录协调器在查询、恢复预览和关账时共用同一核对路径。已确认的关账证据优先，未关账时查询 Helper 原操作回执。匹配的控制成功回执会将 Unknown 解析为 Applied。登录状态仅随原回执更新。原结果变化会清除此前的恢复计划，即使实时观察修订未变也必须重新评估。等待日志租约和回执期间重新检查恢复权限。关账不重发原操作。
+
+### 隔离 HTTP 恢复与关账
+
+在 Operations 和 LoginOperations 下分别映射 GET /{operationId}/recovery 和 POST /{operationId}/recovery/close。仅授权控制者可用。GET 核对原结果并可在加密日志内建立短期预览，不变更节点。TailscaleScopedRecovery 仅返回操作号、所属流程、当前观察、关闭标记和可用时的 ReviewId 与到期时间。控制快照的未认证只标记 Unauthenticated，不能据此启动登录。原生修订、主体和关账证明留在服务端。
+
+POST 接收 TailscaleScopedClose，要求匹配操作号、ReviewId 和显式确认。服务端用进程密钥绑定主机、主体、工作区、设备、应用、会话、连接代次、操作号、流程、原生修订和预览到期时间。模块在日志租约内于重新读取前后验证凭据和权限，仅对已评审记录开放，旧的直接修订请求不能关闭试点记录。分派前将待关账请求和预览消费一起落盘。响应丢失时查询操作回执，已关闭的预览不签发新凭据。Closed 与控制或登录结果独立，禁止将关账解释为连接成功或登录完成。
+
+### 试点登录挑战领取
+
+隔离宿主的 GET LoginOperations/{operationId}/challenge 仅供发起会话主动领取。控制者必须持有当前主机网络授权。读取前后都要求服务运行、NeedsLogin 且存在待领取挑战，并用当前作用域、连接代次、服务实例及版本重算准备时的引用。仅在匹配原评审时跳过新登录的待处理阻断。进程密钥或连接代次变化使旧引用失效。普通回执查询仍可用于确认状态。
+
+模块在日志租约内核对原主体、主机、会话、引用、Issued、期限和关账状态。Helper 核验原生挑战摘要，模块校验官方地址及偏好后，在加密日志中写入 ChallengeClaimed 标记，不保存地址。每个已评审操作至多交付一次。标记提交后发生撤权、过期或响应丢失时不重新发放，须查询原操作并按恢复流程处理。响应使用 no-store 和 no-referrer。SDK 的 ReadLoginChallengeAsync 核对操作号、官方地址、期限和禁止缓存标志，撤权或连接变化时丢弃返回值。试点恢复面板收到未关闭的 Issued 回执后提供显式打开按钮。领取前、返回后检查作用域，只将通过校验的地址交给本机浏览器回调，不进入视图属性、剪贴板或操作历史。每个面板最多请求一次，重新读取回执不会自动打开。浏览器失败时提示核对原操作。
+
+### 桌面试点 SDK
+
+[ServerTailscaleObservationCapability](../../Client/RelaxKonOS.Client/Services/AppPermissions/ServerTailscaleObservationCapability.cs) 实现 IServerTailscaleObservation。ObserveAsync 不自动申请提升。应用只有读取权限时，SDK 还会在本地剔除账号、网络、节点、对端和管理引用。RequestAccessAsync 由用户明确触发，申请后须重新读取。只有最新一轮匹配的状态和控制对象可用于 PrepareAsync。用户、设备、工作区、会话、连接地址、控制角色和读写权限修订在请求前后核对。回复须匹配请求、原始状态及变更前偏好。SDK 仅在隔离测试中装配，尚未替换生产工作区。
+
+ExecuteAsync 与 ExecuteLoginAsync 只接受本实例最新准备返回的计划对象，要求 Confirmed 为真、未过期且动作域匹配。重新观察、重新申请权限或发起新准备都会使旧计划失效。发出执行请求前原子消费计划及其观察，迟到的准备响应不可恢复确认资格。调用方须在提交前保留操作号与操作域。响应丢失或解析失败时通过 GetReceiptAsync 或 GetLoginReceiptAsync 查询，禁止据此自动重发。查询重新检查当前连接和权限，服务端裁定回执归属。提交时另查控制动作是否一致，Issued 只代表挑战已签发。
+
+桌面试点 SDK 使用 ReadRecoveryAsync 按操作号和流程读取恢复预览。预览、节点观察和申请授权共用同一轮次，切换后旧确认失效。CloseAsync 和 CloseLoginAsync 只接受本实例最新取得、未过期且有 ReviewId 的原预览对象，提交前消费一次。关账和查询共用回执校验，拒绝已关闭却报告 Applied 或 Completed 的响应。若响应丢失，保留原操作号和流程，仅查询对应回执。
+
+### 桌面节点与操作工作区（隔离试点）
+
+TailscaleObservationView 与 TailscaleObservationViewModel 按单一连接装配。宿主提供作用域有效性检查、分开的控制与登录操作引用存储、偏好编辑器和本机浏览器回调。刷新只读节点，用户点击授权后重新观察。受限身份不展示设备信息，对端缺失与空列表分别处理。控制动作只接受当前节点匹配且要求确认的服务端决定，首次登录还要求明确 NeedsLogin。准备、取消和提交分开，偏好预览与现有对话框共用差异展示。
+
+控制与登录历史各自读取，历史故障不阻止原生观察。提交前持久保存对应操作号，失败则不分派。响应丢失后进入原回执查询。历史项按自身流程重开，即使当前节点状态已改变也不切换操作类型。更换历史项清除旧面板，连接失效或移出视觉树时清除身份、预览和历史。试点工作区目前由无头测试装配，实际应用入口、生产授权及真实偏好编辑器、浏览器联调待阶段放行。
+
+### 桌面恢复面板（隔离试点）
+
+TailscaleRecoveryView 绑定单个宿主、流程和操作号。先读原回执，再主动检查当前状态。即使无法关账，也显示服务端返回的观察。仅有效预览显示风险勾选和确认按钮。确认后不自动重试，响应丢失时提供原回执查询。宿主工作区负责提供作用域有效性检查并在切换时销毁面板。面板定时检查失效和预览到期，移出视觉树时取消请求并清空显示。当前通过无头窗口装配，生产工作区尚未切换。
+
+### 隔离宿主的公共观察接口
+
+[TailscaleObservationEndpoints](../../RelaxKonOS.Server/Endpoints/TailscaleObservationEndpoints.cs) 仅在试点宿主映射 GET `/api/v1.0/tailscale/status`，返回 `Observation<TailscaleNodeItem>`，不与现行路由并存。须具备特权操作通道和有效 observer 或 controller 身份。文件能力令牌不得读取。连接代次、主体、工作区、设备和会话在 Helper 返回后重新核对。响应禁止缓存，查询参数被拒绝。
+
+- 普通观察者与未获得主机网络授权的控制端仅见状态和版本。不会返回本机节点、网络、账号或对端身份，也不报告受限对端数量或缺口。
+- 控制端还须持有 HostNetworkChange 对 host/tailscale 的授权才可看到身份。对端不完整时保留本机信息，标记 Partial 并返回 null。明确的空列表表示已确认没有可见对端。原生服务指纹和登录挑战均不进入观察协议。
+- 服务和状态均不可核实时通过 Summary.Sources 标明原因。不能据此发起登录。只读模块代理不解析控制或登录协调器，不创建其日志。Server.Tests --observations-only 覆盖隔离 Kestrel 授权、模块代理和投影，Helper 传输由夹具提供。
+
 桌面工作区由可选官方包 `relaxkonos.tailscale` 提供，包清单要求同 ID 的服务端模块。工作区通过应用 SDK 读取状态、执行控制、处理登录并保存操作引用。Windows Release 已验证官方包生命周期和 SDK 授权。真实设备验收另行记录。
 
 ## TS-01：对象代次与持久操作边界（2026-11-05）

@@ -1,0 +1,141 @@
+using System.Net;
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using System.Text.Json;
+using RelaxKonOS.AppSDK;
+using RelaxKonOS.Client.Services.Privileged;
+using RelaxKonOS.Core.Applications;
+using RelaxKonOS.Protocol.Common;
+using RelaxKonOS.Protocol.Privileged;
+using RelaxKonOS.Protocol.WebServers;
+using Permissions = RelaxKonOS.Core.Applications.AppPermissions;
+
+namespace RelaxKonOS.Client.Services.AppPermissions;
+
+// Isolated native contract. Never route an unrecognized response to the registered-site API.
+internal sealed class NativeWebSitesCapability(AppId app, IAppPermissionManager permissions,
+    ExternalServerConnection connection, HttpClient http, IHostElevationBroker elevation,
+    IServerFiles files, IExternalAppWindowHandle owner) : INativeWebSites
+{
+    private static readonly JsonSerializerOptions Json = RelaxKonOsJsonOptions.Default;
+
+    private void Check(bool manage, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        if (!connection.IsCurrent || !permissions.IsGranted(app, Permissions.ServerWebServersRead)
+            || manage && !permissions.IsGranted(app, Permissions.ServerWebServersManage))
+            throw new UnauthorizedAccessException();
+    }
+
+    private static string Route(string pattern, string instance)
+    {
+        if (instance is not { Length: 67 } || !instance.StartsWith("ni_", StringComparison.Ordinal)
+            || instance.AsSpan(3).IndexOfAnyExcept("0123456789abcdef") >= 0) throw new ArgumentException("nginx.instance");
+        return pattern.Replace("{id}", instance);
+    }
+
+    public Task<WebServerSiteObservation> ListSitesAsync(string instanceRef, CancellationToken ct) =>
+        SendAsync<WebServerSiteObservation>(HttpMethod.Get, Route(WebServerApiRoutes.Sites, instanceRef), null, ct);
+
+    private void CheckFiles(CancellationToken ct)
+    {
+        Check(true, ct);
+        owner.Closed.ThrowIfCancellationRequested();
+        if (!permissions.IsGranted(app, Permissions.ServerFilesRead) || files.IsSshSession)
+            throw new UnauthorizedAccessException();
+    }
+
+    public async Task<SiteDirectoryReference?> ChooseDirectoryAsync(string instanceRef, string title, CancellationToken ct)
+    {
+        CheckFiles(ct);
+        var route = Route(WebServerApiRoutes.SiteDirectory, instanceRef);
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, owner.Closed);
+        var selection = await files.PickAsync(owner, new(title, ServerFilePickerMode.SelectFolder));
+        CheckFiles(linked.Token);
+        if (selection.Status != AppCapabilityResult.Succeeded) throw new UnauthorizedAccessException();
+        if (selection.Path == null) return null;
+        var reference = await SendAsync<SiteDirectoryReference>(HttpMethod.Post, route,
+            new SiteDirectorySelection(selection.Path), linked.Token);
+        CheckFiles(linked.Token);
+        return reference;
+    }
+
+    public async Task<SiteChangePreview> PreviewSiteChangeAsync(string instanceRef, SiteChangeIntent intent, CancellationToken ct)
+    {
+        if (!intent.IsValid()) throw new ArgumentException("nginx.intent");
+        var preview = await SendAsync<SiteChangePreview>(HttpMethod.Post,
+            Route(WebServerApiRoutes.SitePreview, instanceRef), intent, ct).ConfigureAwait(false);
+        if (preview.ExpectedRevision != intent.ExpectedRevision) throw new InvalidDataException("nginx.review_changed");
+        return preview;
+    }
+
+    public Task<SiteChangeResult> ApplySiteChangeAsync(string instanceRef, ApplySiteChangeRequest request, CancellationToken ct) =>
+        SubmitAsync(instanceRef, null, request, ct);
+
+    public Task<SiteChangeResult> DeleteSiteAsync(string instanceRef, string siteRef, ApplySiteChangeRequest request,
+        CancellationToken ct) => SubmitAsync(instanceRef, siteRef ?? throw new ArgumentNullException(nameof(siteRef)), request, ct);
+
+    private Task<SiteChangeResult> SubmitAsync(string instance, string? site, ApplySiteChangeRequest request, CancellationToken ct)
+    {
+        Check(true, ct);
+        if (request.OperationId == Guid.Empty || !request.Intent.IsValid()
+            || (request.Intent.Kind == SiteChangeKind.Delete) != (site != null)
+            || site != null && site != request.Intent.SiteRef) throw new ArgumentException("nginx.intent");
+        var route = site == null ? Route(WebServerApiRoutes.Sites, instance)
+            : Route(WebServerApiRoutes.SiteById, instance).Replace("{siteId}", site);
+        var frozen = request with { Intent = request.Intent with { Changes = request.Intent.Changes?.ToArray() } };
+        return elevation.ExecuteAsync(HostElevationCapability.NginxConfigurationWrite, instance,
+            () => SendAsync<SiteChangeResult>(site == null ? HttpMethod.Post : HttpMethod.Delete, route,
+                frozen, ct, request.OperationId), ct);
+    }
+
+    public Task<SiteChangeResult> GetSiteChangeAsync(Guid operationId, CancellationToken ct) =>
+        SendAsync<SiteChangeResult>(HttpMethod.Get, WebServerApiRoutes.Operations.Replace("{operationId}",
+            operationId.ToString("D")), null, ct, operationId);
+
+    private async Task<T> SendAsync<T>(HttpMethod method, string route, object? payload, CancellationToken ct,
+        Guid? operation = null)
+    {
+        var manage = method != HttpMethod.Get;
+        Check(manage, ct);
+        var intent = payload as SiteChangeIntent ?? (payload as ApplySiteChangeRequest)?.Intent;
+        var needsFiles = intent?.NewSite != null || intent?.Changes?.Any(field => field.Kind == SiteFieldKind.Root) == true;
+        if (needsFiles) CheckFiles(ct);
+        var session = connection.Session;
+        var address = session.EffectiveBaseUrl ?? throw new UnauthorizedAccessException();
+        var tokens = session.Tokens ?? throw new UnauthorizedAccessException();
+        using var request = new HttpRequestMessage(method, new Uri(new Uri(address), route.TrimStart('/')));
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", tokens.AccessToken);
+        if (payload != null) request.Content = JsonContent.Create(payload, options: Json);
+        Check(manage, ct);
+        using var response = await http.SendAsync(request, ct).ConfigureAwait(false);
+        Check(manage, ct);
+        if (address != session.EffectiveBaseUrl) throw new UnauthorizedAccessException();
+        var status = response.StatusCode;
+        if (!response.IsSuccessStatusCode && (operation == null || !manage
+            || status is not (HttpStatusCode.Forbidden or HttpStatusCode.Conflict or HttpStatusCode.UnprocessableEntity)))
+            throw new WebServerApiException("nginx.request_failed", status);
+        var data = await response.Content.ReadAsByteArrayAsync(ct).ConfigureAwait(false);
+        Check(manage, ct);
+        if (!response.IsSuccessStatusCode)
+        {
+            if (data.Length == 0) throw new WebServerApiException("nginx.request_failed", status);
+            using var body = JsonDocument.Parse(data);
+            if (status == HttpStatusCode.Forbidden && body.RootElement.TryGetProperty("problemCode", out var code)
+                && code.GetString() == "webserver.elevation_required" && !body.RootElement.TryGetProperty("operationId", out _))
+                throw new WebServerApiException("webserver.elevation_required", status);
+            if (!body.RootElement.TryGetProperty("operationId", out _))
+                throw new WebServerApiException("nginx.request_failed", status);
+        }
+        var value = JsonSerializer.Deserialize<T>(data, Json) ?? throw new InvalidDataException("nginx.response");
+        if (value is SiteChangeResult result && (result.OperationId != operation
+            || status == HttpStatusCode.Conflict && result.Outcome != SiteChangeOutcome.Conflict
+            || status == HttpStatusCode.UnprocessableEntity && result.Outcome != SiteChangeOutcome.ValidationFailed
+            || status == HttpStatusCode.Forbidden && result.Outcome != SiteChangeOutcome.Rejected
+            || status == HttpStatusCode.Accepted && result.Outcome != SiteChangeOutcome.InProgress))
+            throw new InvalidDataException("nginx.receipt");
+        Check(manage, ct);
+        if (needsFiles) CheckFiles(ct);
+        return value;
+    }
+}

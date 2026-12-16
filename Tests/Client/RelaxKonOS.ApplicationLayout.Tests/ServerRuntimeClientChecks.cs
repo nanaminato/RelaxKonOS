@@ -12,6 +12,7 @@ using RelaxKonOS.Protocol.Common;
 using RelaxKonOS.Protocol.Identity;
 using RelaxKonOS.Protocol.Privileged;
 using RelaxKonOS.Protocol.Registry;
+using RelaxKonOS.Protocol.Workspace;
 
 internal static class ServerRuntimeClientChecks
 {
@@ -101,9 +102,86 @@ internal static class ServerRuntimeClientChecks
             Check(labelChanges > 0, "Open registry rows notify bindings when the language changes.");
         }
         finally { settings.Language = languageBefore; }
+        await CheckLoginBoundaryAsync(session, state, actor, sessionValid, client);
         Console.WriteLine("PASS: dedicated server route, management capability, ownerless instance address and versioned server editor.");
     }
     private static void Check(bool value, string message) { if (!value) throw new InvalidOperationException(message); }
+    private static async Task CheckLoginBoundaryAsync(IAuthSession session, PresentationSessionProxy state,
+        Guid actor, RegistryEntryDto template, ServerRuntimeRegistryClient server)
+    {
+        var now = DateTimeOffset.UtcNow;
+        var login = new SessionDto(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), now, now, SessionStatus.Active, actor, "password", now);
+        state.Values["CurrentSession"] = login;
+        var changes = new RelaxKonOS.Client.Services.PresentationSettingsChanges();
+        var published = 0;
+        changes.RegistrySaved += _ => published++;
+        var other = Guid.NewGuid();
+        var value = template with { Scope = RegistryScope.User, Path = "fixture",
+            Address = new("server", other, RegistryScope.User, other, "fixture") };
+        using var sink = new RegistryReply(value);
+        using var http = new HttpClient(sink);
+        var broker = new RegistryGrant();
+        var registry = new RegistryClient(http, session, broker, changes);
+        Check(!await registry.CheckElevationAsync(new(true, [other], false)) && broker.Attempts == 0,
+            "Negative registry observations must not enter the grant broker.");
+        var save = new PutRegistryEntryRequest(value.Scope, value.Path, value.Name, value.ValueType, value.DesiredValue, 1);
+        await registry.ForUser(other).SaveAsync(save);
+        Check(published == 0, "A foreign registry save must not publish a local preference event.");
+        sink.Value = value with { Address = value.Address with { OwnerUserId = actor, ScopeId = actor } };
+        var own = registry.ForUser(actor);
+        await own.SaveAsync(save);
+        Check(published == 1, "An own registry save publishes exactly once.");
+        async Task Reject(Func<Task> operation)
+        {
+            try { await operation(); }
+            catch (InvalidOperationException error) when (error.Message.Contains("registry session changed")) { return; }
+            throw new Exception("Stale registry operation was accepted");
+        }
+        sink.AfterSend = () => state.Values["CurrentSession"] = login with { };
+        await Reject(() => own.SaveAsync(save));
+        await Reject(() => own.ListKeysAsync(RegistryScope.User, "fixture"));
+        await Reject(() => server.ListValuesAsync(RegistryScope.Server, @"Server\Runtime"));
+        Check(published == 1 && sink.Calls == 3, "Same-owner relogin rejects stale receipts and prevents further requests.");
+        sink.AfterSend = () => state.Values["CurrentDevice"] = new DeviceDto(login.DeviceId, "fixture", "desktop", "test", null);
+        await Reject(() => registry.ListUsersAsync());
+        sink.AfterSend = () => state.Values["CurrentWorkspace"] = new WorkspaceDto(login.WorkspaceId, actor, "fixture", default, now, null);
+        await Reject(() => registry.GetContextAsync());
+        Console.WriteLine("PASS: Registry login, workspace, device and foreign-save isolation.");
+    }
+
+    private sealed class RegistryGrant : IHostElevationBroker
+    {
+        public int Attempts;
+        public Task<T> ExecuteAsync<T>(HostElevationCapability capability, string target, Func<Task<T>> action, CancellationToken ct = default)
+        {
+            Attempts++;
+            Check(capability == HostElevationCapability.RegistryManage, "Foreign registry access requires registry management.");
+            return action();
+        }
+        public Task<bool> RequestGrantAsync(HostElevationCapability capability, string target, CancellationToken ct = default)
+            => throw new NotSupportedException();
+    }
+
+    private sealed class RegistryReply(RegistryEntryDto value) : HttpMessageHandler
+    {
+        public RegistryEntryDto Value = value;
+        public Action? AfterSend;
+        public int Calls;
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            if (request.RequestUri?.AbsolutePath == RegistryApiRoutes.CheckElevation)
+            {
+                Check(request.Method == HttpMethod.Post && request.Headers.Authorization?.Scheme == "Bearer",
+                    "The registry access check must be an authenticated POST.");
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(false) });
+            }
+            Calls++;
+            AfterSend?.Invoke();
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+                { Content = JsonContent.Create(Value, options: RelaxKonOsJsonOptions.Default) });
+        }
+    }
+
     private sealed class RecoveryHandler(Guid instance) : HttpMessageHandler
     {
         private bool _enabled = true, _authorized = true;

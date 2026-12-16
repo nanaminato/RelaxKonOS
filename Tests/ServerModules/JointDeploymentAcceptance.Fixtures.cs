@@ -718,6 +718,7 @@ internal static partial class JointDeploymentAcceptance
         protected override object? Invoke(MethodInfo? method, object?[]? args) => method?.Name switch
         {
             "Clear" => null,
+            "GetRevision" => 0L,
             "GetStatus" when args?[0] is AppId id && id.Value == GrantedApp => GrantedPermission is null || Equals(args[1], GrantedPermission)
                 ? RelaxKonOS.AppSDK.AppPermissionStatus.Granted : RelaxKonOS.AppSDK.AppPermissionStatus.Denied,
             "IsGranted" when args?[0] is AppId id && id.Value == GrantedApp => GrantedPermission is null || Equals(args[1], GrantedPermission),

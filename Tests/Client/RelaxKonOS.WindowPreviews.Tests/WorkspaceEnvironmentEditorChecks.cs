@@ -16,6 +16,7 @@ internal static class WorkspaceEnvironmentEditorChecks
 {
     public static void Run(ShellSettings settings, LocalizationService localization)
     {
+        CheckConnectionLifetime(localization);
         var client = DispatchProxy.Create<IWorkspaceEnvironmentClient, WorkspaceEnvironmentClientStub>();
         var stub = (WorkspaceEnvironmentClientStub)client;
         using var session = new WorkspaceEnvironmentEditorSession(client, DispatchProxy.Create<IAuthSession, LanguageSessionStub>());
@@ -136,6 +137,35 @@ internal static class WorkspaceEnvironmentEditorChecks
         Check(vm.Variables.Count == 0 && vm.VariableValue == "" && !vm.HasDraft && !vm.CanEdit, "Closing clears values and drafts.");
         Console.WriteLine("PASS: Workspace environment empty/delete, PATH confirmation, uncertain-write no replay, reload, mode-only edits and sensitive cleanup.");
     }
+    private static void CheckConnectionLifetime(LocalizationService localization)
+    {
+        var client = DispatchProxy.Create<IWorkspaceEnvironmentClient, WorkspaceEnvironmentClientStub>();
+        var stub = (WorkspaceEnvironmentClientStub)client;
+        using var session = new WorkspaceEnvironmentEditorSession(client, DispatchProxy.Create<IAuthSession, LanguageSessionStub>());
+        using var vm = new WorkspaceEnvironmentEditorViewModel(session, localization, key => key);
+        var closed = 0;
+        vm.RequestClose = () => closed++;
+        vm.ReloadCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+        vm.VariableName = "PRIVATE";
+        vm.VariableValue = "draft";
+        vm.StageSetCommand.Execute(null);
+        vm.ReloadCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+        stub.FailRead = true;
+        vm.DiscardCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+        Check(!vm.HasDraft && !vm.CanEdit && vm.Variables.Count == 0 && vm.HasStatus,
+            "A failed reload after explicit discard must not revive editable stale values.");
+        stub.FailRead = false;
+        vm.ReloadCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+        vm.VariableName = "PRIVATE";
+        vm.VariableValue = "draft";
+        vm.StageSetCommand.Execute(null);
+        vm.ReloadCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+        stub.Current = false;
+        vm.DiscardCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+        Check(closed == 1 && !vm.HasDraft && !vm.CanEdit && vm.Variables.Count == 0 && stub.Captures == 1 &&
+            stub.Reads == 3 && stub.Update is null, "Discard cannot retarget an open editor to another workspace.");
+    }
+
     private static void Check(bool condition, string message) { if (!condition) throw new Exception(message); }
 }
 public class WorkspaceEnvironmentClientStub : DispatchProxy
@@ -144,14 +174,24 @@ public class WorkspaceEnvironmentClientStub : DispatchProxy
     public WorkspaceEnvironmentUpdate? Update;
     public bool Fail;
     public bool Reject;
+    public bool Current = true;
+    public bool FailRead;
+    public int Reads, Captures;
+    private WorkspaceEnvironmentConnection Capture() { Captures++; return _connection; }
+    private Task<WorkspaceEnvironmentSnapshot> Read()
+    {
+        Reads++;
+        return FailRead ? Task.FromException<WorkspaceEnvironmentSnapshot>(new IOException("offline"))
+            : Task.FromResult(Snapshot(EnvironmentPathMode.Append));
+    }
     private readonly Dictionary<string, EnvironmentVariable> _variables = new();
     private WorkspaceEnvironmentSnapshot Snapshot(EnvironmentPathMode mode) =>
         new(_connection.WorkspaceId, "1", DateTimeOffset.UtcNow, _variables.Values.ToArray(), mode);
     protected override object? Invoke(MethodInfo? method, object?[]? args) => method!.Name switch
     {
-        "CaptureConnection" => _connection,
-        "IsCurrent" => true,
-        "ReadAsync" => Task.FromResult(Snapshot(EnvironmentPathMode.Append)),
+        "CaptureConnection" => Capture(),
+        "IsCurrent" => Current,
+        "ReadAsync" => Read(),
         "SaveAsync" => Save((WorkspaceEnvironmentUpdate)args![1]!),
         _ => throw new NotSupportedException(method.Name)
     };
