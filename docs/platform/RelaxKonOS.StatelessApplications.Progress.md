@@ -1,5 +1,29 @@
 # 内置应用无状态化实施记录
 
+## P3-07 · 六应用跨领域集成校验
+
+[P3IntegrationChecks](../../Tests/Server/RelaxKonOS.Server.Tests/P3IntegrationChecks.cs) 在共享 `ObservationScopeFactory` 下覆盖 P3 方案的 I01–I03 组合边界：I01 验证 Docker 容器承载数据库且缺失 Compose 源时，数据库连接能力独立判定且禁止推导宿主机维护权；I02 验证隧道域撤权与故障仅隔离于自身，不影响数据库等其他域正常观察；I03 验证 Docker、Firewall、Tailscale、Squid、Tunnels、Databases 六域并发活跃下切换主体或会话时，旧作用域引用统一失效。
+
+Windows 本地与 Ubuntu 26.04 LTS x86_64 Linux 实机运行 `--observations-only` 均通过。当前为隔离原型集成验证，尚未切换生产路由或执行全机卸载重装演练。
+
+## P3-06 · Linux 原生发现、隔离 HTTP、恢复试演与桌面观察面板
+
+[LinuxDatabaseDiscovery](../../RelaxKonOS.Server/Databases/LinuxDatabaseDiscovery.cs) 只读发现 `/etc/postgresql/{major}/{name}` 集群与 `mysql.service`，不读凭据、不扫网段、无控制证据时不授予维护权，非 Linux 返回 `Unsupported`。[DatabaseObservationEndpoints](../../RelaxKonOS.Server/Endpoints/DatabaseObservationEndpoints.cs) 在隔离宿主映射引擎实例列表、连接测试与对象查询，绑定 `DatabasesRead`/`DatabasesManage`、`no-store` 与严格 JSON 校验；`PostgreSqlBackupRestoreTrial` 禁止在源库执行试恢复并校验空目标、清单摘要、样本对象与权限。[桌面 SDK](../../Framework/RelaxKonOS.App.SDK/ServerDatabaseObservation.cs)、[客户端能力实现](../../Client/RelaxKonOS.Client/Services/AppPermissions/ServerDatabaseObservationCapability.cs) 与[中英日观察面板](../../Applications/RelaxKonOS.App.Databases/Views/DatabaseObservationView.axaml)按引擎/实例分层展示状态，切换实例、引擎或失权立即清空连接引用与对象缓存，明确区分 `KeyUnavailable` 与 `queryDenied`。
+
+Windows 上 Server.Tests `--observations-only` 与 WindowPreviews.Tests `--database-scope-only` 通过；Ubuntu 26.04 LTS x86_64 Linux 实机运行 `--observations-only` 通过并完成本机 `mysql.service` 只读原生发现。未注册生产路由或桌面生产入口。
+
+## P3-06 · 数据库原生观察、连接身份校验与备份计划去重
+
+[DatabaseObservationContracts](../../Shared/RelaxKonOS.Protocol/Databases/DatabaseObservationContracts.cs) 与 [DatabaseObserver](../../RelaxKonOS.Server/Databases/DatabaseObservation.cs) 将 PostgreSQL 与 MySQL 按原生服务、容器和显式远端三类来源隔离观察，分别输出服务状态、连接状态、凭据状态、维护证据与备份状态。未授权零提供者调用，缺失加密密钥时仅阻塞连接而不重置宿主或数据库账号；维护动作仅对具备已核实维护证据的原生服务开放，禁止由连接能力推导维护权。连接测试与对象查询将 `ConnectionRef` 绑定到作用域、实例与真实服务端身份，同端口切换实例时拒绝旧连接引用；查询权限不足返回 `Unavailable` 与明确缺口，不伪装为确认空库。[PostgreSqlBackupClaimLedger](../../RelaxKonOS.Server/Databases/DatabaseObservation.cs) 在 SQLite 中按 `(ScheduleId, InstanceId, DueAtUtc)` 唯一主键实现原子领取，并发双调度器与重启下同一到期项仅产生一次有效备份，未决记录重启后保持暂停而不盲目重跑。
+
+Windows 上 Server.Tests `--observations-only` Debug 通过，Ubuntu 26.04 LTS x86_64 Linux 实机运行 `--observations-only` 与 `--frpc-lifecycle-only` 均通过，覆盖双引擎、多来源、密钥不可用、维护证据漂移、查询拒权、同端口实例替换、并发双调度领取、重启恢复及 Linux 独立恢复文件权限与进程取证。当前为隔离原型，尚未注册生产路由或接入桌面/真实数据库实测。
+
+## P3-05 · 条件发布事务、独立恢复日志与桌面确认
+
+[FrpcPublicationTransaction](../../RelaxKonOS.Server/Tunnels/FrpcPublicationTransaction.cs) 在执行租约内复算候选、领取一次性登记、调用原生校验并在切换前将原配置写入独立 AES-GCM 恢复日志 `FrpcRecoveryJournal`。切换后忽略调用端断连，依次核对文件身份与内容、重载服务并以新随机数验证受控端到端流量证据；失败时仅在当前文件仍等于本次写入值时条件恢复，拒绝覆盖外部修改。原生切换成功但平台台账或审计失败时返回 `Published/Reconcile`，查询可从独立恢复日志回读终态而不重复执行。[隔离 HTTP 接口](../../RelaxKonOS.Server/Endpoints/FrpcObservationEndpoints.cs)新增发布预览、显式确认执行与按操作号查询，[SDK](../../Framework/RelaxKonOS.App.SDK/ServerFrpcObservation.cs) 与[桌面面板](../../Applications/RelaxKonOS.App.Tunnels/Views/FrpcObservationView.axaml)接入单次评审消费与中英日发布确认。
+
+Windows 上 Server.Tests `--frpc-lifecycle-only`、`--observations-only` 及 WindowPreviews.Tests `--tunnels-scope-only` Debug 全部通过，覆盖原生校验拒绝、切换前撤权、流量探针失败补偿、断连后继续验证、外部改写保护、台账失败回读与单次评审防重放。未注册生产入口，真实隧道流量与独立服务实机切换待验。
+
 ## P3-05 · 一次性发布登记与并发排斥
 
 [FrpcPublicationLedger](../../RelaxKonOS.Server/Tunnels/FrpcPublicationLedger.cs) 在预览事务内登记操作号、评审摘要、主体、授权代次、目标和草稿。领取时检查期限、绑定及授权，用 SQLite 条件更新和唯一索引同时排斥同一实例或草稿的未决操作。待核对状态不跟随草稿或授权删除。终态与审计同事务写入，不存储候选原文。平台登记无法代替独立宿主的恢复文件。

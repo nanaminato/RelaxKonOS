@@ -35,6 +35,7 @@ internal static class ObservationAuthorizationChecks
             RelaxKonOS.Server.Startup.AuthenticationServiceRegistration.AddDockerObservationPolicy(options);
             RelaxKonOS.Server.Startup.AuthenticationServiceRegistration.AddFirewallObservationPolicy(options);
             RelaxKonOS.Server.Startup.AuthenticationServiceRegistration.AddTunnelPolicies(options);
+            RelaxKonOS.Server.Startup.AuthenticationServiceRegistration.AddDatabasePolicies(options);
             RelaxKonOS.Server.Startup.AuthenticationServiceRegistration.AddSquidObservationPolicy(options);
             RelaxKonOS.Server.Startup.AuthenticationServiceRegistration.AddTailscaleObservationPolicy(options);
             options.AddPolicy(RuntimeCatalogEndpoints.ReadPolicy, p => p.RequireClaim("role", "observer"));
@@ -65,6 +66,7 @@ internal static class ObservationAuthorizationChecks
         if (await Read(ObservationPolicy.Components) is not ForbidHttpResult ||
             await Read(ObservationPolicy.Docker) is not ForbidHttpResult ||
             await Read(ObservationPolicy.Tunnels) is not ForbidHttpResult ||
+            await Read(ObservationPolicy.Databases) is not ForbidHttpResult ||
             await Read(ObservationPolicy.Squid) is not ForbidHttpResult ||
             await Read(ObservationPolicy.Tailscale) is not ForbidHttpResult ||
             await Read(ObservationPolicy.Firewall) is not ForbidHttpResult ||
@@ -92,6 +94,9 @@ internal static class ObservationAuthorizationChecks
         await FirewallRuleObservationChecks.RunAsync(firewallScope);
         await FirewallObservationHttpChecks.RunAsync(factory, principal);
         await FrpcHttpChecks.RunAsync(factory, principal);
+        await DatabaseObservationChecks.RunAsync();
+        await DatabaseHttpChecks.RunAsync(factory, principal);
+        await P3IntegrationChecks.RunAsync(factory, principal);
         await SquidObservationHttpChecks.RunAsync(factory, principal);
         await TailscaleObservationHttpChecks.RunAsync(factory, principal);
         await DockerInventoryHttpChecks.RunAsync(factory, principal);
@@ -101,6 +106,7 @@ internal static class ObservationAuthorizationChecks
         if (await Read(ObservationPolicy.Components) is not Ok<int> ||
             await Read(ObservationPolicy.Components, revoke: true) is not ForbidHttpResult ||
             await Read(ObservationPolicy.Tunnels) is not ForbidHttpResult ||
+            await Read(ObservationPolicy.Databases) is not ForbidHttpResult ||
             await Read(ObservationPolicy.Squid) is not ForbidHttpResult ||
             await Read(ObservationPolicy.Tailscale) is not ForbidHttpResult ||
             await Read(ObservationPolicy.Firewall) is not ForbidHttpResult ||
