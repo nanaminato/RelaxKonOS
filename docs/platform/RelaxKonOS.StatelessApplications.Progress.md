@@ -1,5 +1,11 @@
 # 内置应用无状态化实施记录
 
+## P3-05 · 单目标授权与草稿绑定存储
+
+[FrpcAccessStore](../../RelaxKonOS.Server/Tunnels/FrpcAccessStore.cs) 在平台 SQLite 内显式建表，按宿主、主体、工作区、设备、应用、来源与服务隔离授权，保留权限、期限和随机代次。观察不要求草稿，权限由宿主回调核对。撤销及到期后重新授予均隔离旧代次。[绑定](../../RelaxKonOS.Server/Tunnels/FrpcBindingStore.cs) 先独立核对管理权限、草稿归属与修订，再按引用复查实时证据，最终在短事务中复核授权、写入唯一关联和审计。绑定仅表示关联，不证明部署或授予发布权限。删除草稿清除关联，解除绑定不停止服务。
+
+Windows 上 Helper、Server.Tests Debug 构建、--frpc-lifecycle-only、--frpc-state-only、--observations-only 和 --squid-only 通过。临时 SQLite 覆盖重开库、新库重新授权、同名跨用户、旧引用、双连接竞争、撤权重授、授权到期、审计失败回滚、禁用外键后同 ID 重建草稿。原生采样及授权回调使用夹具。仅隔离库显式建表，未改生产启动或启用管理接口。
+
 ## P3-05 · 独立服务的只读 Helper IPC
 
 [FrpcObserveService 契约](../../Shared/RelaxKonOS.Protocol/Privileged/FrpcObservationContracts.cs) 仅接受宿主选择的单个目标、平台、派生作用域和可选旧引用。[Helper](../../RelaxKonOS.PrivilegedHelper/FrpcObservationOperation.cs) 核对请求形状和关联号，按本机策略重算服务名并核对实际采样。返回绑定操作号的实例引用、修订和可空脱敏投影。缺口不表示无代理。进程号、路径、原始摘要、日志和凭据均不进入回执。[Server](../../RelaxKonOS.Server/Tunnels/FrpcServiceReader.cs) 限系统模式及 Tunnels 与特权能力，严格核对回执和单实例授权代次。目标 GUID 仅定位已授权对象，不以草稿自动推断权限。
