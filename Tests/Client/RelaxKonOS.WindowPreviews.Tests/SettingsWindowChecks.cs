@@ -446,6 +446,25 @@ internal static class SettingsWindowChecks
             model.SearchQuery = "region"; Pump();
             var searchResults = view.GetVisualDescendants().OfType<SettingsSearchResultsView>().Single();
             var resultList = searchResults.GetVisualDescendants().OfType<ListBox>().Single();
+            var queryField = view.SearchBar.SearchBox;
+            view.SearchBar.FocusSearch(); Pump();
+            var previousPage = model.SelectedPage;
+            const string unmatched = "no-such-setting-7842";
+            window.KeyTextInput(unmatched); Pump();
+            Check(searchResults.HasNoResults && resultList.ItemCount == 0, "An unmatched settings query hides old results.");
+            window.KeyPress(Key.Enter, RawInputModifiers.Control, PhysicalKey.Enter, null);
+            window.KeyRelease(Key.Enter, RawInputModifiers.Control, PhysicalKey.Enter, null); Pump();
+            Check(queryField.IsFocused && string.IsNullOrEmpty(queryField.SelectedText),
+                "Ctrl+Enter leaves the unmatched query selection alone.");
+            window.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+            Pump();
+            Check(queryField.IsFocused && queryField.SelectedText == unmatched && model.SelectedPage == previousPage,
+                "Enter selects the unmatched settings query without navigating.");
+            window.KeyTextInput("region"); Pump();
+            window.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+            window.KeyRelease(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null); Pump();
+            Check(queryField.IsFocused && model.SelectedPage == previousPage && model.SearchQuery == "region" && resultList.ItemCount > 0,
+                "Typing replaces the unmatched query and restores current results.");
             view.SearchBar.FocusSearch(); Pump();
             window.KeyPress(Key.Down, RawInputModifiers.None, PhysicalKey.ArrowDown, null); Pump();
             Check(resultList.SelectedIndex == 0 && resultList.IsKeyboardFocusWithin, "Down did not enter search results.");

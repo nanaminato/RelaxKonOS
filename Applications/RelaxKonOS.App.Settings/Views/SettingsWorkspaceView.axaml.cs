@@ -22,9 +22,27 @@ public partial class SettingsWorkspaceView : UserControl
         SettingsHeader.PointerPressed += OnHistoryPointerPressed;
         SettingsSearchBar.PointerPressed += OnHistoryPointerPressed;
         SettingsSearchBar.KeyDown += OnNavigationKeyDown;
+        var selectingMiss = false;
+        SettingsSearchBar.SearchBox.LostFocus += (_, _) => selectingMiss = false;
+        SettingsSearchBar.SearchBox.AddHandler(KeyUpEvent, (_, args) =>
+        {
+            if (args.Key == Key.Enter) selectingMiss = false;
+        }, Avalonia.Interactivity.RoutingStrategies.Tunnel, handledEventsToo: true);
         SettingsSearchBar.SearchBox.AddHandler(KeyDownEvent, (_, args) =>
         {
-            if (args.KeyModifiers == KeyModifiers.None && args.Key is Key.Up or Key.Down or Key.Enter)
+            if (args.KeyModifiers != KeyModifiers.None) return;
+            if (args.Key == Key.Enter && selectingMiss)
+            {
+                args.Handled = true;
+                return;
+            }
+            if (args.Key == Key.Enter && SearchMatches.IsEffectivelyVisible && SearchMatches.HasNoResults)
+            {
+                selectingMiss = true;
+                SettingsSearchBar.SearchBox.SelectAll();
+                args.Handled = true;
+            }
+            else if (args.Key is Key.Up or Key.Down or Key.Enter)
                 args.Handled = SearchMatches.ActivateFromSearch(args.Key);
         }, Avalonia.Interactivity.RoutingStrategies.Tunnel);
         SearchMatches.AddHandler(KeyDownEvent, (_, args) =>
