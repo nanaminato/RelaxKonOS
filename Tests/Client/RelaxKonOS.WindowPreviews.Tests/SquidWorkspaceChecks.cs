@@ -637,8 +637,12 @@ internal static class SquidWorkspaceChecks
             return Task.FromResult(new SquidListenerReview(new(config.InstanceRef!, config.Directives.Items[0].ResourceKey,
                 config.Revision!, desiredPort), 3128, false, DateTimeOffset.UtcNow.AddMinutes(1), new('D', 64)));
         }
-        public Task<SquidListenerReport> ValidateAsync(SquidListenerReview review, CancellationToken ct) =>
-            Task.FromResult(new SquidListenerReport(review, SquidParseOutcome.Accepted, new('E', 64)));
+        public TaskCompletionSource? ValidationDelay;
+        public async Task<SquidListenerReport> ValidateAsync(SquidListenerReview review, CancellationToken ct)
+        {
+            if (ValidationDelay != null) await ValidationDelay.Task;
+            return new SquidListenerReport(review, SquidParseOutcome.Accepted, new('E', 64));
+        }
         public RelaxKonOS.AppSDK.SquidWorkspaceObservation Result = new(SquidObservationChecks.Configuration(), SquidObservationChecks.Runtime());
         public TaskCompletionSource<RelaxKonOS.AppSDK.SquidWorkspaceObservation>? Pending;
         public bool IsCurrent(RelaxKonOS.AppSDK.SquidWorkspaceObservation observation) => Current && ReferenceEquals(Result, observation);
@@ -669,11 +673,46 @@ internal static class SquidWorkspaceChecks
                 Check(visible.Any(t => t.Text == model.Service) && visible.Any(t => t.Text == model.Recovery) &&
                     model.Recovery.Contains(model.Labels("squid.observe.file.Diverged")) &&
                     !visible.Any(t => t.Text?.Contains("squid.observe.") == true), "Squid recovery or localization lost");
-                Check(view.GetVisualDescendants().OfType<Button>().Where(b => b.Command != null)
-                    .All(b => b.Command == model.RefreshCommand) && !view.GetVisualDescendants().OfType<TextBox>().Any(),
+                Check(view.GetVisualDescendants().OfType<Button>().Where(b => b.IsEffectivelyVisible && b.Command != null)
+                    .All(b => b.Command == model.RefreshCommand) && !view.GetVisualDescendants().OfType<TextBox>().Any(t => t.IsEffectivelyVisible),
                     "Read-only observation exposed editing controls");
             }
             Check(locations.Count == 3, "Squid row labels did not track the language");
+            client.Manage = true;
+            Complete(model.RefreshCommand.ExecuteAsync(null));
+            Dispatcher.UIThread.RunJobs();
+            window.UpdateLayout();
+            var input = view.GetVisualDescendants().OfType<TextBox>().Single(t => t.IsEffectivelyVisible);
+            input.Text = "3128";
+            Check(!model.PreviewCommand.CanExecute(null) && model.PortProblem.Length > 0, "Unchanged listener accepted");
+            input.Text = "80";
+            Check(!model.PreviewCommand.CanExecute(null), "Privileged listener accepted");
+            input.Text = "12345";
+            Check(model.PreviewCommand.CanExecute(null) && !model.ValidateCommand.CanExecute(null), "Listener bypassed preview");
+            Complete(model.PreviewCommand.ExecuteAsync(null));
+            Check(model.Difference.Contains("3128 → 12345") && model.ValidateCommand.CanExecute(null),
+                "Missing scoped listener preview");
+            Complete(model.ValidateCommand.ExecuteAsync(null));
+            Check(model.Validation == model.Labels("squid.observe.validation.Accepted") && !model.ValidateCommand.CanExecute(null),
+                "Validation evidence missing or reusable");
+            input.Text = "12346";
+            Check(!model.HasReview && model.Validation == "" && !model.ValidateCommand.CanExecute(null), "Draft edit retained result");
+            Complete(model.PreviewCommand.ExecuteAsync(null));
+            var delay = client.ValidationDelay = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            var validating = model.ValidateCommand.ExecuteAsync(null);
+            Check(!validating.IsCompleted && !model.CanEnterPort, "Duplicate validation not blocked");
+            model.DesiredPort = "23456";
+            delay.SetResult();
+            Complete(validating);
+            Check(!model.HasReview && model.Validation == "" && !model.ValidateCommand.CanExecute(null),
+                "Late validation restored an edited draft");
+            Complete(model.PreviewCommand.ExecuteAsync(null));
+            client.Current = false;
+            model.CheckScope();
+            Check(!model.ShowListener && !model.HasReview && model.DesiredPort == "", "Revoked scope retained draft");
+            client.Current = true;
+            client.Manage = false;
+            Console.WriteLine("PASS Squid listener preview, explicit validation and draft invalidation.");
             var configured = client.Result.Configuration!;
             var partial = ObservationSummary.Create(DateTimeOffset.UtcNow,
                 [new("squid.service", ObservationSourceStatus.Succeeded, []),

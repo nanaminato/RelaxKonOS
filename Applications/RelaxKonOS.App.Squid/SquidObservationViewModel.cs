@@ -105,7 +105,7 @@ public sealed partial class SquidObservationViewModel : ObservableObject, IDispo
         Rows = snapshot?.Configuration?.Directives.Items.Select(resource => new SquidObservationRow(
             resource.Value.Order, Format("location", resource.Value.Source, resource.Value.Line), Describe(resource.Value)))
             .ToArray() ?? [];
-        OnPropertyChanged(string.Empty);
+        NotifyReview();
     }
 
     private bool CanRefresh() => !disposed && !busy;
@@ -115,6 +115,8 @@ public sealed partial class SquidObservationViewModel : ObservableObject, IDispo
         if (!CanRefresh()) return;
         busy = true;
         snapshot = null;
+        InvalidateDraft();
+        DesiredPort = "";
         problem = null;
         Publish();
         try
@@ -131,14 +133,25 @@ public sealed partial class SquidObservationViewModel : ObservableObject, IDispo
         {
             busy = false;
             Publish();
-            RefreshCommand.NotifyCanExecuteChanged();
         }
     }
 
     public void CheckScope()
     {
-        if (snapshot == null || client.IsCurrent(snapshot)) return;
+        if (snapshot == null) return;
+        if (client.IsCurrent(snapshot))
+        {
+            if (review?.ExpiresAt <= DateTimeOffset.UtcNow)
+            {
+                InvalidateDraft();
+                problem = "squid.preview_stale";
+                NotifyReview();
+            }
+            return;
+        }
         snapshot = null;
+        InvalidateDraft();
+        DesiredPort = "";
         problem = "squid.unavailable";
         Publish();
     }
@@ -155,11 +168,12 @@ public sealed partial class SquidObservationViewModel : ObservableObject, IDispo
         disposed = true;
         language.LanguageChanged -= Changed;
         snapshot = null;
+        InvalidateDraft();
+        DesiredPort = "";
         problem = null;
         busy = false;
         lifetime.Cancel();
         lifetime.Dispose();
         Publish();
-        RefreshCommand.NotifyCanExecuteChanged();
     }
 }
