@@ -31,6 +31,7 @@
     <string name="nginx_reload_confirm">让此实例重新加载当前配置？</string>
     <string name="nginx_managed">由 RelaxKonOS 安装并管理</string>
     <string name="nginx_operation">操作 %1$s · %2$s</string>
+    <string name="nginx_operation_id_format">请输入完整的 UUID（8-4-4-4-12）。</string>
     <string name="nginx_operation_id">Web 操作 ID</string>
     <string name="nginx_package_invalid">版本或 Nginx ZIP 结构无效，请核对是否匹配。</string>
     <string name="nginx_package_path">服务器 ZIP 路径</string>

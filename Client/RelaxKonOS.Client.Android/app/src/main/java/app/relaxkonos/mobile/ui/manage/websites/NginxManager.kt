@@ -15,6 +15,11 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
 import app.relaxkonos.mobile.data.NginxDiagnostics
@@ -206,10 +211,28 @@ internal fun NginxManager(onChanged: () -> Unit, section: String, onRecords: () 
     WebSiteEditor(state, model)
     if (recoveryDialog) {
         var id by remember { mutableStateOf("") }
+        val focus = remember { FocusRequester() }
+        val valid = remember(id) { runCatching { InstallationRoutes.canonicalId(id.trim()) }.isSuccess }
+        val canSearch = resumed && !state.busy && valid
+        fun search() {
+            if (!canSearch || !recoveryDialog) return
+            recoveryDialog = false
+            model.recover(id.trim())
+        }
         AlertDialog(onDismissRequest = { recoveryDialog = false }, title = { Text(stringResource(R.string.nginx_recover)) },
-            text = { OutlinedTextField(id, { id = it }, label = { Text(stringResource(R.string.nginx_operation_id)) }) },
-            confirmButton = { Button(enabled = runCatching { InstallationRoutes.operation(id.trim()) }.isSuccess,
-                onClick = { recoveryDialog = false; model.recover(id) }) { Text(stringResource(R.string.nginx_confirm)) } },
+            text = {
+                OutlinedTextField(id, { id = it }, modifier = Modifier.fillMaxWidth().focusRequester(focus),
+                    label = { Text(stringResource(R.string.nginx_operation_id)) },
+                    singleLine = true,
+                    isError = id.isNotBlank() && !valid,
+                    supportingText = {
+                        if (id.isNotBlank() && !valid) Text(stringResource(R.string.nginx_operation_id_format))
+                    },
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                    keyboardActions = KeyboardActions(onSearch = { search() }))
+                LaunchedEffect(focus) { focus.requestFocus() }
+            },
+            confirmButton = { Button(enabled = canSearch, onClick = ::search) { Text(stringResource(R.string.common_search)) } },
             dismissButton = { TextButton(onClick = { recoveryDialog = false }) { Text(stringResource(R.string.common_cancel)) } })
     }
 }

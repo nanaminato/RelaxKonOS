@@ -31,6 +31,7 @@
     <string name="nginx_reload_confirm">このインスタンスの設定を再読み込みしますか？</string>
     <string name="nginx_managed">RelaxKonOS 管理のインストール</string>
     <string name="nginx_operation">操作 %1$s · %2$s</string>
+    <string name="nginx_operation_id_format">UUID を 8-4-4-4-12 桁で入力してください。</string>
     <string name="nginx_operation_id">Web 操作 ID</string>
     <string name="nginx_package_invalid">バージョンまたは Nginx ZIP の構成が無効です。両者が一致しているか確認してください。</string>
     <string name="nginx_package_path">サーバー上の ZIP パス</string>

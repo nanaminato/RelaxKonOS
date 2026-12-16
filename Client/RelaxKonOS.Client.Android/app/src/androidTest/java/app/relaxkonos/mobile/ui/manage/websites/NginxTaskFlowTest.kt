@@ -157,6 +157,28 @@ class NginxTaskFlowTest {
         rule.waitUntil(5_000) { !model.state.busy && model.state.installationVerified }
     }
     private fun requestButton() = rule.onAllNodesWithText(text(R.string.operations_request_cancel)).filter(hasClickAction()).onFirst()
+    @Test fun operationLookupChecksIdBeforeKeyboardSearch() {
+        start()
+        rule.onNodeWithText(text(R.string.nginx_recover)).performScrollTo().performClick()
+        val field = rule.onNode(hasSetTextAction() and hasAnyAncestor(isDialog()))
+        val search = rule.onNode(hasText(text(R.string.common_search)) and hasAnyAncestor(isDialog()))
+        field.assertIsFocused().performTextInput("123")
+        search.assertIsNotEnabled()
+        field.performImeAction()
+        rule.onNodeWithText(text(R.string.nginx_operation_id_format)).assertIsDisplayed()
+        rule.runOnIdle { assertEquals(0, operationReads) }
+        field.performTextReplacement(" ${web.operationId} ")
+        search.assertIsEnabled()
+        field.performImeAction()
+        rule.waitUntil(5_000) { !model.state.busy && model.state.operationVerified }
+        rule.onNode(isDialog()).assertDoesNotExist()
+        rule.runOnIdle {
+            assertEquals(web.operationId, model.state.operation?.operationId)
+            assertTrue(operationReads > 0)
+            assertTrue(sent.isEmpty())
+        }
+    }
+
     @Test fun taskReplacementWithdrawsOldConfirmationAndButtonCancelsOnlyNewTask() {
         start()
         requestButton().performScrollTo().performClick()
