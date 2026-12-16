@@ -181,6 +181,7 @@
     "tailscale.login.close_risk": "Accept the currently observed host state and release this login operation's pending-change block. This does not revoke the upstream login challenge, replay login, roll back changes or prove the original operation succeeded.",
     "tailscale.login.closed": "Closed by operator. The original login outcome is unchanged.",
     "tailscale.login.browser_opened": "The official authentication page was opened. Complete authorization there; this page detects completion automatically.",
+    "tailscale.login.handoff_failed": "The browser did not open. This link can only be claimed once. Check the original receipt and inspect the current state.",
     "tailscale.login.browser_failed": "The browser could not be opened. Read the original receipt before trying the browser handoff again.",
     "tailscale.login.not_available": "This host cannot start a first login now (already signed in, a challenge is pending, or Tailscale is unavailable). Refresh the state and try again.",
     "tailscale.login.state_changed": "The host login state changed. Refresh and try again.",

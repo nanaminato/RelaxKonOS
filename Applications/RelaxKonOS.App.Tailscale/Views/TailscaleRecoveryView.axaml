@@ -12,6 +12,7 @@
      <TextBlock Text="{Binding Status}" TextWrapping="Wrap" Foreground="{DynamicResource TextSecondaryBrush}" />
      <WrapPanel ItemSpacing="8" LineSpacing="8">
       <Button Content="{loc:Loc tailscale.reopen}" Command="{Binding ReadCommand}" />
+      <Button Content="{loc:Loc tailscale.login.open}" IsVisible="{Binding CanOpen}" Command="{Binding OpenCommand}" />
       <Button Content="{loc:Loc tailscale.recovery.inspect}" Command="{Binding InspectCommand}" />
      </WrapPanel>
     </StackPanel>

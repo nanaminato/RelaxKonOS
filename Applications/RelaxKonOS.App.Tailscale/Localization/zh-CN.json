@@ -181,6 +181,7 @@
     "tailscale.login.close_risk": "接受当前观察到的宿主状态，解除此登录操作的未决变更阻断。这不会撤销上游登录挑战、重放登录、回滚变更，也不证明原操作成功。",
     "tailscale.login.closed": "已由操作员关账，原登录结果保持不变。",
     "tailscale.login.browser_opened": "已打开官方认证页。请在那里完成认证；本页会自动检测授权完成。",
+    "tailscale.login.handoff_failed": "浏览器未能打开。此链接只能领取一次，请查询原回执并检查当前状态。",
     "tailscale.login.browser_failed": "无法打开浏览器。请先读取原回执，再重试浏览器交接。",
     "tailscale.login.not_available": "此宿主当前不能发起首次登录（已登录、已有登录挑战或 Tailscale 不可用）。请刷新状态后再试。",
     "tailscale.login.state_changed": "宿主登录状态已变化，请刷新后再试。",
