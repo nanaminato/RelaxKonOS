@@ -153,6 +153,26 @@ class MobileApplicationsTest {
     }
 
     @OptIn(ExperimentalTestApi::class)
+    @Test fun keyboardSearchReachesBothEndsAndReplacesAnUnmatchedQuery() {
+        page()
+        val field = rule.onNode(hasSetTextAction())
+        val last = rule.onNodeWithText(label(R.string.more_diagnostics))
+        field.performScrollTo().performClick()
+        keyboardMode()
+        field.performKeyInput { pressKey(Key.DirectionUp) }
+        last.assertIsFocused().assertIsDisplayed().performKeyInput { withKeyDown(Key.CtrlLeft) { pressKey(Key.F) } }
+        field.assertIsFocused().performKeyInput { withKeyDown(Key.ShiftLeft) { pressKey(Key.NumPadEnter) } }
+        last.assertIsFocused().assertIsDisplayed().performKeyInput { withKeyDown(Key.CtrlLeft) { pressKey(Key.F) } }
+        field.performTextInput("no-such-feature-7842")
+        field.performKeyInput { pressKey(Key.Enter) }
+        field.assertIsFocused().performTextInput(label(R.string.nav_files))
+        field.assertTextContains(label(R.string.nav_files)).performKeyInput { keyDown(Key.Enter) }
+        field.assertIsFocused().performKeyInput { keyUp(Key.Enter) }
+        rule.onNode(hasText(label(R.string.nav_files)) and !hasSetTextAction()).assertIsFocused().assertIsDisplayed()
+        rule.runOnIdle { assertEquals(emptyList<String>(), routes) }
+    }
+
+    @OptIn(ExperimentalTestApi::class)
     @Test fun searchShowsResultsWithoutLaunchingAndBackClearsTheQuery() {
         page()
         val field = rule.onNode(hasSetTextAction())

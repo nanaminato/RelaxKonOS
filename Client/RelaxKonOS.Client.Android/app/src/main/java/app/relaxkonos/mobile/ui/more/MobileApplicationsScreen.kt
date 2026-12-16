@@ -183,12 +183,24 @@ private fun ApplicationsLayout(
                     }
                 }
                 val first = remember { FocusRequester() }
+                val last = remember { FocusRequester() }
                 val result = remember { BringIntoViewRequester() }
+                val end = remember { BringIntoViewRequester() }
+                var fieldFocused by remember { mutableStateOf(false) }
+                var pending by remember(owner.sessionInstanceId, query, input.composition,
+                    matches.firstOrNull()?.second?.route, matches.lastOrNull()?.second?.route) {
+                    mutableStateOf<Pair<Key, Boolean>?>(null)
+                }
                 val scope = rememberCoroutineScope()
-                fun showResults() {
+                fun showResults(fromEnd: Boolean = false) {
                     keyboard?.hide()
-                    if (matches.isNotEmpty()) first.requestFocus()
-                    scope.launch { result.bringIntoView() }
+                    val useLast = fromEnd && matches.size > 1
+                    when {
+                        matches.isEmpty() -> focusSearch()
+                        useLast -> last.requestFocus()
+                        else -> first.requestFocus()
+                    }
+                    scope.launch { (if (useLast) end else result).bringIntoView() }
                 }
                 OutlinedTextField(
                     value = input,
@@ -200,11 +212,27 @@ private fun ApplicationsLayout(
                         else if (it.text.isNotEmpty() && origin == null) origin = scroll.value
                         input = it
                     },
-                    modifier = Modifier.fillMaxWidth().focusRequester(field).onPreviewKeyEvent { event ->
-                        if (event.type != KeyEventType.KeyDown || event.key != Key.DirectionDown ||
-                            event.isAltPressed || event.isCtrlPressed || event.isMetaPressed || event.isShiftPressed
+                    modifier = Modifier.fillMaxWidth().focusRequester(field).onFocusChanged {
+                        fieldFocused = it.isFocused
+                        if (!it.isFocused) pending = null
+                    }.onPreviewKeyEvent { event ->
+                        if (!fieldFocused || input.composition != null) return@onPreviewKeyEvent false
+                        val modified = event.isAltPressed || event.isCtrlPressed || event.isMetaPressed
+                        if (event.key == Key.Enter || event.key == Key.NumPadEnter) {
+                            val request = pending
+                            if (event.type == KeyEventType.KeyUp && request?.first == event.key) {
+                                pending = null
+                                if (!modified) showResults(request.second)
+                                return@onPreviewKeyEvent true
+                            }
+                            if (event.type != KeyEventType.KeyDown || modified) return@onPreviewKeyEvent false
+                            if (event.nativeKeyEvent.repeatCount == 0) pending = event.key to event.isShiftPressed
+                            return@onPreviewKeyEvent true
+                        }
+                        if (event.type != KeyEventType.KeyDown || modified || event.isShiftPressed ||
+                            (event.key != Key.DirectionDown && event.key != Key.DirectionUp)
                         ) return@onPreviewKeyEvent false
-                        showResults()
+                        if (event.nativeKeyEvent.repeatCount == 0) showResults(event.key == Key.DirectionUp)
                         true
                     },
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
@@ -231,7 +259,11 @@ private fun ApplicationsLayout(
                             modifier = Modifier.onFocusChanged {
                                 if (it.isFocused) focusedRoute = feature.route
                                 else if (focusedRoute == feature.route) focusedRoute = null
-                            }.then(if (index == 0) Modifier.focusRequester(first).bringIntoViewRequester(result) else Modifier)
+                            }.then(when (index) {
+                                0 -> Modifier.focusRequester(first).bringIntoViewRequester(result)
+                                matches.lastIndex -> Modifier.focusRequester(last).bringIntoViewRequester(end)
+                                else -> Modifier
+                            })
                                 .then(if (feature.route == originRoute) Modifier.focusRequester(originFocus) else Modifier),
                             leading = { IconBadge(icon = feature.icon) },
                             trailing = { DesktopIcon(DesktopIcons.disclosure, size = 20.dp) },
