@@ -369,7 +369,7 @@ public abstract class LauncherDesktopShellBase : IDesktopShell
             button.Click += (_, _) =>
             {
                 vm.ShowLauncherPins(pinned);
-                search.Focus();
+                search.Focus(NavigationMethod.Tab);
             };
             return button;
         }
@@ -524,7 +524,7 @@ public abstract class LauncherDesktopShellBase : IDesktopShell
             if (!launcher.IsVisible) return;
             Avalonia.Threading.Dispatcher.UIThread.Post(() =>
             {
-                if (search.IsEffectivelyVisible) search.Focus();
+                if (search.IsEffectivelyVisible) search.Focus(NavigationMethod.Tab);
             });
         };
         search.KeyDown += (_, e) =>

@@ -148,9 +148,12 @@ internal static class Windows11DesktopChecks
         foreach (var (openerName, focusName) in new[] { ("StartButton", "LauncherSearch"), ("SearchButton", "LauncherSearch"), ("QuickSettingsButton", "QuickDisplaySettings") })
         {
             var opener = view.FindControl<Button>(openerName)!;
-            opener.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            opener.Focus(NavigationMethod.Tab);
+            host.KeyPress(Key.Space, RawInputModifiers.None, PhysicalKey.Space, null);
+            host.KeyRelease(Key.Space, RawInputModifiers.None, PhysicalKey.Space, null);
             host.UpdateLayout();
-            Check(view.FindControl<Control>(focusName)!.IsFocused, openerName + " focuses its first action.");
+            Check(view.FindControl<Control>(focusName)!.Classes.Contains(":focus-visible"),
+                openerName + " shows keyboard focus on its first action.");
             host.KeyPress(Key.F6, RawInputModifiers.None, PhysicalKey.F6, null);
             host.KeyRelease(Key.F6, RawInputModifiers.None, PhysicalKey.F6, null);
             Check(view.FindControl<Control>(focusName)!.IsFocused, "F6 stays inside " + openerName + ".");
@@ -159,7 +162,7 @@ internal static class Windows11DesktopChecks
             Check(view.FindControl<Control>(focusName)!.IsFocused, openerName + " leaves Ctrl+Escape to the system.");
             host.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
             host.KeyRelease(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
-            Check(opener.IsFocused && !vm.IsStartOpen && !vm.IsQuickSettingsOpen, "Escape restores focus to " + openerName + ".");
+            Check(opener.Classes.Contains(":focus-visible") && !vm.IsStartOpen && !vm.IsQuickSettingsOpen, "Escape restores focus to " + openerName + ".");
             opener.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             host.UpdateLayout();
             var quick = openerName == "QuickSettingsButton";

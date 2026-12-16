@@ -30,7 +30,7 @@ public partial class Windows11ShellView : UserControl
         SwitchLauncherList.Click += (_, _) =>
         {
             AppResults.Offset = default;
-            LauncherSearch.Focus();
+            LauncherSearch.Focus(NavigationMethod.Tab);
         };
         LauncherInteraction.AttachClearSearch(LauncherSearch, ClearLauncherSearch, () =>
         {
@@ -409,7 +409,7 @@ public partial class Windows11ShellView : UserControl
 
     private void RestorePanelOpener()
     {
-        _panelOpener?.Focus();
+        _panelOpener?.Focus(NavigationMethod.Tab);
         _panelOpener = null;
     }
 
@@ -497,6 +497,7 @@ public partial class Windows11ShellView : UserControl
     {
         if (sender is not Button opener || DataContext is not Windows11ShellViewModel vm) return;
         _panelOpener = opener;
+        var method = opener.Classes.Contains(":focus-visible") ? NavigationMethod.Tab : NavigationMethod.Unspecified;
         if (opener == QuickSettingsButton)
         {
             vm.ToggleQuickSettingsCommand.Execute(null);
@@ -504,7 +505,7 @@ public partial class Windows11ShellView : UserControl
             {
                 QuickPanel.UpdateLayout();
                 QuickScroll.Offset = default;
-                (QuickDisplaySettings.IsVisible ? QuickDisplaySettings : QuickPersonalization).Focus();
+                (QuickDisplaySettings.IsVisible ? QuickDisplaySettings : QuickPersonalization).Focus(method);
             }
         }
         else
@@ -512,13 +513,13 @@ public partial class Windows11ShellView : UserControl
             if (opener == StartButton || !vm.IsStartOpen) vm.ToggleStartCommand.Execute(null);
             if (vm.IsStartOpen)
             {
-                LauncherSearch.Focus();
+                LauncherSearch.Focus(method);
                 if (opener == SearchButton) LauncherSearch.SelectAll();
             }
         }
         if (!vm.IsStartOpen && !vm.IsQuickSettingsOpen)
         {
-            opener.Focus();
+            opener.Focus(method);
             _panelOpener = null;
         }
     }
