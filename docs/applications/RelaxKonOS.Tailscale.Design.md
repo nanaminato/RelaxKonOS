@@ -60,6 +60,8 @@ Helper 的 TailscaleControlRead、TailscaleLoginObserve 在目录缺失时直接
 
 [ServerTailscaleObservationCapability](../../Client/RelaxKonOS.Client/Services/AppPermissions/ServerTailscaleObservationCapability.cs) 实现 IServerTailscaleObservation。ObserveAsync 不自动申请提升。应用只有读取权限时，SDK 还会在本地剔除账号、网络、节点、对端和管理引用。RequestAccessAsync 由用户明确触发，申请后须重新读取。只有最新一轮匹配的状态和控制对象可用于 PrepareAsync。用户、设备、工作区、会话、连接地址、控制角色和读写权限修订在请求前后核对。回复须匹配请求、原始状态及变更前偏好。SDK 仅在隔离测试中装配，尚未替换生产工作区。
 
+ExecuteAsync 与 ExecuteLoginAsync 只接受本实例最新准备返回的计划对象，要求 Confirmed 为真、未过期且动作域匹配。重新观察、重新申请权限或发起新准备都会使旧计划失效。发出执行请求前原子消费计划及其观察，迟到的准备响应不可恢复确认资格。调用方须在提交前保留操作号与操作域。响应丢失或解析失败时通过 GetReceiptAsync 或 GetLoginReceiptAsync 查询，禁止据此自动重发。查询重新检查当前连接和权限，服务端裁定回执归属。提交时另查控制动作是否一致，Issued 只代表挑战已签发。
+
 ### 隔离宿主的公共观察接口
 
 [TailscaleObservationEndpoints](../../RelaxKonOS.Server/Endpoints/TailscaleObservationEndpoints.cs) 仅在试点宿主映射 GET `/api/v1.0/tailscale/status`，返回 `Observation<TailscaleNodeItem>`，不与现行路由并存。须具备特权操作通道和有效 observer 或 controller 身份。文件能力令牌不得读取。连接代次、主体、工作区、设备和会话在 Helper 返回后重新核对。响应禁止缓存，查询参数被拒绝。

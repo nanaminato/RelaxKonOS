@@ -15,7 +15,11 @@ using RelaxKonOS.Protocol.Workspace;
 internal sealed class TailscaleObservationCapabilityChecks : HttpMessageHandler
 {
     private bool signIn, mixed, tamper;
-    private int reads, plans;
+    private int reads, plans, submissions;
+    private bool drop, wrongAction;
+    private TaskCompletionSource? planDelay, dispatchDelay;
+    private readonly TaskCompletionSource planStarted = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private readonly TaskCompletionSource dispatchStarted = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private Action? beforeReturn;
     private TaskCompletionSource? delay;
     private static readonly string Scope = new('A', 64), Revision = new('B', 64);
@@ -60,6 +64,31 @@ internal sealed class TailscaleObservationCapabilityChecks : HttpMessageHandler
         await Reject<UnauthorizedAccessException>(() => Prepare(active, "login"));
         if ((await Prepare(active)).Request.Action != "disconnect" || handler.plans != 1)
             throw new Exception("Control preparation was not scoped");
+        var slow = handler.planDelay = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        var older = Prepare(active);
+        await handler.planStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        handler.planDelay = null;
+        var confirm = new TailscaleScopedExecution(await Prepare(active), true);
+        slow.SetResult();
+        await Reject<InvalidOperationException>(() => older);
+        await Reject<UnauthorizedAccessException>(() => client.ExecuteAsync(confirm with { Confirmed = false }, default));
+        await Reject<UnauthorizedAccessException>(() => client.ExecuteAsync(confirm with { Plan = confirm.Plan with { } }, default));
+        await Reject<UnauthorizedAccessException>(() => client.ExecuteLoginAsync(confirm, default));
+        handler.dispatchDelay = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        handler.drop = true;
+        var first = client.ExecuteAsync(confirm, default);
+        await handler.dispatchStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        await Reject<UnauthorizedAccessException>(() => client.ExecuteAsync(confirm, default));
+        handler.dispatchDelay.SetResult();
+        await Reject<HttpRequestException>(() => first);
+        handler.drop = false;
+        await Reject<UnauthorizedAccessException>(() => client.ExecuteAsync(confirm, default));
+        if ((await client.GetReceiptAsync(confirm.Plan.Request.OperationId, default)).State != TailscaleOperationState.Unknown ||
+            handler.submissions != 1) throw new Exception("Lost response was replayed");
+        var awaitedPlan = await Prepare(await Read());
+        handler.wrongAction = true;
+        await Reject<JsonException>(() => client.ExecuteAsync(new(awaitedPlan, true), default));
+        handler.wrongAction = false;
         handler.mixed = true;
         await Reject<InvalidOperationException>(Read);
         await Reject<UnauthorizedAccessException>(() => Prepare(active));
@@ -68,10 +97,21 @@ internal sealed class TailscaleObservationCapabilityChecks : HttpMessageHandler
         var service = await Read();
         if ((await Prepare(service, "login")).Before != TailscaleNodeState.NeedsLogin)
             throw new Exception("Login route did not bind service");
+        var login = new TailscaleScopedExecution(await Prepare(service, "login"), true);
+        await Reject<UnauthorizedAccessException>(() => client.ExecuteAsync(login, default));
+        var issued = await client.ExecuteLoginAsync(login, default);
+        if (issued.State != TailscaleLoginState.Issued || issued != await client.GetLoginReceiptAsync(issued.OperationId, default)
+            || handler.submissions != 3) throw new Exception("Login receipt mismatch");
         handler.tamper = true;
+        await Reject<JsonException>(() => client.GetLoginReceiptAsync(issued.OperationId, default));
+        service = await Read();
         await Reject<JsonException>(() => Prepare(service, "login"));
         handler.beforeReturn = () => auth.Role = DeviceRole.Observer;
+        await Reject<InvalidOperationException>(() => client.GetLoginReceiptAsync(issued.OperationId, default));
+        await Reject<UnauthorizedAccessException>(() => client.GetLoginReceiptAsync(issued.OperationId, default));
+        auth.Role = DeviceRole.Controller;
         await Reject<InvalidOperationException>(Read);
+        Console.WriteLine("PASS Tailscale single-use reviews, stale plans, response loss, scoped control and login receipts.");
         lifetime.Cancel();
         await Reject<OperationCanceledException>(Read);
         Console.WriteLine("PASS Tailscale desktop observation privacy, matched revisions, action binding and late role loss.");
@@ -104,12 +144,41 @@ internal sealed class TailscaleObservationCapabilityChecks : HttpMessageHandler
                 new[] { "login", "connect", "disconnect", "preferences", "logout" }.Select(a => a == allowed
                     ? new ActionDecision(a, ActionAvailability.RequiresConfirmation, "review_required")
                     : new ActionDecision(a, ActionAvailability.Denied, "blocked")).ToArray()));
+        var prefix = (signIn ? TailscaleEndpoints.LoginOperations : TailscaleEndpoints.Operations) + "/";
+        if (path.StartsWith(prefix, StringComparison.Ordinal))
+        {
+            var post = request.Method == HttpMethod.Post;
+            var id = Guid.ParseExact(path[prefix.Length..].Split('/')[0], "D");
+            if (path != prefix + id + (post ? "/execute" : "") || !post && request.Method != HttpMethod.Get)
+                throw new Exception("Unexpected receipt route");
+            if (post)
+            {
+                var execution = await request.Content!.ReadFromJsonAsync<TailscaleScopedExecution>(RelaxKonOsJsonOptions.Default, ct);
+                if (execution?.Confirmed != true || execution.Plan.Request.OperationId != id || execution.Plan.Request.Action != allowed)
+                    throw new Exception("Mismatched execution");
+                submissions++;
+                if (dispatchDelay is { } pause)
+                {
+                    dispatchStarted.TrySetResult();
+                    await pause.Task.WaitAsync(ct);
+                }
+                if (drop) throw new HttpRequestException("Dropped response");
+            }
+            return signIn ? Response(new TailscaleScopedLoginReceipt(tamper ? Guid.NewGuid() : id, TailscaleLoginState.Issued, false))
+                : Response(new TailscaleScopedReceipt(id, wrongAction ? TailscaleAction.Logout : TailscaleAction.Disconnect,
+                    TailscaleOperationState.Unknown, false));
+        }
         if (request.Method != HttpMethod.Post || path != (signIn ? TailscaleEndpoints.LoginOperations : TailscaleEndpoints.Operations))
             throw new Exception("Wrong Tailscale operation domain");
         var body = await request.Content!.ReadFromJsonAsync<TailscaleScopedPrepare>(RelaxKonOsJsonOptions.Default, ct);
         if (body?.ScopeRef != Scope || body.ExpectedRevision != Revision || body.Action != allowed)
             throw new Exception("Unexpected Tailscale plan");
         plans++;
+        if (planDelay is { } pending)
+        {
+            planStarted.TrySetResult();
+            await pending.Task.WaitAsync(ct);
+        }
         return Response(new TailscaleScopedPlan(tamper ? body with { OperationId = Guid.NewGuid() } : body,
             state, null, DateTimeOffset.UtcNow.AddSeconds(45), new string('C', 64)));
     }

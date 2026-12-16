@@ -27,6 +27,7 @@ internal sealed class ServerTailscaleObservationCapability(AppId appId, IAppPerm
     private sealed record Selection(long Generation, TailscaleWorkspaceObservation Observation, Scope Scope, HashSet<string> Actions);
     private readonly object selectionGate = new();
     private Selection? selected;
+    private TailscaleScopedPlan? pending;
     private long generation;
 
     private long BeginObservation()
@@ -34,6 +35,7 @@ internal sealed class ServerTailscaleObservationCapability(AppId appId, IAppPerm
         lock (selectionGate)
         {
             selected = null;
+            pending = null;
             return Interlocked.Increment(ref generation);
         }
     }
@@ -116,16 +118,85 @@ internal sealed class ServerTailscaleObservationCapability(AppId appId, IAppPerm
             !selection.Actions.Contains(action) || operationId == Guid.Empty || (action == "preferences") != (preferences != null) ||
             observation.Control is not { ScopeRef: { } reference, Revision: { } revision } view)
             throw new UnauthorizedAccessException();
+        lock (selectionGate)
+        {
+            if (!ReferenceEquals(selected, selection)) throw new InvalidOperationException("tailscale.observation_changed");
+            // Replace the attempt before I/O so a late response cannot restore a superseded review.
+            selected = selection = selection with { };
+            pending = null;
+        }
         var request = new TailscaleScopedPrepare(operationId, reference, revision, action, preferences);
         var path = action == "login" ? TailscaleEndpoints.LoginOperations : TailscaleEndpoints.Operations;
         var plan = await SendAsync<TailscaleScopedPlan>(selection.Scope, selection.Generation, path, request, linked.Token);
         if (plan.Request != request || plan.Before != view.State || plan.ExpiresAt <= DateTimeOffset.UtcNow ||
             action == "preferences" && plan.PreviousPreferences != view.Preferences)
             throw new JsonException("Mismatched or expired Tailscale plan");
+        lock (selectionGate)
+        {
+            if (!ReferenceEquals(selected, selection)) throw new InvalidOperationException("tailscale.observation_changed");
+            pending = plan;
+        }
         return plan;
     }
 
-    private async Task<T> SendAsync<T>(Scope scope, long attempt, string route, TailscaleScopedPrepare? body,
+    public Task<TailscaleScopedReceipt> ExecuteAsync(TailscaleScopedExecution execution, CancellationToken ct) =>
+        SubmitAsync<TailscaleScopedReceipt>(execution, false, ct);
+
+    public Task<TailscaleScopedLoginReceipt> ExecuteLoginAsync(TailscaleScopedExecution execution, CancellationToken ct) =>
+        SubmitAsync<TailscaleScopedLoginReceipt>(execution, true, ct);
+
+    public Task<TailscaleScopedReceipt> GetReceiptAsync(Guid operationId, CancellationToken ct) =>
+        ReceiptAsync<TailscaleScopedReceipt>(operationId, false, null, null, ct);
+
+    public Task<TailscaleScopedLoginReceipt> GetLoginReceiptAsync(Guid operationId, CancellationToken ct) =>
+        ReceiptAsync<TailscaleScopedLoginReceipt>(operationId, true, null, null, ct);
+
+    private Task<T> SubmitAsync<T>(TailscaleScopedExecution execution, bool login, CancellationToken ct) where T : class
+    {
+        Selection selection;
+        lock (selectionGate)
+        {
+            if (execution is not { Confirmed: true, Plan: { } plan } || !ReferenceEquals(plan, pending) ||
+                selected == null || (plan.Request.Action == "login") != login || plan.ExpiresAt <= DateTimeOffset.UtcNow)
+                throw new UnauthorizedAccessException();
+            selection = selected;
+            // Even a transport failure may follow dispatch. Only receipt reads are safe on this selection.
+            selected = null;
+            pending = null;
+        }
+        return ReceiptAsync<T>(execution.Plan.Request.OperationId, login, execution, selection, ct);
+    }
+
+    private async Task<T> ReceiptAsync<T>(Guid id, bool login, TailscaleScopedExecution? execution,
+        Selection? selection, CancellationToken ct) where T : class
+    {
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, lifetime);
+        using var subscription = connection.ObserveInvalidation(linked.Cancel);
+        var attempt = selection?.Generation ?? Interlocked.Read(ref generation);
+        var scope = selection?.Scope ?? Capture();
+        if (!scope.Manage || id == Guid.Empty) throw new UnauthorizedAccessException();
+        var route = (login ? TailscaleEndpoints.LoginOperations : TailscaleEndpoints.Operations) + "/" + id.ToString("D");
+        if (execution != null) route += "/execute";
+        var receipt = await SendAsync<T>(scope, attempt, route, execution, linked.Token);
+        var valid = receipt switch
+        {
+            TailscaleScopedLoginReceipt value => login && value.OperationId == id && value.State != TailscaleLoginState.Prepared,
+            TailscaleScopedReceipt value => !login && value.OperationId == id && value.State != TailscaleOperationState.Prepared &&
+                value.Action switch
+                {
+                    TailscaleAction.Connect => execution == null || execution.Plan.Request.Action == "connect",
+                    TailscaleAction.Disconnect => execution == null || execution.Plan.Request.Action == "disconnect",
+                    TailscaleAction.ConfigurePreferences => execution == null || execution.Plan.Request.Action == "preferences",
+                    TailscaleAction.Logout => execution == null || execution.Plan.Request.Action == "logout",
+                    _ => false
+                },
+            _ => false
+        };
+        if (!valid) throw new JsonException("Mismatched Tailscale receipt");
+        return receipt;
+    }
+
+    private async Task<T> SendAsync<T>(Scope scope, long attempt, string route, object? body,
         CancellationToken ct) where T : class
     {
         Check(scope, attempt, ct);

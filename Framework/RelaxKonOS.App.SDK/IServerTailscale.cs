@@ -12,6 +12,10 @@ public interface IServerTailscaleObservation
     Task<bool> RequestAccessAsync(CancellationToken ct);
     Task<TailscaleScopedPlan> PrepareAsync(TailscaleWorkspaceObservation observation, Guid operationId,
         string action, TailscalePreferences? preferences, CancellationToken ct);
+    Task<TailscaleScopedReceipt> ExecuteAsync(TailscaleScopedExecution execution, CancellationToken ct);
+    Task<TailscaleScopedLoginReceipt> ExecuteLoginAsync(TailscaleScopedExecution execution, CancellationToken ct);
+    Task<TailscaleScopedReceipt> GetReceiptAsync(Guid operationId, CancellationToken ct);
+    Task<TailscaleScopedLoginReceipt> GetLoginReceiptAsync(Guid operationId, CancellationToken ct);
 }
 
 public interface IServerTailscale
