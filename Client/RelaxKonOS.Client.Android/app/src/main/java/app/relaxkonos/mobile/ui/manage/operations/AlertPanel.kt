@@ -103,6 +103,7 @@ internal fun AlertPanelContent(owner: SessionState.Active, browser: EventAlertBr
             }, label = { Text(if (value == null) stringResource(R.string.event_center_all) else alertSeverity(value.wire)) })
         }
     }
+    var type by remember(owner, state.eventsMode, state.eventQuery.type) { mutableStateOf(state.eventQuery.type.orEmpty()) }
     if (state.eventsMode) {
         Text(stringResource(R.string.event_center_source))
         FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
@@ -111,7 +112,6 @@ internal fun AlertPanelContent(owner: SessionState.Active, browser: EventAlertBr
                 onClick = { browser.filters(true, state.alertQuery, state.eventQuery.copy(source = source)) },
                 label = { Text(if (source == null) stringResource(R.string.event_center_all) else eventSource(source.wire)) }) }
         }
-        var type by remember(owner, state.eventQuery.type) { mutableStateOf(state.eventQuery.type.orEmpty()) }
         val keyboard = LocalSoftwareKeyboardController.current
         val normalized = type.trim().ifEmpty { null }
         val tooLong = type.length > 128
@@ -160,7 +160,23 @@ internal fun AlertPanelContent(owner: SessionState.Active, browser: EventAlertBr
     if (state.loading) ActivityIndicator(stringResource(R.string.event_center_loading))
     state.checkedAtMillis?.let { Text(stringResource(R.string.event_center_checked, eventTime(it)), style = MaterialTheme.typography.bodySmall) }
     if (!state.nextPageFailed && state.readResult != null && state.readResult !is ApiResult.Success) AlertFailure(state.readResult)
-    if (state.readResult is ApiResult.Success && (if (state.eventsMode) state.events.isEmpty() else state.alerts.isEmpty())) Text(stringResource(R.string.operations_alerts_empty))
+    val empty = if (state.eventsMode) state.events.isEmpty() else state.alerts.isEmpty()
+    if (empty && state.readResult is ApiResult.Success && state.nextCursor == null) {
+        val filtered = if (state.eventsMode) state.eventQuery != EventQuery() else state.alertQuery != AlertQuery()
+        Text(stringResource(when {
+            state.eventsMode && filtered -> R.string.operations_events_no_match
+            state.eventsMode -> R.string.operations_events_empty
+            filtered -> R.string.operations_alerts_no_match
+            else -> R.string.operations_alerts_empty
+        }))
+        if (filtered && (!state.eventsMode || type == state.eventQuery.type.orEmpty())) {
+            TextButton(enabled = !state.loading && !state.actionBusy, onClick = {
+                // Severity is shared. Keep the other tab's independent filters.
+                if (state.eventsMode) browser.filters(true, state.alertQuery.copy(severity = null), EventQuery())
+                else browser.filters(false, AlertQuery(), state.eventQuery.copy(severity = null))
+            }) { Text(stringResource(R.string.operations_clear_filters)) }
+        }
+    }
     if (state.eventsMode) state.events.forEach { EventRow(owner, it, onOpenTarget) }
     else state.alerts.forEach { alert -> ListRow(title = alertTitle(alert.type), subtitle = alert.problemCode,
         supporting = stringResource(R.string.operations_alert_summary, alertSeverity(alert.severity), alertStatus(alert.status), alert.occurrenceCount),

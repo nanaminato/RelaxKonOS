@@ -12,6 +12,10 @@
     <string name="operations_alert_event">%1$s · %2$s</string>
     <string name="operations_alert_summary">%1$s · %2$s · %3$d occurrences</string>
     <string name="operations_alerts">Alerts</string>
+    <string name="operations_events_empty">No events</string>
+    <string name="operations_events_no_match">No matching events</string>
+    <string name="operations_alerts_no_match">No matching alerts</string>
+    <string name="operations_clear_filters">Clear filters</string>
     <string name="operations_alerts_empty">No alerts were found.</string>
     <string name="operations_alerts_note">Alerts are read from the server when this page is open. Acknowledging one does not resolve the fault.</string>
     <string name="operations_alerts_unavailable">Alerts could not be refreshed.</string>

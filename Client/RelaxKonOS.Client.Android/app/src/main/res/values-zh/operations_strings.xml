@@ -12,6 +12,10 @@
     <string name="operations_alert_event">%1$s · %2$s</string>
     <string name="operations_alert_summary">%1$s · %2$s · 出现 %3$d 次</string>
     <string name="operations_alerts">告警</string>
+    <string name="operations_events_empty">暂无事件</string>
+    <string name="operations_events_no_match">没有匹配的事件</string>
+    <string name="operations_alerts_no_match">没有匹配的告警</string>
+    <string name="operations_clear_filters">清除筛选</string>
     <string name="operations_alerts_empty">没有告警。</string>
     <string name="operations_alerts_note">打开此页面时从服务器读取告警。确认已读不会解除故障。</string>
     <string name="operations_alerts_unavailable">无法刷新告警。</string>

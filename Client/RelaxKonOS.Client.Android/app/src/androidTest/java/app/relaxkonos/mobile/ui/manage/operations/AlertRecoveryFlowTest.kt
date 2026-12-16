@@ -30,6 +30,7 @@ class AlertRecoveryFlowTest {
     private lateinit var browser: EventAlertBrowser
     private var failPage = false
     private var paged = false
+    private var emptyAlerts = false
     private val cursors = mutableListOf<String?>()
     private var failDetail = false
     private var writes = 0
@@ -54,6 +55,7 @@ class AlertRecoveryFlowTest {
             override suspend fun alerts(serverUrl: String, accessToken: String, cursor: String?, query: AlertQuery): ApiResult<OperationalAlertPage> {
                 cursors += cursor
                 if (failPage) throw IllegalStateException("private page detail")
+                if (emptyAlerts) return ApiResult.Success(OperationalAlertPage(emptyList(), null))
                 if (paged && cursor == null) return ApiResult.Success(OperationalAlertPage(listOf(current), "next"))
                 if (paged) return ApiResult.Success(OperationalAlertPage(listOf(current.copy(id = "second")), null))
                 return ApiResult.Success(OperationalAlertPage(listOf(current), null))
@@ -122,6 +124,33 @@ class AlertRecoveryFlowTest {
         rule.waitUntil(5000) { eventQueries.lastOrNull() == base && !browser.state.value.loading }
         assertEquals(4, eventQueries.size)
         apply.assertDoesNotExist()
+    }
+
+    @Test fun emptyResultsOfferOnlyTheCurrentTabsFilters() {
+        emptyAlerts = true
+        show()
+        val alerts = AlertQuery(AlertStatusFilter.Open, EventSeverityFilter.Error)
+        val events = EventQuery(EventSeverityFilter.Error, EventSourceFilter.Docker, "docker.exit")
+        val clear = rule.onNodeWithText(text(R.string.operations_clear_filters))
+        rule.runOnIdle { browser.filters(true, alerts, events) }
+        rule.waitUntil(5000) { eventQueries.lastOrNull() == events && !browser.state.value.loading }
+        rule.onNodeWithText(text(R.string.operations_events_no_match)).performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText(text(R.string.operations_alerts_empty)).assertDoesNotExist()
+        clear.performScrollTo().performClick()
+        rule.waitUntil(5000) { eventQueries.lastOrNull() == EventQuery() && !browser.state.value.loading }
+        assertEquals(alerts.copy(severity = null), browser.state.value.alertQuery)
+        rule.onNodeWithText(text(R.string.operations_events_empty)).performScrollTo().assertIsDisplayed()
+        clear.assertDoesNotExist()
+
+        rule.runOnIdle { browser.filters(false, alerts, events) }
+        rule.waitUntil(5000) { !browser.state.value.loading }
+        rule.onNodeWithText(text(R.string.operations_alerts_no_match)).performScrollTo().assertIsDisplayed()
+        clear.performScrollTo().performClick()
+        rule.waitUntil(5000) { browser.state.value.alertQuery == AlertQuery() && !browser.state.value.loading }
+        assertEquals(events.copy(severity = null), browser.state.value.eventQuery)
+        rule.onNodeWithText(text(R.string.operations_alerts_empty)).performScrollTo().assertIsDisplayed()
+        clear.assertDoesNotExist()
+        assertEquals(0, writes)
     }
 
     @Test fun alertDraftLimitAndCriticalWarningFollowTheSelectedAction() {

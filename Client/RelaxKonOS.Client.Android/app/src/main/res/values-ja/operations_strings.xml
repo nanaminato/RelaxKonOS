@@ -12,6 +12,10 @@
     <string name="operations_alert_event">%1$s · %2$s</string>
     <string name="operations_alert_summary">%1$s · %2$s · %3$d 回</string>
     <string name="operations_alerts">アラート</string>
+    <string name="operations_events_empty">イベントはありません</string>
+    <string name="operations_events_no_match">一致するイベントはありません</string>
+    <string name="operations_alerts_no_match">一致するアラートはありません</string>
+    <string name="operations_clear_filters">フィルターをクリア</string>
     <string name="operations_alerts_empty">アラートはありません。</string>
     <string name="operations_alerts_note">この画面を開くとサーバーから取得します。確認しても障害は解消されません。</string>
     <string name="operations_alerts_unavailable">アラートを更新できません。</string>
