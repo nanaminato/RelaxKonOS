@@ -8,7 +8,9 @@ import app.relaxkonos.mobile.ui.common.OperationMessageDialog
 import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Build
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.compose.ui.input.key.*
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.text.KeyboardActions
@@ -114,6 +116,12 @@ internal fun AlertPanelContent(owner: SessionState.Active, browser: EventAlertBr
         val normalized = type.trim().ifEmpty { null }
         val tooLong = type.length > 128
         val changed = normalized != state.eventQuery.type
+        val hasDraft = !state.actionBusy && type != state.eventQuery.type.orEmpty()
+        fun discardDraft() {
+            type = state.eventQuery.type.orEmpty()
+            keyboard?.hide()
+        }
+        BackHandler(enabled = hasDraft, onBack = ::discardDraft)
         fun applyType(value: String?) {
             if (state.actionBusy) return
             type = value.orEmpty()
@@ -123,7 +131,14 @@ internal fun AlertPanelContent(owner: SessionState.Active, browser: EventAlertBr
             }
         }
         OutlinedTextField(
-            value = type, onValueChange = { type = it }, modifier = Modifier.fillMaxWidth(),
+            value = type, onValueChange = { type = it },
+            modifier = Modifier.fillMaxWidth().onPreviewKeyEvent { event ->
+                if (event.key != Key.Escape || event.type != KeyEventType.KeyDown || event.isCtrlPressed ||
+                    event.isAltPressed || event.isShiftPressed || event.isMetaPressed || !hasDraft
+                ) return@onPreviewKeyEvent false
+                discardDraft()
+                true
+            },
             enabled = !state.actionBusy, singleLine = true, label = { Text(stringResource(R.string.event_center_type)) },
             isError = tooLong,
             supportingText = if (tooLong) {

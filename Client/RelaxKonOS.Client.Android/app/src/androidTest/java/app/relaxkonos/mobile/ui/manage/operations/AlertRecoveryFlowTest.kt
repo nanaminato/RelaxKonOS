@@ -7,6 +7,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -83,6 +84,7 @@ class AlertRecoveryFlowTest {
             InstrumentationRegistry.getInstrumentation().uiAutomation.rootInActiveWindow?.packageName?.toString() == context.packageName
         }
     }
+    @OptIn(ExperimentalTestApi::class)
     @Test fun eventTypeValidatesAndClearsWithoutResettingOtherFilters() {
         show()
         val base = EventQuery(EventSeverityFilter.Error, EventSourceFilter.Docker)
@@ -104,6 +106,15 @@ class AlertRecoveryFlowTest {
         field.performClick().performImeAction()
         rule.waitForIdle()
         assertEquals(2, eventQueries.size)
+        field.performTextReplacement(longType)
+        field.performKeyInput { pressKey(Key.Escape) }
+        field.assertTextContains("docker.exit")
+        rule.onNodeWithText(text(R.string.event_center_type_limit)).assertDoesNotExist()
+        field.performTextReplacement("")
+        rule.runOnIdle { rule.activity.onBackPressedDispatcher.onBackPressed() }
+        field.assertTextContains("docker.exit")
+        apply.assertDoesNotExist()
+        assertEquals(listOf(base, base.copy(type = "docker.exit")), eventQueries.toList())
         field.performTextReplacement("x".repeat(128))
         apply.performScrollTo().performClick()
         rule.waitUntil(5000) { eventQueries.lastOrNull() == base.copy(type = "x".repeat(128)) && !browser.state.value.loading }
