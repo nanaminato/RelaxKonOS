@@ -19,7 +19,7 @@ internal sealed record ComponentProcessState(int ProcessId, DateTime StartedAt, 
 
 /// <summary>Independent SCM host. It has no Helper pipe or remote command surface.</summary>
 [SupportedOSPlatform("windows")]
-internal sealed class WindowsComponentService : ServiceBase
+internal sealed partial class WindowsComponentService : ServiceBase
 {
     private readonly ComponentServiceConfiguration _configuration;
     private readonly string _statePath;
@@ -273,7 +273,7 @@ internal sealed class WindowsComponentService : ServiceBase
         try { _ = service.Status; return true; }
         catch (InvalidOperationException exception) when (exception.InnerException is System.ComponentModel.Win32Exception { NativeErrorCode: 1060 }) { return false; }
     }
-    private static void EnsureOwnedService(string name, ComponentKind kind, string root)
+    private static string EnsureOwnedService(string name, ComponentKind kind, string root)
     {
         var path = ConfigPath(name); RequireProtected(path);
         var configuration = JsonSerializer.Deserialize<ComponentServiceConfiguration>(File.ReadAllText(path)) ?? throw new InvalidDataException();
@@ -286,6 +286,7 @@ internal sealed class WindowsComponentService : ServiceBase
             || !WindowsManagedRuntimePolicy.Contains(Path.Combine(HostRoot, "host"), match.Groups["exe"].Value)
             || Path.GetFileName(match.Groups["exe"].Value) != "RelaxKonOS.PrivilegedHelper.exe") throw new UnauthorizedAccessException();
         RequireProtected(match.Groups["exe"].Value);
+        return match.Groups["exe"].Value;
     }
     private static async Task ScAsync(params string[] arguments)
     {

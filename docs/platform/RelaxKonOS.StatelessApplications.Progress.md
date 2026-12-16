@@ -1,5 +1,11 @@
 # 内置应用无状态化实施记录
 
+## P3-05 · Windows 独立 frpc 单实例取证
+
+[WindowsFrpcObservation](../../RelaxKonOS.PrivilegedHelper/WindowsFrpcObservation.cs) 按机器策略与已授权标识定位注册文件，检查所有权、受保护路径、归档与程序摘要。按服务名及两个 PID 定向查询 Windows 服务和进程，核对 LocalSystem、宿主与子进程路径、参数、父进程、启动代次、已应用标识。复核登记、运行代次、程序摘要及配置文件身份和内容。日志标志不作为连通性证据，原始配置仅在 Helper 内投影。
+
+Windows Helper 及 Server.Tests Debug 构建、--frpc-state-only 和 --frpc-lifecycle-only 通过。覆盖实际命令行拆分、父子关系和陈旧状态夹具、Windows Job、服务命名与路径约束。--independent-component-services-only 创建符号链接时缺少特权，完整套件待补验。未安装独立服务，真实 SCM/WMI 与 ACL、真实 frpc、Helper IPC 和受控流量仍待验。
+
 ## P3-05 · Linux 独立 frpc 单实例取证
 
 [LinuxFrpcObservation](../../RelaxKonOS.PrivilegedHelper/LinuxFrpcObservation.cs) 对单个已授权目标沿用现有固定目录、服务定义与受信归档摘要。只读核对 instance.json、单元文件、包标记、Helper 清单与实际程序摘要。读取 active.toml 前后检查 systemd 调用代次、PID、启动计数、程序映像、cgroup v2、启动参数和服务进程所见文件身份。仅在 Helper 内解析配置并清零文件缓冲，不读连接日志，不进安装或启停流程。识别范围限现有单版本服务布局，不能由元数据推断已加载配置或连通性。

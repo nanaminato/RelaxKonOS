@@ -46,6 +46,7 @@
     <Compile Include="../../../RelaxKonOS.PrivilegedHelper/LinuxTrustedFiles.cs" Link="LinuxTrustedFiles.cs" />
     <Compile Include="../../../RelaxKonOS.PrivilegedHelper/LinuxFrpServiceManager.cs" Link="LinuxFrpServiceManager.cs" />
     <Compile Include="../../../RelaxKonOS.PrivilegedHelper/LinuxFrpcObservation.cs" Link="LinuxFrpcObservation.cs" />
+    <Compile Include="../../../RelaxKonOS.PrivilegedHelper/WindowsFrpcObservation.cs" Link="WindowsFrpcObservation.cs" />
     <Compile Include="../../../RelaxKonOS.PrivilegedHelper/SquidLinuxSource.cs" Link="SquidLinuxSource.cs" />
     <Compile Include="../../../RelaxKonOS.PrivilegedHelper/SquidNativeGraph.cs" Link="SquidNativeGraph.cs" />
     <Compile Include="../../../RelaxKonOS.PrivilegedHelper/SambaTestparm.cs" Link="SambaTestparm.cs" />

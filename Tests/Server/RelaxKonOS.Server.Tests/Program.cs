@@ -969,6 +969,7 @@ if (args.Contains("--frpc-lifecycle-only"))
     try
     {
         await FrpcAppliedStateChecks.RunAsync();
+        if (OperatingSystem.IsWindows()) IndependentComponentServiceChecks.RunWindowsHost(frpRoot);
         await NetworkProxyTunnelChecks.VerifyFrpRuntimeInstallAndRollbackAsync(frpRoot);
         await NetworkProxyTunnelChecks.VerifyTunnelSecretLifecycleAsync(frpRoot);
     }
