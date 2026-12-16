@@ -177,16 +177,34 @@ public sealed class TailscaleOperationCoordinator(TailscaleOperationJournal jour
         return recovery with { CanClose = plan is not null, ExpiresAt = plan?.ExpiresAt };
     }
 
-    public async Task<TailscaleOperation> CloseAsync(ClaimsPrincipal principal, TailscaleCloseRequest request, CancellationToken ct)
+    public Task<TailscaleOperation> CloseAsync(ClaimsPrincipal principal, TailscaleCloseRequest request, CancellationToken ct) =>
+        CloseCoreAsync(principal, request.OperationId, request, null, ct);
+
+    public Task<TailscaleOperation> CloseReviewedAsync(ClaimsPrincipal principal, Guid operationId,
+        Func<string, DateTimeOffset, CancellationToken, Task<bool>> verify, CancellationToken ct) =>
+        CloseCoreAsync(principal, operationId, null, verify, ct);
+
+    private async Task<TailscaleOperation> CloseCoreAsync(ClaimsPrincipal principal, Guid operationId, TailscaleCloseRequest? request,
+        Func<string, DateTimeOffset, CancellationToken, Task<bool>>? verify, CancellationToken ct)
     {
         var (owner, session) = TailscaleOperationOwner.Read(principal);
-        if (request.OperationId == Guid.Empty || !request.Confirmed || !Revision(request.ExpectedRevision))
+        if (operationId == Guid.Empty || request != null && (!request.Confirmed || !Revision(request.ExpectedRevision)))
             throw new TailscaleControlException(400, "tailscale.confirmation_required");
         RequireGrant(principal);
         using var lease = await journal.AcquireAsync(ct);
         RequireGrant(principal);
-        var stored = await ReconcileAsync(Owned(owner, request.OperationId), ct);
+        var stored = await ReconcileAsync(Owned(owner, operationId), ct);
         RequireGrant(principal);
+        if (request == null)
+        {
+            if (verify == null || stored.Review == null || stored.RecoveryPlan is not { } previewPlan ||
+                previewPlan.SessionId != session || previewPlan.ExpiresAt <= Now ||
+                !await verify(previewPlan.ExpectedRevision, previewPlan.ExpiresAt, ct))
+                throw new TailscaleControlException(409, "tailscale.recovery.preview_required");
+            request = new(operationId, previewPlan.ExpectedRevision, true);
+        }
+        else if (stored.Review != null)
+            throw new TailscaleControlException(409, "tailscale.recovery.preview_required");
         if (stored.Operation.Closure is { } existing)
         {
             if (existing.Observation.Revision != request.ExpectedRevision) throw new TailscaleControlException(409, "tailscale.revision_conflict");
@@ -201,10 +219,12 @@ public sealed class TailscaleOperationCoordinator(TailscaleOperationJournal jour
             || (!closeObservation.CanControl && stored.Operation.Action != TailscaleAction.Logout)
             || closeObservation.Revision != request.ExpectedRevision)
             throw new TailscaleControlException(409, "tailscale.recovery.not_ready");
+        if (verify != null && !await verify(plan.ExpectedRevision, plan.ExpiresAt, ct))
+            throw new TailscaleControlException(409, "tailscale.recovery.preview_required");
         RequireGrant(principal);
         ct.ThrowIfCancellationRequested();
         if (plan.ExpiresAt <= Now) throw new TailscaleControlException(409, "tailscale.recovery.preview_required");
-        stored = stored with { ClosingRequest = request };
+        stored = stored with { ClosingRequest = request, RecoveryPlan = verify == null ? stored.RecoveryPlan : null };
         journal.Save(stored);
         var closure = await host.CloseAsync(request, owner.Subject.ToString("D"), CancellationToken.None);
         return AcceptClosure(stored, closure).Operation;

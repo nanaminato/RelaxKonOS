@@ -161,16 +161,34 @@ public sealed class TailscaleLoginCoordinator(TailscaleLoginJournal journal, ITa
         return new TailscaleLoginRecoverySnapshot(operationId, observation, true, ExpiresAt: plan.ExpiresAt);
     }
 
-    public async Task<TailscaleLoginOperation> CloseAsync(ClaimsPrincipal principal, TailscaleLoginCloseRequest request, CancellationToken ct)
+    public Task<TailscaleLoginOperation> CloseAsync(ClaimsPrincipal principal, TailscaleLoginCloseRequest request, CancellationToken ct) =>
+        CloseCoreAsync(principal, request.OperationId, request, null, ct);
+
+    public Task<TailscaleLoginOperation> CloseReviewedAsync(ClaimsPrincipal principal, Guid operationId,
+        Func<string, DateTimeOffset, CancellationToken, Task<bool>> verify, CancellationToken ct) =>
+        CloseCoreAsync(principal, operationId, null, verify, ct);
+
+    private async Task<TailscaleLoginOperation> CloseCoreAsync(ClaimsPrincipal principal, Guid operationId, TailscaleLoginCloseRequest? request,
+        Func<string, DateTimeOffset, CancellationToken, Task<bool>>? verify, CancellationToken ct)
     {
         var (owner, session) = TailscaleOperationOwner.Read(principal);
-        if (request.OperationId == Guid.Empty || !request.Confirmed || !Revision(request.ExpectedRevision))
+        if (operationId == Guid.Empty || request != null && (!request.Confirmed || !Revision(request.ExpectedRevision)))
             throw new TailscaleControlException(400, "tailscale.confirmation_required");
         RequireGrant(principal);
         using var lease = await journal.AcquireAsync(ct);
         RequireGrant(principal);
-        var stored = await ReconcileAsync(Normalize(Owned(owner, session, request.OperationId, sameSession: false)), ct);
+        var stored = await ReconcileAsync(Normalize(Owned(owner, session, operationId, sameSession: false)), ct);
         RequireGrant(principal);
+        if (request == null)
+        {
+            if (verify == null || stored.Review == null || stored.RecoveryPlan is not { } previewPlan ||
+                previewPlan.SessionId != session || previewPlan.ExpiresAt <= Now ||
+                !await verify(previewPlan.ExpectedRevision, previewPlan.ExpiresAt, ct))
+                throw new TailscaleControlException(409, "tailscale.recovery.preview_required");
+            request = new(operationId, previewPlan.ExpectedRevision, true);
+        }
+        else if (stored.Review != null)
+            throw new TailscaleControlException(409, "tailscale.recovery.preview_required");
         if (stored.Operation.Closure is { } existing)
         {
             if (existing.Observation.Revision != request.ExpectedRevision) throw new TailscaleControlException(409, "tailscale.revision_conflict");
@@ -183,11 +201,12 @@ public sealed class TailscaleLoginCoordinator(TailscaleLoginJournal journal, ITa
         var preview = await host.ReadRecoveryAsync(Intent(stored), ct);
         if (preview.Revision != request.ExpectedRevision)
             throw new TailscaleControlException(409, "tailscale.login.recovery.not_ready");
+        if (verify != null && !await verify(plan.ExpectedRevision, plan.ExpiresAt, ct))
+            throw new TailscaleControlException(409, "tailscale.recovery.preview_required");
         RequireGrant(principal);
         ct.ThrowIfCancellationRequested();
-        if (plan.ExpiresAt <= Now)
-            throw new TailscaleControlException(409, "tailscale.login.recovery.preview_required");
-        stored = stored with { ClosingRequest = request };
+        if (plan.ExpiresAt <= Now) throw new TailscaleControlException(409, "tailscale.login.recovery.preview_required");
+        stored = stored with { ClosingRequest = request, RecoveryPlan = verify == null ? stored.RecoveryPlan : null };
         journal.Save(stored);
         var closure = await host.CloseAsync(Intent(stored), request, CancellationToken.None);
         return AcceptClosure(stored, closure).Operation;

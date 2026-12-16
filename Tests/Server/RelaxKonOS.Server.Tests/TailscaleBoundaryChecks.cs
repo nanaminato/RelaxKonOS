@@ -216,8 +216,8 @@ internal static class TailscaleBoundaryChecks
             var loginPreview = await f.Login.ReadRecoveryAsync(reconnected, login.Plan.Request.OperationId, default);
             Check(controlPreview.CanClose && loginPreview.CanClose, "Unresolved actions have independently scoped recovery previews");
             f.Transport.ExposeControlReceipt = f.Transport.ExposeLoginReceipt = true;
-            await Reject(f.Control.CloseAsync(reconnected, new(connect.Plan.Request.OperationId, controlPreview.Observation!.Revision, true), default), 409);
-            await Reject(f.Login.CloseAsync(reconnected, new(login.Plan.Request.OperationId, loginPreview.Observation!.Revision, true), default), 409);
+            await Reject(f.Control.CloseReviewedAsync(reconnected, connect.Plan.Request.OperationId, (_, _, _) => Task.FromResult(true), default), 409);
+            await Reject(f.Login.CloseReviewedAsync(reconnected, login.Plan.Request.OperationId, (_, _, _) => Task.FromResult(true), default), 409);
             Check(f.Transport.Closes == priorCloses, "Late receipts invalidate both previews before any manual closure");
             Check((await f.Control.GetAsync(f.Principal, connect.Plan.Request.OperationId, default)).State == TailscaleOperationState.Applied
                 && (await f.Login.GetAsync(f.Principal, login.Plan.Request.OperationId, default)).State == TailscaleLoginState.Issued

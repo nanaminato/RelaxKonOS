@@ -34,6 +34,8 @@ public interface ITailscaleControl
     Task<TailscaleOperation> ExecuteAsync(ClaimsPrincipal principal, Guid operationId, bool confirmed, CancellationToken ct);
     Task<TailscaleOperation> GetAsync(ClaimsPrincipal principal, Guid operationId, CancellationToken ct);
     Task<TailscaleRecoverySnapshot> ReadRecoveryAsync(ClaimsPrincipal principal, Guid operationId, CancellationToken ct);
+    Task<TailscaleOperation> CloseReviewedAsync(ClaimsPrincipal principal, Guid operationId,
+        Func<string, DateTimeOffset, CancellationToken, Task<bool>> verify, CancellationToken ct);
     Task<TailscaleOperation> CloseAsync(ClaimsPrincipal principal, TailscaleCloseRequest request, CancellationToken ct);
 }
 
@@ -63,6 +65,8 @@ public interface ITailscaleLogin
     Task<TailscaleLoginChallengeResponse> ReadReviewedChallengeAsync(ClaimsPrincipal principal, Guid operationId, string scopeRef, CancellationToken ct);
     Task<TailscaleLoginChallengeResponse> ReadChallengeAsync(ClaimsPrincipal principal, Guid operationId, CancellationToken ct);
     Task<TailscaleLoginRecoverySnapshot> ReadRecoveryAsync(ClaimsPrincipal principal, Guid operationId, CancellationToken ct);
+    Task<TailscaleLoginOperation> CloseReviewedAsync(ClaimsPrincipal principal, Guid operationId,
+        Func<string, DateTimeOffset, CancellationToken, Task<bool>> verify, CancellationToken ct);
     Task<TailscaleLoginOperation> CloseAsync(ClaimsPrincipal principal, TailscaleLoginCloseRequest request, CancellationToken ct);
 }
 

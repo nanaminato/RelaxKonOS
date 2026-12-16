@@ -23,6 +23,10 @@ internal sealed class TailscaleObservationHttpChecks : IPrivilegedOperationTrans
 {
     private int calls, dispatches, challenges;
     private Guid? issuedId;
+    private int closes;
+    private TailscaleRecoveryClosure? closure;
+    private Action? duringPreview;
+    private char recoveryRevision = 'E';
     private const string ChallengeUrl = "https://login.tailscale.com/a/testChallenge123";
     private bool allowExecution;
     private bool details;
@@ -34,6 +38,30 @@ internal sealed class TailscaleObservationHttpChecks : IPrivilegedOperationTrans
 
     public Task<PrivilegedOperationResult> ExecuteAsync(PrivilegedOperationRequest request, CancellationToken cancellationToken)
     {
+        if (request.OperationId is Guid operationId)
+        {
+            TailscaleControlSnapshot control = new(new(recoveryRevision, 64), true, true, new(true, false), true);
+            TailscaleLoginObservation login = new(new(recoveryRevision, 64), new('D', 64), "NeedsLogin", false);
+            switch (request.Operation)
+            {
+                case PrivilegedOperationKind.TailscaleRecoveryRead:
+                    duringPreview?.Invoke();
+                    return Task.FromResult(new PrivilegedOperationResult(true, TailscaleRecovery: new(operationId, control, true)));
+                case PrivilegedOperationKind.TailscaleLoginRecoveryRead:
+                    duringPreview?.Invoke();
+                    return Task.FromResult(new PrivilegedOperationResult(true, TailscaleLoginRecovery: new(operationId, login, true)));
+                case PrivilegedOperationKind.TailscaleRecoveryClose:
+                    closes++;
+                    closure = new(operationId, control, DateTimeOffset.UtcNow, request.TailscaleRecovery!.Actor);
+                    return Task.FromResult(new PrivilegedOperationResult(false, ProblemCode: PrivilegedProblemCode.HelperUnavailable));
+                case PrivilegedOperationKind.TailscaleRecoveryReceipt when closure?.OperationId == operationId:
+                    return Task.FromResult(new PrivilegedOperationResult(true, TailscaleClosure: closure));
+                case PrivilegedOperationKind.TailscaleLoginClose:
+                    closes++;
+                    return Task.FromResult(new PrivilegedOperationResult(true, TailscaleLoginClosure:
+                        new(request.TailscaleLoginIdentity!, login, DateTimeOffset.UtcNow)));
+            }
+        }
         if (issuedId is Guid issued && request.OperationId == issued)
         {
             if (request.Operation == PrivilegedOperationKind.TailscaleLoginReceipt)
@@ -307,6 +335,67 @@ internal sealed class TailscaleObservationHttpChecks : IPrivilegedOperationTrans
         await Challenge("/challenge", "controller", HttpStatusCode.OK, true);
         await Challenge("/challenge", "controller", HttpStatusCode.Conflict);
         TestAssert.Assert(host.challenges == 1, "A repeated request reached the native challenge");
+        async Task Recover(Guid id, bool isLogin)
+        {
+            var path = (isLogin ? TailscaleEndpoints.LoginOperations : TailscaleEndpoints.Operations) + "/" + id + "/recovery";
+            async Task<string> Send(TailscaleScopedClose? close, HttpStatusCode expected, string role = "controller")
+            {
+                using var request = new HttpRequestMessage(close == null ? HttpMethod.Get : HttpMethod.Post,
+                    close == null ? path : path + "/close");
+                if (close != null) request.Content = JsonContent.Create(close, options: RelaxKonOsJsonOptions.Default);
+                request.Headers.Add("X-Test-Role", role);
+                using var response = await http.SendAsync(request);
+                var body = await response.Content.ReadAsStringAsync();
+                TestAssert.Assert(response.StatusCode == expected && !body.Contains(new string('E', 64)) &&
+                    !body.Contains("private-") && !body.Contains(ChallengeUrl) &&
+                    (!response.IsSuccessStatusCode || response.Headers.CacheControl?.NoStore == true),
+                    $"Recovery expected {expected}, got {response.StatusCode}");
+                return body;
+            }
+            var count = host.closes;
+            await Send(null, HttpStatusCode.Forbidden, "observer");
+            var preview = JsonSerializer.Deserialize<TailscaleScopedRecovery>(await Send(null, HttpStatusCode.OK), RelaxKonOsJsonOptions.Default)!;
+            TestAssert.Assert(preview.OperationId == id && preview.Login == isLogin && !preview.Closed &&
+                preview.ObservedState == (isLogin ? "NeedsLogin" : "Running") && preview.ExpiresAt > DateTimeOffset.UtcNow,
+                "Unexpected recovery observation");
+            var close = new TailscaleScopedClose(id, preview.ReviewId!, true);
+            await Send(close, HttpStatusCode.Forbidden, "observer");
+            await Send(close with { Confirmed = false }, HttpStatusCode.BadRequest);
+            await Send(close with { ReviewId = new('B', 64) }, HttpStatusCode.Conflict);
+            host.recoveryRevision = 'F';
+            await Send(close, HttpStatusCode.Conflict);
+            host.recoveryRevision = 'E';
+            var prior = generation;
+            host.duringPreview = () => generation = Guid.NewGuid();
+            await Send(close, HttpStatusCode.Conflict);
+            host.duringPreview = null;
+            TestAssert.Assert(host.closes == count, "Rejected recovery dispatched a closure");
+            generation = prior;
+            string receipt;
+            if (isLogin) receipt = await Send(close, HttpStatusCode.OK);
+            else
+            {
+                await Send(close, HttpStatusCode.ServiceUnavailable);
+                using var query = new HttpRequestMessage(HttpMethod.Get, TailscaleEndpoints.Operations + "/" + id);
+                query.Headers.Add("X-Test-Role", "controller");
+                using var reply = await http.SendAsync(query);
+                reply.EnsureSuccessStatusCode();
+                receipt = await reply.Content.ReadAsStringAsync();
+            }
+            TestAssert.Assert(isLogin
+                ? JsonSerializer.Deserialize<TailscaleScopedLoginReceipt>(receipt, RelaxKonOsJsonOptions.Default)
+                    == new TailscaleScopedLoginReceipt(id, TailscaleLoginState.Issued, true)
+                : JsonSerializer.Deserialize<TailscaleScopedReceipt>(receipt, RelaxKonOsJsonOptions.Default)
+                    == new TailscaleScopedReceipt(id, TailscaleAction.Disconnect, TailscaleOperationState.Unknown, true),
+                "Closure changed native outcome");
+            var closed = JsonSerializer.Deserialize<TailscaleScopedRecovery>(await Send(null, HttpStatusCode.OK), RelaxKonOsJsonOptions.Default);
+            await Send(close, HttpStatusCode.Conflict);
+            TestAssert.Assert(closed is { Closed: true, ReviewId: null, ExpiresAt: null } && host.closes == count + 1,
+                "Closure did not consume approval");
+        }
+        await Recover(change.OperationId, false);
+        await Recover(signIn.OperationId, true);
+        Console.WriteLine("PASS Tailscale scoped recovery, late generation change and closure without outcome promotion.");
         Console.WriteLine("PASS Tailscale scoped login challenge ownership, instance, generation and one-time delivery.");
         Console.WriteLine("PASS Tailscale stateless HTTP preparation, strict intent shape, stale generation and login isolation.");
         Console.WriteLine("PASS Tailscale HTTP role and grant separation, peer coverage, late revocation and connection change.");

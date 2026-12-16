@@ -60,6 +60,12 @@ Helper 的 TailscaleControlRead、TailscaleLoginObserve 在目录缺失时直接
 
 控制与登录协调器在查询、恢复预览和关账时共用同一核对路径。已确认的关账证据优先，未关账时查询 Helper 原操作回执。匹配的控制成功回执会将 Unknown 解析为 Applied。登录状态仅随原回执更新。原结果变化会清除此前的恢复计划，即使实时观察修订未变也必须重新评估。等待日志租约和回执期间重新检查恢复权限。关账不重发原操作。
 
+### 隔离 HTTP 恢复与关账
+
+在 Operations 和 LoginOperations 下分别映射 GET /{operationId}/recovery 和 POST /{operationId}/recovery/close。仅授权控制者可用。GET 核对原结果并可在加密日志内建立短期预览，不变更节点。TailscaleScopedRecovery 仅返回操作号、所属流程、当前观察、关闭标记和可用时的 ReviewId 与到期时间。控制快照的未认证只标记 Unauthenticated，不能据此启动登录。原生修订、主体和关账证明留在服务端。
+
+POST 接收 TailscaleScopedClose，要求匹配操作号、ReviewId 和显式确认。服务端用进程密钥绑定主机、主体、工作区、设备、应用、会话、连接代次、操作号、流程、原生修订和预览到期时间。模块在日志租约内于重新读取前后验证凭据和权限，仅对已评审记录开放，旧的直接修订请求不能关闭试点记录。分派前将待关账请求和预览消费一起落盘。响应丢失时查询操作回执，已关闭的预览不签发新凭据。Closed 与控制或登录结果独立，禁止将关账解释为连接成功或登录完成。
+
 ### 试点登录挑战领取
 
 隔离宿主的 GET LoginOperations/{operationId}/challenge 仅供发起会话主动领取。控制者必须持有当前主机网络授权。读取前后都要求服务运行、NeedsLogin 且存在待领取挑战，并用当前作用域、连接代次、服务实例及版本重算准备时的引用。仅在匹配原评审时跳过新登录的待处理阻断。进程密钥或连接代次变化使旧引用失效。普通回执查询仍可用于确认状态。

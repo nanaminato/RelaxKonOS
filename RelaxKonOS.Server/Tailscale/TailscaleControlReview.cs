@@ -19,6 +19,17 @@ internal sealed class TailscaleControlReview(ITailscaleNodeReader reader, TimePr
     private static string Digest(object value) =>
         Convert.ToHexString(HMACSHA256.HashData(Key, JsonSerializer.SerializeToUtf8Bytes(value)));
 
+    internal static string RecoveryReference(TailscaleReadGrant grant, Guid operationId, bool login,
+        string revision, DateTimeOffset expiresAt)
+    {
+        var scope = grant.Scope;
+        return Digest(new
+        {
+            purpose = "recovery", scope.HostId, scope.SubjectId, scope.DeviceId, scope.WorkspaceId,
+            scope.AppId, scope.SessionId, grant.Generation, operationId, login, revision, expiresAt
+        });
+    }
+
     internal static string? Reference(TailscaleReadGrant grant, TailscaleNodeSample sample)
     {
         var scope = grant.Scope;

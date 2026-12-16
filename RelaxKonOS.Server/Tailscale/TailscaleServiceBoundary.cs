@@ -41,6 +41,9 @@ internal static class TailscaleServiceBoundary
             Call(() => gate.GetAsync(principal, operationId, ct), ct);
         public Task<TailscaleRecoverySnapshot> ReadRecoveryAsync(ClaimsPrincipal principal, Guid operationId, CancellationToken ct) =>
             Call(() => gate.ReadRecoveryAsync(principal, operationId, ct), ct);
+        public Task<TailscaleOperation> CloseReviewedAsync(ClaimsPrincipal principal, Guid operationId,
+            Func<string, DateTimeOffset, CancellationToken, Task<bool>> verify, CancellationToken ct) =>
+            Call(() => gate.CloseReviewedAsync(principal, operationId, verify, ct), ct);
         public Task<TailscaleOperation> CloseAsync(ClaimsPrincipal principal, TailscaleCloseRequest request, CancellationToken ct) =>
             Call(() => gate.CloseAsync(principal, request, ct), ct);
     }
@@ -62,6 +65,9 @@ internal static class TailscaleServiceBoundary
             Call(() => gate.ReadChallengeAsync(principal, operationId, ct), ct);
         public Task<TailscaleLoginRecoverySnapshot> ReadRecoveryAsync(ClaimsPrincipal principal, Guid operationId, CancellationToken ct) =>
             Call(() => gate.ReadRecoveryAsync(principal, operationId, ct), ct);
+        public Task<TailscaleLoginOperation> CloseReviewedAsync(ClaimsPrincipal principal, Guid operationId,
+            Func<string, DateTimeOffset, CancellationToken, Task<bool>> verify, CancellationToken ct) =>
+            Call(() => gate.CloseReviewedAsync(principal, operationId, verify, ct), ct);
         public Task<TailscaleLoginOperation> CloseAsync(ClaimsPrincipal principal, TailscaleLoginCloseRequest request, CancellationToken ct) =>
             Call(() => gate.CloseAsync(principal, request, ct), ct);
     }

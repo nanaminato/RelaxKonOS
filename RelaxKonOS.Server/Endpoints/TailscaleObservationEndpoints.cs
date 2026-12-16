@@ -55,6 +55,16 @@ internal static class TailscaleObservationEndpoints
 
         foreach (var loginRoute in new[] { false, true })
         {
+            routes.MapGet(loginRoute ? TailscaleEndpoints.LoginRecovery : TailscaleEndpoints.Recovery,
+                (Guid operationId, HttpContext http, ObservationScopeFactory scopes, ITailscaleNodeReader reader,
+                    IHostElevationSessionStore grants, TimeProvider clock, CancellationToken ct) =>
+                    ReadAsync(true, http, scopes, reader, grants, clock, ct, loginRoute, operationId, recovery: true))
+                .RequireAuthorization(policy.ReadPolicy);
+            routes.MapPost(loginRoute ? TailscaleEndpoints.LoginClose : TailscaleEndpoints.Close,
+                (Guid operationId, HttpContext http, ObservationScopeFactory scopes, ITailscaleNodeReader reader,
+                    IHostElevationSessionStore grants, TimeProvider clock, CancellationToken ct) =>
+                    ReadAsync(true, http, scopes, reader, grants, clock, ct, loginRoute, operationId, recovery: true))
+                .RequireAuthorization(policy.ReadPolicy);
             routes.MapPost(loginRoute ? TailscaleEndpoints.LoginExecute : TailscaleEndpoints.Execute,
                 (Guid operationId, HttpContext http, ObservationScopeFactory scopes, ITailscaleNodeReader reader,
                     IHostElevationSessionStore grants, TimeProvider clock, CancellationToken ct) =>
@@ -69,7 +79,7 @@ internal static class TailscaleObservationEndpoints
 
         async Task<IResult> ReadAsync(bool control, HttpContext http, ObservationScopeFactory scopes,
             ITailscaleNodeReader reader, IHostElevationSessionStore grants, TimeProvider clock, CancellationToken ct,
-            bool? login = null, Guid? operationId = null, bool execute = false, bool challenge = false)
+            bool? login = null, Guid? operationId = null, bool execute = false, bool challenge = false, bool recovery = false)
         {
             http.Response.Headers.CacheControl = "no-store";
             if (http.Request.Query.Count != 0) return Results.BadRequest();
@@ -96,6 +106,12 @@ internal static class TailscaleObservationEndpoints
                     if (operationId is Guid id)
                     {
                         if (id == Guid.Empty) return Results.BadRequest();
+                        if (recovery)
+                        {
+                            if (!await Current(grant, ct)) return Results.Forbid();
+                            var response = await RecoverAsync(http, grant, login.Value, id, Current, ct);
+                            return await Current(grant, ct) ? response : Results.Forbid();
+                        }
                         if (challenge)
                         {
                             http.Response.Headers["Referrer-Policy"] = "no-referrer";
@@ -155,6 +171,53 @@ internal static class TailscaleObservationEndpoints
             ct.ThrowIfCancellationRequested();
             return Results.Ok(Project(sample, grant, clock.GetUtcNow()));
         }
+    }
+
+    private static async Task<IResult> RecoverAsync(HttpContext http, TailscaleReadGrant grant, bool login, Guid id,
+        Func<TailscaleReadGrant, CancellationToken, Task<bool>> current, CancellationToken ct)
+    {
+        string Sign(string revision, DateTimeOffset expiresAt) =>
+            TailscaleControlReview.RecoveryReference(grant, id, login, revision, expiresAt);
+        IResult Preview(string state, bool closed, bool canClose, string? revision, DateTimeOffset? expiry)
+        {
+            var token = !closed && canClose && revision != null && expiry.HasValue ? Sign(revision, expiry.Value) : null;
+            var result = new TailscaleScopedRecovery(id, login, state, closed, token, token == null ? null : expiry);
+            result.OnDeserialized();
+            return Results.Ok(result);
+        }
+
+        if (HttpMethods.IsGet(http.Request.Method))
+        {
+            if (login)
+            {
+                var snapshot = await http.RequestServices.GetRequiredService<ITailscaleLogin>().ReadRecoveryAsync(http.User, id, ct);
+                return Preview(snapshot.Observation?.BackendState ?? "Unavailable", snapshot.Closure != null,
+                    snapshot.CanClose, snapshot.Observation?.Revision, snapshot.ExpiresAt);
+            }
+            var control = await http.RequestServices.GetRequiredService<ITailscaleControl>().ReadRecoveryAsync(http.User, id, ct);
+            var state = control.Observation switch
+            {
+                null => "Unavailable",
+                { Authenticated: false } => "Unauthenticated",
+                { Connected: true } => "Running",
+                _ => "Stopped"
+            };
+            return Preview(state, control.Closure != null, control.CanClose, control.Observation?.Revision, control.ExpiresAt);
+        }
+
+        if (!http.Request.HasJsonContentType()) return Results.BadRequest();
+        var request = await http.Request.ReadFromJsonAsync<TailscaleScopedClose>(Wire, ct);
+        if (request?.OperationId != id || !request.Confirmed || request.ReviewId is not { Length: 64 } ||
+            !request.ReviewId.All(char.IsAsciiHexDigitUpper)) return Results.BadRequest();
+        async Task<bool> Verify(string revision, DateTimeOffset expiry, CancellationToken token) =>
+            Sign(revision, expiry) == request.ReviewId && await current(grant, token);
+        if (login)
+        {
+            var operation = await http.RequestServices.GetRequiredService<ITailscaleLogin>().CloseReviewedAsync(http.User, id, Verify, ct);
+            return Results.Ok(new TailscaleScopedLoginReceipt(id, operation.State, operation.Closure != null));
+        }
+        var result = await http.RequestServices.GetRequiredService<ITailscaleControl>().CloseReviewedAsync(http.User, id, Verify, ct);
+        return Results.Ok(new TailscaleScopedReceipt(id, result.Action, result.State, result.Closure != null));
     }
 
     internal static Observation<TailscaleNodeItem> Project(TailscaleNodeSample sample, TailscaleReadGrant grant, DateTimeOffset now)

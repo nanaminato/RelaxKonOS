@@ -41,6 +41,30 @@ public sealed record TailscaleScopedPrepare(
     TailscalePreferences? Preferences = null);
 
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record TailscaleScopedRecovery(
+    [property: JsonRequired] Guid OperationId,
+    [property: JsonRequired] bool Login,
+    [property: JsonRequired] string ObservedState,
+    [property: JsonRequired] bool Closed,
+    string? ReviewId = null, DateTimeOffset? ExpiresAt = null) : IJsonOnDeserialized
+{
+    public void OnDeserialized()
+    {
+        ObservationGuard.Require(OperationId != Guid.Empty &&
+            ObservedState is "Running" or "Stopped" or "NeedsLogin" or "NeedsMachineAuth" or "Unauthenticated" or "Unavailable" &&
+            (ReviewId == null ? ExpiresAt == null : !Closed && ObservedState != "Unavailable" &&
+                ReviewId.Length == 64 && ReviewId.All(char.IsAsciiHexDigitUpper) &&
+                ExpiresAt is { } expiry && expiry != default && expiry.Offset == TimeSpan.Zero));
+    }
+}
+
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record TailscaleScopedClose(
+    [property: JsonRequired] Guid OperationId,
+    [property: JsonRequired] string ReviewId,
+    [property: JsonRequired] bool Confirmed);
+
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record TailscaleScopedReceipt(
     [property: JsonRequired] Guid OperationId,
     [property: JsonRequired, JsonConverter(typeof(ObservationEnumConverter<TailscaleAction>))] TailscaleAction Action,
