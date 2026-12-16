@@ -629,6 +629,16 @@ internal static class SquidWorkspaceChecks
     private sealed class ObservationClient : RelaxKonOS.AppSDK.IServerSquidObservation
     {
         public bool Current = true;
+        public bool Manage;
+        public bool CanPreview(RelaxKonOS.AppSDK.SquidWorkspaceObservation observation) => Manage && IsCurrent(observation);
+        public Task<SquidListenerReview> PreviewAsync(RelaxKonOS.AppSDK.SquidWorkspaceObservation observation, int desiredPort, CancellationToken ct)
+        {
+            var config = observation.Configuration!;
+            return Task.FromResult(new SquidListenerReview(new(config.InstanceRef!, config.Directives.Items[0].ResourceKey,
+                config.Revision!, desiredPort), 3128, false, DateTimeOffset.UtcNow.AddMinutes(1), new('D', 64)));
+        }
+        public Task<SquidListenerReport> ValidateAsync(SquidListenerReview review, CancellationToken ct) =>
+            Task.FromResult(new SquidListenerReport(review, SquidParseOutcome.Accepted, new('E', 64)));
         public RelaxKonOS.AppSDK.SquidWorkspaceObservation Result = new(SquidObservationChecks.Configuration(), SquidObservationChecks.Runtime());
         public TaskCompletionSource<RelaxKonOS.AppSDK.SquidWorkspaceObservation>? Pending;
         public bool IsCurrent(RelaxKonOS.AppSDK.SquidWorkspaceObservation observation) => Current && ReferenceEquals(Result, observation);

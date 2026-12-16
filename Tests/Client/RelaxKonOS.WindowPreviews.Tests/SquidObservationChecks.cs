@@ -15,7 +15,8 @@ internal sealed class SquidObservationChecks : HttpMessageHandler
 {
     private static readonly string Instance = new('A', 64), Revision = new('B', 64);
     private int requests;
-    private bool mixed, cacheable, malformed;
+    private bool mixed, cacheable, malformed, tamper, expired;
+    private int validations;
     private HttpStatusCode configCode = HttpStatusCode.OK, runtimeCode = HttpStatusCode.OK;
     private Action? during;
     private TaskCompletionSource? pause;
@@ -32,7 +33,8 @@ internal sealed class SquidObservationChecks : HttpMessageHandler
         return new(SquidServiceState.Stopped, SquidAuthenticationSource.Undeclared,
             new(summary, rows.Select(row => new ObservedResource<SquidDirectiveItem>("squid.native",
                 new string((char)('B' + row.Order), 64), "native", Revision, row,
-                [new("edit", ActionAvailability.Denied, "read_only")])).ToArray()), Instance, Revision);
+                row.Order == 1 ? [new("edit", ActionAvailability.Denied, "read_only"), new("preview", ActionAvailability.Allowed, null)]
+                    : [new("edit", ActionAvailability.Denied, "read_only")])).ToArray()), Instance, Revision);
     }
 
     internal static SquidRuntimeObservation Runtime()
@@ -47,10 +49,34 @@ internal sealed class SquidObservationChecks : HttpMessageHandler
 
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
     {
-        if (request.Method != HttpMethod.Get || request.RequestUri?.Host != "fixture.invalid" ||
-            request.Headers.Authorization is not { Scheme: "Bearer", Parameter: "fixture-token" } || request.Content != null)
+        if (request.RequestUri?.Host != "fixture.invalid" ||
+            request.Headers.Authorization is not { Scheme: "Bearer", Parameter: "fixture-token" })
             throw new Exception("Unexpected Squid transport");
         requests++;
+        if (request.Method == HttpMethod.Post)
+        {
+            var reply = new HttpResponseMessage(HttpStatusCode.OK);
+            reply.Headers.CacheControl = new() { NoStore = true };
+            if (request.RequestUri.PathAndQuery == GatewayProxyRoutes.Preview)
+            {
+                var intent = await request.Content!.ReadFromJsonAsync<SquidListenerIntent>(RelaxKonOsJsonOptions.Default, ct);
+                if (intent?.InstanceRef != Instance || intent.ExpectedRevision != Revision || intent.ResourceKey != new string('C', 64))
+                    throw new Exception("Squid target changed");
+                reply.Content = JsonContent.Create(new SquidListenerReview(intent, tamper ? 3129 : 3128, false,
+                    DateTimeOffset.UtcNow.AddSeconds(expired ? -1 : 60), new('D', 64)), options: RelaxKonOsJsonOptions.Default);
+            }
+            else if (request.RequestUri.PathAndQuery == GatewayProxyRoutes.Validate)
+            {
+                var review = await request.Content!.ReadFromJsonAsync<SquidListenerReview>(RelaxKonOsJsonOptions.Default, ct);
+                validations++;
+                reply.Content = JsonContent.Create(new SquidListenerReport(tamper ? review! with { Running = true } : review!,
+                    SquidParseOutcome.Accepted, new('F', 64)), options: RelaxKonOsJsonOptions.Default);
+            }
+            else throw new Exception("Unexpected Squid submit");
+            during?.Invoke();
+            return reply;
+        }
+        if (request.Method != HttpMethod.Get || request.Content != null) throw new Exception("Unexpected observation body");
         var config = request.RequestUri.PathAndQuery == GatewayProxyRoutes.Configuration;
         if (!config && request.RequestUri.PathAndQuery != GatewayProxyRoutes.Status) throw new Exception("Unexpected route");
         if (!config && pause is { } wait)
@@ -121,6 +147,41 @@ internal sealed class SquidObservationChecks : HttpMessageHandler
         pause.SetResult();
         await Reject<InvalidOperationException>(late);
         if (!client.IsCurrent(latest)) throw new Exception("Late reply displaced latest Squid observation");
+        if (client.CanPreview(latest) || latest.Configuration!.Directives.Items[0].Actions.Count != 1)
+            throw new Exception("Read permission retained a controller action");
+        await Reject<UnauthorizedAccessException>(client.PreviewAsync(latest, 12345, default));
+        permissions.Granted.Add(AppPermissions.ServerSquidManage);
+        var active = await Read();
+        if (!client.CanPreview(active)) throw new Exception("Controller cannot preview");
+        Task<SquidListenerReview> Preview(int port = 12345) => client.PreviewAsync(active, port, default);
+        await Reject<UnauthorizedAccessException>(client.PreviewAsync(active with { }, 12345, default));
+        await Reject<ArgumentOutOfRangeException>(Preview(3128));
+        await Reject<ArgumentOutOfRangeException>(Preview(80));
+        handler.expired = true;
+        await Reject<JsonException>(Preview());
+        handler.expired = false;
+        handler.tamper = true;
+        await Reject<JsonException>(Preview());
+        handler.tamper = false;
+        var old = await Preview(12346);
+        var review = await Preview();
+        await Reject<UnauthorizedAccessException>(client.ValidateAsync(old, default));
+        await Reject<UnauthorizedAccessException>(client.ValidateAsync(review with { }, default));
+        if ((await client.ValidateAsync(review, default)).Review != review || handler.validations != 1)
+            throw new Exception("Wrong validation target");
+        await Reject<UnauthorizedAccessException>(client.ValidateAsync(review, default));
+        review = await Preview();
+        handler.tamper = true;
+        await Reject<JsonException>(client.ValidateAsync(review, default));
+        handler.tamper = false;
+        review = await Preview();
+        active = await Read();
+        await Reject<UnauthorizedAccessException>(client.ValidateAsync(review, default));
+        review = await Preview();
+        handler.during = () => permissions.Granted.Remove(AppPermissions.ServerSquidManage);
+        await Reject<InvalidOperationException>(client.ValidateAsync(review, default));
+        if (client.IsCurrent(active)) throw new Exception("Management revocation retained observation");
+        Console.WriteLine("PASS Squid desktop preview authorization, stale approvals, receipt mismatch and late revocation.");
         handler.during = () => auth.Role = DeviceRole.Observer;
         await Reject<InvalidOperationException>(Read());
         handler.during = () => permissions.Granted.Remove(AppPermissions.ServerSquidRead);
