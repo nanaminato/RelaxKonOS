@@ -1,8 +1,9 @@
 internal static class FrpcAppliedStateChecks
 {
-    internal static void Run()
+    internal static async Task RunAsync()
     {
         FrpcInstanceChecks.Run();
+        await FrpcObservationChecks.RunAsync();
         var profile = new TunnelServerProfile { Id = Guid.NewGuid(), Revision = 1 };
         var first = new TunnelDefinition { Id = Guid.NewGuid(), ServerProfileId = profile.Id, Revision = 1, Enabled = true };
         var second = new TunnelDefinition { Id = Guid.NewGuid(), ServerProfileId = profile.Id, Revision = 1, Enabled = false };

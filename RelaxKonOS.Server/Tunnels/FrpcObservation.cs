@@ -1,0 +1,66 @@
+using System.Security.Cryptography;
+using System.Text.Json;
+using RelaxKonOS.Server.Observations;
+
+namespace RelaxKonOS.Server.Tunnels;
+
+// A server-selected service, never a profile name or a caller-supplied file path.
+internal sealed record FrpcTarget(FrpcOwner Owner, string Service);
+internal sealed record FrpcReadGrant(ObservationScope Scope, FrpcTarget Target, Guid Generation);
+internal sealed record FrpcObservation(FrpcRunningInstance Instance, FrpcConfiguration? Configuration)
+{
+    internal bool ConfigurationGap => Configuration == null;
+}
+
+internal interface IFrpcObservationSource
+{
+    Task<FrpcSample?> SampleAsync(FrpcTarget target, CancellationToken ct);
+
+    // Return only a redacted projection. The adapter checks the file identity and
+    // digest against expected on the same handle. Raw TOML never crosses Helper IPC.
+    Task<FrpcConfiguration?> ProjectAsync(FrpcSample expected, ReadOnlyMemory<byte> key, CancellationToken ct);
+}
+
+internal sealed class FrpcObserver(IFrpcObservationSource source)
+{
+    private readonly byte[] secret = RandomNumberGenerator.GetBytes(32);
+
+    internal async Task<FrpcObservation?> ReadAsync(ObservationScope scope, FrpcTarget target,
+        Func<ObservationScope, FrpcTarget, CancellationToken, Task<FrpcReadGrant?>> authorize,
+        string? expectedRef, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        if (scope.Policy != ObservationPolicy.Tunnels || scope.SessionId is not Guid session || session == Guid.Empty ||
+            scope.SubjectId == Guid.Empty || scope.WorkspaceId == Guid.Empty || scope.DeviceId == Guid.Empty ||
+            string.IsNullOrWhiteSpace(scope.HostId) || string.IsNullOrWhiteSpace(target.Service) || !Enum.IsDefined(target.Owner))
+            return null;
+        var grant = await authorize(scope, target, ct);
+        if (grant == null || grant.Scope != scope || grant.Target != target || grant.Generation == Guid.Empty) return null;
+        var key = HMACSHA256.HashData(secret, JsonSerializer.SerializeToUtf8Bytes(new
+        {
+            Domain = "frpc/read/v1", scope.HostId, scope.SubjectId, scope.WorkspaceId, scope.DeviceId,
+            session, scope.AppId, target, grant.Generation
+        }));
+        async Task<bool> Current()
+        {
+            ct.ThrowIfCancellationRequested();
+            var current = await authorize(scope, target, ct);
+            ct.ThrowIfCancellationRequested();
+            return current == grant;
+        }
+        try
+        {
+            ct.ThrowIfCancellationRequested();
+            var before = await source.SampleAsync(target, ct);
+            if (before == null || before.Owner != target.Owner || before.Service != target.Service ||
+                FrpcInstanceEvidence.Resolve(before, before, key) is not { } initial ||
+                expectedRef != null && initial.InstanceRef != expectedRef || !await Current()) return null;
+            var projection = await source.ProjectAsync(before, key, ct);
+            if (!await Current()) return null;
+            var after = await source.SampleAsync(target, ct);
+            if (after == null || FrpcInstanceEvidence.Resolve(before, after, key) != initial || !await Current()) return null;
+            return new(initial, projection);
+        }
+        finally { CryptographicOperations.ZeroMemory(key); }
+    }
+}

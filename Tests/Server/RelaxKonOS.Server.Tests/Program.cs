@@ -793,7 +793,7 @@ if (args.Contains("--certificate-replay-only"))
 }
 if (args.Contains("--frpc-state-only"))
 {
-    FrpcAppliedStateChecks.Run();
+    await FrpcAppliedStateChecks.RunAsync();
     NetworkProxyTunnelChecks.VerifyTunnelProtocolContract();
     NetworkProxyTunnelChecks.VerifyFrpTomlSafety();
     Console.WriteLine("FRP applied-state, protocol, and TOML safety checks passed.");
@@ -961,7 +961,7 @@ if (args.Contains("--frpc-lifecycle-only"))
     Directory.CreateDirectory(frpRoot);
     try
     {
-        FrpcAppliedStateChecks.Run();
+        await FrpcAppliedStateChecks.RunAsync();
         await NetworkProxyTunnelChecks.VerifyFrpRuntimeInstallAndRollbackAsync(frpRoot);
         await NetworkProxyTunnelChecks.VerifyTunnelSecretLifecycleAsync(frpRoot);
     }
@@ -1054,7 +1054,7 @@ try
     Directory.CreateDirectory(certificateBindingRoot);
     await CertificateOperationReplayChecks.RunAsync(certificateReplayRoot);
     await CertificateBindingChecks.RunAsync(certificateBindingRoot);
-    FrpcAppliedStateChecks.Run();
+    await FrpcAppliedStateChecks.RunAsync();
     ObservabilityChecks.VerifyProtocolAndSanitization();
     await BackupRecoveryKeyProviderChecks.RunAsync(root);
     await EventAlertChecks.VerifyAppendProjectionAndRecoveryAsync(root);

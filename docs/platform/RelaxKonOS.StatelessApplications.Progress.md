@@ -1,5 +1,11 @@
 # 内置应用无状态化实施记录
 
+## P3-05 · 单实例读取与撤权复核
+
+[FrpcObserver](../../RelaxKonOS.Server/Tunnels/FrpcObservation.cs) 使用 TunnelsRead 观察范围及单目标授权代次。首次采样前要求授权，按主体、会话、设备、工作区、应用、宿主与目标派生短期密钥。旧实例引用在投影前拒绝。配置投影前后与最终返回前复核授权，采样漂移丢弃整次结果，配置不支持则只保留运行实例并标明缺口。
+
+Server.Tests Debug 构建和 --frpc-state-only 通过，模拟单目标验证六类作用域变化、未授权零采样、晚到撤权、目标替换和临时密钥清零。当前授权函数和采样源由夹具提供，尚未注册生产服务、授权存储或路由。
+
 ## P3-05 · frpc 配置脱敏读取
 
 [FrpcConfigurationReader](../../RelaxKonOS.Server/Tunnels/FrpcConfigurationReader.cs) 仅识别内置生成器使用的一部分固定顺序 TOML。限制 1 MiB、8192 条有效行、512 个代理，未知语法、重复项、模板或引用返回缺口，不输出半份列表。服务端地址按作用域生成引用，代理保留名称、协议和端口。TokenDeclared 仅指配置声明，不代表秘密可恢复或可用于发布。结果仅供已授权的内部观察使用。
