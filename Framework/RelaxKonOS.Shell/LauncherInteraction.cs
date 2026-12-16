@@ -20,7 +20,7 @@ public static class LauncherInteraction
         search.AddHandler(InputElement.KeyDownEvent, (_, e) =>
         {
             if (e.Key == Key.Enter && e.KeyModifiers == KeyModifiers.None && isOpen())
-                SuppressRepeatsUntilRelease(search, Key.Enter);
+                KeyRepeatGuard.UntilRelease(search, Key.Enter);
         }, RoutingStrategies.Tunnel);
 
         launcher.AddHandler(InputElement.KeyDownEvent, (_, e) =>
@@ -72,35 +72,9 @@ public static class LauncherInteraction
                 !(e.Key == Key.Left && e.KeyModifiers == KeyModifiers.Alt ||
                   e.Key == Key.BrowserBack && e.KeyModifiers == KeyModifiers.None)) return;
             e.Handled = true;
-            SuppressRepeatsUntilRelease(launcher, e.Key);
+            KeyRepeatGuard.UntilRelease(launcher, e.Key);
             back();
         }, RoutingStrategies.Tunnel);
-    }
-
-    // Do not let a held key act on the new focus target.
-    private static void SuppressRepeatsUntilRelease(Control launcher, Key held)
-    {
-        if (TopLevel.GetTopLevel(launcher) is not { } host) return;
-        void IgnoreRepeat(object? sender, KeyEventArgs key)
-        {
-            if (key.Key == held) key.Handled = true;
-        }
-        void Release(object? sender, KeyEventArgs key)
-        {
-            if (key.Key == held) Reset();
-        }
-        void Cancel(object? sender, EventArgs args) => Reset();
-        void Reset()
-        {
-            host.RemoveHandler(InputElement.KeyDownEvent, IgnoreRepeat);
-            host.RemoveHandler(InputElement.KeyUpEvent, Release);
-            launcher.DetachedFromVisualTree -= Cancel;
-            if (host is Window window) window.Deactivated -= Cancel;
-        }
-        host.AddHandler(InputElement.KeyDownEvent, IgnoreRepeat, RoutingStrategies.Tunnel);
-        host.AddHandler(InputElement.KeyUpEvent, Release, RoutingStrategies.Tunnel, handledEventsToo: true);
-        launcher.DetachedFromVisualTree += Cancel;
-        if (host is Window window) window.Deactivated += Cancel;
     }
 
     public static ContextMenu PinMenu(Func<MenuItem> action) => new LauncherPinMenu(action);
@@ -786,7 +760,7 @@ public static class LauncherInteraction
                 if (search.Focus(NavigationMethod.Directional))
                 {
                     search.SelectAll();
-                    SuppressRepeatsUntilRelease(search, e.Key);
+                    KeyRepeatGuard.UntilRelease(search, e.Key);
                 }
             }
             // A wheel or scrollbar can move the focused tile offscreen even at the grid boundary.

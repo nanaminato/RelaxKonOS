@@ -6,6 +6,7 @@ using Avalonia.Threading;
 using RelaxKonOS.Client.ViewModels.Login;
 using System.ComponentModel;
 using RelaxKonOS.Client.Services.Auth;
+using RelaxKonOS.Shell;
 
 namespace RelaxKonOS.Client.Views.Login;
 
@@ -28,6 +29,7 @@ public partial class LoginView : UserControl
                 sender is ComboBox { IsDropDownOpen: true } || AccountInput.IsReadOnly ||
                 !AccountInput.IsEffectivelyVisible || !AccountInput.IsEffectivelyEnabled) return;
             args.Handled = AccountInput.Focus(NavigationMethod.Tab);
+            if (args.Handled) KeyRepeatGuard.UntilRelease(this, Key.Enter);
         }
         ServerAddressInput.KeyDown += AdvanceFromAddress;
         SshAddress.AddHandler(KeyDownEvent, AdvanceFromAddress, RoutingStrategies.Tunnel);
@@ -36,12 +38,14 @@ public partial class LoginView : UserControl
             if (args.Key != Key.Enter || args.KeyModifiers != KeyModifiers.None ||
                 !PasswordInput.IsEffectivelyVisible || !PasswordInput.IsEffectivelyEnabled) return;
             args.Handled = PasswordInput.Focus(NavigationMethod.Tab);
+            if (args.Handled) KeyRepeatGuard.UntilRelease(this, Key.Enter);
         };
         PasswordInput.KeyDown += (_, args) =>
         {
             if (args.Key != Key.Enter || args.KeyModifiers != KeyModifiers.None ||
                 _viewModel is not { } model || !model.ConnectCommand.CanExecute(null)) return;
             args.Handled = true;
+            KeyRepeatGuard.UntilRelease(this, Key.Enter);
             _passwordCaret = PasswordInput.CaretIndex;
             model.ConnectCommand.Execute(null);
             if (!model.ConnectCommand.IsRunning) _passwordCaret = null;

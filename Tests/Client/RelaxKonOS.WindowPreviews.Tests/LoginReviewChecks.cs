@@ -188,10 +188,14 @@ internal static class LoginReviewChecks
                     editor.Focus();
                 }
                 window.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+                Dispatcher.UIThread.RunJobs();
+                window.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
                 window.KeyRelease(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
                 Dispatcher.UIThread.RunJobs();
                 Check(probe.Count == 1, "Only the direct address triggers endpoint discovery.");
                 Check(account.IsFocused && !vm.IsConnecting, $"Enter moves from address to account without submitting SSH={ssh}.");
+                window.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+                Dispatcher.UIThread.RunJobs();
                 window.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
                 window.KeyRelease(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
                 Dispatcher.UIThread.RunJobs();
@@ -216,7 +220,13 @@ internal static class LoginReviewChecks
                         Dispatcher.UIThread.RunJobs();
                     }
                     var cancel = view.FindControl<Button>("CancelConnection")!;
-                    Press(Key.Enter, PhysicalKey.Enter);
+                    window.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+                    Dispatcher.UIThread.RunJobs();
+                    Check(cancel.IsFocused, "Cancel takes focus while Enter is still down.");
+                    window.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+                    window.KeyRelease(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+                    Dispatcher.UIThread.RunJobs();
+                    Check(!vm.ConnectCommand.IsCancellationRequested, "Holding Enter cannot cancel a new connection.");
                     Check(vm.IsConnecting && cancel.IsFocused && !password.RevealPassword && !languagePicker.IsEffectivelyEnabled,
                         "Submitting from the password focuses Cancel and masks the password.");
                     window.UpdateLayout();
