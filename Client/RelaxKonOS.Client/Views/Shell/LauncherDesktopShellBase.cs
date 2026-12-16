@@ -1,4 +1,5 @@
 using Avalonia.Reactive;
+using Avalonia.Styling;
 using RelaxKonOS.Core.Applications;
 using Avalonia.VisualTree;
 using Avalonia;
@@ -134,6 +135,15 @@ public abstract class LauncherDesktopShellBase : IDesktopShell
             Bindings = { new Binding(nameof(vm.Clock)), new Binding(nameof(vm.DateText)) }
         });
         return button;
+    }
+
+    // Keep keyboard and pointer tips on the workspace side of the strip, including new task groups.
+    protected static void PlaceBarTips(Border bar, PlacementMode placement)
+    {
+        bar.Styles.Add(new Style(selector => selector.Is<Button>())
+        {
+            Setters = { new Setter(ToolTip.PlacementProperty, placement) }
+        });
     }
 
     protected static void BindActionLabel(Button button, string key)

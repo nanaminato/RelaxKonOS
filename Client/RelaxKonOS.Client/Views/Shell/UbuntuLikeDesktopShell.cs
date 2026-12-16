@@ -175,6 +175,7 @@ public sealed class UbuntuLikeDesktopShell() : LauncherDesktopShellBase(BuiltInS
         Grid.SetColumn(right, 2);
         layout.Children.Add(right);
         bar.Child = layout;
+        PlaceBarTips(bar, PlacementMode.Bottom);
         return bar;
     }
 
@@ -277,6 +278,7 @@ public sealed class UbuntuLikeDesktopShell() : LauncherDesktopShellBase(BuiltInS
         // Arrow keys cross sections. Home and End stay local to the running application list.
         LauncherInteraction.AttachButtonNavigation(actions, vertical: true, arrowsOnly: true);
         dock.Child = actions;
+        PlaceBarTips(dock, PlacementMode.Right);
         return dock;
     }
 

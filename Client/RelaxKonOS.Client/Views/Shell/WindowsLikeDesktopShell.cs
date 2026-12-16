@@ -286,6 +286,7 @@ public sealed class WindowsLikeDesktopShell() : LauncherDesktopShellBase(BuiltIn
         SystemRegion = systemArea;
         LauncherInteraction.AttachButtonNavigation(layout, arrowsOnly: true);
         bar.Child = layout;
+        PlaceBarTips(bar, PlacementMode.Top);
         return bar;
     }
 

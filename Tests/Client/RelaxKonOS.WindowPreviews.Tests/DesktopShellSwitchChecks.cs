@@ -1,6 +1,7 @@
 using System.Reflection;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Threading;
@@ -537,6 +538,8 @@ internal static class DesktopShellSwitchChecks
                     var dockStrip = TaskButton(originalTasks[0]).FindAncestorOfType<ScrollViewer>()!;
                     var pages = next.View.GetVisualDescendants().OfType<Button>()
                         .Where(b => b.Name is "PreviousTaskbarPage" or "NextTaskbarPage").ToArray();
+                    if (pages.Append(TaskButton(originalTasks[0])).Any(b => ToolTip.GetPlacement(b) != PlacementMode.Right))
+                        throw new Exception("Ubuntu Dock tips must open to the right of the strip.");
                     if (pages.Length != 2 || pages.Any(b => !b.IsEffectivelyVisible || b.Focusable))
                         throw new Exception("Ubuntu Dock needs two pointer actions in overflow.");
                     host.Height = 160;
@@ -578,6 +581,8 @@ internal static class DesktopShellSwitchChecks
                         .Select(i => new TaskbarGroupViewModel(new AppId($"test.pages{i}"), $"Task {i}", [])).ToArray();
                     foreach (var task in moreTasks) vm.TaskbarGroups.Add(task);
                     SettleTasks();
+                    if (arrows.Append(TaskButton(moreTasks[^1])).Any(b => ToolTip.GetPlacement(b) != PlacementMode.Top))
+                        throw new Exception("Bottom bar tips must open above paging buttons and new task groups.");
                     var crowded = TaskButton(moreTasks[^1]).FindAncestorOfType<ScrollViewer>()!;
                     CheckHiddenTask(host, TaskButton(moreTasks[^1]), crowded);
                     launcher.Focus();
@@ -733,6 +738,9 @@ internal static class DesktopShellSwitchChecks
                     var defaults = appStrip.GetVisualDescendants().OfType<Button>()
                         .Where(b => b.IsEffectivelyVisible && b.IsEffectivelyEnabled &&
                             b.CommandParameter is not TaskbarGroupViewModel && b.Focusable).ToArray();
+                    var placement = next is UbuntuLikeDesktopShell ? PlacementMode.Right : PlacementMode.Top;
+                    if (defaults.Any(button => ToolTip.GetPlacement(button) != placement))
+                        throw new Exception($"Shortcut tips overlap the Dock on {next.Descriptor.Id}.");
                     var firstName = Avalonia.Automation.AutomationProperties.GetName(defaults[0])!;
                     tasks[0].Focus();
                     host.KeyTextInput(firstName);
@@ -742,6 +750,13 @@ internal static class DesktopShellSwitchChecks
                         throw new Exception($"Typing {firstName} did not reveal the default shortcut on {next.Descriptor.Id}.");
                     if (!ToolTip.GetIsOpen(defaults[0]) || !Equals(ToolTip.GetTip(defaults[0]), firstName))
                         throw new Exception($"Missing keyboard shortcut label on {next.Descriptor.Id}.");
+                    foreach (var shortcut in defaults.Take(2))
+                    {
+                        var center = shortcut.TranslatePoint(new Point(shortcut.Bounds.Width / 2, shortcut.Bounds.Height / 2), host)!.Value;
+                        var hit = host.InputHitTest(center) as Visual;
+                        if (hit != shortcut && hit?.GetVisualAncestors().Contains(shortcut) != true)
+                            throw new Exception($"Dock label blocks a shortcut on {next.Descriptor.Id}: {hit}.");
+                    }
                     if (!defaults[^1].Focus()) throw new Exception("The last default shortcut cannot receive keyboard focus.");
                     SettleTasks();
                     host.KeyTextInput(((TaskbarGroupViewModel)tasks[^1].CommandParameter!).DisplayName);

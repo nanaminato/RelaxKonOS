@@ -176,6 +176,7 @@ public sealed class MacosLikeDesktopShell() : LauncherDesktopShellBase(BuiltInSh
         Grid.SetColumn(status, 1);
         layout.Children.Add(status);
         bar.Child = layout;
+        PlaceBarTips(bar, PlacementMode.Bottom);
         return bar;
     }
 
@@ -226,6 +227,7 @@ public sealed class MacosLikeDesktopShell() : LauncherDesktopShellBase(BuiltInSh
         };
         LauncherInteraction.AttachButtonNavigation(layout, arrowsOnly: true);
         dock.Child = layout;
+        PlaceBarTips(dock, PlacementMode.Top);
         return dock;
     }
 
