@@ -24,6 +24,12 @@ public partial class DesktopDisplayDialogs : UserControl
     public DesktopDisplayDialogs()
     {
         InitializeComponent();
+        SizeChanged += (_, args) =>
+        {
+            var compact = args.NewSize.Width < 360 || args.NewSize.Height < 320;
+            LayoutRoot.Margin = new Avalonia.Thickness(compact ? 12 : 20);
+            ShortcutOptions.Margin = new Avalonia.Thickness(compact ? 12 : 20, 0, 0, 0);
+        };
         AddHandler(KeyDownEvent, HandleSearchKey, RoutingStrategies.Tunnel);
     }
 
@@ -240,7 +246,7 @@ public partial class DesktopDisplayDialogs : UserControl
         }
         catch (Exception)
         {
-            SaveError.Text = T("shell.desktop_display.save_failed", "Could not save desktop settings. Check your connection and try again.");
+            SaveError.Text = T("shell.desktop_display.save_failed", "Save failed. Check your connection and try again.");
             SaveError.IsVisible = true;
             return;
         }

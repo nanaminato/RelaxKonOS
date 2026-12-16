@@ -2,7 +2,7 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:loc="clr-namespace:RelaxKonOS.Client.Localization"
              x:Class="RelaxKonOS.Client.Views.Shell.DesktopDisplayDialogs">
-    <Grid Margin="20" RowDefinitions="*,Auto,Auto" RowSpacing="8">
+    <Grid x:Name="LayoutRoot" Margin="20" RowDefinitions="*,Auto,Auto" RowSpacing="8">
         <ScrollViewer x:Name="Editor" HorizontalScrollBarVisibility="Disabled"
                       VerticalScrollBarVisibility="Auto">
             <StackPanel Spacing="10" Margin="0,0,12,0">
@@ -18,19 +18,25 @@
                            Opacity="0.85" />
 
                 <CheckBox x:Name="ShowAppsToggle"
-                          Content="{loc:Loc shell.desktop_display.show_built_in_apps}"
+                          AutomationProperties.Name="{loc:Loc shell.desktop_display.show_built_in_apps}"
                           FontSize="15" FontWeight="SemiBold" Padding="8,2"
-                          IsCheckedChanged="ShowAppsToggle_OnIsCheckedChanged" />
+                          IsCheckedChanged="ShowAppsToggle_OnIsCheckedChanged">
+                    <TextBlock Text="{loc:Loc shell.desktop_display.show_built_in_apps}" TextWrapping="Wrap" />
+                </CheckBox>
                 <StackPanel x:Name="ShortcutOptions" Margin="20,0,0,0" Spacing="8">
                     <WrapPanel>
                         <RadioButton x:Name="AllAppsRadio" Margin="0,0,16,0"
                                      GroupName="built-in-apps"
-                                     Content="{loc:Loc shell.desktop_display.show_all_built_in_apps}"
-                                     IsCheckedChanged="AllAppsRadio_OnIsCheckedChanged" />
+                                     AutomationProperties.Name="{loc:Loc shell.desktop_display.show_all_built_in_apps}"
+                                     IsCheckedChanged="AllAppsRadio_OnIsCheckedChanged">
+                            <TextBlock Text="{loc:Loc shell.desktop_display.show_all_built_in_apps}" TextWrapping="Wrap" />
+                        </RadioButton>
                         <RadioButton x:Name="CustomAppsRadio"
                                      GroupName="built-in-apps"
-                                     Content="{loc:Loc shell.desktop_display.show_selected_apps}"
-                                     IsCheckedChanged="CustomAppsRadio_OnIsCheckedChanged" />
+                                     AutomationProperties.Name="{loc:Loc shell.desktop_display.show_selected_apps}"
+                                     IsCheckedChanged="CustomAppsRadio_OnIsCheckedChanged">
+                            <TextBlock Text="{loc:Loc shell.desktop_display.show_selected_apps}" TextWrapping="Wrap" />
+                        </RadioButton>
                     </WrapPanel>
                     <TextBlock x:Name="SelectionSummary" IsVisible="False" TextWrapping="Wrap"
                                AutomationProperties.LiveSetting="Polite" />
@@ -59,22 +65,28 @@
                     </ScrollViewer>
                 </StackPanel>
 
-                <CheckBox x:Name="ReadyAppsToggle" Content="{loc:Loc component_center.ready_only}" />
+                <CheckBox x:Name="ReadyAppsToggle" AutomationProperties.Name="{loc:Loc component_center.ready_only}">
+                    <TextBlock Text="{loc:Loc component_center.ready_only}" TextWrapping="Wrap" />
+                </CheckBox>
                 <TextBlock Text="{loc:Loc component_center.ready_only_hint}" TextWrapping="Wrap" Opacity="0.8" />
                 <Separator Margin="0,4,0,0" />
 
                 <TextBlock Text="{loc:Loc shell.desktop_display.server_desktop_files}"
-                           FontSize="15"
+                           TextWrapping="Wrap" FontSize="15"
                            FontWeight="SemiBold"
                            Margin="0,4,0,0" />
                 <CheckBox x:Name="ShowFilesToggle"
-                          Content="{loc:Loc shell.desktop_display.show_server_files}"
-                          Padding="8,2" />
+                          AutomationProperties.Name="{loc:Loc shell.desktop_display.show_server_files}"
+                          Padding="8,2">
+                    <TextBlock Text="{loc:Loc shell.desktop_display.show_server_files}" TextWrapping="Wrap" />
+                </CheckBox>
                 <CheckBox x:Name="ShowShortcutsToggle"
-                          Content="{loc:Loc shell.desktop_display.show_server_shortcuts}"
+                          AutomationProperties.Name="{loc:Loc shell.desktop_display.show_server_shortcuts}"
                           Padding="8,2"
-                          Opacity="0.92"
-                          ToolTip.Tip="{loc:Loc shell.desktop_display.shortcuts_tooltip}" />
+                          AutomationProperties.HelpText="{loc:Loc shell.desktop_display.shortcuts_tooltip}"
+                          ToolTip.Tip="{loc:Loc shell.desktop_display.shortcuts_tooltip}">
+                    <TextBlock Text="{loc:Loc shell.desktop_display.show_server_shortcuts}" TextWrapping="Wrap" />
+                </CheckBox>
             </StackPanel>
         </ScrollViewer>
 
@@ -86,13 +98,13 @@
             <TextBlock x:Name="SaveError" Grid.Column="1" AutomationProperties.LiveSetting="Assertive"
                        TextWrapping="Wrap" Foreground="{DynamicResource DangerBrush}" IsVisible="False" />
         </Grid>
-        <StackPanel Grid.Row="2"
+        <WrapPanel Grid.Row="2"
                     Orientation="Horizontal"
                     HorizontalAlignment="Right"
                     Margin="0,10,0,0"
-                    Spacing="8">
+                    ItemSpacing="8" LineSpacing="4">
             <Button x:Name="CancelOrSkipButton" Padding="16,6" Click="CancelOrSkipButton_OnClick" />
             <Button x:Name="SaveButton" Classes="primary" Padding="16,6" Click="SaveButton_OnClick" />
-        </StackPanel>
+        </WrapPanel>
     </Grid>
 </UserControl>

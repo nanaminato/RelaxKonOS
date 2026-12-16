@@ -258,7 +258,7 @@ internal static class DesktopActionsChecks
             {
                 change.Invoke(localization, [language]);
                 var display = new DesktopDisplayDialogs(new ShellSettings(null!) { ShowBuiltInApps = true },
-                    previewCatalog, _ => Task.FromResult(true), _ => { }, false);
+                    previewCatalog, _ => Task.FromException<bool>(new IOException()), _ => { }, false);
                 var preview = new Window { Width = 320, Height = 410, Content = display };
                 try
                 {
@@ -270,10 +270,39 @@ internal static class DesktopActionsChecks
                     display.FindControl<TextBox>("AppSearch")!.Text = "Remote desktop";
                     Dispatcher.UIThread.RunJobs();
                     var label = (TextBlock)longRow.Content!;
-                    Check(label.Bounds.Height > 30 && label.Bounds.Width < 240 && display.FindControl<Button>("SaveButton")!.Bounds.Height > 0,
+                    Check(label.Bounds.Height > 30 && label.Bounds.Width < display.FindControl<ScrollViewer>("AppListViewer")!.Bounds.Width && display.FindControl<Button>("SaveButton")!.Bounds.Height > 0,
                         language + " wraps long app names and keeps actions visible.");
                     using var frame = preview.CaptureRenderedFrame() ?? throw new Exception("Missing desktop display preview.");
                     frame.Save(Path.Combine(output.FullName, language + ".png"));
+                    preview.Width = 280;
+                    preview.Height = 260;
+                    display.FontSize = 20;
+                    var save = display.FindControl<Button>("SaveButton")!;
+                    save.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+                    var editor = display.FindControl<ScrollViewer>("Editor")!;
+                    var shortcutToggle = display.FindControl<CheckBox>("ShowShortcutsToggle")!;
+                    Dispatcher.UIThread.RunJobs();
+                    editor.ScrollToEnd();
+                    Dispatcher.UIThread.RunJobs();
+                    using var failure = preview.CaptureRenderedFrame() ?? throw new Exception("Missing display failure preview.");
+                    failure.Save(Path.Combine(output.FullName, language + "-failure.png"), new Avalonia.Media.Imaging.PngBitmapEncoderOptions());
+                    var error = display.FindControl<TextBlock>("SaveError")!;
+                    Check(save.IsFocused && error.IsEffectivelyVisible && editor.Viewport.Height >= shortcutToggle.Bounds.Height &&
+                        save.TranslatePoint(new Point(save.Bounds.Width, save.Bounds.Height), preview) is { X: <= 280, Y: <= 260 } &&
+                        Avalonia.Automation.AutomationProperties.GetHelpText(shortcutToggle)?.Contains(".desktop") == true,
+                        language + " keeps shortcut details, the error and retry available at 280 × 260.");
+
+                    var setup = new DesktopDisplayDialogs(new ShellSettings(null!), previewCatalog,
+                        _ => Task.FromResult(true), _ => { }, true) { FontSize = 20 };
+                    preview.Content = setup;
+                    Dispatcher.UIThread.RunJobs();
+                    var skip = setup.FindControl<Button>("CancelOrSkipButton")!;
+                    var start = setup.FindControl<Button>("SaveButton")!;
+                    Check(skip.Bounds.Width > 0 && start.Bounds.Width > 0 &&
+                        skip.TranslatePoint(default, preview) is { X: >= 0, Y: >= 0 } &&
+                        start.TranslatePoint(new Point(start.Bounds.Width, start.Bounds.Height), preview) is { X: <= 280, Y: <= 260 } &&
+                        setup.FindControl<ScrollViewer>("Editor")!.Viewport.Height > 0,
+                        language + " keeps both first-run actions inside the compact desktop setup.");
                 }
                 finally { preview.Close(); }
             }
