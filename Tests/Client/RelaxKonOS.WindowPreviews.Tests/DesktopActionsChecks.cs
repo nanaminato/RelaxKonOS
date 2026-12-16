@@ -279,7 +279,8 @@ internal static class DesktopActionsChecks
         VerifyDisplayModal(applications, Check, shortList: true);
         var previewCatalog = new ApplicationManager(manager, services);
         foreach (var name in new[] { "Remote desktop and application connection manager", "Calendar", "Files", "Photos", "Terminal" })
-            previewCatalog.Register(new ActionApplication("preview." + name.Split(' ')[0].ToLowerInvariant(), name));
+            previewCatalog.Register(new ActionApplication("preview." + name.Split(' ')[0].ToLowerInvariant(), name,
+                name == "Terminal" ? "SSH sessions" : null));
         var output = Directory.CreateDirectory(Path.Combine(System.AppContext.BaseDirectory, "preview-qa", "desktop-display"));
         var originalLanguage = localization.CurrentLanguage;
         var change = typeof(LocalizationService).GetMethod("SetLanguage", BindingFlags.Instance | BindingFlags.NonPublic)!;
@@ -298,9 +299,28 @@ internal static class DesktopActionsChecks
                     Dispatcher.UIThread.RunJobs();
                     var longRow = display.FindControl<StackPanel>("AppList")!.Children.Cast<CheckBox>()
                         .Single(row => Avalonia.Automation.AutomationProperties.GetName(row)?.StartsWith("Remote desktop") == true);
-                    display.FindControl<TextBox>("AppSearch")!.Text = "Remote desktop";
+                    var filter = display.FindControl<TextBox>("AppSearch")!;
+                    var rows = display.FindControl<StackPanel>("AppList")!.Children.Cast<CheckBox>().ToArray();
+                    filter.Text = "ＳＳＨ　preview. term";
                     Dispatcher.UIThread.RunJobs();
-                    var label = (TextBlock)longRow.Content!;
+                    var terminal = rows.Single(row => row.IsVisible);
+                    var reason = ((StackPanel)terminal.Content!).Children.OfType<TextBlock>().Last();
+                    Check(reason.IsEffectivelyVisible && reason.Text == "preview.terminal · SSH sessions" &&
+                        Avalonia.Automation.AutomationProperties.GetHelpText(terminal) == reason.Text &&
+                        filter.Text == "ＳＳＨ　preview. term", language + " explains mixed launcher matches without rewriting the query.");
+                    using (var match = preview.CaptureRenderedFrame() ?? throw new Exception("Missing shortcut match preview."))
+                        match.Save(Path.Combine(output.FullName, language + "-match.png"), new Avalonia.Media.Imaging.PngBitmapEncoderOptions());
+                    filter.Text = "terminal";
+                    Dispatcher.UIThread.RunJobs();
+                    Check(!reason.IsVisible && string.IsNullOrEmpty(Avalonia.Automation.AutomationProperties.GetHelpText(terminal)),
+                        language + " removes stale visual and spoken match details when the same title suffices.");
+                    terminal.IsChecked = false;
+                    filter.Text = "manager ＲＥＭＯＴＥ";
+                    Dispatcher.UIThread.RunJobs();
+                    Check(rows.Single(row => row.IsVisible) == longRow && !reason.IsVisible && terminal.IsChecked == false &&
+                        ((StackPanel)longRow.Content!).Children.Count(child => child.IsVisible) == 1,
+                        language + " reordered title terms keep the checklist concise and preserve hidden choices.");
+                    var label = (TextBlock)((StackPanel)longRow.Content!).Children[0];
                     Check(label.Bounds.Height > 30 && label.Bounds.Width < display.FindControl<ScrollViewer>("AppListViewer")!.Bounds.Width && display.FindControl<Button>("SaveButton")!.Bounds.Height > 0,
                         language + " wraps long app names and keeps actions visible.");
                     using var frame = preview.CaptureRenderedFrame() ?? throw new Exception("Missing desktop display preview.");
@@ -583,10 +603,10 @@ internal static class DesktopActionsChecks
         public bool TryGet(string id, out RelaxKonOS.Shell.ShellDescriptor descriptor) { descriptor = null!; return false; }
     }
 
-    private sealed class ActionApplication(string id, string? name = null) : RemoteApplicationBase
+    private sealed class ActionApplication(string id, string? name = null, string? description = null) : RemoteApplicationBase
     {
         public int Activations { get; private set; }
-        public override ApplicationManifest Manifest { get; } = new(new AppId(id), name ?? id, IconGlyph: "A", IconPath: "avares://RelaxKonOS.Client/Assets/AppIcons/terminal.png");
+        public override ApplicationManifest Manifest { get; } = new(new AppId(id), name ?? id, IconGlyph: "A", Description: description, IconPath: "avares://RelaxKonOS.Client/Assets/AppIcons/terminal.png");
         public override void Activate(RelaxKonOS.AppSDK.AppContext context) { Activations++; context.ShowWindow("Action application", new Border()); }
     }
 }

@@ -1,3 +1,6 @@
+using RelaxKonOS.Core.Input;
+using RelaxKonOS.Shell;
+using RelaxKonOS.UI.Themes;
 using Avalonia.Controls;
 using Avalonia.Input;
 using RelaxKonOS.Protocol.Desktop;
@@ -69,13 +72,22 @@ public partial class DesktopDisplayDialogs : UserControl
 
         foreach (var item in _buffer.AppItems)
         {
+            var reason = new TextBlock
+            {
+                IsVisible = false,
+                TextWrapping = Avalonia.Media.TextWrapping.Wrap,
+                FontSize = 12
+            };
+            ThemeResources.Bind(reason, TextBlock.ForegroundProperty, "TextSecondaryBrush");
             var appCheckBox = new CheckBox
             {
-                Tag = item,
-                Content = new TextBlock
+                Content = new StackPanel
                 {
-                    Text = item.DisplayName,
-                    TextWrapping = Avalonia.Media.TextWrapping.Wrap
+                    Children =
+                    {
+                        new TextBlock { Text = item.DisplayName, TextWrapping = Avalonia.Media.TextWrapping.Wrap },
+                        reason
+                    }
                 },
                 HorizontalContentAlignment = Avalonia.Layout.HorizontalAlignment.Stretch,
                 IsChecked = item.IsVisible,
@@ -87,6 +99,7 @@ public partial class DesktopDisplayDialogs : UserControl
                 item.IsVisible = appCheckBox.IsChecked == true;
                 UpdateSelectionSummary();
             };
+            _appRows.Add((item, appCheckBox, reason));
             AppList.Children.Add(appCheckBox);
         }
 
@@ -204,15 +217,23 @@ public partial class DesktopDisplayDialogs : UserControl
         return target;
     }
 
+    private readonly List<(AppVisibilityItem Item, CheckBox Row, TextBlock Reason)> _appRows = [];
+
     private void AppSearch_OnTextChanged(object? sender, TextChangedEventArgs e)
     {
         ClearAppSearch.IsVisible = !string.IsNullOrEmpty(AppSearch.Text);
-        var query = AppSearch.Text?.Trim() ?? "";
-        foreach (var child in AppList.Children)
+        var query = AppSearch.Text ?? "";
+        var terms = SearchText.FoldWidth(query).Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+        // Keep the checklist in catalog order so checked rows do not move while editing.
+        var matches = LauncherInteraction.Search(_buffer.AppItems, query,
+            item => item.DisplayName, item => item.App.Id.Value, item => item.App.Description).ToHashSet();
+        foreach (var (item, row, reason) in _appRows)
         {
-            if (child.Tag is AppVisibilityItem item)
-                child.IsVisible = item.DisplayName.Contains(query, StringComparison.CurrentCultureIgnoreCase)
-                    || item.App.Id.Value.Contains(query, StringComparison.OrdinalIgnoreCase);
+            row.IsVisible = matches.Contains(item);
+            var detail = row.IsVisible && terms.Length > 0 ? item.MatchDetail(terms) : null;
+            reason.Text = detail;
+            reason.IsVisible = detail != null;
+            Avalonia.Automation.AutomationProperties.SetHelpText(row, detail ?? string.Empty);
         }
         AppListViewer.Offset = default;
         EmptySearch.IsVisible = AppListViewer.IsVisible && !AppList.Children.Any(child => child.IsVisible);
@@ -333,6 +354,22 @@ internal sealed partial class AppVisibilityItem : ObservableObject
     public string DisplayName => LocalizedText.Get($"application.{App.Id.Value}.display_name", App.DisplayName);
 
     [ObservableProperty] private bool _isVisible;
+
+    public string? MatchDetail(string[] terms)
+    {
+        var name = SearchText.FoldWidth(DisplayName);
+        var id = SearchText.FoldWidth(App.Id.Value);
+        var showId = false;
+        var showDescription = false;
+        foreach (var term in terms)
+        {
+            if (name.Contains(term, StringComparison.CurrentCultureIgnoreCase)) continue;
+            if (id.Contains(term, StringComparison.OrdinalIgnoreCase)) showId = true;
+            else showDescription = true;
+        }
+        if (showId && showDescription) return $"{App.Id.Value} · {App.Description}";
+        return showId ? App.Id.Value : showDescription ? App.Description : null;
+    }
 
     public AppVisibilityItem(ApplicationInfo app) => App = app;
 }
