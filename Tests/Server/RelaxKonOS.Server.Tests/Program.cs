@@ -1,4 +1,11 @@
 using RelaxKonOS.Protocol.Proxy;
+if (args is ["-c", var fixtureConfig] && Path.GetFileName(fixtureConfig) == "frpc.toml" &&
+    Environment.GetEnvironmentVariable("RK_TEST_FRPC_CHILD") == "1")
+{
+    Console.WriteLine("fixture ready");
+    await Console.In.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(30));
+    return;
+}
 if (args is ["--squid-linux-validate-only"])
 {
     await SquidNativeGraphChecks.ValidateLinuxAsync();

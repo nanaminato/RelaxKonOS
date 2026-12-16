@@ -1,5 +1,11 @@
 # 内置应用无状态化实施记录
 
+## P3-05 · 自持程序的启动与运行身份证据
+
+[FrpcExecutable](../../RelaxKonOS.Server/Tunnels/FrpcExecutable.cs) 将 Server 子进程采样接到受信程序摘要校验。Windows 隔离启动时持有程序与祖先句柄，按原 Process 对象保存启动证据，采样复核路径身份、参数、启动时间、当前信任摘要和主模块路径。Linux 只读核对已有子进程的 /proc 映像、挂载、设备、inode 和参数，不使用普通只读句柄保证启动前路径不可替换。
+
+Windows Server.Tests Debug 构建、连续四次 --frpc-state-only 与 --observations-only 通过。实际启动本地测试 apphost 副本并读取临时配置，拒绝错误摘要、相同 PID 重开、参数变化、同路径同内容替换及已退出进程。修复一次退出后映像暂时占用导致的夹具清理失败并确认无副本残留。未运行真实 frpc。Linux 分支、宿主信任摘要来源、现行生产启动流程接入及独立服务仍待验，Windows 旧进程不能补签。
+
 ## P3-05 · Server 自持子进程与固定配置路径
 
 [FrpcChildSource](../../RelaxKonOS.Server/Tunnels/FrpcChildSource.cs) 仅按已授权目标查 Server 当前持有的子进程，在既有锁内检查句柄、启动时间、代次、启动参数并要求宿主独立证明程序身份。固定读取 data/tunnels/frp/{id}/frpc.toml，使用 PinnedDirectoryReader，校验祖先与文件身份、内容修订及读取前后的进程归属。读取后清零原始文件缓冲区。该来源随 Server 停服，不能据此推断外部服务或连接状态。

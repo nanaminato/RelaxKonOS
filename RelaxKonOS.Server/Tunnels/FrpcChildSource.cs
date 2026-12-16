@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using RelaxKonOS.Server.Files;
@@ -14,7 +13,7 @@ public sealed partial class FrpTunnelProvider
 {
     // Only retained live handles. Never reopen a PID from a draft or a persisted snapshot.
     // The host must independently attest the live image against its accepted executable.
-    internal IFrpcObservationSource ChildSource(Func<Process, string, CancellationToken, Task<string?>> attest)
+    internal IFrpcObservationSource ChildSource(FrpcExecutable executable, string acceptedDigest)
         => new FrpcChildSource(_configurationRoot, async (id, ct) =>
         {
             if (!_processes.TryGetValue(id, out var child) || !_profileLocks.TryGetValue(id, out var gate)) return null;
@@ -25,7 +24,9 @@ public sealed partial class FrpTunnelProvider
                 bool Current() => _processes.TryGetValue(id, out var current) && ReferenceEquals(current, child) &&
                     !process.HasExited && process.Id == child.ProcessId && process.StartTime.ToUniversalTime() == child.StartedAt;
                 if (!Current() || process.StartInfo.ArgumentList is not ["-c", var path]) return null;
-                var binary = await attest(process, process.StartInfo.FileName, ct);
+                var binary = OperatingSystem.IsLinux()
+                    ? await executable.AttestLinuxChildAsync(process, process.StartInfo.FileName, acceptedDigest, ct)
+                    : await executable.AttestAsync(process, process.StartInfo.FileName, acceptedDigest, ct);
                 if (string.IsNullOrWhiteSpace(binary) || !Current()) return null;
                 return new FrpcChildLaunch(child.Generation, child.ProcessId, child.StartedAt.Ticks, binary, path);
             }
