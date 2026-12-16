@@ -211,10 +211,37 @@ internal static class Windows11DesktopChecks
         PressTaskbar(startOpener);
         Check(vm.IsStartOpen && !vm.IsQuickSettingsOpen, "One click switches back to Start.");
         var queryField = view.FindControl<TextBox>("LauncherSearch")!;
-        queryField.Text = "files";
-        PressTaskbar(view.FindControl<Button>("SearchButton")!);
-        Check(vm.IsStartOpen && queryField.IsFocused && queryField.SelectedText == "files",
-            $"Taskbar Search selects the current query for replacement (open={vm.IsStartOpen}, focus={host.FocusManager?.GetFocusedElement()}, text={queryField.Text}, selected={queryField.SelectedText}).");
+        var searchOpener = view.FindControl<Button>("SearchButton")!;
+        var hits = 0;
+        void CountSearch(object? sender, RoutedEventArgs e) => hits++;
+        searchOpener.Click += CountSearch;
+        var initialDesktop = state.Desktop!;
+        var searchEntry = new ShellApplicationEntry(new RelaxKonOS.Core.Applications.AppId("test.files"), "Files", "F", null);
+        foreach (var query in new[] { "files", "终端" })
+        {
+            if (query == "终端")
+            {
+                PressTaskbar(quickButton);
+                PressTaskbar(searchOpener);
+                Check(vm.IsStartOpen && !vm.IsQuickSettingsOpen && queryField.IsFocused && string.IsNullOrEmpty(queryField.Text),
+                    "Switching from quick settings to Search focuses a fresh query.");
+            }
+            var previousHits = hits;
+            queryField.Text = query;
+            PressTaskbar(searchOpener);
+            Check(vm.IsStartOpen && hits == previousHits + 1 && queryField.IsFocused && queryField.SelectedText == query,
+                $"Taskbar Search selects the current query (clicks={hits - previousHits}, open={vm.IsStartOpen}, focus={host.FocusManager?.GetFocusedElement()}, text={queryField.Text}, selected={queryField.SelectedText}).");
+            state.PublishDesktop(initialDesktop with { Applications = [searchEntry with { DisplayName = query }] });
+            Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+            Check(queryField.IsFocused && queryField.SelectedText == query && vm.FilteredApplications.Count == 1,
+                "A matching catalog update preserves the selection before typing.");
+            host.KeyTextInput("new");
+            Check(queryField.Text == "new" && vm.SearchQuery == "new" && launchedIds.Count == 0,
+                "Committed input replaces the query without opening the newly available result.");
+        }
+        searchOpener.Click -= CountSearch;
+        state.PublishDesktop(initialDesktop);
+        Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
         PressTaskbar(startOpener);
         Check(!vm.IsStartOpen && startOpener.IsFocused, "Clicking Start again dismisses it and keeps focus.");
         host.Width = 320;
