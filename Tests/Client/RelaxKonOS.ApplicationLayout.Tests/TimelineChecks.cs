@@ -169,7 +169,35 @@ internal static class TimelineChecks
             Pump();
             if (calls.Count != 5 || calls.Last().Targets.All(t => t.ResourceId != "second"))
                 throw new Exception("Enter did not submit edited sources.");
-            Console.WriteLine($"PASS: {locale} compact timeline, page retry and permission loss.");
+
+            live.IsChecked = true;
+            pending = new();
+            var stale = view.OpenAsync(target);
+            var previous = pending;
+            pending = new();
+            var active = view.OpenAsync(target);
+            previous.SetResult(new LogsTimelineResult(AppCapabilityResult.PermissionDenied));
+            pending.SetResult(new LogsTimelineResult(AppCapabilityResult.Succeeded, Page("live")));
+            Pump();
+            if (!stale.IsCompletedSuccessfully || active.IsCompleted || live.IsChecked != true || rows.ItemCount != 1)
+                throw new Exception("A superseded request interrupted live refresh.");
+            var current = rows.Items[0];
+            view.Stop();
+            Pump();
+            if (!pendingToken.IsCancellationRequested || live.IsChecked == true || current != rows.Items[0])
+                throw new Exception("Leaving the timeline must stop refresh and retain the displayed page.");
+
+            foreach (var failure in new[] { AppCapabilityResult.PermissionDenied, AppCapabilityResult.Unavailable })
+            {
+                live.IsChecked = true;
+                pending = new();
+                var failed = view.OpenAsync(target);
+                pending.SetResult(new LogsTimelineResult(failure));
+                Pump();
+                if (!failed.IsCompletedSuccessfully || live.IsChecked == true || rows.ItemCount != 0)
+                    throw new Exception($"Live refresh remained active after {failure}.");
+            }
+            Console.WriteLine($"PASS: {locale} compact timeline, page retry, permission loss and live refresh.");
         }
     }
 }

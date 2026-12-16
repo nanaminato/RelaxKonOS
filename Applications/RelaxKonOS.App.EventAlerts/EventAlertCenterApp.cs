@@ -16,7 +16,7 @@ public sealed class EventAlertCenterApp : IExternalRemoteApplication, IExternalA
     private LogsTimelineView? _timeline;
     private TabControl? _tabs;
     public ApplicationManifest Manifest { get; } = new(new AppId("relaxkonos.event-alerts"),
-        "Event & Alert Center", "1.0.6", "⚠", "View operational alerts on the connected server",
+        "Event & Alert Center", "1.0.7", "⚠", "View operational alerts on the connected server",
         [AppPermissions.ServerEventAlertsRead, AppPermissions.ServerLogsTimelineRead], InstancePolicy: ApplicationInstancePolicy.SingleWindow);
 
     public Task ActivateAsync(IExternalAppContext context, CancellationToken cancellationToken = default) =>

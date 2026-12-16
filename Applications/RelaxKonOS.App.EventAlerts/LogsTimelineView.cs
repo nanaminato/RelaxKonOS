@@ -123,7 +123,7 @@ internal sealed class LogsTimelineView : DockPanel
         _live.IsCheckedChanged += (_, _) =>
         {
             if (_live.IsChecked == true) return;
-            Stop();
+            StopFollowing();
             if (_statusKey == "timeline.liveEnd") ShowStatus(null);
         };
         Localize(strings);
@@ -166,6 +166,13 @@ internal sealed class LogsTimelineView : DockPanel
 
     internal void Stop()
     {
+        var wasFollowing = _following;
+        CancelRead();
+        if (wasFollowing) _live.IsChecked = false;
+    }
+
+    private void CancelRead()
+    {
         var reading = _reading;
         _reading = null;
         _following = false;
@@ -175,8 +182,7 @@ internal sealed class LogsTimelineView : DockPanel
 
     internal void StopFollowing()
     {
-        if (!_following) return;
-        _live.IsChecked = false;
+        if (_following) Stop();
     }
 
     private void InvalidateQuery()
@@ -191,7 +197,7 @@ internal sealed class LogsTimelineView : DockPanel
 
     private Task StartAsync(bool requestPermission)
     {
-        Stop();
+        CancelRead();
         _lastQuery = null;
         _lastPage = null;
         _rows.ItemsSource = null;
@@ -272,6 +278,7 @@ internal sealed class LogsTimelineView : DockPanel
             {
                 _reading = null;
                 _following = false;
+                if (follow) _live.IsChecked = false;
             }
         }
     }
