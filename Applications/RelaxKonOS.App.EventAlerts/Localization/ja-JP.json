@@ -39,6 +39,7 @@
   "timeline.notice": "記録された時刻でイベントを並べます。時刻が近いことは因果関係を示しません。",
   "timeline.from": "開始（オフセット付き ISO 8601）",
   "timeline.to": "終了（空欄なら現在）",
+  "timeline.cancel": "読み込みをキャンセル",
   "timeline.query": "検索",
   "timeline.older": "前のページ",
   "timeline.live": "ライブ更新",

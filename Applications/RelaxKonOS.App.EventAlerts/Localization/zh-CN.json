@@ -39,6 +39,7 @@
   "timeline.notice": "按来源记录的时间对齐事件。时间接近并不证明因果。",
   "timeline.from": "起始时间（含时区的 ISO 8601）",
   "timeline.to": "结束时间（留空使用当前时间）",
+  "timeline.cancel": "取消读取",
   "timeline.query": "查询",
   "timeline.older": "更早一页",
   "timeline.live": "实时刷新",

@@ -30,6 +30,8 @@ internal sealed class LogsTimelineView : DockPanel
     private readonly TextBox _to = new();
     private readonly Button _query = new();
     private readonly Button _older = new();
+    private readonly Button _cancel = new();
+    private LogsTimelinePage? _renderedPage;
     private readonly CheckBox _live = new();
     private readonly TextBlock _notice = new() { TextWrapping = TextWrapping.Wrap };
     private readonly TextBlock _status = new() { TextWrapping = TextWrapping.Wrap };
@@ -87,7 +89,7 @@ internal sealed class LogsTimelineView : DockPanel
         dates.Children.Add(new StackPanel { Width = 235, Spacing = 3, Children = { _toLabel, _to } });
         _from.TextChanging += (_, _) => InvalidateQuery();
         _to.TextChanging += (_, _) => InvalidateQuery();
-        var buttons = new WrapPanel { ItemSpacing = 10, LineSpacing = 6, Children = { _query, _older, _live } };
+        var buttons = new WrapPanel { ItemSpacing = 10, LineSpacing = 6, Children = { _query, _older, _cancel, _live } };
         _fields.Content = new StackPanel { Spacing = 7, Children = { filters, dates, _notice } };
         _filters.Content = _fields;
         _filters.Padding = new Thickness(4);
@@ -111,6 +113,13 @@ internal sealed class LogsTimelineView : DockPanel
         }, Avalonia.Interactivity.RoutingStrategies.Tunnel);
         _query.Click += async (_, _) => await StartAsync(requestPermission: true);
         _older.Click += async (_, _) => await ReadOlderAsync();
+        _cancel.Click += (_, _) =>
+        {
+            if (_statusKey != "timeline.loading") return;
+            Stop();
+            _live.IsChecked = false;
+            (_older.IsEnabled ? _older : _query).Focus(NavigationMethod.Directional);
+        };
         _live.IsCheckedChanged += (_, _) =>
         {
             if (_live.IsChecked == true) return;
@@ -135,6 +144,7 @@ internal sealed class LogsTimelineView : DockPanel
         _fromLabel.Text = Label("timeline.from");
         _toLabel.Text = Label("timeline.to");
         _query.Content = Label("timeline.query");
+        _cancel.Content = Label("timeline.cancel");
         _live.Content = Label("timeline.live");
         Render(relabel: true);
     }
@@ -299,11 +309,17 @@ internal sealed class LogsTimelineView : DockPanel
         _status.Text = string.Join(Environment.NewLine, lines);
         _feedback.IsVisible = lines.Count > 0;
         _feedback.Offset = default;
-        _query.IsEnabled = _statusKey != "timeline.loading";
+        var loading = _statusKey == "timeline.loading";
+        var returnFocus = !loading && _cancel.IsFocused;
+        _cancel.IsVisible = loading;
+        _query.IsVisible = _older.IsVisible = _query.IsEnabled = !loading;
         _live.IsEnabled = _query.IsEnabled;
         _older.IsEnabled = _query.IsEnabled && _lastPage?.Next is not null;
         _older.Content = Label(_statusKey == "timeline.retryOlder" ? "timeline.retry" : "timeline.older");
-        if (!relabel && (_statusKey is "timeline.loading" or "timeline.retryOlder") && _lastPage != null && _rows.ItemsSource != null) return;
+        if (returnFocus) _query.Focus(NavigationMethod.Directional);
+        // Keep the existing controls and their text selection while paging or cancelling.
+        if (!relabel && ReferenceEquals(_lastPage, _renderedPage)) return;
+        _renderedPage = _lastPage;
         _rows.ItemsSource = _lastPage?.Entries.Select(row => new SelectableTextBlock
         {
             TextWrapping = TextWrapping.Wrap,

@@ -39,6 +39,7 @@
   "timeline.notice": "Events are aligned by recorded time. Proximity does not establish a cause.",
   "timeline.from": "From (ISO 8601 with offset)",
   "timeline.to": "To (blank uses now)",
+  "timeline.cancel": "Cancel read",
   "timeline.query": "Query",
   "timeline.older": "Older page",
   "timeline.live": "Live refresh",

@@ -31,8 +31,17 @@ internal static class TimelineChecks
                 [new(target, now, now.ToString("O"), "row", "log", message)],
                 [new(target, LogsTimelineCoverage.Sampled)], cursor);
             var calls = new List<LogsTimelineQuery>();
+            TaskCompletionSource<LogsTimelineResult>? pending = null;
+            CancellationToken pendingToken = default;
+            LogsTimelineQuery? pendingQuery = null;
             var view = new LogsTimelineView((query, grant, token) =>
             {
+                if (pending is not null)
+                {
+                    pendingToken = token;
+                    pendingQuery = query;
+                    return pending.Task;
+                }
                 calls.Add(query);
                 return Task.FromResult(calls.Count switch
                 {
@@ -93,7 +102,26 @@ internal static class TimelineChecks
             to.Text = "2026-02-02T08:00:00Z";
             Invalid(from, "timeline.range");
             if (inputs[0].Text != "draft") throw new Exception("Validation discarded the source.");
+            var cancel = actions.Children.OfType<Button>().Single(button => Equals(button.Content, strings["timeline.cancel"]));
+            var initial = pending = new();
+            live.IsChecked = true;
+            var lookup = view.OpenAsync(target);
+            Pump();
+            var draft = inputs.Select(field => field.Text).ToArray();
+            if (!cancel.IsEffectivelyVisible || lookup.IsCompleted) throw new Exception("Missing initial cancellation.");
+            using (var loading = host.CaptureRenderedFrame() ?? throw new Exception("Missing loading frame."))
+                loading.Save(Path.Combine(output, $"timeline-loading-{locale}.png"), PngBitmapEncoderOptions.Default);
+            cancel.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            Pump();
+            if (!pendingToken.IsCancellationRequested || !query.IsFocused || live.IsChecked == true ||
+                !draft.SequenceEqual(inputs.Select(field => field.Text)) || older.IsEnabled || rows.ItemCount != 0)
+                throw new Exception("Initial cancellation must stop live reads and preserve the query fields.");
+            pending = null;
             view.OpenAsync(target).GetAwaiter().GetResult();
+            initial.SetResult(new LogsTimelineResult(AppCapabilityResult.Succeeded, Page("obsolete")));
+            Pump();
+            if (!lookup.IsCompletedSuccessfully || ((SelectableTextBlock)rows.Items[0]!).Text?.EndsWith("first") != true)
+                throw new Exception("Late first read replaced the new result.");
             Pump();
             if (expander.IsExpanded || rows.Bounds.Height < 140 || rows.ItemCount != 1 || !older.IsEnabled)
                 throw new Exception($"Timeline hidden in {locale}: {rows.Bounds} / {rows.ItemCount}");
@@ -102,7 +130,21 @@ internal static class TimelineChecks
                 older.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
                 Pump();
             }
-            var first = rows.Items[0];
+            var first = (SelectableTextBlock)rows.Items[0]!;
+            first.SelectAll();
+            var selected = first.SelectedText;
+            var delayed = pending = new();
+            ClickOlder();
+            if (!cancel.IsEffectivelyVisible || !cancel.Focus() || older.IsEnabled || query.IsEnabled ||
+                cancel.TranslatePoint(default, host)!.Value.Y + cancel.Bounds.Height > host.Height)
+                throw new Exception("Cancel must remain available while waiting for older logs.");
+            host.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+            host.KeyRelease(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+            Pump();
+            if (!pendingToken.IsCancellationRequested || !older.IsFocused || cancel.IsVisible ||
+                rows.Items[0] != first || string.IsNullOrEmpty(selected) || first.SelectedText != selected)
+                throw new Exception("Cancel must preserve the current log selection and restore paging focus.");
+            pending = null;
             ClickOlder();
             if (!older.IsEnabled || !Equals(older.Content, strings["timeline.retry"]) || rows.Items[0] != first)
                 throw new Exception($"Failed page: {calls.Count} {older.Content} {older.IsEnabled} {rows.ItemCount} {first == rows.Items[0]}");
@@ -111,7 +153,9 @@ internal static class TimelineChecks
             using var image = host.CaptureRenderedFrame() ?? throw new Exception("Timeline capture failed.");
             image.Save(Path.Combine(output, $"timeline-{locale}.png"));
             ClickOlder();
-            if (calls[1] != calls[2] || calls[2].Before != cursor || ((SelectableTextBlock)rows.Items[0]!).Text?.EndsWith("older") != true)
+            delayed.SetResult(new LogsTimelineResult(AppCapabilityResult.Succeeded, Page("stale")));
+            Pump();
+            if (pendingQuery != calls[1] || calls[1] != calls[2] || calls[2].Before != cursor || ((SelectableTextBlock)rows.Items[0]!).Text?.EndsWith("older") != true)
                 throw new Exception("Retry changed the cursor or time range.");
             ClickOlder();
             if (rows.ItemCount != 0 || older.IsEnabled) throw new Exception("Permission loss retained logs.");
