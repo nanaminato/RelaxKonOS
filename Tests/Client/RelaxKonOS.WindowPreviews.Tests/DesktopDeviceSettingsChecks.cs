@@ -197,6 +197,15 @@ internal static class DesktopDeviceSettingsChecks
                 host.UpdateLayout();
                 var page = (UserControl)host.Content!;
                 var setting = SettingsSearchTarget.Find(page, id)!;
+                var descriptions = page.GetVisualDescendants().OfType<TextBlock>()
+                    .Where(text => text.IsEffectivelyVisible).Select(text => text.Text).ToHashSet();
+                foreach (var field in page.GetVisualDescendants().OfType<Control>()
+                    .Where(field => field.IsEffectivelyVisible && field is ToggleSwitch or ComboBox))
+                {
+                    var hint = Avalonia.Automation.AutomationProperties.GetHelpText(field);
+                    Check(!string.IsNullOrWhiteSpace(hint) && !hint.StartsWith("settings.") && descriptions.Contains(hint),
+                        $"Device setting exposes its visible description: {SettingsSearchTarget.GetId(field)}");
+                }
                 var retry = page.FindControl<Button>("RetrySave")!;
                 Check(page.FindControl<PathIcon>("SaveWarning")!.IsEffectivelyVisible &&
                     retry.TranslatePoint(new Point(retry.Bounds.Width, 0), host)!.Value.X <= host.Bounds.Width &&
