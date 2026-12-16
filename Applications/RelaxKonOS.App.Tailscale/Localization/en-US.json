@@ -12,7 +12,7 @@
     "tailscale.online": "Online",
     "tailscale.offline": "Offline",
     "tailscale.error": "The operation failed. Try again later.",
-    "tailscale.auto_refresh_failed": "Automatic refresh failed. Showing the previous result.",
+    "tailscale.auto_refresh_failed": "Automatic refresh failed. Refresh to check the host again.",
     "tailscale.state.observed": "Status retrieved",
     "tailscale.state.not-installed": "Not installed",
     "tailscale.state.unavailable": "Unavailable",

@@ -12,7 +12,7 @@
     "tailscale.online": "オンライン",
     "tailscale.offline": "オフライン",
     "tailscale.error": "操作に失敗しました。しばらくしてから再試行してください。",
-    "tailscale.auto_refresh_failed": "自動更新に失敗しました。前回の結果を表示しています。",
+    "tailscale.auto_refresh_failed": "自動更新に失敗しました。ホストの状態を再取得してください。",
     "tailscale.state.observed": "状態を取得しました",
     "tailscale.state.not-installed": "未インストール",
     "tailscale.state.unavailable": "利用不可",

@@ -12,7 +12,7 @@
     "tailscale.online": "在线",
     "tailscale.offline": "离线",
     "tailscale.error": "操作失败，请稍后重试。",
-    "tailscale.auto_refresh_failed": "自动刷新失败，正在显示上次结果。",
+    "tailscale.auto_refresh_failed": "自动刷新失败，请重新读取主机状态。",
     "tailscale.state.observed": "已获取状态",
     "tailscale.state.not-installed": "未安装",
     "tailscale.state.unavailable": "不可用",

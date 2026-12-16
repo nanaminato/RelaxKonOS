@@ -33,6 +33,8 @@ public sealed partial class TailscaleViewModel : ObservableObject
     private string _statusKey = "tailscale.loading";
     private TailscaleStatusDto? _status;
     private DateTimeOffset? _statusReadAt;
+    private long _statusRequest;
+    private long _controlRequest;
     private TailscaleControlSnapshot? _control;
     private DateTimeOffset? _controlReadAt;
     private bool _controlUnavailable;
@@ -143,19 +145,17 @@ public sealed partial class TailscaleViewModel : ObservableObject
             return rows;
         }
     }
-    public string ConnectionBadge => IsLoginRequired ? BackendText("NeedsLogin")
-        : _control is { } control ? Text(control.Connected ? "tailscale.connected" : "tailscale.disconnected")
-        : _status is null ? Text("tailscale.loading")
-        : _status.State != "observed" ? StateText(_status.State)
-        : BackendText(_status.BackendState);
-    public bool IsLoginRequired => _control is { Authenticated: false } || _status?.BackendState == "NeedsLogin";
-    public bool IsConnected => !IsLoginRequired && (_control?.Connected ?? _status?.BackendState == "Running");
-    public bool IsDisconnected => !IsLoginRequired && (_control is { Connected: false } || _control is null && _status?.BackendState == "Stopped");
+    public string ConnectionBadge => ConnectionStateText;
+    public bool IsLoginRequired => _status is { State: "observed", ProblemCode: null, BackendState: "NeedsLogin" };
+    private bool SignedIn => _status is { State: "observed", ProblemCode: null, BackendState: "Running" or "Stopped" };
+    public bool IsConnected => SignedIn && (_control?.Connected ?? _status!.BackendState == "Running");
+    public bool IsDisconnected => SignedIn && !IsConnected;
     public bool IsAttention => _status is not null && (_status.State != "observed" || IsLoginRequired
         || _status.BackendState is "NeedsMachineAuth" or "Starting");
-    public string ConnectionStateText => IsLoginRequired ? BackendText("NeedsLogin")
-        : _control is { } control ? Text(control.Connected ? "tailscale.connected" : "tailscale.disconnected")
-        : _status is { BackendState: { Length: > 0 } backend } ? BackendText(backend) : Text("tailscale.loading");
+    public string ConnectionStateText => _status == null ? Text("tailscale.backend_unknown")
+        : _status.State != "observed" ? StateText(_status.State)
+        : SignedIn && _control != null ? Text(IsConnected ? "tailscale.connected" : "tailscale.disconnected")
+        : BackendText(_status.BackendState);
     public string ConnectionDetailText
     {
         get
@@ -177,11 +177,10 @@ public sealed partial class TailscaleViewModel : ObservableObject
     public bool ControlUnavailable => _controlUnavailable;
     public bool HasControlProblem => _controlProblem is not null;
     public string ControlProblem => _controlProblem is { } code && _localize(code, "").Length > 0 ? Text(code) : "";
-    public string ConnectionHint => _control is { } control
-        ? !control.Authenticated ? Text("tailscale.login_required")
-        : !control.CanControl ? (ControlProblem.Length > 0 ? ControlProblem : Text("tailscale.control_unavailable"))
-        : ""
-        : ControlProblem.Length > 0 ? ControlProblem : Text("tailscale.control_loading");
+    public string ConnectionHint => IsLoginRequired ? Text("tailscale.login_required")
+        : ControlProblem.Length > 0 ? ControlProblem
+        : _control == null ? Text("tailscale.control_loading")
+        : !_control.CanControl ? Text("tailscale.control_unavailable") : "";
     public bool HasConnectionHint => ConnectionHint.Length > 0;
     public string PreferencesHint => _control is null ? Text("tailscale.preferences_unavailable")
         : !_control.CanControl ? Text("tailscale.control_unavailable") : Text("tailscale.preferences_hint");
@@ -208,11 +207,13 @@ public sealed partial class TailscaleViewModel : ObservableObject
     public bool CanCloseRecovery => CanInspectRecovery && _recovery is { CanClose: true, Observation: not null, ExpiresAt: not null }
         && _recovery.OperationId == SelectedReference?.Id;
     public bool CanReopen => CanRefresh && SelectedReference is not null && CurrentConnection;
-    private bool Editable => CanRefresh && _pendingReceipt is null && _pendingClosure is null && _control?.CanControl == true && CurrentConnection;
+    private bool Editable => CanRefresh && _pendingReceipt is null && _pendingClosure is null && CurrentConnection &&
+        SignedIn && _control is { CanControl: true, Authenticated: true };
     private bool CurrentConnection => _connection is { } connection && _client.IsCurrent(connection);
 
     public void InvalidateControl()
     {
+        ++_controlRequest;
         _control = null; _controlReadAt = null; _controlProblem = null; _controlUnavailable = false;
         Notify();
     }
@@ -297,6 +298,7 @@ public sealed partial class TailscaleViewModel : ObservableObject
     private string ProblemOrGeneric(string? code) => code is not null && _localize(code, "").Length > 0 ? code : "tailscale.error";
     private void Clear()
     {
+        ++_statusRequest; ++_controlRequest;
         _connection = null; _status = null; _statusReadAt = null; _control = null; _controlReadAt = null;
         _controlProblem = null; _controlUnavailable = false; _operation = null; _pendingReceipt = null; _pendingClosure = null; _recovery = null;
         _operationReadId = null; _operationReadAt = null;
@@ -336,9 +338,21 @@ public sealed partial class TailscaleViewModel : ObservableObject
     }
     private void ApplyStatus(TailscaleStatusDto status)
     {
+        var sameNode = _status != null && _status.Self?.Id == status.Self?.Id &&
+            _status.TailnetName == status.TailnetName && _status.MagicDnsSuffix == status.MagicDnsSuffix &&
+            _status.Account?.LoginName == status.Account?.LoginName && _status.PeersRestricted == status.PeersRestricted;
+        if (!sameNode || status.State != "observed" || status.ProblemCode != null ||
+            status.BackendState is not ("Running" or "Stopped") ||
+            _control != null && _control.Connected != (status.BackendState == "Running"))
+            InvalidateControl();
+        if (status.State != "observed" || status.ProblemCode != null || status.BackendState is not ("Running" or "Stopped"))
+            status = new(status.State, status.Version, status.BackendState, ProblemCode: status.ProblemCode);
+        if (status.PeersRestricted)
+            status = status with { Account = null, Peers = null, TailnetName = null, MagicDnsSuffix = null, ExitNode = null,
+                Self = status.Self is { } selfNode ? selfNode with { Owner = null, Tags = null } : null };
         _status = status;
         _statusReadAt = DateTimeOffset.UtcNow;
-        var selected = SelectedPeer?.Id;
+        var selected = sameNode ? SelectedPeer?.Id : null;
         Peers.Clear();
         if (status.Self is { } self) Peers.Add(new TailscalePeerItem(self, _localize, true));
         foreach (var peer in status.Peers ?? []) Peers.Add(new TailscalePeerItem(peer, _localize, false));
@@ -407,29 +421,42 @@ public sealed partial class TailscaleViewModel : ObservableObject
 
     private async Task<bool> ReadStatusCoreAsync(int generation, HostSettingsConnection connection, CancellationToken ct, bool updateMessage)
     {
-        var status = await _client.GetStatusAsync(connection, ct);
-        if (!Current(generation, connection, ct)) return false;
+        var request = ++_statusRequest;
+        TailscaleStatusDto status;
+        try { status = await _client.GetStatusAsync(connection, ct); }
+        catch (Exception ex) when (Handled(ex))
+        {
+            if (request != _statusRequest || !Current(generation, connection, ct)) return false;
+            _status = null; _statusReadAt = null;
+            Peers.Clear(); FilteredPeers.Clear(); SelectedPeer = null;
+            InvalidateControl();
+            throw;
+        }
+        if (request != _statusRequest || !Current(generation, connection, ct)) return false;
         ApplyStatus(status);
         if (updateMessage) _statusKey = "tailscale.state." + status.State;
         return true;
     }
     private async Task<bool> ReadControlCoreAsync(int generation, HostSettingsConnection connection, CancellationToken ct)
     {
+        var request = ++_controlRequest;
+        bool Live() => request == _controlRequest && Current(generation, connection, ct);
         try
         {
             var control = await _client.GetControlAsync(connection, ct);
-            if (!Current(generation, connection, ct)) return false;
+            if (!Live()) return false;
             ApplyControl(control);
             _controlUnavailable = false;
             return true;
         }
         catch (TailscaleRequestException error) when (error.Status == 403 && error.Code == "tailscale.elevation_required")
-        { if (Current(generation, connection, ct)) { _controlProblem = "tailscale.elevation_required"; Notify(); } return false; }
+        { if (Live()) { InvalidateControl(); _controlProblem = "tailscale.elevation_required"; Notify(); } return false; }
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { return false; }
         catch (Exception ex) when (Handled(ex))
         {
-            if (Current(generation, connection, ct))
+            if (Live())
             {
+                InvalidateControl();
                 _controlUnavailable = true;
                 _controlProblem = ProblemOrGeneric(ProblemCode(ex));
                 Notify();
@@ -499,8 +526,10 @@ public sealed partial class TailscaleViewModel : ObservableObject
     [RelayCommand(CanExecute = nameof(CanRefresh))]
     public Task LoadControlAsync() => RunAsync(async (generation, connection, ct) =>
     {
+        InvalidateControl();
+        var request = _controlRequest;
         var control = await _client.ReadAuthorizedControlAsync(connection, ct);
-        if (!Current(generation, connection, ct)) return;
+        if (request != _controlRequest || !Current(generation, connection, ct)) return;
         ApplyControl(control); _controlUnavailable = false;
         _statusKey = control.CanControl ? "tailscale.control_ready" : "tailscale.control_unavailable";
         Notify();
@@ -526,12 +555,18 @@ public sealed partial class TailscaleViewModel : ObservableObject
     [RelayCommand(CanExecute = nameof(CanEditPreferences))]
     public async Task EditPreferencesAsync()
     {
-        if (!CanEditPreferences || EditPreferencesDialogAsync is null || _control?.Preferences is not { } current) return;
-        // The exit-node candidate list is part of the peer identity surface; ask once for the
-        // same precise grant before listing it. Cancelling still opens the editor read-only.
-        if (PeersRestricted) await AuthorizePeersAsync();
-        if (_control is null || !CanEditPreferences) return;
-        var edited = await EditPreferencesDialogAsync(current, ExitNodeCandidates, _control.Platform, PeersRestricted);
+        if (!CanEditPreferences || EditPreferencesDialogAsync is null) return;
+        // Authorization can replace the visible network identity and invalidate the previous control revision.
+        if (PeersRestricted)
+        {
+            await AuthorizePeersAsync();
+            if (_control == null && SignedIn) await EnsureControlAsync();
+        }
+        if (!CanEditPreferences || _control?.Preferences is not { } current) return;
+        var baseline = _control;
+        var connection = _connection;
+        var edited = await EditPreferencesDialogAsync(current, ExitNodeCandidates, baseline.Platform, PeersRestricted);
+        if (!ReferenceEquals(baseline, _control) || connection != _connection) return;
         if (edited is null || edited == current || !CanEditPreferences) return;
         await ChangeAsync(TailscaleAction.ConfigurePreferences, preferences: edited);
     }
@@ -573,6 +608,7 @@ public sealed partial class TailscaleViewModel : ObservableObject
             catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException) { throw new InvalidOperationException("tailscale.operation_reference_failed", ex); }
             var item = new TailscaleOperationItem(plan.OperationId); Operations.Insert(0, item); SelectedReference = item; _operation = plan; Notify();
             if (ConfirmAsync is null || !await ConfirmAsync(plan, baseline, connection.ServiceId) || !Current(generation, connection, ct)) return;
+            if (_control != baseline) return;
             if (plan.ExpiresAt <= DateTimeOffset.UtcNow) { _statusKey = "tailscale.plan_expired"; Notify(); return; }
             _pendingReceipt = plan.OperationId; _statusKey = "tailscale.awaiting_receipt"; Notify();
             var result = await _client.ExecuteAsync(connection, plan.OperationId, ct);
@@ -686,8 +722,9 @@ public sealed partial class TailscaleViewModel : ObservableObject
         var granted = await _client.RequestPeerAccessAsync(connection, ct);
         if (!granted) { if (Current(generation, connection, ct)) { _statusKey = "tailscale.authorization_required"; Notify(); } return; }
         if (!Current(generation, connection, ct)) return;
-        await ReadStatusCoreAsync(generation, connection, ct, updateMessage: false);
-        _statusKey = "tailscale.authorization_granted"; Notify();
+        if (!await ReadStatusCoreAsync(generation, connection, ct, updateMessage: false)) return;
+        _statusKey = PeersRestricted ? "tailscale.authorization_required" : "tailscale.authorization_granted";
+        Notify();
     });
 
     /// <summary>Fresh state for the login page's captured connection, independent of the overview cache.</summary>
