@@ -1,11 +1,10 @@
 using System.Diagnostics;
+using RelaxKonOS.Protocol.GatewayProxy;
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 using RelaxKonOS.ManagedRuntimes.ComponentPackages;
 
 namespace RelaxKonOS.PrivilegedHelper;
-
-internal enum SquidParseOutcome { Unavailable, Rejected, Accepted, Changed, TimedOut }
 
 internal sealed partial class SquidLinuxSource
 {

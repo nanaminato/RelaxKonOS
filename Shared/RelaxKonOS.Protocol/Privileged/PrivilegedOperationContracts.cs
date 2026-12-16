@@ -255,6 +255,7 @@ public enum PrivilegedOperationKind
     TailscaleObserveNode,
     SquidObserveConfiguration,
     SquidObserveRuntime,
+    SquidValidateListener,
 }
 
 /// <summary>
@@ -571,6 +572,7 @@ public sealed record PrivilegedOperationRequest(
     [property: JsonPropertyName("postgreSqlTls")] RelaxKonOS.Protocol.Databases.PostgreSqlTlsMaterial? PostgreSqlTls = null,
     [property: JsonPropertyName("postgreSqlInstance")] Guid? PostgreSqlInstance = null,
     [property: JsonPropertyName("postgreSql")] RelaxKonOS.Protocol.Databases.PostgreSqlInstallationRequest? PostgreSql = null,
+    [property: JsonPropertyName("squidListener")] RelaxKonOS.Protocol.GatewayProxy.SquidListenerCheck? SquidListener = null,
     [property: JsonPropertyName("squidConfiguration")] RelaxKonOS.Protocol.GatewayProxy.ApplySquidConfigurationRequest? SquidConfiguration = null,
     [property: JsonPropertyName("squidServiceAction")] RelaxKonOS.Protocol.GatewayProxy.SquidServiceAction? SquidServiceAction = null,
     [property: JsonPropertyName("squidAccount")] RelaxKonOS.Protocol.GatewayProxy.SquidAccountMutation? SquidAccount = null,
@@ -635,6 +637,7 @@ public sealed record PrivilegedOperationResult(
     [property: JsonPropertyName("tailscaleLoginChallenge")] RelaxKonOS.Protocol.Tailscale.TailscaleLoginChallenge? TailscaleLoginChallenge = null,
     [property: JsonPropertyName("tailscaleLoginRecovery")] RelaxKonOS.Protocol.Tailscale.TailscaleLoginRecoverySnapshot? TailscaleLoginRecovery = null,
     [property: JsonPropertyName("tailscaleLoginClosure")] RelaxKonOS.Protocol.Tailscale.TailscaleLoginClosure? TailscaleLoginClosure = null,
+    [property: JsonPropertyName("squidListenerResult")] RelaxKonOS.Protocol.GatewayProxy.SquidListenerCheckResult? SquidListenerResult = null,
     [property: JsonPropertyName("squidRuntime")] RelaxKonOS.Protocol.GatewayProxy.SquidRuntimeSample? SquidRuntime = null,
     [property: JsonPropertyName("squidNative")] RelaxKonOS.Protocol.GatewayProxy.SquidNativeSample? SquidNative = null,
     [property: JsonPropertyName("tailscaleNode")] RelaxKonOS.Protocol.Tailscale.TailscaleNodeSample? TailscaleNode = null,

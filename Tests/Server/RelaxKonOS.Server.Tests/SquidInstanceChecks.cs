@@ -86,6 +86,35 @@ internal sealed class SquidInstanceChecks : ISquidSource
             catch (JsonException) { }
         }
         Console.WriteLine("PASS Squid fixed observation request, private IPC shape and malformed responses.");
+        var listener = new SquidListenerCheck(wire.Instance!, wire.Revision!, 1, 12345);
+        var validate = request with { Operation = PrivilegedOperationKind.SquidValidateListener, SquidListener = listener };
+        var validations = 0;
+        Task<SquidListenerValidation> Parse(string instance, string revision, int order, int port, CancellationToken ct)
+        {
+            validations++;
+            if (new SquidListenerCheck(instance, revision, order, port) != listener)
+                throw new Exception("Changed listener request");
+            return Task.FromResult(new SquidListenerValidation(SquidParseOutcome.Accepted, new('A', 64)));
+        }
+        foreach (var malformed in new[] { validate with { Path = "/private" }, validate with { ContentBase64 = "YQ==" },
+            validate with { SquidConfiguration = new(new SquidConfiguration()) }, validate with { SquidListener = null },
+            validate with { SquidListener = listener with { Order = 0 } }, validate with { OperationId = Guid.NewGuid() },
+            validate with { SquidListener = listener with { Instance = "other" } },
+            validate with { SquidListener = listener with { DesiredPort = 80 } } })
+            Check(await SquidListenerValidation.ExecuteAsync(malformed, Parse) is { Success: false, ProblemCode: PrivilegedProblemCode.InvalidRequest },
+                "Unexpected listener validation input accepted");
+        Check(validations == 0, "Invalid input reached validator");
+        var parsed = await SquidListenerValidation.ExecuteAsync(
+            JsonSerializer.Deserialize<PrivilegedOperationRequest>(JsonSerializer.Serialize(validate))!, Parse);
+        var proof = JsonSerializer.Deserialize<PrivilegedOperationResult>(JsonSerializer.Serialize(parsed))!.SquidListenerResult!;
+        Check(validations == 1 && proof.Request == listener && proof.Outcome == SquidParseOutcome.Accepted &&
+            !proof.ToString().Contains(proof.CandidateHash!), "Listener validation receipt lost binding");
+        foreach (var invalid in new[] { proof with { CandidateHash = null }, proof with { Outcome = SquidParseOutcome.Unavailable } })
+        {
+            try { invalid.OnDeserialized(); throw new Exception("Invalid proof accepted"); }
+            catch (JsonException) { }
+        }
+        Console.WriteLine("PASS Squid fixed listener validation IPC, input restrictions and bound candidate hash.");
         var samples = 0;
         var restarted = await ObserveAsync(_ => Task.FromResult(++samples == 1 ? first :
             Bind(running with { Invocation = Guid.NewGuid() }, "binary", "binary", argv, false)), source, default);

@@ -1,5 +1,11 @@
 # 内置应用无状态化实施记录
 
+## P3-04 · 封闭的监听校验 IPC
+
+新增 SquidValidateListener，仅接收实例摘要、图修订、声明顺序与新端口，要求关联信息与操作号匹配。拒绝路径、正文和其他操作字段。只有通过语法校验且复读一致时才返回私有候选摘要，拒绝、不可用、超时和状态变化分别表达。不会回传文件、命令或原生日志。
+
+Helper 和 Server.Tests Debug 构建、--squid-only、--observations-only 通过。覆盖畸形输入不调用解析器、请求及回执序列化往返和矛盾结果拒绝。真实进程间传输仍需 Linux 补验。
+
 ## P3-04 · 隔离原生语法校验器
 
 [SquidNativeValidation](../../RelaxKonOS.PrivilegedHelper/SquidNativeValidation.cs) 核对固定 Squid 与 /usr/bin/bwrap 的包归属、dpkg 校验结果、受保护文件身份，使用 [Bubblewrap](https://manpages.debian.org/bookworm/bubblewrap/bwrap.1.en.html) 隔离网络、进程与挂载，映射只读候选 /etc 及 /usr，使用临时账号环境，固定参数执行 -k parse。未安装隔离工具或不能确认身份时不回退。限制时间和输出，不透传原生日志。通过后重新观察服务与文件图，仅在一致时交付内部候选摘要。解析不证明访问策略、安全切换或运行实例采纳。
