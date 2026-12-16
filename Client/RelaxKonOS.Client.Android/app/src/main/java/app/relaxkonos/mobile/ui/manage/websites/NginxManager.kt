@@ -200,13 +200,20 @@ internal fun NginxManager(onChanged: () -> Unit, section: String, onRecords: () 
             dismissButton = { TextButton(onClick = { confirmation = null }) { Text(stringResource(R.string.common_cancel)) } })
     }
     cancellation?.let { review ->
-        AlertDialog(onDismissRequest = model::dismissCancellation, title = { Text(stringResource(R.string.nginx_confirm)) },
+        val title = when (review) {
+            is NginxCancellation.Web -> R.string.nginx_cancel_web_title
+            is NginxCancellation.Installation -> R.string.nginx_cancel_installation_title
+        }
+        AlertDialog(onDismissRequest = model::dismissCancellation, title = { Text(stringResource(title)) },
             text = { Column(Modifier.verticalScroll(rememberScrollState())) {
+                if (review is NginxCancellation.Installation) {
+                    Text(stringResource(R.string.installation_action, installationKindLabel(review.operation.kind)))
+                }
                 Text(review.id)
                 Text(stringResource(R.string.operations_cancel_explanation))
             } },
-            confirmButton = { Button(enabled = resumed && !state.busy, onClick = { model.cancel(review) }) { Text(stringResource(R.string.nginx_confirm)) } },
-            dismissButton = { TextButton(onClick = model::dismissCancellation) { Text(stringResource(R.string.common_cancel)) } })
+            confirmButton = { Button(enabled = resumed && !state.busy, onClick = { model.cancel(review) }) { Text(stringResource(R.string.operations_request_cancel)) } },
+            dismissButton = { TextButton(onClick = model::dismissCancellation) { Text(stringResource(R.string.common_back)) } })
     }
     WebSiteEditor(state, model)
     if (recoveryDialog) {

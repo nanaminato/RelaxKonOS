@@ -32,6 +32,8 @@
     <string name="nginx_managed">RelaxKonOS managed installation</string>
     <string name="nginx_operation">Operation %1$s · %2$s</string>
     <string name="nginx_operation_id_format">Enter the full UUID (8-4-4-4-12).</string>
+    <string name="nginx_cancel_web_title">Cancel Web operation?</string>
+    <string name="nginx_cancel_installation_title">Cancel Nginx task?</string>
     <string name="nginx_operation_id">Web operation ID</string>
     <string name="nginx_package_invalid">The version or Nginx ZIP layout is invalid. Check that they match.</string>
     <string name="nginx_package_path">Server ZIP path</string>

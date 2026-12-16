@@ -182,10 +182,13 @@ class NginxTaskFlowTest {
     @Test fun taskReplacementWithdrawsOldConfirmationAndButtonCancelsOnlyNewTask() {
         start()
         requestButton().performScrollTo().performClick()
+        rule.onNode(hasText(text(R.string.common_back)) and hasAnyAncestor(isDialog())).performClick()
+        rule.runOnIdle { assertNull(model.cancellation); assertTrue(sent.isEmpty()) }
+        requestButton().performScrollTo().performClick()
         val old = requireNotNull(model.cancellation)
         rule.onNodeWithText(install.operationId).assertIsDisplayed()
         rule.runOnUiThread {
-            current = install.copy(operationId = "66666666-6666-6666-6666-666666666666")
+            current = install.copy(operationId = "66666666-6666-6666-6666-666666666666", kind = InstallationKind.Upgrade)
             model.refresh()
         }
         rule.waitUntil(5_000) { !model.state.busy && model.state.installationVerified }
@@ -193,6 +196,9 @@ class NginxTaskFlowTest {
         rule.runOnIdle { model.cancel(old); assertTrue(sent.isEmpty()) }
         requestButton().performScrollTo().performClick()
         rule.onNodeWithText(current.operationId).assertIsDisplayed()
+        val upgrade = InstrumentationRegistry.getInstrumentation().targetContext.getString(
+            R.string.installation_action, text(R.string.installation_kind_upgrade))
+        rule.onNode(hasText(upgrade) and hasAnyAncestor(isDialog())).assertIsDisplayed()
         rule.waitForIdle()
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         instrumentation.uiAutomation.waitForIdle(500, 5_000)
@@ -202,7 +208,7 @@ class NginxTaskFlowTest {
                 screenshot.compress(Bitmap.CompressFormat.PNG, 100, it)
             }
         } finally { screenshot.recycle() }
-        rule.onNode(hasText(text(R.string.nginx_confirm)) and hasClickAction()).performClick()
+        rule.onNode(hasText(text(R.string.operations_request_cancel)) and hasAnyAncestor(isDialog())).performClick()
         rule.waitUntil(5_000) { !model.state.busy && sent.size == 1 }
         rule.runOnIdle { assertEquals(listOf(current.operationId), sent); assertFalse(model.state.installationVerified) }
     }
@@ -215,6 +221,8 @@ class NginxTaskFlowTest {
             }
             rule.runOnUiThread { model.requestCancellation(if (webTask) NginxCancellation.Web(owner, web) else NginxCancellation.Installation(owner, current)) }
             val old = requireNotNull(model.cancellation)
+            rule.onNodeWithText(text(if (webTask) R.string.nginx_cancel_web_title else R.string.nginx_cancel_installation_title)).assertIsDisplayed()
+            rule.onNode(hasText(text(R.string.operations_request_cancel)) and hasAnyAncestor(isDialog())).assertIsEnabled()
             rule.onNodeWithText(text(R.string.operations_cancel_explanation)).assertIsDisplayed()
             val before = reads
             Thread.sleep(2_000)
