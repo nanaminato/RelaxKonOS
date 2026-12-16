@@ -4,7 +4,6 @@ import app.relaxkonos.mobile.core.foldSearchWidth
 import androidx.activity.compose.BackHandler
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.input.InputMode
-import androidx.compose.ui.input.key.*
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -117,6 +116,8 @@ internal fun HelpContent(
     val preferTasks = term.isNotEmpty() && ranked.firstOrNull()?.first?.let { it <= 1 } == true
     val tasks = features.isNotEmpty() || (capabilities == null && matches(R.string.help_tasks_title, R.string.help_sign_in))
     val firstTask = remember { FocusRequester() }
+    val lastTask = remember { FocusRequester() }
+    val taskSearch = term.isNotEmpty() && features.isNotEmpty() && (preferTasks || !(connect || install || packages))
     val noMatches = !connect && !install && !packages && !tasks && !recovery && guides.isEmpty()
     BoxWithConstraints(modifier.fillMaxSize()) {
         val short = maxHeight < 240.dp * LocalDensity.current.fontScale.coerceAtLeast(1f)
@@ -156,19 +157,21 @@ internal fun HelpContent(
             OutlinedTextField(
                 input, { input = it }, Modifier.fillMaxWidth().focusRequester(field)
                     .onPlaced { fieldTop = it.positionInParent().y.toInt() }
-                    .onPreviewKeyEvent { event ->
-                        if (term.isEmpty() || features.isEmpty() || (!preferTasks && (connect || install || packages)) ||
-                            event.type != KeyEventType.KeyDown || event.key != Key.DirectionDown ||
-                            event.isCtrlPressed || event.isShiftPressed || event.isMetaPressed || event.isAltPressed
-                        ) return@onPreviewKeyEvent false
+                    .catalogNavigation(input, features.firstOrNull()?.route, features.lastOrNull()?.route,
+                        enabled = taskSearch || noMatches) { last, _ ->
                         keyboard?.hide()
-                        firstTask.requestFocus()
+                        when {
+                            noMatches -> focusSearch()
+                            last && features.size > 1 -> lastTask.requestFocus()
+                            else -> firstTask.requestFocus()
+                        }
                     },
                 singleLine = true, label = { Text(stringResource(R.string.help_search)) },
                 leadingIcon = { DesktopIcon(DesktopIcons.search, size = 20.dp) },
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                 keyboardActions = KeyboardActions(onSearch = {
                     keyboard?.hide()
+                    if (noMatches) input = input.copy(selection = TextRange(0, query.length), composition = null)
                     if (short && term.isNotEmpty()) scope.launch {
                         scroll.scrollTo(if (noMatches && inputMode.inputMode == InputMode.Keyboard) fieldTop else resultTop)
                     }
@@ -209,7 +212,11 @@ internal fun HelpContent(
                         key(feature.route) {
                             Column(
                                 Modifier.fillMaxWidth()
-                                    .then(if (index == 0) Modifier.focusRequester(firstTask) else Modifier)
+                                    .then(when (index) {
+                                        0 -> Modifier.focusRequester(firstTask)
+                                        features.lastIndex -> Modifier.focusRequester(lastTask)
+                                        else -> Modifier
+                                    })
                                     .onFocusChanged {
                                         if (it.isFocused) focusedRoute = feature.route
                                         else if (focusedRoute == feature.route) focusedRoute = null

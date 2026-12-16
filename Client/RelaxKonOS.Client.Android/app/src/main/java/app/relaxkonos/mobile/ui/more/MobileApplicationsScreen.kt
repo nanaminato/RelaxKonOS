@@ -10,7 +10,6 @@ import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.ui.input.key.*
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalFocusManager
@@ -186,11 +185,6 @@ private fun ApplicationsLayout(
                 val last = remember { FocusRequester() }
                 val result = remember { BringIntoViewRequester() }
                 val end = remember { BringIntoViewRequester() }
-                var fieldFocused by remember { mutableStateOf(false) }
-                var pending by remember(owner.sessionInstanceId, query, input.composition,
-                    matches.firstOrNull()?.second?.route, matches.lastOrNull()?.second?.route) {
-                    mutableStateOf<Pair<Key, Boolean>?>(null)
-                }
                 val scope = rememberCoroutineScope()
                 fun showResults(fromEnd: Boolean = false) {
                     keyboard?.hide()
@@ -212,29 +206,9 @@ private fun ApplicationsLayout(
                         else if (it.text.isNotEmpty() && origin == null) origin = scroll.value
                         input = it
                     },
-                    modifier = Modifier.fillMaxWidth().focusRequester(field).onFocusChanged {
-                        fieldFocused = it.isFocused
-                        if (!it.isFocused) pending = null
-                    }.onPreviewKeyEvent { event ->
-                        if (!fieldFocused || input.composition != null) return@onPreviewKeyEvent false
-                        val modified = event.isAltPressed || event.isCtrlPressed || event.isMetaPressed
-                        if (event.key == Key.Enter || event.key == Key.NumPadEnter) {
-                            val request = pending
-                            if (event.type == KeyEventType.KeyUp && request?.first == event.key) {
-                                pending = null
-                                if (!modified) showResults(request.second)
-                                return@onPreviewKeyEvent true
-                            }
-                            if (event.type != KeyEventType.KeyDown || modified) return@onPreviewKeyEvent false
-                            if (event.nativeKeyEvent.repeatCount == 0) pending = event.key to event.isShiftPressed
-                            return@onPreviewKeyEvent true
-                        }
-                        if (event.type != KeyEventType.KeyDown || modified || event.isShiftPressed ||
-                            (event.key != Key.DirectionDown && event.key != Key.DirectionUp)
-                        ) return@onPreviewKeyEvent false
-                        if (event.nativeKeyEvent.repeatCount == 0) showResults(event.key == Key.DirectionUp)
-                        true
-                    },
+                    modifier = Modifier.fillMaxWidth().focusRequester(field)
+                        .catalogNavigation(input, matches.firstOrNull()?.second?.route, matches.lastOrNull()?.second?.route,
+                            session = owner.sessionInstanceId) { fromEnd, _ -> showResults(fromEnd) },
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                     keyboardActions = KeyboardActions(onSearch = { showResults() }),
                     singleLine = true,

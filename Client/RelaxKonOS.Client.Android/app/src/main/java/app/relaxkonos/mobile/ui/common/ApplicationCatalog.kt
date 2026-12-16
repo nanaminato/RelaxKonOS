@@ -184,10 +184,6 @@ internal fun ApplicationCatalog(applications: List<CatalogApplication>, modifier
                 focusSearch()
             } else focusResults(target)
         }
-        var fieldFocused by remember { mutableStateOf(false) }
-        var pendingEnter by remember(query, input.composition, matches.firstOrNull()?.id, matches.lastOrNull()?.id) {
-            mutableStateOf<Pair<Key, CatalogEntry>?>(null)
-        }
         val keys = Modifier.searchShortcuts(query, ::focusSearch, ::clearSearch)
         Column(
             if (short) keys.verticalScroll(scroll) else keys,
@@ -199,39 +195,15 @@ internal fun ApplicationCatalog(applications: List<CatalogApplication>, modifier
                 value = input, onValueChange = { input = it },
                 modifier = Modifier.fillMaxWidth().semantics {
                     if (resultStatus != null) stateDescription = resultStatus
-                }.onSizeChanged { fieldHeight = it.height }.focusRequester(field).onFocusChanged {
-                    fieldFocused = it.isFocused
-                    if (!it.isFocused) pendingEnter = null
-                }.onPreviewKeyEvent { event ->
-                    // Keep repeats on the field until release so a held Enter cannot launch a tile.
-                    if (fieldFocused && (event.key == Key.Enter || event.key == Key.NumPadEnter)) {
-                        val pending = pendingEnter
-                        if (event.type == KeyEventType.KeyUp && pending?.first == event.key) {
-                            val target = pending.second
-                            pendingEnter = null
-                            submit(target)
-                            return@onPreviewKeyEvent true
+                }.onSizeChanged { fieldHeight = it.height }.focusRequester(field)
+                    .catalogNavigation(input, matches.firstOrNull()?.id, matches.lastOrNull()?.id) { last, submitKey ->
+                        val target = when {
+                            last -> CatalogEntry.Last
+                            submitKey || short || (term.isNotEmpty() && input.selection.length == query.length) -> CatalogEntry.First
+                            else -> CatalogEntry.Visible
                         }
-                        if (event.type == KeyEventType.KeyDown && !event.isAltPressed &&
-                            !event.isMetaPressed && !event.isCtrlPressed && input.composition == null
-                        ) {
-                            if (event.nativeKeyEvent.repeatCount == 0)
-                                pendingEnter = event.key to if (event.isShiftPressed) CatalogEntry.Last else CatalogEntry.First
-                            return@onPreviewKeyEvent true
-                        }
-                    }
-                    if (event.type != KeyEventType.KeyDown ||
-                        event.isAltPressed || event.isMetaPressed || event.isCtrlPressed || event.isShiftPressed
-                    ) return@onPreviewKeyEvent false
-                    val target = when (event.key) {
-                        Key.DirectionUp -> CatalogEntry.Last
-                        Key.DirectionDown -> if (short || (term.isNotEmpty() && input.selection.length == query.length))
-                            CatalogEntry.First else CatalogEntry.Visible
-                        else -> return@onPreviewKeyEvent false
-                    }
-                    if (event.nativeKeyEvent.repeatCount == 0) focusResults(target)
-                    true
-                },
+                        if (submitKey) submit(target) else focusResults(target)
+                    },
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                 keyboardActions = KeyboardActions(onSearch = { submit(CatalogEntry.First) }),

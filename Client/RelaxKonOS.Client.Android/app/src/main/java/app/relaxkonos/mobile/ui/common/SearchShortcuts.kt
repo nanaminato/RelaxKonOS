@@ -17,6 +17,10 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -110,5 +114,44 @@ internal fun searchClearIcon(query: String, enabled: Boolean = true, onClear: ()
         IconButton(onClick = onClear, enabled = enabled, modifier = Modifier.size(48.dp)) {
             Icon(Icons.Filled.Close, contentDescription = stringResource(R.string.catalog_clear_search))
         }
+    }
+}
+
+/** Enter moves on release so key repeats cannot activate the newly focused result. */
+@Composable
+internal fun Modifier.catalogNavigation(
+    input: TextFieldValue,
+    firstId: String?,
+    lastId: String?,
+    session: Any? = null,
+    enabled: Boolean = true,
+    onMove: (last: Boolean, submit: Boolean) -> Unit,
+): Modifier {
+    val focused = remember { mutableStateOf(false) }
+    val pending = remember(session, enabled, input.text, input.composition, firstId, lastId) {
+        mutableStateOf<Pair<Key, Boolean>?>(null)
+    }
+    return onFocusChanged {
+        focused.value = it.isFocused
+        if (!it.isFocused) pending.value = null
+    }.onPreviewKeyEvent { event ->
+        if (!enabled || !focused.value || input.composition != null) return@onPreviewKeyEvent false
+        val modified = event.isAltPressed || event.isCtrlPressed || event.isMetaPressed
+        if (event.key == Key.Enter || event.key == Key.NumPadEnter) {
+            val request = pending.value
+            if (event.type == KeyEventType.KeyUp && request?.first == event.key) {
+                pending.value = null
+                if (!modified) onMove(request.second, true)
+                return@onPreviewKeyEvent true
+            }
+            if (event.type != KeyEventType.KeyDown || modified) return@onPreviewKeyEvent false
+            if (event.nativeKeyEvent.repeatCount == 0) pending.value = event.key to event.isShiftPressed
+            return@onPreviewKeyEvent true
+        }
+        if (event.type != KeyEventType.KeyDown || modified || event.isShiftPressed ||
+            (event.key != Key.DirectionDown && event.key != Key.DirectionUp)
+        ) return@onPreviewKeyEvent false
+        if (event.nativeKeyEvent.repeatCount == 0) onMove(event.key == Key.DirectionUp, false)
+        true
     }
 }

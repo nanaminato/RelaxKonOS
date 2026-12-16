@@ -43,8 +43,21 @@ class HelpScreenTest {
             }
         }
         val field = rule.onNode(hasSetTextAction())
-        field.performTextInput("Ｄｏｃｋｅｒ")
+        field.performTextInput("no-result-7842")
         rule.runOnIdle { mode.requestInputMode(InputMode.Keyboard) }
+        field.performImeAction()
+        field.assertIsFocused().performTextInput(label(R.string.help_tasks_title))
+        field.assertTextContains(label(R.string.help_tasks_title)).performKeyInput {
+            keyDown(Key.ShiftLeft)
+            keyDown(Key.NumPadEnter)
+        }
+        field.assertIsFocused().performKeyInput {
+            keyUp(Key.NumPadEnter)
+            keyUp(Key.ShiftLeft)
+        }
+        rule.onNode(hasText(label(R.string.more_diagnostics)) and hasClickAction())
+            .assertIsFocused().assertIsDisplayed().performKeyInput { withKeyDown(Key.CtrlLeft) { pressKey(Key.F) } }
+        field.assertIsFocused().performTextInput("Ｄｏｃｋｅｒ")
         field.assertTextContains("Ｄｏｃｋｅｒ").performKeyInput { pressKey(Key.DirectionDown) }
         val task = rule.onNode(hasText(label(R.string.docker_title)) and
             hasText(label(R.string.docker_subtitle)) and hasClickAction())
