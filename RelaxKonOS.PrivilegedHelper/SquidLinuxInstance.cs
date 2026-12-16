@@ -1,8 +1,5 @@
-using System.Diagnostics;
 using RelaxKonOS.Protocol.GatewayProxy;
 using System.Globalization;
-using System.Text;
-using Microsoft.Win32.SafeHandles;
 
 namespace RelaxKonOS.PrivilegedHelper;
 
@@ -42,9 +39,8 @@ internal sealed partial class SquidLinuxSource
                 new FileInfo("/proc/self/ns/mnt").LinkTarget is not { } mount ||
                 new FileInfo(proc + "/ns/mnt").LinkTarget != mount) return new(SquidServiceState.Unknown);
             // Follow only this kernel-owned executable reference, never a configuration path.
-            var fd = openat(-100, proc + "/exe", PathOnly | CloseOnExec);
-            if (fd < 0) return new(SquidServiceState.Unknown);
-            using var process = new SafeFileHandle((IntPtr)fd, true);
+            using var process = OpenProcessImage(unit.Pid);
+            if (process == null) return new(SquidServiceState.Unknown);
             processStamp = Inspect(process, false).Stamp;
             if (processStamp != stamp) return new(SquidServiceState.Unknown);
             using var args = File.OpenRead(proc + "/cmdline");
@@ -66,41 +62,5 @@ internal sealed partial class SquidLinuxSource
         }
         return lines.Length == 2 && lines.Any(line => Owns(line, binary, false)) &&
             lines.Any(line => Owns(line, SquidInstanceProbe.Default, true));
-    }
-
-    private static async Task<string> ReadTextAsync(Stream stream, CancellationToken ct)
-    {
-        var buffer = new byte[65537];
-        var used = await stream.ReadAtLeastAsync(buffer, buffer.Length, throwOnEndOfStream: false, cancellationToken: ct);
-        if (used == buffer.Length) throw new IOException();
-        return new UTF8Encoding(false, true).GetString(buffer, 0, used);
-    }
-
-    private static async Task<string> CommandAsync(string binary, string[] args, CancellationToken ct)
-    {
-        using var pinned = Open(binary, false, ct);
-        var stamp = Inspect(pinned, false).Stamp;
-        var start = new ProcessStartInfo(binary)
-        {
-            UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true, WorkingDirectory = "/"
-        };
-        start.Environment.Clear();
-        start.Environment["LC_ALL"] = "C";
-        foreach (var argument in args) start.ArgumentList.Add(argument);
-        ct.ThrowIfCancellationRequested();
-        using var process = Process.Start(start) ?? throw new IOException();
-        try
-        {
-            var output = ReadTextAsync(process.StandardOutput.BaseStream, ct);
-            var error = ReadTextAsync(process.StandardError.BaseStream, ct);
-            await Task.WhenAll(output, error, process.WaitForExitAsync(ct)).WaitAsync(ct);
-            if (process.ExitCode != 0 || !string.IsNullOrWhiteSpace(await error)) throw new IOException();
-            Recheck(binary, pinned, false, stamp, ct);
-            return await output;
-        }
-        finally
-        {
-            if (!process.HasExited) process.Kill();
-        }
     }
 }

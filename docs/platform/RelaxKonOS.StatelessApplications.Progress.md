@@ -1,5 +1,9 @@
 # 内置应用无状态化实施记录
 
+## P3-05 · Linux 受信文件读取复用
+
+从 Squid 的 Helper 采样提取 [LinuxTrustedFiles](../../RelaxKonOS.PrivilegedHelper/LinuxTrustedFiles.cs)，共享逐级无链接打开、root 所有权与模式检查、文件身份复核、内核进程映像引用和有界命令输出。新增非规范路径拒绝，命令和目标仍由各应用在宿主内固定选择。Helper 和 Server.Tests Debug 构建、--squid-only 通过。Linux 系统调用待实机验证。
+
 ## P3-05 · 自持程序的启动与运行身份证据
 
 [FrpcExecutable](../../RelaxKonOS.Server/Tunnels/FrpcExecutable.cs) 将 Server 子进程采样接到受信程序摘要校验。Windows 隔离启动时持有程序与祖先句柄，按原 Process 对象保存启动证据，采样复核路径身份、参数、启动时间、当前信任摘要和主模块路径。Linux 只读核对已有子进程的 /proc 映像、挂载、设备、inode 和参数，不使用普通只读句柄保证启动前路径不可替换。
