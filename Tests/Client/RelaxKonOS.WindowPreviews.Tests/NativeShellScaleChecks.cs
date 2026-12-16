@@ -108,6 +108,23 @@ internal static class NativeShellScaleChecks
         await check("regular size restored", false);
     }
 
+    private static async Task PressNativeAsync(Window host, uint key, int scan)
+    {
+        var hwnd = host.TryGetPlatformHandle()!.Handle;
+        if (OperatingSystem.IsLinux())
+        {
+            X11PreviewInput.Press(hwnd, key);
+            await Task.Delay(60);
+        }
+        else
+        {
+            var flags = (scan << 16) | 1;
+            SendMessageW(hwnd, 0x100, key, flags);
+            SendMessageW(hwnd, 0x101, key, flags | unchecked((int)0xc0000000));
+        }
+        host.UpdateLayout();
+    }
+
     private static async Task CheckBarNavigationAsync(Window host, DesktopShellViewModel vm, SettingsWindowSession session)
     {
         var bar = host.FindControl<Border>("ConnectionBar")!;
@@ -136,21 +153,6 @@ internal static class NativeShellScaleChecks
                 throw new InvalidOperationException($"{name} glyph at {center} in {button.Bounds.Size}.");
         }
         var icon = host.FindControl<Control>("HostIcon")!;
-        var hwnd = host.TryGetPlatformHandle()!.Handle;
-        async Task Press(uint key, int scan)
-        {
-            if (OperatingSystem.IsLinux())
-            {
-                X11PreviewInput.Press(hwnd, key);
-                await Task.Delay(60);
-                host.UpdateLayout();
-                return;
-            }
-            var flags = (scan << 16) | 1;
-            SendMessageW(hwnd, 0x100, key, flags);
-            SendMessageW(hwnd, 0x101, key, flags | unchecked((int)0xc0000000));
-            host.UpdateLayout();
-        }
         double Left() => bar.TranslatePoint(default, host)!.Value.X;
         var opener = host.FindControl<Button>("InfoButton")!;
         var server = host.FindControl<TextBlock>("ConnectionServerLabel")!;
@@ -170,32 +172,32 @@ internal static class NativeShellScaleChecks
         var panel = host.FindControl<Border>("ConnectionInfo")!;
         panel.DataContext = vm;
         if (!opener.Focus(Avalonia.Input.NavigationMethod.Tab)) throw new InvalidOperationException("Cannot focus connection info.");
-        await Press(0x0d, 0x1c); // Enter
+        await PressNativeAsync(host, 0x0d, 0x1c); // Enter
         if (!panel.IsEffectivelyVisible || !host.FindControl<Button>("CloseConnectionInfo")!.IsFocused ||
             host.FindControl<SelectableTextBlock>("ConnectionServerValue")!.Text != session.BaseUrl ||
             host.FindControl<SelectableTextBlock>("ConnectionUserValue")!.Text != session.User.Username)
             throw new InvalidOperationException("Keyboard connection details lost the original values or focus.");
-        await Press(0x1b, 0x01); // Escape
+        await PressNativeAsync(host, 0x1b, 0x01); // Escape
         if (panel.IsVisible || !opener.IsFocused) throw new InvalidOperationException("Escape did not return to connection info.");
         if (!host.FindControl<Button>("PinButton")!.Focus(Avalonia.Input.NavigationMethod.Tab))
             throw new InvalidOperationException("Cannot focus connection bar pin.");
-        await Press(0x09, 0x0f); // Tab
+        await PressNativeAsync(host, 0x09, 0x0f); // Tab
         if (!handle.IsFocused || handle.BorderBrush == null)
             throw new InvalidOperationException("Tab did not reveal the connection bar handle focus outline.");
-        await Press(0x24, 0x147); // Home
+        await PressNativeAsync(host, 0x24, 0x147); // Home
         var left = Left();
         if (left < icon.TranslatePoint(new Point(icon.Bounds.Width, 0), host)!.Value.X)
             throw new InvalidOperationException("Connection bar overlaps the host icon.");
-        await Press(0x27, 0x14d); // Right
+        await PressNativeAsync(host, 0x27, 0x14d); // Right
         if (Left() <= left) throw new InvalidOperationException("Right did not move the connection bar.");
-        await Press(0x25, 0x14b); // Left
+        await PressNativeAsync(host, 0x25, 0x14b); // Left
         if (Math.Abs(Left() - left) > 0.5) throw new InvalidOperationException("Left did not reverse Right.");
-        await Press(0x23, 0x14f); // End
+        await PressNativeAsync(host, 0x23, 0x14f); // End
         var right = Left();
         if (right <= left || bar.TranslatePoint(new Point(bar.Bounds.Width, 0), host)!.Value.X >
             caption.TranslatePoint(default, host)!.Value.X + 0.5)
             throw new InvalidOperationException("Connection bar overlaps the window actions.");
-        await Press(0x20, 0x39); // Space
+        await PressNativeAsync(host, 0x20, 0x39); // Space
         if (!handle.IsFocused || Math.Abs(Left() - Math.Clamp((host.ClientSize.Width - bar.Bounds.Width) / 2, left, right)) > 1)
             throw new InvalidOperationException("Connection bar did not reset with focus intact.");
     }
@@ -1051,10 +1053,7 @@ internal static class NativeShellScaleChecks
                     var clearSearch = shell.View.GetVisualDescendants().OfType<Button>()
                         .Single(b => b.Name == "ClearLauncherSearch" && b.IsEffectivelyVisible);
                     CheckVisible(clearSearch, shell.View);
-                    search.RaiseEvent(new Avalonia.Input.KeyEventArgs
-                    {
-                        RoutedEvent = Avalonia.Input.InputElement.KeyDownEvent, Key = Avalonia.Input.Key.Enter
-                    });
+                    await PressNativeAsync(host, 0x0d, 0x1c); // Enter
                     if (!search.IsFocused || search.SelectedText != miss)
                         throw new InvalidOperationException($"Unmatched query not selected in {shell.Descriptor.Id} at {scale}%.");
                     if (scale is 100 or 200) CaptureScale($"launcher-empty-{scale}");
