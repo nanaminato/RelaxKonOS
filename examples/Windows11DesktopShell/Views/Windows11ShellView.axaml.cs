@@ -65,6 +65,7 @@ public partial class Windows11ShellView : UserControl
             if (launcher is not null)
             {
                 launcher.PropertyChanged -= LauncherChanged;
+                launcher.DisplaySettingsOpening -= RestorePanelOpener;
                 launcher.WorkspaceActionsHiding -= MoveQuickFocus;
                 launcher.SearchChanging -= FocusSearch;
                 launcher.LauncherItemsChanging -= RememberApp;
@@ -79,6 +80,7 @@ public partial class Windows11ShellView : UserControl
             if (launcher is not null)
             {
                 launcher.PropertyChanged += LauncherChanged;
+                launcher.DisplaySettingsOpening += RestorePanelOpener;
                 launcher.WorkspaceActionsHiding += MoveQuickFocus;
                 launcher.SearchChanging += FocusSearch;
                 launcher.LauncherItemsChanging += RememberApp;
@@ -396,6 +398,11 @@ public partial class Windows11ShellView : UserControl
     private void DismissPanel(Windows11ShellViewModel vm)
     {
         vm.CloseFlyoutsCommand.Execute(null);
+        RestorePanelOpener();
+    }
+
+    private void RestorePanelOpener()
+    {
         _panelOpener?.Focus();
         _panelOpener = null;
     }

@@ -1594,6 +1594,8 @@ internal static class ApplicationReadinessShellChecks
                     requests++;
                     return Task.CompletedTask;
                 };
+                Check(Equals(configure.Content, LocalizedText.Get("shell.launcher.adjust_filter")),
+                    kind + " names the filter action.");
                 Check(Avalonia.Automation.AutomationProperties.GetHelpText(configure) == LocalizedText.Get("shell.launcher.filtered_apps"),
                     "Filter settings expose the reason for hidden matches.");
                 Move(Key.Up, PhysicalKey.ArrowUp);

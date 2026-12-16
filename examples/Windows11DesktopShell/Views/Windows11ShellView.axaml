@@ -337,7 +337,7 @@
                             <Button Classes="start-tile" AutomationProperties.Name="{Binding Personalization}" Command="{Binding OpenPersonalizationCommand}">
                                 <StackPanel Spacing="7"><Path Data="{StaticResource IconSun}" Stroke="{DynamicResource AccentBrush}" StrokeThickness="1.8" Fill="Transparent" Width="26" Height="26" Stretch="Uniform" HorizontalAlignment="Center" /><TextBlock Classes="primary" Text="{Binding Personalization}" FontSize="12" TextWrapping="Wrap" TextAlignment="Center" /></StackPanel>
                             </Button>
-                            <Button Classes="start-tile" AutomationProperties.Name="{Binding DisplaySettings}" IsVisible="{Binding IsWorkspaceDesktop}" Command="{Binding OpenDisplaySettingsCommand}">
+                            <Button x:Name="StartDisplaySettings" Classes="start-tile" AutomationProperties.Name="{Binding DisplaySettings}" IsVisible="{Binding IsWorkspaceDesktop}" Command="{Binding OpenDisplaySettingsCommand}">
                                 <StackPanel Spacing="7"><Path Data="{StaticResource IconDisplay}" Stroke="{DynamicResource AccentBrush}" StrokeThickness="1.8" Fill="Transparent" Width="27" Height="27" Stretch="Uniform" HorizontalAlignment="Center" /><TextBlock Classes="primary" Text="{Binding DisplaySettings}" FontSize="12" TextWrapping="Wrap" TextAlignment="Center" /></StackPanel>
                             </Button>
                             <Button Classes="start-tile" AutomationProperties.Name="{Binding RefreshDesktop}" Command="{Binding RefreshDesktopCommand}">
@@ -393,7 +393,7 @@
                     <ScrollViewer Grid.Row="2" Grid.ColumnSpan="2" IsVisible="{Binding HasFilteredMatches}" HorizontalScrollBarVisibility="Disabled">
                         <StackPanel x:Name="FilterNotice" Spacing="8">
                             <TextBlock AutomationProperties.LiveSetting="Polite" Text="{Binding FilteredApps}" TextWrapping="Wrap" Foreground="{DynamicResource TextSecondaryBrush}" />
-                            <Button x:Name="ConfigureLauncherFilter" Classes="primary" AutomationProperties.HelpText="{Binding FilteredApps}" Command="{Binding ConfigureLauncherFilterCommand}" Content="{Binding DisplaySettings}" />
+                            <Button x:Name="ConfigureLauncherFilter" Classes="primary" AutomationProperties.HelpText="{Binding FilteredApps}" Command="{Binding ConfigureLauncherFilterCommand}" Content="{Binding AdjustFilter}" />
                         </StackPanel>
                     </ScrollViewer>
                     <Border x:Name="StartFooter" Grid.Row="3" Grid.ColumnSpan="2" Background="{DynamicResource SurfaceHoverBrush}" BorderBrush="{DynamicResource BorderDefaultBrush}" BorderThickness="0,1,0,0"

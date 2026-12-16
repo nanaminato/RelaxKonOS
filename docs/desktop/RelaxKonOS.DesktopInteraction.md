@@ -55,15 +55,15 @@
 
 ## Shell API 1.10
 
-启动器查到因“仅显示已就绪应用”而隐藏的应用时，可从提示进入桌面显示设置。宿主将该选项滚入可视区并聚焦，保持原值。用户可按空格切换，保存后才生效。Esc 取消设置。
+启动器查到因“仅显示已就绪应用”而隐藏的应用时，可从提示选择“调整应用筛选”进入桌面显示设置。宿主将该选项滚入可视区并聚焦，保持原值。用户可按空格切换，保存后才生效。Esc 取消设置。
 
-外部桌面从隐藏应用提示调用 `IShellOverlayService.ShowDesktopDisplaySettingsAsync(focusReadyApps: true)`。桌面菜单、开始菜单常规入口和快速设置传入 `false`，保留常规打开位置。
+外部桌面从隐藏应用提示调用 `IShellOverlayService.ShowDesktopDisplaySettingsAsync(focusReadyApps: true)`。桌面菜单、开始菜单常规入口和快速设置传入 `false`，保留常规打开位置。Windows 11 示例在弹窗关闭后将键盘焦点还给打开面板的任务栏按钮。
 
 工作区桌面空白处菜单提供“新建文件夹”，桌面获得焦点时可按 Ctrl+Shift+N。始终在桌面目录创建，选中的文件夹不改变目标位置。SSH 桌面不提供此操作。
 
 文件管理器和 SSH 文件浏览器在当前目录中使用 Ctrl+Shift+N 新建文件夹。命令收进“更多”时仍显示快捷键。SSH 文件浏览器在编辑文本、忙碌或选择安装包时不响应此快捷键。从文件列表打开命名框后按 Esc，焦点回到原列表。
 
-外部桌面通过 `IShellActions.CreateDesktopFolderAsync` 调用宿主命名对话框。宿主按目标文件系统校验名称，取消、退出登录或切换工作区后不写入。创建成功后刷新桌面，失败时提示检查名称和写入权限。Windows 11 示例包已更新至 1.10.0。
+外部桌面通过 `IShellActions.CreateDesktopFolderAsync` 调用宿主命名对话框。宿主按目标文件系统校验名称，取消、退出登录或切换工作区后不写入。创建成功后刷新桌面，失败时提示检查名称和写入权限。Windows 11 示例包已更新至 1.10.1。
 
 内置桌面时钟面板与 Windows 11 快速设置使用 `FullDateText` 展示完整日期，任务栏优先显示 `DateText` 自定义格式。四套桌面共用 `TrayDateLabel`，在日期宽度超出预留空间时改用 `CompactDateText` 显示服务器所在时区的月日，提示和无障碍说明保留自定义日期。外置桌面通过 `ShellDesktopState.HostZoneText` 获取宿主时区显示文本。时区变化会独立更新桌面状态，即使时钟和日期文本未变。Windows 11 示例在快速设置展开时更新此行，收到空字符串时隐藏它。
 

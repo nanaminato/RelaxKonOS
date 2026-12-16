@@ -581,7 +581,7 @@ public sealed class DesktopShellOverlayService : IShellOverlayService
     private DesktopShellViewModel? _vm;
     public void Configure(DesktopShellViewModel vm)
     {
-        _vm = vm;
+        ConfigureDisplay(vm, App.Services.GetRequiredService<ApplicationManager>());
         vm.RequestDesktopConfirmAsync = (title, message, confirm) => Dialog<bool>(vm, title, new Size(460, 220), done => new ConfirmDialogView
         { DataContext = new ConfirmDialogViewModel(message, done, confirm) }).ContinueWith(task => task.Result == true);
         vm.RequestDesktopFolderNameAsync = directory => Dialog<string>(vm, LocalizedText.Get("explorer.new_folder"), new Size(460, 240), done => new TextInputDialogView
@@ -621,7 +621,11 @@ public sealed class DesktopShellOverlayService : IShellOverlayService
             return new StackPanel { Margin = new Avalonia.Thickness(20), Spacing = 16, Children =
                 { new TextBlock { Text = message, TextWrapping = Avalonia.Media.TextWrapping.Wrap }, button } };
         });
-        var applications = App.Services.GetRequiredService<ApplicationManager>();
+    }
+
+    internal void ConfigureDisplay(DesktopShellViewModel vm, ApplicationManager applications)
+    {
+        _vm = vm;
         Task<bool> ShowDisplayAsync(bool firstTime, bool focusReadyApps) => vm.WindowManager.ShowShellDialogAsync<bool>(
             LocalizedText.Get(firstTime ? "shell.desktop_display.welcome_title" : "shell.desktop_display.title"),
             dialog =>

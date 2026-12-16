@@ -39,8 +39,8 @@ public sealed class Windows11ShellViewModel : ObservableObject, IDisposable
         OpenSettingsCommand = new DelegateCommand(() => RunAfterClosingFlyouts(() => _context.Actions.OpenSettings(SettingsRoute.Root)));
         OpenPersonalizationCommand = new DelegateCommand(() => RunAfterClosingFlyouts(() => _context.Actions.OpenSettings(SettingsRoute.Personalization)));
         OpenTimeLanguageCommand = new DelegateCommand(() => RunAfterClosingFlyouts(() => _context.Actions.OpenSettings(SettingsRoute.TimeLanguage)));
-        OpenDisplaySettingsCommand = new DelegateCommand(() => RunAfterClosingFlyoutsAsync(() => _context.Overlays.ShowDesktopDisplaySettingsAsync(focusReadyApps: false)));
-        ConfigureLauncherFilterCommand = new DelegateCommand(() => RunAfterClosingFlyoutsAsync(() => _context.Overlays.ShowDesktopDisplaySettingsAsync(focusReadyApps: true)));
+        OpenDisplaySettingsCommand = new DelegateCommand(() => OpenDisplaySettingsAsync(focusReadyApps: false));
+        ConfigureLauncherFilterCommand = new DelegateCommand(() => OpenDisplaySettingsAsync(focusReadyApps: true));
         RefreshDesktopCommand = new DelegateCommand(() => RunAfterClosingFlyoutsAsync(() => _context.Actions.RefreshDesktopAsync()));
         ShowDesktopCommand = new DelegateCommand(() => RunAfterClosingFlyouts(_context.Actions.ShowDesktop));
         ToggleTaskbarApplicationCommand = new DelegateCommand<ShellTaskbarEntry>(entry =>
@@ -209,7 +209,8 @@ public sealed class Windows11ShellViewModel : ObservableObject, IDisposable
     public bool HasSearchText => SearchQuery.Length > 0;
     public bool IsSearching => !string.IsNullOrWhiteSpace(SearchQuery);
     public bool IsWorkspaceDesktop => _context.State.Desktop?.IsWorkspaceDesktop == true;
-    public string FilteredApps => T("start.filtered_apps", "The ready-only filter hides matching apps.");
+    public string FilteredApps => T("start.filtered_apps", "Matching apps are hidden by the ready-only filter.");
+    public string AdjustFilter => T("start.adjust_filter", "Adjust app filter");
     public bool HasFilteredMatches { get; private set; }
     public bool IsCatalogEmpty => IsAllAppsOpen && !IsSearching && Applications.Count == 0;
     public string EmptyCatalog => T("start.empty_catalog", "No applications available");
@@ -266,6 +267,16 @@ public sealed class Windows11ShellViewModel : ObservableObject, IDisposable
         CloseFlyouts();
         action();
     }
+    internal event Action? DisplaySettingsOpening;
+
+    private Task OpenDisplaySettingsAsync(bool focusReadyApps)
+    {
+        var fromPanel = IsStartOpen || IsQuickSettingsOpen;
+        CloseFlyouts();
+        if (fromPanel) DisplaySettingsOpening?.Invoke();
+        return _context.Overlays.ShowDesktopDisplaySettingsAsync(focusReadyApps);
+    }
+
     private async Task RunAfterClosingFlyoutsAsync(Func<Task> action)
     {
         CloseFlyouts();

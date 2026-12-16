@@ -78,7 +78,9 @@ internal static class ShellPackageStartupChecks
         Wait(store.SaveAsync(requested, descriptor.PackageId, descriptor.Version));
         using var overview = new WindowOverviewController(windows);
         using var coordinator = new SystemUiCoordinator(windows, overview);
-        var runtime = new ShellRuntime(catalog, windows, settings, store, null!, coordinator);
+        var overlays = new DesktopShellOverlayService();
+        overlays.ConfigureDisplay(workspace, applications);
+        var runtime = new ShellRuntime(catalog, windows, settings, store, overlays, coordinator);
         var host = new ContentControl();
         var window = new Window { Width = 800, Height = 520, Content = host };
         const BindingFlags fields = BindingFlags.Instance | BindingFlags.NonPublic;
@@ -315,17 +317,49 @@ internal static class ShellPackageStartupChecks
             if (!filter.IsFocused) throw new InvalidOperationException("Compact filter action is unreachable.");
             CheckFilterAlignment();
             Capture("installed-filter-compact");
+            if (!Equals(filter.Content, RelaxKonOS.Client.Localization.LocalizedText.Get("shell.launcher.adjust_filter")))
+                throw new InvalidOperationException("Installed filter action does not identify its destination.");
+            Press(Key.Enter, PhysicalKey.Enter);
+            Pump();
+            var display = window.GetVisualDescendants().OfType<DesktopDisplayDialogs>().Single();
+            var ready = display.FindControl<CheckBox>("ReadyAppsToggle")!;
+            if (!ready.IsFocused || ready.IsChecked != true || view.FindControl<Grid>("StartLayer")!.IsVisible)
+                throw new InvalidOperationException("Installed Start did not focus the active readiness filter.");
+            Capture("installed-filter-settings");
+            Press(Key.Escape, PhysicalKey.Escape);
+            Pump();
+            var deadline = DateTime.UtcNow.AddSeconds(3);
+            while (display.IsAttachedToVisualTree() && DateTime.UtcNow < deadline) { Pump(); Thread.Sleep(1); }
+            if (!workspaceSettings.OnlyReadyApplications || display.IsAttachedToVisualTree())
+                throw new InvalidOperationException("Cancelling the filter changed the desktop or left the dialog open.");
             workspaceSettings.OnlyReadyApplications = false;
             Pump();
-            Press(Key.Escape, PhysicalKey.Escape);
             if (!view.FindControl<Button>("SearchButton")!.IsFocused)
                 throw new InvalidOperationException("Compact Start failed to return focus to Search.");
+            Console.WriteLine("PASS: installed filtered search focuses the readiness toggle and Escape restores Search.");
             Console.WriteLine("PASS: the installed taskbar opens host task view and switches to the requested window.");
             Console.WriteLine("PASS: Retry loaded the installed Windows 11 view in its package context.");
 
             window.Width = 960;
             window.Height = 640;
             Pump();
+            foreach (var (opener, action) in new[] { ("StartButton", "StartDisplaySettings"), ("QuickSettingsButton", "QuickDisplaySettings") })
+            {
+                Click(opener);
+                var button = view.FindControl<Button>(action)!;
+                if (!button.IsEffectivelyVisible || !button.Focus())
+                    throw new InvalidOperationException($"Installed {action} cannot take focus.");
+                Press(Key.Enter, PhysicalKey.Enter);
+                var regular = window.GetVisualDescendants().OfType<DesktopDisplayDialogs>().Single();
+                if (regular.FindControl<CheckBox>("ReadyAppsToggle")!.IsFocused)
+                    throw new InvalidOperationException($"Regular {action} jumped to the readiness filter.");
+                Press(Key.Escape, PhysicalKey.Escape);
+                deadline = DateTime.UtcNow.AddSeconds(3);
+                while (regular.IsAttachedToVisualTree() && DateTime.UtcNow < deadline) { Pump(); Thread.Sleep(1); }
+                if (regular.IsAttachedToVisualTree() || !view.FindControl<Button>(opener)!.IsFocused)
+                    throw new InvalidOperationException($"Closing {action} did not restore {opener}.");
+                Console.WriteLine($"PASS: installed {action} restores {opener}.");
+            }
             var draft = new TextBox { Text = "Unsaved draft", ClearSelectionOnLostFocus = false };
             var document = windows.Create(new WindowCreateOptions(new AppId("test.no-component"), "Draft", draft, bounds));
             Pump();
