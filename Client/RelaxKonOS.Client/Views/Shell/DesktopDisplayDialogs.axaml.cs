@@ -112,6 +112,11 @@ public partial class DesktopDisplayDialogs : UserControl
             AppList.Children.Add(appCheckBox);
         }
 
+        // Keyboard navigation can arrive before the queued TextChanged event.
+        AppSearch.PropertyChanged += (_, change) =>
+        {
+            if (change.Property == TextBox.TextProperty) FilterApps();
+        };
         UpdateAppsControls();
     }
 
@@ -181,10 +186,12 @@ public partial class DesktopDisplayDialogs : UserControl
         {
             ClearFilter();
         }
-        else if (e.Key is Key.Down or Key.Enter && e.KeyModifiers == KeyModifiers.None && AppSearch.IsFocused &&
-                 AppList.Children.FirstOrDefault(row => row.IsVisible) is CheckBox first)
+        else if (e.Key is Key.Up or Key.Down or Key.Enter && e.KeyModifiers == KeyModifiers.None && AppSearch.IsFocused)
         {
-            first.Focus(NavigationMethod.Directional);
+            var matches = AppList.Children.Where(row => row.IsVisible);
+            var target = e.Key == Key.Up ? matches.LastOrDefault() : matches.FirstOrDefault();
+            if (target != null) target.Focus(NavigationMethod.Directional);
+            else if (e.Key == Key.Enter) AppSearch.SelectAll();
         }
         else if (e.KeyModifiers == KeyModifiers.None && AppList.IsKeyboardFocusWithin &&
                  e.Key is Key.Up or Key.Down or Key.Home or Key.End or Key.PageUp or Key.PageDown)
@@ -228,7 +235,7 @@ public partial class DesktopDisplayDialogs : UserControl
 
     private readonly List<(AppVisibilityItem Item, CheckBox Row, TextBlock Reason)> _appRows = [];
 
-    private void AppSearch_OnTextChanged(object? sender, TextChangedEventArgs e)
+    private void FilterApps()
     {
         ClearAppSearch.IsVisible = !string.IsNullOrEmpty(AppSearch.Text);
         var query = AppSearch.Text ?? "";

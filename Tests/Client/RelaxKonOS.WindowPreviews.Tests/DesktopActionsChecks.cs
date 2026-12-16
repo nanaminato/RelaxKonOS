@@ -148,6 +148,23 @@ internal static class DesktopActionsChecks
             Click(clear);
             Dispatcher.UIThread.RunJobs();
             check(search.IsFocused && !clear.IsVisible, "Clearing returns focus to search.");
+            void ImmediateKey(Key key)
+            {
+                search.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = key });
+                search.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyUpEvent, Key = key });
+            }
+            search.Text = "missing";
+            ImmediateKey(Key.Enter);
+            check(search.IsFocused && search.SelectedText == "missing" && calls == 0,
+                "An immediate Enter selects an unmatched query without focusing stale rows or saving.");
+            search.Text = "actions.second";
+            ImmediateKey(Key.Down);
+            check(rows.Single(row => row.IsVisible).IsFocused, "Immediate Down focuses only the new result.");
+            search.Focus();
+            search.Text = "actions.fi";
+            ImmediateKey(Key.Up);
+            check(rows.Last(row => row.IsVisible).IsFocused && rows.Count(row => row.IsChecked == true) == 3,
+                "Immediate Up reaches the last match without changing checked apps.");
             search.Text = " ACTIONS.FI ";
             Dispatcher.UIThread.RunJobs();
             files.Focus();

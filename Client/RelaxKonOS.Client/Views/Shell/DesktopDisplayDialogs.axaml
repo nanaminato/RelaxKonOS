@@ -43,8 +43,7 @@
                     <Grid x:Name="SearchBar" IsVisible="False">
                         <TextBox x:Name="AppSearch" Padding="10,6,36,6"
                                  PlaceholderText="{loc:Loc shell.launcher.search_applications}"
-                                 AutomationProperties.Name="{loc:Loc shell.launcher.search_applications}"
-                                 TextChanged="AppSearch_OnTextChanged" />
+                                 AutomationProperties.Name="{loc:Loc shell.launcher.search_applications}" />
                         <Button x:Name="ClearAppSearch" IsVisible="False" HorizontalAlignment="Right"
                                 Width="32" Height="32" Padding="0" Background="Transparent"
                                 Click="ClearAppSearch_OnClick"
