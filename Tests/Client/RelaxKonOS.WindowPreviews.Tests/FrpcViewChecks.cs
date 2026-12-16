@@ -20,7 +20,8 @@ internal sealed class FrpcViewChecks : IServerFrpcObservation
         var summary = ObservationSummary.Create(DateTimeOffset.UtcNow, [new("frpc.instances", ObservationSourceStatus.Succeeded, [])]);
         var item = new FrpcInstanceDto(new('A', 128), new('B', 64), FrpcInstanceOrigin.ServerChild, false,
             new("frpc.bind", binding == null ? ActionAvailability.RequiresConfirmation : ActionAvailability.Denied, "confirm"),
-            new("frpc.unbind", binding == null ? ActionAvailability.Denied : ActionAvailability.RequiresConfirmation, "confirm"), binding);
+            new("frpc.unbind", binding == null ? ActionAvailability.Denied : ActionAvailability.RequiresConfirmation, "confirm"),
+            new("frpc.publish", binding == null ? ActionAvailability.Denied : ActionAvailability.RequiresConfirmation, "confirm"), binding);
         current = new(new(summary, [item, item with { InstanceRef = new('C', 128), Origin = FrpcInstanceOrigin.WindowsComponent,
             ConfigurationGap = true, Binding = null }]), [draft]);
         return Task.FromResult(current);
@@ -30,6 +31,8 @@ internal sealed class FrpcViewChecks : IServerFrpcObservation
     public bool CanBind(FrpcWorkspace workspace, FrpcInstanceDto instance, FrpcDraftDto profile) =>
         IsCurrent(workspace) && instance.Binding == null && profile == draft;
     public bool CanUnbind(FrpcWorkspace workspace, FrpcInstanceDto instance) => IsCurrent(workspace) && instance.Binding != null;
+    public bool CanPublish(FrpcWorkspace workspace, FrpcInstanceDto instance, FrpcDraftDto profile) =>
+        IsCurrent(workspace) && instance.Binding != null && !instance.ConfigurationGap && profile == draft;
     public Task<FrpcProxyView> DetailsAsync(FrpcWorkspace workspace, FrpcInstanceDto item, CancellationToken ct) =>
         wait?.Task ?? Task.FromResult(Details(item));
     private static FrpcProxyView Details(FrpcInstanceDto item) => new(item.InstanceRef, item.Revision, new('D', 64), 7000,
@@ -49,6 +52,19 @@ internal sealed class FrpcViewChecks : IServerFrpcObservation
         binding = null;
         return Task.FromResult(new FrpcBindingReceipt(item.InstanceRef, item.Binding!.Id, true, null, null));
     }
+
+    public Task<FrpcPublishReviewDto> PreviewPublishAsync(FrpcWorkspace workspace, FrpcInstanceDto item, FrpcDraftDto profile, CancellationToken ct) =>
+        Task.FromResult(new FrpcPublishReviewDto(item.InstanceRef, item.Revision, item.Binding!.Id, profile.Revision,
+            Guid.NewGuid(), DateTimeOffset.UtcNow.AddMinutes(2), 1, 2, new('E', 64)));
+
+    public Task<FrpcPublishReceiptDto> ApplyPublishAsync(FrpcWorkspace workspace, FrpcPublishReviewDto review, CancellationToken ct)
+    {
+        mutations++;
+        return Task.FromResult(new FrpcPublishReceiptDto(review.OperationId, FrpcPublishCommitState.Published, FrpcPublishOutcomeKind.Verified));
+    }
+
+    public Task<FrpcPublishReceiptDto> QueryPublicationAsync(Guid operationId, CancellationToken ct) =>
+        Task.FromResult(new FrpcPublishReceiptDto(operationId, FrpcPublishCommitState.Published, FrpcPublishOutcomeKind.Verified));
 
     internal static void Run(ShellSettings settings, ISystemLanguage language)
     {
@@ -101,6 +117,15 @@ internal sealed class FrpcViewChecks : IServerFrpcObservation
             if (client.mutations != 1 || vm.Instances.Count != 0 || vm.HasDetails) throw new Exception("Duplicate bind");
             vm.RefreshCommand.Execute(null);
             vm.Instance = vm.Instances[0];
+            vm.Draft = vm.Drafts[0];
+            vm.InspectCommand.Execute(null);
+            Dispatcher.UIThread.RunJobs();
+            if (!vm.CanPublish) throw new Exception("Missing publish action on bound draft");
+            vm.PreviewPublishCommand.Execute(null);
+            Dispatcher.UIThread.RunJobs();
+            if (!vm.CanConfirm || !vm.Confirmation.Contains("edge") || !vm.Confirmation.Contains("2"))
+                throw new Exception("Missing publish confirmation");
+            vm.CancelCommand.Execute(null);
             vm.ReviewCommand.Execute(null);
             if (!vm.CanUnbind || !vm.Confirmation.Contains("edge")) throw new Exception("Missing unlink target");
             vm.CancelCommand.Execute(null);

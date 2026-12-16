@@ -4,7 +4,9 @@ using Microsoft.AspNetCore.Authorization;
 using RelaxKonOS.Protocol.Common;
 using RelaxKonOS.Protocol.Tunnels;
 using RelaxKonOS.Server.Observations;
+using RelaxKonOS.Server.Secrets;
 using RelaxKonOS.Server.Tunnels;
+using RelaxKonOS.ServerModule.Tunnels.Contracts;
 
 namespace RelaxKonOS.Server.Endpoints;
 
@@ -90,4 +92,73 @@ internal static class FrpcObservationEndpoints
             }).RequireAuthorization(write ? "TunnelsManage" : "TunnelsRead");
         }
     }
+
+    internal static void MapFrpcPublication(this IEndpointRouteBuilder app)
+    {
+        foreach (var path in new[] { TunnelApiRoutes.PublishPreview, TunnelApiRoutes.PublishApply, TunnelApiRoutes.PublicationStatus })
+        {
+            var write = path != TunnelApiRoutes.PublicationStatus;
+            app.MapMethods(path, [write ? "POST" : "GET"], async (HttpContext http, ObservationScopeFactory scopes,
+                FrpcObserver observer, FrpcAccessStore store, DataProtectionSecretStore secrets, ITunnelExecution module,
+                FrpcPublicationTransaction tx, IAuthorizationService authorization, CancellationToken ct) =>
+            {
+                http.Response.Headers.CacheControl = "no-store";
+                if (http.Request.Query.Count != 0 || write && !http.Request.HasJsonContentType()) return Results.BadRequest();
+                var policy = ObservationPolicy.Tunnels;
+                var scope = await scopes.CreateAsync(http.User, policy, ct);
+                if (scope?.SessionId == null) return Results.Forbid();
+                async Task<bool> Manage() => (await authorization.AuthorizeAsync(http.User, null, "TunnelsManage")).Succeeded;
+                if (!await Manage()) return Results.Forbid();
+                async Task<bool> CanManage(CancellationToken _) =>
+                    await scopes.CreateAsync(http.User, policy, ct) == scope && await Manage();
+                try
+                {
+                    if (path == TunnelApiRoutes.PublishPreview)
+                    {
+                        var req = await http.Request.ReadFromJsonAsync<PreviewFrpcPublishRequest>(Wire, ct);
+                        if (req == null || !FrpcInstanceDto.ValidReference(req.InstanceRef) ||
+                            req.Revision is not { Length: 64 } || !req.Revision.All(char.IsAsciiHexDigitUpper) ||
+                            req.BindingId == Guid.Empty || req.ProfileRevision <= 0)
+                            return Results.BadRequest();
+                        var row = await observer.LocateAsync(store, scope, req.InstanceRef, ct);
+                        if (row == null || !row.CanPublish || !await CanManage(ct)) return Results.Forbid();
+                        var intent = new FrpcPublishIntent(req.InstanceRef, req.Revision, req.BindingId, req.ProfileRevision);
+                        var review = await store.PreviewPublishAsync(scope, intent, observer, secrets, module, CanManage, ct);
+                        if (!await CanManage(ct)) return Results.Forbid();
+                        if (review == null) return Results.Conflict();
+                        return Results.Ok(new FrpcPublishReviewDto(
+                            review.Intent.InstanceRef, review.Intent.Revision, review.Intent.BindingId,
+                            review.Intent.ProfileRevision, review.OperationId, review.ExpiresAt,
+                            review.PreviousCount, review.DesiredCount, review.Proof));
+                    }
+                    if (path == TunnelApiRoutes.PublishApply)
+                    {
+                        var req = await http.Request.ReadFromJsonAsync<ApplyFrpcPublishRequest>(Wire, ct);
+                        if (req?.Review == null || !req.Confirmed) return Results.BadRequest();
+                        req.Review.OnDeserialized();
+                        var dto = req.Review;
+                        var review = new FrpcPublishReview(
+                            new FrpcPublishIntent(dto.InstanceRef, dto.Revision, dto.BindingId, dto.ProfileRevision),
+                            dto.OperationId, dto.ExpiresAt, dto.PreviousCount, dto.DesiredCount, dto.Proof);
+                        var result = await tx.ApplyAsync(scope, review, CanManage, ct);
+                        if (result.Commit == FrpcCommitState.NotSubmitted && result.Outcome == FrpcPublishOutcome.Denied)
+                            return Results.Forbid();
+                        return Results.Ok(MapReceipt(review.OperationId, result));
+                    }
+                    if (!Guid.TryParse(http.Request.RouteValues["operationId"] as string, out var opId) || opId == Guid.Empty)
+                        return Results.BadRequest();
+                    var queried = await tx.QueryAsync(scope, opId, CanManage, ct);
+                    if (!await CanManage(ct)) return Results.Forbid();
+                    return queried == null ? Results.NotFound() : Results.Ok(MapReceipt(opId, queried));
+                }
+                catch (JsonException) { return Results.BadRequest(); }
+                catch (UnauthorizedAccessException) { return Results.Forbid(); }
+                catch (Exception e) when (e is IOException or Microsoft.Data.Sqlite.SqliteException or TimeoutException)
+                { return Results.StatusCode(503); }
+            }).RequireAuthorization("TunnelsManage");
+        }
+    }
+
+    private static FrpcPublishReceiptDto MapReceipt(Guid operationId, FrpcPublishResult result) =>
+        new(operationId, (FrpcPublishCommitState)(int)result.Commit, (FrpcPublishOutcomeKind)(int)result.Outcome);
 }

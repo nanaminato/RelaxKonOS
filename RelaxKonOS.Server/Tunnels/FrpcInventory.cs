@@ -11,6 +11,7 @@ internal sealed record FrpcTargetRow(Guid Generation, int Owner, string Service,
 {
     internal FrpcTarget Target => new((FrpcOwner)Owner, Service);
     internal bool CanBind => (Rights & (int)FrpcAccess.Bind) != 0;
+    internal bool CanPublish => (Rights & (int)FrpcAccess.Publish) != 0;
 }
 
 internal sealed partial class FrpcAccessStore
@@ -95,8 +96,10 @@ internal sealed partial class FrpcObserver
                 binding != null ? "frpc.alreadyBound" : null);
             var unbind = ActionDecisionEvaluator.Evaluate("frpc.unbind", manage && row.CanBind, true, true,
                 binding == null ? "frpc.notBound" : null);
+            var publish = ActionDecisionEvaluator.Evaluate("frpc.publish", manage && row.CanPublish, true, true,
+                binding == null ? "frpc.notBound" : view.ConfigurationGap ? "frpc.configurationGap" : null);
             items.Add(new(Locator(scope, row, view.Instance.InstanceRef) + view.Instance.InstanceRef, view.Instance.Revision, origin,
-                view.ConfigurationGap, bind, unbind, binding == null ? null : new(binding.Id, binding.ProfileId, binding.ProfileRevision)));
+                view.ConfigurationGap, bind, unbind, publish, binding == null ? null : new(binding.Id, binding.ProfileId, binding.ProfileRevision)));
             if (view.ConfigurationGap) issues.Add(new(source, "frpc.configurationGap", false));
             await store.AuditReadAsync(scope, row, ct);
         }

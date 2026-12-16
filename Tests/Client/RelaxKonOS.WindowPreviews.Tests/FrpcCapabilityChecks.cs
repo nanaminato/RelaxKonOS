@@ -15,7 +15,8 @@ internal sealed class FrpcCapabilityChecks : HttpMessageHandler
 {
     private readonly FrpcDraftDto draft = new(Guid.NewGuid(), "edge", 2, TunnelAuthKind.Token);
     private readonly Guid binding = Guid.NewGuid();
-    private static readonly string Reference = new('A', 128), Revision = new('B', 64);
+    private readonly Guid publishOp = Guid.NewGuid();
+    private static readonly string Reference = new('A', 128), Revision = new('B', 64), Proof = new('E', 64);
     private bool bound;
     private int calls, writes;
     private string? fault;
@@ -38,6 +39,7 @@ internal sealed class FrpcCapabilityChecks : HttpMessageHandler
             var item = new FrpcInstanceDto(Reference, Revision, FrpcInstanceOrigin.WindowsComponent, false,
                 new("frpc.bind", bound ? ActionAvailability.Denied : ActionAvailability.RequiresConfirmation, "confirm"),
                 new("frpc.unbind", bound ? ActionAvailability.RequiresConfirmation : ActionAvailability.Denied, "confirm"),
+                new("frpc.publish", bound ? ActionAvailability.RequiresConfirmation : ActionAvailability.Denied, "confirm"),
                 bound ? new(binding, draft.Id, draft.Revision) : null);
             body = new Observation<FrpcInstanceDto>(ObservationSummary.Create(DateTimeOffset.UtcNow,
                 [new("frpc.instances", ObservationSourceStatus.Succeeded, [])]), fault == "duplicate" ? [item, item] : [item]);
@@ -65,6 +67,25 @@ internal sealed class FrpcCapabilityChecks : HttpMessageHandler
             if (intent != new UnbindFrpcProfileRequest(Reference, binding)) throw new Exception("Wrong binding");
             body = new FrpcBindingReceipt(Reference, binding, true, null, null);
             bound = false;
+        }
+        else if (request.Method == HttpMethod.Post && route == TunnelApiRoutes.PublishPreview)
+        {
+            var intent = await request.Content!.ReadFromJsonAsync<PreviewFrpcPublishRequest>(RelaxKonOsJsonOptions.Default, ct);
+            if (intent != new PreviewFrpcPublishRequest(Reference, Revision, binding, draft.Revision))
+                throw new Exception("Wrong publish preview");
+            body = new FrpcPublishReviewDto(Reference, Revision, binding, draft.Revision, publishOp,
+                DateTimeOffset.UtcNow.AddMinutes(2), 1, 2, Proof);
+        }
+        else if (request.Method == HttpMethod.Post && route == TunnelApiRoutes.PublishApply)
+        {
+            writes++;
+            var req = await request.Content!.ReadFromJsonAsync<ApplyFrpcPublishRequest>(RelaxKonOsJsonOptions.Default, ct);
+            if (req?.Confirmed != true || req.Review.OperationId != publishOp) throw new Exception("Wrong publish apply");
+            body = new FrpcPublishReceiptDto(publishOp, FrpcPublishCommitState.Published, FrpcPublishOutcomeKind.Verified);
+        }
+        else if (request.Method == HttpMethod.Get && route == TunnelApiRoutes.PublicationStatus.Replace("{operationId:guid}", publishOp.ToString("D")))
+        {
+            body = new FrpcPublishReceiptDto(publishOp, FrpcPublishCommitState.Published, FrpcPublishOutcomeKind.Verified);
         }
         else throw new Exception("Unexpected tunnel operation");
         during?.Invoke();
@@ -136,6 +157,17 @@ internal sealed class FrpcCapabilityChecks : HttpMessageHandler
         handler.fault = null;
         var linked = await Read();
         var linkedItem = linked.Instances!.Items.Single();
+        var linkedDraft = linked.Drafts!.Single();
+        if (!client.CanPublish(linked, linkedItem, linkedDraft)) throw new Exception("Publish not enabled on bound draft");
+        var review = await client.PreviewPublishAsync(linked, linkedItem, linkedDraft, default);
+        await Reject<UnauthorizedAccessException>(() => client.ApplyPublishAsync(linked, review with { }, default));
+        var publishReceipt = await client.ApplyPublishAsync(linked, review, default);
+        if (publishReceipt.Outcome != FrpcPublishOutcomeKind.Verified) throw new Exception("Publish apply failed");
+        await Reject<UnauthorizedAccessException>(() => client.ApplyPublishAsync(linked, review, default));
+        if ((await client.QueryPublicationAsync(publishReceipt.OperationId, default)).Outcome != FrpcPublishOutcomeKind.Verified)
+            throw new Exception("Publish query failed");
+        linked = await Read();
+        linkedItem = linked.Instances!.Items.Single();
         if (!client.CanUnbind(linked, linkedItem) || !(await client.UnbindAsync(linked, linkedItem, default)).Removed)
             throw new Exception("Explicit unlink failed");
         handler.during = () => permissions.Granted.Remove(AppPermissions.ServerTunnelsManage);

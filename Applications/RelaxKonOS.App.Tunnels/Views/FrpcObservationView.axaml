@@ -51,6 +51,7 @@
                 DisplayMemberBinding="{ReflectionBinding Name}" IsEnabled="{Binding CanSelect}" AutomationProperties.Name="{loc:Loc tunnels.native.drafts}"/>
       <WrapPanel IsVisible="{Binding CanSelect}" ItemSpacing="8">
        <Button Content="{loc:Loc tunnels.native.link}" IsVisible="{Binding CanBind}" Command="{Binding ReviewCommand}"/>
+       <Button Content="{loc:Loc tunnels.native.publish}" IsVisible="{Binding CanPublish}" Command="{Binding PreviewPublishCommand}"/>
        <Button Content="{loc:Loc tunnels.native.unlink}" IsVisible="{Binding CanUnbind}" Command="{Binding ReviewCommand}"/>
       </WrapPanel>
       <StackPanel IsVisible="{Binding Confirming}" Spacing="8">

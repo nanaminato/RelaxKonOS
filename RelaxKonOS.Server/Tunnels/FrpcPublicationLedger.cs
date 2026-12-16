@@ -46,6 +46,21 @@ internal sealed partial class FrpcAccessStore
         return grant?.Generation == entry.Generation && (grant.Rights & (int)FrpcAccess.Publish) != 0 ? entry : null;
     }
 
+    internal async Task<FrpcPublicationEntry?> PublicationByIdAsync(ObservationScope scope, Guid operationId,
+        CancellationToken ct)
+    {
+        if (operationId == Guid.Empty) return null;
+        var principal = Principal(scope);
+        var entry = await db.Database.SqlQuery<FrpcPublicationEntry>($"""
+            SELECT Generation,Owner,Service,ProfileId,State
+            FROM frpc_publications
+            WHERE Id={operationId} AND Principal={principal}
+            """).SingleOrDefaultAsync(ct);
+        if (entry == null) return null;
+        var grant = await GrantAsync(scope, new((FrpcOwner)entry.Owner, entry.Service), ct);
+        return grant?.Generation == entry.Generation && (grant.Rights & (int)FrpcAccess.Publish) != 0 ? entry : null;
+    }
+
     internal async Task<bool> ClaimAsync(ObservationScope scope, FrpcPublishReview review, FrpcPublicationEntry entry,
         CancellationToken ct)
     {

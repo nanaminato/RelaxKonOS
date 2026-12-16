@@ -23,9 +23,11 @@ internal sealed class ServerFrpcObservationCapability(AppId appId, IAppPermissio
     private sealed record Scope(string Url, Guid Session, Guid User, Guid Workspace, Guid Device, bool Controller,
         bool Manage, long ReadRevision, long ManageRevision);
     private sealed record Selection(long Attempt, Scope Scope, FrpcWorkspace Value);
+    private sealed record PendingReview(long Attempt, Scope Scope, FrpcWorkspace Workspace, FrpcPublishReviewDto Value);
     private readonly object gate = new();
     private long generation;
     private Selection? selected;
+    private PendingReview? activeReview;
 
     private Scope? Capture()
     {
@@ -84,7 +86,7 @@ internal sealed class ServerFrpcObservationCapability(AppId appId, IAppPermissio
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, lifetime);
         using var watch = connection.ObserveInvalidation(linked.Cancel);
         long attempt;
-        lock (gate) { selected = null; attempt = ++generation; }
+        lock (gate) { selected = null; activeReview = null; attempt = ++generation; }
         var scope = Capture() ?? throw new UnauthorizedAccessException();
         var instances = await SendAsync<Observation<FrpcInstanceDto>>(scope, attempt, TunnelApiRoutes.Instances, null, linked.Token);
         var drafts = await SendAsync<FrpcDraftDto[]>(scope, attempt, TunnelApiRoutes.Drafts, null, linked.Token);
@@ -123,6 +125,13 @@ internal sealed class ServerFrpcObservationCapability(AppId appId, IAppPermissio
         Find(workspace, instance)?.Scope is { Controller: true, Manage: true } &&
         instance.Binding != null && instance.Unbind.Availability == ActionAvailability.RequiresConfirmation;
 
+    public bool CanPublish(FrpcWorkspace workspace, FrpcInstanceDto instance, FrpcDraftDto draft) =>
+        Find(workspace, instance)?.Scope is { Controller: true, Manage: true } &&
+        instance.Binding is { } link && !instance.ConfigurationGap &&
+        instance.Publish.Availability == ActionAvailability.RequiresConfirmation &&
+        workspace.Drafts?.Any(d => ReferenceEquals(draft, d)) == true &&
+        link.ProfileId == draft.Id && link.ProfileRevision == draft.Revision;
+
     public async Task<FrpcProxyView> DetailsAsync(FrpcWorkspace workspace, FrpcInstanceDto instance, CancellationToken ct)
     {
         var selection = Find(workspace, instance) ?? throw new UnauthorizedAccessException();
@@ -134,6 +143,7 @@ internal sealed class ServerFrpcObservationCapability(AppId appId, IAppPermissio
                 if (ReferenceEquals(selected, selection))
                 {
                     selected = null;
+                    activeReview = null;
                     ++generation;
                 }
             }
@@ -180,6 +190,7 @@ internal sealed class ServerFrpcObservationCapability(AppId appId, IAppPermissio
         {
             if (!ReferenceEquals(selected, selection)) throw new UnauthorizedAccessException();
             selected = null;
+            activeReview = null;
             attempt = ++generation;
         }
         var remove = draft == null;
@@ -191,6 +202,70 @@ internal sealed class ServerFrpcObservationCapability(AppId appId, IAppPermissio
         if (receipt.InstanceRef != instance.InstanceRef || receipt.Removed != remove || receipt.BindingId == Guid.Empty ||
             remove && receipt.BindingId != instance.Binding!.Id || receipt.ProfileId != draft?.Id ||
             receipt.ProfileRevision != draft?.Revision) throw new JsonException();
+        return receipt;
+    }
+
+    public async Task<FrpcPublishReviewDto> PreviewPublishAsync(FrpcWorkspace workspace, FrpcInstanceDto instance,
+        FrpcDraftDto draft, CancellationToken ct)
+    {
+        if (!CanPublish(workspace, instance, draft)) throw new UnauthorizedAccessException();
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, lifetime);
+        using var watch = connection.ObserveInvalidation(linked.Cancel);
+        var selection = Find(workspace, instance) ?? throw new UnauthorizedAccessException();
+        lock (gate) activeReview = null;
+        var request = new PreviewFrpcPublishRequest(instance.InstanceRef, instance.Revision, instance.Binding!.Id, draft.Revision);
+        var review = await SendAsync<FrpcPublishReviewDto>(selection.Scope, selection.Attempt, TunnelApiRoutes.PublishPreview,
+            request, linked.Token) ?? throw new HttpRequestException("frpc.unavailable");
+        if (review.InstanceRef != instance.InstanceRef || review.Revision != instance.Revision ||
+            review.BindingId != instance.Binding.Id || review.ProfileRevision != draft.Revision ||
+            review.ExpiresAt <= DateTimeOffset.UtcNow)
+            throw new JsonException();
+        Check(selection.Scope, selection.Attempt, linked.Token);
+        lock (gate)
+        {
+            if (!ReferenceEquals(selected, selection)) throw new InvalidOperationException("frpc.scope_changed");
+            activeReview = new(selection.Attempt, selection.Scope, workspace, review);
+        }
+        return review;
+    }
+
+    public async Task<FrpcPublishReceiptDto> ApplyPublishAsync(FrpcWorkspace workspace, FrpcPublishReviewDto review,
+        CancellationToken ct)
+    {
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, lifetime);
+        using var watch = connection.ObserveInvalidation(linked.Cancel);
+        PendingReview? pending;
+        long attempt;
+        lock (gate)
+        {
+            pending = activeReview;
+            if (pending == null || !ReferenceEquals(pending.Workspace, workspace) || !ReferenceEquals(pending.Value, review) ||
+                !ReferenceEquals(selected?.Value, workspace))
+                throw new UnauthorizedAccessException();
+            activeReview = null;
+            selected = null;
+            attempt = ++generation;
+        }
+        Check(pending.Scope, attempt, linked.Token);
+        if (review.ExpiresAt <= DateTimeOffset.UtcNow) throw new InvalidOperationException("frpc.review_expired");
+        var receipt = await SendAsync<FrpcPublishReceiptDto>(pending.Scope, attempt, TunnelApiRoutes.PublishApply,
+            new ApplyFrpcPublishRequest(review, true), linked.Token) ?? throw new HttpRequestException("frpc.unavailable");
+        if (receipt.OperationId != review.OperationId) throw new JsonException();
+        return receipt;
+    }
+
+    public async Task<FrpcPublishReceiptDto> QueryPublicationAsync(Guid operationId, CancellationToken ct)
+    {
+        if (operationId == Guid.Empty) throw new ArgumentException(nameof(operationId));
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, lifetime);
+        using var watch = connection.ObserveInvalidation(linked.Cancel);
+        var scope = Capture();
+        if (scope is not { Controller: true, Manage: true }) throw new UnauthorizedAccessException();
+        var attempt = Interlocked.Read(ref generation);
+        var route = TunnelApiRoutes.PublicationStatus.Replace("{operationId:guid}", operationId.ToString("D"));
+        var receipt = await SendAsync<FrpcPublishReceiptDto>(scope, attempt, route, null, linked.Token)
+            ?? throw new HttpRequestException("frpc.unavailable");
+        if (receipt.OperationId != operationId) throw new JsonException();
         return receipt;
     }
 }

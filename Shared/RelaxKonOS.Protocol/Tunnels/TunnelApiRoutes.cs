@@ -12,6 +12,9 @@ public static class TunnelApiRoutes
     public const string InstanceProxies = $"{Instances}/{{instanceRef}}/proxies";
     public const string Bind = $"{Tunnels}/bindings";
     public const string Unbind = $"{Bind}/remove";
+    public const string PublishPreview = $"{Tunnels}/publications/preview";
+    public const string PublishApply = $"{Tunnels}/publications/apply";
+    public const string PublicationStatus = $"{Tunnels}/publications/{{operationId:guid}}";
     public const string Profiles = $"{Tunnels}/profiles";
     public const string ProfilePattern = "/profiles/{profileId:guid}";
     public const string ProfilesPattern = "/profiles";
