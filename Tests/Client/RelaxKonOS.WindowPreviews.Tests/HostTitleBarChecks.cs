@@ -427,13 +427,44 @@ internal static class HostTitleBarChecks
                 var value = field + "-長い名前-" + new string('x', 95);
                 Control<SelectableTextBlock>(window, "Connection" + field + "Value").SetCurrentValue(TextBlock.TextProperty, value);
                 Pump();
+                Check(!copyStatus.IsVisible && string.IsNullOrEmpty(copyStatus.Text),
+                    "Changing connection details clears the old clipboard receipt.");
                 var copy = Control<Button>(window, "CopyConnection" + field);
                 Check(copy.Focus(NavigationMethod.Tab) && !string.IsNullOrWhiteSpace(AutomationProperties.GetName(copy)),
                     "Copy action must be named and keyboard accessible.");
                 Click(copy);
                 Check(window.Clipboard!.TryGetTextAsync().GetAwaiter().GetResult() == value &&
-                    copyStatus.IsVisible && copy.IsFocused, "Copy must preserve the complete field and keyboard focus.");
+                    copyStatus.IsVisible && copy.IsFocused &&
+                    copyStatus.Text == localization.Get("shell.connection.copied_" + field.ToLowerInvariant(), ""),
+                    "Copy must identify the field, preserve its complete value and keep keyboard focus.");
             }
+            var copyServer = Control<Button>(window, "CopyConnectionServer");
+            var previousLanguage = localization.CurrentLanguage;
+            var setLanguage = typeof(LocalizationService).GetMethod("SetLanguage",
+                System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+            try
+            {
+                foreach (var language in new[] { "zh-CN", "en-US", "ja-JP" })
+                {
+                    var changedLanguage = localization.CurrentLanguage != language;
+                    setLanguage.Invoke(localization, [language]);
+                    Pump();
+                    if (changedLanguage) Check(!copyStatus.IsVisible, "Language change clears earlier copy feedback.");
+                    Click(copyServer);
+                    Check(copyStatus.IsVisible && copyStatus.Text == localization.Get("shell.connection.copied_server", "") &&
+                        !string.IsNullOrWhiteSpace(copyStatus.Text), "Server copy feedback follows " + language);
+                }
+            }
+            finally { setLanguage.Invoke(localization, [previousLanguage]); Pump(); }
+            Click(copyServer);
+            var unavailable = Control<Button>(window, "CopyConnectionUser");
+            unavailable.SetCurrentValue(InputElement.IsEnabledProperty, false);
+            Pump();
+            Click(unavailable);
+            Check(!copyStatus.IsVisible && window.Clipboard!.TryGetTextAsync().GetAwaiter().GetResult() == (string)copyServer.Tag!,
+                "A disabled copy action cannot overwrite the clipboard with an unavailable value.");
+            unavailable.SetCurrentValue(InputElement.IsEnabledProperty, true);
+            Click(copyServer);
             HideBar();
             Check(info.IsVisible && bar.IsVisible, "The hide timer preserves an open connection detail panel.");
             Escape();

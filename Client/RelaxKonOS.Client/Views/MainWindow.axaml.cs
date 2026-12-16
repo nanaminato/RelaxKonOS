@@ -58,6 +58,17 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        ConnectionInfo.DataContextChanged += (_, _) => ResetCopyStatus();
+        ConnectionInfo.PropertyChanged += (_, change) =>
+        {
+            if (change.Property == IsVisibleProperty) ResetCopyStatus();
+        };
+        foreach (var copy in new[] { CopyConnectionServer, CopyConnectionUser, CopyConnectionWorkspace })
+            copy.PropertyChanged += (_, change) =>
+            {
+                if (change.Property == TagProperty || change.Property == IsEnabledProperty)
+                    ResetCopyStatus();
+            };
         _localization = App.Services.GetRequiredService<LocalizationService>();
         _localization.LanguageChanged += OnLanguageChanged;
         _devicePreferences = App.Services.GetRequiredService<DesktopDevicePreferences>();
@@ -149,7 +160,11 @@ public partial class MainWindow : Window
         _systemUi.Changed += OnSystemUiChanged;
     }
 
-    private void OnLanguageChanged(object? sender, RelaxKonOS.AppSDK.SystemLanguageChangedEventArgs e) => RefreshLocalizedText();
+    private void OnLanguageChanged(object? sender, RelaxKonOS.AppSDK.SystemLanguageChangedEventArgs e)
+    {
+        ResetCopyStatus();
+        RefreshLocalizedText();
+    }
     private void OnSystemUiChanged(object? sender, EventArgs e) => WindowOverview.IsVisible = _systemUi!.IsOverviewVisible;
 
     private void OnHostClosing(object? sender, WindowClosingEventArgs e)
@@ -297,8 +312,6 @@ public partial class MainWindow : Window
             return;
         }
         _hideBarTimer.Stop();
-        ++_copyVersion;
-        ConnectionCopyStatus.IsVisible = false;
         ConnectionInfoScroll.Offset = default;
         ConnectionInfo.IsVisible = true;
         CloseConnectionInfo.Focus(NavigationMethod.Tab);
@@ -306,10 +319,19 @@ public partial class MainWindow : Window
 
     private int _copyVersion;
 
+    private void ResetCopyStatus()
+    {
+        ++_copyVersion;
+        ConnectionCopyStatus.IsVisible = false;
+        ConnectionCopyStatus.Text = null;
+    }
+
     private async void CopyConnectionValue(object? sender, RoutedEventArgs e)
     {
-        if (sender is not Button { Tag: string value } || string.IsNullOrWhiteSpace(value)) return;
-        var version = ++_copyVersion;
+        if (sender is not Button { Tag: string value, IsEffectivelyEnabled: true, IsEffectivelyVisible: true } ||
+            string.IsNullOrWhiteSpace(value)) return;
+        ResetCopyStatus();
+        var version = _copyVersion;
         var copied = false;
         try
         {
@@ -324,9 +346,13 @@ public partial class MainWindow : Window
             // Clipboard access can fail while another application owns the clipboard.
         }
         if (version != _copyVersion || !ConnectionInfo.IsVisible) return;
-        ConnectionCopyStatus.Text = copied
-            ? _localization.Get("shell.connection.copied", "Copied")
-            : _localization.Get("shell.connection.copy_failed", "Couldn’t copy. Select the text and try again.");
+        ConnectionCopyStatus.Text = !copied
+            ? _localization.Get("shell.connection.copy_failed", "Couldn’t copy. Select the text and try again.")
+            : sender == CopyConnectionServer
+                ? _localization.Get("shell.connection.copied_server", "Server address copied")
+                : sender == CopyConnectionUser
+                    ? _localization.Get("shell.connection.copied_user", "Username copied")
+                    : _localization.Get("shell.connection.copied_workspace", "Workspace name copied");
         ConnectionCopyStatus.IsVisible = true;
     }
 
