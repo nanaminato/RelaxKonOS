@@ -107,8 +107,7 @@ public sealed class TailscaleLoginCoordinator(TailscaleLoginJournal journal, ITa
     {
         var (owner, session) = TailscaleOperationOwner.Read(principal);
         using var lease = await journal.AcquireAsync(ct);
-        var stored = await ReconcileReceiptAsync(Normalize(Owned(owner, session, operationId, sameSession: false)), ct);
-        return (await ReconcileAsync(stored, ct)).Operation;
+        return (await ReconcileAsync(Normalize(Owned(owner, session, operationId, sameSession: false)), ct)).Operation;
     }
 
     public Task<TailscaleLoginChallengeResponse> ReadChallengeAsync(ClaimsPrincipal principal, Guid operationId, CancellationToken ct) =>
@@ -148,7 +147,9 @@ public sealed class TailscaleLoginCoordinator(TailscaleLoginJournal journal, ITa
         var (owner, session) = TailscaleOperationOwner.Read(principal);
         RequireGrant(principal);
         using var lease = await journal.AcquireAsync(ct);
+        RequireGrant(principal);
         var stored = await ReconcileAsync(Normalize(Owned(owner, session, operationId, sameSession: false)), ct);
+        RequireGrant(principal);
         if (stored.Operation.Closure is { } closed) return new TailscaleLoginRecoverySnapshot(operationId, closed.Observation, false, closed);
         if (stored.Operation.State is not (TailscaleLoginState.Unknown or TailscaleLoginState.Issued or TailscaleLoginState.ApprovalRequired))
             throw new TailscaleControlException(409, "tailscale.login.recovery.state_invalid");
@@ -167,7 +168,9 @@ public sealed class TailscaleLoginCoordinator(TailscaleLoginJournal journal, ITa
             throw new TailscaleControlException(400, "tailscale.confirmation_required");
         RequireGrant(principal);
         using var lease = await journal.AcquireAsync(ct);
+        RequireGrant(principal);
         var stored = await ReconcileAsync(Normalize(Owned(owner, session, request.OperationId, sameSession: false)), ct);
+        RequireGrant(principal);
         if (stored.Operation.Closure is { } existing)
         {
             if (existing.Observation.Revision != request.ExpectedRevision) throw new TailscaleControlException(409, "tailscale.revision_conflict");
@@ -192,9 +195,13 @@ public sealed class TailscaleLoginCoordinator(TailscaleLoginJournal journal, ITa
 
     private async Task<StoredTailscaleLoginOperation> ReconcileAsync(StoredTailscaleLoginOperation stored, CancellationToken ct)
     {
-        if (stored.Operation.Closure is not null || stored.ClosingRequest is null) return stored;
-        var closure = await host.GetClosureAsync(Intent(stored), ct);
-        return closure is null ? stored : AcceptClosure(stored, closure);
+        if (stored.Operation.Closure is not null) return stored;
+        if (stored.ClosingRequest is not null)
+        {
+            var closure = await host.GetClosureAsync(Intent(stored), ct);
+            if (closure != null) return AcceptClosure(stored, closure);
+        }
+        return await ReconcileReceiptAsync(stored, ct);
     }
 
     /// <summary>A Helper receipt recorded before a Server crash is accepted once; it is never replayed.</summary>
@@ -206,7 +213,7 @@ public sealed class TailscaleLoginCoordinator(TailscaleLoginJournal journal, ITa
         var receipt = await host.GetReceiptAsync(Intent(stored), ct);
         return receipt is not null && receipt.OperationId == stored.Operation.OperationId && receipt.RecordedAt != default
             && receipt.State is (TailscaleLoginState.Issued or TailscaleLoginState.Completed or TailscaleLoginState.ApprovalRequired)
-            && receipt.State != stored.Operation.State ? SaveState(stored, receipt.State) : stored;
+            && receipt.State != stored.Operation.State ? SaveState(stored with { RecoveryPlan = null }, receipt.State) : stored;
     }
 
     private StoredTailscaleLoginOperation AcceptClosure(StoredTailscaleLoginOperation stored, TailscaleLoginClosure closure)

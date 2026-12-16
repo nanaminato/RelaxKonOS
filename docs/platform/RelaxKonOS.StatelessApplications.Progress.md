@@ -1,5 +1,9 @@
 # 内置应用无状态化实施记录
 
+## P3-03 · 恢复前核对迟到的原回执
+
+Debug 签名模块边界 43 项、观察与 HTTP 测试、Tailscale 离线契约均通过。两类操作模拟丢包，重连预览后才开放 Helper 原回执，未先调用 Get 即直接关账，均因结果变化拒绝旧预览。随后分别读到 Applied 与 Issued，未重发原操作。
+
 ## P3-03 · 登录挑战的作用域与一次性领取
 
 Debug 通过 Server.Tests 的观察、HTTP 和 41 项签名模块边界检查，WindowPreviews.Tests --tailscale-scope-only 及 Tests/Tailscale --offline-contracts。允许重复读取的模拟 Helper 只收到一次领取请求。验证连接代次及实例变化、跨会话和错误入口拒绝、新 Core 不重复领取、SDK 对过期、错号、非官方地址、可缓存响应和晚到撤权的处理。未发起真实登录。

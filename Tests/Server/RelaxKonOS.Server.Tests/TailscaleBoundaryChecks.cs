@@ -211,7 +211,14 @@ internal static class TailscaleBoundaryChecks
             await Reject(f.Control.ExecuteReviewedAsync(f.Principal, connect with { Plan = connect.Plan with { ReviewId = new('D', 64) } }, NoRetry, default), 409);
             await Reject(f.Login.ExecuteReviewedAsync(reconnected, login, NoRetry, default), 404);
             graph = await CaptureGraphAsync(co); await SleepAndCollectAsync(co, graph);
+            var priorCloses = f.Transport.Closes;
+            var controlPreview = await f.Control.ReadRecoveryAsync(reconnected, connect.Plan.Request.OperationId, default);
+            var loginPreview = await f.Login.ReadRecoveryAsync(reconnected, login.Plan.Request.OperationId, default);
+            Check(controlPreview.CanClose && loginPreview.CanClose, "Unresolved actions have independently scoped recovery previews");
             f.Transport.ExposeControlReceipt = f.Transport.ExposeLoginReceipt = true;
+            await Reject(f.Control.CloseAsync(reconnected, new(connect.Plan.Request.OperationId, controlPreview.Observation!.Revision, true), default), 409);
+            await Reject(f.Login.CloseAsync(reconnected, new(login.Plan.Request.OperationId, loginPreview.Observation!.Revision, true), default), 409);
+            Check(f.Transport.Closes == priorCloses, "Late receipts invalidate both previews before any manual closure");
             Check((await f.Control.GetAsync(f.Principal, connect.Plan.Request.OperationId, default)).State == TailscaleOperationState.Applied
                 && (await f.Login.GetAsync(f.Principal, login.Plan.Request.OperationId, default)).State == TailscaleLoginState.Issued
                 && f.Transport.Executions == executions + 1 && f.Transport.Begins == begins + 1,
@@ -432,6 +439,7 @@ internal static class TailscaleBoundaryChecks
                     if (DropControlReply) { DropControlReply = false; return new(false, ProblemCode: PrivilegedProblemCode.HelperUnavailable); }
                     return new(true, TailscaleResult: receipt);
                 case PrivilegedOperationKind.TailscaleControlReceipt: return new(true, TailscaleResult: ExposeControlReceipt ? _controlReceipts.GetValueOrDefault(operationId) : null);
+                case PrivilegedOperationKind.TailscaleRecoveryRead: return new(true, TailscaleRecovery: new(operationId, Control, true));
                 case PrivilegedOperationKind.TailscaleRecoveryReceipt: return new(true);
                 case PrivilegedOperationKind.TailscaleLoginObserve: return new(true, TailscaleLoginObservation: LoginObservation);
                 case PrivilegedOperationKind.TailscaleLoginBegin:

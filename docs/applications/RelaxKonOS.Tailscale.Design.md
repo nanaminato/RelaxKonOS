@@ -56,6 +56,10 @@ Helper 的 TailscaleControlRead、TailscaleLoginObserve 在目录缺失时直接
 
 隔离宿主映射 Operations 和 LoginOperations 下的 POST /{operationId}/execute 与 GET /{operationId}。POST 接收 TailscaleScopedExecution，要求显式确认、操作号一致、动作匹配路由。服务端在租约内核对签名、访问证据与当前授权。两类请求均要求控制者和主机网络授权，在响应前再检查连接代次。返回禁止缓存的 TailscaleScopedReceipt 或 TailscaleScopedLoginReceipt，仅含操作号、状态、关闭标志和控制类动作，不返回登录地址、身份、原生修订或恢复证据。
 
+### 预览和关账前的原回执核对
+
+控制与登录协调器在查询、恢复预览和关账时共用同一核对路径。已确认的关账证据优先，未关账时查询 Helper 原操作回执。匹配的控制成功回执会将 Unknown 解析为 Applied。登录状态仅随原回执更新。原结果变化会清除此前的恢复计划，即使实时观察修订未变也必须重新评估。等待日志租约和回执期间重新检查恢复权限。关账不重发原操作。
+
 ### 试点登录挑战领取
 
 隔离宿主的 GET LoginOperations/{operationId}/challenge 仅供发起会话主动领取。控制者必须持有当前主机网络授权。读取前后都要求服务运行、NeedsLogin 且存在待领取挑战，并用当前作用域、连接代次、服务实例及版本重算准备时的引用。仅在匹配原评审时跳过新登录的待处理阻断。进程密钥或连接代次变化使旧引用失效。普通回执查询仍可用于确认状态。

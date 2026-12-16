@@ -133,8 +133,14 @@ public sealed class TailscaleOperationCoordinator(TailscaleOperationJournal jour
     {
         var (owner, _) = TailscaleOperationOwner.Read(principal);
         using var lease = await journal.AcquireAsync(ct);
-        var stored = await ReconcileClosureAsync(Owned(owner, operationId), ct);
-        if (stored.Operation.Closure is not null) return stored.Operation;
+        return (await ReconcileAsync(Owned(owner, operationId), ct)).Operation;
+    }
+
+    private async Task<StoredTailscaleOperation> ReconcileAsync(StoredTailscaleOperation stored, CancellationToken ct)
+    {
+        stored = await ReconcileClosureAsync(stored, ct);
+        if (stored.Operation.Closure is not null) return stored;
+        var operationId = stored.Operation.OperationId;
         if (stored.Operation.State is TailscaleOperationState.Applying or TailscaleOperationState.Unknown)
         {
             var receipt = await host.GetResultAsync(operationId, ct);
@@ -142,9 +148,12 @@ public sealed class TailscaleOperationCoordinator(TailscaleOperationJournal jour
             var request = new TailscalePrepareRequest(operationId, operation.ExpectedRevision, operation.Action, operation.Configuration, operation.Preferences);
             if (receipt?.OperationId == operationId && receipt.Completed && receipt.Snapshot is { } observed
                 && Revision(observed.Revision) && Matches(request, stored.Baseline, observed))
-                return Save(stored, TailscaleOperationState.Applied, revision: observed.Revision);
+            {
+                stored = stored with { RecoveryPlan = null };
+                return stored with { Operation = Save(stored, TailscaleOperationState.Applied, revision: observed.Revision) };
+            }
         }
-        return Normalize(stored).Operation;
+        return Normalize(stored);
     }
 
     public async Task<TailscaleRecoverySnapshot> ReadRecoveryAsync(ClaimsPrincipal principal, Guid operationId, CancellationToken ct)
@@ -152,7 +161,9 @@ public sealed class TailscaleOperationCoordinator(TailscaleOperationJournal jour
         var (owner, session) = TailscaleOperationOwner.Read(principal);
         RequireGrant(principal);
         using var lease = await journal.AcquireAsync(ct);
-        var stored = await ReconcileClosureAsync(Normalize(Owned(owner, operationId)), ct);
+        RequireGrant(principal);
+        var stored = await ReconcileAsync(Owned(owner, operationId), ct);
+        RequireGrant(principal);
         if (stored.Operation.Closure is { } closed) return new TailscaleRecoverySnapshot(operationId, closed.Observation, false, closed);
         if (stored.Operation.State != TailscaleOperationState.Unknown) throw new TailscaleControlException(409, "tailscale.recovery.state_invalid");
         var recovery = await host.ReadRecoveryAsync(operationId, ct);
@@ -173,7 +184,9 @@ public sealed class TailscaleOperationCoordinator(TailscaleOperationJournal jour
             throw new TailscaleControlException(400, "tailscale.confirmation_required");
         RequireGrant(principal);
         using var lease = await journal.AcquireAsync(ct);
-        var stored = await ReconcileClosureAsync(Normalize(Owned(owner, request.OperationId)), ct);
+        RequireGrant(principal);
+        var stored = await ReconcileAsync(Owned(owner, request.OperationId), ct);
+        RequireGrant(principal);
         if (stored.Operation.Closure is { } existing)
         {
             if (existing.Observation.Revision != request.ExpectedRevision) throw new TailscaleControlException(409, "tailscale.revision_conflict");
