@@ -216,6 +216,11 @@ internal static class TailscaleBoundaryChecks
                 && (await f.Login.GetAsync(f.Principal, login.Plan.Request.OperationId, default)).State == TailscaleLoginState.Issued
                 && f.Transport.Executions == executions + 1 && f.Transport.Begins == begins + 1,
                 "Reviewed requests recover original receipts after eviction without redispatch");
+            await Reject(f.Login.ReadChallengeAsync(f.Principal, login.Plan.Request.OperationId, default), 404);
+            await Reject(f.Login.ReadReviewedChallengeAsync(f.Principal, login.Plan.Request.OperationId, new('0', 64), default), 404);
+            f.Transport.Challenges = 0;
+            await f.Login.ReadReviewedChallengeAsync(f.Principal, login.Plan.Request.OperationId, login.Plan.Request.ScopeRef, default);
+            Check(f.Transport.Challenges == 1, "Reviewed challenge requires the original scope and dedicated path");
             await VerifyFailedJournalOpenAsync(root, f.App.Services.GetRequiredService<IDataProtectionProvider>(), Check);
             Check(await VerifySignedExecutionPackageAsync(root, "2.0.0"), "The second signed package version installs alongside version one");
             var pendingUpdate = await f.DescribeAsync();
@@ -229,6 +234,8 @@ internal static class TailscaleBoundaryChecks
                 && (await updated.Login.ExecuteReviewedAsync(f.Principal, login, NoRetry, default)).State == TailscaleLoginState.Issued
                 && updated.Transport.Executions == 0 && updated.Transport.Begins == 0,
                 "A new Core generation returns both reviewed receipts without repeating the actions");
+            await Reject(updated.Login.ReadReviewedChallengeAsync(f.Principal, login.Plan.Request.OperationId, login.Plan.Request.ScopeRef, default), 409);
+            Check(updated.Transport.Challenges == 0, "A new Core generation cannot reclaim an already released challenge");
             await InstalledModuleInstaller.RollbackAsync(root, updated.App.Configuration, ModuleId, "1.0.0");
             Check(await updated.DescribeAsync() is { EffectiveVersion: "2.0.0", DesiredVersion: "1.0.0", RestartRequired: true },
                 "A rollback preserves the effective version until Core restarts");

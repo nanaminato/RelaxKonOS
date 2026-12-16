@@ -16,7 +16,8 @@ internal sealed class TailscaleObservationCapabilityChecks : HttpMessageHandler
 {
     private bool signIn, mixed, tamper;
     private int reads, plans, submissions;
-    private bool drop, wrongAction;
+    private bool drop, wrongAction, expired, cacheable, unsafeUrl;
+    private const string ChallengeUrl = "https://login.tailscale.com/a/testChallenge123";
     private TaskCompletionSource? planDelay, dispatchDelay;
     private readonly TaskCompletionSource planStarted = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly TaskCompletionSource dispatchStarted = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -102,7 +103,27 @@ internal sealed class TailscaleObservationCapabilityChecks : HttpMessageHandler
         var issued = await client.ExecuteLoginAsync(login, default);
         if (issued.State != TailscaleLoginState.Issued || issued != await client.GetLoginReceiptAsync(issued.OperationId, default)
             || handler.submissions != 3) throw new Exception("Login receipt mismatch");
+        Task<TailscaleLoginChallengeResponse> Challenge() => client.ReadLoginChallengeAsync(issued.OperationId, default);
+        var challenge = await Challenge();
+        if (challenge.AuthenticationUrl != ChallengeUrl || challenge.ToString().Contains(ChallengeUrl))
+            throw new Exception("Login challenge delivery or redaction failed");
+        handler.expired = true;
+        await Reject<JsonException>(Challenge);
+        handler.expired = false;
+        handler.cacheable = true;
+        await Reject<JsonException>(Challenge);
+        handler.cacheable = false;
+        handler.unsafeUrl = true;
+        await Reject<JsonException>(Challenge);
+        handler.unsafeUrl = false;
         handler.tamper = true;
+        await Reject<JsonException>(Challenge);
+        handler.beforeReturn = () => auth.Role = DeviceRole.Observer;
+        await Reject<InvalidOperationException>(Challenge);
+        await Reject<UnauthorizedAccessException>(Challenge);
+        auth.Role = DeviceRole.Controller;
+        handler.beforeReturn = null;
+        Console.WriteLine("PASS Tailscale challenge origin, expiration, no-store, operation binding and late revocation.");
         await Reject<JsonException>(() => client.GetLoginReceiptAsync(issued.OperationId, default));
         service = await Read();
         await Reject<JsonException>(() => Prepare(service, "login"));
@@ -149,6 +170,13 @@ internal sealed class TailscaleObservationCapabilityChecks : HttpMessageHandler
         {
             var post = request.Method == HttpMethod.Post;
             var id = Guid.ParseExact(path[prefix.Length..].Split('/')[0], "D");
+            if (signIn && request.Method == HttpMethod.Get && path == prefix + id + "/challenge")
+            {
+                var reply = Response(new TailscaleLoginChallengeResponse(tamper ? Guid.NewGuid() : id,
+                    unsafeUrl ? ChallengeUrl + "?extra" : ChallengeUrl, DateTimeOffset.UtcNow.AddSeconds(expired ? -1 : 45)));
+                if (!cacheable) reply.Headers.CacheControl = new() { NoStore = true };
+                return reply;
+            }
             if (path != prefix + id + (post ? "/execute" : "") || !post && request.Method != HttpMethod.Get)
                 throw new Exception("Unexpected receipt route");
             if (post)

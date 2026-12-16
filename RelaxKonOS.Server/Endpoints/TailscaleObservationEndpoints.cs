@@ -47,6 +47,12 @@ internal static class TailscaleObservationEndpoints
             ITailscaleNodeReader reader, IHostElevationSessionStore grants, TimeProvider clock, CancellationToken ct) =>
             ReadAsync(true, http, scopes, reader, grants, clock, ct, login: true)).RequireAuthorization(policy.ReadPolicy);
 
+        routes.MapGet(TailscaleEndpoints.LoginChallenge,
+            (Guid operationId, HttpContext http, ObservationScopeFactory scopes, ITailscaleNodeReader reader,
+                IHostElevationSessionStore grants, TimeProvider clock, CancellationToken ct) =>
+                ReadAsync(true, http, scopes, reader, grants, clock, ct, true, operationId, challenge: true))
+            .RequireAuthorization(policy.ReadPolicy);
+
         foreach (var loginRoute in new[] { false, true })
         {
             routes.MapPost(loginRoute ? TailscaleEndpoints.LoginExecute : TailscaleEndpoints.Execute,
@@ -63,7 +69,7 @@ internal static class TailscaleObservationEndpoints
 
         async Task<IResult> ReadAsync(bool control, HttpContext http, ObservationScopeFactory scopes,
             ITailscaleNodeReader reader, IHostElevationSessionStore grants, TimeProvider clock, CancellationToken ct,
-            bool? login = null, Guid? operationId = null, bool execute = false)
+            bool? login = null, Guid? operationId = null, bool execute = false, bool challenge = false)
         {
             http.Response.Headers.CacheControl = "no-store";
             if (http.Request.Query.Count != 0) return Results.BadRequest();
@@ -90,6 +96,16 @@ internal static class TailscaleObservationEndpoints
                     if (operationId is Guid id)
                     {
                         if (id == Guid.Empty) return Results.BadRequest();
+                        if (challenge)
+                        {
+                            http.Response.Headers["Referrer-Policy"] = "no-referrer";
+                            var reference = await review.ChallengeScopeAsync(grant, ct);
+                            var service = http.RequestServices.GetRequiredService<ITailscaleLogin>();
+                            var response = await service.ReadReviewedChallengeAsync(http.User, id, reference, ct);
+                            if (await review.ChallengeScopeAsync(grant, ct) != reference ||
+                                response.ExpiresAt <= clock.GetUtcNow()) return Results.Conflict();
+                            return Results.Ok(response);
+                        }
                         var execution = execute ? await http.Request.ReadFromJsonAsync<TailscaleScopedExecution>(Wire, ct) : null;
                         if (execute && (execution?.Plan?.Request.OperationId != id || !execution.Confirmed ||
                             (execution.Plan.Request.Action == "login") != login.Value)) return Results.BadRequest();

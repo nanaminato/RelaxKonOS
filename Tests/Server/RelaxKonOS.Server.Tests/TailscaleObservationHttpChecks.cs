@@ -21,7 +21,9 @@ using RelaxKonOS.Server.Tailscale;
 
 internal sealed class TailscaleObservationHttpChecks : IPrivilegedOperationTransport, IHostElevationSessionStore
 {
-    private int calls, dispatches;
+    private int calls, dispatches, challenges;
+    private Guid? issuedId;
+    private const string ChallengeUrl = "https://login.tailscale.com/a/testChallenge123";
     private bool allowExecution;
     private bool details;
     private Action? during;
@@ -32,6 +34,18 @@ internal sealed class TailscaleObservationHttpChecks : IPrivilegedOperationTrans
 
     public Task<PrivilegedOperationResult> ExecuteAsync(PrivilegedOperationRequest request, CancellationToken cancellationToken)
     {
+        if (issuedId is Guid issued && request.OperationId == issued)
+        {
+            if (request.Operation == PrivilegedOperationKind.TailscaleLoginReceipt)
+                return Task.FromResult(new PrivilegedOperationResult(true, TailscaleLoginReceipt:
+                    new(issued, TailscaleLoginState.Issued, DateTimeOffset.UtcNow, new('D', 64), new('C', 64), new('F', 64))));
+            if (request.Operation == PrivilegedOperationKind.TailscaleLoginChallenge)
+            {
+                challenges++;
+                return Task.FromResult(new PrivilegedOperationResult(true, TailscaleLoginChallenge: new(issued, ChallengeUrl,
+                    new(new('C', 64), new('D', 64), "NeedsLogin", false))));
+            }
+        }
         if (request.Operation is PrivilegedOperationKind.TailscaleControlExecute or PrivilegedOperationKind.TailscaleLoginBegin)
         {
             dispatches++;
@@ -259,6 +273,41 @@ internal sealed class TailscaleObservationHttpChecks : IPrivilegedOperationTrans
         Console.WriteLine("PASS Tailscale reviewed HTTP dispatch, revocation, lost replies and redacted receipt replay.");
         host.node = host.node with { PendingChallenge = true };
         await Prepare(TailscaleEndpoints.LoginOperations, signIn, HttpStatusCode.Conflict);
+        host.issuedId = signIn.OperationId;
+        var loginPath = TailscaleEndpoints.LoginOperations + "/" + signIn.OperationId;
+        async Task Challenge(string suffix, string role, HttpStatusCode expected, bool visible = false)
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Get, loginPath + suffix);
+            request.Headers.Add("X-Test-Role", role);
+            using var response = await http.SendAsync(request);
+            var body = await response.Content.ReadAsStringAsync();
+            TestAssert.Assert(response.StatusCode == expected && body.Contains(ChallengeUrl) == visible &&
+                (!response.IsSuccessStatusCode || response.Headers.CacheControl?.NoStore == true),
+                $"Unexpected challenge status {response.StatusCode}, expected {expected}");
+            if (visible)
+            {
+                var challenge = JsonSerializer.Deserialize<TailscaleLoginChallengeResponse>(body, RelaxKonOsJsonOptions.Default);
+                TestAssert.Assert(challenge?.OperationId == signIn.OperationId && challenge.AuthenticationUrl == ChallengeUrl &&
+                    response.Headers.GetValues("Referrer-Policy").Single() == "no-referrer", "Challenge was not isolated");
+            }
+        }
+        await Challenge("", "controller", HttpStatusCode.OK);
+        await Challenge("/challenge", "observer", HttpStatusCode.Forbidden);
+        var original = generation;
+        generation = Guid.NewGuid();
+        await Challenge("/challenge", "controller", HttpStatusCode.NotFound);
+        generation = original;
+        var serviceNode = host.node;
+        host.node = serviceNode with { Instance = new('B', 64) };
+        await Challenge("/challenge", "controller", HttpStatusCode.NotFound);
+        host.node = serviceNode with { PendingChallenge = false };
+        await Challenge("/challenge", "controller", HttpStatusCode.Conflict);
+        host.node = serviceNode;
+        TestAssert.Assert(host.challenges == 0, "Rejected read consumed challenge");
+        await Challenge("/challenge", "controller", HttpStatusCode.OK, true);
+        await Challenge("/challenge", "controller", HttpStatusCode.Conflict);
+        TestAssert.Assert(host.challenges == 1, "A repeated request reached the native challenge");
+        Console.WriteLine("PASS Tailscale scoped login challenge ownership, instance, generation and one-time delivery.");
         Console.WriteLine("PASS Tailscale stateless HTTP preparation, strict intent shape, stale generation and login isolation.");
         Console.WriteLine("PASS Tailscale HTTP role and grant separation, peer coverage, late revocation and connection change.");
     }

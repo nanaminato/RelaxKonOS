@@ -151,6 +151,30 @@ internal sealed class ServerTailscaleObservationCapability(AppId appId, IAppPerm
     public Task<TailscaleScopedLoginReceipt> GetLoginReceiptAsync(Guid operationId, CancellationToken ct) =>
         ReceiptAsync<TailscaleScopedLoginReceipt>(operationId, true, null, null, ct);
 
+    public async Task<TailscaleLoginChallengeResponse> ReadLoginChallengeAsync(Guid operationId, CancellationToken ct)
+    {
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, lifetime);
+        using var subscription = connection.ObserveInvalidation(linked.Cancel);
+        var attempt = Interlocked.Read(ref generation);
+        var scope = Capture();
+        if (!scope.Manage || operationId == Guid.Empty) throw new UnauthorizedAccessException();
+        var route = TailscaleEndpoints.LoginOperations + "/" + operationId.ToString("D") + "/challenge";
+        TailscaleLoginChallengeResponse challenge;
+        try
+        {
+            challenge = await SendAsync<TailscaleLoginChallengeResponse>(scope, attempt, route, null, linked.Token);
+        }
+        catch (JsonException)
+        {
+            // A malformed response may contain the challenge in a property name or parser diagnostic.
+            throw new JsonException("Invalid Tailscale challenge");
+        }
+        if (challenge.OperationId != operationId || !TailscaleLoginUrl.IsOfficial(challenge.AuthenticationUrl) ||
+            challenge.ExpiresAt <= DateTimeOffset.UtcNow)
+            throw new JsonException("Invalid Tailscale challenge");
+        return challenge;
+    }
+
     private Task<T> SubmitAsync<T>(TailscaleScopedExecution execution, bool login, CancellationToken ct) where T : class
     {
         Selection selection;
@@ -210,6 +234,8 @@ internal sealed class ServerTailscaleObservationCapability(AppId appId, IAppPerm
         using var response = await http.SendAsync(message, ct);
         Check(scope, attempt, ct);
         response.EnsureSuccessStatusCode();
+        if (typeof(T) == typeof(TailscaleLoginChallengeResponse) && response.Headers.CacheControl?.NoStore != true)
+            throw new JsonException("Cacheable Tailscale challenge");
         var result = await response.Content.ReadFromJsonAsync<T>(Wire, ct) ?? throw new JsonException("Missing Tailscale response");
         Check(scope, attempt, ct);
         return result;

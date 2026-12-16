@@ -91,4 +91,4 @@ internal sealed record TailscaleLoginRecoveryPlan(Guid SessionId, string Expecte
 internal sealed record StoredTailscaleLoginOperation(TailscaleOperationOwner Owner, Guid SessionId, Guid HostId,
     TailscaleLoginOperation Operation, TailscaleLoginObservation Baseline,
     TailscaleLoginRecoveryPlan? RecoveryPlan = null, TailscaleLoginCloseRequest? ClosingRequest = null,
-    TailscaleScopedPlan? Review = null);
+    TailscaleScopedPlan? Review = null, bool ChallengeClaimed = false);

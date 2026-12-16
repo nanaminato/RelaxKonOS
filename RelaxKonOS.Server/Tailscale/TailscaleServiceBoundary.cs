@@ -56,6 +56,8 @@ internal static class TailscaleServiceBoundary
             Call(() => gate.ExecuteAsync(principal, operationId, confirmed, ct), ct);
         public Task<TailscaleLoginOperation> GetAsync(ClaimsPrincipal principal, Guid operationId, CancellationToken ct) =>
             Call(() => gate.GetAsync(principal, operationId, ct), ct);
+        public Task<TailscaleLoginChallengeResponse> ReadReviewedChallengeAsync(ClaimsPrincipal principal, Guid operationId, string scopeRef, CancellationToken ct) =>
+            Call(() => gate.ReadReviewedChallengeAsync(principal, operationId, scopeRef, ct), ct);
         public Task<TailscaleLoginChallengeResponse> ReadChallengeAsync(ClaimsPrincipal principal, Guid operationId, CancellationToken ct) =>
             Call(() => gate.ReadChallengeAsync(principal, operationId, ct), ct);
         public Task<TailscaleLoginRecoverySnapshot> ReadRecoveryAsync(ClaimsPrincipal principal, Guid operationId, CancellationToken ct) =>

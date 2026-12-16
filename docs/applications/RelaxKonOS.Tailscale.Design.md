@@ -56,6 +56,12 @@ Helper 的 TailscaleControlRead、TailscaleLoginObserve 在目录缺失时直接
 
 隔离宿主映射 Operations 和 LoginOperations 下的 POST /{operationId}/execute 与 GET /{operationId}。POST 接收 TailscaleScopedExecution，要求显式确认、操作号一致、动作匹配路由。服务端在租约内核对签名、访问证据与当前授权。两类请求均要求控制者和主机网络授权，在响应前再检查连接代次。返回禁止缓存的 TailscaleScopedReceipt 或 TailscaleScopedLoginReceipt，仅含操作号、状态、关闭标志和控制类动作，不返回登录地址、身份、原生修订或恢复证据。
 
+### 试点登录挑战领取
+
+隔离宿主的 GET LoginOperations/{operationId}/challenge 仅供发起会话主动领取。控制者必须持有当前主机网络授权。读取前后都要求服务运行、NeedsLogin 且存在待领取挑战，并用当前作用域、连接代次、服务实例及版本重算准备时的引用。仅在匹配原评审时跳过新登录的待处理阻断。进程密钥或连接代次变化使旧引用失效。普通回执查询仍可用于确认状态。
+
+模块在日志租约内核对原主体、主机、会话、引用、Issued、期限和关账状态。Helper 核验原生挑战摘要，模块校验官方地址及偏好后，在加密日志中写入 ChallengeClaimed 标记，不保存地址。每个已评审操作至多交付一次。标记提交后发生撤权、过期或响应丢失时不重新发放，须查询原操作并按恢复流程处理。响应使用 no-store 和 no-referrer。SDK 的 ReadLoginChallengeAsync 核对操作号、官方地址、期限和禁止缓存标志，撤权或连接变化时丢弃返回值。试点界面的展示和清除仍待接入。
+
 ### 桌面试点 SDK
 
 [ServerTailscaleObservationCapability](../../Client/RelaxKonOS.Client/Services/AppPermissions/ServerTailscaleObservationCapability.cs) 实现 IServerTailscaleObservation。ObserveAsync 不自动申请提升。应用只有读取权限时，SDK 还会在本地剔除账号、网络、节点、对端和管理引用。RequestAccessAsync 由用户明确触发，申请后须重新读取。只有最新一轮匹配的状态和控制对象可用于 PrepareAsync。用户、设备、工作区、会话、连接地址、控制角色和读写权限修订在请求前后核对。回复须匹配请求、原始状态及变更前偏好。SDK 仅在隔离测试中装配，尚未替换生产工作区。

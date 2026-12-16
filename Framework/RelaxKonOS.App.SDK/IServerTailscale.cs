@@ -16,6 +16,7 @@ public interface IServerTailscaleObservation
     Task<TailscaleScopedLoginReceipt> ExecuteLoginAsync(TailscaleScopedExecution execution, CancellationToken ct);
     Task<TailscaleScopedReceipt> GetReceiptAsync(Guid operationId, CancellationToken ct);
     Task<TailscaleScopedLoginReceipt> GetLoginReceiptAsync(Guid operationId, CancellationToken ct);
+    Task<TailscaleLoginChallengeResponse> ReadLoginChallengeAsync(Guid operationId, CancellationToken ct);
 }
 
 public interface IServerTailscale

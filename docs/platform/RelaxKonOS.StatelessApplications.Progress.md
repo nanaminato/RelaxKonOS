@@ -1,5 +1,9 @@
 # 内置应用无状态化实施记录
 
+## P3-03 · 登录挑战的作用域与一次性领取
+
+Debug 通过 Server.Tests 的观察、HTTP 和 41 项签名模块边界检查，WindowPreviews.Tests --tailscale-scope-only 及 Tests/Tailscale --offline-contracts。允许重复读取的模拟 Helper 只收到一次领取请求。验证连接代次及实例变化、跨会话和错误入口拒绝、新 Core 不重复领取、SDK 对过期、错号、非官方地址、可缓存响应和晚到撤权的处理。未发起真实登录。
+
 ## P3-03 · 桌面一次性确认与回执查询
 
 WindowPreviews.Tests --tailscale-scope-only 在 Debug 通过。模拟 HTTP 用同步点验证旧准备晚到、执行中重复点击、响应丢失后只查回执，另覆盖计划副本、未确认、跨域、动作与操作号错配、查询中角色降级。未接入生产 UI，未操作真实节点。

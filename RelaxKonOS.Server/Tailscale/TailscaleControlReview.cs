@@ -37,6 +37,19 @@ internal sealed class TailscaleControlReview(ITailscaleNodeReader reader, TimePr
         });
     }
 
+    internal async Task<string> ChallengeScopeAsync(TailscaleReadGrant grant, CancellationToken ct)
+    {
+        await CheckAsync(grant, ct);
+        var sample = await reader.ReadAsync(ct);
+        await CheckAsync(grant, ct);
+        // A pending AuthURL forbids starting another login. Only the original review can claim it.
+        if (sample is not { State: TailscaleNodeState.NeedsLogin, PendingChallenge: true,
+                Service: TailscaleServiceState.Running } ||
+            Reference(grant, sample with { PendingChallenge = false }) is not { } reference)
+            throw new TailscaleControlException(409, "tailscale.login.challenge_unavailable");
+        return reference;
+    }
+
     private async Task CheckAsync(TailscaleReadGrant grant, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();

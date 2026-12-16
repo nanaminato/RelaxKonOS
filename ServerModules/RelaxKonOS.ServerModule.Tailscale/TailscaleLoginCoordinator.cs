@@ -111,13 +111,21 @@ public sealed class TailscaleLoginCoordinator(TailscaleLoginJournal journal, ITa
         return (await ReconcileAsync(stored, ct)).Operation;
     }
 
-    public async Task<TailscaleLoginChallengeResponse> ReadChallengeAsync(ClaimsPrincipal principal, Guid operationId, CancellationToken ct)
+    public Task<TailscaleLoginChallengeResponse> ReadChallengeAsync(ClaimsPrincipal principal, Guid operationId, CancellationToken ct) =>
+        TakeChallengeAsync(principal, operationId, null, ct);
+
+    public Task<TailscaleLoginChallengeResponse> ReadReviewedChallengeAsync(ClaimsPrincipal principal, Guid operationId, string scopeRef, CancellationToken ct) =>
+        TakeChallengeAsync(principal, operationId, scopeRef ?? throw NotFound(), ct);
+
+    private async Task<TailscaleLoginChallengeResponse> TakeChallengeAsync(ClaimsPrincipal principal, Guid operationId, string? scopeRef, CancellationToken ct)
     {
         var (owner, session) = TailscaleOperationOwner.Read(principal);
         RequireGrant(principal);
         using var lease = await journal.AcquireAsync(ct);
         var stored = Normalize(Owned(owner, session, operationId));
-        if (stored.Operation.State != TailscaleLoginState.Issued || stored.Operation.Closure is not null)
+        RequireGrant(principal);
+        if (stored.Review?.Request.ScopeRef != scopeRef) throw NotFound();
+        if (stored.ChallengeClaimed || stored.Operation.State != TailscaleLoginState.Issued || stored.Operation.Closure is not null)
             throw new TailscaleControlException(409, "tailscale.login.challenge_unavailable");
         if (stored.Operation.ExpiresAt <= Now)
             throw new TailscaleControlException(409, "tailscale.plan_expired");
@@ -130,6 +138,8 @@ public sealed class TailscaleLoginCoordinator(TailscaleLoginJournal journal, ITa
             || !Valid(challenge.Observation) || challenge.Observation.BackendState != "NeedsLogin"
             || challenge.Observation.PreferencesRevision != stored.Baseline.PreferencesRevision)
             throw new TailscaleControlException(409, "tailscale.login.challenge_unavailable");
+        // Native status can remain readable. Claim under the lease before releasing the reviewed response.
+        if (stored.Review != null) journal.Save(stored with { ChallengeClaimed = true });
         return new TailscaleLoginChallengeResponse(operationId, challenge.AuthenticationUrl, stored.Operation.ExpiresAt);
     }
 
