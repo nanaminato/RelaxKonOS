@@ -214,13 +214,21 @@
         </Border>
 
         <Border x:Name="NotificationBanner" x:DataType="services:DesktopNotificationService" IsVisible="{Binding HasNotification}"
-                HorizontalAlignment="Right" VerticalAlignment="Bottom" MaxWidth="400" Margin="16,16,16,60" Padding="16" ZIndex="45"
-                Background="{DynamicResource SurfaceRaisedBrush}" BorderBrush="{DynamicResource BorderDefaultBrush}" BorderThickness="1" CornerRadius="8">
-            <StackPanel Spacing="8">
-                <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextWrapping="Wrap" />
-                <TextBlock Text="{Binding Message}" TextWrapping="Wrap" />
-                <Button Content="{loc:Loc settings.device.dismiss}" Click="DismissNotification" HorizontalAlignment="Right" />
-            </StackPanel>
+                HorizontalAlignment="Right" VerticalAlignment="Bottom" MinWidth="300" MaxWidth="400" Margin="16,16,16,60" Padding="16" ZIndex="45"
+                Background="{DynamicResource SurfaceRaisedBrush}" BorderBrush="{DynamicResource BorderDefaultBrush}"
+                BorderThickness="{DynamicResource ControlBorderThickness}" CornerRadius="{DynamicResource OverlayCornerRadius}">
+            <Grid RowDefinitions="Auto,Auto,Auto" RowSpacing="8">
+                <TextBlock x:Name="NotificationTitle" Text="{Binding Title}" FontWeight="SemiBold" TextWrapping="Wrap"
+                           MaxLines="2" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Title}"
+                           AutomationProperties.LiveSetting="Polite" />
+                <ScrollViewer x:Name="NotificationScroll" Grid.Row="1" MaxHeight="200" HorizontalScrollBarVisibility="Disabled"
+                              VerticalScrollBarVisibility="Auto">
+                    <SelectableTextBlock x:Name="NotificationMessage" Text="{Binding Message}" TextWrapping="Wrap"
+                                         Margin="0,0,16,0" AutomationProperties.LiveSetting="Polite" />
+                </ScrollViewer>
+                <Button x:Name="DismissBannerButton" Grid.Row="2" Content="{loc:Loc settings.device.dismiss}" Click="DismissNotification"
+                        KeyDown="NotificationAction_KeyDown" HorizontalAlignment="Right" />
+            </Grid>
         </Border>
 
         <!-- mstsc-style connection bar. Its centre exposes connection context and a drag handle. -->

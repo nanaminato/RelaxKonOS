@@ -75,6 +75,8 @@ public partial class MainWindow : Window
         _devicePreferences.Changed += OnDevicePreferencesChanged;
         _isPinned = _devicePreferences.Value.KeepConnectionBarVisible;
         _notifications = App.Services.GetRequiredService<DesktopNotificationService>();
+        NotificationTitle.PropertyChanged += ResetNotificationScroll;
+        NotificationMessage.PropertyChanged += ResetNotificationScroll;
         NotificationBanner.DataContext = _notifications;
         HostSurface.AddHandler(InputElement.LostFocusEvent, (_, e) =>
         {
@@ -603,6 +605,27 @@ public partial class MainWindow : Window
     }
 
     private WeakReference<Control>? _notificationReturnFocus;
+
+    private void ResetNotificationScroll(object? sender, AvaloniaPropertyChangedEventArgs e)
+    {
+        if (e.Property != TextBlock.TextProperty) return;
+        NotificationMessage.ClearSelection();
+        NotificationScroll.ScrollToHome();
+    }
+
+    private void NotificationAction_KeyDown(object? sender, KeyEventArgs e)
+    {
+        if (e.KeyModifiers != KeyModifiers.None || NotificationScroll.Extent.Height <= NotificationScroll.Viewport.Height) return;
+        switch (e.Key)
+        {
+            case Key.Home: NotificationScroll.ScrollToHome(); break;
+            case Key.End: NotificationScroll.ScrollToEnd(); break;
+            case Key.PageUp: NotificationScroll.PageUp(); break;
+            case Key.PageDown: NotificationScroll.PageDown(); break;
+            default: return;
+        }
+        e.Handled = true;
+    }
 
     private void DismissNotification(object? sender, RoutedEventArgs e)
     {

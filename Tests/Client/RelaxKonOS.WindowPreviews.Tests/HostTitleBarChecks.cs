@@ -98,7 +98,7 @@ internal static class HostTitleBarChecks
                 notifications.Notify("Automation", "Finished");
                 Pump();
                 Check(existing.IsFocused && banner.IsVisible, "Notifications do not interrupt editing.");
-                var closeBanner = banner.GetVisualDescendants().OfType<Button>().Single();
+                var closeBanner = Control<Button>(window, "DismissBannerButton");
                 window.MouseMove(closeBanner.TranslatePoint(new Point(8, 8), window)!.Value);
                 Pump();
                 Check(!notifications.IsAutoDismissScheduled, "Hover pauses the countdown.");
@@ -114,6 +114,50 @@ internal static class HostTitleBarChecks
                 Pump();
                 Check(!banner.IsVisible && existing.IsFocused, $"{key} dismisses and returns focus to the editor.");
             }
+            window.Width = 800;
+            window.Height = 520;
+            var longMessage = string.Join("\n", Enumerable.Range(1, 80).Select(i => $"Step {i} · 操作记录"));
+            var longTitle = "Automation · " + new string('長', 100);
+            notifications.Notify(longTitle, longMessage);
+            Pump();
+            var body = Control<SelectableTextBlock>(window, "NotificationMessage");
+            var noticeScroll = Control<ScrollViewer>(window, "NotificationScroll");
+            var noticeClose = Control<Button>(window, "DismissBannerButton");
+            var heading = Control<TextBlock>(window, "NotificationTitle");
+            var titlePosition = heading.TranslatePoint(default, window);
+            Check(heading.TextLayout.TextLines.Count <= 2 && Equals(ToolTip.GetTip(heading), longTitle),
+                "The notification preserves the complete title behind its compact heading.");
+            var closePosition = noticeClose.TranslatePoint(default, window)!.Value;
+            Check(existing.IsFocused && noticeScroll.Extent.Height > noticeScroll.Viewport.Height &&
+                closePosition.Y + noticeClose.Bounds.Height <= window.ClientSize.Height &&
+                banner.TranslatePoint(default, window)!.Value.Y > 0 && body.Text == longMessage,
+                "A long notification leaves its complete message and dismiss action accessible.");
+            noticeClose.Focus(NavigationMethod.Tab);
+            void ReadNotice(Key key, PhysicalKey physical)
+            {
+                window.KeyPress(key, RawInputModifiers.None, physical, null);
+                window.KeyRelease(key, RawInputModifiers.None, physical, null);
+                Pump();
+            }
+            ReadNotice(Key.PageDown, PhysicalKey.PageDown);
+            Check(noticeScroll.Offset.Y > 0 && !notifications.IsAutoDismissScheduled, "Reading pauses dismissal.");
+            ReadNotice(Key.End, PhysicalKey.End);
+            Check(noticeScroll.Offset.Y + noticeScroll.Viewport.Height >= noticeScroll.Extent.Height - 1 &&
+                heading.TranslatePoint(default, window) == titlePosition &&
+                noticeClose.TranslatePoint(default, window) == closePosition, "End reveals the last line without moving Dismiss.");
+            var preview = Directory.CreateDirectory(Path.Combine(System.AppContext.BaseDirectory, "preview-qa", "notifications"));
+            Capture(window, Path.Combine(preview.FullName, "long-message.png"));
+            body.SelectAll();
+            Check(body.SelectedText == longMessage, "The full notification text can be selected.");
+            notifications.Notify(longTitle, "Updated\n" + longMessage);
+            Pump();
+            Check(string.IsNullOrEmpty(body.SelectedText) && noticeScroll.Offset.Y == 0 && noticeClose.IsFocused && !notifications.IsAutoDismissScheduled,
+                "Replacing a notification resets reading position without losing keyboard focus.");
+            ReadNotice(Key.Escape, PhysicalKey.Escape);
+            Check(!banner.IsVisible && existing.IsFocused, "Escape from a long notification returns to the editor.");
+            window.Width = 1200;
+            window.Height = 800;
+            Pump();
             for (var attempt = 0; attempt < 2; attempt++)
             {
                 Check(!runtime.SelectDesktopStyleAsync(factory.Descriptor.Id).GetAwaiter().GetResult(),
@@ -224,7 +268,7 @@ internal static class HostTitleBarChecks
             var minimize = Control<Button>(window, "MinimizeButton");
             var maximize = Control<Button>(window, "MaximizeButton");
             var close = Control<Button>(window, "CloseButton");
-            var root = Control<Grid>(window, "Root");
+            var root = window.FindControl<Grid>("Root")!;
             var host = window;
 
             // The host opens maximized (the markup says so), so its caption must already offer the
