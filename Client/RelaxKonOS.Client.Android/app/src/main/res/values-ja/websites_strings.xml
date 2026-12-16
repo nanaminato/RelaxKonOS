@@ -61,7 +61,10 @@
     <string name="websites_site_create">サイトを作成</string>
     <string name="websites_site_delete_confirm">選択したサイトの設定を削除して Nginx を再読み込みしますか？サイトは利用できなくなります。静的ファイルと証明書は保持されます。</string>
     <string name="websites_site_disable_buffering">この経路のプロキシバッファリングを無効化</string>
-    <string name="websites_site_discard_confirm">未保存の下書きを破棄して閉じますか？サーバーへの未確認のリクエストは照会用に保持されます。</string>
+    <string name="websites_site_apply">設定を適用</string>
+    <string name="websites_site_discard">変更を破棄</string>
+    <string name="websites_site_discard_confirm">保存していない変更は失われます。</string>
+    <string name="websites_site_discard_pending">未保存の下書きを破棄して閉じますか？サーバーへの未確認のリクエストは照会用に保持されます。</string>
     <string name="websites_site_edit">サイトを編集</string>
     <string name="websites_site_editor_note">保存時に Nginx の設定を検証して再読み込みします。転送先には完全な HTTP(S) URL を指定し、経路の末尾を / にしてください。</string>
     <string name="websites_site_facts_absent">最新の正常な照会ではサイトが見つかりませんでした。以前の処理が中止されたことを示すものではありません。</string>

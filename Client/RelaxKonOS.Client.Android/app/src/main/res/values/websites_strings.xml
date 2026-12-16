@@ -61,7 +61,10 @@
     <string name="websites_site_create">Create site</string>
     <string name="websites_site_delete_confirm">Delete the selected site configuration and reload Nginx? The site will become unavailable. Its static files and certificate are retained.</string>
     <string name="websites_site_disable_buffering">Disable proxy buffering for this route</string>
-    <string name="websites_site_discard_confirm">Close and discard this unsaved draft? An unresolved server request is still retained for inspection.</string>
+    <string name="websites_site_apply">Apply configuration</string>
+    <string name="websites_site_discard">Discard changes</string>
+    <string name="websites_site_discard_confirm">Unsaved changes will be lost.</string>
+    <string name="websites_site_discard_pending">Close and discard this unsaved draft? An unresolved server request is still retained for inspection.</string>
     <string name="websites_site_edit">Edit site</string>
     <string name="websites_site_editor_note">Save validates Nginx configuration and reloads it. Use full HTTP(S) upstream URLs and route prefixes ending in /.</string>
     <string name="websites_site_facts_absent">The latest successful query did not find the site. This does not prove an earlier request was cancelled.</string>

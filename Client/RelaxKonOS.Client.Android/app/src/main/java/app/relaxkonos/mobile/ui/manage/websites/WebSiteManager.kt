@@ -72,15 +72,23 @@ internal fun WebSiteRecovery(state: NginxState, model: NginxViewModel, confirm: 
     }
 }
 
+private enum class SiteReview(val action: Int, val message: Int) {
+    Apply(R.string.websites_site_apply, R.string.websites_site_apply_confirm),
+    Reload(R.string.websites_site_reload, R.string.websites_site_reload_confirm),
+    Discard(R.string.websites_site_discard, R.string.websites_site_discard_confirm)
+}
+
 @Composable
 internal fun WebSiteEditor(state: NginxState, model: NginxViewModel) {
     val draft = state.siteDraft ?: return
     val pending = state.pendingSites.any { it.serverId == draft.serverId && it.siteId == draft.id }
     val locked = state.busy || pending
-    var discard by remember(draft.id) { mutableStateOf(false) }
-    var apply by remember(draft.id) { mutableStateOf(false) }
-    var reload by remember(draft.id) { mutableStateOf(false) }
-    fun close() { if (!state.busy) { if (draft != state.initialSiteDraft) discard = true else model.closeSiteDraft() } }
+    val changed = draft != state.initialSiteDraft
+    var review by remember(draft, pending) { mutableStateOf<SiteReview?>(null) }
+    fun close() {
+        if (state.busy) return
+        if (changed) review = SiteReview.Discard else model.closeSiteDraft()
+    }
     AlertDialog(onDismissRequest = ::close, modifier = Modifier.imePadding(),
         title = { Text(stringResource(if (draft.expectedUpdatedAt == null) R.string.websites_site_create else R.string.websites_site_edit)) },
         text = { Column(Modifier.heightIn(max = 430.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
@@ -136,18 +144,37 @@ internal fun WebSiteEditor(state: NginxState, model: NginxViewModel) {
             if (draft.expectedUpdatedAt != null) {
                 TextButton(enabled = !state.busy, onClick = { model.inspectSites(draft.serverId) }) { Text(stringResource(R.string.websites_site_inspect)) }
                 if (!pending && (state.sites[draft.serverId] as? ApiResult.Success)?.value?.any { it.id == draft.id } == true)
-                    TextButton(enabled = !state.busy, onClick = { reload = true }) { Text(stringResource(R.string.websites_site_reload)) }
+                    TextButton(enabled = !state.busy, onClick = {
+                        if (changed) review = SiteReview.Reload else model.reloadSiteDraft()
+                    }) { Text(stringResource(R.string.websites_site_reload)) }
             }
         } },
-        confirmButton = { Button(enabled = !state.busy && draft.request() != null && (!draft.httpsEnabled || draft.useServerCertificate || certificateSelectionProblem(state.certificates, draft.certificateId, draft.bindings.map { it.domain }) == null), onClick = { apply = true }) { Text(stringResource(if (pending) R.string.common_retry else R.string.common_save)) } },
+        confirmButton = { Button(enabled = !state.busy && draft.request() != null && (!draft.httpsEnabled || draft.useServerCertificate || certificateSelectionProblem(state.certificates, draft.certificateId, draft.bindings.map { it.domain }) == null), onClick = { review = SiteReview.Apply }) { Text(stringResource(if (pending) R.string.common_retry else R.string.common_save)) } },
         dismissButton = { TextButton(enabled = !state.busy, onClick = ::close) { Text(stringResource(R.string.common_close)) } })
-    if (discard || reload || apply) AlertDialog(onDismissRequest = { discard = false; reload = false; apply = false },
-        title = { Text(stringResource(R.string.nginx_confirm)) }, text = { Text(stringResource(when { apply -> R.string.websites_site_apply_confirm; reload -> R.string.websites_site_reload_confirm; else -> R.string.websites_site_discard_confirm })) },
-        confirmButton = { Button(onClick = {
-            when { apply -> model.saveSite(); reload -> model.reloadSiteDraft(); else -> model.closeSiteDraft() }
-            discard = false; reload = false; apply = false
-        }) { Text(stringResource(R.string.nginx_confirm)) } },
-        dismissButton = { TextButton(onClick = { discard = false; reload = false; apply = false }) { Text(stringResource(R.string.common_cancel)) } })
+    review?.let { choice ->
+        AlertDialog(
+            onDismissRequest = { review = null },
+            title = { Text(stringResource(choice.action)) },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+                    Text(draft.name.trim().ifEmpty { draft.id }, style = MaterialTheme.typography.titleMedium)
+                    Text(stringResource(if (choice == SiteReview.Discard && pending)
+                        R.string.websites_site_discard_pending else choice.message))
+                }
+            },
+            confirmButton = {
+                Button(enabled = !state.busy, onClick = {
+                    review = null
+                    when (choice) {
+                        SiteReview.Apply -> model.saveSite()
+                        SiteReview.Reload -> model.reloadSiteDraft()
+                        SiteReview.Discard -> model.closeSiteDraft()
+                    }
+                }) { Text(stringResource(choice.action)) }
+            },
+            dismissButton = { TextButton(onClick = { review = null }) { Text(stringResource(R.string.common_cancel)) } }
+        )
+    }
 }
 @Composable
 private fun SiteCheck(checked: Boolean, label: Int, enabled: Boolean, update: (Boolean) -> Unit) {

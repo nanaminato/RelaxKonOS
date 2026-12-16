@@ -102,12 +102,17 @@ class NginxTaskFlowTest {
     }
 
     @After fun cleanup() { rule.runOnUiThread { store.clear() } }
+    private val latestSite = WebServerSite("portal", "east", "Latest portal",
+        listOf(WebServerBinding("example.org", 80)), emptyList(), null, false, null,
+        "2026-01-02T00:00:00Z", "/srv/www", false, false, false, null, null)
     private fun start() {
         val app = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as RelaxKonApplication
         val gateway = object : RelaxKonGateway by app.container.gateway {
             override suspend fun login(serverUrl: String, identifier: String, password: CharArray) = ApiResult.Success(
                 LoginSession("review", "review", ServerDescriptor("linux", setOf(ServerCapabilities.WEB_SERVER), true),
                     AuthTokens("test-access", "test-refresh", null, null), workspaceId = "11111111-1111-1111-1111-111111111111"))
+            override suspend fun webServerSites(serverUrl: String, accessToken: String, instanceId: String) =
+                ApiResult.Success(listOf(latestSite))
             override suspend fun discoverWebServers(serverUrl: String, accessToken: String): ApiResult<List<WebServer>> = ApiResult.Success(emptyList())
             override suspend fun webServerCandidates(serverUrl: String, accessToken: String): ApiResult<List<WebServerCandidate>> = ApiResult.Success(emptyList())
             override suspend fun hostOperatingSystem(serverUrl: String) = ApiResult.Success(HostOperatingSystemKind.Linux)
@@ -157,6 +162,55 @@ class NginxTaskFlowTest {
         rule.waitUntil(5_000) { !model.state.busy && model.state.installationVerified }
     }
     private fun requestButton() = rule.onAllNodesWithText(text(R.string.operations_request_cancel)).filter(hasClickAction()).onFirst()
+    @Test fun loadDefinitionOnlyConfirmsBeforeOverwritingEdits() {
+        start()
+        val server = WebServer("east", "nginx", "managed", null, true, true, "test",
+            "/opt/nginx", "/etc/nginx.conf", 1L, true, true, true, true, false)
+        rule.runOnIdle {
+            model.editSite(server, latestSite.copy(name = "Old portal", updatedAt = "2026-01-01T00:00:00Z"))
+            model.inspectSites(server.id)
+        }
+        rule.waitUntil(5_000) { !model.state.busy && model.state.sites[server.id] is ApiResult.Success }
+        val load = hasText(text(R.string.websites_site_reload)) and hasClickAction()
+        rule.onNode(load).performScrollTo().performClick()
+        val latest = WebSiteDraft.from(latestSite)
+        val edited = latest.copy(name = "Local edits")
+        rule.runOnIdle {
+            assertEquals(latest, model.state.siteDraft)
+            model.updateSiteDraft(edited)
+        }
+        rule.onNode(load).performScrollTo().performClick()
+        rule.onNodeWithText(text(R.string.websites_site_reload_confirm)).assertIsDisplayed()
+        rule.onNode(hasText(text(R.string.common_cancel)) and hasClickAction()).performClick()
+        rule.runOnIdle { assertEquals(edited, model.state.siteDraft) }
+        rule.onNode(load).performScrollTo().performClick()
+        rule.onNode(load and hasAnyAncestor(hasAnyDescendant(hasText(text(R.string.websites_site_reload_confirm))))).performClick()
+        rule.runOnIdle { assertEquals(latest, model.state.siteDraft); assertEquals(latest, model.state.initialSiteDraft) }
+    }
+
+    @Test fun siteEditorNamesTheTargetAndKeepsDraftUntilDiscard() {
+        start()
+        val server = WebServer("east", "nginx", "managed", null, true, true, "test",
+            "/opt/nginx", "/etc/nginx.conf", 1L, true, true, true, true, false)
+        fun button(id: Int) = rule.onNode(hasText(text(id)) and hasClickAction() and hasAnyAncestor(isDialog()))
+        rule.runOnIdle { model.editSite(server) }
+        button(R.string.common_close).performClick()
+        rule.runOnIdle { assertNull(model.state.siteDraft); model.editSite(server) }
+        val draft = requireNotNull(model.state.siteDraft).copy(name = "East portal", rootPath = "/srv/www",
+            bindings = listOf(SiteBindingDraft("example.org")))
+        rule.runOnIdle { model.updateSiteDraft(draft) }
+        button(R.string.common_save).performClick()
+        button(R.string.websites_site_apply).assertIsDisplayed()
+        rule.onNode(hasText(draft.name) and !hasSetTextAction()).assertIsDisplayed()
+        button(R.string.common_cancel).performClick()
+        rule.runOnIdle { assertEquals(draft, model.state.siteDraft) }
+        button(R.string.common_close).performClick()
+        rule.onNodeWithText(text(R.string.websites_site_discard_confirm)).assertIsDisplayed()
+        rule.onNodeWithText(text(R.string.websites_site_discard_pending)).assertDoesNotExist()
+        button(R.string.websites_site_discard).performClick()
+        rule.runOnIdle { assertNull(model.state.siteDraft); assertTrue(sent.isEmpty()) }
+    }
+
     @Test fun operationLookupChecksIdBeforeKeyboardSearch() {
         start()
         rule.onNodeWithText(text(R.string.nginx_recover)).performScrollTo().performClick()

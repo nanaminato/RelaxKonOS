@@ -61,7 +61,10 @@
     <string name="websites_site_create">创建站点</string>
     <string name="websites_site_delete_confirm">删除所选站点配置并重载 Nginx？站点将不可用；静态文件和证书仍保留。</string>
     <string name="websites_site_disable_buffering">对此路由禁用代理缓冲</string>
-    <string name="websites_site_discard_confirm">关闭并丢弃此未保存草稿？尚待核实的服务器请求仍保留供查询。</string>
+    <string name="websites_site_apply">应用配置</string>
+    <string name="websites_site_discard">放弃修改</string>
+    <string name="websites_site_discard_confirm">未保存的修改将丢失。</string>
+    <string name="websites_site_discard_pending">关闭并丢弃此未保存草稿？尚待核实的服务器请求仍保留供查询。</string>
     <string name="websites_site_edit">编辑站点</string>
     <string name="websites_site_editor_note">保存将校验 Nginx 配置并重载。上游需完整 HTTP(S) URL，路由前缀需以 / 结尾。</string>
     <string name="websites_site_facts_absent">最近一次成功查询未找到该站点。这不表示先前请求已取消。</string>
