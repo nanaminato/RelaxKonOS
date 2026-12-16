@@ -16,10 +16,11 @@ internal static class LoginChecks
         void Check(bool value) { if (!value) throw new Exception("Login client assertion " + count); count++; }
         void Check2(bool value, string message) { if (!value) throw new Exception("Login client assertion " + count + ": " + message); count++; }
         string Localize(string key, string fallback) => RelaxKonOS.App.Tailscale.TailscaleLocalization.Resolve(language, key, fallback);
+        static Task<string?> NeedsLogin(HostSettingsConnection connection, CancellationToken ct) => Task.FromResult<string?>("NeedsLogin");
         var client = new LoginFake();
         var path = Path.Combine(folder, "login-checks.json");
         var store = new TailscaleOperationReferences(path);
-        var model = new TailscaleLoginViewModel(client, store, language, Localize);
+        var model = new TailscaleLoginViewModel(client, store, language, Localize, () => true, NeedsLogin);
         model.Activate();
         Check(model.CanStart && client.Prepares == 0);
         await model.StartAsync();
@@ -56,7 +57,7 @@ internal static class LoginChecks
         // A failed durable reference stops the login before any native action; a lost response
         // would otherwise have no way back to the original operation.
         var brokenClient = new LoginFake();
-        var broken = new TailscaleLoginViewModel(brokenClient, new BrokenReferences(), language, Localize)
+        var broken = new TailscaleLoginViewModel(brokenClient, new BrokenReferences(), language, Localize, () => true, NeedsLogin)
             { ConfirmAsync = (_, _, _) => Task.FromResult(true) };
         broken.Activate(); await broken.StartAsync();
         Check(brokenClient.Executes == 0 && broken.Message == Localize("tailscale.operation_reference_failed", ""));
@@ -65,7 +66,7 @@ internal static class LoginChecks
         // A confirmed start hands the challenge to this device's browser in the same action.
         var openClient = new LoginFake();
         var openStore = new TailscaleOperationReferences(Path.Combine(folder, "login-open.json"));
-        var open = new TailscaleLoginViewModel(openClient, openStore, language, Localize)
+        var open = new TailscaleLoginViewModel(openClient, openStore, language, Localize, () => true, NeedsLogin)
             { ConfirmAsync = (_, _, _) => Task.FromResult(true) };
         open.Activate();
         var openedUrl = "";
@@ -78,8 +79,8 @@ internal static class LoginChecks
         // Login availability follows the host state instead of failing with a generic error.
         var state = "NeedsLogin";
         var completionClient = new LoginFake();
-        var completion = new TailscaleLoginViewModel(completionClient, new TailscaleOperationReferences(Path.Combine(folder, "login-completion.json")), language, Localize)
-            { ConfirmAsync = (_, _, _) => Task.FromResult(true), ReadBackendStateAsync = _ => Task.FromResult<string?>(state) };
+        var completion = new TailscaleLoginViewModel(completionClient, new TailscaleOperationReferences(Path.Combine(folder, "login-completion.json")), language, Localize, () => true,
+            (_, _) => Task.FromResult<string?>(state)) { ConfirmAsync = (_, _, _) => Task.FromResult(true) };
         completion.Activate(); await completion.ObserveAsync();
         Check(completion.CanStart && completion.AvailabilityText == Localize("tailscale.login.need_login", ""));
         await completion.StartAsync();
@@ -94,14 +95,14 @@ internal static class LoginChecks
             && completion.Message == Localize("tailscale.login.closed", ""), "one confirmation inspects and closes the finished login");
         completion.Deactivate();
 
-        var signedIn = new TailscaleLoginViewModel(new LoginFake(), new TailscaleOperationReferences(Path.Combine(folder, "login-signed-in.json")), language, Localize)
-            { ReadBackendStateAsync = _ => Task.FromResult<string?>("Running") };
+        var signedIn = new TailscaleLoginViewModel(new LoginFake(), new TailscaleOperationReferences(Path.Combine(folder, "login-signed-in.json")), language, Localize, () => true,
+            (_, _) => Task.FromResult<string?>("Running"));
         signedIn.Activate();
         Check2(!signedIn.CanStart && signedIn.AvailabilityText == Localize("tailscale.login.already_connected", ""), "signed-in host explains why login is unnecessary");
         signedIn.Deactivate();
 
         var refused = new LoginFake { PrepareFailure = "tailscale.login.not_available" };
-        var refusedModel = new TailscaleLoginViewModel(refused, new TailscaleOperationReferences(Path.Combine(folder, "login-refused.json")), language, Localize)
+        var refusedModel = new TailscaleLoginViewModel(refused, new TailscaleOperationReferences(Path.Combine(folder, "login-refused.json")), language, Localize, () => true, NeedsLogin)
             { ConfirmAsync = (_, _, _) => Task.FromResult(true) };
         refusedModel.Activate(); await refusedModel.StartAsync();
         Check2(refusedModel.Message == Localize("tailscale.login.not_available", "") && refused.Executes == 0, "login refusal is shown with its own reason");
@@ -110,9 +111,9 @@ internal static class LoginChecks
         // Opening the page reads the selected original receipt without elevation.
         var showClient = new LoginFake();
         var showStore = new TailscaleOperationReferences(Path.Combine(folder, "login-show.json"));
-        var seed = new TailscaleLoginViewModel(showClient, showStore, language, Localize);
+        var seed = new TailscaleLoginViewModel(showClient, showStore, language, Localize, () => true, NeedsLogin);
         seed.Activate(); await seed.StartAsync(); seed.Deactivate();
-        var shown = new TailscaleLoginViewModel(showClient, showStore, language, Localize);
+        var shown = new TailscaleLoginViewModel(showClient, showStore, language, Localize, () => true, NeedsLogin);
         shown.Activate();
         var gets = showClient.Gets;
         shown.SetVisible(true);
@@ -121,7 +122,7 @@ internal static class LoginChecks
 
         var recoveryClient = new LoginFake();
         var recoveryStore = new TailscaleOperationReferences(Path.Combine(folder, "login-recovery.json"));
-        var recovery = new TailscaleLoginViewModel(recoveryClient, recoveryStore, language, Localize)
+        var recovery = new TailscaleLoginViewModel(recoveryClient, recoveryStore, language, Localize, () => true, NeedsLogin)
             { ConfirmAsync = (_, _, _) => Task.FromResult(true) };
         recovery.Activate(); await recovery.StartAsync();
         Check(recovery.CanOpen && recovery.CanInspect && !recovery.CanClose);
@@ -141,16 +142,57 @@ internal static class LoginChecks
         recovery.Deactivate();
 
         var approvalClient = new LoginFake { ResultState = TailscaleLoginState.ApprovalRequired };
-        var approvalModel = new TailscaleLoginViewModel(approvalClient, store, language, Localize)
+        var approvalModel = new TailscaleLoginViewModel(approvalClient, store, language, Localize, () => true, NeedsLogin)
             { ConfirmAsync = (_, _, _) => Task.FromResult(true) };
         approvalModel.Activate(); await approvalModel.StartAsync();
         Check(!approvalModel.CanOpen && approvalModel.CanInspect);
         await approvalModel.InspectAsync(); Check(approvalModel.CanClose);
-        await approvalModel.CloseAsync(); Check(approvalModel.CanStart && approvalClient.Closes == 1);
+        Check(!approvalModel.CompletionDetected);
+        await approvalModel.CloseAsync();
+        await approvalModel.ObserveAsync();
+        Check(approvalModel.CanStart && approvalClient.Closes == 1);
         approvalModel.Deactivate();
 
+        var gatedClient = new LoginFake();
+        var permitted = false;
+        string? backend = "NeedsLogin";
+        TaskCompletionSource<string?>? delay = null;
+        var gated = new TailscaleLoginViewModel(gatedClient, store, language, Localize, () => permitted,
+            (_, _) => delay?.Task ?? Task.FromResult(backend));
+        gated.Activate();
+        await gated.StartAsync();
+        Check(!gated.ShowStart && gatedClient.Prepares == 0);
+        permitted = true;
+        foreach (var stateNow in new[] { null, "Starting", "NeedsMachineAuth", "Stopped", "Running", "invalid" })
+        {
+            backend = stateNow;
+            await gated.ObserveAsync();
+            await gated.StartAsync();
+            Check(!gated.ShowStart && !gated.CanStart && gatedClient.Prepares == 0);
+        }
+        delay = new();
+        var heldStatus = delay;
+        var slow = gated.ObserveAsync();
+        delay = null;
+        backend = "Running";
+        await gated.ObserveAsync();
+        heldStatus.SetResult("NeedsLogin");
+        await slow;
+        Check(!gated.CanStart);
+        backend = "NeedsLogin";
+        await gated.ObserveAsync();
+        backend = null;
+        await gated.StartAsync();
+        Check(!gated.CanStart && gatedClient.Prepares == 0);
+        backend = "NeedsLogin";
+        await gated.ObserveAsync();
+        gated.ConfirmAsync = (_, _, _) => { backend = "Running"; return Task.FromResult(true); };
+        await gated.StartAsync();
+        Check(!gated.CanStart && gatedClient.Prepares == 1 && gatedClient.Executes == 0);
+        gated.Deactivate();
+
         var heldClient = new LoginFake { HoldPrepare = new() };
-        var held = new TailscaleLoginViewModel(heldClient, store, language, Localize)
+        var held = new TailscaleLoginViewModel(heldClient, store, language, Localize, () => true, NeedsLogin)
             { ConfirmAsync = (_, _, _) => Task.FromResult(true) };
         held.Activate(); var waiting = held.StartAsync(); held.Deactivate();
         heldClient.HoldPrepare.SetResult(heldClient.Last!); await waiting;

@@ -18,6 +18,10 @@ Server.Tests --tailscale-service-sample-only 只检查服务采样。--tailscale
 
 Windows MSI 安装状态查询使用 Helper 协议 1.2 的 TailscaleInstallerSnapshot.Facts，返回原生状态、模式、问题、提交与待办引用。VerifiedOperationId 只证明所查操作，不能用当前版本或一次新的查询号替代。查询不创建控制目录或 native.lock，不删除 pending.json。待办与已验证提交并存时分别上报，仅授权写入或恢复流程可关闭待办。此路径独立于节点登录和网络控制。
 
+### 桌面登录可用性
+
+登录页按当前连接主动读取状态，只有控制端同时获得读取和管理权限，且状态明确为 NeedsLogin 时才展示发起登录入口。未知、服务启动中和等待设备批准时可手动刷新。准备前及确认后分别读取当前状态，不复用概览缓存。晚到响应不得覆盖较新的读取。授权或连接失效时不得打开浏览器。观察到 Running 仅提示复核当前连接与原始操作回执，不能证明本次操作成功。登录挑战与恢复仍由服务端独立验证。
+
 ### 操作日志归属与重新连接
 
 控制和登录日志由 [TailscaleOperationOwner](../../ServerModules/RelaxKonOS.ServerModule.Tailscale/TailscaleOperationOwner.cs) 从已认证声明提取主体、工作区和设备，另存发起会话。缺失、重复、冲突或空标识均拒绝。新登录只接受明确 NeedsLogin 且原生 CanStart 为真的基线。准备操作在读取后复核提升授权。登录记录还核对当前主机实例。

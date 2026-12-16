@@ -1,5 +1,9 @@
 # 内置应用无状态化实施记录
 
+## P3-03 · 桌面登录状态与发起权限
+
+RelaxKonOS.Tailscale.Client.Tests 通过 257 项。桌面夹具覆盖无权限、未知、待设备授权、启动中、读取乱序、准备前失败和确认期间状态改变。登录页独立刷新，不自动发起登录。未启动真实浏览器或执行网络控制。
+
 ## P3-03 · 操作归属和恢复预览会话隔离
 
 控制与登录加密日志绑定用户、工作区、设备及发起会话，恢复预览另行绑定当前会话。Tests/Tailscale --offline-contracts 通过，含 41 项恢复、57 项登录协调与 38 项 HTTP 检查。Server.Tests --tailscale-observation-only 及 --tailscale-boundary-only（35 项）通过。旧日志无可信归属时禁止沿用，升级前需核实未决操作。未做真实设备切换或生产部署。

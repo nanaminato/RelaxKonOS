@@ -690,15 +690,15 @@ public sealed partial class TailscaleViewModel : ObservableObject
         _statusKey = "tailscale.authorization_granted"; Notify();
     });
 
-    /// <summary>Latest backend state for the login page without taking a second connection snapshot.</summary>
-    public async Task<string?> ReadBackendStateAsync(CancellationToken ct)
+    /// <summary>Fresh state for the login page's captured connection, independent of the overview cache.</summary>
+    public async Task<string?> ReadBackendStateAsync(HostSettingsConnection connection, CancellationToken ct)
     {
-        if (_status is not null && _statusReadAt is { } at && DateTimeOffset.UtcNow - at < TimeSpan.FromSeconds(4)) return _status.BackendState;
-        if (_lifetime is null || _connection is not { } connection) return _status?.BackendState;
+        if (!_client.IsCurrent(connection)) return null;
         try
         {
             var status = await _client.GetStatusAsync(connection, ct);
-            return status.State == "observed" ? status.BackendState : null;
+            return !ct.IsCancellationRequested && _client.IsCurrent(connection) && status.State == "observed" &&
+                status.ProblemCode == null ? status.BackendState : null;
         }
         catch (Exception ex) when (Handled(ex)) { return null; }
     }

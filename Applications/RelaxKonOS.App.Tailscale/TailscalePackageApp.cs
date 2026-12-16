@@ -28,8 +28,10 @@ public sealed class TailscalePackageApp : IExternalRemoteApplication
         cancellationToken.ThrowIfCancellationRequested();
 
         var model = new TailscaleViewModel(context.Tailscale, context.Tailscale.OperationReferences, language, text.Get);
-        var login = new TailscaleLoginViewModel(context.TailscaleLogin, context.Tailscale.LoginReferences, language, text.Get)
-            { HostMayHaveChanged = model.InvalidateControl, ReadBackendStateAsync = model.ReadBackendStateAsync,
+        var login = new TailscaleLoginViewModel(context.TailscaleLogin, context.Tailscale.LoginReferences, language, text.Get,
+            () => context.ServerConnection.IsController && permissions.IsGranted(AppPermissions.ServerTailscaleRead)
+                && permissions.IsGranted(AppPermissions.ServerTailscaleManage), model.ReadBackendStateAsync)
+            { HostMayHaveChanged = model.InvalidateControl,
               AccountLineProvider = () => model.AccountLine };
         var workspace = new TailscaleWorkspace(model, login);
         var window = context.Windows.ShowWindow(text.Get("tailscale.title", "tailscale.title"), workspace,

@@ -12,8 +12,9 @@
      <Border Background="{DynamicResource SurfaceSunkenBrush}" BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="1" CornerRadius="8" Padding="12">
       <TextBlock Text="{Binding AvailabilityText}" TextWrapping="Wrap" />
      </Border>
-     <Button Content="{loc:Loc tailscale.login.start_and_open}" Command="{Binding StartCommand}" Classes="primary" HorizontalAlignment="Left" />
-     <TextBlock Text="{loc:Loc tailscale.login.start_hint}" Foreground="{DynamicResource TextSecondaryBrush}" FontSize="12" TextWrapping="Wrap" />
+     <Button Content="{loc:Loc tailscale.refresh}" Command="{Binding ObserveCommand}" HorizontalAlignment="Left" />
+     <Button IsVisible="{Binding ShowStart}" Content="{loc:Loc tailscale.login.start_and_open}" Command="{Binding StartCommand}" Classes="primary" HorizontalAlignment="Left" />
+     <TextBlock IsVisible="{Binding ShowStart}" Text="{loc:Loc tailscale.login.start_hint}" Foreground="{DynamicResource TextSecondaryBrush}" FontSize="12" TextWrapping="Wrap" />
     </StackPanel>
    </Border>
 
