@@ -1,5 +1,11 @@
 # 内置应用无状态化实施记录
 
+## P3-05 · Server 自持子进程与固定配置路径
+
+[FrpcChildSource](../../RelaxKonOS.Server/Tunnels/FrpcChildSource.cs) 仅按已授权目标查 Server 当前持有的子进程，在既有锁内检查句柄、启动时间、代次、启动参数并要求宿主独立证明程序身份。固定读取 data/tunnels/frp/{id}/frpc.toml，使用 PinnedDirectoryReader，校验祖先与文件身份、内容修订及读取前后的进程归属。读取后清零原始文件缓冲区。该来源随 Server 停服，不能据此推断外部服务或连接状态。
+
+Windows Server.Tests Debug 构建和 --frpc-state-only 通过。临时目录真实读写验证原位编辑、同路径替换、参数不符与超限文件。进程与程序证明仍由夹具模拟，未启动 frpc。真实进程证明、授权持久化及独立服务采样尚未放行。
+
 ## P3-05 · 单实例读取与撤权复核
 
 [FrpcObserver](../../RelaxKonOS.Server/Tunnels/FrpcObservation.cs) 使用 TunnelsRead 观察范围及单目标授权代次。首次采样前要求授权，按主体、会话、设备、工作区、应用、宿主与目标派生短期密钥。旧实例引用在投影前拒绝。配置投影前后与最终返回前复核授权，采样漂移丢弃整次结果，配置不支持则只保留运行实例并标明缺口。

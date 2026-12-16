@@ -31,6 +31,46 @@ internal sealed class FrpcObservationChecks : IFrpcObservationSource
         return Task.FromResult<FrpcReadGrant?>(new(scope, target, generation));
     }
 
+    private static async Task CheckChildAsync(ObservationScope scope)
+    {
+        if (!OperatingSystem.IsLinux() && !OperatingSystem.IsWindows()) return;
+        var directory = Directory.CreateTempSubdirectory();
+        try
+        {
+            var id = Guid.NewGuid();
+            var target = new FrpcTarget(FrpcOwner.ServerChild, id.ToString("N"));
+            var folder = directory.CreateSubdirectory(target.Service);
+            var path = Path.Combine(folder.FullName, "frpc.toml");
+            const string text = "serverAddr = \"edge.example.test\"\nserverPort = 7000\n";
+            await File.WriteAllTextAsync(path, text);
+            var launch = new FrpcChildLaunch(Guid.NewGuid(), 42, 1, "attested", path);
+            var source = new FrpcChildSource(directory.FullName, (requested, _) =>
+                Task.FromResult(requested == id ? launch : null));
+            var observer = new FrpcObserver(source);
+            var authority = new FrpcObservationChecks();
+            Task<FrpcObservation?> Read(string? reference = null) =>
+                observer.ReadAsync(scope, target, authority.Authorize, reference, default);
+            var initial = await Read();
+            if (initial?.Configuration?.ServerPort != 7000 || !initial.Instance.StopsWithServer)
+                throw new Exception("Missing child configuration");
+            var reference = initial.Instance.InstanceRef;
+            await File.WriteAllTextAsync(path, text.Replace("7000", "7001"));
+            var updated = await Read(reference);
+            if (updated?.Configuration?.ServerPort != 7001 || initial.Instance.Revision == updated.Instance.Revision)
+                throw new Exception("Child configuration drift ignored");
+            File.Move(path, path + ".old");
+            await File.WriteAllTextAsync(path, text);
+            if (await Read(reference) != null) throw new Exception("Replaced child file matched old reference");
+            launch = launch with { ConfigPath = path + ".old" };
+            if (await Read() != null) throw new Exception("Unexpected child argument accepted");
+            launch = launch with { ConfigPath = path };
+            await File.WriteAllBytesAsync(path, new byte[1048577]);
+            if (await Read() != null) throw new Exception("Oversized configuration accepted");
+            Console.WriteLine("PASS frpc pinned child configuration, content revision, replacement and size limits.");
+        }
+        finally { directory.Delete(true); }
+    }
+
     internal static async Task RunAsync()
     {
         var scope = new ObservationScope("host", Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(),
@@ -71,6 +111,7 @@ internal sealed class FrpcObservationChecks : IFrpcObservationSource
                 source.borrowed.Span.ContainsAnyExcept((byte)0)) throw new Exception("FRP late revocation ignored");
         }
         if (await Read(scope, reference) != null) throw new Exception("FRP expired reference accepted");
+        await CheckChildAsync(scope);
         Console.WriteLine("PASS frpc target grants, scope isolation, revocation, configuration gaps and drift.");
     }
 }

@@ -61,6 +61,12 @@ internal sealed class FrpcObserver(IFrpcObservationSource source)
             if (after == null || FrpcInstanceEvidence.Resolve(before, after, key) != initial || !await Current()) return null;
             return new(initial, projection);
         }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or NotSupportedException or
+            InvalidOperationException or System.ComponentModel.Win32Exception)
+        {
+            ct.ThrowIfCancellationRequested();
+            return null;
+        }
         finally { CryptographicOperations.ZeroMemory(key); }
     }
 }
