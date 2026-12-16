@@ -506,6 +506,12 @@ Windows 11 示例桌面同进程补验（2026-12-13）：`--native-video` 在 80
 
 ## 实施与验证记录
 
+### 四套启动器 · 防止长按回车误启动
+
+Windows Release 无头 `--windows11-only` 复现无结果时按住 Enter、目录刷新出现应用后重复按键触发启动。共享启动器现复用按键释放保护，验证松开前不启动、再次按下仅启动首项。`--readiness-only` 三套内置桌面检查长按时改写关键词，18 组通过。
+
+`--native-shell-scale` Windows 中文深色与 Ubuntu X11 日文浅色各 20 组验证正常回车及替换文字，覆盖四桌面五档缩放。长按重复事件由无头宿主模拟。
+
 ### 四套启动器 · Windows 与 Ubuntu X11 原生回车
 
 将搜索框的 Enter 改用连接栏同一套原生输入测试。Windows 向预览窗口发送按下和松开消息。Ubuntu 24.04.5 LTS 在隔离容器的 Xvfb、Openbox 中使用 XTest。文字替换仍用 Avalonia TextInput 事件，应用目录为测试数据。

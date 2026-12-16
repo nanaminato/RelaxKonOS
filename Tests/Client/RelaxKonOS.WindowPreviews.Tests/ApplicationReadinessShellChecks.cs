@@ -1682,12 +1682,15 @@ internal static class ApplicationReadinessShellChecks
                 Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
                 Check(!matchCount.IsVisible && searchGlyph.IsEffectivelyVisible && vm.StartSearchResults.Count == 0,
                     kind + " restores the search glyph when no applications match.");
-                Move(Key.Enter, PhysicalKey.Enter);
+                host.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
                 Check(vm.IsStartOpen && search.IsFocused && search.SelectedText == "missing",
                     kind + " Enter selects the unmatched launcher query without launching.");
                 host.KeyTextInput("proxy");
                 Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
-                Check(search.Text == "proxy" && vm.StartSearchResults.Count > 0,
+                host.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+                host.KeyRelease(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+                Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+                Check(vm.IsStartOpen && search.IsFocused && search.Text == "proxy" && vm.StartSearchResults.Count > 0,
                     kind + " typing replaces an unmatched query and restores matches.");
                 Move(Key.Escape, PhysicalKey.Escape);
                 Check(!vm.IsStartOpen && opener.IsFocused, kind + " Escape returns focus to the original launcher button.");

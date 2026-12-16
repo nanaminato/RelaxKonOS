@@ -16,6 +16,13 @@ public static class LauncherInteraction
 {
     public static void AttachSearchShortcut(Control launcher, TextBox search, Func<bool> isOpen)
     {
+        // A catalog refresh can turn an empty search into a launchable result mid-press.
+        search.AddHandler(InputElement.KeyDownEvent, (_, e) =>
+        {
+            if (e.Key == Key.Enter && e.KeyModifiers == KeyModifiers.None && isOpen())
+                SuppressRepeatsUntilRelease(search, Key.Enter);
+        }, RoutingStrategies.Tunnel);
+
         launcher.AddHandler(InputElement.KeyDownEvent, (_, e) =>
         {
             if (e.Handled || !(e.Key == Key.F3 && e.KeyModifiers == KeyModifiers.None ||

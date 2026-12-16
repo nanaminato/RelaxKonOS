@@ -382,8 +382,18 @@ internal static class Windows11DesktopChecks
         search.Text = "Ｔｅｒｍ";
         Check(vm.FilteredApplications.SequenceEqual([prefix, word, suffix, embedded]),
             "Title prefixes precede word starts, including later hyphenated matches, then embedded text.");
+        state.PublishDesktop(state.Desktop! with { Applications = [] });
+        Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+        search.Focus();
+        host.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+        Check(search.SelectedText == "Ｔｅｒｍ", "The original Enter sees no results.");
         state.PublishDesktop(state.Desktop! with { Applications = [embedded, word, suffix] });
         Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+        host.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+        host.KeyRelease(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+        Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+        Check(vm.IsStartOpen && search.IsFocused && launchedIds.Count == 0,
+            "Holding Enter cannot launch an application that appeared during catalog refresh.");
         Move(Key.Enter, PhysicalKey.Enter);
         Check(launchedIds.SequenceEqual(["test.terminal"]) && !vm.IsStartOpen, "Enter launches only the first ranked match.");
         vm.ToggleStartCommand.Execute(null);
