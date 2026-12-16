@@ -782,7 +782,9 @@ internal static class NativeShellScaleChecks
             _ when closeChecks || exercise != null => "Native",
             _ => "Native application with a very long installation and component management title for the international desktop deployment verification workspace"
         };
-        vm.StartSearchResults.Add(new AppEntryViewModel(new(new("test.native"), launcherName, "N"), apps));
+        var nativeEntry = new AppEntryViewModel(new(new("test.native"), launcherName, "N"), apps);
+        vm.StartApps.Add(nativeEntry);
+        vm.StartSearchResults.Add(nativeEntry);
         var groups = Enumerable.Range(0, closeChecks ? 1 : 18).Select(index => new ShellTaskbarEntry(
             new($"test.app{index}"), $"Application {index}", "A", null, true, 0, false, false)).ToArray();
         foreach (var group in groups)
@@ -792,6 +794,8 @@ internal static class NativeShellScaleChecks
             vm.TaskbarGroups.Add(entry);
         }
         var actions = DispatchProxy.Create<IShellActions, DesktopClipboardProxy>();
+        ((DesktopClipboardProxy)(object)actions).Handler = (method, _) =>
+            method.Name == nameof(IShellActions.HasReadinessFilteredMatches) ? false : null;
         if (closeChecks)
             ((DesktopClipboardProxy)(object)actions).Handler = (method, args) =>
             {
@@ -1039,6 +1043,34 @@ internal static class NativeShellScaleChecks
                         start.X < -1 || start.Y < title.Bounds.Height - 1 || end.X > host.ClientSize.Width + 1 ||
                         end.Y > host.ClientSize.Height + 1)
                         throw new InvalidOperationException("Launcher outside the native client area.");
+                    var original = search.Text;
+                    const string miss = "missing-app-7842";
+                    search.SetCurrentValue(TextBox.TextProperty, miss);
+                    await Task.Delay(50);
+                    host.UpdateLayout();
+                    var clearSearch = shell.View.GetVisualDescendants().OfType<Button>()
+                        .Single(b => b.Name == "ClearLauncherSearch" && b.IsEffectivelyVisible);
+                    CheckVisible(clearSearch, shell.View);
+                    search.RaiseEvent(new Avalonia.Input.KeyEventArgs
+                    {
+                        RoutedEvent = Avalonia.Input.InputElement.KeyDownEvent, Key = Avalonia.Input.Key.Enter
+                    });
+                    if (!search.IsFocused || search.SelectedText != miss)
+                        throw new InvalidOperationException($"Unmatched query not selected in {shell.Descriptor.Id} at {scale}%.");
+                    if (scale is 100 or 200) CaptureScale($"launcher-empty-{scale}");
+                    var replacement = locale switch { "zh-CN" => "服务器", "ja-JP" => "サーバー", _ => "Native" };
+                    search.RaiseEvent(new Avalonia.Input.TextInputEventArgs
+                    {
+                        RoutedEvent = Avalonia.Input.InputElement.TextInputEvent, Text = replacement
+                    });
+                    await Task.Delay(50);
+                    host.UpdateLayout();
+                    if (!search.IsFocused || search.Text != replacement ||
+                        !scroller.GetVisualDescendants().OfType<Button>().Any(b => b.IsEffectivelyVisible &&
+                            (b.Classes.Contains("launcher-app") || b.Classes.Contains("start-tile"))))
+                        throw new InvalidOperationException($"No replacement result in {shell.Descriptor.Id} at {scale}%.");
+                    search.SetCurrentValue(TextBox.TextProperty, original);
+                    Console.WriteLine($"PASS: {shell.Descriptor.Id} native query replacement at {scale}%.");
                 }
                 if (shell.View.DataContext is Windows11ShellViewModel example)
                 {
