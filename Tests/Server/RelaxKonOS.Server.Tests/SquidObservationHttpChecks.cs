@@ -1,4 +1,5 @@
 using System.Net;
+using System.Net.Http.Json;
 using System.Security.Claims;
 using System.Text.Json;
 using Microsoft.AspNetCore.Authentication;
@@ -20,13 +21,26 @@ internal sealed class SquidObservationHttpChecks : IPrivilegedOperationTransport
     public ServerMode Mode { get; private set; } = ServerMode.System;
     public ServerCapabilitiesDto Describe() => throw new NotSupportedException();
     public bool Supports(ServerHostFeature feature) => true;
-    private int calls;
+    private int calls, validations;
+    private bool wrongReceipt;
+    private Action? duringValidation;
     private Action? during;
     private SquidNativeSample? sample;
     private SquidRuntimeSample? runtime;
 
     public Task<PrivilegedOperationResult> ExecuteAsync(PrivilegedOperationRequest request, CancellationToken cancellationToken)
     {
+        if (request.Operation == PrivilegedOperationKind.SquidValidateListener)
+        {
+            if (request.SquidListener is not { Order: 1, DesiredPort: 12345 } check ||
+                check.Instance != sample?.Instance || check.Revision != sample.Revision ||
+                request != new PrivilegedOperationRequest(PrivilegedOperationKind.SquidValidateListener,
+                    OperationId: request.OperationId, SquidListener: check)) throw new Exception("Unexpected Squid validation");
+            validations++;
+            duringValidation?.Invoke();
+            return Task.FromResult(new PrivilegedOperationResult(true, SquidListenerResult: new(
+                wrongReceipt ? check with { DesiredPort = 54321 } : check, SquidParseOutcome.Accepted, new('F', 64))));
+        }
         if (request.OperationId != null && request == new PrivilegedOperationRequest(
             PrivilegedOperationKind.SquidObserveRuntime, OperationId: request.OperationId))
         {
@@ -49,7 +63,11 @@ internal sealed class SquidObservationHttpChecks : IPrivilegedOperationTransport
         builder.Logging.ClearProviders();
         builder.WebHost.UseUrls("http://127.0.0.1:0");
         builder.Services.AddAuthentication("test").AddScheme<AuthenticationSchemeOptions, ProgressTestAuthentication>("test", _ => { });
-        builder.Services.AddAuthorization(AuthenticationServiceRegistration.AddSquidObservationPolicy);
+        builder.Services.AddAuthorization(options =>
+        {
+            AuthenticationServiceRegistration.AddSquidObservationPolicy(options);
+            AuthenticationServiceRegistration.AddSquidManagementPolicy(options);
+        });
         builder.Services.AddSingleton(scopes);
         builder.Services.AddSingleton(new SquidNativeReader(host, host, TimeProvider.System));
         await using var app = builder.Build();
@@ -57,6 +75,12 @@ internal sealed class SquidObservationHttpChecks : IPrivilegedOperationTransport
         app.Use((http, next) =>
         {
             if (http.User.IsInRole("observer")) http.User = principal;
+            else if (http.User.IsInRole("controller"))
+            {
+                var identity = new ClaimsIdentity(principal.Identity!);
+                identity.AddClaim(new("role", "controller"));
+                http.User = new ClaimsPrincipal(identity);
+            }
             return next(http);
         });
         app.UseAuthorization();
@@ -145,6 +169,56 @@ internal sealed class SquidObservationHttpChecks : IPrivilegedOperationTransport
         if (fresh.InstanceRef == first.InstanceRef || fresh.Revision == first.Revision ||
             fresh.Directives.Items[0].ResourceKey == first.Directives.Items[0].ResourceKey)
             throw new Exception("Squid references survived a generation change");
+        async Task<string> Post(string path, object body, HttpStatusCode expected, string role = "controller")
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Post, path)
+                { Content = JsonContent.Create(body, options: RelaxKonOsJsonOptions.Default) };
+            request.Headers.Add("X-Test-Role", role);
+            using var response = await http.SendAsync(request);
+            var json = await response.Content.ReadAsStringAsync();
+            if (response.StatusCode != expected || json.Contains(instance) || json.Contains(revision) ||
+                json.Contains(new string('F', 64)) || response.IsSuccessStatusCode && response.Headers.CacheControl?.NoStore != true)
+                throw new Exception($"Unexpected Squid review {response.StatusCode}, expected {expected}");
+            return json;
+        }
+        var intent = new SquidListenerIntent(fresh.InstanceRef!, fresh.Directives.Items[0].ResourceKey, fresh.Revision!, 12345);
+        var count = host.calls;
+        await Post(GatewayProxyRoutes.Preview, intent, HttpStatusCode.Forbidden, "observer");
+        await Post(GatewayProxyRoutes.Preview, new SquidConfiguration(), HttpStatusCode.BadRequest);
+        await Post(GatewayProxyRoutes.Preview, intent with { DesiredPort = 80 }, HttpStatusCode.BadRequest);
+        if (host.calls != count) throw new Exception("Rejected review invoked Helper");
+        await Post(GatewayProxyRoutes.Preview, intent, HttpStatusCode.Conflict);
+        host.sample = valid with { PreviewOrder = 1 };
+        var management = (await Read(HttpStatusCode.OK, "controller"))!;
+        if (management.Directives.Items[0].Actions is not [_, { Action: "preview", Availability: ActionAvailability.Allowed }] ||
+            management.Directives.Items[1].Actions.Count != 1) throw new Exception("Preview action escaped the listener");
+        await Post(GatewayProxyRoutes.Preview, intent with { ResourceKey = fresh.Directives.Items[1].ResourceKey }, HttpStatusCode.Conflict);
+        var review = JsonSerializer.Deserialize<SquidListenerReview>(
+            await Post(GatewayProxyRoutes.Preview, intent, HttpStatusCode.OK), RelaxKonOsJsonOptions.Default)!;
+        if (review.Intent != intent || review.PreviousPort != 3128 || review.Running || host.validations != 0)
+            throw new Exception("Incorrect Squid preview or eager validation");
+        await Post(GatewayProxyRoutes.Validate, review, HttpStatusCode.Forbidden, "observer");
+        await Post(GatewayProxyRoutes.Validate, review with { Running = true }, HttpStatusCode.Conflict);
+        await Post(GatewayProxyRoutes.Validate, review with { Intent = intent with { DesiredPort = 54321 } }, HttpStatusCode.Conflict);
+        await Post(GatewayProxyRoutes.Validate, review with { ExpiresAt = DateTimeOffset.UtcNow.AddMinutes(-1) }, HttpStatusCode.Conflict);
+        host.sample = host.sample with { Revision = new('E', 64) };
+        await Post(GatewayProxyRoutes.Validate, review, HttpStatusCode.Conflict);
+        host.sample = valid with { PreviewOrder = 1 };
+        if (host.validations != 0) throw new Exception("Stale or tampered plan reached native validation");
+        var report = JsonSerializer.Deserialize<SquidListenerReport>(
+            await Post(GatewayProxyRoutes.Validate, review, HttpStatusCode.OK), RelaxKonOsJsonOptions.Default);
+        if (report is not { Outcome: SquidParseOutcome.Accepted, ValidationId.Length: 64 } ||
+            report.Review != review || host.validations != 1) throw new Exception("Missing scoped validation");
+        host.wrongReceipt = true;
+        var invalid = JsonSerializer.Deserialize<SquidListenerReport>(
+            await Post(GatewayProxyRoutes.Validate, review, HttpStatusCode.OK), RelaxKonOsJsonOptions.Default);
+        if (invalid is not { Outcome: SquidParseOutcome.Unavailable, ValidationId: null }) throw new Exception("Wrong candidate receipt");
+        host.wrongReceipt = false;
+        host.duringValidation = () => generation = Guid.NewGuid();
+        await Post(GatewayProxyRoutes.Validate, review, HttpStatusCode.Forbidden);
+        host.duringValidation = null;
+        await Post(GatewayProxyRoutes.Validate, review, HttpStatusCode.Conflict);
+        Console.WriteLine("PASS Squid scoped preview and validation, change detection, receipt binding and late revocation.");
         host.during = () => generation = Guid.NewGuid();
         await Read(HttpStatusCode.Forbidden);
         await Status(HttpStatusCode.Forbidden);

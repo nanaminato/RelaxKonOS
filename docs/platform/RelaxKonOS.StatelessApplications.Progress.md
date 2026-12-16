@@ -1,5 +1,11 @@
 # 内置应用无状态化实施记录
 
+## P3-04 · 隔离 HTTP 端口预览和校验
+
+Configuration 只为具备 ProxyManage 且来源完整、唯一入口监听可定位的条目提供 preview 动作，edit 保持拒绝。POST Preview 仅接收 SquidListenerIntent 的实例引用、资源键、预期修订与新端口，复读后返回两分钟有效的签名 SquidListenerReview，绑定原端口、服务运行态与作用域。POST Validate 接收该评审，重新定位并校验，检查 Helper 回执匹配且未过期后才签发 ValidationId，不公开候选摘要。两条路由均未映射到生产宿主，不包含发布授权。
+
+Helper、Server.Tests Debug 构建及 --squid-only、--observations-only 通过。Kestrel 模拟传输覆盖观察者拒绝、旧全量正文、端口范围、资源错配、评审篡改、期限与修订失效、错配回执、迟到代次切换和摘要脱敏。未执行真实代理访问或配置变更。
+
 ## P3-04 · 封闭的监听校验 IPC
 
 新增 SquidValidateListener，仅接收实例摘要、图修订、声明顺序与新端口，要求关联信息与操作号匹配。拒绝路径、正文和其他操作字段。只有通过语法校验且复读一致时才返回私有候选摘要，拒绝、不可用、超时和状态变化分别表达。不会回传文件、命令或原生日志。

@@ -64,8 +64,9 @@ internal static class SquidObservationOperation
         else
         {
             var projection = SquidDirectiveProjection.Create(graph);
+            var preview = SquidListenerPatch.Locate(graph, projection, instance.Entry)?.Order;
             sample = new(instance.State, projection.Authentication, projection.Items.ToArray(),
-                projection.Gaps.Order(StringComparer.Ordinal).ToArray(), instance.Identity, graph.Revision);
+                projection.Gaps.Order(StringComparer.Ordinal).ToArray(), instance.Identity, graph.Revision, preview);
         }
         sample.OnDeserialized();
         return new(true, SquidNative: sample);

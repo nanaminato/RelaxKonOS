@@ -35,7 +35,13 @@ public sealed record SquidConfigurationObservation(
             item.Value.OnDeserialized();
             ObservationGuard.Require(item.ProviderId == "squid.native" && item.Origin == "native" &&
                 Digest(item.ResourceKey) && keys.Add(item.ResourceKey) && item.Revision == Revision &&
-                item.Value.Order == i + 1 && item.Actions is [{ Action: "edit", Availability: ActionAvailability.Denied }]);
+                item.Value.Order == i + 1 && item.Actions is [{ Action: "edit", Availability: ActionAvailability.Denied }, ..]);
+            foreach (var action in item.Actions) action.OnDeserialized();
+            if (item.Actions.Count > 1)
+                ObservationGuard.Require(item.Actions is [_, { Action: "preview", Availability: ActionAvailability.Allowed }] &&
+                    Revision != null && Directives.Summary.Outcome == ObservationOutcome.Complete &&
+                    item.Value is { Kind: SquidDirectiveKind.Listener, Category: "http_port", Port: >= 1024 } &&
+                    Directives.Items.Count(row => row.Value.Kind == SquidDirectiveKind.Listener) == 1);
         }
     }
 }

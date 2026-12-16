@@ -27,6 +27,26 @@ internal sealed record SquidListenerPatch(string Instance, string BaseRevision, 
         }
     }
 
+    internal static (int Order, int Port, int Offset)? Locate(SquidNativeGraph original, SquidDirectiveProjection view, string? entry)
+    {
+        if (entry == null || original.Revision == null || view.Gaps.Count != 0 ||
+            view.Items.Where(i => i.Kind == SquidDirectiveKind.Listener).ToArray() is not
+                [{ Category: "http_port", Port: int oldPort, Order: int order }] || oldPort < 1024) return null;
+        var target = original.Declarations[order - 1];
+        if (target.Path != entry || target.Continued || target.ArgumentOffset < 0 || target.Arguments is not [var literal])
+            return null;
+        var source = original.Sources[entry];
+        if (original.Sources.Values.Count(f => f.Identity == source.Identity) != 1) return null;
+        var digits = oldPort.ToString(CultureInfo.InvariantCulture);
+        var offset = target.ArgumentOffset + literal.Length - digits.Length;
+        var end = offset + digits.Length;
+        var bytes = source.Bytes;
+        if (end > bytes.Length || end > target.Start + target.Length ||
+            !bytes.AsSpan(offset, digits.Length).SequenceEqual(Encoding.ASCII.GetBytes(digits)) ||
+            end < bytes.Length && bytes[end] is not (9 or 10 or 13 or 32)) return null;
+        return (order, oldPort, offset);
+    }
+
     internal static async Task<SquidListenerPatch?> PrepareAsync(SquidObservation observed, string expectedInstance,
         string expectedRevision, int order, int desiredPort, CancellationToken ct)
     {
@@ -41,23 +61,14 @@ internal sealed record SquidListenerPatch(string Instance, string BaseRevision, 
         var original = await SquidNativeGraph.ObserveAsync(new Frozen(graph, entry, null), entry, ct);
         if (original.Revision != revision) return null;
         var view = SquidDirectiveProjection.Create(original);
-        if (view.Gaps.Count != 0 || view.Items.Count(i => i.Kind == SquidDirectiveKind.Listener) != 1 ||
-            view.Items[order - 1] is not { Kind: SquidDirectiveKind.Listener, Category: "http_port", Port: int oldPort } ||
-            oldPort == desiredPort || oldPort < 1024) return null;
-
-        var target = original.Declarations[order - 1];
-        if (target.Path != entry || target.Continued || target.ArgumentOffset < 0 || target.Arguments is not [var literal])
+        if (Locate(original, view, entry) is not { } located || located.Order != order || located.Port == desiredPort)
             return null;
-        var source = original.Sources[entry];
-        if (original.Sources.Values.Count(f => f.Identity == source.Identity) != 1) return null;
+        var (_, oldPort, offset) = located;
+        var literal = original.Declarations[order - 1].Arguments[0];
         var digits = oldPort.ToString(CultureInfo.InvariantCulture);
         var desired = desiredPort.ToString(CultureInfo.InvariantCulture);
-        var offset = target.ArgumentOffset + literal.Length - digits.Length;
         var end = offset + digits.Length;
-        var bytes = source.Bytes;
-        if (end > bytes.Length || end > target.Start + target.Length ||
-            !bytes.AsSpan(offset, digits.Length).SequenceEqual(Encoding.ASCII.GetBytes(digits)) ||
-            end < bytes.Length && bytes[end] is not (9 or 10 or 13 or 32)) return null;
+        var bytes = original.Sources[entry].Bytes;
         var candidate = new byte[bytes.Length + desired.Length - digits.Length];
         bytes.AsSpan(0, offset).CopyTo(candidate);
         Encoding.ASCII.GetBytes(desired, candidate.AsSpan(offset));

@@ -43,7 +43,7 @@ public sealed record SquidNativeSample(
     [property: JsonRequired, JsonConverter(typeof(ObservationEnumConverter<SquidServiceState>))] SquidServiceState State,
     [property: JsonRequired, JsonConverter(typeof(ObservationEnumConverter<SquidAuthenticationSource>))] SquidAuthenticationSource Authentication,
     [property: JsonRequired] SquidDirectiveItem[] Items, [property: JsonRequired] string[] Gaps,
-    string? Instance = null, string? Revision = null) : IJsonOnDeserialized
+    string? Instance = null, string? Revision = null, int? PreviewOrder = null) : IJsonOnDeserialized
 {
     public override string ToString() => $"Squid observation {State}";
 
@@ -59,7 +59,7 @@ public sealed record SquidNativeSample(
                 or "unsupported_syntax" or "instance_changed" or "configuration_changed" or "instance_unknown" or "response_limit"));
         if (State is not (SquidServiceState.Running or SquidServiceState.Stopped))
         {
-            ObservationGuard.Require(Instance == null && Revision == null && Items.Length == 0 &&
+            ObservationGuard.Require(Instance == null && Revision == null && PreviewOrder == null && Items.Length == 0 &&
                 Authentication == SquidAuthenticationSource.Unknown && (State == SquidServiceState.Unknown
                     ? Gaps is ["instance_unknown" or "configuration_changed" or "instance_changed" or "timeout"] : Gaps.Length == 0));
             return;
@@ -75,6 +75,10 @@ public sealed record SquidNativeSample(
             conditions += item.Conditions?.Length ?? 0;
             ObservationGuard.Require(conditions <= 4096);
         }
+        if (PreviewOrder is int order)
+            ObservationGuard.Require(order > 0 && order <= Items.Length && Gaps.Length == 0 &&
+                Items.Count(item => item.Kind == SquidDirectiveKind.Listener) == 1 &&
+                Items[order - 1] is { Kind: SquidDirectiveKind.Listener, Category: "http_port", Port: >= 1024 });
         ObservationGuard.Require(Authentication != SquidAuthenticationSource.NcsaFile ||
             Items.Count(i => i.Category == "basic_ncsa") == 1 && !Gaps.Contains("authentication_unknown"));
     }

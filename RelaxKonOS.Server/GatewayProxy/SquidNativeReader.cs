@@ -57,7 +57,10 @@ internal sealed class SquidNativeReader(IPrivilegedOperationTransport helper, IS
     }
 
     internal async Task<SquidConfigurationObservation> ObserveConfigurationAsync(ObservationScope scope, Guid generation,
-        CancellationToken ct)
+        bool manage, CancellationToken ct) => (await ConfigurationAsync(scope, generation, manage, ct)).View;
+
+    private async Task<(SquidConfigurationObservation View, SquidNativeSample? Sample)> ConfigurationAsync(
+        ObservationScope scope, Guid generation, bool manage, CancellationToken ct)
     {
         RequireScope(scope, generation, ct);
         SquidNativeSample sample;
@@ -97,17 +100,68 @@ internal sealed class SquidNativeReader(IPrivilegedOperationTransport helper, IS
             foreach (var item in sample.Items)
             {
                 ct.ThrowIfCancellationRequested();
-                items.Add(new("squid.native", Sign(new { reference, revision, item }), "native", revision, item, [readOnly]));
+                ActionDecision[] actions = manage && sample.PreviewOrder == item.Order
+                    ? [readOnly, new("preview", ActionAvailability.Allowed, null)] : [readOnly];
+                items.Add(new("squid.native", Sign(new { reference, revision, item }), "native", revision, item, actions));
             }
         }
         var response = new SquidConfigurationObservation(sample.State, sample.Authentication,
             new(ObservationSummary.Create(clock.GetUtcNow(), sources), items), reference, revision);
         response.OnDeserialized();
-        return response;
+        return (response, sample);
     }
 
-    private SquidConfigurationObservation Unavailable(string problem) =>
-        new(SquidServiceState.Unknown, SquidAuthenticationSource.Unknown,
+    internal async Task<SquidListenerReport?> ValidateAsync(ObservationScope scope, Guid generation,
+        SquidListenerReview review, Func<Task<bool>> authorized, CancellationToken ct)
+    {
+        review.OnDeserialized();
+        if (review.ExpiresAt <= clock.GetUtcNow()) return null;
+        var bound = await BindAsync(scope, generation, review.Intent, review.ExpiresAt, authorized, ct);
+        if (bound == null || bound.Value.Review != review) return null;
+        var check = bound.Value.Check;
+        var result = await helper.ExecuteAsync(new(PrivilegedOperationKind.SquidValidateListener,
+            OperationId: Guid.NewGuid(), SquidListener: check), ct);
+        ct.ThrowIfCancellationRequested();
+        if (!await authorized()) throw new UnauthorizedAccessException();
+        if (review.ExpiresAt <= clock.GetUtcNow()) return null;
+        if (!result.Success || result.Version != PrivilegedOperationProtocol.Version || result.ExitCode != 0 ||
+            result.ProblemCode != PrivilegedProblemCode.None || result.SquidListenerResult is not { } receipt ||
+            receipt.Request != check) return new(review, SquidParseOutcome.Unavailable);
+        try { receipt.OnDeserialized(); }
+        catch (JsonException) { return new(review, SquidParseOutcome.Unavailable); }
+        return new(review, receipt.Outcome, receipt.CandidateHash == null ? null :
+            Sign(new { purpose = "squid.validate", review, receipt.CandidateHash }));
+    }
+
+    internal async Task<SquidListenerReview?> PreviewAsync(ObservationScope scope, Guid generation,
+        SquidListenerIntent intent, Func<Task<bool>> authorized, CancellationToken ct) =>
+        (await BindAsync(scope, generation, intent, null, authorized, ct))?.Review;
+
+    private async Task<(SquidListenerReview Review, SquidListenerCheck Check)?> BindAsync(
+        ObservationScope scope, Guid generation, SquidListenerIntent intent, DateTimeOffset? originalExpiry,
+        Func<Task<bool>> authorized, CancellationToken ct)
+    {
+        intent.OnDeserialized();
+        if (!await authorized()) throw new UnauthorizedAccessException();
+        var (view, sample) = await ConfigurationAsync(scope, generation, true, ct);
+        if (!await authorized()) throw new UnauthorizedAccessException();
+        ct.ThrowIfCancellationRequested();
+        if (sample is not { Instance: { } instance, Revision: { } revision, PreviewOrder: int order } ||
+            view.InstanceRef != intent.InstanceRef || view.Revision != intent.ExpectedRevision ||
+            view.Directives.Summary.Outcome != ObservationOutcome.Complete) return null;
+        var target = view.Directives.Items[order - 1];
+        if (target.ResourceKey != intent.ResourceKey || target.Value.Port is not int previous ||
+            previous == intent.DesiredPort) return null;
+        var running = sample.State == SquidServiceState.Running;
+        var now = clock.GetUtcNow();
+        var expiry = originalExpiry ?? now.AddMinutes(2);
+        if (expiry <= now) return null;
+        var signature = Sign(new { purpose = "squid.preview", intent, previous, running, expiry });
+        return (new(intent, previous, running, expiry, signature), new(instance, revision, order, intent.DesiredPort));
+    }
+
+    private (SquidConfigurationObservation, SquidNativeSample?) Unavailable(string problem) =>
+        (new(SquidServiceState.Unknown, SquidAuthenticationSource.Unknown,
             new(ObservationSummary.Create(clock.GetUtcNow(),
-                [new("squid.service", ObservationSourceStatus.Failed, [new("squid.service", problem, true)])]), []));
+                [new("squid.service", ObservationSourceStatus.Failed, [new("squid.service", problem, true)])]), [])), null);
 }
