@@ -254,10 +254,8 @@ internal fun MonitorContent(model: MonitorViewModel, onBack: (() -> Unit)?, modi
                             stringResource(R.string.monitor_match_count, visible.size, resources.size) else null
                         if (searching) OutlinedTextField(
                             value = query, onValueChange = { query = it },
-                            leadingIcon = { SearchMatchIndicator(if (matchStatus == null) 0 else visible.size) },
-                            modifier = Modifier.fillMaxWidth().semantics {
-                                if (matchStatus != null) stateDescription = matchStatus
-                            }.focusRequester(searchFocus).onPreviewKeyEvent { event ->
+                            leadingIcon = { SearchMatchIndicator(visible.size, matchStatus) },
+                            modifier = Modifier.fillMaxWidth().focusRequester(searchFocus).onPreviewKeyEvent { event ->
                                 if (event.type != KeyEventType.KeyDown || event.isAltPressed || event.isMetaPressed ||
                                     event.isCtrlPressed || event.isShiftPressed ||
                                     (event.key != Key.DirectionUp && event.key != Key.DirectionDown)

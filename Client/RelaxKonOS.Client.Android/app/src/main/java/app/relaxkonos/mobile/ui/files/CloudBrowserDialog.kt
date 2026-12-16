@@ -2,7 +2,6 @@ package app.relaxkonos.mobile.ui.files
 
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
-import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.TextRange
 import app.relaxkonos.mobile.ui.common.SearchMatchIndicator
 import androidx.compose.foundation.text.KeyboardOptions
@@ -341,9 +340,8 @@ internal fun CloudDirectoryDialog(
                             stringResource(R.string.cloud_filter_count, matches.size, entries.size) else null
                         OutlinedTextField(
                             input, editFilter,
-                            Modifier.fillMaxWidth().focusRequester(field).onFocusChanged { editing = it.isFocused }
-                                .semantics { if (count != null) stateDescription = count },
-                            leadingIcon = { SearchMatchIndicator(if (count == null) 0 else matches.size) },
+                            Modifier.fillMaxWidth().focusRequester(field).onFocusChanged { editing = it.isFocused },
+                            leadingIcon = { SearchMatchIndicator(matches.size, count) },
                             label = { Text(stringResource(R.string.cloud_filter_page)) },
                             singleLine = true, readOnly = busy,
                             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),

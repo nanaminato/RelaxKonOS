@@ -27,7 +27,6 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
@@ -210,16 +209,14 @@ private fun ApplicationsLayout(
                         else if (it.text.isNotEmpty() && origin == null) origin = scroll.value
                         input = it
                     },
-                    modifier = Modifier.fillMaxWidth().semantics {
-                        if (resultStatus != null) stateDescription = resultStatus
-                    }.focusRequester(field)
+                    modifier = Modifier.fillMaxWidth().focusRequester(field)
                         .catalogNavigation(input, matches.firstOrNull()?.second?.route, matches.lastOrNull()?.second?.route,
                             session = owner.sessionInstanceId) { fromEnd, _ -> showResults(fromEnd) },
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                     keyboardActions = KeyboardActions(onSearch = { showResults() }),
                     singleLine = true,
                     label = { Text(stringResource(R.string.mobile_apps_search)) },
-                    leadingIcon = { SearchMatchIndicator(if (resultStatus == null) 0 else matches.size) },
+                    leadingIcon = { SearchMatchIndicator(matches.size, resultStatus) },
                     trailingIcon = searchClearIcon(query, onClear = ::clearFromButton),
                 )
                 if (matches.isEmpty()) {

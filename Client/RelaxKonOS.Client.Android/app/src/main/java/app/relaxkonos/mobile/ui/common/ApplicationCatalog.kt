@@ -34,7 +34,6 @@ import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.CollectionInfo
 import androidx.compose.ui.semantics.CollectionItemInfo
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -193,9 +192,7 @@ internal fun ApplicationCatalog(applications: List<CatalogApplication>, modifier
                 stringResource(R.string.catalog_match_count, matches.size, applications.size)
             OutlinedTextField(
                 value = input, onValueChange = { input = it },
-                modifier = Modifier.fillMaxWidth().semantics {
-                    if (resultStatus != null) stateDescription = resultStatus
-                }.onSizeChanged { fieldHeight = it.height }.focusRequester(field)
+                modifier = Modifier.fillMaxWidth().onSizeChanged { fieldHeight = it.height }.focusRequester(field)
                     .catalogNavigation(input, matches.firstOrNull()?.id, matches.lastOrNull()?.id) { last, submitKey ->
                         val target = when {
                             last -> CatalogEntry.Last
@@ -208,7 +205,7 @@ internal fun ApplicationCatalog(applications: List<CatalogApplication>, modifier
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                 keyboardActions = KeyboardActions(onSearch = { submit(CatalogEntry.First) }),
                 label = { Text(stringResource(R.string.manage_search_applications)) },
-                leadingIcon = { SearchMatchIndicator(if (resultStatus == null) 0 else matches.size) },
+                leadingIcon = { SearchMatchIndicator(matches.size, resultStatus) },
                 trailingIcon = searchClearIcon(query, onClear = ::clearFromButton),
                 shape = MaterialTheme.shapes.large,
             )

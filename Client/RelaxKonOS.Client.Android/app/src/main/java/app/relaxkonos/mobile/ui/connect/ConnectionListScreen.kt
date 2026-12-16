@@ -23,8 +23,6 @@ import androidx.compose.ui.layout.positionInParent
 import kotlinx.coroutines.launch
 import app.relaxkonos.mobile.ui.common.searchClearAction
 import app.relaxkonos.mobile.ui.common.searchClearIcon
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.stateDescription
 import app.relaxkonos.mobile.ui.common.SearchMatchIndicator
 import app.relaxkonos.mobile.ui.common.searchShortcuts
 import androidx.compose.foundation.background
@@ -348,10 +346,8 @@ internal fun ConnectionDirectory(
                     stringResource(R.string.connections_match_count, matchCount, total)
                 if (searchable) OutlinedTextField(
                     value = query, onValueChange = { query = it }, singleLine = true,
-                    modifier = Modifier.fillMaxWidth().focusRequester(field).semantics {
-                        if (status != null) stateDescription = status
-                    },
-                    leadingIcon = { SearchMatchIndicator(if (status == null) 0 else matchCount) },
+                    modifier = Modifier.fillMaxWidth().focusRequester(field),
+                    leadingIcon = { SearchMatchIndicator(matchCount, status) },
                     label = { Text(stringResource(R.string.connections_search)) },
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                     keyboardActions = KeyboardActions(onSearch = {

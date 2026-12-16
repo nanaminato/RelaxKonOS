@@ -32,7 +32,6 @@ import androidx.compose.ui.unit.dp
 import app.relaxkonos.mobile.ui.icons.DesktopIcon
 import app.relaxkonos.mobile.ui.icons.DesktopIcons
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.res.stringResource
 import app.relaxkonos.mobile.R
 import app.relaxkonos.mobile.ui.common.*
@@ -160,9 +159,7 @@ internal fun HelpContent(
             ScreenHeader(stringResource(R.string.help_title),
                 onBack = if (onBack != null && query.isNotEmpty()) ::exitSearch else onBack, compact = short)
             OutlinedTextField(
-                input, { input = it }, Modifier.fillMaxWidth().semantics {
-                    if (resultStatus != null) stateDescription = resultStatus
-                }.focusRequester(field)
+                input, { input = it }, Modifier.fillMaxWidth().focusRequester(field)
                     .onPlaced { fieldTop = it.positionInParent().y.toInt() }
                     .catalogNavigation(input, features.firstOrNull()?.route, features.lastOrNull()?.route,
                         enabled = taskSearch || noMatches) { last, _ ->
@@ -174,7 +171,7 @@ internal fun HelpContent(
                         }
                     },
                 singleLine = true, label = { Text(stringResource(R.string.help_search)) },
-                leadingIcon = { SearchMatchIndicator(if (resultStatus == null) 0 else resultCount) },
+                leadingIcon = { SearchMatchIndicator(resultCount, resultStatus) },
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                 keyboardActions = KeyboardActions(onSearch = {
                     keyboard?.hide()
