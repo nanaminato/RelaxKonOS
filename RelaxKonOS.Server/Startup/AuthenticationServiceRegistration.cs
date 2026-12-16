@@ -215,6 +215,7 @@ internal static class AuthenticationServiceRegistration
             AddEventAlertPolicies(options);
             AddDockerObservationPolicy(options);
             AddFirewallObservationPolicy(options);
+            AddTailscaleObservationPolicy(options);
             options.AddPolicy("ProxyRead", policy => policy.RequireAuthenticatedUser().RequireAssertion(context =>
                 context.User.HasClaim("role", "controller") || context.User.HasClaim("role", "observer")
                 || context.User.HasClaim(System.Security.Claims.ClaimTypes.Role, "controller") || context.User.HasClaim(System.Security.Claims.ClaimTypes.Role, "observer")));
@@ -253,6 +254,13 @@ internal static class AuthenticationServiceRegistration
                     context.User.HasClaim("role", "controller") || context.User.HasClaim(System.Security.Claims.ClaimTypes.Role, "controller")));
         });
         return forwardedHeaders;
+    }
+
+    internal static void AddTailscaleObservationPolicy(Microsoft.AspNetCore.Authorization.AuthorizationOptions options)
+    {
+        options.AddPolicy(RelaxKonOS.Server.Observations.ObservationPolicy.Tailscale.ReadPolicy, policy =>
+            policy.RequireAuthenticatedUser().RequireAssertion(context => context.User.Claims.Any(c =>
+                (c.Type is "role" or System.Security.Claims.ClaimTypes.Role) && (c.Value is "observer" or "controller"))));
     }
 
     internal static void AddFirewallObservationPolicy(Microsoft.AspNetCore.Authorization.AuthorizationOptions options)

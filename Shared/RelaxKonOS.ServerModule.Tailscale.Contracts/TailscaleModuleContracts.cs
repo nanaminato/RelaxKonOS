@@ -13,6 +13,11 @@ public interface ITailscaleExecution
         ITailscaleLoginHost host, ITailscaleControlAuthorization grants, Func<Guid> readHostId);
 }
 
+public interface ITailscaleNodeReader
+{
+    Task<TailscaleNodeSample> ReadAsync(CancellationToken ct);
+}
+
 public interface ITailscaleManager
 {
     Task<TailscaleStatusDto> GetStatusAsync(CancellationToken cancellationToken);

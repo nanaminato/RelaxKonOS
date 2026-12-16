@@ -1,5 +1,9 @@
 # 内置应用无状态化实施记录
 
+## P3-03 · 公共节点观察与身份披露边界
+
+隔离状态路由使用模块代理及公共观察作用域。Server.Tests --observations-only、--tailscale-observation-only、--tailscale-boundary-only（35 项）通过，Helper 构建通过。Kestrel 夹具验证匿名、文件令牌、观察者、控制者、主机网络授权、对端局部缺失、授权撤销、连接代次切换和只读路径不加载控制程序集。未切换生产路由，尚未验证已部署 Helper 和 Linux 真机。
+
 ## P3-03 · 只读服务实例与 Helper 通道
 
 Helper 和 Server.Tests 构建通过。--tailscale-observation-only 覆盖固定请求、关联不匹配、私有协议往返、异常响应和 systemd 样本。Windows 实机 --tailscale-service-sample-only 两轮一致，--tailscale-node-live-only 受保护读取返回 Running、Connected、对端完整。未运行登录或控制。Linux 真机、已部署管道或套接字、授权投影待验。

@@ -18,6 +18,14 @@ Server.Tests --tailscale-service-sample-only 只检查服务采样。--tailscale
 
 Windows MSI 安装状态查询使用 Helper 协议 1.2 的 TailscaleInstallerSnapshot.Facts，返回原生状态、模式、问题、提交与待办引用。VerifiedOperationId 只证明所查操作，不能用当前版本或一次新的查询号替代。查询不创建控制目录或 native.lock，不删除 pending.json。待办与已验证提交并存时分别上报，仅授权写入或恢复流程可关闭待办。此路径独立于节点登录和网络控制。
 
+### 隔离宿主的公共观察接口
+
+[TailscaleObservationEndpoints](../../RelaxKonOS.Server/Endpoints/TailscaleObservationEndpoints.cs) 仅在试点宿主映射 GET `/api/v1.0/tailscale/status`，返回 `Observation<TailscaleNodeItem>`，不与现行路由并存。须具备特权操作通道和有效 observer 或 controller 身份。文件能力令牌不得读取。连接代次、主体、工作区、设备和会话在 Helper 返回后重新核对。响应禁止缓存，查询参数被拒绝。
+
+- 普通观察者与未获得主机网络授权的控制端仅见状态和版本。不会返回本机节点、网络、账号或对端身份，也不报告受限对端数量或缺口。
+- 控制端还须持有 HostNetworkChange 对 host/tailscale 的授权才可看到身份。对端不完整时保留本机信息，标记 Partial 并返回 null。明确的空列表表示已确认没有可见对端。原生服务指纹和登录挑战均不进入观察协议。
+- 服务和状态均不可核实时通过 Summary.Sources 标明原因。不能据此发起登录。只读模块代理不解析控制或登录协调器，不创建其日志。Server.Tests --observations-only 覆盖隔离 Kestrel 授权、模块代理和投影，Helper 传输由夹具提供。
+
 桌面工作区由可选官方包 `relaxkonos.tailscale` 提供，包清单要求同 ID 的服务端模块。工作区通过应用 SDK 读取状态、执行控制、处理登录并保存操作引用。Windows Release 已验证官方包生命周期和 SDK 授权。真实设备验收另行记录。
 
 ## TS-01：对象代次与持久操作边界（2026-11-05）

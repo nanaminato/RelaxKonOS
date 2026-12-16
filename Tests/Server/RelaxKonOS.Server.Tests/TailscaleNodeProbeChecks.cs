@@ -86,7 +86,7 @@ internal sealed class TailscaleNodeProbeChecks : ITailscaleStatusCommand
         var channel = new Transport(command, sample);
         var reader = new HelperTailscaleNodeReader(channel);
         var evidence = await reader.ReadAsync(default);
-        TestAssert.Assert(evidence is { State: Connected, Service.Instance.Length: 64, PeersComplete: true } &&
+        TestAssert.Assert(evidence is { State: Connected, Instance.Length: 64, PeersComplete: true } &&
             command.calls == 1, "Helper lost native evidence");
         command.result = new("observed", json.Replace("\"Running\"", "\"NeedsLogin\",\"AuthURL\":\"sensitive-challenge\""));
         TestAssert.Assert(await reader.ReadAsync(default) is { State: NeedsLogin, PendingChallenge: true, Status.Self: null },

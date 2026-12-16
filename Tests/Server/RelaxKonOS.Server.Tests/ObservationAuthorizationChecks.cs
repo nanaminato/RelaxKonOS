@@ -34,6 +34,7 @@ internal static class ObservationAuthorizationChecks
         {
             RelaxKonOS.Server.Startup.AuthenticationServiceRegistration.AddDockerObservationPolicy(options);
             RelaxKonOS.Server.Startup.AuthenticationServiceRegistration.AddFirewallObservationPolicy(options);
+            RelaxKonOS.Server.Startup.AuthenticationServiceRegistration.AddTailscaleObservationPolicy(options);
             options.AddPolicy(RuntimeCatalogEndpoints.ReadPolicy, p => p.RequireClaim("role", "observer"));
             foreach (var policy in new[] { FileAuthorizationPolicies.Read, FileAuthorizationPolicies.List })
                 options.AddPolicy(policy, p => p.RequireClaim(RelaxKonOsAuthSchemes.ScopeClaim, FileAuthorizationPolicies.ScopeForPolicy(policy)));
@@ -61,6 +62,7 @@ internal static class ObservationAuthorizationChecks
             new("app_id", "test"), new("role", "observer")]);
         if (await Read(ObservationPolicy.Components) is not ForbidHttpResult ||
             await Read(ObservationPolicy.Docker) is not ForbidHttpResult ||
+            await Read(ObservationPolicy.Tailscale) is not ForbidHttpResult ||
             await Read(ObservationPolicy.Firewall) is not ForbidHttpResult ||
             await Read(ObservationPolicy.ReadFile) is not ForbidHttpResult || reads != 0)
             throw new Exception("A file token escaped its scope");
@@ -85,12 +87,14 @@ internal static class ObservationAuthorizationChecks
             ?? throw new Exception("Firewall observer denied");
         await FirewallRuleObservationChecks.RunAsync(firewallScope);
         await FirewallObservationHttpChecks.RunAsync(factory, principal);
+        await TailscaleObservationHttpChecks.RunAsync(factory, principal);
         await DockerInventoryHttpChecks.RunAsync(factory, principal);
         await ComposeUserSourceChecks.RunAsync(factory, principal);
         if (await Read(ObservationPolicy.Docker) is not Ok<int> || reads != 2)
             throw new Exception("Docker observer denied");
         if (await Read(ObservationPolicy.Components) is not Ok<int> ||
             await Read(ObservationPolicy.Components, revoke: true) is not ForbidHttpResult ||
+            await Read(ObservationPolicy.Tailscale) is not ForbidHttpResult ||
             await Read(ObservationPolicy.Firewall) is not ForbidHttpResult ||
             await Read(ObservationPolicy.Components) is not ForbidHttpResult ||
             await Read(ObservationPolicy.Docker) is not ForbidHttpResult || reads != 4)

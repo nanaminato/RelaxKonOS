@@ -1,4 +1,5 @@
 using System.Text.Json;
+using RelaxKonOS.ServerModule.Tailscale.Contracts;
 using RelaxKonOS.Protocol.Privileged;
 using RelaxKonOS.Protocol.Tailscale;
 using RelaxKonOS.Server.Privileged;
@@ -6,12 +7,12 @@ using RelaxKonOS.Server.Privileged;
 namespace RelaxKonOS.Server.Tailscale;
 
 // Only the authenticated Helper transport can supply a service instance and a status from the same host.
-internal sealed class HelperTailscaleNodeReader(IPrivilegedOperationTransport transport)
+internal sealed class HelperTailscaleNodeReader(IPrivilegedOperationTransport transport) : ITailscaleNodeReader
 {
-    internal async Task<TailscaleNodeEvidence> ReadAsync(CancellationToken ct)
+    public async Task<TailscaleNodeSample> ReadAsync(CancellationToken ct)
     {
-        static TailscaleNodeEvidence Gap(TailscaleNodeState state) =>
-            new(state, new(TailscaleServiceState.Unknown, null));
+        static TailscaleNodeSample Gap(TailscaleNodeState state) =>
+            new(state, TailscaleServiceState.Unknown, null, null, false, false);
 
         ct.ThrowIfCancellationRequested();
         try
@@ -24,7 +25,7 @@ internal sealed class HelperTailscaleNodeReader(IPrivilegedOperationTransport tr
             if (response.TailscaleNode is not { } node || response != new PrivilegedOperationResult(true, TailscaleNode: node))
                 return Gap(TailscaleNodeState.InvalidResponse);
             node.OnDeserialized();
-            return new(node.State, new(node.Service, node.Instance), node.Status, node.PeersComplete, node.PendingChallenge);
+            return node;
         }
         catch (Exception error) when (error is IOException or TimeoutException or JsonException or UnauthorizedAccessException)
         {

@@ -36,6 +36,8 @@ internal sealed class TailscaleModuleRuntime : IServerModuleRuntime
             root.GetRequiredService<IHostEnvironment>(), root.GetRequiredService<IDataProtectionProvider>(),
             services.GetRequired<ITailscaleLoginHost>(), services.GetRequired<ITailscaleControlAuthorization>(),
             () => root.GetRequiredService<ServerRuntimeSettingsStore>().Current.InstanceId));
+        _services.AddSingleton<ITailscaleNodeReader>(_ => new HelperTailscaleNodeReader(
+            root.GetRequiredService<RelaxKonOS.Server.Privileged.IPrivilegedOperationTransport>()));
         _services.AddSingleton<ITailscaleManager>(_ => new HelperTailscaleManager(root.GetRequiredService<RelaxKonOS.Server.Privileged.IPrivilegedOperationTransport>()));
     }
     public object Resolve(Type serviceType) => _services.GetRequired(serviceType);
