@@ -2,6 +2,7 @@ internal static class FrpcAppliedStateChecks
 {
     internal static void Run()
     {
+        FrpcInstanceChecks.Run();
         var profile = new TunnelServerProfile { Id = Guid.NewGuid(), Revision = 1 };
         var first = new TunnelDefinition { Id = Guid.NewGuid(), ServerProfileId = profile.Id, Revision = 1, Enabled = true };
         var second = new TunnelDefinition { Id = Guid.NewGuid(), ServerProfileId = profile.Id, Revision = 1, Enabled = false };

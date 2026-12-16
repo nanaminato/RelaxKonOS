@@ -1,5 +1,11 @@
 # 内置应用无状态化实施记录
 
+## P3-05 · frpc 运行实例身份
+
+[FrpcInstanceEvidence](../../RelaxKonOS.Server/Tunnels/FrpcInstanceEvidence.cs) 接收两次受信采样。按 Linux systemd、Windows 组件和 Server 子进程区分运行归属，要求程序与归属已验证、启动代次一致、参数精确匹配 -c 与配置路径。将文件身份纳入实例引用，配置内容另生成修订。输出不含资料号、PID、路径、令牌或连通性判断。
+
+Server.Tests Debug 构建及 --frpc-state-only 通过。三类模拟输入覆盖 PID 复用、程序和文件替换、启动代次变化、作用域隔离与配置漂移。仍需接入授权前置检查与撤权复核、作用域密钥、平台采样、绑定与流量证据。旧 TunnelServerProfileDto 仍含 Token，不能作为新观察结果。未更改生产接口。
+
 ## P3-04 · 监听发布原值与回执保护
 
 [SquidListenerJournal](../../RelaxKonOS.PrivilegedHelper/SquidListenerJournal.cs) 在隔离事务内使用宿主专用密钥与 AES-GCM 保护一次性许可、原值和终态。操作号由宿主签发。切换前持久化并回读实例、文件身份、原始字节及修订，消费许可。未决记录阻止下一次发布。终态按主体范围与操作号查询，完整意图匹配才可返回原提交结果。缺失、损坏或无法解密时转人工核对，读取不重建许可。
