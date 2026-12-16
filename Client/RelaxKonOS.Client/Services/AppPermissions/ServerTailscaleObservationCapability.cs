@@ -1,0 +1,146 @@
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using RelaxKonOS.AppSDK;
+using RelaxKonOS.Client.Services.Privileged;
+using RelaxKonOS.Core.Applications;
+using RelaxKonOS.Protocol.Common;
+using RelaxKonOS.Protocol.Privileged;
+using RelaxKonOS.Protocol.Tailscale;
+using Permissions = RelaxKonOS.Core.Applications.AppPermissions;
+
+namespace RelaxKonOS.Client.Services.AppPermissions;
+
+internal sealed class ServerTailscaleObservationCapability(AppId appId, IAppPermissionManager permissions,
+    ExternalServerConnection connection, HttpClient http, IHostElevationBroker elevation, CancellationToken lifetime)
+    : IServerTailscaleObservation
+{
+    private static readonly JsonSerializerOptions Wire = new(RelaxKonOsJsonOptions.Default)
+    {
+        AllowDuplicateProperties = false, UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
+        RespectRequiredConstructorParameters = true
+    };
+
+    private sealed record Scope(string Url, Guid Session, Guid User, Guid Workspace, Guid Device,
+        long ReadRevision, long ManageRevision, bool Manage);
+    private sealed record Selection(long Generation, TailscaleWorkspaceObservation Observation, Scope Scope, HashSet<string> Actions);
+    private readonly object selectionGate = new();
+    private Selection? selected;
+    private long generation;
+
+    private long BeginObservation()
+    {
+        lock (selectionGate)
+        {
+            selected = null;
+            return Interlocked.Increment(ref generation);
+        }
+    }
+
+    private Scope Capture()
+    {
+        var session = connection.Session;
+        if (!connection.IsCurrent || session.EffectiveBaseUrl is not { } url || session.CurrentSession is not { } login ||
+            session.CurrentWorkspace is not { } workspace || session.CurrentUser is not { } user ||
+            login.Id == Guid.Empty || login.DeviceId == Guid.Empty || login.UserId == Guid.Empty || login.WorkspaceId == Guid.Empty ||
+            login.UserId != user.Id || login.WorkspaceId != workspace.Id ||
+            session.CurrentDevice is { } device && device.Id != login.DeviceId ||
+            !permissions.IsGranted(appId, Permissions.ServerTailscaleRead)) throw new UnauthorizedAccessException();
+        return new(url, login.Id, user.Id, workspace.Id, login.DeviceId,
+            permissions.GetRevision(appId, Permissions.ServerTailscaleRead),
+            permissions.GetRevision(appId, Permissions.ServerTailscaleManage),
+            connection.IsController && permissions.IsGranted(appId, Permissions.ServerTailscaleManage));
+    }
+
+    private void Check(Scope scope, long attempt, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        if (attempt != Interlocked.Read(ref generation) || Capture() != scope)
+            throw new InvalidOperationException("tailscale.session_changed");
+    }
+
+    public async Task<bool> RequestAccessAsync(CancellationToken ct)
+    {
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, lifetime);
+        using var subscription = connection.ObserveInvalidation(linked.Cancel);
+        var attempt = BeginObservation();
+        var scope = Capture();
+        Check(scope, attempt, linked.Token);
+        if (!scope.Manage) throw new UnauthorizedAccessException();
+        var granted = await elevation.RequestGrantAsync(HostElevationCapability.HostNetworkChange,
+            TailscaleAccess.Resource, linked.Token);
+        Check(scope, attempt, linked.Token);
+        return granted;
+    }
+
+    public async Task<TailscaleWorkspaceObservation> ObserveAsync(CancellationToken ct)
+    {
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, lifetime);
+        using var subscription = connection.ObserveInvalidation(linked.Cancel);
+        var attempt = BeginObservation();
+        var scope = Capture();
+        var status = await SendAsync<Observation<TailscaleNodeItem>>(scope, attempt, TailscaleEndpoints.Status, null, linked.Token);
+        if (status.Items.Count > 1) throw new JsonException("Multiple local nodes");
+        var item = status.Items.SingleOrDefault();
+        if (!scope.Manage && item is { IdentitiesRestricted: false })
+        {
+            var sources = status.Summary.Sources.Where(s => s.SourceId != "tailscale.peers").ToArray();
+            status = new(ObservationSummary.Create(status.Summary.ObservedAtUtc, sources),
+                [item with { ScopeRef = null, IdentitiesRestricted = true, Account = null, Self = null, Network = null, Peers = null }]);
+        }
+        if (!scope.Manage || item?.ScopeRef == null) return new(status, null);
+        var view = await SendAsync<TailscaleControlView>(scope, attempt, TailscaleEndpoints.Control, null, linked.Token);
+        if (view.State != item.State || view.ScopeRef != null && view.ScopeRef != item.ScopeRef)
+            throw new InvalidOperationException("tailscale.observation_changed");
+        var result = new TailscaleWorkspaceObservation(status, view);
+        var next = new Selection(attempt, result, scope, view.Actions.Where(a => a.Availability == ActionAvailability.RequiresConfirmation)
+            .Select(a => a.Action).ToHashSet(StringComparer.Ordinal));
+        Check(scope, attempt, linked.Token);
+        lock (selectionGate)
+        {
+            if (attempt != generation) throw new InvalidOperationException("tailscale.observation_changed");
+            selected = next;
+        }
+        return result;
+    }
+
+    public async Task<TailscaleScopedPlan> PrepareAsync(TailscaleWorkspaceObservation observation, Guid operationId,
+        string action, TailscalePreferences? preferences, CancellationToken ct)
+    {
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, lifetime);
+        using var subscription = connection.ObserveInvalidation(linked.Cancel);
+        Selection? selection;
+        lock (selectionGate) selection = selected;
+        if (selection == null || !ReferenceEquals(selection.Observation, observation) || !selection.Scope.Manage ||
+            !selection.Actions.Contains(action) || operationId == Guid.Empty || (action == "preferences") != (preferences != null) ||
+            observation.Control is not { ScopeRef: { } reference, Revision: { } revision } view)
+            throw new UnauthorizedAccessException();
+        var request = new TailscaleScopedPrepare(operationId, reference, revision, action, preferences);
+        var path = action == "login" ? TailscaleEndpoints.LoginOperations : TailscaleEndpoints.Operations;
+        var plan = await SendAsync<TailscaleScopedPlan>(selection.Scope, selection.Generation, path, request, linked.Token);
+        if (plan.Request != request || plan.Before != view.State || plan.ExpiresAt <= DateTimeOffset.UtcNow ||
+            action == "preferences" && plan.PreviousPreferences != view.Preferences)
+            throw new JsonException("Mismatched or expired Tailscale plan");
+        return plan;
+    }
+
+    private async Task<T> SendAsync<T>(Scope scope, long attempt, string route, TailscaleScopedPrepare? body,
+        CancellationToken ct) where T : class
+    {
+        Check(scope, attempt, ct);
+        var token = await connection.Session.GetAccessTokenAsync(TimeSpan.FromSeconds(30), ct: ct);
+        Check(scope, attempt, ct);
+        if (string.IsNullOrWhiteSpace(token)) throw new UnauthorizedAccessException();
+        using var message = new HttpRequestMessage(body == null ? HttpMethod.Get : HttpMethod.Post,
+            new Uri(new Uri(scope.Url), route.TrimStart('/')));
+        message.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        if (body != null) message.Content = JsonContent.Create(body, options: Wire);
+        using var response = await http.SendAsync(message, ct);
+        Check(scope, attempt, ct);
+        response.EnsureSuccessStatusCode();
+        var result = await response.Content.ReadFromJsonAsync<T>(Wire, ct) ?? throw new JsonException("Missing Tailscale response");
+        Check(scope, attempt, ct);
+        return result;
+    }
+}

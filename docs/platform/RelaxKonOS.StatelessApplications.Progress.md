@@ -1,5 +1,9 @@
 # 内置应用无状态化实施记录
 
+## P3-03 · 桌面观察与准备 SDK
+
+WindowPreviews.Tests --tailscale-scope-only 通过。HTTP 夹具覆盖读取权限降级、显式申请、控制和登录分路、跨快照调用、并发读取乱序、混合节点范围、篡改响应和晚到降权。未进行实机登录、退出或偏好写入。
+
 ## P3-03 · 隔离 HTTP 无状态准备
 
 Server.Tests --tailscale-observation-only 和 --observations-only 通过。覆盖控制与登录分路、严格请求、过期与篡改、同一出口地址换节点、重复候选、原生修订和权限代次变化。Kestrel 夹具仅允许只读 Helper 操作，未加载执行程序集。未接入真实管理通道或写入。

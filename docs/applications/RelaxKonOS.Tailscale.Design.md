@@ -48,6 +48,10 @@ Helper 的 TailscaleControlRead、TailscaleLoginObserve 在目录缺失时直接
 
 [TailscaleControlReview](../../RelaxKonOS.Server/Tailscale/TailscaleControlReview.cs) 使用进程内随机密钥对范围和修订分别计算 HMAC，后者还绑定原生修订及宿主提供的管理和恢复证据。准备检查接收操作号、ScopeRef、ExpectedRevision、动作及对应偏好。缺失依据返回 428，重新读取后不一致返回 409。只向宿主内部返回原生修订。隔离 POST `/api/v1.0/tailscale/operations` 仅接受 connect、disconnect、preferences、logout，POST `/api/v1.0/tailscale/login/operations` 仅接受 login。请求须符合 TailscaleScopedPrepare，拒绝附加字段、重复字段和不完整的偏好。准备阶段不打开操作日志、不分派命令。响应 TailscaleScopedPlan 包含原始请求、原节点状态、偏好变更前值、过期时间和 ReviewId。有效期最长两分钟，且不超过恢复证据的有效期。具体出口地址还要求两轮均唯一匹配同一可用候选节点，节点身份参与评审签名。重验时重新读取原生修订和范围，不能通过修改请求或过期时间续期。签名密钥不落盘，Core 重启后需重新预览。尚未映射隔离 Execute，也未切换生产路由。
 
+### 桌面试点 SDK
+
+[ServerTailscaleObservationCapability](../../Client/RelaxKonOS.Client/Services/AppPermissions/ServerTailscaleObservationCapability.cs) 实现 IServerTailscaleObservation。ObserveAsync 不自动申请提升。应用只有读取权限时，SDK 还会在本地剔除账号、网络、节点、对端和管理引用。RequestAccessAsync 由用户明确触发，申请后须重新读取。只有最新一轮匹配的状态和控制对象可用于 PrepareAsync。用户、设备、工作区、会话、连接地址、控制角色和读写权限修订在请求前后核对。回复须匹配请求、原始状态及变更前偏好。SDK 仅在隔离测试中装配，尚未替换生产工作区。
+
 ### 隔离宿主的公共观察接口
 
 [TailscaleObservationEndpoints](../../RelaxKonOS.Server/Endpoints/TailscaleObservationEndpoints.cs) 仅在试点宿主映射 GET `/api/v1.0/tailscale/status`，返回 `Observation<TailscaleNodeItem>`，不与现行路由并存。须具备特权操作通道和有效 observer 或 controller 身份。文件能力令牌不得读取。连接代次、主体、工作区、设备和会话在 Helper 返回后重新核对。响应禁止缓存，查询参数被拒绝。
