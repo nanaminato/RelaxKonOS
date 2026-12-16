@@ -59,7 +59,8 @@
     <string name="websites_site_config_failed">配置校验或上游解析失败。请修正定义并核实服务器配置。</string>
     <string name="websites_site_conflict">已有站点占用了此名称或域名/监听器组合。请刷新并调整定义。</string>
     <string name="websites_site_create">创建站点</string>
-    <string name="websites_site_delete_confirm">删除所选站点配置并重载 Nginx？站点将不可用；静态文件和证书仍保留。</string>
+    <string name="websites_site_delete_title">删除站点配置？</string>
+    <string name="websites_site_delete_confirm">删除后将重载 Nginx，站点将不可用。静态文件和证书仍会保留。</string>
     <string name="websites_site_disable_buffering">对此路由禁用代理缓冲</string>
     <string name="websites_site_apply">应用配置</string>
     <string name="websites_site_discard">放弃修改</string>

@@ -105,15 +105,23 @@ class NginxTaskFlowTest {
     private val latestSite = WebServerSite("portal", "east", "Latest portal",
         listOf(WebServerBinding("example.org", 80)), emptyList(), null, false, null,
         "2026-01-02T00:00:00Z", "/srv/www", false, false, false, null, null)
-    private fun start() {
+    private val deleted = java.util.concurrent.CopyOnWriteArrayList<String>()
+    private fun start(section: String = "records") {
         val app = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as RelaxKonApplication
         val gateway = object : RelaxKonGateway by app.container.gateway {
             override suspend fun login(serverUrl: String, identifier: String, password: CharArray) = ApiResult.Success(
                 LoginSession("review", "review", ServerDescriptor("linux", setOf(ServerCapabilities.WEB_SERVER), true),
                     AuthTokens("test-access", "test-refresh", null, null), workspaceId = "11111111-1111-1111-1111-111111111111"))
             override suspend fun webServerSites(serverUrl: String, accessToken: String, instanceId: String) =
-                ApiResult.Success(listOf(latestSite))
-            override suspend fun discoverWebServers(serverUrl: String, accessToken: String): ApiResult<List<WebServer>> = ApiResult.Success(emptyList())
+                ApiResult.Success(listOf(latestSite, latestSite.copy(id = "other", bindings = listOf(WebServerBinding("other.example.org", 443)))))
+            override suspend fun deleteWebServerSite(serverUrl: String, accessToken: String, instanceId: String,
+                siteId: String, expectedUpdatedAt: String): ApiResult<Unit> {
+                deleted += "$instanceId/$siteId/$expectedUpdatedAt"
+                return ApiResult.Success(Unit)
+            }
+            override suspend fun discoverWebServers(serverUrl: String, accessToken: String): ApiResult<List<WebServer>> =
+                ApiResult.Success(if (section == "sites") listOf(WebServer("east", "nginx", "managed", null, true, true,
+                    "test", "/opt/nginx", "/etc/nginx.conf", 1L, true, true, true, true, false)) else emptyList())
             override suspend fun webServerCandidates(serverUrl: String, accessToken: String): ApiResult<List<WebServerCandidate>> = ApiResult.Success(emptyList())
             override suspend fun hostOperatingSystem(serverUrl: String) = ApiResult.Success(HostOperatingSystemKind.Linux)
             override suspend fun activeInstallation(serverUrl: String, accessToken: String, service: InstallationService): ApiResult<InstallationOperation?> = ApiResult.Success(current)
@@ -155,13 +163,39 @@ class NginxTaskFlowTest {
             val density = LocalDensity.current
             CompositionLocalProvider(LocalDensity provides Density(density.density, 1.6f)) {
                 Column(Modifier.widthIn(max = 360.dp).fillMaxHeight().statusBarsPadding().verticalScroll(rememberScrollState())) {
-                    NginxContent(model, owner, {}, "records", {})
+                    NginxContent(model, owner, {}, section, {})
                 }
             }
         } }
         rule.waitUntil(5_000) { !model.state.busy && model.state.installationVerified }
     }
     private fun requestButton() = rule.onAllNodesWithText(text(R.string.operations_request_cancel)).filter(hasClickAction()).onFirst()
+    @Test fun deletingSiteReviewsTargetAndRejectsOldRevision() {
+        start("sites")
+        rule.runOnIdle { model.select("east") }
+        val delete = hasText(text(R.string.common_delete)) and hasClickAction()
+        fun open() = rule.onAllNodes(delete and !hasAnyAncestor(isDialog())).onFirst().performScrollTo().performClick()
+        open()
+        rule.onNodeWithText(text(R.string.websites_site_delete_title)).assertIsDisplayed()
+        rule.onNode(hasText("example.org:80") and hasAnyAncestor(isDialog())).assertIsDisplayed()
+        rule.onNodeWithText("east · portal").assertIsDisplayed()
+        rule.onNode(hasText("other.example.org:443") and hasAnyAncestor(isDialog())).assertDoesNotExist()
+        val old = model.state.requestVersion
+        rule.runOnIdle { model.inspectSites("east") }
+        rule.waitUntil(5_000) { !model.state.busy }
+        rule.onNode(isDialog()).assertDoesNotExist()
+        rule.runOnIdle {
+            model.deleteSite(latestSite, model.sessionEpoch, old)
+            model.deleteSite(latestSite.copy(name = "Changed"), model.sessionEpoch, model.state.requestVersion)
+            assertFalse(model.state.busy)
+            assertTrue(deleted.isEmpty())
+        }
+        open()
+        rule.onNode(delete and hasAnyAncestor(isDialog())).performClick()
+        rule.waitUntil(5_000) { !model.state.busy && deleted.isNotEmpty() }
+        rule.runOnIdle { assertEquals(listOf("east/portal/${latestSite.updatedAt}"), deleted) }
+    }
+
     @Test fun loadDefinitionOnlyConfirmsBeforeOverwritingEdits() {
         start()
         val server = WebServer("east", "nginx", "managed", null, true, true, "test",

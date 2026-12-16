@@ -189,11 +189,22 @@ internal class NginxViewModel(private val session: AuthSession, private val gate
             reloadSites(active, draft.serverId)
         }
     }
-    fun deleteSite(site: WebServerSite) = work { active ->
-        val result = webSites.delete(active, site, elevationAnswers)
-        verify(active); failure(result)
-        state = state.copy(pendingSites = webSites.pending(active))
-        if (result is ApiResult.Success) { state = state.copy(siteSaved = true, siteGeneration = state.siteGeneration + 1); reloadSites(active, site.serverId) }
+    fun deleteSite(site: WebServerSite, epoch: Int, version: Long) {
+        if (sessionEpoch != epoch || activeSession !== owner || owner?.privilegedOperations != true ||
+            state.busy || state.requestVersion != version || state.selectedId != site.serverId ||
+            state.servers.none { it.id == site.serverId && it.canTestConfiguration && it.canRead } ||
+            state.pendingSites.any { it.serverId == site.serverId && it.siteId == site.id }) return
+        val sites = (state.sites[site.serverId] as? ApiResult.Success)?.value ?: return
+        if (sites.singleOrNull { it.id == site.id } != site) return
+        work { active ->
+            val result = webSites.delete(active, site, elevationAnswers)
+            verify(active); failure(result)
+            state = state.copy(pendingSites = webSites.pending(active))
+            if (result is ApiResult.Success) {
+                state = state.copy(siteSaved = true, siteGeneration = state.siteGeneration + 1)
+                reloadSites(active, site.serverId)
+            }
+        }
     }
     fun inspectSites(serverId: String) = work { active -> reloadSites(active, serverId) }
     private suspend fun reloadSites(active: SessionState.Active, serverId: String) {

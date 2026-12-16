@@ -66,6 +66,9 @@ internal fun NginxManager(onChanged: () -> Unit, section: String, onRecords: () 
     var instanceDetailsVisible by remember(owner, sessionEpoch) { mutableStateOf(false) }
     var confirmation by remember(owner, sessionEpoch, section, resumed, state.busy, state.selectedId, state.operation,
         state.installation, state.operationVerified, state.installationVerified) { mutableStateOf<Pair<Int, () -> Unit>?>(null) }
+    var deletion by remember(owner, sessionEpoch, section, resumed, state.requestVersion, state.selectedId) {
+        mutableStateOf<WebServerSite?>(null)
+    }
     val cancellation = model.cancellation?.takeIf { it.owner === owner }
     DisposableEffect(owner, sessionEpoch, section, lifecycle) {
         val observer = LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_PAUSE) model.dismissCancellation() }
@@ -77,10 +80,10 @@ internal fun NginxManager(onChanged: () -> Unit, section: String, onRecords: () 
     LaunchedEffect(owner, sessionEpoch, section) { if (owner != null) model.refresh() }
     LaunchedEffect(owner, sessionEpoch, section, resumed, state.busy, state.requestVersion, state.operation, state.installation,
         state.operationVerified, state.installationVerified, state.uncertain, state.problemCode, state.siteDraft,
-        recoveryDialog, confirmation, cancellation) {
-        if (resumed && section in setOf("instances", "sites", "records") && !recoveryDialog && confirmation == null && cancellation == null) {
+        recoveryDialog, confirmation, cancellation, deletion) {
+        if (resumed && section in setOf("instances", "sites", "records") && !recoveryDialog && deletion == null && confirmation == null && cancellation == null) {
             model.observeTasks {
-                lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) && !recoveryDialog && confirmation == null && model.cancellation == null
+                lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) && !recoveryDialog && deletion == null && confirmation == null && model.cancellation == null
             }
         }
     }
@@ -112,7 +115,7 @@ internal fun NginxManager(onChanged: () -> Unit, section: String, onRecords: () 
             if (selected == null) Text(stringResource(R.string.websites_select_instance))
             else {
                 Text("Nginx ${selected.version ?: "—"} · ${selected.executablePath}", style = MaterialTheme.typography.bodySmall)
-                WebSiteList(selected, state, canManage, model) { message, action -> confirmation = message to action }
+                WebSiteList(selected, state, canManage, model) { deletion = it }
             }
         }
         WorkspaceSection(section == "instances") { BoxWithConstraints(Modifier.fillMaxWidth()) {
@@ -193,6 +196,27 @@ internal fun NginxManager(onChanged: () -> Unit, section: String, onRecords: () 
             }
         }
         }
+    }
+    deletion?.let { site ->
+        AlertDialog(
+            onDismissRequest = { deletion = null },
+            title = { Text(stringResource(R.string.websites_site_delete_title)) },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+                    Text(site.name, style = MaterialTheme.typography.titleMedium)
+                    Text(site.bindings.joinToString(", ") { "${it.domain}:${it.port}" })
+                    Text("${site.serverId} · ${site.id}", style = MaterialTheme.typography.bodySmall)
+                    Text(stringResource(R.string.websites_site_delete_confirm))
+                }
+            },
+            confirmButton = {
+                Button(enabled = resumed && canManage && !state.busy, onClick = {
+                    deletion = null
+                    model.deleteSite(site, sessionEpoch, state.requestVersion)
+                }) { Text(stringResource(R.string.common_delete)) }
+            },
+            dismissButton = { TextButton(onClick = { deletion = null }) { Text(stringResource(R.string.common_cancel)) } }
+        )
     }
     confirmation?.let { (message, action) ->
         AlertDialog(onDismissRequest = { confirmation = null }, title = { Text(stringResource(R.string.nginx_confirm)) },

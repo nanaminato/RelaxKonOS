@@ -18,7 +18,7 @@ import androidx.compose.ui.platform.LocalContext
 import app.relaxkonos.mobile.data.ExternalServiceAddresses
 
 @Composable
-internal fun WebSiteList(server: WebServer, state: NginxState, canManage: Boolean, model: NginxViewModel, confirm: (Int, () -> Unit) -> Unit) {
+internal fun WebSiteList(server: WebServer, state: NginxState, canManage: Boolean, model: NginxViewModel, onDelete: (WebServerSite) -> Unit) {
     val container = (LocalContext.current.applicationContext as RelaxKonApplication).container
     val owner = container.activeSession
     Text(stringResource(R.string.websites_site_manager), style = MaterialTheme.typography.titleSmall)
@@ -44,7 +44,7 @@ internal fun WebSiteList(server: WebServer, state: NginxState, canManage: Boolea
                     OutlinedButton(enabled = !state.busy && state.pendingSites.none { it.serverId == server.id && it.siteId == site.id },
                         onClick = { model.editSite(server, site) }) { Text(stringResource(R.string.websites_site_edit)) }
                     TextButton(enabled = !state.busy && state.pendingSites.none { it.serverId == server.id && it.siteId == site.id },
-                        onClick = { confirm(R.string.websites_site_delete_confirm) { model.deleteSite(site) } }) { ActionLabel(R.string.common_delete) }
+                        onClick = { onDelete(site) }) { ActionLabel(R.string.common_delete) }
                 }
             }
         }

@@ -59,7 +59,8 @@
     <string name="websites_site_config_failed">設定検証または転送先の名前解決に失敗しました。定義を修正してサーバーの設定を確認してください。</string>
     <string name="websites_site_conflict">別のサイトがこの名前またはドメイン/待受の組み合わせを使用しています。更新して定義を調整してください。</string>
     <string name="websites_site_create">サイトを作成</string>
-    <string name="websites_site_delete_confirm">選択したサイトの設定を削除して Nginx を再読み込みしますか？サイトは利用できなくなります。静的ファイルと証明書は保持されます。</string>
+    <string name="websites_site_delete_title">サイト設定を削除しますか？</string>
+    <string name="websites_site_delete_confirm">Nginx が再読み込みされ、サイトは利用できなくなります。静的ファイルと証明書は保持されます。</string>
     <string name="websites_site_disable_buffering">この経路のプロキシバッファリングを無効化</string>
     <string name="websites_site_apply">設定を適用</string>
     <string name="websites_site_discard">変更を破棄</string>

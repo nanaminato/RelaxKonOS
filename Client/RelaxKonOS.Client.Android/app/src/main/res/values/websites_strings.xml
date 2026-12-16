@@ -59,7 +59,8 @@
     <string name="websites_site_config_failed">Configuration validation or upstream resolution failed. Correct the definition and inspect the host configuration.</string>
     <string name="websites_site_conflict">Another site already owns this name or domain/listener combination. Refresh and adjust the definition.</string>
     <string name="websites_site_create">Create site</string>
-    <string name="websites_site_delete_confirm">Delete the selected site configuration and reload Nginx? The site will become unavailable. Its static files and certificate are retained.</string>
+    <string name="websites_site_delete_title">Delete site configuration?</string>
+    <string name="websites_site_delete_confirm">Nginx will reload and the site will go offline. Static files and certificates will be kept.</string>
     <string name="websites_site_disable_buffering">Disable proxy buffering for this route</string>
     <string name="websites_site_apply">Apply configuration</string>
     <string name="websites_site_discard">Discard changes</string>
