@@ -95,6 +95,7 @@ public sealed class HelpCenterView : UserControl
         clear.Click += (_, _) => ClearSearch();
         var empty = new TextBlock { Margin = new Thickness(0, 12), TextWrapping = TextWrapping.Wrap };
         DockPanel.SetDock(searchRow, Dock.Top);
+        AutomationProperties.SetLiveSetting(empty, AutomationLiveSetting.Polite);
         DockPanel.SetDock(empty, Dock.Top);
         left.Children.Add(searchRow);
         left.Children.Add(empty);
@@ -500,11 +501,16 @@ public sealed class HelpCenterView : UserControl
                 search.SelectionStart = System.Globalization.StringInfo.ParseCombiningCharacters(query)[^1];
                 search.SelectedText = string.Empty;
             }
-            else if (search.IsFocused && _tree.ItemCount > 0 &&
-                     (e.Key == Key.Down || (e.Key == Key.Up && !string.IsNullOrWhiteSpace(search.Text))) &&
-                     _tree.ContainerFromIndex(e.Key == Key.Down ? 0 : _tree.ItemCount - 1) is TreeViewItem target)
+            else if (search.IsFocused &&
+                     (e.Key == Key.Down || (e.Key == Key.Up && !string.IsNullOrWhiteSpace(search.Text))))
             {
-                _tree.SelectedItem = target.DataContext;
+                var results = Results();
+                if (results.Count == 0) return;
+                var index = e.Key == Key.Down ? 0 : results.Count - 1;
+                // A queued TextChanged may leave the previous query's containers in the tree.
+                if (!ReferenceEquals(_tree.ContainerFromIndex(index)?.DataContext, results[index])) _tree.UpdateLayout();
+                if (_tree.ContainerFromIndex(index) is not TreeViewItem target || !ReferenceEquals(target.DataContext, results[index])) return;
+                _tree.SelectedItem = results[index];
                 target.Focus(NavigationMethod.Directional);
                 target.BringIntoView();
             }

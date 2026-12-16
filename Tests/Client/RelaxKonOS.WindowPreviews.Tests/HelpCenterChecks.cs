@@ -511,6 +511,25 @@ internal static class HelpCenterChecks
             search.Text = "docker";
             Dispatcher.UIThread.RunJobs();
             const string noMatch = "no-such-guide-7842";
+            foreach (var (key, physical) in new[] { (Key.Down, PhysicalKey.ArrowDown), (Key.Up, PhysicalKey.ArrowUp) })
+            {
+                void NavigateImmediately()
+                {
+                    search.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = key, PhysicalKey = physical });
+                    search.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyUpEvent, Key = key, PhysicalKey = physical });
+                }
+                search.Text = noMatch;
+                NavigateImmediately();
+                Check(search.IsFocused && tree.ItemCount == 0 && model.CurrentDocument == beforeMiss,
+                    "Arrow navigation never focuses a previous query's result.");
+                search.Text = "docker";
+                NavigateImmediately();
+                Check(tree.ItemCount > 1 && tree.ContainerFromIndex(key == Key.Down ? 0 : tree.ItemCount - 1) is TreeViewItem { IsFocused: true },
+                    "Immediate arrow navigation reaches the correct end of the new results.");
+                Press(key == Key.Down ? Key.Up : Key.Down,
+                    key == Key.Down ? PhysicalKey.ArrowUp : PhysicalKey.ArrowDown);
+                Check(search.IsFocused, "Navigation returns to the search field.");
+            }
             search.Text = noMatch;
             Press(Key.Enter, PhysicalKey.Enter);
             Check(tree.ItemCount == 0 && search.IsFocused && search.SelectedText == noMatch &&

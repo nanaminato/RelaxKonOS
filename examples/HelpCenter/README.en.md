@@ -1,6 +1,6 @@
 # Help Center example
 
-The opening guide shows how to use two windows side by side. Search for “Snap right” to jump to the step. A matching phrase takes priority over the same words scattered across a paragraph.
+The opening guide shows how to use two windows side by side. Search for “Snap right” to jump to the step. A matching phrase takes priority over the same words scattered across a paragraph. Press Down or Up immediately after typing to reach the first or last result. If nothing matches, focus stays in the search field.
 
 This development package registers the `help` URI scheme and opens offline multilingual Markdown guides in one reusable window.
 
