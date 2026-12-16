@@ -264,7 +264,7 @@ public sealed class MacosLikeDesktopShell() : LauncherDesktopShellBase(BuiltInSh
             HorizontalAlignment = HorizontalAlignment.Stretch,
         };
         ThemeResources.Bind(search, TextBox.CornerRadiusProperty, "OverlayCornerRadius");
-        var searchRow = LauncherSearch(search, overlay, vm, primaryLauncher, find);
+        var searchRow = LauncherSearch(search, overlay, vm, out var dismissLauncher, primaryLauncher, find);
         // The clear and list buttons share this column. Keep their hover and focus styles
         // above an opaque surface so neither text nor icons depend on wallpaper contrast.
         var actionSurface = new Border { Name = "LaunchpadActionSurface", IsHitTestVisible = false };
@@ -278,7 +278,7 @@ public sealed class MacosLikeDesktopShell() : LauncherDesktopShellBase(BuiltInSh
             HorizontalAlignment = HorizontalAlignment.Center,
         };
         apps.Bind(ItemsControl.ItemsSourceProperty, new Binding(nameof(vm.StartSearchResults)));
-        var scroller = LauncherResults(apps, search, overlay, overWallpaper: true, tileWidth: LauncherTileWidth);
+        var scroller = LauncherResults(apps, search, overlay, dismissLauncher, overWallpaper: true, tileWidth: LauncherTileWidth);
         apps.ItemTemplate = new FuncDataTemplate<AppEntryViewModel>((app, _) => MacosAppTile(vm, app, scroller));
         Grid.SetRow(scroller, 1);
         layout.Children.Add(scroller);

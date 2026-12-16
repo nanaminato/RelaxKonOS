@@ -139,7 +139,7 @@ internal static class ApplicationReadinessShellChecks
             identity.ChangeAddress(null);
             Dispatcher.UIThread.RunJobs();
             Check(!vm.CanCopyServer, "Clearing a session removes its copy target.");
-            Render(vm, settings, state, windows, availability);
+            Render(vm, settings, state, windows, availability, applications);
             typeof(SshDesktopSession).GetProperty(nameof(SshDesktopSession.Endpoint))!.SetValue(ssh,
                 ServerCenterSshEndpoint.Create("fixture.invalid", 22, "fixture"));
             Check(vm.CanCopyServer && vm.CanCopyUser && vm.ConnectionUser == "fixture" &&
@@ -478,7 +478,7 @@ internal static class ApplicationReadinessShellChecks
         finally { settings.Apply(previous); Dispatcher.UIThread.RunJobs(); }
     }
     private static void Render(DesktopShellViewModel vm, ShellSettings settings, ShellStateStore state,
-        RelaxKonOS.WindowManager.WindowManager windows, ReadinessProvider availability)
+        RelaxKonOS.WindowManager.WindowManager windows, ReadinessProvider availability, ApplicationManager applications)
     {
         var directory = Path.Combine(System.AppContext.BaseDirectory, "preview-qa", "readiness"); Directory.CreateDirectory(directory);
         foreach (var language in new[] { "zh-CN", "en-US", "ja-JP" })
@@ -1569,7 +1569,8 @@ internal static class ApplicationReadinessShellChecks
                 Move(Key.End, PhysicalKey.End);
                 Check(listScroll.Offset.Y > 0, kind + " the reopened catalog can scroll again.");
                 Move(Key.Escape, PhysicalKey.Escape);
-                opener.Command!.Execute(null);
+                Check(opener.Focus(), kind + " focuses the launcher button before opening filter settings.");
+                Move(Key.Enter, PhysicalKey.Enter);
                 Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
                 Check(search.IsFocused && listScroll.Offset.Y == 0,
                     kind + " reopening an unfiltered launcher starts at the top.");
@@ -1587,12 +1588,16 @@ internal static class ApplicationReadinessShellChecks
                 CheckNotice(configure, nameof(vm.HasFilteredMatches));
                 Check(configure.IsEffectivelyVisible && configure.Classes.Contains("primary") && !vm.HasNoSearchMatches && vm.StartSearchResults.Count == 0,
                     kind + " distinguishes filtered applications from unmatched searches.");
+                windows.Attach(surfaces.Surfaces!.WindowHost);
+                var overlays = new DesktopShellOverlayService();
+                overlays.ConfigureDisplay(vm, applications);
+                var openSettings = vm.RequestOpenDesktopDisplaySettingsAsync!;
                 var requests = 0;
                 vm.RequestOpenDesktopDisplaySettingsAsync = focusReadyApps =>
                 {
                     Check(focusReadyApps, kind + " targets the readiness filter.");
                     requests++;
-                    return Task.CompletedTask;
+                    return openSettings(focusReadyApps);
                 };
                 Check(Equals(configure.Content, LocalizedText.Get("shell.launcher.adjust_filter")),
                     kind + " names the filter action.");
@@ -1644,9 +1649,20 @@ internal static class ApplicationReadinessShellChecks
                 Move(Key.Enter, PhysicalKey.Enter);
                 Check(requests == 1 && !vm.IsStartOpen && settings.OnlyReadyApplications,
                     kind + " opens display settings without changing the readiness filter.");
+                var display = host.GetVisualDescendants().OfType<DesktopDisplayDialogs>().Single();
+                Check(display.FindControl<CheckBox>("ReadyAppsToggle") is { IsFocused: true, IsChecked: true },
+                    kind + " focuses the active readiness toggle in the host dialog.");
+                Move(Key.Escape, PhysicalKey.Escape);
+                var closeDeadline = DateTime.UtcNow.AddSeconds(3);
+                while (display.IsAttachedToVisualTree() && DateTime.UtcNow < closeDeadline)
+                {
+                    Dispatcher.UIThread.RunJobs();
+                    Thread.Sleep(1);
+                }
+                Check(!display.IsAttachedToVisualTree() && opener.IsFocused && settings.OnlyReadyApplications,
+                    $"{kind} closing filter settings restores the opener (focused={host.FocusManager?.GetFocusedElement()}, attached={display.IsAttachedToVisualTree()}, ready={settings.OnlyReadyApplications}).");
                 vm.RequestOpenDesktopDisplaySettingsAsync = null;
                 settings.OnlyReadyApplications = false;
-                opener.Focus();
                 opener.Command!.Execute(null);
                 Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
                 search.Text = "missing";

@@ -169,7 +169,7 @@ public abstract class LauncherDesktopShellBase : IDesktopShell
         return panel;
     }
 
-    protected static Grid LauncherResults(ItemsControl items, TextBox search, Control launcher, bool overWallpaper = false, double tileWidth = 0)
+    protected static Grid LauncherResults(ItemsControl items, TextBox search, Control launcher, Action dismissLauncher, bool overWallpaper = false, double tileWidth = 0)
     {
         var scroller = new ScrollViewer
         {
@@ -221,10 +221,8 @@ public abstract class LauncherDesktopShellBase : IDesktopShell
         configure.Bind(ContentControl.ContentProperty, LocExtension.CreateBinding("shell.launcher.adjust_filter"));
         configure.CommandParameter = true;
         configure.Bind(Button.CommandProperty, new Binding(nameof(DesktopShellViewModel.OpenDesktopDisplaySettingsCommand)));
-        configure.Click += (_, _) =>
-        {
-            if (configure.DataContext is DesktopShellViewModel vm) vm.CloseStartCommand.Execute(null);
-        };
+        // Restore the invoking button before the settings dialog captures its return target.
+        configure.Click += (_, _) => dismissLauncher();
         var filtered = new ScrollViewer
         {
             Content = new StackPanel { Margin = new Thickness(12), Spacing = 8, Children = { reason, configure } },
@@ -310,7 +308,7 @@ public abstract class LauncherDesktopShellBase : IDesktopShell
         return mark;
     }
 
-    protected static Grid LauncherSearch(TextBox search, Control launcher, DesktopShellViewModel vm,
+    protected static Grid LauncherSearch(TextBox search, Control launcher, DesktopShellViewModel vm, out Action dismissLauncher,
         Control? alternateOpener = null, Button? searchButton = null)
     {
         search.Bind(TextBox.TextProperty, new Binding(nameof(vm.StartSearchQuery)) { Mode = BindingMode.TwoWay });
@@ -498,6 +496,7 @@ public abstract class LauncherDesktopShellBase : IDesktopShell
             if (!Restore(target)) Restore(alternateOpener);
         }
 
+        dismissLauncher = DismissLauncher;
         LauncherInteraction.AttachSearchShortcut(launcher, search, () => vm.IsStartOpen);
         LauncherInteraction.AttachBackNavigation(launcher, () => vm.IsStartOpen, () =>
         {

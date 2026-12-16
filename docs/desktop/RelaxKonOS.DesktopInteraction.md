@@ -57,7 +57,7 @@
 
 启动器查到因“仅显示已就绪应用”而隐藏的应用时，可从提示选择“调整应用筛选”进入桌面显示设置。宿主将该选项滚入可视区并聚焦，保持原值。用户可按空格切换，保存后才生效。Esc 取消设置。
 
-外部桌面从隐藏应用提示调用 `IShellOverlayService.ShowDesktopDisplaySettingsAsync(focusReadyApps: true)`。桌面菜单、开始菜单常规入口和快速设置传入 `false`，保留常规打开位置。Windows 11 示例在弹窗关闭后将键盘焦点还给打开面板的任务栏按钮。
+外部桌面从隐藏应用提示调用 `IShellOverlayService.ShowDesktopDisplaySettingsAsync(focusReadyApps: true)`。桌面菜单、开始菜单常规入口和快速设置传入 `false`，保留常规打开位置。从启动器的“调整应用筛选”打开设置后，按 Esc 取消会将键盘焦点还给打开启动器的按钮。Windows 11 示例的常规设置和快速设置入口也会恢复对应任务栏按钮的焦点。
 
 工作区桌面空白处菜单提供“新建文件夹”，桌面获得焦点时可按 Ctrl+Shift+N。始终在桌面目录创建，选中的文件夹不改变目标位置。SSH 桌面不提供此操作。
 

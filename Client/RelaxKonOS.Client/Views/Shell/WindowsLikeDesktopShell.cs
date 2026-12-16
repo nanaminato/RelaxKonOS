@@ -84,7 +84,7 @@ public sealed class WindowsLikeDesktopShell() : LauncherDesktopShellBase(BuiltIn
         var rail = WindowsSystemRail(vm, search);
         Grid.SetRowSpan(rail, 2);
         layout.Children.Add(rail);
-        var searchRow = LauncherSearch(search, overlay, vm);
+        var searchRow = LauncherSearch(search, overlay, vm, out var dismissLauncher);
         Grid.SetColumn(searchRow, 1);
         layout.Children.Add(searchRow);
 
@@ -94,7 +94,7 @@ public sealed class WindowsLikeDesktopShell() : LauncherDesktopShellBase(BuiltIn
             ItemTemplate = new FuncDataTemplate<AppEntryViewModel>((app, _) => WindowsStartAppButton(vm, app)),
         };
         appList.Bind(ItemsControl.ItemsSourceProperty, new Binding(nameof(vm.StartSearchResults)));
-        var scroller = LauncherResults(appList, search, overlay);
+        var scroller = LauncherResults(appList, search, overlay, dismissLauncher);
         Grid.SetColumn(scroller, 1);
         Grid.SetRow(scroller, 1);
         layout.Children.Add(scroller);
