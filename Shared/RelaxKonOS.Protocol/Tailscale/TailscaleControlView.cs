@@ -41,6 +41,19 @@ public sealed record TailscaleScopedPrepare(
     TailscalePreferences? Preferences = null);
 
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record TailscaleScopedReceipt(
+    [property: JsonRequired] Guid OperationId,
+    [property: JsonRequired, JsonConverter(typeof(ObservationEnumConverter<TailscaleAction>))] TailscaleAction Action,
+    [property: JsonRequired, JsonConverter(typeof(ObservationEnumConverter<TailscaleOperationState>))] TailscaleOperationState State,
+    [property: JsonRequired] bool Closed);
+
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record TailscaleScopedLoginReceipt(
+    [property: JsonRequired] Guid OperationId,
+    [property: JsonRequired, JsonConverter(typeof(ObservationEnumConverter<TailscaleLoginState>))] TailscaleLoginState State,
+    [property: JsonRequired] bool Closed);
+
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record TailscaleScopedExecution([property: JsonRequired] TailscaleScopedPlan Plan,
     [property: JsonRequired] bool Confirmed);
 

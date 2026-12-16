@@ -47,9 +47,23 @@ internal static class TailscaleObservationEndpoints
             ITailscaleNodeReader reader, IHostElevationSessionStore grants, TimeProvider clock, CancellationToken ct) =>
             ReadAsync(true, http, scopes, reader, grants, clock, ct, login: true)).RequireAuthorization(policy.ReadPolicy);
 
+        foreach (var loginRoute in new[] { false, true })
+        {
+            routes.MapPost(loginRoute ? TailscaleEndpoints.LoginExecute : TailscaleEndpoints.Execute,
+                (Guid operationId, HttpContext http, ObservationScopeFactory scopes, ITailscaleNodeReader reader,
+                    IHostElevationSessionStore grants, TimeProvider clock, CancellationToken ct) =>
+                    ReadAsync(true, http, scopes, reader, grants, clock, ct, loginRoute, operationId, true))
+                .RequireAuthorization(policy.ReadPolicy);
+            routes.MapGet(loginRoute ? TailscaleEndpoints.LoginOperation : TailscaleEndpoints.Operation,
+                (Guid operationId, HttpContext http, ObservationScopeFactory scopes, ITailscaleNodeReader reader,
+                    IHostElevationSessionStore grants, TimeProvider clock, CancellationToken ct) =>
+                    ReadAsync(true, http, scopes, reader, grants, clock, ct, loginRoute, operationId))
+                .RequireAuthorization(policy.ReadPolicy);
+        }
+
         async Task<IResult> ReadAsync(bool control, HttpContext http, ObservationScopeFactory scopes,
             ITailscaleNodeReader reader, IHostElevationSessionStore grants, TimeProvider clock, CancellationToken ct,
-            bool? login = null)
+            bool? login = null, Guid? operationId = null, bool execute = false)
         {
             http.Response.Headers.CacheControl = "no-store";
             if (http.Request.Query.Count != 0) return Results.BadRequest();
@@ -72,6 +86,41 @@ internal static class TailscaleObservationEndpoints
                 {
                     if (login == null) return Results.Ok(await review.ReadAsync(grant, ct));
                     if (!grant.Manage) return Results.Forbid();
+                    if (execute && !http.Request.HasJsonContentType()) return Results.BadRequest();
+                    if (operationId is Guid id)
+                    {
+                        if (id == Guid.Empty) return Results.BadRequest();
+                        var execution = execute ? await http.Request.ReadFromJsonAsync<TailscaleScopedExecution>(Wire, ct) : null;
+                        if (execute && (execution?.Plan?.Request.OperationId != id || !execution.Confirmed ||
+                            (execution.Plan.Request.Action == "login") != login.Value)) return Results.BadRequest();
+
+                        async Task<string> Verify(CancellationToken token)
+                        {
+                            try { return await review.RevalidateAsync(grant, execution!.Plan, token); }
+                            catch (UnauthorizedAccessException)
+                            {
+                                throw new TailscaleControlException(403, "tailscale.elevation_required");
+                            }
+                        }
+
+                        if (!await Current(grant, ct)) return Results.Forbid();
+                        IResult result;
+                        if (login.Value)
+                        {
+                            var service = http.RequestServices.GetRequiredService<ITailscaleLogin>();
+                            var operation = execution == null ? await service.GetAsync(http.User, id, ct)
+                                : await service.ExecuteReviewedAsync(http.User, execution, Verify, ct);
+                            result = Results.Ok(new TailscaleScopedLoginReceipt(id, operation.State, operation.Closure != null));
+                        }
+                        else
+                        {
+                            var service = http.RequestServices.GetRequiredService<ITailscaleControl>();
+                            var operation = execution == null ? await service.GetAsync(http.User, id, ct)
+                                : await service.ExecuteReviewedAsync(http.User, execution, Verify, ct);
+                            result = Results.Ok(new TailscaleScopedReceipt(id, operation.Action, operation.State, operation.Closure != null));
+                        }
+                        return await Current(grant, ct) ? result : Results.Forbid();
+                    }
                     if (!http.Request.HasJsonContentType()) return Results.BadRequest();
                     var request = await http.Request.ReadFromJsonAsync<TailscaleScopedPrepare>(Wire, ct);
                     if (request == null || (request.Action == "login") != login.Value) return Results.BadRequest();
