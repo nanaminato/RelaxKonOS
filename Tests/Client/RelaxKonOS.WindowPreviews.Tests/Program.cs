@@ -1504,12 +1504,27 @@ static void CheckOverviewKeyboard(string recipe, bool scaled = false)
         var failedCut = switcher.CopyQueryAsync(systemUi, true, _ => Task.FromException(new IOException()));
         Check(failedCut.IsCompletedSuccessfully && systemUi.IsQuerySelected && systemUi.SearchText == "月报",
             "A clipboard failure preserves the selected query.");
+        var failure = switcher.FindControl<Border>("ClipboardFailure")!;
+        Check(failure.IsEffectivelyVisible && switcher.IsFocused, "Failed cut reports the error without taking focus.");
+        var failedPaste = switcher.PasteTitleAsync(systemUi, () => Task.FromException<string?>(new IOException()));
+        Check(failedPaste.IsCompletedSuccessfully && failure.IsEffectivelyVisible && systemUi.SearchText == "月报",
+            "Failed paste preserves the query and reports the error.");
+        window.KeyTextInput("月报");
+        Check(!failure.IsVisible && systemUi.SearchText == "月报", "Editing the query dismisses the clipboard error.");
+        systemUi.HandleKey(Key.A, KeyModifiers.Control);
+        switcher.CopyQueryAsync(systemUi, false, _ => Task.FromException(new IOException())).GetAwaiter().GetResult();
+        Check(failure.IsVisible, "Failed copy reports the error too.");
+        var latePaste = new TaskCompletionSource<string?>();
+        var obsoletePaste = switcher.PasteTitleAsync(systemUi, () => latePaste.Task);
+        Check(!failure.IsVisible, "Retry clears the previous error.");
         var pendingCut = new TaskCompletionSource();
         var cut = switcher.CopyQueryAsync(systemUi, true, _ => pendingCut.Task);
         window.KeyTextInput("Ｐroject42");
         systemUi.HandleKey(Key.A, KeyModifiers.Control);
+        latePaste.SetException(new IOException());
         pendingCut.SetResult();
         Dispatcher.UIThread.RunJobs();
+        Check(obsoletePaste.IsCompletedSuccessfully && !failure.IsVisible, "An obsolete failure cannot replace current feedback.");
         Check(cut.IsCompletedSuccessfully && systemUi.SearchText == "Ｐroject42" && systemUi.IsQuerySelected,
             "A delayed cut cannot erase a newly selected replacement.");
         ClipboardKey(Key.X, PhysicalKey.X);

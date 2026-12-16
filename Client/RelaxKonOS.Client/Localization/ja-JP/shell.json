@@ -51,6 +51,7 @@
         "shell.full_screen.enter": "全画面表示",
         "shell.full_screen.enter_tooltip": "全画面表示に切り替える",
         "shell.full_screen.exit": "全画面表示を終了",
+        "shell.overview.clipboard_failed": "クリップボードにアクセスできません。もう一度お試しください。",
         "shell.overview.title": "ウィンドウの概要",
         "shell.overview.empty": "開いているウィンドウはありません。",
         "shell.overview.no_matches": "一致なし",

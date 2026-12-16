@@ -51,6 +51,7 @@
         "shell.full_screen.enter": "Full screen",
         "shell.full_screen.enter_tooltip": "Enter full screen",
         "shell.full_screen.exit": "Exit full screen",
+        "shell.overview.clipboard_failed": "Can’t access the clipboard. Try again.",
         "shell.overview.title": "Window overview",
         "shell.overview.empty": "No windows are open.",
         "shell.overview.no_matches": "No matches",

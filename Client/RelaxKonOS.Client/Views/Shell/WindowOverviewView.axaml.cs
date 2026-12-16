@@ -63,7 +63,7 @@ public partial class WindowOverviewView : UserControl
             OverviewLayout.Margin = shortWindow || e.NewSize.Width < 500
                 ? new Thickness(12) : new Thickness(side, 44, side, 26);
             OverviewLayout.RowSpacing = shortWindow ? 4 : 18;
-            OverviewHint.IsVisible = !shortWindow;
+            OverviewHint.IsVisible = !shortWindow && !ClipboardFailure.IsVisible;
         };
         // Typing and changes to the match controls both shift the end of a long query.
         QueryViewport.ScrollChanged += (_, e) =>
@@ -101,6 +101,7 @@ public partial class WindowOverviewView : UserControl
         if (change.Property != IsVisibleProperty) return;
 
         _clipboardVersion++;
+        if (ClipboardFailure?.IsVisible == true) SetClipboardFailure(false);
         if (!IsVisible) QueryViewport?.ContextMenu?.Close();
         if (IsVisible)
         {
@@ -119,6 +120,7 @@ public partial class WindowOverviewView : UserControl
         if (_observed is not null)
         {
             _observed.Changed -= SelectionChanged;
+            _observed.PropertyChanged -= SearchChanged;
             _observed.TitleMatched -= ShowTitleMatch;
             _observed.RevealSelectionRequested -= RevealSelection;
             if (_observed.MeasureOverviewGrid == MeasureGrid) _observed.MeasureOverviewGrid = null;
@@ -127,6 +129,7 @@ public partial class WindowOverviewView : UserControl
         if (_observed is not null)
         {
             _observed.Changed += SelectionChanged;
+            _observed.PropertyChanged += SearchChanged;
             _observed.TitleMatched += ShowTitleMatch;
             _observed.RevealSelectionRequested += RevealSelection;
             _observed.MeasureOverviewGrid = MeasureGrid;
@@ -143,6 +146,13 @@ public partial class WindowOverviewView : UserControl
         if (PART_Cards.ContainerFromIndex(count) is not { } secondRow) return (count, 1);
         var pitch = Math.Max(1, secondRow.Bounds.Y - first.Bounds.Y);
         return (count, Math.Max(1, (int)(OverviewScroll.Viewport.Height / pitch)));
+    }
+
+    private void SearchChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(SystemUiCoordinator.SearchText) &&
+            ClipboardFailure.IsVisible && _failureRevision != _observed?.SearchRevision)
+            SetClipboardFailure(false);
     }
 
     private void SelectionChanged(object? sender, EventArgs e)
@@ -174,6 +184,21 @@ public partial class WindowOverviewView : UserControl
     internal bool IsQueryMenuOpen => QueryViewport.ContextMenu?.IsOpen == true;
 
     private int _clipboardVersion;
+    private long _failureRevision;
+
+    private void SetClipboardFailure(bool failed)
+    {
+        ClipboardFailure.IsVisible = failed;
+        OverviewHint.IsVisible = !failed && Bounds.Height >= 390;
+    }
+
+    private void ReportClipboardFailure(SystemUiCoordinator coordinator, int version, long revision)
+    {
+        if (version != _clipboardVersion || !IsFocused || Coordinator != coordinator ||
+            !coordinator.IsOverviewVisible || coordinator.SearchRevision != revision) return;
+        _failureRevision = revision;
+        SetClipboardFailure(true);
+    }
 
     private void QueryMenu_Opening(object? sender, System.ComponentModel.CancelEventArgs e)
     {
@@ -240,9 +265,10 @@ public partial class WindowOverviewView : UserControl
     {
         if (!coordinator.IsQuerySelected || !coordinator.IsSearching) return;
         var revision = coordinator.SearchRevision;
+        SetClipboardFailure(false);
         var version = ++_clipboardVersion;
         try { await writeText(coordinator.SearchText); }
-        catch (Exception) { return; }
+        catch (Exception) { ReportClipboardFailure(coordinator, version, revision); return; }
 
         // A delayed cut must never clear a replacement query or a newly opened overview.
         if (cut && version == _clipboardVersion && IsFocused && Coordinator == coordinator &&
@@ -252,11 +278,12 @@ public partial class WindowOverviewView : UserControl
 
     internal async Task PasteTitleAsync(SystemUiCoordinator coordinator, Func<Task<string?>> readText)
     {
+        SetClipboardFailure(false);
         var version = ++_clipboardVersion;
         var revision = coordinator.SearchRevision;
         string? text;
         try { text = await readText(); }
-        catch (Exception) { return; }
+        catch (Exception) { ReportClipboardFailure(coordinator, version, revision); return; }
 
         // Clipboard access can finish after a new overview session or another edit.
         if (version != _clipboardVersion || !IsFocused || Coordinator != coordinator ||
