@@ -60,7 +60,10 @@ internal static class ImageViewerWorkspaceChecks
             var more = ((StackPanel)officialWindow.View.HeaderTrailing!).GetVisualDescendants()
                 .OfType<Button>().Single(button => button.Name == "ViewerMore");
             var flyout = (MenuFlyout)more.Flyout!;
-            flyout.ShowAt(more);
+            var moreBounds = more.Bounds;
+            Check(more.Focus(NavigationMethod.Tab), "The keyboard can reach More.");
+            host.KeyPress(Key.Space, RawInputModifiers.None, PhysicalKey.Space, null);
+            host.KeyRelease(Key.Space, RawInputModifiers.None, PhysicalKey.Space, null);
             Dispatcher.UIThread.RunJobs();
             var levels = flyout.Items.OfType<MenuItem>().Single(item => Equals(item.Header, model.ZoomLevelText));
             var presets = levels.Items.OfType<MenuItem>().ToArray();
@@ -84,6 +87,17 @@ internal static class ImageViewerWorkspaceChecks
             host.KeyRelease(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
             Dispatcher.UIThread.RunJobs();
             Check(model.ZoomPercent == 200 && !flyout.IsOpen, "Selecting a zoom preset updates the image and dismisses the menu.");
+            var presenter = more.GetVisualDescendants().OfType<Avalonia.Controls.Presenters.ContentPresenter>()
+                .First(part => part.TemplatedParent == more);
+            Check(more.IsFocused && presenter.BorderThickness == new Thickness(1) &&
+                ReferenceEquals(presenter.BorderBrush, more.FindResource("FocusRingBrush")),
+                "Choosing a preset must restore visible keyboard focus to More.");
+            var zoomIn = ((StackPanel)officialWindow.View.HeaderTrailing!).GetVisualDescendants()
+                .OfType<Button>().Single(button => button.Command == model.ZoomInCommand);
+            Check(zoomIn.Focus(NavigationMethod.Tab), "Keyboard navigation can leave More.");
+            host.UpdateLayout();
+            Check(more.Bounds == moreBounds && presenter.BorderThickness == default,
+                "Moving focus must remove the previous ring without shifting the toolbar.");
             CheckZoomSelection(false, 200);
             var restore = flyout.Items.OfType<MenuItem>().Single(item => item.Name == "ResetRotationAction");
             Check(!model.ResetRotationCommand.CanExecute(null), "An upright image needs no orientation reset.");
