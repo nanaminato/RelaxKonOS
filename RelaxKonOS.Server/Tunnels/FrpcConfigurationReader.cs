@@ -11,6 +11,9 @@ internal static class FrpcConfigurationReader
 {
     private static readonly UTF8Encoding Strict = new(false, true);
 
+    internal static string ServerReference(ReadOnlySpan<byte> scopeKey, string host) =>
+        Convert.ToHexString(System.Security.Cryptography.HMACSHA256.HashData(scopeKey, Strict.GetBytes("frpc/server/v1/" + host)));
+
     internal static FrpcConfiguration? Read(ReadOnlySpan<byte> bytes, ReadOnlySpan<byte> scopeKey)
     {
         if (bytes.Length is 0 or > 1048576 || scopeKey.Length != 32) return null;
@@ -25,6 +28,12 @@ internal static class FrpcConfigurationReader
             var line = raw.Trim(' ', '\t');
             if (line.Length != 0 && !line.StartsWith('#')) lines.Enqueue(line);
         }
+        // Only exact layouts produced by the module or Helper qualify for replacement.
+        // Comments and nonstandard spacing remain observable, but must not be lost.
+        var compact = string.Join(Environment.NewLine, lines) + Environment.NewLine;
+        var spaced = compact.Replace(Environment.NewLine + "[[proxies]]" + Environment.NewLine,
+            Environment.NewLine + Environment.NewLine + "[[proxies]]" + Environment.NewLine, StringComparison.Ordinal);
+        var writerLayout = text == compact || text == spaced;
         bool Consume(string literal)
         {
             if (!lines.TryPeek(out var next) || next != literal) return false;
@@ -55,7 +64,13 @@ internal static class FrpcConfigurationReader
                 if (!Consume("method = \"token\"")) return null;
                 _ = Quoted(Value("token"));
             }
-            if (Consume("[transport.tls]") && !Consume("enable = true") && !Consume("enable = false")) return null;
+            var tls = TunnelTlsMode.Default;
+            if (Consume("[transport.tls]"))
+            {
+                if (Consume("enable = true")) tls = TunnelTlsMode.Force;
+                else if (Consume("enable = false")) tls = TunnelTlsMode.Disable;
+                else return null;
+            }
             var proxies = new List<FrpcProxy>();
             var names = new HashSet<string>(StringComparer.Ordinal);
             while (lines.Count != 0)
@@ -87,9 +102,8 @@ internal static class FrpcConfigurationReader
                 }
                 proxies.Add(new(name, protocol, local, remote));
             }
-            var serverRef = Convert.ToHexString(System.Security.Cryptography.HMACSHA256.HashData(scopeKey,
-                Strict.GetBytes("frpc/server/v1/" + host)));
-            return new(serverRef, port, token, proxies.AsReadOnly());
+            var serverRef = ServerReference(scopeKey, host);
+            return new(serverRef, port, token, proxies.AsReadOnly(), writerLayout, tls);
         }
         catch (Exception e) when (e is FormatException or JsonException) { return null; }
     }

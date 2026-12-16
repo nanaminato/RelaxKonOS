@@ -26,6 +26,13 @@ internal sealed partial class FrpcObserver(IFrpcObservationSource source, FrpcSe
 {
     private readonly byte[] secret = RandomNumberGenerator.GetBytes(32);
 
+    private byte[] ReadKey(ObservationScope scope, FrpcTarget target, Guid generation) =>
+        HMACSHA256.HashData(secret, JsonSerializer.SerializeToUtf8Bytes(new
+        {
+            Domain = "frpc/read/v1", scope.HostId, scope.SubjectId, scope.WorkspaceId, scope.DeviceId,
+            session = scope.SessionId!.Value, scope.AppId, target, Generation = generation
+        }));
+
     internal async Task<FrpcObservation?> ReadAsync(ObservationScope scope, FrpcTarget target,
         Func<ObservationScope, FrpcTarget, CancellationToken, Task<FrpcReadGrant?>> authorize,
         string? expectedRef, CancellationToken ct)
@@ -37,11 +44,7 @@ internal sealed partial class FrpcObserver(IFrpcObservationSource source, FrpcSe
             return null;
         var grant = await authorize(scope, target, ct);
         if (grant == null || grant.Scope != scope || grant.Target != target || grant.Generation == Guid.Empty) return null;
-        var key = HMACSHA256.HashData(secret, JsonSerializer.SerializeToUtf8Bytes(new
-        {
-            Domain = "frpc/read/v1", scope.HostId, scope.SubjectId, scope.WorkspaceId, scope.DeviceId,
-            session, scope.AppId, target, grant.Generation
-        }));
+        var key = ReadKey(scope, target, grant.Generation);
         async Task<bool> Current()
         {
             ct.ThrowIfCancellationRequested();

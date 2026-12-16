@@ -11,6 +11,8 @@ internal sealed class FrpcServiceReader(IPrivilegedOperationTransport helper, IS
     private bool Supported => mode.Mode == ServerMode.System && mode.Supports(ServerHostFeature.Tunnels) &&
         mode.Supports(ServerHostFeature.PrivilegedOperations);
 
+    internal static byte[] ServiceKey(ReadOnlySpan<byte> key) => HMACSHA256.HashData(key, "frpc/service/v1"u8);
+
     internal async Task<FrpcObservation?> ReadAsync(FrpcTarget target, ReadOnlyMemory<byte> key,
         string? expectedRef, CancellationToken ct)
     {
@@ -24,7 +26,7 @@ internal sealed class FrpcServiceReader(IPrivilegedOperationTransport helper, IS
         };
         if (!Enum.IsDefined(owner)) return null;
         var operation = Guid.NewGuid();
-        var context = HMACSHA256.HashData(key.Span, "frpc/service/v1"u8);
+        var context = ServiceKey(key.Span);
         try
         {
             var query = new FrpcServiceQuery(id, owner, context, expectedRef);

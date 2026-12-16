@@ -1,5 +1,11 @@
 # 内置应用无状态化实施记录
 
+## P3-05 · 发布输入与令牌版本复核
+
+[FrpcPublication](../../RelaxKonOS.Server/Tunnels/FrpcPublication.cs) 独立检查 Publish 权限、绑定、会话实例引用、原生修订、运行归属、服务端、TLS 和草稿内容。按同一 SQLite 事务读取草稿、全部定义、密文行并解密该版本。拒绝缺密、解密失败、去除既有认证、空代理集、跨用户定义及无法保留的配置布局。内部评审有效期两分钟，按操作号、权限代次、绑定、草稿、密文版本和候选内容生成作用域证明。重新准备时完整复算。原始候选仅供内部使用，释放时清零字节缓冲。Helper 新增布局和 TLS 证据，注释或非标准缩进不会自动获得覆盖资格。
+
+Windows Helper 与 Server.Tests Debug 构建、--frpc-lifecycle-only、--frpc-state-only、--observations-only、--squid-only 通过。SQLite、实际模块生成器与临时保护密钥覆盖缺密、密钥丢失、同值重加密、修订未变但内容变化、评审篡改和过期、仅绑定授权、晚到撤权与审计回滚。原生源为夹具。当前仅复核候选输入，未开放发布，差异确认、执行锁、原生校验与切换、恢复和真实流量证据仍待实施。
+
 ## P3-05 · 桌面实例与草稿核对面板
 
 [FrpcObservationView](../../Applications/RelaxKonOS.App.Tunnels/Views/FrpcObservationView.axaml) 和[视图模型](../../Applications/RelaxKonOS.App.Tunnels/FrpcObservationViewModel.cs) 分开呈现实例、草稿、代理配置、绑定关系和停服影响。只显示脱敏端口与令牌声明，不推断连通性。无默认选择，查看详情后才可核对绑定。明确二次确认、取消与解绑，提交即清空旧数据，结果不明要求刷新。撤权和关闭窗口清除选择。

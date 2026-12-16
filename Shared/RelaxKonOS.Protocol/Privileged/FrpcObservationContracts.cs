@@ -27,11 +27,12 @@ public sealed record FrpcProxy([property: JsonRequired] string Name, [property: 
 
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record FrpcConfiguration([property: JsonRequired] string ServerRef, [property: JsonRequired] int ServerPort,
-    [property: JsonRequired] bool TokenDeclared, [property: JsonRequired] IReadOnlyList<FrpcProxy> Proxies) : IJsonOnDeserialized
+    [property: JsonRequired] bool TokenDeclared, [property: JsonRequired] IReadOnlyList<FrpcProxy> Proxies,
+    [property: JsonRequired] bool WriterLayout, [property: JsonRequired] TunnelTlsMode TlsMode) : IJsonOnDeserialized
 {
     public void OnDeserialized()
     {
-        if (!FrpcServiceQuery.Digest(ServerRef) || ServerPort is < 1 or > 65535 ||
+        if (!Enum.IsDefined(TlsMode) || !FrpcServiceQuery.Digest(ServerRef) || ServerPort is < 1 or > 65535 ||
             Proxies is not { Count: <= 512 }) throw new JsonException();
         var names = new HashSet<string>(StringComparer.Ordinal);
         foreach (var proxy in Proxies)
