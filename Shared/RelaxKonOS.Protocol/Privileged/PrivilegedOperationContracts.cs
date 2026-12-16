@@ -252,6 +252,7 @@ public enum PrivilegedOperationKind
     SmbCreateWindowsShare,
     SmbPreviewWindowsCreation,
     FirewallObserveWindowsRules,
+    TailscaleObserveNode,
 }
 
 /// <summary>
@@ -632,6 +633,7 @@ public sealed record PrivilegedOperationResult(
     [property: JsonPropertyName("tailscaleLoginChallenge")] RelaxKonOS.Protocol.Tailscale.TailscaleLoginChallenge? TailscaleLoginChallenge = null,
     [property: JsonPropertyName("tailscaleLoginRecovery")] RelaxKonOS.Protocol.Tailscale.TailscaleLoginRecoverySnapshot? TailscaleLoginRecovery = null,
     [property: JsonPropertyName("tailscaleLoginClosure")] RelaxKonOS.Protocol.Tailscale.TailscaleLoginClosure? TailscaleLoginClosure = null,
+    [property: JsonPropertyName("tailscaleNode")] RelaxKonOS.Protocol.Tailscale.TailscaleNodeSample? TailscaleNode = null,
     [property: JsonPropertyName("tailscaleStatus")] RelaxKonOS.Protocol.Tailscale.TailscaleStatusDto? TailscaleStatus = null,
     [property: JsonPropertyName("hostNetwork")] HostNetworkSnapshot? HostNetwork = null,
     [property: JsonPropertyName("networkCheckpoint")] string? NetworkCheckpoint = null,

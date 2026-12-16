@@ -1,5 +1,9 @@
 # 内置应用无状态化实施记录
 
+## P3-03 · 只读服务实例与 Helper 通道
+
+Helper 和 Server.Tests 构建通过。--tailscale-observation-only 覆盖固定请求、关联不匹配、私有协议往返、异常响应和 systemd 样本。Windows 实机 --tailscale-service-sample-only 两轮一致，--tailscale-node-live-only 受保护读取返回 Running、Connected、对端完整。未运行登录或控制。Linux 真机、已部署管道或套接字、授权投影待验。
+
 ## P3-03 · 控制和登录拒绝后的模块释放
 
 Debug 对象回收失败已定位到挑战拒绝后仍被异常堆栈引用的加载上下文。Core 重建异常后，在保留失败任务且不放宽回收断言的情况下，Debug、Release 的 --tailscale-boundary-only 均通过 35 项，--tailscale-observation-only 均通过。未部署真机，未改变生产状态接口。

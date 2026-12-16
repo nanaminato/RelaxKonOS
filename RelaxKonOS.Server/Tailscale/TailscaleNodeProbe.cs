@@ -5,16 +5,9 @@ using RelaxKonOS.Protocol.Tailscale;
 
 namespace RelaxKonOS.Server.Tailscale;
 
-internal enum TailscaleServiceState { Unknown, Unsupported, Absent, Stopped, Running }
 internal sealed record TailscaleServiceSample(TailscaleServiceState State, [property: JsonIgnore] string? Instance)
 {
     public override string ToString() => State.ToString();
-}
-
-internal enum TailscaleNodeState
-{
-    Unsupported, NotInstalled, ServiceStopped, Unreachable, TimedOut, Changed, InvalidResponse,
-    Starting, NeedsLogin, NeedsMachineAuth, Expired, Offline, Connected
 }
 
 // Private Host evidence. Only a separately authorized projection may expose identities.

@@ -124,7 +124,7 @@ public sealed class UnixSocketPrivilegedOperationTransport(PrivilegedHelperOptio
     private TimeSpan? ResponseTimeout(PrivilegedOperationKind operation) => operation switch
     {
         PrivilegedOperationKind.TailscaleStatus or PrivilegedOperationKind.TailscaleInstallerQuery => TimeSpan.FromSeconds(15),
-        PrivilegedOperationKind.TailscaleControlRead or PrivilegedOperationKind.TailscaleControlReceipt
+        PrivilegedOperationKind.TailscaleObserveNode or PrivilegedOperationKind.TailscaleControlRead or PrivilegedOperationKind.TailscaleControlReceipt
             or PrivilegedOperationKind.TailscaleRecoveryRead or PrivilegedOperationKind.TailscaleRecoveryReceipt
             or PrivilegedOperationKind.TailscaleLoginBegin or PrivilegedOperationKind.TailscaleLoginObserve
             or PrivilegedOperationKind.TailscaleLoginReceipt or PrivilegedOperationKind.TailscaleLoginChallenge

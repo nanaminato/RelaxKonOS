@@ -240,6 +240,9 @@ public static partial class PrivilegedOperationExecutor
             return Fail(64, PrivilegedProblemCode.InvalidRequest, "Tailscale fields require a dedicated operation");
         switch (request.Operation)
         {
+            case PrivilegedOperationKind.TailscaleObserveNode:
+                return await TailscaleServiceProbe.ExecuteAsync(request, new TailscaleOperations.ProtectedStatusCommand(),
+                    TailscaleServiceProbe.ReadAsync);
             case PrivilegedOperationKind.TailscaleStatus:
                 return await TailscaleOperations.ExecuteAsync(request);
             case PrivilegedOperationKind.HostNetworkRead or PrivilegedOperationKind.HostNetworkApply or PrivilegedOperationKind.HostNetworkConfirm:

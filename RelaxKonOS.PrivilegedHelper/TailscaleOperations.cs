@@ -19,7 +19,7 @@ internal static class TailscaleOperations
         var status = await new TailscaleManager(command).GetStatusAsync(CancellationToken.None);
         return new PrivilegedOperationResult(true, TailscaleStatus: status);
     }
-    private sealed class ProtectedStatusCommand : ITailscaleStatusCommand
+    internal sealed class ProtectedStatusCommand : ITailscaleStatusCommand
     {
         public async Task<TailscaleCommandResult> ReadAsync(CancellationToken cancellationToken)
         {

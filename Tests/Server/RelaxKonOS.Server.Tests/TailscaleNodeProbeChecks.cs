@@ -1,7 +1,11 @@
 using System.Text.Json;
+using RelaxKonOS.Protocol.Privileged;
+using RelaxKonOS.Protocol.Observability;
+using RelaxKonOS.Server.Privileged;
 using RelaxKonOS.PrivilegedHelper;
 using RelaxKonOS.Server.Tailscale;
-using static RelaxKonOS.Server.Tailscale.TailscaleNodeState;
+using RelaxKonOS.Protocol.Tailscale;
+using static RelaxKonOS.Protocol.Tailscale.TailscaleNodeState;
 
 internal sealed class TailscaleNodeProbeChecks : ITailscaleStatusCommand
 {
@@ -14,6 +18,88 @@ internal sealed class TailscaleNodeProbeChecks : ITailscaleStatusCommand
         calls++;
         during?.Invoke();
         return Task.FromResult(result);
+    }
+
+    internal static async Task LiveNodeAsync()
+    {
+        var id = Guid.NewGuid();
+        var request = new PrivilegedOperationRequest(PrivilegedOperationKind.TailscaleObserveNode,
+            OperationId: id, Correlation: CorrelationContext.Create(id, "privileged.operation"));
+        var response = await TailscaleServiceProbe.ExecuteAsync(request,
+            new TailscaleOperations.ProtectedStatusCommand(), TailscaleServiceProbe.ReadAsync);
+        var node = JsonSerializer.Deserialize<PrivilegedOperationResult>(
+            JsonSerializer.SerializeToUtf8Bytes(response))!.TailscaleNode!;
+        Console.WriteLine($"Tailscale native read: service={node.Service}, state={node.State}, peersComplete={node.PeersComplete}.");
+        TestAssert.Assert(response.Success && node.Status != null, "Native status not confirmed");
+    }
+
+    internal static async Task SampleServiceAsync()
+    {
+        var first = await TailscaleServiceProbe.ReadAsync(default);
+        var second = await TailscaleServiceProbe.ReadAsync(default);
+        TestAssert.Assert(first == second && first.State is not (TailscaleServiceState.Unknown or TailscaleServiceState.Unsupported) &&
+            (first.State == TailscaleServiceState.Running) == !string.IsNullOrWhiteSpace(first.Instance),
+            "Native service sampling unavailable or changed");
+        Console.WriteLine($"PASS Tailscale service samples agree: {first.State}.");
+    }
+
+    private sealed class Transport(ITailscaleStatusCommand command, TailscaleServiceSample service) : IPrivilegedOperationTransport
+    {
+        internal Func<PrivilegedOperationResult, PrivilegedOperationResult> Alter = r => r;
+
+        public async Task<PrivilegedOperationResult> ExecuteAsync(PrivilegedOperationRequest request, CancellationToken cancellationToken)
+        {
+            var mapped = request with { Correlation = CorrelationContext.Create(request.OperationId, "privileged.operation") };
+            var bytes = JsonSerializer.SerializeToUtf8Bytes(mapped);
+            var response = await TailscaleServiceProbe.ExecuteAsync(JsonSerializer.Deserialize<PrivilegedOperationRequest>(bytes)!,
+                command, _ => Task.FromResult(service));
+            var wire = JsonSerializer.Serialize(Alter(response));
+            TestAssert.Assert(!wire.Contains("sensitive-challenge") && !wire.Contains(service.Instance!),
+                "Raw challenge or process instance crossed the IPC boundary");
+            return JsonSerializer.Deserialize<PrivilegedOperationResult>(wire)!;
+        }
+    }
+
+    private static async Task TransportAsync(string json)
+    {
+        const string systemd = "LoadState=loaded\nActiveState=active\nMainPID=123\nInvocationID=abcdef0123456789abcdef0123456789\n";
+        var sample = TailscaleServiceProbe.ParseLinux(systemd);
+        TestAssert.Assert(sample.State == TailscaleServiceState.Running && sample.Instance != null &&
+            sample != TailscaleServiceProbe.ParseLinux(systemd.Replace("abcdef", "eeeeee")) &&
+            TailscaleServiceProbe.ParseLinux(systemd + "MainPID=123").State == TailscaleServiceState.Unknown &&
+            TailscaleServiceProbe.ParseLinux(systemd.Replace("InvocationID", "Other")).State == TailscaleServiceState.Unknown &&
+            TailscaleServiceProbe.ParseLinux("LoadState=not-found\nActiveState=inactive\nMainPID=0").State == TailscaleServiceState.Absent &&
+            TailscaleServiceProbe.ParseLinux("LoadState=loaded\nActiveState=inactive\nMainPID=0").State == TailscaleServiceState.Stopped,
+            "Service identity missing, duplicated or misclassified");
+
+        var command = new TailscaleNodeProbeChecks { result = new("observed", json) };
+        var id = Guid.NewGuid();
+        var request = new PrivilegedOperationRequest(PrivilegedOperationKind.TailscaleObserveNode,
+            OperationId: id, Correlation: CorrelationContext.Create(id, "privileged.operation"));
+        foreach (var bad in new[] { request with { OperationId = Guid.NewGuid() }, request with { Version = "unknown" },
+            request with { FirewallNumberedStatus = true }, request with { Correlation = null },
+            request with { Operation = PrivilegedOperationKind.TailscaleStatus } })
+            TestAssert.Assert(await TailscaleServiceProbe.ExecuteAsync(bad, command, _ => throw new Exception("Service sampled")) is
+                { Success: false, ProblemCode: PrivilegedProblemCode.InvalidRequest } && command.calls == 0,
+                "Mixed or uncorrelated read reached native status");
+
+        var channel = new Transport(command, sample);
+        var reader = new HelperTailscaleNodeReader(channel);
+        var evidence = await reader.ReadAsync(default);
+        TestAssert.Assert(evidence is { State: Connected, Service.Instance.Length: 64, PeersComplete: true } &&
+            command.calls == 1, "Helper lost native evidence");
+        command.result = new("observed", json.Replace("\"Running\"", "\"NeedsLogin\",\"AuthURL\":\"sensitive-challenge\""));
+        TestAssert.Assert(await reader.ReadAsync(default) is { State: NeedsLogin, PendingChallenge: true, Status.Self: null },
+            "Challenge missing or stale account exposed");
+        channel.Alter = r => r with { TailscaleNode = r.TailscaleNode! with { State = Connected } };
+        TestAssert.Assert((await reader.ReadAsync(default)).State == InvalidResponse, "Contradictory node accepted");
+        channel.Alter = r => r with { Version = "wrong" };
+        TestAssert.Assert((await reader.ReadAsync(default)).State == InvalidResponse, "Foreign version accepted");
+        channel.Alter = r => r with { OutputBase64 = "extra" };
+        TestAssert.Assert((await reader.ReadAsync(default)).State == InvalidResponse, "Mixed Helper reply accepted");
+        channel.Alter = _ => new(false, ProblemCode: PrivilegedProblemCode.TimedOut);
+        TestAssert.Assert((await reader.ReadAsync(default)).State == TimedOut, "Helper timeout implied logout");
+        Console.WriteLine("PASS Tailscale fixed service identity, closed Helper request, private roundtrip and malformed responses.");
     }
 
     internal static async Task RunAsync()
@@ -71,6 +157,7 @@ internal sealed class TailscaleNodeProbeChecks : ITailscaleStatusCommand
             connected.Replace("{}", """{"key":0}"""), withPeer.Replace("sensitive-peer", "sensitive-node") })
             TestAssert.Assert(await Expect(Connected, partial) is { PeersComplete: false,
                 Status: { Self.Id: "sensitive-node", Peers: null } }, "Peer gap erased identity or became an empty list");
+        await TransportAsync(connected);
         source.during = () => service = service with { Instance = "replacement" };
         TestAssert.Assert((await Expect(Changed, connected)).Status == null, "Service restart leaked a late node");
         using var stop = new CancellationTokenSource();

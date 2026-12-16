@@ -8,7 +8,11 @@
 
 [TailscaleNodeProbe](../../RelaxKonOS.Server/Tailscale/TailscaleNodeProbe.cs) 在固定 status 命令两侧核对同一执行通道的服务实例。仅当服务缺失和命令未安装一致时报告未安装。区分服务停用、不可达、超时、读期间切换、损坏响应、启动、待登录、待设备授权、过期、离线与在线。登录状态变化时不沿用旧节点。挑战只记录是否存在，不保留 URL。缺失、损坏或身份重复的 Peer 不作为空网络发布。内部证据不能直接作为对外状态响应。
 
-Server.Tests --tailscale-observation-only 使用合成服务及命令输出，无登录、控制日志或网络变更。尚未接入真实服务实例采样、Helper 传输和公共观察投影。现行生产状态接口仍保持原有行为。
+Server.Tests --tailscale-observation-only 使用合成服务及命令输出，无登录、控制日志或网络变更。现行生产状态接口仍保持原有行为。
+
+[TailscaleServiceProbe](../../RelaxKonOS.PrivilegedHelper/TailscaleServiceProbe.cs) 仅接受 TailscaleObserveNode 和匹配的操作关联信息，沿用受保护的固定 status --json。Windows 从 Tailscale 服务取得 PID，再限定 tailscaled.exe 读取进程创建时间。Linux 固定读取 tailscaled.service 的 LoadState、ActiveState、MainPID 和 InvocationID。两次服务采样不一致时丢弃节点结果。实例仅传摘要，节点身份限于 Helper 私有协议。Server 端 [HelperTailscaleNodeReader](../../RelaxKonOS.Server/Tailscale/HelperTailscaleNodeReader.cs) 拒绝混合回包、错误版本与矛盾状态。Windows 命名管道和 Unix 套接字采用只读超时，需成对部署更新的 Server 和 Helper。
+
+Server.Tests --tailscale-service-sample-only 只检查服务采样。--tailscale-node-live-only 要求已有可读取的本机服务，在测试进程内运行 Helper 代码，输出服务状态、节点分类和对端完整性，不输出明细。此测试不覆盖已部署进程间传输。
 
 接收 Windows 安装快照时，快照和 Facts 两层均拒绝未声明的字段，包括旧 View、用户动作和观察摘要。Facts 必须给出 Tailscale 的 Windows MSI 模式、目标、宿主、正修订号及问题列表。恢复标记与待办引用必须一致，非空 VerifiedOperationId 必须对应已提交操作。用户可执行的动作由 Server 在读取事实后按当前权限计算。
 
