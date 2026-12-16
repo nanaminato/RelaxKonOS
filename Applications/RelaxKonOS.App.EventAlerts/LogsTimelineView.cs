@@ -120,9 +120,14 @@ internal sealed class LogsTimelineView : DockPanel
             _live.IsChecked = false;
             (_older.IsEnabled ? _older : _query).Focus(NavigationMethod.Directional);
         };
-        _live.IsCheckedChanged += (_, _) =>
+        _live.IsCheckedChanged += async (_, _) =>
         {
-            if (_live.IsChecked == true) return;
+            if (_live.IsChecked == true)
+            {
+                if (_lastPage != null && _reading == null)
+                    await StartAsync(requestPermission: false, keepPage: true);
+                return;
+            }
             StopFollowing();
             if (_statusKey == "timeline.liveEnd") ShowStatus(null);
         };
@@ -195,12 +200,15 @@ internal sealed class LogsTimelineView : DockPanel
         ShowStatus(null);
     }
 
-    private Task StartAsync(bool requestPermission)
+    private Task StartAsync(bool requestPermission, bool keepPage = false)
     {
         CancelRead();
-        _lastQuery = null;
-        _lastPage = null;
-        _rows.ItemsSource = null;
+        if (!keepPage)
+        {
+            _lastQuery = null;
+            _lastPage = null;
+            _rows.ItemsSource = null;
+        }
         var targets = _sources.Select(pair => new LogsTimelineTarget(pair.Key, pair.Value.Input.Text?.Trim() ?? ""))
             .Where(target => target.ResourceId.Length != 0).ToArray();
         var follow = _live.IsChecked == true;
@@ -208,6 +216,7 @@ internal sealed class LogsTimelineView : DockPanel
         var end = now;
         Task Invalid(TextBox field, string key)
         {
+            if (keepPage) _live.IsChecked = false;
             _filters.IsExpanded = true;
             ShowStatus(key);
             UpdateLayout();

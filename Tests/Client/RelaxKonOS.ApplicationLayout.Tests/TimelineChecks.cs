@@ -34,12 +34,14 @@ internal static class TimelineChecks
             TaskCompletionSource<LogsTimelineResult>? pending = null;
             CancellationToken pendingToken = default;
             LogsTimelineQuery? pendingQuery = null;
+            bool pendingGrant = false;
             var view = new LogsTimelineView((query, grant, token) =>
             {
                 if (pending is not null)
                 {
                     pendingToken = token;
                     pendingQuery = query;
+                    pendingGrant = grant;
                     return pending.Task;
                 }
                 calls.Add(query);
@@ -187,6 +189,35 @@ internal static class TimelineChecks
             if (!pendingToken.IsCancellationRequested || live.IsChecked == true || current != rows.Items[0])
                 throw new Exception("Leaving the timeline must stop refresh and retain the displayed page.");
 
+            var original = pendingQuery!;
+            pending = new();
+            live.Focus();
+            host.KeyPress(Key.Space, RawInputModifiers.None, PhysicalKey.Space, null);
+            host.KeyRelease(Key.Space, RawInputModifiers.None, PhysicalKey.Space, null);
+            Pump();
+            if (!cancel.IsVisible || pendingGrant || pendingQuery!.Before != null ||
+                pendingQuery.From != original.From || !pendingQuery.Targets.SequenceEqual(original.Targets) ||
+                current != rows.Items[0])
+                throw new Exception("Enabling refresh must immediately read the latest page with the same filters.");
+            cancel.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            pending.SetResult(new LogsTimelineResult(AppCapabilityResult.Succeeded, Page("late")));
+            Pump();
+            if (live.IsChecked == true || current != rows.Items[0] || !older.IsEnabled)
+                throw new Exception("Cancelling live refresh discarded the previous page.");
+
+            to.Text = DateTimeOffset.UtcNow.ToString("O");
+            pending = new();
+            query.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            pending.SetResult(new LogsTimelineResult(AppCapabilityResult.Succeeded, Page("fixed")));
+            Pump();
+            var fixedRow = rows.Items[0];
+            var fixedEnd = to.Text;
+            live.IsChecked = true;
+            Pump();
+            if (live.IsChecked == true || !to.IsFocused || to.Text != fixedEnd || fixedRow != rows.Items[0] || cancel.IsVisible)
+                throw new Exception("Live refresh must surface a fixed end time without discarding the page.");
+            live.IsChecked = false;
+            to.Text = null;
             foreach (var failure in new[] { AppCapabilityResult.PermissionDenied, AppCapabilityResult.Unavailable })
             {
                 live.IsChecked = true;
