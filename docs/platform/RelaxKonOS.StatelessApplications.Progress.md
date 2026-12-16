@@ -1,5 +1,13 @@
 # 内置应用无状态化实施记录
 
+## P3 · 宿主执行适配器与首批生产路由接入
+
+- **P3-04 Squid**：新增 [LinuxSquidListenerHost](../../RelaxKonOS.PrivilegedHelper/LinuxSquidListenerHost.cs)，实现共享发布锁、独立加密恢复日志、保留权限位的条件原子替换、活动配置 `-k parse` 复检与 `systemctl reload squid.service`；未配置受控源站探针时保守拒绝伪造代理访问证据。
+- **P3-05 Tunnels**：新增 [HostFrpcPublicationHost](../../RelaxKonOS.Server/Tunnels/HostFrpcPublicationHost.cs)（目标/草稿排序锁、独立 AES-GCM 恢复日志、`0600` 权限原子替换与受限 TOML 复核），并在 [TunnelsModule](../../RelaxKonOS.Server/Startup/Modules/TunnelsModule.cs) 注册生产依赖与 `MapFrpcObservation`/`MapFrpcPublication` 路由。
+- **P3-06 Databases**：新增 [HostDatabaseObservationSource](../../RelaxKonOS.Server/Databases/HostDatabaseObservationSource.cs)（Linux 原生发现叠加 Helper 维护证据、Windows 服务只读发现不推导 Linux 维护权、容器候选隔离），将 `PostgreSqlBackupClaimLedger` 接入 [PostgreSqlBackupScheduleHost](../../RelaxKonOS.Server/Databases/PostgreSqlBackupScheduleHost.cs)，并在 [DatabaseServiceRegistration](../../RelaxKonOS.Server/Startup/DatabaseServiceRegistration.cs) 与 [DatabaseModule](../../RelaxKonOS.Server/Startup/Modules/DatabaseModule.cs) 接入生产观察路由。
+
+Windows 上 `RelaxKonOS.PrivilegedHelper` 构建及 `RelaxKonOS.Server.Tests --observations-only` 通过。桌面主工作区切换、Android 契约同步、以及 Docker/Firewall/Tailscale/Squid 旧路由下线仍待逐应用切换完成。
+
 ## P3-07 · 六应用跨领域集成校验
 
 [P3IntegrationChecks](../../Tests/Server/RelaxKonOS.Server.Tests/P3IntegrationChecks.cs) 在共享 `ObservationScopeFactory` 下覆盖 P3 方案的 I01–I03 组合边界：I01 验证 Docker 容器承载数据库且缺失 Compose 源时，数据库连接能力独立判定且禁止推导宿主机维护权；I02 验证隧道域撤权与故障仅隔离于自身，不影响数据库等其他域正常观察；I03 验证 Docker、Firewall、Tailscale、Squid、Tunnels、Databases 六域并发活跃下切换主体或会话时，旧作用域引用统一失效。

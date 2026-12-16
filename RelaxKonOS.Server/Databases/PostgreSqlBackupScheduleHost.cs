@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Microsoft.Extensions.DependencyInjection;
 using RelaxKonOS.ModuleHost.Protocol;
 using RelaxKonOS.Protocol.Databases;
 using RelaxKonOS.Protocol.Installations;
@@ -6,12 +7,13 @@ using RelaxKonOS.Protocol.Privileged;
 using RelaxKonOS.Server.Components;
 using RelaxKonOS.Server.Installations;
 using RelaxKonOS.Server.Privileged;
+using RelaxKonOS.Server.Storage.Sqlite;
 using RelaxKonOS.ServerModule.Database.Contracts;
 
 namespace RelaxKonOS.Server.Databases;
 
 public sealed class PostgreSqlBackupScheduleHost(IPrivilegedOperationTransport helper, InstallationCoordinator installations,
-    TimeProvider? time = null)
+    TimeProvider? time = null, IServiceScopeFactory? scopeFactory = null)
     : IPostgreSqlBackupScheduleHost, IPostgreSqlBackupLedger
 {
     private const string Actor = "system:postgresql-backup-schedule";
@@ -56,6 +58,26 @@ public sealed class PostgreSqlBackupScheduleHost(IPrivilegedOperationTransport h
             return null;
 
         cancellationToken.ThrowIfCancellationRequested();
+        Guid? claimOpId = null;
+        if (scopeFactory != null)
+        {
+            await using var scope = scopeFactory.CreateAsyncScope();
+            var db = scope.ServiceProvider.GetService<RelaxKonOsDbContext>();
+            if (db != null)
+            {
+                var ledger = new PostgreSqlBackupClaimLedger(db);
+                await ledger.ProvisionAsync(cancellationToken);
+                var existing = await ledger.InspectSlotAsync(scheduleId, instance, dueAt, cancellationToken);
+                if (existing != null)
+                {
+                    // Unresolved Pending or already Completed slot must never start a duplicate backup.
+                    return existing.OperationId != Guid.Empty ? ReadOperation(existing.OperationId) : null;
+                }
+                claimOpId = Guid.NewGuid();
+                if (!await ledger.TryClaimAsync(scheduleId, instance, dueAt, claimOpId.Value, cancellationToken))
+                    return null;
+            }
+        }
         try
         {
             // Reuse the same slot identity even when acceptance succeeded but the response was lost.
@@ -66,6 +88,17 @@ public sealed class PostgreSqlBackupScheduleHost(IPrivilegedOperationTransport h
         }
         catch (InstallationException error)
         {
+            if (claimOpId.HasValue && scopeFactory != null)
+            {
+                try
+                {
+                    await using var scope = scopeFactory.CreateAsyncScope();
+                    var db = scope.ServiceProvider.GetService<RelaxKonOsDbContext>();
+                    if (db != null)
+                        await new PostgreSqlBackupClaimLedger(db).CompleteAsync(claimOpId.Value, BackupClaimState.Failed, null, CancellationToken.None);
+                }
+                catch { }
+            }
             throw new PostgreSqlBackupHostUnavailableException(error);
         }
     }

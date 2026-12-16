@@ -24,6 +24,7 @@ internal sealed class DatabaseModule : IServerModule, IServerModuleDeactivationG
     {
         endpoints.MapDatabaseCredentialEndpoints();
         endpoints.MapDatabaseObservationEndpoints();
+        endpoints.MapDatabaseObservation();
     }
 
     public async ValueTask<IReadOnlyList<ServerModuleOrphanedWork>> InspectOrphanedWorkAsync(
