@@ -1,5 +1,11 @@
 # 内置应用无状态化实施记录
 
+## P3-04 · 独立监听端口的内存候选
+
+[SquidListenerPatch](../../RelaxKonOS.PrivilegedHelper/SquidListenerPatch.cs) 仅在实例和完整修订一致、入口文件有唯一独立 http_port、无未分类依赖或认证缺口时尝试生成候选。冻结原始字节和通配展开集，重新解析并逐项比对声明、位置与参数，只替换 1024 至 65535 间的十进制端口。拒绝被包含文件的监听、多个监听、额外参数、未解析引用和原生文件图漂移。对项目渲染器的三种固定辅助声明只显示指令名。候选不等于可发布，未开放客户端写入。
+
+Debug Helper、Server.Tests --squid-only 与 --observations-only、WindowPreviews.Tests --squid-only 通过。校验 IPv6、中文注释、CRLF 与 LF 混用、无尾换行、端口增减位、ACL 与通配依赖和非目标字节。尚未实施原生校验、锁内发布、重载与真实代理正反向请求。
+
 ## P3-04 · 桌面有序配置与恢复证据面板
 
 [SquidObservationView](../../Applications/RelaxKonOS.App.Squid/Views/SquidObservationView.axaml) 分列服务、三类日志与标记、包操作信号、文件匹配、认证来源和声明顺序。保留文件序号、行号、ACL 分组和否定条件。部分覆盖不显示确认空，观察失败不生成默认草稿。用户切换语言时刷新，作用域失效或移出视觉树后清除结果。面板当前只读。

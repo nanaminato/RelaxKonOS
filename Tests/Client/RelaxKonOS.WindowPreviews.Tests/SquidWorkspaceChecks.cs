@@ -653,7 +653,7 @@ internal static class SquidWorkspaceChecks
                 Dispatcher.UIThread.RunJobs();
                 window.UpdateLayout();
                 Check(model.Rows is [{ Order: 1, Declaration: "http_port · 3128" }, { Order: 2, Declaration: "ACL #1 · src" },
-                    { Order: 3, Declaration: "http_access deny !ACL #1" }], "Native Squid order, listener or negation lost");
+                    { Order: 3, Declaration: "http_access deny !ACL #1" }, { Order: 4, Declaration: "access_log" }], "Native Squid order, listener or negation lost");
                 locations.Add(model.Rows[0].Location);
                 var visible = view.GetVisualDescendants().OfType<TextBlock>().Where(t => t.IsEffectivelyVisible).ToArray();
                 Check(visible.Any(t => t.Text == model.Service) && visible.Any(t => t.Text == model.Recovery) &&

@@ -90,6 +90,7 @@ public sealed partial class SquidObservationViewModel : ObservableObject, IDispo
         return item.Kind switch
         {
             SquidDirectiveKind.Include => "include",
+            SquidDirectiveKind.Other when item.Category != null => item.Category,
             SquidDirectiveKind.Listener => item.Category + " · " + (item.Port?.ToString(CultureInfo.InvariantCulture) ?? Label("opaque")),
             SquidDirectiveKind.Acl when item.Group != null => $"ACL #{item.Group} · {item.Category}",
             SquidDirectiveKind.Access when item.Conditions != null =>

@@ -117,6 +117,14 @@ internal sealed class SquidNativeGraphChecks : ISquidSource
             { BindAddress = "::1", AccessMode = SquidAccessMode.Password }).Configuration!;
         Put(Main, managed);
         var recognized = SquidDirectiveProjection.Create(await Read());
+        var instance = new SquidInstance(SquidServiceState.Stopped, Main, new string('A', 64));
+        async Task<SquidListenerPatch?> Patch(SquidNativeGraph graph, int desired = 12345, int order = 1,
+            string? identity = null, string? revision = null) =>
+            await SquidListenerPatch.PrepareAsync(new(instance, graph, null), identity ?? instance.Identity!,
+                revision ?? graph.Revision!, order, desired, default);
+        var rendered = await Patch(await Read());
+        Check(rendered != null && Encoding.UTF8.GetString(rendered.Candidate) ==
+            managed.Replace("[::1]:3128", "[::1]:12345"), "Renderer IPv6 listener did not roundtrip");
         Check(recognized.Authentication == SquidAuthenticationSource.NcsaFile &&
             recognized.Items.Single(d => d.Kind == SquidDirectiveKind.Listener).Port == 3128 &&
             recognized.Items.Last(d => d.Kind == SquidDirectiveKind.Access).Category == "deny",
@@ -139,6 +147,41 @@ internal sealed class SquidNativeGraphChecks : ISquidSource
         Check(unsupported.Gaps.Contains("conflicting_acl") && unsupported.Gaps.Contains("unsupported_access") &&
             unsupported.Items.Last().Conditions == null, "Malformed rule partially accepted");
         Console.WriteLine("PASS Squid ordered directive projection, repeated ACL references, negation and authentication privacy.");
+
+        const string patchable = "# 中文 3128\r\n\thttp_port  127.0.0.1:3128\t# 3128\r\ninclude /etc/squid/d/*.conf\n" +
+            "http_access allow clients \\\n !blocked\nhttp_access deny all";
+        Put(Main, patchable);
+        Put(A, "acl clients src 192.0.2.0/24\n");
+        Put(B, "acl blocked dst 203.0.113.0/24\n");
+        var original = await Read();
+        var patch = await Patch(original);
+        Check(patch is { PreviousPort: 3128, DesiredPort: 12345 } &&
+            patch.Candidate.SequenceEqual(Encoding.UTF8.GetBytes(patchable.Replace(":3128", ":12345"))) &&
+            source.files[Main].Bytes.SequenceEqual(Encoding.UTF8.GetBytes(patchable)) &&
+            !patch.ToString().Contains(Main), "Candidate touched non-target bytes or original content");
+        Check(await Patch(original, 3128) == null && await Patch(original, 80) == null &&
+            await Patch(original, 65536) == null && await Patch(original, order: 3) == null &&
+            await Patch(original, identity: new('B', 64)) == null && await Patch(original, revision: new('C', 64)) == null,
+            "Wrong target, stale evidence or invalid port accepted");
+        Put(A, "acl clients src 192.0.2.0/25\n");
+        Check(await Patch(await Read(), revision: original.Revision) == null, "Changed ACL dependency ignored");
+        original.Sources[Main].Bytes[0] = (byte)'x';
+        Check(await Patch(original) == null, "Mutable captured bytes bypassed revision");
+        foreach (var rejected in new[] { "http_port 3128\nhttp_port 8080", "http_port 3128 intercept",
+            "http_port 3128\nacl local localport 3128", "http_port 3128\nunknown_directive 3128",
+            "http_port 3128\nauth_param basic program /private/custom", "http_port 3128#ambiguous",
+            "http_port 3128\ninclude /etc/squid/missing", "http_port 3128\nhttp_access allow not_defined" })
+        {
+            Put(Main, rejected);
+            Check(await Patch(await Read()) == null, "Unsupported listener or dependency accepted");
+        }
+        Put(A, "http_port 3128");
+        Put(Main, "include " + A);
+        Check(await Patch(await Read(), order: 2) == null, "Included listener may be shared");
+        Put(Main, "http_port 12345");
+        Check((await Patch(await Read(), 3128))?.Candidate.SequenceEqual("http_port 3128"u8.ToArray()) == true,
+            "Shorter port at end of file changed trailing bytes");
+        Console.WriteLine("PASS Squid literal port candidates, preserved include graph, scoped revisions and untouched bytes.");
 
         async Task Gap(string input, string code)
         {

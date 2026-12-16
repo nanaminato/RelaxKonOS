@@ -89,6 +89,11 @@ internal sealed record SquidDirectiveProjection(IReadOnlyList<SquidDirectiveItem
                         item = item with { Category = "basic_option" };
                     else authentication = SquidAuthenticationSource.Unknown;
                     break;
+                case "visible_hostname" when args is ["relaxkonos-gateway"]:
+                case "cache" when args is ["deny", "all"]:
+                case "access_log" when args is ["stdio:/var/log/squid/access.log", "squid"]:
+                    item = item with { Category = declaration.Name };
+                    break;
                 case "external_acl_type":
                     authentication = SquidAuthenticationSource.Unknown;
                     item = item with { Kind = SquidDirectiveKind.Authentication };

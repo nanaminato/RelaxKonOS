@@ -23,7 +23,8 @@ public sealed record SquidDirectiveItem([property: JsonRequired] int Order, [pro
             (Kind == SquidDirectiveKind.Listener || Port == null) && (Kind == SquidDirectiveKind.Acl || Group == null) &&
             (Kind == SquidDirectiveKind.Access || Conditions == null) && Kind switch
             {
-                SquidDirectiveKind.Include or SquidDirectiveKind.Other => Category == null,
+                SquidDirectiveKind.Include => Category == null,
+                SquidDirectiveKind.Other => Category is null or "visible_hostname" or "cache" or "access_log",
                 SquidDirectiveKind.Listener => Category is "http_port" or "https_port" && Port is null or >= 1 and <= 65535,
                 SquidDirectiveKind.Acl => Group == null ? Category == null : Group is > 0 and <= 6144 &&
                     Category is "src" or "dst" or "dstdomain" or "port" or "method" or "proxy_auth" or "unknown",

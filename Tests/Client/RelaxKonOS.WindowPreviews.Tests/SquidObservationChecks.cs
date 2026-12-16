@@ -27,10 +27,11 @@ internal sealed class SquidObservationChecks : HttpMessageHandler
             new("squid.configuration", ObservationSourceStatus.Succeeded, [])]);
         SquidDirectiveItem[] rows = [new(1, 1, 4, SquidDirectiveKind.Listener, "http_port", 3128),
             new(2, 2, 5, SquidDirectiveKind.Acl, "src", Group: 1),
-            new(3, 1, 8, SquidDirectiveKind.Access, "deny", Conditions: [new(1, true)])];
+            new(3, 1, 8, SquidDirectiveKind.Access, "deny", Conditions: [new(1, true)]),
+            new(4, 1, 9, SquidDirectiveKind.Other, "access_log")];
         return new(SquidServiceState.Stopped, SquidAuthenticationSource.Undeclared,
             new(summary, rows.Select(row => new ObservedResource<SquidDirectiveItem>("squid.native",
-                new string((char)('C' + row.Order), 64), "native", Revision, row,
+                new string((char)('B' + row.Order), 64), "native", Revision, row,
                 [new("edit", ActionAvailability.Denied, "read_only")])).ToArray()), Instance, Revision);
     }
 
@@ -91,7 +92,7 @@ internal sealed class SquidObservationChecks : HttpMessageHandler
         if (handler.requests != 0) throw new Exception("Proxy permission reached Squid");
         permissions.Granted.Add(AppPermissions.ServerSquidRead);
         var first = await Read();
-        if (!client.IsCurrent(first) || client.IsCurrent(first with { }) || first.Configuration?.Directives.Items.Count != 3 ||
+        if (!client.IsCurrent(first) || client.IsCurrent(first with { }) || first.Configuration?.Directives.Items.Count != 4 ||
             first.Runtime?.Recovery?.CurrentFile != SquidPublicationMatch.Diverged)
             throw new Exception("Missing Squid observation");
         handler.mixed = true;

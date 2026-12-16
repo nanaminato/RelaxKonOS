@@ -26,6 +26,8 @@ internal sealed class SquidNativeGraph
 {
     private static readonly UTF8Encoding Utf8 = new(false, true);
     private readonly Dictionary<string, SquidSourceFile> files = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, string[]> expansions = new(StringComparer.Ordinal);
+    internal IReadOnlyDictionary<string, string[]> Expansions => expansions;
     private readonly List<SquidDeclaration> declarations = [];
     private readonly HashSet<string> gaps = new(StringComparer.Ordinal);
     private readonly HashSet<string> active = new(StringComparer.Ordinal);
@@ -123,6 +125,9 @@ internal sealed class SquidNativeGraph
                         var matches = await source.MatchAsync(pattern, remainingFiles, ct).WaitAsync(ct);
                         if (matches.Count > remainingFiles) { gaps.Add("limit"); return; }
                         if (matches.Count == 0) gaps.Add("empty_match");
+                        if (expansions.TryGetValue(pattern, out var prior) && !prior.SequenceEqual(matches))
+                        { gaps.Add("changed"); continue; }
+                        expansions[pattern] = matches.ToArray();
                         Append(hash, "matches"u8);
                         Append(hash, Utf8.GetBytes(pattern));
                         var directory = pattern[..(pattern.LastIndexOf('/') + 1)];
