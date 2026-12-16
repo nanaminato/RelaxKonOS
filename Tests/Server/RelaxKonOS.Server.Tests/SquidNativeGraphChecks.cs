@@ -1,4 +1,5 @@
 using System.Text;
+using RelaxKonOS.Protocol.GatewayProxy;
 using RelaxKonOS.PrivilegedHelper;
 
 internal sealed class SquidNativeGraphChecks : ISquidSource
@@ -90,6 +91,15 @@ internal sealed class SquidNativeGraphChecks : ISquidSource
         Check(graph.Declarations[6] is { Line: 4, Continued: true, ArgumentOffset: -1, Arguments: ["allow", "clients", "!blocked"] }
             && graph.Declarations[2].Path == B && graph.Declarations[4].Path == A &&
             !graph.Declarations[5].ToString().Contains("private"), "Continuation, identity or diagnostics");
+        var projection = SquidDirectiveProjection.Create(graph);
+        Check(projection.Items[0] is { Kind: SquidDirectiveKind.Listener, Port: 3128, Line: 2 } &&
+            projection.Items[2].Group == projection.Items[4].Group && projection.Items[4].Group == projection.Items[8].Group &&
+            projection.Items[2].Source != projection.Items[4].Source && projection.Items[4].Source == projection.Items[8].Source &&
+            projection.Items[6] is { Order: 7, Category: "allow", Conditions: [{ Negated: false }, { Negated: true }] } &&
+            projection.Items[6].Conditions![0].Group == projection.Items[2].Group &&
+            projection.Items[6].Conditions![1].Group == projection.Items[3].Conditions![0].Group &&
+            projection.Items[10].Conditions![0].BuiltIn == "all" && projection.Gaps.Contains("unresolved_acl") &&
+            projection.Gaps.Contains("unclassified_directive"), "ACL references or directive order changed");
         Check((await Read()).Revision == graph.Revision, "Unstable Squid revision");
         source.matches = [A, B];
         Check((await Read()).Revision != graph.Revision, "Include reorder invisible");
@@ -102,6 +112,33 @@ internal sealed class SquidNativeGraphChecks : ISquidSource
         Check((await Read()).Revision != graph.Revision, "Replacement invisible");
         Put(Main, config + "\n# changed");
         Check((await Read()).Revision != graph.Revision, "Raw byte change invisible");
+
+        var managed = SquidConfigurationRenderer.Preview(new SquidConfiguration
+            { BindAddress = "::1", AccessMode = SquidAccessMode.Password }).Configuration!;
+        Put(Main, managed);
+        var recognized = SquidDirectiveProjection.Create(await Read());
+        Check(recognized.Authentication == SquidAuthenticationSource.NcsaFile &&
+            recognized.Items.Single(d => d.Kind == SquidDirectiveKind.Listener).Port == 3128 &&
+            recognized.Items.Last(d => d.Kind == SquidDirectiveKind.Access).Category == "deny",
+            "Project renderer authentication or IPv6 declaration missing");
+        Put(Main, managed + "\ninclude /etc/squid/denied\n");
+        Check(SquidDirectiveProjection.Create(await Read()).Authentication == SquidAuthenticationSource.Unknown,
+            "Unreadable source incorrectly established the authentication backend");
+        Put(Main, "auth_param basic program \"/private/handler\"\n");
+        Check(SquidDirectiveProjection.Create(await Read()).Authentication == SquidAuthenticationSource.Unknown,
+            "Opaque authentication directive declared no authentication");
+        Put(Main, managed + "\nauth_param basic program /private/handler private-secret\n" +
+            "acl private-name proxy_auth private-user\nhttp_access allow private-name\nhttp_port host:9999\n");
+        var mixed = SquidDirectiveProjection.Create(await Read());
+        var safe = System.Text.Json.JsonSerializer.Serialize(mixed.Items);
+        Check(mixed.Authentication == SquidAuthenticationSource.Unknown && mixed.Gaps.Contains("authentication_unknown") &&
+            mixed.Gaps.Contains("complex_listener") && !safe.Contains("private") && !safe.Contains("/etc/") &&
+            !safe.Contains("relaxkonos.passwd"), "Unknown backend promoted or leaked secret material");
+        Put(Main, "acl a src 192.0.2.0/24\nacl a dst 198.51.100.0/24\nhttp_access allow !!a\n");
+        var unsupported = SquidDirectiveProjection.Create(await Read());
+        Check(unsupported.Gaps.Contains("conflicting_acl") && unsupported.Gaps.Contains("unsupported_access") &&
+            unsupported.Items.Last().Conditions == null, "Malformed rule partially accepted");
+        Console.WriteLine("PASS Squid ordered directive projection, repeated ACL references, negation and authentication privacy.");
 
         async Task Gap(string input, string code)
         {

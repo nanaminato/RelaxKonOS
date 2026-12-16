@@ -1,5 +1,11 @@
 # 内置应用无状态化实施记录
 
+## P3-04 · 有序指令与认证来源投影
+
+[SquidDirectiveProjection](../../RelaxKonOS.PrivilegedHelper/SquidDirectiveProjection.cs) 在 Helper 内将来源、声明和 ACL 分组编号。保留重复声明、引用顺序、否定条件和未知指令位置。仅识别明确的监听端口和项目渲染器的固定 NCSA 声明，缺失来源、混合认证或不支持的语法返回未知。投影不输出原文件路径、认证参数、账号值或任意指令参数。声明不能用来证明实际监听、认证成功或账号清单完整。
+
+Helper 与 Server.Tests Debug 构建、--squid-only 通过。包括项目渲染的 IPv6 监听、ACL 跨文件引用、冲突、否定、不可读 include、未知认证与敏感字段检查。尚未接入公开接口和实际代理。
+
 ## P3-04 · Linux 受限只读文件来源
 
 [SquidLinuxSource](../../RelaxKonOS.PrivilegedHelper/SquidLinuxSource.cs) 按固定根约束逐级打开，检查 root 所有权、类型、写权限与链接数，固定句柄后才读取内容。读取后复核句柄与路径身份、权限和时间戳。通配扫描限制 4096 项，按区分大小写的序号排序，尚未与真实 Squid 的展开顺序比对。禁止跟随链接的标志按 [Linux 通用定义](https://raw.githubusercontent.com/torvalds/linux/master/include/uapi/asm-generic/fcntl.h) 与 [arm64 定义](https://raw.githubusercontent.com/torvalds/linux/master/arch/arm64/include/uapi/asm/fcntl.h) 选择。
