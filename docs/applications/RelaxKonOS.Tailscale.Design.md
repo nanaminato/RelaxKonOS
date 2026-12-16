@@ -32,6 +32,10 @@ Windows MSI 安装状态查询使用 Helper 协议 1.2 的 TailscaleInstallerSna
 
 同一归属的新会话可查原回执和重新预览恢复。发起操作的会话才可执行或读取挑战，恢复预览只供生成预览的会话确认。更换工作区或设备后不能领取原操作。旧日志缺少归属依据，不能推断为当前操作者所有。升级前须在原版本核实并处理未决记录，保留恢复证据，禁止自动补写归属或重放命令。
 
+### 控制与登录观察不初始化控制目录
+
+Helper 的 TailscaleControlRead、TailscaleLoginObserve 在目录缺失时直接获取原生基线，不调用 PrepareRoot。已有目录先做只读信任检查，已有 native.lock 仅以 Open 方式取得原互斥。锁或目录在无锁读取期间首次出现时，返回冲突并丢弃快照。未决安装、控制和登录证据仍参与写入资格判断。此约束只覆盖上述两种观察，不能推断回执、恢复或执行路径不需要受保护存储。
+
 ### 原生控制和登录的修订边界
 
 [TailscaleNativeIdentity](../../RelaxKonOS.PrivilegedHelper/TailscaleNativeIdentity.cs) 在读取 status、get、status 前后核对系统服务实例。两轮原生状态的节点 ID、UserID、网络名和 DNS 后缀参与身份核对。已登录时缺少节点、用户或网络依据则停止生成控制基线。偏好以规范化内容计入修订。对端流量、在线计数和时间戳不参与。服务重启后旧修订失效。服务和网络身份仅作为摘要输入，不把这些原值带入控制回执。

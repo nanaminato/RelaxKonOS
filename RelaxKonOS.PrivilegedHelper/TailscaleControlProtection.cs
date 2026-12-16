@@ -28,6 +28,11 @@ internal static class TailscaleControlProtection
             }
             else Directory.CreateDirectory(root, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
         }
+        VerifyRoot(root);
+    }
+
+    internal static void VerifyRoot(string root)
+    {
         Require(root);
         foreach (var path in Directory.EnumerateFileSystemEntries(root)) Require(path);
     }

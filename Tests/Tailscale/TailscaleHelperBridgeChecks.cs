@@ -21,7 +21,7 @@ internal static class TailscaleHelperBridgeChecks
         {
             var helperRoot = Path.Combine(folder.FullName, "helper"); Directory.CreateDirectory(helperRoot);
             var native = new BridgeNative();
-            var engine = new TailscaleControlOperations(helperRoot, _ => { }, native);
+            var engine = new TailscaleControlOperations(helperRoot, _ => { }, _ => { }, native);
             var transport = new BridgeTransport(engine);
             var host = new HelperTailscaleControlHost(transport);
             Check((await host.ReadAsync(default)).Revision == native.Snapshot.Revision);

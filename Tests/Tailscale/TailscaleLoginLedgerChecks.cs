@@ -24,7 +24,7 @@ internal static class TailscaleLoginLedgerChecks
             var commands = new TailscaleLoginChecks.Commands(frame, url);
             var native = new Native();
             var login = new TailscaleNativeLogin(commands.Run, () => { }, commands.Service);
-            TailscaleControlOperations Engine() => new(folder.FullName, _ => { }, native, login, clock);
+            TailscaleControlOperations Engine() => new(folder.FullName, _ => { }, _ => { }, native, login, clock);
             var engine = Engine();
             var baseline = await login.ReadAsync(default);
             var intent = new TailscaleLoginIntent(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), baseline.Revision, clock.Now.AddMinutes(4));

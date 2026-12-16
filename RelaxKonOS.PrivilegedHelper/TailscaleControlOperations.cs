@@ -6,7 +6,7 @@ using RelaxKonOS.Protocol.Tailscale;
 namespace RelaxKonOS.PrivilegedHelper;
 
 /// <summary>Cross-process native mutation lock and immutable Helper-owned intent/result evidence.</summary>
-internal sealed partial class TailscaleControlOperations(string root, Action<string> protect, ITailscaleNativeControl native,
+internal sealed partial class TailscaleControlOperations(string root, Action<string> protect, Action<string> verify, ITailscaleNativeControl native,
     TailscaleNativeLogin? login = null, TimeProvider? timeProvider = null)
 {
     private static readonly JsonSerializerOptions ControlJson = new()
@@ -17,7 +17,7 @@ internal sealed partial class TailscaleControlOperations(string root, Action<str
         MaxDepth = 16
     };
     internal static Task<PrivilegedOperationResult> ExecuteAsync(PrivilegedOperationRequest request) =>
-        new TailscaleControlOperations(TailscaleControlProtection.Root, TailscaleControlProtection.PrepareRoot, new TailscaleNativeControl()).HandleAsync(request);
+        new TailscaleControlOperations(TailscaleControlProtection.Root, TailscaleControlProtection.PrepareRoot, TailscaleControlProtection.VerifyRoot, new TailscaleNativeControl()).HandleAsync(request);
 
     internal async Task<PrivilegedOperationResult> HandleAsync(PrivilegedOperationRequest request)
     {
@@ -50,8 +50,13 @@ internal sealed partial class TailscaleControlOperations(string root, Action<str
                 || !loginCloseRequest.ExpectedRevision.All(Uri.IsHexDigit))) return Fail(PrivilegedProblemCode.InvalidRequest);
         try
         {
+            if (request.Operation is PrivilegedOperationKind.TailscaleControlRead or PrivilegedOperationKind.TailscaleLoginObserve)
+            {
+                using var readLifetime = new CancellationTokenSource(TimeSpan.FromSeconds(45));
+                return await ObserveAsync(request.Operation, readLifetime.Token);
+            }
             protect(root);
-            if (request.Operation is PrivilegedOperationKind.TailscaleLoginBegin or PrivilegedOperationKind.TailscaleLoginObserve or PrivilegedOperationKind.TailscaleLoginReceipt
+            if (request.Operation is PrivilegedOperationKind.TailscaleLoginBegin or PrivilegedOperationKind.TailscaleLoginReceipt
                 or PrivilegedOperationKind.TailscaleLoginChallenge or PrivilegedOperationKind.TailscaleLoginRecoveryRead
                 or PrivilegedOperationKind.TailscaleLoginClose or PrivilegedOperationKind.TailscaleLoginRecoveryReceipt)
             {
@@ -62,11 +67,6 @@ internal sealed partial class TailscaleControlOperations(string root, Action<str
             using var lifetime = new CancellationTokenSource(TimeSpan.FromSeconds(45));
             using var gate = await AcquireAsync(lifetime.Token);
             protect(root);
-            if (request.Operation == PrivilegedOperationKind.TailscaleControlRead)
-            {
-                var snapshot = await native.ReadAsync(lifetime.Token);
-                return new PrivilegedOperationResult(true, TailscaleControl: HasUnresolved() ? snapshot with { CanControl = false, ProblemCode = "tailscale.recovery_required" } : snapshot);
-            }
             var intent = Read<TailscalePrepareRequest>(id, "intent");
             switch (request.Operation)
             {
@@ -126,18 +126,53 @@ internal sealed partial class TailscaleControlOperations(string root, Action<str
         { return Fail(PrivilegedProblemCode.InternalError); }
     }
 
+    // A first observation must not bootstrap the mutation ledger. Every writer creates and
+    // retains native.lock before dispatch. If that first creation crosses our read, discard it.
+    private async Task<PrivilegedOperationResult> ObserveAsync(PrivilegedOperationKind kind, CancellationToken ct)
+    {
+        var lockPath = Path.Combine(root, "native.lock");
+        var hasRoot = Exists(root, directory: true);
+        if (hasRoot) verify(root);
+        var locked = hasRoot && Exists(lockPath, directory: false);
+        using var gate = locked ? await AcquireAsync(ct, FileMode.Open) : null;
+        if (locked) verify(root);
+
+        TailscaleControlSnapshot? control = null;
+        TailscaleLoginObservation? loginState = null;
+        if (kind == PrivilegedOperationKind.TailscaleControlRead)
+            control = await native.ReadAsync(ct);
+        else
+            loginState = Observation(await Login.ReadAsync(ct));
+        ct.ThrowIfCancellationRequested();
+
+        if (hasRoot != Exists(root, directory: true)) return Fail(PrivilegedProblemCode.Conflict);
+        if (hasRoot) verify(root);
+        var blocked = hasRoot ? HasUnresolved() : PackagePending();
+        if (locked != Exists(lockPath, directory: false)) return Fail(PrivilegedProblemCode.Conflict);
+        if (control != null)
+            return new(true, TailscaleControl: blocked
+                ? control with { CanControl = false, ProblemCode = "tailscale.recovery_required" } : control);
+        return new(true, TailscaleLoginObservation: blocked ? loginState! with { CanStart = false } : loginState);
+    }
+
+    private static bool Exists(string path, bool directory)
+    {
+        try
+        {
+            var attributes = File.GetAttributes(path);
+            if (attributes.HasFlag(FileAttributes.ReparsePoint) || attributes.HasFlag(FileAttributes.Directory) != directory)
+                throw new UnauthorizedAccessException();
+            return true;
+        }
+        catch (FileNotFoundException) { return false; }
+        catch (DirectoryNotFoundException) { return false; }
+    }
+
     private async Task<PrivilegedOperationResult> HandleLoginAsync(PrivilegedOperationRequest request, CancellationToken ct)
     {
         var id = request.OperationId!.Value;
         switch (request.Operation)
         {
-            case PrivilegedOperationKind.TailscaleLoginObserve:
-            {
-                using var gate = await AcquireAsync(ct);
-                protect(root);
-                var observation = Observation(await Login.ReadAsync(ct));
-                return new PrivilegedOperationResult(true, TailscaleLoginObservation: HasUnresolved() ? observation with { CanStart = false } : observation);
-            }
             case PrivilegedOperationKind.TailscaleLoginBegin:
             {
                 var command = request.TailscaleLogin!;
@@ -201,9 +236,12 @@ internal sealed partial class TailscaleControlOperations(string root, Action<str
     private static PrivilegedOperationResult RecoveryBlocked(Guid id, string problem) =>
         new(true, TailscaleRecovery: new TailscaleRecoverySnapshot(id, null, false, ProblemCode: problem));
 
+    private static bool PackagePending() => OperatingSystem.IsLinux() &&
+        TailscalePackageInterlock.HasPending(TailscalePackageInterlock.PackageRoot, TailscaleControlProtection.Require);
+
     private bool HasUnresolved()
     {
-        if (OperatingSystem.IsLinux() && TailscalePackageInterlock.HasPending(TailscalePackageInterlock.PackageRoot, TailscaleControlProtection.Require)) return true;
+        if (PackagePending()) return true;
         if (File.Exists(Path.Combine(root, "installation", "pending.json"))) return true;
         if (HasUnresolvedLogin()) return true;
         foreach (var pending in Directory.EnumerateFiles(root, "*.intent.json"))
@@ -216,13 +254,13 @@ internal sealed partial class TailscaleControlOperations(string root, Action<str
     }
 
     internal static bool HasPendingOperations() => new TailscaleControlOperations(TailscaleControlProtection.Root,
-        TailscaleControlProtection.PrepareRoot, new TailscaleNativeControl()).HasUnresolved();
+        TailscaleControlProtection.PrepareRoot, TailscaleControlProtection.VerifyRoot, new TailscaleNativeControl()).HasUnresolved();
 
     internal static async Task<FileStream> AcquireLifecycleAsync()
     {
         TailscaleControlProtection.PrepareRoot(TailscaleControlProtection.Root);
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        var owner = new TailscaleControlOperations(TailscaleControlProtection.Root, TailscaleControlProtection.PrepareRoot, new TailscaleNativeControl());
+        var owner = new TailscaleControlOperations(TailscaleControlProtection.Root, TailscaleControlProtection.PrepareRoot, TailscaleControlProtection.VerifyRoot, new TailscaleNativeControl());
         var gate = await owner.AcquireAsync(timeout.Token);
         try { TailscaleControlProtection.Require(Path.Combine(TailscaleControlProtection.Root, "native.lock")); return gate; }
         catch { gate.Dispose(); throw; }
@@ -236,12 +274,14 @@ internal sealed partial class TailscaleControlOperations(string root, Action<str
     private static bool Valid(TailscalePreferences preferences) => preferences.ExitNode is null or "" or "auto:any"
         || System.Net.IPAddress.TryParse(preferences.ExitNode, out _);
     private static PrivilegedOperationResult Fail(PrivilegedProblemCode code) => new(false, 1, ProblemCode: code);
-    private async Task<FileStream> AcquireAsync(CancellationToken ct)
+    private async Task<FileStream> AcquireAsync(CancellationToken ct, FileMode mode = FileMode.OpenOrCreate)
     {
         while (true)
         {
             ct.ThrowIfCancellationRequested();
-            try { return new FileStream(Path.Combine(root, "native.lock"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None); }
+            try { return new FileStream(Path.Combine(root, "native.lock"), mode, FileAccess.ReadWrite, FileShare.None); }
+            catch (FileNotFoundException) when (mode == FileMode.Open) { throw new InvalidDataException("tailscale.lock_changed"); }
+            catch (DirectoryNotFoundException) when (mode == FileMode.Open) { throw new InvalidDataException("tailscale.lock_changed"); }
             catch (IOException) { await Task.Delay(50, ct); }
         }
     }

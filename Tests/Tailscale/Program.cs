@@ -29,7 +29,7 @@ if (args is ["--tailscale-live-control-read"])
         var request = new PrivilegedOperationRequest(PrivilegedOperationKind.TailscaleControlRead,
             OperationId: operation, Correlation: CorrelationContext.Create(operation, "privileged.operation"));
         var handler = new RelaxKonOS.PrivilegedHelper.TailscaleControlOperations(controlRoot.FullName,
-            _ => { }, new RelaxKonOS.PrivilegedHelper.TailscaleNativeControl());
+            _ => { }, _ => { }, new RelaxKonOS.PrivilegedHelper.TailscaleNativeControl());
         var result = await handler.HandleAsync(request);
         Console.WriteLine($"Tailscale native control read: {(result.Success ? "observed" : result.ProblemCode.ToString())}");
         Check(result.Success && result.TailscaleControl is { Revision.Length: 64 });
