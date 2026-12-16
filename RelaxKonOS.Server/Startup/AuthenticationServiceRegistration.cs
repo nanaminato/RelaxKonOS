@@ -212,6 +212,7 @@ internal static class AuthenticationServiceRegistration
                         || context.User.HasClaim(RelaxKonOsAuthSchemes.ScopeClaim, requiredScope)));
             }
             AddTunnelPolicies(options);
+            AddDatabasePolicies(options);
             AddEventAlertPolicies(options);
             AddDockerObservationPolicy(options);
             AddFirewallObservationPolicy(options);
@@ -314,6 +315,15 @@ internal static class AuthenticationServiceRegistration
             context.User.HasClaim("role", "controller") || context.User.HasClaim("role", "observer")
             || context.User.HasClaim(System.Security.Claims.ClaimTypes.Role, "controller") || context.User.HasClaim(System.Security.Claims.ClaimTypes.Role, "observer")));
         options.AddPolicy("TunnelsManage", policy => policy.RequireAuthenticatedUser().RequireAssertion(context =>
+            context.User.HasClaim("role", "controller") || context.User.HasClaim(System.Security.Claims.ClaimTypes.Role, "controller")));
+    }
+
+    internal static void AddDatabasePolicies(Microsoft.AspNetCore.Authorization.AuthorizationOptions options)
+    {
+        options.AddPolicy("DatabasesRead", policy => policy.RequireAuthenticatedUser().RequireAssertion(context =>
+            context.User.HasClaim("role", "controller") || context.User.HasClaim("role", "observer")
+            || context.User.HasClaim(System.Security.Claims.ClaimTypes.Role, "controller") || context.User.HasClaim(System.Security.Claims.ClaimTypes.Role, "observer")));
+        options.AddPolicy("DatabasesManage", policy => policy.RequireAuthenticatedUser().RequireAssertion(context =>
             context.User.HasClaim("role", "controller") || context.User.HasClaim(System.Security.Claims.ClaimTypes.Role, "controller")));
     }
 }

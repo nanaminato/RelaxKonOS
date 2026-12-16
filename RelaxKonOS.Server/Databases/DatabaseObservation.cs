@@ -1,0 +1,305 @@
+using System.Security.Cryptography;
+using System.Text.Json;
+using Microsoft.EntityFrameworkCore;
+using RelaxKonOS.Protocol.Common;
+using RelaxKonOS.Protocol.Databases;
+using RelaxKonOS.Server.Observations;
+using RelaxKonOS.Server.Storage.Sqlite;
+
+namespace RelaxKonOS.Server.Databases;
+
+internal sealed record DatabaseNativeCandidate(
+    DatabaseEngineKind Engine,
+    DatabaseInstanceSource Source,
+    string NativeIdentity,
+    string DisplayName,
+    string? Version,
+    DatabaseServiceState ServiceState,
+    DatabaseCredentialState CredentialState,
+    DatabaseMaintenanceEvidence MaintenanceEvidence,
+    DatabaseBackupState BackupState,
+    string ConfigFingerprint);
+
+internal sealed record DatabaseDiscoveryResult(
+    ObservationSourceStatus Status,
+    IReadOnlyList<DatabaseNativeCandidate> Candidates,
+    IReadOnlyList<ObservationIssue> Issues);
+
+internal sealed record DatabaseConnectionProbe(
+    DatabaseConnectionState State,
+    string? ServerIdentity,
+    string? ServerVersion);
+
+internal sealed record DatabaseObjectQueryResult(
+    ObservationSourceStatus Status,
+    IReadOnlyList<(string Kind, string Name, string? Owner)> Items,
+    string? ProblemCode);
+
+internal interface IDatabaseObservationSource
+{
+    Task<DatabaseDiscoveryResult> DiscoverAsync(DatabaseEngineKind engine, CancellationToken ct);
+    Task<DatabaseConnectionProbe> VerifyConnectionAsync(DatabaseNativeCandidate target, Guid credentialRef, CancellationToken ct);
+    Task<DatabaseObjectQueryResult> QueryObjectsAsync(DatabaseNativeCandidate target, string expectedServerIdentity,
+        Guid credentialRef, string? parentRef, CancellationToken ct);
+}
+
+internal sealed class DatabaseObserver(IDatabaseObservationSource source, TimeProvider? clock = null)
+{
+    private readonly byte[] secret = RandomNumberGenerator.GetBytes(32);
+    private readonly TimeProvider time = clock ?? TimeProvider.System;
+
+    private static string Hex(byte[] data) => Convert.ToHexString(data);
+
+    private byte[] ScopeKey(ObservationScope scope, DatabaseEngineKind engine)
+    {
+        if (scope.Policy != ObservationPolicy.Databases || string.IsNullOrWhiteSpace(scope.HostId) ||
+            scope.SubjectId == Guid.Empty || scope.WorkspaceId == Guid.Empty || scope.DeviceId == Guid.Empty ||
+            scope.SessionId is not Guid session || session == Guid.Empty)
+            throw new UnauthorizedAccessException();
+        return HMACSHA256.HashData(secret, JsonSerializer.SerializeToUtf8Bytes(new
+        {
+            Domain = "database/scope/v1", scope.HostId, scope.SubjectId, scope.WorkspaceId, scope.DeviceId,
+            session, scope.AppId, engine
+        }));
+    }
+
+    private static string InstanceRefFor(byte[] key, DatabaseNativeCandidate c)
+    {
+        var locator = Hex(HMACSHA256.HashData(key, JsonSerializer.SerializeToUtf8Bytes(new
+        {
+            Domain = "database/locator/v1", c.Engine, c.Source, c.NativeIdentity
+        })));
+        var identity = Hex(HMACSHA256.HashData(key, JsonSerializer.SerializeToUtf8Bytes(new
+        {
+            Domain = "database/native/v1", c.Engine, c.Source, c.NativeIdentity
+        })));
+        return locator + identity;
+    }
+
+    private static string RevisionFor(byte[] key, DatabaseNativeCandidate c) =>
+        Hex(HMACSHA256.HashData(key, JsonSerializer.SerializeToUtf8Bytes(new
+        {
+            Domain = "database/revision/v1", c.Engine, c.Source, c.NativeIdentity, c.Version,
+            c.ServiceState, c.CredentialState, c.MaintenanceEvidence, c.BackupState, c.ConfigFingerprint
+        })));
+
+    private static string ConnectionRefFor(byte[] key, string instanceRef, string serverIdentity, Guid credentialRef)
+    {
+        var serverMac = Hex(HMACSHA256.HashData(key, JsonSerializer.SerializeToUtf8Bytes(new
+        {
+            Domain = "database/connection/v1", instanceRef, serverIdentity
+        })));
+        var credMac = Hex(HMACSHA256.HashData(key, JsonSerializer.SerializeToUtf8Bytes(new
+        {
+            Domain = "database/credential/v1", instanceRef, credentialRef
+        })));
+        return serverMac + credMac;
+    }
+
+    internal async Task<Observation<DatabaseInstanceItem>> ObserveInstancesAsync(
+        ObservationScope scope, DatabaseEngineKind engine, bool canMaintain,
+        Func<CancellationToken, Task<bool>> permitted, CancellationToken ct)
+    {
+        if (!Enum.IsDefined(engine) || !await permitted(ct)) throw new UnauthorizedAccessException();
+        var key = ScopeKey(scope, engine);
+        try
+        {
+            var discovery = await source.DiscoverAsync(engine, ct);
+            if (!await permitted(ct)) throw new UnauthorizedAccessException();
+            var sourceId = engine == DatabaseEngineKind.PostgreSql ? "database.postgresql" : "database.mysql";
+            var items = new List<DatabaseInstanceItem>();
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var c in discovery.Candidates)
+            {
+                if (c.Engine != engine || string.IsNullOrWhiteSpace(c.NativeIdentity)) continue;
+                var instanceRef = InstanceRefFor(key, c);
+                if (!seen.Add(instanceRef)) continue;
+                var testReason = c.ServiceState is DatabaseServiceState.Stopped or DatabaseServiceState.Unavailable or DatabaseServiceState.Unsupported
+                    ? "database.serviceUnavailable"
+                    : c.CredentialState == DatabaseCredentialState.KeyUnavailable
+                        ? "database.keyUnavailable"
+                        : c.CredentialState is DatabaseCredentialState.Missing or DatabaseCredentialState.Revoked
+                            ? "database.credentialRequired"
+                            : null;
+                var test = ActionDecisionEvaluator.Evaluate("database.testConnection", true, true, false, testReason);
+                var observe = ActionDecisionEvaluator.Evaluate("database.observeObjects", true, true, false, testReason);
+                // Maintenance is strictly limited to native services with verified maintenance evidence.
+                // Connection capability never implies filesystem or host maintenance authority.
+                var maintainReason = c.Source != DatabaseInstanceSource.NativeService
+                    ? "database.externalInstance"
+                    : c.MaintenanceEvidence != DatabaseMaintenanceEvidence.Verified
+                        ? "database.maintenanceEvidenceRequired"
+                        : null;
+                var maintenance = ActionDecisionEvaluator.Evaluate("database.maintenance",
+                    canMaintain, true, true, maintainReason);
+                var item = new DatabaseInstanceItem(
+                    instanceRef, c.Engine, c.Source, c.DisplayName, c.Version,
+                    c.ServiceState, DatabaseConnectionState.NotTested, c.CredentialState,
+                    c.MaintenanceEvidence, c.BackupState, RevisionFor(key, c),
+                    test, observe, maintenance);
+                item.OnDeserialized();
+                items.Add(item);
+            }
+            var summary = ObservationSummary.Create(time.GetUtcNow(),
+                [new(sourceId, discovery.Status, discovery.Issues)]);
+            return new(summary, items);
+        }
+        finally { CryptographicOperations.ZeroMemory(key); }
+    }
+
+    internal async Task<DatabaseConnectionTestResult?> TestConnectionAsync(
+        ObservationScope scope, DatabaseEngineKind engine, string instanceRef, Guid credentialRef,
+        Func<CancellationToken, Task<bool>> permitted, CancellationToken ct)
+    {
+        if (!DatabaseInstanceItem.ValidReference(instanceRef) || credentialRef == Guid.Empty || !await permitted(ct))
+            throw new UnauthorizedAccessException();
+        var key = ScopeKey(scope, engine);
+        try
+        {
+            var discovery = await source.DiscoverAsync(engine, ct);
+            if (!await permitted(ct)) throw new UnauthorizedAccessException();
+            var target = discovery.Candidates.SingleOrDefault(c => c.Engine == engine && InstanceRefFor(key, c) == instanceRef);
+            if (target == null) return null;
+            if (target.CredentialState == DatabaseCredentialState.KeyUnavailable)
+                return new(instanceRef, null, DatabaseConnectionState.AuthRequired, null, false);
+            var probe = await source.VerifyConnectionAsync(target, credentialRef, ct);
+            if (!await permitted(ct)) throw new UnauthorizedAccessException();
+            if (probe.State != DatabaseConnectionState.Verified || string.IsNullOrWhiteSpace(probe.ServerIdentity))
+                return new(instanceRef, null, probe.State == DatabaseConnectionState.Verified
+                    ? DatabaseConnectionState.Failed : probe.State, probe.ServerVersion, false);
+            var connRef = ConnectionRefFor(key, instanceRef, probe.ServerIdentity, credentialRef);
+            var result = new DatabaseConnectionTestResult(instanceRef, connRef, DatabaseConnectionState.Verified,
+                probe.ServerVersion, true);
+            result.OnDeserialized();
+            return result;
+        }
+        finally { CryptographicOperations.ZeroMemory(key); }
+    }
+
+    internal async Task<DatabaseObjectObservation?> ObserveObjectsAsync(
+        ObservationScope scope, DatabaseEngineKind engine, string instanceRef, string connectionRef,
+        Guid credentialRef, string? parentRef, Func<CancellationToken, Task<bool>> permitted, CancellationToken ct)
+    {
+        if (!DatabaseInstanceItem.ValidReference(instanceRef) || !DatabaseInstanceItem.ValidReference(connectionRef) ||
+            credentialRef == Guid.Empty || !await permitted(ct))
+            throw new UnauthorizedAccessException();
+        var key = ScopeKey(scope, engine);
+        try
+        {
+            var discovery = await source.DiscoverAsync(engine, ct);
+            if (!await permitted(ct)) throw new UnauthorizedAccessException();
+            var target = discovery.Candidates.SingleOrDefault(c => c.Engine == engine && InstanceRefFor(key, c) == instanceRef);
+            if (target == null) return null;
+            var probe = await source.VerifyConnectionAsync(target, credentialRef, ct);
+            if (!await permitted(ct)) throw new UnauthorizedAccessException();
+            // Reject stale connection references if a different instance now listens on the same port.
+            if (probe.State != DatabaseConnectionState.Verified || string.IsNullOrWhiteSpace(probe.ServerIdentity) ||
+                ConnectionRefFor(key, instanceRef, probe.ServerIdentity, credentialRef) != connectionRef)
+                return null;
+            var query = await source.QueryObjectsAsync(target, probe.ServerIdentity, credentialRef, parentRef, ct);
+            if (!await permitted(ct)) throw new UnauthorizedAccessException();
+            var sourceId = engine == DatabaseEngineKind.PostgreSql ? "database.postgresql.objects" : "database.mysql.objects";
+            var issues = query.ProblemCode != null
+                ? new[] { new ObservationIssue(sourceId, query.ProblemCode, query.Status != ObservationSourceStatus.Succeeded) }
+                : Array.Empty<ObservationIssue>();
+            var objects = new List<DatabaseObjectItem>();
+            if (query.Status == ObservationSourceStatus.Succeeded)
+            {
+                foreach (var (kind, name, owner) in query.Items)
+                {
+                    var objRef = Hex(HMACSHA256.HashData(key, JsonSerializer.SerializeToUtf8Bytes(new
+                    {
+                        Domain = "database/object/v1", instanceRef, parentRef, kind, name
+                    })));
+                    var obj = new DatabaseObjectItem(objRef, kind, name, owner);
+                    obj.OnDeserialized();
+                    objects.Add(obj);
+                }
+            }
+            var summary = ObservationSummary.Create(time.GetUtcNow(), [new(sourceId, query.Status, issues)]);
+            return new(instanceRef, connectionRef, new(summary, objects));
+        }
+        finally { CryptographicOperations.ZeroMemory(key); }
+    }
+}
+
+internal enum BackupClaimState { Pending, Completed, Failed }
+internal sealed record BackupClaimRow(Guid ScheduleId, Guid InstanceId, long DueAtUtc, Guid OperationId, string State, string? ManifestDigest);
+
+// Durable deduplication ledger for scheduled PostgreSQL backups.
+// Guarantees at most one valid backup claim per (ScheduleId, InstanceId, DueAtUtc) across
+// dual schedulers, disconnects and restarts. Unresolved Pending claims pause rather than re-run.
+internal sealed class PostgreSqlBackupClaimLedger(RelaxKonOsDbContext db)
+{
+    internal Task ProvisionAsync(CancellationToken ct) => db.Database.ExecuteSqlRawAsync("""
+        CREATE TABLE IF NOT EXISTS db_backup_claims (
+            ScheduleId TEXT NOT NULL,
+            InstanceId TEXT NOT NULL,
+            DueAtUtc INTEGER NOT NULL,
+            OperationId TEXT NOT NULL UNIQUE,
+            State TEXT NOT NULL CHECK(State IN ('Pending','Completed','Failed')),
+            ManifestDigest TEXT,
+            PRIMARY KEY(ScheduleId, InstanceId, DueAtUtc));
+        """, ct);
+
+    internal async Task<bool> TryClaimAsync(Guid scheduleId, Guid instanceId, DateTimeOffset dueAt,
+        Guid operationId, CancellationToken ct)
+    {
+        if (scheduleId == Guid.Empty || instanceId == Guid.Empty || operationId == Guid.Empty) return false;
+        var due = dueAt.ToUnixTimeSeconds();
+        var changed = await db.Database.ExecuteSqlInterpolatedAsync($"""
+            INSERT OR IGNORE INTO db_backup_claims (ScheduleId, InstanceId, DueAtUtc, OperationId, State, ManifestDigest)
+            VALUES ({scheduleId}, {instanceId}, {due}, {operationId}, 'Pending', NULL)
+            """, ct);
+        return changed == 1;
+    }
+
+    internal Task<BackupClaimRow?> InspectSlotAsync(Guid scheduleId, Guid instanceId, DateTimeOffset dueAt, CancellationToken ct)
+    {
+        var due = dueAt.ToUnixTimeSeconds();
+        return db.Database.SqlQuery<BackupClaimRow>($"""
+            SELECT ScheduleId, InstanceId, DueAtUtc, OperationId, State, ManifestDigest
+            FROM db_backup_claims
+            WHERE ScheduleId={scheduleId} AND InstanceId={instanceId} AND DueAtUtc={due}
+            """).SingleOrDefaultAsync(ct);
+    }
+
+    internal async Task<bool> CompleteAsync(Guid operationId, BackupClaimState state, string? manifestDigest, CancellationToken ct)
+    {
+        if (operationId == Guid.Empty || state == BackupClaimState.Pending) return false;
+        if (state == BackupClaimState.Completed &&
+            (manifestDigest is not { Length: 64 } || !manifestDigest.All(char.IsAsciiHexDigitUpper)))
+            return false;
+        var changed = await db.Database.ExecuteSqlInterpolatedAsync($"""
+            UPDATE db_backup_claims SET State={state.ToString()}, ManifestDigest={manifestDigest}
+            WHERE OperationId={operationId} AND State='Pending'
+            """, ct);
+        return changed == 1;
+    }
+}
+
+internal sealed record BackupRestoreTrialRequest(
+    Guid SourceInstanceId, Guid TargetInstanceId, string ExpectedManifestDigest,
+    IReadOnlyList<string> RequiredObjects, IReadOnlyList<string> RequiredGrants);
+
+internal sealed record BackupRestoreTrialEvidence(
+    bool TargetWasEmpty, string ActualManifestDigest,
+    IReadOnlySet<string> RestoredObjects, IReadOnlySet<string> RestoredGrants);
+
+// Enforces P3-06 exit rule: backup restore trials must never run against the source instance,
+// must verify manifest integrity before/after restore, and must verify sample objects and grants.
+internal static class PostgreSqlBackupRestoreTrial
+{
+    internal static bool Verify(BackupRestoreTrialRequest request, BackupRestoreTrialEvidence evidence)
+    {
+        if (request.SourceInstanceId == Guid.Empty || request.TargetInstanceId == Guid.Empty ||
+            request.SourceInstanceId == request.TargetInstanceId ||
+            !DatabaseInstanceItem.ValidDigest(request.ExpectedManifestDigest) ||
+            !evidence.TargetWasEmpty ||
+            evidence.ActualManifestDigest != request.ExpectedManifestDigest ||
+            request.RequiredObjects.Count == 0)
+            return false;
+        return request.RequiredObjects.All(evidence.RestoredObjects.Contains) &&
+               request.RequiredGrants.All(evidence.RestoredGrants.Contains);
+    }
+}

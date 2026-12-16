@@ -1,0 +1,46 @@
+<UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+ xmlns:vm="clr-namespace:RelaxKonOS.App.Databases"
+ x:Class="RelaxKonOS.App.Databases.Views.DatabaseObservationView" x:DataType="vm:DatabaseObservationViewModel" Classes="builtin-app">
+ <Grid RowDefinitions="Auto,Auto,*" Margin="14" RowSpacing="10">
+  <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+   <TextBlock Text="{Binding TitleText}" FontSize="19" FontWeight="SemiBold" TextWrapping="Wrap" VerticalAlignment="Center"/>
+   <Button Grid.Column="1" Content="{Binding RefreshText}" Command="{Binding RefreshCommand}" IsEnabled="{Binding Ready}"/>
+  </Grid>
+  <TextBlock Grid.Row="1" Text="{Binding Notice}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
+  <ScrollViewer Grid.Row="2" HorizontalScrollBarVisibility="Disabled">
+   <StackPanel Spacing="12">
+    <Border Classes="app-panel" Padding="12">
+     <StackPanel Spacing="8">
+      <TextBlock Text="{Binding EngineLabel}" FontWeight="SemiBold"/>
+      <ComboBox x:Name="EngineBox" HorizontalAlignment="Stretch" ItemsSource="{Binding Engines}"
+                SelectedItem="{Binding Engine, Mode=TwoWay}" IsEnabled="{Binding Ready}"/>
+      <TextBlock Text="{Binding InstancesLabel}" FontWeight="SemiBold"/>
+      <TextBlock Text="{Binding Coverage}" TextWrapping="Wrap"/>
+      <ComboBox x:Name="InstanceBox" HorizontalAlignment="Stretch" ItemsSource="{Binding Instances}"
+                SelectedItem="{Binding Instance, Mode=TwoWay}" IsEnabled="{Binding Ready}"
+                DisplayMemberBinding="{ReflectionBinding Title}"/>
+      <StackPanel Spacing="6" IsVisible="{Binding HasSelection}">
+       <TextBlock Text="{Binding ServiceSummary}" TextWrapping="Wrap"/>
+       <TextBlock Text="{Binding ConnectionSummary}" TextWrapping="Wrap"/>
+       <TextBlock x:Name="CredentialSummary" Text="{Binding CredentialSummary}" TextWrapping="Wrap"/>
+       <TextBlock Text="{Binding MaintenanceSummary}" TextWrapping="Wrap"/>
+       <TextBlock Text="{Binding BackupSummary}" TextWrapping="Wrap"/>
+       <WrapPanel ItemSpacing="8" LineSpacing="6">
+        <Button Content="{Binding TestButtonText}" IsEnabled="{Binding CanTestConnection}"/>
+        <Button Content="{Binding ObjectsButtonText}" Command="{Binding ObserveObjectsCommand}" IsEnabled="{Binding CanObserveObjects}"/>
+       </WrapPanel>
+       <TextBlock x:Name="ObjectsStatus" Text="{Binding ObjectsStatus}" TextWrapping="Wrap"/>
+       <ItemsControl ItemsSource="{Binding Objects}">
+        <ItemsControl.ItemTemplate>
+         <DataTemplate>
+          <TextBlock Text="{ReflectionBinding Name}" TextWrapping="Wrap"/>
+         </DataTemplate>
+        </ItemsControl.ItemTemplate>
+       </ItemsControl>
+      </StackPanel>
+     </StackPanel>
+    </Border>
+   </StackPanel>
+  </ScrollViewer>
+ </Grid>
+</UserControl>

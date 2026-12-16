@@ -1,0 +1,164 @@
+using Microsoft.EntityFrameworkCore;
+using RelaxKonOS.Protocol.Common;
+using RelaxKonOS.Protocol.Databases;
+using RelaxKonOS.Server.Databases;
+using RelaxKonOS.Server.Observations;
+using RelaxKonOS.Server.Storage.Sqlite;
+
+internal sealed class DatabaseObservationChecks : IDatabaseObservationSource
+{
+    internal readonly List<DatabaseNativeCandidate> candidates = [];
+    internal int DiscoveryCalls;
+    internal string ActiveServerIdentity = "pg-cluster-16-main-uuid";
+    internal bool DenyObjectQuery;
+
+    public Task<DatabaseDiscoveryResult> DiscoverAsync(DatabaseEngineKind engine, CancellationToken ct)
+    {
+        DiscoveryCalls++;
+        var matched = candidates.Where(c => c.Engine == engine).ToArray();
+        return Task.FromResult(new DatabaseDiscoveryResult(ObservationSourceStatus.Succeeded, matched, []));
+    }
+
+    public Task<DatabaseConnectionProbe> VerifyConnectionAsync(DatabaseNativeCandidate target, Guid credentialRef, CancellationToken ct) =>
+        Task.FromResult(new DatabaseConnectionProbe(DatabaseConnectionState.Verified, ActiveServerIdentity, target.Version));
+
+    public Task<DatabaseObjectQueryResult> QueryObjectsAsync(DatabaseNativeCandidate target, string expectedServerIdentity,
+        Guid credentialRef, string? parentRef, CancellationToken ct)
+    {
+        if (DenyObjectQuery)
+            return Task.FromResult(new DatabaseObjectQueryResult(ObservationSourceStatus.Failed, [], "database.queryDenied"));
+        return Task.FromResult(new DatabaseObjectQueryResult(ObservationSourceStatus.Succeeded,
+            [("database", "app_prod", "app_owner")], null));
+    }
+
+    internal static async Task RunAsync()
+    {
+        var source = new DatabaseObservationChecks();
+        var observer = new DatabaseObserver(source);
+        var scope = new ObservationScope("host-1", Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(),
+            "databases", ObservationPolicy.Databases, null);
+
+        // Unauthorized call must never reach provider
+        try
+        {
+            await observer.ObserveInstancesAsync(scope, DatabaseEngineKind.PostgreSql, false, _ => Task.FromResult(false), default);
+            throw new Exception("Unauthorized database observation succeeded");
+        }
+        catch (UnauthorizedAccessException) { }
+        if (source.DiscoveryCalls != 0) throw new Exception("Unauthorized call reached database provider");
+
+        // B01 + B02: Two engines, multiple clusters, container on same port, explicit remote, drifted maintenance & unavailable key
+        source.candidates.AddRange([
+            new(DatabaseEngineKind.PostgreSql, DatabaseInstanceSource.NativeService, "pg/16/main", "PostgreSQL 16 main",
+                "16.4", DatabaseServiceState.Running, DatabaseCredentialState.Available, DatabaseMaintenanceEvidence.Verified,
+                DatabaseBackupState.Scheduled, "fp-pg-16-main"),
+            new(DatabaseEngineKind.PostgreSql, DatabaseInstanceSource.Container, "docker/pg-5432", "Container pg-5432",
+                "16.4", DatabaseServiceState.Running, DatabaseCredentialState.Available, DatabaseMaintenanceEvidence.None,
+                DatabaseBackupState.None, "fp-pg-container"),
+            new(DatabaseEngineKind.PostgreSql, DatabaseInstanceSource.ExplicitRemote, "remote/db.internal:5432", "Remote PG",
+                "16.2", DatabaseServiceState.Running, DatabaseCredentialState.KeyUnavailable, DatabaseMaintenanceEvidence.None,
+                DatabaseBackupState.None, "fp-pg-remote"),
+            new(DatabaseEngineKind.MySql, DatabaseInstanceSource.NativeService, "mysql/default", "MySQL 8.0",
+                "8.0.39", DatabaseServiceState.Running, DatabaseCredentialState.Available, DatabaseMaintenanceEvidence.Drifted,
+                DatabaseBackupState.None, "fp-mysql-default")
+        ]);
+
+        Task<bool> Allow(CancellationToken _) => Task.FromResult(true);
+        var pg = await observer.ObserveInstancesAsync(scope, DatabaseEngineKind.PostgreSql, true, Allow, default);
+        var mysql = await observer.ObserveInstancesAsync(scope, DatabaseEngineKind.MySql, true, Allow, default);
+        if (pg.Items.Count != 3 || mysql.Items.Count != 1) throw new Exception("Engine isolation mismatch");
+        var nativePg = pg.Items.Single(i => i.Source == DatabaseInstanceSource.NativeService);
+        var containerPg = pg.Items.Single(i => i.Source == DatabaseInstanceSource.Container);
+        var remotePg = pg.Items.Single(i => i.Source == DatabaseInstanceSource.ExplicitRemote);
+        var nativeMySql = mysql.Items.Single();
+
+        // Maintenance strictly requires NativeService + Verified evidence
+        if (nativePg.Maintenance.Availability != ActionAvailability.RequiresConfirmation ||
+            containerPg.Maintenance.Availability != ActionAvailability.Denied ||
+            remotePg.Maintenance.Availability != ActionAvailability.Denied ||
+            nativeMySql.Maintenance.Availability != ActionAvailability.Denied)
+            throw new Exception("Maintenance boundary violated");
+
+        // KeyUnavailable disables connection without resetting accounts
+        if (remotePg.TestConnection.Availability != ActionAvailability.Denied ||
+            remotePg.TestConnection.ReasonCode != "database.keyUnavailable")
+            throw new Exception("Missing key did not block connection safely");
+
+        // Scoped connection test & object observation
+        var cred = Guid.NewGuid();
+        var conn = await observer.TestConnectionAsync(scope, DatabaseEngineKind.PostgreSql, nativePg.InstanceRef, cred, Allow, default)
+            ?? throw new Exception("Connection test failed");
+        if (conn.State != DatabaseConnectionState.Verified || conn.ConnectionRef == null)
+            throw new Exception("Missing verified connection reference");
+
+        var objects = await observer.ObserveObjectsAsync(scope, DatabaseEngineKind.PostgreSql, nativePg.InstanceRef,
+            conn.ConnectionRef, cred, null, Allow, default) ?? throw new Exception("Object observation failed");
+        if (objects.Objects.Summary.Outcome != ObservationOutcome.Complete || objects.Objects.Items.Single().Name != "app_prod")
+            throw new Exception("Missing database object");
+
+        // Query permission denied must NEVER appear as confirmed empty
+        source.DenyObjectQuery = true;
+        var denied = await observer.ObserveObjectsAsync(scope, DatabaseEngineKind.PostgreSql, nativePg.InstanceRef,
+            conn.ConnectionRef, cred, null, Allow, default) ?? throw new Exception("Missing denied response");
+        if (denied.Objects.Summary.Outcome == ObservationOutcome.Complete || denied.Objects.Items.Count != 0 ||
+            !denied.Objects.Summary.Sources.Single().Issues.Any(i => i.Code == "database.queryDenied"))
+            throw new Exception("Query denial masked as confirmed empty");
+        source.DenyObjectQuery = false;
+
+        // Same-port target replacement invalidates existing ConnectionRef
+        source.ActiveServerIdentity = "different-instance-on-same-port";
+        if (await observer.ObserveObjectsAsync(scope, DatabaseEngineKind.PostgreSql, nativePg.InstanceRef,
+            conn.ConnectionRef, cred, null, Allow, default) != null)
+            throw new Exception("Stale connection reused after target replacement");
+
+        // B03: Concurrent dual schedulers + restart on the same due slot yield exactly one backup claim
+        var tempDb = Path.Combine(Path.GetTempPath(), $"relaxkonos-db-claims-{Guid.NewGuid():N}.db");
+        try
+        {
+            var options = new DbContextOptionsBuilder<RelaxKonOsDbContext>().UseSqlite(
+                new Microsoft.Data.Sqlite.SqliteConnectionStringBuilder { DataSource = tempDb, Pooling = false }.ToString()).Options;
+            await using (var init = new RelaxKonOsDbContext(options))
+            {
+                await init.Database.EnsureCreatedAsync();
+                await new PostgreSqlBackupClaimLedger(init).ProvisionAsync(default);
+            }
+            var scheduleId = Guid.NewGuid();
+            var instanceId = Guid.NewGuid();
+            var dueAt = new DateTimeOffset(2026, 12, 16, 2, 0, 0, TimeSpan.Zero);
+            var op1 = Guid.NewGuid();
+            var op2 = Guid.NewGuid();
+
+            async Task<bool> RaceClaim(Guid opId)
+            {
+                await using var ctx = new RelaxKonOsDbContext(options);
+                return await new PostgreSqlBackupClaimLedger(ctx).TryClaimAsync(scheduleId, instanceId, dueAt, opId, default);
+            }
+
+            var race = await Task.WhenAll(Task.Run(() => RaceClaim(op1)), Task.Run(() => RaceClaim(op2)));
+            if (race.Count(ok => ok) != 1) throw new Exception("Dual schedulers both claimed the same due slot");
+            var winner = race[0] ? op1 : op2;
+
+            // Restart inspection sees unresolved Pending claim and blocks re-run
+            await using (var reopened = new RelaxKonOsDbContext(options))
+            {
+                var ledger = new PostgreSqlBackupClaimLedger(reopened);
+                var pending = await ledger.InspectSlotAsync(scheduleId, instanceId, dueAt, default);
+                if (pending is not { State: "Pending" } || pending.OperationId != winner ||
+                    await ledger.TryClaimAsync(scheduleId, instanceId, dueAt, Guid.NewGuid(), default))
+                    throw new Exception("Pending backup claim was bypassed after restart");
+
+                var digest = new string('A', 64);
+                if (!await ledger.CompleteAsync(winner, BackupClaimState.Completed, digest, default) ||
+                    await ledger.InspectSlotAsync(scheduleId, instanceId, dueAt, default) is not { State: "Completed", ManifestDigest: var d } ||
+                    d != digest)
+                    throw new Exception("Completed backup claim not persisted");
+            }
+        }
+        finally
+        {
+            if (File.Exists(tempDb)) File.Delete(tempDb);
+        }
+
+        Console.WriteLine("PASS database scoped observation, maintenance separation, target replacement rejection and backup claim deduplication.");
+    }
+}
