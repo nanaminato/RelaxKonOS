@@ -530,6 +530,12 @@ public abstract class LauncherDesktopShellBase : IDesktopShell
         search.KeyDown += (_, e) =>
         {
             if (e.Key != Key.Enter || e.KeyModifiers != KeyModifiers.None || string.IsNullOrWhiteSpace(search.Text)) return;
+            if (vm.HasNoSearchMatches)
+            {
+                search.SelectAll();
+                e.Handled = true;
+                return;
+            }
             var result = vm.StartSearchResults.FirstOrDefault();
             if (result is null || !vm.LaunchCommand.CanExecute(result.Id)) return;
             vm.LaunchCommand.Execute(result.Id);

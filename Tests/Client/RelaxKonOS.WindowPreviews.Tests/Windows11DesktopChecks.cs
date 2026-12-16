@@ -214,7 +214,7 @@ internal static class Windows11DesktopChecks
         queryField.Text = "files";
         PressTaskbar(view.FindControl<Button>("SearchButton")!);
         Check(vm.IsStartOpen && queryField.IsFocused && queryField.SelectedText == "files",
-            "Taskbar Search selects the current query for replacement.");
+            $"Taskbar Search selects the current query for replacement (open={vm.IsStartOpen}, focus={host.FocusManager?.GetFocusedElement()}, text={queryField.Text}, selected={queryField.SelectedText}).");
         PressTaskbar(startOpener);
         Check(!vm.IsStartOpen && startOpener.IsFocused, "Clicking Start again dismisses it and keeps focus.");
         host.Width = 320;
@@ -889,6 +889,18 @@ internal static class Windows11DesktopChecks
         Check(view.GetVisualDescendants().OfType<TextBlock>().Any(text => text.Text == vm.NoMatchingApps && text.IsEffectivelyVisible),
             "empty search displays a localized message in the launcher.");
         Check(vm.FilteredApplications.Count == 0 && !vm.IsPinnedOpen, "unmatched search does not show unrelated pinned actions.");
+        search.Focus();
+        host.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+        host.KeyRelease(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+        Dispatcher.UIThread.RunJobs();
+        Check(vm.IsStartOpen && search.IsFocused && search.SelectedText == "missing",
+            "Enter selects the unmatched launcher query without launching.");
+        host.KeyTextInput(terminal.DisplayName);
+        Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
+        Check(search.Text == terminal.DisplayName && vm.FilteredApplications.Count > 0,
+            "Typing replaces an unmatched query and restores matches.");
+        search.Text = "missing";
+        Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
         state.PublishDesktop(state.Desktop! with { Applications = [terminal] });
         Check(vm.FilteredApplications.Count == 0, "catalog refresh preserves the active search filter.");
         var clear = view.FindControl<Button>("ClearLauncherSearch")!;

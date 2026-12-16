@@ -2,6 +2,8 @@
 
 Start, the taskbar and desktop shortcuts use the same themed symbol when an application has no image. A lower-left arrow identifies shortcuts and leaves the upper-right corner free for dependency status. Files and folders retain their own icons. Changing the artwork preserves keyboard focus and the running indicators.
 
+When Start finds no matching apps, press Enter to select the query and type to replace it.
+
 Start shares the taskbar pin list. Right-click an application in Start to pin or unpin it. Only applications in the current catalog appear above quick actions. Pinned apps and search results share a grid that fits two columns on a 320 DIP desktop and three on wider desktops.
 
 Drag from empty desktop space to select icons. Hold the pointer near either side to scroll across columns. Release to keep the selection or press Esc to clear it. Hold Ctrl, Meta or Shift when starting the drag to keep earlier selections. After a drag, Shift-click extends the range from the first selected icon.

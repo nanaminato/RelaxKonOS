@@ -200,6 +200,12 @@ public partial class Windows11ShellView : UserControl
         {
             if (e.KeyModifiers != KeyModifiers.None) return;
             if (e.Key != Key.Enter || DataContext is not Windows11ShellViewModel { IsSearching: true } vm) return;
+            if (vm.IsSearchEmpty)
+            {
+                LauncherSearch.SelectAll();
+                e.Handled = true;
+                return;
+            }
             if (vm.FilteredApplications.FirstOrDefault() is not { } entry || !vm.OpenApplicationCommand.CanExecute(entry)) return;
             vm.OpenApplicationCommand.Execute(entry);
             e.Handled = true;
