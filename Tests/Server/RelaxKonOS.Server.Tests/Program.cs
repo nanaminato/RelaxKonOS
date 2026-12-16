@@ -1,4 +1,9 @@
 using RelaxKonOS.Protocol.Proxy;
+if (args is ["--squid-linux-validate-only"])
+{
+    await SquidNativeGraphChecks.ValidateLinuxAsync();
+    return;
+}
 if (args is ["--squid-linux-source-only"])
 {
     await SquidNativeGraphChecks.RunLinuxAsync();

@@ -19,6 +19,26 @@ internal sealed class SquidNativeGraphChecks : ISquidSource
     public Task<IReadOnlyList<string>> MatchAsync(string pattern, int remainingFiles, CancellationToken ct) =>
         Task.FromResult<IReadOnlyList<string>>(matches);
 
+    // Dedicated Debian/Ubuntu test VM only. Never replace or reload the fixture.
+    internal static async Task ValidateLinuxAsync()
+    {
+        if (!OperatingSystem.IsLinux()) throw new PlatformNotSupportedException("Linux fixture required");
+        var before = await SquidLinuxSource.ObserveInstanceAsync(default);
+        if (before.Instance is not { State: SquidServiceState.Stopped, Entry: Main, Identity: { } identity } ||
+            before.Graph is not { Revision: { } revision } graph || graph.Sources.Count < 2 ||
+            graph.Declarations.FirstOrDefault() is not { Name: "http_port", Arguments: ["127.0.0.1:3128"] })
+            throw new InvalidOperationException("Expected stopped Squid with a loopback listener and includes");
+        var staged = Directory.GetDirectories("/run", "squid-check-*").ToHashSet();
+        var result = await SquidListenerValidation.ValidateAsync(identity, revision, 1, 12345, default);
+        var after = await SquidLinuxSource.ObserveInstanceAsync(default);
+        if (before.Instance != after.Instance || after.Graph?.Revision != revision ||
+            !staged.SetEquals(Directory.GetDirectories("/run", "squid-check-*")))
+            throw new Exception("Native validation affected the service, its input files or staging area");
+        if (result is not { Outcome: SquidParseOutcome.Accepted, CandidateHash.Length: 64 })
+            throw new Exception("Native Squid parse failed: " + result.Outcome);
+        Console.WriteLine("PASS isolated native Squid parsing with unchanged stopped service, graph and staging area.");
+    }
+
     // Invoked by Tests/Server/run-squid-source-linux.sh against a disposable tmpfs.
     internal static async Task RunLinuxAsync()
     {
@@ -166,6 +186,46 @@ internal sealed class SquidNativeGraphChecks : ISquidSource
         source.matches = [A, B];
         var ordered = await Read();
         var bundle = await Stage(ordered) ?? throw new Exception("Equivalent validation graph rejected");
+        var command = SquidLinuxSource.ParseCommand("/usr/sbin/squid-gnutls", "/run/test-fixture", bundle.Entry);
+        var args = command.ArgumentList.ToArray();
+        Check(command.FileName == "/usr/bin/bwrap" && !command.UseShellExecute && command.RedirectStandardInput &&
+            args.Contains("--unshare-net") && args.Contains("--unshare-user") && args.Contains("--die-with-parent") &&
+            !args.Contains("--bind") && !args.Contains("/etc/squid") &&
+            args[(Array.IndexOf(args, "/run/test-fixture") - 1)..].Take(3).SequenceEqual(["--ro-bind", "/run/test-fixture", "/etc"]) &&
+            args.TakeLast(6).SequenceEqual(["--", "/usr/sbin/squid-gnutls", "-f", Main, "-k", "parse"]),
+            "Native validation escaped the isolated read-only tree");
+        const string owners = "squid: /usr/sbin/squid-gnutls\nbubblewrap: /usr/bin/bwrap\n";
+        Check(SquidLinuxSource.ValidatorPackage(owners, "/usr/sbin/squid-gnutls") == "squid" &&
+            SquidLinuxSource.ValidatorPackage(owners.Replace("bubblewrap", "other"), "/usr/sbin/squid-gnutls") == null &&
+            SquidLinuxSource.ValidatorPackage(owners, "/tmp/squid") == null &&
+            SquidLinuxSource.Accepted(0, "", "parse finished") && !SquidLinuxSource.Accepted(1, "", "") &&
+            !SquidLinuxSource.Accepted(0, new string('x', 20000) + "FATAL: private", "") &&
+            !SquidLinuxSource.Accepted(0, "", "ERROR: private"), "Invalid native validator or diagnostics accepted");
+        if (!OperatingSystem.IsLinux())
+            Check(await SquidLinuxSource.ParseAsync(bundle, default) == SquidParseOutcome.Unavailable, "Unsupported validation platform");
+        var probes = 0;
+        var calls = 0;
+        var sample = new SquidObservation(bound, ordered, null);
+        async Task<SquidListenerValidation> Validate(SquidObservation last, SquidParseOutcome result,
+            string? expected = null)
+        {
+            probes = calls = 0;
+            return await SquidListenerValidation.CheckAsync(bound.Identity!, expected ?? ordered.Revision!, 1, 12345,
+                _ => Task.FromResult(++probes == 1 ? sample : last),
+                (_, _) => { calls++; return Task.FromResult(result); }, default);
+        }
+        Check((await Validate(sample, SquidParseOutcome.Accepted)).CandidateHash == bundle.CandidateHash &&
+            probes == 2 && calls == 1, "Validation did not recheck service and graph");
+        Check((await Validate(sample, SquidParseOutcome.Accepted, new('B', 64))).CandidateHash == null && calls == 0,
+            "Stale graph reached native validation");
+        Check(await Validate(sample with { Graph = original }, SquidParseOutcome.Accepted) is
+            { Outcome: SquidParseOutcome.Changed, CandidateHash: null }, "Changed graph retained validation");
+        Check(await Validate(sample with { Instance = bound with { BinaryStamp = "replacement" } }, SquidParseOutcome.Accepted)
+            is { Outcome: SquidParseOutcome.Changed, CandidateHash: null }, "Changed binary retained validation");
+        foreach (var result in new[] { SquidParseOutcome.Rejected, SquidParseOutcome.Unavailable, SquidParseOutcome.TimedOut })
+            Check(await Validate(sample, result) == new SquidListenerValidation(result) && probes == 1 && calls == 1,
+                "Unsuccessful parse returned validation evidence");
+        Console.WriteLine("PASS Squid isolated validator command, package ownership, failure states and post-parse drift.");
         var privateRoot = Directory.CreateTempSubdirectory("squid-parse-");
         try
         {

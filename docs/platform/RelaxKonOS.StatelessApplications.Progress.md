@@ -1,5 +1,11 @@
 # 内置应用无状态化实施记录
 
+## P3-04 · 隔离原生语法校验器
+
+[SquidNativeValidation](../../RelaxKonOS.PrivilegedHelper/SquidNativeValidation.cs) 核对固定 Squid 与 /usr/bin/bwrap 的包归属、dpkg 校验结果、受保护文件身份，使用 [Bubblewrap](https://manpages.debian.org/bookworm/bubblewrap/bwrap.1.en.html) 隔离网络、进程与挂载，映射只读候选 /etc 及 /usr，使用临时账号环境，固定参数执行 -k parse。未安装隔离工具或不能确认身份时不回退。限制时间和输出，不透传原生日志。通过后重新观察服务与文件图，仅在一致时交付内部候选摘要。解析不证明访问策略、安全切换或运行实例采纳。
+
+Helper、Server.Tests Debug 构建、--squid-only 以及 --observations-only 通过。覆盖参数、二进制归属、失败诊断、模拟解析拒绝和超时、后续文件与二进制变化。真实解析待补验。专用 Linux 测试虚拟机须有可用的命名空间、Bubblewrap、发行版 Squid，受保护的 /etc/squid/squid.conf 首条声明为 http_port 127.0.0.1:3128 且引用至少一个有效子文件，服务已停止。运行 Server.Tests --squid-linux-validate-only，要求解析 12345 候选成功，原服务、配置图与 /run 暂存集合不变。当前 Windows 未执行该入口。
+
 ## P3-04 · 冻结原生校验文件图
 
 [SquidValidationTree](../../RelaxKonOS.PrivilegedHelper/SquidValidationTree.cs) 复制已观察的文件字节，按目录结构重算通配匹配与顺序，核对原修订和文件数量后再构造入口补丁。实例携带内部二进制身份供后续校验器复查。仅向空暂存目录创建新文件，原始入口和被引用文件均不改动。
