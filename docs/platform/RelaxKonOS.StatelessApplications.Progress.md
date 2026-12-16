@@ -1,5 +1,11 @@
 # 内置应用无状态化实施记录
 
+## P3-04 · 桌面试点 SDK 读取配置与运行证据
+
+IServerSquidObservation 仅用 ServerSquidRead，在独立装配的客户端查询固定 Configuration 和 Status。核对会话、用户、工作区、设备、角色、权限修订、请求轮次和服务实例引用。禁止缓存，任一接口拒绝授权均不返回另一侧数据。503 或 504 时保留另一侧的独立结果。仅最新一轮原对象通过 IsCurrent。
+
+WindowPreviews.Tests --squid-only Debug 通过。模拟 HTTP 覆盖 ProxyRead 越权拒绝、混合实例、伪造校验成功、缓存、单侧不可用、并发晚到、角色变化、撤权及生命周期取消。尚未切换生产客户端。
+
 ## P3-04 · 隔离运行与恢复状态接口
 
 新增固定 Helper 请求 SquidObserveRuntime 和隔离 GET GatewayProxyRoutes.Status。核对读取前后的服务身份，服务改变则丢弃实例引用，仍保留独立的恢复证据。运行与配置使用相同的作用域签名。服务、发布、服务控制、账号和包记录分别报告，完整摘要只说明所列证据覆盖完整，不保证无待恢复操作。PackagePending 仅表达既有包账本报告的待处理信号。原生校验、代理请求均明确为 not_observed。协议按实际证据重新计算摘要，拒绝凭空成功。

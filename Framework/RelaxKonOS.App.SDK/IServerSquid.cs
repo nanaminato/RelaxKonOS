@@ -3,6 +3,14 @@ using RelaxKonOS.Protocol.Proxy;
 
 namespace RelaxKonOS.AppSDK;
 
+public sealed record SquidWorkspaceObservation(SquidConfigurationObservation? Configuration, SquidRuntimeObservation? Runtime);
+
+public interface IServerSquidObservation
+{
+    Task<SquidWorkspaceObservation> ObserveAsync(CancellationToken ct);
+    bool IsCurrent(SquidWorkspaceObservation observation);
+}
+
 public interface IServerSquid
 {
     bool CanManage { get; }

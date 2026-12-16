@@ -24,6 +24,7 @@ internal static class SquidWorkspaceChecks
 {
     public static async Task VerifyCapabilityAsync()
     {
+        await SquidObservationChecks.RunAsync();
         var id = new AppId("relaxkonos.squid");
         var permissions = new CertificateCapabilityChecks.Permission(id.Value);
         var session = DispatchProxy.Create<IAuthSession, SquidCapabilityAuthFixture>();
