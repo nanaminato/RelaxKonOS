@@ -28,6 +28,9 @@ internal sealed class TailscaleObservationHttpChecks : IPrivilegedOperationTrans
 
     public Task<PrivilegedOperationResult> ExecuteAsync(PrivilegedOperationRequest request, CancellationToken cancellationToken)
     {
+        if (request.Operation == PrivilegedOperationKind.TailscaleLoginObserve)
+            return Task.FromResult(new PrivilegedOperationResult(true,
+                TailscaleLoginObservation: new(new string('C', 64), new string('D', 64), "NeedsLogin", true)));
         if (request.Operation == PrivilegedOperationKind.TailscaleControlRead)
             return Task.FromResult(new PrivilegedOperationResult(true, TailscaleControl:
                 new(new string('C', 64), true, true, new(true, false), true,
@@ -142,8 +145,50 @@ internal sealed class TailscaleObservationHttpChecks : IPrivilegedOperationTrans
         await Read("controller", HttpStatusCode.Forbidden);
         host.during = () => generation = Guid.NewGuid();
         await Read("observer", HttpStatusCode.Forbidden);
-        using var login = await http.PostAsync(TailscaleEndpoints.LoginOperations, null);
-        TestAssert.Assert(login.StatusCode == HttpStatusCode.NotFound && host.calls == 10, "Status pilot exposed login or retried");
+        TestAssert.Assert(host.calls == 10, "Observation retried");
+        host.during = null;
+        host.details = true;
+        async Task<TailscaleScopedPlan?> Prepare(string url, object body, HttpStatusCode expected, string role = "controller")
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Post, url)
+                { Content = JsonContent.Create(body, options: RelaxKonOsJsonOptions.Default) };
+            request.Headers.Add("X-Test-Role", role);
+            using var response = await http.SendAsync(request);
+            var json = await response.Content.ReadAsStringAsync();
+            TestAssert.Assert(response.StatusCode == expected && !json.Contains("private-") &&
+                !json.Contains(new string('C', 64)) && !json.Contains(host.node.Instance!),
+                $"Unexpected preparation reply {response.StatusCode}, expected {expected}");
+            if (!response.IsSuccessStatusCode) return null;
+            TestAssert.Assert(response.Headers.CacheControl?.NoStore == true, "Plan allowed caching");
+            return JsonSerializer.Deserialize<TailscaleScopedPlan>(json, RelaxKonOsJsonOptions.Default);
+        }
+        var change = new TailscaleScopedPrepare(Guid.NewGuid(), control.ScopeRef!, control.Revision!, "disconnect");
+        var url = TailscaleEndpoints.Operations;
+        await Prepare(url, change, HttpStatusCode.Forbidden, "observer");
+        await Prepare(TailscaleEndpoints.LoginOperations, change, HttpStatusCode.BadRequest);
+        await Prepare(url, new { change.OperationId, change.ScopeRef, change.ExpectedRevision, change.Action, raw = "caller" },
+            HttpStatusCode.BadRequest);
+        await Prepare(url, new { change.OperationId, change.ScopeRef, change.ExpectedRevision, action = "preferences",
+            preferences = new { acceptDns = true } }, HttpStatusCode.BadRequest);
+        await Prepare(url, change with { ExpectedRevision = "" }, HttpStatusCode.PreconditionRequired);
+        TestAssert.Assert(host.calls == 10, "Rejected request invoked the Helper");
+        await Prepare(url, change, HttpStatusCode.Conflict);
+        var fresh = await Control("controller");
+        change = change with { ScopeRef = fresh.ScopeRef!, ExpectedRevision = fresh.Revision! };
+        var prepared = await Prepare(url, change, HttpStatusCode.OK);
+        TestAssert.Assert(prepared?.Request == change && prepared.Before == TailscaleNodeState.Connected, "Lost reviewed control intent");
+        host.during = () => generation = Guid.NewGuid();
+        await Prepare(url, change, HttpStatusCode.Forbidden);
+        host.during = null;
+        host.node = host.node with { State = TailscaleNodeState.NeedsLogin, Status = new("observed", "1.0", "NeedsLogin") };
+        var service = await Control("controller");
+        var signIn = new TailscaleScopedPrepare(Guid.NewGuid(), service.ScopeRef!, service.Revision!, "login");
+        await Prepare(url, signIn, HttpStatusCode.BadRequest);
+        var login = await Prepare(TailscaleEndpoints.LoginOperations, signIn, HttpStatusCode.OK);
+        TestAssert.Assert(login?.Request == signIn && login.Before == TailscaleNodeState.NeedsLogin, "Service login plan mismatch");
+        host.node = host.node with { PendingChallenge = true };
+        await Prepare(TailscaleEndpoints.LoginOperations, signIn, HttpStatusCode.Conflict);
+        Console.WriteLine("PASS Tailscale stateless HTTP preparation, strict intent shape, stale generation and login isolation.");
         Console.WriteLine("PASS Tailscale HTTP role and grant separation, peer coverage, late revocation and connection change.");
     }
 }

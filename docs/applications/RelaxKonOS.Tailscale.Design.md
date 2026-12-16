@@ -46,7 +46,7 @@ Helper 的 TailscaleControlRead、TailscaleLoginObserve 在目录缺失时直接
 
 隔离 GET `/api/v1.0/tailscale/control` 返回 TailscaleControlView，将 login、connect、disconnect、preferences、logout 分开判定。状态与控制读取使用相同的 ScopeRef。引用绑定主机、主体、工作区、设备、应用、会话、连接代次、服务实例及可见节点和网络身份。待登录时只绑定服务。控制读取在原生基线两侧重新读取节点，并在慢操作后重查授权。未决挑战、缺少独立恢复通道或身份不一致时不发控制修订。未取得管理授权时不读取偏好或登录基线。对端覆盖不完整时阻断偏好编辑。
 
-[TailscaleControlReview](../../RelaxKonOS.Server/Tailscale/TailscaleControlReview.cs) 使用进程内随机密钥对范围和修订分别计算 HMAC，后者还绑定原生修订及宿主提供的管理和恢复证据。准备检查接收操作号、ScopeRef、ExpectedRevision、动作及对应偏好。缺失依据返回 428，重新读取后不一致返回 409。只向宿主内部返回原生修订。当前准备检查由隔离夹具调用，未接入生产提交或真实路径验证。
+[TailscaleControlReview](../../RelaxKonOS.Server/Tailscale/TailscaleControlReview.cs) 使用进程内随机密钥对范围和修订分别计算 HMAC，后者还绑定原生修订及宿主提供的管理和恢复证据。准备检查接收操作号、ScopeRef、ExpectedRevision、动作及对应偏好。缺失依据返回 428，重新读取后不一致返回 409。只向宿主内部返回原生修订。隔离 POST `/api/v1.0/tailscale/operations` 仅接受 connect、disconnect、preferences、logout，POST `/api/v1.0/tailscale/login/operations` 仅接受 login。请求须符合 TailscaleScopedPrepare，拒绝附加字段、重复字段和不完整的偏好。准备阶段不打开操作日志、不分派命令。响应 TailscaleScopedPlan 包含原始请求、原节点状态、偏好变更前值、过期时间和 ReviewId。有效期最长两分钟，且不超过恢复证据的有效期。具体出口地址还要求两轮均唯一匹配同一可用候选节点，节点身份参与评审签名。重验时重新读取原生修订和范围，不能通过修改请求或过期时间续期。签名密钥不落盘，Core 重启后需重新预览。尚未映射隔离 Execute，也未切换生产路由。
 
 ### 隔离宿主的公共观察接口
 

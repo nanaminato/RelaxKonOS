@@ -39,3 +39,27 @@ public sealed record TailscaleScopedPrepare(
     [property: JsonRequired] string ExpectedRevision,
     [property: JsonRequired] string Action,
     TailscalePreferences? Preferences = null);
+
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record TailscaleScopedPlan(
+    [property: JsonRequired] TailscaleScopedPrepare Request,
+    [property: JsonRequired, JsonConverter(typeof(ObservationEnumConverter<TailscaleNodeState>))] TailscaleNodeState Before,
+    [property: JsonRequired, JsonIgnore(Condition = JsonIgnoreCondition.Never)] TailscalePreferences? PreviousPreferences,
+    [property: JsonRequired] DateTimeOffset ExpiresAt,
+    [property: JsonRequired] string ReviewId) : IJsonOnDeserialized
+{
+    public void OnDeserialized()
+    {
+        static bool Token(string? value) => value is { Length: 64 } && value.All(char.IsAsciiHexDigitUpper);
+        ObservationGuard.Require(Request != null && Request.OperationId != Guid.Empty && Token(ReviewId) &&
+            Token(Request.ScopeRef) && Token(Request.ExpectedRevision) && ExpiresAt != default && ExpiresAt.Offset == TimeSpan.Zero &&
+            (Request.Action == "preferences") == (Request.Preferences != null) &&
+            (Request.Action == "preferences") == (PreviousPreferences != null) && Request.Action switch
+            {
+                "login" => Before == TailscaleNodeState.NeedsLogin,
+                "connect" or "disconnect" or "preferences" or "logout" =>
+                    Before is TailscaleNodeState.Offline or TailscaleNodeState.Connected,
+                _ => false
+            });
+    }
+}

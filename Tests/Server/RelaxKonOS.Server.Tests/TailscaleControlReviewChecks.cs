@@ -43,7 +43,23 @@ internal sealed class TailscaleControlReviewChecks : ITailscaleNodeReader
         Task<TailscaleControlView> Read() => review.ReadAsync(grant, default);
         var view = await Read();
         var request = new TailscaleScopedPrepare(Guid.NewGuid(), view.ScopeRef!, view.Revision!, "connect");
-        Task<string> Require(TailscaleScopedPrepare r) => review.RequireRevisionAsync(grant, r, default);
+        async Task<string> Require(TailscaleScopedPrepare r)
+        {
+            var prepared = await review.PrepareAsync(grant, r, default);
+            return await review.RevalidateAsync(grant, prepared, default);
+        }
+        async Task Stale(TailscaleScopedPlan plan)
+        {
+            try { await review.RevalidateAsync(grant, plan, default); }
+            catch (TailscaleControlException ex) when (ex.StatusCode == 409) { return; }
+            throw new Exception("Altered or stale plan revalidated");
+        }
+        var prepared = await review.PrepareAsync(grant, request, default);
+        TestAssert.Assert(prepared.ExpiresAt == proof.ValidUntil, "Plan exceeded recovery proof lifetime");
+        await Stale(prepared with { Request = request with { OperationId = Guid.NewGuid() } });
+        await Stale(prepared with { Request = request with { Action = "logout" } });
+        await Stale(prepared with { ExpiresAt = DateTimeOffset.UtcNow.AddSeconds(-1) });
+        await Stale(prepared with { ExpiresAt = prepared.ExpiresAt.AddSeconds(10) });
         async Task Reject(TailscaleScopedPrepare r, int code = 409)
         {
             try { await Require(r); }
@@ -102,6 +118,17 @@ internal sealed class TailscaleControlReviewChecks : ITailscaleNodeReader
         reader.during = null;
         reader.node = original with { Status = status with { Self = status.Self! with { LastSeen = DateTimeOffset.UtcNow } } };
         TestAssert.Assert(await Require(request) == baseline.Revision, "Volatile timestamp invalidated a stable node");
+        var exit = new TailscalePeerDto("exit", "gateway", "gateway.test", ["100.64.1.2"], true, false, ExitNodeOption: true);
+        reader.node = original with { Status = status with { Peers = [exit] } };
+        var preference = request with { Action = "preferences", Preferences = baseline.Preferences! with { ExitNode = "100.64.1.2" } };
+        var edit = await review.PrepareAsync(grant, preference, default);
+        TestAssert.Assert(edit.PreviousPreferences == baseline.Preferences, "Missing previous preferences");
+        await Stale(edit with { Request = preference with { Preferences = preference.Preferences! with { ShieldsUp = true } } });
+        reader.node = original with { Status = status with { Peers = [exit with { Id = "new-owner" }] } };
+        await Stale(edit);
+        reader.node = original with { Status = status with { Peers = [exit, exit with { Id = "duplicate" }] } };
+        await Reject(preference);
+        await Reject(preference with { Preferences = preference.Preferences! with { ExitNode = "invalid" } }, 400);
         reader.node = original with { PeersComplete = false, Status = status with { Peers = null } };
         await Reject(request with { Action = "preferences", Preferences = baseline.Preferences });
         var controls = reader.controls;
@@ -113,7 +140,7 @@ internal sealed class TailscaleControlReviewChecks : ITailscaleNodeReader
             reader.controls == controls, "Login did not bind the signed-out service");
         reader.node = reader.node with { PendingChallenge = true };
         await Reject(signIn);
-        TestAssert.Assert(reader.logins == 2, "Pending challenge caused an extra login probe");
+        TestAssert.Assert(reader.logins == 3, "Pending challenge caused an extra login probe");
         Console.WriteLine("PASS Tailscale scoped control: owner, service, network, preferences, recovery, late change and login separation.");
     }
 }

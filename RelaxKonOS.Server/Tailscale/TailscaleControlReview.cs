@@ -53,8 +53,20 @@ internal sealed class TailscaleControlReview(ITailscaleNodeReader reader, TimePr
     internal async Task<TailscaleControlView> ReadAsync(TailscaleReadGrant grant, CancellationToken ct) =>
         (await EvaluateAsync(grant, ct)).View;
 
-    internal async Task<string> RequireRevisionAsync(TailscaleReadGrant grant, TailscaleScopedPrepare request,
-        CancellationToken ct)
+    internal async Task<TailscaleScopedPlan> PrepareAsync(TailscaleReadGrant grant, TailscaleScopedPrepare request,
+        CancellationToken ct) => (await BindAsync(grant, request, null, ct)).Plan;
+
+    internal async Task<string> RevalidateAsync(TailscaleReadGrant grant, TailscaleScopedPlan plan, CancellationToken ct)
+    {
+        plan.OnDeserialized();
+        if (plan.ExpiresAt <= clock.GetUtcNow()) throw new TailscaleControlException(409, "tailscale.plan_expired");
+        var verified = await BindAsync(grant, plan.Request, plan.ExpiresAt, ct);
+        if (verified.Plan != plan) throw new TailscaleControlException(409, "tailscale.revision_conflict");
+        return verified.Native;
+    }
+
+    private async Task<(TailscaleScopedPlan Plan, string Native)> BindAsync(TailscaleReadGrant grant,
+        TailscaleScopedPrepare request, DateTimeOffset? originalExpiry, CancellationToken ct)
     {
         if (!grant.Manage) throw new UnauthorizedAccessException();
         if (request.OperationId == Guid.Empty || !Actions.Contains(request.Action) ||
@@ -62,21 +74,30 @@ internal sealed class TailscaleControlReview(ITailscaleNodeReader reader, TimePr
             throw new TailscaleControlException(400, "tailscale.invalid_request");
         if (string.IsNullOrWhiteSpace(request.ScopeRef) || string.IsNullOrWhiteSpace(request.ExpectedRevision))
             throw new TailscaleControlException(428, "tailscale.revision_required");
-        var (view, native) = await EvaluateAsync(grant, ct);
+        var (view, native, validUntil, peer) = await EvaluateAsync(grant, ct, request.Preferences);
         if (native == null || request.ScopeRef != view.ScopeRef || request.ExpectedRevision != view.Revision ||
             !view.Actions.Any(a => a.Action == request.Action && a.Availability == ActionAvailability.RequiresConfirmation))
             throw new TailscaleControlException(409, "tailscale.revision_conflict");
-        return native;
+        var expires = originalExpiry ?? clock.GetUtcNow().AddMinutes(2);
+        if (expires > validUntil) expires = validUntil;
+        if (expires <= clock.GetUtcNow()) throw new TailscaleControlException(409, "tailscale.plan_expired");
+        var previous = request.Action == "preferences" ? view.Preferences : null;
+        var ticket = Digest(new { request, view.State, previous, expires, peer });
+        return (new(request, view.State, previous, expires, ticket), native);
     }
 
-    private async Task<(TailscaleControlView View, string? Native)> EvaluateAsync(TailscaleReadGrant grant, CancellationToken ct)
+    private sealed record Evaluation(TailscaleControlView View, string? Native = null,
+        DateTimeOffset ValidUntil = default, string? Peer = null);
+
+    private async Task<Evaluation> EvaluateAsync(TailscaleReadGrant grant, CancellationToken ct,
+        TailscalePreferences? desired = null)
     {
         await CheckAsync(grant, ct);
         var first = await reader.ReadAsync(ct);
         await CheckAsync(grant, ct);
         first.OnDeserialized();
-        (TailscaleControlView, string?) Block(string reason) =>
-            (new(null, null, first.State, null, Actions.Select(a => Decision(a, reason)).ToArray()), null);
+        Evaluation Block(string reason) =>
+            new(new(null, null, first.State, null, Actions.Select(a => Decision(a, reason)).ToArray()));
         if (!grant.Manage) return Block("management_required");
         var reference = Reference(grant, first);
         if (reference == null) return Block(first.PendingChallenge ? "login_pending" : "identity_unavailable");
@@ -131,10 +152,28 @@ internal sealed class TailscaleControlReview(ITailscaleNodeReader reader, TimePr
         var view = new TailscaleControlView(reference, revision, first.State, control?.Preferences,
             Actions.Select(action => Decision(action, Reason(action))).ToArray());
         view.OnDeserialized();
-        return (view, native);
+        string? peer = null;
+        if (desired != null && !login)
+        {
+            if (desired.Unattended && control!.Platform != "windows")
+                throw new TailscaleControlException(400, "tailscale.invalid_request");
+            if (desired.ExitNode is { } target && target != "auto:any")
+            {
+                if (!System.Net.IPAddress.TryParse(target, out var address) || address.ToString() != target ||
+                    target.Contains('%')) throw new TailscaleControlException(400, "tailscale.invalid_request");
+                string? Candidate(TailscaleNodeSample sample)
+                {
+                    var candidates = sample.Status?.Peers?.Where(p => p.Addresses?.Contains(target) == true).ToArray();
+                    return candidates is [{ ExitNodeOption: true, Expired: false } candidate] ? candidate.Id : null;
+                }
+                peer = Candidate(first);
+                if (peer == null || Candidate(last) != peer) return Block("exit_node_unavailable");
+            }
+        }
+        return new(view, native, proof.ValidUntil, peer);
 
         static bool Valid(string? value) => value is { Length: 64 } && value.All(char.IsAsciiHexDigitUpper);
-        async Task<(TailscaleControlView, string?)> DeniedAsync(string reason)
+        async Task<Evaluation> DeniedAsync(string reason)
         {
             await CheckAsync(grant, ct);
             return Block(reason);

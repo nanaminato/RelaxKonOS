@@ -1,4 +1,6 @@
 using System.Security.Claims;
+using System.Text.Json;
+using System.Text.Json.Serialization;
 using RelaxKonOS.Protocol.Common;
 using RelaxKonOS.Protocol.Privileged;
 using RelaxKonOS.Protocol.Tailscale;
@@ -12,9 +14,16 @@ using static RelaxKonOS.Protocol.Tailscale.TailscaleNodeState;
 
 namespace RelaxKonOS.Server.Endpoints;
 
-// The observation-only host maps this instead of the production status and control group.
+// The isolated host maps this instead of the production status and control group.
 internal static class TailscaleObservationEndpoints
 {
+    private static readonly JsonSerializerOptions Wire = new(RelaxKonOsJsonOptions.Default)
+    {
+        AllowDuplicateProperties = false, RespectRequiredConstructorParameters = true,
+        UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
+        PropertyNameCaseInsensitive = false, NumberHandling = JsonNumberHandling.Strict
+    };
+
     internal static void AddTailscaleObservation(this IServiceCollection services) =>
         services.AddSingleton(sp => ModuleServiceProxy<ITailscaleNodeReader>.Create(
             sp.GetRequiredService<ModuleResidencyCoordinator>(), TailscaleModule.ModuleId));
@@ -31,8 +40,16 @@ internal static class TailscaleObservationEndpoints
             ITailscaleNodeReader reader, IHostElevationSessionStore grants, TimeProvider clock, CancellationToken ct) =>
             ReadAsync(true, http, scopes, reader, grants, clock, ct)).RequireAuthorization(policy.ReadPolicy);
 
+        routes.MapPost(TailscaleEndpoints.Operations, (HttpContext http, ObservationScopeFactory scopes,
+            ITailscaleNodeReader reader, IHostElevationSessionStore grants, TimeProvider clock, CancellationToken ct) =>
+            ReadAsync(true, http, scopes, reader, grants, clock, ct, login: false)).RequireAuthorization(policy.ReadPolicy);
+        routes.MapPost(TailscaleEndpoints.LoginOperations, (HttpContext http, ObservationScopeFactory scopes,
+            ITailscaleNodeReader reader, IHostElevationSessionStore grants, TimeProvider clock, CancellationToken ct) =>
+            ReadAsync(true, http, scopes, reader, grants, clock, ct, login: true)).RequireAuthorization(policy.ReadPolicy);
+
         async Task<IResult> ReadAsync(bool control, HttpContext http, ObservationScopeFactory scopes,
-            ITailscaleNodeReader reader, IHostElevationSessionStore grants, TimeProvider clock, CancellationToken ct)
+            ITailscaleNodeReader reader, IHostElevationSessionStore grants, TimeProvider clock, CancellationToken ct,
+            bool? login = null)
         {
             http.Response.Headers.CacheControl = "no-store";
             if (http.Request.Query.Count != 0) return Results.BadRequest();
@@ -51,7 +68,21 @@ internal static class TailscaleObservationEndpoints
             if (control)
             {
                 var review = new TailscaleControlReview(reader, clock, Current, inspect);
-                try { return Results.Ok(await review.ReadAsync(grant, ct)); }
+                try
+                {
+                    if (login == null) return Results.Ok(await review.ReadAsync(grant, ct));
+                    if (!grant.Manage) return Results.Forbid();
+                    if (!http.Request.HasJsonContentType()) return Results.BadRequest();
+                    var request = await http.Request.ReadFromJsonAsync<TailscaleScopedPrepare>(Wire, ct);
+                    if (request == null || (request.Action == "login") != login.Value) return Results.BadRequest();
+                    return Results.Ok(await review.PrepareAsync(grant, request, ct));
+                }
+                catch (JsonException) { return Results.BadRequest(); }
+                catch (TailscaleControlException error)
+                {
+                    return Results.Problem(statusCode: error.StatusCode, title: error.ProblemCode,
+                        extensions: new Dictionary<string, object?> { ["problemCode"] = error.ProblemCode });
+                }
                 catch (UnauthorizedAccessException) { return Results.Forbid(); }
             }
             var sample = await reader.ReadAsync(ct);

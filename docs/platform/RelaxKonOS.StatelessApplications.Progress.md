@@ -1,5 +1,9 @@
 # 内置应用无状态化实施记录
 
+## P3-03 · 隔离 HTTP 无状态准备
+
+Server.Tests --tailscale-observation-only 和 --observations-only 通过。覆盖控制与登录分路、严格请求、过期与篡改、同一出口地址换节点、重复候选、原生修订和权限代次变化。Kestrel 夹具仅允许只读 Helper 操作，未加载执行程序集。未接入真实管理通道或写入。
+
 ## P3-03 · 节点和服务控制引用
 
 Server.Tests --tailscale-observation-only、--observations-only 通过。隔离 GET control 返回五项动作，状态与控制范围一致。准备检查覆盖主体、工作区、设备、会话、应用、主机、连接代次、服务实例、网络、节点、偏好、恢复证据及授权漂移，排除 LastSeen 变化。尚未发布提交端点，独立恢复路径由夹具提供。
