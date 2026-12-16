@@ -63,11 +63,13 @@ class EventAlertBrowser(private val repository: EventAlertRepository, private va
         mutableState.update { it.copy(confirmation = null, active = false, loading = false, detailLoading = false, actionBusy = false, alerts = emptyList(), events = emptyList(), detail = null, summary = null, readResult = null, nextPageFailed = false, nextCursor = null, pagesLoaded = 0, checkedAtMillis = null) }
     }
     fun filters(eventsMode: Boolean, alertQuery: AlertQuery, eventQuery: EventQuery) {
-        if (mutableState.value.actionBusy) return
+        val before = mutableState.value
+        if (before.actionBusy) return
+        if (before.eventsMode == eventsMode && before.alertQuery == alertQuery && before.eventQuery == eventQuery) return
         generation++; selection++; pageJob?.cancel(); detailJob?.cancel()
         mutableState.update { it.copy(confirmation = null, eventsMode = eventsMode, alertQuery = alertQuery, eventQuery = eventQuery,
             alerts = emptyList(), events = emptyList(), nextCursor = null, pagesLoaded = 0, checkedAtMillis = null,
-            nextPageFailed = false, readResult = null, selectedId = null, detail = null, actionResult = null, unknown = false) }
+            nextPageFailed = false, readResult = null, selectedId = null, detailLoading = false, detail = null, actionResult = null, unknown = false) }
         refresh()
     }
     fun refresh() = load(more = false)

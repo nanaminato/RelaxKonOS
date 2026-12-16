@@ -213,12 +213,22 @@ class AlertRecoveryFlowTest {
         rule.onNodeWithText(text(R.string.event_center_more_failed)).performScrollTo().assertIsDisplayed()
         rule.onNodeWithText(text(R.string.alert_deployment_failed)).assertExists()
         rule.onNodeWithText("private page detail").assertDoesNotExist()
+        rule.onNode(hasText(text(R.string.operations_alerts)) and hasClickAction()).performScrollTo().performClick()
+        rule.onNodeWithText(text(R.string.event_center_more_failed)).performScrollTo().assertIsDisplayed()
         rule.runOnIdle { failPage = false }
         rule.onNodeWithText(text(R.string.common_retry)).performScrollTo().performClick()
         rule.waitUntil(5_000) { browser.state.value.pagesLoaded == 2 }
         rule.onNodeWithText(text(R.string.event_center_more_failed)).assertDoesNotExist()
+        rule.runOnIdle { browser.select("review-alert") }
+        rule.waitUntil(5000) { browser.state.value.detail != null }
+        val all = rule.onAllNodes(hasText(text(R.string.event_center_all)) and hasClickAction())
+        all.assertCountEquals(2)
+        all[0].performScrollTo().performClick()
+        all[1].performScrollTo().performClick()
         rule.onNodeWithText(text(R.string.event_center_paused)).performScrollTo().assertIsDisplayed()
         rule.runOnIdle {
+            assertEquals("review-alert", browser.state.value.selectedId)
+            assertTrue(browser.state.value.detail is ApiResult.Success)
             assertEquals(listOf(null, "next", "next"), cursors)
             assertEquals(listOf("review-alert", "second"), browser.state.value.alerts.map { it.id })
             assertEquals(0, writes)
