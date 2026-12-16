@@ -40,6 +40,7 @@
     <Compile Include="../../../RelaxKonOS.PrivilegedHelper/SquidListenerValidation.cs" Link="SquidListenerValidation.cs" />
     <Compile Include="../../../RelaxKonOS.PrivilegedHelper/SquidNativeValidation.cs" Link="SquidNativeValidation.cs" />
     <Compile Include="../../../RelaxKonOS.PrivilegedHelper/SquidValidationTree.cs" Link="SquidValidationTree.cs" />
+    <Compile Include="../../../RelaxKonOS.PrivilegedHelper/SquidListenerTransaction.cs" Link="SquidListenerTransaction.cs" />
     <Compile Include="../../../RelaxKonOS.PrivilegedHelper/SquidListenerPatch.cs" Link="SquidListenerPatch.cs" />
     <Compile Include="../../../RelaxKonOS.PrivilegedHelper/SquidLinuxSource.cs" Link="SquidLinuxSource.cs" />
     <Compile Include="../../../RelaxKonOS.PrivilegedHelper/SquidNativeGraph.cs" Link="SquidNativeGraph.cs" />

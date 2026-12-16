@@ -19,6 +19,7 @@ internal static class SquidGatewayChecks
 {
     public static async Task RunAsync()
     {
+        await SquidListenerTransactionChecks.RunAsync();
         await SquidRecoveryProbeChecks.RunAsync();
         await SquidInstanceChecks.RunAsync();
         await SquidNativeGraphChecks.RunAsync();
