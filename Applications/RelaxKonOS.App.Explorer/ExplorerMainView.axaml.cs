@@ -71,9 +71,18 @@ public partial class ExplorerMainView : UserControl, IExplorerBrowserView
         _computerOverview.IsVisible = show;
         EntriesScrollViewer.IsVisible = !show && !CloudBrowser.IsVisible;
         if (!show || ViewModel is not { } model) return;
+        var previous = _computerOverview.Cards.FirstOrDefault(button => button.IsFocused)?.Tag as ComputerDriveCard;
         var matches = FileName.CreateFilter(model.SearchText);
         _computerOverview.Update(model.Entries, _cloudAccounts.Where(account => matches(account.Name)),
             Localize, model.FormatDriveCapacity, !string.IsNullOrWhiteSpace(model.SearchText), model.IsBusy);
+        if (previous is null) return;
+
+        // Names and positions can change during a refresh. Never focus a different account.
+        var target = _computerOverview.Cards.FirstOrDefault(button =>
+            button.Tag is ComputerDriveCard card && card.ConnectionId == previous.ConnectionId && card.Path == previous.Path);
+        _computerOverview.UpdateLayout();
+        if (target is null) EditAddressButton.Focus(NavigationMethod.Directional);
+        else if (target.Focus(NavigationMethod.Directional)) target.BringIntoView();
     }
 
     private void ComputerEntriesChanged(object? sender, System.Collections.Specialized.NotifyCollectionChangedEventArgs e)
@@ -555,7 +564,6 @@ public partial class ExplorerMainView : UserControl, IExplorerBrowserView
 
     private IExplorerBrowserModel? ViewModel => DataContext as IExplorerBrowserModel;
 
-    /// <summary>地址栏回车跳转。</summary>
     private void FocusLocation()
     {
         if (!_computerOverview.IsVisible)

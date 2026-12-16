@@ -69,7 +69,7 @@ public sealed class ComputerOverviewView : ScrollViewer
             layout.Children.Add(new ExplorerIcon { TreeIconKind = TreeNodeIconKind.Drive, Width = 36, Height = 36, VerticalAlignment = VerticalAlignment.Center });
             Grid.SetColumn(text, 1);
             layout.Children.Add(text);
-            var button = new Button { Content = layout, HorizontalAlignment = HorizontalAlignment.Stretch, MinHeight = 112, Padding = new Thickness(14),
+            var button = new Button { Tag = card, Content = layout, HorizontalAlignment = HorizontalAlignment.Stretch, MinHeight = 112, Padding = new Thickness(14),
                 Margin = new Thickness(0, 0, 12, 12), CornerRadius = new CornerRadius(8), HorizontalContentAlignment = HorizontalAlignment.Stretch };
             button.SizeChanged += (_, e) =>
             {

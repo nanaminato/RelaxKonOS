@@ -837,7 +837,19 @@ internal static class FusedApplicationChecks
                     host.FocusManager?.GetFocusedElement() is Button { IsEffectivelyVisible: true } activeButton &&
                     (withDrive ? overview.IsVisualAncestorOf(activeButton) : activeButton.Name == "EditAddressButton"),
                     $"Escape on This PC returns to an available control (drive={withDrive}, focus={host.FocusManager?.GetFocusedElement()}).");
-                if (!withDrive)
+                if (withDrive)
+                {
+                    fake.PendingDrives = new();
+                    fake.PendingDrives.SetResult([new DriveDto("A", "/mnt/data", 2048, 512, true, true),
+                        new DriveDto("Z", "/", 4096, 1024, true, true)]);
+                    explorer.RefreshCommand.ExecuteAsync(null).GetAwaiter().GetResult(); Pump();
+                    fake.PendingDrives = null;
+                    var refreshed = overview.GetVisualDescendants().OfType<Button>().Single(button => button.IsFocused);
+                    Check(Avalonia.Automation.AutomationProperties.GetName(refreshed) == "Z" &&
+                        Avalonia.Automation.AutomationProperties.GetHelpText(refreshed) == "/",
+                        "Refreshing drive capacity and labels retains the focused path after reordering.");
+                }
+                else
                 {
                     Check(overview.GetVisualDescendants().OfType<TextBlock>().Any(text => text.Name == "ComputerEmpty"),
                         "Empty This PC exposes its empty state.");
@@ -896,7 +908,20 @@ internal static class FusedApplicationChecks
                     clearComputer.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent)); Pump();
                     Check(explorer.SearchText == "" && overview.GetVisualDescendants().OfType<Button>().Count() == 2 &&
                         overview.IsKeyboardFocusWithin, "Clearing restores both accounts and visible focus.");
+                    var alpha = new CloudConnectionDto(Guid.NewGuid(), "Media", "WebDAV", false);
+                    var beta = alpha with { Id = Guid.NewGuid() };
+                    explorerView.SetCloudAccounts([alpha, beta]); Pump();
+                    Check(overview.GetVisualDescendants().OfType<Button>().Last().Focus(NavigationMethod.Tab),
+                        "The second same-name cloud account accepts keyboard focus.");
+                    explorerView.SetCloudAccounts([beta, alpha]); Pump();
+                    Check(overview.GetVisualDescendants().OfType<Button>().First().IsFocused,
+                        "Reordering same-name accounts preserves focus by connection ID.");
                     Resize(explorerWindow, 320); Pump();
+                    Check(overview.GetVisualDescendants().OfType<Button>().First().IsFocused,
+                        "Resizing preserves the focused account.");
+                    explorerView.SetCloudAccounts([alpha]); Pump();
+                    Check(explorerView.FindControl<Button>("EditAddressButton")!.IsFocused,
+                        "Removing the focused account never targets its same-name neighbor.");
                     overview.Width = double.NaN;
                     explorerView.SetCloudAccounts(null);
                 }
