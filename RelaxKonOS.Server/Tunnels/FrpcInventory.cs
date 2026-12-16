@@ -93,8 +93,10 @@ internal sealed partial class FrpcObserver
             };
             var bind = ActionDecisionEvaluator.Evaluate("frpc.bind", manage && row.CanBind, true, true,
                 binding != null ? "frpc.alreadyBound" : null);
+            var unbind = ActionDecisionEvaluator.Evaluate("frpc.unbind", manage && row.CanBind, true, true,
+                binding == null ? "frpc.notBound" : null);
             items.Add(new(Locator(scope, row, view.Instance.InstanceRef) + view.Instance.InstanceRef, view.Instance.Revision, origin,
-                view.ConfigurationGap, bind, binding == null ? null : new(binding.Id, binding.ProfileId, binding.ProfileRevision)));
+                view.ConfigurationGap, bind, unbind, binding == null ? null : new(binding.Id, binding.ProfileId, binding.ProfileRevision)));
             if (view.ConfigurationGap) issues.Add(new(source, "frpc.configurationGap", false));
             await store.AuditReadAsync(scope, row, ct);
         }

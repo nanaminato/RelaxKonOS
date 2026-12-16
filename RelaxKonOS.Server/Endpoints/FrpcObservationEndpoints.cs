@@ -60,13 +60,13 @@ internal static class FrpcObservationEndpoints
                         {
                             var id = await store.BindAsync(scope, row.Target, new(bind.ProfileId, bind.ProfileRevision,
                                 reference![64..], bind.Revision), observer, CanManage, ct);
-                            result = id == null ? null : new FrpcBindingDto(id.Value, bind.ProfileId, bind.ProfileRevision);
+                            result = id == null ? null : new FrpcBindingReceipt(reference!, id.Value, false, bind.ProfileId, bind.ProfileRevision);
                         }
                         else if (unlink != null)
                         {
                             // Removal addresses the platform binding, even when its service is offline.
                             result = await store.UnbindAsync(scope, row.Target, unlink.BindingId, CanManage, ct)
-                                ? unlink.BindingId : null;
+                                ? new FrpcBindingReceipt(reference!, unlink.BindingId, true, null, null) : null;
                         }
                         else
                         {

@@ -1,5 +1,11 @@
 # 内置应用无状态化实施记录
 
+## P3-05 · 桌面 SDK 与绑定回执
+
+[SDK](../../Framework/RelaxKonOS.App.SDK/ServerFrpcObservation.cs) 与[客户端权限实现](../../Client/RelaxKonOS.Client/Services/AppPermissions/ServerFrpcObservationCapability.cs) 分开取得授权实例和个人草稿，分别保留服务不可用的缺口。核对主机、会话、角色与应用授权代次，丢弃被刷新取代的响应。详情读取失败使原选择失效。绑定与解绑分别使用服务端动作决策，调用只接受本次列表中原始条目。提交前消费选择，校验回执的实例、操作方向及相关编号和修订，结果不明时不自动重试。
+
+Server.Tests --observations-only 与 WindowPreviews.Tests --tunnels-scope-only Debug 构建及运行通过。Kestrel 检查双向回执，客户端模拟传输覆盖缓存、重复实例、缺口、权限撤销、晚到响应、伪造选择、详情漂移后零提交、回执串用和重复提交。未注册生产客户端，实际桌面交互与实机联调待验。
+
 ## P3-05 · 按授权清单读取与绑定的隔离 HTTP 接口
 
 [FrpcObservationEndpoints](../../RelaxKonOS.Server/Endpoints/FrpcObservationEndpoints.cs) 在隔离宿主提供 drafts、instances、instances/{instanceRef}/proxies、bindings 和 bindings/remove。草稿只返回自身编号、名称、修订和认证方式。实例按已授权目标逐项观察并审计，超过 64 个目标拒绝不完整枚举。观察使用公共摘要，配置缺口和实例不可用分别表示。引用签名覆盖会话、授权代次、来源和原生实例。绑定要求 TunnelsManage、目标 Bind 权限、草稿归属与双修订复核。解除关联仅删除对应平台记录。

@@ -98,13 +98,20 @@ internal static class FrpcHttpChecks
         await Send(TunnelApiRoutes.Bind, HttpStatusCode.Forbidden, "observer", bind);
         await Send(TunnelApiRoutes.Bind, HttpStatusCode.BadRequest, "controller", new { bind, token = "private" });
         await Send(TunnelApiRoutes.Bind, HttpStatusCode.Conflict, "controller", bind with { ProfileRevision = 2 });
-        var linked = JsonSerializer.Deserialize<FrpcBindingDto>(await Send(TunnelApiRoutes.Bind, HttpStatusCode.OK,
+        var receipt = JsonSerializer.Deserialize<FrpcBindingReceipt>(await Send(TunnelApiRoutes.Bind, HttpStatusCode.OK,
             "controller", bind), RelaxKonOsJsonOptions.Default)!;
-        if ((await List()).Items.Single().Binding != linked) throw new Exception("Missing binding");
+        if (receipt.InstanceRef != item.InstanceRef || receipt.Removed || receipt.ProfileId != draft.Id ||
+            receipt.ProfileRevision != draft.Revision) throw new Exception("Wrong binding receipt");
+        var linked = new FrpcBindingDto(receipt.BindingId, draft.Id, draft.Revision);
+        if ((await List()).Items.Single().Binding != linked ||
+            (await List("controller")).Items.Single().Unbind.Availability != ActionAvailability.RequiresConfirmation)
+            throw new Exception("Missing binding");
         var forged = item.InstanceRef[..^1] + (item.InstanceRef[^1] == '0' ? '1' : '0');
         await Send(TunnelApiRoutes.Unbind, HttpStatusCode.Forbidden, "controller", new UnbindFrpcProfileRequest(forged, linked.Id));
         if ((await List()).Items.Single().Binding != linked) throw new Exception("Tampered reference removed binding");
-        await Send(TunnelApiRoutes.Unbind, HttpStatusCode.OK, "controller", new UnbindFrpcProfileRequest(item.InstanceRef, linked.Id));
+        var removed = JsonSerializer.Deserialize<FrpcBindingReceipt>(await Send(TunnelApiRoutes.Unbind, HttpStatusCode.OK,
+            "controller", new UnbindFrpcProfileRequest(item.InstanceRef, linked.Id)), RelaxKonOsJsonOptions.Default);
+        if (removed != new FrpcBindingReceipt(item.InstanceRef, linked.Id, true, null, null)) throw new Exception("Wrong unlink receipt");
         if ((await List()).Items.Single().Binding != null) throw new Exception("Binding not removed");
         if (!await store.RevokeAsync(scope, scope, target, generation, (_, _, _, _) => Task.FromResult(true), default))
             throw new Exception("Revoke failed");
