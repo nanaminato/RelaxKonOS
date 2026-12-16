@@ -5,7 +5,7 @@ using Microsoft.Win32.SafeHandles;
 namespace RelaxKonOS.PrivilegedHelper;
 
 // Only trusted service discovery supplies the entry. No caller-controlled physical root.
-internal sealed class SquidLinuxSource : ISquidSource
+internal sealed partial class SquidLinuxSource : ISquidSource
 {
     private const int PathOnly = 1 << 21, CloseOnExec = 1 << 19, EmptyPath = 0x1000;
     private const uint BasicStats = 0x7ff;

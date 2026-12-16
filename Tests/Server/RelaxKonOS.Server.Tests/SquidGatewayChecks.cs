@@ -19,6 +19,7 @@ internal static class SquidGatewayChecks
 {
     public static async Task RunAsync()
     {
+        await SquidInstanceChecks.RunAsync();
         await SquidNativeGraphChecks.RunAsync();
         foreach (var system in RelaxKonOS.Protocol.ServerCenter.ServerHostPlatformSupport.SupportedLinuxSystems)
         {

@@ -1,5 +1,11 @@
 # 内置应用无状态化实施记录
 
+## P3-04 · 固定服务入口与连续性检查
+
+[SquidInstanceProbe](../../RelaxKonOS.PrivilegedHelper/SquidInstanceProbe.cs) 与 [Linux 采集器](../../RelaxKonOS.PrivilegedHelper/SquidLinuxInstance.cs) 仅检查 squid.service。限定单个 ExecStart、固定二进制、已支持的字面参数和绝对配置入口。运行时核对 MainPID、InvocationID、进程根、挂载命名空间、可执行文件身份与进程参数。未显式指定 -f 时仅在支持的发行版核对最终二进制和标准配置文件的 dpkg 归属，此证据不证明安装所有权或允许管理。服务前后不一致或完整文件图两次读取结果不一致时丢弃图。
+
+Helper 和 Server.Tests Debug 构建、--squid-only 通过。样本验证停止、缺失、参数冲突、重复来源、默认归属、进程替换、晚到重启和文件变化。真实 systemd 输出、发行版包默认路径和进程命名空间仍须 Linux 补验，非标准参数和沙箱实例保守拒绝。
+
 ## P3-04 · 有序指令与认证来源投影
 
 [SquidDirectiveProjection](../../RelaxKonOS.PrivilegedHelper/SquidDirectiveProjection.cs) 在 Helper 内将来源、声明和 ACL 分组编号。保留重复声明、引用顺序、否定条件和未知指令位置。仅识别明确的监听端口和项目渲染器的固定 NCSA 声明，缺失来源、混合认证或不支持的语法返回未知。投影不输出原文件路径、认证参数、账号值或任意指令参数。声明不能用来证明实际监听、认证成功或账号清单完整。
