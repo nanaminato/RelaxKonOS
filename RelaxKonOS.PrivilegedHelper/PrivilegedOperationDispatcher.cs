@@ -180,6 +180,8 @@ public static partial class PrivilegedOperationExecutor
                 return OperatingSystem.IsWindows()
                     ? await WindowsManagedRuntimeHost.PinnedNginxAsync(request, policy.WindowsRuntimes)
                     : Fail(64, PrivilegedProblemCode.UnsupportedOperation, "nginx archive host unsupported");
+            case PrivilegedOperationKind.SquidObserveConfiguration:
+                return await SquidObservationOperation.ExecuteAsync(request, SquidLinuxSource.ObserveInstanceAsync);
             case PrivilegedOperationKind.SquidStatus or PrivilegedOperationKind.SquidApplyConfiguration
                 or PrivilegedOperationKind.SquidConfigurationReceipt or PrivilegedOperationKind.SquidLifecycleReceipt or PrivilegedOperationKind.SquidTrackedLifecycle
                 or PrivilegedOperationKind.SquidAccountReceipt

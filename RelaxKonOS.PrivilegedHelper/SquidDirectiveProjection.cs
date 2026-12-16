@@ -1,22 +1,17 @@
 using System.Globalization;
+using RelaxKonOS.Protocol.GatewayProxy;
 using System.Net;
 using System.Net.Sockets;
 
 namespace RelaxKonOS.PrivilegedHelper;
 
-internal enum SquidDirectiveKind { Include, Listener, Acl, Access, Authentication, Other }
-internal enum SquidAuthenticationSource { Undeclared, NcsaFile, Unknown }
-internal sealed record SquidCondition(int Group, bool Negated, string? BuiltIn);
-internal sealed record SquidDirective(int Order, int Source, int Line, SquidDirectiveKind Kind,
-    string? Category = null, int? Port = null, int? Group = null, SquidCondition[]? Conditions = null);
-
 // A declaration describes configuration only. It is not an observed account, active socket or access decision.
-internal sealed record SquidDirectiveProjection(IReadOnlyList<SquidDirective> Items,
+internal sealed record SquidDirectiveProjection(IReadOnlyList<SquidDirectiveItem> Items,
     SquidAuthenticationSource Authentication, IReadOnlySet<string> Gaps)
 {
     internal static SquidDirectiveProjection Create(SquidNativeGraph graph)
     {
-        var items = new List<SquidDirective>();
+        var items = new List<SquidDirectiveItem>();
         var gaps = new HashSet<string>(graph.Gaps, StringComparer.Ordinal);
         var sources = new Dictionary<string, int>(StringComparer.Ordinal);
         var groups = new Dictionary<string, int>(StringComparer.Ordinal);
@@ -37,7 +32,7 @@ internal sealed record SquidDirectiveProjection(IReadOnlyList<SquidDirective> It
         foreach (var declaration in graph.Declarations)
         {
             if (!sources.TryGetValue(declaration.Path, out var file)) sources.Add(declaration.Path, file = sources.Count + 1);
-            var item = new SquidDirective(items.Count + 1, file, declaration.Line, SquidDirectiveKind.Other);
+            var item = new SquidDirectiveItem(items.Count + 1, file, declaration.Line, SquidDirectiveKind.Other);
             var args = declaration.Arguments;
             switch (declaration.Name)
             {

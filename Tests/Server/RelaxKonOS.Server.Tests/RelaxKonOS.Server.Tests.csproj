@@ -34,6 +34,7 @@
     <Compile Include="../../../RelaxKonOS.PrivilegedHelper/SquidDirectiveProjection.cs" Link="SquidDirectiveProjection.cs" />
     <Compile Include="../../../RelaxKonOS.PrivilegedHelper/SquidInstanceProbe.cs" Link="SquidInstanceProbe.cs" />
     <Compile Include="../../../RelaxKonOS.PrivilegedHelper/SquidLinuxInstance.cs" Link="SquidLinuxInstance.cs" />
+    <Compile Include="../../../RelaxKonOS.PrivilegedHelper/SquidObservationOperation.cs" Link="SquidObservationOperation.cs" />
     <Compile Include="../../../RelaxKonOS.PrivilegedHelper/SquidLinuxSource.cs" Link="SquidLinuxSource.cs" />
     <Compile Include="../../../RelaxKonOS.PrivilegedHelper/SquidNativeGraph.cs" Link="SquidNativeGraph.cs" />
     <Compile Include="../../../RelaxKonOS.PrivilegedHelper/SambaTestparm.cs" Link="SambaTestparm.cs" />

@@ -1,4 +1,8 @@
+using System.Text.Json;
+using RelaxKonOS.Protocol.Privileged;
+using RelaxKonOS.Protocol.Observability;
 using RelaxKonOS.PrivilegedHelper;
+using RelaxKonOS.Protocol.GatewayProxy;
 using static RelaxKonOS.PrivilegedHelper.SquidInstanceProbe;
 
 internal sealed class SquidInstanceChecks : ISquidSource
@@ -57,6 +61,31 @@ internal sealed class SquidInstanceChecks : ISquidSource
         Check(unknown.Graph == null && source.reads == 0, "Unverified instance triggered a file read");
         var stable = await ObserveAsync(_ => Task.FromResult(first), source, default);
         Check(stable.Graph?.Revision != null && source.reads == 2, "No stable reread");
+        var id = Guid.NewGuid();
+        var request = new PrivilegedOperationRequest(PrivilegedOperationKind.SquidObserveConfiguration,
+            OperationId: id, Correlation: CorrelationContext.Create(id, "privileged.operation"));
+        var calls = 0;
+        Task<SquidObservation> Observe(CancellationToken _) { calls++; return Task.FromResult(stable); }
+        foreach (var invalid in new[] { request with { Path = "/etc/squid/squid.conf" }, request with { ContentBase64 = "YQ==" },
+            request with { SquidConfiguration = new(new SquidConfiguration()) }, request with { OperationId = Guid.NewGuid() },
+            request with { Correlation = null }, request with { Correlation = CorrelationContext.Create(id, "other") } })
+            Check(await SquidObservationOperation.ExecuteAsync(invalid, Observe) is { Success: false, ProblemCode: PrivilegedProblemCode.InvalidRequest },
+                "Squid observation accepted input");
+        Check(calls == 0, "Malformed observation invoked discovery");
+        var result = await SquidObservationOperation.ExecuteAsync(request, Observe);
+        var json = JsonSerializer.Serialize(result);
+        Check(calls == 1 && !json.Contains("custom.conf") && !json.Contains("/etc/") &&
+            JsonSerializer.Deserialize<PrivilegedOperationResult>(json)?.SquidNative is
+            { State: SquidServiceState.Running, Items: [{ Port: 3128 }], Gaps.Length: 0 }, "Squid wire roundtrip");
+        var wire = result.SquidNative!;
+        foreach (var bad in new[] { wire with { Instance = "private" }, wire with { Gaps = ["private"] },
+            wire with { Items = [wire.Items[0] with { Order = 2 }] }, wire with { Items = [wire.Items[0] with { Category = "private" }] },
+            wire with { Authentication = SquidAuthenticationSource.NcsaFile }, wire with { State = SquidServiceState.Absent } })
+        {
+            try { JsonSerializer.Deserialize<SquidNativeSample>(JsonSerializer.Serialize(bad)); throw new Exception("Bad sample accepted"); }
+            catch (JsonException) { }
+        }
+        Console.WriteLine("PASS Squid fixed observation request, private IPC shape and malformed responses.");
         var samples = 0;
         var restarted = await ObserveAsync(_ => Task.FromResult(++samples == 1 ? first :
             Bind(running with { Invocation = Guid.NewGuid() }, "binary", "binary", argv, false)), source, default);

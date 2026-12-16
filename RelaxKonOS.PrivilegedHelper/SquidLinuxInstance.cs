@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using RelaxKonOS.Protocol.GatewayProxy;
 using System.Globalization;
 using System.Text;
 using Microsoft.Win32.SafeHandles;

@@ -1,3 +1,4 @@
+using RelaxKonOS.Protocol.GatewayProxy;
 using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
@@ -5,7 +6,6 @@ using System.Text.Json;
 
 namespace RelaxKonOS.PrivilegedHelper;
 
-internal enum SquidServiceState { Unknown, Absent, Stopped, Running, Unsupported }
 internal sealed record SquidInstance(SquidServiceState State, string? Entry = null, string? Identity = null)
 {
     public override string ToString() => $"Squid service {State}";

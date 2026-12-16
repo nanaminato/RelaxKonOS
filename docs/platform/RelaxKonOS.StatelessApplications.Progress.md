@@ -1,5 +1,11 @@
 # 内置应用无状态化实施记录
 
+## P3-04 · 受限 Helper 观察契约
+
+新增 SquidObserveConfiguration，仅允许标准操作号及匹配的 privileged.operation 关联信息。固定读取 squid.service，经 [SquidNativeSample](../../Shared/RelaxKonOS.Protocol/GatewayProxy/SquidNativeSample.cs) 返回有序脱敏投影和内部摘要。超过 2048 条声明或 4096 个条件时返回 response_limit，不交付截断配置。该调用不经过受管配置快照、发布日志和账户变更入口。
+
+Helper、Server.Tests Debug 构建及 --squid-only 通过。样本覆盖路径、正文、全量配置及错号拒绝，IPC 序列化往返、来源脱敏、无效状态与未知类别拒绝。未在 Linux 上跨进程调用。
+
 ## P3-04 · 固定服务入口与连续性检查
 
 [SquidInstanceProbe](../../RelaxKonOS.PrivilegedHelper/SquidInstanceProbe.cs) 与 [Linux 采集器](../../RelaxKonOS.PrivilegedHelper/SquidLinuxInstance.cs) 仅检查 squid.service。限定单个 ExecStart、固定二进制、已支持的字面参数和绝对配置入口。运行时核对 MainPID、InvocationID、进程根、挂载命名空间、可执行文件身份与进程参数。未显式指定 -f 时仅在支持的发行版核对最终二进制和标准配置文件的 dpkg 归属，此证据不证明安装所有权或允许管理。服务前后不一致或完整文件图两次读取结果不一致时丢弃图。
