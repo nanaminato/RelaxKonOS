@@ -1,0 +1,68 @@
+<UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+ xmlns:loc="clr-namespace:RelaxKonOS.App.Tunnels.Views" xmlns:vm="clr-namespace:RelaxKonOS.App.Tunnels"
+ x:Class="RelaxKonOS.App.Tunnels.Views.FrpcObservationView" x:DataType="vm:FrpcObservationViewModel" Classes="builtin-app">
+ <Grid RowDefinitions="Auto,Auto,*" Margin="14" RowSpacing="10">
+  <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+   <TextBlock Text="{loc:Loc tunnels.native.title}" FontSize="19" FontWeight="SemiBold" TextWrapping="Wrap" VerticalAlignment="Center"/>
+   <Button Grid.Column="1" Content="{loc:Loc common.refresh}" Command="{Binding RefreshCommand}" IsEnabled="{Binding Ready}"/>
+  </Grid>
+  <TextBlock Grid.Row="1" Text="{Binding Notice}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
+  <ScrollViewer Grid.Row="2" HorizontalScrollBarVisibility="Disabled">
+   <StackPanel Spacing="12">
+    <Border Classes="app-panel" Padding="12">
+     <StackPanel Spacing="8">
+      <TextBlock Text="{loc:Loc tunnels.native.instances}" FontSize="16" FontWeight="SemiBold"/>
+      <TextBlock Text="{Binding Coverage}" TextWrapping="Wrap"/>
+      <ComboBox x:Name="InstanceBox" HorizontalAlignment="Stretch" ItemsSource="{Binding Instances}"
+                SelectedItem="{Binding Instance, Mode=TwoWay}" IsEnabled="{Binding CanSelect}"
+                AutomationProperties.Name="{loc:Loc tunnels.native.instances}" DisplayMemberBinding="{ReflectionBinding Title}"/>
+      <StackPanel Spacing="8" IsVisible="{Binding HasSelection}">
+       <TextBlock Text="{Binding Lifetime}" TextWrapping="Wrap"/>
+       <TextBlock Text="{Binding Binding}" TextWrapping="Wrap" FontWeight="SemiBold"/>
+       <TextBlock Text="{Binding Evidence}" TextWrapping="Wrap"/>
+       <Button Content="{loc:Loc tunnels.native.inspect}" Command="{Binding InspectCommand}" IsEnabled="{Binding CanInspect}"/>
+       <ItemsControl ItemsSource="{Binding Proxies}" IsVisible="{Binding HasDetails}">
+        <ItemsControl.ItemTemplate>
+         <DataTemplate>
+          <Border Padding="0,5">
+           <StackPanel Spacing="3">
+            <TextBlock Text="{ReflectionBinding Name}" TextWrapping="Wrap" FontWeight="SemiBold"/>
+            <WrapPanel ItemSpacing="6" LineSpacing="3">
+             <TextBlock Text="{ReflectionBinding Protocol}"/>
+             <TextBlock Text="{loc:Loc tunnels.native.local}"/>
+             <TextBlock Text="{ReflectionBinding LocalPort}"/>
+             <TextBlock Text="{loc:Loc tunnels.native.remote}"/>
+             <TextBlock Text="{ReflectionBinding RemotePort, TargetNullValue=—}"/>
+            </WrapPanel>
+           </StackPanel>
+          </Border>
+         </DataTemplate>
+        </ItemsControl.ItemTemplate>
+       </ItemsControl>
+       <TextBlock Text="{loc:Loc tunnels.native.traffic}" TextWrapping="Wrap" Foreground="{DynamicResource TextSecondaryBrush}"/>
+      </StackPanel>
+     </StackPanel>
+    </Border>
+    <Border Classes="app-panel" Padding="12">
+     <StackPanel Spacing="8">
+      <TextBlock Text="{loc:Loc tunnels.native.drafts}" FontSize="16" FontWeight="SemiBold"/>
+      <TextBlock Text="{Binding DraftStatus}" TextWrapping="Wrap"/>
+      <ComboBox x:Name="DraftBox" HorizontalAlignment="Stretch" ItemsSource="{Binding Drafts}" SelectedItem="{Binding Draft, Mode=TwoWay}"
+                DisplayMemberBinding="{ReflectionBinding Name}" IsEnabled="{Binding CanSelect}" AutomationProperties.Name="{loc:Loc tunnels.native.drafts}"/>
+      <WrapPanel IsVisible="{Binding CanSelect}" ItemSpacing="8">
+       <Button Content="{loc:Loc tunnels.native.link}" IsVisible="{Binding CanBind}" Command="{Binding ReviewCommand}"/>
+       <Button Content="{loc:Loc tunnels.native.unlink}" IsVisible="{Binding CanUnbind}" Command="{Binding ReviewCommand}"/>
+      </WrapPanel>
+      <StackPanel IsVisible="{Binding Confirming}" Spacing="8">
+       <TextBlock x:Name="Confirmation" Text="{Binding Confirmation}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
+       <WrapPanel ItemSpacing="8" LineSpacing="6">
+        <Button Classes="primary" Content="{loc:Loc tunnels.native.confirm}" IsEnabled="{Binding CanConfirm}" Command="{Binding ConfirmCommand}"/>
+        <Button Content="{loc:Loc common.cancel}" Command="{Binding CancelCommand}"/>
+       </WrapPanel>
+      </StackPanel>
+     </StackPanel>
+    </Border>
+   </StackPanel>
+  </ScrollViewer>
+ </Grid>
+</UserControl>

@@ -1,5 +1,11 @@
 # 内置应用无状态化实施记录
 
+## P3-05 · 桌面实例与草稿核对面板
+
+[FrpcObservationView](../../Applications/RelaxKonOS.App.Tunnels/Views/FrpcObservationView.axaml) 和[视图模型](../../Applications/RelaxKonOS.App.Tunnels/FrpcObservationViewModel.cs) 分开呈现实例、草稿、代理配置、绑定关系和停服影响。只显示脱敏端口与令牌声明，不推断连通性。无默认选择，查看详情后才可核对绑定。明确二次确认、取消与解绑，提交即清空旧数据，结果不明要求刷新。撤权和关闭窗口清除选择。
+
+WindowPreviews.Tests Debug 构建及 --tunnels-scope-only 通过。320 像素宽 Avalonia 测试窗口覆盖中英日、确认时切换语言、配置缺口、重复提交、取消解绑、撤权与关窗后晚到结果。SDK 使用夹具，未注册生产桌面入口。
+
 ## P3-05 · 桌面 SDK 与绑定回执
 
 [SDK](../../Framework/RelaxKonOS.App.SDK/ServerFrpcObservation.cs) 与[客户端权限实现](../../Client/RelaxKonOS.Client/Services/AppPermissions/ServerFrpcObservationCapability.cs) 分开取得授权实例和个人草稿，分别保留服务不可用的缺口。核对主机、会话、角色与应用授权代次，丢弃被刷新取代的响应。详情读取失败使原选择失效。绑定与解绑分别使用服务端动作决策，调用只接受本次列表中原始条目。提交前消费选择，校验回执的实例、操作方向及相关编号和修订，结果不明时不自动重试。

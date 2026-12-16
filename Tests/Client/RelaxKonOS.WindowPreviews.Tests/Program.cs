@@ -633,7 +633,7 @@ if (args.Contains("--firewall-only"))
 }
 if (args.Contains("--database-scope-only")) { Task.Run(DatabaseScopeChecks.RunAsync).GetAwaiter().GetResult(); return; }
 if (args.Contains("--tailscale-scope-only")) { Task.Run(TailscaleScopeChecks.RunAsync).GetAwaiter().GetResult(); return; }
-if (args.Contains("--tunnels-scope-only")) { Task.Run(FrpcCapabilityChecks.RunAsync).GetAwaiter().GetResult(); TunnelCapabilityChecks.CheckEditor(settings, localization); Task.Run(TunnelCapabilityChecks.RunAsync).GetAwaiter().GetResult(); return; }
+if (args.Contains("--tunnels-scope-only")) { Task.Run(FrpcCapabilityChecks.RunAsync).GetAwaiter().GetResult(); FrpcViewChecks.Run(settings, localization); TunnelCapabilityChecks.CheckEditor(settings, localization); Task.Run(TunnelCapabilityChecks.RunAsync).GetAwaiter().GetResult(); return; }
 if (args.Contains("--deployments-only"))
 {
     Task.Run(ApplicationDeploymentsWorkspaceChecks.CheckSdkAsync).GetAwaiter().GetResult();
