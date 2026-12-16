@@ -18,8 +18,53 @@ internal sealed class SquidNativeGraphChecks : ISquidSource
     public Task<IReadOnlyList<string>> MatchAsync(string pattern, int remainingFiles, CancellationToken ct) =>
         Task.FromResult<IReadOnlyList<string>>(matches);
 
+    // Invoked by Tests/Server/run-squid-source-linux.sh against a disposable tmpfs.
+    internal static async Task RunLinuxAsync()
+    {
+        if (!OperatingSystem.IsLinux()) throw new PlatformNotSupportedException("Linux fixture required");
+        var source = new SquidLinuxSource();
+        var graph = await SquidNativeGraph.ObserveAsync(source, Main, default);
+        if (graph.Revision == null || !graph.Declarations.Select(d => d.Name)
+            .SequenceEqual(["http_port", "include", "acl", "http_access"]) ||
+            graph.Sources.Count != 3 || graph.Sources.Values.Any(f => string.IsNullOrEmpty(f.Stamp)) ||
+            (await SquidNativeGraph.ObserveAsync(source, Main, default)).Revision != graph.Revision)
+            throw new Exception("Linux Squid file identity, ordering or stable read failed");
+        foreach (var denied in new[] { "linked.conf", "linked-dir/b.conf", "hardlink.conf", "pipe.conf", "writable.conf" })
+        {
+            var rejected = await SquidNativeGraph.ObserveAsync(source, Root + denied, default);
+            if (rejected.Revision != null || !rejected.Gaps.Contains("denied") || rejected.Sources.Count != 0)
+                throw new Exception("Expected protected source rejection: " + denied);
+        }
+        try { await source.ReadAsync(Main, 1, default); throw new Exception("Oversized read"); }
+        catch (SquidSourceLimitException) { }
+        Console.WriteLine("PASS Squid Linux pinned file and directory reads and rejected unsafe fixtures.");
+    }
+
+    private static void LinuxBoundary()
+    {
+        using var cancelled = new CancellationTokenSource();
+        cancelled.Cancel();
+        if (SquidLinuxSource.NoFollow(System.Runtime.InteropServices.Architecture.X64) != 0x20000 ||
+            SquidLinuxSource.NoFollow(System.Runtime.InteropServices.Architecture.Arm64) != 0x8000 ||
+            !SquidLinuxSource.Trusted(0, 0x81a4, 1, false) || !SquidLinuxSource.Trusted(0, 0x41ed, 3, true) ||
+            SquidLinuxSource.Trusted(0, 0xa1ff, 1, false) || SquidLinuxSource.Trusted(0, 0x11a4, 1, false) ||
+            SquidLinuxSource.Trusted(1, 0x81a4, 1, false) || SquidLinuxSource.Trusted(0, 0x81a4, 2, false) ||
+            SquidLinuxSource.Trusted(0, 0x81b4, 1, false) || SquidLinuxSource.Trusted(0, 0x41ef, 1, true))
+            throw new Exception("Invalid Squid handle policy");
+        if (!SquidLinuxSource.SelectMatches(["b.conf", ".hidden.conf", "a.CONF", "a.conf"], "*.conf", 2, default)
+                .SequenceEqual(["a.conf", "b.conf"])) throw new Exception("Invalid Squid ordering");
+        try { SquidLinuxSource.SelectMatches(["a", "b"], "*", 1, default); throw new Exception("Match overflow"); }
+        catch (SquidSourceLimitException) { }
+        try { SquidLinuxSource.SelectMatches(Enumerable.Repeat("a", 4097), "*.conf", 2, default); throw new Exception("Scan overflow"); }
+        catch (SquidSourceLimitException) { }
+        try { SquidLinuxSource.SelectMatches(["a"], "*", 1, cancelled.Token); throw new Exception("Cancellation ignored"); }
+        catch (OperationCanceledException) { }
+        Console.WriteLine("PASS Squid Linux metadata policy, architecture flags and bounded ordered filename matching.");
+    }
+
     internal static async Task RunAsync()
     {
+        LinuxBoundary();
         var source = new SquidNativeGraphChecks();
         void Put(string path, string text, string? identity = null) =>
             source.files[path] = new(identity ?? path, Encoding.UTF8.GetBytes(text));
@@ -51,6 +96,8 @@ internal sealed class SquidNativeGraphChecks : ISquidSource
         source.matches = [B];
         Check((await Read()).Revision != graph.Revision, "Match set invisible");
         source.matches = [B, A];
+        source.files[Main] = source.files[Main] with { Stamp = "metadata-changed" };
+        Check((await Read()).Revision != graph.Revision, "Metadata change invisible");
         Put(Main, config, "replaced");
         Check((await Read()).Revision != graph.Revision, "Replacement invisible");
         Put(Main, config + "\n# changed");

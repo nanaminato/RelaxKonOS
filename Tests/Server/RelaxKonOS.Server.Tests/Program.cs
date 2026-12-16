@@ -1,4 +1,9 @@
 using RelaxKonOS.Protocol.Proxy;
+if (args is ["--squid-linux-source-only"])
+{
+    await SquidNativeGraphChecks.RunLinuxAsync();
+    return;
+}
 if (args is ["--smb-testparm-only"])
 {
     if (!OperatingSystem.IsLinux()) throw new PlatformNotSupportedException("Requires Linux and /usr/bin/testparm.");

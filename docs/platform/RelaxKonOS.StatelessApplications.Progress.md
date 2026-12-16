@@ -1,5 +1,11 @@
 # 内置应用无状态化实施记录
 
+## P3-04 · Linux 受限只读文件来源
+
+[SquidLinuxSource](../../RelaxKonOS.PrivilegedHelper/SquidLinuxSource.cs) 按固定根约束逐级打开，检查 root 所有权、类型、写权限与链接数，固定句柄后才读取内容。读取后复核句柄与路径身份、权限和时间戳。通配扫描限制 4096 项，按区分大小写的序号排序，尚未与真实 Squid 的展开顺序比对。禁止跟随链接的标志按 [Linux 通用定义](https://raw.githubusercontent.com/torvalds/linux/master/include/uapi/asm-generic/fcntl.h) 与 [arm64 定义](https://raw.githubusercontent.com/torvalds/linux/master/arch/arm64/include/uapi/asm/fcntl.h) 选择。
+
+Windows 上 Helper、Server.Tests Debug 构建与 --squid-only 通过，覆盖元数据策略、架构标志、文件匹配、扫描限制与元数据修订。Linux 补验使用 bash Tests/Server/run-squid-source-linux.sh <Linux Server.Tests 发布目录>，容器内执行 --squid-linux-source-only 并比对临时配置树，要求稳定读取且拒绝符号链接、硬链接、管道与组可写文件。bash -n 已通过。本机无 Docker 和可用 WSL 发行版，未验证 Linux 系统调用及真实代理。
+
 ## P3-04 · Squid 原生文件图与顺序解析
 
 [SquidNativeGraph](../../RelaxKonOS.PrivilegedHelper/SquidNativeGraph.cs) 在 Helper 内保留原始字节、物理行范围、续行、文件身份、include 顺序与重复声明。仅解析 /etc/squid/ 内绝对路径及末级单星号模式，限制 12 层、128 次文件读取、128 次通配展开、累计 4 MiB、32768 行、单逻辑行 64 KiB 和 5 秒。未知语法、读取失败和越界等缺口阻止签发完整图修订。完整修订仅表示支持范围内的文件图摘要，不能证明原生语义或授权写入。

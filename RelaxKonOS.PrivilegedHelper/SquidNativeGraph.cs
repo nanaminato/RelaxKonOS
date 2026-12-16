@@ -10,7 +10,7 @@ internal interface ISquidSource
     Task<IReadOnlyList<string>> MatchAsync(string pattern, int remainingFiles, CancellationToken ct);
 }
 
-internal sealed record SquidSourceFile(string Identity, byte[] Bytes)
+internal sealed record SquidSourceFile(string Identity, byte[] Bytes, string? Stamp = null)
 {
     public override string ToString() => "Squid source";
 }
@@ -65,7 +65,7 @@ internal sealed class SquidNativeGraph
     }
 
     private const string Root = "/etc/squid/";
-    private static bool Safe(string path, bool pattern = false)
+    internal static bool Safe(string path, bool pattern = false)
     {
         if (path.Length > 4096 || !path.StartsWith(Root, StringComparison.Ordinal)) return false;
         if (pattern && path.IndexOf('*') != path.LastIndexOf('*')) return false;
@@ -96,12 +96,13 @@ internal sealed class SquidNativeGraph
             try
             {
                 if (files.TryGetValue(path, out var seen) &&
-                    (seen.Identity != file.Identity || !seen.Bytes.AsSpan().SequenceEqual(file.Bytes)))
+                    (seen.Identity != file.Identity || seen.Stamp != file.Stamp || !seen.Bytes.AsSpan().SequenceEqual(file.Bytes)))
                 { gaps.Add("changed"); return; }
                 files[path] = file;
                 Append(hash, "file"u8);
                 Append(hash, Utf8.GetBytes(path));
                 Append(hash, Utf8.GetBytes(file.Identity));
+                Append(hash, Utf8.GetBytes(file.Stamp ?? ""));
                 Append(hash, file.Bytes);
                 foreach (var item in Parse(path, file.Bytes, ct))
                 {
@@ -146,6 +147,7 @@ internal sealed class SquidNativeGraph
             finally { active.Remove(file.Identity); }
         }
         catch (UnauthorizedAccessException) { gaps.Add("denied"); }
+        catch (SquidSourceLimitException) { gaps.Add("limit"); }
         catch (IOException) { gaps.Add("unreadable"); }
         catch (DecoderFallbackException) { gaps.Add("encoding"); }
     }
