@@ -1,5 +1,6 @@
 package app.relaxkonos.mobile.ui.manage.monitor
 
+import app.relaxkonos.mobile.ui.common.verifySearchAccessibility
 import android.graphics.Bitmap
 import android.text.format.Formatter
 import androidx.compose.ui.graphics.toPixelMap
@@ -469,6 +470,9 @@ class MonitorFeedbackFlowTest {
         val description = androidx.compose.ui.semantics.SemanticsProperties.StateDescription
         fun count(matches: Int, total: Int) = SemanticsMatcher.expectValue(
             description, context.getString(R.string.monitor_match_count, matches, total))
+        rule.verifySearchAccessibility("/mnt",
+            context.getString(R.string.monitor_match_count, 0, 3),
+            context.getString(R.string.monitor_match_count, 1, 3))
         field.performTextInput("/mnt")
         field.assert(count(1, 3))
         rule.runOnIdle {

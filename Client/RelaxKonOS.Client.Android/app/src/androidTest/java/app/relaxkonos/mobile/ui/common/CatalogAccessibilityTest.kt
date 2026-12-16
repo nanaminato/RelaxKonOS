@@ -60,47 +60,56 @@ class CatalogAccessibilityTest {
     }
 
     private fun verify(query: String, emptyStatus: String, status: String, content: @Composable () -> Unit) {
-        val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
-        val packageName = rule.activity.packageName
-        val clearLabel = rule.activity.getString(R.string.catalog_clear_search)
         rule.setContent { MaterialTheme { content() } }
-        rule.onNode(hasSetTextAction()).let { if (!it.isDisplayed()) it.performScrollTo() }
-        fun nodes(): List<AccessibilityNodeInfo> = buildList {
-            fun visit(node: AccessibilityNodeInfo) {
-                if (!node.refresh()) return
-                if (node.isVisibleToUser) add(node)
-                repeat(node.childCount) { node.getChild(it)?.let(::visit) }
-            }
-            automation.rootInActiveWindow?.takeIf { it.packageName == packageName }?.let(::visit)
+        rule.verifySearchAccessibility(query, emptyStatus, status)
+    }
+}
+
+internal fun androidx.compose.ui.test.junit4.ComposeContentTestRule.verifySearchAccessibility(
+    query: String, emptyStatus: String, status: String,
+) {
+    // AccessibilityNodeInfo.stateDescription is available from Android 11.
+    if (android.os.Build.VERSION.SDK_INT < 30) return
+    val instrumentation = InstrumentationRegistry.getInstrumentation()
+    val automation = instrumentation.uiAutomation
+    val packageName = instrumentation.targetContext.packageName
+    val clearLabel = instrumentation.targetContext.getString(R.string.catalog_clear_search)
+    onNode(hasSetTextAction()).let { if (!it.isDisplayed()) it.performScrollTo() }
+    fun nodes(): List<AccessibilityNodeInfo> = buildList {
+        fun visit(node: AccessibilityNodeInfo) {
+            if (!node.refresh()) return
+            if (node.isVisibleToUser) add(node)
+            repeat(node.childCount) { node.getChild(it)?.let(::visit) }
         }
-        rule.waitUntil(5_000) { nodes().any { it.isEditable } }
-        val field = nodes().single { it.isEditable }
-        check(field.performAction(AccessibilityNodeInfo.ACTION_FOCUS) || field.isFocused)
-        fun replace(text: String, expected: String) {
-            val current = nodes().single { it.isEditable }
-            check(current.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, Bundle().apply {
-                putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text)
-            }))
-            rule.waitForIdle()
-            automation.waitForIdle(300, 5_000)
-            rule.onNode(hasSetTextAction()).assertTextContains(text)
-            val visible = nodes()
-            check(visible.single { it.isEditable }.text?.contains(text) == true)
-            check(visible.count { it.stateDescription?.toString() == expected } == 1) {
-                "Expected one status: $expected, found " + visible.mapNotNull { it.stateDescription }
-            }
+        automation.rootInActiveWindow?.takeIf { it.packageName == packageName }?.let(::visit)
+    }
+    waitUntil(5_000) { nodes().any { it.isEditable } }
+    val field = nodes().single { it.isEditable }
+    check(field.performAction(AccessibilityNodeInfo.ACTION_FOCUS) || field.isFocused)
+    fun replace(text: String, expected: String) {
+        val current = nodes().single { it.isEditable }
+        check(current.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, Bundle().apply {
+            putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text)
+        }))
+        waitForIdle()
+        automation.waitForIdle(300, 5_000)
+        onNode(hasSetTextAction()).assertTextContains(text)
+        val visible = nodes()
+        check(visible.single { it.isEditable }.text?.contains(text) == true)
+        check(visible.count { it.stateDescription?.toString() == expected } == 1) {
+            "Expected one status: $expected, found " + visible.mapNotNull { it.stateDescription }
         }
-        replace("no-such-result-7842", emptyStatus)
-        replace(query, status)
-        val results = nodes()
-        check(results.none { it.stateDescription?.toString() == emptyStatus })
-        val icon = results.single { it.contentDescription?.toString() == clearLabel }
-        val clear = generateSequence(icon) { it.parent }.first { it.isClickable }
-        check(clear.performAction(AccessibilityNodeInfo.ACTION_CLICK))
-        rule.waitUntil(5_000) {
-            val after = nodes()
-            after.any { it.isEditable && it.text?.contains(query) != true && it.stateDescription == null } &&
-                after.none { it.contentDescription?.toString() == clearLabel || it.stateDescription?.toString() == status }
-        }
+    }
+    replace("no-such-result-7842", emptyStatus)
+    replace(query, status)
+    val results = nodes()
+    check(results.none { it.stateDescription?.toString() == emptyStatus })
+    val icon = results.single { it.contentDescription?.toString() == clearLabel }
+    val clear = generateSequence(icon) { it.parent }.first { it.isClickable }
+    check(clear.performAction(AccessibilityNodeInfo.ACTION_CLICK))
+    waitUntil(5_000) {
+        val after = nodes()
+        after.any { it.isEditable && it.text?.contains(query) != true && it.stateDescription == null } &&
+            after.none { it.contentDescription?.toString() == clearLabel || it.stateDescription?.toString() == status }
     }
 }

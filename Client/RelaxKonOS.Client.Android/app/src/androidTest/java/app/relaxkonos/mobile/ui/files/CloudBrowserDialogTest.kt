@@ -1,5 +1,6 @@
 package app.relaxkonos.mobile.ui.files
 
+import app.relaxkonos.mobile.ui.common.verifySearchAccessibility
 import android.text.format.Formatter
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.width
@@ -206,6 +207,9 @@ class CloudBrowserDialogTest {
         rule.onNodeWithText("Report.pdf").assertIsDisplayed()
         rule.onNodeWithContentDescription(label(R.string.catalog_clear_search)).performClick()
         field.assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.StateDescription))
+        rule.verifySearchAccessibility("Ｒｅｐ",
+            context.getString(R.string.cloud_filter_count, 0, 1),
+            context.getString(R.string.cloud_filter_count, 1, 1))
         rule.runOnIdle { assertEquals(listOf(null, "next"), calls) }
     }
 

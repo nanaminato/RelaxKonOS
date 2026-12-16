@@ -1,5 +1,6 @@
 package app.relaxkonos.mobile.ui.connect
 
+import app.relaxkonos.mobile.ui.common.verifySearchAccessibility
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.material3.MaterialTheme
@@ -144,6 +145,9 @@ class ConnectionListReviewTest {
             SemanticsProperties.StateDescription, context.getString(R.string.connections_match_count, value, 6),
         )
         val noCount = SemanticsMatcher.keyNotDefined(SemanticsProperties.StateDescription)
+        rule.verifySearchAccessibility("ｐａｉｒｅｄ",
+            context.getString(R.string.connections_match_count, 0, 6),
+            context.getString(R.string.connections_match_count, 1, 6))
         search.assert(noCount).performTextInput("ｐａｉｒｅｄ")
         search.assert(count(1))
         rule.onNodeWithText("https://paired.invalid").assertExists()
