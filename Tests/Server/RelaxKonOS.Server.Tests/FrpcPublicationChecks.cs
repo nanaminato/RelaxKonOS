@@ -32,8 +32,10 @@ internal sealed class FrpcPublicationChecks : IFrpcObservationSource
 
     internal static async Task RunAsync(string root)
     {
-        await using var db = new RelaxKonOsDbContext(new DbContextOptionsBuilder<RelaxKonOsDbContext>()
-            .UseSqlite("Data Source=:memory:").Options);
+        var options = new DbContextOptionsBuilder<RelaxKonOsDbContext>().UseSqlite(
+            new Microsoft.Data.Sqlite.SqliteConnectionStringBuilder { DataSource = Path.Combine(root, "publish.db"),
+                Pooling = false }.ToString()).Options;
+        await using var db = new RelaxKonOsDbContext(options);
         await db.Database.OpenConnectionAsync();
         await db.Database.EnsureCreatedAsync();
         var clock = new Clock();
@@ -82,6 +84,47 @@ internal sealed class FrpcPublicationChecks : IFrpcObservationSource
         foreach (var bad in new[] { review with { OperationId = Guid.NewGuid() }, review with { DesiredCount = 3 },
             review with { Proof = new('F', 64) }, review with { ExpiresAt = review.ExpiresAt.AddSeconds(-1) } })
             if (await Prepare(bad) != null) throw new Exception("Altered proof accepted");
+        async Task<bool> Claim(FrpcPublishReview value)
+        {
+            await using var reopened = new RelaxKonOsDbContext(options);
+            var other = new FrpcAccessStore(reopened, clock);
+            var row = await other.PublicationAsync(actor, value, default);
+            return row != null && await other.ClaimAsync(actor, value, row, default);
+        }
+        if (await Claim(review with { DesiredCount = 99 }) ||
+            await store.PublicationAsync(actor with { SubjectId = Guid.NewGuid() }, review, default) != null)
+            throw new Exception("Publication crossed principal or review");
+        var competing = await Preview() ?? throw new Exception("Missing competing review");
+        var race = await Task.WhenAll(Task.Run(() => Claim(review)), Task.Run(() => Claim(competing)));
+        if (race.Count(ok => ok) != 1) throw new Exception("Parallel claims succeeded");
+        var winner = race[0] ? review : competing;
+        var loser = race[0] ? competing : review;
+        if (await Claim(winner) || await Claim(loser) ||
+            await store.PublicationAsync(actor, winner, default) is not { State: "Pending" })
+            throw new Exception("Unresolved publication replayed");
+        await db.Database.ExecuteSqlRawAsync("""
+            CREATE TRIGGER reject_result BEFORE INSERT ON tunnel_audit_entries
+            WHEN NEW.Action LIKE 'frpc.result.%' BEGIN SELECT RAISE(ABORT, 'audit unavailable'); END;
+            """);
+        try
+        {
+            await store.CompleteAsync(actor, winner, FrpcPublicationState.Rejected);
+            throw new Exception("Lost result audit ignored");
+        }
+        catch (Microsoft.Data.Sqlite.SqliteException e) when (e.SqliteErrorCode == 19) { }
+        await db.Database.ExecuteSqlRawAsync("DROP TRIGGER reject_result");
+        if (await Claim(loser)) throw new Exception("Receipt failure released target");
+        await store.CompleteAsync(actor, winner, FrpcPublicationState.Rejected);
+        if (await Claim(winner) || !await Claim(loser)) throw new Exception("Invalid publication release");
+        await store.CompleteAsync(actor, loser, FrpcPublicationState.Restored);
+        await using (var reopened = new RelaxKonOsDbContext(options))
+        {
+            var other = new FrpcAccessStore(reopened, clock);
+            if (await other.PublicationAsync(actor, loser, default) is not { State: "Restored" } ||
+                await other.PublicationAsync(actor, winner, default) is not { State: "Rejected" })
+                throw new Exception("Lost durable publication result");
+        }
+        Console.WriteLine("PASS frpc concurrent claims, restart, audit rollback and terminal receipt replay.");
         proxy.LocalPort++;
         await db.SaveChangesAsync();
         if (await Prepare(review) != null) throw new Exception("Silent draft drift");

@@ -115,7 +115,11 @@ internal sealed partial class FrpcAccessStore
             if (expected != null && expected != review || !await permitted(ct) || expires <= clock.GetUtcNow() ||
                 await GrantAsync(scope, target, ct) is not { } grant || grant.Generation != row.Generation ||
                 (grant.Rights & (int)FrpcAccess.Publish) == 0) return null;
-            if (expected == null) await AuditAsync(scope, "frpc.preview", link.Id, ct);
+            if (expected == null)
+            {
+                await ReserveAsync(scope, row, link, review, ct);
+                await AuditAsync(scope, "frpc.preview", operation, ct);
+            }
             await tx.CommitAsync(ct);
             var result = new FrpcPublishInput(review, candidate);
             candidate = null;

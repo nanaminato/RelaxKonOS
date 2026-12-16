@@ -28,6 +28,13 @@ internal sealed partial class FrpcAccessStore(RelaxKonOsDbContext db, TimeProvid
             UNIQUE(Principal,ProfileId),
             FOREIGN KEY(Generation) REFERENCES frpc_grants(Generation) ON DELETE CASCADE,
             FOREIGN KEY(ProfileId) REFERENCES tunnel_server_profiles(Id) ON DELETE CASCADE);
+        CREATE TABLE IF NOT EXISTS frpc_publications (
+            Id TEXT PRIMARY KEY NOT NULL, Principal TEXT NOT NULL, Generation TEXT NOT NULL,
+            Owner INTEGER NOT NULL, Service TEXT NOT NULL, ProfileId TEXT NOT NULL,
+            ReviewHash TEXT NOT NULL, Expires INTEGER NOT NULL, State TEXT NOT NULL
+            CHECK(State IN ('Ready','Pending','Rejected','Verified','Restored')));
+        CREATE UNIQUE INDEX IF NOT EXISTS frpc_pending_target ON frpc_publications(Owner,Service) WHERE State='Pending';
+        CREATE UNIQUE INDEX IF NOT EXISTS frpc_pending_draft ON frpc_publications(ProfileId) WHERE State='Pending';
         CREATE TRIGGER IF NOT EXISTS frpc_remove_profile_link AFTER DELETE ON tunnel_server_profiles
         BEGIN
             DELETE FROM frpc_bindings WHERE ProfileId=OLD.Id;
