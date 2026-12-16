@@ -108,7 +108,7 @@
                                             <StackPanel x:Name="ProfileSearchPanel" Width="254" Spacing="6">
                                                 <TextBox x:Name="ProfileSearch" PlaceholderText="{Binding SearchProfilesText}"
                                                          AutomationProperties.Name="{Binding SearchProfilesText}" />
-                                                <TextBlock x:Name="ProfileSearchEmpty" Text="{Binding NoProfilesFoundText}" TextWrapping="Wrap" />
+                                                <TextBlock x:Name="ProfileSearchEmpty" AutomationProperties.LiveSetting="Polite" Text="{Binding NoProfilesFoundText}" TextWrapping="Wrap" />
                                                 <ScrollViewer x:Name="ProfileScroll" MaxHeight="220" HorizontalScrollBarVisibility="Disabled">
                                                     <StackPanel x:Name="ProfileResults" Spacing="2" />
                                                 </ScrollViewer>

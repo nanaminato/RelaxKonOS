@@ -88,6 +88,11 @@ public partial class LoginView : UserControl
     private void ConfigureProfileSearch()
     {
         var popup = FindProfile.Flyout!;
+        Key? held = null;
+        ProfileSearchPanel.AddHandler(KeyUpEvent, (_, e) =>
+        {
+            if (held == e.Key) held = null;
+        }, RoutingStrategies.Tunnel, handledEventsToo: true);
         void Refresh()
         {
             ProfileResults.Children.Clear();
@@ -153,10 +158,14 @@ public partial class LoginView : UserControl
         };
         popup.Closed += (_, _) =>
         {
+            held = null;
             ProfileSearch.Clear();
             ProfileResults.Children.Clear();
         };
-        ProfileSearch.TextChanged += (_, _) => Refresh();
+        ProfileSearch.PropertyChanged += (_, change) =>
+        {
+            if (change.Property == TextBox.TextProperty) Refresh();
+        };
         AddHandler(KeyDownEvent, (_, e) =>
         {
             if (e.Key != Key.F || e.KeyModifiers is not (KeyModifiers.Control or KeyModifiers.Meta) ||
@@ -166,6 +175,11 @@ public partial class LoginView : UserControl
         }, RoutingStrategies.Tunnel);
         ProfileSearchPanel.AddHandler(KeyDownEvent, (_, e) =>
         {
+            if (held == e.Key)
+            {
+                e.Handled = true;
+                return;
+            }
             if (e.Key == Key.F && e.KeyModifiers is KeyModifiers.Control or KeyModifiers.Meta)
             {
                 ProfileSearch.Focus(NavigationMethod.Directional);
@@ -190,9 +204,23 @@ public partial class LoginView : UserControl
             {
                 var rows = ProfileResults.Children;
                 var current = e.Source is Button button ? rows.IndexOf(button) : -1;
-                var index = current + (e.Key == Key.Up ? -1 : 1);
-                if (index < 0) ProfileSearch.Focus();
-                else if (index < rows.Count && rows[index].Focus(NavigationMethod.Directional)) rows[index].BringIntoView();
+                if (e.Key == Key.Enter) held = e.Key;
+                if (rows.Count == 0)
+                {
+                    if (e.Key == Key.Enter) ProfileSearch.SelectAll();
+                }
+                else
+                {
+                    var index = current < 0 && e.Key == Key.Up ? rows.Count - 1 :
+                        current + (e.Key == Key.Up ? -1 : 1);
+                    if (index < 0 || index >= rows.Count)
+                    {
+                        held = e.Key;
+                        ProfileSearch.Focus(NavigationMethod.Directional);
+                        ProfileSearch.SelectAll();
+                    }
+                    else if (rows[index].Focus(NavigationMethod.Directional)) rows[index].BringIntoView();
+                }
             }
             else return;
             e.Handled = true;

@@ -394,6 +394,11 @@ internal static class LoginReviewChecks
             Check(search.IsFocused && results.Children.Count == 5 && search.PlaceholderText == vm.SearchProfilesText,
                 "Ctrl+F opens a localized saved connection search.");
             var historyScroll = view.FindControl<ScrollViewer>("ProfileScroll")!;
+            SearchKey(Key.Up, PhysicalKey.ArrowUp);
+            Check(results.Children[^1].IsFocused && historyScroll.Offset.Y > 0,
+                "Up from search reveals the last saved connection.");
+            SearchKey(Key.Down, PhysicalKey.ArrowDown);
+            Check(search.IsFocused, "Down from the last connection returns to the field.");
             SearchKey(Key.Down, PhysicalKey.ArrowDown);
             SearchKey(Key.End, PhysicalKey.End);
             Check(results.Children[^1].IsFocused && historyScroll.Offset.Y > 0 &&
@@ -412,7 +417,10 @@ internal static class LoginReviewChecks
             Dispatcher.UIThread.RunJobs();
             Check(results.Children.Count == 0 && view.FindControl<TextBlock>("ProfileSearchEmpty")!.IsEffectivelyVisible,
                 "Passwords are excluded from saved connection search.");
-            search.Text = "ｐｒｅｖｉｅｗ　ＯＰＥＲ";
+            SearchKey(Key.Enter, PhysicalKey.Enter);
+            Check(search.IsFocused && search.SelectedText == "test-only-value" && vm.SelectedProfile == second,
+                "An empty result selects the failed query without applying an account.");
+            window.KeyTextInput("ｐｒｅｖｉｅｗ　ＯＰＥＲ");
             Dispatcher.UIThread.RunJobs();
             SearchKey(Key.Down, PhysicalKey.ArrowDown);
             Check(results.Children.Count == 1 && results.Children[0].IsFocused && vm.SelectedProfile == second && vm.Password == "",
@@ -448,8 +456,17 @@ internal static class LoginReviewChecks
             SearchKey(Key.F, PhysicalKey.F, RawInputModifiers.Control);
             Check(search.IsFocused && probe.Count == beforeSearch && vm.ServerUrl == "draft.invalid:5000",
                 "Opening profile search does not probe or replace a draft server.");
-            SearchKey(Key.Enter, PhysicalKey.Enter);
-            Check(results.Children[0].IsFocused && !vm.IsConnecting, "Enter in search moves to the first match without submitting.");
+            void HoldEnter()
+            {
+                window.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+                Dispatcher.UIThread.RunJobs();
+                window.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+                window.KeyRelease(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+                Dispatcher.UIThread.RunJobs();
+            }
+            HoldEnter();
+            Check(find.Flyout.IsOpen && results.Children[0].IsFocused && !vm.IsConnecting &&
+                vm.ServerUrl == "draft.invalid:5000", "Held Enter only focuses the first connection.");
             SearchKey(Key.Escape, PhysicalKey.Escape);
             Check(vm.ServerUrl == "draft.invalid:5000" && probe.Count == beforeSearch, "Esc kept the address draft.");
             picker.SelectedItem = second;
@@ -470,8 +487,7 @@ internal static class LoginReviewChecks
             find.Focus();
             SearchKey(Key.F, PhysicalKey.F, RawInputModifiers.Control);
             search.Text = "ＥＣＨＯ　team 2222";
-            Dispatcher.UIThread.RunJobs();
-            SearchKey(Key.Down, PhysicalKey.ArrowDown);
+            HoldEnter();
             Check(results.Children.Count == 1 && results.Children[0].IsFocused &&
                 Equals(ToolTip.GetTip(results.Children[0]), "echo@team.invalid:2222") &&
                 vm.Identifier == "draft" && vm.ServerUrl == "draft.invalid:22" && vm.Password == "draft-only",
