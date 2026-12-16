@@ -175,7 +175,15 @@ public partial class ExplorerMainView : UserControl, IExplorerBrowserView
         _entryContextMenu = EntriesGrid.ContextMenu;
         _presentation = new FileBrowserPresentation(EntriesScrollViewer, EntriesGrid, () => ViewModel is { IsBusy: false },
             entry => entry is FileSystemEntryDto { Type: FileSystemEntryType.Drive } drive
-                ? ViewModel?.FormatDriveCapacity(drive) : null);
+                ? ViewModel?.FormatDriveCapacity(drive) : null)
+        {
+            FilterCards = () => _computerOverview.IsEffectivelyVisible ? _computerOverview.Cards : null
+        };
+        _computerOverview.KeyDown += (_, e) =>
+        {
+            if (e.Key == Key.Escape && e.KeyModifiers == KeyModifiers.None && ViewModel is { IsBusy: false } model &&
+                !string.IsNullOrEmpty(model.SearchText)) ClearFilter_Click(_computerOverview, e);
+        };
         _presentation.AttachSelectionMenu(_entryContextMenu, EntriesScrollViewer.ContextMenu,
             () => EntryContextMenu_Opening(_entryContextMenu, new CancelEventArgs()));
         _presentation.AttachListEscape(() => ViewModel?.EditingEntry != null,

@@ -17,6 +17,9 @@ namespace RelaxKonOS.UI.FileBrowser;
 /// <summary>Shared view layouts and background rubber-band selection for both file browsers.</summary>
 public sealed class FileBrowserPresentation
 {
+    /// <summary>Visible card results, or null when filtering the regular file list.</summary>
+    public Func<IReadOnlyList<Control>?>? FilterCards { get; init; }
+
     private readonly Grid _host;
     private readonly DataGrid _details;
     private readonly Func<bool> _enabled;
@@ -359,6 +362,8 @@ public sealed class FileBrowserPresentation
         filter.LostFocus += (_, _) => pending = null;
         object? Target(bool last)
         {
+            if (FilterCards?.Invoke() is { } cards)
+                return last ? cards.LastOrDefault() : cards.FirstOrDefault();
             var entries = _details.ItemsSource?.Cast<object>();
             return last ? entries?.LastOrDefault() : entries?.FirstOrDefault();
         }
@@ -395,6 +400,11 @@ public sealed class FileBrowserPresentation
             }
 
             dismiss?.Invoke();
+            if (entry is Control card)
+            {
+                if (card.Focus(NavigationMethod.Directional)) card.BringIntoView();
+                return;
+            }
             SetSelection([entry]);
             if (_details.IsVisible)
             {

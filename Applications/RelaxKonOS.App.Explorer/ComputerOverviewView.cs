@@ -11,6 +11,8 @@ namespace RelaxKonOS.App.Explorer;
 /// <summary>Responsive This PC overview. Capacity is never inferred from file listings.</summary>
 public sealed class ComputerOverviewView : ScrollViewer
 {
+    private readonly List<Button> _cards = [];
+    internal IReadOnlyList<Button> Cards => _cards;
     internal event Action<ComputerDriveCard>? OpenRequested;
     internal event EventHandler<Avalonia.Interactivity.RoutedEventArgs>? ClearRequested;
     public ComputerOverviewView()
@@ -22,6 +24,7 @@ public sealed class ComputerOverviewView : ScrollViewer
     public void Update(IEnumerable<FileSystemEntryDto> drives, IEnumerable<CloudConnectionDto> accounts,
         Func<string, string> localize, Func<FileSystemEntryDto, string> formatCapacity, bool filtered, bool busy)
     {
+        _cards.Clear();
         var sections = new StackPanel { Margin = new Thickness(20), Spacing = 18 };
         AddSection(sections, "explorer.devices_drives", drives.Where(d => d.Type == FileSystemEntryType.Drive).Select(drive => ComputerDriveCard.Local(drive, localize, formatCapacity)).ToArray(), localize);
         AddSection(sections, "explorer.cloud.title", accounts.Select(account => ComputerDriveCard.Cloud(account, localize)).ToArray(), localize);
@@ -78,6 +81,7 @@ public sealed class ComputerOverviewView : ScrollViewer
             Avalonia.Automation.AutomationProperties.SetHelpText(button, card.Detail);
             ToolTip.SetTip(button, card.ConnectionId is { } id ? $"{card.Name}\n{card.Detail}\n{id}" : card.Path);
             button.Click += (_, _) => OpenRequested?.Invoke(card);
+            _cards.Add(button);
             wrap.Children.Add(button);
         }
         parent.Children.Add(wrap);

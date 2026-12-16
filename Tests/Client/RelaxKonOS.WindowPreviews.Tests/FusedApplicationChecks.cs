@@ -850,18 +850,53 @@ internal static class FusedApplicationChecks
                     Check(Avalonia.Automation.AutomationProperties.GetName(card) == "Project archive" &&
                         card.Bounds.Width > 0 && card.TranslatePoint(new Point(card.Bounds.Width, 0), overview)!.Value.X <= overview.Bounds.Width,
                         $"Cloud filter and narrow card fit ({card.Bounds}, {overview.Bounds}).");
+                    explorerView.FocusSearchBox(); Pump();
+                    var cardFilter = explorerView.ActiveSearchBox;
+                    for (var repeat = 0; repeat < 2; repeat++)
+                        host.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+                    Check(cardFilter.IsFocused, "Holding Enter in This PC search must not activate a card.");
+                    host.KeyRelease(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null); Pump();
+                    Check(card.IsFocused && !explorerView.IsCloudStorageOpen && explorer.SelectedEntries.Count == 0,
+                        "Releasing Enter moves from compact search to the matching account without opening it.");
                     var previewFolder = Directory.CreateDirectory(Path.Combine(System.AppContext.BaseDirectory, "preview-qa", "computer"));
                     using (var shot = new RenderTargetBitmap(new PixelSize(238, (int)overview.Bounds.Height)))
                     {
                         shot.Render(overview);
                         shot.Save(Path.Combine(previewFolder.FullName, "cloud.png"), PngBitmapEncoderOptions.Default);
                     }
+                    host.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
+                    host.KeyRelease(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null); Pump();
+                    Check(explorer.SearchText == "" && overview.IsKeyboardFocusWithin, "Escape on a card clears the filter.");
+                    Resize(explorerWindow, 960); Pump();
+                    explorerView.FocusSearchBox(); Pump();
+                    var inline = explorerView.ActiveSearchBox;
+                    host.KeyPress(Key.Up, RawInputModifiers.None, PhysicalKey.ArrowUp, null);
+                    host.KeyRelease(Key.Up, RawInputModifiers.None, PhysicalKey.ArrowUp, null); Pump();
+                    Check(inline != cardFilter && overview.GetVisualDescendants().OfType<Button>().Last().IsFocused,
+                        "Up in inline search reaches the last visible card.");
+                    explorerView.FocusSearchBox(); Pump();
+                    host.KeyPress(Key.Enter, RawInputModifiers.Shift, PhysicalKey.Enter, null);
+                    explorerView.SetCloudAccounts([new CloudConnectionDto(Guid.NewGuid(), "Project archive", "WebDAV", false),
+                        new CloudConnectionDto(Guid.NewGuid(), "Personal", "WebDAV", true)]);
+                    Pump();
+                    host.KeyRelease(Key.Enter, RawInputModifiers.Shift, PhysicalKey.Enter, null); Pump();
+                    Check(inline.IsFocused && !explorerView.IsCloudStorageOpen,
+                        "Replacing a same-name cloud account during Enter cancels the pending focus change.");
+                    host.KeyPress(Key.Enter, RawInputModifiers.Shift, PhysicalKey.Enter, null);
+                    host.KeyRelease(Key.Enter, RawInputModifiers.Shift, PhysicalKey.Enter, null); Pump();
+                    Check(overview.GetVisualDescendants().OfType<Button>().Last().IsFocused,
+                        "A new Shift+Enter targets the current last card.");
+                    explorerView.FocusSearchBox(); Pump();
                     explorer.SearchText = "absent"; Pump();
+                    host.KeyPress(Key.Down, RawInputModifiers.None, PhysicalKey.ArrowDown, null);
+                    host.KeyRelease(Key.Down, RawInputModifiers.None, PhysicalKey.ArrowDown, null); Pump();
+                    Check(inline.IsFocused && inline.SelectedText == "absent", "An empty result selects the query instead of the clear action.");
                     var clearComputer = overview.GetVisualDescendants().OfType<Button>().Single();
                     Check(clearComputer.Name == "ClearComputerFilter", "No matching cloud account offers clear.");
                     clearComputer.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent)); Pump();
                     Check(explorer.SearchText == "" && overview.GetVisualDescendants().OfType<Button>().Count() == 2 &&
                         overview.IsKeyboardFocusWithin, "Clearing restores both accounts and visible focus.");
+                    Resize(explorerWindow, 320); Pump();
                     overview.Width = double.NaN;
                     explorerView.SetCloudAccounts(null);
                 }
