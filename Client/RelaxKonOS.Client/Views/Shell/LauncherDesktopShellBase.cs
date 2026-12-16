@@ -219,6 +219,7 @@ public abstract class LauncherDesktopShellBase : IDesktopShell
         configure.Bind(AutomationProperties.HelpTextProperty, LocExtension.CreateBinding("shell.launcher.filtered_apps"));
         LauncherInteraction.AttachFilterAction(search, configure);
         configure.Bind(ContentControl.ContentProperty, LocExtension.CreateBinding("shell.desktop_display.configure_ellipsis"));
+        configure.CommandParameter = true;
         configure.Bind(Button.CommandProperty, new Binding(nameof(DesktopShellViewModel.OpenDesktopDisplaySettingsCommand)));
         configure.Click += (_, _) =>
         {

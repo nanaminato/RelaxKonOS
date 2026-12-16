@@ -39,7 +39,8 @@ public sealed class Windows11ShellViewModel : ObservableObject, IDisposable
         OpenSettingsCommand = new DelegateCommand(() => RunAfterClosingFlyouts(() => _context.Actions.OpenSettings(SettingsRoute.Root)));
         OpenPersonalizationCommand = new DelegateCommand(() => RunAfterClosingFlyouts(() => _context.Actions.OpenSettings(SettingsRoute.Personalization)));
         OpenTimeLanguageCommand = new DelegateCommand(() => RunAfterClosingFlyouts(() => _context.Actions.OpenSettings(SettingsRoute.TimeLanguage)));
-        OpenDisplaySettingsCommand = new DelegateCommand(() => RunAfterClosingFlyoutsAsync(() => _context.Overlays.ShowDesktopDisplaySettingsAsync()));
+        OpenDisplaySettingsCommand = new DelegateCommand(() => RunAfterClosingFlyoutsAsync(() => _context.Overlays.ShowDesktopDisplaySettingsAsync(focusReadyApps: false)));
+        ConfigureLauncherFilterCommand = new DelegateCommand(() => RunAfterClosingFlyoutsAsync(() => _context.Overlays.ShowDesktopDisplaySettingsAsync(focusReadyApps: true)));
         RefreshDesktopCommand = new DelegateCommand(() => RunAfterClosingFlyoutsAsync(() => _context.Actions.RefreshDesktopAsync()));
         ShowDesktopCommand = new DelegateCommand(() => RunAfterClosingFlyouts(_context.Actions.ShowDesktop));
         ToggleTaskbarApplicationCommand = new DelegateCommand<ShellTaskbarEntry>(entry =>
@@ -109,6 +110,7 @@ public sealed class Windows11ShellViewModel : ObservableObject, IDisposable
     public ICommand OpenSettingsCommand { get; }
     public ICommand OpenPersonalizationCommand { get; }
     public ICommand OpenTimeLanguageCommand { get; }
+    public ICommand ConfigureLauncherFilterCommand { get; }
     public ICommand OpenDisplaySettingsCommand { get; }
     public ICommand RefreshDesktopCommand { get; }
     public ICommand ShowDesktopCommand { get; }

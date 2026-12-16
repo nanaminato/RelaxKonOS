@@ -622,19 +622,20 @@ public sealed class DesktopShellOverlayService : IShellOverlayService
                 { new TextBlock { Text = message, TextWrapping = Avalonia.Media.TextWrapping.Wrap }, button } };
         });
         var applications = App.Services.GetRequiredService<ApplicationManager>();
-        Task<bool> ShowDisplayAsync(bool firstTime) => vm.WindowManager.ShowShellDialogAsync<bool>(
+        Task<bool> ShowDisplayAsync(bool firstTime, bool focusReadyApps) => vm.WindowManager.ShowShellDialogAsync<bool>(
             LocalizedText.Get(firstTime ? "shell.desktop_display.welcome_title" : "shell.desktop_display.title"),
             dialog =>
             {
                 var view = new Views.Shell.DesktopDisplayDialogs(vm.Settings, applications, vm.CreateDisplaySave(firstTime),
-                    dialog.Close, firstTime);
+                    dialog.Close, firstTime, focusReadyApps);
                 dialog.CanCancelAsync = () => Task.FromResult(!view.IsSaving);
                 return view;
             }, firstTime ? new Size(580, 560) : new Size(560, 520));
-        vm.RequestOpenDesktopDisplaySettingsAsync = () => ShowDisplayAsync(false);
-        vm.RequestFirstTimeDesktopSetupAsync = () => ShowDisplayAsync(true);
+        vm.RequestOpenDesktopDisplaySettingsAsync = focusReadyApps => ShowDisplayAsync(false, focusReadyApps);
+        vm.RequestFirstTimeDesktopSetupAsync = () => ShowDisplayAsync(true, false);
     }
-    public Task ShowDesktopDisplaySettingsAsync(CancellationToken cancellationToken = default) { _vm?.OpenDesktopDisplaySettingsCommand.Execute(null); return Task.CompletedTask; }
+    public Task ShowDesktopDisplaySettingsAsync(bool focusReadyApps, CancellationToken cancellationToken = default) =>
+        _vm?.OpenDesktopDisplaySettingsCommand.ExecuteAsync(focusReadyApps) ?? Task.CompletedTask;
     public Task<bool> ShowFirstRunDesktopSetupAsync(CancellationToken cancellationToken = default) => _vm?.RequestFirstTimeDesktopSetupAsync?.Invoke() ?? Task.FromResult(false);
 
     private static Task<TResult?> Dialog<TResult>(DesktopShellViewModel vm, string title, Size size, Func<Action<TResult?>, Control> content) =>

@@ -42,7 +42,7 @@ public partial class DesktopDisplayDialogs : UserControl
         ApplicationManager applications,
         Func<DesktopDisplaySettingsDto, Task<bool>> saveAsync,
         Action<bool> close,
-        bool isFirstTime)
+        bool isFirstTime, bool focusReadyApps = false)
         : this()
     {
         _settings = settings;
@@ -52,6 +52,15 @@ public partial class DesktopDisplayDialogs : UserControl
         _buffer = new DesktopDisplayEditBuffer(settings, applications);
 
         InitializeDialog();
+        if (focusReadyApps)
+            Loaded += FocusReadyApps;
+    }
+
+    private void FocusReadyApps(object? sender, RoutedEventArgs args)
+    {
+        Loaded -= FocusReadyApps;
+        ReadyAppsToggle.Focus(NavigationMethod.Directional);
+        ReadyAppsToggle.BringIntoView();
     }
 
     private void InitializeDialog()

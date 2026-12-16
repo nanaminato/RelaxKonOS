@@ -76,8 +76,11 @@ internal static class Windows11DesktopChecks
         Windows11ShellViewModel? activeModel = null;
         var overlayCalls = 0;
         var overlays = DispatchProxy.Create<IShellOverlayService, DesktopClipboardProxy>();
-        ((DesktopClipboardProxy)(object)overlays).Handler = (_, _) =>
+        var displayTargets = new List<bool>();
+        ((DesktopClipboardProxy)(object)overlays).Handler = (method, arguments) =>
         {
+            if (method.Name == nameof(IShellOverlayService.ShowDesktopDisplaySettingsAsync))
+                displayTargets.Add((bool)arguments![0]!);
             Check(activeModel is { IsStartOpen: false, IsQuickSettingsOpen: false }, "flyouts close before opening a desktop dialog.");
             overlayCalls++;
             return Task.CompletedTask;
@@ -1717,7 +1720,7 @@ internal static class Windows11DesktopChecks
         Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
         Move(Key.Down, PhysicalKey.ArrowDown);
         Move(Key.Enter, PhysicalKey.Enter);
-        Check(overlayCalls == 3 && !vm.IsStartOpen, "A filtered search opens display settings once.");
+        Check(overlayCalls == 3 && !vm.IsStartOpen && displayTargets is [false, false, true], "Only filtered search targets the readiness toggle.");
         void VerifyDesktopCommands(bool workspace)
         {
             Dispatcher.UIThread.RunJobs(); host.UpdateLayout();

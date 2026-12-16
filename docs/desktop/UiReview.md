@@ -506,6 +506,11 @@ Windows 11 示例桌面同进程补验（2026-12-13）：`--native-video` 在 80
 
 ## 实施与验证记录
 
+### 启动器隐藏匹配项 · Shell API 1.10
+
+- 四套启动器从隐藏应用提示直达“仅显示已就绪应用”，聚焦时不修改设置。Windows 11 示例包 1.10.0 的常规设置入口和快速设置保留默认位置。
+- Windows Release 无头 `--readiness-only` 覆盖内置 Windows、macOS、Ubuntu 布局各三语和浅深色。`--desktop-actions-only` 验证 320 × 250 的 Shell 模态滚动、焦点和取消。`--windows11-only`、`--desktop-shell-switch-only`、Core 契约测试与 DevCli 打包后的 `--shell-package-startup` 通过，确认 1.9 包在激活前被拒绝。
+
 ### 桌面显示设置 · 应用搜索
 
 - 选定应用清单与启动器共用名称、ID 和描述匹配，支持全角字符和乱序多词。只在必要时补充匹配来源。

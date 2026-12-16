@@ -52,7 +52,7 @@ internal static class ShellPackageStartupChecks
                     throw new InvalidOperationException($"Missing or ambiguous taskbar window states for {culture}.");
                 Console.WriteLine($"PASS: Installed {culture} taskbar states: {active}, {minimized}.");
             }
-            foreach (var incompatible in new[] { "1.3", "1.5", "1.7", "1.8", "99.0" })
+            foreach (var incompatible in new[] { "1.3", "1.5", "1.7", "1.8", "1.9", "99.0" })
             {
                 manifest["shellApiVersion"] = incompatible;
                 File.WriteAllText(manifestPath, manifest.ToJsonString());

@@ -39,6 +39,19 @@ internal static class DesktopActionsChecks
         try
         {
             host.Show();
+            var filtered = manager.ShowShellDialogAsync<bool>("Filter", dialog =>
+                new DesktopDisplayDialogs(new ShellSettings(null!) { OnlyReadyApplications = true, ShowBuiltInApps = true, VisibleAppIds = ["actions.first"] }, applications,
+                    _ => throw new InvalidOperationException(), dialog.Close, false, focusReadyApps: true),
+                new RelaxKonOS.Core.Primitives.Size(320, 250));
+            Dispatcher.UIThread.RunJobs();
+            var target = canvas.GetVisualDescendants().OfType<DesktopDisplayDialogs>().Single();
+            var ready = target.FindControl<CheckBox>("ReadyAppsToggle")!;
+            var edit = target.FindControl<ScrollViewer>("Editor")!;
+            check(ready.IsFocused && ready.IsChecked == true && (shortList || edit.Offset.Y > 0) &&
+                ready.TranslatePoint(new Point(8, ready.Bounds.Height / 2), edit) is { } point &&
+                new Rect(edit.Bounds.Size).Contains(point), "Filtered launch focuses the visible readiness toggle without changing it.");
+            Press(Key.Escape, PhysicalKey.Escape);
+            check(filtered.IsCompletedSuccessfully && !filtered.Result, "Escape leaves the filter unchanged.");
             var result = manager.ShowShellDialogAsync<bool>("Display", dialog =>
                 new DesktopDisplayDialogs(new ShellSettings(null!) { ShowBuiltInApps = true }, applications,
                     _ => throw new InvalidOperationException(), dialog.Close, false),

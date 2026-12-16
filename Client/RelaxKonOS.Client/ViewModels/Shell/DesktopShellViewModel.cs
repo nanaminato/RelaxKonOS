@@ -61,7 +61,7 @@ public partial class DesktopShellViewModel : ObservableObject, ITaskbarPreviewCo
     public string ServerConnectionStatus => IsServerConnected ? ConnectionServer : T("shell.connection.not_connected", "Not connected");
 
     /// <summary>打开桌面显示配置窗口的回调。由 View 层设置。</summary>
-    public Func<Task>? RequestOpenDesktopDisplaySettingsAsync { get; set; }
+    public Func<bool, Task>? RequestOpenDesktopDisplaySettingsAsync { get; set; }
 
     /// <summary>请求首次桌面配置引导弹窗的回调。由 View 层设置。</summary>
     public Func<Task<bool>>? RequestFirstTimeDesktopSetupAsync { get; set; }
@@ -293,11 +293,11 @@ public partial class DesktopShellViewModel : ObservableObject, ITaskbarPreviewCo
 
     /// <summary>打开"配置桌面显示项目"窗口。</summary>
     [RelayCommand]
-    private async Task OpenDesktopDisplaySettingsAsync()
+    private async Task OpenDesktopDisplaySettingsAsync(bool? focusReadyApps)
     {
         if (_sshDesktop.IsConnected) return;
         if (RequestOpenDesktopDisplaySettingsAsync is not null)
-            await RequestOpenDesktopDisplaySettingsAsync();
+            await RequestOpenDesktopDisplaySettingsAsync(focusReadyApps == true);
     }
 
     internal Func<DesktopDisplaySettingsDto, Task<bool>> CreateDisplaySave(bool firstTime)
