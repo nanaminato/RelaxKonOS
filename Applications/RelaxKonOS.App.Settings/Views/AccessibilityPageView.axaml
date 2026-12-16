@@ -28,8 +28,18 @@
                 <ToggleSwitch Grid.Column="1" OnContent="" OffContent="" VerticalAlignment="Center" AutomationProperties.Name="{loc:Loc settings.device.contrast}" nav:SettingsSearchTarget.Id="client.highContrast" IsChecked="{Binding HighContrast, Mode=TwoWay}" />
             </Grid>
         </StackPanel></Border>
-        <TextBlock x:Name="SaveFeedback" IsVisible="{Binding SaveStatus, Converter={x:Static conv:StringConverters.IsNotNullOrEmpty}}" Text="{Binding SaveStatus}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
-        <Button x:Name="RetrySave" IsVisible="{Binding SaveFailed}" Content="{loc:Loc settings.save.retry}" Command="{Binding RetrySaveCommand}" />
+        <Border Classes="card" IsVisible="{Binding SaveStatus, Converter={x:Static conv:StringConverters.IsNotNullOrEmpty}}">
+            <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8">
+                <PathIcon x:Name="SaveWarning" Width="16" Height="16" IsVisible="{Binding SaveFailed}"
+                          Foreground="{DynamicResource DangerBrush}" VerticalAlignment="Top" Margin="0,3,0,0"
+                          Data="F0 M8,0 A8,8 0 1 1 7.99,0 Z M7,3 H9 V9 H7 Z M7,11 H9 V13 H7 Z" />
+                <TextBlock x:Name="SaveFeedback" Grid.Column="1" Text="{Binding SaveStatus}" TextWrapping="Wrap"
+                           VerticalAlignment="Center" AutomationProperties.LiveSetting="Polite" />
+                <Button x:Name="RetrySave" Grid.Column="2" IsVisible="{Binding SaveFailed}" VerticalAlignment="Center"
+                        AutomationProperties.HelpText="{Binding SaveStatus}" Content="{loc:Loc settings.save.retry}"
+                        Command="{Binding RetrySaveCommand}" />
+            </Grid>
+        </Border>
         <Button HorizontalAlignment="Left" Command="{Binding ResetAccessibilityCommand}" AutomationProperties.Name="{loc:Loc settings.device.reset_accessibility}">
             <TextBlock Text="{loc:Loc settings.device.reset_accessibility}" TextWrapping="Wrap" />
         </Button>

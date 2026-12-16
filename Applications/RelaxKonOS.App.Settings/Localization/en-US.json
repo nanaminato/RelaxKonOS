@@ -85,7 +85,7 @@
         "settings.device.reset_accessibility": "Reset accessibility settings",
         "settings.device.reset_daily": "Reset notifications and startup settings",
         "settings.device.saved": "Saved on this device",
-        "settings.device.save_failed": "Applied now, but could not save on this device. Please retry.",
+        "settings.device.save_failed": "Settings applied but not saved on this device.",
         "settings.device.dismiss": "Dismiss notification",
         "settings.home.pinned": "Pinned settings",
         "settings.home.pin": "Pin to Home",

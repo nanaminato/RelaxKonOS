@@ -43,7 +43,7 @@ public sealed partial class AccessibilityPageContent : ObservableObject, ISettin
     private bool CanRetry() => SaveFailed;
     public bool SaveFailed => _preferences.SaveFailed;
     public string SaveStatus => SaveFailed
-        ? _localize("settings.device.save_failed", "Could not save these settings. Try again.")
+        ? _localize("settings.device.save_failed", "Settings applied but not saved on this device.")
         : _retried ? _localize("settings.device.saved", "Saved on this device") : "";
 
     public Func<string, string> Labels => Text;

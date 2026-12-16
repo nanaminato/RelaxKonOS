@@ -2,6 +2,8 @@ using RelaxKonOS.App.Settings.Views;
 using System.Reflection;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Headless;
+using Avalonia.Input;
 using Avalonia.Media;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
@@ -189,6 +191,26 @@ internal static class DesktopDeviceSettingsChecks
                     "Retry is only visible after a failed device save.");
             }
 
+            static void RetryWithKeyboard(Window host, string id, bool succeeds, bool direct = false)
+            {
+                Dispatcher.UIThread.RunJobs();
+                host.UpdateLayout();
+                var page = (UserControl)host.Content!;
+                var setting = SettingsSearchTarget.Find(page, id)!;
+                var retry = page.FindControl<Button>("RetrySave")!;
+                Check(page.FindControl<PathIcon>("SaveWarning")!.IsEffectivelyVisible &&
+                    retry.TranslatePoint(new Point(retry.Bounds.Width, 0), host)!.Value.X <= host.Bounds.Width &&
+                    (direct || setting.Focus(NavigationMethod.Tab)) && retry.Focus(NavigationMethod.Tab), "Save recovery remains accessible.");
+                var output = Directory.CreateDirectory(Path.Combine(System.AppContext.BaseDirectory, "preview-qa", "device-retry"));
+                using var frame = host.CaptureRenderedFrame() ?? throw new Exception("Missing retry feedback frame.");
+                frame.Save(Path.Combine(output.FullName, id + ".png"), Avalonia.Media.Imaging.PngBitmapEncoderOptions.Default);
+                host.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+                host.KeyRelease(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+                Dispatcher.UIThread.RunJobs();
+                Check(succeeds ? setting.IsFocused && !retry.IsVisible : retry.IsFocused && retry.IsVisible,
+                    $"Unexpected retry focus for {id}, success={succeeds}, focused={host.FocusManager?.GetFocusedElement()}.");
+            }
+
             var window = new Window { Width = 640, Height = 480, Content = new AccessibilityPageView { DataContext = accessibility } };
             window.Show(); Dispatcher.UIThread.RunJobs();
             try
@@ -221,7 +243,7 @@ internal static class DesktopDeviceSettingsChecks
             recoveryHost.Show();
             CheckFeedback(recoveryHost, recovery.SaveStatus, true);
             Check(recovery.RetrySaveCommand.CanExecute(null) && recovery.SaveStatus.Length > 0, "Failed save has no retry action.");
-            recovery.RetrySaveCommand.Execute(null);
+            RetryWithKeyboard(recoveryHost, "client.interfaceScale", false);
             Check(recovery.SaveFailed && recovery.InterfaceScale == 125, "Failed retry discarded the selected scale.");
             using var failedDaily = new DailySettingsPageViewModel(settings, preferences, presentation, failed);
             var retry = (DailySettingsPageContent)failedDaily.Content;
@@ -232,7 +254,7 @@ internal static class DesktopDeviceSettingsChecks
             CheckFeedback(recoveryHost, retry.SaveStatus, true);
             var deviceWrites = 0;
             preferences.PropertyChanged += (_, _) => deviceWrites++;
-            retry.RetrySaveCommand.Execute(null);
+            RetryWithKeyboard(recoveryHost, "client.sshTerminal", true);
             CheckFeedback(recoveryHost, retry.SaveStatus, false);
             recoveryHost.Content = new AccessibilityPageView { DataContext = recovery };
             Check(deviceWrites == 0 && !retry.RetrySaveCommand.CanExecute(null) && retry.SaveStatus.Length > 0 &&
@@ -244,7 +266,7 @@ internal static class DesktopDeviceSettingsChecks
             recovery.InterfaceScale = 150;
             recovery.InterfaceScale = 125;
             File.Delete(blocker);
-            recovery.RetrySaveCommand.Execute(null);
+            RetryWithKeyboard(recoveryHost, "client.interfaceScale", true, direct: true);
             CheckFeedback(recoveryHost, recovery.SaveStatus, false);
             var saved = Path.Combine(blocker, "prefs.json");
             Check(!recovery.RetrySaveCommand.CanExecute(null) && recovery.SaveStatus.Length > 0 &&

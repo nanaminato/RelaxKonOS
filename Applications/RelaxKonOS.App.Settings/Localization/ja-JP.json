@@ -85,7 +85,7 @@
         "settings.device.reset_accessibility": "アクセシビリティを既定値に戻す",
         "settings.device.reset_daily": "通知と起動の設定を既定値に戻す",
         "settings.device.saved": "このデバイスに保存しました",
-        "settings.device.save_failed": "現在の画面には適用されましたが、このデバイスに保存できませんでした。再試行してください。",
+        "settings.device.save_failed": "設定は適用されましたが、このデバイスに保存できませんでした。",
         "settings.device.dismiss": "通知を閉じる",
         "settings.home.pinned": "固定した設定",
         "settings.home.pin": "ホームに固定",
