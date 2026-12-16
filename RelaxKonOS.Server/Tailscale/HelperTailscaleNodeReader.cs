@@ -9,6 +9,12 @@ namespace RelaxKonOS.Server.Tailscale;
 // Only the authenticated Helper transport can supply a service instance and a status from the same host.
 internal sealed class HelperTailscaleNodeReader(IPrivilegedOperationTransport transport) : ITailscaleNodeReader
 {
+    public Task<TailscaleControlSnapshot> ReadControlAsync(CancellationToken ct) =>
+        new HelperTailscaleControlHost(transport).ReadAsync(ct);
+
+    public Task<TailscaleLoginObservation> ReadLoginAsync(CancellationToken ct) =>
+        new HelperTailscaleLoginHost(transport).ObserveAsync(ct);
+
     public async Task<TailscaleNodeSample> ReadAsync(CancellationToken ct)
     {
         static TailscaleNodeSample Gap(TailscaleNodeState state) =>

@@ -28,6 +28,10 @@ internal sealed class TailscaleObservationHttpChecks : IPrivilegedOperationTrans
 
     public Task<PrivilegedOperationResult> ExecuteAsync(PrivilegedOperationRequest request, CancellationToken cancellationToken)
     {
+        if (request.Operation == PrivilegedOperationKind.TailscaleControlRead)
+            return Task.FromResult(new PrivilegedOperationResult(true, TailscaleControl:
+                new(new string('C', 64), true, true, new(true, false), true,
+                    Preferences: new(true, false, false, null, false, false, false, false))));
         TestAssert.Assert(request == new PrivilegedOperationRequest(PrivilegedOperationKind.TailscaleObserveNode,
             OperationId: request.OperationId) && request.OperationId.HasValue, "Unexpected Tailscale command");
         calls++;
@@ -74,7 +78,9 @@ internal sealed class TailscaleObservationHttpChecks : IPrivilegedOperationTrans
         });
         app.UseAuthorization();
         Guid? generation = null;
-        app.MapTailscaleObservation((_, _) => Task.FromResult(generation));
+        app.MapTailscaleObservation((_, _) => Task.FromResult(generation), (_, instance, _) =>
+            Task.FromResult<TailscaleAccessEvidence?>(new(instance, "private-path", "private-console", "private-recovery",
+                DateTimeOffset.UtcNow.AddMinutes(1))));
         await app.StartAsync();
         using var http = new HttpClient { BaseAddress = new Uri(app.Urls.Single()) };
 
@@ -98,6 +104,17 @@ internal sealed class TailscaleObservationHttpChecks : IPrivilegedOperationTrans
         generation = Guid.NewGuid();
         await Read("observer", HttpStatusCode.BadRequest, "?login=true");
         TestAssert.Assert(host.calls == 0, "Rejected request woke Tailscale");
+        async Task<TailscaleControlView> Control(string role)
+        {
+            using var message = new HttpRequestMessage(HttpMethod.Get, TailscaleEndpoints.Control);
+            message.Headers.Add("X-Test-Role", role);
+            using var result = await http.SendAsync(message);
+            var json = await result.Content.ReadAsStringAsync();
+            TestAssert.Assert(result.IsSuccessStatusCode && result.Headers.CacheControl?.NoStore == true &&
+                !json.Contains("private-") && !json.Contains(new string('C', 64)) && !json.Contains(host.node.Instance!),
+                "Control leaked private evidence or failed");
+            return JsonSerializer.Deserialize<TailscaleControlView>(json, RelaxKonOsJsonOptions.Default)!;
+        }
         var restricted = await Read("controller");
         host.details = true;
         var observer = await Read("observer");
@@ -108,6 +125,14 @@ internal sealed class TailscaleObservationHttpChecks : IPrivilegedOperationTrans
         TestAssert.Assert(visible.Summary.Outcome == ObservationOutcome.Complete &&
             visible.Items.Single() is { Network: "private-net", Peers.Count: 1, Account.LoginName: "private-login" },
             "Authorized node lost its account or peers");
+        var denied = await Control("observer");
+        TestAssert.Assert(denied.ScopeRef == null && denied.Preferences == null &&
+            denied.Actions.All(a => a.Availability == ActionAvailability.Denied), "Observer obtained control data");
+        var control = await Control("controller");
+        TestAssert.Assert(control.ScopeRef != null && visible.Items.Single().ScopeRef == control.ScopeRef &&
+            control.Actions.Single(a => a.Action == "disconnect").Availability == ActionAvailability.RequiresConfirmation &&
+            control.Actions.Single(a => a.Action == "connect").ReasonCode == "already_connected",
+            "Control decisions not linked to the observed node");
         host.node = host.node with { PeersComplete = false, Status = host.node.Status! with { Peers = null } };
         var partial = Parse(await Read("controller"));
         TestAssert.Assert(partial.Summary.Outcome == ObservationOutcome.Partial &&
@@ -118,7 +143,7 @@ internal sealed class TailscaleObservationHttpChecks : IPrivilegedOperationTrans
         host.during = () => generation = Guid.NewGuid();
         await Read("observer", HttpStatusCode.Forbidden);
         using var login = await http.PostAsync(TailscaleEndpoints.LoginOperations, null);
-        TestAssert.Assert(login.StatusCode == HttpStatusCode.NotFound && host.calls == 7, "Status pilot exposed login or retried");
+        TestAssert.Assert(login.StatusCode == HttpStatusCode.NotFound && host.calls == 10, "Status pilot exposed login or retried");
         Console.WriteLine("PASS Tailscale HTTP role and grant separation, peer coverage, late revocation and connection change.");
     }
 }

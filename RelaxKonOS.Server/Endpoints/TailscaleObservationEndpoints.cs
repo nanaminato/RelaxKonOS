@@ -5,6 +5,7 @@ using RelaxKonOS.Protocol.Tailscale;
 using RelaxKonOS.Server.Observations;
 using RelaxKonOS.Server.Privileged;
 using RelaxKonOS.Server.Residency;
+using RelaxKonOS.Server.Tailscale;
 using RelaxKonOS.Server.Startup.Modules;
 using RelaxKonOS.ServerModule.Tailscale.Contracts;
 using static RelaxKonOS.Protocol.Tailscale.TailscaleNodeState;
@@ -19,11 +20,19 @@ internal static class TailscaleObservationEndpoints
             sp.GetRequiredService<ModuleResidencyCoordinator>(), TailscaleModule.ModuleId));
 
     internal static void MapTailscaleObservation(this IEndpointRouteBuilder routes,
-        Func<ObservationScope, CancellationToken, Task<Guid?>> currentGeneration)
+        Func<ObservationScope, CancellationToken, Task<Guid?>> currentGeneration,
+        Func<TailscaleReadGrant, string, CancellationToken, Task<TailscaleAccessEvidence?>> inspect)
     {
         var policy = ObservationPolicy.Tailscale;
-        routes.MapGet(TailscaleEndpoints.Status, async Task<IResult> (HttpContext http, ObservationScopeFactory scopes,
+        routes.MapGet(TailscaleEndpoints.Status, (HttpContext http, ObservationScopeFactory scopes,
             ITailscaleNodeReader reader, IHostElevationSessionStore grants, TimeProvider clock, CancellationToken ct) =>
+            ReadAsync(false, http, scopes, reader, grants, clock, ct)).RequireAuthorization(policy.ReadPolicy);
+        routes.MapGet(TailscaleEndpoints.Control, (HttpContext http, ObservationScopeFactory scopes,
+            ITailscaleNodeReader reader, IHostElevationSessionStore grants, TimeProvider clock, CancellationToken ct) =>
+            ReadAsync(true, http, scopes, reader, grants, clock, ct)).RequireAuthorization(policy.ReadPolicy);
+
+        async Task<IResult> ReadAsync(bool control, HttpContext http, ObservationScopeFactory scopes,
+            ITailscaleNodeReader reader, IHostElevationSessionStore grants, TimeProvider clock, CancellationToken ct)
         {
             http.Response.Headers.CacheControl = "no-store";
             if (http.Request.Query.Count != 0) return Results.BadRequest();
@@ -35,19 +44,27 @@ internal static class TailscaleObservationEndpoints
             bool MaySeeIdentities() => http.User.Claims.Any(c => c.Type is "role" or ClaimTypes.Role && c.Value == "controller")
                 && grants.IsGranted(http.User, HostElevationCapability.HostNetworkChange, TailscaleAccess.Resource);
             var details = MaySeeIdentities();
+            var grant = new TailscaleReadGrant(scope, generation.Value, details);
+            async Task<bool> Current(TailscaleReadGrant expected, CancellationToken token) =>
+                grant == expected && await scopes.CreateAsync(http.User, policy, token) == scope &&
+                await currentGeneration(scope, token) == generation && (!details || MaySeeIdentities());
+            if (control)
+            {
+                var review = new TailscaleControlReview(reader, clock, Current, inspect);
+                try { return Results.Ok(await review.ReadAsync(grant, ct)); }
+                catch (UnauthorizedAccessException) { return Results.Forbid(); }
+            }
             var sample = await reader.ReadAsync(ct);
+            if (!await Current(grant, ct)) return Results.Forbid();
             ct.ThrowIfCancellationRequested();
-            if (await scopes.CreateAsync(http.User, policy, ct) != scope ||
-                await currentGeneration(scope, ct) != generation || details && !MaySeeIdentities())
-                return Results.Forbid();
-            ct.ThrowIfCancellationRequested();
-            return Results.Ok(Project(sample, details, clock.GetUtcNow()));
-        }).RequireAuthorization(policy.ReadPolicy);
+            return Results.Ok(Project(sample, grant, clock.GetUtcNow()));
+        }
     }
 
-    internal static Observation<TailscaleNodeItem> Project(TailscaleNodeSample sample, bool details, DateTimeOffset now)
+    internal static Observation<TailscaleNodeItem> Project(TailscaleNodeSample sample, TailscaleReadGrant grant, DateTimeOffset now)
     {
         sample.OnDeserialized();
+        var details = grant.Manage;
         static ObservationSource Gap(string source, string code, bool unsupported = false) =>
             new(source, unsupported ? ObservationSourceStatus.Unsupported : ObservationSourceStatus.Failed,
                 [new(source, code, !unsupported)]);
@@ -76,7 +93,8 @@ internal static class TailscaleObservationEndpoints
         var summary = ObservationSummary.Create(now, sources);
         if (summary.Outcome == ObservationOutcome.Unavailable) return new(summary, []);
         var visible = details ? sample.Status : null;
-        var item = new TailscaleNodeItem(sample.State, sample.Service, !details, sample.Status?.Version,
+        var item = new TailscaleNodeItem(sample.State, sample.Service, !details,
+            TailscaleControlReview.Reference(grant, sample), sample.Status?.Version,
             visible?.Self, visible?.TailnetName, visible?.Account, visible?.Peers);
         item.OnDeserialized();
         return new(summary, [item]);

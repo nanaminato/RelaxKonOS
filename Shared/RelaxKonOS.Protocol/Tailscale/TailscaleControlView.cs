@@ -1,0 +1,41 @@
+using System.Text.Json.Serialization;
+using RelaxKonOS.Protocol.Common;
+
+namespace RelaxKonOS.Protocol.Tailscale;
+
+// The opaque scope and revision are both required. Neither carries authority by itself.
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record TailscaleControlView(
+    [property: JsonRequired, JsonIgnore(Condition = JsonIgnoreCondition.Never)] string? ScopeRef,
+    [property: JsonRequired, JsonIgnore(Condition = JsonIgnoreCondition.Never)] string? Revision,
+    [property: JsonRequired, JsonConverter(typeof(ObservationEnumConverter<TailscaleNodeState>))] TailscaleNodeState State,
+    [property: JsonRequired, JsonIgnore(Condition = JsonIgnoreCondition.Never)] TailscalePreferences? Preferences,
+    [property: JsonRequired] IReadOnlyList<ActionDecision> Actions) : IJsonOnDeserialized
+{
+    public void OnDeserialized()
+    {
+        static bool Digest(string? value) => value is { Length: 64 } && value.All(char.IsAsciiHexDigitUpper);
+        ObservationGuard.Require(Enum.IsDefined(State) && Actions is { Count: 5 } && Actions.All(a => a != null) &&
+            Actions.Select(a => a.Action).ToHashSet().SetEquals(["login", "connect", "disconnect", "preferences", "logout"]));
+        var login = State == TailscaleNodeState.NeedsLogin;
+        var node = State is TailscaleNodeState.Connected or TailscaleNodeState.Offline;
+        ObservationGuard.Require(ScopeRef == null ? Revision == null && Preferences == null :
+            (login || node) && Digest(ScopeRef) && Digest(Revision) && (node || Preferences == null));
+        foreach (var action in Actions)
+        {
+            action.OnDeserialized();
+            ObservationGuard.Require(action.Availability == ActionAvailability.Denied ||
+                action.Availability == ActionAvailability.RequiresConfirmation && action.ReasonCode == "review_required" &&
+                ScopeRef != null && (action.Action == "login" ? login : node) &&
+                (action.Action != "preferences" || Preferences != null));
+        }
+    }
+}
+
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record TailscaleScopedPrepare(
+    [property: JsonRequired] Guid OperationId,
+    [property: JsonRequired] string ScopeRef,
+    [property: JsonRequired] string ExpectedRevision,
+    [property: JsonRequired] string Action,
+    TailscalePreferences? Preferences = null);

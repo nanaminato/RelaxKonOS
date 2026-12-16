@@ -1,5 +1,9 @@
 # 内置应用无状态化实施记录
 
+## P3-03 · 节点和服务控制引用
+
+Server.Tests --tailscale-observation-only、--observations-only 通过。隔离 GET control 返回五项动作，状态与控制范围一致。准备检查覆盖主体、工作区、设备、会话、应用、主机、连接代次、服务实例、网络、节点、偏好、恢复证据及授权漂移，排除 LastSeen 变化。尚未发布提交端点，独立恢复路径由夹具提供。
+
 ## P3-03 · 首次控制观察不创建目录或锁
 
 Helper 构建和 Tests/Tailscale --offline-contracts 通过。临时目录夹具覆盖不存在、已有空目录、已有锁互斥、首次写入穿过读取、已有目录信任校验失败。未调用真实写入操作。

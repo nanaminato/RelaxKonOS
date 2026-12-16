@@ -16,6 +16,8 @@ public interface ITailscaleExecution
 public interface ITailscaleNodeReader
 {
     Task<TailscaleNodeSample> ReadAsync(CancellationToken ct);
+    Task<TailscaleControlSnapshot> ReadControlAsync(CancellationToken ct);
+    Task<TailscaleLoginObservation> ReadLoginAsync(CancellationToken ct);
 }
 
 public interface ITailscaleManager

@@ -8,6 +8,7 @@ public sealed record TailscaleNodeItem(
     [property: JsonRequired, JsonConverter(typeof(ObservationEnumConverter<TailscaleNodeState>))] TailscaleNodeState State,
     [property: JsonRequired, JsonConverter(typeof(ObservationEnumConverter<TailscaleServiceState>))] TailscaleServiceState Service,
     [property: JsonRequired] bool IdentitiesRestricted,
+    [property: JsonRequired, JsonIgnore(Condition = JsonIgnoreCondition.Never)] string? ScopeRef,
     [property: JsonRequired, JsonIgnore(Condition = JsonIgnoreCondition.Never)] string? Version,
     [property: JsonRequired, JsonIgnore(Condition = JsonIgnoreCondition.Never)] TailscalePeerDto? Self,
     [property: JsonRequired, JsonIgnore(Condition = JsonIgnoreCondition.Never)] string? Network,
@@ -20,6 +21,9 @@ public sealed record TailscaleNodeItem(
     public void OnDeserialized()
     {
         ObservationGuard.Require(Enum.IsDefined(State) && Enum.IsDefined(Service));
+        ObservationGuard.Require(ScopeRef == null || !IdentitiesRestricted && ScopeRef.Length == 64 &&
+            ScopeRef.All(char.IsAsciiHexDigitUpper) && State is TailscaleNodeState.Connected or
+                TailscaleNodeState.Offline or TailscaleNodeState.NeedsLogin);
         var signedIn = State is TailscaleNodeState.Connected or TailscaleNodeState.Offline or TailscaleNodeState.Expired;
         if (signedIn || State is TailscaleNodeState.NeedsLogin or TailscaleNodeState.Starting or TailscaleNodeState.NeedsMachineAuth)
             ObservationGuard.Require(Service == TailscaleServiceState.Running && !string.IsNullOrWhiteSpace(Version));

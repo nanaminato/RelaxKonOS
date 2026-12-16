@@ -63,6 +63,7 @@ if (args is ["--tailscale-service-sample-only"])
 if (args is ["--tailscale-observation-only"])
 {
     await TailscaleNodeProbeChecks.RunAsync();
+    await TailscaleControlReviewChecks.RunAsync();
     return;
 }
 if (args is ["--tailscale-boundary-only"])

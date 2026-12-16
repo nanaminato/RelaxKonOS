@@ -42,6 +42,12 @@ Helper 的 TailscaleControlRead、TailscaleLoginObserve 在目录缺失时直接
 
 登录偏好修订同时绑定服务实例。读取挑战时，Helper 在返回 URL 前校验签发回执中的 ObservedRevision，防止网络变更后误用同一挑战。部署前需排空或核对未决操作，旧评审不能直接复用。该校验不提供跨外部 CLI 写入者的原子比较能力。
 
+### 隔离宿主的控制范围
+
+隔离 GET `/api/v1.0/tailscale/control` 返回 TailscaleControlView，将 login、connect、disconnect、preferences、logout 分开判定。状态与控制读取使用相同的 ScopeRef。引用绑定主机、主体、工作区、设备、应用、会话、连接代次、服务实例及可见节点和网络身份。待登录时只绑定服务。控制读取在原生基线两侧重新读取节点，并在慢操作后重查授权。未决挑战、缺少独立恢复通道或身份不一致时不发控制修订。未取得管理授权时不读取偏好或登录基线。对端覆盖不完整时阻断偏好编辑。
+
+[TailscaleControlReview](../../RelaxKonOS.Server/Tailscale/TailscaleControlReview.cs) 使用进程内随机密钥对范围和修订分别计算 HMAC，后者还绑定原生修订及宿主提供的管理和恢复证据。准备检查接收操作号、ScopeRef、ExpectedRevision、动作及对应偏好。缺失依据返回 428，重新读取后不一致返回 409。只向宿主内部返回原生修订。当前准备检查由隔离夹具调用，未接入生产提交或真实路径验证。
+
 ### 隔离宿主的公共观察接口
 
 [TailscaleObservationEndpoints](../../RelaxKonOS.Server/Endpoints/TailscaleObservationEndpoints.cs) 仅在试点宿主映射 GET `/api/v1.0/tailscale/status`，返回 `Observation<TailscaleNodeItem>`，不与现行路由并存。须具备特权操作通道和有效 observer 或 controller 身份。文件能力令牌不得读取。连接代次、主体、工作区、设备和会话在 Helper 返回后重新核对。响应禁止缓存，查询参数被拒绝。
