@@ -673,9 +673,11 @@ public sealed partial class TaskManagerViewModel : ObservableObject, IAsyncDispo
         return true;
     }
 
-    internal ProcessTreeItemViewModel? VisibleMatch(int direction)
+    internal ProcessTreeItemViewModel? VisibleMatch(int direction, bool fromEdge)
     {
-        if (direction == 0) return FilteredProcesses.FirstOrDefault(row => row.IsFilterMatch);
+        if (fromEdge) return direction < 0
+            ? FilteredProcesses.LastOrDefault(row => row.IsFilterMatch)
+            : FilteredProcesses.FirstOrDefault(row => row.IsFilterMatch);
         if (string.IsNullOrWhiteSpace(ProcessFilter)) return null;
         var count = FilteredProcesses.Count;
         var current = SelectedProcess is null ? -1 : FilteredProcesses.IndexOf(SelectedProcess);

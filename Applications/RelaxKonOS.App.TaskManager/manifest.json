@@ -2,7 +2,7 @@
   "id": "relaxkonos.taskmanager",
   "displayName": "Task Manager",
   "description": "View CPU, memory, disk, network and GPU usage and the process list; end tasks here",
-  "version": "1.0.7",
+  "version": "1.0.8",
   "permissionModelVersion": 2,
   "entryAssembly": "lib/net10.0/RelaxKonOS.App.TaskManager.dll",
   "entryType": "RelaxKonOS.App.TaskManager.TaskManagerPackageApp",

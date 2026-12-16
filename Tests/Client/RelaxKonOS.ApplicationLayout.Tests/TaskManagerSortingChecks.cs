@@ -246,6 +246,20 @@ internal static class TaskManagerSortingChecks
         var previousMatch = view.FindControl<Button>("PreviousMatch")!;
         Check(nextMatch.IsEffectivelyVisible && previousMatch.IsEffectivelyVisible && filter.Bounds.Width > 120,
             "A narrow multi-match filter provides both navigation commands.");
+        host.KeyPress(Key.Up, RawInputModifiers.None, PhysicalKey.ArrowUp, null);
+        host.KeyRelease(Key.Up, RawInputModifiers.None, PhysicalKey.ArrowUp, null);
+        Pump();
+        Check(grid.IsKeyboardFocusWithin && vm.SelectedProcess == vm.FilteredProcesses[2],
+            "Up from search selects the last matching child.");
+        view.FocusProcessFilter();
+        host.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+        host.KeyRelease(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+        Pump();
+        Check(grid.IsKeyboardFocusWithin && vm.SelectedProcess == vm.FilteredProcesses[1],
+            "Enter restarts at the first matching child, skipping the contextual parent.");
+        vm.SelectedProcess = null;
+        view.FocusProcessFilter();
+        Pump();
         void Cycle(RawInputModifiers modifiers)
         {
             host.KeyPress(Key.F3, modifiers, PhysicalKey.F3, null);

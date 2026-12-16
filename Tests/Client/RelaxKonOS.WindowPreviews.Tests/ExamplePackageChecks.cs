@@ -296,7 +296,15 @@ internal static class ExamplePackageChecks
             if (official == Official.Certificates)
                 await CheckCertificateList(view, host, (CertificateEditorClient)(object)certificates!);
             if (official == Official.TaskManager)
+            {
+                var metadata = System.Text.Json.Nodes.JsonNode.Parse(
+                    File.ReadAllBytes(Path.Combine(installed.InstallationPath, "manifest.json")))!;
+                var entry = (IExternalRemoteApplication)Activator.CreateInstance(
+                    assembly.GetType(metadata["entryType"]!.GetValue<string>(), throwOnError: true)!)!;
+                if (entry.Manifest.Version != metadata["version"]!.GetValue<string>())
+                    throw new InvalidOperationException("Installed Task Manager version differs from its package.");
                 await CheckTaskManagerSamples(view, host);
+            }
             if (expected == "EmptyHint" && (view.FindControl<TextBlock>(expected)?.Text is not { Length: > 0 } ||
                 view.FindControl<LayoutTransformControl>("OrientedImage") is null))
                 throw new InvalidOperationException("Expected the current image viewer with rotation and an empty-state message.");

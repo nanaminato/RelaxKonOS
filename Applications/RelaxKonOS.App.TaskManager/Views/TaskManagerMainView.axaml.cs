@@ -303,9 +303,9 @@ public partial class TaskManagerMainView : UserControl
             e.Handled = FocusMatch(e.KeyModifiers == KeyModifiers.Shift ? -1 : 1);
     }
 
-    private bool FocusMatch(int direction)
+    private bool FocusMatch(int direction, bool fromEdge = false)
     {
-        if (ViewModel is not { CanInteract: true } model || model.VisibleMatch(direction) is not { } match) return false;
+        if (ViewModel is not { CanInteract: true } model || model.VisibleMatch(direction, fromEdge) is not { } match) return false;
         ProcessesGrid.SelectedItem = match;
         ProcessesGrid.ScrollIntoView(match, ProcessesGrid.FrozenColumnCount == 0 ? ProcessesGrid.Columns[0] : null);
         return ProcessesGrid.Focus(NavigationMethod.Directional);
@@ -313,10 +313,8 @@ public partial class TaskManagerMainView : UserControl
 
     private void FilterBox_KeyDown(object? sender, KeyEventArgs e)
     {
-        if (e.Key == Key.Down && e.KeyModifiers == KeyModifiers.None)
-        {
-            e.Handled = FocusMatch(0);
-        }
+        if (e.KeyModifiers != KeyModifiers.None || e.Key is not (Key.Down or Key.Up or Key.Enter)) return;
+        e.Handled = FocusMatch(e.Key == Key.Up ? -1 : 1, fromEdge: true);
     }
 
     private void OnUnloaded(object? sender, RoutedEventArgs e)
