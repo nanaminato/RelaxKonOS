@@ -1,5 +1,11 @@
 # 内置应用无状态化实施记录
 
+## P3-05 · Linux 独立 frpc 单实例取证
+
+[LinuxFrpcObservation](../../RelaxKonOS.PrivilegedHelper/LinuxFrpcObservation.cs) 对单个已授权目标沿用现有固定目录、服务定义与受信归档摘要。只读核对 instance.json、单元文件、包标记、Helper 清单与实际程序摘要。读取 active.toml 前后检查 systemd 调用代次、PID、启动计数、程序映像、cgroup v2、启动参数和服务进程所见文件身份。仅在 Helper 内解析配置并清零文件缓冲，不读连接日志，不进安装或启停流程。识别范围限现有单版本服务布局，不能由元数据推断已加载配置或连通性。
+
+Windows 上 Helper 与 Server.Tests Debug 构建、--frpc-state-only、--squid-only 通过。夹具覆盖错误单元、重复字段、覆盖配置、待重载、控制组、进程状态、额外参数与损坏清单。Linux 实机、跨命名空间与换代竞态、Helper IPC 授权及受控流量待验。当前仅为隔离内部方法，未启用生产入口。
+
 ## P3-05 · Linux 受信文件读取复用
 
 从 Squid 的 Helper 采样提取 [LinuxTrustedFiles](../../RelaxKonOS.PrivilegedHelper/LinuxTrustedFiles.cs)，共享逐级无链接打开、root 所有权与模式检查、文件身份复核、内核进程映像引用和有界命令输出。新增非规范路径拒绝，命令和目标仍由各应用在宿主内固定选择。Helper 和 Server.Tests Debug 构建、--squid-only 通过。Linux 系统调用待实机验证。

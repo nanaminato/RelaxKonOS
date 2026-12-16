@@ -13,7 +13,7 @@ namespace RelaxKonOS.PrivilegedHelper;
 
 /// <summary>Fixed, independently owned systemd FRP instances. No caller-supplied command or unit path.</summary>
 [SupportedOSPlatform("linux")]
-internal static class LinuxFrpServiceManager
+internal static partial class LinuxFrpServiceManager
 {
     private const string Root = "/var/lib/relaxkonos-components/frp";
     private const string Account = "relaxkonos-frp";

@@ -64,6 +64,18 @@ internal abstract class LinuxTrustedFiles
         return fd < 0 ? null : new SafeFileHandle((IntPtr)fd, true);
     }
 
+    // Compare only metadata through the kernel-owned root of a verified process.
+    // systemd may give a service a private mount namespace with a different file at the same name.
+    private protected static bool ProcessSeesFile(int pid, string path, string stamp)
+    {
+        if (pid <= 1 || !OperatingSystem.IsLinux() || !path.StartsWith('/') || path != Path.GetFullPath(path)) return false;
+        var fd = openat(-100, FormattableString.Invariant($"/proc/{pid}/root{path}"),
+            PathOnly | CloseOnExec | NoFollow(RuntimeInformation.ProcessArchitecture));
+        if (fd < 0) return false;
+        using var handle = new SafeFileHandle((IntPtr)fd, true);
+        return Inspect(handle, false).Stamp == stamp;
+    }
+
     private protected static SafeFileHandle Open(string path, bool directory, CancellationToken ct)
     {
         if (!OperatingSystem.IsLinux()) throw new PlatformNotSupportedException();
