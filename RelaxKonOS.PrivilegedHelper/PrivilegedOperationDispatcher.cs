@@ -25,6 +25,9 @@ public static partial class PrivilegedOperationExecutor
             return Fail(64, PrivilegedProblemCode.InvalidRequest, "operation id is required");
         if (request.Correlation is not { } correlation || !correlation.IsValid())
             return Fail(64, PrivilegedProblemCode.InvalidRequest, "valid correlation metadata is required");
+        if (request.Operation == PrivilegedOperationKind.FrpcObserveService)
+            return await FrpcObservationOperation.DispatchAsync(request, policy.WindowsRuntimes);
+        if (request.FrpcQuery != null) return Fail(64, PrivilegedProblemCode.InvalidRequest, "Unexpected frpc query");
         if (request.Operation == PrivilegedOperationKind.SquidValidateListener)
             return await SquidListenerValidation.ExecuteAsync(request, SquidListenerValidation.ValidateAsync);
         if (request.SquidListener != null) return Fail(64, PrivilegedProblemCode.InvalidRequest, "Unexpected Squid listener");

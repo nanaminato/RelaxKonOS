@@ -1,11 +1,9 @@
+using RelaxKonOS.Protocol.Privileged;
 using System.Text;
 using System.Text.Json;
 using RelaxKonOS.Protocol.Tunnels;
 
 namespace RelaxKonOS.Server.Tunnels;
-
-internal sealed record FrpcProxy(string Name, TunnelProtocol Protocol, int LocalPort, int? RemotePort);
-internal sealed record FrpcConfiguration(string ServerRef, int ServerPort, bool TokenDeclared, IReadOnlyList<FrpcProxy> Proxies);
 
 // Closed subset emitted by FrpTomlGenerator. No evaluation, file resolution, secret recovery or network I/O.
 // A gap invalidates the entire projection. Even a complete projection says nothing about the loaded version.

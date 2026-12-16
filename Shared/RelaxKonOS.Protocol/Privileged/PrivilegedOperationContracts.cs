@@ -256,6 +256,7 @@ public enum PrivilegedOperationKind
     SquidObserveConfiguration,
     SquidObserveRuntime,
     SquidValidateListener,
+    FrpcObserveService,
 }
 
 /// <summary>
@@ -580,7 +581,8 @@ public sealed record PrivilegedOperationRequest(
     [property: JsonPropertyName("proxyServer")] RelaxKonOS.Protocol.ProxyServer.ProxyServerHelperRequest? ProxyServer = null,
     [property: JsonPropertyName("runtimeSourceId")] string? RuntimeSourceId = null,
     [property: JsonPropertyName("downloadProxy")] RelaxKonOS.Protocol.ManagedRuntimes.RuntimeDownloadProxy? DownloadProxy = null,
-    [property: JsonPropertyName("runtimeLifecycle")] RelaxKonOS.Protocol.ManagedRuntimes.RuntimeLifecycleRequest? RuntimeLifecycle = null);
+    [property: JsonPropertyName("runtimeLifecycle")] RelaxKonOS.Protocol.ManagedRuntimes.RuntimeLifecycleRequest? RuntimeLifecycle = null,
+    [property: JsonPropertyName("frpcQuery")] FrpcServiceQuery? FrpcQuery = null);
 
 /// <summary>Original fixed Mihomo probe worker exit, sealed before the native unit was released.</summary>
 public sealed record MihomoProbeExitWitness(Guid OperationId, Guid BootId, Guid InvocationId, int Pid,
@@ -660,7 +662,8 @@ public sealed record PrivilegedOperationResult(
     [property: JsonPropertyName("linuxSystemProxyReceipt")] LinuxSystemProxyReceipt? LinuxSystemProxyReceipt = null,
     [property: JsonPropertyName("squidPublicationReceipt")] SquidPublicationReceipt? SquidPublicationReceipt = null,
     [property: JsonPropertyName("mihomoProbeExit")] MihomoProbeExitWitness? MihomoProbeExit = null,
-    [property: JsonPropertyName("mihomoProbeHost")] MihomoProbeHostIdentity? MihomoProbeHost = null);
+    [property: JsonPropertyName("mihomoProbeHost")] MihomoProbeHostIdentity? MihomoProbeHost = null,
+    [property: JsonPropertyName("frpcService")] FrpcServiceReceipt? FrpcService = null);
 
 /// <summary>Root-owned terminal evidence for a fixed Nginx reload.</summary>
 public sealed record NginxNativeReloadReceipt(Guid OperationId, [property: JsonRequired] bool Succeeded);

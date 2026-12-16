@@ -1,5 +1,6 @@
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
+using RelaxKonOS.Protocol.Privileged;
 using RelaxKonOS.Server.Files;
 
 namespace RelaxKonOS.Server.Tunnels;

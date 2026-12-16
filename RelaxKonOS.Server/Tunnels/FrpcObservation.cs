@@ -1,4 +1,5 @@
 using System.Security.Cryptography;
+using RelaxKonOS.Protocol.Privileged;
 using System.Text.Json;
 using RelaxKonOS.Server.Observations;
 
@@ -21,7 +22,7 @@ internal interface IFrpcObservationSource
     Task<FrpcConfiguration?> ProjectAsync(FrpcSample expected, ReadOnlyMemory<byte> key, CancellationToken ct);
 }
 
-internal sealed class FrpcObserver(IFrpcObservationSource source)
+internal sealed class FrpcObserver(IFrpcObservationSource source, FrpcServiceReader? services = null)
 {
     private readonly byte[] secret = RandomNumberGenerator.GetBytes(32);
 
@@ -51,6 +52,12 @@ internal sealed class FrpcObserver(IFrpcObservationSource source)
         try
         {
             ct.ThrowIfCancellationRequested();
+            if (target.Owner != FrpcOwner.ServerChild)
+            {
+                if (services == null) return null;
+                var result = await services.ReadAsync(target, key, expectedRef, ct);
+                return result != null && await Current() ? result : null;
+            }
             var before = await source.SampleAsync(target, ct);
             if (before == null || before.Owner != target.Owner || before.Service != target.Service ||
                 FrpcInstanceEvidence.Resolve(before, before, key) is not { } initial ||
@@ -61,7 +68,9 @@ internal sealed class FrpcObserver(IFrpcObservationSource source)
             if (after == null || FrpcInstanceEvidence.Resolve(before, after, key) != initial || !await Current()) return null;
             return new(initial, projection);
         }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested) { return null; }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or NotSupportedException or
+            JsonException or TimeoutException or InvalidDataException or
             InvalidOperationException or System.ComponentModel.Win32Exception)
         {
             ct.ThrowIfCancellationRequested();

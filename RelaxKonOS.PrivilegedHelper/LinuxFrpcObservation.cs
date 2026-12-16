@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
+using RelaxKonOS.Protocol.Privileged;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -61,6 +62,8 @@ internal sealed record FrpcSystemdState(int Pid, Guid Invocation)
 
 internal static partial class LinuxFrpServiceManager
 {
+    internal static string ClientUnit(Guid id) => Unit("frpc-" + id.ToString("N"));
+
     // Called only with a server-authorized target. Never enter the lifecycle handler,
     // create a lock file, read journal logs or return configuration bytes.
     internal static async Task<(FrpcSample Sample, FrpcConfiguration? Projection)> ObserveClientAsync(

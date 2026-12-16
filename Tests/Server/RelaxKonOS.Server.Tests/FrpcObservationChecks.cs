@@ -111,6 +111,7 @@ internal sealed class FrpcObservationChecks : IFrpcObservationSource
                 source.borrowed.Span.ContainsAnyExcept((byte)0)) throw new Exception("FRP late revocation ignored");
         }
         if (await Read(scope, reference) != null) throw new Exception("FRP expired reference accepted");
+        await FrpcIpcChecks.RunAsync(scope);
         await FrpcExecutableChecks.RunAsync();
         await CheckChildAsync(scope);
         Console.WriteLine("PASS frpc target grants, scope isolation, revocation, configuration gaps and drift.");

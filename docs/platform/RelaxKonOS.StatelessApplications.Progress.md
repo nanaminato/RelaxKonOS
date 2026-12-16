@@ -1,5 +1,11 @@
 # 内置应用无状态化实施记录
 
+## P3-05 · 独立服务的只读 Helper IPC
+
+[FrpcObserveService 契约](../../Shared/RelaxKonOS.Protocol/Privileged/FrpcObservationContracts.cs) 仅接受宿主选择的单个目标、平台、派生作用域和可选旧引用。[Helper](../../RelaxKonOS.PrivilegedHelper/FrpcObservationOperation.cs) 核对请求形状和关联号，按本机策略重算服务名并核对实际采样。返回绑定操作号的实例引用、修订和可空脱敏投影。缺口不表示无代理。进程号、路径、原始摘要、日志和凭据均不进入回执。[Server](../../RelaxKonOS.Server/Tunnels/FrpcServiceReader.cs) 限系统模式及 Tunnels 与特权能力，严格核对回执和单实例授权代次。目标 GUID 仅定位已授权对象，不以草稿自动推断权限。
+
+Windows Helper 与 Server.Tests Debug 构建、--frpc-state-only、--frpc-lifecycle-only、--observations-only、--squid-only 通过。进程内序列化夹具覆盖无效请求、跨服务取样、错误操作号与目标、额外字段、敏感数据、用户模式、过期引用及撤权。未验证真实管道、Unix 套接字和已安装服务。未注册 HTTP 入口或生产授权源。
+
 ## P3-05 · Windows 独立 frpc 单实例取证
 
 [WindowsFrpcObservation](../../RelaxKonOS.PrivilegedHelper/WindowsFrpcObservation.cs) 按机器策略与已授权标识定位注册文件，检查所有权、受保护路径、归档与程序摘要。按服务名及两个 PID 定向查询 Windows 服务和进程，核对 LocalSystem、宿主与子进程路径、参数、父进程、启动代次、已应用标识。复核登记、运行代次、程序摘要及配置文件身份和内容。日志标志不作为连通性证据，原始配置仅在 Helper 内投影。
