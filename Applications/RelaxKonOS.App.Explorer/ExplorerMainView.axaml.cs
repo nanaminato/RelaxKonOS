@@ -412,9 +412,7 @@ public partial class ExplorerMainView : UserControl, IExplorerBrowserView
                 if (focused is not Control control || control is TopLevel or RemoteWindow || TopLevel.GetTopLevel(control) is null
                     || !control.IsEffectivelyVisible || !control.IsEffectivelyEnabled)
                 {
-                    if (_computerOverview.IsVisible)
-                        _computerOverview.GetVisualDescendants().OfType<Button>().FirstOrDefault()?.Focus();
-                    else _presentation.Focus();
+                    FocusLocation();
                 }
             }, DispatcherPriority.Loaded);
         if (e.PropertyName is nameof(IExplorerBrowserModel.AddressbarPath) or nameof(IExplorerBrowserModel.IsBusy)) UpdateComputerOverview();
@@ -545,6 +543,18 @@ public partial class ExplorerMainView : UserControl, IExplorerBrowserView
     private IExplorerBrowserModel? ViewModel => DataContext as IExplorerBrowserModel;
 
     /// <summary>地址栏回车跳转。</summary>
+    private void FocusLocation()
+    {
+        if (!_computerOverview.IsVisible)
+        {
+            _presentation.Focus();
+            return;
+        }
+        var target = _computerOverview.GetVisualDescendants().OfType<Button>()
+            .FirstOrDefault(button => button.IsEffectivelyVisible && button.IsEffectivelyEnabled) ?? EditAddressButton;
+        if (target.Focus(NavigationMethod.Directional)) target.BringIntoView();
+    }
+
     private async void AddressBox_KeyDown(object? sender, KeyEventArgs e)
     {
         if (e.KeyModifiers != KeyModifiers.None)
@@ -556,7 +566,7 @@ public partial class ExplorerMainView : UserControl, IExplorerBrowserView
         {
             case Key.Escape:
                 ViewModel?.CancelAddressEdit();
-                _presentation.Focus();
+                FocusLocation();
                 e.Handled = true;
                 break;
             case Key.Enter when sender is TextBox tb:

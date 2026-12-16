@@ -167,7 +167,7 @@
                                     </ItemsControl.ItemTemplate>
                                 </ItemsControl>
                             </ScrollViewer>
-                            <Button Grid.Column="1" Classes="header-action compact" Click="EditAddress_Click"
+                            <Button x:Name="EditAddressButton" Grid.Column="1" Classes="header-action compact" Click="EditAddress_Click"
                                     ToolTip.Tip="{loc:Loc explorer.edit_address}" AutomationProperties.Name="{loc:Loc explorer.edit_address}">
                                 <Path Stroke="{Binding $parent[Button].Foreground}" StrokeThickness="1.2" StrokeLineCap="Round" StrokeJoin="Round" Stretch="Uniform" VerticalAlignment="Center" Width="14" Height="14" Data="{StaticResource ChromeEditIcon}" />
                             </Button>

@@ -820,6 +820,25 @@ internal static class FusedApplicationChecks
             explorer.IsBusy = true; explorer.IsBusy = false; Pump();
             Check(host.FocusManager?.GetFocusedElement() is Control focused && focused.GetVisualAncestors().Contains(explorerView),
                 $"Completing navigation did not restore file-view focus: {host.FocusManager?.GetFocusedElement()?.GetType().Name}, active={explorerWindow.IsActive}.");
+            foreach (var withDrive in new[] { true, false })
+            {
+                fake.PendingDrives = new();
+                fake.PendingDrives.SetResult(withDrive ? [new DriveDto("/", "/", null, null, true, true)] : []);
+                explorer.NavigateToAsync(null).GetAwaiter().GetResult();
+                fake.PendingDrives = null;
+                Pump(); host.UpdateLayout();
+                explorerView.FocusAddressBox(); Pump();
+                address.Text = "/draft";
+                host.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
+                host.KeyRelease(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
+                Pump();
+                var overview = explorerView.GetVisualDescendants().OfType<ComputerOverviewView>().Single();
+                Check(!explorer.IsEditingAddress && explorer.AddressbarPath == null && overview.IsEffectivelyVisible &&
+                    host.FocusManager?.GetFocusedElement() is Button { IsEffectivelyVisible: true } activeButton &&
+                    (withDrive ? overview.IsVisualAncestorOf(activeButton) : activeButton.Name == "EditAddressButton"),
+                    $"Escape on This PC returns to an available control (drive={withDrive}, focus={host.FocusManager?.GetFocusedElement()}).");
+                explorer.NavigateToAsync(committed).GetAwaiter().GetResult(); Pump();
+            }
             IReadOnlyList<string>? confirmed = null;
             using (var delayed = new ExplorerViewModel(files, new ExplorerPickerOptions(ExplorerPickerMode.OpenFile),
                        paths => confirmed = paths))

@@ -42,6 +42,8 @@ public sealed class ComputerOverviewView : ScrollViewer
             layout.Children.Add(text);
             var button = new Button { Content = layout, Width = 290, MinHeight = 112, Padding = new Thickness(14),
                 Margin = new Thickness(0, 0, 12, 12), CornerRadius = new CornerRadius(8), HorizontalContentAlignment = HorizontalAlignment.Stretch };
+            Avalonia.Automation.AutomationProperties.SetName(button, card.Name);
+            Avalonia.Automation.AutomationProperties.SetHelpText(button, card.Detail);
             ToolTip.SetTip(button, card.ConnectionId is { } id ? $"{card.Name}\n{card.Detail}\n{id}" : card.Path);
             button.Click += (_, _) => OpenRequested?.Invoke(card);
             wrap.Children.Add(button);
