@@ -15,13 +15,13 @@ public sealed class TailscaleOperationCoordinator(TailscaleOperationJournal jour
     // fresh HostNetworkChange/host/tailscale grant below.
     public Task<TailscaleControlSnapshot> ReadAsync(ClaimsPrincipal principal, CancellationToken ct)
     {
-        Actor(principal);
+        TailscaleOperationOwner.Read(principal);
         return host.ReadAsync(ct);
     }
 
     public async Task<TailscaleOperation> PrepareAsync(ClaimsPrincipal principal, TailscalePrepareRequest request, CancellationToken ct)
     {
-        var actor = Actor(principal);
+        var (owner, session) = TailscaleOperationOwner.Read(principal);
         if (request.OperationId == Guid.Empty || !Revision(request.ExpectedRevision) || !Enum.IsDefined(request.Action)
             || (request.Action == TailscaleAction.Configure) != (request.Configuration is not null)
             || (request.Action == TailscaleAction.ConfigurePreferences) != (request.Preferences is not null)
@@ -35,26 +35,28 @@ public sealed class TailscaleOperationCoordinator(TailscaleOperationJournal jour
         using var lease = await journal.AcquireAsync(ct);
         if (journal.Read(request.OperationId) is { } existing)
         {
-            if (existing.Actor != actor || existing.Operation.Action != request.Action
+            if (existing.Owner != owner || existing.SessionId != session || existing.Operation.Action != request.Action
                 || existing.Operation.ExpectedRevision != request.ExpectedRevision || existing.Operation.Configuration != request.Configuration
                 || existing.Operation.Preferences != request.Preferences)
                 throw new TailscaleControlException(409, "tailscale.idempotency_conflict");
             return Normalize(existing).Operation;
         }
         var snapshot = await host.ReadAsync(ct);
+        RequireGrant(principal);
+        ct.ThrowIfCancellationRequested();
         ValidateBaseline(snapshot, request);
         var now = Now;
         var operation = new TailscaleOperation(request.OperationId, request.Action, TailscaleOperationState.Prepared,
             request.ExpectedRevision, now.AddMinutes(5), now, request.Configuration, Preferences: request.Preferences);
-        journal.Save(new StoredTailscaleOperation(actor, operation, snapshot));
+        journal.Save(new StoredTailscaleOperation(owner, session, operation, snapshot));
         return operation;
     }
 
     public async Task<TailscaleOperation> ExecuteAsync(ClaimsPrincipal principal, Guid operationId, bool confirmed, CancellationToken ct)
     {
-        var actor = Actor(principal);
+        var (owner, session) = TailscaleOperationOwner.Read(principal);
         using var lease = await journal.AcquireAsync(ct);
-        var stored = Owned(actor, operationId);
+        var stored = Owned(owner, operationId, session);
         if (stored.Operation.State != TailscaleOperationState.Prepared) return Normalize(stored).Operation;
         if (!confirmed) throw new TailscaleControlException(400, "tailscale.confirmation_required");
         if (stored.Operation.ExpiresAt <= Now) return Save(stored, TailscaleOperationState.Rejected, "tailscale.plan_expired");
@@ -81,8 +83,9 @@ public sealed class TailscaleOperationCoordinator(TailscaleOperationJournal jour
 
     public async Task<TailscaleOperation> GetAsync(ClaimsPrincipal principal, Guid operationId, CancellationToken ct)
     {
+        var (owner, _) = TailscaleOperationOwner.Read(principal);
         using var lease = await journal.AcquireAsync(ct);
-        var stored = await ReconcileClosureAsync(Owned(Actor(principal), operationId), ct);
+        var stored = await ReconcileClosureAsync(Owned(owner, operationId), ct);
         if (stored.Operation.Closure is not null) return stored.Operation;
         if (stored.Operation.State is TailscaleOperationState.Applying or TailscaleOperationState.Unknown)
         {
@@ -98,10 +101,10 @@ public sealed class TailscaleOperationCoordinator(TailscaleOperationJournal jour
 
     public async Task<TailscaleRecoverySnapshot> ReadRecoveryAsync(ClaimsPrincipal principal, Guid operationId, CancellationToken ct)
     {
-        var actor = Actor(principal);
+        var (owner, session) = TailscaleOperationOwner.Read(principal);
         RequireGrant(principal);
         using var lease = await journal.AcquireAsync(ct);
-        var stored = await ReconcileClosureAsync(Normalize(Owned(actor, operationId)), ct);
+        var stored = await ReconcileClosureAsync(Normalize(Owned(owner, operationId)), ct);
         if (stored.Operation.Closure is { } closed) return new TailscaleRecoverySnapshot(operationId, closed.Observation, false, closed);
         if (stored.Operation.State != TailscaleOperationState.Unknown) throw new TailscaleControlException(409, "tailscale.recovery.state_invalid");
         var recovery = await host.ReadRecoveryAsync(operationId, ct);
@@ -110,26 +113,26 @@ public sealed class TailscaleOperationCoordinator(TailscaleOperationJournal jour
             throw new TailscaleControlException(409, "tailscale.recovery.receipt_mismatch");
         var plan = recovery.CanClose && recovery.Observation is { } observation && Revision(observation.Revision)
             && (stored.Operation.Action == TailscaleAction.Logout || observation.CanControl)
-            ? new TailscaleRecoveryPlan(observation.Revision, Now.AddMinutes(5)) : null;
+            ? new TailscaleRecoveryPlan(session, observation.Revision, Now.AddMinutes(5)) : null;
         journal.Save(stored with { RecoveryPlan = plan });
         return recovery with { CanClose = plan is not null, ExpiresAt = plan?.ExpiresAt };
     }
 
     public async Task<TailscaleOperation> CloseAsync(ClaimsPrincipal principal, TailscaleCloseRequest request, CancellationToken ct)
     {
-        var actor = Actor(principal);
+        var (owner, session) = TailscaleOperationOwner.Read(principal);
         if (request.OperationId == Guid.Empty || !request.Confirmed || !Revision(request.ExpectedRevision))
             throw new TailscaleControlException(400, "tailscale.confirmation_required");
         RequireGrant(principal);
         using var lease = await journal.AcquireAsync(ct);
-        var stored = await ReconcileClosureAsync(Normalize(Owned(actor, request.OperationId)), ct);
+        var stored = await ReconcileClosureAsync(Normalize(Owned(owner, request.OperationId)), ct);
         if (stored.Operation.Closure is { } existing)
         {
             if (existing.Observation.Revision != request.ExpectedRevision) throw new TailscaleControlException(409, "tailscale.revision_conflict");
             return stored.Operation;
         }
         if (stored.Operation.State != TailscaleOperationState.Unknown || stored.RecoveryPlan is not { } plan
-            || plan.ExpiresAt <= Now || plan.ExpectedRevision != request.ExpectedRevision)
+            || plan.SessionId != session || plan.ExpiresAt <= Now || plan.ExpectedRevision != request.ExpectedRevision)
             throw new TailscaleControlException(409, "tailscale.recovery.preview_required");
         var preview = await host.ReadRecoveryAsync(request.OperationId, ct);
         if (preview.OperationId != request.OperationId || !preview.CanClose || preview.Closure is not null
@@ -142,7 +145,7 @@ public sealed class TailscaleOperationCoordinator(TailscaleOperationJournal jour
         if (plan.ExpiresAt <= Now) throw new TailscaleControlException(409, "tailscale.recovery.preview_required");
         stored = stored with { ClosingRequest = request };
         journal.Save(stored);
-        var closure = await host.CloseAsync(request, actor, CancellationToken.None);
+        var closure = await host.CloseAsync(request, owner.Subject.ToString("D"), CancellationToken.None);
         return AcceptClosure(stored, closure).Operation;
     }
 
@@ -154,7 +157,7 @@ public sealed class TailscaleOperationCoordinator(TailscaleOperationJournal jour
     }
     private StoredTailscaleOperation AcceptClosure(StoredTailscaleOperation stored, TailscaleRecoveryClosure closure)
     {
-        if (closure.OperationId != stored.Operation.OperationId || closure.Actor != stored.Actor
+        if (closure.OperationId != stored.Operation.OperationId || closure.Actor != stored.Owner.Subject.ToString("D")
             || closure.ClosedAt == default || closure.Observation is null || closure.Observation.Configuration is null
             || !closure.Observation.CanControl && stored.Operation.Action != TailscaleAction.Logout
             || stored.ClosingRequest?.ExpectedRevision != closure.Observation.Revision || !Revision(closure.Observation.Revision)
@@ -178,10 +181,11 @@ public sealed class TailscaleOperationCoordinator(TailscaleOperationJournal jour
         }
     }
 
-    private StoredTailscaleOperation Owned(string actor, Guid id)
+    private StoredTailscaleOperation Owned(TailscaleOperationOwner owner, Guid id, Guid? session = null)
     {
         var stored = journal.Read(id);
-        return stored is not null && stored.Actor == actor ? stored : throw new TailscaleControlException(404, "tailscale.operation.not_found");
+        return stored is not null && stored.Owner == owner && (session == null || stored.SessionId == session)
+            ? stored : throw new TailscaleControlException(404, "tailscale.operation.not_found");
     }
 
     private TailscaleOperation Save(StoredTailscaleOperation stored, TailscaleOperationState state, string? problem = null, string? revision = null)
@@ -226,10 +230,4 @@ public sealed class TailscaleOperationCoordinator(TailscaleOperationJournal jour
             throw new TailscaleControlException(403, "tailscale.elevation_required");
     }
     private static bool Revision(string? value) => value is { Length: 64 } && value.All(Uri.IsHexDigit);
-    private static string Actor(ClaimsPrincipal principal)
-    {
-        var actor = principal.FindFirst("sub")?.Value ?? principal.FindFirst(ClaimTypes.NameIdentifier)?.Value;
-        return principal.Identity?.IsAuthenticated == true && Guid.TryParse(actor, out var id) && id != Guid.Empty ? id.ToString("D")
-            : throw new TailscaleControlException(401, "tailscale.unauthenticated");
-    }
 }

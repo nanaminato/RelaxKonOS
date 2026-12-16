@@ -194,12 +194,12 @@ try
     var loginProxy = residentRoot.GetRequiredService<ITailscaleLogin>();
     Check(residentCoordinator.Describe(module.Id)!.State == ModuleResidencyState.Dormant);
     try { await controlProxy.ReadAsync(new System.Security.Claims.ClaimsPrincipal(new System.Security.Claims.ClaimsIdentity(
-        [new("sub", Guid.NewGuid().ToString())], "test")), default); throw new Exception("Missing Helper was accepted"); }
+        [.. TailscaleTestIdentity.Session(), new("sub", Guid.NewGuid().ToString())], "test")), default); throw new Exception("Missing Helper was accepted"); }
     catch (TailscaleControlException ex) { Check(ex.ProblemCode == "tailscale.control_unavailable"); }
     try
     {
         await loginProxy.GetAsync(new System.Security.Claims.ClaimsPrincipal(new System.Security.Claims.ClaimsIdentity(
-            [new("sub", Guid.NewGuid().ToString()), new("sid", Guid.NewGuid().ToString("D"))], "test")), Guid.NewGuid(), default);
+            [.. TailscaleTestIdentity.Scope(), new("sub", Guid.NewGuid().ToString()), new("sid", Guid.NewGuid().ToString("D"))], "test")), Guid.NewGuid(), default);
         throw new Exception("Missing login operation was accepted");
     }
     catch (TailscaleControlException ex) { Check(ex.ProblemCode == "tailscale.operation.not_found"); }
@@ -464,7 +464,7 @@ sealed class TestAuthenticationHandler(Microsoft.Extensions.Options.IOptionsMoni
         if (Request.Headers.Authorization != "test") return Task.FromResult(Microsoft.AspNetCore.Authentication.AuthenticateResult.NoResult());
         var actor = Request.Headers["X-Test-Actor"] == "other" ? "a192be55-f4ea-4277-9b98-5c95b3be23af" : "b192be55-f4ea-4277-9b98-5c95b3be23af";
         var session = Request.Headers["X-Test-Session"] == "reconnected" ? "6f0b9c1e-6a1d-4c2e-8b3a-1d2e3f4a5b6c" : "5f0b9c1e-6a1d-4c2e-8b3a-1d2e3f4a5b6c";
-        var principal = new System.Security.Claims.ClaimsPrincipal(new System.Security.Claims.ClaimsIdentity([new("sub", actor), new("sid", session)], "test"));
+        var principal = new System.Security.Claims.ClaimsPrincipal(new System.Security.Claims.ClaimsIdentity([.. TailscaleTestIdentity.Scope(), new("sub", actor), new("sid", session)], "test"));
         return Task.FromResult(Microsoft.AspNetCore.Authentication.AuthenticateResult.Success(new(principal, "test")));
     }
 }

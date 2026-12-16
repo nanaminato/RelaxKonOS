@@ -18,6 +18,12 @@ Server.Tests --tailscale-service-sample-only 只检查服务采样。--tailscale
 
 Windows MSI 安装状态查询使用 Helper 协议 1.2 的 TailscaleInstallerSnapshot.Facts，返回原生状态、模式、问题、提交与待办引用。VerifiedOperationId 只证明所查操作，不能用当前版本或一次新的查询号替代。查询不创建控制目录或 native.lock，不删除 pending.json。待办与已验证提交并存时分别上报，仅授权写入或恢复流程可关闭待办。此路径独立于节点登录和网络控制。
 
+### 操作日志归属与重新连接
+
+控制和登录日志由 [TailscaleOperationOwner](../../ServerModules/RelaxKonOS.ServerModule.Tailscale/TailscaleOperationOwner.cs) 从已认证声明提取主体、工作区和设备，另存发起会话。缺失、重复、冲突或空标识均拒绝。新登录只接受明确 NeedsLogin 且原生 CanStart 为真的基线。准备操作在读取后复核提升授权。登录记录还核对当前主机实例。
+
+同一归属的新会话可查原回执和重新预览恢复。发起操作的会话才可执行或读取挑战，恢复预览只供生成预览的会话确认。更换工作区或设备后不能领取原操作。旧日志缺少归属依据，不能推断为当前操作者所有。升级前须在原版本核实并处理未决记录，保留恢复证据，禁止自动补写归属或重放命令。
+
 ### 原生控制和登录的修订边界
 
 [TailscaleNativeIdentity](../../RelaxKonOS.PrivilegedHelper/TailscaleNativeIdentity.cs) 在读取 status、get、status 前后核对系统服务实例。两轮原生状态的节点 ID、UserID、网络名和 DNS 后缀参与身份核对。已登录时缺少节点、用户或网络依据则停止生成控制基线。偏好以规范化内容计入修订。对端流量、在线计数和时间戳不参与。服务重启后旧修订失效。服务和网络身份仅作为摘要输入，不把这些原值带入控制回执。

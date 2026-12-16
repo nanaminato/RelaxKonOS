@@ -1,5 +1,9 @@
 # 内置应用无状态化实施记录
 
+## P3-03 · 操作归属和恢复预览会话隔离
+
+控制与登录加密日志绑定用户、工作区、设备及发起会话，恢复预览另行绑定当前会话。Tests/Tailscale --offline-contracts 通过，含 41 项恢复、57 项登录协调与 38 项 HTTP 检查。Server.Tests --tailscale-observation-only 及 --tailscale-boundary-only（35 项）通过。旧日志无可信归属时禁止沿用，升级前需核实未决操作。未做真实设备切换或生产部署。
+
 ## P3-03 · 控制修订与登录挑战的原生身份
 
 Helper 构建、Tests/Tailscale --offline-contracts 通过。覆盖服务重启、跨轮切换、节点、用户、网络名及后缀变化、重复字段和挑战签发后网络漂移。Windows --tailscale-live-control-read 在临时控制目录仅执行受保护的状态与偏好读取，返回 observed。未执行真实 up、退出、切网或设置写入。

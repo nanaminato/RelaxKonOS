@@ -16,37 +16,39 @@ public sealed class TailscaleLoginCoordinator(TailscaleLoginJournal journal, ITa
 
     public async Task<TailscaleLoginOperation> PrepareAsync(ClaimsPrincipal principal, TailscaleLoginPrepareRequest request, CancellationToken ct)
     {
-        var (actor, session) = Identity(principal);
+        var (owner, session) = TailscaleOperationOwner.Read(principal);
         if (request.OperationId == Guid.Empty) throw new TailscaleControlException(400, "tailscale.invalid_request");
         RequireGrant(principal);
         using var lease = await journal.AcquireAsync(ct);
         if (journal.Read(request.OperationId) is { } existing)
         {
-            if (existing.Actor != actor || existing.SessionId != session) throw NotFound();
+            if (existing.Owner != owner || existing.SessionId != session || existing.HostId != HostId()) throw NotFound();
             return Normalize(existing).Operation;
         }
         var observation = await host.ObserveAsync(ct);
-        if (!observation.CanStart || !Valid(observation))
+        RequireGrant(principal);
+        ct.ThrowIfCancellationRequested();
+        if (observation.BackendState != "NeedsLogin" || !observation.CanStart || !Valid(observation))
             throw new TailscaleControlException(409, "tailscale.login.not_available");
         var now = Now;
         var operation = new TailscaleLoginOperation(request.OperationId, TailscaleLoginState.Prepared, observation.Revision,
             now.Add(PlanLifetime), now);
-        journal.Save(new StoredTailscaleLoginOperation(actor, session, HostId(), operation, observation));
+        journal.Save(new StoredTailscaleLoginOperation(owner, session, HostId(), operation, observation));
         return operation;
     }
 
     public async Task<TailscaleLoginOperation> ExecuteAsync(ClaimsPrincipal principal, Guid operationId, bool confirmed, CancellationToken ct)
     {
-        var (actor, session) = Identity(principal);
+        var (owner, session) = TailscaleOperationOwner.Read(principal);
         using var lease = await journal.AcquireAsync(ct);
-        var stored = Owned(actor, session, operationId);
+        var stored = Owned(owner, session, operationId);
         if (stored.Operation.State != TailscaleLoginState.Prepared) return Normalize(stored).Operation;
         if (!confirmed) throw new TailscaleControlException(400, "tailscale.confirmation_required");
         if (stored.Operation.ExpiresAt <= Now) return SaveState(stored, TailscaleLoginState.Rejected, "tailscale.plan_expired").Operation;
         RequireGrant(principal);
         // Observe before writing Applying: a changed host or an already-running login never starts a native command here.
         var observation = await host.ObserveAsync(ct);
-        if (!observation.CanStart || observation.Revision != stored.Operation.ExpectedRevision)
+        if (observation.BackendState != "NeedsLogin" || !Valid(observation) || !observation.CanStart || observation.Revision != stored.Operation.ExpectedRevision)
             return SaveState(stored, TailscaleLoginState.Rejected, "tailscale.login.state_changed").Operation;
         RequireGrant(principal);
         ct.ThrowIfCancellationRequested();
@@ -63,18 +65,18 @@ public sealed class TailscaleLoginCoordinator(TailscaleLoginJournal journal, ITa
 
     public async Task<TailscaleLoginOperation> GetAsync(ClaimsPrincipal principal, Guid operationId, CancellationToken ct)
     {
-        var (actor, session) = Identity(principal);
+        var (owner, session) = TailscaleOperationOwner.Read(principal);
         using var lease = await journal.AcquireAsync(ct);
-        var stored = await ReconcileReceiptAsync(Normalize(Owned(actor, session, operationId, sameSession: false)), ct);
+        var stored = await ReconcileReceiptAsync(Normalize(Owned(owner, session, operationId, sameSession: false)), ct);
         return (await ReconcileAsync(stored, ct)).Operation;
     }
 
     public async Task<TailscaleLoginChallengeResponse> ReadChallengeAsync(ClaimsPrincipal principal, Guid operationId, CancellationToken ct)
     {
-        var (actor, session) = Identity(principal);
+        var (owner, session) = TailscaleOperationOwner.Read(principal);
         RequireGrant(principal);
         using var lease = await journal.AcquireAsync(ct);
-        var stored = Normalize(Owned(actor, session, operationId));
+        var stored = Normalize(Owned(owner, session, operationId));
         if (stored.Operation.State != TailscaleLoginState.Issued || stored.Operation.Closure is not null)
             throw new TailscaleControlException(409, "tailscale.login.challenge_unavailable");
         if (stored.Operation.ExpiresAt <= Now)
@@ -93,29 +95,29 @@ public sealed class TailscaleLoginCoordinator(TailscaleLoginJournal journal, ITa
 
     public async Task<TailscaleLoginRecoverySnapshot> ReadRecoveryAsync(ClaimsPrincipal principal, Guid operationId, CancellationToken ct)
     {
-        var (actor, session) = Identity(principal);
+        var (owner, session) = TailscaleOperationOwner.Read(principal);
         RequireGrant(principal);
         using var lease = await journal.AcquireAsync(ct);
-        var stored = await ReconcileAsync(Normalize(Owned(actor, session, operationId, sameSession: false)), ct);
+        var stored = await ReconcileAsync(Normalize(Owned(owner, session, operationId, sameSession: false)), ct);
         if (stored.Operation.Closure is { } closed) return new TailscaleLoginRecoverySnapshot(operationId, closed.Observation, false, closed);
         if (stored.Operation.State is not (TailscaleLoginState.Unknown or TailscaleLoginState.Issued or TailscaleLoginState.ApprovalRequired))
             throw new TailscaleControlException(409, "tailscale.login.recovery.state_invalid");
         var observation = await host.ReadRecoveryAsync(Intent(stored), ct);
         RequireGrant(principal);
         if (!Valid(observation)) throw new TailscaleControlException(409, "tailscale.login.recovery.receipt_mismatch");
-        var plan = new TailscaleLoginRecoveryPlan(observation.Revision, Now.Add(PlanLifetime));
+        var plan = new TailscaleLoginRecoveryPlan(session, observation.Revision, Now.Add(PlanLifetime));
         journal.Save(stored with { RecoveryPlan = plan });
         return new TailscaleLoginRecoverySnapshot(operationId, observation, true, ExpiresAt: plan.ExpiresAt);
     }
 
     public async Task<TailscaleLoginOperation> CloseAsync(ClaimsPrincipal principal, TailscaleLoginCloseRequest request, CancellationToken ct)
     {
-        var (actor, session) = Identity(principal);
+        var (owner, session) = TailscaleOperationOwner.Read(principal);
         if (request.OperationId == Guid.Empty || !request.Confirmed || !Revision(request.ExpectedRevision))
             throw new TailscaleControlException(400, "tailscale.confirmation_required");
         RequireGrant(principal);
         using var lease = await journal.AcquireAsync(ct);
-        var stored = await ReconcileAsync(Normalize(Owned(actor, session, request.OperationId, sameSession: false)), ct);
+        var stored = await ReconcileAsync(Normalize(Owned(owner, session, request.OperationId, sameSession: false)), ct);
         if (stored.Operation.Closure is { } existing)
         {
             if (existing.Observation.Revision != request.ExpectedRevision) throw new TailscaleControlException(409, "tailscale.revision_conflict");
@@ -123,7 +125,7 @@ public sealed class TailscaleLoginCoordinator(TailscaleLoginJournal journal, ITa
         }
         if (stored.Operation.State is not (TailscaleLoginState.Unknown or TailscaleLoginState.Issued or TailscaleLoginState.ApprovalRequired))
             throw new TailscaleControlException(409, "tailscale.login.recovery.state_invalid");
-        if (stored.RecoveryPlan is not { } plan || plan.ExpiresAt <= Now || plan.ExpectedRevision != request.ExpectedRevision)
+        if (stored.RecoveryPlan is not { } plan || plan.SessionId != session || plan.ExpiresAt <= Now || plan.ExpectedRevision != request.ExpectedRevision)
             throw new TailscaleControlException(409, "tailscale.login.recovery.preview_required");
         var preview = await host.ReadRecoveryAsync(Intent(stored), ct);
         if (preview.Revision != request.ExpectedRevision)
@@ -198,12 +200,12 @@ public sealed class TailscaleLoginCoordinator(TailscaleLoginJournal journal, ITa
 
     // Only dispatch and challenge delivery require the original session. An owner may recover durable
     // evidence after reconnecting; recovery still demands a fresh grant and preserves the original intent.
-    private StoredTailscaleLoginOperation Owned(string actor, Guid session, Guid id, bool sameSession = true) =>
-        journal.Read(id) is { } stored && stored.Actor == actor && (!sameSession || stored.SessionId == session)
+    private StoredTailscaleLoginOperation Owned(TailscaleOperationOwner owner, Guid session, Guid id, bool sameSession = true) =>
+        journal.Read(id) is { } stored && stored.Owner == owner && stored.HostId == HostId() && (!sameSession || stored.SessionId == session)
             ? stored : throw NotFound();
 
     private TailscaleLoginIntent Intent(StoredTailscaleLoginOperation stored) =>
-        new(stored.Operation.OperationId, stored.HostId, Guid.Parse(stored.Actor), stored.SessionId,
+        new(stored.Operation.OperationId, stored.HostId, stored.Owner.Subject, stored.SessionId,
             stored.Operation.ExpectedRevision, stored.Operation.ExpiresAt);
 
     private Guid HostId() => readHostId() is var id && id != Guid.Empty
@@ -213,16 +215,6 @@ public sealed class TailscaleLoginCoordinator(TailscaleLoginJournal journal, ITa
     {
         if (!grants.IsGranted(principal))
             throw new TailscaleControlException(403, "tailscale.elevation_required");
-    }
-
-    private static (string Actor, Guid SessionId) Identity(ClaimsPrincipal principal)
-    {
-        var actor = principal.FindFirst("sub")?.Value ?? principal.FindFirst(ClaimTypes.NameIdentifier)?.Value;
-        var session = principal.FindFirst("sid")?.Value;
-        if (principal.Identity?.IsAuthenticated != true || !Guid.TryParse(actor, out var actorId) || actorId == Guid.Empty
-            || !Guid.TryParse(session, out var sessionId) || sessionId == Guid.Empty)
-            throw new TailscaleControlException(401, "tailscale.unauthenticated");
-        return (actorId.ToString("D"), sessionId);
     }
 
     private static TailscaleControlException NotFound() => new(404, "tailscale.operation.not_found");

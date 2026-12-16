@@ -299,7 +299,9 @@ internal static class TailscaleBoundaryChecks
         }
         return Task.CompletedTask;
     }
-    private static ClaimsPrincipal Principal(Guid actor, Guid session) => new(new ClaimsIdentity([new("sub", actor.ToString()), new("sid", session.ToString())], "test"));
+    private static readonly Guid Workspace = Guid.NewGuid(), Device = Guid.NewGuid();
+    private static ClaimsPrincipal Principal(Guid actor, Guid session) => new(new ClaimsIdentity([new("sub", actor.ToString()), new("sid", session.ToString()),
+        new("workspace_id", Workspace.ToString()), new("device_id", Device.ToString())], "test"));
     private sealed class Fixture : IAsyncDisposable
     {
         internal readonly WebApplication App;

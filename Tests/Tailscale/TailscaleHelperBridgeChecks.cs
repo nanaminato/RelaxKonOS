@@ -30,7 +30,7 @@ internal static class TailscaleHelperBridgeChecks
             var journal = new TailscaleOperationJournal(environment, protection);
             var grants = new StubGrants { Allowed = true };
             var coordinator = new TailscaleOperationCoordinator(journal, host, grants);
-            var principal = new ClaimsPrincipal(new ClaimsIdentity([new("sub", Guid.NewGuid().ToString())], "test"));
+            var principal = new ClaimsPrincipal(new ClaimsIdentity([.. TailscaleTestIdentity.Session(), new("sub", Guid.NewGuid().ToString())], "test"));
             var request = new TailscalePrepareRequest(Guid.NewGuid(), native.Snapshot.Revision, TailscaleAction.Connect);
             await coordinator.PrepareAsync(principal, request, default);
             transport.DropReply = true;
