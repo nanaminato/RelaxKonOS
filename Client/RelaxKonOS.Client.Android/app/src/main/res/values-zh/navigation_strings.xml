@@ -93,6 +93,8 @@
     <string name="manage_search_empty">没有匹配的应用。</string>
     <string name="manage_select_domain">请在左侧选择一个能力域。</string>
     <string name="manage_title">管理</string>
+    <string name="mobile_apps_match_count">共 %2$d 个可用功能，匹配 %1$d 个</string>
+    <string name="help_match_count">匹配 %1$d 项</string>
     <string name="mobile_apps_search">搜索功能</string>
     <string name="mobile_apps_no_matches">未找到匹配的功能</string>
     <string name="mobile_apps_builtin">内置功能</string>

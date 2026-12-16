@@ -27,6 +27,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
@@ -172,9 +173,12 @@ private fun ApplicationsLayout(
                 EmptyHint(stringResource(R.string.server_information_unavailable))
             } else {
                 val search = remember(query) { CatalogSearch(query) }
-                val matches = MobileFeatureCatalog.entries.filter { it.available(owner.capabilities) }.mapNotNull { feature ->
+                val available = MobileFeatureCatalog.entries.filter { it.available(owner.capabilities) }
+                val matches = available.mapNotNull { feature ->
                     search.rank(stringResource(feature.title), stringResource(feature.description))?.let { it to feature }
                 }.sortedBy { it.first }
+                val resultStatus = if (search.term.isEmpty()) null else
+                    stringResource(R.string.mobile_apps_match_count, matches.size, available.size)
                 if (focusedRoute != null && matches.none { it.second.route == focusedRoute }) {
                     SideEffect {
                         focusedRoute = null
@@ -206,14 +210,16 @@ private fun ApplicationsLayout(
                         else if (it.text.isNotEmpty() && origin == null) origin = scroll.value
                         input = it
                     },
-                    modifier = Modifier.fillMaxWidth().focusRequester(field)
+                    modifier = Modifier.fillMaxWidth().semantics {
+                        if (resultStatus != null) stateDescription = resultStatus
+                    }.focusRequester(field)
                         .catalogNavigation(input, matches.firstOrNull()?.second?.route, matches.lastOrNull()?.second?.route,
                             session = owner.sessionInstanceId) { fromEnd, _ -> showResults(fromEnd) },
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                     keyboardActions = KeyboardActions(onSearch = { showResults() }),
                     singleLine = true,
                     label = { Text(stringResource(R.string.mobile_apps_search)) },
-                    leadingIcon = { DesktopIcon(DesktopIcons.search, size = 20.dp) },
+                    leadingIcon = { SearchMatchIndicator(if (resultStatus == null) 0 else matches.size) },
                     trailingIcon = searchClearIcon(query, onClear = ::clearFromButton),
                 )
                 if (matches.isEmpty()) {

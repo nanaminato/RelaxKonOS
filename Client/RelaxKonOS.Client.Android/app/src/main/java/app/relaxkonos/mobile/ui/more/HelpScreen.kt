@@ -23,6 +23,7 @@ import androidx.compose.ui.layout.positionInParent
 import kotlinx.coroutines.launch
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.ImeAction
@@ -31,6 +32,7 @@ import androidx.compose.ui.unit.dp
 import app.relaxkonos.mobile.ui.icons.DesktopIcon
 import app.relaxkonos.mobile.ui.icons.DesktopIcons
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.res.stringResource
 import app.relaxkonos.mobile.R
 import app.relaxkonos.mobile.ui.common.*
@@ -118,7 +120,10 @@ internal fun HelpContent(
     val firstTask = remember { FocusRequester() }
     val lastTask = remember { FocusRequester() }
     val taskSearch = term.isNotEmpty() && features.isNotEmpty() && (preferTasks || !(connect || install || packages))
-    val noMatches = !connect && !install && !packages && !tasks && !recovery && guides.isEmpty()
+    val resultCount = features.size + guides.size +
+        listOf(connect, install, packages, recovery, tasks && capabilities == null).count { it }
+    val noMatches = resultCount == 0
+    val resultStatus = if (term.isEmpty()) null else stringResource(R.string.help_match_count, resultCount)
     BoxWithConstraints(modifier.fillMaxSize()) {
         val short = maxHeight < 240.dp * LocalDensity.current.fontScale.coerceAtLeast(1f)
         val scope = rememberCoroutineScope()
@@ -155,7 +160,9 @@ internal fun HelpContent(
             ScreenHeader(stringResource(R.string.help_title),
                 onBack = if (onBack != null && query.isNotEmpty()) ::exitSearch else onBack, compact = short)
             OutlinedTextField(
-                input, { input = it }, Modifier.fillMaxWidth().focusRequester(field)
+                input, { input = it }, Modifier.fillMaxWidth().semantics {
+                    if (resultStatus != null) stateDescription = resultStatus
+                }.focusRequester(field)
                     .onPlaced { fieldTop = it.positionInParent().y.toInt() }
                     .catalogNavigation(input, features.firstOrNull()?.route, features.lastOrNull()?.route,
                         enabled = taskSearch || noMatches) { last, _ ->
@@ -167,7 +174,7 @@ internal fun HelpContent(
                         }
                     },
                 singleLine = true, label = { Text(stringResource(R.string.help_search)) },
-                leadingIcon = { DesktopIcon(DesktopIcons.search, size = 20.dp) },
+                leadingIcon = { SearchMatchIndicator(if (resultStatus == null) 0 else resultCount) },
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                 keyboardActions = KeyboardActions(onSearch = {
                     keyboard?.hide()

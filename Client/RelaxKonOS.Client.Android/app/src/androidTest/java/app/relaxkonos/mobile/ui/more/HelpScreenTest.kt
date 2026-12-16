@@ -43,11 +43,16 @@ class HelpScreenTest {
             }
         }
         val field = rule.onNode(hasSetTextAction())
+        fun count(n: Int) = SemanticsMatcher.expectValue(androidx.compose.ui.semantics.SemanticsProperties.StateDescription,
+            rule.activity.getString(R.string.help_match_count, n))
+        field.assert(SemanticsMatcher.keyNotDefined(androidx.compose.ui.semantics.SemanticsProperties.StateDescription))
         field.performTextInput("no-result-7842")
+        field.assert(count(0))
         rule.runOnIdle { mode.requestInputMode(InputMode.Keyboard) }
         field.performImeAction()
         field.assertIsFocused().performTextInput(label(R.string.help_tasks_title))
-        field.assertTextContains(label(R.string.help_tasks_title)).performKeyInput {
+        val total = MobileFeatureCatalog.entries.count { it.available(setOf(ServerCapabilities.DOCKER)) }
+        field.assert(count(total)).assertTextContains(label(R.string.help_tasks_title)).performKeyInput {
             keyDown(Key.ShiftLeft)
             keyDown(Key.NumPadEnter)
         }
