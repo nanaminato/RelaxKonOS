@@ -9,11 +9,6 @@ namespace RelaxKonOS.PrivilegedHelper;
 
 internal static partial class SquidOperations
 {
-    private const string PublicationDirectory = DirectoryPath + "/relaxkonos-publications";
-
-    private sealed record PublicationRecord(Guid OperationId, string CandidateHash, bool AdoptExisting,
-        string PreviousHash, SquidPublicationReceipt? Receipt);
-
     [SupportedOSPlatform("linux")]
     private static async Task<PrivilegedOperationResult> RunPublicationAsync(Guid id, ApplySquidConfigurationRequest? request)
     {
@@ -75,7 +70,6 @@ internal static partial class SquidOperations
         return record;
     }
 
-    private static bool ValidHash(string? value) => value is { Length: 64 } && value.All(Uri.IsHexDigit);
 
     private static async Task<string> ReadConfigurationHashAsync()
     {

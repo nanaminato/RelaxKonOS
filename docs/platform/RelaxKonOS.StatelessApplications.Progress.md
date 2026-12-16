@@ -1,5 +1,11 @@
 # 内置应用无状态化实施记录
 
+## P3-04 · 只读恢复标记与原记录核对
+
+[SquidRecoveryProbe](../../RelaxKonOS.PrivilegedHelper/SquidRecoveryProbe.cs) 复用既有持久记录结构，独立读取发布、服务控制、账号三类标记及各最多 128 条日志，每条最多 4096 字节。只将最后一级 ENOENT 视为缺失，坏记录、冲突和不可读分开报告。通用 pending 标记可能来自账号流程，单独报告其存在。仅有一条未决发布时比较原发布目标 squid.conf 与原值、候选值的摘要，匹配不表示实际运行配置或访问验证成功。未读取密码文件，不获取写锁，不执行修复。
+
+Helper、Server.Tests Debug 构建及 --squid-only 通过。内存样本覆盖未决无标记、匹配原值与候选值、外部改写、混合领域、坏回执、缺失、拒读、超限、取消和输出脱敏。真实发布中断、Linux 文件读取和代理访问证据尚待补验。
+
 ## P3-04 · 隔离服务端配置观察
 
 [SquidObservationEndpoints](../../RelaxKonOS.Server/Endpoints/SquidObservationEndpoints.cs) 在独立宿主映射 GET GatewayProxyRoutes.Configuration。沿用 ProxyRead 与公共作用域工厂，仅系统模式且具备 Proxy、PrivilegedOperations 的有效会话可走 Helper。拒绝请求路径参数，返回前复核权限与代次。SquidConfigurationObservation 将服务状态、认证来源与有序 Observation<ObservedResource<SquidDirectiveItem>> 分列。实例引用、修订和条目引用绑定当前作用域及连接代次，禁止编辑。固定服务缺失只表示该服务不存在，不推断所有外部进程均不存在。

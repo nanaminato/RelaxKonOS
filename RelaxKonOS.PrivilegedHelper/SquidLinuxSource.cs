@@ -72,7 +72,9 @@ internal sealed partial class SquidLinuxSource : ISquidSource
                 GC.KeepAlive(parent);
                 if (fd < 0)
                 {
-                    if (Marshal.GetLastPInvokeError() is 1 or 13 or 40) throw new UnauthorizedAccessException();
+                    var error = Marshal.GetLastPInvokeError();
+                    if (error is 1 or 13 or 40) throw new UnauthorizedAccessException();
+                    if (error == 2 && index == parts.Length - 1) throw new FileNotFoundException();
                     throw new IOException();
                 }
                 parent?.Dispose();

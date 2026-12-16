@@ -12,10 +12,6 @@ namespace RelaxKonOS.PrivilegedHelper;
 /// <summary>Fixed Linux package paths and service only. Never accepts native configuration or command arguments.</summary>
 internal static partial class SquidOperations
 {
-    private const string DirectoryPath = "/etc/squid";
-    private const string ConfigurationPath = DirectoryPath + "/squid.conf";
-    private const string BackupPath = DirectoryPath + "/relaxkonos.previous.conf";
-    private const string PendingPath = DirectoryPath + "/relaxkonos.pending";
     private const string Binary = "/usr/sbin/squid";
     private const string Systemctl = "/usr/bin/systemctl";
     private const string Journalctl = "/usr/bin/journalctl";
