@@ -723,6 +723,39 @@ internal static class SshFileBrowserLayoutChecks
             Check(Revealed("/demo/folder185"),
                 $"SSH Up must reveal the previous directory without selecting it in mode {mode}, picker={picker}.");
             var address = view.FindControl<TextBox>("AddressBox")!;
+            void NewFolder(RawInputModifiers modifiers)
+            {
+                host.KeyPress(Key.N, modifiers, PhysicalKey.N, null);
+                host.KeyRelease(Key.N, modifiers, PhysicalKey.N, null);
+                Pump();
+            }
+            const RawInputModifiers create = RawInputModifiers.Control | RawInputModifiers.Shift;
+            view.FindControl<Button>("RefreshButton")!.Focus();
+            host.KeyPress(Key.L, RawInputModifiers.Control, PhysicalKey.L, null);
+            host.KeyRelease(Key.L, RawInputModifiers.Control, PhysicalKey.L, null);
+            Pump();
+            Check(address.IsFocused, "Ctrl+L should focus the address editor.");
+            NewFolder(create);
+            Check(!host.OwnedWindows.Any(), "New folder must not intercept address editing.");
+            host.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
+            host.KeyRelease(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
+            Pump();
+            Check(list.IsKeyboardFocusWithin, "Escape should return focus to the file list.");
+            NewFolder(RawInputModifiers.Control);
+            Check(!host.OwnedWindows.Any(), "Ctrl+N must not start folder creation.");
+            NewFolder(create);
+            if (picker)
+                Check(!host.OwnedWindows.Any(), "Package selection must not allow folder creation.");
+            else
+            {
+                var dialog = host.OwnedWindows.OfType<SshFileNameDialog>().Single();
+                Check(dialog.FindControl<TextBox>("NameEditor")!.IsFocused, "New folder should focus its name editor.");
+                dialog.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
+                host.KeyRelease(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
+                Pump();
+                Check(!host.OwnedWindows.Any() && list.IsKeyboardFocusWithin,
+                    $"Cancelling new folder must restore list focus in mode {mode}.");
+            }
             address.Text = "/demo/folder160/nested";
             stub.Read = new();
             stub.Read.SetResult((address.Text, []));

@@ -263,7 +263,7 @@
                         <Button.Content><PathIcon Width="16" Height="16" Data="{StaticResource ChromeMoreIcon}" /></Button.Content>
                         <Button.Flyout>
                             <MenuFlyout>
-                                <MenuItem IsVisible="{Binding !#NewFolderLabel.IsVisible}" Header="{loc:Loc explorer.new_folder}" Command="{Binding NewFolderCommand}" />
+                                <MenuItem IsVisible="{Binding !#NewFolderLabel.IsVisible}" InputGesture="Ctrl+Shift+N" Header="{loc:Loc explorer.new_folder}" Command="{Binding NewFolderCommand}" />
                                 <MenuItem x:Name="OverflowCut" IsVisible="{Binding !#CutAction.IsVisible}" Header="{loc:Loc explorer.cut}" Command="{Binding CutCommand}" />
                                 <MenuItem x:Name="OverflowCopy" IsVisible="{Binding !#CopyAction.IsVisible}" Header="{loc:Loc explorer.copy}" Command="{Binding CopyCommand}" />
                                 <MenuItem x:Name="OverflowPaste" IsVisible="{Binding !#PasteAction.IsVisible}" Header="{loc:Loc explorer.paste}" Command="{Binding PasteCommand}" />
@@ -424,7 +424,7 @@
                         <MenuItem Header="{loc:Loc common.refresh}" Command="{Binding RefreshCommand}" />
                         <Separator />
                         <MenuItem Header="{loc:Loc explorer.paste}" Command="{Binding PasteCommand}" />
-                        <MenuItem Header="{loc:Loc explorer.new_folder}" Command="{Binding NewFolderCommand}" />
+                        <MenuItem InputGesture="Ctrl+Shift+N" Header="{loc:Loc explorer.new_folder}" Command="{Binding NewFolderCommand}" />
                         <MenuItem Header="{loc:Loc explorer.open_terminal}" Command="{Binding OpenTerminalCommand}" />
                     </ContextMenu>
                 </Grid.ContextMenu>

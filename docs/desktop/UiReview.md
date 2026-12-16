@@ -506,6 +506,11 @@ Windows 11 示例桌面同进程补验（2026-12-13）：`--native-video` 在 80
 
 ## 实施与验证记录
 
+### 文件管理器 1.0.24 与 SSH 文件 1.0.10 · 新建文件夹
+
+- 两套浏览器的空白处菜单和“更多”标明 Ctrl+Shift+N。SSH 文件接入已有的命名对话框。
+- Windows Release 无头 `--ssh-files-only` 覆盖四种视图、选包模式、地址栏隔离、Ctrl+N 不触发、命名框初始焦点与 Esc 返回。使用模拟会话，未写入真实 SSH 服务器。两份包分别通过 `--explorer-package-only` 和 `--official-roapp-only`。
+
 ### 帮助中心 0.1.20-dev · 桌面文件夹指南与目录点击
 
 - 中、英、日离线指南 `help://guide/desktop/folders` 支持按 Ctrl+Shift+N、全角快捷键或 F2 搜索。鼠标按下后若目录自动滚动，松开时仍能打开原条目，横向拖动不打开指南。

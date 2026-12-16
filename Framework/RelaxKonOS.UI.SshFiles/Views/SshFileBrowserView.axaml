@@ -167,7 +167,7 @@
                 </Button>
                 <Button x:Name="MoreActionsButton" Classes="command-action icon-command" ToolTip.Tip="{views:Loc explorer.more}" AutomationProperties.Name="{views:Loc explorer.more}"><PathIcon Width="16" Height="16" Data="{StaticResource ChromeMoreIcon}" />
                     <Button.Flyout><MenuFlyout>
-<MenuItem IsVisible="{Binding !#NewFolderLabel.IsVisible}" x:Name="OverflowNewFolder" Header="{views:Loc ssh_files.new_folder}" Click="NewFolder_Click" IsEnabled="{Binding #NewFolderButton.IsEnabled}" />
+<MenuItem IsVisible="{Binding !#NewFolderLabel.IsVisible}" x:Name="OverflowNewFolder" InputGesture="Ctrl+Shift+N" Header="{views:Loc ssh_files.new_folder}" Click="NewFolder_Click" IsEnabled="{Binding #NewFolderButton.IsEnabled}" />
 <MenuItem IsVisible="{Binding !#CutButton.IsVisible}" x:Name="OverflowCut" Header="{views:Loc ssh_files.cut}" Click="Cut_Click" IsEnabled="{Binding #CutButton.IsEnabled}" />
 <MenuItem IsVisible="{Binding !#CopyButton.IsVisible}" x:Name="OverflowCopy" Header="{views:Loc ssh_files.copy}" Click="Copy_Click" IsEnabled="{Binding #CopyButton.IsEnabled}" />
 <MenuItem IsVisible="{Binding !#PasteButton.IsVisible}" x:Name="OverflowPaste" Header="{views:Loc ssh_files.paste}" Click="Paste_Click" IsEnabled="{Binding #PasteButton.IsEnabled}" />
@@ -341,7 +341,7 @@
                         <MenuItem x:Name="DownloadMenuItem" Header="{views:Loc ssh_files.download}" Click="Download_Click" />
                         <MenuItem x:Name="PropertiesMenuItem" InputGesture="Alt+Enter" Header="{views:Loc ssh_files.properties}" Click="Properties_Click" />
                         <Separator x:Name="FolderCommandsSeparator" />
-                        <MenuItem x:Name="NewFolderMenuItem" Header="{views:Loc ssh_files.new_folder}" Click="NewFolder_Click" />
+                        <MenuItem x:Name="NewFolderMenuItem" InputGesture="Ctrl+Shift+N" Header="{views:Loc ssh_files.new_folder}" Click="NewFolder_Click" />
                         <MenuItem x:Name="UploadMenuItem" Header="{views:Loc ssh_files.upload}" Click="Upload_Click" />
                         <MenuItem x:Name="RefreshMenuItem" InputGesture="F5" Header="{views:Loc ssh_files.refresh}" Click="Refresh_Click" />
                     </ContextMenu>

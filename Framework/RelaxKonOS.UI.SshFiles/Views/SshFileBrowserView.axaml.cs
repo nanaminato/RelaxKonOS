@@ -335,6 +335,10 @@ internal partial class SshFileBrowserView : UserControl
             case Key.F5 when e.KeyModifiers == KeyModifiers.None:
                 e.Handled = true; await RefreshAsync();
                 break;
+            case Key.N when !e.Handled && !IsPackagePicker && _editingEntry is null &&
+                e.KeyModifiers == (KeyModifiers.Control | KeyModifiers.Shift):
+                e.Handled = true; await CreateDirectoryAsync();
+                break;
             case Key.F2 when e.KeyModifiers == KeyModifiers.None:
                 e.Handled = true; await RenameAsync();
                 break;
