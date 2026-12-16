@@ -116,6 +116,19 @@ internal static class HostTitleBarChecks
             }
             window.Width = 800;
             window.Height = 520;
+            var device = services.GetRequiredService<DesktopDevicePreferences>();
+            foreach (var mute in new[] { true, false })
+            {
+                notifications.Notify("Automation", "Reading");
+                Pump();
+                Check(Control<Button>(window, "DismissBannerButton").Focus(NavigationMethod.Tab),
+                    "Focus the notification before changing delivery settings.");
+                device.Update(value => value with { DoNotDisturb = mute, NotificationsEnabled = mute });
+                Pump();
+                Check(existing.IsFocused && !banner.IsVisible && !notifications.IsAutoDismissScheduled,
+                    "Muting a focused notification restores the editor and stops the countdown.");
+                device.Update(value => value with { DoNotDisturb = false, NotificationsEnabled = true });
+            }
             var longMessage = string.Join("\n", Enumerable.Range(1, 80).Select(i => $"Step {i} · 操作记录"));
             var longTitle = "Automation · " + new string('長', 100);
             notifications.Notify(longTitle, longMessage);

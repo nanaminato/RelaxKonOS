@@ -156,12 +156,26 @@ internal static class DesktopDeviceSettingsChecks
             Check(!notifications.HasNotification, "Do not disturb removes existing banner");
             notifications.Notify("Test", "Suppressed"); Dispatcher.UIThread.RunJobs();
             Check(!notifications.HasNotification, "Do not disturb suppresses future banners");
+            notifications.Notify("Test", "During quiet time");
             daily.DoNotDisturb = false;
+            Dispatcher.UIThread.RunJobs();
+            Check(!notifications.HasNotification, "Leaving quiet time does not replay notifications awaiting dispatch.");
             notifications.Notify("Test", "Old workspace"); auth.SwitchWorkspace(); Dispatcher.UIThread.RunJobs();
             Check(!notifications.HasNotification, "Workspace changes invalidate queued notifications");
             daily.NotificationsEnabled = false;
             notifications.Notify("Test", "Disabled"); Dispatcher.UIThread.RunJobs();
             Check(!notifications.HasNotification, "Notification master switch");
+
+            notifications.Notify("Test", "During disabled interval");
+            daily.NotificationsEnabled = true;
+            Dispatcher.UIThread.RunJobs();
+            Check(!notifications.HasNotification, "Re-enabling notifications does not replay a muted message.");
+            notifications.Notify("Test", "New message");
+            Dispatcher.UIThread.RunJobs();
+            Check(notifications.HasNotification && notifications.Message == "New message" && notifications.IsAutoDismissScheduled,
+                "Only a fresh notification starts the countdown after re-enabling.");
+            daily.NotificationsEnabled = false;
+            Dispatcher.UIThread.RunJobs();
 
             static void CheckFeedback(Window host, string status, bool failed)
             {

@@ -33,14 +33,18 @@ public sealed partial class DesktopNotificationService : ObservableObject, IAuto
         _timer.Tick += OnTimer;
     }
 
+    private bool Suppressed => _preferences.Value is { NotificationsEnabled: false } or { DoNotDisturb: true };
+
     public void Notify(string title, string message)
     {
         _diagnostics.Record($"Automation notification: title={title.Length}chars, message={message.Length}chars.");
         var generation = Volatile.Read(ref _generation);
+        // Re-enabling notifications before the UI queue drains must not replay muted messages.
+        if (Suppressed) return;
         Dispatcher.UIThread.Post(() =>
         {
             if (_disposed || generation != Volatile.Read(ref _generation) || _session.State != AuthSessionState.Authenticated
-                || !_preferences.Value.NotificationsEnabled || _preferences.Value.DoNotDisturb) return;
+                || Suppressed) return;
             Title = title;
             Message = message;
             HasNotification = true;
@@ -74,7 +78,7 @@ public sealed partial class DesktopNotificationService : ObservableObject, IAuto
     private void OnTimer(object? sender, EventArgs e) => Dismiss();
     private void OnPreferencesChanged(object? sender, EventArgs e)
     {
-        if (!_preferences.Value.NotificationsEnabled || _preferences.Value.DoNotDisturb)
+        if (Suppressed)
         {
             Interlocked.Increment(ref _generation);
             Dispatcher.UIThread.Post(Dismiss);

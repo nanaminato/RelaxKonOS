@@ -379,6 +379,9 @@ public partial class MainWindow : Window
 
     private void OnDevicePreferencesChanged(object? sender, EventArgs e)
     {
+        if (NotificationBanner.IsKeyboardFocusWithin &&
+            _devicePreferences.Value is { NotificationsEnabled: false } or { DoNotDisturb: true })
+            RestoreNotificationFocus();
         if (_isPinned == _devicePreferences.Value.KeepConnectionBarVisible) return;
         _isPinned = _devicePreferences.Value.KeepConnectionBarVisible;
         RefreshLocalizedText();
@@ -631,11 +634,17 @@ public partial class MainWindow : Window
     {
         var restore = NotificationBanner.IsKeyboardFocusWithin;
         _notifications.DismissCommand.Execute(null);
-        if (restore && _notificationReturnFocus?.TryGetTarget(out var previous) == true &&
-            HostSurface.IsVisualAncestorOf(previous) && previous.IsEffectivelyVisible && previous.IsEffectivelyEnabled)
-            previous.Focus();
-        _notificationReturnFocus = null;
+        if (restore) RestoreNotificationFocus();
+        else _notificationReturnFocus = null;
         e.Handled = true;
+    }
+
+    private void RestoreNotificationFocus()
+    {
+        if (_notificationReturnFocus?.TryGetTarget(out var previous) == true &&
+            HostSurface.IsVisualAncestorOf(previous) && previous.IsEffectivelyVisible && previous.IsEffectivelyEnabled)
+            previous.Focus(NavigationMethod.Tab);
+        _notificationReturnFocus = null;
     }
 
     private void PreviewSystemKey(object? sender, KeyEventArgs e)
