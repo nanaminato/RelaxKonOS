@@ -171,6 +171,7 @@ internal static class SquidWorkspaceChecks
         Check(manifest.IconPath == "avares://RelaxKonOS.App.Squid/Assets/squid.png",
             "Squid must render its own icon instead of the proxy manager icon.");
 
+        VerifyObservation(settings, language);
         VerifyHttpContract();
         var fake = new SquidClientStub();
         using var vm = new SquidViewModel(fake, Label);
@@ -625,6 +626,77 @@ internal static class SquidWorkspaceChecks
         catch (InvalidOperationException) { }
         Check(handler.Calls == before, "A stale application window must never mutate the newly selected host.");
     }
+    private sealed class ObservationClient : RelaxKonOS.AppSDK.IServerSquidObservation
+    {
+        public bool Current = true;
+        public RelaxKonOS.AppSDK.SquidWorkspaceObservation Result = new(SquidObservationChecks.Configuration(), SquidObservationChecks.Runtime());
+        public TaskCompletionSource<RelaxKonOS.AppSDK.SquidWorkspaceObservation>? Pending;
+        public bool IsCurrent(RelaxKonOS.AppSDK.SquidWorkspaceObservation observation) => Current && ReferenceEquals(Result, observation);
+        public Task<RelaxKonOS.AppSDK.SquidWorkspaceObservation> ObserveAsync(CancellationToken ct) => Pending?.Task ?? Task.FromResult(Result);
+    }
+
+    private static void VerifyObservation(ShellSettings settings, LocalizationService language)
+    {
+        var client = new ObservationClient();
+        using var model = new SquidObservationViewModel(client, language);
+        var view = new SquidObservationView { DataContext = model };
+        var window = new Window { Content = view, Width = 480, Height = 720 };
+        var original = settings.Language;
+        try
+        {
+            window.Show();
+            Complete(model.RefreshCommand.ExecuteAsync(null));
+            var locations = new HashSet<string>();
+            foreach (var culture in new[] { "zh-CN", "en-US", "ja-JP" })
+            {
+                settings.Language = culture;
+                Dispatcher.UIThread.RunJobs();
+                window.UpdateLayout();
+                Check(model.Rows is [{ Order: 1, Declaration: "http_port · 3128" }, { Order: 2, Declaration: "ACL #1 · src" },
+                    { Order: 3, Declaration: "http_access deny !ACL #1" }], "Native Squid order, listener or negation lost");
+                locations.Add(model.Rows[0].Location);
+                var visible = view.GetVisualDescendants().OfType<TextBlock>().Where(t => t.IsEffectivelyVisible).ToArray();
+                Check(visible.Any(t => t.Text == model.Service) && visible.Any(t => t.Text == model.Recovery) &&
+                    model.Recovery.Contains(model.Labels("squid.observe.file.Diverged")) &&
+                    !visible.Any(t => t.Text?.Contains("squid.observe.") == true), "Squid recovery or localization lost");
+                Check(view.GetVisualDescendants().OfType<Button>().Where(b => b.Command != null)
+                    .All(b => b.Command == model.RefreshCommand) && !view.GetVisualDescendants().OfType<TextBox>().Any(),
+                    "Read-only observation exposed editing controls");
+            }
+            Check(locations.Count == 3, "Squid row labels did not track the language");
+            var configured = client.Result.Configuration!;
+            var partial = ObservationSummary.Create(DateTimeOffset.UtcNow,
+                [new("squid.service", ObservationSourceStatus.Succeeded, []),
+                new("squid.configuration", ObservationSourceStatus.Failed, [new("squid.configuration", "denied", false)])]);
+            client.Result = new(configured with { Revision = null, Authentication = SquidAuthenticationSource.Unknown,
+                Directives = new(partial, []) }, null);
+            Complete(model.RefreshCommand.ExecuteAsync(null));
+            Check(model.HasEvidence && model.Rows.Count == 0 && model.Coverage != model.Labels("squid.observe.empty") &&
+                model.Recovery == model.Labels("squid.unavailable"), "Partial Squid scan presented as empty or recovered");
+            client.Result = new(null, SquidObservationChecks.Runtime());
+            Complete(model.RefreshCommand.ExecuteAsync(null));
+            Check(model.Rows.Count == 0 && model.Coverage == model.Labels("squid.unavailable") &&
+                model.Recovery.Contains(model.Labels("squid.observe.file.Diverged")), "Unavailable configuration hid independent evidence");
+            client.Current = false;
+            model.CheckScope();
+            Check(!model.HasEvidence && model.Rows.Count == 0 && !model.Recovery.Contains(model.Labels("squid.observe.file.Diverged")),
+                "Old scope retained recovery information");
+            client.Current = true;
+            client.Pending = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            var late = model.RefreshCommand.ExecuteAsync(null);
+            window.Close();
+            client.Pending.SetResult(client.Result);
+            Complete(late);
+            Check(!model.HasEvidence && !model.RefreshCommand.CanExecute(null), "Closed Squid window accepted late data");
+        }
+        finally
+        {
+            if (window.IsVisible) window.Close();
+            settings.Language = original;
+        }
+        Console.WriteLine("PASS Squid native workspace localization, ordered rows, recovery gaps and scope retirement.");
+    }
+
     private static void Complete(Task task)
     {
         var deadline = DateTime.UtcNow.AddSeconds(10);

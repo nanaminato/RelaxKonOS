@@ -1,5 +1,11 @@
 # 内置应用无状态化实施记录
 
+## P3-04 · 桌面有序配置与恢复证据面板
+
+[SquidObservationView](../../Applications/RelaxKonOS.App.Squid/Views/SquidObservationView.axaml) 分列服务、三类日志与标记、包操作信号、文件匹配、认证来源和声明顺序。保留文件序号、行号、ACL 分组和否定条件。部分覆盖不显示确认空，观察失败不生成默认草稿。用户切换语言时刷新，作用域失效或移出视觉树后清除结果。面板当前只读。
+
+WindowPreviews.Tests --squid-only Debug 通过。480×720 无头窗口测试中英日语言切换、实际可见恢复文案、原序声明、只读按钮、单侧失败、作用域失效和关闭后迟到响应。使用模拟 SDK，未替换生产工作区。
+
 ## P3-04 · 桌面试点 SDK 读取配置与运行证据
 
 IServerSquidObservation 仅用 ServerSquidRead，在独立装配的客户端查询固定 Configuration 和 Status。核对会话、用户、工作区、设备、角色、权限修订、请求轮次和服务实例引用。禁止缓存，任一接口拒绝授权均不返回另一侧数据。503 或 504 时保留另一侧的独立结果。仅最新一轮原对象通过 IsCurrent。
