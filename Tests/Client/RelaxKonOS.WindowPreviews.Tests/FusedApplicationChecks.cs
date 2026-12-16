@@ -837,6 +837,34 @@ internal static class FusedApplicationChecks
                     host.FocusManager?.GetFocusedElement() is Button { IsEffectivelyVisible: true } activeButton &&
                     (withDrive ? overview.IsVisualAncestorOf(activeButton) : activeButton.Name == "EditAddressButton"),
                     $"Escape on This PC returns to an available control (drive={withDrive}, focus={host.FocusManager?.GetFocusedElement()}).");
+                if (!withDrive)
+                {
+                    Check(overview.GetVisualDescendants().OfType<TextBlock>().Any(text => text.Name == "ComputerEmpty"),
+                        "Empty This PC exposes its empty state.");
+                    explorerView.SetCloudAccounts([new CloudConnectionDto(Guid.Parse("783d6712-c2b8-4a46-abe0-e5ac3aca9a34"), "Project archive", "WebDAV", false),
+                        new CloudConnectionDto(Guid.NewGuid(), "Personal", "WebDAV", true)]);
+                    overview.Width = 238;
+                    explorer.SearchText = "ＡＲＣＨ project";
+                    Pump(); host.UpdateLayout(); Pump();
+                    var card = overview.GetVisualDescendants().OfType<Button>().Single();
+                    Check(Avalonia.Automation.AutomationProperties.GetName(card) == "Project archive" &&
+                        card.Bounds.Width > 0 && card.TranslatePoint(new Point(card.Bounds.Width, 0), overview)!.Value.X <= overview.Bounds.Width,
+                        $"Cloud filter and narrow card fit ({card.Bounds}, {overview.Bounds}).");
+                    var previewFolder = Directory.CreateDirectory(Path.Combine(System.AppContext.BaseDirectory, "preview-qa", "computer"));
+                    using (var shot = new RenderTargetBitmap(new PixelSize(238, (int)overview.Bounds.Height)))
+                    {
+                        shot.Render(overview);
+                        shot.Save(Path.Combine(previewFolder.FullName, "cloud.png"), PngBitmapEncoderOptions.Default);
+                    }
+                    explorer.SearchText = "absent"; Pump();
+                    var clearComputer = overview.GetVisualDescendants().OfType<Button>().Single();
+                    Check(clearComputer.Name == "ClearComputerFilter", "No matching cloud account offers clear.");
+                    clearComputer.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent)); Pump();
+                    Check(explorer.SearchText == "" && overview.GetVisualDescendants().OfType<Button>().Count() == 2 &&
+                        overview.IsKeyboardFocusWithin, "Clearing restores both accounts and visible focus.");
+                    overview.Width = double.NaN;
+                    explorerView.SetCloudAccounts(null);
+                }
                 explorer.NavigateToAsync(committed).GetAwaiter().GetResult(); Pump();
             }
             IReadOnlyList<string>? confirmed = null;

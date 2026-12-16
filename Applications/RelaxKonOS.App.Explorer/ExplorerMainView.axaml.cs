@@ -70,7 +70,10 @@ public partial class ExplorerMainView : UserControl, IExplorerBrowserView
         var show = ViewModel is { AddressbarPath: null } && !CloudBrowser.IsVisible;
         _computerOverview.IsVisible = show;
         EntriesScrollViewer.IsVisible = !show && !CloudBrowser.IsVisible;
-        if (show) _computerOverview.Update(ViewModel!.Entries, _cloudAccounts, Localize, ViewModel.FormatDriveCapacity);
+        if (!show || ViewModel is not { } model) return;
+        var matches = FileName.CreateFilter(model.SearchText);
+        _computerOverview.Update(model.Entries, _cloudAccounts.Where(account => matches(account.Name)),
+            Localize, model.FormatDriveCapacity, !string.IsNullOrWhiteSpace(model.SearchText), model.IsBusy);
     }
 
     private void ComputerEntriesChanged(object? sender, System.Collections.Specialized.NotifyCollectionChangedEventArgs e)
@@ -152,6 +155,7 @@ public partial class ExplorerMainView : UserControl, IExplorerBrowserView
         InitializeComponent();
         Grid.SetColumn(_computerOverview, 2);
         FileContentGrid.Children.Add(_computerOverview);
+        _computerOverview.ClearRequested += ClearFilter_Click;
         _computerOverview.OpenRequested += async card =>
         {
             if (ViewModel is not { IsBusy: false } vm) return;
@@ -415,7 +419,8 @@ public partial class ExplorerMainView : UserControl, IExplorerBrowserView
                     FocusLocation();
                 }
             }, DispatcherPriority.Loaded);
-        if (e.PropertyName is nameof(IExplorerBrowserModel.AddressbarPath) or nameof(IExplorerBrowserModel.IsBusy)) UpdateComputerOverview();
+        if (e.PropertyName is nameof(IExplorerBrowserModel.AddressbarPath) or nameof(IExplorerBrowserModel.IsBusy)
+            or nameof(IExplorerBrowserModel.SearchText)) UpdateComputerOverview();
         switch (e.PropertyName)
         {
             case nameof(IExplorerBrowserModel.SelectedEntries) when ViewModel is { } browser:
@@ -512,7 +517,7 @@ public partial class ExplorerMainView : UserControl, IExplorerBrowserView
     {
         if (ViewModel is { } vm) vm.SearchText = string.Empty;
         _searchFlyout.Hide();
-        _presentation.Focus();
+        FocusLocation();
         e.Handled = true;
     }
 
