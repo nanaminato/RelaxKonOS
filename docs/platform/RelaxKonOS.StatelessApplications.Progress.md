@@ -1,5 +1,11 @@
 # 内置应用无状态化实施记录
 
+## P3-04 · 隔离运行与恢复状态接口
+
+新增固定 Helper 请求 SquidObserveRuntime 和隔离 GET GatewayProxyRoutes.Status。核对读取前后的服务身份，服务改变则丢弃实例引用，仍保留独立的恢复证据。运行与配置使用相同的作用域签名。服务、发布、服务控制、账号和包记录分别报告，完整摘要只说明所列证据覆盖完整，不保证无待恢复操作。PackagePending 仅表达既有包账本报告的待处理信号。原生校验、代理请求均明确为 not_observed。协议按实际证据重新计算摘要，拒绝凭空成功。
+
+Helper、Server.Tests Debug 构建、--squid-only 和 --observations-only 通过。覆盖固定请求、非 Linux、运行实例切换、包探测异常、证据缺失、畸形回复、用户模式、代次变化与跨接口引用一致性。仍未执行真实 Linux IPC 或主动代理请求，未切换生产路由。
+
 ## P3-04 · 只读恢复标记与原记录核对
 
 [SquidRecoveryProbe](../../RelaxKonOS.PrivilegedHelper/SquidRecoveryProbe.cs) 复用既有持久记录结构，独立读取发布、服务控制、账号三类标记及各最多 128 条日志，每条最多 4096 字节。只将最后一级 ENOENT 视为缺失，坏记录、冲突和不可读分开报告。通用 pending 标记可能来自账号流程，单独报告其存在。仅有一条未决发布时比较原发布目标 squid.conf 与原值、候选值的摘要，匹配不表示实际运行配置或访问验证成功。未读取密码文件，不获取写锁，不执行修复。

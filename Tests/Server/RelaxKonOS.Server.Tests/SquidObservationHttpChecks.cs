@@ -23,9 +23,17 @@ internal sealed class SquidObservationHttpChecks : IPrivilegedOperationTransport
     private int calls;
     private Action? during;
     private SquidNativeSample? sample;
+    private SquidRuntimeSample? runtime;
 
     public Task<PrivilegedOperationResult> ExecuteAsync(PrivilegedOperationRequest request, CancellationToken cancellationToken)
     {
+        if (request.OperationId != null && request == new PrivilegedOperationRequest(
+            PrivilegedOperationKind.SquidObserveRuntime, OperationId: request.OperationId))
+        {
+            calls++;
+            during?.Invoke();
+            return Task.FromResult(new PrivilegedOperationResult(runtime != null, SquidRuntime: runtime));
+        }
         if (request.OperationId == null || request != new PrivilegedOperationRequest(
                 PrivilegedOperationKind.SquidObserveConfiguration, OperationId: request.OperationId))
             throw new Exception("Unexpected Squid request");
@@ -72,6 +80,18 @@ internal sealed class SquidObservationHttpChecks : IPrivilegedOperationTransport
                 ? JsonSerializer.Deserialize<SquidConfigurationObservation>(body, RelaxKonOsJsonOptions.Default) : null;
         }
 
+        async Task<SquidRuntimeObservation?> Status(HttpStatusCode expected)
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Get, GatewayProxyRoutes.Status);
+            request.Headers.Add("X-Test-Role", "observer");
+            using var response = await http.SendAsync(request);
+            var body = await response.Content.ReadAsStringAsync();
+            if (response.StatusCode != expected || body.Contains(instance) || body.Contains(revision) ||
+                response.IsSuccessStatusCode && response.Headers.CacheControl?.NoStore != true)
+                throw new Exception("Invalid Squid runtime observation");
+            return response.IsSuccessStatusCode ?
+                JsonSerializer.Deserialize<SquidRuntimeObservation>(body, RelaxKonOsJsonOptions.Default) : null;
+        }
         await Read(HttpStatusCode.Unauthorized, null);
         await Read(HttpStatusCode.Forbidden, "guest");
         await Read(HttpStatusCode.Forbidden);
@@ -79,6 +99,7 @@ internal sealed class SquidObservationHttpChecks : IPrivilegedOperationTransport
         await Read(HttpStatusCode.BadRequest, query: "?path=/etc/squid/other.conf");
         host.Mode = ServerMode.User;
         await Read(HttpStatusCode.Forbidden);
+        await Status(HttpStatusCode.Forbidden);
         host.Mode = ServerMode.System;
         if (host.calls != 0) throw new Exception("Denied observation reached the system Helper");
         var valid = new SquidNativeSample(SquidServiceState.Stopped, SquidAuthenticationSource.Undeclared,
@@ -87,6 +108,33 @@ internal sealed class SquidObservationHttpChecks : IPrivilegedOperationTransport
         host.sample = valid;
         var first = (await Read(HttpStatusCode.OK))!;
         var second = (await Read(HttpStatusCode.OK))!;
+        var clear = new SquidRecoveryEvidence(SquidJournalState.NoRecords, SquidMarkerState.Missing);
+        var publication = new SquidRecoveryEvidence(SquidJournalState.Pending, SquidMarkerState.Present);
+        var inventory = new SquidRecoveryInventory(publication, clear, clear, SquidPublicationMatch.Diverged);
+        host.runtime = new(SquidServiceState.Stopped, instance, inventory, false);
+        var status = (await Status(HttpStatusCode.OK))!;
+        if (status.InstanceRef != first.InstanceRef || status.Summary.Outcome != ObservationOutcome.Complete ||
+            status.Recovery != inventory || status.Validation != "not_observed" || status.ProxyRequests != "not_observed")
+            throw new Exception("Runtime and configuration scopes or evidence disagree");
+        foreach (var bad in new[] { status with { Recovery = null }, status with { PackagePending = null },
+            status with { ProxyRequests = "success" }, status with { Validation = "passed" } })
+        {
+            try { bad.OnDeserialized(); throw new Exception("Inconsistent Squid status accepted"); }
+            catch (JsonException) { }
+        }
+        host.runtime = new(SquidServiceState.Unknown, Recovery: inventory);
+        if (await Status(HttpStatusCode.OK) is not { Summary.Outcome: ObservationOutcome.Partial,
+            InstanceRef: null, Recovery.Publication.Marker: SquidMarkerState.Present })
+            throw new Exception("Service failure erased pending recovery");
+        host.runtime = new(SquidServiceState.Running, "invalid", inventory);
+        if (await Status(HttpStatusCode.OK) is not { Summary.Outcome: ObservationOutcome.Unavailable, Recovery: null })
+            throw new Exception("Malformed runtime accepted");
+        host.runtime = new(SquidServiceState.Unsupported);
+        if ((await Status(HttpStatusCode.OK))?.Summary.Outcome != ObservationOutcome.Unsupported)
+            throw new Exception("Unsupported runtime promoted");
+        host.runtime = new(SquidServiceState.Running, instance, inventory with { CurrentFile = SquidPublicationMatch.Unknown }, false);
+        if ((await Status(HttpStatusCode.OK))?.Summary.Outcome != ObservationOutcome.Partial)
+            throw new Exception("Unknown active file hidden");
         if (first.Service != SquidServiceState.Stopped || first.Directives.Summary.Outcome != ObservationOutcome.Complete ||
             first.Directives.Items.Count != 2 || first.Directives.Items[0].Value.Port != 3128 ||
             first.Directives.Items[0].ResourceKey != second.Directives.Items[0].ResourceKey ||
@@ -99,6 +147,7 @@ internal sealed class SquidObservationHttpChecks : IPrivilegedOperationTransport
             throw new Exception("Squid references survived a generation change");
         host.during = () => generation = Guid.NewGuid();
         await Read(HttpStatusCode.Forbidden);
+        await Status(HttpStatusCode.Forbidden);
         host.during = null;
         host.sample = valid with { Revision = null, Authentication = SquidAuthenticationSource.Unknown, Gaps = ["denied"] };
         var partial = (await Read(HttpStatusCode.OK))!;

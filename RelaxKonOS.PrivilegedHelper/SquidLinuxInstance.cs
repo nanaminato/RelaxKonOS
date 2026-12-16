@@ -11,7 +11,7 @@ internal sealed partial class SquidLinuxSource
     internal static Task<SquidObservation> ObserveInstanceAsync(CancellationToken ct) =>
         SquidInstanceProbe.ObserveAsync(InspectInstanceAsync, new SquidLinuxSource(), ct);
 
-    private static async Task<SquidInstance> InspectInstanceAsync(CancellationToken ct)
+    internal static async Task<SquidInstance> InspectInstanceAsync(CancellationToken ct)
     {
         if (!OperatingSystem.IsLinux()) return new(SquidServiceState.Unsupported);
         var output = await CommandAsync("/usr/bin/systemctl", ["show", "--all", "--no-pager",

@@ -5,14 +5,51 @@ namespace RelaxKonOS.PrivilegedHelper;
 
 internal static class SquidObservationOperation
 {
+    private static bool Valid(PrivilegedOperationRequest request, PrivilegedOperationKind kind) =>
+        request == new PrivilegedOperationRequest(kind, OperationId: request.OperationId, Correlation: request.Correlation) &&
+        request.OperationId is Guid id && id != Guid.Empty && request.Correlation?.IsValid() == true &&
+        request.Correlation.OperationId == id && request.Correlation.Action == "privileged.operation";
+
+    internal static async Task<PrivilegedOperationResult> RuntimeAsync(PrivilegedOperationRequest request,
+        Func<CancellationToken, Task<SquidInstance>> inspect, ISquidSource source, Func<bool> packagePending)
+    {
+        if (!Valid(request, PrivilegedOperationKind.SquidObserveRuntime))
+            return new(false, 64, ProblemCode: PrivilegedProblemCode.InvalidRequest);
+
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(12));
+        var ct = timeout.Token;
+        async Task<SquidInstance> Sample()
+        {
+            try { return await inspect(ct).WaitAsync(ct); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidOperationException
+                or System.ComponentModel.Win32Exception or OperationCanceledException or TimeoutException
+                or ArgumentException or DllNotFoundException or EntryPointNotFoundException or PlatformNotSupportedException)
+            { return new(SquidServiceState.Unknown); }
+        }
+        var first = await Sample();
+        if (first.State == SquidServiceState.Unsupported)
+            return new(true, SquidRuntime: new(SquidServiceState.Unsupported));
+
+        SquidRecoveryInventory? recovery = null;
+        bool? package = null;
+        try { recovery = await SquidOperations.InspectRecoveryAsync(source, ct).WaitAsync(ct); }
+        catch (Exception e) when (e is OperationCanceledException or DllNotFoundException or EntryPointNotFoundException
+            or PlatformNotSupportedException) { }
+        try { if (!ct.IsCancellationRequested) package = packagePending(); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Text.Json.JsonException
+            or InvalidOperationException or ArgumentException) { }
+
+        var last = await Sample();
+        var instance = first == last ? first : new SquidInstance(SquidServiceState.Unknown);
+        var sample = new SquidRuntimeSample(instance.State, instance.Identity, recovery, package);
+        sample.OnDeserialized();
+        return new(true, SquidRuntime: sample);
+    }
+
     internal static async Task<PrivilegedOperationResult> ExecuteAsync(PrivilegedOperationRequest request,
         Func<CancellationToken, Task<SquidObservation>> observe)
     {
-        var clean = new PrivilegedOperationRequest(PrivilegedOperationKind.SquidObserveConfiguration,
-            OperationId: request.OperationId, Correlation: request.Correlation);
-        if (request != clean || request.OperationId is not { } id || id == Guid.Empty ||
-            request.Correlation?.IsValid() != true || request.Correlation.OperationId != id ||
-            request.Correlation.Action != "privileged.operation")
+        if (!Valid(request, PrivilegedOperationKind.SquidObserveConfiguration))
             return new(false, 64, ProblemCode: PrivilegedProblemCode.InvalidRequest);
 
         var observation = await observe(CancellationToken.None);

@@ -18,15 +18,48 @@ internal sealed class SquidNativeReader(IPrivilegedOperationTransport helper, IS
     internal bool SupportsRead => mode.Mode == ServerMode.System && mode.Supports(ServerHostFeature.Proxy) &&
         mode.Supports(ServerHostFeature.PrivilegedOperations);
 
-    internal async Task<SquidConfigurationObservation> ObserveConfigurationAsync(ObservationScope scope, Guid generation,
-        CancellationToken ct)
+    private void RequireScope(ObservationScope scope, Guid generation, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
         if (!SupportsRead || scope.Policy != ObservationPolicy.Squid || string.IsNullOrWhiteSpace(scope.HostId) ||
             scope.SessionId is not Guid sid || sid == Guid.Empty || scope.DeviceId == Guid.Empty ||
             scope.WorkspaceId == Guid.Empty || scope.SubjectId == Guid.Empty || generation == Guid.Empty)
             throw new UnauthorizedAccessException();
+    }
 
+    private static string Reference(ObservationScope scope, Guid generation, string instance) =>
+        Sign(new { scope.HostId, scope.SubjectId, scope.WorkspaceId, scope.DeviceId, scope.AppId,
+            sid = scope.SessionId!.Value, generation, provider = "squid.native", Instance = instance });
+
+    internal async Task<SquidRuntimeObservation> ObserveRuntimeAsync(ObservationScope scope, Guid generation, CancellationToken ct)
+    {
+        RequireScope(scope, generation, ct);
+        SquidRuntimeSample sample;
+        try
+        {
+            var result = await helper.ExecuteAsync(new(PrivilegedOperationKind.SquidObserveRuntime,
+                OperationId: Guid.NewGuid()), ct);
+            ct.ThrowIfCancellationRequested();
+            sample = result.Success && result.ExitCode == 0 && result.Version == PrivilegedOperationProtocol.Version &&
+                result.ProblemCode == PrivilegedProblemCode.None && result.SquidRuntime != null
+                ? result.SquidRuntime : new(SquidServiceState.Unknown);
+            sample.OnDeserialized();
+        }
+        catch (Exception e) when (e is JsonException or IOException or TimeoutException or OperationCanceledException &&
+            !ct.IsCancellationRequested)
+        { sample = new(SquidServiceState.Unknown); }
+
+        var response = new SquidRuntimeObservation(SquidRuntimeObservation.Summarize(sample, clock.GetUtcNow()),
+            sample.Service, "not_observed", "not_observed",
+            sample.Instance == null ? null : Reference(scope, generation, sample.Instance), sample.Recovery, sample.PackagePending);
+        response.OnDeserialized();
+        return response;
+    }
+
+    internal async Task<SquidConfigurationObservation> ObserveConfigurationAsync(ObservationScope scope, Guid generation,
+        CancellationToken ct)
+    {
+        RequireScope(scope, generation, ct);
         SquidNativeSample sample;
         try
         {
@@ -55,8 +88,7 @@ internal sealed class SquidNativeReader(IPrivilegedOperationTransport helper, IS
         var items = new List<ObservedResource<SquidDirectiveItem>>();
         if (sample.Instance != null)
         {
-            reference = Sign(new { scope.HostId, scope.SubjectId, scope.WorkspaceId, scope.DeviceId, scope.AppId,
-                sid, generation, provider = "squid.native", sample.Instance });
+            reference = Reference(scope, generation, sample.Instance);
             if (sample.Revision != null) revision = Sign(new { reference, sample.Revision });
             sources.Add(new(config, sample.Revision == null ? ObservationSourceStatus.Failed : ObservationSourceStatus.Succeeded,
                 sample.Gaps.Select(code => new ObservationIssue(config, code, code is "changed" or "timeout" or "unreadable")).ToArray()));

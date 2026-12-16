@@ -1,6 +1,8 @@
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using RelaxKonOS.Protocol.Privileged;
+using RelaxKonOS.Protocol.Observability;
 using RelaxKonOS.PrivilegedHelper;
 using RelaxKonOS.Protocol.GatewayProxy;
 
@@ -66,6 +68,24 @@ internal sealed class SquidRecoveryProbeChecks : ISquidSource
         var mixed = await Inspect();
         Check(mixed.Lifecycle.Journal == SquidJournalState.Pending && mixed.Account.Journal == SquidJournalState.Conflict &&
             mixed.Publication.Marker == SquidMarkerState.Present, "Mixed recovery domains conflated");
+        var request = new PrivilegedOperationRequest(PrivilegedOperationKind.SquidObserveRuntime,
+            OperationId: id, Correlation: CorrelationContext.Create(id, "privileged.operation"));
+        var probes = 0;
+        Task<SquidInstance> Service(CancellationToken _) =>
+            Task.FromResult(new SquidInstance(SquidServiceState.Running, Root + "squid.conf", ++probes == 1 ? hash.ToUpperInvariant() : old.ToUpperInvariant()));
+        var denied = await SquidObservationOperation.RuntimeAsync(request with { Path = Root }, Service, source, () => true);
+        Check(!denied.Success && probes == 0, "Runtime request allowed paths");
+        var runtime = await SquidObservationOperation.RuntimeAsync(request, Service, source, () => throw new IOException());
+        Check(runtime.SquidRuntime is { Service: SquidServiceState.Unknown, PackagePending: null, Instance: null } &&
+            runtime.SquidRuntime.Recovery == mixed && probes == 2, "Restart or package failure hid usable recovery evidence");
+        var stable = await SquidObservationOperation.RuntimeAsync(request, Service, source, () => true);
+        Check(JsonSerializer.Deserialize<PrivilegedOperationResult>(JsonSerializer.Serialize(stable))?.SquidRuntime is
+            { Service: SquidServiceState.Running, PackagePending: true, Recovery.Account.Journal: SquidJournalState.Conflict },
+            "Runtime IPC lost recovery state");
+        var unsupported = await SquidObservationOperation.RuntimeAsync(request,
+            _ => Task.FromResult(new SquidInstance(SquidServiceState.Unsupported)), source, () => throw new Exception("Package read"));
+        Check(unsupported.SquidRuntime is { Service: SquidServiceState.Unsupported, Recovery: null },
+            "Unsupported platform scanned Linux journals");
         var wire = JsonSerializer.Serialize(mixed);
         Check(!wire.Contains(hash) && !wire.Contains("private") && !wire.Contains(id.ToString()) &&
             JsonSerializer.Deserialize<SquidRecoveryInventory>(wire) == mixed, "Private evidence escaped");

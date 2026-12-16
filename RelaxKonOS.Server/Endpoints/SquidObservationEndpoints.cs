@@ -11,8 +11,15 @@ internal static class SquidObservationEndpoints
         Func<ObservationScope, CancellationToken, Task<Guid?>> currentGeneration)
     {
         var policy = ObservationPolicy.Squid;
-        app.MapGet(GatewayProxyRoutes.Configuration, async (HttpContext context, ObservationScopeFactory scopes,
-            SquidNativeReader reader, CancellationToken ct) =>
+        app.MapGet(GatewayProxyRoutes.Configuration, (HttpContext context, ObservationScopeFactory scopes,
+            SquidNativeReader reader, CancellationToken ct) => ReadAsync(context, scopes, reader, false, ct))
+            .RequireAuthorization(policy.ReadPolicy);
+        app.MapGet(GatewayProxyRoutes.Status, (HttpContext context, ObservationScopeFactory scopes,
+            SquidNativeReader reader, CancellationToken ct) => ReadAsync(context, scopes, reader, true, ct))
+            .RequireAuthorization(policy.ReadPolicy);
+
+        async Task<IResult> ReadAsync(HttpContext context, ObservationScopeFactory scopes,
+            SquidNativeReader reader, bool runtime, CancellationToken ct)
         {
             context.Response.Headers.CacheControl = "no-store";
             if (context.Request.Query.Count != 0) return Results.BadRequest();
@@ -22,13 +29,14 @@ internal static class SquidObservationEndpoints
             if (generation == null) return Results.Forbid();
             try
             {
-                var value = await reader.ObserveConfigurationAsync(scope, generation.Value, ct);
+                object value = runtime ? await reader.ObserveRuntimeAsync(scope, generation.Value, ct)
+                    : await reader.ObserveConfigurationAsync(scope, generation.Value, ct);
                 if (!reader.SupportsRead || await scopes.CreateAsync(context.User, policy, ct) != scope ||
                     await currentGeneration(scope, ct) != generation) return Results.Forbid();
                 ct.ThrowIfCancellationRequested();
                 return Results.Ok(value);
             }
             catch (UnauthorizedAccessException) { return Results.Forbid(); }
-        }).RequireAuthorization(policy.ReadPolicy);
+        }
     }
 }
