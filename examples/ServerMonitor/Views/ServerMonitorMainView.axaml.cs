@@ -13,6 +13,21 @@ public partial class ServerMonitorMainView : UserControl
     public ServerMonitorMainView()
     {
         InitializeComponent();
+        var lastChoice = IntervalChoice;
+        IntervalChoice.GotFocus += (_, _) => lastChoice = IntervalChoice;
+        HistoryChoice.GotFocus += (_, _) => lastChoice = HistoryChoice;
+        RetrySave.Click += (_, _) =>
+        {
+            if (!RetrySave.IsKeyboardFocusWithin || DataContext is not ServerMonitorViewModel model) return;
+            // The save command runs after Click and removes the retry button on success.
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (DataContext != model || model.SettingsUnsaved || !lastChoice.IsEffectivelyVisible ||
+                    TopLevel.GetTopLevel(this) is not { } host ||
+                    host.FocusManager?.GetFocusedElement() is { } current && current != RetrySave) return;
+                if (lastChoice.Focus(NavigationMethod.Tab)) lastChoice.BringIntoView();
+            }, DispatcherPriority.Loaded);
+        };
         void PositionDeviceCommands()
         {
             var stack = Bounds.Width < 320 && DeviceNavigation.IsVisible;

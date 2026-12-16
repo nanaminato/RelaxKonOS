@@ -47,8 +47,41 @@ internal static class ServerMonitorCapabilityChecks
             preferences.SelectedRefreshOption = preferences.RefreshOptions.Single(option => option.Milliseconds == 2000);
             preferences.SelectedHistoryOption = preferences.HistoryOptions.Single(option => option.Samples == 120);
             Check(preferences.SettingsUnsaved, "An unwritable destination exposes retry.");
-            Directory.Delete(target);
-            preferences.PersistSettingsCommand.Execute(null);
+            var settingsView = new ServerMonitorMainView { DataContext = preferences };
+            var settingsHost = new Window { Width = 340, Height = 480, Content = settingsView };
+            try
+            {
+                settingsHost.Show();
+                settingsView.FindControl<TabControl>("MonitorTabs")!.SelectedIndex = 1;
+                Dispatcher.UIThread.RunJobs();
+                settingsHost.UpdateLayout();
+                var retry = settingsView.FindControl<Button>("RetrySave")!;
+                void Retry()
+                {
+                    settingsHost.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+                    settingsHost.KeyRelease(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+                    Dispatcher.UIThread.RunJobs();
+                }
+                foreach (var name in new[] { "IntervalChoice", "HistoryChoice" })
+                {
+                    var choice = settingsView.FindControl<ComboBox>(name)!;
+                    Check(choice.Focus(NavigationMethod.Tab) && retry.Focus(NavigationMethod.Tab), "Retry is keyboard reachable.");
+                    Retry();
+                    Check(preferences.SettingsUnsaved && retry.IsFocused, "Failed save keeps retry focused.");
+                    Directory.Delete(target);
+                    Retry();
+                    Check(!retry.IsEffectivelyVisible && choice.IsFocused, "Save returns to " + name);
+                    if (name == "IntervalChoice")
+                    {
+                        File.Delete(target);
+                        Directory.CreateDirectory(target);
+                        preferences.SelectedHistoryOption = preferences.HistoryOptions.First(option => option.Samples != 120);
+                        preferences.SelectedHistoryOption = preferences.HistoryOptions.Single(option => option.Samples == 120);
+                        Dispatcher.UIThread.RunJobs();
+                    }
+                }
+            }
+            finally { settingsHost.Close(); }
             Check(!preferences.SettingsUnsaved && store.Load() == new MonitorSettings(2000, 120),
                 "Retry saves both current choices.");
             if (measureIntervals)
