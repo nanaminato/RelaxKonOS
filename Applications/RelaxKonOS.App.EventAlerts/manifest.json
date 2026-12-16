@@ -2,7 +2,7 @@
   "id": "relaxkonos.event-alerts",
   "displayName": "Event & Alert Center",
   "description": "View operational alerts on the connected server",
-  "version": "1.0.4",
+  "version": "1.0.5",
   "permissionModelVersion": 2,
   "entryAssembly": "lib/net10.0/RelaxKonOS.App.EventAlerts.dll",
   "entryType": "RelaxKonOS.App.EventAlerts.EventAlertCenterApp",

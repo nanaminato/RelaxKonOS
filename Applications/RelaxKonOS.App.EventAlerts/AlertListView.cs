@@ -1,6 +1,7 @@
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using RelaxKonOS.Core.Input;
 using Avalonia.Controls.Templates;
 using Avalonia.Input;
 using Avalonia.Interactivity;
@@ -46,7 +47,13 @@ internal sealed class AlertListView : DockPanel
         ScrollViewer.SetHorizontalScrollBarVisibility(Rows, Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled);
         AutomationProperties.SetLiveSetting(Status, AutomationLiveSetting.Polite);
         Clear.Click += (_, _) => ClearSearch();
-        Filter.TextChanged += (_, _) => UpdateRows();
+        Filter.TextChanging += (_, _) => UpdateRows();
+        Key? returningArrow = null;
+        Filter.LostFocus += (_, _) => returningArrow = null;
+        AddHandler(KeyUpEvent, (_, e) =>
+        {
+            if (e.Key == returningArrow) returningArrow = null;
+        }, RoutingStrategies.Tunnel, handledEventsToo: true);
         AddHandler(KeyDownEvent, (_, e) =>
         {
             if (e.Key == Key.F5 && e.KeyModifiers == KeyModifiers.None)
@@ -64,12 +71,28 @@ internal sealed class AlertListView : DockPanel
             }
             else if (e.Key == Key.Escape && e.KeyModifiers == KeyModifiers.None && !string.IsNullOrEmpty(Filter.Text))
                 ClearSearch();
-            else if (e.Key == Key.Down && e.KeyModifiers == KeyModifiers.None && Filter.IsFocused && Rows.ItemCount > 0)
+            else if (Filter.IsFocused && e.KeyModifiers == KeyModifiers.None && e.Key is Key.Down or Key.Up or Key.Enter)
             {
-                Rows.SelectedIndex = 0;
-                Rows.ScrollIntoView(0);
-                Rows.UpdateLayout();
-                Rows.ContainerFromIndex(0)?.Focus(NavigationMethod.Directional);
+                if (e.Key == returningArrow) { e.Handled = true; return; }
+                if (Rows.ItemCount == 0) Filter.SelectAll();
+                else
+                {
+                    var index = e.Key == Key.Up ? Rows.ItemCount - 1 : 0;
+                    Rows.SelectedIndex = index;
+                    Rows.ScrollIntoView(index);
+                    Rows.UpdateLayout();
+                    Rows.ContainerFromIndex(index)?.Focus(NavigationMethod.Directional);
+                }
+            }
+            else if (e.KeyModifiers == KeyModifiers.None && Rows.IsKeyboardFocusWithin &&
+                     (e.Key == Key.Up && Rows.ContainerFromIndex(0)?.IsFocused == true ||
+                      e.Key == Key.Down && Rows.ContainerFromIndex(Rows.ItemCount - 1)?.IsFocused == true))
+            {
+                if (Filter.Focus(NavigationMethod.Directional))
+                {
+                    returningArrow = e.Key;
+                    Filter.SelectAll();
+                }
             }
             else return;
             e.Handled = true;
@@ -129,15 +152,20 @@ internal sealed class AlertListView : DockPanel
 
     private void UpdateRows(bool relabel = false)
     {
-        var query = Filter.Text?.Trim() ?? "";
+        var terms = SearchText.FoldWidth(Filter.Text ?? "").Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
         Clear.IsVisible = Filter.IsVisible && !string.IsNullOrEmpty(Filter.Text);
         var restoreFocus = Rows.IsKeyboardFocusWithin;
         var selected = (Rows.SelectedItem as ServerAlert)?.AlertId;
         if (relabel)
             Rows.ItemTemplate = new FuncDataTemplate<ServerAlert>((alert, _) => alert is null ? null : CreateRow(alert));
-        var matches = Snapshot?.Alerts.Where(alert => query.Length == 0 ||
-            new[] { alert.Type, alert.Severity, alert.Status, alert.ProblemCode, Label(alert.Type), Label(alert.Status), Label(alert.Severity) }
-                .Any(text => text.Contains(query, StringComparison.CurrentCultureIgnoreCase))).ToArray();
+        var matches = Snapshot?.Alerts.Where(alert =>
+        {
+            if (terms.Length == 0) return true;
+            var fields = new[] { alert.Type, alert.Severity, alert.Status, alert.ProblemCode,
+                Label(alert.Type), Label(alert.Status), Label(alert.Severity) };
+            return terms.All(term => fields.Any(field =>
+                SearchText.FoldWidth(field).Contains(term, StringComparison.CurrentCultureIgnoreCase)));
+        }).ToArray();
         Rows.ItemsSource = matches;
         Rows.SelectedItem = matches?.FirstOrDefault(alert => alert.AlertId == selected);
         Rows.IsVisible = Rows.ItemCount > 0;

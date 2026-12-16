@@ -48,6 +48,30 @@ internal static class AlertListChecks
             using var image = host.CaptureRenderedFrame() ?? throw new Exception("No alert frame.");
             image.Save(Path.Combine(output, $"alerts-{locale}.png"));
             view.Filter.Focus();
+            void Navigate(Key key, PhysicalKey physical)
+            {
+                host.KeyPress(key, RawInputModifiers.None, physical, null);
+                host.KeyRelease(key, RawInputModifiers.None, physical, null);
+                Pump();
+            }
+            Navigate(Key.Up, PhysicalKey.ArrowUp);
+            if (view.Rows.SelectedItem != entries[^1] || !view.Rows.IsKeyboardFocusWithin)
+                throw new Exception("Up must reach the last alert.");
+            host.KeyPress(Key.Down, RawInputModifiers.None, PhysicalKey.ArrowDown, null);
+            Navigate(Key.Down, PhysicalKey.ArrowDown);
+            if (!view.Filter.IsFocused) throw new Exception("Down past the last alert returns to the filter.");
+            var combined = $"ＢＵＩＬＤ　{strings["alert.critical"]} open";
+            view.Filter.Text = combined;
+            Navigate(Key.Enter, PhysicalKey.Enter);
+            if (view.Rows.ItemCount != 1 || view.Rows.SelectedItem != entries[0] || view.Filter.Text != combined)
+                throw new Exception("Mixed width, localized severity, code and status must match the same alert.");
+            host.KeyPress(Key.Up, RawInputModifiers.None, PhysicalKey.ArrowUp, null);
+            Navigate(Key.Up, PhysicalKey.ArrowUp);
+            if (!view.Filter.IsFocused || view.Filter.SelectedText != combined) throw new Exception("Up must select the query for replacement.");
+            view.Filter.Text = "custom build";
+            Navigate(Key.Enter, PhysicalKey.Enter);
+            if (view.Rows.ItemCount != 0 || view.Filter.SelectedText != "custom build")
+                throw new Exception("Terms from different alerts cannot combine into one result.");
             view.Filter.Text = strings["alert.critical"];
             Pump();
             if (view.Rows.ItemCount != 1) throw new Exception("Localized severity filter failed.");
