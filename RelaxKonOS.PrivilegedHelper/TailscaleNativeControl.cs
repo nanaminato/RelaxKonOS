@@ -18,24 +18,27 @@ internal sealed class TailscaleNativeControl : ITailscaleNativeControl
     public async Task<TailscaleControlSnapshot> ReadAsync(CancellationToken ct)
     {
         TailscaleControlProtection.RequireExecutable();
+        var instance = await TailscaleNativeIdentity.RequireServiceAsync(ct);
         var before = await TailscaleStatusCommand.RunFixedAsync(["status", "--json"], ct);
         var prefs = await TailscaleStatusCommand.RunFixedAsync(["get", "--json"], ct);
         var after = await TailscaleStatusCommand.RunFixedAsync(["status", "--json"], ct);
         if (before.State != "observed" || prefs.State != "observed" || after.State != "observed")
             throw new IOException("tailscale.control_unavailable");
-        return Parse(before.Json!, prefs.Json!, after.Json!);
+        if (instance != await TailscaleNativeIdentity.RequireServiceAsync(ct))
+            throw new IOException("tailscale.observation_changed");
+        return Parse(instance, before.Json!, prefs.Json!, after.Json!);
     }
 
-    internal static TailscaleControlSnapshot Parse(string beforeJson, string prefsJson, string afterJson)
+    internal static TailscaleControlSnapshot Parse(string instance, string beforeJson, string prefsJson, string afterJson)
     {
         using var before = JsonDocument.Parse(beforeJson);
         using var after = JsonDocument.Parse(afterJson);
         using var prefs = JsonDocument.Parse(prefsJson);
-        static string Identity(JsonElement root)
+        string Identity(JsonElement root)
         {
             var state = root.GetProperty("BackendState").GetString();
             var hasSelf = root.TryGetProperty("Self", out var self) && self.ValueKind == JsonValueKind.Object;
-            var id = hasSelf && self.TryGetProperty("ID", out var identity) ? identity.GetString() : "";
+            var scope = TailscaleNativeIdentity.Scope(root, instance);
             var version = root.GetProperty("Version").GetString();
             if (state is not ("Running" or "Stopped" or "NeedsLogin" or "NeedsMachineAuth" or "Starting") || string.IsNullOrWhiteSpace(version))
                 throw new IOException("tailscale.control_unavailable");
@@ -45,7 +48,7 @@ internal sealed class TailscaleNativeControl : ITailscaleNativeControl
                 && (root.TryGetProperty("AuthURL", out var auth) && auth.ValueKind == JsonValueKind.String && !string.IsNullOrEmpty(auth.GetString())
                     || hasSelf && self.TryGetProperty("Expired", out var expired) && expired.ValueKind == JsonValueKind.True))
                 throw new IOException("tailscale.login_required");
-            return JsonSerializer.Serialize(new { state, id, version });
+            return JsonSerializer.Serialize(new { state, scope, version });
         }
         var identity = Identity(before.RootElement);
         if (identity != Identity(after.RootElement)) throw new IOException("tailscale.observation_changed");

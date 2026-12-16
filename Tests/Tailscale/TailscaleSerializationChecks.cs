@@ -58,7 +58,7 @@ internal static class TailscaleSerializationChecks
             File.WriteAllText(change, "{");
             Check(TailscalePackageInterlock.HasPending(packageRoot, _ => { }));
             var commands = new TailscaleLoginChecks.Commands("{}","https://login.tailscale.com/a/0123456789abcdef");
-            var engine = new TailscaleControlOperations(folder.FullName,_=>{},native,new(commands.Run,()=>{}));
+            var engine = new TailscaleControlOperations(folder.FullName,_=>{},native,new(commands.Run,()=>{},commands.Service));
             var actor = Guid.NewGuid().ToString("D");
             foreach (var kind in new[] { PrivilegedOperationKind.TailscaleControlRead,PrivilegedOperationKind.TailscaleControlReceipt,
                 PrivilegedOperationKind.TailscaleRecoveryRead,PrivilegedOperationKind.TailscaleRecoveryReceipt,

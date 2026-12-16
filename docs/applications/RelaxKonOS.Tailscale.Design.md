@@ -18,6 +18,12 @@ Server.Tests --tailscale-service-sample-only 只检查服务采样。--tailscale
 
 Windows MSI 安装状态查询使用 Helper 协议 1.2 的 TailscaleInstallerSnapshot.Facts，返回原生状态、模式、问题、提交与待办引用。VerifiedOperationId 只证明所查操作，不能用当前版本或一次新的查询号替代。查询不创建控制目录或 native.lock，不删除 pending.json。待办与已验证提交并存时分别上报，仅授权写入或恢复流程可关闭待办。此路径独立于节点登录和网络控制。
 
+### 原生控制和登录的修订边界
+
+[TailscaleNativeIdentity](../../RelaxKonOS.PrivilegedHelper/TailscaleNativeIdentity.cs) 在读取 status、get、status 前后核对系统服务实例。两轮原生状态的节点 ID、UserID、网络名和 DNS 后缀参与身份核对。已登录时缺少节点、用户或网络依据则停止生成控制基线。偏好以规范化内容计入修订。对端流量、在线计数和时间戳不参与。服务重启后旧修订失效。服务和网络身份仅作为摘要输入，不把这些原值带入控制回执。
+
+登录偏好修订同时绑定服务实例。读取挑战时，Helper 在返回 URL 前校验签发回执中的 ObservedRevision，防止网络变更后误用同一挑战。部署前需排空或核对未决操作，旧评审不能直接复用。该校验不提供跨外部 CLI 写入者的原子比较能力。
+
 ### 隔离宿主的公共观察接口
 
 [TailscaleObservationEndpoints](../../RelaxKonOS.Server/Endpoints/TailscaleObservationEndpoints.cs) 仅在试点宿主映射 GET `/api/v1.0/tailscale/status`，返回 `Observation<TailscaleNodeItem>`，不与现行路由并存。须具备特权操作通道和有效 observer 或 controller 身份。文件能力令牌不得读取。连接代次、主体、工作区、设备和会话在 Helper 返回后重新核对。响应禁止缓存，查询参数被拒绝。

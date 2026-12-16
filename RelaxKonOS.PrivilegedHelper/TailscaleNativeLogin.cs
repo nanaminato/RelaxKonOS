@@ -71,18 +71,22 @@ internal sealed class TailscaleNativeLogin
 {
     private readonly Func<IReadOnlyList<string>, CancellationToken, Task<TailscaleCapturedResult>> _run;
     private readonly Action _requireExecutable;
-    internal TailscaleNativeLogin() : this(TailscaleStatusCommand.CaptureFixedAsync, TailscaleControlProtection.RequireExecutable) { }
-    internal TailscaleNativeLogin(Func<IReadOnlyList<string>, CancellationToken, Task<TailscaleCapturedResult>> run, Action requireExecutable)
-    { _run = run; _requireExecutable = requireExecutable; }
+    private readonly Func<CancellationToken, Task<string>> _service;
+    internal TailscaleNativeLogin() : this(TailscaleStatusCommand.CaptureFixedAsync, TailscaleControlProtection.RequireExecutable, TailscaleNativeIdentity.RequireServiceAsync) { }
+    internal TailscaleNativeLogin(Func<IReadOnlyList<string>, CancellationToken, Task<TailscaleCapturedResult>> run, Action requireExecutable,
+        Func<CancellationToken, Task<string>> service)
+    { _run = run; _requireExecutable = requireExecutable; _service = service; }
 
     internal async Task<TailscaleLoginBaseline> ReadAsync(CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
         _requireExecutable();
+        var instance = await _service(ct);
         var first = await Read("status", ct);
         var preferences = await Read("get", ct);
         var last = await Read("status", ct);
-        return ParseBaseline(first, preferences, last);
+        if (instance != await _service(ct)) throw Invalid();
+        return ParseBaseline(instance, first, preferences, last);
     }
     private async Task<string> Read(string verb, CancellationToken ct)
     {
@@ -90,31 +94,29 @@ internal sealed class TailscaleNativeLogin
         if (result.State != "exited" || result.ExitCode != 0 || result.Output is null) throw Invalid();
         return result.Output;
     }
-    internal static TailscaleLoginBaseline ParseBaseline(string first, string preferences, string last)
+    internal static TailscaleLoginBaseline ParseBaseline(string instance, string first, string preferences, string last)
     {
         try
         {
             using var before = JsonDocument.Parse(first);
             using var after = JsonDocument.Parse(last);
             using var prefs = JsonDocument.Parse(preferences);
-            static (string Fingerprint, string State, bool Ready) Identity(JsonElement root)
+            (string Fingerprint, string State, bool Ready) Identity(JsonElement root)
             {
                 // Validate duplicate fields before selecting the small identity projection.
-                TailscaleNativeControl.Canonical(root);
+                var scope = TailscaleNativeIdentity.Scope(root, instance);
                 var state = root.GetProperty("BackendState").GetString();
                 var version = root.GetProperty("Version").GetString();
                 if (state is not ("NeedsLogin" or "NeedsMachineAuth" or "Running" or "Stopped") || string.IsNullOrWhiteSpace(version)) throw Invalid();
-                var id = root.TryGetProperty("Self", out var self) && self.ValueKind == JsonValueKind.Object
-                    && self.TryGetProperty("ID", out var identity) && identity.ValueKind == JsonValueKind.String ? identity.GetString() : "";
                 var challenge = root.TryGetProperty("AuthURL", out var auth) ? auth.GetString() : "";
-                var fingerprint = JsonSerializer.Serialize(new { state, version, id, challenge = Hash(challenge ?? "") });
+                var fingerprint = JsonSerializer.Serialize(new { state, version, scope, challenge = Hash(challenge ?? "") });
                 return (fingerprint, state, state == "NeedsLogin" && string.IsNullOrEmpty(challenge));
             }
             var initial = Identity(before.RootElement); var final = Identity(after.RootElement);
             if (initial != final || prefs.RootElement.ValueKind != JsonValueKind.Object) throw Invalid();
             // Confirm the declared preference shape; no defaults or native-flag reconstruction.
             prefs.RootElement.GetProperty("accept-dns").GetBoolean(); prefs.RootElement.GetProperty("accept-routes").GetBoolean();
-            var prefsHash = Hash(TailscaleNativeControl.Canonical(prefs.RootElement));
+            var prefsHash = Hash(instance + "\n" + TailscaleNativeControl.Canonical(prefs.RootElement));
             return new TailscaleLoginBaseline(Hash(initial.Fingerprint + "\n" + prefsHash), prefsHash, initial.State, initial.Ready);
         }
         catch (Exception ex) when (ex is JsonException or InvalidOperationException or KeyNotFoundException or IOException)

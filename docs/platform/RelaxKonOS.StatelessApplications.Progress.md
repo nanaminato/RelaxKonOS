@@ -1,5 +1,9 @@
 # 内置应用无状态化实施记录
 
+## P3-03 · 控制修订与登录挑战的原生身份
+
+Helper 构建、Tests/Tailscale --offline-contracts 通过。覆盖服务重启、跨轮切换、节点、用户、网络名及后缀变化、重复字段和挑战签发后网络漂移。Windows --tailscale-live-control-read 在临时控制目录仅执行受保护的状态与偏好读取，返回 observed。未执行真实 up、退出、切网或设置写入。
+
 ## P3-03 · 公共节点观察与身份披露边界
 
 隔离状态路由使用模块代理及公共观察作用域。Server.Tests --observations-only、--tailscale-observation-only、--tailscale-boundary-only（35 项）通过，Helper 构建通过。Kestrel 夹具验证匿名、文件令牌、观察者、控制者、主机网络授权、对端局部缺失、授权撤销、连接代次切换和只读路径不加载控制程序集。未切换生产路由，尚未验证已部署 Helper 和 Linux 真机。
