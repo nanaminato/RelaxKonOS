@@ -35,7 +35,7 @@ internal static class UninstallImpactChecks
              new(ResourceKind.Certificate, Path("/var/lib/relaxkonos/cert"), ResourceKind.Site, UsePhase.Reload),
              new(ResourceKind.Job, Path("/srv/tasks"), null, UsePhase.Schedule, PlatformExecutor: true)],
             "79970507F60638B422E6D8FFC4F116E0CE69488623502B13C84B6107F838983E",
-            "7062E86F76C336B1D750414C3E8B19AEBB25D586A13CC6E42A4ECC7A4563E306",
+            "13E226DE1A1B0F1254346E33BD88C5B7755267483B206334820AB8E67B595BE6",
             EngineSource.Installed, Finding.Present, Finding.Present, Finding.Present, Finding.Absent, Finding.Present,
             ReferenceInventoryComplete: true);
         UninstallReport Evaluate(UninstallEvidence sample, bool delete = true, Removal? components = null) => UninstallImpactEvaluator.Evaluate(

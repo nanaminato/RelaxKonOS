@@ -104,6 +104,14 @@ elif [[ -f "$INSTALL_ROOT/server/RelaxKonOS.Server" \
 fi
 [[ "$RECOGNISED_INSTALL_ROOT" == true ]] || { echo "Refusing to remove an unrecognised installation directory: $INSTALL_ROOT" >&2; exit 65; }
 
+# P5 safety guard: block removing INSTALL_ROOT if retained Guardian Agent still executes from it.
+if [[ "$KEEP_GUARDIAN" == true && -f /etc/systemd/system/relaxkonos-guardian.service ]]; then
+  if grep -Eq "^ExecStart=${INSTALL_ROOT}(/|[[:space:]]|$)" /etc/systemd/system/relaxkonos-guardian.service; then
+    echo "Refusing to remove $INSTALL_ROOT while retained relaxkonos-guardian.service still executes from it." >&2
+    exit 66
+  fi
+fi
+
 # P5 safety guards before any destructive action when clearing platform data:
 # never silently destroy unresolved transactions or retained component/business directories nested under DATA_ROOT.
 if [[ "$REMOVE_DATA" == true ]]; then
