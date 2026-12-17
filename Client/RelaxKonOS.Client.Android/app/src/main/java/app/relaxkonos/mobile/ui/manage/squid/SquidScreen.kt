@@ -143,8 +143,7 @@ import app.relaxkonos.mobile.ui.theme.Spacing
                     error = R.string.squid_upstream_range.takeIf { draft.upstreamPort == null }) { update(draft.copy(parentPort = it)) }
                 SquidToggle(R.string.squid_adopt, draft.adopt, normal) { update(draft.copy(adopt = it)) }
                 SquidDraftActions(
-                    state, manage, available, normal, model::loadSaved, model::preview, model::validate,
-                    onApply = { model.apply(state) { editor = null; section = "records" } },
+                    state, manage, available, model::loadSaved, model::preview, model::validate,
                 )
                 state.validation?.takeIf { visible }?.let { SquidValidationFeedback(it) }
                 SelectionContainer { Text(state.preview.takeIf { visible } ?: "") }
@@ -231,33 +230,29 @@ internal fun SquidAccountEditor(state: SquidState, selected: SquidAccount?, enab
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun SquidDraftActions(
-    state: SquidState, manage: Boolean, available: Boolean, normal: Boolean,
-    onLoad: () -> Unit, onPreview: () -> Unit, onValidate: () -> Unit, onApply: () -> Unit,
+    state: SquidState, manage: Boolean, available: Boolean,
+    onLoad: () -> Unit, onPreview: () -> Unit, onValidate: () -> Unit,
 ) {
     val draft = state.draft
-    val canApply = normal && draft.validPorts && (state.snapshot?.status?.managed == true || draft.adopt) &&
-        (draft.accessMode == SquidAccessMode.IpWhitelist || (state.accountsKnown && state.accounts.any { it.enabled }))
     val canLoad = manage && state.snapshot != null
-    var confirm by remember(state, canLoad, canApply) { mutableStateOf<Int?>(null) }
+    var confirmLoad by remember(state, canLoad) { mutableStateOf(false) }
     FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
         OutlinedButton(enabled = canLoad, onClick = {
-            if (draft != state.initial) confirm = R.string.squid_load else onLoad()
+            if (draft != state.initial) confirmLoad = true else onLoad()
         }) { Text(stringResource(R.string.squid_load)) }
         OutlinedButton(enabled = manage && draft.validPorts, onClick = onPreview) { Text(stringResource(R.string.squid_preview)) }
         OutlinedButton(enabled = available && draft.validPorts, onClick = onValidate) { Text(stringResource(R.string.squid_validate)) }
-        Button(enabled = canApply, onClick = { confirm = R.string.squid_apply }) { Text(stringResource(R.string.squid_apply)) }
     }
-    confirm?.let { action ->
-        val load = action == R.string.squid_load
+    if (confirmLoad) {
         ConfirmDangerousDialog(
-            title = stringResource(if (load) R.string.squid_load else R.string.squid_apply_title),
-            message = stringResource(if (load) R.string.squid_replace_draft else R.string.squid_apply_message),
-            confirmLabel = stringResource(if (load) R.string.squid_replace else R.string.squid_apply),
-            onDismiss = { confirm = null },
+            title = stringResource(R.string.squid_load),
+            message = stringResource(R.string.squid_replace_draft),
+            confirmLabel = stringResource(R.string.squid_replace),
+            onDismiss = { confirmLoad = false },
             onConfirm = {
-                if (confirm == action) {
-                    confirm = null
-                    if (load) onLoad() else onApply()
+                if (confirmLoad) {
+                    confirmLoad = false
+                    onLoad()
                 }
             },
         )

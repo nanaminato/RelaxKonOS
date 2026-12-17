@@ -210,50 +210,20 @@ internal static class SquidWorkspaceChecks
             RefreshPort(8126);
             Check(refreshed.Port == "invalid" && refreshed.HasUnsavedChanges, "Recovery preserves incomplete edits.");
         }
-        var interrupted = new SquidClientStub
-        {
-            LoseFirstResponse = true, OperationFailed = true, FailureCode = SquidFailureClassifier.PortInUse,
-        };
-        using (var pending = new SquidViewModel(interrupted, Label)
-               { CanRead = true, CanManage = true, ConfirmApplyAsync = () => Task.FromResult(true) })
-        {
-            Complete(pending.RefreshCommand.ExecuteAsync(null));
-            pending.Port = "8123";
-            Complete(pending.ApplyCommand.ExecuteAsync(null));
-            Check(pending.HasPending, "The original listener submission must remain pending.");
-            pending.Port = "9123";
-            Complete(pending.ResumeCommand.ExecuteAsync(null));
-            Check(pending.OutcomeFailed && pending.OutcomeText.Resolve().Contains("8123") &&
-                !pending.OutcomeText.Resolve().Contains("9123"), "A resumed failure refers to the submitted listener, not later edits.");
-        }
         var fake = new SquidClientStub();
         using var vm = new SquidViewModel(fake, Label);
-        Check(!vm.ApplyCommand.CanExecute(null) && !vm.RefreshCommand.CanExecute(null), "Permission decisions must precede requests.");
+        Check(!vm.RefreshCommand.CanExecute(null), "Permission decisions must precede requests.");
         vm.CanRead = true;
         Complete(vm.RefreshCommand.ExecuteAsync(null));
-        Check(fake.Reads == 1 && vm.BindAddress == "127.0.0.1" && !vm.ApplyCommand.CanExecute(null), "Read-only users can read without enabling writes.");
+        Check(fake.Reads == 1 && vm.BindAddress == "127.0.0.1" && !vm.StartCommand.CanExecute(null), "Read-only users can read without enabling writes.");
         vm.CanManage = true;
         vm.Port = "8080"; vm.AllowedDomains = ".example.org\nexample.net"; vm.UpstreamHost = "127.0.0.1";
         Check(vm.BuildConfiguration() is { Port: 8080, AllowedDomains.Length: 2, Upstream.Port: 7890 }, "Editor fields must produce the current structured contract.");
         Complete(vm.RefreshCommand.ExecuteAsync(null));
         Check(vm.Port == "8080" && vm.HasUnsavedChanges, "Refreshing service facts must preserve unsaved edits.");
-        vm.ConfirmApplyAsync = () => Task.FromResult(false);
-        Complete(vm.ApplyCommand.ExecuteAsync(null));
-        Check(fake.Submissions.Count == 0, "Cancelling replacement must never queue a host mutation.");
-        vm.ConfirmApplyAsync = () => Task.FromResult(true);
-        fake.LoseFirstResponse = true;
-        Complete(vm.ApplyCommand.ExecuteAsync(null));
-        Check(vm.HasPending && vm.ResumeCommand.CanExecute(null) && !vm.ApplyCommand.CanExecute(null) && !vm.StartCommand.CanExecute(null), "An uncertain request must block duplicate mutations.");
-        vm.Port = "9090";
-        Complete(vm.ResumeCommand.ExecuteAsync(null));
-        Check(fake.Submissions.Count == 2 && fake.Submissions[0].Key == fake.Submissions[1].Key
-            && ReferenceEquals(fake.Submissions[0].Body, fake.Submissions[1].Body)
-            && ((ApplySquidConfigurationRequest)fake.Submissions[1].Body).Configuration.Port == 8080,
-            "Resume must replay the original body and key, even if the local draft changes.");
-        Check(!vm.HasPending && fake.OperationReads == 1, "Only a terminal server operation clears the pending state.");
         fake.Snapshot = fake.Snapshot with { Status = fake.Snapshot.Status with { RecoveryRequired = true } };
         Complete(vm.RefreshCommand.ExecuteAsync(null));
-        Check(!vm.StartCommand.CanExecute(null) && !vm.ApplyCommand.CanExecute(null)
+        Check(!vm.StartCommand.CanExecute(null)
             && vm.StopCommand.CanExecute(null) && vm.DisableCommand.CanExecute(null) && vm.ValidateCommand.CanExecute(null), "Recovery permits only safe lifecycle actions and native validation.");
         vm.ConfirmReloadAsync = () => Task.FromResult(true);
         Complete(vm.LoadStoredCommand.ExecuteAsync(null));
@@ -361,17 +331,15 @@ internal static class SquidWorkspaceChecks
         // Lifecycle actions need a managed file; the host refuses them, so the window must not offer them.
         fake.Snapshot = fake.Snapshot with { Status = fake.Snapshot.Status with { Managed = false } };
         Complete(vm.RefreshCommand.ExecuteAsync(null));
-        Check(vm.ShowAdoptionRequired && vm.NeedsAdoption && !vm.StartCommand.CanExecute(null) && !vm.ApplyCommand.CanExecute(null),
-            "An unmanaged squid.conf blocks start and apply until ownership is selected.");
-        vm.AdoptExistingConfiguration = true;
-        Check(vm.ApplyCommand.CanExecute(null) && !vm.NeedsAdoption, "Selecting ownership unlocks apply only.");
+        Check(vm.ShowAdoptionRequired && vm.NeedsAdoption && !vm.StartCommand.CanExecute(null),
+            "An unmanaged squid.conf blocks start until ownership is selected.");
         vm.AdoptExistingConfiguration = false;
 
         // A host without Squid still opens the window; it must explain the host instead of offering
         // a configuration or a lifecycle action that the Helper would reject anyway.
         fake.Snapshot = fake.Snapshot with { Status = fake.Snapshot.Status with { Supported = false, Installed = false, Managed = false, Running = false, Enabled = false } };
         Complete(vm.RefreshCommand.ExecuteAsync(null));
-        Check(vm.ShowUnsupported && !vm.CanEdit && !vm.ApplyCommand.CanExecute(null) && !vm.StartCommand.CanExecute(null)
+        Check(vm.ShowUnsupported && !vm.CanEdit && !vm.StartCommand.CanExecute(null)
             && !vm.ValidateCommand.CanExecute(null) && !vm.ToggleBootCommand.CanExecute(null),
             "An unsupported host shows the platform notice, offers no editable draft and disables every host action.");
         fake.Snapshot = fake.Snapshot with { Status = fake.Snapshot.Status with { Supported = true } };
@@ -403,8 +371,8 @@ internal static class SquidWorkspaceChecks
         // Draft problems are reported in the card that owns the field, and they gate every publish action.
         vm.Port = "999";
         Check(!vm.IsConfigurationValid && vm.ListenerProblems.Count == 1
-            && !vm.ApplyCommand.CanExecute(null) && !vm.PreviewCommand.CanExecute(null) && !vm.ValidateCommand.CanExecute(null),
-            "An invalid port is reported in place and disables preview, validate and apply.");
+            && !vm.PreviewCommand.CanExecute(null) && !vm.ValidateCommand.CanExecute(null),
+            "An invalid port is reported in place and disables preview and validate.");
         vm.Port = "1270"; vm.AllowedNetworks = "";
         Check(vm.SourceProblems.Count == 1 && !vm.IsConfigurationValid, "An empty source list is reported on the listener card.");
         vm.AllowedNetworks = "127.0.0.1/32";
@@ -852,7 +820,6 @@ internal static class SquidWorkspaceChecks
         }
         public Task<SquidConfigurationPreview> PreviewAsync(SquidConfiguration configuration, CancellationToken ct) => Task.FromResult(SquidConfigurationRenderer.Preview(configuration));
         public Task<SquidNativeValidation> ValidateAsync(SquidConfiguration configuration, CancellationToken ct) => Task.FromResult(new SquidNativeValidation(true, null, "parsed"));
-        public Task<ProxyOperationAcceptedDto> ApplyAsync(ApplySquidConfigurationRequest request, string key, CancellationToken ct) => SubmitAsync(request, key);
         public Task<ProxyOperationAcceptedDto> ChangeAccountAsync(SquidAccountMutation request, string key, CancellationToken ct) => SubmitAsync(request, key);
         public Task<ProxyOperationAcceptedDto> RunLifecycleAsync(SquidLifecycleRequest request, string key, CancellationToken ct) => SubmitAsync(request, key);
         private Task<ProxyOperationAcceptedDto> SubmitAsync(object body, string key)

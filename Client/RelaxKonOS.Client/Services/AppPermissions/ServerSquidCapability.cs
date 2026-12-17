@@ -29,9 +29,6 @@ internal sealed class ServerSquidCapability(AppId appId, IAppPermissionManager p
     public Task<SquidNativeValidation> ValidateAsync(SquidConfiguration configuration, CancellationToken cancellationToken) =>
         InvokeAsync((client, token) => client.ValidateAsync(configuration, token), manage: true, cancellationToken);
 
-    public Task<ProxyOperationAcceptedDto> ApplyAsync(ApplySquidConfigurationRequest request, string idempotencyKey, CancellationToken cancellationToken) =>
-        InvokeAsync((client, token) => client.ApplyAsync(request, idempotencyKey, token), manage: true, cancellationToken);
-
     public Task<ProxyOperationAcceptedDto> ChangeAccountAsync(SquidAccountMutation request, string idempotencyKey, CancellationToken cancellationToken) =>
         InvokeAsync((client, token) => client.ChangeAccountAsync(request, idempotencyKey, token), manage: true, cancellationToken);
 

@@ -118,7 +118,6 @@ public partial class SquidViewModel : ObservableObject, IDisposable
     public ObservableCollection<SquidProblem> DomainProblems { get; } = [];
     public ObservableCollection<SquidProblem> UpstreamProblems { get; } = [];
 
-    public Func<Task<bool>>? ConfirmApplyAsync { get; set; }
     public Func<Task<bool>>? ConfirmReloadAsync { get; set; }
 
     public bool HasDetail => !DetailText.IsEmpty;
@@ -337,7 +336,6 @@ public partial class SquidViewModel : ObservableObject, IDisposable
         LoadStoredCommand.NotifyCanExecuteChanged();
         PreviewCommand.NotifyCanExecuteChanged();
         ValidateCommand.NotifyCanExecuteChanged();
-        ApplyCommand.NotifyCanExecuteChanged();
         ResumeCommand.NotifyCanExecuteChanged();
         StartCommand.NotifyCanExecuteChanged();
         StopCommand.NotifyCanExecuteChanged();
@@ -518,19 +516,6 @@ public partial class SquidViewModel : ObservableObject, IDisposable
     {
         var result = await _client.ValidateAsync(BuildConfiguration(), _lifetime.Token);
         DetailText = result.Valid ? L("validation_ok") : Joined(L("invalid"), [result.ProblemCode ?? "", result.Diagnostics]);
-    });
-
-    [RelayCommand(CanExecute = nameof(CanApply))]
-    private Task ApplyAsync() => !CanApply ? Task.CompletedTask : WorkAsync(async () =>
-    {
-        var configuration = BuildConfiguration();
-        PreviewText = SquidConfigurationRenderer.Preview(configuration).Configuration!;
-        _previewGenerated = true;
-        IsPreviewStale = false;
-        if (ConfirmApplyAsync is null || !await ConfirmApplyAsync()) return;
-        var request = new ApplySquidConfigurationRequest(configuration, AdoptExistingConfiguration);
-        Begin((key, ct) => _client.ApplyAsync(request, key, ct), configuration);
-        await SubmitAndWatchAsync();
     });
 
     [RelayCommand(CanExecute = nameof(CanCreateAccount))]

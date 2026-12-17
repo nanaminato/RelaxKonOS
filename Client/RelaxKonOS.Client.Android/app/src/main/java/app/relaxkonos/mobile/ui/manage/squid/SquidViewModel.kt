@@ -113,22 +113,6 @@ internal class SquidViewModel(private val session: AuthSession, private val repo
         val result = repository.validate(owner, state.draft.configuration()); verify(owner)
         state = if (result is ApiResult.Success) state.copy(validation = result.value) else state.copy(problem = problem(result))
     }
-    fun apply(expected: SquidState, onValidated: () -> Unit) {
-        if (state !== expected || !expected.draft.validPorts) return
-        work { owner ->
-            require(owner.controller && owner.privilegedOperations && state.pending == null)
-            require(state.snapshot?.status?.let { it.supported && it.installed && !it.recoveryRequired } == true)
-            require(state.snapshot?.status?.managed == true || state.draft.adopt)
-            require(state.draft.accessMode == SquidAccessMode.IpWhitelist || (state.accountsKnown && state.accounts.any { it.enabled }))
-            val request = SquidRequest(state.draft.configuration(), state.draft.adopt)
-            val preview = repository.preview(owner, requireNotNull(request.configuration)); verify(owner)
-            if (preview !is ApiResult.Success) { state = state.copy(problem = problem(preview)); return@work }
-            state = state.copy(preview = preview.value.configuration ?: preview.value.errors.joinToString("\n"))
-            if (!preview.value.valid) { state = state.copy(problem = "squid.invalid"); return@work }
-            onValidated()
-            watch(owner, repository.begin(owner, request))
-        }
-    }
     fun lifecycle(expected: SessionState.Active, snapshot: SquidSnapshot, action: SquidAction) {
         if (state.owner !== expected || state.snapshot !== snapshot) return
         work { owner ->

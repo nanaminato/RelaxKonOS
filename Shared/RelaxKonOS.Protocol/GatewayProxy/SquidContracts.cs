@@ -9,7 +9,6 @@ public static class GatewayProxyRoutes
     public const string Configuration = Root + "/configuration";
     public const string Status = Root + "/status";
     public const string Preview = Root + "/configuration/preview";
-    public const string Apply = Root + "/configuration/apply";
     public const string Validate = Root + "/configuration/validate";
     public const string Lifecycle = Root + "/lifecycle";
     public const string Accounts = Root + "/accounts";

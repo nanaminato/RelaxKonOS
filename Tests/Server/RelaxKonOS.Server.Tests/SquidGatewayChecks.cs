@@ -246,7 +246,7 @@ internal static class SquidGatewayChecks
         await using var app = builder.Build();
         app.MapGatewayProxyEndpoints();
         var endpoints = ((IEndpointRouteBuilder)app).DataSources.SelectMany(source => source.Endpoints).OfType<RouteEndpoint>().ToArray();
-        Check(endpoints.Length == 8, "Every gateway route must be registered.");
+        Check(endpoints.Length == 7, "Every gateway route must be registered.");
         foreach (var endpoint in endpoints)
         {
             var isStatus = endpoint.Metadata.GetMetadata<HttpMethodMetadata>()!.HttpMethods.Contains("GET");
@@ -276,33 +276,10 @@ internal static class SquidGatewayChecks
         Check(native.Status == 200 && JsonSerializer.Deserialize<SquidNativeValidation>(native.Body, RelaxKonOsJsonOptions.Default) is { Valid: false, Diagnostics: "native parse error" },
             "Native parse failure must preserve structured diagnostics for client editors.");
         helper.Result = new(true);
-        var request = new ApplySquidConfigurationRequest(new SquidConfiguration());
-        Check((await InvokeAsync(GatewayProxyRoutes.Apply, request)).Status == 400, "Mutations require a request key.");
-        var first = await InvokeAsync(GatewayProxyRoutes.Apply, request, "same-key");
-        var second = await InvokeAsync(GatewayProxyRoutes.Apply, request, "same-key");
-        var accepted = JsonSerializer.Deserialize<ProxyOperationAcceptedDto>(first.Body, RelaxKonOsJsonOptions.Default)!;
-        Check(first.Status == 202 && second.Status == 202 && first.Body == second.Body, "Replaying a request key must return the original operation.");
-        var changed = await InvokeAsync(GatewayProxyRoutes.Apply, request with { AdoptExistingConfiguration = true }, "same-key");
-        Check(changed.Status == 400 && changed.Body.Contains(ProxyProblemCodes.IdempotencyConflict),
-            "A reused key with changed publication intent must be refused.");
+        Check(!endpoints.Any(e => e.RoutePattern.RawText == GatewayProxyRoutes.Root + "/configuration/apply"),
+            "Legacy full-configuration apply route must be retired.");
         var operations = app.Services.GetRequiredService<ProxyOperationStore>();
         ProxyOperationDto? operation = null;
-        for (var attempt = 0; attempt < 200; attempt++)
-        {
-            operation = await operations.GetAsync(accepted.OperationId, default);
-            if (operation?.State is ProxyOperationState.Succeeded or ProxyOperationState.Failed) break;
-            await Task.Delay(10);
-        }
-        Check(operation?.State == ProxyOperationState.Succeeded && helper.Requests.Count(item => item.Operation == PrivilegedOperationKind.SquidApplyConfiguration) == 1,
-            "An idempotent apply must execute once and complete in the operation ledger.");
-        Check((await InvokeAsync(GatewayProxyRoutes.Lifecycle, new SquidLifecycleRequest((SquidServiceAction)6), "old-package-action")).Status == 400,
-            "Package mutation is confined to the installation ledger.");
-        var hash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(SquidConfigurationRenderer.Preview(request.Configuration).Configuration!))).ToLowerInvariant();
-        helper.Result = new(true, OutputBase64: Convert.ToBase64String(JsonSerializer.SerializeToUtf8Bytes(new SquidStatus(true, true, false, false, true, hash, true))));
-        var read = await InvokeAsync(GatewayProxyRoutes.Configuration, null);
-        Check(read.Status == 200 && JsonSerializer.Deserialize<SquidConfigurationSnapshot>(read.Body, RelaxKonOsJsonOptions.Default) is { MatchesPublishedConfiguration: true, State.DesiredRevision: 1 },
-            "Configuration reads must expose the queued publication receipt and matching disk state.");
-        helper.Result = new(true);
         var accountRequest = new SquidAccountMutation(SquidAccountAction.Create, "test-proxy", "test-only-Password!92");
         Check((await InvokeAsync(GatewayProxyRoutes.Accounts, accountRequest with { Password = "short" }, "invalid-account")).Status == 400,
             "Invalid account data must be rejected before queueing.");
@@ -323,9 +300,20 @@ internal static class SquidGatewayChecks
             if (operation?.State is ProxyOperationState.Succeeded or ProxyOperationState.Failed) break;
             await Task.Delay(10);
         }
+        Check(operation?.State == ProxyOperationState.Succeeded, "Account creation must complete in the operation ledger.");
+        var lifecycle = new SquidLifecycleRequest(SquidServiceAction.Stop);
+        Check((await InvokeAsync(GatewayProxyRoutes.Lifecycle, lifecycle)).Status == 400, "Mutations require a request key.");
+        var first = await InvokeAsync(GatewayProxyRoutes.Lifecycle, lifecycle, "same-key");
+        var second = await InvokeAsync(GatewayProxyRoutes.Lifecycle, lifecycle, "same-key");
+        Check(first.Status == 202 && second.Status == 202 && first.Body == second.Body, "Replaying a request key must return the original operation.");
+        var changed = await InvokeAsync(GatewayProxyRoutes.Lifecycle, new SquidLifecycleRequest(SquidServiceAction.Restart), "same-key");
+        Check(changed.Status == 400 && changed.Body.Contains(ProxyProblemCodes.IdempotencyConflict),
+            "A reused key with changed lifecycle intent must be refused.");
+        Check((await InvokeAsync(GatewayProxyRoutes.Lifecycle, new SquidLifecycleRequest((SquidServiceAction)6), "old-package-action")).Status == 400,
+            "Package mutation is confined to the installation ledger.");
         Check(operation?.State == ProxyOperationState.Succeeded
             && helper.Requests.Count(x => x.Operation == PrivilegedOperationKind.SquidAccountMutate) == 1
-            && helper.Requests.Last().SquidAccount?.Username == "test-proxy", "Account creation must execute once through the closed Helper boundary.");
+            && helper.Requests.Any(x => x.SquidAccount?.Username == "test-proxy"), "Account creation must execute once through the closed Helper boundary.");
         helper.Result = new(true, OutputBase64: Convert.ToBase64String(JsonSerializer.SerializeToUtf8Bytes(new[] { new SquidAccount("test-proxy", true) })));
         var accountRead = await InvokeAsync(GatewayProxyRoutes.Accounts, null);
         Check(accountRead.Status == 200 && accountRead.Body.Contains("test-proxy") && !accountRead.Body.Contains("password", StringComparison.OrdinalIgnoreCase),

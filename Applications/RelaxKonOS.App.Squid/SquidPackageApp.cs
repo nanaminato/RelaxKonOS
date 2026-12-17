@@ -86,7 +86,6 @@ public sealed class SquidPackageApp : IExternalRemoteApplication
         };
         model.ConfirmDeleteAccountAsync = username =>
             ConfirmAsync("squid.account_delete", "squid.account_delete_message", "squid.delete", username);
-        model.ConfirmApplyAsync = () => ConfirmAsync("squid.apply_title", "squid.apply_message", "squid.apply");
         model.ConfirmReloadAsync = () => ConfirmAsync("common.discard_title", "squid.reload_message");
         window.Window.CanCloseAsync = () => model.IsBusy || model.HasPending || model.HasUnsavedChanges || model.HasAccountDraft
             ? ConfirmAsync("common.discard_title", "squid.close_message") : Task.FromResult(true);

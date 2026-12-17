@@ -19,8 +19,6 @@ public sealed class RemoteSquidClient(HttpClient http, IAuthSession session) : I
     public Task<SquidConfigurationSnapshot> ReadAsync(CancellationToken ct) => SendAsync<SquidConfigurationSnapshot>(HttpMethod.Get, GatewayProxyRoutes.Configuration, null, null, ct);
     public Task<SquidConfigurationPreview> PreviewAsync(SquidConfiguration value, CancellationToken ct) => SendAsync<SquidConfigurationPreview>(HttpMethod.Post, GatewayProxyRoutes.Preview, value, null, ct);
     public Task<SquidNativeValidation> ValidateAsync(SquidConfiguration value, CancellationToken ct) => SendAsync<SquidNativeValidation>(HttpMethod.Post, GatewayProxyRoutes.Validate, value, null, ct);
-    public Task<ProxyOperationAcceptedDto> ApplyAsync(ApplySquidConfigurationRequest request, string key, CancellationToken ct) =>
-        SendAsync<ProxyOperationAcceptedDto>(HttpMethod.Post, GatewayProxyRoutes.Apply, request, key, ct);
     public Task<ProxyOperationAcceptedDto> ChangeAccountAsync(SquidAccountMutation request, string key, CancellationToken ct) =>
         SendAsync<ProxyOperationAcceptedDto>(HttpMethod.Post, GatewayProxyRoutes.Accounts, request, key, ct);
     public Task<ProxyOperationAcceptedDto> RunLifecycleAsync(SquidLifecycleRequest request, string key, CancellationToken ct) =>

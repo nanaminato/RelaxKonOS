@@ -539,9 +539,7 @@
         <WrapPanel HorizontalAlignment="Right">
           <Button Classes="card-action" Margin="0,0,8,0" Content="{loc:Loc squid.discard}" Command="{Binding LoadStoredCommand}" ToolTip.Tip="{loc:Loc squid.load}" />
           <Button Classes="card-action" Margin="0,0,8,0" Content="{loc:Loc squid.validate}" Command="{Binding ValidateCommand}" />
-          <Button Classes="card-action" Margin="0,0,8,0" Content="{loc:Loc squid.preview}" Command="{Binding PreviewCommand}" />
-          <Button Classes="primary" Content="{loc:Loc squid.apply}" Command="{Binding ApplyCommand}"
-                  ToolTip.Tip="{loc:Loc squid.apply_hint}" />
+          <Button Classes="card-action" Content="{loc:Loc squid.preview}" Command="{Binding PreviewCommand}" />
         </WrapPanel>
       </StackPanel>
     </Border>

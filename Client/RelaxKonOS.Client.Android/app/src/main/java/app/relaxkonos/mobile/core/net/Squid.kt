@@ -36,11 +36,10 @@ data class SquidAccountMutation(val action: SquidAccountAction, val username: St
         .put("password", password ?: JSONObject.NULL).put("enabled", enabled ?: JSONObject.NULL)
     override fun toString() = "SquidAccountMutation(action=$action, username=$username, password=[redacted], enabled=$enabled)"
 }
-data class SquidRequest(val configuration: SquidConfiguration? = null, val adopt: Boolean = false, val action: SquidAction? = null, val account: SquidAccountMutation? = null) {
-    init { require(listOf(configuration, action, account).count { it != null } == 1) }
-    val route get() = SquidWire.ROOT + if (account != null) "/accounts" else if (action == null) "/configuration/apply" else "/lifecycle"
-    fun json(): JSONObject = account?.json() ?: action?.let { JSONObject().put("action", it.name.lowercase()) }
-        ?: JSONObject().put("configuration", requireNotNull(configuration).json()).put("adoptExistingConfiguration", adopt)
+data class SquidRequest(val action: SquidAction? = null, val account: SquidAccountMutation? = null) {
+    init { require(listOf(action, account).count { it != null } == 1) }
+    val route get() = SquidWire.ROOT + if (account != null) "/accounts" else "/lifecycle"
+    fun json(): JSONObject = account?.json() ?: requireNotNull(action).let { JSONObject().put("action", it.name.lowercase()) }
     fun body() = SquidWire.body(json())
 }
 internal object SquidWire {
@@ -60,8 +59,7 @@ internal object SquidWire {
     fun request(j: JSONObject): SquidRequest = if (j.has("username")) SquidRequest(account = SquidAccountMutation(
         SquidAccountAction.entries.single { it.name == j.getString("action") }, j.getString("username"),
         j.optional("password"), if (j.isNull("enabled")) null else j.getBoolean("enabled")))
-        else if (j.has("action")) SquidRequest(action = SquidAction.entries.single { it.name.lowercase() == j.getString("action") })
-        else SquidRequest(configuration(j.getJSONObject("configuration")), j.getBoolean("adoptExistingConfiguration"))
+        else SquidRequest(action = SquidAction.entries.single { it.name.lowercase() == j.getString("action") })
     fun snapshot(payload: String): SquidSnapshot = JSONObject(payload).let { root ->
         val state = root.getJSONObject("state"); val s = root.getJSONObject("status")
         SquidSnapshot(if (state.isNull("configuration")) null else configuration(state.getJSONObject("configuration")), state.getLong("desiredRevision"),

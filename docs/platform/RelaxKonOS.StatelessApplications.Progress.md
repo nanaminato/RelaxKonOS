@@ -1,5 +1,12 @@
 # 内置应用无状态化实施记录
 
+## P3 · 破拆下线 Firewall 数字序号写路由与 Squid 全量配置写路由
+
+- **Firewall**：从 [FirewallEndpoints](../../RelaxKonOS.Server/Endpoints/FirewallEndpoints.cs)、[FirewallApiRoutes](../../Shared/RelaxKonOS.Protocol/Firewall/FirewallApiRoutes.cs)、[ServerFirewallContracts](../../Framework/RelaxKonOS.App.SDK/ServerFirewallContracts.cs)、[RemoteFirewallClient](../../Client/RelaxKonOS.Client/Apps/Firewall/RemoteFirewallClient.cs)、[ServerFirewallCapability](../../Client/RelaxKonOS.Client/Services/AppPermissions/ServerFirewallCapability.cs)、[FirewallViewModel](../../Applications/RelaxKonOS.App.Firewall/FirewallViewModel.cs)、[FirewallWorkspace](../../Applications/RelaxKonOS.App.Firewall/Views/FirewallWorkspace.axaml) 以及 Android [Firewall.kt](../../Client/RelaxKonOS.Client.Android/app/src/main/java/app/relaxkonos/mobile/core/net/Firewall.kt) / `FirewallScreen.kt` / `FirewallViewModel.kt` 同步移除 `PUT/DELETE /rules/{number}`、`UpdateRuleAsync`/`DeleteRuleAsync` 与按序号修改/删除入口。
+- **Squid**：从 [GatewayProxyEndpoints](../../RelaxKonOS.Server/Endpoints/GatewayProxyEndpoints.cs)、[SquidContracts](../../Shared/RelaxKonOS.Protocol/GatewayProxy/SquidContracts.cs)、[IServerSquid](../../Framework/RelaxKonOS.App.SDK/IServerSquid.cs)、[RemoteSquidClient](../../Client/RelaxKonOS.Client/Apps/Squid/RemoteSquidClient.cs)、[ServerSquidCapability](../../Client/RelaxKonOS.Client/Services/AppPermissions/ServerSquidCapability.cs)、[SquidViewModel](../../Applications/RelaxKonOS.App.Squid/SquidViewModel.cs)、[SquidWorkspace](../../Applications/RelaxKonOS.App.Squid/Views/SquidWorkspace.axaml) 以及 Android [Squid.kt](../../Client/RelaxKonOS.Client.Android/app/src/main/java/app/relaxkonos/mobile/core/net/Squid.kt) / `SquidScreen.kt` / `SquidViewModel.kt` 同步移除 `POST /configuration/apply` 全量覆盖提交路由与调用方，保留只读预览、语法校验、账号与生命周期路由。
+
+Windows 上 `RelaxKonOS.Server.Tests` `--squid-only` / `--observations-only` 以及 `RelaxKonOS.WindowPreviews.Tests` `--firewall-only` / `--squid-only` 全部通过。本机未配置 `gradle`，Android 端 Kotlin 单测待在具备 Gradle 的环境补跑。
+
 ## P3 · Docker / Firewall / Tailscale / Squid 桌面主工作区原生入口接入
 
 - **Squid**：[SquidWorkspace](../../Applications/RelaxKonOS.App.Squid/Views/SquidWorkspace.axaml) 与 [SquidPackageApp](../../Applications/RelaxKonOS.App.Squid/SquidPackageApp.cs) 接入 `SquidObservationView`（`context.SquidObservation`）。

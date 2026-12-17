@@ -32,14 +32,6 @@ public static class GatewayProxyEndpoints
         app.MapPost(GatewayProxyRoutes.Validate, (SquidConfiguration configuration, HttpContext context, ModuleResidencyCoordinator coordinator) =>
             ExecuteAsync(context, coordinator, async (service, ct) => Results.Ok(await service.ValidateAsync(configuration, ct))))
             .RequireAuthorization("ProxyManage").WithTags("Gateway Proxy");
-        app.MapPost(GatewayProxyRoutes.Apply, (ApplySquidConfigurationRequest request, HttpContext context,
-            ProxyOperationStore operations, CancellationToken ct) =>
-        {
-            var preview = SquidConfigurationRenderer.Preview(request.Configuration);
-            return preview.Valid ? QueueAsync(context, operations, "configuration.apply",
-                (execution, id, stage, _, token) => execution.ApplyAsync(id, request, stage, token), ct, request)
-                : Task.FromResult<IResult>(Results.BadRequest(preview));
-        }).RequireAuthorization("ProxyManage").WithTags("Gateway Proxy");
         app.MapPost(GatewayProxyRoutes.Lifecycle, (SquidLifecycleRequest request, HttpContext context,
             ProxyOperationStore operations, CancellationToken ct) =>
             Enum.IsDefined(request.Action)
