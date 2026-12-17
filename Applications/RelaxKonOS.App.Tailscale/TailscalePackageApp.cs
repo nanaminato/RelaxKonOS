@@ -33,7 +33,21 @@ public sealed class TailscalePackageApp : IExternalRemoteApplication
                 && permissions.IsGranted(AppPermissions.ServerTailscaleManage), model.ReadBackendStateAsync)
             { HostMayHaveChanged = model.InvalidateControl,
               AccountLineProvider = () => model.AccountLine };
-        var workspace = new TailscaleWorkspace(model, login);
+        var workspace = new TailscaleWorkspace(model, login)
+        {
+            CreateNativeObservation = context.TailscaleObservation is { } tsObs
+                ? () =>
+                {
+                    var captured = context.Tailscale.CaptureConnection();
+                    var obsVm = new TailscaleObservationViewModel(
+                        tsObs, text, captured, context.Tailscale.OperationReferences, context.Tailscale.LoginReferences,
+                        () => context.Tailscale.IsCurrent(captured),
+                        login.OpenBrowserAsync!,
+                        (prefs, peers) => model.EditPreferencesDialogAsync!(prefs, peers, "", false));
+                    return new TailscaleObservationView { DataContext = obsVm };
+                }
+                : null
+        };
         var window = context.Windows.ShowWindow(text.Get("tailscale.title", "tailscale.title"), workspace,
             new Rect(100, 80, 980, 640), Manifest.IconGlyph);
         workspace.AttachWindowHeader(window.Window);

@@ -10,6 +10,8 @@ public partial class TailscaleWorkspace : UserControl
     private readonly TailscaleLoginViewModel _login;
     private Button? _selected;
     private RelaxKonOS.WindowManager.ManagedWindow? _window;
+    private Control? _nativePage;
+    public Func<Control?>? CreateNativeObservation { get; init; }
     public TailscaleWorkspace(TailscaleViewModel model, TailscaleLoginViewModel login)
     {
         _login = login;
@@ -19,6 +21,7 @@ public partial class TailscaleWorkspace : UserControl
         Show("devices", Devices);
         AttachedToVisualTree += async (_, _) =>
         {
+            Native.IsVisible = CreateNativeObservation is not null;
             login.Activate();
             await model.ActivateAsync();
             login.SetVisible(_selected?.Tag is "login");
@@ -49,6 +52,7 @@ public partial class TailscaleWorkspace : UserControl
             "login" => new TailscaleLoginPage { DataContext = _login },
             "control" => new TailscaleControlPage(),
             "operations" => new TailscaleOperationsPage(),
+            "native" => _nativePage ??= CreateNativeObservation?.Invoke() ?? new TailscaleDevicesPage(),
             _ => new TailscaleDevicesPage()
         };
         (DataContext as TailscaleViewModel)?.SetVisiblePage(page);

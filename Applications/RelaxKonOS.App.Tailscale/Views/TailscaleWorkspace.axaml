@@ -73,6 +73,8 @@
         Content="{loc:Loc tailscale.login.title}" HorizontalContentAlignment="Left" Padding="10,8" />
       <Button x:Name="Operations" Classes="workspace-nav" Tag="operations" Click="NavigationButton_Click"
         Content="{loc:Loc tailscale.operations}" HorizontalContentAlignment="Left" Padding="10,8" />
+      <Button x:Name="Native" Classes="workspace-nav" Tag="native" Click="NavigationButton_Click"
+        Content="{loc:Loc tailscale.observe.authorize}" HorizontalContentAlignment="Left" Padding="10,8" IsVisible="False" />
      </StackPanel>
     </ScrollViewer>
    </Border>
