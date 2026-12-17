@@ -47,15 +47,20 @@ public interface IExternalAppContext
     IServerGit Git { get; }
     IServerFileServices FileServices { get; }
     IServerFirewall Firewall { get; }
+    IServerFirewallObservation? FirewallObservation { get; }
     IServerGuardian Guardian { get; }
     IServerTunnels Tunnels { get; }
+    IServerFrpcObservation? FrpcObservation { get; }
     IServerSquid Squid { get; }
+    IServerSquidObservation? SquidObservation { get; }
     IServerProxyServer ProxyServer { get; }
     IServerProxy Proxy { get; }
     IExternalTailscale Tailscale { get; }
+    IServerTailscaleObservation? TailscaleObservation { get; }
     IServerTailscaleLogin TailscaleLogin { get; }
     IServerPostgreSql PostgreSql { get; }
     IServerMySql MySql { get; }
+    IServerDatabaseObservation? DatabaseObservation { get; }
     IDatabaseInstallationOperations DatabaseInstallation { get; }
     IServerApplicationDeployments ApplicationDeployments { get; }
     IGuardianHostInteraction? GuardianHost { get; }

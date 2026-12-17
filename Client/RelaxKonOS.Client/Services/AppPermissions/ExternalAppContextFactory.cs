@@ -90,6 +90,7 @@ public sealed class ExternalAppContextFactory
     private readonly DesktopDevicePreferences? _devicePreferences;
     private readonly RelaxKonOS.Client.Apps.Terminal.ITerminalSettingsClient? _terminalSettings;
     private readonly RelaxKonOS.Client.Services.Diagnostics.NetworkDiagnosticsService? _diagnostics;
+    private readonly HttpClient _observationHttp = new(new SocketsHttpHandler { AllowAutoRedirect = false });
 
     public ExternalAppContextFactory(
         IAppPermissionManager permissions,
@@ -244,16 +245,26 @@ public sealed class ExternalAppContextFactory
         new ServerGitCapability(appId, permissions, connection, _git, lifetime),
         new ServerFileServicesCapability(appId, permissions, connection, _fileServices, lifetime),
         new ServerFirewallCapability(appId, permissions, connection, _firewall, lifetime),
+        appId.Value == "relaxkonos.firewall" && _elevationBroker is { } fwElevation
+            ? new ServerFirewallObservationCapability(appId, permissions, connection, _observationHttp, fwElevation, lifetime) : null,
         new ServerGuardianCapability(appId, permissions, connection, _guardian, lifetime),
         new ServerTunnelsCapability(appId, permissions, connection, _tunnels, lifetime),
+        appId.Value == "relaxkonos.tunnels"
+            ? new ServerFrpcObservationCapability(appId, permissions, connection, _observationHttp, lifetime) : null,
         new ServerSquidCapability(appId, permissions, connection, _createSquidClient, lifetime),
+        appId.Value == "relaxkonos.squid"
+            ? new ServerSquidObservationCapability(appId, permissions, connection, _observationHttp, lifetime) : null,
         new ServerProxyServerCapability(appId, permissions, connection, _createProxyServerClient, lifetime),
         new ServerProxyCapability(appId, permissions, connection, _createProxyClient, lifetime),
         tailscale,
+        appId.Value == "relaxkonos.tailscale" && _elevationBroker is { } tsElevation
+            ? new ServerTailscaleObservationCapability(appId, permissions, connection, _observationHttp, tsElevation, lifetime) : null,
         tailscale,
         new ServerApplicationDeploymentsCapability(appId, permissions, connection, _applicationDeployments, lifetime),
         databases,
         databases,
+        appId.Value == "relaxkonos.database"
+            ? new ServerDatabaseObservationCapability(appId, permissions, connection, _observationHttp, lifetime) : null,
         databases,
         appId.Value == "relaxkonos.processguardian" ? new GuardianHostInteraction(appId, permissions, connection, fileSession, _windowManager, lifetime, _guardian as ProcessGuardianClient) : null,
         appId.Value == "relaxkonos.port-forwarding" && _portForwarding is { } forwarding
@@ -410,16 +421,21 @@ public sealed class ExternalAppContextFactory
         IServerGit Git,
         IServerFileServices FileServices,
         IServerFirewall Firewall,
+        IServerFirewallObservation? FirewallObservation,
         IServerGuardian Guardian,
         IServerTunnels Tunnels,
+        IServerFrpcObservation? FrpcObservation,
         IServerSquid Squid,
+        IServerSquidObservation? SquidObservation,
         IServerProxyServer ProxyServer,
         IServerProxy Proxy,
         IExternalTailscale Tailscale,
+        IServerTailscaleObservation? TailscaleObservation,
         IServerTailscaleLogin TailscaleLogin,
         IServerApplicationDeployments ApplicationDeployments,
         IServerPostgreSql PostgreSql,
         IServerMySql MySql,
+        IServerDatabaseObservation? DatabaseObservation,
         IDatabaseInstallationOperations DatabaseInstallation,
         IGuardianHostInteraction? GuardianHost,
         IPortForwardingService? PortForwarding,
