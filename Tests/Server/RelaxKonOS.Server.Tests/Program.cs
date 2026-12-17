@@ -37,6 +37,11 @@ if (args is ["--observations-only"])
     await ObservationAuthorizationChecks.RunAsync();
     return;
 }
+if (args is ["--p5-uninstall-only"])
+{
+    await P5UninstallDecouplingChecks.RunAsync();
+    return;
+}
 if (args is ["--logs-timeline-only"])
 {
     await LogsTimelineChecks.RunAsync();

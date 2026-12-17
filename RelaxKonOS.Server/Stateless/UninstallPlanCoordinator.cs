@@ -1,0 +1,621 @@
+using RelaxKonOS.Protocol.Stateless;
+
+namespace RelaxKonOS.Server.Stateless;
+
+public sealed record UninstallExecutorDescriptor(
+    string ExecutorId,
+    string ServiceName,
+    string Owner,
+    bool DependsOnPlatformBinaries,
+    IReadOnlyList<string> Dependents);
+
+public sealed record UninstallComponentDescriptor(
+    string ComponentId,
+    string DisplayName,
+    string DataDirectory,
+    string Owner,
+    bool OwnershipVerified,
+    bool InstallReceiptVerified,
+    bool StateReadable,
+    bool EncryptionKeyPlatformExclusive,
+    IReadOnlyList<string> SharedDependents);
+
+public sealed record UninstallBusinessDataDescriptor(
+    string DataId,
+    string Path,
+    string Owner,
+    string ExpectedRevision,
+    string CurrentRevision,
+    bool EncryptionKeyPlatformExclusive,
+    bool PriorCleanupReceiptComplete,
+    IReadOnlyList<string> ActiveSharedReferences);
+
+public sealed record UninstallRetainedTaskDescriptor(
+    string TaskId,
+    string ExecutorId,
+    bool DependsOnPlatformBinaries,
+    bool DependsOnPlatformHelperOrEnv,
+    bool HasIndependentExecutor,
+    bool SecurityConstraintEnforced);
+
+public sealed record UninstallHostInventory(
+    string HostRevision,
+    bool IsWindows,
+    string PlatformInstallRoot,
+    string PlatformDataRoot,
+    IReadOnlyList<UninstallExecutorDescriptor> IndependentExecutors,
+    IReadOnlyList<UninstallComponentDescriptor> Components,
+    IReadOnlyList<UninstallBusinessDataDescriptor> BusinessData,
+    IReadOnlyList<UninstallRetainedTaskDescriptor> ContinuousTasks,
+    IReadOnlyList<string> UnresolvedTransactionIds);
+
+public interface IUninstallExecutionDriver
+{
+    Task<(bool Succeeded, string? ErrorCode, string? Message)> FreezeConflictingWritesAsync(string planId, CancellationToken cancellationToken);
+    Task<string> ReadCurrentHostRevisionAsync(CancellationToken cancellationToken);
+    Task<(bool Succeeded, string? ErrorCode, string? Message)> VerifyRetainedIndependenceAsync(DecoupledUninstallPlan plan, CancellationToken cancellationToken);
+    Task<(bool Succeeded, string? ErrorCode, string? Message)> RemoveComponentAsync(string componentId, CancellationToken cancellationToken);
+    Task<(bool Succeeded, string? ErrorCode, string? Message)> VerifyComponentReceiptAsync(string componentId, CancellationToken cancellationToken);
+    Task<(bool Succeeded, string? ErrorCode, string? Message)> DestroyBusinessDataAsync(string dataId, CancellationToken cancellationToken);
+    Task<(bool Succeeded, string? ErrorCode, string? Message)> RemovePlatformBinariesAsync(IReadOnlyList<string> removedExecutorIds, CancellationToken cancellationToken);
+    Task<(bool Succeeded, string? ErrorCode, string? Message)> CleanPlatformDataAsync(CancellationToken cancellationToken);
+}
+
+/// <summary>
+/// P5 decoupled uninstall planner and fail-stop executor implementing Design.md Section 5.1.
+/// Platform binaries, platform data, independent executors, third-party components, and business data
+/// are selected independently; deleting platform data never implicitly selects any component.
+/// </summary>
+public sealed class UninstallPlanCoordinator
+{
+    private readonly Func<DateTimeOffset> _clock;
+
+    public UninstallPlanCoordinator(Func<DateTimeOffset>? clock = null)
+    {
+        _clock = clock ?? (() => DateTimeOffset.UtcNow);
+    }
+
+    public DecoupledUninstallPlan BuildPlan(
+        DecoupledUninstallSelection selection,
+        UninstallHostInventory inventory)
+    {
+        ArgumentNullException.ThrowIfNull(selection);
+        ArgumentNullException.ThrowIfNull(inventory);
+
+        var selectedExecutors = new HashSet<string>(selection.RemoveIndependentExecutors, StringComparer.OrdinalIgnoreCase);
+        var selectedComponents = new HashSet<string>(selection.RemoveComponents, StringComparer.OrdinalIgnoreCase);
+        var selectedBusinessData = new HashSet<string>(selection.DestroyBusinessDataIds, StringComparer.OrdinalIgnoreCase);
+        var confirmedBusinessData = new HashSet<string>(selection.ConfirmedBusinessDataIds, StringComparer.OrdinalIgnoreCase);
+
+        var resources = new List<UninstallPlanResource>();
+        var blockers = new List<UninstallBlocker>();
+        var taskDispositions = new List<UninstallTaskDispositionEntry>();
+
+        // 1. Evaluate continuous tasks and platform binary dependencies.
+        foreach (var task in inventory.ContinuousTasks)
+        {
+            var executorRemoved = selectedExecutors.Contains(task.ExecutorId);
+            var blockedByPlatform = selection.RemovePlatformBinaries && (task.DependsOnPlatformBinaries || task.DependsOnPlatformHelperOrEnv);
+
+            if (blockedByPlatform)
+            {
+                blockers.Add(new UninstallBlocker(
+                    Code: "uninstall.blocked.retained_task_depends_on_platform",
+                    Category: UninstallBlockerCategory.PlatformBinaryDependency,
+                    ResourceId: task.TaskId,
+                    Reason: $"Retained continuous task '{task.TaskId}' still depends on platform binaries, Helper, env files, or service account.",
+                    Remediation: "Hand off the task to an independent executor or revoke/pause its schedule before removing platform binaries."));
+                taskDispositions.Add(new UninstallTaskDispositionEntry(
+                    task.TaskId, task.ExecutorId, TaskHandoffDisposition.Blocked,
+                    "Task depends on platform binaries or Helper."));
+            }
+            else if (executorRemoved && task.SecurityConstraintEnforced)
+            {
+                blockers.Add(new UninstallBlocker(
+                    Code: "uninstall.blocked.retained_task_depends_on_platform",
+                    Category: UninstallBlockerCategory.PlatformBinaryDependency,
+                    ResourceId: task.TaskId,
+                    Reason: $"Security-enforced task '{task.TaskId}' cannot lose its executor '{task.ExecutorId}' without prior revocation or handoff.",
+                    Remediation: "Keep the independent executor or revoke the bounded grant before uninstalling it."));
+                taskDispositions.Add(new UninstallTaskDispositionEntry(
+                    task.TaskId, task.ExecutorId, TaskHandoffDisposition.Blocked,
+                    "Security-enforced task requires an active executor."));
+            }
+            else if (executorRemoved)
+            {
+                taskDispositions.Add(new UninstallTaskDispositionEntry(
+                    task.TaskId, task.ExecutorId, TaskHandoffDisposition.ConfirmedPaused,
+                    $"Executor '{task.ExecutorId}' was explicitly selected for removal."));
+            }
+            else
+            {
+                taskDispositions.Add(new UninstallTaskDispositionEntry(
+                    task.TaskId, task.ExecutorId, TaskHandoffDisposition.Continue,
+                    "Task runs independently of removed platform binaries."));
+            }
+        }
+
+        // 2. Platform binaries resource entry.
+        var platformDependents = inventory.ContinuousTasks
+            .Where(t => t.DependsOnPlatformBinaries || t.DependsOnPlatformHelperOrEnv)
+            .Select(t => t.TaskId)
+            .Concat(inventory.IndependentExecutors
+                .Where(e => !selectedExecutors.Contains(e.ExecutorId) && e.DependsOnPlatformBinaries)
+                .Select(e => e.ExecutorId))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+
+        if (selection.RemovePlatformBinaries)
+        {
+            foreach (var executor in inventory.IndependentExecutors.Where(e => !selectedExecutors.Contains(e.ExecutorId) && e.DependsOnPlatformBinaries))
+            {
+                blockers.Add(new UninstallBlocker(
+                    Code: "uninstall.blocked.retained_task_depends_on_platform",
+                    Category: UninstallBlockerCategory.PlatformBinaryDependency,
+                    ResourceId: executor.ExecutorId,
+                    Reason: $"Retained independent executor '{executor.ExecutorId}' still depends on platform binaries or working directory.",
+                    Remediation: "Decouple the executor from platform binaries or explicitly select it for removal."));
+            }
+        }
+
+        resources.Add(new UninstallPlanResource(
+            ResourceId: "platform.binaries",
+            Scope: UninstallResourceScope.PlatformBinary,
+            PathOrServiceName: inventory.PlatformInstallRoot,
+            Owner: "relaxkonos-platform",
+            Dependents: platformDependents,
+            Action: selection.RemovePlatformBinaries
+                ? (blockers.Any(b => b.Category == UninstallBlockerCategory.PlatformBinaryDependency) ? UninstallResourceAction.Blocked : UninstallResourceAction.StopAndRemove)
+                : UninstallResourceAction.Keep,
+            DowntimeImpact: selection.RemovePlatformBinaries ? "Control plane unavailable; independent components keep running." : "None",
+            RecoveryMethod: "Reinstall RelaxKonOS binaries against retained data or clean host.",
+            IrreversibleConsequences: "None when platform data and independent components are retained."));
+
+        // 3. Independent executors (e.g., Guardian Agent).
+        foreach (var executor in inventory.IndependentExecutors)
+        {
+            var removing = selectedExecutors.Contains(executor.ExecutorId);
+            resources.Add(new UninstallPlanResource(
+                ResourceId: $"executor.{executor.ExecutorId}",
+                Scope: UninstallResourceScope.IndependentExecutor,
+                PathOrServiceName: executor.ServiceName,
+                Owner: executor.Owner,
+                Dependents: executor.Dependents,
+                Action: removing ? UninstallResourceAction.StopAndRemove : UninstallResourceAction.Keep,
+                DowntimeImpact: removing ? $"Independent executor '{executor.ServiceName}' will stop." : "None",
+                RecoveryMethod: "Re-register independent executor service.",
+                IrreversibleConsequences: removing ? "Scheduled tasks assigned solely to this executor stop running." : "None"));
+        }
+
+        // 4. Platform data safety guards (when RemovePlatformData == true).
+        if (selection.RemovePlatformData)
+        {
+            if (inventory.UnresolvedTransactionIds.Count > 0)
+            {
+                foreach (var txId in inventory.UnresolvedTransactionIds)
+                {
+                    blockers.Add(new UninstallBlocker(
+                        Code: "uninstall.blocked.unresolved_transaction",
+                        Category: UninstallBlockerCategory.PlatformDataSafety,
+                        ResourceId: txId,
+                        Reason: $"Unresolved transaction '{txId}' exists under platform data.",
+                        Remediation: "Reconcile, complete, or roll back pending transactions before clearing platform data."));
+                }
+            }
+
+            foreach (var component in inventory.Components)
+            {
+                if (selectedComponents.Contains(component.ComponentId))
+                {
+                    continue;
+                }
+
+                if (component.EncryptionKeyPlatformExclusive)
+                {
+                    blockers.Add(new UninstallBlocker(
+                        Code: "uninstall.blocked.platform_exclusive_key",
+                        Category: UninstallBlockerCategory.PlatformDataSafety,
+                        ResourceId: component.ComponentId,
+                        Reason: $"Retained component '{component.ComponentId}' relies on encryption keys exclusively held by the platform.",
+                        Remediation: "Export component-level encryption keys out of platform data before clearing platform data."));
+                }
+
+                if (IsNestedUnderRoot(component.DataDirectory, inventory.PlatformDataRoot, inventory.IsWindows))
+                {
+                    blockers.Add(new UninstallBlocker(
+                        Code: "uninstall.blocked.nested_retained_directory",
+                        Category: UninstallBlockerCategory.PlatformDataSafety,
+                        ResourceId: component.ComponentId,
+                        Reason: $"Retained component '{component.ComponentId}' directory '{component.DataDirectory}' is nested inside recursive cleanup root '{inventory.PlatformDataRoot}'.",
+                        Remediation: "Migrate the retained component directory outside the platform data root before clearing platform data."));
+                }
+            }
+
+            foreach (var data in inventory.BusinessData)
+            {
+                if (selectedBusinessData.Contains(data.DataId))
+                {
+                    continue;
+                }
+
+                if (data.EncryptionKeyPlatformExclusive)
+                {
+                    blockers.Add(new UninstallBlocker(
+                        Code: "uninstall.blocked.platform_exclusive_key",
+                        Category: UninstallBlockerCategory.PlatformDataSafety,
+                        ResourceId: data.DataId,
+                        Reason: $"Retained business data '{data.DataId}' relies on encryption keys exclusively held by the platform.",
+                        Remediation: "Export the business protection key before clearing platform data."));
+                }
+
+                if (IsNestedUnderRoot(data.Path, inventory.PlatformDataRoot, inventory.IsWindows))
+                {
+                    blockers.Add(new UninstallBlocker(
+                        Code: "uninstall.blocked.nested_retained_directory",
+                        Category: UninstallBlockerCategory.PlatformDataSafety,
+                        ResourceId: data.DataId,
+                        Reason: $"Retained business data '{data.DataId}' at '{data.Path}' is nested inside recursive cleanup root '{inventory.PlatformDataRoot}'.",
+                        Remediation: "Relocate retained business data outside the platform data root before clearing platform data."));
+                }
+            }
+        }
+
+        resources.Add(new UninstallPlanResource(
+            ResourceId: "platform.data",
+            Scope: UninstallResourceScope.PlatformData,
+            PathOrServiceName: inventory.PlatformDataRoot,
+            Owner: "relaxkonos-platform",
+            Dependents: inventory.UnresolvedTransactionIds,
+            Action: selection.RemovePlatformData
+                ? (blockers.Any(b => b.Category == UninstallBlockerCategory.PlatformDataSafety) ? UninstallResourceAction.Blocked : UninstallResourceAction.DestroyData)
+                : UninstallResourceAction.Keep,
+            DowntimeImpact: selection.RemovePlatformData ? "Platform identity, sessions, history, and preferences will be removed; retained components stay unaffected." : "None",
+            RecoveryMethod: "Fresh reinstall with read-only native discovery and re-authorization.",
+            IrreversibleConsequences: selection.RemovePlatformData
+                ? "Platform identity keys, sessions, operation history, and UI preferences are permanently deleted."
+                : "None"));
+
+        // 5. Third-party components (strictly explicit — never implicitly selected!).
+        var knownComponentMap = inventory.Components.ToDictionary(c => c.ComponentId, StringComparer.OrdinalIgnoreCase);
+        foreach (var unknownId in selectedComponents.Where(id => !knownComponentMap.ContainsKey(id)))
+        {
+            blockers.Add(new UninstallBlocker(
+                Code: "uninstall.blocked.component_unknown_origin",
+                Category: UninstallBlockerCategory.ComponentSafety,
+                ResourceId: unknownId,
+                Reason: $"Requested component '{unknownId}' has unknown identity or no verified installation record.",
+                Remediation: "Verify component installation provenance before attempting removal."));
+        }
+
+        foreach (var component in inventory.Components)
+        {
+            var removing = selectedComponents.Contains(component.ComponentId);
+            var componentBlocked = false;
+
+            if (removing)
+            {
+                if (!component.StateReadable)
+                {
+                    componentBlocked = true;
+                    blockers.Add(new UninstallBlocker(
+                        Code: "uninstall.blocked.component_state_unreadable",
+                        Category: UninstallBlockerCategory.ComponentSafety,
+                        ResourceId: component.ComponentId,
+                        Reason: $"Cannot read authoritative state or authorization scope for component '{component.ComponentId}'.",
+                        Remediation: "Restore read access to component metadata before uninstalling."));
+                }
+
+                if (!component.OwnershipVerified || !component.InstallReceiptVerified)
+                {
+                    componentBlocked = true;
+                    blockers.Add(new UninstallBlocker(
+                        Code: "uninstall.blocked.component_unknown_origin",
+                        Category: UninstallBlockerCategory.ComponentSafety,
+                        ResourceId: component.ComponentId,
+                        Reason: $"Component '{component.ComponentId}' lacks verified platform ownership or install receipt.",
+                        Remediation: "Uninstall externally managed software with native host tools."));
+                }
+
+                var unhandledDependents = component.SharedDependents
+                    .Where(dep => !selectedComponents.Contains(dep))
+                    .ToArray();
+                if (unhandledDependents.Length > 0)
+                {
+                    componentBlocked = true;
+                    blockers.Add(new UninstallBlocker(
+                        Code: "uninstall.blocked.component_shared_dependent",
+                        Category: UninstallBlockerCategory.ComponentSafety,
+                        ResourceId: component.ComponentId,
+                        Reason: $"Component '{component.ComponentId}' still has unhandled shared dependents: {string.Join(", ", unhandledDependents)}.",
+                        Remediation: "Detach or explicitly remove shared dependents before uninstalling this component."));
+                }
+            }
+
+            resources.Add(new UninstallPlanResource(
+                ResourceId: $"component.{component.ComponentId}",
+                Scope: UninstallResourceScope.ThirdPartyComponent,
+                PathOrServiceName: component.DataDirectory,
+                Owner: component.Owner,
+                Dependents: component.SharedDependents,
+                Action: !removing
+                    ? UninstallResourceAction.Keep
+                    : componentBlocked
+                        ? UninstallResourceAction.Blocked
+                        : UninstallResourceAction.RemoveComponentPreserveData,
+                DowntimeImpact: removing ? $"Component '{component.DisplayName}' service stops; its business data is preserved by default." : "None",
+                RecoveryMethod: "Reinstall component and re-attach preserved business data.",
+                IrreversibleConsequences: removing ? "Component runtime binaries and platform integration are removed; business data remains intact." : "None"));
+        }
+
+        // 6. Business data destruction (strictly explicit + per-item confirmation).
+        var knownDataMap = inventory.BusinessData.ToDictionary(d => d.DataId, StringComparer.OrdinalIgnoreCase);
+        foreach (var unknownDataId in selectedBusinessData.Where(id => !knownDataMap.ContainsKey(id)))
+        {
+            blockers.Add(new UninstallBlocker(
+                Code: "uninstall.blocked.business_data_target_drift",
+                Category: UninstallBlockerCategory.BusinessDataSafety,
+                ResourceId: unknownDataId,
+                Reason: $"Business data target '{unknownDataId}' was not found in current inventory.",
+                Remediation: "Refresh inventory and re-confirm exact business data targets."));
+        }
+
+        foreach (var data in inventory.BusinessData)
+        {
+            var destroying = selectedBusinessData.Contains(data.DataId);
+            var dataBlocked = false;
+
+            if (destroying)
+            {
+                if (!confirmedBusinessData.Contains(data.DataId))
+                {
+                    dataBlocked = true;
+                    blockers.Add(new UninstallBlocker(
+                        Code: "uninstall.blocked.business_data_unconfirmed",
+                        Category: UninstallBlockerCategory.BusinessDataSafety,
+                        ResourceId: data.DataId,
+                        Reason: $"Business data '{data.DataId}' requires explicit per-item destruction confirmation.",
+                        Remediation: "Confirm this specific business data item after reviewing its path and dependents."));
+                }
+
+                if (data.ActiveSharedReferences.Count > 0)
+                {
+                    dataBlocked = true;
+                    blockers.Add(new UninstallBlocker(
+                        Code: "uninstall.blocked.business_data_shared_reference",
+                        Category: UninstallBlockerCategory.BusinessDataSafety,
+                        ResourceId: data.DataId,
+                        Reason: $"Business data '{data.DataId}' still has active shared references: {string.Join(", ", data.ActiveSharedReferences)}.",
+                        Remediation: "Release all active site, service, or certificate references before destroying this data."));
+                }
+
+                if (!string.Equals(data.ExpectedRevision, data.CurrentRevision, StringComparison.Ordinal))
+                {
+                    dataBlocked = true;
+                    blockers.Add(new UninstallBlocker(
+                        Code: "uninstall.blocked.business_data_target_drift",
+                        Category: UninstallBlockerCategory.BusinessDataSafety,
+                        ResourceId: data.DataId,
+                        Reason: $"Business data '{data.DataId}' changed since review (expected '{data.ExpectedRevision}', observed '{data.CurrentRevision}').",
+                        Remediation: "Refresh the uninstall plan and re-confirm the updated target."));
+                }
+
+                if (!data.PriorCleanupReceiptComplete)
+                {
+                    dataBlocked = true;
+                    blockers.Add(new UninstallBlocker(
+                        Code: "uninstall.blocked.business_data_receipt_incomplete",
+                        Category: UninstallBlockerCategory.BusinessDataSafety,
+                        ResourceId: data.DataId,
+                        Reason: $"Prior cleanup receipt for business data '{data.DataId}' is incomplete.",
+                        Remediation: "Inspect and reconcile the prior cleanup receipt before retrying destruction."));
+                }
+            }
+
+            resources.Add(new UninstallPlanResource(
+                ResourceId: $"business-data.{data.DataId}",
+                Scope: UninstallResourceScope.BusinessData,
+                PathOrServiceName: data.Path,
+                Owner: data.Owner,
+                Dependents: data.ActiveSharedReferences,
+                Action: !destroying
+                    ? UninstallResourceAction.Keep
+                    : dataBlocked
+                        ? UninstallResourceAction.Blocked
+                        : UninstallResourceAction.DestroyData,
+                DowntimeImpact: destroying ? $"Consumers of '{data.DataId}' will lose access to '{data.Path}'." : "None",
+                RecoveryMethod: destroying ? "Restore from external verified backup only." : "Preserved in place.",
+                IrreversibleConsequences: destroying ? $"Permanently destroys '{data.Path}'." : "None"));
+        }
+
+        return new DecoupledUninstallPlan(
+            PlanId: $"uplan-{Guid.NewGuid():N}",
+            PlanRevision: inventory.HostRevision,
+            GeneratedAtUtc: _clock(),
+            Selection: selection,
+            Resources: resources,
+            TaskDispositions: taskDispositions,
+            Blockers: blockers);
+    }
+
+    /// <summary>
+    /// Executes a reviewable P5 uninstall plan in strict Design.md 5.1 order with fail-stop semantics.
+    /// Any failure halts all subsequent destructive steps, preserves recovery material, and records
+    /// Completed, Failed, and NotExecuted items.
+    /// </summary>
+    public async Task<UninstallExecutionReceipt> ExecuteAsync(
+        DecoupledUninstallPlan plan,
+        IUninstallExecutionDriver driver,
+        UninstallExecutionReceipt? priorReceipt = null,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(plan);
+        ArgumentNullException.ThrowIfNull(driver);
+
+        var completed = new List<UninstallStepReceipt>();
+        var failed = new List<UninstallStepReceipt>();
+        var notExecuted = new List<UninstallStepReceipt>();
+
+        var plannedSteps = BuildOrderedStepList(plan);
+
+        if (!plan.CanExecute)
+        {
+            failed.Add(new UninstallStepReceipt(
+                UninstallExecutionStage.ReverifyPlanRevision,
+                plan.PlanId,
+                UninstallStepStatus.Failed,
+                "uninstall.plan_blocked",
+                $"Plan has {plan.Blockers.Count} blocking condition(s) and cannot execute."));
+            foreach (var step in plannedSteps)
+            {
+                notExecuted.Add(new UninstallStepReceipt(step.Stage, step.TargetId, UninstallStepStatus.NotExecuted));
+            }
+
+            return new UninstallExecutionReceipt(
+                plan.PlanId, plan.PlanRevision, _clock(),
+                Succeeded: false,
+                RecoveryMaterialPreserved: true,
+                Completed: completed,
+                Failed: failed,
+                NotExecuted: notExecuted);
+        }
+
+        var priorCompletedKeys = new HashSet<(UninstallExecutionStage Stage, string TargetId)>();
+        if (priorReceipt is not null &&
+            string.Equals(priorReceipt.PlanId, plan.PlanId, StringComparison.Ordinal) &&
+            string.Equals(priorReceipt.PlanRevision, plan.PlanRevision, StringComparison.Ordinal))
+        {
+            foreach (var item in priorReceipt.Completed)
+            {
+                priorCompletedKeys.Add((item.Stage, item.TargetId));
+            }
+        }
+
+        var halted = false;
+        foreach (var step in plannedSteps)
+        {
+            if (halted)
+            {
+                notExecuted.Add(new UninstallStepReceipt(step.Stage, step.TargetId, UninstallStepStatus.NotExecuted));
+                continue;
+            }
+
+            // Reconcile prior receipt on retry so already-completed destructive steps are not repeated blindly.
+            if (step.Stage is UninstallExecutionStage.ProcessExplicitComponents
+                or UninstallExecutionStage.ProcessExplicitBusinessData
+                or UninstallExecutionStage.RemovePlatformBinaries
+                or UninstallExecutionStage.CleanPlatformData &&
+                priorCompletedKeys.Contains((step.Stage, step.TargetId)))
+            {
+                completed.Add(new UninstallStepReceipt(
+                    step.Stage, step.TargetId, UninstallStepStatus.SkippedAlreadyCompleted,
+                    Message: "Verified completed in prior receipt."));
+                continue;
+            }
+
+            (bool Succeeded, string? ErrorCode, string? Message) outcome = step.Stage switch
+            {
+                UninstallExecutionStage.FreezeConflictingWrites =>
+                    await driver.FreezeConflictingWritesAsync(plan.PlanId, cancellationToken),
+                UninstallExecutionStage.ReverifyPlanRevision =>
+                    await ReverifyRevisionAsync(plan.PlanRevision, driver, cancellationToken),
+                UninstallExecutionStage.VerifyRetainedIndependence =>
+                    await driver.VerifyRetainedIndependenceAsync(plan, cancellationToken),
+                UninstallExecutionStage.ProcessExplicitComponents =>
+                    await driver.RemoveComponentAsync(step.TargetId, cancellationToken),
+                UninstallExecutionStage.VerifyComponentReceipts =>
+                    await driver.VerifyComponentReceiptAsync(step.TargetId, cancellationToken),
+                UninstallExecutionStage.ProcessExplicitBusinessData =>
+                    await driver.DestroyBusinessDataAsync(step.TargetId, cancellationToken),
+                UninstallExecutionStage.RemovePlatformBinaries =>
+                    await driver.RemovePlatformBinariesAsync(plan.Selection.RemoveIndependentExecutors, cancellationToken),
+                UninstallExecutionStage.CleanPlatformData =>
+                    await driver.CleanPlatformDataAsync(cancellationToken),
+                _ => (false, "uninstall.unknown_stage", "Unknown execution stage.")
+            };
+
+            if (outcome.Succeeded)
+            {
+                completed.Add(new UninstallStepReceipt(step.Stage, step.TargetId, UninstallStepStatus.Completed, Message: outcome.Message));
+            }
+            else
+            {
+                failed.Add(new UninstallStepReceipt(step.Stage, step.TargetId, UninstallStepStatus.Failed, outcome.ErrorCode, outcome.Message));
+                halted = true;
+            }
+        }
+
+        return new UninstallExecutionReceipt(
+            plan.PlanId,
+            plan.PlanRevision,
+            _clock(),
+            Succeeded: failed.Count == 0,
+            RecoveryMaterialPreserved: true,
+            Completed: completed,
+            Failed: failed,
+            NotExecuted: notExecuted);
+    }
+
+    private static async Task<(bool Succeeded, string? ErrorCode, string? Message)> ReverifyRevisionAsync(
+        string expectedRevision,
+        IUninstallExecutionDriver driver,
+        CancellationToken cancellationToken)
+    {
+        var current = await driver.ReadCurrentHostRevisionAsync(cancellationToken);
+        return string.Equals(current, expectedRevision, StringComparison.Ordinal)
+            ? (true, null, "Plan revision verified.")
+            : (false, "uninstall.plan_revision_drift", $"Host revision drifted from '{expectedRevision}' to '{current}'.");
+    }
+
+    private static List<(UninstallExecutionStage Stage, string TargetId)> BuildOrderedStepList(DecoupledUninstallPlan plan)
+    {
+        var steps = new List<(UninstallExecutionStage, string)>
+        {
+            (UninstallExecutionStage.FreezeConflictingWrites, plan.PlanId),
+            (UninstallExecutionStage.ReverifyPlanRevision, plan.PlanRevision),
+            (UninstallExecutionStage.VerifyRetainedIndependence, plan.PlanId)
+        };
+
+        foreach (var component in plan.Selection.RemoveComponents)
+        {
+            steps.Add((UninstallExecutionStage.ProcessExplicitComponents, component));
+            steps.Add((UninstallExecutionStage.VerifyComponentReceipts, component));
+        }
+
+        foreach (var dataId in plan.Selection.DestroyBusinessDataIds)
+        {
+            steps.Add((UninstallExecutionStage.ProcessExplicitBusinessData, dataId));
+        }
+
+        if (plan.Selection.RemovePlatformBinaries || plan.Selection.RemoveIndependentExecutors.Count > 0)
+        {
+            steps.Add((UninstallExecutionStage.RemovePlatformBinaries, "platform.binaries"));
+        }
+
+        if (plan.Selection.RemovePlatformData)
+        {
+            steps.Add((UninstallExecutionStage.CleanPlatformData, "platform.data"));
+        }
+
+        return steps;
+    }
+
+    internal static bool IsNestedUnderRoot(string candidatePath, string cleanupRoot, bool isWindows)
+    {
+        if (string.IsNullOrWhiteSpace(candidatePath) || string.IsNullOrWhiteSpace(cleanupRoot))
+        {
+            return false;
+        }
+
+        var sep = isWindows ? '\\' : '/';
+        var normCandidate = candidatePath.Replace('/', sep).Replace('\\', sep).TrimEnd(sep);
+        var normRoot = cleanupRoot.Replace('/', sep).Replace('\\', sep).TrimEnd(sep);
+        if (normRoot.Length == 0 || normCandidate.Length == 0)
+        {
+            return false;
+        }
+
+        var comparison = isWindows ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+        return string.Equals(normCandidate, normRoot, comparison) ||
+               normCandidate.StartsWith(normRoot + sep, comparison);
+    }
+}

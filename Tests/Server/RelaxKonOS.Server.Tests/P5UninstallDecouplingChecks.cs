@@ -1,0 +1,316 @@
+using RelaxKonOS.Protocol.Stateless;
+using RelaxKonOS.Server.Stateless;
+
+internal static class P5UninstallDecouplingChecks
+{
+    public static async Task RunAsync()
+    {
+        var fixedNow = new DateTimeOffset(2026, 12, 17, 14, 0, 0, TimeSpan.Zero);
+        var coordinator = new UninstallPlanCoordinator(() => fixedNow);
+
+        // P5-01: Clearing platform data MUST NEVER implicitly select any third-party component or business data.
+        var cleanInventory = CreateCleanLinuxInventory();
+        var deletePlatformOnly = new DecoupledUninstallSelection(
+            RemovePlatformBinaries: true,
+            RemovePlatformData: true,
+            RemoveIndependentExecutors: [],
+            RemoveComponents: [],
+            DestroyBusinessDataIds: [],
+            ConfirmedBusinessDataIds: []);
+
+        var cleanPlan = coordinator.BuildPlan(deletePlatformOnly, cleanInventory);
+        Check(cleanPlan.CanExecute, "Clean decoupled plan should be executable.");
+        Check(cleanPlan.Selection.RemoveComponents.Count == 0, "Clearing platform data must not implicitly select components.");
+        foreach (var compId in new[] { "component.smb", "component.nginx", "component.frp", "component.mihomo" })
+        {
+            var entry = cleanPlan.Resources.Single(r => r.ResourceId == compId);
+            Check(entry.Action == UninstallResourceAction.Keep, $"Expected {compId} to be kept when not explicitly selected.");
+        }
+        Check(cleanPlan.Resources.Single(r => r.ResourceId == "executor.guardian-agent").Action == UninstallResourceAction.Keep,
+            "Independent executor guardian-agent must be kept unless explicitly selected.");
+        Check(cleanPlan.Resources.Single(r => r.ResourceId == "platform.binaries").Action == UninstallResourceAction.StopAndRemove,
+            "Platform binaries should be removed.");
+        Check(cleanPlan.Resources.Single(r => r.ResourceId == "platform.data").Action == UninstallResourceAction.DestroyData,
+            "Platform data should be cleaned when all safety guards pass.");
+
+        // P5-02a: Platform binary removal blocked when retained continuous task or executor depends on platform binaries.
+        var platformDepInventory = cleanInventory with
+        {
+            ContinuousTasks =
+            [
+                new UninstallRetainedTaskDescriptor(
+                    TaskId: "task.acme.renew",
+                    ExecutorId: "platform-scheduler",
+                    DependsOnPlatformBinaries: true,
+                    DependsOnPlatformHelperOrEnv: true,
+                    HasIndependentExecutor: false,
+                    SecurityConstraintEnforced: false)
+            ]
+        };
+        var platformDepPlan = coordinator.BuildPlan(
+            deletePlatformOnly with { RemovePlatformData = false },
+            platformDepInventory);
+        Check(!platformDepPlan.CanExecute, "Removing platform binaries with dependent retained task must be blocked.");
+        Check(platformDepPlan.Blockers.Any(b => b.Code == "uninstall.blocked.retained_task_depends_on_platform"),
+            "Expected retained_task_depends_on_platform blocker.");
+        Check(platformDepPlan.TaskDispositions.Single(t => t.TaskId == "task.acme.renew").Disposition == TaskHandoffDisposition.Blocked,
+            "Task disposition should be Blocked.");
+
+        // P5-02b: Platform data removal blocked on platform-exclusive key, nested retained component directory, or unresolved transaction.
+        var unsafeDataInventory = cleanInventory with
+        {
+            Components =
+            [
+                new UninstallComponentDescriptor(
+                    ComponentId: "mihomo",
+                    DisplayName: "Mihomo",
+                    DataDirectory: "/var/lib/relaxkonos/managed-mihomo",
+                    Owner: "relaxkonos",
+                    OwnershipVerified: true,
+                    InstallReceiptVerified: true,
+                    StateReadable: true,
+                    EncryptionKeyPlatformExclusive: true,
+                    SharedDependents: [])
+            ],
+            UnresolvedTransactionIds = ["tx-frpc-001"]
+        };
+        var unsafeDataPlan = coordinator.BuildPlan(deletePlatformOnly, unsafeDataInventory);
+        Check(!unsafeDataPlan.CanExecute, "Unsafe platform data clear must be blocked.");
+        Check(unsafeDataPlan.Blockers.Any(b => b.Code == "uninstall.blocked.platform_exclusive_key"),
+            "Expected platform_exclusive_key blocker.");
+        Check(unsafeDataPlan.Blockers.Any(b => b.Code == "uninstall.blocked.nested_retained_directory"),
+            "Expected nested_retained_directory blocker.");
+        Check(unsafeDataPlan.Blockers.Any(b => b.Code == "uninstall.blocked.unresolved_transaction"),
+            "Expected unresolved_transaction blocker.");
+
+        // Verify prefix collision (/var/lib/relaxkonos-components vs /var/lib/relaxkonos) is NOT falsely treated as nested.
+        Check(!UninstallPlanCoordinator.IsNestedUnderRoot("/var/lib/relaxkonos-components/frp", "/var/lib/relaxkonos", isWindows: false),
+            "Sibling directory with shared prefix must not be treated as nested.");
+        Check(UninstallPlanCoordinator.IsNestedUnderRoot(@"C:\ProgramData\RelaxKonOS\managed-mihomo", @"c:\programdata\relaxkonos", isWindows: true),
+            "Windows nested path check must be case-insensitive.");
+
+        // P5-02c: Explicit component removal blocked on unknown origin, shared dependent, or unreadable state.
+        var unsafeComponentInventory = cleanInventory with
+        {
+            Components =
+            [
+                new UninstallComponentDescriptor("nginx", "Nginx", "/etc/nginx", "external",
+                    OwnershipVerified: false, InstallReceiptVerified: false, StateReadable: true,
+                    EncryptionKeyPlatformExclusive: false, SharedDependents: ["site.billing"]),
+                new UninstallComponentDescriptor("frp", "frpc", "/etc/frp", "relaxkonos",
+                    OwnershipVerified: true, InstallReceiptVerified: true, StateReadable: false,
+                    EncryptionKeyPlatformExclusive: false, SharedDependents: [])
+            ]
+        };
+        var unsafeCompPlan = coordinator.BuildPlan(
+            deletePlatformOnly with
+            {
+                RemovePlatformBinaries = false,
+                RemovePlatformData = false,
+                RemoveComponents = ["nginx", "frp"]
+            },
+            unsafeComponentInventory);
+        Check(!unsafeCompPlan.CanExecute, "Unsafe component removal must be blocked.");
+        Check(unsafeCompPlan.Blockers.Any(b => b.Code == "uninstall.blocked.component_unknown_origin" && b.ResourceId == "nginx"),
+            "Expected component_unknown_origin blocker for externally owned nginx.");
+        Check(unsafeCompPlan.Blockers.Any(b => b.Code == "uninstall.blocked.component_shared_dependent" && b.ResourceId == "nginx"),
+            "Expected component_shared_dependent blocker for nginx.");
+        Check(unsafeCompPlan.Blockers.Any(b => b.Code == "uninstall.blocked.component_state_unreadable" && b.ResourceId == "frp"),
+            "Expected component_state_unreadable blocker for frp.");
+
+        // P5-02d: Explicit business data destruction blocked on missing per-item confirmation, active shared references, target drift, or incomplete receipt.
+        var unsafeBizInventory = cleanInventory with
+        {
+            BusinessData =
+            [
+                new UninstallBusinessDataDescriptor(
+                    DataId: "cert.wildcard",
+                    Path: "/srv/certs/wildcard.key",
+                    Owner: "acme-vault",
+                    ExpectedRevision: "rev-1",
+                    CurrentRevision: "rev-2",
+                    EncryptionKeyPlatformExclusive: false,
+                    PriorCleanupReceiptComplete: false,
+                    ActiveSharedReferences: ["nginx:site-a"])
+            ]
+        };
+        var unsafeBizPlan = coordinator.BuildPlan(
+            deletePlatformOnly with
+            {
+                RemovePlatformBinaries = false,
+                RemovePlatformData = false,
+                DestroyBusinessDataIds = ["cert.wildcard"],
+                ConfirmedBusinessDataIds = []
+            },
+            unsafeBizInventory);
+        Check(!unsafeBizPlan.CanExecute, "Unsafe business data destruction must be blocked.");
+        Check(unsafeBizPlan.Blockers.Any(b => b.Code == "uninstall.blocked.business_data_unconfirmed"),
+            "Expected business_data_unconfirmed blocker.");
+        Check(unsafeBizPlan.Blockers.Any(b => b.Code == "uninstall.blocked.business_data_shared_reference"),
+            "Expected business_data_shared_reference blocker.");
+        Check(unsafeBizPlan.Blockers.Any(b => b.Code == "uninstall.blocked.business_data_target_drift"),
+            "Expected business_data_target_drift blocker.");
+        Check(unsafeBizPlan.Blockers.Any(b => b.Code == "uninstall.blocked.business_data_receipt_incomplete"),
+            "Expected business_data_receipt_incomplete blocker.");
+
+        // P5-03: Ordered execution, revision drift abort, fail-stop on mid-plan error, and retry receipt reconciliation.
+        var explicitPlan = coordinator.BuildPlan(
+            new DecoupledUninstallSelection(
+                RemovePlatformBinaries: true,
+                RemovePlatformData: true,
+                RemoveIndependentExecutors: [],
+                RemoveComponents: ["smb", "frp"],
+                DestroyBusinessDataIds: [],
+                ConfirmedBusinessDataIds: []),
+            cleanInventory);
+        Check(explicitPlan.CanExecute, "Explicit decoupled plan should be executable.");
+
+        // 3a. Revision drift halts before any component or platform deletion.
+        var driftDriver = new StubUninstallDriver("rev-changed");
+        var driftReceipt = await coordinator.ExecuteAsync(explicitPlan, driftDriver);
+        Check(!driftReceipt.Succeeded, "Revision drift must fail execution.");
+        Check(driftReceipt.RecoveryMaterialPreserved, "Recovery material must be preserved.");
+        Check(driftReceipt.Failed.Single().ErrorCode == "uninstall.plan_revision_drift", "Expected revision drift error.");
+        Check(driftDriver.RemovedComponents.Count == 0 && !driftDriver.PlatformBinariesRemoved && !driftDriver.PlatformDataCleaned,
+            "No destructive steps may run after revision drift.");
+
+        // 3b. Mid-plan component failure halts subsequent destructive steps and preserves recovery material.
+        var failDriver = new StubUninstallDriver(cleanInventory.HostRevision, failComponentId: "frp");
+        var failReceipt = await coordinator.ExecuteAsync(explicitPlan, failDriver);
+        Check(!failReceipt.Succeeded, "Mid-plan failure must fail receipt.");
+        Check(failReceipt.RecoveryMaterialPreserved, "Recovery material must be preserved on failure.");
+        Check(failReceipt.Completed.Any(c => c.Stage == UninstallExecutionStage.ProcessExplicitComponents && c.TargetId == "smb"),
+            "First component smb should be recorded as Completed.");
+        Check(failReceipt.Failed.Single().Stage == UninstallExecutionStage.ProcessExplicitComponents && failReceipt.Failed.Single().TargetId == "frp",
+            "Failed component frp should be recorded in Failed.");
+        Check(failReceipt.NotExecuted.Any(n => n.Stage == UninstallExecutionStage.RemovePlatformBinaries),
+            "RemovePlatformBinaries must be in NotExecuted.");
+        Check(failReceipt.NotExecuted.Any(n => n.Stage == UninstallExecutionStage.CleanPlatformData),
+            "CleanPlatformData must be in NotExecuted.");
+        Check(!failDriver.PlatformBinariesRemoved && !failDriver.PlatformDataCleaned,
+            "Platform binaries and data must NOT be removed after component cleanup failure.");
+
+        // 3c. Retry with prior receipt skips already-completed smb and finishes cleanly in exact order.
+        var retryDriver = new StubUninstallDriver(cleanInventory.HostRevision);
+        var retryReceipt = await coordinator.ExecuteAsync(explicitPlan, retryDriver, priorReceipt: failReceipt);
+        Check(retryReceipt.Succeeded, "Retry should succeed once failure is resolved.");
+        Check(!retryDriver.RemovedComponents.Contains("smb"), "Retry must not re-run already-completed smb removal.");
+        Check(retryDriver.RemovedComponents.SequenceEqual(["frp"]), "Retry should only remove remaining component frp.");
+        Check(retryDriver.PlatformBinariesRemoved && retryDriver.PlatformDataCleaned,
+            "Retry should finish platform binary removal and platform data cleanup.");
+        Check(retryDriver.ObservedOrder.IndexOf("RemovePlatformBinaries") < retryDriver.ObservedOrder.IndexOf("CleanPlatformData"),
+            "Platform binaries must be removed before platform data is cleaned.");
+
+        Console.WriteLine("PASS: P5 decoupled uninstall planning, mandatory blockers, fail-stop execution, and retry receipt reconciliation.");
+    }
+
+    private static UninstallHostInventory CreateCleanLinuxInventory() => new(
+        HostRevision: "host-rev-001",
+        IsWindows: false,
+        PlatformInstallRoot: "/opt/relaxkonos",
+        PlatformDataRoot: "/var/lib/relaxkonos",
+        IndependentExecutors:
+        [
+            new UninstallExecutorDescriptor("guardian-agent", "relaxkonos-guardian.service", "relaxkonos-guardian",
+                DependsOnPlatformBinaries: false, Dependents: ["task.db.backup"])
+        ],
+        Components:
+        [
+            new UninstallComponentDescriptor("smb", "Samba", "/etc/samba", "relaxkonos", true, true, true, false, []),
+            new UninstallComponentDescriptor("nginx", "Nginx", "/etc/nginx", "relaxkonos", true, true, true, false, []),
+            new UninstallComponentDescriptor("frp", "frpc", "/var/lib/relaxkonos-components/frp", "relaxkonos", true, true, true, false, []),
+            new UninstallComponentDescriptor("mihomo", "Mihomo", "/etc/relaxkonos/proxy", "relaxkonos", true, true, true, false, [])
+        ],
+        BusinessData:
+        [
+            new UninstallBusinessDataDescriptor("db.pg.backups", "/srv/backups/postgres", "postgres", "rev-1", "rev-1", false, true, [])
+        ],
+        ContinuousTasks:
+        [
+            new UninstallRetainedTaskDescriptor("task.db.backup", "guardian-agent",
+                DependsOnPlatformBinaries: false, DependsOnPlatformHelperOrEnv: false,
+                HasIndependentExecutor: true, SecurityConstraintEnforced: false)
+        ],
+        UnresolvedTransactionIds: []);
+
+    private sealed class StubUninstallDriver : IUninstallExecutionDriver
+    {
+        private readonly string _currentRevision;
+        private readonly string? _failComponentId;
+
+        public StubUninstallDriver(string currentRevision, string? failComponentId = null)
+        {
+            _currentRevision = currentRevision;
+            _failComponentId = failComponentId;
+        }
+
+        public List<string> ObservedOrder { get; } = [];
+        public List<string> RemovedComponents { get; } = [];
+        public bool PlatformBinariesRemoved { get; private set; }
+        public bool PlatformDataCleaned { get; private set; }
+
+        public Task<(bool, string?, string?)> FreezeConflictingWritesAsync(string planId, CancellationToken ct)
+        {
+            ObservedOrder.Add("FreezeConflictingWrites");
+            return Task.FromResult<(bool, string?, string?)>((true, null, "Frozen"));
+        }
+
+        public Task<string> ReadCurrentHostRevisionAsync(CancellationToken ct)
+        {
+            ObservedOrder.Add("ReverifyPlanRevision");
+            return Task.FromResult(_currentRevision);
+        }
+
+        public Task<(bool, string?, string?)> VerifyRetainedIndependenceAsync(DecoupledUninstallPlan plan, CancellationToken ct)
+        {
+            ObservedOrder.Add("VerifyRetainedIndependence");
+            return Task.FromResult<(bool, string?, string?)>((true, null, "Independent"));
+        }
+
+        public Task<(bool, string?, string?)> RemoveComponentAsync(string componentId, CancellationToken ct)
+        {
+            ObservedOrder.Add($"RemoveComponent:{componentId}");
+            if (string.Equals(componentId, _failComponentId, StringComparison.OrdinalIgnoreCase))
+            {
+                return Task.FromResult<(bool, string?, string?)>((false, "component.cleanup_failed", $"Simulated failure removing {componentId}."));
+            }
+
+            RemovedComponents.Add(componentId);
+            return Task.FromResult<(bool, string?, string?)>((true, null, $"Removed {componentId}"));
+        }
+
+        public Task<(bool, string?, string?)> VerifyComponentReceiptAsync(string componentId, CancellationToken ct)
+        {
+            ObservedOrder.Add($"VerifyComponentReceipt:{componentId}");
+            return Task.FromResult<(bool, string?, string?)>((true, null, $"Receipt verified for {componentId}"));
+        }
+
+        public Task<(bool, string?, string?)> DestroyBusinessDataAsync(string dataId, CancellationToken ct)
+        {
+            ObservedOrder.Add($"DestroyBusinessData:{dataId}");
+            return Task.FromResult<(bool, string?, string?)>((true, null, $"Destroyed {dataId}"));
+        }
+
+        public Task<(bool, string?, string?)> RemovePlatformBinariesAsync(IReadOnlyList<string> removedExecutorIds, CancellationToken ct)
+        {
+            ObservedOrder.Add("RemovePlatformBinaries");
+            PlatformBinariesRemoved = true;
+            return Task.FromResult<(bool, string?, string?)>((true, null, "Removed platform binaries"));
+        }
+
+        public Task<(bool, string?, string?)> CleanPlatformDataAsync(CancellationToken ct)
+        {
+            ObservedOrder.Add("CleanPlatformData");
+            PlatformDataCleaned = true;
+            return Task.FromResult<(bool, string?, string?)>((true, null, "Cleaned platform data"));
+        }
+    }
+
+    private static void Check(bool condition, string message)
+    {
+        if (!condition)
+        {
+            throw new InvalidOperationException("P5 check failed: " + message);
+        }
+    }
+}
