@@ -323,7 +323,7 @@ systemd 专项运行的是重命名测试 apphost，并非 sing-box，未验证�
 
 `WindowsHostChecks` 在 Windows 上通过 27 项：四类原生表解析及错误边界、真实临时回环 TCP/UDP 的 PID 归属、固定路径拒绝、当前状态契约及启动前配置/程序摘要漂移。没有创建、启动、停止或删除真实 SCM 服务，因此平台服务端到端仍待验收。既有 `--independent-component-services-only` 专项因当前账户不能创建临时符号链接而中断；本轮只通过该工程编译，不能复用历史隔离主机结论声称当前格式已复验。
 
-独立组件服务状态是唯一当前格式，AppliedIdentity 必须存在（其他无应用证明组件可以显式 null），不解析缺字段旧格式。第一方更新需要重新发布并验证当前独立服务宿主及状态，不能继续运行旧宿主却为其补造新证明；此更新编排和隔离服务复验仍由 MR-09 追踪。相关共享服务改动见 [独立组件进度](../services/RelaxKonOS.IndependentComponentServices.Progress.md)。
+独立组件服务状态是唯一当前格式，AppliedIdentity 必须存在（其他无应用证明组件可以显式 null），不解析缺字段旧格式。第一方更新需要重新发布并验证当前独立服务宿主及状态，不能继续运行旧宿主却为其补造新证明；此更新编排和隔离服务复验仍由 MR-09 追踪。相关共享服务改动见 [独立组件进度](../services/ServerProcessSupervision.md)。
 
 ## 既有安装台账接线
 

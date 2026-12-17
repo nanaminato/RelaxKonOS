@@ -32,6 +32,32 @@ Protocol 程序集**零 PackageReference**，不引用 Core（避免线协议与
 
 ## 2. 通信框架
 
+```mermaid
+flowchart LR
+    Client["RelaxKonOS.Client\n(Avalonia / Android)"]
+
+    subgraph Protocol["Shared/RelaxKonOS.Protocol (零外部依赖)"]
+        REST["REST API (/api/v1.0/*)\n认证 / 工作区 / 文件 / 模块 / 运维"]
+        HubWS["SignalR: /hubs/workspace\n桌面状态 / 设备与控制权广播"]
+        HubTerm["SignalR: /hubs/terminals\n远端 PTY 字节流 (断连不自动重连)"]
+        HubPerf["SignalR: /hubs/performance\n实时性能快照推送"]
+        HubGuard["SignalR: /hubs/guardian-logs\nProcess Guardian 守护日志流"]
+    end
+
+    Server["RelaxKonOS.Server\n(Core + ServerModules / ModuleHost)"]
+
+    Client <-- "HTTPS + Bearer JWT" --> REST
+    Client <-- "WebSocket (降级 SSE/长轮询)" --> HubWS
+    Client <-- "双向字节流" --> HubTerm
+    HubPerf -- "单向推送" --> Client
+    HubGuard -- "按工作负载订阅推送" --> Client
+    REST --> Server
+    HubWS --> Server
+    HubTerm --> Server
+    Server --> HubPerf
+    Server --> HubGuard
+```
+
 | 通道                                     | 用途                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | -------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **REST API**（`/api/v1.0/*`）              | 请求-响应：身份（auth）、Workspace/Session/Device、控制权、桌面状态、**文件管理**（files）、**浏览器**（browser 书签/历史/设置）、**Workspace 偏好**（`/workspaces/{id}/preferences` 壁纸/主题/调色板/显示/编码/默认程序）、**系统监控**（system performance 与分页 processes）、**Docker**（docker 引擎安装/容器/镜像/网络/卷/Stack）、**防火墙**（firewall 状态/规则/默认策略，仅 Linux+UFW）、**Git**（git 引擎/仓库/分支/提交/合并/变基/远程）、**隧道**（tunnels FRP profiles/runtime/frps/审计）、**证书**（certificates ACME 预检/签发/续期/部署/吊销/operation）、**Web 服务器**（webservers Nginx 发现/重载/配置测试/集成/operation）、**注册表**（registry schema/keys/values）、**应用私有配置**（app-settings 按用户+作用域+应用+key）、**应用能力**（capabilities 文件/终端/网络等权限声明）、**镜像源**（image-mirrors Docker 拉取镜像前缀）、**进程守护**（guardian 工作负载/安装状态）、健康检查（health） |

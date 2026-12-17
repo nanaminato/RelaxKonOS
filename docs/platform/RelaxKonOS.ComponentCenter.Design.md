@@ -6,7 +6,7 @@ Linux 系统包的软件源刷新与官方源配置入口使用 repair 决定。
 
 > 2026-11-02：十个桌面宿主组件的编译期目录已改为[随部署携带的本地声明式目录](RelaxKonOS.ComponentCatalog.Design.md)。下文早期切片记录按当时证据保留；当前 provider 接入与计划中边界以该文及实施进度为准。
 
-> 当前逐组件实施状态与 Nginx 平台边界见[组件中心实施进度](RelaxKonOS.ComponentCenter.Progress.md)；下文历史切片的验收范围保持原记录。
+> 当前逐组件实施状态与 Nginx 平台边界见[组件中心实施进度](RelaxKonOS.ComponentCenter.Design.md)；下文历史切片的验收范围保持原记录。
 
 > 状态：桌面端首批接入实施中；目录已扩到全部已声明的宿主组件（sing-box 全流程、mihomo 运行时页面、其余仅目录与来源声明），完整 CC 验收尚未完成。Android 提供组件状态、系统包组件的安装/更新/卸载与“当前 Nginx”选择（2026-10-28），托管归档与运行时版本仍由应用/运行时页管理，交互细节由 [Android 文档](../../Client/RelaxKonOS.Client.Android/docs/features/ComponentCenter.md)维护。
 > 更新：2026-10-28。
@@ -129,7 +129,7 @@ Server、Guardian、PrivilegedHelper 单独分组，复用服务器中心既有�
 | CC-02 | 组件中心列表、详情、版本、变更草稿；对接 TO-01～TO-03 | 实施中：桌面单窗口、搜索、sing-box 详情/目录、跨进程本地草稿与冻结计划确认，已接入只读核对、桌面修改型冻结预览；内部审批/授权、派发/推进/对账和取消基础已实现，服务端执行路由已接入，桌面统一审批/执行、持久任务引用与显式继续已接入；任务人工恢复已接入，桌面恢复门禁与回执展示已补充验证；当前 Linux 提交证明构建七步生命周期 94 项与重启后桌面只读复核 28 项通过；真实窗口和故障场景待验收 |
 | CC-03 | 首批 sing-box 生命周期与领域恢复；替换代理服务端安装页 | 实施中：桌面入口已迁入组件中心，复用 MR-02 的计划/台账/恢复；任务待恢复新增显式原操作回执核对与持久证据，成功恢复绑定不可变原提交与新鲜物理核验；任务专用恢复授权/补偿协调已接入；Linux 真实安装/跨版本更新/修复/回退/两种卸载及重装已通过桌面 TaskPlan 路径；排队与归档传输中取消通过 27 项真实检查，桌面取消修订竞态已修复；切换后的晚到取消、执行中断/补偿恢复及 Windows 闭环待验收 |
 | CC-04 | 文件引用、上传与可信离线包选择；仅开放已实现的格式/平台 | 计划中 |
-| CC-05 | 可信网络源管理及包管理器适配，逐运行时与 MR 跟踪项验收 | 实施中（2026-11-02）：本地声明式 Catalog/Manifest、OS/架构兼容性解析、宿主 apt/archive/download 与桌面 roapp 桥接、版本 provider/制品 selector 注册表已落地；复用 `/api/v1.0/components/{componentId}/…` 和原领域冻结计划、安装台账及 Helper。指定 Ubuntu 主机覆盖更新与 13 项生产 HTTP 检查通过；桌面本地包安装/更新和三语言两主题检查通过。HTTP(S) Catalog Source、第三方来源授权仍为后续阶段；真实宿主组件跨版本/补偿/恢复继续按 MR 逐项验收，详见[实施进度](RelaxKonOS.ComponentCenter.Progress.md) |
+| CC-05 | 可信网络源管理及包管理器适配，逐运行时与 MR 跟踪项验收 | 实施中（2026-11-02）：本地声明式 Catalog/Manifest、OS/架构兼容性解析、宿主 apt/archive/download 与桌面 roapp 桥接、版本 provider/制品 selector 注册表已落地；复用 `/api/v1.0/components/{componentId}/…` 和原领域冻结计划、安装台账及 Helper。指定 Ubuntu 主机覆盖更新与 13 项生产 HTTP 检查通过；桌面本地包安装/更新和三语言两主题检查通过。HTTP(S) Catalog Source、第三方来源授权仍为后续阶段；真实宿主组件跨版本/补偿/恢复继续按 MR 逐项验收，详见[实施进度](RelaxKonOS.ComponentCenter.Design.md) |
 | CC-06 | 其他应用入口集中、共享依赖卸载保护、工作负载批量操作 | 实施中：桌面已按组件切换详情运行时页，代理管理器（mihomo）与 sing-box 共用同一入口；其余组件以「未接入」目录项展示并回跳所属应用，不提供安装按钮；批量编辑仍只对 sing-box 生效 |
 | CC-07 | 自身组件维护聚合、断线重连和部署结果核验 | 计划中 |
 
@@ -483,20 +483,20 @@ nginx 在 Windows 声明的仍是受管归档，本构建没有对应适配器�
 
 ### mihomo 组件通用接口（2026-10-25）
 
-mihomo 新增通用组件状态/计划适配，复用发布感知领域服务；与 sing-box 共用归档准入与运行时身份核对。直接组件执行保持拒绝，安装、卸载和配置仍由领域发布协调器拥有；尚未接入批量 TaskPlan。实现与验证范围见[组件实施进度](RelaxKonOS.ComponentCenter.Progress.md)。
+mihomo 新增通用组件状态/计划适配，复用发布感知领域服务；与 sing-box 共用归档准入与运行时身份核对。直接组件执行保持拒绝，安装、卸载和配置仍由领域发布协调器拥有；尚未接入批量 TaskPlan。实现与验证范围见[组件实施进度](RelaxKonOS.ComponentCenter.Design.md)。
 
 ### Squid、frpc 与 frps 只读接入（2026-10-25）
 
-目录中的 frp 已拆为独立 frpc/frps，不保留旧组件别名；各自由领域 GET 观测，frps 版本与程序所有权仍未知。Squid 保留领域安装/服务/待恢复状态，不将配置管理等同于包所有权。包冻结面板仅向已接入的 nginx 开放；新观测不改变批量接入或启动门槛。验证与后续事务缺口见[组件实施进度](RelaxKonOS.ComponentCenter.Progress.md)。
+目录中的 frp 已拆为独立 frpc/frps，不保留旧组件别名；各自由领域 GET 观测，frps 版本与程序所有权仍未知。Squid 保留领域安装/服务/待恢复状态，不将配置管理等同于包所有权。包冻结面板仅向已接入的 nginx 开放；新观测不改变批量接入或启动门槛。验证与后续事务缺口见[组件实施进度](RelaxKonOS.ComponentCenter.Design.md)。
 
 ### nginx 冻结安装接入台账（2026-10-25）
 
-Linux nginx 首次冻结安装从组件中心经产品提权进入统一安装台账，提供原键幂等提交、资源排他、阶段进度与重开观察。无台账 component execute 路由已删除；重启时不以当前健康推导原任务成功，返回中断待核对。Windows、包补偿及逐依赖制品证明尚未完成，详见[实施范围与验证](RelaxKonOS.ComponentCenter.Progress.md)。
+Linux nginx 首次冻结安装从组件中心经产品提权进入统一安装台账，提供原键幂等提交、资源排他、阶段进度与重开观察。无台账 component execute 路由已删除；重启时不以当前健康推导原任务成功，返回中断待核对。Windows、包补偿及逐依赖制品证明尚未完成，详见[实施范围与验证](RelaxKonOS.ComponentCenter.Design.md)。
 
 
 ## 桌面安装入口收口（2026-10-26）
 
-Windows/Linux 的第三方组件安装由组件中心统一承载；业务应用提供绑定原登录/宿主的导航。Mihomo 的重复运行时页已移除，Git 以现有 Linux 安装能力加入目录。组件列表、提交路径与能力边界见[实施进度](RelaxKonOS.ComponentCenter.Progress.md#桌面组件安装入口统一2026-10-26)。不扩大平台或多版本生命周期的已验证范围。
+Windows/Linux 的第三方组件安装由组件中心统一承载；业务应用提供绑定原登录/宿主的导航。Mihomo 的重复运行时页已移除，Git 以现有 Linux 安装能力加入目录。组件列表、提交路径与能力边界见[实施进度](RelaxKonOS.ComponentCenter.Design.md)。不扩大平台或多版本生命周期的已验证范围。
 
 
 ## 简约主界面与任务弹窗（2026-10-26）

@@ -4,7 +4,7 @@
 
 > 设置应用的当前功能、服务入口与限制见 [设置应用](RelaxKonOS.Settings.md)。本文定义目标、范围、协议、安全和恢复规则；下表分开记录已实现能力与设计中的能力。宿主写入的真实平台验收仍有未执行项。
 
-改造阶段与 UI 验收状态见 [Windows 11 风格改造进度](RelaxKonOS.Settings.Windows11.Progress.md)。
+改造阶段与 UI 验收状态见 [Windows 11 风格改造进度](RelaxKonOS.Settings.md)。
 
 ## 1. 当前能力与设计范围
 

@@ -17,4 +17,4 @@
 
 ## 验证与待办
 
-[实施与验证记录](RelaxKonOS.GitEditor.Progress.md)保留专项测试入口、平台验收结果，以及文件监听、跨重启草稿恢复等待办。服务端构建取消与镜像清理的失败语义及实机证据见[模块边界台账](../architecture/server-module-evidence/Git.md#43-mb-03-构建清理责任与测试机预检2026-11-06)。
+[实施与验证记录](RelaxKonOS.GitEditor.Specification.md)保留专项测试入口、平台验收结果，以及文件监听、跨重启草稿恢复等待办。服务端构建取消与镜像清理的失败语义及实机证据见[模块边界台账](../architecture/RelaxKonOS.ServerModuleBoundaries.Design.md)。

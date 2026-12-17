@@ -60,7 +60,7 @@ sudo bash deployment/linux/install-relaxkonos-privileged-helper-development.sh "
 
 ---
 
-2026-11-05 Terminal-T2 阶段验收：Windows 当前账号、Linux 本地同 UID 与当前 Helper 永久降权三条真实树路径各17项通过，含根先退出0/7、脱组后代、无关同身份进程保留和真实工作租约排空；真实 EPERM 失败保留路径与打开管道部分帧取消亦通过。Linux 本地每会话新增 .NET worker 有额外内存成本，不称作内存下降；完整证据、点样和仍开放的安装/崩溃矩阵由[模块边界设计 §40](../architecture/server-module-evidence/ModuleHost-Terminal.md#40-mb-06b-与-terminal-t2原生进程树验收2026-11-05)拥有。
+2026-11-05 Terminal-T2 阶段验收：Windows 当前账号、Linux 本地同 UID 与当前 Helper 永久降权三条真实树路径各17项通过，含根先退出0/7、脱组后代、无关同身份进程保留和真实工作租约排空；真实 EPERM 失败保留路径与打开管道部分帧取消亦通过。Linux 本地每会话新增 .NET worker 有额外内存成本，不称作内存下降；完整证据、点样和仍开放的安装/崩溃矩阵由[模块边界设计 §40](../architecture/RelaxKonOS.ServerModuleBoundaries.Design.md)拥有。
 
 ## 1. 定位
 
@@ -468,9 +468,9 @@ else
 
 ### Server资源基线（2026-11-05）
 
-当前Terminal会话/PTY、Linux独占worker及shell的分项成本与限制见[MB-01A报告](../architecture/RelaxKonOS.ServerModuleBaseline.20261105.md)与[全模块资源清单](../architecture/RelaxKonOS.ServerModuleResources.Inventory.md)。完整宿主启动/闲时与局部业务夹具分开记录；MB-01整体仍开放，不据对象释放、进程关闭或ALC检查声称生产内存下降。
+当前Terminal会话/PTY、Linux独占worker及shell的分项成本与限制见[MB-01A报告](../architecture/RelaxKonOS.ServerModuleBoundaries.Design.md)与[全模块资源清单](../architecture/RelaxKonOS.ServerModuleResources.Inventory.md)。完整宿主启动/闲时与局部业务夹具分开记录；MB-01整体仍开放，不据对象释放、进程关闭或ALC检查声称生产内存下降。
 
-2026-11-06 完整宿主使用 WebSocket 实测同一 Terminal 会话在断开后通过新连接附回、回放输出并关闭。Windows Personal 与 Linux User Mode 的结果，以及 Linux System 模式失败的退出回执见[MB-01B 报告](../architecture/RelaxKonOS.ServerModuleBaseline.20261106.md)。
+2026-11-06 完整宿主使用 WebSocket 实测同一 Terminal 会话在断开后通过新连接附回、回放输出并关闭。Windows Personal 与 Linux User Mode 的结果，以及 Linux System 模式失败的退出回执见[MB-01B 报告](../architecture/RelaxKonOS.ServerModuleBoundaries.Design.md)。
 
 ### 宿主异常与安装 Helper 验收（2026-11-06）
 
@@ -483,4 +483,4 @@ else
 
 三层拓扑续核使用同一已有正式安装。分别仅终止 Server 和 Helper，两组均从实际 PTY 输出取得根 shell、子和孙进程，故障前经系统查询核对两级父子关系及启动时刻，故障后独立确认三个原进程实例消失。Helper 组随后完整通过恢复检查。Server 组首次恢复检查在最终关闭会话时遇到 SSH 转发断开，独立恢复复测完整通过。原 Server 停止、Helper 运行的状态已恢复。证据分别保存在 `.artifacts/windows-terminal-deep-RelaxKonOSServer.log`、`.artifacts/windows-terminal-deep-RelaxKonOSPrivilegedHelper.log` 和 `.artifacts/windows-terminal-deep-recovery.log`。
 
-正式 0.2.7 → 0.2.8 安装链实机续核通过。升级后的正式服务分别注入 Server 与 Helper 单进程崩溃，两轮都从真实 PTY 读取孙进程标记并确认三个原进程实例退出。Helper 崩溃后，Core 仍拒绝关闭旧会话并保留未知清理责任。外部进程树观察不替代 Helper 退出帧。核对原树退出后，明确终止并启动测试 Core，两轮都验证了新会话的启动、读写、身份、并发及重连。原测试机安装的文件、ACL、SCM 注册和服务状态在验收后已恢复。[正式发行实机台账](../architecture/RelaxKonOS.ServerModuleV2.Progress.md)
+正式 0.2.7 → 0.2.8 安装链实机续核通过。升级后的正式服务分别注入 Server 与 Helper 单进程崩溃，两轮都从真实 PTY 读取孙进程标记并确认三个原进程实例退出。Helper 崩溃后，Core 仍拒绝关闭旧会话并保留未知清理责任。外部进程树观察不替代 Helper 退出帧。核对原树退出后，明确终止并启动测试 Core，两轮都验证了新会话的启动、读写、身份、并发及重连。原测试机安装的文件、ACL、SCM 注册和服务状态在验收后已恢复。[正式发行实机台账](../architecture/RelaxKonOS.ServerModuleDistribution.Design.md)

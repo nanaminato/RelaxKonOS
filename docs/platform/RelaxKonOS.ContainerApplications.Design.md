@@ -179,11 +179,11 @@ flowchart TD
 
 第 7.1 节通过后开放限范围预览。CA-01 至 CA-03 的完整实机证据齐备后正式开放受管多服务安装。正式目录按实际发布包记录受支持的版本、平台、真实业务健康、持久化及各项已开放的生命周期验证结果。
 
-实现切片、当前门禁与验收证据在[容器应用平台进度](RelaxKonOS.ContainerApplications.Progress.md)更新。
+实现切片、当前门禁与验收证据在[容器应用平台进度](RelaxKonOS.ContainerApplications.Design.md)更新。
 
 ### 首版之后的实施顺序
 
-第 7.1 节已在独立 WSL2 Linux Server 与专用 Engine 上复验。真实强制终止验证了可由原回执恢复活动修订，缺失回执时可以保留业务数据并阻止冲突写入。当前没有自动解除待核验门禁的操作。双服务实验覆盖安装与恢复，单服务实验覆盖兼容升级与保留重装。首版候选制品与发布流程见[发布评审方案](RelaxKonOS.ContainerApplications.PreviewRelease.md)。
+第 7.1 节已在独立 WSL2 Linux Server 与专用 Engine 上复验。真实强制终止验证了可由原回执恢复活动修订，缺失回执时可以保留业务数据并阻止冲突写入。当前没有自动解除待核验门禁的操作。双服务实验覆盖安装与恢复，单服务实验覆盖兼容升级与保留重装。首版候选制品与发布流程见[发布评审方案](RelaxKonOS.ContainerApplications.Design.md)。
 
 | 优先级 | 下一阶段工作 | 依赖 | 可验证的完成条件 |
 | --- | --- | --- | --- |

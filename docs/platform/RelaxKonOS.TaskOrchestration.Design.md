@@ -10,17 +10,34 @@
 
 RelaxKonOS 不应分别实现“组件安装器的一套批处理逻辑”和“脚本执行器的一套批处理逻辑”。两者应是同一任务编排平台的不同入口：
 
-```text
-Component Installer / Workloads ─┐
-RelaxKon Task Script / Recipe ───┼─> Planner ─> frozen TaskPlan ─> Preview ─> Approval ─> Task Executor
-Agent / CLI / API automation ────┘                                         │
-                                                                           ├─ ManagedRuntimes
-                                                                           ├─ Certificates
-                                                                           ├─ Proxy Server
-                                                                           ├─ Services
-                                                                           ├─ Firewall
-                                                                           ├─ Files / Users / Host settings
-                                                                           └─ other bounded domain APIs
+```mermaid
+flowchart LR
+    subgraph Entry["编排入口"]
+        E1["Component Installer / Workloads"]
+        E2["RelaxKon Task Script / Recipe"]
+        E3["Agent / CLI / API Automation"]
+    end
+
+    E1 --> Planner["Planner"]
+    E2 --> Planner
+    E3 --> Planner
+
+    Planner --> Plan["Frozen TaskPlan"]
+    Plan --> Preview["Preview"]
+    Preview --> Approval["Approval (逐步授权)"]
+    Approval --> Exec["Task Executor"]
+
+    subgraph Domains["受边界约束的领域 API"]
+        D1["ManagedRuntimes"]
+        D2["Certificates & Proxy Server"]
+        D3["Services & Firewall"]
+        D4["Files / Users / Host Settings"]
+    end
+
+    Exec --> D1
+    Exec --> D2
+    Exec --> D3
+    Exec --> D4
 ```
 
 核心不是“执行脚本”，而是把多个高层意图编译成一个**冻结、可预览、可授权、可恢复的 TaskPlan**。脚本、安装器和 Agent 只能产生意图或计划输入，不能直接绕过领域 API、权限模型、Helper 策略和审计。

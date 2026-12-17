@@ -64,7 +64,7 @@ Windows/macOS 的每个有网页内容的标签按需创建独立 `NativeWebView
 
 验证入口：`RelaxKonOS.ApplicationLayout.Tests --browser-only` 覆盖标签状态、分页、三种语言、两种主题和 1100/640/480px 三种宽度，并生成真实 Avalonia 布局截图。原生适配器的网页导航和平台资源释放仍需 Windows/macOS 实机验收。
 
-当前实施状态见 [优化进度台账](../development/RelaxKonOS.Optimization.Progress.md)。
+当前实施状态见 [优化进度台账](../architecture/RelaxKonOS.CodebaseOptimization.Design.md)。
 
 ## 维护规则
 

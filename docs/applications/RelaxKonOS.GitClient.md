@@ -20,7 +20,7 @@
 
 > 2026-12-15 · P2-01 执行环境。仓库服务直接执行和 Windows、Linux Helper 启动 Git 前清除继承的 GIT_* 变量，随后按策略配置进程和本次凭据。status、rev-parse 等检查关闭可选锁、按需拉取、文件监视器与凭据助手。显式写操作仍使用 Git 必需的锁。部署此变化需同步更新执行模块、共享协议程序集和 Helper。该策略不能单独保证任意仓库配置下零写入或零联网，工作树身份、授权与登记解耦仍在实施。
 
-> 2026-11-03 内存边界：Git 仓库、CLI 与构建实现已迁到 `ServerModules/RelaxKonOS.ServerModule.Git/`，由原 `relaxkonos.git` 运行时按代次加载/释放；台账格式、权限、静态路由和后台租约沿用当前契约。Host 通过窄端口持有元数据存储、当前身份、Helper 和冲突文件访问，仓库业务代码不再引用 EF/Server 实现。真实仓库与执行 DLL 的循环回收已验证，未宣称生产内存收益或真实 BuildKit 生命周期已验收。发布必须包含 `Modules/Git/RelaxKonOS.ServerModule.Git.dll` 及共享契约，缺失时调用明确失败；详见[边界实施记录](../architecture/server-module-evidence/Git.md#11-git-仓库实现与-host-端口2026-11-03mb-0203-后续)。
+> 2026-11-03 内存边界：Git 仓库、CLI 与构建实现已迁到 `ServerModules/RelaxKonOS.ServerModule.Git/`，由原 `relaxkonos.git` 运行时按代次加载/释放；台账格式、权限、静态路由和后台租约沿用当前契约。Host 通过窄端口持有元数据存储、当前身份、Helper 和冲突文件访问，仓库业务代码不再引用 EF/Server 实现。真实仓库与执行 DLL 的循环回收已验证，未宣称生产内存收益或真实 BuildKit 生命周期已验收。发布必须包含 `Modules/Git/RelaxKonOS.ServerModule.Git.dll` 及共享契约，缺失时调用明确失败；详见[边界实施记录](../architecture/RelaxKonOS.ServerModuleBoundaries.Design.md)。
 
 > **模块归属（2026-10-28）**：Git 客户端与源码构建归官方模块 `relaxkonos.git`，默认启用。设置 `Modules:Git:Enabled=false` 并重启后，`IGitRepositoryService`、`GitBuildService`、`/api/v1.0/git/*`（含 workspace/build 路由）与 `server.git` 能力一并消失，桌面项目编辑器因缺少该能力在启动前被拒绝。部署域通过 `IDeploymentImageBuildSource` 端口询问某次源码构建能否作为镜像来源，因此禁用 Git 时部署返回 `application-deployment.git_build_unavailable`(503)，不会误报「找不到镜像」，也不会改用归档来源。该开关不删除服务器上的仓库、构建账本或项目文件；详见[模块设计实施记录](../architecture/RelaxKonOS.ModulesAndExtensions.Design.md#git-模块与部署端口拆分2026-10-28)。
 
@@ -185,7 +185,7 @@ IGitRepositoryService (接口)
 
 源码构建在写入队列记录前取得当前代次的独立后台租约。HTTP 返回或断连不取消已受理构建，重复幂等键返回原记录，不创建第二个工作租约。租约持续到终态台账、操作自有镜像清理及命令进程收尾完成；宿主停止通过独立令牌触发中断并等待清理，记录 interrupted，与用户显式取消区分。台账无法读取时 CanUnload 阻止释放；终态持久化或进程收尾无法确认时保留恢复阻止，不能靠重新加载实例伪装干净。
 
-命令执行器在取消或输出处理失败后先终止并等待 CLI 子进程退出，再向调用方返回。Linux 私有 BuildKit 已验证真实构建、取消后的操作标签清理及 Server 进程中断后的原回执。模块停用预览、提交重检及禁用启动只读检查同一台账。queued、running、派发或进程清理结果未知的 interrupted 以及损坏台账均阻止停用。清理租约持续到实际收尾结束。只读检查保持原记录，未收尾记录通过模块目录显示。台账读取和写入上限为 32 MiB，重复字段和未知状态均拒绝。见 [BuildKit 联合证据](../architecture/server-module-evidence/Git.md#mb-03-真实-buildkit-构建取消与原回执)。
+命令执行器在取消或输出处理失败后先终止并等待 CLI 子进程退出，再向调用方返回。Linux 私有 BuildKit 已验证真实构建、取消后的操作标签清理及 Server 进程中断后的原回执。模块停用预览、提交重检及禁用启动只读检查同一台账。queued、running、派发或进程清理结果未知的 interrupted 以及损坏台账均阻止停用。清理租约持续到实际收尾结束。只读检查保持原记录，未收尾记录通过模块目录显示。台账读取和写入上限为 32 MiB，重复字段和未知状态均拒绝。见 [BuildKit 联合证据](../architecture/RelaxKonOS.ServerModuleBoundaries.Design.md)。
 
 ### 4.2 `git` 调用与 porcelain 输出
 
@@ -221,7 +221,7 @@ IGitRepositoryService (接口)
 | revert | 若会产生冲突，返回冲突文件，不自动提交 | 客户端提示冲突需手动解决 |
 | 取消收藏 | 按当前用户、收藏 ID 和修订号删除偏好，工作树不变 | 独立操作 |
 
-Windows 直接执行与 Linux 共用无 BOM、LF 换行的 `#!/bin/sh` askpass 脚本；Windows 由 Git for Windows 自带的 shell 执行，避免 CMD 的 BOM、代码页与特殊字符展开破坏凭据。回归测试通过真实 `git credential fill` 验证普通凭据、中文及 shell 特殊字符，禁用宿主 credential helper，不访问真实凭据库或远端。Windows Helper 同样使用该脚本，并在目标用户私有临时目录中创建；Git 以用户 primary token 启动，挂入 kill-on-close Job Object 后才运行，超时、输出超限或 Helper 退出时回收整个进程树。Helper 模式不以 Server 的 PATH 判定 Git 可用性；Windows Helper 从目标用户的 PATH 解析绝对 `git.exe` 路径，版本探测在其家目录执行。普通用户令牌原生集成测试，以及 Windows Server 2022 上普通用户与 Administrator 的真实 LocalService → LocalSystem → S4U Git 专项均已通过，详见 [Windows Helper Git 验收](RelaxKonOS.GitClient.WindowsAcceptance.md)。S4U 网络登录下的 OS Credential Manager 不可用，应用显式/加密保存凭据的 push/clone 已实测；不保证交互 SSH agent 或映射盘可用，HTTPS fetch/pull 已补齐应用保存凭据的复用，并通过同一测试主机的真实 HTTPS 拉取验收。
+Windows 直接执行与 Linux 共用无 BOM、LF 换行的 `#!/bin/sh` askpass 脚本；Windows 由 Git for Windows 自带的 shell 执行，避免 CMD 的 BOM、代码页与特殊字符展开破坏凭据。回归测试通过真实 `git credential fill` 验证普通凭据、中文及 shell 特殊字符，禁用宿主 credential helper，不访问真实凭据库或远端。Windows Helper 同样使用该脚本，并在目标用户私有临时目录中创建；Git 以用户 primary token 启动，挂入 kill-on-close Job Object 后才运行，超时、输出超限或 Helper 退出时回收整个进程树。Helper 模式不以 Server 的 PATH 判定 Git 可用性；Windows Helper 从目标用户的 PATH 解析绝对 `git.exe` 路径，版本探测在其家目录执行。普通用户令牌原生集成测试，以及 Windows Server 2022 上普通用户与 Administrator 的真实 LocalService → LocalSystem → S4U Git 专项均已通过，详见 [Windows Helper Git 验收](RelaxKonOS.GitClient.md)。S4U 网络登录下的 OS Credential Manager 不可用，应用显式/加密保存凭据的 push/clone 已实测；不保证交互 SSH agent 或映射盘可用，HTTPS fetch/pull 已补齐应用保存凭据的复用，并通过同一测试主机的真实 HTTPS 拉取验收。
 
 **审计**：所有写操作记录操作者、时间、仓库、动作、结果（不记录 commit message 之外的文件内容、不记录凭据）。
 
@@ -616,7 +616,7 @@ Server、Helper 使用当前 user-execution 1.5 协议，`FileReadText` 在实�
 | POST | `/worktrees/{worktreeRef}/patch/apply` | 输入服务器上补丁的绝对路径；先 check 再 apply，不使用 unsafe-paths |
 | POST | `/clone` | 克隆至服务器上的目标绝对路径；返回操作结果与目标路径，随后重新解析，可提示 HTTPS 凭据重试 |
 
-所有变更使用有效身份和仓库级写锁；读结果在项目切换后丢弃，延迟对话框不得改变其他仓库。仓库锁无法协调外部 Git 进程或多个宿主进程的跨工作树事务，克隆仍受既有 30 秒 Git 进程超时约束。Windows 本地临时仓库验证结果与远程/Helper 尚未验收的范围见 [实施记录](./RelaxKonOS.GitEditor.Progress.md)。
+所有变更使用有效身份和仓库级写锁；读结果在项目切换后丢弃，延迟对话框不得改变其他仓库。仓库锁无法协调外部 Git 进程或多个宿主进程的跨工作树事务，克隆仍受既有 30 秒 Git 进程超时约束。Windows 本地临时仓库验证结果与远程/Helper 尚未验收的范围见 [实施记录](RelaxKonOS.GitEditor.Specification.md)。
 
 ## 底部 Git 多标签与日志
 
@@ -648,26 +648,26 @@ SSH 继续使用宿主 SSH 配置，HTTP 和本地传输不附带 HTTPS 令牌�
 
 ### 桌面安装入口（2026-10-26）
 
-本应用的宿主组件安装已移至组件中心，应用内不再提供安装、更新、修复、回退或卸载入口，也不保留常驻横幅；设置页的共享“组件依赖”区显示宿主实测状态并提供跳转（Project Editor 为“工具 → 组件依赖”）。业务配置与服务管理保留。各平台安装能力、冻结计划与台账路径见[组件中心实施进度](../platform/RelaxKonOS.ComponentCenter.Progress.md#桌面组件安装入口统一2026-10-26)。此项仅集中入口，不扩大运行时、信任来源、多版本更新或平台验收范围。
+本应用的宿主组件安装已移至组件中心，应用内不再提供安装、更新、修复、回退或卸载入口，也不保留常驻横幅；设置页的共享“组件依赖”区显示宿主实测状态并提供跳转（Project Editor 为“工具 → 组件依赖”）。业务配置与服务管理保留。各平台安装能力、冻结计划与台账路径见[组件中心实施进度](../platform/RelaxKonOS.ComponentCenter.Design.md)。此项仅集中入口，不扩大运行时、信任来源、多版本更新或平台验收范围。
 
 2026-10-29：Project Editor 没有设置页，依赖区从“工具 → 组件依赖”以对话框打开；“Git 引擎不可用”对话框不再有安装按钮，只保留重新检测与退出，并说明安装只在组件中心进行。进入应用时通用启动门禁读取 `GET /components/git/state`：缺失时提示并可跳转，未知/无权限不跳转。Windows 仍只观测已有 Git 程序，组件中心不声明可安装版本。
 
-构建运行时在调用 BuildKit 前先持久化派发检查点。重启时，能证明未派发且无预检 CLI 清理责任的记录沿用原 ID 并持久化为 interrupted，同键只读回原结果。已可能派发、预检中断或缺少检查点的记录继续保留恢复门禁，仍可查询原回执。能证明未派发的记录收尾后可按正常门禁唤醒或卸载 Git。见[构建派发恢复台账](../architecture/server-module-evidence/Git.md#mb-03-git-构建派发检查点与重启对账)。
+构建运行时在调用 BuildKit 前先持久化派发检查点。重启时，能证明未派发且无预检 CLI 清理责任的记录沿用原 ID 并持久化为 interrupted，同键只读回原结果。已可能派发、预检中断或缺少检查点的记录继续保留恢复门禁，仍可查询原回执。能证明未派发的记录收尾后可按正常门禁唤醒或卸载 Git。见[构建派发恢复台账](../architecture/RelaxKonOS.ServerModuleBoundaries.Design.md)。
 
 
 ### Server资源基线（2026-11-05）
 
-当前Git资源所有权、真实本地CLI/手动休眠与再唤醒测量见[MB-01A报告](../architecture/RelaxKonOS.ServerModuleBaseline.20261105.md)与[全模块资源清单](../architecture/RelaxKonOS.ServerModuleResources.Inventory.md)。完整宿主启动/闲时与局部业务夹具分开记录；MB-01整体仍开放，不据对象释放、进程关闭或ALC检查声称生产内存下降。
+当前Git资源所有权、真实本地CLI/手动休眠与再唤醒测量见[MB-01A报告](../architecture/RelaxKonOS.ServerModuleBoundaries.Design.md)与[全模块资源清单](../architecture/RelaxKonOS.ServerModuleResources.Inventory.md)。完整宿主启动/闲时与局部业务夹具分开记录；MB-01整体仍开放，不据对象释放、进程关闭或ALC检查声称生产内存下降。
 
 ### 完整宿主基线（2026-11-06）
 
-Windows 与 Linux 完整宿主均实测了认证后的仓库列表、300 秒自然 Dormant 和第二代唤醒。本轮使用空仓库列表，非空工作树与真实构建属于独立验收。[MB-01B 报告](../architecture/RelaxKonOS.ServerModuleBaseline.20261106.md)
+Windows 与 Linux 完整宿主均实测了认证后的仓库列表、300 秒自然 Dormant 和第二代唤醒。本轮使用空仓库列表，非空工作树与真实构建属于独立验收。[MB-01B 报告](../architecture/RelaxKonOS.ServerModuleBoundaries.Design.md)
 
 
-2026-11-06 MB-03 预检复核：测试账户创建非特权 user namespace 仍失败。真实构建中的取消、断连、原回执恢复及 ALC 联合验收等待专属 rootless builder 和受信 HTTPS 仓库。 [验收台账 §50](../architecture/server-module-evidence/Milestones.md#50-mb-0305-隔离测试设施复核2026-11-06)
+2026-11-06 MB-03 预检复核：测试账户创建非特权 user namespace 仍失败。真实构建中的取消、断连、原回执恢复及 ALC 联合验收等待专属 rootless builder 和受信 HTTPS 仓库。 [验收台账 §50](../architecture/RelaxKonOS.ServerModuleBoundaries.Design.md)
 
 Git 构建只接受报告单一指定容器端点的专用 remote builder。Linux Release 已验证相似容器名和附加节点在准入前被拒绝。独立 Engine 上的 RootlessKit 仍受宿主用户命名空间限制，实际构建取消与恢复尚待实机联合验收。
 
-Linux 私有 Engine 的 rootless BuildKit 已通过受信 HTTPS 源构建、在途取消与清理、原操作中断恢复。构建门禁检查唯一 remote 节点、容器资源、指定网络及挂载限制。已派发结果未知时，同键返回原 Interrupted 回执，新键仍受保护。见[真实 BuildKit 验收](../architecture/server-module-evidence/Git.md#mb-03-真实-buildkit-构建取消与原回执)。
+Linux 私有 Engine 的 rootless BuildKit 已通过受信 HTTPS 源构建、在途取消与清理、原操作中断恢复。构建门禁检查唯一 remote 节点、容器资源、指定网络及挂载限制。已派发结果未知时，同键返回原 Interrupted 回执，新键仍受保护。见[真实 BuildKit 验收](../architecture/RelaxKonOS.ServerModuleBoundaries.Design.md)。
 
-完整认证 HTTP 已实测客户端丢弃受理响应后按原键查询。真实构建继续运行，终态及日志按原 ID 可读。见 [Git HTTP 实测](../architecture/server-module-evidence/Git.md#mb-03-完整认证-git-http-的-buildkit-原回执)。
+完整认证 HTTP 已实测客户端丢弃受理响应后按原键查询。真实构建继续运行，终态及日志按原 ID 可读。见 [Git HTTP 实测](../architecture/RelaxKonOS.ServerModuleBoundaries.Design.md)。

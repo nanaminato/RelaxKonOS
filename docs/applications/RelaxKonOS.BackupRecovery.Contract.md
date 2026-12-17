@@ -43,4 +43,4 @@ AD08-T6 必须在活跃数据库、损坏对象、空间不足和密钥丢失场
 
 ## PostgreSQL 同安装维护恢复点边界（2026-11-17）
 
-[DB-06](RelaxKonOS.DatabaseManager.PostgreSql.DB06.md) 与 [DB-07A](RelaxKonOS.DatabaseManager.PostgreSql.DB07.md)的停机副本由数据库 Helper 拥有，仅在原安装、原实例及版本/凭据门禁下使用；DB-07A 增加显式持续授权的调度与自动副本保留。它们不写入本契约的可移植加密对象清单，不代表 APP-001 已支持数据库在线备份或跨安装恢复。本契约的加密密钥、数据库专用适配与秘密重绑定前置条件不变。
+[DB-06](RelaxKonOS.DatabaseManager.Design.md) 与 [DB-07A](RelaxKonOS.DatabaseManager.Design.md)的停机副本由数据库 Helper 拥有，仅在原安装、原实例及版本/凭据门禁下使用；DB-07A 增加显式持续授权的调度与自动副本保留。它们不写入本契约的可移植加密对象清单，不代表 APP-001 已支持数据库在线备份或跨安装恢复。本契约的加密密钥、数据库专用适配与秘密重绑定前置条件不变。

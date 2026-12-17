@@ -239,7 +239,7 @@ RelaxKonOS.ServerModules.Tests --module-package-linux-acceptance \
 - `Tests/ServerModules --module-resource-checks`：44 项通过，覆盖根策略 camelCase/未知字段/越界动作/重复根、文件与数据计划冻结、内容不落盘、重启后 write 过期、路径越界、目录/缺失状态、声明上限、`set-mode`/`restore` 拒绝、Helper PlanChanged、持久化 file/data 身份篡改与跨类别串用拒绝。
 - Linux 实机（`ubuntu:24.04` root 容器，x86_64）`--module-resource-linux-acceptance`：13 项通过，覆盖真实 root 策略加载、原子配置发布、摘要复核、漂移拒绝、operationId 重放拒绝、配置删除、数据摘要、备份 manifest、保留回执、精确根清空、重放拒绝、根撤销后的查询与旧计划拒绝。日志：`.artifacts/module-resource-ubuntu-acceptance-20261101.log`。
 - Linux 实机（`ubuntu:24.04` root 容器，`mysql-server` 8.0）`--module-mysql-linux-acceptance --install`：14 项通过，覆盖真实 apt 安装、MySQL 启动、Helper 配置发布、真实 `max_connections=123` 生效、停止后数据摘要冻结、备份与保留、真实 `apt-get remove` 保留配置/数据、配置与数据在卸载后仍存在、确认后的数据清空与配置删除。包与服务步骤由宿主 `apt-get`/`service` 执行，文件/数据动作由 Helper 执行；本项不新增 `service.manage`/`package.manage` 的 Windows 或 Ubuntu 26.04 证据。日志：`.artifacts/module-mysql-ubuntu-acceptance-20261101.log`。
-- 完整 ServerModules 回归与现有包/服务定向检查继续通过；具体计数见 [v2 实施记录](RelaxKonOS.ServerModuleV2.Progress.md)。
+- 完整 ServerModules 回归与现有包/服务定向检查继续通过；具体计数见 [v2 实施记录](RelaxKonOS.ServerModuleDistribution.Design.md)。
 
 **仍未交付**：Windows 文件/数据适配器与 MSI 生命周期；`restore` 的原子恢复与补偿；`set-mode`/`set-owner`；配置内容中的秘密值（必须等 DC-04 的目的限定秘密通道）；真实 Ubuntu 26.04 主机与 Windows System/User Mode 组合验收。文件/数据常设许可由 DC-05 交付，但受限于其风险矩阵。容器验收不能替代这些平台的实机结论。
 
@@ -299,7 +299,7 @@ RelaxKonOS.ServerModules.Tests --module-package-linux-acceptance \
 
 - `--module-privilege-checks`：**106 项 PASS**，覆盖常设范围矩阵、禁止动作、文件摘要绑定、内容不匹配拒绝、后台 package/data-preserve/app-query 派发、到期、模块更新/信任撤销失效、撤销竞态（派发中撤销等待、撤销后拒绝）以及许可存储/审计。
 - 原有服务动作两平台真实后台 Helper 验收继续有效；DC-05 新增类别使用既有计划/Helper 适配器，未新增任意命令入口。
-- 完整 ServerModules 回归与 `dotnet build RelaxKonOS.sln` 结果见 [v2 实施记录](RelaxKonOS.ServerModuleV2.Progress.md)。
+- 完整 ServerModules 回归与 `dotnet build RelaxKonOS.sln` 结果见 [v2 实施记录](RelaxKonOS.ServerModuleDistribution.Design.md)。
 - 仍未交付：Windows 新类别后台实测；数据备份/删除、文件删除、包移除、凭据轮换的常设许可（按设计始终逐次确认）；许可范围的可视化按类别细化；真实 Ubuntu 26.04/Windows System/User Mode 组合验收。
 
 ### DC-06 高信任扩展评审结论（2026-11-01）
@@ -314,7 +314,7 @@ RelaxKonOS.ServerModules.Tests --module-package-linux-acceptance \
 - `ModuleHighTrustExtensions:Enabled=true`、非布尔值或 allowlist 设置使 Server 启动失败；缺省和显式 `Enabled=false` 保持拒绝。
 - 普通能力缺少适配器时明确失败，不会自动升级为高信任执行。
 
-验证：`--module-high-trust-checks` 覆盖配置守卫、拒绝码、类别缺失、协议形状与清单字段拒绝；完整回归计数见 [v2 实施记录](RelaxKonOS.ServerModuleV2.Progress.md)。未完成真实隔离/逃逸/失败终止实测，因此不宣称高信任执行可用。
+验证：`--module-high-trust-checks` 覆盖配置守卫、拒绝码、类别缺失、协议形状与清单字段拒绝；完整回归计数见 [v2 实施记录](RelaxKonOS.ServerModuleDistribution.Design.md)。未完成真实隔离/逃逸/失败终止实测，因此不宣称高信任执行可用。
 
 ## 11. 关联文档
 
@@ -324,4 +324,4 @@ RelaxKonOS.ServerModules.Tests --module-package-linux-acceptance \
 - [受管运行时设计](../platform/RelaxKonOS.ManagedRuntimes.Design.md)
 - [统一特权 Helper 架构](privileged-helper.md)
 - [高信任扩展评审（DC-06）](RelaxKonOS.HighTrustModuleExtensions.Review.md)
-- [v2 实施记录](RelaxKonOS.ServerModuleV2.Progress.md)
+- [v2 实施记录](RelaxKonOS.ServerModuleDistribution.Design.md)

@@ -6,7 +6,7 @@ Run the focused checks with:
 dotnet run --project Tests/PostgreSql/RelaxKonOS.PostgreSql.Tests.csproj
 ```
 
-The suite uses the public Ubuntu 24.04 amd64 APT outputs captured on 2026-11-16. It verifies the exact artifact/dependency freeze, source and platform refusals, unknown inventory, external installation protection and initialization inputs. Fixture contents are historical evidence, not a production version catalog or trust store. Signature/download evidence and platform limits are recorded in [DB-01](../../docs/applications/RelaxKonOS.DatabaseManager.PostgreSql.DB01.md).
+The suite uses the public Ubuntu 24.04 amd64 APT outputs captured on 2026-11-16. It verifies the exact artifact/dependency freeze, source and platform refusals, unknown inventory, external installation protection and initialization inputs. Fixture contents are historical evidence, not a production version catalog or trust store. Signature/download evidence and platform limits are recorded in [DB-01](../../docs/applications/RelaxKonOS.DatabaseManager.Design.md).
 
 The native smoke test requires a **disposable** Ubuntu 24.04 container labelled `relaxkonos.task=db01`, with no mounts or published ports, and PostgreSQL 16 packages already installed. Never label an existing application container for this purpose. It creates a fixed private test instance, exercises the generated initialization arguments, performs authenticated native checks and stops the instance. The stopped data stays in the disposable container until that container is removed. Re-running against the same data is deliberately refused.
 
@@ -19,7 +19,7 @@ Credentials are generated per run, passed through stdin, kept in a mode-0600 fil
 
 ## DB-02 product-path checks
 
-The product implementation and evidence are recorded in [DB-02](../../docs/applications/RelaxKonOS.DatabaseManager.PostgreSql.DB02.md). The older `native-smoke.py` above tests initialization arguments only. The new `native-helper-smoke.py` executes the actual Helper dispatcher and durable native transaction in separate processes with real systemd and PostgreSQL.
+The product implementation and evidence are recorded in [DB-02](../../docs/applications/RelaxKonOS.DatabaseManager.Design.md). The older `native-smoke.py` above tests initialization arguments only. The new `native-helper-smoke.py` executes the actual Helper dispatcher and durable native transaction in separate processes with real systemd and PostgreSQL.
 
 Focused suites (also registered in `Tools/tests.json`):
 
@@ -55,7 +55,7 @@ The smoke test checks that the explicit install plan resolves the package candid
 
 ## DB-03 accounts and normal password rotation
 
-See [DB-03 implementation and acceptance](../../docs/applications/RelaxKonOS.DatabaseManager.PostgreSql.DB03.md). After initializing a **fresh fixture using the current build** with the DB-02 product-path commands above, run:
+See [DB-03 implementation and acceptance](../../docs/applications/RelaxKonOS.DatabaseManager.Design.md). After initializing a **fresh fixture using the current build** with the DB-02 product-path commands above, run:
 
 ```powershell
 docker cp Tests/PostgreSql/native-accounts-smoke.py relaxkonos-db02-test:/opt/native-accounts-smoke.py
@@ -66,7 +66,7 @@ The script requires the same disposable marker and executes the real Helper thro
 
 ## DB-04 administrator identity recovery
 
-See [DB-04 scope and evidence](../../docs/applications/RelaxKonOS.DatabaseManager.PostgreSql.DB04.md). Use the same fresh disposable systemd fixture, current binary and DB-02 initialization. The script intentionally breaks the fixture administrator and terminates a real Helper process; never use an existing host.
+See [DB-04 scope and evidence](../../docs/applications/RelaxKonOS.DatabaseManager.Design.md). Use the same fresh disposable systemd fixture, current binary and DB-02 initialization. The script intentionally breaks the fixture administrator and terminates a real Helper process; never use an existing host.
 
 ```powershell
 docker cp Tests/PostgreSql/native-admin-recovery-smoke.py relaxkonos-db02-test:/opt/native-admin-recovery-smoke.py
@@ -80,7 +80,7 @@ Normal/failure checks: 17, or 24 when DB-03 accounts already exist; add one if a
 
 ## DB-05 scoped remote TLS
 
-[DB-05](../../docs/applications/RelaxKonOS.DatabaseManager.PostgreSql.DB05.md) owns the implementation boundaries and evidence. Create a fresh systemd fixture named `relaxkonos-db05` with label `relaxkonos.task=db05`, no bind mounts or public ports, current Helper binaries, and the same DB-02 initialization marker and smoke. Install `nftables openssl iproute2` **inside the fixture only**. Create two fresh client containers from `postgres:18-bookworm` with entrypoint `sleep infinity`, names `relaxkonos-db05-allowed` / `relaxkonos-db05-denied`, label `relaxkonos.task=db05-client`, no binds or port mappings. The client image creates an anonymous volume; remove it with these disposable containers.
+[DB-05](../../docs/applications/RelaxKonOS.DatabaseManager.Design.md) owns the implementation boundaries and evidence. Create a fresh systemd fixture named `relaxkonos-db05` with label `relaxkonos.task=db05`, no bind mounts or public ports, current Helper binaries, and the same DB-02 initialization marker and smoke. Install `nftables openssl iproute2` **inside the fixture only**. Create two fresh client containers from `postgres:18-bookworm` with entrypoint `sleep infinity`, names `relaxkonos-db05-allowed` / `relaxkonos-db05-denied`, label `relaxkonos.task=db05-client`, no binds or port mappings. The client image creates an anonymous volume; remove it with these disposable containers.
 
 ```powershell
 python Tests/PostgreSql/native-remote-smoke.py relaxkonos-db05 relaxkonos-db05-allowed relaxkonos-db05-denied --fault
@@ -92,7 +92,7 @@ For a normal external host, use `Tools/postgresql-remote-probe.py` with a JSON r
 
 ## DB-06 patch maintenance, backups and removal
 
-See [DB-06 scope and evidence](../../docs/applications/RelaxKonOS.DatabaseManager.PostgreSql.DB06.md). Use a fresh labelled Ubuntu 24.04 systemd fixture with no bind mounts or published ports, the current published test executor at `/opt/acceptance`, the DB-02 marker, and the completed DB-02 native baseline. Copy `native-maintenance-smoke.py` and `native-accounts-smoke.py` to `/opt`.
+See [DB-06 scope and evidence](../../docs/applications/RelaxKonOS.DatabaseManager.Design.md). Use a fresh labelled Ubuntu 24.04 systemd fixture with no bind mounts or published ports, the current published test executor at `/opt/acceptance`, the DB-02 marker, and the completed DB-02 native baseline. Copy `native-maintenance-smoke.py` and `native-accounts-smoke.py` to `/opt`.
 
 ```powershell
 docker exec relaxkonos-db06 python3 /opt/native-maintenance-smoke.py --old-fixture
@@ -114,7 +114,7 @@ docker exec relaxkonos-db06 python3 /opt/native-maintenance-smoke.py --after-res
 
 ## DB-07A automatic offline recovery points and retention
 
-See [DB-07A scope and evidence](../../docs/applications/RelaxKonOS.DatabaseManager.PostgreSql.DB07.md). Create a fresh disposable fixture named `relaxkonos-db07`, labelled `relaxkonos.task=db07`, using the DB-02 systemd image, current published executor, no bind mounts and no published ports. Set the same DB-02 disposable marker and complete the native DB-02 baseline. Copy `native-backup-automation-smoke.py` and `native-accounts-smoke.py` into `/opt`. These tests stop the fixture database, inject faults, restore data and ultimately uninstall/delete the fixture instance; never use a real application host.
+See [DB-07A scope and evidence](../../docs/applications/RelaxKonOS.DatabaseManager.Design.md). Create a fresh disposable fixture named `relaxkonos-db07`, labelled `relaxkonos.task=db07`, using the DB-02 systemd image, current published executor, no bind mounts and no published ports. Set the same DB-02 disposable marker and complete the native DB-02 baseline. Copy `native-backup-automation-smoke.py` and `native-accounts-smoke.py` into `/opt`. These tests stop the fixture database, inject faults, restore data and ultimately uninstall/delete the fixture instance; never use a real application host.
 
 ```powershell
 docker exec relaxkonos-db07 python3 /opt/native-backup-automation-smoke.py --normal
@@ -135,7 +135,7 @@ Wait until systemd is ready after each restart before continuing. Fault context 
 
 ## DB-07B explicit major migration
 
-See [DB-07B scope and evidence](../../docs/applications/RelaxKonOS.DatabaseManager.PostgreSql.DB07B.md). Publish the current test executor and create a **fresh disposable** Ubuntu 24.04 amd64 systemd container with task label `relaxkonos.task=db07b`, no bind mounts or public ports. Use the DB-02 marker and native baseline above. Install `ca-certificates` from the signed Ubuntu repository **inside the fixture** as an HTTPS prerequisite; the product does not install it through a read-only plan. Run the DB-03 accounts smoke first to include real managed roles and permissions. Copy `native-major-migration-smoke.py` to `/opt`.
+See [DB-07B scope and evidence](../../docs/applications/RelaxKonOS.DatabaseManager.Design.md). Publish the current test executor and create a **fresh disposable** Ubuntu 24.04 amd64 systemd container with task label `relaxkonos.task=db07b`, no bind mounts or public ports. Use the DB-02 marker and native baseline above. Install `ca-certificates` from the signed Ubuntu repository **inside the fixture** as an HTTPS prerequisite; the product does not install it through a read-only plan. Run the DB-03 accounts smoke first to include real managed roles and permissions. Copy `native-major-migration-smoke.py` to `/opt`.
 
 Normal path on one fresh fixture:
 

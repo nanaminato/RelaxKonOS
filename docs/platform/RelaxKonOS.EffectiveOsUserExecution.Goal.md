@@ -351,7 +351,7 @@ Linux 上用 root（或任何 UID < 1000 的账户、nobody）登录时，认证
 - [x] `RelaxKonOS.WindowsGit.Tests`：16 项 Windows 原生检查通过，包括真实 Git 初始化/提交、中文与特殊字符、子进程 SID、本地 HTTP challenge 凭据、闭合参数拒绝、取消与后代进程终止、输出超限、预取消；普通测试使用当前账户的受限 token，不冒充 S4U 服务验收。
 - [x] `RelaxKonOS.GitWorkspace.Tests`：64 项通过，并执行 Helper 注册/凭据传递/引擎探测身份回归，确认不访问 Server 的 Git PATH。
 - [x] 保存的推送凭据可复用于 HTTPS fetch/pull 和非当前分支更新；按有效下载 URL（含 insteadOf）、用户及 authority 选择。新增离线 URL 解析的受限 Helper 命令形状，应用令牌禁用宿主 credential helper。Windows 两账户实际内容拉取与 URL 重写验收通过，扩展的本地权限/凭据路由回归及 17 项原生检查通过。
-- [x] 用户授权的 Windows Server 2022 主机已部署当前自包含 Server（LocalService）与 Helper（LocalSystem），普通账户 codexdev 与 Administrator 各 20 项真实 API Git 检查通过；双向仓库/目录隔离、错误凭据拒绝、日志去敏及真实 SYSTEM/S4U 启动均通过。详见 [Git 专项验收](../applications/RelaxKonOS.GitClient.WindowsAcceptance.md)。仅该测试主机显式打开用户执行能力门，产品默认值未改变。
+- [x] 用户授权的 Windows Server 2022 主机已部署当前自包含 Server（LocalService）与 Helper（LocalSystem），普通账户 codexdev 与 Administrator 各 20 项真实 API Git 检查通过；双向仓库/目录隔离、错误凭据拒绝、日志去敏及真实 SYSTEM/S4U 启动均通过。详见 [Git 专项验收](../applications/RelaxKonOS.GitClient.md)。仅该测试主机显式打开用户执行能力门，产品默认值未改变。
 - [ ] 更多普通账户及完整文件执行的并发、服务重启与 profile 生命周期矩阵仍待验收。OS Credential Manager 在该 S4U 会话下不可用；应用加密保存凭据的 HTTPS push/clone/fetch/pull 及非当前分支更新已实测；交互 SSH agent 和映射盘未验收。
 
 复现命令：`dotnet run --project Tests/Server/RelaxKonOS.WindowsGit.Tests`；受控 LocalSystem 测试宿主可加 `-- --s4u <SID> <MACHINE\user> <profile>` 检查真实 S4U 分发。已安装服务的 `RelaxKonOS.Server.Tests --installed-windows-user-execution <helper-config> <SID> <MACHINE\user> <profile>` 也已补 Git 版本检查；该聚合工程本轮未运行，真实服务验收通过独立的用户 HTTP API 测试与 SYSTEM/S4U 检查完成。Server.Tests 整体构建受既有 `NetworkProxyTunnelChecks` 对已移除 Mihomo API 的引用阻塞；本轮 Git 注册检查已接入可独立构建的 GitWorkspace 测试工程。

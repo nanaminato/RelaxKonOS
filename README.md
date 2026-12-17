@@ -338,7 +338,7 @@ dotnet run
 | [RelaxKonOS.PortForwarding.md](./docs/applications/RelaxKonOS.PortForwarding.md) | SSH 端口转发、本机 loopback 隧道 |
 | [RelaxKonOS.TaskManager.md](./docs/applications/RelaxKonOS.TaskManager.md) | 任务管理器、系统指标、进程管理、SignalR 推送重写 |
 | [RelaxKonOS.ComponentCenter.Design.md](./docs/platform/RelaxKonOS.ComponentCenter.Design.md) | 组件中心、逐组件接入与平台验收边界 |
-| [RelaxKonOS.ComponentCenter.Progress.md](./docs/platform/RelaxKonOS.ComponentCenter.Progress.md) | 组件中心、逐组件接入与平台验收边界 |
+| [RelaxKonOS.ComponentCenter.Progress.md](docs/platform/RelaxKonOS.ComponentCenter.Design.md) | 组件中心、逐组件接入与平台验收边界 |
 | [RelaxKonOS.Tailscale.Design.md](./docs/applications/RelaxKonOS.Tailscale.Design.md) | Tailscale 设备、登录、连接控制与生命周期实施状态 |
 | [RelaxKonOS.DockerManager.md](./docs/applications/RelaxKonOS.DockerManager.md) | Docker 管理器、容器/镜像/Stack/网络/卷 |
 | [RelaxKonOS.ApplicationDeployment.Design.md](./docs/applications/RelaxKonOS.ApplicationDeployment.Design.md) | 容器化应用部署、模板契约、状态机与恢复语义 |

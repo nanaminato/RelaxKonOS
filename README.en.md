@@ -338,7 +338,7 @@ The client will open a login dialog. Enter your host system username and passwor
 | [RelaxKonOS.PortForwarding.md](./docs/applications/RelaxKonOS.PortForwarding.md) | SSH port forwarding, local loopback tunnels |
 | [RelaxKonOS.TaskManager.md](./docs/applications/RelaxKonOS.TaskManager.md) | Task manager, system metrics, process management, SignalR push rewrite |
 | [RelaxKonOS.ComponentCenter.Design.md](./docs/platform/RelaxKonOS.ComponentCenter.Design.md) | Component Center, per-component integration and platform acceptance boundaries |
-| [RelaxKonOS.ComponentCenter.Progress.md](./docs/platform/RelaxKonOS.ComponentCenter.Progress.md) | Component Center, per-component integration and platform acceptance boundaries |
+| [RelaxKonOS.ComponentCenter.Progress.md](docs/platform/RelaxKonOS.ComponentCenter.Design.md) | Component Center, per-component integration and platform acceptance boundaries |
 | [RelaxKonOS.Tailscale.Design.md](./docs/applications/RelaxKonOS.Tailscale.Design.md) | Tailscale peers, sign-in, connection controls and lifecycle implementation status |
 | [RelaxKonOS.DockerManager.md](./docs/applications/RelaxKonOS.DockerManager.md) | Docker manager, container/image/Stack/network/volume |
 | [RelaxKonOS.ApplicationDeployment.Design.md](./docs/applications/RelaxKonOS.ApplicationDeployment.Design.md) | Containerized app deployment, template contracts, state machine and recovery semantics |

@@ -1,6 +1,6 @@
 # Server 模块闲时卸载与按需加载
 
-本文定义驻留策略、状态机、租约与资源释放语义。[模块边界设计](RelaxKonOS.ServerModuleBoundaries.Design.md)定义宿主与领域责任，[实施进度](RelaxKonOS.ServerModuleBoundaries.Progress.md)维护当前验证状态和阻塞。
+本文定义驻留策略、状态机、租约与资源释放语义。[模块边界设计](RelaxKonOS.ServerModuleBoundaries.Design.md)定义宿主与领域责任，[实施进度](RelaxKonOS.ServerModuleBoundaries.Design.md)维护当前验证状态和阻塞。
 
 ## 1. 产品语义
 
@@ -23,7 +23,7 @@
 - `Startup/ServerModules.cs` 在启动时固定模块集合，依次注册 DI 和映射 Endpoint；`DescribeAsync` 报告依赖与停用阻止项，`ValidateDeactivationAsync` 检查持久工作。
 - `Identity/AuthSessionStore.cs` 保存刷新令牌并支持轮换和吊销；不能直接将其中记录数量当成模块使用人数。`SessionValidityService` 与认证端点已有会话过期处理，需要在成功提交退出后接入统一活动通知，不能把刷新轮换当成退出。
 - `Startup/Modules/ProxyModule.cs` 合并 Mihomo 管理、订阅、TUN、sing-box 管理和 Squid 网关，并拥有恢复、系统代理守护及到期处理等后台工作。它并非只有 HTTP 表面，不能整体视为随时可释放。
-- `Startup/ProxyRuntimeRegistration.cs` 已把运行时发布、共享设置及部分恢复保留在 Core。`DockerProxyResolver` 已通过 `IProxySettingsReader` 读取轻量设置快照（[共享读取与设置责任](server-module-evidence/Proxy-Publication.md#12-proxy-共享读取与写入安全边界2026-11-03mb-04-部分)）；当前并不是 Docker 通过模块 `Requires` 依赖整个 Proxy。需要处理的是服务所有权和实例引用，而不仅是模块清单。
+- `Startup/ProxyRuntimeRegistration.cs` 已把运行时发布、共享设置及部分恢复保留在 Core。`DockerProxyResolver` 已通过 `IProxySettingsReader` 读取轻量设置快照（[共享读取与设置责任](RelaxKonOS.ServerModuleBoundaries.Design.md)）；当前并不是 Docker 通过模块 `Requires` 依赖整个 Proxy。需要处理的是服务所有权和实例引用，而不仅是模块清单。
 
 ## 3. 生命周期与并发
 
@@ -37,7 +37,7 @@ Core 持有模块协调器、静态路由入口和窄契约。每次业务调用
 
 Proxy 原操作查询的 HTTP 租约覆盖实际响应。Squid 配置、服务控制和账户回执由原队列另持恢复租约，覆盖 Helper 查询、必要的配置投影、异步作用域清理和原队列终态持久化。未证实的原操作继续由持久准入门禁保护。
 
-Squid 回执恢复作用域清理失败时，原恢复租约将失败资源交给同一代次并触发隔离。查询返回 `module-recovery-blocked`，保持原队列待核验。已经核验的配置投影可以先行持久化。启用重启后，原队列重新核对同一个 Helper 回执再写入终态。[恢复查询清理实测](server-module-evidence/Proxy-Squid.md#squid-原回执查询的清理故障)
+Squid 回执恢复作用域清理失败时，原恢复租约将失败资源交给同一代次并触发隔离。查询返回 `module-recovery-blocked`，保持原队列待核验。已经核验的配置投影可以先行持久化。启用重启后，原队列重新核对同一个 Helper 回执再写入终态。[恢复查询清理实测](RelaxKonOS.ServerModuleBoundaries.Design.md)
 
 Docker Compose 在变更命令派发前保存 `Applying`，变更命令和输出排空后进入 `Observing`。原执行和后续每次观察都在派发前持久记录作用域责任。CLI、输出及作用域清理结束后才保存排空状态，或与终态一并归还责任。进程强制退出后，缺少排空证明的原回执由协调器恢复租约保护，同项目的新写入仍受原门禁。后续只读对账沿用原 ID，并须先确认上一作用域已排空。
 
@@ -57,23 +57,23 @@ TUN 和恢复状态的 Proxy 管理路由各自在当前代次取得工作租约
 
 受管 Mihomo 紧急停止与确认关账由 Core 持有原发布锁，Helper 在原归档锁内执行。已派发的请求继续排空终帧，Core 的等待独立于 Proxy 代次。确认关账的持久终态可在 Helper 重启后按原 ID 读取。
 
-完整 HTTP 请求断开后，Core 的原发布锁继续覆盖紧急停止终帧，宿主排空继续覆盖请求异步清理。实机重启按原 ID 核对待核验状态。[停机实测](server-module-evidence/Proxy-Safety.md#core-应急停止的-http-断开与停机排空)
+完整 HTTP 请求断开后，Core 的原发布锁继续覆盖紧急停止终帧，宿主排空继续覆盖请求异步清理。实机重启按原 ID 核对待核验状态。[停机实测](RelaxKonOS.ServerModuleBoundaries.Design.md)
 
 GEO 资源放置在 Core 原发布锁下等待已派发的 Helper 调用，HTTP 宿主排空覆盖原请求清理。已放置文件由活动修订及受保护制品摘要核对。
 
 Mihomo 官方归档的配置校验器归 Proxy 作用域。校验器借用 Core 官方版本锁，取消后排空原生校验进程及输出，结束后才释放同一锁。
 
-具名 TUN 变更的队列租约覆盖执行作用域的异步释放和原终态持久化。正常停机由原队列排空，进程强制退出后由持久原操作记录继续保护准入。[实机证据](server-module-evidence/Proxy-Safety.md#完整-server-的具名停止作用域清理与恢复)
+具名 TUN 变更的队列租约覆盖执行作用域的异步释放和原终态持久化。正常停机由原队列排空，进程强制退出后由持久原操作记录继续保护准入。[实机证据](RelaxKonOS.ServerModuleBoundaries.Design.md)
 
-原队列通过独立只读端口核对具名启停回执。Helper 证实同一具名启动仍待恢复时，原队列在同一工作租约下创建恢复作用域。原回执、作用域清理及终态写入均完成后归还租约。清理失败保留原代次及待核验门禁。[具名启动恢复作用域实测](server-module-evidence/Proxy-Safety.md#具名启动的原队列恢复作用域)
+原队列通过独立只读端口核对具名启停回执。Helper 证实同一具名启动仍待恢复时，原队列在同一工作租约下创建恢复作用域。原回执、作用域清理及终态写入均完成后归还租约。清理失败保留原代次及待核验门禁。[具名启动恢复作用域实测](RelaxKonOS.ServerModuleBoundaries.Design.md)
 
-Core 调度的受管 TUN 发布恢复在原发布锁内核验并保存原结果。宿主等待恢复作用域异步释放，Proxy 管理代次只为管理任务和响应持有各自的租约。[Core 发布恢复与管理代次](server-module-evidence/Proxy-Safety.md#core-受管-tun-发布恢复与管理代次)
+Core 调度的受管 TUN 发布恢复在原发布锁内核验并保存原结果。宿主等待恢复作用域异步释放，Proxy 管理代次只为管理任务和响应持有各自的租约。[Core 发布恢复与管理代次](RelaxKonOS.ServerModuleBoundaries.Design.md)
 
-异步清理失败时，原工作租约把失败作用域交给同一 Proxy 代次保留。原队列保存待核验记录、准入门禁和不携带作用域的停机失败。即使终态写入也失败，驻留协调器仍隔离原代次。持久门禁在进程退出后继续阻止禁用启动，直至启用的原队列完成对账。[双故障实测](server-module-evidence/Proxy-Safety.md#具名停止清理与终态写入同时失败)
+异步清理失败时，原工作租约把失败作用域交给同一 Proxy 代次保留。原队列保存待核验记录、准入门禁和不携带作用域的停机失败。即使终态写入也失败，驻留协调器仍隔离原代次。持久门禁在进程退出后继续阻止禁用启动，直至启用的原队列完成对账。[双故障实测](RelaxKonOS.ServerModuleBoundaries.Design.md)
 
-原变更任务终态写入失败也会隔离原代次。无法更新的原 Running 记录继续保护重启后的准入。[终态写入故障实测](server-module-evidence/Proxy-Safety.md#具名停止终态写入失败的同代隔离)
+原变更任务终态写入失败也会隔离原代次。无法更新的原 Running 记录继续保护重启后的准入。[终态写入故障实测](RelaxKonOS.ServerModuleBoundaries.Design.md)
 
-恢复查询需要写回原队列终态时，保存失败会在释放恢复租约前隔离原代次。当前代次停止重新对账，磁盘原记录继续保护准入。重启后的原队列仍须按原 ID 核验再保存终态。[恢复写回故障实测](server-module-evidence/Proxy-Safety.md#恢复查询终态写入失败的同代隔离)
+恢复查询需要写回原队列终态时，保存失败会在释放恢复租约前隔离原代次。当前代次停止重新对账，磁盘原记录继续保护准入。重启后的原队列仍须按原 ID 核验再保存终态。[恢复写回故障实测](RelaxKonOS.ServerModuleBoundaries.Design.md)
 
 回收检查与新租约准入使用同一同步边界。进入排空后拒绝旧代次的新调用，已有调用完成后释放资源；新请求等待排空结束并重新加载，或在尚未开始资源释放时安全撤销排空。不得调用已经 Dispose 的对象。依赖按反向拓扑释放，仅在所有使用者都释放后才可休眠。
 
@@ -95,7 +95,7 @@ Core 调度的受管 TUN 发布恢复在原发布锁内核验并保存原结果�
 
 ## 6. 实施跟踪与验收
 
-RES 条目定义验收范围。各模块的当前交付状态及限制见[实施进度](RelaxKonOS.ServerModuleBoundaries.Progress.md)。
+RES 条目定义验收范围。各模块的当前交付状态及限制见[实施进度](RelaxKonOS.ServerModuleBoundaries.Design.md)。
 
 | 编号 | 工作与完成条件 |
 | --- | --- |
@@ -117,13 +117,13 @@ RES 条目定义验收范围。各模块的当前交付状态及限制见[实施
 
 组件中心的 Wake/TrySleep 通过 Core 冻结计划、显式管理员授权和持久操作回执接入，当前对象释放边界为 Git 与 Firewall。尝试释放调用与闲时扫描相同的租约/排空/CanUnload 边界；活动工作会阻止预览，提交后竞态仍由协调器阻止，不提供强制终止。手动唤醒不执行原业务调用，不安装软件；受理后客户端断开只取消等待。宿主中断的驻留操作重启后保留失败诊断，不自动重放。多模块回执逐项记录结果，不能把部分完成当作集合回滚。
 
-驻留管理专项包含幂等、活动租约保护、对象释放与中断意图恢复；当前验证数量、桌面及 Android 边界见服务端模块管理设计 §12。RES 各项原生平台、长连接及资源循环门槛不因此关闭，各模块的当前驻留范围见[实施进度](RelaxKonOS.ServerModuleBoundaries.Progress.md)。
+驻留管理专项包含幂等、活动租约保护、对象释放与中断意图恢复；当前验证数量、桌面及 Android 边界见服务端模块管理设计 §12。RES 各项原生平台、长连接及资源循环门槛不因此关闭，各模块的当前驻留范围见[实施进度](RelaxKonOS.ServerModuleBoundaries.Design.md)。
 
 ## 9. Firewall 请求对象边界
 
 Firewall 根容器仅保存租约代理，当前平台服务在独立 collectible 执行程序集的代次中创建，所有业务 Task 的完整执行期间持有租约。认证、部署能力及变更提权检查先于平台服务调用；管理目录不加载平台服务。原实现没有领域后台任务、长连接、计时器或持久恢复责任，跨域不存在裸服务引用。完整职责审计见 [Firewall 应用文档](../applications/RelaxKonOS.Firewall.md#架构边界)。
 
-释放销毁平台 facade 的对象图并请求本代 ALC 卸载，Linux 静态解析正则随执行程序集进入可回收上下文；Core 特权传输、系统 UFW/Windows Firewall 和所有规则保留。2026-11-05 Firewall-F1 的真实回收、失败异常快照及4代预算证据见 [Firewall-F1 验收](server-module-evidence/Firewall-Tailscale.md#firewall-f1独立契约执行代码与窄-host-端口)，不能据此声称工作集或私有内存下降；默认宽限期仍须随资源循环测量评估。
+释放销毁平台 facade 的对象图并请求本代 ALC 卸载，Linux 静态解析正则随执行程序集进入可回收上下文；Core 特权传输、系统 UFW/Windows Firewall 和所有规则保留。2026-11-05 Firewall-F1 的真实回收、失败异常快照及4代预算证据见 [Firewall-F1 验收](RelaxKonOS.ServerModuleBoundaries.Design.md)，不能据此声称工作集或私有内存下降；默认宽限期仍须随资源循环测量评估。
 
 模块运行时的释放失败会传给协调器，并保留失败对象。其余独立资源继续清理，但原代次进入 recovery-blocked 隔离；不能显示 Dormant、重新加载第二个执行者，或再次自动执行已部分完成的 Dispose。此规则同时适用于 Git 和 Firewall，不能只以伪造运行时的 Dispose 失败测试代替真实容器传播检查。
 
@@ -157,14 +157,14 @@ GitBuildService 在持久化 queued 记录前取得该租约；原请求结束�
 
 宿主取消回调在准入锁外执行，关闭期间禁止新的工作租约，并对已有后台工作的收尾等待设置 30 秒上限。仍未结束的工作以及已隔离运行时不会被强行释放；它们的依赖保护继续保留。此等待与初始化/闲时扫描的等待分别计时，不意味着所有领域关闭均可在 30 秒内完成。
 
-Git 命令端口保留结构化文件名、参数、环境与超时规则，取消或输出处理失败后会终止并等待 CLI 子进程退出，无法确认时要求恢复。Git 停用通过独立只读门禁检查持久台账及当前清理租约。进程中断后，无法确认的构建派发、远端结果或清理继续保留原回执和准入门禁。未知执行责任的受控关闭流程尚未交付。实测范围包括专属 BuildKit、原操作标签、执行代次回收及跨进程回执。见 [Git 联合证据](server-module-evidence/Git.md#mb-03-真实-buildkit-构建取消与原回执)。
+Git 命令端口保留结构化文件名、参数、环境与超时规则，取消或输出处理失败后会终止并等待 CLI 子进程退出，无法确认时要求恢复。Git 停用通过独立只读门禁检查持久台账及当前清理租约。进程中断后，无法确认的构建派发、远端结果或清理继续保留原回执和准入门禁。未知执行责任的受控关闭流程尚未交付。实测范围包括专属 BuildKit、原操作标签、执行代次回收及跨进程回执。见 [Git 联合证据](RelaxKonOS.ServerModuleBoundaries.Design.md)。
 
 ## 测量与实施证据
 
-- [驻留原型、早期基线与引用审计](server-module-evidence/Residency-History.md)
+- [驻留原型、早期基线与引用审计](RelaxKonOS.ServerModuleBoundaries.Design.md)
 - [跨平台基线测量协议](RelaxKonOS.ServerModuleBaseline.Protocol.md)
 - [模块资源与恢复权威清单](RelaxKonOS.ServerModuleResources.Inventory.md)
-- [当前里程碑及专项验收入口](RelaxKonOS.ServerModuleBoundaries.Progress.md)
+- [当前里程碑及专项验收入口](RelaxKonOS.ServerModuleBoundaries.Design.md)
 
 ## 旧章节入口
 
@@ -174,4 +174,4 @@ Git 命令端口保留结构化文件名、参数、环境与超时规则，取�
 <a id="8-首个运行时切片2026-10-28windows-开发机"></a><a id="81-已实现"></a><a id="82-验证"></a><a id="83-未完成不得据此宣布-res-020304-关闭"></a><a id="13-休眠内存引用审计与首批修复2026-11-03"></a><a id="实际边界"></a>
 <a id="已修复的引用"></a><a id="验证和数值范围"></a><a id="审计结果的设计归属"></a><a id="14-当前模块阶段验收入口2026-11-04"></a><a id="15-firewall-独立代码与-tailscale-对象代次2026-11-05"></a><a id="16-mb-01a当前基线入口2026-11-05"></a>
 <a id="17-git-构建清理责任2026-11-06"></a><a id="18-modulehost-与-terminal-崩溃续核2026-11-06"></a>
-- [驻留原型、早期基线与实施记录](server-module-evidence/Residency-History.md)
+- [驻留原型、早期基线与实施记录](RelaxKonOS.ServerModuleBoundaries.Design.md)

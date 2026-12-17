@@ -298,4 +298,4 @@ RelaxKonOS.Guardian.Agent/Observability/
 
 上面的 2026-09-25 缺陷记录描述历史状态，不代表当前代码：`TestAssert.Equal/True` 已存在，服务端测试项目现可构建。此次补充 JSON 引号键、单/双引号值、空格、转义与未闭合引号的净化，并在截断前执行净化；无引号值保守净化至逗号、分号或换行边界。新增 `--optimization-only` 专项入口，覆盖摘要及异常消息的注入回归。完整 sink 故障与发布级验证仍按 §8 执行，不能仅凭该专项检查宣称所有出口验收完成。
 
-当前证据与运行命令见 [优化进度台账](../development/RelaxKonOS.Optimization.Progress.md)。
+当前证据与运行命令见 [优化进度台账](RelaxKonOS.CodebaseOptimization.Design.md)。

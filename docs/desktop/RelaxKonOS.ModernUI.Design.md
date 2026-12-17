@@ -1,6 +1,6 @@
 # RelaxKonOS 现代界面设计
 
-状态：分批实施中，各页面验证范围见[桌面 UI 审查](UiReview.md)。
+状态：分批实施中，各页面验证范围见[桌面 UI 审查](RelaxKonOS.BuiltInApps.UI.md)。
 
 RelaxKonOS 的 OS 外壳和内置应用采用统一的现代界面语言，以 Microsoft Fluent 为视觉参考。外壳负责工作区、窗口、启动和系统状态，应用负责当前任务的导航、命令和内容。RelaxKonOS 使用自己的品牌、布局和应用标识。手机和平板的对应方案见 [Android 现代界面设计](../../Client/RelaxKonOS.Client.Android/docs/design/ModernUI.Design.md)。
 
@@ -54,6 +54,6 @@ RelaxKonOS 的 OS 外壳和内置应用采用统一的现代界面语言，以 M
 
 1. 在 `Framework/RelaxKonOS.UI` 盘点现有语义资源和控件模板，补齐共享导航项、命令栏、设置行、状态提示和表面样式。主题、系统风格和 Shell 的分工见 [Theming](RelaxKonOS.Theming.md)、[System Style](RelaxKonOS.SystemStyle.md) 和 [ShellLauncher](RelaxKonOS.ShellLauncher.md)。本方案沿用三层独立配置，应用通过动态资源消费共享样式。
 2. 更新宿主、登录、内置 Shell 和共享窗口界面，以设置、文件管理器、终端和一个运维应用验证表单、列表、内容优先和多页管理四种布局。
-3. 按 [桌面 UI 审查](UiReview.md) 的页面清单迁移其余内置应用。每批复用已验证的样式和布局模式，在原有审查入口记录对应页面与验收证据。[内置应用 UI 基线](RelaxKonOS.BuiltInApps.UI.md) 提供已实施行为供对照。
+3. 按 [桌面 UI 审查](RelaxKonOS.BuiltInApps.UI.md) 的页面清单迁移其余内置应用。每批复用已验证的样式和布局模式，在原有审查入口记录对应页面与验收证据。[内置应用 UI 基线](RelaxKonOS.BuiltInApps.UI.md) 提供已实施行为供对照。
 
 每批记录目标平台、主题、缩放、窗口大小与语言。检查浅色和深色、常规和最小支持窗口、中英文长文本，以及系统支持的缩放和减少动态效果设置。验证纯键盘导航、可见焦点、弹层关闭后的焦点恢复、布局重排后的操作可达性，以及关键状态下的主流程。涉及窗口样式时同时检查拖动、缩放、最大化和模态链。实施后按桌面端文档执行构建及相关客户端测试，并在目标平台记录截图和交互结果。

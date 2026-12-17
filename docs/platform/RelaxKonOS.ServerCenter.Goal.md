@@ -146,7 +146,7 @@ Windows 桌面登录页提供独立的「管理本机」入口，无需服务端
 
 本机维护窗口和服务器中心的卸载面板提供独立的只读检查。桌面包通过 IServerCenterManagementPresentation 的 CheckUninstallCommand、CancelPreviewCommand、UninstallPreviewSummary 和 UninstallPreviewDetails 展示结果。打开面板不发起预览。用户主动检查后，变更目标、凭据或选项会使结果失效。检查不会代替维护确认，也不要求 Server 正在运行。SSH 需要之前核实过的安装身份和已固定的主机密钥。Linux 用户模式隐藏不适用的组件选择。
 
-风险报告说明当前检查覆盖范围和可能发生的步骤。保留数据仍可能移除已选择的组件。删除数据可能影响同根备份和容器挂载。显示部分覆盖时应在主机上核实未覆盖的引用。参见[规则基线](RelaxKonOS.StatelessApplications.P1-06.Baseline.md)和[验证记录](RelaxKonOS.StatelessApplications.Progress.md)。
+风险报告说明当前检查覆盖范围和可能发生的步骤。保留数据仍可能移除已选择的组件。删除数据可能影响同根备份和容器挂载。显示部分覆盖时应在主机上核实未覆盖的引用。参见[规则基线](RelaxKonOS.StatelessApplications.Design.md)和[验证记录](RelaxKonOS.StatelessApplications.Design.md)。
 
 ## 5. 组件与职责
 

@@ -1,6 +1,6 @@
 # Server 当前版本资源基线测量方案（MB-01）
 
-状态：2026-11-05 的预定测量口径；文档和采样器的存在不代表业务矩阵已运行。实施结果由[模块边界进度](RelaxKonOS.ServerModuleBoundaries.Progress.md#当前里程碑)记录。[资源清单](RelaxKonOS.ServerModuleResources.Inventory.md)负责资源所有者；本文负责测量方法，不改变模块策略或恢复权威。
+状态：2026-11-05 的预定测量口径；文档和采样器的存在不代表业务矩阵已运行。实施结果由[模块边界进度](RelaxKonOS.ServerModuleBoundaries.Design.md)记录。[资源清单](RelaxKonOS.ServerModuleResources.Inventory.md)负责资源所有者；本文负责测量方法，不改变模块策略或恢复权威。
 
 ## 固定输入与运行清单
 
@@ -21,11 +21,11 @@
 
 当前工具分工：`run_server_baseline.py --publish <publish> --output <new-dir> --commit <full-sha> --rid <rid>` 测完整宿主新进程启动与就绪后闲时，默认仅开启集合；显式 `--cases on-off` 才增加静态全关对照。Core 仍读取固定主机路径，独立 content root 不等于文件系统/服务隔离，恢复责任核实失败不得绕过。`run_module_workload.py --workload <publish>/RelaxKonOS.ServerModules.Tests.dll --output <new-dir>` 每轮交错 git-first/terminal-first 共六次，仅测局部生产服务夹具；它不启动完整 Server、不连接真实 Hub、不覆盖真实 Firewall。其 `passed` 只表示业务断言和 CLI 阶段通过，不能作为指标完整性或 MB-01 整项通过。
 
-MB-01B 增加 `--cases on-idle`，交错同一启用集合的认证业务与纯闲时进程。宿主在就绪前开始采树。`HostProbe` 输出带时间戳的真实业务回执，启动前固定认证方式、Helper 边界和持久路径。共享 Helper 的写操作由 Helper 所在命名空间决定。Linux 的独立内容根与私有 Server 挂载无法隔离其宿主恢复事务，本批正式 Linux 补测使用无特权 User Mode。[MB-01B 实测与边界](RelaxKonOS.ServerModuleBaseline.20261106.md)
+MB-01B 增加 `--cases on-idle`，交错同一启用集合的认证业务与纯闲时进程。宿主在就绪前开始采树。`HostProbe` 输出带时间戳的真实业务回执，启动前固定认证方式、Helper 边界和持久路径。共享 Helper 的写操作由 Helper 所在命名空间决定。Linux 的独立内容根与私有 Server 挂载无法隔离其宿主恢复事务，本批正式 Linux 补测使用无特权 User Mode。[MB-01B 实测与边界](RelaxKonOS.ServerModuleBoundaries.Design.md)
 
 MB-04 的 `proxy-management` 场景由 `Tests/Performance/run-linux-proxy-baseline.sh` 启动。通过外层 `unshare --mount --net --pid --fork --kill-child --mount-proc --propagation private` 运行，传入宿主挂载、网络、PID 命名空间身份，冻结的 Server 发布目录、Helper DLL、专属空输出目录和产品提交号。使用非 root Server 身份、独立 Helper 与 PAM，认证输入仅走 stdin。每轮只切换 Proxy 管理面，其他管理模块关闭，Core 原安全门禁继续运行。
 
-每个进程使用新的内容根。先按原方法采启动和 35 秒闲时，再进行同样的认证与模块目录读取。启用组依次读取设置、概览及运行时、档案及订阅。停用组验证路由 404，并在相同阶段采样。每个认证阶段采五点，表示已完成请求后的驻留窗口。用 `summarize_module_baseline.py --proxy-pairs` 输出逐轮数据、35 秒启停差及各阶段扣除对照漂移的增量。阶段顺序固定，共用已加载的代码及缓存，因此增量只用于选择后续工作负载。Helper 单独运行，未计入 Server 进程树。空私有状态的结果无法覆盖活跃 Mihomo、非空档案或订阅转换。活跃具名 TUN 另用完整 Server 私有 systemd 夹具，按启用、禁用交错且保持同一运行时执行，采样明确纳入独立 Helper 和 Mihomo。见[活跃具名 TUN 配对测量](server-module-evidence/Proxy-Observation.md#mb-04-活跃具名-tun-的管理面配对测量)。
+每个进程使用新的内容根。先按原方法采启动和 35 秒闲时，再进行同样的认证与模块目录读取。启用组依次读取设置、概览及运行时、档案及订阅。停用组验证路由 404，并在相同阶段采样。每个认证阶段采五点，表示已完成请求后的驻留窗口。用 `summarize_module_baseline.py --proxy-pairs` 输出逐轮数据、35 秒启停差及各阶段扣除对照漂移的增量。阶段顺序固定，共用已加载的代码及缓存，因此增量只用于选择后续工作负载。Helper 单独运行，未计入 Server 进程树。空私有状态的结果无法覆盖活跃 Mihomo、非空档案或订阅转换。活跃具名 TUN 另用完整 Server 私有 systemd 夹具，按启用、禁用交错且保持同一运行时执行，采样明确纳入独立 Helper 和 Mihomo。见[活跃具名 TUN 配对测量](RelaxKonOS.ServerModuleBoundaries.Design.md)。
 
 连接快照的前后配对使用 `Tests/ManagedRuntimes/run-proxy-systemd-linux.sh` 的 `--authenticated`，随后附加流式改动前的 Server DLL 路径。两组共用专属 Mihomo、512 条已抵达源站的实际连接、Helper 与同一份私有 Server 数据，逐次启动新的 Server 进程。第二对交换顺序。每次登录并预热同一组概览和详情读取，记录 500 ms 后的单点 PSS、RSS 与私有驻留，再对 24 组顺序请求以约 25 ms 采样。请求计时包括客户端 HTTP、JSON 反序列化和连接集合校验。输出的 `PROXY BENCHMARK INPUT` 与 `PROXY BENCHMARK RUN` 含制品摘要、原值和逐次时间。只采样管理 Server PID。结束后才向源站放行，必须收到全部原响应，且原发布修订保持一致。测量未强制 GC，观测峰值受采样间隔限制。
 

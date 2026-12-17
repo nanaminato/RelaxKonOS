@@ -140,7 +140,7 @@ Server 在受保护状态目录的 `squid-configuration.json` 保存主机级结
 
 GET `/configuration` 返回 `state`、实时 `status` 和 `matchesPublishedConfiguration`。只有受管文件摘要匹配上次成功发布摘要且没有恢复标记时，匹配值才为 true；这不代表最近的 desired 已发布，也不证明运行时加载成功。Helper 不可用返回 503。写入使用私有文件、同目录原子替换和进程内串行化；配置读取等待当前 apply 结束。该主机级状态不使用现有用户/设备/工作区 Registry，避免把共享 Squid 配置错误绑定到某个用户。
 
-恢复查询确认 Helper 原发布后，可以先写入发布投影。原队列终态保存失败时，原操作继续保护新变更和模块停用。启用 Proxy 重启后按原 ID 结案。[恢复写回故障实测](../architecture/server-module-evidence/Proxy-Squid.md#squid-恢复写回故障与-core-tun-连续性)
+恢复查询确认 Helper 原发布后，可以先写入发布投影。原队列终态保存失败时，原操作继续保护新变更和模块停用。启用 Proxy 重启后按原 ID 结案。[恢复写回故障实测](../architecture/RelaxKonOS.ServerModuleBoundaries.Design.md)
 
 ## 部署与验收
 
@@ -183,9 +183,9 @@ dotnet run --project Tests/Server/RelaxKonOS.Server.Tests/RelaxKonOS.Server.Test
 
 软件包操作派发后若 Helper 的 IPC 终帧丢失，Core 安装队列按原安装 ID 只读查询 Helper，并核对原提交与当前包身份。确认后用原 ID 结案，同键返回同一终态。缺少可核对的原回执时保留待核验，未完成的原生事务继续受包准入门禁保护。
 
-Ubuntu 26.04 专属环境已验证固定包首次安装、升级和保留数据卸载的终帧丢失恢复。首次安装验证一次下载和实际服务启动，卸载验证配置和数据保留。[实机矩阵](../architecture/server-module-evidence/Proxy-Squid.md#首次安装与保留数据卸载的终帧丢失矩阵)
+Ubuntu 26.04 专属环境已验证固定包首次安装、升级和保留数据卸载的终帧丢失恢复。首次安装验证一次下载和实际服务启动，卸载验证配置和数据保留。[实机矩阵](../architecture/RelaxKonOS.ServerModuleBoundaries.Design.md)
 
-首次安装和保留数据卸载的原应答与首次恢复查询应答均丢失时，重启继续按原安装台账 ID 查询。两条路径均已验证同键返回同一成功终态，包变更只派发一次。[恢复查询再次中断实测](../architecture/server-module-evidence/Proxy-Squid.md#首次安装与保留数据卸载的恢复查询再次中断)
+首次安装和保留数据卸载的原应答与首次恢复查询应答均丢失时，重启继续按原安装台账 ID 查询。两条路径均已验证同键返回同一成功终态，包变更只派发一次。[恢复查询再次中断实测](../architecture/RelaxKonOS.ServerModuleBoundaries.Design.md)
 
 ### 访问控制与独立代理账号
 
@@ -201,11 +201,11 @@ Helper 在 root-owned `/etc/squid/relaxkonos-users.json`（0600）保存随机�
 
 ### 组件中心只读接入（2026-10-25）
 
-Squid 新增组件中心只读状态面板，显示领域安装/服务/待恢复事实；无程序版本，也不将配置受管当成包所有权。 可信版本与安装事务尚未迁入，详见[组件实施进度](../platform/RelaxKonOS.ComponentCenter.Progress.md)。
+Squid 新增组件中心只读状态面板，显示领域安装/服务/待恢复事实；无程序版本，也不将配置受管当成包所有权。 可信版本与安装事务尚未迁入，详见[组件实施进度](../platform/RelaxKonOS.ComponentCenter.Design.md)。
 
 
 ### 桌面安装入口（2026-10-26）
 
-本应用的宿主组件安装已移至组件中心，应用内不再提供安装、更新、修复、回退或卸载入口，也不保留常驻横幅；设置页的共享“组件依赖”区显示宿主实测状态并提供跳转（Project Editor 为“工具 → 组件依赖”）。业务配置与服务管理保留。各平台安装能力、冻结计划与台账路径见[组件中心实施进度](../platform/RelaxKonOS.ComponentCenter.Progress.md#桌面组件安装入口统一2026-10-26)。此项仅集中入口，不扩大运行时、信任来源、多版本更新或平台验收范围。
+本应用的宿主组件安装已移至组件中心，应用内不再提供安装、更新、修复、回退或卸载入口，也不保留常驻横幅；设置页的共享“组件依赖”区显示宿主实测状态并提供跳转（Project Editor 为“工具 → 组件依赖”）。业务配置与服务管理保留。各平台安装能力、冻结计划与台账路径见[组件中心实施进度](../platform/RelaxKonOS.ComponentCenter.Design.md)。此项仅集中入口，不扩大运行时、信任来源、多版本更新或平台验收范围。
 
 桌面 Squid 工作区分别请求读取和管理授权。已有 Proxy 授权的用户首次打开 Squid 工作区时需授予对应权限。

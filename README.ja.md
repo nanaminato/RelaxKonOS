@@ -338,7 +338,7 @@ dotnet run
 | [RelaxKonOS.PortForwarding.md](./docs/applications/RelaxKonOS.PortForwarding.md) | SSHポートフォワーディング、ローカルloopbackトンネル |
 | [RelaxKonOS.TaskManager.md](./docs/applications/RelaxKonOS.TaskManager.md) | タスクマネージャ、システムメトリクス、プロセス管理、SignalRプッシュ再実装 |
 | [RelaxKonOS.ComponentCenter.Design.md](./docs/platform/RelaxKonOS.ComponentCenter.Design.md) | コンポーネントセンター、個別対応状況とプラットフォーム検証範囲 |
-| [RelaxKonOS.ComponentCenter.Progress.md](./docs/platform/RelaxKonOS.ComponentCenter.Progress.md) | コンポーネントセンター、個別対応状況とプラットフォーム検証範囲 |
+| [RelaxKonOS.ComponentCenter.Progress.md](docs/platform/RelaxKonOS.ComponentCenter.Design.md) | コンポーネントセンター、個別対応状況とプラットフォーム検証範囲 |
 | [RelaxKonOS.Tailscale.Design.md](./docs/applications/RelaxKonOS.Tailscale.Design.md) | Tailscale の端末、ログイン、接続制御とライフサイクル実装状況 |
 | [RelaxKonOS.DockerManager.md](./docs/applications/RelaxKonOS.DockerManager.md) | Dockerマネージャ、コンテナ/イメージ/Stack/ネットワーク/ボリューム |
 | [RelaxKonOS.ApplicationDeployment.Design.md](./docs/applications/RelaxKonOS.ApplicationDeployment.Design.md) | コンテナアプリのデプロイ、テンプレート契約、状態機械と復旧の意味論 |

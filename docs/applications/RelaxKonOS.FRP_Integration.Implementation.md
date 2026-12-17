@@ -6,7 +6,7 @@ RelaxKonOS 保存隧道期望状态并管理 FRP 进程，网络流量由独立�
 
 组件中心的 frpc/frps 共用同一个上游发行归档，版本选择读取 fatedier/frp 的 GitHub Releases 并匹配 Windows x64/arm64。支持服务器下载、本机下载后上传、本机文件、服务器文件及官方下载链接；手动提供文件时不要求联网下载对照包或预登记版本摘要，输入的版本仍须与两个程序的原生版本一致。安装写入原有 FRP 台账，Helper 保存实际导入程序的完整性信息；启用服务继续使用既有配置验证、固定服务身份与应用授权。Linux 的固定归档能力范围未在本次扩展。
 
-官方目录与四种来源的客户端接线已经验证；没有执行本次 Windows 真实安装、跨版本切换、取消/补偿故障或协议互通，不扩大已有主机验收范围。详见[组件中心进度](../platform/RelaxKonOS.ComponentCenter.Progress.md)。
+官方目录与四种来源的客户端接线已经验证；没有执行本次 Windows 真实安装、跨版本切换、取消/补偿故障或协议互通，不扩大已有主机验收范围。详见[组件中心进度](../platform/RelaxKonOS.ComponentCenter.Design.md)。
 
 ## 已实现的控制平面
 
@@ -63,7 +63,7 @@ DTO 同时返回保存 revision 和活跃进程的 appliedRevision；保存不�
 
 Windows FRPS/FRPC 使用独立 SCM 服务，Linux 使用独立 systemd unit，每个 FRPC profile 对应一个实例。Helper 仅执行受限服务管理，Server/Helper 退出不停止独立实例。服务持久化保存 appliedIdentity：FRPC 使用配置指纹，FRPS 使用保存 revision；Server 重启后按服务实际状态读取应用证明，不再凭内存推断 Unknown。
 
-缺失/外部修改的服务配置拒绝覆盖，Running 仍不证明公网连通。详见 [独立服务进度](../services/RelaxKonOS.IndependentComponentServices.Progress.md)。
+缺失/外部修改的服务配置拒绝覆盖，Running 仍不证明公网连通。详见 [独立服务进度](../services/ServerProcessSupervision.md)。
 
 `--frps-only` 使用隔离 SQLite/Data Protection 和独立服务传输替身，覆盖保存/应用版本、Server 退出后实例保留、重新创建管理器后的状态/版本恢复、显式停止、秘密审计及占用拒绝。`--independent-component-services-only` 检查实例命名隔离、路径边界和结构化应用证明。真实 SCM/systemd、FRP 协议与重启验收仍需要隔离主机。
 
@@ -75,4 +75,4 @@ Windows FRPS/FRPC 使用独立 SCM 服务，Linux 使用独立 systemd unit，�
 
 Linux Helper 在首次应用配置后若启动失败，会停用并移除本次 systemd 单元及其应用证明。已有实例仍走原配置回滚。隔离 Linux x64 systemd 实测覆盖端口占用、清理、重试和原有实例回滚。
 
-frpc/frps 的 Linux 直接下载面板增加受管更新、保留业务配置卸载，复用 FRP 领域安装台账。两项都作用于整个 frpc/frps 包；更新要求所选 pin 的版本更高，Server 与 Helper 同时认可来源及摘要；卸载无需选择归档版本。执行先停止受管隧道及 frps，更新完成后由业务入口重新启动。旧版本默认 URL 并非缺少按钮的唯一原因，原计划与面板也只开放首次安装；本次不取消 pin 信任门禁、不自动扩大版本目录。新增包生命周期仍待真实 Linux 跨版本和中断恢复验收，MR-04 不关闭。详见[组件实施进度](../platform/RelaxKonOS.ComponentCenter.Progress.md)。
+frpc/frps 的 Linux 直接下载面板增加受管更新、保留业务配置卸载，复用 FRP 领域安装台账。两项都作用于整个 frpc/frps 包；更新要求所选 pin 的版本更高，Server 与 Helper 同时认可来源及摘要；卸载无需选择归档版本。执行先停止受管隧道及 frps，更新完成后由业务入口重新启动。旧版本默认 URL 并非缺少按钮的唯一原因，原计划与面板也只开放首次安装；本次不取消 pin 信任门禁、不自动扩大版本目录。新增包生命周期仍待真实 Linux 跨版本和中断恢复验收，MR-04 不关闭。详见[组件实施进度](../platform/RelaxKonOS.ComponentCenter.Design.md)。

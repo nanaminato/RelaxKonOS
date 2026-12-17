@@ -4,7 +4,7 @@
 
 组件中心读取 sing-box 时使用 SingBoxComponentObservation。读取已有归档状态前检查路径和权限，缺失时只返回本次观察，不生成安装 ID、台账或锁文件。观察结果不能作为安装凭据。显式计划继续由原运行时服务取得实际安装身份和修订。
 
-> 对象边界（2026-11-03）：凭据到期调度器每轮临时解析执行服务并释放作用域，入站管理服务不再注册为单例；共享状态锁、原发布/补偿及到期策略保持原权威。Proxy 仍常驻，Core 持久调度交接与代码回收尚未实现，验证证据见[模块边界 §13](../architecture/server-module-evidence/Proxy-Safety.md#13-sing-box-到期调度与执行实例分离2026-11-03mb-04-部分)。
+> 对象边界（2026-11-03）：凭据到期调度器每轮临时解析执行服务并释放作用域，入站管理服务不再注册为单例；共享状态锁、原发布/补偿及到期策略保持原权威。Proxy 仍常驻，Core 持久调度交接与代码回收尚未实现，验证证据见[模块边界 §13](../architecture/RelaxKonOS.ServerModuleBoundaries.Design.md)。
 
 > 组件中心入口调整（2026-10-24，桌面已接入、端到端待验收）：桌面 sing-box 生命周期、版本目录与领域恢复入口已迁入[组件中心](../platform/RelaxKonOS.ComponentCenter.Design.md)，由 CC-03 追踪；代理服务端保留业务配置、发布、服务启停、配置回滚及管理跳转。Android 页面保持其应用内实现。下文领域事务记录仍有效，不能将桌面入口迁移等同于新增平台验收。
 >
@@ -258,7 +258,7 @@ UI 先选择目标：VLESS/Trojan/Hysteria2 分享 URI、sing-box 配置、Mihom
 
 受限联网的 Linux/Windows 宿主可由管理员在 Helper 的固定受保护运行目录放置 `runtime.archive`。安装仍验证当前平台固定版本清单中的大小限制、SHA-256、归档条目和原生版本；缓存不提供自定义下载源或二进制路径。在线下载的四分钟总期限覆盖响应正文。删除数据卸载同时删除该缓存。
 
-2026-10-17 的 Linux systemd、REALITY/Vision 实际连接、轮换/停用/到期、端口冲突补偿及原生配置检查结果见 [验收记录](../testing/RelaxKonOS.ProxyServer.Acceptance.md)。该记录单独列出未验收的平台与协议组合，不扩大运行时已验证协议清单。
+2026-10-17 的 Linux systemd、REALITY/Vision 实际连接、轮换/停用/到期、端口冲突补偿及原生配置检查结果见 [验收记录](RelaxKonOS.ProxyServer.Design.md)。该记录单独列出未验收的平台与协议组合，不扩大运行时已验证协议清单。
 
 2026-10-18 起桌面端「运行时」页直接读取签名目录：每个版本分别显示来源可信度、目标支持、配置能力与验证证据，阻止原因就地显示；安装/更新/修复/回退先向宿主申请冻结计划再写入安装台账，卸载分「保留数据」「删除数据」两种确认语义。刷新失败保留上次目录并提示失败，待恢复状态下不提供变更操作。UI 本身不提交 URL、可执行路径或原生参数，也不因目录出现新版本就开放安装。同一页另有「宿主环境」面板，直接展示主机实测的平台、服务宿主、可用空间、受管目录与 IPv6 状态；计划被前置条件拒绝时按条列出未满足项与两侧数值，而不是只显示一个错误码。事务与检查数字见[事务证据](../platform/RelaxKonOS.ManagedRuntimes.Transactions.md)，依赖判定规则见[宿主依赖预检](../platform/RelaxKonOS.ManagedRuntimes.Transactions.md#宿主依赖预检)。
 
@@ -315,13 +315,13 @@ sing-box 成功归档操作保存不可变原操作提交证明；查询指定�
 
 ## 桌面 Linux APT 入口（2026-10-30，MR-02）
 
-组件中心 Linux sing-box 入口使用服务器已有 APT 源及明确包名 `sing-box`，不自动增加源；无候选包时提示。安装/更新/保留数据卸载进入统一台账，既有受管归档和外部安装不自动接管。代理领域的归档发布、配置能力和现有验收记录仍只对应原路径；新增 APT 包与配置发布、原生服务配合及真实跨版本/恢复验收待完成，MR-02 不关闭。详见[组件实施进度](../platform/RelaxKonOS.ComponentCenter.Progress.md)。
+组件中心 Linux sing-box 入口使用服务器已有 APT 源及明确包名 `sing-box`，不自动增加源；无候选包时提示。安装/更新/保留数据卸载进入统一台账，既有受管归档和外部安装不自动接管。代理领域的归档发布、配置能力和现有验收记录仍只对应原路径；新增 APT 包与配置发布、原生服务配合及真实跨版本/恢复验收待完成，MR-02 不关闭。详见[组件实施进度](../platform/RelaxKonOS.ComponentCenter.Design.md)。
 
 ## 2026-11-03 常驻到期责任与后台 scope
 
-Core 唯一到期 worker 每轮独立 scope 使用 `ProxyServerPublicationService`，只依赖 protected store、Helper 与模式；不持有管理 facade、引擎注册表或证书加载图。管理共用同一 store gate、pending 及候选/前态摘要证明，保留发布响应丢失后的对账和补偿。HTTP 排队受理使用 store-only `ProxyServerOperationQueue` 保存原操作者/幂等回执，后台独立 scope 才解析 facade，并完成审计和异步清理后确认终态；幂等重放不构造第二份管理图。Core 到期责任跨管理禁用保留，未知 published state 阻止不安全禁用。Proxy 仍 resident，未证明代码卸载或原生服务进程中断联合验收，详见[Server 边界设计 §19](../architecture/server-module-evidence/Proxy-Publication.md#19-proxy-常驻责任与完整执行寿命收尾2026-11-03)。
+Core 唯一到期 worker 每轮独立 scope 使用 `ProxyServerPublicationService`，只依赖 protected store、Helper 与模式；不持有管理 facade、引擎注册表或证书加载图。管理共用同一 store gate、pending 及候选/前态摘要证明，保留发布响应丢失后的对账和补偿。HTTP 排队受理使用 store-only `ProxyServerOperationQueue` 保存原操作者/幂等回执，后台独立 scope 才解析 facade，并完成审计和异步清理后确认终态；幂等重放不构造第二份管理图。Core 到期责任跨管理禁用保留，未知 published state 阻止不安全禁用。Proxy 仍 resident，未证明代码卸载或原生服务进程中断联合验收，详见[Server 边界设计 §19](../architecture/RelaxKonOS.ServerModuleBoundaries.Design.md)。
 
-2026-11-04：入站排队操作经共用 `ProxyOperationStore` 取得 coordinator 后台工作租约，直到业务、审计、异步 scope 清理与终态确认完成；清理/落盘失败隔离原 owner。Core 到期及 protected publication 恢复仍按原 gate 和摘要证明执行，管理租约不代替其常驻责任。Proxy 继续 resident；详见[边界设计 §20](../architecture/server-module-evidence/Milestones.md#20-linux-modulehost-目标修复proxy-工作租约与订阅独立代码2026-11-04)。
+2026-11-04：入站排队操作经共用 `ProxyOperationStore` 取得 coordinator 后台工作租约，直到业务、审计、异步 scope 清理与终态确认完成；清理/落盘失败隔离原 owner。Core 到期及 protected publication 恢复仍按原 gate 和摘要证明执行，管理租约不代替其常驻责任。Proxy 继续 resident；详见[边界设计 §20](../architecture/RelaxKonOS.ServerModuleBoundaries.Design.md)。
 
 授权到期由 Core 的唯一 worker 从原加密状态读取截止时间及待恢复标志。未到期且没有待恢复发布时不会构造发布执行器。待恢复和失效凭据仍由原发布协调路径处理。
 
@@ -381,33 +381,33 @@ Linux 私有 systemd 的联合验收同时启用系统代理。独立 Helper 中
 
 同一 Linux 隔离宿主已联合验证 TUN 恢复、系统代理与授权到期。Helper 中断期间保留 TUN 标记，非 root 完整 Server 重启后由 Core 移除设备并恢复原路由规则。Mihomo 继续转发，入站原候选按台账确认，后续到期各自提交一次。
 
-到期发布的候选落盘后，原任务继续接收 Helper 响应并提交终态。Core 停机等待原任务及异步作用域清理。原受保护台账和到期索引继续承载恢复与调度责任。见[模块边界台账](../architecture/server-module-evidence/Proxy-Safety.md#mb-04-入站授权到期的停机排空)。
+到期发布的候选落盘后，原任务继续接收 Helper 响应并提交终态。Core 停机等待原任务及异步作用域清理。原受保护台账和到期索引继续承载恢复与调度责任。见[模块边界台账](../architecture/RelaxKonOS.ServerModuleBoundaries.Design.md)。
 
-入站管理受理对象随请求解析，原发布台账与准入锁由 Core 持有。活跃 Mihomo TUN 下，已实测 sing-box 发布应答丢失后按原 ID 恢复，原发布键与恢复键返回同一终态，两份授权均继续转发。[入站受理与原回执实测](../architecture/server-module-evidence/Proxy-Publication.md#入站受理作用域与活跃-tun-的原回执恢复)
+入站管理受理对象随请求解析，原发布台账与准入锁由 Core 持有。活跃 Mihomo TUN 下，已实测 sing-box 发布应答丢失后按原 ID 恢复，原发布键与恢复键返回同一终态，两份授权均继续转发。[入站受理与原回执实测](../architecture/RelaxKonOS.ServerModuleBoundaries.Design.md)
 
-完整非 root Server 已在隔离 Linux 验证 SIGTERM。真实 Helper 撤销到期授权后，Server 停止监听并等待原回执，持久化后正常退出。重启保留原回执及原生修订，过期授权仍被拒绝，保留授权继续转发。见[完整 Server 排空](../architecture/server-module-evidence/Proxy-Safety.md#mb-04-完整-server-的入站授权到期停机排空)。
+完整非 root Server 已在隔离 Linux 验证 SIGTERM。真实 Helper 撤销到期授权后，Server 停止监听并等待原回执，持久化后正常退出。重启保留原回执及原生修订，过期授权仍被拒绝，保留授权继续转发。见[完整 Server 排空](../architecture/RelaxKonOS.ServerModuleBoundaries.Design.md)。
 
-Proxy 管理代次故障隔离时，Core 继续撤销到期的入站授权。原生撤销已生效而 Server 尚未确认时中断，重启按原 Helper 回执结案。过期授权仍被拒绝，保留授权和原 Mihomo TUN 均继续真实转发。见[隔离代次的入站到期实测](../architecture/server-module-evidence/Proxy-Safety.md#proxy-代次隔离后的入站到期与活动-tun)。
+Proxy 管理代次故障隔离时，Core 继续撤销到期的入站授权。原生撤销已生效而 Server 尚未确认时中断，重启按原 Helper 回执结案。过期授权仍被拒绝，保留授权和原 Mihomo TUN 均继续真实转发。见[隔离代次的入站到期实测](../architecture/RelaxKonOS.ServerModuleBoundaries.Design.md)。
 
-受管 sing-box 的入站发布按原 Helper 操作 ID 和候选、旧配置摘要恢复。已提交候选按原回执确认。已补偿或明确拒绝还需核实旧配置。单凭旧配置仍存在，恢复会保留原候选并显示待核验。见[模块边界台账](../architecture/server-module-evidence/Proxy-Publication.md#mb-04-入站发布按原-helper-回执恢复)。
+受管 sing-box 的入站发布按原 Helper 操作 ID 和候选、旧配置摘要恢复。已提交候选按原回执确认。已补偿或明确拒绝还需核实旧配置。单凭旧配置仍存在，恢复会保留原候选并显示待核验。见[模块边界台账](../architecture/RelaxKonOS.ServerModuleBoundaries.Design.md)。
 
-存在可核实的在途证据时，显式恢复可以按原 ID 补偿。已核实仍在运行的原配置继续服务。需要还原的服务保持停止并解除开机启动，后续通过正常启动入口重新校验授权。同一原 ID 重试返回原补偿回执。见[模块边界台账](../architecture/server-module-evidence/Proxy-Publication.md#mb-04-在途入站发布的原-id-补偿)。
+存在可核实的在途证据时，显式恢复可以按原 ID 补偿。已核实仍在运行的原配置继续服务。需要还原的服务保持停止并解除开机启动，后续通过正常启动入口重新校验授权。同一原 ID 重试返回原补偿回执。见[模块边界台账](../architecture/RelaxKonOS.ServerModuleBoundaries.Design.md)。
 
-管理发布或回滚中断后，若原操作有匹配的入站证据，恢复请求返回原操作 ID。原发布键和恢复键可查询同一回执。已补偿的发布以 `proxy_server.config_apply_failed` 结案，已提交的发布返回成功。见[模块边界台账](../architecture/server-module-evidence/Proxy-Publication.md#mb-04-原管理发布队列的恢复)。
+管理发布或回滚中断后，若原操作有匹配的入站证据，恢复请求返回原操作 ID。原发布键和恢复键可查询同一回执。已补偿的发布以 `proxy_server.config_apply_failed` 结案，已提交的发布返回成功。见[模块边界台账](../architecture/RelaxKonOS.ServerModuleBoundaries.Design.md)。
 
-完整 Server 的生产 PAM 登录、管理队列和生产 Helper 已在 Linux 联合验证原生发布完成后的响应丢失。Server 重启后恢复原操作回执，真实 sing-box 持续服务，保留和新增授权可转发。见[模块边界台账](../architecture/server-module-evidence/Proxy-Publication.md#mb-04-完整认证-server-的原入站发布回执)。
+完整 Server 的生产 PAM 登录、管理队列和生产 Helper 已在 Linux 联合验证原生发布完成后的响应丢失。Server 重启后恢复原操作回执，真实 sing-box 持续服务，保留和新增授权可转发。见[模块边界台账](../architecture/RelaxKonOS.ServerModuleBoundaries.Design.md)。
 
-Linux 联合验收也覆盖候选已注册、尚未启动时 Server 和 Helper 中断。恢复原配置并结案原发布后，服务保持停止。经认证的正常启动恢复已有授权的转发，未提交的候选授权被拒绝。见[模块边界台账](../architecture/server-module-evidence/Proxy-Publication.md#mb-04-完整认证-server-的在途入站发布补偿)。
+Linux 联合验收也覆盖候选已注册、尚未启动时 Server 和 Helper 中断。恢复原配置并结案原发布后，服务保持停止。经认证的正常启动恢复已有授权的转发，未提交的候选授权被拒绝。见[模块边界台账](../architecture/RelaxKonOS.ServerModuleBoundaries.Design.md)。
 
-Host 停机关闭管理队列准入，并等待已受理任务写入原终态。隔离 Linux 已验证真实 Helper 响应在途时的 SIGTERM，重启后同键返回原成功回执，保留和新增授权继续转发。见[管理队列停机所有权](../architecture/server-module-evidence/Proxy-Publication.md#mb-04-proxy-管理队列的-host-停机所有权)。
+Host 停机关闭管理队列准入，并等待已受理任务写入原终态。隔离 Linux 已验证真实 Helper 响应在途时的 SIGTERM，重启后同键返回原成功回执，保留和新增授权继续转发。见[管理队列停机所有权](../architecture/RelaxKonOS.ServerModuleBoundaries.Design.md)。
 
 Windows Release 的生命周期回归使用符合平台的 `sing-box.exe` 测试制品入口，验证 Helper 拒绝与签名清单不符的归档布局和验证证据。见[受管运行时回归记录](../platform/RelaxKonOS.ManagedRuntimes.Design.md#2026-11-03-proxy-发布恢复所有权收尾)。
 
-隔离 Linux 联合停机中，真实撤销的原回执先完成入站终态，Server 仍等待独立的 TUN 恢复。重启后按原 ID 核对 Helper 回执，过期授权继续被拒绝，保留授权仍可转发。见[Proxy 联合安全责任](../architecture/server-module-evidence/Proxy-Safety.md#mb-04-同次停机的-proxy-安全责任与恢复)。
+隔离 Linux 联合停机中，真实撤销的原回执先完成入站终态，Server 仍等待独立的 TUN 恢复。重启后按原 ID 核对 Helper 回执，过期授权继续被拒绝，保留授权仍可转发。见[Proxy 联合安全责任](../architecture/RelaxKonOS.ServerModuleBoundaries.Design.md)。
 
-入站管理读取、原操作查询和原生校验使用当前 Proxy 代次的前台作用域。该代次负责响应与异步清理，原操作台账仍拥有终态。[入站读取与校验实测](../architecture/server-module-evidence/Proxy-Publication.md#入站管理读取与校验的前台作用域)
+入站管理读取、原操作查询和原生校验使用当前 Proxy 代次的前台作用域。该代次负责响应与异步清理，原操作台账仍拥有终态。[入站读取与校验实测](../architecture/RelaxKonOS.ServerModuleBoundaries.Design.md)
 
-导出格式查询、凭据导出及订阅签发使用同一管理代次的前台作用域。签发令牌仅在首次响应交付，同键读回原订阅元数据。匿名下载仍按令牌校验授权和已应用配置。管理代次因清理失败隔离时，已签发的令牌可以继续下载。Server 重启后同键读取原签发元数据，原令牌仍可使用。[导出和签发实测](../architecture/server-module-evidence/Proxy-Publication.md#入站凭据导出与订阅签发的前台作用域)
+导出格式查询、凭据导出及订阅签发使用同一管理代次的前台作用域。签发令牌仅在首次响应交付，同键读回原订阅元数据。匿名下载仍按令牌校验授权和已应用配置。管理代次因清理失败隔离时，已签发的令牌可以继续下载。Server 重启后同键读取原签发元数据，原令牌仍可使用。[导出和签发实测](../architecture/RelaxKonOS.ServerModuleBoundaries.Design.md)
 
 桌面 Proxy Server 使用独立的 `server.proxy-server.read`、`server.proxy-server.manage` 和 `server.proxy-server.export` 授权。外置 SDK 在管理与导出时分别核对对应应用权限和控制设备角色，在会话切换时取消关联的请求。
 

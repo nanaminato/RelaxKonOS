@@ -49,6 +49,28 @@ RelaxKonOS Server 支持两种宿主 OS：
 | Ubuntu (Linux) | Linux User | root Helper → PAM | sudo | `/home/<user>` |
 | Windows Server | Windows Account | LogonUser (Win32) | UAC / RunAs | `C:\Users\<user>` |
 
+```mermaid
+sequenceDiagram
+    autonumber
+    participant Client as 客户端 (Desktop / Android)
+    participant Guard as 限流与三维冷却守卫
+    participant Server as RelaxKonOS.Server (Auth)
+    participant OS as 宿主 OS 认证 (PAM / LogonUser)
+    participant DB as SQLite (User / Workspace / Audit)
+
+    Client->>Guard: POST /api/v1.0/auth/login
+    Guard->>Guard: 检查 IP Token Bucket + IP/账号/账号+IP 冷却
+    Guard->>Server: 放行请求
+    Server->>OS: 验证宿主账号凭据
+    OS-->>Server: 认证成功 (OS 身份与权限组)
+    Server->>DB: 写入/更新 User、Device、Workspace 与安全审计
+    Server-->>Client: Access JWT (HMACSHA256) + Refresh Token + 能力快照
+
+    Note over Client,Server: 高危运维操作需独立提权会话
+    Client->>Server: 提权验证 (sudo / UAC / 设备密钥)
+    Server-->>Client: 有期 Elevation Session Token
+```
+
 设计原则：**RelaxKonOS Server 单一代码库 + OS 抽象层**。平台差异封装在抽象接口之后，上层业务逻辑保持一致。
 
 ---

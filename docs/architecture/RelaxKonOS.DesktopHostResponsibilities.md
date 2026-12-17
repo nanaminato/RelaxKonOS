@@ -1,6 +1,6 @@
 # 桌面宿主保留职责
 
-本文是桌面应用外置化后宿主职责及保留理由的总表，覆盖 `Client/RelaxKonOS.Client` 中的平台能力、共享交互及各应用仍由宿主编译的接入代码。当前安装与实机验收见[外置化进度](externalization-progress.md)。应用文档描述各自的功能与调用方式，宿主保留理由统一维护在本文。
+本文是桌面应用外置化后宿主职责及保留理由的总表，覆盖 `Client/RelaxKonOS.Client` 中的平台能力、共享交互及各应用仍由宿主编译的接入代码。当前安装与实机验收见[外置化进度](RelaxKonOS.ServerModuleDistribution.Design.md)。应用文档描述各自的功能与调用方式，宿主保留理由统一维护在本文。
 
 ## 判断标准
 

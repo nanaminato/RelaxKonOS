@@ -10,33 +10,27 @@ RelaxKonOS 是一个跨平台云原生桌面操作系统环境。
 
 RelaxKonOS 不是：Remote Desktop、RDP Server、VNC、Screen Streaming Tool。
 
-**RelaxKonOS 禁止采用**（像素流模式）：
+**RelaxKonOS 采用状态同步模式**（而非像素流 / RDP / VNC 模式）：
 
-```text
-Server
-  Application
-  Desktop Rendering
-  Screen Capture
-      |
-  Pixel Stream
-      |
-Client
+```mermaid
+flowchart LR
+    subgraph Client["RelaxKonOS.Client (本地渲染)"]
+        WM["Window Manager"]
+        AppRT["Application Runtime"]
+        Render["Local UI Rendering (Avalonia)"]
+    end
+
+    subgraph Server["RelaxKonOS.Server (云端宿主)"]
+        WS["Workspace & State"]
+        Storage["Storage & SQLite"]
+        RemoteRT["Remote Runtime & Compute"]
+        Modules["Server Modules / ModuleHost"]
+    end
+
+    Client <-- "Protocol\n(系统状态 / 应用状态 / 操作意图)" --> Server
 ```
 
-**RelaxKonOS 采用**（状态同步模式）：
-
-```text
-RelaxKonOS.Client                    RelaxKonOS.Server
-  Window Manager                       Workspace
-  Application Runtime       |          State
-  Local Rendering          Protocol    Storage
-                          ←──────→     Remote Runtime
-                                       Compute
-```
-
-核心原则：
-
-> RelaxKonOS 传输的是系统状态、应用状态和用户操作意图，而不是屏幕像素。
+> 核心原则：RelaxKonOS 传输的是系统状态、应用状态和用户操作意图，而不是屏幕像素。Server 永远不生成桌面图像。
 
 ---
 
@@ -62,28 +56,17 @@ RelaxKonOS.Server 是 RelaxKonOS Cloud Backend，**跨平台运行于 Ubuntu（L
 
 ## 3. Solution Architecture
 
-RelaxKonOS 采用分层架构：
+RelaxKonOS 采用严格的单向分层架构：
 
-```text
-Application Layer      （Client / 内置应用）
-    ▲
-Runtime Layer          （Runtime / App.SDK）
-    ▲
-Framework Layer        （UI / WindowManager）
-    ▲
-Platform Layer         （Core）
-```
-
-项目依赖方向：
-
-```text
-Core → UI → WindowManager → App.SDK → Runtime → Client → RelaxKonOS.Client.Desktop
-```
-
-通信方向：
-
-```text
-Client ←── Protocol ──→ Server
+```mermaid
+flowchart LR
+    Core["Core\n(Platform Layer)"] --> UI["UI\n(Framework)"]
+    UI --> WM["WindowManager\n(Framework)"]
+    WM --> SDK["App.SDK\n(Runtime)"]
+    SDK --> RT["Runtime\n(Runtime)"]
+    RT --> Client["Client\n(Application Shell)"]
+    Client --> Desktop["Client.Desktop\n(Entry)"]
+    Client <-- "Protocol\n(REST / SignalR)" --> Server["RelaxKonOS.Server"]
 ```
 
 禁止：
@@ -147,19 +130,25 @@ Client ←── Protocol ──→ Server
   `WindowManager` 是窗口状态唯一管理者。
 
 - **职责**：Create、Close、Move、Resize、Focus、Minimize、Maximize、Z Order、Taskbar State、**模态对话框（`ShowDialogAsync<TResult>` + `ModalDialog<TResult>` + owner 局部遮罩 `ModalBlocker`，可嵌套）**。详见 [`RelaxKonOS.Desktop.md`](../desktop/RelaxKonOS.Desktop.md) §3。
-- **应用启动流程**：
+- **应用启动与窗口创建流程**：
 
-  ```text
-  User Click Icon
-      |
-  ApplicationManager.Launch
-      |
-  AppContext.ShowWindow
-      |
-  WindowManager.Create
-      |
-  RemoteWindow
-  ```
+```mermaid
+sequenceDiagram
+    autonumber
+    participant User as 用户 / 桌面图标
+    participant AM as ApplicationManager
+    participant App as IRemoteApplication
+    participant Ctx as AppContext
+    participant WM as WindowManager
+    participant Win as RemoteWindow
+
+    User->>AM: Launch(AppId)
+    AM->>Ctx: Create AppContext
+    AM->>App: Activate(AppContext)
+    App->>Ctx: ShowWindow(...)
+    Ctx->>WM: Create(...)
+    WM->>Win: 托管窗口与 Z-Order / 模态遮罩
+```
 
 - **禁止**：WindowManager 包含 Application Logic、Application Registry。
 

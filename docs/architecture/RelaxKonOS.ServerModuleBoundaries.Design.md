@@ -1,6 +1,6 @@
 # Server 模块边界与内存回收设计
 
-本文定义 Core 与模块的责任、依赖方向、程序集边界和迁移验收门槛。各模块现状、阻塞和证据入口由[实施进度](RelaxKonOS.ServerModuleBoundaries.Progress.md)维护。
+本文定义 Core 与模块的责任、依赖方向、程序集边界和迁移验收门槛。各模块现状、阻塞和证据入口由[实施进度](RelaxKonOS.ServerModuleBoundaries.Design.md)维护。
 
 [模块总设计](RelaxKonOS.ModulesAndExtensions.Design.md)拥有总体架构，[驻留设计](RelaxKonOS.ServerModuleResidency.Design.md)拥有状态机和租约，[分发设计](RelaxKonOS.ServerModuleDistribution.Design.md)拥有安装和版本事务，[模块管理设计](RelaxKonOS.ServerModuleManagement.Design.md)拥有跨端产品和操作协议。Android 细节由 Android 工程文档维护。
 
@@ -100,49 +100,49 @@ Squid 配置发布由 Proxy 原队列持有操作 ID 和写入准入，Helper �
 
 Helper 在现有文件锁内先保存不可重派的原 ID，再处理配置和重载。原 Server 队列以只读查询确认成功或回滚。回执不可读、当前配置漂移或原生清理尚未确认时继续保留原操作。回执查询与配置状态读取均无原生写入权。
 
-Squid 发布投影可先于队列终态保存。队列故障隔离仍由原 Proxy 队列负责，Core 系统代理 guard 与 Helper 的 TUN 归属继续独立履行。[跨域故障实测](server-module-evidence/Proxy-Squid.md#squid-恢复写回故障与-core-tun-连续性)
+Squid 发布投影可先于队列终态保存。队列故障隔离仍由原 Proxy 队列负责，Core 系统代理 guard 与 Helper 的 TUN 归属继续独立履行。[跨域故障实测](RelaxKonOS.ServerModuleBoundaries.Design.md)
 
-Squid 原回执恢复作用域的清理失败时，原队列保留操作准入，原 Proxy 代次保留失败资源，Core 安全职责继续独立运行。恢复查询以 `module-recovery-blocked` 返回，启用重启再按原 ID 核对 Helper 回执。[恢复查询清理实测](server-module-evidence/Proxy-Squid.md#squid-原回执查询的清理故障)
+Squid 原回执恢复作用域的清理失败时，原队列保留操作准入，原 Proxy 代次保留失败资源，Core 安全职责继续独立运行。恢复查询以 `module-recovery-blocked` 返回，启用重启再按原 ID 核对 Helper 回执。[恢复查询清理实测](RelaxKonOS.ServerModuleBoundaries.Design.md)
 
-Squid 配置、状态、账户读取、预览与原生校验由当前 Proxy 代次创建前台作用域。该代次持有 Helper 调用、响应与异步清理的工作租约。原配置投影写入锁和原操作队列保持各自所有权。[观察路由实测](server-module-evidence/Proxy-Squid.md#squid-观察路由的管理租约)
+Squid 配置、状态、账户读取、预览与原生校验由当前 Proxy 代次创建前台作用域。该代次持有 Helper 调用、响应与异步清理的工作租约。原配置投影写入锁和原操作队列保持各自所有权。[观察路由实测](RelaxKonOS.ServerModuleBoundaries.Design.md)
 
-平台能力适配器随概览作用域解析，订阅下载适配器随请求或后台工作作用域解析。两者均为管理执行对象。[作用域证据](server-module-evidence/Proxy-Observation.md#平台能力与订阅下载适配器作用域)
+平台能力适配器随概览作用域解析，订阅下载适配器随请求或后台工作作用域解析。两者均为管理执行对象。[作用域证据](RelaxKonOS.ServerModuleBoundaries.Design.md)
 
-入站 HTTP 受理对象随请求解析，原共享锁与发布台账由 Core 的 `ProxyServerStore` 持有，原队列继续持有工作租约及发布恢复责任。[入站受理与原回执实测](server-module-evidence/Proxy-Publication.md#入站受理作用域与活跃-tun-的原回执恢复)
+入站 HTTP 受理对象随请求解析，原共享锁与发布台账由 Core 的 `ProxyServerStore` 持有，原队列继续持有工作租约及发布恢复责任。[入站受理与原回执实测](RelaxKonOS.ServerModuleBoundaries.Design.md)
 
-认证的入站管理读取、校验及原回执查询由当前 Proxy 代次持有前台作用域。读取原操作沿用同一队列及持久台账。[入站管理读取实测](server-module-evidence/Proxy-Publication.md#入站管理读取与校验的前台作用域)
+认证的入站管理读取、校验及原回执查询由当前 Proxy 代次持有前台作用域。读取原操作沿用同一队列及持久台账。[入站管理读取实测](RelaxKonOS.ServerModuleBoundaries.Design.md)
 
-凭据导出和订阅签发由当前管理代次负责执行、敏感响应与清理。签发元数据和幂等身份仍由原入站台账保存。公开令牌读取沿用独立的授权和限流入口。[导出与签发实测](server-module-evidence/Proxy-Publication.md#入站凭据导出与订阅签发的前台作用域)
+凭据导出和订阅签发由当前管理代次负责执行、敏感响应与清理。签发元数据和幂等身份仍由原入站台账保存。公开令牌读取沿用独立的授权和限流入口。[导出与签发实测](RelaxKonOS.ServerModuleBoundaries.Design.md)
 
-订阅和运行时的后台受理对象也随请求解析。订阅队列只保留原台账、作用域工厂和操作参数，运行时与具名 TUN 队列只保留作用域工厂和操作参数。原队列持有任务、响应、清理和终态写入责任。[后台受理与执行闭包实测](server-module-evidence/Proxy-Subscriptions.md#后台受理对象与执行闭包分离)
+订阅和运行时的后台受理对象也随请求解析。订阅队列只保留原台账、作用域工厂和操作参数，运行时与具名 TUN 队列只保留作用域工厂和操作参数。原队列持有任务、响应、清理和终态写入责任。[后台受理与执行闭包实测](RelaxKonOS.ServerModuleBoundaries.Design.md)
 
-订阅导入、列表、下载选项和原内容读取使用当前管理代次的前台作用域。持久草稿仍由原仓储和发布锁保护。[前台订阅实测](server-module-evidence/Proxy-Subscriptions.md#订阅前台导入与读取的管理作用域)
+订阅导入、列表、下载选项和原内容读取使用当前管理代次的前台作用域。持久草稿仍由原仓储和发布锁保护。[前台订阅实测](RelaxKonOS.ServerModuleBoundaries.Design.md)
 
-订阅下载连接池属于创建下载器的管理作用域。前台导入与后台刷新各自关闭原连接，批量刷新可在本次作用域复用连接。Core 继续持有 Mihomo 控制器及原发布恢复职责。[源站连接实测](server-module-evidence/Proxy-Subscriptions.md#订阅源站连接的原作用域清理)
+订阅下载连接池属于创建下载器的管理作用域。前台导入与后台刷新各自关闭原连接，批量刷新可在本次作用域复用连接。Core 继续持有 Mihomo 控制器及原发布恢复职责。[源站连接实测](RelaxKonOS.ServerModuleBoundaries.Design.md)
 
-原 `ProxyOperationStore` 继续独占队列准入、执行清理和终态写入。`ProxyAuditStore` 持有同一审计文件的追加锁，`SquidConfigurationStore` 持有配置投影写入锁。四个只读合并器由当前 Proxy 代次持有，根容器只保留创建描述，读取所用的执行对象在采样作用域解析。[只读合并器的代次归属](server-module-evidence/Proxy-Observation.md#只读合并器的代次归属)
+原 `ProxyOperationStore` 继续独占队列准入、执行清理和终态写入。`ProxyAuditStore` 持有同一审计文件的追加锁，`SquidConfigurationStore` 持有配置投影写入锁。四个只读合并器由当前 Proxy 代次持有，根容器只保留创建描述，读取所用的执行对象在采样作用域解析。[只读合并器的代次归属](RelaxKonOS.ServerModuleBoundaries.Design.md)
 
-原队列跟踪活动操作、停机等待和持久终态。执行或恢复的作用域清理失败时，由原租约所属 Proxy 代次保留失败资源，原队列保留门禁与原回执，重启由原队列核对 Helper。[双故障实测](server-module-evidence/Proxy-Safety.md#具名停止清理与终态写入同时失败)
+原队列跟踪活动操作、停机等待和持久终态。执行或恢复的作用域清理失败时，由原租约所属 Proxy 代次保留失败资源，原队列保留门禁与原回执，重启由原队列核对 Helper。[双故障实测](RelaxKonOS.ServerModuleBoundaries.Design.md)
 
-概览执行器由该代次创建。采样只借用活动档案读取、Core 恢复状态读取、平台能力和只读 Mihomo 概览接口。控制器客户端仍由采样作用域释放。执行器复用同一代次的运行时观测，持久发布和 TUN 恢复由原 Core 权威负责。[概览执行器边界](server-module-evidence/Proxy-Observation.md#概览执行器的代次边界)
+概览执行器由该代次创建。采样只借用活动档案读取、Core 恢复状态读取、平台能力和只读 Mihomo 概览接口。控制器客户端仍由采样作用域释放。执行器复用同一代次的运行时观测，持久发布和 TUN 恢复由原 Core 权威负责。[概览执行器边界](RelaxKonOS.ServerModuleBoundaries.Design.md)
 
-概览的读取编排与连接解析共用独立可回收执行程序集。跨边界只传只读回调和共享结果。Host 持有活动档案、持久恢复状态和返回的 DTO。概览采样持有代码租约直至读取作用域清理，HTTP 响应保留独立的 Proxy 工作租约。当前代次也持有七条 Mihomo 观察路由的外层作用域。外部版本探测在派发前持久保存原操作 ID 和专用执行者身份。代次持有执行、响应及清理，原进程树或管道缺少退出确证时保留探测门禁和停用责任。Linux 的跨 Server 中断确证须绑定已登记的原操作、固定执行者、启动身份、启动时刻和 systemd invocation。读取权限限定于该原记录。固定执行者区分派发前退出与派发后排空。正常版本响应携带原操作 ID。退出状态只有在固定执行者确已排空原进程树及两路输出时才可用于对账。宿主登记限受保护的固定 Helper 执行者。查询用原 boot、UID、PID、启动时刻与 invocation 核对 systemd 保留的进程退出类别及状态码。原执行者须属于固定的 cgroup v2 单元。登记与封存均核对退出策略、非委派和控制组保护。信号退出、单元仍有进程或原单元状态缺失时维持门禁。宿主在原单元仍可核验时以不可覆盖文件封存终态。Linux 系统模式的认证 Unix 对端只能请求以同 UID 派发固定执行者或查询同 UID 的原 ID。Helper 在启动固定单元前写入原派发登记，Server 在交付执行路径前持久化原启动身份，并核对 Unix 对端 PID、UID 和进程启动时刻。外部可执行路径仅经该连接交付给非特权执行者。认证的原 ID 完成查询封存原终态后释放原单元。Server 未收到宿主派发回执时，只接受由同一原登记、原进程退出状态和原 cgroup 排空共同证明的未派发终态。未派发和已排空回执分别核对。Server 存活时丢失派发终帧，原代次关闭原连接并在请求租约中完成有界对账。启用重启后的首个有效探测请求也可据原终态清理门禁。两类对账请求均返回 503，后续探测须另行受理。响应结束后的清理失败由原代次保留作用域和工作租约。[Mihomo 观察 HTTP 作用域](server-module-evidence/Proxy-Observation.md#mihomo-观察-http-作用域与故障隔离)[概览代码回收实测](server-module-evidence/Proxy-Observation.md#概览与连接读取共享可回收代码)
+概览的读取编排与连接解析共用独立可回收执行程序集。跨边界只传只读回调和共享结果。Host 持有活动档案、持久恢复状态和返回的 DTO。概览采样持有代码租约直至读取作用域清理，HTTP 响应保留独立的 Proxy 工作租约。当前代次也持有七条 Mihomo 观察路由的外层作用域。外部版本探测在派发前持久保存原操作 ID 和专用执行者身份。代次持有执行、响应及清理，原进程树或管道缺少退出确证时保留探测门禁和停用责任。Linux 的跨 Server 中断确证须绑定已登记的原操作、固定执行者、启动身份、启动时刻和 systemd invocation。读取权限限定于该原记录。固定执行者区分派发前退出与派发后排空。正常版本响应携带原操作 ID。退出状态只有在固定执行者确已排空原进程树及两路输出时才可用于对账。宿主登记限受保护的固定 Helper 执行者。查询用原 boot、UID、PID、启动时刻与 invocation 核对 systemd 保留的进程退出类别及状态码。原执行者须属于固定的 cgroup v2 单元。登记与封存均核对退出策略、非委派和控制组保护。信号退出、单元仍有进程或原单元状态缺失时维持门禁。宿主在原单元仍可核验时以不可覆盖文件封存终态。Linux 系统模式的认证 Unix 对端只能请求以同 UID 派发固定执行者或查询同 UID 的原 ID。Helper 在启动固定单元前写入原派发登记，Server 在交付执行路径前持久化原启动身份，并核对 Unix 对端 PID、UID 和进程启动时刻。外部可执行路径仅经该连接交付给非特权执行者。认证的原 ID 完成查询封存原终态后释放原单元。Server 未收到宿主派发回执时，只接受由同一原登记、原进程退出状态和原 cgroup 排空共同证明的未派发终态。未派发和已排空回执分别核对。Server 存活时丢失派发终帧，原代次关闭原连接并在请求租约中完成有界对账。启用重启后的首个有效探测请求也可据原终态清理门禁。两类对账请求均返回 503，后续探测须另行受理。响应结束后的清理失败由原代次保留作用域和工作租约。[Mihomo 观察 HTTP 作用域](RelaxKonOS.ServerModuleBoundaries.Design.md)[概览代码回收实测](RelaxKonOS.ServerModuleBoundaries.Design.md)
 
-概览读取异常在 Host 转为独立错误。正常清理后代码可随闲置释放。异步清理失败由原采样保留作用域和工作租约，协调器隔离同一 Proxy 代次，新的管理读取继续受准入门禁保护。[读取故障验收](server-module-evidence/Proxy-Observation.md#概览读取失败与清理隔离)
+概览读取异常在 Host 转为独立错误。正常清理后代码可随闲置释放。异步清理失败由原采样保留作用域和工作租约，协调器隔离同一 Proxy 代次，新的管理读取继续受准入门禁保护。[读取故障验收](RelaxKonOS.ServerModuleBoundaries.Design.md)
 
-配置写入由 Proxy 管理作用域解析设置写入及应用发布端口。Core 的启动和具名恢复只借用配置恢复端口，系统代理守护只借用原生回执读取端口。应用发布和恢复通过原发布锁与原台账串行化，原操作 ID 由该台账裁决。[发布与恢复端口](server-module-evidence/Proxy-Publication.md#应用配置写入与-core-恢复端口)
+配置写入由 Proxy 管理作用域解析设置写入及应用发布端口。Core 的启动和具名恢复只借用配置恢复端口，系统代理守护只借用原生回执读取端口。应用发布和恢复通过原发布锁与原台账串行化，原操作 ID 由该台账裁决。[发布与恢复端口](RelaxKonOS.ServerModuleBoundaries.Design.md)
 
-受管 TUN 持久发布由 Core 调度器按原 ID 恢复。Core 使用原发布锁和宿主托管的恢复作用域，Proxy 队列仍负责管理请求的原回执。禁用启动发现未结案的受管网络发布时，继续拒绝准入。[Core 发布恢复与管理代次](server-module-evidence/Proxy-Safety.md#core-受管-tun-发布恢复与管理代次)
+受管 TUN 持久发布由 Core 调度器按原 ID 恢复。Core 使用原发布锁和宿主托管的恢复作用域，Proxy 队列仍负责管理请求的原回执。禁用启动发现未结案的受管网络发布时，继续拒绝准入。[Core 发布恢复与管理代次](RelaxKonOS.ServerModuleBoundaries.Design.md)
 
-受管 TUN 的停用计划与禁用启动在原发布锁下使用独立的 Helper 回执读端口，验证原提交见证和当前配置及网络归属。该端口只构造宿主模式和 Helper 传输依赖。启用管理时和禁用启动时均由原 Helper 提供同一原发布的证据。[只读回执验收](server-module-evidence/Proxy-Safety.md#停用准入的独立-tun-回执读取)
+受管 TUN 的停用计划与禁用启动在原发布锁下使用独立的 Helper 回执读端口，验证原提交见证和当前配置及网络归属。该端口只构造宿主模式和 Helper 传输依赖。启用管理时和禁用启动时均由原 Helper 提供同一原发布的证据。[只读回执验收](RelaxKonOS.ServerModuleBoundaries.Design.md)
 
-Core TUN 安全服务通过同一只读端口取得受管状态，并将 Helper 观测绑定到原发布 ID 与配置身份。缺失读端口、原归属或对应配置时报告待核验。[Core 状态读取实测](server-module-evidence/Proxy-Safety.md#core-tun-安全状态的独立回执读取)
+Core TUN 安全服务通过同一只读端口取得受管状态，并将 Helper 观测绑定到原发布 ID 与配置身份。缺失读端口、原归属或对应配置时报告待核验。[Core 状态读取实测](RelaxKonOS.ServerModuleBoundaries.Design.md)
 
-Mihomo 的原回执查询核对归属、配置及原生见证。安装清单查询单独获取宿主依赖报告，组件规划仍按原计划流程核验依赖。[查询成本实测](server-module-evidence/Proxy-Observation.md#原回执查询与安装环境探测)
+Mihomo 的原回执查询核对归属、配置及原生见证。安装清单查询单独获取宿主依赖报告，组件规划仍按原计划流程核验依赖。[查询成本实测](RelaxKonOS.ServerModuleBoundaries.Design.md)
 
 Mihomo 概览和组件状态共用只读发布投影。它叠加原 Server 发布台账与 Helper 原生归属，保留冲突的原 ID，并在台账不可读时撤回所有权证明。组件归档规划在实际调用时进入原变更服务。
 
-官方归档的原生配置校验由 Proxy 作用域拥有。Core 保留官方版本指针及唯一共享锁，校验、状态读取和官方归档安装在该锁下串行。已启动的校验取消后等待进程退出和输出排空，再释放锁。 Core 状态读取端口由独立读取器实现，概览采样和组件状态复用该读取器。安装台账适配器在实际官方归档派发时创建安装作用域，并等待归档来源和作用域清理结束。启动恢复沿用原安装 ID 读取原操作标记，仍由安装台账裁决终态。 准备阶段的原生版本探测在进程退出和标准输出、标准错误结束前保留原安装作用域与版本锁。 Linux 安装入口使用 Helper 冻结的签名归档或软件包计划。固定 Mihomo systemd 单元的直装 IPC 复用 Helper 原归档锁，只在无受管归属且原生单元缺席或确属固定直装路径时准入。[实机证据](server-module-evidence/Proxy-Safety.md#固定-mihomo-单元的直装所有权门禁)
+官方归档的原生配置校验由 Proxy 作用域拥有。Core 保留官方版本指针及唯一共享锁，校验、状态读取和官方归档安装在该锁下串行。已启动的校验取消后等待进程退出和输出排空，再释放锁。 Core 状态读取端口由独立读取器实现，概览采样和组件状态复用该读取器。安装台账适配器在实际官方归档派发时创建安装作用域，并等待归档来源和作用域清理结束。启动恢复沿用原安装 ID 读取原操作标记，仍由安装台账裁决终态。 准备阶段的原生版本探测在进程退出和标准输出、标准错误结束前保留原安装作用域与版本锁。 Linux 安装入口使用 Helper 冻结的签名归档或软件包计划。固定 Mihomo systemd 单元的直装 IPC 复用 Helper 原归档锁，只在无受管归属且原生单元缺席或确属固定直装路径时准入。[实机证据](RelaxKonOS.ServerModuleBoundaries.Design.md)
 
 Mihomo 安装详情、恢复状态和 GEO 资源的 GET 也由该只读端口处理。安装详情保留环境清单，恢复状态按原 Server 与 Helper 身份裁决，GEO 资源读取继续使用原发布锁和待核验门禁。
 
@@ -152,17 +152,17 @@ Mihomo 安装详情、恢复状态和 GEO 资源的 GET 也由该只读端口处
 
 GEO 资源放置同样由 Core 发布锁与 Helper 归档锁负责。派发后保持原终帧等待。结果未知时通过只读资源查询核对活动修订和编译期摘要，保留待发布门禁。
 
-Proxy 原队列在具名 TUN 对账中只依赖回执读端口。确需继续同一启动时，原租约所属管理执行创建恢复作用域，沿用原队列门禁、发布锁和 Helper 原操作。读回持久终态后由原队列结案。[恢复作用域实测](server-module-evidence/Proxy-Safety.md#具名启动的原队列恢复作用域)
+Proxy 原队列在具名 TUN 对账中只依赖回执读端口。确需继续同一启动时，原租约所属管理执行创建恢复作用域，沿用原队列门禁、发布锁和 Helper 原操作。读回持久终态后由原队列结案。[恢复作用域实测](RelaxKonOS.ServerModuleBoundaries.Design.md)
 
-首次受管 TUN 的执行器由 Proxy 排队作用域创建。管理派发和显式恢复在调用 Core 发布端口前取得相应租约。Core 发布端口保存同一冻结计划、台账和原 ID。[受管 TUN 管理执行作用域](server-module-evidence/Proxy-Safety.md#受管-tun-管理执行作用域)
+首次受管 TUN 的执行器由 Proxy 排队作用域创建。管理派发和显式恢复在调用 Core 发布端口前取得相应租约。Core 发布端口保存同一冻结计划、台账和原 ID。[受管 TUN 管理执行作用域](RelaxKonOS.ServerModuleBoundaries.Design.md)
 
 显式重试使用原发布锁确认待恢复的受管 TUN，再将取得的工作租约交给本次 HTTP 执行作用域。原发布端口完成终态写入后归还发布锁，响应完成及作用域清理后才归还租约。无法确认清理时由同一 Proxy 代次保留失败作用域及租约。
 
-设置更新、档案应用和档案激活的前台作用域由当前 Proxy 代次创建。该代次持有响应和清理的工作租约，发布仍通过原 Core 权威。清理失败时原代次保留作用域和租约，管理请求受原准入门禁保护。[前台配置写入代次实测](server-module-evidence/Proxy-Publication.md#前台配置写入的原代次)
+设置更新、档案应用和档案激活的前台作用域由当前 Proxy 代次创建。该代次持有响应和清理的工作租约，发布仍通过原 Core 权威。清理失败时原代次保留作用域和租约，管理请求受原准入门禁保护。[前台配置写入代次实测](RelaxKonOS.ServerModuleBoundaries.Design.md)
 
-档案列表、读取和元数据变更也由当前管理代次持有请求作用域，仓储及档案修订权威由 Core 保存。[档案管理实测](server-module-evidence/Proxy-Publication.md#档案管理的前台作用域)
+档案列表、读取和元数据变更也由当前管理代次持有请求作用域，仓储及档案修订权威由 Core 保存。[档案管理实测](RelaxKonOS.ServerModuleBoundaries.Design.md)
 
-控制器分组选择、路由切换、延迟探测和连接关闭是当前管理代次的前台调用。同步调用保护至响应及清理，原生模式更新使用专用 PATCH。[控制器实测](server-module-evidence/Proxy-Observation.md#mihomo-控制器前台管理作用域)
+控制器分组选择、路由切换、延迟探测和连接关闭是当前管理代次的前台调用。同步调用保护至响应及清理，原生模式更新使用专用 PATCH。[控制器实测](RelaxKonOS.ServerModuleBoundaries.Design.md)
 
 Docker 与运行时下载只依赖结构化的出站路由结果和必要的运行能力租约，不依赖订阅服务或整个 Proxy 模块。读取已保存的地址、旁路和认证引用不应唤醒管理模块；真正需要其控制客户端或持续安全承诺时才持有相应租约。不得把“代理流量正在经过外部 Mihomo”直接当作整个管理模块永久常驻的理由，也不得在未知所有权时撤下保护。
 
@@ -172,11 +172,11 @@ Core TUN 标记生成唯一操作 ID，运行时激活和恢复使用该 ID。Li
 
 受管 TUN 新候选的网络范围由 Linux 宿主管理员提供。Server 规划器从 root 保护的固定文件读取范围，将范围和原管理 UID 路由冻结到原发布意图。Helper 在前置检查及副作用前独立重读并比对完整范围。已派发操作的恢复权由原归档回执、旧配置授权和原生效果归属证明确定，范围文件变更或撤下不会另立恢复 owner。打开公开准入前须验证成功提交后启停、移除和重启的网络效果所有权，以及同键 HTTP 回执和工作租约。
 
-成功提交时，原归档实例台账以一次替换同时保存成功回执和活动 TUN 归属。归属绑定原 operationId、活动制品修订、配置摘要及冻结网络意图摘要。固定单元注册与原生检查点必须对应同一归属。 原生检查点把 Linux 启动 ID、网络命名空间链接和内核返回的 64 位命名空间 cookie 绑定在同一意图中。Helper 与固定启动器须核对这组证据。旧记录缺 cookie、内核无法提供 cookie 或任何身份不一致时保留原待核验，禁止从当前环境回填历史证据。 配置事务先持久化原网络归属，再记录开始切换。首次停止旧服务前用 pidfd 锁定原进程，并将 PID、systemd 调用 ID 与启动时刻写入原派发记录。信号仅指向该描述符。见[原进程归属实测](server-module-evidence/Proxy-Safety.md#首次停止锁定原-systemd-进程)。若中断时尚未派发停止，原 owner 核对旧配置、旧服务健康和原网络后只读结案。若停止已记录派发，按原记录核实效果，未知时保留门禁。 补偿启动的原发送端运行于独立的固定 systemd 单元，在取宿主发送锁前核对同次启动 ID 与内核网络命名空间 cookie，原生子进程继承该锁。见[整组 Helper 停止实测](server-module-evidence/Proxy-Safety.md#整组-helper-停止后的原发送端接续)。原 Helper 在持有归档锁时放行原发送端。发送在途时，替换 Helper 的紧急停止与关账保持门禁。关账必须确认固定单元已停止、PID 为零且无在途作业。原发送端只从首次 StartUnit 应答接受唯一、规范的 systemd 作业对象路径，并在交回 Helper 前同步原暂存。应答缺失、格式异常或有歧义时保持原派发门禁。取得原作业 ID 后，先持久化原操作、同次启动 ID、原作业 ID 与派发时间，再读取 PID 1 在 journal 中记录的调用 ID。Helper 对返回记录复核 PID、UID、启动 ID、单元、原作业 ID、作业类型与结果，并检查派发后的时间范围。缺失、重复或格式错误的字段保留原门禁。若作业完成应答中断，原 Helper 可按已保存的作业 ID 只读恢复完成证据，确认同一旧配置进程后写入见证。见[作业完成应答中断实测](server-module-evidence/Proxy-Safety.md#补偿启动作业完成应答中断)。Helper 只接受调用 ID 匹配的首次进程观察，再保存旧配置进程见证。见[作业归属实测](server-module-evidence/Proxy-Safety.md#补偿启动作业绑定首次进程观察)。恢复结案要求当前进程匹配该见证，只有派发记录、缺见证或发生替换时保留原门禁。见[补偿启动进程见证](server-module-evidence/Proxy-Safety.md#补偿启动的进程见证与替换门禁)。见[首次停止前的归属证据](server-module-evidence/Proxy-Safety.md#首次停止前持久化原网络归属)。实时效果漂移时，查询报告当前归属未知，历史成功回执保留。后续写操作须在同一实例锁内获得当前归属并完成具名接续，普通归档切换、配置发布及移除拒绝绕过该责任。
+成功提交时，原归档实例台账以一次替换同时保存成功回执和活动 TUN 归属。归属绑定原 operationId、活动制品修订、配置摘要及冻结网络意图摘要。固定单元注册与原生检查点必须对应同一归属。 原生检查点把 Linux 启动 ID、网络命名空间链接和内核返回的 64 位命名空间 cookie 绑定在同一意图中。Helper 与固定启动器须核对这组证据。旧记录缺 cookie、内核无法提供 cookie 或任何身份不一致时保留原待核验，禁止从当前环境回填历史证据。 配置事务先持久化原网络归属，再记录开始切换。首次停止旧服务前用 pidfd 锁定原进程，并将 PID、systemd 调用 ID 与启动时刻写入原派发记录。信号仅指向该描述符。见[原进程归属实测](RelaxKonOS.ServerModuleBoundaries.Design.md)。若中断时尚未派发停止，原 owner 核对旧配置、旧服务健康和原网络后只读结案。若停止已记录派发，按原记录核实效果，未知时保留门禁。 补偿启动的原发送端运行于独立的固定 systemd 单元，在取宿主发送锁前核对同次启动 ID 与内核网络命名空间 cookie，原生子进程继承该锁。见[整组 Helper 停止实测](RelaxKonOS.ServerModuleBoundaries.Design.md)。原 Helper 在持有归档锁时放行原发送端。发送在途时，替换 Helper 的紧急停止与关账保持门禁。关账必须确认固定单元已停止、PID 为零且无在途作业。原发送端只从首次 StartUnit 应答接受唯一、规范的 systemd 作业对象路径，并在交回 Helper 前同步原暂存。应答缺失、格式异常或有歧义时保持原派发门禁。取得原作业 ID 后，先持久化原操作、同次启动 ID、原作业 ID 与派发时间，再读取 PID 1 在 journal 中记录的调用 ID。Helper 对返回记录复核 PID、UID、启动 ID、单元、原作业 ID、作业类型与结果，并检查派发后的时间范围。缺失、重复或格式错误的字段保留原门禁。若作业完成应答中断，原 Helper 可按已保存的作业 ID 只读恢复完成证据，确认同一旧配置进程后写入见证。见[作业完成应答中断实测](RelaxKonOS.ServerModuleBoundaries.Design.md)。Helper 只接受调用 ID 匹配的首次进程观察，再保存旧配置进程见证。见[作业归属实测](RelaxKonOS.ServerModuleBoundaries.Design.md)。恢复结案要求当前进程匹配该见证，只有派发记录、缺见证或发生替换时保留原门禁。见[补偿启动进程见证](RelaxKonOS.ServerModuleBoundaries.Design.md)。见[首次停止前的归属证据](RelaxKonOS.ServerModuleBoundaries.Design.md)。实时效果漂移时，查询报告当前归属未知，历史成功回执保留。后续写操作须在同一实例锁内获得当前归属并完成具名接续，普通归档切换、配置发布及移除拒绝绕过该责任。
 
 提交后的具名停止由 Helper 持有同一归档实例锁，以原发布 ID 读取活动归属和固定单元，以停止执行 ID 持久记录停止目标。信号派发与规则删除分别在各自副作用前写入原检查点。中断后只观察已派发的动作，效果缺失或相冲突时保留原待核验状态。停止确认后，归档中的活动配置及历史成功回执仍可按原 ID 查询，停止终态由原生检查点证明。
 
-具名启动和重启在原归档台账记录独立执行 ID、动作及阶段，原发布 ID 继续证明配置归属。重启先记录旧执行的停止责任，旧进程和网络效果确认清理后再记录新启动派发。派发后中断只能按该执行 ID 核对原生检查点与实际效果。具名启动的分流 DNS 保存逐条派发和成功退出证据。仅保留 DNS 已派发阶段时，确认原启动须先验证原发送端均已成功退出，再核对当前网络。完整 Server 只能请求 Helper 核验归档台账中已登记的原具名启动。Helper 在原实例锁下核对发布 ID、执行 ID、当前授权、受信制品与原生效果，仅补写核验记录和原终态。Server 重读同一原回执后保存 HTTP 终态。见[原执行恢复实测](server-module-evidence/Proxy-Safety.md#具名再启动的-dns-发送端已确认)。见[具名再启动 DNS 门禁](server-module-evidence/Proxy-Safety.md#具名再启动的分流-dns-应答未知)。具名停止使用同一发布 ID 定位当前已确认执行，启动结果未知时拒绝从其他入口切换执行。
+具名启动和重启在原归档台账记录独立执行 ID、动作及阶段，原发布 ID 继续证明配置归属。重启先记录旧执行的停止责任，旧进程和网络效果确认清理后再记录新启动派发。派发后中断只能按该执行 ID 核对原生检查点与实际效果。具名启动的分流 DNS 保存逐条派发和成功退出证据。仅保留 DNS 已派发阶段时，确认原启动须先验证原发送端均已成功退出，再核对当前网络。完整 Server 只能请求 Helper 核验归档台账中已登记的原具名启动。Helper 在原实例锁下核对发布 ID、执行 ID、当前授权、受信制品与原生效果，仅补写核验记录和原终态。Server 重读同一原回执后保存 HTTP 终态。见[原执行恢复实测](RelaxKonOS.ServerModuleBoundaries.Design.md)。见[具名再启动 DNS 门禁](RelaxKonOS.ServerModuleBoundaries.Design.md)。具名停止使用同一发布 ID 定位当前已确认执行，启动结果未知时拒绝从其他入口切换执行。
 
 提交态 TUN 移除归同一归档移除事务及实例锁。固定注册撤销前须证明当前执行已停止、原设备和规则已清理、管理选路及 DNS 归属匹配。撤销和数据清理分别登记派发，未知应答按原移除 ID 核对已派发效果。注册仍可见或清理缺证据时保留待核验，禁止重新撤销、删除或重建。终态移除回执保留原发布归属和启动历史，原生检查点不随归档程序清理删除。
 
@@ -196,15 +196,15 @@ Server 与 Helper 分进程时，AF_UNIX 请求保留原发布或执行 ID，临
 
 受管 Mihomo TUN 的准入要求原 Server 发布台账与 Helper 原生事务回执绑定同一操作身份。验收须证明原生所有者可核对安装和运行中配置的身份，并可区分该操作创建的设备、规则、路由及 DNS 状态和既有宿主状态。结果未知时按原 ID 只读核验，补偿只处理可证明属于原操作的效果。验收须在真实流量下覆盖生效后终态持久化前的中断、重启和同键请求，并在路由验证与清理结束前保留原责任。受管配置的启动凭据摘要与系统路由观察分别提供证据，启用门禁要求两者及原回执关联成立。
 
-完整 Server 停机时，系统代理 guard 与受管 TUN 依原发布锁排空，sing-box 授权到期依自己的发布锁独立完成。到期确认不解除 guard 的响应责任或 TUN 的排队租约。正常退出前须保留各自的原回执、原生效果及清理顺序。见[受管 TUN 同次停机](server-module-evidence/Proxy-Safety.md#mb-04-受管-tun-与-proxy-安全责任同次停机)。
+完整 Server 停机时，系统代理 guard 与受管 TUN 依原发布锁排空，sing-box 授权到期依自己的发布锁独立完成。到期确认不解除 guard 的响应责任或 TUN 的排队租约。正常退出前须保留各自的原回执、原生效果及清理顺序。见[受管 TUN 同次停机](RelaxKonOS.ServerModuleBoundaries.Design.md)。
 
-管理模块停用计划、应用计划和禁用启动对已确认的受管 TUN 只读核验。持有原发布锁时比对 Server 镜像、原 Helper 提交见证与当前归属。Helper 失联、归属漂移或原生执行未结案时保留原发布或执行 ID 并阻断。可确认的运行态或停止态保留 Core 与 Helper 原所有权。保留数据移除后须以原移除见证和当前确证缺席为准。见[受管 TUN 停用门禁](server-module-evidence/Proxy-Safety.md#mb-04-受管-tun-模块停用门禁)。
+管理模块停用计划、应用计划和禁用启动对已确认的受管 TUN 只读核验。持有原发布锁时比对 Server 镜像、原 Helper 提交见证与当前归属。Helper 失联、归属漂移或原生执行未结案时保留原发布或执行 ID 并阻断。可确认的运行态或停止态保留 Core 与 Helper 原所有权。保留数据移除后须以原移除见证和当前确证缺席为准。见[受管 TUN 停用门禁](RelaxKonOS.ServerModuleBoundaries.Design.md)。
 
-认证停用计划经重启生效后，Proxy 管理路由和模块工作代次退出当前宿主，Core 仍调度系统代理 guard 和 sing-box 到期，Helper 继续拥有原受管 TUN。禁用态 Server 停机排空已派发的安全工作，正常重启保留原发布和回执。该边界属于配置及重启，动态驻留及资源收益依各自门槛验收。见[禁用态安全交接](server-module-evidence/Proxy-Safety.md#mb-04-禁用-proxy-管理入口后的安全交接)。
+认证停用计划经重启生效后，Proxy 管理路由和模块工作代次退出当前宿主，Core 仍调度系统代理 guard 和 sing-box 到期，Helper 继续拥有原受管 TUN。禁用态 Server 停机排空已派发的安全工作，正常重启保留原发布和回执。该边界属于配置及重启，动态驻留及资源收益依各自门槛验收。见[禁用态安全交接](RelaxKonOS.ServerModuleBoundaries.Design.md)。
 
-Linux 系统模式中，停用及禁用启动在 Server 没有匹配的 TUN 发布时，只读查询原 Helper 归档责任。原活动发布或未决操作阻止停用，无法核对归属时保留原门禁。查询使用原归档实例锁，无需初始化安装台账。 空宿主需要明确的无责任回执。终帧缺失、字段缺失或重复、空 GUID 均保留门禁。[实机证据](server-module-evidence/Proxy-Safety.md#空宿主与-helper-责任查询终帧丢失)[实机证据](server-module-evidence/Proxy-Safety.md#server-发布投影缺失时的原-helper-责任)
+Linux 系统模式中，停用及禁用启动在 Server 没有匹配的 TUN 发布时，只读查询原 Helper 归档责任。原活动发布或未决操作阻止停用，无法核对归属时保留原门禁。查询使用原归档实例锁，无需初始化安装台账。 空宿主需要明确的无责任回执。终帧缺失、字段缺失或重复、空 GUID 均保留门禁。[实机证据](RelaxKonOS.ServerModuleBoundaries.Design.md)[实机证据](RelaxKonOS.ServerModuleBoundaries.Design.md)
 
-Proxy 管理代次隔离时，Core guard、入站到期调度和 Helper 持有的活动 TUN 各沿原所有权运行。已完成的原生修复与撤销由原状态和回执核验，管理代次故障继续阻止新的管理工作。见[三项职责联合实测](server-module-evidence/Proxy-Safety.md#proxy-代次隔离后的-guard-到期与-tun-联合接续)。
+Proxy 管理代次隔离时，Core guard、入站到期调度和 Helper 持有的活动 TUN 各沿原所有权运行。已完成的原生修复与撤销由原状态和回执核验，管理代次故障继续阻止新的管理工作。见[三项职责联合实测](RelaxKonOS.ServerModuleBoundaries.Design.md)。
 
 ### 5.2 缓存、会话与存储
 
@@ -228,7 +228,7 @@ ABI 变更时直接更新唯一当前契约、Host API 范围、官方模块实�
 
 Host 保存工厂元数据和共享契约代理，不保存模块实现的 Type/委托/MethodInfo。模块私有 DTO、异常对象、流、异步枚举器和反射元数据不得作为根缓存内容；错误转成有界的共享问题快照，详细日志的提供程序也不得持久保留原模块对象。序列化元数据、DI 激活缓存、事件订阅和诊断钩子必须在真实卸载测试中审计。
 
-共享 DTO 内的实际对象也属于此边界。返回集合时使用共享数组或框架集合，并在测试中保留原 DTO 观察旧 ALC 收集。接口类型的集合表达式可能在执行程序集生成具体类型。见 [Git 构建回执实测](server-module-evidence/Git.md#mb-03-真实-buildkit-构建取消与原回执)。
+共享 DTO 内的实际对象也属于此边界。返回集合时使用共享数组或框架集合，并在测试中保留原 DTO 观察旧 ALC 收集。接口类型的集合表达式可能在执行程序集生成具体类型。见 [Git 构建回执实测](RelaxKonOS.ServerModuleBoundaries.Design.md)。
 
 每代拥有的 HttpClient/handler、计时器、CancellationTokenSource、注册回调、事件处理器、文件监视、DbContext、原生句柄及连接均有销毁清单。借用的 Host 资源只释放本代引用/租约，不被模块销毁。跨模块只保存稳定端口，调用/实例依赖通过协调器取租约；环依赖拒绝，不能通过全局 service locator 绕过。
 
@@ -248,7 +248,7 @@ IPC 请求、响应流、模块回调、批准中的 Broker 操作和持久后�
 
 ## 8. 实施顺序与跟踪项
 
-按模块里程碑推进。当前状态、剩余阻塞和下一项见[实施进度](RelaxKonOS.ServerModuleBoundaries.Progress.md)。
+按模块里程碑推进。当前状态、剩余阻塞和下一项见[实施进度](RelaxKonOS.ServerModuleBoundaries.Design.md)。
 
 ## 9. 验收与决策门槛
 
@@ -289,11 +289,11 @@ IPC 请求、响应流、模块回调、批准中的 Broker 操作和持久后�
 <a id="当前执行约定"></a><a id="systemperformance-s1交付并冻结"></a><a id="下一批模块验收门槛"></a><a id="本轮审计发现与实施状态"></a><a id="39-mb-05amb-06a-与-terminal-t1-阶段验收2026-11-04"></a><a id="实现且已验证"></a>
 <a id="已实现但实机矩阵未完成"></a><a id="未实现及下一阶段门槛"></a><a id="42-mb-01a当前资源清单与分层测量2026-11-05"></a><a id="44-mb-03-离线-buildkit-与-mb-05-隔离设施续核2026-11-06"></a><a id="mb-05-外部设施隔离预检"></a><a id="50-mb-0305-隔离测试设施复核2026-11-06"></a>
 <a id="mb-05-既有-linux-测试机续核"></a><a id="mb-05-docker-202-响应排空"></a><a id="mb-05-完整-server-自然续期与停机排空"></a><a id="mb-05-完整-server-自然续期的认证取消"></a>
-- [模块联合阶段验收与测试设施](server-module-evidence/Milestones.md)
+- [模块联合阶段验收与测试设施](RelaxKonOS.ServerModuleBoundaries.Design.md)
 
 <a id="10-git-执行切片实施2026-11-03mb-0203-部分"></a><a id="已落地边界"></a><a id="验证与限制"></a><a id="11-git-仓库实现与-host-端口2026-11-03mb-0203-后续"></a><a id="当前边界"></a><a id="验证"></a>
 <a id="仍然开放"></a><a id="43-mb-03-构建清理责任与测试机预检2026-11-06"></a><a id="mb-03-离线制品与启动阻塞"></a><a id="mb-03-独立-engine-的受限-builder-复核"></a><a id="mb-03-git-构建派发检查点与重启对账"></a><a id="mb-03-专属-https-源仓库夹具"></a>
-- [MB-02/03 Git 执行边界与 BuildKit 验收](server-module-evidence/Git.md)
+- [MB-02/03 Git 执行边界与 BuildKit 验收](RelaxKonOS.ServerModuleBoundaries.Design.md)
 
 <a id="12-proxy-共享读取与写入安全边界2026-11-03mb-04-部分"></a><a id="已实现"></a><a id="当前所有权与尚未交接的职责"></a><a id="验证证据"></a><a id="16-发布恢复临时作用域与-profile-执行图审计2026-11-03mb-04-部分"></a><a id="持久意图与执行所有权"></a>
 <a id="已实现的窄边界-1"></a><a id="验证与边界"></a><a id="18-proxy-任务准入停机与禁用责任门禁2026-11-03mb-04-部分"></a><a id="当前门禁"></a><a id="验证与范围-1"></a><a id="未完成"></a>
@@ -302,7 +302,7 @@ IPC 请求、响应流、模块回调、批准中的 Broker 操作和持久后�
 <a id="mb-04-完整认证-server-的原入站发布回执"></a><a id="mb-04-完整认证-server-的在途入站发布补偿"></a><a id="mb-04-core-mihomo-发布恢复的停机排空"></a><a id="mb-04-mihomo-运行时与安装执行作用域"></a><a id="mb-04-完整-server-在真实-mihomo-回执等待时排空"></a><a id="mb-04-proxy-管理队列的-host-停机所有权"></a>
 <a id="mb-04-proxy-设置写入的工作租约"></a><a id="mb-04-proxy-档案发布的工作租约"></a><a id="mb-04-mihomo-直连-reload-回执丢失"></a><a id="mb-04-mihomo-直连-reload-持久检查点"></a><a id="mb-04-mihomo-直连具名恢复"></a><a id="mb-04-mihomo-直连档案提交恢复"></a>
 <a id="mb-04-mihomo-直连设置提交恢复"></a><a id="mb-04-linux-直连监听显式补偿"></a><a id="mb-04-直连监听补偿应答丢失的效果对账"></a><a id="mb-04-直连档案与设置发布执行器"></a>
-- [MB-04 Proxy 发布与恢复](server-module-evidence/Proxy-Publication.md)
+- [MB-04 Proxy 发布与恢复](RelaxKonOS.ServerModuleBoundaries.Design.md)
 
 <a id="13-sing-box-到期调度与执行实例分离2026-11-03mb-04-部分"></a><a id="14-系统代理-guard-窄执行边界与安全责任审计2026-11-03mb-04-部分"></a><a id="根引用锁与持久责任"></a><a id="已实现的窄边界"></a><a id="验证与范围"></a><a id="15-tun-运行控制与设置写入执行边界2026-11-03mb-04-部分"></a>
 <a id="本轮实现"></a><a id="锁恢复与补偿"></a><a id="验证与未完成边界"></a><a id="51-mb-04-sing-box-授权到期执行边界"></a><a id="mb-04-sing-box-授权到期的真实网络续核"></a><a id="mb-04-sing-box-持久到期索引"></a>
@@ -311,55 +311,55 @@ IPC 请求、响应流、模块回调、批准中的 Broker 操作和持久后�
 <a id="mb-04-到期索引从原台账重建"></a><a id="mb-04-sing-box-到期发布跨进程恢复"></a><a id="mb-04-完整-server-接续在途-tun-激活"></a><a id="mb-04-tun-发布准入与恢复标记"></a><a id="mb-04-已确认受管发布的真实-tun-门禁"></a><a id="mb-04-core-接续运行期-tun-恢复"></a>
 <a id="mb-04-实际-tun-激活期间取消与同进程补偿"></a><a id="mb-04-入站授权到期的停机排空"></a><a id="mb-04-core-tun-恢复的停机排空"></a><a id="mb-04-core-系统代理-guard-的停机排空"></a><a id="mb-04-完整-server-的系统代理-guard-停机排空"></a><a id="mb-04-完整-server-的真实-tun-停机排空"></a>
 <a id="mb-04-完整-server-的入站授权到期停机排空"></a><a id="mb-04-同次停机的-proxy-安全责任与恢复"></a><a id="mb-04-linux-系统代理原生回执"></a><a id="mb-04-linux-直连宿主策略变更恢复"></a><a id="mb-04-linux-宿主代理切换验收矩阵"></a><a id="mb-04-系统代理-guard-监听切换"></a>
-- [MB-04 Proxy 系统代理、TUN 与授权到期](server-module-evidence/Proxy-Safety.md)
+- [MB-04 Proxy 系统代理、TUN 与授权到期](RelaxKonOS.ServerModuleBoundaries.Design.md)
 
 <a id="17-订阅后台任务独立作用域与完整寿命2026-11-03mb-04-部分"></a><a id="实现与所有权"></a><a id="验证-1"></a><a id="剩余边界"></a><a id="21-订阅转换待回收代码预算2026-11-04mb-04-部分"></a><a id="mb-04-订阅响应体的可回收执行边界"></a>
 <a id="mb-04-真实受管-mihomo-的完整认证订阅队列"></a><a id="mb-04-活动订阅刷新原生提交后的中断边界"></a><a id="mb-04-活动订阅刷新恢复原队列终态"></a><a id="mb-04-活动订阅原生失败与补偿回执"></a><a id="mb-04-直连活动订阅队列的进程中断恢复"></a><a id="mb-04-直连活动订阅重载应答未知"></a>
 <a id="mb-04-批量订阅刷新分项回执"></a><a id="mb-04-草稿文件替换后的原回执恢复"></a><a id="mb-04-草稿替换未应用的原回执"></a><a id="mb-04-排队订阅激活的原发布回执"></a><a id="mb-04-订阅激活未知与失败的实机回执"></a><a id="mb-04-受管-mihomo-切换后的订阅激活补偿"></a>
 <a id="mb-04-订阅后台执行图的可回收交接"></a>
-- [MB-04 Proxy 订阅队列与激活](server-module-evidence/Proxy-Subscriptions.md)
+- [MB-04 Proxy 订阅队列与激活](RelaxKonOS.ServerModuleBoundaries.Design.md)
 
 <a id="23-进程图标缓存实例所有权与载荷预算2026-11-04mb-07-部分"></a><a id="边界与预算"></a><a id="验证与未完成"></a><a id="24-desktop-图像输入与目标位图分配预算2026-11-04mb-07-部分"></a><a id="25-desktop-流式扫描与索引工作预算2026-11-04mb-07-部分"></a><a id="26-图标并发准入取消与-owner-停机排空2026-11-04mb-07-部分"></a>
 <a id="当前执行边界"></a><a id="资源与停机责任"></a><a id="验证与范围-3"></a><a id="27-图标工作接入常驻协调器租约2026-11-04mb-07-部分"></a><a id="唯一-owner-与准入"></a><a id="取消与结束责任"></a>
 <a id="验证与限制-1"></a><a id="28-进程查询终止工作保护与快照-owner-排空2026-11-04mb-07-部分"></a><a id="当前接口与保护范围"></a><a id="host-owner-与缓存引用"></a><a id="验证与未完成-1"></a><a id="29-实际采样工作租约与需求代次2026-11-04mb-07-部分"></a>
 <a id="30-性能静态信息读取的工作保护2026-11-04mb-07-部分"></a><a id="31-rest-快照等待者的完整调用保护2026-11-04mb-07-部分"></a><a id="32-hub-广播实际发送的工作寿命2026-11-04mb-07-部分"></a><a id="33-连续-hub-连接与组成员-owner2026-11-04mb-07-部分"></a><a id="34-历史与最新快照的异步读取保护2026-11-04mb-07-部分"></a><a id="35-http-性能响应执行保护2026-11-04mb-07-部分"></a>
 <a id="36-连续-hub-连接的准入数量预算2026-11-04mb-07-部分"></a><a id="37-管理员图标-base64-解码前预算2026-11-04mb-07-部分"></a>
-- [MB-07 SystemPerformance S1 验收](server-module-evidence/SystemPerformance.md)
+- [MB-07 SystemPerformance S1 验收](RelaxKonOS.ServerModuleBoundaries.Design.md)
 
 <a id="40-mb-06b-与-terminal-t2原生进程树验收2026-11-05"></a><a id="modulehost-原生树"></a><a id="terminal-独占树与失败责任"></a><a id="保留的后续边界"></a><a id="证据及部署边界"></a><a id="46-mb-06-与-terminal-安装崩溃和恢复续核2026-11-06"></a>
 <a id="47-固定启动器与跨代故障验收预检2026-11-06"></a><a id="48-windows-localsystems4u-与正式-terminal-helper-续核2026-11-06"></a><a id="49-三层-terminal-树正式制品与-linux-固定启动器2026-11-06"></a>
-- [MB-06/07 ModuleHost 与 Terminal 验收](server-module-evidence/ModuleHost-Terminal.md)
+- [MB-06/07 ModuleHost 与 Terminal 验收](RelaxKonOS.ServerModuleBoundaries.Design.md)
 
 <a id="41-firewall-f1-独立代码与-tailscale-ts-01-对象代次2026-11-05"></a><a id="firewall-f1独立契约执行代码与窄-host-端口"></a><a id="tailscale-ts-01本地实际工作结束与外部持久责任分开"></a><a id="交付证据与仍开放条件"></a>
-- [MB-07 Firewall 与 Tailscale 验收](server-module-evidence/Firewall-Tailscale.md)
+- [MB-07 Firewall 与 Tailscale 验收](RelaxKonOS.ServerModuleBoundaries.Design.md)
 
 <a id="45-mb-05-docker-应用层在途中断与回执恢复2026-11-06"></a><a id="mb-05-docker-本地跨进程回执续核"></a><a id="mb-05-真实-engine-与工作进程崩溃联合验收"></a><a id="54-mb-05-独立-engine-重启与持久卷"></a><a id="执行中-engine-与操作进程中断"></a><a id="dockerd-强制终止"></a>
 <a id="docker-http-客户端断开"></a><a id="mb-05-完整-server-认证回执"></a><a id="mb-05-docker-compose-准入与执行作用域"></a><a id="mb-05-docker-engine-离线时的原启动对账"></a><a id="mb-05-docker-变更返回后的-engine-观察中断"></a><a id="mb-05-docker-用户取消与观察断线交叠"></a>
 <a id="mb-05-docker-compose-只读-http-工作责任"></a><a id="mb-05-docker-compose-独立执行程序集"></a>
-- [MB-05 Docker Engine 与 Compose 验收](server-module-evidence/Docker.md)
+- [MB-05 Docker Engine 与 Compose 验收](RelaxKonOS.ServerModuleBoundaries.Design.md)
 
 <a id="mb-05-真实-nginx-重载与管理工作进程崩溃"></a><a id="mb-05-直接-webserver-操作取消与排空"></a><a id="mb-05-webserver-启动恢复准入"></a><a id="mb-05-nginx-provider-和门面的原回执恢复"></a><a id="mb-05-网站发布站点应用后的停机责任"></a><a id="mb-05-应用记录消失后的发布回执"></a>
 <a id="mb-05-网站发布真实-https-验证响应中断"></a><a id="mb-05-网站发布补偿结果未知"></a><a id="mb-05-站点配置阶段中断的持久责任"></a><a id="mb-05-网站发布准入与执行作用域"></a><a id="mb-05-直接-webserver-操作执行作用域"></a><a id="mb-05-完整认证-server-的-nginx-重载与重启"></a>
 <a id="mb-05-系统包-nginx-经生产-helper-中断与恢复"></a><a id="mb-05-已提交-nginx-systemd-作业的取消与停机排空"></a><a id="mb-05-nginx-原生重载结果待核验"></a><a id="mb-05-nginx-原-helper-回执对账"></a><a id="mb-05-nginx-存活进程响应丢失和失败回执"></a><a id="mb-05-nginx-终态回执保留与防重放"></a>
 <a id="mb-05-完整认证网站发布中断与恢复"></a><a id="mb-05-nginx-原回执清理确认与租约"></a><a id="mb-05-网站发布独立执行程序集"></a><a id="mb-05-直接-nginx-重载独立执行程序集"></a><a id="mb-05-nginx-集成检查点与执行代次"></a><a id="mb-05-已知-nginx-集成失败的具名补偿"></a>
 <a id="mb-05-linux-nginx-启动停止与重启的原回执"></a>
-- [MB-05 WebServer 发布与 Nginx 服务操作](server-module-evidence/WebServer.md)
+- [MB-05 WebServer 发布与 Nginx 服务操作](RelaxKonOS.ServerModuleBoundaries.Design.md)
 
 <a id="52-mb-05-真实-acme-ca-签发与取消"></a><a id="mb-05-真实-ca-挑战中的操作进程崩溃"></a><a id="ca-已签发后的响应丢失"></a><a id="mb-05-证书自动续期跨日接续"></a><a id="mb-05-证书-ca-传输中断与原回执"></a><a id="mb-05-原-ca-订单的只读对账"></a>
 <a id="mb-05-完整认证-server-的-ca-断流与重启"></a><a id="mb-05-证书续期持久扫描与执行作用域"></a><a id="mb-05-acme-原订单观察的-http-工作责任"></a><a id="mb-05-acme-sdk-独立执行程序集"></a><a id="mb-05-acme-撤销确认与本地恢复"></a><a id="mb-05-ari-断流与原扫描恢复"></a>
 <a id="mb-05-kestrel-动态证书链"></a><a id="mb-05-kestrel-tls-轮换与撤销连续性"></a>
-- [MB-05 证书、ACME 与 Kestrel 验收](server-module-evidence/Certificates.md)
+- [MB-05 证书、ACME 与 Kestrel 验收](RelaxKonOS.ServerModuleBoundaries.Design.md)
 
 <a id="53-mb-05-nginx-重载中断后的-tls-连续性"></a><a id="生产站点绑定"></a><a id="证书仓库-id-绑定"></a><a id="网站发布协调器进程崩溃"></a><a id="nginx-已重载发布元数据未提交"></a><a id="mb-05-网站发布自动-acme-的原-direct-http-01-阻塞"></a>
 <a id="mb-05-网站发布-webroot-签发与中断恢复"></a><a id="mb-05-首站-http-01-显式启用与重载中断"></a><a id="mb-05-首站-webroot-备份核验与授权-tls-绑定"></a><a id="mb-05-网站发布自动建立首站-http-01-路由"></a><a id="mb-05-首站临时路由的授权清理"></a><a id="mb-05-首站授权续接原证书"></a>
 <a id="mb-05-首站续接绑定的原生回执对账"></a><a id="mb-05-首站首次-tls-绑定的原生回执对账"></a><a id="mb-05-网站-webroot-签发的取消与停机排空"></a><a id="mb-05-webroot-挑战内容变化时保留原清理责任"></a><a id="mb-05-续期扫描跨挑战归属阻塞恢复"></a><a id="mb-05-nginx-续期自动部署"></a>
 <a id="mb-05-nginx-自动部署准入前的进程中断"></a><a id="mb-05-nginx-自动部署的目标检查点恢复"></a><a id="mb-05-nginx-自动重载在派发前的原回执恢复"></a><a id="mb-05-直接-webroot-启用执行器"></a><a id="mb-05-webroot-逐站点回执与清理恢复"></a><a id="mb-05-webroot-已知拒绝的具名补偿"></a>
 <a id="mb-05-nginx-显式证书轮换与原重载回执"></a>
-- [MB-05 WebServer 的 WebRoot、TLS 与续期部署](server-module-evidence/WebServer-TLS.md)
+- [MB-05 WebServer 的 WebRoot、TLS 与续期部署](RelaxKonOS.ServerModuleBoundaries.Design.md)
 
 <a id="mb-04-proxy-管理面的配对驻留基线"></a><a id="mb-04-proxy-概览与启停执行边界"></a><a id="mb-04-mihomo-连接快照的流式读取"></a><a id="mb-04-完整认证-server-的-mihomo-活动连接"></a><a id="mb-04-mihomo-512-条真实连接的配对测量"></a><a id="mb-04-mihomo-快照解析代码的闲时释放"></a>
 <a id="mb-04-mihomo-概览的单次观测"></a><a id="mb-04-受管-mihomo-概览的配对驻留测量"></a><a id="mb-04-mihomo-概览和连接详情的-http-工作责任"></a><a id="mb-04-mihomo-概览按-json-token-计数"></a><a id="mb-04-读取代次闲时卸载与原发布恢复"></a><a id="mb-04-mihomo-连接详情读取执行图"></a>
 <a id="mb-04-mihomo-流量与日志读取租约"></a><a id="mb-04-mihomo-流量累计量使用有界连接快照"></a><a id="mb-04-mihomo-高连接数流量轮询基线"></a><a id="mb-04-桌面-mihomo-流量轮询排空"></a><a id="mb-04-mihomo-运行时与控制面读取责任"></a><a id="mb-04-mihomo-控制面读取配对测量"></a>
 <a id="mb-04-mihomo-路由和-dns-单次采样"></a><a id="mb-04-mihomo-配置合并读取配对测量"></a><a id="mb-04-mihomo-重叠流量采样"></a><a id="mb-04-mihomo-重叠概览采样"></a><a id="mb-04-mihomo-跨路由运行时采样"></a><a id="mb-04-mihomo-重叠连接详情采样"></a>
 <a id="mb-04-mihomo-连接计数与详情投影随代次释放"></a><a id="mb-04-mihomo-连接详情按需解码评估"></a>
-- [MB-04 Proxy 读取执行图与配对测量](server-module-evidence/Proxy-Observation.md)
+- [MB-04 Proxy 读取执行图与配对测量](RelaxKonOS.ServerModuleBoundaries.Design.md)

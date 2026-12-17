@@ -2,7 +2,7 @@
 
 > 桌面文件管理器：UI 移植自 [Jaya File Manager](https://github.com/waliarubal/Jaya)（BSD-3-Clause），所有文件操作经 Server 端 REST API 执行，复用宿主 OS 用户/权限体系。
 >
-> - Windows 11 体验优化的当前完成项、验证与后续 API 计划见 [`RelaxKonOS.Explorer.Progress.md`](./RelaxKonOS.Explorer.Progress.md)（2026-09-06）
+> - Windows 11 体验优化的当前完成项、验证与后续 API 计划见 [`RelaxKonOS.Explorer.Progress.md`](RelaxKonOS.Explorer.md)（2026-09-06）
 > - 架构原则见 [`RelaxKonOS.Architecture.md`](../architecture/RelaxKonOS.Architecture.md)
 > - 项目当前状态见 [`RelaxKonOS.md`](../README.md)（§6 内置应用 / §7 RemoteExplorer）
 > - 桌面外壳与窗口管理见 [`RelaxKonOS.Desktop.md`](../desktop/RelaxKonOS.Desktop.md)

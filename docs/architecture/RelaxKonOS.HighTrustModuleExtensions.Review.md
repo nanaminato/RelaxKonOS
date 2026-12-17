@@ -102,7 +102,7 @@
 - 清单读取拒绝未知 `highTrustExtensions` 字段；没有“双格式解析”或未实现字段的静默保留。
 - `PrivilegedOperationKind` 没有 `ExecuteCommand`/`ProcessExecute`/`Shell`；`PrivilegedOperationRequest` 没有 executable/argv/command-line 字段。Helper 只接受已交付的类型化操作。
 - `ModuleHighTrustExtensions:Enabled=true`、非布尔值或 allowlist 配置使 Server 启动失败；显式 `Enabled=false` 或缺省保持拒绝。
-- 定向检查：`Tests/ServerModules --module-high-trust-checks` 覆盖上述拒绝码、类别缺失、清单未知字段、配置守卫和协议形状；完整回归计数见 [v2 实施记录](RelaxKonOS.ServerModuleV2.Progress.md)。
+- 定向检查：`Tests/ServerModules --module-high-trust-checks` 覆盖上述拒绝码、类别缺失、清单未知字段、配置守卫和协议形状；完整回归计数见 [v2 实施记录](RelaxKonOS.ServerModuleDistribution.Design.md)。
 
 ## 7. 重新评审门槛
 
@@ -122,4 +122,4 @@
 - [服务端模块提权 Broker 设计](RelaxKonOS.ServerModulePrivilegeBroker.Design.md)
 - [统一特权 Helper 架构](privileged-helper.md)
 - [受管运行时设计](../platform/RelaxKonOS.ManagedRuntimes.Design.md)
-- [v2 实施记录](RelaxKonOS.ServerModuleV2.Progress.md)
+- [v2 实施记录](RelaxKonOS.ServerModuleDistribution.Design.md)

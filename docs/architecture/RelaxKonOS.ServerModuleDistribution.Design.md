@@ -1,10 +1,6 @@
 # 服务端独立模块分发与 v1/v2 宿主设计
 
-> 状态：分阶段实施，2026-11-01。当前只接受 schemaVersion=3 模块清单（能力类别 + 类型化资源范围）；安装/回退、独立 ModuleHost 代理/授权、精确代码信任、Linux/Windows 专用身份及 Broker 服务操作集合已实现。完整 ServerModules 回归通过；两平台真实 Helper、执行中断及 System 正式发行安装/跨版本更新已实测。固定服务动作的有期常设许可与后台 SDK 已两平台实测；DC-03/04/05 的包、文件、数据、MySQL 应用适配器与受控常设许可已有 Linux 证据；Windows 相应适配器及 Personal 整包仍不计为完成，详见 [v2 实施记录](RelaxKonOS.ServerModuleV2.Progress.md)。
->
-> 范围：服务端模块的独立打包、信任、安装、更新、回退、加载、卸载，以及 v1/v2 两种宿主模式。桌面 `.roapp` 的包格式仍由[开发者模式](../development/RelaxKonOS.DeveloperMode.md)拥有；商店来源、搜索和下载的统一契约由[包商店来源设计](../platform/RelaxKonOS.PackageStore.Design.md)拥有；第三方模块的提权调用由[模块提权 Broker 设计](RelaxKonOS.ServerModulePrivilegeBroker.Design.md)拥有。
->
-> 本文不表示模块安装器、第三方模块、进程隔离、热卸载或在线商店已经实现。实现进度只按文末跟踪项和实际验收记录关闭。
+> 范围：服务端模块的独立打包、信任、安装、更新、回退、加载、卸载，以及 v1（进程内官方模块）/ v2（独立 ModuleHost 第三方模块）两种宿主模式。当前唯一包契约为 `schemaVersion=3`（能力类别 + 类型化资源范围）。桌面 `.roapp` 格式见[开发者模式](../development/RelaxKonOS.DeveloperMode.md)；商店来源契约见[包商店来源设计](../platform/RelaxKonOS.PackageStore.Design.md)；第三方模块提权见[模块提权 Broker 设计](RelaxKonOS.ServerModulePrivilegeBroker.Design.md)。
 
 ## 1. 结论与边界
 
@@ -17,6 +13,18 @@
 5. 进程内包、首次安装和启用集合变更走 Core 重启核实。已启用并由监督器管理的隔离 ModuleHost 可通过包计划在线更新，Core 和其他模块保持运行。详见下节。
 
 ### ModuleHost 在线生命周期
+
+```mermaid
+flowchart TD
+    Start["应用已批准的包计划\n(校验并暂存不可变新版)"] --> Drain["暂停目标模块代理与 Broker 回调准入\n等待在途租约排空 (超时 15s)"]
+    Drain -- "15s 未排空 / 依赖集合变化" --> RestoreOld["恢复旧实例准入\n(拒绝本次在线更新)"]
+    Drain -- "排空完成" --> StopOld["退出旧进程树"]
+    StopOld --> LaunchNew["启动精确制品信任的新版\n执行就绪与健康检查"]
+    LaunchNew -- "健康检查通过" --> Commit["写入生效版本并恢复路由\n回执: Succeeded"]
+    LaunchNew -- "启动或健康检查失败" --> KillNew["确认新版进程树已退出\n重新启动旧版"]
+    KillNew -- "旧版恢复成功" --> RolledBack["回执: Failed\n(module-host-update-rolled-back)"]
+    KillNew -- "旧版启动或清理失败" --> Failed["回执保留失败原因\nCore 与其他模块保持运行"]
+```
 
 - 管理计划的 `Stop` 和 `Restart` 仅接受一个已启用、由监督器管理的 ModuleHost。继续用现有计划、应用和操作查询接口。停止保留安装与启用配置，持续到显式重启模块或 Core 下次启动。操作期间暂停该模块的代理和 Broker 回调准入。
 - 应用已批准的包计划时，先校验并暂存不可变新版，再等待目标模块的在途代理与回调租约排空。15 秒内未排空则恢复旧实例准入。已启用的依赖者或依赖集合变化会阻止本次在线更新。
@@ -42,7 +50,7 @@
 
 ## 2. 初期实现基线
 
-下表记录早期实现。当前官方模块清单与配置行为见 [ServerModules.Catalog.cs](../../RelaxKonOS.Server/Startup/ServerModules.Catalog.cs)，最新交付与运行方式见[模块边界进度](RelaxKonOS.ServerModuleBoundaries.Progress.md)和本文后续章节。
+下表记录核心实现基线。当前官方模块清单与配置行为见 [ServerModules.Catalog.cs](../../RelaxKonOS.Server/Startup/ServerModules.Catalog.cs)，内存回收与边界约束见[模块边界设计](RelaxKonOS.ServerModuleBoundaries.Design.md)。
 
 | 事实 | 基线状态 |
 | --- | --- |
@@ -639,7 +647,7 @@ v2 的 `IModuleContext` 只提供：
 - 存储/日志：`IModuleHostContext.Storage` 提供路径限定、单文件最大 4 MiB 的读写/删除，拒绝绝对路径、`..`、空段和 reparse/symlink；`IModuleHostContext.Logger` 写入 stderr，避免污染 stdout 行协议。
 - 生命周期监督补齐：周期检查健康（`ModuleHosts:ProbeIntervalSeconds`，默认 10 秒，范围 1–3600 秒）；不健康、退出、协议错误或超时后标记 `faulted`，撤下代理连接并关闭子进程。不自动重启或重放模块工作；重复 moduleId 配置忽略并记录警告。
 - stderr 按最大 2048 字符分块持续排空并接入 Server 日志，不再无限缓存整个进程日志。
-- 本轮继续实现 v2 唯一清单安装链、精确代码信任、Linux 每模块专用账户/只读版本目录及 Broker 首个服务操作集合。生产不再允许继承 Server 账户启动；Windows 专用身份尚未实现，明确失败关闭。阶段证据与剩余项见 [v2 实施记录](RelaxKonOS.ServerModuleV2.Progress.md)。
+- 本轮继续实现 v2 唯一清单安装链、精确代码信任、Linux 每模块专用账户/只读版本目录及 Broker 首个服务操作集合。生产不再允许继承 Server 账户启动；Windows 专用身份尚未实现，明确失败关闭。阶段证据与剩余项见 [v2 实施记录](RelaxKonOS.ServerModuleDistribution.Design.md)。
 - 验证：构建及完整 ServerModules 回归已通过（含原先 HTTP apply 检查）；Linux 测试机已有独立运行时权限与生命周期验收。尚未据此宣称 v2 生产运行时整体收口。
 
 ## 13. 验收
@@ -662,7 +670,7 @@ v2 的 `IModuleContext` 只提供：
 
 ### v2 继续实施（2026-10-31）
 
-MD-01 唯一 v2 安装清单、MD-05 Linux/Windows 专用身份与私有数据边界、MD-06 精确代码信任、MD-07 服务动作 Broker 已实现。两平台签名包安装与 Core→ModuleHost→Broker→真实 Helper 正常 HTTP 闭环、批准审计已有实机证据；Linux Helper 不可用/成功响应丢失及 Windows SessionValid/owner-device 也已实测。Windows 原生夹具已使用生产 ModuleHost 安装函数，其快照按复制前冻结的完整清单校验，拒绝额外文件、链接与内容漂移。两平台执行中断、System 完整发行服务安装/跨版本升级已于 2026-11-01 验收；Personal 完整发行与后续 Broker 操作仍待实现/验收，具体结果和限制统一由 [v2 实施记录](RelaxKonOS.ServerModuleV2.Progress.md) 跟踪。
+MD-01 唯一 v2 安装清单、MD-05 Linux/Windows 专用身份与私有数据边界、MD-06 精确代码信任、MD-07 服务动作 Broker 已实现。两平台签名包安装与 Core→ModuleHost→Broker→真实 Helper 正常 HTTP 闭环、批准审计已有实机证据；Linux Helper 不可用/成功响应丢失及 Windows SessionValid/owner-device 也已实测。Windows 原生夹具已使用生产 ModuleHost 安装函数，其快照按复制前冻结的完整清单校验，拒绝额外文件、链接与内容漂移。两平台执行中断、System 完整发行服务安装/跨版本升级已于 2026-11-01 验收；Personal 完整发行与后续 Broker 操作仍待实现/验收，具体结果和限制统一由 [v2 实施记录](RelaxKonOS.ServerModuleDistribution.Design.md) 跟踪。
 
 ### MB-06 A：常驻进程代次与真实工作排空（2026-11-04）
 
@@ -675,7 +683,7 @@ Server、ModuleHost 和 Helper 必须同时采用本仓当前 IPC 契约。Windo
 本阶段不提供闲时休眠、自动重启或任务申报调度协议。第三方模块仍可有自身持续任务，完整进程寿命因此保持保护；合作排空/后台任务申报、唤醒时重新核验的多代循环、真实专用身份的崩溃/回调和进程树故障矩阵仍是 MB-06 后续验收条件。`ModuleHostLifetimeChecks` 覆盖真实协调器下 scope/初始化/停止预算和故障责任。`ModuleHostChecks` 包含真实开发进程启动/健康，以及生产代理和 Broker callback RequestDelegate 的响应阻塞：真实 ModuleHost 上游复制未完成时仍保留 context/scope，断连通知和 Stop 不提前释放，代理结束清理 context 后仍须等待另一 callback 写入完成。callback 测试读取合法持久计划，不派发 Helper 副作用；受控响应流不是实际网络故障矩阵。运行结果由本轮整体里程碑记录拥有，不能沿用历史隔离实机证据冒充新树确认路径已实测。
 
 
-2026-11-05 MB-06B 续核：当前同源 Windows Job 树证明、Linux 专用 launcher subreaper/reap 已通过原生和既有 Linux 隔离身份实机验收，详见[边界设计 §40](server-module-evidence/ModuleHost-Terminal.md#40-mb-06b-与-terminal-t2原生进程树验收2026-11-05)。Linux 使用独立 root-owned 当前测试产物及显式配置 caller 的 root 夹具，未替换固定 sudo launcher；Windows 当前账号 Job 验证不代替 LocalSystem/S4U 安装路径。SDK 责任申报、合作 drain、闲时退出与完整信任/崩溃矩阵仍开放。
+2026-11-05 MB-06B 续核：当前同源 Windows Job 树证明、Linux 专用 launcher subreaper/reap 已通过原生和既有 Linux 隔离身份实机验收，详见[边界设计 §40](RelaxKonOS.ServerModuleBoundaries.Design.md)。Linux 使用独立 root-owned 当前测试产物及显式配置 caller 的 root 夹具，未替换固定 sudo launcher；Windows 当前账号 Job 验证不代替 LocalSystem/S4U 安装路径。SDK 责任申报、合作 drain、闲时退出与完整信任/崩溃矩阵仍开放。
 
 ### MB-06 正式启动与崩溃后清理（2026-11-06）
 

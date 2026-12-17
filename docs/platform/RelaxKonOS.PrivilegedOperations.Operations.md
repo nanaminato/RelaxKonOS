@@ -148,7 +148,7 @@ Helper 独立校验软件来源：Nginx 仅从固定 nginx.org HTTPS 发布地�
 
 Helper 和 Server 停止时保留独立组件服务；状态、PID/启动时间核验、脱敏日志和 appliedIdentity 通过服务持久化记录及系统服务管理器查询，不依赖 Helper 内存。Windows 宿主、配置及状态位于 `%ProgramData%\RelaxKonOS-Components`，以 Job Object 约束子进程；Linux FRP 位于 `/var/lib/relaxkonos-components/frp`，使用受限专用账户和固定 unit 名。
 
-详见 [独立组件服务进度](../services/RelaxKonOS.IndependentComponentServices.Progress.md)。
+详见 [独立组件服务进度](../services/ServerProcessSupervision.md)。
 
 Helper 配置中的可选固定路径为 `nginxRoot`（默认 `%ProgramData%\RelaxKonOS\webserver\nginx`）与 `runtimePrivateRoot`（默认 `%ProgramData%\RelaxKonOS\privileged-runtimes`）。
 

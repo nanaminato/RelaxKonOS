@@ -158,7 +158,7 @@ Linux 使用闭集包名 `tailscale`、CLI `/usr/bin/tailscale`、服务 `tailsc
 
 Windows 使用独立 `nativeInstaller` 目标，冻结 `installer` 元数据，MSI 不作为归档解压。Helper 独立重新解析官方发行身份、校验固定摘要、WinTrust 发布者与 MSI 产品/升级代码/架构，再通过 Windows Installer 执行。受保护且不可覆盖的原操作提交证明、实际产品上下文、原生版本、CLI/daemon 摘要和 SCM 路径共同证明管理权。更新恢复原启动与运行状态，核对既有偏好及节点身份；卸载保留 ProgramData 登录与配置，并保存有界私有备份。超时、3010 重启要求或验证失败保持待恢复，不自动重放 MSI，也不从当前健康伪造原操作成功。停止与关账绑定原事务；只要仍有 Windows Installer 进程，保守地拒绝恢复动作，不终止进程，也不从服务暂时停止推断安装已结束。
 
-当前已完成桌面生命周期交互专项、Windows x64/ARM64 官方 MSI 的冻结计划规则及既有签名/属性/暂存专项。Windows 真实 MSI 安装、跨版本变更、驱动及系统重启恢复仍需独立宿主验收；现有外部 Windows Tailscale 没有被自动接管。Linux 实机证据及本次验证边界见[测试报告](../testing/RelaxKonOS.Tailscale.ComponentCenter.20261030.md)。
+当前已完成桌面生命周期交互专项、Windows x64/ARM64 官方 MSI 的冻结计划规则及既有签名/属性/暂存专项。Windows 真实 MSI 安装、跨版本变更、驱动及系统重启恢复仍需独立宿主验收；现有外部 Windows Tailscale 没有被自动接管。Linux 实机证据及本次验证边界见[测试报告](RelaxKonOS.Tailscale.Design.md)。
 
 ## Ubuntu 实机控制验收（2026-10-30，MR-11）
 
@@ -166,7 +166,7 @@ Ubuntu 26.04 x64 从官方签名 APT 仓库外部安装 1.104.4，用户完成�
 
 原登录挑战发出后保留 Issued，不从后来 Running 推导原操作成功；经原操作恢复预览及确认关账解除门禁。已实测生产 API 的 DNS 接收关闭/恢复、断开/重连、四个原 Applied 回执和幂等执行重放；Server/Helper 重启后只读复核通过，最终配置为接受 DNS、不接收路由，组网直连测试通过。初次链接经原生状态交付用户；修复后的新一轮浏览器挑战交付未重新注册验收。
 
-这证明该 Linux 版本的观察、控制与原任务恢复切片，不证明组件中心拥有 Tailscale 安装，也不关闭跨版本安装/更新/卸载、Windows 原生控制和故障中断验收。证据与构建摘要见[实机测试记录](../testing/RelaxKonOS.Tailscale.ComponentCenter.20261030.md)。
+这证明该 Linux 版本的观察、控制与原任务恢复切片，不证明组件中心拥有 Tailscale 安装，也不关闭跨版本安装/更新/卸载、Windows 原生控制和故障中断验收。证据与构建摘要见[实机测试记录](RelaxKonOS.Tailscale.Design.md)。
 
 状态：桌面即时状态/自动刷新、账户与设备详情、完整官方偏好（含出口节点/无人值守/自动更新）、连接与断开、首次登录的自动回执读取/浏览器交接/完成检测、退出登录与关账、服务端条件控制与未知操作核对/关账、桌面及 Android 登录确认/关账、Android 账户/设备详情、完整偏好与出口节点、退出登录、宿主观察/条件控制/原操作恢复已实现；多账户档案切换、重置默认值、常驻通知区域图标、重新认证、运行时生命周期与真实宿主验收尚未完成。
 

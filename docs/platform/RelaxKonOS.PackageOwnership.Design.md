@@ -60,4 +60,4 @@
 
 ## 接续位置
 
-`RelaxKonOS.PrivilegedHelper/ComponentPackageOperations.cs` 负责查询和安装凭据；`ComponentPackageIdentity.cs` 负责身份核验、登记与登记证明；`ComponentPackageRegistration.cs` 定义首次授权与身份推进；`ComponentPackageChanges.cs` 负责变更台账；`RelaxKonOS.Server/Components/HostPackageComponentAdapter.cs` 与 `NginxPackagePlan.cs` 负责冻结和执行；桌面 `ComponentPackageFreeze.cs` 负责动作和确认。下一步是在真实 Debian/Ubuntu 主机上按 PO-05 执行并记录外部包登记、受管外部更新、外部更新、保留数据卸载、中断恢复与跨组件并发，再把结果写入[组件中心实施进度](RelaxKonOS.ComponentCenter.Progress.md)。
+`RelaxKonOS.PrivilegedHelper/ComponentPackageOperations.cs` 负责查询和安装凭据；`ComponentPackageIdentity.cs` 负责身份核验、登记与登记证明；`ComponentPackageRegistration.cs` 定义首次授权与身份推进；`ComponentPackageChanges.cs` 负责变更台账；`RelaxKonOS.Server/Components/HostPackageComponentAdapter.cs` 与 `NginxPackagePlan.cs` 负责冻结和执行；桌面 `ComponentPackageFreeze.cs` 负责动作和确认。下一步是在真实 Debian/Ubuntu 主机上按 PO-05 执行并记录外部包登记、受管外部更新、外部更新、保留数据卸载、中断恢复与跨组件并发，再把结果写入[组件中心实施进度](RelaxKonOS.ComponentCenter.Design.md)。

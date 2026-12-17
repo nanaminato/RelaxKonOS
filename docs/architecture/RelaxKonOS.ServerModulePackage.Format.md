@@ -242,4 +242,4 @@ remove-installed 只移除 `installed.json` 记录，默认保留版本文件；
 - 在线 ModuleHost 安装必须使用冻结计划；直接 install 路由拒绝它。apply 是对预览中精确版本、摘要、运行模式和结构化能力声明的代码信任确认，写入独立的 module-trust.json。离线安装仅记录文件事实，不自动信任或执行代码。管理员可通过冻结计划为同一归档首次确认代码信任，随后由 Host 启动流程验证，回执为 AwaitingRestart。回退/更新不能借用其他摘要的代码信任。
 - `POST /api/v1.0/server/module-trust/{moduleId}` 使用 `{artifactSha256,manifestSha256,trusted}` 修改精确安装的代码信任；要求 ServerModulesManage 且 managed 管理模式。撤销立即阻断代理和 Broker，监督周期内关闭原进程。
 
-能力类别与资源范围的扩展方向见[第三方模块声明式特权能力](RelaxKonOS.ModuleDeclarativePrivileges.Direction.md)。Linux 隔离启动、Broker 实施证据和未完成项见 [v2 实施记录](RelaxKonOS.ServerModuleV2.Progress.md)。
+能力类别与资源范围的扩展方向见[第三方模块声明式特权能力](RelaxKonOS.ModuleDeclarativePrivileges.Direction.md)。Linux 隔离启动、Broker 实施证据和未完成项见 [v2 实施记录](RelaxKonOS.ServerModuleDistribution.Design.md)。

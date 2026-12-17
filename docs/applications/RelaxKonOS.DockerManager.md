@@ -2,7 +2,7 @@
 
 未登录时，登录提示窗口提供“重新打开”和“关闭”。登录服务器后选择“重新打开”，旧窗口关闭后由宿主按当前连接重新启动 Docker 管理器。Esc 或“关闭”仅关闭提示窗口。
 
-2026-11-18：主机出站下载的 `NO_PROXY` 不再直接传给 .NET 正则式 `WebProxy.BypassList`。下载工厂按域名、通配符、IP/CIDR 和端口匹配排除项，HTTP/HTTPS 分别选择已配置代理，凭据通过 `ICredentials` 交付；不改变 Docker 引擎或构建层的原环境变量格式。真实 HTTP 代理、排除与失效拒绝回归通过。此修复由 Nginx 官方归档下载初始化失败触发，实机部署及验收边界见[组件中心进度](../platform/RelaxKonOS.ComponentCenter.Progress.md#nginx-下载代理通配符修复2026-11-18mr-04--cc-05)。
+2026-11-18：主机出站下载的 `NO_PROXY` 不再直接传给 .NET 正则式 `WebProxy.BypassList`。下载工厂按域名、通配符、IP/CIDR 和端口匹配排除项，HTTP/HTTPS 分别选择已配置代理，凭据通过 `ICredentials` 交付；不改变 Docker 引擎或构建层的原环境变量格式。真实 HTTP 代理、排除与失效拒绝回归通过。此修复由 Nginx 官方归档下载初始化失败触发，实机部署及验收边界见[组件中心进度](../platform/RelaxKonOS.ComponentCenter.Design.md)。
 
 > MB-05A（2026-11-04）：Compose 栈协调器已采用同一驻留协调器的 resident 工作 owner。异步准入在持久 queued 之前取得真实租约，任务先登记再启动，覆盖 Compose、观察和终态持久化；Stop 关闭准入并等待真实 Task，等待超时不清除保护。未知终态写入失败隔离该代 owner 并阻止新副作用，不自动重放 Compose。Core Engine/安装/代理端口和外部容器不随管理生命周期停止。此阶段不是动态休眠、程序集卸载或生产内存收益验收，真实 Engine 的部署/观察/修复/幂等/卷生命周期和工作排空已验收，重启与故障联合矩阵仍开放；整体进展由[模块边界设计](../architecture/RelaxKonOS.ServerModuleBoundaries.Design.md)拥有。
 
@@ -375,19 +375,19 @@ Compose 操作轮询持久操作记录与诊断快照，阶段变化记入日志
 
 ### 组件中心只读状态（2026-10-25）
 
-组件中心通过既有 Docker 状态接口显示 API 可用性和实测版本，不推导系统包所有权，也不把 API 不可用显示成未安装。Windows 宿主上的 Linux 引擎仍使用宿主平台标记。组件安装迁入与版本事务仍未实现，跟踪见[组件实施进度](../platform/RelaxKonOS.ComponentCenter.Progress.md)。
+组件中心通过既有 Docker 状态接口显示 API 可用性和实测版本，不推导系统包所有权，也不把 API 不可用显示成未安装。Windows 宿主上的 Linux 引擎仍使用宿主平台标记。组件安装迁入与版本事务仍未实现，跟踪见[组件实施进度](../platform/RelaxKonOS.ComponentCenter.Design.md)。
 
 
 ### 桌面安装入口（2026-10-26）
 
-本应用的宿主组件安装已移至组件中心，应用内不再提供安装、更新、修复、回退或卸载入口，也不保留常驻横幅；设置页的共享“组件依赖”区显示宿主实测状态并提供跳转（Project Editor 为“工具 → 组件依赖”）。业务配置与服务管理保留。各平台安装能力、冻结计划与台账路径见[组件中心实施进度](../platform/RelaxKonOS.ComponentCenter.Progress.md#桌面组件安装入口统一2026-10-26)。此项仅集中入口，不扩大运行时、信任来源、多版本更新或平台验收范围。
+本应用的宿主组件安装已移至组件中心，应用内不再提供安装、更新、修复、回退或卸载入口，也不保留常驻横幅；设置页的共享“组件依赖”区显示宿主实测状态并提供跳转（Project Editor 为“工具 → 组件依赖”）。业务配置与服务管理保留。各平台安装能力、冻结计划与台账路径见[组件中心实施进度](../platform/RelaxKonOS.ComponentCenter.Design.md)。此项仅集中入口，不扩大运行时、信任来源、多版本更新或平台验收范围。
 
 ### 栈操作中断与原回执恢复（2026-11-06）
 
-服务端取消或超时后先清理本地 Docker CLI 并排空输出。原执行或观察的作用域清理无法核实时，协调器重启后保留原回执、恢复租约和同项目写入门禁。已保存排空证明的观察操作可读取真实 Engine 并按原 operationId 记录 Interrupted。相同请求和幂等键始终读回原回执。Engine 已接受的动作可能在 CLI 断开后完成。见[模块边界台账](../architecture/server-module-evidence/Docker.md#mb-05-docker-cli-清理未知的持久门禁)。
+服务端取消或超时后先清理本地 Docker CLI 并排空输出。原执行或观察的作用域清理无法核实时，协调器重启后保留原回执、恢复租约和同项目写入门禁。已保存排空证明的观察操作可读取真实 Engine 并按原 operationId 记录 Interrupted。相同请求和幂等键始终读回原回执。Engine 已接受的动作可能在 CLI 断开后完成。见[模块边界台账](../architecture/RelaxKonOS.ServerModuleBoundaries.Design.md)。
 
 
-2026-11-06 MB-05 隔离预检：当前共享测试机的只读复核确认普通测试账户无 Docker socket 权限且非特权 user namespace 创建失败。独立 Engine daemon 重启、整个 Server 进程故障和真实 HTTP 响应排空仍待验收。 [验收台账 §50](../architecture/server-module-evidence/Milestones.md#50-mb-0305-隔离测试设施复核2026-11-06)
+2026-11-06 MB-05 隔离预检：当前共享测试机的只读复核确认普通测试账户无 Docker socket 权限且非特权 user namespace 创建失败。独立 Engine daemon 重启、整个 Server 进程故障和真实 HTTP 响应排空仍待验收。 [验收台账 §50](../architecture/RelaxKonOS.ServerModuleBoundaries.Design.md)
 
 以下早期记录保留当时的实测终态。当前版本对原 `Applying` 回执使用本节末的清理门禁。
 
@@ -418,22 +418,22 @@ Linux 隔离 Engine 已通过完整 System Mode Server 的认证回执验收。�
 
 完整 Server 重启前重新启动同一专属容器后，已验证原键重试仍返回原中断回执，且容器保持运行。按原 operationId 的查询也返回同一回执。
 
-MB-05 Compose 的执行图在原协调器持久化准入后按操作创建，异步清理结束后才写终态。Linux 私有 Engine 强制中断与完整 Server 经认证停止请求中断均通过原回执恢复验收。恢复只观察容器状态，同键重试未再次停止容器。Docker 管理模块保持 resident。见[模块边界台账](../architecture/server-module-evidence/Docker.md#mb-05-docker-compose-准入与执行作用域)。
+MB-05 Compose 的执行图在原协调器持久化准入后按操作创建，异步清理结束后才写终态。Linux 私有 Engine 强制中断与完整 Server 经认证停止请求中断均通过原回执恢复验收。恢复只观察容器状态，同键重试未再次停止容器。Docker 管理模块保持 resident。见[模块边界台账](../architecture/RelaxKonOS.ServerModuleBoundaries.Design.md)。
 
-Docker Engine 离线时，服务列表返回 `503 / docker.unavailable`。Server 启动后保留等待核验的原栈操作，原键仍返回原回执，同一项目的新变更返回 HTTP 409。Engine 恢复后，原协调器读取项目状态并以原 operationId 写入 Interrupted。完整认证 Server 与私有 Engine 联验通过。见[Engine 离线启动对账](../architecture/server-module-evidence/Docker.md#mb-05-docker-engine-离线时的原启动对账)。
+Docker Engine 离线时，服务列表返回 `503 / docker.unavailable`。Server 启动后保留等待核验的原栈操作，原键仍返回原回执，同一项目的新变更返回 HTTP 409。Engine 恢复后，原协调器读取项目状态并以原 operationId 写入 Interrupted。完整认证 Server 与私有 Engine 联验通过。见[Engine 离线启动对账](../architecture/RelaxKonOS.ServerModuleBoundaries.Design.md)。
 
-变更命令返回后若 Engine 暂时无法提供观察，原操作保持 Running / Observing。进入只读恢复后，Server 继续观察原项目，直到能以原 operationId 记录 Interrupted。同项目的新变更在此期间返回 HTTP 409。完整认证 Server 已在私有 Engine 上通过首次观察实际断线验收。见[变更后的观察中断](../architecture/server-module-evidence/Docker.md#mb-05-docker-变更返回后的-engine-观察中断)。
+变更命令返回后若 Engine 暂时无法提供观察，原操作保持 Running / Observing。进入只读恢复后，Server 继续观察原项目，直到能以原 operationId 记录 Interrupted。同项目的新变更在此期间返回 HTTP 409。完整认证 Server 已在私有 Engine 上通过首次观察实际断线验收。见[变更后的观察中断](../architecture/RelaxKonOS.ServerModuleBoundaries.Design.md)。
 
-用户取消已派发的变更时，若 Engine 暂时无法观察，原操作继续显示 Running / Observing。Server 完成原 CLI 清理并等待只读观察，以原 operationId 写入 Interrupted。同项目在观察恢复前保持互斥。完整认证 Server 已在私有 Engine 上验证首次观察取消、观察断线及原回执接续。见[取消与观察断线](../architecture/server-module-evidence/Docker.md#mb-05-docker-用户取消与观察断线交叠)。
+用户取消已派发的变更时，若 Engine 暂时无法观察，原操作继续显示 Running / Observing。Server 完成原 CLI 清理并等待只读观察，以原 operationId 写入 Interrupted。同项目在观察恢复前保持互斥。完整认证 Server 已在私有 Engine 上验证首次观察取消、观察断线及原回执接续。见[取消与观察断线](../architecture/RelaxKonOS.ServerModuleBoundaries.Design.md)。
 
-Compose 列表、预览、定义与服务读取在认证后取得工作租约。CLI 与输出清理、实际响应及作用域结束后归还租约，无法核实 CLI 清理时保留故障责任。见[Compose 只读 HTTP 工作责任](../architecture/server-module-evidence/Docker.md#mb-05-docker-compose-只读-http-工作责任)。
+Compose 列表、预览、定义与服务读取在认证后取得工作租约。CLI 与输出清理、实际响应及作用域结束后归还租约，无法核实 CLI 清理时保留故障责任。见[Compose 只读 HTTP 工作责任](../architecture/RelaxKonOS.ServerModuleBoundaries.Design.md)。
 
-Compose CLI 执行、文件处理和输出解析使用按需加载的程序集。最后一个执行作用域结束 30 秒后可卸载，新工作会唤醒执行代码。容器由 Engine 持续管理，原操作回执与恢复由 Server 台账负责。见[Compose 独立执行程序集](../architecture/server-module-evidence/Docker.md#mb-05-docker-compose-独立执行程序集)。
+Compose CLI 执行、文件处理和输出解析使用按需加载的程序集。最后一个执行作用域结束 30 秒后可卸载，新工作会唤醒执行代码。容器由 Engine 持续管理，原操作回执与恢复由 Server 台账负责。见[Compose 独立执行程序集](../architecture/RelaxKonOS.ServerModuleBoundaries.Design.md)。
 
-Linux 私有 Engine 已实测在 `docker stop` 仍运行时取消。CLI 退出后，Engine 若暂时无法观察，原操作继续占用项目写入门禁和工作租约。恢复后原 ID 只读结案，同键仍返回原回执。见[变更 CLI 在途取消](../architecture/server-module-evidence/Docker.md#mb-05-docker-变更-cli-在途取消与-engine-观察中断)。
+Linux 私有 Engine 已实测在 `docker stop` 仍运行时取消。CLI 退出后，Engine 若暂时无法观察，原操作继续占用项目写入门禁和工作租约。恢复后原 ID 只读结案，同键仍返回原回执。见[变更 CLI 在途取消](../architecture/RelaxKonOS.ServerModuleBoundaries.Design.md)。
 
-Compose 命令退出但进程或输出清理仍无法确认时，原操作保留活动回执和项目写入门禁。Server 重启后仍可按原键及原 ID 查看回执。即使此前未请求取消，原变更或原观察清理缺证据时也会继续保留门禁。Engine 的容器快照不足以证明原 CLI 和输出已排空。见[原观察输出中断实测](../architecture/server-module-evidence/Docker.md#原观察输出未排空时的-server-中断)。
+Compose 命令退出但进程或输出清理仍无法确认时，原操作保留活动回执和项目写入门禁。Server 重启后仍可按原键及原 ID 查看回执。即使此前未请求取消，原变更或原观察清理缺证据时也会继续保留门禁。Engine 的容器快照不足以证明原 CLI 和输出已排空。见[原观察输出中断实测](../architecture/RelaxKonOS.ServerModuleBoundaries.Design.md)。
 
-容器应用平台的受管 Compose 派发复用操作账本。受管回执按应用实例和原操作键查询，管理器禁止取消。受管容器的检查响应省略环境值，日志入口在读取前拦截，包括通过容器 ID 或别名访问。双服务目录安装及应用账本的关联恢复进度见[容器应用平台进度](../platform/RelaxKonOS.ContainerApplications.Progress.md#ca-02-受管-compose-派发)。
+容器应用平台的受管 Compose 派发复用操作账本。受管回执按应用实例和原操作键查询，管理器禁止取消。受管容器的检查响应省略环境值，日志入口在读取前拦截，包括通过容器 ID 或别名访问。双服务目录安装及应用账本的关联恢复进度见[容器应用平台进度](../platform/RelaxKonOS.ContainerApplications.Design.md)。
 
-恢复观察再次中断时，同一原回执与恢复租约跨第三代 Server 保持。同项目新写入继续被拒绝，直至可按原 ID 核对排空证明。见[恢复观察再次中断实测](../architecture/server-module-evidence/Docker.md#恢复观察输出在途时再次中断)。
+恢复观察再次中断时，同一原回执与恢复租约跨第三代 Server 保持。同项目新写入继续被拒绝，直至可按原 ID 核对排空证明。见[恢复观察再次中断实测](../architecture/RelaxKonOS.ServerModuleBoundaries.Design.md)。
