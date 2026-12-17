@@ -20,6 +20,8 @@ public partial class DockerManagerWorkspace : UserControl
     private readonly DockerProxyStatusViewModel _proxyViewModel;
     private readonly DockerImageMirrorsViewModel _imageMirrorsViewModel;
     private readonly Func<Control?>? _createSettingsPage;
+    private readonly Func<Control?>? _createNativePage;
+    private Control? _nativePage;
     private readonly Func<Task> _showCreateContainer;
     private readonly Func<Task> _showDeployStack;
     private readonly Func<Task> _showPullImage;
@@ -27,11 +29,12 @@ public partial class DockerManagerWorkspace : UserControl
     private readonly Func<Task> _showCreateVolume;
     private Button? _selectedButton;
 
-    public DockerManagerWorkspace(DockerManagerViewModel viewModel, DockerProxyStatusViewModel proxyViewModel, DockerImageMirrorsViewModel imageMirrorsViewModel, Func<Task> showCreateContainer, Func<Task> showDeployStack, Func<Task> showPullImage, Func<Task> showCreateNetwork, Func<Task> showCreateVolume, Func<Control?>? createSettingsPage = null)
+    public DockerManagerWorkspace(DockerManagerViewModel viewModel, DockerProxyStatusViewModel proxyViewModel, DockerImageMirrorsViewModel imageMirrorsViewModel, Func<Task> showCreateContainer, Func<Task> showDeployStack, Func<Task> showPullImage, Func<Task> showCreateNetwork, Func<Task> showCreateVolume, Func<Control?>? createSettingsPage = null, Func<Control?>? createNativePage = null)
     {
         _proxyViewModel = proxyViewModel;
         _imageMirrorsViewModel = imageMirrorsViewModel;
         _createSettingsPage = createSettingsPage;
+        _createNativePage = createNativePage;
         _showCreateContainer = showCreateContainer;
         _showDeployStack = showDeployStack;
         _showPullImage = showPullImage;
@@ -57,6 +60,7 @@ public partial class DockerManagerWorkspace : UserControl
             }, DispatcherPriority.Input);
         };
         SettingsButton.IsVisible = createSettingsPage is not null;
+        NativeButton.IsVisible = createNativePage is not null;
         CompactWorkspaceNavigation.Install(this, WorkspaceBody, (Binding)new LocExtension("common.view").ProvideValue(null!));
         SizeChanged += (_, e) =>
         {
@@ -115,6 +119,7 @@ public partial class DockerManagerWorkspace : UserControl
             "proxy" => new DockerProxyView(_proxyViewModel),
             "networks" => new DockerNetworksView(_showCreateNetwork),
             "volumes" => new DockerVolumesView(_showCreateVolume),
+            "native" => _nativePage ??= _createNativePage?.Invoke() ?? new DockerOverviewView(Navigate),
             "settings" => _createSettingsPage?.Invoke() ?? new DockerOverviewView(Navigate),
             _ => new DockerOverviewView(Navigate)
         };

@@ -47,7 +47,8 @@ public sealed class DockerPackageApp : IExternalRemoteApplication
             () => DockerManagerDialogs.ShowPullImageAsync(owner!, model),
             () => DockerManagerDialogs.ShowCreateNetworkAsync(owner!, model),
             () => DockerManagerDialogs.ShowCreateVolumeAsync(owner!, model),
-            dependencies is null ? null : () => settings ??= dependencies.CreateSettingsView(owner!));
+            dependencies is null ? null : () => settings ??= dependencies.CreateSettingsView(owner!),
+            () => new DockerNativeInventoryView(context.DockerResources, language, context.ServerFiles, owner));
         owner = context.Windows.ShowWindow(text.Get(TitleKey), workspace, new Rect(70, 55, 1180, 760), Manifest.IconGlyph);
         workspace.AttachWindowHeader(owner.Window);
         ObserveLanguage(owner, language, text, () =>

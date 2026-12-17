@@ -1,5 +1,14 @@
 # 内置应用无状态化实施记录
 
+## P3 · Docker / Firewall / Tailscale / Squid 桌面主工作区原生入口接入
+
+- **Squid**：[SquidWorkspace](../../Applications/RelaxKonOS.App.Squid/Views/SquidWorkspace.axaml) 与 [SquidPackageApp](../../Applications/RelaxKonOS.App.Squid/SquidPackageApp.cs) 接入 `SquidObservationView`（`context.SquidObservation`）。
+- **Firewall**：[FirewallWorkspace](../../Applications/RelaxKonOS.App.Firewall/Views/FirewallWorkspace.axaml) 与 [FirewallPackageApp](../../Applications/RelaxKonOS.App.Firewall/FirewallPackageApp.cs) 接入 `FirewallObservationView`（`context.FirewallObservation`）。
+- **Tailscale**：[TailscaleWorkspace](../../Applications/RelaxKonOS.App.Tailscale/Views/TailscaleWorkspace.axaml) 与 [TailscalePackageApp](../../Applications/RelaxKonOS.App.Tailscale/TailscalePackageApp.cs) 接入 `TailscaleObservationView`（`context.TailscaleObservation`）。
+- **Docker**：[DockerManagerWorkspace](../../Applications/RelaxKonOS.App.Docker/Views/DockerManagerWorkspace.axaml) 与 [DockerPackageApp](../../Applications/RelaxKonOS.App.Docker/DockerPackageApp.cs) 接入 `DockerNativeInventoryView`。
+
+Windows 上 `RelaxKonOS.WindowPreviews.Tests` 全量构建以及 `--squid-only`、`--firewall-only` 全部通过。至此 P3 六个内置应用的桌面主工作区均已接入原生观察/清单入口。剩余下线旧写路由与 Android 端契约同步待按应用独立切换。
+
 ## P3 · 桌面应用上下文能力注册与 Tunnels / Databases 主工作区接入
 
 - [ExternalApplicationContracts](../../Framework/RelaxKonOS.App.SDK/ExternalApplicationContracts.cs) 与 [ExternalAppContextFactory](../../Client/RelaxKonOS.Client/Services/AppPermissions/ExternalAppContextFactory.cs) 按应用 ID 注册全部 5 项 P3 原生观察能力（`FirewallObservation`、`FrpcObservation`、`SquidObservation`、`TailscaleObservation`、`DatabaseObservation`），使用禁用自动重定向的独立 `HttpClient`，避免 Bearer 令牌随重定向泄露。

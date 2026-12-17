@@ -36,6 +36,7 @@
                     <Button Classes="workspace-nav" Tag="proxy" Click="NavigationButton_Click" Content="{loc:Loc docker.proxy.title}" HorizontalContentAlignment="Left" Padding="10,8" />
                     <Button Classes="workspace-nav" Tag="networks" Click="NavigationButton_Click" Content="{loc:Loc docker.networks}" HorizontalContentAlignment="Left" Padding="10,8" />
                     <Button Classes="workspace-nav" Tag="volumes" Click="NavigationButton_Click" Content="{loc:Loc docker.volumes}" HorizontalContentAlignment="Left" Padding="10,8" />
+                    <Button Classes="workspace-nav" x:Name="NativeButton" Tag="native" Click="NavigationButton_Click" Content="{loc:Loc docker.native.resources}" HorizontalContentAlignment="Left" Padding="10,8" IsVisible="False" />
                     <Button Classes="workspace-nav" x:Name="SettingsButton" Tag="settings" Click="NavigationButton_Click" Content="{loc:Loc common.settings}" HorizontalContentAlignment="Left" Padding="10,8" />
                 </StackPanel>
                 </ScrollViewer>
