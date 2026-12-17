@@ -569,7 +569,6 @@ parse_request() {
       seen_components[$component]=1
     done
     [[ $options_remove_components != *, && $operation_kind == uninstall ]] || launcher_fail invalid_request "invalid component selection"
-    [[ $options_retention != delete || ${#selection[@]} == 4 ]] || launcher_fail invalid_request "retained components require retained data"
     [[ $options_mode != linuxUser ]] || launcher_fail invalid_request "user mode does not own system components"
   fi
   case "$options_retention" in retain|delete) ;; *) launcher_fail invalid_request "unsupported data retention policy" ;; esac

@@ -8,6 +8,8 @@ param(
     [string] $DataRoot = (Join-Path $env:ProgramData 'RelaxKonOS'),
     [switch] $RemoveData,
     [string] $RemoveComponents = '',
+    [switch] $KeepGuardian,
+    [switch] $AllowNestedDataPurge,
     # Deleting data is irreversible, so it requires an explicit second confirmation from the caller
     # in addition to -RemoveData.
     [switch] $ConfirmRemoveData,
@@ -48,6 +50,8 @@ if ($Mode -eq 'windowsSystem' -and -not (Test-Administrator)) {
         '-Mode', $Mode, '-InstallRoot', (Quote-Argument $InstallRoot), '-DataRoot', (Quote-Argument $DataRoot))
     if ($RemoveComponents) { $elevationArguments += @('-RemoveComponents', (Quote-Argument $RemoveComponents)) }
     if ($RemoveData) { $elevationArguments += '-RemoveData' }
+    if ($KeepGuardian) { $elevationArguments += '-KeepGuardian' }
+    if ($AllowNestedDataPurge) { $elevationArguments += '-AllowNestedDataPurge' }
     if ($ConfirmRemoveData) { $elevationArguments += '-ConfirmRemoveData' }
     if ($ExpectedInstallationId) { $elevationArguments += @('-ExpectedInstallationId', $ExpectedInstallationId) }
     if ($NonInteractive) { $elevationArguments += '-NonInteractive' }
@@ -82,16 +86,28 @@ if (Test-Path -LiteralPath $statePath -PathType Leaf) {
         }
     }
 }
-if ($RemoveData -and -not $RemoveComponents) { $RemoveComponents = 'smb,nginx,frp,mihomo' }
 $selectedComponents = @($RemoveComponents -split ',' | Where-Object { $_ })
 if (($selectedComponents -join ',') -ne $RemoveComponents -or
     $selectedComponents.Count -ne @($selectedComponents | Select-Object -Unique).Count -or
-    @($selectedComponents | Where-Object { $_ -notin @('smb','nginx','frp','mihomo') }).Count -or
-    ($RemoveData -and $selectedComponents.Count -ne 4)) { throw 'Invalid component selection; retained components require retained data.' }
+    @($selectedComponents | Where-Object { $_ -notin @('smb','nginx','frp','mihomo') }).Count) { throw 'Invalid component selection.' }
 $RemoveComponents = (@('smb','nginx','frp','mihomo') | Where-Object { $_ -in $selectedComponents }) -join ','
 if ($RemoveData -and -not $ConfirmRemoveData) { throw $Text.dataConfirm }
 if ($RemoveData -and (Test-Path -LiteralPath $DataRoot) -and -not $state) {
     throw "Refusing to remove data without an install-state.json file: $DataRoot"
+}
+if ($RemoveData) {
+    foreach ($relativeJournal in @('server\deployment\pending-transaction.json', 'deployment\pending-transaction.json', 'server\tunnels\frpc-publication.journal.json')) {
+        $journalPath = Join-Path $DataRoot $relativeJournal
+        if (Test-Path -LiteralPath $journalPath) {
+            throw "Refusing to remove platform data while unresolved transaction exists: $journalPath"
+        }
+    }
+    if (('mihomo' -notin $selectedComponents) -and (Test-Path -LiteralPath (Join-Path $DataRoot 'managed-mihomo') -PathType Container)) {
+        throw "Refusing to remove platform data while retained component directory is nested inside DataRoot: $(Join-Path $DataRoot 'managed-mihomo')"
+    }
+    if (-not $AllowNestedDataPurge -and (Test-Path -LiteralPath (Join-Path $DataRoot 'databases') -PathType Container)) {
+        throw "Refusing to remove platform data while retained database directory is nested inside DataRoot: $(Join-Path $DataRoot 'databases')"
+    }
 }
 
 if (-not $NonInteractive) {
@@ -128,13 +144,6 @@ function Invoke-ManagedComponentCleanup {
         @($cleanupReceipt.Components | Where-Object { $_.Succeeded -isnot [bool] -or -not $_.Succeeded }).Count -ne 0) {
         throw 'Managed component cleanup receipt is incomplete; data was preserved.'
     }
-    $cleanupReceipt = Get-Content -LiteralPath $receipt -Raw | ConvertFrom-Json
-    $componentNames = @($cleanupReceipt.Components | ForEach-Object { $_.Component }) -join ','
-    if ($cleanupReceipt.Succeeded -isnot [bool] -or -not $cleanupReceipt.Succeeded -or
-        $componentNames -ne $RemoveComponents -or
-        @($cleanupReceipt.Components | Where-Object { $_.Succeeded -isnot [bool] -or -not $_.Succeeded }).Count -ne 0) {
-        throw 'Managed component cleanup receipt is incomplete; data was preserved.'
-    }
     $receiptRoot = if ($Mode -eq 'windowsUser') { Join-Path $env:LOCALAPPDATA 'RelaxKonOS-Deployment' } else { Join-Path $env:ProgramData 'RelaxKonOS-Deployment' }
     New-Item -ItemType Directory -Path $receiptRoot -Force | Out-Null
     Copy-Item -LiteralPath $receipt -Destination (Join-Path $receiptRoot 'component-cleanup.json') -Force
@@ -158,7 +167,7 @@ if ($Mode -eq 'windowsUser') {
     Set-PersonalPrivileges $InstallRoot $DataRoot ([string]$state.version) -Action 'uninstall'
     Remove-ItemProperty -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -Name 'RelaxKonOSPersonal' -ErrorAction SilentlyContinue
 }
-$serviceNames = if ($Mode -eq 'windowsUser') { @() } else { @('RelaxKonOSServer', 'RelaxKonOSGuardian', 'RelaxKonOSPrivilegedHelper') }
+$serviceNames = if ($Mode -eq 'windowsUser') { @() } elseif ($KeepGuardian) { @('RelaxKonOSServer', 'RelaxKonOSPrivilegedHelper') } else { @('RelaxKonOSServer', 'RelaxKonOSGuardian', 'RelaxKonOSPrivilegedHelper') }
 foreach ($serviceName in $serviceNames) {
     $service = Get-Service -Name $serviceName -ErrorAction SilentlyContinue
     if (-not $service) { continue }

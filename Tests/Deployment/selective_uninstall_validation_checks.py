@@ -61,13 +61,13 @@ def launcher(stage, selection, retention, mode='linuxSystem', confirmed=True, ki
 
 class SelectionValidation(unittest.TestCase):
     def test_invalid_selection_fails_before_installation_lookup(self):
-        for selection, purge in [('mihomo', True), ('nginx,nginx', False), ('docker', False), ('frp,', False)]:
+        for selection, purge in [('nginx,nginx', False), ('docker', False), ('frp,', False), ('docker', True)]:
             with self.subTest(selection=selection), tempfile.TemporaryDirectory() as temp:
                 result = engine(Path(temp), selection, purge)
                 self.assertEqual(result.returncode, 64, result.stderr)
 
     def test_launcher_rejects_invalid_requests(self):
-        cases = [('frp', 'delete'), ('frp,frp', 'retain'), ('docker', 'retain'), ('frp,', 'retain'),
+        cases = [('frp,frp', 'retain'), ('docker', 'retain'), ('frp,', 'retain'),
                  ('frp', 'retain', 'linuxSystem', False), ('frp', 'retain', 'linuxSystem', True, 'probe')]
         for case in cases:
             with self.subTest(case=case), tempfile.TemporaryDirectory() as temp:
@@ -85,12 +85,9 @@ class SelectionValidation(unittest.TestCase):
                 for purge in (False, True):
                     with self.subTest(mask=mask, purge=purge):
                         result = engine(Path(temp), ','.join(reversed(selected)), purge)
-                        if purge and mask not in (0, 15):
-                            self.assertEqual(result.returncode, 64, result.stderr)
-                        else:
-                            expected = COMPONENTS if purge else selected
-                            self.assertEqual(result.returncode, 0, result.stderr)
-                            self.assertEqual(result.stdout.strip(), 'accepted:' + ','.join(expected))
+                        # P5: deleting platform data never implicitly selects any component and allows any explicit subset.
+                        self.assertEqual(result.returncode, 0, result.stderr)
+                        self.assertEqual(result.stdout.strip(), 'accepted:' + ','.join(selected))
 
     def test_linux_launcher_selection(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -100,7 +97,7 @@ class SelectionValidation(unittest.TestCase):
                         with self.subTest(mode=mode, retention=retention, mask=mask):
                             selected = ','.join(c for i, c in enumerate(COMPONENTS) if mask & (1 << i))
                             result = launcher(Path(temp), selected, retention, mode)
-                            if mask and (mode == 'linuxUser' or retention == 'delete' and mask != 15):
+                            if mask and mode == 'linuxUser':
                                 self.assert_rejected(result)
                             else:
                                 self.assertEqual(result.returncode, 0, result.stderr)

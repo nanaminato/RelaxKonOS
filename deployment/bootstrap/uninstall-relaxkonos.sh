@@ -5,12 +5,14 @@ INSTALL_ROOT=/opt/relaxkonos
 DATA_ROOT=/var/lib/relaxkonos
 REMOVE_DATA=false
 REMOVE_COMPONENTS=
+KEEP_GUARDIAN=false
+ALLOW_NESTED_DATA_PURGE=false
 NON_INTERACTIVE=false
 EXPECTED_INSTALLATION_ID=
 ORIGINAL_ARGUMENTS=("$@")
 
 usage() {
-  echo 'usage: uninstall-relaxkonos.sh [--install-root PATH] [--data-root PATH] [--remove-data] [--expected-installation-id rki-...] [--non-interactive]' >&2
+  echo 'usage: uninstall-relaxkonos.sh [--install-root PATH] [--data-root PATH] [--remove-components LIST] [--remove-data] [--keep-guardian] [--allow-nested-data-purge] [--expected-installation-id rki-...] [--non-interactive]' >&2
   exit 64
 }
 
@@ -20,6 +22,8 @@ while [[ $# -gt 0 ]]; do
     --data-root) DATA_ROOT="${2:-}"; shift 2 ;;
     --remove-components) REMOVE_COMPONENTS="${2:-}"; shift 2 ;;
     --remove-data) REMOVE_DATA=true; shift ;;
+    --keep-guardian) KEEP_GUARDIAN=true; shift ;;
+    --allow-nested-data-purge) ALLOW_NESTED_DATA_PURGE=true; shift ;;
     --expected-installation-id) EXPECTED_INSTALLATION_ID="${2:-}"; shift 2 ;;
     --non-interactive) NON_INTERACTIVE=true; shift ;;
     -h|--help) usage ;;
@@ -27,7 +31,6 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
-if [[ "$REMOVE_DATA" == true && -z "$REMOVE_COMPONENTS" ]]; then REMOVE_COMPONENTS=smb,nginx,frp,mihomo; fi
 IFS=, read -ra requested_components <<< "$REMOVE_COMPONENTS"
 declare -A selected_components=()
 for component in "${requested_components[@]}"; do
@@ -36,7 +39,6 @@ for component in "${requested_components[@]}"; do
   selected_components[$component]=1
 done
 [[ "$REMOVE_COMPONENTS" != *, ]] || { echo 'Invalid component selection.' >&2; exit 64; }
-[[ "$REMOVE_DATA" != true || ${#requested_components[@]} == 4 ]] || { echo 'Retained components require retained data.' >&2; exit 64; }
 REMOVE_COMPONENTS=
 for component in smb nginx frp mihomo; do
   if [[ ${selected_components[$component]+present} ]]; then REMOVE_COMPONENTS="${REMOVE_COMPONENTS:+$REMOVE_COMPONENTS,}$component"; fi
@@ -102,6 +104,28 @@ elif [[ -f "$INSTALL_ROOT/server/RelaxKonOS.Server" \
 fi
 [[ "$RECOGNISED_INSTALL_ROOT" == true ]] || { echo "Refusing to remove an unrecognised installation directory: $INSTALL_ROOT" >&2; exit 65; }
 
+# P5 safety guards before any destructive action when clearing platform data:
+# never silently destroy unresolved transactions or retained component/business directories nested under DATA_ROOT.
+if [[ "$REMOVE_DATA" == true ]]; then
+  for pending_journal in \
+    "$DATA_ROOT/server/deployment/pending-transaction.json" \
+    "$DATA_ROOT/deployment/pending-transaction.json" \
+    "$DATA_ROOT/server/tunnels/frpc-publication.journal.json"; do
+    if [[ -e "$pending_journal" ]]; then
+      echo "Refusing to remove platform data while unresolved transaction exists: $pending_journal" >&2
+      exit 66
+    fi
+  done
+  if [[ ! ${selected_components[mihomo]+present} && -d "$DATA_ROOT/managed-mihomo" ]]; then
+    echo "Refusing to remove platform data while retained component directory is nested inside DATA_ROOT: $DATA_ROOT/managed-mihomo" >&2
+    exit 66
+  fi
+  if [[ "$ALLOW_NESTED_DATA_PURGE" == false && -d "$DATA_ROOT/databases" ]]; then
+    echo "Refusing to remove platform data while retained database directory is nested inside DATA_ROOT: $DATA_ROOT/databases" >&2
+    exit 66
+  fi
+fi
+
 if [[ "$NON_INTERACTIVE" == false ]]; then
   echo 'This removes RelaxKonOS services and program files.'
   if [[ "$REMOVE_DATA" == false ]]; then echo "Data will be kept at: $DATA_ROOT"; fi
@@ -147,23 +171,16 @@ try:
 except (OSError, ValueError, KeyError, TypeError, AssertionError):
     sys.exit(70)
 PY
-  python3 - "$receipt" "$REMOVE_COMPONENTS" <<'PY' || { echo 'Managed component cleanup receipt is incomplete; data was preserved.' >&2; exit 70; }
-import json, sys
-try:
-    with open(sys.argv[1], encoding='utf-8') as source:
-        receipt = json.load(source)
-    components = receipt['Components']
-    assert receipt['Succeeded'] is True
-    assert [item['Component'] for item in components] == sys.argv[2].split(',')
-    assert all(item['Succeeded'] is True for item in components)
-except (OSError, ValueError, KeyError, TypeError, AssertionError):
-    sys.exit(70)
-PY
   install -d -o root -g root -m 0700 /var/lib/relaxkonos-deployment
   install -o root -g root -m 0600 "$receipt" /var/lib/relaxkonos-deployment/component-cleanup.json
 fi
-systemctl disable --now relaxkonos-server.service relaxkonos-guardian.service relaxkonos-privileged-helper.service 2>/dev/null || true
-rm -f -- /etc/systemd/system/relaxkonos-server.service /etc/systemd/system/relaxkonos-guardian.service /etc/systemd/system/relaxkonos-privileged-helper.service
+if [[ "$KEEP_GUARDIAN" == true ]]; then
+  systemctl disable --now relaxkonos-server.service relaxkonos-privileged-helper.service 2>/dev/null || true
+  rm -f -- /etc/systemd/system/relaxkonos-server.service /etc/systemd/system/relaxkonos-privileged-helper.service
+else
+  systemctl disable --now relaxkonos-server.service relaxkonos-guardian.service relaxkonos-privileged-helper.service 2>/dev/null || true
+  rm -f -- /etc/systemd/system/relaxkonos-server.service /etc/systemd/system/relaxkonos-guardian.service /etc/systemd/system/relaxkonos-privileged-helper.service
+fi
 systemctl daemon-reload
 
 [[ ! -e "$INSTALL_ROOT" ]] || rm -rf -- "$INSTALL_ROOT"
@@ -182,7 +199,11 @@ if [[ "$REMOVE_DATA" == false && -f /etc/relaxkonos/server.env ]]; then
   install -d -o root -g root -m 0700 "$DATA_ROOT/deployment"
   install -o root -g root -m 0600 /etc/relaxkonos/server.env "$DATA_ROOT/deployment/server.env"
 fi
-rm -f -- /etc/relaxkonos/server.env /etc/relaxkonos/guardian.env /etc/relaxkonos/privileged-helper.json
+if [[ "$KEEP_GUARDIAN" == true ]]; then
+  rm -f -- /etc/relaxkonos/server.env /etc/relaxkonos/privileged-helper.json
+else
+  rm -f -- /etc/relaxkonos/server.env /etc/relaxkonos/guardian.env /etc/relaxkonos/privileged-helper.json
+fi
 # /etc/relaxkonos/proxy is component data, not a Server deployment file.
 # Do not erase it when removing the Server.
 rmdir -- /etc/relaxkonos 2>/dev/null || true

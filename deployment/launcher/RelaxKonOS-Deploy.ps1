@@ -440,9 +440,6 @@ function Parse-Request {
         ($script:optionsRemoveComponents -and ($selection -join ',') -ne $script:optionsRemoveComponents)) {
         Stop-Launcher 'server-deployment.invalid_request' 'invalid component selection'
     }
-    if ($script:optionsRetention -eq 'delete' -and $selection.Count -gt 0 -and $selection.Count -ne 4) {
-        Stop-Launcher 'server-deployment.invalid_request' 'retained components require retained data'
-    }
     if ($selection.Count -gt 0 -and $kind -ne 'uninstall') { Stop-Launcher 'server-deployment.invalid_request' 'component selection is only available for uninstall' }
     $script:optionsMode = Get-StringOption 'mode'
     $script:optionsVersion = Get-StringOption 'version'
