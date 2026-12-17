@@ -1,5 +1,13 @@
 # 内置应用无状态化实施记录
 
+## P5 · 卸载解耦、五维独立选择与强制阻断执行器
+
+- **可审阅卸载计划与强制阻断执行器**：新增 [UninstallDecouplingContracts](../../Shared/RelaxKonOS.Protocol/Stateless/UninstallDecouplingContracts.cs) 与 [UninstallPlanCoordinator](../../RelaxKonOS.Server/Stateless/UninstallPlanCoordinator.cs)，按平台程序、平台数据、独立执行器、显式第三方组件、显式确认业务数据五维独立选择生成带修订绑定的卸载计划；清空平台数据不再隐式选中任何第三方组件。完整落地 5.1 节四类强制阻断（保留任务依赖平台二进制/Helper、平台独占密钥/嵌套保留目录/未核对事务阻断删数据、来源不明/共享依赖/状态不可读阻断删组件、缺逐项确认/共享引用/目标漂移/回执不完整阻断销毁业务数据）及严格失败即停执行顺序（冻结写入 → 复核修订 → 核验保留独立性 → 显式组件与回执校验 → 显式业务数据 → 平台程序 → 平台数据），失败后保留恢复材料并区分 `Completed`/`Failed`/`NotExecuted`，重试先核对前次回执。
+- **Linux/Windows 卸载脚本与启动器解耦**：更新 [uninstall-relaxkonos.sh](../../deployment/bootstrap/uninstall-relaxkonos.sh)、[Uninstall-RelaxKonOS.ps1](../../deployment/bootstrap/Uninstall-RelaxKonOS.ps1)、[request.inc.sh](../../deployment/launcher/src/linux/request.inc.sh)、[request.inc.ps1](../../deployment/launcher/src/windows/request.inc.ps1) 并重新生成 `relaxkonos-deploy.sh` 与 `RelaxKonOS-Deploy.ps1`：移除 `--remove-data`/`-RemoveData` 自动隐式全选 `smb,nginx,frp,mihomo` 以及“删数据必须全选四组件”的耦合限制；新增 `--keep-guardian`/`-KeepGuardian` 支持保留独立 Guardian Agent；在执行破坏性清理前新增未决事务日志与嵌套保留目录（`managed-mihomo`、`databases`）安全阻断，并清理两份脚本中重复的回执校验块。
+- **服务器中心与只读预览同步解耦**：更新 [ServerDeploymentRequests](../../Shared/RelaxKonOS.Protocol/ServerCenter/ServerDeploymentRequests.cs)、[ServerCenterViewModel](../../Client/RelaxKonOS.Client/ViewModels/ServerCenter/ServerCenterViewModel.cs)、[UninstallSelection](../../Client/RelaxKonOS.Client/Services/ServerCenter/UninstallPreview/UninstallSelection.cs) 与 [UninstallRules](../../Client/RelaxKonOS.Client/Services/ServerCenter/UninstallPreview/UninstallRules.cs)（刷新解耦后启动器与引擎 SHA-256 摘要），移除勾选删除平台数据时强制联动四个组件复选框的行为。
+
+Windows 上验证通过：`RelaxKonOS.Server.Tests --p5-uninstall-only`（[P5UninstallDecouplingChecks](../../Tests/Server/RelaxKonOS.Server.Tests/P5UninstallDecouplingChecks.cs)）、`RelaxKonOS.ServerCenter.Tests`（含 128 组解耦选择、影响评估与启动器/引擎摘要校验）、`Tests/Deployment/selective_uninstall_validation_checks.py`（4/4）以及 `bash -n` 与 PowerShell AST 语法校验。实机破坏性卸载与全新重装全链路矩阵（T05/T06/T09/T10）待在可还原隔离主机按 7.1 节单独执行验收。
+
 ## P4 · 独立业务状态、持续任务交接与 C01–C08 领域边界
 
 - **持续任务交接与去重**：[ContinuousExecutionContracts](../../Shared/RelaxKonOS.Protocol/Stateless/ContinuousExecutionContracts.cs)、[ContinuousTaskHandoffCoordinator](../../RelaxKonOS.Server/Stateless/ContinuousTaskHandoffCoordinator.cs) 与 [ContinuousExecutionEndpoints](../../RelaxKonOS.Server/Endpoints/ContinuousExecutionEndpoints.cs) 实现五步交接状态机（冻结旧调度 → 核对上批完成 → 核对新执行者权限与依赖 → 激活新执行者 → 核对下次触发；激活失败回退旧执行者），基于 SQLite `(TaskId, SlotUtc)` 唯一主键保证单执行者去重，并禁止将安全强制任务（如 `ProxyCredentialExpiry`）降级为 `ConfirmedPaused`。

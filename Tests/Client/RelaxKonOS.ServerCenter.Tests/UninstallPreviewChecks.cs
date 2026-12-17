@@ -43,14 +43,11 @@ internal static class UninstallPreviewChecks
             var raw = string.Join(",", names.Where((_, i) => (mask & (1 << i)) != 0));
             var selection = new UninstallSelection(retention, (Removal)mask, SelectionOrigin.Initial);
             var user = mode == ServerInstallMode.LinuxUser;
-            var deleting = retention == ServerDataRetention.Delete;
-            var partial = deleting && mask is > 0 and < 15;
             Check(selection.RequestComponents(mode) == (user ? "" : raw));
             var plan = UninstallSelection.Inspect(mode, retention, raw, true);
-            Check(plan.Error == (partial ? SelectionError.PartialDelete :
-                user && mask != 0 ? SelectionError.UserMode : SelectionError.None));
-            var expected = plan.Error != SelectionError.None || user ? Removal.None : deleting ? Removal.All : (Removal)mask;
-            Check(plan.Engine == expected && plan.ImplicitAll == (deleting && !user && mask == 0));
+            Check(plan.Error == (user && mask != 0 ? SelectionError.UserMode : SelectionError.None));
+            var expected = plan.Error != SelectionError.None || user ? Removal.None : (Removal)mask;
+            Check(plan.Engine == expected && !plan.ImplicitAll);
             Check(plan.Skipped == (mode == ServerInstallMode.WindowsUser ? expected & Removal.Smb : Removal.None));
             var remote = UninstallSelection.Inspect(mode, retention, selection.RequestComponents(mode), true);
             Check(user ? remote.Error == SelectionError.None && remote.Engine == Removal.None : remote == plan);
@@ -74,12 +71,15 @@ internal static class UninstallPreviewChecks
         var vm = new ServerCenterViewModel(null!, null!, null!, null!, null!, null!, null!,
             new LoginLocalizationService(new LocalLanguageStore()));
         vm.DeleteServerData = true;
-        Check(vm.CaptureUninstallSelection() == new UninstallSelection(ServerDataRetention.Delete, Removal.All, SelectionOrigin.Retention));
-        vm.RemoveFrp = false;
+        // P5: deleting platform data never implicitly selects any third-party component.
+        Check(vm.CaptureUninstallSelection() == new UninstallSelection(ServerDataRetention.Delete, Removal.None, SelectionOrigin.Retention));
+        vm.RemoveSmb = true;
+        vm.RemoveNginx = true;
+        vm.RemoveMihomo = true;
         var changed = vm.CaptureUninstallSelection();
-        Check(changed.Retention == ServerDataRetention.Retain && changed.Origin == SelectionOrigin.Frp &&
+        Check(changed.Retention == ServerDataRetention.Delete && changed.Origin == SelectionOrigin.Mihomo &&
             changed.RequestComponents(ServerInstallMode.WindowsSystem) == "smb,nginx,mihomo");
-        Console.WriteLine("PASS: 128 uninstall combinations, invalid requests, platform order and UI linkage.");
+        Console.WriteLine("PASS: 128 decoupled uninstall combinations, invalid requests, platform order and independent UI selection.");
     }
 
     private static void Check(bool ok, [System.Runtime.CompilerServices.CallerLineNumber] int line = 0)

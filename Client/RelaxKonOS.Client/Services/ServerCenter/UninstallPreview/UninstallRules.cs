@@ -16,20 +16,20 @@ internal sealed record UninstallRules(string Id, bool LauncherKnown, bool Engine
         if (!Enum.IsDefined(entry) || !Enum.IsDefined(mode) || linux && entry == PreviewEntry.LocalWindows)
             return new("unsupported", false, false, EngineSource.Unknown);
         var launcherKnown = linux
-            ? string.Equals(launcher, "943938DB1F36E02314CAE8EA6DDDFE29C11FA0A9CCE6B3E34AD5D915C90214F0", StringComparison.OrdinalIgnoreCase)
+            ? string.Equals(launcher, "79970507F60638B422E6D8FFC4F116E0CE69488623502B13C84B6107F838983E", StringComparison.OrdinalIgnoreCase)
             : launcher?.ToUpperInvariant() is
-                "FFF02DC46EF6A5A90ED992631804CA1DA2EEC420B2B394B9954449C15272377F" or
-                "AC398A288B758F9547D9EF900EC0FA44353ABDDFAF8F8E4BC214B39CF61DC9B0";
+                "277AD43DBD1611E4A98BFCDBA0AD55F23D6F3CD324D58D321CCF0AE2C2F17D75" or
+                "CB8133A1477A6401F61F997369C3368A90B9401558313F67C8F4BC054266D8B3";
         var engineKnown = source is EngineSource.Bundled or EngineSource.Installed &&
             (mode, engine?.ToUpperInvariant()) switch
             {
-                (ServerInstallMode.LinuxSystem, "98620A0F5B8C140116F64E5B9F98D58578573A190BE6EF2FB702538192B9D065") => true,
+                (ServerInstallMode.LinuxSystem, "7062E86F76C336B1D750414C3E8B19AEBB25D586A13CC6E42A4ECC7A4563E306") => true,
                 (ServerInstallMode.LinuxUser, "3EE6FF95C4F9C70A8ACBB333285EF6F4424924C9B66D885EB754A6221C3A06EC") => true,
                 (ServerInstallMode.WindowsSystem or ServerInstallMode.WindowsUser,
-                    "94E23649EF5DDA8A68CF42E3CBB7EC17303E3510573647A3B365BB9F86031A60" or
-                    "A3F8DD364365D533A048FC834685DCE02016A8895359B56B98C3F602BFFF0E33") => true,
+                    "00786C83FA01739EDBB94280B904B6274EF80FFFF0E9AF501489985271CD914D" or
+                    "1DFDDDEF8CB8C16BB95037F57B1D13F9E76A513DBABAFECB57CD997D4FC3D9AE") => true,
                 _ => false
             };
-        return new(launcherKnown && engineKnown ? "uninstall.ec484db89" : "unverified", launcherKnown, engineKnown, source);
+        return new(launcherKnown && engineKnown ? "uninstall.p5-decoupled" : "unverified", launcherKnown, engineKnown, source);
     }
 }

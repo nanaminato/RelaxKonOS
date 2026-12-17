@@ -197,7 +197,6 @@ public partial class ServerCenterViewModel : ObservableObject, IServerCenterWork
     public string RemoveMihomoText => T("server_center.remove_mihomo", "Remove managed Mihomo");
     private long _selectionGeneration;
     private SelectionOrigin _selectionOrigin;
-    private bool _linkingSelection;
     internal UninstallSelection CaptureUninstallSelection() => new(
         DeleteServerData ? ServerDataRetention.Delete : ServerDataRetention.Retain,
         (RemoveSmb ? Removal.Smb : 0) | (RemoveNginx ? Removal.Nginx : 0) |
@@ -542,17 +541,8 @@ public partial class ServerCenterViewModel : ObservableObject, IServerCenterWork
 
     private void ChangeSelection(SelectionOrigin origin, bool value)
     {
-        if (_linkingSelection) return;
         _selectionOrigin = origin;
         _selectionGeneration++;
-        _linkingSelection = true;
-        try
-        {
-            if (origin == SelectionOrigin.Retention && value)
-                RemoveSmb = RemoveNginx = RemoveFrp = RemoveMihomo = true;
-            else if (!value) DeleteServerData = false;
-        }
-        finally { _linkingSelection = false; }
         InvalidatePreview();
         UninstallCommand.NotifyCanExecuteChanged();
     }

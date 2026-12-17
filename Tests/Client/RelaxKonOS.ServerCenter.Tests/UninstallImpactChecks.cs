@@ -34,13 +34,19 @@ internal static class UninstallImpactChecks
              Ref(ResourceKind.Share, "/var/lib"),
              new(ResourceKind.Certificate, Path("/var/lib/relaxkonos/cert"), ResourceKind.Site, UsePhase.Reload),
              new(ResourceKind.Job, Path("/srv/tasks"), null, UsePhase.Schedule, PlatformExecutor: true)],
-            "943938DB1F36E02314CAE8EA6DDDFE29C11FA0A9CCE6B3E34AD5D915C90214F0",
-            "98620A0F5B8C140116F64E5B9F98D58578573A190BE6EF2FB702538192B9D065",
+            "79970507F60638B422E6D8FFC4F116E0CE69488623502B13C84B6107F838983E",
+            "7062E86F76C336B1D750414C3E8B19AEBB25D586A13CC6E42A4ECC7A4563E306",
             EngineSource.Installed, Finding.Present, Finding.Present, Finding.Present, Finding.Absent, Finding.Present,
             ReferenceInventoryComplete: true);
-        UninstallReport Evaluate(UninstallEvidence sample, bool delete = true) => UninstallImpactEvaluator.Evaluate(
-            new(sample.Target, new(delete ? ServerDataRetention.Delete : ServerDataRetention.Retain, Removal.None, SelectionOrigin.Retention), 1), sample);
-        var result = Evaluate(facts);
+        UninstallReport Evaluate(UninstallEvidence sample, bool delete = true, Removal? components = null) => UninstallImpactEvaluator.Evaluate(
+            new(sample.Target, new(delete ? ServerDataRetention.Delete : ServerDataRetention.Retain, components ?? Removal.None, SelectionOrigin.Retention), 1), sample);
+        // P5: deleting platform data without explicit components does not implicitly select any component.
+        var dataOnly = Evaluate(facts, delete: true, Removal.None);
+        Check(dataOnly.Selection.Engine == Removal.None && !dataOnly.Selection.ImplicitAll);
+        Check(dataOnly.Steps.Where(s => s.Action is ActionStep.Smb or ActionStep.Nginx or ActionStep.Frp or ActionStep.Mihomo)
+            .All(s => s.Reach == Reach.Skipped));
+        // With explicit component selection, all component guards and impact rules still apply.
+        var result = Evaluate(facts, delete: true, Removal.All);
         Check(result.Disposition == Disposition.ExpectedRefusal && result.Steps.Single(s => s.Action == ActionStep.Mihomo).Failure == Failure.MissingOwnership);
         Check(result.Steps.Last().Reach == Reach.Blocked && result.Steps[1].Reach == Reach.Conditional);
         Check(result.Impacts.Count(i => i.Location == RootRole.Data && i.Effect == ImpactKind.Delete) == 4);
@@ -49,9 +55,9 @@ internal static class UninstallImpactChecks
         Check(result.Impacts.Any(i => i.Resource == ResourceKind.Share && i.Effect == ImpactKind.PartialTree));
         Check(result.Impacts.Any(i => i.Consumer == ResourceKind.Site && i.Effect == ImpactKind.LostReference && i.Phase == UsePhase.Reload));
         Check(result.Impacts.Count(i => i.Resource == ResourceKind.Job && i.Effect is ImpactKind.Retain or ImpactKind.Stop) == 2);
-        Check(result.Impacts.SequenceEqual(Evaluate(facts with { Resources = facts.Resources.Reverse().ToArray() }).Impacts));
-        Check(Evaluate(facts with { ShareConflict = Finding.Present }).Steps.Single(s => s.Failure != Failure.None).Failure == Failure.ShareConflict);
-        Check(Evaluate(facts with { CleanupProgram = Finding.Absent }).Steps.Single(s => s.Failure != Failure.None).Action == ActionStep.StopPlatform);
+        Check(result.Impacts.SequenceEqual(Evaluate(facts with { Resources = facts.Resources.Reverse().ToArray() }, delete: true, Removal.All).Impacts));
+        Check(Evaluate(facts with { ShareConflict = Finding.Present }, delete: true, Removal.All).Steps.Single(s => s.Failure != Failure.None).Failure == Failure.ShareConflict);
+        Check(Evaluate(facts with { CleanupProgram = Finding.Absent }, delete: true, Removal.All).Steps.Single(s => s.Failure != Failure.None).Action == ActionStep.StopPlatform);
         Check(Evaluate(facts with { EngineHash = null }).Disposition == Disposition.Indeterminate);
         Check(Evaluate(facts with { InstallationId = ServerInstallationId.NewId() }).Impacts.Count == 0);
         var user = facts with
@@ -90,8 +96,8 @@ internal static class UninstallImpactChecks
         var windows = facts with
         {
             Target = target with { Mode = ServerInstallMode.WindowsUser }, Mode = ServerInstallMode.WindowsUser,
-            LauncherHash = "FFF02DC46EF6A5A90ED992631804CA1DA2EEC420B2B394B9954449C15272377F",
-            EngineHash = "94E23649EF5DDA8A68CF42E3CBB7EC17303E3510573647A3B365BB9F86031A60",
+            LauncherHash = "277AD43DBD1611E4A98BFCDBA0AD55F23D6F3CD324D58D321CCF0AE2C2F17D75",
+            EngineHash = "1DFDDDEF8CB8C16BB95037F57B1D13F9E76A513DBABAFECB57CD997D4FC3D9AE",
             Roots = [Root(RootRole.Data, "C:/Data"), Root(RootRole.Program, "C:/App")],
             Resources = [Ref(ResourceKind.PlatformDatabase, "c:/data/server/file")],
             PersonalIdentityMatches = Finding.Present, MihomoRemnants = Finding.Absent, Junction = LinkState.Expected

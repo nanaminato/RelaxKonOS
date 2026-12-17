@@ -47,16 +47,13 @@ internal readonly record struct UninstallSelection(ServerDataRetention Retention
                 selected |= item.Flag;
             }
             if (linux && action != ServerDeploymentKind.Uninstall) return Reject(SelectionError.WrongAction);
-            if (delete && names.Count != 4) return Reject(SelectionError.PartialDelete);
             if (mode == ServerInstallMode.LinuxUser) return Reject(SelectionError.UserMode);
             if (action != ServerDeploymentKind.Uninstall) return Reject(SelectionError.WrongAction);
             if (!confirmed) return Reject(SelectionError.Confirmation);
         }
         if (delete && !confirmed) return Reject(SelectionError.DataConfirmation);
-        var implicitAll = delete && selected == Removal.None && mode != ServerInstallMode.LinuxUser;
-        var engine = implicitAll ? Removal.All : selected;
-        return new(SelectionError.None, engine, implicitAll,
-            mode == ServerInstallMode.WindowsUser ? engine & Removal.Smb : Removal.None);
+        return new(SelectionError.None, selected, false,
+            mode == ServerInstallMode.WindowsUser ? selected & Removal.Smb : Removal.None);
     }
 
     private static RemovalPlan Reject(SelectionError error) => new(error, Removal.None, false, Removal.None);
