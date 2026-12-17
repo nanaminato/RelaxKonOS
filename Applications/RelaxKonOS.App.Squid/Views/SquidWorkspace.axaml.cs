@@ -13,6 +13,7 @@ public partial class SquidWorkspace : UserControl
 
     public Func<string, Control, Task>? ShowEditorAsync { get; set; }
     public Func<Control?>? CreateDependencySettings { get; init; }
+    public Func<Control?>? CreateNativeObservation { get; init; }
     public Action? RefreshDependencySettings { get; init; }
 
     private async void EditorButton_Click(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
@@ -44,6 +45,7 @@ public partial class SquidWorkspace : UserControl
     {
         InitializeComponent();
         CompactWorkspaceNavigation.Install(this, WorkspaceBody, LocExtension.CreateBinding(this, "common.view"));
+        AttachedToVisualTree += (_, _) => PageButton7.IsVisible = CreateNativeObservation is not null;
         ShowPage(0);
     }
 
@@ -56,7 +58,7 @@ public partial class SquidWorkspace : UserControl
 
     private void ShowPage(int page)
     {
-        for (var i = 0; i < 7; i++)
+        for (var i = 0; i < 8; i++)
         {
             this.FindControl<StackPanel>($"Page{i}")!.IsVisible = i == page;
             this.FindControl<Button>($"PageButton{i}")!.Classes.Set("nav-selected", i == page);
@@ -65,6 +67,10 @@ public partial class SquidWorkspace : UserControl
         {
             DependencySettingsHost.Content ??= CreateDependencySettings?.Invoke();
             RefreshDependencySettings?.Invoke();
+        }
+        else if (page == 7)
+        {
+            NativeObservationHost.Content ??= CreateNativeObservation?.Invoke();
         }
         BodyScroll.Offset = default;
     }

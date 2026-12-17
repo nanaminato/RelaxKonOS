@@ -39,6 +39,9 @@ public sealed class SquidPackageApp : IExternalRemoteApplication
         var view = new SquidWorkspace(model)
         {
             CreateDependencySettings = () => owner is null ? null : dependencies?.CreateSettingsView(owner),
+            CreateNativeObservation = context.SquidObservation is { } squidObs
+                ? () => new SquidObservationView { DataContext = new SquidObservationViewModel(squidObs, language) }
+                : null
         };
         var window = context.Windows.ShowWindow(Label(TitleKey), view, new Rect(90, 55, 960, 760), Manifest.IconGlyph);
         owner = window;

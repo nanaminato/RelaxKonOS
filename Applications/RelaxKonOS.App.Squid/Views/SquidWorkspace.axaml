@@ -89,6 +89,7 @@
           <Button x:Name="PageButton3" Classes="workspace-nav" Tag="3" Click="NavigationButton_Click" Content="{loc:Loc squid.section.upstream}" HorizontalContentAlignment="Left" Padding="10,8" />
           <Button x:Name="PageButton5" Classes="workspace-nav" Tag="5" Click="NavigationButton_Click" Content="{loc:Loc squid.section.access}" HorizontalContentAlignment="Left" Padding="10,8" />
           <Button x:Name="PageButton4" Classes="workspace-nav" Tag="4" Click="NavigationButton_Click" Content="{loc:Loc squid.section.publish}" HorizontalContentAlignment="Left" Padding="10,8" />
+          <Button x:Name="PageButton7" Classes="workspace-nav" Tag="7" Click="NavigationButton_Click" Content="{loc:Loc squid.observe.title}" HorizontalContentAlignment="Left" Padding="10,8" IsVisible="False" />
           <Button x:Name="PageButton6" Classes="workspace-nav" Tag="6" Click="NavigationButton_Click" Content="{loc:Loc common.settings}" HorizontalContentAlignment="Left" Padding="10,8" />
         </StackPanel>
       </Border>
@@ -510,6 +511,10 @@
                 <TextBlock Classes="problem" Text="{loc:Loc squid.package_unsupported}" IsVisible="{Binding ShowPackageUnsupported}" />
               </StackPanel>
             </Border>
+          </StackPanel>
+
+          <StackPanel x:Name="Page7" Spacing="14" IsVisible="False">
+            <ContentControl x:Name="NativeObservationHost" />
           </StackPanel>
         </StackPanel>
       </ScrollViewer>
