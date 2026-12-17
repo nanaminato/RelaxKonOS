@@ -11,7 +11,8 @@ namespace RelaxKonOS.App.Firewall.Views;
 /// </summary>
 public partial class FirewallWorkspace : UserControl
 {
-    private const int PageCount = 2;
+    private const int PageCount = 3;
+    public Func<Control?>? CreateNativeObservation { get; init; }
 
     public FirewallWorkspace()
     {
@@ -43,6 +44,7 @@ public partial class FirewallWorkspace : UserControl
             EmptyRulesPanel.Padding = EmptyFilterPanel.Padding = compact ? new Thickness(8, 4) : new Thickness(26, 20);
         };
         ShowPage(0);
+        AttachedToVisualTree += (_, _) => PageButton2.IsVisible = CreateNativeObservation is not null;
         ClearRuleFilter.Click += (_, _) => RuleFilterBox.Focus();
         AddHandler(KeyDownEvent, OnFilterKeyDown, RoutingStrategies.Tunnel);
     }
@@ -88,6 +90,7 @@ public partial class FirewallWorkspace : UserControl
             this.FindControl<Control>($"Page{index}")!.IsVisible = index == page;
             this.FindControl<Button>($"PageButton{index}")!.Classes.Set("nav-selected", index == page);
         }
+        if (page == 2) Page2.Content ??= CreateNativeObservation?.Invoke();
     }
 
     /// <summary>Moves the identity and refresh command into the host window's title bar.</summary>

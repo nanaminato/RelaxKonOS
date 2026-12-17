@@ -109,6 +109,8 @@
                   Content="{loc:Loc firewall.nav.overview}" HorizontalContentAlignment="Left" Padding="10,8" />
           <Button x:Name="PageButton1" Classes="workspace-nav" Tag="1" Click="NavigationButton_Click"
                   Content="{loc:Loc firewall.nav.rules}" HorizontalContentAlignment="Left" Padding="10,8" />
+          <Button x:Name="PageButton2" Classes="workspace-nav" Tag="2" Click="NavigationButton_Click"
+                  Content="{loc:Loc firewall.observe.policy}" HorizontalContentAlignment="Left" Padding="10,8" IsVisible="False" />
         </StackPanel>
       </Border>
 
@@ -294,6 +296,8 @@
             </Grid>
           </Border>
         </Grid>
+
+        <ContentControl x:Name="Page2" IsVisible="False" />
       </Grid>
     </Grid>
 

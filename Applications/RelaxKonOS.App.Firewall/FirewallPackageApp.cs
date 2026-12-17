@@ -52,7 +52,12 @@ public sealed class FirewallPackageApp : IExternalRemoteApplication
         var model = new FirewallViewModel(context.Firewall, permissions, Localize,
             (code, fallback) => IsHelperUnavailable(code) ? Label(HelperUnavailableKey) : code ?? fallback,
             IsHelperUnavailable);
-        var view = new FirewallWorkspace(model);
+        var view = new FirewallWorkspace(model)
+        {
+            CreateNativeObservation = context.FirewallObservation is { } fwObs
+                ? () => new FirewallObservationView(fwObs, language, connection)
+                : null
+        };
         var owner = context.Windows.ShowWindow(Label(TitleKey), view, new Rect(70, 55, 1120, 780), Manifest.IconGlyph);
         view.AttachWindowHeader(owner.Window);
 
