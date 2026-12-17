@@ -76,14 +76,21 @@ public sealed class TunnelManagerPackageApp : IExternalRemoteApplication
         };
         IExternalAppWindowHandle? owner = null;
         Avalonia.Controls.Control? settings = null;
+        FrpcObservationViewModel? nativeVm = context.FrpcObservation is { } frpcObs
+            ? new FrpcObservationViewModel(frpcObs, language)
+            : null;
         var view = new TunnelManagerView
         {
             DataContext = vm,
             CreateDependencySettings = context.ComponentDependencies is { } dependencies
                 ? () => owner is null ? null : settings ??= dependencies.CreateSettingsView(owner)
                 : null,
+            CreateNativeObservation = nativeVm is null
+                ? null
+                : () => new FrpcObservationView { DataContext = nativeVm }
         };
         var window = context.Windows.ShowWindow(Label("tunnels.title"), view, new Rect(90, 65, 1040, 680), Manifest.IconGlyph);
+        if (nativeVm is not null) window.Closed.Register(nativeVm.Dispose);
         owner = window;
         view.AttachWindowHeader(window.Window);
 

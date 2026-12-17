@@ -15,6 +15,7 @@
             <Button x:Name="ServersButton" Classes="workspace-nav" Tag="servers" Click="NavigationButton_Click" Content="{loc:Loc tunnels.servers}" HorizontalContentAlignment="Left" Padding="10,8" />
             <Button x:Name="FrpsButton" Classes="workspace-nav" Tag="frps" Click="NavigationButton_Click" Content="{loc:Loc tunnels.frps}" HorizontalContentAlignment="Left" Padding="10,8" />
             <Button x:Name="RuntimeButton" Classes="workspace-nav" Tag="runtime" Click="NavigationButton_Click" Content="{loc:Loc tunnels.runtime_page}" HorizontalContentAlignment="Left" Padding="10,8" />
+            <Button x:Name="NativeButton" Classes="workspace-nav" Tag="native" Click="NavigationButton_Click" Content="{loc:Loc tunnels.native.title}" HorizontalContentAlignment="Left" Padding="10,8" IsVisible="False" />
             <Button x:Name="SettingsButton" Classes="workspace-nav" Tag="settings" Click="NavigationButton_Click" Content="{loc:Loc common.settings}" HorizontalContentAlignment="Left" Padding="10,8" />
           </StackPanel>
         </ScrollViewer>

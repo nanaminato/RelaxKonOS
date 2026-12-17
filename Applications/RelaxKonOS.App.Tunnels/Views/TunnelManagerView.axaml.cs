@@ -18,6 +18,7 @@ public partial class TunnelManagerView : UserControl
     }
 
     public Func<Control?>? CreateDependencySettings { get; init; }
+    public Func<Control?>? CreateNativeObservation { get; init; }
 
     private readonly Dictionary<string, Control> _pages = new();
     private readonly Dictionary<Button, Control> _focus = new();
@@ -49,7 +50,11 @@ public partial class TunnelManagerView : UserControl
             else FocusPage();
             args.Handled = true;
         };
-        AttachedToVisualTree += (_, _) => SettingsButton.IsVisible = CreateDependencySettings is not null;
+        AttachedToVisualTree += (_, _) =>
+        {
+            SettingsButton.IsVisible = CreateDependencySettings is not null;
+            NativeButton.IsVisible = CreateNativeObservation is not null;
+        };
         ShowPage("overview", OverviewButton);
     }
 
@@ -87,6 +92,7 @@ public partial class TunnelManagerView : UserControl
                 "servers" => new TunnelServersView(),
                 "frps" => new TunnelManagedFrpsView(),
                 "runtime" => new TunnelRuntimeView(),
+                "native" => CreateNativeObservation?.Invoke(),
                 "settings" => CreateDependencySettings?.Invoke(),
                 _ => new TunnelOverviewView
                 {
