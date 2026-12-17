@@ -8,9 +8,12 @@
 
 Windows 上验证通过：`RelaxKonOS.Server.Tests --p5-uninstall-only`（[P5UninstallDecouplingChecks](../../Tests/Server/RelaxKonOS.Server.Tests/P5UninstallDecouplingChecks.cs)）、`RelaxKonOS.ServerCenter.Tests`（含 128 组解耦选择、影响评估与启动器/引擎摘要校验）、`Tests/Deployment/selective_uninstall_validation_checks.py`（4/4）以及 `bash -n` 与 PowerShell AST 语法校验。
 
-Linux 实机验证通过（Ubuntu 26.04 LTS x86_64）：
-- 三项破坏前阻断均返回 `exit 66` 且未停止任何服务（`relaxkonos-server`/`guardian`/`privileged-helper` 及 `nginx`/`squid`/`mysql`/`docker` 均保持 `active`）：① `--keep-guardian` 检出 `ExecStart` 位于 `/opt/relaxkonos` 阻断；② 临时未决事务 `pending-transaction.json` 阻断 `--remove-data`；③ 实机嵌套目录 `/var/lib/relaxkonos/managed-mihomo` 在未显式选择 `mihomo` 时阻断 `--remove-data`。
-- 真实执行解耦卸载（`--expected-installation-id <id> --non-interactive`，未传 `--remove-components`）返回 `exit 0`：`relaxkonos-server`/`guardian`/`privileged-helper` 停止并移除单元，`/opt/relaxkonos` 已删除；`/var/lib/relaxkonos`、`deployment/server.env`、`/etc/relaxkonos/proxy` 与 `/var/lib/relaxkonos-components/frp` 均完整保留，`install-state.json` 更新为 `installed=false` 并保留原 `installationId`；独立组件 `nginx`（本机 HTTP 探测 `200`）、`squid`、`mysql`、`docker` 全部保持 `active`。
+Linux 实机全链路验收通过（Ubuntu 26.04 LTS x86_64，使用当前代码打包的 `0.3.0-dev.p5accept-linux-x64-server.zip`）：
+- **破坏前阻断（3/3 命中 `exit 66`，零服务被停）**：① `--keep-guardian` 检出 `ExecStart` 位于 `/opt/relaxkonos` 阻断；② 临时未决事务 `pending-transaction.json` 阻断 `--remove-data`；③ 实机嵌套目录 `/var/lib/relaxkonos/managed-mihomo` 在未显式选择 `mihomo` 时阻断 `--remove-data`。
+- **实机暴露并当场修复的两项生产缺陷**：① [uninstall-relaxkonos.sh](../../deployment/bootstrap/uninstall-relaxkonos.sh) 与 [Uninstall-RelaxKonOS.ps1](../../deployment/bootstrap/Uninstall-RelaxKonOS.ps1) 在保留数据卸载重写 `install-state.json` 时丢失 `guardianEnabled` 与 `autoStart`，导致 T05 重装报 `Installation record lacks Guardian selection`，已同步修复并刷新 [UninstallRules](../../Client/RelaxKonOS.Client/Services/ServerCenter/UninstallPreview/UninstallRules.cs) 摘要；② [StorageStartup](../../RelaxKonOS.Server/Startup/StorageStartup.cs) 未将 `DataProtectionSecretStore` 注册为具体服务类型，导致 `MapFrpcPublication()` 生产启动时因参数推断为 Body 异常，已补齐 scoped 注册。
+- **T05 保留数据卸载 → 重装完整闭环**：真实执行保留数据卸载后重装两次均返回 `exit 0` 并通过 60 秒健康检查，原 `installationId` 与 `guardianEnabled=true` / `autoStart=true` 完整保留，无重复服务，`/var/lib/relaxkonos/deployment/server.env`、`/etc/relaxkonos/proxy`、`/var/lib/relaxkonos-components/frp` 完好，`nginx`（本机 HTTP `200`）、`squid`、`mysql`、`docker` 全程 `active`。
+- **T04 停服独立性**：停止 `relaxkonos-server.service` 期间，`relaxkonos-guardian`、`relaxkonos-privileged-helper`、`nginx`（HTTP `200`）、`squid`、`mysql`、`docker` 全部保持 `active`，恢复启动后服务正常。
+- **T06 解耦清数据 + 全新重装**：将嵌套目录 `/var/lib/relaxkonos/managed-mihomo` 迁出清理根后，执行 `uninstall-relaxkonos.sh --remove-data --non-interactive`（不传任何 `--remove-components`）返回 `exit 0`，`/opt/relaxkonos` 与 `/var/lib/relaxkonos` 已清除，`/etc/relaxkonos/proxy`、`/var/lib/relaxkonos-components/frp` 与 `nginx`（HTTP `200`）/`squid`/`mysql`/`docker` 全程保持 `active`；随后全新安装通过健康检查并生成全新 `installationId`（未导入旧库）。
 
 ## P4 · 独立业务状态、持续任务交接与 C01–C08 领域边界
 

@@ -250,6 +250,8 @@ elseif (-not $RemoveData) {
             listenUrl       = $state.listenUrl
             certificateMode = $state.certificateMode
             fileAccess      = $state.fileAccess
+            guardianEnabled = if ($null -ne $state.guardianEnabled) { [bool]$state.guardianEnabled } else { $Mode -ne 'windowsUser' }
+            autoStart       = if ($null -ne $state.autoStart) { [bool]$state.autoStart } else { $true }
         }
         $temporary = "$statePath.new"
         [IO.File]::WriteAllText($temporary, ($retained | ConvertTo-Json -Depth 5), [Text.UTF8Encoding]::new($false))
