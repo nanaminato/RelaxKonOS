@@ -38,7 +38,9 @@ internal static class StorageStartup
             if (!identityOnly)
             {
                 builder.Services.AddScoped<IImageMirrorRepository, SqliteImageMirrorRepository>();
-                builder.Services.AddScoped<RelaxKonOS.Server.Secrets.ISecretStore, RelaxKonOS.Server.Secrets.DataProtectionSecretStore>();
+                builder.Services.AddScoped<RelaxKonOS.Server.Secrets.DataProtectionSecretStore>();
+                builder.Services.AddScoped<RelaxKonOS.Server.Secrets.ISecretStore>(sp =>
+                    sp.GetRequiredService<RelaxKonOS.Server.Secrets.DataProtectionSecretStore>());
                 builder.Services.AddScoped<RelaxKonOS.Server.Tunnels.ITunnelService, RelaxKonOS.Server.Tunnels.TunnelService>();
                 builder.Services.AddScoped<RelaxKonOS.Server.Tunnels.ITunnelAudit, RelaxKonOS.Server.Tunnels.TunnelAudit>();
                 // Proxy state repositories are storage adapters, so they stay with the provider choice.
