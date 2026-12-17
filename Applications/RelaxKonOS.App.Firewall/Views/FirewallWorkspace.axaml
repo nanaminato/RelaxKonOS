@@ -288,11 +288,6 @@
                            Foreground="{DynamicResource TextSecondaryBrush}" />
                 <TextBlock Classes="section-hint" Text="{loc:Loc firewall.rules.select_one}" IsVisible="{Binding !HasSelection}" />
               </StackPanel>
-              <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-                <Button x:Name="EditRuleButton" ToolTip.Tip="{loc:Loc firewall.section.rules_hint}"
-                        AutomationProperties.HelpText="{loc:Loc firewall.section.rules_hint}" Classes="card-action" Content="{loc:Loc firewall.rule.update}" Command="{Binding ShowEditRuleEditorCommand}" />
-                <Button x:Name="DeleteRuleButton" Classes="danger card-action" Content="{loc:Loc firewall.rule.delete}" Command="{Binding DeleteRuleCommand}" />
-              </StackPanel>
             </Grid>
           </Border>
         </Grid>

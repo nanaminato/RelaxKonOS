@@ -16,8 +16,6 @@ public sealed class RemoteFirewallClient(HttpClient http, IAuthSession session, 
     public Task<FirewallOperationResult> SetEnabledAsync(UpdateFirewallEnabledRequest request, CancellationToken cancellationToken = default) => SendAsync<FirewallOperationResult>(HttpMethod.Put, FirewallApiRoutes.Enabled, request, cancellationToken);
     public Task<FirewallOperationResult> SetDefaultsAsync(UpdateFirewallDefaultsRequest request, CancellationToken cancellationToken = default) => SendAsync<FirewallOperationResult>(HttpMethod.Put, FirewallApiRoutes.Defaults, request, cancellationToken);
     public Task<FirewallOperationResult> CreateRuleAsync(CreateFirewallRuleRequest request, CancellationToken cancellationToken = default) => SendAsync<FirewallOperationResult>(HttpMethod.Post, FirewallApiRoutes.Rules, request, cancellationToken);
-    public Task<FirewallOperationResult> UpdateRuleAsync(int number, UpdateFirewallRuleRequest request, CancellationToken cancellationToken = default) => SendAsync<FirewallOperationResult>(HttpMethod.Put, FirewallApiRoutes.Rule.Replace("{number}", number.ToString(System.Globalization.CultureInfo.InvariantCulture)), request, cancellationToken);
-    public Task<FirewallOperationResult> DeleteRuleAsync(int number, CancellationToken cancellationToken = default) => SendAsync<FirewallOperationResult>(HttpMethod.Delete, FirewallApiRoutes.Rule.Replace("{number}", number.ToString(System.Globalization.CultureInfo.InvariantCulture)), null, cancellationToken);
 
     private async Task<T> SendAsync<T>(HttpMethod method, string route, object? body, CancellationToken cancellationToken)
         => method == HttpMethod.Get ? await SendOnceAsync<T>(method, route, body, cancellationToken)

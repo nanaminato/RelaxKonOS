@@ -34,8 +34,6 @@ internal class FirewallViewModel(private val session: AuthSession, private val f
         if (!reviewActive || version != interactionVersion || session.state.value !== owner || state.owner !== owner || state.busy || state.facts != expected ||
             !owner.privilegedOperations || !expected.status.isAvailable || state.pending.isNotEmpty()) return
         if (runCatching { change.validate() }.isFailure) return
-        if (change.kind in setOf(FirewallChangeKind.Delete, FirewallChangeKind.Replace) &&
-            expected.rules.singleOrNull { it.number == change.number } == null) return
         confirmation = FirewallConfirmation(owner, expected, change)
     }
     private var job: Job? = null

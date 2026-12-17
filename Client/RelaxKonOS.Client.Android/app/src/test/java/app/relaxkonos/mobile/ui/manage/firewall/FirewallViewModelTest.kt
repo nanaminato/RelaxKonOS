@@ -220,15 +220,6 @@ class FirewallViewModelTest {
         model.dismissConfirmation(old); assertSame(reopened, model.confirmation)
         model.dismissConfirmation(reopened); assertNull(model.confirmation)
     }
-    @Test fun `numbered change requires a unique target in the captured facts`() = runTest {
-        login(); runCurrent(); model.refresh(); advanceUntilIdle()
-        val owner = requireNotNull(model.state.owner)
-        model.requestChange(model.interactionVersion, owner, facts, FirewallChange(FirewallChangeKind.Delete, 7))
-        assertNull(model.confirmation)
-        val target = FirewallRule(7, "allow", "in", "tcp", "any", "any", "5000", "IPv4 + IPv6")
-        model.requestChange(model.interactionVersion, owner, facts, FirewallChange(FirewallChangeKind.Replace, 7, rule = target))
-        assertNull(model.confirmation)
-    }
 
     @Test fun `paused page cannot open or submit a new confirmation`() = runTest {
         val old = review()

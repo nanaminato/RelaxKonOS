@@ -25,12 +25,6 @@ internal sealed class ServerFirewallCapability(AppId appId, IAppPermissionManage
     public Task<FirewallOperationResult> CreateRuleAsync(CreateFirewallRuleRequest request, CancellationToken cancellationToken) =>
         InvokeAsync(token => Client.CreateRuleAsync(request, token), manage: true, cancellationToken);
 
-    public Task<FirewallOperationResult> UpdateRuleAsync(int number, UpdateFirewallRuleRequest request, CancellationToken cancellationToken) =>
-        InvokeAsync(token => Client.UpdateRuleAsync(number, request, token), manage: true, cancellationToken);
-
-    public Task<FirewallOperationResult> DeleteRuleAsync(int number, CancellationToken cancellationToken) =>
-        InvokeAsync(token => Client.DeleteRuleAsync(number, token), manage: true, cancellationToken);
-
     private async Task<T> InvokeAsync<T>(Func<CancellationToken, Task<T>> operation, bool manage, CancellationToken cancellationToken)
     {
         using var linked = lifetime.CanBeCanceled ? CancellationTokenSource.CreateLinkedTokenSource(lifetime, cancellationToken) : null;

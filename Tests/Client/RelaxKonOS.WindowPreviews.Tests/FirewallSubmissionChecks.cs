@@ -14,7 +14,6 @@ internal static class FirewallSubmissionChecks
 {
     public static void Run()
     {
-        UpdateFreezesItsTarget();
         ConfirmationGates();
         DefaultPolicies();
         DraftValidation();
@@ -67,62 +66,29 @@ internal static class FirewallSubmissionChecks
         }
     }
 
-    /// <summary>A write freezes the rule number and draft it was launched with, and a second write
-    /// cannot start while the first is in flight.</summary>
-    private static void UpdateFreezesItsTarget()
-    {
-        var host = Host();
-        var vm = FirewallSubmissionChecks.CreateViewModel(host.Client, new FirewallTestPermissions());
-        vm.IsAvailable = true;
-        vm.SelectedRule = new(7, "allow", "in", "tcp", "any", "any", "80");
-        vm.Port = "8080";
-        host.Stub.HoldUpdates = true;
-        var updating = vm.UpdateRuleAsync();
-        Check(vm.IsLoading && host.Stub.Number == 7 && host.Stub.Request!.Port == "8080",
-            "Rule update freezes the selected target and draft.");
-        Check(!vm.UpdateRuleAsync().GetAwaiter().GetResult() && !vm.AddRuleAsync().GetAwaiter().GetResult()
-            && host.Stub.UpdateCalls == 1, "Direct repeated rule writes are blocked while busy.");
-        host.Stub.Pending.SetResult(new(false, "firewall.invalid_rule"));
-        Pump(updating);
-        Check(updating.IsCompleted && !updating.Result && !vm.IsLoading && vm.Port == "8080",
-            "Refused update preserves editable input.");
-        Check(vm.HasEditorMessage && !vm.EditorMessage.Resolve().Contains("firewall.", StringComparison.Ordinal),
-            "A refused rule names the cause in the dialog instead of showing the host problem code.");
-        vm.IsAvailable = false;
-        Check(!vm.UpdateRuleAsync().GetAwaiter().GetResult() && host.Stub.UpdateCalls == 1,
-            "Unavailable facts do not permit direct writes.");
-    }
-
     /// <summary>Every host change asks first, and a refused confirmation leaves the host untouched.</summary>
     private static void ConfirmationGates()
     {
         var host = Host();
         var vm = FirewallSubmissionChecks.CreateViewModel(host.Client, new FirewallTestPermissions());
         vm.RefreshCommand.ExecuteAsync(null).GetAwaiter().GetResult();
-        Check(!vm.DeleteRuleCommand.CanExecute(null), "Nothing can be deleted before a rule is selected.");
-        vm.SelectedRow = vm.Rules[0];
         var prompts = new List<string>();
         vm.ConfirmAsync = (title, _) =>
         {
             prompts.Add(title);
             return Task.FromResult(false);
         };
-        vm.DeleteRuleCommand.ExecuteAsync(null).GetAwaiter().GetResult();
-        Check(host.Stub.DeleteCalls == 0 && prompts.Count == 1,
-            "Deleting a rule asks first, and refusing the question leaves the host untouched.");
         Check(host.Stub.EnabledCalls == 0, "Neither action ran before its confirmation.");
         vm.DisableCommand.ExecuteAsync(null).GetAwaiter().GetResult();
-        Check(host.Stub.EnabledCalls == 0 && prompts.Count == 2, "Stopping the firewall asks first as well.");
+        Check(host.Stub.EnabledCalls == 0 && prompts.Count == 1, "Stopping the firewall asks first as well.");
         vm.ConfirmAsync = (title, _) =>
         {
             prompts.Add(title);
             return Task.FromResult(true);
         };
-        vm.DeleteRuleCommand.ExecuteAsync(null).GetAwaiter().GetResult();
-        Check(host.Stub.DeleteCalls == 1 && host.Stub.DeletedNumber == 1,
-            "A confirmed delete reaches the host with the selected rule number.");
-        Check(vm.Rules.Count == 2 && vm.SelectedRule is null,
-            "The rule list and selection are re-read from the host after the delete.");
+        vm.DisableCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+        Check(host.Stub.EnabledCalls == 1 && host.Stub.Enabled == false,
+            "A confirmed disable reaches the host.");
     }
 
     /// <summary>Default policies are a draft: nothing is written until a policy differs and the user saves.</summary>
@@ -242,8 +208,6 @@ public class FirewallHostStub : DispatchProxy
         "SetEnabledAsync" => SetEnabled((UpdateFirewallEnabledRequest)args![0]!),
         "SetDefaultsAsync" => SetDefaults((UpdateFirewallDefaultsRequest)args![0]!),
         "CreateRuleAsync" => Create((CreateFirewallRuleRequest)args![0]!),
-        "UpdateRuleAsync" => Update(args!),
-        "DeleteRuleAsync" => Delete((int)args![0]!),
         _ => throw new InvalidOperationException(method.Name),
     };
 

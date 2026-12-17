@@ -90,7 +90,7 @@ public sealed partial class FirewallViewModel : ObservableObject
 
     [ObservableProperty]
     [NotifyCanExecuteChangedFor(nameof(RefreshCommand), nameof(EnableCommand), nameof(DisableCommand), nameof(SaveDefaultsCommand),
-        nameof(ShowAddRuleEditorCommand), nameof(ShowEditRuleEditorCommand), nameof(DeleteRuleCommand), nameof(ClearDraftCommand))]
+        nameof(ShowAddRuleEditorCommand), nameof(ClearDraftCommand))]
     private bool _isLoading;
 
     [ObservableProperty] private bool _isAvailable;
@@ -420,24 +420,6 @@ public sealed partial class FirewallViewModel : ObservableObject
         if (ShowRuleEditorAsync is not null) await ShowRuleEditorAsync(false);
     }
 
-    [RelayCommand(CanExecute = nameof(CanUpdateSelected))]
-    private async Task ShowEditRuleEditorAsync()
-    {
-        if (SelectedRule is not { } rule) return;
-        LoadDraft(rule);
-        IsEditingRule = true;
-        if (ShowRuleEditorAsync is not null) await ShowRuleEditorAsync(true);
-    }
-
-    [RelayCommand(CanExecute = nameof(CanDeleteSelected))]
-    private async Task DeleteRuleAsync()
-    {
-        if (SelectedRule is not { } target) return;
-        if (!await ConfirmOperationAsync("firewall.confirm.delete_title", "firewall.confirm.delete_message",
-                target.Number, SelectedRow?.Sentence ?? string.Empty)) return;
-        if (await ApplyAsync(() => _client.DeleteRuleAsync(target.Number), "firewall.operation.rule_deleted")) ClearDraft();
-    }
-
     [RelayCommand(CanExecute = nameof(CanManage))]
     private void ClearDraft()
     {
@@ -456,26 +438,14 @@ public sealed partial class FirewallViewModel : ObservableObject
     [RelayCommand(CanExecute = nameof(HasFilter))]
     private void ClearFilter() => RuleFilter = string.Empty;
 
-    /// <summary>Submits the draft from the rule dialog, which is either a new rule or a replacement.</summary>
-    public Task<bool> SubmitDraftAsync() => IsEditingRule ? UpdateRuleAsync() : AddRuleAsync();
+    /// <summary>Submits a new rule draft from the rule dialog.</summary>
+    public Task<bool> SubmitDraftAsync() => AddRuleAsync();
 
     public async Task<bool> AddRuleAsync()
     {
         if (!CanManage) return false;
         if (!TryBuildRule(out var rule)) return false;
         var success = await ApplyAsync(() => _client.CreateRuleAsync(rule), "firewall.operation.rule_added");
-        if (success) ClearDraft();
-        return success;
-    }
-
-    public async Task<bool> UpdateRuleAsync()
-    {
-        if (!CanManage) return false;
-        var target = SelectedRule;
-        if (target is null || !TryBuildRule(out var rule)) return false;
-        var success = await ApplyAsync(() => _client.UpdateRuleAsync(target.Number,
-            new UpdateFirewallRuleRequest(rule.Action, rule.Direction, rule.Protocol, rule.Source, rule.Destination, rule.Port)),
-            "firewall.operation.rule_updated");
         if (success) ClearDraft();
         return success;
     }
@@ -598,8 +568,6 @@ public sealed partial class FirewallViewModel : ObservableObject
         DisableCommand.NotifyCanExecuteChanged();
         SaveDefaultsCommand.NotifyCanExecuteChanged();
         ShowAddRuleEditorCommand.NotifyCanExecuteChanged();
-        ShowEditRuleEditorCommand.NotifyCanExecuteChanged();
-        DeleteRuleCommand.NotifyCanExecuteChanged();
         ClearDraftCommand.NotifyCanExecuteChanged();
     }
 

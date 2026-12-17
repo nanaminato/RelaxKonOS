@@ -10,21 +10,19 @@ data class FirewallRule(val number: Int, val action: String, val direction: Stri
     val source: String, val destination: String, val port: String, val addressFamily: String)
 data class FirewallResult(val success: Boolean, val problemCode: String)
 data class FirewallFacts(val status: FirewallStatus, val rules: List<FirewallRule>)
-enum class FirewallChangeKind { Enabled, Defaults, Create, Replace, Delete }
+enum class FirewallChangeKind { Enabled, Defaults, Create }
 data class FirewallChange(val kind: FirewallChangeKind, val number: Int? = null, val enabled: Boolean? = null,
     val incoming: String? = null, val outgoing: String? = null, val rule: FirewallRule? = null) {
     fun validate() {
         when (kind) {
             FirewallChangeKind.Enabled -> require(enabled != null)
             FirewallChangeKind.Defaults -> require(incoming in FirewallValues.policies && outgoing in FirewallValues.policies)
-            FirewallChangeKind.Create, FirewallChangeKind.Replace -> {
+            FirewallChangeKind.Create -> {
                 val value = requireNotNull(rule)
                 require(value.action in FirewallValues.actions && value.direction in FirewallValues.directions && value.protocol in FirewallValues.protocols)
                 require(FirewallValues.endpoint(value.source) && FirewallValues.endpoint(value.destination) && FirewallValues.port(value.port))
             }
-            FirewallChangeKind.Delete -> Unit
         }
-        if (kind in setOf(FirewallChangeKind.Replace, FirewallChangeKind.Delete)) require(number in 1..10_000)
     }
     fun body(): JsonBody {
         validate()
@@ -32,11 +30,10 @@ data class FirewallChange(val kind: FirewallChangeKind, val number: Int? = null,
         when (kind) {
             FirewallChangeKind.Enabled -> body.raw("enabled", enabled.toString())
             FirewallChangeKind.Defaults -> body.string("incomingPolicy", requireNotNull(incoming)).string("outgoingPolicy", requireNotNull(outgoing))
-            FirewallChangeKind.Create, FirewallChangeKind.Replace -> requireNotNull(rule).let {
+            FirewallChangeKind.Create -> requireNotNull(rule).let {
                 body.string("action", it.action).string("direction", it.direction).string("protocol", it.protocol)
                     .string("source", it.source).string("destination", it.destination).string("port", it.port)
             }
-            FirewallChangeKind.Delete -> Unit
         }
         return body
     }
@@ -64,14 +61,12 @@ object FirewallValues {
 }
 object FirewallRoutes {
     const val ROOT = "/api/v1.0/firewall"
-    fun rule(number: Int): String { require(number in 1..10_000); return "$ROOT/rules/$number" }
     fun route(change: FirewallChange): String = when (change.kind) {
         FirewallChangeKind.Enabled -> "$ROOT/enabled"
         FirewallChangeKind.Defaults -> "$ROOT/defaults"
         FirewallChangeKind.Create -> "$ROOT/rules"
-        FirewallChangeKind.Replace, FirewallChangeKind.Delete -> rule(requireNotNull(change.number))
     }
-    fun method(kind: FirewallChangeKind) = when (kind) { FirewallChangeKind.Create -> "POST"; FirewallChangeKind.Delete -> "DELETE"; else -> "PUT" }
+    fun method(kind: FirewallChangeKind) = when (kind) { FirewallChangeKind.Create -> "POST"; else -> "PUT" }
 }
 internal object FirewallWire {
     fun status(payload: String): FirewallStatus = JSONObject(payload).let {

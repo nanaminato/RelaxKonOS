@@ -167,7 +167,7 @@ private class FirewallLeaveReview(val action: () -> Unit)
                     val rule = draft
                     if (rule != null && confirmation == null && leave == null) AlertDialog(
                         onDismissRequest = { if (!state.busy) navigate { draft = null } }, modifier = Modifier.imePadding(),
-                        title = { Text(stringResource(if (rule.number == 0) R.string.firewall_create else R.string.firewall_edit)) },
+                        title = { Text(stringResource(R.string.firewall_create)) },
                         text = { Column(Modifier.heightIn(max = 430.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
                         FirewallChoices(stringResource(R.string.firewall_action), if (facts.status.backend == "windows-defender") listOf("allow", "deny") else FirewallValues.actions, rule.action, ready) { draft = rule.copy(action = it) }
                         FirewallChoices(stringResource(R.string.firewall_direction), FirewallValues.directions, rule.direction, ready) { draft = rule.copy(direction = it) }
@@ -179,16 +179,10 @@ private class FirewallLeaveReview(val action: () -> Unit)
                         FirewallEditorFeedback(state.problem, state.busy)
                         if (!ready) TextButton(enabled = !state.busy, onClick = model::refresh) { Text(stringResource(R.string.firewall_refresh_keep_draft)) }
                         } }, confirmButton = {
-                        val change = FirewallChange(if (rule.number == 0) FirewallChangeKind.Create else FirewallChangeKind.Replace, rule.number.takeIf { it > 0 }, rule = rule)
+                        val change = FirewallChange(FirewallChangeKind.Create, rule = rule)
                         key(interactionVersion) { Button(enabled = ready && runCatching { change.validate() }.isSuccess, onClick = { model.requestChange(interactionVersion, requireNotNull(owner), facts, change) }) { ActionLabel(R.string.common_save) } }
                         }, dismissButton = { TextButton(enabled = !state.busy, onClick = { navigate { draft = null } }) { Text(stringResource(R.string.common_cancel)) } })
                 }
-            }
-            facts.rules.firstOrNull { it.number == selected }?.let { rule ->
-                if (!editing) key(interactionVersion) { FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-                    OutlinedButton(enabled = ready, onClick = { initialDraft = rule; draft = rule }) { Text(stringResource(R.string.firewall_edit)) }
-                    OutlinedButton(enabled = ready, onClick = { model.requestChange(interactionVersion, requireNotNull(owner), facts, FirewallChange(FirewallChangeKind.Delete, rule.number)) }) { ActionLabel(R.string.common_delete) }
-                } }
             }
         }
     }
@@ -201,9 +195,7 @@ private class FirewallLeaveReview(val action: () -> Unit)
         text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
             Text(stringResource(R.string.firewall_management_warning))
             Text(firewallChangeLabel(pending.change.kind))
-            val reviewedRule = pending.change.rule ?: pending.expected.rules.singleOrNull {
-                pending.change.kind == FirewallChangeKind.Delete && it.number == pending.change.number
-            }
+            val reviewedRule = pending.change.rule
             reviewedRule?.let {
                 Text("${firewallValue(it.action)} · ${firewallValue(it.direction)} · ${it.addressFamily}")
                 FirewallReviewField(stringResource(R.string.firewall_source_label), it.source)
@@ -259,7 +251,7 @@ private class FirewallLeaveReview(val action: () -> Unit)
 }
 @Composable internal fun firewallChangeLabel(kind: FirewallChangeKind) = stringResource(when (kind) {
     FirewallChangeKind.Enabled -> R.string.firewall_enabled_change; FirewallChangeKind.Defaults -> R.string.firewall_defaults
-    FirewallChangeKind.Create -> R.string.firewall_create; FirewallChangeKind.Replace -> R.string.firewall_edit; FirewallChangeKind.Delete -> R.string.common_delete
+    FirewallChangeKind.Create -> R.string.firewall_create
 })
 @Composable private fun firewallValue(value: String?): String = when (value) {
     "allow" -> stringResource(R.string.firewall_allow); "deny" -> stringResource(R.string.firewall_deny); "reject" -> stringResource(R.string.firewall_reject)

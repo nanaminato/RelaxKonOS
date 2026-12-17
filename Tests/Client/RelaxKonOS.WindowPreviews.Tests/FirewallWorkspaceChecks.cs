@@ -95,8 +95,6 @@ internal static class FirewallWorkspaceChecks
             var activeLabel = language switch { "zh-CN" => "已启用", "ja-JP" => "有効", _ => "Active" };
             Check(vm.StatePillText == activeLabel && vm.StatePillOk,
                 language + ": an enabled host reads as active rather than as a generic status line.");
-            Check(view.FindControl<Button>("DeleteRuleButton")!.IsEffectivelyEnabled == false,
-                language + ": rule actions stay unavailable until a rule is selected.");
             Check(view.FindControl<Button>("SaveDefaultsButton")!.IsEffectivelyEnabled == false,
                 language + ": saving defaults is not offered while they match the host.");
 
@@ -127,9 +125,6 @@ internal static class FirewallWorkspaceChecks
             vm.SelectedRow = vm.Rules[0];
             Dispatcher.UIThread.RunJobs();
             window.UpdateLayout();
-            Check(view.FindControl<Button>("DeleteRuleButton")!.IsEffectivelyEnabled
-                && view.FindControl<Button>("EditRuleButton")!.IsEffectivelyEnabled,
-                language + ": selecting a rule enables its actions.");
             Check(vm.SelectedRuleSentence.Length > 0 && !vm.SelectedRuleSentence.Contains("firewall.", StringComparison.Ordinal),
                 language + ": the selected rule reads back as one sentence.");
             Capture(window, Path.Combine(output, language + "-rules.png"), 1120, 780);
@@ -217,9 +212,8 @@ internal static class FirewallWorkspaceChecks
                 narrow.UpdateLayout();
                 Capture(narrow, Path.Combine(output, language + "-short-rules.png"), 400, 260);
                 Check(compactTable.Bounds.Height >= compactTable.RowHeight + compactTable.ColumnHeaderHeight + 8 &&
-                    compact.FindControl<TextBox>("RuleFilterBox")!.Bounds.Width >= 120 &&
-                    compact.FindControl<Button>("DeleteRuleButton")!.IsEffectivelyEnabled,
-                    language + ": the short window fits a complete rule, the filter and selected actions.");
+                    compact.FindControl<TextBox>("RuleFilterBox")!.Bounds.Width >= 120,
+                    language + ": the short window fits a complete rule and the filter.");
                 narrow.Height = 640;
                 Dispatcher.UIThread.RunJobs();
                 narrow.UpdateLayout();
@@ -275,8 +269,7 @@ internal static class FirewallWorkspaceChecks
                 Check(filteredView.FindControl<Border>("EmptyFilterPanel")!.IsVisible
                     && filteredView.FindControl<Border>("EmptyRulesPanel")!.IsVisible == false,
                     "A filter with no match is distinguishable from a host without rules.");
-                var editRule = filteredView.FindControl<Button>("EditRuleButton")!;
-                Check(!editRule.IsEffectivelyVisible, "No selection prompt or edit actions appear for an empty result.");
+                Check(!filteredView.FindControl<Border>("RuleActions")!.IsEffectivelyVisible, "No selection prompt or actions appear for an empty result.");
                 Capture(filteredWindow, Path.Combine(output, "en-US-filter-empty.png"), 1120, 780);
                 var filter = filteredView.FindControl<TextBox>("RuleFilterBox")!;
                 var clear = filteredView.FindControl<Button>("ClearRuleFilter")!;
@@ -295,7 +288,7 @@ internal static class FirewallWorkspaceChecks
                         $"{modifier}+F selects the existing rule filter.");
                 }
                 Press(Key.Escape, PhysicalKey.Escape);
-                Check(filter.IsFocused && !clear.IsVisible && editRule.IsEffectivelyVisible && filtered.Rules.Count > 0 && !filtered.ShowFilterEmpty,
+                Check(filter.IsFocused && !clear.IsVisible && filteredView.FindControl<Border>("RuleActions")!.IsEffectivelyVisible && filtered.Rules.Count > 0 && !filtered.ShowFilterEmpty,
                     "Escape restores the rule list and leaves focus in the filter.");
                 filter.Text = "1";
                 Dispatcher.UIThread.RunJobs();

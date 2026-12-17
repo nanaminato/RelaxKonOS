@@ -29,10 +29,6 @@ public static class FirewallEndpoints
             AuthorizeThenRun(context.User, elevations, loggers.CreateLogger("FirewallAudit"), "set-defaults", () => firewall.SetDefaultsAsync(request.IncomingPolicy, request.OutgoingPolicy, ct)));
         group.MapPost("/rules", (CreateFirewallRuleRequest request, HttpContext context, IHostElevationSessionStore elevations, IHostFirewallService firewall, ILoggerFactory loggers, CancellationToken ct) =>
             AuthorizeThenRun(context.User, elevations, loggers.CreateLogger("FirewallAudit"), "create-rule", () => firewall.CreateRuleAsync(request, ct)));
-        group.MapPut("/rules/{number:int}", (int number, UpdateFirewallRuleRequest request, HttpContext context, IHostElevationSessionStore elevations, IHostFirewallService firewall, ILoggerFactory loggers, CancellationToken ct) =>
-            AuthorizeThenRun(context.User, elevations, loggers.CreateLogger("FirewallAudit"), "update-rule", () => firewall.UpdateRuleAsync(number, request, ct)));
-        group.MapDelete("/rules/{number:int}", (int number, HttpContext context, IHostElevationSessionStore elevations, IHostFirewallService firewall, ILoggerFactory loggers, CancellationToken ct) =>
-            AuthorizeThenRun(context.User, elevations, loggers.CreateLogger("FirewallAudit"), "delete-rule", () => firewall.DeleteRuleAsync(number, ct)));
         return app;
     }
 
