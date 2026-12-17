@@ -10,6 +10,7 @@
    <Button Content="{DynamicResource database.remote_title}" Click="RemoteAccess" />
    <Button Content="{DynamicResource database.maintenance}" Click="Maintenance" />
    <Button Content="MySQL" Click="MySql" />
+   <Button x:Name="NativeButton" Content="{DynamicResource database.native.title}" Click="Native" IsVisible="False" />
    <Button Content="{DynamicResource database.workspace.refresh}" Command="{Binding RefreshCommand}" />
   </StackPanel>
   <ContentControl Grid.Column="1" x:Name="Page"><views:DatabaseOverview /></ContentControl>

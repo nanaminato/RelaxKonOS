@@ -1,5 +1,13 @@
 # 内置应用无状态化实施记录
 
+## P3 · 桌面应用上下文能力注册与 Tunnels / Databases 主工作区接入
+
+- [ExternalApplicationContracts](../../Framework/RelaxKonOS.App.SDK/ExternalApplicationContracts.cs) 与 [ExternalAppContextFactory](../../Client/RelaxKonOS.Client/Services/AppPermissions/ExternalAppContextFactory.cs) 按应用 ID 注册全部 5 项 P3 原生观察能力（`FirewallObservation`、`FrpcObservation`、`SquidObservation`、`TailscaleObservation`、`DatabaseObservation`），使用禁用自动重定向的独立 `HttpClient`，避免 Bearer 令牌随重定向泄露。
+- [TunnelManagerView](../../Applications/RelaxKonOS.App.Tunnels/Views/TunnelManagerView.axaml) / [TunnelManagerPackageApp](../../Applications/RelaxKonOS.App.Tunnels/TunnelManagerPackageApp.cs) 接入 `FrpcObservationView` 导航入口，窗口关闭时自动释放观察视图模型。
+- [DatabaseWorkspace](../../Applications/RelaxKonOS.App.Databases/Views/DatabaseWorkspace.axaml) / [DatabasePackageApp](../../Applications/RelaxKonOS.App.Databases/DatabasePackageApp.cs) 接入 `DatabaseObservationView` 导航入口，窗口关闭时自动释放观察视图模型。
+
+Windows 上 `RelaxKonOS.WindowPreviews.Tests` `--tunnels-scope-only` 与 `--database-scope-only` Debug 全部通过。Docker/Firewall/Tailscale/Squid 的主工作区全面切换、旧路由破拆下线与 Android 端契约同步待按应用逐一推进。
+
 ## P3 · 宿主执行适配器与首批生产路由接入
 
 - **P3-04 Squid**：新增 [LinuxSquidListenerHost](../../RelaxKonOS.PrivilegedHelper/LinuxSquidListenerHost.cs)，实现共享发布锁、独立加密恢复日志、保留权限位的条件原子替换、活动配置 `-k parse` 复检与 `systemctl reload squid.service`；未配置受控源站探针时保守拒绝伪造代理访问证据。

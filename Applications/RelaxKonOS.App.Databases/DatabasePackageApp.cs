@@ -43,9 +43,18 @@ public sealed class DatabasePackageApp : IExternalRemoteApplication
             CanManage = connection.IsController && permissions.IsGranted(AppPermissions.ServerDatabasesRead)
                 && permissions.IsGranted(AppPermissions.ServerDatabasesManage)
         };
-        var view = new DatabaseWorkspace();
+        DatabaseObservationViewModel? nativeVm = context.DatabaseObservation is { } dbObs
+            ? new DatabaseObservationViewModel(dbObs, language)
+            : null;
+        var view = new DatabaseWorkspace
+        {
+            CreateNativeObservation = nativeVm is null
+                ? null
+                : () => new DatabaseObservationView { DataContext = nativeVm }
+        };
         DatabaseWorkspaceLanguage.Bind(view, language);
         var window = context.Windows.ShowWindow(Text("application.relaxkonos.database.display_name"), view, new Rect(90, 60, 980, 700), Manifest.IconGlyph);
+        if (nativeVm is not null) window.Closed.Register(nativeVm.Dispose);
         model.DependencySettings = context.ComponentDependencies?.CreateSettingsView(window);
         model.Installation = new InstallationTaskViewModel(taskText, installation, settings,
             InstallationServiceId.PostgreSql, false, model.RefreshAsync,
