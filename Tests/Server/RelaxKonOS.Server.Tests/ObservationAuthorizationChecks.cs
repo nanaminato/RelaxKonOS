@@ -97,6 +97,7 @@ internal static class ObservationAuthorizationChecks
         await DatabaseObservationChecks.RunAsync();
         await DatabaseHttpChecks.RunAsync(factory, principal);
         await P3IntegrationChecks.RunAsync(factory, principal);
+        await P4StatelessChecks.RunAsync();
         await SquidObservationHttpChecks.RunAsync(factory, principal);
         await TailscaleObservationHttpChecks.RunAsync(factory, principal);
         await DockerInventoryHttpChecks.RunAsync(factory, principal);

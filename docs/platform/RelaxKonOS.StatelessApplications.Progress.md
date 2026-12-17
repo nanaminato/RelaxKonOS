@@ -1,5 +1,13 @@
 # 内置应用无状态化实施记录
 
+## P4 · 独立业务状态、持续任务交接与 C01–C08 领域边界
+
+- **持续任务交接与去重**：[ContinuousExecutionContracts](../../Shared/RelaxKonOS.Protocol/Stateless/ContinuousExecutionContracts.cs)、[ContinuousTaskHandoffCoordinator](../../RelaxKonOS.Server/Stateless/ContinuousTaskHandoffCoordinator.cs) 与 [ContinuousExecutionEndpoints](../../RelaxKonOS.Server/Endpoints/ContinuousExecutionEndpoints.cs) 实现五步交接状态机（冻结旧调度 → 核对上批完成 → 核对新执行者权限与依赖 → 激活新执行者 → 核对下次触发；激活失败回退旧执行者），基于 SQLite `(TaskId, SlotUtc)` 唯一主键保证单执行者去重，并禁止将安全强制任务（如 `ProxyCredentialExpiry`）降级为 `ConfirmedPaused`。
+- **独立加密导出与恢复**：[EncryptedBusinessStateVault](../../RelaxKonOS.Server/Stateless/EncryptedBusinessStateVault.cs) 使用独立 32 字节恢复密钥与域隔离 AES-GCM AAD 实现业务状态导出与恢复，密钥错误显式返回 `KeyUnavailable`（不伪造新密钥），并强制单调撤销水位（`RevocationWatermark`），确保旧备份绝不复活已撤销凭据。
+- **C01–C08 领域边界**：[P4DomainBoundaries](../../RelaxKonOS.Server/Stateless/P4DomainBoundaries.cs) 落地 ProcessGuardian 独占执行权校验（C05）、ComponentCenter 安装收据 HMAC 校验与缺收据/伪造收据降级及双版本回滚（C06）、Certificates 公钥只读与多站点共享证书删防（C03+B06）、外部 Mihomo 不虚构订阅与 ProxyServer 跨停服到期/撤销执行及卸载阻断（C01/C02）、ApplicationDeployments 无索引目录重建与纯外部进程禁回滚/删防（C04+B02/B06）、Browser 关闭历史零落盘与书签导入净化（C07）及 EventAlerts 空库基线防历史风暴与去重静默（C08）。
+
+Windows 上 `RelaxKonOS.Server.Tests --observations-only` 通过（含 [P4StatelessChecks](../../Tests/Server/RelaxKonOS.Server.Tests/P4StatelessChecks.cs)）。当前为隔离实现与契约验证，实机停服跨周期与卸载脚本解耦交 P5 推进。
+
 ## P3 · 破拆下线 Firewall 数字序号写路由与 Squid 全量配置写路由
 
 - **Firewall**：从 [FirewallEndpoints](../../RelaxKonOS.Server/Endpoints/FirewallEndpoints.cs)、[FirewallApiRoutes](../../Shared/RelaxKonOS.Protocol/Firewall/FirewallApiRoutes.cs)、[ServerFirewallContracts](../../Framework/RelaxKonOS.App.SDK/ServerFirewallContracts.cs)、[RemoteFirewallClient](../../Client/RelaxKonOS.Client/Apps/Firewall/RemoteFirewallClient.cs)、[ServerFirewallCapability](../../Client/RelaxKonOS.Client/Services/AppPermissions/ServerFirewallCapability.cs)、[FirewallViewModel](../../Applications/RelaxKonOS.App.Firewall/FirewallViewModel.cs)、[FirewallWorkspace](../../Applications/RelaxKonOS.App.Firewall/Views/FirewallWorkspace.axaml) 以及 Android [Firewall.kt](../../Client/RelaxKonOS.Client.Android/app/src/main/java/app/relaxkonos/mobile/core/net/Firewall.kt) / `FirewallScreen.kt` / `FirewallViewModel.kt` 同步移除 `PUT/DELETE /rules/{number}`、`UpdateRuleAsync`/`DeleteRuleAsync` 与按序号修改/删除入口。
