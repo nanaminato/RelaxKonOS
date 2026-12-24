@@ -11,6 +11,8 @@
         <Compile Include="../RelaxKonOS.PrivilegedHelper/LinuxEnvironmentDocument.cs" Link="Settings/LinuxEnvironmentDocument.cs" />
         <Compile Include="../RelaxKonOS.PrivilegedHelper/LinuxFileOwnership.cs" Link="Files/LinuxFileOwnership.cs" />
         <Compile Include="../RelaxKonOS.PrivilegedHelper/WindowsOwnedListeners.cs" Link="WebServer/Native/WindowsOwnedListeners.cs" />
+        <!-- IdentityModel.Tokens otherwise resolves the vulnerable 10.0.2 transitive dependency. -->
+        <PackageReference Include="Microsoft.Bcl.Cryptography" />
         <PackageReference Include="YamlDotNet" />
         <PackageReference Include="Microsoft.AspNetCore.OpenApi"/>
         <PackageReference Include="Microsoft.OpenApi" />
