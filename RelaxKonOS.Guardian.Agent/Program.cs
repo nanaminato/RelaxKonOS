@@ -6,6 +6,12 @@ var options = GuardianAgentOptions.Load(args);
 if (string.IsNullOrWhiteSpace(options.SharedSecret))
     throw new InvalidOperationException("RELAXKONOS_GUARDIAN_SHARED_SECRET must be configured for the Guardian Agent.");
 
+// Acquire ownership before either supervisor can replay work, even when two
+// launchers use different IPC names for the same state directory.
+Directory.CreateDirectory(options.DataDirectory);
+using var ownership = new FileStream(Path.Combine(options.DataDirectory, ".owner.lock"),
+    FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+
 var builder = Host.CreateApplicationBuilder(args);
 // These lifetimes activate only when launched by the corresponding service manager.
 // The same executable remains convenient to run interactively during development.

@@ -9,6 +9,7 @@ public interface IProcessGuardianService
     Task<IReadOnlyList<GuardianWorkloadDto>> ListWorkloadsAsync(CancellationToken cancellationToken = default);
     Task<GuardianAgentResponse> GetDefinitionAsync(string workloadId, CancellationToken cancellationToken = default);
     Task<GuardianAgentResponse> UpsertAsync(ProcessDefinitionDto definition, CancellationToken cancellationToken = default);
+    Task<GuardianAgentResponse> RestoreAsync(ProcessDefinitionDto definition, CancellationToken cancellationToken = default);
     Task<GuardianAgentResponse> DeleteAsync(string workloadId, CancellationToken cancellationToken = default);
     Task<GuardianAgentResponse> ApplyActionAsync(string workloadId, string action, CancellationToken cancellationToken = default);
     Task<IReadOnlyList<GuardianLogEntryDto>> ListLogsAsync(string workloadId, CancellationToken cancellationToken = default);

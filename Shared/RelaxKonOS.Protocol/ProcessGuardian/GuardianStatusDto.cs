@@ -4,6 +4,13 @@ using RelaxKonOS.Protocol.Observability;
 /// <summary>Reports only the independently installed Guardian Agent, never an in-process substitute.</summary>
 public sealed record GuardianStatusDto(bool IsInstalled, bool IsRunning, string ProblemCode, string? Version);
 
+/// <summary>One encrypted definition. Restoring never enables or starts a workload.</summary>
+public sealed record GuardianBackup(byte[] Data)
+{
+    public const int MaximumBytes = 256 * 1024;
+}
+public sealed record GuardianRestoreReceipt(string WorkloadId);
+
 /// <summary>Read-only workload snapshot supplied by the Guardian Agent.</summary>
 public sealed record GuardianWorkloadDto(
     string Id,
@@ -64,7 +71,17 @@ public sealed record UpsertGuardianWorkloadRequest(
 /// <summary>Private local IPC envelope. It is never exposed through RelaxKonOS HTTP endpoints.</summary>
 public sealed record GuardianAgentRequest(string SharedSecret, string Command, string? WorkloadId = null,
     ProcessDefinitionDto? Definition = null, CorrelationContext? Correlation = null,
-    ScriptTaskDefinitionDto? Script = null, string? OwnerIdentity = null);
+    ScriptTaskDefinitionDto? Script = null, string? OwnerIdentity = null, GuardianEventCursor? EventCursor = null);
 /// <summary>Successful definition reads and workload upserts include the complete saved Definition.</summary>
 public sealed record GuardianAgentResponse(bool Success, string ProblemCode, GuardianStatusDto? Status = null, IReadOnlyList<GuardianWorkloadDto>? Workloads = null, IReadOnlyList<GuardianLogEntryDto>? Logs = null, IReadOnlyList<GuardianAuditEntryDto>? Audits = null, ProcessDefinitionDto? Definition = null,
-    IReadOnlyList<ScriptTaskDto>? Scripts = null, ScriptTaskDto? ScriptTask = null);
+    IReadOnlyList<ScriptTaskDto>? Scripts = null, ScriptTaskDto? ScriptTask = null, GuardianEventBatch? Events = null);
+
+/// <summary>Private IPC only. The initial read uses the empty source and sequence zero.</summary>
+public sealed record GuardianEventCursor(Guid Source, long Sequence);
+/// <summary>A null workload explicitly identifies the installer-owned Server. A missing field is invalid.</summary>
+public sealed record GuardianEvent(
+    [property: System.Text.Json.Serialization.JsonRequired] long Sequence,
+    [property: System.Text.Json.Serialization.JsonRequired] Guid? Workload,
+    [property: System.Text.Json.Serialization.JsonRequired] DateTimeOffset OccurredAt,
+    [property: System.Text.Json.Serialization.JsonRequired] bool Recovered);
+public sealed record GuardianEventBatch(Guid Source, long AcknowledgedThrough, IReadOnlyList<GuardianEvent> Items);

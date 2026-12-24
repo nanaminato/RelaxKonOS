@@ -1,6 +1,11 @@
 using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
+using System.Text.Json;
+using Microsoft.AspNetCore.Mvc;
 using RelaxKonOS.Protocol.ProcessGuardian;
+using RelaxKonOS.Server.ProcessGuardian;
+using RelaxKonOS.Server.Stateless;
+using RelaxKonOS.Server.Storage;
 using RelaxKonOS.Protocol.Privileged;
 using RelaxKonOS.Server.Privileged;
 using RelaxKonOS.Server.HostMode;
@@ -10,9 +15,19 @@ namespace RelaxKonOS.Server.Endpoints;
 
 public static class ProcessGuardianEndpoints
 {
+    private const string DefinitionDomain = "guardian.workload";
+
     public static IEndpointRouteBuilder MapProcessGuardianEndpoints(this IEndpointRouteBuilder app)
     {
         var group = app.MapGroup($"/{RelaxKonOS.Protocol.Common.RelaxKonOsEndpoints.ApiVersionPrefix}/guardian").RequireAuthorization().WithTags("Process Guardian");
+        app.MapPost(ProcessGuardianApiRoutes.Backup, (string id, HttpContext http,
+            IUserExecutionContextResolver contexts, IRunAsAuthorizationService runAs, IProcessGuardianService service,
+            CancellationToken ct) => TransferDefinitionAsync(http, contexts, runAs, service, id, null, ct))
+            .RequireAuthorization().WithTags("Process Guardian");
+        app.MapPost(ProcessGuardianApiRoutes.Restore, (GuardianBackup backup, HttpContext http,
+            IUserExecutionContextResolver contexts, IRunAsAuthorizationService runAs, IProcessGuardianService service,
+            CancellationToken ct) => TransferDefinitionAsync(http, contexts, runAs, service, null, backup, ct))
+            .WithMetadata(new RequestSizeLimitAttribute(384 * 1024)).RequireAuthorization().WithTags("Process Guardian");
         group.MapGet("/status", (RelaxKonOS.Server.ProcessGuardian.IProcessGuardianService service, CancellationToken ct) => service.GetStatusAsync(ct));
         group.MapGet("/workloads", (RelaxKonOS.Server.ProcessGuardian.IProcessGuardianService service, CancellationToken ct) => ReadAsync(() => service.ListWorkloadsAsync(ct)));
         group.MapGet("/workloads/{id}", (string id, RelaxKonOS.Server.ProcessGuardian.IProcessGuardianService service, CancellationToken ct) => service.GetDefinitionAsync(id, ct));
@@ -106,6 +121,57 @@ public static class ProcessGuardianEndpoints
             return Results.Problem(statusCode: exception.ProblemCode == "guardian.workload_not_found" ? 404 : 503,
                 title: "Guardian read failed", extensions: new Dictionary<string, object?> { ["problemCode"] = exception.ProblemCode });
         }
+    }
+
+    private static async Task<IResult> TransferDefinitionAsync(HttpContext http, IUserExecutionContextResolver contexts,
+        IRunAsAuthorizationService runAs, IProcessGuardianService agent, string? id, GuardianBackup? backup, CancellationToken ct)
+    {
+        http.Response.Headers.CacheControl = "no-store";
+        var subject = http.User.FindFirstValue(JwtRegisteredClaimNames.Sub) ?? http.User.FindFirstValue(ClaimTypes.NameIdentifier);
+        if (!Guid.TryParse(subject, out var userId) || ResolveScriptIdentity(http, contexts) is not { } owner)
+            return Results.Forbid();
+        var account = runAs.Authorize(owner.Account, owner.Account, null);
+        if (!account.Success || string.IsNullOrWhiteSpace(owner.Stable) || account.StableIdentity != owner.Stable)
+            return Results.Forbid();
+        using var scope = BusinessRecovery.Open(http.RequestServices.GetRequiredService<IConfiguration>(),
+            http.RequestServices.GetRequiredService<IUserRepository>().FindById(userId));
+        if (scope == null) return Results.Problem(statusCode: 409, title: "KeyUnavailable");
+        ProcessDefinitionDto definition;
+        if (id != null)
+        {
+            if (!Guid.TryParse(id, out var key) || key == Guid.Empty) return Results.BadRequest();
+            var read = await agent.GetDefinitionAsync(id, ct);
+            if (!read.Success || read.Definition?.Id != id) return Results.NotFound();
+            definition = read.Definition;
+        }
+        else
+        {
+            if (backup?.Data is not { Length: > 0 and <= GuardianBackup.MaximumBytes }) return Results.BadRequest();
+            try
+            {
+                var result = EncryptedBusinessStateVault.Restore<ProcessDefinitionDto>(
+                    EncryptedBusinessStateVault.Decode(backup.Data), DefinitionDomain, scope.HostId, scope.SubjectId, 0, scope.Key);
+                if (result.Outcome != StateRestoreOutcome.Restored || result.Value == null)
+                    return Results.Problem(statusCode: 409, title: result.Outcome.ToString());
+                definition = result.Value;
+            }
+            catch (JsonException) { return Results.BadRequest(); }
+        }
+        // A backup never conveys authority to run as a different account, even
+        // when the operator could submit a new definition with elevated approval.
+        if (definition.RunAsIdentity != owner.Stable || definition.RunAs != account.RunAs ||
+            ResolveScriptIdentity(http, contexts) != owner) return Results.Forbid();
+        definition = definition with { EnabledOnBoot = false };
+        if (id != null)
+        {
+            var data = EncryptedBusinessStateVault.Encode(EncryptedBusinessStateVault.Export(
+                DefinitionDomain, scope.HostId, scope.SubjectId, 0, scope.Key, definition));
+            return data.Length > GuardianBackup.MaximumBytes ? Results.StatusCode(413) : Results.Ok(new GuardianBackup(data));
+        }
+        var saved = await agent.RestoreAsync(definition, ct);
+        if (!saved.Success || saved.Definition?.Id != definition.Id || saved.Definition.EnabledOnBoot)
+            return Results.Problem(statusCode: 409, title: "guardian.restore_refused");
+        return Results.Ok(new GuardianRestoreReceipt(definition.Id));
     }
 
     private static (string Account, string Stable)? ResolveScriptIdentity(HttpContext http, IUserExecutionContextResolver contexts)

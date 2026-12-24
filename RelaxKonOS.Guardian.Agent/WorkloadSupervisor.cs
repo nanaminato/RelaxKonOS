@@ -18,7 +18,35 @@ internal sealed partial class WorkloadSupervisor
     private string DefinitionsPath => Path.Combine(_options.DataDirectory, "workloads.json");
     private string AuditPath => Path.Combine(_options.DataDirectory, "audit.jsonl");
 
-    public WorkloadSupervisor(GuardianAgentOptions options) => _options = options;
+    private readonly GuardianEventJournal _events;
+    public WorkloadSupervisor(GuardianAgentOptions options)
+    {
+        _options = options;
+        _events = new(options.DataDirectory);
+    }
+
+    private GuardianAgentResponse ReadEvents(GuardianEventCursor cursor)
+    {
+        try { return new(true, string.Empty, Events: _events.Read(cursor)); }
+        catch (Exception ex) when (ex is Microsoft.Data.Sqlite.SqliteException or IOException or UnauthorizedAccessException or FormatException or InvalidDataException or ArgumentException)
+        { return new(false, "guardian.event_journal_unavailable"); }
+    }
+
+    private void ObserveHealth(ManagedWorkload workload, bool healthy)
+    {
+        if (workload.ReportedHealthy == healthy ||
+            !Guid.TryParse(workload.Definition.Id, out var id) || id == Guid.Empty) return;
+        try
+        {
+            _events.Observe(id, healthy);
+            workload.ReportedHealthy = healthy;
+        }
+        catch (Exception ex) when (ex is Microsoft.Data.Sqlite.SqliteException or IOException or UnauthorizedAccessException)
+        {
+            workload.LastProblemCode = "guardian.event_journal_unavailable";
+            workload.ReportedHealthy = null;
+        }
+    }
 
     public async Task RestoreEnabledWorkloadsAsync(CancellationToken cancellationToken)
     {
@@ -44,7 +72,7 @@ internal sealed partial class WorkloadSupervisor
         await _gate.WaitAsync(CancellationToken.None);
         try
         {
-            foreach (var workload in _workloads.Values.Where(workload => workload.Process is { HasExited: false }).ToArray())
+            foreach (var workload in _workloads.Values.ToArray())
                 await StopAsync(workload, CancellationToken.None);
         }
         finally
@@ -60,10 +88,12 @@ internal sealed partial class WorkloadSupervisor
         {
             GuardianAgentResponse response = request.Command switch
             {
+                "events-read-v1" when request.EventCursor is { Sequence: >= 0 } cursor => ReadEvents(cursor),
                 "status" => new GuardianAgentResponse(true, string.Empty, new GuardianStatusDto(true, true, string.Empty, "0.1.0")),
                 "list" => new GuardianAgentResponse(true, string.Empty, Workloads: _workloads.Values.Select(ToDto).ToArray()),
                 "definition" => Definition(request.WorkloadId),
                 "upsert" => await UpsertAsync(request.Definition, cancellationToken),
+                "restore" => await UpsertAsync(request.Definition, cancellationToken, restoring: true),
                 "delete" => await DeleteAsync(request.WorkloadId, cancellationToken),
                 "start" => await ApplyAsync(request.WorkloadId, StartAsync, cancellationToken),
                 "stop" => await ApplyAsync(request.WorkloadId, StopAsync, cancellationToken),
@@ -72,16 +102,26 @@ internal sealed partial class WorkloadSupervisor
                 "audit" => await ReadAuditAsync(cancellationToken),
                 _ => new GuardianAgentResponse(false, "guardian.ipc_invalid_command"),
             };
-            if (request.Command is "upsert" or "delete" or "start" or "stop" or "restart")
+            if (request.Command is "upsert" or "restore" or "delete" or "start" or "stop" or "restart")
                 await WriteAuditAsync(request.Command, request.WorkloadId ?? request.Definition?.Id, response, cancellationToken);
             return response;
         }
         finally { _gate.Release(); }
     }
 
-    private async Task<GuardianAgentResponse> UpsertAsync(ProcessDefinitionDto? definition, CancellationToken cancellationToken)
+    private async Task<GuardianAgentResponse> UpsertAsync(ProcessDefinitionDto? definition, CancellationToken cancellationToken,
+        bool restoring = false)
     {
-        if (definition is null) return new GuardianAgentResponse(false, "guardian.validation_failed");
+        if (definition?.Arguments == null || definition.Arguments.Any(a => a == null))
+            return new GuardianAgentResponse(false, "guardian.validation_failed");
+        if (restoring)
+        {
+            if (!Guid.TryParse(definition.Id, out var id) || id == Guid.Empty || definition.EnabledOnBoot ||
+                !Path.IsPathFullyQualified(definition.ExecutablePath ?? string.Empty))
+                return new(false, "guardian.validation_failed");
+            if (_workloads.Keys.Any(key => Guid.TryParse(key, out var existingId) && existingId == id))
+                return new(false, "guardian.definition_conflict");
+        }
         if (_options.UserMode && !IsCurrentUnixAccount(definition.RunAs))
             return new GuardianAgentResponse(false, "guardian.cross_user_unavailable");
         if (!TryNormalizeExecutablePath(definition, out var normalizedDefinition, out var problem)
@@ -89,8 +129,10 @@ internal sealed partial class WorkloadSupervisor
             return new GuardianAgentResponse(false, problem ?? "guardian.validation_failed");
         if (_workloads.TryGetValue(normalizedDefinition.Id, out var existing) && existing.Process is { HasExited: false })
             return new GuardianAgentResponse(false, "guardian.workload_running");
-        _workloads[normalizedDefinition.Id] = new ManagedWorkload(normalizedDefinition) { DesiredState = normalizedDefinition.EnabledOnBoot ? "Running" : "Stopped" };
-        await PersistAsync(cancellationToken);
+        var next = new ManagedWorkload(normalizedDefinition) { DesiredState = normalizedDefinition.EnabledOnBoot ? "Running" : "Stopped" };
+        await PersistAsync(cancellationToken, _workloads.Values.Where(item => item.Definition.Id != normalizedDefinition.Id)
+            .Select(item => item.Definition).Append(normalizedDefinition));
+        _workloads[normalizedDefinition.Id] = next;
         return new GuardianAgentResponse(true, string.Empty, Definition: normalizedDefinition);
     }
 
@@ -130,8 +172,8 @@ internal sealed partial class WorkloadSupervisor
         if (string.IsNullOrWhiteSpace(workloadId) || !_workloads.TryGetValue(workloadId, out var workload))
             return new GuardianAgentResponse(false, "guardian.workload_not_found");
         await StopAsync(workload, cancellationToken);
+        await PersistAsync(cancellationToken, _workloads.Values.Where(item => item != workload).Select(item => item.Definition));
         _workloads.Remove(workloadId);
-        await PersistAsync(cancellationToken);
         return new GuardianAgentResponse(true, string.Empty);
     }
 
@@ -160,8 +202,8 @@ internal sealed partial class WorkloadSupervisor
         workload.Process = process; workload.ActualState = "Running";
         _ = CaptureOutputAsync(process.StandardOutput, workload, "stdout");
         _ = CaptureOutputAsync(process.StandardError, workload, "stderr");
+        process.Exited += (_, _) => _ = HandleExitAsync(workload, process);
         process.EnableRaisingEvents = true;
-        process.Exited += (_, _) => _ = HandleExitAsync(workload, process.ExitCode);
         await Task.CompletedTask;
     }
 
@@ -230,13 +272,24 @@ internal sealed partial class WorkloadSupervisor
         && !string.IsNullOrWhiteSpace(runAs)
         && string.Equals(runAs.Trim(), Environment.UserName, StringComparison.Ordinal);
 
-    private static ProcessStartInfo CreateBaseStartInfo(string fileName, string workingDirectory) => new(fileName)
+    private static ProcessStartInfo CreateBaseStartInfo(string fileName, string workingDirectory)
     {
-        UseShellExecute = false,
-        WorkingDirectory = workingDirectory,
-        RedirectStandardOutput = true,
-        RedirectStandardError = true,
-    };
+        var start = new ProcessStartInfo(fileName)
+        {
+            UseShellExecute = false,
+            WorkingDirectory = workingDirectory,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+        };
+        foreach (var key in start.Environment.Keys.Where(k =>
+            k.StartsWith("RELAXKONOS_GUARDIAN_", StringComparison.OrdinalIgnoreCase) ||
+            k.StartsWith("GuardianAgent__", StringComparison.OrdinalIgnoreCase) ||
+            k.StartsWith("Jwt__", StringComparison.OrdinalIgnoreCase) ||
+            k.StartsWith("BusinessRecovery__", StringComparison.OrdinalIgnoreCase) ||
+            k.StartsWith("Observability__", StringComparison.OrdinalIgnoreCase)).ToArray())
+            start.Environment.Remove(key);
+        return start;
+    }
 
     private static async Task StopAsync(ManagedWorkload workload, CancellationToken cancellationToken)
     {
@@ -248,30 +301,41 @@ internal sealed partial class WorkloadSupervisor
         await process.WaitForExitAsync(cancellationToken); workload.ActualState = "Stopped";
     }
 
-    private async Task HandleExitAsync(ManagedWorkload workload, int exitCode)
+    private async Task HandleExitAsync(ManagedWorkload workload, Process process)
     {
-        workload.ExitCode = exitCode;
-        if (workload.DesiredState != "Running" || exitCode == 0)
-        {
-            workload.ActualState = "Stopped";
-            return;
-        }
-        if (workload.RestartCount >= workload.Definition.MaxRestartAttempts)
-        {
-            workload.ActualState = "CrashLoop";
-            return;
-        }
-        workload.RestartCount++;
-        workload.ActualState = "Backoff";
+        await _gate.WaitAsync();
         try
         {
-            await Task.Delay(TimeSpan.FromSeconds(Math.Min(30, workload.RestartCount)), CancellationToken.None);
-            if (workload.DesiredState == "Running") await StartAsync(workload, CancellationToken.None);
+            if (workload.Process != process) return;
+            workload.ExitCode = process.ExitCode;
+            if (workload.DesiredState != "Running" || process.ExitCode == 0)
+            {
+                workload.ActualState = "Stopped";
+                return;
+            }
+            if (workload.RestartCount >= workload.Definition.MaxRestartAttempts)
+            {
+                workload.ActualState = "CrashLoop";
+                ObserveHealth(workload, false);
+                return;
+            }
+            workload.RestartCount++;
+            workload.ActualState = "Backoff";
+        }
+        finally { _gate.Release(); }
+        await Task.Delay(TimeSpan.FromSeconds(Math.Min(30, workload.RestartCount)), CancellationToken.None);
+        await _gate.WaitAsync();
+        try
+        {
+            if (workload.DesiredState == "Running" && workload.Process == process &&
+                _workloads.GetValueOrDefault(workload.Definition.Id) == workload)
+                await StartAsync(workload, CancellationToken.None);
         }
         catch
         {
             workload.ActualState = "Failed";
         }
+        finally { _gate.Release(); }
     }
 
     /// <summary>Runs independently of HTTP availability and only changes actual state from observed checks.</summary>
@@ -292,9 +356,15 @@ internal sealed partial class WorkloadSupervisor
                         var healthy = await CheckHealthAsync(check, cancellationToken);
                         workload.HealthStatus = healthy ? "Healthy" : "Unhealthy";
                         workload.HealthFailureCount = healthy ? 0 : workload.HealthFailureCount + 1;
-                        if (!healthy && workload.HealthFailureCount >= check.FailureThreshold)
+                        if (healthy)
+                        {
+                            if (workload.ActualState == "Degraded") workload.ActualState = "Running";
+                            ObserveHealth(workload, true);
+                        }
+                        else if (workload.HealthFailureCount >= check.FailureThreshold)
                         {
                             workload.ActualState = "Degraded";
+                            ObserveHealth(workload, false);
                             await WriteAuditAsync("health_check", workload.Definition.Id, new GuardianAgentResponse(false, "guardian.health_check_failed"), cancellationToken);
                         }
                     }
@@ -543,10 +613,23 @@ internal sealed partial class WorkloadSupervisor
         return check.Type.Equals("tcp", StringComparison.OrdinalIgnoreCase) && Uri.TryCreate(check.Target, UriKind.Absolute, out var tcpUri) && tcpUri.UserInfo.Length == 0 && tcpUri.Scheme == "tcp" && tcpUri.Port is > 0 and <= 65535;
     }
 
-    private async Task PersistAsync(CancellationToken cancellationToken)
+    private async Task PersistAsync(CancellationToken cancellationToken, IEnumerable<ProcessDefinitionDto>? snapshot = null)
     {
         Directory.CreateDirectory(_options.DataDirectory);
-        await File.WriteAllTextAsync(DefinitionsPath, JsonSerializer.Serialize(_workloads.Values.Select(item => item.Definition), RelaxKonOsJsonOptions.Default), cancellationToken);
+        var temp = DefinitionsPath + "." + Guid.NewGuid().ToString("N");
+        try
+        {
+            await using (var file = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            {
+                if (!OperatingSystem.IsWindows())
+                    File.SetUnixFileMode(file.SafeFileHandle, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+                await JsonSerializer.SerializeAsync(file, snapshot ?? _workloads.Values.Select(item => item.Definition),
+                    RelaxKonOsJsonOptions.Default, cancellationToken);
+                file.Flush(flushToDisk: true);
+            }
+            File.Move(temp, DefinitionsPath, overwrite: true);
+        }
+        finally { File.Delete(temp); }
     }
 
     private async Task WriteAuditAsync(string action, string? workloadId, GuardianAgentResponse response, CancellationToken cancellationToken)
@@ -596,6 +679,7 @@ internal sealed partial class WorkloadSupervisor
         public int? ExitCode { get; set; }
         public int Generation { get; set; }
         public int RestartCount { get; set; }
+        public bool? ReportedHealthy { get; set; }
         public string HealthStatus { get; set; } = definition.HealthCheck is null ? "NotConfigured" : "Unknown";
         public int HealthFailureCount { get; set; }
         public DateTimeOffset NextHealthCheckAt { get; set; } = DateTimeOffset.UtcNow;

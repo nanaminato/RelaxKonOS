@@ -33,6 +33,9 @@ public sealed class NamedPipeProcessGuardianService(GuardianAgentOptions options
     public async Task<GuardianAgentResponse> UpsertAsync(ProcessDefinitionDto definition, CancellationToken cancellationToken = default)
         => await SendAsync(new GuardianAgentRequest(options.SharedSecret, "upsert", Definition: definition), cancellationToken) ?? new GuardianAgentResponse(false, "guardian.agent_unavailable");
 
+    public async Task<GuardianAgentResponse> RestoreAsync(ProcessDefinitionDto definition, CancellationToken cancellationToken = default)
+        => await SendAsync(new GuardianAgentRequest(options.SharedSecret, "restore", Definition: definition), cancellationToken) ?? new GuardianAgentResponse(false, "guardian.agent_unavailable");
+
     public async Task<GuardianAgentResponse> DeleteAsync(string workloadId, CancellationToken cancellationToken = default)
         => await SendAsync(new GuardianAgentRequest(options.SharedSecret, "delete", workloadId), cancellationToken) ?? new GuardianAgentResponse(false, "guardian.agent_unavailable");
 
@@ -73,6 +76,17 @@ public sealed class NamedPipeProcessGuardianService(GuardianAgentOptions options
     public async Task<GuardianAgentResponse> CancelScriptAsync(string ownerIdentity, string id, CancellationToken cancellationToken = default)
         => await SendAsync(new GuardianAgentRequest(options.SharedSecret, "script-cancel", id, OwnerIdentity: ownerIdentity), cancellationToken)
             ?? new GuardianAgentResponse(false, "guardian.agent_unavailable");
+
+    internal bool EventsEnabled => options.Enabled && !string.IsNullOrWhiteSpace(options.SharedSecret);
+    internal Guid AgentResourceId => new(System.Security.Cryptography.SHA256.HashData(
+        System.Text.Encoding.UTF8.GetBytes("guardian-agent\n" + options.PipeName)).AsSpan(0, 16));
+
+    internal async Task<GuardianEventBatch> ReadEventsAsync(GuardianEventCursor cursor, CancellationToken ct)
+    {
+        var response = await SendAsync(new(options.SharedSecret, "events-read-v1", EventCursor: cursor), ct);
+        if (response is not { Success: true, Events: { } page }) throw new IOException("Guardian event journal unavailable.");
+        return page;
+    }
 
     private async Task<GuardianAgentResponse?> SendAsync(GuardianAgentRequest request, CancellationToken cancellationToken)
     {

@@ -19,8 +19,15 @@ internal sealed class GuardianPipeServer(GuardianAgentOptions options, WorkloadS
         while (!cancellationToken.IsCancellationRequested)
         {
             await using var pipe = CreatePipe();
-            await pipe.WaitForConnectionAsync(cancellationToken);
-            await HandleAsync(pipe, cancellationToken);
+            do
+            {
+                await pipe.WaitForConnectionAsync(cancellationToken);
+                await HandleAsync(pipe, cancellationToken);
+                if (OperatingSystem.IsWindows()) break;
+                // Unix clients may already be queued on this listening socket. Disposing
+                // the server here would reset those connections before their first read.
+                pipe.Disconnect();
+            } while (!cancellationToken.IsCancellationRequested);
         }
     }
 
@@ -52,17 +59,26 @@ internal sealed class GuardianPipeServer(GuardianAgentOptions options, WorkloadS
     private async Task HandleAsync(Stream stream, CancellationToken cancellationToken)
     {
         using var reader = new StreamReader(stream, leaveOpen: true);
-        await using var writer = new StreamWriter(stream, leaveOpen: true) { AutoFlush = true };
-        var line = await reader.ReadLineAsync(cancellationToken);
+        string? line;
+        using (var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken))
+        {
+            deadline.CancelAfter(TimeSpan.FromSeconds(10));
+            try { line = await reader.ReadLineAsync(deadline.Token); }
+            catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested) { return; }
+            catch (IOException) { return; }
+        }
+        if (line is null) return;
         GuardianAgentResponse response;
         try
         {
-            var request = JsonSerializer.Deserialize<GuardianAgentRequest>(line ?? string.Empty, RelaxKonOsJsonOptions.Default);
-            if (request is null || !CryptographicEquals(request.SharedSecret, options.SharedSecret))
+            var request = JsonSerializer.Deserialize<GuardianAgentRequest>(line, RelaxKonOsJsonOptions.Default);
+            if (request?.SharedSecret is null || !CryptographicEquals(request.SharedSecret, options.SharedSecret))
             {
                 logger.LogWarning(new EventId(1301, "privileged.transport.rejected"), "Guardian IPC authentication was rejected. CorrelationId={CorrelationId}", Guid.NewGuid());
                 response = new GuardianAgentResponse(false, "guardian.ipc_unauthorized");
             }
+            else if (string.IsNullOrWhiteSpace(request.Command))
+                response = new GuardianAgentResponse(false, "guardian.ipc_invalid_request");
             else if (request.Correlation is null || !request.Correlation.IsValid())
             {
                 logger.LogWarning(new EventId(1301, "privileged.transport.rejected"), "Guardian IPC correlation metadata was rejected. CorrelationId={CorrelationId}", Guid.NewGuid());
@@ -83,7 +99,19 @@ internal sealed class GuardianPipeServer(GuardianAgentOptions options, WorkloadS
             }
         }
         catch (JsonException) { response = new GuardianAgentResponse(false, "guardian.ipc_invalid_request"); }
-        await writer.WriteLineAsync(JsonSerializer.Serialize(response, RelaxKonOsJsonOptions.Default));
+        try
+        {
+            using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            deadline.CancelAfter(TimeSpan.FromSeconds(10));
+            var bytes = System.Text.Encoding.UTF8.GetBytes(JsonSerializer.Serialize(response, RelaxKonOsJsonOptions.Default) + "\n");
+            await stream.WriteAsync(bytes, deadline.Token);
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested) { }
+        catch (IOException)
+        {
+            // A disconnected caller must reconcile the original operation. Never dispatch it twice.
+            logger.LogDebug("Guardian IPC caller disconnected before receiving the response.");
+        }
     }
 
     private static bool CryptographicEquals(string left, string right)

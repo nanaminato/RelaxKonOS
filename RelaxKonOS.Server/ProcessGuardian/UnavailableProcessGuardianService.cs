@@ -16,6 +16,7 @@ public sealed class UnavailableProcessGuardianService : IProcessGuardianService
         Task.FromException<IReadOnlyList<GuardianWorkloadDto>>(new GuardianReadException("guardian.agent_not_installed"));
     public Task<GuardianAgentResponse> GetDefinitionAsync(string workloadId, CancellationToken cancellationToken = default) => Task.FromResult(new GuardianAgentResponse(false, "guardian.agent_not_installed"));
     public Task<GuardianAgentResponse> UpsertAsync(ProcessDefinitionDto definition, CancellationToken cancellationToken = default) => Task.FromResult(new GuardianAgentResponse(false, "guardian.agent_not_installed"));
+    public Task<GuardianAgentResponse> RestoreAsync(ProcessDefinitionDto definition, CancellationToken cancellationToken = default) => Task.FromResult(new GuardianAgentResponse(false, "guardian.agent_not_installed"));
     public Task<GuardianAgentResponse> DeleteAsync(string workloadId, CancellationToken cancellationToken = default) => Task.FromResult(new GuardianAgentResponse(false, "guardian.agent_not_installed"));
     public Task<GuardianAgentResponse> ApplyActionAsync(string workloadId, string action, CancellationToken cancellationToken = default) => Task.FromResult(new GuardianAgentResponse(false, "guardian.agent_not_installed"));
     public Task<IReadOnlyList<GuardianLogEntryDto>> ListLogsAsync(string workloadId, CancellationToken cancellationToken = default) => Task.FromException<IReadOnlyList<GuardianLogEntryDto>>(new GuardianReadException("guardian.agent_not_installed"));

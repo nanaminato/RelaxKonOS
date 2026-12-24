@@ -1,5 +1,7 @@
 # RelaxKonOS ProcessGuardian 设计
 
+本地 IPC 按请求串行执行。Unix 在连接结束后断开客户端并保留监听套接字，避免丢弃已入队连接。读取请求行和发送回执各有 10 秒期限，调用方断开不会重派命令。脚本用原任务号核对执行结果。Windows 独立进程与 Ubuntu 个人版的断连、并发读取及重启证据见[无状态验收记录](../platform/RelaxKonOS.StatelessApplications.Acceptance.md)。
+
 > 内置进程守护管理器。它统一管理由 RelaxKonOS 声明和守护的后台程序，并以只读/受控方式管理现有 `systemd` 单元和 Windows SCM 服务；不是任务管理器的替代品。
 
 一次性脚本任务使用同一独立 Guardian Agent，但不进入工作负载重启策略。`/api/v1.0/guardian/scripts` 接受结构化可执行路径、参数、工作目录、环境、超时和逐次授权的 `RunAs`；Agent 按请求者的稳定 OS 身份隔离任务，保存退出码与有界输出，支持查询和取消。HTTP 或手机断线不停止任务；Agent 重启后把未完成记录标为 `interrupted`，不自动重跑。该接口要求 Agent 可用，且宿主 OS 实际允许目标账户执行。
@@ -10,9 +12,15 @@
 
 > **面向的对象是用户后台工作负载，而非 RelaxKonOS.Server。**例如，自包含 .NET 应用可直接登记发布后的可执行文件；依赖运行时的 .NET 应用可登记绝对路径或 Agent `PATH` 中的 `dotnet` 并将 `MyApp.dll` 作为独立参数；Spring Boot 可登记绝对路径或 Agent `PATH` 中的 `java` 并使用 `-jar`、`app.jar` 等独立参数。路径不再有 Guardian 白名单；实际访问权限由目标运行账户和宿主 OS 决定。RelaxKonOS Server 的健康监控是安装程序创建的受保护基础设施规则，不会出现在用户可编辑的 workload 列表中。
 
-### Linux IPC 权限
+### 加密导出与恢复
 
-系统部署中 Guardian 以 root 运行，Server 以独立服务账户运行。Guardian 的 systemd unit 设置 `Group` 为 Server 的服务组，并使用 `UMask=0007`；本地命名管道对应的 Unix 套接字由 root 拥有，仅 root 和该服务组可连接，不向其他用户开放。安装器随服务账户生成这一配置；用户态部署仍由同一 UID 使用私有权限。Server 将 IPC 权限拒绝转换为 `guardian.agent_permission_denied`，客户端提示修复服务器安装后刷新，而不是未处理的 HTTP 500。
+手机操作见 [Android 进程守护](../../Client/RelaxKonOS.Client.Android/docs/features/Guardian.md#加密定义)。
+
+桌面端在工作负载菜单中选择“导出加密定义”，把单个 `.rkguardian` 文件保存到平台目录外。工具栏“恢复工作负载”接受不超过 256 KiB 的密文。操作要求读取和管理权限。恢复前按[独立恢复配置](RelaxKonOS.Browser.md#独立书签恢复)重新绑定同一宿主、系统账户、主体及外部密钥。密钥和加密文件分开保管。目标程序、工作目录及依赖由用户独立保留。
+
+- `POST /api/v1.0/guardian/backups/{id}` 只允许本人运行身份的工作负载。定义可能包含敏感参数。备份不含进程、日志、脚本队列或受保护的 Server 规则。
+- `POST /api/v1.0/guardian/restore` 校验工作负载用途、主体和定义。Agent 在互斥区拒绝已有 ID，禁用开机启动，保存后保持停止。用户核对程序及参数后另行启动。请求结果不确定时先刷新列表核实。
+- Linux [个人版](../platform/RelaxKonOS.InstallationManagement.Design.md#linux-个人版独立-guardian)和[系统版](../platform/RelaxKonOS.InstallationManagement.Design.md#linux-系统版独立-guardian)均可在卸载时显式保留独立运行的 Guardian。重装接回同一执行者后，无需重复导入。
 
 ### Linux IPC 权限
 
@@ -176,6 +184,8 @@ Windows 的 SCM 支持服务的 `auto`、`demand`、`disabled`、`delayed-auto` 
 桌面端可从任务行的操作菜单直接启动。停止和重启前各确认一次，显示任务名称、ID 和中断影响。确认后重新检查列表中的目标及管理权限。提交后重新读取任务状态并定位到同一任务，结果不确定时不自动重试。
 
 桌面端删除守护任务前显示一次确认，列出名称和 ID，说明停止任务并删除配置的影响。取消、窗口关闭、管理权限失效或当前列表中的目标被替换时不提交。删除失败时保留错误，成功后重新读取列表。
+
+Agent 在自己的数据目录保存 `workload-events.db`，独立记录 GUID 工作负载故障与恢复。私有 IPC 只交付状态变化，Core 通过持久游标确认，详见[告警回补协议](RelaxKonOS.EventAlertCenter.md#83-guardian)。未配置健康检查的工作负载不以启动请求成功作为已恢复证据。
 
 ### 4.1 信息架构
 

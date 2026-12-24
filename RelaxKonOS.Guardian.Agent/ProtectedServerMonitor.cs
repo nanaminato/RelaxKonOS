@@ -12,6 +12,23 @@ namespace RelaxKonOS.Guardian.Agent;
 internal sealed class ProtectedServerMonitor(GuardianAgentOptions options, ILogger<ProtectedServerMonitor> logger)
 {
     private readonly ProtectedServerMonitorOptions _options = options.ProtectedServerMonitor;
+    private readonly GuardianEventJournal _journal = new(options.DataDirectory);
+    private bool? _reportedHealthy;
+
+    private void Report(bool healthy)
+    {
+        if (_reportedHealthy == healthy) return;
+        try
+        {
+            _journal.ObserveProtectedServer(healthy);
+            _reportedHealthy = healthy;
+        }
+        catch (Exception ex) when (ex is Microsoft.Data.Sqlite.SqliteException or IOException or UnauthorizedAccessException)
+        {
+            _reportedHealthy = null;
+            logger.LogWarning("Could not persist the protected Server transition.");
+        }
+    }
 
     public async Task RunAsync(CancellationToken cancellationToken)
     {
@@ -24,21 +41,31 @@ internal sealed class ProtectedServerMonitor(GuardianAgentOptions options, ILogg
         // Installer health endpoints are restricted to loopback by GuardianAgentOptions. Permit
         // a self-signed bootstrap certificate here so the watchdog remains useful before a
         // client trust store has imported it; this handler is never used for remote traffic.
-        using var handler = new HttpClientHandler();
+        using var handler = new HttpClientHandler { AllowAutoRedirect = false, UseProxy = false };
         if (_options.HealthUrl!.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
             handler.ServerCertificateCustomValidationCallback = HttpClientHandler.DangerousAcceptAnyServerCertificateValidator;
         using var client = new HttpClient(handler) { Timeout = Timeout.InfiniteTimeSpan };
         var failures = 0;
+        var awaitingHealth = false;
         while (!cancellationToken.IsCancellationRequested)
         {
             try
             {
                 await Task.Delay(TimeSpan.FromSeconds(_options.IntervalSeconds), cancellationToken);
+                if (Detached())
+                {
+                    failures = 0;
+                    awaitingHealth = false;
+                    _reportedHealthy = null;
+                    continue;
+                }
                 using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
                 timeout.CancelAfter(TimeSpan.FromSeconds(_options.TimeoutSeconds));
-                using var response = await client.GetAsync(_options.HealthUrl!, timeout.Token);
+                using var response = await client.GetAsync(_options.HealthUrl!, HttpCompletionOption.ResponseHeadersRead, timeout.Token);
                 if (response.IsSuccessStatusCode)
                 {
+                    Report(true);
+                    awaitingHealth = false;
                     failures = 0;
                     continue;
                 }
@@ -55,7 +82,12 @@ internal sealed class ProtectedServerMonitor(GuardianAgentOptions options, ILogg
             failures++;
             if (failures < _options.FailureThreshold) continue;
             failures = 0;
+            // A service manager accepting a restart does not prove readiness.
+            if (awaitingHealth) Report(false);
             var restarted = await RestartProtectedServiceAsync(cancellationToken);
+            if (cancellationToken.IsCancellationRequested) break;
+            awaitingHealth = true;
+            if (!restarted) Report(false);
             if (restarted)
                 logger.LogWarning("Restarted protected RelaxKonOS Server service {ServiceName} after failed health probes.", _options.ServiceName);
             else
@@ -63,8 +95,13 @@ internal sealed class ProtectedServerMonitor(GuardianAgentOptions options, ILogg
         }
     }
 
+    // The root installer marks the Agent detached before intentionally stopping Core.
+    // Watchdog actions stay suspended across reboot until authenticated reattachment.
+    private static bool Detached() => OperatingSystem.IsLinux() && File.Exists("/etc/relaxkonos/guardian.detached");
+
     private async Task<bool> RestartProtectedServiceAsync(CancellationToken cancellationToken)
     {
+        if (Detached()) return false;
         return OperatingSystem.IsWindows()
             ? await RestartWindowsServiceAsync(cancellationToken)
             : await RestartSystemdServiceAsync(cancellationToken);
@@ -109,6 +146,8 @@ internal sealed class ProtectedServerMonitor(GuardianAgentOptions options, ILogg
                 CreateNoWindow = true,
             };
             process.StartInfo.ArgumentList.Add("restart");
+            process.StartInfo.ArgumentList.Add("--no-ask-password");
+            process.StartInfo.ArgumentList.Add("--");
             process.StartInfo.ArgumentList.Add(_options.ServiceName!);
             if (!process.Start()) return false;
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);

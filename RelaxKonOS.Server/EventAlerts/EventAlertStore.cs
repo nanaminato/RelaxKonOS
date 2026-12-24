@@ -1,6 +1,8 @@
 using Microsoft.Data.Sqlite;
 using RelaxKonOS.Protocol.EventAlerts;
 using RelaxKonOS.Server.Observability;
+using RelaxKonOS.Server.Stateless;
+using RelaxKonOS.Protocol.ProcessGuardian;
 
 namespace RelaxKonOS.Server.EventAlerts;
 
@@ -13,6 +15,8 @@ public sealed class EventAlertStore
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly SemaphoreSlim _schemaGate = new(1, 1);
     private volatile bool _schemaReady;
+    private readonly DateTimeOffset _openedAt = DateTimeOffset.UtcNow;
+    private DateTimeOffset _baseline;
 
     public EventAlertStore(IHostEnvironment environment, EventAlertsOptions options, IObservabilitySanitizer sanitizer)
     {
@@ -29,7 +33,34 @@ public sealed class EventAlertStore
         Guid CorrelationId, string ProblemCode, Guid? OperationId, EventAlertSeverity Severity, string? Evidence,
         bool IsRecovery, DateTimeOffset OccurredAt);
 
-    internal async Task AppendAsync(AppendRequest request, CancellationToken ct)
+    // An enabled configuration alone is not proof of an installed Agent. Persist
+    // the first successful heartbeat, then change state only with the alert.
+    private static async Task<bool> ChangeAgentAvailabilityAsync(SqliteConnection db, SqliteTransaction transaction,
+        AppendRequest request, CancellationToken ct)
+    {
+        await using var command = db.CreateCommand();
+        command.Transaction = transaction;
+        command.Parameters.AddWithValue("$id", request.ResourceId.ToString("N"));
+        command.Parameters.AddWithValue("$time", Time(request.OccurredAt));
+        if (request.IsRecovery)
+        {
+            command.CommandText = """
+                INSERT OR IGNORE INTO event_source_checkpoints(source_name,source_instance_id,sequence,updated_at)
+                VALUES('guardian-heartbeat',$id,0,$time);
+                """;
+            await command.ExecuteNonQueryAsync(ct);
+        }
+        // Even sequence numbers mean available, odd numbers mean unavailable.
+        command.CommandText = """
+            UPDATE event_source_checkpoints SET sequence=sequence+1,updated_at=$time
+            WHERE source_name='guardian-heartbeat' AND source_instance_id=$id
+              AND sequence % 2 = $expected AND updated_at <= $time;
+            """;
+        command.Parameters.AddWithValue("$expected", request.IsRecovery ? 1 : 0);
+        return await command.ExecuteNonQueryAsync(ct) == 1;
+    }
+
+    internal async Task AppendAsync(AppendRequest request, CancellationToken ct, GuardianEventCursor? guardian = null)
     {
         AlertChangedDto? changed = null;
         await _gate.WaitAsync(ct);
@@ -37,6 +68,36 @@ public sealed class EventAlertStore
         {
             await using var connection = await OpenAsync(ct);
             await using var transaction = connection.BeginTransaction();
+            if (request.Definition == EventAlertCatalog.GuardianAgentUnavailable &&
+                !await ChangeAgentAvailabilityAsync(connection, transaction, request, ct))
+            {
+                await transaction.CommitAsync(ct);
+                return;
+            }
+            if (guardian != null)
+            {
+                // Advance atomically with the event and projection. After a restart the
+                // Agent can resend a committed row whose acknowledgement was lost.
+                await using var checkpoint = connection.CreateCommand();
+                checkpoint.Transaction = transaction;
+                checkpoint.CommandText = """
+                    INSERT INTO event_source_checkpoints(source_name,source_instance_id,sequence,updated_at)
+                    VALUES('guardian',$id,$sequence,$at)
+                    ON CONFLICT(source_name,source_instance_id) DO UPDATE
+                    SET sequence=excluded.sequence,updated_at=excluded.updated_at
+                    WHERE event_source_checkpoints.sequence=excluded.sequence-1;
+                    """;
+                checkpoint.Parameters.AddWithValue("$id", guardian.Source.ToString("N"));
+                checkpoint.Parameters.AddWithValue("$sequence", guardian.Sequence);
+                checkpoint.Parameters.AddWithValue("$at", Time(DateTimeOffset.UtcNow));
+                if (await checkpoint.ExecuteNonQueryAsync(ct) == 0)
+                {
+                    checkpoint.CommandText = "SELECT sequence FROM event_source_checkpoints WHERE source_name='guardian' AND source_instance_id=$id;";
+                    if (await checkpoint.ExecuteScalarAsync(ct) is not long saved || saved < guardian.Sequence)
+                        throw new InvalidDataException("Missing Guardian event sequence.");
+                    return;
+                }
+            }
             if (await ExistsAsync(connection, transaction, "SELECT 1 FROM operational_events WHERE source_event_key=$key", "$key", request.SourceEventKey, ct))
             { await transaction.CommitAsync(ct); return; }
 
@@ -53,6 +114,13 @@ public sealed class EventAlertStore
                 ("$evidence", request.Evidence), ("$targetKind", (int)request.Definition.TargetKind), ("$targetResource", request.ResourceId), ("$recovery", request.IsRecovery ? 1 : 0));
 
             var alert = await ReadAlertByKeyAsync(connection, transaction, dedupeKey, ct);
+            // Preserve delayed evidence on the timeline, but never reopen or resolve a
+            // newer incident (or notify for events from before this store existed).
+            if (!EventAlertBoundary.CanProject(request.OccurredAt, _baseline, alert?.LastOccurredAt))
+            {
+                await transaction.CommitAsync(ct);
+                return;
+            }
             if (request.IsRecovery)
             {
                 if (alert is not null && alert.Status is OperationalAlertStatus.Open or OperationalAlertStatus.Acknowledged or OperationalAlertStatus.Suppressed)
@@ -221,6 +289,7 @@ public sealed class EventAlertStore
                         pragma.CommandText = "PRAGMA journal_mode=WAL;";
                         await pragma.ExecuteScalarAsync(ct);
                         await EnsureSchemaAsync(connection, ct);
+                        _baseline = await LoadBaselineAsync(connection, ct);
                         _schemaReady = true;
                     }
                 }
@@ -234,6 +303,25 @@ public sealed class EventAlertStore
             throw;
         }
     }
+    private async Task<DateTimeOffset> LoadBaselineAsync(SqliteConnection connection, CancellationToken ct)
+    {
+        // Persist once, even when no events have arrived. A process restart must
+        // allow replay of signals produced by an independent worker during downtime.
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            INSERT INTO event_source_checkpoints(source_name,source_instance_id,sequence,updated_at)
+            VALUES ('alert-projection','baseline',0,COALESCE((SELECT MIN(occurred_at) FROM operational_events),$start))
+            ON CONFLICT(source_name, source_instance_id) DO NOTHING;
+            SELECT updated_at FROM event_source_checkpoints WHERE source_name='alert-projection' AND source_instance_id='baseline';
+            """;
+        command.Parameters.AddWithValue("$start", Time(_openedAt));
+        var value = await command.ExecuteScalarAsync(ct);
+        if (value is not string text || !DateTimeOffset.TryParseExact(text, "O", System.Globalization.CultureInfo.InvariantCulture,
+            System.Globalization.DateTimeStyles.None, out var start) || start.Offset != TimeSpan.Zero)
+            throw new InvalidDataException("Invalid event projection baseline.");
+        return start;
+    }
+
     private static async Task EnsureSchemaAsync(SqliteConnection connection, CancellationToken ct)
     {
         await using var command = connection.CreateCommand(); command.CommandText = """

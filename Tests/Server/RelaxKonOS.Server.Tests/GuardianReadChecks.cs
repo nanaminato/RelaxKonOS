@@ -25,7 +25,9 @@ public static class GuardianReadChecks
         start.Environment["RELAXKONOS_GUARDIAN_PIPE"] = pipe;
         start.Environment["RELAXKONOS_GUARDIAN_SHARED_SECRET"] = secret;
         start.Environment["RELAXKONOS_GUARDIAN_DATA_DIR"] = root.FullName;
-        start.Environment["RELAXKONOS_GUARDIAN_MODE"] = "user";
+        // Windows ships Guardian only in system mode. No service or watchdog is
+        // configured here. The isolated child inherits this test user's token.
+        start.Environment["RELAXKONOS_GUARDIAN_MODE"] = OperatingSystem.IsWindows() ? "system" : "user";
         start.Environment["RELAXKONOS_GUARDIAN_CONFIG"] = Path.Combine(root.FullName, "guardian.json");
         start.Environment.Remove("RELAXKONOS_GUARDIAN_SERVER_SERVICE");
         start.Environment.Remove("RELAXKONOS_GUARDIAN_SERVER_HEALTH_URL");
@@ -48,6 +50,17 @@ public static class GuardianReadChecks
                     status = await service.GetStatusAsync(timeout.Token);
                     if (!status.IsRunning) await Task.Delay(100, timeout.Token);
                 } while (!status.IsRunning);
+                await using (var abandoned = new NamedPipeClientStream(".", pipe, PipeDirection.InOut, PipeOptions.Asynchronous))
+                    await abandoned.ConnectAsync(timeout.Token);
+                var reads = Enumerable.Range(0, 4).Select(async _ =>
+                {
+                    var independent = new NamedPipeProcessGuardianService(new GuardianAgentOptions { PipeName = pipe, SharedSecret = secret });
+                    for (var i = 0; i < 16; ++i)
+                        if (!(await independent.GetStatusAsync(timeout.Token)).IsRunning)
+                            throw new InvalidOperationException("Concurrent Guardian status request lost.");
+                });
+                await Task.WhenAll(reads);
+                Console.WriteLine("PASS: Guardian continued serving 64 overlapping status reads after an abandoned connection.");
                 if (!status.IsInstalled || string.IsNullOrWhiteSpace(status.Version)
                     || (await service.ListWorkloadsAsync(timeout.Token)) is not
                         [{ Id: "acceptance", DesiredState: "Stopped", ProcessId: null } workload] || workload.Name != workloadName
@@ -55,6 +68,33 @@ public static class GuardianReadChecks
                     throw new InvalidOperationException("Unexpected state from the isolated Guardian Agent.");
                 Console.WriteLine($"PASS: Guardian Agent {status.Version} returned live status, workload and audit reads through Core IPC.");
                 if (desktopArgs is [var runner, var package]) await RunDesktopAsync(service, root.FullName, status.Version!, workloadName, runner, package);
+                var id = Guid.NewGuid();
+                var crash = definition with
+                {
+                    Id = id.ToString("N"), Name = "Brief failure", MaxRestartAttempts = 0,
+                    ExecutablePath = OperatingSystem.IsWindows() ? Path.Combine(Environment.SystemDirectory, "where.exe") : "/usr/bin/false",
+                    Arguments = OperatingSystem.IsWindows() ? [Path.Combine(root.FullName, id.ToString("N"))] : []
+                };
+                using var eventTimeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+                var ct = eventTimeout.Token;
+                var saved = await service.UpsertAsync(crash, ct);
+                if (!saved.Success) throw new InvalidOperationException($"Could not register controlled failure: {saved.ProblemCode}");
+                var launched = await service.ApplyActionAsync(crash.Id, "start", ct);
+                if (!launched.Success) throw new InvalidOperationException($"Could not launch controlled failure: {launched.ProblemCode}");
+                var zero = new GuardianEventCursor(Guid.Empty, 0);
+                var batch = await service.ReadEventsAsync(zero, ct);
+                while (batch.Items.Count == 0)
+                {
+                    await Task.Delay(100, ct);
+                    batch = await service.ReadEventsAsync(zero, ct);
+                }
+                var replay = await service.ReadEventsAsync(zero, ct);
+                if (batch.Source == Guid.Empty || batch.Source != replay.Source || batch.AcknowledgedThrough != 0 ||
+                    batch.Items is not [{ Workload: var workloadId, Sequence: 1, Recovered: false }] || workloadId != id ||
+                    !batch.Items.SequenceEqual(replay.Items) ||
+                    await service.ReadEventsAsync(new(batch.Source, 1), ct) is not { AcknowledgedThrough: 1, Items.Count: 0 })
+                    throw new InvalidOperationException("Agent could not replay and retire a failed workload transition.");
+                Console.WriteLine("PASS: Live Guardian recorded one failed workload, replayed it and processed acknowledgement.");
             }
             finally
             {

@@ -21,10 +21,12 @@
 - 部署失败最小接入：`ApplicationDeploymentCoordinator` 在其 terminal ledger 已持久化后发布失败或成功恢复信号；中心失败不会回滚部署。
 - Compose 操作最小接入：`DockerStackOperationCoordinator` 在持久终态写入后按项目稳定身份发布失败、部分失败及经观察的成功恢复；取消和中断不发布恢复，幂等重放不产生第二事件。
 
+- Guardian 工作负载事件的持久化、按页读取、事务去重和重启回补。空库保存新基线，早于基线或当前告警最新时间的事件只保留在时间线。
+
 ### 尚未实现或未验收
 
 - 部署与 Compose 终态事件的持久重放，以及证书、Docker Engine 可用性、隧道的结构化发布器、状态监视器、宽限/退避与持久 journal 重放。
-- Guardian Agent 的 sequence 事件账本、checkpoint、可靠拉取、可用性监视器和重启补偿。
+- 受保护 Server 实际服务的停启故障演练。
 - 按目标领域的二次资源授权、Critical 独立权限角色以及跳转请求审计。
 - 详情抽屉、处理操作界面、SignalR 客户端订阅、壳状态徽章/toast、固定激活处理器和各领域深链。
 - Linux Docker/FRP 与 Windows Guardian 的真实环境演练、容量/性能、完整 README/帮助文档和 Android 读取契约评审。
@@ -175,9 +177,9 @@ Client/RelaxKonOS.Client/Apps/EventAlerts/
 
 ### 8.3 Guardian
 
-Guardian 工作负载信号不能只靠 Server 临时轮询日志。扩展私有 `GuardianAgentRequest/Response` 为**版本化、带递增 sequence 的事件拉取协议**：Agent 先将受限事件追加到其本地账本；Server 成功提交中心事件后才推进 checkpoint。拉取可重放且按 `(agentInstanceId, sequence)` 去重。事件只含工作负载 ID、安全问题码、状态、次数和时间，不转送 stdout/stderr。
+Agent 将 GUID 工作负载的重启预算耗尽、健康检查失败与恢复转换为状态变化，写入数据目录的 `workload-events.db`。Core 每 5 秒通过私有 `events-read-v1` 读取至多 64 条，满页立即续读。负载仅含序号、工作负载 ID、UTC 时间和恢复标志。受保护 Server 的工作负载 ID 显式为 null，缺字段无效。Core 在同一事务中持久化来源实例及序号、时间线和告警投影，下次读取才确认已提交的序号。Agent 拒绝确认超出已投递范围的序号。重启后从尚未确认的记录重放。
 
-Guardian 自身崩溃/管道断开由 Server 的 `GuardianAvailabilityMonitor` 检测：启动后记录成功心跳；连续失败跨阈值才开一个 agent 告警，连续成功才恢复。它应同时检查实际安装/capability，避免对未安装 Agent 报警。受保护 Server 的重启成败也要通过 Guardian 事件账本传递，不能依赖未持久化的 `ILogger`。
+Server 的 `GuardianAvailabilityMonitor` 对已启用且配置私有 IPC 的 Agent 独立读取 status，每次读完等待 5 秒。先以连续两次健康响应建立基线，随后连续三次失败打开一次告警，连续两次成功恢复。管道标识的摘要用于区分监测对象。心跳阶段和告警同事务提交，重启 Core 不会重复计数。没有成功基线的安装不会因启动时 IPC 不通而告警。事件账本读取失败单独记日志，不视为 Agent 停机。受保护 Server 的重启被拒绝，或服务管理器接受重启后健康探测再次达到失败阈值时，同一账本记录 `guardian.server_restart_failed`。只有后续回环健康探测返回成功才记恢复，禁止代理与自动重定向。
 
 ### 8.4 Docker
 
@@ -283,8 +285,10 @@ Guardian 自身崩溃/管道断开由 Server 的 `GuardianAvailabilityMonitor` �
 
 ## 15. 验证记录与限制
 
+Ubuntu 个人版已实测 Core 离线期间故障及恢复信号补录、Agent 暂停后告警与恢复、保留重装及清空基线。系统版已核对投递与心跳检查点。详见[验收记录](../platform/RelaxKonOS.StatelessApplications.Acceptance.md)。
+
 - 2026-09-29：重新编译服务端检查，使用 `UsePrebuiltServerAssembly=true` 的 `--stack-operations-only` 路径通过 EventAlertChecks 与 Compose 定向检查，覆盖 append/净化/聚合/确认/恢复、Compose 失败与恢复、幂等重放及取消不发布恢复事件。这不证明完整来源采集和故障重放已完成。
 - 2026-10-04：桌面构建通过；共享应用 UI 的布局检查通过。此前“客户端无法编译”的环境记录不再作为当前缺口，但布局检查不验证告警后端完整链路。
-- 待验证：领域终态的持久重放、Guardian 重启/断链补偿、抑制到期通知、容量与性能、真实 Linux Docker/FRP 和 Windows Guardian 环境，以及桌面详情/处理/跳转流程。
+- 待验证：领域终态的持久重放、受保护 Server 重启失败告警、抑制到期通知、容量与性能、真实 Linux Docker/FRP 和 Windows Guardian 环境，以及桌面详情/处理/跳转流程。
 
 发布验证应记录系统版本、实际命令、结果和脱敏证据。重复投递、服务重启、权限不足、未安装来源与存储降级均需检查；审计不可写时敏感动作必须失败关闭。

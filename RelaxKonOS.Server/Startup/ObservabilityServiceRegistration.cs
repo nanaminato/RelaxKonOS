@@ -5,7 +5,7 @@ namespace RelaxKonOS.Server.Startup;
 
 internal static class ObservabilityServiceRegistration
 {
-    public static RelaxKonOS.Server.EventAlerts.EventAlertsOptions AddServerObservability(this WebApplicationBuilder builder, bool isDevelopment, bool includeEventAlerts = true)
+    public static RelaxKonOS.Server.EventAlerts.EventAlertsOptions AddServerObservability(this IHostApplicationBuilder builder, bool isDevelopment, bool includeEventAlerts = true)
     {
         // Critical privileged operations fail closed when their security audit cannot be persisted. A
         // Rider/dotnet-run development process has no installer-managed audit path, so give it a stable,
@@ -38,7 +38,11 @@ internal static class ObservabilityServiceRegistration
         builder.Services.AddSingleton<RelaxKonOS.Server.EventAlerts.IOperationalEventPublisher, RelaxKonOS.Server.EventAlerts.OperationalEventPublisher>();
         builder.Services.AddSingleton<RelaxKonOS.Server.Hubs.EventAlertNotificationHub>();
         if (eventAlertsOptions.Enabled)
+        {
             builder.Services.AddHostedService<RelaxKonOS.Server.EventAlerts.EventAlertRetentionService>();
+            builder.Services.AddHostedService<GuardianEventCollector>();
+            builder.Services.AddHostedService<GuardianAvailabilityMonitor>();
+        }
         return eventAlertsOptions;
     }
 }

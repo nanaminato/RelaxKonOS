@@ -6,12 +6,71 @@ using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Hosting;
 using RelaxKonOS.Protocol.Common;
 using RelaxKonOS.Protocol.EventAlerts;
+using RelaxKonOS.Protocol.ProcessGuardian;
+using RelaxKonOS.Guardian.Agent;
 using RelaxKonOS.Server.Endpoints;
 using RelaxKonOS.Server.EventAlerts;
 using RelaxKonOS.Server.Startup;
 
 internal static class EventAlertChecks
 {
+    // Explicit live check only. The failed restart targets a random nonexistent
+    // service. No installed service name or health endpoint is accepted as input.
+    internal static async Task VerifyMonitorAsync()
+    {
+        var root = Directory.CreateTempSubdirectory("rk-monitor-");
+        try
+        {
+            var builder = WebApplication.CreateSlimBuilder(new WebApplicationOptions { ContentRootPath = root.FullName, Args = [] });
+            builder.WebHost.UseUrls("http://127.0.0.1:0");
+            await using var app = builder.Build();
+            var ready = false;
+            app.MapGet("/healthz", () => Microsoft.AspNetCore.Http.Results.StatusCode(Volatile.Read(ref ready) ? 200 : 503));
+            await app.StartAsync();
+            var options = new RelaxKonOS.Guardian.Agent.GuardianAgentOptions("unused", "unused", root.FullName, false,
+                new("rk-absent-" + Guid.NewGuid().ToString("N"), app.Urls.Single() + "/healthz", 1, 2, 2));
+            var monitor = new ProtectedServerMonitor(options,
+                Microsoft.Extensions.Logging.Abstractions.NullLogger<ProtectedServerMonitor>.Instance);
+            var journal = new GuardianEventJournal(root.FullName);
+            var store = new EventAlertStore(builder.Environment, new EventAlertsOptions(),
+                new ObservabilitySanitizer(new ObservabilityOptions()));
+            await store.GetSummaryAsync(default);
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(35));
+            var run = monitor.RunAsync(timeout.Token);
+            try
+            {
+                var cursor = new GuardianEventCursor(Guid.Empty, 0);
+                async Task Receive(bool recovery)
+                {
+                    GuardianEventBatch page;
+                    while ((page = journal.Read(cursor)).Items.Count == 0) await Task.Delay(100, timeout.Token);
+                    TestAssert.Assert(page.Items.Count == 1 && page.Items[0].Workload == null &&
+                        page.Items[0].Recovered == recovery, "Incorrect protected Server transition.");
+                    var wire = JsonSerializer.SerializeToUtf8Bytes(page, RelaxKonOsJsonOptions.Default);
+                    cursor = await GuardianEventCollector.CommitAsync(store,
+                        JsonSerializer.Deserialize<GuardianEventBatch>(wire, RelaxKonOsJsonOptions.Default)!, cursor, timeout.Token);
+                }
+                await Receive(false);
+                TestAssert.Assert((await store.ListAlertsAsync(10, null, null, null, default)).Items.Single() is
+                    { Status: OperationalAlertStatus.Open, Type: "guardian.server_restart_failed" }, "Missing restart incident.");
+                Volatile.Write(ref ready, true);
+                await Receive(true);
+                TestAssert.Assert((await store.ListAlertsAsync(10, null, null, null, default)).Items.Single() is
+                    { OccurrenceCount: 1, Status: OperationalAlertStatus.Resolved } && journal.Read(cursor).Items.Count == 0,
+                    "The healthy Server did not close the restart incident.");
+                Console.WriteLine("PASS protected Server restart refusal, journal, 503 to 200 health transition and resolved incident.");
+            }
+            finally { timeout.Cancel(); await run; await app.StopAsync(); }
+        }
+        finally
+        {
+            // This live check is the only suite in its process. Release pooled
+            // handles before removing the SQLite files on Windows.
+            Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+            root.Delete(recursive: true);
+        }
+    }
+
     internal static async Task VerifyReadEndpointsAsync(string root, string? desktopRunner = null, string? archive = null)
     {
         var builder = WebApplication.CreateSlimBuilder(new WebApplicationOptions { ContentRootPath = root, Args = [] });
@@ -79,6 +138,108 @@ internal static class EventAlertChecks
         var publisher = new OperationalEventPublisher(store, sanitizer);
         var resourceId = Guid.NewGuid();
         var correlationId = Guid.NewGuid();
+
+        var replayOptions = new EventAlertsOptions { DatabasePath = "event-alerts-baseline.db" };
+        var replay = new EventAlertStore(new TestHostEnvironment(root), replayOptions, sanitizer);
+        await replay.GetSummaryAsync(default);
+        var duringOutage = DateTimeOffset.UtcNow;
+        await Task.Delay(20);
+        replay = new EventAlertStore(new TestHostEnvironment(root), replayOptions, sanitizer);
+        var replayPublisher = new OperationalEventPublisher(replay, sanitizer);
+        var notifications = 0;
+        replay.AlertChanged += _ => { notifications++; return Task.CompletedTask; };
+        OperationalEventSignal Signal(string key, DateTimeOffset when, bool recovery = false) =>
+            new(key, "guardian.workload_failed", resourceId, correlationId, "guardian.workload_failed",
+                IsRecovery: recovery, OccurredAt: when);
+        await replayPublisher.PublishAsync(Signal("past", duringOutage.AddDays(-1)));
+        TestAssert.Assert(notifications == 0 &&
+            (await replay.ListAlertsAsync(10, null, null, null, default)).Items.Count == 0,
+            "Imported history opened an alert in a fresh store.");
+        await replayPublisher.PublishAsync(Signal("outage", duringOutage));
+        await replayPublisher.PublishAsync(Signal("outage", duringOutage));
+        await replayPublisher.PublishAsync(Signal("recovery", duringOutage.AddSeconds(2), true));
+        await replayPublisher.PublishAsync(Signal("late", duringOutage.AddSeconds(1)));
+        TestAssert.Assert(notifications == 2 &&
+            (await replay.ListEventsAsync(10, null, null, null, null, default)).Items.Count == 4 &&
+            (await replay.ListAlertsAsync(10, null, null, null, default)).Items.Single().Status == OperationalAlertStatus.Resolved,
+            "A restart lost an outage event, duplicated its notification or let a late signal reopen a resolved alert.");
+        Console.WriteLine("PASS persistent event baseline, retained history, outage replay, deduplication and late delivery.");
+
+        var collectorOptions = new EventAlertsOptions { DatabasePath = "event-alerts-guardian.db" };
+        var core = new EventAlertStore(new TestHostEnvironment(root), collectorOptions, sanitizer);
+        await core.GetSummaryAsync(default);
+        var journal = new GuardianEventJournal(root);
+        var zero = new GuardianEventCursor(Guid.Empty, 0);
+        journal.Observe(resourceId, true);
+        journal.Observe(resourceId, false);
+        journal.Observe(resourceId, false);
+        var batch = journal.Read(zero);
+        TestAssert.Assert(batch.Items is [{ Sequence: 1, Recovered: false }], "Guardian transition was not deduplicated.");
+        var committed = await GuardianEventCollector.CommitAsync(core, batch, zero, default);
+        // Interrupt both processes before returning the committed cursor to the Agent.
+        journal = new GuardianEventJournal(root);
+        core = new EventAlertStore(new TestHostEnvironment(root), collectorOptions, sanitizer);
+        journal.Observe(resourceId, true);
+        try
+        {
+            journal.Read(committed with { Sequence = 2 });
+            throw new InvalidOperationException("Guardian retired a transition that was never delivered.");
+        }
+        catch (InvalidDataException) { }
+        var replayed = journal.Read(zero);
+        TestAssert.Assert(replayed.Source == committed.Source && replayed.Items.Count == 2,
+            "A process restart lost the unacknowledged failure or forgot its recovery.");
+        var receiptCursor = await GuardianEventCollector.CommitAsync(core, replayed, zero, default);
+        TestAssert.Assert(receiptCursor.Sequence == 2 && journal.Read(receiptCursor).Items.Count == 0 &&
+            (await core.ListEventsAsync(10, null, null, null, null, default)).Items.Count == 2 &&
+            (await core.ListAlertsAsync(10, null, null, null, default)).Items.Single() is
+                { OccurrenceCount: 1, Status: OperationalAlertStatus.Resolved }, "Lost acknowledgement replay changed the projection.");
+        try
+        {
+            journal.Read(receiptCursor with { Sequence = 3 });
+            throw new InvalidOperationException("Guardian retired an unrecorded event.");
+        }
+        catch (InvalidDataException) { }
+        try
+        {
+            await GuardianEventCollector.CommitAsync(core, new(receiptCursor.Source, 2,
+                [new(4, resourceId, DateTimeOffset.UtcNow, false)]), receiptCursor, default);
+            throw new InvalidOperationException("Guardian collector skipped a sequence.");
+        }
+        catch (InvalidDataException) { }
+        for (var i = 0; i < 66; i++) journal.Observe(resourceId, i % 2 == 1);
+        var page = journal.Read(receiptCursor);
+        TestAssert.Assert(page.Items.Count == 64 && page.Items[^1].Sequence == 66, "Guardian did not bound its first page.");
+        var tail = journal.Read(new(page.Source, 66));
+        TestAssert.Assert(tail.Items.Count == 2 && tail.Items[0].Sequence == 67 && tail.Items[1].Sequence == 68,
+            "Guardian lost the unacknowledged tail of a multi-page outage.");
+        Console.WriteLine("PASS durable Guardian outbox, pagination, acknowledged cursor, restart, duplicate replay, gap refusal and verified recovery.");
+
+        var heartbeatOptions = new EventAlertsOptions { DatabasePath = "guardian-heartbeat.db" };
+        EventAlertStore HeartbeatStore() => new(new TestHostEnvironment(root), heartbeatOptions, sanitizer);
+        var heartbeatStore = HeartbeatStore();
+        GuardianAvailabilityMonitor MonitorAgent() => new(heartbeatStore,
+            Microsoft.Extensions.Logging.Abstractions.NullLogger<GuardianAvailabilityMonitor>.Instance);
+        var monitor = MonitorAgent();
+        async Task Samples(params bool[] samples)
+        {
+            foreach (var sample in samples) await monitor.ObserveAsync(resourceId, sample, default);
+        }
+        await Samples(false, false, false, true, true, false, false, true, false, false);
+        TestAssert.Assert((await heartbeatStore.ListEventsAsync(10, null, null, null, null, default)).Items.Count == 0,
+            "Unconfirmed installation or brief IPC disruption created an incident.");
+        await Samples(false, false);
+        heartbeatStore = HeartbeatStore();
+        monitor = MonitorAgent();
+        await Samples(false, false, false, true);
+        TestAssert.Assert((await heartbeatStore.ListAlertsAsync(10, null, null, null, default)).Items.Single() is
+            { OccurrenceCount: 1, Status: OperationalAlertStatus.Open }, "Outage duplicated or cleared after restart.");
+        await Samples(true, true);
+        TestAssert.Assert((await heartbeatStore.ListAlertsAsync(10, null, null, null, default)).Items.Single() is
+            { OccurrenceCount: 1, Status: OperationalAlertStatus.Resolved } &&
+            (await heartbeatStore.ListEventsAsync(10, null, null, null, null, default)).Items.Count == 2,
+            "Two confirmed heartbeats did not resolve exactly one Agent outage.");
+        Console.WriteLine("PASS Guardian availability baseline, transient IPC failures, restart during outage and stable recovery.");
 
         await publisher.PublishAsync(new("deployment-failure-1", "deployment.operation_failed", resourceId, correlationId,
             "deployment.build_failed", Evidence: "token=should-not-be-visible"));
