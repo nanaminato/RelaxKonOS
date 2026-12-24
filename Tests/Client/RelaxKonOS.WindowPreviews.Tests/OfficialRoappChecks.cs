@@ -958,7 +958,7 @@ internal static class OfficialRoappChecks
                     "relaxkonos.squid" => "RelaxKonOS.App.Squid.Views.SquidWorkspace",
                     "relaxkonos.proxy-server" => "RelaxKonOS.App.ProxyServer.Views.ProxyServerWorkspace",
                     "relaxkonos.proxy" => "RelaxKonOS.App.ProxyManager.Views.ProxyManagerWorkspace",
-                    "relaxkonos.firewall" => "RelaxKonOS.App.Firewall.Views.FirewallWorkspace",
+                    "relaxkonos.firewall" => "RelaxKonOS.App.Firewall.Views.FirewallObservationView",
                     "relaxkonos.file-services" => "RelaxKonOS.App.FileServices.Views.FileServicesWorkspace",
                     _ => "RelaxKonOS.App.Docker.Views.DockerManagerWorkspace",
                 };
@@ -1179,7 +1179,7 @@ internal static class OfficialRoappChecks
                 {
                     var model = ((Control)workspace.View.Content!).DataContext!;
                     var modelType = model.GetType();
-                    Check(modelType.GetProperty("IsReadOnly")?.GetValue(model) is true,
+                    Check(modelType.GetProperty("Management")?.GetValue(model) is false,
                         "The installed Firewall exposes read access and denies management with only the read grant.");
                 }
 
@@ -1697,7 +1697,6 @@ internal static class OfficialRoappChecks
                 fileServices = new RelaxKonOS.Client.Apps.FileServices.RemoteFileServicesClient(http, auth, memory);
             }
             appPermissions.Granted.Add(AppPermissions.ServerFirewallRead);
-            var firewall = isFirewall ? DispatchProxy.Create<IServerFirewall, FirewallHostStub>() : null;
             appPermissions.Granted.Add(AppPermissions.ServerGuardianRead);
             IServerGuardian? guardian = isGuardian ? DispatchProxy.Create<IServerGuardian, GuardianCapabilityClient>() : null;
             if (guardianPort is not null)
@@ -1765,7 +1764,7 @@ internal static class OfficialRoappChecks
                 null!, null!, apps, memory, encoding!, isEventAlerts ? new RemoteEventAlertClient(alertHttp ?? http, auth) : null!, null!, null!,
                 registry: registryEndpoint is null ? null : new RelaxKonOS.Client.Apps.Registry.RegistryClient(http, auth, null!, new PresentationSettingsChanges()),
                 browserData: isBrowser ? browserData : null, certificates: certificates, webServers: webServers, git: git,
-                fileServices: fileServices, firewall: firewall, guardian: guardian, portForwarding: forwarding is null ? null : () => forwarding, applicationDeployments: deployments, tunnels: tunnels, createSquidClient: squid is null ? null : () => squid,
+                fileServices: fileServices, guardian: guardian, portForwarding: forwarding is null ? null : () => forwarding, applicationDeployments: deployments, tunnels: tunnels, createSquidClient: squid is null ? null : () => squid,
                 createProxyServerClient: proxyServer is null ? null : () => proxyServer,
                 createProxyClient: proxyManager is null ? null : () => proxyManager, tailscale: tailscale,
                 createPostgreSqlClient: postgres is null ? null : () => postgres);

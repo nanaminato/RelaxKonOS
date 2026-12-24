@@ -66,14 +66,12 @@ public sealed class ExternalAppContextFactory
     private readonly IServerWebServers? _webServers;
     private readonly IServerGit? _git;
     private readonly IServerFileServices? _fileServices;
-    private readonly IServerFirewall? _firewall;
     private readonly IServerGuardian? _guardian;
     private readonly IServerTunnels? _tunnels;
     private readonly Func<IServerSquid>? _createSquidClient;
     private readonly Func<IServerProxyServer>? _createProxyServerClient;
     private readonly Func<IServerProxy>? _createProxyClient;
     private readonly IServerTailscale? _tailscale;
-    private readonly IServerTailscaleLogin? _tailscaleLogin;
     private readonly Func<IServerPostgreSql>? _createPostgreSqlClient;
     private readonly Func<IServerMySql>? _createMySqlClient;
     private readonly Func<IInstallationOperations>? _createInstallationClient;
@@ -126,7 +124,6 @@ public sealed class ExternalAppContextFactory
         IServerWebServers? webServers = null,
         IServerGit? git = null,
         IServerFileServices? fileServices = null,
-        IServerFirewall? firewall = null,
         IServerGuardian? guardian = null,
         Func<IPortForwardingService>? portForwarding = null,
         IServerApplicationDeployments? applicationDeployments = null,
@@ -135,7 +132,6 @@ public sealed class ExternalAppContextFactory
         Func<IServerProxyServer>? createProxyServerClient = null,
         Func<IServerProxy>? createProxyClient = null,
         IServerTailscale? tailscale = null,
-        IServerTailscaleLogin? tailscaleLogin = null,
         ITailscaleOperationReferences? tailscaleReferences = null, Func<IServerPostgreSql>? createPostgreSqlClient = null,
         Func<IServerMySql>? createMySqlClient = null, Func<IInstallationOperations>? createInstallationClient = null,
         ISettingsWindow? settingsWindow = null, IComponentCenterWorkspace? componentCenterWorkspace = null,
@@ -170,14 +166,12 @@ public sealed class ExternalAppContextFactory
         _webServers = webServers;
         _git = git;
         _fileServices = fileServices;
-        _firewall = firewall;
         _guardian = guardian;
         _tunnels = tunnels;
         _createSquidClient = createSquidClient;
         _createProxyServerClient = createProxyServerClient;
         _createProxyClient = createProxyClient;
         _tailscale = tailscale;
-        _tailscaleLogin = tailscaleLogin;
         _createPostgreSqlClient = createPostgreSqlClient;
         _createMySqlClient = createMySqlClient;
         _createInstallationClient = createInstallationClient;
@@ -230,9 +224,14 @@ public sealed class ExternalAppContextFactory
         var connection = new ExternalServerConnection(fileSession);
         var permissions = new ContextPermissions(_permissions, lifetime);
         var docker = new ServerDockerResourcesCapability(appId, permissions, fileSession, _docker, _dockerMirrors, _elevationBroker);
-        var tailscale = new ServerTailscaleCapability(appId, permissions, connection, _tailscale, _tailscaleLogin, _elevationBroker, lifetime,
+        var tailscale = new ServerTailscaleCapability(appId, permissions, connection, _tailscale, _elevationBroker, lifetime,
             _tailscaleReferences, _tailscaleLoginReferences);
         var databases = new ServerDatabaseCapability(appId, permissions, connection, _createPostgreSqlClient, lifetime, _createMySqlClient, _createInstallationClient, _elevationBroker);
+        var serverFiles = new ServerFilesCapability(appId, permissions,
+            (path, ct) => (sshFiles as IExplorerClient ?? _files).DownloadAsync(path, ct),
+            sshEndpoint is not null, sshEndpoint is not null || _session.CurrentServer?.Platform != RelaxKonOS.Protocol.Common.HostPlatformKind.Windows,
+            openedFile, sshEditor ? sshFiles! : _files, fileSession, _windowManager,
+            sshEditor, () => !lifetime.IsCancellationRequested && _sshSession.IsFileSourceCurrent(fileSource));
         return new ExternalAppContext(
         appId,
         new AppPermissionScope(appId, _permissionRequests, lifetime),
@@ -242,11 +241,12 @@ public sealed class ExternalAppContextFactory
         new ServerRegistryCapability(appId, permissions, connection, _registry),
         new ServerCertificatesCapability(appId, permissions, connection, _certificates),
         new ServerWebServersCapability(appId, permissions, connection, _webServers, _elevationBroker),
+        appId.Value == "relaxkonos.webservers"
+            ? owner => new NativeWebSitesCapability(appId, permissions, connection, _observationHttp, _elevationBroker, serverFiles, owner) : null,
         new ServerGitCapability(appId, permissions, connection, _git, lifetime),
         new ServerFileServicesCapability(appId, permissions, connection, _fileServices, lifetime),
-        new ServerFirewallCapability(appId, permissions, connection, _firewall, lifetime),
-        appId.Value == "relaxkonos.firewall" && _elevationBroker is { } fwElevation
-            ? new ServerFirewallObservationCapability(appId, permissions, connection, _observationHttp, fwElevation, lifetime) : null,
+        appId.Value == "relaxkonos.firewall"
+            ? new ServerFirewallObservationCapability(appId, permissions, connection, _observationHttp, _elevationBroker, lifetime) : null,
         new ServerGuardianCapability(appId, permissions, connection, _guardian, lifetime),
         new ServerTunnelsCapability(appId, permissions, connection, _tunnels, lifetime),
         appId.Value == "relaxkonos.tunnels"
@@ -259,7 +259,6 @@ public sealed class ExternalAppContextFactory
         tailscale,
         appId.Value == "relaxkonos.tailscale" && _elevationBroker is { } tsElevation
             ? new ServerTailscaleObservationCapability(appId, permissions, connection, _observationHttp, tsElevation, lifetime) : null,
-        tailscale,
         new ServerApplicationDeploymentsCapability(appId, permissions, connection, _applicationDeployments, lifetime),
         databases,
         databases,
@@ -300,11 +299,7 @@ public sealed class ExternalAppContextFactory
         connection,
         ComponentCatalog.LaunchGate(appId.Value) is null ? null
             : new ExternalComponentDependencies(appId, fileSession, _componentLifecycle, _permissionRequests, _permissions, _activations, _windowManager, lifetime),
-        new ServerFilesCapability(appId, permissions,
-            (path, ct) => (sshFiles as IExplorerClient ?? _files).DownloadAsync(path, ct),
-            sshEndpoint is not null, sshEndpoint is not null || _session.CurrentServer?.Platform != RelaxKonOS.Protocol.Common.HostPlatformKind.Windows,
-            openedFile, sshEditor ? sshFiles! : _files, fileSession, _windowManager,
-            sshEditor, () => !lifetime.IsCancellationRequested && _sshSession.IsFileSourceCurrent(fileSource)),
+        serverFiles,
         appId.Value is "relaxkonos.notepad" or "relaxkonos.codeeditor"
             ? new EditorEncodingPreferences(_textEncoding, fileSession, appId.Value == "relaxkonos.codeeditor") : null,
         new ExternalFileApiAccess(appId, permissions, _session, _capabilities),
@@ -418,9 +413,9 @@ public sealed class ExternalAppContextFactory
         IServerRegistry Registry,
         IServerCertificates Certificates,
         IServerWebServers WebServers,
+        Func<IExternalAppWindowHandle, INativeWebSites>? NativeWebSites,
         IServerGit Git,
         IServerFileServices FileServices,
-        IServerFirewall Firewall,
         IServerFirewallObservation? FirewallObservation,
         IServerGuardian Guardian,
         IServerTunnels Tunnels,
@@ -431,7 +426,6 @@ public sealed class ExternalAppContextFactory
         IServerProxy Proxy,
         IExternalTailscale Tailscale,
         IServerTailscaleObservation? TailscaleObservation,
-        IServerTailscaleLogin TailscaleLogin,
         IServerApplicationDeployments ApplicationDeployments,
         IServerPostgreSql PostgreSql,
         IServerMySql MySql,

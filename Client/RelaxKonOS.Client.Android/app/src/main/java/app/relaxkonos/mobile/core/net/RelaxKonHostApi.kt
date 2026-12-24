@@ -35,8 +35,11 @@ interface RelaxKonHostGateway {
     suspend fun smbChange(serverUrl: String, accessToken: String, change: SmbChange, password: CharArray?): ApiResult<SmbReceipt>
 
     suspend fun firewallStatus(serverUrl: String, accessToken: String): ApiResult<FirewallStatus>
-    suspend fun firewallRules(serverUrl: String, accessToken: String): ApiResult<List<FirewallRule>>
-    suspend fun changeFirewall(serverUrl: String, accessToken: String, change: FirewallChange): ApiResult<FirewallResult>
+    suspend fun firewallPolicy(serverUrl: String, accessToken: String): ApiResult<FirewallPolicy>
+    suspend fun firewallRules(serverUrl: String, accessToken: String): ApiResult<FirewallRules>
+    suspend fun reviewFirewall(serverUrl: String, accessToken: String, change: FirewallChange, revision: String): ApiResult<FirewallReview>
+    suspend fun changeFirewall(serverUrl: String, accessToken: String, review: FirewallReview, id: java.util.UUID): ApiResult<FirewallResult>
+    suspend fun firewallReceipt(serverUrl: String, accessToken: String, kind: FirewallChangeKind, id: java.util.UUID): ApiResult<FirewallResult>
 
     suspend fun terminalSettings(serverUrl: String, accessToken: String, workspaceId: String): ApiResult<TerminalSettings>
     suspend fun saveTerminalSettings(serverUrl: String, accessToken: String, workspaceId: String, settings: TerminalSettings): ApiResult<TerminalSettings>
@@ -129,9 +132,24 @@ internal object RelaxKonHostApi : RelaxKonHostGateway {
             if (change.kind == SmbChangeKind.Password) JsonBody().secret("password", requireNotNull(password)) else null, SmbWire::receipt)
 
     override suspend fun firewallStatus(serverUrl: String, accessToken: String): ApiResult<FirewallStatus> = webPublishingRead(serverUrl, accessToken, FirewallRoutes.ROOT + "/status", FirewallWire::status)
-    override suspend fun firewallRules(serverUrl: String, accessToken: String): ApiResult<List<FirewallRule>> = webPublishingRead(serverUrl, accessToken, FirewallRoutes.ROOT + "/rules", FirewallWire::rules)
-    override suspend fun changeFirewall(serverUrl: String, accessToken: String, change: FirewallChange): ApiResult<FirewallResult> =
-        webPublishingCall(FirewallRoutes.method(change.kind), serverUrl, FirewallRoutes.route(change), accessToken, change.body(), FirewallWire::result)
+    override suspend fun firewallPolicy(serverUrl: String, accessToken: String): ApiResult<FirewallPolicy> =
+        webPublishingRead(serverUrl, accessToken, FirewallRoutes.ROOT + "/policy", FirewallWire::policy)
+    override suspend fun firewallRules(serverUrl: String, accessToken: String): ApiResult<FirewallRules> =
+        webPublishingRead(serverUrl, accessToken, FirewallRoutes.ROOT + "/rules", FirewallWire::rules)
+    override suspend fun reviewFirewall(serverUrl: String, accessToken: String, change: FirewallChange, revision: String) =
+        webPublishingCall("POST", serverUrl, "${FirewallRoutes.ROOT}/${change.route}/preview", accessToken,
+            FirewallWire.body(change.intent(revision))) { FirewallWire.preview(it, change, revision) }
+    override suspend fun changeFirewall(serverUrl: String, accessToken: String, review: FirewallReview, id: java.util.UUID): ApiResult<FirewallResult> {
+        require(review.blockers.isEmpty() && review.expiresAt?.isAfter(java.time.Instant.now()) == true)
+        val body = JsonBody().string("operationId", id.toString()).string("reviewId", requireNotNull(review.reviewId))
+            .raw("change", review.change.intent(review.revision).toString())
+        return webPublishingCall("POST", serverUrl, "${FirewallRoutes.ROOT}/${review.change.route}/apply",
+            accessToken, body) { FirewallWire.result(it, id) }
+    }
+    override suspend fun firewallReceipt(serverUrl: String, accessToken: String, kind: FirewallChangeKind, id: java.util.UUID): ApiResult<FirewallResult> {
+        val prefix = if (kind == FirewallChangeKind.Create) "" else "/policy"
+        return webPublishingRead(serverUrl, accessToken, "${FirewallRoutes.ROOT}$prefix/operations/$id") { FirewallWire.result(it, id) }
+    }
 
     override suspend fun terminalSettings(serverUrl: String, accessToken: String, workspaceId: String): ApiResult<TerminalSettings> =
         webPublishingRead(serverUrl, accessToken, TerminalSettingsWire.route(workspaceId), TerminalSettingsWire::parse)

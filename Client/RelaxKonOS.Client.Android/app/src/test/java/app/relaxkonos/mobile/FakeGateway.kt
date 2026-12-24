@@ -9,6 +9,12 @@ import app.relaxkonos.mobile.core.net.DeploymentSnapshot
 import app.relaxkonos.mobile.core.net.DeploymentRuntime
 import app.relaxkonos.mobile.core.net.DeploymentTemplate
 import app.relaxkonos.mobile.core.net.AuthTokens
+import app.relaxkonos.mobile.core.net.NginxNameReceipt
+import app.relaxkonos.mobile.core.net.NginxNameReview
+import app.relaxkonos.mobile.core.net.NginxNameIntent
+import app.relaxkonos.mobile.core.net.NginxObservation
+import app.relaxkonos.mobile.core.net.NginxInstance
+import app.relaxkonos.mobile.core.net.NginxSite
 import app.relaxkonos.mobile.core.net.DirectoryListing
 import app.relaxkonos.mobile.core.net.DownloadSink
 import app.relaxkonos.mobile.core.net.ElevationGrant
@@ -36,18 +42,18 @@ import java.io.InputStream
  */
 class FakeGateway : RelaxKonGateway {
     override suspend fun tailscaleStatus(serverUrl: String, accessToken: String): ApiResult<TailscaleStatus> = error("Unexpected Tailscale status")
-    override suspend fun prepareTailscaleLogin(serverUrl: String, accessToken: String, id: String): ApiResult<TailscaleLoginOperation> = error("Unexpected Tailscale login prepare")
-    override suspend fun executeTailscaleLogin(serverUrl: String, accessToken: String, id: String): ApiResult<TailscaleLoginOperation> = error("Unexpected Tailscale login execute")
+    override suspend fun prepareTailscaleLogin(serverUrl: String, accessToken: String, request: TailscalePlanRequest): ApiResult<TailscalePlan> = error("Unexpected Tailscale login prepare")
+    override suspend fun executeTailscaleLogin(serverUrl: String, accessToken: String, plan: TailscalePlan): ApiResult<TailscaleLoginOperation> = error("Unexpected Tailscale login execute")
     override suspend fun tailscaleLoginOperation(serverUrl: String, accessToken: String, id: String): ApiResult<TailscaleLoginOperation> = error("Unexpected Tailscale login operation")
     override suspend fun tailscaleLoginChallenge(serverUrl: String, accessToken: String, id: String): ApiResult<TailscaleLoginChallenge> = error("Unexpected Tailscale login challenge")
-    override suspend fun tailscaleLoginRecovery(serverUrl: String, accessToken: String, id: String): ApiResult<TailscaleLoginRecovery> = error("Unexpected Tailscale login recovery")
-    override suspend fun closeTailscaleLogin(serverUrl: String, accessToken: String, id: String, revision: String): ApiResult<TailscaleLoginOperation> = error("Unexpected Tailscale login close")
+    override suspend fun tailscaleLoginRecovery(serverUrl: String, accessToken: String, id: String): ApiResult<TailscaleRecovery> = error("Unexpected Tailscale login recovery")
+    override suspend fun closeTailscaleLogin(serverUrl: String, accessToken: String, id: String, reviewId: String): ApiResult<TailscaleLoginOperation> = error("Unexpected Tailscale login close")
     override suspend fun tailscaleControl(serverUrl: String, accessToken: String): ApiResult<TailscaleControl> = error("Unexpected Tailscale control")
-    override suspend fun prepareTailscale(serverUrl: String, accessToken: String, request: TailscalePlanRequest): ApiResult<TailscaleOperation> = error("Unexpected Tailscale prepare")
-    override suspend fun executeTailscale(serverUrl: String, accessToken: String, id: String): ApiResult<TailscaleOperation> = error("Unexpected Tailscale execute")
+    override suspend fun prepareTailscale(serverUrl: String, accessToken: String, request: TailscalePlanRequest): ApiResult<TailscalePlan> = error("Unexpected Tailscale prepare")
+    override suspend fun executeTailscale(serverUrl: String, accessToken: String, plan: TailscalePlan): ApiResult<TailscaleOperation> = error("Unexpected Tailscale execute")
     override suspend fun tailscaleOperation(serverUrl: String, accessToken: String, id: String): ApiResult<TailscaleOperation> = error("Unexpected Tailscale operation")
     override suspend fun tailscaleRecovery(serverUrl: String, accessToken: String, id: String): ApiResult<TailscaleRecovery> = error("Unexpected Tailscale recovery")
-    override suspend fun closeTailscale(serverUrl: String, accessToken: String, id: String, revision: String): ApiResult<TailscaleOperation> = error("Unexpected Tailscale close")
+    override suspend fun closeTailscale(serverUrl: String, accessToken: String, id: String, reviewId: String): ApiResult<TailscaleOperation> = error("Unexpected Tailscale close")
     var onManagedRuntime: (suspend (String, String, JsonBody?, String?) -> ApiResult<String>)? = null
     override suspend fun managedRuntime(serverUrl: String, accessToken: String, method: String, route: String,
         body: JsonBody?, key: String?): ApiResult<String> = requireHandler(onManagedRuntime, "managedRuntime")(method, route, body, key)
@@ -91,6 +97,8 @@ class FakeGateway : RelaxKonGateway {
     override suspend fun rollbackHostSettings(serverUrl: String, accessToken: String, id: String, expectedRevision: String) = requireHandler(onHostRollback, "hostRollback")(id, expectedRevision)
 
     var onGuardianStatus: (suspend () -> ApiResult<GuardianStatus>)? = null
+    var onGuardianBackup: (suspend (String) -> ApiResult<ByteArray>)? = null
+    var onGuardianRestore: (suspend (ByteArray) -> ApiResult<String>)? = null
     var onGuardianWorkloads: (suspend () -> ApiResult<List<GuardianWorkload>>)? = null
     var onGuardianDefinition: (suspend (String) -> ApiResult<GuardianDefinitionResult>)? = null
     var onGuardianLogs: (suspend (String) -> ApiResult<List<GuardianLog>>)? = null
@@ -98,6 +106,8 @@ class FakeGateway : RelaxKonGateway {
     var onGuardianAction: (suspend (String, String) -> ApiResult<GuardianOperation>)? = null
     var onGuardianDelete: (suspend (String) -> ApiResult<GuardianOperation>)? = null
     override suspend fun guardianStatus(serverUrl: String, accessToken: String) = requireHandler(onGuardianStatus, "guardianStatus")()
+    override suspend fun guardianBackup(serverUrl: String, accessToken: String, id: String) = requireHandler(onGuardianBackup, "guardianBackup")(id)
+    override suspend fun guardianRestore(serverUrl: String, accessToken: String, data: ByteArray) = requireHandler(onGuardianRestore, "guardianRestore")(data)
     override suspend fun guardianWorkloads(serverUrl: String, accessToken: String) = requireHandler(onGuardianWorkloads, "guardianWorkloads")()
     override suspend fun guardianDefinition(serverUrl: String, accessToken: String, id: String) = requireHandler(onGuardianDefinition, "guardianDefinition")(id)
     override suspend fun guardianLogs(serverUrl: String, accessToken: String, id: String) = requireHandler(onGuardianLogs, "guardianLogs")(id)
@@ -124,6 +134,9 @@ class FakeGateway : RelaxKonGateway {
     override suspend fun dockerContainerStats(serverUrl: String, accessToken: String, id: String) = onDockerContainerStats(id)
     override suspend fun dockerNetworkDetails(serverUrl: String, accessToken: String, id: String) = onDockerNetworkDetails(id)
     override suspend fun dockerVolumeDetails(serverUrl: String, accessToken: String, name: String) = onDockerVolumeDetails(name)
+    override suspend fun dockerContainerReview(serverUrl: String, accessToken: String, change: DockerResourceChange, target: DockerContainerDetails) =
+        ApiResult.Success(DockerContainerReview(java.util.UUID.randomUUID().toString(), target.id, target.name, target.state,
+            requireNotNull(change.nativeAction), change.value, change.force, "A".repeat(64), System.currentTimeMillis() / 1000 + 300, "B".repeat(64)))
     override suspend fun dockerResourceChange(serverUrl: String, accessToken: String, change: DockerResourceChange) = onDockerResourceChange(change)
     override suspend fun dockerContainers(serverUrl: String, accessToken: String) = onDockerContainers()
     override suspend fun dockerImages(serverUrl: String, accessToken: String) = onDockerImages()
@@ -138,6 +151,8 @@ class FakeGateway : RelaxKonGateway {
     var onDockerUpdateMirror: (String, DockerMirrorRequest) -> ApiResult<DockerImageMirror> = { _, _ -> error("Unexpected mirror update") }
     var onDockerDeleteMirror: (String) -> ApiResult<Unit> = { error("Unexpected mirror delete") }
     var onDockerSelectMirror: (String?) -> ApiResult<Unit> = { error("Unexpected mirror select") }
+    var onDockerInventory: suspend () -> ApiResult<DockerInventory> = { ApiResult.Transport(null) }
+    override suspend fun dockerInventory(serverUrl: String, accessToken: String) = onDockerInventory()
     override suspend fun dockerStatus(serverUrl: String, accessToken: String) = onDockerStatus()
     override suspend fun dockerEngineAction(serverUrl: String, accessToken: String, action: DockerEngineAction, confirmed: Boolean) = onDockerEngineAction(action, confirmed)
     override suspend fun dockerMirrors(serverUrl: String, accessToken: String) = onDockerMirrors()
@@ -189,11 +204,19 @@ class FakeGateway : RelaxKonGateway {
     var onAlertDetail: ((String) -> ApiResult<OperationalAlertDetail>)? = null
     override suspend fun alertDetail(serverUrl: String, accessToken: String, id: String) = onAlertDetail?.invoke(id) ?: error("Unexpected alert detail")
     var onFirewallStatus: (() -> ApiResult<FirewallStatus>)? = null
-    var onFirewallRules: (suspend () -> ApiResult<List<FirewallRule>>)? = null
+    var onFirewallRules: (suspend () -> ApiResult<FirewallRules>)? = null
     var onChangeFirewall: ((FirewallChange) -> ApiResult<FirewallResult>)? = null
     override suspend fun firewallStatus(serverUrl: String, accessToken: String) = onFirewallStatus?.invoke() ?: error("Unexpected firewall status")
+    override suspend fun firewallPolicy(serverUrl: String, accessToken: String) = ApiResult.Success(FirewallPolicy("B".repeat(64), true))
     override suspend fun firewallRules(serverUrl: String, accessToken: String) = onFirewallRules?.invoke() ?: error("Unexpected firewall rules")
-    override suspend fun changeFirewall(serverUrl: String, accessToken: String, change: FirewallChange) = onChangeFirewall?.invoke(change) ?: error("Unexpected firewall change")
+    var firewallBlockers: List<String> = emptyList()
+    override suspend fun reviewFirewall(serverUrl: String, accessToken: String, change: FirewallChange, revision: String) =
+        ApiResult.Success(FirewallReview(change, revision, "review", java.time.Instant.now().plusSeconds(60), firewallBlockers))
+    override suspend fun changeFirewall(serverUrl: String, accessToken: String, review: FirewallReview, id: java.util.UUID) =
+        onChangeFirewall?.invoke(review.change) ?: error("Unexpected firewall change")
+    var firewallReceiptResult = FirewallResult(true, "")
+    override suspend fun firewallReceipt(serverUrl: String, accessToken: String, kind: FirewallChangeKind, id: java.util.UUID) =
+        ApiResult.Success(firewallReceiptResult)
     var onProxySettings: suspend () -> ApiResult<ProxySettings> = { error("Unexpected proxy diagnostic call") }
     override suspend fun proxySettings(serverUrl: String, accessToken: String): ApiResult<ProxySettings> = onProxySettings()
     var onProxyRecovery: suspend () -> ApiResult<ProxyRecovery> = { error("Unexpected proxy diagnostic call") }
@@ -232,6 +255,10 @@ class FakeGateway : RelaxKonGateway {
     override suspend fun deleteProxyProfile(serverUrl: String, accessToken: String, id: String): ApiResult<Unit> = error("Unexpected proxy call")
     override suspend fun applyProxyConfiguration(serverUrl: String, accessToken: String, id: String, yaml: String): ApiResult<Unit> = error("Unexpected proxy call")
     var onImportProxySubscription: suspend (ProxyImportRequest) -> ApiResult<ProxySubscription> = { _ -> error("Unexpected proxy call") }
+    var onBackupSubscription: suspend (String) -> ApiResult<ByteArray> = { ApiResult.Transport(null) }
+    var onRestoreSubscription: suspend (SubscriptionRestore) -> ApiResult<ProxySubscription> = { ApiResult.Transport(null) }
+    override suspend fun backupProxySubscription(serverUrl: String, accessToken: String, id: String) = onBackupSubscription(id)
+    override suspend fun restoreProxySubscription(serverUrl: String, accessToken: String, request: SubscriptionRestore) = onRestoreSubscription(request)
     override suspend fun importProxySubscription(serverUrl: String, accessToken: String, request: ProxyImportRequest): ApiResult<ProxySubscription> = onImportProxySubscription(request)
     override suspend fun selectProxyNode(serverUrl: String, accessToken: String, group: String, proxy: String): ApiResult<Unit> = error("Unexpected proxy call")
     override suspend fun setProxyRouting(serverUrl: String, accessToken: String, mode: ProxyRoutingMode): ApiResult<Unit> = error("Unexpected proxy call")
@@ -239,6 +266,12 @@ class FakeGateway : RelaxKonGateway {
     override suspend fun testProxyDelay(serverUrl: String, accessToken: String, group: String, proxy: String, url: String, timeout: Int): ApiResult<ProxyDelay> = onTestProxyDelay(group, proxy, url, timeout)
 
     var onSquidConfiguration: suspend () -> ApiResult<SquidSnapshot> = { error("Unexpected Squid call") }
+    override suspend fun squidListenerPreview(serverUrl: String, accessToken: String, target: SquidListenerTarget, port: Int): ApiResult<SquidListenerReview> = error("Unexpected listener call")
+    override suspend fun squidListenerValidate(serverUrl: String, accessToken: String, review: SquidListenerReview): ApiResult<SquidListenerReport> = error("Unexpected listener call")
+    override suspend fun squidListenerApply(serverUrl: String, accessToken: String, report: SquidListenerReport): ApiResult<SquidListenerReceipt> = error("Unexpected listener call")
+    override suspend fun squidListenerReceipt(serverUrl: String, accessToken: String, id: String): ApiResult<SquidListenerReceipt> = error("Unexpected listener call")
+    var onSquidNative: suspend () -> ApiResult<SquidNativeConfiguration> = { ApiResult.Transport(null) }
+    override suspend fun squidNativeConfiguration(serverUrl: String, accessToken: String) = onSquidNative()
     override suspend fun squidConfiguration(serverUrl: String, accessToken: String): ApiResult<SquidSnapshot> = onSquidConfiguration()
     var onSquidPreview: suspend (SquidConfiguration) -> ApiResult<SquidPreview> = { _ -> error("Unexpected Squid call") }
     override suspend fun squidPreview(serverUrl: String, accessToken: String, configuration: SquidConfiguration): ApiResult<SquidPreview> = onSquidPreview(configuration)
@@ -345,16 +378,38 @@ class FakeGateway : RelaxKonGateway {
     override suspend fun certificateOperation(serverUrl: String, accessToken: String, id: String) = onCertificateOperation(id)
     override suspend fun cancelCertificateOperation(serverUrl: String, accessToken: String, id: String) = onCertificateCancel(id)
     var onWebSites: (suspend (String) -> ApiResult<List<WebServerSite>>)? = null
-    override suspend fun webServerSites(serverUrl: String, accessToken: String, instanceId: String): ApiResult<List<WebServerSite>> = requireNotNull(onWebSites)(instanceId)
+    override suspend fun webServerPublications(serverUrl: String, accessToken: String, instanceId: String) =
+        when (val result = requireNotNull(onWebSites)(instanceId)) {
+            is ApiResult.Success -> ApiResult.Success(NginxPublicationRecords(result.value, "a".repeat(64)))
+            is ApiResult.Problem -> result
+            is ApiResult.Transport -> result
+        }
     var onSaveWebSite: (suspend (String, WebServerSiteRequest) -> ApiResult<WebServerSite>)? = null
     var onDeleteWebSite: (suspend (String, String, String) -> ApiResult<Unit>)? = null
-    override suspend fun saveWebServerSite(serverUrl: String, accessToken: String, instanceId: String, request: WebServerSiteRequest): ApiResult<WebServerSite> = requireNotNull(onSaveWebSite)(instanceId, request)
-    override suspend fun deleteWebServerSite(serverUrl: String, accessToken: String, instanceId: String, siteId: String, expectedUpdatedAt: String): ApiResult<Unit> = requireNotNull(onDeleteWebSite)(instanceId, siteId, expectedUpdatedAt)
+    override suspend fun previewPublication(serverUrl: String, accessToken: String, intent: PublicationIntent) =
+        ApiResult.Success(PublicationReview(intent, "b".repeat(64), java.time.Instant.now().epochSecond + 300))
+    override suspend fun commitPublication(serverUrl: String, accessToken: String, review: PublicationReview): ApiResult<WebServerSite?> {
+        val intent = review.intent
+        intent.definition?.let { return requireNotNull(onSaveWebSite)(intent.instance, it) }
+        val site = requireNotNull(intent.withdrawn)
+        return when (val result = requireNotNull(onDeleteWebSite)(intent.instance, site.id, site.updatedAt)) {
+            is ApiResult.Success -> ApiResult.Success(null)
+            is ApiResult.Problem -> result
+            is ApiResult.Transport -> result
+        }
+    }
     var onWebDiscover: () -> ApiResult<List<WebServer>> = { ApiResult.Success(emptyList()) }
     var onWebStatus: (String) -> ApiResult<WebServerStatus> = { ApiResult.Transport(null) }
     override suspend fun webServerStatus(serverUrl: String, accessToken: String, instanceId: String) = onWebStatus(instanceId)
     var onWebLifecycle: (String, WebServerAction, String) -> ApiResult<WebServerOperation> = { _, _, _ -> ApiResult.Transport(null) }
     var onWebOperation: (String) -> ApiResult<WebServerOperation> = { ApiResult.Transport(null) }
+    override suspend fun previewNativeName(serverUrl: String, accessToken: String, intent: NginxNameIntent): ApiResult<NginxNameReview> = ApiResult.Transport(null)
+    override suspend fun applyNativeName(serverUrl: String, accessToken: String, review: NginxNameReview, id: String): ApiResult<NginxNameReceipt> = ApiResult.Transport(null)
+    override suspend fun nativeNameReceipt(serverUrl: String, accessToken: String, id: String): ApiResult<NginxNameReceipt> = ApiResult.Transport(null)
+    override suspend fun nativeNginx(serverUrl: String, accessToken: String): ApiResult<NginxObservation<NginxInstance>> =
+        ApiResult.Transport(null)
+    override suspend fun nativeNginxSites(serverUrl: String, accessToken: String, ref: String): ApiResult<NginxObservation<NginxSite>> =
+        ApiResult.Transport(null)
     override suspend fun discoverWebServers(serverUrl: String, accessToken: String): ApiResult<List<WebServer>> = onWebDiscover()
     override suspend fun webServerCandidates(serverUrl: String, accessToken: String): ApiResult<List<WebServerCandidate>> = ApiResult.Success(emptyList())
     override suspend fun webServerInstallCatalog(serverUrl: String, accessToken: String): ApiResult<WebServerInstallCatalog> = ApiResult.Success(WebServerInstallCatalog(null, null, emptyList(), ""))
@@ -417,6 +472,8 @@ class FakeGateway : RelaxKonGateway {
     override suspend fun cancelDeploymentOperation(serverUrl: String, accessToken: String, operationId: String, idempotencyKey: String) =
         onCancelDeploymentOperation(serverUrl, accessToken, operationId, idempotencyKey)
 
+    override suspend fun exportDeploymentDescriptor(serverUrl: String, accessToken: String, id: String) = ApiResult.Transport(null)
+    override suspend fun restoreDeploymentDescriptor(serverUrl: String, accessToken: String, file: DeploymentDescriptor) = ApiResult.Transport(null)
     override suspend fun deploymentApplications(serverUrl: String, accessToken: String) =
         requireNotNull(onDeploymentApplications)(serverUrl, accessToken)
     override suspend fun deploymentSnapshot(serverUrl: String, accessToken: String, applicationId: String) =

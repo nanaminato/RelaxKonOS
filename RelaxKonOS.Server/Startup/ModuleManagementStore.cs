@@ -416,6 +416,34 @@ internal sealed partial class ModuleManagementStore : IDisposable
             Commit(_document with { Operations = operations });
         }
     }
+    internal static FileStream? AcquireOfflineOwnership(string root)
+    {
+        var path = Path.Combine(root, "data", "module-management", "host.lock");
+        if (!File.Exists(path) || (File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0)
+            throw new InvalidDataException("Missing managed host lock.");
+        try { return new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None); }
+        catch (IOException e) when (e.HResult == 11 || (e.HResult & 0xffff) == 32) { return null; }
+    }
+
+    // The offline owner must already hold the existing host.lock. It never initializes or
+    // reconciles module state, replaces a package or resolves an unfinished management plan.
+    internal static bool AllowsOfflineExecution(IConfiguration configuration, string root, string moduleId)
+    {
+        var path = Path.Combine(root, "data", "module-management", "state.json");
+        if (!File.Exists(path) || File.Exists(ModulePackageStartupGuard.PathFor(root))
+            || (configuration["ModuleManagement:Mode"] ?? "normal") != "normal") return false;
+        var state = ReadDocument(path);
+        if (!state.EnabledIds.Contains(moduleId, StringComparer.Ordinal)
+            || state.Operations.Any(op => op.State is ServerModuleOperationState.Prepared or ServerModuleOperationState.Applying
+                or ServerModuleOperationState.Verifying or ServerModuleOperationState.RecoveryRequired)) return false;
+        return (configuration["ModuleManagement:Authority"] ?? "deployment") switch
+        {
+            "managed" => !configuration.GetSection("Modules").GetChildren().Any(),
+            "deployment" => ServerModules.Create(configuration).EnabledIds.Contains(moduleId),
+            _ => false,
+        };
+    }
+
     private Document Read() => ReadDocument(_path);
     private static Document ReadDocument(string path)
     {

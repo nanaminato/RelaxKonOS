@@ -25,6 +25,13 @@ public static partial class PrivilegedOperationExecutor
             return Fail(64, PrivilegedProblemCode.InvalidRequest, "operation id is required");
         if (request.Correlation is not { } correlation || !correlation.IsValid())
             return Fail(64, PrivilegedProblemCode.InvalidRequest, "valid correlation metadata is required");
+        if (request.Operation is PrivilegedOperationKind.SquidPublishListener or PrivilegedOperationKind.SquidListenerReceipt)
+            return await SquidListenerPublication.ExecuteAsync(request);
+        if (request.SquidPublication != null) return Fail(64, PrivilegedProblemCode.InvalidRequest, "Unexpected Squid publication");
+        if (request.Operation is PrivilegedOperationKind.FrpcPublishService or PrivilegedOperationKind.FrpcPreviewService or
+            PrivilegedOperationKind.FrpcPublicationStatus)
+            return await LinuxFrpServiceManager.PublishAsync(request);
+        if (request.FrpcPublication != null) return Fail(64, PrivilegedProblemCode.InvalidRequest, "Unexpected frpc publication");
         if (request.Operation == PrivilegedOperationKind.FrpcObserveService)
             return await FrpcObservationOperation.DispatchAsync(request, policy.WindowsRuntimes);
         if (request.FrpcQuery != null) return Fail(64, PrivilegedProblemCode.InvalidRequest, "Unexpected frpc query");
@@ -186,12 +193,18 @@ public static partial class PrivilegedOperationExecutor
                 return OperatingSystem.IsWindows()
                     ? await WindowsManagedRuntimeHost.PinnedNginxAsync(request, policy.WindowsRuntimes)
                     : Fail(64, PrivilegedProblemCode.UnsupportedOperation, "nginx archive host unsupported");
+            case PrivilegedOperationKind.NginxReviewSite or PrivilegedOperationKind.NginxPublishSite
+                or PrivilegedOperationKind.NginxSiteReceipt:
+                return OperatingSystem.IsLinux() ? await NginxNativePublication.ExecuteAsync(request)
+                    : Fail(64, PrivilegedProblemCode.UnsupportedOperation, "nginx system publishing unavailable");
+            case PrivilegedOperationKind.NginxObserveSites:
+                return await NginxNativeInventory.ReadAsync(request);
             case PrivilegedOperationKind.SquidObserveRuntime:
                 return await SquidObservationOperation.RuntimeAsync(request, SquidLinuxSource.InspectInstanceAsync,
-                    new SquidLinuxSource(), HasPendingSquidPackage);
+                    new SquidLinuxSource(), SquidLinuxSource.ListenerMarker, HasPendingSquidPackage);
             case PrivilegedOperationKind.SquidObserveConfiguration:
                 return await SquidObservationOperation.ExecuteAsync(request, SquidLinuxSource.ObserveInstanceAsync);
-            case PrivilegedOperationKind.SquidStatus or PrivilegedOperationKind.SquidApplyConfiguration
+            case PrivilegedOperationKind.SquidStatus
                 or PrivilegedOperationKind.SquidConfigurationReceipt or PrivilegedOperationKind.SquidLifecycleReceipt or PrivilegedOperationKind.SquidTrackedLifecycle
                 or PrivilegedOperationKind.SquidAccountReceipt
                 or PrivilegedOperationKind.SquidValidateConfiguration or PrivilegedOperationKind.SquidAccountsRead or PrivilegedOperationKind.SquidAccountMutate:
@@ -437,11 +450,13 @@ public static partial class PrivilegedOperationExecutor
                 PrivilegedOperationKind.SmbDetect => await DetectSmbAsync(),
                 PrivilegedOperationKind.SmbPackageInstall => await InstallSambaPackageAsync(),
                 PrivilegedOperationKind.SmbServiceAction => await ApplySmbServiceActionAsync(request.SmbServiceAction),
-                PrivilegedOperationKind.SmbPreviewLinuxPatch => request.OperationId is { } previewId &&
+                PrivilegedOperationKind.SmbPublishLinuxDescription when OperatingSystem.IsLinux() =>
+                    await PublishSambaDescriptionAsync(request),
+                PrivilegedOperationKind.SmbPreviewLinuxPatch when OperatingSystem.IsLinux() => request.OperationId is { } previewId &&
                     previewId != Guid.Empty && request.SmbLinuxPatch is { } patch && patch.IsValid() &&
                     request == new PrivilegedOperationRequest(request.Operation, OperationId: previewId,
                         Correlation: request.Correlation, Version: request.Version, SmbLinuxPatch: patch)
-                    ? SmbOutput(await RelaxKonOS.Server.FileServices.SambaNativeObservation.PreviewAsync(patch, CancellationToken.None))
+                    ? await ReviewSambaAsync(patch)
                     : Fail(64, PrivilegedProblemCode.InvalidRequest, "invalid Samba preview request"),
                 PrivilegedOperationKind.SmbObserveLinuxShares => SmbOutput(await RelaxKonOS.Server.FileServices.SambaNativeObservation.ReadAsync(CancellationToken.None)),
                 PrivilegedOperationKind.SmbReadUsers => await ReadSambaUsersAsync(),

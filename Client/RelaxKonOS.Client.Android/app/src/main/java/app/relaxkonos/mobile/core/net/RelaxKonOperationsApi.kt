@@ -18,6 +18,8 @@ interface RelaxKonOperationsGateway {
     suspend fun scriptSubmit(serverUrl: String, accessToken: String, request: ScriptRequest, key: String): ApiResult<ScriptTaskResult> = ApiResult.Transport("Scripts unavailable.")
     suspend fun scriptCancel(serverUrl: String, accessToken: String, id: String): ApiResult<ScriptTaskResult> = ApiResult.Transport("Scripts unavailable.")
     suspend fun guardianStatus(serverUrl: String, accessToken: String): ApiResult<GuardianStatus>
+    suspend fun guardianBackup(serverUrl: String, accessToken: String, id: String): ApiResult<ByteArray>
+    suspend fun guardianRestore(serverUrl: String, accessToken: String, data: ByteArray): ApiResult<String>
     suspend fun guardianWorkloads(serverUrl: String, accessToken: String): ApiResult<List<GuardianWorkload>>
     suspend fun guardianDefinition(serverUrl: String, accessToken: String, id: String): ApiResult<GuardianDefinitionResult>
     suspend fun guardianLogs(serverUrl: String, accessToken: String, id: String): ApiResult<List<GuardianLog>>
@@ -82,6 +84,11 @@ internal object RelaxKonOperationsApi : RelaxKonOperationsGateway {
 
     override suspend fun guardianStatus(serverUrl: String, accessToken: String): ApiResult<GuardianStatus> =
         guardianCall("GET", serverUrl, GuardianRoutes.STATUS, accessToken, null, GuardianWire::status)
+    override suspend fun guardianBackup(serverUrl: String, accessToken: String, id: String) =
+        guardianCall("POST", serverUrl, GuardianRoutes.backup(id), accessToken, JsonBody(), GuardianWire::backup)
+    override suspend fun guardianRestore(serverUrl: String, accessToken: String, data: ByteArray) =
+        guardianCall("POST", serverUrl, GuardianRoutes.RESTORE, accessToken,
+            JsonBody().string("data", GuardianWire.encodeBackup(data)), GuardianWire::restored)
     override suspend fun guardianWorkloads(serverUrl: String, accessToken: String): ApiResult<List<GuardianWorkload>> =
         guardianCall("GET", serverUrl, GuardianRoutes.WORKLOADS, accessToken, null, GuardianWire::workloads)
     override suspend fun guardianDefinition(serverUrl: String, accessToken: String, id: String): ApiResult<GuardianDefinitionResult> =

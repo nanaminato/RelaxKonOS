@@ -209,9 +209,6 @@ public static class Bootstrapper
             .AddHttpMessageHandler(sp => new NetworkDiagnosticsHandler(sp.GetRequiredService<NetworkDiagnosticsService>(), "process-guardian"))
             .AddHttpMessageHandler<AcceptLanguageHandler>()
             .AddRelaxKonOsAuthentication();
-        services.AddHttpClient<RelaxKonOS.AppSDK.IServerFirewall, RelaxKonOS.Client.Apps.Firewall.RemoteFirewallClient>()
-            .AddHttpMessageHandler(sp => new NetworkDiagnosticsHandler(sp.GetRequiredService<NetworkDiagnosticsService>(), "firewall"))
-            .AddHttpMessageHandler<AcceptLanguageHandler>();
         // Certificates（证书管理器）与 WebServers（Web 服务器管理器）：typed HttpClient（JWT from IAuthSession，与 Firewall 同模式）。
         // 长时操作通过 Idempotency-Key + 操作轮询跟踪；私钥/ACME 账户与 shell 文本均不通过 HTTP 暴露。
         services.AddHttpClient<RelaxKonOS.AppSDK.IServerCertificates, RelaxKonOS.Client.Apps.Certificates.RemoteCertificateClient>()
@@ -385,8 +382,6 @@ public static class Bootstrapper
         services.AddHttpClient<RelaxKonOS.AppSDK.IServerSquid, RelaxKonOS.Client.Apps.Squid.RemoteSquidClient>()
             .AddHttpMessageHandler<AcceptLanguageHandler>();
         services.AddHttpClient<RelaxKonOS.Client.Apps.Tailscale.RemoteTailscaleClient>().AddRelaxKonOsAuthentication();
-        services.AddHttpClient<RelaxKonOS.Client.Apps.Tailscale.RemoteTailscaleLoginClient>().AddRelaxKonOsAuthentication();
-        services.AddTransient<RelaxKonOS.AppSDK.IServerTailscaleLogin>(services => services.GetRequiredService<RelaxKonOS.Client.Apps.Tailscale.RemoteTailscaleLoginClient>());
         services.AddTransient<RelaxKonOS.AppSDK.IServerTailscale>(services => services.GetRequiredService<RelaxKonOS.Client.Apps.Tailscale.RemoteTailscaleClient>());
         services.AddSingleton<RelaxKonOS.AppSDK.ITailscaleOperationReferences, RelaxKonOS.Client.Apps.Tailscale.TailscaleOperationReferences>();
         services.AddSingleton<RelaxKonOS.Client.Apps.AppInstaller.AppInstallerApp>();

@@ -355,6 +355,7 @@ class AppContainer(context: Context) {
     val installations = app.relaxkonos.mobile.data.InstallationRepository(gateway, session, elevations, operationIndex,
         app.relaxkonos.mobile.data.InstallationRequestJournal(
             app.relaxkonos.mobile.data.FileInstallationRequestStorage(appContext.noBackupFilesDir)))
+    val nativeNginx = app.relaxkonos.mobile.data.NativeNginxRepository(gateway, session, elevations, appContext.noBackupFilesDir)
     val webServers = app.relaxkonos.mobile.data.WebServerRepository(gateway, session, elevations, operationIndex,
         app.relaxkonos.mobile.data.WebServerRequestJournal(
             app.relaxkonos.mobile.data.FileWebServerRequestStorage(appContext.noBackupFilesDir)))

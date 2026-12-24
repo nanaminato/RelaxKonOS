@@ -8,6 +8,16 @@ using RelaxKonOS.ServerModule.Terminal;
 
 switch (args)
 {
+    case ["tailscale-recovery-console", var peer]:
+        Environment.ExitCode = await RelaxKonOS.Server.Tailscale.TailscaleRecoveryConsole.RunAsync(peer); return;
+    case ["subscription-refresh-once"]:
+        Environment.ExitCode = await SubscriptionRefreshHost.RunAsync(); return;
+    case ["postgresql-backup-once"]:
+        Environment.ExitCode = await PostgreSqlBackupHost.RunAsync(); return;
+    case ["certificate-renewal-once"]:
+        Environment.ExitCode = await CertificateRenewalHost.RunAsync(); return;
+    case ["proxy-expiry-worker"]:
+        Environment.ExitCode = await ProxyExpiryHost.RunAsync(); return;
     case ["terminal-worker"]:
         Environment.ExitCode = await LinuxTerminalWorker.RunLocalAsync(RelaxKonOS.PrivilegedHelper.TerminalUserEnvironment.Linux); return;
     case ["mihomo-version-worker"]:

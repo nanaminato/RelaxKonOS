@@ -84,11 +84,13 @@ internal object RelaxKonHttpTransport {
         accessToken: String?,
         body: JsonBody?,
         headers: Map<String, String> = emptyMap(),
+        sensitive: Boolean = false,
     ): ApiResult<String> = withContext(Dispatchers.IO) {
         var connection: HttpURLConnection? = null
         try {
             connection = openConnection(serverUrl, path, method, accessToken)
             connection.instanceFollowRedirects = false
+            if (sensitive) connection.useCaches = false
             for ((name, value) in headers) {
                 connection.setRequestProperty(name, value)
             }
@@ -104,6 +106,10 @@ internal object RelaxKonHttpTransport {
             if (code !in 200..299) {
                 return@withContext readProblem(connection, code)
             }
+            if (sensitive && (connection.getHeaderField("Cache-Control").orEmpty().split(',').none {
+                    it.trim().equals("no-store",ignoreCase = true)
+                } || !connection.getHeaderField("Referrer-Policy").equals("no-referrer",ignoreCase = true)))
+                return@withContext ApiResult.Transport("Missing private response headers")
             ApiResult.Success(connection.inputStream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty())
         } catch (error: CancellationException) {
             throw error
@@ -121,6 +127,7 @@ internal object RelaxKonHttpTransport {
         accessToken: String?,
         readTimeoutMillis: Int = READ_TIMEOUT_MILLIS,
     ): HttpURLConnection {
+        require(path.startsWith("/") && !path.startsWith("//")) { "Expected a server-relative API path" }
         val url = URL(serverUrl.trim().trimEnd('/') + path)
         return (url.openConnection() as HttpURLConnection).apply {
             ServerCertificateTrust.configure(this)

@@ -44,9 +44,9 @@ public interface IExternalAppContext
     IServerRegistry Registry { get; }
     IServerCertificates Certificates { get; }
     IServerWebServers WebServers { get; }
+    Func<IExternalAppWindowHandle, INativeWebSites>? NativeWebSites { get; }
     IServerGit Git { get; }
     IServerFileServices FileServices { get; }
-    IServerFirewall Firewall { get; }
     IServerFirewallObservation? FirewallObservation { get; }
     IServerGuardian Guardian { get; }
     IServerTunnels Tunnels { get; }
@@ -57,7 +57,6 @@ public interface IExternalAppContext
     IServerProxy Proxy { get; }
     IExternalTailscale Tailscale { get; }
     IServerTailscaleObservation? TailscaleObservation { get; }
-    IServerTailscaleLogin TailscaleLogin { get; }
     IServerPostgreSql PostgreSql { get; }
     IServerMySql MySql { get; }
     IServerDatabaseObservation? DatabaseObservation { get; }
