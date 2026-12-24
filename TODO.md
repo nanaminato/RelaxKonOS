@@ -6,7 +6,7 @@
 
 - 桌面交互待办：支持将文件与文件夹拖拽到桌面。
 - 物理 Windows ARM64 原生桌面、预装与 WebView2 验收；物理 Linux ARM64 桌面启动与预装验收。
-- Android 端补跑 Kotlin 单测并同步各领域原生观察契约。
+- Android 各领域原生观察契约与实机验证，见 [Android 文档](Client/RelaxKonOS.Client.Android/docs/README.md)。
 
 ## 服务端模块与外置分发
 
@@ -16,9 +16,9 @@
 ## 无状态化与卸载解耦
 
 - 详见 [内置应用无状态化与独立运行规范 §6](docs/platform/RelaxKonOS.StatelessApplications.Design.md#6-当前待补齐缺口)：
-  - Linux 实机补验 Squid `bwrap` 沙箱校验与受控代理探针、FRPC 独立服务 IPC 与流量切换、持续任务跨停服周期验证。
-  - WindowsSystem、WindowsUser、LinuxUser 模式的五维解耦卸载与重装实机闭环（LinuxSystem 已在 Ubuntu 26.04 LTS 完成）。
-  - Docker / Tailscale 等其余领域旧写路由下线与跨端同步。
+  - 补验 SMB 原生权限、移除与 Windows 发布，扩展 Nginx 限定域名以外的原生写入，补验 TLS 和补偿、Squid 断电恢复、FRPC Windows 独立服务、非回环发布和 Helper 断电恢复、Windows 续期及订阅调度、其余持续任务跨停服验证、订阅与部署定义的原生文件选择和跨端互导、其他业务状态恢复界面及端点。
+  - 四种安装模式的保留与清空重装、LinuxUser 的 Guardian 跨停服和书签跨清空恢复已通过。Linux 系统版 FRP 已验显式选择、保留配置和中断重试，Guardian 已验保留运行与两种重装交接。其余独立执行器交接、组件中断恢复及整机重启待验，见[逐项记录](docs/platform/RelaxKonOS.StatelessApplications.Acceptance.md)。
+  - Docker 受审发布、项目四种动作、独立容器七种变更、工作区控制权切换和 Firewall 原生读取已在 Ubuntu 系统版实测。补齐 Firewall 条件执行与失联恢复、Docker / Tailscale 等其余领域旧写路由下线与跨端同步。
 
 ## 平台与应用专项
 

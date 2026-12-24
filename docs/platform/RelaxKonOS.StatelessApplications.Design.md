@@ -107,21 +107,21 @@ sequenceDiagram
 | **WebServers (Nginx)** | 从启动参数与真实配置入口递归解析 `include` 文件图，以 `server` 块为观察单位（脱离 `sites.json`） | 保留注释、顺序与未知指令；复杂正则/变量/共享 include 降级只读；仅支持唯一可定位字段的最小补丁 + 校验 + 重载 + HTTP/TLS 探测；删除不删目录与共享证书 |
 | **FileServices (SMB)** | Linux 解析实际 `smb.conf` 及可达 `include`；Windows 分离读取共享属性、共享安全描述符与 NTFS ACL | Linux 经 `testparm` 校验并保真局部修改；所有权台账仅作清理依据而非可见性前提，禁止为改说明重建共享；常规枚举与自动清理候选分离 |
 | **Docker** | 以授权 Engine 身份实时观察容器、镜像、网络、卷；Compose 标签仅作项目线索 | Compose 原文件缺失时保留容器只读观察，禁用依赖完整定义的重建与批量清理；禁止反向生成覆盖源文件；默认不删共享卷与外部网络 |
-| **Firewall** | Linux UFW 与 Windows 防火墙按原生规则身份与 `RuleSetRevision` 观察与预览 | 已下线按数字序号写路由（`PUT/DELETE /rules/{number}`）；执行前重枚举定位并拒绝重排/重复歧义；启停与默认策略独立评审防失联；自动规则按创建方与引用计数隔离 |
+| **Firewall** | Linux UFW 与 Windows 防火墙按原生规则身份与 `RuleSetRevision` 观察与预览 | 规则和策略按独立修订评审，已下线按序号写入、直接创建、启停和默认策略的旧路由；执行前重枚举定位并拒绝重排/重复歧义；启停与默认策略独立评审防失联；自动规则按创建方与引用计数隔离 |
 | **Tailscale** | 节点身份以原生服务状态与 `BackendState` 为准 | 日志缺失不影响展示已登录节点；登录挑战限时且仅发起者可见；恢复前先核对原生状态防重复操作；平台卸载/重装不退出节点 |
-| **Squid** | 原生解析配置入口与 `include` 文件图，按原序保留多声明 ACL、否定条件与未知指令 | 已下线全量覆盖路由（`POST /configuration/apply`）；独立监听补丁经 Bubblewrap (`bwrap`) 无网只读沙箱执行 `-k parse` 校验，共享锁 + 独立 AES-GCM 恢复日志 + 权限保留原子替换 + `systemctl reload`；无受控探针时拒绝伪造代理访问证据 |
+| **Squid** | 原生解析配置入口与 `include` 文件图，按原序保留多声明 ACL、否定条件与未知指令 | 已下线全量覆盖路由（`POST /configuration/apply`）；独立监听补丁经 Bubblewrap (`bwrap`) 无网只读沙箱执行 `-k parse` 校验，共享锁 + 独立 AES-GCM 恢复日志 + 权限保留原子替换 + `systemctl reload`；生产入口要求显式确认，在线更新还要求授权的回环探针和源站、日志双重证据 |
 | **Tunnels (FRPC)** | 四类状态分离：用户草稿、原生运行实例、受保护密钥、绑定与审计；独立服务与 Server 子进程分别取证 | 配置在受信端脱敏投影并清零缓冲；单目标授权（`FrpcAccessStore`）与草稿绑定（`FrpcBindingStore`）分存；发布经一次性登记 + 令牌版本复核 + 独立 AES-GCM 恢复日志（`FrpcRecoveryJournal`）+ `0600` 原子替换 + 流量验证；删草稿或解绑不停止服务 |
 | **Databases** | PostgreSQL（`/etc/postgresql/{major}/{name}` 等）与 MySQL（`mysql.service` 等）按原生服务、容器候选、显式远端三类来源隔离观察，禁止扫网段 | `ConnectionRef` 绑定作用域与真实服务端身份防同端口替换；缺密钥返回 `KeyUnavailable` 且不重置账号；维护权仅限具备已核实维护证据的原生服务；PostgreSQL 备份通过 `PostgreSqlBackupClaimLedger` 在 SQLite 按 `(ScheduleId, InstanceId, DueAtUtc)` 原子去重；试恢复禁止在源库执行 |
 
 ### 3.2 必要业务状态域边界（C 类）
 
-- **ProcessGuardian**：区分 `NativeService` 与 `IndependentAgent`；`GuardianHandoffBoundary` 仅在旧执行者已停止或同执行者续任时授予独占控制权，确保平台停服后受控工作负载与计划任务持续运行。
+- **ProcessGuardian**：桌面与 Server 已接入[工作负载定义的加密导出和停止态恢复](../applications/RelaxKonOS.ProcessGuardian.md#加密导出与恢复)。区分 `NativeService` 与 `IndependentAgent`；`GuardianHandoffBoundary` 仅在旧执行者已停止或同执行者续任时授予独占控制权，确保平台停服后受控工作负载与计划任务持续运行。
 - **ComponentCenter**：实时发现软件并独立核验安装收据；`ComponentReceiptVerifier` 使用主机密钥对 `HostId|ComponentId|Version|PreviousVersion|Origin` 做 HMAC-SHA256 校验，缺收据、伪造收据或外部版本漂移均降级为 `Unknown` 并关闭 `CanAutoCleanup`/`CanRollback`；仅 `Managed` 且版本一致、存在不同 `PreviousVersion` 时允许回滚。
-- **Certificates**：公钥信息可重建，私钥/签发账户/续期关系独立保护；`CertificateIndependenceBoundary` 禁止对缺私钥或外部续期证书发起续期，且仅当证书被唯一站点引用（`ReferencingSites.Count == 1`）时允许随站点移除。
-- **ProxyManager (Mihomo) & ProxyServer (sing-box)**：外部 Mihomo 仅有运行 YAML 与控制 API 时只展示运行态，禁止虚构订阅定义；ProxyServer 凭据受 `ProxyServerIndependenceBoundary` 约束，跨停服到期后仍拒绝访问，持久撤销集防止旧备份复活已撤销凭据，存在到期凭据且无独立到期执行器时阻断声称可安全保留的卸载。
-- **ApplicationDeployments**：`DeploymentCatalogRecovery` 支持无平台索引时从独立部署描述符重建目录；纯外部进程（`VerifiedDescriptor == false`）仅可观察，禁止回滚与删除。
-- **Browser**：`BrowserStateBoundary` 确保关闭历史后零落盘；书签导入导出仅携带 `http://`/`https://` 条目，不导出或恢复会话与 Cookie。
-- **EventAlerts**：`EventAlertBoundary` 在空库时建立当前时间基线（`EstablishBaseline`）防止历史日志风暴，并按 `DedupKey` 去重与静默过滤。
+- **Certificates**：Linux 系统版已接入[停服期间续期](../applications/RelaxKonOS.CertificateManager.md#linux-系统版停服期间续期)。公钥信息可重建，私钥/签发账户/续期关系独立保护；`CertificateIndependenceBoundary` 禁止对缺私钥或外部续期证书发起续期，且仅当证书被唯一站点引用（`ReferencingSites.Count == 1`）时允许随站点移除。
+- **ProxyManager (Mihomo) & ProxyServer (sing-box)**：外部 Mihomo 仅有运行 YAML 与控制 API 时只展示运行态，禁止虚构订阅定义。已登记的订阅可[独立备份定义并重新绑定来源](../proxy/recovery.md#跨安装恢复订阅定义)，Linux 系统版支持[按 ID 授权的停用草稿更新](../proxy/recovery.md#linux-系统版定时更新草稿)；ProxyServer 凭据受 `ProxyServerIndependenceBoundary` 约束，跨停服到期后仍拒绝访问，持久撤销集防止旧备份复活已撤销凭据，存在到期凭据且无独立到期执行器时阻断声称可安全保留的卸载。
+- **ApplicationDeployments**：普通镜像实例可凭[独立加密描述符](../applications/RelaxKonOS.BackupRecovery.Contract.md#独立部署描述符)恢复目录和修订。只接回原容器，核验完整 ID、规范名、修订标签和镜像 ID。发现进程、名称前缀或复制标签都不足以回滚或删除。含卷、秘密、站点或受管模板的实例仍须单独恢复。
+- **Browser**：关闭历史后客户端停止上报，服务端拒绝新历史写入。独立加密备份仅含 HTTP(S) 书签，不导出或恢复历史、会话和 Cookie。见[宿主配置与恢复步骤](../applications/RelaxKonOS.Browser.md#独立书签恢复)。
+- **EventAlerts**：`EventAlertBoundary` 的 `CanProject` 已接入事件存储。空库持久化投影基线，早于基线或已有告警最新时间的信号仅进入时间线。Guardian 在 Core 停机时保存工作负载故障和恢复信号，Core 将来源游标、事件与告警变更放在同一个事务中，提交后才回传确认。
 
 ---
 
@@ -150,7 +150,7 @@ stateDiagram-v2
 ### 4.2 独立加密业务状态保险库（`EncryptedBusinessStateVault`）
 
 - **密钥模型**：使用独立管理的 **32 字节恢复密钥**（`KeyFingerprint = SHA256(key)` 64 位大写十六进制）；长度错误或指纹不匹配返回 `KeyUnavailable`，**严禁生成替代密钥伪装恢复成功**。
-- **域隔离 AES-256-GCM**：12 字节随机 Nonce + 16 字节 Tag，AAD 绑定 `RelaxKonOS/P4/state/{Domain}/v{SchemaVersion}/{HostId}/{SubjectId:D}/{BundleId:D}/{RevocationWatermark}`；加解密后立即 `CryptographicOperations.ZeroMemory` 清零明文缓冲并校验明文 `PayloadDigest`（SHA-256）。
+- **域隔离 AES-256-GCM** 使用 12 字节随机 Nonce 和 16 字节 Tag。AAD 是固定结构的 UTF-8 JSON，按顺序包含 Purpose（`RelaxKonOS/P4/state`）和完整 Manifest，连同 UTC 创建时间、密钥指纹与载荷摘要一起认证。只接受版本 1。校验明文 SHA-256 后清零明文字节缓冲区。
 - **单调撤销水位（`RevocationWatermark`）**：恢复校验顺序为 `ScopeMismatch` → `KeyUnavailable` → `RevocationConflict`（当 `bundle.RevocationWatermark < currentRevocationWatermark` 时拒绝，确保旧备份绝不复活已撤销凭据）→ `IntegrityFailed` → `Restored`。
 
 ---
@@ -159,7 +159,9 @@ stateDiagram-v2
 
 ### 5.1 五维独立选择（`DecoupledUninstallSelection`）
 
-卸载前由 `UninstallPlanCoordinator.BuildPlan` 生成绑定宿主修订（`PlanRevision`）的可审阅计划，列出每项资源的路径/服务名、所有者、依赖者、动作、停机影响、恢复方式与不可逆后果。五个维度完全独立，**清空平台数据绝不隐式选中任何第三方组件或业务数据**：
+目标流程由 `UninstallPlanCoordinator.BuildPlan` 生成绑定宿主修订（`PlanRevision`）的可审阅计划，列出每项资源的路径/服务名、所有者、依赖者、动作、停机影响、恢复方式与不可逆后果。五个维度完全独立，**清空平台数据绝不隐式选中任何第三方组件或业务数据**：
+
+当前生产路径仍由各平台安装引擎校验与执行。计划协调器的测试不代表各引擎已支持全部组合。
 
 1. **平台程序**（`RemovePlatformBinaries`）
 2. **平台数据**（`RemovePlatformData`）
@@ -199,12 +201,25 @@ flowchart TD
 
 ---
 
+### 5.4 实机验收范围
+
+本轮各发行包的摘要、Windows 11 Home 两种模式的验收结果、Ubuntu 登录态实测及 30 个入口的未验项见[逐项记录](RelaxKonOS.StatelessApplications.Acceptance.md)。以下早期候选包的范围仅适用于对应版本。
+
+- LinuxSystem 在 Ubuntu 26.04 LTS 通过 T04、T05、T06。LinuxUser 通过 [独立目录验收](../../Tests/Deployment/linux_user_stateless_acceptance.sh)，使用 `0.3.0-dev.stateless02` Linux x64 发行包，SHA-256 为 `fc6e44178619746f9d335f02ac8b01e73d9a48e48321ce398eb66a234135a61b`。关闭 Guardian 后验证三次健康启动、未确认清理拒绝、嵌套组件与未决事务阻断、保留重装后的安装 ID 与密钥连续性、显式清空后的新身份及外部文件保留。用户模式不支持选择系统组件。该包包含 Core、共享协议和 Helper 改动，验收使用独立发布包，未覆盖后续 Docker 接入。
+- [Squid 隔离验收](../../Tests/Server/run-squid-isolated-linux.sh) 在 Ubuntu 26.04、Squid 7.2 和 bubblewrap 0.11.1 上验证真实解析、条件替换、属组与模式、拒绝旧 inode、重开日志与幂等重放。独立 Squid 进程分别验证 200、403 和 407，关联同次请求的访问日志和本地受控源站。另在独立网络、挂载和 PID 命名空间通过真实前台主进程 SIGHUP，验证两次在线切换、一次补偿、两处 SIGKILL 后重查和禁止重发。未重载宿主服务。
+- Docker 29.8.2 的 `--docker-inventory-live` 结果与本机 CLI 一致，共 2 个容器、3 个镜像、4 个网络、0 个卷。Compose v5.6.0 通过隔离配置渲染。此项没有执行容器变更。
+
+- LinuxUser 在同一 Ubuntu 主机使用 `0.3.0-dev.stateless03`（SHA-256 `e7097e093404042a9ac52232eed6c5c6e82a2ea34fd1d57a7cea0a252613a639`）开启 Guardian。运行 `bash Tests/Deployment/linux_user_stateless_acceptance.sh <zip> <sha256> true`。通过本地认证 IPC 登记工作负载和一次性脚本，单独停止测试 Server，核对至少 6 次心跳、脚本完成、原 Guardian 和子进程 PID 连续、Server 换 PID，以及相同脚本 ID 重放。两种保留阻断均发生在停服前，撤销负载后保留重装、显式清空及新身份重装均通过。宿主已有 Server、Nginx 和 Squid 主进程未变。未验证重启操作系统后自动恢复、客户端提交或其他五类调度任务。
+
 ## 6. 当前待补齐缺口
 
-- **Android 端契约同步与单测**：补跑 Android 端 Kotlin 单测并同步各领域原生观察契约。
+- **跨端契约**：继续按领域核对客户端接入和真实服务响应，移动端边界见 [Android 文档](../../Client/RelaxKonOS.Client.Android/docs/README.md)。
 - **专项实机补验**：
-  - Squid `bwrap` 沙箱原生校验、受控代理访问证据与独立恢复目录断电恢复（Linux 实机）。
-  - FRPC 独立服务 IPC、Windows SCM/ACL 独立服务与真实隧道流量切换。
-  - 持续任务跨停服实机周期验证，以及 C 类业务状态加密导出/恢复的生产级 UI 与端点接入。
-  - WindowsSystem、WindowsUser、LinuxUser 模式的五维解耦卸载与重装实机闭环（LinuxSystem 已在 Ubuntu 26.04 LTS 完成 T04/T05/T06 闭环）。
-  - Docker / Tailscale 等其余领域旧写路由破拆与跨端同步。
+  - Nginx 35–37 版已接入原生读取和 Linux 系统版限定域名变更。Ubuntu 已验证外部重载、停服写入、在线切换和 Helper 中断回查。38 版已退役旧站点读写接口，并验证受管发布记录与原生配置漂移保护。其他字段、TLS、补偿与受管发布的持久回执待完成。Squid 34 版已在隔离 systemd 启动环境通过 HTTP 发布和在线重载，独立恢复目录断电恢复仍待验。Docker 已在 Ubuntu 系统版通过受审发布与重启回执查询，17 已退役旧草稿预览与部署入口。45 版项目启停、重启和删除已接入会话评审和原生修订，Ubuntu 已验证旧确认拒绝及幂等回查。51 版已验证 Docker 设备控制权切换、角色限制和注销撤权。52 版已验证独立容器七种变更与回执重查。容器创建、镜像、网络、卷和引擎写入的指令级评审及未决记录核实仍待补齐。
+  - SMB 39–40 版已验证 Linux 外部共享备注的停服写入与在线重载、真实 SMB3 访问、重载失败补偿和回执重查。权限、移除与 Windows 发布待补验。
+  - Firewall 已接入原生观察和评审。Ubuntu 已验证停用状态、隔离启用、重排拒绝和对端断连，Windows 已验证部分覆盖。独立管理通道取证、受限执行器及自动恢复待验。
+  - FRPC 的 Linux 独立服务 IPC 与回环流量切换已验证。44 版已验证独立配置保留、平台显式选择 FRP 卸载与 Helper 中断重试。46 版已在 Linux 系统版验证管理员精确授权、原生观察、绑定、撤权与原隧道连续性。48 版系统服务已验限定回环 TCP 端口切换、失败补偿和 Core 强停后从 Helper 回执恢复。Windows SCM/ACL、非回环后端、Helper 交换中断电与客户端实机操作仍需补验。
+  - Linux 系统版 19 的独立凭据执行器已在无 Core 的隔离环境通过到期、真实流量和回执核验。20 版通过独立授权目录拒绝旧业务状态及其到期索引。Windows 系统版 21 已验独立服务跨 Core 重启和卸载保护，22 已验停服期间解密重建索引并通过专用管道访问 Helper。受管运行时的到期发布全链路和跨机撤销保护仍待验。25–27 版已验证普通镜像部署目录恢复、Mihomo 订阅定义重新绑定、Linux 系统版内置证书模块的停服续期。28 版已验证 PostgreSQL 18.7 停服自动备份、清单与操作编号一致、独立副本的数据和授权。43 版已验证 Linux 系统版内置 Proxy 的停服订阅草稿刷新、授权撤回、并发修改保护和在线接回。Windows 续期与订阅调度、证书密钥恢复及数据库跨机恢复仍待验证。
+  - 桌面和 Android 已接入订阅与部署定义的加密文件导出和恢复。桌面模拟文件选择与 Android 回环 HTTP 已验，端到端系统文件选择仍待验证。
+  - Windows 系统版 24 已通过显式选择 Mihomo 的归属失败和重试。Windows 真实第三方组件移除、清理中途断电、个人版失败重试仍待验。LinuxSystem 已实测 06 版清空、保留与重装，LinuxUser 已实测 05 版书签跨清空恢复。LinuxUser 14 已实测保留运行中的独立 Guardian。LinuxSystem 50 已验证保留和清空两种卸载后的 Guardian 持续运行与重装交接。WindowsSystem 仍引用平台版本目录，保留请求被阻断。
+  - Tailscale 已在 23 版切换状态读取，Ubuntu 验证通过，桌面和 Android 已同步读取契约。30 版 HTTP 与 31 版模块的控制和登录只接受评审计划，Ubuntu 已验证拒绝缺少独立控制台的操作与旧格式请求。真实设备写入、浏览器交接、Docker 其他写入与旧路由下线仍待完成。

@@ -60,7 +60,7 @@ flowchart LR
 
 | 通道                                     | 用途                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | -------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **REST API**（`/api/v1.0/*`）              | 请求-响应：身份（auth）、Workspace/Session/Device、控制权、桌面状态、**文件管理**（files）、**浏览器**（browser 书签/历史/设置）、**Workspace 偏好**（`/workspaces/{id}/preferences` 壁纸/主题/调色板/显示/编码/默认程序）、**系统监控**（system performance 与分页 processes）、**Docker**（docker 引擎安装/容器/镜像/网络/卷/Stack）、**防火墙**（firewall 状态/规则/默认策略，仅 Linux+UFW）、**Git**（git 引擎/仓库/分支/提交/合并/变基/远程）、**隧道**（tunnels FRP profiles/runtime/frps/审计）、**证书**（certificates ACME 预检/签发/续期/部署/吊销/operation）、**Web 服务器**（webservers Nginx 发现/重载/配置测试/集成/operation）、**注册表**（registry schema/keys/values）、**应用私有配置**（app-settings 按用户+作用域+应用+key）、**应用能力**（capabilities 文件/终端/网络等权限声明）、**镜像源**（image-mirrors Docker 拉取镜像前缀）、**进程守护**（guardian 工作负载/安装状态）、健康检查（health） |
+| **REST API**（`/api/v1.0/*`）              | 请求-响应：身份（auth）、Workspace/Session/Device、控制权、桌面状态、**文件管理**（files）、**浏览器**（browser 书签/历史/设置）、**Workspace 偏好**（`/workspaces/{id}/preferences` 壁纸/主题/调色板/显示/编码/默认程序）、**系统监控**（system performance 与分页 processes）、**Docker**（docker 引擎安装/容器/镜像/网络/卷/Stack）、**防火墙**（firewall 状态/规则/默认策略，UFW 与 Windows Defender Firewall）、**Git**（git 引擎/仓库/分支/提交/合并/变基/远程）、**隧道**（tunnels FRP profiles/runtime/frps/审计）、**证书**（certificates ACME 预检/签发/续期/部署/吊销/operation）、**Web 服务器**（webservers Nginx 发现/重载/配置测试/集成/operation）、**注册表**（registry schema/keys/values）、**应用私有配置**（app-settings 按用户+作用域+应用+key）、**应用能力**（capabilities 文件/终端/网络等权限声明）、**镜像源**（image-mirrors Docker 拉取镜像前缀）、**进程守护**（guardian 工作负载/安装状态）、健康检查（health） |
 | **SignalR Hub**（`/hubs/workspace`）     | 实时双向：桌面状态增量广播、设备上下线通知、控制权变更通知、Session/Workspace 状态变更通知                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 | **SignalR Hub**（`/hubs/terminals`）     | 实时双向：远端 PTY 字节流中继（输入/输出/尺寸/退出/会话附加/列表/手动终止）。PTY 由 `TerminalSessionManager` 持有，与 Hub 连接解耦                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | **SignalR Hub**（`/hubs/performance`）   | 实时单向：至少一个客户端显式订阅期间，服务端统一采样器每秒广播 `PerformanceRealtimeSnapshotDto`（CPU/内存/文件系统/磁盘/网络/GPU/网络地址）；客户端以 REST history 回补重连空洞                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
@@ -233,6 +233,8 @@ Server MVC（`AddControllers().AddJsonOptions`）与 SignalR（`AddSignalR().Add
 | ------ | -------------------------------- | ------------------------------ | ---------------------- | --- |
 | GET    | `/api/v1.0/browser/settings`       | —                              | `BrowserSettingsDto`   | JWT |
 | PUT    | `/api/v1.0/browser/settings`       | `BrowserSettingsDto`           | `BrowserSettingsDto`   | JWT |
+| POST   | `/api/v1.0/browser/bookmarks/backup` | — | `BrowserBackup` 的 data 为 Base64 密文包 | JWT |
+| POST   | `/api/v1.0/browser/bookmarks/restore` | `BrowserBackup` | `BrowserRestoreResult` 的 added 和 preserved 分别为新增、保留数量 | JWT |
 | GET    | `/api/v1.0/browser/bookmarks`      | query: `offset`、`limit`、`url`（可选，精确匹配） | `BookmarkDto[]`        | JWT |
 | POST   | `/api/v1.0/browser/bookmarks`      | `CreateBookmarkRequest`        | `BookmarkDto`（201）     | JWT |
 | DELETE | `/api/v1.0/browser/bookmarks/{id}` | —                              | 204                    | JWT |
@@ -277,12 +279,13 @@ Server MVC（`AddControllers().AddJsonOptions`）与 SignalR（`AddSignalR().Add
 | GET        | `/api/v1.0/docker/status`                      | —                                              | `DockerStatusDto`（引擎/Compose 状态与版本） | JWT |
 | GET        | `/api/v1.0/docker/installation/plan`           | —                                              | `DockerInstallationPlanDto`         | JWT |
 | POST       | `/api/v1.0/docker/installation/execute`        | body: 安装选项                                     | Operation 式结果                       | JWT |
-| GET        | `/api/v1.0/docker/containers`                  | query: filters/all                             | 容器 DTO\[]                           | JWT |
-| POST       | `/api/v1.0/docker/containers`                  | 创建请求                                           | 容器 DTO（201）                         | JWT |
-| GET        | `/api/v1.0/docker/containers/{id}`             | —                                              | 容器详情 DTO                            | JWT |
-| DELETE     | `/api/v1.0/docker/containers/{id}`             | query: force/v                                 | 204                                 | JWT |
-| POST       | `/api/v1.0/docker/containers/{id}/{action}`    | action ∈ start/stop/restart/pause/unpause/kill | 结果 DTO                              | JWT |
-| GET        | `/api/v1.0/docker/containers/{id}/logs`        | query: tail/follow/stdout/stderr               | 文本或流式                               | JWT |
+| GET | `/api/v1.0/docker/containers` | 无 | 完整 ID 容器 DTO 列表 | DockerRead |
+| POST | `/api/v1.0/docker/containers` | 创建请求 | DockerOperationResult | DockerManage |
+| GET | `/api/v1.0/docker/containers/{id}` | 无 | 容器详情 DTO | DockerManage |
+| POST | `/api/v1.0/docker/container-changes/review` | DockerContainerChange | DockerContainerReview | DockerManage |
+| POST | `/api/v1.0/docker/container-changes/apply` | DockerContainerCommit | DockerContainerReceipt | DockerManage |
+| GET | `/api/v1.0/docker/container-changes/operations/{operationId}` | 无 | DockerContainerReceipt | DockerManage |
+| GET | `/api/v1.0/docker/containers/{id}/logs` | tail | 有限尾部 DTO | DockerManage |
 | GET        | `/api/v1.0/docker/containers/{id}/stats`       | —                                              | 容器统计 DTO                            | JWT |
 | GET        | `/api/v1.0/docker/images`                      | query: filters/all/reference                   | 镜像 DTO\[]                           | JWT |
 | POST       | `/api/v1.0/docker/images/pull`                 | body: 拉取请求（仓库+tag）+ 目标镜像源解析                    | Operation                           | JWT |
@@ -293,9 +296,9 @@ Server MVC（`AddControllers().AddJsonOptions`）与 SignalR（`AddSignalR().Add
 | GET/DELETE | `/api/v1.0/docker/networks/{id}`               | —                                              | 网络详情 / 204                          | JWT |
 | GET        | `/api/v1.0/docker/volumes`                     | query: filters                                 | 卷 DTO\[]                            | JWT |
 | GET/DELETE | `/api/v1.0/docker/volumes/{name}`              | DELETE query: `confirmed`                       | 卷详情（含 `usedBy`）/ 操作结果              | JWT |
-| POST       | `/api/v1.0/docker/stacks/preview`              | body: `DockerStackDefinitionDto`（名称 + Compose YAML） | `DockerStackPreviewDto`（服务/命名卷/网络 + `definitionVersion`）。只解析，不落地任何改动 | JWT |
+| POST       | `/api/v1.0/docker/compose/drafts/review`              | body: `DockerStackDefinitionDto`（名称 + Compose YAML） | `DockerStackPreviewDto`（服务/命名卷/网络 + 文档与原生目标共同绑定的 `definitionVersion`）。只读 | controller |
 | GET        | `/api/v1.0/docker/stacks`                      | —                                              | Stack DTO\[]                        | JWT |
-| POST       | `/api/v1.0/docker/stacks/deploy`               | body: `DockerStackDeployRequest`（定义 + 预览回报的 `definitionVersion`）+ `Idempotency-Key` | `202` + `DockerStackOperationDto`    | JWT |
+| POST       | `/api/v1.0/docker/compose/drafts/apply`               | body: `DockerStackDeployRequest`（定义 + 预览回报的 `definitionVersion`）+ `Idempotency-Key` | `202` + `DockerStackOperationDto`，缺版本 428 | controller |
 | GET        | `/api/v1.0/docker/stacks/{name}/operations`    | query: limit（1–100，默认 20）                     | `DockerStackOperationDto[]`（最新在前）  | JWT |
 | GET        | `/api/v1.0/docker/stacks/{name}/operations/active` | —                                           | 活动操作 DTO / `404`                   | JWT |
 | GET        | `/api/v1.0/docker/stack-operations/{operationId}` | —                                            | `DockerStackOperationDto` / `404`     | JWT |
@@ -303,30 +306,34 @@ Server MVC（`AddControllers().AddJsonOptions`）与 SignalR（`AddSignalR().Add
 | POST       | `/api/v1.0/docker/stack-operations/{operationId}/cancel` | `Idempotency-Key`                    | `DockerStackOperationDto`             | JWT |
 | GET        | `/api/v1.0/docker/stacks/{name}/services`      | —                                              | 服务 DTO\[]                           | JWT |
 | GET        | `/api/v1.0/docker/stacks/{name}/definition`    | —                                              | Compose 原文                          | JWT |
-| POST       | `/api/v1.0/docker/stacks/{name}/{action}`      | action ∈ start/stop/restart/delete + `Idempotency-Key` | `202` + `DockerStackOperationDto` | JWT |
+| POST | `/api/v1.0/docker/compose/projects/{name}/{action}/review` | start/stop/restart/delete，无请求体 | `DockerStackActionReview`，禁止缓存 | JWT |
+| POST | `/api/v1.0/docker/compose/projects/{name}/{action}/apply` | `DockerStackActionRequest` 和 `Idempotency-Key` | `202` + `DockerStackOperationDto` | JWT |
 
-Compose 编排的**每个变更都是持久操作，不是同步结果**（`stacks/deploy`、`stacks/{name}/{action}`、`stack-operations/{id}/cancel` 均返回 `202` 与操作记录）：
+Compose 编排的**每个变更都是持久操作，不是同步结果**（`compose/drafts/apply`、`compose/projects/{name}/{action}/apply`、`stack-operations/{id}/cancel` 均返回 `202` 与操作记录）：
 
 - 操作由 `DockerStackOperationCoordinator` 在 HTTP 请求之外执行，记录落在宿主 `stack-operations.json`（`DockerCompose:DataDirectory`，与 Compose 源同目录，原子写）。手机断开、App 被回收或服务端重启后，结果仍可从 `stack-operations/{id}` 或项目历史读到。
 - 变更请求必须携带 `Idempotency-Key`（可见 ASCII、≤128 字符）；缺失或畸形返回 `docker.stack_idempotency_required`。同一键配同一请求指纹回放原操作；同一键配**不同**请求返回 `docker.stack_idempotency_conflict`，不会静默合并。
 - 同一项目同时只允许一个活动操作（`docker.stack_operation_conflict`）；不同项目互相独立，另有 `DockerCompose:MaximumConcurrentOperations`（默认 2）的全局上限。
-- 部署必须回报 `preview` 给出的 `definitionVersion`（名称 + YAML 的内容标识）；不一致返回 `docker.stack_definition_changed`，即“对另一份文档的批准不能用于这一份”。
-- `preview` 与 `deploy` 共用同一份准入检查，都在调用引擎之前以 `400` 拒绝：不接受的 Compose 条目（`build`、特权与设备权限、外部资源、bind mount、Docker socket）返回 `docker.compose_feature_unsupported`，**变量引用**返回 `docker.compose_variable_unresolved`。后者是必须的，因为 `docker compose config` 会把未设置的变量静默替换为空串并 exit 0，而本服务不提供变量输入面——放行等于让操作者批准一份、执行另一份。`$$` 是 Compose 的字面美元转义、注释不参与插值，两者都不算引用。
+- 项目操作提交 `expectedRevision`、`reviewId` 和 `confirmed: true`。缺评审信息返回 428，未确认返回 400。评审限当前登录、项目、动作与原生修订，五分钟有效，过期或失配返回 409。相同操作者、幂等键、动作、项目和修订可查询已受理操作，不重复执行。执行前发现漂移会写入失败回执。
+- 部署必须回传 `compose/drafts/review` 给出的 `definitionVersion`，同时核对名称、YAML 和原生资源修订。
+- `compose/drafts/review` 与 `compose/drafts/apply` 共用同一份准入检查，都在调用引擎之前以 `400` 拒绝：不接受的 Compose 条目（`build`、特权与设备权限、外部资源、bind mount、Docker socket）返回 `docker.compose_feature_unsupported`，**变量引用**返回 `docker.compose_variable_unresolved`。后者是必须的，因为 `docker compose config` 会把未设置的变量静默替换为空串并 exit 0，而本服务不提供变量输入面——放行等于让操作者批准一份、执行另一份。`$$` 是 Compose 的字面美元转义、注释不参与插值，两者都不算引用。
 - 结果是**观察到的服务状态**，不是命令退出码：命令成功但有服务未达目标状态为 `partialFailed`，命令失败但有容器残留同样为 `partialFailed`，二者都不声称原子回滚。`recoveryProblemCode` 只在需要操作者决策**且**能补充 `problemCode` 未表达的信息时才出现（因此不会与 `problemCode` 取同一个值）。
 - 服务端重启时不重放活动操作：核对项目实际服务后置为 `interrupted`（`docker.stack_interrupted`），失联不上报为成功。
 
-### Firewall（防火墙，Linux UFW）
+### Firewall（UFW 与 Windows Defender Firewall）
 
-路由常量见 `FirewallApiRoutes`。仅在 Linux 宿主 + UFW 可用时生效；Windows 返回 503。变更操作需要当前用户通过 PAM 重新认证（root 会话除外）。详见 [`RelaxKonOS.Firewall.md`](../applications/RelaxKonOS.Firewall.md)。
+`FirewallApiRoutes` 以 `/api/v1.0/firewall` 为根路径。模块启用且宿主允许访问时，登录后的观察者和控制端可读取。控制端提交时还要核实操作权限和原评审。详见[防火墙协议与验收边界](../applications/RelaxKonOS.Firewall.md)。
 
-| 方法     | 路径                                | 请求                                                           | 响应                                               | 认证          |
-| ------ | --------------------------------- | ------------------------------------------------------------ | ------------------------------------------------ | ----------- |
-| GET    | `/api/v1.0/firewall/status`         | —                                                            | `FirewallStatusDto`（enabled、版本、默认策略、规则计数、活动概要）   | JWT         |
-| GET    | `/api/v1.0/firewall/rules`          | —                                                            | `FirewallRuleDto[]`（编号、from/to/port/proto/动作/注释） | JWT         |
-| POST   | `/api/v1.0/firewall/rules`          | body: AddFirewallRuleRequest                                 | 新规则 DTO（201）+ operation                          | JWT（PAM 提权） |
-| DELETE | `/api/v1.0/firewall/rules/{number}` | —                                                            | 204 + operation                                  | JWT（PAM 提权） |
-| PUT    | `/api/v1.0/firewall/enabled`        | body: `{ enabled: bool }`                                    | 状态结果 DTO                                         | JWT（PAM 提权） |
-| PUT    | `/api/v1.0/firewall/defaults`       | body: DefaultFirewallPolicyRequest（incoming/outgoing/routed） | 状态结果 DTO                                         | JWT（PAM 提权） |
+| 方法 | 相对路径 | 契约 |
+| --- | --- | --- |
+| GET | `/status` | 后端可用性与启用状态 |
+| GET | `/rules` | FirewallRuleSet，含覆盖范围、资源引用、集合修订和创建决策 |
+| GET | `/policy` | FirewallPolicyObservation，含配置列表、独立修订和评审资格 |
+| POST | `/rules/preview`、`/policy/preview` | FirewallRuleChange 或 FirewallPolicyIntent，返回影响、阻断项及可用时的短期评审凭据 |
+| POST | `/rules/apply`、`/policy/apply` | 提交 operationId、原始 change、reviewId。授权按能力和本次操作摘要绑定 |
+| GET | `/operations/{operationId}`、`/policy/operations/{operationId}` | 按原归属查询规则或策略回执，禁止在回执未知时自动重发 |
+
+没有直接启停、修改默认值、按行号写入或直接创建规则的端点。宿主缺少独立控制台、条件执行和路径验证证据时阻断变更。
 
 ### Git（Git 客户端）
 
@@ -391,12 +398,20 @@ Compose 编排的**每个变更都是持久操作，不是同步结果**（`stac
 | PUT | `/api/v1.0/tunnels/profiles/{profileId}/secret` | JSON `SetTunnelProfileTokenRequest` → 204；独立写入式入口，不反射正文 | TunnelsManage |
 | POST | `/api/v1.0/tunnels/profiles/{profileId}/apply`、`/stop` | 无正文 → `TunnelOperationResultDto { succeeded, state, problemCode }` | TunnelsManage |
 | GET | `/api/v1.0/tunnels/profiles/{profileId}/logs` | `TunnelLogEntryDto[]`，最多 200 行脱敏日志，无 tail 参数 | TunnelsRead |
+| POST | `/api/v1.0/tunnels/instance-access/grant` | Linux 系统版管理员按服务、请求 ID、权利和截止时间授权给当前身份，返回授权代次 | TunnelsManage + FrpcInstanceAccess |
+| POST | `/api/v1.0/tunnels/instance-access/revoke` | 按服务和授权代次撤销，仅撤销访问和绑定 | TunnelsManage + FrpcInstanceAccess |
+| GET | `/api/v1.0/tunnels/instances`、`/api/v1.0/tunnels/instances/{instanceRef}/proxies` | 本次登录可见的实例及脱敏代理列表 | TunnelsRead |
+| POST | `/api/v1.0/tunnels/bindings`、`/api/v1.0/tunnels/bindings/remove` | 绑定原生修订和当前用户草稿，或按绑定编号解绑 | TunnelsManage |
 | GET | `/api/v1.0/tunnels` | `TunnelDefinitionDto[]`，provider 增补当前运行/应用状态 | TunnelsRead |
 | GET | `/api/v1.0/tunnels/{tunnelId}` | 单项期望状态 `TunnelDefinitionDto` | TunnelsRead |
 | POST / PUT | `/api/v1.0/tunnels` / `/api/v1.0/tunnels/{tunnelId}` | `UpsertTunnelDefinitionRequest` → definition；创建 201，更新 200，revision 冲突 409 | TunnelsManage |
 | DELETE | `/api/v1.0/tunnels/{tunnelId}` | 204，不隐式应用运行配置，不提供 revision CAS | TunnelsManage |
 
-Profile Token 通过配置 GET 返回，编辑器直接回填显示，没有 Token DELETE、multipart 秘密或配置下载接口。应用、停止与配置变更是同步 API，没有领域 operation ID、PID 响应、`Idempotency-Key` 或取消接口。Windows 受管 profile 生命周期另需 `FrpLifecycle + profileId` 授权。客户端未知结果需读取当前事实，不能把请求重发或当前资源存在当作原动作已成功。
+管理员先向 `privileged/elevation` 提交能力 `FrpcInstanceAccess` 和精确目标。授权请求字段为 `serviceId`、`requestId`、`access`、`expires`、`confirmed: true`，目标为 `frpc/grant/{serviceId:N}/{requestId:N}/{access}/{expires}`。ID 使用小写无连字符格式，截止时间为 Unix 秒，最长 24 小时。`read` 允许观察，`bind` 增加绑定和解绑，`publish` 再增加受审发布，要求 Helper 已配置该服务的切换规则和受保护密钥。撤权请求含 `serviceId`、`generation`、`confirmed: true`，目标为 `frpc/revoke/{serviceId:N}/{generation:N}`。两者返回 `generation` 与 `revoked`。同一有效授权重试返回原代次，撤销后同一请求不能再发放。只对当前宿主、用户、工作区和设备有效，拒绝应用凭证。授权不检查或启动服务，实际读取时才由 Helper 核实服务身份。
+
+独立实例使用 `POST /api/v1.0/tunnels/publications/preview`，携带 `instanceRef`、`revision`、`bindingId`、`profileRevision`。评审绑定本次会话、配置指纹、受保护令牌版本和目标代次，两分钟有效。向同组 `apply` 提交完整 `review` 和 `confirmed: true`，用 `GET /api/v1.0/tunnels/publications/{operationId}` 回查。仅 `verified` 表示切换后验证通过，`compensated` 表示恢复并验证原配置，`reconcile` 表示需核对。实例重启后需重新枚举并使用新引用。应用断开后不要重复发起发布。
+
+Profile Token 通过配置 GET 返回，编辑器直接回填显示，没有 Token DELETE、multipart 秘密或配置下载接口。旧配置档的应用、停止与配置变更是同步 API，没有领域 operation ID、PID 响应、`Idempotency-Key` 或取消接口。Windows 受管 profile 生命周期另需 `FrpLifecycle + profileId` 授权。客户端未知结果需读取当前事实，不能把请求重发或当前资源存在当作原动作已成功。
 
 Provider 以应用时 profile revision、隧道 ID/revision 集合和受保护 Token 的内存指纹区分运行配置与当前期望状态：运行中发生修改投影 `savedNotApplied`；缺少应用身份为 `unknown`；禁用项不显示连接。指纹不进入 DTO，重启后没有凭据证明便不推断当前配置已应用。`connected` 只证明 frpc 的服务器登录，不证明每个 proxy 注册或公网访问。
 
@@ -474,13 +489,17 @@ Windows frps 生命周期另需 `FrpLifecycle + frps` 授权。Profile 与 frps 
 | GET | `/api/v1.0/webservers/integration-candidates` | — | WebServerIntegrationCandidateDto[] | JWT + WebServer 宿主能力 |
 | POST | `/api/v1.0/webservers/integration-candidates/{candidateId}/integrate` | IntegrateWebServerRequest | WebServerOperationDto | JWT + Idempotency-Key + NginxConfigurationWrite |
 | POST | `/api/v1.0/webservers/{id}/lifecycle/{action}`、`/api/v1.0/webservers/{id}/reload` | — | WebServerOperationDto | JWT + Idempotency-Key + NginxLifecycle；ACME include 使用 NginxConfigurationWrite |
-| GET | `/api/v1.0/webservers/{id}/sites` | — | WebServerSiteDto[] | JWT + WebServer 宿主能力 |
-| POST | `/api/v1.0/webservers/{id}/sites` | UpsertWebServerSiteRequest：创建的 expectedUpdatedAt 为 null；更新为已读完整 updatedAt | WebServerSiteDto（同步） | JWT + NginxConfigurationWrite；无 Idempotency-Key |
-| DELETE | `/api/v1.0/webservers/{id}/sites/{siteId}` | DeleteWebServerSiteRequest：必需 expectedUpdatedAt | 204（同步） | JWT + NginxConfigurationWrite；无 Idempotency-Key |
+| GET | `/api/v1.0/webservers/native` 和其下的 `/{id}/sites` | — | 当前会话的实例观察、原生站点观察 | JWT + WebServer 宿主能力 |
+| POST | `/api/v1.0/webservers/native/{id}/sites/preview` | SiteChangeIntent | SiteChangePreview | 控制者，Linux 受限域名变更 |
+| POST | `/api/v1.0/webservers/native/{id}/sites` | ApplySiteChangeRequest | SiteChangeResult | 评审 + NginxConfigurationWrite |
+| GET | `/api/v1.0/webservers/native/operations/{operationId}` | — | 原生变更回执 | 原操作主体 |
+| GET | `/api/v1.0/webservers/{id}/publication-records` | — | NginxPublicationRecords | 当前登录和 WebServer 宿主能力 |
+| POST | `/api/v1.0/webservers/{id}/publication-records/preview` | NginxPublicationIntent | NginxPublicationReview | 控制者 + 原生图与记录联合修订 |
+| POST | `/api/v1.0/webservers/{id}/publication-records/commit` | NginxPublicationCommit | NginxPublicationResult | 控制者 + 明确确认 + 有效评审 + NginxConfigurationWrite |
 | GET | `/api/v1.0/webservers/operations/{operationId}` | — | WebServerOperationDto | JWT + WebServer 宿主能力 |
 | POST | `/api/v1.0/webservers/operations/{operationId}/cancel` | — | WebServerOperationDto | JWT + WebServer 宿主能力 |
 
-站点变更在写入锁内比较原版本，冲突返回 409，不能静默覆盖；完整时间精度必须保留。站点提交没有操作 ID，失联后读取事实并显式处理未知结果。Web 长任务目前只有按 ID 查询接口，没有集合或按请求键查找接口。共享执行与补偿细节见 [Web Server 设计](../applications/RelaxKonOS.WebServerManager.Design.md#23-api-建议)。
+站点变更在写入锁内比较原版本，冲突返回 409，不能静默覆盖；完整时间精度必须保留。原生变更按操作 ID 回查。受管发布同步提交，失联后读取事实并显式处理未知结果。Web 长任务目前只有按 ID 查询接口，没有集合或按请求键查找接口。共享执行与补偿细节见 [Web Server 设计](../applications/RelaxKonOS.WebServerManager.Design.md#23-api-建议)。
 
 ### 注册表（Registry）
 

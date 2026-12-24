@@ -1,0 +1,366 @@
+# 无状态改造验收记录
+
+本轮以 `ed1051746` 为工作区起点。只把实际发生的行为记为通过。执行过某个后端接口，不代表桌面与手机界面都通过。没有测试的格子不计为通过。
+
+## 安装与卸载
+
+| 模式 | 发行包与环境 | 已复核 | 未覆盖 |
+| --- | --- | --- | --- |
+| LinuxSystem | Ubuntu 26.04，Linux x64 06 | 已清空 p5accept，三次重装健康。核对错误 ID、保留依赖 Guardian、嵌套组件及未决事务均在停服前拒绝。保留重装四项身份值一致，清空重装四项均改变。第三方服务状态及主进程连续 | 宿主未选第三方组件。44 版在私有 systemd 中选择移除 FRP 并核对保留与重试，未重启整机 |
+| LinuxUser | Ubuntu 26.04，Linux x64 02 至 05、08 至 15 | 02 和 15 关闭 Guardian，03 至 05 开启。保留重装沿用身份与密钥，显式清空后重装得到新身份。未确认、嵌套组件、未决事务、保留内置执行器与未交接负载均在停服前拒绝 | 仅支持用户目录内平台卸载，不接管系统组件。14 已验证同版本独立 Guardian 保留与接回，跨版本和整机重启待测 |
+| WindowsSystem | Windows 11 Home VMware，Windows x64 04、14、21、22、24 | LocalService Server、Guardian、专属特权服务通过健康检查。拒绝未确认清空、未决事务和保留依赖程序目录的 Guardian。保留重装及清空重装通过 | 24 版验证显式选择 Mihomo 时的拒绝、修复重试与回执。未删除真实第三方组件 |
+| WindowsUser | 同一虚拟机，全新普通权限交互会话，Windows x64 04 | 用户确认专属 Helper 的 UAC。启动项、服务、健康检查、两项停服前拒绝、保留重装和清空重装通过。此模式不提供 Guardian | 未选第三方组件，未验证跨账号提权 |
+
+04 版两种 Windows 模式各安装三次，比较安装 ID、JWT 密钥、审计实例 ID 和审计 HMAC 密钥。保留后四项一致，显式清空后四项均改变。独立文件内容不变。末次卸载后复核无测试服务、进程、自启动项、程序和数据目录。临时验收任务已注销。
+
+| 证据 | SHA-256 |
+| --- | --- |
+| Linux x64 Server 0.3.0-dev.stateless04 | `f6828c44ac5246dd64133f227332ea4322cfe83d284da2e7a27ca0be57115790` |
+| Linux x64 Server 0.3.0-dev.stateless05 | `11320cdf066f3a7aa6895d48fe53bf69b9e2cedec9ab2d9488a875a44361ccf2` |
+| Linux x64 Server 0.3.0-dev.stateless06 | `30b1c1bf0563e933f3877b69e487da46598f75e48ca29d135566d614b23ff655` |
+| Windows x64 Server 0.3.0-dev.stateless04 | `1822e7803324531e5ce994885bb217f089434ab3ecb41e05a9e16103f8524177` |
+| 本机 artifacts/stateless-windows-evidence/system.log | `a577219b91f8c9886aa8a36abaa981e1586c2551662757c7c1eacb3def75b0da` |
+| 本机 artifacts/stateless-windows-evidence/personal.log | `3d42db1b3147a95af714479f1cdd702f98a848e9cf2debf1a3c5bb7fe7855abe` |
+
+复验使用独立账号或可恢复的空白虚拟机。涉及 Core、共享协议、部署引擎及 Guardian，使用整包覆盖它们的组合行为。04 包生成后新增的 FRPC 代码不在该包实机结论内。
+
+- 在 Ubuntu 使用非 root 测试账号运行 [Linux 验收脚本](../../Tests/Deployment/linux_user_stateless_acceptance.sh)。参数依次为发行包 ZIP、可信摘要、`true` 和可选的 `--authenticated`。登录态检查从标准输入读取同一测试账号的一行密码，先验证 Unix 套接字的对端 PID、UID 和可执行文件。勿在参数或日志里传递口令。脚本只清理本次生成的临时 XDG 根。
+- 在空白 Windows 虚拟机上使用 [Windows 验收脚本](../../Tests/Deployment/WindowsStatelessAcceptance.ps1)，以 `-Bundle` 指向完整解包目录，指定 `-Mode windowsSystem` 或 `-Mode windowsUser` 和 `-ConfirmMachineChanges`。分别使用管理员与普通权限，个人版由交互用户确认 UAC。测试会删除本次创建的实例及数据，检测到已有安装时拒绝运行。
+
+- [Linux 系统版验收脚本](../../Tests/Deployment/linux_system_stateless_acceptance.sh) 仅用于明确允许删除现有安装及数据的测试机。使用已核验的解包目录、预期当前版本、`--confirm-purge-and-reinstall`。脚本要求现有测试机采用 LAN 5000、已开启 Docker 和 Guardian，重装文件权限改用 restricted。06 包实测 Nginx、Squid、Docker 主进程未变，Mihomo 与 sing-box 维持原停用状态。未向外部服务写入业务配置。
+- [系统版 HTTP 验收](../../Tests/Deployment/linux_system_authenticated.py) 在测试机本地核实 Core 可执行文件和回环 TCP 对端后登录。06 包下 13 个读取接口返回 200。以下按实际观察结果判定。
+
+### 系统版升级与专项实测
+
+因 Core 的操作授权、路由注册和共享契约变化，使用完整 Linux x64 发行包从 06 逐次升级。每次均核实安装 ID、当前版本和健康状态，Docker、Squid、Nginx 主进程未变。
+
+- `0.3.0-dev.stateless07`，SHA-256 `409032e5b0c083b061df2988d17d4331f35feaf53a50a6b2f6670e2a5a0c0ec6`。[Compose 验收](../../Tests/Deployment/linux_compose_stateless_acceptance.sh) 使用已安装的 Docker 29.8.2、Compose 5.6.0、已有 redis:8-alpine 镜像、独立项目和项目卷，未发布端口。通过包校验及摘要固定可信程序，临时 systemd 配置在验收后撤下。两次运行均拒绝旧项目修订和源文件变化（409）、无操作授权的提交（403），按评审授权后由 A 发布到 B，原意图重放和查询返回 Verified，同号换意图返回 409。第二次在移除临时配置并重启 Core 后重新登录，仍能查到原回执。已清理测试容器、网络、卷。未验证掉电、外部卷清理或无人值守的长期配置。
+- `0.3.0-dev.stateless08`，SHA-256 `e06398a946bdc80f5760649f73597eb9e386bc3305320ed0fafdefdc326996f1`。14 个读取接口均返回 200。旧 PUT enabled、PUT defaults 和 POST rules 对已登录的空请求返回 404 或 405。UFW 处于停用状态，规则返回 unavailable 与 inactive，策略保留一个停用的 ufw 配置，均无写修订。未启用 UFW 或中断管理连接。Windows 本机只读专项观察到 777 条规则和 3 个配置，覆盖为 partial，未做写入。进程中断恢复使用隔离夹具。
+
+- `0.3.0-dev.stateless09`，SHA-256 `9fa1dd52a6c7f27a0c5b222c3750824841da5aa2759b5316248efe543af5d722`。08 在 LinuxUser 重启后出现排队的 Guardian 客户端断连。09 保留 Unix 监听器，断开空连接后用 4 个客户端并发读取 64 次，未重发已发送请求。Windows 临时 Agent 的同组 IPC 测试也通过。LinuxUser 完整重跑心跳、脚本、保留、显式清空、PAM 重新登录和加密恢复，试验目录已清理。LinuxSystem 升级后重跑 14 个读取接口与旧写入口拒绝测试，均通过。
+- 平板隔离包使用生产页面和测试网关。防火墙 14 项、Squid 8 项分别独立运行通过，前者两项首次超时后重跑通过，整组同进程运行未通过。临时包已移除。后续回滚回执分类和提示调整另用单元测试核对，未在该轮设备测试内。
+
+- `0.3.0-dev.stateless10`，SHA-256 `79219496c4bed1fcea0c12798e0603289b35ebbcfe91c3c9c1f32c9a28e07068`。09 的 SignalR 长轮询在创建 PTY 时无法取得当前 HTTP 身份。10 改为从 Hub 连接核对执行身份后传给 PTY 工厂。Ubuntu 个人版和系统版均实测 `/hubs/terminals` 协商、启动、断开、重新枚举、按会话 ID 附加、输出回放、调整尺寸、继续输入和关闭。个人版使用本地 Unix 套接字，系统版用核实对端的回环 TCP。系统版升级后又核对了 14 个 HTTP 接口和三个旧写路由，个人版重跑完整安装与清空流程。
+- Windows 通过 `--terminal-windows-only` 和 `--terminal-lifecycle-only`、Explorer 597 项、图片查看器、记事本、SFTP 窗口、转发、终端页签和断开测试。Android 1,995 项单元测试通过，标准调试包与设备测试包均已构建。
+
+- `0.3.0-dev.stateless11`，SHA-256 `2afe56493ccb5da2145dddf293c426daef39f80f42976c6bf65395fa28e2a1fc`。Ubuntu 临时个人版执行登录态验收，覆盖 Guardian 断线期间的故障和恢复、偏好与注册表条件写入、清空前后会话隔离。原令牌仅在已解除目录链接的私有内存文件中跨重装传递。系统版、Squid 和 Nginx 进程未换代。
+
+- `0.3.0-dev.stateless12`，SHA-256 `c7a3bce5aee9061a91d1774b08e357dfcac2d0133b2f3b181b19059fd8706479`。增加已交付序号上界。Ubuntu 临时个人版保留重装后读取相同的两条事件与唯一已恢复告警，清空重装后旧告警和事件均为空。Windows 本机临时 Agent 的 IPC 与断连后并发读取通过。
+
+- `0.3.0-dev.stateless13`，SHA-256 `2041a486d28be51c4642d9d2e8c307f504dc100a65fc849e5843a748a0898b63`。Ubuntu 个人版用 pidfd 暂停临时 Agent，观察到一条打开的告警，继续运行后恢复，故障计数保持 1。保留重装后再次核对故障及恢复事件，清空后重新登录，两个来源的旧事件均为空。系统版从 10 升级，核对 15 个 HTTP 读取接口、三个旧防火墙写入口拒绝、终端重连、Agent 交付游标约束与 Core 健康心跳检查点，Docker、Nginx 和 Squid 主进程保持不变。系统版未暂停 Agent。
+
+- `0.3.0-dev.stateless14`，SHA-256 `b8094cd74afa380102cb7a37d480de3d527280ada2e7a6ae11093470baab1e27`。Ubuntu 个人版用真实发行引擎验证独立 Guardian。引用 Server 目录的任务在停服前阻断保留。普通卸载拒绝未交接负载。分别在保留平台数据及清空平台数据时选择保留 Agent，程序目录消失后仍能认证读取、观测心跳增长。重装后 Agent、子进程 PID 与 IPC 密钥未变，安装 ID 按选择保留或更新。验证子进程不继承 Guardian、JWT、审计和恢复配置。撤销任务后再次清空，两类目录均已删除。
+- Windows 本机临时 Agent 通过 `--guardian-agent-live`，含真实子进程失败、私有 IPC 重读和确认清理。Windows 与 Ubuntu 的 `--guardian-monitor-live` 使用随机不存在的服务名和回环端点，实测重启失败进入时间线，健康状态由 503 变成 200 后唯一告警关闭。未让现有系统服务故障。
+
+- Windows x64 `0.3.0-dev.stateless14`，SHA-256 `027605b224bb7e2af7501749d3207c5fffaf401eab3f0dfe098198a8f6b753f7`。系统版三次安装均建立事件库。受控停止 Server 服务后，健康检查自动恢复，Server PID 改变，Guardian 与专属 Helper PID 不变。卸载阻断、保留、清空及末次残留检查通过。
+- Ubuntu 14、15 还通过正式 Linux 启动器的卸载、查询和同操作号重放。重装后重放没有重复卸载。启动器 SHA-256 为 `e6a2a96511fc0798b75743da0362641dc0d577a7d4886113002dc70c21379cbd`，个人版引擎为 `e0b3519b33872649dce3f56607f9eb2601a9ec1105abc07a751b2c3225791f28`。ServerCenter 1.0.2 安装包、桌面预览和选择检查通过。
+- Linux x64 `0.3.0-dev.stateless15`，SHA-256 `0270f91166c0614939c23af321eec1f0cb53f13724697e9688388b1de26c89b9`。个人版实测登录后导出、拒绝篡改和同 ID 覆盖。清空重装后拒绝跨用途密文，合法定义恢复为停止状态，开机启动已关闭，显式启动和清理通过。系统版 14 和 15 均复核 15 个登录态读取接口、旧防火墙写入拒绝、Guardian 事件库与心跳检查点、终端断线重连。升级前后 Docker、Squid 和 Nginx 主进程不变。
+
+- Linux x64 `0.3.0-dev.stateless16`，SHA-256 `bf559786c5dbd0b3b6899cc5615db32c69267cbfa683b0793e52e0276d0c2f38`。Ubuntu 通过 `--docker-draft-live` 隔离执行器测试，覆盖草稿发布、过期成员、移走源文件时保持运行并拒绝读定义、停止、删除和覆盖、恢复源文件后停止、状态变更时拒绝旧评审、明确删除。系统版旧草稿预览与部署 POST 路由返回 404 或 405。16 版 HTTP 旧评审实际被拒绝，但已有容器使回执误报部分执行。
+- Linux x64 `0.3.0-dev.stateless17`，SHA-256 `abcfdfce6b577d72e8b4fafd7bddfb5be8ac49115360191c93213a5f052dc46f`。系统版升级后运行 [登录态脚本](../../Tests/Deployment/linux_system_authenticated.py) 的 `--draft-live` 分支。随机项目复用本地镜像，仅运行 sleep，无宿主端口。预览、缺修订 428、发布、同键复用回执、旧评审失败并保留同一容器 ID、定义回读、确认删除和清理通过。操作日志和测试失败告警留在系统版。再次复核 15 个读取接口、退役路由与终端。Docker 清单恢复为 2 个容器、3 个镜像、4 个网络、0 个卷，升级未替换 Docker、Squid 或 Nginx 主进程。
+
+- Linux x64 `0.3.0-dev.stateless18`，SHA-256 `5ec42111d4714f9fd0329502e15910dec899e2e9d9620f26dae79fc18bd290f2`。证书契约、Core 续期和 ACME 执行器一并更新。Windows 与 Ubuntu 的临时证书库均验证缺少私钥时手动与自动续期被拒绝，损坏材料和指纹不符不能取得续期权限。单独移除账户密钥时在接触 CA 前拒绝且不新建密钥。Ubuntu 通过[私有 Pebble](../../Tests/Server/RelaxKonOS.Server.Tests/run-acme-live.sh) 网络隔离测试，签发、中断回执、传输丢失、跨日键续期恢复及下次扫描持久化通过。脚本核对 7 次订单与 4 次最终签发请求。没有使用公网 CA。
+- Android 本轮更新至 2,002 项单元测试全部通过，设备测试 Kotlin 编译通过。后续平板离线，Guardian、Docker 和 ServerCenter 的这些更改没有本轮真机界面结论。Docker 使用本地合成 HTTP 响应，未导出宿主清单。
+
+- 18 版 Ubuntu 系统版升级后核验 15 个登录态接口、Guardian 心跳和终端重连，核对已下线的防火墙和 Docker 草稿旧入口。另用相同已安装的 Server 二进制，在独立网络、挂载和 PID 命名空间运行 [PAM 登录与 ACME 验收](../../Tests/Server/RelaxKonOS.Server.Tests/run-authenticated-acme-live.py)。以下次数以每个独立 Pebble 实例的日志计，原主机 Server、Nginx、Squid 的主进程号未变化。
+
+| 参数 | 验收结果 | 订单 / 最终签发请求 |
+| --- | --- | --- |
+| `schedule`、`schedule-cancel`、`schedule-ownership` | 自然续期、取消退出和任务归属恢复均保留原扫描和操作回执 | 各 2 / 1 |
+| `ari-fallback` | 续期建议从 301 跳转到 404，回退后按计划续期，重启复用回执 | 2 / 2 |
+| `key-checkpoint` | 断连后收取原响应，原密钥和证书链匹配，错配密钥被拒绝 | 通过原操作标识复核 |
+| `recovery-staged`、`recovery-apply` | 恢复前拒绝缺失、链接、变更或不可读的链和错误私钥，恢复后 TLS 握手指纹与已签发证书相符 | 各 3 / 2 |
+| `revocation` | 确认吊销后恢复仅清理本地记录，结果未知时不重放。另一 SNI 和既有连接通过复核 | 3 / 3 |
+
+### 19 版 Linux 系统凭据到期
+
+Linux x64 `0.3.0-dev.stateless19`，SHA-256 `dd92e56acf962386fa145194030788bdf3507131fc93f34f050093a215756be6`。Core 启动入口、共享发布锁和系统服务安装器都发生变化，Ubuntu 系统版由 18 整包升级。代理到期服务以非 root 账户运行，启用独立网络命名空间，启动后复核未重启。登录态 15 个接口、已退役接口、Guardian 心跳和终端重连复验通过。Docker、Nginx 和 Squid 主进程未变。
+
+- [独立工作进程](../../Tests/Server/RelaxKonOS.Server.Tests/run-proxy-expiry-live.sh) 在独立网络、挂载和 PID 命名空间内使用临时密钥环、空白代理目录和已安装的 19 版执行文件。没有启动测试 Core。真实 sing-box 1.14.4 只允许转发到回环测试源。到期前有流量，到期后旧连接关闭，旧授权重连被拒，另一有效授权重连成功。Unix 套接字另一端为测试 Helper，应用后返回未确认结果，进程通过原回执及配置摘要确认，应用次数为 1。另用 `--proxy-expiry-live-only /usr/bin/sing-box` 验证第二发布者无法同时进入，杀死持锁进程后可恢复原事务。未替换主机已有的 sing-box 或启动其系统服务。
+- 现有 `relaxkonos-sing-box.service` 已停用且没有在运行，受管配置目录缺失。保留与清空两种请求分别单独运行卸载脚本中的 `check_removal`，均以 66 拒绝。服务中心探针返回已注册，原服务进程号未变。未移除残留单元，未在 19 版上继续实际卸载。Windows 的相同阻断仅通过预览回归。
+
+### 20 版授权状态恢复
+
+Linux x64 `0.3.0-dev.stateless20`，SHA-256 `410dcc01deed57a62e76c669f48eedd3786fd83b22597727dbfeb1f991bfa389`。因 Core 和独立执行器共用发布存储、卸载引擎也有调整，由 19 整包升级。重复核验登录态接口、终端、Guardian、服务连续性及两种卸载预检。系统到期服务保持运行，复核时重启次数为 0。
+
+[Windows 临时库](../../Tests/ProxyServer/Program.cs) 已实测撤销订阅后同时重放旧状态和旧索引被拒，授权记录丢失也拒绝。Ubuntu 使用 20 版正式工作进程、独立挂载的授权目录与状态目录、测试 Helper 和真实回环 sing-box。首次测试读取与提交时序有竞态，随后改为取发布锁再检查结果。旧状态和旧索引不能替代当前授权，恢复暂存文件要求与已提交记录完全匹配。到期拒绝、另一有效凭据重新连接和回执核对均通过。此结论以授权目录和密钥环独立保留为前提，不覆盖整机快照一起回退。
+
+[Ubuntu 停服验收](../../Tests/Deployment/linux_system_expiry_continuity.sh) 单独停止 Server 后，Guardian 在约 41 秒内恢复了健康的 Server。Guardian、到期服务、Helper、Docker、Squid 和 Nginx 的进程号均未改变。本轮未重启操作系统。
+
+### 21 版 Windows 系统服务
+
+Windows x64 `0.3.0-dev.stateless21`，SHA-256 `954d054f0c6b91e60f8f4c0abd95e6f666e0513fb86f6709ebb5330aba5afcab`。此次修改涉及安装、服务启动、Helper 与受保护目录，使用完整候选包在干净的 Windows 11 Home 虚拟机执行 [Windows 系统版验收](../../Tests/Deployment/WindowsStatelessAcceptance.ps1)。单独停止 Server，自动恢复后 Guardian、独立到期服务与 Helper 保持原进程。临时禁用的 sing-box 服务注册在停服前阻断保留与清空两种卸载。移除测试注册后完成保留重装与清空重装，最终检查服务、进程、程序与数据均无残留。
+
+[专用管道检查](../../Tests/Server/RelaxKonOS.ModuleHost.Windows.Tests/WindowsExpiryPipeChecks.cs) 使用 `--proxy-expiry-pipe` 枚举全部操作并通过随机命名管道验证拒绝读取主机时间。重复密钥、重复 SID、普通用户 SID 与个人版配置均被拒。
+
+### 22 版独立到期检查与重装
+
+- Windows x64 `0.3.0-dev.stateless22`，SHA-256 `0f4d79c5acf165e58b7a1fa5c65767304e3c7f327da81c7f8799fea1fa8d6380`。在同一干净虚拟机再次完成三轮系统安装和移除。工作进程的专用审计密钥从本次安装的审计密钥按独立用途派生。保留重装稳定、清空重装更新，且与 Core 审计密钥不同。服务、进程、程序、数据和测试目录最终无残留。
+- 复测时将 [Windows 验收项目](../../Tests/Server/RelaxKonOS.ModuleHost.Windows.Tests/WindowsExpiryFixture.cs) 按 win-x64 自包含发布，将输出目录内容压缩为脚本同目录的 `stateless-win-fixture.zip`，把 SHA-256 作为 `-ExpiryFixtureSha256` 传给系统版验收脚本。临时 LocalService 使用已有密钥环，在隔离目录生成一条合成过期授权后退出。停服后只放入受保护的业务记录与授权记录。已安装的独立服务自行解密并重建缺失索引，专用审计库出现同一操作及关联 ID 的开始、成功记录。此时 Server 仍然停止。未安装 sing-box，不覆盖运行时发布和断流。
+- Linux x64 `0.3.0-dev.stateless22`，SHA-256 `e1f93c083f8563c0073940bfc6e725e12657729ec269067b9b476062f8dd48a5`。因 Core 与系统工作进程共用发布锁和状态检查，从 20 整包升级。Docker、Nginx、Squid 主进程未变。工作进程为非 root，单独网络命名空间，复核时无重启。登录态 15 个接口、终端重连、两种卸载预检均通过。无 Core 的隔离执行器再次通过旧状态回放拒绝、暂存恢复、到期断流、保留授权重连和原回执确认，实际应用一次。
+- 空目录回归曾发现停用模块检查会创建锁文件。修正后，`--proxy-subscription-boundary-only` 验证空状态无写入、仅剩授权头仍阻断、缺失或损坏的事务保守处理。代理安全、驻留、配置、观察、卸载与完整服务端模块测试均通过。
+
+### 23 版 Tailscale 原生状态读取
+
+Linux x64 `0.3.0-dev.stateless23`，SHA-256 `3e2e5e2267f559cf93536e1ad1023ce0bbc310c7aae57a6d3f359fb95c3ab57e`。生产路由和读取代理注册在 Core，本次从 22 整包升级。Docker、Squid、Nginx 的主进程不变，到期服务健康。[登录态验收](../../Tests/Deployment/linux_system_authenticated.py) 在 Ubuntu 进程内核对服务状态、本机标识和两个对端标识与 `tailscale status --json` 完全一致，未导出身份明细。匿名请求 401，带查询参数请求 400，成功响应禁止缓存且不再含旧顶层字段。其余 14 个接口、退役路由和终端重连通过。
+
+Windows 主机另运行 [--tailscale-node-pipe](../../Tests/Server/RelaxKonOS.ModuleHost.Windows.Tests/WindowsTailscalePipeAcceptance.cs)，用隔离的 Helper 子进程、随机命名管道和本机真实服务连续两次观察，结果均为 Running / Connected，服务实例一致。未更改现有个人版 Server、专属 Helper 或 Tailscale 登录状态。
+
+桌面 0.1.1 通过 302 项行为、传输与布局检查，另测 SDK 撤权、访问隔离和切换主机。Android 本地契约测试已区分空列表、对端来源失败、重复标识和受限身份泄露，未在平板验证新接口。生产未签发评审引用。控制与登录写入仍使用原流程，独立管理路径和恢复证据、受审写入及断连恢复未验。
+
+### 24 版 Windows 选择性清理与失败重试
+
+Windows x64 `0.3.0-dev.stateless24`，SHA-256 `4db54aacb0f0451822bcfc7f9fae9713fd08b08238bd6269925f727c01b12eac`。本次变更涉及卸载器、版本定位和预览，在干净的 Windows 11 Home 虚拟机对完整包运行 [WindowsStatelessAcceptance.ps1](../../Tests/Deployment/WindowsStatelessAcceptance.ps1)，参数为 `-Mode windowsSystem -ConfirmMachineChanges -ExerciseCleanupRetry` 和解压后的 `-Bundle` 路径。
+
+- 分别只放入入站记录、暂存文件或授权头，清空请求每次均在停服前被拒。禁用的 sing-box 注册仍阻断两种卸载。停止 Server 后自动恢复，独立到期服务、Helper 和 Guardian 进程号保持不变。
+- 保留重装后，在空目录创建合成 Mihomo 记录。未选择该组件时，清空在停服前被拒。显式选择后，真实维护进程报告 `deployment.component_ownership_missing`。Server 和 Guardian 已停止，Helper 和到期服务仍运行。安装记录、原数据和失败回执仍在，未发布外部成功回执。
+- 移除合成记录，按原安装标识重试，清空完成。外部成功回执仅含 Mihomo。随后再次全新安装并卸载，复核程序、服务、数据、测试回执与暂存目录已清理。没有安装或删除实际的 Mihomo 运行时。Windows 个人版尚未执行这一组清理测试。
+- Linux 另用 [retained_component_checks.py](../../Tests/Deployment/retained_component_checks.py) 在 Ubuntu 的 bubblewrap 命名空间内执行当前卸载脚本。5 项通过，覆盖保留并读取原身份、单独清空、组件顺序、失败重试和停服前阻断。该项使用合成安装记录、模拟 systemd 和模拟组件维护进程，未操作宿主安装。Windows 本机和 SSH 预览检查、Linux 预览 13 项及服务端清理回执检查也通过。
+
+### 25 版部署目录恢复与容器误删防护
+
+Linux x64 `0.3.0-dev.stateless25`，SHA-256 `4e6920e2e7c243da78c14da09d2c0447015a4c6ef78f39108f109852e63d80ad`。改动涉及共享协议、Core 内的部署执行、模块注册和 HTTP 端点，不能只替换解包模块。Ubuntu 系统版从 23 升级到 25，Docker、Squid 和 Nginx 主进程未变。到期执行器运行且重启计数为零。
+
+- 已安装的系统服务经[登录态脚本](../../Tests/Deployment/linux_system_authenticated.py)验证。匿名导出及恢复均为 401。真实 PAM 登录后，缺少确认返回 400，未配置独立密钥时两条路由均返回 409 和 `backup-recovery.key_unavailable`。未在宿主配置长期恢复密钥。15 个读取端点、已退役路由、Guardian 检查点与终端重连通过。UFW 仍停用，SMB 仍不可用。
+- 在同一 Ubuntu 主机运行[部署实机检查](../../Tests/Server/RelaxKonOS.Server.Tests/DeploymentRuntimeLiveChecks.cs)。以 `--deployment-runtime-live` 和本地 `busybox:1.37` 的完整镜像 ID 为参数，随测试程序集提供 `Modules/ApplicationDeployments`。使用 Docker 29.8.2、随机回环端口、测试认证与两个临时 HTTP 宿主。复用本地镜像，未拉取。首个宿主部署两次，导出加密描述符后关停。新宿主使用空目录和新平台用户 ID，重新绑定同一个宿主和主体。缺确认、缺密钥、错误主体和篡改均未创建记录。正确恢复保留原容器完整 ID 及两份修订，操作历史为空。同键重放成功，新键重复恢复拒绝。
+- 复制标签的第二容器和同名替换分别触发资源冲突与归属拒绝，原负载仍响应。恢复原绑定后按首个修订回滚，复用原端口通过健康检查。显式删除成功，原容器消失后不能靠旧描述符重建。测试结束后原有容器 ID 集合和宿主服务主进程未变。独立测试宿主的临时数据保护密钥随目录清理。共享卷在预检后新增引用的拒绝仅通过模拟引擎验证。
+- 本地 `--catalog-update-only`、`--deployment-definition-only`、`--deployment-progress-only`、`--observations-only`、ServerModules 全套和选择性卸载参数 5 项通过。未验证带密钥或卷、站点、目录模板及 Compose 部署的跨安装接回，未验证桌面或手机的部署描述符文件操作。
+
+### 26 版 Mihomo 订阅重新绑定
+
+Linux x64 `0.3.0-dev.stateless26`，SHA-256 `a25b33c1778bf878dd9d50a21e53357bd3cd4132934cb0aa65594a41a77f16d1`。订阅仓库在 Core 中，改动还包括共享协议和 Proxy 模块注册，因此使用整包升级。Ubuntu 生产安装的匿名请求为 401，PAM 控制者未配置独立恢复密钥时，导出和恢复均为 409，问题码为 `proxy.subscription_recovery_unavailable`。重复验证了 25 版的部署权限、15 个读取接口、终端重连和独立到期服务，原 Docker、Squid、Nginx 主进程不变。
+
+Windows 和 Ubuntu 分别运行 [--subscription-recovery-only](../../Tests/Server/RelaxKonOS.Server.Tests/SubscriptionRecoveryChecks.cs)。使用测试认证、两个 HTTP 宿主、空白 SQLite 库和独立数据保护目录。真实模块请求租约下验证 401、403、缺密钥、跨主体、密文损坏、跨站点、缺确认、重名事务回滚和重新绑定。解密检查确认未保存原路径和令牌。新订阅使用新身份，不激活、不制造抓取时间，原活动配置未变，磁盘和审计文件未检出测试令牌。另通过本机存储迁移及订阅边界 44 项。没有访问外部订阅站点、启动 Mihomo 或修改系统代理。持续定时刷新和原生端文件操作待验。
+
+### 27 版 Linux 系统版离线续期
+
+Linux x64 `0.3.0-dev.stateless27`，SHA-256 `9e97d79e2343c347eb2f0ac28a3df40880a8d59e34e83ac8e6162d8d7197ca4a`。涉及程序入口、模块状态、安装脚本与 systemd 单元，使用整包从 26 升级。主机没有托管证书，未向公共 CA 请求签发。
+
+- 在 Ubuntu 运行[停服检查](../../Tests/Deployment/linux_system_expiry_continuity.sh)，参数为版本号、`--confirm-core-stop --check-renewal`。定时器已启用并关联正确的服务。通过 systemd 主动触发，Core 运行时记录 `certificate.renewal_owner_busy`，停止后再次触发记录 `certificate.renewal_not_due`。Guardian 在 43 秒后自动恢复 Core，Proxy 到期执行器、Guardian、Helper、Docker、Nginx 和 Squid 进程未变。恢复后登录、15 个读取端点、部署与订阅密钥拒绝、终端重连均通过。未等待整个 15 分钟定时周期。
+- 同一 Ubuntu 在独立网络、挂载和 PID 命名空间运行 [ACME 验收](../../Tests/Server/RelaxKonOS.Server.Tests/run-acme-live.sh) 的 `offline-renewal` 分支，分别用测试程序集和已安装的 27 版 Server。私有 Pebble 及临时 Nginx 处理真实 HTTP-01。PAM 登录初次签发后，Core 持锁、模块关闭均未开新扫描。停止 Core 后单次执行器完成续期，重复触发未再次下单。重启登录查到成功回执和新叶证书指纹。每轮共两张订单、两次完成签发，包含首次签发。
+- Ubuntu 隔离卸载 6 项通过，合成正在执行中的续期阻止卸载。实机仅调用只读预检，既有失效 sing-box 注册仍阻断保留和清空。服务中心本机检查通过，Linux Secret Service 往返未在 Windows 执行。待验证 Windows、独立安装的证书模块、停服时操作中断、跨安装密钥恢复及整机重启。
+
+### 28 版 PostgreSQL 计划备份与独立恢复
+
+Linux x64 `0.3.0-dev.stateless28`，SHA-256 `11071a2fc58f160cec0ca5f5e3f2b2d80e7100e06bd7a3d44648c5b675b894ec`。变更覆盖 Core 操作队列、SQLite、Helper 只读投影及系统单元，整包升级。27 版在升级前于 2026-12-24 18:40:30 UTC 实际触发续期计时器并返回持锁退出。
+
+- Ubuntu 26.04 系统版安装后通过登录与读取、权限拒绝、终端重连。运行 [停服检查](../../Tests/Deployment/linux_system_expiry_continuity.sh) 的 `--check-backup` 分支，两个计时服务在 Core 在线时均让出执行权，停服后均无到期任务。46 秒自动恢复，独立到期进程、Guardian、Helper、Docker、Nginx、Squid 的 PID 和重启数不变。18:46:41 UTC 备份计时器自然触发并正常退出。宿主无托管 PostgreSQL 实例。
+- 同一主机用 Ubuntu 云镜像密钥环验签最小系统根镜像，断网测试使用私有 PID、挂载及 cgroup 命名空间，未发布端口或挂载宿主目录。容器内以系统软件源安装 PostgreSQL 18.7。第一次初始化停在 Started，因缺少读取其他用户进程可执行文件的能力，未确认成功。停库后从本次容器快照重开断网容器，授予容器内 SYS_PTRACE，核对原进程路径后经原操作恢复完成。原生调度检查 8 项通过。
+- [离线备份脚本](../../Tests/PostgreSql/native-offline-backup-smoke.py) 使用 28 版发布的 Server 与常驻 Helper、非特权账号、真实 Unix 套接字。停止 Core 后新授权，执行一次完成停机、物理备份、校验及原实例恢复，重复执行不再改变修订。另起独立目录和套接字的无 TCP 实例，恢复表值 28 及 SELECT 授权。源库改为 99 且撤权后仍保持原修改。重启 Core 核对 SQLite 恰有一条 Completed，操作号和 64 位摘要与 Helper 完全一致。两轮离线和一次在线共 3 份通过恢复验证的自动副本，最后撤销授权、核对无挂起事务，销毁本次容器、快照和下载。未做跨机恢复或整机断电。
+- [调度回归](../../Tests/Server/RelaxKonOS.Server.Tests/PostgreSqlBackupAutomationChecks.cs) 25 项通过，覆盖先占位后中断、入队编号、重启重查、手动副本拒绝、失败不重投和策略向前推进后的核对。资源观察与模块完整回归通过。
+
+### 29 版 Linux 系统版持续授权保护
+
+Linux x64 `0.3.0-dev.stateless29`，SHA-256 `cc9e23137e30e6d18a8e531cbf217a7180331c58e355fa55275da102754f6e20`。卸载引擎随发行包更新，从 28 整包升级，Docker、Squid、Nginx 主进程不变。Ubuntu 的 8 项隔离卸载、14 项 Linux 卸载证据和桌面服务中心检查通过。激活的 PostgreSQL 备份策略、未完成的原生事务及运行中的定时服务会阻止移除。主机复核无离线任务阻塞，仍有未核实的失效 sing-box 注册，保留、清空预检均返回 66，未停服。未在该注册存在时强制卸载。
+
+### 30 版 Tailscale 评审入口
+
+Linux x64 `0.3.0-dev.stateless30`，SHA-256 `106fc0365009223f52700ec4890f2c274c971f2e043703891acc5644b22d3b01`。本次修改 Core 路由、控制台命令和共享协议，因此在 Ubuntu 26.04 系统版执行整体升级。29 到 30 的安装身份未变，Docker、Squid 和 Nginx 主进程保持，独立到期执行器运行正常。SSH 非交互式输入启动恢复控制台返回 77。
+
+使用 [Linux 系统版认证检查](../../Tests/Deployment/linux_system_authenticated.py) 登录实际 Core。状态和控制拒绝匿名访问与查询参数，成功响应带 no-store。已授权状态观察与 CLI 的本机、连接状态和两个对端一致。缺少独立控制台时控制观察不给出身份引用、修订、平台或偏好，五个动作全部返回 `recovery_unverified`。控制和登录两条路径的旧预览、裸确认和旧关账体均为 400，带错误修订的预览为 409。另复核 15 个读接口。SMB 与防火墙仍报告不可用。
+
+本轮通过协调器、真实回环 HTTP、模块集成、桌面 123 项行为与布局、桌面权限与恢复专项以及 Android 2,002 项单元测试和设备测试源码编译。正向分派使用受控替身。没有在已登录的宿主执行断开、退出、重新登录或修改网络偏好。物理控制台见证、真实浏览器挑战、Windows 新版安装和 Android 设备操作仍待验收。
+
+### 31 版 Tailscale 模块和 Helper
+
+Linux x64 `0.3.0-dev.stateless31`，SHA-256 `46b88420fb9625e1c1f890cae8cfacb03fc7947571eeeaa1f249ba11a3fad46f`。共享 IPC、Helper 回执及模块接口同时变更，需成套部署。Ubuntu 系统版 30 升级到 31，身份连续，Docker、Nginx 和 Squid 的主进程未变。已移除未评审执行、直接关账和旧两开关配置。Helper 按原意图核对退出登录回执和人工关账，重开后拒绝把同一证据用于断开连接。
+
+第一次升级后真实状态正常，控制读取返回 `control_unavailable`。安装二进制与发行包一致，原生偏好命令正常，Helper 读取旧记录失败。核实第 30 版 Helper 哈希后，使用其只读回执入口核对七项原意图全部完成，且原控制观察可用、没有未决操作。在 `native.lock` 排他锁内复核文件集合与哈希，将这七对原始文件移入同目录下权限 0700 的 `completed-before-stateless31`，逐项回读验证。登录记录及原生配置未动。此为该测试机的人工归档，不包含旧格式解析或自动迁移。不能据此将其他主机的未知操作当成已完成。
+
+再次运行安装服务认证检查，十五项读取与第 30 版旧请求拒绝检查通过。控制明确返回 `recovery_unverified`，仍有两个真实对端。离线回归包含 77 项原生修订与 Helper 回执、42 项恢复关账、59 项登录协调、38 项 HTTP 和 42 项生产模块边界检查。模块更新、卸载后重载与回滚可重新读取原回执。Android 使用本机回环 HTTP 和合成授权头验证写请求，平板未连接。未在真实组网中执行变更。
+
+## 应用与证据边界
+
+下表的 LinuxUser HTTP 结果均来自 [真实登录与 API 验收](../../Tests/Deployment/linux_user_authenticated.py)。覆盖 30 个官方入口，未列出的安装模式没有该应用的本轮实机结论。
+
+| 类别 | 入口 | 本轮证据与待验行为 |
+| --- | --- | --- |
+| A | ImageViewer | Windows 桌面实测 SVG 解码、流关闭后绘制、非法输入拒绝、切换 Server 与晚到响应隔离。真实跨会话重开待验 |
+| A | Notepad | LinuxUser 文本原字节版本、保留换行、拒绝旧版本 409。09 新身份重开原文件，窗口重开待验 |
+| A | CodeEditor | LinuxUser 条件字节写入及旧版本 409。编辑器界面待验 |
+| A | Explorer | LinuxUser 列举和读取原始内容，家目录外拒绝 403。09 建目录、复制、改名、移动和删除保留原文件。图形界面待验 |
+| A | SshFiles | Windows 桌面通过 SFTP 绑定、主机密钥、同端点新代次和覆盖保护测试。[真实 SFTP](../../Tests/Client/RelaxKonOS.WindowPreviews.Tests/SftpRuntimeChecks.cs) 使用 Ubuntu 固定主机指纹，拒绝错指纹与排他创建冲突。断开后清除会话密码及指纹，新会话读回原字节并删除，旧会话失效。未保存长期凭据 |
+| A | TaskManager | LinuxUser 对独立 sleep 进程以错误启动时间拒绝终止，再以实测时间确认退出 |
+| A | Terminal | Ubuntu 两种模式均通过 PTY 重连和关闭。Windows 本机 ConPTY 输入输出、调整尺寸、退出与启动失败清理通过 |
+| A | PortForwarding | Windows 客户端通过真实 SSH 将本地回环转发至 Ubuntu 临时回环 HTTPS 服务，指纹核对后收到 204。结束本次 SSH 子进程后列表清空且端口可重新绑定。见 [转发检查](../../Tests/Client/RelaxKonOS.WindowPreviews.Tests/PortForwardRuntimeChecks.cs) 的 RK_FORWARD_TEST_DROP_CHILD=1 |
+| B | Git | LinuxUser 未登记工作树子目录解析到真实根，引用回读修订一致。09 创建关联工作树，缺修订 428、旧修订 409、脏工作树拒绝移除、清洁工作树可移除，清空后重新发现原仓库 |
+| B | Docker | 系统版 HTTP 清单为完整，2 个容器、3 个镜像、4 个网络、0 个卷与 CLI 一致，隔离 Compose 渲染通过。LinuxUser 403。07 已通过受审发布及 Core 重启回执查询。17 通过草稿改版与旧路由退役。45 通过四种项目操作及容器原地重启后的失效检查。桌面清单、弹窗和取消通过。Android 概览通过合成 HTTP 和引用校验，未在平板上验证实际清单及外部项目选源 |
+| B | Firewall | LinuxUser 403。系统版 08 原生读取和旧直写路由退役通过。42 版私有 UFW 已验外部重排失效、同条件异动作拒绝、合成管理连接断开及外部恢复。产品条件执行器和自动恢复待验 |
+| B | Tailscale | 23 版 LinuxSystem 已切换原生状态契约，本机和 2 个对端与 CLI 一致。Windows 独立进程的真实管道读取通过。30 版已切换生产评审，31 版移除旧模块方法并修复回执重开，在 Ubuntu 验证缺独立控制台拒绝与旧请求退役。真实写入和挑战待验 |
+| B | FileServices | 系统版 SMB 服务未运行、445 未监听，共享观察为 unavailable，不能判为零共享。39–40 版另在私有 systemd 下通过外部共享备注发布、回执恢复、重载失败补偿和 SMB3 实际读写核对。权限、删除与卸载保留待验 |
+| B | WebServers | 35 版 LinuxSystem 已通过 PAM 与 Helper 原生配置读取。私有 systemd 验证未登记站点、越界链接拒绝、外部编辑与重载前后实际流量。37 版通过限定域名发布、重复提交与中断回查。38 版验证旧站点路由退役、受管发布与漂移保护 |
+| B | Databases | 系统版 PostgreSQL 未发现实例，MySQL 发现一个运行中的原生实例，缺凭据未测连接。结果与 systemd 一致。28 版已在隔离的 PostgreSQL 18.7 实例验证停服自动备份、独立恢复、行和权限对照。跨机恢复待验 |
+| B | Squid | Ubuntu [隔离解析与真实流量](../../Tests/Server/run-squid-isolated-linux.sh) 200、403、407。LinuxUser 未登录 401，登录后 403。隔离进程重载、补偿和两处中断已验。34 版真实 PAM、Helper、systemd 重载、密钥缺失与三种回执重开通过。断电恢复待验 |
+| B | Tunnels | Ubuntu systemd 临时实例的真实 Helper IPC、服务换代与 A/B 流量切换通过。44 版已验真实 FRP 独立流量、显式卸载、保留配置和中断重试。46 版已验按实例授权、绑定和撤销。48 版验回环端口受审切换、补偿及 Core 强停回查。Windows SCM、外部后端与 Helper 掉电恢复待验 |
+| C | ProxyManager | 26 版系统服务已验缺密钥拒绝，双宿主已验加密订阅定义恢复与同源凭据重绑。桌面和 Android 已接入加密文件备份和恢复，43 版已验 Linux 系统版停服定时任务、在线接回及去重，原生文件选择器待验 |
+| C | ProxyServer | 19 版 LinuxSystem 独立执行器和回环流量通过，20 版旧业务状态回放被拒。21、22 版 WindowsSystem 独立执行器持续运行、解密重建索引、Helper 读取与卸载保护通过。受管运行时到期发布及跨机恢复待验 |
+| C | Certificates | 18 版材料校验和私有 CA 续期中断恢复通过。27 版 Linux 系统版内置模块已验停服独立续期和重复触发。Windows 和密钥恢复待验 |
+| C | ApplicationDeployments | Ubuntu 已验独立加密描述符、空目录重建、原端口回滚和误删保护。25 版安装服务已验授权与缺密钥拒绝。桌面和 Android 已接入文件恢复。含卷、秘密及外部站点的接回待验 |
+| C | ProcessGuardian | LinuxUser 的 HTTP 提交与重复任务 ID、IPC 心跳、跨停服脚本完成、重启复用同一执行者通过。09 和 Windows 临时 Agent 还通过了断开后并发读取。WindowsSystem 已验证服务生命周期和 Server 自动重启。15 实测 LinuxUser 加密定义恢复，桌面权限撤回、取消、超限与回查通过。Android 通过本地 HTTP 契约、文件上限、切换登录和回执丢失保护测试。两端原生文件选择器待验 |
+| C | ComponentCenter | 自动化覆盖部分来源和权限边界，宿主生命周期待验 |
+| C | Browser | LinuxUser 05 经两次真实登录验证关闭历史后 409、缺失和错误密钥、元数据篡改、同网址冲突、清空重装后仅恢复书签。桌面 24 组布局及模拟文件选择、取消通过。原生文件选择器与 Windows 恢复待验 |
+| C | EventAlerts | LinuxUser 11 关闭 Core 后由 Guardian 记录故障和健康恢复。重启后确认序号 2，HTTP 时间线恰有两条，单一告警已恢复、计数 1。13 实测 Agent 自身失联、恢复与重装。受保护 Server 的重启拒绝及恢复通过隔离检查。WindowsSystem 14 已验受控停服后自动恢复，其他来源待验 |
+| D | Registry | LinuxUser 11 真实读写语言字段，和工作区偏好共享修订，过期写入 409。清空后恢复默认，同时外部文件和仓库仍可用。桌面注册表能力测试通过 |
+| D | Settings | LinuxUser 11 偏好旧修订 409，清空后原访问令牌 401、原工作区 404，重新登录偏好重置。桌面设置、设备设置、环境及桌面动作测试通过。未验证全部高权限授权 |
+| D | ServerCenter | 预览、SSH 契约、身份及回滚自动化通过。实际安装走发行引擎，界面操作与 Linux Secret Service 待验 |
+| D | AppInstaller | 受管事务中断恢复待验 |
+| D | Welcome | Windows 桌面 --welcome-only 通过，覆盖实例、用户及设备的首次引导标记。未在全新桌面手动走完引导 |
+
+## FRPC 实机补验
+
+Ubuntu 26.04 使用宿主已安装的 FRP v0.71.0、04 包的独立 Linux Helper、.NET 10.0.16 和 [测试入口](../../Tests/Server/RelaxKonOS.Server.Tests/FrpcLinuxLiveChecks.cs)。没有更新 FRP 版本、替换现有 Helper 或重启 Core。复验时在 root 独占的临时目录准备测试程序集及依赖，在 `helper/` 放入发行包的可执行 Helper 目录，执行 [run-frpc-isolated-linux.py](../../Tests/Server/run-frpc-isolated-linux.py)。脚本会临时登记随机命名的 systemd 服务，要求已存在受管组件账号和完整性收据。测试只允许回环连接，使用临时令牌和单一随机远端端口。
+
+两次通过独立 Unix 套接字调用受管启动操作，再读取运行中实例的脱敏配置，复核本地端口、远端端口与实例引用。第二次调用更换源站且拒绝第一次的引用。每次调用进程退出后，发送不同随机值并核对返回值及源站标识 A、B。停止测试 Helper 后 B 仍可转发。测试实例与临时配置已清除，原有 Core、Helper、Squid 和 Nginx 的主进程未变。此项未使用应用层的评审发布事务。该事务在缺少受控流量探针、重载能力或密钥时禁止切换。
+
+## Squid 在线切换与中断
+
+[隔离脚本](../../Tests/Server/run-squid-isolated-linux.sh) 在 Ubuntu 26.04 使用 Squid 7.2 和 bubblewrap 0.11.1。测试在独立的网络、挂载和 PID 命名空间内使用临时配置、日志和恢复目录。停服实例的条件写入保留 root:proxy 0640，旧 inode 被拒绝。在线测试通过固定的前台主进程接收 SIGHUP，未经过宿主 systemd。
+
+- 12345 → 12346 和 12346 → 12345 都返回 Verified。中间切到 12347 后，测试器在真实 200 后故意不交付证据，事务恢复到 12346 并返回 Compensated。三次分别观察 4、5、4 次请求，按随机标记核对 200、403、代理日志和源站。主进程号不变，旧端口拒绝连接，重复提交未重载。Basic 407 由独立实例验证。
+- 切到 12348 后，在回执同步到磁盘、删除待处理记录前终止事务进程。新进程可查询原终态，查询不会清理文件。只有下一次申请写许可时，才在互斥锁内核验相同意图、终态和许可已消耗，清理对应的加密恢复记录。
+- 切回 12345 后，在真实请求通过、尚无回执时终止事务进程。重开后即使 200 和 403 仍正常，也只能返回 Reconcile，保留原始恢复记录，拒绝新许可。两处中断均使用 SIGKILL，未模拟断电。宿主 Server、Nginx 和 Squid 进程不变。
+
+## Squid 生产路由和 systemd
+
+Core 路由、共享契约和特权 Helper 均有变化，Ubuntu 26.04 系统版整包从 31 升级至 32、33、34。三版均通过 [PAM 登录检查](../../Tests/Deployment/linux_system_authenticated.py)，包括原生状态与配置读取、退役全量发布路由、匿名拒绝、无确认拒绝、未知操作返回 Reconcile。宿主 Docker、Nginx、Squid 主进程不变。
+
+| 版本 | Linux x64 Server SHA-256 | 隔离系统复验 |
+| --- | --- | --- |
+| 0.3.0-dev.stateless32 | `adae17a07bb94c028c24eec1ec55f3547915b3aa9749f0379af948b4ffd7b030` | 私有 systemd 中登录和配置观察成功。嵌套 bwrap 不能挂载 procfs，原生校验不可用，未提交 |
+| 0.3.0-dev.stateless33 | `3f43e983433d9ad4c3f736edfae47f1fbec5e3ef2a99c54bca2f56dfa9579d34` | 去掉解析器不需要的 procfs，保留独立用户、网络、PID 与只读配置。完整发行包通过以下步骤 |
+| 0.3.0-dev.stateless34 | `03cd9667c861ac067ebd2c73a0776344a94825e280853564d445aae5d3153c99` | 移除 Helper 全量写入命令，单独报告监听事务状态。复跑以下步骤，并临时移走日志密钥，状态变为未知，回执要求核对，未自动创建密钥。归还原密钥后恢复原回执 |
+
+[私有启动脚本](../../Tests/Server/run-squid-systemd-linux.sh) 使用临时解包的 Ubuntu systemd-container、只读 /usr 和 dpkg 库、独立根目录和仅有 lo 的网络。运行参数为 systemd-nspawn 可执行文件和已安装版本目录。仅在这个环境内创建临时账户、启用受控探针和操作发行版 squid.service。退出后删除容器文件和临时工具，未安装常驻容器服务。
+
+1. [登录态检查](../../Tests/Server/squid-systemd-live.py) 使用非 root Core、PAM 和正式 Helper Unix 套接字。停止状态下拒绝未确认请求，12345 改到 12346 返回 configurationOnly，保持 inactive，旧评审返回 409。
+2. 启动服务后，缺少探针许可的 12346 → 12347 被拒绝。写入私有环境的授权文件后，原请求仍返回同一拒绝回执，文件保持 12346。
+3. 新评审确认 12346 → 12345。Helper 通过 systemctl 重载，主进程号不变，旧端口关闭，新端口接受连接。发布前后均核对真实 200、403、访问日志和源站，返回 verified。
+4. 单独重启 Core 与 Helper，再次登录，三份回执均与原响应相等，Squid 主进程号不变。验收未对宿主代理切换端口，未测试断电、多监听或远程来源。
+
+## Nginx 原生站点观察
+
+Linux x64 `0.3.0-dev.stateless35` 的 SHA-256 为 `819339e4bd816f2a7ac8388edd3dec14754386561d8d79e3196f17d31c8e818a`。Core 注册、共享协议与 Helper 同时变化，系统版从 34 整包升级。原安装 ID、Docker、Squid 和 Nginx 主进程不变。
+
+- Ubuntu 26.04 的 Nginx 1.28.3 [真实登录检查](../../Tests/Deployment/linux_system_authenticated.py) 验证 1 个运行实例和 1 个磁盘站点，两个来源均完整，匿名请求 401、附带查询参数 400、伪造引用 404。站点响应隐藏路径，未授予写操作。
+- [私有 systemd 启动](../../Tests/Server/run-squid-systemd-linux.sh) 第三个参数为 `nginx`。[验证脚本](../../Tests/Server/squid-systemd-live.py) 通过未提权 Core、PAM、Helper 套接字发现两个未登记的虚拟主机。停服和运行时的引用不同，拒绝指向配置树外的链接，仍显示另一站点且无修订。外部修改域名后先观察到磁盘变化，实际 HTTP 流量仍走旧规则。外部 systemctl reload 后验证两个 Host 路由切换，重开 Core 与 Helper 后旧会话引用不可用，新会话重新发现两站点。主进程号未变。此项未使用应用发起变更。
+- 桌面 1.2.0 原生实例选择、权限撤销和迟到响应专项通过。移动端本地 HTTP 契约通过。此轮未做两端连接真实服务的界面验收。
+
+## Nginx 受审域名发布
+
+Core 授权、协议和特权操作均有变更，Ubuntu LinuxSystem 使用完整 Linux x64 包升级。宿主未授予写入策略。两次升级后登录和原生读取通过，未改动宿主站点。写入测试复用上节的私有 systemd 脚本，使用相应版本的已安装 Server 和 Helper。隔离期间宿主 Server、Squid、Nginx 主进程号保持不变。
+
+| 版本 | SHA-256 | 结果 |
+| --- | --- | --- |
+| 0.3.0-dev.stateless36 | `a7a4b84c2b1dd53515041ca9f3a1eeb6d450e109cc0d0b76c69c63c717d3845b` | 失败。原生校验误拒带时间戳的已知警告，返回 422。临时修正校验后停止态首次写入通过，重复请求因 Helper 重放策略未识别该操作返回 502 |
+| 0.3.0-dev.stateless37 | `0ffdeaaec1ff25b79cef7acc5b6569a89436fc1fdd01ebcfb88cac4b74a9b8ce` | 完整包通过以下场景。另以默认 Squid 分支复跑真实监听切换和密钥缺失检查 |
+
+1. 两个独立静态虚拟主机，仅允许交换目标站点的两个指定域名。策略缺失、过期修订及伪造评审均返回 409，缺修订返回 428。停服提交仅变更一处名称，保留注释和 0640 权限，返回 DiskVerified，服务仍停止。同编号重试返回原回执且 inode 不变，换评审重用编号返回 409。
+2. 启动后错误响应摘要在写前被拒绝，返回 422。在线改回原名得到 Verified。核对原名、新名和对照域名的实际 HTTP 响应，主进程号不变，文件与初始字节完全相同。Core 与 Helper 重启、重新登录后查到同一结果。移走日志密钥后返回 Unconfirmed，未生成新密钥。
+3. 在正常 ExecReload 后追加五秒等待。新域名已经承接流量、重载命令尚未返回时对隔离 Helper 发送 SIGKILL，客户端收到 502。重启两个进程后原操作为 RecoveryRequired，加密待核对记录保留，新操作返回 Unconfirmed，未再替换文件或主进程。
+4. 此轮未断电，未测试 TLS 写入、线上补偿、Windows 发布或连接真机的客户端确认流程。仅覆盖[本地策略允许的域名变更](../applications/RelaxKonOS.WebServerManager.Design.md#linux-系统版域名发布)。
+
+## Nginx 受管发布与旧站点路由退役
+
+Linux x64 `0.3.0-dev.stateless38`，SHA-256 `363298571d93e509271576d6e2ff90224f0b22cd237c8ea5b9f803682da4c8bd`。Core 路由、共享契约和服务端实例锁变化，使用完整包升级 Ubuntu 系统版。安装身份与 Docker、Squid、Nginx 主进程稳定。独立到期执行器运行，重启数为零。
+
+- [系统版登录检查](../../Tests/Deployment/linux_system_authenticated.py) 核对旧站点列表、保存和删除均返回 404，发布记录拒绝查询参数 400、缺少修订 428、未确认 400。宿主原生观察仍返回一个运行中的实例和一个站点，未授予写入。
+- 同上节运行私有 systemd 的 nginx 分支。[verify_publications](../../Tests/Server/squid-systemd-live.py) 通过正式登录和 Helper 创建受管记录。篡改目录授权返回 409，配置文件仍不存在。确认发布后，18085 端口的真实 HTTP 响应与测试目录随机字节一致，重复提交返回 409。保留归属头并从外部追加注释，记录仍可见但修订为空，已有评审和新评审均被拒绝，注释逐字保留。恢复测试文件后重新评审、更新、撤回，站点配置消失，源目录和内容未删。同轮复验 37 版的原生观察、停服与在线写入、密钥缺失和 Helper 中断。宿主服务进程未变化。
+- 本机 Server 的 `--nginx-native-only`、`--webserver-only` 和桌面的 `--websites-only` 通过。Android 单元测试 2012 项通过，设备测试编译通过。未实测移动端与桌面连接 38 版的交互。受管发布仍是同步操作，失联后需核对事实，未验证中途停电和并发外部改写原子性。
+
+## Samba 外部共享备注
+
+Linux x64 系统版 0.3.0-dev.stateless39 的 SHA-256 为 `6097c667e3bed1a5ca251e3789706993f3a5ee9fb8f4f0cada776c754eb1e6a4`，40 版为 `cd027f3585a65e7bc5716d7fb2eb989e6c53a8ce0663bed5ccf7574a53defeff`。39 版修改 Core 注册、共享契约和 Helper，40 版增加原子交换与派发前目录复核，两次均使用完整发行包。Ubuntu 宿主安装身份和 Docker、Nginx、Squid 主进程保持不变，独立到期执行器重启次数为零。两版通过[登录检查](../../Tests/Deployment/linux_system_authenticated.py)，宿主未开启 SMB。39 版复验了 nginx 分支。
+
+在 Ubuntu 临时目录下载并解包 systemd-container，以及 samba、smbclient 与缺少的运行依赖到另一目录。将三个测试文件放到同一目录，以 root 执行 `unshare --mount --propagation private bash Tests/Server/run-squid-systemd-linux.sh <systemd-nspawn路径> <安装版本目录> samba <Samba包解压根目录>`。只在私有挂载中叠加 /usr。下载目录限 root 访问，APT 报告 _apt 无法进入而使用 root 下载。没有将 Samba 软件包安装到宿主，也未开放对外监听。
+
+- [SMB3 测试](../../Tests/Server/samba-systemd-live.py) 使用仅有回环接口的独立 systemd、非 root Core、PAM、Helper、testparm、smbd 和 smbclient。原生 include 没有登记，权限有效性仍为未知。缺修订返回 428，伪造评审和评审后追加注释返回 409，拒绝修改只读和移除定义。
+- 停服时仅修改原备注，保持 root:root、0640、主配置和其他字节不变。启动后 SMB3 读取随机字节成功，上传被拒。在线修改后主进程未变，客户端列出新备注，下载及拒绝写入再次通过。原操作重放未替换文件，同号不同意图返回 409。重启 Core 和 Helper 并重新登录，按原操作号取回两份回执，旧引用返回 404，最后恢复原始备注。
+- 40 版改用 renameat2 交换并核对两份文件。为 smbd 增加仅拒绝新备注的重载检查，实测回执为 compensated，恢复原始字节、SMB3 说明和访问行为，不残留暂存文件。重放未再次发布。未模拟交换瞬间并发写入或断电。
+- 本机 Server 的 `--file-services-only` 和桌面 FileServices 专项通过。Android 单元测试 2013 项通过，设备测试编译通过。尚未用两端界面连接此版本实测。仅核验指定测试账号和目录，不能推断任意账号的有效权限。
+
+## 订阅与部署定义的客户端核对
+
+上面的 25 和 26 版接收契约沿用到 40 版。此次只增加桌面 SDK、客户端与测试，未改发行包内的 Core 或 Helper。
+
+- [桌面代理管理](../../Tests/Client/RelaxKonOS.WindowPreviews.Tests/ProxyWorkspaceChecks.cs) 运行 `--proxy-only`，模拟保存和打开文件，验证只读权限拒绝、超限、取消、HTTP 链接、确认期间撤权和恢复后原订阅仍启用。重新运行 [Server 订阅双实例测试](../../Tests/Server/RelaxKonOS.Server.Tests/SubscriptionRecoveryChecks.cs) 核对同源约束、替换密钥、停用状态及事务冲突。
+- [桌面部署](../../Tests/Client/RelaxKonOS.WindowPreviews.Tests/ApplicationDeploymentsWorkspaceChecks.cs) 运行 `--deployments-only`，核对只读权限、选中目标、已有记录、文件上限、取消、会话失效、固定请求键和回读。只模拟目录清空，不操作宿主容器。
+- Android 2018 项单元测试通过，设备测试编译通过。[订阅 HTTP](../../Client/RelaxKonOS.Client.Android/app/src/test/java/app/relaxkonos/mobile/core/net/ProxyHttpTest.kt) 与[部署 HTTP](../../Client/RelaxKonOS.Client.Android/app/src/test/java/app/relaxkonos/mobile/core/net/DeploymentHttpTest.kt) 使用回环服务器和合成数据。复验错误目标、会话切换、独立密钥入口和丢失回执不重发。
+- 未实测两端原生文件选择器、真实设备间互导与连接安装服务后的全界面操作。临时测试不在 Ubuntu 常驻服务配置密钥。
+
+## UFW 重排与真实 TCP 对照
+
+Linux x64 系统版 `0.3.0-dev.stateless42`，SHA-256 `96393540d83d16f820ca5e6ddd30e7db49eaa81dcb7f2579e0a01c53a3bb0774`。修改位于 Core 的评审服务，使用完整发行包从 40 直接升级到 42。41 仅在本机构建，42 补上双栈关联更新对自身规则的排除。宿主 UFW 仍停用，Docker、Nginx、Squid 主进程未变。登录态读接口、旧路由拒绝和独立到期执行器验证通过。
+
+运行 `bash Tests/Server/run-squid-systemd-linux.sh <systemd-nspawn路径> <安装版本目录> ufw`。使用发行版默认规则、私有网络、独立 PAM 账号、非 root Core 和 Helper。[测试脚本](../../Tests/Server/ufw-systemd-live.py) 验证网络命名空间与宿主不同且初始只有回环接口，再创建独立对端。没有使用宿主的规则文件、管理网络或长期凭据。
+
+- 40 版初次探测时 UFW 相同条件的反向插入退出码为零，列表仍有原放行规则，内核计数确认连接成功。指定唯一目标地址后触发了实际拒绝。42 版对冲突请求的评审给出 `rule_collision`，不签发评审号。检查现有目标和已证明的双栈关联对象时排除自身。
+- 核对停用和启用后的覆盖范围以及默认入站拒绝、出站允许。缺修订 428。外部插入新规则，目标序号改变但语义引用不变，旧规则和策略评审都返回 409。执行授权缺失时，伪造评审提交返回 503，规则文件和策略修订未变。
+- 独立对端建立三路 TCP 连接，验证放行、拒绝、模拟管理端口可达。外部插入仅针对管理端口的拒绝，第三路不通，其他两路结果不变。脚本从独立控制端按完整选择条件撤销临时规则，三路结果和两个地址族的文件均恢复。此项没有授权产品在宿主写入规则，仍需实现生产条件执行、独立通道取证和中断后的自动恢复。
+
+## 43 版 Linux 系统版订阅定时刷新
+
+Linux x64 `0.3.0-dev.stateless43`，SHA-256 `f8830d503cc7b5bdcafc497fb6c92218d3c63d68d129de70adc7536bf3047dcf`。改动覆盖 Core 的启动命令、内置模块注册、SQLite 领取记录、systemd 服务、升级和卸载，因此从 42 版整包升级。Ubuntu 安装后的定时器已启用，未设置宿主授权，主动触发时跳过。PAM 登录和 15 项读取复验通过。没有对宿主代理执行刷新。
+
+- 在 Ubuntu 执行 `bash Tests/Server/run-squid-systemd-linux.sh <systemd-nspawn> /opt/relaxkonos/versions/0.3.0-dev.stateless43 subscription <mihomo.gz>`。需要安装对应版本的服务单元。脚本核对 Mihomo v1.19.30 linux-x64 官方压缩包的 SHA-256 `cf06ce2c7d1421bdbda14ee4a5b6046672dc35ebf8eecd8e77504ec3c0ed9a84`，在临时系统中预置二进制与版本指针。没有测试托管安装。
+- [私有启动测试](../../Tests/Server/subscription-systemd-live.py) 仅使用隔离网络、临时 HTTPS 证书、四个合成源、非特权 Core、PAM 和真实 Helper。无授权、授权文件可被其他人改写、宿主锁忙及本小时已更新均未下载。停服后仅将隔离数据库的上次更新时间调早。先验证独立命令，再复制已安装的服务与定时器到私有系统，换成测试账户及路径，提供独立环境文件。首次查询已退出的一次性服务未取得有效条件结果，随后启动关联定时器保留服务状态，主动触发得到条件满足、退出码 0 和成功结果。
+- 停服时第一份草稿由独立服务更新，第二份在 Core 重启后更新。同一 UTC 小时重复调用及再次重启均未重复抓取。另两份在下载过程中分别模拟外部改写和撤销授权，均拒绝覆盖。核对四份配置仍停用、两条完成与两条失败记录、下载次数和磁盘内容。宿主 Core、Nginx、Squid 主进程不变。未等待完整自然定时周期，未测试整机断电、Windows 或外部执行包。
+- 本机通过订阅恢复、代理生命周期、订阅边界、驻留、配置事务、观察、P5 卸载与 ServerModules 检查。Ubuntu 私有挂载下 9 项卸载检查通过，保留授权文件或独立任务运行时拒绝卸载。
+
+## 44 版 Linux 系统版显式移除 FRP
+
+Linux x64 `0.3.0-dev.stateless44`，SHA-256 `0b7a905062be58401b8ab7a0994ad394277c44eb9d77c8515bd87f1266ab84d9`。改动涉及 Helper、Core 的 FRP 维护入口、缓存归属和平台卸载脚本，整包升级 43 版。Ubuntu 原安装的登录、15 项读取、Guardian、到期进程与定时器通过复核。Docker、Squid 和 Nginx 主进程保持不变。没有卸载宿主 FRP。
+
+1. 在 Windows 工作区发布 `dotnet publish Tests/Deployment/IndependentServices.Acceptance -c Release -p:UseAppHost=false -o <suite>`。测试目录内放入名为 `frp.tar.gz` 的 v0.71.0 Linux amd64 官方包，SHA-256 `84f27e39f11169f7adcef8e8b70c9329de17747b1f14dad9fb95eef5682ea716`。Ubuntu 需 .NET 10，安装对应版本的定时任务和发行目录。运行 `bash Tests/Server/run-squid-systemd-linux.sh <systemd-nspawn> /opt/relaxkonos/versions/0.3.0-dev.stateless44 frp <suite>`。只在无外网的临时启动环境执行，使用临时账户、独立可写的 /usr/local 和独立 systemd。首次启动等待不存在的网络上行，已在私有环境关闭等待。
+2. [实机脚本](../../Tests/Server/frp-systemd-live.py) 通过生产 Helper 安装固定包，启动一个 FRPS 和两个 FRPC。Core 停止前后两个隧道都返回正确的随机挑战。插入未知文件、改写最后一个服务单元时，维护命令均返回 70，三个服务的 PID 与流量不变。移除首个单元后强制终止本次 Helper 子进程。改写第二份配置时拒绝继续，恢复原值后通过真实套接字和维护入口重试。最初 systemctl 对空匹配返回非零，现改为核验完整枚举成功后再筛选。三个服务均已消失，原程序已移除，0700 保留目录的三个配置摘要一致。再次执行未创建第二份归档。
+3. 重新安装相同 FRP 包。在私有系统用临时安装记录、测试账户、真实 Core 与 Helper、发行版的三个定时任务和原版卸载脚本，运行 `--remove-components frp` 并保留平台数据。加入未登记文件时退出 70，程序及 Helper 仍在，FRP 三个服务均活跃。撤回测试文件再次执行成功，程序和 Helper 移除，保留 SQLite、未安装标记、第二份 FRP 配置及仅含 frp 的 0600 成功回执。没有模拟系统断电、未覆盖组件中心图形操作或跨版本升级。
+4. [Server 测试](../../Tests/Server/RelaxKonOS.Server.Tests/NetworkProxyTunnelChecks.cs) 在 Ubuntu 普通账号以 linux-x64 启动程序及 Tunnels 执行程序集运行 `--frpc-lifecycle-only`，通过合成双版本、回退、未知缓存文件拒绝、卸载和凭据检查。Windows 另通过 FRPS、FRPC 状态与生命周期、P5 以及 ServerCenter，Linux Secret Service 往返在 Windows 跳过。Ubuntu 私有挂载通过 10 项卸载检查。
+
+## 45 版 Docker 项目操作
+
+Linux x64 系统版 `0.3.0-dev.stateless45`，SHA-256 `1cb9304eb155bb05a60c6d10ce7311f7980942c331d9ab40b618ceb2a353e9e3`。Core、共享契约和执行模块一起升级。Ubuntu 上用 `Tests/Deployment/linux_system_authenticated.py` 的 `--draft-live` 通过 PAM 访问回环接口。
+
+- 从本地镜像创建独立临时项目，不暴露端口，不映射宿主目录。草稿、停止、启动、重启、删除均经 HTTP 评审、提交、轮询核实。验证旧写入口退役、确认绑定和同键回查。容器原地重启后拒绝旧删除评审，取得新评审后删除成功。收尾清单与 CLI 一致，2 个容器、3 个镜像、4 个网络、0 个卷。
+- 服务端验证过期、撤权和签名，模块套件通过。桌面验证确认与取消。Android 单元测试 2021 项通过，设备测试源码编译通过。未在两端实机执行这批交互，未重跑专属 Engine 故障测试。
+
+## 46 版 FRPC 单实例授权
+
+Linux x64 系统版 `0.3.0-dev.stateless46`，SHA-256 `efc3d373f2a5324159d06297d0571831b3af0c132d1a15263aea3dedbbe712a9`。变更涉及 Core 授权、SQLite 表和共享契约，Ubuntu 整包升级后在与 44 版相同的私有 systemd 启动环境运行 `Tests/Server/frp-systemd-live.py`。
+
+PAM 管理员通过 HTTP 单独申请 `bind`。未提权、改目标、改截止时间、超期和未确认均被拒绝。同请求得到相同代次。初始空清单变为只显示两条真实隧道中的一条，代理详情不含凭据。旧修订无法绑定，正确修订绑定成功，发布预览返回 403。解绑后重绑再撤销，旧引用失效、旧请求不可重放、草稿仍在，两个客户端和 FRPS 的 PID 未变，双向随机字节探测通过。继续停止 Core、模拟卸载中断、重试和保留数据，均通过。首次测试使用小写合成指纹导致观察失败，已将测试输入修正为生产写入的大写格式。
+
+## 48 版 FRPC 受审回环发布与中断回查
+
+Ubuntu Linux x64 系统版 `0.3.0-dev.stateless48`，SHA-256 `afd811f1ec9d52ea12f526968046bc6866e98cb85d9da4c2cbb9bcfc6635c1fa`。涉及 Core、共享 IPC、防重放、Helper 与恢复日志，使用完整发行包。构建进程设置 `RuntimeFrameworkVersion=10.0.16`。已核对包内 Linux 运行时及 Microsoft.Bcl.Cryptography 为 10.0.16，YamlDotNet 为 18.1.2。47 版原先只读预览占用 IPC 操作编号，未通过提交，已由 48 版修正。运行 44 版相同的私有 systemd 验收入口，使用 48 版原包及重新发布的独立服务测试工具。
+
+- `Tests/Server/frp-systemd-live.py` 用 PAM 登录，在两条真实隧道上只授权第一条的 `publish`。缺少本机策略、未确认和伪造评审均被拒绝。控制端、入口和两个 HTTP 后端均只监听隔离回环。临时密钥与策略在隔离环境内生成，未向宿主发放授权。
+- 原后端验证成功，新后端返回错误签名，Helper 换回原目录并重新验证原流量。第二次在目标后端收到探测时对该环境的 Core 发出 SIGKILL。独立 Helper 完成验证和加密落盘，重启 Core 后用原操作号查到 Verified，重复提交未更换进程。随后按新修订切回。共核对 7 次不重复的挑战、3 份 0600 终态回执和恢复后的原配置字节。另一个客户端与 FRPS 的 PID 保持不变。
+- 同轮继续通过停服双向流量、移除前漂移阻断、移除中断与恢复、发行版卸载重试。重新使用相同的测试服务编号前显式撤回保留的旧策略。未模拟交换期间 Helper 断电，也未验证 Windows 和外部网络。
+- 宿主回环 PAM 回归包含监护心跳、原生清单、退役接口和无控制台写入拒绝。独立 Docker 项目四种动作与无效旧修订重新通过。服务端 23 组回归通过。
+
+## 50 版 Linux 系统版 Guardian 持续运行与交接
+
+Ubuntu Linux x64 系统版 `0.3.0-dev.stateless50`，SHA-256 `51c48a133fdb0e3eb5f46b322af59813fd4902fb7d62c93029d388cfcb60f9cc`。执行路径、systemd 注册、看护逻辑和引导安装器同时变动，使用完整 Server 发行包。49 版首次预检因环境变量解析错误返回 65，已修复并用 50 版完整包复测。
+
+在 Ubuntu 临时目录放入 [启动脚本](../../Tests/Deployment/linux_system_guardian_boot.sh)和[验收脚本](../../Tests/Deployment/linux_system_guardian_live.py)。以 root 运行 `bash linux_system_guardian_boot.sh <systemd-nspawn绝对路径> <发行包zip> <sha256>`。测试使用独立 systemd、私有网络和临时根，只读挂载系统程序并覆盖本地程序目录，未使用宿主账户和数据。
+
+- 原包启动后，经核实进程号和 UID 的本地 IPC 创建任务。引用平台目录的定义阻断保留。登记普通 UID 1100 心跳任务后，默认卸载、保留同时移除 FRP、服务文件改动后尝试交接均在停服前拒绝。任务进程校验未继承 Guardian、JWT 和审计变量。
+- 分别执行保留数据和清空数据的 `--keep-guardian`。原 Server 程序与配置均已移除。第一轮停留 51 秒，跨越 3 个看护间隔，Server 保持停止。第二轮数据根只留下 Guardian，改用 5001 端口重装在激活版本前拒绝。使用原包与原端口重装，首轮沿用安装身份，次轮新建身份。两轮核对 Agent 与任务 PID、连续追加的心跳和新 Server 健康。撤销任务后普通显式清空通过。
+- 宿主 Server、Nginx 和 Squid 的主进程保持不变。独立的文件系统测试 11 项、Linux 卸载预览采集 14 项和桌面服务器中心回归通过。未重启宿主，未验证掉电或 Windows 系统版，Windows 上跳过了 Linux Secret Service 测试。
+
+50 版另已通过 Ubuntu 宿主从 48 版的升级、PAM 登录与 Guardian 事件检查点验证。启用订阅定时器、代理到期执行器和服务健康检查通过，Docker、Squid、Nginx 的主进程未变。两种 Linux 安装模式的启动器参数、全部组件组合和启动器生成一致性回归通过。隔离验收使用的 49 和 50 版远端暂存包均已清理。
+
+## 51 版 Docker 工作区控制权
+
+Ubuntu Linux x64 系统版 `0.3.0-dev.stateless51`，SHA-256 `288941f5351e585184a18c30fd8eb768d6e202fad6490cbcd4458995ac51999f`。涉及 Core 会话、授权策略与 Docker 路由，使用完整包从 50 版升级。服务健康通过，宿主 Docker、Nginx、Squid 主进程不变。
+
+- [登录态脚本](../../Tests/Deployment/linux_system_authenticated.py) 的 `--docker-handover` 在同一账号建立两个不同设备的 PAM 会话。首次控制者查询随机不存在的容器返回 404，第二个设备接管后旧令牌访问相同详情、代理、容器停止与项目评审均为 403，原生清单仍可读。刷新后的观察者同样无法控制。第二设备查询相同详情为 404。两个测试会话注销后均无法继续访问。没有对已有容器发出变更请求。
+- `--draft-live` 验证控制者实际部署隔离项目、四种受审动作、旧修订拒绝和重复提交回查。清理后 PAM 回归中清单与 CLI 数量一致。8 组服务端测试及 ServerModules 回归通过。过期和同设备重新授权使用内存仓储测试，未等待真实五分钟超时。
+- 本轮验证工作区角色限制。每个可信账号均可控制自己工作区所连接的宿主 Engine，尚无跨账号资源隔离。
+
+## 52 版独立容器评审与条件执行
+
+Ubuntu Linux x64 系统版 `0.3.0-dev.stateless52`，SHA-256 `77155f8d2f660d39638df4e9935908c279fac6da57f4b7b0a2cc24905b676d07`。变更涉及共享协议、Core 路由和宿主 SQLite 第 29 次迁移，使用完整包从 51 版升级。现有 Docker、Squid、Nginx 主进程未变。
+
+- [登录态脚本](../../Tests/Deployment/linux_system_authenticated.py) 的 `--container-live` 使用已有 `redis:8-alpine` 镜像创建两个唯一标签容器，关闭网络，不发布端口，不挂载宿主路径。独立容器验证启动、重启、暂停、恢复、改名、零宽限停止与删除。每次提交的操作号、终态、重复提交和回查相符，Docker CLI 复核进程启动时间、状态、名称和删除结果。带 Compose 项目标记的另一容器保持 created，清理按本轮标签和原始完整 ID 双重限制。
+- 旧直接启动及改名路由不再可用。短 ID、未确认、伪造签名、改变强制选项、重启前的旧评审和直接操作 Compose 容器均被拒绝。重新执行 `--docker-handover` 和 PAM 读取回归，清单恢复到原来的 2 个容器、3 个镜像、4 个网络、0 个卷。
+- 服务端 8 组、ServerModules、桌面 Docker 提交与对话框测试通过。Android 2,021 项单元测试通过，设备测试编译通过。设备未连接，未计入真机验收。尚未模拟容器派发期间断电，未决记录仍需人工核对。
