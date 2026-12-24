@@ -48,7 +48,17 @@ RemoteBrowser 只负责网页导航、展示以及书签、历史和主页等浏
 | GET / POST / DELETE | `/api/v1.0/browser/history` | 管理当前用户历史 |
 | DELETE | `/api/v1.0/browser/history/{id}` | 删除单条历史 |
 
-`BrowserSettingsDto` 包含 `HomePage` 和 `LinkOpenTarget`，通过 `WorkspaceConfigurationRegistry.BrowserPath` 保存到配置注册表。
+`BrowserSettingsDto` 包含 `HomePage`、`LinkOpenTarget` 和必填的 `HistoryEnabled`，通过 `WorkspaceConfigurationRegistry.BrowserPath` 保存到配置注册表。默认记录访问。关闭后前台和后台标签都停止提交，服务端拒绝其他会话的新访问写入。先前记录仍可单独清空。此开关仅管理 RelaxKonOS 历史，宿主浏览器和 WebView 的缓存与 Cookie 由各自引擎管理。
+
+### 独立书签恢复
+
+Browser 1.0.7 的设置页可导出或选择本地 `.rkbookmarks` 文件。导出仅包含书签标题及不含用户信息的 HTTP(S) 网址。恢复前完整验证密文和归属，再用一个事务按网址补入缺失项，保留已有标题。历史、会话、Cookie 和授权不会导出。备份上限为 10,000 条和 4 MiB，超限拒绝整包。导出前应清理含敏感查询参数的书签。
+
+由宿主管理员独立保管以下 Server 配置，置于平台清空范围之外。不要将密钥写入配置、请求或版本库。
+
+- `BusinessRecovery:HostId` 为宿主独占的稳定 UUID。
+- `BusinessRecovery:Subjects:<Linux 或 Windows>:<UID 或 SID>` 下的 `Username` 为规范系统用户名，`SubjectId` 为该账号独占的稳定 UUID，`KeyFile` 为单独保管的 32 字节随机二进制密钥文件绝对路径。目录须防止其他账号写入，Linux 文件仅限所有者读写，Windows 限制 ACL。更换账号或重用 UID 时重新分配绑定。
+- 服务器不会补建丢失的密钥。清空重装后，管理员重新提供原绑定与原密钥，用户重新登录并手动选择原备份。恢复失败不修改现有收藏。
 
 集合读取采用 `offset` + `limit` 的单页数组：默认 100、最大 500，非正 limit 归一为 1，负 offset 归一为 0。书签可用 `url` 参数精确查询，当前页星标因此不依赖已加载的书签列表。右侧栏默认关闭，打开后按需追加页面；本地新增、删除、历史记录写入后重新加载首屏，异步过期页不会覆盖新状态。完整契约见 [Protocol](../architecture/RelaxKonOS.Protocol.md)。
 

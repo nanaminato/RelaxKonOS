@@ -23,6 +23,35 @@ public sealed class SqliteBrowserRepository : IBrowserRepository
                 .Take(BrowserQueryLimits.PageSize(limit))
                 .ToList();
 
+    public IReadOnlyList<Bookmark> SnapshotBookmarks(Guid userId) =>
+        _db.Bookmarks.AsNoTracking().Where(b => b.UserId == userId)
+            .Take(BrowserBackup.MaximumBookmarks + 1).ToList();
+
+    public int MergeBookmarks(Guid userId, IReadOnlyList<CreateBookmarkRequest> entries)
+    {
+        using var transaction = _db.Database.BeginTransaction();
+        var added = 0;
+        foreach (var chunk in entries.Chunk(250))
+        {
+            var urls = chunk.Select(b => b.Url).ToArray();
+            var existing = _db.Bookmarks.Where(b => b.UserId == userId && urls.Contains(b.Url))
+                .Select(b => b.Url).ToHashSet(StringComparer.Ordinal);
+            foreach (var item in chunk)
+            {
+                if (!existing.Add(item.Url)) continue;
+                _db.Bookmarks.Add(new Bookmark
+                {
+                    Id = Guid.NewGuid(), UserId = userId, Title = item.Title, Url = item.Url,
+                    CreatedAt = DateTimeOffset.UtcNow
+                });
+                added++;
+            }
+            _db.SaveChanges();
+        }
+        transaction.Commit();
+        return added;
+    }
+
     public Bookmark UpsertBookmark(Guid userId, string title, string url)
     {
         var normalizedUrl = (url ?? string.Empty).Trim();

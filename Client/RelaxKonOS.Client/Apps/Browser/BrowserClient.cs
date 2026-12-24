@@ -43,6 +43,12 @@ public sealed class BrowserClient : IBrowserData
         await EnsureSuccessAsync(resp, ct);
     }
 
+    public Task<BrowserBackup> BackupBookmarksAsync(CancellationToken ct = default) =>
+        SendAsync<BrowserBackup>(HttpMethod.Post, BrowserApiRoutes.Backup, ct: ct);
+
+    public Task<BrowserRestoreResult> RestoreBookmarksAsync(BrowserBackup backup, CancellationToken ct = default) =>
+        SendAsync<BrowserRestoreResult>(HttpMethod.Post, BrowserApiRoutes.Restore, body: backup, ct: ct);
+
     public async Task ClearBookmarksAsync(CancellationToken ct = default)
     {
         using var resp = await SendRawAsync(HttpMethod.Delete, BrowserApiRoutes.BookmarksClear, ct: ct);

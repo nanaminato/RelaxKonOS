@@ -10,6 +10,8 @@ public interface IBrowserRepository
     // ── bookmarks ──
     IReadOnlyList<Bookmark> ListBookmarks(Guid userId, int offset, int limit, string? url = null);
     Bookmark UpsertBookmark(Guid userId, string title, string url);
+    IReadOnlyList<Bookmark> SnapshotBookmarks(Guid userId);
+    int MergeBookmarks(Guid userId, IReadOnlyList<CreateBookmarkRequest> entries);
     bool DeleteBookmark(Guid userId, Guid bookmarkId);
     int ClearBookmarks(Guid userId);
 
@@ -41,6 +43,28 @@ public sealed class InMemoryBrowserRepository : IBrowserRepository
                      .Take(BrowserQueryLimits.PageSize(limit))
                      .Select(Copy)
                      .ToList();
+        }
+    }
+
+    public IReadOnlyList<Bookmark> SnapshotBookmarks(Guid userId)
+    {
+        lock (_gate)
+            return _bookmarks.Values.Where(b => b.UserId == userId)
+                .Take(BrowserBackup.MaximumBookmarks + 1).Select(Copy).ToArray();
+    }
+
+    public int MergeBookmarks(Guid userId, IReadOnlyList<CreateBookmarkRequest> entries)
+    {
+        lock (_gate)
+        {
+            var added = 0;
+            foreach (var item in entries)
+            {
+                if (_bookmarks.ContainsKey((userId, NormalizeUrl(item.Url)))) continue;
+                UpsertBookmark(userId, item.Title, item.Url);
+                added++;
+            }
+            return added;
         }
     }
 

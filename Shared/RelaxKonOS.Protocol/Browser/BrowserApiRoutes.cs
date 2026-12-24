@@ -15,6 +15,8 @@ public static class BrowserApiRoutes
 
     /// <summary>列举当前用户书签（GET，需 JWT）。query: offset（默认 0）、limit（默认 100，上限 500）、url（可选，精确匹配）。</summary>
     public const string Bookmarks = $"/{V1}/browser/bookmarks";
+    public const string Backup = $"{Bookmarks}/backup";
+    public const string Restore = $"{Bookmarks}/restore";
 
     /// <summary>新增书签（POST，需 JWT）。body: CreateBookmarkRequest。同 URL 重复则更新 Title。</summary>
     public const string BookmarksCreate = $"/{V1}/browser/bookmarks";
@@ -39,3 +41,11 @@ public static class BrowserApiRoutes
     /// <summary>清空当前用户全部历史记录（DELETE，需 JWT）。</summary>
     public const string HistoryClear = $"/{V1}/browser/history";
 }
+
+public sealed record BrowserBackup(byte[] Data)
+{
+    public const int MaximumBytes = 4 * 1024 * 1024;
+    public const int MaximumBookmarks = 10000;
+}
+
+public sealed record BrowserRestoreResult(int Added, int Preserved);

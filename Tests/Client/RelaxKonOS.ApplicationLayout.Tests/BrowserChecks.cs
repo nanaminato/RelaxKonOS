@@ -459,13 +459,14 @@ internal static class BrowserChecks
         Check(error.IsEffectivelyVisible && error.Text!.Contains("offline") && result is null
             && field.Text == address && browser.HomePage == initial, "Failed saves preserve the draft and show a local error.");
         client.Settings = new BrowserSettingsDto(initial.AbsoluteUri, BrowserLinkOpenTarget.HostBrowser);
+        view.FindControl<CheckBox>("HistoryToggle")!.SetCurrentValue(CheckBox.IsCheckedProperty, false);
         var reply = new TaskCompletionSource<BrowserSettingsDto>();
         client.SaveReply = reply.Task;
         var saveTask = editor.SaveCommand.ExecuteAsync(null);
         Dispatcher.UIThread.RunJobs();
         Check(field.IsReadOnly && !save.IsEffectivelyEnabled && !cancel.IsEffectivelyEnabled && !error.IsVisible, "Saving locks edits and commands.");
-        Check(client.LastWrite == new BrowserSettingsDto(address, BrowserLinkOpenTarget.HostBrowser),
-            "Saving preserves the current link target.");
+        Check(client.LastWrite == new BrowserSettingsDto(address, BrowserLinkOpenTarget.HostBrowser, false),
+            "Saving the history switch preserves the current link target.");
         reply.SetResult(client.LastWrite!);
         Dispatcher.UIThread.RunJobs();
         Check(saveTask.IsCompletedSuccessfully && result == true && browser.HomePage!.AbsoluteUri == address && client.Saves == 2,
@@ -474,6 +475,16 @@ internal static class BrowserChecks
         Dispatcher.UIThread.RunJobs();
         Check(initialLoad.IsCompletedSuccessfully && browser.HomePage!.AbsoluteUri == address
             && browser.LinkOpenTarget == BrowserLinkOpenTarget.HostBrowser, "Late initial reads must not roll back saved settings.");
+        browser.RecordBackgroundVisit(new Uri("https://private.test/"));
+        Check(client.Visits == 0, "Disabled history skips the network call for background tabs.");
+        var transfer = browser.CreateSettingsEditor(_ => { });
+        BrowserBackup? savedFile = null;
+        transfer.TransferAsync(file => { savedFile = file; return Task.FromResult(true); }, null).GetAwaiter().GetResult();
+        Check(savedFile?.Data.Length == 3 && transfer.HasMessage && !transfer.HasError, "Backup passes encrypted bytes to the picker.");
+        transfer.TransferAsync(null, () => Task.FromResult(savedFile)).GetAwaiter().GetResult();
+        Check(transfer.HasMessage && !transfer.HasError && client.Restores == 1, "The selected backup restores once.");
+        transfer.TransferAsync(null, () => Task.FromResult<BrowserBackup?>(null)).GetAwaiter().GetResult();
+        Check(!transfer.HasMessage && !transfer.HasError && client.Restores == 1, "Cancelling never sends a restore.");
     }
 
     private static void Capture(BrowserMainView browser, int width, string output, string name)
@@ -631,9 +642,21 @@ internal sealed class BrowserFixtureClient : IBrowserData
     {
         var item = new BookmarkDto(Guid.NewGuid(), _user, title, url, DateTimeOffset.UtcNow); Bookmarks.Add(item); return Task.FromResult(item);
     }
-    public Task<HistoryEntryDto> RecordVisitAsync(string title, string url, CancellationToken ct = default) => Task.FromResult(new HistoryEntryDto(Guid.NewGuid(), _user, title, url, 1, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow));
+    public int Visits { get; private set; }
+    public int Restores { get; private set; }
+    public Task<HistoryEntryDto> RecordVisitAsync(string title, string url, CancellationToken ct = default)
+    {
+        Visits++;
+        return Task.FromResult(new HistoryEntryDto(Guid.NewGuid(), _user, title, url, 1, DateTimeOffset.UtcNow, DateTimeOffset.UtcNow));
+    }
     public Task DeleteBookmarkAsync(Guid id, CancellationToken ct = default) { Bookmarks.RemoveAll(x => x.Id == id); return Task.CompletedTask; }
     public Task DeleteHistoryAsync(Guid id, CancellationToken ct = default) { History.RemoveAll(x => x.Id == id); return Task.CompletedTask; }
     public Task ClearBookmarksAsync(CancellationToken ct = default) { Bookmarks.Clear(); return Task.CompletedTask; }
+    public Task<BrowserBackup> BackupBookmarksAsync(CancellationToken ct = default) => Task.FromResult(new BrowserBackup([1, 2, 3]));
+    public Task<BrowserRestoreResult> RestoreBookmarksAsync(BrowserBackup backup, CancellationToken ct = default)
+    {
+        Restores++;
+        return Task.FromResult(new BrowserRestoreResult(0, Bookmarks.Count));
+    }
     public Task ClearHistoryAsync(CancellationToken ct = default) { History.Clear(); return Task.CompletedTask; }
 }

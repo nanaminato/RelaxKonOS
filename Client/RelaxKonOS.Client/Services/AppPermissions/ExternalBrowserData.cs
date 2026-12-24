@@ -23,6 +23,12 @@ internal sealed class ExternalBrowserData(IBrowserData client, ExternalServerCon
     public Task ClearBookmarksAsync(CancellationToken ct) =>
         RunAsync(() => client.ClearBookmarksAsync(ct), ct);
 
+    public Task<BrowserBackup> BackupBookmarksAsync(CancellationToken ct) =>
+        RunAsync(() => client.BackupBookmarksAsync(ct), ct);
+
+    public Task<BrowserRestoreResult> RestoreBookmarksAsync(BrowserBackup backup, CancellationToken ct) =>
+        RunAsync(() => client.RestoreBookmarksAsync(backup, ct), ct);
+
     public Task<IReadOnlyList<HistoryEntryDto>> ListHistoryAsync(int offset, int limit, CancellationToken ct) =>
         RunAsync(() => client.ListHistoryAsync(offset, limit, ct), ct);
 

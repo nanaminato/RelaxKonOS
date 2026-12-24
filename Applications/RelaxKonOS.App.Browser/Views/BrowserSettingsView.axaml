@@ -14,6 +14,14 @@
                          PlaceholderText="https://example.com" />
                 <TextBlock x:Name="SettingsError" Text="{Binding ErrorText}" IsVisible="{Binding HasError}"
                            TextWrapping="Wrap" Foreground="{DynamicResource DangerBrush}" />
+                <CheckBox x:Name="HistoryToggle" Content="{loc:Loc browser.settings.history}" IsEnabled="{Binding !IsSaving}"
+                          IsChecked="{Binding RecordHistory, Mode=TwoWay}" />
+                <TextBlock Text="{loc:Loc browser.settings.backup_hint}" TextWrapping="Wrap" />
+                <WrapPanel IsEnabled="{Binding !IsSaving}">
+                    <Button Content="{loc:Loc browser.settings.export}" Click="ExportClick" Margin="0,0,6,4" />
+                    <Button Content="{loc:Loc browser.settings.restore}" Click="RestoreClick" Margin="0,0,0,4" />
+                </WrapPanel>
+                <TextBlock Text="{Binding Message}" IsVisible="{Binding HasMessage}" TextWrapping="Wrap" />
                 <ProgressBar IsIndeterminate="True" Height="3" IsVisible="{Binding IsSaving}" />
             </StackPanel>
         </ScrollViewer>

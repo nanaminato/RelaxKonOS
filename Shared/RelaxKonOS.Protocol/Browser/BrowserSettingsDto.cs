@@ -5,7 +5,8 @@ namespace RelaxKonOS.Protocol.Browser;
 /// <summary>Persistent per-workspace browser preferences.</summary>
 public sealed record BrowserSettingsDto(
     [property: JsonPropertyName("homePage")] string? HomePage = null,
-    [property: JsonPropertyName("linkOpenTarget")] BrowserLinkOpenTarget LinkOpenTarget = BrowserLinkOpenTarget.BuiltInBrowser)
+    [property: JsonPropertyName("linkOpenTarget")] BrowserLinkOpenTarget LinkOpenTarget = BrowserLinkOpenTarget.BuiltInBrowser,
+    [property: JsonRequired, JsonPropertyName("historyEnabled")] bool HistoryEnabled = true)
 {
     public static BrowserSettingsDto Default { get; } = new(
         HomePage: "https://www.bing.com",

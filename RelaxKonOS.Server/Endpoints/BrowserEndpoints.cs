@@ -1,6 +1,9 @@
 using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
+using System.Text.Json;
+using Microsoft.AspNetCore.Mvc;
 using RelaxKonOS.Protocol.Browser;
+using RelaxKonOS.Server.Stateless;
 using RelaxKonOS.Server.Registry;
 using RelaxKonOS.Server.Storage;
 
@@ -11,6 +14,9 @@ namespace RelaxKonOS.Server.Endpoints;
 public static class BrowserEndpoints
 {
     private const string ProblemBase = "https://relaxkonos.app/problems/";
+    private const string BookmarkDomain = "browser.bookmarks";
+    private static readonly Lock[] HistoryLocks = Enumerable.Range(0, 64).Select(_ => new Lock()).ToArray();
+    private static Lock HistoryLock(Guid user) => HistoryLocks[user.GetHashCode() & 63];
 
     public static IEndpointRouteBuilder MapBrowserEndpoints(this IEndpointRouteBuilder app)
     {
@@ -31,13 +37,58 @@ public static class BrowserEndpoints
                 return Results.NotFound();
 
             var settings = request.Normalize();
-            WorkspaceConfigurationRegistry.Write(registry, workspace, WorkspaceConfigurationRegistry.BrowserPath, settings, workspace.UserId.ToString("D"));
+            lock (HistoryLock(workspace.UserId))
+                WorkspaceConfigurationRegistry.Write(registry, workspace, WorkspaceConfigurationRegistry.BrowserPath, settings, workspace.UserId.ToString("D"));
             return Results.Ok(settings);
         })
         .RequireAuthorization()
         .WithTags("Browser");
 
         // ── bookmarks ──
+
+        app.MapPost(BrowserApiRoutes.Backup, (HttpContext context, IBrowserRepository repo,
+            IUserRepository users, IConfiguration config) =>
+        {
+            context.Response.Headers.CacheControl = "no-store";
+            var id = GetUserId(context.User);
+            using var scope = BusinessRecovery.Open(config, users.FindById(id));
+            if (scope is null) return Results.Problem(statusCode: 409, title: "KeyUnavailable");
+            var rows = repo.SnapshotBookmarks(id);
+            if (rows.Count > BrowserBackup.MaximumBookmarks)
+                return Results.Problem(statusCode: 413, title: "TooManyBookmarks");
+            var payload = BrowserStateBoundary.SanitizeImport(new(rows.Select(b => new BrowserBookmark(b.Title, b.Url)).ToArray()));
+            if (payload.Bookmarks.Count != rows.Count)
+                return Results.Problem(statusCode: 409, title: "InvalidBookmark");
+            var data = EncryptedBusinessStateVault.Encode(EncryptedBusinessStateVault.Export(
+                BookmarkDomain, scope.HostId, scope.SubjectId, 0, scope.Key, payload));
+            return data.Length <= BrowserBackup.MaximumBytes ? Results.Ok(new BrowserBackup(data))
+                : Results.Problem(statusCode: 413, title: "BackupTooLarge");
+        }).RequireAuthorization().WithTags("Browser");
+
+        app.MapPost(BrowserApiRoutes.Restore, (BrowserBackup request, ClaimsPrincipal principal,
+            IBrowserRepository repo, IUserRepository users, IConfiguration config) =>
+        {
+            if (request.Data is not { Length: > 0 and <= BrowserBackup.MaximumBytes })
+                return Results.Problem(statusCode: 400, title: "InvalidBackup");
+            var id = GetUserId(principal);
+            using var scope = BusinessRecovery.Open(config, users.FindById(id));
+            if (scope is null) return Results.Problem(statusCode: 409, title: "KeyUnavailable");
+            StateRestoreResult<BrowserExportBundle> result;
+            try
+            {
+                result = EncryptedBusinessStateVault.Restore<BrowserExportBundle>(
+                    EncryptedBusinessStateVault.Decode(request.Data), BookmarkDomain,
+                    scope.HostId, scope.SubjectId, 0, scope.Key);
+            }
+            catch (JsonException) { return Results.Problem(statusCode: 400, title: "InvalidBackup"); }
+            if (result.Outcome != StateRestoreOutcome.Restored)
+                return Results.Problem(statusCode: 409, title: result.Outcome.ToString());
+            if (result.Value?.Bookmarks is not { Count: <= BrowserBackup.MaximumBookmarks } entries ||
+                BrowserStateBoundary.SanitizeImport(result.Value).Bookmarks.Count != entries.Count)
+                return Results.Problem(statusCode: 400, title: "InvalidBookmark");
+            var added = repo.MergeBookmarks(id, entries.Select(b => new CreateBookmarkRequest(b.Title, b.Url)).ToArray());
+            return Results.Ok(new BrowserRestoreResult(added, entries.Count - added));
+        }).WithMetadata(new RequestSizeLimitAttribute(6 * 1024 * 1024)).RequireAuthorization().WithTags("Browser");
 
         // GET bookmarks — bounded, ordered pages; optional exact URL lookup
         app.MapGet(BrowserApiRoutes.Bookmarks, (int? offset, int? limit, string? url, ClaimsPrincipal principal, IBrowserRepository repo) =>
@@ -48,8 +99,8 @@ public static class BrowserEndpoints
         // POST bookmarks — 新增（同 URL 则更新 Title）
         app.MapPost(BrowserApiRoutes.BookmarksCreate, (CreateBookmarkRequest req, ClaimsPrincipal principal, IBrowserRepository repo) =>
         {
-            if (string.IsNullOrWhiteSpace(req.Url))
-                return Problem(400, "invalid-input", "url is required");
+            if (!BrowserStateBoundary.IsSafe(req.Url) || req.Title is not { Length: <= 8192 })
+                return Problem(400, "invalid-input", "Expected an HTTP(S) bookmark without user information.");
             var bm = repo.UpsertBookmark(GetUserId(principal), req.Title, req.Url);
             return Results.Created($"/{RelaxKonOS.Protocol.Common.RelaxKonOsEndpoints.ApiVersionPrefix}/browser/bookmarks/{bm.Id}", bm.ToDto());
         })
@@ -86,12 +137,25 @@ public static class BrowserEndpoints
         .WithTags("Browser");
 
         // POST history — 记录一次访问（同 URL 则 VisitCount++）
-        app.MapPost(BrowserApiRoutes.HistoryCreate, (CreateHistoryEntryRequest req, ClaimsPrincipal principal, IBrowserRepository repo) =>
+        app.MapPost(BrowserApiRoutes.HistoryCreate, (CreateHistoryEntryRequest req, ClaimsPrincipal principal,
+            IBrowserRepository repo, IWorkspaceRepository workspaces, IRegistryRepository registry) =>
         {
             if (string.IsNullOrWhiteSpace(req.Url))
                 return Problem(400, "invalid-input", "url is required");
-            var h = repo.UpsertHistory(GetUserId(principal), req.Title, req.Url);
-            return Results.Created($"/{RelaxKonOS.Protocol.Common.RelaxKonOsEndpoints.ApiVersionPrefix}/browser/history/{h.Id}", h.ToDto());
+            var id = GetUserId(principal);
+            lock (HistoryLock(id))
+            {
+                var workspace = workspaces.FindByUserId(id);
+                if (workspace is null) return Results.NotFound();
+                try
+                {
+                    if (!ReadSettings(registry, workspace).HistoryEnabled)
+                        return Results.Problem(statusCode: 409, title: "HistoryDisabled");
+                }
+                catch (InvalidDataException) { return Results.Problem(statusCode: 409, title: "settings.invalid_document"); }
+                var h = repo.UpsertHistory(id, req.Title, req.Url);
+                return Results.Created($"/{RelaxKonOS.Protocol.Common.RelaxKonOsEndpoints.ApiVersionPrefix}/browser/history/{h.Id}", h.ToDto());
+            }
         })
         .RequireAuthorization()
         .WithTags("Browser");

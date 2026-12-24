@@ -28,6 +28,7 @@ public sealed partial class BrowserViewModel : BrowserLocalizedObject
     private int _bookmarkGeneration;
     private int _historyGeneration;
     private int _settingsRevision;
+    private bool? _historyEnabled;
     [ObservableProperty, NotifyPropertyChangedFor(nameof(CanLoadMoreBookmarks))] private bool _hasMoreBookmarks;
     [ObservableProperty, NotifyPropertyChangedFor(nameof(CanLoadMoreHistory))] private bool _hasMoreHistory;
     [ObservableProperty] private bool _isSyncingCollections;
@@ -557,11 +558,17 @@ public sealed partial class BrowserViewModel : BrowserLocalizedObject
     private void Close() => CloseAction?.Invoke();
 
     public BrowserSettingsViewModel CreateSettingsEditor(Action<bool> close) =>
-        new(_client, _language, HomePage?.AbsoluteUri ?? BrowserSettingsDto.Default.HomePage!, saved =>
+        new(_client, _language, HomePage?.AbsoluteUri ?? BrowserSettingsDto.Default.HomePage!, _historyEnabled,
+            async () =>
+            {
+                await ReloadBookmarksAsync();
+                if (_currentUri is { } current) await RefreshBookmarkStarAsync(current);
+            }, saved =>
         {
             _settingsRevision++;
             HomePage = new Uri(saved.HomePage ?? BrowserSettingsDto.Default.HomePage!);
             LinkOpenTarget = saved.LinkOpenTarget;
+            _historyEnabled = saved.HistoryEnabled;
             StatusText = Text.Ref("browser.settings.saved");
         }, close);
 
@@ -581,6 +588,7 @@ public sealed partial class BrowserViewModel : BrowserLocalizedObject
             if (settingsRevision != _settingsRevision) return;
             HomePage = new Uri(settings.HomePage ?? BrowserSettingsDto.Default.HomePage!);
             LinkOpenTarget = settings.LinkOpenTarget;
+            _historyEnabled = settings.HistoryEnabled;
             StatusText = Text.Ref("browser.status.summary", Bookmarks.Count, History.Count);
         }
         catch (Exception ex)
@@ -595,6 +603,7 @@ public sealed partial class BrowserViewModel : BrowserLocalizedObject
 
     private async Task RecordVisitAsync(Uri url)
     {
+        if (_historyEnabled != true) return;
         try
         {
             var urlStr = url.IsAbsoluteUri ? url.ToString() : url.OriginalString;
