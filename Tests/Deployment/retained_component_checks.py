@@ -27,6 +27,7 @@ case "$2" in
 esac
 case "$4" in
   FragmentPath) echo "/etc/systemd/system/$2" ;;
+  User) echo root ;;
   Unit) echo "${2%.timer}.service" ;;
   ExecStart)
     arg=proxy-expiry-worker
@@ -41,6 +42,12 @@ esac
 """
 MAINTENANCE = r"""#!/bin/bash
 set -eu
+if [[ $1 == check-data-purge ]]; then
+    [[ $2 == /case/data/server && ! -f /case/pending ]] || exit 66
+    if [[ -f /case/late && $(grep -c '^stop relaxkonos-server.service' /case/calls) -gt 0 ]]; then exit 66; fi
+    echo purge-check-ok
+    exit 0
+fi
 [[ $3 == --maintenance=remove-managed-components && $4 == --maintenanceDataRoot && $5 == /case/data &&
    $6 == --maintenanceComponents && $DOTNET_ENVIRONMENT == Production ]] || exit 98
 mkdir -p /case/data/server/deployment
@@ -205,6 +212,17 @@ class RetainedComponentChecks(unittest.TestCase):
             'printf "%s\\n" "$JWT_SECRET" "$OBSERVABILITY_INSTANCE_ID" "$OBSERVABILITY_AUDIT_HMAC_KEY"\n')
         recovered = subprocess.check_output([*self.command, "/case/recover"], text=True, timeout=20)
         self.assertTrue(recovered.splitlines() == self.keys)
+
+    def test_unresolved_database_stops_before_shutdown_and_cleanup(self):
+        (self.root / "pending").touch()
+        self.uninstall("--remove-data", "--remove-components", "nginx", expected=66)
+        self.assertNotIn("stop ", (self.root / "calls").read_text())
+        (self.root / "pending").unlink()
+        (self.root / "late").touch()
+        self.uninstall("--remove-data", "--remove-components", "nginx", expected=66)
+        self.assertIn("stop relaxkonos-server.service", (self.root / "calls").read_text())
+        self.assertTrue(self.record.exists() and self.database.exists() and self.program.exists())
+        self.assertFalse(self.receipt.exists())
 
     def test_purge_does_not_select_components(self):
         self.uninstall("--remove-data")

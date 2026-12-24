@@ -4,6 +4,7 @@ import os
 from pathlib import Path
 import re
 import socket
+import sqlite3
 import struct
 import subprocess
 import time
@@ -80,6 +81,17 @@ core = pid('server')
 secret = dict(line.split('=', 1) for line in Path('/etc/relaxkonos/guardian.env').read_text().splitlines())[
     'RELAXKONOS_GUARDIAN_SHARED_SECRET']
 print('PASS release installation and independent systemd Agent')
+# Seed a pending reservation only in the disposable boot's fresh database.
+operation = uuid.uuid4().hex
+with sqlite3.connect(data/'server/relaxkonos.db') as db:
+    db.execute("INSERT INTO docker_container_operations VALUES (?,'test','target',1,randomblob(32))", (operation,))
+    db.commit()
+    remove('--remove-data', '--keep-guardian', expect=66)
+    assert pid('server') == core and pid('guardian') == agent and not marker.exists()
+    assert db.execute("DELETE FROM docker_container_operations WHERE operation_id=? AND pending=1",
+                      (operation,)).rowcount == 1
+db.close()
+print('PASS pending container operation blocked purge before detachment or service stop')
 runner = home/'worker.py'
 runner.write_text('import os,time\nassert os.getuid()==1100\nassert not any(k.startswith(("RELAXKONOS_GUARDIAN_",'
                   '"Jwt__","GuardianAgent__","Observability__")) for k in os.environ)\n'

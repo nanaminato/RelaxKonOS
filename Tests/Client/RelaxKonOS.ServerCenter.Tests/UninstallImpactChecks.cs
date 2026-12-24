@@ -35,7 +35,7 @@ internal static class UninstallImpactChecks
              new(ResourceKind.Certificate, Path("/var/lib/relaxkonos/cert"), ResourceKind.Site, UsePhase.Reload),
              new(ResourceKind.Job, Path("/srv/tasks"), null, UsePhase.Schedule, PlatformExecutor: true)],
             "025FFC3B84A9DDACB02D4643F637CB82B77AB5ECBE0714580B05B3A016E3D4C2",
-            "76ABF43891DB90335834CBFC515E931A769779CCF82B791EECA96C05663C3058",
+            "9B8765FA9A18C351BBF71DCEB88A58456BFD8C5DCC1BFE778453FEB48FAAC4D1",
             EngineSource.Installed, Finding.Present, Finding.Present, Finding.Present, Finding.Absent, Finding.Present,
             ReferenceInventoryComplete: true, GuardianBusy: Finding.Absent, DataBlocked: Finding.Absent, NestedMihomo: Finding.Absent,
             ProxyServerRegistered: Finding.Absent, OfflineJobBlocked: Finding.Absent);
@@ -88,7 +88,7 @@ internal static class UninstallImpactChecks
         var user = facts with
         {
             Target = target with { Mode = ServerInstallMode.LinuxUser }, Mode = ServerInstallMode.LinuxUser,
-            EngineHash = "E0B3519B33872649DCE3F56607F9EB2601A9EC1105ABC07A751B2C3225791F28",
+            EngineHash = "684DCA919C8B856821C11B33915C8B9AC9BF993E07D443FE334F47CCFF7BDE8C",
             PersonalIdentityMatches = Finding.Present, ManifestInScope = Finding.Present,
             GuardianBusy = Finding.Absent, DataBlocked = Finding.Absent,
             Roots = [Root(RootRole.Data, "/d"), Root(RootRole.Config, "/cfg"), Root(RootRole.State, "/state"), Root(RootRole.Cache, "/cache")],
@@ -139,7 +139,7 @@ internal static class UninstallImpactChecks
         {
             Target = target with { Mode = ServerInstallMode.WindowsUser }, Mode = ServerInstallMode.WindowsUser,
             LauncherHash = "60D11C73E2115CB0E41809B30798F2AAEE6188C81D01B487FBAC585A695CC130",
-            EngineHash = "6FC2251E55D2561F60A7AA44F46C53AC7C7DC320E192BD9E1A2100A5A0983D72",
+            EngineHash = "62F7BA916AB6A2DC289DF6486A0083FF0E61CF4B25F4393C3196BEB986D18DCC",
             Roots = [Root(RootRole.Data, "C:/Data"), Root(RootRole.Program, "C:/App")],
             Resources = [Ref(ResourceKind.PlatformDatabase, "c:/data/server/file")],
             PersonalIdentityMatches = Finding.Present, MihomoRemnants = Finding.Absent, Junction = LinkState.Expected

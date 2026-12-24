@@ -150,7 +150,16 @@ if ($RemoveData -and -not $ConfirmRemoveData) { throw $Text.dataConfirm }
 if ($RemoveData -and (Test-Path -LiteralPath $DataRoot) -and -not $state) {
     throw "Refusing to remove data without an install-state.json file: $DataRoot"
 }
+function Assert-PurgeSafety {
+    if (-not $RemoveData) { return }
+    $server = Join-Path $activePayload 'server\RelaxKonOS.Server.exe'
+    $result = & $server 'check-data-purge' (Join-Path $DataRoot 'server')
+    if ($LASTEXITCODE -ne 0 -or @($result).Count -ne 1 -or "$result" -cne 'purge-check-ok') {
+        throw 'Pending operations or unreadable host database. Data was preserved.'
+    }
+}
 if ($RemoveData) {
+    Assert-PurgeSafety
     foreach ($relativeJournal in @('server\deployment\pending-transaction.json', 'deployment\pending-transaction.json', 'server\tunnels\frpc-publication.journal.json')) {
         $journalPath = Join-Path $DataRoot $relativeJournal
         if (Test-Path -LiteralPath $journalPath) {
@@ -215,7 +224,9 @@ if ($RemoveComponents -and $Mode -eq 'windowsSystem') {
         if (Get-Service -Name $name -ErrorAction SilentlyContinue) { Stop-Service -Name $name -Force -ErrorAction Stop }
     }
     Assert-ProxyServerIndependent
+    Assert-PurgeSafety
     Invoke-ManagedComponentCleanup
+    Assert-PurgeSafety
 }
 if ($Mode -eq 'windowsUser') {
     if (Test-Administrator) { throw 'Personal uninstall must run without elevation.' }
@@ -225,7 +236,8 @@ if ($Mode -eq 'windowsUser') {
     . (Join-Path $InstallRoot 'deployment\windows\RelaxKonOSPersonalRuntime.ps1')
     . (Join-Path $InstallRoot 'deployment\windows\RelaxKonOSPersonalPrivileges.ps1')
     Stop-PersonalServer $InstallRoot $DataRoot
-    if ($RemoveComponents) { Invoke-ManagedComponentCleanup }
+    Assert-PurgeSafety
+    if ($RemoveComponents) { Invoke-ManagedComponentCleanup; Assert-PurgeSafety }
     Set-PersonalPrivileges $InstallRoot $DataRoot ([string]$state.version) -Action 'uninstall'
     Remove-ItemProperty -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -Name 'RelaxKonOSPersonal' -ErrorAction SilentlyContinue
 }
@@ -238,6 +250,7 @@ foreach ($serviceName in $serviceNames) {
         $service.WaitForStatus('Stopped', [TimeSpan]::FromSeconds(30))
         $service.Dispose()
         Assert-ProxyServerIndependent
+        Assert-PurgeSafety
         & sc.exe delete $serviceName | Out-Null
         if ($LASTEXITCODE -ne 0) { throw "Service removal failed: $serviceName" }
     }
@@ -255,6 +268,7 @@ $ownedFiles = @(
 $hasOwnedPayload = (Test-Path -LiteralPath $versionsRoot -PathType Container) -or (Test-Path -LiteralPath $currentLink) -or
     [bool]($ownedFiles | Where-Object { Test-Path -LiteralPath (Join-Path $InstallRoot $_) -PathType Leaf })
 if ($hasOwnedPayload -and ($NonInteractive -or $PSCmdlet.ShouldProcess($InstallRoot, 'Remove RelaxKonOS program files'))) {
+    Assert-PurgeSafety
     if (-not $RemoveData) {
         $hostConfigurations = @(
             (Join-Path $activePayload 'server\appsettings.host.json'),

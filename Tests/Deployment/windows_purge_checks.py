@@ -1,0 +1,87 @@
+"""Windows PowerShell + built apphost. Execute only the preflight function, never the uninstaller."""
+from pathlib import Path
+import shutil
+import sqlite3
+import subprocess
+import tempfile
+
+repository = Path(__file__).resolve().parents[2]
+build = repository / 'RelaxKonOS.Server/bin/Debug/net10.0'
+bootstrap = repository / 'deployment/bootstrap/Uninstall-RelaxKonOS.ps1'
+assert (build / 'RelaxKonOS.Server.exe').is_file(), 'Build RelaxKonOS.Server first.'
+
+script = r"""
+$ErrorActionPreference = 'Stop'
+$tokens = $errors = $null
+$parser = [Management.Automation.Language.Parser]
+$ast = $parser::ParseFile($env:RK_TEST_BOOTSTRAP, [ref]$tokens, [ref]$errors)
+if ($errors.Count) { throw 'Invalid uninstall script' }
+$guard = @($ast.FindAll({param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and
+    $n.Name -eq 'Assert-PurgeSafety'}, $false))
+if ($guard.Count -ne 1) { throw 'Expected a single purge gate.' }
+. ([scriptblock]::Create($guard[0].Extent.Text))
+$activePayload = (Get-Location).Path
+$DataRoot = Join-Path $activePayload 'data'
+$RemoveData = $env:RK_TEST_PURGE -eq 'true'
+try { Assert-PurgeSafety }
+catch {
+    if ($_.Exception.Message -like 'Pending operations or unreadable host database.*') { exit 66 }
+    throw
+}
+exit 0
+"""
+
+
+def verify(delete, expected):
+    import os
+    env = dict(os.environ, RK_TEST_BOOTSTRAP=str(bootstrap), RK_TEST_PURGE=str(delete).lower())
+    check = subprocess.run(['powershell.exe', '-NonInteractive', '-NoProfile', '-Command', script],
+                           env=env, cwd=root, timeout=25)
+    assert check.returncode == expected, (delete, expected, check.returncode)
+
+
+with tempfile.TemporaryDirectory(prefix='rk purge ') as temporary:
+    root = Path(temporary)
+    (root/'server').mkdir()
+    for pattern in ('*.dll', 'RelaxKonOS.Server.exe', 'RelaxKonOS.Server.*json'):
+        for file in build.glob(pattern):
+            shutil.copyfile(file, root/'server'/file.name)
+    for library in (build/'runtimes').glob('win-*/native/e_sqlite3.dll'):
+        target = root/'server'/library.relative_to(build)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(library, target)
+    server = root/'data/server'
+    server.mkdir(parents=True)
+    verify(True, 66)
+    database = server/'relaxkonos.db'
+    assert not database.exists()
+    db = sqlite3.connect(database)
+    try:
+        # Minimal projection. HostStorageChecks exercises the full migrated schema.
+        db.executescript("""
+            PRAGMA journal_mode=WAL;
+            CREATE TABLE relaxkonos_host_schema_migrations(version);
+            INSERT INTO relaxkonos_host_schema_migrations VALUES(29);
+            CREATE TABLE docker_container_operations(pending);
+            CREATE TABLE docker_compose_operations(pending);
+            CREATE TABLE firewall_rule_operations(pending);
+            CREATE TABLE smb_share_operations(pending);
+            CREATE TABLE smb_windows_ownership_ledger(pending_operation,reconciliation_required);
+            CREATE TABLE smb_windows_server_security_ledger(reconciliation_required);
+            CREATE TABLE proxy_subscriptions(pending_draft_operation_id,pending_draft_abandoning);
+            CREATE TABLE certificate_operations(completed_at);
+            CREATE TABLE webserver_operations(completed_at);
+        """)
+        verify(True, 0)
+        db.execute("INSERT INTO docker_container_operations VALUES(1)")
+        db.commit()
+        verify(False, 0)
+        verify(True, 66)
+        db.execute("UPDATE docker_container_operations SET pending=0")
+        db.commit()
+        verify(True, 0)
+    finally:
+        db.close()
+    database.write_bytes(b'invalid database')
+    verify(True, 66)
+    print('PASS Windows PowerShell purge guard, missing/corrupt database, WAL, pending, retention and completion')

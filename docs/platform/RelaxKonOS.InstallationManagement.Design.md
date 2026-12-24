@@ -93,6 +93,7 @@ Windows Server 发布包必须携带共享核验脚本；打包缺失时拒绝�
 - `relaxkon uninstall --retain-data --keep-guardian` 保留平台身份、独立 Agent 和已核实的任务。
 - `relaxkon uninstall --delete-data --confirm-delete-data --keep-guardian` 清空平台身份和配置，保留独立 Agent 及其数据。应在同一账号和根目录，使用相同 Guardian 程序的发行包重新安装并启用 Guardian。重装会核对原进程和 IPC 身份。
 - 远程卸载在 `linuxUser` 和 `linuxSystem` 下以 `guardianEnabled=true` 选择保留，其余卸载请求为 null。引擎在停服前和删除前检查归属、运行状态、程序内容、任务声明路径、未决事务及挂载。存在进行中的脚本或直接引用平台目录的任务时拒绝保留。检查无法推断外部脚本运行时自行读取的文件。
+- 清空平台数据时，两种 Linux 和两种 Windows 卸载引擎均调用当前安装的 Server 离线检查数据库。停服前和停服后重复检查，未决工作或数据库不可读时保留数据并停止后续清理。选择保留数据时跳过此项。客户端卸载预览只核对元数据，不能代替执行时的数据库核验。检查范围见[平台数据保护](RelaxKonOS.StatelessApplications.Design.md#52-四类强制阻断规则)。
 - 默认卸载遇到已登记工作负载会拒绝。撤销工作负载后，保留数据卸载会移除独立运行文件并留下密钥和业务状态，显式清空会移除整个独立目录。个人版没有配置整机启动任务。
 
 ## Linux 系统版独立 Guardian

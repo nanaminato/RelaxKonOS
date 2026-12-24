@@ -246,6 +246,18 @@ if "$engine" uninstall --delete-data --confirm-delete-data; then exit 1; else te
 rm "$state/server/deployment/pending-transaction.json"
 "$engine" status
 echo "PASS nested component and pending transaction blocked before shutdown"
+python3 -IB - "$state/server/relaxkonos.db" "$engine" <<'PY'
+import sqlite3, subprocess, sys, uuid
+operation = uuid.uuid4().hex
+with sqlite3.connect(sys.argv[1]) as db:
+    db.execute("INSERT INTO docker_container_operations VALUES (?,'test','target',1,randomblob(32))", (operation,))
+    db.commit()
+    assert subprocess.run([sys.argv[2], "uninstall", "--delete-data", "--confirm-delete-data"]).returncode == 66
+    subprocess.run([sys.argv[2], "status"], check=True)
+    assert db.execute("DELETE FROM docker_container_operations WHERE operation_id=? AND pending=1",
+                      (operation,)).rowcount == 1
+print("PASS pending container operation blocked user purge before shutdown")
+PY
 "$engine" uninstall --retain-data
 [[ ! -e "$data/server" && ! -e "$data/bin" && $(installation_id) == "$first" ]]
 cmp "$work/business.txt" "$state/server/retention-test"

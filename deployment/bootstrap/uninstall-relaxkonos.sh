@@ -252,6 +252,15 @@ try:
     targets = [program, "/usr/local/lib/relaxkonos", guardian]
     if purge == "true":
         targets.append(data)
+        import pwd
+        account = subprocess.check_output(["systemctl","show","relaxkonos-server.service","-p","User","--value"],
+                                          text=True).strip()
+        owner = pwd.getpwnam(account)
+        result = subprocess.run([active+"/server/RelaxKonOS.Server", "check-data-purge", data+"/server"],
+                                cwd="/", env={"PATH":"/usr/bin:/bin"}, user=owner.pw_uid, group=owner.pw_gid,
+                                extra_groups=[] if owner.pw_uid else None, capture_output=True, timeout=20)
+        require(result.returncode == 0 and result.stdout.strip() == b"purge-check-ok",
+                "Pending operations or unreadable host database. Data was preserved.", 66)
         for base in (data, data+"/server"):
             for child in ("deployment/pending-transaction.json","tunnels/frpc-publication.journal.json",
                           "databases","proxy-server","mysql","postgresql-control/backups","mysql-control/backups",

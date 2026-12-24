@@ -23,11 +23,11 @@ internal sealed record UninstallRules(string Id, bool LauncherKnown, bool Engine
         var engineKnown = source is EngineSource.Bundled or EngineSource.Installed &&
             (mode, engine?.ToUpperInvariant()) switch
             {
-                (ServerInstallMode.LinuxSystem, "76ABF43891DB90335834CBFC515E931A769779CCF82B791EECA96C05663C3058") => true,
-                (ServerInstallMode.LinuxUser, "E0B3519B33872649DCE3F56607F9EB2601A9EC1105ABC07A751B2C3225791F28") => true,
+                (ServerInstallMode.LinuxSystem, "9B8765FA9A18C351BBF71DCEB88A58456BFD8C5DCC1BFE778453FEB48FAAC4D1") => true,
+                (ServerInstallMode.LinuxUser, "684DCA919C8B856821C11B33915C8B9AC9BF993E07D443FE334F47CCFF7BDE8C") => true,
                 (ServerInstallMode.WindowsSystem or ServerInstallMode.WindowsUser,
-                    "2CA4F364BF827DA6E4AC57E40F42574EF84673E0084ADBBFD47BBCE5275BD9DB" or
-                    "6FC2251E55D2561F60A7AA44F46C53AC7C7DC320E192BD9E1A2100A5A0983D72") => true,
+                    "8D8BFE696887FB6174520EF9EB9D9432B6A6DDCE47924ADA4E7AC1994004ECEA" or
+                    "62F7BA916AB6A2DC289DF6486A0083FF0E61CF4B25F4393C3196BEB986D18DCC") => true,
                 _ => false
             };
         return new(launcherKnown && engineKnown ? "uninstall.p5-decoupled" : "unverified", launcherKnown, engineKnown, source);

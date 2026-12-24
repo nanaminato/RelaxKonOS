@@ -372,3 +372,12 @@ Ubuntu Linux x64 系统版 `0.3.0-dev.stateless52`，SHA-256 `77155f8d2f660d3963
 同一 Ubuntu 主机用 [隔离启动脚本](../../Tests/Server/run-container-interruption-linux.sh) 和 [中断验证](../../Tests/Server/container-interruption-live.py) 跑 52 版发布文件。脚本依次接收版本目录和 systemd-nspawn 可执行文件路径。使用临时根目录、独立网络、独立机器标识、PAM 账号和数据库。共享宿主 Docker 套接字，须在授权测试机以 root 运行。仅操作随机标签和完整 ID 双重限定的临时容器，使用已有镜像，无外部网络、端口或数据挂载。
 
 容器收到第一次 TERM 并进入延迟退出后，核对加密未决行并向隔离 Core 发送 SIGKILL。容器正常退出，重启 Core 后原设备登录可回查未决回执。外部启动同一容器后，原请求重放只返回原回执，新评审提交被 409 拒绝。TERM 仍只有一次，容器仍运行。清理后核实标签下无残留，宿主 Core、Guardian、Docker、Nginx 和 Squid 主进程不变。此项验证进程中断和防重放，尚未测试整机断电和未决解除。
+
+## 53 版卸载前核对宿主未决事务
+
+Ubuntu Linux x64 发布包 `0.3.0-dev.stateless53`，SHA-256 `3b25d0d928af21fa272389f77a1125fea94112145254e3372ccfcf407a17e059`。变更涉及 Core 离线命令和卸载引擎，使用完整包。宿主安装仍为 52 版。
+
+- [容器执行中断](../../Tests/Server/container-interruption-live.py) 使用 53 版重新验证。派发前允许清空，真实 TERM 和隔离 Core 强停造成未决行后，停服期间与重启后均拒绝清空，原回执可回查且未再次派发。
+- LinuxSystem 在 [独立 systemd 系统](../../Tests/Deployment/linux_system_guardian_boot.sh) 和 LinuxUser 在 [独立 XDG 目录](../../Tests/Deployment/linux_user_stateless_acceptance.sh) 各自的临时数据库写入一条合成容器未决记录。两者清空均在停服前返回 66，系统版 Guardian 未脱离。在测试库撤去该行后，两种模式均通过保留重装和清空重装。系统版保留 Guardian，原工作负载进程跨卸载连续运行，错误端口被拒绝。用户版本轮关闭 Guardian。宿主原服务 PID 不变。
+- Ubuntu 的 [12 项隔离检查](../../Tests/Deployment/retained_component_checks.py) 使用替身模拟停服后才出现的未决状态，验证组件清理未开始。Windows 本机运行 [PowerShell 预检](../../Tests/Deployment/windows_purge_checks.py)，使用编译后的 Server 与临时 WAL 数据库，仅提取卸载器的检查函数。覆盖未建库、未决、保留、已完成和损坏，未执行本机卸载。Windows 两种模式的新包卸载尚未实测。
+- 服务端 9 组、桌面服务器中心、Windows 选择解析及启动器同步检查通过。桌面测试未运行 Linux Secret Service 往返。此检查阻止未决记录被清空，不负责解除未决状态。

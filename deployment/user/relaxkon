@@ -298,6 +298,12 @@ with open("/proc/self/mountinfo", encoding="utf-8") as mounts:
         path = re.sub(r"\\([0-7]{3})", lambda m: chr(int(m[1],8)), line.split()[4])
         require(not any(path == root or path.startswith(root + "/") for root in roots))
 PY
+  if [[ $1 == delete ]]; then
+    local executable result
+    executable=$(server_binary) || exit 66
+    result=$(timeout 20 "$executable" check-data-purge "$state_root/server") || exit 66
+    [[ $result == purge-check-ok ]] || exit 66
+  fi
 }
 
 activate_version() {
