@@ -1,4 +1,4 @@
-"""System checks. Compose mutation fixtures require explicit flags. No credentials in argv or output."""
+"""System checks. Docker mutation and restart fixtures require explicit flags. No credentials in argv or output."""
 import http.client
 import json
 import os
@@ -48,7 +48,7 @@ def api(route, payload=None, expected=200, method=None, expected_problem=None):
                        json.dumps(payload) if payload else None, headers)
         resp = client.getresponse()
         raw = resp.read(8388608)
-        if (route in ("tailscale/status", "tailscale/control") or route.startswith(("webservers/native", "docker/compose/projects/"))) and resp.status == 200:
+        if (route in ("tailscale/status", "tailscale/control") or route.startswith(("webservers/native", "docker/compose/projects/", "docker/container-changes/"))) and resp.status == 200:
             assert "no-store" in resp.getheader("Cache-Control", "").lower()
         if resp.status not in (expected if isinstance(expected, tuple) else (expected,)):
             raise RuntimeError(f"{route} status {resp.status}, expected {expected}")
@@ -137,8 +137,10 @@ if sys.argv[3:] == ["--docker-handover"]:
             api("auth/logout", dict(refreshToken=item["refreshToken"]), expected=(204, 401))
     sys.exit(0)
 
+restart_core = sys.argv[3:] == ["--container-live", "--confirm-restart-core"]
 token = sign_in("System acceptance")["accessToken"]
-del password
+if not restart_core:
+    del password
 
 
 def reviewed_compose(project, root):
@@ -189,7 +191,7 @@ def reviewed_compose(project, root):
     print("PASS reviewed Compose A to B, verified receipt, idempotent replay and operation conflict", flush=True)
 
 
-if sys.argv[3:] == ["--container-live"]:
+if restart_core or sys.argv[3:] == ["--container-live"]:
     import uuid
 
     def docker(*args):
@@ -227,6 +229,50 @@ if sys.argv[3:] == ["--container-live"]:
         receipt = api(root + "apply", commit)
         assert receipt["success"] and receipt["phase"] == "verified" and receipt["operationId"] == operation, receipt["phase"]
         assert api(root + "operations/" + operation) == api(root + "apply", commit) == receipt
+        return receipt
+
+    def service_pids():
+        units = ["relaxkonos-guardian", "relaxkonos-privileged-helper", "docker", "nginx", "squid"]
+        result = subprocess.check_output(["systemctl", "show", *units, "-p", "MainPID", "--value"], text=True)
+        values = [int(value) for value in result.split()]
+        assert len(values) == len(units) and min(values) > 1
+        return values
+
+    def test_restart(commit, receipt):
+        global pid, token, password
+        import time
+        before = service_pids()
+        running = current(cid)
+        assert running[1] == "running"
+        # Explicitly restart only the installed test Core. Never pass credentials to a replacement peer.
+        previous_pid = pid
+        token = None
+        subprocess.run(["systemctl", "restart", "relaxkonos-server.service"], timeout=90, check=True)
+        for _ in range(120):
+            pid = int(subprocess.check_output(["systemctl", "show", "relaxkonos-server", "-p", "MainPID", "--value"]))
+            if pid > 1 and pid != previous_pid:
+                assert Path(f"/proc/{pid}/exe").samefile(f"/opt/relaxkonos/versions/{version}/server/RelaxKonOS.Server")
+                try:
+                    api("auth/me", expected=401)
+                    break
+                except (ConnectionError, http.client.RemoteDisconnected):
+                    pass
+            time.sleep(.5)
+        else:
+            raise TimeoutError("Core did not return")
+        query = root + "operations/" + receipt["operationId"]
+        other = sign_in("System acceptance observer")
+        token = other["accessToken"]
+        try:
+            api(query, expected=403)
+        finally:
+            api("auth/logout", dict(refreshToken=other["refreshToken"]), expected=204)
+            token = None
+        token = sign_in("System acceptance")["accessToken"]
+        del password
+        assert api(query) == receipt and api(root + "apply", commit) == receipt
+        assert current(cid) == running and before == service_pids()
+        print("PASS Core restart, independent workload, device-scoped durable receipt and no duplicate execution", flush=True)
 
     try:
         cid = create("")
@@ -246,8 +292,13 @@ if sys.argv[3:] == ["--container-live"]:
         stale = review("stop")
         restart = review("restart")
         api(root + "apply", dict(stale, review=dict(stale["review"], change=intent(cid, "stop", force=True))), expected=409)
-        apply(restart)
+        restarted = apply(restart)
         assert current(cid)[2] != before
+        if restart_core:
+            unused = review("pause")
+            test_restart(restart, restarted)
+            api(root + "apply", unused, expected=409)
+            assert current(cid)[1] == "running"
         api(root + "apply", stale, expected=409)
         assert current(cid)[1] == "running"
         print("PASS isolated container start, restart, retired routes, unconfirmed, stale and altered review, Compose protection", flush=True)
