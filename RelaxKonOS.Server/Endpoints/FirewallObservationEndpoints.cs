@@ -13,7 +13,7 @@ using RelaxKonOS.ServerModule.Firewall.Contracts;
 
 namespace RelaxKonOS.Server.Endpoints;
 
-// The isolated host maps this instead of the numbered CRUD group, never alongside it.
+// Native rules and policy share the same scoped observation and revision checks.
 internal static class FirewallObservationEndpoints
 {
     internal const string ManagePolicy = "FirewallManage";
@@ -107,7 +107,8 @@ internal static class FirewallObservationEndpoints
                     }
                     var deployment = new ReviewedPolicyDeployment(review,
                         new(references, services.GetRequiredService<IDataProtectionProvider>(), clock),
-                        services.GetRequiredService<IConditionalFirewallHost<VerifiedFirewallPolicy>>(), clock, Manage, Elevated);
+                        services.GetService<IConditionalFirewallHost<VerifiedFirewallPolicy>>()
+                            ?? throw new FirewallReviewException("firewall.operation_unavailable", 503), clock, Manage, Elevated);
                     var receipt = policyRequest != null
                         ? await deployment.ApplyPolicyAsync(grant, policyRequest, ct)
                         : await deployment.GetOperationAsync(grant, policyOperation!.Value, ct);
@@ -131,7 +132,8 @@ internal static class FirewallObservationEndpoints
                     }
                     var journal = new FirewallOperationJournal<VerifiedFirewallChange>(references, services.GetRequiredService<IDataProtectionProvider>(), clock);
                     var deployment = new ReviewedFirewallDeployment(review, journal,
-                        services.GetRequiredService<IConditionalFirewallHost<VerifiedFirewallChange>>(), clock, Manage, Elevated);
+                        services.GetService<IConditionalFirewallHost<VerifiedFirewallChange>>()
+                            ?? throw new FirewallReviewException("firewall.operation_unavailable", 503), clock, Manage, Elevated);
                     var receipt = request != null
                         ? await deployment.ApplyRuleChangeAsync(grant, request, ct)
                         : await deployment.GetOperationAsync(grant, operationId!.Value, ct);

@@ -15,6 +15,4 @@ public static class FirewallApiRoutes
     public const string RuleApply = $"/{V1}/firewall/rules/apply";
     public const string Operation = $"/{V1}/firewall/operations/{{operationId:guid}}";
     public const string RulePreview = $"/{V1}/firewall/rules/preview";
-    public const string Enabled = $"/{V1}/firewall/enabled";
-    public const string Defaults = $"/{V1}/firewall/defaults";
 }

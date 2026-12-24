@@ -98,13 +98,6 @@ internal sealed class FirewallRuleReview(FirewallRuleObservation observer, TimeP
             if (target.Value.EditableSpec() == null) blockers.Add("unsupported_scope");
         }
 
-        if (change.Desired is { } desired && set.Rules.Items.Any(i => i.ResourceKey != change.RuleRef &&
-            i.Value.Ufw is { } range && i.Value.Action == desired.Action && i.Value.Direction == desired.Direction &&
-            range.Source == (desired.Source == "any" ? "Anywhere" : desired.Source) &&
-            range.Destination == (desired.Destination == "any" ? "Anywhere" : desired.Destination) &&
-            range.Port == desired.Port && range.Protocol == desired.Protocol))
-            blockers.Add("rule_collision");
-
         var proof = await inspect(grant, change, ct);
         await CheckAsync(grant, ct);
         if (proof == null || proof.ValidUntil <= clock.GetUtcNow()) blockers.Add("evidence_unavailable");
@@ -140,6 +133,16 @@ internal sealed class FirewallRuleReview(FirewallRuleObservation observer, TimeP
                 blockers.Add("independent_console_required");
             if (string.IsNullOrWhiteSpace(proof.RecoveryRevision)) blockers.Add("recovery_required");
         }
+
+        // UFW can skip an insert with exit code zero when an existing selector has
+        // the opposite action. A fresh observation and explicit update are required.
+        if (change.Desired is { } desired && set.Rules.Items.Any(i => i.ResourceKey != change.RuleRef &&
+            i.ResourceKey != proof?.CompanionRef &&
+            i.Value.Ufw is { } range && i.Value.Direction == desired.Direction &&
+            range.Source == (desired.Source == "any" ? "Anywhere" : desired.Source) &&
+            range.Destination == (desired.Destination == "any" ? "Anywhere" : desired.Destination) &&
+            range.Port == desired.Port && range.Protocol == desired.Protocol))
+            blockers.Add("rule_collision");
 
         // Dependency checks may span a policy edit, so require the same complete set again.
         if ((await observer.ReadAsync(grant, ct)).RuleSetRevision != set.RuleSetRevision) throw Conflict();

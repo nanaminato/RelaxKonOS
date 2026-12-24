@@ -63,9 +63,8 @@ internal static class FirewallResidencyChecks
                 "deployment feature denial precedes firewall runtime loading");
             mode.Allowed = true;
             var denied = await client.PutAsJsonAsync("/api/v1.0/firewall/enabled", new { enabled = true });
-            var denial = (await denied.Content.ReadFromJsonAsync<FirewallOperationResult>(RelaxKonOsJsonOptions.Default))!;
-            check(!denial.Success && transport.Calls == 0 && coordinator.Describe(RelaxKonOS.Server.Startup.ServerModules.FirewallId)!.Generation == 0,
-                "firewall mutation without elevation never wakes a module or calls the Helper");
+            check(denied.StatusCode == HttpStatusCode.NotFound && transport.Calls == 0 && coordinator.Describe(RelaxKonOS.Server.Startup.ServerModules.FirewallId)!.Generation == 0,
+                "the retired unreviewed firewall route cannot wake the module or call Helper");
             var status = await client.GetFromJsonAsync<FirewallStatusDto>(statusRoute, RelaxKonOsJsonOptions.Default);
             check(status is { IsAvailable: true, IsEnabled: true } && transport.Calls == 1
                 && coordinator.Describe(RelaxKonOS.Server.Startup.ServerModules.FirewallId) is { State: ModuleResidencyState.Active, ActiveLeases: 0 },
@@ -78,9 +77,9 @@ internal static class FirewallResidencyChecks
             check(coordinator.Describe(RelaxKonOS.Server.Startup.ServerModules.FirewallId)!.Generation > generation && transport.Calls == 2,
                 "the next firewall request creates a new facade generation and executes the read once");
             elevations.Allowed = true;
-            await client.PutAsJsonAsync("/api/v1.0/firewall/enabled", new { enabled = true });
-            check(transport.Calls == 3 && transport.Last?.Operation is PrivilegedOperationKind.FirewallUfwSetEnabled or PrivilegedOperationKind.FirewallWindowsSetEnabled,
-                "elevated firewall mutation crosses the existing structured Helper boundary exactly once");
+            using var retired = await client.PutAsJsonAsync("/api/v1.0/firewall/defaults", new { incomingPolicy = "allow", outgoingPolicy = "allow" });
+            check(retired.StatusCode == HttpStatusCode.NotFound && transport.Calls == 2,
+                "even an elevated request cannot bypass the policy review");
             transport.Pending = new(TaskCreationOptions.RunContinuationsAsynchronously);
             using var cancelled = new CancellationTokenSource();
             var held = app.Services.GetRequiredService<IHostFirewallService>().GetStatusAsync(cancelled.Token);

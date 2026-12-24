@@ -1,44 +1,36 @@
-using System.IdentityModel.Tokens.Jwt;
-using System.Security.Claims;
+using RelaxKonOS.Protocol.Common;
 using RelaxKonOS.Protocol.Firewall;
-using RelaxKonOS.Protocol.Privileged;
-using RelaxKonOS.Server.Privileged;
+using RelaxKonOS.Server.Firewall;
 using RelaxKonOS.Server.HostMode;
 using RelaxKonOS.ServerModule.Firewall.Contracts;
 
 namespace RelaxKonOS.Server.Endpoints;
 
-public static class FirewallEndpoints
+// The host must supply independent reachability and conditional-write evidence.
+// A successful service status check alone cannot prove a safe route back to Core.
+internal interface IFirewallSafetyAuthority
 {
-    public static IEndpointRouteBuilder MapFirewallEndpoints(this IEndpointRouteBuilder app)
-    {
-        var group = app.MapGroup($"/{RelaxKonOS.Protocol.Common.RelaxKonOsEndpoints.ApiVersionPrefix}/firewall").RequireAuthorization().WithTags("Firewall").RequireHostFeature(ServerHostFeature.Firewall);
-        group.MapGet("/status", (IHostFirewallService firewall, CancellationToken ct) => firewall.GetStatusAsync(ct));
-        group.MapGet("/rules", async (IHostFirewallService firewall, CancellationToken ct) =>
-        {
-            try { return Results.Ok(await firewall.ListRulesAsync(ct)); }
-            catch (FirewallRulesUnavailableException error)
-            {
-                return Results.Problem(statusCode: StatusCodes.Status503ServiceUnavailable,
-                    title: error.ProblemCode, extensions: new Dictionary<string, object?> { ["problemCode"] = error.ProblemCode });
-            }
-        });
-        group.MapPut("/enabled", (UpdateFirewallEnabledRequest request, HttpContext context, IHostElevationSessionStore elevations, IHostFirewallService firewall, ILoggerFactory loggers, CancellationToken ct) =>
-            AuthorizeThenRun(context.User, elevations, loggers.CreateLogger("FirewallAudit"), "set-enabled", () => firewall.SetEnabledAsync(request.Enabled, ct)));
-        group.MapPut("/defaults", (UpdateFirewallDefaultsRequest request, HttpContext context, IHostElevationSessionStore elevations, IHostFirewallService firewall, ILoggerFactory loggers, CancellationToken ct) =>
-            AuthorizeThenRun(context.User, elevations, loggers.CreateLogger("FirewallAudit"), "set-defaults", () => firewall.SetDefaultsAsync(request.IncomingPolicy, request.OutgoingPolicy, ct)));
-        group.MapPost("/rules", (CreateFirewallRuleRequest request, HttpContext context, IHostElevationSessionStore elevations, IHostFirewallService firewall, ILoggerFactory loggers, CancellationToken ct) =>
-            AuthorizeThenRun(context.User, elevations, loggers.CreateLogger("FirewallAudit"), "create-rule", () => firewall.CreateRuleAsync(request, ct)));
-        return app;
-    }
+    Task<FirewallInspection?> InspectAsync(FirewallReadGrant grant, FirewallRuleChange change, CancellationToken ct);
+    Task<FirewallPolicyEvidence?> InspectPolicyAsync(FirewallReadGrant grant, FirewallPolicyIntent change, CancellationToken ct);
+}
 
-    private static async Task<FirewallOperationResult> AuthorizeThenRun(ClaimsPrincipal user, IHostElevationSessionStore elevations, ILogger logger, string action, Func<Task<FirewallOperationResult>> operation)
+internal static class FirewallEndpoints
+{
+    internal static void MapFirewallEndpoints(this IEndpointRouteBuilder app)
     {
-        var requester = user.FindFirst(JwtRegisteredClaimNames.Name)?.Value ?? user.FindFirst(ClaimTypes.Name)?.Value ?? string.Empty;
-        if (!elevations.IsGranted(user, HostElevationCapability.FirewallChange, "host/firewall"))
-            return new FirewallOperationResult(false, "firewall.elevation_required");
-        var result = await operation();
-        logger.LogInformation("Firewall change completed. Action={Action}, Requester={Requester}, Success={Success}, Problem={ProblemCode}", action, requester, result.Success, result.ProblemCode);
-        return result;
+        var group = app.MapGroup("").WithTags("Firewall").RequireHostFeature(ServerHostFeature.Firewall);
+        group.MapGet(FirewallApiRoutes.Status, (IHostFirewallService firewall, CancellationToken ct) =>
+            firewall.GetStatusAsync(ct)).RequireAuthorization();
+
+        var platform = OperatingSystem.IsLinux() ? HostPlatformKind.Linux : HostPlatformKind.Windows;
+        var safety = app.ServiceProvider.GetService<IFirewallSafetyAuthority>();
+        group.MapFirewallObservation((scope, ct) =>
+        {
+            ct.ThrowIfCancellationRequested();
+            return Task.FromResult<FirewallReadGrant?>(scope.SessionId is Guid generation && generation != Guid.Empty
+                ? new(scope, generation, platform) : null);
+        }, app.ServiceProvider.GetRequiredService<FirewallReferenceLedger>(),
+            (grant, intent, ct) => safety?.InspectAsync(grant, intent, ct) ?? Task.FromResult<FirewallInspection?>(null),
+            (grant, intent, ct) => safety?.InspectPolicyAsync(grant, intent, ct) ?? Task.FromResult<FirewallPolicyEvidence?>(null));
     }
 }

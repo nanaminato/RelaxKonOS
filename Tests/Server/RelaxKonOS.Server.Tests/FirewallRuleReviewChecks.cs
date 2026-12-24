@@ -59,6 +59,12 @@ internal static class FirewallRuleReviewChecks
             await Preview(create with { Desired = desired with { Port = "443" } }) is { ReviewId: null } &&
             await Preview(update with { Kind = Remove, Desired = null }) is { ReviewId: not null, Affected.Count: 1 },
             "Create collision or unrelated family included");
+        foreach (var action in new[] { "allow", "deny", "reject", "limit" })
+        {
+            var conflict = await Preview(create with { Desired = desired with { Port = "443", Action = action } });
+            TestAssert.Assert(conflict.ReviewId == null && conflict.Blockers.Contains("rule_collision"),
+                "UFW can skip an identical selector even when its action differs");
+        }
         async Task CheckScope(string sourceAddress, string destination, bool allowed)
         {
             var result = await Preview(update with { Desired = desired with { Source = sourceAddress, Destination = destination } });
@@ -82,6 +88,8 @@ internal static class FirewallRuleReviewChecks
         proof = original with { CompanionRef = other.ResourceKey };
         await CheckScope("192.0.2.1", "any", false);
         await CheckScope("any", "2001:db8::1", false);
+        TestAssert.Assert(await Preview(update with { Desired = desired with { Port = "443", Action = "deny" } }) is
+            { ReviewId: not null, Affected.Count: 2 }, "Explicitly paired rules must not collide with their own update");
         var review = await Preview(update);
         TestAssert.Assert(review.Affected.Count == 2 && review.ExpiresAt == proof.ValidUntil, "Dual-stack impact or expiry lost");
         var ticket = review.ReviewId!;

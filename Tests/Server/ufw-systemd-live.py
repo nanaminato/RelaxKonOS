@@ -1,0 +1,134 @@
+"""Private systemd-nspawn acceptance only. Zero connections to a host interface."""
+if (not ufw or os.readlink('/proc/self/ns/net') == Path('/opt/host-network').read_text().strip()
+        or {i[1] for i in socket.if_nameindex()} != {'lo'}
+        or Path('/run/systemd/container').read_text().strip() != 'systemd-nspawn'):
+    raise RuntimeError('private test network required')
+
+
+def run(*args):
+    return subprocess.check_output(args, text=True, timeout=15, stderr=subprocess.STDOUT)
+
+
+def firewall(*args):
+    result = run('/usr/sbin/ufw', *args)
+    assert 'ERROR' not in result, result
+    return result
+
+
+def rules():
+    state = api('firewall/rules')
+    summary = state['rules']['summary']
+    assert summary['outcome'] == 'complete' and state['ruleSetRevision'], summary
+    return state
+
+
+def target(state):
+    item, = [r for r in state['rules']['items'] if r['value']['ufw']['port'] == '18181']
+    return item
+
+
+def intent(state):
+    row = target(state)
+    return dict(kind='remove', expectedRuleSetRevision=state['ruleSetRevision'],
+                ruleRef=row['resourceKey'], expectedRevision=row['revision'])
+
+
+def native():
+    return tuple(Path('/etc/ufw', name).read_bytes() for name in ('user.rules','user6.rules'))
+
+
+assert firewall('status').strip() == 'Status: inactive'
+assert api('firewall/rules')['rules']['summary']['outcome'] == 'unavailable'
+for action, port in [('allow',18181), ('deny',18182), ('allow',18183)]:
+    firewall(action, 'from', '192.0.2.2', 'to', 'any', 'port', str(port), 'proto', 'tcp')
+firewall('--force', 'enable')
+assert 'Status: active' in firewall('status', 'verbose')
+initial = rules()
+assert len(initial['rules']['items']) == 3
+old = intent(initial)
+before = native()
+policy = api('firewall/policy')
+assert policy['canReview'] and policy['revision'] == initial['ruleSetRevision']
+profile, = policy['profiles']
+assert profile['enabled'] and profile['incoming'] == 'deny' and profile['outgoing'] == 'allow'
+disable = dict(action='setEnabled',expectedRevision=policy['revision'],enabled=False)
+defaults = dict(action='setDefaults',expectedRevision=policy['revision'],incoming='allow',outgoing='allow')
+for request in (disable, defaults):
+    decision = api('firewall/policy/preview', request)
+    assert decision['blockers'] and not decision['reviewId']
+    api('firewall/policy/apply', dict(operationId=str(uuid.uuid4()),reviewId='fake',change=request),503)
+api('firewall/rules/apply', dict(operationId=str(uuid.uuid4()),reviewId='fake',change=old),503)
+assert native() == before and api('firewall/policy')['revision'] == policy['revision']
+check('active policy, missing rule and policy execution authority blocks forged requests without mutation')
+api('firewall/rules/preview', {k:v for k,v in old.items() if k != 'expectedRuleSetRevision'}, 428)
+review = api('firewall/rules/preview', old)
+assert not review['reviewId'] and 'evidence_unavailable' in review['blockers'], review['blockers']
+assert before == native()
+collision = dict(kind='create', expectedRuleSetRevision=initial['ruleSetRevision'],
+                 desired=dict(action='deny',direction='in',protocol='tcp',source='192.0.2.2',destination='any',port='18183'))
+blocked = api('firewall/rules/preview',collision)
+assert 'rule_collision' in blocked['blockers'] and not blocked['reviewId'], blocked['blockers']
+assert before == native()
+check('UFW same selector and opposite action blocked before dispatch')
+check('real UFW inactive and active observations, missing revision refused, no fictitious write authority')
+
+firewall('insert','1','allow','from','192.0.2.2','to','any','port','18184','proto','tcp')
+changed = rules()
+assert changed['ruleSetRevision'] != initial['ruleSetRevision']
+assert target(initial)['resourceKey'] == target(changed)['resourceKey']
+assert target(initial)['value']['displayNumber'] != target(changed)['value']['displayNumber']
+before = native()
+api('firewall/rules/preview', old, 409)
+api('firewall/policy/preview', disable, 409)
+assert before == native() and '18181/tcp' in firewall('status','numbered')
+check('external rule insertion changed display position, retained semantic identity and invalidated the stale intent')
+
+# A new private peer network creates a real INPUT path without using the management LAN.
+peer = subprocess.Popen(['unshare','--net','sleep','75'], stdout=log, stderr=log)
+try:
+    for _ in range(30):
+        if peer.poll() is not None:
+            raise RuntimeError('no private peer')
+        if os.readlink('/proc/%d/ns/net' % peer.pid) != os.readlink('/proc/self/ns/net'):
+            break
+        time.sleep(.05)
+    else:
+        raise RuntimeError('peer not isolated')
+    def other(*args):
+        return run('nsenter','-t',str(peer.pid),'-n', *args)
+    run('ip','link','add','service0','type','veth','peer','name','client0')
+    run('ip','link','set','client0','netns',str(peer.pid))
+    run('ip','address','add','192.0.2.1/30','dev','service0')
+    run('ip','link','set','service0','up')
+    other('ip','address','add','192.0.2.2/30','dev','client0')
+    other('ip','link','set','client0','up')
+    import contextlib
+    with contextlib.ExitStack() as stack:
+        for port in (18181,18182,18183):
+            stack.enter_context(socket.create_server(('192.0.2.1', port)))
+        def probe():
+            return other('python3','-I','-c', """
+import socket
+for port in (18181,18182,18183):
+    with socket.socket() as s:
+        s.settimeout(.65)
+        print(int(s.connect_ex(('192.0.2.1',port)) == 0),end='')
+""")
+        assert probe() == '101'
+        # A duplicate tuple can be skipped by UFW even with exit code 0. Constrain
+        # this negative probe to the exact synthetic service address.
+        command = ('deny','from','192.0.2.2','to','192.0.2.1','port','18183','proto','tcp')
+        firewall('insert','1',*command)
+        assert native() != before and len(rules()['rules']['items']) == 5
+        disconnect = probe()
+        if disconnect != '100':
+            print('sample',disconnect,firewall('status','numbered'),run('iptables','-L','ufw-user-input','-vn'))
+        assert disconnect == '100', disconnect
+        rules()
+        firewall('delete', *command)
+        assert probe() == '101'
+        assert native() == before
+    check('separate peer allowed and denied TCP probes, synthetic control disconnect, external restoration and rule file identity')
+finally:
+    peer.terminate()
+    peer.wait(timeout=3)
