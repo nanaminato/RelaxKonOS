@@ -5,6 +5,54 @@ using System.Text.Json;
 
 internal static class DockerComposeExecutionChecks
 {
+    internal static async Task VerifyDraftAsync(string project, string data)
+    {
+        if (!System.Text.RegularExpressions.Regex.IsMatch(project, "^rkdraft[a-f0-9]{32}$") ||
+            !Path.IsPathFullyQualified(data) || Directory.Exists(data)) throw new ArgumentException();
+        Directory.CreateDirectory(data);
+        using var budget = new CancellationTokenSource(TimeSpan.FromSeconds(80));
+        using var compose = new DockerComposeService(data, new DockerComposeExecution(TimeSpan.FromSeconds(5)));
+        var ct = budget.Token;
+        var definition = new DockerStackDefinitionDto(project, """
+            services:
+              probe:
+                image: redis:8-alpine
+                pull_policy: never
+                command: ["sleep", "180"]
+            """);
+        async Task Reject(Func<Task> call)
+        {
+            try { await call(); }
+            catch (DockerStackException e) when (e.ProblemCode == DockerStackProblem.DefinitionChanged) { return; }
+            throw new InvalidOperationException("Unsafe project operation was not refused.");
+        }
+        var first = await compose.PreviewAsync(definition, ct);
+        var request = new DockerStackDeployRequest(definition, first.DefinitionVersion);
+        var result = await compose.DeployAsync(request, ct);
+        TestAssert.Assert(result.Success, "Draft apply failed " + result.ProblemCode);
+        await Reject(() => compose.DeployAsync(request, ct));
+        TestAssert.Assert(await compose.GetDefinitionAsync(project, ct) == definition, "Owned definition readback failed");
+        var path = Path.Combine(data, project, "compose.source.yaml");
+        var impact = await compose.InspectActionAsync(project, ct);
+        File.Move(path, path + ".held");
+        try
+        {
+            await Reject(() => compose.ApplyActionAsync(project, DockerStackOperationKind.Delete, impact.Revision, ct));
+            await Reject(() => compose.ApplyActionAsync(project, DockerStackOperationKind.Stop, impact.Revision, ct));
+            await Reject(() => compose.GetDefinitionAsync(project, ct));
+            await Reject(() => compose.PreviewAsync(definition, ct));
+            TestAssert.Assert((await compose.ListServicesAsync(project, ct)).Single().State == "running", "Missing source stopped the worker.");
+        }
+        finally { File.Move(path + ".held", path); }
+        var review = await compose.PreviewAsync(definition, ct);
+        TestAssert.Assert((await compose.ApplyActionAsync(project, DockerStackOperationKind.Stop, impact.Revision, ct)).Success, "Stop failed");
+        await Reject(() => compose.DeployAsync(new(definition, review.DefinitionVersion), ct));
+        await Reject(() => compose.ApplyActionAsync(project, DockerStackOperationKind.Delete, impact.Revision, ct));
+        impact = await compose.InspectActionAsync(project, ct);
+        TestAssert.Assert((await compose.ApplyActionAsync(project, DockerStackOperationKind.Delete, impact.Revision, ct)).Success, "Owned delete failed");
+        Console.WriteLine("PASS real Docker draft apply, stale membership, missing source read-only, stopped-state conflict and confirmed cleanup.");
+    }
+
     internal static async Task VerifyRealParserAsync()
     {
         var temp = Path.TrimEndingDirectorySeparator(Path.GetFullPath(Path.GetTempPath()));
@@ -50,12 +98,12 @@ internal static class DockerComposeExecutionChecks
                 """;
             try
             {
-                await compose.DeployAsync(new("ordinary", escaped), budget.Token);
+                await compose.PreviewAsync(new("ordinary", escaped), budget.Token);
                 throw new InvalidOperationException("An escaped name reached the Engine mutation stage.");
             }
             catch (DockerStackException error) when (error.ProblemCode == DockerStackProblem.ApplicationResourceManaged)
             {
-                TestAssert.Assert(!Directory.EnumerateFiles(Path.Combine(data, "ordinary")).Any(),
+                TestAssert.Assert(!Directory.Exists(Path.Combine(data, "ordinary")),
                     "A rejected definition must not leave a published configuration or a pending draft.");
             }
             Console.WriteLine("Real Docker Compose config parsed an ordinary project and refused an escaped application volume before up.");

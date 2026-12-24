@@ -10,8 +10,8 @@ internal static partial class DockerChecks
 internal static async Task VerifyStackOperationsAsync(string root)
 {
     // --- Wire contract: routes and the action table ---------------------------------------------
-    TestAssert.Assert(DockerApiRoutes.StackPreview == "/api/v1.0/docker/stacks/preview"
-        && DockerApiRoutes.StackDeploy == "/api/v1.0/docker/stacks/deploy"
+    TestAssert.Assert(DockerApiRoutes.StackPreview == "/api/v1.0/docker/compose/drafts/review"
+        && DockerApiRoutes.StackDeploy == "/api/v1.0/docker/compose/drafts/apply"
         && DockerApiRoutes.StackOperations == "/api/v1.0/docker/stacks/{name}/operations"
         && DockerApiRoutes.StackActiveOperation == "/api/v1.0/docker/stacks/{name}/operations/active"
         && DockerApiRoutes.StackOperationById == "/api/v1.0/docker/stack-operations/{operationId}"
@@ -169,7 +169,7 @@ internal static async Task VerifyStackOperationsAsync(string root)
     const string shopYaml = "services:\n  web:\n    image: nginx:alpine\n  db:\n    image: postgres:16-alpine\n";
     var deployKey = Guid.NewGuid().ToString("N");
     DockerStackDeployRequest Deploy(string project, string yaml) =>
-        new(new DockerStackDefinitionDto(project, yaml), DockerStackValidation.DefinitionVersion(project, yaml));
+        new(new DockerStackDefinitionDto(project, yaml), DockerStackValidation.DraftVersion(project, yaml, new string('A', 64)));
 
     // Nothing is admitted before startup reconciliation has finished: an operation that is accepted
     // and then never run is worse than a refusal.
@@ -219,6 +219,18 @@ internal static async Task VerifyStackOperationsAsync(string root)
     var replayedDeployment = (await coordinator.DeployAsync(Deploy("shop", shopYaml), actor, deployKey));
     TestAssert.Assert(replayedDeployment.OperationId == submitted.OperationId,
         "Replaying an idempotency key started a second deployment of the same project.");
+
+    var previousDispatches = compose.DeployCalls;
+    var staleDraft = Deploy("drift", shopYaml);
+    var refused = await coordinator.DeployAsync(staleDraft with
+    {
+        DefinitionVersion = DockerStackValidation.DraftVersion("drift", shopYaml, new string('B', 64))
+    }, actor, Guid.NewGuid().ToString("N"));
+    var unchanged = await AwaitTerminalOperationAsync(coordinator, refused.OperationId);
+    TestAssert.Assert(unchanged.State == DockerStackOperationState.Failed &&
+        unchanged.ProblemCode == DockerStackProblem.DefinitionChanged && unchanged.RecoveryProblemCode == null &&
+        unchanged.Services.Count == 2 && compose.DeployCalls == previousDispatches,
+        "An existing project during stale preview rejection is not partial execution.");
 
     var managedRelease = RelaxKonOS.Server.ApplicationDeployments.ApplicationCatalog.Require("fixture-web-db-plan", "1.0.0");
     var managedPlan = managedRelease.CompileTopology(Guid.NewGuid(), 18083);
@@ -291,7 +303,7 @@ internal static async Task VerifyStackOperationsAsync(string root)
 
     // Removing a project needs an explicit confirmation, and the flag is part of the request identity.
     var unconfirmedDelete = await CaptureStackFailureAsync(async () =>
-        (await coordinator.ApplyActionAsync("shop", DockerStackOperationKind.Delete, confirmed: false, actor, Guid.NewGuid().ToString("N"))),
+        (await coordinator.ApplyActionAsync("shop", DockerStackOperationKind.Delete, new string('A', 64), confirmed: false, actor, Guid.NewGuid().ToString("N"))),
         "A project removal without confirmation was queued.");
     TestAssert.Assert(unconfirmedDelete.ProblemCode == DockerStackProblem.ConfirmationRequired,
         "An unconfirmed project removal did not report the confirmation requirement.");
@@ -299,7 +311,7 @@ internal static async Task VerifyStackOperationsAsync(string root)
     compose.Observed = [];
     compose.NextResult = new DockerStackMutationResult(true, string.Empty, ["removed"]);
     var removed = await AwaitTerminalOperationAsync(coordinator,
-        (await coordinator.ApplyActionAsync("shop", DockerStackOperationKind.Delete, confirmed: true, actor, Guid.NewGuid().ToString("N"))).OperationId);
+        (await coordinator.ApplyActionAsync("shop", DockerStackOperationKind.Delete, new string('A', 64), confirmed: true, actor, Guid.NewGuid().ToString("N"))).OperationId);
     TestAssert.Assert(removed.State == DockerStackOperationState.Succeeded && removed.Kind == DockerStackOperationKind.Delete
         && compose.AppliedActions.Contains(DockerStackOperationKind.Delete),
         "A confirmed project removal was not executed, or was not classified as a success.");
@@ -308,14 +320,14 @@ internal static async Task VerifyStackOperationsAsync(string root)
     compose.Observed = [RunningService("web"), StoppedService("db")];
     compose.NextResult = new DockerStackMutationResult(true, string.Empty, ["stopped"]);
     var stoppedLoudly = await AwaitTerminalOperationAsync(coordinator,
-        (await coordinator.ApplyActionAsync("legacy", DockerStackOperationKind.Stop, confirmed: false, actor, Guid.NewGuid().ToString("N"))).OperationId);
+        (await coordinator.ApplyActionAsync("legacy", DockerStackOperationKind.Stop, new string('A', 64), confirmed: true, actor, Guid.NewGuid().ToString("N"))).OperationId);
     TestAssert.Assert(stoppedLoudly.State == DockerStackOperationState.PartialFailed
         && stoppedLoudly.ProblemCode == DockerStackProblem.PartialFailure && stoppedLoudly.RecoveryProblemCode is null,
         "A stop that left a service running was reported as a success.");
 
     compose.Observed = [StoppedService("web")];
     var stoppedQuietly = await AwaitTerminalOperationAsync(coordinator,
-        (await coordinator.ApplyActionAsync("legacy", DockerStackOperationKind.Stop, confirmed: false, actor, Guid.NewGuid().ToString("N"))).OperationId);
+        (await coordinator.ApplyActionAsync("legacy", DockerStackOperationKind.Stop, new string('A', 64), confirmed: true, actor, Guid.NewGuid().ToString("N"))).OperationId);
     TestAssert.Assert(stoppedQuietly.State == DockerStackOperationState.Succeeded,
         "A stop that left nothing running was not reported as a success.");
     await events.WaitForAsync(stoppedQuietly.OperationId);
@@ -376,7 +388,7 @@ internal static async Task VerifyStackOperationsAsync(string root)
     // Losing the first observation must retain the original live work and prohibit another mutation.
     compose.ObservationUnavailable = true;
     var priorActions = compose.AppliedActions.Count;
-    var liveRecovery = await coordinator.ApplyActionAsync("observing", DockerStackOperationKind.Stop, true, actor, "key-live");
+    var liveRecovery = await coordinator.ApplyActionAsync("observing", DockerStackOperationKind.Stop, new string('A', 64), true, actor, "key-live");
     using (var budget = new CancellationTokenSource(TimeSpan.FromSeconds(10)))
     {
         while (coordinator.Get(liveRecovery.OperationId) is not { State: DockerStackOperationState.Running,
@@ -384,9 +396,9 @@ internal static async Task VerifyStackOperationsAsync(string root)
             await Task.Delay(10, budget.Token);
     }
     TestAssert.Assert(coordinator.HasResponsibility
-        && (await coordinator.ApplyActionAsync("observing", DockerStackOperationKind.Stop, true, actor, "key-live")).OperationId == liveRecovery.OperationId,
+        && (await coordinator.ApplyActionAsync("observing", DockerStackOperationKind.Stop, new string('A', 64), true, actor, "key-live")).OperationId == liveRecovery.OperationId,
         "A live observation outage lost the original receipt or work lease.");
-    var liveConflict = await CaptureStackFailureAsync(() => coordinator.ApplyActionAsync("observing", DockerStackOperationKind.Stop, true, actor, "key-conflict"),
+    var liveConflict = await CaptureStackFailureAsync(() => coordinator.ApplyActionAsync("observing", DockerStackOperationKind.Stop, new string('A', 64), true, actor, "key-conflict"),
         "A new operation was admitted before the original observation finished.");
     TestAssert.Assert(liveConflict.ProblemCode == DockerStackProblem.OperationConflict, "An observation outage removed project exclusion.");
     compose.ObservationUnavailable = false;
@@ -395,7 +407,7 @@ internal static async Task VerifyStackOperationsAsync(string root)
         && compose.AppliedActions.Count == priorActions + 1, "Live recovery must observe the original operation without a second mutation.");
 
     var observing = compose.HoldNextObservation();
-    var cancelledDuringObservation = await coordinator.ApplyActionAsync("observing", DockerStackOperationKind.Stop, true, actor, "key-cancel-observation");
+    var cancelledDuringObservation = await coordinator.ApplyActionAsync("observing", DockerStackOperationKind.Stop, new string('A', 64), true, actor, "key-cancel-observation");
     await observing.WaitAsync(TimeSpan.FromSeconds(10));
     compose.ObservationUnavailable = true;
     var acknowledgement = coordinator.Cancel(cancelledDuringObservation.OperationId, "key-cancel-ack");

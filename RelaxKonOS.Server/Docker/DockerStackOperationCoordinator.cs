@@ -43,15 +43,17 @@ internal sealed class DockerStackOperationCoordinator(
     /// operation already bound to this idempotency key.</summary>
     public async Task<DockerStackOperationDto> DeployAsync(DockerStackDeployRequest request, string actor, string key, CancellationToken ct = default)
     {
+        if (request.Definition == null) throw new DockerStackException(DockerStackProblem.InvalidCompose, 400);
+        if (string.IsNullOrWhiteSpace(request.DefinitionVersion)) throw new DockerStackException(DockerStackProblem.DefinitionChanged, 428);
         var definition = request.Definition;
         Preflight(definition);
         DockerApplicationResourcePolicy.RequireUnmanagedProject(definition.Name);
         // The approval the operator gave is bound to one exact document. A submission whose source no
         // longer matches the preview it carries is refused instead of being applied silently.
-        if (!string.Equals(request.DefinitionVersion, DockerStackValidation.DefinitionVersion(definition.Name, definition.ComposeYaml), StringComparison.Ordinal))
+        if (!DockerStackValidation.MatchesDraft(definition.Name, definition.ComposeYaml, request.DefinitionVersion))
             throw new DockerStackException(DockerStackProblem.DefinitionChanged, 409);
 
-        return await StartOperationAsync(DockerStackOperationKind.Deploy, definition.Name, definition, actor, key,
+        return await StartOperationAsync(DockerStackOperationKind.Deploy, definition.Name, request, actor, key,
             DockerStackValidation.Reference($"{DockerStackOperationKind.Deploy}|{definition.Name}|{request.DefinitionVersion}"), ct);
     }
 
@@ -100,16 +102,44 @@ internal sealed class DockerStackOperationCoordinator(
         IReadOnlyDictionary<string, IReadOnlyDictionary<string, string>> Environment);
 
     /// <summary>Queues a whole-project lifecycle action.</summary>
-    public async Task<DockerStackOperationDto> ApplyActionAsync(string name, DockerStackOperationKind kind, bool confirmed, string actor, string key, CancellationToken ct = default)
+    public async Task<DockerStackOperationDto> ApplyActionAsync(string name, DockerStackOperationKind kind, string expectedRevision, bool confirmed, string actor, string key, CancellationToken ct = default)
     {
         if (!DockerStackValidation.IsValidProjectName(name))
             throw new DockerStackException(DockerStackProblem.InvalidName, 400);
         DockerApplicationResourcePolicy.RequireUnmanagedProject(name);
-        if (kind == DockerStackOperationKind.Delete && !confirmed)
+        if (!confirmed)
             throw new DockerStackException(DockerStackProblem.ConfirmationRequired, 400);
-        // The confirmation flag is part of the request identity: a key that was first used for an
-        // unconfirmed attempt can never be replayed as if the operator had approved a delete.
-        return await StartOperationAsync(kind, name, null, actor, key, DockerStackValidation.Reference($"{kind}|{name}|{confirmed}"), ct);
+        if (!DockerStackValidation.IsValidReference(expectedRevision))
+            throw new DockerStackException(DockerStackProblem.DefinitionChanged, 428);
+        if (kind is not (DockerStackOperationKind.Start or DockerStackOperationKind.Stop or
+            DockerStackOperationKind.Restart or DockerStackOperationKind.Delete))
+            throw new DockerStackException(DockerStackProblem.ValidationFailed, 400);
+        return await StartOperationAsync(kind, name, null, actor, key,
+            DockerStackValidation.Reference($"{kind}|{name}|{expectedRevision}"), ct, actionRevision: expectedRevision);
+    }
+
+    internal async Task<DockerProjectImpact> InspectActionAsync(string name, CancellationToken ct = default)
+    {
+        using var work = await _workOwner.AdmitAsync(ct);
+        using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(ct, work.Token);
+        try
+        {
+            await using var scope = scopes.CreateAsyncScope();
+            return await scope.ServiceProvider.GetRequiredService<IDockerComposeService>().InspectActionAsync(name, cancellation.Token);
+        }
+        catch (DockerComposeCleanupException error)
+        {
+            work.Fail(error);
+            throw;
+        }
+    }
+
+    internal DockerStackOperationDto? ReplayAction(string name, DockerStackOperationKind kind,
+        string revision, string actor, string key)
+    {
+        ValidateKey(key);
+        return operations.FindIdempotent(kind, actor, key,
+            DockerStackValidation.Reference($"{kind}|{name}|{revision}"))?.Operation;
     }
 
     public DockerStackOperationDto? Get(Guid operationId) => operations.Get(operationId)?.Operation;
@@ -152,8 +182,8 @@ internal sealed class DockerStackOperationCoordinator(
         }
     }
 
-    private async Task<DockerStackOperationDto> StartOperationAsync(DockerStackOperationKind kind, string project, DockerStackDefinitionDto? definition,
-        string actor, string key, string requestReference, CancellationToken ct, ManagedDeployment? managed = null)
+    private async Task<DockerStackOperationDto> StartOperationAsync(DockerStackOperationKind kind, string project, DockerStackDeployRequest? draft,
+        string actor, string key, string requestReference, CancellationToken ct, ManagedDeployment? managed = null, string? actionRevision = null)
     {
         ValidateKey(key);
         ct.ThrowIfCancellationRequested();
@@ -182,14 +212,14 @@ internal sealed class DockerStackOperationCoordinator(
                 var cancellation = CancellationTokenSource.CreateLinkedTokenSource(lifetime.ApplicationStopping, work.Token);
                 _cancellations[entry.Operation.OperationId] = cancellation;
                 _running[entry.Operation.OperationId] = work.Completion;
-                work.Run(stopping => RunAsync(entry.Operation, kind, project, definition, managed, cancellation, stopping));
+                work.Run(stopping => RunAsync(entry.Operation, kind, project, draft, managed, actionRevision, cancellation, stopping));
             }
             return entry.Operation;
         }
     }
 
     private async Task RunAsync(DockerStackOperationDto operation, DockerStackOperationKind kind, string project,
-        DockerStackDefinitionDto? definition, ManagedDeployment? managed, CancellationTokenSource cancellation, CancellationToken workStopping)
+        DockerStackDeployRequest? draft, ManagedDeployment? managed, string? actionRevision, CancellationTokenSource cancellation, CancellationToken workStopping)
     {
         var id = operation.OperationId;
         try
@@ -198,7 +228,7 @@ internal sealed class DockerStackOperationCoordinator(
             await using (var scope = scopes.CreateAsyncScope())
             {
                 var compose = scope.ServiceProvider.GetRequiredService<IDockerComposeService>();
-                outcome = await ExecuteAsync(compose, id, kind, project, definition, managed, cancellation, workStopping);
+                outcome = await ExecuteAsync(compose, id, kind, project, draft, managed, actionRevision, cancellation, workStopping);
             }
             if (cancellation.IsCancellationRequested)
                 operations.Update(id, current => current.Stage == DockerStackOperationStage.Applying
@@ -245,7 +275,7 @@ internal sealed class DockerStackOperationCoordinator(
         IReadOnlyList<string> Messages, IReadOnlyList<DockerStackServiceDto>? Observed = null, bool AwaitingObservation = false);
 
     private async Task<Outcome?> ExecuteAsync(IDockerComposeService compose, Guid id, DockerStackOperationKind kind, string project,
-        DockerStackDefinitionDto? definition, ManagedDeployment? managed, CancellationTokenSource cancellation, CancellationToken workStopping)
+        DockerStackDeployRequest? draft, ManagedDeployment? managed, string? actionRevision, CancellationTokenSource cancellation, CancellationToken workStopping)
     {
         var messages = new List<string>();
         var mutationMayHaveStarted = false;
@@ -269,7 +299,9 @@ internal sealed class DockerStackOperationCoordinator(
             else if (kind == DockerStackOperationKind.Deploy)
             {
                 operations.Update(id, current => current with { Stage = DockerStackOperationStage.Parsing }, "stage");
-                var preview = await compose.PreviewAsync(definition!, cancellation.Token);
+                var preview = await compose.PreviewAsync(draft!.Definition, cancellation.Token);
+                if (preview.DefinitionVersion != draft.DefinitionVersion)
+                    throw new DockerStackException(DockerStackProblem.DefinitionChanged);
                 desired = [.. preview.Services.Select(service => service.Service)];
                 messages.Add($"parsed {preview.Services.Count} service(s) from the definition");
             }
@@ -280,8 +312,8 @@ internal sealed class DockerStackOperationCoordinator(
             var result = managed is not null
                 ? await compose.DeployManagedAsync(managed.Plan, managed.Environment, cancellation.Token)
                 : kind == DockerStackOperationKind.Deploy
-                ? await compose.DeployAsync(definition!, cancellation.Token)
-                : await compose.ApplyActionAsync(project, kind, confirmed: true, cancellation.Token);
+                ? await compose.DeployAsync(draft!, cancellation.Token)
+                : await compose.ApplyActionAsync(project, kind, actionRevision!, cancellation.Token);
             messages.AddRange(result.Messages);
 
             cancellation.Token.ThrowIfCancellationRequested();
@@ -312,7 +344,9 @@ internal sealed class DockerStackOperationCoordinator(
         catch (DockerStackException failure)
         {
             var observed = await SafeObserveAsync(compose, project);
-            var state = observed.Count > 0 ? DockerStackOperationState.PartialFailed : DockerStackOperationState.Failed;
+            // A live project seen during a preflight refusal is not evidence of a partial write.
+            var state = mutationMayHaveStarted && failure.ProblemCode != DockerStackProblem.DefinitionChanged && observed.Count > 0
+                ? DockerStackOperationState.PartialFailed : DockerStackOperationState.Failed;
             return new Outcome(state, failure.ProblemCode, state == DockerStackOperationState.PartialFailed ? DockerStackProblem.PartialFailure : null, messages, observed);
         }
         catch (Exception exception) when (exception is not (ResidentWorkCompletionException or DockerComposeCleanupException))
@@ -320,7 +354,7 @@ internal sealed class DockerStackOperationCoordinator(
             logger.LogWarning("Stack operation {OperationId} for project {Project} failed before an outcome could be classified. {ExceptionType}",
                 id, project, exception.GetType().Name);
             var observed = await SafeObserveAsync(compose, project);
-            var state = observed.Count > 0 ? DockerStackOperationState.PartialFailed : DockerStackOperationState.Failed;
+            var state = mutationMayHaveStarted && observed.Count > 0 ? DockerStackOperationState.PartialFailed : DockerStackOperationState.Failed;
             return new Outcome(state, DockerStackProblem.ComposeFailed, state == DockerStackOperationState.PartialFailed ? DockerStackProblem.PartialFailure : null, messages, observed);
         }
     }

@@ -18,17 +18,6 @@ internal static class DockerApplicationResourcePolicy
 
     public static bool IsManagedContainer(DockerContainerDetailsDto container) => IsManaged(container.Name, container.Labels);
 
-    public static async Task<DockerOperationResult> ChangeContainerAsync(IDockerEngineService engine, string id,
-        string? newName, Func<string, Task<DockerOperationResult>> change, CancellationToken ct)
-    {
-        if (IsReservedName(id) || IsReservedName(newName)) return new DockerOperationResult(false, ManagedResource);
-        var container = await engine.GetContainerAsync(id, ct);
-        if (container is null || string.IsNullOrEmpty(container.Id) || string.IsNullOrEmpty(container.Name))
-            return new DockerOperationResult(false, "docker.operation_failed");
-        if (IsManagedContainer(container)) return new DockerOperationResult(false, ManagedResource);
-        return await change(container.Id);
-    }
-
     public static async Task<DockerOperationResult> CreateContainerAsync(IDockerEngineService engine,
         DockerContainerCreateRequest request, CancellationToken ct)
     {

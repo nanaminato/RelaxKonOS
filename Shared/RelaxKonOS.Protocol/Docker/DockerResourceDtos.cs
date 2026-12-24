@@ -18,6 +18,13 @@ public sealed record DockerContainerDetailsDto(
     IReadOnlyList<string> Environment,
     IReadOnlyDictionary<string, string> Labels,
     string? ImageId = null);
+public sealed record DockerContainerChange(string ContainerId, string Name, string State, string Action,
+    string? NewName = null, bool Force = false);
+public sealed record DockerContainerReview(Guid OperationId, DockerContainerChange Change, string Revision,
+    long ExpiresAt, string ReviewId);
+public sealed record DockerContainerCommit(DockerContainerReview Review, bool Confirmed);
+public sealed record DockerContainerReceipt(Guid OperationId, string Phase, bool Success, string ProblemCode);
+
 public sealed record DockerImageDto(string Id, string Repository, string Tag, string Size, string CreatedSince);
 public sealed record DockerNetworkDto(string Id, string Name, string Driver, string Scope);
 public sealed record DockerVolumeDto(string Name, string Driver, string Mountpoint);
@@ -25,11 +32,6 @@ public sealed record DockerNetworkDetailsDto(string Id, string Name, string Driv
 /// <param name="UsedBy">Containers — running or stopped — that still reference this volume. Deleting an
 /// in-use volume is refused, so the impact is shown before the operator confirms anything.</param>
 public sealed record DockerVolumeDetailsDto(string Name, string Driver, string Mountpoint, IReadOnlyDictionary<string, string> Labels, IReadOnlyList<string> UsedBy);
-
-/// <summary>Structured container lifecycle request. Confirmation is required for irreversible actions.</summary>
-public sealed record DockerContainerActionRequest(bool Force = false, bool Confirmed = false);
-/// <summary>Docker permits renaming an existing container without recreating it.</summary>
-public sealed record DockerContainerUpdateRequest(string Name);
 
 /// <summary>
 /// Stable result for a Docker operation. <see cref="LogLines"/> contains bounded, sanitized

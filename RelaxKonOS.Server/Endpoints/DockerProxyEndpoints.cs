@@ -16,7 +16,7 @@ public static class DockerProxyEndpoints
     public static IEndpointRouteBuilder MapDockerProxyEndpoints(this IEndpointRouteBuilder app)
     {
         var group = app.MapGroup(DockerProxyApiRoutes.Proxy)
-            .RequireAuthorization()
+            .RequireAuthorization(Observations.ObservationPolicy.Docker.ReadPolicy, DockerInventoryEndpoints.ManagePolicy)
             .WithTags("Docker")
             .RequireHostFeature(ServerHostFeature.Docker);
 

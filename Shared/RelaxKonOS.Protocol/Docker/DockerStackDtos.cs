@@ -2,8 +2,11 @@ namespace RelaxKonOS.Protocol.Docker;
 
 /// <summary>Compose input kept structured at the API boundary; it is never treated as shell input.</summary>
 public sealed record DockerStackDefinitionDto(string Name, string ComposeYaml);
-/// <summary>Confirmation is required before taking down a Compose project.</summary>
-public sealed record DockerStackActionRequest(bool Confirmed = false);
+/// <summary>The impact of one whole-project action on the observed Engine.</summary>
+public sealed record DockerStackActionReview(string ProjectName, string Action, string Revision,
+    int Containers, int Networks, int Volumes, string ReviewId);
+
+public sealed record DockerStackActionRequest(string ExpectedRevision, string ReviewId, bool Confirmed);
 
 /// <summary>
 /// Compose project reported by the local Docker CLI.  The source location is deliberately

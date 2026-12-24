@@ -36,11 +36,14 @@ public sealed class DockerComposeService : IDockerComposeService, IDisposable
     public Task<IReadOnlyList<DockerStackServiceDto>> ListServicesAsync(string name, CancellationToken cancellationToken = default) =>
         InvokeAsync(executor => executor.ListServicesAsync(name, cancellationToken), cancellationToken);
 
-    public Task<DockerStackMutationResult> DeployAsync(DockerStackDefinitionDto definition, CancellationToken cancellationToken = default) =>
-        InvokeAsync(executor => executor.DeployAsync(definition, cancellationToken), cancellationToken);
+    public Task<DockerStackMutationResult> DeployAsync(DockerStackDeployRequest request, CancellationToken cancellationToken = default) =>
+        InvokeAsync(executor => executor.DeployAsync(request, cancellationToken), cancellationToken);
 
-    public Task<DockerStackMutationResult> ApplyActionAsync(string name, DockerStackOperationKind action, bool confirmed, CancellationToken cancellationToken = default) =>
-        InvokeAsync(executor => executor.ApplyActionAsync(name, action, confirmed, cancellationToken), cancellationToken);
+    public Task<DockerProjectImpact> InspectActionAsync(string name, CancellationToken cancellationToken = default) =>
+        InvokeAsync(executor => executor.InspectActionAsync(name, cancellationToken), cancellationToken);
+
+    public Task<DockerStackMutationResult> ApplyActionAsync(string name, DockerStackOperationKind action, string expectedRevision, CancellationToken cancellationToken = default) =>
+        InvokeAsync(executor => executor.ApplyActionAsync(name, action, expectedRevision, cancellationToken), cancellationToken);
 
     private async Task<T> InvokeAsync<T>(Func<IDockerComposeService, Task<T>> execute, CancellationToken ct)
     {

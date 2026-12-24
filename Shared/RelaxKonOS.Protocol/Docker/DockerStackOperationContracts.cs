@@ -66,7 +66,7 @@ public static class DockerStackActionRoutes
         _ => throw new ArgumentOutOfRangeException(nameof(kind)),
     };
 
-    /// <summary>Resolves an action segment. Only the two whole-project lifecycle verbs are actions;
+    /// <summary>Resolves an action segment. Only the four whole-project lifecycle verbs are actions;
     /// a deployment is submitted to its own route because it also carries a definition.</summary>
     public static bool TryParseAction(string? segment, out DockerStackOperationKind kind)
     {

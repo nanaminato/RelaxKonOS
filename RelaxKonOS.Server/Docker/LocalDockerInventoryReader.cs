@@ -8,11 +8,37 @@ using RelaxKonOS.Protocol.Docker;
 namespace RelaxKonOS.Server.Docker;
 
 // One observation per instance. A lost connection must not splice data from a replacement daemon.
-internal sealed class LocalDockerInventoryReader : IDockerInventoryReader, IDisposable
+internal sealed partial class LocalDockerInventoryReader : IDockerInventoryReader, IDisposable
 {
     private readonly string endpoint;
     private readonly HttpClient http;
     private int disconnected;
+
+    internal static bool Supports(string selected) =>
+        OperatingSystem.IsLinux() && selected == "unix:///var/run/docker.sock" ||
+        OperatingSystem.IsWindows() && selected == "npipe:////./pipe/docker_engine";
+
+    internal static async Task<DockerReadGrant?> AuthorizeAsync(IDockerEngineService engine,
+        Observations.ObservationScope scope, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        if (scope.Policy != Observations.ObservationPolicy.Docker || scope.SessionId is not Guid sid ||
+            sid == Guid.Empty || scope.SubjectId == Guid.Empty || scope.DeviceId == Guid.Empty ||
+            scope.WorkspaceId == Guid.Empty || engine is not DockerCliEngineService cli) return null;
+        var selected = await cli.SelectedLocalEndpointAsync(ct);
+        if (selected == null) throw new DockerReadException("docker.endpoint_unsupported");
+        using var reader = Open(selected);
+        using var document = await reader.GetAsync(selected, "info", ct);
+        var id = Text(document.RootElement, "ID");
+        if (string.IsNullOrWhiteSpace(id)) throw Invalid();
+        return new(scope, sid, selected, id);
+    }
+
+    internal static async Task<DockerInventorySnapshot> ObserveAsync(DockerReadGrant grant, CancellationToken ct)
+    {
+        using var reader = Open(grant.Endpoint);
+        return await new DockerEngineObservation(reader, TimeProvider.System).ObserveAsync(grant, ct);
+    }
 
     internal static LocalDockerInventoryReader Open(string endpoint)
     {
@@ -64,10 +90,10 @@ internal sealed class LocalDockerInventoryReader : IDockerInventoryReader, IDisp
 
     public void Dispose() => http.Dispose();
 
-    private async Task<JsonDocument> GetAsync(DockerReadGrant grant, string path, CancellationToken ct)
+    private async Task<JsonDocument> GetAsync(string selected, string path, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
-        if (endpoint != grant.Endpoint) throw new UnauthorizedAccessException();
+        if (endpoint != selected) throw new UnauthorizedAccessException();
         if (Volatile.Read(ref disconnected) != 0) throw new IOException();
         try
         {
@@ -82,13 +108,13 @@ internal sealed class LocalDockerInventoryReader : IDockerInventoryReader, IDisp
 
     public async Task<string> EngineIdAsync(DockerReadGrant grant, CancellationToken ct)
     {
-        using var doc = await GetAsync(grant, "info", ct);
+        using var doc = await GetAsync(grant.Endpoint, "info", ct);
         return Text(doc.RootElement, "ID");
     }
 
     public async Task<IReadOnlyList<EngineFact>> ReadAsync(DockerReadGrant grant, EngineResourceKind kind, CancellationToken ct)
     {
-        using var doc = await GetAsync(grant, kind switch
+        using var doc = await GetAsync(grant.Endpoint, kind switch
         {
             EngineResourceKind.Container => "containers/json?all=1",
             EngineResourceKind.Image => "images/json?all=1",

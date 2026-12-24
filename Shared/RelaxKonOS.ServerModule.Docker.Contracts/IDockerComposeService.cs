@@ -22,11 +22,15 @@ public interface IDockerComposeService
 
     /// <summary>Persists the source and brings the project to that source. <c>up</c> is Compose's own
     /// update path, so a redeploy of a changed document is the same call as the first deployment.</summary>
-    Task<DockerStackMutationResult> DeployAsync(DockerStackDefinitionDto definition, CancellationToken cancellationToken = default);
+    Task<DockerStackMutationResult> DeployAsync(DockerStackDeployRequest request, CancellationToken cancellationToken = default);
+
+    Task<DockerProjectImpact> InspectActionAsync(string name, CancellationToken cancellationToken = default);
 
     /// <summary>Applies a whole-project lifecycle action. <c>delete</c> deliberately retains named volumes.</summary>
-    Task<DockerStackMutationResult> ApplyActionAsync(string name, DockerStackOperationKind action, bool confirmed, CancellationToken cancellationToken = default);
+    Task<DockerStackMutationResult> ApplyActionAsync(string name, DockerStackOperationKind action, string expectedRevision, CancellationToken cancellationToken = default);
 }
+
+public sealed record DockerProjectImpact(string Revision, int Containers, int Networks, int Volumes);
 
 /// <summary>Outcome of one Compose command. Messages are bounded and are sanitized before they are persisted.</summary>
 public sealed record DockerStackMutationResult(bool Success, string ProblemCode, IReadOnlyList<string> Messages);

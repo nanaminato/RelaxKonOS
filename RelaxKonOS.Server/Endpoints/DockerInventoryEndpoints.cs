@@ -8,9 +8,9 @@ namespace RelaxKonOS.Server.Endpoints;
 
 internal static class DockerInventoryEndpoints
 {
-    internal const string ManagePolicy = "DockerComposeManage";
+    internal const string ManagePolicy = "DockerManage";
 
-    // Pilot registration only. The host supplies a grant for the already selected Engine.
+    // The host supplies a grant for the already selected Engine.
     internal static void MapDockerInventory(this IEndpointRouteBuilder routes,
         Func<ObservationScope, CancellationToken, Task<DockerReadGrant?>> authorize,
         Func<DockerReadGrant, CancellationToken, Task<DockerInventorySnapshot>> observe)

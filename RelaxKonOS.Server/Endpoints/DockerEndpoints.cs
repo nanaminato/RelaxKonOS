@@ -12,28 +12,24 @@ public static class DockerEndpoints
 {
     public static IEndpointRouteBuilder MapDockerEndpoints(this IEndpointRouteBuilder app)
     {
-        var group = app.MapGroup($"/{RelaxKonOS.Protocol.Common.RelaxKonOsEndpoints.ApiVersionPrefix}/docker").RequireAuthorization().WithTags("Docker").RequireHostFeature(ServerHostFeature.Docker);
+        var group = app.MapGroup($"/{RelaxKonOS.Protocol.Common.RelaxKonOsEndpoints.ApiVersionPrefix}/docker").RequireAuthorization(Observations.ObservationPolicy.Docker.ReadPolicy).WithTags("Docker").RequireHostFeature(ServerHostFeature.Docker);
+        // Direct writes, raw configuration and log output require control access. The native inventory has its own scope checks.
+        var control = group.MapGroup("").RequireAuthorization(DockerInventoryEndpoints.ManagePolicy);
         group.MapGet("/status", (RelaxKonOS.Server.Docker.IDockerEngineService service, CancellationToken ct) => service.GetStatusAsync(ct));
         // Host-wide engine lifecycle. Stopping or restarting the engine terminates every running
         // container, so the request has to carry an explicit confirmation.
-        group.MapPost("/engine/{action}", (string action, DockerEngineActionRequest request, IDockerEngineControlService service, CancellationToken ct) => service.ApplyAsync(action, request.Confirmed, ct));
+        control.MapPost("/engine/{action}", (string action, DockerEngineActionRequest request, IDockerEngineControlService service, CancellationToken ct) => service.ApplyAsync(action, request.Confirmed, ct));
         group.MapGet("/containers", (RelaxKonOS.Server.Docker.IDockerEngineService service, CancellationToken ct) => ReadAsync(() => service.ListContainersAsync(ct)));
-        group.MapGet("/containers/{id}", (string id, IDockerEngineService service, CancellationToken ct) => HandleAsync(async () =>
+        control.MapGet("/containers/{id}", (string id, IDockerEngineService service, CancellationToken ct) => HandleAsync(async () =>
         {
             var details = await service.GetContainerAsync(id, ct);
             if (details is null) return Results.NotFound();
             return Results.Ok(DockerApplicationResourcePolicy.IsManagedContainer(details) ? details with { Environment = [] } : details);
         }));
-        group.MapPost("/containers", (DockerContainerCreateRequest request, IDockerEngineService service, CancellationToken ct) =>
+        control.MapPost("/containers", (DockerContainerCreateRequest request, IDockerEngineService service, CancellationToken ct) =>
             ReadAsync(() => DockerApplicationResourcePolicy.CreateContainerAsync(service, request, ct)));
-        group.MapPut("/containers/{id}", (string id, DockerContainerUpdateRequest request, IDockerEngineService service, CancellationToken ct) =>
-            ReadAsync(() => DockerApplicationResourcePolicy.ChangeContainerAsync(service, id, request.Name,
-                resolved => service.UpdateContainerAsync(resolved, request, ct), ct)));
-        group.MapPost("/containers/{id}/{action}", (string id, string action, DockerContainerActionRequest request, IDockerEngineService service, CancellationToken ct) =>
-            ReadAsync(() => DockerApplicationResourcePolicy.ChangeContainerAsync(service, id, null,
-                resolved => service.ApplyContainerActionAsync(resolved, action, request, ct), ct)));
         group.MapGet("/images", (RelaxKonOS.Server.Docker.IDockerEngineService service, CancellationToken ct) => ReadAsync(() => service.ListImagesAsync(ct)));
-        group.MapPost("/images/pull", (DockerImageOperationRequest request, ClaimsPrincipal principal, RelaxKonOS.Server.ImageMirrors.IDockerImageMirrorResolver mirrors, RelaxKonOS.Server.Docker.IDockerEngineService service, CancellationToken ct) =>
+        control.MapPost("/images/pull", (DockerImageOperationRequest request, ClaimsPrincipal principal, RelaxKonOS.Server.ImageMirrors.IDockerImageMirrorResolver mirrors, RelaxKonOS.Server.Docker.IDockerEngineService service, CancellationToken ct) =>
         {
             var subject = principal.FindFirst(System.IdentityModel.Tokens.Jwt.JwtRegisteredClaimNames.Sub)?.Value
                 ?? principal.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
@@ -43,20 +39,20 @@ public static class DockerEndpoints
         });
         // DELETE endpoints do not infer a complex parameter as a request body.  The client
         // sends image-operation options in the body, so make that binding explicit.
-        group.MapDelete("/images/{id}", (string id, [Microsoft.AspNetCore.Mvc.FromBody] DockerImageOperationRequest request, RelaxKonOS.Server.Docker.IDockerEngineService service, CancellationToken ct) => service.DeleteImageAsync(id, request, ct));
+        control.MapDelete("/images/{id}", (string id, [Microsoft.AspNetCore.Mvc.FromBody] DockerImageOperationRequest request, RelaxKonOS.Server.Docker.IDockerEngineService service, CancellationToken ct) => service.DeleteImageAsync(id, request, ct));
         group.MapGet("/networks", (RelaxKonOS.Server.Docker.IDockerEngineService service, CancellationToken ct) => ReadAsync(() => service.ListNetworksAsync(ct)));
         group.MapGet("/volumes", (RelaxKonOS.Server.Docker.IDockerEngineService service, CancellationToken ct) => ReadAsync(() => service.ListVolumesAsync(ct)));
-        group.MapPost("/networks", (DockerNetworkCreateRequest request, IDockerEngineService service, CancellationToken ct) =>
+        control.MapPost("/networks", (DockerNetworkCreateRequest request, IDockerEngineService service, CancellationToken ct) =>
             DockerApplicationResourcePolicy.CreateNetworkAsync(service, request, ct));
-        group.MapGet("/networks/{id}", async (string id, RelaxKonOS.Server.Docker.IDockerEngineService service, CancellationToken ct) => await HandleAsync(async () => await service.GetNetworkAsync(id, ct) is { } details ? Results.Ok(details) : Results.NotFound()));
-        group.MapPost("/volumes", (DockerVolumeCreateRequest request, IDockerEngineService service, CancellationToken ct) =>
+        control.MapGet("/networks/{id}", async (string id, RelaxKonOS.Server.Docker.IDockerEngineService service, CancellationToken ct) => await HandleAsync(async () => await service.GetNetworkAsync(id, ct) is { } details ? Results.Ok(details) : Results.NotFound()));
+        control.MapPost("/volumes", (DockerVolumeCreateRequest request, IDockerEngineService service, CancellationToken ct) =>
             DockerApplicationResourcePolicy.CreateVolumeAsync(service, request, ct));
-        group.MapGet("/volumes/{name}", async (string name, RelaxKonOS.Server.Docker.IDockerEngineService service, CancellationToken ct) => await HandleAsync(async () => await service.GetVolumeAsync(name, ct) is { } details ? Results.Ok(details) : Results.NotFound()));
-        group.MapDelete("/networks/{id}", (string id, bool confirmed, IDockerEngineService service, CancellationToken ct) =>
+        control.MapGet("/volumes/{name}", async (string name, RelaxKonOS.Server.Docker.IDockerEngineService service, CancellationToken ct) => await HandleAsync(async () => await service.GetVolumeAsync(name, ct) is { } details ? Results.Ok(details) : Results.NotFound()));
+        control.MapDelete("/networks/{id}", (string id, bool confirmed, IDockerEngineService service, CancellationToken ct) =>
             ReadAsync(() => DockerApplicationResourcePolicy.DeleteNetworkAsync(service, id, confirmed, ct)));
-        group.MapDelete("/volumes/{name}", (string name, bool confirmed, IDockerEngineService service, CancellationToken ct) =>
+        control.MapDelete("/volumes/{name}", (string name, bool confirmed, IDockerEngineService service, CancellationToken ct) =>
             ReadAsync(() => DockerApplicationResourcePolicy.DeleteVolumeAsync(service, name, confirmed, ct)));
-        group.MapGet("/containers/{id}/logs", (string id, int? tail, IDockerEngineService service, CancellationToken ct) => HandleAsync(async () =>
+        control.MapGet("/containers/{id}/logs", (string id, int? tail, IDockerEngineService service, CancellationToken ct) => HandleAsync(async () =>
         {
             var details = await service.GetContainerAsync(id, ct);
             if (details is null) return Results.NotFound();
@@ -65,17 +61,17 @@ public static class DockerEndpoints
             return await service.GetContainerLogsAsync(details.Id, tail ?? 200, ct) is { } logs ? Results.Ok(logs) : Results.NotFound();
         }));
         group.MapGet("/containers/{id}/stats", async (string id, RelaxKonOS.Server.Docker.IDockerEngineService service, CancellationToken ct) => await HandleAsync(async () => await service.GetContainerStatsAsync(id, ct) is { } stats ? Results.Ok(stats) : Results.NotFound()));
-        group.MapPost("/images/build", (DockerBuildRequest request, RelaxKonOS.Server.Docker.IDockerEngineService service, CancellationToken ct) => service.BuildImageAsync(request, cancellationToken: ct));
-        group.MapGet("/images/{id}/export", async (string id, RelaxKonOS.Server.Docker.IDockerEngineService service, CancellationToken ct) => await service.ExportImageAsync(id, ct) is { } archive ? Results.Ok(archive) : Results.NotFound());
-        group.MapPost("/images/import", (DockerImageArchiveDto archive, RelaxKonOS.Server.Docker.IDockerEngineService service, CancellationToken ct) => service.ImportImageAsync(archive, ct));
+        control.MapPost("/images/build", (DockerBuildRequest request, RelaxKonOS.Server.Docker.IDockerEngineService service, CancellationToken ct) => service.BuildImageAsync(request, cancellationToken: ct));
+        control.MapGet("/images/{id}/export", async (string id, RelaxKonOS.Server.Docker.IDockerEngineService service, CancellationToken ct) => await service.ExportImageAsync(id, ct) is { } archive ? Results.Ok(archive) : Results.NotFound());
+        control.MapPost("/images/import", (DockerImageArchiveDto archive, RelaxKonOS.Server.Docker.IDockerEngineService service, CancellationToken ct) => service.ImportImageAsync(archive, ct));
         group.MapGet("/stacks", (HttpContext http) => ComposeReadAsync(http,
             static async (compose, ct) => Results.Ok(await compose.ListAsync(ct))));
         // Preview is a read of the actual Compose parser, with its own process and temporary file.
-        group.MapPost("/stacks/preview", (DockerStackDefinitionDto definition, HttpContext http) => ComposeReadAsync(http,
+        control.MapPost("/compose/drafts/review", (DockerStackDefinitionDto definition, HttpContext http) => ComposeReadAsync(http,
             async (compose, ct) => Results.Ok(await compose.PreviewAsync(definition, ct))));
         // Every mutation is a durable operation. The 202 answers with the record that will still be
         // readable after the phone that asked for it is gone or the server has restarted.
-        group.MapPost("/stacks/deploy", (DockerStackDeployRequest request, HttpContext http, RelaxKonOS.Server.Docker.DockerStackOperationCoordinator coordinator, CancellationToken ct) =>
+        control.MapPost("/compose/drafts/apply", (DockerStackDeployRequest request, HttpContext http, RelaxKonOS.Server.Docker.DockerStackOperationCoordinator coordinator, CancellationToken ct) =>
             HandleAsync(async () => Accepted(await coordinator.DeployAsync(request, Actor(http.User), Key(http), ct), coordinator)));
         group.MapGet("/stacks/{name}/operations", (string name, int? limit, RelaxKonOS.Server.Docker.DockerStackOperationCoordinator coordinator) =>
             Handle(() => Results.Ok(coordinator.History(name, limit ?? 20))));
@@ -87,18 +83,49 @@ public static class DockerEndpoints
             Handle(() => coordinator.GetByRequest(Actor(http.User), Key(http)) is { } operation ? Results.Ok(operation) : Results.NotFound()));
         // Why a step failed is a read of the same operation, so it stays a separate call: listing
         // operations must not carry command output nobody asked to see.
-        group.MapGet("/stack-operations/{operationId:guid}/diagnostics", (Guid operationId, RelaxKonOS.Server.Docker.DockerStackOperationCoordinator coordinator) =>
+        control.MapGet("/stack-operations/{operationId:guid}/diagnostics", (Guid operationId, RelaxKonOS.Server.Docker.DockerStackOperationCoordinator coordinator) =>
             Handle(() => Results.Ok(coordinator.Diagnostics(operationId))));
-        group.MapPost("/stack-operations/{operationId:guid}/cancel", (Guid operationId, HttpContext http, RelaxKonOS.Server.Docker.DockerStackOperationCoordinator coordinator) =>
+        control.MapPost("/stack-operations/{operationId:guid}/cancel", (Guid operationId, HttpContext http, RelaxKonOS.Server.Docker.DockerStackOperationCoordinator coordinator) =>
             Handle(() => Results.Ok(coordinator.Cancel(operationId, Key(http)))));
-        group.MapGet("/stacks/{name}/definition", (string name, HttpContext http) => ComposeReadAsync(http,
+        control.MapGet("/stacks/{name}/definition", (string name, HttpContext http) => ComposeReadAsync(http,
             async (compose, ct) => await compose.GetDefinitionAsync(name, ct) is { } definition ? Results.Ok(definition) : Results.NotFound()));
         group.MapGet("/stacks/{name}/services", (string name, HttpContext http) => ComposeReadAsync(http,
             async (compose, ct) => Results.Ok(await compose.ListServicesAsync(name, ct))));
-        group.MapPost("/stacks/{name}/{action}", (string name, string action, DockerStackActionRequest request, HttpContext http, RelaxKonOS.Server.Docker.DockerStackOperationCoordinator coordinator, CancellationToken ct) =>
-            HandleAsync(async () => DockerStackActionRoutes.TryParseAction(action, out var kind)
-                ? Accepted(await coordinator.ApplyActionAsync(name, kind, request.Confirmed, Actor(http.User), Key(http), ct), coordinator)
-                : Problem(DockerStackProblem.ValidationFailed, 400)));
+        control.MapPost("/compose/projects/{name}/{action}/review", (string name, string action, HttpContext http) =>
+            ComposeReadAsync(http, async (compose, ct) =>
+            {
+                if (!DockerStackActionRoutes.TryParseAction(action, out _))
+                    return Problem(DockerStackProblem.ValidationFailed, 400);
+                DockerApplicationResourcePolicy.RequireUnmanagedProject(name);
+                var reviews = http.RequestServices.GetRequiredService<DockerProjectReviews>();
+                reviews.RequireLive(http.User);
+                var impact = await compose.InspectActionAsync(name, ct);
+                http.Response.Headers.CacheControl = "no-store";
+                return Results.Ok(reviews.Issue(http.User, name, action, impact));
+            }));
+        control.MapPost("/compose/projects/{name}/{action}/apply", (string name, string action,
+            DockerStackActionRequest request, HttpContext http, DockerStackOperationCoordinator coordinator) =>
+            HandleAsync(async () =>
+            {
+                if (!DockerStackActionRoutes.TryParseAction(action, out var kind))
+                    return Problem(DockerStackProblem.ValidationFailed, 400);
+                if (string.IsNullOrWhiteSpace(request.ExpectedRevision)) return Problem(DockerStackProblem.DefinitionChanged, 428);
+                if (!request.Confirmed) return Problem(DockerStackProblem.ConfirmationRequired, 400);
+                if (!DockerStackValidation.IsValidReference(request.ExpectedRevision))
+                    return Problem(DockerStackProblem.DefinitionChanged, 409);
+                DockerApplicationResourcePolicy.RequireUnmanagedProject(name);
+                var actor = Actor(http.User);
+                var key = Key(http);
+                var reviews = http.RequestServices.GetRequiredService<DockerProjectReviews>();
+                reviews.RequireLive(http.User);
+                if (coordinator.ReplayAction(name, kind, request.ExpectedRevision, actor, key) is { } previous)
+                    return Accepted(previous, coordinator);
+                reviews.Verify(http.User, name, action, request);
+                var current = await coordinator.InspectActionAsync(name, http.RequestAborted);
+                if (current.Revision != request.ExpectedRevision) return Problem(DockerStackProblem.DefinitionChanged, 409);
+                reviews.Verify(http.User, name, action, request);
+                return Accepted(await coordinator.ApplyActionAsync(name, kind, current.Revision, request.Confirmed, actor, key, http.RequestAborted), coordinator);
+            }));
         return app;
     }
 

@@ -134,7 +134,7 @@ internal sealed class FakeComposeService : IDockerComposeService
 
     public Task<DockerStackPreviewDto> PreviewAsync(DockerStackDefinitionDto definition, CancellationToken cancellationToken = default) =>
         Task.FromResult(new DockerStackPreviewDto(definition.Name,
-            DockerStackValidation.DefinitionVersion(definition.Name, definition.ComposeYaml),
+            DockerStackValidation.DraftVersion(definition.Name, definition.ComposeYaml, new string('A', 64)),
             [.. PreviewServices.Select(service => new DockerStackPreviewServiceDto(service, "nginx:alpine", []))], [], []));
 
     public Task<DockerStackDefinitionDto?> GetDefinitionAsync(string name, CancellationToken cancellationToken = default) =>
@@ -170,7 +170,7 @@ internal sealed class FakeComposeService : IDockerComposeService
         return Observed;
     }
 
-    public async Task<DockerStackMutationResult> DeployAsync(DockerStackDefinitionDto definition, CancellationToken cancellationToken = default)
+    public async Task<DockerStackMutationResult> DeployAsync(DockerStackDeployRequest request, CancellationToken cancellationToken = default)
     {
         DeployCalls++;
         OnDeploy?.Invoke();
@@ -178,7 +178,10 @@ internal sealed class FakeComposeService : IDockerComposeService
         return NextResult;
     }
 
-    public Task<DockerStackMutationResult> ApplyActionAsync(string name, DockerStackOperationKind action, bool confirmed,
+    public Task<DockerProjectImpact> InspectActionAsync(string name, CancellationToken cancellationToken = default) =>
+        Task.FromResult(new DockerProjectImpact(new string('A', 64), 1, 0, 0));
+
+    public Task<DockerStackMutationResult> ApplyActionAsync(string name, DockerStackOperationKind action, string expectedRevision,
         CancellationToken cancellationToken = default)
     {
         AppliedActions.Add(action);

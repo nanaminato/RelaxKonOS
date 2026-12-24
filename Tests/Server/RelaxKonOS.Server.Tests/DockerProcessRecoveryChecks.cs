@@ -9,7 +9,7 @@ internal static class DockerProcessRecoveryChecks
     private static readonly DockerStackDefinitionDto Definition = new("mb05-crash",
         "services:\n  witness:\n    image: alpine:3.22\n");
     private static readonly DockerStackDeployRequest Request = new(Definition,
-        DockerStackValidation.DefinitionVersion(Definition.Name, Definition.ComposeYaml));
+        DockerStackValidation.DraftVersion(Definition.Name, Definition.ComposeYaml, new string('A', 64)));
 
     internal static async Task RunAsync()
     {

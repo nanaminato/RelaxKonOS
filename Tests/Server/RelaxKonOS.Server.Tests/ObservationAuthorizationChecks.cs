@@ -32,7 +32,7 @@ internal static class ObservationAuthorizationChecks
         services.AddSingleton<SessionValidityService>();
         services.AddAuthorization(options =>
         {
-            RelaxKonOS.Server.Startup.AuthenticationServiceRegistration.AddDockerObservationPolicy(options);
+            RelaxKonOS.Server.Startup.AuthenticationServiceRegistration.AddDockerObservationPolicy(options, (_, _) => true);
             RelaxKonOS.Server.Startup.AuthenticationServiceRegistration.AddFirewallObservationPolicy(options);
             RelaxKonOS.Server.Startup.AuthenticationServiceRegistration.AddTunnelPolicies(options);
             RelaxKonOS.Server.Startup.AuthenticationServiceRegistration.AddDatabasePolicies(options);

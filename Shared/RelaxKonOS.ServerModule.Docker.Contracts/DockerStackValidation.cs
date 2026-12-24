@@ -69,6 +69,14 @@ public static class DockerStackValidation
     /// </summary>
     public static string DefinitionVersion(string name, string composeYaml) => Reference(name + "\n" + composeYaml);
 
+    // The first digest binds the exact text. The second binds the independently read project.
+    public static string DraftVersion(string name, string yaml, string revision) =>
+        DefinitionVersion(name, yaml) + "." + revision;
+
+    public static bool MatchesDraft(string name, string yaml, string? version) =>
+        version is { Length: 129 } && version[64] == '.' && IsValidReference(version[65..]) &&
+        version[..64] == DefinitionVersion(name, yaml);
+
     public static bool IsValidProblemCode(string? code) => code is null
         || code.Length <= 120 && code.All(character => char.IsAsciiLetterOrDigit(character) || character is '.' or '_' or '-');
 

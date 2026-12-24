@@ -49,9 +49,9 @@ internal static class DockerResourceChecks
         builder.Services.AddSingleton<IDockerEngineControlService>(_ => throw new NotSupportedException("Resource-only fixture"));
         builder.Services.AddSingleton<IDockerComposeService>(_ => throw new NotSupportedException("Resource-only fixture"));
         builder.Services.AddSingleton<DockerStackOperationCoordinator>(_ => throw new NotSupportedException("Resource-only fixture"));
-        builder.Services.AddAuthentication(); builder.Services.AddAuthorization();
+        builder.Services.AddAuthentication(); builder.Services.AddAuthorization(options => RelaxKonOS.Server.Startup.AuthenticationServiceRegistration.AddDockerObservationPolicy(options, (_, _) => true));
         await using var app = builder.Build(); app.UseRouting();
-        app.Use((context, next) => { context.User = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.NameIdentifier, Guid.Empty.ToString())], "Fixture")); return next(context); });
+        app.Use((context, next) => { context.User = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.NameIdentifier, Guid.Empty.ToString()), new Claim(ClaimTypes.Role, "controller")], "Fixture")); return next(context); });
         app.UseAuthorization(); app.MapDockerEndpoints(); await app.StartAsync();
         try
         {

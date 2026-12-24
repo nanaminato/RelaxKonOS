@@ -7,7 +7,7 @@ using RelaxKonOS.ServerModule.Docker.Contracts;
 namespace RelaxKonOS.ServerModule.Docker;
 
 /// <summary>Runs only a small allow-list of Docker Compose operations from server-owned files.</summary>
-public sealed class DockerComposeExecutor(string dataDirectory) : IDockerComposeService
+public sealed partial class DockerComposeExecutor(string dataDirectory) : IDockerComposeService
 {
     private const int MaximumComposeBytes = 1024 * 1024;
     private const string ResolvedFile = "compose.resolved.yaml";
@@ -20,7 +20,9 @@ public sealed class DockerComposeExecutor(string dataDirectory) : IDockerCompose
     public async Task<DockerStackPreviewDto> PreviewAsync(DockerStackDefinitionDto definition, CancellationToken cancellationToken = default)
     {
         Validate(definition);
-        return await PreviewConfigurationAsync(definition, DockerComposeSubsetValidation.RequireUnmanagedConfiguration, cancellationToken);
+        var preview = await PreviewConfigurationAsync(definition, DockerComposeSubsetValidation.RequireUnmanagedConfiguration, cancellationToken);
+        var snapshot = await ObserveDraftAsync(definition.Name, cancellationToken);
+        return preview with { DefinitionVersion = DockerStackValidation.DraftVersion(definition.Name, definition.ComposeYaml, snapshot.Revision) };
     }
 
     public Task<DockerStackPreviewDto> PreviewManagedAsync(ManagedComposePlan plan, CancellationToken cancellationToken = default) =>
@@ -191,9 +193,17 @@ public sealed class DockerComposeExecutor(string dataDirectory) : IDockerCompose
         : [];
 
     /// <summary>Writes the source under the project's own directory and applies it.</summary>
-    public async Task<DockerStackMutationResult> DeployAsync(DockerStackDefinitionDto definition, CancellationToken cancellationToken = default)
+    public async Task<DockerStackMutationResult> DeployAsync(DockerStackDeployRequest request, CancellationToken cancellationToken = default)
     {
+        var definition = request.Definition;
         Validate(definition);
+        async Task VerifyAsync()
+        {
+            var current = await ObserveDraftAsync(definition.Name, cancellationToken);
+            if (request.DefinitionVersion != DockerStackValidation.DraftVersion(definition.Name, definition.ComposeYaml, current.Revision))
+                throw Drift();
+        }
+        await VerifyAsync();
         var directory = Path.Combine(dataDirectory, definition.Name);
         Directory.CreateDirectory(directory);
         var pending = Path.Combine(directory, $"compose.pending-{Guid.NewGuid():N}.yaml");
@@ -214,8 +224,22 @@ public sealed class DockerComposeExecutor(string dataDirectory) : IDockerCompose
             using var roundTrip = JsonDocument.Parse(checkedConfig.Output);
             if (!JsonElement.DeepEquals(resolved.RootElement, roundTrip.RootElement))
                 throw new DockerStackException(DockerStackProblem.DefinitionChanged);
-            File.Move(pending, composePath, overwrite: true);
-            await File.WriteAllTextAsync(Path.Combine(directory, SourceFile), definition.ComposeYaml, cancellationToken);
+            await VerifyAsync();
+            var staging = pending + ".source";
+            var proof = pending + ".receipt";
+            try
+            {
+                await File.WriteAllTextAsync(staging, definition.ComposeYaml, cancellationToken);
+                await File.WriteAllTextAsync(proof, Ownership(definition.Name, definition.ComposeYaml, config.Output), cancellationToken);
+                File.Move(pending, composePath, overwrite: true);
+                File.Move(staging, Path.Combine(directory, SourceFile), overwrite: true);
+                File.Move(proof, Path.Combine(directory, OwnershipFile), overwrite: true);
+            }
+            finally
+            {
+                File.Delete(staging);
+                File.Delete(proof);
+            }
         }
         catch (JsonException) { throw new DockerStackException(DockerStackProblem.ComposeFailed); }
         finally
@@ -223,7 +247,7 @@ public sealed class DockerComposeExecutor(string dataDirectory) : IDockerCompose
             try { File.Delete(pending); }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException) { throw new DockerComposeCleanupException(); }
         }
-        var result = await RunAsync(["compose", "--project-name", definition.Name, "--file", composePath, "up", "--detach", "--remove-orphans"], cancellationToken);
+        var result = await RunAsync(["compose", "--project-name", definition.Name, "--file", composePath, "up", "--detach", "--no-build"], cancellationToken);
         // Compose errors can echo substituted environment values. Clients receive only a stable problem
         // code plus the bounded progress lines; raw daemon diagnostics stay on the host.
         return new DockerStackMutationResult(result.Success, result.Success ? string.Empty : ToProblemCode(result.Error), ToLines(result.Output));
@@ -253,19 +277,18 @@ public sealed class DockerComposeExecutor(string dataDirectory) : IDockerCompose
     }
 
     /// <summary>Applies a safe lifecycle action to every container labelled for the project.</summary>
-    public async Task<DockerStackMutationResult> ApplyActionAsync(string name, DockerStackOperationKind action, bool confirmed, CancellationToken cancellationToken = default)
+    public async Task<DockerStackMutationResult> ApplyActionAsync(string name, DockerStackOperationKind action, string expectedRevision, CancellationToken cancellationToken = default)
     {
         if (!DockerStackValidation.IsValidProjectName(name))
             return new DockerStackMutationResult(false, DockerStackProblem.InvalidName, []);
 
+        var project = await ObserveDraftAsync(name, cancellationToken);
+        if (expectedRevision != project.Revision) throw Drift();
+        if (project.Source == null) return new DockerStackMutationResult(false, DockerStackProblem.NotFound, []);
         if (action == DockerStackOperationKind.Delete)
         {
-            if (!confirmed) return new DockerStackMutationResult(false, DockerStackProblem.ConfirmationRequired, []);
-            var stack = (await ListAsync(cancellationToken)).FirstOrDefault(item => item.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
-            if (stack is null) return new DockerStackMutationResult(false, DockerStackProblem.NotFound, []);
-            var composePath = FirstConfigFile(stack.ConfigFiles);
-            if (composePath is null || !File.Exists(composePath)) return await DeleteByLabelsAsync(name, cancellationToken);
-            var down = await RunAsync(["compose", "--project-name", stack.Name, "--file", composePath, "down", "--remove-orphans"], cancellationToken);
+            var composePath = Path.Combine(dataDirectory, name, ResolvedFile);
+            var down = await RunAsync(["compose", "--project-name", name, "--file", composePath, "down"], cancellationToken);
             return new DockerStackMutationResult(down.Success, down.Success ? string.Empty : ToProblemCode(down.Error), ToLines(down.Output));
         }
 
@@ -278,45 +301,13 @@ public sealed class DockerComposeExecutor(string dataDirectory) : IDockerCompose
         };
         if (verb is null) return new DockerStackMutationResult(false, DockerStackProblem.ValidationFailed, []);
 
-        var containers = await RunAsync(["ps", "--all", "--quiet", "--filter", $"label=com.docker.compose.project={name}"], cancellationToken);
-        if (!containers.Success) return new DockerStackMutationResult(false, ToProblemCode(containers.Error), []);
-        var ids = containers.Output.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        var ids = project.ContainerIds;
         if (ids.Length == 0) return new DockerStackMutationResult(false, DockerStackProblem.NoServices, []);
 
         var arguments = new List<string> { verb };
         arguments.AddRange(ids);
         var result = await RunAsync(arguments, cancellationToken);
         return new DockerStackMutationResult(result.Success, result.Success ? string.Empty : ToProblemCode(result.Error), ToLines(result.Output));
-    }
-
-    /// <summary>
-    /// A Compose project has no independent Engine record: its containers and project networks
-    /// are the record.  This fallback removes those labelled resources when the original
-    /// Compose source has been deleted or moved, while deliberately retaining named volumes.
-    /// </summary>
-    private async Task<DockerStackMutationResult> DeleteByLabelsAsync(string name, CancellationToken cancellationToken)
-    {
-        var containers = await RunAsync(["ps", "--all", "--quiet", "--filter", $"label=com.docker.compose.project={name}"], cancellationToken);
-        if (!containers.Success) return new DockerStackMutationResult(false, ToProblemCode(containers.Error), []);
-        var containerIds = containers.Output.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-        var output = new List<string>();
-        if (containerIds.Length > 0)
-        {
-            var remove = await RunAsync(["rm", "--force", .. containerIds], cancellationToken);
-            if (!remove.Success) return new DockerStackMutationResult(false, ToProblemCode(remove.Error), []);
-            output.AddRange(ToLines(remove.Output));
-        }
-
-        var networks = await RunAsync(["network", "ls", "--quiet", "--filter", $"label=com.docker.compose.project={name}"], cancellationToken);
-        if (!networks.Success) return new DockerStackMutationResult(false, ToProblemCode(networks.Error), []);
-        var networkIds = networks.Output.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-        if (networkIds.Length > 0)
-        {
-            var remove = await RunAsync(["network", "rm", .. networkIds], cancellationToken);
-            if (!remove.Success) return new DockerStackMutationResult(false, ToProblemCode(remove.Error), []);
-            output.AddRange(ToLines(remove.Output));
-        }
-        return new DockerStackMutationResult(true, string.Empty, output);
     }
 
     public async Task<IReadOnlyList<DockerStackDto>> ListAsync(CancellationToken cancellationToken = default)
@@ -364,20 +355,8 @@ public sealed class DockerComposeExecutor(string dataDirectory) : IDockerCompose
     public async Task<DockerStackDefinitionDto?> GetDefinitionAsync(string name, CancellationToken cancellationToken = default)
     {
         if (!DockerStackValidation.IsValidProjectName(name)) return null;
-        var stack = (await ListAsync(cancellationToken)).FirstOrDefault(item => item.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
-        var composePath = FirstConfigFile(stack?.ConfigFiles);
-        if (composePath is null || !File.Exists(composePath)) return null;
-        try
-        {
-            var resolvedPath = Path.Combine(dataDirectory, name, ResolvedFile);
-            var original = Path.Combine(dataDirectory, name, SourceFile);
-            if (Path.GetFullPath(composePath).Equals(Path.GetFullPath(resolvedPath), StringComparison.Ordinal) && File.Exists(original))
-                composePath = original;
-            var yaml = await File.ReadAllTextAsync(composePath, cancellationToken);
-            return yaml.Length <= MaximumComposeBytes ? new DockerStackDefinitionDto(stack!.Name, yaml) : null;
-        }
-        catch (IOException) { return null; }
-        catch (UnauthorizedAccessException) { return null; }
+        var current = await ObserveDraftAsync(name, cancellationToken);
+        return current.Source == null ? null : new DockerStackDefinitionDto(name, current.Source);
     }
 
     private static void Validate(DockerStackDefinitionDto definition)

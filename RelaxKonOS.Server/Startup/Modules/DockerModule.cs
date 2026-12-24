@@ -1,6 +1,8 @@
 using RelaxKonOS.Protocol.Common;
 using RelaxKonOS.Server.Endpoints;
+using RelaxKonOS.Server.HostMode;
 using Microsoft.Extensions.Options;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using RelaxKonOS.Server.Docker;
 using RelaxKonOS.Server.ImageMirrors;
 using RelaxKonOS.Server.Storage;
@@ -30,6 +32,17 @@ internal class DockerModule : IServerModule, IServerModuleDeactivationGuard, ISe
 
     public virtual void ConfigureServices(WebApplicationBuilder builder, ServerModuleContext context)
     {
+        builder.Services.TryAddSingleton(TimeProvider.System);
+        builder.Services.AddSingleton<ComposeDeploymentJournal>();
+        builder.Services.AddSingleton<ContainerChangeJournal>();
+        builder.Services.AddSingleton(services =>
+        {
+            var settings = services.GetRequiredService<IOptions<DockerComposeOptions>>().Value;
+            return new IsolatedComposeRenderer(settings.ReviewedExecutablePath ?? "", settings.ReviewedExecutableSha256 ?? "");
+        });
+        builder.Services.AddSingleton<IComposePreviewRenderer>(services => services.GetRequiredService<IsolatedComposeRenderer>());
+        builder.Services.AddSingleton<IReviewedComposeHost>(services => LocalReviewedComposeHost.Create(
+            services.GetRequiredService<IsolatedComposeRenderer>(), services.GetRequiredService<TimeProvider>()));
         builder.Services.AddScoped<IDockerImageMirrorResolver>(services => new DockerImageMirrorResolver(
             services.GetRequiredService<IImageMirrorRepository>()) { Execution = Execution });
         builder.Services.AddScoped<IDockerComposeService>(services => new DockerComposeService(
@@ -39,6 +52,8 @@ internal class DockerModule : IServerModule, IServerModuleDeactivationGuard, ISe
         // while this module is disabled); the coordinator below is its only writer and reconciles an
         // interrupted operation against the real Engine on startup instead of replaying it.
         builder.Services.AddSingleton(Execution);
+        builder.Services.AddSingleton(services => new RelaxKonOS.Server.Docker.DockerProjectReviews(
+            principal => services.GetRequiredService<RelaxKonOS.Server.Identity.SessionValidityService>().HasWorkspaceAccess(principal, true)));
         builder.Services.AddSingleton<RelaxKonOS.Server.Docker.DockerStackOperationCoordinator>();
         builder.Services.AddHostedService(services => services.GetRequiredService<RelaxKonOS.Server.Docker.DockerStackOperationCoordinator>());
         // The configurator owns the platform difference internally (systemd drop-in on Linux, Docker
@@ -103,5 +118,22 @@ internal class DockerModule : IServerModule, IServerModuleDeactivationGuard, ISe
     {
         endpoints.MapDockerEndpoints();
         endpoints.MapDockerProxyEndpoints();
+        var native = endpoints.MapGroup("").RequireHostFeature(ServerHostFeature.Docker).WithTags("Docker").AddEndpointFilter(async (request, next) =>
+        {
+            request.HttpContext.Response.Headers.CacheControl = "no-store";
+            if (request.HttpContext.Request.Query.Count != 0) return Results.BadRequest();
+            try { return await next(request); }
+            catch (Exception e) when (e is DockerReadException or TimeoutException or IOException or System.Text.Json.JsonException)
+            {
+                request.HttpContext.RequestAborted.ThrowIfCancellationRequested();
+                return DockerEndpoints.Problem("docker.inventory_unavailable", 503);
+            }
+        });
+        Task<DockerReadGrant?> Authorize(Observations.ObservationScope scope, CancellationToken ct) =>
+            LocalDockerInventoryReader.AuthorizeAsync(endpoints.ServiceProvider.GetRequiredService<IDockerEngineService>(), scope, ct);
+        native.MapContainerChanges(Authorize);
+        native.MapDockerInventory(Authorize, LocalDockerInventoryReader.ObserveAsync);
+        native.MapDockerSourceReview(Authorize, LocalDockerInventoryReader.ObserveAsync);
+        native.MapReviewedCompose(Authorize, LocalDockerInventoryReader.ObserveAsync);
     }
 }

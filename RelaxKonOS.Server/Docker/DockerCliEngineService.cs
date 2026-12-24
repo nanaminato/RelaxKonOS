@@ -13,6 +13,20 @@ namespace RelaxKonOS.Server.Docker;
 /// </summary>
 public sealed class DockerCliEngineService(DockerCliEngineOptions options, IDockerProxyResolver proxyResolver, ILogger<DockerCliEngineService> logger) : IDockerEngineService
 {
+    internal async Task<string?> SelectedLocalEndpointAsync(CancellationToken ct)
+    {
+        // Resolve the same context the host CLI would use. Never redirect a remote context to a local daemon.
+        var selected = Environment.GetEnvironmentVariable("DOCKER_HOST");
+        if (string.IsNullOrEmpty(selected) || !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("DOCKER_CONTEXT")))
+        {
+            var context = await RunAsync(["context", "inspect", "--format", "{{.Endpoints.docker.Host}}"], ct, CommandTimeout.Status);
+            ct.ThrowIfCancellationRequested();
+            if (!context.Success) throw new DockerReadException("docker.connection_failed");
+            selected = context.Output.Trim();
+        }
+        return LocalDockerInventoryReader.Supports(selected) ? selected : null;
+    }
+
     public async Task<bool> UsesLocalComposeEndpointAsync(CancellationToken cancellationToken = default)
     {
         if (!OperatingSystem.IsLinux() || System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture
@@ -61,7 +75,7 @@ public sealed class DockerCliEngineService(DockerCliEngineOptions options, IDock
     }
 
     public async Task<IReadOnlyList<DockerContainerDto>> ListContainersAsync(CancellationToken cancellationToken = default)
-        => (await RunTableAsync(["ps", "-a", "--format", "{{.ID}}\t{{.Names}}\t{{.Image}}\t{{.State}}\t{{.Status}}"], cancellationToken, 5))
+        => (await RunTableAsync(["ps", "-a", "--no-trunc", "--format", "{{.ID}}\t{{.Names}}\t{{.Image}}\t{{.State}}\t{{.Status}}"], cancellationToken, 5))
             .Select(row => new DockerContainerDto(row[0], row[1], row[2], row[3], row[4])).ToArray();
 
     public async Task<IReadOnlyList<DockerImageDto>> ListImagesAsync(CancellationToken cancellationToken = default)

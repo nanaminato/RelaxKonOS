@@ -598,23 +598,34 @@ internal static class CatalogUpdateChecks
                 "Another instance's volume cannot be selected by name or lead to a Docker mutation.");
         }
 
+        fixture.Volume = new(name, "local", "/private",
+            ApplicationDeploymentValidation.Labels(owner, "volume-fixture", null, null, null, ApplicationDeploymentValidation.RoleVolume)
+                .Select(label => label.Split('=', 2)).ToDictionary(pair => pair[0], pair => pair[1]), ["canonical"]);
+        Check(await runtime.CheckVolumeRemovalAsync(owner, "data", new HashSet<string> { "canonical" }, default),
+            "Only the bound application may still reference a volume at preflight.");
+        fixture.Volume = fixture.Volume with { UsedBy = ["external"] };
+        try
+        {
+            await runtime.RemoveVolumeAsync(owner, "data", default);
+            throw new Exception("A new external reference after preflight must block volume removal.");
+        }
+        catch (ApplicationDeploymentException error)
+        {
+            Check(error.ProblemCode == ApplicationDeploymentProblemCodes.ResourceConflict
+                && !fixture.Calls.Contains(nameof(IDockerEngineService.DeleteVolumeAsync)), "Shared volume was sent to the engine.");
+        }
+
         var managedLabel = new Dictionary<string, string> { [DockerStackValidation.ApplicationOwnerLabel] = DockerStackValidation.ApplicationOwnerValue };
         var emptyLabels = new Dictionary<string, string>();
         fixture.Container = new("immutable-container-id", "external-name", "", "", "running", "", "", "", "",
             [], [], [], [], managedLabel);
-        var changedId = "";
-        Task<DockerOperationResult> Change(string id)
-        {
-            changedId = id;
-            return Task.FromResult(new DockerOperationResult(true, ""));
-        }
-        Check((await DockerApplicationResourcePolicy.ChangeContainerAsync(engine, "alias", null, Change, default)).ProblemCode == reserved.ProblemCode
-            && changedId == "", "A container alias cannot bypass its application owner label.");
+        Check(DockerApplicationResourcePolicy.IsManagedContainer(fixture.Container),
+            "Application owner labels must protect containers independently of the name.");
         fixture.Container = fixture.Container with { Labels = emptyLabels };
-        Check((await DockerApplicationResourcePolicy.ChangeContainerAsync(engine, "alias", "RELAXKONOS-CA-other", Change, default)).ProblemCode == reserved.ProblemCode
-            && changedId == "", "A Manager rename cannot create a reserved application name.");
-        Check((await DockerApplicationResourcePolicy.ChangeContainerAsync(engine, "alias", "ordinary", Change, default)).Success
-            && changedId == fixture.Container.Id, "An ordinary container mutation uses its inspected immutable ID.");
+        var ordinary = new DockerContainerChange(new string('a', 64), "ordinary", "running", "rename", "replacement");
+        Check(ContainerSnapshot.Valid(ordinary) && !ContainerSnapshot.Valid(ordinary with { ContainerId = "alias" })
+            && !ContainerSnapshot.Valid(ordinary with { NewName = "RELAXKONOS-CA-other" }),
+            "Standalone changes require a full native ID and cannot allocate application names.");
 
         fixture.Network = new("immutable-network-id", "external-network", "bridge", "local", [], managedLabel);
         Check((await DockerApplicationResourcePolicy.DeleteNetworkAsync(engine, "network-alias", true, default)).ProblemCode == reserved.ProblemCode

@@ -66,6 +66,33 @@ public sealed class SessionValidityService(IServiceScopeFactory scopes)
         catch { return false; }
     }
 
+    // JWT role claims can outlive a controller handover. Use the persisted grant, including
+    // its original login time so an old session on the same device cannot regain authority.
+    internal bool HasWorkspaceAccess(ClaimsPrincipal principal, bool control)
+    {
+        if (!Guid.TryParse(principal.FindFirstValue("sub") ?? principal.FindFirstValue(ClaimTypes.NameIdentifier), out var user)
+            || !Guid.TryParse(principal.FindFirstValue("sid"), out var sessionId)
+            || !Guid.TryParse(principal.FindFirstValue("workspace_id"), out var workspaceId)
+            || !Guid.TryParse(principal.FindFirstValue("device_id"), out var device)
+            || !long.TryParse(principal.FindFirstValue("security_version"), out var version)
+            || !IsActiveSession(user, sessionId, workspaceId, device, principal.FindFirstValue("amr") ?? "", version))
+            return false;
+        try
+        {
+            using var scope = scopes.CreateScope();
+            var workspace = scope.ServiceProvider.GetRequiredService<IWorkspaceRepository>().FindById(workspaceId);
+            if (workspace == null || workspace.UserId != user) return false;
+            if (!control) return true;
+            var now = DateTimeOffset.UtcNow;
+            var session = scope.ServiceProvider.GetRequiredService<ISessionRepository>().FindById(sessionId);
+            return session is { Status: RelaxKonOS.Protocol.Workspace.SessionStatus.Active }
+                && session.DeviceId == device && session.UserId == user && session.WorkspaceId == workspaceId
+                && workspace.ControllerDeviceId == device && workspace.ControllerGrantedAt == session.AuthenticatedAt
+                && session.AuthenticatedAt <= now && workspace.ControllerLeaseExpiresAt > now;
+        }
+        catch { return false; }
+    }
+
     internal bool IsActiveSession(Guid userId, Guid sessionId, Guid workspaceId, Guid deviceId,
         string method, long securityVersion)
     {

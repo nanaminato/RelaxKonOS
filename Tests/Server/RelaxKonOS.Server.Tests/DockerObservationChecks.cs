@@ -6,6 +6,35 @@ using static RelaxKonOS.Protocol.Docker.EngineResourceKind;
 
 internal static class DockerObservationChecks
 {
+    internal static async Task LiveAsync(string executable, string sha256)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        var ct = timeout.Token;
+        var scope = new ObservationScope(Environment.MachineName, Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(),
+            Guid.NewGuid(), "docker", ObservationPolicy.Docker, null);
+        var engine = new DockerCliEngineService(new(), new DisabledDockerProxyResolver(),
+            Microsoft.Extensions.Logging.Abstractions.NullLogger<DockerCliEngineService>.Instance);
+        var grant = await LocalDockerInventoryReader.AuthorizeAsync(engine, scope, ct)
+            ?? throw new Exception("Local Engine was not authorized.");
+        var snapshot = await LocalDockerInventoryReader.ObserveAsync(grant, ct);
+        snapshot.OnDeserialized();
+        foreach (var source in snapshot.Resources.Summary.Sources)
+            Console.WriteLine($"{source.SourceId} {source.Status}");
+        if (snapshot.Resources.Summary.Outcome != ObservationOutcome.Complete ||
+            grant != await LocalDockerInventoryReader.AuthorizeAsync(engine, scope, ct))
+            throw new Exception("Incomplete inventory or changed daemon");
+        foreach (var kind in Enum.GetValues<RelaxKonOS.Protocol.Docker.EngineResourceKind>())
+            Console.WriteLine($"{kind} count={snapshot.Resources.Items.Count(row => row.Value.Kind == kind)}");
+        var renderer = new IsolatedComposeRenderer(executable, sha256);
+        var rendered = await renderer.RenderAsync("rkcheck",
+            [new("compose.yml", false, "services: {api: {image: rk-check:1}}"u8.ToArray())], [], ct);
+        using var doc = JsonDocument.Parse(rendered.Json);
+        if (rendered.HasWarnings ||
+            doc.RootElement.GetProperty("services").GetProperty("api").GetProperty("image").GetString() != "rk-check:1")
+            throw new Exception("Isolated Compose rendering failed");
+        Console.WriteLine("PASS native Docker inventory and isolated Compose config");
+    }
+
     internal static async Task RunAsync(IComposePreviewRenderer? real = null)
     {
         var scope = new ObservationScope("host", Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(),

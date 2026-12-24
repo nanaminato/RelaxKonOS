@@ -13,15 +13,50 @@ using RelaxKonOS.Server.Residency;
 
 internal static class DockerComposeHttpChecks
 {
+    private sealed class Clock : TimeProvider
+    {
+        internal DateTimeOffset Time = DateTimeOffset.UtcNow;
+        public override DateTimeOffset GetUtcNow() => Time;
+    }
+
+    private static void CheckReviews()
+    {
+        var active = true;
+        var clock = new Clock();
+        var authority = new DockerProjectReviews(_ => active, clock);
+        var user = new System.Security.Claims.ClaimsPrincipal(new System.Security.Claims.ClaimsIdentity(
+            [new System.Security.Claims.Claim("sid", "first")], "test"));
+        var review = authority.Issue(user, "project", "stop", new(new string('A', 64), 2, 1, 0));
+        var request = new DockerStackActionRequest(review.Revision, review.ReviewId, true);
+        authority.Verify(user, "project", "stop", request);
+        static void Refuse(Action verify)
+        {
+            try { verify(); }
+            catch (DockerStackException e) when (e.StatusCode == 409) { return; }
+            throw new InvalidOperationException("An unrelated project review was accepted.");
+        }
+        Refuse(() => authority.Verify(new(), "project", "stop", request));
+        Refuse(() => authority.Verify(user, "other", "stop", request));
+        Refuse(() => authority.Verify(user, "project", "delete", request));
+        Refuse(() => authority.Verify(user, "project", "stop", request with { ExpectedRevision = new string('B', 64) }));
+        active = false;
+        try { authority.Verify(user, "project", "stop", request); throw new InvalidOperationException("Revoked session accepted."); }
+        catch (UnauthorizedAccessException) { }
+        active = true;
+        clock.Time = clock.Time.AddMinutes(5);
+        Refuse(() => authority.Verify(user, "project", "stop", request));
+    }
+
     internal static async Task RunAsync()
     {
+        CheckReviews();
         var leases = new TestResidentBackgroundLeases();
         var fixture = new ReadFixture();
         var builder = WebApplication.CreateBuilder();
         builder.WebHost.UseUrls("http://127.0.0.1:0");
         builder.Logging.ClearProviders();
         builder.Services.AddAuthentication("test").AddScheme<AuthenticationSchemeOptions, ProgressTestAuthentication>("test", _ => { });
-        builder.Services.AddAuthorization();
+        builder.Services.AddAuthorization(options => RelaxKonOS.Server.Startup.AuthenticationServiceRegistration.AddDockerObservationPolicy(options, (_, _) => true));
         builder.Services.AddSingleton<IServerModeResolver, ProgressTestMode>();
         builder.Services.AddSingleton<IResidentModuleWorkLeaseSource>(leases);
         var engine = DispatchProxy.Create<IDockerEngineService, CatalogUpdateEngine>();
@@ -29,6 +64,7 @@ internal static class DockerComposeHttpChecks
         engineFixture.Container = new("fixture-id", "relaxkonos-ca-fixture-db-1", "", "", "running", "", "", "", "",
             [], [], [], ["POSTGRES_PASSWORD=managed-fixture-secret"], new Dictionary<string, string>());
         builder.Services.AddSingleton(engine);
+        builder.Services.AddSingleton<IDockerProxyService>(_ => throw new NotSupportedException());
         builder.Services.AddSingleton<IDockerEngineControlService>(_ => throw new NotSupportedException());
         builder.Services.AddSingleton<IDockerImageMirrorResolver>(_ => throw new NotSupportedException());
         builder.Services.AddSingleton<DockerStackOperationCoordinator>(_ => throw new NotSupportedException());
@@ -50,6 +86,8 @@ internal static class DockerComposeHttpChecks
         app.UseAuthentication();
         app.UseAuthorization();
         app.MapDockerEndpoints();
+        app.MapDockerProxyEndpoints();
+        app.MapContainerChanges((_, _) => throw new InvalidOperationException("Unauthorized container inspection"));
         await app.StartAsync(ct);
         using var http = new HttpClient(new SocketsHttpHandler { UseProxy = false }) { BaseAddress = new Uri(app.Services.GetRequiredService<IServer>()
             .Features.Get<IServerAddressesFeature>()!.Addresses.Single() + "/api/v1.0/docker/") };
@@ -58,6 +96,41 @@ internal static class DockerComposeHttpChecks
             TestAssert.Assert(anonymous.StatusCode == HttpStatusCode.Unauthorized && leases.Acquired == 0 && !fixture.Entered.Task.IsCompleted,
                 "An unauthorized Compose request must not admit CLI work.");
         http.DefaultRequestHeaders.Add("X-Test-Role", "reader");
+
+        using (var unscoped = await http.GetAsync("containers", ct))
+            TestAssert.Assert(unscoped.StatusCode == HttpStatusCode.Forbidden, "Unscoped role reached the Docker CLI.");
+        http.DefaultRequestHeaders.Remove("X-Test-Role");
+        http.DefaultRequestHeaders.Add("X-Test-Role", "observer");
+        foreach (var route in new[] {
+            "POST engine/restart", "POST containers",  "POST container-changes/review", "POST container-changes/apply",
+            "GET container-changes/operations/" + Guid.NewGuid(),
+            "POST images/pull", "DELETE images/id", "POST images/build", "POST images/import",
+            "POST networks", "POST volumes", "DELETE networks/id?confirmed=true", "DELETE volumes/name?confirmed=true",
+            "GET containers/alias", "GET containers/alias/logs", "GET networks/id", "GET volumes/name",
+            "GET images/id/export", "GET proxy", "PUT proxy", "DELETE proxy", "GET stacks/fixture/definition",
+            "GET stack-operations/" + Guid.NewGuid() + "/diagnostics", "POST stack-operations/" + Guid.NewGuid() + "/cancel"
+        })
+        {
+            var parts = route.Split(' ');
+            using var attempt = new HttpRequestMessage(new HttpMethod(parts[0]), parts[1]);
+            using var denied = await http.SendAsync(attempt, ct);
+            TestAssert.Assert(denied.StatusCode == HttpStatusCode.Forbidden && !engineFixture.Calls.Any(),
+                "Observer reached a privileged Docker endpoint: " + route);
+        }
+
+        using (var rename = await http.PutAsJsonAsync("containers/alias", new { name = "legacy" }, ct))
+            TestAssert.Assert(rename.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.MethodNotAllowed,
+                "A direct rename endpoint remains reachable.");
+        foreach (var route in new[] { "containers/alias/stop", "stacks/deploy", "stacks/preview", "stacks/fixture/delete", "stacks/fixture/stop" })
+            using (var retired = await http.PostAsJsonAsync(route, new { }, ct))
+                TestAssert.Assert(retired.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.MethodNotAllowed,
+                    "An unreviewed stack route remains reachable.");
+        foreach (var route in new[] { "compose/drafts/review", "compose/drafts/apply", "compose/projects/fixture/delete/review", "compose/projects/fixture/delete/apply" })
+            using (var forbidden = await http.PostAsJsonAsync(route, new { }, ct))
+                TestAssert.Assert(forbidden.StatusCode == HttpStatusCode.Forbidden && !fixture.Entered.Task.IsCompleted,
+                    "A reader reached project execution.");
+        http.DefaultRequestHeaders.Remove("X-Test-Role");
+        http.DefaultRequestHeaders.Add("X-Test-Role", "controller");
 
         using (var response = await http.GetAsync("containers/alias", ct))
         {
@@ -70,10 +143,10 @@ internal static class DockerComposeHttpChecks
                 && !engineFixture.Calls.Contains(nameof(IDockerEngineService.GetContainerLogsAsync)),
                 "Managed logs can contain injected values and must be blocked before reading them.");
 
-        foreach (var route in new[] { "stacks", "stacks/fixture/definition", "stacks/fixture/services", "stacks/preview" })
+        foreach (var route in new[] { "stacks", "stacks/fixture/definition", "stacks/fixture/services", "compose/drafts/review" })
         {
             fixture = new ReadFixture();
-            var request = route.EndsWith("/preview", StringComparison.Ordinal)
+            var request = route.EndsWith("/review", StringComparison.Ordinal)
                 ? http.PostAsJsonAsync(route, new DockerStackDefinitionDto("fixture", "services: {}"), ct) : http.GetAsync(route, ct);
             try
             {
@@ -122,8 +195,10 @@ internal static class DockerComposeHttpChecks
             IReadOnlyDictionary<string, IReadOnlyDictionary<string, string>> environment, CancellationToken ct) => throw new NotSupportedException();
         public Task<DockerStackDefinitionDto?> GetDefinitionAsync(string name, CancellationToken ct) => ReadAsync<DockerStackDefinitionDto?>(new(name, "services: {}"));
         public Task<IReadOnlyList<DockerStackServiceDto>> ListServicesAsync(string name, CancellationToken ct) => ReadAsync<IReadOnlyList<DockerStackServiceDto>>([]);
-        public Task<DockerStackMutationResult> DeployAsync(DockerStackDefinitionDto definition, CancellationToken ct) => throw new NotSupportedException();
-        public Task<DockerStackMutationResult> ApplyActionAsync(string name, DockerStackOperationKind kind, bool confirmed, CancellationToken ct) => throw new NotSupportedException();
+        public Task<DockerStackMutationResult> DeployAsync(DockerStackDeployRequest request, CancellationToken ct) => throw new NotSupportedException();
+        public Task<DockerProjectImpact> InspectActionAsync(string name, CancellationToken ct) =>
+            Task.FromResult(new DockerProjectImpact(new string('A', 64), 1, 0, 0));
+        public Task<DockerStackMutationResult> ApplyActionAsync(string name, DockerStackOperationKind kind, string expectedRevision, CancellationToken ct) => throw new NotSupportedException();
 
         private async Task<T> ReadAsync<T>(T result)
         {

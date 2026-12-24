@@ -3,6 +3,11 @@ using RelaxKonOS.ServerModule.Docker.Contracts;
 
 namespace RelaxKonOS.Server.Docker;
 
+/// <summary>Structured container lifecycle request. Confirmation is required for irreversible actions.</summary>
+public sealed record DockerContainerActionRequest(bool Force = false, bool Confirmed = false);
+/// <summary>Docker permits renaming an existing container without recreating it.</summary>
+public sealed record DockerContainerUpdateRequest(string Name);
+
 public sealed record DockerImageIdentity(string Id, string OperatingSystem, string Architecture, IReadOnlyList<string> RepositoryDigests);
 
 /// <summary>The only server boundary allowed to invoke the host's local Docker CLI/transport.</summary>

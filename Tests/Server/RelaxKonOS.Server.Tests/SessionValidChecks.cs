@@ -66,14 +66,42 @@ internal static class SessionValidChecks
         catch (ArgumentException) { Verify(true, "setting requires a boolean"); }
         var users = new RelaxKonOS.Server.Storage.InMemoryUserRepository();
         var sessions = new RelaxKonOS.Server.Storage.InMemorySessionRepository();
+        var workspaces = new RelaxKonOS.Server.Storage.InMemoryWorkspaceRepository();
         var user = users.Add(new() { Id = Guid.Parse(Subject), SecurityVersion = 1 });
         var login = sessions.Add(new() { Id = Guid.Parse(Session), UserId = user.Id,
             AuthenticationMethod = "alias", Status = RelaxKonOS.Protocol.Workspace.SessionStatus.Active });
+        var workspace = workspaces.Add(new() { Id = Guid.NewGuid(), UserId = user.Id });
+        login.WorkspaceId = workspace.Id;
+        login.DeviceId = Guid.NewGuid();
+        login.AuthenticatedAt = DateTimeOffset.UtcNow;
+        sessions.Update(login);
         var services = new ServiceCollection();
+        services.AddSingleton<RelaxKonOS.Server.Storage.IWorkspaceRepository>(workspaces);
         services.AddSingleton<RelaxKonOS.Server.Storage.IUserRepository>(users);
         services.AddSingleton<RelaxKonOS.Server.Storage.ISessionRepository>(sessions);
         using var provider = services.BuildServiceProvider();
         var validity = new RelaxKonOS.Server.Identity.SessionValidityService(provider.GetRequiredService<IServiceScopeFactory>());
+        var subject = new ClaimsIdentity(principal.Identity!);
+        subject.AddClaim(new("device_id", login.DeviceId.ToString()));
+        subject.AddClaim(new("workspace_id", login.WorkspaceId.ToString()));
+        var controller = new ClaimsPrincipal(subject);
+        workspace.ControllerDeviceId = login.DeviceId;
+        workspace.ControllerGrantedAt = login.AuthenticatedAt;
+        workspace.ControllerLeaseExpiresAt = login.AuthenticatedAt.AddMinutes(5);
+        workspaces.Update(workspace);
+        Verify(validity.HasWorkspaceAccess(controller, true), "current device holds a live grant");
+        workspace.ControllerDeviceId = Guid.NewGuid();
+        workspaces.Update(workspace);
+        Verify(!validity.HasWorkspaceAccess(controller, true) && validity.HasWorkspaceAccess(controller, false),
+            "handed-over device can still observe but cannot control");
+        workspace.ControllerDeviceId = login.DeviceId;
+        workspace.ControllerGrantedAt = login.AuthenticatedAt.AddSeconds(-1);
+        workspaces.Update(workspace);
+        Verify(!validity.HasWorkspaceAccess(controller, true), "same device must match the granted session");
+        workspace.ControllerGrantedAt = login.AuthenticatedAt;
+        workspace.ControllerLeaseExpiresAt = DateTimeOffset.UtcNow;
+        workspaces.Update(workspace);
+        Verify(!validity.HasWorkspaceAccess(controller, true), "expired workspace controller lease");
         // Real access tokens also carry their original authentication time.
         ((ClaimsIdentity)principal.Identity!).AddClaim(new("auth_time", DateTimeOffset.UtcNow.ToUnixTimeSeconds().ToString()));
         Configure(true);
@@ -83,6 +111,7 @@ internal static class SessionValidChecks
         Verify(checkedStore.IsGranted(principal, other, target), "persisted live session can reuse verification");
         login.Status = RelaxKonOS.Protocol.Workspace.SessionStatus.Expired;
         sessions.Update(login);
+        Verify(!validity.HasWorkspaceAccess(controller, false), "expired sessions lose observation access");
         Verify(!checkedStore.IsGranted(principal, other, target) && !checkedStore.IsGranted(principal, original, "host/processes"),
             "persisted session revocation blocks remembered and scoped authorization");
         login.Status = RelaxKonOS.Protocol.Workspace.SessionStatus.Active;

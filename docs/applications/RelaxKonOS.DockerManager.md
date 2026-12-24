@@ -1,5 +1,11 @@
 # RelaxKonOS DockerManager 设计
 
+## 原生清单与 Compose 评审
+
+Docker 管理模块启用时，`GET /api/v1.0/docker/inventory` 使用当前主机 Docker CLI 选定的本机端点。Linux 支持 `unix:///var/run/docker.sock`，Windows 支持 `npipe:////./pipe/docker_engine`。远程上下文、未知引擎和主机权限不足时拒绝提供清单。每次读取在同一连接上核对引擎 ID，返回前再核对会话与端点。资源或项目覆盖不全时保留可信子集，禁止推断其余资源已删除。
+
+在 `/api/v1.0/docker/compose` 下，`POST /source` 绑定用户显式选择的文件，`POST /review` 以捕获的原始字节生成评审，`POST /apply` 要求同一项目修订、评审和操作级提权，`GET /operations/{operationId}` 查询回执。部署需要 SQLite 日志。管理员须配置 `DockerCompose:ReviewedExecutablePath` 为受保护的独立 Compose 可执行文件绝对路径，并通过 `DockerCompose:ReviewedExecutableSha256` 指定已独立核实的摘要。缺少固定版本或摘要不匹配时禁止渲染和发布，不搜索 PATH。内联草稿仅用于新建或更新归属明确的本地项目。外部项目须独立选源。
+
 未登录时，登录提示窗口提供“重新打开”和“关闭”。登录服务器后选择“重新打开”，旧窗口关闭后由宿主按当前连接重新启动 Docker 管理器。Esc 或“关闭”仅关闭提示窗口。
 
 2026-11-18：主机出站下载的 `NO_PROXY` 不再直接传给 .NET 正则式 `WebProxy.BypassList`。下载工厂按域名、通配符、IP/CIDR 和端口匹配排除项，HTTP/HTTPS 分别选择已配置代理，凭据通过 `ICredentials` 交付；不改变 Docker 引擎或构建层的原环境变量格式。真实 HTTP 代理、排除与失效拒绝回归通过。此修复由 Nginx 官方归档下载初始化失败触发，实机部署及验收边界见[组件中心进度](../platform/RelaxKonOS.ComponentCenter.Design.md)。
@@ -12,7 +18,7 @@ Developer 配置将 Docker Manager 列为交互式安装项。用户从应用安
 
 **P3-01 隔离接口**
 
-以下接口仅在隔离宿主注册。三个 POST 的桌面 SDK 通过 ServerDockerRead、ServerDockerManage 和 ServerFilesRead 三项权限及其授权修订复核。正式包尚未切换，不请求新增文件权限。
+以下接口由启用 Docker 管理的宿主注册。三个 POST 的桌面 SDK 通过 ServerDockerRead、ServerDockerManage 和 ServerFilesRead 三项权限及其授权修订复核。缺少文件读取授权时不能直接选源。
 
 | SDK / HTTP | 请求 | 结果 |
 | --- | --- | --- |
@@ -27,7 +33,7 @@ GET 对已结束操作直接返回存档。对未决操作，若派发者仍持�
 
 隔离执行器 LocalReviewedComposeHost 使用评审时固定的 Compose 二进制摘要、按序文件字节、显式环境文件及 profile。仅允许本机 Docker 默认管道或 Unix 套接字。暂存后再次读取完整清单，核对受连接代次约束的资源修订摘要，再核验权限与到期时间。日志从 Prepared 转为 Dispatching 后才允许启动进程。暂存或授权失败记为 NotDispatched，已进入派发但缺少可靠结果时保留未核实状态。
 
-执行参数固定为 `up --detach --no-build --pull never --wait --wait-timeout 120`，要求镜像已在本地，不请求删除孤立容器、卷或网络。成功后在同一工作目录运行 `ps --all --quiet --no-trunc --orphans=true`。只接受完整且不重复的容器 ID，必须与执行端独立读取的项目成员完全一致。保留的孤立成员须与执行前的 ID 和成员摘要一致。操作日志另行读回验证。外部程序仍可能在最后一次观察后修改资源，Engine 端没有跨命令事务。尚未验证真实 up、ps、卷保护、临时来源标签和中断后残留清理，未开放正式入口。
+执行参数固定为 `up --detach --no-build --pull never --wait --wait-timeout 120`，要求镜像已在本地，不请求删除孤立容器、卷或网络。成功后在同一工作目录运行 `ps --all --quiet --no-trunc --orphans=true`。只接受完整且不重复的容器 ID，必须与执行端独立读取的项目成员完全一致。保留的孤立成员须与执行前的 ID 和成员摘要一致。操作日志另行读回验证。外部程序仍可能在最后一次观察后修改资源，Engine 端没有跨命令事务。Ubuntu 系统版已在独立项目执行受审发布，并在 Core 重启后查询原回执。外部卷保护和中断后残留清理仍需实测，见[验收记录](../platform/RelaxKonOS.StatelessApplications.Acceptance.md)。
 
 **卷保护范围**。评审把每个服务的逻辑卷名解析成 Compose 默认的项目级实际卷名，并保留容器挂载路径和读写模式。执行前，已有目标卷必须同时满足 local 驱动和作用域、明确无驱动选项、项目和逻辑卷标签匹配、已有使用者且每个使用者均在本次计划的相同服务和挂载中。停止的容器也计入。拒绝同名闲置卷、外部共享卷和来源不明的卷。执行后逐项比对挂载集合与已有卷身份。加密回执只保存卷证据摘要，恢复时重新读取容器和卷，发现卷重建、证据缺失或外部使用者时保持未核实。创建时间精度由 Engine 决定，身份一致不能证明卷内数据未变。真实数据仍须用隔离环境的内容校验验收。
 
@@ -35,15 +41,19 @@ GET 对已结束操作直接返回存档。对未决操作，若派发者仍持�
 
 选源、评审与新部署都要求服务器 controller 身份、选定 Engine、独立文件授权与普通 OS 身份。未授权返回 401/403，缺修订返回 428，非法输入返回 400，引用过期或目标漂移返回 409，读取不可用返回 503。响应不携带 YAML 和变量内容。失效后保留同一作用域的本地输入供重新选择，不自动重试。
 
-Compose 选源使用用户执行协议 1.18 的 FileReadPinnedSet。宿主独立核验 DockerRead、文件读取权限和有效 OS 用户，读取前后复核连接范围。每组最多 16 个有序定义文件与 16 个显式环境文件，合计不超过 1 MiB。未选中的 .env 不自动加载。文件读失败不尝试以服务身份或提权通道重读。选源引用绑定用户身份、目录和文件实体、文件内容、项目和连接代次。该适配器尚未开放生产选源路由。
+Compose 选源使用用户执行协议 1.18 的 FileReadPinnedSet。宿主独立核验 DockerRead、文件读取权限和有效 OS 用户，读取前后复核连接范围。每组最多 16 个有序定义文件与 16 个显式环境文件，合计不超过 1 MiB。未选中的 .env 不自动加载。文件读失败不尝试以服务身份或提权通道重读。选源引用绑定用户身份、目录和文件实体、文件内容、项目和连接代次。选源失败不会切换到服务账号读取。
 
-`IServerDockerResources.ObserveInventoryAsync` 通过 `GET /api/v1.0/docker/inventory` 读取同一轮 Engine 资源与 Compose 成员快照。仅在测试宿主映射，正式应用尚未切换。应用需要 ServerDockerRead，宿主还会检查 DockerRead 和已选 Engine，读取后复核授权及连接代次。资源和项目各自携带覆盖状态。卷占用者和项目成员使用同批容器引用，客户端拒绝悬空引用，缺少源文件不产生部署权限。
+`IServerDockerResources.ObserveInventoryAsync` 通过 `GET /api/v1.0/docker/inventory` 读取同一轮 Engine 资源与 Compose 成员快照。正式 Docker 模块已映射。桌面资源清单与 Android 概览都使用此响应。应用需要 ServerDockerRead，宿主还会检查 DockerRead 和已选 Engine，读取后复核授权及连接代次。资源和项目各自携带覆盖状态。卷占用者和项目成员使用同批容器引用，客户端拒绝悬空引用，缺少源文件不产生部署权限。
 
 桌面 Docker Manager 通过 SDK 控制已安装引擎、读取代理状态和管理当前账户的镜像源。运行时安装由组件中心处理，主机代理写入由桌面设置处理。
 
-桌面 Compose 项目启动直接执行。停止、重启、删除前显示项目名称、列表中可用的 Compose 文件信息和对服务或数据的影响。等待确认时禁用同一列表的启动、停止、重启和删除命令。切换项目、刷新项目列表或重新读取服务详情后必须重新确认。删除仍保留命名卷。
+桌面 Compose 项目的启动、停止、重启、删除均先显示评审，核对项目名称、修订及影响范围。等待确认时禁用其他项目变更命令。切换项目或刷新后须重新确认。删除保留命名卷。
 
-桌面容器列表根据状态启用启动、停止、重启、暂停和恢复。启动和恢复直接执行。停止、重启、暂停和删除先核对容器名称、列表返回的 ID 和具体影响。等待确认时禁用该列表的其他容器变更命令。取消、切换选中项或刷新使本次确认失效，即使返回同一行也需重新确认。删除不使用强制选项。
+桌面容器的启动、停止、重启、暂停、恢复、删除和改名都需要评审。确认框显示目标名称、完整 ID、修订摘要及操作号。变更列表选择或刷新会使原确认失效。改名对话框固定打开时的目标。桌面只允许删除已停止或尚未启动的容器。断连后按原操作号查询，无法核实的结果不能当作成功。
+
+服务端在同一个本机 Engine 连接上检查身份、配置和进程启动时间，使用完整 ID 派发并查询当前状态。带有 `relaxkonos.*` 或 `com.docker.compose.*` 标签的容器不可直接操作。评审签名绑定登录、端点、操作号、名称、动作、强制选项和修订，有效期最多五分钟。改名不会重建容器。删除使用 `v=0` 保留卷。
+
+SQLite 版本 29 的 `docker_container_operations` 保存加密的原始状态摘要、变更和回执。同一 Engine 和容器最多一笔未决操作。同一操作号与评审重复提交返回原回执。查询必须匹配用户、工作区、设备和引擎。只有 `verified` 表示核验通过。`refused` 表示派发前拒绝。`dispatching` 和 `reconcile` 都需核实，执行器不会重发。尚无未决记录的自动解锁流程。Docker Engine 不提供与外部操作者共享的条件事务，最后一次核对与执行之间仍可能发生外部变更。
 
 桌面停止或重启引擎前说明对运行中容器的影响，提交按钮标明“停止引擎”或“重启引擎”。未接入确认窗口、取消或确认时引擎已不可用，均不发送操作。确认、提交和回读期间禁用其他引擎命令。启动沿用直接执行流程。资源列表刷新失败时保留成功读取的引擎状态，旧资源行仍禁止操作。若引擎状态请求失败，三个引擎命令均不可用，刷新成功后按实际状态恢复。
 
@@ -87,7 +97,13 @@ Docker Engine API 本身是面向 daemon 的版本化 REST API；Compose 用于�
 - 不自动删除容器、镜像、卷、网络或 Docker 数据目录；“清理”一律先生成影响预览。
 - 不承诺 Docker Desktop 的安装许可、Windows Server 的容器运行时选择，或任意第三方脚本的安全性。
 
-> **部署警告（当前授权模型）**：Docker Manager 设计为独立、由管理员使用的单实例管理工具。当前 Docker API 以已登录用户为边界，并未为多人共享部署提供服务端的 Docker 读写角色隔离；不要向非管理员、观察者或不受信任用户分发该实例的登录凭据，也不要将它作为多租户 Docker 控制面暴露。
+**部署和工作区授权**
+
+Docker Manager 只适合受信任的管理员使用。工作区的设备角色不能隔离同一台主机上的不同租户。每个账号的登录设备可以获得自己工作区的控制权。请勿将同一 Engine 的管理服务开放给不受信任的账号。
+
+- 服务端先核对会话、账号、工作区和设备。当前会话的 `observer` 和 `controller` 可以读取原生清单、基础列表和统计。
+- 写入、主机代理配置、容器详情与日志、卷和网络详情、镜像导出、项目定义及诊断要求 `controller`。还要核对工作区登记的设备、授予时间和有效期。当前登录授予五分钟控制权，过期后需重新登录，刷新令牌不会延长授权。另一个设备接管会使原令牌失去管理权限，注销后原会话也无法继续观察。
+- 服务端在访问接口时检查权限。项目评审与提交另外核对会话和修订。独立容器的七种变更也要求评审和回执，创建容器及其他资源的写入仍待补齐。
 
 ---
 
@@ -187,12 +203,15 @@ IDockerEngineService ── IDockerRuntimeInstaller ── IDockerComposeService
 | POST | `/api/v1.0/docker/installation/plan` | `server.docker.install` | 仅预检与生成计划 |
 | POST | `/api/v1.0/docker/installation/execute` | `server.docker.install` | 明确确认后启动受提权任务 |
 | GET/POST | `/api/v1.0/docker/containers` | read/manage | 列表、创建 |
-| POST/DELETE | `/api/v1.0/docker/containers/{id}/{action}` | manage | 生命周期、删除、复制、exec |
-| GET | `/api/v1.0/docker/containers/{id}/logs` | read | 带游标/时间范围；follow 用 SignalR |
+| POST | `/api/v1.0/docker/container-changes/review` | manage | 核对独立容器并签发限时评审 |
+| POST | `/api/v1.0/docker/container-changes/apply` | manage | 按评审提交并回读运行状态 |
+| GET | `/api/v1.0/docker/container-changes/operations/{operationId}` | manage | 按原操作号查询回执 |
+| GET | `/api/v1.0/docker/containers/{id}/logs` | manage | 读取有限尾部，禁止读取应用托管容器日志 |
 | GET | `/api/v1.0/docker/stacks` | read | Compose 项目列表；`stacks/{name}/services` 读取项目服务 |
-| POST | `/api/v1.0/docker/stacks/preview` | read | 用服务端的 `docker compose config --format json` 解析定义，返回服务/命名卷/网络与 `definitionVersion`。**不落地任何改动**，是操作者批准的对象 |
-| POST | `/api/v1.0/docker/stacks/deploy` | manage | 提交部署（携带 `definitionVersion` 与 `Idempotency-Key`），返回 `202` + 持久操作记录 |
-| POST | `/api/v1.0/docker/stacks/{name}/{action}` | manage | 项目级 start/stop/restart/delete（携带 `Idempotency-Key`），返回 `202` + 持久操作记录 |
+| POST | `/api/v1.0/docker/compose/drafts/review` | manage | 用服务端的 `docker compose config --format json` 解析定义，返回服务/命名卷/网络与 `definitionVersion`。**不落地任何改动**，是操作者批准的对象 |
+| POST | `/api/v1.0/docker/compose/drafts/apply` | manage | 提交部署（携带 `definitionVersion` 与 `Idempotency-Key`），返回 `202` + 持久操作记录 |
+| POST | `/api/v1.0/docker/compose/projects/{name}/{action}/review` | manage | start/stop/restart/delete 返回项目修订、资源计数和五分钟评审凭据 |
+| POST | `/api/v1.0/docker/compose/projects/{name}/{action}/apply` | manage | 提交评审、明确确认与 `Idempotency-Key`，返回 `202` 和持久操作记录 |
 | GET | `/api/v1.0/docker/stacks/{name}/operations`、`.../operations/active` | read | 项目操作历史（最新在前）与当前活动操作 |
 | GET | `/api/v1.0/docker/stack-operations/{id}`、`.../diagnostics` | read | 单次操作的权威记录，以及该步已脱敏、限长、可标记截断的输出 |
 | POST | `/api/v1.0/docker/stack-operations/{id}/cancel` | manage | 请求取消；仅仍在活动的操作可取消 |
@@ -210,7 +229,9 @@ IDockerEngineService ── IDockerRuntimeInstaller ── IDockerComposeService
 - **偏移/结果的唯一真相是服务端记录**，客户端不从自己的请求推断“部署成功”。
 - **幂等键绑定请求指纹**：`Idempotency-Key` 相同但请求不同（例如换了一份 YAML）返回 `docker.stack_idempotency_conflict`；不会把一次批准套用到另一份文档。桌面客户端在回执未知时为同一项目和定义版本的重试复用键，请求变了就换键。直接收到回执或通过原请求查到对应回执后，后续主动发起的新操作使用新键。核实到排队或运行状态时，编辑器保留草稿并等待再次核实，不允许重复提交。
 - **按原请求核实回执**：`GET /api/v1.0/docker/stack-operations/by-request` 携带原 `Idempotency-Key` 请求头，只查询当前认证操作者的现有账本记录，不创建或重放操作。404 不能证明原请求从未提交：请求可能仍在处理，旧终态记录也可能超过账本保留上限。
-- **部署绑定 `definitionVersion`**：`preview` 返回的版本随 `deploy` 回传；服务端重新计算不一致即拒绝（`docker.stack_definition_changed`）。所以“批准”的对象是一份确定的文档，而不是一次点击。
+- **草稿版本**。控制者先调用 `compose/drafts/review`。桌面与手机只提交已显示的 `definitionVersion`，编辑后必须重新评审。这个不透明值绑定项目名、文档、Engine ID、目录、已有源文件与解析结果摘要、容器 ID 及状态、网络和卷集合。缺版本拒绝 428，文档变更拒绝 409。工作线程和执行器复核目标，漂移时回执为 `docker.stack_definition_changed`。同幂等键和请求仍可查询原回执。
+- **项目操作**。桌面和 Android 均先显示当前项目、动作、修订和容器、网络、卷数量。评审绑定会话、项目、动作及修订。修订包含引擎、项目定义与归属、原生成员和容器运行时间。执行前重新观察，原地重启也使旧评审失效。查询既有请求请使用原幂等键，切勿自动重新评审后重发。
+- **归属与清理**。服务端只从自己的项目目录读取 `compose.source.yaml` 和 `compose.resolved.yaml`，核对 `compose.receipt` 和成员配置路径。不得从容器标签读取任意路径的内容。原文件丢失、来源不一致或缺回执的旧项目仍可在清单中观察，拒绝草稿覆盖和项目级操作。删除需明确确认，只用已核验的本地定义执行 `down`。不按标签强删，也不请求清理孤立服务、命名卷和外部网络。文件发布中断导致三份内容不一致时阻断后续修改，需核查实际资源。Engine 与文件系统之间没有跨系统事务。
 - **按项目互斥 + 全局并发上限**：同一项目同时只有一个活动操作（`docker.stack_operation_conflict`）；`DockerCompose:MaximumConcurrentOperations`（默认 2）限制不同项目同时执行的数目。
 - **结果是观察到的服务状态**，不是命令退出码。命令成功但服务未达目标状态，或命令失败但有容器残留，都是 `partialFailed`；`RecoveryProblemCode` 只在需要操作者决策且能补充 `ProblemCode` 时出现，二者永不同值。**不声称整组原子回滚**；恢复旧定义也不等于回滚数据迁移。
 - **重启核对不重放**：进程停止时仍活动的操作在下次启动被核对为 `interrupted`（`docker.stack_interrupted`），记录观察到的服务并给出恢复动作；引擎失联绝不上报为成功。
@@ -310,7 +331,7 @@ Docker Engine 仍是容器、镜像、卷、网络和运行状态的数据来源
 
 ### 3.6 引擎生命周期控制
 
-Docker 引擎是整机资源，控制它中断的是**本机所有容器**，因此与按容器的 `/containers/{id}/{action}` 分开，独立为 `/docker/engine/{action}`，并要求 `server.docker.manage`：
+Docker 引擎是整机资源，控制它中断的是**本机所有容器**，因此与独立容器的 `/container-changes/apply` 分开，独立为 `/docker/engine/{action}`，并要求 `server.docker.manage`：
 
 | 动作 | Linux（原生守护进程） | Windows（Docker Desktop） |
 |---|---|---|
@@ -352,7 +373,7 @@ Docker daemon 的控制权相当于宿主机高权限。故默认原则是“只
 1. 定义 Protocol DTO/路由、权限和 `IDockerEngineService`，实现只读 status/containers/images/networks/volumes。
 2. 实现 Unix socket 与 named pipe Provider、API 版本协商和 Ubuntu/Windows 探测；在对应宿主上验证 Unix socket 与 named pipe 传输。
 3. 交付容器详情、日志、统计、生命周期和审计，再交付镜像/网络/卷。
-4. 增加 Compose 校验、Stack 部署与任务流；先支持本地文本/上传，再支持经过凭据引用的 Git 来源。**已完成**：定义预览（`stacks/preview`）、持久操作账本与协调器、项目级动作、取消、诊断、卷引用检查与 `delete` 保留命名卷；桌面与 Android 都消费同一持久契约。
+4. 增加 Compose 校验、Stack 部署与任务流；先支持本地文本/上传，再支持经过凭据引用的 Git 来源。**已完成**：定义预览（`compose/drafts/review`）、持久操作账本与协调器、项目级动作、取消、诊断、卷引用检查与 `delete` 保留命名卷；桌面与 Android 都消费同一持久契约。
 5. 最后增加 Ubuntu 安装器和 Windows 引导安装器；安装、升级和回滚均须在干净 VM 中验证。
 
 验收至少覆盖 Ubuntu 22.04/24.04 与 Windows 的可用 Engine：无 Engine、权限不足、API 不兼容、拉取失败、断流重连、Compose 失败回滚、运行中资源删除冲突、机密脱敏和审计完整性。代理功能另需覆盖：内置来源不可达时失败关闭、无确认时不下发守护进程层、写入后待重启与重启后生效两种状态、以及凭据在界面/日志/审计中的脱敏。任何平台仅在“安装 + hello-world + 管理 CRUD + 重启后恢复 + 卸载/故障路径”通过后才标记为支持。
@@ -361,7 +382,7 @@ Stack 操作的**无 Docker 依赖**部分已由 `RelaxKonOS.Server.Tests` 的 `
 
 **真实 Engine** 部分由同一套件的 `PASS DOCKER STACK LIVE` 覆盖（`--stack-live-only`，需要本机 `docker` 与 `alpine:3.20`，无 Engine 时明确 SKIP 而不是假通过）。它在真实 Compose 宿主上端到端跑：解析 → 部署一个「一服务常驻、一服务立刻退出」的项目 → 分类为 `partialFailed` 并记录真实观察结果 → 用修复后的定义更新为 `succeeded` → 同键同文档回放不新建操作 → 停止项目后卷仍被引用且拒绝删除 → 删除项目后命名卷保留、无引用时才可释放。**这项校验发现了两个只有在真实宿主上才会暴露的缺陷**：`ListServicesAsync` 与 `ListAsync` 的 `--format` 模板把标签名写成 `\"name\"`（面向 shell 的转义），而该参数是直接进 `ProcessStartInfo.ArgumentList` 的，Docker 因此以 `failed to parse template: unexpected "\\" in operand` 退出 1、观察结果恒为空——真实宿主上每一次成功部署都会被误判为部分失败，停止项目也不会出现在列表里；改为正确的模板引号后修复。另一个：普通未设置变量（`${NAME}` / `$NAME`）会被 `docker compose config` 静默替换为空串且 exit 0，定义会被「批准一份、执行另一份」，现在在准入阶段以 `docker.compose_variable_unresolved` 拒绝（见 §4「输入卫生」）。
 
-**仍未验收**：以上都是服务端 + 真实 Engine 的证据。带认证的 HTTP 往返（`202` + 轮询）与 Android/iOS 真机矩阵仍未执行——登录需要真实宿主凭据，不能在验收里绕过。任何平台仍只在「安装 + hello-world + 管理 CRUD + 重启后恢复 + 卸载/故障路径」全通过后才标记为支持。
+Ubuntu 系统版已通过带认证的 HTTP 往返（`202` 和轮询），见[实机验收记录](../platform/RelaxKonOS.StatelessApplications.Acceptance.md)。Android/iOS 真机矩阵仍未执行。
 
 ## 桌面执行状态与日志
 

@@ -146,7 +146,7 @@ os.execv(docker, [docker, *args])
             wrapper.chmod(0o700)
             env["PATH"] = str(bin_dir) + os.pathsep + env["PATH"]
         key = secrets.token_hex(16)
-        route = f"/api/v1.0/docker/stacks/{project}/stop"
+        route = f"/api/v1.0/docker/compose/projects/{project}/stop/apply"
         opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
         def request(path, payload=None, token=None, expected=200, request_key=None):
@@ -270,7 +270,7 @@ os.execv(docker, [docker, *args])
             (read_barrier / "complete").touch()
             stacks = request("/api/v1.0/docker/stacks", token=token)
             definition = request(f"/api/v1.0/docker/stacks/{project}/definition", token=token)
-            preview = request("/api/v1.0/docker/stacks/preview", {
+            preview = request("/api/v1.0/docker/compose/drafts/review", {
                 "name": project, "composeYaml": "services:\n  witness:\n    image: alpine:3.22\n"
             }, token)
             preview_root = root / "compose-data" / "preview"
@@ -323,7 +323,7 @@ os.execv(docker, [docker, *args])
             if observation_crash and str(original["stage"]).lower() != "observing":
                 raise RuntimeError("The original mutation did not reach the in-flight observation stage")
             if str(original["state"]).lower() != "running" or original.get("completedAt") is not None \
-                    or request(route, {"confirmed": True}, token, expected=202) != original or active_leases(token) != 1:
+                    or request(route, action_body, token, expected=202) != original or active_leases(token) != 1:
                 raise RuntimeError("The cleanup fault lost the original active receipt or lease")
             process.kill()
             process.wait(timeout=10)
@@ -336,10 +336,10 @@ os.execv(docker, [docker, *args])
             try:
                 token = login()
                 if not holder.exists() or request(operation_route, token=token) != original \
-                        or request(route, {"confirmed": True}, token, expected=202) != original or active_leases(token) != 1:
+                        or request(route, action_body, token, expected=202) != original or active_leases(token) != 1:
                     observed = request(operation_route, token=token)
                     raise RuntimeError(f"Restart released cleanup while the process remained alive: {operation} {observed['state']}")
-                request(route, {"confirmed": True}, token, expected=409, request_key=secrets.token_hex(16))
+                request(route, action_body, token, expected=409, request_key=secrets.token_hex(16))
                 subprocess.run(["docker", "start", container], check=True, stdout=subprocess.DEVNULL)
                 (outage_gate / "release-output").touch()
                 deadline = time.monotonic() + 10
@@ -414,11 +414,11 @@ os.execv(docker, [docker, *args])
                     if time.monotonic() >= deadline:
                         raise TimeoutError("The original work did not enter read-only observation recovery")
                     time.sleep(0.05)
-            pending = request(route, {"confirmed": True}, token, expected=202)
+            pending = request(route, action_body, token, expected=202)
             if pending["operationId"] != operation or str(pending["state"]).lower() != "running":
                 raise RuntimeError("An unavailable Engine ended the original active operation")
             request(f"/api/v1.0/docker/stacks/{project}/services", token=token, expected=503)
-            request(route, {"confirmed": True}, token, expected=409, request_key=secrets.token_hex(16))
+            request(route, action_body, token, expected=409, request_key=secrets.token_hex(16))
             if cancel_mutation and active_leases(token) != 1:
                 raise RuntimeError("The unobserved mutation lost its work lease")
             set_engine_state("online")
@@ -431,7 +431,7 @@ os.execv(docker, [docker, *args])
                 if time.monotonic() >= deadline:
                     raise TimeoutError("The original Docker operation stayed pending after Engine recovery")
                 time.sleep(0.1)
-            replay = request(route, {"confirmed": True}, token, expected=202)
+            replay = request(route, action_body, token, expected=202)
             if process.poll() is not None or len(observed["services"]) != 1 or observed["operationId"] != operation \
                     or str(observed["state"]).lower() != "interrupted" or replay != observed:
                 raise RuntimeError("The same Server did not persist the original Interrupted receipt after real observation")
@@ -476,7 +476,10 @@ os.execv(docker, [docker, *args])
                 if cancel_observation:
                     verify_compose_read(token, container, initial_stops)
                 # Send the authenticated mutation on a separate connection and discard its response.
-                payload = b'{"confirmed":true}'
+                impact = request(route.removesuffix("/apply") + "/review", {}, token)
+                assert impact["projectName"] == project and impact["action"] == "stop"
+                action_body = dict(expectedRevision=impact["revision"], reviewId=impact["reviewId"], confirmed=True)
+                payload = json.dumps(action_body).encode()
                 with socket.create_connection(("127.0.0.1", port), timeout=5) as connection:
                     headers = (f"POST {route} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n"
                                f"Authorization: Bearer {token}\r\nIdempotency-Key: {key}\r\n"
@@ -563,11 +566,11 @@ os.execv(docker, [docker, *args])
                     request(f"/api/v1.0/docker/stacks/{project}/services", token=token, expected=503)
                     set_engine_state("online")
                     subprocess.run(["docker", "start", container], check=True, stdout=subprocess.DEVNULL)
-                replay = request(route, {"confirmed": True}, token, expected=202)
+                replay = request(route, action_body, token, expected=202)
                 observed = request(f"/api/v1.0/docker/stack-operations/{operation}", token=token)
                 if replay != running or observed != running or str(observed["stage"]).lower() != "applying" or active_leases(token) != 1:
                     raise RuntimeError("Server restart did not preserve the original Applying receipt and cleanup responsibility")
-                request(route, {"confirmed": True}, token, expected=409, request_key=secrets.token_hex(16))
+                request(route, action_body, token, expected=409, request_key=secrets.token_hex(16))
                 state = subprocess.check_output(["docker", "inspect", "--format", "{{.State.Status}}", container], text=True).strip()
                 stops = subprocess.check_output(["docker", "logs", container], text=True).splitlines().count("stopping")
                 if state != "running" or stops != initial_stops + 1:

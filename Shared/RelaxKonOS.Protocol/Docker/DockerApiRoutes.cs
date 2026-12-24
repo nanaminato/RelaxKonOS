@@ -16,7 +16,9 @@ public static class DockerApiRoutes
     public const string EngineAction = $"/{V1}/docker/engine/{{action}}";
     public const string Containers = $"/{V1}/docker/containers";
     public const string ContainerById = $"/{V1}/docker/containers/{{id}}";
-    public const string ContainerAction = $"/{V1}/docker/containers/{{id}}/{{action}}";
+    public const string ContainerReview = $"/{V1}/docker/container-changes/review";
+    public const string ContainerApply = $"/{V1}/docker/container-changes/apply";
+    public const string ContainerOperation = $"/{V1}/docker/container-changes/operations/{{operationId:guid}}";
     public const string Images = $"/{V1}/docker/images";
     public const string ImagePull = $"/{V1}/docker/images/pull";
     public const string ImageDelete = $"/{V1}/docker/images/{{id}}";
@@ -30,10 +32,10 @@ public static class DockerApiRoutes
     public const string ImageExport = $"/{V1}/docker/images/{{id}}/export";
     public const string ImageImport = $"/{V1}/docker/images/import";
     /// <summary>Parses a definition and answers with the services it would run. Nothing is applied.</summary>
-    public const string StackPreview = $"/{V1}/docker/stacks/preview";
+    public const string StackPreview = $"/{V1}/docker/compose/drafts/review";
     public const string Stacks = $"/{V1}/docker/stacks";
     /// <summary>Submits a deployment. Answers <c>202 Accepted</c> with a durable stack operation.</summary>
-    public const string StackDeploy = $"/{V1}/docker/stacks/deploy";
+    public const string StackDeploy = $"/{V1}/docker/compose/drafts/apply";
     /// <summary>Ordered history of one project's operations, newest first.</summary>
     public const string StackOperations = $"/{V1}/docker/stacks/{{name}}/operations";
     /// <summary>The single active operation of one project, or <c>404</c> when it has none.</summary>
@@ -47,7 +49,8 @@ public static class DockerApiRoutes
     public const string StackServices = $"/{V1}/docker/stacks/{{name}}/services";
     public const string StackDefinition = $"/{V1}/docker/stacks/{{name}}/definition";
     /// <summary>Whole-project lifecycle action. Answers <c>202 Accepted</c> with a durable stack operation.</summary>
-    public const string StackAction = $"/{V1}/docker/stacks/{{name}}/{{action}}";
+    public const string StackAction = $"/{V1}/docker/compose/projects/{{name}}/{{action}}/apply";
+    public const string StackActionReview = $"/{V1}/docker/compose/projects/{{name}}/{{action}}/review";
 
     /// <summary>Builds the canonical read route of one stack operation.</summary>
     public static string StackOperation(Guid operationId) => $"/{V1}/docker/stack-operations/{operationId:D}";

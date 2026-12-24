@@ -10,7 +10,6 @@ using RelaxKonOS.ServerModule.Docker.Contracts;
 namespace RelaxKonOS.Server.Docker;
 
 // Standalone Compose executable from a trusted, immutable local installation. Never search PATH.
-// This renderer is isolated from production registration pending platform acceptance.
 internal sealed class IsolatedComposeRenderer(string executable, string expectedSha256, TimeSpan? timeout = null) : IComposePreviewRenderer, IComposePublisher
 {
     public Task<ComposeRenderResult> RenderAsync(string project, IReadOnlyList<ComposeSourceInput> inputs,
@@ -60,6 +59,8 @@ internal sealed class IsolatedComposeRenderer(string executable, string expected
         IReadOnlyList<string> profiles, Func<ProcessStartInfo, string, Task<T>> execute, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
+        if (string.IsNullOrWhiteSpace(executable) || expectedSha256 is not { Length: 64 } ||
+            !expectedSha256.All(char.IsAsciiHexDigit)) throw new DockerReadException("docker.renderer_unavailable");
         if (timeout is { } budget && (budget <= TimeSpan.Zero || budget > TimeSpan.FromSeconds(20))) throw Invalid();
         if (!DockerStackValidation.IsValidProjectName(project) || DockerStackValidation.IsApplicationResourceName(project) ||
             !Path.IsPathFullyQualified(executable) || inputs.Count is 0 or > 32 ||

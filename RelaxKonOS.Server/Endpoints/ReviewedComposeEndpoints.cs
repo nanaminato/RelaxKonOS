@@ -11,7 +11,7 @@ using RelaxKonOS.Server.UserExecution;
 
 namespace RelaxKonOS.Server.Endpoints;
 
-// Pilot-only mapping. A receipt query never enters the execution path or reads project files.
+// A receipt query never enters the execution path or reads project files.
 internal static class ReviewedComposeEndpoints
 {
     internal static void MapReviewedCompose(this IEndpointRouteBuilder routes,

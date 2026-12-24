@@ -190,6 +190,8 @@ internal static class AuthenticationServiceRegistration
                     },
                 };
             });
+        builder.Services.AddOptions<Microsoft.AspNetCore.Authorization.AuthorizationOptions>()
+            .Configure<SessionValidityService>((options, validity) => AddDockerObservationPolicy(options, validity.HasWorkspaceAccess));
         builder.Services.AddAuthorization(options =>
         {
             options.AddPolicy("WindowsOwnerDeviceBootstrap", policy => policy
@@ -214,7 +216,6 @@ internal static class AuthenticationServiceRegistration
             AddTunnelPolicies(options);
             AddDatabasePolicies(options);
             AddEventAlertPolicies(options);
-            AddDockerObservationPolicy(options);
             AddFirewallObservationPolicy(options);
             AddTailscaleObservationPolicy(options);
             AddSquidObservationPolicy(options);
@@ -284,16 +285,17 @@ internal static class AuthenticationServiceRegistration
                 (c.Type is "role" or System.Security.Claims.ClaimTypes.Role) && (c.Value is "observer" or "controller"))));
     }
 
-    internal static void AddDockerObservationPolicy(Microsoft.AspNetCore.Authorization.AuthorizationOptions options)
+    internal static void AddDockerObservationPolicy(Microsoft.AspNetCore.Authorization.AuthorizationOptions options,
+        Func<System.Security.Claims.ClaimsPrincipal, bool, bool> hasWorkspaceAccess)
     {
         options.AddPolicy(RelaxKonOS.Server.Endpoints.DockerInventoryEndpoints.ManagePolicy, policy =>
-            policy.RequireAuthenticatedUser().RequireAssertion(context => context.User.HasClaim("role", "controller")
-                || context.User.HasClaim(System.Security.Claims.ClaimTypes.Role, "controller")));
+            policy.RequireAuthenticatedUser().RequireAssertion(context => (context.User.HasClaim("role", "controller")
+                || context.User.HasClaim(System.Security.Claims.ClaimTypes.Role, "controller")) && hasWorkspaceAccess(context.User, true)));
         options.AddPolicy(RelaxKonOS.Server.Observations.ObservationPolicy.Docker.ReadPolicy, policy =>
             policy.RequireAuthenticatedUser().RequireAssertion(context =>
-                context.User.HasClaim("role", "controller") || context.User.HasClaim("role", "observer")
+                (context.User.HasClaim("role", "controller") || context.User.HasClaim("role", "observer")
                 || context.User.HasClaim(System.Security.Claims.ClaimTypes.Role, "controller")
-                || context.User.HasClaim(System.Security.Claims.ClaimTypes.Role, "observer")));
+                || context.User.HasClaim(System.Security.Claims.ClaimTypes.Role, "observer")) && hasWorkspaceAccess(context.User, false)));
     }
 
     internal static void AddEventAlertPolicies(Microsoft.AspNetCore.Authorization.AuthorizationOptions options)
