@@ -62,17 +62,17 @@ public static partial class FileServiceChecks
         public Task<ShareVerificationState> VerifyAsync(SharePermissionPlan plan, Guid id) =>
             Task.FromResult(ShareVerificationState.Verified);
 
-        public async Task<ShareWriteOutcome> PublishAsync(SharePatchPlan plan, Guid id)
+        public async Task<SharePatchReceipt> PublishAsync(SharePatchPlan plan, Guid id)
         {
             Writes++;
             Pending = Managed;
             Dispatched?.Invoke();
             await Task.Yield();
             if (LoseReply) throw new IOException("unknown");
-            if (Revision != plan.Intent.ExpectedRevision) return ShareWriteOutcome.Conflict;
+            if (Revision != plan.Intent.ExpectedRevision) return new(ShareWriteOutcome.Conflict);
             Revision = plan.ExpectedAfterRevision;
             Description = plan.Intent.Patch!.Description!;
-            return ShareWriteOutcome.Committed;
+            return new(ShareWriteOutcome.Committed);
         }
 
         public Task<ShareVerificationState> VerifyAsync(SharePatchPlan plan, Guid id) =>

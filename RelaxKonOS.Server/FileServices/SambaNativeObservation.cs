@@ -41,7 +41,7 @@ internal static class SambaNativeObservation
         return new(tree.Patch.BeforeHash, tree.Patch.AfterHash, entry.Pid != 0, null);
     }
 
-    private static string Revision(SambaSourceGraph graph, SambaServiceEntry? entry) =>
+    internal static string Revision(SambaSourceGraph graph, SambaServiceEntry? entry) =>
         Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new { Graph = graph.Revision(), entry })));
 
     internal static async Task<(SambaSourceGraph Graph, SambaServiceEntry Entry)?> CaptureAsync(CancellationToken ct)

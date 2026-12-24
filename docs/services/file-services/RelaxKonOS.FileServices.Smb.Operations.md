@@ -46,11 +46,11 @@ Samba 用户列表、启用/禁用和密码更新路由只在 Linux 进程映射
 
 输入校验拒绝控制字符、换行、`[global]`、`include`、`=`、路径分隔符、option 前缀和默认 Windows share。Helper 再次校验所有固定枚举、用户名、share、路径和 SID，且没有 command、shell、PowerShell、任意服务/包/路径/SID 或通用配置写入字段。
 
-Linux 已撤销私有共享列表创建指令。读取旧配置不会触发写入。外部共享属性的条件发布仅通过隔离测试，生产环境尚未放行。Windows 每次写前读取实际对象与完整描述符摘要。旧的简化指纹、待核对记录或外部改动会阻止覆盖。写后回执须与独立读取一致，删除后不按名称重建。两者均将端口冲突、TOCTOU、Helper/pipe 认证失败、JWT jti/target/capability/TTL 不匹配和回滚失败映射为稳定 problem code。
+Linux 已撤销私有共享列表创建指令。读取旧配置不会触发写入。Linux 系统版接入外部静态共享的非空备注替换。仅当 samba.disk 读取成功且唯一缺口为 effective_access_unverified 时允许在部分列表上评审。Helper 重新生成和验证候选，核对来源图，使用 renameat2 的 RENAME_EXCHANGE 交换并验证新旧文件，无法证明旧文件匹配时保留现场。Core 独立核对实际写后修订、目录与备注。未授权其他字段或移除。Windows 每次写前读取实际对象与完整描述符摘要。旧的简化指纹、待核对记录或外部改动会阻止覆盖。写后回执须与独立读取一致，删除后不按名称重建。两者均将端口冲突、TOCTOU、Helper/pipe 认证失败、JWT jti/target/capability/TTL 不匹配和回滚失败映射为稳定 problem code。
 
-## 暂缓的受控集成测试
+## 受控集成测试
 
-CI 的无 root/Linux Samba、无 LocalSystem/Windows Server 环境不执行真实安装、TCP 445、`testparm`、Samba password backend、Windows SMB API/ACL 回滚或第三方 SMB 客户端传输测试。这些项目将在 Goal 7 于隔离 Debian/Ubuntu 与 Windows Server VM 中执行；自动化单元测试覆盖契约、授权、验证、锁、Helper allowlist 与 fake transport 的失败路径。
+CI 的无 root/Linux Samba、无 LocalSystem/Windows Server 环境不执行真实安装、TCP 445、`testparm`、Samba password backend、Windows SMB API/ACL 回滚或第三方 SMB 客户端传输测试。Ubuntu 隔离 systemd 下的实测范围见[无状态验收](../../platform/RelaxKonOS.StatelessApplications.Acceptance.md#samba-外部共享备注)。Windows 实测待补。自动化单元测试覆盖契约、授权、验证、锁、Helper allowlist 与 fake transport 的失败路径。
 
 `Tests/Server/RelaxKonOS.Server.Tests/FileServiceChecks.cs` 不要求 Samba、root、LocalSystem 或 TCP 445，验证 SMB-only provider resolver、未注册 provider 的 fail-closed 状态、连接信息以及 Manager→Provider 生命周期派发。
 可单独执行它和 SMB 契约验证：`dotnet run --project Tests/Server/RelaxKonOS.Server.Tests/RelaxKonOS.Server.Tests.csproj -c Debug --no-build --no-restore /p:UsePrebuiltServerAssembly=true -- --file-services-only`。

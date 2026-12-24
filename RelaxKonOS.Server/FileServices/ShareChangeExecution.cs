@@ -13,7 +13,10 @@ using RelaxKonOS.Server.Privileged;
 namespace RelaxKonOS.Server.FileServices;
 
 internal sealed record SharePatchPlan(ShareChangeIntent Intent, FileShareItem Target, DirectorySecurityEvidence Directory,
-    string ExpectedAfterRevision, string PlatformProof, WindowsSmbOwnershipRecord? Ownership = null);
+    string ExpectedAfterRevision, string PlatformProof, WindowsSmbOwnershipRecord? Ownership = null,
+    SmbLinuxDescriptionCommand? Samba = null);
+
+internal sealed record SharePatchReceipt(ShareWriteOutcome Outcome, string? PublishedRevision = null);
 
 internal enum ShareWriteOutcome { Conflict, Rejected, Committed, Compensated, CommittedUnverified, Unknown }
 
@@ -24,7 +27,7 @@ internal interface ISharePatchPublisher
     string ProviderId { get; }
     Task<SharePatchPlan?> PrepareAsync(ShareChangeIntent intent, FileShareItem target, DirectorySecurityEvidence directory,
         SmbLinuxPatchEvidence? candidate, SmbWindowsRemarkEvidence? remark, CancellationToken ct);
-    Task<ShareWriteOutcome> PublishAsync(SharePatchPlan plan, Guid operation);
+    Task<SharePatchReceipt> PublishAsync(SharePatchPlan plan, Guid operation);
     Task<ShareVerificationState> VerifyAsync(SharePatchPlan plan, Guid operation);
 }
 
@@ -38,8 +41,8 @@ internal sealed partial class ShareChangeExecution(ShareReadSession reads, Share
 
     private sealed record Publication(string ShareRef, FileShareItem Target, DirectorySecurityEvidence Directory,
         string ExpectedAfterRevision, WindowsSmbOwnershipRecord? Ownership, string AuditAction,
-        Func<Guid, Task<ShareWriteOutcome>> Publish, Func<Guid, Task<ShareVerificationState>> Verify, Func<FileShareItem, bool>? CheckReadback = null,
-        IReadOnlyList<PriorShareGrant>? PriorGrants = null) : Submission(new ShareRecovery(
+        Func<Guid, Task<SharePatchReceipt>> Publish, Func<Guid, Task<ShareVerificationState>> Verify, Func<FileShareItem, bool>? CheckReadback = null,
+        IReadOnlyList<PriorShareGrant>? PriorGrants = null, SmbLinuxDescriptionCommand? Samba = null) : Submission(new ShareRecovery(
             Target.Resource.ProviderId, Target.Resource.Value.Name,
             PriorGrants == null ? Target.Resource.Value.Description : null,
             PriorGrants == null ? Target.Resource.Value.DiskFlags?.ReadOnly : null,
@@ -63,7 +66,7 @@ internal sealed partial class ShareChangeExecution(ShareReadSession reads, Share
                     return (Results.Conflict(accepted.Preview), null);
                 var plan = accepted.Plan;
                 return (null, new Publication(shareRef, plan.Target, plan.Directory, plan.Evidence.After,
-                    plan.Ownership, "share-permissions", id => accepted.Publisher.PublishAsync(plan, id),
+                    plan.Ownership, "share-permissions", async id => new(await accepted.Publisher.PublishAsync(plan, id)),
                     id => accepted.Publisher.VerifyAsync(plan, id), plan.MatchesReadback,
                     plan.Intent.Changes.Select(change => new PriorShareGrant(change.Sid, change.Before)).ToArray()));
             }, ct);
@@ -88,7 +91,7 @@ internal sealed partial class ShareChangeExecution(ShareReadSession reads, Share
                 var plan = accepted.Plan;
                 return (null, new Publication(plan.Intent.ShareRef, plan.Target, plan.Directory, plan.ExpectedAfterRevision,
                     plan.Ownership, "share-patch", id => accepted.Publisher.PublishAsync(plan, id),
-                    id => accepted.Publisher.VerifyAsync(plan, id)));
+                    id => accepted.Publisher.VerifyAsync(plan, id), Samba: plan.Samba));
             }, ct);
     }
 
@@ -151,6 +154,7 @@ internal sealed partial class ShareChangeExecution(ShareReadSession reads, Share
             Stage = ShareOperationStage.Dispatching, NativeCommitted = null, LedgerState = ledgerState
         }, ct);
         ShareWriteOutcome outcome;
+        string? publishedRevision = null;
         try
         {
             var authorized = scope == await reads.CaptureAsync(context.User, ct) && await ManageAsync(context) &&
@@ -168,13 +172,15 @@ internal sealed partial class ShareChangeExecution(ShareReadSession reads, Share
             else
             {
                 // The durable ownership reservation may have waited on SQLite.
-                var stillAuthorized = plan.Ownership == null ||
+                var stillAuthorized = (plan.Ownership == null && plan.Samba == null) ||
                     scope == await reads.CaptureAsync(context.User, ct) && await ManageAsync(context) &&
                     Elevated(context.User) && references.Valid(scope, plan.ShareRef) &&
                     await directories.ReadAsync(context.User, scope, plan.Target.Resource.Value.Path, ct) == plan.Directory &&
                     scope == await reads.CaptureAsync(context.User, ct) && await ManageAsync(context) &&
                     Elevated(context.User) && references.Valid(scope, plan.ShareRef);
-                outcome = stillAuthorized ? await plan.Publish(id) : ShareWriteOutcome.Rejected;
+                var receipt = stillAuthorized ? await plan.Publish(id) : new SharePatchReceipt(ShareWriteOutcome.Rejected);
+                outcome = receipt.Outcome;
+                if (plan.Samba != null) publishedRevision = receipt.PublishedRevision;
             }
         }
         catch (Exception) { outcome = ShareWriteOutcome.Unknown; }
@@ -182,9 +188,11 @@ internal sealed partial class ShareChangeExecution(ShareReadSession reads, Share
         var verification = ShareVerificationState.Unknown;
         var compensated = outcome == ShareWriteOutcome.Compensated;
         var committed = outcome is ShareWriteOutcome.Committed or ShareWriteOutcome.Compensated or ShareWriteOutcome.CommittedUnverified;
-        var expected = compensated ? plan.Target.Resource.Revision! : plan.ExpectedAfterRevision;
+        var expected = publishedRevision ?? (compensated ? plan.Target.Resource.Revision! : plan.ExpectedAfterRevision);
         if (committed)
         {
+            if (publishedRevision != null && entry.Recovery != null)
+                entry = entry with { Recovery = entry.Recovery with { ExpectedAfterDigest = publishedRevision } };
             entry = await journal.AdvanceAsync(entry, entry.Result with
                 { Stage = ShareOperationStage.NativeCommitted, NativeCommitted = true }, ct);
             try
@@ -194,7 +202,11 @@ internal sealed partial class ShareChangeExecution(ShareReadSession reads, Share
                 var after = current.Items.SingleOrDefault(x => x.Resource.ProviderId == original.ProviderId &&
                     x.Resource.Value.Id == original.Value.Id);
                 var directory = await directories.ReadAsync(context.User, scope, original.Value.Path, ct);
-                var matches = current.Summary.Outcome == ObservationOutcome.Complete && after != null &&
+                var matches = (current.Summary.Outcome == ObservationOutcome.Complete ||
+                        plan.Samba != null && publishedRevision != null && ShareReviewCoverage.CoversSambaDescription(current.Summary))
+                    && after != null && (plan.Samba == null ||
+                        after.Resource.Value.Description == (compensated ? original.Value.Description : plan.Samba.Query.Description)
+                        && after.Resource.Value.DiskFlags == original.Value.DiskFlags) &&
                     (plan.Ownership == null
                         ? !after.Resource.Value.Managed && !after.Resource.Value.Drifted && after.Ownership == plan.Target.Ownership
                         : after.Resource.Value.Managed && after.Ownership == ShareOwnershipEvidence.Pending &&

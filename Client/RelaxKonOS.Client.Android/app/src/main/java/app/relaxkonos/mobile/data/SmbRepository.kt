@@ -32,7 +32,7 @@ class SmbRepository(private val gateway: RelaxKonGateway, private val session: A
         val users = if (manageable && caps.value.sambaCredentialsSupported) call(owner, gateway::smbUsers) else null
         if (users is ApiResult.Problem && users.status < 500) return failure(users)
         verify(owner)
-        return ApiResult.Success(SmbFacts(caps.value, status.value, shares?.value?.items, (users as? ApiResult.Success)?.value, connection.value, shares?.value?.outcome))
+        return ApiResult.Success(SmbFacts(caps.value, status.value, shares?.value?.items, (users as? ApiResult.Success)?.value, connection.value, shares?.value?.outcome, shares?.value?.descriptionOnly == true))
     }
     suspend fun previewPatch(owner: SessionState.Active, snapshot: SmbFacts, patch: SmbPatch): ApiResult<SmbPatchReview> {
         verify(owner)
@@ -60,7 +60,7 @@ class SmbRepository(private val gateway: RelaxKonGateway, private val session: A
     suspend fun applyPatch(owner: SessionState.Active, snapshot: SmbFacts, review: SmbReviewedChange,
         provider: ElevationAnswerProvider, stillConfirmed: () -> Boolean): ApiResult<SmbPatchReceipt> = mutations.withLock {
         verify(owner)
-        require(owner.privilegedOperations && snapshot.completeShares && !snapshot.usersUnavailable &&
+        require(owner.privilegedOperations && snapshot.covers(review) && !snapshot.usersUnavailable &&
             when (review) {
                 is SmbCreationReview -> snapshot.canCreateShare && review.intent.draft.validCreation
                 is SmbPermissionReview -> snapshot.canEditPermissions(review.target)

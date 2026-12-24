@@ -52,7 +52,8 @@ internal sealed record SambaManagedFile(string Path, ulong Device, ulong Inode, 
 
     private async Task<SambaManagedFile?> SwitchAsync(byte[] candidate, Func<Task<bool>> current, CancellationToken ct)
     {
-        var staging = Path + "." + Guid.NewGuid().ToString("N") + ".new";
+        var parent = System.IO.Path.GetDirectoryName(Path)!;
+        var staging = System.IO.Path.Combine(parent, ".rk-samba-" + Guid.NewGuid().ToString("N") + ".conf");
         var created = false;
         try
         {
@@ -64,22 +65,34 @@ internal sealed record SambaManagedFile(string Path, ulong Device, ulong Inode, 
             {
                 created = true;
                 await output.WriteAsync(candidate, ct);
+                File.SetUnixFileMode(output.SafeFileHandle, Mode);
                 output.Flush(true);
             }
             if (!await current()) return null;
-            File.SetUnixFileMode(staging, Mode);
             var staged = Info(staging);
             if (staged.Owner != 0 || staged.Group != 0 || staged.Links != 1 || (staged.Mode & 0xfff) != (int)Mode
                 || (staged.Mode & 0xf000) != 0x8000 || (((ulong)staged.Major << 32) | staged.Minor) != Device
                 || listxattr(staging, 0, 0) != 0 || !(await File.ReadAllBytesAsync(staging, ct)).AsSpan().SequenceEqual(candidate)
                 || !staged.Equals(Info(staging)) || !await MatchesAsync()) return null;
             ct.ThrowIfCancellationRequested();
-            File.Move(staging, Path, true);
+            // A separate administrator can still replace the destination after MatchesAsync.
+            // Keep the displaced file on disk until BOTH names have been checked. A mismatch
+            // needs reconciliation, never an unconditional overwrite or a blind rollback.
+            const int atFdcwd = -100;
+            const uint renameExchange = 2;
+            if (renameat2(atFdcwd, staging, atFdcwd, Path, renameExchange) != 0) return null;
             created = false;
-            LinuxDirectorySync.Flush(System.IO.Path.GetDirectoryName(Path)!);
+            LinuxDirectorySync.Flush(parent);
+            var displaced = ReadExisting(staging, CancellationToken.None);
             var written = ReadExisting(Path, CancellationToken.None);
             if (written.Device != Device || written.Inode != staged.Inode || written.Mode != Mode ||
                 !written.Bytes.AsSpan().SequenceEqual(candidate)) throw new IOException("Samba post-write verification failed.");
+            // Both ctimes changed on exchange. Check the pre-image by inode, mode and bytes.
+            if (displaced.Device != Device || displaced.Inode != Inode || displaced.Mode != Mode ||
+                !displaced.Bytes.AsSpan().SequenceEqual(Bytes) || !await displaced.MatchesAsync())
+                throw new IOException("Samba displaced file changed.");
+            File.Delete(staging);
+            LinuxDirectorySync.Flush(parent);
             return written;
         }
         finally { if (created) File.Delete(staging); }
@@ -134,6 +147,7 @@ internal sealed record SambaManagedFile(string Path, ulong Device, ulong Inode, 
         [FieldOffset(136)] public uint Major;
         [FieldOffset(140)] public uint Minor;
     }
+    [DllImport("libc")] private static extern int renameat2(int oldDir, string oldPath, int newDir, string newPath, uint flags);
     [DllImport("libc")] private static extern uint geteuid();
     [DllImport("libc")] private static extern int statx(int fd, string path, int flags, uint mask, out Metadata metadata);
     [DllImport("libc")] private static extern nint listxattr(string path, nint names, nuint length);

@@ -102,7 +102,10 @@ public sealed partial class FileServicesViewModel
         InspectRecoveredCommand.NotifyCanExecuteChanged();
     }
 
-    private bool CanSubmitPatch() => ConfirmPatchAsync != null && CanManage && _shareObservation?.Summary.Outcome == ObservationOutcome.Complete && PatchIntent() != null &&
+    private bool CanSubmitPatch() => ConfirmPatchAsync != null && CanManage && _shareObservation != null &&
+        PatchIntent() is { Patch: { } patch } && (_shareObservation.Summary.Outcome == ObservationOutcome.Complete ||
+            ShareReviewCoverage.CoversSambaDescription(_shareObservation.Summary) &&
+            PermissionTarget()?.Resource.ProviderId == "samba.disk" && patch is { Description.Length: > 0, ReadOnly: null }) &&
         _patchPreview is { Blockers.Count: 0, Apply.Availability: ActionAvailability.RequiresConfirmation,
             Apply.ReasonCode: "host_elevation", ReloadRequired: not null } review &&
         review.ExpiresAtUtc > DateTimeOffset.UtcNow;

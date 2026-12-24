@@ -54,7 +54,7 @@ import kotlinx.coroutines.launch
     val reviewed = review ?: return
     if (reviewed.patch != patch) return
     PatchSummary(reviewed)
-    if (!reviewed.applicable() || !facts.completeShares) {
+    if (!reviewed.applicable() || !facts.covers(reviewed)) {
         Text(stringResource(R.string.smb_patch_blocked))
         if (reviewed.blockers.isNotEmpty()) Text(reviewed.blockers.joinToString(), style = MaterialTheme.typography.bodySmall)
         return

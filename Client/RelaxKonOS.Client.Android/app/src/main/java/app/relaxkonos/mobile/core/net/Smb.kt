@@ -30,7 +30,7 @@ data class SmbShare(val id: String, val name: String, val path: String, val desc
     val canEdit: Boolean = false, val canRemove: Boolean = false, val permissionsReadable: Boolean = false,
     val diskFlags: SmbDiskFlags? = null, val providerId: String = "")
 data class SmbDiskFlags(val readOnly: Boolean?, val available: Boolean?, val guestAllowed: Boolean?)
-data class SmbShareObservation(val outcome: String, val items: List<SmbShare>)
+data class SmbShareObservation(val outcome: String, val items: List<SmbShare>, val descriptionOnly: Boolean = false)
 data class SmbAcl(val kind: String, val hasDeny: Boolean, val hasInherited: Boolean)
 data class SmbUnixDirectory(val mode: Int, val hasAccessAcl: Boolean, val hasDefaultAcl: Boolean)
 data class SmbPermissionDetails(val shareRef: String, val outcome: String, val shareAcl: SmbAcl?,
@@ -40,8 +40,11 @@ data class SmbUser(val username: String, val enabled: Boolean, val eligible: Boo
 data class SmbConnection(val host: String, val port: Int, val windowsUncPrefix: String, val smbUriPrefix: String)
 data class SmbReceipt(val operationId: String, val succeeded: Boolean, val problemCode: String?, val configurationOnly: Boolean)
 data class SmbFacts(val capabilities: SmbCapabilities, val status: SmbStatus, val shares: List<SmbShare>?, val users: List<SmbUser>?, val connection: SmbConnection,
-    val shareOutcome: String? = null) {
+    val shareOutcome: String? = null, val descriptionOnly: Boolean = false) {
     val completeShares get() = shareOutcome == "complete" && shares != null
+    fun covers(review: SmbReviewedChange) = completeShares || (descriptionOnly && shareOutcome == "partial" &&
+        review is SmbPatchReview && review.target.providerId == "samba.disk" &&
+        !review.patch.description.isNullOrEmpty() && review.patch.readOnly == null && shares?.contains(review.target) == true)
     val usersUnavailable get() = capabilities.sambaCredentialsSupported && status.state.manageable && users == null
     // A new list issues fresh scoped references even when the observed facts are unchanged.
     fun sameEvidence(other: SmbFacts) = copy(shares = shares?.map { it.copy(shareRef = "") }) ==
@@ -167,7 +170,13 @@ internal object SmbWire {
         require(rows.length() <= 10000 && (succeeded || rows.length() == 0))
         val items = (0 until rows.length()).map { parseShare(rows.getJSONObject(it), complete) }
         require(items.distinctBy { it.id }.size == items.size && items.distinctBy { it.shareRef }.size == items.size)
-        return SmbShareObservation(outcome, items)
+        val sources = root.getJSONObject("summary").getJSONArray("sources")
+        val source = sources.getJSONObject(0)
+        val issues = source.getJSONArray("issues")
+        val descriptionOnly = outcome == "partial" && sources.length() == 1 &&
+            source.getString("sourceId") == "samba.disk" && source.getString("status") == "succeeded" &&
+            issues.length() == 1 && issues.getJSONObject(0).getString("code") == "effective_access_unverified"
+        return SmbShareObservation(outcome, items, descriptionOnly)
     }
 
     private fun parseShare(item: JSONObject, complete: Boolean): SmbShare {

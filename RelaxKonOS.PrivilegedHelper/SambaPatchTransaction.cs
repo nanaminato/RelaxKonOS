@@ -1,8 +1,7 @@
 using RelaxKonOS.Server.FileServices;
+using RelaxKonOS.Protocol.Privileged;
 
 namespace RelaxKonOS.PrivilegedHelper;
-
-internal enum SambaPatchOutcome { Conflict, Rejected, ConfigurationOnly, Reloaded, Compensated, ReconciliationRequired }
 
 // The replacement boundary must verify current() immediately before switching, preserve
 // metadata and return the identity of the staged inode, not an arbitrary subsequent read.
@@ -19,8 +18,13 @@ internal interface ISambaPatchHost
 
 internal sealed class SambaPatchTransaction(ISambaPatchHost host)
 {
+    // A rename changes both inode and ctime. Bind the actual post-switch identity only after
+    // validation, reload (if necessary) and the final comparison against this transaction's file.
+    internal string? PublishedRevision { get; private set; }
+
     internal async Task<SambaPatchOutcome> ApplyAsync(SambaCandidateTree plan, CancellationToken ct)
     {
+        PublishedRevision = null;
         var entry = plan.Service;
         var index = plan.Patch.Expansion;
         var before = plan.Original;
@@ -85,8 +89,14 @@ internal sealed class SambaPatchTransaction(ISambaPatchHost host)
         async Task<SambaMainConfiguration.Publication> Verify(SambaSourceGraph expected)
         {
             if (!await host.ValidateLiveAsync(entry)) return SambaMainConfiguration.Publication.Failed;
-            return await SambaMainConfiguration.VerifyAsync(entry, () => Matches(expected, CancellationToken.None),
+            var verified = await SambaMainConfiguration.VerifyAsync(entry, () => Matches(expected, CancellationToken.None),
                 () => host.ReloadAsync(entry), () => host.HealthyAsync(entry));
+            if (verified is SambaMainConfiguration.Publication.ConfigurationOnly or SambaMainConfiguration.Publication.Reloaded)
+            {
+                if (!await Matches(expected, CancellationToken.None)) return SambaMainConfiguration.Publication.Changed;
+                PublishedRevision = SambaNativeObservation.Revision(expected, entry);
+            }
+            return verified;
         }
     }
 }

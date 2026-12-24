@@ -138,7 +138,7 @@ internal class SmbViewModel(private val session: AuthSession, private val smb: S
             session.state.value === owner && state.facts === facts && state.pending.isEmpty() &&
             !state.pendingInstallation && (state.installation == null ||
                 state.installationVerified && state.installation?.state?.active == false) && selected()
-        if (state.busy || !current() || !review.applicable() || !facts.completeShares) return
+        if (state.busy || !current() || !review.applicable() || !facts.covers(review)) return
         work {
             state = state.copy(patchReceipt = null)
             val result = smb.applyPatch(owner, facts, review, elevationAnswers, ::current)

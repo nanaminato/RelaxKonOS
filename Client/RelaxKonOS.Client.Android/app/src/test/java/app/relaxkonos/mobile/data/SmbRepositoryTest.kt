@@ -182,6 +182,17 @@ class SmbRepositoryTest {
             System.currentTimeMillis() + 60000, true, emptyList())
     }
 
+    @Test fun `only independently attested Samba descriptions may use partial coverage`() {
+        val review = patchReview()
+        val snapshot = facts.copy(shares = listOf(review.target), shareOutcome = "partial", descriptionOnly = true)
+        assertTrue(snapshot.covers(review))
+        assertFalse(snapshot.copy(descriptionOnly = false).covers(review))
+        val target = review.target.copy(diskFlags = SmbDiskFlags(true, true, false))
+        assertFalse(snapshot.copy(shares = listOf(target)).covers(review.copy(patch = SmbPatch(target, null, false))))
+        val other = review.target.copy(providerId = "windows.netshare")
+        assertFalse(snapshot.copy(shares = listOf(other)).covers(review.copy(patch = SmbPatch(other, "changed", null))))
+    }
+
     @Test fun `reviewed patch survives lost receipt and repository restart without replay or adoption`() = runTest {
         val owner = signIn()
         val review = patchReview()

@@ -71,7 +71,9 @@ internal sealed partial class ShareChangeReview(ShareReadSession reads, IFileSer
         var directory = await directories.ReadAsync(context.User, scope, share.Path, ct);
         if (!await Current()) return Results.Forbid();
         if (directory == null) blockers.Add("directory_unverified");
-        if (inventory.Summary.Outcome != ObservationOutcome.Complete) blockers.Add("coverage_incomplete");
+        if (inventory.Summary.Outcome != ObservationOutcome.Complete &&
+            !(linux && intent.Patch is { Description.Length: > 0, ReadOnly: null }
+                && ShareReviewCoverage.CoversSambaDescription(inventory.Summary))) blockers.Add("coverage_incomplete");
         SmbLinuxPatchEvidence? evidence = null;
         if (linux && !remove)
         {
