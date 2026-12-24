@@ -9,68 +9,6 @@ public sealed class TailscaleOperationCoordinator(TailscaleOperationJournal jour
     ITailscaleControlAuthorization grants, TimeProvider? timeProvider = null) : ITailscaleControl
 {
     private DateTimeOffset Now => (timeProvider ?? TimeProvider.System).GetUtcNow();
-    // Viewing the connection snapshot is an observation, not a host change: any authenticated
-    // account may read whether the daemon is connected and which preferences it uses. Peer
-    // identities stay restricted by the status route, and every mutation still requires a
-    // fresh HostNetworkChange/host/tailscale grant below.
-    public Task<TailscaleControlSnapshot> ReadAsync(ClaimsPrincipal principal, CancellationToken ct)
-    {
-        TailscaleOperationOwner.Read(principal);
-        return host.ReadAsync(ct);
-    }
-
-    public async Task<TailscaleOperation> PrepareAsync(ClaimsPrincipal principal, TailscalePrepareRequest request, CancellationToken ct)
-    {
-        var (owner, session) = TailscaleOperationOwner.Read(principal);
-        if (request.OperationId == Guid.Empty || !Revision(request.ExpectedRevision) || !Enum.IsDefined(request.Action)
-            || (request.Action == TailscaleAction.Configure) != (request.Configuration is not null)
-            || (request.Action == TailscaleAction.ConfigurePreferences) != (request.Preferences is not null)
-            || request.Configuration is not null && request.Action != TailscaleAction.Configure
-            || request.Preferences is { } requested && !ValidPreferences(requested))
-            throw new TailscaleControlException(400, "tailscale.invalid_request");
-        request = request.Preferences is { } preferences
-            ? request with { Preferences = preferences with { ExitNode = NormalizeExitNode(preferences.ExitNode) } }
-            : request;
-        RequireGrant(principal);
-        using var lease = await journal.AcquireAsync(ct);
-        if (journal.Read(request.OperationId) is { } existing)
-        {
-            if (existing.Owner != owner || existing.SessionId != session || existing.Operation.Action != request.Action
-                || existing.Operation.ExpectedRevision != request.ExpectedRevision || existing.Operation.Configuration != request.Configuration
-                || existing.Operation.Preferences != request.Preferences)
-                throw new TailscaleControlException(409, "tailscale.idempotency_conflict");
-            return Normalize(existing).Operation;
-        }
-        var snapshot = await host.ReadAsync(ct);
-        RequireGrant(principal);
-        ct.ThrowIfCancellationRequested();
-        ValidateBaseline(snapshot, request);
-        var now = Now;
-        var operation = new TailscaleOperation(request.OperationId, request.Action, TailscaleOperationState.Prepared,
-            request.ExpectedRevision, now.AddMinutes(5), now, request.Configuration, Preferences: request.Preferences);
-        journal.Save(new StoredTailscaleOperation(owner, session, operation, snapshot));
-        return operation;
-    }
-
-    public async Task<TailscaleOperation> ExecuteAsync(ClaimsPrincipal principal, Guid operationId, bool confirmed, CancellationToken ct)
-    {
-        var (owner, session) = TailscaleOperationOwner.Read(principal);
-        using var lease = await journal.AcquireAsync(ct);
-        var stored = Owned(owner, operationId, session);
-        if (stored.Operation.State != TailscaleOperationState.Prepared) return Normalize(stored).Operation;
-        if (!confirmed) throw new TailscaleControlException(400, "tailscale.confirmation_required");
-        if (stored.Operation.ExpiresAt <= Now) return Save(stored, TailscaleOperationState.Rejected, "tailscale.plan_expired");
-        RequireGrant(principal);
-        var operation = stored.Operation;
-        var request = new TailscalePrepareRequest(operationId, operation.ExpectedRevision, operation.Action, operation.Configuration, operation.Preferences);
-        ValidateBaseline(await host.ReadAsync(ct), request);
-        // A prepared plan grants no authority: re-check after waiting for the lock and baseline read.
-        RequireGrant(principal);
-        ct.ThrowIfCancellationRequested();
-        if (stored.Operation.ExpiresAt <= Now) return Save(stored, TailscaleOperationState.Rejected, "tailscale.plan_expired");
-        return await DispatchAsync(stored, request);
-    }
-
     public async Task<TailscaleOperation> ExecuteReviewedAsync(ClaimsPrincipal principal, TailscaleScopedExecution execution,
         Func<CancellationToken, Task<string>> revalidate, CancellationToken ct)
     {
@@ -145,7 +83,7 @@ public sealed class TailscaleOperationCoordinator(TailscaleOperationJournal jour
         {
             var receipt = await host.GetResultAsync(operationId, ct);
             var operation = stored.Operation;
-            var request = new TailscalePrepareRequest(operationId, operation.ExpectedRevision, operation.Action, operation.Configuration, operation.Preferences);
+            var request = new TailscalePrepareRequest(operationId, operation.ExpectedRevision, operation.Action, operation.Preferences);
             if (receipt?.OperationId == operationId && receipt.Completed && receipt.Snapshot is { } observed
                 && Revision(observed.Revision) && Matches(request, stored.Baseline, observed))
             {
@@ -177,54 +115,36 @@ public sealed class TailscaleOperationCoordinator(TailscaleOperationJournal jour
         return recovery with { CanClose = plan is not null, ExpiresAt = plan?.ExpiresAt };
     }
 
-    public Task<TailscaleOperation> CloseAsync(ClaimsPrincipal principal, TailscaleCloseRequest request, CancellationToken ct) =>
-        CloseCoreAsync(principal, request.OperationId, request, null, ct);
-
-    public Task<TailscaleOperation> CloseReviewedAsync(ClaimsPrincipal principal, Guid operationId,
-        Func<string, DateTimeOffset, CancellationToken, Task<bool>> verify, CancellationToken ct) =>
-        CloseCoreAsync(principal, operationId, null, verify, ct);
-
-    private async Task<TailscaleOperation> CloseCoreAsync(ClaimsPrincipal principal, Guid operationId, TailscaleCloseRequest? request,
-        Func<string, DateTimeOffset, CancellationToken, Task<bool>>? verify, CancellationToken ct)
+    public async Task<TailscaleOperation> CloseReviewedAsync(ClaimsPrincipal principal, Guid operationId,
+        Func<string, DateTimeOffset, CancellationToken, Task<bool>> verify, CancellationToken ct)
     {
         var (owner, session) = TailscaleOperationOwner.Read(principal);
-        if (operationId == Guid.Empty || request != null && (!request.Confirmed || !Revision(request.ExpectedRevision)))
+        if (operationId == Guid.Empty)
             throw new TailscaleControlException(400, "tailscale.confirmation_required");
         RequireGrant(principal);
         using var lease = await journal.AcquireAsync(ct);
         RequireGrant(principal);
         var stored = await ReconcileAsync(Owned(owner, operationId), ct);
         RequireGrant(principal);
-        if (request == null)
-        {
-            if (verify == null || stored.Review == null || stored.RecoveryPlan is not { } previewPlan ||
-                previewPlan.SessionId != session || previewPlan.ExpiresAt <= Now ||
-                !await verify(previewPlan.ExpectedRevision, previewPlan.ExpiresAt, ct))
-                throw new TailscaleControlException(409, "tailscale.recovery.preview_required");
-            request = new(operationId, previewPlan.ExpectedRevision, true);
-        }
-        else if (stored.Review != null)
+        if (stored.Operation.Closure != null || stored.RecoveryPlan is not { } plan ||
+            plan.SessionId != session || plan.ExpiresAt <= Now ||
+            !await verify(plan.ExpectedRevision, plan.ExpiresAt, ct))
             throw new TailscaleControlException(409, "tailscale.recovery.preview_required");
-        if (stored.Operation.Closure is { } existing)
-        {
-            if (existing.Observation.Revision != request.ExpectedRevision) throw new TailscaleControlException(409, "tailscale.revision_conflict");
-            return stored.Operation;
-        }
-        if (stored.Operation.State != TailscaleOperationState.Unknown || stored.RecoveryPlan is not { } plan
-            || plan.SessionId != session || plan.ExpiresAt <= Now || plan.ExpectedRevision != request.ExpectedRevision)
-            throw new TailscaleControlException(409, "tailscale.recovery.preview_required");
+        if (stored.Operation.State != TailscaleOperationState.Unknown)
+            throw new TailscaleControlException(409, "tailscale.recovery.state_invalid");
+        var request = new TailscaleCloseRequest(operationId, plan.ExpectedRevision, true);
         var preview = await host.ReadRecoveryAsync(request.OperationId, ct);
         if (preview.OperationId != request.OperationId || !preview.CanClose || preview.Closure is not null
             || preview.Observation is not { } closeObservation
             || (!closeObservation.CanControl && stored.Operation.Action != TailscaleAction.Logout)
             || closeObservation.Revision != request.ExpectedRevision)
             throw new TailscaleControlException(409, "tailscale.recovery.not_ready");
-        if (verify != null && !await verify(plan.ExpectedRevision, plan.ExpiresAt, ct))
+        if (!await verify(plan.ExpectedRevision, plan.ExpiresAt, ct))
             throw new TailscaleControlException(409, "tailscale.recovery.preview_required");
         RequireGrant(principal);
         ct.ThrowIfCancellationRequested();
         if (plan.ExpiresAt <= Now) throw new TailscaleControlException(409, "tailscale.recovery.preview_required");
-        stored = stored with { ClosingRequest = request, RecoveryPlan = verify == null ? stored.RecoveryPlan : null };
+        stored = stored with { ClosingRequest = request, RecoveryPlan = null };
         journal.Save(stored);
         var closure = await host.CloseAsync(request, owner.Subject.ToString("D"), CancellationToken.None);
         return AcceptClosure(stored, closure).Operation;
@@ -239,7 +159,7 @@ public sealed class TailscaleOperationCoordinator(TailscaleOperationJournal jour
     private StoredTailscaleOperation AcceptClosure(StoredTailscaleOperation stored, TailscaleRecoveryClosure closure)
     {
         if (closure.OperationId != stored.Operation.OperationId || closure.Actor != stored.Owner.Subject.ToString("D")
-            || closure.ClosedAt == default || closure.Observation is null || closure.Observation.Configuration is null
+            || closure.ClosedAt == default || closure.Observation is null || closure.Observation.Preferences is null
             || !closure.Observation.CanControl && stored.Operation.Action != TailscaleAction.Logout
             || stored.ClosingRequest?.ExpectedRevision != closure.Observation.Revision || !Revision(closure.Observation.Revision)
             || stored.Operation.State != TailscaleOperationState.Unknown)
@@ -255,8 +175,6 @@ public sealed class TailscaleOperationCoordinator(TailscaleOperationJournal jour
         {
             case TailscaleOperationState.Applying:
                 return stored with { Operation = Save(stored, TailscaleOperationState.Unknown, "tailscale.operation.interrupted") };
-            case TailscaleOperationState.Prepared when stored.Operation.ExpiresAt <= Now:
-                return stored with { Operation = Save(stored, TailscaleOperationState.Rejected, "tailscale.plan_expired") };
             default:
                 return stored;
         }
@@ -293,9 +211,8 @@ public sealed class TailscaleOperationCoordinator(TailscaleOperationJournal jour
 
     private static bool Matches(TailscalePrepareRequest request, TailscaleControlSnapshot baseline, TailscaleControlSnapshot snapshot) => request.Action switch
     {
-        TailscaleAction.Connect => snapshot.Connected && snapshot.Authenticated && snapshot.Configuration == baseline.Configuration,
-        TailscaleAction.Disconnect => !snapshot.Connected && snapshot.Configuration == baseline.Configuration,
-        TailscaleAction.Configure => snapshot.Configuration == request.Configuration && snapshot.Connected == baseline.Connected,
+        TailscaleAction.Connect => snapshot.Connected && snapshot.Authenticated && snapshot.Preferences == baseline.Preferences,
+        TailscaleAction.Disconnect => !snapshot.Connected && snapshot.Preferences == baseline.Preferences,
         TailscaleAction.ConfigurePreferences => snapshot.Preferences == request.Preferences
             && snapshot.Connected == baseline.Connected && snapshot.Authenticated,
         TailscaleAction.Logout => !snapshot.Authenticated && !snapshot.Connected,
@@ -303,8 +220,6 @@ public sealed class TailscaleOperationCoordinator(TailscaleOperationJournal jour
     };
     private static bool ValidPreferences(TailscalePreferences preferences) => preferences.ExitNode is null or "" or "auto:any"
         || System.Net.IPAddress.TryParse(preferences.ExitNode, out _);
-    private static string? NormalizeExitNode(string? value) => value == "auto:any" ? "auto:any"
-        : value is { Length: > 0 } && System.Net.IPAddress.TryParse(value, out var address) ? address.ToString() : null;
     private void RequireGrant(ClaimsPrincipal principal)
     {
         if (!grants.IsGranted(principal))

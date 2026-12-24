@@ -9,6 +9,7 @@ public sealed record TailscaleControlView(
     [property: JsonRequired, JsonIgnore(Condition = JsonIgnoreCondition.Never)] string? ScopeRef,
     [property: JsonRequired, JsonIgnore(Condition = JsonIgnoreCondition.Never)] string? Revision,
     [property: JsonRequired, JsonConverter(typeof(ObservationEnumConverter<TailscaleNodeState>))] TailscaleNodeState State,
+    [property: JsonRequired, JsonIgnore(Condition = JsonIgnoreCondition.Never)] string? Platform,
     [property: JsonRequired, JsonIgnore(Condition = JsonIgnoreCondition.Never)] TailscalePreferences? Preferences,
     [property: JsonRequired] IReadOnlyList<ActionDecision> Actions) : IJsonOnDeserialized
 {
@@ -19,6 +20,7 @@ public sealed record TailscaleControlView(
             Actions.Select(a => a.Action).ToHashSet().SetEquals(["login", "connect", "disconnect", "preferences", "logout"]));
         var login = State == TailscaleNodeState.NeedsLogin;
         var node = State is TailscaleNodeState.Connected or TailscaleNodeState.Offline;
+        ObservationGuard.Require(Platform == null || (Platform is "windows" or "linux") && ScopeRef != null && node);
         ObservationGuard.Require(ScopeRef == null ? Revision == null && Preferences == null :
             (login || node) && Digest(ScopeRef) && Digest(Revision) && (node || Preferences == null));
         foreach (var action in Actions)

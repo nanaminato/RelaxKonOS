@@ -84,7 +84,7 @@ internal sealed class TailscaleNativeControl : ITailscaleNativeControl
         var identityId = before.RootElement.TryGetProperty("Self", out var selfElement) && selfElement.ValueKind == JsonValueKind.Object
             && selfElement.TryGetProperty("ID", out var idElement) ? idElement.GetString() : "";
         return new TailscaleControlSnapshot(revision, backendState == "Running", authenticated,
-            new TailscaleConfiguration(dns, routes), authenticated && !string.IsNullOrWhiteSpace(identityId), Preferences: preferences,
+            authenticated && !string.IsNullOrWhiteSpace(identityId), Preferences: preferences,
             Platform: OperatingSystem.IsWindows() ? "windows" : OperatingSystem.IsLinux() ? "linux" : "unsupported");
     }
 
@@ -99,13 +99,11 @@ internal sealed class TailscaleNativeControl : ITailscaleNativeControl
 
     internal static string[] Arguments(TailscalePrepareRequest request) => request.Action switch
     {
-        TailscaleAction.Connect when request.Configuration is null => ["up"],
-        TailscaleAction.Disconnect when request.Configuration is null => ["down"],
-        TailscaleAction.Configure when request.Configuration is { } config =>
-            ["set", "--accept-dns=" + (config.AcceptDns ? "true" : "false"), "--accept-routes=" + (config.AcceptRoutes ? "true" : "false")],
+        TailscaleAction.Connect when request.Preferences is null => ["up"],
+        TailscaleAction.Disconnect when request.Preferences is null => ["down"],
         TailscaleAction.ConfigurePreferences when request.Preferences is { } preferences =>
             PreferenceArguments(preferences),
-        TailscaleAction.Logout when request.Configuration is null && request.Preferences is null => ["logout"],
+        TailscaleAction.Logout when request.Preferences is null => ["logout"],
         _ => throw new IOException("tailscale.invalid_request")
     };
 

@@ -140,7 +140,7 @@ internal static class TailscaleSerializationChecks
         internal int Reads,Executions;
         internal Action? OnRead;
         internal TaskCompletionSource<bool>? Hold;
-        internal TailscaleControlSnapshot Snapshot = new(new('A',64),false,true,new(true,false),true);
+        internal TailscaleControlSnapshot Snapshot = new(new('A',64),false,true,true,Preferences:new(true,false,false,null,false,false,false,false));
         public Task<TailscaleControlSnapshot> ReadAsync(CancellationToken ct) { Reads++; OnRead?.Invoke(); return Task.FromResult(Snapshot); }
         public Task<bool> IsQuiescentAsync(CancellationToken ct) => Task.FromResult(true);
         public async Task<bool> ApplyAsync(TailscalePrepareRequest request, CancellationToken ct)

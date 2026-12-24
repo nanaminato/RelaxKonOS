@@ -28,7 +28,7 @@ internal static class TailscaleHelperControlChecks
             try { TailscaleNativeControl.Parse("service-a", invalid, prefs, invalid); throw new Exception("Ambiguous scope accepted"); }
             catch (IOException) { Check(true); }
         }
-        Check(!snapshot.Connected && snapshot.Authenticated && snapshot.Configuration == new TailscaleConfiguration(true, false));
+        Check(!snapshot.Connected && snapshot.Authenticated && snapshot.Preferences is { AcceptDns: true, AcceptRoutes: false });
         Check(snapshot.Preferences == new TailscalePreferences(true, false, false, null, false, false, false, false));
         Check(snapshot.Platform is "windows" or "linux");
         const string fullPrefs = """{"accept-dns":true,"accept-routes":false,"shields-up":true,"exit-node":"100.64.0.9","exit-node-allow-lan-access":true,"auto-update":true,"advertise-exit-node":true,"unattended":false}""";
@@ -53,8 +53,8 @@ internal static class TailscaleHelperControlChecks
         Check(TailscaleNativeControl.Arguments(target).SequenceEqual(new[] { "up" }));
         Check(TailscaleNativeControl.Arguments(target with { Action = TailscaleAction.Disconnect }).SequenceEqual(new[] { "down" }));
         Check(TailscaleNativeControl.Arguments(target with { Action = TailscaleAction.Logout }).SequenceEqual(new[] { "logout" }));
-        Check(TailscaleNativeControl.Arguments(target with { Action = TailscaleAction.Configure, Configuration = new(false, true) })
-            .SequenceEqual(new[] { "set", "--accept-dns=false", "--accept-routes=true" }));
+        try { TailscaleNativeControl.Arguments(target with { Action = (TailscaleAction)99 }); throw new Exception("Unknown action"); }
+        catch (IOException) { Check(true); }
         var preferences = new TailscalePreferences(true, false, true, "100.64.0.9", true, OperatingSystem.IsWindows(), true, true);
         var preferenceRequest = target with { Action = TailscaleAction.ConfigurePreferences, Preferences = preferences };
         var expectedArguments = new List<string>
@@ -92,6 +92,8 @@ internal static class TailscaleHelperControlChecks
                 Correlation: CorrelationContext.Create(logoutId, "privileged.operation")) { TailscaleChange = logoutPlan };
             var loggedOut = await logoutEngine.HandleAsync(logoutEnvelope);
             Check(loggedOut.Success && loggedOut.TailscaleResult?.Completed == true && !logoutNative.Snapshot.Authenticated);
+            var reopenedLogout = new TailscaleControlOperations(preferenceFolder.FullName, _ => { }, _ => { }, logoutNative);
+            Check((await reopenedLogout.HandleAsync(logoutEnvelope)).TailscaleResult == loggedOut.TailscaleResult && logoutNative.Executions == 1);
             // A logout whose result was lost can be closed from the logged-out observation.
             var recoveryId = Guid.NewGuid();
             File.WriteAllText(Path.Combine(preferenceFolder.FullName, recoveryId.ToString("N") + ".intent.json"),
@@ -104,6 +106,13 @@ internal static class TailscaleHelperControlChecks
                 OperationId: recoveryId, Correlation: CorrelationContext.Create(recoveryId, "privileged.operation"))
                 { TailscaleRecovery = new(new(recoveryId, recoveryRead.TailscaleRecovery!.Observation!.Revision, true), actor) });
             Check(recoveryClose.Success && recoveryClose.TailscaleClosure?.Observation.CanControl == false);
+            var receipt = new PrivilegedOperationRequest(PrivilegedOperationKind.TailscaleRecoveryReceipt, OperationId: recoveryId,
+                Correlation: CorrelationContext.Create(recoveryId, "privileged.operation"));
+            Check((await reopenedLogout.HandleAsync(receipt)).TailscaleClosure == recoveryClose.TailscaleClosure);
+            // The signed-out observation is not valid evidence for another action.
+            File.WriteAllText(Path.Combine(preferenceFolder.FullName, recoveryId.ToString("N") + ".intent.json"),
+                JsonSerializer.Serialize(new TailscalePrepareRequest(recoveryId, full.Revision, TailscaleAction.Disconnect)));
+            Check(!(await reopenedLogout.HandleAsync(receipt)).Success);
         }
         finally { preferenceFolder.Delete(true); }
         var folder = Directory.CreateTempSubdirectory("relaxkonos-tailscale-helper-");
@@ -117,7 +126,7 @@ internal static class TailscaleHelperControlChecks
             foreach (var bad in new[] { execute with { Path = "arbitrary" }, execute with { ExpectedRevision = snapshot.Revision },
                 execute with { TailscaleChange = target with { OperationId = Guid.NewGuid() } }, execute with { OperationId = Guid.Empty },
                 execute with { Correlation = null }, execute with { Correlation = CorrelationContext.Create(Guid.NewGuid(), "privileged.operation") }, execute with { TailscaleChange = target with { Action = (TailscaleAction)55 } },
-                execute with { TailscaleChange = target with { Configuration = new(true, false) } } })
+                execute with { TailscaleChange = target with { Preferences = preferences } } })
                 Check(!(await engine.HandleAsync(bad)).Success && native.Executions == 0);
             Check((await engine.HandleAsync(Envelope(PrivilegedOperationKind.TailscaleControlReceipt, target.OperationId))).TailscaleResult is null);
             Check((await engine.HandleAsync(Envelope(PrivilegedOperationKind.TailscaleControlRead, Guid.NewGuid()))).TailscaleControl == snapshot);
@@ -136,7 +145,7 @@ internal static class TailscaleHelperControlChecks
             }
             foreach (var corrupted in new[] {
                 ChangedResult(node=>node["Snapshot"]=null),
-                ChangedResult(node=>node["Snapshot"]!["Configuration"]=null),
+                ChangedResult(node=>node["Snapshot"]!["Preferences"]=null),
                 ChangedResult(node=>node["Snapshot"]!["Revision"]="bad"),
                 ChangedResult(node=>node["unexpected"]=true),
                 ChangedResult(node=>node.Remove("Completed")),
@@ -184,7 +193,7 @@ internal static class TailscaleHelperControlChecks
             Snapshot = Snapshot with { Connected = request.Action == TailscaleAction.Connect,
                 Authenticated = request.Action == TailscaleAction.Logout ? false : Snapshot.Authenticated,
                 CanControl = request.Action == TailscaleAction.Logout ? false : Snapshot.CanControl,
-                Revision = new('B', 64), Configuration = request.Configuration ?? Snapshot.Configuration,
+                Revision = new('B', 64),
                 Preferences = request.Preferences ?? Snapshot.Preferences };
             return Task.FromResult(true);
         }

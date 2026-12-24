@@ -71,11 +71,11 @@ internal sealed partial class TailscaleControlOperations(string root, Action<str
             switch (request.Operation)
             {
                 case PrivilegedOperationKind.TailscaleRecoveryReceipt:
-                    return new PrivilegedOperationResult(true, TailscaleClosure: Read<TailscaleRecoveryClosure>(id, "closed"));
+                    return new PrivilegedOperationResult(true, TailscaleClosure: Read<TailscaleRecoveryClosure>(id, "closed", intent));
                 case PrivilegedOperationKind.TailscaleRecoveryRead or PrivilegedOperationKind.TailscaleRecoveryClose:
                     return await RecoverAsync(request, intent, lifetime.Token);
                 case PrivilegedOperationKind.TailscaleControlReceipt:
-                    return new PrivilegedOperationResult(true, TailscaleResult: intent is null ? null : Read<TailscaleControlResult>(id, "result")
+                    return new PrivilegedOperationResult(true, TailscaleResult: intent is null ? null : Read<TailscaleControlResult>(id, "result", intent)
                                                                                                         ?? new TailscaleControlResult(id, false, ProblemCode: "tailscale.operation.interrupted"));
             }
 
@@ -83,7 +83,7 @@ internal sealed partial class TailscaleControlOperations(string root, Action<str
             if (intent is not null)
             {
                 if (intent != target) return Fail(PrivilegedProblemCode.Conflict);
-                return new PrivilegedOperationResult(true, TailscaleResult: Read<TailscaleControlResult>(id, "result")
+                return new PrivilegedOperationResult(true, TailscaleResult: Read<TailscaleControlResult>(id, "result", intent)
                                                                             ?? new TailscaleControlResult(id, false, ProblemCode: "tailscale.operation.interrupted"));
             }
             // An interrupted old helper may have left a native command in flight. No new mutation may pass it.
@@ -102,9 +102,8 @@ internal sealed partial class TailscaleControlOperations(string root, Action<str
                 var observed = await native.ReadAsync(lifetime.Token);
                 var matches = target.Action switch
                 {
-                    TailscaleAction.Connect => observed.Connected && observed.Authenticated && observed.Configuration == baseline.Configuration,
-                    TailscaleAction.Disconnect => !observed.Connected && observed.Configuration == baseline.Configuration,
-                    TailscaleAction.Configure => observed.Configuration == target.Configuration && observed.Connected == baseline.Connected,
+                    TailscaleAction.Connect => observed.Connected && observed.Authenticated && observed.Preferences == baseline.Preferences,
+                    TailscaleAction.Disconnect => !observed.Connected && observed.Preferences == baseline.Preferences,
                     TailscaleAction.ConfigurePreferences => observed.Preferences == target.Preferences
                         && observed.Connected == baseline.Connected && observed.Authenticated,
                     TailscaleAction.Logout => !observed.Authenticated && !observed.Connected,
@@ -207,8 +206,8 @@ internal sealed partial class TailscaleControlOperations(string root, Action<str
     private async Task<PrivilegedOperationResult> RecoverAsync(PrivilegedOperationRequest request, TailscalePrepareRequest? intent, CancellationToken ct)
     {
         var id = request.OperationId!.Value;
-        if (intent is null || Read<TailscaleControlResult>(id, "result")?.Completed == true) return Fail(PrivilegedProblemCode.Conflict);
-        var closure = Read<TailscaleRecoveryClosure>(id, "closed");
+        if (intent is null || Read<TailscaleControlResult>(id, "result", intent)?.Completed == true) return Fail(PrivilegedProblemCode.Conflict);
+        var closure = Read<TailscaleRecoveryClosure>(id, "closed", intent);
         if (closure is not null)
         {
             if (request.TailscaleRecovery is { } repeated && (repeated.Actor != closure.Actor || repeated.Request.ExpectedRevision != closure.Observation.Revision))
@@ -247,8 +246,9 @@ internal sealed partial class TailscaleControlOperations(string root, Action<str
         foreach (var pending in Directory.EnumerateFiles(root, "*.intent.json"))
         {
             var id = Guid.ParseExact(Path.GetFileName(pending)[..32], "N");
-            if (Read<TailscalePrepareRequest>(id, "intent") is null || Read<TailscaleControlResult>(id, "result")?.Completed != true
-                && Read<TailscaleRecoveryClosure>(id, "closed") is null) return true;
+            var intent = Read<TailscalePrepareRequest>(id, "intent");
+            if (intent is null || Read<TailscaleControlResult>(id, "result", intent)?.Completed != true
+                && Read<TailscaleRecoveryClosure>(id, "closed", intent) is null) return true;
         }
         return false;
     }
@@ -268,7 +268,6 @@ internal sealed partial class TailscaleControlOperations(string root, Action<str
 
     private static bool Valid(TailscalePrepareRequest change) => Enum.IsDefined(change.Action)
         && change.ExpectedRevision is { Length: 64 } && change.ExpectedRevision.All(Uri.IsHexDigit)
-        && (change.Action == TailscaleAction.Configure) == (change.Configuration is not null)
         && (change.Action == TailscaleAction.ConfigurePreferences) == (change.Preferences is not null)
         && (change.Preferences is not { } preferences || Valid(preferences));
     private static bool Valid(TailscalePreferences preferences) => preferences.ExitNode is null or "" or "auto:any"
@@ -286,7 +285,24 @@ internal sealed partial class TailscaleControlOperations(string root, Action<str
         }
     }
     private string PathFor(Guid id, string suffix) => Path.Combine(root, id.ToString("N") + "." + suffix + ".json");
-    private T? Read<T>(Guid id, string suffix) where T : class
+    private static bool ValidObservation(TailscalePrepareRequest? intent, TailscaleControlSnapshot? snapshot, bool closure)
+    {
+        if (intent is null || snapshot is not { Preferences: not null, Revision.Length: 64 }
+            || !snapshot.Revision.All(Uri.IsHexDigit) || snapshot.ProblemCode is not null) return false;
+        if (!snapshot.Authenticated)
+            return intent.Action == TailscaleAction.Logout && !snapshot.CanControl && !snapshot.Connected;
+        if (!snapshot.CanControl) return false;
+        if (closure) return true;
+        return intent.Action switch
+        {
+            TailscaleAction.Connect => snapshot.Connected,
+            TailscaleAction.Disconnect => !snapshot.Connected,
+            TailscaleAction.ConfigurePreferences => snapshot.Preferences == intent.Preferences,
+            _ => false
+        };
+    }
+
+    private T? Read<T>(Guid id, string suffix, TailscalePrepareRequest? original = null) where T : class
     {
         var path = PathFor(id, suffix);
         if (!File.Exists(path)) return null;
@@ -297,12 +313,10 @@ internal sealed partial class TailscaleControlOperations(string root, Action<str
         var value = JsonSerializer.Deserialize<T>(bytes,ControlJson) ?? throw new IOException("tailscale.receipt_invalid");
         if (value is TailscalePrepareRequest intent && (intent.OperationId != id || !Valid(intent))
             || value is TailscaleControlResult result && (result.OperationId != id
-                || result.Completed && (result.Snapshot is not { CanControl: true, Authenticated: true, Configuration: not null } observed
-                    || observed.Revision is not { Length: 64 } || !observed.Revision.All(Uri.IsHexDigit) || result.ProblemCode is not null)
+                || result.Completed && (!ValidObservation(original, result.Snapshot, closure: false) || result.ProblemCode is not null)
                 || !result.Completed && result.Snapshot is not null)
             || value is TailscaleRecoveryClosure closure && (closure.OperationId != id || !Guid.TryParseExact(closure.Actor, "D", out var closureActor) || closureActor == Guid.Empty
-                || closure.ClosedAt == default || closure.Observation is null || closure.Observation.Configuration is null || !closure.Observation.CanControl
-                || closure.Observation.Revision is not { Length: 64 } || !closure.Observation.Revision.All(Uri.IsHexDigit))) throw new IOException("tailscale.receipt_identity");
+                || closure.ClosedAt == default || !ValidObservation(original, closure.Observation, closure: true))) throw new IOException("tailscale.receipt_identity");
         return value;
     }
     private void Write<T>(Guid id, string suffix, T value)

@@ -26,7 +26,6 @@ public sealed record TailscaleLoginIntent(Guid OperationId, Guid HostId, Guid Ac
 [JsonConverter(typeof(JsonStringEnumConverter<TailscaleLoginState>))]
 public enum TailscaleLoginState
 {
-    Prepared,
     Applying,
     Issued,
     Completed,
@@ -64,10 +63,6 @@ public sealed record TailscaleLoginChallenge(Guid OperationId, string Authentica
 }
 
 // Server-side operation contract. The Helper never receives these records.
-public sealed record TailscaleLoginPrepareRequest(Guid OperationId);
-
-public sealed record TailscaleLoginExecuteRequest(bool Confirmed);
-
 public sealed record TailscaleLoginOperation(Guid OperationId, TailscaleLoginState State, string ExpectedRevision,
     DateTimeOffset ExpiresAt, DateTimeOffset UpdatedAt, string? ProblemCode = null, TailscaleLoginClosure? Closure = null);
 

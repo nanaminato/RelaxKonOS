@@ -49,9 +49,14 @@ public sealed class TailscaleOperationJournal
         using var command = connection.CreateCommand();
         command.CommandText = "SELECT document FROM operations WHERE id = $id";
         command.Parameters.AddWithValue("$id", id.ToString("D"));
-        return command.ExecuteScalar() is byte[] bytes
-            ? JsonSerializer.Deserialize(_protector.Unprotect(bytes), TailscaleJournalJsonContext.Format.StoredTailscaleOperation)
-                ?? throw new InvalidDataException("tailscale.operation.invalid_record") : null;
+        if (command.ExecuteScalar() is not byte[] bytes) return null;
+        var stored = JsonSerializer.Deserialize(_protector.Unprotect(bytes),
+            TailscaleJournalJsonContext.Format.StoredTailscaleOperation);
+        if (stored?.Operation?.OperationId != id || stored.Review?.Request.OperationId != id ||
+            stored.Review.Request.Action == "login" ||
+            stored.Review.ExpiresAt != stored.Operation.ExpiresAt)
+            throw new InvalidDataException("tailscale.invalid_record");
+        return stored;
     }
 
     internal void Save(StoredTailscaleOperation stored)
@@ -88,5 +93,5 @@ public sealed class TailscaleOperationJournal
 
 internal sealed record TailscaleRecoveryPlan(Guid SessionId, string ExpectedRevision, DateTimeOffset ExpiresAt);
 internal sealed record StoredTailscaleOperation(TailscaleOperationOwner Owner, Guid SessionId, TailscaleOperation Operation, TailscaleControlSnapshot Baseline,
-    TailscaleRecoveryPlan? RecoveryPlan = null, TailscaleCloseRequest? ClosingRequest = null,
-    TailscaleScopedPlan? Review = null);
+    [property: System.Text.Json.Serialization.JsonRequired] TailscaleScopedPlan Review,
+    TailscaleRecoveryPlan? RecoveryPlan = null, TailscaleCloseRequest? ClosingRequest = null);

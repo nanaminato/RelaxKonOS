@@ -40,9 +40,9 @@ internal static class TailscaleRecoveryChecks
             var principal=new ClaimsPrincipal(new ClaimsIdentity([.. TailscaleTestIdentity.Session(), new("sub",actor)],"test"));
             var other=new ClaimsPrincipal(new ClaimsIdentity([.. TailscaleTestIdentity.Session(), new("sub",Guid.NewGuid().ToString("D"))],"test"));
             var request=new TailscalePrepareRequest(Guid.NewGuid(),native.Snapshot.Revision,TailscaleAction.Connect);
-            await coordinator.PrepareAsync(principal,request,default);
+            var connect = TailscaleReviewedFixture.Plan("connect", request.OperationId);
             native.Fail=true;
-            var unknown=await coordinator.ExecuteAsync(principal,request.OperationId,true,default);
+            var unknown=await coordinator.ExecuteReviewedAsync(principal, connect, _ => Task.FromResult(request.ExpectedRevision), default);
             Check(unknown.State==TailscaleOperationState.Unknown && unknown.Closure is null && native.Executions==1);
             string Evidence(string suffix)=>Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(Path.Combine(helperRoot,request.OperationId.ToString("N")+"."+suffix+".json"))));
             var intentHash=Evidence("intent");var resultHash=Evidence("result");
@@ -53,8 +53,11 @@ internal static class TailscaleRecoveryChecks
             grants.Allowed=true; native.Quiet=false;
             var blocked=await coordinator.ReadRecoveryAsync(principal,request.OperationId,default);
             Check(!blocked.CanClose && blocked.ProblemCode=="tailscale.recovery.cli_active" && blocked.ExpiresAt is null);
+            Task<TailscaleOperation> Close(ClaimsPrincipal user, TailscaleCloseRequest review) =>
+                coordinator.CloseReviewedAsync(user,review.OperationId,
+                    (revision,_,_) => Task.FromResult(revision == review.ExpectedRevision),default);
             var close=new TailscaleCloseRequest(request.OperationId,native.Snapshot.Revision,true);
-            await Reject(()=>coordinator.CloseAsync(principal,close,default),409,"tailscale.recovery.preview_required");
+            await Reject(()=>Close(principal,close),409,"tailscale.recovery.preview_required");
             native.Quiet=true;native.Drift=true;
             blocked=await coordinator.ReadRecoveryAsync(principal,request.OperationId,default);
             Check(!blocked.CanClose && blocked.ProblemCode=="tailscale.recovery.observation_changed");
@@ -62,25 +65,25 @@ internal static class TailscaleRecoveryChecks
             var ready=await coordinator.ReadRecoveryAsync(principal,request.OperationId,default);
             Check(ready.CanClose && ready.Observation is not null && ready.ExpiresAt>DateTimeOffset.UtcNow && native.Executions==1);
             close=close with { ExpectedRevision=ready.Observation!.Revision };
-            await Reject(()=>coordinator.CloseAsync(principal,close with { Confirmed=false },default),400,"tailscale.confirmation_required");
-            await Reject(()=>coordinator.CloseAsync(principal,close with { ExpectedRevision=new('C',64) },default),409,"tailscale.recovery.preview_required");
-            await Reject(()=>coordinator.CloseAsync(TailscaleTestIdentity.Replace(principal,"sid"),close,default),
+            await Reject(()=>coordinator.CloseReviewedAsync(principal,Guid.Empty,(_,_,_)=>Task.FromResult(true),default),400,"tailscale.confirmation_required");
+            await Reject(()=>Close(principal,close with { ExpectedRevision=new('C',64) }),409,"tailscale.recovery.preview_required");
+            await Reject(()=>Close(TailscaleTestIdentity.Replace(principal,"sid"),close),
                 409,"tailscale.recovery.preview_required");
             var stored=journal.Read(request.OperationId)!;
             journal.Save(stored with { RecoveryPlan=stored.RecoveryPlan! with { ExpiresAt=DateTimeOffset.UtcNow.AddSeconds(-1) } });
-            await Reject(()=>coordinator.CloseAsync(principal,close,default),409,"tailscale.recovery.preview_required");
+            await Reject(()=>Close(principal,close),409,"tailscale.recovery.preview_required");
             ready=await coordinator.ReadRecoveryAsync(principal,request.OperationId,default);
             native.OnRead=()=>grants.Allowed=false;
-            await Reject(()=>coordinator.CloseAsync(principal,close,default),403,"tailscale.elevation_required");
+            await Reject(()=>Close(principal,close),403,"tailscale.elevation_required");
             Check(!File.Exists(Path.Combine(helperRoot,request.OperationId.ToString("N")+".closed.json")));
             native.OnRead=null;grants.Allowed=true;
             native.Snapshot=native.Snapshot with { Revision=new('E',64) };
-            await Reject(()=>coordinator.CloseAsync(principal,close,default),409,"tailscale.recovery.not_ready");
+            await Reject(()=>Close(principal,close),409,"tailscale.recovery.not_ready");
             ready=await coordinator.ReadRecoveryAsync(principal,request.OperationId,default);
             close=close with { ExpectedRevision=ready.Observation!.Revision };
             transport.BeforeClose=()=>Check(journal.Read(request.OperationId)?.ClosingRequest==close);
             transport.DropCloseReply=true;
-            await Reject(()=>coordinator.CloseAsync(principal,close,default),503,"tailscale.recovery.unavailable");
+            await Reject(()=>Close(principal,close),503,"tailscale.recovery.unavailable");
             Check(native.Executions==1 && Evidence("intent")==intentHash && Evidence("result")==resultHash);
             var reads=native.Reads;
             var reopened=new TailscaleOperationCoordinator(new(environment,protection),host,grants);
@@ -88,7 +91,8 @@ internal static class TailscaleRecoveryChecks
             Check(closed.State==TailscaleOperationState.Unknown && closed.ProblemCode==unknown.ProblemCode && closed.Closure?.Actor==actor);
             Check(closed.Closure?.OperationId==request.OperationId && closed.Closure.Observation.Revision==close.ExpectedRevision && native.Reads==reads);
             var closedHash=Evidence("closed");
-            Check(await reopened.CloseAsync(principal,close,default)==closed && native.Reads==reads && native.Executions==1);
+            await Reject(()=>reopened.CloseReviewedAsync(principal,close.OperationId,(_,_,_)=>Task.FromResult(true),default),409,"tailscale.recovery.preview_required");
+            Check(native.Reads==reads && native.Executions==1);
             Check(Evidence("closed")==closedHash);
             Check((await reopened.ReadRecoveryAsync(principal,request.OperationId,default)).Closure==closed.Closure && native.Reads==reads);
             Check((await host.ReadAsync(default)).CanControl);
@@ -104,15 +108,16 @@ internal static class TailscaleRecoveryChecks
             Check(Evidence("intent")==intentHash && Evidence("result")==resultHash && Evidence("closed")==closedHash);
             native.Fail=false;
             var next=new TailscalePrepareRequest(Guid.NewGuid(),native.Snapshot.Revision,TailscaleAction.Connect);
-            await reopened.PrepareAsync(principal,next,default);
-            Check((await reopened.ExecuteAsync(principal,next.OperationId,true,default)).State==TailscaleOperationState.Applied && native.Executions==2);
+            var nextPlan = TailscaleReviewedFixture.Plan("connect", next.OperationId);
+            Check((await reopened.ExecuteReviewedAsync(principal, nextPlan, _ => Task.FromResult(next.ExpectedRevision), default)).State==TailscaleOperationState.Applied && native.Executions==2);
             await Reject(()=>reopened.ReadRecoveryAsync(principal,next.OperationId,default),409,"tailscale.recovery.state_invalid");
             Check((await reopened.GetAsync(principal,request.OperationId,default)).State==TailscaleOperationState.Unknown);
             transport.BeforeClose=null;
-            var interrupted=new TailscalePrepareRequest(Guid.NewGuid(),native.Snapshot.Revision,TailscaleAction.Configure,new(false,true));
-            await reopened.PrepareAsync(principal,interrupted,default);
-            stored=journal.Read(interrupted.OperationId)!;
-            journal.Save(stored with { Operation=stored.Operation with { State=TailscaleOperationState.Applying } });
+            var interrupted = new TailscalePrepareRequest(Guid.NewGuid(),native.Snapshot.Revision,TailscaleAction.Disconnect);
+            var interruptedPlan = TailscaleReviewedFixture.Plan("disconnect",interrupted.OperationId);
+            stored=journal.Read(next.OperationId)!;
+            journal.Save(stored with { Review=interruptedPlan.Plan, Operation=stored.Operation with {
+                OperationId=interrupted.OperationId, Action=interrupted.Action, ExpiresAt=interruptedPlan.Plan.ExpiresAt, State=TailscaleOperationState.Applying } });
             File.WriteAllText(Path.Combine(helperRoot,interrupted.OperationId.ToString("N")+".intent.json"),JsonSerializer.Serialize(interrupted));
             Check((await reopened.GetAsync(principal,interrupted.OperationId,default)).State==TailscaleOperationState.Unknown);
             native.Quiet=false;
@@ -123,10 +128,11 @@ internal static class TailscaleRecoveryChecks
             var timed=new TailscaleOperationCoordinator(journal,host,grants,clock);
             var expiringPreview=await timed.ReadRecoveryAsync(principal,interrupted.OperationId,default);
             native.OnRead=()=>clock.UtcNow=expiringPreview.ExpiresAt!.Value;
-            await Reject(()=>timed.CloseAsync(principal,new(interrupted.OperationId,expiringPreview.Observation!.Revision,true),default),409,"tailscale.recovery.preview_required");
+            await Reject(()=>timed.CloseReviewedAsync(principal,interrupted.OperationId,(_,_,_)=>Task.FromResult(true),default),409,"tailscale.recovery.preview_required");
             native.OnRead=null;
             Check(journal.Read(interrupted.OperationId)!.ClosingRequest is null && !File.Exists(Path.Combine(helperRoot,interrupted.OperationId.ToString("N")+".closed.json")));
-            var interruptedClosed=await reopened.CloseAsync(principal,new(interrupted.OperationId,interruptedPreview.Observation!.Revision,true),default);
+            var interruptedClosed=await reopened.CloseReviewedAsync(principal,interrupted.OperationId,
+                (rev,deadline,_)=>Task.FromResult(rev==expiringPreview.Observation!.Revision && deadline==expiringPreview.ExpiresAt),default);
             Check(interruptedClosed.State==TailscaleOperationState.Unknown && interruptedClosed.Closure is not null && native.Executions==2);
             Check(!File.Exists(Path.Combine(helperRoot,interrupted.OperationId.ToString("N")+".result.json")));
             var closurePath=Path.Combine(helperRoot,request.OperationId.ToString("N")+".closed.json");
@@ -142,7 +148,7 @@ internal static class TailscaleRecoveryChecks
     }
     private sealed class Native:ITailscaleNativeControl
     {
-        internal TailscaleControlSnapshot Snapshot=new(new('A',64),false,true,new(true,false),true);
+        internal TailscaleControlSnapshot Snapshot=new(new('A',64),false,true,true,Preferences:new(true,false,false,null,false,false,false,false));
         internal int Reads,Executions;
         internal bool Quiet=true,Fail,Drift;
         internal Action? OnRead;
@@ -156,7 +162,7 @@ internal static class TailscaleRecoveryChecks
         public Task<bool> ApplyAsync(TailscalePrepareRequest request,CancellationToken ct)
         {
             Executions++;if(Fail) throw new IOException("private native diagnostics");
-            Snapshot=Snapshot with { Connected=request.Action==TailscaleAction.Connect,Configuration=request.Configuration??Snapshot.Configuration,Revision=new('B',64) };
+            Snapshot=Snapshot with { Connected=request.Action==TailscaleAction.Connect, Revision=new('B',64) };
             return Task.FromResult(true);
         }
     }

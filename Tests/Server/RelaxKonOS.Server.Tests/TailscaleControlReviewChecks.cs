@@ -10,7 +10,7 @@ internal sealed class TailscaleControlReviewChecks : ITailscaleNodeReader
         new string('A', 64), new("observed", "1.0", "Stopped", new("node", "host", "dns", [], false, false),
             [], TailnetName: "net", Account: new("user", "owner")), true, false);
     private TailscaleControlSnapshot control = new(new string('B', 64), false, true,
-        new(true, true), true, Preferences: new(true, true, false, null, false, false, false, false));
+        true, Preferences: new(true, true, false, null, false, false, false, false));
     private readonly TailscaleLoginObservation login = new(new string('C', 64), new string('D', 64), "NeedsLogin", true);
     private Action? during;
     private int controls, logins;

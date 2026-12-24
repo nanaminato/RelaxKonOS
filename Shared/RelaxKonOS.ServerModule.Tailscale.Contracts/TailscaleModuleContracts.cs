@@ -27,16 +27,12 @@ public interface ITailscaleManager
 
 public interface ITailscaleControl
 {
-    Task<TailscaleControlSnapshot> ReadAsync(ClaimsPrincipal principal, CancellationToken ct);
-    Task<TailscaleOperation> PrepareAsync(ClaimsPrincipal principal, TailscalePrepareRequest request, CancellationToken ct);
     Task<TailscaleOperation> ExecuteReviewedAsync(ClaimsPrincipal principal, TailscaleScopedExecution execution,
         Func<CancellationToken, Task<string>> revalidate, CancellationToken ct);
-    Task<TailscaleOperation> ExecuteAsync(ClaimsPrincipal principal, Guid operationId, bool confirmed, CancellationToken ct);
     Task<TailscaleOperation> GetAsync(ClaimsPrincipal principal, Guid operationId, CancellationToken ct);
     Task<TailscaleRecoverySnapshot> ReadRecoveryAsync(ClaimsPrincipal principal, Guid operationId, CancellationToken ct);
     Task<TailscaleOperation> CloseReviewedAsync(ClaimsPrincipal principal, Guid operationId,
         Func<string, DateTimeOffset, CancellationToken, Task<bool>> verify, CancellationToken ct);
-    Task<TailscaleOperation> CloseAsync(ClaimsPrincipal principal, TailscaleCloseRequest request, CancellationToken ct);
 }
 
 public interface ITailscaleControlHost
@@ -57,17 +53,13 @@ public sealed class TailscaleControlException(int statusCode, string problemCode
 
 public interface ITailscaleLogin
 {
-    Task<TailscaleLoginOperation> PrepareAsync(ClaimsPrincipal principal, TailscaleLoginPrepareRequest request, CancellationToken ct);
     Task<TailscaleLoginOperation> ExecuteReviewedAsync(ClaimsPrincipal principal, TailscaleScopedExecution execution,
         Func<CancellationToken, Task<string>> revalidate, CancellationToken ct);
-    Task<TailscaleLoginOperation> ExecuteAsync(ClaimsPrincipal principal, Guid operationId, bool confirmed, CancellationToken ct);
     Task<TailscaleLoginOperation> GetAsync(ClaimsPrincipal principal, Guid operationId, CancellationToken ct);
     Task<TailscaleLoginChallengeResponse> ReadReviewedChallengeAsync(ClaimsPrincipal principal, Guid operationId, string scopeRef, CancellationToken ct);
-    Task<TailscaleLoginChallengeResponse> ReadChallengeAsync(ClaimsPrincipal principal, Guid operationId, CancellationToken ct);
     Task<TailscaleLoginRecoverySnapshot> ReadRecoveryAsync(ClaimsPrincipal principal, Guid operationId, CancellationToken ct);
     Task<TailscaleLoginOperation> CloseReviewedAsync(ClaimsPrincipal principal, Guid operationId,
         Func<string, DateTimeOffset, CancellationToken, Task<bool>> verify, CancellationToken ct);
-    Task<TailscaleLoginOperation> CloseAsync(ClaimsPrincipal principal, TailscaleLoginCloseRequest request, CancellationToken ct);
 }
 
 public interface ITailscaleLoginHost

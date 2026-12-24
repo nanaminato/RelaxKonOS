@@ -30,153 +30,111 @@ internal static class TailscaleControlChecks
             var coordinator = new TailscaleOperationCoordinator(journal, host, grants);
             var principal = new ClaimsPrincipal(new ClaimsIdentity([.. TailscaleTestIdentity.Session(), new("sub", Guid.NewGuid().ToString())], "test"));
             var other = new ClaimsPrincipal(new ClaimsIdentity([.. TailscaleTestIdentity.Session(), new("sub", Guid.NewGuid().ToString())], "test"));
-            TailscalePrepareRequest Request(TailscaleAction action = TailscaleAction.Connect) =>
-                new(Guid.NewGuid(), host.Snapshot.Revision, action);
+            var plan = TailscaleReviewedFixture.Plan("connect");
+            var id = plan.Plan.Request.OperationId;
+            var original = host.Snapshot.Revision;
+            Task<string> Verify(CancellationToken _) => Task.FromResult(original);
+            Task<TailscaleOperation> Submit(TailscaleScopedExecution reviewed, CancellationToken ct = default) =>
+                coordinator.ExecuteReviewedAsync(principal,reviewed,_ => Task.FromResult(host.Snapshot.Revision),ct);
             var duplicate = new ClaimsIdentity(principal.Identity!);
             duplicate.AddClaim(new Claim("device_id", Guid.NewGuid().ToString()));
-            await Reject(() => coordinator.PrepareAsync(new ClaimsPrincipal(duplicate), Request(), default),
-                401, "tailscale.unauthenticated");
-            await Reject(() => coordinator.PrepareAsync(new ClaimsPrincipal(), Request(), default), 401, "tailscale.unauthenticated");
-            await Reject(() => coordinator.PrepareAsync(principal, Request() with { OperationId = Guid.Empty }, default), 400, "tailscale.invalid_request");
-            await Reject(() => coordinator.PrepareAsync(principal, Request() with { ExpectedRevision = "bad" }, default), 400, "tailscale.invalid_request");
-            await Reject(() => coordinator.PrepareAsync(principal, Request() with { Action = (TailscaleAction)99 }, default), 400, "tailscale.invalid_request");
-            await Reject(() => coordinator.PrepareAsync(principal, Request() with { Configuration = new(true, true) }, default), 400, "tailscale.invalid_request");
-            await Reject(() => coordinator.PrepareAsync(principal, Request(TailscaleAction.Configure), default), 400, "tailscale.invalid_request");
+            foreach (var invalid in new[] { new ClaimsPrincipal(duplicate), new ClaimsPrincipal() })
+                await Reject(() => coordinator.ExecuteReviewedAsync(invalid,plan,Verify,default),401,"tailscale.unauthenticated");
+            await Reject(() => Submit(plan with { Confirmed=false }),400,"tailscale.confirmation_required");
+            await Reject(() => Submit(TailscaleReviewedFixture.Plan("login")),400,"tailscale.invalid_request");
             grants.Allowed = false;
-            await Reject(() => coordinator.PrepareAsync(principal, Request(), default), 403, "tailscale.elevation_required");
-            Check(host.Reads == 0 && host.Executions == 0);
+            await Reject(() => Submit(plan),403,"tailscale.elevation_required");
+            Check(host.Reads == 0);
             grants.Allowed = true;
-            await Reject(() => coordinator.PrepareAsync(principal, Request() with { ExpectedRevision = new('B', 64) }, default), 409, "tailscale.revision_conflict");
-            host.Snapshot = host.Snapshot with { Authenticated = false };
-            await Reject(() => coordinator.PrepareAsync(principal, Request(), default), 409, "tailscale.login_required");
-            host.Snapshot = host.Snapshot with { Authenticated = true, CanControl = false };
-            await Reject(() => coordinator.PrepareAsync(principal, Request(), default), 409, "tailscale.control_unavailable");
-            host.Snapshot = host.Snapshot with { CanControl = true };
-            var revokeDuringRead = Request();
-            await coordinator.PrepareAsync(principal, revokeDuringRead, default);
+            host.Snapshot = host.Snapshot with { Authenticated=false };
+            await Reject(() => Submit(plan),409,"tailscale.login_required");
+            host.Snapshot = host.Snapshot with { Authenticated=true,CanControl=false };
+            await Reject(() => Submit(plan),409,"tailscale.control_unavailable");
+            host.Snapshot = host.Snapshot with { CanControl=true };
             host.OnRead = () => grants.Allowed = false;
-            await Reject(() => coordinator.ExecuteAsync(principal, revokeDuringRead.OperationId, true, default), 403, "tailscale.elevation_required");
-            Check(host.Executions == 0 && journal.Read(revokeDuringRead.OperationId)!.Operation.State == TailscaleOperationState.Prepared);
+            await Reject(() => Submit(plan),403,"tailscale.elevation_required");
+            Check(host.Executions == 0 && journal.Read(id) == null);
             host.OnRead = null;
             grants.Allowed = true;
             using (var held = await journal.AcquireAsync(default))
             using (var cancelled = new CancellationTokenSource(50))
             {
-                try { await coordinator.PrepareAsync(principal, Request(), cancelled.Token); throw new Exception("Lock wait ignored cancellation"); }
+                try { await Submit(plan,cancelled.Token); throw new Exception("Lock wait ignored cancellation"); }
                 catch (OperationCanceledException) { Check(host.Executions == 0); }
             }
-            var request = Request();
-            var prepared = await coordinator.PrepareAsync(principal, request, default);
-            var persisted = journal.Read(request.OperationId)!;
-            Check(JsonSerializer.SerializeToUtf8Bytes(persisted, RelaxKonOsJsonOptions.Default)
-                .SequenceEqual(JsonSerializer.SerializeToUtf8Bytes(persisted, TailscaleJournalJsonContext.Format.StoredTailscaleOperation)));
-            Check(prepared.State == TailscaleOperationState.Prepared && host.Executions == 0);
-            foreach (var key in new[] { "device_id", "workspace_id", "sid" })
-            {
-                var foreign = TailscaleTestIdentity.Replace(principal, key);
-                await Reject(() => coordinator.ExecuteAsync(foreign, request.OperationId, true, default), 404, "tailscale.operation.not_found");
-                if (key == "sid") Check(await coordinator.GetAsync(foreign, request.OperationId, default) == prepared);
-                else await Reject(() => coordinator.GetAsync(foreign, request.OperationId, default), 404, "tailscale.operation.not_found");
-            }
-            Check(host.Executions == 0);
-            Check(await coordinator.PrepareAsync(principal, request, default) == prepared);
-            await Reject(() => coordinator.PrepareAsync(principal, request with { Action = TailscaleAction.Disconnect }, default), 409, "tailscale.idempotency_conflict");
-            await Reject(() => coordinator.GetAsync(other, request.OperationId, default), 404, "tailscale.operation.not_found");
-            await Reject(() => coordinator.ExecuteAsync(principal, request.OperationId, false, default), 400, "tailscale.confirmation_required");
-            grants.Allowed = false;
-            await Reject(() => coordinator.ExecuteAsync(principal, request.OperationId, true, default), 403, "tailscale.elevation_required");
-            Check(host.Executions == 0);
-            grants.Allowed = true;
-            host.Snapshot = host.Snapshot with { Revision = new('B', 64) };
-            await Reject(() => coordinator.ExecuteAsync(principal, request.OperationId, true, default), 409, "tailscale.revision_conflict");
-            host.Snapshot = host.Snapshot with { Revision = request.ExpectedRevision };
+            host.Snapshot = host.Snapshot with { Revision = new('B',64) };
+            await Reject(() => coordinator.ExecuteReviewedAsync(principal,plan,Verify,default),409,"tailscale.revision_conflict");
+            host.Snapshot = host.Snapshot with { Revision=original };
             using var cancellation = new CancellationTokenSource();
             host.OnExecute = () =>
             {
-                // Prove the durability ordering using a separately opened database connection.
-                Check(journal.Read(request.OperationId)?.Operation.State == TailscaleOperationState.Applying);
+                Check(journal.Read(id)?.Operation.State == TailscaleOperationState.Applying);
                 cancellation.Cancel();
             };
-            var applied = await coordinator.ExecuteAsync(principal, request.OperationId, true, cancellation.Token);
+            var applied = await Submit(plan,cancellation.Token);
             Check(applied.State == TailscaleOperationState.Applied && host.Executions == 1 && !host.LastToken.CanBeCanceled);
-            Check(await coordinator.ExecuteAsync(principal, request.OperationId, true, default) == applied && host.Executions == 1);
-            var reopened = new TailscaleOperationCoordinator(new(environment, protection), host, grants);
-            Check(await reopened.GetAsync(principal, request.OperationId, default) == applied);
-            Check(await reopened.ExecuteAsync(principal, request.OperationId, true, default) == applied && host.Executions == 1);
+            var persisted = journal.Read(id)!;
+            Check(persisted.Review == plan.Plan);
+            Check(JsonSerializer.SerializeToUtf8Bytes(persisted, RelaxKonOsJsonOptions.Default)
+                .SequenceEqual(JsonSerializer.SerializeToUtf8Bytes(persisted, TailscaleJournalJsonContext.Format.StoredTailscaleOperation)));
+            foreach (var key in new[] { "device_id", "workspace_id", "sid" })
+            {
+                var foreign = TailscaleTestIdentity.Replace(principal,key);
+                await Reject(() => coordinator.ExecuteReviewedAsync(foreign,plan,Verify,default),409,"tailscale.idempotency_conflict");
+                if (key == "sid") Check(await coordinator.GetAsync(foreign,id,default) == applied);
+                else await Reject(() => coordinator.GetAsync(foreign,id,default),404,"tailscale.operation.not_found");
+            }
+            await Reject(() => Submit(TailscaleReviewedFixture.Plan("disconnect",id)),409,"tailscale.idempotency_conflict");
+            await Reject(() => coordinator.GetAsync(other,id,default),404,"tailscale.operation.not_found");
+            Check(await Submit(plan) == applied && host.Executions == 1);
+            var reopened = new TailscaleOperationCoordinator(new(environment,protection),host,grants);
+            Check(await reopened.GetAsync(principal,id,default) == applied);
+            Check(await reopened.ExecuteReviewedAsync(principal,plan,Verify,default) == applied && host.Executions == 1);
             Check(!System.Text.Encoding.UTF8.GetString(File.ReadAllBytes(Path.Combine(folder.FullName, "data", "tailscale-operations", "operations.db"))).Contains(principal.FindFirst("sub")!.Value));
             host.OnExecute = null;
             // Two equal concurrent submissions share one mutation and one immutable result.
-            var concurrent = Request(TailscaleAction.Disconnect);
-            await coordinator.PrepareAsync(principal, concurrent, default);
-            var results = await Task.WhenAll(coordinator.ExecuteAsync(principal, concurrent.OperationId, true, default),
-                reopened.ExecuteAsync(principal, concurrent.OperationId, true, default));
+            var concurrent = TailscaleReviewedFixture.Plan("disconnect");
+            var results = await Task.WhenAll(Submit(concurrent),reopened.ExecuteReviewedAsync(principal,concurrent,
+                _ => Task.FromResult(host.Snapshot.Revision),default));
             Check(results[0] == results[1] && host.Executions == 2);
-            // Lost replies stay unknown even if a later read appears to match the requested intent.
-            var unknown = Request();
-            await coordinator.PrepareAsync(principal, unknown, default);
+            var unknown = TailscaleReviewedFixture.Plan("connect");
             host.Throw = true;
-            Check((await coordinator.ExecuteAsync(principal, unknown.OperationId, true, default)).State == TailscaleOperationState.Unknown);
+            Check((await Submit(unknown)).State == TailscaleOperationState.Unknown);
             var executions = host.Executions;
-            Check((await reopened.ExecuteAsync(principal, unknown.OperationId, true, default)).State == TailscaleOperationState.Unknown && host.Executions == executions);
+            Check((await reopened.ExecuteReviewedAsync(principal,unknown,Verify,default)).State == TailscaleOperationState.Unknown && host.Executions == executions);
             host.Throw = false;
-            var interrupted = Request();
-            await coordinator.PrepareAsync(principal, interrupted, default);
-            var stored = journal.Read(interrupted.OperationId)!;
-            journal.Save(stored with { Operation = stored.Operation with { State = TailscaleOperationState.Applying } });
-            var receipt = await reopened.GetAsync(principal, interrupted.OperationId, default);
+            var stored = journal.Read(unknown.Plan.Request.OperationId)!;
+            journal.Save(stored with { Operation = stored.Operation with { State=TailscaleOperationState.Applying } });
+            var receipt = await reopened.GetAsync(principal,unknown.Plan.Request.OperationId,default);
             Check(receipt.State == TailscaleOperationState.Unknown && receipt.ProblemCode == "tailscale.operation.interrupted");
-            Check((await coordinator.ExecuteAsync(principal, interrupted.OperationId, true, default)).State == TailscaleOperationState.Unknown && host.Executions == executions);
-            var expired = Request();
-            await coordinator.PrepareAsync(principal, expired, default);
-            stored = journal.Read(expired.OperationId)!;
-            journal.Save(stored with { Operation = stored.Operation with { ExpiresAt = DateTimeOffset.UtcNow.AddMinutes(-1) } });
-            Check((await reopened.ExecuteAsync(principal, expired.OperationId, true, default)).ProblemCode == "tailscale.plan_expired" && host.Executions == executions);
-            var mismatched = Request();
-            await coordinator.PrepareAsync(principal, mismatched, default);
+            Check((await Submit(unknown)).State == TailscaleOperationState.Unknown && host.Executions == executions);
+            await Reject(() => Submit(TailscaleReviewedFixture.Plan("connect",expires:DateTimeOffset.UtcNow.AddMinutes(-1))),409,"tailscale.plan_expired");
             host.WrongIdentity = true;
-            Check((await coordinator.ExecuteAsync(principal, mismatched.OperationId, true, default)).State == TailscaleOperationState.Unknown);
+            Check((await Submit(TailscaleReviewedFixture.Plan("connect"))).State == TailscaleOperationState.Unknown);
             host.WrongIdentity = false;
-            var config = Request(TailscaleAction.Configure) with { Configuration = new(false, true) };
-            await coordinator.PrepareAsync(principal, config, default);
-            Check((await coordinator.ExecuteAsync(principal, config.OperationId, true, default)).State == TailscaleOperationState.Applied && host.Snapshot.Configuration == config.Configuration);
             // The extended official preference set shares the same revision and verified readback.
             var preferences = new TailscalePreferences(true, false, true, "100.64.0.9", true, false, true, false);
-            var preferenceRequest = Request(TailscaleAction.ConfigurePreferences) with { Preferences = preferences };
-            await coordinator.PrepareAsync(principal, preferenceRequest, default);
-            Check((await coordinator.ExecuteAsync(principal, preferenceRequest.OperationId, true, default)).State == TailscaleOperationState.Applied
-                && host.Snapshot.Preferences == preferences);
-            await Reject(() => coordinator.PrepareAsync(principal, Request(TailscaleAction.ConfigurePreferences), default), 400, "tailscale.invalid_request");
-            await Reject(() => coordinator.PrepareAsync(principal, Request(TailscaleAction.Configure) with
-                { Configuration = new(true, true), Preferences = preferences }, default), 400, "tailscale.invalid_request");
-            await Reject(() => coordinator.PrepareAsync(principal, Request(TailscaleAction.ConfigurePreferences) with
-                { Preferences = preferences with { ExitNode = "not-an-ip" } }, default), 400, "tailscale.invalid_request");
-            var wrongReadback = Request(TailscaleAction.Configure) with { Configuration = new(true, false) };
-            await coordinator.PrepareAsync(principal, wrongReadback, default);
+            TailscaleScopedExecution Change(TailscalePreferences desired) =>
+                TailscaleReviewedFixture.Plan("preferences",previous:host.Snapshot.Preferences,desired:desired);
+            Check((await Submit(Change(preferences))).State == TailscaleOperationState.Applied && host.Snapshot.Preferences == preferences);
+            await Reject(() => Submit(Change(preferences with { ExitNode="bad" })),409,"tailscale.revision_conflict");
             host.WrongReadback = true;
-            Check((await coordinator.ExecuteAsync(principal, wrongReadback.OperationId, true, default)).State == TailscaleOperationState.Unknown);
+            Check((await Submit(Change(preferences with { ShieldsUp=false }))).State == TailscaleOperationState.Unknown);
             host.WrongReadback = false;
-            var unrelated = Request(TailscaleAction.Disconnect);
-            await coordinator.PrepareAsync(principal, unrelated, default);
             host.ChangeUnrelated = true;
-            Check((await coordinator.ExecuteAsync(principal, unrelated.OperationId, true, default)).State == TailscaleOperationState.Unknown);
+            Check((await Submit(TailscaleReviewedFixture.Plan("disconnect"))).State == TailscaleOperationState.Unknown);
             var clock = new TailscaleControlTestClock();
             var timed = new TailscaleOperationCoordinator(journal,host,grants,clock);
             host.ChangeUnrelated = false; host.Snapshot = host.Snapshot with { Connected = false };
-            var expiresDuringRead = Request();
-            var expiring = await timed.PrepareAsync(principal,expiresDuringRead,default);
+            var expiring = TailscaleReviewedFixture.Plan("connect");
             var executionsBeforeExpiry = host.Executions;
-            host.OnRead = () => clock.UtcNow = expiring.ExpiresAt;
-            var expiredAfterRead = await timed.ExecuteAsync(principal,expiring.OperationId,true,default);
+            host.OnRead = () => clock.UtcNow = expiring.Plan.ExpiresAt;
+            await Reject(() => timed.ExecuteReviewedAsync(principal,expiring,_ => Task.FromResult(host.Snapshot.Revision),default),409,"tailscale.plan_expired");
             host.OnRead = null;
-            Check(expiredAfterRead.State == TailscaleOperationState.Rejected && expiredAfterRead.ProblemCode == "tailscale.plan_expired" && host.Executions == executionsBeforeExpiry);
-            Check((await timed.GetAsync(principal,expiring.OperationId,default)).State == TailscaleOperationState.Rejected);
-            // Logout is a closed action that proves the signed-out post-state before completing.
-            host.Snapshot = host.Snapshot with { Connected = false, Authenticated = true, CanControl = true };
-            var logout = Request(TailscaleAction.Logout);
-            await coordinator.PrepareAsync(principal, logout, default);
-            var loggedOut = await coordinator.ExecuteAsync(principal, logout.OperationId, true, default);
+            Check(host.Executions == executionsBeforeExpiry && journal.Read(expiring.Plan.Request.OperationId) == null);
+            var loggedOut = await Submit(TailscaleReviewedFixture.Plan("logout"));
             Check(loggedOut.State == TailscaleOperationState.Applied && !host.Snapshot.Authenticated && !host.Snapshot.CanControl);
-            await Reject(() => coordinator.PrepareAsync(principal, Request(TailscaleAction.Logout), default), 409, "tailscale.control_unavailable");
+            await Reject(() => Submit(TailscaleReviewedFixture.Plan("logout")),409,"tailscale.control_unavailable");
             Console.WriteLine($"{count} Tailscale durable control checks passed.");
         }
         finally { folder.Delete(recursive: true); }
@@ -184,7 +142,7 @@ internal static class TailscaleControlChecks
 
     private sealed class ControlHost : ITailscaleControlHost
     {
-        public TailscaleControlSnapshot Snapshot = new(new('A', 64), false, true, new(true, false), true,
+        public TailscaleControlSnapshot Snapshot = new(new('A', 64), false, true, true,
             Preferences: new(true, false, false, null, false, false, false, false), Platform: "linux");
         public int Reads, Executions;
         public CancellationToken LastToken;
@@ -201,13 +159,12 @@ internal static class TailscaleControlChecks
             Executions++; LastToken = cancellationToken; OnExecute?.Invoke();
             if (Throw) throw new IOException("private native diagnostic");
             if (!WrongReadback) Snapshot = Snapshot with {
-                Connected = request.Action is TailscaleAction.Configure or TailscaleAction.ConfigurePreferences ? Snapshot.Connected : request.Action == TailscaleAction.Connect,
+                Connected = request.Action is TailscaleAction.ConfigurePreferences ? Snapshot.Connected : request.Action == TailscaleAction.Connect,
                 Authenticated = request.Action == TailscaleAction.Logout ? false : Snapshot.Authenticated,
                 CanControl = request.Action == TailscaleAction.Logout ? false : Snapshot.CanControl,
-                Configuration = request.Configuration ?? Snapshot.Configuration,
                 Preferences = request.Preferences ?? Snapshot.Preferences,
                 Revision = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(Guid.NewGuid().ToByteArray())) };
-            if (ChangeUnrelated) Snapshot = Snapshot with { Configuration = new(!Snapshot.Configuration.AcceptDns, !Snapshot.Configuration.AcceptRoutes) };
+            if (ChangeUnrelated) Snapshot = Snapshot with { Preferences = Snapshot.Preferences! with { AcceptDns = !Snapshot.Preferences.AcceptDns } };
             return Task.FromResult(new TailscaleControlResult(WrongIdentity ? Guid.NewGuid() : request.OperationId, true, Snapshot));
         }
     }

@@ -5,11 +5,29 @@ using System.Security.Principal;
 using Microsoft.Extensions.Logging.Abstractions;
 using RelaxKonOS.Server.Privileged;
 using RelaxKonOS.Server.Tailscale;
+using RelaxKonOS.Protocol.Tailscale;
 using modulehelper::RelaxKonOS.PrivilegedHelper;
 
 internal static class WindowsTailscalePipeAcceptance
 {
     private const string PipePrefix = "RelaxKonOS.Tailscale.Acceptance.";
+
+    internal static Task ObserveNodeAsync() => WithHelperAsync(async transport =>
+    {
+        var reader = new HelperTailscaleNodeReader(transport);
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(45));
+        var first = await reader.ReadAsync(timeout.Token);
+        var second = await reader.ReadAsync(timeout.Token);
+        first.OnDeserialized();
+        second.OnDeserialized();
+        if (first.Service != second.Service || first.Instance != second.Instance || first.State != second.State ||
+            second.Service == TailscaleServiceState.Unknown ||
+            second.Service == TailscaleServiceState.Absent && second.State != TailscaleNodeState.NotInstalled ||
+            second.Service == TailscaleServiceState.Running && second.Status is null ||
+            second.Service == TailscaleServiceState.Stopped && second.State != TailscaleNodeState.ServiceStopped)
+            throw new InvalidOperationException($"Inconsistent or unavailable Windows node: {second.Service}/{second.State}.");
+        Console.WriteLine($"PASS Windows authenticated node pipe: {second.Service}/{second.State}");
+    });
 
     internal static Task RunAsync() => WithHelperAsync(async transport =>
     {

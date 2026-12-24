@@ -32,13 +32,13 @@ internal static class TailscaleHelperBridgeChecks
             var coordinator = new TailscaleOperationCoordinator(journal, host, grants);
             var principal = new ClaimsPrincipal(new ClaimsIdentity([.. TailscaleTestIdentity.Session(), new("sub", Guid.NewGuid().ToString())], "test"));
             var request = new TailscalePrepareRequest(Guid.NewGuid(), native.Snapshot.Revision, TailscaleAction.Connect);
-            await coordinator.PrepareAsync(principal, request, default);
+            var connect = TailscaleReviewedFixture.Plan("connect", request.OperationId);
             transport.DropReply = true;
-            Check((await coordinator.ExecuteAsync(principal, request.OperationId, true, default)).State == TailscaleOperationState.Unknown && native.Executions == 1);
+            Check((await coordinator.ExecuteReviewedAsync(principal, connect, _ => Task.FromResult(request.ExpectedRevision), default)).State == TailscaleOperationState.Unknown && native.Executions == 1);
             var reopened = new TailscaleOperationCoordinator(new(environment, protection), host, grants);
             var recovered = await reopened.GetAsync(principal, request.OperationId, default);
             Check(recovered.State == TailscaleOperationState.Applied && recovered.ObservedRevision == native.Snapshot.Revision && native.Executions == 1);
-            Check((await reopened.ExecuteAsync(principal, request.OperationId, true, default)) == recovered && native.Executions == 1);
+            Check((await reopened.ExecuteReviewedAsync(principal, connect, _ => Task.FromResult(request.ExpectedRevision), default)) == recovered && native.Executions == 1);
             Check((await host.GetResultAsync(request.OperationId, default))?.Completed == true);
             Check(await host.GetResultAsync(Guid.NewGuid(), default) is null);
             // An incompatible IPC response is never accepted as a control snapshot or receipt.
@@ -48,9 +48,9 @@ internal static class TailscaleHelperBridgeChecks
             catch (TailscaleControlException ex) { Check(ex.ProblemCode == "tailscale.control_unavailable"); }
             transport.WrongVersion = false;
             var next = new TailscalePrepareRequest(Guid.NewGuid(), native.Snapshot.Revision, TailscaleAction.Disconnect);
-            await coordinator.PrepareAsync(principal, next, default);
+            var nextPlan = TailscaleReviewedFixture.Plan("disconnect", next.OperationId);
             native.Fail = true;
-            Check((await coordinator.ExecuteAsync(principal, next.OperationId, true, default)).State == TailscaleOperationState.Unknown);
+            Check((await coordinator.ExecuteReviewedAsync(principal, nextPlan, _ => Task.FromResult(next.ExpectedRevision), default)).State == TailscaleOperationState.Unknown);
             // A new matching live snapshot cannot turn a failed original operation into success.
             native.Snapshot = native.Snapshot with { Connected = false };
             Check((await reopened.GetAsync(principal, next.OperationId, default)).State == TailscaleOperationState.Unknown);
@@ -73,7 +73,7 @@ internal static class TailscaleHelperBridgeChecks
     }
     private sealed class BridgeNative : ITailscaleNativeControl
     {
-        internal TailscaleControlSnapshot Snapshot = new(new('A', 64), false, true, new(true, false), true);
+        internal TailscaleControlSnapshot Snapshot = new(new('A', 64), false, true, true, Preferences: new(true,false,false,null,false,false,false,false));
         internal int Executions;
         internal bool Fail;
         public Task<bool> IsQuiescentAsync(CancellationToken ct) => Task.FromResult(true);
@@ -82,7 +82,7 @@ internal static class TailscaleHelperBridgeChecks
         {
             Executions++;
             if (Fail) throw new IOException("private diagnostic");
-            Snapshot = Snapshot with { Connected = request.Action == TailscaleAction.Connect, Configuration = request.Configuration ?? Snapshot.Configuration, Revision = new('B', 64) };
+            Snapshot = Snapshot with { Connected = request.Action == TailscaleAction.Connect, Revision = new('B', 64) };
             return Task.FromResult(true);
         }
     }

@@ -1,3 +1,9 @@
+using RelaxKonOS.Server.Observations;
+using RelaxKonOS.Server.Storage;
+using RelaxKonOS.Server.UserExecution;
+using RelaxKonOS.Server.HostMode;
+using RelaxKonOS.Server.Identity;
+using RelaxKonOS.Protocol.Common;
 using RelaxKonOS.PrivilegedHelper;
 using RelaxKonOS.ServerModule.Tailscale;
 using RelaxKonOS.ServerModule.Tailscale.Contracts;
@@ -193,8 +199,8 @@ try
     var controlProxy = residentRoot.GetRequiredService<ITailscaleControl>();
     var loginProxy = residentRoot.GetRequiredService<ITailscaleLogin>();
     Check(residentCoordinator.Describe(module.Id)!.State == ModuleResidencyState.Dormant);
-    try { await controlProxy.ReadAsync(new System.Security.Claims.ClaimsPrincipal(new System.Security.Claims.ClaimsIdentity(
-        [.. TailscaleTestIdentity.Session(), new("sub", Guid.NewGuid().ToString())], "test")), default); throw new Exception("Missing Helper was accepted"); }
+    try { await controlProxy.ExecuteReviewedAsync(new System.Security.Claims.ClaimsPrincipal(new System.Security.Claims.ClaimsIdentity(
+        [.. TailscaleTestIdentity.Session(), new("sub", Guid.NewGuid().ToString())], "test")), TailscaleReviewedFixture.Plan("connect"), _ => Task.FromResult(new string('A',64)), default); throw new Exception("Missing Helper was accepted"); }
     catch (TailscaleControlException ex) { Check(ex.ProblemCode == "tailscale.control_unavailable"); }
     try
     {
@@ -299,7 +305,15 @@ webBuilder.Logging.ClearProviders();
 webBuilder.Host.UseDefaultServiceProvider(options => { options.ValidateScopes = true; options.ValidateOnBuild = true; });
 webBuilder.WebHost.UseUrls("http://127.0.0.1:0");
 webBuilder.Services.AddAuthentication("test").AddScheme<Microsoft.AspNetCore.Authentication.AuthenticationSchemeOptions, TestAuthenticationHandler>("test", _ => { });
-webBuilder.Services.AddAuthorization();
+webBuilder.Services.AddAuthorization(AuthenticationServiceRegistration.AddTailscaleObservationPolicy);
+var accounts = new InMemoryUserRepository();
+accounts.Add(new() { Id = Guid.Parse("b192be55-f4ea-4277-9b98-5c95b3be23af"), SecurityVersion = 1 });
+webBuilder.Services.AddSingleton<IUserRepository>(accounts);
+webBuilder.Services.AddSingleton<SessionValidityService>();
+webBuilder.Services.AddSingleton<IServerModeResolver>(new ServerModeResolver(webBuilder.Configuration, UserExecutionBackend.Helper));
+webBuilder.Services.AddSingleton<IUserExecutionContextResolver>(new NoUserExecution());
+webBuilder.Services.AddSingleton(TimeProvider.System);
+webBuilder.Services.AddScoped<ObservationScopeFactory>();
 webBuilder.Services.AddDataProtection().UseEphemeralDataProtectionProvider();
 var grants = new StubGrants();
 webBuilder.Services.AddScoped<RelaxKonOS.Server.Privileged.IHostElevationSessionStore>(_ => grants);
@@ -313,7 +327,7 @@ webBuilder.Services.AddSingleton<ITailscaleLogin>(services => new TailscaleLogin
     new TailscaleLoginJournal(webBuilder.Environment, new EphemeralDataProtectionProvider()), loginHost,
     services.GetRequiredService<ITailscaleControlAuthorization>(),
     () => services.GetRequiredService<ServerRuntimeSettingsStore>().Current.InstanceId));
-webBuilder.Services.AddSingleton<ITailscaleManager>(new TailscaleManager(new StubStatusCommand(new("observed", document.RootElement.GetRawText()))));
+webBuilder.Services.AddSingleton<ITailscaleNodeReader>(new HttpNodeReader(status));
 await using (var web = webBuilder.Build())
 {
     web.UseAuthentication();
@@ -323,106 +337,55 @@ await using (var web = webBuilder.Build())
     using var http = new HttpClient(new HttpClientHandler { UseProxy = false }) { BaseAddress = new Uri(web.Urls.Single()) };
     Check((await http.GetAsync(TailscaleEndpoints.Status)).StatusCode == System.Net.HttpStatusCode.Unauthorized);
     http.DefaultRequestHeaders.Authorization = new("test");
-    var restricted = JsonSerializer.Deserialize<TailscaleStatusDto>(await http.GetStringAsync(TailscaleEndpoints.Status), new JsonSerializerOptions(JsonSerializerDefaults.Web))!;
-    Check(restricted.PeersRestricted && restricted.Peers is null && restricted.Self?.Id == "self");
-    Check(restricted.Account is null && restricted.TailnetName is null && restricted.ExitNode is null
-        && restricted.Self?.Owner is null && restricted.Self?.Tags is null);
-    // Observing the connection snapshot needs authentication only; the peer list and every
-    // mutation still require the fresh HostNetworkChange/host/tailscale grant.
-    var unprivilegedControl = JsonSerializer.Deserialize<TailscaleControlSnapshot>(
-        await http.GetStringAsync(TailscaleEndpoints.Control), new JsonSerializerOptions(JsonSerializerDefaults.Web))!;
-    Check(unprivilegedControl.Revision == controlHost.Snapshot.Revision && unprivilegedControl.CanControl && controlHost.Reads == 1);
-    using (var unprivilegedPlan = await http.PostAsJsonAsync(TailscaleEndpoints.Operations,
-               new TailscalePrepareRequest(Guid.NewGuid(), unprivilegedControl.Revision, TailscaleAction.Connect)))
-        Check(unprivilegedPlan.StatusCode == System.Net.HttpStatusCode.Forbidden && controlHost.Executions == 0);
+    async Task<TailscaleNodeItem> ReadNodeAsync()
+    {
+        var response = await http.GetAsync(TailscaleEndpoints.Status);
+        Check(response.IsSuccessStatusCode && response.Headers.CacheControl?.NoStore == true);
+        var node = JsonSerializer.Deserialize<Observation<TailscaleNodeItem>>(await response.Content.ReadAsStringAsync(),
+            RelaxKonOsJsonOptions.Default)!;
+        Check(node.Summary.Outcome == ObservationOutcome.Complete);
+        return node.Items.Single();
+    }
+    var restricted = await ReadNodeAsync();
+    Check(restricted.IdentitiesRestricted && restricted.Peers is null && restricted.Self is null &&
+        restricted.Account is null && restricted.Network is null && restricted.ScopeRef is null);
+    async Task<TailscaleControlView> ControlAsync() =>
+        (await http.GetFromJsonAsync<TailscaleControlView>(TailscaleEndpoints.Control, RelaxKonOsJsonOptions.Default))!;
+    var restrictedView = await ControlAsync();
+    Check(restrictedView is { Revision: null, ScopeRef: null, Preferences: null } && controlHost.Reads == 0);
+    Check(restrictedView.Actions.All(a => a.Availability == ActionAvailability.Denied && a.ReasonCode == "management_required"));
+    var id = Guid.NewGuid();
+    var request = new TailscaleScopedPrepare(id, new string('A',64), new string('B',64), "disconnect");
+    using var denied = await http.PostAsJsonAsync(TailscaleEndpoints.Operations, request);
+    Check(denied.StatusCode == System.Net.HttpStatusCode.Forbidden && controlHost.Executions == 0);
     grants.Allowed = true;
-    var allowed = JsonSerializer.Deserialize<TailscaleStatusDto>(await http.GetStringAsync(TailscaleEndpoints.Status), new JsonSerializerOptions(JsonSerializerDefaults.Web))!;
-    Check(!allowed.PeersRestricted && allowed.Peers?.Count == 2);
-    Check(allowed.Account?.LoginName == "owner@example.com" && allowed.TailnetName == "example.ts.net" && allowed.ExitNode?.Id == "a");
+    var allowed = await ReadNodeAsync();
+    Check(!allowed.IdentitiesRestricted && allowed.Peers?.Count == 2 && allowed.Self?.Id == "self");
+    Check(allowed.Account?.LoginName == "owner@example.com" && allowed.Network == "example.ts.net"
+        && allowed.Peers.Single(p => p.ExitNode).Id == "a" && allowed.ScopeRef?.Length == 64);
     Check(grants.Target == TailscaleAccess.Resource && grants.Capability == RelaxKonOS.Protocol.Privileged.HostElevationCapability.HostNetworkChange);
-    var controlSnapshot = JsonSerializer.Deserialize<TailscaleControlSnapshot>(await http.GetStringAsync(TailscaleEndpoints.Control), new JsonSerializerOptions(JsonSerializerDefaults.Web))!;
-    Check(controlSnapshot.Revision == controlHost.Snapshot.Revision);
-    var operationId = Guid.NewGuid();
-    var planRequest = new TailscalePrepareRequest(operationId, controlSnapshot.Revision, TailscaleAction.Connect);
-    using var planResponse = await http.PostAsJsonAsync(TailscaleEndpoints.Operations, planRequest);
-    Check(planResponse.IsSuccessStatusCode && controlHost.Executions == 0);
-    var operationPath = TailscaleEndpoints.Operations + "/" + operationId.ToString("D");
-    using var deniedConfirmation = await http.PostAsJsonAsync(operationPath + "/execute", new TailscaleExecuteRequest(false));
-    Check(deniedConfirmation.StatusCode == System.Net.HttpStatusCode.BadRequest && controlHost.Executions == 0);
-    using var appliedResponse = await http.PostAsJsonAsync(operationPath + "/execute", new TailscaleExecuteRequest(true));
-    Check(appliedResponse.IsSuccessStatusCode && controlHost.Executions == 1);
-    var storedOperation = JsonSerializer.Deserialize<TailscaleOperation>(await http.GetStringAsync(operationPath), new JsonSerializerOptions(JsonSerializerDefaults.Web))!;
-    Check(storedOperation.State == TailscaleOperationState.Applied && storedOperation.OperationId == operationId);
-    using var repeated = await http.PostAsJsonAsync(operationPath + "/execute", new TailscaleExecuteRequest(true));
-    Check(repeated.IsSuccessStatusCode && controlHost.Executions == 1);
-    controlHost.FailExecute = true;
-    var unresolvedId = Guid.NewGuid();
-    var unresolvedPath = TailscaleEndpoints.Operations + "/" + unresolvedId.ToString("D");
-    using var unresolvedPlan = await http.PostAsJsonAsync(TailscaleEndpoints.Operations,
-        new TailscalePrepareRequest(unresolvedId, controlHost.Snapshot.Revision, TailscaleAction.Disconnect));
-    using var unresolvedResponse = await http.PostAsJsonAsync(unresolvedPath + "/execute", new TailscaleExecuteRequest(true));
-    Check(unresolvedPlan.IsSuccessStatusCode && unresolvedResponse.IsSuccessStatusCode && controlHost.Executions == 2);
+    var noProof = await ControlAsync();
+    Check(noProof is { Revision: null, ScopeRef: null } &&
+        noProof.Actions.All(a => a.Availability == ActionAvailability.Denied && a.ReasonCode == "recovery_unverified"));
+    using var blocked = await http.PostAsJsonAsync(TailscaleEndpoints.Operations, request with { ScopeRef = allowed.ScopeRef! });
+    Check(blocked.StatusCode == System.Net.HttpStatusCode.Conflict && controlHost.Executions == 0);
+    foreach (var endpoint in new[] { TailscaleEndpoints.Operations, TailscaleEndpoints.LoginOperations })
+    {
+        using var oldPlan = await http.PostAsJsonAsync(endpoint, new { operationId = id, expectedRevision = request.ExpectedRevision, action = "Disconnect" });
+        Check(oldPlan.StatusCode == System.Net.HttpStatusCode.BadRequest);
+        using var oldConfirm = await http.PostAsJsonAsync(endpoint + "/" + id + "/execute", new { confirmed = true });
+        Check(oldConfirm.StatusCode == System.Net.HttpStatusCode.BadRequest);
+        using var oldClose = await http.PostAsJsonAsync(endpoint + "/" + id + "/recovery/close",
+            new { operationId = id, revision = request.ExpectedRevision, confirmed = true });
+        Check(oldClose.StatusCode == System.Net.HttpStatusCode.BadRequest);
+        grants.Allowed = false;
+        Check((await http.GetAsync(endpoint + "/" + id)).StatusCode == System.Net.HttpStatusCode.Forbidden);
+        Check((await http.GetAsync(endpoint + "/" + id + "/recovery")).StatusCode == System.Net.HttpStatusCode.Forbidden);
+        grants.Allowed = true;
+    }
+    Check(controlHost.Executions == 0 && loginHost.Begins == 0);
     http.DefaultRequestHeaders.Authorization = null;
-    Check((await http.GetAsync(unresolvedPath + "/recovery")).StatusCode == System.Net.HttpStatusCode.Unauthorized);
-    http.DefaultRequestHeaders.Authorization = new("test");
-    grants.Allowed = false;
-    Check((await http.GetAsync(unresolvedPath + "/recovery")).StatusCode == System.Net.HttpStatusCode.Forbidden);
-    grants.Allowed = true;
-    var recovery = JsonSerializer.Deserialize<TailscaleRecoverySnapshot>(await http.GetStringAsync(unresolvedPath + "/recovery"), new JsonSerializerOptions(JsonSerializerDefaults.Web))!;
-    Check(recovery.OperationId == unresolvedId && recovery.CanClose && recovery.ExpiresAt > DateTimeOffset.UtcNow);
-    var closeRequest = new TailscaleCloseRequest(unresolvedId, recovery.Observation!.Revision, true);
-    using var unconfirmedClose = await http.PostAsJsonAsync(unresolvedPath + "/recovery/close", closeRequest with { Confirmed = false });
-    Check(unconfirmedClose.StatusCode == System.Net.HttpStatusCode.BadRequest && controlHost.Closures == 0);
-    using var wrongIdentityClose = await http.PostAsJsonAsync(operationPath + "/recovery/close", closeRequest);
-    Check(wrongIdentityClose.StatusCode == System.Net.HttpStatusCode.BadRequest && controlHost.Closures == 0);
-    using var closeResponse = await http.PostAsJsonAsync(unresolvedPath + "/recovery/close", closeRequest);
-    Check(closeResponse.IsSuccessStatusCode && controlHost.Closures == 1);
-    var closedOperation = JsonSerializer.Deserialize<TailscaleOperation>(await http.GetStringAsync(unresolvedPath), new JsonSerializerOptions(JsonSerializerDefaults.Web))!;
-    Check(closedOperation.State == TailscaleOperationState.Unknown && closedOperation.Closure?.OperationId == unresolvedId
-        && closedOperation.Closure.Actor == "b192be55-f4ea-4277-9b98-5c95b3be23af");
-    using var repeatClose = await http.PostAsJsonAsync(unresolvedPath + "/recovery/close", closeRequest);
-    Check(repeatClose.IsSuccessStatusCode && controlHost.Closures == 1 && controlHost.Executions == 2);
-    var loginId = Guid.NewGuid();
-    var loginPath = TailscaleEndpoints.LoginOperations + "/" + loginId.ToString("D");
-    grants.Allowed = false;
-    using var deniedLogin = await http.PostAsJsonAsync(TailscaleEndpoints.LoginOperations, new TailscaleLoginPrepareRequest(loginId));
-    Check(deniedLogin.StatusCode == System.Net.HttpStatusCode.Forbidden && loginHost.Observes == 0);
-    grants.Allowed = true;
-    using var preparedLogin = await http.PostAsJsonAsync(TailscaleEndpoints.LoginOperations, new TailscaleLoginPrepareRequest(loginId));
-    var preparedLoginOperation = JsonSerializer.Deserialize<TailscaleLoginOperation>(await preparedLogin.Content.ReadAsStringAsync(), new JsonSerializerOptions(JsonSerializerDefaults.Web))!;
-    Check(preparedLogin.IsSuccessStatusCode && preparedLoginOperation.State == TailscaleLoginState.Prepared && preparedLoginOperation.OperationId == loginId);
-    using var unconfirmedLogin = await http.PostAsJsonAsync(loginPath + "/execute", new TailscaleLoginExecuteRequest(false));
-    Check(unconfirmedLogin.StatusCode == System.Net.HttpStatusCode.BadRequest && loginHost.Begins == 0);
-    using var issuedLogin = await http.PostAsJsonAsync(loginPath + "/execute", new TailscaleLoginExecuteRequest(true));
-    var issuedOperation = JsonSerializer.Deserialize<TailscaleLoginOperation>(await issuedLogin.Content.ReadAsStringAsync(), new JsonSerializerOptions(JsonSerializerDefaults.Web))!;
-    Check(issuedLogin.IsSuccessStatusCode && issuedOperation.State == TailscaleLoginState.Issued && loginHost.Begins == 1);
-    using var challengeResponse = await http.GetAsync(loginPath + "/challenge");
-    var challenge = JsonSerializer.Deserialize<TailscaleLoginChallengeResponse>(await challengeResponse.Content.ReadAsStringAsync(), new JsonSerializerOptions(JsonSerializerDefaults.Web))!;
-    Check(challengeResponse.IsSuccessStatusCode && challenge.OperationId == loginId && challenge.AuthenticationUrl == HttpLoginHost.Url);
-    Check(challengeResponse.Headers.CacheControl?.NoStore == true);
-    http.DefaultRequestHeaders.Authorization = null;
-    Check((await http.GetAsync(loginPath + "/challenge")).StatusCode == System.Net.HttpStatusCode.Unauthorized);
-    http.DefaultRequestHeaders.Authorization = new("test");
-    loginHost.Observation = new(new('F', 64), new('B', 64), "Running", false);
-    http.DefaultRequestHeaders.Add("X-Test-Session", "reconnected");
-    Check((await http.GetAsync(loginPath)).IsSuccessStatusCode);
-    Check((await http.PostAsJsonAsync(loginPath + "/execute", new TailscaleLoginExecuteRequest(true))).StatusCode == System.Net.HttpStatusCode.NotFound);
-    Check((await http.GetAsync(loginPath + "/challenge")).StatusCode == System.Net.HttpStatusCode.NotFound);
-    grants.Allowed = false;
-    Check((await http.GetAsync(loginPath + "/recovery")).StatusCode == System.Net.HttpStatusCode.Forbidden);
-    grants.Allowed = true;
-    http.DefaultRequestHeaders.Add("X-Test-Actor", "other");
-    Check((await http.GetAsync(loginPath)).StatusCode == System.Net.HttpStatusCode.NotFound);
-    http.DefaultRequestHeaders.Remove("X-Test-Actor");
-    var loginRecovery = JsonSerializer.Deserialize<TailscaleLoginRecoverySnapshot>(await http.GetStringAsync(loginPath + "/recovery"), new JsonSerializerOptions(JsonSerializerDefaults.Web))!;
-    Check(loginRecovery.CanClose && loginRecovery.OperationId == loginId && loginRecovery.Observation?.BackendState == "Running");
-    using var loginClose = await http.PostAsJsonAsync(loginPath + "/recovery/close", new TailscaleLoginCloseRequest(loginId, loginRecovery.Observation!.Revision, true));
-    Check(loginClose.IsSuccessStatusCode);
-    var closedLogin = JsonSerializer.Deserialize<TailscaleLoginOperation>(await http.GetStringAsync(loginPath), new JsonSerializerOptions(JsonSerializerDefaults.Web))!;
-    Check(closedLogin.State == TailscaleLoginState.Issued && closedLogin.Closure?.Observation.Revision == loginRecovery.Observation.Revision);
-    http.DefaultRequestHeaders.Remove("X-Test-Session");
-    using var challengeAfterClose = await http.GetAsync(loginPath + "/challenge");
-    Check(challengeAfterClose.StatusCode == System.Net.HttpStatusCode.Conflict);
+    Check((await http.GetAsync(TailscaleEndpoints.LoginOperations + "/" + id + "/challenge")).StatusCode == System.Net.HttpStatusCode.Unauthorized);
     await web.StopAsync();
 }
 httpFolder.Delete(true);
@@ -464,7 +427,7 @@ sealed class TestAuthenticationHandler(Microsoft.Extensions.Options.IOptionsMoni
         if (Request.Headers.Authorization != "test") return Task.FromResult(Microsoft.AspNetCore.Authentication.AuthenticateResult.NoResult());
         var actor = Request.Headers["X-Test-Actor"] == "other" ? "a192be55-f4ea-4277-9b98-5c95b3be23af" : "b192be55-f4ea-4277-9b98-5c95b3be23af";
         var session = Request.Headers["X-Test-Session"] == "reconnected" ? "6f0b9c1e-6a1d-4c2e-8b3a-1d2e3f4a5b6c" : "5f0b9c1e-6a1d-4c2e-8b3a-1d2e3f4a5b6c";
-        var principal = new System.Security.Claims.ClaimsPrincipal(new System.Security.Claims.ClaimsIdentity([.. TailscaleTestIdentity.Scope(), new("sub", actor), new("sid", session)], "test"));
+        var principal = new System.Security.Claims.ClaimsPrincipal(new System.Security.Claims.ClaimsIdentity([.. TailscaleTestIdentity.Scope(), new("sub", actor), new("sid", session), new("role", "controller"), new("security_version", "1"), new("amr", "system"), new("auth_time", "1")], "test"));
         return Task.FromResult(Microsoft.AspNetCore.Authentication.AuthenticateResult.Success(new(principal, "test")));
     }
 }
@@ -501,7 +464,7 @@ sealed class HttpLoginHost : ITailscaleLoginHost
 
 sealed class HttpControlHost : ITailscaleControlHost
 {
-    public TailscaleControlSnapshot Snapshot { get; private set; } = new(new('D', 64), false, true, new(true, false), true);
+    public TailscaleControlSnapshot Snapshot { get; private set; } = new(new('D', 64), false, true, true, Preferences: new(true,false,false,null,false,false,false,false));
     public int Executions { get; private set; }
     public int Closures { get; private set; }
     public int Reads { get; private set; }
@@ -523,4 +486,19 @@ sealed class HttpControlHost : ITailscaleControlHost
         Snapshot = Snapshot with { Connected = true, Revision = new('E', 64) };
         return Task.FromResult(new TailscaleControlResult(request.OperationId, true, Snapshot));
     }
+}
+
+sealed class HttpNodeReader(TailscaleStatusDto status) : ITailscaleNodeReader
+{
+    public Task<TailscaleNodeSample> ReadAsync(CancellationToken ct) =>
+        Task.FromResult(new TailscaleNodeSample(TailscaleNodeState.Connected, TailscaleServiceState.Running,
+            new string('C', 64), status, true, false));
+    public Task<TailscaleControlSnapshot> ReadControlAsync(CancellationToken ct) =>
+        Task.FromResult(new TailscaleControlSnapshot(new('D', 64), true, true, true, Preferences: new(true,false,false,null,false,false,false,false)));
+    public Task<TailscaleLoginObservation> ReadLoginAsync(CancellationToken ct) => throw new NotSupportedException();
+}
+
+sealed class NoUserExecution : IUserExecutionContextResolver
+{
+    public UserExecutionContext Resolve(System.Security.Claims.ClaimsPrincipal principal) => throw new NotSupportedException();
 }

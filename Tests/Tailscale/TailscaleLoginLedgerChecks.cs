@@ -173,7 +173,7 @@ internal static class TailscaleLoginLedgerChecks
     {
         internal bool Quiescent = true;
         public Task<bool> IsQuiescentAsync(CancellationToken ct) => Task.FromResult(Quiescent);
-        public Task<TailscaleControlSnapshot> ReadAsync(CancellationToken ct) => Task.FromResult(new TailscaleControlSnapshot(new('A', 64), false, true, new(true, false), true));
+        public Task<TailscaleControlSnapshot> ReadAsync(CancellationToken ct) => Task.FromResult(new TailscaleControlSnapshot(new('A', 64), false, true, true, Preferences: new(true,false,false,null,false,false,false,false)));
         public Task<bool> ApplyAsync(TailscalePrepareRequest request, CancellationToken ct) => throw new Exception("Login ledger must not call control mutation");
     }
 }

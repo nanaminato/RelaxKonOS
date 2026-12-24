@@ -40,7 +40,7 @@ internal sealed class TailscaleObservationHttpChecks : IPrivilegedOperationTrans
     {
         if (request.OperationId is Guid operationId)
         {
-            TailscaleControlSnapshot control = new(new(recoveryRevision, 64), true, true, new(true, false), true);
+            TailscaleControlSnapshot control = new(new(recoveryRevision, 64), true, true, true, Preferences: new(true,false,false,null,false,false,false,false));
             TailscaleLoginObservation login = new(new(recoveryRevision, 64), new('D', 64), "NeedsLogin", false);
             switch (request.Operation)
             {
@@ -87,7 +87,7 @@ internal sealed class TailscaleObservationHttpChecks : IPrivilegedOperationTrans
                 TailscaleLoginObservation: new(new string('C', 64), new string('D', 64), "NeedsLogin", true)));
         if (request.Operation == PrivilegedOperationKind.TailscaleControlRead)
             return Task.FromResult(new PrivilegedOperationResult(true, TailscaleControl:
-                new(new string('C', 64), true, true, new(true, false), true,
+                new(new string('C', 64), true, true, true,
                     Preferences: new(true, false, false, null, false, false, false, false))));
         TestAssert.Assert(request == new PrivilegedOperationRequest(PrivilegedOperationKind.TailscaleObserveNode,
             OperationId: request.OperationId) && request.OperationId.HasValue, "Unexpected Tailscale command");
@@ -129,7 +129,6 @@ internal sealed class TailscaleObservationHttpChecks : IPrivilegedOperationTrans
         builder.Services.AddSingleton(sp => new ModuleResidencyCoordinator([runtime],
             ModuleResidencyOptions.Parse(builder.Configuration, ids, ids), sp, context, sp.GetRequiredService<ILogger<ModuleResidencyCoordinator>>()));
         new TailscaleModule().ConfigureServices(builder, context);
-        builder.Services.AddTailscaleObservation();
         await using var app = builder.Build();
         app.UseAuthentication();
         app.Use((http, next) =>
@@ -145,7 +144,17 @@ internal sealed class TailscaleObservationHttpChecks : IPrivilegedOperationTrans
         });
         app.UseAuthorization();
         Guid? generation = null;
-        app.MapTailscaleObservation((_, _) => Task.FromResult(generation), (_, instance, _) =>
+        var now = DateTimeOffset.UtcNow;
+        var witness = new TailscaleRecoveryConsole.Witness(Guid.NewGuid(), "127.0.0.1", now.AddMinutes(2));
+        TailscaleAccessEvidence? Bound(TailscaleRecoveryConsole.Witness? value) =>
+            TailscaleRecoveryConsole.Bind(value, "instance", IPAddress.Loopback, 5000, IPAddress.Loopback.MapToIPv6(), now);
+        if (Bound(witness) is not { Instance: "instance" } || Bound(null) != null ||
+            Bound(witness with { Peer = "127.0.0.2" }) != null || Bound(witness with { Generation = Guid.Empty }) != null ||
+            Bound(witness with { Expires = now }) != null || Bound(witness with { Expires = now.AddMinutes(6) }) != null ||
+            Bound(witness with { Generation = Guid.NewGuid() }) == Bound(witness))
+            throw new Exception("Tailscale recovery witness must bind a live console and the transport peer.");
+        app.MapTailscaleStatus((_, _) => Task.FromResult(generation));
+        app.MapTailscaleReviewedControl((_, _) => Task.FromResult(generation), (_, _, instance, _) =>
             Task.FromResult<TailscaleAccessEvidence?>(new(instance, "private-path", "private-console", "private-recovery",
                 DateTimeOffset.UtcNow.AddMinutes(1))));
         await app.StartAsync();

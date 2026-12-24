@@ -83,7 +83,7 @@ internal static class TailscaleLoginBridgeChecks
     {
         public Task<bool> IsQuiescentAsync(CancellationToken ct) => Task.FromResult(true);
         public Task<TailscaleControlSnapshot> ReadAsync(CancellationToken ct) =>
-            Task.FromResult(new TailscaleControlSnapshot(new('A', 64), false, true, new(true, false), true));
+            Task.FromResult(new TailscaleControlSnapshot(new('A', 64), false, true, true, Preferences: new(true,false,false,null,false,false,false,false)));
         public Task<bool> ApplyAsync(TailscalePrepareRequest request, CancellationToken ct) => throw new Exception("Login bridge must not call control mutation");
     }
 }

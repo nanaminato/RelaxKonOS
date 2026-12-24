@@ -4,11 +4,11 @@
 
 [TailscaleServiceBoundary](../../RelaxKonOS.Server/Tailscale/TailscaleServiceBoundary.cs) 位于 Core 对控制与登录代理的外层。宿主重新构造业务异常和取消异常，未知故障统一返回 503，不携带模块的原始堆栈或内部异常。调用方持有被拒绝的登录挑战、控制任务时，旧执行程序集仍可回收。此修复适用于现有服务注册，不改变原生控制或登录流程。Core 注册发生变化，真机部署时需同步更新 Server。
 
-## P3-03 只读探测原型
+## P3-03 原生节点观察
 
 [TailscaleNodeProbe](../../RelaxKonOS.Server/Tailscale/TailscaleNodeProbe.cs) 在固定 status 命令两侧核对同一执行通道的服务实例。仅当服务缺失和命令未安装一致时报告未安装。区分服务停用、不可达、超时、读期间切换、损坏响应、启动、待登录、待设备授权、过期、离线与在线。登录状态变化时不沿用旧节点。挑战只记录是否存在，不保留 URL。缺失、损坏或身份重复的 Peer 不作为空网络发布。内部证据不能直接作为对外状态响应。
 
-Server.Tests --tailscale-observation-only 使用合成服务及命令输出，无登录、控制日志或网络变更。现行生产状态接口仍保持原有行为。
+Server.Tests --tailscale-observation-only 使用合成服务及命令输出，无登录、控制日志或网络变更。生产状态读取使用相同的 Helper 探测入口。
 
 [TailscaleServiceProbe](../../RelaxKonOS.PrivilegedHelper/TailscaleServiceProbe.cs) 仅接受 TailscaleObserveNode 和匹配的操作关联信息，沿用受保护的固定 status --json。Windows 从 Tailscale 服务取得 PID，再限定 tailscaled.exe 读取进程创建时间。Linux 固定读取 tailscaled.service 的 LoadState、ActiveState、MainPID 和 InvocationID。两次服务采样不一致时丢弃节点结果。实例仅传摘要，节点身份限于 Helper 私有协议。Server 端 [HelperTailscaleNodeReader](../../RelaxKonOS.Server/Tailscale/HelperTailscaleNodeReader.cs) 拒绝混合回包、错误版本与矛盾状态。Windows 命名管道和 Unix 套接字采用只读超时，需成对部署更新的 Server 和 Helper。
 
@@ -42,61 +42,69 @@ Helper 的 TailscaleControlRead、TailscaleLoginObserve 在目录缺失时直接
 
 登录偏好修订同时绑定服务实例。读取挑战时，Helper 在返回 URL 前校验签发回执中的 ObservedRevision，防止网络变更后误用同一挑战。部署前需排空或核对未决操作，旧评审不能直接复用。该校验不提供跨外部 CLI 写入者的原子比较能力。
 
-### 隔离宿主的控制范围
+### 控制范围
 
-隔离 GET `/api/v1.0/tailscale/control` 返回 TailscaleControlView，将 login、connect、disconnect、preferences、logout 分开判定。状态与控制读取使用相同的 ScopeRef。引用绑定主机、主体、工作区、设备、应用、会话、连接代次、服务实例及可见节点和网络身份。待登录时只绑定服务。控制读取在原生基线两侧重新读取节点，并在慢操作后重查授权。未决挑战、缺少独立恢复通道或身份不一致时不发控制修订。未取得管理授权时不读取偏好或登录基线。对端覆盖不完整时阻断偏好编辑。
+GET `/api/v1.0/tailscale/control` 返回 TailscaleControlView，将 login、connect、disconnect、preferences、logout 分开判定。状态与控制读取使用相同的 ScopeRef。引用绑定主机、主体、工作区、设备、应用、会话、连接代次、服务实例及可见节点和网络身份。待登录时只绑定服务。控制读取在原生基线两侧重新读取节点，并在慢操作后重查授权。未决挑战、缺少独立恢复通道或身份不一致时不发控制修订。未取得管理授权时不读取偏好或登录基线。对端覆盖不完整时阻断偏好编辑。
 
-[TailscaleControlReview](../../RelaxKonOS.Server/Tailscale/TailscaleControlReview.cs) 使用进程内随机密钥对范围和修订分别计算 HMAC，后者还绑定原生修订及宿主提供的管理和恢复证据。准备检查接收操作号、ScopeRef、ExpectedRevision、动作及对应偏好。缺失依据返回 428，重新读取后不一致返回 409。只向宿主内部返回原生修订。隔离 POST `/api/v1.0/tailscale/operations` 仅接受 connect、disconnect、preferences、logout，POST `/api/v1.0/tailscale/login/operations` 仅接受 login。请求须符合 TailscaleScopedPrepare，拒绝附加字段、重复字段和不完整的偏好。准备阶段不打开操作日志、不分派命令。响应 TailscaleScopedPlan 包含原始请求、原节点状态、偏好变更前值、过期时间和 ReviewId。有效期最长两分钟，且不超过恢复证据的有效期。具体出口地址还要求两轮均唯一匹配同一可用候选节点，节点身份参与评审签名。重验时重新读取原生修订和范围，不能通过修改请求或过期时间续期。签名密钥不落盘，Core 重启后需重新预览。尚未映射隔离 Execute，也未切换生产路由。
+[TailscaleControlReview](../../RelaxKonOS.Server/Tailscale/TailscaleControlReview.cs) 使用进程内随机密钥对范围和修订分别计算 HMAC，后者还绑定原生修订及宿主提供的管理和恢复证据。准备检查接收操作号、ScopeRef、ExpectedRevision、动作及对应偏好。缺失依据返回 428，重新读取后不一致返回 409。只向宿主内部返回原生修订。POST `/api/v1.0/tailscale/operations` 仅接受 connect、disconnect、preferences、logout，POST `/api/v1.0/tailscale/login/operations` 仅接受 login。请求须符合 TailscaleScopedPrepare，拒绝附加字段、重复字段和不完整的偏好。准备阶段不打开操作日志、不分派命令。响应 TailscaleScopedPlan 包含原始请求、原节点状态、偏好变更前值、过期时间和 ReviewId。有效期最长两分钟，且不超过恢复证据的有效期。具体出口地址还要求两轮均唯一匹配同一可用候选节点，节点身份参与评审签名。重验时重新读取原生修订和范围，不能通过修改请求或过期时间续期。签名密钥不落盘，Core 重启后需重新预览。
 
-### 确认后的模块分派（隔离试点）
+### 确认后的模块分派
 
 控制与首次登录各自通过 ExecuteReviewedAsync 接收已确认计划。调用方负责提供服务端复核回调，回调在日志租约内重新检查计划并返回原生修订。模块比对刚读取的基线、授权与期限，首次登录另查主机标识和 NeedsLogin。通过后先将评审和 Applying 一起写入加密日志，再调用原有 Helper 分派路径。观察与准备阶段不创建操作记录。
 
-同一操作号仅允许原主体、会话及相同计划取回原结果。重启后已分派请求可读取日志，未分派计划仍须通过当前进程复核。响应丢失保留 Unknown，查询原回执才能恢复，Issued 仅表示已发起登录。桌面确认及真机验收另行接入。
+同一操作号仅允许原主体、会话及相同计划取回原结果。重启后已分派请求可读取日志，未分派计划仍须通过当前进程复核。响应丢失保留 Unknown，查询原回执才能恢复，Issued 仅表示已发起登录。桌面确认已接入。真实控制与登录执行待验。
 
-隔离宿主映射 Operations 和 LoginOperations 下的 POST /{operationId}/execute 与 GET /{operationId}。POST 接收 TailscaleScopedExecution，要求显式确认、操作号一致、动作匹配路由。服务端在租约内核对签名、访问证据与当前授权。两类请求均要求控制者和主机网络授权，在响应前再检查连接代次。返回禁止缓存的 TailscaleScopedReceipt 或 TailscaleScopedLoginReceipt，仅含操作号、状态、关闭标志和控制类动作，不返回登录地址、身份、原生修订或恢复证据。
+生产宿主映射 Operations 和 LoginOperations 下的 POST /{operationId}/execute 与 GET /{operationId}。POST 接收 TailscaleScopedExecution，要求显式确认、操作号一致、动作匹配路由。服务端在租约内核对签名、访问证据与当前授权。两类请求均要求控制者和主机网络授权，在响应前再检查连接代次。返回禁止缓存的 TailscaleScopedReceipt 或 TailscaleScopedLoginReceipt，仅含操作号、状态、关闭标志和控制类动作，不返回登录地址、身份、原生修订或恢复证据。
 
 ### 预览和关账前的原回执核对
 
 控制与登录协调器在查询、恢复预览和关账时共用同一核对路径。已确认的关账证据优先，未关账时查询 Helper 原操作回执。匹配的控制成功回执会将 Unknown 解析为 Applied。登录状态仅随原回执更新。原结果变化会清除此前的恢复计划，即使实时观察修订未变也必须重新评估。等待日志租约和回执期间重新检查恢复权限。关账不重发原操作。
 
-### 隔离 HTTP 恢复与关账
+### HTTP 恢复与关账
 
 在 Operations 和 LoginOperations 下分别映射 GET /{operationId}/recovery 和 POST /{operationId}/recovery/close。仅授权控制者可用。GET 核对原结果并可在加密日志内建立短期预览，不变更节点。TailscaleScopedRecovery 仅返回操作号、所属流程、当前观察、关闭标记和可用时的 ReviewId 与到期时间。控制快照的未认证只标记 Unauthenticated，不能据此启动登录。原生修订、主体和关账证明留在服务端。
 
-POST 接收 TailscaleScopedClose，要求匹配操作号、ReviewId 和显式确认。服务端用进程密钥绑定主机、主体、工作区、设备、应用、会话、连接代次、操作号、流程、原生修订和预览到期时间。模块在日志租约内于重新读取前后验证凭据和权限，仅对已评审记录开放，旧的直接修订请求不能关闭试点记录。分派前将待关账请求和预览消费一起落盘。响应丢失时查询操作回执，已关闭的预览不签发新凭据。Closed 与控制或登录结果独立，禁止将关账解释为连接成功或登录完成。
+POST 接收 TailscaleScopedClose，要求匹配操作号、ReviewId 和显式确认。服务端用进程密钥绑定主机、主体、工作区、设备、应用、会话、连接代次、操作号、流程、原生修订和预览到期时间。模块在日志租约内于重新读取前后验证凭据和权限，仅对已评审记录开放，旧的直接修订请求不能关闭评审记录。分派前将待关账请求和预览消费一起落盘。响应丢失时查询操作回执，已关闭的预览不签发新凭据。Closed 与控制或登录结果独立，禁止将关账解释为连接成功或登录完成。
 
-### 试点登录挑战领取
+### 登录挑战领取
 
-隔离宿主的 GET LoginOperations/{operationId}/challenge 仅供发起会话主动领取。控制者必须持有当前主机网络授权。读取前后都要求服务运行、NeedsLogin 且存在待领取挑战，并用当前作用域、连接代次、服务实例及版本重算准备时的引用。仅在匹配原评审时跳过新登录的待处理阻断。进程密钥或连接代次变化使旧引用失效。普通回执查询仍可用于确认状态。
+ GET LoginOperations/{operationId}/challenge 仅供发起会话主动领取。控制者必须持有当前主机网络授权。读取前后都要求服务运行、NeedsLogin 且存在待领取挑战，并用当前作用域、连接代次、服务实例及版本重算准备时的引用。仅在匹配原评审时跳过新登录的待处理阻断。进程密钥或连接代次变化使旧引用失效。普通回执查询仍可用于确认状态。
 
-模块在日志租约内核对原主体、主机、会话、引用、Issued、期限和关账状态。Helper 核验原生挑战摘要，模块校验官方地址及偏好后，在加密日志中写入 ChallengeClaimed 标记，不保存地址。每个已评审操作至多交付一次。标记提交后发生撤权、过期或响应丢失时不重新发放，须查询原操作并按恢复流程处理。响应使用 no-store 和 no-referrer。SDK 的 ReadLoginChallengeAsync 核对操作号、官方地址、期限和禁止缓存标志，撤权或连接变化时丢弃返回值。试点恢复面板收到未关闭的 Issued 回执后提供显式打开按钮。领取前、返回后检查作用域，只将通过校验的地址交给本机浏览器回调，不进入视图属性、剪贴板或操作历史。每个面板最多请求一次，重新读取回执不会自动打开。浏览器失败时提示核对原操作。
+模块在日志租约内核对原主体、主机、会话、引用、Issued、期限和关账状态。Helper 核验原生挑战摘要，模块校验官方地址及偏好后，在加密日志中写入 ChallengeClaimed 标记，不保存地址。每个已评审操作至多交付一次。标记提交后发生撤权、过期或响应丢失时不重新发放，须查询原操作并按恢复流程处理。响应使用 no-store 和 no-referrer。SDK 的 ReadLoginChallengeAsync 核对操作号、官方地址、期限和禁止缓存标志，撤权或连接变化时丢弃返回值。恢复面板收到未关闭的 Issued 回执后提供显式打开按钮。领取前、返回后检查作用域，只将通过校验的地址交给本机浏览器回调，不进入视图属性、剪贴板或操作历史。每个面板最多请求一次，重新读取回执不会自动打开。浏览器失败时提示核对原操作。
 
-### 桌面试点 SDK
+### 桌面 SDK
 
-[ServerTailscaleObservationCapability](../../Client/RelaxKonOS.Client/Services/AppPermissions/ServerTailscaleObservationCapability.cs) 实现 IServerTailscaleObservation。ObserveAsync 不自动申请提升。应用只有读取权限时，SDK 还会在本地剔除账号、网络、节点、对端和管理引用。RequestAccessAsync 由用户明确触发，申请后须重新读取。只有最新一轮匹配的状态和控制对象可用于 PrepareAsync。用户、设备、工作区、会话、连接地址、控制角色和读写权限修订在请求前后核对。回复须匹配请求、原始状态及变更前偏好。SDK 仅在隔离测试中装配，尚未替换生产工作区。
+[ServerTailscaleObservationCapability](../../Client/RelaxKonOS.Client/Services/AppPermissions/ServerTailscaleObservationCapability.cs) 实现 IServerTailscaleObservation。ObserveAsync 不自动申请提升。应用只有读取权限时，SDK 还会在本地剔除账号、网络、节点、对端和管理引用。RequestAccessAsync 由用户明确触发，申请后须重新读取。只有最新一轮匹配的状态和控制对象可用于 PrepareAsync。用户、设备、工作区、会话、连接地址、控制角色和读写权限修订在请求前后核对。回复须匹配请求、原始状态及变更前偏好。官方桌面包通过工作区装配该能力。
 
 ExecuteAsync 与 ExecuteLoginAsync 只接受本实例最新准备返回的计划对象，要求 Confirmed 为真、未过期且动作域匹配。重新观察、重新申请权限或发起新准备都会使旧计划失效。发出执行请求前原子消费计划及其观察，迟到的准备响应不可恢复确认资格。调用方须在提交前保留操作号与操作域。响应丢失或解析失败时通过 GetReceiptAsync 或 GetLoginReceiptAsync 查询，禁止据此自动重发。查询重新检查当前连接和权限，服务端裁定回执归属。提交时另查控制动作是否一致，Issued 只代表挑战已签发。
 
-桌面试点 SDK 使用 ReadRecoveryAsync 按操作号和流程读取恢复预览。预览、节点观察和申请授权共用同一轮次，切换后旧确认失效。CloseAsync 和 CloseLoginAsync 只接受本实例最新取得、未过期且有 ReviewId 的原预览对象，提交前消费一次。关账和查询共用回执校验，拒绝已关闭却报告 Applied 或 Completed 的响应。若响应丢失，保留原操作号和流程，仅查询对应回执。
+桌面 SDK 使用 ReadRecoveryAsync 按操作号和流程读取恢复预览。预览、节点观察和申请授权共用同一轮次，切换后旧确认失效。CloseAsync 和 CloseLoginAsync 只接受本实例最新取得、未过期且有 ReviewId 的原预览对象，提交前消费一次。关账和查询共用回执校验，拒绝已关闭却报告 Applied 或 Completed 的响应。若响应丢失，保留原操作号和流程，仅查询对应回执。
 
-### 桌面节点与操作工作区（隔离试点）
+### 桌面节点与操作工作区
 
 TailscaleObservationView 与 TailscaleObservationViewModel 按单一连接装配。宿主提供作用域有效性检查、分开的控制与登录操作引用存储、偏好编辑器和本机浏览器回调。刷新只读节点，用户点击授权后重新观察。受限身份不展示设备信息，对端缺失与空列表分别处理。控制动作只接受当前节点匹配且要求确认的服务端决定，首次登录还要求明确 NeedsLogin。准备、取消和提交分开，偏好预览与现有对话框共用差异展示。
 
-控制与登录历史各自读取，历史故障不阻止原生观察。提交前持久保存对应操作号，失败则不分派。响应丢失后进入原回执查询。历史项按自身流程重开，即使当前节点状态已改变也不切换操作类型。更换历史项清除旧面板，连接失效或移出视觉树时清除身份、预览和历史。试点工作区目前由无头测试装配，实际应用入口、生产授权及真实偏好编辑器、浏览器联调待阶段放行。
+控制与登录历史各自读取，历史故障不阻止原生观察。提交前持久保存对应操作号，失败则不分派。响应丢失后进入原回执查询。历史项按自身流程重开，即使当前节点状态已改变也不切换操作类型。更换历史项清除旧面板，连接失效或移出视觉树时清除身份、预览和历史。桌面入口已接入偏好编辑器和本机浏览器。真实浏览器登录仍待验收。
 
-### 桌面恢复面板（隔离试点）
+### 桌面恢复面板
 
-TailscaleRecoveryView 绑定单个宿主、流程和操作号。先读原回执，再主动检查当前状态。即使无法关账，也显示服务端返回的观察。仅有效预览显示风险勾选和确认按钮。确认后不自动重试，响应丢失时提供原回执查询。宿主工作区负责提供作用域有效性检查并在切换时销毁面板。面板定时检查失效和预览到期，移出视觉树时取消请求并清空显示。当前通过无头窗口装配，生产工作区尚未切换。
+TailscaleRecoveryView 绑定单个宿主、流程和操作号。先读原回执，再主动检查当前状态。即使无法关账，也显示服务端返回的观察。仅有效预览显示风险勾选和确认按钮。确认后不自动重试，响应丢失时提供原回执查询。宿主工作区负责提供作用域有效性检查并在切换时销毁面板。面板定时检查失效和预览到期，移出视觉树时取消请求并清空显示。
 
-### 隔离宿主的公共观察接口
+### 生产宿主的公共观察接口
 
-[TailscaleObservationEndpoints](../../RelaxKonOS.Server/Endpoints/TailscaleObservationEndpoints.cs) 仅在试点宿主映射 GET `/api/v1.0/tailscale/status`，返回 `Observation<TailscaleNodeItem>`，不与现行路由并存。须具备特权操作通道和有效 observer 或 controller 身份。文件能力令牌不得读取。连接代次、主体、工作区、设备和会话在 Helper 返回后重新核对。响应禁止缓存，查询参数被拒绝。
+[TailscaleObservationEndpoints](../../RelaxKonOS.Server/Endpoints/TailscaleObservationEndpoints.cs) 由 TailscaleModule 映射 GET `/api/v1.0/tailscale/status`，只返回 `Observation<TailscaleNodeItem>`。本机状态只含一个节点或无可用项，读取客户端不接受旧扁平响应。须具备特权操作通道和有效 observer 或 controller 身份。文件能力令牌不得读取。连接代次、主体、工作区、设备和会话在 Helper 返回后重新核对。响应禁止缓存，查询参数被拒绝。
 
 - 普通观察者与未获得主机网络授权的控制端仅见状态和版本。不会返回本机节点、网络、账号或对端身份，也不报告受限对端数量或缺口。
 - 控制端还须持有 HostNetworkChange 对 host/tailscale 的授权才可看到身份。对端不完整时保留本机信息，标记 Partial 并返回 null。明确的空列表表示已确认没有可见对端。原生服务指纹和登录挑战均不进入观察协议。
 - 服务和状态均不可核实时通过 Summary.Sources 标明原因。不能据此发起登录。只读模块代理不解析控制或登录协调器，不创建其日志。Server.Tests --observations-only 覆盖隔离 Kestrel 授权、模块代理和投影，Helper 传输由夹具提供。
+
+生产入口由 `TailscaleModule` 注册。状态观察的 `scopeRef` 只向获授权且具备稳定身份的连接发放。生产宿主用当前服务端会话 ID 标识连接代次，在原生读取和分派前后重新验证授权。桌面包 0.2.0 使用评审接口，SDK 状态读取只保留观察类型。旧计划、裸确认、用原生修订关账的请求均被拒绝。
+
+### 独立控制台确认
+
+在可恢复网络的本地控制台运行 `RelaxKonOS.Server tailscale-recovery-console <客户端IP>`。核对地址后键入 `CONFIRM` 并保留窗口。有效期最多五分钟，Ctrl+C 可提前撤销。退出、重新启动见证进程或切换来源后必须重新预览。该命令不执行网络变更，不授予管理权限，不承担自动回滚。
+
+Linux 要求 root 在活动虚拟终端前台运行，Core 通过本机 Unix 套接字核实对端身份。Windows 要求管理员在活动控制台会话运行，Core 校验只出站命名管道的所有者。重定向输入输出不能启动此命令。请求必须直连，代理转发头、缺少见证或来源不匹配均不能获得控制修订。管理端点、来源、控制台代次和期限绑定评审。主机状态和操作回执仍可按各自权限读取。未验证独立通道时动作全为 denied，原因可为 `recovery_unverified`。
 
 桌面工作区由可选官方包 `relaxkonos.tailscale` 提供，包清单要求同 ID 的服务端模块。工作区通过应用 SDK 读取状态、执行控制、处理登录并保存操作引用。Windows Release 已验证官方包生命周期和 SDK 授权。真实设备验收另行记录。
 
@@ -130,11 +138,11 @@ Android 控制端同步了同一组契约与行为：账户/网络/设备详情�
 
 桌面内置管理器改为与官方客户端一致的即时状态视图，并修复首次登录的阻断问题。
 
-只读连接快照不再要求宿主网络授权。认证后的 `GET /api/v1.0/tailscale/control` 现在只校验认证，返回连接状态、登录状态、接收 DNS、接收子网路由、可控制性和修订摘要；不含设备列表、账号、登录链接或原生参数。设备列表仍按原规则受 `HostNetworkChange` / `host/tailscale` 授权限制；预览、执行、恢复核对/关账和首次登录仍要求新鲜授权与明确确认，本次没有放宽任何写路径。设备页在受限时提供“授权查看设备”，经统一提权入口新增的 `IHostElevationBroker.RequestGrantAsync` 显式取得同一精确资源后刷新，不新增授权缓存，也不绕过服务端判定。
+生产接口遵循上文的范围与恢复通道约束。控制页仅在当前控制角色、主机网络授权及独立控制台均有效时提供相应评审入口。
 
 工作区打开即读取状态，控制页显示时自动读取连接快照，不再要求先点“读取控制状态 / 授权”。窗口打开期间每 15 秒后台刷新状态；控制页可见时每 60 秒刷新快照；后台刷新失败保留上次结果并说明，恢复后自动清除失败提示。手动刷新与语言切换不会让已获取的数据失效。设备页显示本机/出口节点角色、在线状态、设备搜索过滤；受限设备列表不静默显示为“没有设备”。
 
-连接页改为状态卡片和官方风格的两个偏好开关（接收 DNS、接收子网路由），删除只编辑这两个布尔值的旧配置对话框。开关状态来自最近一次宿主快照，每次修改仍先准备结构化计划、展示风险确认，再执行原操作；成功后立即重读快照与状态，不再要求手动刷新。执行响应丢失时仍保留“变更可能已提交”的未决标记，不用通用错误覆盖。
+连接页通过完整偏好编辑器生成变更，服务端验证闭集字段与原生修订。
 
 首次登录页打开或切换记录时自动读取原回执，并按宿主 `BackendState` 说明需要登录、已登录并连接、已登录但断开、正在启动或等待设备批准；已登录时禁用发起按钮，而不是返回笼统错误。确认后在同一次明确动作内取回官方挑战并交给本机浏览器，确认文案已说明认证页会在当前设备打开；等待期间每 3 秒观察宿主状态，检测到 `Running` 或 `NeedsMachineAuth` 后自动重读原操作并提示“核对并关闭登录操作”。`FinishAsync` 先做恢复核对，再弹出现有确认对话框关账，不重放登录。
 
@@ -184,7 +192,7 @@ Android 当前交互与生命周期规则由 [Android Tailscale 文档](../../Cl
 
 ## 2026-10-28 实施进展
 
-已实现：共享结构化 DTO 和当前协议路由 /api/v1.0/tailscale/status；server.tailscale 能力随模块快照发布；桌面内置应用注册、认证 typed HttpClient、设备状态列表、刷新重入与窗口移除取消、三语言资源。原始 JSON 不再外传，认证 URL、密钥、用户信息与底层诊断不进入 DTO。
+已实现：共享结构化 DTO 和当前协议路由 /api/v1.0/tailscale/status；server.tailscale 能力随模块快照发布；桌面内置应用注册、认证 typed HttpClient、设备状态列表、刷新重入与窗口移除取消、三语言资源。状态读取不转发原始 JSON、认证 URL、密钥或底层诊断。账户信息仅在已授权的身份观察中返回。
 
 Server 与桌面客户端构建通过（使用 -m:1）；独立 Tests/Tailscale 六项解析/契约检查通过。NuGet 漏洞元数据获取受网络限制。不声明真实 Windows/Linux daemon 验收。
 
@@ -218,7 +226,7 @@ Server 与桌面客户端构建通过（使用 -m:1）；独立 Tests/Tailscale 
 
 ## 持久控制协调器（2026-10-28）
 
-已实现但尚未接入生产路由：Shared 定义 Connect、Disconnect、Configure 的结构化意图、配置快照及操作回执；当前配置模型仅包含接收 DNS 与接收路由两个布尔开关，不接受原生参数、登录密钥或路径。TailscaleOperationCoordinator 将预览与明确确认后的执行分开，以 operationId、操作者、动作、预期修订和配置共同判定重复提交；同键不同内容拒绝。预览有效期五分钟，执行时在宿主共同文件锁内重新读取基线，并在读取后再次检查 HostNetworkChange/host/tailscale 授权。连接要求既有登录状态，不通过本链自动登录。
+模块执行契约只接受经 Core 复核的计划。Helper 使用 Connect、Disconnect、ConfigurePreferences 和 Logout 四种结构化意图，不接受任意原生参数、登录密钥或路径。模块和 Helper 对连接、断开均回读完整偏好，拒绝无关改动。退出登录的原回执重开时按受保护意图复核，未登录、未连接且不可控制的快照仅可证明原退出操作完成，或用于明确确认该操作的恢复观察。关账本身不证明执行成功。
 
 TailscaleOperationJournal 在 Server data/tailscale-operations 下保存受 Data Protection 保护的 SQLite 回执，synchronous=FULL，使用跨进程排他文件锁。只保存操作与预览基线，不把台账当成实时宿主事实源。调用 Helper 执行接口前先持久提交 Applying；此后 HTTP 取消不撤销宿主动作。只有返回匹配的原 operationId、完成证据和符合意图的观察才提交 Applied：连接/断开必须保留原配置，配置必须保留原连接状态。异常、身份或回读不匹配保留 Unknown。重开时 Applying 转为 Unknown，不能从新状态推导原任务成功，也不会自动重放。终态重复执行只返回原回执；查询原回执仍校验操作者身份。
 
@@ -501,11 +509,11 @@ dotnet run --project Tests/Tailscale/RelaxKonOS.Tailscale.Tests.csproj --no-buil
 
 ## 桌面未决提交与关账回执门禁（2026-10-29）
 
-修复桌面当前视图读取原任务时过早清除未决标记的问题：提交响应丢失后，Prepared 只是读取时尚未提交的观察，不能证明旧 POST 不会稍后到达，故保留提交门禁；原操作返回已受理状态或终态后沿用对应恢复规则。关账响应丢失时，原操作即使可以读取，但没有原 Closure 就不能解除关账门禁；首次登录另区分当前未决是否来自关账，防止读取仍 Issued 的操作重新开放浏览器交接。
+预览不产生服务端操作记录。提交响应丢失后，桌面保留原操作号，通过查询回执核对结果。Applying 不能视为终态。
 
-此改动不改变 HTTP 契约，不重放请求，也不把 Prepared 变成终态；服务端期限与原任务幂等规则继续适用。桌面引用文件仍只记录身份，当前视图的未决状态不因此宣称具备跨进程持久化。Android 当前规则及验证用例由 [Android Tailscale](../../Client/RelaxKonOS.Client.Android/docs/features/Tailscale.md) 和 [Android 验证要求](../../Client/RelaxKonOS.Client.Android/docs/development/Verification.md) 维护。
+关账结果同样须由原操作的 Closed 标记证明。当前主机状态不能代替原操作回执。
 
-桌面行为／传输／布局专项 **202 项通过**，新增控制／登录 Prepared 观察不解除门禁、控制／登录缺少原 Closure 不解除关账的检查；构建通过。日志为 `.tmp/tailscale-client-prepared-build.log` 与 `.tmp/tailscale-client-prepared-tests.log`。替身响应验证不等于真实网络排队、断线或 daemon 验收；完整运行时生命周期仍未完成。
+当前测试和实机覆盖见[无状态改造验收记录](../platform/RelaxKonOS.StatelessApplications.Acceptance.md)。
 
 
 ## 出口节点空状态与应用图标（2026-10-31）

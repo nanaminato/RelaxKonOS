@@ -70,14 +70,13 @@ internal static class TailscaleBoundaryChecks
             Check(co.Describe(ModuleId) is { State: ModuleResidencyState.Dormant, ActiveLeases: 0 }
                 && graph.All(reference => !reference.IsAlive), "Sixteen real graph wake/release cycles leave no graph or active lease behind; no ALC/code-unload claim");
 
-            var controlRequest = new TailscalePrepareRequest(Guid.NewGuid(), f.Transport.Control.Revision, TailscaleAction.Connect);
-            var preparedTask = f.Control.PrepareAsync(f.Principal, controlRequest, default); kept.Add(preparedTask);
-            Check((await preparedTask).State == TailscaleOperationState.Prepared, "The production control journal durably prepares a frozen operation");
-            graph = await CaptureGraphAsync(co); await SleepAndCollectAsync(co, graph);
+            var controlRequest = Reviewed("connect", TailscaleNodeState.Offline);
+            Task<string> ControlBaseline(CancellationToken _) => Task.FromResult(f.Transport.Control.Revision);
+            Task<string> LoginBaseline(CancellationToken _) => Task.FromResult(f.Transport.LoginObservation.Revision);
             using (var cancellation = new CancellationTokenSource())
             {
                 var gate = f.Transport.Block(PrivilegedOperationKind.TailscaleControlExecute);
-                var execution = f.Control.ExecuteAsync(f.Principal, controlRequest.OperationId, true, cancellation.Token); kept.Add(execution);
+                var execution = f.Control.ExecuteReviewedAsync(f.Principal, controlRequest, ControlBaseline, cancellation.Token); kept.Add(execution);
                 await gate.Entered.Task.WaitAsync(TimeSpan.FromSeconds(5)); cancellation.Cancel();
                 Check(!execution.IsCompleted && !gate.Token.CanBeCanceled && co.Describe(ModuleId)!.ActiveLeases == 1
                     && await co.TrySleepAsync(ModuleId, default) == "module-active-work",
@@ -87,28 +86,25 @@ internal static class TailscaleBoundaryChecks
                     "An accepted control mutation completes once after HTTP cancellation");
             }
             graph = await CaptureGraphAsync(co); await SleepAndCollectAsync(co, graph);
-            Check((await f.Control.ExecuteAsync(f.Principal, controlRequest.OperationId, true, default)).State == TailscaleOperationState.Applied
-                && f.Transport.Executions == 1, "A prepared plan and its own completed result survive object eviction without replay");
+            Check((await f.Control.ExecuteReviewedAsync(f.Principal, controlRequest, ControlBaseline, default)).State == TailscaleOperationState.Applied
+                && f.Transport.Executions == 1, "A reviewed plan and its own completed result survive object eviction without replay");
 
-            var unknown = new TailscalePrepareRequest(Guid.NewGuid(), f.Transport.Control.Revision, TailscaleAction.Disconnect);
-            await f.Control.PrepareAsync(f.Principal, unknown, default);
+            var unknown = Reviewed("disconnect", TailscaleNodeState.Connected);
             f.Transport.DropControlReply = true; f.Transport.ExposeControlReceipt = false;
-            Check((await f.Control.ExecuteAsync(f.Principal, unknown.OperationId, true, default)).State == TailscaleOperationState.Unknown,
+            Check((await f.Control.ExecuteReviewedAsync(f.Principal, unknown, ControlBaseline, default)).State == TailscaleOperationState.Unknown,
                 "A lost original response remains Unknown in the encrypted journal");
             graph = await CaptureGraphAsync(co); await SleepAndCollectAsync(co, graph);
-            Check((await f.Control.GetAsync(f.Principal, unknown.OperationId, default)).State == TailscaleOperationState.Unknown
+            Check((await f.Control.GetAsync(f.Principal, unknown.Plan.Request.OperationId, default)).State == TailscaleOperationState.Unknown
                 && f.Transport.Executions == 2, "A later matching live host state cannot manufacture original success across generations");
             f.Transport.ExposeControlReceipt = true;
-            Check((await f.Control.GetAsync(f.Principal, unknown.OperationId, default)).State == TailscaleOperationState.Applied
+            Check((await f.Control.GetAsync(f.Principal, unknown.Plan.Request.OperationId, default)).State == TailscaleOperationState.Applied
                 && f.Transport.Executions == 2, "Only the external owner's original matching receipt resolves control Unknown, without a new execution");
 
-            var loginRequest = new TailscaleLoginPrepareRequest(Guid.NewGuid());
-            var loginPrepared = await f.Login.PrepareAsync(f.Principal, loginRequest, default);
-            graph = await CaptureGraphAsync(co); await SleepAndCollectAsync(co, graph);
+            var loginRequest = Reviewed("login", TailscaleNodeState.NeedsLogin);
             using (var cancellation = new CancellationTokenSource())
             {
                 var gate = f.Transport.Block(PrivilegedOperationKind.TailscaleLoginBegin);
-                var begin = f.Login.ExecuteAsync(f.Principal, loginRequest.OperationId, true, cancellation.Token); kept.Add(begin);
+                var begin = f.Login.ExecuteReviewedAsync(f.Principal, loginRequest, LoginBaseline, cancellation.Token); kept.Add(begin);
                 await gate.Entered.Task.WaitAsync(TimeSpan.FromSeconds(5)); cancellation.Cancel();
                 Check(!begin.IsCompleted && !gate.Token.CanBeCanceled && co.Describe(ModuleId)!.ActiveLeases == 1,
                     "A first-login Begin holds its actual runtime through the original noncancelable accepted IPC");
@@ -119,28 +115,30 @@ internal static class TailscaleBoundaryChecks
             }
             graph = await CaptureGraphAsync(co); await SleepAndCollectAsync(co, graph);
             var reconnected = Principal(f.Actor, Guid.NewGuid());
-            Check((await f.Login.GetAsync(reconnected, loginRequest.OperationId, default)).State == TailscaleLoginState.Issued
+            Check((await f.Login.GetAsync(reconnected, loginRequest.Plan.Request.OperationId, default)).State == TailscaleLoginState.Issued
                 && f.Transport.Begins == 1, "The same owner can observe an issued login after reconnect and eviction without rerunning login");
-            var deniedChallenge = f.Login.ReadChallengeAsync(reconnected, loginRequest.OperationId, default);
+            var deniedChallenge = f.Login.ReadReviewedChallengeAsync(reconnected, loginRequest.Plan.Request.OperationId, loginRequest.Plan.Request.ScopeRef, default);
             kept.Add(deniedChallenge);
             try { await deniedChallenge; throw new Exception("New session received old challenge"); }
             catch (TailscaleControlException failure) when (failure.StatusCode == 404) { }
             Check(f.Transport.Challenges == 0, "A new session cannot consume the old session's one-time browser challenge");
-            var challengeTask = f.Login.ReadChallengeAsync(f.Principal, loginRequest.OperationId, default); kept.Add(challengeTask);
+            var challengeTask = f.Login.ReadReviewedChallengeAsync(f.Principal, loginRequest.Plan.Request.OperationId, loginRequest.Plan.Request.ScopeRef, default); kept.Add(challengeTask);
             var challenge = await challengeTask;
             Check(TailscaleLoginUrl.IsOfficial(challenge.AuthenticationUrl) && f.Transport.Challenges == 1
                 && !challenge.ToString().Contains(challenge.AuthenticationUrl, StringComparison.Ordinal),
                 "The original session alone receives a redacted, one-time dedicated challenge response");
             graph = await CaptureGraphAsync(co); await SleepAndCollectAsync(co, graph);
-            Check((await f.Login.ExecuteAsync(f.Principal, loginRequest.OperationId, true, default)).State == TailscaleLoginState.Issued
+            Check((await f.Login.ExecuteReviewedAsync(f.Principal, loginRequest, LoginBaseline, default)).State == TailscaleLoginState.Issued
                 && f.Transport.Begins == 1 && f.Transport.Challenges == 1,
                 "A retained challenge Task and issued durable login do not root the released graph or replay challenge/native Begin");
-            var recovery = await f.Login.ReadRecoveryAsync(reconnected, loginRequest.OperationId, default);
+            var recovery = await f.Login.ReadRecoveryAsync(reconnected, loginRequest.Plan.Request.OperationId, default);
             graph = await CaptureGraphAsync(co); await SleepAndCollectAsync(co, graph);
             using (var cancellation = new CancellationTokenSource())
             {
                 var gate = f.Transport.Block(PrivilegedOperationKind.TailscaleLoginClose);
-                var closing = f.Login.CloseAsync(reconnected, new(loginRequest.OperationId, recovery.Observation!.Revision, true), cancellation.Token);
+                var closing = f.Login.CloseReviewedAsync(reconnected, loginRequest.Plan.Request.OperationId,
+                    (revision,expires,_) => Task.FromResult(revision == recovery.Observation!.Revision && expires == recovery.ExpiresAt),
+                    cancellation.Token);
                 kept.Add(closing); await gate.Entered.Task.WaitAsync(TimeSpan.FromSeconds(5)); cancellation.Cancel();
                 Check(!closing.IsCompleted && !gate.Token.CanBeCanceled && co.Describe(ModuleId)!.ActiveLeases == 1,
                     "A durable login ClosingRequest retains real execution protection and its original intent after reconnect");
@@ -148,24 +146,22 @@ internal static class TailscaleBoundaryChecks
                 Check((await closing).Closure is not null && f.Transport.Closes == 1, "Manual close records observation without inventing native login success");
             }
             graph = await CaptureGraphAsync(co); await SleepAndCollectAsync(co, graph);
-            Check((await f.Login.GetAsync(reconnected, loginRequest.OperationId, default)).Closure is not null
+            Check((await f.Login.GetAsync(reconnected, loginRequest.Plan.Request.OperationId, default)).Closure is not null
                 && f.Transport.Closes == 1 && f.Transport.Begins == 1, "The original manual closure survives eviction without resubmitting Close or Begin");
-            var uncertainLogin = new TailscaleLoginPrepareRequest(Guid.NewGuid());
-            await f.Login.PrepareAsync(f.Principal, uncertainLogin, default);
+            var uncertainLogin = Reviewed("login", TailscaleNodeState.NeedsLogin);
             f.Transport.DropLoginReply = true; f.Transport.ExposeLoginReceipt = false;
-            Check((await f.Login.ExecuteAsync(f.Principal, uncertainLogin.OperationId, true, default)).State == TailscaleLoginState.Unknown
+            Check((await f.Login.ExecuteReviewedAsync(f.Principal, uncertainLogin, LoginBaseline, default)).State == TailscaleLoginState.Unknown
                 && f.Transport.Begins == 2, "A dropped first-login response records Unknown while preserving the original external intent and receipt");
             graph = await CaptureGraphAsync(co); await SleepAndCollectAsync(co, graph);
             f.Transport.LoginObservation = f.Transport.LoginObservation with { BackendState = "Running", CanStart = false };
-            Check((await f.Login.GetAsync(reconnected, uncertainLogin.OperationId, default)).State == TailscaleLoginState.Unknown
+            Check((await f.Login.GetAsync(reconnected, uncertainLogin.Plan.Request.OperationId, default)).State == TailscaleLoginState.Unknown
                 && f.Transport.Begins == 2, "A later Running daemon state does not replace a missing original login receipt after eviction");
             f.Transport.ExposeLoginReceipt = true;
-            Check((await f.Login.GetAsync(reconnected, uncertainLogin.OperationId, default)).State == TailscaleLoginState.Issued
+            Check((await f.Login.GetAsync(reconnected, uncertainLogin.Plan.Request.OperationId, default)).State == TailscaleLoginState.Issued
                 && f.Transport.Begins == 2, "Only the original login receipt resolves Unknown; later daemon state never upgrades Issued to Completed or replays Begin");
             f.Grants.Allowed = false;
             var calls = f.Transport.Calls;
-            var deniedControl = f.Control.PrepareAsync(f.Principal,
-                new(Guid.NewGuid(), f.Transport.Control.Revision, TailscaleAction.Connect), default);
+            var deniedControl = f.Control.ExecuteReviewedAsync(f.Principal, Reviewed("connect", TailscaleNodeState.Offline), NoRetry, default);
             kept.Add(deniedControl);
             try { await deniedControl; throw new Exception("Grant bypass"); }
             catch (TailscaleControlException failure) when (failure.StatusCode == 403) { }
@@ -223,7 +219,6 @@ internal static class TailscaleBoundaryChecks
                 && (await f.Login.GetAsync(f.Principal, login.Plan.Request.OperationId, default)).State == TailscaleLoginState.Issued
                 && f.Transport.Executions == executions + 1 && f.Transport.Begins == begins + 1,
                 "Reviewed requests recover original receipts after eviction without redispatch");
-            await Reject(f.Login.ReadChallengeAsync(f.Principal, login.Plan.Request.OperationId, default), 404);
             await Reject(f.Login.ReadReviewedChallengeAsync(f.Principal, login.Plan.Request.OperationId, new('0', 64), default), 404);
             f.Transport.Challenges = 0;
             await f.Login.ReadReviewedChallengeAsync(f.Principal, login.Plan.Request.OperationId, login.Plan.Request.ScopeRef, default);
@@ -235,7 +230,7 @@ internal static class TailscaleBoundaryChecks
                 "Before restart inventory distinguishes the live Tailscale version from the installed update");
             await using var updated = new Fixture(root);
             Check(await updated.DescribeAsync() is { EffectiveVersion: "2.0.0", RestartRequired: false }
-                && (await updated.Control.GetAsync(f.Principal, controlRequest.OperationId, default)).State == TailscaleOperationState.Applied,
+                && (await updated.Control.GetAsync(f.Principal, controlRequest.Plan.Request.OperationId, default)).State == TailscaleOperationState.Applied,
                 "The next Core generation runs version two and reads the original control receipt");
             Check((await updated.Control.ExecuteReviewedAsync(f.Principal, connect, NoRetry, default)).State == TailscaleOperationState.Applied
                 && (await updated.Login.ExecuteReviewedAsync(f.Principal, login, NoRetry, default)).State == TailscaleLoginState.Issued
@@ -248,7 +243,7 @@ internal static class TailscaleBoundaryChecks
                 "A rollback preserves the effective version until Core restarts");
             await using var restored = new Fixture(root);
             Check(await restored.DescribeAsync() is { EffectiveVersion: "1.0.0", RestartRequired: false }
-                && (await restored.Control.GetAsync(f.Principal, controlRequest.OperationId, default)).State == TailscaleOperationState.Applied,
+                && (await restored.Control.GetAsync(f.Principal, controlRequest.Plan.Request.OperationId, default)).State == TailscaleOperationState.Applied,
                 "The restored version serves the same durable receipt");
             GC.KeepAlive(kept); GC.KeepAlive(challenge);
             Console.WriteLine($"Tailscale boundary checks passed: {count}");
@@ -412,7 +407,7 @@ internal static class TailscaleBoundaryChecks
     }
     private sealed class Transport : IPrivilegedOperationTransport
     {
-        internal TailscaleControlSnapshot Control = new(new('A', 64), false, true, new(true, false), true);
+        internal TailscaleControlSnapshot Control = new(new('A', 64), false, true, true, Preferences: new(true,false,false,null,false,false,false,false));
         internal TailscaleLoginObservation LoginObservation = new(new('C', 64), new('D', 64), "NeedsLogin", true);
         private readonly Dictionary<Guid, TailscaleControlResult> _controlReceipts = [];
         private readonly Dictionary<Guid, TailscaleLoginReceipt> _loginReceipts = [];

@@ -121,7 +121,7 @@ internal sealed class TailscaleControlReview(ITailscaleNodeReader reader, TimePr
         await CheckAsync(grant, ct);
         first.OnDeserialized();
         Evaluation Block(string reason) =>
-            new(new(null, null, first.State, null, Actions.Select(a => Decision(a, reason)).ToArray()));
+            new(new(null, null, first.State, null, null, Actions.Select(a => Decision(a, reason)).ToArray()));
         if (!grant.Manage) return Block("management_required");
         var reference = Reference(grant, first);
         if (reference == null) return Block(first.PendingChallenge ? "login_pending" : "identity_unavailable");
@@ -173,7 +173,7 @@ internal sealed class TailscaleControlReview(ITailscaleNodeReader reader, TimePr
             _ => null
         };
         var revision = Digest(new { reference, native, proof.ManagementPath, proof.IndependentConsole, proof.RecoveryRevision });
-        var view = new TailscaleControlView(reference, revision, first.State, control?.Preferences,
+        var view = new TailscaleControlView(reference, revision, first.State, control?.Platform, control?.Preferences,
             Actions.Select(action => Decision(action, Reason(action))).ToArray());
         view.OnDeserialized();
         string? peer = null;
