@@ -43,6 +43,9 @@ internal data class SquidDraft(val address: String = "127.0.0.1", val port: Stri
     }
 }
 internal data class SquidState(val owner: SessionState.Active? = null, val busy: Boolean = false,
+    val native: SquidNativeConfiguration? = null, val portText: String = "",
+    val review: SquidListenerReview? = null, val report: SquidListenerReport? = null,
+    val listenerPending: String? = null, val receipt: SquidListenerReceipt? = null,
     val snapshot: SquidSnapshot? = null, val accounts: List<SquidAccount> = emptyList(), val accountsKnown: Boolean = false, val draft: SquidDraft = SquidDraft(), val initial: SquidDraft = SquidDraft(),
     val preview: String = "", val validation: SquidValidation? = null,
     val pending: PendingSquidRequest? = null, val operation: ProxyOperation? = null, val problem: String? = null)
@@ -85,6 +88,8 @@ internal fun SquidState.allows(request: SquidAccountMutation): Boolean {
     }
 }
 
+internal enum class ListenerAction { Preview, Validate, Publish, Lookup }
+
 internal class SquidViewModel(private val session: AuthSession, private val repository: SquidRepository) : ViewModel() {
     var state by mutableStateOf(SquidState()); private set
     private var job: Job? = null
@@ -92,7 +97,59 @@ internal class SquidViewModel(private val session: AuthSession, private val repo
     init { viewModelScope.launch { session.state.collect { next ->
         if (next !== state.owner) { job?.cancel(); generation++; state = SquidState(owner = next as? SessionState.Active) }
     } } }
-    fun stop() { job?.cancel(); generation++; state = state.copy(busy = false) }
+    fun stop() { job?.cancel(); generation++; state = state.copy(busy = false, native = null, review = null, report = null, portText = "") }
+    fun port(value: String) {
+        if (!state.busy && state.listenerPending == null && value.length <= 5 && value.all { it in '0'..'9' })
+            state = state.copy(portText = value, review = null, report = null)
+    }
+
+    fun listener(expected: SquidState, action: ListenerAction) {
+        if (expected !== state || state.busy) return
+        work { owner ->
+            require(owner.privilegedOperations && owner.controller && owner === expected.owner && state.pending == null)
+            val waiting = repository.pendingListener(owner)
+            verify(owner)
+            if (action == ListenerAction.Lookup) {
+                require(waiting != null && waiting == expected.listenerPending)
+                receive(owner, repository.lookupListener(owner))
+                return@work
+            }
+            require(waiting == null)
+            val target = requireNotNull(expected.native?.target)
+            val port = requireNotNull(expected.portText.toIntOrNull())
+            require(port in 1024..65535 && port != target.port && port.toString() == expected.portText)
+            val review = expected.review
+            if (action == ListenerAction.Preview) {
+                state = state.copy(review = null, report = null)
+                val result = repository.previewListener(owner,target,port)
+                verify(owner)
+                state = if (result is ApiResult.Success && result.value.target == target && result.value.desired == port &&
+                    result.value.valid) state.copy(review = result.value) else state.copy(problem = "squid.unavailable")
+                return@work
+            }
+            require(review != null && review.target == target && review.desired == port && review.valid)
+            if (action == ListenerAction.Validate) {
+                require(expected.report == null)
+                val result = repository.validateListener(owner,review)
+                verify(owner)
+                state = if (result is ApiResult.Success && result.value.review == review && review.valid)
+                    state.copy(report = result.value) else state.copy(review = null, problem = "squid.unavailable")
+                return@work
+            }
+            require(action == ListenerAction.Publish)
+            val report = requireNotNull(expected.report)
+            require(report.review == review && report.outcome == "accepted")
+            state = state.copy(review = null, report = null, receipt = null, listenerPending = report.operationId)
+            receive(owner,repository.publishListener(owner,report))
+        }
+    }
+
+    private suspend fun receive(owner: SessionState.Active, result: ApiResult<SquidListenerReceipt>) {
+        verify(owner)
+        state = if (result is ApiResult.Success) state.copy(receipt = result.value) else state.copy(problem = problem(result))
+        load(owner)
+    }
+
     fun edit(draft: SquidDraft) {
         if (!state.busy && state.pending == null) state = state.withDraft(draft)
     }
@@ -146,6 +203,9 @@ internal class SquidViewModel(private val session: AuthSession, private val repo
         state = state.copy(problem = "squid.pending")
     }
     private suspend fun load(owner: SessionState.Active) {
+        state = state.copy(native = null, review = null, report = null, portText = "")
+        val native = repository.nativeConfiguration(owner); verify(owner)
+        state = state.copy(native = (native as? ApiResult.Success)?.value)
         val result = repository.snapshot(owner); verify(owner)
         if (result is ApiResult.Success) {
             state = state.withSnapshot(result.value)
@@ -167,7 +227,8 @@ internal class SquidViewModel(private val session: AuthSession, private val repo
             catch (exception: Exception) { if (isCurrent(owner, current)) state = state.copy(problem = if (exception.message == "squid.invalid_port") exception.message else "squid.unavailable") }
             finally { if (isCurrent(owner, current)) {
                 val pending = try { repository.pending(owner) } catch (_: Exception) { state.pending }
-                if (isCurrent(owner, current)) state = state.copy(busy = false, pending = pending)
+                val lookup = try { repository.pendingListener(owner) } catch (_: Exception) { state.listenerPending }
+                if (isCurrent(owner, current)) state = state.copy(busy = false, pending = pending, listenerPending = lookup)
             } }
         }
     }

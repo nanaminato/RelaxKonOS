@@ -17,6 +17,10 @@
       <TextBlock Text="{loc:Loc squid.observe.unverified}" TextWrapping="Wrap" Foreground="{DynamicResource TextSecondaryBrush}" />
      </StackPanel>
     </Border>
+    <StackPanel Spacing="6" IsVisible="{Binding HasSubmission}">
+     <SelectableTextBlock Text="{Binding Publication}" TextWrapping="Wrap" />
+     <Button Content="{loc:Loc squid.observe.publish.lookup}" Command="{Binding LookupCommand}" />
+    </StackPanel>
     <Border Classes="app-panel" Padding="16" IsVisible="{Binding ShowListener}">
      <StackPanel Spacing="9">
       <TextBlock Text="{loc:Loc squid.observe.listener}" FontSize="16" FontWeight="SemiBold" />
@@ -31,6 +35,7 @@
       <StackPanel IsVisible="{Binding HasReview}" Spacing="8">
        <TextBlock Text="{Binding Difference}" FontWeight="SemiBold" TextWrapping="Wrap" />
        <TextBlock Text="{Binding Validation}" TextWrapping="Wrap" />
+       <Button Content="{loc:Loc squid.observe.publish.confirm}" IsVisible="{Binding CanSubmit}" Command="{Binding SubmitCommand}" />
       </StackPanel>
      </StackPanel>
     </Border>

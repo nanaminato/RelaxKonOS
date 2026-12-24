@@ -70,6 +70,7 @@ public sealed partial class SquidObservationViewModel : ObservableObject, IDispo
             var lines = new List<string>
             {
                 Domain("publication", inventory?.Publication),
+                Label("listener_marker") + " · " + Label("marker." + (inventory?.Listener ?? SquidMarkerState.Unknown)),
                 Domain("lifecycle", inventory?.Lifecycle),
                 Domain("account", inventory?.Account),
                 Label("package") + " · " + Label(runtime.PackagePending switch
@@ -113,6 +114,7 @@ public sealed partial class SquidObservationViewModel : ObservableObject, IDispo
     private async Task RefreshAsync()
     {
         if (!CanRefresh()) return;
+        if (snapshot == null || !client.IsCurrent(snapshot)) operation = null;
         busy = true;
         snapshot = null;
         InvalidateDraft();
@@ -150,6 +152,7 @@ public sealed partial class SquidObservationViewModel : ObservableObject, IDispo
             return;
         }
         snapshot = null;
+        operation = null;
         InvalidateDraft();
         DesiredPort = "";
         problem = "squid.unavailable";

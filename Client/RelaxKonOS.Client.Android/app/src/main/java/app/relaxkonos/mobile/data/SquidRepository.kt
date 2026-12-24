@@ -16,19 +16,90 @@ class SquidRepository(private val gateway: RelaxKonGateway, private val session:
     private val mutations = Mutex()
     suspend fun accounts(owner: SessionState.Active) = read(owner, gateway::squidAccounts)
     suspend fun snapshot(owner: SessionState.Active) = read(owner, gateway::squidConfiguration)
+    suspend fun nativeConfiguration(owner: SessionState.Active) = read(owner, gateway::squidNativeConfiguration)
+    private fun requireController(owner: SessionState.Active) {
+        verify(owner)
+        require(owner.privilegedOperations && owner.controller)
+    }
+
+    suspend fun previewListener(owner: SessionState.Active, target: SquidListenerTarget, port: Int) =
+        read(owner) { url, token -> requireController(owner); gateway.squidListenerPreview(url,token,target,port) }
+
+    suspend fun validateListener(owner: SessionState.Active, review: SquidListenerReview) =
+        read(owner) { url, token -> requireController(owner); gateway.squidListenerValidate(url,token,review) }
+
+    private fun receiptFile(owner: SessionState.Active) = File(file(owner).path + ".listener")
+
+    suspend fun pendingListener(owner: SessionState.Active): String? = withContext(Dispatchers.IO) {
+        verify(owner)
+        val target = receiptFile(owner)
+        if (!target.exists()) null else {
+            require(target.length() == 64L)
+            InstallationRoutes.canonicalId(PendingOperationCipher.decrypt(key(),target.readBytes(),target.name))
+        }
+    }
+
+    private suspend fun finishListener(owner: SessionState.Active, id: String, result: ApiResult<SquidListenerReceipt>) {
+        if (result is ApiResult.Success) {
+            require(result.value.operationId == id)
+            if (result.value.outcome == "reconcile") return
+        } else if (result !is ApiResult.Problem || result.status != 409) return
+        withContext(Dispatchers.IO) {
+            requireController(owner)
+            check(pendingListener(owner) == id && receiptFile(owner).delete())
+        }
+    }
+
+    suspend fun publishListener(owner: SessionState.Active, report: SquidListenerReport) = mutations.withLock {
+        requireController(owner)
+        require(pending(owner) == null && pendingListener(owner) == null && report.review.valid && report.outcome == "accepted")
+        val id = report.operationId
+        // A lost response only permits a lookup. Never persist or replay a mutation.
+        withContext(Dispatchers.IO) {
+            directory.mkdirs()
+            val target = receiptFile(owner)
+            val staged = File(target.path + ".new")
+            try {
+                java.io.FileOutputStream(staged).use {
+                    it.write(PendingOperationCipher.encrypt(key(),id,target.name))
+                    it.fd.sync()
+                }
+                requireController(owner)
+                check(!target.exists() && staged.renameTo(target))
+            } finally { staged.delete() }
+        }
+        var dispatched = false
+        val result = read(owner) { url, token ->
+            requireController(owner)
+            check(!dispatched)
+            dispatched = true
+            gateway.squidListenerApply(url,token,report)
+        }
+        finishListener(owner,id,result)
+        result
+    }
+
+    suspend fun lookupListener(owner: SessionState.Active) = mutations.withLock {
+        requireController(owner)
+        val id = requireNotNull(pendingListener(owner))
+        val result = read(owner) { url, token -> requireController(owner); gateway.squidListenerReceipt(url,token,id) }
+        if (result is ApiResult.Success) finishListener(owner,id,result)
+        result
+    }
+
     suspend fun preview(owner: SessionState.Active, configuration: SquidConfiguration) = read(owner) { u, t -> gateway.squidPreview(u, t, configuration) }
     suspend fun validate(owner: SessionState.Active, configuration: SquidConfiguration) = read(owner) { u, t -> gateway.squidValidate(u, t, configuration) }
     suspend fun pending(owner: SessionState.Active): PendingSquidRequest? = withContext(Dispatchers.IO) {
         verify(owner)
         val file = file(owner)
-        if (!file.exists()) null else JSONObject(SquidPendingCipher.decrypt(key(), file.readBytes(), file.name)).let {
+        if (!file.exists()) null else JSONObject(PendingOperationCipher.decrypt(key(), file.readBytes(), file.name)).let {
             PendingSquidRequest(it.getString("key"), SquidWire.request(it.getJSONObject("request")),
                 if (it.isNull("operationId")) null else InstallationRoutes.canonicalId(it.getString("operationId")))
         }
     }
     suspend fun begin(owner: SessionState.Active, request: SquidRequest): ApiResult<String> = mutations.withLock {
         verify(owner); require(owner.privilegedOperations && owner.controller)
-        require(pending(owner) == null)
+        require(pending(owner) == null && pendingListener(owner) == null)
         val pending = PendingSquidRequest(UUID.randomUUID().toString(), request)
         save(owner, pending)
         submit(owner, pending)
@@ -61,7 +132,7 @@ class SquidRepository(private val gateway: RelaxKonGateway, private val session:
         val target = file(owner); val staged = File(target.path + ".new")
         try {
             val text = JSONObject().put("key", pending.key).put("request", pending.request.json()).put("operationId", pending.operationId ?: JSONObject.NULL).toString()
-            java.io.FileOutputStream(staged).use { it.write(SquidPendingCipher.encrypt(key(), text, target.name)); it.fd.sync() }
+            java.io.FileOutputStream(staged).use { it.write(PendingOperationCipher.encrypt(key(), text, target.name)); it.fd.sync() }
             check(staged.renameTo(target))
         } finally { staged.delete() }
     }

@@ -5,6 +5,21 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class SquidWireTest {
+    @Test fun nativeListenerPreservesPartialEvidenceAndRejectsDrift() {
+        val id = "A".repeat(64)
+        val payload = """{"service":"running","authentication":"undeclared","instanceRef":"$id",
+            "directives":{"summary":{"outcome":"partial"},"items":[
+            {"providerId":"squid.native","origin":"native","resourceKey":"$id","revision":null,
+             "actions":[{"action":"edit","availability":"denied","reasonCode":"incomplete_observation"}],
+             "value":{"order":1,"kind":"listener","category":"http_port","port":3128}}]}}"""
+        assertEquals(SquidNativeConfiguration("running", "partial", listOf(3128)), SquidWire.nativeConfiguration(payload))
+        for (invalid in listOf(payload.replace("partial", "complete"), payload.replace("3128", "65536"),
+            payload.replace("running", "absent"), payload.replace("squid.native", "other"),
+            payload.replace("null", "\"$id\""))) {
+            assertTrue(runCatching { SquidWire.nativeConfiguration(invalid) }.isFailure)
+        }
+    }
+
     @Test fun `access modes round trip without silently downgrading authentication`() {
         SquidAccessMode.entries.forEach { mode ->
             val original = SquidConfiguration(accessMode = mode)
@@ -66,7 +81,7 @@ class SquidWireTest {
         val key = javax.crypto.KeyGenerator.getInstance("AES").apply { init(256) }.generateKey()
         val request = SquidRequest(account = SquidAccountMutation(SquidAccountAction.Create, "user", "secret123"))
         val plaintext = request.json().toString()
-        val cipher = app.relaxkonos.mobile.data.SquidPendingCipher
+        val cipher = app.relaxkonos.mobile.data.PendingOperationCipher
         val encrypted = cipher.encrypt(key, plaintext, "server-account-workspace")
         assertFalse(String(encrypted, Charsets.ISO_8859_1).contains("secret123"))
         assertEquals(request, SquidWire.request(JSONObject(cipher.decrypt(key, encrypted, "server-account-workspace"))))

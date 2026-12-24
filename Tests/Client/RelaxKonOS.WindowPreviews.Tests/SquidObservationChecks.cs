@@ -41,7 +41,7 @@ internal sealed class SquidObservationChecks : HttpMessageHandler
     {
         var empty = new SquidRecoveryEvidence(SquidJournalState.NoRecords, SquidMarkerState.Missing);
         var evidence = new SquidRecoveryInventory(new(SquidJournalState.Pending, SquidMarkerState.Present),
-            empty, empty, SquidPublicationMatch.Diverged);
+            empty, empty, SquidPublicationMatch.Diverged, SquidMarkerState.Missing);
         var sample = new SquidRuntimeSample(SquidServiceState.Stopped, Instance, evidence, false);
         return new(SquidRuntimeObservation.Summarize(sample, DateTimeOffset.UtcNow), sample.Service,
             "not_observed", "not_observed", Instance, evidence, false);
@@ -57,7 +57,7 @@ internal sealed class SquidObservationChecks : HttpMessageHandler
         {
             var reply = new HttpResponseMessage(HttpStatusCode.OK);
             reply.Headers.CacheControl = new() { NoStore = true };
-            if (request.RequestUri.PathAndQuery == GatewayProxyRoutes.Preview)
+            if (request.RequestUri.PathAndQuery == GatewayProxyRoutes.ListenerPreview)
             {
                 var intent = await request.Content!.ReadFromJsonAsync<SquidListenerIntent>(RelaxKonOsJsonOptions.Default, ct);
                 if (intent?.InstanceRef != Instance || intent.ExpectedRevision != Revision || intent.ResourceKey != new string('C', 64))
@@ -65,20 +65,28 @@ internal sealed class SquidObservationChecks : HttpMessageHandler
                 reply.Content = JsonContent.Create(new SquidListenerReview(intent, tamper ? 3129 : 3128, false,
                     DateTimeOffset.UtcNow.AddSeconds(expired ? -1 : 60), new('D', 64)), options: RelaxKonOsJsonOptions.Default);
             }
-            else if (request.RequestUri.PathAndQuery == GatewayProxyRoutes.Validate)
+            else if (request.RequestUri.PathAndQuery == GatewayProxyRoutes.ListenerValidate)
             {
                 var review = await request.Content!.ReadFromJsonAsync<SquidListenerReview>(RelaxKonOsJsonOptions.Default, ct);
                 validations++;
                 reply.Content = JsonContent.Create(new SquidListenerReport(tamper ? review! with { Running = true } : review!,
                     SquidParseOutcome.Accepted, new('F', 64)), options: RelaxKonOsJsonOptions.Default);
             }
+            else if (request.RequestUri.PathAndQuery is GatewayProxyRoutes.ListenerApply or GatewayProxyRoutes.ListenerReceipt)
+            {
+                var id = request.RequestUri.PathAndQuery == GatewayProxyRoutes.ListenerApply ?
+                    (await request.Content!.ReadFromJsonAsync<SquidListenerSubmission>(RelaxKonOsJsonOptions.Default, ct))!.OperationId :
+                    (await request.Content!.ReadFromJsonAsync<SquidListenerQuery>(RelaxKonOsJsonOptions.Default, ct))!.OperationId;
+                reply.Content = JsonContent.Create(new SquidListenerReceipt(tamper ? Guid.NewGuid() : id,
+                    new(SquidCommitState.Published, SquidPublishOutcome.ConfigurationOnly)), options: RelaxKonOsJsonOptions.Default);
+            }
             else throw new Exception("Unexpected Squid submit");
             during?.Invoke();
             return reply;
         }
         if (request.Method != HttpMethod.Get || request.Content != null) throw new Exception("Unexpected observation body");
-        var config = request.RequestUri.PathAndQuery == GatewayProxyRoutes.Configuration;
-        if (!config && request.RequestUri.PathAndQuery != GatewayProxyRoutes.Status) throw new Exception("Unexpected route");
+        var config = request.RequestUri.PathAndQuery == GatewayProxyRoutes.NativeConfiguration;
+        if (!config && request.RequestUri.PathAndQuery != GatewayProxyRoutes.NativeStatus) throw new Exception("Unexpected route");
         if (!config && pause is { } wait)
         {
             started.TrySetResult();
@@ -167,7 +175,16 @@ internal sealed class SquidObservationChecks : HttpMessageHandler
         var review = await Preview();
         await Reject<UnauthorizedAccessException>(client.ValidateAsync(old, default));
         await Reject<UnauthorizedAccessException>(client.ValidateAsync(review with { }, default));
-        if ((await client.ValidateAsync(review, default)).Review != review || handler.validations != 1)
+        var report = await client.ValidateAsync(review, default);
+        var submission = new SquidListenerSubmission(report, true);
+        await Reject<UnauthorizedAccessException>(client.PublishAsync(submission with { Report = report with { } }, default));
+        var receipt = await client.PublishAsync(submission, default);
+        await Reject<UnauthorizedAccessException>(client.PublishAsync(submission, default));
+        if (await client.ReceiptAsync(receipt.OperationId, default) != receipt) throw new Exception("Missing receipt");
+        handler.tamper = true;
+        await Reject<JsonException>(client.ReceiptAsync(receipt.OperationId, default));
+        handler.tamper = false;
+        if (report.Review != review || handler.validations != 1)
             throw new Exception("Wrong validation target");
         await Reject<UnauthorizedAccessException>(client.ValidateAsync(review, default));
         review = await Preview();

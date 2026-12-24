@@ -155,10 +155,10 @@ class SquidServiceTest {
         rule.setContent {
             Box(Modifier.width(320.dp)) {
                 SquidDraftActions(SquidState(snapshot = facts.value, draft = draft.value),
-                    true, true, true, { loaded++ }, {}, {}, { applied++ })
+                    true, true, { loaded++ }, {}, { applied++ })
             }
         }
-        val submit = label(R.string.squid_apply)
+        val submit = label(R.string.squid_validate)
         val load = label(R.string.squid_load)
         rule.onNodeWithText(submit).assertIsNotEnabled()
         rule.onNodeWithText(label(R.string.squid_preview)).assertIsNotEnabled()
@@ -178,8 +178,6 @@ class SquidServiceTest {
         rule.onNodeWithText(submit).assertIsNotEnabled()
         rule.runOnIdle { draft.value = draft.value.copy(parentPort = "65535") }
         rule.onNodeWithText(submit).performClick()
-        rule.onNodeWithText(label(R.string.squid_apply_message)).assertExists()
-        rule.onNode(hasText(submit) and hasAnyAncestor(isDialog())).performClick()
         rule.runOnIdle {
             assertEquals(1, applied)
             draft.value = SquidDraft()

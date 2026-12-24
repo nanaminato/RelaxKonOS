@@ -1,4 +1,7 @@
 <resources>
+    <string name="squid_native_listeners">Ports in the Squid configuration · %1$s</string>
+    <string name="squid_native_partial">Only part of the configuration could be read.</string>
+    <string name="squid_native_unavailable">Squid configuration unavailable</string>
     <string name="squid_intro">Linux HTTP/CONNECT proxy</string>
     <string name="squid_draft_listener">Draft listener: %1$s:%2$s</string>
     <string name="squid_saved_listener">Saved listener: %1$s:%2$s</string>
@@ -95,4 +98,14 @@
     <string name="squid_name_format">Start with a letter or digit. Use up to 64 English letters, digits, dots, underscores or hyphens.</string>
     <string name="squid_name_taken">This username is already in use.</string>
     <string name="squid_password_format">8–128 characters, no control characters.</string>
+    <string name="squid_listener_title">Change listener port · currently %1$d</string>
+    <string name="squid_listener_publish">Confirm port change</string>
+    <string name="squid_listener_reload">Reloading Squid may interrupt connections on the old port.</string>
+    <string name="squid_listener_stopped">Only the configuration will change. Squid will stay stopped.</string>
+    <string name="squid_listener_saved">Configuration saved. Squid remains stopped.</string>
+    <string name="squid_listener_verified">Reloaded and verified proxy traffic.</string>
+    <string name="squid_listener_restored">Original configuration restored and verified.</string>
+    <string name="squid_listener_refused">Not published. Check the configuration, permissions and controlled probe.</string>
+    <string name="squid_listener_unknown">Outcome unknown. Do not submit again.</string>
+    <string name="squid_listener_lookup">Check original receipt</string>
 </resources>

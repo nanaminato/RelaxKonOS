@@ -25,6 +25,7 @@ internal sealed class ServerSquidObservationCapability(AppId appId, IAppPermissi
     private sealed record Target(string Key, int Port);
     private sealed record Selection(long Attempt, Scope Scope, SquidWorkspaceObservation Value, Target? Listener);
     private SquidListenerReview? pending;
+    private SquidListenerReport? approved;
     private long reviewAttempt;
     private readonly object gate = new();
     private long generation;
@@ -98,6 +99,7 @@ internal sealed class ServerSquidObservationCapability(AppId appId, IAppPermissi
         {
             if (selected?.Listener == null || !ReferenceEquals(observation, selected.Value)) throw new UnauthorizedAccessException();
             pending = null;
+            approved = null;
             attempt = ++reviewAttempt;
             selection = selected;
         }
@@ -105,7 +107,7 @@ internal sealed class ServerSquidObservationCapability(AppId appId, IAppPermissi
             throw new ArgumentOutOfRangeException(nameof(desiredPort));
         var configuration = observation.Configuration!;
         var intent = new SquidListenerIntent(configuration.InstanceRef!, selection.Listener.Key, configuration.Revision!, desiredPort);
-        var review = await SendAsync<SquidListenerReview>(selection.Scope, selection.Attempt, GatewayProxyRoutes.Preview,
+        var review = await SendAsync<SquidListenerReview>(selection.Scope, selection.Attempt, GatewayProxyRoutes.ListenerPreview,
             intent, linked.Token) ?? throw new HttpRequestException("squid.unavailable");
         if (review.Intent != intent || review.PreviousPort != selection.Listener.Port ||
             review.Running != (configuration.Service == SquidServiceState.Running) || review.ExpiresAt <= DateTimeOffset.UtcNow)
@@ -130,14 +132,53 @@ internal sealed class ServerSquidObservationCapability(AppId appId, IAppPermissi
                 review.ExpiresAt <= DateTimeOffset.UtcNow) throw new UnauthorizedAccessException();
             selection = selected;
             pending = null;
+            approved = null;
             attempt = ++reviewAttempt;
         }
-        var report = await SendAsync<SquidListenerReport>(selection.Scope, selection.Attempt, GatewayProxyRoutes.Validate,
+        var report = await SendAsync<SquidListenerReport>(selection.Scope, selection.Attempt, GatewayProxyRoutes.ListenerValidate,
             review, linked.Token) ?? throw new HttpRequestException("squid.unavailable");
         if (report.Review != review || review.ExpiresAt <= DateTimeOffset.UtcNow) throw new JsonException("Invalid Squid validation");
         lock (gate)
+        {
             if (reviewAttempt != attempt || selected != selection) throw new InvalidOperationException("squid.scope_changed");
+            if (report.Outcome == SquidParseOutcome.Accepted) approved = report;
+        }
         return report;
+    }
+
+    public async Task<SquidListenerReceipt> PublishAsync(SquidListenerSubmission submission, CancellationToken ct)
+    {
+        submission.OnDeserialized();
+        Selection selection;
+        lock (gate)
+        {
+            if (selected?.Listener == null || !ReferenceEquals(approved, submission.Report) ||
+                approved.Review.ExpiresAt <= DateTimeOffset.UtcNow) throw new UnauthorizedAccessException();
+            selection = selected;
+            approved = null;
+        }
+        return await RequestReceiptAsync(selection, submission.OperationId, GatewayProxyRoutes.ListenerApply, submission, ct);
+    }
+
+    public Task<SquidListenerReceipt> ReceiptAsync(Guid operationId, CancellationToken ct)
+    {
+        var query = new SquidListenerQuery(operationId);
+        query.OnDeserialized();
+        Selection selection;
+        lock (gate) selection = selected ?? throw new UnauthorizedAccessException();
+        return RequestReceiptAsync(selection, operationId, GatewayProxyRoutes.ListenerReceipt, query, ct);
+    }
+
+    private async Task<SquidListenerReceipt> RequestReceiptAsync(Selection selection, Guid id, string route,
+        object payload, CancellationToken ct)
+    {
+        if (!selection.Scope.Controller || !selection.Scope.Manage) throw new UnauthorizedAccessException();
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, lifetime);
+        using var subscription = connection.ObserveInvalidation(linked.Cancel);
+        var receipt = await SendAsync<SquidListenerReceipt>(selection.Scope, selection.Attempt, route, payload, linked.Token)
+            ?? throw new HttpRequestException("squid.unavailable");
+        if (receipt.OperationId != id) throw new JsonException("Mismatched Squid listener receipt");
+        return receipt;
     }
 
     public async Task<SquidWorkspaceObservation> ObserveAsync(CancellationToken ct)
@@ -151,11 +192,12 @@ internal sealed class ServerSquidObservationCapability(AppId appId, IAppPermissi
         {
             selected = null;
             pending = null;
+            approved = null;
             attempt = Interlocked.Increment(ref generation);
         }
         var scope = Capture() ?? throw new UnauthorizedAccessException();
-        var configuration = await SendAsync<SquidConfigurationObservation>(scope, attempt, GatewayProxyRoutes.Configuration, null, token);
-        var runtime = await SendAsync<SquidRuntimeObservation>(scope, attempt, GatewayProxyRoutes.Status, null, token);
+        var configuration = await SendAsync<SquidConfigurationObservation>(scope, attempt, GatewayProxyRoutes.NativeConfiguration, null, token);
+        var runtime = await SendAsync<SquidRuntimeObservation>(scope, attempt, GatewayProxyRoutes.NativeStatus, null, token);
         Check(scope, attempt, token);
         if (configuration != null && runtime != null && configuration.Service != SquidServiceState.Unknown &&
             runtime.Service != SquidServiceState.Unknown &&

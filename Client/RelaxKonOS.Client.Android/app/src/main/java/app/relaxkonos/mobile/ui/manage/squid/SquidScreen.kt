@@ -29,7 +29,7 @@ import app.relaxkonos.mobile.ui.theme.Spacing
     val snapshot = state.snapshot.takeIf { visible }
     val draft = if (visible) state.draft else SquidDraft()
     val pending = state.pending.takeIf { visible }
-    val ready = visible && !state.busy && pending == null
+    val ready = visible && !state.busy && pending == null && state.listenerPending == null
     val manage = ready && owner?.privilegedOperations == true && owner.controller
     val available = manage && snapshot?.status?.installed == true && snapshot.status.supported
     val normal = available && snapshot?.status?.recoveryRequired == false
@@ -55,6 +55,21 @@ import app.relaxkonos.mobile.ui.theme.Spacing
         state.problem?.takeIf { visible }?.let { SquidProblem(it) }
         if (!owner.controller) Text(stringResource(R.string.squid_read_only))
         WorkspaceSection(section == "overview") {
+            if (visible) {
+                if (owner.controller && owner.privilegedOperations) {
+                    SquidPortReview(state, model::port) { model.listener(state,it) }
+                }
+                val native = state.native
+                if (native != null && native.service in setOf("running", "stopped")) {
+                    ManagementCard {
+                        Text(stringResource(R.string.squid_native_listeners,
+                            native.listeners.joinToString(", ") { it?.toString() ?: "?" }.ifEmpty { "—" }))
+                        if (native.outcome == "partial") Text(stringResource(R.string.squid_native_partial))
+                    }
+                } else if (!state.busy && native?.service != "absent") {
+                    Text(stringResource(R.string.squid_native_unavailable))
+                }
+            }
             snapshot?.let { facts ->
                 val status = facts.status
                 ManagementCard {
@@ -341,4 +356,53 @@ internal fun SquidProblem(code: String) {
     "squid.pending", "squid.publication.unconfirmed" -> stringResource(R.string.squid_pending)
     "squid.unavailable", "squid.helper.unavailable" -> stringResource(R.string.squid_unavailable)
     else -> stringResource(R.string.squid_problem_code, code)
+}
+
+@Composable
+internal fun SquidPortReview(state: SquidState, edit: (String) -> Unit, action: (ListenerAction) -> Unit) {
+    val target = state.native?.target
+    val enabled = !state.busy && state.pending == null
+    if (state.listenerPending != null) {
+        ManagementCard {
+            Text(stringResource(R.string.squid_listener_unknown))
+            SelectionContainer { Text(state.listenerPending) }
+            OutlinedButton(enabled = enabled, onClick = { action(ListenerAction.Lookup) }) {
+                Text(stringResource(R.string.squid_listener_lookup))
+            }
+        }
+        return
+    }
+    state.receipt?.let { receipt ->
+        Text(stringResource(when (receipt.outcome) {
+            "configurationOnly" -> R.string.squid_listener_saved
+            "verified" -> R.string.squid_listener_verified
+            "compensated" -> R.string.squid_listener_restored
+            "reconcile" -> R.string.squid_listener_unknown
+            else -> R.string.squid_listener_refused
+        }))
+    }
+    if (target == null) return
+    val desired = state.portText.toIntOrNull()
+    val valid = desired != null && desired in 1024..65535 && desired != target.port && desired.toString() == state.portText
+    ManagementCard {
+        Text(stringResource(R.string.squid_listener_title,target.port))
+        OutlinedTextField(value = state.portText, onValueChange = edit, enabled = enabled, singleLine = true,
+            isError = state.portText.isNotEmpty() && !valid, label = { Text(stringResource(R.string.squid_port)) })
+        OutlinedButton(enabled = enabled && valid, onClick = { action(ListenerAction.Preview) }) {
+            Text(stringResource(R.string.squid_preview))
+        }
+        state.review?.let { review ->
+            Text("${target.port} → ${review.desired}")
+            Text(stringResource(if (target.running) R.string.squid_listener_reload else R.string.squid_listener_stopped))
+            if (state.report == null) {
+                OutlinedButton(enabled = enabled && review.valid, onClick = { action(ListenerAction.Validate) }) {
+                    Text(stringResource(R.string.squid_validate))
+                }
+            } else if (state.report.outcome == "accepted") {
+                Button(enabled = enabled && review.valid, onClick = { action(ListenerAction.Publish) }) {
+                    Text(stringResource(R.string.squid_listener_publish))
+                }
+            } else Text(stringResource(R.string.squid_listener_refused))
+        }
+    }
 }

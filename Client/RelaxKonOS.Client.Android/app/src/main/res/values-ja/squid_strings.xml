@@ -1,4 +1,7 @@
 <resources>
+    <string name="squid_native_listeners">Squid 設定のポート · %1$s</string>
+    <string name="squid_native_partial">設定の一部のみ読み取れました。</string>
+    <string name="squid_native_unavailable">Squid の設定を読み取れません</string>
     <string name="squid_intro">Linux の HTTP/CONNECT プロキシ</string>
     <string name="squid_draft_listener">下書きの待ち受け先：%1$s:%2$s</string>
     <string name="squid_saved_listener">保存済みの待ち受け先：%1$s:%2$s</string>
@@ -95,4 +98,14 @@
     <string name="squid_name_format">半角英数字で始め、英数字、ピリオド、下線、ハイフンを 64 文字以内で入力してください。</string>
     <string name="squid_name_taken">このユーザー名は使用中です。</string>
     <string name="squid_password_format">8～128 文字。制御文字は使用できません。</string>
+    <string name="squid_listener_title">待ち受けポートを変更 · 現在 %1$d</string>
+    <string name="squid_listener_publish">ポート変更を確定</string>
+    <string name="squid_listener_reload">再読み込みで旧ポートの接続が切れる場合があります。</string>
+    <string name="squid_listener_stopped">構成のみ更新し、サービスは停止したままです。</string>
+    <string name="squid_listener_saved">構成を更新しました。サービスは停止中です。</string>
+    <string name="squid_listener_verified">再読み込みとプロキシ通信の確認が完了しました。</string>
+    <string name="squid_listener_restored">元の構成に戻して確認しました。</string>
+    <string name="squid_listener_refused">未反映です。構成と権限、プローブを確認してください。</string>
+    <string name="squid_listener_unknown">結果不明です。再送せずに照会してください。</string>
+    <string name="squid_listener_lookup">元の結果を照会</string>
 </resources>

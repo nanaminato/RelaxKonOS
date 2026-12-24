@@ -11,6 +11,8 @@ public interface IServerSquidObservation
     bool IsCurrent(SquidWorkspaceObservation observation);
     bool CanPreview(SquidWorkspaceObservation observation);
     Task<SquidListenerReview> PreviewAsync(SquidWorkspaceObservation observation, int desiredPort, CancellationToken ct);
+    Task<SquidListenerReceipt> PublishAsync(SquidListenerSubmission submission, CancellationToken ct);
+    Task<SquidListenerReceipt> ReceiptAsync(Guid operationId, CancellationToken ct);
     Task<SquidListenerReport> ValidateAsync(SquidListenerReview review, CancellationToken ct);
 }
 

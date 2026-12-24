@@ -4,6 +4,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 data class SquidUpstream(val host: String, val port: Int)
+data class SquidNativeConfiguration(val service: String, val outcome: String, val listeners: List<Int?>, val target: SquidListenerTarget? = null)
 enum class SquidAccessMode(val wire: String) { IpWhitelist("ipWhitelist"), Password("password"), PasswordAndIpWhitelist("passwordAndIpWhitelist") }
 
 data class SquidConfiguration(val bindAddress: String = "127.0.0.1", val port: Int = 3128,
@@ -43,6 +44,64 @@ data class SquidRequest(val action: SquidAction? = null, val account: SquidAccou
     fun body() = SquidWire.body(json())
 }
 internal object SquidWire {
+    fun nativeConfiguration(payload: String): SquidNativeConfiguration {
+        val root = JSONObject(payload)
+        val service = root.getString("service")
+        val directives = root.getJSONObject("directives")
+        val outcome = directives.getJSONObject("summary").getString("outcome")
+        val items = directives.getJSONArray("items")
+        val digest = Regex("[0-9A-F]{64}")
+        val revision = if (root.isNull("revision")) null else root.getString("revision").also { require(digest.matches(it)) }
+        require(root.getString("authentication") in setOf("undeclared", "ncsaFile", "unknown"))
+        require(items.length() <= 2048)
+        if (service == "running" || service == "stopped") {
+            require(digest.matches(root.getString("instanceRef")))
+            require(outcome == "partial" || (outcome == "complete" && revision != null))
+        } else {
+            require(items.length() == 0 && root.isNull("instanceRef") && revision == null)
+            require(outcome == when (service) {
+                "absent" -> "complete"
+                "unsupported" -> "unsupported"
+                "unknown" -> "unavailable"
+                else -> error("Unexpected service state")
+            })
+        }
+        val keys = mutableSetOf<String>()
+        val ports = mutableListOf<Int?>()
+        var target: SquidListenerTarget? = null
+        for (i in 0 until items.length()) {
+            val row = items.getJSONObject(i)
+            require(row.getString("providerId") == "squid.native" && row.getString("origin") == "native")
+            require(row.has("revision") && (if (row.isNull("revision")) null else row.getString("revision")) == revision)
+            val key = row.getString("resourceKey")
+            require(digest.matches(key) && keys.add(key))
+            val value = row.getJSONObject("value")
+            require(value.get("order") == i + 1)
+            val actions = row.getJSONArray("actions")
+            require(actions.length() in 1..2)
+            val edit = actions.getJSONObject(0)
+            require(edit.get("action") == "edit" && edit.get("availability") == "denied")
+            if (actions.length() == 2) {
+                val preview = actions.getJSONObject(1)
+                require(preview.get("action") == "preview" && preview.get("availability") == "allowed" &&
+                    preview.has("reasonCode") && preview.isNull("reasonCode"))
+                require(outcome == "complete" && target == null && revision != null && value.get("kind") == "listener" &&
+                    value.get("category") == "http_port" && value.get("port") as Int in 1024..65535)
+                target = SquidListenerTarget(root.getString("instanceRef"),key,revision,value.getInt("port"),service == "running")
+            }
+            when (value.getString("kind")) {
+                "listener" -> {
+                    require(value.getString("category") in setOf("http_port", "https_port"))
+                    ports.add(if (value.isNull("port")) null else (value.get("port") as Int).also { require(it in 1..65535) })
+                }
+                "include", "acl", "access", "authentication", "other" -> Unit
+                else -> error("Unexpected directive")
+            }
+        }
+        require(target == null || ports.size == 1)
+        return SquidNativeConfiguration(service, outcome, ports, target)
+    }
+
     const val ROOT = "/api/v1.0/gateway-proxy/squid"
     fun body(json: JSONObject): JsonBody = JsonBody().also { body -> json.keys().forEach { key -> body.raw(key, json.get(key).let { if (it is String) JSONObject.quote(it) else it.toString() }) } }
     private fun strings(json: JSONObject, key: String): List<String> = json.getJSONArray(key).let { array ->

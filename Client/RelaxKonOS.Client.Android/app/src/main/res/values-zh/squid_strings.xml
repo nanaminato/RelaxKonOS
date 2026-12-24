@@ -1,4 +1,7 @@
 <resources>
+    <string name="squid_native_listeners">Squid 原生配置端口 · %1$s</string>
+    <string name="squid_native_partial">仅读取到部分配置，端口列表可能不完整。</string>
+    <string name="squid_native_unavailable">无法读取 Squid 原生配置</string>
     <string name="squid_intro">Linux HTTP/CONNECT 代理</string>
     <string name="squid_draft_listener">草稿监听地址：%1$s:%2$s</string>
     <string name="squid_saved_listener">已保存的监听地址：%1$s:%2$s</string>
@@ -95,4 +98,14 @@
     <string name="squid_name_format">以英文字母或数字开头，仅限英文字母、数字、点、下划线和连字符，最多 64 位。</string>
     <string name="squid_name_taken">用户名已存在。</string>
     <string name="squid_password_format">8–128 位，不含控制字符。</string>
+    <string name="squid_listener_title">更改原生监听端口 · 当前 %1$d</string>
+    <string name="squid_listener_publish">确认发布端口变更</string>
+    <string name="squid_listener_reload">需要重载 Squid，旧端口的连接可能中断。</string>
+    <string name="squid_listener_stopped">只更新配置，服务保持停止。</string>
+    <string name="squid_listener_saved">已更新配置，服务保持停止。</string>
+    <string name="squid_listener_verified">已重载并核验代理流量。</string>
+    <string name="squid_listener_restored">已恢复原配置并验证。</string>
+    <string name="squid_listener_refused">未发布。请检查配置、权限和受控探针。</string>
+    <string name="squid_listener_unknown">结果待核对，请勿重复提交。</string>
+    <string name="squid_listener_lookup">查询原回执</string>
 </resources>

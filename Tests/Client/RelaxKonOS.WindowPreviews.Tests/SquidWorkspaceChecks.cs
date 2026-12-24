@@ -682,6 +682,16 @@ internal static class SquidWorkspaceChecks
             return Task.FromResult(new SquidListenerReview(new(config.InstanceRef!, config.Directives.Items[0].ResourceKey,
                 config.Revision!, desiredPort), 3128, false, DateTimeOffset.UtcNow.AddMinutes(1), new('D', 64)));
         }
+        public int Submissions;
+        public Task<SquidListenerReceipt> PublishAsync(SquidListenerSubmission submission, CancellationToken ct)
+        {
+            submission.OnDeserialized();
+            Submissions++;
+            throw new IOException("Reply lost");
+        }
+        public Task<SquidListenerReceipt> ReceiptAsync(Guid operationId, CancellationToken ct) =>
+            Task.FromResult(new SquidListenerReceipt(operationId,
+                new(SquidCommitState.Published, SquidPublishOutcome.ConfigurationOnly)));
         public TaskCompletionSource? ValidationDelay;
         public async Task<SquidListenerReport> ValidateAsync(SquidListenerReview review, CancellationToken ct)
         {
@@ -752,9 +762,19 @@ internal static class SquidWorkspaceChecks
             Check(!model.HasReview && model.Validation == "" && !model.ValidateCommand.CanExecute(null),
                 "Late validation restored an edited draft");
             Complete(model.PreviewCommand.ExecuteAsync(null));
+            Complete(model.ValidateCommand.ExecuteAsync(null));
+            Check(model.CanSubmit && client.Submissions == 0, "Validation ran a publication");
+            Complete(model.SubmitCommand.ExecuteAsync(null));
+            Check(client.Submissions == 1 && !model.CanSubmit && model.HasSubmission && !model.CanEnterPort &&
+                model.LookupCommand.CanExecute(null), "Lost publication response allowed a duplicate");
+            Complete(model.LookupCommand.ExecuteAsync(null));
+            Check(client.Submissions == 1 && model.CanEnterPort && model.Publication.Contains(
+                model.Labels("squid.observe.publish.ConfigurationOnly")), "Original receipt not recovered");
+            model.DesiredPort = "23456";
+            Complete(model.PreviewCommand.ExecuteAsync(null));
             client.Current = false;
             model.CheckScope();
-            Check(!model.ShowListener && !model.HasReview && model.DesiredPort == "", "Revoked scope retained draft");
+            Check(!model.HasSubmission && !model.ShowListener && !model.HasReview && model.DesiredPort == "", "Revoked scope retained draft");
             client.Current = true;
             client.Manage = false;
             Console.WriteLine("PASS Squid listener preview, explicit validation and draft invalidation.");

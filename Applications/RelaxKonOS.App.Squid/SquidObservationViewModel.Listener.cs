@@ -10,13 +10,21 @@ public sealed partial class SquidObservationViewModel
 {
     private SquidListenerReview? review;
     private SquidListenerReport? report;
+    private Guid? operation;
+    private SquidPublishOutcome? outcome;
+    public bool HasSubmission => operation != null && snapshot != null && client.IsCurrent(snapshot);
+    public string Publication => !HasSubmission ? "" :
+        Label("publish." + (outcome ?? SquidPublishOutcome.Reconcile)) + " · " + operation;
+    public bool CanSubmit => CanPreview() && report?.Outcome == SquidParseOutcome.Accepted &&
+        review?.ExpiresAt > DateTimeOffset.UtcNow && report.Review == review;
+    private bool CanLookup() => !busy && HasSubmission;
     private long draft;
     [ObservableProperty] private string desiredPort = "";
 
     private SquidDirectiveItem? Listener => snapshot?.Configuration?.Directives.Items
         .SingleOrDefault(item => item.Actions.Any(a => a.Action == "preview" && a.Availability == ActionAvailability.Allowed))?.Value;
     public bool ShowListener => !disposed && snapshot != null && client.CanPreview(snapshot) && Listener?.Port != null;
-    public bool CanEnterPort => ShowListener && !busy;
+    public bool CanEnterPort => ShowListener && !busy && (!HasSubmission || outcome is not (null or SquidPublishOutcome.Reconcile));
     public string ListenerLocation => Listener is { } item ? $"{Format("location", item.Source, item.Line)} · http_port {item.Port}" : "";
     public string Difference => review == null ? "" : $"{review.PreviousPort} → {review.Intent.DesiredPort} · " +
         Label(review.Running ? "running_impact" : "stopped_impact");
@@ -50,6 +58,8 @@ public sealed partial class SquidObservationViewModel
         RefreshCommand.NotifyCanExecuteChanged();
         PreviewCommand.NotifyCanExecuteChanged();
         ValidateCommand.NotifyCanExecuteChanged();
+        SubmitCommand.NotifyCanExecuteChanged();
+        LookupCommand.NotifyCanExecuteChanged();
     }
 
     [RelayCommand(CanExecute = nameof(CanPreview))]
@@ -57,6 +67,53 @@ public sealed partial class SquidObservationViewModel
 
     [RelayCommand(CanExecute = nameof(CanValidate))]
     private Task ValidateAsync() => RunReviewAsync(true);
+
+    [RelayCommand(CanExecute = nameof(CanSubmit))]
+    private Task SubmitAsync() => RequestReceiptAsync(true);
+
+    [RelayCommand(CanExecute = nameof(CanLookup))]
+    private Task LookupAsync() => RequestReceiptAsync(false);
+
+    private async Task RequestReceiptAsync(bool submit)
+    {
+        CheckScope();
+        if (snapshot == null || !(submit ? CanSubmit : CanLookup())) return;
+        var observed = snapshot;
+        var submission = submit ? new SquidListenerSubmission(report!, true) : null;
+        if (submission != null)
+        {
+            operation = submission.OperationId;
+            outcome = null;
+            InvalidateDraft();
+        }
+        var id = operation!.Value;
+        busy = true;
+        problem = null;
+        NotifyReview();
+        try
+        {
+            var receipt = submission == null ? await client.ReceiptAsync(id, lifetime.Token) :
+                await client.PublishAsync(submission, lifetime.Token);
+            if (disposed || !client.IsCurrent(observed) || receipt.OperationId != id) return;
+            outcome = receipt.Result.Outcome;
+        }
+        catch (HttpRequestException e) when (submit && e.StatusCode == System.Net.HttpStatusCode.Conflict)
+        {
+            outcome = SquidPublishOutcome.Conflict;
+        }
+        catch (Exception)
+        {
+            // Lost responses require a receipt lookup, never a second publication.
+            if (!disposed) problem = "squid.unavailable";
+        }
+        finally
+        {
+            busy = false;
+            CheckScope();
+            NotifyReview();
+        }
+        if (submit && !disposed && client.IsCurrent(observed)) await RefreshAsync();
+    }
 
     private async Task RunReviewAsync(bool validate)
     {
