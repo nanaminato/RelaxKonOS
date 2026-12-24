@@ -4,10 +4,16 @@ using System.Text;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.AspNetCore.DataProtection;
 using RelaxKonOS.Server.Terminal;
+using RelaxKonOS.Server.UserExecution;
 using RoyalTerminal.Terminal;
 
 internal static class WindowsTerminalChecks
 {
+    private sealed class ActivationOnlyResolver : IUserExecutionContextResolver
+    {
+        public UserExecutionContext Resolve(System.Security.Claims.ClaimsPrincipal principal) =>
+            throw new InvalidOperationException("Hub activation must not resolve an identity before a connection exists.");
+    }
     internal static async Task RunAsync()
     {
         if (!OperatingSystem.IsWindows()) return;
@@ -76,7 +82,8 @@ internal static class WindowsTerminalChecks
             services.AddDataProtection().PersistKeysToFileSystem(new DirectoryInfo(Path.Combine(root, "keys")));
             services.AddSingleton<Microsoft.Extensions.Hosting.IHostEnvironment>(new TestHostEnvironment(root));
             services.AddSingleton<RelaxKonOS.Server.Settings.WorkspaceEnvironmentService>();
-            services.AddSingleton<IPtyFactory>(new PlatformPtyFactory(null!, null!, null!, null!, null!, null!));
+            services.AddSingleton<IUserTerminalPtyFactory>(new PlatformPtyFactory(null!, null!, null!, null!, null!));
+            services.AddSingleton<IUserExecutionContextResolver>(new ActivationOnlyResolver());
             services.AddSingleton<TerminalSessionManager>();
             services.AddSingleton<RelaxKonOS.Server.Residency.IResidentModuleWorkLeaseSource>(new TerminalTestLeases());
             services.AddSingleton<RelaxKonOS.Server.Privileged.IHostAccountPrivilegeService>(new TestHostAccountPrivilegeService());

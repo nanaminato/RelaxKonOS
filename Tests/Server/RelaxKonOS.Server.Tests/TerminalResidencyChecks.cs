@@ -165,10 +165,10 @@ internal static class TerminalResidencyChecks
         public void Dispose() => Stop();
         public async Task StopAsync() { Stops++; if (StopFailure is { } error) throw error; if (StopGate is { } gate) await gate.Task; Stop(); _exit?.Invoke(0); }
     }
-    private sealed class Factory : IPtyFactory
+    private sealed class Factory : IUserTerminalPtyFactory
     {
         internal int Calls; internal bool FailStart; internal Pty? Last;
-        public IPty Create() { Calls++; return Last = new Pty { FailStart = FailStart }; }
+        public IPty Create(RelaxKonOS.Server.UserExecution.UserExecutionContext execution, bool administrator) { Calls++; return Last = new Pty { FailStart = FailStart }; }
     }
     private sealed class Client : ITerminalHubClient
     {
@@ -207,10 +207,10 @@ internal static class TerminalResidencyChecks
             var workspaces = new InMemoryWorkspaceRepository(); workspaces.Add(new Workspace { Id = Guid.NewGuid(), UserId = User });
             builder.Services.AddScoped<IWorkspaceRepository>(_ => workspaces);
             builder.Services.AddSingleton(new WorkspaceEnvironmentService(_directory, DataProtectionProvider.Create(new DirectoryInfo(Path.Combine(_directory, "keys")))));
-            builder.Services.AddSingleton<IPtyFactory>(Factory); builder.Services.AddSingleton<IHubContext<TerminalHub, ITerminalHubClient>>(new Hub(Client));
+            builder.Services.AddSingleton<IUserTerminalPtyFactory>(Factory); builder.Services.AddSingleton<IHubContext<TerminalHub, ITerminalHubClient>>(new Hub(Client));
             _app = builder.Build();
         }
-        internal Task<(TerminalSession Session, bool Created)> CreateAsync(string? id = null) => Manager.GetOrCreateAsync(User.ToString(), id, new(80, 24, 0, 0, null, null));
+        internal Task<(TerminalSession Session, bool Created)> CreateAsync(string? id = null) => Manager.GetOrCreateAsync(new(User, new(RelaxKonOS.Protocol.Common.HostPlatformKind.Linux, "fixture", "test", _directory)), id, new(80, 24, 0, 0, null, null));
         public async ValueTask DisposeAsync()
         {
             Factory.Last?.StopGate?.TrySetResult(); Client.Block?.TrySetResult();

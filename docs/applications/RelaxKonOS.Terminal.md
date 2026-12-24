@@ -208,7 +208,7 @@ ITerminalSurface                                BuiltInTerminalSurface（桌面�
 │                   │   KillAsync→CloseSession(sid)─►│────┤  ListSessions()→ ListForUser           │
 │                   │   StopAsync (不杀, 仅关连接)    │    │  OnDisconnected→ Detach (保留 PTY)      │
 │                   │   [JWT via AccessTokenProvider]│    │                                          │
-│                   └── DataReceived/ProcessExited   │    │  IPtyFactory (PlatformPtyFactory)       │
+│                   └── DataReceived/ProcessExited   │    │  IUserTerminalPtyFactory                    │
 │                        (事件, 传给 TerminalControl)  │    │  IUserIdProvider (sub claim)            │
 └────────────────────────────────────────────────────┘    └──────────────────────────────────────────┘
 ```
@@ -271,7 +271,7 @@ http.AccessTokenProvider = () =>
 - `RelaxKonOS.Server.Terminal.TerminalSession`：持有 `IPty` + 1MB 环形缓冲（移植自参考项目 `visual-windows-server-master`）。`IPty.DataReceived` 始终把输出追加进缓冲（哪怕无人连接，ConPTY 读线程持续排空管道，shell 不阻塞），并在有附加连接时经 `IHubContext<TerminalHub, ITerminalHubClient>` 转发原始字节。`Attach` 时先把 `GetBufferSnapshot()` 经 `OnOutput` 回放 → 客户端重现历史输出。
 - `RelaxKonOS.Server.Terminal.TerminalSessionManager`（Singleton）：`ConcurrentDictionary<string, TerminalSession>` 按 sessionId 索引、按 UserId 归属。`GetOrCreate` / `ListForUser` / `Remove`。子进程退出经 `ProcessExited` 回调自动出字典。
 - `RelaxKonOS.Server.Terminal.TerminalUserIdProvider`（`IUserIdProvider`）：以 JWT `sub` claim 作为 `Context.UserIdentifier`，供按用户过滤。
-- `IPtyFactory`（`PlatformPtyFactory`）：Windows 用 ConPTY，Linux 用 forkpty。
+- `IUserTerminalPtyFactory`（`PlatformPtyFactory`）根据已认证的连接身份、模式和后端选择本地或 Helper。模块只提供底层 `IPtyFactory`。
 - 默认 shell：Windows `powershell`，Linux `bash`；环境继承宿主进程 + `TERM=xterm-256color`；工作目录未指定时用 `UserProfile`。
 
 ### 4.2.1 断开语义
@@ -292,16 +292,9 @@ SignalR 连接关闭时，IExternalTerminalSession.Disconnected 通知所属标�
 
 ### 4.3 Server 注册
 
-`RelaxKonOS.Server/Program.cs`：
+[TerminalModule](../../RelaxKonOS.Server/Startup/Modules/TerminalModule.cs) 注入模块的本地 PTY 工厂，注册 `IUserTerminalPtyFactory` 和会话管理器，映射 `/hubs/terminals`，认证过期时关闭连接。[WorkspaceServiceRegistration](../../RelaxKonOS.Server/Startup/WorkspaceServiceRegistration.cs) 注册 SignalR 和用户标识提供器。
 
-```csharp
-builder.Services.AddSingleton<IPtyFactory, RelaxKonOS.Server.Terminal.PlatformPtyFactory>();
-builder.Services.AddSingleton<RelaxKonOS.Server.Terminal.TerminalSessionManager>();
-builder.Services.AddSingleton<IUserIdProvider, RelaxKonOS.Server.Terminal.TerminalUserIdProvider>();
-builder.Services.AddSignalR(options => options.MaximumReceiveMessageSize = null); // 大输出流不截断
-// ...
-app.MapHub<TerminalHub>("/hubs/terminals");
-```
+`Start` 和 `StartAdministrator` 从 `HubCallerContext.User` 解析执行身份并与用户标识核对，向工厂显式传入 `UserExecutionContext`。长轮询分发可能晚于初始请求结束，创建 PTY 不读取环境中的 HTTP 请求。重新附加、读取列表、关闭会话时再次核对执行者，保留管理员权限检查。
 
 `MaximumReceiveMessageSize = null` 解除 SignalR 默认 32KB 消息上限，允许大块 PTY 输出（如 `cat` 大文件）与 1MB 缓冲快照单帧传输。
 
@@ -414,7 +407,7 @@ else
 | `RelaxKonOS.Server/Terminal/TerminalSessionManager.cs` | Singleton 注册表（sessionId 索引、userId 过滤） |
 | `RelaxKonOS.Server/Terminal/TerminalUserIdProvider.cs` | `IUserIdProvider`（JWT sub claim） |
 | `RelaxKonOS.Server/Terminal/ConPty.cs` / `PlatformPtyFactory.cs` | Windows ConPTY / Unix forkpty 工厂 |
-| `RelaxKonOS.Server/Program.cs` | 注册 `IPtyFactory`/Manager/`IUserIdProvider` + `AddSignalR` + JwtBearer `OnMessageReceived` + `MapHub<TerminalHub>` |
+| `RelaxKonOS.Server/Startup/Modules/TerminalModule.cs` 与 `WorkspaceServiceRegistration.cs` | 注册 `IUserTerminalPtyFactory`/Manager/`IUserIdProvider` + `AddSignalR` + JwtBearer `OnMessageReceived` + `MapHub<TerminalHub>` |
 
 ### Protocol 契约层
 

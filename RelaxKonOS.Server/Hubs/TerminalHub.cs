@@ -60,7 +60,14 @@ public sealed class TerminalHub : Hub<ITerminalHubClient>
             if (existing.IsAdministrator != administrator)
                 throw new HubException("terminal.session_mode_mismatch");
         }
-        try { (session, created) = await _manager.GetOrCreateAsync(userId, sessionId, req, administrator, Context.ConnectionAborted); }
+        try
+        {
+            // Long polling can dispatch after the initiating HttpContext is gone.
+            var owner = _identities.Resolve(Context.User ?? throw new HubException("terminal.session_not_found"));
+            if (owner.RelaxKonOsUserId.ToString("D") != userId)
+                throw new HubException("terminal.session_not_found");
+            (session, created) = await _manager.GetOrCreateAsync(owner, sessionId, req, administrator, Context.ConnectionAborted);
+        }
         catch (UserExecutionException exception)
         {
             throw new HubException($"terminal.start_failed: {exception.ProblemCode}: {exception.Message}");

@@ -22,14 +22,14 @@ public sealed class TerminalSessionManager : IHostedService, IDisposable
     private volatile bool _stopping;
     private readonly IResidentModuleWorkLeaseSource _leases;
     private readonly ConcurrentDictionary<string, TerminalSession> _sessions = new();
-    private readonly IPtyFactory _ptyFactory;
+    private readonly IUserTerminalPtyFactory _ptyFactory;
     private readonly IHubContext<TerminalHub, ITerminalHubClient> _hub;
     private readonly Settings.WorkspaceEnvironmentService _environment;
     private readonly IServiceScopeFactory _scopeFactory;
     private readonly ILogger<TerminalSessionManager> _logger;
 
     public TerminalSessionManager(
-        IPtyFactory ptyFactory,
+        IUserTerminalPtyFactory ptyFactory,
         IHubContext<TerminalHub, ITerminalHubClient> hub,
         Settings.WorkspaceEnvironmentService environment, IServiceScopeFactory scopeFactory, IResidentModuleWorkLeaseSource leases,
         ILogger<TerminalSessionManager> logger)
@@ -46,8 +46,9 @@ public sealed class TerminalSessionManager : IHostedService, IDisposable
     /// 附加到既有会话（sessionId 命中、归属当前用户、未退出），否则新建。返回会话与是否新建。
     /// </summary>
     public async Task<(TerminalSession Session, bool Created)> GetOrCreateAsync(
-        string userId, string? sessionId, StartTerminalRequest req, bool administrator = false, CancellationToken ct = default)
+        UserExecution.UserExecutionContext execution, string? sessionId, StartTerminalRequest req, bool administrator = false, CancellationToken ct = default)
     {
+        var userId = execution.RelaxKonOsUserId.ToString("D");
         await _creation.WaitAsync(ct);
         try
         {
@@ -68,7 +69,7 @@ public sealed class TerminalSessionManager : IHostedService, IDisposable
         IPty pty;
         try { ct.ThrowIfCancellationRequested(); lease.Stopping.ThrowIfCancellationRequested();
             if (_stopping) throw new InvalidOperationException("terminal.host_stopping");
-            pty = administrator && _ptyFactory is PlatformPtyFactory platform ? platform.CreateAdministrator() : _ptyFactory.Create(); }
+            pty = _ptyFactory.Create(execution, administrator); }
         catch { lease.Dispose(); throw; }
         if (administrator)
         {
@@ -97,8 +98,7 @@ public sealed class TerminalSessionManager : IHostedService, IDisposable
         {
             if (!administrator)
             {
-                if (!Guid.TryParse(userId, out var owner))
-                    throw new InvalidOperationException("terminal.workspace_not_found");
+                var owner = execution.RelaxKonOsUserId;
                 using var scope = _scopeFactory.CreateScope();
                 var workspaces = scope.ServiceProvider.GetRequiredService<Storage.IWorkspaceRepository>();
                 if (workspaces.FindByUserId(owner) is not { } workspace || workspace.UserId != owner)

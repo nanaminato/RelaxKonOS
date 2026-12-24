@@ -19,7 +19,7 @@ internal class TerminalModule : IServerModule, IServerModuleWorkResidency
 
     public virtual void ConfigureServices(WebApplicationBuilder builder, ServerModuleContext context)
     {
-        builder.Services.AddSingleton<IPtyFactory>(services =>
+        builder.Services.AddSingleton<IUserTerminalPtyFactory>(services =>
             ActivatorUtilities.CreateInstance<PlatformPtyFactory>(services, CreateLocalFactory()));
         builder.Services.AddSingleton<TerminalSessionManager>();
         builder.Services.AddHostedService(services => services.GetRequiredService<TerminalSessionManager>());

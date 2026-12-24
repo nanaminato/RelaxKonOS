@@ -122,10 +122,10 @@ internal static class TerminalAdministratorAuthorizationChecks
         internal int Aborts;
         public override void Abort() => Aborts++;
     }
-    private sealed class PassiveFactory : IPtyFactory
+    private sealed class PassiveFactory : IUserTerminalPtyFactory
     {
         public int Calls;
-        public IPty Create() { Calls++; return new PassivePty(); }
+        public IPty Create(RelaxKonOS.Server.UserExecution.UserExecutionContext execution, bool administrator) { Calls++; return new PassivePty(); }
     }
     private static readonly UserExecutionContext Original = new(Guid.NewGuid(),
         new(HostPlatformKind.Windows, "fixture", "test-user", "home"));

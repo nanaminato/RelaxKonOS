@@ -37,12 +37,13 @@ internal static class WorkspaceTerminalChecks
         var factory = new CapturingFactory();
         var manager = new TerminalSessionManager(factory, services.GetRequiredService<IHubContext<TerminalHub, ITerminalHubClient>>(), environment, services.GetRequiredService<IServiceScopeFactory>(), new TerminalTestLeases(), Microsoft.Extensions.Logging.Abstractions.NullLogger<TerminalSessionManager>.Instance);
         var request = new StartTerminalRequest(80, 24, 0, 0, null, null);
-        var first = await manager.GetOrCreateAsync(workspace.UserId.ToString("D"), null, request);
+        var execution = new UserExecutionContext(workspace.UserId, new(HostPlatformKind.Linux, "fixture", "test", directory));
+        var first = await manager.GetOrCreateAsync(execution, null, request);
         Check(first.Created && factory.Last!.WorkspaceEnvironment!.Values.Single().Value == "first", "New terminals read Workspace overrides.");
         environment.Save(workspace, new("1", new([new("TERMINAL_VALUE", EnvironmentMutationKind.Set, "second")]), EnvironmentPathMode.Append));
-        var restored = await manager.GetOrCreateAsync(workspace.UserId.ToString("D"), first.Session.SessionId, request);
+        var restored = await manager.GetOrCreateAsync(execution, first.Session.SessionId, request);
         Check(!restored.Created && factory.Calls == 1 && factory.Last!.WorkspaceEnvironment!.Values.Single().Value == "first", "Restoring an existing terminal does not restart or replace its environment.");
-        var second = await manager.GetOrCreateAsync(workspace.UserId.ToString("D"), null, request);
+        var second = await manager.GetOrCreateAsync(execution, null, request);
         Check(second.Created && factory.Last!.WorkspaceEnvironment!.Values.Single().Value == "second", "A new terminal uses the latest saved revision.");
         await manager.RemoveAsync(first.Session.SessionId); await manager.RemoveAsync(second.Session.SessionId);
 
@@ -138,11 +139,11 @@ internal static class WorkspaceTerminalChecks
         finally { Environment.SetEnvironmentVariable(privateName, original); }
     }
 
-    private sealed class CapturingFactory : IPtyFactory
+    private sealed class CapturingFactory : IUserTerminalPtyFactory
     {
         public int Calls;
         public CapturingPty? Last;
-        public IPty Create() { Calls++; return Last = new CapturingPty(); }
+        public IPty Create(RelaxKonOS.Server.UserExecution.UserExecutionContext execution, bool administrator) { Calls++; return Last = new CapturingPty(); }
     }
     private sealed class CapturingPty : IPty, IWorkspaceTerminalPty, ITerminalPtyLifetime
     {
