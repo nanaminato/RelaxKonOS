@@ -10,7 +10,7 @@ public sealed class ServerCenterPackageApp : IExternalRemoteApplication
     private static readonly AppId Id = new("relaxkonos.server-center");
 
     public ApplicationManifest Manifest { get; } = new(
-        Id, "Install or manage server", "1.0.1", "🖧", "SSH hosts and RelaxKonOS installation",
+        Id, "Install or manage server", "1.0.2", "🖧", "SSH hosts and RelaxKonOS installation",
         InstancePolicy: ApplicationInstancePolicy.SingleWindow);
 
     public Task ActivateAsync(IExternalAppContext context, CancellationToken cancellationToken = default)

@@ -106,6 +106,9 @@
                         <CheckBox IsChecked="{Binding RemoveFrp}"><TextBlock Text="{Binding RemoveFrpText}" TextWrapping="Wrap"/></CheckBox>
                         <CheckBox IsChecked="{Binding RemoveMihomo}"><TextBlock Text="{Binding RemoveMihomoText}" TextWrapping="Wrap"/></CheckBox>
                     </StackPanel>
+                    <CheckBox IsVisible="{Binding ShowKeepGuardian}" IsChecked="{Binding KeepGuardian}">
+                        <TextBlock Text="{Binding KeepGuardianText}" TextWrapping="Wrap"/>
+                    </CheckBox>
                     <CheckBox IsChecked="{Binding DeleteServerData}">
                         <TextBlock Text="{Binding DeleteServerDataText}" TextWrapping="Wrap"/>
                     </CheckBox>

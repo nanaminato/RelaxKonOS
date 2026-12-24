@@ -13,6 +13,7 @@ internal class MaintenanceRequest(
     val repairCertificate: Boolean = false, val certificateIdentities: String = "", val addFirewallRule: Boolean = false,
     val removeComponents: String = "", val configuration: ServerConfigurationDraft? = null, val removeFirewallRules: Boolean = true,
     val repairPackagePath: String = "", val reviewedSnapshot: ServerHostSnapshot? = null, val recovery: MaintenancePending? = null,
+    val keepGuardian: Boolean = false,
 )
 
 internal fun maintenanceSnapshotMatches(current: ServerHostSnapshot, reviewed: ServerHostSnapshot) =
@@ -88,7 +89,7 @@ internal class RepositoryMaintenanceActions(private val container: AppContainer,
                                     serverPort = draft.port, network = if (draft.lan) ServerNetworkProfile.Lan else ServerNetworkProfile.Loopback,
                                     guardianEnabled = draft.guardian, autoStart = draft.autoStart, fileAccess = draft.fileAccess, fileRoots = draft.fileRoots), password)
                             } else firewallStatus = action(kind, maintenanceOptions(kind, mode, requireNotNull(before.installationId), purge,
-                                repairCertificate, certificateIdentities, addFirewallRule, removeComponents).copy(
+                                repairCertificate, certificateIdentities, addFirewallRule, removeComponents, keepGuardian).copy(
                                     source = if (kind == ServerDeploymentKind.Repair && repairPackagePath.isNotBlank()) ServerPackageSourceKind.RemoteBundle else ServerPackageSourceKind.OfficialStable,
                                     remotePackagePath = repairPackagePath.trim().takeIf { kind == ServerDeploymentKind.Repair && it.isNotEmpty() },
                                     allowUnsupportedSystem = mode == ServerInstallMode.LinuxSystem && !probe.osSupported), password).result?.firewallStatus

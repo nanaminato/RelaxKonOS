@@ -34,14 +34,39 @@ internal static class UninstallImpactChecks
              Ref(ResourceKind.Share, "/var/lib"),
              new(ResourceKind.Certificate, Path("/var/lib/relaxkonos/cert"), ResourceKind.Site, UsePhase.Reload),
              new(ResourceKind.Job, Path("/srv/tasks"), null, UsePhase.Schedule, PlatformExecutor: true)],
-            "79970507F60638B422E6D8FFC4F116E0CE69488623502B13C84B6107F838983E",
-            "CC9790CF36AA18EF717E17C3CFCDFBFCE9A12EB47C66E64C8077ABEDEF0C6A07",
+            "025FFC3B84A9DDACB02D4643F637CB82B77AB5ECBE0714580B05B3A016E3D4C2",
+            "76ABF43891DB90335834CBFC515E931A769779CCF82B791EECA96C05663C3058",
             EngineSource.Installed, Finding.Present, Finding.Present, Finding.Present, Finding.Absent, Finding.Present,
-            ReferenceInventoryComplete: true);
+            ReferenceInventoryComplete: true, GuardianBusy: Finding.Absent, DataBlocked: Finding.Absent, NestedMihomo: Finding.Absent,
+            ProxyServerRegistered: Finding.Absent, OfflineJobBlocked: Finding.Absent);
         UninstallReport Evaluate(UninstallEvidence sample, bool delete = true, Removal? components = null) => UninstallImpactEvaluator.Evaluate(
             new(sample.Target, new(delete ? ServerDataRetention.Delete : ServerDataRetention.Retain, components ?? Removal.None, SelectionOrigin.Retention), 1), sample);
+        var systemAgent = facts with
+        {
+            GuardianBusy = Finding.Present,
+            Integrations = [new(ResourceKind.Guardian, Finding.Present, Finding.Present, Finding.Present)],
+            Resources = [Ref(ResourceKind.Program, "/var/lib/relaxkonos/guardian/program"),
+                Ref(ResourceKind.Credentials, "/var/lib/relaxkonos/guardian/workloads.json")]
+        };
+        var keepSystem = UninstallImpactEvaluator.Evaluate(new(target,
+            new(ServerDataRetention.Delete, Removal.None, SelectionOrigin.Guardian, true), 1), systemAgent);
+        Check(keepSystem.Disposition == Disposition.Indeterminate &&
+            keepSystem.Impacts.Any(i => i.Resource == ResourceKind.Guardian && i.Effect == ImpactKind.Retain) &&
+            !keepSystem.Impacts.Any(i => i.Effect is ImpactKind.Stop or ImpactKind.Delete));
+        Check(UninstallImpactEvaluator.Evaluate(new(target,
+            new(ServerDataRetention.Delete, Removal.Frp, SelectionOrigin.Guardian, true), 1), systemAgent)
+            .Steps.First().Failure == Failure.InvalidSelection);
         // P5: deleting platform data without explicit components does not implicitly select any component.
         var dataOnly = Evaluate(facts, delete: true, Removal.None);
+        Check(Evaluate(facts with { OfflineJobBlocked = Finding.Present }, false).Steps.First().Failure == Failure.OfflineJobBlocked);
+        Check(Evaluate(facts with { OfflineJobBlocked = Finding.Present }).Steps.First().Failure == Failure.OfflineJobBlocked);
+        Check(Evaluate(facts with { OfflineJobBlocked = Finding.Unknown }).Disposition == Disposition.Indeterminate);
+        Check(Evaluate(facts with { ProxyServerRegistered = Finding.Present }, false).Steps.First().Failure == Failure.ProxyServerRegistered);
+        Check(Evaluate(facts with { ProxyServerRegistered = Finding.Present }).Steps.First().Failure == Failure.ProxyServerRegistered);
+        Check(Evaluate(facts with { ProxyServerRegistered = Finding.Unknown }).Disposition == Disposition.Indeterminate);
+        Check(Evaluate(facts with { GuardianBusy = Finding.Present }, false).Steps.First().Failure == Failure.GuardianBusy);
+        Check(Evaluate(facts with { DataBlocked = Finding.Present }).Steps.First().Failure == Failure.DataBlocked);
+        Check(Evaluate(facts with { NestedMihomo = Finding.Present }).Steps.First().Failure == Failure.DataBlocked);
         Check(dataOnly.Selection.Engine == Removal.None && !dataOnly.Selection.ImplicitAll);
         Check(dataOnly.Steps.Where(s => s.Action is ActionStep.Smb or ActionStep.Nginx or ActionStep.Frp or ActionStep.Mihomo)
             .All(s => s.Reach == Reach.Skipped));
@@ -63,8 +88,9 @@ internal static class UninstallImpactChecks
         var user = facts with
         {
             Target = target with { Mode = ServerInstallMode.LinuxUser }, Mode = ServerInstallMode.LinuxUser,
-            EngineHash = "3EE6FF95C4F9C70A8ACBB333285EF6F4424924C9B66D885EB754A6221C3A06EC",
+            EngineHash = "E0B3519B33872649DCE3F56607F9EB2601A9EC1105ABC07A751B2C3225791F28",
             PersonalIdentityMatches = Finding.Present, ManifestInScope = Finding.Present,
+            GuardianBusy = Finding.Absent, DataBlocked = Finding.Absent,
             Roots = [Root(RootRole.Data, "/d"), Root(RootRole.Config, "/cfg"), Root(RootRole.State, "/state"), Root(RootRole.Cache, "/cache")],
             Resources = [Ref(ResourceKind.Program, "/d/server"), Ref(ResourceKind.Program, "/d/bin/tool"),
                 Ref(ResourceKind.PlatformDatabase, "/state/server/relaxkonos.db"), Ref(ResourceKind.Other, "/d/sibling")]
@@ -73,7 +99,23 @@ internal static class UninstallImpactChecks
         Check(Evaluate(user).Impacts.Count(i => i.Effect == ImpactKind.Delete) == 3);
         Check(Evaluate(user).Steps.All(s => s.Action is not (ActionStep.Smb or ActionStep.Mihomo)));
         Check(Evaluate(user with { ManifestInScope = Finding.Absent }).Steps.First().Failure == Failure.ScopeRejected);
-        Check(Evaluate(user with { ManifestInScope = Finding.Absent }, false).Disposition == Disposition.Conditional);
+        Check(Evaluate(user with { GuardianBusy = Finding.Present }, false).Steps.First().Failure == Failure.GuardianBusy);
+        Check(Evaluate(user with { GuardianBusy = Finding.Unknown }).Disposition == Disposition.Indeterminate);
+        var withAgent = user with
+        {
+            GuardianBusy = Finding.Present,
+            Integrations = [new(ResourceKind.Guardian, Finding.Present, Finding.Present, Finding.Present)],
+            Resources = [Ref(ResourceKind.Program, "/d/guardian/program"), Ref(ResourceKind.Credentials, "/d/guardian/ipc.secret")]
+        };
+        var retainedAgent = UninstallImpactEvaluator.Evaluate(new(user.Target,
+            new(ServerDataRetention.Delete, Removal.None, SelectionOrigin.Guardian, true), 1), withAgent);
+        Check(retainedAgent.Disposition == Disposition.Indeterminate &&
+            retainedAgent.Impacts.Any(i => i.Resource == ResourceKind.Guardian && i.Effect == ImpactKind.Retain) &&
+            !retainedAgent.Impacts.Any(i => i.Effect is ImpactKind.Stop or ImpactKind.Delete));
+        Check(Evaluate(withAgent with { GuardianBusy = Finding.Absent }).Impacts.Count(i => i.Effect == ImpactKind.Delete) == 2);
+        Check(Evaluate(user with { DataBlocked = Finding.Present }).Steps.First().Failure == Failure.DataBlocked);
+        Check(Evaluate(user with { DataBlocked = Finding.Present }, false).Steps.First().Failure == Failure.None);
+        Check(Evaluate(user with { ManifestInScope = Finding.Absent }, false).Steps.First().Failure == Failure.ScopeRejected);
         var uncertainManifest = Evaluate(user with { ManifestInScope = Finding.Unknown });
         Check(uncertainManifest.Disposition == Disposition.Indeterminate &&
             uncertainManifest.Steps.First().Failure == Failure.None &&
@@ -96,8 +138,8 @@ internal static class UninstallImpactChecks
         var windows = facts with
         {
             Target = target with { Mode = ServerInstallMode.WindowsUser }, Mode = ServerInstallMode.WindowsUser,
-            LauncherHash = "277AD43DBD1611E4A98BFCDBA0AD55F23D6F3CD324D58D321CCF0AE2C2F17D75",
-            EngineHash = "C7711D42C1D8AA001D35AFE6F41C19689942A45349890F8748F9DF3D3A74E02D",
+            LauncherHash = "60D11C73E2115CB0E41809B30798F2AAEE6188C81D01B487FBAC585A695CC130",
+            EngineHash = "6FC2251E55D2561F60A7AA44F46C53AC7C7DC320E192BD9E1A2100A5A0983D72",
             Roots = [Root(RootRole.Data, "C:/Data"), Root(RootRole.Program, "C:/App")],
             Resources = [Ref(ResourceKind.PlatformDatabase, "c:/data/server/file")],
             PersonalIdentityMatches = Finding.Present, MihomoRemnants = Finding.Absent, Junction = LinkState.Expected
@@ -113,12 +155,16 @@ internal static class UninstallImpactChecks
             Check(stale.Impacts.Single(i => i.Resource == ResourceKind.Server).Effect == ImpactKind.Unknown);
         }
         var configured = windows with { WindowsConfiguration = new(true, true) };
-        Check(!Evaluate(configured, false).Impacts.Any(i => i.Effect is ImpactKind.CopyToData or ImpactKind.Replace));
+        Check(Evaluate(configured, false).Impacts.Count(i => i.Effect is ImpactKind.CopyToData or ImpactKind.Replace) == 2);
+        Check(Evaluate(configured with { DataBlocked = Finding.Present }).Steps.First().Failure == Failure.DataBlocked);
+        Check(Evaluate(configured with { NestedMihomo = Finding.Present }).Steps.First().Failure == Failure.DataBlocked);
         Check(Evaluate(configured, false).Impacts.Any(i => i.Resource == ResourceKind.HostConfiguration
             && i.Effect == ImpactKind.Delete && i.Location == RootRole.Program));
         var system = configured with { Target = configured.Target with { Mode = ServerInstallMode.WindowsSystem },
             Mode = ServerInstallMode.WindowsSystem };
         Check(Evaluate(system, false).Impacts.Count(i => i.Effect is ImpactKind.CopyToData or ImpactKind.Replace) == 2);
+        Check(Evaluate(system with { ProxyServerRegistered = Finding.Present }, false).Steps.First().Failure == Failure.ProxyServerRegistered);
+        Check(Evaluate(system with { GuardianBusy = Finding.Present }, false).Steps.First().Failure == Failure.GuardianBusy);
         Check(!Evaluate(system).Impacts.Any(i => i.Effect is ImpactKind.CopyToData or ImpactKind.Replace));
         Check(!Evaluate(system with { Payload = Finding.Absent }, false).Impacts.Any(i => i.Effect is ImpactKind.CopyToData or ImpactKind.Replace));
         Check(Evaluate(system with { WindowsConfiguration = new(null, true) }, false).Impacts

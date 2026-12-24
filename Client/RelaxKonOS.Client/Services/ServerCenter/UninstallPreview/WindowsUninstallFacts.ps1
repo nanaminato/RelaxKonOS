@@ -100,7 +100,7 @@ function Get-Configuration {
     $source = $false
     $retained = $null
     try {
-        $folders = @($active, "$program\runtime", $program)
+        $folders = @("$program\versions\$($expected.version)", $active, "$program\runtime", $program)
         if ($personal) { $folders = @("$program\versions\$($expected.version)") }
         foreach ($folder in $folders) {
             $entry = Get-Entry "$folder\server\appsettings.host.json"
@@ -113,6 +113,55 @@ function Get-Configuration {
         if ($entry -ne 'directory') { $retained = $entry -eq 'file' }
     } catch { }
     return @{ source = $source; retained = $retained }
+}
+
+function Get-Blockers {
+    $busy = $null
+    if (-not $personal) {
+        try {
+            $busy = $false
+            foreach ($file in @('workloads.json','scripts.json')) {
+                $path = "$data\guardian\$file"
+                if (-not (Get-Entry $path)) { continue }
+                $raw = [Text.UTF8Encoding]::new($false,$true).GetString((Read-Bounded $path)).TrimStart([char]0xfeff)
+                Assert-Fact ($raw.TrimStart().StartsWith('['))
+                $tasks = ConvertFrom-Json -InputObject $raw -ErrorAction Stop
+                foreach ($task in $tasks) {
+                    if ($file -eq 'workloads.json' -or $task.state -cnotin @('cancelled','succeeded','failed','timedOut','interrupted')) {
+                        $busy = $true
+                        break
+                    }
+                }
+                if ($busy) { break }
+            }
+        } catch { $busy = $null }
+    }
+    try {
+        $blocked = (Get-Entry "$data\databases") -eq 'directory' -or
+            $null -ne (Get-Entry "$data\managed-mihomo") -or
+            $null -ne (Get-Entry "$data\Proxy\state\inbound\proxy-server.protected") -or
+            $null -ne (Get-Entry "$data\Proxy\state\inbound\proxy-server.protected.staged") -or
+            $null -ne (Get-Entry "$data\Proxy\config\inbound\proxy-server.head") -or
+            $null -ne (Get-Entry "$data\server\deployment\pending-transaction.json") -or
+            $null -ne (Get-Entry "$data\deployment\pending-transaction.json") -or
+            $null -ne (Get-Entry "$data\server\tunnels\frpc-publication.journal.json")
+    } catch { $blocked = $null }
+    try {
+        $versions = "$data\Proxy\engines\mihomo\versions"
+        $entry = Get-Entry $versions
+        Assert-Fact ($entry -ne 'file')
+        $nested = $null -ne (Get-Entry "$data\Proxy\state\mihomo-runtime.json") -or
+            ($entry -eq 'directory' -and [IO.Directory]::GetFileSystemEntries($versions).Length -gt 0)
+    } catch { $nested = $null }
+    $registered = $null
+    if (-not $personal) {
+        try {
+            $services = [Microsoft.Win32.Registry]::LocalMachine.OpenSubKey('SYSTEM\CurrentControlSet\Services')
+            try { $registered = [bool]($services.GetSubKeyNames() -match '^RelaxKonOSComponent-SingBox-') }
+            finally { if ($services) { $services.Dispose() } }
+        } catch { $registered = $null }
+    }
+    return @{ proxyServerRegistered = $registered; guardianBusy = $busy; dataBlocked = $blocked; nestedMihomo = $nested }
 }
 
 function Get-Active {
@@ -209,10 +258,7 @@ function Read-WindowsFacts {
         (Get-Entry "$program\server\RelaxKonOS.Server.exe") -eq 'file' -or
         (Get-Entry "$program\guardian\RelaxKonOS.Guardian.Agent.exe") -eq 'file' -or
         (Get-Entry "$program\privileged-helper\RelaxKonOS.PrivilegedHelper.exe") -eq 'file')
-    $cleanup = $false
-    foreach ($base in @($active,"$program\runtime",$program)) {
-        if ((Get-Entry "$base\server\RelaxKonOS.Server.exe") -eq 'file') { $cleanup = $true; break }
-    }
+    $cleanup = (Get-Entry "$program\versions\$($expected.version)\server\RelaxKonOS.Server.exe") -eq 'file'
     try { $links = Get-Links } catch { $links = 'Unknown' }
     $locations = @{ PlatformDatabase = "$data\server\relaxkonos.db"; Credentials = "$data\server\database-secrets" }
     if ($personal) {
@@ -226,6 +272,7 @@ function Read-WindowsFacts {
     }
     if ($payload) { $locations.Program = $program }
     $configuration = Get-Configuration
+    $blockers = Get-Blockers
     $resources = @()
     $unverified = @()
     $logs = if ($personal) { "$data\logs" } else { "$data\logs\runtime" }
@@ -268,6 +315,7 @@ function Read-WindowsFacts {
         if ($personal) {
             Read-Integration 'Startup' '' ''
         } else {
+            Read-Integration 'ProxyExpiry' 'RelaxKonOSProxyExpiry' 'server\RelaxKonOS.Server.exe'
             Read-Integration 'Guardian' 'RelaxKonOSGuardian' 'guardian\RelaxKonOS.Guardian.Agent.exe'
             Read-Integration 'Helper' 'RelaxKonOSPrivilegedHelper' 'privileged-helper\RelaxKonOS.PrivilegedHelper.exe'
         }
@@ -276,10 +324,15 @@ function Read-WindowsFacts {
     Assert-Fact ((Check-Identity) -eq $sid -and (Get-Active) -eq $active -and (Get-Digest) -eq $hash)
     if ($links -ne 'Unknown') { Assert-Fact ((Get-Links) -eq $links) }
     $after = Get-Configuration
+    $currentBlockers = Get-Blockers
+    foreach ($key in $blockers.Keys) { Assert-Fact ([object]::Equals($blockers[$key], $currentBlockers[$key])) }
     Assert-Fact ($after.source -eq $configuration.source -and $after.retained -eq $configuration.retained)
     return @{ mode = $expected.mode; id = $expected.id; version = $expected.version
         windowsConfiguration = $configuration
         unverified = @($unverified | Sort-Object -Unique); truncated = $false
+        offlineJobBlocked = $null
+        proxyServerRegistered = $blockers.proxyServerRegistered
+        guardianBusy = $blockers.guardianBusy; dataBlocked = $blockers.dataBlocked; nestedMihomo = $blockers.nestedMihomo
         mounted = $null; deployment = $null; integrations = $integrations
         roots = @((New-Row 'Data' $data), (New-Row 'Program' $program)); resources = $resources
         engine = $hash; cleanup = $cleanup; manifest = $null; remnants = $remnants; payload = $payload; junction = $links }

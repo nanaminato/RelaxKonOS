@@ -9,11 +9,11 @@ internal sealed record PreviewTargetBinding(PreviewEntry Entry, string HostRef, 
 
 internal sealed record UninstallPreviewRequest(PreviewTargetBinding Target, UninstallSelection Selection, long Generation);
 
-internal enum RootRole { Program, Data, Config, State, Cache, UserServer, UserBin }
+internal enum RootRole { Program, Data, Config, State, Cache, UserServer, UserBin, UserGuardian, UserGuardianProgram }
 internal enum ResourceKind
 {
     PostgreSql, DatabaseBackup, MySql, PlatformDatabase, Credentials, HostConfiguration, Certificate, Share, Site,
-    Container, Deployment, Frp, Nginx, Proxy, Job, Audit, Index, Helper, Guardian, Startup, Program, Server, Other, NestedMount, Cache,
+    Container, Deployment, Frp, Nginx, Proxy, Job, Audit, Index, Helper, ProxyExpiry, Guardian, Startup, Program, Server, Other, NestedMount, Cache,
     GuardianConfiguration, HelperConfiguration, HelperTools, SudoPolicy, PamPolicy, RetainedEnvironment
 }
 internal enum UsePhase { Current, Reload, Restart, Schedule, Recovery }
@@ -28,6 +28,7 @@ internal enum ActionStep { Preflight, StopPlatform, Smb, Nginx, Frp, Mihomo, Int
 internal enum Failure
 {
     None, InvalidSelection, IdentityChanged, NotInstalled, NoEngine, ScopeRejected, NoCleanupProgram,
+    GuardianBusy, ProxyServerRegistered, OfflineJobBlocked, DataBlocked,
     ShareConflict, MissingOwnership, ForeignLink, UnrecognizedPayload, PersonalIdentity
 }
 
@@ -51,7 +52,9 @@ internal sealed record UninstallEvidence(PreviewTargetBinding Target, Observatio
     Finding PersonalIdentityMatches = Finding.Unknown, bool ReferenceInventoryComplete = false,
     IReadOnlyList<IntegrationFact>? Integrations = null, IReadOnlySet<RootRole>? MountedScopes = null,
     LinuxDeploymentFacts? Deployment = null, WindowsConfigurationFacts? WindowsConfiguration = null,
-    IReadOnlySet<ResourceKind>? UnverifiedResources = null, bool ReferencesTruncated = false);
+    IReadOnlySet<ResourceKind>? UnverifiedResources = null, bool ReferencesTruncated = false,
+    Finding GuardianBusy = Finding.Unknown, Finding DataBlocked = Finding.Unknown, Finding NestedMihomo = Finding.Unknown,
+    Finding ProxyServerRegistered = Finding.Unknown, Finding OfflineJobBlocked = Finding.Unknown);
 
 internal interface IUninstallEvidenceReader
 {

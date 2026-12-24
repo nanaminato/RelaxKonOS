@@ -7,6 +7,25 @@ import java.util.UUID
 class ServerMaintenanceOptionsTest {
     private val id = "rki-7938f9cecaf40c97a275dada52cbf27f"
 
+    @Test fun `keeping a running Guardian is independent of data deletion and only available in Linux User Mode`() {
+        for (purge in listOf(false, true)) {
+            val choice = maintenanceOptions(ServerDeploymentKind.Uninstall, ServerInstallMode.LinuxUser, id,
+                purge = purge, keepGuardian = true)
+            assertEquals(true, choice.guardianEnabled)
+            assertEquals("", choice.removeComponents)
+            assertEquals(if (purge) ServerDataRetention.Delete else ServerDataRetention.Retain, choice.retention)
+            val ordinary = maintenanceOptions(ServerDeploymentKind.Uninstall, ServerInstallMode.LinuxSystem, id, purge)
+            assertNull(ordinary.guardianEnabled)
+            assertEquals("", ordinary.removeComponents)
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            maintenanceOptions(ServerDeploymentKind.Uninstall, ServerInstallMode.LinuxSystem, id, keepGuardian = true)
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            maintenanceOptions(ServerDeploymentKind.Repair, ServerInstallMode.LinuxUser, id, keepGuardian = true)
+        }
+    }
+
     @Test fun `ordinary repair preserves certificate and data`() {
         val options = maintenanceOptions(ServerDeploymentKind.Repair, ServerInstallMode.LinuxSystem, id, purge = true)
         assertNull(options.certificateMode)

@@ -74,6 +74,7 @@ internal sealed class UninstallPreviewText(Func<string, string, string> localize
 
     private static string? Advice(string code) => code switch
     {
+        "uninstall.guardian.independence" => "independence",
         "uninstall.timeout" or "uninstall.read.failed" => "retry",
         "uninstall.references.truncated" => "truncated",
         "uninstall.reference.unverified" => "roots",

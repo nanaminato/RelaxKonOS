@@ -147,6 +147,8 @@
     <string name="server_center_vault_unlock_title">保存済み SSH パスワードの解錠</string>
     <string name="server_center_verify_and_open">検証してワークスペースを開く</string>
     <string name="server_center_verify_ssh">SSH 接続を検証</string>
+    <string name="server_keep_guardian">Guardian の実行を継続し、タスクと独立データを保持</string>
+    <string name="server_guardian_independence">アンインストール前に依存関係を確認します。プラットフォームのファイルや鍵が必要な場合は削除を中止します。</string>
     <string name="server_components_note">削除するコンポーネントを選択してください。未選択のサービスと管理データは保持します。Docker コンテナーとボリュームはコンポーネント削除の対象外ですが、データ削除では配置記録とデータルート内の設定も削除します。</string>
     <string name="server_feature_alerts">イベント通知</string>
     <string name="server_feature_backup_recovery">バックアップと復元</string>

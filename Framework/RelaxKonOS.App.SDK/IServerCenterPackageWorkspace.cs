@@ -231,6 +231,8 @@ public interface IServerCenterManagementPresentation : INotifyPropertyChanged
     string RemoveFirewallText { get; }
     bool RemoveFrp { get; set; }
     string RemoveFrpText { get; }
+    bool KeepGuardian { get; set; }
+    string KeepGuardianText { get; }
     bool RemoveMihomo { get; set; }
     string RemoveMihomoText { get; }
     bool RemoveNginx { get; set; }
@@ -255,6 +257,7 @@ public interface IServerCenterManagementPresentation : INotifyPropertyChanged
     ICommand CheckUninstallCommand { get; }
     ICommand CancelPreviewCommand { get; }
     bool ShowUninstallComponents { get; }
+    bool ShowKeepGuardian { get; }
     bool ReadingUninstallPreview { get; }
     bool HasUninstallPreview { get; }
     string CheckUninstallText { get; }

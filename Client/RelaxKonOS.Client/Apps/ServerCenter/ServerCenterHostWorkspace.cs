@@ -92,8 +92,8 @@ internal sealed class ServerCenterHostWorkspace(IServiceProvider services, IWind
         (bool, bool, string, string) CurrentRepair() =>
             (viewModel.MaintenanceAddFirewallRule, viewModel.RepairLanCertificate,
                 viewModel.RepairCertificateIdentities, viewModel.RepairPackagePath);
-        (bool, bool, bool, bool, bool) CurrentUninstall() =>
-            (viewModel.RemoveSmb, viewModel.RemoveNginx, viewModel.RemoveFrp, viewModel.RemoveMihomo, viewModel.DeleteServerData);
+        (bool, bool, bool, bool, bool, bool) CurrentUninstall() =>
+            (viewModel.RemoveSmb, viewModel.RemoveNginx, viewModel.RemoveFrp, viewModel.RemoveMihomo, viewModel.KeepGuardian, viewModel.DeleteServerData);
 
         void AcceptConfiguration() => configuration = CurrentConfiguration();
         if (section is "settings" or "components")
@@ -118,7 +118,7 @@ internal sealed class ServerCenterHostWorkspace(IServiceProvider services, IWind
                 (viewModel.MaintenanceAddFirewallRule, viewModel.RepairLanCertificate,
                     viewModel.RepairCertificateIdentities, viewModel.RepairPackagePath) = repair;
             else if (section == "uninstall")
-                (viewModel.RemoveSmb, viewModel.RemoveNginx, viewModel.RemoveFrp, viewModel.RemoveMihomo, viewModel.DeleteServerData) = uninstall;
+                (viewModel.RemoveSmb, viewModel.RemoveNginx, viewModel.RemoveFrp, viewModel.RemoveMihomo, viewModel.KeepGuardian, viewModel.DeleteServerData) = uninstall;
         }
         dialog.CanCancelAsync = () => DraftDialogGuard.CanCancelAsync(dialog, () => viewModel.IsBusy, HasChanges, Discard);
         return view;

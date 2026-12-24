@@ -318,6 +318,7 @@
     "server_center.remove_smb": "移除受管 SMB 共享",
     "server_center.remove_nginx": "移除受管 Nginx",
     "server_center.remove_frp": "移除受管 FRP",
+    "server_center.keep_guardian": "保留正在运行的 Guardian、任务和独立数据",
     "server_center.remove_mihomo": "移除受管 Mihomo",
     "server_center.components": "组件",
     "server_center.installation_settings": "安装设置",

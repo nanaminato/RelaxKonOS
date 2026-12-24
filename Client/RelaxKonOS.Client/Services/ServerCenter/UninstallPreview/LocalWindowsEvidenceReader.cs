@@ -103,7 +103,7 @@ internal sealed class LocalWindowsEvidenceReader : IUninstallEvidenceReader
         var resources = new List<ResourceReference>();
         var unverified = new HashSet<ResourceKind>();
         static PathFact Fact(string path) => new(path, path, Path.GetPathRoot(path), PathKind.Verified);
-        static bool ReadError(Exception e) => e is IOException or UnauthorizedAccessException or InvalidDataException;
+        static bool ReadError(Exception e) => e is IOException or UnauthorizedAccessException or InvalidDataException or System.Security.SecurityException;
         Finding Observe(string code, Func<bool> inspect)
         {
             ct.ThrowIfCancellationRequested();
@@ -188,9 +188,7 @@ internal sealed class LocalWindowsEvidenceReader : IUninstallEvidenceReader
             Gap("uninstall.junction.unverified");
         }
         var cleanup = Observe("uninstall.cleanup.unreadable", () =>
-            FileAt(Path.Combine(program, @"server\RelaxKonOS.Server.exe")) ||
-            FileAt(Path.Combine(program, @"runtime\server\RelaxKonOS.Server.exe")) ||
-            FileAt(Path.Combine(active, @"server\RelaxKonOS.Server.exe")));
+            FileAt(Path.Combine(versions, target.Version!, @"server\RelaxKonOS.Server.exe")));
         WindowsConfigurationFacts Configuration()
         {
             bool? Exists(string path)
@@ -204,7 +202,7 @@ internal sealed class LocalWindowsEvidenceReader : IUninstallEvidenceReader
                 catch (Exception e) when (ReadError(e)) { return null; }
             }
             bool? source = false;
-            string[] folders = personal ? [Path.Combine(versions, target.Version!)] : [active, Path.Combine(program, "runtime"), program];
+            string[] folders = personal ? [Path.Combine(versions, target.Version!)] : [Path.Combine(versions, target.Version!), active, Path.Combine(program, "runtime"), program];
             foreach (var folder in folders)
             {
                 source = Exists(Path.Combine(folder, @"server\appsettings.host.json"));
@@ -213,6 +211,54 @@ internal sealed class LocalWindowsEvidenceReader : IUninstallEvidenceReader
             return new(source, Exists(Path.Combine(data, @"deployment\appsettings.host.json")));
         }
         var configuration = Configuration();
+        Finding GuardianWork() => personal ? Finding.Absent : Observe("uninstall.service.unknown", () =>
+        {
+            foreach (var file in new[] { "workloads.json", "scripts.json" })
+            {
+                var path = Path.Combine(data, "guardian", file);
+                if (!FileAt(path)) continue;
+                try
+                {
+                    var bytes = ReadBounded(path, ct);
+                    using var doc = JsonDocument.Parse(bytes.AsMemory(bytes.AsSpan().StartsWith(EncodingPreamble) ? 3 : 0),
+                        new JsonDocumentOptions { AllowDuplicateProperties = false });
+                    if (doc.RootElement.ValueKind != JsonValueKind.Array) throw new InvalidDataException();
+                    foreach (var item in doc.RootElement.EnumerateArray())
+                        if (file == "workloads.json" || item.ValueKind != JsonValueKind.Object ||
+                            !item.TryGetProperty("state", out var status) || status.ValueKind != JsonValueKind.String ||
+                            status.GetString() is not ("succeeded" or "timedOut" or "cancelled" or "failed" or "interrupted"))
+                            return true;
+                }
+                catch (JsonException e) { throw new InvalidDataException("Invalid Guardian task state.", e); }
+            }
+            return false;
+        });
+        Finding DataBlocker() => Observe("uninstall.ownership.unknown", () =>
+            DirectoryAt(Path.Combine(data, "databases")) ||
+            Attributes(Path.Combine(data, "managed-mihomo")) != null ||
+            Attributes(Path.Combine(data, @"Proxy\state\inbound\proxy-server.protected")) != null ||
+            Attributes(Path.Combine(data, @"Proxy\state\inbound\proxy-server.protected.staged")) != null ||
+            Attributes(Path.Combine(data, @"Proxy\config\inbound\proxy-server.head")) != null ||
+            Attributes(Path.Combine(data, @"server\deployment\pending-transaction.json")) != null ||
+            Attributes(Path.Combine(data, @"deployment\pending-transaction.json")) != null ||
+            Attributes(Path.Combine(data, @"server\tunnels\frpc-publication.journal.json")) != null);
+        Finding NestedProxy() => Observe("uninstall.ownership.unknown", () =>
+        {
+            var versions = Path.Combine(data, @"Proxy\engines\mihomo\versions");
+            return Attributes(Path.Combine(data, @"Proxy\state\mihomo-runtime.json")) != null ||
+                DirectoryAt(versions) && Directory.EnumerateFileSystemEntries(versions).Any();
+        });
+        Finding ProxyServerRegistration() => personal ? Finding.Unknown : Observe("uninstall.service.unknown", () =>
+        {
+            using var services = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Services")
+                ?? throw new InvalidDataException("Cannot verify service registrations.");
+            return services.GetSubKeyNames().Any(name =>
+                name.StartsWith("RelaxKonOSComponent-SingBox-", StringComparison.OrdinalIgnoreCase));
+        });
+        var registered = ProxyServerRegistration();
+        var guardianBusy = GuardianWork();
+        var dataBlocked = DataBlocker();
+        var nested = NestedProxy();
         Resource(ResourceKind.PlatformDatabase, Path.Combine(data, @"server\relaxkonos.db"), true);
         Resource(ResourceKind.Certificate, Path.Combine(data, @"server\certificates\bootstrap.pfx"), true);
         Resource(ResourceKind.Certificate, Path.Combine(data, @"server\managed-certificates"));
@@ -241,7 +287,7 @@ internal sealed class LocalWindowsEvidenceReader : IUninstallEvidenceReader
         Gap("uninstall.references.partial");
         ct.ThrowIfCancellationRequested();
         if (_identity() != identity || !DirectoryAt(program) || !DirectoryAt(data) || configuration != Configuration() ||
-            ResolveActive() != active ||
+            ResolveActive() != active || registered != ProxyServerRegistration() || guardianBusy != GuardianWork() || dataBlocked != DataBlocker() || nested != NestedProxy() ||
             links.Any(pair => Attributes(pair.Key, true)?.HasFlag(FileAttributes.ReparsePoint) != true ||
                 LinkTarget(pair.Key) != pair.Value) ||
             !state.SequenceEqual(ReadBounded(statePath, ct)) ||
@@ -251,7 +297,8 @@ internal sealed class LocalWindowsEvidenceReader : IUninstallEvidenceReader
             [new(RootRole.Program, Fact(program)), new(RootRole.Data, Fact(data))], resources, launcher, engineHash,
             EngineSource.Installed, engine, payload, cleanup, MihomoRemnants: remnants, Junction: junction,
             PersonalIdentityMatches: Finding.Present, Integrations: integrations, WindowsConfiguration: configuration,
-            UnverifiedResources: unverified);
+            UnverifiedResources: unverified, GuardianBusy: guardianBusy, DataBlocked: dataBlocked, NestedMihomo: nested,
+            ProxyServerRegistered: registered);
     }
 
     private static IntegrationFact ReadPersonalServer(string program, string data, string version, CancellationToken ct)

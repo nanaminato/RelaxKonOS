@@ -147,6 +147,8 @@
     <string name="server_center_vault_unlock_title">Unlock the saved SSH password</string>
     <string name="server_center_verify_and_open">Verify and open workspace</string>
     <string name="server_center_verify_ssh">Verify SSH connection</string>
+    <string name="server_keep_guardian">Keep Guardian running with its tasks and separate data</string>
+    <string name="server_guardian_independence">Uninstall checks task dependencies first. A task that needs platform files or keys blocks removal.</string>
     <string name="server_components_note">Select components to remove. Unselected services and management data are retained. Docker containers and volumes are outside component cleanup; deleting data removes deployment records and configuration in the data root.</string>
     <string name="server_feature_alerts">Event alerts</string>
     <string name="server_feature_backup_recovery">Backup and recovery</string>

@@ -19,9 +19,10 @@ internal static class SshPreviewChannelChecks
             mode = "LinuxSystem", id = binding.InstallationId, version = "1.0", engine = new string('a', 64),
             roots = new[] { new { kind = "Data", path = "/data", volume = "1" }, new { kind = "Program", path = "/app", volume = "1" } },
             resources = new[] { new { kind = "PostgreSql", path = "/data/pg", volume = "1" } },
-            integrations = new[] { "Server", "Guardian", "Helper" }.Select(kind =>
+            integrations = new[] { "Server", "Guardian", "ProxyExpiry", "Helper" }.Select(kind =>
                 new { kind, installed = true, associated = true, running = kind == "Server" }),
             windowsConfiguration = (object?)null, unverified = new[] { "MySql" }, truncated = true,
+            guardianBusy = (bool?)null, dataBlocked = (bool?)null, nestedMihomo = (bool?)null, proxyServerRegistered = (bool?)null, offlineJobBlocked = (bool?)null,
             deployment = new { server = true, guardian = true, helper = true, tools = true, policy = true,
                 pam = true, pamManaged = false, retained = true },
             mounted = new[] { "Data" }, payload = true, junction = "None", cleanup = true, manifest = (bool?)null, remnants = false
@@ -31,6 +32,7 @@ internal static class SshPreviewChannelChecks
         var report = UninstallImpactEvaluator.Evaluate(new(binding, new(ServerDataRetention.Retain,
             Removal.None, SelectionOrigin.Initial), 1), Parse(body));
         Check(report.Impacts.Single(i => i.Effect == ImpactKind.Stop).Resource == ResourceKind.Server);
+        Check(report.Impacts.Any(i => i.Resource == ResourceKind.ProxyExpiry && i.Effect == ImpactKind.Delete));
         Check(report.Impacts.Any(i => i.Resource == ResourceKind.Guardian && i.Effect == ImpactKind.Delete));
         Check(!report.Impacts.Any(i => i.Resource == ResourceKind.NestedMount));
         Check(report.Issues.Any(i => i.Code == "uninstall.references.truncated"));

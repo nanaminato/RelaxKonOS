@@ -105,6 +105,7 @@ internal fun ServerMaintenanceContent(host: ServerHostTarget?, model: ServerMain
     var page by rememberSaveable(host?.hostId) { mutableIntStateOf(0) }
     val pageScroll = remember(page) { androidx.compose.foundation.ScrollState(0) }
     var purge by remember(host?.hostId) { mutableStateOf(false) }
+    var keepGuardian by remember(host?.hostId) { mutableStateOf(false) }
     var removeComponents by remember(host?.hostId) { mutableStateOf(setOf<String>()) }
     var sudo by remember(host?.hostId) { mutableStateOf("") }
     var addFirewallRule by rememberSaveable(host?.hostId) { mutableStateOf(false) }
@@ -252,6 +253,7 @@ internal fun ServerMaintenanceContent(host: ServerHostTarget?, model: ServerMain
                                 },
                                 onUninstall = {
                                     purge = false
+                                    keepGuardian = false
                                     removeComponents = emptySet()
                                     host?.let { model.requestReview(it.hostId, ServerDeploymentKind.Uninstall) }
                                 },
@@ -277,22 +279,30 @@ internal fun ServerMaintenanceContent(host: ServerHostTarget?, model: ServerMain
                 Column(Modifier.verticalScroll(rememberScrollState())) {
                     Text(host?.let { "${it.sshHost}:${it.sshPort}" }.orEmpty(), style = MaterialTheme.typography.bodySmall)
                     Text(review.snapshot.installationId.orEmpty(), style = MaterialTheme.typography.bodySmall)
-                    Text(stringResource(R.string.server_maintenance_uninstall_note))
-                    Text(stringResource(R.string.server_components_note))
-                    listOf(
-                        "smb" to R.string.server_remove_smb,
-                        "nginx" to R.string.server_remove_nginx,
-                        "frp" to R.string.server_remove_frp,
-                        "mihomo" to R.string.server_remove_mihomo,
-                    ).forEach { (component, label) ->
-                        CheckboxOption(component in removeComponents, stringResource(label), !state.busy) { checked ->
-                            removeComponents = if (checked) removeComponents + component else removeComponents - component
-                            if (!checked) purge = false
+                    if (review.snapshot.mode == ServerInstallMode.LinuxUser) {
+                        Text(stringResource(R.string.server_maintenance_uninstall_note_short))
+                        if (review.snapshot.guardianEnabled == true) {
+                            CheckboxOption(keepGuardian, stringResource(R.string.server_keep_guardian), !state.busy) {
+                                keepGuardian = it
+                            }
+                            if (keepGuardian) Text(stringResource(R.string.server_guardian_independence))
+                        }
+                    } else {
+                        Text(stringResource(R.string.server_maintenance_uninstall_note))
+                        Text(stringResource(R.string.server_components_note))
+                        listOf(
+                            "smb" to R.string.server_remove_smb,
+                            "nginx" to R.string.server_remove_nginx,
+                            "frp" to R.string.server_remove_frp,
+                            "mihomo" to R.string.server_remove_mihomo,
+                        ).forEach { (component, label) ->
+                            CheckboxOption(component in removeComponents, stringResource(label), !state.busy) { checked ->
+                                removeComponents = if (checked) removeComponents + component else removeComponents - component
+                            }
                         }
                     }
                     CheckboxOption(purge, stringResource(R.string.server_maintenance_purge), !state.busy) {
                         purge = it
-                        if (it) removeComponents = setOf("smb", "nginx", "frp", "mihomo")
                     }
                 }
             },
@@ -304,6 +314,7 @@ internal fun ServerMaintenanceContent(host: ServerHostTarget?, model: ServerMain
                                 review,
                                 purge,
                                 sudo,
+                                keepGuardian = keepGuardian,
                                 removeComponents = listOf("smb", "nginx", "frp", "mihomo")
                                     .filter { it in removeComponents }.joinToString(","),
                             )

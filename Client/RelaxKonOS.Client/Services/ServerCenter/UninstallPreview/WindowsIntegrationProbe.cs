@@ -25,6 +25,7 @@ internal static class WindowsIntegrationProbe
         try
         {
             return [Query(manager, "RelaxKonOSServer", ResourceKind.Server, program, @"server\RelaxKonOS.Server.exe"),
+                Query(manager, "RelaxKonOSProxyExpiry", ResourceKind.ProxyExpiry, program, @"server\RelaxKonOS.Server.exe"),
                 Query(manager, "RelaxKonOSGuardian", ResourceKind.Guardian, program, @"guardian\RelaxKonOS.Guardian.Agent.exe"),
                 Query(manager, "RelaxKonOSPrivilegedHelper", ResourceKind.Helper, program, @"privileged-helper\RelaxKonOS.PrivilegedHelper.exe")];
         }

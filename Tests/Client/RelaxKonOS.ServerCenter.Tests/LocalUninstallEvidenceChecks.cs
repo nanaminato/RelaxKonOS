@@ -49,6 +49,18 @@ internal static class LocalUninstallEvidenceChecks
         string[] Snapshot() => Directory.EnumerateFileSystemEntries(root, "*", SearchOption.AllDirectories)
             .Order(StringComparer.Ordinal).Select(p => p + File.GetLastWriteTimeUtc(p).Ticks +
                 (File.Exists(p) ? Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(p))) : "")).ToArray();
+        // An unrelated executable at the root cannot replace the version-bound cleanup process.
+        Check((await reader.ReadAsync(target, default)).CleanupProgram == Finding.Absent);
+        File.WriteAllText(Path.Combine(version.FullName, "RelaxKonOS.Server.exe"), "fixture");
+        foreach (var relative in new[] { @"Proxy\state\inbound\proxy-server.protected",
+            @"Proxy\state\inbound\proxy-server.protected.staged", @"Proxy\config\inbound\proxy-server.head" })
+        {
+            var path = Path.Combine(data, relative);
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            File.WriteAllText(path, "fixture");
+            Check((await reader.ReadAsync(target, default)).DataBlocked == Finding.Present);
+            File.Delete(path);
+        }
         var original = Snapshot();
         using (File.Open(config, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
         using (File.Open(db, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
@@ -62,7 +74,8 @@ internal static class LocalUninstallEvidenceChecks
                 Check(result.WindowsConfiguration is { Source: true, Retained: false });
                 Check(result.Resources.Any(r => r.Resource == ResourceKind.Certificate) &&
                     result.Resources.Any(r => r.Resource == ResourceKind.Audit));
-                Check(result.CleanupProgram == Finding.Present && result.MihomoRemnants == Finding.Present);
+                Check(result.CleanupProgram == Finding.Present && result.MihomoRemnants == Finding.Present &&
+                    result.NestedMihomo == Finding.Present && result.DataBlocked == Finding.Absent);
                 var rules = UninstallRules.Resolve(target.Entry, target.Mode, result.LauncherHash, result.EngineHash, result.Source);
                 Check(rules.LauncherKnown && !rules.EngineKnown);
             }

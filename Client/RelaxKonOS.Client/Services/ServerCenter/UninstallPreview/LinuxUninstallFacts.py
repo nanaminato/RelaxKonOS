@@ -220,15 +220,17 @@ def system_service(unit, binary):
     return True, associated, running
 
 
-def integrations(personal, state, active, uid):
+def integrations(personal, state, active, uid, data):
     services = [("Server", "server", active + "/server/RelaxKonOS.Server"),
-                ("Guardian", "guardian", active + "/guardian/RelaxKonOS.Guardian.Agent")]
+                ("Guardian", "guardian", (data + "/guardian/program") + "/RelaxKonOS.Guardian.Agent")]
     if not personal:
+        services.append(("ProxyExpiry", "proxy-expiry", active + "/server/RelaxKonOS.Server"))
         services.append(("Helper", "privileged-helper", "/usr/local/lib/relaxkonos/privileged-helper/RelaxKonOS.PrivilegedHelper"))
     result = []
     for kind, name, binary in services:
         if personal:
-            row = optional(lambda: user_process(kind, state, uid, binary))
+            run_root = data + "/guardian" if kind == "Guardian" else state
+            row = optional(lambda: user_process(kind, run_root, uid, binary))
         else:
             row = optional(lambda: system_service("relaxkonos-" + name + ".service", binary))
         installed, associated, running = row or (None, None, None)
@@ -265,7 +267,8 @@ def main():
     scopes = dict(locations)
     if personal:
         del scopes["Data"]
-        scopes.update(UserServer=data + "/server", UserBin=data + "/bin")
+        scopes.update(UserServer=data + "/server", UserBin=data + "/bin",
+                      UserGuardian=data + "/guardian", UserGuardianProgram=data + "/guardian/program")
     mounted = sorted(role for role, root in scopes.items()
                      if any(m == root or m.startswith(root + "/") for m in mounts))
     program = data + "/server" if personal else locations["Program"]
@@ -292,17 +295,80 @@ def main():
         expected = dict(programRoot=program, configurationRoot=locations["Config"],
                         databaseRoot=state + "/server", secretsRoot=locations["Config"] + "/secrets",
                         logsRoot=state + "/logs", cacheRoot=locations["Cache"], stateRoot=state)
-        # Scope rejection mirrors assert_manifest_scope. A different layout inside
-        # the roots is a preview uncertainty, not a predicted installer refusal.
-        for key in expected:
-            value = manifest_doc.get(key)
-            if not isinstance(value, str) or not any(value == p or value.startswith(p + "/") for p in locations.values()):
-                return False
-        require(type(manifest_doc.get("schemaVersion")) is int and manifest_doc["schemaVersion"] == 1)
-        require(manifest_doc.get("mode") == "user" and manifest_doc.get("installationId") == doc["installationId"]
-                and manifest_doc.get("version") == version)
-        require(all(manifest_doc[key] == value for key, value in expected.items()))
-        return True
+        return (type(manifest_doc.get("schemaVersion")) is int and manifest_doc["schemaVersion"] == 1
+                and manifest_doc.get("mode") == "user" and manifest_doc.get("installationId") == doc["installationId"]
+                and manifest_doc.get("version") == version
+                and all(manifest_doc.get(key) == value for key, value in expected.items()))
+
+    def proxy_server_registered():
+        if personal:
+            return None
+        unit = "relaxkonos-sing-box.service"
+        state = unit_status(unit)
+        return (state["LoadState"] != "not-found" or state["ActiveState"] != "inactive"
+                or state["MainPID"] != "0" or state["FragmentPath"] != ""
+                or exists("/etc/systemd/system/" + unit))
+
+    def offline_job_blocked():
+        if personal:
+            return None
+        for job in ("certificate-renewal", "postgresql-backup"):
+            unit = unit_status("relaxkonos-" + job + ".service")
+            if unit["ActiveState"] not in ("inactive", "failed") or unit["MainPID"] != "0":
+                return True
+        root = "/var/lib/relaxkonos/postgresql-control"
+        try:
+            directory = inspect(root)
+            require(stat.S_ISDIR(directory.st_mode) and directory.st_uid == 0 and not directory.st_mode & 0o022)
+            pg = json.loads(inspect(root + "/state.json", "read", owner=0, limit=2097152), object_pairs_hook=unique)
+        except FileNotFoundError:
+            return False
+        grant = pg["BackupSchedule"]
+        return pg["Pending"] is not None or (grant is not None and grant["Enabled"] is not False)
+
+    def guardian_busy():
+        for name in ("workloads.json", "scripts.json"):
+            try:
+                directory = data + "/guardian/state/" if personal else state + "/guardian/"
+                content = inspect(directory + name, "read", owner=uid, limit=16777216)
+            except FileNotFoundError:
+                continue
+            tasks = json.loads(content, object_pairs_hook=unique)
+            require(isinstance(tasks, list))
+            if name == "workloads.json":
+                if tasks:
+                    return True
+            elif any(t["state"] not in ("cancelled", "succeeded", "failed", "timedOut", "interrupted") for t in tasks):
+                return True
+        return False
+
+    def data_blocked():
+        roots = [state, state + "/server"]
+        names = ["deployment/pending-transaction.json", "tunnels/frpc-publication.journal.json", "databases"]
+        if personal:
+            roots.extend([locations["Config"], locations["Cache"]])
+            names.append("managed-mihomo")
+        else:
+            names.extend(["proxy-server", "mysql", "postgresql-control/backups", "mysql-control/backups",
+                          "proxy/state/proxy-server.protected", "proxy/state/proxy-server.protected.staged"])
+        for root in roots:
+            for name in names:
+                try:
+                    inspect(root + "/" + name)
+                    return True
+                except FileNotFoundError:
+                    pass
+        return False
+
+    def nested_mihomo():
+        for root in (data, data + "/server"):
+            for name in ("managed-mihomo", "proxy/engines/mihomo"):
+                try:
+                    inspect(root + "/" + name)
+                    return True
+                except FileNotFoundError:
+                    pass
+        return False
 
     def deployment_files():
         def present(path, directory=False):
@@ -354,10 +420,17 @@ def main():
     if personal:
         add("Credentials", locations["Config"] + "/secrets")
         add("Program", data + "/bin")
+        add("Program", data + "/guardian/program")
+        add("Credentials", data + "/guardian/ipc.secret")
+        add("Audit", data + "/guardian/state/audit.jsonl")
+        add("PlatformDatabase", data + "/guardian/state/workload-events.db")
         add("Cache", locations["Cache"])
         add("Audit", state + "/logs")
         add("Audit", state + "/server/security-audit.db")
     else:
+        add("Program", data + "/guardian/program")
+        add("Audit", data + "/guardian/audit.jsonl")
+        add("PlatformDatabase", data + "/guardian/workload-events.db")
         add("Deployment", data + "/docker-compose")
         add("Frp", "/var/lib/relaxkonos-components/frp")
         add("Proxy", "/var/lib/relaxkonos/proxy")
@@ -407,7 +480,10 @@ def main():
         return False
 
     output = dict(mode=request["mode"], id=doc["installationId"], version=version, roots=root_facts,
-                  mounted=mounted, integrations=integrations(personal, state, active, uid),
+                  mounted=mounted, integrations=integrations(personal, state, active, uid, data),
+                  proxyServerRegistered=optional(proxy_server_registered), offlineJobBlocked=optional(offline_job_blocked),
+                  guardianBusy=optional(guardian_busy), dataBlocked=optional(data_blocked),
+                  nestedMihomo=None if personal else optional(nested_mihomo),
                   unverified=sorted(unverified), truncated=truncated,
                   deployment=None if personal else deployment_files(), windowsConfiguration=None,
                   resources=resources, payload=True, junction="None", engine=engine_hash, cleanup=None if personal else optional(cleanup),
@@ -415,9 +491,13 @@ def main():
     require(mounts == mount_boundaries() and roots(personal, uid) == locations and metadata(record, uid) == doc)
     require(inspect(current, "link") == pointer and optional(digest) == engine_hash)
     require(root_facts == [fact(k, v) for k, v in locations.items()])
+    require(output["offlineJobBlocked"] == optional(offline_job_blocked))
+    require(output["proxyServerRegistered"] == optional(proxy_server_registered))
+    require(output["guardianBusy"] == optional(guardian_busy) and output["dataBlocked"] == optional(data_blocked))
     if personal:
         require(output["manifest"] == optional(manifest))
     else:
+        require(output["nestedMihomo"] == optional(nested_mihomo))
         require(output["deployment"] == deployment_files())
     print(json.dumps(output, ensure_ascii=True, separators=(",", ":")))
 

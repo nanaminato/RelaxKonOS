@@ -10,8 +10,10 @@ internal fun maintenanceOptions(
     certificateIdentities: String = "",
     addFirewallRule: Boolean = false,
     removeComponents: String = "",
+    keepGuardian: Boolean = false,
 ): ServerDeploymentOptions {
     require(ServerInstallationId.isValid(installationId))
+    require(!keepGuardian || kind == ServerDeploymentKind.Uninstall && mode == ServerInstallMode.LinuxUser)
     val rotate = kind == ServerDeploymentKind.Repair && repairCertificate
     val identities = if (rotate) {
         require(mode != ServerInstallMode.LinuxUser) { "server-deployment.not_supported" }
@@ -21,6 +23,7 @@ internal fun maintenanceOptions(
         ServerPackageSourceKind.OfficialStable, ServerNetworkProfile.Loopback, mode = mode,
         expectedInstallationId = installationId, confirmed = true,
         removeComponents = if (kind == ServerDeploymentKind.Uninstall && mode != ServerInstallMode.LinuxUser) removeComponents else "",
+        guardianEnabled = true.takeIf { keepGuardian },
         retention = if (kind == ServerDeploymentKind.Uninstall && purge) ServerDataRetention.Delete else ServerDataRetention.Retain,
         certificateMode = if (rotate) "selfSigned" else null,
         selfSignedIdentities = identities,

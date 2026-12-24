@@ -66,9 +66,19 @@ internal static class WindowsPreviewChannelChecks
             }
             return SshNetServerCenterTransport.ParsePreview(bytes, target, "fixture");
         }
+        Check((await Probe(binding))?.CleanupProgram == Finding.Absent);
+        var active = Directory.CreateDirectory(Path.Combine(installRoot, "versions", binding.Version!, "server"));
+        File.WriteAllText(Path.Combine(active.FullName, "RelaxKonOS.Server.exe"), "fixture");
+        var inbound = Directory.CreateDirectory(Path.Combine(dataRoot, @"Proxy\state\inbound"));
+        var ledger = Path.Combine(inbound.FullName, "proxy-server.protected");
+        File.WriteAllText(ledger, "fixture");
+        Check((await Probe(binding))?.DataBlocked == Finding.Present);
+        File.Delete(ledger);
         var result = await Probe(binding);
+        Check(result?.DataBlocked == Finding.Absent);
         Check(result is { CleanupProgram: Finding.Present, Payload: Finding.Present, Engine: Finding.Absent });
-        Check(result!.Integrations is { Count: 3 } && result.Integrations.All(i => i.Associated != Finding.Present));
+        Check(result!.Integrations is { Count: 4 } && result.Integrations.Any(i => i.Kind == ResourceKind.ProxyExpiry)
+            && result.Integrations.All(i => i.Associated != Finding.Present));
         Check(result.Resources.Any(r => r.Resource == ResourceKind.PlatformDatabase));
         Check(result.WindowsConfiguration is { Source: true, Retained: true });
         Check(result.Resources.Any(r => r.Resource == ResourceKind.Certificate) &&

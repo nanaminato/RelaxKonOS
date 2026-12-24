@@ -12,6 +12,7 @@ internal static class UninstallImpactEvaluator
         var windows = mode is ServerInstallMode.WindowsSystem or ServerInstallMode.WindowsUser;
         var personal = mode == ServerInstallMode.WindowsUser;
         var user = mode == ServerInstallMode.LinuxUser;
+        var keepGuardian = !windows && request.Selection.KeepGuardian;
         var delete = request.Selection.Retention == ServerDataRetention.Delete;
         var plan = UninstallSelection.Inspect(mode, request.Selection.Retention, request.Selection.RequestComponents(mode), true);
         var rules = UninstallRules.Resolve(target.Entry, mode, evidence.LauncherHash, evidence.EngineHash, evidence.Source);
@@ -66,16 +67,30 @@ internal static class UninstallImpactEvaluator
         if (!evidence.ReferenceInventoryComplete) Gap("uninstall.references.partial");
         if ((user || personal) && evidence.PersonalIdentityMatches == Finding.Unknown)
             Gap("uninstall.account.unknown", true);
-        if (user && delete && evidence.ManifestInScope == Finding.Unknown) Gap("uninstall.manifest.unknown", true);
+        if (user && evidence.ManifestInScope == Finding.Unknown) Gap("uninstall.manifest.unknown", true);
+        var system = !user && !personal;
+        if (system && evidence.ProxyServerRegistered == Finding.Unknown) Gap("uninstall.service.unknown", true);
+        if (mode == ServerInstallMode.LinuxSystem && evidence.OfflineJobBlocked == Finding.Unknown) Gap("uninstall.service.unknown", true);
+        var checksGuardian = mode != ServerInstallMode.WindowsUser;
+        if (keepGuardian) Gap("uninstall.guardian.independence", true);
+        if (checksGuardian && evidence.GuardianBusy == Finding.Unknown) Gap("uninstall.service.unknown", true);
+        if (delete && evidence.DataBlocked == Finding.Unknown) Gap("uninstall.ownership.unknown", true);
+        var keepNested = !user && delete && !plan.Engine.HasFlag(Removal.Mihomo);
+        if (keepNested && evidence.NestedMihomo == Finding.Unknown) Gap("uninstall.ownership.unknown", true);
         if (!user && evidence.Payload == Finding.Unknown) Gap("uninstall.payload.unknown", true);
 
-        var preflight = plan.Error != SelectionError.None ? Failure.InvalidSelection :
+        var preflight = plan.Error != SelectionError.None || request.Selection.KeepGuardian && (windows || request.Selection.Checked != Removal.None) ? Failure.InvalidSelection :
             (user || personal) && evidence.PersonalIdentityMatches == Finding.Absent ? Failure.PersonalIdentity :
             evidence.Installed == Finding.Absent ? Failure.NotInstalled :
             evidence.Engine == Finding.Absent ? Failure.NoEngine :
             !rules.Known ? Failure.None :
             mode == ServerInstallMode.LinuxSystem && evidence.Payload == Finding.Absent ? Failure.UnrecognizedPayload :
-            user && delete && evidence.ManifestInScope == Finding.Absent ? Failure.ScopeRejected : Failure.None;
+            user && evidence.ManifestInScope == Finding.Absent ? Failure.ScopeRejected :
+            mode == ServerInstallMode.LinuxSystem && evidence.OfflineJobBlocked == Finding.Present ? Failure.OfflineJobBlocked :
+            system && evidence.ProxyServerRegistered == Finding.Present ? Failure.ProxyServerRegistered :
+            checksGuardian && !keepGuardian && evidence.GuardianBusy == Finding.Present ? Failure.GuardianBusy :
+            delete && evidence.DataBlocked == Finding.Present ? Failure.DataBlocked :
+            keepNested && evidence.NestedMihomo == Finding.Present ? Failure.DataBlocked : Failure.None;
         Step(ActionStep.Preflight, preflight);
         if (preflight == Failure.PersonalIdentity || (user || personal) && evidence.PersonalIdentityMatches != Finding.Present)
             return Result();
@@ -110,9 +125,15 @@ internal static class UninstallImpactEvaluator
                     ActionStep.Integration, UsePhase.Restart, Basis.Unverified));
                 continue;
             }
+            if (keepGuardian && integration.Kind == ResourceKind.Guardian)
+            {
+                impacts.Add(new(integration.Kind, null, RootRole.UserGuardian, ImpactKind.Retain, Severity.High,
+                    ActionStep.Integration, UsePhase.Current, Basis.Rule));
+                continue;
+            }
             if (integration.Running == Finding.Present)
                 impacts.Add(new(integration.Kind, null, null, ImpactKind.Stop, Severity.High,
-                    integration.Kind == ResourceKind.Helper || !cleanup && !user && !personal ? ActionStep.Integration : ActionStep.StopPlatform,
+                    integration.Kind is ResourceKind.Helper or ResourceKind.ProxyExpiry || !cleanup && !user && !personal ? ActionStep.Integration : ActionStep.StopPlatform,
                     UsePhase.Current, Basis.Rule));
             else if (integration.Running == Finding.Unknown && integration.Kind != ResourceKind.Startup)
                 Gap("uninstall.service.unknown");
@@ -147,6 +168,9 @@ internal static class UninstallImpactEvaluator
             {
                 removals.Add((RootRole.UserServer, data.Child("server"), ActionStep.Integration));
                 removals.Add((RootRole.UserBin, data.Child("bin"), ActionStep.Integration));
+                var agent = data.Child("guardian");
+                if (!keepGuardian) removals.Add(delete ? (RootRole.UserGuardian, agent, ActionStep.Data)
+                    : (RootRole.UserGuardianProgram, agent.Child("program"), ActionStep.Integration));
             }
             if (delete)
                 foreach (var role in required.Where(r => r != RootRole.Data))
@@ -157,6 +181,8 @@ internal static class UninstallImpactEvaluator
             if (roots.TryGetValue(RootRole.Program, out var program) && evidence.Payload == Finding.Present)
                 removals.Add((RootRole.Program, program, ActionStep.Integration));
             if (delete && roots.TryGetValue(RootRole.Data, out var data)) removals.Add((RootRole.Data, data, ActionStep.Data));
+            if (!delete && mode == ServerInstallMode.LinuxSystem && !keepGuardian && roots.TryGetValue(RootRole.Data, out var systemData))
+                removals.Add((RootRole.UserGuardianProgram, systemData.Child("guardian").Child("program"), ActionStep.Integration));
             if (windows && evidence.Junction == LinkState.Expected && evidence.Payload == Finding.Present)
                 impacts.Add(new(ResourceKind.Program, null, RootRole.Program, ImpactKind.Unlink,
                     Severity.Information, ActionStep.Integration, UsePhase.Current, Basis.Rule));
@@ -187,7 +213,7 @@ internal static class UninstallImpactEvaluator
 
         if (windows && evidence.WindowsConfiguration is { } config)
         {
-            bool? copying = personal || delete || evidence.Payload == Finding.Absent || config.Source == false
+            bool? copying = delete || evidence.Payload == Finding.Absent || config.Source == false
                 ? false : evidence.Payload == Finding.Present ? config.Source : null;
             FileImpact(ResourceKind.HostConfiguration, config.Source, evidence.Payload switch
             {
@@ -203,7 +229,7 @@ internal static class UninstallImpactEvaluator
         {
 
             FileImpact(ResourceKind.HostConfiguration, deployment.Server, ImpactKind.Delete);
-            FileImpact(ResourceKind.GuardianConfiguration, deployment.Guardian, ImpactKind.Delete);
+            FileImpact(ResourceKind.GuardianConfiguration, deployment.Guardian, keepGuardian ? ImpactKind.Retain : ImpactKind.Delete);
             FileImpact(ResourceKind.HelperConfiguration, deployment.Helper, ImpactKind.Delete);
             FileImpact(ResourceKind.HelperTools, deployment.Tools, ImpactKind.Delete);
             FileImpact(ResourceKind.SudoPolicy, deployment.Policy, ImpactKind.Delete);
@@ -250,6 +276,9 @@ internal static class UninstallImpactEvaluator
             var hit = selected;
             foreach (var removal in removals)
             {
+                if (keepGuardian && mode == ServerInstallMode.LinuxSystem && removal.Role == RootRole.Data &&
+                    ImpactPaths.Compare(removal.Path.Child("guardian"), reference.Target, false).Relation is PathRelation.Same or PathRelation.Contains)
+                    continue;
                 var relation = ImpactPaths.Compare(removal.Path, reference.Target, windows);
                 if (relation.Relation == PathRelation.Unknown)
                 {

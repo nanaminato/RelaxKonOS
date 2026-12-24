@@ -318,6 +318,7 @@
     "server_center.remove_smb": "管理対象 SMB 共有を削除",
     "server_center.remove_nginx": "管理対象 Nginx を削除",
     "server_center.remove_frp": "管理対象 FRP を削除",
+    "server_center.keep_guardian": "Guardian の実行を継続し、タスクと独立データを保持",
     "server_center.remove_mihomo": "管理対象 Mihomo を削除",
     "server_center.components": "コンポーネント",
     "server_center.installation_settings": "インストール設定",

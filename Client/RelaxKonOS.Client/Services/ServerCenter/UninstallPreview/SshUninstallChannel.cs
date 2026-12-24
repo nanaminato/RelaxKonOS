@@ -118,7 +118,7 @@ public sealed partial class SshNetServerCenterTransport
     private sealed record ProbeResponse(string Mode, string Id, string Version, PathRow[] Roots, PathRow[] Resources,
         string? Engine, bool? Cleanup, bool? Manifest, bool? Remnants, bool Payload, string Junction, IntegrationRow[] Integrations,
         string[]? Mounted, LinuxDeploymentFacts? Deployment, WindowsConfigurationFacts? WindowsConfiguration,
-        string[] Unverified, bool Truncated);
+        string[] Unverified, bool Truncated, bool? GuardianBusy, bool? DataBlocked, bool? NestedMihomo, bool? ProxyServerRegistered, bool? OfflineJobBlocked);
 
     internal static UninstallEvidence ParsePreview(byte[] bytes, PreviewTargetBinding binding, string launcher)
     {
@@ -130,6 +130,11 @@ public sealed partial class SshNetServerCenterTransport
             RespectNullableAnnotations = true
         }) ?? throw new InvalidDataException();
         var user = binding.Mode == ServerInstallMode.LinuxUser;
+        if ((user || binding.Mode == ServerInstallMode.WindowsUser) && result.ProxyServerRegistered is not null
+            || binding.Mode != ServerInstallMode.LinuxSystem && result.OfflineJobBlocked is not null
+            || binding.Mode == ServerInstallMode.WindowsUser && result.GuardianBusy is not null
+            || binding.Mode == ServerInstallMode.LinuxUser && result.NestedMihomo is not null)
+            throw new InvalidDataException();
         if (result.Mode != binding.Mode.ToString() || result.Id != binding.InstallationId || result.Version != binding.Version ||
             !ServerInstallationId.IsValid(result.Id) || result.Resources.Length > 256 ||
             result.Engine is { Length: > 0 } hash && (hash.Length != 64 || !hash.All(Uri.IsHexDigit)))
@@ -154,7 +159,7 @@ public sealed partial class SshNetServerCenterTransport
         {
             ServerInstallMode.LinuxUser => [ResourceKind.Server, ResourceKind.Guardian],
             ServerInstallMode.WindowsUser => [ResourceKind.Server, ResourceKind.Startup],
-            _ => [ResourceKind.Server, ResourceKind.Guardian, ResourceKind.Helper]
+            _ => [ResourceKind.Server, ResourceKind.Guardian, ResourceKind.ProxyExpiry, ResourceKind.Helper]
         };
         if (result.Integrations.Length != expected.Length) throw new InvalidDataException();
         var integrations = new List<IntegrationFact>();
@@ -169,7 +174,7 @@ public sealed partial class SshNetServerCenterTransport
         RootRole[] roles = user ? [RootRole.Data, RootRole.State, RootRole.Config, RootRole.Cache] : [RootRole.Data, RootRole.Program];
         if (result.Roots.Length != roles.Length || !roles.ToHashSet().SetEquals(result.Roots.Select(Kind<RootRole>)))
             throw new InvalidDataException();
-        RootRole[] scopes = user ? [RootRole.UserServer, RootRole.UserBin, RootRole.State, RootRole.Config, RootRole.Cache] : roles;
+        RootRole[] scopes = user ? [RootRole.UserServer, RootRole.UserBin, RootRole.UserGuardian, RootRole.UserGuardianProgram, RootRole.State, RootRole.Config, RootRole.Cache] : roles;
         var mounted = new HashSet<RootRole>();
         if (windows != (result.Mounted is null) || windows != (result.WindowsConfiguration is not null) ||
             (binding.Mode == ServerInstallMode.LinuxSystem) != (result.Deployment is not null) ||
@@ -195,6 +200,9 @@ public sealed partial class SshNetServerCenterTransport
             FindingOf(result.Cleanup), MihomoRemnants: FindingOf(result.Remnants), ManifestInScope: FindingOf(result.Manifest),
             PersonalIdentityMatches: Finding.Present, Junction: junction, Integrations: integrations, MountedScopes: mounted,
             Deployment: result.Deployment, WindowsConfiguration: result.WindowsConfiguration,
-            UnverifiedResources: unverified, ReferencesTruncated: result.Truncated);
+            UnverifiedResources: unverified, ReferencesTruncated: result.Truncated,
+            GuardianBusy: FindingOf(result.GuardianBusy), DataBlocked: FindingOf(result.DataBlocked),
+            NestedMihomo: FindingOf(result.NestedMihomo), ProxyServerRegistered: FindingOf(result.ProxyServerRegistered),
+            OfflineJobBlocked: FindingOf(result.OfflineJobBlocked));
     }
 }

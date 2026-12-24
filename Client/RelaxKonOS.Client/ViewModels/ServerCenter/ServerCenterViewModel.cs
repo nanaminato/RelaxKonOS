@@ -190,6 +190,8 @@ public partial class ServerCenterViewModel : ObservableObject, IServerCenterWork
     [ObservableProperty] private bool _removeNginx;
     [ObservableProperty] private bool _removeFrp;
     [ObservableProperty] private bool _removeMihomo;
+    [ObservableProperty] private bool _keepGuardian;
+    public string KeepGuardianText => T("server_center.keep_guardian", "Keep Guardian running with its tasks and separate data");
     public string ComponentSelectionText => T("server_center.components_note", "Data is kept by default. Selected components can still be removed. Deleting data may also remove databases, backups and files used by containers.");
     public string RemoveSmbText => T("server_center.remove_smb", "Remove managed SMB shares");
     public string RemoveNginxText => T("server_center.remove_nginx", "Remove managed Nginx");
@@ -200,7 +202,7 @@ public partial class ServerCenterViewModel : ObservableObject, IServerCenterWork
     internal UninstallSelection CaptureUninstallSelection() => new(
         DeleteServerData ? ServerDataRetention.Delete : ServerDataRetention.Retain,
         (RemoveSmb ? Removal.Smb : 0) | (RemoveNginx ? Removal.Nginx : 0) |
-        (RemoveFrp ? Removal.Frp : 0) | (RemoveMihomo ? Removal.Mihomo : 0), _selectionOrigin);
+        (RemoveFrp ? Removal.Frp : 0) | (RemoveMihomo ? Removal.Mihomo : 0), _selectionOrigin, ShowKeepGuardian && KeepGuardian);
     [ObservableProperty] private ServerCenterOperationRecord? _selectedOperation;
 
     /// <summary>Workspace-owned modal presentation; the view model owns the deployment action only.</summary>
@@ -425,6 +427,7 @@ public partial class ServerCenterViewModel : ObservableObject, IServerCenterWork
         VerifiedStateText = value?.LastVerified is { } verified ? FormatSnapshot(verified) : string.Empty;
         LastProbeText = string.Empty;
         MaintenanceAddFirewallRule = false;
+        KeepGuardian = false;
         DeleteServerData = false;
         RemoveSmb = RemoveNginx = RemoveFrp = RemoveMihomo = false;
         if (changedTarget)
@@ -537,6 +540,7 @@ public partial class ServerCenterViewModel : ObservableObject, IServerCenterWork
     partial void OnRemoveSmbChanged(bool value) => ChangeSelection(SelectionOrigin.Smb, value);
     partial void OnRemoveNginxChanged(bool value) => ChangeSelection(SelectionOrigin.Nginx, value);
     partial void OnRemoveFrpChanged(bool value) => ChangeSelection(SelectionOrigin.Frp, value);
+    partial void OnKeepGuardianChanged(bool value) => ChangeSelection(SelectionOrigin.Guardian, value);
     partial void OnRemoveMihomoChanged(bool value) => ChangeSelection(SelectionOrigin.Mihomo, value);
 
     private void ChangeSelection(SelectionOrigin origin, bool value)

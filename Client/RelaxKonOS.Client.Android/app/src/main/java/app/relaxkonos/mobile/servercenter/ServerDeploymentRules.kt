@@ -280,7 +280,7 @@ object ServerDeploymentModeMatrix {
         defaultInstallRootToken = "/opt/relaxkonos",
         defaultDataRootToken = "/var/lib/relaxkonos",
         healthPath = "/healthz",
-        serviceNames = listOf("relaxkonos-server.service", "relaxkonos-guardian.service"),
+        serviceNames = listOf("relaxkonos-server.service", "relaxkonos-proxy-expiry.service", "relaxkonos-guardian.service"),
     )
 
     val linuxUser = ServerDeploymentModeCapabilities(
@@ -312,7 +312,7 @@ object ServerDeploymentModeMatrix {
         defaultInstallRootToken = "%ProgramFiles%\\RelaxKonOS",
         defaultDataRootToken = "%ProgramData%\\RelaxKonOS",
         healthPath = "/healthz",
-        serviceNames = listOf("RelaxKonOSServer", "RelaxKonOSGuardian", "RelaxKonOSPrivilegedHelper"),
+        serviceNames = listOf("RelaxKonOSServer", "RelaxKonOSGuardian", "RelaxKonOSProxyExpiry", "RelaxKonOSPrivilegedHelper"),
     )
 
     val all: List<ServerDeploymentModeCapabilities> = listOf(linuxSystem, linuxUser, windowsSystem)

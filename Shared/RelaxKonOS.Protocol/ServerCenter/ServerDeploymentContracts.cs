@@ -128,7 +128,7 @@ public static class ServerDeploymentModeMatrix
         RequiresElevation: true, SupportsSudoElevation: true, RequiresElevatedSshToken: false,
         SupportsSystemService: true, SupportsRollback: true, SupportsDataRetention: true,
         DefaultLoopbackOnly: true, DefaultInstallRootToken: "/opt/relaxkonos", DefaultDataRootToken: "/var/lib/relaxkonos",
-        HealthPath: "/healthz", ServiceNames: ["relaxkonos-server.service", "relaxkonos-guardian.service"]);
+        HealthPath: "/healthz", ServiceNames: ["relaxkonos-server.service", "relaxkonos-proxy-expiry.service", "relaxkonos-guardian.service"]);
 
     public static ServerDeploymentModeCapabilities LinuxUser { get; } = new(
         ServerInstallMode.LinuxUser, HostPlatformKind.Linux,
@@ -142,7 +142,7 @@ public static class ServerDeploymentModeMatrix
         RequiresElevation: true, SupportsSudoElevation: false, RequiresElevatedSshToken: true,
         SupportsSystemService: true, SupportsRollback: true, SupportsDataRetention: true,
         DefaultLoopbackOnly: true, DefaultInstallRootToken: @"%ProgramFiles%\RelaxKonOS", DefaultDataRootToken: @"%ProgramData%\RelaxKonOS",
-        HealthPath: "/healthz", ServiceNames: ["RelaxKonOSServer", "RelaxKonOSGuardian", "RelaxKonOSPrivilegedHelper"]);
+        HealthPath: "/healthz", ServiceNames: ["RelaxKonOSServer", "RelaxKonOSGuardian", "RelaxKonOSProxyExpiry", "RelaxKonOSPrivilegedHelper"]);
 
     public static ServerDeploymentModeCapabilities WindowsUser { get; } = new(
         ServerInstallMode.WindowsUser, HostPlatformKind.Windows,

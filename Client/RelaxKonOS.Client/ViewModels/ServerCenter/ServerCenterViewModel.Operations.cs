@@ -210,7 +210,7 @@ public partial class ServerCenterViewModel
 
             var operationMode = recovering ? ServerInstallMode.LinuxSystem : probe.ExistingMode!.Value;
             if (kind == ServerDeploymentKind.Uninstall &&
-                (selectionGeneration != _selectionGeneration ||
+                (selectionGeneration != _selectionGeneration || selection.KeepGuardian && (operationMode is not (ServerInstallMode.LinuxUser or ServerInstallMode.LinuxSystem) || selection.Checked != 0) ||
                  SelectedHost?.HostId != target.HostId || SelectedPlatform != platform))
             {
                 ErrorMessage = T("server_center.configuration_changed", "The installation changed. Refresh and review the settings again.");
@@ -247,7 +247,8 @@ public partial class ServerCenterViewModel
                     AllowUnsupportedSystem: operationMode == ServerInstallMode.LinuxSystem && !probe.OsSupported,
                     AddFirewallRule: kind == ServerDeploymentKind.Firewall ? !removeFirewallRules : kind == ServerDeploymentKind.Repair && !recovering && operationMode != ServerInstallMode.LinuxUser && MaintenanceAddFirewallRule,
                     RemoveComponents: kind == ServerDeploymentKind.Uninstall ? selection.RequestComponents(operationMode) : "",
-                    GuardianEnabled: kind == ServerDeploymentKind.Configure ? ConfigurationGuardian : null,
+                    GuardianEnabled: kind == ServerDeploymentKind.Configure ? ConfigurationGuardian :
+                        kind == ServerDeploymentKind.Uninstall && selection.KeepGuardian ? true : null,
                     RemotePackagePath: kind == ServerDeploymentKind.Repair && !string.IsNullOrWhiteSpace(RepairPackagePath) ? RepairPackagePath.Trim() : null,
                     RemoveFirewallRules: kind == ServerDeploymentKind.Firewall && removeFirewallRules,
                     AutoStart: kind == ServerDeploymentKind.Configure && CanConfigureAutoStart ? ConfigurationAutoStart : null));
@@ -340,6 +341,7 @@ public partial class ServerCenterViewModel
         {
             SshPassword = string.Empty;
             MaintenanceAddFirewallRule = false;
+        KeepGuardian = false;
         DeleteServerData = false;
         RemoveSmb = RemoveNginx = RemoveFrp = RemoveMihomo = false;
             if (HasError) StatusMessage = string.Empty;
