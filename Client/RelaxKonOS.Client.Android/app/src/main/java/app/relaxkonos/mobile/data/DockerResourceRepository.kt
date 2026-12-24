@@ -36,6 +36,11 @@ class DockerResourceRepository(private val gateway: RelaxKonGateway, private val
     suspend fun stats(owner: SessionState.Active, id: String): ApiResult<DockerContainerStats> =
         read(owner) { url, token -> gateway.dockerContainerStats(url, token, id) }.map { require(DockerResourceValidation.identity(it.containerId, id) || DockerResourceValidation.identity(id, it.containerId)); it }
     suspend fun logs(owner: SessionState.Active, id: String): ApiResult<DockerLogs> = read(owner) { url, token -> gateway.dockerContainerLogs(url, token, id, 200) }
+    suspend fun review(owner: SessionState.Active, target: DockerResourceTarget, change: DockerResourceChange): ApiResult<DockerContainerReview> {
+        require(owner.privilegedOperations && !target.managed && target.id == change.target)
+        return read(owner) { url, token -> gateway.dockerContainerReview(url, token, change, requireNotNull(target.container)) }
+    }
+
     suspend fun change(owner: SessionState.Active, expected: DockerResourceFacts, target: DockerResourceTarget?, change: DockerResourceChange): DockerResourceOutcome = gate.mutex.withLock {
         verify(owner)
         val available = gate.check(owner); if (available !is ApiResult.Success) return@withLock DockerResourceOutcome(failure(available), ApiResult.Transport(null))

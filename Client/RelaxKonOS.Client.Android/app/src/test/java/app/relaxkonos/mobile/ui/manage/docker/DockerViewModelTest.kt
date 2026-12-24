@@ -19,6 +19,9 @@ class DockerViewModelTest {
     private var cancelRead = false
     private var failRead = false
     private var previewRead: suspend () -> ApiResult<DockerStackPreview> = { ApiResult.Transport(null) }
+    private val impact = DockerStackActionReview("shop", "stop", "A".repeat(64), "1234567890." + "B".repeat(64), 1, 1, 0)
+    private var readReview: suspend () -> DockerStackActionReview = { impact }
+    private val submitted = mutableListOf<DockerStackActionReview>()
     private var deployments = 0
     private var previewAttempts = 0
     private var serviceRead: suspend (String) -> ApiResult<List<DockerStackService>> = { ApiResult.Success(emptyList()) }
@@ -27,6 +30,12 @@ class DockerViewModelTest {
     private var diagnosticsRead: suspend () -> ApiResult<DockerStackOperationDiagnostics> = { ApiResult.Success(DockerStackOperationDiagnostics(emptyList(), false)) }
     private var logsRead: suspend (String) -> ApiResult<DockerLogs> = { ApiResult.Success(DockerLogs(listOf(it), false)) }
     private val gateway = object : RelaxKonGateway by base {
+        override suspend fun dockerStackActionReview(serverUrl: String, accessToken: String, name: String, action: String) =
+            ApiResult.Success(readReview())
+        override suspend fun dockerStackAction(serverUrl: String, accessToken: String, review: DockerStackActionReview, idempotencyKey: String): ApiResult<DockerStackOperation> {
+            submitted.add(review)
+            return ApiResult.Problem(409, "docker.stack_definition_changed", null)
+        }
         override suspend fun dockerStackDeploy(serverUrl: String, accessToken: String, name: String, composeYaml: String, definitionVersion: String, idempotencyKey: String): ApiResult<DockerStackOperation> {
             deployments++; error("Unexpected deployment")
         }
@@ -61,6 +70,39 @@ class DockerViewModelTest {
         base.onLogin = { _, _, _ -> ApiResult.Success(loginSession().let { it.copy(server = it.server.copy(capabilities = setOf(ServerCapabilities.DOCKER), privilegedOperations = true)) }) }
         session.login(ServerConnectionIdentityRules.direct("https://docker-review.invalid"), "review", "test".toCharArray()) {}
     }
+    @Test fun `a project action requires the current review and confirmation exactly once`() = runTest {
+        login(); runCurrent()
+        val stack = DockerStack("shop", "running", "", "")
+        model.reviewAction(stack, "stop"); runCurrent()
+        assertSame(impact, model.state.actionReview)
+        model.confirmAction(impact.copy()); runCurrent()
+        assertTrue(submitted.isEmpty())
+        model.confirmAction(impact); model.confirmAction(impact); runCurrent()
+        assertNull(model.state.actionReview)
+        assertEquals(listOf(impact), submitted)
+        assertFalse(model.state.busy)
+    }
+
+    @Test fun `background refresh selection and wrong target invalidate project reviews`() = runTest {
+        login(); runCurrent()
+        val stack = DockerStack("shop", "running", "", "")
+        model.reviewAction(stack, "delete"); runCurrent()
+        assertNull(model.state.actionReview)
+        val pending = CompletableDeferred<DockerStackActionReview>()
+        readReview = { pending.await() }
+        model.reviewAction(stack, "stop"); runCurrent()
+        model.setTrackingActive(false); model.setTrackingActive(true)
+        pending.complete(impact); runCurrent()
+        assertNull(model.state.actionReview)
+        model.reviewAction(stack, "stop"); runCurrent()
+        assertSame(impact, model.state.actionReview)
+        model.selectStack(stack); model.confirmAction(impact); runCurrent()
+        model.reviewAction(stack, "stop"); runCurrent()
+        model.refresh(); model.confirmAction(impact); runCurrent()
+        assertNull(model.state.actionReview)
+        assertTrue(submitted.isEmpty())
+    }
+
     @Test fun `editing clears only the preview summary and keeps failure feedback`() = runTest {
         login(); runCurrent()
         previewRead = { ApiResult.Success(DockerStackPreview("review", "version", emptyList(), emptyList(), emptyList())) }

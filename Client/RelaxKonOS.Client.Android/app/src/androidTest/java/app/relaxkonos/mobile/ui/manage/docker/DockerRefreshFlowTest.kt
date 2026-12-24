@@ -145,7 +145,8 @@ class DockerRefreshFlowTest {
         rule.onNodeWithText(text(R.string.docker_stack_name)).performTextInput("unsaved-project")
         Espresso.closeSoftKeyboard()
         rule.runOnIdle { cancelPreview = cancelled; failPreview = !cancelled }
-        rule.onNodeWithText(text(if (deploying) R.string.docker_deploy else R.string.docker_preview)).performClick()
+        if (deploying) rule.onNodeWithText(text(R.string.docker_deploy)).assertIsNotEnabled()
+        rule.onNodeWithText(text(R.string.docker_preview)).performClick()
         rule.waitUntil(5_000) { previewAttempts == 1 && !model.state.busy }
         rule.onNodeWithText(text(if (cancelled) R.string.error_connectivity else R.string.error_generic)).assertIsDisplayed()
         rule.onNodeWithText("private", substring = true).assertDoesNotExist()
@@ -276,6 +277,8 @@ class DockerRefreshFlowTest {
         rule.onNodeWithText(text(R.string.docker_new_stack)).performClick()
         rule.onNodeWithText(text(R.string.docker_stack_name)).performTextInput("unsaved-project")
         Espresso.closeSoftKeyboard()
+        rule.onNodeWithText(text(R.string.docker_preview)).performClick()
+        rule.waitUntil(5_000) { model.state.preview != null && !model.state.busy }
         rule.onNodeWithText(text(R.string.docker_deploy)).performClick()
         rule.waitUntil(5_000) { deployments == 1 && !model.state.busy }
         rule.onNode(hasText(text(R.string.docker_stack_result_unknown)) and

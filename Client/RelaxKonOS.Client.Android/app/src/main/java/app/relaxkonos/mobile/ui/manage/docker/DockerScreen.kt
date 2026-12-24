@@ -79,15 +79,6 @@ import app.relaxkonos.mobile.ui.icons.DesktopIcon
 import app.relaxkonos.mobile.ui.theme.Spacing
 import kotlinx.coroutines.launch
 
-private sealed interface DockerRemoval {
-    data class Stack(val name: String) : DockerRemoval
-}
-
-@Composable
-private fun removalMessage(removal: DockerRemoval): String = when (removal) {
-    is DockerRemoval.Stack -> stringResource(R.string.docker_confirm_remove_stack, removal.name)
-}
-
 /** The state word shown next to an operation, and the tone that goes with it. */
 @Composable
 private fun operationState(result: DockerStackOperationState): String = stringResource(
@@ -129,6 +120,10 @@ fun DockerScreen(onBack: (() -> Unit)?, active: Boolean, modifier: Modifier = Mo
 internal fun DockerContent(viewModel: DockerViewModel, onBack: (() -> Unit)?, active: Boolean,
     modifier: Modifier = Modifier, initialStackName: String? = null, section: String = "overview") {
     val state = viewModel.state
+    DisposableEffect(viewModel, active, section) {
+        if (!active || section != "compose") viewModel.dismissAction()
+        onDispose { viewModel.dismissAction() }
+    }
     val trackingLifecycle = LocalLifecycleOwner.current.lifecycle
     DisposableEffect(viewModel, trackingLifecycle, active) {
         viewModel.setTrackingActive(active && trackingLifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))
@@ -149,7 +144,6 @@ internal fun DockerContent(viewModel: DockerViewModel, onBack: (() -> Unit)?, ac
         if (!active) { importOwner = null; viewModel.cancelImport() }
         onDispose { importOwner = null; viewModel.cancelImport() }
     }
-    var destructive by remember(state.owner, active) { mutableStateOf<Pair<DockerRemoval, () -> Unit>?>(null) }
     LaunchedEffect(initialStackName, state.stacks) {
         val stack = (state.stacks as? ApiResult.Success)?.value?.firstOrNull { it.name == initialStackName }
         if (stack != null && state.selectedStack?.name != stack.name) viewModel.selectStack(stack)
@@ -177,15 +171,12 @@ internal fun DockerContent(viewModel: DockerViewModel, onBack: (() -> Unit)?, ac
         } else {
         DockerStatusCard(state.status)
         LazyColumn(verticalArrangement = Arrangement.spacedBy(Spacing.md), modifier = Modifier.weight(1f)) {
+            if (section == "overview") dockerInventory(state.inventory)
             if (section == "compose") item {
                 DockerStacks(state, viewModel,
-                    onDelete = { destructive = DockerRemoval.Stack(it.name) to { viewModel.stackAction(it, "delete", confirmed = true) } },
+                    onDelete = { viewModel.reviewAction(it, "delete") },
                     onCancel = viewModel::cancelOperation)
             }
-            if (section == "overview") item { SimpleList(stringResource(R.string.docker_containers), state.containers) { "${it.names} · ${it.status}" } }
-            if (section == "overview") item { SimpleList(stringResource(R.string.docker_images), state.images) { "${it.repository}:${it.tag} · ${it.size}" } }
-            if (section == "overview") item { SimpleList(stringResource(R.string.docker_volumes), state.volumes) { "${it.name} · ${it.driver}" } }
-            if (section == "overview") item { SimpleList(stringResource(R.string.docker_networks), state.networks) { "${it.name} · ${it.driver}" } }
         }
         }
     }
@@ -198,12 +189,22 @@ internal fun DockerContent(viewModel: DockerViewModel, onBack: (() -> Unit)?, ac
         onPreview = viewModel::preview, onClearPreview = viewModel::clearPreview,
         onDismiss = { viewModel.cancelImport(); composer = false },
         onDeploy = { name, yaml -> viewModel.deploy(name, yaml) { viewModel.cancelImport(); composer = false } }) }
-    destructive?.let { (removal, confirm) -> DockerRemovalConfirmation(removalMessage(removal), active,
-        onConfirm = { destructive = null; confirm() }, onDismiss = { destructive = null }) }
+    state.actionReview?.let { review ->
+        val label = operationKind(DockerStackOperationKind.fromWire(review.action))
+        val prompt = when (review.action) {
+            "delete" -> stringResource(R.string.docker_confirm_remove_stack, review.projectName)
+            "restart" -> stringResource(R.string.docker_confirm_restart_stack, review.projectName)
+            "stop" -> stringResource(R.string.docker_confirm_stop_stack, review.projectName)
+            else -> stringResource(R.string.docker_confirm_start_stack, review.projectName)
+        }
+        val impact = stringResource(R.string.docker_project_impact, review.containers, review.networks, review.volumes, review.revision.take(12))
+        DockerActionConfirmation("$prompt\n\n$impact", label, active,
+            onConfirm = { viewModel.confirmAction(review) }, onDismiss = viewModel::dismissAction)
+    }
 }
 
 @Composable
-internal fun DockerRemovalConfirmation(message: String, active: Boolean, onConfirm: () -> Unit, onDismiss: () -> Unit) {
+internal fun DockerActionConfirmation(message: String, action: String, active: Boolean, onConfirm: () -> Unit, onDismiss: () -> Unit) {
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val dismiss by rememberUpdatedState(onDismiss)
     DisposableEffect(lifecycle, active) {
@@ -213,8 +214,8 @@ internal fun DockerRemovalConfirmation(message: String, active: Boolean, onConfi
         onDispose { lifecycle.removeObserver(observer) }
     }
     if (active) AlertDialog(onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.docker_confirm_title)) }, text = { Text(message) },
-        confirmButton = { Button(onClick = onConfirm) { ActionLabel(R.string.common_delete) } },
+        title = { Text(stringResource(R.string.docker_project_review)) }, text = { Text(message) },
+        confirmButton = { Button(onClick = onConfirm) { Text(action) } },
         dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.common_cancel)) } })
 }
 
@@ -249,7 +250,7 @@ private const val DEFAULT_COMPOSE = "services:\n  app:\n    image: nginx:alpine\
 @Composable private fun DockerStacks(state: DockerScreenState, viewModel: DockerViewModel, onDelete: (DockerStack) -> Unit, onCancel: (String) -> Unit) = SectionCard(stringResource(R.string.docker_stacks)) {
     when (val stacks = state.stacks) { is ApiResult.Success -> if (stacks.value.isEmpty()) Text(stringResource(R.string.docker_empty_stacks)) else stacks.value.forEach { stack ->
         ListRow(stack.name, subtitle = stack.status, leading = { DesktopIcon(R.drawable.ic_app_docker, size = 22.dp) }, onClick = { viewModel.selectStack(stack) },
-            trailing = { Row { TextButton(onClick = { viewModel.stackAction(stack, "restart", confirmed = false) }, enabled = viewModel.canSubmit) { Text(stringResource(R.string.docker_restart)) }; TextButton(onClick = { onDelete(stack) }, enabled = viewModel.canSubmit) { ActionLabel(R.string.common_delete) } } })
+            trailing = { Row { TextButton(onClick = { viewModel.reviewAction(stack, "restart") }, enabled = viewModel.canSubmit) { Text(stringResource(R.string.docker_restart)) }; TextButton(onClick = { onDelete(stack) }, enabled = viewModel.canSubmit) { ActionLabel(R.string.common_delete) } } })
         if (state.selectedStack?.name == stack.name) {
             val services = state.services
             val operations = state.operations
@@ -331,7 +332,7 @@ private const val DEFAULT_COMPOSE = "services:\n  app:\n    image: nginx:alpine\
                 Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                     if (operation.state.active && operation.cancellable) TextButton(onClick = { onCancel(operation.operationId) }) { Text(stringResource(R.string.docker_cancel)) }
                     if (operation.state.needsAttention) {
-                        TextButton(onClick = { viewModel.stackAction(stack, "stop", confirmed = false) }) { Text(stringResource(R.string.docker_stop)) }
+                        TextButton(onClick = { viewModel.reviewAction(stack, "stop") }) { Text(stringResource(R.string.docker_stop)) }
                     }
                     Icon(
                         if (expanded) Icons.Filled.KeyboardArrowUp else Icons.Filled.KeyboardArrowDown,
@@ -364,7 +365,6 @@ private const val DEFAULT_COMPOSE = "services:\n  app:\n    image: nginx:alpine\
     }
 }
 
-@Composable private fun <T> SimpleList(title: String, result: ApiResult<List<T>>?, text: (T) -> String) = SectionCard(title) { when (result) { is ApiResult.Success -> if (result.value.isEmpty()) Text(stringResource(R.string.docker_empty_resources)) else result.value.forEach { Text(text(it)) }; null -> ActivityIndicator(stringResource(R.string.common_loading)); else -> Text(stringResource(R.string.docker_list_failed)) } }
 
 @Composable internal fun DockerComposer(
     initialYaml: String, preview: DockerStackPreview?, busy: Boolean,
@@ -443,7 +443,7 @@ private const val DEFAULT_COMPOSE = "services:\n  app:\n    image: nginx:alpine\
                         }) { Text(stringResource(R.string.docker_stack_show_pending)) }
                     } else {
                         Button(onClick = { focus.clearFocus(); onDeploy(name, yaml) },
-                            enabled = !busy && submissionAllowed && name.isNotBlank() && yaml.isNotBlank()) {
+                            enabled = !busy && submissionAllowed && preview != null && name.isNotBlank() && yaml.isNotBlank()) {
                             Text(stringResource(R.string.docker_deploy))
                         }
                     }

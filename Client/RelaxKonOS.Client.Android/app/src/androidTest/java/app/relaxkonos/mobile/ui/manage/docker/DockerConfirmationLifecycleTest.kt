@@ -42,7 +42,7 @@ class DockerConfirmationLifecycleTest {
     private fun showRemoval() {
         observe()
         rule.setContent { MaterialTheme {
-            if (requested.value) DockerRemovalConfirmation("Delete review-stack?", active.value,
+            if (requested.value) DockerActionConfirmation("Delete review-stack?", "Delete", active.value,
                 onConfirm = { changes++; requested.value = false }, onDismiss = { requested.value = false })
         } }
         rule.onNodeWithText("Delete review-stack?").assertIsDisplayed()

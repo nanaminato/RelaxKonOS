@@ -33,6 +33,9 @@ internal static class DockerSubmissionChecks
         stub.PendingPreview = null;
         vm.StackName = "draft";
         vm.ComposeYaml = "services: {}";
+        Check(!vm.CanDeployDraft && !vm.TryDeployStackAsync().GetAwaiter().GetResult() && stub.Submissions == 0,
+            "A changed source requires another visible preview.");
+        vm.ValidateStackCommand.ExecuteAsync(null).GetAwaiter().GetResult();
         var submitting = vm.TryDeployStackAsync();
         Check(!submitting.IsCompleted && vm.IsLoading, "Editor waits for a durable submission receipt.");
         Check(!vm.TryDeployStackAsync().GetAwaiter().GetResult() && stub.Submissions == 1, "Duplicate submission is blocked.");
@@ -41,6 +44,7 @@ internal static class DockerSubmissionChecks
         Check(!submitting.GetAwaiter().GetResult() && !vm.IsLoading, "Rejected submission keeps the editor open and unlocks recovery.");
         Check(vm.StackName == "draft" && vm.ComposeYaml == "services: {}", "Rejection preserves the draft.");
         stub.Pending = new();
+        vm.ValidateStackCommand.ExecuteAsync(null).GetAwaiter().GetResult();
         submitting = vm.TryDeployStackAsync();
         stub.Pending.SetResult(new(Guid.NewGuid(), "draft", DockerStackOperationKind.Deploy,
             DockerStackOperationState.Succeeded, default, null, null, "test", DateTimeOffset.UtcNow,
@@ -48,6 +52,7 @@ internal static class DockerSubmissionChecks
         Check(submitting.GetAwaiter().GetResult(), "A receipt permits closing the editor.");
         var acceptedKey = stub.DeploymentKey;
         stub.Pending = new();
+        vm.ValidateStackCommand.ExecuteAsync(null).GetAwaiter().GetResult();
         var nextDeployment = vm.TryDeployStackAsync();
         Check(stub.Submissions == 3 && stub.DeploymentKey != acceptedKey,
             "A deployment after a confirmed receipt starts a distinct operation for the same document.");
@@ -106,13 +111,13 @@ internal static class DockerSubmissionChecks
         Check(restarts.Count == 2 && restarts[0] != restarts[1] && restartStub.StackConfirmations.SequenceEqual([true, true]),
             "Two explicit restarts after confirmed receipts get independent operation keys.");
         restartModel.StartStackCommand.ExecuteAsync(null).GetAwaiter().GetResult();
-        Check(reviews.Count == 5 && restartStub.StackConfirmations.SequenceEqual([true, true, false]),
-            "Start executes directly without a confirmation.");
+        Check(reviews.Count == 6 && reviews.Last().Message.Contains("AAAAAAAAAAAA") && restartStub.StackConfirmations.SequenceEqual([true, true, true]),
+            "Start requires confirmation of the reviewed revision.");
         Console.WriteLine("Compose project review, cancellation, refresh invalidation and independent restarts passed.");
         var actions = new DockerManagerViewModel(client, vm.Labels)
         {
             IsDockerAvailable = true,
-            SelectedContainer = new("first", "app", "image", "running", "ok"),
+            SelectedContainer = new("first", "app", "image", "exited", "ok"),
             SelectedStack = new("first", "running", "", "")
         };
         var confirmation = new TaskCompletionSource<bool>();
@@ -139,7 +144,7 @@ internal static class DockerSubmissionChecks
             new("same-id", "sample", "stable", "10MB", "today")];
         stub.Networks = [new("different", "default", "bridge", "local"), new("network-id", "renamed", "bridge", "local")];
         stub.Volumes = [new("data", "local", "/new")];
-        stub.Inventory = [new("replacement", "renamed", "image", "running", "ok")];
+        stub.Inventory = [new("replacement", "renamed", "image", "exited", "ok")];
         actions.RefreshCommand.ExecuteAsync(null).GetAwaiter().GetResult();
         Check(ReferenceEquals(actions.SelectedContainer, stub.Inventory[0]) && !actions.ShowEmptyContainers,
             "Refresh selects the current record for the same ID.");
@@ -233,6 +238,7 @@ internal static class DockerSubmissionChecks
                 "completed" => Task.FromResult<DockerStackOperationDto?>(receipt with { State = DockerStackOperationState.Succeeded }),
                 _ => Task.FromResult<DockerStackOperationDto?>(null)
             };
+            vm.ValidateStackCommand.ExecuteAsync(null).GetAwaiter().GetResult();
             Check(vm.TryDeployStackAsync().GetAwaiter().GetResult(), "A queued receipt closes the editor.");
             Check(SpinWait.SpinUntil(() =>
             {
@@ -280,6 +286,8 @@ internal static class DockerSubmissionChecks
         stop.GetAwaiter().GetResult();
         Check(stub.ActionRequests == 0, "Returning to the original row cannot revive a review.");
         decision = new();
+        Check(!vm.DeleteContainerCommand.CanExecute(null), "Running containers must stop before non-forced deletion.");
+        vm.SelectedContainer = container with { State = "exited" };
         var deleting = vm.DeleteContainerCommand.ExecuteAsync(null);
         vm.RefreshCommand.ExecuteAsync(null).GetAwaiter().GetResult();
         decision.SetResult(true);
@@ -302,8 +310,8 @@ internal static class DockerSubmissionChecks
         vm.SelectedContainer = container with { State = "exited" };
         Check(!vm.StopContainerCommand.CanExecute(null) && vm.StartContainerCommand.CanExecute(null), "Stopped containers can start.");
         vm.StartContainerCommand.ExecuteAsync(null).GetAwaiter().GetResult();
-        Check(reviews.Count == 4 && stub.ContainerWrites.Skip(1).SequenceEqual([(container.Id, "unpause", false), (container.Id, "start", false)]),
-            "Resume and start execute directly.");
+        Check(reviews.Count == 6 && stub.ContainerWrites.Skip(1).SequenceEqual([(container.Id, "unpause", true), (container.Id, "start", true)]),
+            "Resume and start each require a separate review.");
         Console.WriteLine("Docker container actions, exact targets, cancellation and refresh invalidation passed.");
     }
 
@@ -417,19 +425,37 @@ public class DockerSubmissionStub : DispatchProxy
     public TaskCompletionSource<DockerOperationResult> RenameResult = new();
     public List<(string Id, string Name)> Renames = [];
 
+    private async Task<DockerContainerReceipt> FinishRenameAsync(Guid id)
+    {
+        var result = await RenameResult.Task;
+        return new(id, result.Success ? "verified" : "refused", result.Success, result.ProblemCode);
+    }
     protected override object? Invoke(MethodInfo? method, object?[]? args)
     {
         if (method!.Name == "ListStacksAsync") return Task.FromResult(Stacks);
+        if (method.Name == "ReviewStackActionAsync")
+            return Task.FromResult(new DockerStackActionReview((string)args![0]!,
+                DockerStackActionRoutes.Segment((DockerStackOperationKind)args[1]!), new string('A', 64), 2, 1, 0, new string('B', 75)));
         if (method.Name == "ApplyStackActionAsync" && StackAction != null)
         {
             StackConfirmations.Add(((DockerStackActionRequest)args![2]!).Confirmed);
             return StackAction((string)args[0]!, (DockerStackOperationKind)args[1]!, (string)args[3]!);
         }
-        if (method.Name == "ApplyContainerActionAsync")
+        if (method.Name == "ReviewContainerChangeAsync")
+            return Task.FromResult(new DockerContainerReview(Guid.NewGuid(), (DockerContainerChange)args![0]!,
+                new string('A', 64), DateTimeOffset.UtcNow.AddMinutes(5).ToUnixTimeSeconds(), new string('B', 64)));
+        if (method.Name == "ApplyContainerChangeAsync")
         {
+            var commit = (DockerContainerCommit)args![0]!;
+            var change = commit.Review.Change;
+            if (change.Action == "rename")
+            {
+                Renames.Add((change.ContainerId, change.NewName!));
+                return FinishRenameAsync(commit.Review.OperationId);
+            }
             ActionRequests++;
-            ContainerWrites.Add(((string)args![0]!, (string)args[1]!, ((DockerContainerActionRequest)args[2]!).Confirmed));
-            return Task.FromResult(new DockerOperationResult(true, ""));
+            ContainerWrites.Add((change.ContainerId, change.Action, commit.Confirmed));
+            return Task.FromResult(new DockerContainerReceipt(commit.Review.OperationId, "verified", true, ""));
         }
         if (method.Name == "ApplyStackActionAsync")
         {
@@ -476,11 +502,6 @@ public class DockerSubmissionStub : DispatchProxy
         {
             Created.Add((DockerContainerCreateRequest)args![0]!);
             return CreateResult.Task;
-        }
-        if (method.Name == "UpdateContainerAsync")
-        {
-            Renames.Add(((string)args![0]!, ((DockerContainerUpdateRequest)args[1]!).Name));
-            return RenameResult.Task;
         }
         if (method.Name == "GetStackOperationAsync" && Progress is not null)
         {

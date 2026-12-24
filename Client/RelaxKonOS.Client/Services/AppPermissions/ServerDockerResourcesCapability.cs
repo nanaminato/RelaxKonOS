@@ -116,14 +116,23 @@ internal sealed class ServerDockerResourcesCapability(AppId appId, IAppPermissio
     public Task<IReadOnlyList<DockerStackServiceDto>> ListStackServicesAsync(string name, CancellationToken cancellationToken) =>
         ExecuteAsync(() => client.ListStackServicesAsync(name, cancellationToken), CoreAppPermissions.ServerDockerRead, cancellationToken);
 
-    public Task<DockerOperationResult> ApplyContainerActionAsync(string id, string action, DockerContainerActionRequest request, CancellationToken cancellationToken) =>
-        ExecuteAsync(() => client.ApplyContainerActionAsync(id, action, request, cancellationToken), CoreAppPermissions.ServerDockerManage, cancellationToken);
+    public Task<DockerContainerReview> ReviewContainerChangeAsync(DockerContainerChange request, CancellationToken cancellationToken) =>
+        ExecuteAsync(() => client.ReviewContainerChangeAsync(request, cancellationToken), CoreAppPermissions.ServerDockerManage, cancellationToken);
+
+    public Task<DockerContainerReceipt> ApplyContainerChangeAsync(DockerContainerCommit request, CancellationToken cancellationToken) =>
+        ExecuteAsync(() => client.ApplyContainerChangeAsync(request, cancellationToken), CoreAppPermissions.ServerDockerManage, cancellationToken);
+
+    public Task<DockerContainerReceipt> GetContainerOperationAsync(Guid operationId, CancellationToken cancellationToken) =>
+        ExecuteAsync(() => client.GetContainerOperationAsync(operationId, cancellationToken), CoreAppPermissions.ServerDockerManage, cancellationToken);
 
     public Task<DockerStackPreviewDto> PreviewStackAsync(DockerStackDefinitionDto definition, CancellationToken cancellationToken) =>
         ExecuteAsync(() => client.PreviewStackAsync(definition, cancellationToken), CoreAppPermissions.ServerDockerRead, cancellationToken);
 
     public Task<DockerStackOperationDto> DeployStackAsync(DockerStackDeployRequest request, string idempotencyKey, CancellationToken cancellationToken) =>
         ExecuteAsync(() => client.DeployStackAsync(request, idempotencyKey, cancellationToken), CoreAppPermissions.ServerDockerManage, cancellationToken);
+
+    public Task<DockerStackActionReview> ReviewStackActionAsync(string name, DockerStackOperationKind action, CancellationToken cancellationToken) =>
+        ExecuteAsync(() => client.ReviewStackActionAsync(name, action, cancellationToken), CoreAppPermissions.ServerDockerManage, cancellationToken);
 
     public Task<DockerStackOperationDto> ApplyStackActionAsync(string name, DockerStackOperationKind action, DockerStackActionRequest request, string idempotencyKey, CancellationToken cancellationToken) =>
         ExecuteAsync(() => client.ApplyStackActionAsync(name, action, request, idempotencyKey, cancellationToken), CoreAppPermissions.ServerDockerManage, cancellationToken);
@@ -151,9 +160,6 @@ internal sealed class ServerDockerResourcesCapability(AppId appId, IAppPermissio
 
     public Task<DockerOperationResult> CreateContainerAsync(DockerContainerCreateRequest request, CancellationToken cancellationToken) =>
         ExecuteAsync(() => client.CreateContainerAsync(request, cancellationToken), CoreAppPermissions.ServerDockerManage, cancellationToken);
-
-    public Task<DockerOperationResult> UpdateContainerAsync(string id, DockerContainerUpdateRequest request, CancellationToken cancellationToken) =>
-        ExecuteAsync(() => client.UpdateContainerAsync(id, request, cancellationToken), CoreAppPermissions.ServerDockerManage, cancellationToken);
 
     public Task<DockerStackDefinitionDto?> GetStackDefinitionAsync(string name, CancellationToken cancellationToken) =>
         ExecuteAsync(() => client.GetStackDefinitionAsync(name, cancellationToken), CoreAppPermissions.ServerDockerRead, cancellationToken);

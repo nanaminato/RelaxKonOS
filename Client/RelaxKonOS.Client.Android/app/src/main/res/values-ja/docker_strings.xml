@@ -13,6 +13,11 @@
     <string name="docker_compose_note">イメージサービス、名前付きボリューム、プロジェクト管理ネットワークのみ対応します。ビルドコンテキスト、bind mount、外部ファイル、特権サービス、Docker socket へのアクセスはサーバーで拒否されます。</string>
     <string name="docker_compose_yaml">Compose YAML</string>
     <string name="docker_confirm_remove_container">コンテナ %1$s を削除しますか？永続データは削除されません。</string>
+    <string name="docker_project_review">プロジェクト操作の確認</string>
+    <string name="docker_confirm_start_stack">%1$s の全サービスを起動しますか？</string>
+    <string name="docker_confirm_stop_stack">%1$s の全サービスを停止しますか？再起動するまで利用できません。</string>
+    <string name="docker_confirm_restart_stack">%1$s の全サービスを再起動しますか？接続が一時的に切断されます。</string>
+    <string name="docker_project_impact">コンテナー %1$d 件、ネットワーク %2$d 件、ボリューム %3$d 件\nリビジョン %4$s</string>
     <string name="docker_confirm_remove_stack">スタック %1$s を削除しますか？名前付きボリュームは保持されます。</string>
     <string name="docker_confirm_remove_volume">ボリューム %1$s を削除しますか？データは復元できません。</string>
     <string name="docker_confirm_title">削除の確認</string>
@@ -86,6 +91,7 @@
     <string name="docker_problem_variable_unresolved">この Compose 定義は変数を参照していますが、サーバーにはその値を渡す手段がありません。具体的な値を定義に直接書いてください（リテラルのドル記号は $$ と書きます）。</string>
     <string name="docker_ready">準備完了 · Docker %1$s</string>
     <string name="docker_resources_application">所有アプリを開く</string>
+    <string name="docker_resources_revision">リビジョン %1$s · 操作 %2$s</string>
     <string name="docker_resources_new_name">新しい名前：%1$s</string>
     <string name="docker_resources_arguments">コマンド引数</string>
     <string name="docker_resources_confirm">結果が不明な場合は、次の操作の前に「%1$s」で確認してください。</string>
@@ -179,4 +185,12 @@
     <string name="docker_control_refresh_failed">ホストは Docker の変更を受け付けましたが、現在の情報を確認できません。送信済みの下書きを閉じました。次の変更前に現在の情報を読み取り、明示的に採用してください。</string>
     <string name="docker_control_recovery_storage_failed">ホストの結果を受信しましたが、ローカルの復元記録を読み取りまたは削除できませんでした。次の変更前に現在の情報を読み取り、明示的に採用してください。</string>
     <string name="docker_control_installation_refresh_failed">インストールタスクの結果は確認済みですが、現在の Docker エンジン情報を読み取れません。記録でタスクの結果を確認できます。Docker の管理前に現在の情報を更新してください。</string>
+    <string name="docker_inventory_title">エンジンのリソース</string>
+    <string name="docker_inventory_projects">検出した Compose プロジェクト</string>
+    <string name="docker_inventory_partial">一部の情報を取得できませんでした。一覧に不足がある可能性があります。</string>
+    <string name="docker_inventory_unavailable">一覧を取得できません</string>
+    <string name="docker_inventory_unsupported">このホストでは未対応です</string>
+    <string name="docker_inventory_conflict">プロジェクトの関連付けが不明です</string>
+    <string name="docker_inventory_missing">入力情報が不足しています</string>
+    <string name="docker_inventory_consumers">使用中のコンテナ %1$s</string>
 </resources>

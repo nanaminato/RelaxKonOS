@@ -92,7 +92,8 @@ class DockerResourceRepositoryTest {
         val change = DockerResourceChange(DockerResourceAction.Start, target.id)
         assertTrue(repository.change(owner, facts, target, change).result is ApiResult.Problem)
         val index = OperationIndex(object : OperationIndexStorage { override fun read(): ByteArray? = null; override fun write(bytes: ByteArray) = Unit })
-        assertTrue(DockerRepository(gateway, session, index, gate).stackAction(owner, "stack", "start", true) is ApiResult.Problem)
+        assertTrue(DockerRepository(gateway, session, index, gate).stackAction(owner,
+            app.relaxkonos.mobile.core.net.DockerStackActionReview("stack", "start", "A".repeat(64), "1234567890." + "B".repeat(64), 1, 0, 0)) is ApiResult.Problem)
         control.complete(marker); installation = ApiResult.Transport(null)
         assertTrue(repository.change(owner, facts, target, change).result is ApiResult.Transport); assertTrue(repository.pending(owner).isEmpty())
     }

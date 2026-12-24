@@ -13,18 +13,16 @@ import app.relaxkonos.mobile.R
 import app.relaxkonos.mobile.data.DockerRepository
 import app.relaxkonos.mobile.core.auth.SessionState
 import app.relaxkonos.mobile.core.net.ApiResult
-import app.relaxkonos.mobile.core.net.DockerContainer
-import app.relaxkonos.mobile.core.net.DockerImage
+import app.relaxkonos.mobile.core.net.DockerInventory
 import app.relaxkonos.mobile.core.net.DockerLogs
-import app.relaxkonos.mobile.core.net.DockerNetwork
 import app.relaxkonos.mobile.core.net.DockerStack
+import app.relaxkonos.mobile.core.net.DockerStackActionReview
 import app.relaxkonos.mobile.core.net.DockerStackOperation
 import app.relaxkonos.mobile.core.net.DockerStackOperationDiagnostics
 import app.relaxkonos.mobile.core.net.DockerStackOperationState
 import app.relaxkonos.mobile.core.net.DockerStackPreview
 import app.relaxkonos.mobile.core.net.DockerStackService
 import app.relaxkonos.mobile.core.net.DockerStatus
-import app.relaxkonos.mobile.core.net.DockerVolume
 import app.relaxkonos.mobile.core.net.DockerVolumeDetails
 import app.relaxkonos.mobile.core.net.ServerCapabilities
 import app.relaxkonos.mobile.ui.common.StatusTone
@@ -50,12 +48,10 @@ data class DockerScreenState(
     val loading: Boolean = false,
     val busy: Boolean = false,
     val status: ApiResult<DockerStatus>? = null,
-    val containers: ApiResult<List<DockerContainer>>? = null,
-    val images: ApiResult<List<DockerImage>>? = null,
-    val networks: ApiResult<List<DockerNetwork>>? = null,
-    val volumes: ApiResult<List<DockerVolume>>? = null,
+    val inventory: ApiResult<DockerInventory>? = null,
     val stacks: ApiResult<List<DockerStack>>? = null,
     val selectedStack: DockerStack? = null,
+    val actionReview: DockerStackActionReview? = null,
     val services: ApiResult<List<DockerStackService>>? = null,
     val operations: ApiResult<List<DockerStackOperation>>? = null,
     /** Bounded output of the step behind the most recent operation outcome. */
@@ -73,6 +69,8 @@ data class DockerScreenState(
 class DockerViewModel(private val session: AuthSession, private val repository: DockerRepository) : ViewModel() {
     var state by mutableStateOf(DockerScreenState(owner = (session.state.value as? SessionState.Active)))
         private set
+    private var approvedYaml: String? = null
+    private var draftGeneration = 0L
     private var refreshJob: Job? = null
     private var refreshGeneration = 0
     private var importGeneration = 0
@@ -92,7 +90,7 @@ class DockerViewModel(private val session: AuthSession, private val repository: 
     fun setTrackingActive(active: Boolean) {
         if (trackingActive == active) return
         trackingActive = active
-        if (!active) stopTracking()
+        if (!active) { dismissAction(); stopTracking() }
         else trackedOperation?.let { (owner, operation) ->
             if (session.state.value === owner) track(owner, operation)
         }
@@ -155,6 +153,8 @@ class DockerViewModel(private val session: AuthSession, private val repository: 
                 trackedOperation = null
                 clearLogs()
                 cancelImport()
+                draftGeneration++
+                approvedYaml = null
                 state = DockerScreenState(owner = (session.state.value as? SessionState.Active))
                 state.owner?.let(::syncPending)
                 refresh()
@@ -168,6 +168,7 @@ class DockerViewModel(private val session: AuthSession, private val repository: 
         val owner = (session.state.value as? SessionState.Active) ?: return
         syncPending(owner)
         if (ServerCapabilities.DOCKER !in owner.capabilities || state.loading) return
+        dismissAction()
         val generation = ++refreshGeneration
         state = state.copy(owner = owner, loading = true, message = if (preserveMessage) state.message else null)
         refreshJob = viewModelScope.launch {
@@ -179,23 +180,17 @@ class DockerViewModel(private val session: AuthSession, private val repository: 
                 catch (_: Exception) { ApiResult.Transport(null) }
             }
             try {
-            // Every result is independent: an unavailable image listing must not erase the stack
-            // list that lets a user diagnose it.
             val status = read { repository.status(owner) }
-            val containers = read { repository.containers(owner) }
-            val images = read { repository.images(owner) }
-            val networks = read { repository.networks(owner) }
-            val volumes = read { repository.volumes(owner) }
+            val inventory = read { repository.inventory(owner) }
             val stacks = read { repository.stacks(owner) }
             if (current()) state = state.copy(
-                loading = false, status = status, containers = containers, images = images,
-                networks = networks, volumes = volumes, stacks = stacks,
-                message = state.message ?: if (listOf(status, containers, images, networks, volumes, stacks).any { it is ApiResult.Transport })
+                loading = false, status = status, inventory = inventory, stacks = stacks,
+                message = state.message ?: if (listOf(status, inventory, stacks).any { it is ApiResult.Transport })
                     UiMessage(R.string.error_connectivity) else null,
             )
             } catch (cancelled: CancellationException) {
-                if (current()) state = state.copy(status = ApiResult.Transport(null), containers = ApiResult.Transport(null), images = ApiResult.Transport(null),
-                    networks = ApiResult.Transport(null), volumes = ApiResult.Transport(null), stacks = ApiResult.Transport(null), message = state.message ?: UiMessage(R.string.error_connectivity))
+                if (current()) state = state.copy(status = ApiResult.Transport(null), inventory = ApiResult.Transport(null),
+                    stacks = ApiResult.Transport(null), message = state.message ?: UiMessage(R.string.error_connectivity))
                 throw cancelled
             } finally { if (current()) state = state.copy(loading = false) }
         }
@@ -204,6 +199,7 @@ class DockerViewModel(private val session: AuthSession, private val repository: 
     fun selectStack(stack: DockerStack) {
         val owner = state.owner ?: return
         if (session.state.value !== owner) return
+        dismissAction()
         val generation = ++selectionGeneration
         selectionJob?.cancel()
         stopTracking()
@@ -235,11 +231,18 @@ class DockerViewModel(private val session: AuthSession, private val repository: 
     fun preview(name: String, yaml: String) {
         val owner = state.owner ?: return
         if (state.busy || name.isBlank() || yaml.isBlank()) { state = state.copy(message = UiMessage(R.string.docker_stack_required)); return }
+        val generation = ++draftGeneration
+        approvedYaml = null
         state = state.copy(busy = true, message = null, preview = null)
         viewModelScope.launch {
             try {
             val result = repository.previewStack(owner, name.trim(), yaml)
             if ((session.state.value as? SessionState.Active) !== owner) return@launch
+            if (generation != draftGeneration) return@launch
+            if (result is ApiResult.Success) {
+                require(result.value.projectName == name.trim() && result.value.definitionVersion.isNotBlank())
+                approvedYaml = yaml
+            }
             state = state.copy(busy = false, preview = (result as? ApiResult.Success)?.value,
                 message = when (result) {
                     is ApiResult.Success -> UiMessage(R.string.docker_stack_preview_ready, listOf(result.value.services.size, result.value.volumes.size, result.value.networks.size), tone = StatusTone.Success)
@@ -260,41 +263,29 @@ class DockerViewModel(private val session: AuthSession, private val repository: 
     }
 
     fun clearPreview() {
+        draftGeneration++
+        approvedYaml = null
         state = state.copy(preview = null, message = state.message?.takeUnless { it.resId == R.string.docker_stack_preview_ready })
     }
 
-    /**
-     * Deploys the approved definition. The preview is taken here, immediately before the submission,
-     * so the version the server verifies is the version of the document that is being sent — not an
-     * answer from an earlier click that the operator may have edited away.
-     */
+    /** The submit button consumes only a snapshot that was shown for this draft. */
     fun deploy(name: String, yaml: String, onSubmitted: () -> Unit) {
         val owner = state.owner ?: return
         syncPending(owner)
-        if (!canSubmit) return
-        if (state.busy || name.isBlank() || yaml.isBlank()) { state = state.copy(message = UiMessage(R.string.docker_stack_required)); return }
+        if (!canSubmit || state.busy || session.state.value !== owner) return
+        val reviewed = state.preview
+        if (reviewed == null || name.trim() != reviewed.projectName || approvedYaml != yaml) {
+            preview(name, yaml)
+            return
+        }
+        clearPreview()
         state = state.copy(busy = true, message = null)
         viewModelScope.launch {
-            val preview = try {
-                repository.previewStack(owner, name.trim(), yaml)
-            } catch (cancelled: CancellationException) {
-                if (session.state.value === owner) state = state.copy(busy = false, preview = null, message = UiMessage(R.string.error_connectivity))
-                throw cancelled
-            } catch (_: Exception) {
-                if (session.state.value === owner) state = state.copy(busy = false, preview = null, message = UiMessage(R.string.error_generic))
-                return@launch
-            }
-            if ((session.state.value as? SessionState.Active) !== owner) return@launch
-            if (preview !is ApiResult.Success) {
-                // Nothing was submitted: the deployment never left the device.
-                if ((session.state.value as? SessionState.Active) === owner) state = state.copy(busy = false, message = preview.dockerFailure())
-                return@launch
-            }
             guardedWrite(owner) {
-            val submitted = repository.deployStack(owner, name.trim(), yaml, preview.value.definitionVersion)
+            val submitted = repository.deployStack(owner, name.trim(), yaml, reviewed.definitionVersion)
             if (session.state.value !== owner) return@guardedWrite
             syncPending(owner)
-            state = state.copy(busy = false, preview = preview.value)
+            state = state.copy(busy = false)
             when (submitted) {
                 is ApiResult.Success -> {
                     state = state.copy(message = UiMessage(R.string.docker_stack_submitted, tone = StatusTone.Success))
@@ -307,7 +298,47 @@ class DockerViewModel(private val session: AuthSession, private val repository: 
         }
     }
 
-    fun stackAction(stack: DockerStack, action: String, confirmed: Boolean) {
+    private var reviewGeneration = 0L
+
+    fun dismissAction() {
+        reviewGeneration++
+        if (state.actionReview != null) state = state.copy(actionReview = null)
+    }
+
+    fun reviewAction(stack: DockerStack, action: String) {
+        val owner = state.owner ?: return
+        syncPending(owner)
+        if (!trackingActive || !canSubmit || state.loading || state.actionReview != null) return
+        if (action !in setOf("start", "stop", "restart", "delete") ||
+            !stack.name.matches(Regex("[a-z0-9][a-z0-9_-]{0,62}"))) {
+            state = state.copy(message = UiMessage(R.string.error_generic))
+            return
+        }
+        val generation = ++reviewGeneration
+        state = state.copy(busy = true, message = null)
+        viewModelScope.launch {
+            try {
+                val result = repository.reviewAction(owner, stack.name, action)
+                if (generation != reviewGeneration || session.state.value !== owner || !trackingActive) return@launch
+                state = when (result) {
+                    is ApiResult.Success -> if (result.value.projectName == stack.name && result.value.action == action)
+                        state.copy(actionReview = result.value) else state.copy(message = UiMessage(R.string.error_generic))
+                    else -> state.copy(message = result.dockerFailure())
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                if (generation == reviewGeneration && session.state.value === owner)
+                    state = state.copy(message = UiMessage(R.string.error_connectivity))
+            } finally {
+                if (session.state.value === owner) state = state.copy(busy = false)
+            }
+        }
+    }
+
+    fun confirmAction(review: DockerStackActionReview) {
+        if (!trackingActive || state.actionReview !== review) return
+        dismissAction()
         val owner = state.owner ?: return
         syncPending(owner)
         if (!canSubmit) return
@@ -315,7 +346,7 @@ class DockerViewModel(private val session: AuthSession, private val repository: 
         state = state.copy(busy = true, message = null)
         viewModelScope.launch {
             guardedWrite(owner) {
-            val result = repository.stackAction(owner, stack.name, action, confirmed)
+            val result = repository.stackAction(owner, review)
             if (session.state.value !== owner) return@guardedWrite
             syncPending(owner)
             state = state.copy(busy = false)

@@ -4,18 +4,15 @@ import app.relaxkonos.mobile.core.auth.AuthSession
 import app.relaxkonos.mobile.core.auth.SessionState
 import app.relaxkonos.mobile.core.net.OutboundProxySettings
 import app.relaxkonos.mobile.core.net.ApiResult
-import app.relaxkonos.mobile.core.net.DockerContainer
-import app.relaxkonos.mobile.core.net.DockerImage
 import app.relaxkonos.mobile.core.net.DockerLogs
-import app.relaxkonos.mobile.core.net.DockerNetwork
 import app.relaxkonos.mobile.core.net.DockerOperation
 import app.relaxkonos.mobile.core.net.DockerStack
+import app.relaxkonos.mobile.core.net.DockerStackActionReview
 import app.relaxkonos.mobile.core.net.DockerStackOperation
 import app.relaxkonos.mobile.core.net.DockerStackOperationDiagnostics
 import app.relaxkonos.mobile.core.net.DockerStackPreview
 import app.relaxkonos.mobile.core.net.DockerStackService
 import app.relaxkonos.mobile.core.net.DockerStatus
-import app.relaxkonos.mobile.core.net.DockerVolume
 import app.relaxkonos.mobile.core.net.RelaxKonGateway
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
@@ -35,10 +32,7 @@ class DockerRepository(
         read(owner) { url, token -> gateway.saveOutboundProxy(url, token, settings, confirmed) }
     suspend fun clearProxy(owner: SessionState.Active) = read(owner) { url, token -> gateway.clearOutboundProxy(url, token) }
     suspend fun status(owner: SessionState.Active) = read(owner) { url, token -> gateway.dockerStatus(url, token) }
-    suspend fun containers(owner: SessionState.Active) = read(owner) { url, token -> gateway.dockerContainers(url, token) }
-    suspend fun images(owner: SessionState.Active) = read(owner) { url, token -> gateway.dockerImages(url, token) }
-    suspend fun networks(owner: SessionState.Active) = read(owner) { url, token -> gateway.dockerNetworks(url, token) }
-    suspend fun volumes(owner: SessionState.Active) = read(owner) { url, token -> gateway.dockerVolumes(url, token) }
+    suspend fun inventory(owner: SessionState.Active) = read(owner) { url, token -> gateway.dockerInventory(url, token) }
     /** The reference list the operator has to see before deciding to release a volume's data. */
     suspend fun volumeDetails(owner: SessionState.Active, name: String) = read(owner) { url, token -> gateway.dockerVolumeDetails(url, token, name) }
     /** Releases a volume's data. The server refuses while a container still references it. */
@@ -58,9 +52,11 @@ class DockerRepository(
         return mutate(owner, name, "deploy") { url, token, key -> gateway.dockerStackDeploy(url, token, name, composeYaml, definitionVersion, key) }
     }
 
-    suspend fun stackAction(owner: SessionState.Active, name: String, action: String, confirmed: Boolean): ApiResult<DockerStackOperation> {
-        return mutate(owner, name, action) { url, token, key -> gateway.dockerStackAction(url, token, name, action, confirmed, key) }
-    }
+    suspend fun reviewAction(owner: SessionState.Active, name: String, action: String) =
+        read(owner) { url, token -> gateway.dockerStackActionReview(url, token, name, action) }
+
+    suspend fun stackAction(owner: SessionState.Active, review: DockerStackActionReview): ApiResult<DockerStackOperation> =
+        mutate(owner, review.projectName, review.action) { url, token, key -> gateway.dockerStackAction(url, token, review, key) }
 
     suspend fun stackOperations(owner: SessionState.Active, name: String, limit: Int = 20): ApiResult<List<DockerStackOperation>> =
         read(owner) { url, token -> gateway.dockerStackOperations(url, token, name, limit).let {

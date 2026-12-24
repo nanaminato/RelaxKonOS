@@ -17,22 +17,37 @@ internal data class DockerResourceState(val owner: SessionState.Active? = null, 
 internal class ResourceConfirmation(val owner: SessionState.Active, val facts: DockerResourceFacts,
     val target: DockerResourceTarget?, val change: DockerResourceChange)
 internal class DockerResourceViewModel(private val session: AuthSession, private val resources: DockerResourceRepository, private val gate: DockerMutationGate) : ViewModel() {
+    private var reviewGeneration = 0
     var confirmation by mutableStateOf<ResourceConfirmation?>(null); private set
     fun dismissConfirmation(review: ResourceConfirmation) {
         if (confirmation === review) confirmation = null
     }
     fun withdrawReview(owner: SessionState.Active?) {
-        if (state.owner === owner) confirmation = null
+        if (state.owner === owner) { reviewGeneration++; confirmation = null }
     }
     fun updateForce(review: ResourceConfirmation, force: Boolean) {
         if (confirmation !== review || review.change.action !in setOf(DockerResourceAction.DeleteContainer, DockerResourceAction.Stop)) return
-        requestChange(review.owner, review.facts, review.target, review.change.copy(force = force))
+        requestChange(review.owner, review.facts, review.target, review.change.copy(force = force, review = null))
     }
     fun requestChange(owner: SessionState.Active, facts: DockerResourceFacts, target: DockerResourceTarget?, change: DockerResourceChange) {
         if (session.state.value !== owner || state.owner !== owner || !owner.privilegedOperations || state.busy ||
             state.facts != facts || !facts.status.available || state.pending.isNotEmpty() || state.blocked != null ||
             change.target != null && (target == null || target != state.target)) return
-        confirmation = ResourceConfirmation(owner, facts, target, change)
+        if (change.nativeAction == null || (change.action == DockerResourceAction.DeleteContainer &&
+                target?.container?.state == "running" && !change.force)) {
+            confirmation = ResourceConfirmation(owner, facts, target, change)
+            return
+        }
+        val selected = target ?: return
+        val version = ++reviewGeneration
+        work {
+            val result = resources.review(owner, selected, change)
+            verify(owner)
+            if (version != reviewGeneration || state.target != selected || state.facts != facts) return@work
+            if (result is ApiResult.Success && result.value.matches(change))
+                confirmation = ResourceConfirmation(owner, facts, selected, change.copy(review = result.value))
+            else state = state.copy(problem = problem(result) ?: "docker.resources.facts_changed")
+        }
     }
     suspend fun observeStats(canObserve: () -> Boolean) {
         val owner = state.owner ?: return
@@ -83,7 +98,7 @@ internal class DockerResourceViewModel(private val session: AuthSession, private
         state = state.copy(logs = (result as? ApiResult.Success)?.value, problem = problem(result))
     }
     fun change(review: ResourceConfirmation) {
-        if (confirmation !== review) return
+        if (confirmation !== review || review.change.nativeAction != null && review.change.review == null) return
         confirmation = null
         if (session.state.value !== review.owner || state.owner !== review.owner || state.facts != review.facts ||
             review.target != null && state.target != review.target) return

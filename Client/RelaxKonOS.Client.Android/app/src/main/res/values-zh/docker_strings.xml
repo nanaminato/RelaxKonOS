@@ -13,6 +13,11 @@
     <string name="docker_compose_note">仅支持镜像服务、命名卷和项目管理的网络。服务器会拒绝构建上下文、bind mount、外部文件、特权服务和 Docker socket 访问。</string>
     <string name="docker_compose_yaml">Compose YAML</string>
     <string name="docker_confirm_remove_container">移除容器 %1$s？不会删除其持久数据。</string>
+    <string name="docker_project_review">核对项目操作</string>
+    <string name="docker_confirm_start_stack">启动项目 %1$s 的全部服务？</string>
+    <string name="docker_confirm_stop_stack">停止项目 %1$s 的全部服务？重新启动前将无法访问。</string>
+    <string name="docker_confirm_restart_stack">重启项目 %1$s 的全部服务？连接将短暂中断。</string>
+    <string name="docker_project_impact">项目资源共 %1$d 个容器、%2$d 个网络、%3$d 个卷\n修订 %4$s</string>
     <string name="docker_confirm_remove_stack">移除项目 %1$s？命名卷将被保留。</string>
     <string name="docker_confirm_remove_volume">删除卷 %1$s？其数据无法恢复。</string>
     <string name="docker_confirm_title">确认移除</string>
@@ -86,6 +91,7 @@
     <string name="docker_problem_variable_unresolved">该 Compose 定义引用了变量，而服务器无法提供这些变量的值。请把具体值写入定义（字面量美元符号写作 $$）。</string>
     <string name="docker_ready">已就绪 · Docker %1$s</string>
     <string name="docker_resources_application">打开所属应用</string>
+    <string name="docker_resources_revision">修订 %1$s · 操作 %2$s</string>
     <string name="docker_resources_new_name">新名称：%1$s</string>
     <string name="docker_resources_arguments">命令参数</string>
     <string name="docker_resources_confirm">若结果未知，请到“%1$s”核实后再操作。</string>
@@ -179,4 +185,12 @@
     <string name="docker_control_refresh_failed">宿主已接受 Docker 变更，但无法核实当前事实。已关闭提交的草稿。再次变更前，请读取并明确采用当前事实。</string>
     <string name="docker_control_recovery_storage_failed">已收到宿主结果，但本地恢复记录读取或清理失败。再次变更前，请读取并明确采用当前事实。</string>
     <string name="docker_control_installation_refresh_failed">安装任务结果已核实，但无法读取当前 Docker 引擎事实。操作记录仍保留任务结果；管理 Docker 前请刷新当前事实。</string>
+    <string name="docker_inventory_title">引擎资源</string>
+    <string name="docker_inventory_projects">发现的 Compose 项目</string>
+    <string name="docker_inventory_partial">部分来源未能完整读取，列表可能不全。</string>
+    <string name="docker_inventory_unavailable">无法读取清单</string>
+    <string name="docker_inventory_unsupported">此主机不支持</string>
+    <string name="docker_inventory_conflict">项目归属有冲突</string>
+    <string name="docker_inventory_missing">缺少源文件或参数</string>
+    <string name="docker_inventory_consumers">由 %1$s 使用</string>
 </resources>

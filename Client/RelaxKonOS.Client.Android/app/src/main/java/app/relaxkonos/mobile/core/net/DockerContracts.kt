@@ -18,6 +18,19 @@ data class DockerLogs(val lines: List<String>, val truncated: Boolean)
 data class DockerOperation(val success: Boolean, val problemCode: String, val logLines: List<String>, val logTruncated: Boolean)
 
 /** What the server's Compose parser resolved for a definition. Nothing has been applied. */
+data class DockerStackActionReview(
+    val projectName: String, val action: String, val revision: String, val reviewId: String,
+    val containers: Int, val networks: Int, val volumes: Int,
+) {
+    init {
+        require(projectName.matches(Regex("[a-z0-9][a-z0-9_-]{0,62}")))
+        require(action in setOf("start", "stop", "restart", "delete"))
+        require(revision.matches(Regex("[0-9A-F]{64}")) && reviewId.matches(Regex("[0-9]{10}[.][0-9A-F]{64}")))
+        require(containers >= 0 && networks >= 0 && volumes >= 0)
+    }
+    override fun toString() = "DockerStackActionReview(redacted)"
+}
+
 data class DockerStackPreviewService(val service: String, val image: String, val ports: List<String>)
 data class DockerStackPreview(
     val projectName: String,
@@ -82,21 +95,27 @@ data class DockerStackOperationDiagnostics(val lines: List<String>, val truncate
 /** Kept here with the models so routes cannot be scattered through Compose screens. */
 object DockerRoutes {
     private const val ROOT = "/api/v1.0/docker"
+    const val INVENTORY = "$ROOT/inventory"
     const val STATUS = "$ROOT/status"
     const val CONTAINERS = "$ROOT/containers"
     const val IMAGES = "$ROOT/images"
     const val NETWORKS = "$ROOT/networks"
     const val VOLUMES = "$ROOT/volumes"
     const val STACKS = "$ROOT/stacks"
-    const val STACK_DEPLOY = "$ROOT/stacks/deploy"
-    const val STACK_PREVIEW = "$ROOT/stacks/preview"
+    const val DRAFT_APPLY = "$ROOT/compose/drafts/apply"
+    const val DRAFT_REVIEW = "$ROOT/compose/drafts/review"
     const val STACK_OPERATION_BY_REQUEST = "$ROOT/stack-operations/by-request"
-    fun containerAction(id: String, action: String) = "$CONTAINERS/${encodePath(id)}/$action"
     fun containerLogs(id: String, tail: Int) = "$CONTAINERS/${encodePath(id)}/logs?tail=$tail"
     fun stackServices(name: String) = "$STACKS/${encodePath(name)}/services"
     fun volumeDetails(name: String) = "$VOLUMES/${encodePath(name)}"
     fun volumeDelete(name: String, confirmed: Boolean) = "$VOLUMES/${encodePath(name)}?confirmed=$confirmed"
-    fun stackAction(name: String, action: String) = "$STACKS/${encodePath(name)}/$action"
+    private fun projectAction(name: String, action: String): String {
+        require(action in setOf("start", "stop", "restart", "delete"))
+        require(name.matches(Regex("[a-z0-9][a-z0-9_-]{0,62}")))
+        return "$ROOT/compose/projects/${encodePath(name)}/$action"
+    }
+    fun actionReview(name: String, action: String) = projectAction(name, action) + "/review"
+    fun actionApply(name: String, action: String) = projectAction(name, action) + "/apply"
     fun stackOperations(name: String, limit: Int) = "$STACKS/${encodePath(name)}/operations?limit=$limit"
     fun stackOperation(operationId: String) = "$ROOT/stack-operations/${encodePath(operationId)}"
     fun stackOperationDiagnostics(operationId: String) = "$ROOT/stack-operations/${encodePath(operationId)}/diagnostics"
@@ -122,6 +141,13 @@ internal object DockerWire {
         DockerOperation(it.getBoolean("success"), it.getString("problemCode"), if (it.isNull("logLines")) emptyList() else it.getJSONArray("logLines").strings(), it.getBoolean("logTruncated"))
     }
     private fun nullableStatus(json: JSONObject, key: String): String { require(json.has(key)); return if (json.isNull(key)) "" else json.getString(key) }
+    fun actionReview(body: String, name: String, action: String): DockerStackActionReview {
+        val json = JSONObject(body)
+        require(json.get("projectName") == name && json.get("action") == action)
+        return DockerStackActionReview(name, action, json.get("revision") as String, json.get("reviewId") as String,
+            json.get("containers") as Int, json.get("networks") as Int, json.get("volumes") as Int)
+    }
+
     fun preview(body: String): DockerStackPreview = JSONObject(body).let { json ->
         DockerStackPreview(
             json.optString("projectName"), json.optString("definitionVersion"),

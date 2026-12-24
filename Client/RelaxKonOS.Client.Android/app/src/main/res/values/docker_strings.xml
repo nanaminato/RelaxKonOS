@@ -13,6 +13,11 @@
     <string name="docker_compose_note">Only image services, named volumes and project-managed networks are supported. Build contexts, bind mounts, external files, privileged services and Docker socket access are rejected by the server.</string>
     <string name="docker_compose_yaml">Compose YAML</string>
     <string name="docker_confirm_remove_container">Remove container %1$s? Its persistent data is not deleted.</string>
+    <string name="docker_project_review">Review project action</string>
+    <string name="docker_confirm_start_stack">Start all services in %1$s?</string>
+    <string name="docker_confirm_stop_stack">Stop all services in %1$s? They will be unavailable until started again.</string>
+    <string name="docker_confirm_restart_stack">Restart all services in %1$s? This briefly interrupts connections.</string>
+    <string name="docker_project_impact">Project resources · %1$d containers · %2$d networks · %3$d volumes\nRevision %4$s</string>
     <string name="docker_confirm_remove_stack">Remove stack %1$s? Named volumes are retained.</string>
     <string name="docker_confirm_remove_volume">Delete volume %1$s? Its data cannot be recovered.</string>
     <string name="docker_confirm_title">Confirm removal</string>
@@ -86,6 +91,7 @@
     <string name="docker_problem_variable_unresolved">This Compose document references variables, and this server has no way to supply their values. Write the concrete values into the document (use $$ for a literal dollar sign).</string>
     <string name="docker_ready">Ready · Docker %1$s</string>
     <string name="docker_resources_application">Open application</string>
+    <string name="docker_resources_revision">Revision %1$s · Operation %2$s</string>
     <string name="docker_resources_new_name">New name: %1$s</string>
     <string name="docker_resources_arguments">Command arguments</string>
     <string name="docker_resources_confirm">If the result is unknown, check %1$s before making another change.</string>
@@ -179,4 +185,12 @@
     <string name="docker_control_refresh_failed">The host accepted the Docker change, but current facts could not be verified. The submitted draft is closed. Read and explicitly accept current facts before another change.</string>
     <string name="docker_control_recovery_storage_failed">The host result was received, but its local recovery record could not be read or cleared. Read and explicitly accept current facts before another change.</string>
     <string name="docker_control_installation_refresh_failed">The installation task result is verified, but current Docker engine facts could not be read. The task result remains available in records. Refresh current facts before managing Docker.</string>
+    <string name="docker_inventory_title">Engine inventory</string>
+    <string name="docker_inventory_projects">Observed Compose projects</string>
+    <string name="docker_inventory_partial">Some sources did not respond. The list may be incomplete.</string>
+    <string name="docker_inventory_unavailable">Inventory unavailable</string>
+    <string name="docker_inventory_unsupported">Unsupported on this host</string>
+    <string name="docker_inventory_conflict">Ambiguous project association</string>
+    <string name="docker_inventory_missing">Missing inputs</string>
+    <string name="docker_inventory_consumers">Used by %1$s</string>
 </resources>

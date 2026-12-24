@@ -149,7 +149,12 @@ private class ResourceLeaveReview(val editor: Any, val draft: DockerResourceDraf
                                 TextButton(enabled = ready && draft == null, onClick = { openEditor(DockerResourceDraft(DockerResourceAction.RenameContainer, name = selected.container!!.name)) }) { Text(resourceActionLabel(DockerResourceAction.RenameContainer)) }
                             }
                             listOf(DockerResourceAction.Start, DockerResourceAction.Stop, DockerResourceAction.Restart, DockerResourceAction.Pause, DockerResourceAction.Unpause, DockerResourceAction.DeleteContainer).forEach { action ->
-                                TextButton(enabled = ready && draft == null && (action != DockerResourceAction.Pause || selected.container?.state == "running") && (action != DockerResourceAction.Unpause || selected.container?.state == "paused"), onClick = { confirm(DockerResourceChange(action, selected.id)) }) { Text(resourceActionLabel(action)) }
+                                TextButton(enabled = ready && draft == null && when (action) {
+                                    DockerResourceAction.Start -> selected.container?.state in setOf("created", "exited")
+                                    DockerResourceAction.DeleteContainer -> selected.container?.state in setOf("created", "exited", "running")
+                                    DockerResourceAction.Unpause -> selected.container?.state == "paused"
+                                    else -> selected.container?.state == "running"
+                                }, onClick = { confirm(DockerResourceChange(action, selected.id)) }) { Text(resourceActionLabel(action)) }
                             }
                         } else {
                             val action = when (kind) { DockerResourceKind.Images -> DockerResourceAction.DeleteImage; DockerResourceKind.Networks -> DockerResourceAction.DeleteNetwork; else -> DockerResourceAction.DeleteVolume }
@@ -187,6 +192,10 @@ private class ResourceLeaveReview(val editor: Any, val draft: DockerResourceDraf
                     val name = frozen.target?.container?.name ?: frozen.target?.network?.name
                     Text(name ?: change.container?.name ?: change.target ?: change.value.orEmpty(),
                         style = MaterialTheme.typography.titleMedium)
+                    change.review?.let { review ->
+                        Text(stringResource(R.string.docker_resources_revision, review.revision.take(12), review.operationId),
+                            style = MaterialTheme.typography.bodySmall)
+                    }
                     if (change.action == DockerResourceAction.RenameContainer)
                         Text(stringResource(R.string.docker_resources_new_name, change.value.orEmpty()))
                     if (name != null && change.target != null && name != change.target)
@@ -213,7 +222,7 @@ private class ResourceLeaveReview(val editor: Any, val draft: DockerResourceDraf
                         style = MaterialTheme.typography.bodySmall)
                 }
             },
-            confirmButton = { Button(enabled = !state.busy, onClick = { model.change(frozen) }) { Text(label) } },
+            confirmButton = { Button(enabled = !state.busy && (change.nativeAction == null || change.review != null), onClick = { model.change(frozen) }) { Text(label) } },
             dismissButton = { TextButton(onClick = dismiss) { Text(stringResource(R.string.common_cancel)) } }
         )
     }

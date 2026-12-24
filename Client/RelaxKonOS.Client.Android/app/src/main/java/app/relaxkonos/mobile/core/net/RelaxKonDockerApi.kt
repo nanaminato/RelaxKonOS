@@ -10,6 +10,7 @@ interface RelaxKonDockerGateway {
     suspend fun dockerContainerDetails(serverUrl: String, accessToken: String, id: String): ApiResult<DockerContainerDetails>
     suspend fun dockerContainerStats(serverUrl: String, accessToken: String, id: String): ApiResult<DockerContainerStats>
     suspend fun dockerNetworkDetails(serverUrl: String, accessToken: String, id: String): ApiResult<DockerNetworkDetails>
+    suspend fun dockerContainerReview(serverUrl: String, accessToken: String, change: DockerResourceChange, target: DockerContainerDetails): ApiResult<DockerContainerReview>
     suspend fun dockerResourceChange(serverUrl: String, accessToken: String, change: DockerResourceChange): ApiResult<DockerOperation>
     suspend fun dockerEngineAction(serverUrl: String, accessToken: String, action: DockerEngineAction, confirmed: Boolean): ApiResult<DockerEngineResult>
     suspend fun dockerMirrors(serverUrl: String, accessToken: String): ApiResult<List<DockerImageMirror>>
@@ -17,6 +18,7 @@ interface RelaxKonDockerGateway {
     suspend fun dockerUpdateMirror(serverUrl: String, accessToken: String, id: String, request: DockerMirrorRequest): ApiResult<DockerImageMirror>
     suspend fun dockerDeleteMirror(serverUrl: String, accessToken: String, id: String): ApiResult<Unit>
     suspend fun dockerSelectMirror(serverUrl: String, accessToken: String, id: String?): ApiResult<Unit>
+    suspend fun dockerInventory(serverUrl: String, accessToken: String): ApiResult<DockerInventory>
     suspend fun dockerStatus(serverUrl: String, accessToken: String): ApiResult<DockerStatus> = ApiResult.Transport("Docker is unavailable.")
     suspend fun dockerContainers(serverUrl: String, accessToken: String): ApiResult<List<DockerContainer>> = ApiResult.Transport("Docker is unavailable.")
     suspend fun dockerImages(serverUrl: String, accessToken: String): ApiResult<List<DockerImage>> = ApiResult.Transport("Docker is unavailable.")
@@ -31,7 +33,8 @@ interface RelaxKonDockerGateway {
     suspend fun dockerStackPreview(serverUrl: String, accessToken: String, name: String, composeYaml: String): ApiResult<DockerStackPreview> = ApiResult.Transport("Docker Compose is unavailable.")
     /** Submits a deployment, or returns the operation already bound to this idempotency key. */
     suspend fun dockerStackDeploy(serverUrl: String, accessToken: String, name: String, composeYaml: String, definitionVersion: String, idempotencyKey: String): ApiResult<DockerStackOperation> = ApiResult.Transport("Docker Compose is unavailable.")
-    suspend fun dockerStackAction(serverUrl: String, accessToken: String, name: String, action: String, confirmed: Boolean, idempotencyKey: String): ApiResult<DockerStackOperation> = ApiResult.Transport("Docker Compose is unavailable.")
+    suspend fun dockerStackActionReview(serverUrl: String, accessToken: String, name: String, action: String): ApiResult<DockerStackActionReview> = ApiResult.Transport("Docker Compose is unavailable.")
+    suspend fun dockerStackAction(serverUrl: String, accessToken: String, review: DockerStackActionReview, idempotencyKey: String): ApiResult<DockerStackOperation> = ApiResult.Transport("Docker Compose is unavailable.")
     suspend fun dockerStackOperations(serverUrl: String, accessToken: String, name: String, limit: Int): ApiResult<List<DockerStackOperation>> = ApiResult.Transport("Docker Compose is unavailable.")
     suspend fun dockerStackOperationByRequest(serverUrl: String, accessToken: String, requestKey: String): ApiResult<DockerStackOperation>
     suspend fun dockerStackOperation(serverUrl: String, accessToken: String, operationId: String): ApiResult<DockerStackOperation> = ApiResult.Transport("Docker Compose is unavailable.")
@@ -46,8 +49,18 @@ internal object RelaxKonDockerApi : RelaxKonDockerGateway {
         webPublishingRead(serverUrl, accessToken, DockerResourceRoutes.stats(id), DockerResourceWire::stats)
     override suspend fun dockerNetworkDetails(serverUrl: String, accessToken: String, id: String): ApiResult<DockerNetworkDetails> =
         webPublishingRead(serverUrl, accessToken, DockerResourceRoutes.resource(DockerResourceKind.Networks, id), DockerResourceWire::network)
-    override suspend fun dockerResourceChange(serverUrl: String, accessToken: String, change: DockerResourceChange): ApiResult<DockerOperation> =
-        webPublishingCall(DockerResourceRoutes.method(change.action), serverUrl, DockerResourceRoutes.route(change), accessToken, DockerResourceRoutes.body(change), DockerWire::operation)
+    override suspend fun dockerContainerReview(serverUrl: String, accessToken: String, change: DockerResourceChange, target: DockerContainerDetails) =
+        webPublishingCall("POST", serverUrl, DockerResourceRoutes.REVIEW, accessToken, DockerResourceRoutes.proposal(change, target.name, target.state)) {
+            DockerResourceWire.review(it, change, target)
+        }
+    override suspend fun dockerResourceChange(serverUrl: String, accessToken: String, change: DockerResourceChange): ApiResult<DockerOperation> {
+        if (change.nativeAction == null)
+            return webPublishingCall(DockerResourceRoutes.method(change.action), serverUrl, DockerResourceRoutes.route(change), accessToken, DockerResourceRoutes.body(change), DockerWire::operation)
+        val review = requireNotNull(change.review)
+        val decode = { body: String -> DockerResourceWire.receipt(body, review.operationId) }
+        val result = webPublishingCall("POST", serverUrl, DockerResourceRoutes.APPLY, accessToken, review.body(change), decode)
+        return if (result is ApiResult.Transport) webPublishingRead(serverUrl, accessToken, DockerResourceRoutes.receipt(review.operationId), decode) else result
+    }
     override suspend fun dockerEngineAction(serverUrl: String, accessToken: String, action: DockerEngineAction, confirmed: Boolean): ApiResult<DockerEngineResult> =
         webPublishingCall("POST", serverUrl, DockerControlRoutes.engine(action), accessToken, JsonBody().bool("confirmed", confirmed), DockerControlWire::engine)
     override suspend fun dockerMirrors(serverUrl: String, accessToken: String): ApiResult<List<DockerImageMirror>> =
@@ -62,6 +75,9 @@ internal object RelaxKonDockerApi : RelaxKonDockerGateway {
         requestEmptyResponse("PUT", serverUrl, accessToken, DockerControlRoutes.MIRRORS + "/selection", JsonBody().apply {
             if (id == null) raw("mirrorId", "null") else string("mirrorId", InstallationRoutes.canonicalId(id))
         })
+    override suspend fun dockerInventory(serverUrl: String, accessToken: String) =
+        dockerRead(serverUrl, accessToken, DockerRoutes.INVENTORY, DockerInventoryWire::parse)
+
     override suspend fun dockerStatus(serverUrl: String, accessToken: String): ApiResult<DockerStatus> =
         dockerRead(serverUrl, accessToken, DockerRoutes.STATUS, DockerWire::status)
 
@@ -89,18 +105,24 @@ internal object RelaxKonDockerApi : RelaxKonDockerGateway {
     override suspend fun dockerContainerLogs(serverUrl: String, accessToken: String, id: String, tail: Int): ApiResult<DockerLogs> =
         dockerRead(serverUrl, accessToken, DockerRoutes.containerLogs(id, tail.coerceIn(1, 500)), DockerWire::logs)
 
-    override suspend fun dockerStackAction(serverUrl: String, accessToken: String, name: String, action: String, confirmed: Boolean, idempotencyKey: String): ApiResult<DockerStackOperation> =
-        dockerStackMutation("POST", serverUrl, DockerRoutes.stackAction(name, action), accessToken,
-            JsonBody().bool("confirmed", confirmed), idempotencyKey, DockerWire::stackOperation)
+    override suspend fun dockerStackActionReview(serverUrl: String, accessToken: String, name: String, action: String): ApiResult<DockerStackActionReview> =
+        dockerStackMutation("POST", serverUrl, DockerRoutes.actionReview(name, action), accessToken, JsonBody(), null) {
+            DockerWire.actionReview(it, name, action)
+        }
+
+    override suspend fun dockerStackAction(serverUrl: String, accessToken: String, review: DockerStackActionReview, idempotencyKey: String): ApiResult<DockerStackOperation> =
+        dockerStackMutation("POST", serverUrl, DockerRoutes.actionApply(review.projectName, review.action), accessToken,
+            JsonBody().string("expectedRevision", review.revision).string("reviewId", review.reviewId).bool("confirmed", true),
+            idempotencyKey, DockerWire::stackOperation)
 
     override suspend fun dockerStackPreview(serverUrl: String, accessToken: String, name: String, composeYaml: String): ApiResult<DockerStackPreview> =
-        dockerStackMutation("POST", serverUrl, DockerRoutes.STACK_PREVIEW, accessToken,
+        dockerStackMutation("POST", serverUrl, DockerRoutes.DRAFT_REVIEW, accessToken,
             JsonBody().string("name", name.trim()).string("composeYaml", composeYaml), null, DockerWire::preview)
 
     override suspend fun dockerStackDeploy(serverUrl: String, accessToken: String, name: String, composeYaml: String, definitionVersion: String, idempotencyKey: String): ApiResult<DockerStackOperation> {
         // The definition is a nested object: it is what the server parses and what the version refers to.
         val definition = JSONObject().put("name", name.trim()).put("composeYaml", composeYaml).toString()
-        return dockerStackMutation("POST", serverUrl, DockerRoutes.STACK_DEPLOY, accessToken,
+        return dockerStackMutation("POST", serverUrl, DockerRoutes.DRAFT_APPLY, accessToken,
             JsonBody().raw("definition", definition).string("definitionVersion", definitionVersion),
             idempotencyKey, DockerWire::stackOperation)
     }

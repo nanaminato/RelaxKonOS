@@ -19,7 +19,7 @@ class DockerResourceJournal(private val storage: InstallationRequestStorage) {
     @Synchronized fun begin(owner: SessionState.Active, change: DockerResourceChange): PendingDockerResource {
         val entries = read(); require(entries.size < 100 && entries.none { it.serviceId == owner.serviceId && it.account == owner.userName })
         change.target?.let(DockerResourceRoutes::segment)
-        return PendingDockerResource(owner.serviceId, owner.userName, change.action, change.target, UUID.randomUUID().toString()).also { write(entries + it) }
+        return PendingDockerResource(owner.serviceId, owner.userName, change.action, change.target, change.review?.operationId ?: UUID.randomUUID().toString()).also { write(entries + it) }
     }
     @Synchronized fun complete(marker: PendingDockerResource) = write(read().filterNot {
         it.markerId == marker.markerId && it.serviceId == marker.serviceId && it.account == marker.account

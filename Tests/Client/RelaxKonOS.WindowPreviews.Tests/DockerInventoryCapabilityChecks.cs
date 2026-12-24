@@ -34,11 +34,12 @@ internal static class DockerInventoryCapabilityChecks
         await RejectAsync<UnauthorizedAccessException>(() => capability.GetStatusAsync());
         Check(transport.Requests == 0, "A missing read grant sent an inventory request.");
         grants.Granted = true;
+        var commit = new DockerContainerCommit(new(Guid.NewGuid(), new(new string('a', 64), "fixture", "running", "stop"),
+            new string('B', 64), DateTimeOffset.UtcNow.AddMinutes(5).ToUnixTimeSeconds(), new string('C', 64)), true);
         var status = await capability.GetStatusAsync();
         Check(status is { IsAvailable: true, ServerVersion: "fixture" } && transport.Requests == 1,
             "The captured connection did not return Docker status.");
-        await RejectAsync<UnauthorizedAccessException>(() => capability.ApplyContainerActionAsync(
-            "fixture-container", "stop", new(Confirmed: true)));
+        await RejectAsync<UnauthorizedAccessException>(() => capability.ApplyContainerChangeAsync(commit));
         await RejectAsync<UnauthorizedAccessException>(() => mirrors.SelectAsync(null));
         Check(transport.Requests == 1, "The Docker read grant must not authorize a management or mirror selection request.");
         var proxyModel = new DockerProxyStatusViewModel(capability, new DockerText(key => key));
@@ -48,7 +49,7 @@ internal static class DockerInventoryCapabilityChecks
             && proxyModel.EngineLayerText == "docker.proxy.layer.state.applied",
             "The read grant did not populate the Docker proxy status workspace.");
         grants.Manage = true;
-        var operation = await capability.ApplyContainerActionAsync("fixture-container", "stop", new(Confirmed: true));
+        var operation = await capability.ApplyContainerChangeAsync(commit);
         Check(operation.Success && transport.Requests == 3, "A Docker management grant must forward the typed operation.");
         var unconfirmed = await capability.ApplyEngineActionAsync(DockerEngineAction.Restart, confirmed: false);
         Check(unconfirmed is { Success: false, ProblemCode: "docker.engine.problem.confirmation_required" }
@@ -100,8 +101,7 @@ internal static class DockerInventoryCapabilityChecks
         transport.BeforeResponse = () => session.ServiceId = "https://replacement.invalid";
         await RejectAsync<InvalidOperationException>(() => capability.ObserveInventoryAsync());
         await RejectAsync<InvalidOperationException>(() => capability.GetStatusAsync());
-        await RejectAsync<InvalidOperationException>(() => capability.ApplyContainerActionAsync(
-            "fixture-container", "stop", new(Confirmed: true)));
+        await RejectAsync<InvalidOperationException>(() => capability.ApplyContainerChangeAsync(commit));
         await RejectAsync<InvalidOperationException>(() => mirrors.SelectAsync(null));
         await mirrorModel.SelectCommand.ExecuteAsync(mirrorModel.Mirrors.Single(item => item.IsDefault));
         Check(transport.Requests == 14 && customMirror.IsSelected && !mirrorModel.IsLoading
@@ -190,12 +190,15 @@ internal static class DockerInventoryCapabilityChecks
                         new("demo", [new("id", "web", "running")], false, ["authorized_source"]), [])]));
                 return new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(snapshot, options: RelaxKonOsJsonOptions.Default) };
             }
-            if (request.Method == HttpMethod.Post && request.RequestUri!.AbsolutePath == DockerApiRoutes.ContainerAction
-                .Replace("{id}", "fixture-container").Replace("{action}", "stop"))
+            if (request.Method == HttpMethod.Post && request.RequestUri!.AbsolutePath == DockerApiRoutes.ContainerApply)
+            {
+                var commit = await request.Content!.ReadFromJsonAsync<DockerContainerCommit>(RelaxKonOsJsonOptions.Default, cancellationToken);
+                Check(commit is { Confirmed: true, Review.Change.Action: "stop" }, "A reviewed stop changed on the wire.");
                 return new HttpResponseMessage(HttpStatusCode.OK)
                 {
-                    Content = JsonContent.Create(new DockerOperationResult(true, "")),
+                    Content = JsonContent.Create(new DockerContainerReceipt(commit!.Review.OperationId, "verified", true, "")),
                 };
+            }
             if (request.Method == HttpMethod.Post && request.RequestUri!.AbsolutePath == DockerApiRoutes.EngineAction
                 .Replace("{action}", "restart"))
                 return new HttpResponseMessage(HttpStatusCode.OK)

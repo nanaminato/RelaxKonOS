@@ -6,6 +6,21 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class DockerWireTest {
+    @Test fun `project actions bind impact to the requested verb and name`() {
+        val revision = "A".repeat(64)
+        val ticket = "1234567890." + "B".repeat(64)
+        val json = """{"projectName":"shop","action":"stop","revision":"$revision","reviewId":"$ticket","containers":2,"networks":1,"volumes":0}"""
+        val review = DockerWire.actionReview(json, "shop", "stop")
+        assertEquals(2, review.containers)
+        assertFalse(review.toString().contains(ticket))
+        assertEquals("/api/v1.0/docker/compose/projects/shop/stop/review", DockerRoutes.actionReview("shop", "stop"))
+        assertEquals("/api/v1.0/docker/compose/projects/shop/stop/apply", DockerRoutes.actionApply("shop", "stop"))
+        assertTrue(runCatching { DockerWire.actionReview(json, "shop", "delete") }.isFailure)
+        assertTrue(runCatching { DockerWire.actionReview(json, "other", "stop") }.isFailure)
+        assertTrue(runCatching { DockerWire.actionReview(json.replace(revision, "bad"), "shop", "stop") }.isFailure)
+        assertTrue(runCatching { DockerRoutes.actionApply("shop", "../delete") }.isFailure)
+    }
+
     @Test fun `parses current Docker resource contract without diagnostics`() {
         val status = DockerWire.status("""{"isAvailable":true,"problemCode":"","serverVersion":"27.3","operatingSystem":"linux","architecture":"x64"}""")
         val containers = DockerWire.containers("""[{"id":"abc","names":"web","image":"nginx:alpine","state":"running","status":"Up 1m"}]""")

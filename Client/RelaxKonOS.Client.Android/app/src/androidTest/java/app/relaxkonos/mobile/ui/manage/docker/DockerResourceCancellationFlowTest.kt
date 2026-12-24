@@ -79,6 +79,9 @@ class DockerResourceCancellationFlowTest {
                 (if (includeVolume) listOf(DockerVolume("review-volume", "local", "/review-volume")) else emptyList()) + createdVolumes)
             override suspend fun dockerVolumeDetails(serverUrl: String, accessToken: String, name: String): ApiResult<DockerVolumeDetails> =
                 ApiResult.Success(DockerVolumeDetails(name, "local", "/review-volume", emptyList(), mapOf("review-label" to "private-review-value")))
+            override suspend fun dockerContainerReview(serverUrl: String, accessToken: String, change: DockerResourceChange, target: DockerContainerDetails) =
+                ApiResult.Success(DockerContainerReview(java.util.UUID.randomUUID().toString(), target.id, target.name, target.state,
+                    requireNotNull(change.nativeAction), change.value, change.force, "A".repeat(64), System.currentTimeMillis() / 1000 + 300, "B".repeat(64)))
             override suspend fun dockerResourceChange(serverUrl: String, accessToken: String, change: DockerResourceChange): ApiResult<DockerOperation> {
                 writes++
                 submittedChanges += change
@@ -239,7 +242,7 @@ class DockerResourceCancellationFlowTest {
         dialogButton(R.string.docker_resources_rename).performClick()
         rule.waitUntil(5_000) { !model.state.busy && submittedChanges.isNotEmpty() }
         rule.runOnIdle {
-            assertEquals(DockerResourceChange(DockerResourceAction.RenameContainer, containerId, "new-container"), submittedChanges.single())
+            assertEquals(DockerResourceChange(DockerResourceAction.RenameContainer, containerId, "new-container"), submittedChanges.single().copy(review = null))
         }
     }
     @Test fun backgroundStatsTimerStopsWithoutComposeFramesAndResumes() {

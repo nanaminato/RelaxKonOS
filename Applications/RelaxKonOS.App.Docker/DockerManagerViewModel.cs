@@ -120,7 +120,8 @@ public sealed partial class DockerManagerViewModel(IServerDockerResources resour
     private readonly Dictionary<string, DeploymentReview> _deployments = new(StringComparer.Ordinal);
     public bool ShowSubmissionHistory => _deployments.ContainsKey(StackName.Trim());
     public bool NeedsHistoryReview => _deployments.TryGetValue(StackName.Trim(), out var review) && !review.Reviewed;
-    public bool CanDeployDraft => HasStackInput && !NeedsHistoryReview;
+    private DockerStackPreviewDto? _approvedDraft;
+    public bool CanDeployDraft => HasStackInput && !NeedsHistoryReview && _approvedDraft != null;
 
     public string ReviewActionText
     {
@@ -217,6 +218,7 @@ public sealed partial class DockerManagerViewModel(IServerDockerResources resour
 
     private void InvalidatePreview()
     {
+        _approvedDraft = null;
         _draftRevision++;
         SetStackPreview(ReviewReminder());
         OnPropertyChanged(nameof(HasStackInput));
@@ -460,11 +462,11 @@ public sealed partial class DockerManagerViewModel(IServerDockerResources resour
     private bool _reviewingContainer;
     private bool CanChangeContainer => HasSelectedContainer && !_reviewingContainer && !IsEngineActionRunning && IsDockerAvailable;
     private bool CanStartContainer => CanChangeContainer && SelectedContainer!.State is "created" or "exited";
-    private bool CanStopContainer => CanChangeContainer && SelectedContainer!.State is "running" or "paused" or "restarting";
-    private bool CanRestartContainer => CanChangeContainer && SelectedContainer!.State is "running" or "exited" or "created";
+    private bool CanStopContainer => CanChangeContainer && SelectedContainer!.State == "running";
+    private bool CanRestartContainer => CanStopContainer;
     private bool CanPauseContainer => CanChangeContainer && SelectedContainer!.State == "running";
     private bool CanUnpauseContainer => CanChangeContainer && SelectedContainer!.State == "paused";
-    private bool CanDeleteContainer => CanChangeContainer;
+    private bool CanDeleteContainer => CanStartContainer;
     partial void OnIsDockerAvailableChanged(bool value)
     {
         NotifyContainerCommands();
@@ -547,40 +549,63 @@ public sealed partial class DockerManagerViewModel(IServerDockerResources resour
             _ => false
         };
         if (!allowed || SelectedContainer is not { } container) return;
-        var confirmed = action is "stop" or "restart" or "pause" or "delete";
-        if (confirmed)
-        {
-            if (RequestContainerConfirmationAsync is not { } confirm) return;
-            var revision = _containerSelectionRevision;
-            _reviewingContainer = true;
-            NotifyContainerCommands();
-            try
-            {
-                var message = text.Format($"docker.container.{action}_confirmation", container.Names, container.Id);
-                if (!await confirm(message, OperationText(action))) return;
-            }
-            finally
-            {
-                _reviewingContainer = false;
-                NotifyContainerCommands();
-            }
-            if (revision != _containerSelectionRevision || !CanChangeContainer) return;
-        }
+        var change = new DockerContainerChange(container.Id, container.Names, container.State, action);
+        var revision = _containerSelectionRevision;
+        var review = await ConfirmContainerAsync(change, () => revision == _containerSelectionRevision);
+        if (review is null || revision != _containerSelectionRevision || !CanChangeContainer) return;
         Func<DockerOperationResult, DockerLabel> status = result => result.Success
             ? text.Ref("docker.action.succeeded", OperationText(action), container.Names)
             : text.Ref("docker.action.failed", OperationText(action), ProblemText(result.ProblemCode));
         if (action is "start" or "stop" or "restart" or "pause" or "unpause")
         {
             await RunQuietOperationAsync(
-                () => resources.ApplyContainerActionAsync(container.Id, action, new DockerContainerActionRequest(Confirmed: confirmed)),
+                () => CommitContainerAsync(review),
                 result => result.Success,
                 status);
             return;
         }
         await RunOperationAsync(
-            () => resources.ApplyContainerActionAsync(container.Id, action, new DockerContainerActionRequest(Confirmed: confirmed)),
+            () => CommitContainerAsync(review),
             status,
             operationName: text.Format("docker.operation.container_action", OperationText(action), container.Names));
+    }
+
+    private async Task<DockerContainerReview?> ConfirmContainerAsync(DockerContainerChange change, Func<bool> current)
+    {
+        if (_reviewingContainer || RequestContainerConfirmationAsync is not { } confirm) return null;
+        _reviewingContainer = true;
+        NotifyContainerCommands();
+        try
+        {
+            var review = await resources.ReviewContainerChangeAsync(change);
+            if (!current() || review.Change != change || review.Revision is not { Length: 64 }) return null;
+            var message = text.Format($"docker.container.{change.Action}_confirmation", change.Name, change.ContainerId, change.NewName ?? "")
+                + "\n" + text.Format("docker.container.review", review.Revision[..12], review.OperationId);
+            var label = change.Action == "rename" ? text.Get("docker.container.edit") : OperationText(change.Action);
+            return await confirm(message, label) && current() ? review : null;
+        }
+        catch (Exception error)
+        {
+            StatusText = text.Ref("docker.status.failed", error.Message);
+            await ShowErrorAsync(StatusText);
+            return null;
+        }
+        finally
+        {
+            _reviewingContainer = false;
+            NotifyContainerCommands();
+        }
+    }
+
+    private async Task<DockerOperationResult> CommitContainerAsync(DockerContainerReview review)
+    {
+        DockerContainerReceipt receipt;
+        try { receipt = await resources.ApplyContainerChangeAsync(new(review, true)); }
+        catch (Exception error) when (error is System.Net.Http.HttpRequestException or TimeoutException or TaskCanceledException)
+        {
+            receipt = await resources.GetContainerOperationAsync(review.OperationId);
+        }
+        return new(receipt.Success, receipt.ProblemCode);
     }
 
     /// <summary>Waits for the rename result before allowing the dialog to close.</summary>
@@ -588,10 +613,12 @@ public sealed partial class DockerManagerViewModel(IServerDockerResources resour
     {
         name = name.Trim();
         if (IsLoading || name.Length == 0 || name == container.Names || !await EnsureDockerAvailableAsync()) return false;
+        var review = await ConfirmContainerAsync(new(container.Id, container.Names, container.State, "rename", name), () => !IsLoading);
+        if (review == null || IsLoading) return false;
         IsLoading = true;
         BeginOperation(text.Format("docker.operation.update_container", container.Names));
         return await CompleteOperationAsync(
-            () => resources.UpdateContainerAsync(container.Id, new DockerContainerUpdateRequest(name)),
+            () => CommitContainerAsync(review),
             result => result.Success ? text.Ref("docker.container.updated", name) : text.Ref("docker.container.update_failed", ProblemText(result.ProblemCode)),
             null, refreshOnFailure: false);
     }
@@ -606,6 +633,8 @@ public sealed partial class DockerManagerViewModel(IServerDockerResources resour
     {
         if (IsLoading || !HasStackInput) return;
         var revision = _draftRevision;
+        _approvedDraft = null;
+        NotifyReviewChanged();
         SetStackPreview(default);
         if (!await EnsureDockerAvailableAsync())
         {
@@ -617,6 +646,10 @@ public sealed partial class DockerManagerViewModel(IServerDockerResources resour
         {
             var preview = await resources.PreviewStackAsync(new DockerStackDefinitionDto(StackName.Trim(), ComposeYaml));
             if (revision != _draftRevision) return;
+            if (preview.ProjectName != StackName.Trim() || preview.DefinitionVersion is not { Length: >= 12 })
+                throw new InvalidDataException();
+            _approvedDraft = preview;
+            NotifyReviewChanged();
             SetStackPreview(new DockerLabel(() => FormatPreview(preview)));
             StatusText = text.Ref("docker.stack.preview_succeeded", preview.ProjectName, preview.Services.Count, preview.Volumes.Count, preview.Networks.Count);
         }
@@ -637,9 +670,10 @@ public sealed partial class DockerManagerViewModel(IServerDockerResources resour
         if (IsLoading) return false;
         if (HasStackInput && !CanDeployDraft)
         {
-            SetStackPreview(ReviewReminder());
+            if (NeedsHistoryReview) SetStackPreview(ReviewReminder());
             return false;
         }
+        var reviewed = _approvedDraft;
         if (!HasStackInput)
         {
             SetStackPreview(text.Ref("docker.stack.required"));
@@ -650,6 +684,9 @@ public sealed partial class DockerManagerViewModel(IServerDockerResources resour
             SetStackPreview(StatusText);
             return false;
         }
+        if (reviewed == null || !ReferenceEquals(reviewed, _approvedDraft) || !CanDeployDraft || IsLoading) return false;
+        _approvedDraft = null;
+        NotifyReviewChanged();
         SetStackPreview(default);
         var name = StackName.Trim();
         var title = text.Format("docker.operation.stack", OperationText("deploy"), name);
@@ -659,12 +696,9 @@ public sealed partial class DockerManagerViewModel(IServerDockerResources resour
         DeploymentReview? submitting = null;
         try
         {
-            // The deployment carries the identity of the exact document the operator approved, so an
-            // approval given for a different file is refused instead of applied. The parse is repeated
-            // here rather than reusing an earlier click's answer.
-            var preview = await resources.PreviewStackAsync(definition);
-            AppendOperationLog(Lines(FormatPreview(preview)));
-            var version = preview.DefinitionVersion;
+            // Never replace the revision the operator saw with a new preview at submit time.
+            AppendOperationLog(Lines(FormatPreview(reviewed)));
+            var version = reviewed.DefinitionVersion;
             var key = _deployments.TryGetValue(name, out var prior) && prior.OperationId is null && prior.Version == version
                 ? prior.Key : StackKey(DockerStackOperationKind.Deploy, name, version);
             submitting = new DeploymentReview(key, version);
@@ -824,38 +858,51 @@ public sealed partial class DockerManagerViewModel(IServerDockerResources resour
         if (!CanChangeStack || SelectedStack is not { } stack) return;
         var action = DockerStackActionRoutes.Segment(kind);
         var label = OperationText(action);
-        var confirmed = kind != DockerStackOperationKind.Start;
-        if (confirmed)
+        if (RequestStackConfirmationAsync is not { } confirm) return;
+        var read = _stackRead;
+        _reviewingStack = true;
+        NotifyStackCommands();
+        DockerStackActionReview review;
+        try
         {
-            if (RequestStackConfirmationAsync is not { } confirm) return;
-            var read = _stackRead;
-            var message = text.Format($"docker.stack.{action}_confirmation", stack.Name);
+            review = await resources.ReviewStackActionAsync(stack.Name, kind);
+            if (read != _stackRead || SelectedStack != stack) return;
+            if (review.ProjectName != stack.Name || review.Action != action ||
+                review.Revision is not { Length: 64 } || !review.Revision.All(char.IsAsciiHexDigitUpper) ||
+                review.ReviewId is not { Length: 75 } || review.Containers < 0 || review.Networks < 0 || review.Volumes < 0)
+            {
+                StatusText = text.Ref("docker.status.failed", ProblemText("docker.stack_definition_changed"));
+                return;
+            }
+            var message = text.Format($"docker.stack.{action}_confirmation", stack.Name) + "\n\n" +
+                text.Format("docker.stack.impact", review.Containers, review.Networks, review.Volumes, review.Revision[..12]);
             if (!string.IsNullOrWhiteSpace(stack.ConfigFiles))
                 message += $"\n\n{text.Get("docker.table.config_files")} · {stack.ConfigFiles}";
-            _reviewingStack = true;
-            NotifyStackCommands();
-            try
-            {
-                if (!await confirm(message, label)) return;
-            }
-            finally
-            {
-                _reviewingStack = false;
-                NotifyStackCommands();
-            }
-            if (read != _stackRead || !CanChangeStack) return;
+            if (!await confirm(message, label)) return;
         }
+        catch (Exception error)
+        {
+            if (read == _stackRead) StatusText = text.Ref("docker.status.failed",
+                error is DockerStackRequestException refusal ? ProblemText(refusal.ProblemCode) : error.Message);
+            return;
+        }
+        finally
+        {
+            _reviewingStack = false;
+            NotifyStackCommands();
+        }
+        if (read != _stackRead || !CanChangeStack || SelectedStack != stack) return;
         IsLoading = true;
         BeginOperation(text.Format("docker.operation.stack", label, stack.Name));
-        _ = ApplyStackActionCoreAsync(stack.Name, kind, confirmed);
+        _ = ApplyStackActionCoreAsync(stack.Name, kind, review);
     }
 
-    private async Task ApplyStackActionCoreAsync(string name, DockerStackOperationKind kind, bool confirmed)
+    private async Task ApplyStackActionCoreAsync(string name, DockerStackOperationKind kind, DockerStackActionReview review)
     {
         try
         {
-            var key = StackKey(kind, name, confirmed.ToString());
-            var operation = await resources.ApplyStackActionAsync(name, kind, new DockerStackActionRequest(confirmed), key);
+            var key = StackKey(kind, name, review.Revision);
+            var operation = await resources.ApplyStackActionAsync(name, kind, new DockerStackActionRequest(review.Revision, review.ReviewId, true), key);
             ForgetConfirmedRequest(key);
             await TrackStackOperationAsync(operation);
         }

@@ -178,6 +178,7 @@ internal static class ModalCancellationChecks
         Check(stub.Inspected.SequenceEqual(["selected"]), "Enter inspects the selected container exactly once.");
         var renameModel = new DockerManagerViewModel(client, model.Labels)
         {
+            RequestContainerConfirmationAsync = (_, _) => Task.FromResult(true),
             IsDockerAvailable = true, ContainerName = "create-draft", SelectedContainer = model.SelectedContainer
         };
         var renameResult = DockerManagerDialogs.ShowEditContainerAsync(owner, renameModel);
@@ -444,7 +445,7 @@ internal static class ModalCancellationChecks
             {
                 var button = view.FindControl<Button>(key)!;
                 var origin = button.TranslatePoint(default, view)!.Value;
-                Check(button.IsEffectivelyEnabled && button.Bounds.Width > 0 && origin.X >= 0 && origin.Y >= 0 &&
+                Check(button.IsEffectivelyEnabled == (key != "Deploy") && button.Bounds.Width > 0 && origin.X >= 0 && origin.Y >= 0 &&
                     origin.X + button.Bounds.Width <= view.Bounds.Width && origin.Y + button.Bounds.Height <= view.Bounds.Height,
                     $"Compose {key} action fits at {width}.");
             }
@@ -469,7 +470,7 @@ internal static class ModalCancellationChecks
         Dispatcher.UIThread.RunJobs();
         stub.Pending = new();
         var top = feedback.TranslatePoint(default, scroll)!.Value.Y;
-        Check(!edit.IsCompleted && yaml.IsEffectivelyEnabled && deployButton.IsEffectivelyEnabled &&
+        Check(!edit.IsCompleted && yaml.IsEffectivelyEnabled && !deployButton.IsEffectivelyEnabled &&
             vm.ComposeYaml == document && feedback.Text == vm.StackPreviewText &&
             vm.StackPreviewText.Contains(vm.Labels.Get("docker.problem.stack_invalid_compose")) &&
             top >= -1 && top < scroll.Bounds.Height - 12, $"Rejection keeps YAML and exposes the error at {top}.");
@@ -497,6 +498,8 @@ internal static class ModalCancellationChecks
         Check(feedback.Text == vm.Labels.Get("docker.stack.validation_failed") && stub.Submissions == before + 1,
             "A failed preflight sends no deployment.");
         stub.PendingPreview = null;
+        view.FindControl<Button>("Validate")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Dispatcher.UIThread.RunJobs();
         Check(deployButton.Focus(), "Keyboard users can reach Deploy after preflight recovery.");
         deployButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         stub.Pending.SetException(new IOException("private provider detail"));
@@ -537,7 +540,7 @@ internal static class ModalCancellationChecks
         pendingHistory.SetResult([unrelated, entry]);
         Dispatcher.UIThread.RunJobs();
         Check(feedback.Text!.Contains(operationId.ToString("D")) && !feedback.Text.Contains(unrelated.OperationId.ToString("D"))
-            && deployButton.IsEffectivelyEnabled && vm.ComposeYaml == document && !edit.IsCompleted &&
+            && !deployButton.IsEffectivelyEnabled && vm.ComposeYaml == document && !edit.IsCompleted &&
             stub.Submissions == before + 2, "Reading history preserves the draft and never assumes a matching receipt.");
         stub.History = _ => Task.FromResult<IReadOnlyList<DockerStackOperationDto>>([]);
         historyButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -581,6 +584,9 @@ internal static class ModalCancellationChecks
         {
             vm.StackName = project;
             Dispatcher.UIThread.RunJobs();
+            Check(!submit.IsEffectivelyEnabled, "Changing project requires review.");
+            view.FindControl<Button>("Validate")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Dispatcher.UIThread.RunJobs();
             Check(!recent.IsVisible && submit.IsEffectivelyEnabled, "A new project does not inherit another project's history.");
             stub.Pending = new();
             submit.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -604,7 +610,7 @@ internal static class ModalCancellationChecks
         };
         recent.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         Dispatcher.UIThread.RunJobs();
-        Check(inspectedProject == "alpha" && submit.IsEffectivelyEnabled, "History reads the trimmed active project.");
+        Check(inspectedProject == "alpha" && !submit.IsEffectivelyEnabled, "History reads the trimmed active project.");
         vm.StackName = "beta";
         Dispatcher.UIThread.RunJobs();
         Check(!submit.IsEnabled && recent.IsVisible && stub.Submissions == before + 4,
@@ -645,10 +651,12 @@ internal static class ModalCancellationChecks
         stub.Lookup = _ => beta with { State = DockerStackOperationState.Succeeded };
         recent.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         Dispatcher.UIThread.RunJobs();
-        Check(submit.IsVisible && submit.IsEnabled && vm.StackPreviewText.Contains(beta.OperationId.ToString("D")) &&
+        Check(submit.IsVisible && !submit.IsEnabled && vm.StackPreviewText.Contains(beta.OperationId.ToString("D")) &&
             stub.Submissions == before + 4, "The terminal receipt can be inspected without submitting again.");
         stub.Lookup = _ => null;
         stub.Pending = new();
+        view.FindControl<Button>("Validate")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Dispatcher.UIThread.RunJobs();
         submit.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         Check(stub.DeploymentKey != betaKey && stub.Submissions == before + 5,
             "An explicit deployment after a terminal receipt must not replay the completed operation.");
@@ -657,6 +665,8 @@ internal static class ModalCancellationChecks
         vm.StackName = "alpha";
         Dispatcher.UIThread.RunJobs();
         stub.Pending = new();
+        view.FindControl<Button>("Validate")!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Dispatcher.UIThread.RunJobs();
         submit.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         Check(stub.DeploymentKey == alphaKey && stub.Submissions == before + 6,
             "An identical retry with no receipt reuses its original request key across project switches.");
