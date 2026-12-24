@@ -1,0 +1,171 @@
+"""Run only under run-container-interruption-linux.sh, with a private login and database."""
+import base64
+from concurrent.futures import ThreadPoolExecutor
+import http.client
+import json
+import os
+from pathlib import Path
+import re
+import secrets
+import socket
+import sqlite3
+import subprocess
+import time
+import uuid
+
+assert {name for _, name in socket.if_nameindex()} == {"lo"}
+assert not Path('/etc/shadow').exists() and os.environ.get('container') == 'systemd-nspawn'
+server = Path('/opt/server')
+helper = Path('/opt/privileged-helper/RelaxKonOS.PrivilegedHelper')
+data = server / 'data'
+data.mkdir(mode=0o700)
+os.chown(data, 1101, 1101)
+password = secrets.token_hex(32)
+hashed = subprocess.check_output(['openssl', 'passwd', '-6', '-stdin'], input=password + '\n', text=True).strip()
+with open('/etc/shadow', 'x') as shadow:
+    os.fchmod(shadow.fileno(), 0o600)
+    shadow.write('root:!:20000:0:99999:7:::\nrktest:' + hashed + ':20000:0:99999:7:::\n')
+config = Path('/etc/relaxkonos/privileged-helper.json')
+ipc = Path('/run/relaxkonos/privileged.sock')
+ipc.parent.mkdir(mode=0o750)
+with config.open('x') as stream:
+    os.fchmod(stream.fileno(), 0o600)
+    json.dump(dict(socketPath=str(ipc), socketGroupId=1101, allowedUids=[1101], maximumConcurrentRequests=8), stream)
+env = dict(PATH='/usr/sbin:/usr/bin:/sbin:/bin', HOME=str(data), DOTNET_ENVIRONMENT='Production',
+           Server__Mode='system', Identity__LinuxPamTransport='helper', Privileges__Backend='helper',
+           PrivilegedHelper__SocketPath=str(ipc), Storage__Provider='sqlite', Storage__DatabasePath=str(data/'identity.db'),
+           Observability__LogDirectory=str(data/'logs'), Observability__AuditDatabasePath=str(data/'audit.db'),
+           Observability__InstanceId=str(uuid.uuid4()), Observability__AuditHmacKey=base64.b64encode(secrets.token_bytes(32)).decode(),
+           GuardianAgent__Enabled='false', ASPNETCORE_URLS='http://127.0.0.1:15514', Jwt__Secret=secrets.token_hex(48),
+           Jwt__Issuer='RelaxKonOS.Server', Jwt__Audience='RelaxKonOS.Client', Certificate__StorageRoot=str(data/'certificates'))
+
+env['Modules__Docker__Enabled'] = 'true'
+for module in ('Terminal', 'Firewall', 'SystemPerformance', 'Git', 'Tailscale', 'WebServer'):
+    env[f'Modules__{module}__Enabled'] = 'false'
+token = None
+route = 'docker/container-changes/'
+name = 'rkinterrupt' + uuid.uuid4().hex
+log = open('/tmp/service.log', 'wb')
+
+
+def api(path, payload=None, expected=200):
+    connection = http.client.HTTPConnection('127.0.0.1', 15514, timeout=35)
+    try:
+        headers = {'Content-Type': 'application/json'}
+        if token:
+            headers['Authorization'] = 'Bearer ' + token
+        connection.request('POST' if payload else 'GET', '/api/v1.0/' + path,
+                           json.dumps(payload) if payload else None, headers)
+        response = connection.getresponse()
+        assert response.status == expected, (path, response.status, expected)
+        if expected == 200:
+            return json.load(response)
+    finally:
+        connection.close()
+
+
+def docker(*args):
+    return subprocess.check_output(['docker', *args], text=True, timeout=25).strip()
+
+
+def launch():
+    global token
+    token = None
+    process = subprocess.Popen([server/'RelaxKonOS.Server'], env=env, user=1101, group=1101,
+                               extra_groups=[os.stat('/run/docker.sock').st_gid], cwd=server, stdout=log, stderr=log)
+    for _ in range(200):
+        assert process.poll() is None, ('Core', process.returncode)
+        try:
+            api('docker/inventory', expected=401)
+            break
+        except OSError:
+            time.sleep(.15)
+    token = api('auth/login', dict(identifier='rktest', password=password, clientPlatform='linux',
+                                   deviceName='Container recovery', clientVersion='1.0'))['tokens']['accessToken']
+    return process
+
+
+def review():
+    return api(route+'review', dict(containerId=cid, name=name, state='running', action='stop', force=False))
+
+
+def signals():
+    return docker('logs', cid).splitlines().count('stopping')
+
+
+def check_pending():
+    with sqlite3.connect(data/'identity.db') as db:
+        pending, protected = db.execute('SELECT pending,protected_record FROM docker_container_operations WHERE operation_id=?',
+                                        (uuid.UUID(operation).hex,)).fetchone()
+        assert pending == 1 and protected and all(value.encode() not in protected for value in
+                                                 (name, cid, operation, original['review']['reviewId']))
+
+
+assert docker('image', 'inspect', 'redis:8-alpine', '--format', '{{len .Config.Volumes}}') == '0'
+helper_process = subprocess.Popen([helper, '--linux-service', '--config', config], stdout=log, stderr=log)
+core = None
+cid = None
+try:
+    for _ in range(120):
+        if ipc.is_socket():
+            break
+        assert helper_process.poll() is None, ('Helper', helper_process.returncode)
+        time.sleep(.1)
+    core = launch()
+    cid = docker('run', '--pull=never', '--network=none', '--name', name, '--label', 'rkfixture='+name,
+                 '--detach', 'redis:8-alpine', 'sh', '-c',
+                 "trap 'echo stopping; sleep 5; exit 0' TERM; echo ready; while :; do sleep .1; done")
+    assert re.fullmatch('[0-9a-f]{64}', cid)
+    assert docker('logs', cid) == 'ready'
+    original = dict(confirmed=True, review=review())
+    operation = original['review']['operationId']
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        response = pool.submit(api, route+'apply', original)
+        for _ in range(100):
+            if signals() == 1:
+                break
+            if response.done():
+                response.result()
+                raise AssertionError('Command ended before the interruption point')
+            time.sleep(.05)
+        assert signals() == 1 and not response.done()
+        check_pending()
+        core.kill()
+        core.wait(timeout=10)
+        try:
+            response.result(timeout=8)
+        except (OSError, http.client.HTTPException):
+            pass
+        else:
+            raise AssertionError('Core returned an unexpected completion')
+    assert docker('wait', cid) == '0'
+    core = launch()
+    assert helper_process.poll() is None and signals() == 1
+    receipt = api(route+'operations/'+operation)
+    assert receipt['operationId'] == operation and receipt['phase'] in ('dispatching', 'reconcile') and not receipt['success']
+    check_pending()
+    # A separate operator starts the same container. Neither a retry nor a new review may stop it.
+    assert docker('start', cid) == cid
+    assert api(route+'apply', original) == receipt
+    api(route+'apply', dict(confirmed=True, review=review()), expected=409)
+    assert signals() == 1 and docker('inspect', '--format', '{{.State.Status}}', cid) == 'running'
+    print('PASS real TERM, Core SIGKILL before receipt, protected pending record, restart, replay and duplicate blocked')
+except Exception:
+    log.flush()
+    trace = Path('/tmp/service.log').read_text(errors='ignore')
+    print(sorted(set(re.findall(r'\b[\w.]+Exception\b', trace)))[:12])
+    print(re.findall(r' at (RelaxKonOS[\w.]+)\(', trace)[-10:])
+    raise
+finally:
+    for process in (core, helper_process):
+        if process is not None and process.poll() is None:
+            process.terminate()
+            try:
+                process.wait(timeout=15)
+            except subprocess.TimeoutExpired:
+                process.kill()
+                process.wait(timeout=5)
+    if cid and re.fullmatch('[0-9a-f]{64}', cid):
+        assert docker('ps', '-aq', '--no-trunc', '--filter', 'label=rkfixture='+name) == cid
+        docker('rm', '--force', cid)
+        assert not docker('ps', '-aq', '--filter', 'label=rkfixture='+name)
