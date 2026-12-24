@@ -5,6 +5,15 @@ namespace RelaxKonOS.PrivilegedHelper;
 // Only trusted service discovery supplies the entry. No caller-controlled physical root.
 internal sealed partial class SquidLinuxSource : LinuxTrustedFiles, ISquidSource
 {
+    internal static string BinaryStamp(CancellationToken ct)
+    {
+        var binary = File.ResolveLinkTarget(SquidInstanceProbe.Binary, true)?.FullName ?? SquidInstanceProbe.Binary;
+        if (binary is not (SquidInstanceProbe.Binary or "/usr/sbin/squid-gnutls" or "/usr/sbin/squid-openssl"))
+            throw new UnauthorizedAccessException();
+        using var executable = Open(binary, false, ct);
+        return Inspect(executable, false).Stamp;
+    }
+
     public async Task<SquidSourceFile> ReadAsync(string path, int remainingBytes, CancellationToken ct)
     {
         if (!SquidNativeGraph.Safe(path)) throw new UnauthorizedAccessException();

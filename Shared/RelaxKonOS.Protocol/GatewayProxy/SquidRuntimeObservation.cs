@@ -60,6 +60,7 @@ public sealed record SquidRuntimeObservation(
         {
             Add("squid.service", sample.Service != SquidServiceState.Unknown, "service_unknown");
             Journal("squid.publication", sample.Recovery?.Publication);
+            Add("squid.listener", sample.Recovery?.Listener is SquidMarkerState.Missing or SquidMarkerState.Present, "marker_unknown");
             Journal("squid.lifecycle", sample.Recovery?.Lifecycle);
             Journal("squid.account", sample.Recovery?.Account);
             Add("squid.package", sample.PackagePending.HasValue, "package_unknown");

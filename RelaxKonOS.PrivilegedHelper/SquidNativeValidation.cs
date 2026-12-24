@@ -43,7 +43,7 @@ internal sealed partial class SquidLinuxSource
             "--unshare-net", "--unshare-ipc", "--unshare-pid", "--unshare-uts", "--cap-drop", "ALL",
             "--clearenv", "--setenv", "LC_ALL", "C", "--hostname", "squid-validator",
             "--ro-bind", "/usr", "/usr", "--symlink", "usr/lib", "/lib", "--symlink", "usr/lib64", "/lib64",
-            "--ro-bind", stagedEtc, "/etc", "--dev", "/dev", "--proc", "/proc",
+            "--ro-bind", stagedEtc, "/etc", "--dev", "/dev",
             "--dir", "/run", "--dir", "/var/log/squid", "--dir", "/var/spool/squid", "--dir", "/tmp",
             "--chdir", "/", "--", binary, "-f", entry, "-k", "parse"
         ];

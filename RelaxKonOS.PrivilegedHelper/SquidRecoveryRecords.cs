@@ -8,7 +8,6 @@ internal static partial class SquidOperations
 {
     private const string DirectoryPath = "/etc/squid";
     private const string ConfigurationPath = DirectoryPath + "/squid.conf";
-    private const string BackupPath = DirectoryPath + "/relaxkonos.previous.conf";
     private const string PendingPath = DirectoryPath + "/relaxkonos.pending";
 
     private const string PublicationDirectory = DirectoryPath + "/relaxkonos-publications";

@@ -21,8 +21,7 @@ internal sealed partial class SquidLinuxSource
         var binary = File.ResolveLinkTarget(SquidInstanceProbe.Binary, true)?.FullName ?? SquidInstanceProbe.Binary;
         if (binary is not (SquidInstanceProbe.Binary or "/usr/sbin/squid-gnutls" or "/usr/sbin/squid-openssl"))
             return new(SquidServiceState.Unknown);
-        using var executable = Open(binary, false, ct);
-        var stamp = Inspect(executable, false).Stamp;
+        var stamp = BinaryStamp(ct);
         var verifiedDefault = false;
         if (unit.Configuration == null)
         {

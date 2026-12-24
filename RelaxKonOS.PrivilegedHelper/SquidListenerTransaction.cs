@@ -3,10 +3,7 @@ using RelaxKonOS.Protocol.GatewayProxy;
 
 namespace RelaxKonOS.PrivilegedHelper;
 
-internal enum SquidCommitState { NotSubmitted, Unknown, Published, Restored }
-internal enum SquidPublishOutcome { Conflict, Denied, Invalid, ConfigurationOnly, Verified, Compensated, Reconcile }
 internal enum SquidTrial { Allow, Deny, Challenge }
-internal sealed record SquidPublishResult(SquidCommitState Commit, SquidPublishOutcome Outcome);
 internal sealed record SquidPublishIntent(Guid OperationId, string Scope, SquidListenerCheck Check,
     string CandidateHash, DateTimeOffset ExpiresAt);
 internal sealed record SquidTrialRequest(Guid Nonce, string Instance, int Port, SquidTrial Trial);
@@ -49,7 +46,7 @@ internal sealed class SquidListenerTransaction(ISquidListenerHost host, TimeProv
     private static readonly SquidPublishResult Conflict = new(SquidCommitState.NotSubmitted, SquidPublishOutcome.Conflict);
     private static readonly SquidPublishResult Invalid = new(SquidCommitState.NotSubmitted, SquidPublishOutcome.Invalid);
 
-    internal async Task<SquidPublishResult> ApplyAsync(SquidPublishIntent intent, CancellationToken ct)
+    internal async Task<SquidPublishResult> ApplyAsync(SquidPublishIntent intent, CancellationToken ct, bool reserve = false)
     {
         var state = SquidCommitState.NotSubmitted;
         var journalStarted = false;
@@ -61,27 +58,33 @@ internal sealed class SquidListenerTransaction(ISquidListenerHost host, TimeProv
             using var lease = await host.AcquireAsync(ct);
             if (!await host.AuthorizedAsync(intent, ct)) return Denied;
             using var journal = host.OpenJournal();
+            if (reserve && intent.ExpiresAt > clock.GetUtcNow())
+            {
+                try { journal.Prepare(intent); }
+                catch (IOException) { return new(SquidCommitState.Unknown, SquidPublishOutcome.Reconcile); }
+            }
             if (journal.Lookup(intent) is { } previous) return previous;
+            SquidPublishResult Reject(SquidPublishResult result) => journal.Refuse(intent, result);
             SquidPublishResult Finish(SquidPublishOutcome outcome)
             {
                 var result = new SquidPublishResult(state, outcome);
                 journal.Finish(intent, result);
                 return result;
             }
-            if (intent.ExpiresAt <= clock.GetUtcNow() || !await host.ReadyAsync(intent, ct)) return Conflict;
+            if (intent.ExpiresAt <= clock.GetUtcNow() || !await host.ReadyAsync(intent, ct)) return Reject(Conflict);
 
             var before = await host.ObserveAsync(ct);
             var check = intent.Check;
             var tree = await SquidValidationTree.BuildAsync(before, check.Instance, check.Revision, check.Order, check.DesiredPort, ct);
-            if (tree == null || tree.CandidateHash != intent.CandidateHash) return Conflict;
-            if (await host.ParseAsync(tree, ct) != SquidParseOutcome.Accepted) return Invalid;
+            if (tree == null || tree.CandidateHash != intent.CandidateHash) return Reject(Conflict);
+            if (await host.ParseAsync(tree, ct) != SquidParseOutcome.Accepted) return Reject(Invalid);
             var patch = await SquidListenerPatch.PrepareAsync(before, check.Instance, check.Revision, check.Order, check.DesiredPort, ct);
-            if (patch == null || Convert.ToHexString(SHA256.HashData(patch.Candidate)) != tree.CandidateHash) return Conflict;
+            if (patch == null || Convert.ToHexString(SHA256.HashData(patch.Candidate)) != tree.CandidateHash) return Reject(Conflict);
             var instance = before.Instance;
             var graph = before.Graph!;
             var entry = instance.Entry!;
             var original = graph.Sources[entry];
-            if (graph.Sources.Values.Any(file => string.IsNullOrWhiteSpace(file.Stamp))) return Conflict;
+            if (graph.Sources.Values.Any(file => string.IsNullOrWhiteSpace(file.Stamp))) return Reject(Conflict);
             var running = instance.State == SquidServiceState.Running;
             var auth = SquidDirectiveProjection.Create(graph).Authentication == SquidAuthenticationSource.NcsaFile;
 
@@ -95,9 +98,9 @@ internal sealed class SquidListenerTransaction(ISquidListenerHost host, TimeProv
                 revoked = !await host.AuthorizedAsync(intent, ct);
                 return !revoked && intent.ExpiresAt > clock.GetUtcNow() && !ct.IsCancellationRequested;
             }
-            if (!await Current()) return revoked ? Denied : Conflict;
-            if (running && !await VerifyAccessAsync(check.Instance, patch.PreviousPort, auth, ct)) return Invalid;
-            if (!await Current()) return revoked ? Denied : Conflict;
+            if (!await Current()) return Reject(revoked ? Denied : Conflict);
+            if (running && !await VerifyAccessAsync(check.Instance, patch.PreviousPort, auth, ct)) return Reject(Invalid);
+            if (!await Current()) return Reject(revoked ? Denied : Conflict);
             ct.ThrowIfCancellationRequested();
             journalStarted = true;
             journal.Begin(intent, instance, original);

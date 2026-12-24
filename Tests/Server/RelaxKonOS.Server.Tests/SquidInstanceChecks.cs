@@ -67,7 +67,7 @@ internal sealed class SquidInstanceChecks : ISquidSource
         var calls = 0;
         Task<SquidObservation> Observe(CancellationToken _) { calls++; return Task.FromResult(stable); }
         foreach (var invalid in new[] { request with { Path = "/etc/squid/squid.conf" }, request with { ContentBase64 = "YQ==" },
-            request with { SquidConfiguration = new(new SquidConfiguration()) }, request with { OperationId = Guid.NewGuid() },
+            request with { SquidConfiguration = new SquidConfiguration() }, request with { OperationId = Guid.NewGuid() },
             request with { Correlation = null }, request with { Correlation = CorrelationContext.Create(id, "other") } })
             Check(await SquidObservationOperation.ExecuteAsync(invalid, Observe) is { Success: false, ProblemCode: PrivilegedProblemCode.InvalidRequest },
                 "Squid observation accepted input");
@@ -97,7 +97,7 @@ internal sealed class SquidInstanceChecks : ISquidSource
             return Task.FromResult(new SquidListenerValidation(SquidParseOutcome.Accepted, new('A', 64)));
         }
         foreach (var malformed in new[] { validate with { Path = "/private" }, validate with { ContentBase64 = "YQ==" },
-            validate with { SquidConfiguration = new(new SquidConfiguration()) }, validate with { SquidListener = null },
+            validate with { SquidConfiguration = new SquidConfiguration() }, validate with { SquidListener = null },
             validate with { SquidListener = listener with { Order = 0 } }, validate with { OperationId = Guid.NewGuid() },
             validate with { SquidListener = listener with { Instance = "other" } },
             validate with { SquidListener = listener with { DesiredPort = 80 } } })

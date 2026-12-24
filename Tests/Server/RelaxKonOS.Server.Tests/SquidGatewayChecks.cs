@@ -104,15 +104,9 @@ internal static class SquidGatewayChecks
         var operation = Guid.NewGuid();
         string? stage = null;
         Task Report(string value) { stage = value; return Task.CompletedTask; }
-        Check(await service.ApplyAsync(operation, new(invalid[0]), Report, default) == "squid.configuration.invalid"
-            && helper.Requests.Count == 0 && stage is null,
-            "Invalid requests must be rejected before privilege escalation.");
-        Check(await service.ApplyAsync(operation, new(remote, true), Report, default) is null
-            && stage == SquidGatewayService.PublicationPending, "Structured apply did not record its publication checkpoint.");
-        Check(helper.Requests.Single() is { Operation: PrivilegedOperationKind.SquidApplyConfiguration, Path: null, ContentBase64: null,
-            SquidConfiguration.AdoptExistingConfiguration: true } applied && applied.OperationId == operation,
-            "The Helper must receive structured state, never caller configuration text or paths.");
-        Check(await service.ExecuteAsync(operation, (SquidServiceAction)999, Report, default) == "squid.action.invalid" && helper.Requests.Count == 1,
+        Check(!Enum.GetNames<PrivilegedOperationKind>().Contains("SquidApplyConfiguration") &&
+            typeof(SquidGatewayService).GetMethod("ApplyAsync") == null, "Full Squid replacement remains callable.");
+        Check(await service.ExecuteAsync(operation, (SquidServiceAction)999, Report, default) == "squid.action.invalid" && helper.Requests.Count == 0,
             "Unknown lifecycle verbs must fail before dispatch.");
         await service.ExecuteAsync(operation, SquidServiceAction.Reload, Report, default);
         Check(helper.Requests.Last() is { Operation: PrivilegedOperationKind.SquidTrackedLifecycle,
@@ -150,13 +144,15 @@ internal static class SquidGatewayChecks
             && helper.Requests.Last().Operation == PrivilegedOperationKind.SquidValidateConfiguration, "Native parser diagnostics must be available without applying.");
         var hash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(rendered))).ToLowerInvariant();
         helper.Result = new(true, OutputBase64: Convert.ToBase64String(JsonSerializer.SerializeToUtf8Bytes(status with { ConfigurationRevision = hash, RecoveryRequired = false })));
+        var state = new SquidConfigurationStore(paths);
+        await state.WriteAsync(new(remote, 1, 1, hash, null, operation), default);
         var restarted = new SquidGatewayService(helper, new SquidConfigurationStore(paths));
         var snapshot = (await restarted.GetConfigurationAsync(default))!;
         Check(snapshot.State.DesiredRevision == 1 && snapshot.State.PublishedRevision == 1 && snapshot.MatchesPublishedConfiguration,
             "Publication receipt and editor state must survive service recreation.");
         Check(SquidConfigurationRenderer.Preview(snapshot.State.Configuration).Configuration == rendered, "Persisted editor configuration changed.");
         helper.Result = new(false, Error: "squid.configuration.parse_failed");
-        Check(await restarted.ApplyAsync(Guid.NewGuid(), new(defaults), Report, default) == "squid.configuration.parse_failed", "Apply failure was hidden.");
+        await state.WriteAsync(new(defaults, 2, 1, hash, "squid.configuration.parse_failed", Guid.NewGuid()), default);
         helper.Result = new(true, OutputBase64: Convert.ToBase64String(JsonSerializer.SerializeToUtf8Bytes(status with { RecoveryRequired = false })));
         snapshot = (await restarted.GetConfigurationAsync(default))!;
         Check(snapshot.State.DesiredRevision == 2 && snapshot.State.PublishedRevision == 1
@@ -404,13 +400,6 @@ internal static class SquidGatewayChecks
                 OperationId: { } accountId, SquidAccountRequestIdentity: { } identity })
                 return new PrivilegedOperationResult(true, OutputBase64: Convert.ToBase64String(
                     JsonSerializer.SerializeToUtf8Bytes(new SquidAccountReceipt(accountId, identity, null))));
-            if (Result.Success && request is { Operation: PrivilegedOperationKind.SquidApplyConfiguration,
-                    OperationId: { } id, SquidConfiguration.Configuration: { } configuration })
-            {
-                var rendered = SquidConfigurationRenderer.Preview(configuration).Configuration!;
-                var hash = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(rendered)));
-                return Result with { SquidPublicationReceipt = new(id, hash, hash, true) };
-            }
             return Result;
         }
     }

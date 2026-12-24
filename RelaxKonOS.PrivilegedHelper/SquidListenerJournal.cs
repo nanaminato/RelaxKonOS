@@ -1,7 +1,4 @@
 using System.Security.Cryptography;
-using System.Text;
-using System.Text.Json;
-using System.Text.Json.Serialization;
 using RelaxKonOS.Protocol.GatewayProxy;
 using RelaxKonOS.Protocol.Privileged;
 
@@ -9,105 +6,56 @@ namespace RelaxKonOS.PrivilegedHelper;
 
 // One instance per host lease. The key is dedicated to this host and journal,
 // provisioned independently of Core. Neither reads nor retries issue new permits.
-internal sealed class SquidListenerJournal : IDisposable
+internal sealed class SquidListenerJournal : ProtectedHostJournal
 {
     internal sealed record Image(SquidPublishIntent Intent, SquidInstance Instance, SquidSourceFile Original)
     {
         public override string ToString() => "Squid recovery image";
     }
     private sealed record Receipt(SquidPublishIntent Intent, SquidPublishResult Result);
-    private static readonly JsonSerializerOptions Json = new()
-    {
-        AllowDuplicateProperties = false, RespectRequiredConstructorParameters = true,
-        UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow
-    };
     private const string Pending = "pending";
-    private const int Limit = 6 * 1024 * 1024;
-    private readonly string root;
-    private readonly Action verifyRoot;
-    private readonly Action<string>? verifyFile;
-    private readonly AesGcm cipher;
-
     internal SquidListenerJournal(string root, ReadOnlySpan<byte> key, Action verifyRoot, Action<string>? verifyFile = null)
-    {
-        if (key.Length != 32) throw new ArgumentException(nameof(key));
-        this.root = root;
-        this.verifyRoot = verifyRoot;
-        this.verifyFile = verifyFile;
-        cipher = new(key, 16);
-    }
+        : base("RelaxKonOS/Squid/listener/v1/", root, key, verifyRoot, verifyFile) { }
 
-    public void Dispose() => cipher.Dispose();
     private static string Permit(Guid id) => $"{id:N}.permit";
     private static string Final(Guid id) => $"{id:N}.receipt";
-    private static byte[] Context(string name) => Encoding.ASCII.GetBytes("RelaxKonOS/Squid/listener/v1/" + name);
-    private void Sync()
-    {
-        if (OperatingSystem.IsLinux()) LinuxDirectorySync.Flush(root);
-        verifyRoot();
-    }
 
-    private void Create<T>(string name, T value)
-    {
-        verifyRoot();
-        var plain = JsonSerializer.SerializeToUtf8Bytes(value, Json);
-        try
-        {
-            if (plain.Length > Limit) throw new IOException();
-            var bytes = new byte[28 + plain.Length];
-            RandomNumberGenerator.Fill(bytes.AsSpan(0, 12));
-            cipher.Encrypt(bytes.AsSpan(0, 12), plain, bytes.AsSpan(28), bytes.AsSpan(12, 16), Context(name));
-            var options = new FileStreamOptions { Mode = FileMode.CreateNew, Access = FileAccess.Write, Share = FileShare.None };
-            if (OperatingSystem.IsLinux()) options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
-            using (var file = new FileStream(Path.Combine(root, name), options))
-            {
-                file.Write(bytes);
-                file.Flush(true);
-            }
-            Sync();
-        }
-        finally { CryptographicOperations.ZeroMemory(plain); }
-    }
+    internal SquidPublishIntent? PendingIntent(string scope) =>
+        Read<Image>(Pending) is { } image && image.Intent.Scope == scope ? image.Intent : null;
 
-    private T? Read<T>(string name) where T : class
+    // The final authenticated receipt may already be durable when a worker stops before
+    // unlinking the recovery image. Only the next writer under the host lease may retire it.
+    private void RetireFinished()
     {
-        verifyRoot();
-        var path = Path.Combine(root, name);
-        FileStream file;
-        try
-        {
-            if ((File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0) throw new IOException();
-            verifyFile?.Invoke(path);
-            file = new(path, FileMode.Open, FileAccess.Read, FileShare.Read);
-        }
-        catch (FileNotFoundException) { verifyRoot(); return null; }
-        using (file)
-        {
-            if (file.Length is <= 28 or > Limit + 28) throw new IOException();
-            var bytes = new byte[file.Length];
-            file.ReadExactly(bytes);
-            if (file.ReadByte() != -1) throw new IOException();
-            var plain = new byte[bytes.Length - 28];
-            try
-            {
-                cipher.Decrypt(bytes.AsSpan(0, 12), bytes.AsSpan(28), bytes.AsSpan(12, 16), plain, Context(name));
-                verifyRoot();
-                return JsonSerializer.Deserialize<T>(plain, Json) ?? throw new IOException();
-            }
-            catch (Exception e) when (e is CryptographicException or JsonException) { throw new IOException(); }
-            finally { CryptographicOperations.ZeroMemory(plain); }
-        }
+        if (Read<Image>(Pending) is not { } image) return;
+        var intent = image.Intent;
+        if (intent.OperationId == Guid.Empty || image.Instance.Identity != intent.Check.Instance ||
+            Read<SquidPublishIntent>(Permit(intent.OperationId)) != null ||
+            Read<Receipt>(Final(intent.OperationId)) is not { } receipt ||
+            receipt.Intent != intent || !Terminal(receipt.Result)) throw new IOException("Squid recovery required");
+        File.Delete(Path.Combine(root, Pending));
+        Sync();
     }
 
     internal SquidPublishIntent Reserve(string scope, SquidListenerCheck check, string hash, DateTimeOffset expires)
     {
         check.OnDeserialized();
         if (string.IsNullOrWhiteSpace(scope) || scope.Length > 128 || hash.Length != 64 ||
-            !hash.All(char.IsAsciiHexDigitUpper) || Read<Image>(Pending) != null) throw new IOException();
+            !hash.All(char.IsAsciiHexDigitUpper)) throw new IOException();
         var intent = new SquidPublishIntent(Guid.NewGuid(), scope, check, hash, expires);
-        Create(Permit(intent.OperationId), intent);
+        Prepare(intent);
         if (Lookup(intent) != null) throw new IOException();
         return intent;
+    }
+
+    internal void Prepare(SquidPublishIntent intent)
+    {
+        if (intent.OperationId == Guid.Empty) throw new IOException();
+        var id = intent.OperationId;
+        if (Read<Receipt>(Final(id)) != null || Read<SquidPublishIntent>(Permit(id)) != null ||
+            Read<Image>(Pending)?.Intent.OperationId == id) return;
+        RetireFinished();
+        Create(Permit(id), intent);
     }
 
     internal SquidPublishResult? Lookup(SquidPublishIntent intent)
@@ -116,7 +64,7 @@ internal sealed class SquidListenerJournal : IDisposable
         try
         {
             var receipt = Read<Receipt>(Final(intent.OperationId));
-            if (receipt != null) return receipt.Intent == intent ? receipt.Result : unknown;
+            if (receipt != null) return receipt.Intent == intent && Terminal(receipt.Result) ? receipt.Result : unknown;
             return Read<Image>(Pending) == null && Read<SquidPublishIntent>(Permit(intent.OperationId)) == intent
                 ? null : unknown;
         }
@@ -128,7 +76,7 @@ internal sealed class SquidListenerJournal : IDisposable
         try
         {
             if (Read<Receipt>(Final(operationId)) is { } receipt &&
-                receipt.Intent.OperationId == operationId && receipt.Intent.Scope == scope)
+                receipt.Intent.OperationId == operationId && receipt.Intent.Scope == scope && Terminal(receipt.Result))
                 return receipt.Result;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
@@ -151,12 +99,26 @@ internal sealed class SquidListenerJournal : IDisposable
             !image.Original.Bytes.AsSpan().SequenceEqual(original.Bytes)) throw new IOException();
     }
 
+    private static bool Terminal(SquidPublishResult result) =>
+        result is (SquidCommitState.Published, SquidPublishOutcome.Verified or SquidPublishOutcome.ConfigurationOnly)
+            or (SquidCommitState.NotSubmitted, SquidPublishOutcome.Conflict or SquidPublishOutcome.Denied or SquidPublishOutcome.Invalid)
+            or (SquidCommitState.Restored, SquidPublishOutcome.Compensated);
+
+    internal SquidPublishResult Refuse(SquidPublishIntent intent, SquidPublishResult refusal)
+    {
+        if (refusal.Commit != SquidCommitState.NotSubmitted || !Terminal(refusal) || Lookup(intent) != null)
+            throw new IOException();
+        Create(Final(intent.OperationId), new Receipt(intent, refusal));
+        if (Lookup(intent) != refusal) throw new IOException();
+        File.Delete(Path.Combine(root, Permit(intent.OperationId)));
+        Sync();
+        return refusal;
+    }
+
     internal void Finish(SquidPublishIntent intent, SquidPublishResult result)
     {
-        if (result is not ((SquidCommitState.Published, SquidPublishOutcome.Verified or SquidPublishOutcome.ConfigurationOnly)
-            or (SquidCommitState.NotSubmitted, SquidPublishOutcome.Conflict or SquidPublishOutcome.Denied)
-            or (SquidCommitState.Restored, SquidPublishOutcome.Compensated)) ||
-            Recovery(intent) == null || Read<SquidPublishIntent>(Permit(intent.OperationId)) != null) throw new IOException();
+        if (!Terminal(result) || Recovery(intent) == null ||
+            Read<SquidPublishIntent>(Permit(intent.OperationId)) != null) throw new IOException();
         Create(Final(intent.OperationId), new Receipt(intent, result));
         if (Lookup(intent) != result) throw new IOException();
         File.Delete(Path.Combine(root, Pending));
@@ -166,9 +128,63 @@ internal sealed class SquidListenerJournal : IDisposable
 
 internal sealed partial class SquidLinuxSource
 {
-    internal static SquidListenerJournal OpenListenerJournal(ReadOnlySpan<byte> key)
+    internal static FileStream AcquireListenerLock()
     {
-        const string root = "/var/lib/relaxkonos-squid-recovery";
+        if (!OperatingSystem.IsLinux()) throw new PlatformNotSupportedException();
+        const string path = "/etc/squid/relaxkonos.lock";
+        using var parent = Open("/etc/squid", true, default);
+        try { using var existing = Open(path, false, default); }
+        catch (FileNotFoundException) { }
+        var file = new FileStream(path, new FileStreamOptions
+        {
+            Mode = FileMode.OpenOrCreate, Access = FileAccess.ReadWrite, Share = FileShare.None,
+            UnixCreateMode = (UnixFileMode)0x180
+        });
+        try
+        {
+            var stamp = Inspect(file.SafeFileHandle, false);
+            if ((stamp.Mode & 0xFFF) != 0x180) throw new IOException();
+            Recheck(path, file.SafeFileHandle, false, stamp.Stamp, default);
+            return file;
+        }
+        catch { file.Dispose(); throw; }
+    }
+
+    internal static bool ListenerPending() => ListenerMarker() != SquidMarkerState.Missing;
+
+    internal static SquidMarkerState ListenerMarker()
+    {
+        try
+        {
+            using var directory = Open(LinuxSquidListenerHost.Root, true, default);
+            if ((Inspect(directory, true).Mode & 0xFFF) != 0x1C0) return SquidMarkerState.Unknown;
+            try { using var journal = OpenListenerJournal(false); }
+            catch (FileNotFoundException) { return SquidMarkerState.Unknown; }
+            using var pending = Open(LinuxSquidListenerHost.Root + "/pending", false, default);
+            return SquidMarkerState.Present;
+        }
+        catch (FileNotFoundException) { return SquidMarkerState.Missing; }
+        catch (Exception e) when (e is UnauthorizedAccessException or IOException) { return SquidMarkerState.Unknown; }
+    }
+
+    internal static async Task<bool> ReloadListenerAsync(SquidInstance instance)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        if (await InspectInstanceAsync(timeout.Token) != instance) return false;
+        await CommandAsync("/usr/bin/systemctl", ["reload", "squid.service"], timeout.Token);
+        return await InspectInstanceAsync(timeout.Token) == instance;
+    }
+
+    internal static SquidListenerJournal OpenListenerJournal(bool create)
+    {
+        if (!OperatingSystem.IsLinux()) throw new PlatformNotSupportedException();
+        const string root = LinuxSquidListenerHost.Root;
+        if (create)
+        {
+            using var parent = Open("/var/lib", true, default);
+            Directory.CreateDirectory(root, (UnixFileMode)0x1C0);
+            LinuxDirectorySync.Flush("/var/lib");
+        }
         using var directory = Open(root, true, default);
         var initial = Inspect(directory, true);
         void Verify()
@@ -183,6 +199,16 @@ internal sealed partial class SquidLinuxSource
             using var handle = Open(path, false, default);
             if ((Inspect(handle, false).Mode & 0xFFF) != 0x180) throw new IOException();
         }
-        return new(root, key, Verify, VerifyFile);
+        const string keyPath = root + "/.journal.key";
+        try { VerifyFile(keyPath); }
+        catch (FileNotFoundException) when (create) { }
+        var key = ProtectedHostJournal.LoadOrCreateKey(keyPath);
+        try
+        {
+            Verify();
+            VerifyFile(keyPath);
+            return new(root, key, Verify, VerifyFile);
+        }
+        finally { CryptographicOperations.ZeroMemory(key); }
     }
 }

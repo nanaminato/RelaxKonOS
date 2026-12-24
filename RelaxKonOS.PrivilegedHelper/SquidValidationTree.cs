@@ -39,15 +39,18 @@ internal sealed class SquidValidationTree : ISquidSource
         return Task.FromResult<IReadOnlyList<string>>(names.Select(name => prefix + name).ToArray());
     }
 
+    internal static SquidValidationTree? Capture(SquidObservation observed) =>
+        observed is { Problem: null, Instance: { Entry: { } entry, BinaryStamp: { Length: > 0 } binary },
+            Graph: { Revision: not null } graph } && graph.Sources.ContainsKey(entry) &&
+            graph.Sources.Keys.All(path => SquidNativeGraph.Safe(path))
+            ? new SquidValidationTree(graph, entry, binary) : null;
+
     internal static async Task<SquidValidationTree?> BuildAsync(SquidObservation observed,
         string instance, string revision, int order, int desiredPort, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
-        if (observed.Problem != null || observed.Instance.Identity != instance ||
-            observed.Instance.Entry is not { } entry || observed.Instance.BinaryStamp is not { Length: > 0 } binary ||
-            observed.Graph is not { Revision: not null } graph || graph.Revision != revision ||
-            graph.Sources.Keys.Any(path => !SquidNativeGraph.Safe(path))) return null;
-        var tree = new SquidValidationTree(graph, entry, binary);
+        if (observed.Instance.Identity != instance || observed.Instance.Entry is not { } entry ||
+            observed.Graph?.Revision != revision || Capture(observed) is not { } tree) return null;
         var baseline = await SquidNativeGraph.ObserveAsync(tree, entry, ct);
         if (baseline.Revision != revision || baseline.Sources.Count != tree.files.Count) return null;
         var patch = await SquidListenerPatch.PrepareAsync(observed with { Graph = baseline }, instance,

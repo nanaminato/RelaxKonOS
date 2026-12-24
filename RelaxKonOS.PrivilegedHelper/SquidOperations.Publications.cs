@@ -1,6 +1,5 @@
 using System.Runtime.Versioning;
 using System.Security.Cryptography;
-using System.Text;
 using System.Text.Json;
 using RelaxKonOS.Protocol.GatewayProxy;
 using RelaxKonOS.Protocol.Privileged;
@@ -9,42 +8,6 @@ namespace RelaxKonOS.PrivilegedHelper;
 
 internal static partial class SquidOperations
 {
-    [SupportedOSPlatform("linux")]
-    private static async Task<PrivilegedOperationResult> RunPublicationAsync(Guid id, ApplySquidConfigurationRequest? request)
-    {
-        var preview = SquidConfigurationRenderer.Preview(request?.Configuration);
-        if (!preview.Valid) return Failure("squid.configuration.invalid", PrivilegedProblemCode.InvalidRequest);
-        var hash = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(preview.Configuration!)));
-        var path = PublicationPath(id);
-        EnsurePlainProtectedPath(path);
-        if (File.Exists(path))
-        {
-            var original = ReadPublication(path, id);
-            if (original.CandidateHash != hash || original.AdoptExisting != request!.AdoptExistingConfiguration)
-                return Failure("squid.idempotency_conflict", PrivilegedProblemCode.Conflict);
-            var observation = await ObservePublicationAsync(id);
-            return observation.SquidPublicationReceipt is { Applied: false }
-                ? Failure("squid.apply.failed_rolled_back") with { SquidPublicationReceipt = observation.SquidPublicationReceipt }
-                : observation;
-        }
-        if (File.Exists(PendingPath)) return UnknownPublication();
-        System.IO.Directory.CreateDirectory(PublicationDirectory, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
-        LinuxDirectorySync.Flush(DirectoryPath);
-        var record = new PublicationRecord(id, hash, request!.AdoptExistingConfiguration, await ReadConfigurationHashAsync(), null);
-        WritePublication(path, record, overwrite: false);
-
-        var result = await ApplyAsync(request, preview.Configuration!);
-        if (!result.Success && result.Error != "squid.apply.failed_rolled_back") return result;
-        LinuxDirectorySync.Flush(DirectoryPath);
-        var observed = await ReadConfigurationHashAsync();
-        if (observed != (result.Success ? hash : record.PreviousHash)) return UnknownPublication();
-        var receipt = new SquidPublicationReceipt(id, hash, observed, result.Success);
-        WritePublication(path, record with { Receipt = receipt }, overwrite: true);
-        File.Delete(PendingPath);
-        LinuxDirectorySync.Flush(DirectoryPath);
-        return result with { SquidPublicationReceipt = receipt };
-    }
-
     [SupportedOSPlatform("linux")]
     private static async Task<PrivilegedOperationResult> ObservePublicationAsync(Guid id)
     {

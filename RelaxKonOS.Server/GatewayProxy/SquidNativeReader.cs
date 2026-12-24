@@ -119,6 +119,12 @@ internal sealed class SquidNativeReader(IPrivilegedOperationTransport helper, IS
         var bound = await BindAsync(scope, generation, review.Intent, review.ExpiresAt, authorized, ct);
         if (bound == null || bound.Value.Review != review) return null;
         var check = bound.Value.Check;
+        return (await ValidateBoundAsync(review, check, authorized, ct))?.Report;
+    }
+
+    private async Task<(SquidListenerReport Report, string? Hash)?> ValidateBoundAsync(
+        SquidListenerReview review, SquidListenerCheck check, Func<Task<bool>> authorized, CancellationToken ct)
+    {
         var result = await helper.ExecuteAsync(new(PrivilegedOperationKind.SquidValidateListener,
             OperationId: Guid.NewGuid(), SquidListener: check), ct);
         ct.ThrowIfCancellationRequested();
@@ -126,11 +132,58 @@ internal sealed class SquidNativeReader(IPrivilegedOperationTransport helper, IS
         if (review.ExpiresAt <= clock.GetUtcNow()) return null;
         if (!result.Success || result.Version != PrivilegedOperationProtocol.Version || result.ExitCode != 0 ||
             result.ProblemCode != PrivilegedProblemCode.None || result.SquidListenerResult is not { } receipt ||
-            receipt.Request != check) return new(review, SquidParseOutcome.Unavailable);
+            receipt.Request != check) return (new(review, SquidParseOutcome.Unavailable), null);
         try { receipt.OnDeserialized(); }
-        catch (JsonException) { return new(review, SquidParseOutcome.Unavailable); }
-        return new(review, receipt.Outcome, receipt.CandidateHash == null ? null :
-            Sign(new { purpose = "squid.validate", review, receipt.CandidateHash }));
+        catch (JsonException) { return (new(review, SquidParseOutcome.Unavailable), null); }
+        return (new(review, receipt.Outcome, receipt.CandidateHash == null ? null :
+            Sign(new { purpose = "squid.validate", review, receipt.CandidateHash })), receipt.CandidateHash);
+    }
+
+    private static string ReceiptOwner(ObservationScope scope) =>
+        Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new
+        {
+            purpose = "squid.listener", scope.HostId, scope.SubjectId, scope.WorkspaceId, scope.DeviceId, scope.AppId
+        })));
+
+    internal async Task<SquidListenerReceipt?> PublishAsync(ObservationScope scope, Guid generation,
+        SquidListenerSubmission submission, Func<Task<bool>> authorized, CancellationToken ct)
+    {
+        submission.OnDeserialized();
+        var review = submission.Report.Review;
+        if (review.ExpiresAt <= clock.GetUtcNow()) return null;
+        var bound = await BindAsync(scope, generation, review.Intent, review.ExpiresAt, authorized, ct);
+        if (bound == null || bound.Value.Review != review) return null;
+        var check = bound.Value.Check;
+        var validated = await ValidateBoundAsync(review, check, authorized, ct);
+        if (validated?.Report != submission.Report || validated.Value.Hash == null) return null;
+        if (!await authorized()) throw new UnauthorizedAccessException();
+        if (review.ExpiresAt <= clock.GetUtcNow()) return null;
+        return await SendAsync(submission.OperationId, new(ReceiptOwner(scope), check, validated.Value.Hash, review.ExpiresAt),
+            authorized, ct);
+    }
+
+    internal async Task<SquidListenerReceipt> ReceiptAsync(ObservationScope scope, Guid generation,
+        SquidListenerQuery query, Func<Task<bool>> authorized, CancellationToken ct)
+    {
+        query.OnDeserialized();
+        RequireScope(scope, generation, ct);
+        if (!await authorized()) throw new UnauthorizedAccessException();
+        return await SendAsync(query.OperationId, new(ReceiptOwner(scope)), authorized, ct);
+    }
+
+    private async Task<SquidListenerReceipt> SendAsync(Guid id, SquidListenerCommand command,
+        Func<Task<bool>> authorized, CancellationToken ct)
+    {
+        var verb = command.Check == null ? PrivilegedOperationKind.SquidListenerReceipt : PrivilegedOperationKind.SquidPublishListener;
+        var result = await helper.ExecuteAsync(new(verb, OperationId: id, SquidPublication: command), ct);
+        ct.ThrowIfCancellationRequested();
+        if (!await authorized()) throw new UnauthorizedAccessException();
+        if (!result.Success || result.Version != PrivilegedOperationProtocol.Version || result.ExitCode != 0 ||
+            result.ProblemCode != PrivilegedProblemCode.None || result.SquidListenerReceipt is not { } receipt ||
+            receipt.OperationId != id) throw new IOException();
+        try { receipt.OnDeserialized(); }
+        catch (JsonException) { throw new IOException(); }
+        return receipt;
     }
 
     internal async Task<SquidListenerReview?> PreviewAsync(ObservationScope scope, Guid generation,

@@ -15,7 +15,7 @@ internal static partial class SquidOperations
     };
 
     // Inspect journals separately: failure in one domain cannot erase a positive marker in another.
-    internal static async Task<SquidRecoveryInventory> InspectRecoveryAsync(ISquidSource source, CancellationToken ct)
+    internal static async Task<SquidRecoveryInventory> InspectRecoveryAsync(ISquidSource source, SquidMarkerState listener, CancellationToken ct)
     {
         var file = SquidPublicationMatch.Unknown;
         PublicationRecord? pending = null;
@@ -65,7 +65,7 @@ internal static partial class SquidOperations
             return true;
         });
         ct.ThrowIfCancellationRequested();
-        return new(publication, lifecycle, account, file);
+        return new(publication, lifecycle, account, file, listener);
 
         async Task<SquidRecoveryEvidence> InspectAsync(string directory, string markerPath, Func<Guid, byte[], bool> completed)
         {

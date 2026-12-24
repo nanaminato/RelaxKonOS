@@ -11,7 +11,7 @@ internal static class SquidObservationOperation
         request.Correlation.OperationId == id && request.Correlation.Action == "privileged.operation";
 
     internal static async Task<PrivilegedOperationResult> RuntimeAsync(PrivilegedOperationRequest request,
-        Func<CancellationToken, Task<SquidInstance>> inspect, ISquidSource source, Func<bool> packagePending)
+        Func<CancellationToken, Task<SquidInstance>> inspect, ISquidSource source, Func<SquidMarkerState> marker, Func<bool> packagePending)
     {
         if (!Valid(request, PrivilegedOperationKind.SquidObserveRuntime))
             return new(false, 64, ProblemCode: PrivilegedProblemCode.InvalidRequest);
@@ -32,7 +32,7 @@ internal static class SquidObservationOperation
 
         SquidRecoveryInventory? recovery = null;
         bool? package = null;
-        try { recovery = await SquidOperations.InspectRecoveryAsync(source, ct).WaitAsync(ct); }
+        try { recovery = await SquidOperations.InspectRecoveryAsync(source, marker(), ct).WaitAsync(ct); }
         catch (Exception e) when (e is OperationCanceledException or DllNotFoundException or EntryPointNotFoundException
             or PlatformNotSupportedException) { }
         try { if (!ct.IsCancellationRequested) package = packagePending(); }

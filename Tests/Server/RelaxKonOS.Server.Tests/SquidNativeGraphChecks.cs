@@ -190,7 +190,8 @@ internal sealed class SquidNativeGraphChecks : ISquidSource
         var args = command.ArgumentList.ToArray();
         Check(command.FileName == "/usr/bin/bwrap" && !command.UseShellExecute && command.RedirectStandardInput &&
             args.Contains("--unshare-net") && args.Contains("--unshare-user") && args.Contains("--die-with-parent") &&
-            !args.Contains("--bind") && !args.Contains("/etc/squid") &&
+            !args.Contains("--bind") && !args.Contains("/etc/squid") && !args.Contains("--proc") &&
+            !args.Contains("/proc") && args.Contains("--unshare-pid") &&
             args[(Array.IndexOf(args, "/run/test-fixture") - 1)..].Take(3).SequenceEqual(["--ro-bind", "/run/test-fixture", "/etc"]) &&
             args.TakeLast(6).SequenceEqual(["--", "/usr/sbin/squid-gnutls", "-f", Main, "-k", "parse"]),
             "Native validation escaped the isolated read-only tree");

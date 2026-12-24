@@ -1,0 +1,550 @@
+"""Private boot only. Exercise released Core, PAM, Helper IPC, Squid and systemd together."""
+import base64
+import http.client
+import json
+import os
+from pathlib import Path
+import secrets
+import socket
+import subprocess
+import time
+import uuid
+
+assert Path('/run/systemd/container').read_text().strip() == 'systemd-nspawn'
+assert Path('/proc/1/comm').read_text().strip() == 'systemd'
+assert {i[1] for i in socket.if_nameindex()} == {'lo'}
+assert Path('/etc/squid/squid.conf').read_text().startswith('http_port 127.0.0.1:12345\n')
+server = Path('/opt/server')
+helper = Path('/opt/privileged-helper/RelaxKonOS.PrivilegedHelper')
+data = server / 'data'
+data.mkdir(mode=0o700)
+os.chown(data, 1101, 1101)
+password = secrets.token_hex(32)
+hashed = subprocess.check_output(['openssl', 'passwd', '-6', '-stdin'], input=password + '\n', text=True).strip()
+with open('/etc/shadow', 'x') as shadow:
+    os.fchmod(shadow.fileno(), 0o600)
+    shadow.write('root:!:20000:0:99999:7:::\nrktest:' + hashed + ':20000:0:99999:7:::\n')
+config = Path('/etc/relaxkonos/privileged-helper.json')
+ipc = Path('/run/relaxkonos/privileged.sock')
+ipc.parent.mkdir(mode=0o750)
+with config.open('x') as stream:
+    os.fchmod(stream.fileno(), 0o600)
+    json.dump(dict(socketPath=str(ipc), socketGroupId=1101, allowedUids=[1101], maximumConcurrentRequests=8), stream)
+env = dict(PATH='/usr/sbin:/usr/bin:/sbin:/bin', HOME=str(data), DOTNET_ENVIRONMENT='Production',
+           Server__Mode='system', Identity__LinuxPamTransport='helper', Privileges__Backend='helper',
+           PrivilegedHelper__SocketPath=str(ipc), Storage__Provider='sqlite', Storage__DatabasePath=str(data/'identity.db'),
+           Observability__LogDirectory=str(data/'logs'), Observability__AuditDatabasePath=str(data/'audit.db'),
+           Observability__InstanceId=str(uuid.uuid4()), Observability__AuditHmacKey=base64.b64encode(secrets.token_bytes(32)).decode(),
+           GuardianAgent__Enabled='false', ASPNETCORE_URLS='http://127.0.0.1:15514', Jwt__Secret=secrets.token_hex(48),
+           Jwt__Issuer='RelaxKonOS.Server', Jwt__Audience='RelaxKonOS.Client', Certificate__StorageRoot=str(data/'certificates'))
+subscription = Path('/opt/subscription-systemd-live.py').exists()
+if subscription:
+    env['SSL_CERT_FILE'] = '/opt/feed.crt'
+ufw = Path('/opt/ufw-systemd-live.py').exists()
+samba = Path('/opt/samba-systemd-live.py').exists()
+nginx = not samba and Path('/opt/nginx-fixture').exists()
+for module in ('Terminal', 'Firewall', 'SystemPerformance', 'Git', 'Tailscale', 'Docker', 'WebServer'):
+    if (module == 'WebServer' and nginx) or (module == 'Firewall' and ufw):
+        continue
+    env[f'Modules__{module}__Enabled'] = 'false'
+route = 'webservers/native' if nginx else 'gateway-proxy/squid/native/'
+if subscription:
+    route = 'proxy/'
+if ufw:
+    route = 'firewall/'
+if samba:
+    route = 'file-services/smb/'
+    with open('/etc/shadow', 'a') as shadow:
+        shadow.write('rkserver:!:20000:0:99999:7:::\n')
+    env['PrivilegedHelper__HelperPath'] = str(helper)
+    env['PrivilegedHelper__SudoPath'] = '/usr/bin/sudo'
+token = None
+
+
+def check(message):
+    with open('/opt/result', 'a') as out:
+        print('PASS', message, file=out)
+
+
+def api(path, payload=None, expected=200, method=None):
+    client = http.client.HTTPConnection('127.0.0.1', 15514, timeout=40)
+    try:
+        headers = {'Content-Type': 'application/json'}
+        if token:
+            headers['Authorization'] = 'Bearer ' + token
+        client.request(method or ('POST' if payload is not None else 'GET'), '/api/v1.0/' + path,
+                       json.dumps(payload) if payload is not None else None, headers)
+        response = client.getresponse()
+        if response.status == 500:
+            import re
+            stack = Path('/opt/private.log').read_text(errors='replace')
+            print('exceptions', re.findall(r'[A-Za-z.]+Exception\b',stack)[-8:])
+            print('frames',re.findall(r'at (RelaxKonOS\.[\w.+<>]+)\(',stack)[-14:])
+        if subscription and response.status == 400 and expected != 400:
+            print('subscription problem', json.load(response).get('title'))
+        assert response.status == expected, (path, response.status, expected)
+        if expected in (200,201):
+            if path.startswith(route) and not samba and not subscription:
+                assert 'no-store' in response.getheader('Cache-Control', '').lower()
+            return json.load(response)
+    finally:
+        client.close()
+
+
+def start():
+    global token
+    token = None
+    daemon = subprocess.Popen([helper, '--linux-service', '--config', config], stdout=log, stderr=log)
+    for _ in range(100):
+        if ipc.is_socket():
+            break
+        assert daemon.poll() is None, ('Helper', daemon.returncode)
+        time.sleep(.1)
+    core = subprocess.Popen([server/'RelaxKonOS.Server'], env=env, user=1101, group=1101, extra_groups=[],
+                            cwd=server, stdout=log, stderr=log)
+    for _ in range(180):
+        assert core.poll() is None, ('Core', core.returncode)
+        try:
+            api('proxy/subscriptions' if subscription else route if nginx else route + 'status', expected=401)
+            break
+        except OSError:
+            time.sleep(.15)
+    token = api('auth/login', dict(identifier='rktest', password=password, clientPlatform='linux',
+                                  deviceName='Native acceptance', clientVersion='1.0'))['tokens']['accessToken']
+    return core, daemon
+
+
+def stop():
+    for process in processes:
+        process.terminate()
+        process.wait(timeout=15)
+
+
+def controller(*args):
+    return subprocess.check_output(['systemctl', *args, 'squid.service'], text=True, timeout=25).strip()
+
+
+def prepare(before, after, running):
+    config = api(route + 'configuration')
+    if config['service'] == 'unknown':
+        print(controller('show', '--all', '--property=Id,LoadState,ActiveState,MainPID,InvocationID,NeedDaemonReload,RootDirectory,RootImage,ExecStart'))
+    assert config['service'] == ('running' if running else 'stopped'), config['service']
+    assert config['directives']['summary']['outcome'] == 'complete'
+    value = config['directives']['items'][0]
+    assert value['value']['port'] == before
+    review = api(route + 'listener/preview', dict(instanceRef=config['instanceRef'], resourceKey=value['resourceKey'],
+                 expectedRevision=config['revision'], desiredPort=after))
+    assert review['previousPort'] == before and review['running'] == running
+    report = api(route + 'listener/validate', review)
+    assert report['outcome'] == 'accepted', report['outcome']
+    return dict(report=report, confirmed=True)
+
+
+def apply(submission, expected):
+    result = api(route + 'listener/apply', submission)
+    assert result['result']['outcome'] == expected, result['result']
+    assert result['operationId'] == str(uuid.UUID(submission['report']['validationId'][:32]))
+    return result
+
+
+def verify_publications(root, marker):
+    folder = root/'conf.d/relaxkonos.d'
+    folder.mkdir()
+    anchor = root/'conf.d/relaxkonos.conf'
+    anchor.write_text('# Managed by RelaxKonOS. Do not edit.\n# RelaxKonOS-owned Nginx integration anchor.\n'
+                      'include /etc/nginx/conf.d/relaxkonos.d/*.conf;\n')
+    subprocess.run(['systemctl', 'start', 'nginx.service'], check=True, timeout=25)
+    server, = api('webservers/discover', {})
+    base = 'webservers/' + server['id']
+    api(base + '/sites', expected=404)
+    api(base + '/sites', dict(name='retired'), 404)
+    endpoint = base + '/publication-records'
+    empty = api(endpoint)
+    assert empty['records'] == [] and len(empty['revision']) == 64
+    site = dict(id='published', name='Managed', bindings=[dict(domain='published.example.test', port=18085)],
+                rootPath='/var/www/site')
+    intent = dict(expectedRevision=empty['revision'], definition=site)
+    api(endpoint + '/preview', dict(definition=site), 428)
+    def plan(change):
+        reviewed = api(endpoint + '/preview', change)
+        assert reviewed['expectedRevision'] == change['expectedRevision'] and reviewed['siteId'] == 'published'
+        return dict(confirmed=True, intent=change, review=reviewed)
+    change = plan(intent)
+    commit = endpoint + '/commit'
+    api(commit, dict(change, confirmed=False), 400)
+    api(commit, dict(change, intent=dict(intent, definition=dict(site, grantNginxReadAccess=True))), 409)
+    config = folder/'published.conf'
+    assert not config.exists()
+    result = api(commit, change)
+    assert result['record']['id'] == 'published' and result['withdrawn'] is False
+    api(commit, change, 409)
+    for _ in range(60):
+        try:
+            client = http.client.HTTPConnection('127.0.0.1', 18085, timeout=2)
+            client.request('GET', '/probe', headers={'Host':'published.example.test'})
+            response = client.getresponse()
+            if response.status == 200 and response.read() == marker:
+                break
+        except OSError:
+            pass
+        finally:
+            client.close()
+        time.sleep(.1)
+    else:
+        raise AssertionError('published virtual host unavailable')
+    check('managed publication review, ACL tamper rejection, retired routes, HTTP probe and replay refusal')
+    snapshot = api(endpoint)
+    record, = snapshot['records']
+    assert record == result['record'] and snapshot['revision'] != empty['revision']
+    update = dict(expectedRevision=snapshot['revision'], definition=dict(site, expectedUpdatedAt=record['updatedAt'], name='Updated'))
+    change = plan(update)
+    pristine = config.read_bytes()
+    edited = pristine + b'# preserve this external edit\n'
+    config.write_bytes(edited)
+    drift = api(endpoint)
+    assert drift['records'] == [record] and drift['revision'] is None
+    api(commit, change, 409)
+    api(endpoint + '/preview', update, 409)
+    assert config.read_bytes() == edited
+    config.write_bytes(pristine)
+    update['expectedRevision'] = api(endpoint)['revision']
+    result = api(commit, plan(update))
+    assert result['record']['name'] == 'Updated'
+    snapshot = api(endpoint)
+    record, = snapshot['records']
+    withdrawal = dict(expectedRevision=snapshot['revision'], withdrawId='published', withdrawUpdatedAt=record['updatedAt'])
+    change = plan(withdrawal)
+    assert api(commit, change)['withdrawn'] is True
+    assert api(endpoint)['records'] == [] and not config.exists() and Path('/var/www/site/probe').read_bytes() == marker
+    check('external edit retained, no writable revision on drift, updated publication withdrawn without removing site data')
+    subprocess.run(['systemctl', 'stop', 'nginx.service'], check=True, timeout=25)
+    anchor.unlink()
+    (folder/'sites.json').unlink()
+    folder.rmdir()
+
+
+def verify_nginx():
+    global processes, token
+    def service(*args):
+        return subprocess.check_output(['systemctl', *args, 'nginx.service'], text=True, timeout=25).strip()
+
+    def fetch(host, expected):
+        client = http.client.HTTPConnection('127.0.0.1', 18084, timeout=4)
+        try:
+            client.request('GET', '/probe', headers={'Host': host})
+            response = client.getresponse()
+            assert response.status == 200 and response.read() == expected
+        finally:
+            client.close()
+
+    def discover(state):
+        inventory = api(route)
+        assert inventory['summary']['outcome'] == 'complete', inventory['summary']
+        item, = inventory['items']
+        assert item['processState'] == state
+        return route + '/' + item['instanceRef'] + '/sites'
+
+    Path('/etc/hosts').write_text('127.0.0.1 localhost ' + socket.gethostname() + '\n')
+    subprocess.run(['/usr/bin/sudo', '-n', '-l', '-U', 'rktest', '-u', 'root', '--', helper], check=True)
+    root = Path('/etc/nginx')
+    (root/'nginx.conf').write_text('''user www-data;
+worker_processes 1;
+pid /run/nginx.pid;
+events {}
+http {
+  access_log off;
+  include /etc/nginx/conf.d/*.conf;
+  include /etc/nginx/sites-enabled/*;
+}
+''')
+    (root/'conf.d/default.conf').write_text('''server {
+  listen 127.0.0.1:18084;
+  server_name control.example.test;
+  root /var/www/control;
+}
+''')
+    path = root/'sites-available/site'
+    path.write_text('''# preserved comment
+server {
+  listen 127.0.0.1:18084;
+  server_name original.example.test;
+  root /var/www/site;
+}
+''')
+    link = root/'sites-enabled/site'
+    link.symlink_to('../sites-available/site')
+    original = path.read_bytes()
+    control = secrets.token_hex(24).encode()
+    site = secrets.token_hex(24).encode()
+    Path('/var/www/control/probe').write_bytes(control)
+    Path('/var/www/site/probe').write_bytes(site)
+    stopped = discover('stopped')
+    assert len(api(stopped)['items']) == 2
+    service('start')
+    pid = service('show', '-p', 'MainPID', '--value')
+    assert int(pid) > 1
+    api(stopped, expected=404)
+    current = discover('running')
+    graph = api(current)
+    assert graph['summary']['outcome'] == 'complete' and len(graph['items']) == 2
+    assert [item['names'][0]['value'] for item in graph['items']] == ['control.example.test','original.example.test']
+    assert all(item['roots'][0]['value'] is None for item in graph['items'])
+    assert '/var/www' not in json.dumps(graph)
+    fetch('original.example.test', site)
+    fetch('other.example.test', control)
+    check('stopped and running discovery, two unregistered sites, real virtual host routing')
+    link.unlink()
+    link.symlink_to('/etc/passwd')
+    partial = api(current)
+    assert partial['summary']['outcome'] == 'partial' and partial['revision'] is None
+    assert len(partial['items']) == 1 and 'rktest' not in json.dumps(partial)
+    fetch('original.example.test', site)
+    link.unlink()
+    link.symlink_to(path)
+    assert api(current)['revision'] != graph['revision']
+    path.write_bytes(original.replace(b'original.example.test', b'changed.example.test'))
+    changed = api(current)
+    assert changed['items'][1]['names'][0]['value'] == 'changed.example.test'
+    fetch('changed.example.test', control)
+    fetch('original.example.test', site)
+    check('link escape refused, partial coverage, external edits seen before runtime reload')
+    service('reload')
+    for _ in range(40):
+        try:
+            fetch('changed.example.test', site)
+            fetch('original.example.test', control)
+            break
+        except AssertionError:
+            time.sleep(.1)
+    else:
+        raise AssertionError('new configuration not serving')
+    stop()
+    processes = start()
+    api(current, expected=404)
+    after = discover('running')
+    assert api(after)['items'][1]['names'][0]['value'] == 'changed.example.test'
+    assert service('show', '-p', 'MainPID', '--value') == pid
+    fetch('changed.example.test', site)
+    check('external systemd reload, same master, new login rejects previous reference and discovers sites')
+    import hashlib
+    service('stop')
+    link.unlink()
+    (root/'nginx.conf').write_text((root/'nginx.conf').read_text().replace('  include /etc/nginx/sites-enabled/*;\n',''))
+    verify_publications(root, site)
+    target = root/'conf.d/site.conf'
+    target.write_bytes(original)
+    target.chmod(0o640)
+    rules = root/'relaxkonos-publish.json'
+    policy = dict(Target='site.conf', Control='default.conf', Port=18084,
+                  First='original.example.test', Second='changed.example.test', DefaultHost='control.example.test',
+                  Path='/probe', SiteSha256=hashlib.sha256(site).hexdigest(), ControlSha256=hashlib.sha256(control).hexdigest())
+    def review(state, name, enabled=True):
+        endpoint = discover(state)
+        snapshot = api(endpoint)
+        assert snapshot['summary']['outcome'] == 'complete'
+        row = snapshot['items'][1]
+        assert any(action['action'] == 'previewName' and action['availability'] == 'allowed'
+                   for action in row['actions']) == enabled, row['actions']
+        change = dict(kind='update', expectedRevision=snapshot['revision'], siteRef=row['siteRef'],
+                      changes=[dict(kind='serverName', fieldRef=row['names'][0]['fieldRef'], name=name)])
+        api(endpoint + '/preview', dict(change, expectedRevision=None), 428)
+        if not enabled:
+            api(endpoint + '/preview', change, 409)
+            return
+        preview = api(endpoint + '/preview', change)
+        assert preview['requiresReload'] == (state == 'running') and preview['expectedRevision'] == snapshot['revision']
+        assert preview['differences'][0]['after'] == name
+        return endpoint, dict(operationId=str(uuid.uuid4()), reviewId=preview['reviewId'], intent=change)
+    review('stopped', policy['Second'], False)
+    rules.write_text(json.dumps(policy))
+    rules.chmod(0o600)
+    endpoint, stale = review('stopped', policy['Second'])
+    target.write_bytes(original + b'# external edit\n')
+    api(endpoint, stale, 409)
+    assert target.read_bytes() == original + b'# external edit\n'
+    target.write_bytes(original)
+    check('no host policy and stale reviewed revision both refuse writes')
+    def publish(state, name):
+        url, request = review(state, name)
+        api(url, dict(request, reviewId='nr_' + '0'*80, operationId=str(uuid.uuid4())), 409)
+        response = api(url, request)
+        assert response['outcome'] == ('verified' if state == 'running' else 'diskVerified'), response
+        assert response['operationId'] == request['operationId']
+        assert target.stat().st_mode & 0o777 == 0o640
+        assert target.read_bytes() == original.replace(policy['First'].encode(), name.encode())
+        inode = target.stat().st_ino
+        assert api(url, request) == response and target.stat().st_ino == inode
+        assert api(route + '/operations/' + request['operationId']) == response
+        api(url, dict(request, reviewId='nr_' + '0'*80), 409)
+        assert target.stat().st_ino == inode
+        return response
+    first = publish('stopped', policy['Second'])
+    assert service('show','-p','ActiveState','--value') == 'inactive'
+    check('stopped atomic publication, mode 0640, exact diff, idempotent replay')
+    service('start')
+    pid = service('show', '-p', 'MainPID', '--value')
+    fetch(policy['Second'],site)
+    fetch(policy['First'],control)
+    endpoint, failed = review('running',policy['First'])
+    Path('/var/www/site/probe').write_bytes(b'wrong')
+    api(endpoint, failed, 422)
+    assert policy['Second'].encode() in target.read_bytes()
+    Path('/var/www/site/probe').write_bytes(site)
+    second = publish('running',policy['First'])
+    fetch(policy['First'],site)
+    fetch(policy['Second'],control)
+    fetch(policy['DefaultHost'],control)
+    assert target.read_bytes() == original
+    check('failed control evidence prevents exchange, live reboot-free reload verifies three Host routes')
+    stop()
+    processes = start()
+    for response in (first,second):
+        assert api(route + '/operations/' + response['operationId']) == response
+    assert service('show','-p','MainPID','--value') == pid
+    ledger = Path('/var/lib/relaxkonos-nginx-recovery')
+    assert ledger.stat().st_mode & 0o777 == 0o700 and not (ledger/'pending').exists()
+    assert all(p.stat().st_mode & 0o777 == 0o600 and b'original.example.test' not in p.read_bytes()
+               for p in ledger.iterdir())
+    check('PAM relogin, Core and Helper restart, encrypted receipt replay and unchanged master')
+    key = ledger/'.journal.key'
+    key.rename(ledger/'held.key')
+    try:
+        unknown = api(route + '/operations/' + second['operationId'])
+        assert unknown['outcome'] == 'unconfirmed' and not key.exists(), unknown
+    finally:
+        (ledger/'held.key').rename(key)
+    assert api(route + '/operations/' + second['operationId']) == second
+    check('missing key reports unconfirmed without silently creating a replacement')
+
+    # Leave a deterministic window between the distribution reload and systemctl returning.
+    drop = Path('/etc/systemd/system/nginx.service.d/interrupt.conf')
+    drop.write_text('[Service]\nExecReload=/usr/bin/sleep 5\n')
+    subprocess.run(['systemctl','daemon-reload'], check=True)
+    url, request = review('running',policy['Second'])
+    import threading
+    def publish_in_background():
+        client = http.client.HTTPConnection('127.0.0.1',15514,timeout=40)
+        try:
+            client.request('POST','/api/v1.0/' + url, json.dumps(request),
+                           {'Authorization':'Bearer ' + token, 'Content-Type':'application/json'})
+            response = client.getresponse()
+            response.read()
+            response_codes.append(response.status)
+        finally:
+            client.close()
+    response_codes = []
+    thread = threading.Thread(target=publish_in_background)
+    thread.start()
+    for _ in range(200):
+        if (ledger/'pending').is_file() and target.read_bytes() != original:
+            try:
+                fetch(policy['Second'], site)
+                fetch(policy['First'], control)
+                break
+            except AssertionError:
+                pass
+        time.sleep(.05)
+    else:
+        raise AssertionError('no reload window')
+    core,daemon = processes
+    daemon.kill()
+    daemon.wait(timeout=8)
+    thread.join(timeout=45)
+    assert not thread.is_alive() and response_codes == [502], response_codes
+    assert (ledger/'pending').is_file()
+    assert b'original.example.test' not in (ledger/'pending').read_bytes()
+    core.terminate()
+    core.wait(timeout=15)
+    ipc.unlink(missing_ok=True)
+    processes = start()
+    for _ in range(100):
+        if service('show','-p','ActiveState','--value') == 'active':
+            break
+        time.sleep(.1)
+    uncertain = api(route + '/operations/' + request['operationId'])
+    assert uncertain['outcome'] == 'recoveryRequired' and uncertain['switched'] is None
+    inode = target.stat().st_ino
+    again, replacement = review('running',policy['First'])
+    assert api(again,replacement)['outcome'] == 'unconfirmed'
+    assert target.stat().st_ino == inode and (ledger/'pending').is_file()
+    fetch(policy['Second'],site)
+    assert service('show','-p','MainPID','--value') == pid
+    check('Helper SIGKILL during reload leaves encrypted evidence, no retry, new change blocked')
+
+
+
+
+with open('/opt/private.log', 'xb') as log:
+    os.fchmod(log.fileno(), 0o600)
+    processes = start()
+    check('private system boot, non-root Core, PAM and Helper socket')
+    if Path('/opt/frp-systemd-live.py').is_file():
+        exec(compile(Path('/opt/frp-systemd-live.py').read_bytes(), '/opt/frp-systemd-live.py', 'exec'))
+        stop()
+        check('systemd frp acceptance')
+        raise SystemExit(0)
+    if subscription:
+        exec(compile(Path('/opt/subscription-systemd-live.py').read_bytes(), '/opt/subscription-systemd-live.py', 'exec'))
+        stop()
+        check('systemd subscription acceptance')
+        raise SystemExit(0)
+    if ufw:
+        exec(compile(Path('/opt/ufw-systemd-live.py').read_bytes(), '/opt/ufw-systemd-live.py', 'exec'))
+        stop()
+        check('systemd ufw acceptance')
+        raise SystemExit(0)
+    if samba:
+        exec(compile(Path('/opt/samba-systemd-live.py').read_bytes(), 'samba-systemd-live.py', 'exec'))
+        stop()
+        check('systemd samba acceptance')
+        raise SystemExit(0)
+    if nginx:
+        verify_nginx()
+        stop()
+        check('systemd nginx acceptance')
+        raise SystemExit(0)
+    change = prepare(12345, 12346, False)
+    api(route + 'listener/apply', dict(change, confirmed=False), 400)
+    stopped = apply(change, 'configurationOnly')
+    assert controller('show', '-p', 'ActiveState', '--value') == 'inactive'
+    api(route + 'listener/apply', change, 409)
+    check('stopped conditional publication, explicit confirmation and stale rejection')
+    controller('start')
+    pid = controller('show', '-p', 'MainPID', '--value')
+    assert int(pid) > 1
+    blocked = prepare(12346, 12347, True)
+    refusal = apply(blocked, 'invalid')
+    assert Path('/etc/squid/squid.conf').read_text().startswith('http_port 127.0.0.1:12346\n')
+    check('missing probe consent prevents online write')
+    Path('/etc/squid/relaxkonos-probe.enabled').write_text('loopback 18081 18082 18083\n')
+    assert apply(blocked, 'invalid') == refusal
+    change = prepare(12346, 12345, True)
+    receipt = apply(change, 'verified')
+    assert controller('show', '-p', 'MainPID', '--value') == pid
+    with socket.create_connection(('127.0.0.1', 12345), 2):
+        pass
+    with socket.socket() as old:
+        assert old.connect_ex(('127.0.0.1', 12346)) != 0
+    check('systemctl reload, new listener, old port closed, same master and witnessed 200/403')
+    stop()
+    processes = start()
+    for item in (stopped, refusal, receipt):
+        assert api(route + 'listener/receipt', dict(operationId=item['operationId'])) == item
+    assert controller('show', '-p', 'MainPID', '--value') == pid
+    assert api(route + 'status')['recovery']['listener'] == 'missing'
+    ledger = Path('/var/lib/relaxkonos-squid-recovery')
+    assert ledger.stat().st_mode & 0o777 == 0o700
+    assert all(p.stat().st_mode & 0o777 == 0o600 for p in ledger.iterdir())
+    key = ledger / '.journal.key'
+    key.rename(ledger / 'held.key')
+    try:
+        assert api(route + 'status')['recovery']['listener'] == 'unknown'
+        assert api(route + 'listener/receipt',dict(operationId=receipt['operationId']))['result']['outcome'] == 'reconcile'
+        assert not key.exists()
+    finally:
+        (ledger / 'held.key').rename(key)
+    assert api(route + 'listener/receipt',dict(operationId=receipt['operationId'])) == receipt
+    check('missing key prevents positive receipt or silent reinitialization')
+    check('receipt lookup across Core and Helper restart and new login')
+    stop()
+    check('systemd squid acceptance')

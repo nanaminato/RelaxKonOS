@@ -34,7 +34,7 @@ internal sealed class SquidRecoveryProbeChecks : ISquidSource
         async Task<SquidRecoveryInventory> Inspect()
         {
             var before = JsonSerializer.Serialize(source.files);
-            var result = await SquidOperations.InspectRecoveryAsync(source, default);
+            var result = await SquidOperations.InspectRecoveryAsync(source, SquidMarkerState.Present, default);
             result.OnDeserialized();
             if (before != JsonSerializer.Serialize(source.files)) throw new Exception("Squid recovery wrote files");
             return result;
@@ -73,17 +73,17 @@ internal sealed class SquidRecoveryProbeChecks : ISquidSource
         var probes = 0;
         Task<SquidInstance> Service(CancellationToken _) =>
             Task.FromResult(new SquidInstance(SquidServiceState.Running, Root + "squid.conf", ++probes == 1 ? hash.ToUpperInvariant() : old.ToUpperInvariant()));
-        var denied = await SquidObservationOperation.RuntimeAsync(request with { Path = Root }, Service, source, () => true);
+        var denied = await SquidObservationOperation.RuntimeAsync(request with { Path = Root }, Service, source, () => SquidMarkerState.Present, () => true);
         Check(!denied.Success && probes == 0, "Runtime request allowed paths");
-        var runtime = await SquidObservationOperation.RuntimeAsync(request, Service, source, () => throw new IOException());
+        var runtime = await SquidObservationOperation.RuntimeAsync(request, Service, source, () => SquidMarkerState.Present, () => throw new IOException());
         Check(runtime.SquidRuntime is { Service: SquidServiceState.Unknown, PackagePending: null, Instance: null } &&
             runtime.SquidRuntime.Recovery == mixed && probes == 2, "Restart or package failure hid usable recovery evidence");
-        var stable = await SquidObservationOperation.RuntimeAsync(request, Service, source, () => true);
+        var stable = await SquidObservationOperation.RuntimeAsync(request, Service, source, () => SquidMarkerState.Present, () => true);
         Check(JsonSerializer.Deserialize<PrivilegedOperationResult>(JsonSerializer.Serialize(stable))?.SquidRuntime is
-            { Service: SquidServiceState.Running, PackagePending: true, Recovery.Account.Journal: SquidJournalState.Conflict },
+            { Service: SquidServiceState.Running, PackagePending: true, Recovery.Listener: SquidMarkerState.Present, Recovery.Account.Journal: SquidJournalState.Conflict },
             "Runtime IPC lost recovery state");
         var unsupported = await SquidObservationOperation.RuntimeAsync(request,
-            _ => Task.FromResult(new SquidInstance(SquidServiceState.Unsupported)), source, () => throw new Exception("Package read"));
+            _ => Task.FromResult(new SquidInstance(SquidServiceState.Unsupported)), source, () => SquidMarkerState.Present, () => throw new Exception("Package read"));
         Check(unsupported.SquidRuntime is { Service: SquidServiceState.Unsupported, Recovery: null },
             "Unsupported platform scanned Linux journals");
         var wire = JsonSerializer.Serialize(mixed);
@@ -103,7 +103,7 @@ internal sealed class SquidRecoveryProbeChecks : ISquidSource
         source.overflow = true;
         Check((await Inspect()).Publication is { Journal: SquidJournalState.Unknown, Marker: SquidMarkerState.Unknown },
             "Scan limit or denied marker treated as absent");
-        try { await SquidOperations.InspectRecoveryAsync(source, new CancellationToken(true)); throw new Exception("Ignored cancellation"); }
+        try { await SquidOperations.InspectRecoveryAsync(source, SquidMarkerState.Present, new CancellationToken(true)); throw new Exception("Ignored cancellation"); }
         catch (OperationCanceledException) { }
         Console.WriteLine("PASS Squid read-only publication, lifecycle and account recovery evidence, drift and missing markers.");
     }

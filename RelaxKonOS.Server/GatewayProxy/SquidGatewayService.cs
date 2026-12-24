@@ -52,38 +52,7 @@ public sealed class SquidGatewayService(IPrivilegedOperationTransport helper, Sq
         catch (Exception ex) when (ex is JsonException or FormatException) { return null; }
     }
 
-    public async Task<string?> ApplyAsync(Guid operationId, ApplySquidConfigurationRequest request,
-        ProxyOperationStageReporter stage, CancellationToken ct)
-    {
-        if (operationId == Guid.Empty) throw new ArgumentException("A Squid publication requires an operation ID.", nameof(operationId));
-        var preview = SquidConfigurationRenderer.Preview(request.Configuration);
-        if (!preview.Valid) return "squid.configuration.invalid";
-        await stage(PublicationPending);
-        await configurations.Gate.WaitAsync(ct);
-        try
-        {
-            var previous = await configurations.ReadAsync(ct);
-            if (IsPublicationUnconfirmed(previous.LastProblemCode)) return "squid.recovery.required";
-            var pending = previous with { Configuration = request.Configuration, DesiredRevision = checked(previous.DesiredRevision + 1),
-                LastProblemCode = "squid.publication.unconfirmed", PublicationOperationId = operationId };
-            // Persist intent before invoking the Helper. An interruption must not look published.
-            await configurations.WriteAsync(pending, ct);
-            var result = await helper.ExecuteAsync(new PrivilegedOperationRequest(PrivilegedOperationKind.SquidApplyConfiguration,
-                OperationId: operationId, SquidConfiguration: request), ct);
-            if (result.Success || result.Error == RolledBack)
-            {
-                if (result.SquidPublicationReceipt is not { } receipt || result.Success != receipt.Applied
-                    || !Matches(pending, receipt)) return "squid.recovery.required";
-                await ConfirmAsync(pending, receipt);
-                return receipt.Applied ? null : RolledBack;
-            }
-            var problem = Problem(result);
-            await configurations.WriteAsync(pending with { LastProblemCode = problem }, CancellationToken.None);
-            return problem;
-        }
-        finally { configurations.Gate.Release(); }
-    }
-
+    // Recovery of an existing queue entry can only read a receipt. New listener writes use the native transaction.
     internal const string RolledBack = "squid.apply.failed_rolled_back";
 
     internal async Task<SquidPublicationReceipt?> RecoverPublicationAsync(Guid operationId, CancellationToken ct)
@@ -136,7 +105,7 @@ public sealed class SquidGatewayService(IPrivilegedOperationTransport helper, Sq
     public async Task<SquidNativeValidation> ValidateAsync(SquidConfiguration configuration, CancellationToken ct)
     {
         if (!SquidConfigurationRenderer.Preview(configuration).Valid) return new SquidNativeValidation(false, "squid.configuration.invalid", "");
-        var result = await helper.ExecuteAsync(new PrivilegedOperationRequest(PrivilegedOperationKind.SquidValidateConfiguration, SquidConfiguration: new ApplySquidConfigurationRequest(configuration)), ct);
+        var result = await helper.ExecuteAsync(new PrivilegedOperationRequest(PrivilegedOperationKind.SquidValidateConfiguration, SquidConfiguration: configuration), ct);
         string diagnostics;
         try { diagnostics = result.OutputBase64 is null ? "" : Encoding.UTF8.GetString(Convert.FromBase64String(result.OutputBase64)); }
         catch (FormatException) { return new SquidNativeValidation(false, "squid.helper.invalid_response", ""); }

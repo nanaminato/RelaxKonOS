@@ -27,7 +27,7 @@ internal static partial class SquidOperations
     {
         var clean = new PrivilegedOperationRequest(request.Operation, OperationId: request.OperationId,
             Correlation: request.Correlation, Version: request.Version,
-            SquidConfiguration: request.Operation is PrivilegedOperationKind.SquidApplyConfiguration or PrivilegedOperationKind.SquidValidateConfiguration ? request.SquidConfiguration : null,
+            SquidConfiguration: request.Operation == PrivilegedOperationKind.SquidValidateConfiguration ? request.SquidConfiguration : null,
             SquidServiceAction: request.Operation is PrivilegedOperationKind.SquidLifecycleReceipt
                 or PrivilegedOperationKind.SquidTrackedLifecycle ? request.SquidServiceAction : null,
             SquidAccount: request.Operation == PrivilegedOperationKind.SquidAccountMutate ? request.SquidAccount : null,
@@ -40,7 +40,7 @@ internal static partial class SquidOperations
         var account = request.Operation == PrivilegedOperationKind.SquidAccountMutate;
         if ((queryAccount || account) && !ValidHash(request.SquidAccountRequestIdentity))
             return Failure("squid.request.invalid", PrivilegedProblemCode.InvalidRequest);
-        if ((queryPublication || queryLifecycle || queryAccount || account || request.Operation == PrivilegedOperationKind.SquidApplyConfiguration
+        if ((queryPublication || queryLifecycle || queryAccount || account
             || request.Operation == PrivilegedOperationKind.SquidTrackedLifecycle)
             && (request.OperationId is null || request.OperationId == Guid.Empty))
             return Failure("squid.request.invalid", PrivilegedProblemCode.InvalidRequest);
@@ -69,7 +69,6 @@ internal static partial class SquidOperations
                 FileAccess.ReadWrite, FileShare.None);
             if (!observing) File.SetUnixFileMode(lockPath, UnixFileMode.UserRead | UnixFileMode.UserWrite);
             EnsurePlainProtectedPath(ConfigurationPath);
-            EnsurePlainProtectedPath(BackupPath);
             EnsurePlainProtectedPath(PendingPath);
             EnsurePlainProtectedPath(LifecyclePendingPath);
             EnsurePlainProtectedPath(AccountPendingPath);
@@ -77,14 +76,12 @@ internal static partial class SquidOperations
             if (queryLifecycle) return ObserveLifecycle(request.OperationId!.Value, request.SquidServiceAction);
             if (queryAccount) return ObserveAccount(request.OperationId!.Value, request.SquidAccountRequestIdentity!);
             if (request.Operation == PrivilegedOperationKind.SquidValidateConfiguration)
-                return await ValidateAsync(request.SquidConfiguration?.Configuration);
-            if (PrivilegedOperationExecutor.HasPendingSquidPackage()) return UnknownPublication();
+                return await ValidateAsync(request.SquidConfiguration);
+            if (PrivilegedOperationExecutor.HasPendingSquidPackage() || SquidLinuxSource.ListenerPending()) return UnknownPublication();
             if (account) return await RunAccountAsync(request.OperationId!.Value, request.SquidAccountRequestIdentity!, request.SquidAccount);
             if (request.Operation == PrivilegedOperationKind.SquidTrackedLifecycle)
                 return await RunLifecycleAsync(request.OperationId!.Value, request.SquidServiceAction);
             if (File.Exists(LifecyclePendingPath) || File.Exists(AccountPendingPath)) return UnknownPublication();
-            if (request.Operation == PrivilegedOperationKind.SquidApplyConfiguration)
-                return await RunPublicationAsync(request.OperationId!.Value, request.SquidConfiguration);
             return Failure("squid.request.invalid", PrivilegedProblemCode.InvalidRequest);
         }
         catch (UnauthorizedAccessException) { return Failure("squid.path.denied", PrivilegedProblemCode.ResourceNotAllowed); }
@@ -94,7 +91,10 @@ internal static partial class SquidOperations
     }
 
     [SupportedOSPlatform("linux")]
-    internal static bool HasPendingConfigurationOrControl()
+    internal static bool HasPendingConfigurationOrControl() => SquidLinuxSource.ListenerPending() || MaintenancePending();
+
+    [SupportedOSPlatform("linux")]
+    internal static bool MaintenancePending()
     {
         EnsurePlainProtectedPath(PendingPath);
         EnsurePlainProtectedPath(LifecyclePendingPath);
@@ -135,61 +135,6 @@ internal static partial class SquidOperations
             await WriteNewAsync(candidate, preview.Configuration!);
             var parsed = await RunAsync(Binary, ["-f", candidate, "-k", "parse"], rejectFatalDiagnostics: true);
             return parsed.Success ? parsed : parsed with { Error = "squid.configuration.parse_failed" };
-        }
-        finally { File.Delete(candidate); }
-    }
-
-    [SupportedOSPlatform("linux")]
-    private static async Task<PrivilegedOperationResult> ApplyAsync(ApplySquidConfigurationRequest request, string rendered)
-    {
-        var authProblem = await CheckAuthenticationAsync(request.Configuration);
-        if (authProblem is not null) return Failure(authProblem);
-        if (File.Exists(ConfigurationPath) && !await IsManagedAsync() && !request.AdoptExistingConfiguration)
-            return Failure("squid.configuration.adoption_required");
-        // A published file that cannot bind is worse than a refusal: the operator would only learn
-        // about it when the service fails to start, long after the change looked applied.
-        if (!IsLocalBindAddress(request.Configuration.BindAddress))
-            return Failure(ListenerAddressUnavailable);
-        // Keep the original untouched until Squid has parsed the complete candidate.
-        var candidate = DirectoryPath + "/relaxkonos-" + Guid.NewGuid().ToString("N") + ".conf";
-        try
-        {
-            await WriteNewAsync(candidate, rendered);
-            var parsed = await RunAsync(Binary, ["-f", candidate, "-k", "parse"], rejectFatalDiagnostics: true);
-            if (!parsed.Success) return parsed with { Error = "squid.configuration.parse_failed" };
-            var wasRunning = (await RunAsync(Systemctl, ["is-active", "--quiet", "squid.service"])).Success;
-            var existed = File.Exists(ConfigurationPath);
-            var originalMode = existed ? File.GetUnixFileMode(ConfigurationPath) : PublicRead;
-            if (existed)
-            {
-                var backupStage = candidate + ".backup";
-                try
-                {
-                    File.Copy(ConfigurationPath, backupStage, false);
-                    File.SetUnixFileMode(backupStage, UnixFileMode.UserRead | UnixFileMode.UserWrite);
-                    File.Move(backupStage, BackupPath, true);
-                }
-                finally { File.Delete(backupStage); }
-            }
-            // Journal is intentionally durable before replacing the active config.
-            await WriteNewAsync(PendingPath, existed ? "restore relaxkonos.previous.conf\n" : "remove squid.conf\n");
-            LinuxDirectorySync.Flush(DirectoryPath);
-            File.Move(candidate, ConfigurationPath, true);
-            if (!wasRunning) return new PrivilegedOperationResult(true);
-            var reload = await RunAsync(Systemctl, ["reload", "squid.service"]);
-            var active = reload.Success && (await RunAsync(Systemctl, ["is-active", "--quiet", "squid.service"])).Success;
-            if (active) return new PrivilegedOperationResult(true);
-            // Restore bytes atomically, then reconfigure the old service. Preserve the journal if recovery fails.
-            if (existed)
-            {
-                File.Copy(BackupPath, candidate, false);
-                File.SetUnixFileMode(candidate, originalMode);
-                File.Move(candidate, ConfigurationPath, true);
-            }
-            else File.Delete(ConfigurationPath);
-            var restored = existed && (await RunAsync(Systemctl, ["reload", "squid.service"])).Success
-                && (await RunAsync(Systemctl, ["is-active", "--quiet", "squid.service"])).Success;
-            return Failure(restored ? "squid.apply.failed_rolled_back" : "squid.recovery.required");
         }
         finally { File.Delete(candidate); }
     }

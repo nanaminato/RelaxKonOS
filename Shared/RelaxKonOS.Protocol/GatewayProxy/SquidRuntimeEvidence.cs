@@ -23,12 +23,14 @@ public sealed record SquidRecoveryInventory(
     [property: JsonRequired] SquidRecoveryEvidence Lifecycle,
     [property: JsonRequired] SquidRecoveryEvidence Account,
     [property: JsonRequired, JsonConverter(typeof(ObservationEnumConverter<SquidPublicationMatch>))]
-    SquidPublicationMatch CurrentFile) : IJsonOnDeserialized
+    SquidPublicationMatch CurrentFile,
+    [property: JsonRequired, JsonConverter(typeof(ObservationEnumConverter<SquidMarkerState>))]
+    SquidMarkerState Listener) : IJsonOnDeserialized
 {
     public void OnDeserialized()
     {
         ObservationGuard.Require(Publication != null && Lifecycle != null && Account != null &&
-            Enum.IsDefined(CurrentFile) &&
+            Enum.IsDefined(CurrentFile) && Enum.IsDefined(Listener) &&
             (CurrentFile == SquidPublicationMatch.Unknown || Publication.Journal == SquidJournalState.Pending));
         Publication.OnDeserialized();
         Lifecycle.OnDeserialized();

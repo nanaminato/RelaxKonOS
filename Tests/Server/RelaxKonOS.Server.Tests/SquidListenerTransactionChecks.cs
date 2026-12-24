@@ -15,6 +15,7 @@ internal sealed class SquidListenerTransactionChecks : ISquidListenerHost, ISqui
     private readonly DirectoryInfo directory = Directory.CreateTempSubdirectory();
     private readonly byte[] key = RandomNumberGenerator.GetBytes(32);
     private string receiptName = "";
+    private byte[]? savedImage;
     private bool Started => File.Exists(Path.Combine(directory.FullName, "pending"));
     public SquidListenerJournal OpenJournal() => new(directory.FullName, key, () => { });
     private bool locked;
@@ -46,6 +47,7 @@ internal sealed class SquidListenerTransactionChecks : ISquidListenerHost, ISqui
     public async Task<SquidSourceFile?> ReplaceAsync(SquidSourceFile expected, ReadOnlyMemory<byte> content, Func<Task<bool>> current)
     {
         if (!locked || !Started) throw new Exception("Switch without intent");
+        if (fault == "success") savedImage = File.ReadAllBytes(Path.Combine(directory.FullName, "pending"));
         if (fault == "lost-image") File.Delete(Path.Combine(directory.FullName, "pending"));
         if (writes == 1 && fault == "late-drift") live = live with { Stamp = "external" };
         if (!await current() || live.Identity != expected.Identity || live.Stamp != expected.Stamp ||
@@ -135,7 +137,17 @@ internal sealed class SquidListenerTransactionChecks : ISquidListenerHost, ISqui
             _ => writes == 0 && result.Commit == SquidCommitState.NotSubmitted
         };
         if (!ok || locked) throw new Exception($"Squid transaction {scenario} failed: {result}");
-        if (writes == 0 && scenario != "revoked") return;
+        if (writes == 0 && scenario != "revoked")
+        {
+            if (scenario is "baseline" or "blocked" or "changed" or "parse" or "hash" or "expired")
+            {
+                fault = null;
+                if (journal.Query(intent.Scope, intent.OperationId) != result ||
+                    await transaction.ApplyAsync(intent, default, reserve: true) != result || writes != 0)
+                    throw new Exception("A refused publication became executable");
+            }
+            return;
+        }
         var count = writes;
         using var reopened = OpenJournal();
         var replay = await transaction.ApplyAsync(intent, default);
@@ -162,6 +174,32 @@ internal sealed class SquidListenerTransactionChecks : ISquidListenerHost, ISqui
             using var wrong = new SquidListenerJournal(directory.FullName, RandomNumberGenerator.GetBytes(32), () => { });
             if (wrong.Lookup(intent)?.Outcome != SquidPublishOutcome.Reconcile) throw new Exception("Wrong key accepted");
             var path = Path.Combine(directory.FullName, receiptName);
+            // Recover the exact bytes present between receipt fsync and pending unlink.
+            var pending = Path.Combine(directory.FullName, "pending");
+            var permit = Path.Combine(directory.FullName, $"{intent.OperationId:N}.permit");
+            var receipt = File.ReadAllBytes(path);
+            File.WriteAllBytes(pending, savedImage!);
+            if (reopened.PendingIntent("other") != null || reopened.PendingIntent(intent.Scope) != intent ||
+                await transaction.ApplyAsync(intent, default) != result || !Started || writes != count)
+                throw new Exception("Replay changed pending state");
+            void MustStayBlocked(SquidListenerJournal store)
+            {
+                try { store.Reserve("next", intent.Check, intent.CandidateHash, intent.ExpiresAt); throw new Exception("Unverified retirement"); }
+                catch (IOException) { }
+                if (!Started) throw new Exception("Recovery image removed");
+            }
+            MustStayBlocked(wrong);
+            File.WriteAllBytes(permit, receipt);
+            MustStayBlocked(reopened);
+            File.Delete(permit);
+            File.Delete(path);
+            MustStayBlocked(reopened);
+            File.WriteAllBytes(path, savedImage!);
+            MustStayBlocked(reopened);
+            File.WriteAllBytes(path, receipt);
+            var next = reopened.Reserve("next", intent.Check, intent.CandidateHash, intent.ExpiresAt);
+            if (Started || reopened.Lookup(next) != null || reopened.Query(intent.Scope, intent.OperationId) != result)
+                throw new Exception("Durable terminal did not release the writer");
             live = new("entry", Encoding.UTF8.GetBytes(Original), "initial");
             File.WriteAllBytes(path, RandomNumberGenerator.GetBytes(80));
             if ((await transaction.ApplyAsync(intent, default)).Outcome != SquidPublishOutcome.Reconcile)

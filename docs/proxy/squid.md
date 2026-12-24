@@ -1,6 +1,6 @@
 # Squid HTTP 代理网关
 
-状态：已实现后端 API、Avalonia 内置应用与 Android 管理应用。Android 在应用内通过 APT 安装和卸载 Squid，桌面端的安装/卸载只在组件中心进行（2026-10-29 起应用内不再提供这两个动作），主机恢复由管理员操作；Ubuntu 26.04 / Squid 7.2 的包管理、配置、服务控制与 HTTP/CONNECT 已实机验证；Debian 等其他发行版及故障恢复场景仍需分别验收。
+状态：已实现后端 API、Avalonia 内置应用与 Android 管理应用。软件安装与卸载由组件中心管理，主机恢复由管理员操作；Ubuntu 26.04 / Squid 7.2 的包管理、配置、服务控制与 HTTP/CONNECT 已实机验证；Debian 等其他发行版及故障恢复场景仍需分别验收。
 
 ## 定位与架构
 
@@ -10,7 +10,7 @@ Squid 管理其他客户端经本机访问 HTTP/HTTPS 的入口；Mihomo 管理�
 flowchart LR
     Client[管理客户端 / API] --> API[Gateway Proxy API]
     API --> Renderer[结构化校验与配置预览]
-    API --> Ledger[现有持久化操作台账 / 审计]
+    API --> Ledger[监听变更评审与回执]
     Ledger --> Helper[受限 Privileged Helper]
     Helper --> Parse[squid -f candidate -k parse]
     Parse --> Config[备份 / 原子替换 squid.conf]
@@ -32,7 +32,7 @@ flowchart LR
 | 监听 IP / 1024–65535 端口 / 来源 CIDR | 已实现 |
 | 域名白名单、黑名单，拒绝优先；HTTPS CONNECT 仅 443 | 已实现 |
 | HTTP parent，上游不可用时不降级为直连 | 已实现 |
-| 应用配置、备份、reload 失败回滚、未完成事务阻断 | 已实现；Ubuntu 26.04 配置应用已实测，回滚与中断故障注入待验收 |
+| 原生端口发布、可验证的重载、条件补偿和未决变更阻断 | Ubuntu 26.04 私有 systemd 启动与独立进程中断测试已验 |
 | start / stop / restart / reload / enable / disable | 已实现，固定 squid.service |
 | 操作 ID、幂等键、controller 写权限、observer 读权限、审计 | 复用现有基础设施 |
 | 软件包安装 / 卸载 | Android 在应用内提供 APT 安装和卸载；桌面只在组件中心提供；卸载保留配置 |
@@ -58,28 +58,22 @@ flowchart LR
 - Linux User Mode 的 host 操作限制覆盖 `/api/v1.0/gateway-proxy`。Windows 可查询不支持状态，不能执行 Squid 变更。
 - Squid 5–7 只有类 Unix 版本，没有可维护的 Windows 移植，因此 Windows 宿主不提供网关的安装、配置与服务控制。为避免用户只能看到"应用消失了"，Server 在**每个**可判定网关契约的平台都下发 `server.gateway-proxy`（Linux User Mode 除外，那里连特权 Helper 都没有）；客户端据此**保留应用入口**，窗口内用"不支持该服务器"状态说明本机无法提供网关，所有配置与服务动作保持禁用。
 
-## 配置接管与事务
+## 原生监听端口事务
 
-本阶段接管完整 `/etc/squid/squid.conf`，不会自动合并原有 include、认证或缓存规则。非受管文件必须在应用请求中显式设置 `adoptExistingConfiguration: true`；后续受管配置用文件头识别。接管前先审阅预览、备份既有部署。
+全量配置发布路由已下线。结构化编辑器用于预览和语法校验。变更端口从当前服务对应的配置图开始，仅接受主文件中的单条简单 `http_port`，变更范围为 1024–65535，保留原地址、注释、其他指令、属组与权限。客户端只能提交服务端给出的资源引用、修订、目标端口和评审结果。缺少完整观察或预览授权时只读。
 
-1. Helper 获得 `/etc/squid/relaxkonos.lock` 跨进程排他锁，检查未完成事务。
-2. 在相同目录用随机名称、CreateNew 写入候选文件；执行 `squid -f <candidate> -k parse`。
-3. 解析失败则删除候选文件，不写入当前配置、不 reload。可先调用独立 validate API 查看有界 stdout/stderr。
-4. 解析成功后，把原配置备份到 `relaxkonos.previous.conf`（root 私有）；写入并 flush `relaxkonos.pending` 标记，然后同目录原子替换配置。
-5. 原服务运行时调用 reload 并检查 systemd active；服务原本停止则只发布配置，不擅自启动。
-6. reload 或随后的 active 检查失败，恢复原始字节及权限并尝试 reload 旧配置。成功返回 `squid.apply.failed_rolled_back`，操作仍为失败。
-7. 恢复失败或发布期间中断，保留 pending 标记并返回/报告 `squid.recovery.required`；禁止继续 apply/start/restart/reload/enable，仍允许 stop/disable 和独立语法校验。
-
-备份只有上一版，会在下次 apply 时覆盖，不是历史版本库。systemd active 仅证明服务状态，不证明监听端口、HTTP/CONNECT 路径或异步 reconfigure 已采用新配置；这需要后续应用证明与当前 Linux 验收。当前没有目录 fsync、断电恢复或自动启动恢复保证。
-
-出现 pending 时，在主机上先停止 Squid，检查当前配置、备份和 pending 内容。按标记恢复上一版或删除首次发布的配置，检查文件属主/权限，执行 `squid -k parse`；确认恢复状态后才删除 pending，并按需启动服务。不要仅删除标记来跳过恢复。
+1. 预览绑定主机、会话、设备、主体、工作区、模块代次与原生修订，有效期两分钟。隔离校验使用发行版 Squid 与 bubblewrap 的只读候选文件树，无网络或 procfs。提交前再次核验授权、修订和相同候选摘要。
+2. 管理者确认后提交 `report` 和 `confirmed=true`。操作号为 validationId 前 32 个十六进制字符按 UUID 的文本顺序分组。Server 重启后原评审失效，原主体、工作区、设备与应用仍可在同一主机查询原回执。
+3. Helper 与服务、账号、组件操作共用 `/etc/squid/relaxkonos.lock`。恢复目录 `/var/lib/relaxkonos-squid-recovery` 要求 root 独占 0700，密钥和文件为 0600。AES-GCM 保护待处理镜像、许可与回执。非空目录缺少密钥时禁止重新初始化。待核对时保留整个目录，不删除标记、不自动重发。
+4. 停止时只更新配置。在线切换需主机管理员预先批准，固定的 `/etc/squid/relaxkonos-probe.enabled` 文件内容为 `loopback 18081 18082 18083` 加一个 LF。只支持显式绑定 127.0.0.1 的监听。受控源站占用回环端口 18081、18082 和按需使用的 18083，分别要求 200、403 和启用 NCSA 时的 Basic 407。由代理日志和本地源站共同核对一次性标记。仅在已有访问控制符合测试约定时启用。缺少可信日志或无法取得证据会阻断发布。
+5. 在线切换前后验证实例与代理请求。若发布后未通过，则仅在候选文件图和实例仍匹配时恢复并复核。响应丢失时查原操作号。配置已写入、代理请求通过、已补偿和待核对是不同结果。[Ubuntu 验收记录](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#squid-生产路由和-systemd)
 
 ## 启动失败诊断与监听地址预检
 
-- **发布前核对监听地址**：Helper 在渲染候选之前确认 `BindAddress` 属于本机——loopback、`0.0.0.0`、`::`，或当前处于启用状态的网卡上的地址；都不是就返回 `squid.listener.address_unavailable`，不写文件、不 reload。发布一份起不来的配置比直接拒绝更糟：变更看起来"已应用"，真正的问题要等到启动时才会出现。
+- 端口发布保持原监听地址不变。停止时只能验证配置，不能确认将来启动时的端口可用性。
 - **启动失败按证据命名**：`systemctl` 只报告 unit 失败，Squid 自己的 errno 在 unit 日志里。Helper 在动作失败时把 systemctl 输出与 `journalctl -u squid.service -n 40 -o cat` 一并作为证据回传（不把日志行交给客户端），Server 用 `SquidFailureClassifier` 判定：`EADDRINUSE` → `squid.listener.port_in_use`，`EADDRNOTAVAIL` → `squid.listener.address_unavailable`，其余保持 `squid.process.failed`。Squid 对两种失败都会打印同一句 `Unable to open HTTP Socket`，因此只在看到具体 errno 时才改名，绝不根据这句话猜测。
-- **监听失败提示**。应用配置时显示本次提交的地址或端口，重试沿用原请求。服务操作仅在受管配置与磁盘匹配且发布版本等于目标版本时引用配置中的地址或端口。无法核对时提示检查监听配置。未知错误码保留原文，可直接选中复制。
-- **边界**：诊断只解释失败，不自动改配置、不自动重启、不把 journal 文本返回给客户端。实机案例：宿主经 DHCP 从 `192.168.1.4` 变成 `192.168.1.9` 后，旧配置在新地址上无法绑定，Squid 启动即退出；现在同一情形在发布阶段被拦下，若已发布后才失去地址，启动阶段会明确点名该地址。
+- 服务操作仅在受管配置与磁盘一致时引用保存的监听地址和端口。端口变更依赖原生图观察。
+- 失败诊断不自动重启服务，不把原始日志文本发送给客户端。
 
 ## API
 
@@ -91,10 +85,15 @@ flowchart LR
 | GET `/status` | ProxyRead | `SquidStatus`；Helper 不可达时 503，不伪装成停止 |
 | POST `/configuration/preview` | ProxyManage | `SquidConfiguration` → `valid/configuration/errors`；校验结果均为 200，不调用 Helper |
 | POST `/configuration/validate` | ProxyManage | `SquidConfiguration` → `valid/problemCode/diagnostics`；校验结果均为 200，只原生解析，不发布 |
-| POST `/configuration/apply` | ProxyManage | `ApplySquidConfigurationRequest` → 202 / operationId |
+| GET `/native/configuration` | ProxyRead | `SquidConfigurationObservation`，原生配置文件与 include 的有序观察，不读取平台草稿 |
+| GET `/native/status` | ProxyRead | `SquidRuntimeObservation`，服务状态、恢复标记与包事务信号 |
+| POST `/native/listener/preview` | ProxyManage | `SquidListenerIntent` → `SquidListenerReview`，绑定当前会话、资源和修订 |
+| POST `/native/listener/validate` | ProxyManage | `SquidListenerReview` → `SquidListenerReport`，由 Helper 在隔离环境验证候选配置，不写入 |
+| POST `/native/listener/apply` | ProxyManage | `SquidListenerSubmission` → `SquidListenerReceipt`，必须明确确认 |
+| POST `/native/listener/receipt` | ProxyManage | `SquidListenerQuery` → `SquidListenerReceipt`，仅查询当前主体的原操作号 |
 | POST `/lifecycle` | ProxyManage | `{"action":"reload"}` 等 → 202 / operationId |
 
-apply/lifecycle 必须提供 1–160 字符的 `Idempotency-Key`。同一键只提交一个操作；不同配置或动作请使用新键。台账使用 `squid:` 键命名空间、`squid.*` 操作类型；202 的 `Location` 指向现有 `/api/v1.0/proxy/operations/{id}`，轮询至终态。台账和审计不保存原生配置、诊断或密码。validate 在请求中执行，诊断最多保留两个流各 8192 字符，单个进程超时 30 秒。
+服务操作必须提供 1–160 字符的 `Idempotency-Key`。同一键只提交一个操作；不同配置或动作请使用新键。台账使用 `squid:` 键命名空间、`squid.*` 操作类型；202 的 `Location` 指向现有 `/api/v1.0/proxy/operations/{id}`，轮询至终态。台账和审计不保存原生配置、诊断或密码。validate 在请求中执行，诊断最多保留两个流各 8192 字符，单个进程超时 30 秒。
 
 本地默认配置的 preview/validate 请求体：
 
@@ -111,40 +110,40 @@ apply/lifecycle 必须提供 1–160 字符的 `Idempotency-Key`。同一键只�
 }
 ```
 
-apply 请求体在外层包装为 `{"configuration": {上述字段}, "adoptExistingConfiguration": false}`。首次接管发行版自带配置时显式改为 true。链到 Mihomo 时将 upstream 设置为 `{"host":"127.0.0.1","port":7890}`，并确认这确实是该主机的 HTTP/mixed 监听端口；不依赖硬编码默认端口自动推断。
+结构化配置只用于预览和校验，HTTP 接口不提供整份配置替换。链到 Mihomo 时将 upstream 设置为 `{"host":"127.0.0.1","port":7890}`，并确认这确实是该主机的 HTTP/mixed 监听端口；不依赖硬编码默认端口自动推断。
 
 ## 客户端使用
 
-桌面 Squid 以官方可选包 `relaxkonos.squid` 提供。应用商店在安装时联合检查 `relaxkonos.proxy` 服务端模块与 `server.gateway-proxy` 能力。安装后，应用，在所有声明 `server.gateway-proxy` 的服务器上可见（Windows 与 Linux 系统模式；Linux 用户模式没有特权 Helper，不声明）。Windows 上打开只会看到"不支持该服务器"提示，配置与服务动作全部禁用（前提是特权 Helper 正常应答；Helper 缺失或不可达时窗口显示"不可用"，不把部署故障说成平台限制）。服务器预装发行版 Squid 后，打开应用，编辑监听地址、来源 CIDR、域名 ACL 和 HTTP parent，预览并按需原生校验，确认完整替换后应用；服务原本停止时，再点击启动。首次接管现有配置必须显式勾选接管。
+桌面 Squid 以官方可选包 `relaxkonos.squid` 提供。应用商店在安装时联合检查 `relaxkonos.proxy` 服务端模块与 `server.gateway-proxy` 能力。安装后，应用，在所有声明 `server.gateway-proxy` 的服务器上可见（Windows 与 Linux 系统模式；Linux 用户模式没有特权 Helper，不声明）。Windows 上打开只会看到"不支持该服务器"提示，配置与服务动作全部禁用（前提是特权 Helper 正常应答；Helper 缺失或不可达时窗口显示"不可用"，不把部署故障说成平台限制）。服务器预装发行版 Squid 后，打开应用，编辑监听地址、来源 CIDR、域名 ACL 和 HTTP parent，预览并按需原生校验。原生配置页单独提供监听端口预览、校验、确认发布和原回执查询。
 
-桌面窗口采用与 mihomo 管理器一致的侧栏导航，分为运行状态、代理入口、域名规则、HTTP 上游、访问控制、配置发布和设置七页。阻断说明集中显示在运行状态页顶部，不再占据所有页面；底部状态栏始终保留当前状态。固定动作栏提供放弃修改、原生校验、预览和应用，生成预览后自动切到配置发布页。监听、域名、上游、访问模式、账号和配置接管通过各张卡片右上角的动作按钮打开独立可滚动弹窗，对话框标题取自该卡片，主页面不铺开输入框。关闭弹窗保留本地配置草稿，账号密码清空；只有保存、应用或确认动作才提交。切页保留编辑草稿；窗口宽度低于 620 像素时侧栏折叠为菜单。
+桌面窗口采用与 mihomo 管理器一致的侧栏导航，分为运行状态、代理入口、域名规则、HTTP 上游、访问控制、配置发布和设置七页。阻断说明集中显示在运行状态页顶部，不再占据所有页面；底部状态栏始终保留当前状态。固定动作栏提供放弃修改、原生校验和预览，生成预览后自动切到配置发布页。监听、域名、上游、访问模式和账号通过各张卡片右上角的动作按钮打开独立可滚动弹窗，对话框标题取自该卡片，主页面不铺开输入框。关闭弹窗保留本地配置草稿，账号密码清空；只有保存、应用或确认动作才提交。切页保留编辑草稿；窗口宽度低于 620 像素时侧栏折叠为菜单。
 
-页面本身只负责读回草稿：运行状态页用一枚状态药丸（运行中／已停止／未安装／待恢复／不支持）概括宿主事实，服务动作独立成"服务控制"卡；代理入口、域名规则、HTTP 上游、访问控制各自摘要当前监听地址、远程客户端开关、来源网段数量、允许／拒绝域名数量、上游直连或地址、访问模式与账号数，字段问题就地显示。宿主未安装软件包时运行状态页给出"去组件中心"的提示带，未接管受管配置时给出直接跳到配置发布页的动作，服务动作不可用时会用一句话说明原因（未安装、待恢复、只读、有待确认操作或缺少受管配置）。配置发布页先用一行判定"可以应用"或"还不能应用：<原因>"，再列出渲染文件与原生校验详情。打包与包管理适用范围说明移到设置页，与共享组件依赖区并列。
+运行状态页显示服务状态、恢复标记和组件入口。编辑器保留本地草稿，提供预览和校验。原生配置页按 include 顺序显示实际声明。历史整份配置的摘要不会覆盖原生观察。
 
 桌面操作逻辑的约束：
 
 - 服务事实（运行、开机启动、期望/发布修订、磁盘一致性）与草稿分离。刷新时，未修改的表单跟随新的已保存配置，旧预览和校验详情一并清除。有本地修改时保留输入，包括尚未填完的字段。读取失败后保留上次成功读取的比较基准，不再声称当前配置与服务器一致。只有草稿和已保存配置不同时才能“载入已保存配置”。
 - 桌面端停止或重启 Squid 前提示代理中断影响，按钮明确显示“停止”或“重启”。确认期间暂停其他写入，取消、权限失效或状态快照变化均不提交。完成后读取宿主状态。创建账号时就地提示用户名格式、重名和密码错误。编辑已有账号时固定用户名，提交成功后返回列表，关闭弹窗清空输入。已保存配置或草稿需要密码时，最后一个启用账号只能重置密码。删除代理账号前显示用户名，确认后再次核对所选账号。
-- 六种服务动作按宿主实际状态启用：运行中才提供停止、重启、重载；已停止才提供启动；单个开机启动按钮始终显示下一次点击会执行的动作。接管检查与 Helper 一致——未检测到受管 `squid.conf` 时启动、重启、重载、启用和开机启动按钮保持不可用，并提示先勾选接管并应用一次配置；停止、禁用仍可用。
-- 草稿由共享 `SquidConfigurationRenderer` 即时校验，问题显示在对应卡片内（监听、来源、域名、上游），未知问题码保留原始码；卡片摘要是只读文本，不等同于输入控件，也不参与提交；“应用”在未接管且未勾选接管时不可用，从不把宿主必然拒绝的请求发出去。
-- 预览与校验结果只代表当次草稿。预览后继续编辑会把动作栏标记为“预览已过期”，需要重新预览；“应用”自身重新渲染同一份草稿后再提交，因此提交内容始终等于当前草稿。
+- 生命周期操作仍受原有受管标记限制。原生监听端口变更不会把主机配置标为已接管。
+- 结构化草稿由共享 `SquidConfigurationRenderer` 校验。编辑后上次校验结果失效。未提供整份覆盖入口。
+- 原生配置页须先预览、再校验，只有通过校验且评审仍有效时显示确认按钮。回复丢失后可查原回执。
 - 阻断提示与动作栏承载结果：待确认操作带上操作 ID 和继续查询按钮；成功、失败与传输错误显示在固定动作栏，宿主事实不会被一次被拒绝的写入清空。
 
-客户端请求现有 `server.proxy.read/manage` 应用权限；观察者只读。刷新状态不会覆盖编辑；显式载入已保存配置和丢弃修改需要确认。恢复标记阻断危险变更，仍可停止、禁用和校验。六种服务操作与应用均显示操作 ID 并轮询终态；请求不确定时保留原正文、原请求键和操作 ID，禁止发起新的变更，点击继续查询。桌面端待确认信息保留在当前窗口，关闭前须保留显示的操作标识；已提交服务器操作不会因关闭而停止。切换会话禁用旧窗口并清空旧主机表单。
+客户端通过 `server.squid.read` 和 `server.squid.manage` 访问原生配置。观察者只读。账号与服务操作仍用请求键和操作号跟踪。端口发布使用独立回执。桌面端待核对信息只保存在当前窗口，切换会话会清除旧主机的表单和回执。
 
 Android 当前行为、持久化待确认记录和验证要求见 [Android Squid](../../Client/RelaxKonOS.Client.Android/docs/features/Squid.md)。
 
 ## 编辑器状态与发布记录
 
-Server 在受保护状态目录的 `squid-configuration.json` 保存主机级结构化配置，所有控制客户端共享。每次有效 apply 执行前持久化最后提交配置并递增 `desiredRevision`；成功后记录 `publishedRevision` 和渲染文本的 SHA-256，失败保留上次发布记录与错误码。中断后保留 `squid.publication.unconfirmed`，不自动重试。读取不会从现有原生配置反向推断表单值，尚未提交时 configuration 为 null、desiredRevision 为 0。
+已有 `squid-configuration.json` 记录结构化编辑器上次提交的配置、修订和摘要。此文件缺失时，原生入口仍从 Squid 解析资源。整份配置的服务端写方法、Helper 命令和接管参数均已删除。已存在的队列责任仅可查询历史回执，不再发起旧写入。
 
-GET `/configuration` 返回 `state`、实时 `status` 和 `matchesPublishedConfiguration`。只有受管文件摘要匹配上次成功发布摘要且没有恢复标记时，匹配值才为 true；这不代表最近的 desired 已发布，也不证明运行时加载成功。Helper 不可用返回 503。写入使用私有文件、同目录原子替换和进程内串行化；配置读取等待当前 apply 结束。该主机级状态不使用现有用户/设备/工作区 Registry，避免把共享 Squid 配置错误绑定到某个用户。
+GET `/configuration` 返回 `state`、实时 `status` 和 `matchesPublishedConfiguration`。受管文件摘要一致不代表运行时已采用或通过了流量核验。Helper 不可用时返回 503。
 
 恢复查询确认 Helper 原发布后，可以先写入发布投影。原队列终态保存失败时，原操作继续保护新变更和模块停用。启用 Proxy 重启后按原 ID 结案。[恢复写回故障实测](../architecture/RelaxKonOS.ServerModuleBoundaries.Design.md)
 
 ## 部署与验收
 
-先在独立 Linux 测试主机安装发行版 Squid 包，确认上述固定路径和 squid.service，部署同一版本的 Server 与 Helper。不要先启动不熟悉的发行版默认配置；审阅其访问规则。应用后再通过 lifecycle 启动。
+在独立 Linux 测试环境中使用发行版 Squid，部署同一版本的 Server 和 Helper。先审阅访问规则与探针约定。
 
 开发机检查：
 
@@ -158,15 +157,15 @@ dotnet run --project Tests/Server/RelaxKonOS.Server.Tests/RelaxKonOS.Server.Test
 
 桌面专项检查：`dotnet run --project Tests/Client/RelaxKonOS.WindowPreviews.Tests/RelaxKonOS.WindowPreviews.Tests.csproj --no-restore -- --squid-only`，覆盖权限、编辑保留、替换确认、原键原正文重试、恢复限制、按服务状态与接管状态启用的动作、就地字段问题、预览过期标记、预览后自动滚动到渲染结果和宽/窄窗口渲染。QA 截图输出到测试目录的 `preview-qa/`（`squid.png`、`squid-compact.png`、`squid-tall.png`、`squid-notices.png`、`squid-preview-scroll.png`）。
 
-发布前必须完成以下实机验收（尚未在真实 Squid/systemd 部署执行）：
+当前验收范围见[原生监听事务](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#squid-生产路由和-systemd)。以下场景按部署环境单独复核。
 
-1. observer 可读状态、不可 preview/validate/apply/lifecycle；匿名访问拒绝；Linux User Mode 拒绝网关 API。
+1. observer 可读状态、不可 preview/validate/lifecycle；匿名访问拒绝；Linux User Mode 拒绝网关 API。
 2. validate 成功不改 squid.conf，不 reload；解析失败返回诊断，旧配置哈希不变。
-3. 未显式接管时旧部署保持原样；显式接管只保留一份受保护备份。
+3. 仅修改主文件的监听端口，另行确认 include、ACL、文件属组及权限保持。
 4. 用 `curl --noproxy '' -x http://127.0.0.1:3128 http://example.com` 和 HTTPS URL 验证普通 HTTP 与 CONNECT；验证来源白名单、域名拒绝和 CONNECT 非 443 拒绝。
-5. 通过 HTTP parent 工作；停止 parent 后请求失败，不能改走直连。
+6. 运行与停止状态分别验证，未通过重载时核对补偿结果和待核对阻断。
 6. 运行/停止两种状态分别 apply；reload 故障恢复原始配置；恢复也失败时 pending 保留，后续 apply 拒绝。
-7. 并发变更只能由持锁 Helper 执行；符号链接、非 root 所有、可被其他用户写入的路径被拒绝。
+8. 在提交前后中断进程，核对恢复标记、原回执和未确认时的写入阻断。
 8. 进程在发布窗口中断后状态显示 recoveryRequired；按恢复规程恢复，再验证可重新应用。
 
 实现入口：`Shared/RelaxKonOS.Protocol/GatewayProxy/`、`RelaxKonOS.Server/GatewayProxy/`、`RelaxKonOS.Server/Endpoints/GatewayProxyEndpoints.cs`、`RelaxKonOS.PrivilegedHelper/SquidOperations.cs`。

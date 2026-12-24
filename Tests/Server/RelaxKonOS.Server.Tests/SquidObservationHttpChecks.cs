@@ -21,7 +21,9 @@ internal sealed class SquidObservationHttpChecks : IPrivilegedOperationTransport
     public ServerMode Mode { get; private set; } = ServerMode.System;
     public ServerCapabilitiesDto Describe() => throw new NotSupportedException();
     public bool Supports(ServerHostFeature feature) => true;
-    private int calls, validations;
+    private int calls, validations, publications, queries;
+    private string? receiptOwner;
+    private Guid? published;
     private bool wrongReceipt;
     private Action? duringValidation;
     private Action? during;
@@ -30,6 +32,30 @@ internal sealed class SquidObservationHttpChecks : IPrivilegedOperationTransport
 
     public Task<PrivilegedOperationResult> ExecuteAsync(PrivilegedOperationRequest request, CancellationToken cancellationToken)
     {
+        if (request.Operation is PrivilegedOperationKind.SquidPublishListener or PrivilegedOperationKind.SquidListenerReceipt)
+        {
+            if (request.OperationId is not Guid id || request.SquidPublication is not { } command ||
+                request != new PrivilegedOperationRequest(request.Operation, OperationId: id, SquidPublication: command))
+                throw new Exception("Unexpected Squid publication fields");
+            command.OnDeserialized();
+            if (request.Operation == PrivilegedOperationKind.SquidPublishListener)
+            {
+                if (command.Check is not { Order: 1, DesiredPort: 12345 } check || check.Instance != sample?.Instance ||
+                    check.Revision != sample.Revision || command.CandidateHash != new string('F', 64) ||
+                    command.ExpiresAt <= DateTimeOffset.UtcNow) throw new Exception("Publication binding");
+                receiptOwner = command.Scope;
+                published = id;
+                publications++;
+            }
+            else
+            {
+                if (command.Scope != receiptOwner || command.Check != null || published != id)
+                    throw new Exception("Unscoped receipt");
+                queries++;
+            }
+            return Task.FromResult(new PrivilegedOperationResult(true, SquidListenerReceipt: new(
+                wrongReceipt ? Guid.NewGuid() : id, new(SquidCommitState.Published, SquidPublishOutcome.ConfigurationOnly))));
+        }
         if (request.Operation == PrivilegedOperationKind.SquidValidateListener)
         {
             if (request.SquidListener is not { Order: 1, DesiredPort: 12345 } check ||
@@ -85,7 +111,8 @@ internal sealed class SquidObservationHttpChecks : IPrivilegedOperationTransport
         });
         app.UseAuthorization();
         Guid? generation = null;
-        app.MapSquidObservation((_, _) => Task.FromResult(generation));
+        app.MapSquidObservation((_, _) => Task.FromResult(generation),
+            async (context, execute) => await (await execute(context.RequestServices, context.RequestAborted)).ExecuteAsync(context));
         await app.StartAsync();
         using var http = new HttpClient { BaseAddress = new Uri(app.Urls.Single()) };
 
@@ -93,7 +120,7 @@ internal sealed class SquidObservationHttpChecks : IPrivilegedOperationTransport
         var revision = new string('C', 64);
         async Task<SquidConfigurationObservation?> Read(HttpStatusCode status, string? role = "observer", string query = "")
         {
-            using var request = new HttpRequestMessage(HttpMethod.Get, GatewayProxyRoutes.Configuration + query);
+            using var request = new HttpRequestMessage(HttpMethod.Get, GatewayProxyRoutes.NativeConfiguration + query);
             if (role != null) request.Headers.Add("X-Test-Role", role);
             using var response = await http.SendAsync(request);
             var body = await response.Content.ReadAsStringAsync();
@@ -106,7 +133,7 @@ internal sealed class SquidObservationHttpChecks : IPrivilegedOperationTransport
 
         async Task<SquidRuntimeObservation?> Status(HttpStatusCode expected)
         {
-            using var request = new HttpRequestMessage(HttpMethod.Get, GatewayProxyRoutes.Status);
+            using var request = new HttpRequestMessage(HttpMethod.Get, GatewayProxyRoutes.NativeStatus);
             request.Headers.Add("X-Test-Role", "observer");
             using var response = await http.SendAsync(request);
             var body = await response.Content.ReadAsStringAsync();
@@ -134,7 +161,7 @@ internal sealed class SquidObservationHttpChecks : IPrivilegedOperationTransport
         var second = (await Read(HttpStatusCode.OK))!;
         var clear = new SquidRecoveryEvidence(SquidJournalState.NoRecords, SquidMarkerState.Missing);
         var publication = new SquidRecoveryEvidence(SquidJournalState.Pending, SquidMarkerState.Present);
-        var inventory = new SquidRecoveryInventory(publication, clear, clear, SquidPublicationMatch.Diverged);
+        var inventory = new SquidRecoveryInventory(publication, clear, clear, SquidPublicationMatch.Diverged, SquidMarkerState.Missing);
         host.runtime = new(SquidServiceState.Stopped, instance, inventory, false);
         var status = (await Status(HttpStatusCode.OK))!;
         if (status.InstanceRef != first.InstanceRef || status.Summary.Outcome != ObservationOutcome.Complete ||
@@ -183,41 +210,63 @@ internal sealed class SquidObservationHttpChecks : IPrivilegedOperationTransport
         }
         var intent = new SquidListenerIntent(fresh.InstanceRef!, fresh.Directives.Items[0].ResourceKey, fresh.Revision!, 12345);
         var count = host.calls;
-        await Post(GatewayProxyRoutes.Preview, intent, HttpStatusCode.Forbidden, "observer");
-        await Post(GatewayProxyRoutes.Preview, new SquidConfiguration(), HttpStatusCode.BadRequest);
-        await Post(GatewayProxyRoutes.Preview, intent with { DesiredPort = 80 }, HttpStatusCode.BadRequest);
+        await Post(GatewayProxyRoutes.ListenerPreview, intent, HttpStatusCode.Forbidden, "observer");
+        await Post(GatewayProxyRoutes.ListenerPreview, new SquidConfiguration(), HttpStatusCode.BadRequest);
+        await Post(GatewayProxyRoutes.ListenerPreview, intent with { DesiredPort = 80 }, HttpStatusCode.BadRequest);
         if (host.calls != count) throw new Exception("Rejected review invoked Helper");
-        await Post(GatewayProxyRoutes.Preview, intent, HttpStatusCode.Conflict);
+        await Post(GatewayProxyRoutes.ListenerPreview, intent, HttpStatusCode.Conflict);
         host.sample = valid with { PreviewOrder = 1 };
         var management = (await Read(HttpStatusCode.OK, "controller"))!;
         if (management.Directives.Items[0].Actions is not [_, { Action: "preview", Availability: ActionAvailability.Allowed }] ||
             management.Directives.Items[1].Actions.Count != 1) throw new Exception("Preview action escaped the listener");
-        await Post(GatewayProxyRoutes.Preview, intent with { ResourceKey = fresh.Directives.Items[1].ResourceKey }, HttpStatusCode.Conflict);
+        await Post(GatewayProxyRoutes.ListenerPreview, intent with { ResourceKey = fresh.Directives.Items[1].ResourceKey }, HttpStatusCode.Conflict);
         var review = JsonSerializer.Deserialize<SquidListenerReview>(
-            await Post(GatewayProxyRoutes.Preview, intent, HttpStatusCode.OK), RelaxKonOsJsonOptions.Default)!;
+            await Post(GatewayProxyRoutes.ListenerPreview, intent, HttpStatusCode.OK), RelaxKonOsJsonOptions.Default)!;
         if (review.Intent != intent || review.PreviousPort != 3128 || review.Running || host.validations != 0)
             throw new Exception("Incorrect Squid preview or eager validation");
-        await Post(GatewayProxyRoutes.Validate, review, HttpStatusCode.Forbidden, "observer");
-        await Post(GatewayProxyRoutes.Validate, review with { Running = true }, HttpStatusCode.Conflict);
-        await Post(GatewayProxyRoutes.Validate, review with { Intent = intent with { DesiredPort = 54321 } }, HttpStatusCode.Conflict);
-        await Post(GatewayProxyRoutes.Validate, review with { ExpiresAt = DateTimeOffset.UtcNow.AddMinutes(-1) }, HttpStatusCode.Conflict);
+        await Post(GatewayProxyRoutes.ListenerValidate, review, HttpStatusCode.Forbidden, "observer");
+        await Post(GatewayProxyRoutes.ListenerValidate, review with { Running = true }, HttpStatusCode.Conflict);
+        await Post(GatewayProxyRoutes.ListenerValidate, review with { Intent = intent with { DesiredPort = 54321 } }, HttpStatusCode.Conflict);
+        await Post(GatewayProxyRoutes.ListenerValidate, review with { ExpiresAt = DateTimeOffset.UtcNow.AddMinutes(-1) }, HttpStatusCode.Conflict);
         host.sample = host.sample with { Revision = new('E', 64) };
-        await Post(GatewayProxyRoutes.Validate, review, HttpStatusCode.Conflict);
+        await Post(GatewayProxyRoutes.ListenerValidate, review, HttpStatusCode.Conflict);
         host.sample = valid with { PreviewOrder = 1 };
         if (host.validations != 0) throw new Exception("Stale or tampered plan reached native validation");
         var report = JsonSerializer.Deserialize<SquidListenerReport>(
-            await Post(GatewayProxyRoutes.Validate, review, HttpStatusCode.OK), RelaxKonOsJsonOptions.Default);
+            await Post(GatewayProxyRoutes.ListenerValidate, review, HttpStatusCode.OK), RelaxKonOsJsonOptions.Default);
         if (report is not { Outcome: SquidParseOutcome.Accepted, ValidationId.Length: 64 } ||
             report.Review != review || host.validations != 1) throw new Exception("Missing scoped validation");
         host.wrongReceipt = true;
         var invalid = JsonSerializer.Deserialize<SquidListenerReport>(
-            await Post(GatewayProxyRoutes.Validate, review, HttpStatusCode.OK), RelaxKonOsJsonOptions.Default);
+            await Post(GatewayProxyRoutes.ListenerValidate, review, HttpStatusCode.OK), RelaxKonOsJsonOptions.Default);
         if (invalid is not { Outcome: SquidParseOutcome.Unavailable, ValidationId: null }) throw new Exception("Wrong candidate receipt");
         host.wrongReceipt = false;
+        var submission = new SquidListenerSubmission(report, true);
+        const string apply = GatewayProxyRoutes.ListenerApply, lookup = GatewayProxyRoutes.ListenerReceipt;
+        var query = new SquidListenerQuery(submission.OperationId);
+        await Post(apply, submission, HttpStatusCode.Forbidden, "observer");
+        await Post(lookup, query, HttpStatusCode.Forbidden, "observer");
+        await Post(apply, submission with { Confirmed = false }, HttpStatusCode.BadRequest);
+        await Post(apply, new { report, confirmed = true, path = "/etc/squid/squid.conf" }, HttpStatusCode.BadRequest);
+        await Post(apply, submission with { Report = report with { ValidationId = new('A',64) } }, HttpStatusCode.Conflict);
+        await Post(lookup, new SquidListenerQuery(Guid.Empty), HttpStatusCode.BadRequest);
+        if (host.publications != 0 || host.queries != 0) throw new Exception("Unconfirmed write reached Helper");
+        var receipt = JsonSerializer.Deserialize<SquidListenerReceipt>(await Post(apply, submission, HttpStatusCode.OK),
+            RelaxKonOsJsonOptions.Default);
+        if (receipt?.OperationId != submission.OperationId || receipt.Result.Outcome != SquidPublishOutcome.ConfigurationOnly ||
+            host.publications != 1) throw new Exception("Publication result mismatch");
+        host.wrongReceipt = true;
+        await Post(lookup, query, HttpStatusCode.ServiceUnavailable);
+        host.wrongReceipt = false;
         host.duringValidation = () => generation = Guid.NewGuid();
-        await Post(GatewayProxyRoutes.Validate, review, HttpStatusCode.Forbidden);
+        await Post(GatewayProxyRoutes.ListenerValidate, review, HttpStatusCode.Forbidden);
         host.duringValidation = null;
-        await Post(GatewayProxyRoutes.Validate, review, HttpStatusCode.Conflict);
+        await Post(apply, submission, HttpStatusCode.Conflict);
+        if (JsonSerializer.Deserialize<SquidListenerReceipt>(await Post(lookup, query, HttpStatusCode.OK),
+                RelaxKonOsJsonOptions.Default) != receipt || host.publications != 1 || host.queries != 2)
+            throw new Exception("Receipt unavailable after generation change");
+        Console.WriteLine("PASS Squid authenticated listener submission, explicit confirmation, immutable receipt after generation change.");
+        await Post(GatewayProxyRoutes.ListenerValidate, review, HttpStatusCode.Conflict);
         Console.WriteLine("PASS Squid scoped preview and validation, change detection, receipt binding and late revocation.");
         host.during = () => generation = Guid.NewGuid();
         await Read(HttpStatusCode.Forbidden);

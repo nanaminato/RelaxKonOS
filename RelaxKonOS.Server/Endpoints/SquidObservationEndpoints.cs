@@ -8,10 +8,10 @@ using RelaxKonOS.Server.Observations;
 
 namespace RelaxKonOS.Server.Endpoints;
 
-// The pilot host maps this instead of the snapshot-based configuration route.
+// Native observations are independent of the renderer's saved draft and maintenance receipts.
 internal static class SquidObservationEndpoints
 {
-    private enum Route { Configuration, Status, Preview, Validate }
+    private enum Route { Configuration, Status, Preview, Validate, Apply, Receipt }
     private static readonly JsonSerializerOptions Wire = new(RelaxKonOsJsonOptions.Default)
     {
         AllowDuplicateProperties = false, UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
@@ -20,21 +20,25 @@ internal static class SquidObservationEndpoints
     };
 
     internal static void MapSquidObservation(this IEndpointRouteBuilder app,
-        Func<ObservationScope, CancellationToken, Task<Guid?>> currentGeneration)
+        Func<ObservationScope, CancellationToken, Task<Guid?>> currentGeneration,
+        Func<HttpContext, Func<IServiceProvider, CancellationToken, Task<IResult>>, Task> executeScoped)
     {
         var policy = ObservationPolicy.Squid;
-        Map(GatewayProxyRoutes.Configuration, Route.Configuration);
-        Map(GatewayProxyRoutes.Status, Route.Status);
-        Map(GatewayProxyRoutes.Preview, Route.Preview);
-        Map(GatewayProxyRoutes.Validate, Route.Validate);
+        Map(GatewayProxyRoutes.NativeConfiguration, Route.Configuration);
+        Map(GatewayProxyRoutes.NativeStatus, Route.Status);
+        Map(GatewayProxyRoutes.ListenerPreview, Route.Preview);
+        Map(GatewayProxyRoutes.ListenerValidate, Route.Validate);
+        Map(GatewayProxyRoutes.ListenerApply, Route.Apply);
+        Map(GatewayProxyRoutes.ListenerReceipt, Route.Receipt);
 
         void Map(string path, Route route)
         {
-            bool management = route is Route.Preview or Route.Validate;
-            app.MapMethods(path, [management ? "POST" : "GET"],
-                (HttpContext context, ObservationScopeFactory scopes, SquidNativeReader reader,
-                    IAuthorizationService authorization, CancellationToken ct) =>
-                    HandleAsync(context, scopes, reader, authorization, route, ct))
+            bool management = route is Route.Preview or Route.Validate or Route.Apply or Route.Receipt;
+            Task ExecuteAsync(HttpContext context) => executeScoped(context, (services, ct) => HandleAsync(context,
+                    services.GetRequiredService<ObservationScopeFactory>(),
+                    services.GetRequiredService<SquidNativeReader>(),
+                    services.GetRequiredService<IAuthorizationService>(), route, ct));
+            app.MapMethods(path, [management ? "POST" : "GET"], ExecuteAsync)
                 .RequireAuthorization(management ? "ProxyManage" : policy.ReadPolicy);
         }
 
@@ -55,7 +59,7 @@ internal static class SquidObservationEndpoints
             try
             {
                 object? value;
-                if (route is Route.Preview or Route.Validate)
+                if (route is Route.Preview or Route.Validate or Route.Apply or Route.Receipt)
                 {
                     if (!manage) return Results.Forbid();
                     if (!context.Request.HasJsonContentType()) return Results.BadRequest();
@@ -64,6 +68,18 @@ internal static class SquidObservationEndpoints
                         var intent = await context.Request.ReadFromJsonAsync<SquidListenerIntent>(Wire, ct);
                         if (intent == null) return Results.BadRequest();
                         value = await reader.PreviewAsync(scope, generation.Value, intent, Authorized, ct);
+                    }
+                    else if (route == Route.Apply)
+                    {
+                        var submission = await context.Request.ReadFromJsonAsync<SquidListenerSubmission>(Wire, ct);
+                        if (submission == null) return Results.BadRequest();
+                        value = await reader.PublishAsync(scope, generation.Value, submission, Authorized, ct);
+                    }
+                    else if (route == Route.Receipt)
+                    {
+                        var query = await context.Request.ReadFromJsonAsync<SquidListenerQuery>(Wire, ct);
+                        if (query == null) return Results.BadRequest();
+                        value = await reader.ReceiptAsync(scope, generation.Value, query, Authorized, ct);
                     }
                     else
                     {

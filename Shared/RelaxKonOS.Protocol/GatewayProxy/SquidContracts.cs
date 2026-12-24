@@ -12,9 +12,16 @@ public static class GatewayProxyRoutes
     public const string Validate = Root + "/configuration/validate";
     public const string Lifecycle = Root + "/lifecycle";
     public const string Accounts = Root + "/accounts";
+    public const string NativeConfiguration = Root + "/native/configuration";
+    public const string NativeStatus = Root + "/native/status";
+    public const string ListenerPreview = Root + "/native/listener/preview";
+    public const string ListenerApply = Root + "/native/listener/apply";
+    public const string ListenerReceipt = Root + "/native/listener/receipt";
+    public const string ListenerValidate = Root + "/native/listener/validate";
 }
 
 /// <summary>Single explicit forward proxy. No native directives, paths or TLS interception. Credentials use the separate account contract.</summary>
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record SquidConfiguration
 {
     [JsonRequired] public SquidAccessMode AccessMode { get; init; } = SquidAccessMode.IpWhitelist;
@@ -28,7 +35,6 @@ public sealed record SquidConfiguration
 }
 
 public sealed record SquidHttpUpstream(string Host, int Port);
-public sealed record ApplySquidConfigurationRequest(SquidConfiguration Configuration, bool AdoptExistingConfiguration = false);
 public sealed record SquidConfigurationPreview(bool Valid, string? Configuration, string[] Errors);
 public sealed record SquidNativeValidation(bool Valid, string? ProblemCode, string Diagnostics);
 [JsonConverter(typeof(JsonStringEnumConverter<SquidServiceAction>))]
