@@ -63,6 +63,7 @@ import app.relaxkonos.mobile.servercenter.ServerHostProbe
 import app.relaxkonos.mobile.servercenter.ServerHostSnapshot
 import app.relaxkonos.mobile.servercenter.ServerHostTarget
 import app.relaxkonos.mobile.servercenter.ServerInstallMode
+import app.relaxkonos.mobile.servercenter.canKeepGuardian
 import app.relaxkonos.mobile.servercenter.normalizeRepairCertificateIdentities
 import app.relaxkonos.mobile.servercenter.wireName
 import app.relaxkonos.mobile.ui.common.CheckboxOption
@@ -279,16 +280,17 @@ internal fun ServerMaintenanceContent(host: ServerHostTarget?, model: ServerMain
                 Column(Modifier.verticalScroll(rememberScrollState())) {
                     Text(host?.let { "${it.sshHost}:${it.sshPort}" }.orEmpty(), style = MaterialTheme.typography.bodySmall)
                     Text(review.snapshot.installationId.orEmpty(), style = MaterialTheme.typography.bodySmall)
-                    if (review.snapshot.mode == ServerInstallMode.LinuxUser) {
-                        Text(stringResource(R.string.server_maintenance_uninstall_note_short))
-                        if (review.snapshot.guardianEnabled == true) {
-                            CheckboxOption(keepGuardian, stringResource(R.string.server_keep_guardian), !state.busy) {
-                                keepGuardian = it
-                            }
-                            if (keepGuardian) Text(stringResource(R.string.server_guardian_independence))
-                        }
-                    } else {
-                        Text(stringResource(R.string.server_maintenance_uninstall_note))
+                    val canKeepGuardian = review.snapshot.canKeepGuardian()
+                    val userMode = review.snapshot.mode == ServerInstallMode.LinuxUser
+                    Text(stringResource(if (canKeepGuardian || userMode) R.string.server_maintenance_uninstall_note_short
+                        else R.string.server_maintenance_uninstall_note))
+                    if (canKeepGuardian) {
+                        CheckboxOption(keepGuardian, stringResource(R.string.server_keep_guardian),
+                            !state.busy && removeComponents.isEmpty()) { keepGuardian = it }
+                        if (keepGuardian) Text(stringResource(R.string.server_guardian_independence))
+                        if (!userMode) Text(stringResource(R.string.server_guardian_component_exclusion))
+                    }
+                    if (!userMode) {
                         Text(stringResource(R.string.server_components_note))
                         listOf(
                             "smb" to R.string.server_remove_smb,
@@ -296,7 +298,7 @@ internal fun ServerMaintenanceContent(host: ServerHostTarget?, model: ServerMain
                             "frp" to R.string.server_remove_frp,
                             "mihomo" to R.string.server_remove_mihomo,
                         ).forEach { (component, label) ->
-                            CheckboxOption(component in removeComponents, stringResource(label), !state.busy) { checked ->
+                            CheckboxOption(component in removeComponents, stringResource(label), !state.busy && !keepGuardian) { checked ->
                                 removeComponents = if (checked) removeComponents + component else removeComponents - component
                             }
                         }

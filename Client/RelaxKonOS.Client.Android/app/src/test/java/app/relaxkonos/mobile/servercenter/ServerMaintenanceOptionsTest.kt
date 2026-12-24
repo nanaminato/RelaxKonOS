@@ -7,22 +7,41 @@ import java.util.UUID
 class ServerMaintenanceOptionsTest {
     private val id = "rki-7938f9cecaf40c97a275dada52cbf27f"
 
-    @Test fun `keeping a running Guardian is independent of data deletion and only available in Linux User Mode`() {
-        for (purge in listOf(false, true)) {
-            val choice = maintenanceOptions(ServerDeploymentKind.Uninstall, ServerInstallMode.LinuxUser, id,
-                purge = purge, keepGuardian = true)
-            assertEquals(true, choice.guardianEnabled)
-            assertEquals("", choice.removeComponents)
-            assertEquals(if (purge) ServerDataRetention.Delete else ServerDataRetention.Retain, choice.retention)
-            val ordinary = maintenanceOptions(ServerDeploymentKind.Uninstall, ServerInstallMode.LinuxSystem, id, purge)
-            assertNull(ordinary.guardianEnabled)
-            assertEquals("", ordinary.removeComponents)
+    @Test fun `keeping Guardian requires live Linux facts and system autostart`() {
+        val active = ServerHostSnapshot(true, "now", mode = ServerInstallMode.LinuxSystem,
+            guardianEnabled = true, guardianRunning = true, autoStart = true)
+        assertTrue(active.canKeepGuardian())
+        assertTrue(active.copy(mode = ServerInstallMode.LinuxUser, autoStart = null).canKeepGuardian())
+        assertFalse(active.copy(installed = false).canKeepGuardian())
+        assertFalse(active.copy(mode = ServerInstallMode.WindowsSystem).canKeepGuardian())
+        assertFalse(active.copy(mode = null).canKeepGuardian())
+        for (flag in listOf(null, false)) {
+            assertFalse(active.copy(autoStart = flag).canKeepGuardian())
+            assertFalse(active.copy(guardianRunning = flag).canKeepGuardian())
+            assertFalse(active.copy(guardianEnabled = flag).canKeepGuardian())
+        }
+    }
+
+    @Test fun `both Linux modes can keep Guardian independently of data deletion`() {
+        for (mode in listOf(ServerInstallMode.LinuxSystem, ServerInstallMode.LinuxUser)) {
+            for (purge in listOf(false, true)) {
+                val choice = maintenanceOptions(ServerDeploymentKind.Uninstall, mode, id, purge, keepGuardian = true)
+                val json = String(ServerDeploymentWire.writeRequest(ServerDeploymentRequest(
+                    ServerDeploymentProtocol.VERSION, UUID.randomUUID().toString(), ServerDeploymentKind.Uninstall, choice)))
+                assertTrue(json.contains("\"guardianEnabled\":true"))
+                assertEquals("", choice.removeComponents)
+                assertEquals(if (purge) ServerDataRetention.Delete else ServerDataRetention.Retain, choice.retention)
+                assertNull(maintenanceOptions(ServerDeploymentKind.Uninstall, mode, id, purge).guardianEnabled)
+            }
+            assertThrows(IllegalArgumentException::class.java) {
+                maintenanceOptions(ServerDeploymentKind.Uninstall, mode, id, removeComponents = "smb", keepGuardian = true)
+            }
+            assertThrows(IllegalArgumentException::class.java) {
+                maintenanceOptions(ServerDeploymentKind.Repair, mode, id, keepGuardian = true)
+            }
         }
         assertThrows(IllegalArgumentException::class.java) {
-            maintenanceOptions(ServerDeploymentKind.Uninstall, ServerInstallMode.LinuxSystem, id, keepGuardian = true)
-        }
-        assertThrows(IllegalArgumentException::class.java) {
-            maintenanceOptions(ServerDeploymentKind.Repair, ServerInstallMode.LinuxUser, id, keepGuardian = true)
+            maintenanceOptions(ServerDeploymentKind.Uninstall, ServerInstallMode.WindowsSystem, id, keepGuardian = true)
         }
     }
 

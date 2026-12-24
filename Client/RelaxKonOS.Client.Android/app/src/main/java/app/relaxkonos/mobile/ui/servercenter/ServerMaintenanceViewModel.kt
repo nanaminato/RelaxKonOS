@@ -91,6 +91,8 @@ internal class ServerMaintenanceViewModel(private val actions: MaintenanceAction
         certificateIdentities: String = "", addFirewallRule: Boolean = false, removeComponents: String = "", repairPackagePath: String = "",
         keepGuardian: Boolean = false): Boolean {
         if (!reviewActive || !writable(review.hostId) || mutable.value.review !== review || mutable.value.snapshot != review.snapshot) return false
+        if (keepGuardian && (review.kind != ServerDeploymentKind.Uninstall ||
+                !review.snapshot.canKeepGuardian() || removeComponents.isNotEmpty())) return false
         mutable.value = mutable.value.copy(review = null)
         perform(MaintenanceRequest(review.hostId, review.kind, purge, sudo, repairCertificate, certificateIdentities,
             addFirewallRule, removeComponents, repairPackagePath = repairPackagePath, keepGuardian = keepGuardian, reviewedSnapshot = review.snapshot))
