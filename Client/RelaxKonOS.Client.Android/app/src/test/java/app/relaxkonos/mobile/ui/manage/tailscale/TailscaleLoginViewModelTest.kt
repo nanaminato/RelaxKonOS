@@ -29,19 +29,25 @@ class TailscaleLoginViewModelTest {
     private var challengeWait: CompletableDeferred<Unit>? = null
     private var prepareWait: CompletableDeferred<Unit>? = null
     private val gateway = object : RelaxKonGateway by base {
-        override suspend fun prepareTailscaleLogin(serverUrl: String, accessToken: String, id: String): ApiResult<TailscaleLoginOperation> {
+        override suspend fun tailscaleControl(serverUrl: String, accessToken: String) = ApiResult.Success(
+            TailscaleControl("B".repeat(64),"A".repeat(64),"needsLogin",null,null,mapOf("login" to "review_required")))
+        override suspend fun tailscaleStatus(serverUrl: String, accessToken: String) = ApiResult.Success(
+            TailscaleStatus("observed",null,"NeedsLogin",null,emptyList(),false,nodeState = "needsLogin",scopeRef = "B".repeat(64)))
+        override suspend fun prepareTailscaleLogin(serverUrl: String, accessToken: String, request: TailscalePlanRequest): ApiResult<TailscalePlan> {
+            val id = request.operationId
             prepareWait?.await()
-            val plan = TailscaleLoginOperation(id,TailscaleLoginState.Prepared,"A".repeat(64),Instant.now().plusSeconds(240),Instant.now(),null,null)
-            operations[id] = plan; return ApiResult.Success(plan)
+            val plan = TailscalePlan(request,"needsLogin",null,Instant.now().plusSeconds(240),"D".repeat(64))
+            operations[id] = TailscaleLoginOperation(id,TailscaleLoginState.Applying,false); return ApiResult.Success(plan)
         }
-        override suspend fun executeTailscaleLogin(serverUrl: String, accessToken: String, id: String): ApiResult<TailscaleLoginOperation> {
+        override suspend fun executeTailscaleLogin(serverUrl: String, accessToken: String, plan: TailscalePlan): ApiResult<TailscaleLoginOperation> {
+            val id = plan.operationId
             executes++; val result = operations.getValue(id).copy(state = TailscaleLoginState.Issued); operations[id] = result
             return if (loseResponse) ApiResult.Transport(null) else ApiResult.Success(result)
         }
         override suspend fun tailscaleLoginOperation(serverUrl: String, accessToken: String, id: String) = ApiResult.Success(operations.getValue(id))
         override suspend fun tailscaleLoginChallenge(serverUrl: String, accessToken: String, id: String): ApiResult<TailscaleLoginChallenge> {
             challenges++; challengeWait?.await()
-            return ApiResult.Success(TailscaleLoginChallenge(id,TailscaleLoginTest.URL,operations.getValue(id).expiresAt))
+            return ApiResult.Success(TailscaleLoginChallenge(id,TailscaleLoginTest.URL,Instant.now().plusSeconds(180)))
         }
     }
     private val repository = TailscaleLoginRepository(gateway,session,
@@ -117,7 +123,7 @@ class TailscaleLoginViewModelTest {
         login(); advanceUntilIdle(); prepareWait = CompletableDeferred(); model.prepare(); runCurrent()
         model.setActive(false); model.setActive(true); prepareWait!!.complete(Unit); advanceUntilIdle()
         assertNull(model.review); assertFalse(model.state.busy); assertEquals(0,executes)
-        assertNotNull(model.state.operation)
+        assertNull(model.state.operation); assertTrue(model.state.records.isEmpty())
         prepareWait = null; model.prepare(); advanceUntilIdle()
         assertNotNull(model.review); assertEquals(0,executes)
     }

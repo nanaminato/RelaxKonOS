@@ -5,7 +5,7 @@ namespace RelaxKonOS.AppSDK;
 
 public sealed record TailscaleWorkspaceObservation(Observation<TailscaleNodeItem> Status, TailscaleControlView? Control);
 
-/// <summary>Observation pilot. Reading does not request elevation or initiate a login.</summary>
+/// <summary>Management and observation. Reading does not request elevation or initiate a login.</summary>
 public interface IServerTailscaleObservation
 {
     Task<TailscaleWorkspaceObservation> ObserveAsync(CancellationToken ct);
@@ -27,13 +27,7 @@ public interface IServerTailscale
     event EventHandler? SessionChanged;
     HostSettingsConnection CaptureConnection();
     bool IsCurrent(HostSettingsConnection connection);
-    Task<TailscaleStatusDto> GetStatusAsync(HostSettingsConnection connection, CancellationToken ct);
-    Task<TailscaleControlSnapshot> GetControlAsync(HostSettingsConnection connection, CancellationToken ct);
-    Task<TailscaleOperation> PrepareAsync(HostSettingsConnection connection, TailscalePrepareRequest request, CancellationToken ct);
-    Task<TailscaleOperation> ExecuteAsync(HostSettingsConnection connection, Guid operationId, CancellationToken ct);
-    Task<TailscaleOperation> GetOperationAsync(HostSettingsConnection connection, Guid operationId, CancellationToken ct);
-    Task<TailscaleRecoverySnapshot> ReadRecoveryAsync(HostSettingsConnection connection, Guid operationId, CancellationToken ct);
-    Task<TailscaleOperation> CloseAsync(HostSettingsConnection connection, TailscaleCloseRequest request, CancellationToken ct);
+    Task<Observation<TailscaleNodeItem>> GetStatusAsync(HostSettingsConnection connection, CancellationToken ct);
 }
 
 public interface IExternalTailscale : IServerTailscale
@@ -41,5 +35,4 @@ public interface IExternalTailscale : IServerTailscale
     ITailscaleOperationReferences OperationReferences { get; }
     ITailscaleOperationReferences LoginReferences { get; }
     Task<bool> RequestPeerAccessAsync(HostSettingsConnection connection, CancellationToken cancellationToken);
-    Task<TailscaleControlSnapshot> ReadAuthorizedControlAsync(HostSettingsConnection connection, CancellationToken cancellationToken);
 }

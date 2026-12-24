@@ -11,7 +11,7 @@ import java.time.Instant
 
 internal data class TailscaleLoginUiState(val owner: SessionState.Active? = null, val busy: Boolean = false,
     val records: List<TailscaleReference> = emptyList(), val selected: String? = null,
-    val operation: TailscaleLoginOperation? = null, val recovery: TailscaleLoginRecovery? = null,
+    val operation: TailscaleLoginOperation? = null, val recovery: TailscaleRecovery? = null,
     val problem: String? = null, val storageFailed: Boolean = false, val browserOpened: Boolean = false)
 internal enum class TailscaleLoginAvailability { Unknown, NeedLogin, DeviceApproval, AlreadyConnected, AlreadyStopped, Starting, Unavailable }
 /** The first-login page must refuse to start on a host that is already signed in or cannot run login. */
@@ -28,7 +28,7 @@ internal fun tailscaleLoginAvailability(status: TailscaleStatus?): TailscaleLogi
     }
 }
 internal val TailscaleLoginAvailability.allowsStart get() = this == TailscaleLoginAvailability.NeedLogin
-internal class TailscaleLoginReview(val owner: SessionState.Active, val plan: TailscaleLoginOperation?, val recovery: TailscaleLoginRecovery?)
+internal class TailscaleLoginReview(val owner: SessionState.Active, val plan: TailscalePlan?, val recovery: TailscaleRecovery?)
 internal class TailscaleLoginViewModel(private val session: AuthSession, private val repository: TailscaleLoginRepository,
     private val answers: ElevationAnswerProvider) : ViewModel() {
     var state by mutableStateOf(TailscaleLoginUiState()); private set
@@ -40,11 +40,11 @@ internal class TailscaleLoginViewModel(private val session: AuthSession, private
     val canStart get() = reviewActive && !state.busy && !state.storageFailed && state.owner?.privilegedOperations == true
         && state.records.none { it.phase != TailscaleReferencePhase.Known }
     val canOpen get() = reviewActive && !state.busy && state.operation?.let { operation ->
-        operation.operationId == state.selected && operation.state == TailscaleLoginState.Issued && operation.closure == null && operation.expiresAt > Instant.now()
+        operation.operationId == state.selected && operation.state == TailscaleLoginState.Issued && !operation.closed
             && state.records.any { it.operationId == operation.operationId && it.phase != TailscaleReferencePhase.Closing }
     } == true
     val canInspect get() = reviewActive && !state.busy && state.operation?.let {
-        it.operationId == state.selected && it.closure == null && it.state in TailscaleLoginRepository.recoverable
+        it.operationId == state.selected && !it.closed && it.state in TailscaleLoginRepository.recoverable
     } == true
     init { viewModelScope.launch { session.state.collect { next ->
         if (state.owner !== next) { job?.cancel(); generation++; review = null; state = TailscaleLoginUiState(owner = next as? SessionState.Active) }
@@ -64,7 +64,7 @@ internal class TailscaleLoginViewModel(private val session: AuthSession, private
         work { owner ->
             if (!reviewActive || foregroundEpoch != gesture) return@work
             val result = repository.prepare(owner,answers); verify(owner); loadReferences(owner)
-            state = state.copy(operation = (result as? ApiResult.Success)?.value,recovery = null,browserOpened = false,problem = problem(result))
+            state = state.copy(operation = null,recovery = null,browserOpened = false,problem = problem(result))
             if (result is ApiResult.Success) {
                 state = state.copy(selected = result.value.operationId)
                 if (reviewActive && foregroundEpoch == gesture) review = TailscaleLoginReview(owner,result.value,null)
@@ -90,7 +90,7 @@ internal class TailscaleLoginViewModel(private val session: AuthSession, private
         val id = state.selected ?: return
         work { owner ->
             state = state.copy(operation = null,recovery = null,browserOpened = false)
-            val result = repository.read(owner,id); verify(owner)
+            val result = repository.read(owner,id,answers); verify(owner)
             state = state.copy(operation = (result as? ApiResult.Success)?.value,problem = problem(result)); loadReferences(owner)
         }
     }

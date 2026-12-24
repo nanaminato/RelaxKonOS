@@ -2,7 +2,7 @@
   "id": "relaxkonos.tailscale",
   "displayName": "Tailscale Manager",
   "description": "Manage the server's Tailscale connection, preferences and login",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "permissionModelVersion": 2,
   "entryAssembly": "lib/net10.0/RelaxKonOS.App.Tailscale.dll",
   "entryType": "RelaxKonOS.App.Tailscale.TailscalePackageApp",

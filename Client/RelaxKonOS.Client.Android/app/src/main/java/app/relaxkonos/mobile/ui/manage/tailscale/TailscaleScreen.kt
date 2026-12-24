@@ -39,7 +39,7 @@ internal fun TailscaleDevicesContent(status: TailscaleStatus?, busy: Boolean, fa
                 }
             }
             ManagementCard {
-                Text(stringResource(when (facts.state) {
+                Text(stringResource(if (facts.nodeState == "expired") R.string.tailscale_key_expired else when (facts.state) {
                     "observed" -> R.string.tailscale_observed
                     "not-installed" -> R.string.tailscale_not_installed
                     "unsupported" -> R.string.tailscale_unsupported
@@ -60,7 +60,9 @@ internal fun TailscaleDevicesContent(status: TailscaleStatus?, busy: Boolean, fa
             if (facts.peersRestricted) {
                 Text(stringResource(R.string.tailscale_restricted))
                 TextButton(enabled = !busy, onClick = onAuthorize) { Text(stringResource(R.string.tailscale_authorize)) }
-            } else if (facts.state == "observed") {
+            } else if (!facts.peersComplete && facts.self != null) {
+                Text(stringResource(R.string.tailscale_peers_incomplete))
+            } else if (facts.peersComplete) {
                 Text(stringResource(R.string.tailscale_peers), style = MaterialTheme.typography.titleMedium)
                 if (facts.peers.isEmpty()) Text(stringResource(R.string.tailscale_empty))
                 facts.peers.forEach { PeerCard(it) }

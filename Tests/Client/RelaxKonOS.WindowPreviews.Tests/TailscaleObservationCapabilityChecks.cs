@@ -221,7 +221,7 @@ internal sealed class TailscaleObservationCapabilityChecks : HttpMessageHandler
                 [new("tailscale.service", ObservationSourceStatus.Succeeded, [])]), [item]));
         }
         if (request.Method == HttpMethod.Get && path == TailscaleEndpoints.Control)
-            return Response(new TailscaleControlView(mixed ? new string('F', 64) : Scope, Revision, state, null,
+            return Response(new TailscaleControlView(mixed ? new string('F', 64) : Scope, Revision, state, null, null,
                 new[] { "login", "connect", "disconnect", "preferences", "logout" }.Select(a => a == allowed
                     ? new ActionDecision(a, ActionAvailability.RequiresConfirmation, "review_required")
                     : new ActionDecision(a, ActionAvailability.Denied, "blocked")).ToArray()));

@@ -7,14 +7,11 @@ namespace RelaxKonOS.App.Tailscale.Views;
 /// <summary>Tailscale workspace shell. Page switching and lifecycle live here, not in AXAML.</summary>
 public partial class TailscaleWorkspace : UserControl
 {
-    private readonly TailscaleLoginViewModel _login;
     private Button? _selected;
     private RelaxKonOS.WindowManager.ManagedWindow? _window;
-    private Control? _nativePage;
     public Func<Control?>? CreateNativeObservation { get; init; }
-    public TailscaleWorkspace(TailscaleViewModel model, TailscaleLoginViewModel login)
+    public TailscaleWorkspace(TailscaleViewModel model)
     {
-        _login = login;
         InitializeComponent();
         DataContext = model;
         CompactWorkspaceNavigation.Install(this, WorkspaceBody, LocExtension.CreateBinding(this, "common.view"));
@@ -22,11 +19,9 @@ public partial class TailscaleWorkspace : UserControl
         AttachedToVisualTree += async (_, _) =>
         {
             Native.IsVisible = CreateNativeObservation is not null;
-            login.Activate();
             await model.ActivateAsync();
-            login.SetVisible(_selected?.Tag is "login");
         };
-        DetachedFromVisualTree += (_, _) => { login.Deactivate(); model.Deactivate(); };
+        DetachedFromVisualTree += (_, _) => { model.Deactivate(); };
     }
 
     public void AttachWindowHeader(RelaxKonOS.WindowManager.ManagedWindow window)
@@ -41,21 +36,15 @@ public partial class TailscaleWorkspace : UserControl
         if (sender is Button { Tag: string page } button) Show(page, button);
     }
     private void OpenDevices(object? sender, RoutedEventArgs e) => Show("devices", Devices);
+    private void OpenControl(object? sender, RoutedEventArgs e) => Show("native", Native);
     private void ExitManager(object? sender, RoutedEventArgs e) => _window?.CloseCommand.Execute(null);
     private void Show(string page, Button button)
     {
         _selected?.Classes.Remove("nav-selected");
         _selected = button;
         button.Classes.Add("nav-selected");
-        Page.Content = page switch
-        {
-            "login" => new TailscaleLoginPage { DataContext = _login },
-            "control" => new TailscaleControlPage(),
-            "operations" => new TailscaleOperationsPage(),
-            "native" => _nativePage ??= CreateNativeObservation?.Invoke() ?? new TailscaleDevicesPage(),
-            _ => new TailscaleDevicesPage()
-        };
-        (DataContext as TailscaleViewModel)?.SetVisiblePage(page);
-        _login.SetVisible(page == "login");
+        var controls = page == "native" ? CreateNativeObservation?.Invoke() : null;
+        (DataContext as TailscaleViewModel)?.SelectReview(controls?.DataContext as TailscaleObservationViewModel);
+        Page.Content = controls ?? new TailscaleDevicesPage();
     }
 }

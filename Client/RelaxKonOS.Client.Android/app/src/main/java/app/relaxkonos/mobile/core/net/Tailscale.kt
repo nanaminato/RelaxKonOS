@@ -4,9 +4,6 @@ import org.json.JSONObject
 import java.time.Instant
 import java.util.UUID
 
-data class TailscaleConfiguration(val acceptDns: Boolean, val acceptRoutes: Boolean) {
-    fun json() = JSONObject().put("acceptDns", acceptDns).put("acceptRoutes", acceptRoutes)
-}
 /** The official client's closed preference set; arbitrary flags are never accepted. */
 data class TailscalePreferences(val acceptDns: Boolean, val acceptRoutes: Boolean, val shieldsUp: Boolean,
     val exitNode: String?, val exitNodeAllowLanAccess: Boolean, val unattended: Boolean,
@@ -15,37 +12,45 @@ data class TailscalePreferences(val acceptDns: Boolean, val acceptRoutes: Boolea
         .put("acceptDns", acceptDns).put("acceptRoutes", acceptRoutes).put("shieldsUp", shieldsUp)
         .put("exitNode", exitNode ?: JSONObject.NULL).put("exitNodeAllowLanAccess", exitNodeAllowLanAccess)
         .put("unattended", unattended).put("autoUpdate", autoUpdate).put("advertiseExitNode", advertiseExitNode)
-    companion object {
-        fun of(configuration: TailscaleConfiguration) = TailscalePreferences(configuration.acceptDns,
-            configuration.acceptRoutes, false, null, false, false, false, false)
-    }
 }
-data class TailscaleControl(val revision: String, val connected: Boolean, val authenticated: Boolean,
-    val configuration: TailscaleConfiguration, val canControl: Boolean, val problemCode: String?,
-    val preferences: TailscalePreferences? = null, val platform: String? = null)
-enum class TailscaleAction { Connect, Disconnect, Configure, ConfigurePreferences, Logout }
-enum class TailscaleOperationState { Prepared, Applying, Applied, Rejected, Unknown }
-data class TailscalePlanRequest(val operationId: String, val expectedRevision: String, val action: TailscaleAction,
-    val configuration: TailscaleConfiguration? = null, val preferences: TailscalePreferences? = null) {
+data class TailscaleControl(val scopeRef: String?, val revision: String?, val state: String,
+    val platform: String?, val preferences: TailscalePreferences?, val decisions: Map<String, String>,
+    val observed: TailscaleStatus? = null) {
+    fun allows(action: String) = decisions[action] == "review_required"
+    val canControl get() = decisions.values.any { it == "review_required" }
+    val connected get() = state == "connected"
+}
+enum class TailscaleAction(val key: String) {
+    Connect("connect"), Disconnect("disconnect"), ConfigurePreferences("preferences"), Logout("logout")
+}
+enum class TailscaleOperationState { Applying, Applied, Rejected, Unknown }
+data class TailscalePlanRequest(val operationId: String, val scopeRef: String, val expectedRevision: String,
+    val action: String, val preferences: TailscalePreferences? = null) {
     fun body(): JsonBody {
-        TailscaleWire.id(operationId); TailscaleWire.revision(expectedRevision)
-        require((action == TailscaleAction.Configure) == (configuration != null))
-        require((action == TailscaleAction.ConfigurePreferences) == (preferences != null))
-        require(configuration == null || action == TailscaleAction.Configure)
-        require(preferences == null || action == TailscaleAction.ConfigurePreferences)
-        return JsonBody().string("operationId", operationId).string("expectedRevision", expectedRevision).string("action", action.name)
-            .also { body ->
-                if (configuration != null) body.raw("configuration", configuration.json().toString())
-                if (preferences != null) body.raw("preferences", preferences.json().toString())
-            }
+        TailscaleWire.id(operationId)
+        TailscaleWire.revision(scopeRef)
+        TailscaleWire.revision(expectedRevision)
+        require(action in TailscaleWire.actions && (action == "preferences") == (preferences != null))
+        return JsonBody().string("operationId", operationId).string("scopeRef", scopeRef)
+            .string("expectedRevision", expectedRevision).string("action", action)
+            .also { if (preferences != null) it.raw("preferences", preferences.json().toString()) }
     }
 }
-data class TailscaleClosure(val operationId: String, val observation: TailscaleControl, val closedAt: Instant, val actor: String)
+data class TailscalePlan(val request: TailscalePlanRequest, val before: String,
+    val previousPreferences: TailscalePreferences?, val expiresAt: Instant, val reviewId: String) {
+    val operationId get() = request.operationId
+    fun execution() = JsonBody().objectField("plan", JsonBody().objectField("request", request.body())
+        .string("before", before).raw("previousPreferences", previousPreferences?.json()?.toString() ?: "null")
+        .string("expiresAt", expiresAt.toString()).string("reviewId", reviewId)).bool("confirmed", true)
+    override fun toString() = "TailscalePlan(operationId=$operationId)"
+}
 data class TailscaleOperation(val operationId: String, val action: TailscaleAction, val state: TailscaleOperationState,
-    val expectedRevision: String, val expiresAt: Instant, val updatedAt: Instant, val configuration: TailscaleConfiguration?,
-    val problemCode: String?, val closure: TailscaleClosure?, val preferences: TailscalePreferences? = null)
-data class TailscaleRecovery(val operationId: String, val observation: TailscaleControl?, val canClose: Boolean,
-    val expiresAt: Instant?, val closure: TailscaleClosure?, val problemCode: String?)
+    val closed: Boolean)
+data class TailscaleRecovery(val operationId: String, val login: Boolean, val observedState: String,
+    val closed: Boolean, val reviewId: String?, val expiresAt: Instant?) {
+    val canClose get() = !closed && reviewId != null && expiresAt != null
+    override fun toString() = "TailscaleRecovery(operationId=$operationId)"
+}
 
 data class TailscaleAccount(val loginName: String, val displayName: String)
 data class TailscalePeer(val id: String, val hostName: String, val dnsName: String,
@@ -55,16 +60,16 @@ data class TailscalePeer(val id: String, val hostName: String, val dnsName: Stri
 data class TailscaleStatus(val state: String, val version: String?, val backendState: String?,
     val self: TailscalePeer?, val peers: List<TailscalePeer>, val peersRestricted: Boolean,
     val tailnetName: String? = null, val magicDnsSuffix: String? = null,
-    val account: TailscaleAccount? = null, val exitNode: TailscalePeer? = null)
+    val account: TailscaleAccount? = null, val exitNode: TailscalePeer? = null,
+    val peersComplete: Boolean = false, val nodeState: String? = null, val scopeRef: String? = null)
 
 object TailscaleWire {
     const val ROOT = "/api/v1.0/tailscale"
     const val STATUS = "/api/v1.0/tailscale/status"
     fun id(value: String) { require(UUID.fromString(value).toString() == value && value != "00000000-0000-0000-0000-000000000000") }
-    fun revision(value: String) { require(value.matches(Regex("[a-fA-F0-9]{64}"))) }
+    fun revision(value: String) { require(value.matches(Regex("[A-F0-9]{64}"))) }
     fun operationRoute(value: String): String { id(value); return "$ROOT/operations/$value" }
     private fun flag(root: JSONObject, name: String) = (root.get(name) as? Boolean) ?: error("Invalid Tailscale boolean")
-    private fun configuration(root: JSONObject) = TailscaleConfiguration(flag(root,"acceptDns"), flag(root,"acceptRoutes"))
     private fun preferences(root: JSONObject): TailscalePreferences {
         val exitNode = if (!root.has("exitNode") || root.isNull("exitNode")) null else root.getString("exitNode").takeIf { it.isNotEmpty() }
         return TailscalePreferences(flag(root,"acceptDns"), flag(root,"acceptRoutes"), flag(root,"shieldsUp"), exitNode,
@@ -88,46 +93,147 @@ object TailscaleWire {
             optionalInstant(value,"keyExpiry"), optionalInstant(value,"lastSeen"), optional(value,"owner"))
     }
     private fun account(root: JSONObject) = TailscaleAccount(root.getString("loginName"), root.getString("displayName"))
-    private fun control(root: JSONObject): TailscaleControl = TailscaleControl(root.getString("revision").also(::revision),
-        flag(root,"connected"), flag(root,"authenticated"), configuration(root.getJSONObject("configuration")),
-        flag(root,"canControl"), optional(root, "problemCode"),
-        objectOrNull(root,"preferences")?.let(::preferences), optional(root,"platform"))
-    fun control(raw: String) = control(JSONObject(raw))
-    private fun closure(root: JSONObject) = TailscaleClosure(root.getString("operationId").also(::id),
-        control(root.getJSONObject("observation")), Instant.parse(root.getString("closedAt")), root.getString("actor").also(::id))
+    internal val actions = setOf("login", "connect", "disconnect", "preferences", "logout")
+    private val nodes = setOf("connected", "offline")
+    private fun JSONObject.token(key: String) = (get(key) as String).also(::revision)
+    private fun JSONObject.requiredNullable(key: String): String? =
+        if (get(key) === JSONObject.NULL) null else get(key) as String
+    fun control(raw: String): TailscaleControl {
+        val root = JSONObject(raw)
+        require(root.keys().asSequence().toSet() == setOf("scopeRef","revision","state","platform","preferences","actions"))
+        val scope = root.requiredNullable("scopeRef")?.also(::revision)
+        val revision = root.requiredNullable("revision")?.also(::revision)
+        val state = root.get("state") as String
+        val platform = root.requiredNullable("platform")
+        val prefs = objectOrNull(root,"preferences")?.let(::preferences)
+        require((scope == null) == (revision == null))
+        require(state in nodes || state in setOf("needsLogin","expired","starting","needsMachineAuth","unsupported",
+            "notInstalled","serviceStopped","unreachable","timedOut","changed","invalidResponse"))
+        require(scope == null || state in nodes || state == "needsLogin")
+        require(platform == null || platform in setOf("windows","linux") && scope != null && state in nodes)
+        require(prefs == null || scope != null && state in nodes)
+        val rows = root.getJSONArray("actions")
+        require(rows.length() == actions.size)
+        val decisions = (0 until rows.length()).associate {
+            val row = rows.getJSONObject(it)
+            val key = row.get("action") as String
+            val reason = row.get("reasonCode") as String
+            when (row.get("availability")) {
+                "denied" -> require(reason.isNotBlank() && reason != "review_required")
+                "requiresConfirmation" -> {
+                    require(reason == "review_required" && scope != null)
+                    require(if (key == "login") state == "needsLogin" else state in nodes)
+                    require(key != "preferences" || prefs != null)
+                }
+                else -> error("Unknown Tailscale decision")
+            }
+            key to reason
+        }
+        require(decisions.keys == actions)
+        return TailscaleControl(scope, revision, state, platform, prefs, decisions)
+    }
+    fun plan(raw: String): TailscalePlan {
+        val root = JSONObject(raw)
+        val req = root.getJSONObject("request")
+        val request = TailscalePlanRequest((req.get("operationId") as String).also(::id),req.token("scopeRef"),
+            req.token("expectedRevision"),req.get("action") as String,objectOrNull(req,"preferences")?.let(::preferences))
+        request.body()
+        val state = root.get("before") as String
+        require(if (request.action == "login") state == "needsLogin" else state in nodes)
+        require(root.has("previousPreferences"))
+        val previous = objectOrNull(root,"previousPreferences")?.let(::preferences)
+        require((request.action == "preferences") == (previous != null))
+        return TailscalePlan(request,state,previous,Instant.parse(root.getString("expiresAt")),root.token("reviewId"))
+    }
+    internal inline fun <reified T: Enum<T>> enumValue(value: String) =
+        enumValues<T>().single { it.name.replaceFirstChar(Char::lowercase) == value }
     fun operation(raw: String): TailscaleOperation {
         val root = JSONObject(raw)
-        val result = TailscaleOperation(root.getString("operationId").also(::id), TailscaleAction.valueOf(root.getString("action")),
-            TailscaleOperationState.valueOf(root.getString("state")), root.getString("expectedRevision").also(::revision),
-            Instant.parse(root.getString("expiresAt")), Instant.parse(root.getString("updatedAt")),
-            objectOrNull(root,"configuration")?.let(::configuration), optional(root,"problemCode"),
-            objectOrNull(root,"closure")?.let(::closure), objectOrNull(root,"preferences")?.let(::preferences))
-        require((result.action == TailscaleAction.Configure) == (result.configuration != null))
-        require((result.action == TailscaleAction.ConfigurePreferences) == (result.preferences != null))
-        require(result.configuration == null || result.action == TailscaleAction.Configure)
-        require(result.preferences == null || result.action == TailscaleAction.ConfigurePreferences)
-        result.closure?.let { require(result.state == TailscaleOperationState.Unknown && it.operationId == result.operationId) }
-        return result
+        require(root.keys().asSequence().toSet() == setOf("operationId","action","state","closed"))
+        return TailscaleOperation(root.getString("operationId").also(::id),enumValue(root.getString("action")),
+            enumValue(root.getString("state")),flag(root,"closed")).also {
+            require(!it.closed || it.state == TailscaleOperationState.Unknown)
+        }
     }
     fun recovery(raw: String): TailscaleRecovery {
         val root = JSONObject(raw)
-        return TailscaleRecovery(root.getString("operationId").also(::id), objectOrNull(root,"observation")?.let(::control),
-            flag(root,"canClose"), optional(root,"expiresAt")?.let(Instant::parse), objectOrNull(root,"closure")?.let(::closure), optional(root,"problemCode"))
-            .also { value ->
-                require(!value.canClose || value.observation != null && value.expiresAt != null && value.closure == null)
-                value.closure?.let { require(it.operationId == value.operationId && !value.canClose) }
-            }
+        val review = if (root.isNull("reviewId")) null else root.token("reviewId")
+        val expires = optionalInstant(root,"expiresAt")
+        val state = root.get("observedState") as String
+        require(state in setOf("Running","Stopped","NeedsLogin","NeedsMachineAuth","Unauthenticated","Unavailable"))
+        val closed = flag(root,"closed")
+        require((review == null) == (expires == null) && (review == null || !closed && state != "Unavailable"))
+        return TailscaleRecovery(root.getString("operationId").also(::id),flag(root,"login"),state,closed,review,expires)
     }
     fun status(raw: String): TailscaleStatus {
         val root = JSONObject(raw)
-        val state = root.getString("state")
-        require(state in setOf("observed", "not-installed", "unavailable", "unsupported", "timeout", "invalid-response"))
-        val restricted = flag(root,"peersRestricted")
-        val peers = if (restricted || !root.has("peers") || root.isNull("peers")) null else root.getJSONArray("peers")
-        return TailscaleStatus(state, optional(root,"version"), optional(root,"backendState"),
-            objectOrNull(root,"self")?.let(::peer),
-            if (peers == null) emptyList() else List(peers.length()) { peer(peers.getJSONObject(it)) }, restricted,
-            optional(root,"tailnetName"), optional(root,"magicDnsSuffix"),
-            objectOrNull(root,"account")?.let(::account), objectOrNull(root,"exitNode")?.let(::peer))
+        val summary = root.getJSONObject("summary")
+        val coverage = ObservationSummaryWire.coverage(summary)
+        val date = java.time.OffsetDateTime.parse(summary.get("observedAtUtc") as String)
+        require(date.year > 1 && date.offset.totalSeconds == 0)
+        val sources = summary.getJSONArray("sources").let { array ->
+            List(array.length()) { array.getJSONObject(it) }.associate { it.getString("sourceId") to it.getString("status") }
+        }
+        require("tailscale.service" in sources && sources.keys.all {
+            it in setOf("tailscale.service", "tailscale.status", "tailscale.peers")
+        })
+        val items = root.getJSONArray("items")
+        if (coverage == "unsupported" || coverage == "unavailable") {
+            require(items.length() == 0)
+            return TailscaleStatus(coverage, null, null, null, emptyList(), false)
+        }
+        require(items.length() == 1)
+        val node = items.getJSONObject(0)
+        require(node.keys().asSequence().toSet() == setOf("state", "service", "version", "identitiesRestricted",
+            "scopeRef", "self", "network", "account", "peers"))
+        val state = node.get("state") as String
+        val service = node.get("service") as String
+        val restricted = flag(node, "identitiesRestricted")
+        val version = if (node.isNull("version")) null else node.get("version") as String
+        val signedIn = state in setOf("connected", "offline", "expired")
+        val backend = when (state) {
+            "connected" -> "Running"
+            "offline" -> "Stopped"
+            "starting" -> "Starting"
+            "needsLogin" -> "NeedsLogin"
+            "needsMachineAuth" -> "NeedsMachineAuth"
+            "notInstalled", "serviceStopped", "unreachable", "timedOut", "changed", "invalidResponse", "expired" -> null
+            else -> error("Unknown Tailscale node state")
+        }
+        require(service in setOf("unknown", "absent", "stopped", "running"))
+        if (signedIn || backend != null) {
+            require(service == "running" && !version.isNullOrBlank())
+            require(sources["tailscale.status"] == "succeeded" && sources["tailscale.service"] == "succeeded")
+        }
+        if (state == "notInstalled") require(service == "absent")
+        if (state == "serviceStopped") require(service == "stopped")
+        if (!node.isNull("scopeRef")) {
+            require(!restricted && state in setOf("connected", "offline", "needsLogin"))
+            require((node.get("scopeRef") as String).matches(Regex("[0-9A-F]{64}")))
+        }
+        if (restricted || !signedIn) {
+            require(listOf("self", "network", "account", "peers").all(node::isNull) && "tailscale.peers" !in sources)
+        }
+        val self = objectOrNull(node, "self")?.let(::peer)
+        val network = if (node.isNull("network")) null else node.get("network") as String
+        val peers = if (node.isNull("peers")) null else node.getJSONArray("peers")
+        if (signedIn && !restricted) {
+            require(self != null && self.id.isNotBlank() && !network.isNullOrBlank())
+            require(self.expired == (state == "expired") && (state != "connected" || self.online))
+            require(sources["tailscale.peers"] == if (peers == null) "failed" else "succeeded")
+        }
+        val ids = mutableSetOf(self?.id)
+        val rows = if (peers == null) emptyList() else List(peers.length()) {
+            peer(peers.getJSONObject(it)).also { row -> require(row.id.isNotBlank() && ids.add(row.id)) }
+        }
+        val display = when (state) {
+            "notInstalled" -> "not-installed"
+            "timedOut" -> "timeout"
+            "invalidResponse" -> "invalid-response"
+            else -> if (backend != null) "observed" else "unavailable"
+        }
+        return TailscaleStatus(display, version, backend, self, rows, restricted, network,
+            account = objectOrNull(node, "account")?.let(::account), exitNode = rows.singleOrNull { it.exitNode },
+            peersComplete = peers != null, nodeState = state, scopeRef = optional(node,"scopeRef"))
     }
 }

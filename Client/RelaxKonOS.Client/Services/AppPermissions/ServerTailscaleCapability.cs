@@ -1,3 +1,4 @@
+using RelaxKonOS.Protocol.Common;
 using RelaxKonOS.AppSDK;
 using RelaxKonOS.Client.Services.Auth;
 using RelaxKonOS.Client.Services.Privileged;
@@ -9,12 +10,11 @@ using CoreAppPermissions = RelaxKonOS.Core.Applications.AppPermissions;
 namespace RelaxKonOS.Client.Services.AppPermissions;
 
 internal sealed class ServerTailscaleCapability(AppId appId, IAppPermissionManager permissions,
-    ExternalServerConnection connection, IServerTailscale? controlClient, IServerTailscaleLogin? loginClient,
+    ExternalServerConnection connection, IServerTailscale? controlClient,
     IHostElevationBroker? elevation, CancellationToken lifetime, ITailscaleOperationReferences? operationReferences = null,
-    ITailscaleOperationReferences? loginReferences = null) : IExternalTailscale, IServerTailscaleLogin
+    ITailscaleOperationReferences? loginReferences = null) : IExternalTailscale
 {
     private IServerTailscale Control => controlClient ?? throw new InvalidOperationException("Tailscale is unavailable.");
-    private IServerTailscaleLogin Login => loginClient ?? throw new InvalidOperationException("Tailscale login is unavailable.");
     private IHostElevationBroker Elevation => elevation ?? throw Problem(503, "tailscale.authorization_unavailable");
 
     public ITailscaleOperationReferences OperationReferences => new ScopedReferences(this, operationReferences);
@@ -60,67 +60,24 @@ internal sealed class ServerTailscaleCapability(AppId appId, IAppPermissionManag
         && connection.Session.CurrentSession?.Id == target.SessionId
         && connection.Session.CurrentUser?.Id == target.UserId;
 
-    public async Task<TailscaleStatusDto> GetStatusAsync(HostSettingsConnection target, CancellationToken ct)
+    public async Task<Observation<TailscaleNodeItem>> GetStatusAsync(HostSettingsConnection target, CancellationToken ct)
     {
-        var result = await InvokeAsync(target, token => Control.GetStatusAsync(target, token), false, false, ct);
-        return CanManage ? result : result with
-        {
-            Peers = null, PeersRestricted = true, Account = null, TailnetName = null,
-            MagicDnsSuffix = null, ExitNode = null,
-            Self = result.Self is { } self ? self with { Owner = null, Tags = null } : null,
-        };
+        var result = await InvokeAsync(target, token => Control.GetStatusAsync(target, token), false, ct);
+        if (result.Items.Count > 1) throw new System.Text.Json.JsonException("Multiple local nodes");
+        if (CanManage || result.Items.SingleOrDefault() is not { IdentitiesRestricted: false } item) return result;
+        var sources = result.Summary.Sources.Where(s => s.SourceId != "tailscale.peers").ToArray();
+        return new(ObservationSummary.Create(result.Summary.ObservedAtUtc, sources),
+            [item with { ScopeRef = null, IdentitiesRestricted = true, Self = null, Peers = null, Account = null, Network = null }]);
     }
 
     public Task<bool> RequestPeerAccessAsync(HostSettingsConnection target, CancellationToken ct) =>
         InvokeAsync(target, token => Elevation.RequestGrantAsync(HostElevationCapability.HostNetworkChange, TailscaleAccess.Resource, token),
-            manage: true, elevate: false, ct);
-
-    public Task<TailscaleControlSnapshot> GetControlAsync(HostSettingsConnection target, CancellationToken ct) =>
-        InvokeAsync(target, token => Control.GetControlAsync(target, token), manage: true, elevate: false, ct);
-
-    public Task<TailscaleControlSnapshot> ReadAuthorizedControlAsync(HostSettingsConnection target, CancellationToken ct) =>
-        WithGrantAsync(target, token => Control.GetControlAsync(target, token), ct);
-
-    public Task<TailscaleOperation> PrepareAsync(HostSettingsConnection target, TailscalePrepareRequest request, CancellationToken ct) =>
-        WithGrantAsync(target, token => Control.PrepareAsync(target, request, token), ct);
-
-    public Task<TailscaleOperation> ExecuteAsync(HostSettingsConnection target, Guid operationId, CancellationToken ct) =>
-        WithGrantAsync(target, token => Control.ExecuteAsync(target, operationId, token), ct);
-
-    public Task<TailscaleOperation> GetOperationAsync(HostSettingsConnection target, Guid operationId, CancellationToken ct) =>
-        InvokeAsync(target, token => Control.GetOperationAsync(target, operationId, token), false, false, ct);
-
-    public Task<TailscaleRecoverySnapshot> ReadRecoveryAsync(HostSettingsConnection target, Guid operationId, CancellationToken ct) =>
-        WithGrantAsync(target, token => Control.ReadRecoveryAsync(target, operationId, token), ct);
-
-    public Task<TailscaleOperation> CloseAsync(HostSettingsConnection target, TailscaleCloseRequest request, CancellationToken ct) =>
-        WithGrantAsync(target, token => Control.CloseAsync(target, request, token), ct);
-
-    Task<TailscaleLoginOperation> IServerTailscaleLogin.PrepareAsync(HostSettingsConnection target, Guid id, CancellationToken ct) =>
-        WithGrantAsync(target, token => Login.PrepareAsync(target, id, token), ct);
-
-    Task<TailscaleLoginOperation> IServerTailscaleLogin.ExecuteAsync(HostSettingsConnection target, Guid id, CancellationToken ct) =>
-        WithGrantAsync(target, token => Login.ExecuteAsync(target, id, token), ct);
-
-    Task<TailscaleLoginOperation> IServerTailscaleLogin.GetAsync(HostSettingsConnection target, Guid id, CancellationToken ct) =>
-        InvokeAsync(target, token => Login.GetAsync(target, id, token), false, false, ct);
-
-    Task<TailscaleLoginChallengeResponse> IServerTailscaleLogin.ChallengeAsync(HostSettingsConnection target, Guid id, CancellationToken ct) =>
-        WithGrantAsync(target, token => Login.ChallengeAsync(target, id, token), ct);
-
-    Task<TailscaleLoginRecoverySnapshot> IServerTailscaleLogin.RecoveryAsync(HostSettingsConnection target, Guid id, CancellationToken ct) =>
-        WithGrantAsync(target, token => Login.RecoveryAsync(target, id, token), ct);
-
-    Task<TailscaleLoginOperation> IServerTailscaleLogin.CloseAsync(HostSettingsConnection target, TailscaleLoginCloseRequest request, CancellationToken ct) =>
-        WithGrantAsync(target, token => Login.CloseAsync(target, request, token), ct);
+            manage: true, ct);
 
     private bool CanManage => permissions.IsGranted(appId, CoreAppPermissions.ServerTailscaleManage) && connection.IsController;
 
-    private Task<T> WithGrantAsync<T>(HostSettingsConnection target, Func<CancellationToken, Task<T>> request, CancellationToken ct) =>
-        InvokeAsync(target, request, manage: true, elevate: true, ct);
-
     private async Task<T> InvokeAsync<T>(HostSettingsConnection target, Func<CancellationToken, Task<T>> request,
-        bool manage, bool elevate, CancellationToken cancellationToken)
+        bool manage, CancellationToken cancellationToken)
     {
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, lifetime);
         var token = linked.Token;
@@ -128,9 +85,7 @@ internal sealed class ServerTailscaleCapability(AppId appId, IAppPermissionManag
         using var observation = connection.ObserveInvalidation(linked.Cancel);
         try
         {
-            var result = elevate
-                ? await Elevation.ExecuteAsync(HostElevationCapability.HostNetworkChange, TailscaleAccess.Resource, RunAsync, token)
-                : await RunAsync();
+            var result = await RunAsync();
             CheckAccess(target, manage, token);
             return result;
         }

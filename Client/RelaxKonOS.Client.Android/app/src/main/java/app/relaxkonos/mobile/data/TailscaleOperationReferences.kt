@@ -46,7 +46,7 @@ data class TailscaleReference(val host: String, val account: String, val workspa
 /** Only identity and unresolved-submission markers persist. Facts, configurations and grants never do. */
 class TailscaleOperationReferences(private val storage: TailscaleReferenceStorage) {
     @Synchronized fun read(owner: SessionState.Active) = storage.locked { load().filter { it.belongsTo(owner) } }
-    @Synchronized fun remember(owner: SessionState.Active, id: String) = storage.locked {
+    @Synchronized fun remember(owner: SessionState.Active, id: String, phase: TailscaleReferencePhase = TailscaleReferencePhase.Known) = storage.locked {
         TailscaleWire.id(id)
         val entries = load().toMutableList()
         if (entries.any { it.belongsTo(owner) && it.operationId == id }) return@locked
@@ -58,8 +58,14 @@ class TailscaleOperationReferences(private val storage: TailscaleReferenceStorag
             val old = entries.indexOfLast { it.phase == TailscaleReferencePhase.Known }
             require(old >= 0); entries.removeAt(old)
         }
-        entries.add(0,TailscaleReference(owner.serviceId,owner.userName,owner.workspaceId,id,TailscaleReferencePhase.Known))
+        entries.add(0,TailscaleReference(owner.serviceId,owner.userName,owner.workspaceId,id,phase))
         save(entries)
+    }
+    /** Drop only a new submission which the reviewed endpoint explicitly refused before dispatch. */
+    @Synchronized internal fun discardRejected(owner: SessionState.Active, id: String) = storage.locked {
+        val entries = load()
+        require(entries.single { it.belongsTo(owner) && it.operationId == id }.phase == TailscaleReferencePhase.Executing)
+        save(entries.filterNot { it.belongsTo(owner) && it.operationId == id })
     }
     @Synchronized fun mark(owner: SessionState.Active, id: String, phase: TailscaleReferencePhase) = storage.locked {
         val entries = load()

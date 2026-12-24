@@ -70,8 +70,7 @@ import app.relaxkonos.mobile.ui.theme.Spacing
         TextButton(enabled = model.canInspect,onClick = model::inspect) { Text(stringResource(R.string.tailscale_inspect)) }
     }
     state.operation?.let { operation ->
-        Text(stringResource(if (operation.closure != null) R.string.tailscale_login_closed else when(operation.state) {
-            TailscaleLoginState.Prepared -> R.string.tailscale_operation_prepared
+        Text(stringResource(if (operation.closed) R.string.tailscale_login_closed else when(operation.state) {
             TailscaleLoginState.Applying -> R.string.tailscale_operation_applying
             TailscaleLoginState.Issued -> R.string.tailscale_login_issued
             TailscaleLoginState.Completed -> R.string.tailscale_login_completed
@@ -79,10 +78,9 @@ import app.relaxkonos.mobile.ui.theme.Spacing
             TailscaleLoginState.Unknown -> R.string.tailscale_operation_unknown
             TailscaleLoginState.Rejected -> R.string.tailscale_operation_rejected
         }))
-        operation.problemCode?.let { Text(problemText(it), color = MaterialTheme.colorScheme.error) }
     }
     state.recovery?.let { preview ->
-        preview.observation?.let { LoginObservation(it.backendState) }
+        RecoveryObservation(preview.observedState)
         TextButton(enabled = !state.busy && preview.canClose && model.canInspect,onClick = model::requestClose) { Text(stringResource(R.string.tailscale_login_close)) }
     }
     if (state.browserOpened) Text(stringResource(R.string.tailscale_login_browser_opened))
@@ -95,7 +93,7 @@ import app.relaxkonos.mobile.ui.theme.Spacing
         extraContent = {
             Text(review.owner.workspaceName); Text(review.owner.serviceId)
             Text(requireNotNull(review.plan?.operationId ?: review.recovery?.operationId))
-            review.recovery?.observation?.let { LoginObservation(it.backendState) }
+            review.recovery?.let { RecoveryObservation(it.observedState) }
         })
 }
 
@@ -111,6 +109,7 @@ import app.relaxkonos.mobile.ui.theme.Spacing
 
 @Composable private fun problemText(problem: String): String = stringResource(when(problem) {
     "tailscale.storage_failed" -> R.string.tailscale_storage_failed
+    "tailscale.recovery_unverified" -> R.string.tailscale_recovery_required
     "tailscale.plan_expired" -> R.string.tailscale_plan_expired
     "tailscale.login.browser_failed" -> R.string.tailscale_login_browser_failed
     "tailscale.login.challenge_unavailable" -> R.string.tailscale_login_challenge_unavailable
@@ -135,10 +134,10 @@ import app.relaxkonos.mobile.ui.theme.Spacing
     else -> R.string.tailscale_unknown
 })
 
-@Composable private fun LoginObservation(state: String) {
+@Composable internal fun RecoveryObservation(state: String) {
     Text(stringResource(when(state) {
         "Running" -> R.string.tailscale_connected; "Stopped" -> R.string.tailscale_disconnected
-        "NeedsLogin" -> R.string.tailscale_needs_login; "NeedsMachineAuth" -> R.string.tailscale_needs_approval
+        "NeedsLogin", "Unauthenticated" -> R.string.tailscale_needs_login; "NeedsMachineAuth" -> R.string.tailscale_needs_approval
         else -> R.string.tailscale_unknown
     }))
 }

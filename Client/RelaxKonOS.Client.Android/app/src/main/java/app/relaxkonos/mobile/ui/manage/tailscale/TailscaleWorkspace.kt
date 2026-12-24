@@ -91,7 +91,8 @@ import kotlinx.coroutines.CancellationException
             RefreshProgressIndicator(visible = state.busy)
             if (state.problem != null) Text(stringResource(when(state.problem) {
                 "tailscale.storage_failed" -> R.string.tailscale_storage_failed
-                "tailscale.plan_expired" -> R.string.tailscale_plan_expired
+                "tailscale.recovery_unverified" -> R.string.tailscale_recovery_required
+    "tailscale.plan_expired" -> R.string.tailscale_plan_expired
                 "tailscale.elevation_required", "tailscale.authorization_required", "elevation-required" -> R.string.tailscale_authorization_required
                 else -> R.string.tailscale_unverified
             }),color = MaterialTheme.colorScheme.error)
@@ -99,10 +100,10 @@ import kotlinx.coroutines.CancellationException
             if (page == "control") {
                 Text(stringResource(R.string.tailscale_control_intro))
                 if (state.control == null) {
-                    TextButton(enabled = !state.busy,onClick = model::loadControl) { Text(stringResource(R.string.common_refresh)) }
+                    TextButton(enabled = !state.busy,onClick = model::refreshControl) { Text(stringResource(R.string.common_refresh)) }
                 } else {
-                    ControlContent(state.control,status,model.editable,state.busy,
-                        onRefresh = model::loadControl,
+                    ControlContent(state.control,state.control.observed,model.editable,state.busy,
+                        onRefresh = model::refreshControl,
                         onEdit = { draft = it },
                         onConnect = { model.prepare(TailscaleAction.Connect) },
                         onDisconnect = { model.prepare(TailscaleAction.Disconnect) },
@@ -117,12 +118,12 @@ import kotlinx.coroutines.CancellationException
     val control = state.control
     if (config != null && control != null && visible) AlertDialog(onDismissRequest = { draft = null },
         title = { Text(stringResource(R.string.tailscale_preferences)) },
-        text = { PreferencesEditor(config,control,status,model.editable,onAuthorize = { model.authorizeView() }) },
+        text = { PreferencesEditor(config,control,control.observed,model.editable,onAuthorize = { model.authorizeView() }) },
         confirmButton = { Button(enabled = model.editable && config != control.preferences,
             onClick = { draft = null; model.prepare(TailscaleAction.ConfigurePreferences,preferences = config) }) { Text(stringResource(R.string.tailscale_preview)) } },
         dismissButton = { TextButton(onClick = { draft = null }) { Text(stringResource(R.string.common_cancel)) } })
     val review = model.review?.takeIf { visible && it.owner === owner }
-    if (review != null) ReviewDialog(review,status,onConfirm = { model.submit(review) },onDismiss = model::dismiss,busy = state.busy)
+    if (review != null) ReviewDialog(review,review.baseline?.observed,onConfirm = { model.submit(review) },onDismiss = model::dismiss,busy = state.busy)
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -131,9 +132,10 @@ import kotlinx.coroutines.CancellationException
     onLogout: () -> Unit, onAdminConsole: () -> Unit) {
     ManagementCard {
         Text(stringResource(when {
-            !control.authenticated -> R.string.tailscale_needs_login
+            control.state == "needsLogin" -> R.string.tailscale_needs_login
             control.connected -> R.string.tailscale_connected
-            else -> R.string.tailscale_disconnected
+            control.state == "offline" -> R.string.tailscale_disconnected
+            else -> R.string.tailscale_unknown
         }), style = MaterialTheme.typography.titleMedium)
         status?.account?.let {
             Text(it.displayName.ifBlank { it.loginName })
@@ -142,15 +144,16 @@ import kotlinx.coroutines.CancellationException
         status?.tailnetName?.let { Text(stringResource(R.string.tailscale_tailnet, it)) }
         status?.self?.let { Text(stringResource(R.string.tailscale_this_device, it.hostName, it.addresses.firstOrNull().orEmpty())) }
         PreferenceSummary(control.preferences,status,control.platform)
-        if (control.preferences == null) ConfigurationText(control.configuration)
-        if (!control.authenticated) Text(stringResource(R.string.tailscale_login_required_hint))
-        if (!control.canControl) Text(stringResource(R.string.tailscale_control_unavailable))
+        if (control.state == "needsLogin") Text(stringResource(R.string.tailscale_login_required_hint))
+        if ("recovery_unverified" in control.decisions.values) Text(stringResource(R.string.tailscale_recovery_required))
+        else if (!control.canControl) Text(stringResource(R.string.tailscale_control_unavailable))
+        if (status?.self != null && !status.peersComplete) Text(stringResource(R.string.tailscale_peers_incomplete))
     }
     FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-        Button(enabled = editable && control.authenticated && !control.connected,onClick = onConnect) { Text(stringResource(R.string.tailscale_connect)) }
-        OutlinedButton(enabled = editable && control.connected,onClick = onDisconnect) { Text(stringResource(R.string.tailscale_disconnect)) }
-        OutlinedButton(enabled = editable && control.preferences != null,onClick = { control.preferences?.let(onEdit) }) { Text(stringResource(R.string.tailscale_edit_preferences)) }
-        OutlinedButton(enabled = editable && control.authenticated,onClick = onLogout) { Text(stringResource(R.string.tailscale_logout)) }
+        Button(enabled = editable && control.allows("connect"),onClick = onConnect) { Text(stringResource(R.string.tailscale_connect)) }
+        OutlinedButton(enabled = editable && control.allows("disconnect"),onClick = onDisconnect) { Text(stringResource(R.string.tailscale_disconnect)) }
+        OutlinedButton(enabled = editable && control.allows("preferences") && status?.peersComplete == true,onClick = { control.preferences?.let(onEdit) }) { Text(stringResource(R.string.tailscale_edit_preferences)) }
+        OutlinedButton(enabled = editable && control.allows("logout"),onClick = onLogout) { Text(stringResource(R.string.tailscale_logout)) }
     }
     TextButton(enabled = !busy,onClick = onRefresh) { Text(stringResource(R.string.common_refresh)) }
     TextButton(onClick = onAdminConsole) { Text(stringResource(R.string.tailscale_admin_console)) }
@@ -167,24 +170,19 @@ import kotlinx.coroutines.CancellationException
     state.operation?.let { operation ->
         ManagementCard {
             Text(actionLabel(operation.action))
-            Text(stringResource(if (operation.closure != null) R.string.tailscale_closed else when(operation.state) {
-                TailscaleOperationState.Prepared -> R.string.tailscale_operation_prepared
+            Text(stringResource(if (operation.closed) R.string.tailscale_closed else when(operation.state) {
                 TailscaleOperationState.Applying -> R.string.tailscale_operation_applying
                 TailscaleOperationState.Applied -> R.string.tailscale_operation_applied
                 TailscaleOperationState.Rejected -> R.string.tailscale_operation_rejected
                 TailscaleOperationState.Unknown -> R.string.tailscale_operation_unknown
             }))
         }
-        if (operation.state == TailscaleOperationState.Unknown && operation.closure == null) {
+        if (operation.state == TailscaleOperationState.Unknown && !operation.closed) {
             TextButton(enabled = !state.busy,onClick = model::inspect) { Text(stringResource(R.string.tailscale_inspect)) }
         }
     }
     state.recovery?.let { recovery ->
-        recovery.observation?.let { observation ->
-            Text(stringResource(if (!observation.authenticated) R.string.tailscale_needs_login
-                else if (observation.connected) R.string.tailscale_connected else R.string.tailscale_disconnected))
-            PreferenceSummary(observation.preferences,status,observation.platform)
-        }
+        RecoveryObservation(recovery.observedState)
         TextButton(enabled = !state.busy && recovery.canClose && state.owner?.privilegedOperations == true,onClick = model::requestClose) { Text(stringResource(R.string.tailscale_close)) }
     }
 }
@@ -219,13 +217,15 @@ import kotlinx.coroutines.CancellationException
         if (status?.peersRestricted == true) {
             Text(stringResource(R.string.tailscale_exit_node_restricted),style = MaterialTheme.typography.bodySmall)
             TextButton(onClick = onAuthorize) { Text(stringResource(R.string.tailscale_authorize)) }
+        } else if (status?.self != null && !status.peersComplete) {
+            Text(stringResource(R.string.tailscale_peers_incomplete), style = MaterialTheme.typography.bodySmall)
         }
     }
 }
 
 @Composable private fun ReviewDialog(review: TailscaleReview, status: TailscaleStatus?, onConfirm: () -> Unit, onDismiss: () -> Unit, busy: Boolean) {
     val plan = review.plan
-    val logout = plan?.action == TailscaleAction.Logout
+    val logout = plan?.request?.action == "logout"
     ConfirmDangerousDialog(stringResource(if (logout) R.string.tailscale_logout else R.string.tailscale_preview),
         stringResource(if (logout) R.string.tailscale_logout_warning else if (plan != null) R.string.tailscale_change_warning else R.string.tailscale_close_warning),
         stringResource(if (logout) R.string.tailscale_logout else if (plan != null) R.string.tailscale_submit else R.string.tailscale_close),
@@ -234,32 +234,27 @@ import kotlinx.coroutines.CancellationException
             Text(review.owner.workspaceName)
             Text(review.owner.serviceId)
             plan?.let { value ->
-                Text(actionLabel(value.action)); Text(value.operationId)
-                when (value.action) {
+                val action = TailscaleAction.entries.single { it.key == value.request.action }
+                Text(actionLabel(action)); Text(value.operationId)
+                when (action) {
                     TailscaleAction.Logout -> Text(stringResource(R.string.tailscale_logout_effect))
                     TailscaleAction.ConfigurePreferences -> {
                         Text(stringResource(R.string.tailscale_before))
                         PreferenceSummary(review.baseline?.preferences,status,review.baseline?.platform)
                         Text(stringResource(R.string.tailscale_after))
-                        PreferenceSummary(value.preferences,status,review.baseline?.platform)
+                        PreferenceSummary(value.request.preferences,status,review.baseline?.platform)
                     }
                     else -> {
                         Text(stringResource(R.string.tailscale_before))
                         Text(stringResource(if (requireNotNull(review.baseline).connected) R.string.tailscale_connected else R.string.tailscale_disconnected))
-                        ConfigurationText(review.baseline.configuration)
                         Text(stringResource(R.string.tailscale_after))
-                        ConfigurationText(value.configuration ?: review.baseline.configuration)
-                        Text(stringResource(if (value.action == TailscaleAction.Connect || value.action == TailscaleAction.Configure && review.baseline.connected) R.string.tailscale_connected else R.string.tailscale_disconnected))
+                        Text(stringResource(if (action == TailscaleAction.Connect) R.string.tailscale_connected else R.string.tailscale_disconnected))
                     }
                 }
             }
             review.recovery?.let { recovery ->
                 Text(recovery.operationId)
-                recovery.observation?.let { observation ->
-                    Text(stringResource(if (!observation.authenticated) R.string.tailscale_needs_login
-                        else if (observation.connected) R.string.tailscale_connected else R.string.tailscale_disconnected))
-                    PreferenceSummary(observation.preferences,status,observation.platform)
-                }
+                RecoveryObservation(recovery.observedState)
             }
         })
 }
@@ -297,13 +292,6 @@ import kotlinx.coroutines.CancellationException
 @Composable private fun actionLabel(action: TailscaleAction) = stringResource(when(action) {
     TailscaleAction.Connect -> R.string.tailscale_connect
     TailscaleAction.Disconnect -> R.string.tailscale_disconnect
-    TailscaleAction.Configure -> R.string.tailscale_configure
     TailscaleAction.ConfigurePreferences -> R.string.tailscale_edit_preferences
     TailscaleAction.Logout -> R.string.tailscale_logout
 })
-
-@Composable private fun ConfigurationText(config: TailscaleConfiguration) {
-    Text(stringResource(R.string.tailscale_configuration_summary,
-        stringResource(if (config.acceptDns) R.string.tailscale_enabled else R.string.tailscale_disabled),
-        stringResource(if (config.acceptRoutes) R.string.tailscale_enabled else R.string.tailscale_disabled)))
-}

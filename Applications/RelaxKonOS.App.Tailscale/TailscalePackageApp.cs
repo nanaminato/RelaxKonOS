@@ -10,7 +10,7 @@ namespace RelaxKonOS.App.Tailscale;
 public sealed class TailscalePackageApp : IExternalRemoteApplication
 {
     public ApplicationManifest Manifest { get; } = new(new AppId("relaxkonos.tailscale"),
-        "Tailscale", "0.1.0", "◉", "Tailscale", [AppPermissions.ServerComponentsRead, AppPermissions.ServerTailscaleRead, AppPermissions.ServerTailscaleManage],
+        "Tailscale", "0.2.0", "◉", "Tailscale", [AppPermissions.ServerComponentsRead, AppPermissions.ServerTailscaleRead, AppPermissions.ServerTailscaleManage],
         ServerRequirements: new ApplicationServerRequirements(Capabilities: [ServerCapabilities.Tailscale]),
         IconPath: "avares://RelaxKonOS.App.Tailscale/Assets/tailscale.png",
         InstancePolicy: ApplicationInstancePolicy.SingleWindow);
@@ -27,13 +27,8 @@ public sealed class TailscalePackageApp : IExternalRemoteApplication
             await permissions.RequestAsync(AppPermissions.ServerTailscaleManage, cancellationToken);
         cancellationToken.ThrowIfCancellationRequested();
 
-        var model = new TailscaleViewModel(context.Tailscale, context.Tailscale.OperationReferences, language, text.Get);
-        var login = new TailscaleLoginViewModel(context.TailscaleLogin, context.Tailscale.LoginReferences, language, text.Get,
-            () => context.ServerConnection.IsController && permissions.IsGranted(AppPermissions.ServerTailscaleRead)
-                && permissions.IsGranted(AppPermissions.ServerTailscaleManage), model.ReadBackendStateAsync)
-            { HostMayHaveChanged = model.InvalidateControl,
-              AccountLineProvider = () => model.AccountLine };
-        var workspace = new TailscaleWorkspace(model, login)
+        var model = new TailscaleViewModel(context.Tailscale, language, text.Get);
+        var workspace = new TailscaleWorkspace(model)
         {
             CreateNativeObservation = context.TailscaleObservation is { } tsObs
                 ? () =>
@@ -42,8 +37,12 @@ public sealed class TailscalePackageApp : IExternalRemoteApplication
                     var obsVm = new TailscaleObservationViewModel(
                         tsObs, text, captured, context.Tailscale.OperationReferences, context.Tailscale.LoginReferences,
                         () => context.Tailscale.IsCurrent(captured),
-                        login.OpenBrowserAsync!,
-                        (prefs, peers) => model.EditPreferencesDialogAsync!(prefs, peers, "", false));
+                        OpenLoginBrowser,
+                        (prefs, peers, platform) => model.EditPreferencesDialogAsync!(prefs, peers
+                            .Select(peer => new TailscalePeerItem(peer, text.Get, false))
+                            .Where(peer => peer.CanBeExitNode)
+                            .Select(peer => new TailscaleExitNodeItem(peer.IpAddress, peer.HostName, peer.Addresses))
+                            .ToArray(), platform, false));
                     return new TailscaleObservationView { DataContext = obsVm };
                 }
                 : null
@@ -51,14 +50,7 @@ public sealed class TailscalePackageApp : IExternalRemoteApplication
         var window = context.Windows.ShowWindow(text.Get("tailscale.title", "tailscale.title"), workspace,
             new Rect(100, 80, 980, 640), Manifest.IconGlyph);
         workspace.AttachWindowHeader(window.Window);
-        login.ConfirmAsync = async (target, id, close) =>
-        {
-            var accepted = false;
-            await window.ShowDialogAsync<bool>(text.Get("tailscale.login.title", "tailscale.login.title"), dialog =>
-                new TailscaleLoginDialog(target, id, close, login.ObservedBackendState, text, value => { accepted = value; dialog.Close(value); }), new Size(580, 380));
-            return accepted;
-        };
-        login.OpenBrowserAsync = uri =>
+        static Task<bool> OpenLoginBrowser(Uri uri)
         {
             // Bypass configurable browser routing: login challenges belong on this client, never on the remote host.
             try
@@ -68,23 +60,7 @@ public sealed class TailscalePackageApp : IExternalRemoteApplication
                 return Task.FromResult(true);
             }
             catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException) { return Task.FromResult(false); }
-        };
-        model.ConfirmAsync = async (operation, baseline, target) =>
-        {
-            var accepted = false;
-            var title = operation.Action == TailscaleAction.Logout
-                ? text.Get("tailscale.menu.logout", "tailscale.menu.logout") : text.Get("tailscale.preview", "tailscale.preview");
-            await window.ShowDialogAsync<bool>(title, dialog =>
-                new TailscaleConfirmationDialog(operation, baseline, target, text, value => { accepted = value; dialog.Close(value); }), new Size(580, 380));
-            return accepted;
-        };
-        model.ConfirmCloseAsync = async (preview, target) =>
-        {
-            var accepted = false;
-            await window.ShowDialogAsync<bool>(text.Get("tailscale.recovery.close", "tailscale.recovery.close"), dialog =>
-                new TailscaleRecoveryDialog(preview, target, text, value => { accepted = value; dialog.Close(value); }), new Size(580, 380));
-            return accepted;
-        };
+        }
         model.EditPreferencesDialogAsync = async (preferences, exitNodes, platform, peersRestricted) =>
         {
             TailscalePreferences? result = null;

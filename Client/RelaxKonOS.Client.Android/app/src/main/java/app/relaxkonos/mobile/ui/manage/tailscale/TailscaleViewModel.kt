@@ -14,7 +14,7 @@ internal data class TailscaleState(val owner: SessionState.Active? = null, val b
     val selected: String? = null, val operation: TailscaleOperation? = null, val recovery: TailscaleRecovery? = null,
     val problem: String? = null, val storageFailed: Boolean = false)
 internal class TailscaleReview(val owner: SessionState.Active, val baseline: TailscaleControl?,
-    val plan: TailscaleOperation?, val recovery: TailscaleRecovery?)
+    val plan: TailscalePlan?, val recovery: TailscaleRecovery?)
 internal class TailscaleViewModel(private val session: AuthSession, private val repository: TailscaleControlRepository,
     private val answers: ElevationAnswerProvider) : ViewModel() {
     var state by mutableStateOf(TailscaleState()); private set
@@ -36,9 +36,10 @@ internal class TailscaleViewModel(private val session: AuthSession, private val 
     fun dismiss() { if (!state.busy) review = null }
     fun invalidateControl() { review = null; state = state.copy(control = null,recovery = null) }
     fun loadRecords() { work { owner -> loadReferences(owner) } }
-    fun loadControl() { review = null; work { owner ->
+    fun refreshControl() = loadControl(true)
+    fun loadControl(explicit: Boolean = false) { review = null; work { owner ->
         state = state.copy(control = null,recovery = null)
-        val result = repository.control(owner,answers); verify(owner)
+        val result = repository.control(owner,answers.takeIf { explicit }); verify(owner)
         state = state.copy(control = (result as? ApiResult.Success)?.value,problem = problem(result))
         loadReferences(owner)
     } }
@@ -55,18 +56,17 @@ internal class TailscaleViewModel(private val session: AuthSession, private val 
             }
         }
     }
-    fun prepare(action: TailscaleAction, configuration: TailscaleConfiguration? = null,
-        preferences: TailscalePreferences? = null) {
+    fun prepare(action: TailscaleAction, preferences: TailscalePreferences? = null) {
         if (!editable) return
         val baseline = state.control ?: return
         val gesture = foregroundEpoch
         review = null
         work { owner ->
             if (!reviewActive || foregroundEpoch != gesture) return@work
-            val result = repository.prepare(owner,baseline,action,configuration,answers,preferences); verify(owner)
+            val result = repository.prepare(owner,baseline,action,answers,preferences); verify(owner)
             loadReferences(owner)
             if (result is ApiResult.Success) {
-                state = state.copy(selected = result.value.operationId,operation = result.value,recovery = null)
+                state = state.copy(selected = result.value.operationId,operation = null,recovery = null)
                 if (reviewActive && foregroundEpoch == gesture) review = TailscaleReview(owner,baseline,result.value,null)
             } else state = state.copy(problem = problem(result))
         }
@@ -90,14 +90,14 @@ internal class TailscaleViewModel(private val session: AuthSession, private val 
         val id = state.selected ?: return
         work { owner ->
             state = state.copy(operation = null,recovery = null,control = null)
-            val result = repository.read(owner,id); verify(owner)
+            val result = repository.read(owner,id,answers); verify(owner)
             state = state.copy(operation = (result as? ApiResult.Success)?.value,problem = problem(result))
             loadReferences(owner)
         }
     }
     fun inspect() {
         val id = state.selected ?: return
-        if (state.operation?.state != TailscaleOperationState.Unknown || state.operation?.closure != null) return
+        if (state.operation?.state != TailscaleOperationState.Unknown || state.operation?.closed == true) return
         work { owner ->
             state = state.copy(recovery = null)
             val result = repository.recovery(owner,id,answers); verify(owner)

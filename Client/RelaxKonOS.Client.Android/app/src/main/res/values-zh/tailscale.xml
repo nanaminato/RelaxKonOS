@@ -64,11 +64,9 @@
     <string name="tailscale_control_unavailable">此宿主当前不能接受变更。请核对未决操作，或在宿主完成 Tailscale 登录。</string>
     <string name="tailscale_connect">连接</string>
     <string name="tailscale_disconnect">断开</string>
-    <string name="tailscale_configure">编辑配置</string>
     <string name="tailscale_records_intro">这里只保存当前服务器及账户的操作引用。读取回执不会重放变更。</string>
     <string name="tailscale_records_empty">没有操作引用。</string>
     <string name="tailscale_reopen">读取原回执</string>
-    <string name="tailscale_operation_prepared">已准备，尚未提交</string>
     <string name="tailscale_operation_applying">正在应用，尚未确认完成</string>
     <string name="tailscale_operation_applied">原变更已核实</string>
     <string name="tailscale_operation_rejected">变更已拒绝</string>
@@ -86,7 +84,6 @@
     <string name="tailscale_after">变更后</string>
     <string name="tailscale_enabled">开启</string>
     <string name="tailscale_disabled">关闭</string>
-    <string name="tailscale_configuration_summary">接收 DNS：%1$s · 接收路由：%2$s</string>
     <string name="tailscale_network_authorization">变更宿主网络设置</string>
     <string name="tailscale_login_title">首次登录</string>
     <string name="tailscale_login_host_state">当前宿主状态</string>
@@ -117,4 +114,6 @@
     <string name="tailscale_login_start_warning">将在所选服务器上发起 Tailscale 登录，可能中断远程连接，没有自动回滚。浏览器需另行点击打开。之后取消等待不会撤销已签发的挑战。</string>
     <string name="tailscale_login_close_warning">接受观察到的宿主状态并解除此登录操作的阻断。这不会撤销上游挑战、重放登录、回滚变更，也不证明原请求成功。</string>
     <string name="tailscale_login_challenge_unavailable">领取此挑战需要原登录会话。你仍可读取原操作、核对状态并关账。</string>
+    <string name="tailscale_peers_incomplete">对端列表不完整，请刷新后再选择出口节点。</string>
+    <string name="tailscale_recovery_required">请在宿主机的独立控制台确认恢复通道，然后刷新。</string>
 </resources>

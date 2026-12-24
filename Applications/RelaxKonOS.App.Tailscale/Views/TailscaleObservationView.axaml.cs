@@ -11,7 +11,12 @@ public partial class TailscaleObservationView : UserControl
     {
         InitializeComponent();
         timer.Tick += (_, _) => (DataContext as TailscaleObservationViewModel)?.Tick();
-        AttachedToVisualTree += (_, _) => timer.Start();
+        AttachedToVisualTree += async (_, _) =>
+        {
+            timer.Start();
+            if (DataContext is TailscaleObservationViewModel model)
+                await model.RefreshCommand.ExecuteAsync(null);
+        };
         DetachedFromVisualTree += (_, _) =>
         {
             timer.Stop();

@@ -64,11 +64,9 @@
     <string name="tailscale_control_unavailable">This host cannot currently accept changes. Inspect unresolved operations or complete Tailscale login on the host.</string>
     <string name="tailscale_connect">Connect</string>
     <string name="tailscale_disconnect">Disconnect</string>
-    <string name="tailscale_configure">Edit settings</string>
     <string name="tailscale_records_intro">These are operation references for the current server and account. Reading a receipt never replays a change.</string>
     <string name="tailscale_records_empty">No operation references.</string>
     <string name="tailscale_reopen">Read original receipt</string>
-    <string name="tailscale_operation_prepared">Prepared; not submitted</string>
     <string name="tailscale_operation_applying">Applying; completion is not yet known</string>
     <string name="tailscale_operation_applied">Original change verified</string>
     <string name="tailscale_operation_rejected">Change rejected</string>
@@ -86,7 +84,6 @@
     <string name="tailscale_after">After</string>
     <string name="tailscale_enabled">Enabled</string>
     <string name="tailscale_disabled">Disabled</string>
-    <string name="tailscale_configuration_summary">Accept DNS: %1$s · Accept routes: %2$s</string>
     <string name="tailscale_network_authorization">Change host network settings</string>
     <string name="tailscale_login_title">First login</string>
     <string name="tailscale_login_host_state">Current host state</string>
@@ -117,4 +114,6 @@
     <string name="tailscale_login_start_warning">This starts Tailscale login on the selected server and may interrupt your remote connection. There is no automatic rollback. The browser opens only after another tap. Cancelling later does not revoke an issued challenge.</string>
     <string name="tailscale_login_close_warning">Accept the observed host state and release this login operation\'s block. This does not revoke the upstream challenge, replay login, roll back changes or prove the original request succeeded.</string>
     <string name="tailscale_login_challenge_unavailable">The original login session is required to obtain this challenge. You can still read the original operation and inspect it for closure.</string>
+    <string name="tailscale_peers_incomplete">Peer list incomplete. Refresh before selecting an exit node.</string>
+    <string name="tailscale_recovery_required">Confirm an independent recovery session on the host console, then refresh.</string>
 </resources>

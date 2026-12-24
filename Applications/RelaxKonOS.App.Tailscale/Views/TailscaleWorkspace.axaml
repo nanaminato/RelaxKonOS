@@ -25,18 +25,16 @@
        <MenuItem Header="{Binding SelfLine}" IsEnabled="False" />
        <Separator />
        <MenuItem Header="{loc:Loc tailscale.menu.network_devices}" Click="OpenDevices" />
-       <MenuItem Header="{loc:Loc tailscale.menu.exit_nodes}" Command="{Binding EditPreferencesCommand}" />
-       <MenuItem Header="{loc:Loc tailscale.menu.preferences}" Command="{Binding EditPreferencesCommand}" />
+       <MenuItem Header="{loc:Loc tailscale.control}" Click="OpenControl" />
        <Separator />
        <MenuItem Header="{loc:Loc tailscale.menu.admin_console}" Command="{Binding OpenAdminConsoleCommand}" />
        <MenuItem Header="{loc:Loc tailscale.menu.about}" Command="{Binding ShowAboutCommand}" />
        <Separator />
-       <MenuItem Header="{loc:Loc tailscale.menu.logout}" Command="{Binding LogoutCommand}" />
        <MenuItem Header="{loc:Loc tailscale.menu.exit}" Click="ExitManager" />
       </MenuFlyout>
      </Button.Flyout>
     </Button>
-    <Button Classes="header-action header-refresh" Command="{Binding RefreshCommand}" VerticalAlignment="Center"
+    <Button Classes="header-action header-refresh" Command="{Binding PageRefresh}" VerticalAlignment="Center"
       ToolTip.Tip="{loc:Loc tailscale.refresh}" AutomationProperties.Name="{loc:Loc tailscale.refresh}" />
    </StackPanel>
   </Grid>
@@ -67,14 +65,8 @@
       <TextBlock Text="{loc:Loc tailscale.workspace}" Foreground="{DynamicResource TextTertiaryBrush}" FontSize="11" FontWeight="SemiBold" Margin="10,0,0,6" />
       <Button x:Name="Devices" Classes="workspace-nav" Tag="devices" Click="NavigationButton_Click"
         Content="{loc:Loc tailscale.devices}" HorizontalContentAlignment="Left" Padding="10,8" />
-      <Button x:Name="Control" Classes="workspace-nav" Tag="control" Click="NavigationButton_Click"
-        Content="{loc:Loc tailscale.control}" HorizontalContentAlignment="Left" Padding="10,8" />
-      <Button x:Name="Login" Classes="workspace-nav" Tag="login" Click="NavigationButton_Click"
-        Content="{loc:Loc tailscale.login.title}" HorizontalContentAlignment="Left" Padding="10,8" />
-      <Button x:Name="Operations" Classes="workspace-nav" Tag="operations" Click="NavigationButton_Click"
-        Content="{loc:Loc tailscale.operations}" HorizontalContentAlignment="Left" Padding="10,8" />
       <Button x:Name="Native" Classes="workspace-nav" Tag="native" Click="NavigationButton_Click"
-        Content="{loc:Loc tailscale.observe.authorize}" HorizontalContentAlignment="Left" Padding="10,8" IsVisible="False" />
+        Content="{loc:Loc tailscale.control}" HorizontalContentAlignment="Left" Padding="10,8" IsVisible="False" />
      </StackPanel>
     </ScrollViewer>
    </Border>

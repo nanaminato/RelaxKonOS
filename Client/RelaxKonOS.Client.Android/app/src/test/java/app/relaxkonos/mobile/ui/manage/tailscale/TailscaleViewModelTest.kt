@@ -20,21 +20,27 @@ class TailscaleViewModelTest {
     private val session = AuthSession(base)
     private val storage = TailscaleControlTest.Storage()
     private val references = TailscaleOperationReferences(storage)
-    private val baseline = TailscaleControl("A".repeat(64),false,true,TailscaleConfiguration(true,false),true,null,
-        TailscalePreferences(true,false,false,null,false,false,false,false),"linux")
+    private val baseline = TailscaleControl("B".repeat(64),"A".repeat(64),"offline","linux",
+        TailscalePreferences(true,false,false,null,false,false,false,false),
+        setOf("connect","logout","preferences").associateWith { "review_required" })
     private var executions = 0
     private var loseResponse = false
     private var prepareHold: CompletableDeferred<Unit>? = null
     private val plans = mutableMapOf<String,TailscaleOperation>()
     private val gateway = object : RelaxKonGateway by base {
         override suspend fun tailscaleControl(serverUrl: String, accessToken: String) = ApiResult.Success(baseline)
-        override suspend fun prepareTailscale(serverUrl: String, accessToken: String, request: TailscalePlanRequest): ApiResult<TailscaleOperation> {
+        override suspend fun tailscaleStatus(serverUrl: String, accessToken: String) = ApiResult.Success(
+            TailscaleStatus("observed",null,"Stopped",null,emptyList(),false,nodeState = "offline",scopeRef = baseline.scopeRef,peersComplete = true))
+        override suspend fun prepareTailscale(serverUrl: String, accessToken: String, request: TailscalePlanRequest): ApiResult<TailscalePlan> {
             prepareHold?.await()
-            val plan = TailscaleOperation(request.operationId,request.action,TailscaleOperationState.Prepared,request.expectedRevision,Instant.now().plusSeconds(240),Instant.now(),request.configuration,null,null,request.preferences)
-            plans[plan.operationId] = plan
+            val plan = TailscalePlan(request,"offline",baseline.preferences.takeIf { request.action == "preferences" },
+                Instant.now().plusSeconds(240),"D".repeat(64))
+            plans[plan.operationId] = TailscaleOperation(request.operationId,TailscaleAction.entries.single { it.key == request.action },
+                TailscaleOperationState.Applying,false)
             return ApiResult.Success(plan)
         }
-        override suspend fun executeTailscale(serverUrl: String, accessToken: String, id: String): ApiResult<TailscaleOperation> {
+        override suspend fun executeTailscale(serverUrl: String, accessToken: String, plan: TailscalePlan): ApiResult<TailscaleOperation> {
+            val id = plan.operationId
             executions++; val result = plans.getValue(id).copy(state = TailscaleOperationState.Applied); plans[id] = result
             return if (loseResponse) ApiResult.Transport(null) else ApiResult.Success(result)
         }
@@ -60,16 +66,16 @@ class TailscaleViewModelTest {
             exitNodeAllowLanAccess = true, autoUpdate = true, advertiseExitNode = true)
         model.prepare(TailscaleAction.ConfigurePreferences,preferences = preferences); advanceUntilIdle()
         val review = model.review
-        assertNotNull(review); assertEquals(TailscaleAction.ConfigurePreferences,review!!.plan!!.action)
-        assertEquals(preferences,review.plan!!.preferences); assertNull(review.plan!!.configuration)
+        assertNotNull(review); assertEquals(TailscaleAction.ConfigurePreferences.key,review!!.plan!!.request.action)
+        assertEquals(preferences,review.plan!!.request.preferences); assertEquals(baseline.preferences,review.plan!!.previousPreferences)
         assertEquals(0,executions)
     }
     @Test fun `logout plan has no configuration and still requires review`() = runTest {
         signIn(); advanceUntilIdle(); model.loadControl(); advanceUntilIdle()
         model.prepare(TailscaleAction.Logout); advanceUntilIdle()
         val review = model.review
-        assertNotNull(review); assertEquals(TailscaleAction.Logout,review!!.plan!!.action)
-        assertNull(review.plan!!.configuration); assertNull(review.plan!!.preferences)
+        assertNotNull(review); assertEquals(TailscaleAction.Logout.key,review!!.plan!!.request.action)
+        assertNull(review.plan!!.previousPreferences); assertNull(review.plan!!.request.preferences)
         assertEquals(0,executions)
     }
     @Test fun `opening only reads local references and never requests control authorization`() = runTest {
@@ -80,7 +86,7 @@ class TailscaleViewModelTest {
         signIn(); advanceUntilIdle(); model.loadControl(); advanceUntilIdle()
         model.prepare(TailscaleAction.Connect); advanceUntilIdle()
         val review = requireNotNull(model.review)
-        assertEquals(0,executions); assertEquals(1,model.state.records.size)
+        assertEquals(0,executions); assertTrue(model.state.records.isEmpty())
         model.submit(review); advanceUntilIdle()
         assertEquals(1,executions); assertNull(model.state.control); assertNull(model.review)
         assertEquals(TailscaleOperationState.Applied,model.state.operation?.state)
@@ -103,7 +109,7 @@ class TailscaleViewModelTest {
         prepareHold = CompletableDeferred(); model.prepare(TailscaleAction.Connect); runCurrent()
         model.setActive(false); model.setActive(true); prepareHold!!.complete(Unit); advanceUntilIdle()
         assertNull(model.review); assertFalse(model.state.busy); assertEquals(0,executions)
-        assertNotNull(model.state.operation)
+        assertNull(model.state.operation); assertTrue(model.state.records.isEmpty())
         prepareHold = null; model.prepare(TailscaleAction.Connect); advanceUntilIdle()
         assertNotNull(model.review); assertEquals(0,executions)
     }
@@ -123,7 +129,7 @@ class TailscaleViewModelTest {
     }
     @Test fun `unchanged configuration creates no executable review`() = runTest {
         signIn(); advanceUntilIdle(); model.loadControl(); advanceUntilIdle()
-        model.prepare(TailscaleAction.Configure,baseline.configuration); advanceUntilIdle()
+        model.prepare(TailscaleAction.ConfigurePreferences,baseline.preferences); advanceUntilIdle()
         assertNull(model.review); assertEquals(0,executions)
     }
     @Test fun `corrupt references remove controls and report storage failure`() = runTest {

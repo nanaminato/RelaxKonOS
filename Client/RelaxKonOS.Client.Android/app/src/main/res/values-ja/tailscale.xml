@@ -64,11 +64,9 @@
     <string name="tailscale_control_unavailable">現在このホストは変更を受け入れられません。未解決の操作を確認するか、ホストで Tailscale にログインしてください。</string>
     <string name="tailscale_connect">接続</string>
     <string name="tailscale_disconnect">切断</string>
-    <string name="tailscale_configure">設定を編集</string>
     <string name="tailscale_records_intro">現在のサーバーとアカウントの操作参照です。応答の読み取りは変更を再実行しません。</string>
     <string name="tailscale_records_empty">操作の参照はありません。</string>
     <string name="tailscale_reopen">元の応答を読み取る</string>
-    <string name="tailscale_operation_prepared">準備済み、未送信</string>
     <string name="tailscale_operation_applying">適用中、完了は未確認</string>
     <string name="tailscale_operation_applied">元の変更を確認済み</string>
     <string name="tailscale_operation_rejected">変更は拒否されました</string>
@@ -86,7 +84,6 @@
     <string name="tailscale_after">変更後</string>
     <string name="tailscale_enabled">有効</string>
     <string name="tailscale_disabled">無効</string>
-    <string name="tailscale_configuration_summary">DNS：%1$s · ルート：%2$s</string>
     <string name="tailscale_network_authorization">ホストのネットワーク設定を変更</string>
     <string name="tailscale_login_title">初回ログイン</string>
     <string name="tailscale_login_host_state">現在のホスト状態</string>
@@ -117,4 +114,6 @@
     <string name="tailscale_login_start_warning">選択したサーバーで Tailscale ログインを開始し、リモート接続が切れる可能性があります。自動ロールバックはありません。ブラウザーは別のタップで開きます。待機を中止しても発行済みチャレンジは取り消されません。</string>
     <string name="tailscale_login_close_warning">観測した状態を受け入れ、このログイン操作のブロックを解除します。上流チャレンジの取り消し、再実行、ロールバックは行わず、元の要求の成功を証明しません。</string>
     <string name="tailscale_login_challenge_unavailable">このチャレンジの取得には元のログインセッションが必要です。元の操作の読み取りと、確認後のクローズは引き続き可能です。</string>
+    <string name="tailscale_peers_incomplete">ピア一覧を取得できませんでした。更新してから出口ノードを選択してください。</string>
+    <string name="tailscale_recovery_required">ホストの独立したコンソールで復旧経路を確認してから更新してください。</string>
 </resources>

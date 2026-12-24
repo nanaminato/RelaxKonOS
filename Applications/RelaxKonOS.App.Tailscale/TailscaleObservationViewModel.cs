@@ -16,11 +16,12 @@ public sealed record TailscaleHistoryItem(Guid Id, bool Login, string Title)
 public sealed partial class TailscaleObservationViewModel(IServerTailscaleObservation client, TailscaleText text,
     HostSettingsConnection connection, ITailscaleOperationReferences operations, ITailscaleOperationReferences logins,
     Func<bool> current, Func<Uri, Task<bool>> openLocal,
-    Func<TailscalePreferences, IReadOnlyList<TailscalePeerDto>, Task<TailscalePreferences?>> edit)
+    Func<TailscalePreferences, IReadOnlyList<TailscalePeerDto>, string?, Task<TailscalePreferences?>> edit)
     : ObservableObject, IDisposable
 {
     private readonly CancellationTokenSource lifetime = new();
     private TailscaleWorkspaceObservation? snapshot;
+    internal Observation<TailscaleNodeItem>? CurrentStatus => snapshot?.Status;
     private TailscaleScopedPlan? plan;
     private string? message;
     private bool busy, retired;
@@ -155,7 +156,8 @@ public sealed partial class TailscaleObservationViewModel(IServerTailscaleObserv
         if (retired || !current()) return;
         snapshot = result;
         if (result.Control?.Actions.All(a => a.Availability == ActionAvailability.Denied) == true)
-            message = "tailscale.control_unavailable";
+            message = result.Control.Actions.Any(a => a.ReasonCode == "recovery_unverified")
+                ? "tailscale.observe.recovery_required" : "tailscale.control_unavailable";
     });
 
     [RelayCommand]
@@ -169,7 +171,7 @@ public sealed partial class TailscaleObservationViewModel(IServerTailscaleObserv
             if (action == "preferences")
             {
                 if (observed.Control?.Preferences is not { } before) return;
-                desired = await edit(before, Node?.Peers ?? []);
+                desired = await edit(before, Node?.Peers ?? [], observed.Control.Platform);
                 if (desired == null || desired == before || retired || !current()) return;
             }
             var result = await client.PrepareAsync(observed, Guid.NewGuid(), action, desired, ct);

@@ -20,15 +20,15 @@ class TailscaleLoginWireTest {
     @Test fun `challenge with foreign origin fails parsing`() {
         assertTrue(runCatching { TailscaleLoginWire.challenge("""{"operationId":"$id","authenticationUrl":"https://example.test/login","expiresAt":"2026-10-29T12:00:00Z"}""") }.isFailure)
     }
-    @Test fun `operation parsing rejects unknown state and bad revision`() {
-        val raw = """{"operationId":"$id","state":"Issued","expectedRevision":"${"A".repeat(64)}","expiresAt":"2026-10-29T12:00:00Z","updatedAt":"2026-10-29T11:59:00Z"}"""
+    @Test fun `login receipt only accepts reviewed contract`() {
+        val raw = """{"operationId":"$id","state":"issued","closed":false}"""
         assertEquals(TailscaleLoginState.Issued,TailscaleLoginWire.operation(raw).state)
-        assertTrue(runCatching { TailscaleLoginWire.operation(raw.replace("Issued","Future")) }.isFailure)
-        assertTrue(runCatching { TailscaleLoginWire.operation(raw.replace("A".repeat(64),"bad")) }.isFailure)
+        assertTrue(runCatching { TailscaleLoginWire.operation(raw.replace("issued","Issued")) }.isFailure)
+        assertTrue(runCatching { TailscaleLoginWire.operation(raw.replace("closed","other")) }.isFailure)
     }
     @Test fun `recovery cannot be closable without stable observation and deadline`() {
-        assertTrue(runCatching { TailscaleLoginWire.recovery("""{"operationId":"$id","canClose":true}""") }.isFailure)
-        assertTrue(runCatching { TailscaleLoginWire.recovery("""{"operationId":"$id","canClose":"true"}""") }.isFailure)
+        assertTrue(runCatching { TailscaleWire.recovery("""{"operationId":"$id","canClose":true}""") }.isFailure)
+        assertTrue(runCatching { TailscaleWire.recovery("""{"operationId":"$id","canClose":"true"}""") }.isFailure)
     }
     @Test fun `login route never accepts arbitrary paths`() {
         assertEquals("/api/v1.0/tailscale/login/operations/$id",TailscaleLoginWire.route(id))

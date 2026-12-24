@@ -1,3 +1,4 @@
+using RelaxKonOS.Protocol.Common;
 using System.Reflection;
 using RelaxKonOS.Protocol.Identity;
 using RelaxKonOS.AppSDK;
@@ -20,49 +21,27 @@ internal static class TailscaleScopeChecks
         var auth = (TailscaleScopeAuthFixture)(object)session;
         var memory = new UsageMemoryStore(Path.Combine(System.AppContext.BaseDirectory, "preview-qa", "tailscale-sdk-memory.json"));
         var control = DispatchProxy.Create<IServerTailscale, TailscaleScopeTransport>();
-        var login = DispatchProxy.Create<IServerTailscaleLogin, TailscaleScopeTransport>();
-        var loginFixture = (TailscaleScopeTransport)(object)login;
         var broker = new Broker();
         using var lifetime = new CancellationTokenSource();
         var scoped = new ServerTailscaleCapability(id, permissions, new ExternalServerConnection(memory.Capture(session)),
-            control, login, broker, lifetime.Token, new References(), new References());
-        IServerTailscaleLogin scopedLogin = scoped;
+            control, broker, lifetime.Token, new References(), new References());
         await RejectAsync<TailscaleRequestException>(() => Task.FromResult(scoped.CaptureConnection()));
 
         permissions.Granted.Add(AppPermissions.ServerTailscaleRead);
         var identity = scoped.CaptureConnection();
         var receipt = Guid.NewGuid();
         await RejectAsync<TailscaleRequestException>(() => { scoped.OperationReferences.Remember(identity, receipt); return Task.CompletedTask; });
-        var status = await scoped.GetStatusAsync(identity, default);
-        if (status.Account is not null || status.TailnetName is not null || !status.PeersRestricted)
+        var status = (await scoped.GetStatusAsync(identity, default)).Items.Single();
+        if (status.Account is not null || status.Network is not null || status.Self is not null || !status.IdentitiesRestricted)
             throw new InvalidOperationException("Tailscale read-only scope returned restricted account or tailnet details.");
-        await RejectAsync<TailscaleRequestException>(() => scopedLogin.ChallengeAsync(identity, Guid.NewGuid(), default));
+        await RejectAsync<TailscaleRequestException>(() => scoped.RequestPeerAccessAsync(identity, default));
 
         permissions.Granted.Add(AppPermissions.ServerTailscaleManage);
         scoped.OperationReferences.Remember(identity, receipt);
         if (!scoped.OperationReferences.Read(identity).SequenceEqual([receipt]) || scoped.LoginReferences.Read(identity).Count != 0)
             throw new InvalidOperationException("Tailscale control and login must retain separate references.");
-        var controlFixture = (TailscaleScopeTransport)(object)control;
-        controlFixture.RequireGrant = true;
-        try
-        {
-            await scoped.GetControlAsync(identity, default);
-            throw new InvalidOperationException("The passive control read unexpectedly obtained a host grant.");
-        }
-        catch (TailscaleRequestException problem) when (problem.Status == 403 && problem.Code == "tailscale.elevation_required") { }
-        controlFixture.RequireGrant = false;
-        await scoped.GetControlAsync(identity, default);
-        if (broker.Elevations != 0)
-            throw new InvalidOperationException("Passive Tailscale refresh must never request native authorization.");
-        await scoped.ReadAuthorizedControlAsync(identity, default);
-        if (broker.Elevations != 1)
-            throw new InvalidOperationException("An explicit Tailscale settings read must use the scoped grant.");
-        var operation = Guid.NewGuid();
-        var challenge = await scopedLogin.ChallengeAsync(identity, operation, default);
-        if (challenge.OperationId != operation || loginFixture.ChallengeReads != 1 || broker.Elevations != 2
-            || !await scoped.RequestPeerAccessAsync(identity, default) || broker.PeerGrants != 1)
-            throw new InvalidOperationException("The Tailscale capability did not restrict native authorization to the intended scope.");
-
+        if (broker.Elevations != 0 || !await scoped.RequestPeerAccessAsync(identity, default) || broker.PeerGrants != 1)
+            throw new InvalidOperationException("Peer access must be explicitly granted.");
         await TailscaleObservationCapabilityChecks.RunAsync(new Broker());
 
         broker.BeforeOperation = () =>
@@ -70,10 +49,8 @@ internal static class TailscaleScopeChecks
             auth.ServiceId = "https://replacement.invalid";
             auth.NotifyStateChanged();
         };
-        await RejectAsync<OperationCanceledException>(() => scopedLogin.ChallengeAsync(identity, operation, default));
+        await RejectAsync<OperationCanceledException>(() => scoped.RequestPeerAccessAsync(identity, default));
         await RejectAsync<TailscaleRequestException>(() => Task.FromResult(scoped.OperationReferences.Read(identity)));
-        if (loginFixture.ChallengeReads != 1)
-            throw new InvalidOperationException("A host switch during native authorization reached the old login transport.");
         Console.WriteLine("Tailscale scoped reads, peer authorization, challenge access, and grant-time host switching passed.");
     }
 
@@ -110,6 +87,7 @@ internal static class TailscaleScopeChecks
         {
             CheckScope(capability, target);
             PeerGrants++;
+            BeforeOperation?.Invoke();
             return Task.FromResult(true);
         }
 
@@ -141,24 +119,13 @@ public class TailscaleScopeAuthFixture : ProxyServerScopeAuthFixture
 
 public class TailscaleScopeTransport : DispatchProxy
 {
-    public int ChallengeReads { get; private set; }
-    public bool RequireGrant { get; set; }
-
     protected override object? Invoke(MethodInfo? method, object?[]? args) => method?.Name switch
     {
         "add_SessionChanged" or "remove_SessionChanged" => null,
-        nameof(IServerTailscale.GetStatusAsync) => Task.FromResult(new TailscaleStatusDto("observed",
-            TailnetName: "tailnet-fixture", Account: new("account", "Account"))),
-        nameof(IServerTailscale.GetControlAsync) when RequireGrant => Task.FromException<TailscaleControlSnapshot>(
-            new RelaxKonOsAuthException(new("https://relaxkonos.app/problems/elevation-required", "tailscale.elevation_required", 403, null, null))),
-        nameof(IServerTailscale.GetControlAsync) => Task.FromResult(new TailscaleControlSnapshot("fixture", true, true, new(true, true), true)),
-        nameof(IServerTailscaleLogin.ChallengeAsync) => ReadChallenge((Guid)args![1]!),
+        nameof(IServerTailscale.GetStatusAsync) => Task.FromResult(new Observation<TailscaleNodeItem>(
+            ObservationSummary.Create(DateTimeOffset.UtcNow, [new("tailscale.status", ObservationSourceStatus.Succeeded, [])]),
+            [new(TailscaleNodeState.Connected, TailscaleServiceState.Running, false, null, "1.0",
+                new("self", "host", "host.test", [], true, false), "tailnet-fixture", new("account", "Account"), [])])),
         _ => throw new NotSupportedException(method?.Name),
     };
-
-    private Task<TailscaleLoginChallengeResponse> ReadChallenge(Guid id)
-    {
-        ChallengeReads++;
-        return Task.FromResult(new TailscaleLoginChallengeResponse(id, "https://example.invalid/", DateTimeOffset.UtcNow.AddMinutes(1)));
-    }
 }

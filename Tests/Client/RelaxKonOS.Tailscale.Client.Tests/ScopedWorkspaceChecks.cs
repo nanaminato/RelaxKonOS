@@ -50,7 +50,7 @@ public class ScopedWorkspaceChecks : DispatchProxy
                         ? new ActionDecision(a, ActionAvailability.RequiresConfirmation, "review_required")
                         : new ActionDecision(a, ActionAvailability.Denied, "blocked")).ToArray();
                 return Task.FromResult(new TailscaleWorkspaceObservation(new(summary, [item]),
-                    granted ? new(Scope, Revision, State, login ? null : prefs, actions) : null));
+                    granted ? new(Scope, Revision, State, login ? null : "linux", login ? null : prefs, actions) : null));
             case nameof(IServerTailscaleObservation.PrepareAsync):
                 var action = (string)args![2]!;
                 return Task.FromResult(new TailscaleScopedPlan(new((Guid)args[1]!, Scope, Revision, action,
@@ -84,7 +84,7 @@ public class ScopedWorkspaceChecks : DispatchProxy
         var opened = 0;
         using var model = new TailscaleObservationViewModel(client, text, new("fixture", Guid.NewGuid(), Guid.NewGuid()),
             host.controlHistory, host.loginHistory, () => current, _ => { opened++; return Task.FromResult(true); },
-            (prefs, _) => Task.FromResult<TailscalePreferences?>(prefs with { AcceptDns = false }));
+            (prefs, _, platform) => Task.FromResult<TailscalePreferences?>(platform == "linux" ? prefs with { AcceptDns = false } : null));
         var panel = new TailscaleObservationView { DataContext = model };
         var window = new Window { Content = panel, Width = 580, Height = 740 };
         window.Show();

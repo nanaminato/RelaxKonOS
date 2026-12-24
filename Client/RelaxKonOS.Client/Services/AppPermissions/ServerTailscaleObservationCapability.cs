@@ -261,10 +261,10 @@ internal sealed class ServerTailscaleObservationCapability(AppId appId, IAppPerm
     {
         var valid = receipt switch
         {
-            TailscaleScopedLoginReceipt value => login && value.OperationId == id && value.State != TailscaleLoginState.Prepared &&
+            TailscaleScopedLoginReceipt value => login && value.OperationId == id &&
                 (!requireClosed || value.Closed) && (!value.Closed || value.State is TailscaleLoginState.Unknown or
                     TailscaleLoginState.Issued or TailscaleLoginState.ApprovalRequired),
-            TailscaleScopedReceipt value => !login && value.OperationId == id && value.State != TailscaleOperationState.Prepared &&
+            TailscaleScopedReceipt value => !login && value.OperationId == id &&
                 (!requireClosed || value.Closed) && (!value.Closed || value.State == TailscaleOperationState.Unknown) &&
                 value.Action switch
                 {
