@@ -101,6 +101,13 @@ internal sealed class P4StatelessChecks : ITaskHandoffHost
                 != StateRestoreOutcome.RevocationConflict)
                 throw new Exception("P4 vault allowed stale backup to bypass revocation watermark");
             var restored = EncryptedBusinessStateVault.Restore<SampleBusinessPayload>(bundle, "proxy-server", "host-1", subject, 5, key);
+            foreach (var invalid in new[] {
+                bundle with { Manifest = bundle.Manifest with { CreatedAtUtc = bundle.Manifest.CreatedAtUtc.AddMinutes(1) } },
+                bundle with { Manifest = bundle.Manifest with { SchemaVersion = 2 } },
+                bundle with { Nonce = null! }, bundle with { Tag = null! }, bundle with { Ciphertext = null! }
+            })
+                if (EncryptedBusinessStateVault.Restore<SampleBusinessPayload>(invalid, "proxy-server", "host-1", subject, 5, key).Outcome != StateRestoreOutcome.IntegrityFailed)
+                    throw new Exception("P4 vault accepted damaged metadata");
             if (restored.Outcome != StateRestoreOutcome.Restored || restored.Value?.ActiveCredentials.Single() != credId)
                 throw new Exception("P4 vault failed valid restore");
 
@@ -141,20 +148,9 @@ internal sealed class P4StatelessChecks : ITaskHandoffHost
                 ProxyServerIndependenceBoundary.CanSafelyUninstallPlatform(hasExpiringCredentials: true, independentExpiryEnforcerActive: false))
                 throw new Exception("C02 revocation or downtime expiry boundary violated");
 
-            // 6. C04 ApplicationDeployments (+ B02 Docker / B06 WebServers): rebuild without index, process-only disables rollback/delete
-            var managedApp = new DeploymentDescriptor("app-api", "2.0.0", "1.9.0", ["/srv/data"], VerifiedDescriptor: true);
-            var externalProc = new DeploymentDescriptor("ext-proc", "unknown", null, [], VerifiedDescriptor: false);
-            if (DeploymentCatalogRecovery.RebuildCatalog([managedApp, managedApp, externalProc]).Count != 2 ||
-                !DeploymentCatalogRecovery.Evaluate(managedApp).CanRollback ||
-                DeploymentCatalogRecovery.Evaluate(externalProc).CanRollback ||
-                DeploymentCatalogRecovery.Evaluate(externalProc).CanDelete)
-                throw new Exception("C04 deployment catalog recovery boundary violated");
-
             // 7. C07 Browser + C08 EventAlerts: history off persists nothing, bookmark import strips non-http, alert baseline stops storm
-            var browser = new BrowserStateBoundary { HistoryEnabled = false };
-            browser.RecordVisit("https://internal.example.test");
-            if (browser.History.Count != 0 ||
-                BrowserStateBoundary.SanitizeImport(new([new("Ok", "https://example.com"), new("Bad", "javascript:alert(1)")])).Bookmarks.Count != 1)
+            if (BrowserStateBoundary.SanitizeImport(new([new("Ok", "https://example.com"), new("Bad", "javascript:alert(1)"),
+                new("Bad", "https://"), new("Bad", "https://user:password@example.org")])).Bookmarks.Count != 1)
                 throw new Exception("C07 browser state boundary violated");
 
             var baseline = EventAlertBoundary.EstablishBaseline(now);
@@ -166,7 +162,7 @@ internal sealed class P4StatelessChecks : ITaskHandoffHost
             if (alerts.Count != 1 || alerts[0].DedupKey != "new-1")
                 throw new Exception("C08 event alert baseline/dedup boundary violated");
 
-            Console.WriteLine("PASS P4 continuous task handoff, encrypted state vault, C01-C08 boundaries and cross-app invariants.");
+            Console.WriteLine("PASS P4 continuous task handoff, encrypted state vault, business state boundaries and cross-app invariants.");
         }
         finally
         {

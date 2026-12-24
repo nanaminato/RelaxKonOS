@@ -115,11 +115,12 @@ public sealed class HostElevationSessionStore(IHostAccountPrivilegeService privi
     private static readonly TimeSpan Lifetime = TimeSpan.FromMinutes(5);
     private readonly ConcurrentDictionary<string, HostElevationSessionState.ElevationGrant> _grants = state.Grants;
 
-    internal static bool RequiresFirewallReview(HostElevationCapability capability) => capability is
+    internal static bool RequiresOperationReview(HostElevationCapability capability) => capability is
+        HostElevationCapability.DockerComposeDeploy or HostElevationCapability.FrpcInstanceAccess or
         HostElevationCapability.FirewallRuleApply or HostElevationCapability.FirewallSetEnabled or HostElevationCapability.FirewallSetDefaults;
 
-    internal const string AutomaticReview = "firewall-current-administrator";
-    internal const string RememberedReview = "firewall-remembered-administrator";
+    internal const string AutomaticReview = "review-current-administrator";
+    internal const string RememberedReview = "review-remembered-administrator";
 
     public bool IsGranted(ClaimsPrincipal principal, HostElevationCapability capability, string target)
     {
@@ -132,7 +133,7 @@ public sealed class HostElevationSessionStore(IHostAccountPrivilegeService privi
         PruneExpired();
         if (!TryIdentity(principal, out var tokenId, out var subject)) return false;
         var canonical = CanonicalTarget(capability, target);
-        if (RequiresFirewallReview(capability))
+        if (RequiresOperationReview(capability))
         {
             if (!_grants.TryGetValue(Key(tokenId, capability, canonical), out var grant) ||
                 grant.Subject != subject || grant.ExpiresAt <= DateTimeOffset.UtcNow) return false;
@@ -172,7 +173,7 @@ public sealed class HostElevationSessionStore(IHostAccountPrivilegeService privi
         _grants[Key(tokenId, capability, canonical)] = new HostElevationSessionState.ElevationGrant(subject, capability, canonical, includeDescendants,
             expiresAt, authenticationMethod, correlationId);
         var remembered = state.Remember(principal, tokenId, subject, authenticationMethod);
-        return RequiresFirewallReview(capability) ? expiresAt : remembered ?? expiresAt;
+        return RequiresOperationReview(capability) ? expiresAt : remembered ?? expiresAt;
     }
 
     public void Revoke(ClaimsPrincipal principal)

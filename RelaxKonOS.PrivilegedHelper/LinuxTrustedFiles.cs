@@ -6,7 +6,7 @@ using Microsoft.Win32.SafeHandles;
 namespace RelaxKonOS.PrivilegedHelper;
 
 // Host-selected canonical paths only. Reject aliases before opening data.
-internal abstract class LinuxTrustedFiles
+internal abstract partial class LinuxTrustedFiles
 {
     private const int PathOnly = 1 << 21, CloseOnExec = 1 << 19, EmptyPath = 0x1000;
     private const uint BasicStats = 0x7ff;

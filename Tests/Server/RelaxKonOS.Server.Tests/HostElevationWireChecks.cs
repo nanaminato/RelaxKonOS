@@ -73,6 +73,24 @@ public static class HostElevationWireChecks
         var system = new ClaimsPrincipal(new ClaimsIdentity([new Claim("sub", "wire-user"),
             new Claim("jti", "system-token"), new Claim("amr", "system")], "test"));
         Assert(!store.IsGranted(system, enable.Capability, enable.Target), "Admin bypassed review target");
+        var compose = new HostElevationRequest(HostElevationCapability.DockerComposeDeploy, "docker:compose:" + new string('D', 64));
+        Assert(!store.IsGranted(system, compose.Capability, compose.Target), "Admin bypassed Compose review target");
+        await Grant(compose with { Target = rule.Target }, HttpStatusCode.BadRequest);
+        var access = new RelaxKonOS.Protocol.Tunnels.GrantFrpcAccessRequest(Guid.NewGuid(), Guid.NewGuid(),
+            "bind", DateTimeOffset.UtcNow.AddHours(1).ToUnixTimeSeconds(), true);
+        var frpc = new HostElevationRequest(HostElevationCapability.FrpcInstanceAccess, access.ElevationTarget());
+        Assert(!store.IsGranted(system, frpc.Capability, frpc.Target), "Admin bypassed FRPC target");
+        await Grant(frpc with { Target = frpc.Target.Replace("/bind/", "/stop/") }, HttpStatusCode.BadRequest);
+        await Grant(frpc, HttpStatusCode.OK);
+        Assert(store.IsGranted(system, frpc.Capability, frpc.Target) &&
+            !store.IsGranted(system, frpc.Capability, (access with { Access = "read" }).ElevationTarget()) &&
+            !store.IsGranted(system, frpc.Capability, (access with { Expires = access.Expires + 1 }).ElevationTarget()) &&
+            !store.IsGranted(system, frpc.Capability, (access with { ServiceId = Guid.NewGuid() }).ElevationTarget()),
+            "FRPC grant scope mismatch");
+        await Grant(compose, HttpStatusCode.OK);
+        Assert(store.IsGranted(system, compose.Capability, compose.Target) &&
+            !store.IsGranted(system, compose.Capability, "docker:compose:" + new string('E', 64)),
+            "Compose approval crossed operations");
         await Grant(enable with { Target = defaults.Target }, HttpStatusCode.BadRequest);
         await Grant(defaults with { Target = rule.Target }, HttpStatusCode.BadRequest);
         await Grant(enable, HttpStatusCode.OK);
@@ -85,6 +103,7 @@ public static class HostElevationWireChecks
         Assert(administrator.Calls == 0, "System administrator must not be challenged again");
         privileges.Level = HostAccountPrivilege.StandardUser;
         Assert(!store.IsGranted(system, enable.Capability, enable.Target), "Revoked firewall administrator retained grant");
+        Assert(!store.IsGranted(system, compose.Capability, compose.Target), "Revoked Compose administrator retained grant");
         await Grant(request, HttpStatusCode.Forbidden);
         Assert(administrator.Calls == 1, "Revocation must be checked before reusing automatic authorization");
         privileges.Level = HostAccountPrivilege.HostAdministrator; method = "alias";

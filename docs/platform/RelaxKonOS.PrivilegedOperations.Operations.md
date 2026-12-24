@@ -236,4 +236,4 @@ HTTP 请求中。
 
 ## Windows firewall operations
 
-`FirewallWindowsStatus` and `FirewallWindowsRules` return structured JSON facts. `FirewallWindowsSetEnabled`, `FirewallWindowsSetDefaults`, `FirewallWindowsCreateRule`, `FirewallWindowsReplaceRule` and `FirewallWindowsDeleteRule` accept only the dedicated firewall fields. Helper rejects unrelated request fields. Native COM operations manage all three profiles and the marker-owned `RelaxKonOS Firewall` rule group; there is no shell execution. Server changes require `FirewallChange` for the exact `host/firewall` resource.
+`FirewallWindowsStatus` and `FirewallWindowsRules` return structured JSON facts. `FirewallWindowsSetEnabled`, `FirewallWindowsSetDefaults`, `FirewallWindowsCreateRule`, `FirewallWindowsReplaceRule` and `FirewallWindowsDeleteRule` accept only the dedicated firewall fields. Helper rejects unrelated request fields. Native COM operations manage all three profiles and the marker-owned `RelaxKonOS Firewall` rule group; there is no shell execution. The public API requires a scoped review and one of `FirewallRuleApply`, `FirewallSetEnabled` or `FirewallSetDefaults`. Missing safety evidence blocks dispatch.

@@ -1,5 +1,4 @@
 using System.Security.Cryptography;
-using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using RelaxKonOS.Protocol.Stateless;
@@ -30,7 +29,12 @@ internal static class EncryptedBusinessStateVault
     }
 
     private static byte[] Aad(BusinessStateBundleManifest m) =>
-        Encoding.UTF8.GetBytes($"RelaxKonOS/P4/state/{m.Domain}/v{m.SchemaVersion}/{m.HostId}/{m.SubjectId:D}/{m.BundleId:D}/{m.RevocationWatermark}");
+        JsonSerializer.SerializeToUtf8Bytes(new { Purpose = "RelaxKonOS/P4/state", Manifest = m }, Json);
+
+    internal static byte[] Encode(EncryptedStateBundle bundle) => JsonSerializer.SerializeToUtf8Bytes(bundle, Json);
+
+    internal static EncryptedStateBundle Decode(ReadOnlySpan<byte> data) =>
+        JsonSerializer.Deserialize<EncryptedStateBundle>(data, Json) ?? throw new JsonException();
 
     internal static EncryptedStateBundle Export<T>(
         string domain, string hostId, Guid subjectId, long revocationWatermark,
@@ -59,6 +63,8 @@ internal static class EncryptedBusinessStateVault
         EncryptedStateBundle bundle, string expectedDomain, string expectedHostId, Guid expectedSubjectId,
         long currentRevocationWatermark, ReadOnlySpan<byte> recoveryKey) where T : class
     {
+        if (bundle?.Manifest is null || bundle.Ciphertext is not { Length: > 0 })
+            return new(StateRestoreOutcome.IntegrityFailed, null);
         try { bundle.Manifest.OnDeserialized(); }
         catch (JsonException) { return new(StateRestoreOutcome.IntegrityFailed, null); }
 
@@ -69,7 +75,7 @@ internal static class EncryptedBusinessStateVault
             return new(StateRestoreOutcome.KeyUnavailable, null);
         if (m.RevocationWatermark < currentRevocationWatermark)
             return new(StateRestoreOutcome.RevocationConflict, null);
-        if (bundle.Nonce.Length != 12 || bundle.Tag.Length != 16)
+        if (bundle.Nonce is not { Length: 12 } || bundle.Tag is not { Length: 16 })
             return new(StateRestoreOutcome.IntegrityFailed, null);
 
         var plain = new byte[bundle.Ciphertext.Length];

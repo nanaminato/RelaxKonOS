@@ -33,6 +33,9 @@ public static class PrivilegedEndpoints
                 case HostElevationCapability.FirewallRuleApply when
                     !RelaxKonOS.Protocol.Firewall.FirewallOperationRequest.ValidElevationTarget(request.Target):
                     return Problem(400, "elevation-target-invalid", "Firewall authorization requires an operation and review target.");
+                case HostElevationCapability.FrpcInstanceAccess when
+                    !RelaxKonOS.Protocol.Tunnels.GrantFrpcAccessRequest.ValidElevationTarget(request.Target):
+                    return Problem(400, "elevation-target-invalid", "FRPC access requires an exact service and grant or revocation target.");
                 case HostElevationCapability.DockerComposeDeploy when
                     !RelaxKonOS.Protocol.Docker.ApplyReviewedCompose.ValidElevationTarget(request.Target):
                     return Problem(400, "elevation-target-invalid", "Compose authorization requires an operation and review target.");
@@ -63,7 +66,7 @@ public static class PrivilegedEndpoints
             if (elevations.IsGranted(http.User, request.Capability, request.Target))
                 return Results.Ok(new HostElevationResult(true));
             // Reuse verification only at the explicit grant endpoint. Dispatch requires the exact review target.
-            if (HostElevationSessionStore.RequiresFirewallReview(request.Capability))
+            if (HostElevationSessionStore.RequiresOperationReview(request.Capability))
             {
                 var source = http.RequestServices.GetRequiredService<IHostAccountPrivilegeService>().Classify(http.User)
                     is HostAccountPrivilege.HostAdministrator or HostAccountPrivilege.HostRoot

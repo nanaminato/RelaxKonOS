@@ -83,48 +83,21 @@ internal static class ProxyServerIndependenceBoundary
         !hasExpiringCredentials || independentExpiryEnforcerActive;
 }
 
-// --- C04 ApplicationDeployments (+ B02 Docker / B06 WebServers) ---
-internal sealed record DeploymentDescriptor(string DeploymentId, string ActiveVersion, string? PreviousVersion,
-    IReadOnlyList<string> SharedDataPaths, bool VerifiedDescriptor);
-
-internal sealed record DeploymentCapabilities(bool Observable, bool CanRollback, bool CanDelete, bool PreservesSharedData);
-
-internal static class DeploymentCatalogRecovery
-{
-    internal static IReadOnlyList<DeploymentDescriptor> RebuildCatalog(IEnumerable<DeploymentDescriptor> independentDescriptors) =>
-        independentDescriptors.Where(d => !string.IsNullOrWhiteSpace(d.DeploymentId))
-            .DistinctBy(d => d.DeploymentId, StringComparer.Ordinal).ToArray();
-
-    internal static DeploymentCapabilities Evaluate(DeploymentDescriptor d) =>
-        d.VerifiedDescriptor
-            ? new(Observable: true,
-                  CanRollback: !string.IsNullOrWhiteSpace(d.PreviousVersion) && d.PreviousVersion != d.ActiveVersion,
-                  CanDelete: true,
-                  PreservesSharedData: true)
-            // External process-only discovery must never fabricate rollback or delete authority.
-            : new(Observable: true, CanRollback: false, CanDelete: false, PreservesSharedData: true);
-}
-
 // --- C07 Browser & C08 EventAlerts ---
 internal sealed record BrowserBookmark(string Title, string Url);
 internal sealed record BrowserExportBundle(IReadOnlyList<BrowserBookmark> Bookmarks);
 
-internal sealed class BrowserStateBoundary
+internal static class BrowserStateBoundary
 {
-    private readonly List<string> history = [];
-    internal bool HistoryEnabled { get; set; } = true;
-    internal IReadOnlyList<string> History => history;
+    internal static bool IsSafe(string? url) =>
+        url is { Length: > 0 and <= 8192 } && !url.Any(char.IsControl) && !url.Contains('\\') &&
+        Uri.TryCreate(url, UriKind.Absolute, out var uri) &&
+        uri.Scheme is "http" or "https" && uri.Host.Length != 0 && uri.UserInfo.Length == 0 &&
+        uri.IsWellFormedOriginalString();
 
-    internal void RecordVisit(string url)
-    {
-        if (HistoryEnabled && !string.IsNullOrWhiteSpace(url)) history.Add(url);
-    }
-
-    // Export/import only carries bookmarks; login sessions/cookies are never exported or restored.
     internal static BrowserExportBundle SanitizeImport(BrowserExportBundle input) =>
-        new(input.Bookmarks.Where(b => !string.IsNullOrWhiteSpace(b.Url) &&
-            (b.Url.StartsWith("https://", StringComparison.OrdinalIgnoreCase) ||
-             b.Url.StartsWith("http://", StringComparison.OrdinalIgnoreCase))).ToArray());
+        new(input.Bookmarks.Where(b => b is not null && b.Title is { Length: <= 8192 } && IsSafe(b.Url))
+            .DistinctBy(b => b.Url, StringComparer.Ordinal).ToArray());
 }
 
 internal sealed record AlertEvent(string DedupKey, DateTimeOffset OccurredAtUtc, string Summary);
@@ -132,6 +105,9 @@ internal sealed record AlertCheckpoint(DateTimeOffset BaselineUtc, IReadOnlySet<
 
 internal static class EventAlertBoundary
 {
+    internal static bool CanProject(DateTimeOffset occurredAt, DateTimeOffset baseline, DateTimeOffset? latest) =>
+        occurredAt >= baseline && (latest is null || occurredAt >= latest);
+
     // On empty DB, establish a fresh baseline so historical logs never trigger a notification storm.
     internal static AlertCheckpoint EstablishBaseline(DateTimeOffset nowUtc) =>
         new(nowUtc, new HashSet<string>(StringComparer.Ordinal), new HashSet<string>(StringComparer.Ordinal));
@@ -142,7 +118,7 @@ internal static class EventAlertBoundary
         var result = new List<AlertEvent>();
         foreach (var ev in incoming)
         {
-            if (ev.OccurredAtUtc < checkpoint.BaselineUtc) continue;
+            if (!CanProject(ev.OccurredAtUtc, checkpoint.BaselineUtc, null)) continue;
             if (checkpoint.AcknowledgedKeys.Contains(ev.DedupKey) || checkpoint.SilencedKeys.Contains(ev.DedupKey)) continue;
             if (seen.Add(ev.DedupKey)) result.Add(ev);
         }

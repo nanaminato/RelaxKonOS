@@ -30,7 +30,6 @@ public enum HostElevationCapability
     CertificateCreateSelfSigned,
     CertificateReplaceServerHttps,
     ProxyServiceAction,
-    FirewallChange,
     GitPackageInstall,
     SmbManage,
     SmbInstall,
@@ -51,6 +50,7 @@ public enum HostElevationCapability
     FirewallRuleApply,
     FirewallSetEnabled,
     FirewallSetDefaults,
+    FrpcInstanceAccess,
 }
 
 /// <summary>Verifies a non-file capability/resource. Server sessionValid policy can remember successful

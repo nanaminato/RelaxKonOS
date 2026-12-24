@@ -25,10 +25,15 @@ internal static class PrivilegedOperationReplayPolicy
         or PrivilegedOperationKind.MihomoRuntimeTunStart or PrivilegedOperationKind.MihomoRuntimeTunRestart
         or PrivilegedOperationKind.ProxyServerRecoverPublication
         or PrivilegedOperationKind.NginxTrackedReload or PrivilegedOperationKind.NginxTrackedLifecycle
+        or PrivilegedOperationKind.NginxPublishSite or PrivilegedOperationKind.NginxSiteReceipt
         or PrivilegedOperationKind.NginxReloadReceipt
         or PrivilegedOperationKind.NginxRetireReloadReceipt
         or PrivilegedOperationKind.LinuxSystemProxyApplyTracked or PrivilegedOperationKind.LinuxSystemProxyReceipt
-        or PrivilegedOperationKind.SquidApplyConfiguration or PrivilegedOperationKind.SquidConfigurationReceipt
+        // FRPC preview and receipt lookup are read-only. Only the apply call consumes
+        // the socket replay slot. A retried apply must also pass the native journal.
+        or PrivilegedOperationKind.FrpcPreviewService or PrivilegedOperationKind.FrpcPublicationStatus
+        or PrivilegedOperationKind.SquidPublishListener or PrivilegedOperationKind.SquidListenerReceipt
+        or PrivilegedOperationKind.SquidConfigurationReceipt
         or PrivilegedOperationKind.SquidTrackedLifecycle or PrivilegedOperationKind.SquidLifecycleReceipt
         or PrivilegedOperationKind.SquidAccountMutate or PrivilegedOperationKind.SquidAccountReceipt;
 }

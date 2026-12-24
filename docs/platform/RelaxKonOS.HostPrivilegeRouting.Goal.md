@@ -27,7 +27,7 @@ Server 在生产部署中继续以低权限 `relaxkonos-server` 运行。登录�
 - 文件保持独立的 Standard/Administrator/Root 授权来源和 Helper 范围；文件权限不足不会预先把普通操作改成 root 执行。Windows 文件自动路由仍需 Helper 实机验证。
 - 桌面及 Android 不再硬编码 root/Administrator；未知候选账户留空，Android 仅建议当前服务器已保存的管理员账户。服务端省略管理员账户时验证当前规范化会话账户。
 - Windows 当前用户自己的环境变量无需管理员认证；系统环境变量仍须管理员资格/精确 grant。手动环境授权仅覆盖所请求的 store，不向另一个 store 扩展。
-- 防火墙统一使用 `firewallChange` / `ufw` 授权；移除独立当前用户密码确认、旧密码 DTO 和 DELETE 请求体。保留操作确认与安全的一次重试。
+- 防火墙按规则、启停和默认策略分别申请与评审和操作号绑定的授权。提交结果未知时只查询回执。
 - Guardian/脚本跨账户运行继续要求本次显式管理员审批（不授予任意 root 命令），但管理员凭据与资格检查复用统一认证器，不再凭组名授予权限。
 - User Mode 不接受自动或手动宿主 grant，也不弹出可跨账户提权的入口。
 

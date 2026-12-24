@@ -224,7 +224,7 @@ deployment/windows/
 1. 已确认：Windows 允许输入与当前 JWT 用户不同的有效宿主管理员账户；系统认证管理员资格按 canonical SID 动态查询。
 2. Windows Helper 的服务账户是否固定为 LocalSystem；推荐固定，避免额外可管理高权限账户。
 3. 已确认：Linux 支持显式 sudo 管理员账户；PAM 只验证凭据，固定 Helper 的 root sudoers 查询另行验证管理员资格。
-4. 已实施：Firewall 使用统一封闭 Helper operation 和 `firewallChange` / `ufw` 授权，不保留独立当前用户密码路径。
+4. 已实施：Firewall 使用统一封闭 Helper operation 和 按评审及操作号绑定的授权，不保留独立当前用户密码路径。
 5. Goal 0 审计后哪些历史“安装器”能力不能安全结构化，需先降级为 `manual-host-action-required`。
 
 未完成这些决策或 Goal 0 清单前，不应开始 Windows Helper Service 或批量替换 Nginx/服务代码。

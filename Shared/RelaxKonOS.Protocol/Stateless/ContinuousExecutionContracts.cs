@@ -79,7 +79,8 @@ public sealed record BusinessStateBundleManifest(
     public void OnDeserialized()
     {
         if (BundleId == Guid.Empty || string.IsNullOrWhiteSpace(Domain) || string.IsNullOrWhiteSpace(HostId) ||
-            SubjectId == Guid.Empty || SchemaVersion <= 0 || RevocationWatermark < 0 ||
+            SubjectId == Guid.Empty || SchemaVersion != 1 || RevocationWatermark < 0 ||
+            CreatedAtUtc == default || CreatedAtUtc.Offset != TimeSpan.Zero ||
             KeyFingerprint is not { Length: 64 } || !KeyFingerprint.All(char.IsAsciiHexDigitUpper) ||
             PayloadDigest is not { Length: 64 } || !PayloadDigest.All(char.IsAsciiHexDigitUpper))
             throw new JsonException();

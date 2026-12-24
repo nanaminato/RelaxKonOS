@@ -221,8 +221,7 @@ public enum PrivilegedOperationKind
     /// <summary>Returns a PNG or SVG icon for one verified host process instance.</summary>
     ProcessIcon,
     SquidStatus,
-    SquidApplyConfiguration,
-    SquidValidateConfiguration,
+    SquidValidateConfiguration = SquidStatus + 2,
     SquidAccountsRead,
     SquidAccountMutate,
     SquidConfigurationReceipt,
@@ -257,6 +256,16 @@ public enum PrivilegedOperationKind
     SquidObserveRuntime,
     SquidValidateListener,
     FrpcObserveService,
+    FrpcPreviewService,
+    FrpcPublishService,
+    FrpcPublicationStatus,
+    SquidPublishListener,
+    SquidListenerReceipt,
+    NginxObserveSites,
+    NginxReviewSite,
+    NginxPublishSite,
+    NginxSiteReceipt,
+    SmbPublishLinuxDescription,
 }
 
 /// <summary>
@@ -361,7 +370,20 @@ public sealed record SmbLinuxPatchQuery(string TargetId, string ExpectedRevision
             Description.Length <= 255 && !Description.Any(char.IsControl));
 }
 
-public sealed record SmbLinuxPatchEvidence(string? BeforeHash, string? AfterHash, bool? ReloadRequired, string? Blocker);
+public sealed record SmbLinuxPatchEvidence(string? BeforeHash, string? AfterHash, bool? ReloadRequired, string? Blocker,
+    bool CandidateValidated = false);
+
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record SmbLinuxDescriptionCommand(SmbLinuxPatchQuery Query, SmbLinuxPatchEvidence Evidence)
+{
+    public bool IsValid() => Query is { Description: { Length: > 0 }, ReadOnly: null } && Query.IsValid()
+        && Evidence is { BeforeHash.Length: 64, AfterHash.Length: 64, ReloadRequired: not null, Blocker: null, CandidateValidated: true }
+        && Evidence.BeforeHash != Evidence.AfterHash && Evidence.BeforeHash.All(Uri.IsHexDigit) && Evidence.AfterHash.All(Uri.IsHexDigit);
+}
+
+public enum SambaPatchOutcome { Conflict, Rejected, ConfigurationOnly, Reloaded, Compensated, ReconciliationRequired }
+public sealed record SmbLinuxDescriptionReceipt(Guid OperationId, SambaPatchOutcome Outcome, string? PublishedRevision);
+
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record SmbWindowsRemarkQuery(string Name, string ExpectedRevision, string Description)
 {
@@ -573,8 +595,12 @@ public sealed record PrivilegedOperationRequest(
     [property: JsonPropertyName("postgreSqlTls")] RelaxKonOS.Protocol.Databases.PostgreSqlTlsMaterial? PostgreSqlTls = null,
     [property: JsonPropertyName("postgreSqlInstance")] Guid? PostgreSqlInstance = null,
     [property: JsonPropertyName("postgreSql")] RelaxKonOS.Protocol.Databases.PostgreSqlInstallationRequest? PostgreSql = null,
+    [property: JsonPropertyName("nginxChange")] RelaxKonOS.Protocol.WebServers.NginxNativeCommand? NginxChange = null,
+    [property: JsonPropertyName("smbDescription")] SmbLinuxDescriptionCommand? SmbDescription = null,
+    [property: JsonPropertyName("nginxScope")] string? NginxScope = null,
+    [property: JsonPropertyName("squidPublication")] RelaxKonOS.Protocol.GatewayProxy.SquidListenerCommand? SquidPublication = null,
     [property: JsonPropertyName("squidListener")] RelaxKonOS.Protocol.GatewayProxy.SquidListenerCheck? SquidListener = null,
-    [property: JsonPropertyName("squidConfiguration")] RelaxKonOS.Protocol.GatewayProxy.ApplySquidConfigurationRequest? SquidConfiguration = null,
+    [property: JsonPropertyName("squidConfiguration")] RelaxKonOS.Protocol.GatewayProxy.SquidConfiguration? SquidConfiguration = null,
     [property: JsonPropertyName("squidServiceAction")] RelaxKonOS.Protocol.GatewayProxy.SquidServiceAction? SquidServiceAction = null,
     [property: JsonPropertyName("squidAccount")] RelaxKonOS.Protocol.GatewayProxy.SquidAccountMutation? SquidAccount = null,
     [property: JsonPropertyName("squidAccountRequestIdentity")] string? SquidAccountRequestIdentity = null,
@@ -582,7 +608,8 @@ public sealed record PrivilegedOperationRequest(
     [property: JsonPropertyName("runtimeSourceId")] string? RuntimeSourceId = null,
     [property: JsonPropertyName("downloadProxy")] RelaxKonOS.Protocol.ManagedRuntimes.RuntimeDownloadProxy? DownloadProxy = null,
     [property: JsonPropertyName("runtimeLifecycle")] RelaxKonOS.Protocol.ManagedRuntimes.RuntimeLifecycleRequest? RuntimeLifecycle = null,
-    [property: JsonPropertyName("frpcQuery")] FrpcServiceQuery? FrpcQuery = null);
+    [property: JsonPropertyName("frpcQuery")] FrpcServiceQuery? FrpcQuery = null,
+    [property: JsonPropertyName("frpcPublication")] FrpcPublicationCommand? FrpcPublication = null);
 
 /// <summary>Original fixed Mihomo probe worker exit, sealed before the native unit was released.</summary>
 public sealed record MihomoProbeExitWitness(Guid OperationId, Guid BootId, Guid InvocationId, int Pid,
@@ -639,8 +666,12 @@ public sealed record PrivilegedOperationResult(
     [property: JsonPropertyName("tailscaleLoginChallenge")] RelaxKonOS.Protocol.Tailscale.TailscaleLoginChallenge? TailscaleLoginChallenge = null,
     [property: JsonPropertyName("tailscaleLoginRecovery")] RelaxKonOS.Protocol.Tailscale.TailscaleLoginRecoverySnapshot? TailscaleLoginRecovery = null,
     [property: JsonPropertyName("tailscaleLoginClosure")] RelaxKonOS.Protocol.Tailscale.TailscaleLoginClosure? TailscaleLoginClosure = null,
+    [property: JsonPropertyName("squidListenerReceipt")] RelaxKonOS.Protocol.GatewayProxy.SquidListenerReceipt? SquidListenerReceipt = null,
     [property: JsonPropertyName("squidListenerResult")] RelaxKonOS.Protocol.GatewayProxy.SquidListenerCheckResult? SquidListenerResult = null,
     [property: JsonPropertyName("squidRuntime")] RelaxKonOS.Protocol.GatewayProxy.SquidRuntimeSample? SquidRuntime = null,
+    [property: JsonPropertyName("nginxReview")] RelaxKonOS.Protocol.WebServers.SiteChangePreview? NginxReview = null,
+    [property: JsonPropertyName("nginxChangeResult")] RelaxKonOS.Protocol.WebServers.SiteChangeResult? NginxChangeResult = null,
+    [property: JsonPropertyName("nginxInventory")] RelaxKonOS.Protocol.WebServers.NginxNativeSample? NginxInventory = null,
     [property: JsonPropertyName("squidNative")] RelaxKonOS.Protocol.GatewayProxy.SquidNativeSample? SquidNative = null,
     [property: JsonPropertyName("tailscaleNode")] RelaxKonOS.Protocol.Tailscale.TailscaleNodeSample? TailscaleNode = null,
     [property: JsonPropertyName("tailscaleStatus")] RelaxKonOS.Protocol.Tailscale.TailscaleStatusDto? TailscaleStatus = null,
@@ -663,7 +694,8 @@ public sealed record PrivilegedOperationResult(
     [property: JsonPropertyName("squidPublicationReceipt")] SquidPublicationReceipt? SquidPublicationReceipt = null,
     [property: JsonPropertyName("mihomoProbeExit")] MihomoProbeExitWitness? MihomoProbeExit = null,
     [property: JsonPropertyName("mihomoProbeHost")] MihomoProbeHostIdentity? MihomoProbeHost = null,
-    [property: JsonPropertyName("frpcService")] FrpcServiceReceipt? FrpcService = null);
+    [property: JsonPropertyName("frpcService")] FrpcServiceReceipt? FrpcService = null,
+    [property: JsonPropertyName("frpcPublicationReceipt")] FrpcServicePublicationReceipt? FrpcPublicationReceipt = null);
 
 /// <summary>Root-owned terminal evidence for a fixed Nginx reload.</summary>
 public sealed record NginxNativeReloadReceipt(Guid OperationId, [property: JsonRequired] bool Succeeded);

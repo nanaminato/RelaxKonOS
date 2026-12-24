@@ -9,7 +9,7 @@ public enum ObservationSourceStatus { Succeeded = 1, Failed, Unsupported }
 public enum ActionAvailability { Allowed = 1, RequiresConfirmation, Denied, Unknown }
 
 // The global enum converter accepts integers. Observation decisions must never do so.
-internal sealed class ObservationEnumConverter<T>() : JsonStringEnumConverter<T>(JsonNamingPolicy.CamelCase, false)
+public sealed class ObservationEnumConverter<T>() : JsonStringEnumConverter<T>(JsonNamingPolicy.CamelCase, false)
     where T : struct, Enum;
 
 internal static class ObservationGuard
