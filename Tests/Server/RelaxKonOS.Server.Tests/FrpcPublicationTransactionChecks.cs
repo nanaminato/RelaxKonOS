@@ -22,6 +22,7 @@ internal sealed class FrpcPublicationTransactionChecks
 
     private sealed class FakeHost(string journalRoot, byte[] journalKey) : IFrpcObservationSource, IFrpcPublicationHost
     {
+        public bool SupportsPublication(FrpcTarget target) => true;
         internal byte[] ActiveBytes = Encoding.UTF8.GetBytes(Original);
         internal string Identity = "file-v1";
         internal int ReplaceCalls;
@@ -83,6 +84,18 @@ internal sealed class FrpcPublicationTransactionChecks
 
     internal static async Task RunAsync(string root)
     {
+        var isolated = Path.Combine(root, "unconfigured-host");
+        var unavailable = new HostFrpcPublicationHost(isolated);
+        var unverified = new FrpcTarget(FrpcOwner.ServerChild, Guid.NewGuid().ToString("N"));
+        if (unavailable.SupportsPublication(unverified) || Directory.Exists(isolated))
+            throw new Exception("Observation initialized a publication key or enabled unwitnessed publication.");
+        try
+        {
+            using var missing = unavailable.OpenJournal(unverified);
+            throw new Exception("Missing recovery key was recreated.");
+        }
+        catch (IOException) { }
+        if (Directory.Exists(isolated)) throw new Exception("Lookup wrote to a missing recovery root.");
         var dir = Path.Combine(root, "publish-tx");
         Directory.CreateDirectory(dir);
         var journalDir = Path.Combine(dir, "journal");
@@ -105,7 +118,7 @@ internal sealed class FrpcPublicationTransactionChecks
         var secrets = new DataProtectionSecretStore(db, new EphemeralDataProtectionProvider());
         using var module = new CollectibleTunnelExecution();
         var host = new FakeHost(journalDir, journalKey);
-        var observer = new FrpcObserver(host);
+        var observer = new FrpcObserver(host, publication: host);
         var tx = new FrpcPublicationTransaction(store, observer, secrets, module.Module, host, clock);
 
         var actor = new ObservationScope("host", Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(),

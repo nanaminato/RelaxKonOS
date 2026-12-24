@@ -11,7 +11,6 @@ internal sealed class HostFrpcPublicationHost : IFrpcPublicationHost
 {
     private readonly string dataRoot;
     private readonly string journalRoot;
-    private readonly byte[] journalKey;
     private readonly Func<FrpcTarget, CancellationToken, Task<bool>>? reloader;
     private readonly Func<FrpcTrafficRequest, CancellationToken, Task<FrpcTrafficEvidence?>>? trafficProbe;
     private readonly ConcurrentDictionary<string, SemaphoreSlim> locks = new(StringComparer.Ordinal);
@@ -23,35 +22,31 @@ internal sealed class HostFrpcPublicationHost : IFrpcPublicationHost
     {
         this.dataRoot = Path.GetFullPath(dataRoot);
         journalRoot = Path.Combine(this.dataRoot, "tunnels", "recovery");
-        Directory.CreateDirectory(journalRoot);
-        journalKey = LoadOrCreateJournalKey(Path.Combine(journalRoot, ".journal.key"));
         this.reloader = reloader;
         this.trafficProbe = trafficProbe;
     }
 
-    private static byte[] LoadOrCreateJournalKey(string keyPath)
+    public bool SupportsPublication(FrpcTarget target) =>
+        target.Owner == FrpcOwner.ServerChild && reloader != null && trafficProbe != null &&
+        File.Exists(Path.Combine(journalRoot, ".journal.key"));
+
+    private byte[] LoadJournalKey()
     {
-        if (File.Exists(keyPath))
-        {
-            if ((File.GetAttributes(keyPath) & FileAttributes.ReparsePoint) != 0) throw new IOException("Symlink journal key");
-            var existing = File.ReadAllBytes(keyPath);
-            if (existing.Length == 32) return existing;
-            throw new IOException("Corrupt frpc journal key");
-        }
-        var key = RandomNumberGenerator.GetBytes(32);
-        var opts = new FileStreamOptions { Mode = FileMode.CreateNew, Access = FileAccess.Write, Share = FileShare.None };
-        if (OperatingSystem.IsLinux()) opts.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
-        using var fs = new FileStream(keyPath, opts);
-        fs.Write(key);
-        fs.Flush(true);
-        return key;
+        var keyPath = Path.Combine(journalRoot, ".journal.key");
+        if ((File.GetAttributes(journalRoot) & FileAttributes.ReparsePoint) != 0 ||
+            (File.GetAttributes(keyPath) & FileAttributes.ReparsePoint) != 0 ||
+            OperatingSystem.IsLinux() && File.GetUnixFileMode(keyPath) != (UnixFileMode.UserRead | UnixFileMode.UserWrite))
+            throw new IOException("Unprotected frpc journal key");
+        using var file = File.OpenRead(keyPath);
+        if (file.Length != 32) throw new IOException("Invalid frpc journal key");
+        var key = new byte[32];
+        try { file.ReadExactly(key); return key; }
+        catch { CryptographicOperations.ZeroMemory(key); throw; }
     }
 
     private string ActiveConfigPath(FrpcTarget target) => target.Owner switch
     {
         FrpcOwner.ServerChild => Path.Combine(dataRoot, "tunnels", "frp", target.Service, "frpc.toml"),
-        FrpcOwner.LinuxSystemd when OperatingSystem.IsLinux() =>
-            Path.Combine("/var/lib/relaxkonos-components/frp/instances", target.Service, "active.toml"),
         _ => throw new PlatformNotSupportedException()
     };
 
@@ -86,13 +81,22 @@ internal sealed class HostFrpcPublicationHost : IFrpcPublicationHost
 
     public FrpcRecoveryJournal OpenJournal(FrpcTarget target)
     {
-        var dir = Path.Combine(journalRoot, $"{(int)target.Owner}-{target.Service}");
-        Directory.CreateDirectory(dir);
-        return new FrpcRecoveryJournal(dir, journalKey, () =>
+        if (!Guid.TryParseExact(target.Service, "N", out var id) || id == Guid.Empty ||
+            id.ToString("N") != target.Service || !Enum.IsDefined(target.Owner)) throw new InvalidDataException();
+        var key = LoadJournalKey();
+        try
         {
-            if (!Directory.Exists(dir) || (File.GetAttributes(dir) & FileAttributes.ReparsePoint) != 0)
-                throw new IOException("Invalid frpc recovery directory");
-        });
+            var dir = Path.Combine(journalRoot, $"{(int)target.Owner}-{target.Service}");
+            if (SupportsPublication(target)) Directory.CreateDirectory(dir);
+            void Verify()
+            {
+                if (!Directory.Exists(dir) || (File.GetAttributes(dir) & FileAttributes.ReparsePoint) != 0)
+                    throw new IOException("Invalid frpc recovery directory");
+            }
+            Verify();
+            return new FrpcRecoveryJournal(dir, key, Verify);
+        }
+        finally { CryptographicOperations.ZeroMemory(key); }
     }
 
     public async Task<FrpcActiveFile?> ReadActiveAsync(FrpcTarget target, CancellationToken ct)
@@ -122,7 +126,7 @@ internal sealed class HostFrpcPublicationHost : IFrpcPublicationHost
     public async Task<FrpcActiveFile?> ReplaceAsync(FrpcTarget target, FrpcActiveFile expected, ReadOnlyMemory<byte> content,
         Func<Task<bool>> current)
     {
-        if (!await current()) return null;
+        if (!SupportsPublication(target) || !await current()) return null;
         var path = ActiveConfigPath(target);
         var live = await ReadActiveAsync(target, CancellationToken.None);
         if (live == null || live.Identity != expected.Identity || live.Revision != expected.Revision ||

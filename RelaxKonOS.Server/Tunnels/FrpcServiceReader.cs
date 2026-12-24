@@ -6,7 +6,7 @@ using RelaxKonOS.Server.Privileged;
 
 namespace RelaxKonOS.Server.Tunnels;
 
-internal sealed class FrpcServiceReader(IPrivilegedOperationTransport helper, IServerModeResolver mode)
+internal sealed partial class FrpcServiceReader(IPrivilegedOperationTransport helper, IServerModeResolver mode)
 {
     private bool Supported => mode.Mode == ServerMode.System && mode.Supports(ServerHostFeature.Tunnels) &&
         mode.Supports(ServerHostFeature.PrivilegedOperations);
@@ -39,7 +39,7 @@ internal sealed class FrpcServiceReader(IPrivilegedOperationTransport helper, IS
                 receipt.OperationId != operation || receipt.Target != id || receipt.Owner != owner ||
                 expectedRef != null && receipt.InstanceRef != expectedRef) return null;
             receipt.OnDeserialized();
-            return new(new(target.Owner, receipt.InstanceRef, receipt.Revision), receipt.Configuration);
+            return new(new(target.Owner, receipt.InstanceRef, receipt.Revision), receipt.Configuration, receipt.PublicationConfigured);
         }
         finally { CryptographicOperations.ZeroMemory(context); }
     }

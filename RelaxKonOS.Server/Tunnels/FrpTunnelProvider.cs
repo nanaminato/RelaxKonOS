@@ -14,8 +14,11 @@ using RelaxKonOS.ServerModule.Tunnels.Contracts;
 namespace RelaxKonOS.Server.Tunnels;
 
 /// <summary>Applies validated desired state to isolated frpc child processes. It never downloads FRP or forwards traffic.</summary>
-public sealed partial class FrpTunnelProvider(IServiceScopeFactory scopes, IHostEnvironment environment, IRuntimeManager runtimes, ManagedRuntimeOperations windowsRuntime, Func<ITunnelExecution> execution) : ITunnelProvider, IHostedService
+public sealed partial class FrpTunnelProvider(IServiceScopeFactory scopes, IHostEnvironment environment, IRuntimeManager runtimes,
+    ManagedRuntimeOperations windowsRuntime, Func<ITunnelExecution> execution,
+    Microsoft.Extensions.Options.IOptions<FrpRuntimeOptions> runtimeOptions) : ITunnelProvider, IHostedService
 {
+    private readonly FrpcChildTrust _childTrust = new(runtimeOptions.Value);
     private readonly ConcurrentDictionary<Guid, SemaphoreSlim> _profileLocks = new();
     private readonly ConcurrentDictionary<Guid, ManagedProcess> _processes = new();
     private readonly ConcurrentDictionary<Guid, RuntimeSnapshot> _states = new();
@@ -118,7 +121,7 @@ public sealed partial class FrpTunnelProvider(IServiceScopeFactory scopes, IHost
                 // replacement.  The new process can report a successful login before
                 // the 200 ms startup check below completes.
                 _states[profileId] = new RuntimeSnapshot(TunnelConnectionState.Starting, "");
-                var started = Start(profileId, executable, configuration, profile.RuntimeMode == TunnelRuntimeMode.Managed);
+                var started = await StartChildAsync(profileId, executable, configuration, profile.RuntimeMode == TunnelRuntimeMode.Managed, ct);
                 _processes[profileId] = started;
                 await Task.Delay(200, ct);
                 if (started.Process.HasExited) throw new InvalidOperationException();
@@ -133,7 +136,7 @@ public sealed partial class FrpTunnelProvider(IServiceScopeFactory scopes, IHost
                     File.Move(backup, configuration, overwrite: true);
                     try
                     {
-                        var restored = Start(profileId, executable, configuration, profile.RuntimeMode == TunnelRuntimeMode.Managed);
+                        var restored = await StartChildAsync(profileId, executable, configuration, profile.RuntimeMode == TunnelRuntimeMode.Managed, CancellationToken.None);
                         _processes[profileId] = restored;
                         await Task.Delay(200, ct);
                         if (!restored.Process.HasExited) AppendLog(profileId, "information", "Previous verified configuration was restored after apply failure.");
@@ -231,7 +234,7 @@ public sealed partial class FrpTunnelProvider(IServiceScopeFactory scopes, IHost
         }
         catch { return false; }
     }
-    private ManagedProcess Start(Guid profileId, string executable, string config, bool isManaged)
+    private async Task<ManagedProcess> StartChildAsync(Guid profileId, string executable, string config, bool isManaged, CancellationToken ct)
     {
         var process = new Process { StartInfo = new ProcessStartInfo(executable) { UseShellExecute = false, RedirectStandardError = true, RedirectStandardOutput = true, CreateNoWindow = true }, EnableRaisingEvents = true };
         process.StartInfo.ArgumentList.Add("-c"); process.StartInfo.ArgumentList.Add(config);
@@ -239,7 +242,18 @@ public sealed partial class FrpTunnelProvider(IServiceScopeFactory scopes, IHost
         process.OutputDataReceived += (_, eventArgs) => { if (IsCurrent()) AppendLog(profileId, "information", eventArgs.Data); };
         process.ErrorDataReceived += (_, eventArgs) => { if (IsCurrent()) AppendLog(profileId, "error", eventArgs.Data); };
         process.Exited += (_, _) => { if (IsCurrent()) _states[profileId] = new RuntimeSnapshot(TunnelConnectionState.Disconnected, "tunnel.runtime_exited"); };
-        if (!process.Start()) throw new InvalidOperationException();
+        try { await _childTrust.StartAsync(process, ct); }
+        catch
+        {
+            // StartVerified may reject the image after the OS has created the process.
+            try
+            {
+                if (!process.HasExited) { process.Kill(entireProcessTree: true); await process.WaitForExitAsync(); }
+            }
+            catch (InvalidOperationException) { }
+            finally { process.Dispose(); }
+            throw;
+        }
         var managed = new ManagedProcess(process, process.Id, process.StartTime.ToUniversalTime(), isManaged);
         _processes[profileId] = managed;
         process.BeginOutputReadLine(); process.BeginErrorReadLine();

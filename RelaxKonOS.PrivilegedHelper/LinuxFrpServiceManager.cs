@@ -43,15 +43,19 @@ internal static partial class LinuxFrpServiceManager
             var lockPath = Path.Combine(lockDirectory, "frp.lock"); EnsurePlain(lockPath);
             using var lifecycleGate = new FileStream(lockPath, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
             File.SetUnixFileMode(lockPath, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+            if (request.Action != ManagedRuntimeAction.Uninstall && Removal.Pending())
+                throw new IOException("FRP removal requires reconciliation.");
             switch (request.Action)
             {
                 case ManagedRuntimeAction.Install:
                     await InstallAsync(request); return new PrivilegedOperationResult(true);
                 case ManagedRuntimeAction.Uninstall:
-                    await RemoveAsync(); return new PrivilegedOperationResult(true);
+                    await Removal.ExecuteAsync(); return new PrivilegedOperationResult(true);
             }
 
             var key = Key(request);
+            if (request.Action != ManagedRuntimeAction.Status && Publication.Protected(key, false))
+                return new PrivilegedOperationResult(false, ProblemCode: PrivilegedProblemCode.Conflict);
             var directory = DirectoryFor(key);
             var metadata = Path.Combine(directory, "instance.json");
             var unitPath = Path.Combine("/etc/systemd/system", Unit(key));
@@ -259,22 +263,6 @@ internal static partial class LinuxFrpServiceManager
         var failed = log.Contains("login to server failed", StringComparison.OrdinalIgnoreCase) || log.Contains("authentication failed", StringComparison.OrdinalIgnoreCase);
         return new ManagedProcessSnapshot(running, running && connected && !failed, failed, started,
             log.Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(_ => new TunnelLogEntryDto(DateTimeOffset.UtcNow, "information", failed ? "FRP authentication failed." : connected ? "FRP connected." : "FRP runtime activity.")).ToArray(), running ? instance.AppliedIdentity : null);
-    }
-    private static async Task RemoveAsync()
-    {
-        var root = Path.Combine(Root, "instances");
-        if (Directory.Exists(root)) foreach (var directory in Directory.EnumerateDirectories(root))
-        {
-            var key = Path.GetFileName(directory);
-            if (key != "frps" && !System.Text.RegularExpressions.Regex.IsMatch(key, "^frpc-[a-f0-9]{32}$")) throw new UnauthorizedAccessException();
-            var instance = JsonSerializer.Deserialize<Instance>(await File.ReadAllTextAsync(Path.Combine(directory, "instance.json"))) ?? throw new IOException();
-            var path = Path.Combine("/etc/systemd/system", Unit(key));
-            if (await File.ReadAllTextAsync(path) != UnitText(key, instance)) throw new UnauthorizedAccessException();
-            await RunAsync("/usr/bin/systemctl", ["disable", "--now", Unit(key)]); File.Delete(path);
-        }
-        await RunAsync("/usr/bin/systemctl", ["daemon-reload"]);
-        EnsurePlain(Root);
-        if (Directory.Exists(Root)) Directory.Delete(Root, true);
     }
     private static async Task WritePrivateAsync(string path, string content)
     {

@@ -11,6 +11,9 @@ public sealed class FrpRuntimeOptions
     }
 
     public long MaximumArchiveBytes { get; init; } = 128L * 1024 * 1024;
+    // Host-owned pin for an external child. Archive digests identify a different object.
+    public string? ObservedChildPath { get; init; }
+    public string? ObservedChildSha256 { get; init; }
     public IReadOnlyList<FrpRuntimeRelease> Releases { get; set; } =
         RelaxKonOS.Protocol.Privileged.WindowsManagedRuntimeDefaults.FrpReleases.Concat([
             RelaxKonOS.ManagedRuntimes.ComponentPackages.PinnedArchives.LinuxFrp(false),

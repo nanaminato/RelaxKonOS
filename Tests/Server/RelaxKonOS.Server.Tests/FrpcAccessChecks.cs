@@ -42,7 +42,9 @@ internal static class FrpcAccessChecks
             if (await store.AssignAsync(user, assignment, Allow, default) != null ||
                 await store.AuthorizeAsync(user, target, default) != null) throw new Exception("Self grant accepted");
             generation = await store.AssignAsync(admin, assignment, Allow, default) ?? throw new Exception("Grant failed");
-            if (await store.AssignAsync(admin, assignment, Allow, default) != null) throw new Exception("Implicit grant replacement");
+            if (await store.AssignAsync(admin, assignment, Allow, default) != generation ||
+                await store.AssignAsync(admin, assignment with { RequestId = Guid.NewGuid() }, Allow, default) != null)
+                throw new Exception("Implicit grant replacement");
             foreach (var other in new[] { admin, user with { HostId = "other" }, user with { AppId = "other" },
                 user with { WorkspaceId = Guid.NewGuid() }, user with { DeviceId = Guid.NewGuid() } })
                 if (await store.AuthorizeAsync(other, target, default) != null) throw new Exception("Principal crossed");
@@ -97,7 +99,9 @@ internal static class FrpcAccessChecks
             if (results.Count(x => x != null) != 1) throw new Exception("Binding collision");
             if (!await store.RevokeAsync(admin, user, target, generation, Revoke, default) ||
                 await store.BindingAsync(user, target, default) != null) throw new Exception("Revocation failed");
-            var next = await store.AssignAsync(admin, assignment, Allow, default);
+            if (await store.AssignAsync(admin, assignment, Allow, default) != null)
+                throw new Exception("Revoked request replayed");
+            var next = await store.AssignAsync(admin, assignment with { RequestId = Guid.NewGuid() }, Allow, default);
             if (next == null || next == generation || await store.BindingAsync(user, target, default) != null ||
                 await store.RevokeAsync(admin, user, target, generation, Revoke, default) ||
                 await store.BindAsync(user, target, intent, observer, Manage, default) != null)

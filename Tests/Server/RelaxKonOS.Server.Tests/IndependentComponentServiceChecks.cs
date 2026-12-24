@@ -4,12 +4,14 @@ static class IndependentComponentServiceChecks
 {
     public static void Run(string root)
     {
-        var identity = new string('a', 64);
+        var identity = new string('A', 64);
         var profile = Guid.NewGuid();
         var request = new ManagedRuntimeRequest(ManagedRuntime.Frpc, ManagedRuntimeAction.Start, "v0.71.0", profile,
             Client: new("example.test", 7000, TunnelTlsMode.Force, "private-token", []), AppliedIdentity: identity);
         TestAssert.Assert(WindowsRuntimeConfigurationWriter.IsValidRequest(request), "Structured service start was rejected.");
         TestAssert.Assert(!WindowsRuntimeConfigurationWriter.IsValidRequest(request with { AppliedIdentity = null })
+            && !WindowsRuntimeConfigurationWriter.IsValidRequest(request with { AppliedIdentity = identity.ToLowerInvariant() })
+            && !WindowsRuntimeConfigurationWriter.IsValidRequest(request with { AppliedIdentity = identity[1..] })
             && !WindowsRuntimeConfigurationWriter.IsValidRequest(request with { AppliedIdentity = identity + "\n" })
             && !WindowsRuntimeConfigurationWriter.IsValidRequest(request with { AppliedIdentity = "secret\ncommand" })
             && !WindowsRuntimeConfigurationWriter.IsValidRequest(request with { ProfileId = Guid.Empty })
@@ -43,7 +45,7 @@ static class IndependentComponentServiceChecks
     [System.Runtime.Versioning.SupportedOSPlatform("windows")]
     internal static void RunWindowsHost(string root)
     {
-        var identity = new string('a', 64);
+        var identity = new string('A', 64);
         var profile = Guid.NewGuid();
         var job = WindowsComponentJob.Create();
         var info = new System.Diagnostics.ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "ping.exe"))

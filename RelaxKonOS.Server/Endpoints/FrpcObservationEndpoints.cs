@@ -10,8 +10,8 @@ using RelaxKonOS.ServerModule.Tunnels.Contracts;
 
 namespace RelaxKonOS.Server.Endpoints;
 
-// Isolated pilot host only. Grant administration is separate from these application routes.
-internal static class FrpcObservationEndpoints
+// Grant administration is separate from these application routes.
+internal static partial class FrpcObservationEndpoints
 {
     private static readonly JsonSerializerOptions Wire = new(RelaxKonOsJsonOptions.Default)
     {
@@ -122,6 +122,7 @@ internal static class FrpcObservationEndpoints
                             return Results.BadRequest();
                         var row = await observer.LocateAsync(store, scope, req.InstanceRef, ct);
                         if (row == null || !row.CanPublish || !await CanManage(ct)) return Results.Forbid();
+                        if (!tx.SupportsPublication(row.Target)) return Results.StatusCode(503);
                         var intent = new FrpcPublishIntent(req.InstanceRef, req.Revision, req.BindingId, req.ProfileRevision);
                         var review = await store.PreviewPublishAsync(scope, intent, observer, secrets, module, CanManage, ct);
                         if (!await CanManage(ct)) return Results.Forbid();

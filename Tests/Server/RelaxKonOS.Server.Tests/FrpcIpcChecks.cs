@@ -76,6 +76,23 @@ internal sealed class FrpcIpcChecks : IPrivilegedOperationTransport, IServerMode
             if (await FrpcObservationOperation.ExecuteAsync(bad, q => q.Target.ToString("N"), host.Sample) is not { Success: false, ProblemCode: PrivilegedProblemCode.InvalidRequest })
                 throw new Exception("Invalid frpc IPC request accepted");
         if (host.calls != 0) throw new Exception("Malformed request reached service");
+        if (!PrivilegedOperationReplayPolicy.UsesDurableReceipt(PrivilegedOperationKind.FrpcPreviewService) ||
+            !PrivilegedOperationReplayPolicy.UsesDurableReceipt(PrivilegedOperationKind.FrpcPublicationStatus) ||
+            PrivilegedOperationReplayPolicy.UsesDurableReceipt(PrivilegedOperationKind.FrpcPublishService))
+            throw new Exception("FRPC read consumed the write replay slot");
+        var digest = new string('A', 64);
+        var check = query with { Owner = FrpcServiceOwner.LinuxSystemd, ExpectedRef = digest };
+        var change = new FrpcServiceChange(check, digest, digest, digest, 19998, DateTimeOffset.UtcNow.AddMinutes(2));
+        var publication = new FrpcPublicationCommand(query.Target, digest, change);
+        publication.OnDeserialized();
+        foreach (var malformed in new[] { publication with { Target = Guid.NewGuid() }, publication with { Scope = "bad" },
+            publication with { Change = change with { LocalPort = 22 } },
+            publication with { Change = change with { Query = check with { ExpectedRef = null } } },
+            publication with { Change = change with { CandidateHash = digest.ToLowerInvariant() } } })
+        {
+            try { malformed.OnDeserialized(); throw new Exception("Malformed publication accepted"); }
+            catch (JsonException) { }
+        }
         if (!OperatingSystem.IsWindows() && !OperatingSystem.IsLinux()) return;
         var observer = new FrpcObserver(new FrpcObservationChecks(), new(host, host));
         var target = new FrpcTarget(OperatingSystem.IsWindows() ? FrpcOwner.WindowsComponent : FrpcOwner.LinuxSystemd,

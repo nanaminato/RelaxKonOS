@@ -162,7 +162,7 @@ internal sealed class FrpcPublicationChecks : IFrpcObservationSource
         if (await Prepare(fresh) != null || source.reads != count) throw new Exception("Expired review reached native layer");
         await store.RevokeAsync(actor, actor, target, grant, (_, _, _, _) => Task.FromResult(true), default);
         if (await Preview() != null || source.reads != count) throw new Exception("Revoked publication reached native layer");
-        var readOnly = assignment with { Access = FrpcAccess.Read | FrpcAccess.Bind };
+        var readOnly = assignment with { RequestId = Guid.NewGuid(), Access = FrpcAccess.Read | FrpcAccess.Bind };
         if (await store.AssignAsync(actor, readOnly, (_, _, _) => Task.FromResult(true), default) == null)
             throw new Exception("Missing read grant");
         item = (await observer.InventoryAsync(store, actor, true, () => Task.FromResult(true), default)).Items.Single();

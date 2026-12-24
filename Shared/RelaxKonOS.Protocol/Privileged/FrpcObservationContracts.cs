@@ -48,7 +48,8 @@ public sealed record FrpcConfiguration([property: JsonRequired] string ServerRef
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record FrpcServiceReceipt([property: JsonRequired] Guid OperationId, [property: JsonRequired] Guid Target,
     [property: JsonRequired] FrpcServiceOwner Owner, [property: JsonRequired] string InstanceRef,
-    [property: JsonRequired] string Revision, [property: JsonRequired] FrpcConfiguration? Configuration) : IJsonOnDeserialized
+    [property: JsonRequired] string Revision, [property: JsonRequired] FrpcConfiguration? Configuration,
+    [property: JsonRequired] bool PublicationConfigured) : IJsonOnDeserialized
 {
     public void OnDeserialized()
     {
@@ -57,3 +58,29 @@ public sealed record FrpcServiceReceipt([property: JsonRequired] Guid OperationI
         Configuration?.OnDeserialized();
     }
 }
+
+public enum FrpcServiceOutcome { Reconcile, Ready, Conflict, Verified, Restored }
+
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record FrpcServiceChange(FrpcServiceQuery Query, string Revision, string CandidateHash,
+    string AppliedIdentity, int LocalPort, DateTimeOffset ExpiresAt);
+
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record FrpcPublicationCommand(Guid Target, string Scope, FrpcServiceChange? Change) : IJsonOnDeserialized
+{
+    public void OnDeserialized()
+    {
+        if (Target == Guid.Empty || !FrpcServiceQuery.Digest(Scope)) throw new JsonException();
+        if (Change == null) return;
+        if (Change.Query is not { Owner: FrpcServiceOwner.LinuxSystemd, ExpectedRef: not null } query ||
+            query.Target != Target || !FrpcServiceQuery.Digest(Change.Revision) ||
+            !FrpcServiceQuery.Digest(Change.CandidateHash) || !FrpcServiceQuery.Digest(Change.AppliedIdentity) ||
+            Change.LocalPort is < 1024 or > 65535 || Change.ExpiresAt == default)
+            throw new JsonException();
+        query.OnDeserialized();
+    }
+}
+
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record FrpcServicePublicationReceipt([property: JsonRequired] Guid OperationId,
+    [property: JsonRequired] Guid Target, [property: JsonRequired] FrpcServiceOutcome Outcome);

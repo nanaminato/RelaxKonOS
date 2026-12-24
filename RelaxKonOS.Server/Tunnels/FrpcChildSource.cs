@@ -2,6 +2,8 @@ using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using RelaxKonOS.Protocol.Privileged;
 using RelaxKonOS.Server.Files;
+using System.Diagnostics;
+using RelaxKonOS.Server.Runtimes;
 
 namespace RelaxKonOS.Server.Tunnels;
 
@@ -10,11 +12,54 @@ internal sealed record FrpcChildLaunch(Guid Generation, int Pid, long Started, s
     public override string ToString() => "Server frpc child";
 }
 
+internal sealed class FrpcChildTrust(FrpRuntimeOptions options)
+{
+    private readonly string? path = options.ObservedChildPath;
+    private readonly string? digest = options.ObservedChildSha256?.ToUpperInvariant();
+    private readonly Lazy<FrpcExecutable> executable = new(() =>
+        new FrpcExecutable(Path.GetDirectoryName(options.ObservedChildPath!)!));
+
+    private bool Selected(Process child) => !string.IsNullOrEmpty(path) &&
+        string.Equals(child.StartInfo.FileName, path, OperatingSystem.IsWindows()
+            ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal);
+
+    private bool Valid => path is not null && Path.IsPathFullyQualified(path) && path == Path.GetFullPath(path) &&
+        digest is { Length: 64 } && digest.All(char.IsAsciiHexDigitUpper);
+
+    internal async Task StartAsync(Process child, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        if (!Selected(child))
+        {
+            if (!child.Start()) throw new InvalidOperationException();
+            return;
+        }
+        if (!Valid) throw new InvalidDataException("Invalid frpc observation pin.");
+        if (OperatingSystem.IsWindows())
+        {
+            if (!await executable.Value.StartVerifiedAsync(child, digest!, ct))
+                throw new InvalidOperationException("The frpc image could not be verified.");
+            return;
+        }
+        if (!OperatingSystem.IsLinux() || !await executable.Value.MatchesFileAsync(path!, digest!, ct) ||
+            !child.Start() || await AttestAsync(child, ct) is null)
+            throw new InvalidOperationException("The frpc image could not be verified.");
+    }
+
+    internal async Task<string?> AttestAsync(Process child, CancellationToken ct)
+    {
+        if (!Selected(child) || !Valid) return null;
+        return OperatingSystem.IsLinux()
+            ? await executable.Value.AttestLinuxChildAsync(child, child.StartInfo.FileName, digest!, ct)
+            : await executable.Value.AttestAsync(child, child.StartInfo.FileName, digest!, ct);
+    }
+}
+
 public sealed partial class FrpTunnelProvider
 {
     // Only retained live handles. Never reopen a PID from a draft or a persisted snapshot.
     // The host must independently attest the live image against its accepted executable.
-    internal IFrpcObservationSource ChildSource(FrpcExecutable executable, string acceptedDigest)
+    internal IFrpcObservationSource ChildSource()
         => new FrpcChildSource(_configurationRoot, async (id, ct) =>
         {
             if (!_processes.TryGetValue(id, out var child) || !_profileLocks.TryGetValue(id, out var gate)) return null;
@@ -25,9 +70,7 @@ public sealed partial class FrpTunnelProvider
                 bool Current() => _processes.TryGetValue(id, out var current) && ReferenceEquals(current, child) &&
                     !process.HasExited && process.Id == child.ProcessId && process.StartTime.ToUniversalTime() == child.StartedAt;
                 if (!Current() || process.StartInfo.ArgumentList is not ["-c", var path]) return null;
-                var binary = OperatingSystem.IsLinux()
-                    ? await executable.AttestLinuxChildAsync(process, process.StartInfo.FileName, acceptedDigest, ct)
-                    : await executable.AttestAsync(process, process.StartInfo.FileName, acceptedDigest, ct);
+                var binary = await _childTrust.AttestAsync(process, ct);
                 if (string.IsNullOrWhiteSpace(binary) || !Current()) return null;
                 return new FrpcChildLaunch(child.Generation, child.ProcessId, child.StartedAt.Ticks, binary, path);
             }

@@ -257,6 +257,8 @@ internal static class StorageStartup
             // durable and recoverable independently from user/workspace schema evolution.
             await HostGlobalMigrationRunner.MigrateAsync(db.Database.GetDbConnection().ConnectionString, app.Lifetime.ApplicationStopping);
             IdentityMigrationRunner.Migrate(db, scope.ServiceProvider.GetRequiredService<IIdentityProvider>());
+            if (scope.ServiceProvider.GetService<RelaxKonOS.Server.Tunnels.FrpcAccessStore>() is { } frpc)
+                await frpc.ProvisionAsync(app.Lifetime.ApplicationStopping);
         }
     }
 }

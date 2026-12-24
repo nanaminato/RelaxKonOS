@@ -14,6 +14,15 @@ internal static class WindowsRuntimeConfigurationWriter
     private static bool Host(string? value) => Text(value, 253) && (IPAddress.TryParse(value, out _) || Uri.CheckHostName(value) == UriHostNameType.Dns);
     private static string Quote(string value) => "\"" + value.Replace("\\", "\\\\").Replace("\"", "\\\"") + "\"";
 
+    internal static bool ValidAppliedIdentity(ManagedRuntime runtime, string? value) => runtime switch
+    {
+        ManagedRuntime.Frpc => value is { Length: 64 } && value.All(char.IsAsciiHexDigitUpper),
+        ManagedRuntime.Frps => long.TryParse(value, System.Globalization.NumberStyles.None,
+            System.Globalization.CultureInfo.InvariantCulture, out var revision) && revision > 0 &&
+            value == revision.ToString(System.Globalization.CultureInfo.InvariantCulture),
+        _ => false
+    };
+
     public static bool IsValidRequest(ManagedRuntimeRequest request)
     {
         if (!Enum.IsDefined(request.Runtime) || !Enum.IsDefined(request.Action)) return false;
@@ -40,7 +49,7 @@ internal static class WindowsRuntimeConfigurationWriter
             _ => null,
         };
         return request == expected && (request.Action != ManagedRuntimeAction.Start || request.Runtime == ManagedRuntime.Nginx
-            || request.AppliedIdentity is { Length: > 0 and <= 128 } && Regex.IsMatch(request.AppliedIdentity, "\\A[a-fA-F0-9]+\\z")) && (request.Runtime != ManagedRuntime.Frpc
+            || ValidAppliedIdentity(request.Runtime, request.AppliedIdentity)) && (request.Runtime != ManagedRuntime.Frpc
             || request.Action is ManagedRuntimeAction.Install or ManagedRuntimeAction.Uninstall
             || request.ProfileId is { } id && id != Guid.Empty);
     }

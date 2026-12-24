@@ -483,7 +483,15 @@ internal static async Task VerifyFrpRuntimeInstallAndRollbackAsync(string root)
     TestAssert.Assert(active.Version == "v0.71.1" && active.PreviousVersion == "v0.71.0" && active.IntegrityVerified, "Runtime activation did not preserve previous version state.");
     var rolledBack = await manager.RollbackManagedFrpcAsync(CancellationToken.None);
     TestAssert.Assert(rolledBack.Succeeded && (await manager.GetManagedFrpcStatusAsync(CancellationToken.None)).Version == "v0.71.0", "Runtime rollback did not restore verified previous version.");
-    var uninstalled = await manager.UninstallManagedFrpcAsync(CancellationToken.None);
+    var cache = Path.Combine(runtimeRoot, "data", "runtimes", "frp");
+    var extra = Path.Combine(cache, "versions", "v0.71.1-linux-x64", "external");
+    await File.WriteAllTextAsync(extra, "keep");
+    var blocked = await manager.UninstallManagedFrpcAsync(true, CancellationToken.None);
+    TestAssert.Assert(!blocked.Succeeded && await File.ReadAllTextAsync(extra) == "keep" &&
+        (await manager.GetManagedFrpcStatusAsync(CancellationToken.None)).Version == "v0.71.0",
+        "An unknown runtime cache entry must prevent cleanup.");
+    File.Delete(extra);
+    var uninstalled = await manager.UninstallManagedFrpcAsync(false, CancellationToken.None);
     TestAssert.Assert(uninstalled.Succeeded && (await manager.GetManagedFrpcStatusAsync(CancellationToken.None)).State == TunnelRuntimeState.NotInstalled,
         "Runtime uninstall did not clear the managed runtime state.");
     TestAssert.Assert(!Directory.Exists(Path.Combine(runtimeRoot, "data", "runtimes", "frp")), "Runtime uninstall left managed runtime files behind.");
@@ -551,7 +559,8 @@ internal static async Task VerifyFrpApplyLifecycleAsync(string root, IHostEnviro
     using var execution = new CollectibleTunnelExecution();
     services.AddSingleton(execution.Module);
     services.AddSingleton<IRuntimeManager>(runtime);
-    services.AddSingleton<ITunnelProvider>(provider => new FrpTunnelProvider(provider.GetRequiredService<IServiceScopeFactory>(), environment, provider.GetRequiredService<IRuntimeManager>(), new RelaxKonOS.Server.Privileged.ManagedRuntimeOperations(independentTransport), () => execution.Module));
+    var options = Microsoft.Extensions.Options.Options.Create(new FrpRuntimeOptions());
+    services.AddSingleton<ITunnelProvider>(provider => new FrpTunnelProvider(provider.GetRequiredService<IServiceScopeFactory>(), environment, provider.GetRequiredService<IRuntimeManager>(), new RelaxKonOS.Server.Privileged.ManagedRuntimeOperations(independentTransport), () => execution.Module, options));
     await using var container = services.BuildServiceProvider();
     await using (var scope = container.CreateAsyncScope())
     {
@@ -574,7 +583,7 @@ internal static async Task VerifyFrpApplyLifecycleAsync(string root, IHostEnviro
             }
             TestAssert.Assert(current.Single().State == TunnelConnectionState.Connected, "Successful FRP login was overwritten by the startup state.");
             var reopened = new FrpTunnelProvider(container.GetRequiredService<IServiceScopeFactory>(), environment, runtime,
-                new RelaxKonOS.Server.Privileged.ManagedRuntimeOperations(independentTransport), () => execution.Module);
+                new RelaxKonOS.Server.Privileged.ManagedRuntimeOperations(independentTransport), () => execution.Module, options);
             TestAssert.Assert((await reopened.ListAsync("apply-user", CancellationToken.None)).Single().State == TunnelConnectionState.Connected,
                 "Reopening the FRPC provider lost its independent service applied identity.");
             var original = current.Single();

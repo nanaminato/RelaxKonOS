@@ -49,7 +49,8 @@ internal static class FrpcObservationOperation
             if (sample.Service != service || sample.Owner != owner || FrpcInstanceEvidence.Resolve(sample, sample, key) is not { } instance ||
                 query.ExpectedRef != null && instance.InstanceRef != query.ExpectedRef)
                 return new(false, 1, ProblemCode: PrivilegedProblemCode.Conflict);
-            var receipt = new FrpcServiceReceipt(id, query.Target, query.Owner, instance.InstanceRef, instance.Revision, projection);
+            var receipt = new FrpcServiceReceipt(id, query.Target, query.Owner, instance.InstanceRef, instance.Revision, projection,
+                owner == FrpcOwner.LinuxSystemd && OperatingSystem.IsLinux() && LinuxFrpServiceManager.PublicationConfigured(query.Target));
             receipt.OnDeserialized();
             return new(true, FrpcService: receipt);
         }

@@ -167,31 +167,86 @@ public sealed class FrpRuntimeManager(IHostEnvironment environment, RelaxKonOS.M
         finally { _gate.Release(); }
     }
 
-    public async Task<TunnelOperationResultDto> UninstallManagedFrpcAsync(CancellationToken ct)
+    public async Task<TunnelOperationResultDto> UninstallManagedFrpcAsync(bool includeDetachedServices, CancellationToken ct)
     {
         await _gate.WaitAsync(ct);
         try
         {
-            if (await ReadStateAsync(ct) is null)
-                return new TunnelOperationResultDto(false, TunnelConnectionState.RuntimeUnavailable, "tunnel.managed_runtime_not_installed");
-
             try
             {
-                // Versions are private, immutable installation artifacts. Removing the runtime
-                // intentionally removes the active pointer and every cached managed release.
+                RequirePlainRuntimePath(Path.Combine(_root, "state.json"));
+                var state = await ReadStateAsync(ct);
+                if (state == null && !includeDetachedServices)
+                    return new TunnelOperationResultDto(false, TunnelConnectionState.RuntimeUnavailable, "tunnel.managed_runtime_not_installed");
+
+                var files = await CheckRemovalCacheAsync(state, ct);
                 if (OperatingSystem.IsWindows() || OperatingSystem.IsLinux())
                 {
                     var removed = await windowsRuntime.ExecuteAsync(new ManagedRuntimeRequest(ManagedRuntime.Frpc, ManagedRuntimeAction.Uninstall), ct);
                     if (!removed.Success) return new TunnelOperationResultDto(false, TunnelConnectionState.RuntimeUnavailable, ManagedRuntimeOperations.Problem(removed));
                 }
-                if (Directory.Exists(_root)) Directory.Delete(_root, recursive: true);
-
+                if (state is not null)
+                {
+                    // Never recursively delete files discovered after the reviewed set.
+                    var current = await CheckRemovalCacheAsync(state, CancellationToken.None);
+                    if (state != await ReadStateAsync(CancellationToken.None) || !files.SequenceEqual(current))
+                        throw new IOException();
+                    foreach (var directory in files)
+                    {
+                        foreach (var name in new[] { FrpcName(), FrpsName(), ".relaxkonos-integrity.json" })
+                            File.Delete(Path.Combine(directory, name));
+                        Directory.Delete(directory);
+                    }
+                    Directory.Delete(Path.Combine(_root, "versions"));
+                    File.Delete(Path.Combine(_root, "state.json"));
+                    Directory.Delete(_root);
+                }
                 return new TunnelOperationResultDto(true, TunnelConnectionState.SavedNotApplied);
             }
             catch (IOException) { return new TunnelOperationResultDto(false, TunnelConnectionState.RuntimeUnavailable, "tunnel.runtime_uninstall_failed"); }
             catch (UnauthorizedAccessException) { return new TunnelOperationResultDto(false, TunnelConnectionState.RuntimeUnavailable, "tunnel.runtime_uninstall_failed"); }
         }
         finally { _gate.Release(); }
+    }
+
+    private async Task<string[]> CheckRemovalCacheAsync(RuntimeState? state, CancellationToken ct)
+    {
+        if (state is null)
+        {
+            if (File.Exists(_root) || Directory.Exists(_root) && Directory.EnumerateFileSystemEntries(_root).Any())
+                throw new IOException();
+            return [];
+        }
+        static void RequireOnly(string directory, params string[] allowed)
+        {
+            RequirePlainRuntimePath(directory);
+            var entries = Directory.EnumerateFileSystemEntries(directory).ToArray();
+            if (entries.Length != allowed.Length) throw new IOException();
+            foreach (var entry in entries)
+            {
+                if (!allowed.Contains(Path.GetFileName(entry), StringComparer.Ordinal) ||
+                    (File.GetAttributes(entry) & FileAttributes.ReparsePoint) != 0)
+                    throw new IOException();
+            }
+        }
+        RequireOnly(_root, "versions", "state.json");
+        var versions = Path.Combine(_root, "versions");
+        var directories = Directory.EnumerateFileSystemEntries(versions).Order(StringComparer.Ordinal).ToArray();
+        if (directories.Length == 0) throw new IOException();
+        var suffix = "-" + CurrentRid();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var directory in directories)
+        {
+            var name = Path.GetFileName(directory);
+            if (!name.EndsWith(suffix, StringComparison.Ordinal) || !name.StartsWith('v')) throw new IOException();
+            var version = name[..^suffix.Length];
+            RequireOnly(directory, FrpcName(), FrpsName(), ".relaxkonos-integrity.json");
+            if (!await VerifyReleaseIntegrityAsync(version, ct)) throw new IOException();
+            seen.Add(version);
+        }
+        if (!seen.Contains(state.ActiveVersion) || state.PreviousVersion != null && !seen.Contains(state.PreviousVersion))
+            throw new IOException();
+        return directories;
     }
 
     private async Task DownloadVerifiedAsync(FrpRuntimeRelease release, string destination, IInstallationProgress progress, CancellationToken ct)

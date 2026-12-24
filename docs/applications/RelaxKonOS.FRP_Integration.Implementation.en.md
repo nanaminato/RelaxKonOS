@@ -1,5 +1,9 @@
 # RelaxKonOS FRP integration — current implementation boundary
 
+The active `FrpTunnelProvider` retains the child process handle. Configure the canonical absolute executable path in `FrpRuntime:ObservedChildPath` and the independently trusted SHA-256 of that executable in `FrpRuntime:ObservedChildSha256`, then restart Server. The archive has a separate digest. Without a pin the process has no verified native observation. A profile, PID or filename cannot authorize access.
+
+Windows pins the image during launch. Linux rechecks the running image and arguments. SQLite startup with the tunnels module enabled creates the access, binding and publication tables without granting access. Reads require a target-specific grant. Ubuntu tests verified Helper IPC, loopback traffic switching and stale reference rejection with a temporary systemd instance. Reviewed publication requires a reload mechanism, traffic evidence from both ends and a provisioned recovery key. Windows service testing, power loss during the Helper switch and non-loopback publication remain open.
+
 This document records the code-level V1 boundary implemented from the FRP integration Goal. It does not change the architecture or security constraints in the Goal document.
 
 ## Implemented control plane
@@ -50,3 +54,21 @@ DTOs expose saved revision and the active process appliedRevision. Saving does n
 Both platforms observe managed FRP through the OS service manager and persistent applied identities. Reopening Server does not lose process ownership or the applied revision. External FRP executables still run under the ordinary Server identity and are stopped with Server. Running proves process startup, not public reachability.
 
 Managed FRPC/FRPS now run as independent SCM services on Windows and systemd units on Linux, with one FRPC service per profile. Server and Helper shutdown leave these services running. Persistent applied identities preserve configuration fingerprints and FRPS revisions across Server restarts. See the [implementation progress](../services/ServerProcessSupervision.md). The `--frps-only` checks use isolated SQLite/Data Protection and a service transport fixture to verify retained running state, revision recovery, explicit stopping, credentials, and port conflicts. `--independent-component-services-only` verifies service scope and protocol boundaries; actual SCM/systemd and reboot behavior still require isolated hosts.
+
+## Linux system removal with retained configuration
+
+For the pinned v0.71.0 bundle the Helper checks both executable hashes, release evidence, all instance directories, unit files, overrides and running process images under one lifecycle lock before stopping services. Component Center and platform maintenance use this same transaction. Maintenance also checks for independent services if the Server release pointer is gone. The Server checks its private cache separately and removes only verified entries.
+
+`/var/lib/relaxkonos-components/frp-removal.json` records the previous service and startup states and file digests. Investigate changes and explicitly retry the original uninstall after interruption. Preserve the pending record. Completed removals retain the receipt and original configurations in `/var/lib/relaxkonos-components/frp-retained-<operation-id>/` with mode 0700. Restrict access because configurations can contain secrets. The service account remains. A new installation does not activate retained configurations.
+
+A private Ubuntu systemd boot exercised two FRPC connections to FRPS across a Core stop, ownership conflicts and explicit retry after Helper termination. Cross-version updates, physical power loss and Windows SCM remain separate checks.
+
+## Linux system service publication
+
+A host administrator grants the current principal and device scoped `read`, `bind` or `publish` rights through the [access endpoints](../architecture/RelaxKonOS.Protocol.md). Removing a binding or grant preserves the service. A configured policy prevents direct profile start and stop. Pending publications also block explicit removal.
+
+Publication only switches the local port of one TCP proxy on a verified systemd client with a loopback server and two loopback HTTP origins. Preconfigure a root-owned 0700 directory at `/var/lib/relaxkonos-components/frpc-publications/<lowercase service UUID without hyphens>/` with three root-owned 0600 files. Use distinct, nonprivileged ports in `policy.json`, for example `{"ServerPort":17099,"RemotePort":19090,"First":19999,"Second":19998}`. Generate independent 32-byte random keys for `journal.key` and `probe.key`. Share only the probe key with the controlled origins. Review retained policy before reusing an ID.
+
+Helper requests `GET /.well-known/relaxkonos-frpc/<nonce>` through the proxy. Each origin returns HTTP 200 and the raw 32-byte HMAC-SHA256 of ASCII `frpc/v1/<own decimal listening port>/<nonce>` using the probe key. The nonce contains 64 uppercase hexadecimal digits.
+
+Helper verifies the original route and the candidate under the service account, journals recovery material with AES-GCM, exchanges the configuration and metadata directory atomically, and restarts only that instance. Connections may briefly drop. Failure triggers guarded compensation and another probe. A pending claim can be reconciled from a protected Helper receipt after Core restarts. Unknown outcomes block automatic replay.

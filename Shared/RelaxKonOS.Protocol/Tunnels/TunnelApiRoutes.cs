@@ -7,6 +7,8 @@ public static class TunnelApiRoutes
 {
     private const string V1 = RelaxKonOsEndpoints.ApiVersionPrefix;
     public const string Tunnels = $"/{V1}/tunnels";
+    public const string GrantAccess = $"{Tunnels}/instance-access/grant";
+    public const string RevokeAccess = $"{Tunnels}/instance-access/revoke";
     public const string Drafts = $"{Tunnels}/drafts";
     public const string Instances = $"{Tunnels}/instances";
     public const string InstanceProxies = $"{Instances}/{{instanceRef}}/proxies";

@@ -4,18 +4,12 @@ using RelaxKonOS.Server.Endpoints;
 using RelaxKonOS.Server.HostMode;
 using RelaxKonOS.Server.Privileged;
 using RelaxKonOS.Server.Tunnels;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace RelaxKonOS.Server.Startup.Modules;
 
 internal class TunnelsModule : IServerModule
 {
-    private sealed class EmptyChildObservationSource : IFrpcObservationSource
-    {
-        public Task<FrpcSample?> SampleAsync(FrpcTarget target, CancellationToken ct) => Task.FromResult<FrpcSample?>(null);
-        public Task<FrpcConfiguration?> ProjectAsync(FrpcSample expected, ReadOnlyMemory<byte> key, CancellationToken ct) =>
-            Task.FromResult<FrpcConfiguration?>(null);
-    }
-
     internal const string ModuleId = "relaxkonos.tunnels";
     public string Id => ModuleId;
     public IReadOnlyList<string> Capabilities => [ServerCapabilities.Tunnels];
@@ -30,9 +24,12 @@ internal class TunnelsModule : IServerModule
         builder.Services.AddSingleton(sp => new FrpcServiceReader(
             sp.GetRequiredService<IPrivilegedOperationTransport>(),
             sp.GetRequiredService<IServerModeResolver>()));
+        builder.Services.AddSingleton<IFrpcObservationSource>(sp =>
+            ((FrpTunnelProvider)sp.GetRequiredService<ITunnelProvider>()).ChildSource());
         builder.Services.AddSingleton(sp => new FrpcObserver(
-            new EmptyChildObservationSource(),
-            sp.GetRequiredService<FrpcServiceReader>()));
+            sp.GetRequiredService<IFrpcObservationSource>(),
+            sp.GetRequiredService<FrpcServiceReader>(), sp.GetRequiredService<IFrpcPublicationHost>()));
+        builder.Services.TryAddSingleton(TimeProvider.System);
         builder.Services.AddScoped<FrpcAccessStore>();
         builder.Services.AddSingleton<IFrpcPublicationHost>(_ =>
             new HostFrpcPublicationHost(Path.Combine(context.Environment.ContentRootPath, "data")));
@@ -44,8 +41,10 @@ internal class TunnelsModule : IServerModule
         if (context.StorageProvider == "sqlite")
         {
             endpoints.MapTunnelEndpoints();
-            endpoints.MapFrpcObservation();
-            endpoints.MapFrpcPublication();
+            var native = endpoints.MapGroup("").RequireHostFeature(ServerHostFeature.Tunnels);
+            native.MapFrpcObservation();
+            native.MapFrpcAdministration();
+            native.MapFrpcPublication();
         }
     }
 }

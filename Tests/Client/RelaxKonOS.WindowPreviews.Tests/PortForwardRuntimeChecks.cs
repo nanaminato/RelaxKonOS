@@ -15,7 +15,9 @@ internal static class PortForwardRuntimeChecks
         var directory = Path.Combine(Path.GetTempPath(), "rk-forward-runtime-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(directory);
         var path = Path.Combine(directory, "settings.json");
-        var service = new PortForwardingService(null!, new PortForwardingSettingsStore(path));
+        using var service = new PortForwardingService(null!, new PortForwardingSettingsStore(path));
+        System.Diagnostics.Process? child = null;
+        service.CreateProcess = start => child = new System.Diagnostics.Process { StartInfo = start };
         PortForwardInfo? forward = null;
         try
         {
@@ -42,12 +44,16 @@ internal static class PortForwardRuntimeChecks
                 { last = ex; await Task.Delay(250); }
             }
             if (last is not null) throw new InvalidOperationException("Real SSH forward did not become reachable.", last);
-            if (Environment.GetEnvironmentVariable("RK_FORWARD_TEST_DROP_FILE") is { Length: > 0 } dropFile)
+            var dropFile = Environment.GetEnvironmentVariable("RK_FORWARD_TEST_DROP_FILE");
+            if (Environment.GetEnvironmentVariable("RK_FORWARD_TEST_DROP_CHILD") == "1" || !string.IsNullOrEmpty(dropFile))
             {
-                File.WriteAllText(dropFile, "");
+                if (!string.IsNullOrEmpty(dropFile)) File.WriteAllText(dropFile, "");
+                else (child ?? throw new InvalidOperationException("Missing test SSH process.")).Kill();
                 using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
                 while (service.List().Any(item => item.Id == forward.Id))
                     await Task.Delay(50, timeout.Token);
+                using var listener = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, forward.LocalPort);
+                listener.Start();
                 Console.WriteLine("PASS: Unexpected SSH disconnect removed the forward from the running list.");
             }
         }

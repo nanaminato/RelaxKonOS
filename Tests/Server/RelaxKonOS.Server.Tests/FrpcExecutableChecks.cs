@@ -50,6 +50,7 @@ internal static class FrpcExecutableChecks
         var digest = Convert.ToHexString(SHA256.HashData(await File.ReadAllBytesAsync(binary)));
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(20));
         var ct = deadline.Token;
+        await CheckHostTrustAsync(binary, config, digest, ct);
         using var child = new Process
         {
             StartInfo = new ProcessStartInfo(binary)
@@ -102,5 +103,45 @@ internal static class FrpcExecutableChecks
         if (child.ExitCode != 0 || await Attest(child, binary) != null)
             throw new Exception("Exited child still trusted");
         Console.WriteLine("PASS frpc retained process attestation using local test apphost, wrong digest, PID replay, identical replacement and exit.");
+    }
+
+    private static async Task CheckHostTrustAsync(string binary, string config, string digest, CancellationToken ct)
+    {
+        FrpcChildTrust Pin(string value) => new(new()
+        {
+            ObservedChildPath = binary,
+            ObservedChildSha256 = value
+        });
+        using var child = new Process
+        {
+            StartInfo = new ProcessStartInfo(binary)
+            {
+                UseShellExecute = false, RedirectStandardInput = true, RedirectStandardOutput = true,
+                CreateNoWindow = true, ArgumentList = { "-c", config }
+            }
+        };
+        child.StartInfo.Environment["RK_TEST_FRPC_CHILD"] = "1";
+        var trust = Pin(digest.ToLowerInvariant());
+        try
+        {
+            var rejected = false;
+            try { await Pin(new string('0', 64)).StartAsync(child, ct); }
+            catch (InvalidOperationException) { rejected = true; }
+            if (!rejected) throw new Exception("Wrong host pin accepted.");
+            await trust.StartAsync(child, ct);
+            if (await child.StandardOutput.ReadLineAsync(ct) != "fixture ready" ||
+                await trust.AttestAsync(child, ct) == null ||
+                await new FrpcChildTrust(new()).AttestAsync(child, ct) != null)
+                throw new Exception("Host child observation did not enforce its own pin.");
+            child.StandardInput.Close();
+            await child.WaitForExitAsync(ct);
+            if (await trust.AttestAsync(child, ct) != null) throw new Exception("Exited child attested.");
+        }
+        finally
+        {
+            try { if (!child.HasExited) { child.Kill(true); await child.WaitForExitAsync(); } }
+            catch (InvalidOperationException) { }
+        }
+        Console.WriteLine("PASS production frpc child start and observation share host pin and reject an untrusted image.");
     }
 }

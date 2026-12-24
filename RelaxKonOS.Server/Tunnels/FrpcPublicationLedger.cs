@@ -8,7 +8,7 @@ namespace RelaxKonOS.Server.Tunnels;
 // Pending is deliberately independent of draft and grant lifetimes. A replacement
 // grant must not bypass an interrupted publication for the same native target.
 internal enum FrpcPublicationState { Ready, Pending, Rejected, Verified, Restored }
-internal sealed record FrpcPublicationEntry(Guid Generation, int Owner, string Service, Guid ProfileId, string State);
+internal sealed record FrpcPublicationEntry(Guid Generation, int Owner, string Service, Guid ProfileId, string State, string ReviewHash);
 
 internal sealed partial class FrpcAccessStore
 {
@@ -36,7 +36,7 @@ internal sealed partial class FrpcAccessStore
         var principal = Principal(scope);
         var hash = ReviewHash(review);
         var entry = await db.Database.SqlQuery<FrpcPublicationEntry>($"""
-            SELECT p.Generation,p.Owner,p.Service,p.ProfileId,p.State
+            SELECT p.Generation,p.Owner,p.Service,p.ProfileId,p.State,p.ReviewHash
             FROM frpc_publications p JOIN frpc_grants g ON g.Generation=p.Generation AND g.Principal=p.Principal
                 AND g.Owner=p.Owner AND g.Service=p.Service
             WHERE p.Id={review.OperationId} AND p.Principal={principal} AND p.ReviewHash={hash}
@@ -52,7 +52,7 @@ internal sealed partial class FrpcAccessStore
         if (operationId == Guid.Empty) return null;
         var principal = Principal(scope);
         var entry = await db.Database.SqlQuery<FrpcPublicationEntry>($"""
-            SELECT Generation,Owner,Service,ProfileId,State
+            SELECT Generation,Owner,Service,ProfileId,State,ReviewHash
             FROM frpc_publications
             WHERE Id={operationId} AND Principal={principal}
             """).SingleOrDefaultAsync(ct);
@@ -65,6 +65,15 @@ internal sealed partial class FrpcAccessStore
         CancellationToken ct)
     {
         await using var tx = await db.Database.BeginTransactionAsync(ct);
+        if (!await ClaimUnderTransactionAsync(scope, review, entry, ct)) return false;
+        await tx.CommitAsync(ct);
+        return true;
+    }
+
+    private async Task<bool> ClaimUnderTransactionAsync(ObservationScope scope, FrpcPublishReview review,
+        FrpcPublicationEntry entry, CancellationToken ct)
+    {
+        if (db.Database.CurrentTransaction == null) throw new InvalidOperationException();
         var target = new FrpcTarget((FrpcOwner)entry.Owner, entry.Service);
         if (entry.State != "Ready" || await PublicationAsync(scope, review, ct) != entry ||
             await BindingAsync(scope, target, ct) is not { } link || link.Id != review.Intent.BindingId ||
@@ -77,24 +86,26 @@ internal sealed partial class FrpcAccessStore
             """, ct);
         if (changed != 1) return false;
         await AuditAsync(scope, "frpc.claim", review.OperationId, ct);
-        await tx.CommitAsync(ct);
         return true;
     }
 
     // Only the holder of the host lease calls this after native verification.
     // Revocation must not prevent recording the outcome of an already started switch.
-    internal async Task CompleteAsync(ObservationScope scope, FrpcPublishReview review, FrpcPublicationState state)
+    internal Task CompleteAsync(ObservationScope scope, FrpcPublishReview review, FrpcPublicationState state) =>
+        CompleteAsync(scope, review.OperationId, ReviewHash(review), state);
+
+    internal async Task CompleteAsync(ObservationScope scope, Guid operationId, string hash, FrpcPublicationState state)
     {
         if (state is not (FrpcPublicationState.Rejected or FrpcPublicationState.Verified or FrpcPublicationState.Restored))
             throw new InvalidOperationException();
         var principal = Principal(scope);
         await using var tx = await db.Database.BeginTransactionAsync();
         var changed = await db.Database.ExecuteSqlInterpolatedAsync($"""
-            UPDATE frpc_publications SET State={state.ToString()} WHERE Id={review.OperationId} AND State='Pending'
-                AND Principal={principal} AND ReviewHash={ReviewHash(review)}
+            UPDATE frpc_publications SET State={state.ToString()} WHERE Id={operationId} AND State='Pending'
+                AND Principal={principal} AND ReviewHash={hash}
             """);
         if (changed != 1) throw new InvalidOperationException();
-        await AuditAsync(scope, "frpc.result." + state.ToString().ToLowerInvariant(), review.OperationId, default);
+        await AuditAsync(scope, "frpc.result." + state.ToString().ToLowerInvariant(), operationId, default);
         await tx.CommitAsync();
     }
 }

@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using RelaxKonOS.Protocol.Tunnels;
+using RelaxKonOS.Protocol.Privileged;
 using RelaxKonOS.Server.Observations;
 using RelaxKonOS.Server.Secrets;
 using RelaxKonOS.ServerModule.Tunnels.Contracts;
@@ -14,11 +15,16 @@ internal sealed record FrpcPublishReview(FrpcPublishIntent Intent, Guid Operatio
     int PreviousCount, int DesiredCount, string Proof);
 
 // Never returned by an endpoint or written to an audit record.
-internal sealed class FrpcPublishInput(FrpcPublishReview review, byte[] bytes) : IDisposable
+internal sealed class FrpcPublishInput(FrpcPublishReview review, byte[] bytes, FrpcServiceChange? change) : IDisposable
 {
     internal FrpcPublishReview Review => review;
     internal ReadOnlyMemory<byte> Content => bytes;
-    public void Dispose() => CryptographicOperations.ZeroMemory(bytes);
+    internal FrpcServiceChange? Change => change;
+    public void Dispose()
+    {
+        CryptographicOperations.ZeroMemory(bytes);
+        if (change != null) CryptographicOperations.ZeroMemory(change.Query.Context);
+    }
     public override string ToString() => "Private frpc candidate";
 }
 
@@ -40,6 +46,13 @@ internal sealed partial class FrpcAccessStore
         Func<CancellationToken, Task<bool>> permitted, CancellationToken ct)
     {
         using var input = await PreparePublishAsync(scope, intent, null, observer, secrets, module, permitted, ct);
+        if (input?.Change is { } change)
+        {
+            if (observer.Services == null ||
+                await observer.Services.SendAsync(PrivilegedOperationKind.FrpcPreviewService, input.Review.OperationId,
+                    new(change.Query.Target, FrpcPublicationTransaction.ScopeKey(scope), change), ct) != FrpcServiceOutcome.Ready ||
+                !await permitted(ct) || await PublicationAsync(scope, input.Review, ct) == null) return null;
+        }
         return input?.Review;
     }
 
@@ -47,7 +60,7 @@ internal sealed partial class FrpcAccessStore
     // never authority to switch without native validation and a conditional write.
     internal async Task<FrpcPublishInput?> PreparePublishAsync(ObservationScope scope, FrpcPublishIntent intent,
         FrpcPublishReview? expected, FrpcObserver observer, DataProtectionSecretStore secrets, ITunnelExecution module,
-        Func<CancellationToken, Task<bool>> permitted, CancellationToken ct)
+        Func<CancellationToken, Task<bool>> permitted, CancellationToken ct, FrpcPublicationEntry? serviceClaim = null)
     {
         var now = clock.GetUtcNow();
         if (intent.BindingId == Guid.Empty || intent.ProfileRevision <= 0 || !FrpcInstanceDto.ValidReference(intent.InstanceRef) ||
@@ -103,8 +116,11 @@ internal sealed partial class FrpcAccessStore
                 desired.TokenDeclared != (token != null) || desired.TlsMode != p.TlsMode ||
                 desired.Proxies.Count != definitions.Count(d => d.Enabled)) return null;
 
-            var operation = expected?.OperationId ?? Guid.NewGuid();
             var expires = expected?.ExpiresAt ?? now.AddMinutes(2);
+            var system = target.Owner == FrpcOwner.LinuxSystemd;
+            if (system && (!current.PublicationConfigured || desired.Proxies is not [{ Protocol: TunnelProtocol.Tcp }]
+                || row.Expires <= expires.ToUnixTimeSeconds())) return null;
+            var operation = expected?.OperationId ?? Guid.NewGuid();
             var proof = Convert.ToHexString(HMACSHA256.HashData(key, JsonSerializer.SerializeToUtf8Bytes(new
             {
                 Domain = "frpc/publish/v1", operation, expires, intent, link, row.Generation, profile, proxies,
@@ -120,8 +136,15 @@ internal sealed partial class FrpcAccessStore
                 await ReserveAsync(scope, row, link, review, ct);
                 await AuditAsync(scope, "frpc.preview", operation, ct);
             }
+            // Commit the frozen draft, token version and claim under one SQLite writer transaction.
+            if (serviceClaim != null && (expected == null || !system ||
+                !await ClaimUnderTransactionAsync(scope, review, serviceClaim, ct))) return null;
             await tx.CommitAsync(ct);
-            var result = new FrpcPublishInput(review, candidate);
+            var change = system ? new FrpcServiceChange(
+                new(Guid.ParseExact(target.Service, "N"), FrpcServiceOwner.LinuxSystemd, key.ToArray(), intent.InstanceRef[64..]),
+                intent.Revision, Convert.ToHexString(SHA256.HashData(candidate)),
+                FrpcAppliedState.Fingerprint(p, definitions, tokenRow?.ProtectedValue), desired.Proxies[0].LocalPort, expires) : null;
+            var result = new FrpcPublishInput(review, candidate, change);
             candidate = null;
             return result;
         }

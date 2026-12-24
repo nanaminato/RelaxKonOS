@@ -11,6 +11,13 @@ internal sealed class FrpcExecutable(string directory) : PinnedDirectoryReader([
     private sealed record Proof(int Pid, long Start, string Path, string Configuration, string Stamp, string Digest);
     private readonly System.Runtime.CompilerServices.ConditionalWeakTable<Process, Proof> proofs = new();
 
+    internal async Task<bool> MatchesFileAsync(string path, string digest, CancellationToken ct)
+    {
+        using var opened = Authorized(path, false);
+        using var file = new FileStream(opened.Handle, FileAccess.Read);
+        return await MatchesAsync(file, digest, ct) && Identify(path) == opened.Stamp;
+    }
+
     // Caller owns the Process and its lifetime even when post-start checks fail.
     // Hold the opened executable and ancestor handles across launch. Windows
     // denies replacement and writes while pinned. This does not hold on Linux.
@@ -75,13 +82,24 @@ internal sealed class FrpcExecutable(string directory) : PinnedDirectoryReader([
         return file.Length == length && file.Position == length && Convert.ToHexString(hash) == digest;
     }
 
+    [System.Runtime.InteropServices.DllImport("kernel32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
+    private static extern bool QueryFullProcessImageName(Microsoft.Win32.SafeHandles.SafeProcessHandle process,
+        uint flags, System.Text.StringBuilder name, ref int size);
+
     private static bool Current(Process process, Proof proof, Opened opened)
     {
         if (process.StartInfo.FileName != proof.Path || process.StartInfo.ArgumentList is not ["-c", var config] ||
             config != proof.Configuration || process.HasExited || process.Id != proof.Pid || process.StartTime.ToUniversalTime().Ticks != proof.Start ||
             opened.Stamp != proof.Stamp) return false;
         if (OperatingSystem.IsWindows())
-            return string.Equals(process.MainModule?.FileName, proof.Path, StringComparison.OrdinalIgnoreCase);
+        {
+            // MainModule depends on the child loader finishing initialization. Query
+            // the image through the retained process handle while the image is pinned.
+            var length = 4096;
+            var buffer = new System.Text.StringBuilder(length);
+            return QueryFullProcessImageName(process.SafeHandle, 0, buffer, ref length) &&
+                string.Equals(buffer.ToString(), proof.Path, StringComparison.OrdinalIgnoreCase);
+        }
         if (!OperatingSystem.IsLinux()) return false;
         var image = $"/proc/{process.Id}/exe";
         if (new FileInfo(image).LinkTarget != proof.Path) return false;

@@ -84,7 +84,7 @@ internal static class ManagedFrpsChecks
         public Task<TunnelRuntimeDownloadDto?> GetManagedFrpcDownloadAsync(string version, CancellationToken ct) => throw new NotSupportedException();
         public Task<TunnelOperationResultDto> InstallManagedFrpcAsync(string version, IInstallationProgress progress, CancellationToken ct) => throw new NotSupportedException();
         public Task<TunnelOperationResultDto> InstallManagedFrpcFromArchiveAsync(string version, Stream archive, long length, IInstallationProgress progress, CancellationToken ct) => throw new NotSupportedException();
-        public Task<TunnelOperationResultDto> UninstallManagedFrpcAsync(CancellationToken ct) => throw new NotSupportedException();
+        public Task<TunnelOperationResultDto> UninstallManagedFrpcAsync(bool includeDetachedServices, CancellationToken ct) => throw new NotSupportedException();
         public Task<TunnelOperationResultDto> RollbackManagedFrpcAsync(CancellationToken ct) => throw new NotSupportedException();
     }
 }

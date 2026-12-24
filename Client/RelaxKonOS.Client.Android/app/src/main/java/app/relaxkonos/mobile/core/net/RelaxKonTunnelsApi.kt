@@ -7,18 +7,18 @@ import app.relaxkonos.mobile.core.net.RelaxKonHttpTransport.webPublishingRead
 
 interface RelaxKonTunnelsGateway {
     suspend fun tailscaleStatus(serverUrl: String, accessToken: String): ApiResult<TailscaleStatus>
-    suspend fun prepareTailscaleLogin(serverUrl: String, accessToken: String, id: String): ApiResult<TailscaleLoginOperation>
-    suspend fun executeTailscaleLogin(serverUrl: String, accessToken: String, id: String): ApiResult<TailscaleLoginOperation>
+    suspend fun prepareTailscaleLogin(serverUrl: String, accessToken: String, request: TailscalePlanRequest): ApiResult<TailscalePlan>
+    suspend fun executeTailscaleLogin(serverUrl: String, accessToken: String, plan: TailscalePlan): ApiResult<TailscaleLoginOperation>
     suspend fun tailscaleLoginOperation(serverUrl: String, accessToken: String, id: String): ApiResult<TailscaleLoginOperation>
     suspend fun tailscaleLoginChallenge(serverUrl: String, accessToken: String, id: String): ApiResult<TailscaleLoginChallenge>
-    suspend fun tailscaleLoginRecovery(serverUrl: String, accessToken: String, id: String): ApiResult<TailscaleLoginRecovery>
-    suspend fun closeTailscaleLogin(serverUrl: String, accessToken: String, id: String, revision: String): ApiResult<TailscaleLoginOperation>
+    suspend fun tailscaleLoginRecovery(serverUrl: String, accessToken: String, id: String): ApiResult<TailscaleRecovery>
+    suspend fun closeTailscaleLogin(serverUrl: String, accessToken: String, id: String, reviewId: String): ApiResult<TailscaleLoginOperation>
     suspend fun tailscaleControl(serverUrl: String, accessToken: String): ApiResult<TailscaleControl>
-    suspend fun prepareTailscale(serverUrl: String, accessToken: String, request: TailscalePlanRequest): ApiResult<TailscaleOperation>
-    suspend fun executeTailscale(serverUrl: String, accessToken: String, id: String): ApiResult<TailscaleOperation>
+    suspend fun prepareTailscale(serverUrl: String, accessToken: String, request: TailscalePlanRequest): ApiResult<TailscalePlan>
+    suspend fun executeTailscale(serverUrl: String, accessToken: String, plan: TailscalePlan): ApiResult<TailscaleOperation>
     suspend fun tailscaleOperation(serverUrl: String, accessToken: String, id: String): ApiResult<TailscaleOperation>
     suspend fun tailscaleRecovery(serverUrl: String, accessToken: String, id: String): ApiResult<TailscaleRecovery>
-    suspend fun closeTailscale(serverUrl: String, accessToken: String, id: String, revision: String): ApiResult<TailscaleOperation>
+    suspend fun closeTailscale(serverUrl: String, accessToken: String, id: String, reviewId: String): ApiResult<TailscaleOperation>
 
     suspend fun managedFrps(serverUrl: String, accessToken: String): ApiResult<ManagedFrps>
     suspend fun managedFrpsEditing(serverUrl: String, accessToken: String): ApiResult<ManagedFrpsEditing>
@@ -44,26 +44,31 @@ interface RelaxKonTunnelsGateway {
 
 internal object RelaxKonTunnelsApi : RelaxKonTunnelsGateway {
     override suspend fun tailscaleStatus(serverUrl: String, accessToken: String) = webPublishingRead(serverUrl, accessToken, TailscaleWire.STATUS, TailscaleWire::status)
-    override suspend fun prepareTailscaleLogin(serverUrl: String, accessToken: String, id: String): ApiResult<TailscaleLoginOperation> {
-        TailscaleWire.id(id)
-        return webPublishingCall("POST",serverUrl,accessToken,TailscaleLoginWire.OPERATIONS,JsonBody().string("operationId",id),TailscaleLoginWire::operation)
-    }
-    override suspend fun executeTailscaleLogin(serverUrl: String, accessToken: String, id: String) = webPublishingCall("POST",serverUrl,accessToken,TailscaleLoginWire.route(id)+"/execute",JsonBody().raw("confirmed","true"),TailscaleLoginWire::operation)
+    override suspend fun prepareTailscaleLogin(serverUrl: String, accessToken: String, request: TailscalePlanRequest) =
+        webPublishingCall("POST",serverUrl,TailscaleLoginWire.OPERATIONS,accessToken,request.body(),TailscaleWire::plan)
+    override suspend fun executeTailscaleLogin(serverUrl: String, accessToken: String, plan: TailscalePlan) = webPublishingCall("POST",serverUrl,TailscaleLoginWire.route(plan.operationId)+"/execute",accessToken,plan.execution(),TailscaleLoginWire::operation)
     override suspend fun tailscaleLoginOperation(serverUrl: String, accessToken: String, id: String) = webPublishingRead(serverUrl,accessToken,TailscaleLoginWire.route(id),TailscaleLoginWire::operation)
-    override suspend fun tailscaleLoginChallenge(serverUrl: String, accessToken: String, id: String) = webPublishingRead(serverUrl,accessToken,TailscaleLoginWire.route(id)+"/challenge",TailscaleLoginWire::challenge)
-    override suspend fun tailscaleLoginRecovery(serverUrl: String, accessToken: String, id: String) = webPublishingRead(serverUrl,accessToken,TailscaleLoginWire.route(id)+"/recovery",TailscaleLoginWire::recovery)
-    override suspend fun closeTailscaleLogin(serverUrl: String, accessToken: String, id: String, revision: String): ApiResult<TailscaleLoginOperation> {
-        TailscaleWire.revision(revision)
-        return webPublishingCall("POST",serverUrl,accessToken,TailscaleLoginWire.route(id)+"/recovery/close",JsonBody().string("operationId",id).string("expectedRevision",revision).raw("confirmed","true"),TailscaleLoginWire::operation)
+    override suspend fun tailscaleLoginChallenge(serverUrl: String, accessToken: String, id: String) =
+        when (val response = execute("GET", serverUrl, TailscaleLoginWire.route(id) + "/challenge", accessToken,
+            body = null, sensitive = true)) {
+            is ApiResult.Success -> runCatching { TailscaleLoginWire.challenge(response.value) }
+                .fold({ ApiResult.Success(it) }, { ApiResult.Transport("Invalid login challenge") })
+            is ApiResult.Problem -> response
+            is ApiResult.Transport -> response
+        }
+    override suspend fun tailscaleLoginRecovery(serverUrl: String, accessToken: String, id: String) = webPublishingRead(serverUrl,accessToken,TailscaleLoginWire.route(id)+"/recovery",TailscaleWire::recovery)
+    override suspend fun closeTailscaleLogin(serverUrl: String, accessToken: String, id: String, reviewId: String): ApiResult<TailscaleLoginOperation> {
+        TailscaleWire.revision(reviewId)
+        return webPublishingCall("POST",serverUrl,TailscaleLoginWire.route(id)+"/recovery/close",accessToken,JsonBody().string("operationId",id).string("reviewId",reviewId).raw("confirmed","true"),TailscaleLoginWire::operation)
     }
     override suspend fun tailscaleControl(serverUrl: String, accessToken: String) = webPublishingRead(serverUrl, accessToken, TailscaleWire.ROOT + "/control", TailscaleWire::control)
-    override suspend fun prepareTailscale(serverUrl: String, accessToken: String, request: TailscalePlanRequest) = webPublishingCall("POST",serverUrl,accessToken,TailscaleWire.ROOT + "/operations",request.body(),TailscaleWire::operation)
-    override suspend fun executeTailscale(serverUrl: String, accessToken: String, id: String) = webPublishingCall("POST",serverUrl,accessToken,TailscaleWire.operationRoute(id) + "/execute",JsonBody().raw("confirmed","true"),TailscaleWire::operation)
+    override suspend fun prepareTailscale(serverUrl: String, accessToken: String, request: TailscalePlanRequest) = webPublishingCall("POST",serverUrl,TailscaleWire.ROOT + "/operations",accessToken,request.body(),TailscaleWire::plan)
+    override suspend fun executeTailscale(serverUrl: String, accessToken: String, plan: TailscalePlan) = webPublishingCall("POST",serverUrl,TailscaleWire.operationRoute(plan.operationId) + "/execute",accessToken,plan.execution(),TailscaleWire::operation)
     override suspend fun tailscaleOperation(serverUrl: String, accessToken: String, id: String) = webPublishingRead(serverUrl,accessToken,TailscaleWire.operationRoute(id),TailscaleWire::operation)
     override suspend fun tailscaleRecovery(serverUrl: String, accessToken: String, id: String) = webPublishingRead(serverUrl,accessToken,TailscaleWire.operationRoute(id) + "/recovery",TailscaleWire::recovery)
-    override suspend fun closeTailscale(serverUrl: String, accessToken: String, id: String, revision: String): ApiResult<TailscaleOperation> {
-        TailscaleWire.revision(revision)
-        return webPublishingCall("POST",serverUrl,accessToken,TailscaleWire.operationRoute(id) + "/recovery/close",JsonBody().string("operationId",id).string("expectedRevision",revision).raw("confirmed","true"),TailscaleWire::operation)
+    override suspend fun closeTailscale(serverUrl: String, accessToken: String, id: String, reviewId: String): ApiResult<TailscaleOperation> {
+        TailscaleWire.revision(reviewId)
+        return webPublishingCall("POST",serverUrl,TailscaleWire.operationRoute(id) + "/recovery/close",accessToken,JsonBody().string("operationId",id).string("reviewId",reviewId).raw("confirmed","true"),TailscaleWire::operation)
     }
 
     override suspend fun managedFrps(serverUrl: String, accessToken: String) = webPublishingRead(serverUrl, accessToken, ManagedFrpsRoutes.ROOT, ManagedFrpsWire::configuration)

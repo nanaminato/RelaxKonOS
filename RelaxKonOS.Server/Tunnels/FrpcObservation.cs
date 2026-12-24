@@ -5,10 +5,8 @@ using RelaxKonOS.Server.Observations;
 
 namespace RelaxKonOS.Server.Tunnels;
 
-// A server-selected service, never a profile name or a caller-supplied file path.
-internal sealed record FrpcTarget(FrpcOwner Owner, string Service);
 internal sealed record FrpcReadGrant(ObservationScope Scope, FrpcTarget Target, Guid Generation);
-internal sealed record FrpcObservation(FrpcRunningInstance Instance, FrpcConfiguration? Configuration)
+internal sealed record FrpcObservation(FrpcRunningInstance Instance, FrpcConfiguration? Configuration, bool PublicationConfigured = false)
 {
     internal bool ConfigurationGap => Configuration == null;
 }
@@ -22,8 +20,10 @@ internal interface IFrpcObservationSource
     Task<FrpcConfiguration?> ProjectAsync(FrpcSample expected, ReadOnlyMemory<byte> key, CancellationToken ct);
 }
 
-internal sealed partial class FrpcObserver(IFrpcObservationSource source, FrpcServiceReader? services = null)
+internal sealed partial class FrpcObserver(IFrpcObservationSource source, FrpcServiceReader? services = null,
+    IFrpcPublicationHost? publication = null)
 {
+    internal FrpcServiceReader? Services => services;
     private readonly byte[] secret = RandomNumberGenerator.GetBytes(32);
 
     private byte[] ReadKey(ObservationScope scope, FrpcTarget target, Guid generation) =>

@@ -97,7 +97,8 @@ internal sealed partial class FrpcObserver
             var unbind = ActionDecisionEvaluator.Evaluate("frpc.unbind", manage && row.CanBind, true, true,
                 binding == null ? "frpc.notBound" : null);
             var publish = ActionDecisionEvaluator.Evaluate("frpc.publish", manage && row.CanPublish, true, true,
-                binding == null ? "frpc.notBound" : view.ConfigurationGap ? "frpc.configurationGap" : null);
+                binding == null ? "frpc.notBound" : view.ConfigurationGap ? "frpc.configurationGap" :
+                !view.PublicationConfigured && publication?.SupportsPublication(row.Target) != true ? "frpc.publicationUnavailable" : null);
             items.Add(new(Locator(scope, row, view.Instance.InstanceRef) + view.Instance.InstanceRef, view.Instance.Revision, origin,
                 view.ConfigurationGap, bind, unbind, publish, binding == null ? null : new(binding.Id, binding.ProfileId, binding.ProfileRevision)));
             if (view.ConfigurationGap) issues.Add(new(source, "frpc.configurationGap", false));

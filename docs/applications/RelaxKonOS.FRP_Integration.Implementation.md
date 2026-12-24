@@ -1,5 +1,9 @@
 # FRP 集成规范
 
+Server 子进程的原生观察使用运行中的 `FrpTunnelProvider` 保留的句柄。宿主通过 `FrpRuntime:ObservedChildPath` 指定规范化的绝对路径，通过 `FrpRuntime:ObservedChildSha256` 独立指定该可执行文件的 SHA-256。归档校验值与可执行文件校验值分开。重启 Server 后配置生效。缺少固定值时该进程没有可验证的原生观察结果，配置档、进程号或文件名均不能授予观察权限。
+
+Windows 在启动期间固定映像并保留启动证明，Linux 复核运行映像与参数。SQLite 的授权、绑定和发布表由启用隧道模块的启动流程建立，新库没有默认授权。实际观察仍要求单目标授权。[Ubuntu 独立服务验收](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#frpc-实机补验)覆盖 Helper IPC、真实回环流量切换和旧引用拒绝。评审发布要求重载能力、双端流量证据和预置恢复密钥，缺少条件时禁止切换。Windows 独立服务、Helper 在切换中断电以及非回环服务的发布仍待验收。
+
 RelaxKonOS 保存隧道期望状态并管理 FRP 进程，网络流量由独立的 `frpc` 和 `frps` 转发。`frpc` 可连接第三方 `frps`。启动、登录和局域网 API 独立于隧道状态。运行时通用规则见[受管运行时设计](../platform/RelaxKonOS.ManagedRuntimes.Design.md)。
 
 ## Windows 版本与安装来源
@@ -76,3 +80,24 @@ Windows FRPS/FRPC 使用独立 SCM 服务，Linux 使用独立 systemd unit，�
 Linux Helper 在首次应用配置后若启动失败，会停用并移除本次 systemd 单元及其应用证明。已有实例仍走原配置回滚。隔离 Linux x64 systemd 实测覆盖端口占用、清理、重试和原有实例回滚。
 
 frpc/frps 的 Linux 直接下载面板增加受管更新、保留业务配置卸载，复用 FRP 领域安装台账。两项都作用于整个 frpc/frps 包；更新要求所选 pin 的版本更高，Server 与 Helper 同时认可来源及摘要；卸载无需选择归档版本。执行先停止受管隧道及 frps，更新完成后由业务入口重新启动。旧版本默认 URL 并非缺少按钮的唯一原因，原计划与面板也只开放首次安装；本次不取消 pin 信任门禁、不自动扩大版本目录。新增包生命周期仍待真实 Linux 跨版本和中断恢复验收，MR-04 不关闭。详见[组件实施进度](../platform/RelaxKonOS.ComponentCenter.Design.md)。
+
+### Linux 系统版保留配置卸载
+
+固定归档 v0.71.0 的 Helper 持有组件锁后核对版本收据、两个程序摘要和完整实例清单。每项要求配置与实例记录齐备、单元正文与声明一致、无覆盖配置，运行中还要校验主进程映像。未知条目、额外服务或文件漂移导致拒绝。组件中心的 Linux 卸载把停止独立服务交给同一个 Helper 事务。平台维护入口也走该事务，即使已经没有 Server 本地版本指针。Server 清除缓存前后核对完整性清单，只移除经过核验的文件。
+
+卸载写入 `/var/lib/relaxkonos-components/frp-removal.json`，保存原服务及开机启动状态、配置与记录摘要。中断后禁止新安装和启动。先核对现场再显式重试原卸载，不能直接删记录。已移除的服务不会重新启动。成功后在 `/var/lib/relaxkonos-components/frp-retained-<操作编号>/` 留下完成记录和原配置，目录权限为 0700。配置可能含密钥，只允许管理员处理，重新安装不会自动启用这些配置。卸载不删除专属系统账户。停服中断重试不提供自动恢复原服务的保证。
+
+Ubuntu 隔离 systemd 使用真实 FRPS 和两个 FRPC 复核停服期间流量、未知文件、最后一项配置漂移、Helper 中断及显式重试。见[实机记录](../platform/RelaxKonOS.StatelessApplications.Acceptance.md)。固定归档测试不覆盖跨版本更新。
+
+## Linux 系统版独立实例发布
+
+管理员通过 [实例授权接口](../architecture/RelaxKonOS.Protocol.md) 给当前用户和设备单独发放 `read`、`bind` 或 `publish`。后者包含前者的权限。解绑和撤销只改平台记录。启用发布策略后，配置档的直接启动和停止不能绕过该策略。管理员撤回策略前应先核对回执，存在未决发布时服务变更和显式移除均被阻断。
+
+目前只支持已核实的 systemd 客户端、回环 FRPS 和一个回环 TCP 代理。只允许在两个预先声明的 HTTP 后端间切换。服务器地址、端口、代理名、传输设置、令牌和其他配置都必须保持一致。Helper 在本机按原配置计算替换后的内容，与草稿摘要比对。Core 的发布命令不传 TOML、令牌、文件路径或可执行命令。
+
+管理员在 `/var/lib/relaxkonos-components/frpc-publications/<小写无连字符服务ID>/` 预置 root 所有的 0700 目录。以下文件均为 root 所有，权限为 0600，父目录不允许非 root 写入。
+
+- `policy.json` 严格使用 `{"ServerPort":17099,"RemotePort":19090,"First":19999,"Second":19998}` 这样的结构。四个端口须不同且在 1024–65535 内，分别为控制端、代理入口及两个后端。服务目录和策略在卸载时按独立组件规则处理。重用服务编号前应核对并撤回旧策略。
+- `journal.key` 与 `probe.key` 是分别生成的 32 字节随机密钥。恢复密钥不交给后端。为两个受控后端单独部署探测密钥。Helper 经代理端口请求 `GET /.well-known/relaxkonos-frpc/<nonce>`，挑战为 64 位大写十六进制。后端使用自身监听端口组成 ASCII 文本 `frpc/v1/<十进制监听端口>/<nonce>`，以探测密钥计算 HMAC-SHA256，响应 HTTP 200 和原始 32 字节。禁用重定向、环境代理和连接复用。
+
+Helper 在生命周期锁内验证原流量，使用独立服务身份执行 `frpc verify`，写入 AES-GCM 保护的恢复记录，再原子交换包含 `active.toml` 和 `instance.json` 的目录。配置保持 root 与专用组可读的 0640，恢复记录为 0600。切换会重启该实例并短暂中断连接。新进程、配置与流量均通过后才确认。失败时仅当原目录和候选目录均未漂移才换回，再验证原流量。Core 中断后用原操作号读取 Helper 回执。Helper 自身中断时，保留未决记录和现场，无法核实的操作禁止自动重放。
