@@ -13,7 +13,7 @@ public sealed class LocExtension(string key) : MarkupExtension
         CreateBinding(((IRootObjectProvider)serviceProvider.GetService(typeof(IRootObjectProvider))!).RootObject, key);
 
     internal static Binding CreateBinding(object root, string key) =>
-        new($"DataContext.{nameof(FirewallViewModel.Labels)}")
+        new($"DataContext.{nameof(FirewallObservationViewModel.Labels)}")
         {
             Source = root,
             Converter = Converter,

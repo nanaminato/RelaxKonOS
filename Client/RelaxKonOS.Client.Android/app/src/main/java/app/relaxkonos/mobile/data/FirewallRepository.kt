@@ -18,9 +18,11 @@ class FirewallRepository(private val gateway: RelaxKonGateway, private val sessi
     suspend fun facts(owner: SessionState.Active): ApiResult<FirewallFacts> {
         val status = call(owner, gateway::firewallStatus)
         if (status !is ApiResult.Success) return failure(status)
-        if (!status.value.isAvailable) return ApiResult.Success(FirewallFacts(status.value, emptyList()))
+        if (!status.value.isAvailable) return ApiResult.Success(FirewallFacts(status.value, FirewallRules(emptyList(), null, "unavailable", false), FirewallPolicy(null, false)))
+        val policy = call(owner, gateway::firewallPolicy)
+        if (policy !is ApiResult.Success) return failure(policy)
         val rules = call(owner, gateway::firewallRules)
-        return if (rules is ApiResult.Success) ApiResult.Success(FirewallFacts(status.value, rules.value)) else failure(rules)
+        return if (rules is ApiResult.Success) ApiResult.Success(FirewallFacts(status.value, rules.value, policy.value)) else failure(rules)
     }
     suspend fun change(owner: SessionState.Active, expected: FirewallFacts, change: FirewallChange,
         provider: ElevationAnswerProvider): FirewallChangeOutcome =
@@ -30,17 +32,30 @@ class FirewallRepository(private val gateway: RelaxKonGateway, private val sessi
             val current = facts(owner)
             if (current !is ApiResult.Success) return@withLock FirewallChangeOutcome(failure(current), current)
             if (current.value != expected) return@withLock FirewallChangeOutcome(ApiResult.Problem(409, "firewall.facts_changed", null), current)
-            val pending = journal.begin(owner, change.kind, change.number)
-            val result = elevations.withElevation("firewallChange", "host/firewall", provider) { url, token ->
-                verify(owner)
-                val latest = facts(owner)
-                if (latest !is ApiResult.Success) return@withElevation failure(latest)
-                if (latest.value != expected) return@withElevation ApiResult.Problem(409, "firewall.facts_changed", null)
-                gateway.changeFirewall(url, token, change).let {
-                    if (it is ApiResult.Success && !it.value.success && it.value.problemCode == "firewall.elevation_required")
-                        ApiResult.Problem(403, ProblemCodes.ELEVATION_REQUIRED, null) else it
-                }
+            val revision = expected.revisionFor(change.kind)
+            if (revision == null)
+                return@withLock FirewallChangeOutcome(ApiResult.Problem(409, "firewall.unverified", null), current)
+            val preview = call(owner) { url, token -> gateway.reviewFirewall(url, token, change, revision) }
+            if (preview !is ApiResult.Success) return@withLock FirewallChangeOutcome(failure(preview), current)
+            val review = preview.value
+            if (review.blockers.isNotEmpty())
+                return@withLock FirewallChangeOutcome(ApiResult.Problem(409, "firewall.review_blocked", null), current)
+            if (review.change != change || review.revision != revision ||
+                review.reviewId.isNullOrBlank() || review.expiresAt?.isAfter(java.time.Instant.now()) != true)
+                return@withLock FirewallChangeOutcome(ApiResult.Problem(409, "firewall.unverified", null), current)
+            val id = java.util.UUID.randomUUID()
+            val elevated = elevations.elevateHost(change.capability, review.target(id), provider, tryAutomatic = true)
+            verify(owner)
+            if (elevated !is ElevationOutcome.Granted) {
+                val code = (elevated as? ElevationOutcome.Rejected)?.code ?: ProblemCodes.ELEVATION_REQUIRED
+                return@withLock FirewallChangeOutcome(ApiResult.Problem(403, code, null), current)
             }
+            val latest = facts(owner)
+            if (latest !is ApiResult.Success) return@withLock FirewallChangeOutcome(failure(latest), latest)
+            if (latest.value != expected || !review.expiresAt.isAfter(java.time.Instant.now()))
+                return@withLock FirewallChangeOutcome(ApiResult.Problem(409, "firewall.facts_changed", null), latest)
+            val pending = journal.begin(owner, change.kind, change.number, id)
+            val result = call(owner) { url, token -> gateway.changeFirewall(url, token, review, id) }
             verify(owner)
             // Only explicit pre-mutation authorization refusals prove that no host change occurred.
             val refused = result is ApiResult.Problem && result.code in setOf(ProblemCodes.ELEVATION_REQUIRED, ProblemCodes.UNAUTHORIZED)
@@ -52,7 +67,7 @@ class FirewallRepository(private val gateway: RelaxKonGateway, private val sessi
                 verify(owner)
                 ApiResult.Transport(null)
             } catch (_: Exception) { verify(owner); ApiResult.Transport(null) }
-            val complete = refused || result is ApiResult.Success && result.value.success &&
+            val complete = refused || result is ApiResult.Success && result.value.settled &&
                 confirmed is ApiResult.Success && confirmed.value.status.isAvailable
             val storageFailed = if (complete) {
                 try { journal.complete(pending); false } catch (_: Exception) { true }
@@ -61,11 +76,17 @@ class FirewallRepository(private val gateway: RelaxKonGateway, private val sessi
         }
     suspend fun acceptFacts(owner: SessionState.Active, pending: PendingFirewallChange): ApiResult<FirewallFacts> = mutations.withLock {
         verify(owner); require(pending in journal.pending(owner))
-        facts(owner).also {
+        val receipt = call(owner) { url, token -> gateway.firewallReceipt(url, token, pending.kind, pending.operationId) }
+        if (receipt !is ApiResult.Success) return@withLock failure(receipt)
+        if (!receipt.value.settled) return@withLock ApiResult.Problem(409, "firewall.unverified", null)
+        val current = facts(owner).also {
             currentCoroutineContext().ensureActive()
             verify(owner)
             if (it is ApiResult.Success && it.value.status.isAvailable) journal.complete(pending)
         }
+        if (current is ApiResult.Success && current.value.status.isAvailable && !receipt.value.success)
+            ApiResult.Problem(409, receipt.value.problemCode, null)
+        else current
     }
     private suspend fun <T> call(owner: SessionState.Active, request: suspend (String, String) -> ApiResult<T>): ApiResult<T> {
         verify(owner)

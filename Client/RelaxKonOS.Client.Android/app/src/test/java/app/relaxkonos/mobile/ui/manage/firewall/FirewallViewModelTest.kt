@@ -30,7 +30,7 @@ class FirewallViewModelTest {
     private val repository = FirewallRepository(gateway, session,
         ElevationRepository(gateway, session, CredentialVault(InMemoryVaultStorage(), FakeVaultCrypto()), UsageMemoryStore(InMemoryUsageMemoryStorage())), journal)
     private val status = FirewallStatus(true, false, "ufw", null, "deny", "allow", "")
-    private val facts = FirewallFacts(status, emptyList())
+    private val facts = FirewallFacts(status, FirewallRules(emptyList(), "A".repeat(64), "complete", true), FirewallPolicy("B".repeat(64), true))
     private val change = FirewallChange(FirewallChangeKind.Enabled, enabled = true)
     private val store = ViewModelStore()
     private lateinit var model: FirewallViewModel
@@ -39,8 +39,9 @@ class FirewallViewModelTest {
         model = FirewallViewModel(session, repository, ElevationAnswerProvider.Declines)
         model.setReviewActive(true)
         store.put("firewall", model)
+        gateway.onElevation = { _, _, _, _, _, _ -> ApiResult.Success(ElevationGrant(true, null)) }
         gateway.onFirewallStatus = { ApiResult.Success(status) }
-        gateway.onFirewallRules = { ApiResult.Success(emptyList()) }
+        gateway.onFirewallRules = { ApiResult.Success(facts.snapshot) }
     }
     @After fun cleanup() { store.clear(); Dispatchers.resetMain() }
     private suspend fun login() {
@@ -110,7 +111,7 @@ class FirewallViewModelTest {
         journal.begin(owner, change.kind, change.number)
         model.refresh(); advanceUntilIdle()
         val fresh = model.state.pending.single()
-        assertEquals(old, fresh); assertNotSame(old, fresh)
+        assertNotEquals(old.operationId, fresh.operationId); assertEquals(old.kind, fresh.kind)
         var reads = 0
         gateway.onFirewallStatus = { reads++; ApiResult.Success(status) }
         model.accept(model.interactionVersion, requireNotNull(model.state.owner), old); advanceUntilIdle()
@@ -171,16 +172,16 @@ class FirewallViewModelTest {
     }
     @Test fun `stopped read cannot republish old facts after a new refresh`() = runTest {
         login(); runCurrent()
-        lateinit var reply: kotlin.coroutines.Continuation<ApiResult<List<FirewallRule>>>
+        lateinit var reply: kotlin.coroutines.Continuation<ApiResult<FirewallRules>>
         gateway.onFirewallRules = { kotlin.coroutines.suspendCoroutine { reply = it } }
         model.refresh(); runCurrent()
         assertTrue(model.state.busy)
         model.stop()
         val latest = status.copy(defaultIncomingPolicy = "allow")
         gateway.onFirewallStatus = { ApiResult.Success(latest) }
-        gateway.onFirewallRules = { ApiResult.Success(emptyList()) }
+        gateway.onFirewallRules = { ApiResult.Success(facts.snapshot) }
         model.refresh(); runCurrent()
-        reply.resumeWith(Result.success(ApiResult.Success(emptyList())))
+        reply.resumeWith(Result.success(ApiResult.Success(facts.snapshot)))
         advanceUntilIdle()
         assertEquals(latest, model.state.facts?.status)
         assertFalse(model.state.busy)

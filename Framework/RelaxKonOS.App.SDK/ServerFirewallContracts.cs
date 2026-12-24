@@ -19,12 +19,3 @@ public interface IServerFirewallObservation
     Task<FirewallReceipt> ApplyRuleChangeAsync(Guid operationId, FirewallRulePreview preview, CancellationToken cancellationToken = default);
     Task<FirewallReceipt> GetOperationAsync(Guid operationId, CancellationToken cancellationToken = default);
 }
-
-public interface IServerFirewall
-{
-    Task<FirewallStatusDto> GetStatusAsync(CancellationToken cancellationToken = default);
-    Task<IReadOnlyList<FirewallRuleDto>> ListRulesAsync(CancellationToken cancellationToken = default);
-    Task<FirewallOperationResult> SetEnabledAsync(UpdateFirewallEnabledRequest request, CancellationToken cancellationToken = default);
-    Task<FirewallOperationResult> SetDefaultsAsync(UpdateFirewallDefaultsRequest request, CancellationToken cancellationToken = default);
-    Task<FirewallOperationResult> CreateRuleAsync(CreateFirewallRuleRequest request, CancellationToken cancellationToken = default);
-}

@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Keep this feature file and its resource keys aligned across values, values-zh and values-ja. -->
 <resources>
-    <string name="firewall_accept_facts">读取并采用当前事实</string>
+    <string name="firewall_accept_facts">核查回执并刷新</string>
     <string name="firewall_action">动作</string>
     <string name="firewall_allow">允许</string>
     <string name="firewall_any">任意</string>
@@ -30,7 +30,7 @@
     <string name="firewall_management_warning">此操作可能阻断当前管理连接和服务器服务。请先放行管理地址与端口。若断线，请重连后核实服务器事实；当前 API 没有自动回滚或重放键。</string>
     <string name="firewall_number">规则编号：%1$d</string>
     <string name="firewall_outgoing">出站</string>
-    <string name="firewall_pending">防火墙变更结果待核实。再次写入前须读取并明确采用服务器当前事实。</string>
+    <string name="firewall_pending">上次变更结果待核实，请先查询操作回执。</string>
     <string name="firewall_permission">需要服务器授权或授权不可用</string>
     <string name="firewall_policy_title">默认策略</string>
     <string name="firewall_port">端口 / 范围 / any</string>
@@ -51,4 +51,7 @@
     <string name="firewall_source_label">来源</string>
     <string name="firewall_destination_label">目标</string>
     <string name="firewall_port_label">端口</string>
+    <string name="firewall_review_blocked">宿主阻止了本次评审，未发送变更。</string>
+    <string name="firewall_restored">宿主已恢复变更前的防火墙配置。</string>
+    <string name="firewall_not_dispatched">宿主未执行本次变更。</string>
 </resources>

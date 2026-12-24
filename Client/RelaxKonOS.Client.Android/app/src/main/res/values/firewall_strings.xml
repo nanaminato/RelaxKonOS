@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Keep this feature file and its resource keys aligned across values, values-zh and values-ja. -->
 <resources>
-    <string name="firewall_accept_facts">Read and accept current facts</string>
+    <string name="firewall_accept_facts">Check receipt and refresh</string>
     <string name="firewall_action">Action</string>
     <string name="firewall_allow">Allow</string>
     <string name="firewall_any">Any</string>
@@ -30,7 +30,7 @@
     <string name="firewall_management_warning">This can block the current management connection and hosted services. Allow the management address and port first. If the connection is lost, reconnect and inspect current host facts; this API has no automatic rollback or replay key.</string>
     <string name="firewall_number">Rule number: %1$d</string>
     <string name="firewall_outgoing">Outgoing</string>
-    <string name="firewall_pending">A firewall change has an unverified result. Read and explicitly accept current host facts before another write.</string>
+    <string name="firewall_pending">Check the previous operation receipt before another change.</string>
     <string name="firewall_permission">Host authorization is required or unavailable</string>
     <string name="firewall_policy_title">Default policies</string>
     <string name="firewall_port">Port / range / any</string>
@@ -51,4 +51,7 @@
     <string name="firewall_source_label">Source</string>
     <string name="firewall_destination_label">Destination</string>
     <string name="firewall_port_label">Port</string>
+    <string name="firewall_review_blocked">The host blocked the review. No change was sent.</string>
+    <string name="firewall_restored">The host restored the previous firewall configuration.</string>
+    <string name="firewall_not_dispatched">The host did not dispatch this change.</string>
 </resources>

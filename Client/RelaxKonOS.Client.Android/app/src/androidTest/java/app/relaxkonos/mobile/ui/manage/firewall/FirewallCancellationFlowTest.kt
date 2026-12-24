@@ -37,7 +37,7 @@ class FirewallCancellationFlowTest {
     private var statusReads = 0
     private val visible = mutableStateOf(true)
     private var delayRules = false
-    private var pendingRules: kotlin.coroutines.Continuation<ApiResult<List<FirewallRule>>>? = null
+    private var pendingRules: kotlin.coroutines.Continuation<ApiResult<FirewallRules>>? = null
     private var currentRules = emptyList<FirewallRule>()
     private var currentStatus = FirewallStatus(true, false, "ufw", null, "deny", "allow", "")
     private val context get() = InstrumentationRegistry.getInstrumentation().targetContext
@@ -47,7 +47,7 @@ class FirewallCancellationFlowTest {
         override fun read() = bytes
         override fun write(bytes: ByteArray) { this.bytes = bytes.copyOf() }
     }
-    private val facts = FirewallFacts(FirewallStatus(true, false, "ufw", null, "deny", "allow", ""), emptyList())
+    private val facts = FirewallFacts(FirewallStatus(true, false, "ufw", null, "deny", "allow", ""), FirewallRules(emptyList(), "A".repeat(64), "complete", true), FirewallPolicy("B".repeat(64), true))
     private fun show() {
         val app = context.applicationContext as RelaxKonApplication
         val gateway = object : RelaxKonGateway by app.container.gateway {
@@ -60,10 +60,18 @@ class FirewallCancellationFlowTest {
                 if (cancelRead) throw CancellationException("private cancelled read")
                 return ApiResult.Success(currentStatus)
             }
-            override suspend fun firewallRules(serverUrl: String, accessToken: String): ApiResult<List<FirewallRule>> =
+            override suspend fun firewallPolicy(serverUrl: String, accessToken: String) = ApiResult.Success(FirewallPolicy("B".repeat(64), true))
+            override suspend fun firewallRules(serverUrl: String, accessToken: String): ApiResult<FirewallRules> =
                 if (delayRules) kotlin.coroutines.suspendCoroutine { pendingRules = it }
-                else ApiResult.Success(currentRules)
-            override suspend fun changeFirewall(serverUrl: String, accessToken: String, change: FirewallChange): ApiResult<FirewallResult> {
+                else ApiResult.Success(facts.snapshot.copy(items = currentRules))
+            override suspend fun requestElevation(serverUrl: String, accessToken: String, capability: String,
+                target: String, password: CharArray?, administratorUsername: String?) = ApiResult.Success(ElevationGrant(true, null))
+            override suspend fun reviewFirewall(serverUrl: String, accessToken: String, change: FirewallChange, revision: String) =
+                ApiResult.Success(FirewallReview(change, revision, "review", java.time.Instant.now().plusSeconds(60), emptyList()))
+            override suspend fun firewallReceipt(serverUrl: String, accessToken: String, kind: FirewallChangeKind, id: java.util.UUID) =
+                ApiResult.Success(FirewallResult(true, ""))
+            override suspend fun changeFirewall(serverUrl: String, accessToken: String, review: FirewallReview, id: java.util.UUID): ApiResult<FirewallResult> {
+                val change = review.change
                 writes++
                 if (!successfulWrite) throw CancellationException("private cancelled write")
                 currentStatus = currentStatus.copy(defaultIncomingPolicy = change.incoming ?: currentStatus.defaultIncomingPolicy,
@@ -161,7 +169,7 @@ class FirewallCancellationFlowTest {
             visible.value = true
         }
         rule.waitUntil(5_000) { !model.state.busy && model.state.facts?.status == currentStatus }
-        rule.runOnUiThread { pendingRules!!.resumeWith(Result.success(ApiResult.Success(emptyList()))) }
+        rule.runOnUiThread { pendingRules!!.resumeWith(Result.success(ApiResult.Success(facts.snapshot))) }
         rule.waitForIdle()
         rule.onNodeWithText(text(R.string.firewall_enable)).performScrollTo().assertIsEnabled()
         rule.runOnIdle {
@@ -225,7 +233,7 @@ class FirewallCancellationFlowTest {
         rule.onNodeWithText("Other page").assertIsDisplayed()
         rule.runOnIdle { delayRules = false; visible.value = true }
         rule.waitUntil(5_000) { !model.state.busy && model.state.facts != null }
-        rule.runOnUiThread { pendingRules!!.resumeWith(Result.success(ApiResult.Success(emptyList()))) }
+        rule.runOnUiThread { pendingRules!!.resumeWith(Result.success(ApiResult.Success(facts.snapshot))) }
         rule.waitForIdle()
         rule.runOnIdle { assertEquals(1, model.state.pending.size); assertEquals(1, writes) }
         rule.onNodeWithText(text(R.string.workspace_records_attention)).performScrollTo().performClick()
@@ -348,22 +356,16 @@ class FirewallCancellationFlowTest {
         rule.runOnIdle { assertNull(model.confirmation) }
     }
 
-    @Test fun deleteReviewShowsRuleEndpointsProtocolAndAddressFamily() {
+    @Test fun nativeRuleShowsEndpointsAndDoesNotOfferNumberBasedMutation() {
         val target = FirewallRule(7, "allow", "in", "tcp", "2001:db8:1234:5678::1/128", "2001:db8:abcd:ffff::2/128", "5000", "IPv6")
         currentRules = listOf(target)
         show()
         rule.onNode(hasText("7 ·", substring = true)).performScrollTo().performClick()
-        rule.onNodeWithText(text(R.string.common_delete)).performScrollTo().performClick()
-        listOf(target.source, target.destination, target.port).forEach { value ->
-            rule.onNode(hasText(value) and hasAnyAncestor(isDialog())).performScrollTo().assertIsDisplayed()
-            if (value == target.source) captureReview("firewall-delete-source.png")
+        listOf(target.source, target.destination, target.port, "TCP", target.addressFamily).forEach { value ->
+            rule.onNode(hasText(value, substring = true)).performScrollTo().assertIsDisplayed()
         }
-        rule.onNode(hasText("TCP", substring = true) and hasAnyAncestor(isDialog())).performScrollTo().assertIsDisplayed()
-        rule.onNode(hasText(target.addressFamily, substring = true) and hasAnyAncestor(isDialog())).performScrollTo().assertIsDisplayed()
-        rule.onNodeWithText(context.getString(R.string.firewall_number, target.number)).performScrollTo().assertIsDisplayed()
-        rule.onNodeWithText(text(R.string.firewall_submit)).assertIsDisplayed()
-        captureReview("firewall-delete-target.png")
-        rule.onNodeWithText(text(R.string.common_cancel)).performClick()
+        rule.onNodeWithText(text(R.string.common_delete)).assertDoesNotExist()
+        rule.onNodeWithText(text(R.string.firewall_submit)).assertDoesNotExist()
         rule.runOnIdle { assertEquals(0, writes); assertNull(model.confirmation) }
     }
 

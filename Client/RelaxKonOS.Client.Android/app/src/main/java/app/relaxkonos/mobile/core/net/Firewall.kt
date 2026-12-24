@@ -1,15 +1,26 @@
 package app.relaxkonos.mobile.core.net
 
 import java.net.InetAddress
-import org.json.JSONArray
+import java.time.Instant
+import java.util.UUID
+import java.security.MessageDigest
 import org.json.JSONObject
 
 data class FirewallStatus(val isAvailable: Boolean, val isEnabled: Boolean, val backend: String, val version: String?,
     val defaultIncomingPolicy: String?, val defaultOutgoingPolicy: String?, val problemCode: String)
 data class FirewallRule(val number: Int, val action: String, val direction: String, val protocol: String,
-    val source: String, val destination: String, val port: String, val addressFamily: String)
-data class FirewallResult(val success: Boolean, val problemCode: String)
-data class FirewallFacts(val status: FirewallStatus, val rules: List<FirewallRule>)
+    val source: String, val destination: String, val port: String, val addressFamily: String,
+    val resourceKey: String? = null, val displayName: String? = null)
+data class FirewallResult(val success: Boolean, val problemCode: String) {
+    val settled get() = success || problemCode == "firewall.restored" || problemCode == "firewall.not_dispatched"
+}
+data class FirewallRules(val items: List<FirewallRule>, val revision: String?, val outcome: String, val canReview: Boolean)
+data class FirewallPolicy(val revision: String?, val canReview: Boolean)
+data class FirewallFacts(val status: FirewallStatus, val snapshot: FirewallRules, val policy: FirewallPolicy) {
+    fun revisionFor(kind: FirewallChangeKind): String? = if (kind == FirewallChangeKind.Create)
+        snapshot.revision.takeIf { snapshot.canReview } else policy.revision.takeIf { policy.canReview }
+    val rules get() = snapshot.items
+}
 enum class FirewallChangeKind { Enabled, Defaults, Create }
 data class FirewallChange(val kind: FirewallChangeKind, val number: Int? = null, val enabled: Boolean? = null,
     val incoming: String? = null, val outgoing: String? = null, val rule: FirewallRule? = null) {
@@ -24,18 +35,40 @@ data class FirewallChange(val kind: FirewallChangeKind, val number: Int? = null,
             }
         }
     }
-    fun body(): JsonBody {
+    fun intent(revision: String): JSONObject {
         validate()
-        val body = JsonBody()
-        when (kind) {
-            FirewallChangeKind.Enabled -> body.raw("enabled", enabled.toString())
-            FirewallChangeKind.Defaults -> body.string("incomingPolicy", requireNotNull(incoming)).string("outgoingPolicy", requireNotNull(outgoing))
+        require(Regex("[A-F0-9]{64}").matches(revision))
+        return when (kind) {
+            FirewallChangeKind.Enabled -> JSONObject().put("action", "setEnabled").put("expectedRevision", revision).put("enabled", enabled)
+            FirewallChangeKind.Defaults -> JSONObject().put("action", "setDefaults").put("expectedRevision", revision)
+                .put("incoming", incoming).put("outgoing", outgoing)
             FirewallChangeKind.Create -> requireNotNull(rule).let {
-                body.string("action", it.action).string("direction", it.direction).string("protocol", it.protocol)
-                    .string("source", it.source).string("destination", it.destination).string("port", it.port)
+                JSONObject().put("kind", "create").put("expectedRuleSetRevision", revision)
+                    .put("desired", JSONObject().put("action", it.action).put("direction", it.direction)
+                        .put("protocol", it.protocol).put("source", it.source).put("destination", it.destination)
+                        .put("port", it.port.ifEmpty { "any" }))
             }
         }
-        return body
+    }
+    val capability get() = when (kind) {
+        FirewallChangeKind.Enabled -> "firewallSetEnabled"
+        FirewallChangeKind.Defaults -> "firewallSetDefaults"
+        FirewallChangeKind.Create -> "firewallRuleApply"
+    }
+    val route get() = if (kind == FirewallChangeKind.Create) "rules" else "policy"
+}
+
+data class FirewallReview(val change: FirewallChange, val revision: String, val reviewId: String?,
+    val expiresAt: Instant?, val blockers: List<String>) {
+    fun target(id: UUID): String {
+        val part = when (change.kind) {
+            FirewallChangeKind.Enabled -> "enabled"
+            FirewallChangeKind.Defaults -> "defaults"
+            FirewallChangeKind.Create -> "rule"
+        }
+        val binding = id.toString().replace("-", "") + "\n" + requireNotNull(reviewId)
+        val hash = MessageDigest.getInstance("SHA-256").digest(binding.toByteArray()).joinToString("") { "%02X".format(it) }
+        return "firewall:$part:$hash"
     }
 }
 object FirewallValues {
@@ -61,25 +94,109 @@ object FirewallValues {
 }
 object FirewallRoutes {
     const val ROOT = "/api/v1.0/firewall"
-    fun route(change: FirewallChange): String = when (change.kind) {
-        FirewallChangeKind.Enabled -> "$ROOT/enabled"
-        FirewallChangeKind.Defaults -> "$ROOT/defaults"
-        FirewallChangeKind.Create -> "$ROOT/rules"
-    }
-    fun method(kind: FirewallChangeKind) = when (kind) { FirewallChangeKind.Create -> "POST"; else -> "PUT" }
 }
+
 internal object FirewallWire {
+    private val token = Regex("[A-F0-9]{64}")
     fun status(payload: String): FirewallStatus = JSONObject(payload).let {
         FirewallStatus(it.getBoolean("isAvailable"), it.getBoolean("isEnabled"), it.getString("backend"), nullable(it, "version"),
             nullable(it, "defaultIncomingPolicy"), nullable(it, "defaultOutgoingPolicy"), it.getString("problemCode"))
     }
-    fun rules(payload: String): List<FirewallRule> = JSONArray(payload).let { array ->
-        require(array.length() <= 10_000)
-        (0 until array.length()).map { index -> array.getJSONObject(index).let {
-            FirewallRule(it.getInt("number").also { number -> require(number in 1..10_000) }, it.getString("action"), it.getString("direction"),
-                it.getString("protocol"), it.getString("source"), it.getString("destination"), it.getString("port"), it.getString("addressFamily"))
-        } }.also { require(it.map(FirewallRule::number).distinct().size == it.size) }
+    fun rules(payload: String): FirewallRules {
+        val root = JSONObject(payload)
+        val rules = root.getJSONObject("rules")
+        val outcome = rules.getJSONObject("summary").getString("outcome")
+        require(outcome in setOf("complete", "partial", "unavailable", "unsupported"))
+        val revision = nullable(root, "ruleSetRevision")
+        require(if (outcome == "complete") revision != null && token.matches(revision) else revision == null)
+        val array = rules.getJSONArray("items")
+        require(array.length() <= 16384 && (outcome in setOf("complete", "partial") || array.length() == 0))
+        val items = (0 until array.length()).map { index ->
+            val entry = array.getJSONObject(index)
+            val key = entry.getString("resourceKey").also { require(token.matches(it)) }
+            val row = entry.getJSONObject("value")
+            val action = row.getString("action")
+            val direction = row.getString("direction")
+            val ufw = row.optJSONObject("ufw")
+            val windows = row.optJSONObject("windows")
+            require((ufw != null) != (windows != null))
+            if (ufw != null) {
+                require(entry.getString("providerId") == "firewall.ufw")
+                val number = row.getInt("displayNumber")
+                require(number > 0 && (revision == null || number == index + 1))
+                FirewallRule(number, action, direction, ufw.getString("protocol"), ufw.getString("source"),
+                    ufw.getString("destination"), ufw.getString("port"), ufw.getString("family"), key)
+            } else {
+                require(entry.getString("providerId") == "firewall.windows")
+                val ports = requireNotNull(windows).optJSONObject("ports")
+                val addresses = windows.optJSONObject("addresses")
+                val inbound = direction == "in"
+                fun range(field: String) = addresses?.optJSONArray(field)?.join(", ")?.replace("\"", "") ?: "—"
+                FirewallRule(index + 1, action, direction, ports?.optString("protocol") ?: "—",
+                    range(if (inbound) "remote" else "local"), range(if (inbound) "local" else "remote"),
+                    ports?.optJSONArray(if (inbound) "local" else "remote")?.join(", ")?.replace("\"", "") ?: "—",
+                    "Windows", key, row.optString("displayName", "Windows"))
+            }
+        }
+        require(items.distinctBy { it.resourceKey }.size == items.size)
+        val create = root.getJSONObject("create")
+        require(create.getString("action") == "create")
+        return FirewallRules(items, revision, outcome, revision != null && create.getString("availability") == "requiresConfirmation")
     }
-    fun result(payload: String): FirewallResult = JSONObject(payload).let { FirewallResult(it.getBoolean("success"), it.getString("problemCode")) }
-    private fun nullable(json: JSONObject, key: String): String? { require(json.has(key)); return if (json.isNull(key)) null else json.getString(key) }
+    fun policy(payload: String): FirewallPolicy {
+        val obj = JSONObject(payload)
+        val revision = nullable(obj, "revision")
+        val available = obj.get("canReview") as Boolean
+        require(revision != null || !available)
+        if (revision != null) require(token.matches(revision) && obj.getJSONObject("summary").getString("outcome") == "complete")
+        return FirewallPolicy(revision, available)
+    }
+    fun body(intent: JSONObject) = JsonBody().apply {
+        intent.keys().forEach { key -> when (val field = intent.get(key)) { is String -> string(key, field); else -> raw(key, field.toString()) } }
+    }
+    fun preview(payload: String, change: FirewallChange, revision: String): FirewallReview {
+        val obj = JSONObject(payload)
+        val expected = change.intent(revision)
+        fun matches(input: JSONObject, wanted: JSONObject): Boolean =
+            input.keys().asSequence().all { wanted.has(it) || input.isNull(it) } &&
+                wanted.keys().asSequence().all { key ->
+                    val field = wanted.get(key)
+                    if (field is JSONObject) matches(input.getJSONObject(key), field) else input.get(key) == field
+                }
+        require(matches(obj.getJSONObject("change"), expected))
+        val blockers = obj.getJSONArray("blockers").let { a -> List(a.length()) { a.getString(it).also { s -> require(s.isNotBlank()) } } }
+        val review = nullable(obj, "reviewId")
+        val expiry = nullable(obj, "expiresAt")?.let(Instant::parse)
+        require(if (blockers.isEmpty()) !review.isNullOrBlank() && review.length <= 4096 && expiry?.isAfter(Instant.now()) == true
+                else review == null && expiry == null)
+        return FirewallReview(change, revision, review, expiry, blockers)
+    }
+    fun result(payload: String, id: UUID): FirewallResult {
+        val obj = JSONObject(payload)
+        require(obj.getString("operationId") == id.toString())
+        require(Instant.parse(obj.getString("updatedAt")) != Instant.EPOCH)
+        val phase = obj.getString("phase")
+        require(obj.has("checks"))
+        val checks = if (obj.isNull("checks")) null else obj.getJSONObject("checks")
+        val passed = checks?.let { c ->
+            listOf("allowedPath", "deniedPath", "managementPath").map { c.get(it) as Boolean }.all { it }
+        }
+        when (phase) {
+            "verified", "restored" -> require(passed == true)
+            "restoring" -> require(passed == false)
+            "recoveryRequired" -> Unit
+            "prepared", "notDispatched", "dispatching", "unconfirmed", "committed" -> require(checks == null)
+            else -> error("Invalid firewall operation phase")
+        }
+        return when (phase) {
+            "verified" -> FirewallResult(true, "")
+            "restored" -> FirewallResult(false, "firewall.restored")
+            "notDispatched" -> FirewallResult(false, "firewall.not_dispatched")
+            else -> FirewallResult(false, "firewall.unverified")
+        }
+    }
+    private fun nullable(json: JSONObject, key: String): String? {
+        require(json.has(key))
+        return if (json.isNull(key)) null else json.get(key) as String
+    }
 }

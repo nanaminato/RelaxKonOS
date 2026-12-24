@@ -14,9 +14,9 @@ namespace RelaxKonOS.Client.Services.AppPermissions;
 
 // One approval is valid for one captured connection and permission revision pair. No mutation retries.
 internal sealed class ServerFirewallObservationCapability(AppId appId, IAppPermissionManager permissions,
-    ExternalServerConnection connection, HttpClient http, IHostElevationBroker elevation, CancellationToken lifetime) : IServerFirewallObservation
+    ExternalServerConnection connection, HttpClient http, IHostElevationBroker? elevation, CancellationToken lifetime) : IServerFirewallObservation
 {
-    public bool CanManage => !lifetime.IsCancellationRequested && connection.IsCurrent && connection.IsController &&
+    public bool CanManage => elevation != null && !lifetime.IsCancellationRequested && connection.IsCurrent && connection.IsController &&
         permissions.IsGranted(appId, CoreAppPermissions.ServerFirewallRead) &&
         permissions.IsGranted(appId, CoreAppPermissions.ServerFirewallManage);
 
@@ -126,7 +126,7 @@ internal sealed class ServerFirewallObservationCapability(AppId appId, IAppPermi
                     _ => throw new InvalidOperationException()
                 };
                 if (approval != new Approval(revision, management) || expiry == null || expiry <= DateTimeOffset.UtcNow ||
-                    !await elevation.RequestGrantAsync(capability, target, ct))
+                    elevation == null || !await elevation.RequestGrantAsync(capability, target, ct))
                     throw new UnauthorizedAccessException();
                 Check();
             }
