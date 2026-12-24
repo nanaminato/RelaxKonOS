@@ -50,7 +50,8 @@ public sealed class InstallationOperationStore
     }
 
     public InstallationEntry Create(InstallationServiceId service, InstallationOperationKind kind, string actor,
-        string key, string requestReference, IReadOnlyList<string> resources, out bool created, InstallationTaskOwner? taskOwner = null)
+        string key, string requestReference, IReadOnlyList<string> resources, out bool created, InstallationTaskOwner? taskOwner = null,
+        Func<Guid, bool>? reserve = null)
     {
         lock (_gate)
         {
@@ -71,6 +72,10 @@ public sealed class InstallationOperationStore
             var entry = new InstallationEntry(new InstallationOperationDto(Guid.NewGuid(), service, kind, InstallationOperationState.Queued,
                 InstallationStage.Queued, null, null, DateTimeOffset.UtcNow, null, null, true), actorReference, keyReference, requestReference, locks, taskOwner);
             if (!Valid(entry)) throw new InstallationException(InstallationProblemCodes.InvalidRequest, 400);
+            // Reserve the exact operation ID after admission checks, before publication or dispatch.
+            // If persistence fails after reservation the slot stays unresolved, never auto-replayed.
+            if (reserve != null && !reserve(entry.Operation.OperationId))
+                throw new InstallationException(InstallationProblemCodes.IdempotencyConflict);
             Commit(new Ledger([.. _ledger.Entries, entry], [.. _ledger.Audit, Audit(entry, "created")]));
             created = true;
             return entry;

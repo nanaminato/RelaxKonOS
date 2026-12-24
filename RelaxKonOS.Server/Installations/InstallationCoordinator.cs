@@ -32,8 +32,13 @@ public sealed class InstallationCoordinator(InstallationOperationStore store, IE
     public InstallationOperationDto StartTask(InstallationOperationKind kind, JsonElement options, string actor, string key, TaskInstallationExecutionBinding binding) =>
         StartCore(InstallationServiceId.SingBox, kind, options, actor, key, binding ?? throw new ArgumentNullException(nameof(binding)));
 
+    internal InstallationOperationDto StartScheduledBackup(JsonElement options, string actor, string key,
+        Func<Guid, bool> reserve) =>
+        StartCore(InstallationServiceId.PostgreSqlBackupAutomation, InstallationOperationKind.Configure,
+            options, actor, key, null, reserve);
+
     private InstallationOperationDto StartCore(InstallationServiceId service, InstallationOperationKind kind, JsonElement options,
-        string actor, string key, TaskInstallationExecutionBinding? binding)
+        string actor, string key, TaskInstallationExecutionBinding? binding, Func<Guid, bool>? reserve = null)
     {
         if (string.IsNullOrWhiteSpace(key) || key.Length > 128 || key.Any(c => c < 33 || c > 126))
             throw new InstallationException(InstallationProblemCodes.IdempotencyRequired, 400);
@@ -57,7 +62,7 @@ public sealed class InstallationCoordinator(InstallationOperationStore store, IE
                 return existing.Operation;
             }
             binding?.ValidateAcceptance();
-            var entry = _operationStore.Create(service, kind, actor, key, fingerprint, domain.Resources, out var created, binding?.Owner);
+            var entry = _operationStore.Create(service, kind, actor, key, fingerprint, domain.Resources, out var created, binding?.Owner, reserve);
             if (created)
             {
                 var cancellation = CancellationTokenSource.CreateLinkedTokenSource(lifetime.ApplicationStopping);

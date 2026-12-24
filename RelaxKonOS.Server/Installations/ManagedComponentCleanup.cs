@@ -1,12 +1,9 @@
 using System.Security.Principal;
 using System.Text.Json;
-using RelaxKonOS.Protocol.Privileged;
 using RelaxKonOS.Protocol.Proxy;
-using RelaxKonOS.Protocol.Tunnels;
 using RelaxKonOS.Server.Proxy;
 using RelaxKonOS.Server.Proxy.Platform;
 using RelaxKonOS.Server.Runtimes;
-using RelaxKonOS.Server.Privileged;
 using RelaxKonOS.Server.WebServer;
 
 namespace RelaxKonOS.Server.Installations;
@@ -56,13 +53,9 @@ public static class ManagedComponentCleanup
             ("nginx", token => services.GetRequiredService<NginxWebServerManager>().RemoveOwnedInstallationAsync(personal, token)),
             ("frp", async token => {
                 var runtime = services.GetRequiredService<IRuntimeManager>();
-                // The independent service can outlive Server's runtime pointer. Always ask
-                // the constrained Helper to remove owned instances before clearing metadata.
-                var removed = await services.GetRequiredService<ManagedRuntimeOperations>().ExecuteAsync(
-                    new ManagedRuntimeRequest(Protocol.Privileged.ManagedRuntime.Frpc, Protocol.Privileged.ManagedRuntimeAction.Uninstall), token);
-                if (!removed.Success) return ManagedRuntimeOperations.Problem(removed);
-                if ((await runtime.GetManagedFrpcStatusAsync(token)).State == TunnelRuntimeState.NotInstalled) return null;
-                var result = await runtime.UninstallManagedFrpcAsync(token);
+                // A service can outlive the Server release pointer. Use one lifecycle
+                // lock and do not probe by executing Server-owned binaries as root.
+                var result = await runtime.UninstallManagedFrpcAsync(true, token);
                 return result.Succeeded ? null : result.ProblemCode;
             }),
             ("mihomo", token => Task.FromResult(RemoveMihomoAsync(services)))

@@ -134,9 +134,13 @@ public sealed class FrpInstallationService(IRuntimeManager runtime, ITunnelProvi
             if (kind == InstallationOperationKind.Uninstall)
             {
                 Check(planned.Allowed, planned.Problems.FirstOrDefault() ?? ComponentProblemCodes.RequestInvalid);
-                await provider.StopManagedProcessesAsync(CancellationToken.None);
-                await frps.StopAsync(actor, CancellationToken.None);
-                var removed = await runtime.UninstallManagedFrpcAsync(CancellationToken.None);
+                // Linux Helper freezes the whole service set before stopping any member.
+                if (!OperatingSystem.IsLinux())
+                {
+                    await provider.StopManagedProcessesAsync(CancellationToken.None);
+                    await frps.StopAsync(actor, CancellationToken.None);
+                }
+                var removed = await runtime.UninstallManagedFrpcAsync(false, CancellationToken.None);
                 Check(removed.Succeeded, removed.ProblemCode);
                 Check(await HealthyAsync(true, CancellationToken.None), "tunnel.runtime_health_check_failed");
                 return;
@@ -169,10 +173,13 @@ public sealed class FrpInstallationService(IRuntimeManager runtime, ITunnelProvi
         if (kind == InstallationOperationKind.Uninstall || options.Rollback)
         {
             await progress.ReportAsync(new InstallationProgress(options.Rollback ? InstallationStage.RollingBack : InstallationStage.Preparing), ct);
-            await provider.StopManagedProcessesAsync(CancellationToken.None);
-            await frps.StopAsync(actor, CancellationToken.None);
+            if (options.Rollback || !OperatingSystem.IsLinux())
+            {
+                await provider.StopManagedProcessesAsync(CancellationToken.None);
+                await frps.StopAsync(actor, CancellationToken.None);
+            }
             result = options.Rollback ? await runtime.RollbackManagedFrpcAsync(CancellationToken.None)
-                : await runtime.UninstallManagedFrpcAsync(CancellationToken.None);
+                : await runtime.UninstallManagedFrpcAsync(false, CancellationToken.None);
         }
         else if (string.IsNullOrWhiteSpace(options.FileReferenceId)) result = await runtime.InstallManagedFrpcAsync(options.Version!, progress, ct);
         else

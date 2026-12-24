@@ -24,7 +24,8 @@ try {
     $env:ProgramData = Join-Path $fixtureRoot 'host'
     $env:DOTNET_ENVIRONMENT = 'FixtureEnvironment'
     $env:ASPNETCORE_ENVIRONMENT = 'FixtureEnvironment'
-    $server = Join-Path $InstallRoot 'server'
+    $activePayload = Join-Path $InstallRoot 'versions/fixture'
+    $server = Join-Path $activePayload 'server'
     New-Item -ItemType Directory -Path $server, (Join-Path $DataRoot 'server') -Force | Out-Null
     [IO.File]::WriteAllText((Join-Path $server 'RelaxKonOS.Server.exe'), 'mocked native process')
     [IO.File]::WriteAllText((Join-Path $DataRoot 'server/relaxkonos.db'), 'ownership-fixture')
