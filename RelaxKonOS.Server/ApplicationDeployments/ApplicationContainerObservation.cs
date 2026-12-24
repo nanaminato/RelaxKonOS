@@ -23,6 +23,10 @@ internal sealed class ApplicationContainerObservation(IDockerEngineService engin
         }
     }
 
+    internal static bool MatchesInspection(DockerContainerDto candidate, DockerContainerDetailsDto details, string name) =>
+        details.Name == name && details.Id is { Length: 64 } && details.Id.All(char.IsAsciiHexDigitLower)
+        && candidate.Id.Length is 12 or 64 && details.Id.StartsWith(candidate.Id, StringComparison.Ordinal);
+
     /// <summary>The observed canonical container plus whether the observation itself succeeded.</summary>
     internal async Task<RuntimeView> ObserveAsync(ApplicationRecord application, CancellationToken cancellationToken)
     {
@@ -30,14 +34,29 @@ internal sealed class ApplicationContainerObservation(IDockerEngineService engin
         try { containers = await ListAsync(engine, cancellationToken); }
         catch (ApplicationDeploymentException) { return new RuntimeView(null, false, true); }
 
+        return await InspectAsync(application, containers, cancellationToken);
+    }
+
+    internal async Task<RuntimeView> InspectAsync(ApplicationRecord application,
+        IReadOnlyList<DockerContainerDto> containers, CancellationToken cancellationToken)
+    {
         var container = Match(containers, application);
         if (container is null) return new RuntimeView(null, true, true);
         try
         {
             var details = await engine.GetContainerAsync(container.Id, cancellationToken);
-            return new RuntimeView(container, true, details is not null && ApplicationDeploymentValidation.IsOwnedBy(details.Labels, application.Id));
+            var owned = details is not null && application.ContainerName is { } name
+                && MatchesInspection(container, details, name) && details.Id == application.ContainerId
+                && ApplicationDeploymentValidation.IsOwnedBy(details.Labels, application.Id)
+                && (application.ManagedCompose || application.CurrentRevisionId is { } revision
+                    && ApplicationDeploymentValidation.Label(details.Labels, ApplicationDeploymentValidation.RevisionIdLabel) == revision.ToString("D")
+                    && ApplicationDeploymentValidation.Label(details.Labels, ApplicationDeploymentValidation.RoleLabel) == ApplicationDeploymentValidation.RoleCandidate);
+            return new RuntimeView(owned ? container with { Id = details!.Id } : container, true, owned);
         }
-        catch (ApplicationDeploymentException) { return new RuntimeView(container, true, true); }
+        catch (Exception error) when (error is ApplicationDeploymentException or DockerReadException or IOException or InvalidOperationException)
+        {
+            return new RuntimeView(container, false, false);
+        }
     }
 
     internal static DockerContainerDto? Match(IReadOnlyList<DockerContainerDto> containers, ApplicationRecord application)

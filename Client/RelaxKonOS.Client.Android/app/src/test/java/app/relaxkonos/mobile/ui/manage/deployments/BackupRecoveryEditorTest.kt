@@ -43,6 +43,24 @@ class BackupRecoveryEditorTest {
         override fun read(): ByteArray? = null
         override fun write(bytes: ByteArray) = Unit
     }), journal)
+    @Test fun descriptorAuthorityIsIndependentOfDefinitionBackups() = runTest {
+        suspend fun asOwner(manage: Boolean): SessionState.Active {
+            authentication.onLogin = { _, _, _ -> ApiResult.Success(loginSession().let {
+                it.copy(server = it.server.copy(capabilities = setOf(ServerCapabilities.APPLICATION_DEPLOYMENTS),
+                    privilegedOperations = manage))
+            }) }
+            session.login(ServerConnectionIdentityRules.direct("https://backup-review.invalid"), "review", "test".toCharArray()) {}
+            return session.state.value as SessionState.Active
+        }
+        val first = asOwner(true)
+        assertTrue(repository.canTransfer(first))
+        val second = asOwner(false)
+        assertFalse(repository.canTransfer(first))
+        assertFalse(repository.canTransfer(second))
+        assertTrue(runCatching { repository.exportDescriptor(first, applicationId) }.isFailure)
+        assertTrue(runCatching { repository.exportDescriptor(second, applicationId) }.isFailure)
+    }
+
     private suspend fun login(): SessionState.Active {
         authentication.onLogin = { _, _, _ -> ApiResult.Success(loginSession()) }
         session.login(ServerConnectionIdentityRules.direct("https://backup-review.invalid"), "review", "test".toCharArray()) {}

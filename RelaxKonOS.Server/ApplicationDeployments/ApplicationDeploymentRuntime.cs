@@ -73,13 +73,36 @@ internal sealed class ApplicationDeploymentRuntime(
 
     /// <summary>Finds a container by its deterministic name and proves it belongs to this application
     /// before handing it to a mutating workflow. A matching name alone is never ownership.</summary>
-    public async Task<DockerContainerDto?> FindOwnedContainerAsync(Guid applicationId, string name, CancellationToken cancellationToken)
+    // Docker ps may abbreviate IDs. Only inspect can supply the immutable ID for a command.
+    public async Task<DockerContainerDto?> FindOwnedContainerAsync(Guid applicationId, string name,
+        CancellationToken cancellationToken, Guid? operationId = null, Guid? revisionId = null)
     {
         var containers = await ApplicationContainerObservation.ListAsync(engine, cancellationToken);
         var candidate = containers.FirstOrDefault(container => ContainerMatches(container, name));
         if (candidate is null) return null;
         var details = await engine.GetContainerAsync(candidate.Id, cancellationToken);
-        return details is not null && ApplicationDeploymentValidation.IsOwnedBy(details.Labels, applicationId) ? candidate : null;
+        if (details is null || !ApplicationContainerObservation.MatchesInspection(candidate, details, name)
+            || !ApplicationDeploymentValidation.IsOwnedBy(details.Labels, applicationId)
+            || ApplicationDeploymentValidation.Label(details.Labels, ApplicationDeploymentValidation.RoleLabel) != ApplicationDeploymentValidation.RoleCandidate
+            || operationId.HasValue && ApplicationDeploymentValidation.Label(details.Labels, ApplicationDeploymentValidation.OperationLabel) != operationId.Value.ToString("D")
+            || revisionId.HasValue && ApplicationDeploymentValidation.Label(details.Labels, ApplicationDeploymentValidation.RevisionIdLabel) != revisionId.Value.ToString("D"))
+            throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.DriftUnownedResource);
+        return candidate with { Id = details.Id, Names = details.Name, State = details.State };
+    }
+
+    internal async Task<DockerContainerDto?> FindBoundContainerAsync(ApplicationRecord application,
+        CancellationToken cancellationToken, bool previous = false, bool recovering = false)
+    {
+        var canonical = ApplicationDeploymentValidation.ContainerName(application.Id);
+        var name = previous ? ApplicationDeploymentValidation.PreviousContainerName(application.Id) : canonical;
+        var container = await FindOwnedContainerAsync(application.Id, name, cancellationToken,
+            revisionId: application.CurrentRevisionId);
+        if (container is not null && (application.ContainerName != canonical || application.ContainerId != container.Id
+            || application.CurrentRevisionId is null))
+            throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.DriftUnownedResource);
+        if (!recovering && container is null && application.ContainerId is { } id && await engine.GetContainerAsync(id, cancellationToken) is not null)
+            throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.ResourceConflict);
+        return container;
     }
 
     public async Task<DockerContainerDetailsDto?> InspectAsync(string containerId, CancellationToken cancellationToken)
@@ -133,7 +156,10 @@ internal sealed class ApplicationDeploymentRuntime(
         foreach (var container in matches)
         {
             var details = await engine.GetContainerAsync(container.Id, cancellationToken);
-            if (details is not null && ApplicationDeploymentValidation.IsOwnedBy(details.Labels, applicationId)) owned.Add(container);
+            if (details is null || !ApplicationContainerObservation.MatchesInspection(container, details, container.Names))
+                throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.ResourceConflict);
+            if (ApplicationDeploymentValidation.IsOwnedBy(details.Labels, applicationId))
+                owned.Add(container with { Id = details.Id });
         }
         return owned;
     }
@@ -175,8 +201,7 @@ internal sealed class ApplicationDeploymentRuntime(
         try
         {
             var images = await engine.ListImagesAsync(cancellationToken);
-            return images.Any(image => string.Equals(image.Id, imageId, StringComparison.Ordinal)
-                || image.Id.StartsWith(imageId, StringComparison.Ordinal) || imageId.StartsWith(image.Id, StringComparison.Ordinal));
+            return images.Any(image => string.Equals(image.Id, imageId, StringComparison.Ordinal));
         }
         catch (Exception exception) when (exception is IOException or InvalidOperationException) { return false; }
     }
@@ -188,8 +213,10 @@ internal sealed class ApplicationDeploymentRuntime(
         if (existing.Any(volume => string.Equals(volume.Name, name, StringComparison.Ordinal)))
         {
             var details = await engine.GetVolumeAsync(name, cancellationToken);
-            if (details is not null && ApplicationDeploymentValidation.IsOwnedBy(details.Labels, application.Id)) return;
-            throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.DriftUnownedResource, 409);
+            if (details is null) throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.DriftUnownedResource);
+            CheckVolume(application.Id, name, details, new HashSet<string>(StringComparer.Ordinal)
+                { ApplicationDeploymentValidation.ContainerName(application.Id) });
+            return;
         }
         var labels = ApplicationDeploymentValidation.Labels(application.Id, application.Name, revision.Id, revision.Number,
             operationId, ApplicationDeploymentValidation.RoleVolume);
@@ -197,11 +224,24 @@ internal sealed class ApplicationDeploymentRuntime(
         if (!result.Success) throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.VolumeCreateFailed, 409);
     }
 
-    public async Task<bool> VolumeExistsAsync(Guid applicationId, string volumeName, CancellationToken cancellationToken)
+    internal async Task<bool> CheckVolumeRemovalAsync(Guid applicationId, string volumeName,
+        IReadOnlySet<string>? removableContainers, CancellationToken cancellationToken)
     {
         var name = ApplicationDeploymentValidation.VolumeName(applicationId, volumeName);
         var details = await engine.GetVolumeAsync(name, cancellationToken);
-        return details is not null && ApplicationDeploymentValidation.IsOwnedBy(details.Labels, applicationId);
+        if (details is null) return false;
+        CheckVolume(applicationId, name, details, removableContainers);
+        return true;
+    }
+
+    private static void CheckVolume(Guid applicationId, string name, DockerVolumeDetailsDto details,
+        IReadOnlySet<string>? removableContainers)
+    {
+        if (details.Name != name || details.Driver != "local" || !ApplicationDeploymentValidation.IsOwnedBy(details.Labels, applicationId)
+            || ApplicationDeploymentValidation.Label(details.Labels, ApplicationDeploymentValidation.RoleLabel) != ApplicationDeploymentValidation.RoleVolume)
+            throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.DriftUnownedResource);
+        if (details.UsedBy.Any(container => removableContainers?.Contains(container) != true))
+            throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.ResourceConflict);
     }
 
     internal async Task RequireRetainedVolumesAsync(Guid applicationId, IReadOnlyList<ApplicationVolumeRecord> volumes,
@@ -211,12 +251,8 @@ internal sealed class ApplicationDeploymentRuntime(
         {
             var name = ApplicationDeploymentValidation.VolumeName(applicationId, volume.Name);
             var details = await engine.GetVolumeAsync(name, cancellationToken);
-            if (details is null || details.Name != name || !ApplicationDeploymentValidation.IsOwnedBy(details.Labels, applicationId)
-                || !details.Labels.TryGetValue(ApplicationDeploymentValidation.RoleLabel, out var role)
-                || role != ApplicationDeploymentValidation.RoleVolume)
-                throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.DriftUnownedResource);
-            if (details.UsedBy.Any(container => removableContainers?.Contains(container) != true))
-                throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.ResourceConflict);
+            if (details is null) throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.DriftUnownedResource);
+            CheckVolume(applicationId, name, details, removableContainers);
         }
     }
 
@@ -284,8 +320,13 @@ internal sealed class ApplicationDeploymentRuntime(
     public async Task<DockerOperationResult> RenameAsync(string containerId, string newName, CancellationToken cancellationToken)
         => await engine.UpdateContainerAsync(containerId, new DockerContainerUpdateRequest(newName), cancellationToken);
 
-    public async Task<DockerOperationResult> RemoveVolumeAsync(Guid applicationId, string volumeName, CancellationToken cancellationToken)
-        => await engine.DeleteVolumeAsync(ApplicationDeploymentValidation.VolumeName(applicationId, volumeName), confirmed: true, cancellationToken);
+    internal async Task RemoveVolumeAsync(Guid applicationId, string volumeName, CancellationToken cancellationToken)
+    {
+        if (!await CheckVolumeRemovalAsync(applicationId, volumeName, null, cancellationToken)) return;
+        var result = await engine.DeleteVolumeAsync(ApplicationDeploymentValidation.VolumeName(applicationId, volumeName),
+            confirmed: true, cancellationToken);
+        if (!result.Success) throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.VolumeRemoveFailed);
+    }
 
     public async Task<DockerContainerLogsDto?> LogsAsync(string containerId, int tail, CancellationToken cancellationToken)
     {

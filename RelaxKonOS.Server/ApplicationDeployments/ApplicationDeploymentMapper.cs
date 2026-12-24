@@ -22,7 +22,7 @@ internal static class ApplicationDeploymentMapper
             application.SourceKind,
             application.WorkloadKind,
             application.DesiredState,
-            ActualState(application, container, engineAvailable),
+            ActualState(application, container, engineAvailable && (container is null || ownedByUs)),
             application.ReadinessLevel,
             application.HealthCheckPath,
             application.ContainerPort,

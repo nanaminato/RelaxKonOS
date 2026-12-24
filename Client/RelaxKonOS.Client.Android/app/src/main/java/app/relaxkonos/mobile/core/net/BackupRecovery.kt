@@ -11,8 +11,39 @@ data class BackupObject(val kind: String, val reference: String, val consistency
 data class BackupPreflight(val backupId: String, val sourceApplicationId: String, val suggestedApplicationName: String?,
     val createsNewInstance: Boolean, val canRestore: Boolean, val blockers: List<String>)
 
+const val DescriptorLimit = 2 * 1024 * 1024
+
+// The manifest is an untrusted routing hint. Only the server authenticates the envelope.
+class DeploymentDescriptor private constructor(val applicationId: String, val key: String, private val data: ByteArray) {
+    fun bytes() = data.copyOf()
+    fun body() = JsonBody().string("data", java.util.Base64.getEncoder().encodeToString(data)).bool("confirmed", true)
+    override fun toString() = "DeploymentDescriptor"
+    companion object {
+        private const val Prefix = "application-deployments.descriptor."
+        fun read(bytes: ByteArray): DeploymentDescriptor {
+            require(bytes.size in 1..DescriptorLimit)
+            val manifest = JSONObject(bytes.decodeToString(throwOnInvalidSequence = true)).getJSONObject("Manifest")
+            val domain = manifest.get("Domain") as String
+            val id = InstallationRoutes.canonicalId(domain.removePrefix(Prefix))
+            val bundle = InstallationRoutes.canonicalId(manifest.get("BundleId") as String)
+            val empty = java.util.UUID(0, 0).toString()
+            require(id != empty && domain == Prefix + id && bundle != empty && manifest.get("SchemaVersion") == 1)
+            return DeploymentDescriptor(id, bundle.replace("-", ""), bytes.copyOf())
+        }
+        fun response(body: String, requested: String): DeploymentDescriptor {
+            val text = JSONObject(body).get("data") as String
+            require(text.length in 1..((DescriptorLimit + 2) / 3 * 4))
+            val bytes = java.util.Base64.getDecoder().decode(text)
+            require(java.util.Base64.getEncoder().encodeToString(bytes) == text)
+            return read(bytes).also { require(it.applicationId == requested) }
+        }
+    }
+}
+
 object BackupRecoveryRoutes {
     private const val ROOT = "/api/v1.0/backup-recovery"
+    fun exportDescriptor(id: String) = "$ROOT/applications/${InstallationRoutes.canonicalId(id)}/export-descriptor"
+    fun restoreDescriptor(id: String) = "$ROOT/applications/${InstallationRoutes.canonicalId(id)}/restore-descriptor"
     fun definitionBackup(applicationId: String) = "$ROOT/applications/${URLEncoder.encode(applicationId, StandardCharsets.UTF_8.name())}/definition-backups"
     fun definitionBackupRequest(applicationId: String) = "$ROOT/applications/${URLEncoder.encode(applicationId, StandardCharsets.UTF_8.name())}/definition-backup-request"
     fun backups(applicationId: String) = "$ROOT/applications/${URLEncoder.encode(applicationId, StandardCharsets.UTF_8.name())}/backups"

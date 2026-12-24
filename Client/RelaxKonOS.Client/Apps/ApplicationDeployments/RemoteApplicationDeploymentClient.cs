@@ -4,6 +4,7 @@ using System.Net.Http.Json;
 using RelaxKonOS.Client.Localization;
 using RelaxKonOS.Client.Services.Auth;
 using RelaxKonOS.Protocol.ApplicationDeployments;
+using RelaxKonOS.Protocol.BackupRecovery;
 using RelaxKonOS.Protocol.Common;
 
 namespace RelaxKonOS.Client.Apps.ApplicationDeployments;
@@ -36,6 +37,12 @@ public sealed class RemoteApplicationDeploymentClient(HttpClient http, IAuthSess
 
     public Task<ApplicationDeploymentSnapshotDto?> GetSnapshotAsync(Guid applicationId, CancellationToken cancellationToken = default) =>
         TrySendAsync<ApplicationDeploymentSnapshotDto>(ApplicationDeploymentApiRoutes.Application(applicationId), cancellationToken);
+
+    public Task<DeploymentDescriptorBackup> ExportDescriptorAsync(Guid applicationId, CancellationToken cancellationToken = default) =>
+        SendAsync<DeploymentDescriptorBackup>(HttpMethod.Post, BackupRecoveryApiRoutes.ExportDeployment(applicationId), null, null, cancellationToken);
+
+    public Task<ApplicationDto> RestoreDescriptorAsync(Guid applicationId, RestoreDeploymentDescriptorRequest request, string idempotencyKey, CancellationToken cancellationToken = default) =>
+        SendAsync<ApplicationDto>(HttpMethod.Post, BackupRecoveryApiRoutes.RestoreDeployment(applicationId), request, idempotencyKey, cancellationToken);
 
     public Task<ApplicationDto> CreateApplicationAsync(CreateApplicationRequest request, string idempotencyKey, CancellationToken cancellationToken = default) =>
         SendAsync<ApplicationDto>(HttpMethod.Post, ApplicationDeploymentApiRoutes.Applications, request, idempotencyKey, cancellationToken);

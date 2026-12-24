@@ -18,6 +18,8 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 interface RelaxKonDeploymentsGateway {
+    suspend fun exportDeploymentDescriptor(serverUrl: String, accessToken: String, id: String): ApiResult<DeploymentDescriptor>
+    suspend fun restoreDeploymentDescriptor(serverUrl: String, accessToken: String, file: DeploymentDescriptor): ApiResult<DeploymentApplication>
     suspend fun createDefinitionBackup(serverUrl: String, accessToken: String, applicationId: String, idempotencyKey: String): ApiResult<BackupManifest> = ApiResult.Transport("Backup recovery unavailable.")
     suspend fun definitionBackupRequest(serverUrl: String, accessToken: String, applicationId: String, idempotencyKey: String): ApiResult<BackupManifest?> = ApiResult.Transport("Backup recovery unavailable.")
     suspend fun backupManifests(serverUrl: String, accessToken: String, applicationId: String): ApiResult<List<BackupManifest>> = ApiResult.Transport("Backup recovery unavailable.")
@@ -135,6 +137,13 @@ interface RelaxKonDeploymentsGateway {
 }
 
 internal object RelaxKonDeploymentsApi : RelaxKonDeploymentsGateway {
+    override suspend fun exportDeploymentDescriptor(serverUrl: String, accessToken: String, id: String) =
+        backupCall("POST", serverUrl, BackupRecoveryRoutes.exportDescriptor(id), accessToken) { DeploymentDescriptor.response(it, id) }
+    override suspend fun restoreDeploymentDescriptor(serverUrl: String, accessToken: String, file: DeploymentDescriptor) =
+        deploymentMutation("POST", serverUrl, BackupRecoveryRoutes.restoreDescriptor(file.applicationId),
+            accessToken, file.body(), file.key) { response ->
+            ApplicationDeploymentWire.createdApplication(response).also { require(it.id == file.applicationId) }
+        }
     override suspend fun createDefinitionBackup(serverUrl: String, accessToken: String, applicationId: String, idempotencyKey: String): ApiResult<BackupManifest> =
         backupMutation(serverUrl, BackupRecoveryRoutes.definitionBackup(applicationId), accessToken, idempotencyKey, BackupRecoveryWire::manifest)
     override suspend fun definitionBackupRequest(serverUrl: String, accessToken: String, applicationId: String, idempotencyKey: String): ApiResult<BackupManifest?> =

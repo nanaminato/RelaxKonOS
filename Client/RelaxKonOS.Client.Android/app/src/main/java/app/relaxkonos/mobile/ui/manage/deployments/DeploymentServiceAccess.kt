@@ -40,7 +40,7 @@ internal fun DeploymentServiceAccess(owner: SessionState.Active, app: Deployment
             val values = (servers as? ApiResult.Success)?.value ?: run { siteFailed = true; return@LaunchedEffect }
             for (server in values.filter { it.canRead }.take(20)) {
                 val sites = container.webSites.sites(owner, server.id)
-                val site = (sites as? ApiResult.Success)?.value?.firstOrNull { it.id == app.siteId } ?: continue
+                val site = (sites as? ApiResult.Success)?.value?.takeIf { it.revision != null }?.records?.firstOrNull { it.id == app.siteId } ?: continue
                 if (container.activeSession === owner && stillCurrent()) {
                     siteAddresses = ExternalServiceAddresses.site(site); checkedAt = System.currentTimeMillis()
                 }

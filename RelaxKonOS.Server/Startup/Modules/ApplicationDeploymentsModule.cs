@@ -23,6 +23,7 @@ internal class ApplicationDeploymentsModule : IServerModule, IServerModuleDeacti
         builder.Services.AddApplicationDeploymentServices();
         builder.Services.AddSingleton<BackupRecoveryObjectStore>();
         builder.Services.AddSingleton<ApplicationDefinitionBackupService>();
+        builder.Services.AddSingleton<DeploymentCatalogRecovery>();
         builder.Services.AddHostedService<BackupRecoveryCoordinator>();
     }
 

@@ -165,22 +165,26 @@ internal sealed class ApplicationDeploymentService(
             }
 
             var candidate = await runtime.FindOwnedContainerAsync(application.Id,
-                ApplicationDeploymentValidation.CandidateContainerName(application.Id), cancellationToken);
+                ApplicationDeploymentValidation.CandidateContainerName(application.Id), cancellationToken, operation.OperationId);
             if (candidate is not null)
             {
+                var details = await runtime.InspectAsync(candidate.Id, cancellationToken);
+                if (details is null || details.Id != candidate.Id || details.Name != candidate.Names
+                    || !Guid.TryParseExact(ApplicationDeploymentValidation.Label(details.Labels,
+                        ApplicationDeploymentValidation.RevisionIdLabel), "D", out var interruptedRevision)
+                    || interruptedRevision == application.CurrentRevisionId
+                    || catalog.FindRevision(interruptedRevision)?.ApplicationId != application.Id)
+                    throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.DriftUnownedResource);
                 await runtime.StopAsync(candidate.Id, force: true, cancellationToken);
-                await runtime.RemoveAsync(candidate.Id, cancellationToken);
+                if (!(await runtime.RemoveAsync(candidate.Id, cancellationToken)).Success)
+                    throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.ContainerRemoveFailed);
+                secrets.ReleaseMaterialized(application.Id, interruptedRevision);
             }
 
-            if (application.CurrentRevisionId is { } interruptedRevision)
-                secrets.ReleaseMaterialized(application.Id, interruptedRevision);
-
-            var canonical = await runtime.FindOwnedContainerAsync(application.Id,
-                ApplicationDeploymentValidation.ContainerName(application.Id), cancellationToken);
+            var canonical = await runtime.FindBoundContainerAsync(application, cancellationToken, recovering: true);
             if (canonical is null)
             {
-                var previous = await runtime.FindOwnedContainerAsync(application.Id,
-                    ApplicationDeploymentValidation.PreviousContainerName(application.Id), cancellationToken);
+                var previous = await runtime.FindBoundContainerAsync(application, cancellationToken, previous: true);
                 if (previous is not null)
                 {
                     var restoredName = await runtime.RenameAsync(previous.Id, ApplicationDeploymentValidation.ContainerName(application.Id), cancellationToken);
@@ -222,11 +226,7 @@ internal sealed class ApplicationDeploymentService(
 
         if (request.Source is not { } source)
             throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.InvalidRequest, 400);
-        if (runtime.ProbeBindAddress(application.BindAddress, application.HostPort) is { } conflict
-            && !(application.CurrentRevisionId is { } currentId && catalog.FindRevision(currentId) is { } current
-                && current.BindAddress == application.BindAddress && current.HostPort == application.HostPort
-                && await runtime.FindOwnedContainerAsync(application.Id, ApplicationDeploymentValidation.ContainerName(application.Id), cancellationToken) is { State: "running" }))
-            throw conflict;
+        await CheckPublishingPortAsync(application, application, cancellationToken);
         var inputReference = ApplicationDeploymentValidation.Reference(Canonical(source));
         var template = ApplicationTemplateCatalog.Require(application.SourceKind);
         var plan = template.Validate(source, application, options, inputReference);
@@ -287,6 +287,16 @@ internal sealed class ApplicationDeploymentService(
         await ActivateRevisionAsync(application, operationId, revision, progress, cancellationToken, rollback: false);
     }
 
+    private async Task CheckPublishingPortAsync(ApplicationRecord application, ApplicationRecord target, CancellationToken ct)
+    {
+        if (runtime.ProbeBindAddress(target.BindAddress, target.HostPort) is not { } conflict) return;
+        // A replacement can reuse the listener of its own running, verified current revision.
+        if (application.CurrentRevisionId is not { } currentId || catalog.FindRevision(currentId) is not { } current
+            || current.BindAddress != target.BindAddress || current.HostPort != target.HostPort
+            || await runtime.FindBoundContainerAsync(application, ct) is not { State: "running" })
+            throw conflict;
+    }
+
     private async Task RollbackAsync(ApplicationRecord application, Guid operationId, DeploymentRequest request,
         IApplicationDeploymentProgress progress, CancellationToken cancellationToken)
     {
@@ -307,7 +317,7 @@ internal sealed class ApplicationDeploymentService(
         foreach (var entry in revision.Configuration.Where(entry => entry.IsSecret))
             if (!secrets.Has(application.Id, entry.Name, entry.SecretVersion))
                 throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.SecretVersionMissing, 409);
-        if (runtime.ProbeBindAddress(definition.BindAddress, definition.HostPort) is { } conflict) throw conflict;
+        await CheckPublishingPortAsync(application, definition, cancellationToken);
 
         await progress.ReportAsync(new ApplicationDeploymentProgress(DeploymentStage.Preparing, null, true), cancellationToken);
         await ActivateRevisionAsync(application, operationId, revision, progress, cancellationToken, rollback: true);
@@ -321,8 +331,9 @@ internal sealed class ApplicationDeploymentService(
         IApplicationDeploymentProgress progress, CancellationToken cancellationToken, bool rollback, bool retained = false)
     {
         var definition = EffectiveDefinition(application, revision);
-        var previous = await runtime.FindOwnedContainerAsync(application.Id,
-            ApplicationDeploymentValidation.ContainerName(application.Id), cancellationToken);
+        var previous = await runtime.FindBoundContainerAsync(application, cancellationToken);
+        if (rollback && previous is null)
+            throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.DriftContainerMissing);
         var previousWasRunning = previous is not null && previous.State.Equals("running", StringComparison.OrdinalIgnoreCase);
         string? candidateId = null;
         var previousRenamed = false;
@@ -354,10 +365,10 @@ internal sealed class ApplicationDeploymentService(
             if (!created.Success) throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.ContainerCreateFailed, 409);
 
             var candidate = await runtime.FindOwnedContainerAsync(application.Id,
-                ApplicationDeploymentValidation.CandidateContainerName(application.Id), cancellationToken)
+                ApplicationDeploymentValidation.CandidateContainerName(application.Id), cancellationToken, operationId, revision.Id)
                 ?? throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.ContainerCreateFailed, 409);
             candidateId = candidate.Id;
-            catalog.BindRuntime(application.Id, candidate.Names, candidate.Id, null);
+            // Preserve the old binding for interruption recovery until activation commits.
 
             var started = await runtime.StartAsync(candidate.Id, cancellationToken);
             if (!started.Success) throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.ContainerStartFailed, 409);
@@ -401,8 +412,7 @@ internal sealed class ApplicationDeploymentService(
                 catalog.BindSite(application.Id, proxyApplied.SiteInstanceId, proxyApplied.SiteId, proxyApplied.Domain);
 
             var retired = application.CurrentRevisionId;
-            catalog.Activate(application.Id, revision.Id, DateTimeOffset.UtcNow);
-            catalog.BindRuntime(application.Id, canonicalName, candidate.Id, ApplicationDesiredState.Running);
+            catalog.Activate(application.Id, revision.Id, DateTimeOffset.UtcNow, (canonicalName, candidate.Id));
             if (retired is { } retiredRevision && retiredRevision != revision.Id)
                 secrets.ReleaseMaterialized(application.Id, retiredRevision);
 
@@ -495,8 +505,7 @@ internal sealed class ApplicationDeploymentService(
     {
         await progress.ReportAsync(new ApplicationDeploymentProgress(DeploymentStage.Preflight, null, true), cancellationToken);
         await runtime.PreflightEngineAsync(cancellationToken);
-        var container = await runtime.FindOwnedContainerAsync(application.Id,
-            ApplicationDeploymentValidation.ContainerName(application.Id), cancellationToken)
+        var container = await runtime.FindBoundContainerAsync(application, cancellationToken)
             ?? throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.DriftContainerMissing, 409);
         var current = application.CurrentRevisionId is { } currentRevisionId ? catalog.FindRevision(currentRevisionId) : null;
         var definition = current is null ? application : EffectiveDefinition(application, current);
@@ -536,17 +545,34 @@ internal sealed class ApplicationDeploymentService(
         // dropped while its container kept running as an untracked orphan.
         await runtime.PreflightEngineAsync(cancellationToken);
 
-        var containers = await runtime.FindApplicationContainersAsync(application.Id, cancellationToken);
+        var container = await runtime.FindBoundContainerAsync(application, cancellationToken);
+        var removable = new HashSet<string>(StringComparer.Ordinal);
+        if (container is not null) removable.Add(container.Names);
+        // A prefix or a copied application label never authorizes deletion of a second container.
+        if ((await runtime.FindApplicationContainersAsync(application.Id, cancellationToken))
+            .Any(item => !removable.Contains(item.Names)))
+            throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.ResourceConflict);
         var retainedRevision = application.CatalogTemplateId is not null && application.CurrentRevisionId is { } revisionId
             ? catalog.FindRevision(revisionId) ?? throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.RevisionNotFound, 409)
             : null;
         if (retainedRevision is not null)
-            await runtime.RequireRetainedVolumesAsync(application.Id, retainedRevision.Volumes, cancellationToken,
-                containers.Select(container => container.Names).ToHashSet(StringComparer.Ordinal));
+            await runtime.RequireRetainedVolumesAsync(application.Id, retainedRevision.Volumes, cancellationToken, removable);
+
+        var volumes = new List<string>();
+        if (deleteVolumes)
+        {
+            var declared = catalog.ReadRevisions(application.Id).SelectMany(revision => revision.Volumes)
+                .Concat(application.Volumes).Select(volume => volume.Name).Distinct(StringComparer.Ordinal);
+            foreach (var name in declared)
+                if (await runtime.CheckVolumeRemovalAsync(application.Id, name, removable, cancellationToken))
+                    volumes.Add(name);
+        }
 
         await progress.ReportAsync(new ApplicationDeploymentProgress(DeploymentStage.Deactivating, null, false), cancellationToken);
-        foreach (var container in containers)
+        if (container is not null)
         {
+            if ((await runtime.FindBoundContainerAsync(application, cancellationToken))?.Id != container.Id)
+                throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.ResourceConflict);
             await runtime.StopAsync(container.Id, force: true, cancellationToken);
             var removed = await runtime.RemoveAsync(container.Id, cancellationToken);
             if (!removed.Success) throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.ContainerRemoveFailed, 409);
@@ -562,20 +588,8 @@ internal sealed class ApplicationDeploymentService(
             return;
         }
 
-        if (deleteVolumes)
-        {
-            var volumeNames = catalog.ReadRevisions(application.Id)
-                .SelectMany(revision => revision.Volumes)
-                .Select(volume => volume.Name)
-                .Concat(application.Volumes.Select(volume => volume.Name))
-                .Distinct(StringComparer.Ordinal);
-            foreach (var volumeName in volumeNames)
-            {
-                if (!await runtime.VolumeExistsAsync(application.Id, volumeName, cancellationToken)) continue;
-                var removed = await runtime.RemoveVolumeAsync(application.Id, volumeName, cancellationToken);
-                if (!removed.Success) throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.VolumeRemoveFailed, 409);
-            }
-        }
+        foreach (var name in volumes)
+            await runtime.RemoveVolumeAsync(application.Id, name, cancellationToken);
 
         if (application.SiteId is { Length: > 0 } && application.HostPort is { } hostPort)
         {
@@ -587,7 +601,7 @@ internal sealed class ApplicationDeploymentService(
         lock (_buildContextsGate)
             archiveExecution.PruneBuildContexts(BuildRoot, _activeBuildContexts, application.Id);
         catalog.Delete(application.Id);
-        runtime.LogOperation("delete", operationId, ("Application", application.Name), ("Containers", containers.Count.ToString(System.Globalization.CultureInfo.InvariantCulture)));
+        runtime.LogOperation("delete", operationId, ("Application", application.Name), ("Containers", removable.Count.ToString(System.Globalization.CultureInfo.InvariantCulture)));
         await progress.ReportAsync(new ApplicationDeploymentProgress(DeploymentStage.Completed, null, false), cancellationToken);
     }
 
@@ -606,7 +620,7 @@ internal sealed class ApplicationDeploymentService(
 
         var definition = EffectiveDefinition(application, revision);
         EnsureExecutableDefinition(definition);
-        if (runtime.ProbeBindAddress(definition.BindAddress, definition.HostPort) is { } conflict) throw conflict;
+        await CheckPublishingPortAsync(application, definition, cancellationToken);
         foreach (var entry in revision.Configuration.Where(entry => entry.IsSecret))
             if (!secrets.Has(application.Id, entry.Name, entry.SecretVersion))
                 throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.SecretVersionMissing, 409);

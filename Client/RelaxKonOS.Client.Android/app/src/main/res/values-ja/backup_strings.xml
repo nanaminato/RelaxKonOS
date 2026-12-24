@@ -18,4 +18,10 @@
     <string name="backup_recovery_retry_create">バックアップ要求を再試行</string>
     <string name="backup_recovery_title">バックアップと復旧</string>
     <string name="backup_recovery_unavailable">バックアップ記録を読み取れませんでした。</string>
+    <string name="descriptor_export">定義を保存</string>
+    <string name="descriptor_restore">定義を復元</string>
+    <string name="descriptor_confirm">アプリ %1$s を元のコンテナに再接続しますか？サーバーでファイルとコンテナを検証し、登録情報のみを復元します。データと認証情報は含まれません。</string>
+    <string name="descriptor_exists">アプリ %1$s は登録済みです。</string>
+    <string name="descriptor_saved">暗号化した定義を保存しました。</string>
+    <string name="descriptor_error">ファイル、復元キーと元のコンテナを確認し、一覧を更新してください。</string>
 </resources>

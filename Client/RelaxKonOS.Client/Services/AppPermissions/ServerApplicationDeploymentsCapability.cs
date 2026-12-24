@@ -1,6 +1,7 @@
 using RelaxKonOS.AppSDK;
 using RelaxKonOS.Core.Applications;
 using RelaxKonOS.Protocol.ApplicationDeployments;
+using RelaxKonOS.Protocol.BackupRecovery;
 using RelaxKonOS.Protocol.Hubs;
 using CoreAppPermissions = RelaxKonOS.Core.Applications.AppPermissions;
 
@@ -34,6 +35,12 @@ internal sealed class ServerApplicationDeploymentsCapability(AppId appId, IAppPe
 
     public Task<ApplicationDeploymentSnapshotDto?> GetSnapshotAsync(Guid applicationId, CancellationToken cancellationToken = default) =>
         InvokeAsync(token => Client.GetSnapshotAsync(applicationId, token), manage: false, cancellationToken);
+
+    public Task<DeploymentDescriptorBackup> ExportDescriptorAsync(Guid applicationId, CancellationToken cancellationToken = default) =>
+        InvokeAsync(token => Client.ExportDescriptorAsync(applicationId, token), manage: true, cancellationToken);
+
+    public Task<ApplicationDto> RestoreDescriptorAsync(Guid applicationId, RestoreDeploymentDescriptorRequest request, string idempotencyKey, CancellationToken cancellationToken = default) =>
+        InvokeAsync(token => Client.RestoreDescriptorAsync(applicationId, request, idempotencyKey, token), manage: true, cancellationToken);
 
     public Task<ApplicationDto> CreateApplicationAsync(CreateApplicationRequest request, string idempotencyKey, CancellationToken cancellationToken = default) =>
         InvokeAsync(token => Client.CreateApplicationAsync(request, idempotencyKey, token), manage: true, cancellationToken);

@@ -7,6 +7,7 @@ using RelaxKonOS.App.ApplicationDeployments.Views;
 using RelaxKonOS.AppSDK;
 using RelaxKonOS.Core.Applications;
 using RelaxKonOS.Protocol.ApplicationDeployments;
+using RelaxKonOS.Protocol.BackupRecovery;
 using RelaxKonOS.Protocol.Common;
 using Rect = RelaxKonOS.Core.Primitives.Rect;
 using Size = RelaxKonOS.Core.Primitives.Size;
@@ -103,6 +104,36 @@ public sealed class ApplicationDeploymentsPackageApp : IExternalRemoteApplicatio
         view.AttachWindowHeader(window.Window);
 
         model.ConfirmAsync = message => window.ConfirmAsync(Label("common.confirm"), message.Resolve(), Label("common.confirm"));
+        model.CanTransferDescriptor = () => !window.Closed.IsCancellationRequested && connection.IsCurrent &&
+            connection.IsController && model.CanRead && model.CanManage;
+        var descriptor = new FilePickerFileType("RelaxKonOS") { Patterns = ["*.rkdeploy"] };
+        model.SaveDescriptorFile = async (id, data) =>
+        {
+            var top = TopLevel.GetTopLevel(view) ?? throw new InvalidOperationException();
+            using var file = await top.StorageProvider.SaveFilePickerAsync(new()
+            {
+                Title = Label("application_deployments.descriptor_export"), SuggestedFileName = $"{id:D}.rkdeploy",
+                DefaultExtension = "rkdeploy", FileTypeChoices = [descriptor], ShowOverwritePrompt = true
+            });
+            if (file == null || !model.CanTransferDescriptor() || model.SelectedApplication?.Id != id) return false;
+            await using var output = await file.OpenWriteAsync();
+            if (!model.CanTransferDescriptor() || model.SelectedApplication?.Id != id) return false;
+            if (output.CanSeek) output.SetLength(0);
+            await output.WriteAsync(data, window.Closed);
+            return true;
+        };
+        model.OpenDescriptorFile = async () =>
+        {
+            var top = TopLevel.GetTopLevel(view) ?? throw new InvalidOperationException();
+            using var file = (await top.StorageProvider.OpenFilePickerAsync(new()
+                { Title = Label("application_deployments.descriptor_restore"), FileTypeFilter = [descriptor] })).SingleOrDefault();
+            if (file == null || !model.CanTransferDescriptor()) return null;
+            if (!file.Name.EndsWith(".rkdeploy", StringComparison.OrdinalIgnoreCase)) throw new InvalidDataException();
+            await using var input = await file.OpenReadAsync();
+            var data = new byte[DeploymentDescriptorBackup.MaximumBytes + 1];
+            var count = await input.ReadAtLeastAsync(data, data.Length, false, window.Closed);
+            return data[..count];
+        };
         model.ShowWizardAsync = async wizard =>
         {
             void Update(object? sender, SystemLanguageChangedEventArgs args) =>

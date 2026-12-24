@@ -293,7 +293,7 @@ internal sealed class ProgressTestAuthentication(IOptionsMonitor<AuthenticationS
     {
         if (!Request.Headers.TryGetValue("X-Test-Role", out var role)) return Task.FromResult(AuthenticateResult.NoResult());
         var principal = new ClaimsPrincipal(new ClaimsIdentity([
-            new Claim(ClaimTypes.NameIdentifier, "progress-test"), new Claim(ClaimTypes.Role, role.ToString())], "test"));
+            new Claim(ClaimTypes.NameIdentifier, Options.ClaimsIssuer ?? "progress-test"), new Claim(ClaimTypes.Role, role.ToString())], "test"));
         return Task.FromResult(AuthenticateResult.Success(new AuthenticationTicket(principal, "test")));
     }
 }

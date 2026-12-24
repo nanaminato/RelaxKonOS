@@ -78,6 +78,14 @@ fun DeploymentsScreen(
                     TextButton(onClick = { viewModel.clearStagedArchive(); showCreate = true }, enabled = available && state.templates is ApiResult.Success && !state.submitting) {
                         Text(stringResource(R.string.deployments_create_application))
                     }
+                    state.owner?.let { active ->
+                        androidx.compose.runtime.key(ownerKey, state.checkedAtMillis) {
+                            val existing = (state.applications as? ApiResult.Success)?.value
+                            DescriptorTransfer(active, available && existing != null && !state.loading && !state.detailLoading &&
+                                !state.submitting && state.pendingControls.isEmpty() && !state.controlStorageUnavailable,
+                                existing = existing.orEmpty(), refresh = browser::refresh)
+                        }
+                    }
                     TextButton(onClick = browser::refresh, enabled = available && !state.loading && !state.detailLoading && !state.submitting) {
                         ActionLabel(R.string.common_refresh)
                     }
@@ -695,6 +703,12 @@ private fun DeploymentDetail(state: DeploymentBrowserState, browser: DeploymentB
                             Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Spacing.md)) {
                                 (state.detail as? ApiResult.Success)?.value?.let { snapshot ->
                                     snapshot.activeOperation?.let { OperationCard(it, stringResource(R.string.deployments_active)) }
+                                    state.owner?.let { active ->
+                                        androidx.compose.runtime.key(DeploymentOwnerKey(active), snapshot.application.id, state.detailCheckedAtMillis) {
+                                            DescriptorTransfer(active, !state.loading && !state.detailLoading && !state.submitting &&
+                                                snapshot.activeOperation == null, exportId = snapshot.application.id)
+                                        }
+                                    }
                                     BackupRecoveryCard(state.owner, snapshot.application.id)
                                 }
                             }

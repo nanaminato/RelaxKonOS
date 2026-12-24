@@ -7,6 +7,50 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class DeploymentHttpTest {
+    @Test fun descriptorRoundTripChecksRouteKeyAndTarget() = runTest {
+        val applicationId = "d3708cc7-3e7e-42ad-b498-11466a48af23"
+        val application = """{"id":"$applicationId","name":"website","sourceKind":"image","workloadKind":"web",
+            "desiredState":"stopped","actualState":"unknown","readinessLevel":"http","containerPort":8080,
+            "hostPort":null,"bindAddress":"127.0.0.1","currentRevisionNumber":null,"containerName":null,"domain":null,"driftProblemCode":null,"siteId":null,"catalogTemplateId":null,"catalogTemplateVersion":null,
+            "healthCheckPath":null,"limits":{"cpuCores":null,"memoryBytes":null,"pidsLimit":null},"volumes":[],"configuration":[],"updatedAt":"2026-10-01T00:00:00Z"}"""
+        val bundle = "11111111-2222-3333-4444-555555555555"
+        val file = """{"Manifest":{"Domain":"application-deployments.descriptor.$applicationId","BundleId":"$bundle","SchemaVersion":1}}"""
+        val encoded = java.util.Base64.getEncoder().encodeToString(file.toByteArray())
+        val requests = mutableListOf<List<String?>>()
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        server.createContext("/") { exchange ->
+            requests += listOf(exchange.requestMethod, exchange.requestURI.path, exchange.requestHeaders.getFirst("Authorization"),
+                exchange.requestHeaders.getFirst("Idempotency-Key"), exchange.requestBody.readBytes().decodeToString())
+            val response = when (requests.size) {
+                1 -> """{"data":"$encoded"}"""
+                2 -> application
+                else -> application.replace(applicationId, bundle)
+            }.toByteArray()
+            exchange.sendResponseHeaders(if (requests.size == 1) 200 else 201, response.size.toLong())
+            exchange.responseBody.use { it.write(response) }
+            exchange.close()
+        }
+        server.start()
+        try {
+            val base = "http://127.0.0.1:" + server.address.port
+            val api = RelaxKonApi("test","test")
+            val exported = (api.exportDeploymentDescriptor(base, "token", applicationId) as ApiResult.Success).value
+            assertArrayEquals(file.toByteArray(), exported.bytes())
+            val input = app.relaxkonos.mobile.ui.manage.deployments.readDescriptorFile(exported.bytes().inputStream())
+            assertTrue(api.restoreDeploymentDescriptor(base, "token", input) is ApiResult.Success)
+            assertTrue(api.restoreDeploymentDescriptor(base, "token", input) is ApiResult.Transport)
+            val root = "/api/v1.0/backup-recovery/applications/$applicationId/"
+            assertEquals(listOf("POST", root+"export-descriptor", "Bearer token", null, ""), requests.first())
+            assertEquals(listOf("POST", root+"restore-descriptor", "Bearer token", bundle.replace("-","")), requests[1].take(4))
+            assertEquals(requests[1], requests[2])
+            val json = org.json.JSONObject(requireNotNull(requests[1][4]))
+            assertEquals(2, json.length()); assertTrue(json.getBoolean("confirmed")); assertEquals(encoded, json.getString("data"))
+            assertTrue(runCatching { DeploymentDescriptor.response("""{"data":"$encoded"}""", bundle) }.isFailure)
+            assertTrue(runCatching { DeploymentDescriptor.read(file.replace("descriptor.", "other.").toByteArray()) }.isFailure)
+            assertTrue(runCatching { DeploymentDescriptor.read(ByteArray(DescriptorLimit + 1)) }.isFailure)
+        } finally { server.stop(0) }
+    }
+
     private suspend fun <T> serve(status: Int, body: String?, block: suspend (String, MutableList<String>) -> T): T {
         val requests = mutableListOf<String>()
         val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)

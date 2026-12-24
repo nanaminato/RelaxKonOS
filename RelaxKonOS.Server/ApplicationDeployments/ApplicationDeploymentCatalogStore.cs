@@ -77,6 +77,25 @@ internal sealed class ApplicationDeploymentCatalogStore
         lock (_gate) { EnsureAvailable(); return [.. _ledger.Revisions]; }
     }
 
+    internal void RestoreDescriptor(ApplicationRecord application, RevisionRecord[] revisions)
+    {
+        lock (_gate)
+        {
+            EnsureAvailable();
+            if (_ledger.Applications.Any(a => a.Id == application.Id || a.Name == application.Name
+                    || a.ContainerId == application.ContainerId || a.ContainerName == application.ContainerName)
+                || _ledger.Revisions.Any(existing => revisions.Any(r => r.Id == existing.Id)))
+                throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.DefinitionConflict);
+            if (revisions.Length > _maximumRevisions || !Valid(application)
+                || revisions.Any(r => !Valid(r, [application]))
+                || revisions.Select(r => r.Number).Distinct().Count() != revisions.Length
+                || revisions.Select(r => r.Id).Distinct().Count() != revisions.Length
+                || !revisions.Any(r => r.Id == application.CurrentRevisionId))
+                throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.InvalidRequest);
+            Commit(new Ledger([.. _ledger.Applications, application], [.. _ledger.Revisions, .. revisions]));
+        }
+    }
+
     public ApplicationRecord Create(ApplicationRecord application)
     {
         lock (_gate)
@@ -168,7 +187,7 @@ internal sealed class ApplicationDeploymentCatalogStore
 
     /// <summary>Marks a published revision as the running version after a successful activation.</summary>
     public ApplicationRecord Activate(Guid applicationId, Guid revisionId, DateTimeOffset deployedAt,
-        (string Name, string Id)? managedWeb = null)
+        (string Name, string Id)? runtimeBinding = null)
     {
         lock (_gate)
         {
@@ -181,8 +200,8 @@ internal sealed class ApplicationDeploymentCatalogStore
                 CurrentRevisionId = revisionId,
                 CatalogTemplateId = revision.CatalogTemplateId,
                 CatalogTemplateVersion = revision.CatalogTemplateVersion,
-                ContainerName = managedWeb?.Name ?? application.ContainerName,
-                ContainerId = managedWeb?.Id ?? application.ContainerId,
+                ContainerName = runtimeBinding?.Name ?? application.ContainerName,
+                ContainerId = runtimeBinding?.Id ?? application.ContainerId,
                 DesiredState = ApplicationDesiredState.Running,
                 LastDeployedAt = deployedAt,
                 UpdatedAt = deployedAt,
@@ -263,7 +282,8 @@ internal sealed class ApplicationDeploymentCatalogStore
         && (application.SiteId is null || application.SiteId.Length <= 128 && application.SiteId.All(char.IsAsciiLetterOrDigit))
         && (application.SiteInstanceId is null || application.SiteInstanceId.Length <= 128 && application.SiteInstanceId.All(char.IsAsciiLetterOrDigit))
         && (application.Domain is null || application.Domain.Length is >= 1 and <= 253 && !application.Domain.Any(char.IsControl))
-        && (application.ContainerName is null || application.ContainerName.Length <= 128 && application.ContainerName.All(char.IsAsciiLetterOrDigit) is false || true)
+        && (application.ContainerName is null || application.ContainerName is { Length: >= 1 and <= 128 }
+            && application.ContainerName.All(character => char.IsAsciiLetterOrDigit(character) || character is '-' or '_' or '.'))
         && application.CreatedAt != default;
 
     private static bool Valid(RevisionRecord revision, IReadOnlyCollection<ApplicationRecord> applications) => revision is not null

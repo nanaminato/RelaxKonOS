@@ -1,4 +1,7 @@
 using System.Text.RegularExpressions;
+using System.Security.Cryptography;
+using RelaxKonOS.Protocol.BackupRecovery;
+using RelaxKonOS.Server.Storage;
 using System.Net.Http.Json;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Builder;
@@ -128,38 +131,59 @@ internal static class DeploymentRuntimeLiveChecks
         var cleanupRuntime = new ApplicationDeploymentRuntime(engine, new(), new HealthClientFactory(workload), NullLogger<ApplicationDeploymentRuntime>.Instance);
         try
         {
-            var builder = WebApplication.CreateBuilder(new WebApplicationOptions { ContentRootPath = directory.FullName });
-            builder.Logging.ClearProviders();
-            builder.Logging.AddSimpleConsole().SetMinimumLevel(LogLevel.Warning);
-            builder.WebHost.UseUrls("http://127.0.0.1:0");
-            builder.Services.AddAuthentication("test").AddScheme<AuthenticationSchemeOptions, ProgressTestAuthentication>("test", _ => { });
-            builder.Services.AddAuthorization(policies =>
+            var keyFile = Path.Combine(directory.FullName, "operator.key");
+            var host = Guid.NewGuid().ToString("D");
+            var subject = Guid.NewGuid().ToString("D");
+            const string binding = "BusinessRecovery:Subjects:Linux:10001:";
+            await File.WriteAllBytesAsync(keyFile, RandomNumberGenerator.GetBytes(32), ct);
+            if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(keyFile, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+            WebApplication NewHost(DirectoryInfo hostRoot)
             {
-                policies.AddPolicy(ApplicationDeploymentEndpoints.ReadPolicy, policy => policy.RequireRole("controller", "reader"));
-                policies.AddPolicy(ApplicationDeploymentEndpoints.ManagePolicy, policy => policy.RequireRole("controller"));
-            });
-            builder.Services.AddDataProtection().PersistKeysToFileSystem(directory.CreateSubdirectory("keys"));
-            builder.Services.AddSingleton<IServerModeResolver, ProgressTestMode>();
-            builder.Services.AddSignalR();
-            builder.Services.AddSingleton<IDockerEngineService>(deploymentEngine);
-            builder.Services.AddSingleton<IDockerProxyResolver, DisabledDockerProxyResolver>();
-            builder.Services.AddSingleton<IOutboundProxyHttpClientFactory, OutboundProxyHttpClientFactory>();
-            builder.Services.AddSingleton<IWebServerManager>(new WebServerManager([]));
-            builder.Services.AddApplicationDeploymentState();
-            builder.Services.AddBackupRecoveryState();
-            var moduleContext = ServerModuleContext.Create(builder.Configuration, builder.Environment, "memory");
-            var installed = installedRoot is null ? [] : InstalledModuleCatalog.Load(Path.GetFullPath(installedRoot));
-            if (installedRoot is not null)
-                Require(installed.OfType<InstalledApplicationDeploymentsModule>().SingleOrDefault() is
-                    { InstalledVersion: "1.0.0", TrustState: "installed" }, "Expected the restored signed deployment execution version.");
-            var modules = RelaxKonOS.Server.Startup.ServerModules.CreateManaged(new HashSet<string> { RelaxKonOS.Server.Startup.ServerModules.ApplicationDeploymentsId }, installed);
-            modules.ConfigureServices(builder, moduleContext);
-            builder.Services.AddSingleton<RelaxKonOS.Server.EventAlerts.IOperationalEventPublisher, CatalogUpdateEventPublisher>();
-            builder.Services.AddSingleton<IFileService>(_ => throw new NotSupportedException("No staged input is used."));
-            await using var app = builder.Build();
-            app.UseAuthentication();
-            app.UseAuthorization();
-            modules.MapEndpoints(app, moduleContext);
+                var builder = WebApplication.CreateBuilder(new WebApplicationOptions { ContentRootPath = hostRoot.FullName });
+                builder.Logging.ClearProviders();
+                builder.Logging.AddSimpleConsole().SetMinimumLevel(LogLevel.Warning);
+                builder.WebHost.UseUrls("http://127.0.0.1:0");
+                var userId = Guid.NewGuid();
+                var users = new InMemoryUserRepository();
+                users.Add(new() { Id = userId, Username = "fixture", Platform = RelaxKonOS.Protocol.Common.HostPlatformKind.Linux,
+                    PlatformIdentity = "10001" });
+                builder.Services.AddSingleton<IUserRepository>(users);
+                builder.Configuration["BusinessRecovery:HostId"] = host;
+                builder.Configuration[binding + "SubjectId"] = subject;
+                builder.Configuration[binding + "Username"] = "fixture";
+                builder.Configuration[binding + "KeyFile"] = keyFile;
+                builder.Services.AddAuthentication("test").AddScheme<AuthenticationSchemeOptions, ProgressTestAuthentication>("test", config => config.ClaimsIssuer = userId.ToString("D"));
+                builder.Services.AddAuthorization(policies =>
+                {
+                    policies.AddPolicy(ApplicationDeploymentEndpoints.ReadPolicy, policy => policy.RequireRole("controller", "reader"));
+                    policies.AddPolicy(ApplicationDeploymentEndpoints.ManagePolicy, policy => policy.RequireRole("controller"));
+                });
+                builder.Services.AddDataProtection().PersistKeysToFileSystem(hostRoot.CreateSubdirectory("keys"));
+                builder.Services.AddSingleton<IServerModeResolver, ProgressTestMode>();
+                builder.Services.AddSignalR();
+                builder.Services.AddSingleton<IDockerEngineService>(deploymentEngine);
+                builder.Services.AddSingleton<IDockerProxyResolver, DisabledDockerProxyResolver>();
+                builder.Services.AddSingleton<IOutboundProxyHttpClientFactory, OutboundProxyHttpClientFactory>();
+                builder.Services.AddSingleton<IWebServerManager>(new WebServerManager([]));
+                builder.Services.AddApplicationDeploymentState();
+                builder.Services.AddBackupRecoveryState();
+                var moduleContext = ServerModuleContext.Create(builder.Configuration, builder.Environment, "memory");
+                var installed = installedRoot is null ? [] : InstalledModuleCatalog.Load(Path.GetFullPath(installedRoot));
+                if (installedRoot is not null)
+                    Require(installed.OfType<InstalledApplicationDeploymentsModule>().SingleOrDefault() is
+                        { InstalledVersion: "1.0.0", TrustState: "installed" }, "Expected the restored signed deployment execution version.");
+                var modules = RelaxKonOS.Server.Startup.ServerModules.CreateManaged(new HashSet<string> { RelaxKonOS.Server.Startup.ServerModules.ApplicationDeploymentsId }, installed);
+                modules.ConfigureServices(builder, moduleContext);
+                builder.Services.AddSingleton<RelaxKonOS.Server.EventAlerts.IOperationalEventPublisher, CatalogUpdateEventPublisher>();
+                builder.Services.AddSingleton<IFileService>(_ => throw new NotSupportedException("No staged input is used."));
+                var instance = builder.Build();
+                instance.UseAuthentication();
+                instance.UseAuthorization();
+                modules.MapEndpoints(instance, moduleContext);
+                return instance;
+            }
+
+            await using var app = NewHost(directory);
             await app.StartAsync(ct);
             try
             {
@@ -269,6 +293,120 @@ internal static class DeploymentRuntimeLiveChecks
                 {
                     VerifyBuiltRevision(snapshot.Revisions.Single(), receipt.OperationId);
                     Console.WriteLine($"The staged {sourceKind} archive built and served its HTTP fixture (installed execution: {installedRoot is not null}).");
+                }
+                if (!buildArchive && !pullFromRegistry)
+                {
+                    var firstRevision = snapshot.Revisions.Single().Id;
+                    using var next = await SendAsync(http, route, request with { ExpectedUpdatedAt = snapshot.Application.UpdatedAt }, "redeploy", ct);
+                    var nextReceipt = await next.Content.ReadFromJsonAsync<DeploymentOperationDto>(RelaxKonOsJsonOptions.Default, ct);
+                    var second = await WaitForReceiptAsync(http, nextReceipt!, ct);
+                    Require(second.State == DeploymentOperationState.Succeeded, $"Replacement failed: {second.ProblemCode}");
+                    snapshot = (await http.GetFromJsonAsync<ApplicationDeploymentSnapshotDto>(
+                        ApplicationDeploymentApiRoutes.Application(application.Id), RelaxKonOsJsonOptions.Default, ct))!;
+                    Require(snapshot.Revisions.Count == 2 && snapshot.Application.CurrentRevisionId != firstRevision, "Missing revision.");
+                    var canonical = ApplicationDeploymentValidation.ContainerName(application.Id);
+                    var active = await engine.GetContainerAsync(canonical, ct);
+                    Require(active is not null && active.Id == snapshot.Application.ContainerId && active.Id.Length == 64,
+                        "The active revision must bind the full inspected container ID.");
+                    using var exported = await http.PostAsync(BackupRecoveryApiRoutes.ExportDeployment(application.Id), null, ct);
+                    Require(exported.StatusCode == HttpStatusCode.OK && exported.Headers.CacheControl?.NoStore == true,
+                        $"Descriptor export failed: {exported.StatusCode}");
+                    var backup = await exported.Content.ReadFromJsonAsync<DeploymentDescriptorBackup>(RelaxKonOsJsonOptions.Default, ct);
+                    Require(backup is not null && !System.Text.Encoding.UTF8.GetString(backup.Data).Contains(marker),
+                        "Missing or plaintext descriptor.");
+                    await app.StopAsync(ct);
+                    await VerifyWorkloadResponseAsync();
+                    await using var fresh = NewHost(directory.CreateSubdirectory("fresh"));
+                    await fresh.StartAsync(ct);
+                    using var restoredHttp = new HttpClient(new HttpClientHandler { UseProxy = false })
+                    {
+                        BaseAddress = new Uri(fresh.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.Single())
+                    };
+                    restoredHttp.DefaultRequestHeaders.Add("X-Test-Role", "controller");
+                    var restore = BackupRecoveryApiRoutes.RestoreDeployment(application.Id);
+                    var payload = new RestoreDeploymentDescriptorRequest(backup!.Data, true);
+                    async Task CheckRestoreAsync(RestoreDeploymentDescriptorRequest input, HttpStatusCode expected, string key = "rebind")
+                    {
+                        using var message = new HttpRequestMessage(HttpMethod.Post, restore)
+                            { Content = JsonContent.Create(input, options: RelaxKonOsJsonOptions.Default) };
+                        message.Headers.Add("Idempotency-Key", key);
+                        using var response = await restoredHttp.SendAsync(message, ct);
+                        Require(response.StatusCode == expected, $"Descriptor import {response.StatusCode}, expected {expected}");
+                    }
+                    await CheckRestoreAsync(payload with { Confirmed = false }, HttpStatusCode.BadRequest);
+                    fresh.Configuration[binding + "KeyFile"] = keyFile + ".missing";
+                    await CheckRestoreAsync(payload, HttpStatusCode.Conflict);
+                    fresh.Configuration[binding + "KeyFile"] = keyFile;
+                    fresh.Configuration[binding + "SubjectId"] = Guid.NewGuid().ToString("D");
+                    await CheckRestoreAsync(payload, HttpStatusCode.Conflict);
+                    fresh.Configuration[binding + "SubjectId"] = subject;
+                    byte[] damaged = [.. backup.Data];
+                    damaged[^8] ^= 1;
+                    await CheckRestoreAsync(payload with { Data = damaged }, HttpStatusCode.Conflict);
+                    Require((await restoredHttp.GetAsync(ApplicationDeploymentApiRoutes.Application(application.Id), ct)).StatusCode == HttpStatusCode.NotFound,
+                        "Failed restore created a catalog entry.");
+                    await CheckRestoreAsync(payload, HttpStatusCode.Created);
+                    await CheckRestoreAsync(payload, HttpStatusCode.Created);
+                    await CheckRestoreAsync(payload, HttpStatusCode.Conflict, "duplicate");
+                    var recovered = await restoredHttp.GetFromJsonAsync<ApplicationDeploymentSnapshotDto>(
+                        ApplicationDeploymentApiRoutes.Application(application.Id), RelaxKonOsJsonOptions.Default, ct);
+                    Require(recovered!.Application.ContainerId == active!.Id && recovered.Application.ActualState == ApplicationActualState.Running
+                        && recovered.Revisions.Select(r => r.Id).SequenceEqual(snapshot.Revisions.Select(r => r.Id))
+                        && recovered.Application.CurrentRevisionId == snapshot.Application.CurrentRevisionId && recovered.Operations.Count == 0,
+                        "Recovery lost the running revision or fabricated operation history.");
+                    await VerifyWorkloadResponseAsync();
+                    Console.WriteLine("PASS fresh catalog and user, encrypted descriptor, missing key, subject, integrity, confirmation, replay, collision and health.");
+
+                    var shadow = canonical + "-external";
+                    var duplicate = await engine.CreateContainerAsync(new(shadow, imageId, ["sleep", "120"],
+                        Labels: active!.Labels.Select(pair => $"{pair.Key}={pair.Value}").ToArray()), ct);
+                    Require(duplicate.Success, "Could not prepare a duplicate label fixture.");
+                    var other = (await engine.GetContainerAsync(shadow, ct))!;
+                    await VerifyDeleteAsync("suffix", ApplicationDeploymentProblemCodes.ResourceConflict);
+                    await VerifyWorkloadResponseAsync();
+                    Require((await cleanupRuntime.RenameAsync(active.Id, canonical + "-old", ct)).Success
+                        && (await cleanupRuntime.RenameAsync(other.Id, canonical, ct)).Success, "Rename fixture failed.");
+                    await VerifyDeleteAsync("replacement", ApplicationDeploymentProblemCodes.DriftUnownedResource);
+                    var drifted = await restoredHttp.GetFromJsonAsync<ApplicationDeploymentSnapshotDto>(
+                        ApplicationDeploymentApiRoutes.Application(application.Id), RelaxKonOsJsonOptions.Default, ct);
+                    Require(drifted!.Application.ActualState == ApplicationActualState.Unknown
+                        && (await engine.GetContainerAsync(canonical, ct))?.Id == other.Id,
+                        "A replacement must survive deletion and cannot be presented as the original container.");
+                    await VerifyWorkloadResponseAsync();
+                    Require((await cleanupRuntime.RemoveAsync(other.Id, ct)).Success
+                        && (await cleanupRuntime.RenameAsync(active.Id, canonical, ct)).Success, "Could not restore fixture name.");
+                    using var rollback = await SendAsync(restoredHttp, ApplicationDeploymentApiRoutes.Rollback(application.Id),
+                        new RollbackApplicationRequest(firstRevision, true), "rollback", ct);
+                    var rollbackPending = await rollback.Content.ReadFromJsonAsync<DeploymentOperationDto>(RelaxKonOsJsonOptions.Default, ct);
+                    var rolledBack = await WaitForReceiptAsync(restoredHttp, rollbackPending!, ct);
+                    var original = await restoredHttp.GetFromJsonAsync<ApplicationDeploymentSnapshotDto>(
+                        ApplicationDeploymentApiRoutes.Application(application.Id), RelaxKonOsJsonOptions.Default, ct);
+                    Require(rolledBack.State == DeploymentOperationState.Succeeded && original!.Application.CurrentRevisionId == firstRevision
+                        && original.Application.ContainerId != active.Id, $"Recovered rollback failed: {rolledBack.ProblemCode}");
+                    await VerifyWorkloadResponseAsync();
+                    Console.WriteLine("PASS recovered rollback with the original port and revision.");
+                    await VerifyDeleteAsync("bound", null);
+                    Require(await engine.GetContainerAsync(canonical, ct) is null, "Restored container remained after deletion.");
+                    await CheckRestoreAsync(payload, HttpStatusCode.Conflict, "missing-runtime");
+                    await fresh.StopAsync(ct);
+                    Require(await engine.GetContainerAsync(active.Id, ct) is null, "The bound container was not removed.");
+                    Console.WriteLine("PASS duplicate and replacement refused before stop, active health and exact deletion verified.");
+
+                    async Task VerifyDeleteAsync(string key, string? problem)
+                    {
+                        using var delete = new HttpRequestMessage(HttpMethod.Delete, ApplicationDeploymentApiRoutes.Application(application.Id))
+                        {
+                            Content = JsonContent.Create(new DeleteApplicationRequest(Confirmed: true), options: RelaxKonOsJsonOptions.Default),
+                        };
+                        delete.Headers.Add("Idempotency-Key", "delete-" + key);
+                        using var result = await restoredHttp.SendAsync(delete, ct);
+                        Require(result.StatusCode == HttpStatusCode.Accepted, $"Delete {key} rejected: {result.StatusCode}");
+                        var pending = await result.Content.ReadFromJsonAsync<DeploymentOperationDto>(RelaxKonOsJsonOptions.Default, ct);
+                        var completed = await WaitForReceiptAsync(restoredHttp, pending!, ct);
+                        Require(completed.ProblemCode == problem && completed.State == (problem is null
+                            ? DeploymentOperationState.Succeeded : DeploymentOperationState.Failed),
+                            $"Delete {key}: {completed.State} {completed.ProblemCode}");
+                    }
                 }
                 Console.WriteLine($"Live deployment HTTP submission, terminal receipt, replay and activated workload passed (registry pull: {pullFromRegistry}).");
             }

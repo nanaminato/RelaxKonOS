@@ -4,6 +4,8 @@ import app.relaxkonos.mobile.core.auth.AuthSession
 import app.relaxkonos.mobile.core.auth.SessionState
 import app.relaxkonos.mobile.core.net.ApiResult
 import app.relaxkonos.mobile.core.net.BackupManifest
+import app.relaxkonos.mobile.core.net.DeploymentDescriptor
+import app.relaxkonos.mobile.core.net.ServerCapabilities
 import app.relaxkonos.mobile.core.net.RelaxKonGateway
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.Mutex
@@ -17,6 +19,19 @@ class BackupRecoveryRepository(
     private val requestsJournal: BackupRecoveryRequestJournal,
 ) {
     private val requests = Mutex()
+    // Descriptors use BusinessRecovery, independently of the definition-backup key provider.
+    fun canTransfer(owner: SessionState.Active) = session.state.value === owner && owner.privilegedOperations &&
+        ServerCapabilities.APPLICATION_DEPLOYMENTS in owner.capabilities
+
+    suspend fun exportDescriptor(owner: SessionState.Active, id: String) = call(owner) { url, token ->
+        require(canTransfer(owner))
+        gateway.exportDeploymentDescriptor(url, token, id)
+    }
+    suspend fun restoreDescriptor(owner: SessionState.Active, file: DeploymentDescriptor) = call(owner) { url, token ->
+        require(canTransfer(owner))
+        gateway.restoreDeploymentDescriptor(url, token, file)
+    }
+
     suspend fun manifests(owner: SessionState.Active, applicationId: String): ApiResult<List<BackupManifest>> =
         call(owner) { url, token -> gateway.backupManifests(url, token, applicationId) }.also { result ->
             if (result is ApiResult.Success) result.value.forEach { manifest ->

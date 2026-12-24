@@ -18,4 +18,10 @@
     <string name="backup_recovery_retry_create">重试备份请求</string>
     <string name="backup_recovery_title">备份与恢复</string>
     <string name="backup_recovery_unavailable">无法读取备份记录。</string>
+    <string name="descriptor_export">备份定义</string>
+    <string name="descriptor_restore">恢复定义</string>
+    <string name="descriptor_confirm">将应用 %1$s 重新关联到原容器？服务器会核验文件和当前容器，仅恢复部署记录。文件不含容器数据或凭据。</string>
+    <string name="descriptor_exists">应用 %1$s 已登记。</string>
+    <string name="descriptor_saved">已保存加密部署定义。</string>
+    <string name="descriptor_error">请检查文件、恢复密钥和原容器，刷新列表确认结果。</string>
 </resources>

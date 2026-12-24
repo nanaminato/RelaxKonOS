@@ -31,8 +31,7 @@ internal sealed class ApplicationDeploymentManager(
         imageTags.ListAsync(repository, cancellationToken);
 
     /// <summary>
-    /// One engine listing serves the whole page, so a list of applications costs one Docker call
-    /// instead of one per application. When the engine cannot be reached the observed state is
+    /// Share one listing and inspect each matching container to verify its binding. When the engine cannot be reached the observed state is
     /// reported as unknown rather than invented: an unreachable engine is not a stopped workload.
     /// </summary>
     public async Task<ApplicationDto[]> ListAsync(CancellationToken cancellationToken)
@@ -42,14 +41,16 @@ internal sealed class ApplicationDeploymentManager(
         catch (ApplicationDeploymentException) { containers = null; }
 
         var revisions = catalog.ReadRevisionsAll().ToDictionary(revision => revision.Id);
-        return [.. catalog.ReadApplications().Select(application => ApplicationDeploymentMapper.Describe(
-            application,
-            application.CurrentRevisionId is { } currentId && revisions.TryGetValue(currentId, out var current) ? current : null,
-            containers is null ? null : ApplicationContainerObservation.Match(containers, application),
-            containers is not null,
-            // The list matches by the deterministic name only. The detail view inspects the container
-            // and verifies the ownership labels, which is where a name collision surfaces.
-            ownedByUs: true, secrets: secrets))];
+        var result = new List<ApplicationDto>();
+        foreach (var application in catalog.ReadApplications())
+        {
+            var view = containers is null ? new ApplicationContainerObservation.RuntimeView(null, false, false)
+                : await observation.InspectAsync(application, containers, cancellationToken);
+            result.Add(ApplicationDeploymentMapper.Describe(application,
+                application.CurrentRevisionId is { } currentId && revisions.TryGetValue(currentId, out var current) ? current : null,
+                view.Container, view.EngineAvailable, view.Owned, secrets));
+        }
+        return result.ToArray();
     }
 
     public async Task<ApplicationDeploymentSnapshotDto> SnapshotAsync(Guid applicationId, CancellationToken cancellationToken)
@@ -88,7 +89,7 @@ internal sealed class ApplicationDeploymentManager(
     {
         var application = Require(applicationId);
         var view = await observation.ObserveAsync(application, cancellationToken);
-        if (view.Container is null || application.ManagedCompose)
+        if (!view.EngineAvailable || !view.Owned || view.Container is null || application.ManagedCompose)
             return new DeploymentLogDto(applicationId, null, application.CurrentRevisionId, [], false);
 
         var logs = await runtime.LogsAsync(view.Container.Id, tail, cancellationToken);

@@ -67,3 +67,13 @@ public sealed record BackupRestorePreflightDto(
 public sealed record RestoreApplicationDefinitionRequest(
     [property: JsonPropertyName("newApplicationName")] string NewApplicationName,
     [property: JsonPropertyName("confirmed")] bool Confirmed = false);
+
+/// <summary>Encrypted deployment descriptor. Contains no installation-local recovery key.</summary>
+public sealed record DeploymentDescriptorBackup([property: JsonPropertyName("data")] byte[] Data)
+{
+    public const int MaximumBytes = 2 * 1024 * 1024;
+}
+
+public sealed record RestoreDeploymentDescriptorRequest(
+    [property: JsonPropertyName("data")] byte[] Data,
+    [property: JsonPropertyName("confirmed")] bool Confirmed = false);

@@ -5,6 +5,8 @@ using RelaxKonOS.Protocol.BackupRecovery;
 using RelaxKonOS.Server.ApplicationDeployments;
 using RelaxKonOS.Server.BackupRecovery;
 using RelaxKonOS.Server.HostMode;
+using RelaxKonOS.Server.Stateless;
+using RelaxKonOS.Server.Storage;
 
 namespace RelaxKonOS.Server.Endpoints;
 
@@ -17,6 +19,32 @@ public static class BackupRecoveryEndpoints
             .RequireAuthorization()
             .WithTags("BackupRecovery")
             .RequireHostFeature(ServerHostFeature.ApplicationDeployments);
+        group.MapPost(BackupRecoveryApiRoutes.ExportDeploymentPattern, (Guid applicationId, HttpContext http,
+            DeploymentCatalogRecovery recovery, CancellationToken ct) => HandleAsync(async () =>
+            {
+                using var scope = OpenScope(http, out _);
+                return Results.Ok(await recovery.ExportAsync(applicationId, scope, ct));
+            })).RequireAuthorization(ApplicationDeploymentEndpoints.ManagePolicy);
+        group.MapPost(BackupRecoveryApiRoutes.RestoreDeploymentPattern, (Guid applicationId, HttpContext http,
+            RestoreDeploymentDescriptorRequest request, DeploymentCatalogRecovery recovery,
+            ApplicationDeploymentDefinitionMutationStore mutations, ApplicationDeploymentManager manager,
+            CancellationToken ct) => HandleAsync(async () =>
+            {
+                if (!request.Confirmed) return Problem(BackupRecoveryProblemCodes.RestoreConfirmationRequired, 400);
+                if (request.Data is not { Length: > 0 and <= DeploymentDescriptorBackup.MaximumBytes })
+                    return Problem(BackupRecoveryProblemCodes.BackupCorrupt, 400);
+                using var scope = OpenScope(http, out var actor);
+                var fingerprint = ApplicationDeploymentValidation.Reference(JsonSerializer.Serialize(new
+                {
+                    applicationId, scope.HostId, scope.SubjectId, Key = EncryptedBusinessStateVault.KeyFingerprint(scope.Key),
+                    Digest = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(request.Data)),
+                }));
+                var restored = await mutations.ExecuteAsync(actor, http.Request.Headers["Idempotency-Key"].ToString(),
+                    "rebind", fingerprint, () => recovery.RestoreAsync(applicationId, request.Data, actor, scope, ct),
+                    manager.ReadReceipt);
+                return Results.Created(ApplicationDeploymentApiRoutes.Application(restored.Id), restored);
+            })).RequireAuthorization(ApplicationDeploymentEndpoints.ManagePolicy)
+            .WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(3 * 1024 * 1024));
         group.MapGet(BackupRecoveryApiRoutes.AvailabilityPattern, (IBackupRecoveryKeyProvider keys) => Results.Ok(keys.Availability))
             .RequireAuthorization(ApplicationDeploymentEndpoints.ReadPolicy);
         group.MapPost(BackupRecoveryApiRoutes.CreateDefinitionPattern, async (Guid applicationId, HttpContext http,
@@ -67,6 +95,17 @@ public static class BackupRecoveryEndpoints
             }))
             .RequireAuthorization(ApplicationDeploymentEndpoints.ManagePolicy);
         return app;
+    }
+
+    private static BusinessRecovery OpenScope(HttpContext http, out string actor)
+    {
+        http.Response.Headers.CacheControl = "no-store";
+        actor = http.User.FindFirstValue(ClaimTypes.NameIdentifier) ?? http.User.FindFirstValue("sub")
+            ?? throw new UnauthorizedAccessException();
+        if (!Guid.TryParse(actor, out var id)) throw new UnauthorizedAccessException();
+        return BusinessRecovery.Open(http.RequestServices.GetRequiredService<IConfiguration>(),
+            http.RequestServices.GetRequiredService<IUserRepository>().FindById(id))
+            ?? throw new BackupRecoveryException(BackupRecoveryProblemCodes.RecoveryKeyUnavailable);
     }
 
     private static async Task<IResult> HandleAsync(Func<Task<IResult>> action)

@@ -19,6 +19,7 @@ using RelaxKonOS.App.ApplicationDeployments.Views;
 using RelaxKonOS.Client.Services;
 using RelaxKonOS.Core.Applications;
 using RelaxKonOS.Protocol.ApplicationDeployments;
+using RelaxKonOS.Protocol.BackupRecovery;
 using RelaxKonOS.Protocol.Common;
 using RelaxKonOS.Protocol.Desktop;
 using RelaxKonOS.WindowManager;
@@ -43,6 +44,8 @@ internal static class ApplicationDeploymentsWorkspaceChecks
         await RejectAsync<UnauthorizedAccessException>(() => sdk.ListApplicationsAsync());
         permissions.Granted.Add(AppPermissions.ServerApplicationDeploymentsRead);
         await sdk.ListApplicationsAsync();
+        await RejectAsync<UnauthorizedAccessException>(() => sdk.ExportDescriptorAsync(Guid.NewGuid()));
+        await RejectAsync<UnauthorizedAccessException>(() => sdk.RestoreDescriptorAsync(Guid.NewGuid(), new([1], true), "fixture"));
         await RejectAsync<UnauthorizedAccessException>(() => sdk.UploadArchiveAsync("fixture.zip", Stream.Null));
         await RejectAsync<UnauthorizedAccessException>(() => sdk.InstallCatalogAsync(null!, "fixture"));
         permissions.Granted.Add(AppPermissions.ServerApplicationDeploymentsManage);
@@ -160,6 +163,7 @@ internal static class ApplicationDeploymentsWorkspaceChecks
             ManagedCatalogForm();
             WizardView();
             WizardArchives();
+            DescriptorRecovery();
             WizardIntents();
             CatalogUpgradeOptions();
             RetainedActions();
@@ -174,6 +178,47 @@ internal static class ApplicationDeploymentsWorkspaceChecks
             Dispatcher.UIThread.RunJobs();
         }
         Console.WriteLine("Application deployment workspace checks passed (" + output + ").");
+    }
+
+    private static void DescriptorRecovery()
+    {
+        var client = DispatchProxy.Create<IServerApplicationDeployments, DeploymentHostStub>();
+        var host = (DeploymentHostStub)(object)client;
+        host.Seed();
+        var model = new ApplicationDeploymentsViewModel(client, new DeploymentTestPermissions(), DeploymentLabel);
+        model.StartAsync().GetAwaiter().GetResult();
+        var id = model.SelectedApplication!.Id;
+        var bundle = Guid.NewGuid();
+        host.Original = host.Applications.Single(row => row.Id == id);
+        var manifest = new RelaxKonOS.Protocol.Stateless.BusinessStateBundleManifest(bundle,
+            $"application-deployments.descriptor.{id:D}", "test", Guid.NewGuid(), DateTimeOffset.UtcNow,
+            new string('A',64), new string('B',64), 0, 1);
+        host.Descriptor = System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(new { Manifest = manifest });
+        byte[]? file = null;
+        var valid = true;
+        model.CanTransferDescriptor = () => valid;
+        model.SaveDescriptorFile = (app, bytes) => { if (app == id) file = bytes; return Task.FromResult(true); };
+        model.ExportDescriptorCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+        Check(file == host.Descriptor, "Export checks the selected application.");
+        model.OpenDescriptorFile = () => Task.FromResult(file);
+        void Restore() => model.RestoreDescriptorCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+        model.ConfirmAsync = _ => Task.FromResult(true);
+        Restore();
+        host.Applications.Clear();
+        model.RefreshCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+        file = new byte[DeploymentDescriptorBackup.MaximumBytes + 1];
+        Restore();
+        file = host.Descriptor;
+        model.ConfirmAsync = _ => Task.FromResult(false);
+        Restore();
+        model.ConfirmAsync = _ => { valid = false; return Task.FromResult(true); };
+        Restore();
+        Check(host.Rebinds == 0, "Existing, oversized, cancelled and obsolete restores are refused.");
+        model.ConfirmAsync = _ => Task.FromResult(true);
+        valid = true;
+        Restore();
+        Check(host.Rebinds == 1 && host.RebindKey == bundle.ToString("N") && model.SelectedApplication?.Id == id,
+            "Restore uses a stable key and refreshes the recovered application.");
     }
 
     private static void WizardIntents()
@@ -777,6 +822,18 @@ public class DeploymentHostStub : DispatchProxy
 {
     public IReadOnlyList<ApplicationCatalogTemplateDto> Catalog { get; set; } = [];
     public List<ApplicationDto> Applications { get; } = [];
+    public byte[] Descriptor { get; set; } = [];
+    public ApplicationDto? Original { get; set; }
+    public int Rebinds { get; private set; }
+    public string? RebindKey { get; private set; }
+    private Task<ApplicationDto> Rebind(Guid id, RestoreDeploymentDescriptorRequest request, string key)
+    {
+        Rebinds++;
+        if (Original?.Id != id || !request.Confirmed || !request.Data.SequenceEqual(Descriptor)) throw new InvalidDataException();
+        RebindKey = key;
+        Applications.Add(Original);
+        return Task.FromResult(Original);
+    }
     public List<Guid> DeployTargets { get; } = [];
 
     public DeploymentSourceInputDto? LastSource { get; private set; }
@@ -874,6 +931,8 @@ public class DeploymentHostStub : DispatchProxy
         "ListCatalogAsync" => Task.FromResult(Catalog),
         "PreviewCatalogTopologyAsync" => PreviewTopology((string)args![0]!, (string)args[1]!, (int)args[2]!),
         "InstallCatalogAsync" => Install((InstallCatalogApplicationRequest)args![0]!),
+        "ExportDescriptorAsync" => Task.FromResult(new DeploymentDescriptorBackup(Descriptor)),
+        "RestoreDescriptorAsync" => Rebind((Guid)args![0]!, (RestoreDeploymentDescriptorRequest)args[1]!, (string)args[2]!),
         "ListApplicationsAsync" => Task.FromResult<IReadOnlyList<ApplicationDto>>([.. Applications]),
         "DeployAsync" => RejectDeployment((Guid)args![0]!, (DeployApplicationRequest)args[1]!),
         "CreateApplicationAsync" or "UpdateApplicationAsync" => Task.FromResult(Applications[0]),

@@ -18,4 +18,10 @@
     <string name="backup_recovery_retry_create">Retry backup request</string>
     <string name="backup_recovery_title">Backup &amp; recovery</string>
     <string name="backup_recovery_unavailable">Backup records could not be read.</string>
+    <string name="descriptor_export">Back up definition</string>
+    <string name="descriptor_restore">Restore definition</string>
+    <string name="descriptor_confirm">Reconnect %1$s to its original container? Only the deployment record will be restored. The server verifies the file and container. Data and secrets are excluded.</string>
+    <string name="descriptor_exists">Application %1$s is already registered.</string>
+    <string name="descriptor_saved">Encrypted deployment definition saved.</string>
+    <string name="descriptor_error">Check the file, recovery key and original container. Refresh the list to verify the result.</string>
 </resources>

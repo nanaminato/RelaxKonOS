@@ -144,6 +144,9 @@
                             <Button x:Name="NewDeploymentButton" HorizontalAlignment="Stretch"
                                     Content="{loc:Loc application_deployments.new_deployment}"
                                     Command="{Binding NewDeploymentCommand}" IsEnabled="{Binding CanAct}" />
+                            <Button HorizontalAlignment="Stretch" IsVisible="{Binding CanManage}"
+                                    Content="{loc:Loc application_deployments.descriptor_restore}"
+                                    Command="{Binding RestoreDescriptorCommand}" IsEnabled="{Binding CanAct}" />
                         </StackPanel>
                     </Grid>
 
@@ -347,6 +350,9 @@
                             <Button Classes="primary" Content="{loc:Loc application_deployments.catalog.upgrade}"
                                     IsVisible="{Binding ShowCatalogUpgradeAction}"
                                     Command="{Binding UpgradeCatalogCommand}" IsEnabled="{Binding CanAct}" />
+                            <Button Classes="card-action" Content="{loc:Loc application_deployments.descriptor_export}"
+                                    Command="{Binding ExportDescriptorCommand}" IsEnabled="{Binding CanActOnSelection}"
+                                    IsVisible="{Binding CanManage}" />
                             <Button Classes="card-action" Content="{loc:Loc application_deployments.edit_definition}"
                                     Command="{Binding EditDefinitionCommand}" IsEnabled="{Binding CanActOnSelection}" />
                             <Button Classes="card-action" Content="{loc:Loc application_deployments.restart}"
