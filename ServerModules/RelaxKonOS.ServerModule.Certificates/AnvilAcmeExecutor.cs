@@ -21,7 +21,7 @@ public sealed class AnvilAcmeExecutor(AcmeExecutionPorts ports, ILogger logger) 
     {
         try
         {
-            var context = await LoadContextAsync(ValidateDirectoryUrl(ports.DirectoryUrl), contactEmail, cancellationToken);
+            var context = await LoadContextAsync(ValidateDirectoryUrl(ports.DirectoryUrl), contactEmail, AcmeAccountAccess.ExistingOnly, cancellationToken);
             await AcmeCallLifetime.AwaitAsync(() => context.RevokeCertificate(certificate.RawData,
                 Certify.ACME.Anvil.Acme.Resource.RevocationReason.Unspecified, certificatePrivateKey: null), cancellationToken);
         }
@@ -35,7 +35,7 @@ public sealed class AnvilAcmeExecutor(AcmeExecutionPorts ports, ILogger logger) 
         {
             var certificateId = CreateAriCertificateId(certificate);
             if (certificateId is null) return;
-            var context = await LoadContextAsync(ValidateDirectoryUrl(ports.DirectoryUrl), contactEmail, cancellationToken);
+            var context = await LoadContextAsync(ValidateDirectoryUrl(ports.DirectoryUrl), contactEmail, AcmeAccountAccess.ExistingOnly, cancellationToken);
             await AcmeCallLifetime.AwaitAsync(() => context.UpdateRenewalInfo(certificateId, true), cancellationToken);
         }
         catch (OperationCanceledException) { throw; }
@@ -47,7 +47,7 @@ public sealed class AnvilAcmeExecutor(AcmeExecutionPorts ports, ILogger logger) 
         {
             var certificateId = CreateAriCertificateId(certificate);
             if (certificateId is null) return null;
-            var context = await LoadContextAsync(ValidateDirectoryUrl(ports.DirectoryUrl), contactEmail, cancellationToken);
+            var context = await LoadContextAsync(ValidateDirectoryUrl(ports.DirectoryUrl), contactEmail, AcmeAccountAccess.ExistingOnly, cancellationToken);
             var info = await AcmeCallLifetime.AwaitAsync(() => context.GetRenewalInfo(certificateId), cancellationToken);
             return info?.SuggestedWindow is { Start: { } start, End: { } end }
                 ? new AcmeRenewalWindow(start, end)
@@ -56,7 +56,7 @@ public sealed class AnvilAcmeExecutor(AcmeExecutionPorts ports, ILogger logger) 
         catch (OperationCanceledException) { throw; }
         catch { return null; } // ARI is optional; the renewal worker applies the documented NotAfter fallback.
     }
-    public async Task<CertificateMaterial> IssueAsync(Guid certificateId, IReadOnlyList<string> domains, CertificateChallengeType challengeType,
+    public async Task<CertificateMaterial> IssueAsync(AcmeAccountAccess access, Guid certificateId, IReadOnlyList<string> domains, CertificateChallengeType challengeType,
         CertificateKeyAlgorithm keyAlgorithm, string contactEmail, CancellationToken cancellationToken,
         Func<AcmeOrderIdentity, Task>? recordOrder = null, Func<WebRootChallengeFile, Task>? recordChallenge = null,
         Func<string, Task>? recordCertificateKey = null)
@@ -67,7 +67,7 @@ public sealed class AnvilAcmeExecutor(AcmeExecutionPorts ports, ILogger logger) 
         var directoryUri = ValidateDirectoryUrl(ports.DirectoryUrl);
         logger.LogInformation("ACME issuance started. CertificateId={CertificateId} Directory={Directory} ChallengeType={ChallengeType} KeyAlgorithm={KeyAlgorithm} Domains={Domains}",
             certificateId, directoryUri, challengeType, keyAlgorithm, string.Join(',', domains));
-        var acme = await LoadContextAsync(directoryUri, contactEmail, cancellationToken);
+        var acme = await LoadContextAsync(directoryUri, contactEmail, access, cancellationToken);
         logger.LogInformation("ACME account context loaded. CertificateId={CertificateId}", certificateId);
         var order = await ObserveOrderAsync(() => acme.NewOrder(domains.ToList()), cancellationToken, checkCompletionCancellation: false);
         var orderRecorded = false;
@@ -288,7 +288,7 @@ public sealed class AnvilAcmeExecutor(AcmeExecutionPorts ports, ILogger logger) 
         return false;
     }
 
-    private async Task<AcmeContext> LoadContextAsync(Uri directoryUri, string contactEmail, CancellationToken cancellationToken)
+    private async Task<AcmeContext> LoadContextAsync(Uri directoryUri, string contactEmail, AcmeAccountAccess access, CancellationToken cancellationToken)
     {
         await ports.AccountGate.WaitAsync(cancellationToken);
         try
@@ -297,11 +297,16 @@ public sealed class AnvilAcmeExecutor(AcmeExecutionPorts ports, ILogger logger) 
         var accountDirectory = Path.GetDirectoryName(accountKeyPath)!;
         var acmeDirectory = Path.GetDirectoryName(accountDirectory)!;
         var storageRoot = Path.GetDirectoryName(acmeDirectory)!;
-        CreatePrivateDirectory(storageRoot);
-        CreatePrivateDirectory(acmeDirectory);
-        CreatePrivateDirectory(accountDirectory);
-        if (File.Exists(accountKeyPath))
+        foreach (var directory in new[] { storageRoot, acmeDirectory, accountDirectory })
+            if (new DirectoryInfo(directory).LinkTarget != null)
+                throw new CertificateOperationException("certificate.unsafe_path");
+        var file = new FileInfo(accountKeyPath);
+        if (file.LinkTarget != null || Directory.Exists(accountKeyPath))
+            throw new CertificateOperationException("certificate.unsafe_path");
+        if (file.Exists)
         {
+            if (file.Length is not (> 0 and <= 1048576))
+                throw new CertificateOperationException("certificate.material_unavailable");
             logger.LogInformation("Loading existing ACME account key. Directory={Directory}", directoryUri);
             var key = KeyFactory.FromPem(await File.ReadAllTextAsync(accountKeyPath, cancellationToken));
             var existing = new AcmeContext(directoryUri, key, CreateHttpClient(directoryUri));
@@ -311,11 +316,16 @@ public sealed class AnvilAcmeExecutor(AcmeExecutionPorts ports, ILogger logger) 
             return existing;
         }
 
+        if (access != AcmeAccountAccess.AllowRegistration)
+            throw new CertificateOperationException("certificate.material_unavailable");
+        CreatePrivateDirectory(storageRoot);
+        CreatePrivateDirectory(acmeDirectory);
+        CreatePrivateDirectory(accountDirectory);
         var accountKey = KeyFactory.NewKey(KeyAlgorithm.ES256);
         var created = new AcmeContext(directoryUri, accountKey, CreateHttpClient(directoryUri));
         logger.LogInformation("Creating ACME account. Directory={Directory}", directoryUri);
         await AcmeCallLifetime.AwaitAsync(() => created.NewAccount(contactEmail, true), cancellationToken);
-        var temporary = accountKeyPath + ".tmp";
+        var temporary = accountKeyPath + "." + Guid.NewGuid().ToString("N") + ".tmp";
         try
         {
             await File.WriteAllTextAsync(temporary, accountKey.ToPem(), new UTF8Encoding(false), cancellationToken);

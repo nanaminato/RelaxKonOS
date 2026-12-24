@@ -1,5 +1,19 @@
 # RelaxKonOS 证书管理器设计
 
+## 续期所需的独立材料
+
+证书列表继续显示已知的公有信息。续期资格需要 ACME 签发记录、联系邮箱、当前版本的证书链和对应私钥。服务端校验文件索引中的域名、版本、账户邮箱、挑战类型、密钥算法及证书指纹。缺少私钥、无法配对或索引不符时，列表关闭自动续期，扫描跳过该项，手动续期返回 `certificate.material_unavailable`。操作入队后在签发前再次核对。已存在的幂等回执可照常查询。
+
+仅初次签发允许在没有账户文件时注册 ACME 账户。续期、撤销和 ARI 查询、更新只能使用已有账户。恢复时需独立保管证书目录、原账户密钥和续期关系，不能仅凭域名重新注册后声称恢复了原身份。实测范围见[无状态验收记录](../platform/RelaxKonOS.StatelessApplications.Acceptance.md)。
+
+### Linux 系统版停服期间续期
+
+开启自动启动的 Linux 系统版安装 `relaxkonos-certificate-renewal.timer`，每 15 分钟调用一次 `certificate-renewal-once`。正常运行时仍由 Core 主持每日扫描。独立进程打开现有 `data/module-management/host.lock`，只有独占成功后才能读取续期状态、处理到期任务并等待操作回执落盘。运行中的 Core 及其他正在扫描的进程持锁时，记录 `certificate.renewal_owner_busy` 后退出。重复运行以同一份扫描完成时间和请求键判断是否到期，不开管理监听。
+
+独立通道要求生产环境、SQLite、已启用且由发行包内置的证书模块、可读取的旧账户和密钥。模块恢复、挂起的证书操作、独立安装的证书执行包不能交给该通道。运行用户与 Server 相同，不授予绑定特权端口的额外权限。HTTP-01 仍需可用的挑战路径。启用自动启动的主机若要计划性暂停全部续期，请先停止该定时器，等待正在执行的单次服务完成，再停止 Core。卸载前也会校验服务注册与任务状态。
+
+当前仍依赖所装程序和平台数据目录，不能据此承诺卸载后续期、跨机恢复、Windows 停服期间签发或外部站点自动重载。
+
 > MB-05A（2026-11-04）：证书后台操作已有实际 Task owner、真实 resident 工作租约与 Host 排空，续期扫描也持有自己的执行保护。取消 API 只记录 `cancel-requested` 并通知动作，动作与终态持久化实际结束后才报告 Cancelled；未知挑战清理或终态写入失败保留租约、隔离该代并阻止新副作用。Anvil 不支持取消的调用直接等待真实 Task 后核验取消，不以 `WaitAsync` 丢弃网络工作；挑战发布前即登记清理责任，清理失败不能当作成功签发。Core TLS 存储、Kestrel 选择器与已部署 HTTPS 仍独立存续。此阶段不等于管理域休眠、真实 CA 未知结果恢复或生产内存收益，整体状态由[模块边界设计](../architecture/RelaxKonOS.ServerModuleBoundaries.Design.md)拥有。
 
 > 此阶段的启动恢复由显式 HostedService StartAsync 在工作租约内执行；构造与禁用检查不改写操作账本。HTTP 准入取消和后台动作停止分开，断开已受理请求不会丢失动作。桌面点击取消后继续观察原 OperationId 的实际终态，停止本地观察只表示结果未知，不显示为服务端 Cancelled。Android 交互与验收由 [Android 文档](../../Client/RelaxKonOS.Client.Android/docs/README.md) 拥有，不在本文件复制。

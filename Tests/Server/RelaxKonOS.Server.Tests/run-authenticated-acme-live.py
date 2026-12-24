@@ -53,7 +53,10 @@ def run(root, server, tests, mode):
     collectible = mode == "acme-execution"
     if scheduled or mode == "ari-fallback":
         env["Logging__LogLevel__RelaxKonOS.Server.Certificate.CertificateRenewalWorker"] = "Debug"
-    for module in ("Terminal", "Firewall", "SystemPerformance", "Git", "Tailscale", "Docker", "WebServer", "Proxy"):
+    # The isolated PAM-only helper cannot attest an inactive Mihomo owner on Core startup.
+    # Keep its owner registered, with only blank private runtime directories available.
+    env["Modules__Proxy__Enabled"] = "true"
+    for module in ("Terminal", "Firewall", "SystemPerformance", "Git", "Tailscale", "Docker", "WebServer"):
         env[f"Modules__{module}__Enabled"] = "false"
     env["Modules__Certificates__Enabled"] = "true"
     handlers = [urllib.request.ProxyHandler({})]
@@ -101,7 +104,7 @@ def run(root, server, tests, mode):
             raise RuntimeError(f"Unexpected HTTP {error.code} at {path} ({problem})") from None
 
     def login(account=credentials):
-        return request("/api/v1.0/auth/login", payload={**account, "clientPlatform": 1,
+        return request("/api/v1.0/auth/login", payload={**account, "clientPlatform": "linux",
             "deviceName": "Isolated ACME acceptance", "clientVersion": "0.2.2"})["tokens"]["accessToken"]
 
     def verify_observation_disconnect(child, token, route, original, stop_server=False):
@@ -606,6 +609,44 @@ def run(root, server, tests, mode):
             if recovery:
                 terminal(token, request(certificate + "/deployments/kestrel", token, {}, "original-deploy", 202), "succeeded")
                 assert request(certificate + "/deployments/kestrel", token)["registered"]
+            if mode == "offline-renewal":
+                schedule = root / "data" / "certificate-renewal-runs.json"
+
+                def once(name, expected):
+                    with process([server, "certificate-renewal-once"], name) as worker:
+                        status = worker.wait(timeout=65)
+                        if status:
+                            error = next((line for line in (root / f"{name}.stderr").read_text().splitlines()
+                                          if line.startswith("Unhandled exception.")), "no exception")
+                            raise RuntimeError(f"{name} exited {status}: {error}")
+                    assert expected in (root / f"{name}.stdout").read_text(), name
+
+                once("busy", "certificate.renewal_owner_busy")
+                assert not schedule.exists() and healthy()
+                initial.terminate()
+                assert initial.wait(timeout=15) == 0 and not healthy()
+                env["Modules__Certificates__Enabled"] = "false"
+                once("disabled", "certificate.renewal_not_enabled")
+                assert not schedule.exists()
+                env["Modules__Certificates__Enabled"] = "true"
+                once("offline", "certificate.renewal_scan_completed")
+                assert not healthy()
+                persisted = schedule.read_bytes()
+                scan, = json.loads(persisted)
+                assert scan["Scheduled"] and scan["CompletedAt"]
+                operation, = scan["Operations"]
+                once("repeat", "certificate.renewal_not_due")
+                assert schedule.read_bytes() == persisted
+                with process([server], "after-offline") as resumed:
+                    wait_for(resumed, healthy, "after-offline")
+                    token = login()
+                    receipt = request(f"{certificates}/operations/{operation}", token)
+                    assert receipt["state"] == "succeeded", receipt.get("problemCode")
+                    assert receipt["certificateId"] == original["certificateId"]
+                    assert request(certificate, token)["fingerprintSha256"] != fingerprint
+                    assert schedule.read_bytes() == persisted
+                print("PASS offline renewal: busy, disabled, single slot, private CA, receipt and new leaf after restart", flush=True)
+                return
             if mode == "ari-fallback":
                 verify_ari_fallback(initial, token, certificate, fingerprint)
                 return
@@ -859,7 +900,11 @@ def run(root, server, tests, mode):
                     no_dac = ("/usr/bin/setpriv", "--bounding-set=-dac_override,-dac_read_search", "--")
                     # The upload staging parent is private to the SSH user.
                     # Use a fixture-owned copy so the reduced Server can load its binaries.
-                    restricted_server = shutil.copytree(server.parent, root / "restricted-server") / server.name
+                    # Installed payloads link data to the host store, intentionally absent in this namespace.
+                    restricted_server = shutil.copytree(
+                        server.parent, root / "restricted-server", symlinks=True,
+                        ignore=lambda directory, _: {"data"} if Path(directory) == server.parent else set(),
+                    ) / server.name
                     mode = chain.stat().st_mode & 0o777
                     try:
                         chain.chmod(0)

@@ -42,10 +42,14 @@ internal sealed class CertificateManager(ICertificateStore certificates, IAcmeSe
     public async Task<CertificateDto?> GetAsync(Guid certificateId, CancellationToken cancellationToken)
         => (await certificates.GetAsync(certificateId, cancellationToken)) is { } item ? await ToDtoAsync(item, cancellationToken) : null;
 
-    private async Task<CertificateDto> ToDtoAsync(StoredCertificate item, CancellationToken cancellationToken) => ToDto(item) with
+    private async Task<CertificateDto> ToDtoAsync(StoredCertificate item, CancellationToken cancellationToken)
     {
-        Renewal = await operations.GetRenewalInfoAsync(item.Id, item.Kind == CertificateKind.Acme && item.Status != CertificateStatus.Revoked && !string.IsNullOrWhiteSpace(item.ContactEmail), cancellationToken)
-    };
+        using var material = await certificates.LoadRenewalMaterialAsync(item, cancellationToken);
+        return ToDto(item) with
+        {
+            Renewal = await operations.GetRenewalInfoAsync(item.Id, material != null, cancellationToken)
+        };
+    }
 
     public async Task<CertificatePreflightResultDto> PreflightAsync(CertificatePreflightRequest request, CancellationToken cancellationToken)
     {
@@ -114,7 +118,7 @@ internal sealed class CertificateManager(ICertificateStore certificates, IAcmeSe
         return await operations.StartOrderAsync(idempotencyKey, certificateId, "issue", actor, async (recordOrder, recordChallenge, recordKey, ct) =>
         {
             logger.LogInformation("Certificate issuance ACME step started. CertificateId={CertificateId}", certificateId);
-            var material = await acme.IssueAsync(certificateId, domains, request.ChallengeType, request.KeyAlgorithm, request.ContactEmail,
+            var material = await acme.IssueAsync(AcmeAccountAccess.AllowRegistration, certificateId, domains, request.ChallengeType, request.KeyAlgorithm, request.ContactEmail,
                 ct, recordOrder, recordChallenge, recordKey);
             await certificates.SaveAsync(material, ct);
             logger.LogInformation("Certificate issuance material saved. CertificateId={CertificateId}", certificateId);
@@ -185,19 +189,21 @@ internal sealed class CertificateManager(ICertificateStore certificates, IAcmeSe
         if (existing.Kind == CertificateKind.SelfSigned) return Failure("renew", "certificate.self_signed_not_renewable");
         if (existing.Status == CertificateStatus.Revoked) return Failure("renew", "certificate.revoked");
         if (string.IsNullOrWhiteSpace(existing.ContactEmail)) return Failure("renew", "certificate.contact_unavailable");
+        using (var proof = await certificates.LoadRenewalMaterialAsync(existing, cancellationToken))
+            if (proof == null) return Failure("renew", "certificate.material_unavailable");
         return await operations.StartRenewalAsync(idempotencyKey, certificateId, actor, async (recordOrder, recordChallenge, recordKey, ct) =>
         {
             var current = await certificates.GetAsync(certificateId, ct);
             if (current is null) return ("certificate.not_found", null);
             if (current.Status == CertificateStatus.Revoked) return ("certificate.revoked", null);
             if (current.Version != existing.Version) return ("certificate.renewal_version_changed", null);
+            using var oldMaterial = await certificates.LoadRenewalMaterialAsync(existing, ct);
+            if (oldMaterial == null) return ("certificate.material_unavailable", null);
             var baseline = recordKey is null ? null : await operations.ReadRenewalBaselineAsync(current, ct);
-            using var oldMaterial = await certificates.LoadCurrentAsync(certificateId, ct);
-            var material = await acme.IssueAsync(certificateId, existing.Domains, existing.ChallengeType, existing.KeyAlgorithm, existing.ContactEmail,
+            var material = await acme.IssueAsync(AcmeAccountAccess.ExistingOnly, certificateId, existing.Domains, existing.ChallengeType, existing.KeyAlgorithm, existing.ContactEmail,
                 ct, recordOrder, recordChallenge, recordKey is null ? null : key => recordKey(key, baseline));
             await certificates.SaveAsync(material with { LastRenewalAt = DateTimeOffset.UtcNow }, ct);
-            if (oldMaterial is not null)
-                await renewalInfo.MarkReplacedAsync(oldMaterial, existing.ContactEmail, ct);
+            await renewalInfo.MarkReplacedAsync(oldMaterial, existing.ContactEmail, ct);
             var replacementRecord = await certificates.GetAsync(certificateId, ct);
             if (replacementRecord is null) return ("certificate.material_unavailable", null);
             if (kestrel.IsActive(certificateId))

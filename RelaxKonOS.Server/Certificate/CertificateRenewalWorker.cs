@@ -78,9 +78,11 @@ internal sealed class CertificateRenewalScan(ICertificateStore certificates, ICe
             var ariWindow = certificate.RenewalWindowStart is { } start && certificate.RenewalWindowEnd is { } end
                 ? new AcmeRenewalWindow(start, end)
                 : null;
-            using (var material = await certificates.LoadCurrentAsync(certificate.Id, ct))
-                if (material is not null)
-                    ariWindow = await renewalInfo.GetRenewalWindowAsync(material, certificate.ContactEmail, ct);
+            using (var material = await certificates.LoadRenewalMaterialAsync(certificate, ct))
+            {
+                if (material is null) continue;
+                ariWindow = await renewalInfo.GetRenewalWindowAsync(material, certificate.ContactEmail, ct);
+            }
             if (ariWindow is not null && ariWindow.End >= ariWindow.Start)
                 await certificates.UpdateRenewalWindowAsync(certificate.Id, ariWindow, ct);
             var due = ariWindow is { } window && now <= window.End

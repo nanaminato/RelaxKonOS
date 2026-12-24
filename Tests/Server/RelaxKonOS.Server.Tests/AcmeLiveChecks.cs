@@ -68,7 +68,7 @@ internal static class AcmeLiveChecks
             WeakReference? issuedCode = null;
             var issued = await store.StartAsync("real-issue", certificateId, "issue", "fixture", async ct =>
             {
-                var issuance = service.IssueAsync(certificateId, ["issue.mb05.test"], CertificateChallengeType.DirectHttp01,
+                var issuance = service.IssueAsync(AcmeAccountAccess.AllowRegistration, certificateId, ["issue.mb05.test"], CertificateChallengeType.DirectHttp01,
                     CertificateKeyAlgorithm.EcdsaP256, "acceptance@example.test", ct);
                 issuedCode = issuanceExecution.CurrentCode;
                 var material = await issuance;
@@ -119,7 +119,7 @@ internal static class AcmeLiveChecks
             var service = CreateAcme(direct);
             var pending = await store.StartAsync("real-cancel", cancelledId, "issue", "fixture", async ct =>
             {
-                _ = await service.IssueAsync(cancelledId, ["cancel.mb05.test"], CertificateChallengeType.DirectHttp01,
+                _ = await service.IssueAsync(AcmeAccountAccess.AllowRegistration, cancelledId, ["cancel.mb05.test"], CertificateChallengeType.DirectHttp01,
                     CertificateKeyAlgorithm.EcdsaP256, "acceptance@example.test", ct);
                 throw new InvalidOperationException("Cancelled issuance unexpectedly produced a certificate.");
             }, default, default);
@@ -353,7 +353,7 @@ internal static class AcmeLiveChecks
         else
             operation = await store.StartAsync(key, id, "issue", "fixture", async ct =>
             {
-                _ = await acme.IssueAsync(id, [domain], CertificateChallengeType.DirectHttp01,
+                _ = await acme.IssueAsync(AcmeAccountAccess.AllowRegistration, id, [domain], CertificateChallengeType.DirectHttp01,
                     CertificateKeyAlgorithm.EcdsaP256, "acceptance@example.test", ct);
                 throw new InvalidOperationException("The crash barrier unexpectedly permitted local issuance.");
             }, default, default);

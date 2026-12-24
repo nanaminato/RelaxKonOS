@@ -10,6 +10,25 @@ internal static class AcmeExecutionChecks
         var identity = new AcmeOrderIdentity(directory, new(directory, "/account"), "fixture", new(directory, "/order"));
         using var budget = new CancellationTokenSource(TimeSpan.FromSeconds(10));
         var ct = budget.Token;
+        var isolated = Directory.CreateTempSubdirectory("rk-acme-existing-");
+        try
+        {
+            var missing = new CertificateOptions { DirectoryUrl = directory.AbsoluteUri, StorageRoot = isolated.FullName };
+            var renewal = new AnvilAcmeService(new FileHttp01ChallengeStore(missing), null!, missing,
+                new CertificateMetadataRepository(new TestHostEnvironment(isolated.FullName), new ConfigurationBuilder().Build()),
+                NullLogger<AnvilAcmeService>.Instance, new AcmeExecution(TimeSpan.FromMilliseconds(30)),
+                _ => throw new InvalidOperationException("No CA connection allowed without the original account."));
+            try
+            {
+                await renewal.IssueAsync(AcmeAccountAccess.ExistingOnly, Guid.NewGuid(), ["fixture.invalid"],
+                    CertificateChallengeType.DirectHttp01, CertificateKeyAlgorithm.EcdsaP256, "fixture@example.test", ct);
+                throw new InvalidOperationException("Missing account accepted.");
+            }
+            catch (CertificateOperationException e) when (e.ProblemCode == "certificate.material_unavailable") { }
+            TestAssert.Assert(!isolated.EnumerateFileSystemInfos().Any(), "Renewal created replacement account state.");
+            Console.WriteLine("PASS missing ACME account denied before CA contact, no replacement key.");
+        }
+        finally { isolated.Delete(true); }
         var retained = new List<Task>();
         var options = new CertificateOptions { DirectoryUrl = "invalid-directory" };
         var facade = new AnvilAcmeService(new FileHttp01ChallengeStore(options), null!, options,
@@ -21,7 +40,7 @@ internal static class AcmeExecutionChecks
             var code = gate.CurrentCode ?? throw new InvalidOperationException("ACME execution did not load.");
             TestAssert.Assert(await result == "unavailable", "Invalid CA directory must stay unavailable.");
             retained.Add(result);
-            var failure = facade.IssueAsync(Guid.NewGuid(), ["fixture.invalid"], CertificateChallengeType.Dns01,
+            var failure = facade.IssueAsync(AcmeAccountAccess.AllowRegistration, Guid.NewGuid(), ["fixture.invalid"], CertificateChallengeType.Dns01,
                 CertificateKeyAlgorithm.EcdsaP256, "fixture@example.test", ct);
             try { await failure; throw new InvalidOperationException("Expected unsupported challenge rejection."); }
             catch (CertificateOperationException error) when (error.ProblemCode == "certificate.challenge_mode_not_available")

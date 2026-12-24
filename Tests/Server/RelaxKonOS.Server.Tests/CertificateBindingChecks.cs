@@ -56,6 +56,28 @@ internal static class CertificateBindingChecks
         await ledger.StartAsync(CancellationToken.None);
         var manager = new CertificateManager(certificates, null!, null!, ledger, registry,
             new CertificateDeploymentRepository(environment, configuration), server, new BindingPrivileges(), new TestApplicationLifetime(), NullLogger<CertificateManager>.Instance);
+        var privateKey = Path.Combine(options.StorageRoot, id.ToString("D"), "versions", metadata.Version, "private.key");
+        using (var current = await certificates.LoadRenewalMaterialAsync(metadata, default))
+            TestAssert.Assert(current?.HasPrivateKey == true, "The original matching private key must be renewable.");
+        using (var mismatched = await certificates.LoadRenewalMaterialAsync(metadata with { FingerprintSha256 = "mismatch" }, default))
+            TestAssert.Assert(mismatched == null, "An inconsistent certificate index enabled renewal.");
+        File.Move(privateKey, privateKey + ".held");
+        try
+        {
+            var visible = await manager.GetAsync(id, default);
+            TestAssert.Assert(visible?.Renewal?.AutomaticEnabled == false, "A missing private key must only disable renewal.");
+            foreach (var automatic in new[] { false, true })
+            {
+                var denied = await manager.RenewAsync(id, Guid.NewGuid().ToString("N"), "fixture", default, automatic);
+                TestAssert.Assert(denied.ProblemCode == "certificate.material_unavailable" && denied.OperationId == Guid.Empty,
+                    "A renewal with missing material reached the operation queue.");
+            }
+            await File.WriteAllTextAsync(privateKey, "not a key");
+            using var invalid = await certificates.LoadRenewalMaterialAsync(metadata, default);
+            TestAssert.Assert(invalid == null, "An unreadable key must not enable renewal.");
+        }
+        finally { File.Move(privateKey + ".held", privateKey, overwrite: true); }
+        Console.WriteLine("PASS certificate missing and malformed key, mismatched index, manual and automatic renewal denied.");
         var unprivilegedManager = new CertificateManager(certificates, null!, null!, ledger, registry,
             new CertificateDeploymentRepository(environment, configuration), server, new UnprivilegedBindingPrivileges(), new TestApplicationLifetime(), NullLogger<CertificateManager>.Instance);
         var created = await unprivilegedManager.CreateSelfSignedAsync("unprivileged-self-signed",
@@ -387,7 +409,7 @@ internal static class CertificateBindingChecks
             return "valid";
         }
 
-        public Task<CertificateMaterial> IssueAsync(Guid certificateId, IReadOnlyList<string> domains, CertificateChallengeType challengeType,
+        public Task<CertificateMaterial> IssueAsync(AcmeAccountAccess access, Guid certificateId, IReadOnlyList<string> domains, CertificateChallengeType challengeType,
             CertificateKeyAlgorithm keyAlgorithm, string contactEmail, CancellationToken ct,
             Func<AcmeOrderIdentity, Task>? recordOrder = null, Func<WebRootChallengeFile, Task>? recordChallenge = null,
             Func<string, Task>? recordCertificateKey = null) => throw new NotSupportedException();

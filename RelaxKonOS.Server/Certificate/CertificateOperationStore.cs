@@ -85,13 +85,14 @@ internal sealed partial class CertificateOperationStore : IHostedService, IDispo
     public void Dispose() => _work.Dispose();
     private void RequireReady()
     { if (!_ready) throw new ModuleUnavailableException("module-load-failed", 30, "Certificate operation startup recovery is not complete."); }
-    internal static IReadOnlyList<Guid> ReadPending(IHostEnvironment environment)
+    internal static IReadOnlyList<Guid> ReadPending(IHostEnvironment environment, bool includeRevocations = false)
     {
         var path = Path.Combine(environment.ContentRootPath, "data", "certificate-operations.json");
         if (Directory.Exists(path)) throw new IOException("Certificate operation ledger path is not a file.");
         if (!File.Exists(path)) return [];
         return (JsonSerializer.Deserialize<PersistedOperation[]>(File.ReadAllText(path), Json) ?? throw new JsonException("Certificate ledger must be an array."))
-            .Where(o => o.State is CertificateOperationState.Queued or CertificateOperationState.Running || o.KestrelRecovery is { Completed: false })
+            .Where(o => o.State is CertificateOperationState.Queued or CertificateOperationState.Running || o.KestrelRecovery is { Completed: false }
+                || includeRevocations && o.Revocation is not null)
             .Select(o => o.OperationId).ToArray();
     }
 

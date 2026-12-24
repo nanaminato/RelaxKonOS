@@ -24,9 +24,11 @@ public sealed class CertificateOperationException(string problemCode, Exception?
     public string ProblemCode { get; } = problemCode;
 }
 
+public enum AcmeAccountAccess { ExistingOnly, AllowRegistration }
+
 public interface IAcmeService
 {
-    Task<CertificateMaterial> IssueAsync(Guid certificateId, IReadOnlyList<string> domains, CertificateChallengeType challengeType,
+    Task<CertificateMaterial> IssueAsync(AcmeAccountAccess access, Guid certificateId, IReadOnlyList<string> domains, CertificateChallengeType challengeType,
         CertificateKeyAlgorithm keyAlgorithm, string contactEmail, CancellationToken cancellationToken,
         Func<AcmeOrderIdentity, Task>? recordOrder = null, Func<WebRootChallengeFile, Task>? recordChallenge = null,
         Func<string, Task>? recordCertificateKey = null);

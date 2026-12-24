@@ -30,11 +30,11 @@ internal sealed class AnvilAcmeService : IAcmeService, IAcmeRenewalInfoProvider
         IHttp01ChallengeStore Store(bool isDirect) => isDirect ? direct : webRoot;
     }
 
-    public Task<CertificateMaterial> IssueAsync(Guid certificateId, IReadOnlyList<string> domains, CertificateChallengeType challengeType,
+    public Task<CertificateMaterial> IssueAsync(AcmeAccountAccess access, Guid certificateId, IReadOnlyList<string> domains, CertificateChallengeType challengeType,
         CertificateKeyAlgorithm keyAlgorithm, string contactEmail, CancellationToken cancellationToken,
         Func<AcmeOrderIdentity, Task>? recordOrder = null, Func<WebRootChallengeFile, Task>? recordChallenge = null,
         Func<string, Task>? recordCertificateKey = null) =>
-        InvokeAsync(acme => acme.IssueAsync(certificateId, domains, challengeType, keyAlgorithm, contactEmail, cancellationToken,
+        InvokeAsync(acme => acme.IssueAsync(access, certificateId, domains, challengeType, keyAlgorithm, contactEmail, cancellationToken,
             recordOrder is null ? null : identity => CheckpointAsync(recordOrder, identity),
             recordChallenge is null ? null : file => CheckpointAsync(recordChallenge, file),
             recordCertificateKey is null ? null : key => CheckpointAsync(recordCertificateKey, key)), cancellationToken);

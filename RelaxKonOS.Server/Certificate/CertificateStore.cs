@@ -3,6 +3,7 @@ using System.Security.Cryptography.X509Certificates;
 using System.Security.Cryptography;
 using System.Text.Json;
 using RelaxKonOS.Protocol.Certificates;
+using RelaxKonOS.Server.Stateless;
 using RelaxKonOS.ServerModule.Certificates.Contracts;
 
 namespace RelaxKonOS.Server.Certificate;
@@ -21,6 +22,7 @@ internal interface ICertificateStore
     Task UpdateRenewalWindowAsync(Guid certificateId, AcmeRenewalWindow? window, CancellationToken cancellationToken);
     Task UpdateRenewalOutcomeAsync(Guid certificateId, DateTimeOffset? renewedAt, string? problemCode, CancellationToken cancellationToken);
     Task UpdateStatusAsync(Guid certificateId, CertificateStatus status, CancellationToken cancellationToken);
+    Task<X509Certificate2?> LoadRenewalMaterialAsync(StoredCertificate expected, CancellationToken cancellationToken);
     Task<X509Certificate2?> LoadCurrentAsync(Guid certificateId, CancellationToken cancellationToken);
     Task<X509Certificate2?> LoadVersionAsync(Guid certificateId, string version, CancellationToken cancellationToken);
     Task<SslStreamCertificateContext?> LoadKestrelVersionAsync(Guid certificateId, string version, CancellationToken cancellationToken,
@@ -145,6 +147,7 @@ internal sealed class FileCertificateStore : ICertificateStore
         if (!File.Exists(path)) return null;
         try
         {
+            if (IsSymbolicLink(path) || new FileInfo(path).Length > 1048576) return null;
             await using var stream = File.OpenRead(path);
             return await JsonSerializer.DeserializeAsync<StoredCertificate>(stream, Json, cancellationToken);
         }
@@ -164,6 +167,43 @@ internal sealed class FileCertificateStore : ICertificateStore
             if (await GetAsync(id, cancellationToken) is { } certificate) results.Add(certificate);
         }
         return results.OrderBy(item => item.PrimaryDomain, StringComparer.OrdinalIgnoreCase).ToArray();
+    }
+
+    public async Task<X509Certificate2?> LoadRenewalMaterialAsync(StoredCertificate expected, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        if (expected.Kind != CertificateKind.Acme || expected.Status == CertificateStatus.Revoked ||
+            string.IsNullOrWhiteSpace(expected.ContactEmail) || string.IsNullOrWhiteSpace(expected.FingerprintSha256))
+            return null;
+        X509Certificate2? certificate = null;
+        try
+        {
+            var current = await ReadMaterialIndexAsync(expected.Id, cancellationToken);
+            if (current == null || current.Id != expected.Id || current.Version != expected.Version ||
+                current.Kind != expected.Kind || current.Status == CertificateStatus.Revoked ||
+                current.ContactEmail != expected.ContactEmail || current.Domains == null || expected.Domains == null ||
+                !current.Domains.SequenceEqual(expected.Domains, StringComparer.OrdinalIgnoreCase) ||
+                current.ChallengeType != expected.ChallengeType || current.KeyAlgorithm != expected.KeyAlgorithm ||
+                !string.Equals(current.FingerprintSha256, expected.FingerprintSha256, StringComparison.OrdinalIgnoreCase))
+                return null;
+
+            certificate = await LoadVersionAsync(expected.Id, expected.Version, cancellationToken);
+            if (certificate == null) return null;
+            var fingerprint = FormatSha256Fingerprint(certificate.RawData);
+            var asset = new CertificateAssetState(fingerprint, expected.Domains, certificate.HasPrivateKey,
+                new HashSet<string>(), current.Kind != CertificateKind.Acme);
+            if (!CertificateIndependenceBoundary.CanRenew(asset) ||
+                !string.Equals(fingerprint, expected.FingerprintSha256, StringComparison.OrdinalIgnoreCase))
+                return null;
+            var result = certificate;
+            certificate = null;
+            return result;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or CryptographicException or ArgumentException)
+        {
+            return null;
+        }
+        finally { certificate?.Dispose(); }
     }
 
     public async Task<X509Certificate2?> LoadCurrentAsync(Guid certificateId, CancellationToken cancellationToken)
@@ -205,11 +245,12 @@ internal sealed class FileCertificateStore : ICertificateStore
         X509Certificate2? leaf = null;
         try
         {
+            if (new FileInfo(privateKey).Length is not (> 0 and <= 1048576) ||
+                new FileInfo(certificate).Length is not (> 0 and <= 1048576)) return null;
             string pem;
             if (expectedChainSha256 is null) pem = File.ReadAllText(certificate);
             else
             {
-                if (new FileInfo(certificate).Length is not (> 0 and <= 1048576)) return null;
                 var chain = File.ReadAllBytes(certificate);
                 if (Convert.ToHexString(SHA256.HashData(chain)) != expectedChainSha256) return null;
                 pem = System.Text.Encoding.UTF8.GetString(chain);
