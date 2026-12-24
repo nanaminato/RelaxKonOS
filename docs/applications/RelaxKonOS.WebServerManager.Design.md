@@ -1,8 +1,31 @@
 # RelaxKonOS WebServerManager / Nginx 集成设计
 
+## 原生站点读取
+
+启用 WebServer 模块后，`GET /api/v1.0/webservers/native` 与 `POST /api/v1.0/webservers/native/discover` 读取当前实例。相同前缀下 `GET /{id}` 核对单个会话引用，`GET /{id}/sites` 展示该实例实际配置可达的 HTTP 站点。请求不接受查询参数，响应禁止缓存。外部修改可在重载前被观察到，主进程在线不证明已加载当前配置。登记表不是此读取的来源。
+
+Linux 系统版 Helper 仅检查系统 nginx.service、/usr/sbin/nginx 与 /etc/nginx 配置树，使用 Debian 布局的默认前缀和配置入口。sites-enabled 可通过单层链接指向同树 sites-available 下的普通文件。读取固定链接和目标，配置图再次核对物理身份及内容。无法确认时报告不完整，不给出可写修订。Helper 仅向 Core 返回脱敏的实例和站点投影。桌面 Web Server Manager 1.2.0 的“原生站点”页使用这个入口。受管部署与网站发布仍有独立记录。
+
+## Linux 系统版域名发布
+
+管理员可为独占的静态站点配置本地策略。默认只读。仅允许在同一个站点的两个明确域名之间切换。当前 `nginx.conf` 的 http 块须仅通过 `include /etc/nginx/conf.d/*.conf` 引入两个文件，每个文件有一个静态 server 块、一个明确 root、一个单值 server_name、一个同端口的 127.0.0.1 监听，无 location。链接只用于观察。对照站点文件名须按序排在目标之前。
+
+`/etc/nginx/relaxkonos-publish.json` 由 root 持有，权限 0600，最多 8192 字节。JSON 对象严格区分大小写，不允许重复或额外字段。
+
+| 字段 | 内容 |
+| --- | --- |
+| Target、Control | 目标与对照的 .conf 文件名，主名仅允许 ASCII 字母、数字、连字符和下划线 |
+| First、Second、DefaultHost | 两个可互换名称及固定对照域名，三者互异 |
+| Port、Path | 1024 到 65535 的整数及静态 HTTP 探测路径，例如 /probe |
+| SiteSha256、ControlSha256 | 两个站点各自返回 200 时验证的正文 SHA-256，使用不同的 64 位小写十六进制字符串 |
+
+官方桌面应用通过 `IExternalAppContext.NativeWebSites` 获取 `INativeWebSites`。观察返回允许的 `previewName` 时仅开放域名字段。控制者通过 POST `/{id}/sites/preview` 评审，确认后以原意图、评审编号和唯一操作编号 POST `/{id}/sites`。提交需要实例范围内的 `NginxConfigurationWrite` 授权。以 GET `/operations/{operationId}` 回查。所有相对路径均基于 `/api/v1.0/webservers/native`。
+
+Helper 在隔离环境运行 nginx -t，复核原始文件身份后原子交换。停服只确认磁盘，不自动启动。在线需验证进程代次、监听归属及变更前后的三个 Host 响应。恢复目录为 `/var/lib/relaxkonos-nginx-recovery`，密钥与加密事务记录需一并保留。若结果未知或要求恢复核对，先核对原编号、配置和实际服务，禁止用新编号重放。
+
 ## P2-02b · 隔离站点评审与提交
 
-以下路由只注册在隔离验收服务。生产切换仍需平台执行器、恢复核验、客户端和包清单同步完成，参见 [P2-02](../platform/RelaxKonOS.StatelessApplications.Design.md)。
+以下完整编辑能力仅在隔离验收服务注册。生产环境仅开放上节列出的子集，参见 [P2-02](../platform/RelaxKonOS.StatelessApplications.Design.md)。
 
 - 实例观察中的 ProcessState 仅描述进程证据。Running 需要唯一主进程代次，Stopped 需要服务管理器确认，Unknown 只读。运行中评审必须包含业务探测与重载，停止实例仅校验磁盘。进程存在不代表已加载当前修订。
 - POST `/{id}/sites/directory-reference` 将服务器文件选择器选定的目录换为有效期十分钟的 RootRef。目录必须位于执行端已获发布许可的范围内，且调用方拥有文件读取、列举和写入授权。服务端按当前系统身份核验目录，不自动授予 ACL。切换实例或会话、替换目录、撤权或进程重启后需重新选择。评审不能晚于引用到期。
@@ -11,9 +34,9 @@
 - GET `/operations/{operationId}` 在主机、主体、工作区、应用和执行身份范围内查询 SiteChangeResult。重复提交已登记的进行中请求返回 202 和 Location，同号异内容返回 409。响应丢失后先查询，查无结果不能证明未执行。
 - Switched、ValidationPassed、ReloadConfirmed、ProbePassed 记录候选配置的执行证据，空值表示没有确认。Restored 表示补偿完成，DiskVerified 表示停止实例仅通过磁盘验证。Unconfirmed 与 RecoveryRequired 均保留屏障，客户端按 Outcome 判断结果，不能只看 HTTP 状态码。
 
-隔离桌面视图通过 INativeWebSites 消费 WebServerSiteObservation。完整观察中的 preview 动作允许选择变更，直接写入仍受禁。单次可修改一个明确字段、提交一个静态站点模板或删除一个独立块。桌面能力代理使用服务器文件选择器，仅把短期引用传给编辑器。评审展示行号、脱敏差异、重载要求和截止时间，改动草稿后须再次评审。
+桌面视图通过 INativeWebSites 消费 WebServerSiteObservation。完整观察中的 preview 动作允许选择变更，直接写入仍受禁。单次可修改一个明确字段、提交一个静态站点模板或删除一个独立块。桌面能力代理使用服务器文件选择器，仅把短期引用传给编辑器。评审展示行号、脱敏差异、重载要求和截止时间，改动草稿后须再次评审。
 
-提交时生成操作号。连接中断后只查该号，未确认时锁定编辑。当前窗口在同一授权上下文切换实例时保留各自待查操作号，关闭或撤销授权时清除。冲突后保留文本草稿并取消目标选择。提交后的重新观察失败时旧列表显示原观察时间，禁用编辑。生产发布目录策略、跨窗口恢复和生产注册仍待接入。
+提交时生成操作号。连接中断后只查该号，未确认时锁定编辑。当前窗口在同一授权上下文切换实例时保留各自待查操作号，关闭或撤销授权时清除。冲突后保留文本草稿并取消目标选择。提交后的重新观察失败时旧列表显示原观察时间，禁用编辑。生产仅支持上节限定域名操作。目录选择、跨窗口恢复和其他原生写入尚未接入生产。
 
 ## P2-02a · 首站引导核验
 
@@ -1231,20 +1254,19 @@ POST /api/v1.0/webservers/{id}/reload
 站点：
 
 ```text
-GET    /api/v1.0/webservers/{id}/sites
-POST   /api/v1.0/webservers/{id}/sites
-DELETE /api/v1.0/webservers/{id}/sites/{siteId}
+GET    /api/v1.0/webservers/{id}/publication-records
+POST   /api/v1.0/webservers/{id}/publication-records/preview
+POST   /api/v1.0/webservers/{id}/publication-records/commit
 ```
 
----
+### 受管发布记录
 
-当前站点创建/更新共用 POST，直接返回 `WebServerSiteDto`；删除返回 204。站点写入没有长任务 ID 或服务端幂等重放能力。客户端连接中断后必须回读站点定义、运行状态与配置检查，不把站点缺失或字段一致当原请求成功，也不伪造操作 ID。
+受管发布描述平台生成的配置及其版本。原生站点清单独立读取。桌面 SDK 使用 `ListPublicationsAsync`、`PreviewPublicationAsync`、`CommitPublicationAsync`。
 
-创建请求的 `expectedUpdatedAt` 为 null；可省略 ID 由名称生成，也可提供稳定 ID。更新必须提供已读站点的完整 `updatedAt`（保留亚毫秒精度）。DELETE 正文为 `{ "expectedUpdatedAt": "<已读原时间戳>" }`。
-
-Provider 在站点变更锁内、任何配置/include/权限副作用之前比较版本：创建撞 ID 返回 `webserver.site_already_exists`，更新/删除版本失配或目标消失返回 409 `webserver.site_changed`，不覆盖更新后的定义，也不把更新当新建。成功更新的时间戳严格递增；站点元数据损坏或不可读时拒绝写入，不能当空目录覆盖。
-
-桌面与 Android 均发送该当前契约；网站发布、应用部署代理联动也带原版本。失败补偿仅能恢复它自己刚写入的版本，不能覆盖其后其他客户端的更新。默认读写不添加旧时间戳格式、无版本更新入口或旧路由。
+1. 读取 `records` 与联合修订 `revision`。服务核对可执行文件身份、配置图、锚点、发布目录包含的文件集合、逐字渲染结果、挑战配置和记录版本。原生文件不符或无法核实时，仍可查看可读取的发布记录，修订为空。缺少发布记录不能接管已有文件。
+2. 评审提交 `expectedRevision`。创建或更新附 `definition`。创建时 `expectedUpdatedAt` 留空，更新需传原始站点 ID 与完整更新时间。撤回只附 `withdrawId` 和 `withdrawUpdatedAt`。评审结果绑定登录作用域、实例、完整意图、站点 ID、名称、目录授权影响及五分钟截止时间。
+3. 提交 `intent`、`review` 与 `confirmed: true`。在实例变更锁内重新核对当前身份、提权、原生图与记录。缺少修订返回 428，旧修订、评审不匹配或版本冲突返回 409。成功返回 `siteId`、`record` 和 `withdrawn`。撤回仅移除生成配置及记录，保留内容目录和证书。
+4. 受管发布没有长任务 ID 或幂等重放。失联后需核对记录、原生文件和实际服务。不能以记录缺失或字段相同证明原请求成功。网站发布和应用部署代理仍在服务内部传递原始版本，补偿只允许处理自己写入的版本。
 
 ## 24. 创建可组合站点流程
 

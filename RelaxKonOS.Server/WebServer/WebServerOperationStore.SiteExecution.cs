@@ -28,6 +28,31 @@ internal sealed partial class WebServerOperationStore
 {
     private static string Digest(ReadOnlySpan<byte> bytes) => Convert.ToHexStringLower(SHA256.HashData(bytes));
 
+    // The Helper holds its own durable pending barrier across Core restarts. Serialize dispatch
+    // with existing integration writes and drain the original RPC before releasing this lease.
+    internal async Task<IResult> DispatchNativeSiteAsync(Guid id, Func<CancellationToken, Task<IResult>> dispatch,
+        CancellationToken ct)
+    {
+        using var work = await _workOwner.AdmitAsync(ct);
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, work.Token);
+        await NginxWebServerManager.IntegrationGate.WaitAsync(linked.Token);
+        try
+        {
+            await _gate.WaitAsync(linked.Token);
+            try
+            {
+                RequireReady();
+                if (_operations.ContainsKey(id) || _operations.Values.Any(item =>
+                    item.State is WebServerOperationState.Queued or WebServerOperationState.Running
+                    || item.ProblemCode is NativeRecoveryRequired or IntegrationCleanupRequired))
+                    throw new InvalidOperationException("nginx.busy");
+            }
+            finally { _gate.Release(); }
+            return await dispatch(linked.Token);
+        }
+        finally { NginxWebServerManager.IntegrationGate.Release(); }
+    }
+
     internal async Task<NativeSiteCheckpoint> ExecuteSiteAsync(Guid id, string actor, string instance,
         SiteChangeIntent intent, string review, Func<CancellationToken, Task<NginxPlannedChange>> evaluate,
         INativeSiteExecution execution, CancellationToken ct)

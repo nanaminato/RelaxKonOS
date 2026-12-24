@@ -1,4 +1,8 @@
 using System.Security.Claims;
+using System.Text.Json;
+using RelaxKonOS.Protocol.Privileged;
+using RelaxKonOS.Server.Privileged;
+using RelaxKonOS.Server.UserExecution;
 using Microsoft.AspNetCore.Authorization;
 using RelaxKonOS.Server.Files;
 using RelaxKonOS.Protocol.Common;
@@ -16,7 +20,8 @@ internal interface INginxInstanceDiscovery
 }
 
 internal sealed class NginxReadSession(ObservationScopeFactory scopes, SessionValidityService sessions,
-    INginxInstanceDiscovery discovery, NginxSiteObservation presenter, IAuthorizationService authorization)
+    INginxInstanceDiscovery discovery, NginxSiteObservation presenter, IAuthorizationService authorization,
+    IPrivilegedOperationTransport? helper = null)
 {
     internal async Task<ObservationScope?> CaptureAsync(ClaimsPrincipal principal, CancellationToken ct)
     {
@@ -29,10 +34,56 @@ internal sealed class NginxReadSession(ObservationScopeFactory scopes, SessionVa
         && value.StartsWith("ni_", StringComparison.Ordinal)
         && value.AsSpan(3).IndexOfAnyExcept("0123456789abcdef") < 0;
 
+    private async Task<IResult> SystemAsync(ObservationScope scope, ClaimsPrincipal principal, string? id,
+        bool sites, CancellationToken ct)
+    {
+        NginxNativeSample? sample = null;
+        if (OperatingSystem.IsLinux())
+        {
+            try
+            {
+                var result = await helper!.ExecuteAsync(new(PrivilegedOperationKind.NginxObserveSites,
+                    OperationId: Guid.NewGuid(), NginxScope: Convert.ToHexStringLower(presenter.Session(scope))), ct);
+                if (result.Success && result.ExitCode == 0 && result.Version == PrivilegedOperationProtocol.Version
+                    && result.ProblemCode == PrivilegedProblemCode.None && result.NginxInventory is { } inventory)
+                {
+                    inventory.OnDeserialized();
+                    sample = inventory;
+                }
+            }
+            catch (Exception e) when (!ct.IsCancellationRequested && e is IOException or JsonException
+                or TimeoutException or OperationCanceledException) { }
+        }
+        ct.ThrowIfCancellationRequested();
+        if (scope != await CaptureAsync(principal, ct)) return Results.Forbid();
+        if (sample == null)
+        {
+            const string source = "nginx.instances";
+            return id != null ? Results.StatusCode(StatusCodes.Status503ServiceUnavailable)
+                : Results.Ok(new Observation<WebServerInstanceItem>(ObservationSummary.Create(DateTimeOffset.UtcNow,
+                    [new(source, ObservationSourceStatus.Failed, [new(source, "nginx.inventory_unavailable", true)])]), []));
+        }
+        if (id == null) return Results.Ok(sample.Instances);
+        if (!sample.Sites.TryGetValue(id, out var graph))
+            return sample.Instances.Summary.Outcome == ObservationOutcome.Complete ? Results.NotFound()
+                : Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
+        if (sites && !(await authorization.AuthorizeAsync(principal, FileAuthorizationPolicies.Write)).Succeeded)
+            graph = graph with { Items = graph.Items.Select(row => row with
+                { Actions = row.Actions.Where(a => a.Action != "previewName").ToArray() }).ToArray() };
+        if (scope != await CaptureAsync(principal, ct)) return Results.Forbid();
+        return sites ? Results.Ok(graph) : Results.Ok(new Observation<WebServerInstanceItem>(
+            sample.Instances.Summary, sample.Instances.Items.Where(i => i.InstanceRef == id).ToArray()));
+    }
+
+    private bool UseHelper(ObservationScope scope) => helper != null
+        && (OperatingSystem.IsLinux() || !ServerProcessIdentity.Matches(scope.Execution!.Identity));
+
     internal async Task<IResult> ListAsync(ClaimsPrincipal principal, CancellationToken ct, string? instanceRef = null)
     {
         var scope = await CaptureAsync(principal, ct);
         if (scope == null) return Results.Forbid();
+        if (instanceRef != null && !ValidInstanceRef(instanceRef)) return Results.NotFound();
+        if (UseHelper(scope)) return await SystemAsync(scope, principal, instanceRef, false, ct);
         var result = await discovery.ObserveAsync(scope, ct);
         ct.ThrowIfCancellationRequested();
         if (scope != await CaptureAsync(principal, ct)) return Results.Forbid();
@@ -62,6 +113,7 @@ internal sealed class NginxReadSession(ObservationScopeFactory scopes, SessionVa
         if (!ValidInstanceRef(instanceRef)) return Results.NotFound();
         var scope = await CaptureAsync(principal, ct);
         if (scope == null) return Results.Forbid();
+        if (UseHelper(scope)) return await SystemAsync(scope, principal, instanceRef, true, ct);
         var before = await discovery.ObserveAsync(scope, ct);
         var selected = before.Items.SingleOrDefault(i => presenter.InstanceRef(scope, i) == instanceRef);
         if (selected == null) return Results.NotFound();
@@ -81,7 +133,7 @@ internal sealed class NginxReadSession(ObservationScopeFactory scopes, SessionVa
                 Revision = null,
                 Outcome = graph.Outcome == ObservationOutcome.Complete ? ObservationOutcome.Partial : graph.Outcome
             };
-        var mayReview = (await authorization.AuthorizeAsync(principal, FileAuthorizationPolicies.Write)).Succeeded;
+        var mayReview = helper == null && (await authorization.AuthorizeAsync(principal, FileAuthorizationPolicies.Write)).Succeeded;
         if (scope != await CaptureAsync(principal, ct)) return Results.Forbid();
         var response = presenter.Project(scope, selected, graph, ct, mayReview);
         ct.ThrowIfCancellationRequested();

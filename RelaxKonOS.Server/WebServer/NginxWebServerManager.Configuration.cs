@@ -1,3 +1,4 @@
+using static RelaxKonOS.Server.WebServer.Native.NginxFieldValidation;
 using RelaxKonOS.Protocol.Installations;
 using RelaxKonOS.Server.Installations;
 using System.Diagnostics;
@@ -23,7 +24,7 @@ internal sealed partial class NginxWebServerManager
 
     private async Task<string?> WriteSiteConfigurationAsync(WebServerDto instance, WebServerSiteDto site, CancellationToken cancellationToken,
         WebServerSiteDto? previousSite = null, Func<WebServerSiteDto, string, Guid>? recordTrackedBinding = null,
-        bool preserveUnverifiedReload = false)
+        bool preserveUnverifiedReload = false, bool requireAbsent = false)
     {
         var directory = GetSitesDirectory(instance);
         if (directory is null) return "webserver.site_save_failed";
@@ -60,6 +61,11 @@ internal sealed partial class NginxWebServerManager
         {
             var testProblem = await TestConfigurationAsync(instance, cancellationToken);
             if (testProblem is not null) return testProblem;
+            if (requireAbsent && (hadExisting || !IsAbsent(config)))
+                throw new WebServerSiteConflictException("webserver.site_changed");
+            if (previousSite != null && (!hadExisting || !IsRelaxKonOsSiteConfig(config)
+                || !await MatchesRecordAsync(directory, previousSite, cancellationToken)))
+                throw new WebServerSiteConflictException("webserver.site_changed");
             if (hadExisting && !await MoveNginxFileAsync(config, backup, overwrite: reuseBackup, cancellationToken)) return "webserver.site_save_failed";
             if (!await MoveNginxFileAsync(stage, config, overwrite: false, cancellationToken)) return "webserver.site_save_failed";
             if (reloadId is { } tracked)

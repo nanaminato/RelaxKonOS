@@ -126,23 +126,23 @@ internal static partial class NginxNativeChecks
         await app.StartAsync();
         using var client = new HttpClient { BaseAddress = new Uri(app.Urls.Single()) };
         var json = RelaxKonOsJsonOptions.Default;
-        using var discovered = await client.PostAsync(WebServerApiRoutes.Discover, null);
+        using var discovered = await client.PostAsync(WebServerApiRoutes.NativeDiscover, null);
         discovered.EnsureSuccessStatusCode();
         var raw = await discovered.Content.ReadAsStringAsync();
         var inventory = JsonSerializer.Deserialize<Observation<WebServerInstanceItem>>(raw, json)!;
-        var list = await client.GetFromJsonAsync<Observation<WebServerInstanceItem>>(WebServerApiRoutes.WebServers, json);
+        var list = await client.GetFromJsonAsync<Observation<WebServerInstanceItem>>(WebServerApiRoutes.Native, json);
         var detail = await client.GetFromJsonAsync<Observation<WebServerInstanceItem>>(
-            WebServerApiRoutes.ById.Replace("{id}", reference), json);
+            WebServerApiRoutes.NativeById.Replace("{id}", reference), json);
         TestAssert.Assert(!raw.Contains(Path.GetFileName(root), StringComparison.Ordinal)
             && inventory.Items.Single().ProcessState == WebServerProcessState.Stopped
             && inventory.Items.Single().InstanceRef == reference && list!.Items.Single().InstanceRef == reference
             && detail!.Items.Single().InstanceRef == reference, "HTTP discovery, list and detail use the same private reference.");
-        var sitesRoute = WebServerApiRoutes.Sites.Replace("{id}", reference);
+        var sitesRoute = WebServerApiRoutes.NativeSites.Replace("{id}", reference);
         var sites = await client.GetFromJsonAsync<WebServerSiteObservation>(sitesRoute, json);
         TestAssert.Assert(sites!.Summary.Outcome == ObservationOutcome.Complete && sites.CreateTargetRef == null
             && sites.Items.Single().Actions.Single(a => a.Action == "preview").Availability == ActionAvailability.Denied
             && sites.Items.Single().Listeners.Single().Value == "8000", "HTTP finds native listeners without platform metadata.");
-        using var obsolete = await client.GetAsync(WebServerApiRoutes.Sites.Replace("{id}", new string('a', 32)));
+        using var obsolete = await client.GetAsync(WebServerApiRoutes.NativeSites.Replace("{id}", new string('a', 32)));
         using var write = await client.PostAsync(sitesRoute, null);
         TestAssert.Assert(obsolete.StatusCode == HttpStatusCode.NotFound && write.StatusCode == HttpStatusCode.BadRequest,
             "Old executable identifiers and unreviewed writes cannot enter the isolated reader.");
@@ -169,7 +169,7 @@ internal static partial class NginxNativeChecks
         authority.Drift = false;
         identity.AddClaim(new("jti", Guid.NewGuid().ToString()));
         var request = new ApplySiteChangeRequest(Guid.NewGuid(), result!.ReviewId, intent);
-        var query = WebServerApiRoutes.Operations.Replace("{operationId}", request.OperationId.ToString());
+        var query = WebServerApiRoutes.NativeOperations.Replace("{operationId}", request.OperationId.ToString());
         elevations.Grant(user, HostElevationCapability.NginxConfigurationWrite, "other", false, "fixture");
         using var denied = await client.PostAsJsonAsync(sitesRoute, request, json);
         TestAssert.Assert(denied.StatusCode == HttpStatusCode.Forbidden && executions.Target.Calls.Count == 0,
@@ -236,7 +236,7 @@ internal static partial class NginxNativeChecks
         async Task<HttpResponseMessage> DeleteAsync(string site)
         {
             using var message = new HttpRequestMessage(HttpMethod.Delete,
-                WebServerApiRoutes.SiteById.Replace("{id}", reference).Replace("{siteId}", site))
+                WebServerApiRoutes.NativeSiteById.Replace("{id}", reference).Replace("{siteId}", site))
                 { Content = JsonContent.Create(deleteRequest, options: json) };
             return await client.SendAsync(message);
         }

@@ -7,6 +7,12 @@ public static class WebServerApiRoutes
 {
     private const string V1 = RelaxKonOsEndpoints.ApiVersionPrefix;
     public const string WebServers = $"/{V1}/webservers";
+    public const string Native = WebServers + "/native";
+    public const string NativeDiscover = Native + DiscoverPattern;
+    public const string NativeById = Native + ByIdPattern;
+    public const string NativeSites = Native + SitesPattern;
+    public const string NativeSiteById = Native + SiteByIdPattern;
+    public const string NativeOperations = Native + "/operations/{operationId}";
     public const string CurrentNginx = $"{WebServers}/current-nginx";
     public const string CurrentNginxPattern = "/current-nginx";
     public const string CollectionPattern = "";
@@ -30,13 +36,14 @@ public static class WebServerApiRoutes
     public const string LifecyclePattern = "/{id}/lifecycle/{action}";
     public const string Reload = $"{WebServers}/{{id}}/reload";
     public const string ReloadPattern = "/{id}/reload";
-    public const string Sites = $"{WebServers}/{{id}}/sites";
-    public const string SiteDirectory = Sites + "/directory-reference";
+    public const string Publications = $"{WebServers}/{{id}}/publication-records";
+    public const string PublicationReview = Publications + "/preview";
+    public const string PublicationCommit = Publications + "/commit";
+    public const string SiteDirectory = NativeSites + "/directory-reference";
     public const string SiteDirectoryPattern = SitesPattern + "/directory-reference";
-    public const string SitePreview = Sites + "/preview";
+    public const string SitePreview = NativeSites + "/preview";
     public const string SitePreviewPattern = SitesPattern + "/preview";
     public const string SitesPattern = "/{id}/sites";
-    public const string SiteById = $"{WebServers}/{{id}}/sites/{{siteId}}";
     public const string SiteByIdPattern = "/{id}/sites/{siteId}";
     public const string Operations = $"{WebServers}/operations/{{operationId}}";
     public const string OperationsPattern = "/operations/{operationId:guid}";

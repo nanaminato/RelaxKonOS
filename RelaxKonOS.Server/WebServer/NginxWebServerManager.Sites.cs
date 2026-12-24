@@ -1,3 +1,4 @@
+using static RelaxKonOS.Server.WebServer.Native.NginxFieldValidation;
 using RelaxKonOS.Protocol.Installations;
 using RelaxKonOS.Server.Installations;
 using System.Diagnostics;
@@ -31,7 +32,7 @@ internal sealed partial class NginxWebServerManager
 
     internal async Task<WebServerSiteDto?> UpsertSiteAsync(string instanceId, UpsertWebServerSiteRequest request,
         Guid? bootstrapOperationId, CancellationToken cancellationToken,
-        Func<WebServerSiteDto, string, Guid>? recordTrackedBinding = null)
+        Func<WebServerSiteDto, string, Guid>? recordTrackedBinding = null, PublicationFence? fence = null)
     {
         var instance = (await DiscoverAsync(cancellationToken)).FirstOrDefault(candidate => candidate.Id == instanceId);
         if (instance is null)
@@ -63,6 +64,7 @@ internal sealed partial class NginxWebServerManager
             if (await operations.HasPendingConfigurationBarrierAsync(instance.Id, cancellationToken))
                 throw new WebServerSiteApplyException("webserver.site_save_failed");
             var sites = (await ReadSiteMetadataAsync(instance, cancellationToken)).ToList();
+            if (fence != null) await RequirePublicationAsync(instance, sites, fence, cancellationToken);
             var index = sites.FindIndex(item => item.Id == site.Id);
             WebServerSiteConcurrency.RequireCurrent(index >= 0 ? sites[index] : null, request.ExpectedUpdatedAt);
             var config = Path.Combine(directory, site.Id + ".conf");
@@ -119,7 +121,7 @@ internal sealed partial class NginxWebServerManager
                     throw new WebServerSiteConflictException("website.recheck_required");
                 cancellationToken.ThrowIfCancellationRequested();
             }
-            var applyProblem = await WriteSiteConfigurationAsync(instance, site, cancellationToken, index >= 0 ? sites[index] : null, recordTrackedBinding);
+            var applyProblem = await WriteSiteConfigurationAsync(instance, site, cancellationToken, index >= 0 ? sites[index] : null, recordTrackedBinding, requireAbsent: fence != null && index < 0);
             if (applyProblem is not null)
             {
                 logger.LogWarning("Nginx site save failed before metadata was committed. InstanceId={InstanceId}, SiteId={SiteId}, Problem={Problem}, SitesDirectory={SitesDirectory}", instance.Id, site.Id, applyProblem, directory);
@@ -139,7 +141,11 @@ internal sealed partial class NginxWebServerManager
         finally { IntegrationGate.Release(); }
     }
 
-    public async Task<bool?> DeleteSiteAsync(string instanceId, string siteId, DeleteWebServerSiteRequest request, CancellationToken cancellationToken)
+    public Task<bool?> DeleteSiteAsync(string instanceId, string siteId, DeleteWebServerSiteRequest request, CancellationToken cancellationToken) =>
+        DeleteSiteAsync(instanceId, siteId, request, cancellationToken, null);
+
+    internal async Task<bool?> DeleteSiteAsync(string instanceId, string siteId, DeleteWebServerSiteRequest request,
+        CancellationToken cancellationToken, PublicationFence? fence)
     {
         var instance = (await DiscoverAsync(cancellationToken)).FirstOrDefault(candidate => candidate.Id == instanceId);
         if (instance is null || instance.ManagementMode is not (WebServerManagementMode.Integrated or WebServerManagementMode.Managed) || !SiteIdPattern().IsMatch(siteId)) return null;
@@ -150,11 +156,12 @@ internal sealed partial class NginxWebServerManager
         {
             if (await operations.HasPendingConfigurationBarrierAsync(instance.Id, cancellationToken)) return null;
             var sites = (await ReadSiteMetadataAsync(instance, cancellationToken)).ToList();
+            if (fence != null) await RequirePublicationAsync(instance, sites, fence, cancellationToken);
             var existing = sites.SingleOrDefault(site => site.Id == siteId);
             WebServerSiteConcurrency.RequireCurrent(existing, request.ExpectedUpdatedAt);
             if (!sites.RemoveAll(site => site.Id == siteId).Equals(1)) return false;
             var config = Path.Combine(directory, $"{siteId}.conf");
-            if (!IsRelaxKonOsSiteConfig(config)) return null;
+            if (!IsRelaxKonOsSiteConfig(config) || existing is null || !await MatchesRecordAsync(directory, existing, cancellationToken)) return null;
             var backup = config + ".rollback";
             if (!await MoveNginxFileAsync(config, backup, overwrite: false, cancellationToken)) return null;
             try

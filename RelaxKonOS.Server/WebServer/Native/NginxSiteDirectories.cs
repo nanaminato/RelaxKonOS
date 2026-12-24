@@ -18,8 +18,6 @@ internal interface INginxDirectoryPolicy
     Task<NginxDirectorySource?> AuthorizedRootsAsync(ObservationScope scope, NginxInstance target, CancellationToken ct);
 }
 
-internal sealed record NginxDirectoryBinding(string Path, string Stamp, DateTimeOffset ExpiresAtUtc);
-
 // One per process. The instance reference is already signed for this host, principal,
 // workspace, effective OS identity, device and session. Never persist plaintext picker paths.
 internal sealed class NginxDirectoryTokens

@@ -25,7 +25,7 @@ internal static class NginxRouteChecks
             && checks.DistinctBy(c => (c.Host, c.Port, c.Path, c.IPv6, Tls: c.Before.CertificateHash != null)).Count() == checks.Count
             && checks.All(c => c.Port is >= 1 and <= 65535 && c.Host == c.Host.ToLowerInvariant()
                 && c.Host.All(char.IsAscii) && Uri.CheckHostName(c.Host) == UriHostNameType.Dns
-                && NginxWebServerManager.IsValidServerName(c.Host)
+                && NginxFieldValidation.IsValidServerName(c.Host)
                 && c.Path is { Length: > 0 and <= 1024 } && c.Path[0] == '/'
                 && c.Path.All(ch => char.IsAsciiLetterOrDigit(ch) || ch is '/' or '.' or '-' or '_')
                 && !c.Path.Contains("//") && !c.Path.Split('/').Any(s => s is "." or "..")

@@ -85,7 +85,7 @@ internal sealed record NginxSiteProjection(ObservationOutcome Outcome, IReadOnly
                     case "root" when field.Children == null && d.Arguments.Count == 1:
                         break;
                     case "listen" when field.Children == null && d.Arguments.Count == 1:
-                        if (!NginxDocumentPatch.TryListenPort(d.Arguments[0].Value, out _))
+                        if (!NginxListener.TryListenPort(d.Arguments[0].Value, out _))
                             reasons.Add("nginx.complex_listen");
                         break;
                     case "location" when field.Children != null:

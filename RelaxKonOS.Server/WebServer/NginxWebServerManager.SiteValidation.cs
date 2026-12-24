@@ -1,3 +1,4 @@
+using static RelaxKonOS.Server.WebServer.Native.NginxFieldValidation;
 using RelaxKonOS.Protocol.Installations;
 using RelaxKonOS.Server.Installations;
 using System.Diagnostics;
@@ -76,35 +77,6 @@ internal sealed partial class NginxWebServerManager
             hasLocalCertificate ? certificatePath : null, hasLocalCertificate ? privateKeyPath : null);
         return true;
     }
-
-    internal static bool TryNormalizeRootPath(string? supplied, out string? root, bool requireAccessibleDirectory)
-    {
-        root = null;
-        if (string.IsNullOrWhiteSpace(supplied)) return true;
-        try
-        {
-            if (!Path.IsPathFullyQualified(supplied.Trim())) return false;
-            var fullPath = Path.GetFullPath(supplied.Trim());
-            // The privileged ACL operation validates existence and symlinks before granting access.
-            // A restricted parent may hide an otherwise valid directory from the Server until then.
-            if ((requireAccessibleDirectory && (!Directory.Exists(fullPath) || IsSymbolicLink(fullPath))) || fullPath.Any(char.IsControl)
-                || fullPath.IndexOfAny([' ', '\t', '"', '\'', ';', '#', '{', '}', '$']) >= 0) return false;
-            root = fullPath;
-            return true;
-        }
-        catch (Exception) when (supplied is not null) { return false; }
-    }
-
-    internal static bool TryNormalizeUpstream(string? supplied, out string upstream)
-    {
-        upstream = string.Empty;
-        if (!Uri.TryCreate(supplied?.Trim(), UriKind.Absolute, out var uri) || uri.Scheme is not ("http" or "https")
-            || !string.IsNullOrEmpty(uri.UserInfo) || !string.IsNullOrEmpty(uri.Fragment)) return false;
-        upstream = uri.GetComponents(UriComponents.SchemeAndServer | UriComponents.PathAndQuery, UriFormat.UriEscaped).TrimEnd('/');
-        return true;
-    }
-
-    internal static bool IsValidRoutePath(string value) => RoutePathPattern().IsMatch(value);
 
     /// <summary>
     /// Nginx accepts duplicate server names on a listener with only a warning, then silently

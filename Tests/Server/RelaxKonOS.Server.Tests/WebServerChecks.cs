@@ -2,10 +2,8 @@ internal static class WebServerChecks
 {
 internal static void VerifyStaticSiteRootValidation()
 {
-    var normalize = typeof(NginxWebServerManager).GetMethod("TryNormalizeRootPath", BindingFlags.Static | BindingFlags.NonPublic)
-        ?? throw new InvalidOperationException("Static-site root validator was not found.");
-    bool Accepts(string? path, bool requireAccessibleDirectory)
-        => (bool)normalize.Invoke(null, [path, null, requireAccessibleDirectory])!;
+    bool Accepts(string? path, bool requireAccessibleDirectory) =>
+        RelaxKonOS.Server.WebServer.Native.NginxFieldValidation.TryNormalizeRootPath(path, out _, requireAccessibleDirectory);
     var unavailable = Path.Combine(Path.GetTempPath(), "relaxkon-unavailable-" + Guid.NewGuid().ToString("N"));
     TestAssert.Assert(Accepts(unavailable, false), "Directory visibility must be deferred until the privileged grant.");
     TestAssert.Assert(!Accepts(unavailable, true), "A missing directory without an ACL grant must be rejected.");
@@ -197,13 +195,12 @@ internal static async Task VerifyDeploymentAndNginxSnapshotsAsync(string root)
         TestAssert.Assert(!(bool)isPosixProcessAlive.Invoke(null, [int.MaxValue])!, "A non-existent Linux process was reported as alive.");
     }
 
-    var validServerName = typeof(NginxWebServerManager).GetMethod("IsValidServerName", BindingFlags.Static | BindingFlags.NonPublic)
-        ?? throw new InvalidOperationException("Nginx server-name validator was not found.");
-    TestAssert.Assert((bool)validServerName.Invoke(null, ["192.0.2.10"])!, "IPv4 addresses were rejected as Nginx server names.");
-    TestAssert.Assert((bool)validServerName.Invoke(null, ["2001:db8::10"])!, "IPv6 addresses were rejected as Nginx server names.");
-    TestAssert.Assert((bool)validServerName.Invoke(null, ["localhost"])!, "The explicit localhost development binding was rejected.");
-    TestAssert.Assert(!(bool)validServerName.Invoke(null, ["internal-service"])!, "An arbitrary single-label host name was accepted.");
-    TestAssert.Assert(!(bool)validServerName.Invoke(null, ["example.com; return 200"])!, "Unsafe Nginx server name was accepted.");
+    static bool ValidName(string value) => RelaxKonOS.Server.WebServer.Native.NginxFieldValidation.IsValidServerName(value);
+    TestAssert.Assert(ValidName("192.0.2.10"), "IPv4 addresses were rejected as Nginx server names.");
+    TestAssert.Assert(ValidName("2001:db8::10"), "IPv6 addresses were rejected as Nginx server names.");
+    TestAssert.Assert(ValidName("localhost"), "The explicit localhost development binding was rejected.");
+    TestAssert.Assert(!ValidName("internal-service"), "An arbitrary single-label host name was accepted.");
+    TestAssert.Assert(!ValidName("example.com; return 200"), "Unsafe Nginx server name was accepted.");
 
     var isNginxProcessName = typeof(NginxWebServerManager).GetMethod("IsNginxProcessName", BindingFlags.Static | BindingFlags.NonPublic)
         ?? throw new InvalidOperationException("Nginx process-name matcher was not found.");

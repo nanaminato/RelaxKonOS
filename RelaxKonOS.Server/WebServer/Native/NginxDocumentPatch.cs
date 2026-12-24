@@ -19,29 +19,20 @@ internal sealed record NginxDocumentPatch(NginxOrigin Origin, ReadOnlyMemory<byt
     }
 
     internal static string Domain(string value) =>
-        NginxWebServerManager.IsValidServerName(Literal(value)) ? value : throw new InvalidDataException("nginx.invalid_name");
+        NginxFieldValidation.IsValidServerName(Literal(value)) ? value : throw new InvalidDataException("nginx.invalid_name");
 
     internal static string Port(int value) => value is >= 1 and <= 65535
         ? value.ToString(CultureInfo.InvariantCulture) : throw new InvalidDataException("nginx.invalid_port");
 
-    internal static bool TryListenPort(string listener, out ushort port)
-    {
-        port = 0;
-        var separator = listener.LastIndexOf(':');
-        if (separator >= 0 && listener[..separator] is not ("127.0.0.1" or "[::1]")) return false;
-        return ushort.TryParse(listener.AsSpan(separator + 1), NumberStyles.None, CultureInfo.InvariantCulture, out port)
-            && port > 0;
-    }
-
     internal static NginxReplacement ChangePort(NginxWord listener, int port)
     {
-        if (!TryListenPort(listener.Value, out _)) throw new InvalidDataException("nginx.complex_listen");
+        if (!NginxListener.TryListenPort(listener.Value, out _)) throw new InvalidDataException("nginx.complex_listen");
         return new(listener, listener.Value[..(listener.Value.LastIndexOf(':') + 1)] + Port(port));
     }
 
     internal static string Root(string authorized)
     {
-        if (!NginxWebServerManager.TryNormalizeRootPath(authorized, out var path, requireAccessibleDirectory: true)
+        if (!NginxFieldValidation.TryNormalizeRootPath(authorized, out var path, requireAccessibleDirectory: true)
             || path == null || Path.GetDirectoryName(path) == null || path != authorized)
             throw new InvalidDataException("nginx.invalid_root");
         return Literal(path.Replace(Path.DirectorySeparatorChar, '/'));
@@ -49,7 +40,7 @@ internal sealed record NginxDocumentPatch(NginxOrigin Origin, ReadOnlyMemory<byt
 
     internal static string Upstream(string value)
     {
-        if (!NginxWebServerManager.TryNormalizeUpstream(Literal(value), out _)
+        if (!NginxFieldValidation.TryNormalizeUpstream(Literal(value), out _)
             || value.Contains('?') || value.Contains('@')) throw new InvalidDataException("nginx.invalid_proxy");
         return value; // Preserve the trailing slash: proxy_pass URI semantics depend on it.
     }
@@ -63,7 +54,7 @@ internal sealed record NginxDocumentPatch(NginxOrigin Origin, ReadOnlyMemory<byt
         foreach (var field in site.Names.Concat(site.Roots).Concat(site.Listeners))
             foreach (var word in field.Directive.Arguments) allowed.Add(word);
         foreach (var location in site.Locations)
-            if (location.Directive.Arguments is [var route] && NginxWebServerManager.IsValidRoutePath(route.Value)
+            if (location.Directive.Arguments is [var route] && NginxFieldValidation.IsValidRoutePath(route.Value)
                 && location.Children is [{ Directive.Name.Value: "proxy_pass", Directive.Arguments: [var destination] }])
                 allowed.Add(destination);
 
@@ -75,7 +66,7 @@ internal sealed record NginxDocumentPatch(NginxOrigin Origin, ReadOnlyMemory<byt
             if (!allowed.Remove(word) || !word.IsLiteral || word.Start <= site.Block.Directive.Delimiter
                 || word.End >= site.Block.Directive.End) throw new InvalidDataException("nginx.invalid_field");
             if (site.Listeners.Any(n => ReferenceEquals(n.Directive.Arguments.Single(), word))
-                && (!TryListenPort(change.Value, out var port) || ChangePort(word, port).Value != change.Value))
+                && (!NginxListener.TryListenPort(change.Value, out var port) || ChangePort(word, port).Value != change.Value))
                 throw new InvalidDataException("nginx.invalid_listener");
             var value = Literal(change.Value);
             if (word.Quoted)

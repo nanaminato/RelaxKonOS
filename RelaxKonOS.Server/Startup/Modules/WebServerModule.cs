@@ -1,6 +1,11 @@
 using RelaxKonOS.Protocol.Common;
 using RelaxKonOS.Server.Endpoints;
 using RelaxKonOS.Server.WebServer;
+using RelaxKonOS.Server.WebServer.Native;
+using RelaxKonOS.Server.Privileged;
+using RelaxKonOS.Server.Observations;
+using RelaxKonOS.Server.Identity;
+using Microsoft.AspNetCore.Authorization;
 using RelaxKonOS.Server.WebsitePublishing;
 
 namespace RelaxKonOS.Server.Startup.Modules;
@@ -27,6 +32,14 @@ internal class WebServerModule : IServerModule, IServerModuleDeactivationGuard, 
     public virtual void ConfigureServices(WebApplicationBuilder builder, ServerModuleContext context)
     {
         builder.Services.AddSingleton(Execution);
+        builder.Services.AddScoped<NginxSystemChanges>();
+        builder.Services.AddScoped<NginxPublicationApi>();
+        builder.Services.AddSingleton(new NginxSiteObservation(TimeProvider.System));
+        builder.Services.AddScoped(services => new NginxReadSession(
+            services.GetRequiredService<ObservationScopeFactory>(), services.GetRequiredService<SessionValidityService>(),
+            new LocalNginxDiscovery(NginxHostCatalog.ForHost(services.GetRequiredService<NginxManagedOptions>()), TimeProvider.System),
+            services.GetRequiredService<NginxSiteObservation>(), services.GetRequiredService<IAuthorizationService>(),
+            services.GetRequiredService<IPrivilegedOperationTransport>()));
         builder.Services.AddHostedService(services => services.GetRequiredService<RelaxKonOS.Server.WebServer.WebServerOperationStore>());
         builder.Services.AddScoped<RelaxKonOS.Server.WebServer.NginxWebServerManager.DirectExecution>();
         builder.Services.AddHostedService<RelaxKonOS.Server.WebServer.NginxCertificateRenewalCoordinator>();
@@ -81,6 +94,7 @@ internal class WebServerModule : IServerModule, IServerModuleDeactivationGuard, 
     public virtual void MapEndpoints(IEndpointRouteBuilder endpoints, ServerModuleContext context)
     {
         endpoints.MapWebServerEndpoints();
+        endpoints.MapSystemNginx();
         endpoints.MapWebsitePublicationEndpoints();
     }
 }

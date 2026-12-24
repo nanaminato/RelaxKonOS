@@ -1,3 +1,4 @@
+using static RelaxKonOS.Server.WebServer.Native.NginxFieldValidation;
 using RelaxKonOS.Protocol.Installations;
 using RelaxKonOS.Server.Installations;
 using System.Diagnostics;
@@ -98,25 +99,10 @@ internal sealed partial class NginxWebServerManager
         catch (UnauthorizedAccessException) { return false; }
     }
 
-    private static bool IsSymbolicLink(string path)
-    {
-        try { return File.Exists(path) || Directory.Exists(path) ? File.GetAttributes(path).HasFlag(FileAttributes.ReparsePoint) : false; }
-        catch (IOException) { return true; }
-    }
-
     private static string AnchorContent(string sitesDirectory)
         => $"{OwnershipMarker}\n# RelaxKonOS-owned Nginx integration anchor.\ninclude {NginxConfigPath(sitesDirectory)}/*.conf;\n";
 
     private static string NginxConfigPath(string path) => Path.GetFullPath(path).Replace('\\', '/');
-
-    /// <summary>Allows a normal DNS name, the explicit local-development name <c>localhost</c>,
-    /// or a literal IP address for LAN and pre-DNS use.
-    /// The value is later emitted into Nginx's server_name directive, so never accept an
-    /// arbitrary host string here.</summary>
-    internal static bool IsValidServerName(string value) => value.Length <= 253 &&
-        (value.Equals("localhost", StringComparison.OrdinalIgnoreCase)
-            || IPAddress.TryParse(value, out _)
-            || Uri.CheckHostName(value) == UriHostNameType.Dns && DomainPattern().IsMatch(value));
 
     /// <summary>Checks the process image for the selected instance instead of treating any
     /// Nginx process on the host as this instance. Linux Nginx changes the master and worker

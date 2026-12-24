@@ -19,7 +19,7 @@ internal sealed class NginxApplySession(NginxReadSession reads, NginxPreviewSess
     IHostElevationSessionStore elevations, WebServerOperationStore store, INativeSiteExecutionFactory executions)
 {
     // Stable across restarts, without retaining the access token or a session-specific reference.
-    private static string Actor(ObservationScope scope) => Convert.ToHexStringLower(SHA256.HashData(
+    internal static string Actor(ObservationScope scope) => Convert.ToHexStringLower(SHA256.HashData(
         JsonSerializer.SerializeToUtf8Bytes(new { scope.HostId, scope.SubjectId, scope.WorkspaceId, scope.AppId,
             scope.Execution!.Identity })));
 
@@ -83,7 +83,7 @@ internal sealed class NginxApplySession(NginxReadSession reads, NginxPreviewSess
             var result = Project(request.OperationId, checkpoint);
             return result.Outcome switch
             {
-                SiteChangeOutcome.InProgress => Results.Accepted(WebServerApiRoutes.Operations.Replace(
+                SiteChangeOutcome.InProgress => Results.Accepted(WebServerApiRoutes.NativeOperations.Replace(
                     "{operationId}", request.OperationId.ToString("D")), result),
                 SiteChangeOutcome.Conflict => Results.Conflict(result),
                 SiteChangeOutcome.ValidationFailed => Results.UnprocessableEntity(result),

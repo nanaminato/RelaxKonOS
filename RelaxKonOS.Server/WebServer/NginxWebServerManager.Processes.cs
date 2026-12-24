@@ -1,3 +1,4 @@
+using static RelaxKonOS.Server.WebServer.Native.NginxFieldValidation;
 using RelaxKonOS.Protocol.Installations;
 using RelaxKonOS.Server.Installations;
 using System.Diagnostics;
@@ -233,10 +234,6 @@ internal sealed partial class NginxWebServerManager
     private static partial Regex HttpBlockPattern();
     [GeneratedRegex("^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$", RegexOptions.CultureInvariant)]
     private static partial Regex SiteIdPattern();
-    [GeneratedRegex("^/(?:[A-Za-z0-9._~-]+/)*$", RegexOptions.CultureInvariant)]
-    private static partial Regex RoutePathPattern();
-    [GeneratedRegex("^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z]{2,63}$", RegexOptions.CultureInvariant)]
-    private static partial Regex DomainPattern();
 
     private sealed record CommandResult(bool Success, string Output);
 }

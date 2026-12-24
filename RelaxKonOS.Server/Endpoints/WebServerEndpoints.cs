@@ -69,46 +69,6 @@ public static class WebServerEndpoints
                 return ElevationRequired("This Nginx reload needs administrator authorization for the instance in this session.");
             return await StartAsync(context.Request, key => manager.ReloadAsync(id, key, Actor(context), ct));
         });
-        group.MapGet(WebServerApiRoutes.SitesPattern, async (string id, RelaxKonOS.Server.WebServer.IWebServerManager manager, CancellationToken ct) =>
-            await manager.ListSitesAsync(id, ct) is { } sites ? Results.Ok(sites) : Results.NotFound());
-        group.MapPost(WebServerApiRoutes.SitesPattern, async (string id, UpsertWebServerSiteRequest request, HttpContext context,
-            IHostElevationSessionStore elevations, RelaxKonOS.Server.WebServer.IWebServerManager manager, CancellationToken ct) =>
-        {
-            if (!elevations.IsGranted(context.User, HostElevationCapability.NginxConfigurationWrite, id))
-                return ElevationRequired("This Nginx site-configuration operation needs administrator authorization for the instance in this session.");
-            try
-            {
-                return await manager.UpsertSiteAsync(id, request, ct) is { } site
-                    ? Results.Ok(site)
-                    : Results.BadRequest(new { problemCode = "webserver.site_save_failed" });
-            }
-            catch (RelaxKonOS.Server.WebServer.NginxWebServerManager.WebServerSiteValidationException exception)
-            {
-                return Results.BadRequest(new { problemCode = exception.ProblemCode });
-            }
-            catch (RelaxKonOS.Server.WebServer.NginxWebServerManager.WebServerSiteConflictException exception)
-            {
-                return Results.Conflict(new { problemCode = exception.ProblemCode });
-            }
-            catch (RelaxKonOS.Server.WebServer.NginxWebServerManager.WebServerSiteApplyException exception)
-            {
-                return Results.BadRequest(new { problemCode = exception.ProblemCode });
-            }
-        });
-        group.MapDelete(WebServerApiRoutes.SiteByIdPattern, async (string id, string siteId, [Microsoft.AspNetCore.Mvc.FromBody] DeleteWebServerSiteRequest request, HttpContext context,
-            IHostElevationSessionStore elevations, RelaxKonOS.Server.WebServer.IWebServerManager manager, CancellationToken ct) =>
-        {
-            if (!elevations.IsGranted(context.User, HostElevationCapability.NginxConfigurationWrite, id))
-                return ElevationRequired("This Nginx site-configuration operation needs administrator authorization for the instance in this session.");
-            try
-            {
-                return await manager.DeleteSiteAsync(id, siteId, request, ct) switch { true => Results.NoContent(), false => Results.NotFound(), _ => Results.BadRequest(new { problemCode = "webserver.site_delete_failed" }) };
-            }
-            catch (RelaxKonOS.Server.WebServer.NginxWebServerManager.WebServerSiteConflictException exception)
-            {
-                return Results.Conflict(new { problemCode = exception.ProblemCode });
-            }
-        });
         group.MapGet(WebServerApiRoutes.OperationsPattern, async (Guid operationId, RelaxKonOS.Server.WebServer.WebServerOperationStore operations, CancellationToken ct) =>
             await operations.GetAsync(operationId, ct) is { } operation ? Results.Ok(operation) : Results.NotFound());
         group.MapPost(WebServerApiRoutes.CompensateIntegrationPattern, async (Guid operationId, IntegrateWebServerRequest request,
