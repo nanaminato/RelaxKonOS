@@ -132,11 +132,9 @@ internal static partial class JointDeploymentAcceptance
             if (request.Operation == PrivilegedOperationKind.SquidAccountReceipt)
                 return Task.FromResult(new PrivilegedOperationResult(true,
                     OutputBase64: Convert.ToBase64String(JsonSerializer.SerializeToUtf8Bytes(AccountReceipt))));
-            if (request.Operation is not (PrivilegedOperationKind.SquidApplyConfiguration or PrivilegedOperationKind.SquidConfigurationReceipt))
+            if (request.Operation != PrivilegedOperationKind.SquidConfigurationReceipt)
                 throw new InvalidOperationException($"Unexpected Squid fixture request: {request.Operation}");
-            var rolledBack = request.Operation == PrivilegedOperationKind.SquidApplyConfiguration && Receipt is { Applied: false };
-            return Task.FromResult(new PrivilegedOperationResult(!rolledBack,
-                Error: rolledBack ? SquidGatewayService.RolledBack : null, SquidPublicationReceipt: Receipt));
+            return Task.FromResult(new PrivilegedOperationResult(true, SquidPublicationReceipt: Receipt));
         }
     }
 
@@ -149,18 +147,25 @@ internal static partial class JointDeploymentAcceptance
         public string GetSanitizedLogDirectory() => throw new NotSupportedException();
     }
 
+    private sealed class NoTailscaleUserExecution : RelaxKonOS.Server.UserExecution.IUserExecutionContextResolver
+    {
+        public RelaxKonOS.Server.UserExecution.UserExecutionContext Resolve(System.Security.Claims.ClaimsPrincipal user) => throw new NotSupportedException();
+    }
+
     private sealed class TailscaleReadHelper : IPrivilegedOperationTransport
     {
-        internal static TailscaleControlSnapshot Snapshot { get; } = new(new string('a', 64), false, true, new(true, false), true);
+        private static readonly TailscaleNodeSample Node = new(TailscaleNodeState.Connected, TailscaleServiceState.Running, new string('C', 64),
+            new("observed", "1.0", "Running", new("id", "device", "dns", [], true, false), [], TailnetName: "local",
+                Account: new("login", "name")), true, false);
         internal int ReadCount { get; private set; }
 
         public Task<PrivilegedOperationResult> ExecuteAsync(PrivilegedOperationRequest request, CancellationToken cancellationToken = default)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            if (request.Operation != PrivilegedOperationKind.TailscaleControlRead || request.OperationId is not Guid id || id == Guid.Empty)
+            if (request.Operation != PrivilegedOperationKind.TailscaleObserveNode || request.OperationId is not Guid id || id == Guid.Empty)
                 throw new InvalidOperationException("Unexpected Tailscale Helper operation.");
             ReadCount++;
-            return Task.FromResult(new PrivilegedOperationResult(true, TailscaleControl: Snapshot));
+            return Task.FromResult(new PrivilegedOperationResult(true, TailscaleNode: Node));
         }
     }
 
@@ -234,6 +239,16 @@ internal static partial class JointDeploymentAcceptance
             var hasTailscale = online.Any(module => module.Id == "relaxkonos.tailscale");
             if (hasTailscale)
             {
+                var accounts = new RelaxKonOS.Server.Storage.InMemoryUserRepository();
+                foreach (var user in new[] { ModuleTestAuthentication.Admin, ModuleTestAuthentication.Observer })
+                    accounts.Add(new() { Id = Guid.Parse(user), SecurityVersion = 1 });
+                builder.Services.AddSingleton<RelaxKonOS.Server.Storage.IUserRepository>(accounts);
+                builder.Services.AddSingleton<RelaxKonOS.Server.Identity.SessionValidityService>();
+                builder.Services.AddSingleton<IServerModeResolver>(new ServerModeResolver(builder.Configuration,
+                    RelaxKonOS.Server.UserExecution.UserExecutionBackend.Helper));
+                builder.Services.AddSingleton<RelaxKonOS.Server.UserExecution.IUserExecutionContextResolver, NoTailscaleUserExecution>();
+                builder.Services.AddScoped<RelaxKonOS.Server.Observations.ObservationScopeFactory>();
+                builder.Services.AddAuthorization(RelaxKonOS.Server.Startup.AuthenticationServiceRegistration.AddTailscaleObservationPolicy);
                 builder.Services.AddSingleton<Microsoft.AspNetCore.DataProtection.IDataProtectionProvider>(
                     new Microsoft.AspNetCore.DataProtection.EphemeralDataProtectionProvider());
                 RelaxKonOS.Server.Startup.ServerModules.CreateManaged(new HashSet<string> { "relaxkonos.tailscale" }, installed).ConfigureServices(builder, context);

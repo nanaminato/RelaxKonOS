@@ -26,6 +26,11 @@ using RoyalTerminal.Terminal;
 using System.Security.Claims;
 using System.Text.Encodings.Web;
 
+if (args is ["--git-residency-http"])
+{
+    await GitResidencyHttpAsync();
+    return;
+}
 if (args is ["--official-desktop-module-contracts", var packageDirectory])
 {
     await OfficialDesktopModuleContractChecks.RunAsync(packageDirectory);
@@ -722,6 +727,8 @@ Check(defaults.Capabilities.SetEquals([ServerCapabilities.Terminal, ServerCapabi
             $"proxy server operations registration enabled={enabled}");
         Check(builder.Services.Any(service => service.ServiceType == typeof(RelaxKonOS.Server.GatewayProxy.SquidGatewayService)) == enabled,
             $"squid gateway registration enabled={enabled}");
+        Check(builder.Services.Any(service => service.ServiceType == typeof(RelaxKonOS.Server.GatewayProxy.SquidNativeReader)
+            && service.Lifetime == ServiceLifetime.Scoped) == enabled, $"native Squid reader follows module enabled={enabled}");
         Check(builder.Services.Any(service => service.ServiceType == typeof(RelaxKonOS.Server.Proxy.IProxyTunSafetyService)),
             $"tun safety registration enabled={enabled}");
         // Interrupted publications are recovered by Core, so the worker must not follow the UI.
@@ -935,7 +942,10 @@ foreach (var enabled in new[] { true, false })
     var modules = RelaxKonOS.Server.Startup.ServerModules.Create(builder.Configuration);
     builder.Services.AddSignalR();
     builder.Services.AddAuthentication("test").AddScheme<AuthenticationSchemeOptions, NoAuthentication>("test", _ => { });
-    builder.Services.AddAuthorization();
+    builder.Services.AddAuthorization(options => RelaxKonOS.Server.Startup.AuthenticationServiceRegistration.AddDockerObservationPolicy(options, (_, _) => true));
+    builder.Services.AddAuthorization(RelaxKonOS.Server.Startup.AuthenticationServiceRegistration.AddFirewallObservationPolicy);
+    builder.Services.AddScoped<RelaxKonOS.Server.Observations.ObservationScopeFactory>(_ =>
+        throw new InvalidOperationException("Unauthenticated requests must not reach native observation."));
     // Core-owned service the module routes resolve; the module itself must not register it.
     builder.Services.AddSingleton<RelaxKonOS.Server.Privileged.IHostElevationSessionStore, NoElevation>();
     var processOperations = new NoProcessOperations();
@@ -991,7 +1001,7 @@ foreach (var enabled in new[] { true, false })
         $"certificate and web server modules never register the Core-owned substrate enabled={enabled}");
     Check(!builder.Services.Any(service => service.ImplementationType == typeof(RelaxKonOS.Server.WebsitePublishing.WebsitePublicationCoordinator)),
         $"disabled publication module registers no background loop enabled={enabled}");
-    Check(builder.Services.Any(service => service.ServiceType == typeof(IPtyFactory)) == enabled, $"PTY registration enabled={enabled}");
+    Check(builder.Services.Any(service => service.ServiceType == typeof(IUserTerminalPtyFactory)) == enabled, $"PTY registration enabled={enabled}");
     Check(builder.Services.Any(service => service.ServiceType == typeof(TerminalSessionManager)) == enabled, $"session manager enabled={enabled}");
     Check(builder.Services.Any(service => service.ServiceType == typeof(RelaxKonOS.ServerModule.Firewall.Contracts.IHostFirewallService)) == enabled,
         $"firewall service registration enabled={enabled}");
@@ -1021,7 +1031,7 @@ foreach (var enabled in new[] { true, false })
     if (enabled)
     {
         // Starting the real session owner must not give this unauthenticated routing fixture a PTY.
-        builder.Services.AddSingleton<IPtyFactory, NoTerminalPtyFactory>();
+        builder.Services.AddSingleton<IUserTerminalPtyFactory, NoTerminalPtyFactory>();
         builder.Services.AddSingleton<RelaxKonOS.Server.Settings.WorkspaceEnvironmentService>();
     }
     var host = ServerDescriptorFactory.Create(HostPlatformKind.Windows, mode, new EventAlertsOptions(),
@@ -1073,6 +1083,9 @@ foreach (var enabled in new[] { true, false })
         $"real terminal hub route and authorization enabled={enabled}");
     Check(await GetAsync(client, $"/{RelaxKonOsEndpoints.ApiVersionPrefix}/firewall/status") == (enabled ? HttpStatusCode.Unauthorized : HttpStatusCode.NotFound),
         $"real firewall route and authorization enabled={enabled}");
+    foreach (var route in new[] { RelaxKonOS.Protocol.Firewall.FirewallApiRoutes.Rules, RelaxKonOS.Protocol.Firewall.FirewallApiRoutes.Policy })
+        Check(await GetAsync(client, route) == (enabled ? HttpStatusCode.Unauthorized : HttpStatusCode.NotFound),
+            $"native firewall route and authorization enabled={enabled}");
     Check(await GetAsync(client, SystemMonitorApiRoutes.PerformanceInfo) == (enabled ? HttpStatusCode.Unauthorized : HttpStatusCode.NotFound),
         $"real performance route and authorization enabled={enabled}");
     Check(await PostAsync(client, $"{RelaxKonOsEndpoints.PerformanceHubPath}/negotiate?negotiateVersion=1") == (enabled ? HttpStatusCode.Unauthorized : HttpStatusCode.NotFound),
@@ -1086,6 +1099,8 @@ foreach (var enabled in new[] { true, false })
         $"real git build route and authorization enabled={enabled}");
     Check(await GetAsync(client, $"/{RelaxKonOsEndpoints.ApiVersionPrefix}/docker/status") == (enabled ? HttpStatusCode.Unauthorized : HttpStatusCode.NotFound),
         $"real docker manager route and authorization enabled={enabled}");
+    Check(await GetAsync(client, RelaxKonOS.Protocol.Docker.DockerApiRoutes.Inventory) ==
+        (enabled ? HttpStatusCode.Unauthorized : HttpStatusCode.NotFound), $"native Docker inventory enabled={enabled}");
     Check(await GetAsync(client, $"/{RelaxKonOsEndpoints.ApiVersionPrefix}/docker/proxy") == (enabled ? HttpStatusCode.Unauthorized : HttpStatusCode.NotFound),
         $"real docker proxy route and authorization enabled={enabled}");
     Check(await GetAsync(client, "/api/v1.0/certificates") == (enabled ? HttpStatusCode.Unauthorized : HttpStatusCode.NotFound),
@@ -1284,11 +1299,15 @@ foreach (var enabled in new[] { true, false })
 }
 
 // Git read-only pilot over real HTTP: load on a business request, release when idle, wake again
+await GitResidencyHttpAsync();
+
+static async Task GitResidencyHttpAsync()
 {
     var pilotRoot = Path.Combine(Path.GetTempPath(), "relaxkonos-residency-" + Guid.NewGuid().ToString("N"));
     Directory.CreateDirectory(pilotRoot);
     var pilotBuilder = WebApplication.CreateBuilder(new WebApplicationOptions { ContentRootPath = pilotRoot });
     pilotBuilder.Logging.ClearProviders();
+    pilotBuilder.Logging.AddSimpleConsole().SetMinimumLevel(LogLevel.Error);
     pilotBuilder.WebHost.UseUrls("http://127.0.0.1:0");
     pilotBuilder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
     {
@@ -1300,6 +1319,7 @@ foreach (var enabled in new[] { true, false })
     pilotBuilder.Services.AddDataProtection();
     pilotBuilder.Services.AddHttpContextAccessor();
     pilotBuilder.Services.AddSignalR();
+    pilotBuilder.Services.AddScoped<RelaxKonOS.Server.UserExecution.IUserExecutionContextResolver, PilotUserContext>();
     pilotBuilder.Services.AddSingleton<RelaxKonOS.Server.UserExecution.IUserExecutionTransport, NoUserExecutionTransport>();
     pilotBuilder.Services.AddSingleton(new RelaxKonOS.Server.UserExecution.UserExecutionBackendSelection(
         RelaxKonOS.Server.UserExecution.UserExecutionBackend.Helper));
@@ -1432,6 +1452,7 @@ sealed class NoCertificateStore : RelaxKonOS.Server.Certificate.ICertificateStor
 {
     private static NotSupportedException Missing() => new("The module checks never touch stored certificates.");
 
+    public Task<System.Security.Cryptography.X509Certificates.X509Certificate2?> LoadRenewalMaterialAsync(RelaxKonOS.Server.Certificate.StoredCertificate expected, CancellationToken ct) => throw Missing();
     public Task SaveAsync(RelaxKonOS.ServerModule.Certificates.Contracts.CertificateMaterial material, CancellationToken ct) => throw Missing();
     public Task<RelaxKonOS.Server.Certificate.StoredCertificate?> GetAsync(Guid certificateId, CancellationToken ct) => throw Missing();
     public Task<IReadOnlyList<RelaxKonOS.Server.Certificate.StoredCertificate>> ListAsync(CancellationToken ct) => throw Missing();
@@ -1483,7 +1504,7 @@ sealed class NoDockerEngine : RelaxKonOS.Server.Docker.IDockerEngineService
     public Task<IReadOnlyList<RelaxKonOS.Protocol.Docker.DockerVolumeDto>> ListVolumesAsync(CancellationToken ct = default) => throw Missing();
     public Task<RelaxKonOS.Protocol.Docker.DockerContainerDetailsDto?> GetContainerAsync(string id, CancellationToken ct = default) => throw Missing();
     public Task<RelaxKonOS.Protocol.Docker.DockerOperationResult> ApplyContainerActionAsync(string containerId, string action,
-        RelaxKonOS.Protocol.Docker.DockerContainerActionRequest request, CancellationToken ct = default) => throw Missing();
+        RelaxKonOS.Server.Docker.DockerContainerActionRequest request, CancellationToken ct = default) => throw Missing();
     public Task<RelaxKonOS.Protocol.Docker.DockerOperationResult> PullImageAsync(RelaxKonOS.Protocol.Docker.DockerImageOperationRequest request,
         string? resolvedImageReference = null, CancellationToken ct = default, Action<string>? onOutput = null) => throw Missing();
     public Task<RelaxKonOS.Protocol.Docker.DockerOperationResult> DeleteImageAsync(string imageId,
@@ -1491,7 +1512,7 @@ sealed class NoDockerEngine : RelaxKonOS.Server.Docker.IDockerEngineService
     public Task<RelaxKonOS.Protocol.Docker.DockerOperationResult> CreateContainerAsync(
         RelaxKonOS.Protocol.Docker.DockerContainerCreateRequest request, CancellationToken ct = default) => throw Missing();
     public Task<RelaxKonOS.Protocol.Docker.DockerOperationResult> UpdateContainerAsync(string id,
-        RelaxKonOS.Protocol.Docker.DockerContainerUpdateRequest request, CancellationToken ct = default) => throw Missing();
+        RelaxKonOS.Server.Docker.DockerContainerUpdateRequest request, CancellationToken ct = default) => throw Missing();
     public Task<RelaxKonOS.Protocol.Docker.DockerNetworkDetailsDto?> GetNetworkAsync(string id, CancellationToken ct = default) => throw Missing();
     public Task<RelaxKonOS.Protocol.Docker.DockerVolumeDetailsDto?> GetVolumeAsync(string name, CancellationToken ct = default) => throw Missing();
     public Task<RelaxKonOS.Protocol.Docker.DockerOperationResult> CreateNetworkAsync(
@@ -1564,6 +1585,15 @@ sealed class TestUserAuthentication(IOptionsMonitor<AuthenticationSchemeOptions>
     }
 }
 
+sealed class PilotUserContext(IHostEnvironment environment) : RelaxKonOS.Server.UserExecution.IUserExecutionContextResolver
+{
+    public RelaxKonOS.Server.UserExecution.UserExecutionContext Resolve(ClaimsPrincipal principal) =>
+        new(Guid.Parse(principal.FindFirstValue("sub")!), new(
+            OperatingSystem.IsWindows() ? HostPlatformKind.Windows : HostPlatformKind.Linux,
+            RelaxKonOS.Server.UserExecution.ServerProcessIdentity.CurrentStableIdentity(),
+            Environment.UserName, environment.ContentRootPath));
+}
+
 sealed class NoUserExecutionTransport : RelaxKonOS.Server.UserExecution.IUserExecutionTransport
 {
     public Task<RelaxKonOS.Protocol.UserExecution.UserExecutionResult> ExecuteAsync(
@@ -1571,9 +1601,9 @@ sealed class NoUserExecutionTransport : RelaxKonOS.Server.UserExecution.IUserExe
         => throw new InvalidOperationException("user execution is not available in this test host");
 }
 
-sealed class NoTerminalPtyFactory : IPtyFactory
+sealed class NoTerminalPtyFactory : IUserTerminalPtyFactory
 {
-    public IPty Create() => throw new InvalidOperationException("PTY creation is forbidden in the unauthenticated module routing fixture.");
+    public IPty Create(RelaxKonOS.Server.UserExecution.UserExecutionContext execution, bool administrator) => throw new InvalidOperationException("PTY creation is forbidden in the unauthenticated module routing fixture.");
 }
 
 sealed class NoProcessOperations : RelaxKonOS.Server.Privileged.IPrivilegedOperationTransport

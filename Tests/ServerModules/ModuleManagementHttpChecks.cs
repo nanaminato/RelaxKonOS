@@ -195,7 +195,11 @@ internal sealed class ModuleTestAuthentication(IOptionsMonitor<AuthenticationSch
     {
         var id = Request.Headers["test-user"].ToString();
         if (id is not (Admin or Observer or SecondAdmin)) return Task.FromResult(AuthenticateResult.NoResult());
-        var principal = new ClaimsPrincipal(new ClaimsIdentity([new Claim("sub", id), new Claim("role", id == Observer ? "observer" : "controller")], Scheme.Name));
+        var principal = new ClaimsPrincipal(new ClaimsIdentity([new Claim("sub", id),
+            new Claim("sid", "ff778f5b-07a6-4117-baae-ec7159e5d5a9"), new Claim("security_version", "1"),
+            new Claim("workspace_id", "4a28ceaf-d6c2-4271-8265-339a49d644e2"),
+            new Claim("device_id", "6eb80853-f2a0-4f75-a0db-e267db4e02ac"),
+            new Claim("amr", "system"), new Claim("auth_time", "1"), new Claim("role", id == Observer ? "observer" : "controller")], Scheme.Name));
         return Task.FromResult(AuthenticateResult.Success(new AuthenticationTicket(principal, Scheme.Name)));
     }
 }

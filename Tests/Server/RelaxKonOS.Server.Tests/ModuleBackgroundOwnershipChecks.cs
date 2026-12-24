@@ -200,7 +200,7 @@ internal static class ModuleBackgroundOwnershipChecks
             Check(executions == 0, "Clean Docker startup opens the original ledger without resolving Compose");
             const string yaml = "services:\n  web:\n    image: nginx:alpine\n";
             var definition = new DockerStackDefinitionDto("owned", yaml);
-            var operation = await coordinator.DeployAsync(new(definition, DockerStackValidation.DefinitionVersion("owned", yaml)), "actor", "once");
+            var operation = await coordinator.DeployAsync(new(definition, DockerStackValidation.DraftVersion("owned", yaml, new string('A', 64))), "actor", "once");
             await UntilAsync(() => compose.DeployCalls == 1);
             Check(compose.DeployCalls == 1 && f.Active(RelaxKonOS.Server.Startup.ServerModules.DockerId) == 1, "Docker queued work retains a real lease while its Compose action is in progress");
             using var budget = new CancellationTokenSource(); var stop = coordinator.StopAsync(budget.Token); budget.Cancel();
@@ -228,7 +228,7 @@ internal static class ModuleBackgroundOwnershipChecks
             using var restarted = new DockerStackOperationCoordinator(store, recoveryScopes, options, new TestApplicationLifetime(),
                 new DockerChecks.CaptureOperationalEvents(), NullLogger<DockerStackOperationCoordinator>.Instance, f.Source);
             await restarted.StartAsync(default);
-            var replay = await restarted.DeployAsync(new(definition, DockerStackValidation.DefinitionVersion("owned", yaml)), "actor", "once");
+            var replay = await restarted.DeployAsync(new(definition, DockerStackValidation.DraftVersion("owned", yaml, new string('A', 64))), "actor", "once");
             Check(replay.OperationId == operation.OperationId && replay.State == DockerStackOperationState.Interrupted
                 && compose.DeployCalls == 1 && observations == 1,
                 "Docker restart observes the original operation and never replays Compose");

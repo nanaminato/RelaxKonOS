@@ -97,17 +97,15 @@ internal static partial class JointDeploymentAcceptance
         Require(anonymous.StatusCode == System.Net.HttpStatusCode.Unauthorized && (fixture is null || fixture.ReadCount == 0),
             "anonymous Tailscale control reads are rejected before reaching Helper");
         client.DefaultRequestHeaders.Add("test-user", ModuleTestAuthentication.Observer);
-        var snapshot = await client.GetFromJsonAsync<TailscaleControlSnapshot>(TailscaleEndpoints.Control, RelaxKonOsJsonOptions.Default);
-        Require(fixture is null ? snapshot is { Revision.Length: 64 } : snapshot == TailscaleReadHelper.Snapshot && fixture.ReadCount == 1,
-            "the HTTP control route reads through the joint-installed Tailscale executor and production Helper adapter");
+        var snapshot = await client.GetFromJsonAsync<TailscaleControlView>(TailscaleEndpoints.Control, RelaxKonOsJsonOptions.Default);
+        Require(snapshot is { Revision: null, ScopeRef: null, Preferences: null } && snapshot.Actions.All(action =>
+            action.Availability == ActionAvailability.Denied) && (fixture is null || fixture.ReadCount == 1),
+            "observer sees node state through the joint-installed executor without receiving a mutation revision");
         client.DefaultRequestHeaders.Remove("test-user");
         client.DefaultRequestHeaders.Add("test-user", ModuleTestAuthentication.Admin);
         using var denied = await client.PostAsJsonAsync(TailscaleEndpoints.Operations,
-            new TailscalePrepareRequest(Guid.NewGuid(), snapshot!.Revision, TailscaleAction.Disconnect), RelaxKonOsJsonOptions.Default);
-        using var problem = JsonDocument.Parse(await denied.Content.ReadAsStringAsync());
-        Require(denied.StatusCode == System.Net.HttpStatusCode.Forbidden
-            && problem.RootElement.GetProperty("code").GetString() == "tailscale.elevation_required"
-            && (fixture is null || fixture.ReadCount == 1),
+            new TailscaleScopedPrepare(Guid.NewGuid(), new('A',64), new('B',64), "disconnect"), RelaxKonOsJsonOptions.Default);
+        Require(denied.StatusCode == System.Net.HttpStatusCode.Forbidden && (fixture is null || fixture.ReadCount == 1),
             "the installed signed Tailscale executor rejects a controller without host-network elevation");
     }
 
@@ -440,11 +438,9 @@ internal static partial class JointDeploymentAcceptance
         var callsAfterRead = fixture?.Calls;
         using var denied = await client.PutAsJsonAsync("/api/v1.0/firewall/enabled",
             new UpdateFirewallEnabledRequest(!status!.IsEnabled), RelaxKonOsJsonOptions.Default);
-        denied.EnsureSuccessStatusCode();
-        var result = await denied.Content.ReadFromJsonAsync<FirewallOperationResult>(RelaxKonOsJsonOptions.Default);
-        Require(result is { Success: false, ProblemCode: "firewall.elevation_required" }
+        Require(denied.StatusCode == System.Net.HttpStatusCode.NotFound
             && (fixture is null || fixture.Calls == callsAfterRead),
-            "the signed Firewall route declines a change without host firewall elevation");
+            "the signed Firewall host exposes no unreviewed policy mutation route");
     }
 
     public static void RunSignedProxy(string archive) => RunWithDispatcher(() => RunSignedExecutionAsync(Path.GetFullPath(archive),
@@ -514,9 +510,10 @@ internal static partial class JointDeploymentAcceptance
         var configurationDigest = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(renderedConfiguration)));
         var operationId = Guid.NewGuid();
         var receipt = new SquidPublicationReceipt(operationId, configurationDigest, configurationDigest, true);
+        await store.WriteAsync(new(configuration, 1, null, null, "squid.publication.unconfirmed", operationId), default);
         helper.Receipt = receipt with { ObservedHash = new string('a', 64) };
         Require(!ReferenceEquals(squid.ReceiptExecution, SquidGatewayService.BundledReceiptExecution)
-            && await squid.ApplyAsync(operationId, new(configuration), _ => Task.CompletedTask, default) == "squid.recovery.required"
+            && await squid.RecoverPublicationAsync(operationId, default) == null
             && await store.ReadAsync(default) is { DesiredRevision: 1, PublishedRevision: null, LastProblemCode: "squid.publication.unconfirmed" },
             "the signed Squid executor leaves an inconsistent publication unconfirmed");
         helper.Receipt = receipt with { OperationId = Guid.NewGuid() };
@@ -529,7 +526,8 @@ internal static partial class JointDeploymentAcceptance
             "the signed Squid executor confirms the persisted revision only with the original receipt");
         var rollbackId = Guid.NewGuid();
         helper.Receipt = receipt with { OperationId = rollbackId, Applied = false };
-        Require(await squid.ApplyAsync(rollbackId, new(configuration), _ => Task.CompletedTask, default) == SquidGatewayService.RolledBack
+        await store.WriteAsync(new(configuration, 2, 1, configurationDigest, "squid.publication.unconfirmed", rollbackId), default);
+        Require(await squid.RecoverPublicationAsync(rollbackId, default) == helper.Receipt
             && await store.ReadAsync(default) is { DesiredRevision: 2, PublishedRevision: 1, LastProblemCode: SquidGatewayService.RolledBack },
             "a verified rollback keeps the last published Squid revision");
         helper.LifecycleReceipt = new(operationId, SquidServiceAction.Start);

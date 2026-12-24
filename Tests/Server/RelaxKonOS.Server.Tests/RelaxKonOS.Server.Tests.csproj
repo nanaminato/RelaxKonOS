@@ -40,12 +40,17 @@
     <Compile Include="../../../RelaxKonOS.PrivilegedHelper/SquidListenerValidation.cs" Link="SquidListenerValidation.cs" />
     <Compile Include="../../../RelaxKonOS.PrivilegedHelper/SquidNativeValidation.cs" Link="SquidNativeValidation.cs" />
     <Compile Include="../../../RelaxKonOS.PrivilegedHelper/SquidValidationTree.cs" Link="SquidValidationTree.cs" />
+    <Compile Include="../../../RelaxKonOS.PrivilegedHelper/SquidListenerProbe.cs" Link="SquidListenerProbe.cs" />
+    <Compile Include="../../../RelaxKonOS.PrivilegedHelper/ProtectedHostJournal.cs" Link="ProtectedHostJournal.cs" />
     <Compile Include="../../../RelaxKonOS.PrivilegedHelper/SquidListenerJournal.cs" Link="SquidListenerJournal.cs" />
     <Compile Include="../../../RelaxKonOS.PrivilegedHelper/SquidListenerTransaction.cs" Link="SquidListenerTransaction.cs" />
+    <Compile Include="../../../RelaxKonOS.PrivilegedHelper/LinuxSquidListenerHost.cs" Link="LinuxSquidListenerHost.cs" />
     <Compile Include="../../../RelaxKonOS.PrivilegedHelper/SquidListenerPatch.cs" Link="SquidListenerPatch.cs" />
     <Compile Include="../../../RelaxKonOS.PrivilegedHelper/LinuxTrustedFiles.cs" Link="LinuxTrustedFiles.cs" />
     <Compile Include="../../../RelaxKonOS.PrivilegedHelper/LinuxFrpServiceManager.cs" Link="LinuxFrpServiceManager.cs" />
+    <Compile Include="../../../RelaxKonOS.PrivilegedHelper/LinuxFrpServiceManager.Removal.cs" Link="LinuxFrpServiceManager.Removal.cs" />
     <Compile Include="../../../RelaxKonOS.PrivilegedHelper/LinuxFrpcObservation.cs" Link="LinuxFrpcObservation.cs" />
+    <Compile Include="../../../RelaxKonOS.PrivilegedHelper/LinuxFrpcPublication.cs" Link="LinuxFrpcPublication.cs" />
     <Compile Include="../../../RelaxKonOS.PrivilegedHelper/WindowsFrpcObservation.cs" Link="WindowsFrpcObservation.cs" />
     <Compile Include="../../../RelaxKonOS.PrivilegedHelper/FrpcObservationOperation.cs" Link="FrpcObservationOperation.cs" />
     <Compile Include="../../../RelaxKonOS.PrivilegedHelper/SquidLinuxSource.cs" Link="SquidLinuxSource.cs" />

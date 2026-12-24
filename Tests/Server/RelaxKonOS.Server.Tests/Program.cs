@@ -1,9 +1,29 @@
 using RelaxKonOS.Protocol.Proxy;
+if (args is ["--frpc-linux-live", var targetService, var controlPort, var localPort, var remotePort])
+{
+    await FrpcLinuxLiveChecks.RunAsync(targetService, int.Parse(controlPort), int.Parse(localPort), int.Parse(remotePort));
+    return;
+}
 if (args is ["-c", var fixtureConfig] && Path.GetFileName(fixtureConfig) == "frpc.toml" &&
     Environment.GetEnvironmentVariable("RK_TEST_FRPC_CHILD") == "1")
 {
     Console.WriteLine("fixture ready");
     await Console.In.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(30));
+    return;
+}
+if (args is ["--squid-traffic-isolated", "plain" or "challenge"])
+{
+    await SquidIsolatedChecks.TrafficAsync(args[1] == "challenge");
+    return;
+}
+if (args is ["--squid-reload-isolated", var squidPid, "normal" or "receipt" or "pending" or "verify"] && int.TryParse(squidPid, out var isolatedPid))
+{
+    await SquidIsolatedChecks.ReloadAsync(isolatedPid,args[2]);
+    return;
+}
+if (args is ["--squid-linux-isolated"])
+{
+    await SquidIsolatedChecks.RunAsync();
     return;
 }
 if (args is ["--squid-linux-validate-only"])
@@ -236,7 +256,13 @@ if (args.Contains("--acme-code-only"))
 if (args.Contains("--docker-compose-code-only"))
 {
     DockerChecks.VerifyComposeSubsetValidation();
+    await DockerComposeHttpChecks.RunAsync();
     await DockerComposeExecutionChecks.RunAsync();
+    return;
+}
+if (args is ["--docker-draft-live", var draftProject, var draftDirectory])
+{
+    await DockerComposeExecutionChecks.VerifyDraftAsync(draftProject, draftDirectory);
     return;
 }
 if (args.Contains("--docker-compose-config-only"))
@@ -536,6 +562,11 @@ if (args is ["--proxy-expiry-crash-worker", var proxyExpiryCrashRoot])
     await ProxyExpiryLiveChecks.RunCrashWorkerAsync(proxyExpiryCrashRoot);
     return;
 }
+if (args is ["--proxy-expiry-host-live-only", var isolatedSingBox, var expiryHost])
+{
+    await ProxyExpiryLiveChecks.RunAsync(isolatedSingBox, expiryHost);
+    return;
+}
 if (args is ["--proxy-expiry-live-only", var singBoxExecutable])
 {
     await ProxyExpiryLiveChecks.RunAsync(singBoxExecutable);
@@ -601,6 +632,7 @@ if (args.Contains("--nginx-native-only"))
 {
     NginxNativeChecks.Syntax();
     await NginxNativeChecks.GraphAsync();
+    await NginxNativeChecks.PublicationRecordsAsync();
     await NginxNativeChecks.SitesAsync();
     await NginxNativeChecks.FilesAsync();
     await NginxNativeChecks.LaunchAsync();
@@ -737,6 +769,11 @@ if (args.Contains("--deployment-definition-only"))
     catch (Exception error) { Console.Error.WriteLine(error); Environment.ExitCode = 1; }
     return;
 }
+if (args is ["--guardian-monitor-live"])
+{
+    await EventAlertChecks.VerifyMonitorAsync();
+    return;
+}
 if (args is ["--guardian-agent-live", var guardianExecutable, .. var guardianDesktopArgs])
 {
     await GuardianReadChecks.RunAgentAsync(guardianExecutable, guardianDesktopArgs);
@@ -843,6 +880,11 @@ if (args.Contains("--event-alerts-only"))
     Console.WriteLine("Event projection, recovery, and authenticated alert HTTP read checks passed.");
     return;
 }
+if (args is ["--docker-inventory-live", var liveRenderer, var rendererDigest])
+{
+    await DockerObservationChecks.LiveAsync(liveRenderer, rendererDigest);
+    return;
+}
 if (args is ["--docker-isolated-render-only", var composeBinary])
 {
     await IsolatedComposeRendererChecks.RunAsync(composeBinary);
@@ -918,6 +960,11 @@ if (args.Contains("--managed-outbound-proxy-only"))
     Directory.CreateDirectory(proxyRoot);
     try { await ManagedOutboundProxyChecks.RunAsync(proxyRoot); }
     finally { Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools(); Directory.Delete(proxyRoot, recursive: true); }
+    return;
+}
+if (args is ["--subscription-recovery-only"])
+{
+    await SubscriptionRecoveryChecks.RunAsync();
     return;
 }
 if (args.Contains("--host-storage-only"))

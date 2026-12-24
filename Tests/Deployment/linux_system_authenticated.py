@@ -1,0 +1,520 @@
+"""System checks. Compose mutation fixtures require explicit flags. No credentials in argv or output."""
+import http.client
+import json
+import os
+import re
+from pathlib import Path
+import subprocess
+import sys
+from collections import Counter
+
+version, user = sys.argv[1:3]
+pid = int(subprocess.check_output(["systemctl", "show", "relaxkonos-server", "-p", "MainPID", "--value"]))
+assert Path(f"/proc/{pid}/exe").samefile(f"/opt/relaxkonos/versions/{version}/server/RelaxKonOS.Server")
+token = None
+draft_key = None
+
+
+def api(route, payload=None, expected=200, method=None, expected_problem=None):
+    client = http.client.HTTPConnection("127.0.0.1", 5000, timeout=60)
+    client.connect()
+    try:
+        port = client.sock.getsockname()[1]
+        # Bind the already connected TCP peer to a socket held by the installed Core.
+        def owned():
+            rows = [line.split() for line in Path("/proc/net/tcp").read_text().splitlines()[1:]]
+            sockets = {"socket:[" + row[9] + "]" for row in rows
+                       if row[1] == "0100007F:1388" and row[2] == f"0100007F:{port:04X}" and row[3] == "01"}
+            for path in Path(f"/proc/{pid}/fd").iterdir():
+                try:
+                    if os.readlink(path) in sockets:
+                        return True
+                except FileNotFoundError:
+                    pass
+            return False
+        import time
+        for attempt in range(101):
+            if owned():
+                break
+            if attempt == 100:
+                raise RuntimeError("Could not verify Core socket")
+            time.sleep(.01)
+        headers = {"Content-Type": "application/json"}
+        if draft_key and (expected == 202 or route.endswith("/apply")):
+            headers["Idempotency-Key"] = draft_key
+        if token:
+            headers["Authorization"] = "Bearer " + token
+        client.request(method or ("POST" if payload else "GET"), "/api/v1.0/" + route,
+                       json.dumps(payload) if payload else None, headers)
+        resp = client.getresponse()
+        raw = resp.read(8388608)
+        if (route in ("tailscale/status", "tailscale/control") or route.startswith(("webservers/native", "docker/compose/projects/"))) and resp.status == 200:
+            assert "no-store" in resp.getheader("Cache-Control", "").lower()
+        if resp.status not in (expected if isinstance(expected, tuple) else (expected,)):
+            raise RuntimeError(f"{route} status {resp.status}, expected {expected}")
+        if expected_problem:
+            assert json.loads(raw)["problemCode"] == expected_problem
+        if route.startswith("proxy/subscriptions/") and expected == 409:
+            assert json.loads(raw)["problemCode"] == "proxy.subscription_recovery_unavailable"
+        if route.endswith(("/export-descriptor", "/restore-descriptor")) and expected in (400, 409):
+            expected_problem = "backup-recovery." + ("key_unavailable" if expected == 409 else "restore_confirmation_required")
+            assert json.loads(raw)["problemCode"] == expected_problem
+        if expected not in (200, 202):
+            return None
+        return json.loads(raw)
+    finally:
+        client.close()
+
+
+squid_listener = "gateway-proxy/squid/native/listener/"
+squid_unknown = dict(operationId="00000000-0000-0000-0000-000000000001")
+api(squid_listener + "apply", {"confirmed": False}, 401)
+api(squid_listener + "receipt", squid_unknown, 401)
+api("docker/compose/projects/fixture/delete/review", method="POST", expected=401)
+api("docker/compose/projects/fixture/delete/apply", {"confirmed": True}, expected=401)
+api("tailscale/status", expected=401)
+api("webservers/native", expected=401)
+api("tailscale/control", expected=401)
+descriptor = "backup-recovery/applications/00000000-0000-0000-0000-000000000001/"
+api(descriptor + "export-descriptor", method="POST", expected=401)
+api(descriptor + "restore-descriptor", {"data": "AA==", "confirmed": True}, expected=401)
+subscription_backup = "proxy/subscriptions/00000000-0000-0000-0000-000000000001/backup"
+subscription_restore = "proxy/subscriptions/restore"
+invalid_backup = dict(data="AA==", sourceUrl="https://fixture.invalid/feed", confirmed=True)
+api(subscription_backup, method="POST", expected=401)
+api(subscription_restore, invalid_backup, expected=401)
+print("Ready for private PAM input", flush=True)
+password = sys.stdin.readline().rstrip("\r\n")
+
+
+def sign_in(device):
+    return api("auth/login", dict(identifier=user, password=password, clientPlatform="linux",
+                                  deviceName=device, clientVersion="1.0"))["tokens"]
+
+
+if sys.argv[3:] == ["--docker-handover"]:
+    # Two test device identities for this account. No real Docker resource is a mutation target.
+    import uuid
+    missing = "rkabsent" + uuid.uuid4().hex
+    invalid_action = "docker/container-changes/apply"
+    api(invalid_action, expected=401, method="POST")
+    first = sign_in("System acceptance observer")
+    outstanding = {"first": first}
+    try:
+        token = first["accessToken"]
+        api("docker/containers/" + missing, expected=404)
+        token = None
+        second = sign_in("System acceptance")
+        outstanding["second"] = second
+        del password
+        token = first["accessToken"]
+        api("docker/inventory")
+        api(invalid_action, expected=403, method="POST")
+        api("docker/proxy", expected=403)
+        api("docker/containers/" + missing, expected=403)
+        api("docker/compose/projects/" + missing + "/stop/review", expected=403, method="POST")
+        print("PASS previous controller blocked after handover, native observation retained")
+        token = None
+        observer = api("auth/refresh", dict(refreshToken=first["refreshToken"]))["tokens"]
+        outstanding["first"] = observer
+        token = observer["accessToken"]
+        api("docker/inventory")
+        api(invalid_action, expected=403, method="POST")
+        api("docker/proxy", expected=403)
+        api("auth/logout", dict(refreshToken=observer["refreshToken"]), expected=204)
+        del outstanding["first"]
+        api("docker/inventory", expected=(401, 403))
+        print("PASS refreshed observer restricted and logout revoked native observation")
+        token = second["accessToken"]
+        api("docker/containers/" + missing, expected=404)
+        api("auth/logout", dict(refreshToken=second["refreshToken"]), expected=204)
+        del outstanding["second"]
+        api("docker/containers/" + missing, expected=(401, 403))
+        print("PASS active controller reached Docker inspect, logout revoked management")
+    finally:
+        for item in outstanding.values():
+            token = item["accessToken"]
+            api("auth/logout", dict(refreshToken=item["refreshToken"]), expected=(204, 401))
+    sys.exit(0)
+
+token = sign_in("System acceptance")["accessToken"]
+del password
+
+
+def reviewed_compose(project, root):
+    import hashlib
+    import uuid
+    import re
+    assert re.fullmatch("rktest[a-f0-9]{16}", project)
+    path = Path(root) / "compose.yaml"
+    assert path.parent.name == project and path.parent.parent == Path("/var/tmp")
+    def witness():
+        return subprocess.check_output(["docker", "compose", "--project-name", project, "-f", str(path),
+                                        "exec", "-T", "cache", "printenv", "ACCEPTANCE"], text=True).strip()
+    assert witness() == "A"
+    inventory = api("docker/inventory")
+    row, = [r for r in inventory["projects"]["items"] if r["value"]["name"] == project]
+    target = dict(projectRef=row["resourceKey"], expectedRevision=row["revision"])
+    select = dict(target=target, selection=dict(root=root, files=[path.name], environmentFiles=[], profiles=[]))
+    api("docker/compose/source", dict(select, target=dict(target, expectedRevision="A"*64)), 409)
+    source = api("docker/compose/source", select)
+    def review(source):
+        return dict(target=target, sourceRef=source["sourceRef"])
+    original = path.read_text()
+    assert "ACCEPTANCE: A" in original
+    path.write_text(original.replace("ACCEPTANCE: A", "ACCEPTANCE: B"))
+    api("docker/compose/review", review(source), 409)
+    assert witness() == "A"
+    print("PASS stale project revision and changed source rejected before publish", flush=True)
+    selected = review(api("docker/compose/source", select))
+    preview = api("docker/compose/review", selected)
+    if preview["issues"]:
+        raise RuntimeError("Review blocked: " + ", ".join(preview["issues"]))
+    service, = preview["services"]
+    assert service["service"] == "cache" and service["existingContainers"] == 1 and service["publishedPorts"] == 0
+    operation = uuid.uuid4()
+    intent = dict(selected, reviewId=preview["reviewId"])
+    body = dict(operationId=str(operation), intent=intent)
+    api("docker/compose/apply", body, 403)
+    target = "docker:compose:" + hashlib.sha256((operation.hex + "\n" + intent["reviewId"]).encode()).hexdigest().upper()
+    assert api("privileged/elevation", dict(capability="DockerComposeDeploy", target=target))["elevated"]
+    receipt = api("docker/compose/apply", body)
+    print("Compose phase", receipt["phase"], flush=True)
+    assert receipt["operationId"] == str(operation) and receipt["phase"] == "verified"
+    assert api("docker/compose/operations/" + str(operation)) == receipt
+    assert api("docker/compose/apply", body) == receipt and witness() == "B"
+    api("docker/compose/apply", dict(body, intent=dict(intent, reviewId="invalid")), 409)
+    with (Path(__file__).parent / "verified.json").open("x") as file:
+        json.dump(receipt, file)
+    print("PASS reviewed Compose A to B, verified receipt, idempotent replay and operation conflict", flush=True)
+
+
+if sys.argv[3:] == ["--container-live"]:
+    import uuid
+
+    def docker(*args):
+        return subprocess.check_output(["docker", *args], text=True, timeout=30).strip()
+
+    name = "rkstandalone" + uuid.uuid4().hex
+    assert docker("image", "inspect", "redis:8-alpine", "--format", "{{len .Config.Volumes}}") == "0"
+    ids = []
+
+    def create(suffix, *extra):
+        cid = docker("create", "--pull=never", "--network=none", "--name", name + suffix,
+                     "--label", "rkfixture=" + name, *extra, "redis:8-alpine", "sleep", "300")
+        assert re.fullmatch("[a-f0-9]{64}", cid)
+        ids.append(cid)
+        return cid
+
+    def current(cid):
+        return docker("inspect", "--format", "{{.Name}} {{.State.Status}} {{.State.StartedAt}}", cid).split()
+
+    root = "docker/container-changes/"
+
+    def intent(cid, action, **fields):
+        selected, state, _ = current(cid)
+        return dict(containerId=cid, name=selected[1:], state=state, action=action, force=False) | fields
+
+    def review(action, **fields):
+        proposal = intent(cid, action, **fields)
+        result = api(root + "review", proposal)
+        assert all(result["change"][k] == v for k, v in proposal.items())
+        assert len(result["revision"]) == len(result["reviewId"]) == 64
+        return dict(confirmed=True, review=result)
+
+    def apply(commit):
+        operation = commit["review"]["operationId"]
+        receipt = api(root + "apply", commit)
+        assert receipt["success"] and receipt["phase"] == "verified" and receipt["operationId"] == operation, receipt["phase"]
+        assert api(root + "operations/" + operation) == api(root + "apply", commit) == receipt
+
+    try:
+        cid = create("")
+        project = create("compose", "--label", "com.docker.compose.project=" + name)
+        api(root + "review", intent(project, "start"), expected=409)
+        api(root + "review", intent(cid, "start", containerId=cid[:12]), expected=400)
+        api("docker/containers/" + cid + "/start", dict(confirmed=True), expected=(404, 405))
+        api("docker/containers/" + cid, dict(name=name + "unexpected"), method="PUT", expected=(404, 405))
+        start = review("start")
+        api(root + "apply", dict(confirmed=True), expected=428)
+        api(root + "apply", dict(start, confirmed=False), expected=400)
+        api(root + "apply", dict(start, review=dict(start["review"], reviewId="0"*64)), expected=409)
+        assert current(cid)[:2] == ["/"+name, "created"]
+        apply(start)
+        assert current(cid)[1] == "running"
+        before = current(cid)[2]
+        stale = review("stop")
+        restart = review("restart")
+        api(root + "apply", dict(stale, review=dict(stale["review"], change=intent(cid, "stop", force=True))), expected=409)
+        apply(restart)
+        assert current(cid)[2] != before
+        api(root + "apply", stale, expected=409)
+        assert current(cid)[1] == "running"
+        print("PASS isolated container start, restart, retired routes, unconfirmed, stale and altered review, Compose protection", flush=True)
+        apply(review("pause"))
+        assert current(cid)[1] == "paused"
+        apply(review("unpause"))
+        assert current(cid)[1] == "running"
+        apply(review("rename", newName=name + "renamed"))
+        assert current(cid)[0] == "/" + name + "renamed"
+        apply(review("stop", force=True))
+        assert current(cid)[1] == "exited"
+        apply(review("delete"))
+        assert current(project)[1] == "created"
+        assert docker("ps", "-aq", "--no-trunc", "--filter", "label=rkfixture=" + name) == project
+        print("PASS pause, resume, rename, forced stop and deletion with seven durable receipts and replay checks")
+    finally:
+        for owned in docker("ps", "-aq", "--no-trunc", "--filter", "label=rkfixture=" + name).splitlines():
+            assert owned in ids
+            docker("rm", "--force", owned)
+        assert not docker("ps", "-aq", "--filter", "label=rkfixture=" + name)
+    sys.exit(0)
+
+if sys.argv[3:] == ["--draft-live"]:
+    import time
+    import uuid
+    name = "rkhttp" + uuid.uuid4().hex
+    root = Path("/var/lib/relaxkonos/docker-compose")
+    directory = root / name
+    assert not directory.exists() and not directory.is_symlink() and not root.is_symlink()
+    source = directory / "compose.source.yaml"
+    resolved = directory / "compose.resolved.yaml"
+    document = "services:\n  probe:\n    image: redis:8-alpine\n    pull_policy: never\n    command: [sleep, '180']\n"
+    definition = dict(name=name, composeYaml=document)
+
+    def docker(*args):
+        return subprocess.check_output(["docker", *args], text=True, timeout=30).strip()
+
+    def members():
+        return docker("ps", "-aq", "--no-trunc", "--filter", "label=com.docker.compose.project=" + name)
+
+    def wait_for(op, expected):
+        for _ in range(120):
+            record = api("docker/stack-operations/" + op)
+            assert record["operationId"] == op and record["projectName"] == name
+            if record["state"] not in ("queued", "running"):
+                assert record["state"] == expected, (record["state"], record.get("problemCode"))
+                return record
+            time.sleep(.25)
+        raise TimeoutError("No terminal receipt")
+
+    assert not members() and docker("image", "inspect", "redis:8-alpine", "--format", "{{len .Config.Volumes}}") == "0"
+    try:
+        review = api("docker/compose/drafts/review", definition)
+        assert review["projectName"] == name and len(review["definitionVersion"]) == 129
+        body = dict(definition=definition, definitionVersion=review["definitionVersion"])
+        apply = "docker/compose/drafts/apply"
+        api(apply, dict(definition=definition), 428)
+        draft_key = uuid.uuid4().hex
+        operation = api(apply, body, 202)["operationId"]
+        wait_for(operation, "succeeded")
+        member = members()
+        assert len(member) == 64 and source.read_text() == document
+        assert api(apply, body, 202)["operationId"] == operation
+        draft_key = uuid.uuid4().hex
+        stale = wait_for(api(apply, body, 202)["operationId"], "failed")
+        assert stale["problemCode"] == "docker.stack_definition_changed" and members() == member
+        assert api("docker/stacks/" + name + "/definition") == definition
+        draft_key = uuid.uuid4().hex
+        for action in ("start", "stop", "restart", "delete"):
+            api(f"docker/stacks/{name}/{action}", dict(confirmed=True), (404, 405))
+        prefix = "docker/compose/projects/" + name + "/"
+
+        def inspect(action):
+            review = api(prefix + action + "/review", method="POST")
+            assert review["containers"] == 1 and review["projectName"] == name and review["action"] == action
+            return dict(confirmed=True, expectedRevision=review["revision"], reviewId=review["reviewId"])
+
+        def submit(action, request):
+            global draft_key
+            draft_key = uuid.uuid4().hex
+            path = prefix + action + "/apply"
+            operation = api(path, request, 202)["operationId"]
+            wait_for(operation, "succeeded")
+            assert api(path, request, 202)["operationId"] == operation
+            draft_key = uuid.uuid4().hex
+
+        stop = inspect("stop")
+        api(prefix + "stop/apply", dict(confirmed=True), 428)
+        api(prefix + "stop/apply", dict(stop, confirmed=False), 400)
+        api(prefix + "delete/apply", stop, 409)
+        api(prefix + "stop/apply", dict(stop, reviewId="invalid"), 409)
+        assert members() == member
+        submit("stop", stop)
+        assert docker("inspect", "--format", "{{.State.Status}}", member) == "exited"
+        submit("start", inspect("start"))
+        assert docker("inspect", "--format", "{{.State.Status}}", member) == "running"
+        api(prefix + "stop/apply", stop, 409)
+        before_restart = inspect("delete")
+        submit("restart", inspect("restart"))
+        api(prefix + "delete/apply", before_restart, 409)
+        assert members() == member
+        submit("delete", inspect("delete"))
+        assert not members()
+        print("PASS authenticated draft and four project actions, expired revision after restart, review binding, replay and retired routes", flush=True)
+    finally:
+        if members() and resolved.is_file() and not resolved.is_symlink():
+            docker("compose", "--project-name", name, "--file", str(resolved), "down")
+        assert not members()
+        if directory.exists() and not directory.is_symlink() and directory.resolve() == directory:
+            for path in (source, resolved, directory / "compose.receipt"):
+                path.unlink(missing_ok=True)
+            directory.rmdir()
+    sys.exit(0)
+
+if sys.argv[3:] == ["--verify-receipt"]:
+    receipt = json.loads((Path(__file__).parent / "verified.json").read_text())
+    assert receipt["phase"] == "verified" and api("docker/compose/operations/" + receipt["operationId"]) == receipt
+    print("PASS same verified receipt after Core restart, new login and renderer override removal", flush=True)
+    sys.exit(0)
+if len(sys.argv) == 5:
+    reviewed_compose(*sys.argv[3:])
+    sys.exit(0)
+failures = []
+api("gateway-proxy/squid/configuration/apply", method="POST", expected=(404, 405))
+api(squid_listener + "apply", {"confirmed": False}, 400)
+assert api(squid_listener + "receipt", squid_unknown) == dict(**squid_unknown, result=dict(commit="unknown", outcome="reconcile"))
+print("PASS Squid retired full write, publication authentication, invalid confirmation and absent receipt")
+api(subscription_backup, method="POST", expected=409)
+api(subscription_restore, invalid_backup, expected=409)
+print("PASS subscription backup and restore blocked before download without authority")
+api(descriptor + "export-descriptor", method="POST", expected=409)
+api(descriptor + "restore-descriptor", {"data": "AA==", "confirmed": False}, expected=400)
+api(descriptor + "restore-descriptor", {"data": "AA==", "confirmed": True}, expected=409)
+print("PASS deployment descriptor rejected anonymous access, missing confirmation and missing recovery key")
+api("tailscale/status?login=true", expected=400)
+print("PASS Tailscale status rejected anonymous access and query parameters")
+legacy_sites = "webservers/retired-check/sites"
+api(legacy_sites, expected=404)
+api(legacy_sites, {"name": "retired-check"}, expected=404)
+api(legacy_sites + "/absent", {"expectedUpdatedAt": "2000-01-01T00:00:00Z"}, expected=404, method="DELETE")
+records = "webservers/retired-check/publication-records"
+api(records + "?unsafe=1", expected=400)
+api(records + "/preview", {"expectedRevision": None}, expected=428)
+api(records + "/commit", {"confirmed": False}, expected=400)
+print("PASS Nginx publication record guards and three retired CRUD routes")
+native = "webservers/native"
+api(native + "?path=nginx.conf", expected=400)
+instances = api(native)
+def issues(observation):
+    return [item["code"] for src in observation["summary"]["sources"] for item in src["issues"]]
+print("Nginx inventory", instances["summary"]["outcome"], len(instances["items"]), issues(instances))
+assert instances["summary"]["outcome"] == "complete"
+assert api(native + "/discover", method="POST")["items"] == instances["items"]
+assert len(instances["items"]) == 1
+instance, = instances["items"]
+assert instance["processState"] == "running"
+instance_id = instance["instanceRef"]
+assert re.fullmatch("ni_[0-9a-f]{64}", instance_id)
+assert api(native + "/" + instance_id)["items"] == [instance]
+api(native + "/ni_" + "0" * 64 + "/sites", expected=404)
+sites = api(native + "/" + instance_id + "/sites")
+print("Nginx sites", sites["summary"]["outcome"], len(sites["items"]), issues(sites))
+assert sites["summary"]["outcome"] == "complete" and sites["items"] and sites["revision"]
+assert all(row["revision"] == sites["revision"] and all(field["value"] is None for field in row["roots"])
+           for row in sites["items"])
+assert not any(text in json.dumps(sites) for text in ["/etc/", "/var/", "proxy_pass", "ssl_certificate", ".pem"])
+assert sites["createTargetRef"] is None
+assert all(action["action"] == "read" or action["availability"] != "allowed"
+           for row in sites["items"] for action in row["actions"])
+print("PASS native Nginx service, scope, graph, redaction and read-only actions")
+ufw = subprocess.check_output(["ufw", "status"], env=dict(os.environ, LC_ALL="C"), text=True, timeout=15).strip()
+for path, method in (("enabled", "PUT"), ("defaults", "PUT"), ("rules", "POST")):
+    api("firewall/" + path, expected=(404, 405), method=method)
+print("PASS retired firewall routes")
+for old in ("deploy", "preview"):
+    api("docker/stacks/" + old, expected=(404, 405), method="POST")
+print("PASS retired compose draft routes")
+
+for route in ("auth/me", "guardian/status", "event-alerts/alerts", "docker/inventory", "firewall/rules", "firewall/policy", "gateway-proxy/squid/native/status",
+              "gateway-proxy/squid/native/configuration", "tunnels/instances", "tailscale/status",
+              "file-services/smb/status", "file-services/smb/shares", "webservers/current-nginx",
+              "databases/postgresql/instances", "databases/mysql/instances"):
+    result = api(route)
+    if result is None:
+        failures.append(route)
+        continue
+    if route == "firewall/rules":
+        rules = result["rules"]
+        codes = [issue["code"] for source in rules["summary"]["sources"] for issue in source["issues"]]
+        print("Firewall rules", rules["summary"]["outcome"], codes)
+        if ufw == "Status: inactive" and (rules["summary"]["outcome"] != "unavailable" or
+                "inactive" not in codes or result["ruleSetRevision"] is not None or rules["items"]):
+            failures.append(route)
+    if route == "firewall/policy":
+        profiles = result["profiles"]
+        print("Firewall policy", len(profiles), "profiles", "can review", result["canReview"])
+        if ufw == "Status: inactive" and (len(profiles) != 1 or profiles[0]["profile"] != "ufw" or
+                profiles[0]["enabled"] is not False or result["canReview"] or result["revision"] is not None):
+            failures.append(route)
+    if isinstance(result, list):
+        print(route, 200, len(result), "items", flush=True)
+        continue
+    fields = {k: (len(v) if isinstance(v, list) else v) for k, v in result.items()
+              if isinstance(v, (list, bool)) or k in ("outcome", "kind") and isinstance(v, str)}
+    for name in ("summary", "service", "directives", "resources", "projects"):
+        value = result.get(name)
+        if isinstance(value, dict):
+            if "summary" in value:
+                value = value["summary"]
+            fields[name] = value.get("outcome", list(value)[:8])
+    print(route, 200, fields, flush=True)
+    if route == "docker/inventory":
+        observed = Counter(row["value"]["kind"].lower() for row in result["resources"]["items"])
+        expected = Counter()
+        for kind, args in {"container": ["ps", "-aq"], "image": ["image", "ls", "-q"],
+                           "network": ["network", "ls", "-q"], "volume": ["volume", "ls", "-q"]}.items():
+            expected[kind] = len(set(subprocess.check_output(["docker", *args], text=True, timeout=15).splitlines()))
+        print("Docker counts", dict(observed), "CLI", dict(expected), flush=True)
+        if observed != expected:
+            failures.append(route)
+    if route == "tailscale/status":
+        status = json.loads(subprocess.check_output(["tailscale", "status", "--json"], timeout=10))
+        print("Tailscale native peers", len(status.get("Peer") or {}), flush=True)
+        nodes = result["items"]
+        peers = status.get("Peer") or {}
+        state = "expired" if status["Self"].get("Expired") else (
+            "connected" if status["BackendState"] == "Running" and status["Self"]["Online"] else "offline")
+        if (result["summary"]["outcome"] != "complete" or len(nodes) != 1 or
+                nodes[0]["service"] != "running" or nodes[0]["state"] != state or
+                nodes[0]["identitiesRestricted"] or nodes[0]["self"]["id"] != status["Self"]["ID"] or
+                not re.fullmatch(r"[0-9A-F]{64}", nodes[0]["scopeRef"] or "") or nodes[0]["peers"] is None or
+                {p["id"] for p in nodes[0]["peers"]} != {p["ID"] for p in peers.values()} or
+                "backendState" in result or "peers" in result):
+            failures.append(route)
+        control = api("tailscale/control")
+        assert set(control) == {"scopeRef", "revision", "platform", "state", "preferences", "actions"}
+        assert control["state"] == state and all(control[k] is None for k in ("scopeRef", "revision", "preferences", "platform"))
+        assert len(control["actions"]) == 5
+        assert {a["action"] for a in control["actions"]} == {"login", "connect", "disconnect", "preferences", "logout"}
+        print("Tailscale decisions", sorted({a["reasonCode"] for a in control["actions"]}), flush=True)
+        assert all(a["availability"] == "denied" and a["reasonCode"] == "recovery_unverified" for a in control["actions"])
+        api("tailscale/control?login=true", expected=400)
+        # Only malformed requests and non-mutating previews. No live network change or browser handoff.
+        op = "00000000-0000-0000-0000-000000000001"
+        for base, action in (("tailscale/operations", "disconnect"), ("tailscale/login/operations", "login")):
+            api(base, {"operationId": op}, expected=400)
+            api(base, dict(operationId=op, scopeRef=nodes[0]["scopeRef"], expectedRevision="0"*64, action=action),
+                expected=409, expected_problem="tailscale.revision_conflict")
+            api(base + "/" + op + "/execute", {"confirmed": True}, expected=400)
+            api(base + "/" + op + "/recovery/close", dict(operationId=op, expectedRevision="0"*64, confirmed=True), expected=400)
+        print("PASS Tailscale no-console denials, scoped previews and obsolete requests rejected")
+    if route.startswith("databases/"):
+        for row in result["items"]:
+            item = row.get("value", row)
+            print("DB", [item.get(k) for k in ("engine", "source", "serviceState", "connectionState", "credentialState")])
+    if route == "guardian/status" and not result["isRunning"]:
+        failures.append(route)
+    if route == "event-alerts/alerts":
+        import sqlite3
+        for component, database, query in (
+                ("server", "event-alerts.db", "SELECT count(*) FROM event_source_checkpoints WHERE source_name='guardian-heartbeat' AND sequence%2=0"),
+                ("guardian", "workload-events.db", "SELECT count(*) FROM source WHERE acknowledged<=delivered AND delivered<=latest")):
+            db = sqlite3.connect(f"file:/var/lib/relaxkonos/{component}/{database}?mode=ro", uri=True)
+            try:
+                assert db.execute(query).fetchone()[0] == 1
+            finally:
+                db.close()
+        print("PASS system Guardian journal and Core heartbeat checkpoint", flush=True)
+if failures:
+    sys.exit("Failed: " + ", ".join(failures))

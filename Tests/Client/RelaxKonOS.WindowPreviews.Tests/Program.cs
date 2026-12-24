@@ -33,6 +33,12 @@ using WindowManagerService = RelaxKonOS.WindowManager.WindowManager;
 using WindowState = RelaxKonOS.Core.Windows.WindowState;
 using WindowRect = RelaxKonOS.Core.Primitives.Rect;
 
+if (args is ["--sftp-runtime-only"])
+{
+    await SftpRuntimeChecks.RunAsync();
+    return;
+}
+
 if (args is ["--forward-test-child"])
 {
     await Task.Delay(TimeSpan.FromSeconds(30));

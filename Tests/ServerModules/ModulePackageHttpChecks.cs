@@ -1022,7 +1022,7 @@ internal static class ModulePackageHttpChecks
         using var budget = new CancellationTokenSource(TimeSpan.FromSeconds(45));
         const string actor = "signed-package-acceptance";
         var key = Guid.NewGuid().ToString("N");
-        var request = new DockerStackDeployRequest(new(project, definition), DockerStackValidation.DefinitionVersion(project, definition));
+        var request = new DockerStackDeployRequest(new(project, definition), (await compose.PreviewAsync(new(project, definition), budget.Token)).DefinitionVersion);
         await coordinator.StartAsync(budget.Token);
         try
         {
@@ -1033,7 +1033,7 @@ internal static class ModulePackageHttpChecks
             var replay = await coordinator.DeployAsync(request, actor, key, budget.Token);
             check(replay.OperationId == applied.OperationId && replay.State == applied.State,
                 "the same deployment key replays the durable receipt");
-            var pendingRemoval = await coordinator.ApplyActionAsync(project, DockerStackOperationKind.Delete, true, actor,
+            var pendingRemoval = await coordinator.ApplyActionAsync(project, DockerStackOperationKind.Delete, (await compose.InspectActionAsync(project)).Revision, true, actor,
                 Guid.NewGuid().ToString("N"), budget.Token);
             var removed = await WaitForReceiptAsync(pendingRemoval.OperationId, budget.Token);
             check(removed is { State: DockerStackOperationState.Succeeded, Services.Count: 0 },
@@ -1043,7 +1043,7 @@ internal static class ModulePackageHttpChecks
         {
             using var cleanup = new CancellationTokenSource(TimeSpan.FromSeconds(45));
             await coordinator.StopAsync(cleanup.Token);
-            var result = await compose.ApplyActionAsync(project, DockerStackOperationKind.Delete, confirmed: true, cleanup.Token);
+            var result = await compose.ApplyActionAsync(project, DockerStackOperationKind.Delete, (await compose.InspectActionAsync(project, cleanup.Token)).Revision, cleanup.Token);
             var remaining = await compose.ListServicesAsync(project, cleanup.Token);
             check((result.Success || result.ProblemCode == DockerStackProblem.NotFound) && remaining.Count == 0,
                 "the live signed-package test removes its isolated project containers");

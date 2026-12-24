@@ -95,7 +95,7 @@ internal static class OptimizationChecks
             Console.WriteLine($"Browser {count} rows: full query {baselineTimer.Elapsed.TotalMilliseconds:F2} ms/{baselineAllocated} bytes allocated/{baselineBytes} response bytes; 100-item query {timer.Elapsed.TotalMilliseconds:F2} ms/{allocated} bytes allocated/{pageBytes} response bytes");
         }
         await EventAlertChecks.VerifyAppendProjectionAndRecoveryAsync(root);
-        await VerifyBrowserHttpAsync();
+        await VerifyBrowserHttpAsync(root);
         await VerifyReadSnapshotsAsync(root);
         await BenchmarkEventsAsync(root);
         Console.WriteLine("Optimization ownership, capacity, sanitization and event checks passed.");
@@ -188,7 +188,7 @@ internal static class OptimizationChecks
         TestAssert.Equal(1, (await store.ListEventsAsync(10, null, null, null, null, CancellationToken.None)).Items.Count, "Retention preserves recent events");
     }
 
-    private static async Task VerifyBrowserHttpAsync()
+    private static async Task VerifyBrowserHttpAsync(string root)
     {
         var owner = Guid.NewGuid(); var other = Guid.NewGuid();
         var repo = new InMemoryBrowserRepository();
@@ -201,8 +201,24 @@ internal static class OptimizationChecks
         builder.Logging.ClearProviders();
         builder.WebHost.UseUrls("http://127.0.0.1:0");
         builder.Services.AddSingleton<IBrowserRepository>(repo);
-        builder.Services.AddSingleton(DispatchProxy.Create<IWorkspaceRepository, OptimizationUnusedService>());
-        builder.Services.AddSingleton(DispatchProxy.Create<IRegistryRepository, OptimizationUnusedService>());
+        var users = new InMemoryUserRepository();
+        var workspaces = new InMemoryWorkspaceRepository();
+        var recoveryFile = Path.Combine(root, "recovery.key");
+        File.WriteAllBytes(recoveryFile, RandomNumberGenerator.GetBytes(32));
+        if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(recoveryFile, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+        builder.Configuration["BusinessRecovery:HostId"] = Guid.NewGuid().ToString();
+        foreach (var id in new[] { owner, other })
+        {
+            var user = users.Add(new() { Id = id, Username = id.ToString(), PlatformIdentity = id.ToString() });
+            workspaces.Add(new() { Id = Guid.NewGuid(), UserId = id });
+            var prefix = $"BusinessRecovery:Subjects:{user.Platform}:{user.PlatformIdentity}:";
+            builder.Configuration[prefix + "Username"] = user.Username;
+            builder.Configuration[prefix + "SubjectId"] = Guid.NewGuid().ToString();
+            builder.Configuration[prefix + "KeyFile"] = recoveryFile;
+        }
+        builder.Services.AddSingleton<IUserRepository>(users);
+        builder.Services.AddSingleton<IWorkspaceRepository>(workspaces);
+        builder.Services.AddSingleton<IRegistryRepository, InMemoryRegistryRepository>();
         var key = new SymmetricSecurityKey(RandomNumberGenerator.GetBytes(32));
         builder.Services.AddAuthentication("Bearer").AddJwtBearer(options => options.TokenValidationParameters = new TokenValidationParameters
         {
@@ -234,11 +250,27 @@ internal static class OptimizationChecks
         http.DefaultRequestHeaders.Authorization = new("Bearer", Token(owner));
         using (var deleted = await http.DeleteAsync(BrowserApiRoutes.BookmarksDelete.Replace("{id}", first[0].Id.ToString("D"))))
             TestAssert.Equal(HttpStatusCode.NoContent, deleted.StatusCode, "HTTP owner can delete after rejection");
+        using var settings = await http.PutAsJsonAsync(BrowserApiRoutes.Settings, BrowserSettingsDto.Default with { HistoryEnabled = false });
+        settings.EnsureSuccessStatusCode();
+        repo.ClearHistory(owner);
+        using var visit = await http.PostAsJsonAsync(BrowserApiRoutes.History, new CreateHistoryEntryRequest("private", "https://private.example/"));
+        TestAssert.True(visit.StatusCode == HttpStatusCode.Conflict && repo.ListHistory(owner, 0, 1).Count == 0, "Disabled history rejected server side");
+        using var backup = await http.PostAsync(BrowserApiRoutes.Backup, null);
+        backup.EnsureSuccessStatusCode();
+        var file = (await backup.Content.ReadFromJsonAsync<BrowserBackup>())!;
+        TestAssert.True(!System.Text.Encoding.UTF8.GetString(file.Data).Contains("http.test"), "No plain URLs in backup");
+        repo.ClearBookmarks(owner);
+        http.DefaultRequestHeaders.Authorization = new("Bearer", Token(other));
+        using var foreign = await http.PostAsJsonAsync(BrowserApiRoutes.Restore, file);
+        TestAssert.True(foreign.StatusCode == HttpStatusCode.Conflict && repo.SnapshotBookmarks(other).Count == 0, "Cross-user restore blocked even with matching key");
+        http.DefaultRequestHeaders.Authorization = new("Bearer", Token(owner));
+        using var recovered = await http.PostAsJsonAsync(BrowserApiRoutes.Restore, file);
+        TestAssert.Equal(new BrowserRestoreResult(549, 0), (await recovered.Content.ReadFromJsonAsync<BrowserRestoreResult>())!, "Restore spans multiple pages");
+        using var replay = await http.PostAsJsonAsync(BrowserApiRoutes.Restore, file);
+        TestAssert.Equal(new BrowserRestoreResult(0, 549), (await replay.Content.ReadFromJsonAsync<BrowserRestoreResult>())!, "Repeat restore preserves existing entries");
+        File.Delete(recoveryFile);
+        using var missing = await http.PostAsync(BrowserApiRoutes.Backup, null);
+        TestAssert.True(missing.StatusCode == HttpStatusCode.Conflict && !File.Exists(recoveryFile), "Lost recovery key is not replaced");
         await app.StopAsync();
     }
-}
-
-public class OptimizationUnusedService : DispatchProxy
-{
-    protected override object? Invoke(MethodInfo? method, object?[]? arguments) => throw new NotSupportedException("Settings dependencies are not used by collection checks.");
 }

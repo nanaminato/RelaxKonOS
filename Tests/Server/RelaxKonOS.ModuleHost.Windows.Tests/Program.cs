@@ -16,6 +16,21 @@ using RelaxKonOS.Protocol.Privileged;
 using Microsoft.Extensions.Logging.Abstractions;
 
 if (!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException("Windows native acceptance requires Windows.");
+if (args is ["--expiry-fixture-service"])
+{
+    ServiceBase.Run(new WindowsExpiryFixture { ServiceName = "RelaxKonOSAcceptanceExpiry", AutoLog = false });
+    return;
+}
+if (args is ["--expiry-fixture-audit", var auditFile])
+{
+    WindowsExpiryFixture.AssertSuccessfulRead(auditFile);
+    return;
+}
+if (args is ["--proxy-expiry-pipe"])
+{
+    await WindowsExpiryPipeChecks.RunAsync();
+    return;
+}
 if (args is ["--firewall-live-package"])
 {
     await WindowsTailscalePipeAcceptance.WithHelperAsync(WindowsFirewallPackageAcceptance.RunAsync);
@@ -24,6 +39,11 @@ if (args is ["--firewall-live-package"])
 if (args is ["--tailscale-live-pipe"])
 {
     await WindowsTailscalePipeAcceptance.RunAsync();
+    return;
+}
+if (args is ["--tailscale-node-pipe"])
+{
+    await WindowsTailscalePipeAcceptance.ObserveNodeAsync();
     return;
 }
 if (args is ["--tailscale-live-pipe-child"])
