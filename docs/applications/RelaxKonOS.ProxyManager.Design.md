@@ -186,7 +186,7 @@ Server 的加密 Pending 已可保存专属 installationPlan（当前格式必�
 
 Linux 固定宿主为 `LinuxMihomoArchiveHost`：`/var/lib/relaxkonos/managed-mihomo` 和 `relaxkonos-mihomo.service`。保护根与旧的 Server 可写 proxy 目录分开；不接管既有外部/旧注册。宿主核对根所有权、精确 unit/程序/数据路径、程序摘要、真实进程参数与启动身份、systemd 本次加载的配置凭据，以及归属该 PID 的混合端口和控制器监听。健康检查还要求本机控制器凭据正确、报告版本匹配，限制正文大小和总耗时，不使用代理或跟随重定向。服务只开放自身数据目录写入，限制设备和能力；当前不授予 TUN 的网络权限。原生 `-t` 在 systemd 临时沙箱执行：宿主与输入只读、候选数据可写、私有临时目录、无网络/设备特权，不在检查中下载 GEO/provider 资源；这些资源须预先准备。
 
-配置路径策略现由共享 `MihomoYaml` / `MihomoConfigurationPolicy` 实现。YamlDotNet 18.1.0 只用于结构解析/生成，限制单文档 4 MiB、64 层、10 万解析事件/展开节点及 4 MiB 展开文本；拒绝循环/前向/重复锚点、重复键及非支持标签，按 YAML 合并优先级展开锚点和合并键，保留字面量与显式标量类型。Server 的控制器、DNS、运行时和 TUN 重写已使用该结构，不再逐行猜测根键；控制器附加监听、UI 下载/目录等字段也归 Server 所有。无效配置映射为应用错误，不输出原始 YAML。
+配置路径策略现由共享 `MihomoYaml` / `MihomoConfigurationPolicy` 实现。YamlDotNet 18.1.2 只用于结构解析/生成，限制单文档 4 MiB、64 层、10 万解析事件/展开节点及 4 MiB 展开文本；拒绝循环/前向/重复锚点、重复键及非支持标签，按 YAML 合并优先级展开锚点和合并键，保留字面量与显式标量类型。Server 的控制器、DNS、运行时和 TUN 重写已使用该结构，不再逐行猜测根键；控制器附加监听、UI 下载/目录等字段也归 Server 所有。无效配置映射为应用错误，不输出原始 YAML。
 
 Helper 从实际 YAML 重新派生控制器、监听、TUN/透明代理网络需求和必需构建标签，核对回调声明；不能用假监听、假 secret 或假的“无需网络切换”标志通过门禁。资源只允许保护数据目录下的 `proxy_providers/`、`rule_providers/`、`certificates/`、`keys/` 相对路径，拒绝绝对路径、穿越、链接与 FIFO 等特殊文件；区分 WebSocket URL 路径、WireGuard 内联密钥与真正的文件引用。本地 proxy provider 内的节点及已知传输层凭据同样检查，资源总数最多 128，单文件最多 16 MiB，provider YAML 为 4 MiB 且严格 UTF-8。HTTP provider 必须先由 Server 受控准备成文件，不能在 root 原生检查或服务启动中自行下载；缺资源明确拒绝。自定义入站列表暂不属于已验证的监听/健康适配范围，不能绕过门禁开启。这里交付的是结构和范围门禁，**不是** GEO/provider/凭据文件的自动准备、完整性分发或协议互通。
 
@@ -4425,7 +4425,9 @@ Squid 状态响应已送达时，原代次仍负责请求作用域清理。清�
 
 Squid 原回执查询在清理恢复作用域失败时返回 `503 / module-recovery-blocked`。原代次保留失败作用域，原队列保持待核验及新变更门禁。启用 Proxy 重启后可按原 ID 核对 Helper 回执并完成原操作。[恢复查询清理实测](../architecture/RelaxKonOS.ServerModuleBoundaries.Design.md)
 
-Squid 已在新端口转发、Helper 却在保存终态前退出时，重启后仍显示原配置发布待核验。同键返回原操作，新发布和禁用启动继续受阻。实际监听与配置摘要供只读核对。见[Helper 中断实机证据](../architecture/RelaxKonOS.ServerModuleBoundaries.Design.md)。
+原生监听补丁的独立加密日志在终态落盘前后分别经过进程中断验收，详见[重载与中断](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#squid-在线切换与中断)。缺失终态时，即使端口可用也禁止自动重发。
+
+历史全量配置发布验收中，Squid 已在新端口转发、Helper 却在保存终态前退出时，重启后仍显示原配置发布待核验。同键返回原操作，新发布和禁用启动继续受阻。实际监听与配置摘要供只读核对。见[Helper 中断实机证据](../architecture/RelaxKonOS.ServerModuleBoundaries.Design.md)。
 
 2026-11-04：排队 Proxy 工作在持久 queued 前取得真实驻留工作租约，覆盖审计、异步清理和终态确认；失败 owner 隔离，不丢失恢复责任。订阅转换迁入独立 bundled 程序集，仅共享文本 ABI；按调用创建 collectible ALC，未引入私有实现静态引用。Core guard/TUN/到期/补偿责任保留，Proxy 仍 resident。完整当前事实见[边界设计 §20](../architecture/RelaxKonOS.ServerModuleBoundaries.Design.md)。
 
@@ -4808,3 +4810,5 @@ Core 入站授权到期处理与活动 TUN 已在同一故障代次联验。入�
 同一隔离代次中，Core guard 仍按原代理策略修复漂移。guard 与入站到期的原 Helper 应答均在途时中断 Server，重启后已修复的代理文件及原 TUN 保持，实际代理转发通过。见[三项安全职责联验](../architecture/RelaxKonOS.ServerModuleBoundaries.Design.md)。
 
 桌面 Proxy Manager 作为官方可选包 `relaxkonos.proxy` 在应用商店提供。安装由联合部署检查 `relaxkonos.proxy` 服务端模块及其 `server.proxy` 能力。TUN 与常规管理分别授权。打开系统代理设置时，可授权读取服务器网络地址以显示候选地址。
+
+Linux 系统版的内置模块已接入[停用草稿定时更新](../proxy/recovery.md#linux-系统版定时更新草稿)。本地管理员按订阅 ID 授权。Core 与独立执行器共用宿主锁、小时领取记录和草稿提交回执。订阅恢复不继承授权，运行配置仍需人工激活。

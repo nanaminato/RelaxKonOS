@@ -131,7 +131,7 @@ internal static class ProxyCoreSafetyChecks
                 var saved = ProxyServerState.Empty with { Published = published,
                     Credentials = [new(id, Guid.NewGuid(), "expiring", [inboundId], secret, true, future)] };
                 await store.WriteAsync(saved, default);
-                var expiryIndex = Path.Combine(paths.GetStateDirectory(), "proxy-server.protected.expiry");
+                var expiryIndex = Path.Combine(ProxyServerStore.StateDirectory(paths), "proxy-server.protected.expiry");
                 var staleIndex = await File.ReadAllBytesAsync(expiryIndex);
                 var reopened = new ProxyServerStore(paths, services.GetRequiredService<IDataProtectionProvider>());
                 var reads = protection.StateReads;

@@ -45,6 +45,8 @@ public static class ProxyProblemCodes
     public const string PermissionDenied = "proxy.permission_denied";
     public const string NotSupported = "proxy.not_supported";
     public const string SystemProxyConflict = "proxy.system_proxy_conflict";
+    public const string SubscriptionRecoveryUnavailable = "proxy.subscription_recovery_unavailable";
+    public const string SubscriptionRecoveryConflict = "proxy.subscription_recovery_conflict";
     public const string SubscriptionInvalid = "proxy.subscription_invalid";
     public const string SubscriptionFetchFailed = "proxy.subscription_fetch_failed";
     public const string SubscriptionSystemProxyUnavailable = "proxy.subscription_system_proxy_unavailable";
@@ -62,6 +64,8 @@ public static class ProxyApiRoutes
     public const string Profiles = Proxy + "/profiles";
     public const string Subscriptions = Proxy + "/subscriptions";
     public const string SubscriptionPattern = "/subscriptions/{subscriptionId:guid}";
+    public const string SubscriptionBackupPattern = "/subscriptions/{subscriptionId:guid}/backup";
+    public const string SubscriptionRestore = Subscriptions + "/restore";
     public const string SubscriptionRefreshPattern = "/subscriptions/{subscriptionId:guid}/refresh";
     public const string SubscriptionContentPattern = "/subscriptions/{subscriptionId:guid}/content";
     public const string SubscriptionActivatePattern = "/subscriptions/{subscriptionId:guid}/activate";
@@ -156,6 +160,16 @@ public sealed record ProxySubscriptionDto(
 
 /// <summary>Read-only source content requested by a privileged user. The source URL is never included.</summary>
 public sealed record ProxySubscriptionContentDto(Guid SubscriptionId, string Content, DateTimeOffset RetrievedAt);
+public sealed record ProxySubscriptionBackup(byte[] Data)
+{
+    public const int MaximumBytes = 16 * 1024;
+}
+
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record RestoreProxySubscriptionRequest(byte[] Data, string SourceUrl, bool Confirmed = false)
+{
+    public override string ToString() => nameof(RestoreProxySubscriptionRequest);
+}
 public sealed record ProxySubscriptionDownloadOptionsDto(bool SystemProxyAvailable);
 
 public sealed record ProxyGroupDto(string Name, string Type, string? Selected, IReadOnlyList<string> Proxies);

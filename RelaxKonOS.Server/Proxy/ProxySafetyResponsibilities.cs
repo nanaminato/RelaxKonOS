@@ -20,8 +20,11 @@ internal static class ProxySafetyResponsibilities
         catch (Exception error) when (Unreadable(error)) { facts.Add("System proxy intent cannot be verified; guard responsibility is unknown."); }
         try
         {
-            var file = Path.Combine(paths.GetStateDirectory(), "proxy-server.protected"); RuntimeSourceStore.RequireNoLinks(file);
-            if (Directory.Exists(file)) throw new InvalidDataException();
+            if (ProxyServerStore.HasPublicationFiles(paths)) await InspectPublicationAsync();
+        }
+        catch (Exception error) when (Unreadable(error)) { facts.Add("Inbound published-state responsibility cannot be verified."); }
+        async Task InspectPublicationAsync()
+        {
             var store = services.GetService<ProxyServerStore>() ?? new ProxyServerStore(paths,
                 services.GetRequiredService<Microsoft.AspNetCore.DataProtection.IDataProtectionProvider>());
             await store.Gate.WaitAsync(ct);
@@ -45,7 +48,6 @@ internal static class ProxySafetyResponsibilities
             }
             finally { store.Gate.Release(); }
         }
-        catch (Exception error) when (Unreadable(error)) { facts.Add("Inbound published-state responsibility cannot be verified."); }
         try
         {
             var store = services.GetService<SquidConfigurationStore>() ?? new SquidConfigurationStore(paths);

@@ -403,7 +403,7 @@ internal static class ProxySystemdRecoveryChecks
             if (!committed() || (await store.ReadAsync(default)).PendingPublication is null)
                 throw new InvalidOperationException("The Helper must commit before the response barrier.");
             stop = worker.StopAsync(new CancellationToken(canceled: true));
-            if (stop.IsCompleted || store.Gate.CurrentCount != 0)
+            if (stop.IsCompleted || await PublicationGateChecks.CanEnterAsync(store.Gate))
                 throw new InvalidOperationException("Stop abandoned the original expiry or its gate before the Helper response.");
             drain.ReleaseResponse.TrySetResult();
             await drain.DisposalHeld.Task.WaitAsync(TimeSpan.FromSeconds(5));

@@ -90,7 +90,9 @@ internal static class ProxyOperationResponsibilityChecks
             await File.WriteAllTextAsync(file, "[]");
             foreach (var name in new[] { "proxy-tun-recovery.json", "mihomo-settings.json", "proxy-server.protected", "squid-configuration.json" })
             {
-                var duty = Path.Combine(paths.GetStateDirectory(), name);
+                var directory = name == "proxy-server.protected" ? RelaxKonOS.Server.ProxyServer.ProxyServerStore.StateDirectory(paths) : paths.GetStateDirectory();
+                Directory.CreateDirectory(directory);
+                var duty = Path.Combine(directory, name);
                 await File.WriteAllTextAsync(duty, "{");
                 Check(await Blocked(), "Unreadable persistent safety responsibility blocks deactivation without constructing management: " + name);
                 File.Delete(duty);
@@ -99,7 +101,9 @@ internal static class ProxyOperationResponsibilityChecks
             await inboundStore.WriteAsync(RelaxKonOS.Server.ProxyServer.ProxyServerState.Empty with
                 { PendingPublication = new(new(1, []), [], []) }, default);
             Check(await Blocked(), "Unconfirmed inbound publication remains visible to the combined deactivation gate");
-            File.Delete(Path.Combine(paths.GetStateDirectory(), "proxy-server.protected"));
+            File.Delete(Path.Combine(RelaxKonOS.Server.ProxyServer.ProxyServerStore.StateDirectory(paths), "proxy-server.protected"));
+            Check(await Blocked(), "Missing inbound ledger cannot hide an existing authorization head");
+            File.Delete(Path.Combine(RelaxKonOS.Server.ProxyServer.ProxyServerStore.AuthorityDirectory(paths), "proxy-server.head"));
             await File.WriteAllTextAsync(Path.Combine(paths.GetStateDirectory(), "squid-configuration.json"),
                 JsonSerializer.Serialize(new RelaxKonOS.Protocol.GatewayProxy.SquidConfigurationState(null, 1, null, null, "squid.publication.unconfirmed")));
             Check(await Blocked(), "Unconfirmed Squid intent cannot be discarded by disabling management");

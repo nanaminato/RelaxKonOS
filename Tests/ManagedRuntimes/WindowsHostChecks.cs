@@ -1,3 +1,5 @@
+extern alias helper;
+using WindowsOwnedListeners = helper::RelaxKonOS.PrivilegedHelper.WindowsOwnedListeners;
 using System.Buffers.Binary;
 using System.Net;
 using System.Net.Sockets;

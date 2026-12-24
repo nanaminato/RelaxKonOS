@@ -176,21 +176,16 @@ internal static class MihomoTunFullServerAcceptance
         using var budget = new CancellationTokenSource(TimeSpan.FromSeconds(10));
         var observation = await transport.ExecuteAsync(new(PrivilegedOperationKind.SquidConfigurationReceipt,
             OperationId: operationId), budget.Token);
-        var request = new PrivilegedOperationRequest(PrivilegedOperationKind.SquidApplyConfiguration, OperationId: operationId,
-            SquidConfiguration: new(new SquidConfiguration { Port = port }));
-        var duplicate = await transport.ExecuteAsync(request, budget.Token);
-        var conflict = await transport.ExecuteAsync(request with { SquidConfiguration = new(new SquidConfiguration { Port = 18887 }) }, budget.Token);
-        if (conflict is not { Success: false, Error: "squid.idempotency_conflict", SquidPublicationReceipt: null })
-            throw new InvalidOperationException("The original Squid Helper ID admitted a different candidate.");
+        var duplicate = await transport.ExecuteAsync(new(PrivilegedOperationKind.SquidConfigurationReceipt,
+            OperationId: operationId), budget.Token);
         if (port == 18886)
         {
-            var fresh = await transport.ExecuteAsync(request with { OperationId = Guid.NewGuid() }, budget.Token);
-            if (!Unconfirmed(observation) || !Unconfirmed(duplicate) || !Unconfirmed(fresh))
-                throw new InvalidOperationException("An unconfirmed native Squid publication did not retain the Helper gate.");
+            if (!Unconfirmed(observation) || !Unconfirmed(duplicate))
+                throw new InvalidOperationException("An unconfirmed publication did not retain the Helper gate.");
         }
         else if (observation is not { Success: true, SquidPublicationReceipt: { } receipt }
-            || receipt.OperationId != operationId || duplicate.SquidPublicationReceipt != receipt || duplicate.Success != receipt.Applied)
-            throw new InvalidOperationException("The original Squid Helper ID did not preserve its receipt.");
+            || receipt.OperationId != operationId || duplicate.SquidPublicationReceipt != receipt || !duplicate.Success)
+            throw new InvalidOperationException("The original Squid receipt was not stable.");
 
         static bool Unconfirmed(PrivilegedOperationResult result) => result is
             { Success: false, ProblemCode: PrivilegedProblemCode.RecoveryRequired, SquidPublicationReceipt: null };
@@ -232,7 +227,7 @@ internal static class MihomoTunFullServerAcceptance
         if (phase is not ("drain" or "cleanup-drain" or "cleanup-cut" or "cleanup-fault" or "restart" or "joint-drain" or "joint-restart" or "admission"
             or "admission-managed" or "admission-disabled" or "admission-empty" or "handoff-disabled" or "handoff-restart" or "inbound-cut" or "inbound-restart"
             or "expiry-quarantine" or "expiry-quarantine-restart"
-            or "squid-new" or "squid-cut" or "squid-restart" or "squid-receipt-cut" or "squid-lifecycle-cut" or "squid-account-cut" or "removal-cut" or "zero-dns-publish" or "zero-dns-recover" or "zero-dns-pam-retry"
+            or "squid-new" or "squid-restart" or "squid-receipt-cut" or "squid-lifecycle-cut" or "squid-account-cut" or "removal-cut" or "zero-dns-publish" or "zero-dns-recover" or "zero-dns-pam-retry"
             or "named-start-cut" or "stop-reply-drop" or "start-reply-drop" or "baseline-on" or "baseline-off"))
             throw new ArgumentException("Unknown TUN shutdown phase.");
         var joint = phase.StartsWith("joint-", StringComparison.Ordinal);
@@ -283,15 +278,13 @@ internal static class MihomoTunFullServerAcceptance
             (operation, _) => operation == tunOperation) : null;
         var squidOperation = phase switch
         {
-            "squid-cut" => "SquidApplyConfiguration",
             "squid-receipt-cut" => "SquidConfigurationReceipt",
             "squid-lifecycle-cut" => "SquidTrackedLifecycle",
             "squid-account-cut" => "SquidAccountMutate",
             _ => null
         };
         await using var squidRelay = squidOperation is not null ? new ProxyAuthenticatedPublicationChecks.ReplyRelay(
-            "/run/rk-squid-reply.sock", socket, ct, (operation, _) => operation == squidOperation,
-            holdConfirmedSquidRollback: phase == "squid-cut") : null;
+            "/run/rk-squid-reply.sock", socket, ct, (operation, _) => operation == squidOperation) : null;
         await using var removalRelay = phase == "removal-cut" ? new ProxyAuthenticatedPublicationChecks.ReplyRelay(
             "/run/rk-removal-reply.sock", socket, ct, (operation, _) => operation == "MihomoRuntimeExecute") : null;
         await using var recoveryRelay = phase is "zero-dns-recover" or "zero-dns-pam-retry" ? new ProxyAuthenticatedPublicationChecks.ReplyRelay(

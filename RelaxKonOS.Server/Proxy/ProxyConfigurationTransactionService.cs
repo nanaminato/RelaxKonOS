@@ -12,7 +12,10 @@ namespace RelaxKonOS.Server.Proxy;
 
 public sealed record ProxyQueuedSubscriptionRefresh(Guid OperationId, MihomoSubscriptionRefresh Metadata, string Draft);
 public sealed record ProxyQueuedSubscriptionActivation(Guid OperationId, Guid SubscriptionId);
-public sealed record ProxyQueuedDraftRefresh(Guid SubscriptionId, Guid OperationId, DateTimeOffset RetrievedAt);
+public sealed record ProxyQueuedDraftRefresh(Guid SubscriptionId, Guid OperationId, DateTimeOffset RetrievedAt)
+{
+    internal string? ScheduledFromIdentity { get; init; }
+}
 
 /// <summary>Serializes raw-YAML application. Raw configuration is never returned through public contracts.</summary>
 public interface IProxyConfigurationTransactionService
@@ -100,6 +103,10 @@ public sealed class ProxyConfigurationTransactionService(
                     intent = new ProxyDraftRefreshIntent(draft.SubscriptionId, profileId, draft.OperationId,
                         Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(validationYaml))), draft.RetrievedAt,
                         await ProxyDraftRefreshRecovery.ReadIdentityAsync(target, cancellationToken));
+                    // A scheduled fetch may have overlapped a manual edit or activation.
+                    // Compare under the publication gate before reserving the draft.
+                    if (draft.ScheduledFromIdentity is { } expected && expected != intent.PreviousIdentity)
+                        return ProxyProblemCodes.RecoveryRequired;
                     preparingDraft = true;
                     if (!await subscriptions.PrepareDraftRefreshAsync(intent, cancellationToken))
                     {

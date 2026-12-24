@@ -1,0 +1,152 @@
+"""Run inside squid-systemd-live.py on a disposable private systemd boot only."""
+import http.server
+import re
+import sqlite3
+import ssl
+import threading
+from contextlib import closing
+
+assert subscription and {i[1] for i in socket.if_nameindex()} == {'lo'}
+subprocess.run(['ip', 'address', 'add', '192.0.2.9/32', 'dev', 'lo'], check=True)
+hits = {}
+policy = Path('/etc/relaxkonos/subscription-refresh.json')
+
+
+class Feed(http.server.BaseHTTPRequestHandler):
+    def log_message(self, *args):
+        pass
+
+    def do_GET(self):
+        hits[self.path] = n = hits.get(self.path, 0) + 1
+        if self.path == '/race' and n == 2:
+            race_file.write_text('# edited externally\n' + race_file.read_text())
+        if self.path == '/revoked' and n == 2:
+            policy.unlink()
+        content = f"""mode: rule
+proxies:
+  - name: test-{n}
+    type: socks5
+    server: 127.0.0.1
+    port: 19991
+proxy-groups:
+  - name: TEST
+    type: select
+    proxies: [test-{n}, DIRECT]
+rules:
+  - MATCH,DIRECT
+""".encode()
+        self.send_response(200)
+        self.send_header('Content-Type', 'text/yaml')
+        self.send_header('Content-Length', str(len(content)))
+        self.end_headers()
+        self.wfile.write(content)
+
+
+source = http.server.ThreadingHTTPServer(('192.0.2.9', 18443), Feed)
+tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+tls.load_cert_chain('/opt/feed.crt', '/opt/feed.key')
+source.socket = tls.wrap_socket(source.socket, server_side=True)
+threading.Thread(target=source.serve_forever, daemon=True).start()
+
+
+def run(expected, code=0):
+    result = subprocess.run([server/'RelaxKonOS.Server', 'subscription-refresh-once'], cwd=server,
+                            env=env, user=1101, group=1101, extra_groups=[], stdout=subprocess.PIPE,
+                            stderr=log, text=True, timeout=50)
+    events = re.findall('proxy.subscription_schedule_[a-z_]+', result.stdout)
+    assert result.returncode == code and (not expected or 'proxy.subscription_schedule_' + expected in events), (
+        result.returncode, events)
+
+
+def grant(*rows):
+    policy.write_text(json.dumps([item['id'] for item in rows]))
+    policy.chmod(0o644)
+
+
+def target(row):
+    return Path('/etc/relaxkonos/proxy/profiles') / (uuid.UUID(row['profileId']).hex + '.yaml')
+
+
+def create(name):
+    row = api('proxy/subscriptions', dict(name=name, url='https://feed.example.test:18443/' + name,
+                                         downloadRoute='direct'), 201)
+    assert not row['isActive'] and row['lastUpdatedAt'] and 'test-1' in target(row).read_text()
+    return row
+
+
+def offline():
+    with socket.socket() as sock:
+        assert sock.connect_ex(('127.0.0.1', 15514)) != 0
+
+
+first, second, race, revoked = [create(name) for name in ('first', 'second', 'race', 'revoked')]
+race_file = target(race)
+before = race_file.read_bytes()
+original = target(revoked).read_bytes()
+initial = dict(hits)
+run('not_configured')
+grant(first)
+policy.chmod(0o666)
+run(None, 78)
+grant(first)
+run('owner_busy')
+stop()
+offline()
+run('not_due')
+assert hits == initial
+check('real TLS import, inactive Mihomo drafts, absent/unsafe grants, Core ownership and due checks')
+# Only advance fixture subscriptions, while the fixture Core is stopped.
+with closing(sqlite3.connect(data/'identity.db')) as db:
+    assert db.execute("UPDATE proxy_subscriptions SET last_updated_at='2024-01-01T00:00:00.0000000+00:00'").rowcount == 4
+    db.commit()
+with open('/etc/relaxkonos/server.env', 'x') as stream:
+    os.fchmod(stream.fileno(), 0o600)
+    for key, value in env.items():
+        assert '\n' not in value
+        print(key + '=' + value, file=stream)
+unit = 'relaxkonos-subscription-refresh.service'
+assert (data/'module-management/host.lock').is_file() and policy.is_file()
+# Keep the oneshot loaded so systemctl can inspect its result after exit.
+subprocess.run(['systemctl', 'start', 'relaxkonos-subscription-refresh.timer'], check=True, timeout=30)
+subprocess.run(['systemctl', 'start', unit], check=True, timeout=50)
+result = subprocess.check_output(['systemctl', 'show', unit, '-p', 'Result,ConditionResult,ExecMainStatus'], text=True)
+assert hits['/first'] == 2, result
+assert set(result.splitlines()) == {'Result=success', 'ConditionResult=yes', 'ExecMainStatus=0'}, result
+offline()
+updated = target(first).read_bytes()
+assert hits['/first'] == 2 and b'test-2' in updated and b'test-1' not in updated
+run('already_completed')
+assert hits['/first'] == 2 and updated == target(first).read_bytes()
+check('Core stopped, offline refresh committed and same UTC slot skipped without another request')
+grant(race, revoked)
+run('failed', 75)
+assert race_file.read_bytes() == b'# edited externally\n' + before
+assert not policy.exists() and target(revoked).read_bytes() == original
+assert hits['/race'] == hits['/revoked'] == 2
+check('manual draft edit and grant revocation during download each prevent replacement')
+grant(first, second)
+processes = start()
+for _ in range(140):
+    if b'test-2' in target(second).read_bytes():
+        break
+    time.sleep(.1)
+else:
+    print(re.findall('proxy.subscription_schedule_[a-z_]+', Path('/opt/private.log').read_text(errors='replace')))
+    raise AssertionError('online worker')
+for row in [first, second]:
+    assert 'test-2' in api('proxy/subscriptions/' + row['id'] + '/content')['content']
+stop()
+with closing(sqlite3.connect(data/'identity.db')) as db:
+    claims = {task.lower(): (who, state) for task, who, state in db.execute(
+        'SELECT TaskId, ExecutorId, State FROM p4_task_claims')}
+    assert claims == {first['id']: ('mihomo.draft.offline', 'Completed'),
+                      second['id']: ('mihomo.draft.core', 'Completed'),
+                      race['id']: ('mihomo.draft.offline', 'Failed'),
+                      revoked['id']: ('mihomo.draft.offline', 'Failed')}, list(claims.values())
+run('already_completed')
+processes = start()
+assert all(not row['isActive'] for row in api('proxy/subscriptions'))
+assert hits == {path: 2 for path in initial}
+check('online worker took second grant, both persisted across restart without activation or replay')
+source.shutdown()
+source.server_close()

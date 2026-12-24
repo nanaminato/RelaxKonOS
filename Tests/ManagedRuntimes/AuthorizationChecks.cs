@@ -128,7 +128,7 @@ internal static class AuthorizationChecks
             var serviceOperation = Guid.NewGuid();
             var transport = new Transport(async (request, ct) =>
             {
-                Check(store.Gate.CurrentCount == 0, "Lifecycle execution holds the same Server gate as configuration and credential mutation");
+                Check(!await PublicationGateChecks.CanEnterAsync(store.Gate), "Lifecycle execution holds the same Server gate as configuration and credential mutation");
                 observedChannel = request.RuntimeLifecycle!.Authorization!;
                 Check((await RuntimeAuthorizationClient.ReadAsync<SingBoxCurrentAuthorization>(observedChannel, serviceOperation, ct)).Published!.Configuration.Revision == 3,
                     "Production Server composition serves live authorization without gate recursion");
@@ -140,7 +140,7 @@ internal static class AuthorizationChecks
             var release = new RuntimeRelease("fixture", "sing-box", "v1.14.3", "1.14.3", RuntimeChannel.Stable, "fixture", target,
                 artifact, SingBoxRuntimeSupport.Capability, true, RuntimeTrust.Confirmed, RuntimeEvidence.Unverified, null);
             var plan = new RuntimeChangePlan(new(Guid.NewGuid(), "host", RuntimeChange.Install, 0, 1, 1, "fixture", "fixture"), "sing-box", release, null);
-            Check((await runtime.ExecuteAsync(serviceOperation, plan, default)).Outcome == RuntimeSwitchOutcome.Succeeded && store.Gate.CurrentCount == 1,
+            Check((await runtime.ExecuteAsync(serviceOperation, plan, default)).Outcome == RuntimeSwitchOutcome.Succeeded && await PublicationGateChecks.CanEnterAsync(store.Gate),
                 "Server composition returns Helper evidence and releases the domain gate");
             using (var ended = new CancellationTokenSource(TimeSpan.FromMilliseconds(100)))
             {

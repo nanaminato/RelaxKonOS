@@ -108,13 +108,17 @@ public sealed class ProxySubscriptionDownloader(
 {
     internal ProxyExecutionCodeGate Execution { private get; init; } = ProxySubscriptionContentNormalizer.BundledGate;
 
+    internal bool StrictDirectOnly { private get; init; }
+
     public Task<ProxySubscriptionDownloadOptionsDto> GetDownloadOptionsAsync(CancellationToken cancellationToken) =>
         Task.FromResult(new ProxySubscriptionDownloadOptionsDto(ProxySubscriptionNetworkPolicy.HasSystemProxy()));
 
     public async Task<ProxySubscriptionDownload> DownloadAsync(string url, ProxySubscriptionDownloadRoute downloadRoute, CancellationToken cancellationToken,
         IProxySubscriptionNormalizer? normalizer = null)
     {
-        var allowInsecureSources = (await settingsService.GetAsync(cancellationToken)).AllowInsecureSubscriptionSources;
+        if (StrictDirectOnly && downloadRoute != ProxySubscriptionDownloadRoute.Direct)
+            throw new ProxySubscriptionException(ProxyProblemCodes.SubscriptionInvalid);
+        var allowInsecureSources = !StrictDirectOnly && (await settingsService.GetAsync(cancellationToken)).AllowInsecureSubscriptionSources;
         if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) ||
             (allowInsecureSources ? uri.Scheme is not ("http" or "https") : uri.Scheme != Uri.UriSchemeHttps) ||
             uri.UserInfo.Length != 0 || uri.IsLoopback)
@@ -298,6 +302,7 @@ internal static class ProxySubscriptionNetworkPolicy
 
     public static bool IsPrivateAddress(IPAddress address)
     {
+        if (address.IsIPv4MappedToIPv6) address = address.MapToIPv4();
         if (IPAddress.IsLoopback(address) || address.IsIPv6LinkLocal || address.IsIPv6SiteLocal) return true;
         if (address.AddressFamily == System.Net.Sockets.AddressFamily.InterNetworkV6)
             return address.GetAddressBytes()[0] is 0xfc or 0xfd;

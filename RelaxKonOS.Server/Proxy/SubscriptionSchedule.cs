@@ -1,0 +1,166 @@
+using System.Runtime.InteropServices;
+using System.Text.Json;
+using RelaxKonOS.Protocol.Proxy;
+using RelaxKonOS.Server.Proxy.Mihomo;
+using RelaxKonOS.Server.Stateless;
+using RelaxKonOS.Server.Storage.Sqlite;
+
+namespace RelaxKonOS.Server.Proxy;
+
+// Grants are local operator configuration. A restored subscription has a new identity,
+// no downloaded material and no authority to fetch until it is explicitly rebound.
+internal static class SubscriptionSchedule
+{
+    private const string Grants = "/etc/relaxkonos/subscription-refresh.json";
+
+    [StructLayout(LayoutKind.Explicit, Size = 256)]
+    private struct Metadata
+    {
+        [FieldOffset(0)] internal uint Mask;
+        [FieldOffset(16)] internal uint Links;
+        [FieldOffset(20)] internal uint Owner;
+        [FieldOffset(28)] internal ushort Mode;
+        [FieldOffset(32)] internal ulong Inode;
+        [FieldOffset(40)] internal ulong Size;
+        [FieldOffset(96)] internal long Seconds;
+        [FieldOffset(104)] internal uint Nanos;
+    }
+
+    [DllImport("libc", SetLastError = true)]
+    private static extern int statx(int directory, string path, int flags, uint mask, out Metadata metadata);
+
+    internal static Guid[] Read()
+    {
+        if (!OperatingSystem.IsLinux()) return [];
+        const uint fields = 0x31f | 0x80;
+        foreach (var path in new[] { "/etc", "/etc/relaxkonos" })
+        {
+            if (statx(-100, path, 0x100, fields, out var dir) != 0)
+            {
+                if (Marshal.GetLastPInvokeError() == 2) return [];
+                throw new InvalidDataException();
+            }
+            if ((dir.Mask & fields) != fields || dir.Owner != 0 || (dir.Mode & 0xf012) != 0x4000)
+                throw new InvalidDataException();
+        }
+        if (statx(-100, Grants, 0x100, fields, out var before) != 0)
+        {
+            if (Marshal.GetLastPInvokeError() == 2) return [];
+            throw new InvalidDataException();
+        }
+        if ((before.Mask & fields) != fields || before.Owner != 0 || before.Links != 1 ||
+            (before.Mode & 0xf012) != 0x8000 || before.Size is 0 or > 4096) throw new InvalidDataException();
+        using var file = File.OpenRead(Grants);
+        var bytes = new byte[(int)before.Size];
+        file.ReadExactly(bytes);
+        if (statx(file.SafeFileHandle.DangerousGetHandle().ToInt32(), "", 0x1000, fields, out var opened) != 0 ||
+            !opened.Equals(before) || statx(-100, Grants, 0x100, fields, out var after) != 0 ||
+            !after.Equals(before)) throw new InvalidDataException();
+        return Parse(bytes);
+    }
+
+    internal static Guid[] Parse(byte[] bytes)
+    {
+        var grants = JsonSerializer.Deserialize<Guid[]>(bytes);
+        if (grants == null || grants.Length > 4 || grants.Contains(Guid.Empty) ||
+            grants.Distinct().Count() != grants.Length) throw new InvalidDataException();
+        return grants;
+    }
+
+    internal static async Task<bool> RunAsync(IServiceProvider root, Guid[] ids, bool offline, CancellationToken ct)
+    {
+        var success = true;
+        foreach (var id in ids)
+        {
+            ct.ThrowIfCancellationRequested();
+            await using var scope = root.CreateAsyncScope();
+            var services = scope.ServiceProvider;
+            var executor = services.GetRequiredService<SubscriptionDraftExecutor>();
+            using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            limit.CancelAfter(TimeSpan.FromMinutes(1));
+            try
+            {
+                var status = await executor.RefreshAsync(id, offline, DateTimeOffset.UtcNow, limit.Token);
+                success &= status is not ("failed" or "pending");
+                Console.WriteLine("proxy.subscription_schedule_" + status);
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
+            catch (Exception)
+            {
+                // Fetch exceptions may contain a secret-bearing URL.
+                Console.WriteLine("proxy.subscription_schedule_failed");
+                success = false;
+            }
+        }
+        return success;
+    }
+}
+
+internal sealed class SubscriptionDraftExecutor(RelaxKonOsDbContext db, IProxySubscriptionRepository subscriptions,
+    IProxyProfileRepository profiles, IProxyPlatformPaths paths, MihomoPublicationStore publication,
+    IProxyConfigurationTransactionService drafts, ProxySubscriptionDownloader downloader)
+{
+    private const string Offline = "mihomo.draft.offline";
+    private const string Online = "mihomo.draft.core";
+
+    internal async Task<string> RefreshAsync(Guid id, bool offline, DateTimeOffset now, CancellationToken ct)
+    {
+        var claims = new ContinuousTaskClaims(db);
+        await claims.ProvisionAsync(ct);
+        var pending = await claims.PendingAsync(id, ct);
+        if (pending.Count != 0)
+        {
+            // The scheduled loop is single-threaded. The offline pass also holds Core's
+            // installation lock. An abandoned slot can only be inspected, never replayed.
+            if (pending is not [{ ExecutorId: Online or Offline } prior]) return "pending";
+            var recovered = await new ProxyDraftRefreshRecovery(paths, subscriptions, publication)
+                .ReconcileAsync(prior.OperationId, id, ct);
+            if (recovered.Pending || recovered.Receipt == null ||
+                !await claims.CompleteSlotAsync(prior.OperationId, recovered.Receipt.Applied, ct)) return "pending";
+        }
+
+        var slot = DateTimeOffset.FromUnixTimeSeconds(now.ToUnixTimeSeconds() / 3600 * 3600);
+        if (await claims.InspectSlotAsync(id, slot, ct) is { } existing)
+            return existing.State == "Completed" ? "already_completed" : existing.State == "Failed" ? "failed" : "pending";
+        var record = await subscriptions.GetAsync(id, ct);
+        if (record is not { DownloadRoute: ProxySubscriptionDownloadRoute.Direct,
+                Subscription: { IsActive: false, LastUpdatedAt: { } last } row } || row.Id != id ||
+            !Uri.TryCreate(record.Url, UriKind.Absolute, out var source) || source.Scheme != Uri.UriSchemeHttps ||
+            source.UserInfo.Length != 0 || source.Fragment.Length != 0 || source.IsLoopback ||
+            source.HostNameType != UriHostNameType.Dns) return "ineligible";
+        if (last >= slot) return "not_due";
+        var profile = await profiles.GetAsync(row.ProfileId, ct);
+        if (profile is not { IsActive: false, EngineId: MihomoEngine.Id } ||
+            await subscriptions.HasPendingDraftForProfileAsync(profile.Id, ct)) return "ineligible";
+        var target = ProxyDraftRefreshRecovery.ProfilePath(paths, profile.Id);
+        if (await ProxyDraftRefreshRecovery.ReadIdentityAsync(target, ct) is not { Length: 64 } previous)
+            return "ineligible";
+        var operation = Guid.NewGuid();
+        if (!await claims.TryClaimSlotAsync(id, slot, offline ? Offline : Online, operation, ct)) return "pending";
+
+        try
+        {
+            if (!SubscriptionSchedule.Read().Contains(id)) return await Finish(false);
+            var download = await downloader.DownloadAsync(record.Url, record.DownloadRoute, ct);
+            if (!SubscriptionSchedule.Read().Contains(id) || await subscriptions.GetAsync(id, ct) != record || await profiles.GetAsync(profile.Id, ct) != profile)
+                return await Finish(false);
+            var draft = new ProxyQueuedDraftRefresh(id, operation, DateTimeOffset.UtcNow) { ScheduledFromIdentity = previous };
+            var problem = await drafts.StoreAsync(profile.Id, download.Content, ct, draft);
+            if (problem != null && await subscriptions.ReadDraftRefreshIntentAsync(operation, ct) != null) return "pending";
+            var receipt = await subscriptions.ReadDraftRefreshReceiptAsync(operation, id, ct);
+            if (problem == null && receipt is not { Applied: true }) return "pending";
+            return await Finish(problem == null && receipt is { Applied: true });
+        }
+        catch (Exception)
+        {
+            // Never close an ambiguous native write as a harmless download failure.
+            if (await subscriptions.ReadDraftRefreshIntentAsync(operation, CancellationToken.None) != null ||
+                await subscriptions.ReadDraftRefreshReceiptAsync(operation, id, CancellationToken.None) != null)
+                return "pending";
+            return await Finish(false);
+        }
+
+        async Task<string> Finish(bool ok) =>
+            !await claims.CompleteSlotAsync(operation, ok, CancellationToken.None) ? "pending" : ok ? "completed" : "failed";
+    }
+}

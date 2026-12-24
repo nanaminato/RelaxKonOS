@@ -27,3 +27,23 @@ During a pending listener change, the guard can keep the working port under the 
 For direct Linux settings that the guard has taken over, an operator with management permission and host elevation can confirm **Restore saved proxy policy**. The application uses a separate recovery ID and verifies the saved listener and host proxy effect. Completion records the original operation as interrupted and links the recovery ID. If the reload reply was lost, confirming the same compensation again checks the full configuration digest and both listeners. Host recovery proceeds when the saved port and log level are observed, TUN is off, and the candidate listener is closed. TUN safety duties, file drift, or insufficient listener evidence keep the original compensation pending.
 
 Use a second management connection on a disposable VM for the first platform validation. See the skipped-test register before attempting Windows or Ubuntu recovery drills.
+
+## Restoring a subscription definition after reinstall
+
+A controller can export a subscription with `POST /api/v1.0/proxy/subscriptions/{subscriptionId}/backup`. Keep the returned Base64 `data` and the independent BusinessRecovery host, subject and key binding. The encrypted payload is limited to 16 KiB. It retains the subscription and profile names, HTTPS hostname and port, and download route. URL paths, query tokens, downloaded content, active configuration and past receipts are excluded.
+
+After authenticating again, send `data`, a freshly authorized `sourceUrl` and `confirmed: true` to `POST /api/v1.0/proxy/subscriptions/restore` over a protected connection. Keep the request body out of logs. The HTTPS hostname and port must match. Embedded credentials, fragments, IP literals and loopback addresses are rejected. The download policy runs when the operator requests a refresh.
+
+A 201 response means the subscription and inactive profile were created together. The new installation protects the supplied URL. Refresh and review the content before activation. A missing recovery key or name conflict returns 409. If the connection drops, check the subscription list before retrying.
+
+On the desktop, choose **Back up** beside the subscription. The `subscription.rksub` file contains only the encrypted bytes. After signing in again, choose **Restore backup**, select the file (up to 16 KiB), enter a fresh HTTPS link for the original host and port, and confirm. Refresh the subscription before activating it. Cancelling, losing management permission or switching connections stops a pending confirmation.
+
+## Scheduled draft refresh on Linux system installations
+
+Use the bundled Proxy module with SQLite in Production and a verified Mihomo runtime. Import or refresh a direct HTTPS subscription manually and leave its profile inactive. Use the subscription ID from `GET /api/v1.0/proxy/subscriptions`. Restored subscriptions need a fresh manual download and a new grant. The worker skips active profiles, missing drafts and system proxy downloads. It requires a DNS name and verifies TLS.
+
+To authorize downloads including during Core downtime, atomically install a JSON array of up to four distinct subscription UUID strings at `/etc/relaxkonos/subscription-refresh.json`. Use a regular root-owned file of at most 4096 bytes with mode 0644. Keep its parents root-owned without group or other write access. Links are rejected. Exclude URLs, tokens and keys. Run `systemctl restart relaxkonos-subscription-refresh.timer` after configuration changes.
+
+Core checks at startup and every 15 minutes. The timer first fires after five minutes and then every 15 minutes. The offline service checks the installation and module and obtains the host lock. Both workers share one claim per subscription per UTC hour. They verify grants before and after download and compare the previous draft digest under the publication lock. Only an inactive draft can be replaced. Activation remains manual.
+
+Check `journalctl -u relaxkonos-subscription-refresh.service -u relaxkonos-server.service` for `proxy.subscription_schedule_` outcomes. Remove the grant file and wait for in-flight work to finish before uninstalling. Check the draft and receipt for changes already being committed. Recovery checks publication intent and receipt by operation ID. If evidence is insufficient, the claim remains pending and blocks further scheduled downloads for that subscription. Revoke the grant and investigate before resuming. Preserve claim records.

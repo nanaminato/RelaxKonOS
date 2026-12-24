@@ -5543,11 +5543,41 @@ exec {shlex.quote(str(systemctl))} "$@"
         upstream = http.server.ThreadingHTTPServer(('192.0.2.2', 80), Upstream)
         threading.Thread(target=upstream.serve_forever, daemon=True).start()
 
-        def publish(port, key, expected=202):
-            result = request(api_root + '/configuration/apply', token, key,
-                             {'configuration': {'accessMode': 'ipWhitelist', 'port': port}})
-            assert result[0] == expected, result
-            return result[1]
+        def render(port, mode='ipWhitelist'):
+            status, preview = request(api_root + '/configuration/preview', token,
+                                      data={'accessMode': mode, 'port': port})
+            assert status == 200 and preview['valid']
+            return preview['configuration'].encode()
+
+        def history(operation, port, candidate, outcome):
+            # This fixture tests recovery of persisted queue responsibilities only.
+            # The current listener mutation and crash paths run in run-squid-{systemd,isolated}-linux.sh.
+            assert worker.poll() is not None and not native.is_symlink()
+            state = json.loads(desired.read_bytes())
+            previous = hashlib.sha256(native.read_bytes()).hexdigest()
+            digest = hashlib.sha256(candidate).hexdigest()
+            state.update(Configuration=dict(Port=port, AccessMode='ipWhitelist'),
+                         DesiredRevision=state['DesiredRevision'] + 1, PublicationOperationId=operation,
+                         LastProblemCode='squid.publication.unconfirmed')
+            desired.write_text(json.dumps(state))
+            records = json.loads(queue.read_bytes())
+            records.append(dict(IdempotencyKey='squid:' + operation, RequestIdentity=None, Operation=dict(
+                OperationId=operation, Kind='squid.configuration.apply', State=1, Stage='squid_publication',
+                ProblemCode='', StartedAt='2026-01-01T00:00:00Z', CompletedAt=None)))
+            queue.write_text(json.dumps(records))
+            if outcome is not False:
+                native.write_bytes(candidate)
+                service('reload', 'squid.service')
+            note = None if outcome is None else dict(OperationId=operation, CandidateHash=digest,
+                ObservedHash=digest if outcome else previous, Applied=outcome)
+            path = receipt_path(operation)
+            path.parent.mkdir(mode=0o700, exist_ok=True)
+            with path.open('x') as stream:
+                os.fchmod(stream.fileno(), 0o600)
+                json.dump(dict(OperationId=operation, CandidateHash=digest, AdoptExisting=False,
+                               PreviousHash=previous, Receipt=note), stream)
+            if outcome is None:
+                (native.parent / 'relaxkonos.pending').write_text('fixture: pending')
 
         def forward(port, phase):
             response = subprocess.run(['/usr/bin/curl', '--noproxy', '', '--silent', '--fail', '--max-time', '2',
@@ -5590,8 +5620,16 @@ exec {shlex.quote(str(systemctl))} "$@"
             return native.parent / 'relaxkonos-publications' / (uuid.UUID(operation).hex + '.json')
 
         assert request(api_root + '/configuration')[0] == 401
-        initial = publish(18883, 'squid-initial')['operationId']
-        until(lambda: terminal(initial), 'initial Squid configuration')
+        assert request(api_root + '/configuration/apply', token, data={})[0] in (404, 405)
+        assert not native.exists() and not desired.exists()
+        native.write_bytes(render(18883))
+        native.chmod(0o644)
+        desired.parent.mkdir(parents=True, exist_ok=True)
+        desired.write_text(json.dumps(dict(Configuration=dict(AccessMode='ipWhitelist', Port=18883),
+            DesiredRevision=1, PublishedRevision=1, PublishedConfigurationHash=hashlib.sha256(native.read_bytes()).hexdigest(),
+            LastProblemCode=None, PublicationOperationId=str(uuid.uuid4()))))
+        desired.chmod(0o600)
+        os.chown(desired, desired.parent.stat().st_uid, desired.parent.stat().st_gid)
         status, body = request(api_root + '/lifecycle', token, 'squid-start', {'action': 'Start'})
         assert status == 202, (status, body)
         until(lambda: terminal(body['operationId']), 'real Squid start')
@@ -5622,10 +5660,8 @@ exec {shlex.quote(str(systemctl))} "$@"
                                       {'action': 'Create', 'username': username, 'password': old_password})
             assert status == 202, (status, created)
             until(lambda: terminal(created['operationId']), 'initial Squid account')
-            status, configured = request(api_root + '/configuration/apply', token, 'squid-account-auth',
-                                         {'configuration': {'accessMode': 'password', 'port': 18883}})
-            assert status == 202, (status, configured)
-            until(lambda: terminal(configured['operationId']), 'authenticated Squid configuration')
+            native.write_bytes(render(18883, 'password'))
+            service('reload', 'squid.service')
             until(lambda: authenticate(old_password), 'original Squid authentication')
             assert not forward(18883, 'anonymous-account')
             pid = restart('squid-account-cut', pid)
@@ -5866,7 +5902,7 @@ exec {shlex.quote(str(systemctl))} "$@"
             assert waiting['state'] == 'interrupted' and waiting['stage'] == 'squid_lifecycle' and not waiting.get('completedAt'), waiting
             assert request(lifecycle, token, key, action) == (202, accepted)
             assert request(lifecycle, token, 'squid-lifecycle-next', action)[1]['problemCode'] == 'proxy.operation_interrupted'
-            assert publish(18884, 'squid-publish-after-lifecycle', 400)['problemCode'] == 'proxy.operation_interrupted'
+            assert request(api_root + '/configuration/apply', token, data={})[0] in (404, 405)
             status, snapshot = request(api_root + '/status', token)
             assert status == 200 and snapshot['recoveryRequired']
             assert receipt.read_bytes() == record and pending.read_text() == operation
@@ -5888,13 +5924,11 @@ exec {shlex.quote(str(systemctl))} "$@"
             return
 
         before = json.loads(desired.read_bytes())
-        pid = restart('squid-cut', pid)
-        operation = publish(18884, 'squid-change')['operationId']
-        assert uuid.UUID(marker('full-squid-response-held')) == uuid.UUID(operation)
-        assert read(operation)['state'] == 'running' and leases() == 1
-        until(lambda: forward(18884, 'held'), 'candidate Squid listener')
-        until(listener_closed, 'old Squid listener closed')
-        assert publish(18885, 'squid-while-held', 400)['problemCode'] == 'proxy.operation_interrupted'
+        candidate = render(18884)
+        operation = str(uuid.uuid4())
+        cut(pid)
+        history(operation, 18884, candidate, True)
+        assert forward(18884, 'seeded') and listener_closed()
         pending = json.loads(desired.read_bytes())
         assert pending['PublishedRevision'] == before['PublishedRevision']
         assert pending['DesiredRevision'] == before['DesiredRevision'] + 1
@@ -5904,7 +5938,6 @@ exec {shlex.quote(str(systemctl))} "$@"
         receipt = receipt_path(operation)
         original_receipt = receipt.read_bytes()
         assert json.loads(original_receipt)['Receipt']['Applied'] is True
-        cut(pid)
         if tun_record is not None:
             native_ledger = archive / 'state' / 'archive-state.json'
             execution = archive / 'operations' / tun_record['operation'] / 'tun-5.json'
@@ -5960,7 +5993,7 @@ exec {shlex.quote(str(systemctl))} "$@"
             assert proxy['residency']['state'] == 'faulted' and proxy['residency']['activeLeases'] == 0
             assert proxy['processGeneration'] == healthy['processGeneration']
             assert any(item['problemCode'] == 'module-recovery-blocked' for item in plan['blockedBy'])
-            assert publish(18885, 'squid-fault-new', 400)['problemCode'] == 'proxy.operation_interrupted'
+            assert request(api_root + '/configuration/apply', token, data={})[0] in (404, 405)
             until(guard_applied, 'Core system proxy baseline')
             guard_calls = ipc.log.read_text().count('operation=LinuxSystemProxyApply ')
             drift = environment.read_text().replace('http://127.0.0.1:18881', 'http://127.0.0.1:14444', 1)
@@ -5991,7 +6024,7 @@ exec {shlex.quote(str(systemctl))} "$@"
             pid = int(marker('full-server-pid'))
             token = login()
             confirmed = until(lambda: terminal(operation), 'original Squid receipt after quarantine')
-            assert confirmed['completedAt'] and publish(18884, 'squid-change')['operationId'] == operation
+            assert confirmed['completedAt'] and read(operation) == confirmed
             assert read(operation) == confirmed and receipt.read_bytes() == original_receipt
             assert native.read_bytes() == persisted[0] and desired.read_bytes() == projected
             assert forward(18884, 'confirmed') and reloads.read_text().splitlines() == ['reload']
@@ -6166,7 +6199,7 @@ exec {shlex.quote(str(systemctl))} "$@"
             probe(tun_record, 'controller-management-drained')
             print(f'PASS PROXY FOREGROUND CONTROLLER: closed={connection}; four routes gated, original publication and traffic continuous', flush=True)
             audit = ''.join(path.read_text() for path in sorted(root.glob('ipc-helper-*.log')))
-            assert audit.count(f'operation=SquidApplyConfiguration id={operation} ') == 1
+            assert 'operation=SquidPublishListener ' not in audit
             if squid_receipt_cleanup:
                 assert audit.count(f'operation=SquidConfigurationReceipt id={operation} ') == 2
             assert audit.count(f'operation=MihomoRuntimeConfigure id={uuid.UUID(tun_record["operation"])} ') == 1
@@ -6184,9 +6217,8 @@ exec {shlex.quote(str(systemctl))} "$@"
         receipt.rename(missing)
         pid = relaunch()
         require_pending(operation)
-        assert publish(18884, 'squid-change')['operationId'] == operation
-        assert publish(18885, 'squid-change', 400)['problemCode'] == 'proxy.idempotency_conflict'
-        assert publish(18885, 'squid-new-key', 400)['problemCode'] == 'proxy.operation_interrupted'
+        assert read(operation)['operationId'] == operation
+        assert request(api_root + '/configuration/apply', token, data={})[0] in (404, 405)
         status, snapshot = request(api_root + '/configuration', token)
         assert status == 200 and not snapshot['matchesPublishedConfiguration'], snapshot
         assert snapshot['status']['configurationRevision'] == digest
@@ -6231,10 +6263,10 @@ exec {shlex.quote(str(systemctl))} "$@"
         assert not reader.is_alive() and abandoned == [None], abandoned
         pid = relaunch()
         confirmed = terminal(operation)
-        assert confirmed['completedAt'] and publish(18884, 'squid-change')['operationId'] == operation
+        assert confirmed['completedAt'] and read(operation) == confirmed
         assert read(operation) == confirmed and receipt.read_bytes() == original_receipt
         assert forward(18884, 'recovery-restarted') and reloads.read_text().splitlines() == ['reload']
-        assert 'operation=SquidApplyConfiguration ' not in ipc.log.read_text()
+        assert 'operation=SquidPublishListener ' not in ipc.log.read_text()
         print(f'PASS SQUID RECOVERY LEASE INTERRUPTED: original={operation}; configuration={digest}; '
               f'Squid PID={original_pid}; original response held with two leases; original terminal after restart', flush=True)
         status, snapshot = request(api_root + '/configuration', token)
@@ -6242,34 +6274,32 @@ exec {shlex.quote(str(systemctl))} "$@"
         assert snapshot['state']['publicationOperationId'] == operation and snapshot['status']['configurationRevision'] == digest
         assert leases() == 0
 
-        pid = restart('squid-cut', pid)
-        reject.touch()
-        rollback = publish(18885, 'squid-rollback')['operationId']
-        assert uuid.UUID(marker('full-squid-response-held')) == uuid.UUID(rollback)
+        rollback = str(uuid.uuid4())
+        candidate = render(18885)
+        cut(pid)
+        history(rollback, 18885, candidate, False)
         rollback_receipt = receipt_path(rollback)
         rollback_record = rollback_receipt.read_bytes()
         evidence = json.loads(rollback_record)['Receipt']
         assert evidence['Applied'] is False and evidence['ObservedHash'] == digest and evidence['CandidateHash'] != digest
-        assert read(rollback)['state'] == 'running' and leases() == 1 and forward(18884, 'rollback-held')
-        cut(pid)
         pid = relaunch()
         original_rollback = read(rollback)
         assert original_rollback['state'] == 'failed' and original_rollback['completedAt']
         assert original_rollback['problemCode'] == 'squid.apply.failed_rolled_back'
-        assert publish(18885, 'squid-rollback')['operationId'] == rollback and read(rollback) == original_rollback
+        assert read(rollback) == original_rollback
         assert native.read_bytes() == persisted[0] and receipt.read_bytes() == original_receipt
         assert rollback_receipt.read_bytes() == rollback_record and leases() == 0
         assert forward(18884, 'rollback-restarted') and listener_closed()
         assert int(service('show', '-p', 'MainPID', '--value', 'squid.service')) == original_pid
-        assert reloads.read_text().splitlines() == ['reload', 'reload', 'reload']
+        assert reloads.read_text().splitlines() == ['reload']
         audit = ''.join(path.read_text() for path in sorted(root.glob('ipc-helper-*.log')))
         for original in (operation, rollback):
-            assert audit.count(f'operation=SquidApplyConfiguration id={original} ') == 1
+            assert 'operation=SquidPublishListener ' not in audit
             assert f'operation=SquidConfigurationReceipt id={original} ' in audit
         for original, port in ((operation, '18884'), (rollback, '18885')):
             command('/usr/bin/dotnet', sys.argv[3], 'runtime-squid-publication-replay', str(root), str(ipc.socket_path), original, port)
         assert native.read_bytes() == persisted[0] and receipt.read_bytes() == original_receipt
-        assert rollback_receipt.read_bytes() == rollback_record and reloads.read_text().splitlines() == ['reload', 'reload', 'reload']
+        assert rollback_receipt.read_bytes() == rollback_record and reloads.read_text().splitlines() == ['reload']
         os.kill(pid, signal.SIGTERM)
         assert worker.wait(timeout=12) == 0
         worker = launch('admission-disabled')
@@ -6289,7 +6319,7 @@ exec {shlex.quote(str(systemctl))} "$@"
         assert request(lifecycle, token, key, action) == (202, accepted)
         assert request(lifecycle, token, key, {'action': 'Restart'})[1]['problemCode'] == 'proxy.idempotency_conflict'
         assert request(lifecycle, token, 'competing-reload', action)[1]['problemCode'] == 'proxy.operation_interrupted'
-        assert forward(18884, 'lifecycle-held') and reloads.read_text().splitlines() == ['reload'] * 4
+        assert forward(18884, 'lifecycle-held') and reloads.read_text().splitlines() == ['reload'] * 2
         lifecycle_receipt = native.parent / 'relaxkonos-lifecycle' / (uuid.UUID(reload_id).hex + '.json')
         original_lifecycle = lifecycle_receipt.read_bytes()
         assert json.loads(original_lifecycle) == {'OperationId': reload_id, 'Action': 'Reload', 'Completed': True}
@@ -6315,42 +6345,31 @@ exec {shlex.quote(str(systemctl))} "$@"
         assert read(reload_id) == completed and leases() == 0
         assert lifecycle_receipt.read_bytes() == original_lifecycle and forward(18884, 'lifecycle-restarted')
         assert int(service('show', '-p', 'MainPID', '--value', 'squid.service')) == original_pid
-        assert reloads.read_text().splitlines() == ['reload'] * 4
+        assert reloads.read_text().splitlines() == ['reload'] * 2
         audit = ''.join(path.read_text() for path in sorted(root.glob('ipc-helper-*.log')))
         assert audit.count(f'operation=SquidTrackedLifecycle id={reload_id} ') == 1
         assert f'operation=SquidLifecycleReceipt id={reload_id} ' in audit
         print(f'PASS SQUID LIFECYCLE RECOVERY: original={reload_id}; action=Reload; Squid PID={original_pid}; '
               'original receipt and work lease recovered; one lifecycle dispatch', flush=True)
 
-        hold.touch()
-        unknown = publish(18886, 'squid-native-unknown')['operationId']
+        unknown = str(uuid.uuid4())
+        candidate = render(18886)
+        cut(pid)
+        history(unknown, 18886, candidate, None)
         pending_path = native.parent / 'relaxkonos.pending'
         original_unknown = receipt_path(unknown)
-        try:
-            until(applied.exists, 'native Squid reconfigure dispatched')
-            until(lambda: forward(18886, 'native-held'), 'unconfirmed Squid listener')
-            until(lambda: listener_closed(18884), 'previous Squid listener closed')
-            assert read(unknown)['state'] == 'running' and leases() == 1
-            unknown_digest = hashlib.sha256(native.read_bytes()).hexdigest()
-            native_evidence = (native.read_bytes(), pending_path.read_bytes(), original_unknown.read_bytes())
-            record = json.loads(native_evidence[2])
-            assert record['OperationId'] == unknown and record['Receipt'] is None
-            assert record['CandidateHash'] == unknown_digest and record['PreviousHash'] == digest
-            old_helper = ipc.helper.pid
-            ipc.stop_helper()
-            assert not Path(f'/proc/{old_helper}').exists()
-            assert 'squid.service' in service('list-jobs', '--no-legend', '--no-pager', 'squid.service')
-        finally:
-            hold.unlink(missing_ok=True)
-        until(lambda: not service('list-jobs', '--no-legend', '--no-pager', 'squid.service'), 'native systemd job drained')
-        ipc.start_helper()
-        until(lambda: read(unknown)['state'] == 'interrupted' and leases() == 0, 'interrupted owner drained')
+        pid = relaunch()
+        until(lambda: forward(18886, 'unconfirmed'), 'unconfirmed Squid listener')
+        until(lambda: listener_closed(18884), 'previous Squid listener closed')
+        unknown_digest = hashlib.sha256(native.read_bytes()).hexdigest()
+        native_evidence = (native.read_bytes(), pending_path.read_bytes(), original_unknown.read_bytes())
+        record = json.loads(native_evidence[2])
+        assert record['OperationId'] == unknown and record['Receipt'] is None
+        assert record['CandidateHash'] == unknown_digest and record['PreviousHash'] == digest
         require_pending(unknown)
         server_evidence = (desired.read_bytes(), queue.read_bytes())
         pid = restart('squid-restart', pid)
         require_pending(unknown)
-        assert publish(18886, 'squid-native-unknown')['operationId'] == unknown
-        assert publish(18887, 'squid-fresh-after-native-cut', 400)['problemCode'] == 'proxy.operation_interrupted'
         status, snapshot = request(api_root + '/configuration', token)
         assert status == 200 and not snapshot['matchesPublishedConfiguration']
         assert snapshot['status']['recoveryRequired'] and snapshot['status']['configurationRevision'] == unknown_digest
@@ -6358,12 +6377,12 @@ exec {shlex.quote(str(systemctl))} "$@"
         assert forward(18886, 'native-restarted') and listener_closed(18884)
         assert int(service('show', '-p', 'MainPID', '--value', 'squid.service')) == original_pid
         assert f'operation=SquidConfigurationReceipt id={unknown} ' in ipc.log.read_text()
-        assert 'operation=SquidApplyConfiguration ' not in ipc.log.read_text()
+        assert 'operation=SquidPublishListener ' not in ipc.log.read_text()
         records = sorted(original_unknown.parent.glob('*.json'))
         command('/usr/bin/dotnet', sys.argv[3], 'runtime-squid-publication-replay', str(root), str(ipc.socket_path), unknown, '18886')
         assert sorted(original_unknown.parent.glob('*.json')) == records
         assert (native.read_bytes(), pending_path.read_bytes(), original_unknown.read_bytes()) == native_evidence
-        assert reloads.read_text().splitlines() == ['reload'] * 5
+        assert reloads.read_text().splitlines() == ['reload'] * 3
         os.kill(pid, signal.SIGTERM)
         assert worker.wait(timeout=12) == 0
         worker = launch('admission-disabled')
@@ -6374,8 +6393,8 @@ exec {shlex.quote(str(systemctl))} "$@"
         upstream.server_close()
         print(f'PASS SQUID PUBLICATION GATE: original={operation}; rollback={rollback}; configuration={digest}; PID={original_pid}; '
               'missing and drift gated; success and rollback recovered; no replay')
-        print(f'PASS SQUID NATIVE UNKNOWN: original={unknown}; configuration={unknown_digest}; PID={original_pid}; '
-              'real upstream after Helper exit; both ledgers unchanged and no replay')
+        print(f'PASS SQUID SEEDED PENDING RECOVERY: original={unknown}; configuration={unknown_digest}; PID={original_pid}; '
+              'real upstream with seeded pending record; both ledgers unchanged and no replay')
 
     worker = launch('zero-dns-publish' if zero_dns or partial_dns or early_owner or initial_stop else 'squid-new' if squid else 'removal-cut' if removal_admin
                     else 'inbound-cut' if inbound_tun

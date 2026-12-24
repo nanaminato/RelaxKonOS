@@ -115,6 +115,9 @@ internal class ProxyModule : IServerModule, IServerModuleDeactivationGuard, ISer
 
         // Squid gateway: configuration plus lifecycle through the privileged Helper.
         builder.Services.AddSingleton<SquidConfigurationStore>();
+        builder.Services.AddScoped(services => new SquidNativeReader(
+            services.GetRequiredService<IPrivilegedOperationTransport>(),
+            services.GetRequiredService<IServerModeResolver>(), TimeProvider.System));
         builder.Services.AddScoped(services => new SquidGatewayService(
             services.GetRequiredService<IPrivilegedOperationTransport>(), services.GetRequiredService<SquidConfigurationStore>())
             { ReceiptExecution = SquidReceiptExecution });
@@ -129,6 +132,15 @@ internal class ProxyModule : IServerModule, IServerModuleDeactivationGuard, ISer
             builder.Services.AddScoped<MihomoManagedTunOperations>();
             builder.Services.AddTransient<IProxyProfileService, ProxyProfileService>();
             builder.Services.AddScoped<IProxySubscriptionService, ProxySubscriptionService>();
+            builder.Services.AddScoped<ProxySubscriptionRecovery>();
+            if (OperatingSystem.IsLinux() && GetType() == typeof(ProxyModule))
+            {
+                builder.Services.AddScoped(services => new ProxySubscriptionDownloader(
+                    services.GetRequiredService<ProxySubscriptionHttpClientFactory>(), services.GetRequiredService<IProxySettingsReader>())
+                    { Execution = SubscriptionExecution, StrictDirectOnly = true });
+                builder.Services.AddScoped<SubscriptionDraftExecutor>();
+                builder.Services.AddHostedService<SubscriptionRefreshWorker>();
+            }
             builder.Services.AddScoped<IProxySubscriptionActions, ProxySubscriptionActions>();
             builder.Services.AddScoped<IProxyConfigurationTransactionService>(services =>
             {
@@ -300,6 +312,10 @@ internal class ProxyModule : IServerModule, IServerModuleDeactivationGuard, ISer
     {
         endpoints.MapProxyEndpoints();
         endpoints.MapGatewayProxyEndpoints();
+        endpoints.MapGroup("").RequireHostFeature(ServerHostFeature.Proxy).MapSquidObservation(
+            (scope, _) => Task.FromResult(scope.SessionId),
+            (http, execute) => ProxyRequestScopeOwner.ExecuteAsync(http,
+                http.RequestServices.GetRequiredService<RelaxKonOS.Server.Residency.ModuleResidencyCoordinator>(), execute));
         endpoints.MapProxyServerEndpoints();
     }
 }

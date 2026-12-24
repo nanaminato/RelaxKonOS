@@ -13,6 +13,8 @@ public interface IProxySubscriptionRepository
     Task<IReadOnlyList<ProxySubscriptionDto>> ListAsync(CancellationToken cancellationToken);
     Task<ProxySubscriptionRecord?> GetAsync(Guid id, CancellationToken cancellationToken);
     Task<ProxySubscriptionDto> CreateAsync(string name, Guid profileId, string url, ProxySubscriptionDownloadRoute downloadRoute, CancellationToken cancellationToken);
+    Task<ProxySubscriptionDto> RestoreInactiveAsync(string name, string profileName, string url,
+        ProxySubscriptionDownloadRoute route, CancellationToken ct);
     Task<bool> PrepareDraftRefreshAsync(ProxyDraftRefreshIntent intent, CancellationToken ct);
     Task<bool> CommitPreparedDraftRefreshAsync(ProxyDraftRefreshIntent intent, CancellationToken ct);
     Task<bool> BeginDraftAbandonmentAsync(ProxyDraftRefreshIntent intent, CancellationToken ct);
@@ -84,6 +86,43 @@ public sealed class SqliteProxySubscriptionRepository(
         try { await command.ExecuteNonQueryAsync(cancellationToken); }
         catch (SqliteException) { throw new ProxySubscriptionException(ProxyProblemCodes.SubscriptionInvalid); }
         return new ProxySubscriptionDto(id, name.Trim(), profileId, false, now, now, now);
+    }
+
+    public async Task<ProxySubscriptionDto> RestoreInactiveAsync(string name, string profileName, string url,
+        ProxySubscriptionDownloadRoute route, CancellationToken ct)
+    {
+        // Fresh IDs prevent old files and publication receipts from attaching to a restored draft.
+        var now = DateTimeOffset.UtcNow;
+        var id = Guid.NewGuid();
+        var profile = Guid.NewGuid();
+        await using var connection = await OpenAsync(ct);
+        await using var transaction = connection.BeginTransaction();
+        await using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = """
+            INSERT INTO proxy_profiles(profile_id,name,engine_id,is_active,revision,created_at,updated_at)
+                VALUES($profile,$profileName,$engine,0,1,$now,$now);
+            INSERT INTO proxy_subscriptions(subscription_id,name,profile_id,protected_url,download_route,last_updated_at,created_at,updated_at)
+                VALUES($id,$name,$profile,$protected,$route,NULL,$now,$now);
+            """;
+        command.Parameters.AddWithValue("$id", id.ToString("D"));
+        command.Parameters.AddWithValue("$profile", profile.ToString("D"));
+        command.Parameters.AddWithValue("$engine", Mihomo.MihomoEngine.Id);
+        command.Parameters.AddWithValue("$profileName", profileName);
+        command.Parameters.AddWithValue("$name", name);
+        command.Parameters.AddWithValue("$protected", _protector.Protect(url));
+        command.Parameters.AddWithValue("$route", (int)route);
+        command.Parameters.AddWithValue("$now", now.ToString("O"));
+        try
+        {
+            await command.ExecuteNonQueryAsync(ct);
+            transaction.Commit();
+        }
+        catch (SqliteException error) when (error.SqliteErrorCode == 19)
+        {
+            throw new ProxySubscriptionException(ProxyProblemCodes.SubscriptionRecoveryConflict);
+        }
+        return new(id, name, profile, false, null, now, now);
     }
 
     public Task<bool> PrepareDraftRefreshAsync(ProxyDraftRefreshIntent intent, CancellationToken ct) =>

@@ -1,4 +1,6 @@
 using RelaxKonOS.Server.Startup;
+using RelaxKonOS.Server.Stateless;
+using RelaxKonOS.Server.Storage;
 using System.Security.Claims;
 using RelaxKonOS.Protocol.Proxy;
 using RelaxKonOS.Server.HostMode;
@@ -92,6 +94,7 @@ public static class ProxyEndpoints
                     return Problem(error.ProblemCode, StatusCodes.Status400BadRequest);
                 }
             })).RequireAuthorization("ProxyManage").WithTags("Proxy");
+        app.MapSubscriptionRecoveryEndpoints();
         app.MapSubscriptionOperationEndpoints();
         app.MapGet(Route(ProxyApiRoutes.ProfilePattern), (Guid profileId, HttpContext context, ModuleResidencyCoordinator coordinator) =>
             ProxyRequestScopeOwner.ExecuteAsync(context, coordinator, async (services, ct) =>
@@ -257,6 +260,59 @@ public static class ProxyEndpoints
                 ? StatusCodes.Status409Conflict : StatusCodes.Status400BadRequest);
         }
     }
+
+    internal static void MapSubscriptionRecoveryEndpoints(this IEndpointRouteBuilder app)
+    {
+        app.MapPost(Route(ProxyApiRoutes.SubscriptionBackupPattern), (Guid subscriptionId, HttpContext context,
+            ModuleResidencyCoordinator coordinator) => SubscriptionRecoveryAsync(context, coordinator, subscriptionId, null))
+            .RequireAuthorization("ProxyManage").WithTags("Proxy");
+        app.MapPost(ProxyApiRoutes.SubscriptionRestore, (RestoreProxySubscriptionRequest request, HttpContext context,
+            ModuleResidencyCoordinator coordinator) => SubscriptionRecoveryAsync(context, coordinator, null, request))
+            .WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(65536))
+            .RequireAuthorization("ProxyManage").WithTags("Proxy");
+    }
+
+    private static Task SubscriptionRecoveryAsync(HttpContext context, ModuleResidencyCoordinator coordinator,
+        Guid? subscriptionId, RestoreProxySubscriptionRequest? request) =>
+        ProxyRequestScopeOwner.ExecuteAsync(context, coordinator, async (services, ct) =>
+        {
+            context.Response.Headers.CacheControl = "no-store";
+            var actor = Actor(context.User);
+            if (!Guid.TryParse(actor, out var userId)) return Results.Unauthorized();
+            var action = subscriptionId.HasValue ? "subscription.backup" : "subscription.restore";
+            var audit = services.GetRequiredService<ProxyAuditStore>();
+            try
+            {
+                using var scope = BusinessRecovery.Open(context.RequestServices.GetRequiredService<IConfiguration>(),
+                    context.RequestServices.GetRequiredService<IUserRepository>().FindById(userId));
+                var recovery = services.GetService<ProxySubscriptionRecovery>();
+                if (scope is null || recovery is null)
+                    throw new ProxySubscriptionException(ProxyProblemCodes.SubscriptionRecoveryUnavailable);
+                IResult result;
+                if (subscriptionId is { } id)
+                {
+                    var backup = await recovery.ExportAsync(id, scope, ct);
+                    if (backup is null)
+                    {
+                        await audit.RecordAsync(actor, action, "failed", ProxyProblemCodes.SubscriptionInvalid, ct);
+                        return Results.NotFound();
+                    }
+                    result = Results.Ok(backup);
+                }
+                else
+                {
+                    var subscription = await recovery.RestoreAsync(request!, scope, ct);
+                    result = Results.Created(ProxyApiRoutes.Subscriptions + "/" + subscription.Id, subscription);
+                }
+                await audit.RecordAsync(actor, action, "succeeded", null, CancellationToken.None);
+                return result;
+            }
+            catch (ProxySubscriptionException error)
+            {
+                await audit.RecordAsync(actor, action, "failed", error.ProblemCode, ct);
+                return Problem(error.ProblemCode, error.ProblemCode == ProxyProblemCodes.SubscriptionInvalid ? 400 : 409);
+            }
+        });
 
     internal static void MapSubscriptionOperationEndpoints(this IEndpointRouteBuilder app)
     {

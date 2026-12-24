@@ -414,7 +414,7 @@ internal static class ManagedServiceChecks
 
     internal const string FullServerState = "/var/lib/relaxkonos/proxy/state";
 
-    internal static ProxyServerStore OpenFullServerStore(string root) => new(new FixturePaths(FullServerState), OpenProtection(root));
+    internal static ProxyServerStore OpenFullServerStore(string root) => new(new RelaxKonOS.Server.Proxy.Platform.ProxyPlatformPaths(), OpenProtection(root));
 
     internal static async Task<bool> RunFullServerAsync(string assembly, string socketPath, string root,
         ProxyServerSecret nextGrant, ProxyServerSecret retainedGrant, ProxyFullServerTrafficProbe traffic,

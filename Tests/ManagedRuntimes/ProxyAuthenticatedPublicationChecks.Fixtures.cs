@@ -161,11 +161,10 @@ internal static partial class ProxyAuthenticatedPublicationChecks
         internal TaskCompletionSource<Guid> Committed { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
         internal ReplyRelay(string path, string upstream, CancellationToken ct, Func<string?, Guid, bool>? hold = null,
-            bool holdConfirmedSquidRollback = false, Action<JsonElement>? observeTerminal = null)
+            Action<JsonElement>? observeTerminal = null)
         {
             Path = path; this.upstream = upstream;
             this.hold = hold ?? ((operation, _) => operation == "ProxyServerApply");
-            this.holdConfirmedSquidRollback = holdConfirmedSquidRollback;
             this.observeTerminal = observeTerminal;
             listener.Bind(new UnixDomainSocketEndPoint(path));
             File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.OtherWrite);
@@ -177,7 +176,6 @@ internal static partial class ProxyAuthenticatedPublicationChecks
         internal void ReleaseHeldResponse() => release.TrySetResult(true);
         internal void DropHeldResponse() => release.TrySetResult(false);
 
-        private readonly bool holdConfirmedSquidRollback;
         private readonly Action<JsonElement>? observeTerminal;
 
         private async Task RunAsync()
@@ -228,9 +226,7 @@ internal static partial class ProxyAuthenticatedPublicationChecks
             }
         }
 
-        private bool Confirmed(JsonElement result) => result.GetProperty("success").GetBoolean()
-            || holdConfirmedSquidRollback && result.TryGetProperty("squidPublicationReceipt", out var receipt)
-                && receipt.ValueKind == JsonValueKind.Object;
+        private static bool Confirmed(JsonElement result) => result.GetProperty("success").GetBoolean();
 
         private static Task<byte[]?> ReadFrameAsync(Stream stream, CancellationToken ct) =>
             PrivilegedHelperSocketFraming.ReadAsync(stream, PrivilegedHelperTransportProtocol.MaximumFrameBytes, ct);
