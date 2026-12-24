@@ -56,18 +56,97 @@ public sealed class ProxyServerStore(IProxyPlatformPaths paths, IDataProtectionP
     private const int MaximumIndexBytes = 4096;
     private sealed record ExpiryIndex(string StateDigest, ProxyServerExpirySchedule Schedule);
 
-    public SemaphoreSlim Gate { get; } = new(1);
+    // On Windows only the inbound subdirectories are shared with the expiry service SID.
+    internal static string StateDirectory(IProxyPlatformPaths paths) => OperatingSystem.IsWindows()
+        ? Path.Combine(paths.GetStateDirectory(), "inbound") : paths.GetStateDirectory();
+    internal static string AuthorityDirectory(IProxyPlatformPaths paths) => OperatingSystem.IsWindows()
+        ? Path.Combine(paths.GetProtectedConfigurationDirectory(), "inbound") : paths.GetProtectedConfigurationDirectory();
+
+    public ProxyPublicationGate Gate { get; } = new(paths);
     private readonly IDataProtector _protector = protection.CreateProtector("RelaxKonOS.ProxyServer.State.v1");
     private readonly IDataProtector _expiryProtector = protection.CreateProtector("RelaxKonOS.ProxyServer.ExpiryIndex.v1");
-    private string PathName => Path.Combine(paths.GetStateDirectory(), "proxy-server.protected");
+    private string PathName => Path.Combine(StateDirectory(paths), "proxy-server.protected");
     private string ExpiryPath => PathName + ".expiry";
+
+    private readonly IDataProtector _authority = protection.CreateProtector("RelaxKonOS.ProxyServer.AuthorizationHead.v1");
+    private string HeadPath => Path.Combine(AuthorityDirectory(paths), "proxy-server.head");
+    private string StagedPath => PathName + ".staged";
+
+    // A disabled module and an idle scheduler must not create a publication lock or
+    // directories on a machine that has never hosted an inbound. Check both roots:
+    // a missing ledger with an existing authorization head is an error, not an empty store.
+    internal static bool HasPublicationFiles(IProxyPlatformPaths paths)
+    {
+        static bool Exists(string path)
+        {
+            RuntimeSourceStore.RequireNoLinks(path);
+            try { _ = File.GetAttributes(path); return true; }
+            catch (FileNotFoundException) { return false; }
+            catch (DirectoryNotFoundException) { return false; }
+        }
+        return Exists(Path.Combine(StateDirectory(paths), "proxy-server.protected")) ||
+            Exists(Path.Combine(AuthorityDirectory(paths), "proxy-server.head"));
+    }
 
     public async Task<ProxyServerState> ReadAsync(CancellationToken ct)
     {
+        var current = await OpenCurrentAsync(ct);
+        if (current is null) return ProxyServerState.Empty;
+        await using var stream = current.Value.Stream;
+        using var reader = new StreamReader(stream, Encoding.UTF8);
+        return Decode(await reader.ReadToEndAsync(ct));
+    }
+
+    private static FileStream? OpenOptional(string path)
+    {
+        RuntimeSourceStore.RequireNoLinks(path);
+        try { return new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete); }
+        catch (FileNotFoundException) { return null; }
+        catch (DirectoryNotFoundException) { return null; }
+    }
+
+    // The authority stays outside the state backup. Replaying both an authentic old ledger and
+    // its authentic expiry index must not re-enable a credential, subscription or pending grant.
+    private async Task<(FileStream Stream, string Digest)?> OpenCurrentAsync(CancellationToken ct)
+    {
+        await using var head = OpenOptional(HeadPath);
+        if (head is null)
+        {
+            using var untrusted = OpenOptional(PathName);
+            if (untrusted is null) return null;
+            throw new InvalidDataException("proxy_server.authorization_head_missing");
+        }
+        if (head.Length is <= 0 or > MaximumIndexBytes) throw new InvalidDataException("proxy_server.authorization_head_invalid");
+        var sealedDigest = new byte[head.Length];
+        await head.ReadExactlyAsync(sealedDigest, ct);
+        var expected = _authority.Unprotect(sealedDigest);
+        if (expected.Length != 32) throw new InvalidDataException("proxy_server.authorization_head_invalid");
+        foreach (var path in new[] { PathName, StagedPath })
+        {
+            var stream = OpenOptional(path);
+            if (stream is null) continue;
+            try
+            {
+                var actual = await SHA256.HashDataAsync(stream, ct);
+                if (CryptographicOperations.FixedTimeEquals(actual, expected))
+                {
+                    stream.Position = 0;
+                    if (path == StagedPath) Promote();
+                    return (stream, Convert.ToHexString(actual));
+                }
+            }
+            catch { stream.Dispose(); throw; }
+            stream.Dispose();
+        }
+        throw new InvalidDataException("proxy_server.authorization_head_mismatch");
+    }
+
+    private void Promote()
+    {
         RuntimeSourceStore.RequireNoLinks(PathName);
-        try { return Decode(await File.ReadAllTextAsync(PathName, ct)); }
-        catch (FileNotFoundException) { return ProxyServerState.Empty; }
-        catch (DirectoryNotFoundException) { return ProxyServerState.Empty; }
+        RuntimeSourceStore.RequireNoLinks(StagedPath);
+        File.Move(StagedPath, PathName, true);
+        if (OperatingSystem.IsLinux()) RelaxKonOS.Protocol.Privileged.LinuxDirectorySync.Flush(StateDirectory(paths));
     }
 
     private ProxyServerState Decode(string protectedState) =>
@@ -76,18 +155,17 @@ public sealed class ProxyServerStore(IProxyPlatformPaths paths, IDataProtectionP
 
     internal async Task<ProxyServerExpirySchedule> ReadExpiryScheduleAsync(CancellationToken ct)
     {
+        ct.ThrowIfCancellationRequested();
+        if (!HasPublicationFiles(paths)) return default;
         await Gate.WaitAsync(ct);
         try
         {
-            RuntimeSourceStore.RequireNoLinks(PathName);
-            FileStream stream;
-            try { stream = new FileStream(PathName, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete); }
-            catch (FileNotFoundException) { return default; }
-            catch (DirectoryNotFoundException) { return default; }
+            var current = await OpenCurrentAsync(ct);
+            if (current is null) return default;
+            var (stream, digest) = current.Value;
             await using (stream)
             {
                 var index = await ReadIndexAsync(ct);
-                var digest = Convert.ToHexString(await SHA256.HashDataAsync(stream, ct));
                 if (index?.StateDigest == digest) return index.Schedule;
 
                 stream.Position = 0;
@@ -134,20 +212,27 @@ public sealed class ProxyServerStore(IProxyPlatformPaths paths, IDataProtectionP
         return new ProxyServerExpirySchedule(false, earliest);
     }
 
-    internal static StoredCredential? FindEnabledCredential(ProxyServerState state, ProxyServerSecret grant) =>
-        state.Credentials.FirstOrDefault(credential => credential.Id == grant.Id && credential.Enabled && credential.Value == grant.Value);
-
-    private static string Digest(byte[] bytes) => Convert.ToHexString(SHA256.HashData(bytes));
+    internal static StoredCredential? FindEnabledCredential(ProxyServerState state, ProxyServerSecret grant)
+    {
+        var grants = state.Credentials.Where(c => c.Id == grant.Id).Take(2).ToArray();
+        return grants.Length == 1 && grants[0].Enabled && grants[0].Value == grant.Value
+            && grant.InboundIds.All(grants[0].InboundIds.Contains) ? grants[0] : null;
+    }
 
     public async Task WriteAsync(ProxyServerState state, CancellationToken ct)
     {
         var protectedState = Encoding.UTF8.GetBytes(_protector.Protect(JsonSerializer.Serialize(state, Json)));
         RuntimeSourceStore.RequireNoLinks(PathName);
-        Directory.CreateDirectory(Path.GetDirectoryName(PathName)!);
-        // Publish the derived index first. An interrupted commit can leave a mismatched index,
-        // which never overrides the digest of the authoritative file.
-        await TryWriteIndexAsync(new ExpiryIndex(Digest(protectedState), BuildExpirySchedule(state)), ct);
-        await WriteAtomicAsync(PathName, protectedState, ct);
+        RuntimeSourceStore.RequireNoLinks(HeadPath);
+        Directory.CreateDirectory(StateDirectory(paths));
+        Directory.CreateDirectory(AuthorityDirectory(paths));
+        // Commit at the protected head. Before it changes the old ledger is still current.
+        // Afterwards a crash is repaired only from staging with the exact committed digest.
+        await WriteAtomicAsync(StagedPath, protectedState, ct);
+        var digest = SHA256.HashData(protectedState);
+        await WriteAtomicAsync(HeadPath, _authority.Protect(digest), ct);
+        Promote();
+        await TryWriteIndexAsync(new ExpiryIndex(Convert.ToHexString(digest), BuildExpirySchedule(state)), CancellationToken.None);
     }
 
     private async Task TryWriteIndexAsync(ExpiryIndex index, CancellationToken ct)
@@ -164,6 +249,7 @@ public sealed class ProxyServerStore(IProxyPlatformPaths paths, IDataProtectionP
 
     private static async Task WriteAtomicAsync(string path, byte[] bytes, CancellationToken ct)
     {
+        RuntimeSourceStore.RequireNoLinks(path);
         var temporary = path + ".new";
         RuntimeSourceStore.RequireNoLinks(temporary);
         try
@@ -177,6 +263,7 @@ public sealed class ProxyServerStore(IProxyPlatformPaths paths, IDataProtectionP
             }
             ct.ThrowIfCancellationRequested();
             File.Move(temporary, path, true);
+            if (OperatingSystem.IsLinux()) RelaxKonOS.Protocol.Privileged.LinuxDirectorySync.Flush(Path.GetDirectoryName(path)!);
         }
         finally { File.Delete(temporary); }
     }

@@ -7,12 +7,12 @@ using RelaxKonOS.Protocol.ManagedRuntimes;
 using RelaxKonOS.Protocol.ProxyServer;
 using RelaxKonOS.Server.ProxyServer;
 
-internal static class ProxyExpiryLiveChecks
+internal static partial class ProxyExpiryLiveChecks
 {
     private const string ServerName = "expiry.example.test";
     private static readonly TimeSpan Budget = TimeSpan.FromSeconds(10);
 
-    internal static async Task RunAsync(string executable)
+    internal static async Task RunAsync(string executable, string? expiryHost = null)
     {
         if (!OperatingSystem.IsLinux() || !Path.IsPathFullyQualified(executable) || !File.Exists(executable))
             throw new ArgumentException("Expected an absolute path to a Linux sing-box binary.", nameof(executable));
@@ -58,6 +58,12 @@ internal static class ProxyExpiryLiveChecks
 
             await using var transport = new IsolatedTransport(executable, directory.FullName, inboundPort, originPort);
             await transport.ReplaceAsync(material);
+            if (expiryHost is not null)
+            {
+                await VerifyStandaloneAsync(expiryHost, directory.FullName, material, credentials, transport,
+                    origin, inboundPort, fingerprint, expiring, retained);
+                return;
+            }
             var builder = WebApplication.CreateBuilder();
             builder.Logging.ClearProviders();
             builder.AddProxyRuntimeServices();
@@ -96,6 +102,16 @@ internal static class ProxyExpiryLiveChecks
                 {
                     var marker = await worker.StandardOutput.ReadLineAsync().WaitAsync(Budget);
                     TestAssert.Assert(marker == "apply-pending", $"Missing expiry worker barrier: {marker}");
+                    using (var blocked = new CancellationTokenSource(TimeSpan.FromMilliseconds(300)))
+                    {
+                        try
+                        {
+                            await store.Gate.WaitAsync(blocked.Token);
+                            store.Gate.Release();
+                            throw new InvalidOperationException("A second publisher acquired the worker's lease.");
+                        }
+                        catch (OperationCanceledException) when (blocked.IsCancellationRequested) { }
+                    }
                     var persisted = await store.ReadAsync(default);
                     var pending = persisted.PendingPublication
                         ?? throw new InvalidOperationException("The worker did not persist the pending publication.");

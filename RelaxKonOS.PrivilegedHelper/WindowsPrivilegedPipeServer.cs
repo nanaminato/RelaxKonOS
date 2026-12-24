@@ -12,7 +12,7 @@ namespace RelaxKonOS.PrivilegedHelper;
 /// host. It deliberately knows nothing about service lifecycle or process identity.
 /// </summary>
 [SupportedOSPlatform("windows")]
-internal sealed class WindowsPrivilegedPipeServer(WindowsHelperPipeConfiguration configuration, Action<Exception> reportFailure)
+internal sealed class WindowsPrivilegedPipeServer(WindowsHelperPipeConfiguration configuration, Action<Exception> reportFailure, bool expiryOnly = false)
     : IAsyncDisposable
 {
     private const int MaximumRecentOperationIds = 10_000;
@@ -87,6 +87,12 @@ internal sealed class WindowsPrivilegedPipeServer(WindowsHelperPipeConfiguration
             await WriteResultAsync(pipe, secret, new PrivilegedOperationResult(false, 64, Error: "valid correlation metadata is required", ProblemCode: PrivilegedProblemCode.InvalidRequest), cancellationToken);
             return;
         }
+        if (expiryOnly && !AllowsProxyExpiry(request))
+        {
+            await WriteResultAsync(pipe, secret, new PrivilegedOperationResult(false, 64,
+                ProblemCode: PrivilegedProblemCode.InvalidRequest), cancellationToken);
+            return;
+        }
         PruneRecentOperationIds();
         var durableReceipt = PrivilegedOperationReplayPolicy.UsesDurableReceipt(request.Operation);
         switch (durableReceipt)
@@ -110,6 +116,15 @@ internal sealed class WindowsPrivilegedPipeServer(WindowsHelperPipeConfiguration
             }
         }
     }
+
+    internal static bool AllowsProxyExpiry(PrivilegedOperationRequest request) =>
+        request.Operation switch
+        {
+            PrivilegedOperationKind.ProxyServerStatus or PrivilegedOperationKind.ProxyServerPublicationReceipt =>
+                request.ProxyServer is null,
+            PrivilegedOperationKind.ProxyServerApply => request.ProxyServer is { Action: null, Material: not null },
+            _ => false
+        };
 
     private void PruneRecentOperationIds()
     {

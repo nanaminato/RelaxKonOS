@@ -157,7 +157,7 @@ try
     Check(validation.Preview is not null && !validation.Preview.Contains(state.Credentials.Single().Value), "Preview excludes secrets");
     var safe = JsonSerializer.Serialize(await service.ReadAsync(default));
     Check(!safe.Contains(state.Credentials.Single().Value) && !safe.Contains(state.Keys.Single().PrivateKey), "Public reads exclude secrets");
-    var encrypted = await File.ReadAllTextAsync(Path.Combine(root, "proxy-server.protected"));
+    var encrypted = await File.ReadAllTextAsync(Path.Combine(OperatingSystem.IsWindows() ? Path.Combine(root, "inbound") : root, "proxy-server.protected"));
     Check(!encrypted.Contains(state.Credentials.Single().Value) && !encrypted.Contains("Phone"), "Persisted state protected");
 
     // Subscriptions: only the issuing response ever carries the token.
@@ -187,7 +187,30 @@ try
     await ThrowsAsync(() => service.SubscriptionContentAsync(issued.Token, "sing-box", default), "proxy_server.subscription_invalid");
     await ThrowsAsync(() => service.SubscriptionContentAsync("short", "uri", default), "proxy_server.subscription_invalid");
     await ThrowsAsync(() => service.SubscriptionContentAsync(new string('a', 43), "uri", default), "proxy_server.subscription_invalid");
+    var ledger = Path.Combine(OperatingSystem.IsWindows() ? Path.Combine(root, "inbound") : root, "proxy-server.protected");
+    var head = Path.Combine(Path.GetDirectoryName(ledger)!, "proxy-server.head");
+    var original = await File.ReadAllBytesAsync(ledger);
+    var priorIndex = await File.ReadAllBytesAsync(ledger + ".expiry");
     Check(await service.RevokeSubscriptionAsync(issued.Subscription.Id, default) is null, "Revoke subscription");
+    var committed = await File.ReadAllBytesAsync(ledger);
+    var savedHead = await File.ReadAllBytesAsync(head);
+    await File.WriteAllBytesAsync(ledger, original);
+    await File.WriteAllBytesAsync(ledger + ".expiry", priorIndex);
+    async Task RefuseRollbackAsync(Func<Task> action)
+    {
+        try { await action(); throw new Exception("Replayed proxy authorization was accepted."); }
+        catch (InvalidDataException error) when (error.Message.StartsWith("proxy_server.authorization_head_", StringComparison.Ordinal)) { }
+    }
+    await RefuseRollbackAsync(() => service.SubscriptionContentAsync(issued.Token, "uri", default));
+    await RefuseRollbackAsync(() => store.ReadAsync(default));
+    File.Delete(head);
+    await RefuseRollbackAsync(() => store.ReadAsync(default));
+    await File.WriteAllBytesAsync(head, savedHead);
+    await File.WriteAllBytesAsync(ledger + ".staged", original);
+    await RefuseRollbackAsync(() => store.ReadAsync(default));
+    await File.WriteAllBytesAsync(ledger + ".staged", committed);
+    Check((await store.ReadAsync(default)).Subscriptions.Single(t => t.Id == issued.Subscription.Id).Revoked
+        && !File.Exists(ledger + ".staged"), "Only the committed generation can finish an interrupted revocation");
     await ThrowsAsync(() => service.SubscriptionContentAsync(issued.Token, "uri", default), "proxy_server.subscription_invalid");
     Check(await service.RevokeSubscriptionAsync(Guid.NewGuid(), default) == "proxy_server.subscription_not_found",
         "Revoking an unknown subscription is refused");

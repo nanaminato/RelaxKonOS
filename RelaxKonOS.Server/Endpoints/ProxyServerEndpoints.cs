@@ -228,7 +228,9 @@ public static class ProxyServerEndpoints
                     var export = await service.SubscriptionContentAsync(token, format, ct);
                     return Results.Text(export.Content, ContentType(format));
                 }
-                catch (ProxyServerException)
+                catch (Exception error) when (error is ProxyServerException or IOException or InvalidDataException
+                    or UnauthorizedAccessException or System.Security.Cryptography.CryptographicException
+                    or System.Text.Json.JsonException or FormatException or RelaxKonOS.ManagedRuntimes.RuntimePolicyException)
                 {
                     // One uniform answer: a token cannot be distinguished from a wrong format or an expired grant.
                     return Results.NotFound();

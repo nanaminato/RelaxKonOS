@@ -10,7 +10,7 @@ public interface IProxyServerExpiryExecutor
 public sealed class ProxyServerExpiryService(
     IServiceScopeFactory scopes,
     ProxyServerStore store,
-    ILogger<ProxyServerExpiryService> logger) : BackgroundService
+    ILogger<ProxyServerExpiryService> logger, TimeSpan? interval = null) : BackgroundService
 {
     // Cancel scheduling, then drain the actual pass and scope. A host wait deadline cannot make
     // an accepted revocation or its cleanup safe to dispose.
@@ -18,7 +18,7 @@ public sealed class ProxyServerExpiryService(
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(30));
+        using var timer = new PeriodicTimer(interval ?? TimeSpan.FromSeconds(30));
         try
         {
             do

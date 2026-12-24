@@ -15,6 +15,7 @@ public sealed class WindowsPrivilegedHelperService : ServiceBase
 {
     private readonly WindowsHelperServiceConfiguration _configuration;
     private WindowsPrivilegedPipeServer? _pipeServer;
+    private WindowsPrivilegedPipeServer? _expiryServer;
     private WindowsUserExecutionPipeServer? _userExecutionPipeServer;
     private WindowsModuleHostPipeServer? _moduleHostPipeServer;
 
@@ -63,6 +64,14 @@ public sealed class WindowsPrivilegedHelperService : ServiceBase
         _pipeServer = new WindowsPrivilegedPipeServer(_configuration.ToPipeConfiguration(), exception =>
             EventLog.WriteEntry(ServiceName, $"Privileged Helper pipe request failed: {exception.GetType().Name}", EventLogEntryType.Warning));
         _pipeServer.Start();
+        if (_configuration.ProxyExpiry is { } expiry)
+        {
+            _expiryServer = new WindowsPrivilegedPipeServer(new WindowsHelperPipeConfiguration(
+                _configuration.PipeName + "-proxy-expiry", expiry.SharedSecret, [], [], expiry.ServiceSid),
+                error => EventLog.WriteEntry(ServiceName, $"Proxy expiry request failed: {error.GetType().Name}", EventLogEntryType.Warning),
+                expiryOnly: true);
+            _expiryServer.Start();
+        }
         if (_configuration.ModuleHosts is not null)
         {
             _moduleHostPipeServer = new WindowsModuleHostPipeServer(_configuration.ToPipeConfiguration(), exception =>
@@ -80,6 +89,7 @@ public sealed class WindowsPrivilegedHelperService : ServiceBase
     protected override void OnStop()
     {
         if (_moduleHostPipeServer is not null) _moduleHostPipeServer.StopAsync().GetAwaiter().GetResult();
+        if (_expiryServer is not null) _expiryServer.StopAsync().GetAwaiter().GetResult();
         if (_pipeServer is not null) _pipeServer.StopAsync().GetAwaiter().GetResult();
         if (_userExecutionPipeServer is not null) _userExecutionPipeServer.StopAsync().GetAwaiter().GetResult();
     }
@@ -88,10 +98,13 @@ public sealed class WindowsPrivilegedHelperService : ServiceBase
     {
         if (disposing && _moduleHostPipeServer is not null) _moduleHostPipeServer.DisposeAsync().AsTask().GetAwaiter().GetResult();
         if (disposing && _userExecutionPipeServer is not null) _userExecutionPipeServer.DisposeAsync().AsTask().GetAwaiter().GetResult();
+        if (disposing && _expiryServer is not null) _expiryServer.DisposeAsync().AsTask().GetAwaiter().GetResult();
         if (disposing && _pipeServer is not null) _pipeServer.DisposeAsync().AsTask().GetAwaiter().GetResult();
         base.Dispose(disposing);
     }
 }
+
+public sealed record WindowsProxyExpiryChannel(string ServiceSid, string SharedSecret);
 
 [SupportedOSPlatform("windows")]
 public sealed record WindowsHelperServiceConfiguration(string PipeName, string SharedSecret, string ServerServiceSid,
@@ -99,7 +112,7 @@ public sealed record WindowsHelperServiceConfiguration(string PipeName, string S
     bool EnableWindowsUserExecution = false, int UserExecutionTimeoutSeconds = 25,
     string? NginxRoot = null, string? RuntimePrivateRoot = null,
     IReadOnlyList<string>? RuntimeArchiveRoots = null, IReadOnlyList<WindowsFrpRelease>? FrpReleases = null,
-    string ServiceName = "RelaxKonOSPrivilegedHelper", string? PersonalOwnerSid = null, string? PersonalProxyRoot = null, IReadOnlyList<WindowsNginxRelease>? NginxReleases = null, WindowsModuleHostPolicy? ModuleHosts = null)
+    string ServiceName = "RelaxKonOSPrivilegedHelper", string? PersonalOwnerSid = null, string? PersonalProxyRoot = null, IReadOnlyList<WindowsNginxRelease>? NginxReleases = null, WindowsModuleHostPolicy? ModuleHosts = null, WindowsProxyExpiryChannel? ProxyExpiry = null)
 {
     public void Validate()
     {
@@ -111,6 +124,15 @@ public sealed record WindowsHelperServiceConfiguration(string PipeName, string S
             throw new InvalidOperationException("Windows Helper configuration is incomplete.");
         if (Convert.FromBase64String(SharedSecret).Length < 32) throw new InvalidOperationException("Windows Helper secret is too short.");
         _ = new SecurityIdentifier(ServerServiceSid);
+        if (ProxyExpiry is { } expiry)
+        {
+            var sid = new SecurityIdentifier(expiry.ServiceSid);
+            var key = Convert.FromBase64String(expiry.SharedSecret);
+            if (PersonalOwnerSid is not null || !sid.Value.StartsWith("S-1-5-80-", StringComparison.Ordinal)
+                || sid.Equals(new SecurityIdentifier(ServerServiceSid)) || key.Length < 32
+                || CryptographicOperations.FixedTimeEquals(key, Convert.FromBase64String(SharedSecret)))
+                throw new InvalidOperationException("The expiry service must use a separate system service SID and pipe key.");
+        }
         if (PersonalOwnerSid is not null)
         {
             if (!WindowsPlatformInfo.IsWindowsWorkstation() || PersonalOwnerSid != ServerServiceSid

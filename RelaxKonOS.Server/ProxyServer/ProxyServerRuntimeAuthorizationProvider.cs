@@ -23,12 +23,10 @@ public sealed class ProxyServerRuntimeAuthorizationProvider(ProxyServerStore sto
 
         foreach (var secret in published.Credentials)
         {
-            var grants = state.Credentials.Where(c => c.Id == secret.Id).ToArray();
-            if (grants.Length != 1 || !grants[0].Enabled || grants[0].Value != secret.Value
-                || secret.InboundIds.Any(id => !grants[0].InboundIds.Contains(id))
-                || grants[0].ExpiresAt is { } expiry && expiry <= now)
+            if (ProxyServerStore.FindEnabledCredential(state, secret) is not { } grant
+                || grant.ExpiresAt is { } expiry && expiry <= now)
                 throw new RuntimePolicyException("runtime.credentials_revoked");
-            if (grants[0].ExpiresAt is { } expires && expires < until) until = expires;
+            if (grant.ExpiresAt is { } expires && expires < until) until = expires;
         }
 
         foreach (var inbound in published.Configuration.Inbounds.Where(i => i.Enabled && ProxyServerPresets.RequiresCertificate(i.Protocol)))

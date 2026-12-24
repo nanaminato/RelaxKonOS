@@ -335,7 +335,9 @@ public sealed class ProxyServerService(
         var problem = await InstallCoreAsync(ProxyServerAction.Upgrade, ct);
         if (problem is not null) return problem;
         // A version change must be re-validated against the current draft before it is trusted.
-        return SingBoxConfiguration.Validate((await store.ReadAsync(ct)).Configuration).Valid ? null : "proxy_server.config_invalid";
+        await store.Gate.WaitAsync(ct);
+        try { return SingBoxConfiguration.Validate((await store.ReadAsync(ct)).Configuration).Valid ? null : "proxy_server.config_invalid"; }
+        finally { store.Gate.Release(); }
     }
 
     public async Task<string?> UninstallAsync(bool keepData, CancellationToken ct)
