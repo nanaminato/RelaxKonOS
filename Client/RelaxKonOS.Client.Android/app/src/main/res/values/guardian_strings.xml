@@ -88,4 +88,11 @@
     <string name="guardian_unknown">The operation result is unknown. Read the remote state before performing another operation.</string>
     <string name="taskmanager_close_details">Close process details</string>
     <string name="taskmanager_close_filter">Close search and remove filter</string>
+    <string name="guardian_transfer_export">Export encrypted definition</string>
+    <string name="guardian_transfer_import">Restore</string>
+    <string name="guardian_transfer_import_title">Restore workload?</string>
+    <string name="guardian_transfer_import_text">The workload will remain stopped with automatic startup disabled. Existing workloads will be preserved.</string>
+    <string name="guardian_transfer_export_error">Could not export the definition. Check the recovery key and file permissions.</string>
+    <string name="guardian_transfer_import_error">Select a nonempty .rkguardian file up to 256 KiB.</string>
+    <string name="guardian_transfer_exported">Encrypted definition saved.</string>
 </resources>

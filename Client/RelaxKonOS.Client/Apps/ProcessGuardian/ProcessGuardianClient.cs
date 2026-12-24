@@ -12,6 +12,10 @@ public sealed class ProcessGuardianClient(HttpClient http, IAuthSession session)
     public Task<GuardianStatusDto> GetStatusAsync(CancellationToken cancellationToken = default) => SendAsync<GuardianStatusDto>(ProcessGuardianApiRoutes.Status, cancellationToken);
     public Task<IReadOnlyList<GuardianWorkloadDto>> ListWorkloadsAsync(CancellationToken cancellationToken = default) => SendAsync<IReadOnlyList<GuardianWorkloadDto>>(ProcessGuardianApiRoutes.Workloads, cancellationToken);
     public Task<GuardianAgentResponse> GetDefinitionAsync(string id, CancellationToken cancellationToken = default) => SendAsync<GuardianAgentResponse>(ProcessGuardianApiRoutes.Workload.Replace("{id}", Uri.EscapeDataString(id)), cancellationToken);
+    public Task<GuardianBackup> BackupAsync(string id, CancellationToken cancellationToken = default) =>
+        SendAsync<GuardianBackup>(HttpMethod.Post, ProcessGuardianApiRoutes.Backup.Replace("{id}", Uri.EscapeDataString(id)), null, cancellationToken);
+    public Task<GuardianRestoreReceipt> RestoreAsync(GuardianBackup backup, CancellationToken cancellationToken = default) =>
+        SendAsync<GuardianRestoreReceipt>(HttpMethod.Post, ProcessGuardianApiRoutes.Restore, backup, cancellationToken);
     public Task<GuardianAgentResponse> UpsertAsync(ProcessDefinitionDto definition, CancellationToken cancellationToken = default) =>
         SubmitDefinitionAsync(new UpsertGuardianWorkloadRequest(definition), cancellationToken);
 

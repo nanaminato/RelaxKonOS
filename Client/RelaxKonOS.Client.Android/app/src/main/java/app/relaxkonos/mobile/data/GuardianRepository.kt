@@ -11,6 +11,24 @@ class GuardianRepository(private val gateway: RelaxKonGateway, private val sessi
     private val pipe = Mutex()
     private val mutations = Mutex()
     suspend fun status(owner: SessionState.Active) = owned(owner) { url, token -> gateway.guardianStatus(url, token) }
+    suspend fun backup(owner: SessionState.Active, id: String) = owned(owner) { url, token ->
+        gateway.guardianBackup(url, token, id)
+    }
+    suspend fun restore(owner: SessionState.Active, data: ByteArray): ApiResult<GuardianOperation> = mutations.withLock {
+        require(data.size in 1..GuardianBackupLimit)
+        when (val receipt = owned(owner) { url, token -> gateway.guardianRestore(url, token, data) }) {
+            is ApiResult.Success -> {
+                val rows = (workloads(owner) as? ApiResult.Success)?.value
+                val row = rows?.singleOrNull { it.id == receipt.value }
+                if (row != null && !row.enabledOnBoot && row.processId == null && row.desiredState.equals("stopped", true) &&
+                    row.actualState.equals("stopped", true))
+                    ApiResult.Success(GuardianOperation(true, ""))
+                else ApiResult.Transport(null)
+            }
+            is ApiResult.Problem -> receipt
+            is ApiResult.Transport -> receipt
+        }
+    }
     suspend fun workloads(owner: SessionState.Active) = owned(owner) { url, token -> gateway.guardianWorkloads(url, token) }
     suspend fun logs(owner: SessionState.Active, id: String) = owned(owner) { url, token -> gateway.guardianLogs(url, token, id) }
     suspend fun definition(owner: SessionState.Active, id: String): ApiResult<GuardianDefinition> = owned(owner) { url, token ->

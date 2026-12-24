@@ -7,6 +7,8 @@ public interface IServerGuardian
     Task<GuardianStatusDto> GetStatusAsync(CancellationToken cancellationToken = default);
     Task<IReadOnlyList<GuardianWorkloadDto>> ListWorkloadsAsync(CancellationToken cancellationToken = default);
     Task<GuardianAgentResponse> GetDefinitionAsync(string id, CancellationToken cancellationToken = default);
+    Task<GuardianBackup> BackupAsync(string id, CancellationToken cancellationToken = default);
+    Task<GuardianRestoreReceipt> RestoreAsync(GuardianBackup backup, CancellationToken cancellationToken = default);
     Task<GuardianAgentResponse> UpsertAsync(ProcessDefinitionDto definition, CancellationToken cancellationToken = default);
     Task<GuardianAgentResponse> DeleteAsync(string id, CancellationToken cancellationToken = default);
     Task<GuardianAgentResponse> ApplyActionAsync(string id, string action, CancellationToken cancellationToken = default);

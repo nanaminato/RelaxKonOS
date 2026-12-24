@@ -69,6 +69,47 @@ public sealed partial class ProcessGuardianViewModel(IServerGuardian client,
     public Func<string?, Task>? ShowPrivilegedHelperUnavailableAsync { get; set; }
     /// <summary>Provided by the window and called only for a cross-account RunAs change.</summary>
     public Func<ProcessDefinitionDto, Task<GuardianAgentResponse?>>? SaveWithAdministratorApprovalAsync { get; set; }
+    public Func<GuardianBackup, Task<bool>>? SaveBackupAsync { get; set; }
+    public Func<Task<GuardianBackup?>>? OpenBackupAsync { get; set; }
+
+    [RelayCommand(CanExecute = nameof(CanManage))]
+    private async Task BackupAsync(GuardianWorkloadDto? row)
+    {
+        bool Current() => mayManage?.Invoke() != false && Workloads.Any(x => ReferenceEquals(row, x));
+        if (row == null || !CanManage() || !Current() || SaveBackupAsync == null) return;
+        IsLoading = true;
+        try
+        {
+            var backup = await client.BackupAsync(row.Id);
+            if (backup.Data is not { Length: > 0 and <= GuardianBackup.MaximumBytes }) throw new InvalidDataException();
+            if (Current() && await SaveBackupAsync(backup) && Current())
+                SetStatus(Message("guardian.backup.saved"));
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception) { SetStatus(Message("guardian.backup.failed")); }
+        finally { IsLoading = false; }
+    }
+
+    [RelayCommand(CanExecute = nameof(CanManage))]
+    private async Task RestoreAsync()
+    {
+        if (!CanManage() || OpenBackupAsync == null || ConfirmWorkloadAsync == null) return;
+        IsLoading = true;
+        try
+        {
+            var backup = await OpenBackupAsync();
+            if (backup == null || mayManage?.Invoke() == false) return;
+            if (backup.Data is not { Length: > 0 and <= GuardianBackup.MaximumBytes }) throw new InvalidDataException();
+            if (!await ConfirmWorkloadAsync(localize("guardian.restore"), localize("guardian.restore.confirm"),
+                    localize("guardian.restore")) || mayManage?.Invoke() == false) return;
+            var receipt = await client.RestoreAsync(backup);
+            if (!Guid.TryParse(receipt.WorkloadId, out var id) || id == Guid.Empty) throw new InvalidDataException();
+            if (mayManage?.Invoke() != false) await ReadWorkloadsAsync(Message("guardian.restore.saved"), receipt.WorkloadId);
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception) { SetStatus(Message("guardian.restore.failed")); }
+        finally { IsLoading = false; }
+    }
 
     public async Task StartAsync() => await RefreshAsync();
     public event Action<GuardianWorkloadDto>? WorkloadRefreshed;
@@ -197,6 +238,8 @@ public sealed partial class ProcessGuardianViewModel(IServerGuardian client,
 
     private void NotifyActionCommands()
     {
+        BackupCommand.NotifyCanExecuteChanged();
+        RestoreCommand.NotifyCanExecuteChanged();
         OpenCreateWorkloadCommand.NotifyCanExecuteChanged();
         EditWorkloadCommand.NotifyCanExecuteChanged();
         StartWorkloadCommand.NotifyCanExecuteChanged();

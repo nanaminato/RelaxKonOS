@@ -1,6 +1,13 @@
 {
   "Culture": "zh-CN",
   "Strings": {
+    "guardian.backup": "导出加密定义",
+    "guardian.backup.saved": "已导出加密的工作负载定义。",
+    "guardian.backup.failed": "导出失败，请检查恢复密钥配置和文件写入权限。",
+    "guardian.restore": "恢复工作负载",
+    "guardian.restore.confirm": "恢复后工作负载处于停止状态，开机启动已关闭。不会覆盖已有任务。继续恢复吗？",
+    "guardian.restore.saved": "已恢复工作负载，请检查程序和参数后手动启动。",
+    "guardian.restore.failed": "未确认恢复成功。请刷新列表，检查任务是否已存在以及恢复密钥和文件是否正确。",
     "process_guardian.logs_timeline": "日志时间线",
     "guardian.permission.read_required": "请先允许进程守护程序读取工作负载，再打开工作区。",
     "guardian.login_required": "进程守护程序需要先登录并连接到 RelaxKonOS Server。",

@@ -20,6 +20,12 @@ internal sealed class ServerGuardianCapability(AppId appId, IAppPermissionManage
     public Task<GuardianAgentResponse> GetDefinitionAsync(string id, CancellationToken cancellationToken) =>
         InvokeAsync(token => Client.GetDefinitionAsync(id, token), manage: false, cancellationToken);
 
+    public Task<GuardianBackup> BackupAsync(string id, CancellationToken cancellationToken) =>
+        InvokeAsync(token => Client.BackupAsync(id, token), manage: true, cancellationToken);
+
+    public Task<GuardianRestoreReceipt> RestoreAsync(GuardianBackup backup, CancellationToken cancellationToken) =>
+        InvokeAsync(token => Client.RestoreAsync(backup, token), manage: true, cancellationToken);
+
     public Task<GuardianAgentResponse> UpsertAsync(ProcessDefinitionDto definition, CancellationToken cancellationToken) =>
         InvokeAsync(token => Client.UpsertAsync(definition, token), manage: true, cancellationToken);
 

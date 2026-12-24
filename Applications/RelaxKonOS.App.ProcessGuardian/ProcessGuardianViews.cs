@@ -12,6 +12,7 @@ using Avalonia.Markup.Xaml.MarkupExtensions;
 using Avalonia.Media;
 using RelaxKonOS.Core.Input;
 using RelaxKonOS.Protocol.ProcessGuardian;
+using Avalonia.Platform.Storage;
 
 namespace RelaxKonOS.App.ProcessGuardian;
 
@@ -36,7 +37,42 @@ public sealed class ProcessGuardianViews(Func<string, string> localize)
         var create = new Button { Command = vm.OpenCreateWorkloadCommand, Classes = { "primary" } };
         toolbar.Children.Add(create);
         var refresh = new Button { Command = vm.RefreshCommand, MinWidth = 38 };
-        Grid.SetColumn(refresh, 2); toolbar.Children.Add(refresh);
+        var restore = new Button
+        {
+            Name = "RestoreGuardianBackup", Command = vm.RestoreCommand, MinWidth = 38,
+            Content = new PathIcon { Width = 16, Height = 16,
+                Data = Geometry.Parse("M11 2h2v10l4-4 1.5 1.5L12 16 5.5 9.5 7 8l4 4z M3 15h2v5h14v-5h2v7H3z") }
+        };
+        var tools = new StackPanel { Orientation = Avalonia.Layout.Orientation.Horizontal, Spacing = 6, Children = { restore, refresh } };
+        Grid.SetColumn(tools, 2); toolbar.Children.Add(tools);
+        var format = new FilePickerFileType("RelaxKonOS Guardian") { Patterns = ["*.rkguardian"] };
+        vm.SaveBackupAsync = async backup =>
+        {
+            var top = TopLevel.GetTopLevel(root) ?? throw new InvalidOperationException();
+            using var file = await top.StorageProvider.SaveFilePickerAsync(new()
+            {
+                Title = localize("guardian.backup"), SuggestedFileName = "workload.rkguardian",
+                DefaultExtension = "rkguardian", FileTypeChoices = [format], ShowOverwritePrompt = true
+            });
+            if (file == null || !root.IsLoaded) return false;
+            await using var output = await file.OpenWriteAsync();
+            if (output.CanSeek) output.SetLength(0);
+            await output.WriteAsync(backup.Data);
+            return true;
+        };
+        vm.OpenBackupAsync = async () =>
+        {
+            var top = TopLevel.GetTopLevel(root) ?? throw new InvalidOperationException();
+            using var file = (await top.StorageProvider.OpenFilePickerAsync(new()
+                { Title = localize("guardian.restore"), FileTypeFilter = [format] })).SingleOrDefault();
+            if (file == null || !root.IsLoaded) return null;
+            if (!file.Name.EndsWith(".rkguardian", StringComparison.OrdinalIgnoreCase)) throw new InvalidDataException();
+            await using var input = await file.OpenReadAsync();
+            var data = new byte[GuardianBackup.MaximumBytes + 1];
+            var length = await input.ReadAtLeastAsync(data, data.Length, throwOnEndOfStream: false);
+            if (length > GuardianBackup.MaximumBytes) throw new InvalidDataException();
+            return new GuardianBackup(data[..length]);
+        };
         var rows = new DataGridCollectionView(vm.Workloads);
         var table = CreateWorkloadTable(vm, rows);
         var filter = new TextBox { Name = "WorkloadFilter", MinWidth = 0 };
@@ -123,6 +159,8 @@ public sealed class ProcessGuardianViews(Func<string, string> localize)
             AutomationProperties.SetName(clear, localize("guardian.logs.clear"));
             empty.Text = localize("guardian.table.no_match");
             create.Content = localize("guardian.create.open");
+            AutomationProperties.SetName(restore, localize("guardian.restore"));
+            ToolTip.SetTip(restore, localize("guardian.restore"));
             refresh.Content = localize("common.refresh");
             ToolTip.SetTip(create, localize("guardian.info"));
             AutomationProperties.SetHelpText(create, localize("guardian.info"));
@@ -261,6 +299,7 @@ public sealed class ProcessGuardianViews(Func<string, string> localize)
             {
                 Action("guardian.logs.show", vm.OpenLogsCommand),
                 Action("guardian.action.edit", vm.EditWorkloadCommand),
+                Action("guardian.backup", vm.BackupCommand),
                 new Separator(),
                 Action("guardian.action.start", vm.StartWorkloadCommand),
                 Action("guardian.action.stop", vm.StopWorkloadCommand),

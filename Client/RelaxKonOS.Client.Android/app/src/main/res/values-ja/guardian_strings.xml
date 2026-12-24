@@ -88,4 +88,11 @@
     <string name="guardian_unknown">操作結果を確認できません。次の操作の前にリモート状態を読み込んでください。</string>
     <string name="taskmanager_close_details">プロセスの詳細を閉じる</string>
     <string name="taskmanager_close_filter">検索を閉じてフィルターを解除</string>
+    <string name="guardian_transfer_export">定義を暗号化して保存</string>
+    <string name="guardian_transfer_import">復元</string>
+    <string name="guardian_transfer_import_title">ワークロードを復元しますか？</string>
+    <string name="guardian_transfer_import_text">自動起動を無効にし、停止状態で復元します。既存のワークロードは上書きされません。</string>
+    <string name="guardian_transfer_export_error">保存できません。復元キーとファイルの権限を確認してください。</string>
+    <string name="guardian_transfer_import_error">256 KiB 以下で空でない .rkguardian ファイルを選択してください。</string>
+    <string name="guardian_transfer_exported">暗号化した定義を保存しました。</string>
 </resources>

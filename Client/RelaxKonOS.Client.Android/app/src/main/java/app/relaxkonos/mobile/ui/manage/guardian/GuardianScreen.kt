@@ -240,6 +240,9 @@ internal fun GuardianContent(owner: SessionState.Active, onBack: () -> Unit, mod
             if (canSearch) IconButton(onClick = ::openSearch) {
                 DesktopIcon(DesktopIcons.search, size = 22.dp, contentDescription = stringResource(R.string.common_search))
             }
+            if (state.selectedId == null) key(owner.sessionInstanceId) {
+                GuardianRestoreButton(model, owner, state)
+            }
             Button(onClick = { model.beginEdit(GuardianDefinition(UUID.randomUUID().toString(), "", "", emptyList(), "", false, 15, 3, null, owner.userName, null), true) },
                 enabled = state.status?.running == true && !state.loading && !state.unknown && !state.stale) { Text(stringResource(R.string.guardian_create)) }
         })
@@ -317,6 +320,9 @@ private fun GuardianDetails(owner: SessionState.Active, state: GuardianUiState, 
                 it.lastExitCode?.let { code -> Text(stringResource(R.string.terminal_exit_code, code)) }
                 if (it.lastProblemCode != null) Text(stringResource(guardianProblemLabel(it.lastProblemCode)))
                 Text("${it.runAs ?: "—"} · ${it.executablePath.orEmpty()}")
+            }
+            if (workload != null) key(owner.sessionInstanceId, workload.id) {
+                GuardianBackupButton(model, owner, state, workload)
             }
             if (workload != null) GuardianActions(
                 canAct = !state.loading && !state.unknown && !state.stale,

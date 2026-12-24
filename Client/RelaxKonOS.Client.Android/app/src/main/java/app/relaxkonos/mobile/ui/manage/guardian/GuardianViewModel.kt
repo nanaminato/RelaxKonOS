@@ -194,6 +194,20 @@ class GuardianViewModel(private val session: AuthSession, private val repository
             }
         }.also { job -> job.invokeOnCompletion { approval?.password?.fill('\u0000') } }
     }
+    internal fun owns(active: SessionState.Active) = current(active)
+    internal suspend fun backup(active: SessionState.Active, row: GuardianWorkload): ByteArray? {
+        val snapshot = mutable.value
+        if (!current(active) || editing != null || snapshot.unknown || snapshot.stale ||
+            snapshot.selectedId != row.id || row !in snapshot.workloads) return null
+        val bytes = (repository.backup(active, row.id) as? ApiResult.Success)?.value
+        return bytes?.takeIf { current(active) && mutable.value.selectedId == row.id && !mutable.value.stale &&
+            row in mutable.value.workloads && it.size in 1..app.relaxkonos.mobile.core.net.GuardianBackupLimit }
+    }
+    internal fun restore(active: SessionState.Active, data: ByteArray) {
+        if (!current(active) || editing != null || actionReview != null || data.size !in 1..app.relaxkonos.mobile.core.net.GuardianBackupLimit) return
+        val copy = data.copyOf()
+        mutate { repository.restore(it, copy) }
+    }
     fun act(id: String, action: String) = mutate { active -> repository.action(active, id, action) }
     fun delete(id: String) = mutate { active -> repository.delete(active, id) }
     private fun mutate(call: suspend (SessionState.Active) -> ApiResult<app.relaxkonos.mobile.core.net.GuardianOperation>) {

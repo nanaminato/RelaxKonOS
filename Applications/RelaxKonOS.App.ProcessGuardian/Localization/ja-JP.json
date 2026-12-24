@@ -1,6 +1,13 @@
 {
   "Culture": "ja-JP",
   "Strings": {
+    "guardian.backup": "定義を暗号化してエクスポート",
+    "guardian.backup.saved": "暗号化したワークロード定義を保存しました。",
+    "guardian.backup.failed": "エクスポートできませんでした。復元キーの設定とファイルの書き込み権限を確認してください。",
+    "guardian.restore": "ワークロードを復元",
+    "guardian.restore.confirm": "自動起動を無効にし、停止状態で復元します。既存のワークロードは上書きされません。続行しますか？",
+    "guardian.restore.saved": "復元しました。プログラムと引数を確認してから手動で起動してください。",
+    "guardian.restore.failed": "復元を確認できませんでした。一覧を更新し、既存のタスク、復元キー、ファイルを確認してください。",
     "process_guardian.logs_timeline": "ログタイムライン",
     "guardian.permission.read_required": "ワークスペースを開くには、プロセスガーディアンにワークロードの読み取りを許可してください。",
     "guardian.login_required": "プロセスガーディアンを開始するには、RelaxKonOS Server にサインインして接続してください。",

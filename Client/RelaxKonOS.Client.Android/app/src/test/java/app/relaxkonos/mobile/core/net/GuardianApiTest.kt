@@ -8,6 +8,32 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class GuardianApiTest {
+    @Test fun `binary backup and restore use strict envelopes and escaped identity`() = runTest {
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        val requests = mutableListOf<List<String>>()
+        val id = java.util.UUID.randomUUID().toString()
+        server.createContext("/") { exchange ->
+            requests += listOf(exchange.requestMethod, exchange.requestURI.toString(), exchange.requestBody.readBytes().decodeToString())
+            val response = if (requests.size == 1) JSONObject().put("data", "AP8=") else JSONObject().put("workloadId", id)
+            val bytes = response.toString().encodeToByteArray()
+            exchange.sendResponseHeaders(200, bytes.size.toLong())
+            exchange.responseBody.use { it.write(bytes) }
+            exchange.close()
+        }
+        server.start()
+        try {
+            val api = RelaxKonApi("test", "test")
+            val url = "http://127.0.0.1:${server.address.port}"
+            val data = (api.guardianBackup(url, "token", "a b") as ApiResult.Success).value
+            assertArrayEquals(byteArrayOf(0, -1), data)
+            assertEquals(id, (api.guardianRestore(url, "token", data) as ApiResult.Success).value)
+            assertEquals(listOf("POST", "/api/v1.0/guardian/backups/a%20b"), requests[0].take(2))
+            assertEquals(listOf("POST", "/api/v1.0/guardian/restore"), requests[1].take(2))
+            assertEquals("AP8=", JSONObject(requests[1][2]).getString("data"))
+            assertThrows(IllegalArgumentException::class.java) { GuardianWire.backup("""{"data":"AP8"}""") }
+            assertThrows(IllegalArgumentException::class.java) { GuardianWire.restored("""{"workloadId":"invalid"}""") }
+        } finally { server.stop(0) }
+    }
     private val definition = GuardianDefinition("two words", "Job", "/bin/job", listOf("", " spaced ", "a\nb"), "/work", true,
         49, 17, GuardianHealthCheck("http", "https://host/health", 37, 11, 9), "alice", "uid:1042")
     @Test fun `current routes authorization and complete save envelope roundtrip without coercion`() = runTest {

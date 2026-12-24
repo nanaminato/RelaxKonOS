@@ -88,4 +88,11 @@
     <string name="guardian_unknown">操作结果未知，请先读取远端状态，再执行其他操作。</string>
     <string name="taskmanager_close_details">关闭进程详情</string>
     <string name="taskmanager_close_filter">关闭搜索并取消筛选</string>
+    <string name="guardian_transfer_export">导出加密定义</string>
+    <string name="guardian_transfer_import">恢复</string>
+    <string name="guardian_transfer_import_title">恢复工作负载？</string>
+    <string name="guardian_transfer_import_text">恢复后保持停止，开机启动已关闭。不会覆盖已有工作负载。</string>
+    <string name="guardian_transfer_export_error">导出失败，请检查恢复密钥和文件权限。</string>
+    <string name="guardian_transfer_import_error">请选择不超过 256 KiB 的非空 .rkguardian 文件。</string>
+    <string name="guardian_transfer_exported">已保存加密定义。</string>
 </resources>

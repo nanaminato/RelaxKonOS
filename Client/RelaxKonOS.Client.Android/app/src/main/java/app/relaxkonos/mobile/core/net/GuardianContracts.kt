@@ -25,8 +25,12 @@ data class GuardianLog(val timestamp: String, val stream: String, val message: S
 data class GuardianOperation(val success: Boolean, val problemCode: String)
 data class GuardianApproval(val username: String, val password: CharArray)
 
+internal const val GuardianBackupLimit = 256 * 1024
+
 object GuardianRoutes {
     private const val ROOT = "/api/v1.0/guardian"
+    const val RESTORE = "$ROOT/restore"
+    fun backup(id: String) = "$ROOT/backups/${encode(id)}"
     const val STATUS = "$ROOT/status"
     const val WORKLOADS = "$ROOT/workloads"
     fun workload(id: String) = "$WORKLOADS/${encode(id)}"
@@ -36,6 +40,23 @@ object GuardianRoutes {
 }
 
 internal object GuardianWire {
+    fun encodeBackup(data: ByteArray): String {
+        require(data.size in 1..GuardianBackupLimit)
+        return java.util.Base64.getEncoder().encodeToString(data)
+    }
+    fun backup(body: String): ByteArray {
+        val encoded = JSONObject(body).get("data") as String
+        require(encoded.length in 1..((GuardianBackupLimit + 2) / 3 * 4))
+        return java.util.Base64.getDecoder().decode(encoded).also { require(encodeBackup(it) == encoded) }
+    }
+    fun restored(body: String): String {
+        val id = JSONObject(body).get("workloadId") as String
+        val raw = id.replace("-", "")
+        require(raw.matches(Regex("[0-9a-fA-F]{32}")) && raw.any { it != '0' })
+        require(raw == id || id.length == 36 && listOf(8, 13, 18, 23).all { id[it] == '-' })
+        return id
+    }
+
     fun status(body: String) = JSONObject(body).let {
         GuardianStatus(it.requiredBool("isInstalled"), it.requiredBool("isRunning"), it.getString("problemCode"), it.optNullable("version"))
     }

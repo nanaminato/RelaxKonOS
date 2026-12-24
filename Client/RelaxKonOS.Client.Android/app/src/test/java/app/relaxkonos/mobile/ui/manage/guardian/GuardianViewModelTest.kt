@@ -129,6 +129,39 @@ class GuardianViewModelTest {
     private lateinit var owner: SessionState.Active
     private val definition = GuardianDefinition("job", "Job", "/bin/job", emptyList(), "/tmp", false, 15, 3, null, "review", "uid:1000")
     private var actions = 0
+    @Test fun `encrypted file has a hard read limit and cannot be empty`() {
+        val full = ByteArray(GuardianBackupLimit) { it.toByte() }
+        assertArrayEquals(full, readGuardianFile(full.inputStream()))
+        assertThrows(IllegalArgumentException::class.java) { readGuardianFile((full + 1.toByte()).inputStream()) }
+        assertThrows(IllegalArgumentException::class.java) { readGuardianFile(byteArrayOf().inputStream()) }
+    }
+    @Test fun `restore requires stopped readback and never repeats an uncertain submission`() = runTest {
+        login(); runCurrent()
+        var count = 0
+        gateway.onGuardianWorkloads = { ApiResult.Success(listOf(workload)) }
+        gateway.onGuardianRestore = { count++; ApiResult.Success("job") }
+        gateway.onGuardianBackup = { ApiResult.Success(byteArrayOf(1, 2)) }
+        model.load(owner); advanceUntilIdle()
+        model.select("job"); advanceUntilIdle()
+        val data = requireNotNull(model.backup(owner, workload))
+        model.select(null)
+        model.restore(owner, data)
+        model.restore(owner, data)
+        advanceUntilIdle()
+        assertTrue(model.state.value.unknown)
+        model.restore(owner, data); advanceUntilIdle()
+        assertEquals(1, count)
+        gateway.onGuardianWorkloads = { ApiResult.Success(listOf(workload.copy(desiredState = "Stopped", actualState = "Stopped", processId = null))) }
+        model.load(owner); advanceUntilIdle()
+        model.restore(owner, data); advanceUntilIdle()
+        assertEquals(2, count)
+        assertFalse(model.state.value.unknown || model.state.value.error)
+        val old = owner
+        login(); runCurrent()
+        model.load(owner); advanceUntilIdle()
+        model.restore(old, data); advanceUntilIdle()
+        assertEquals(2, count)
+    }
     @Before fun setup() {
         Dispatchers.setMain(StandardTestDispatcher())
         model = GuardianViewModel(session, GuardianRepository(gateway, session))

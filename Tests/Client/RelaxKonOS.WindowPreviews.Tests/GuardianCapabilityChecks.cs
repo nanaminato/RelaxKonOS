@@ -98,7 +98,7 @@ internal static class GuardianCapabilityChecks
             host.KeyRelease(Key.F10, RawInputModifiers.Shift, PhysicalKey.F10, null);
             Dispatcher.UIThread.RunJobs(); host.UpdateLayout();
             var options = target.ContextMenu!.Items.OfType<MenuItem>().ToArray();
-            if (!target.ContextMenu.IsOpen || options.Length != 6 || !options[0].IsFocused ||
+            if (!target.ContextMenu.IsOpen || options.Length != 7 || !options[0].IsFocused ||
                 !Equals(options[0].Header, "查看日志") ||
                 options.Any(option => !ReferenceEquals(option.CommandParameter, chosen)) ||
                 options.Skip(1).Any(option => option.IsEffectivelyEnabled))
@@ -396,6 +396,8 @@ internal static class GuardianCapabilityChecks
         grants.Granted.Remove(AppPermissions.ServerGuardianManage);
         grants.Granted.Add(AppPermissions.ServerGuardianRead);
         await guardian.ListWorkloadsAsync();
+        await RejectAsync<UnauthorizedAccessException>(() => guardian.BackupAsync("worker"));
+        await RejectAsync<UnauthorizedAccessException>(() => guardian.RestoreAsync(new([1])));
         await RejectAsync<UnauthorizedAccessException>(() => guardian.ApplyActionAsync("worker", "stop"));
         if (calls.Reads != 1 || calls.Writes != 0) throw new InvalidOperationException("Guardian grant check failed.");
 
@@ -535,6 +537,30 @@ internal static class GuardianCapabilityChecks
         await actions.StartWorkloadCommand.ExecuteAsync(stopped);
         if (calls.Writes != 7 || confirmations != 1 || !ReferenceEquals(restored, current))
             throw new InvalidOperationException("Start should stay direct and restore the running row.");
+        GuardianBackup? exported = null;
+        control.SaveBackupAsync = backup => { exported = backup; return Task.FromResult(true); };
+        await control.BackupCommand.ExecuteAsync(target);
+        if (exported != null) throw new InvalidOperationException("Stale row exported.");
+        await control.BackupCommand.ExecuteAsync(control.Workloads.Single());
+        if (exported?.Data is not [1, 2] || control.StatusText != "guardian.backup.saved")
+            throw new InvalidOperationException("Backup did not reach the file picker.");
+        control.OpenBackupAsync = () => Task.FromResult<GuardianBackup?>(new(new byte[GuardianBackup.MaximumBytes + 1]));
+        control.ConfirmWorkloadAsync = (_, _, _) => Task.FromResult(true);
+        await control.RestoreCommand.ExecuteAsync(null);
+        if (control.StatusText != "guardian.restore.failed") throw new InvalidOperationException("Oversized backup accepted.");
+        control.OpenBackupAsync = () => Task.FromResult<GuardianBackup?>(exported);
+        control.ConfirmWorkloadAsync = (_, _, _) => { allowed = false; return Task.FromResult(true); };
+        await control.RestoreCommand.ExecuteAsync(null);
+        allowed = true;
+        control.ConfirmWorkloadAsync = (_, _, _) => Task.FromResult(false);
+        await control.RestoreCommand.ExecuteAsync(null);
+        if (calls.Writes != 7) throw new InvalidOperationException("Restore bypassed access or confirmation.");
+        calls.Rows = [stopped with { Id = Guid.NewGuid().ToString() }];
+        control.ConfirmWorkloadAsync = (_, _, _) => Task.FromResult(true);
+        await control.RestoreCommand.ExecuteAsync(null);
+        if (calls.Writes != 8 || control.StatusText != "guardian.restore.saved" ||
+            !ReferenceEquals(control.Workloads.Single(), calls.Rows[0]) || control.IsLoading)
+            throw new InvalidOperationException("Restore did not refresh the stopped workload exactly once.");
         Console.WriteLine("Guardian SDK permission and lifetime checks passed.");
     }
 
@@ -563,6 +589,12 @@ public class GuardianCapabilityClient : DispatchProxy
     {
         switch (method?.Name)
         {
+            case nameof(IServerGuardian.BackupAsync):
+                return Task.FromResult(new GuardianBackup([1, 2]));
+            case nameof(IServerGuardian.RestoreAsync):
+                Writes++;
+                if (args![0] is not GuardianBackup { Data: [1, 2] }) throw new InvalidDataException();
+                return Task.FromResult(new GuardianRestoreReceipt(Rows.Single().Id));
             case nameof(IServerGuardian.GetStatusAsync):
                 return Task.FromResult(new GuardianStatusDto(true, true, string.Empty, "1.0.0"));
             case nameof(IServerGuardian.ListWorkloadsAsync):
