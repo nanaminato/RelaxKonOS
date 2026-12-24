@@ -28,6 +28,8 @@ internal static class ProxyScopeChecks
         await DeniedAsync(() => proxy.GetTrafficAsync());
         permissions.Granted.Add(AppPermissions.ServerProxyRead);
         await DeniedAsync(() => proxy.GetSubscriptionContentAsync(subscription));
+        await DeniedAsync(() => proxy.BackupSubscriptionAsync(subscription));
+        await DeniedAsync(() => proxy.RestoreSubscriptionAsync(new([1], "https://example.test/new", true)));
         await DeniedAsync(() => proxy.EnableTunAsync(Guid.NewGuid()));
         permissions.Granted.Add(AppPermissions.ServerProxyManage);
         await proxy.GetSubscriptionContentAsync(subscription);

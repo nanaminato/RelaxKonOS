@@ -353,6 +353,28 @@ internal static class ProxyWorkspaceChecks
         model.ImportSubscriptionCommand.ExecuteAsync(null).GetAwaiter().GetResult();
         Check(repository.ImportedUrl == "https://example.test/feed" && model.SubscriptionLink.EndsWith("/next", StringComparison.Ordinal)
             && model.Subscriptions.Count == 3, "Import uses its original URL, keeps a newer draft and reconciles repeated IDs.");
+        byte[]? saved = null;
+        model.SaveSubscriptionFileAsync = backup => { saved = backup.Data; return Task.FromResult(true); };
+        model.BackupSubscriptionCommand.ExecuteAsync(active).GetAwaiter().GetResult();
+        Check(saved is [3, 1, 4], "Backup writes only encrypted bytes.");
+        model.OpenSubscriptionFileAsync = () => Task.FromResult<byte[]?>(new byte[ProxySubscriptionBackup.MaximumBytes + 1]);
+        model.ConfirmSubscriptionRestoreAsync = () => Task.FromResult<string?>("https://example.test/new");
+        void Restore() => model.RestoreSubscriptionCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+        Restore();
+        model.OpenSubscriptionFileAsync = () => Task.FromResult(saved);
+        model.ConfirmSubscriptionRestoreAsync = () => Task.FromResult<string?>(null);
+        Restore();
+        model.ConfirmSubscriptionRestoreAsync = () => Task.FromResult<string?>("http://example.test/new");
+        Restore();
+        Check(repository.RestoreCalls == 0, "Oversize, cancellation and HTTP links never dispatch.");
+        model.ConfirmSubscriptionRestoreAsync = () => Task.FromResult<string?>("https://example.test/new");
+        Restore();
+        Check(repository.RestoreCalls == 1 && model.Subscriptions.Count == 4 && model.ActiveSubscription == active
+            && model.Subscriptions.Last() is { IsActive: false, LastUpdatedAt: null }, "Restore creates an inactive subscription.");
+        model.ConfirmSubscriptionRestoreAsync = () => { model.SetPermissions(false, false); return Task.FromResult<string?>("https://example.test/new"); };
+        Restore();
+        Check(repository.RestoreCalls == 1 && !model.BackupSubscriptionCommand.CanExecute(active), "Revocation stops restore.");
+        model.SetPermissions(true, true);
         model.Subscriptions.Remove(active);
         Check(!model.ViewRuntimeSubscriptionsCommand.CanExecute(null), "The viewer never substitutes an inactive subscription.");
     }
@@ -715,6 +737,18 @@ internal static class ProxyWorkspaceChecks
         {
             ImportedUrl = request.Url;
             return SubscriptionList[0];
+        }
+
+        public int RestoreCalls { get; private set; }
+        public Task<ProxySubscriptionBackup> BackupSubscriptionAsync(Guid subscriptionId, CancellationToken cancellationToken = default) =>
+            Task.FromResult(new ProxySubscriptionBackup([3, 1, 4]));
+
+        public Task<ProxySubscriptionDto> RestoreSubscriptionAsync(RestoreProxySubscriptionRequest request, CancellationToken cancellationToken = default)
+        {
+            RestoreCalls++;
+            if (!request.Confirmed || request.SourceUrl != "https://example.test/new" || !request.Data.SequenceEqual(new byte[]{3,1,4}))
+                throw new InvalidDataException();
+            return Task.FromResult(SubscriptionList[1] with { Id = Guid.NewGuid(), ProfileId = Guid.NewGuid(), LastUpdatedAt = null });
         }
 
         public Task<ProxySubscriptionContentDto> GetSubscriptionContentAsync(Guid subscriptionId, CancellationToken cancellationToken = default)

@@ -45,6 +45,12 @@
     <string name="mihomo_guard_interval">Guard interval in seconds (5–3600)</string>
     <string name="mihomo_host_network_note">TUN and system proxy affect the server, not the phone. The server protects the observed management route. Keep another host access path available before enabling TUN.</string>
     <string name="mihomo_identify">I confirm this ID belongs to the original pending Mihomo installation.</string>
+    <string name="mihomo_backup">Back up</string>
+    <string name="mihomo_restore">Restore backup</string>
+    <string name="mihomo_restore_link">New HTTPS link</string>
+    <string name="mihomo_restore_hint">Use the same host and port as the original subscription. The backup excludes its link and downloaded content. Refresh the restored subscription before activation.</string>
+    <string name="mihomo_backup_saved">Encrypted subscription definition saved.</string>
+    <string name="mihomo_transfer_failed">Check the backup file and server recovery key.</string>
     <string name="mihomo_import">Import subscription</string>
     <string name="mihomo_info">Information</string>
     <string name="mihomo_insecure_sources">Allow insecure HTTP subscription sources</string>

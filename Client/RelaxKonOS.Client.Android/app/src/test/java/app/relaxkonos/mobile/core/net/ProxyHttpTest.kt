@@ -7,6 +7,48 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ProxyHttpTest {
+    @Test fun encryptedSubscriptionRoundTrip() = runTest {
+        val id = "11111111-1111-1111-1111-111111111111"
+        val profile = "22222222-2222-2222-2222-222222222222"
+        val row = """{"id":"$id","profileId":"$profile","name":"Test","isActive":false,"lastUpdatedAt":null}"""
+        val calls = mutableListOf<List<String>>()
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        server.createContext("/") { exchange ->
+            calls += listOf(exchange.requestMethod, exchange.requestURI.path, exchange.requestHeaders.getFirst("Authorization"),
+                exchange.requestBody.readBytes().decodeToString())
+            val bytes = (if (calls.size == 1) """{"data":"AQID"}""" else row).toByteArray()
+            exchange.sendResponseHeaders(if (calls.size == 1) 200 else 201, bytes.size.toLong())
+            exchange.responseBody.use { it.write(bytes) }; exchange.close()
+        }
+        server.start()
+        try {
+            val base = "http://127.0.0.1:" + server.address.port
+            val api = RelaxKonApi("test", "test")
+            val data = (api.backupProxySubscription(base, "token", id) as ApiResult.Success).value
+            assertArrayEquals(byteArrayOf(1,2,3), data)
+            val url = "https://example.test/feed?key=new"
+            val receipt = api.restoreProxySubscription(base, "token", SubscriptionRestore(data, url))
+            assertEquals(ApiResult.Success(ProxySubscription(id, "Test", profile, false, null)), receipt)
+            assertEquals(listOf("POST", "/api/v1.0/proxy/subscriptions/$id/backup", "Bearer token", ""), calls[0])
+            assertEquals(listOf("POST", "/api/v1.0/proxy/subscriptions/restore", "Bearer token"), calls[1].take(3))
+            val body = org.json.JSONObject(calls[1].last())
+            assertEquals(3, body.length()); assertEquals("AQID", body.getString("data"))
+            assertTrue(body.getBoolean("confirmed")); assertEquals(url, body.getString("sourceUrl"))
+            assertTrue(runCatching { ProxyWire.restored(row.replace("false","true")) }.isFailure)
+        } finally { server.stop(0) }
+    }
+    @Test fun subscriptionTransferRejectsInvalidFilesAndLinks() {
+        val data = ByteArray(SubscriptionBackupLimit)
+        fun read(bytes: ByteArray) = app.relaxkonos.mobile.ui.manage.proxy.readSubscriptionFile(bytes.inputStream())
+        assertArrayEquals(data, read(data))
+        assertTrue(runCatching { read(byteArrayOf()) }.isFailure)
+        assertTrue(runCatching { read(data + 1.toByte()) }.isFailure)
+        assertTrue(runCatching { ProxyWire.backup("""{"data":"AQ"}""") }.isFailure)
+        listOf("http://example.test", "https://u@host.test", "https://host.test#key", "https://127.0.0.1").forEach {
+            assertTrue(runCatching { SubscriptionRestore(data, it) }.isFailure)
+        }
+    }
+
     @Test fun `controller configuration reads routing and DNS from one authenticated request`() = runTest {
         val requests = mutableListOf<List<String>>()
         val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)

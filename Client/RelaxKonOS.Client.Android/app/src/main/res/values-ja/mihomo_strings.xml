@@ -45,6 +45,12 @@
     <string name="mihomo_guard_interval">保護の間隔（5–3600 秒）</string>
     <string name="mihomo_host_network_note">TUN とシステムプロキシはサーバーに適用されます。サーバーは実際の管理経路を保護します。TUN を有効にする前に別のアクセス経路を確保してください。</string>
     <string name="mihomo_identify">この ID が元の保留中の Mihomo インストールに属することを確認します。</string>
+    <string name="mihomo_backup">バックアップ</string>
+    <string name="mihomo_restore">復元</string>
+    <string name="mihomo_restore_link">新しい HTTPS リンク</string>
+    <string name="mihomo_restore_hint">元のホストとポートを指定してください。リンクと取得済みの内容は保存されません。復元後は更新してから有効にしてください。</string>
+    <string name="mihomo_backup_saved">暗号化した購読設定を保存しました。</string>
+    <string name="mihomo_transfer_failed">ファイルとサーバーの復元キーを確認してください。</string>
     <string name="mihomo_import">購読を取り込む</string>
     <string name="mihomo_info">情報</string>
     <string name="mihomo_insecure_sources">安全でない HTTP 購読元を許可</string>

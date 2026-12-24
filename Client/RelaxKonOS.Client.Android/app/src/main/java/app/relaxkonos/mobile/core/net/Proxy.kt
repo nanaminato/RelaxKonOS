@@ -42,6 +42,21 @@ class ProxyImportRequest(val url: String, val name: String?, val route: ProxyDow
     fun body() = JsonBody().string("url", url).string("name", name?.trim()?.takeIf(String::isNotEmpty)).string("downloadRoute", route.wire)
     override fun toString() = "ProxyImportRequest(source=<redacted>)"
 }
+const val SubscriptionBackupLimit = 16 * 1024
+
+class SubscriptionRestore(data: ByteArray, private val link: String) {
+    private val bytes = data.copyOf()
+    init {
+        require(bytes.size in 1..SubscriptionBackupLimit && link.length in 1..8192 && link.none(Char::isISOControl))
+        val uri = java.net.URI(link)
+        require(uri.scheme.equals("https", true) && !uri.host.isNullOrBlank() && uri.host.contains('.') &&
+            uri.host.any(Char::isLetter) && !uri.host.contains(':') && uri.userInfo == null && uri.fragment == null &&
+            (uri.port == -1 || uri.port in 1..65535))
+    }
+    fun body() = JsonBody().string("data", java.util.Base64.getEncoder().encodeToString(bytes))
+        .string("sourceUrl", link).bool("confirmed", true)
+    override fun toString() = "SubscriptionRestore"
+}
 object ProxyRoutes {
     const val ROOT = "/api/v1.0/proxy"
     const val PROFILES = "$ROOT/profiles"
@@ -74,6 +89,17 @@ object ProxyWire {
     fun profile(payload: String) = profile(JSONObject(payload))
     private fun profile(j: JSONObject) = ProxyProfile(id(j, "id"), j.getString("name"), j.getString("engineId").also { require(it == "mihomo") }, j.getBoolean("isActive"), j.getLong("revision").also { require(it > 0) })
     fun profiles(payload: String) = array(payload) { profile(it) }
+    fun backup(payload: String): ByteArray {
+        val encoded = JSONObject(payload).get("data") as String
+        require(encoded.length in 1..((SubscriptionBackupLimit + 2) / 3 * 4))
+        return java.util.Base64.getDecoder().decode(encoded).also {
+            require(it.size in 1..SubscriptionBackupLimit && java.util.Base64.getEncoder().encodeToString(it) == encoded)
+        }
+    }
+    fun restored(payload: String) = subscription(payload).also {
+        require(it.name.isNotBlank() && !it.active && it.lastUpdatedAtMillis == null &&
+            JSONObject(payload).get("isActive") == false)
+    }
     fun subscription(payload: String) = subscription(JSONObject(payload))
     private fun subscription(j: JSONObject) = ProxySubscription(id(j, "id"), j.getString("name"), id(j, "profileId"), j.getBoolean("isActive"), j.text("lastUpdatedAt")?.let { IsoInstant.requireEpochMillis(it) })
     fun subscriptions(payload: String) = array(payload) { subscription(it) }

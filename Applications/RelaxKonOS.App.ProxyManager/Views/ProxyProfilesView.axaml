@@ -28,6 +28,8 @@
       </Grid>
       <WrapPanel ItemSpacing="8" LineSpacing="8">
         <Button Classes="ghost-action" Content="{loc:Loc proxy.subscription_view_runtime}" Command="{Binding ViewRuntimeSubscriptionsCommand}" />
+        <Button Classes="ghost-action" Content="{loc:Loc proxy.subscription_restore}" Command="{Binding RestoreSubscriptionCommand}"
+                IsVisible="{Binding HasManagePermission}" />
         <Button Classes="ghost-action" Content="{loc:Loc proxy.subscription_update_all}" Command="{Binding UpdateAllSubscriptionsCommand}"
                 IsVisible="{Binding HasManagePermission}" />
       </WrapPanel>
@@ -37,7 +39,7 @@
         <ItemsControl.ItemTemplate>
           <DataTemplate x:DataType="dto:ProxySubscriptionDto">
             <Border Classes="panel" Margin="0,0,0,6" Padding="12,10">
-              <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+              <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
                 <StackPanel Spacing="4" VerticalAlignment="Center">
                   <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Name}" />
                   <WrapPanel ItemSpacing="6" LineSpacing="2" IsVisible="{Binding LastUpdatedAt, Converter={x:Static ObjectConverters.IsNotNull}}">
@@ -45,6 +47,10 @@
                     <TextBlock Text="{Binding LastUpdatedAt, StringFormat={}{0:yyyy-MM-dd HH:mm}}" Classes="section-hint" />
                   </WrapPanel>
                 </StackPanel>
+                <Button Grid.Column="2" Classes="ghost-action" VerticalAlignment="Center"
+                        Command="{Binding $parent[ItemsControl].DataContext.BackupSubscriptionCommand}" CommandParameter="{Binding}"
+                        IsVisible="{Binding $parent[ItemsControl].DataContext.HasManagePermission}"
+                        AutomationProperties.HelpText="{Binding Name}" Content="{loc:Loc proxy.subscription_backup}" />
                 <Border Grid.Column="1" Classes="pill ok" IsVisible="{Binding IsActive}" VerticalAlignment="Center">
                   <TextBlock Text="{loc:Loc proxy.subscription_active}" />
                 </Border>

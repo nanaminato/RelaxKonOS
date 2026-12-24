@@ -27,6 +27,12 @@ internal sealed class ServerProxyCapability(AppId appId, IAppPermissionManager p
     public Task<ProxySubscriptionDto> ImportSubscriptionAsync(ImportProxySubscriptionRequest request, CancellationToken cancellationToken = default) =>
         InvokeAsync((client, token) => client.ImportSubscriptionAsync(request, token), CoreAppPermissions.ServerProxyManage, cancellationToken);
 
+    public Task<ProxySubscriptionBackup> BackupSubscriptionAsync(Guid subscriptionId, CancellationToken cancellationToken = default) =>
+        InvokeAsync((client, token) => client.BackupSubscriptionAsync(subscriptionId, token), CoreAppPermissions.ServerProxyManage, cancellationToken);
+
+    public Task<ProxySubscriptionDto> RestoreSubscriptionAsync(RestoreProxySubscriptionRequest request, CancellationToken cancellationToken = default) =>
+        InvokeAsync((client, token) => client.RestoreSubscriptionAsync(request, token), CoreAppPermissions.ServerProxyManage, cancellationToken);
+
     public Task<ProxySubscriptionContentDto> GetSubscriptionContentAsync(Guid subscriptionId, CancellationToken cancellationToken = default) =>
         InvokeAsync((client, token) => client.GetSubscriptionContentAsync(subscriptionId, token), CoreAppPermissions.ServerProxyManage, cancellationToken);
 

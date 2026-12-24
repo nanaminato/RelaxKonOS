@@ -13,8 +13,13 @@ import app.relaxkonos.mobile.core.net.RelaxKonHttpTransport.webPublishingRead
 private val ProxyServerUnavailable: ApiResult<Nothing> = ApiResult.Transport("Proxy Server is unavailable.")
 
 interface RelaxKonProxyGateway {
+    suspend fun squidListenerPreview(serverUrl: String, accessToken: String, target: SquidListenerTarget, port: Int): ApiResult<SquidListenerReview>
+    suspend fun squidListenerValidate(serverUrl: String, accessToken: String, review: SquidListenerReview): ApiResult<SquidListenerReport>
+    suspend fun squidListenerApply(serverUrl: String, accessToken: String, report: SquidListenerReport): ApiResult<SquidListenerReceipt>
+    suspend fun squidListenerReceipt(serverUrl: String, accessToken: String, id: String): ApiResult<SquidListenerReceipt>
     suspend fun squidAccounts(serverUrl: String, accessToken: String): ApiResult<List<SquidAccount>>
     suspend fun squidConfiguration(serverUrl: String, accessToken: String): ApiResult<SquidSnapshot>
+    suspend fun squidNativeConfiguration(serverUrl: String, accessToken: String): ApiResult<SquidNativeConfiguration>
     suspend fun squidPreview(serverUrl: String, accessToken: String, configuration: SquidConfiguration): ApiResult<SquidPreview>
     suspend fun squidValidate(serverUrl: String, accessToken: String, configuration: SquidConfiguration): ApiResult<SquidValidation>
     suspend fun squidQueue(serverUrl: String, accessToken: String, request: SquidRequest, key: String): ApiResult<String>
@@ -39,6 +44,8 @@ interface RelaxKonProxyGateway {
     suspend fun activateProxyProfile(serverUrl: String, accessToken: String, id: String): ApiResult<ProxyProfile>
     suspend fun deleteProxyProfile(serverUrl: String, accessToken: String, id: String): ApiResult<Unit>
     suspend fun applyProxyConfiguration(serverUrl: String, accessToken: String, id: String, yaml: String): ApiResult<Unit>
+    suspend fun backupProxySubscription(serverUrl: String, accessToken: String, id: String): ApiResult<ByteArray>
+    suspend fun restoreProxySubscription(serverUrl: String, accessToken: String, request: SubscriptionRestore): ApiResult<ProxySubscription>
     suspend fun importProxySubscription(serverUrl: String, accessToken: String, request: ProxyImportRequest): ApiResult<ProxySubscription>
     suspend fun selectProxyNode(serverUrl: String, accessToken: String, group: String, proxy: String): ApiResult<Unit>
     suspend fun setProxyRouting(serverUrl: String, accessToken: String, mode: ProxyRoutingMode): ApiResult<Unit>
@@ -80,8 +87,22 @@ interface RelaxKonProxyGateway {
 }
 
 internal object RelaxKonProxyApi : RelaxKonProxyGateway {
+    override suspend fun squidListenerPreview(serverUrl: String, accessToken: String, target: SquidListenerTarget, port: Int) =
+        webPublishingCall("POST",serverUrl,SquidListenerWire.root + "preview",accessToken,
+            SquidWire.body(SquidListenerWire.intent(target,port))) { SquidListenerWire.review(org.json.JSONObject(it),target,port) }
+    override suspend fun squidListenerValidate(serverUrl: String, accessToken: String, review: SquidListenerReview) =
+        webPublishingCall("POST",serverUrl,SquidListenerWire.root + "validate",accessToken,
+            SquidWire.body(SquidListenerWire.body(review))) { SquidListenerWire.report(it,review) }
+    override suspend fun squidListenerApply(serverUrl: String, accessToken: String, report: SquidListenerReport) =
+        webPublishingCall("POST",serverUrl,SquidListenerWire.root + "apply",accessToken,
+            SquidListenerWire.submit(report)) { SquidListenerWire.receipt(it,report.operationId) }
+    override suspend fun squidListenerReceipt(serverUrl: String, accessToken: String, id: String) =
+        webPublishingCall("POST",serverUrl,SquidListenerWire.root + "receipt",accessToken,
+            JsonBody().string("operationId",InstallationRoutes.canonicalId(id))) { SquidListenerWire.receipt(it,id) }
     override suspend fun squidAccounts(serverUrl: String, accessToken: String): ApiResult<List<SquidAccount>> = webPublishingRead(serverUrl, accessToken, SquidWire.ROOT + "/accounts", SquidWire::accounts)
     override suspend fun squidConfiguration(serverUrl: String, accessToken: String): ApiResult<SquidSnapshot> = webPublishingRead(serverUrl, accessToken, SquidWire.ROOT + "/configuration", SquidWire::snapshot)
+    override suspend fun squidNativeConfiguration(serverUrl: String, accessToken: String): ApiResult<SquidNativeConfiguration> =
+        webPublishingRead(serverUrl, accessToken, SquidWire.ROOT + "/native/configuration", SquidWire::nativeConfiguration)
     override suspend fun squidPreview(serverUrl: String, accessToken: String, configuration: SquidConfiguration): ApiResult<SquidPreview> = webPublishingCall("POST", serverUrl, SquidWire.ROOT + "/configuration/preview", accessToken, configuration.body(), SquidWire::preview)
     override suspend fun squidValidate(serverUrl: String, accessToken: String, configuration: SquidConfiguration): ApiResult<SquidValidation> = webPublishingCall("POST", serverUrl, SquidWire.ROOT + "/configuration/validate", accessToken, configuration.body(), SquidWire::validation)
     override suspend fun squidQueue(serverUrl: String, accessToken: String, request: SquidRequest, key: String): ApiResult<String> = deploymentMutation("POST", serverUrl, request.route, accessToken, request.body(), key, ProxyWire::accepted)
@@ -107,6 +128,10 @@ internal object RelaxKonProxyApi : RelaxKonProxyGateway {
     override suspend fun activateProxyProfile(serverUrl: String, accessToken: String, id: String): ApiResult<ProxyProfile> = webPublishingCall("POST", serverUrl, ProxyRoutes.profile(id) + "/activate", accessToken, JsonBody(), ProxyWire::profile)
     override suspend fun deleteProxyProfile(serverUrl: String, accessToken: String, id: String): ApiResult<Unit> = requestEmptyResponse("DELETE", serverUrl, accessToken, ProxyRoutes.profile(id))
     override suspend fun applyProxyConfiguration(serverUrl: String, accessToken: String, id: String, yaml: String): ApiResult<Unit> = requestEmptyResponse("POST", serverUrl, accessToken, ProxyRoutes.profile(id) + "/configuration/apply", JsonBody().string("yaml", yaml))
+    override suspend fun backupProxySubscription(serverUrl: String, accessToken: String, id: String) =
+        webPublishingCall("POST", serverUrl, ProxyRoutes.subscription(id) + "/backup", accessToken, null, ProxyWire::backup)
+    override suspend fun restoreProxySubscription(serverUrl: String, accessToken: String, request: SubscriptionRestore) =
+        webPublishingCall("POST", serverUrl, ProxyRoutes.SUBSCRIPTIONS + "/restore", accessToken, request.body(), ProxyWire::restored)
     override suspend fun importProxySubscription(serverUrl: String, accessToken: String, request: ProxyImportRequest): ApiResult<ProxySubscription> = webPublishingCall("POST", serverUrl, ProxyRoutes.SUBSCRIPTIONS, accessToken, request.body(), ProxyWire::subscription)
     override suspend fun selectProxyNode(serverUrl: String, accessToken: String, group: String, proxy: String): ApiResult<Unit> = requestEmptyResponse("PUT", serverUrl, accessToken, ProxyRoutes.selection(group), JsonBody().string("proxy", proxy))
     override suspend fun setProxyRouting(serverUrl: String, accessToken: String, mode: ProxyRoutingMode): ApiResult<Unit> = requestEmptyResponse("PUT", serverUrl, accessToken, ProxyRoutes.ROUTING, JsonBody().string("mode", mode.wire))

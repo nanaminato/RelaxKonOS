@@ -4,6 +4,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 using RelaxKonOS.App.ProxyManager.Views;
 using RelaxKonOS.AppSDK;
@@ -70,6 +71,61 @@ public sealed class ProxyManagerPackageApp : IExternalRemoteApplication
         using var initialize = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, window.Closed);
         var initializationToken = initialize.Token;
 
+        bool CanTransfer() => !window.Closed.IsCancellationRequested && connection.IsCurrent &&
+            connection.IsController && permissions.IsGranted(AppPermissions.ServerProxyManage) && model.HasManagePermission;
+        var format = new FilePickerFileType("RelaxKonOS") { Patterns = ["*.rksub"] };
+        model.SaveSubscriptionFileAsync = async backup =>
+        {
+            if (!CanTransfer()) return false;
+            var top = TopLevel.GetTopLevel(view) ?? throw new InvalidOperationException();
+            using var file = await top.StorageProvider.SaveFilePickerAsync(new()
+            {
+                Title = Label("proxy.subscription_backup"), SuggestedFileName = "subscription.rksub",
+                DefaultExtension = "rksub", FileTypeChoices = [format], ShowOverwritePrompt = true
+            });
+            if (file == null || !CanTransfer()) return false;
+            await using var stream = await file.OpenWriteAsync();
+            if (!CanTransfer()) return false;
+            if (stream.CanSeek) stream.SetLength(0);
+            await stream.WriteAsync(backup.Data, window.Closed);
+            return true;
+        };
+        model.OpenSubscriptionFileAsync = async () =>
+        {
+            if (!CanTransfer()) return null;
+            var top = TopLevel.GetTopLevel(view) ?? throw new InvalidOperationException();
+            using var file = (await top.StorageProvider.OpenFilePickerAsync(new()
+                { Title = Label("proxy.subscription_restore"), FileTypeFilter = [format] })).SingleOrDefault();
+            if (file == null || !CanTransfer()) return null;
+            if (!file.Name.EndsWith(".rksub", StringComparison.OrdinalIgnoreCase)) throw new InvalidDataException();
+            await using var stream = await file.OpenReadAsync();
+            var bytes = new byte[ProxySubscriptionBackup.MaximumBytes + 1];
+            var length = await stream.ReadAtLeastAsync(bytes, bytes.Length, false, window.Closed);
+            return CanTransfer() ? bytes[..length] : null;
+        };
+        model.ConfirmSubscriptionRestoreAsync = () => window.ShowDialogAsync<string>(Label("proxy.subscription_restore"), dialog =>
+        {
+            var input = new TextBox { PlaceholderText = Label("proxy.subscription_link"), PasswordChar = '●', MaxLength = 8192 };
+            var restore = new Button { Content = Label("proxy.subscription_restore"), Classes = { "primary" } };
+            var cancel = new Button { Content = Label("common.cancel") };
+            restore.Click += (_, _) =>
+            {
+                if (CanTransfer()) dialog.Close(input.Text?.Trim() ?? "");
+                else dialog.Cancel();
+            };
+            cancel.Click += (_, _) => dialog.Cancel();
+            input.DetachedFromVisualTree += (_, _) => input.Text = "";
+            return new StackPanel
+            {
+                Margin = new Thickness(22), Spacing = 16,
+                Children =
+                {
+                    new TextBlock { Text = Label("proxy.subscription_restore_hint"), TextWrapping = TextWrapping.Wrap }, input,
+                    new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right,
+                        Spacing = 8, Children = { cancel, restore } }
+                }
+            };
+        }, new Size(490, 270));
         model.RequestSystemProxySubscriptionDownloadAsync = () => window.ConfirmAsync(
             Label("proxy.subscription_system_proxy.title"), Label("proxy.subscription_system_proxy.message"),
             Label("proxy.subscription_system_proxy.confirm"));

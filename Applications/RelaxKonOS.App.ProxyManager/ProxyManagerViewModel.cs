@@ -783,7 +783,7 @@ public sealed partial class ProxyManagerViewModel : ObservableObject
     private bool CanCreateProfile => CanManage && !IsBusy && !string.IsNullOrWhiteSpace(ProfileName);
     private bool CanManageProfile => CanManage && SelectedProfile is not null;
     private bool CanViewRuntimeSubscription => !IsBusy && ActiveSubscription is not null;
-    private bool CanActivateSubscription(ProxySubscriptionDto? subscription) => CanManage && subscription is { IsActive: false } && Subscriptions.Contains(subscription);
+    private bool CanActivateSubscription(ProxySubscriptionDto? subscription) => CanManage && subscription is { IsActive: false, LastUpdatedAt: not null } && Subscriptions.Contains(subscription);
     private bool CanImportSubscription => CanManage && RuntimeIsInstalled && !string.IsNullOrWhiteSpace(SubscriptionLink);
     private bool CanSelectGroup => CanManage && !IsBusy && SelectedGroup is not null && !string.IsNullOrWhiteSpace(SelectedProxy);
     private bool CanSelectProxyNode(ProxyNodeItem? node) => CanManage && !IsBusy && node is { IsSelected: false };
@@ -911,6 +911,8 @@ public sealed partial class ProxyManagerViewModel : ObservableObject
         OnPropertyChanged(nameof(SystemProxyEndpoint));
         OnPropertyChanged(nameof(CanEditSettings));
         OnPropertyChanged(nameof(ShowEmptySubscriptions));
+        BackupSubscriptionCommand.NotifyCanExecuteChanged();
+        RestoreSubscriptionCommand.NotifyCanExecuteChanged();
         UpdateAllSubscriptionsCommand.NotifyCanExecuteChanged();
         ImportSubscriptionCommand.NotifyCanExecuteChanged(); ViewRuntimeSubscriptionsCommand.NotifyCanExecuteChanged(); ActivateSubscriptionCommand.NotifyCanExecuteChanged();
         ApplyGroupSelectionCommand.NotifyCanExecuteChanged(); SelectProxyNodeCommand.NotifyCanExecuteChanged(); SetRoutingModeCommand.NotifyCanExecuteChanged();

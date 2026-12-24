@@ -70,6 +70,19 @@ class ProxyRepository(private val gateway: RelaxKonGateway, private val session:
     suspend fun activateProfile(owner: SessionState.Active, id: String) = mutate(owner, ProxyWrite.Activate, id) { u, t -> gateway.activateProxyProfile(u, t, id) }
     suspend fun deleteProfile(owner: SessionState.Active, id: String) = mutate(owner, ProxyWrite.Delete, id) { u, t -> gateway.deleteProxyProfile(u, t, id) }
     suspend fun apply(owner: SessionState.Active, id: String, yaml: String) = mutate(owner, ProxyWrite.Configuration, id) { u, t -> gateway.applyProxyConfiguration(u, t, id, yaml) }
+    suspend fun backup(owner: SessionState.Active, id: String): ApiResult<ByteArray> {
+        manage(owner)
+        val key = InstallationRoutes.canonicalId(id)
+        return read(owner) { u, t -> gateway.backupProxySubscription(u, t, key) }.let { result ->
+            if (result is ApiResult.Success && result.value.size !in 1..SubscriptionBackupLimit) ApiResult.Transport(null) else result
+        }
+    }
+    suspend fun restore(owner: SessionState.Active, request: SubscriptionRestore) =
+        mutate(owner, ProxyWrite.Restore, null) { u, t ->
+            val result = gateway.restoreProxySubscription(u, t, request)
+            if (result is ApiResult.Success && (result.value.active || result.value.lastUpdatedAtMillis != null))
+                ApiResult.Transport(null) else result
+        }
     suspend fun import(owner: SessionState.Active, request: ProxyImportRequest) = mutate(owner, ProxyWrite.Import, null) { u, t -> gateway.importProxySubscription(u, t, request) }
     suspend fun select(owner: SessionState.Active, group: ProxyGroup, proxy: String): ApiResult<Unit> {
         require(group.selectable && proxy in group.proxies)
@@ -100,7 +113,7 @@ class ProxyRepository(private val gateway: RelaxKonGateway, private val session:
     }
     private suspend fun <T> mutate(owner: SessionState.Active, write: ProxyWrite, target: String?, call: suspend (String, String) -> ApiResult<T>): ApiResult<T> = mutations.withLock {
         manage(owner)
-        if (write == ProxyWrite.Import) {
+        if (write == ProxyWrite.Import || write == ProxyWrite.Restore) {
             // The import dialog may outlive a working SSH tunnel. Do not leave a
             // write marker when a read already proves the connection unavailable.
             when (val connection = overview(owner)) {

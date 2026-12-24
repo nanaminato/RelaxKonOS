@@ -55,6 +55,26 @@ class ProxyRepositoryTest {
         assertEquals(listOf(pending.key, pending.key), keys); assertTrue(journal.pending(owner).isEmpty())
         assertEquals(id, index.forOwner(owner).single().operationId)
     }
+    @Test fun subscriptionBackupAndLostRestore() = runTest {
+        val owner = signIn(); facts()
+        gateway.onBackupSubscription = { ApiResult.Success(byteArrayOf(1, 2)) }
+        assertTrue(repository.backup(owner, id) is ApiResult.Success)
+        gateway.onBackupSubscription = { ApiResult.Success(ByteArray(SubscriptionBackupLimit + 1)) }
+        assertTrue(repository.backup(owner, id) is ApiResult.Transport)
+        var attempts = 0
+        gateway.onRestoreSubscription = { attempts++; ApiResult.Transport(null) }
+        val request = SubscriptionRestore("secret-file".toByteArray(), "https://example.test/secret-token")
+        assertFalse(request.toString().contains("secret"))
+        assertTrue(repository.restore(owner, request) is ApiResult.Transport)
+        val pending = journal.pending(owner).single()
+        assertEquals(ProxyWrite.Restore, pending.write)
+        assertNull(pending.action)
+        assertFalse(storage.bytes!!.decodeToString().contains("secret"))
+        assertFalse(storage.bytes!!.decodeToString().contains("c2VjcmV0"))
+        assertTrue(runCatching { repository.restore(owner, request) }.isFailure)
+        assertEquals(1, attempts)
+        assertTrue(repository.acceptFacts(owner, pending) is ApiResult.Success)
+    }
     @Test fun `lost subscription import stores no URL and reading facts does not silently resolve marker`() = runTest {
         val owner = signIn(); facts(); gateway.onImportProxySubscription = { ApiResult.Transport(null) }
         assertTrue(repository.import(owner, ProxyImportRequest("https://example.test/private-secret", "private-name", ProxyDownloadRoute.Direct)) is ApiResult.Transport)

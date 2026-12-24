@@ -45,6 +45,12 @@
     <string name="mihomo_guard_interval">守护间隔秒数（5–3600）</string>
     <string name="mihomo_host_network_note">TUN 和系统代理作用于服务器，不是手机。服务端保护实际管理路径，启用 TUN 前请保留其他服务器访问路径。</string>
     <string name="mihomo_identify">我确认此 ID 属于原待核实 Mihomo 安装请求。</string>
+    <string name="mihomo_backup">备份</string>
+    <string name="mihomo_restore">恢复备份</string>
+    <string name="mihomo_restore_link">新 HTTPS 链接</string>
+    <string name="mihomo_restore_hint">请使用与原订阅相同的主机和端口。备份不含原链接和下载内容。恢复后订阅保持停用，需先刷新再启用。</string>
+    <string name="mihomo_backup_saved">已保存加密订阅定义。</string>
+    <string name="mihomo_transfer_failed">请检查备份文件和服务器恢复密钥。</string>
     <string name="mihomo_import">导入订阅</string>
     <string name="mihomo_info">信息</string>
     <string name="mihomo_insecure_sources">允许不安全 HTTP 订阅来源</string>

@@ -226,6 +226,7 @@ WorkspaceSection(section == "profiles") {
         Text(stringResource(R.string.mihomo_subscriptions), style = MaterialTheme.typography.titleMedium)
         if (canManage) FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.sm), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
             key(interactionVersion, state.requestVersion) { OutlinedButton(enabled = ready, onClick = { openEditor("subscription", null) }) { Text(stringResource(R.string.mihomo_import)) } }
+            if (owner != null) key(epoch, state.requestVersion) { SubscriptionTransfer(model, owner, state.requestVersion, ready) }
             key(interactionVersion, state.requestVersion) { TextButton(enabled = ready && !subscriptions.isNullOrEmpty(), onClick = { requestChange { model.queue(ProxyAction.RefreshAll) } }) { Text(stringResource(R.string.mihomo_refresh_all)) } }
         }
         if (subscriptions == null) Text(stringResource(R.string.mihomo_unavailable)) else subscriptions.forEach { subscription ->
@@ -235,7 +236,10 @@ WorkspaceSection(section == "profiles") {
             if (canManage) PageActionRow(refresh = {
                     key(interactionVersion, state.requestVersion, subscription) { TextButton(enabled = ready, onClick = { requestChange { model.queue(ProxyAction.RefreshSubscription, subscription.id) } }) { ActionLabel(R.string.common_refresh) } }
             }, actions = {
-                key(interactionVersion, state.requestVersion, subscription) { TextButton(enabled = ready, onClick = { requestChange { model.queue(ProxyAction.ActivateSubscription, subscription.id) } }) { Text(stringResource(R.string.mihomo_activate)) } }
+                if (owner != null) key(epoch, state.requestVersion, subscription) {
+                    SubscriptionTransfer(model, owner, state.requestVersion, ready, subscription)
+                }
+                key(interactionVersion, state.requestVersion, subscription) { TextButton(enabled = ready && subscription.lastUpdatedAtMillis != null, onClick = { requestChange { model.queue(ProxyAction.ActivateSubscription, subscription.id) } }) { Text(stringResource(R.string.mihomo_activate)) } }
             })
             }
         }

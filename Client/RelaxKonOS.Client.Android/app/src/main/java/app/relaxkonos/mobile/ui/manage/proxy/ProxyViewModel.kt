@@ -260,6 +260,23 @@ internal class ProxyViewModel(private val session: AuthSession, private val repo
     fun activate(profile: ProxyProfile) = mutation { active -> repository.activateProfile(active, profile.id) }
     fun delete(profile: ProxyProfile) = mutation { active -> repository.deleteProfile(active, profile.id) }
     fun apply(profile: ProxyProfile, yaml: String) = mutation { active -> repository.apply(active, profile.id, yaml) }
+    fun ownsTransfer(active: SessionState.Active, version: Long) =
+        activeSession === active && owner === active && active.privilegedOperations &&
+            state.requestVersion == version && !state.busy && !state.uncertain && state.pending.isEmpty()
+
+    suspend fun backup(active: SessionState.Active, version: Long, row: ProxySubscription): ByteArray? {
+        if (!ownsTransfer(active, version) || (state.subscriptions as? ApiResult.Success)?.value?.contains(row) != true) return null
+        val result = repository.backup(active, row.id)
+        return (result as? ApiResult.Success)?.value?.takeIf { ownsTransfer(active, version) }
+    }
+
+    fun restore(active: SessionState.Active, version: Long, interaction: Long, request: SubscriptionRestore) {
+        if (!isCurrentInteraction(interaction, active) || !ownsTransfer(active, version)) return
+        mutation { current ->
+            if (current !== active) throw CancellationException("Proxy session changed")
+            repository.restore(current, request)
+        }
+    }
     fun import(url: String, name: String, route: ProxyDownloadRoute) = mutation { active -> repository.import(active, ProxyImportRequest(url.trim(), name.trim(), route)) }
     fun select(group: ProxyGroup, proxy: String) = mutation { active -> repository.select(active, group, proxy) }
     fun routing(mode: ProxyRoutingMode) = mutation { active -> repository.routing(active, mode) }
