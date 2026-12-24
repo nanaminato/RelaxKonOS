@@ -1,4 +1,7 @@
 using System.Text.Json;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using RelaxKonOS.Server.Storage.Sqlite;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.FileProviders;
@@ -54,8 +57,12 @@ internal static class PostgreSqlBackupAutomationChecks
         Check(PostgreSqlBackupSchedulePolicy.Obsolete([future,current,manual],current.Id,1).Single().Id==future.Id,"clock rollback cannot evict the just-verified copy or a manual copy");
         var proofRequired=false;try{PostgreSqlBackupSchedulePolicy.Obsolete([future,manual],current.Id,1);}catch(InvalidOperationException){proofRequired=true;}
         Check(proofRequired,"retention cannot run without a newly verified automatic copy");
+        Directory.CreateDirectory(root);
+        await using var services = new ServiceCollection().AddDbContext<RelaxKonOsDbContext>(builder =>
+            builder.UseSqlite($"Data Source={Path.Combine(root, "claims.db")};Pooling=False")).BuildServiceProvider();
+        var scopes = services.GetRequiredService<IServiceScopeFactory>();
         var coordinator=new InstallationCoordinator(new(env),[service],new Lifetime());await coordinator.StartAsync(default);
-        var backupHost = new PostgreSqlBackupScheduleHost(transport, coordinator, clock);
+        var backupHost = new PostgreSqlBackupScheduleHost(transport, coordinator, scopes, clock);
         using var scheduler=new PostgreSqlBackupScheduler(backupHost,NullLogger<PostgreSqlBackupScheduler>.Instance,clock);
         try
         {
@@ -70,20 +77,47 @@ internal static class PostgreSqlBackupAutomationChecks
                 policy.NextDueAt, default) is null && dispatched.Count == 0, "Core refuses stale schedule identity");
             var first=await scheduler.TickAsync(default);await Complete(coordinator,first!.OperationId);
             Check(coordinator.Get(first.OperationId)!.Operation.State==InstallationOperationState.Succeeded,"shared queue commits helper receipt");
+            async Task<BackupClaimRow?> Claim(PostgreSqlBackupSchedule schedule)
+            {
+                await using var scope = scopes.CreateAsyncScope();
+                return await new PostgreSqlBackupClaimLedger(scope.ServiceProvider.GetRequiredService<RelaxKonOsDbContext>())
+                    .InspectSlotAsync(schedule.Id, state.InstanceId.Value, schedule.NextDueAt, default);
+            }
             state=state with {Revision=99};
             var repeat=await scheduler.TickAsync(default);
             Check(repeat!.OperationId==first.OperationId&&dispatched.Count==1,"same UTC slot retains operation identity across ordinary revisions");
             Check(PostgreSqlObservation.Capture(state, backupHost).ToPublicState().ScheduledOperation?.OperationId==first.OperationId,
                 "client projection exposes the scheduled operation through the read-only ledger");
             Check(PostgreSqlBackupSchedulePolicy.NextDue(clock.Now.AddDays(8),24)==clock.Now.AddDays(9),"missed intervals coalesce without a backlog");
+            Check(await Claim(policy) is { State: "Pending" } pending && pending.OperationId == first.OperationId,
+                "accepted ID is reserved and queue success alone does not certify a backup");
             await coordinator.StopAsync(default);
             coordinator=new(new(env),[service],new Lifetime());await coordinator.StartAsync(default);
-            using var reopened=new PostgreSqlBackupScheduler(new PostgreSqlBackupScheduleHost(transport, coordinator, clock),NullLogger<PostgreSqlBackupScheduler>.Instance,clock);
+            using var reopened=new PostgreSqlBackupScheduler(new PostgreSqlBackupScheduleHost(transport, coordinator, scopes, clock),NullLogger<PostgreSqlBackupScheduler>.Instance,clock);
             Check((await reopened.TickAsync(default))!.OperationId==first.OperationId&&dispatched.Count==1,"reopened Core ledger does not duplicate accepted slot");
+            var digest = new string('A',64);
+            state = state with { BackupSchedule = policy with { NextDueAt = clock.Now.AddHours(24),
+                LastOperationId = first.OperationId, LastOutcome = "database.backup_schedule_verified" },
+                Backups = [current with {Id = first.OperationId, ManifestHash = digest, Automatic = false}] };
+            Check(await reopened.TickAsync(default) is null && await Claim(policy) is {State:"Pending"},
+                "manual copy cannot certify scheduled backup");
+            state = state with { Backups = [current with {Id = first.OperationId, ManifestHash = digest}] };
+            Check(await reopened.TickAsync(default) is null && await Claim(policy) is {State:"Completed"} done &&
+                done.ManifestDigest == digest && done.OperationId == first.OperationId,
+                "advanced schedule reconciles verified manifest against original operation after restart");
             fail=true;state=state with {BackupSchedule=policy with {Id=Guid.NewGuid()}};
             var failed=await reopened.TickAsync(default);await Complete(coordinator,failed!.OperationId);
             var again=await reopened.TickAsync(default);
             Check(again!.OperationId==failed.OperationId&&dispatched.Count==2,"failed slot is visible and never bypassed by automatic retries");
+            Check(await Claim(state.BackupSchedule!) is {State:"Failed"} failure && failure.OperationId == failed.OperationId,
+                "failed dispatch settles its original claim");
+            var orphan = policy with { Id = Guid.NewGuid() };
+            state = state with { BackupSchedule = orphan };
+            await using (var scope = scopes.CreateAsyncScope())
+                new PostgreSqlBackupClaimLedger(scope.ServiceProvider.GetRequiredService<RelaxKonOsDbContext>())
+                    .TryClaim(orphan.Id,state.InstanceId.Value,orphan.NextDueAt,Guid.NewGuid());
+            Check(await reopened.TickAsync(default) is null && dispatched.Count == 2,
+                "reservation without durable acceptance remains blocked");
             state=state with {PendingOperationId=Guid.NewGuid(),PendingMaintenance=PostgreSqlBackupSchedulePolicy.Request(state.InstanceId.Value,policy).Maintenance};
             var denied=false;try{await normal.StartAsync(InstallationOperationKind.Repair,new PostgreSqlInstallationRequest(true,RecoverOperationId:state.PendingOperationId),"actor",new Progress(),default);}catch(InstallationException){denied=true;}
             Check(denied,"ordinary recovery cannot consume ongoing backup authority");

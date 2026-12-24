@@ -131,7 +131,7 @@ internal sealed class DatabaseObservationChecks : IDatabaseObservationSource
             async Task<bool> RaceClaim(Guid opId)
             {
                 await using var ctx = new RelaxKonOsDbContext(options);
-                return await new PostgreSqlBackupClaimLedger(ctx).TryClaimAsync(scheduleId, instanceId, dueAt, opId, default);
+                return new PostgreSqlBackupClaimLedger(ctx).TryClaim(scheduleId, instanceId, dueAt, opId);
             }
 
             var race = await Task.WhenAll(Task.Run(() => RaceClaim(op1)), Task.Run(() => RaceClaim(op2)));
@@ -144,7 +144,7 @@ internal sealed class DatabaseObservationChecks : IDatabaseObservationSource
                 var ledger = new PostgreSqlBackupClaimLedger(reopened);
                 var pending = await ledger.InspectSlotAsync(scheduleId, instanceId, dueAt, default);
                 if (pending is not { State: "Pending" } || pending.OperationId != winner ||
-                    await ledger.TryClaimAsync(scheduleId, instanceId, dueAt, Guid.NewGuid(), default))
+                    ledger.TryClaim(scheduleId, instanceId, dueAt, Guid.NewGuid()))
                     throw new Exception("Pending backup claim was bypassed after restart");
 
                 var digest = new string('A', 64);

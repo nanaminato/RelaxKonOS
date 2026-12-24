@@ -17,6 +17,20 @@ python Tests/PostgreSql/native-smoke.py <disposable-container> .codex-scratch/db
 
 Credentials are generated per run, passed through stdin, kept in a mode-0600 file inside the disposable container, and never echoed. The fixture account setup is not a DB-03 implementation. Container validation does not exercise systemd, Helper authorization, the component installation ledger, interrupted installation, product credential storage or desktop UI. DB-02 adds separate product-path checks below; this older smoke does not supply their evidence.
 
+## Offline backup acceptance
+
+Use a disposable DB-02 systemd fixture only. Place the Linux self-contained test publish in `/opt/acceptance` and unpack the matching release's `payload/linux/server` and `payload/linux/privileged-helper` directly under `/opt`. Keep program files root-owned and executable. Use a fresh Server data directory, unused `db07test` user, no pre-existing Helper socket, no external mounts and no published ports. Provide the fixture marker as in DB-02. The Helper must be able to verify the PostgreSQL executable via the fixture's own `/proc`. Do not share the host PID namespace.
+
+On Ubuntu 26.04 use these commands inside that fixture. Only the first step needs access to the distribution's signed packages.
+
+```sh
+python3 /opt/native-helper-smoke.py /opt/acceptance/RelaxKonOS.PostgreSql.Tests --major 18 --initialize-only
+/opt/acceptance/RelaxKonOS.PostgreSql.Tests scheduler-native
+python3 /opt/native-offline-backup-smoke.py
+```
+
+The offline test creates a disposable sample table and a grant. It starts Core and Helper, checks exclusive ownership, stops Core, grants downtime, runs the shipped backup command twice and starts an independent restored cluster without TCP. It changes only the fixture's source row and privilege after backup and requires both to differ from the recovered copy. Reopened SQLite must contain exactly the Helper's operation and manifest digest. Destroy the fixture after testing.
+
 ## DB-02 product-path checks
 
 The product implementation and evidence are recorded in [DB-02](../../docs/applications/RelaxKonOS.DatabaseManager.Design.md). The older `native-smoke.py` above tests initialization arguments only. The new `native-helper-smoke.py` executes the actual Helper dispatcher and durable native transaction in separate processes with real systemd and PostgreSQL.

@@ -156,7 +156,8 @@ public static partial class PrivilegedOperationExecutor
         var state = request.Operation == PrivilegedOperationKind.PostgreSqlBackupScheduleQuery
             ? new PostgreSqlState(true, ledger.Package is not null && !ledger.PackageRemoved, ledger.Package is not null,
                 ledger.Package?.Version, ledger.Revision, ledger.Instance, ledger.Port, false, false, ledger.Pending?.Id,
-                null, null, PendingMaintenance: ledger.Pending?.Request.Maintenance, BackupSchedule: ledger.BackupSchedule)
+                null, null, PendingMaintenance: ledger.Pending?.Request.Maintenance, BackupSchedule: ledger.BackupSchedule,
+                Backups: ledger.Backups?.Where(b => b.Automatic && b.RestoreVerified).ToArray())
             : (await PgObserve(ledger, id)) with { Instances = PgInstanceSummaries(primary, instances) };
         await VerifyRoot();
         gate.Verify();

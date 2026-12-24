@@ -1,6 +1,6 @@
 """Run only inside a disposable systemd fixture; never a production host.
 Create /etc/relaxkonos-db02-disposable explicitly before running. No secrets are used.
-Usage: python3 native-helper-smoke.py /opt/acceptance/RelaxKonOS.PostgreSql.Tests [--major 16|17|18] [--existing]
+Usage: python3 native-helper-smoke.py /opt/acceptance/RelaxKonOS.PostgreSql.Tests [--major 16|17|18] [--existing] [--initialize-only]
 """
 import argparse,base64,json,os,subprocess,uuid
 from pathlib import Path
@@ -9,6 +9,7 @@ parser=argparse.ArgumentParser()
 parser.add_argument('binary')
 parser.add_argument('--major',type=int,choices=(16,17,18),default=16)
 parser.add_argument('--existing',action='store_true')
+parser.add_argument('--initialize-only',action='store_true',help='leave a verified running instance for scheduler acceptance')
 args=parser.parse_args()
 binary=args.binary; major=args.major; count=0
 def check(ok,label):
@@ -57,6 +58,7 @@ def sql(text):return run('runuser','-u','postgres','--',f'/usr/lib/postgresql/{m
 check(sql('SHOW server_version_num;').startswith(str(major)),'connected server runs the requested major')
 check(sql("SHOW listen_addresses;")=='127.0.0.1,::1','only loopback addresses listen')
 check(sql("SHOW password_encryption;")=='scram-sha-256','SCRAM password storage configured')
+if args.initialize_only: raise SystemExit(0)
 sql('CREATE TABLE IF NOT EXISTS db02_acceptance(value int); INSERT INTO db02_acceptance VALUES (42);')
 stopped,_,_=command('Stop');check(stopped['success'] and not stopped['state']['Running'],'stop confirms inactive systemd process')
 started,id,options=command('Start');check(started['success'] and started['state']['ConnectionVerified'],'restart verifies native identity and authentication')

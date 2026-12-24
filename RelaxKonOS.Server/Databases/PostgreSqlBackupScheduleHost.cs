@@ -13,7 +13,7 @@ using RelaxKonOS.ServerModule.Database.Contracts;
 namespace RelaxKonOS.Server.Databases;
 
 public sealed class PostgreSqlBackupScheduleHost(IPrivilegedOperationTransport helper, InstallationCoordinator installations,
-    TimeProvider? time = null, IServiceScopeFactory? scopeFactory = null)
+    IServiceScopeFactory scopeFactory, TimeProvider? time = null)
     : IPostgreSqlBackupScheduleHost, IPostgreSqlBackupLedger
 {
     private const string Actor = "system:postgresql-backup-schedule";
@@ -32,12 +32,37 @@ public sealed class PostgreSqlBackupScheduleHost(IPrivilegedOperationTransport h
             var state = PostgreSqlComponentAdapter.Decode(await helper.ExecuteAsync(
                 new PrivilegedOperationRequest(PrivilegedOperationKind.PostgreSqlBackupScheduleQuery), cancellationToken));
             if (!state.Supported || state.PendingOperationId is not null || state.InstanceId is not { } instance
-                || state.BackupSchedule is not { Enabled: true } schedule
+                || state.BackupSchedule is not { } schedule)
+                return null;
+            await using var scope = scopeFactory.CreateAsyncScope();
+            var db = scope.ServiceProvider.GetService<RelaxKonOsDbContext>();
+            if (db is null) return null;
+            var ledger = new PostgreSqlBackupClaimLedger(db);
+            await ledger.ProvisionAsync(cancellationToken);
+            // Helper advances NextDueAt before the coordinator records success. Reconcile
+            // previous slots even if this schedule has since been revoked or replaced.
+            foreach (var claim in await ledger.PendingAsync(instance, cancellationToken))
+            {
+                var operation = ReadOperation(claim.OperationId);
+                if (operation is not { Service: InstallationServiceId.PostgreSqlBackupAutomation,
+                    Kind: InstallationOperationKind.Configure } || InstallationOperationStore.Active(operation))
+                    continue;
+                if (operation.State != InstallationOperationState.Succeeded ||
+                    (schedule.LastOperationId == claim.OperationId && schedule.LastOutcome != "database.backup_schedule_verified"))
+                {
+                    await ledger.CompleteAsync(claim.OperationId, BackupClaimState.Failed, null, cancellationToken);
+                    continue;
+                }
+                var proof = state.Backups?.SingleOrDefault(b => b.Id == claim.OperationId && b.Automatic && b.RestoreVerified);
+                if (proof != null)
+                    await ledger.CompleteAsync(claim.OperationId, BackupClaimState.Completed, proof.ManifestHash, cancellationToken);
+            }
+            if (!schedule.Enabled
                 || schedule.NextDueAt > (time ?? TimeProvider.System).GetUtcNow())
                 return null;
             return (instance, schedule);
         }
-        catch (ComponentLifecycleException error)
+        catch (Exception error) when (error is ComponentLifecycleException or InstallationException or System.Data.Common.DbException)
         {
             throw new PostgreSqlBackupHostUnavailableException(error);
         }
@@ -58,47 +83,26 @@ public sealed class PostgreSqlBackupScheduleHost(IPrivilegedOperationTransport h
             return null;
 
         cancellationToken.ThrowIfCancellationRequested();
-        Guid? claimOpId = null;
-        if (scopeFactory != null)
+        try
         {
             await using var scope = scopeFactory.CreateAsyncScope();
             var db = scope.ServiceProvider.GetService<RelaxKonOsDbContext>();
-            if (db != null)
-            {
-                var ledger = new PostgreSqlBackupClaimLedger(db);
-                await ledger.ProvisionAsync(cancellationToken);
-                var existing = await ledger.InspectSlotAsync(scheduleId, instance, dueAt, cancellationToken);
-                if (existing != null)
-                {
-                    // Unresolved Pending or already Completed slot must never start a duplicate backup.
-                    return existing.OperationId != Guid.Empty ? ReadOperation(existing.OperationId) : null;
-                }
-                claimOpId = Guid.NewGuid();
-                if (!await ledger.TryClaimAsync(scheduleId, instance, dueAt, claimOpId.Value, cancellationToken))
-                    return null;
-            }
-        }
-        try
-        {
-            // Reuse the same slot identity even when acceptance succeeded but the response was lost.
+            if (db is null) return null;
+            var ledger = new PostgreSqlBackupClaimLedger(db);
             var request = PostgreSqlBackupSchedulePolicy.Request(instance, current.Schedule);
             var key = PostgreSqlBackupSchedulePolicy.Key(current.Schedule);
-            return installations.Start(InstallationServiceId.PostgreSqlBackupAutomation, InstallationOperationKind.Configure,
-                JsonSerializer.SerializeToElement(request), Actor, key);
-        }
-        catch (InstallationException error)
-        {
-            if (claimOpId.HasValue && scopeFactory != null)
+            var existing = await ledger.InspectSlotAsync(scheduleId, instance, dueAt, cancellationToken);
+            if (existing != null)
             {
-                try
-                {
-                    await using var scope = scopeFactory.CreateAsyncScope();
-                    var db = scope.ServiceProvider.GetService<RelaxKonOsDbContext>();
-                    if (db != null)
-                        await new PostgreSqlBackupClaimLedger(db).CompleteAsync(claimOpId.Value, BackupClaimState.Failed, null, CancellationToken.None);
-                }
-                catch { }
+                var accepted = FindScheduledOperation(request, key);
+                return accepted?.OperationId == existing.OperationId ? accepted : null;
             }
+            cancellationToken.ThrowIfCancellationRequested();
+            return installations.StartScheduledBackup(JsonSerializer.SerializeToElement(request), Actor, key,
+                id => ledger.TryClaim(scheduleId, instance, dueAt, id));
+        }
+        catch (Exception error) when (error is InstallationException or System.Data.Common.DbException)
+        {
             throw new PostgreSqlBackupHostUnavailableException(error);
         }
     }

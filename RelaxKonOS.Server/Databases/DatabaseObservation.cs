@@ -242,17 +242,29 @@ internal sealed class PostgreSqlBackupClaimLedger(RelaxKonOsDbContext db)
             PRIMARY KEY(ScheduleId, InstanceId, DueAtUtc));
         """, ct);
 
-    internal async Task<bool> TryClaimAsync(Guid scheduleId, Guid instanceId, DateTimeOffset dueAt,
-        Guid operationId, CancellationToken ct)
+    internal bool TryClaim(Guid scheduleId, Guid instanceId, DateTimeOffset dueAt,
+        Guid operationId)
     {
         if (scheduleId == Guid.Empty || instanceId == Guid.Empty || operationId == Guid.Empty) return false;
         var due = dueAt.ToUnixTimeSeconds();
-        var changed = await db.Database.ExecuteSqlInterpolatedAsync($"""
+        var changed = db.Database.ExecuteSqlInterpolated($"""
             INSERT OR IGNORE INTO db_backup_claims (ScheduleId, InstanceId, DueAtUtc, OperationId, State, ManifestDigest)
             VALUES ({scheduleId}, {instanceId}, {due}, {operationId}, 'Pending', NULL)
-            """, ct);
+            """);
         return changed == 1;
     }
+
+    internal Task<bool> IsCompletedAsync(Guid operationId, CancellationToken ct) =>
+        db.Database.SqlQuery<int>($"""
+            SELECT 1 AS Value FROM db_backup_claims
+            WHERE OperationId={operationId} AND State='Completed' AND length(ManifestDigest)=64
+            """).AnyAsync(ct);
+
+    internal Task<List<BackupClaimRow>> PendingAsync(Guid instanceId, CancellationToken ct) =>
+        db.Database.SqlQuery<BackupClaimRow>($"""
+            SELECT ScheduleId, InstanceId, DueAtUtc, OperationId, State, ManifestDigest
+            FROM db_backup_claims WHERE InstanceId={instanceId} AND State='Pending'
+            """).ToListAsync(ct);
 
     internal Task<BackupClaimRow?> InspectSlotAsync(Guid scheduleId, Guid instanceId, DateTimeOffset dueAt, CancellationToken ct)
     {

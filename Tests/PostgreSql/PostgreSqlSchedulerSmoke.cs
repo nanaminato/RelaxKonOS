@@ -1,4 +1,8 @@
 using System.Text.Json;
+using RelaxKonOS.PrivilegedHelper;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using RelaxKonOS.Server.Storage.Sqlite;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.FileProviders;
@@ -19,8 +23,12 @@ internal static class PostgreSqlSchedulerSmoke
         var transport=new Native();var component=new PostgreSqlComponentAdapter(transport);
         var environment=new EnvironmentFixture();var credentials=new PostgreSqlCredentialStore(environment,new EphemeralDataProtectionProvider());
         var service=new PostgreSqlBackupAutomationInstallationService(transport,component,credentials);
+        Directory.CreateDirectory(environment.ContentRootPath);
+        await using var services = new ServiceCollection().AddDbContext<RelaxKonOsDbContext>(builder =>
+            builder.UseSqlite($"Data Source={Path.Combine(environment.ContentRootPath, "claims.db")};Pooling=False")).BuildServiceProvider();
+        var scopes = services.GetRequiredService<IServiceScopeFactory>();
         var coordinator=new InstallationCoordinator(new(environment),[service],new Lifetime());await coordinator.StartAsync(default);
-        using var scheduler=new PostgreSqlBackupScheduler(new PostgreSqlBackupScheduleHost(transport, coordinator),NullLogger<PostgreSqlBackupScheduler>.Instance);
+        using var scheduler=new PostgreSqlBackupScheduler(new PostgreSqlBackupScheduleHost(transport, coordinator, scopes),NullLogger<PostgreSqlBackupScheduler>.Instance);
         try
         {
             var before=await component.ReadAsync(default);Check(before.Running&&before.PendingOperationId is null,"owned instance starts running");
