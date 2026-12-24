@@ -180,6 +180,8 @@ stateDiagram-v2
 | `ComponentSafety` | 目标身份不明、缺少可信归属或安装收据校验未通过；状态不可读；存在未处理的共享依赖者 |
 | `BusinessDataSafety` | 缺少逐项显式确认；存在活跃共享引用；目标修订漂移；前次清理回执不完整 |
 
+53 版新增离线命令 `RelaxKonOS.Server check-data-purge <绝对数据库目录>`，只读打开该目录的 `relaxkonos.db`，不启动宿主、不迁移、不解密业务载荷。命令核对宿主架构版本和同一 SQLite 快照里的容器、Compose、SMB、防火墙未决标志，Windows SMB 待核对标志、订阅草稿操作号与撤销状态、证书和 Web 服务操作的完成时间。仅核验通过时返回 0 和 `purge-check-ok`。读取失败、数据库缺失、链接、版本不符或有未决工作时返回 66。此检查不证明加密回执的真实性，也不能代替各领域的恢复流程。
+
 ### 5.3 失败即停 8 阶段执行顺序
 
 ```mermaid

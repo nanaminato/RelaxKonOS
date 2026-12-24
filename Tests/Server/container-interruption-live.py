@@ -33,7 +33,7 @@ with config.open('x') as stream:
     json.dump(dict(socketPath=str(ipc), socketGroupId=1101, allowedUids=[1101], maximumConcurrentRequests=8), stream)
 env = dict(PATH='/usr/sbin:/usr/bin:/sbin:/bin', HOME=str(data), DOTNET_ENVIRONMENT='Production',
            Server__Mode='system', Identity__LinuxPamTransport='helper', Privileges__Backend='helper',
-           PrivilegedHelper__SocketPath=str(ipc), Storage__Provider='sqlite', Storage__DatabasePath=str(data/'identity.db'),
+           PrivilegedHelper__SocketPath=str(ipc), Storage__Provider='sqlite', Storage__DatabasePath=str(data/'relaxkonos.db'),
            Observability__LogDirectory=str(data/'logs'), Observability__AuditDatabasePath=str(data/'audit.db'),
            Observability__InstanceId=str(uuid.uuid4()), Observability__AuditHmacKey=base64.b64encode(secrets.token_bytes(32)).decode(),
            GuardianAgent__Enabled='false', ASPNETCORE_URLS='http://127.0.0.1:15514', Jwt__Secret=secrets.token_hex(48),
@@ -93,8 +93,13 @@ def signals():
     return docker('logs', cid).splitlines().count('stopping')
 
 
+def purge_status():
+    return subprocess.run([server/'RelaxKonOS.Server', 'check-data-purge', data], user=1101, group=1101,
+                          extra_groups=[], cwd=server, env=env, timeout=15, stdout=log, stderr=log).returncode
+
+
 def check_pending():
-    with sqlite3.connect(data/'identity.db') as db:
+    with sqlite3.connect(data/'relaxkonos.db') as db:
         pending, protected = db.execute('SELECT pending,protected_record FROM docker_container_operations WHERE operation_id=?',
                                         (uuid.UUID(operation).hex,)).fetchone()
         assert pending == 1 and protected and all(value.encode() not in protected for value in
@@ -112,6 +117,7 @@ try:
         assert helper_process.poll() is None, ('Helper', helper_process.returncode)
         time.sleep(.1)
     core = launch()
+    assert purge_status() == 0
     cid = docker('run', '--pull=never', '--network=none', '--name', name, '--label', 'rkfixture='+name,
                  '--detach', 'redis:8-alpine', 'sh', '-c',
                  "trap 'echo stopping; sleep 5; exit 0' TERM; echo ready; while :; do sleep .1; done")
@@ -139,7 +145,10 @@ try:
         else:
             raise AssertionError('Core returned an unexpected completion')
     assert docker('wait', cid) == '0'
+    assert purge_status() == 66
     core = launch()
+    assert purge_status() == 66
+    print('PASS pending reservation blocked purge while offline and after restart')
     assert helper_process.poll() is None and signals() == 1
     receipt = api(route+'operations/'+operation)
     assert receipt['operationId'] == operation and receipt['phase'] in ('dispatching', 'reconcile') and not receipt['success']

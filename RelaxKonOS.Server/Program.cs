@@ -8,6 +8,11 @@ using RelaxKonOS.ServerModule.Terminal;
 
 switch (args)
 {
+    case ["check-data-purge", var directory]:
+        if (RelaxKonOS.Server.Storage.Sqlite.PurgeSafety.CanPurge(directory))
+            Console.WriteLine("purge-check-ok");
+        else Environment.ExitCode = 66;
+        return;
     case ["tailscale-recovery-console", var peer]:
         Environment.ExitCode = await RelaxKonOS.Server.Tailscale.TailscaleRecoveryConsole.RunAsync(peer); return;
     case ["subscription-refresh-once"]:

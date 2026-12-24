@@ -16,8 +16,40 @@ internal static async Task VerifyRenewalRetryAsync(string root)
     TestAssert.Assert((await repository.GetScheduleAsync(certificateId, CancellationToken.None)).ConsecutiveFailures == 0, "A successful renewal did not reset retry state.");
 }
 
+private static async Task VerifyPurgeSafetyAsync(string root)
+{
+    Directory.CreateDirectory(root);
+    var file = Path.Combine(root, "relaxkonos.db");
+    TestAssert.Assert(!PurgeSafety.CanPurge(root) && !File.Exists(file), "Missing host database must not be created.");
+    var connectionString = new Microsoft.Data.Sqlite.SqliteConnectionStringBuilder
+        { DataSource = file, Pooling = false }.ToString();
+    await HostGlobalMigrationRunner.MigrateAsync(connectionString, default);
+    using var db = new Microsoft.Data.Sqlite.SqliteConnection(connectionString);
+    db.Open();
+    using var command = db.CreateCommand();
+    void Run(string sql) { command.CommandText = sql; command.ExecuteNonQuery(); }
+    Run("PRAGMA journal_mode=WAL; PRAGMA wal_autocheckpoint=0;");
+    TestAssert.Assert(PurgeSafety.CanPurge(root), "Clean migrated database should allow purge.");
+    foreach (var (table, row) in new[]
+    {
+        ("docker_container_operations", "'id','owner','target',1,zeroblob(32)"),
+        ("docker_compose_operations", "'id','owner','engine','hash',1,0,zeroblob(32)"),
+        ("firewall_rule_operations", "'id','owner','hash',1,0,zeroblob(32)"),
+        ("smb_share_operations", "'id','owner','target',1,0,zeroblob(32)")
+    })
+    {
+        Run($"INSERT INTO {table} VALUES ({row})");
+        TestAssert.Assert(!PurgeSafety.CanPurge(root), $"Committed pending work in {table} was ignored.");
+        Run($"UPDATE {table} SET pending=0");
+        TestAssert.Assert(PurgeSafety.CanPurge(root), $"Completed receipt in {table} blocked purge.");
+    }
+    Run("DROP TABLE docker_container_operations");
+    TestAssert.Assert(!PurgeSafety.CanPurge(root), "An unreadable pending ledger must block purge.");
+}
+
 internal static async Task VerifyHostGlobalMigrationAsync(string root)
 {
+    await VerifyPurgeSafetyAsync(Path.Combine(root, "purge"));
     var databasePath = Path.Combine(root, "host-global.db");
     await HostGlobalMigrationRunner.MigrateAsync($"Data Source={databasePath}", CancellationToken.None);
     var smbConfiguration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
@@ -54,7 +86,7 @@ internal static async Task VerifyHostGlobalMigrationAsync(string root)
     await connection.OpenAsync();
     await using var command = connection.CreateCommand();
     command.CommandText = "SELECT MAX(version) FROM relaxkonos_host_schema_migrations;";
-    TestAssert.Assert(Convert.ToInt32(await command.ExecuteScalarAsync()) == 28, "HostGlobal migrations did not reach the expected version.");
+    TestAssert.Assert(Convert.ToInt32(await command.ExecuteScalarAsync()) == 29, "HostGlobal migrations did not reach the expected version.");
     command.CommandText = "SELECT EXISTS(SELECT 1 FROM pragma_table_info('certificate_deployment_records') WHERE name='kestrel_chain_sha256');";
     TestAssert.Assert(Convert.ToInt64(await command.ExecuteScalarAsync()) == 1, "Kestrel deployment chain digest was not migrated.");
     command.CommandText = "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='docker_proxy_settings');";
