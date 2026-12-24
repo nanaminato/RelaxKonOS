@@ -24,7 +24,13 @@ class WebPublishingRepository(
     suspend fun servers(owner: SessionState.Active) = read(owner) { url, token -> gateway.webServers(url, token) }
     suspend fun status(owner: SessionState.Active, id: String) = read(owner) { url, token -> gateway.webServerStatus(url, token, id) }
     suspend fun configTest(owner: SessionState.Active, id: String) = read(owner) { url, token -> gateway.webServerConfigTest(url, token, id) }
-    suspend fun sites(owner: SessionState.Active, id: String) = read(owner) { url, token -> gateway.webServerSites(url, token, id) }
+    suspend fun sites(owner: SessionState.Active, id: String) = read(owner) { url, token ->
+        when (val result = gateway.webServerPublications(url, token, id)) {
+            is ApiResult.Success -> ApiResult.Success(result.value.records)
+            is ApiResult.Problem -> result
+            is ApiResult.Transport -> result
+        }
+    }
     suspend fun certificates(owner: SessionState.Active) = read(owner) { url, token -> gateway.certificates(url, token) }
     suspend fun history(owner: SessionState.Active, applicationId: String) =
         read(owner) { url, token -> gateway.websitePublicationHistory(url, token, applicationId) }

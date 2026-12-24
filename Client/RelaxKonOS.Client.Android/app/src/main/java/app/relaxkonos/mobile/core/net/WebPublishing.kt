@@ -120,11 +120,15 @@ object WebPublishingRoutes {
     fun publicationHistory(applicationId: String): String = "$PUBLICATIONS/applications/${segment(applicationId)}"
     fun recoverBootstrap(id: String, action: BootstrapRecovery): String = "${publication(InstallationRoutes.canonicalId(id))}/${action.route}"
     fun publication(operationId: String): String = "$PUBLICATIONS/operations/${segment(operationId)}"
+    fun nativeNginx() = "$WEBSERVERS/native"
+    fun nativeNginxSites(ref: String): String {
+        require(Regex("ni_[a-f0-9]{64}").matches(ref))
+        return "${nativeNginx()}/$ref/sites"
+    }
     fun servers(): String = WEBSERVERS
     fun status(id: String): String = "${server(id)}/status"
     fun testConfiguration(id: String): String = "${server(id)}/config/test"
-    fun site(id: String, siteId: String): String = "${sites(id)}/${segment(siteId)}"
-    fun sites(id: String): String = "${server(id)}/sites"
+    fun publications(id: String): String = "${server(id)}/publication-records"
     fun discover(): String = "$WEBSERVERS/discover"
     fun candidates(): String = "$WEBSERVERS/integration-candidates"
     fun integrate(id: String): String = "${candidates()}/${segment(id)}/integrate"

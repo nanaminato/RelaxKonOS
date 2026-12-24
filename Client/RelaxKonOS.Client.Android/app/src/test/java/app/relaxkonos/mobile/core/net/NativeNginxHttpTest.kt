@@ -1,0 +1,100 @@
+package app.relaxkonos.mobile.core.net
+
+import com.sun.net.httpserver.HttpServer
+import java.net.InetSocketAddress
+import kotlinx.coroutines.test.runTest
+import org.json.JSONObject
+import org.junit.Assert.*
+import org.junit.Test
+
+class NativeNginxHttpTest {
+    private val id = "a".repeat(64)
+    private val root = "/api/v1.0/webservers/native"
+    private val summary = """{"observedAtUtc":"2026-12-24T12:00:00Z","outcome":"complete",
+        "sources":[{"sourceId":"nginx.config","status":"succeeded","issues":[]}]}"""
+    private val read = """[{"action":"read","availability":"allowed","reasonCode":null}]"""
+    private val instances = """{"summary":$summary,"items":[{"instanceRef":"ni_$id","sources":["Service","MasterProcess"],
+        "processState":"running","diverged":false,"actions":$read}]}"""
+    private val sites = """{"summary":$summary,"revision":"$id","createTargetRef":null,
+        "items":[{"siteRef":"ns_$id","revision":"$id","actions":$read,"names":[],"locations":[],"explicitTls":true,
+        "listeners":[{"fieldRef":"nf_$id","value":"[::]:443","isIncluded":false,"isInherited":false}],"roots":[]}]}"""
+
+    @Test fun authenticatedRead() = runTest {
+        val requests = mutableListOf<String>()
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        server.createContext("/") { exchange ->
+            val route = exchange.requestURI.toString()
+            requests += "${exchange.requestMethod} $route ${exchange.requestHeaders.getFirst("Authorization")}"
+            val response = if (route == root) instances else sites
+            val bytes = response.toByteArray()
+            exchange.sendResponseHeaders(200, bytes.size.toLong())
+            exchange.responseBody.use { it.write(bytes) }
+        }
+        server.start()
+        try {
+            val api = RelaxKonApi("test", "test")
+            val url = "http://127.0.0.1:${server.address.port}"
+            val instance = (api.nativeNginx(url, "local") as ApiResult.Success).value.rows.single()
+            val site = (api.nativeNginxSites(url, "local", instance.ref) as ApiResult.Success).value.rows.single()
+            assertTrue(site.explicitTls)
+            assertEquals("[::]:443", site.listeners.single())
+            assertEquals(listOf("GET $root Bearer local", "GET $root/ni_$id/sites Bearer local"), requests)
+        } finally { server.stop(0) }
+    }
+
+    @Test fun incompleteAndInvalidEvidence() {
+        val json = JSONObject(sites)
+        json.getJSONObject("summary").put("outcome", "partial").getJSONArray("sources")
+            .getJSONObject(0).getJSONArray("issues")
+            .put(JSONObject("""{"sourceId":"nginx.config","code":"nginx.denied","retryable":true}"""))
+        assertThrows(IllegalArgumentException::class.java) { NativeNginxWire.sites(json.toString()) }
+        json.put("items", org.json.JSONArray()).put("revision", JSONObject.NULL)
+        assertEquals("partial", NativeNginxWire.sites(json.toString()).coverage)
+        assertThrows(IllegalArgumentException::class.java) { WebPublishingRoutes.nativeNginxSites("ni_$id/..") }
+        assertThrows(IllegalArgumentException::class.java) { NativeNginxWire.sites(sites.replace("[::]:443", "/etc/private")) }
+        val list = JSONObject(instances)
+        list.getJSONArray("items").put(list.getJSONArray("items").get(0))
+        assertThrows(IllegalArgumentException::class.java) { NativeNginxWire.instances(list.toString()) }
+    }
+    @Test fun scopedReviewAndImmutableReceipt() = runTest {
+        val target = NginxNameTarget(id, "ns_$id", "nf_$id", "original.example.test")
+        val intent = NginxNameIntent("ni_$id", target, "changed.example.test")
+        val operation = "12345678-1234-1234-1234-123456789abc"
+        val expires = java.time.Instant.parse("2030-10-29T12:00:00Z")
+        val review = "nr_" + expires.epochSecond.toString(16).padStart(16,'0') + id
+        val diff = """{"reviewId":"$review","expectedRevision":"$id","expiresAtUtc":"$expires","firstLine":2,"lastLine":2,
+            "requiresReload":true,"differences":[{"field":"ServerName","redacted":false,
+            "before":"original.example.test","after":"changed.example.test"}]}"""
+        val receipt = """{"operationId":"$operation","outcome":"verified","stage":"Verified","switched":true,
+            "validationPassed":true,"reloadConfirmed":true,"probePassed":true,"refreshRequired":true}"""
+        val requests = mutableListOf<Pair<String,String>>()
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        server.createContext("/") { exchange ->
+            val path = exchange.requestURI.toString()
+            requests += "${exchange.requestMethod} $path ${exchange.requestHeaders.getFirst("Authorization")}" to
+                exchange.requestBody.readBytes().decodeToString()
+            val bytes = (if (path.endsWith("/preview")) diff else receipt).toByteArray()
+            exchange.sendResponseHeaders(200, bytes.size.toLong())
+            exchange.responseBody.use { it.write(bytes) }
+        }
+        server.start()
+        try {
+            val api = RelaxKonApi("test", "test")
+            val url = "http://127.0.0.1:${server.address.port}"
+            val plan = (api.previewNativeName(url, "test", intent) as ApiResult.Success).value
+            val result = (api.applyNativeName(url, "test", plan, operation) as ApiResult.Success).value
+            assertEquals(result, (api.nativeNameReceipt(url,"test",operation) as ApiResult.Success).value)
+            assertFalse(result.pending)
+            val path = "$root/ni_$id/sites"
+            assertEquals(listOf("POST $path/preview Bearer test", "POST $path Bearer test",
+                "GET $root/operations/$operation Bearer test"), requests.map { it.first })
+            val applied = JSONObject(requests[1].second)
+            assertEquals(review, applied.getString("reviewId"))
+            assertEquals(JSONObject(requests[0].second).toString(), applied.getJSONObject("intent").toString())
+            assertEquals("serverName", applied.getJSONObject("intent").getJSONArray("changes").getJSONObject(0).getString("kind"))
+            assertTrue(requests[2].second.isEmpty())
+            assertThrows(IllegalArgumentException::class.java) { NativeNginxWire.review(intent, diff.replace("changed.", "bad.")) }
+            assertThrows(IllegalArgumentException::class.java) { NativeNginxWire.receipt(operation, receipt.replace("true", "false")) }
+        } finally { server.stop(0) }
+    }
+}

@@ -12,20 +12,30 @@ class WebSiteRepository(private val gateway: RelaxKonGateway, private val sessio
     private val elevations: ElevationRepository, private val journal: WebSiteMutationJournal) {
     private val mutations = Mutex()
     fun pending(owner: SessionState.Active): List<PendingSiteMutation> { verify(owner); return journal.pending(owner) }
-    suspend fun sites(owner: SessionState.Active, serverId: String): ApiResult<List<WebServerSite>> {
+    suspend fun sites(owner: SessionState.Active, serverId: String): ApiResult<NginxPublicationRecords> {
         verify(owner)
-        val result = session.authenticated { url, token -> verify(owner); gateway.webServerSites(url, token, serverId) }
+        val result = session.authenticated { url, token -> verify(owner); gateway.webServerPublications(url, token, serverId) }
         verify(owner)
-        if (result is ApiResult.Success && (result.value.any { it.serverId != serverId } || result.value.map { it.id }.distinct().size != result.value.size)) return ApiResult.Transport(null)
+        if (result is ApiResult.Success && (result.value.records.any { it.serverId != serverId } || result.value.records.map { it.id }.distinct().size != result.value.records.size)) return ApiResult.Transport(null)
         return result
     }
-    suspend fun save(owner: SessionState.Active, serverId: String, request: WebServerSiteRequest, provider: ElevationAnswerProvider): ApiResult<WebServerSite> = mutations.withLock {
+    suspend fun preview(owner: SessionState.Active, intent: PublicationIntent): ApiResult<PublicationReview> {
+        verifyManage(owner)
+        val result = session.authenticated { url, token -> verifyManage(owner); gateway.previewPublication(url, token, intent) }
+        verifyManage(owner)
+        if (result is ApiResult.Success && (result.value.intent != intent || !result.value.current())) return ApiResult.Transport(null)
+        return result
+    }
+    suspend fun save(owner: SessionState.Active, review: PublicationReview, provider: ElevationAnswerProvider): ApiResult<WebServerSite> = mutations.withLock {
+        val serverId = review.intent.instance
+        val request = requireNotNull(review.intent.definition)
+        if (!review.current()) return@withLock ApiResult.Problem(409, "webserver.site_changed", null)
         verifyManage(owner)
         val pending = journal.begin(PendingSiteMutation(owner.serviceId, owner.userName, serverId, request.id, false,
             digest(request.body().toByteArray()), request.expectedUpdatedAt))
         if (pending.attempted) {
             when (val facts = sites(owner, serverId)) {
-                is ApiResult.Success -> if (facts.value.firstOrNull { it.id == request.id }?.updatedAt != request.expectedUpdatedAt)
+                is ApiResult.Success -> if (facts.value.records.firstOrNull { it.id == request.id }?.updatedAt != request.expectedUpdatedAt)
                     return@withLock ApiResult.Problem(409, "webserver.site_changed", null)
                 is ApiResult.Problem -> return@withLock facts
                 is ApiResult.Transport -> return@withLock facts
@@ -33,22 +43,27 @@ class WebSiteRepository(private val gateway: RelaxKonGateway, private val sessio
         }
         journal.attempted(pending)
         val result = elevations.withElevation("nginxConfigurationWrite", serverId, provider) { url, token ->
-            verify(owner); gateway.saveWebServerSite(url, token, serverId, request)
+            verifyManage(owner); gateway.commitPublication(url, token, review)
         }
         verify(owner)
         if (result is ApiResult.Success) {
-            if (result.value.serverId != serverId || result.value.id != request.id || (request.expectedUpdatedAt != null && result.value.updatedAt == request.expectedUpdatedAt)) return@withLock ApiResult.Transport(null)
+            val saved = result.value ?: return@withLock ApiResult.Transport(null)
+            if (saved.serverId != serverId || saved.id != request.id || saved.updatedAt == request.expectedUpdatedAt) return@withLock ApiResult.Transport(null)
             journal.complete(pending)
-        } else if (result is ApiResult.Problem && !pending.attempted && isPreflightRefusal(result)) journal.complete(pending)
-        result
+            return@withLock ApiResult.Success(saved)
+        }
+        if (result is ApiResult.Problem && !pending.attempted && isPreflightRefusal(result)) journal.complete(pending)
+        if (result is ApiResult.Problem) result else ApiResult.Transport(null)
     }
-    suspend fun delete(owner: SessionState.Active, site: WebServerSite, provider: ElevationAnswerProvider): ApiResult<Unit> = mutations.withLock {
+    suspend fun delete(owner: SessionState.Active, review: PublicationReview, provider: ElevationAnswerProvider): ApiResult<Unit> = mutations.withLock {
+        val site = requireNotNull(review.intent.withdrawn)
+        if (!review.current()) return@withLock ApiResult.Problem(409, "webserver.site_changed", null)
         verifyManage(owner)
         val pending = journal.begin(PendingSiteMutation(owner.serviceId, owner.userName, site.serverId, site.id, true,
             digest("delete:${site.id}:${site.updatedAt}".toByteArray()), site.updatedAt))
         if (pending.attempted) {
             when (val facts = sites(owner, site.serverId)) {
-                is ApiResult.Success -> if (facts.value.firstOrNull { it.id == site.id }?.updatedAt != site.updatedAt)
+                is ApiResult.Success -> if (facts.value.records.firstOrNull { it.id == site.id }?.updatedAt != site.updatedAt)
                     return@withLock ApiResult.Problem(409, "webserver.site_changed", null)
                 is ApiResult.Problem -> return@withLock facts
                 is ApiResult.Transport -> return@withLock facts
@@ -56,17 +71,25 @@ class WebSiteRepository(private val gateway: RelaxKonGateway, private val sessio
         }
         journal.attempted(pending)
         val result = elevations.withElevation("nginxConfigurationWrite", site.serverId, provider) { url, token ->
-            verify(owner); gateway.deleteWebServerSite(url, token, site.serverId, site.id, site.updatedAt)
+            verifyManage(owner)
+            when (val result = gateway.commitPublication(url, token, review)) {
+                is ApiResult.Success -> if (result.value == null) ApiResult.Success(Unit) else ApiResult.Transport(null)
+                is ApiResult.Problem -> result
+                is ApiResult.Transport -> result
+            }
         }
         verify(owner)
         if (result is ApiResult.Success || (result is ApiResult.Problem && !pending.attempted && isPreflightRefusal(result))) journal.complete(pending)
         result
     }
     /** Explicitly accepts a fresh observation; this makes no claim about which request caused it. */
-    suspend fun acceptFacts(owner: SessionState.Active, pending: PendingSiteMutation): ApiResult<List<WebServerSite>> = mutations.withLock {
+    suspend fun acceptFacts(owner: SessionState.Active, pending: PendingSiteMutation): ApiResult<NginxPublicationRecords> = mutations.withLock {
         verify(owner); require(pending in journal.pending(owner))
         val result = sites(owner, pending.serverId)
-        if (result is ApiResult.Success) journal.complete(pending)
+        if (result is ApiResult.Success) {
+            if (result.value.revision == null) return@withLock ApiResult.Problem(409, "webserver.site_changed", null)
+            journal.complete(pending)
+        }
         result
     }
     private fun isPreflightRefusal(result: ApiResult.Problem): Boolean = result.status in setOf(401, 403, 409) ||

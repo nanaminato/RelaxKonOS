@@ -105,7 +105,8 @@ public sealed partial class NativeSiteEditor(ISystemLanguage language, INativeWe
             foreach (var item in snapshot.Items)
             {
                 number++;
-                if (!item.Actions.Any(a => a.Action == "preview" && a.Availability == ActionAvailability.Allowed)) continue;
+                var renameOnly = item.Actions.Any(a => a.Action == "previewName" && a.Availability == ActionAvailability.Allowed);
+                if (!renameOnly && !item.Actions.Any(a => a.Action == "preview" && a.Availability == ActionAvailability.Allowed)) continue;
                 var label = $"#{number} {item.Names.FirstOrDefault()?.Value ?? Text("unnamed")}";
                 void Fields(IEnumerable<WebServerSiteField> fields, SiteFieldKind kind)
                 {
@@ -122,6 +123,7 @@ public sealed partial class NativeSiteEditor(ISystemLanguage language, INativeWe
                     }
                 }
                 Fields(item.Names, SiteFieldKind.ServerName);
+                if (renameOnly) continue;
                 Fields(item.Listeners, SiteFieldKind.ListenPort);
                 Fields(item.Roots, SiteFieldKind.Root);
                 Fields(item.Locations, SiteFieldKind.ProxyPass);

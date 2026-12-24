@@ -22,7 +22,9 @@ SAN 覆盖全部绑定才可保存，通配符仅匹配一层 DNS 名称。宿�
 
 ## 并发修改与同步结果
 
-站点 API 当前同步返回站点或删除结果，没有操作 ID，也不支持幂等键。Android 编辑与删除传原始 `updatedAt` 字符串作为 `expectedUpdatedAt`，保留服务端时间精度；创建传空版本。共享契约与补偿规则由 [Web Server 设计](../../../../docs/applications/RelaxKonOS.WebServerManager.Design.md) 维护。
+受管发布从 `GET /api/v1.0/webservers/{id}/publication-records` 读取记录和联合修订。修订为空时保留记录展示，停用修改和撤回，禁止用未核实的记录推断访问地址或解除待核对标记。原生站点观察见 [Nginx](Nginx.md#原生站点)。
+
+保存或撤回在确认框内请求 `/preview`，核对原意图、修订、站点 ID、名称、目录权限和截止时间。仅有效评审允许确认并提交 `/commit`。编辑保留完整 `expectedUpdatedAt`，撤回使用 `withdrawId` 和 `withdrawUpdatedAt`。受管发布同步返回，没有任务 ID 或幂等键。共享契约见 [Web Server 设计](../../../../docs/applications/RelaxKonOS.WebServerManager.Design.md#受管发布记录)。
 
 服务器发现版本变化或站点已存在时拒绝覆盖。界面保留草稿并提供重新读取最新定义，替换草稿须确认，不自动改版本再次写入。配置校验/应用失败显示本地化问题，不能当作成功；没有操作 ID 就不显示长任务进度或取消按钮。
 

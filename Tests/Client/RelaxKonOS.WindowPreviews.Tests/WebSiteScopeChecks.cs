@@ -95,6 +95,7 @@ internal static class WebSiteScopeChecks
     private static WebServerManagerViewModel Create(IServerWebServers client, IAuthSession auth, IHostElevationBroker broker)
     {
         var vm = new WebServerManagerViewModel(client, null!, new WebServerWindowConnection(auth), auth.CurrentServer?.Platform, new FirewallTestPermissions(), new WebServerAuthorization(broker), CurrentNginxChecks.Language);
+        vm.ConfirmPublicationAsync = _ => Task.FromResult(true);
         vm.SelectedServer = new("first", "nginx", WebServerType.Nginx, WebServerManagementMode.Integrated,
             "/nginx", "/nginx.conf", "test", DateTimeOffset.UtcNow, new(true, true, true));
         vm.SiteName = "draft";

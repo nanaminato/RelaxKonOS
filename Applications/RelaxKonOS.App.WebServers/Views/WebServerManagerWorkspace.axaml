@@ -47,6 +47,7 @@
                 <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                 <StackPanel Spacing="4" Margin="14,22">
                     <Button x:Name="InstancesPageButton" Classes="workspace-nav" Tag="instances" Click="NavigationButton_Click" Content="{Binding InstancesPageTitle}" HorizontalContentAlignment="Left" Padding="10,8" />
+                    <Button x:Name="NativePageButton" Classes="workspace-nav" Tag="native" Click="NavigationButton_Click" Content="{loc:Loc webservers.native.title}" HorizontalContentAlignment="Left" Padding="10,8" />
                     <Button x:Name="SitesPageButton" Classes="workspace-nav" Tag="sites" Click="NavigationButton_Click" Content="{loc:Loc webservers.sites}" HorizontalContentAlignment="Left" Padding="10,8" />
                     <Button x:Name="SettingsPageButton" Classes="workspace-nav" Tag="settings" Click="NavigationButton_Click" Content="{loc:Loc webservers.settings}" HorizontalContentAlignment="Left" Padding="10,8" />
                 </StackPanel>

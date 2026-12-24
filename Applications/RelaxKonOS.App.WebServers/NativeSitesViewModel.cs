@@ -28,6 +28,7 @@ public sealed partial class NativeSitesViewModel(ISystemLanguage language, Func<
     public void Clear()
     {
         _operations.Clear();
+        SetInstances(null, null);
         ResetSelection();
     }
 
@@ -106,12 +107,13 @@ public sealed partial class NativeSitesViewModel(ISystemLanguage language, Func<
     }
 
     [RelayCommand(AllowConcurrentExecutions = true)]
-    private Task RefreshAsync() => SelectAsync(_instance);
+    private Task RefreshAsync() => _useInventory ? DiscoverAsync() : SelectAsync(_instance);
 
     public void RefreshLanguage()
     {
         OnPropertyChanged(nameof(CurrentLanguage));
         if (_disposed || !canRead()) { Clear(); return; }
+        if (_inventory != null) SetInstances(_inventory, _instance);
         if (!canManage()) { _operations.Clear(); Editor?.Dispose(); Editor = null; }
         else Editor?.RefreshLanguage();
         if (_snapshot is not { } snapshot)

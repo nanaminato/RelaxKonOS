@@ -19,6 +19,7 @@ internal static class WebSiteReadRecoveryChecks
             new WebServerAuthorization(DispatchProxy.Create<IHostElevationBroker, SiteEditorElevation>()), CurrentNginxChecks.Language);
         var server = new WebServerDto("first", "nginx", WebServerType.Nginx, WebServerManagementMode.Integrated,
             "/nginx", "/nginx.conf", "test", DateTimeOffset.UtcNow, new(true, true, true));
+        vm.ConfirmPublicationAsync = _ => Task.FromResult(true);
         VerifyDeletion(vm, stub, server);
         vm.SelectedServer = server;
         var original = Site("original", "first");
@@ -78,6 +79,7 @@ internal static class WebSiteReadRecoveryChecks
         using var vm = new WebServerManagerViewModel(client, null!, new WebServerWindowConnection(auth), auth.CurrentServer?.Platform,
             new FirewallTestPermissions(), new WebServerAuthorization(DispatchProxy.Create<IHostElevationBroker, SiteEditorElevation>()),
             CurrentNginxChecks.Language);
+        vm.ConfirmPublicationAsync = _ => Task.FromResult(true);
         vm.SelectedServer = new("first", "nginx", WebServerType.Nginx, WebServerManagementMode.Integrated,
             "/nginx", "/nginx.conf", "test", DateTimeOffset.UtcNow, new(true, true, true));
         vm.SiteName = "draft";

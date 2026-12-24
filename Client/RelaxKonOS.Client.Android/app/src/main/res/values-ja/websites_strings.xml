@@ -78,7 +78,10 @@
     <string name="websites_site_ipv6">IPv6 の待受を有効化</string>
     <string name="websites_site_key_path">サーバー上の秘密鍵ファイル（結合 PEM では任意）</string>
     <!-- BP03 general site management -->
-    <string name="websites_site_manager">サイト管理</string>
+    <string name="websites_site_manager">公開記録</string>
+    <string name="nginx_publication_drift">実際の構成を確認できないため、記録は読み取り専用です。</string>
+    <string name="nginx_publication_wait">有効な確認結果を待っています。失敗または期限切れの場合は閉じて更新してください。</string>
+    <string name="nginx_publication_deadline">%1$s までに確認してください。Nginx を検証して再読み込みします。</string>
     <string name="websites_site_name">サイト名</string>
     <string name="websites_site_pending">未確認のサイトリクエスト：%1$s / %2$s</string>
     <string name="websites_site_port">ポート（1–65535）</string>

@@ -12,9 +12,9 @@ using Permissions = RelaxKonOS.Core.Applications.AppPermissions;
 
 namespace RelaxKonOS.Client.Services.AppPermissions;
 
-// Isolated native contract. Never route an unrecognized response to the registered-site API.
+// A failed native read must never fall back to a saved deployment record.
 internal sealed class NativeWebSitesCapability(AppId app, IAppPermissionManager permissions,
-    ExternalServerConnection connection, HttpClient http, IHostElevationBroker elevation,
+    ExternalServerConnection connection, HttpClient http, IHostElevationBroker? elevation,
     IServerFiles files, IExternalAppWindowHandle owner) : INativeWebSites
 {
     private static readonly JsonSerializerOptions Json = RelaxKonOsJsonOptions.Default;
@@ -22,6 +22,7 @@ internal sealed class NativeWebSitesCapability(AppId app, IAppPermissionManager 
     private void Check(bool manage, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
+        owner.Closed.ThrowIfCancellationRequested();
         if (!connection.IsCurrent || !permissions.IsGranted(app, Permissions.ServerWebServersRead)
             || manage && !permissions.IsGranted(app, Permissions.ServerWebServersManage))
             throw new UnauthorizedAccessException();
@@ -34,8 +35,17 @@ internal sealed class NativeWebSitesCapability(AppId app, IAppPermissionManager 
         return pattern.Replace("{id}", instance);
     }
 
+    public async Task<Observation<WebServerInstanceItem>> ListInstancesAsync(CancellationToken ct)
+    {
+        var inventory = await SendAsync<Observation<WebServerInstanceItem>>(
+            HttpMethod.Get, WebServerApiRoutes.Native, null, ct);
+        if (inventory.Items.DistinctBy(i => i.InstanceRef).Count() != inventory.Items.Count)
+            throw new InvalidDataException("nginx.duplicate_instance");
+        return inventory;
+    }
+
     public Task<WebServerSiteObservation> ListSitesAsync(string instanceRef, CancellationToken ct) =>
-        SendAsync<WebServerSiteObservation>(HttpMethod.Get, Route(WebServerApiRoutes.Sites, instanceRef), null, ct);
+        SendAsync<WebServerSiteObservation>(HttpMethod.Get, Route(WebServerApiRoutes.NativeSites, instanceRef), null, ct);
 
     private void CheckFiles(CancellationToken ct)
     {
@@ -81,21 +91,24 @@ internal sealed class NativeWebSitesCapability(AppId app, IAppPermissionManager 
         if (request.OperationId == Guid.Empty || !request.Intent.IsValid()
             || (request.Intent.Kind == SiteChangeKind.Delete) != (site != null)
             || site != null && site != request.Intent.SiteRef) throw new ArgumentException("nginx.intent");
-        var route = site == null ? Route(WebServerApiRoutes.Sites, instance)
-            : Route(WebServerApiRoutes.SiteById, instance).Replace("{siteId}", site);
+        var route = site == null ? Route(WebServerApiRoutes.NativeSites, instance)
+            : Route(WebServerApiRoutes.NativeSiteById, instance).Replace("{siteId}", site);
         var frozen = request with { Intent = request.Intent with { Changes = request.Intent.Changes?.ToArray() } };
+        if (elevation == null) throw new UnauthorizedAccessException();
         return elevation.ExecuteAsync(HostElevationCapability.NginxConfigurationWrite, instance,
             () => SendAsync<SiteChangeResult>(site == null ? HttpMethod.Post : HttpMethod.Delete, route,
                 frozen, ct, request.OperationId), ct);
     }
 
     public Task<SiteChangeResult> GetSiteChangeAsync(Guid operationId, CancellationToken ct) =>
-        SendAsync<SiteChangeResult>(HttpMethod.Get, WebServerApiRoutes.Operations.Replace("{operationId}",
+        SendAsync<SiteChangeResult>(HttpMethod.Get, WebServerApiRoutes.NativeOperations.Replace("{operationId}",
             operationId.ToString("D")), null, ct, operationId);
 
     private async Task<T> SendAsync<T>(HttpMethod method, string route, object? payload, CancellationToken ct,
         Guid? operation = null)
     {
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, owner.Closed);
+        ct = linked.Token;
         var manage = method != HttpMethod.Get;
         Check(manage, ct);
         var intent = payload as SiteChangeIntent ?? (payload as ApplySiteChangeRequest)?.Intent;
@@ -110,7 +123,7 @@ internal sealed class NativeWebSitesCapability(AppId app, IAppPermissionManager 
         Check(manage, ct);
         using var response = await http.SendAsync(request, ct).ConfigureAwait(false);
         Check(manage, ct);
-        if (address != session.EffectiveBaseUrl) throw new UnauthorizedAccessException();
+        if (address != session.EffectiveBaseUrl || tokens.AccessToken != session.Tokens?.AccessToken) throw new UnauthorizedAccessException();
         var status = response.StatusCode;
         if (!response.IsSuccessStatusCode && (operation == null || !manage
             || status is not (HttpStatusCode.Forbidden or HttpStatusCode.Conflict or HttpStatusCode.UnprocessableEntity)))

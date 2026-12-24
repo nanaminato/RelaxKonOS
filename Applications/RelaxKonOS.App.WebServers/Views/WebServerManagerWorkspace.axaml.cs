@@ -16,6 +16,13 @@ public partial class WebServerManagerWorkspace : UserControl
         Header.Attach(window);
     }
 
+    private NativeSitesViewModel? _native;
+    internal void AttachNativeSites(NativeSitesViewModel model)
+    {
+        _native = model;
+        NativePageButton.IsVisible = true;
+    }
+
     private readonly Dictionary<Button, Control> _pages = new();
     private readonly Dictionary<Button, Control> _focus = new();
     private readonly Button _menu;
@@ -27,6 +34,7 @@ public partial class WebServerManagerWorkspace : UserControl
     {
         _createSettings = createSettings;
         InitializeComponent();
+        NativePageButton.IsVisible = false;
         SettingsPageButton.IsVisible = createSettings is not null;
         RelaxKonOS.WindowManager.CompactWorkspaceNavigation.Install(this, WorkspaceBody,
             (Binding)new LocExtension("webservers.view").ProvideValue(null!));
@@ -85,6 +93,7 @@ public partial class WebServerManagerWorkspace : UserControl
         {
             content = page switch
             {
+                "native" => _native == null ? null : new NativeSitesView { DataContext = _native },
                 "sites" => new WebServerSitesPageView(),
                 "settings" => _createSettings?.Invoke() is { } settings ? new ScrollViewer
                 {
@@ -102,5 +111,6 @@ public partial class WebServerManagerWorkspace : UserControl
         _titleBinding?.Dispose();
         _titleBinding = CompactTitle.Bind(TextBlock.TextProperty, new Binding(nameof(Button.Content)) { Source = button });
         ContentHost.Content = content;
+        if (page == "native" && _native != null) _ = _native.DiscoverAsync();
     }
 }

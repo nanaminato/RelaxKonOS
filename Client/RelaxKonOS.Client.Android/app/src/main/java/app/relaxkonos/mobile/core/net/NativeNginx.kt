@@ -1,0 +1,143 @@
+package app.relaxkonos.mobile.core.net
+
+import java.time.Instant
+import org.json.JSONObject
+
+data class NginxObservation<T>(val coverage: String, val rows: List<T>)
+data class NginxInstance(val ref: String, val processState: String)
+data class NginxSite(val names: List<String?>, val listeners: List<String?>, val explicitTls: Boolean,
+    val rename: NginxNameTarget? = null)
+data class NginxNameTarget(val revision: String, val site: String, val field: String, val before: String)
+data class NginxNameIntent(val instance: String, val target: NginxNameTarget, val after: String) {
+    fun body(): JsonBody {
+        require(after != target.before && after.length in 1..253 && after.all { it in "abcdefghijklmnopqrstuvwxyz0123456789.-" })
+        val change = JSONObject().put("kind", "serverName").put("fieldRef", target.field).put("name", after)
+        return JsonBody().string("kind", "update").string("expectedRevision", target.revision)
+            .string("siteRef", target.site).raw("changes", org.json.JSONArray().put(change).toString())
+    }
+    override fun toString() = "NginxNameIntent"
+}
+data class NginxNameReview(val intent: NginxNameIntent, val reviewId: String, val expires: Instant,
+    val reload: Boolean, val first: Int, val last: Int) {
+    override fun toString() = "NginxNameReview"
+}
+data class NginxNameReceipt(val id: String, val outcome: String) {
+    val pending get() = outcome in setOf("inProgress", "recoveryRequired", "unconfirmed")
+}
+
+internal object NativeNginxWire {
+    private val digest = Regex("[0-9a-f]{64}")
+    private val domain = Regex("[a-zA-Z0-9.*_-]{1,253}")
+    private fun JSONObject.optional(key: String): String? = get(key).let { if (it === JSONObject.NULL) null else it as String }
+    private fun JSONObject.ref(key: String, prefix: String) = (get(key) as String).also {
+        require(it.startsWith(prefix) && it.drop(prefix.length).matches(digest))
+    }
+    private fun JSONObject.rows(key: String) = getJSONArray(key).let { array ->
+        List(array.length()) { array.getJSONObject(it) }
+    }
+    private fun JSONObject.coverage(): String {
+        val summary = getJSONObject("summary")
+        Instant.parse(summary.get("observedAtUtc") as String)
+        return ObservationSummaryWire.coverage(summary)
+    }
+    private fun JSONObject.readable() {
+        val actions = rows("actions")
+        require(actions.distinctBy { it.get("action") as String }.size == actions.size)
+        require(actions.single { it.get("action") == "read" }.get("availability") == "allowed")
+    }
+
+    fun instances(payload: String): NginxObservation<NginxInstance> {
+        val json = JSONObject(payload)
+        val coverage = json.coverage()
+        val result = json.rows("items").map { item ->
+            item.readable()
+            val state = item.get("processState") as String
+            require(state in setOf("running", "stopped", "unknown"))
+            require(!(item.get("diverged") as Boolean) || state == "unknown")
+            val sources = item.getJSONArray("sources")
+            require(sources.length() > 0)
+            NginxInstance(item.ref("instanceRef", "ni_"), state)
+        }
+        require(result.distinctBy { it.ref }.size == result.size)
+        require(result.isEmpty() || coverage in setOf("complete", "partial"))
+        return NginxObservation(coverage, result)
+    }
+
+    fun review(intent: NginxNameIntent, payload: String): NginxNameReview {
+        val json = JSONObject(payload)
+        val id = (json.get("reviewId") as String).also { require(it.matches(Regex("nr_[a-f0-9]{80}"))) }
+        val expiry = Instant.parse(json.get("expiresAtUtc") as String)
+        require(expiry.epochSecond == id.substring(3, 19).toLong(16))
+        val change = json.rows("differences").single()
+        require(change.get("field") == "ServerName" && change.get("redacted") == false
+            && change.get("before") == intent.target.before && change.get("after") == intent.after
+            && json.get("expectedRevision") == intent.target.revision)
+        val first = json.get("firstLine") as Int
+        val last = json.get("lastLine") as Int
+        require(first > 0 && last >= first)
+        return NginxNameReview(intent, id, expiry, json.get("requiresReload") as Boolean, first, last)
+    }
+
+    fun receipt(id: String, payload: String): NginxNameReceipt {
+        val json = JSONObject(payload)
+        require(json.get("operationId") == id)
+        val outcome = json.get("outcome") as String
+        require(json.get("refreshRequired") == (outcome != "inProgress"))
+        val switched = json.get("switched")
+        val valid = json.get("validationPassed")
+        val reload = json.get("reloadConfirmed")
+        val probe = json.get("probePassed")
+        require(listOf(switched, valid, reload, probe).all { it === JSONObject.NULL || it is Boolean })
+        require(when (outcome) {
+            "verified" -> switched == true && valid == true && reload == true && probe == true
+            "diskVerified" -> switched == true && valid == true && reload === JSONObject.NULL && probe === JSONObject.NULL
+            "validationFailed" -> switched == false && valid == false && reload === JSONObject.NULL && probe === JSONObject.NULL
+            "restored" -> switched == true
+            "rejected", "conflict" -> switched != true
+            "inProgress", "recoveryRequired", "unconfirmed" -> true
+            else -> false
+        })
+        return NginxNameReceipt(id, outcome)
+    }
+
+    fun sites(payload: String): NginxObservation<NginxSite> {
+        val json = JSONObject(payload)
+        val coverage = json.coverage()
+        val revision = json.optional("revision")
+        require(revision == null || coverage == "complete" && revision.matches(digest))
+        if (json.optional("createTargetRef") != null) {
+            require(revision != null)
+            json.ref("createTargetRef", "nc_")
+        }
+        val seen = mutableSetOf<String>()
+        val rows = json.rows("items").map { row ->
+            row.readable()
+            require(seen.add(row.ref("siteRef", "ns_")) && row.optional("revision") == revision)
+            val fields = mutableSetOf<String>()
+            fun values(key: String) = row.rows(key).map { field ->
+                require(fields.add(field.ref("fieldRef", "nf_")))
+                require(field.get("isIncluded") is Boolean && field.get("isInherited") is Boolean)
+                field.optional("value")?.also { value ->
+                    require(when (key) {
+                        "names" -> value.matches(domain)
+                        "listeners" -> value.length in 1..128 && value.all { it in "0123456789abcdefABCDEF.:[]*" }
+                        "locations" -> value == "/"
+                        else -> false
+                    })
+                }
+            }
+            values("roots")
+            values("locations")
+            val names = values("names")
+            val rename = if (row.rows("actions").any { it.get("action") == "previewName" && it.get("availability") == "allowed" }) {
+                val field = row.rows("names").single()
+                require(field.get("isIncluded") == false && field.get("isInherited") == false)
+                NginxNameTarget(requireNotNull(revision), row.ref("siteRef","ns_"), field.ref("fieldRef","nf_"),
+                    requireNotNull(names.single()))
+            } else null
+            NginxSite(names, values("listeners"), row.get("explicitTls") as Boolean, rename)
+        }
+        require(rows.isEmpty() || coverage in setOf("complete", "partial"))
+        return NginxObservation(coverage, rows)
+    }
+}

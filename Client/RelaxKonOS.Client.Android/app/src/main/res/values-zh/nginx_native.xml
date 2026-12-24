@@ -1,0 +1,27 @@
+<resources>
+    <string name="nginx_native_title">原生站点</string>
+    <string name="nginx_native_note">从 Nginx 配置文件读取站点。运行中的服务可能使用其他修订。</string>
+    <string name="nginx_native_none">未发现 Nginx 实例。</string>
+    <string name="nginx_native_empty">当前配置没有 HTTP 站点。</string>
+    <string name="nginx_native_running">运行中</string>
+    <string name="nginx_native_stopped">已停止</string>
+    <string name="nginx_native_unknown">进程状态未知</string>
+    <string name="nginx_native_hidden">已隐藏</string>
+    <string name="nginx_native_unnamed">未声明站点名称</string>
+    <string name="nginx_native_implicit">未显式声明监听地址</string>
+    <string name="nginx_native_tls">配置了 TLS</string>
+    <string name="nginx_native_partial">部分配置无法核实，列表可能不完整。</string>
+    <string name="nginx_native_unsupported">此平台不支持原生发现。</string>
+    <string name="nginx_native_unavailable">无法核实配置，请检查连接与权限。</string>
+    <string name="nginx_native_name">新域名</string>
+    <string name="nginx_native_review">评审变更</string>
+    <string name="nginx_native_confirm">确认修改域名</string>
+    <string name="nginx_native_review_reload">将第 %3$d–%4$d 行的 %1$s 修改为 %2$s，重载 Nginx 并核对流量。评审有效至 %5$s。</string>
+    <string name="nginx_native_review_disk">将第 %3$d–%4$d 行的 %1$s 修改为 %2$s。服务保持停止，评审有效至 %5$s。</string>
+    <string name="nginx_native_verified">已重载并核对流量。</string>
+    <string name="nginx_native_disk">已校验磁盘配置，服务未启动。</string>
+    <string name="nginx_native_restored">已恢复原配置。</string>
+    <string name="nginx_native_uncertain">结果未确认，请先核对原回执。</string>
+    <string name="nginx_native_query">核对回执</string>
+    <string name="nginx_native_failed">变更未获准或校验失败，请刷新后重新评审。</string>
+</resources>

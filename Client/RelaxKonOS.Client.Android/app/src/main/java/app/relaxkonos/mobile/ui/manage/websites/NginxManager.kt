@@ -198,6 +198,7 @@ internal fun NginxManager(onChanged: () -> Unit, section: String, onRecords: () 
         }
     }
     deletion?.let { site ->
+        val publication = publicationReview(model, state, site.serverId, null, site)
         AlertDialog(
             onDismissRequest = { deletion = null },
             title = { Text(stringResource(R.string.websites_site_delete_title)) },
@@ -206,13 +207,14 @@ internal fun NginxManager(onChanged: () -> Unit, section: String, onRecords: () 
                     Text(site.name, style = MaterialTheme.typography.titleMedium)
                     Text(site.bindings.joinToString(", ") { "${it.domain}:${it.port}" })
                     Text("${site.serverId} · ${site.id}", style = MaterialTheme.typography.bodySmall)
+                    ReviewStatus(publication)
                     Text(stringResource(R.string.websites_site_delete_confirm))
                 }
             },
             confirmButton = {
-                Button(enabled = resumed && canManage && !state.busy, onClick = {
+                Button(enabled = resumed && canManage && !state.busy && publication?.current() == true, onClick = {
                     deletion = null
-                    model.deleteSite(site, sessionEpoch, state.requestVersion)
+                    publication?.let { model.deleteSite(site, sessionEpoch, state.requestVersion, it) }
                 }) { Text(stringResource(R.string.common_delete)) }
             },
             dismissButton = { TextButton(onClick = { deletion = null }) { Text(stringResource(R.string.common_cancel)) } }

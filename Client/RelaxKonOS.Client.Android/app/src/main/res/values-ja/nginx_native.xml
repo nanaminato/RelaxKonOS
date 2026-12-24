@@ -1,0 +1,27 @@
+<resources>
+    <string name="nginx_native_title">ネイティブサイト</string>
+    <string name="nginx_native_note">Nginx 設定ファイルから読み取ったサイトです。稼働中のサービスとは設定が異なる場合があります。</string>
+    <string name="nginx_native_none">Nginx インスタンスが見つかりません。</string>
+    <string name="nginx_native_empty">この設定に HTTP サイトはありません。</string>
+    <string name="nginx_native_running">実行中</string>
+    <string name="nginx_native_stopped">停止中</string>
+    <string name="nginx_native_unknown">プロセスの状態は不明</string>
+    <string name="nginx_native_hidden">非表示</string>
+    <string name="nginx_native_unnamed">サーバー名なし</string>
+    <string name="nginx_native_implicit">リッスン指定なし</string>
+    <string name="nginx_native_tls">TLS 設定あり</string>
+    <string name="nginx_native_partial">一部の設定を確認できませんでした。</string>
+    <string name="nginx_native_unsupported">この環境ではネイティブ検出を利用できません。</string>
+    <string name="nginx_native_unavailable">設定を確認できません。接続と権限を確認してください。</string>
+    <string name="nginx_native_name">新しいホスト名</string>
+    <string name="nginx_native_review">変更を確認</string>
+    <string name="nginx_native_confirm">ホスト名を変更</string>
+    <string name="nginx_native_review_reload">%3$d～%4$d 行の %1$s を %2$s に変更し、Nginx を再読み込みして通信を確認します。期限 %5$s。</string>
+    <string name="nginx_native_review_disk">%3$d～%4$d 行の %1$s を %2$s に変更します。サービスは停止したままです。期限 %5$s。</string>
+    <string name="nginx_native_verified">再読み込みと通信を確認しました。</string>
+    <string name="nginx_native_disk">設定を確認しました。サービスは停止中です。</string>
+    <string name="nginx_native_restored">元の設定に戻しました。</string>
+    <string name="nginx_native_uncertain">結果が未確認です。先に実行結果を照会してください。</string>
+    <string name="nginx_native_query">実行結果を照会</string>
+    <string name="nginx_native_failed">変更が許可されなかったか、検証に失敗しました。更新して再度確認してください。</string>
+</resources>

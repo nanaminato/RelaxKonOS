@@ -58,18 +58,12 @@ internal sealed class ServerWebServersCapability(AppId appId, IAppPermissionMana
     public Task<WebServerOperationDto?> CancelOperationAsync(Guid operationId, CancellationToken token) =>
         RunAsync(() => Client.CancelOperationAsync(operationId, token), manage: true, token);
 
-    public Task<IReadOnlyList<WebServerSiteDto>?> ListSitesAsync(string id, CancellationToken token) =>
-        RunAsync(() => Client.ListSitesAsync(id, token), manage: false, token);
-
-    public Task<WebServerSiteDto?> UpsertSiteAsync(string id, UpsertWebServerSiteRequest request, CancellationToken token) =>
-        RunElevatedAsync(HostElevationCapability.NginxConfigurationWrite, id, () => Client.UpsertSiteAsync(id, request, token), token);
-
-    public Task DeleteSiteAsync(string id, string siteId, DeleteWebServerSiteRequest request, CancellationToken token) =>
-        RunElevatedAsync(HostElevationCapability.NginxConfigurationWrite, id, async () =>
-        {
-            await Client.DeleteSiteAsync(id, siteId, request, token);
-            return true;
-        }, token);
+    public Task<NginxPublicationRecords?> ListPublicationsAsync(string id, CancellationToken token) =>
+        RunAsync(() => Client.ListPublicationsAsync(id, token), manage: false, token);
+    public Task<NginxPublicationReview?> PreviewPublicationAsync(string id, NginxPublicationIntent request, CancellationToken token) =>
+        RunAsync(() => Client.PreviewPublicationAsync(id, request, token), manage: true, token);
+    public Task<NginxPublicationResult?> CommitPublicationAsync(string id, NginxPublicationCommit request, CancellationToken token) =>
+        RunElevatedAsync(HostElevationCapability.NginxConfigurationWrite, id, () => Client.CommitPublicationAsync(id, request, token), token);
 
     private Task<T> RunElevatedAsync<T>(HostElevationCapability capability, string target, Func<Task<T>> operation,
         CancellationToken token)

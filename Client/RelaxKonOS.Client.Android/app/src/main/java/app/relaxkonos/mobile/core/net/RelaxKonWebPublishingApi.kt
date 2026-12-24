@@ -6,10 +6,13 @@ import app.relaxkonos.mobile.core.net.RelaxKonHttpTransport.webPublishingCall
 import app.relaxkonos.mobile.core.net.RelaxKonHttpTransport.webPublishingRead
 
 interface RelaxKonWebPublishingGateway {
-    suspend fun saveWebServerSite(serverUrl: String, accessToken: String, instanceId: String,
-        request: WebServerSiteRequest): ApiResult<WebServerSite>
-    suspend fun deleteWebServerSite(serverUrl: String, accessToken: String, instanceId: String, siteId: String,
-        expectedUpdatedAt: String): ApiResult<Unit>
+    suspend fun previewPublication(serverUrl: String, accessToken: String, intent: PublicationIntent): ApiResult<PublicationReview>
+    suspend fun commitPublication(serverUrl: String, accessToken: String, review: PublicationReview): ApiResult<WebServerSite?>
+    suspend fun previewNativeName(serverUrl: String, accessToken: String, intent: NginxNameIntent): ApiResult<NginxNameReview>
+    suspend fun applyNativeName(serverUrl: String, accessToken: String, review: NginxNameReview, id: String): ApiResult<NginxNameReceipt>
+    suspend fun nativeNameReceipt(serverUrl: String, accessToken: String, id: String): ApiResult<NginxNameReceipt>
+    suspend fun nativeNginx(serverUrl: String, accessToken: String): ApiResult<NginxObservation<NginxInstance>>
+    suspend fun nativeNginxSites(serverUrl: String, accessToken: String, ref: String): ApiResult<NginxObservation<NginxSite>>
     suspend fun discoverWebServers(serverUrl: String, accessToken: String): ApiResult<List<WebServer>>
     suspend fun webServerCandidates(serverUrl: String, accessToken: String): ApiResult<List<WebServerCandidate>>
     suspend fun webServerInstallCatalog(serverUrl: String, accessToken: String): ApiResult<WebServerInstallCatalog>
@@ -26,7 +29,7 @@ interface RelaxKonWebPublishingGateway {
     suspend fun webServerStatus(serverUrl: String, accessToken: String, instanceId: String): ApiResult<WebServerStatus> = ApiResult.Transport("Web server status is unavailable.")
     /** A server-side syntax check: it does not write, reload, or start the web server. */
     suspend fun webServerConfigTest(serverUrl: String, accessToken: String, instanceId: String): ApiResult<WebServerConfigTest> = ApiResult.Transport("Web server configuration diagnostics are unavailable.")
-    suspend fun webServerSites(serverUrl: String, accessToken: String, instanceId: String): ApiResult<List<WebServerSite>> = ApiResult.Transport("Web server sites are unavailable.")
+    suspend fun webServerPublications(serverUrl: String, accessToken: String, instanceId: String): ApiResult<NginxPublicationRecords> = ApiResult.Transport("Web server sites are unavailable.")
     suspend fun certificates(serverUrl: String, accessToken: String): ApiResult<List<ManagedCertificate>> = ApiResult.Transport("Certificates are unavailable.")
 
     suspend fun certificate(serverUrl: String, accessToken: String, id: String): ApiResult<ManagedCertificate>
@@ -75,16 +78,26 @@ internal object RelaxKonWebPublishingApi : RelaxKonWebPublishingGateway {
     override suspend fun cancelCertificateOperation(serverUrl: String, accessToken: String, id: String): ApiResult<CertificateOperation> =
         webPublishingCall("POST", serverUrl, CertificateRoutes.cancel(id), accessToken, JsonBody(), CertificateWire::operation)
 
-    override suspend fun saveWebServerSite(serverUrl: String, accessToken: String, instanceId: String,
-        request: WebServerSiteRequest): ApiResult<WebServerSite> = webPublishingCall("POST", serverUrl,
-        WebPublishingRoutes.sites(instanceId), accessToken, request.body(), WebPublishingWire::site)
-    override suspend fun deleteWebServerSite(serverUrl: String, accessToken: String, instanceId: String, siteId: String,
-        expectedUpdatedAt: String): ApiResult<Unit> = when (val result = execute("DELETE", serverUrl, WebPublishingRoutes.site(instanceId, siteId),
-        accessToken, JsonBody().string("expectedUpdatedAt", expectedUpdatedAt))) {
-            is ApiResult.Success -> if (result.value.isBlank()) ApiResult.Success(Unit) else ApiResult.Transport(null)
-            is ApiResult.Problem -> result
-            is ApiResult.Transport -> result
-        }
+    override suspend fun previewPublication(serverUrl: String, accessToken: String, intent: PublicationIntent) =
+        webPublishingCall("POST", serverUrl, WebPublishingRoutes.publications(intent.instance) + "/preview",
+            accessToken, intent.body()) { PublicationWire.review(intent, it) }
+    override suspend fun commitPublication(serverUrl: String, accessToken: String, review: PublicationReview) =
+        webPublishingCall("POST", serverUrl, WebPublishingRoutes.publications(review.intent.instance) + "/commit",
+            accessToken, review.commit()) { PublicationWire.result(review.intent, it) }
+    override suspend fun previewNativeName(serverUrl: String, accessToken: String, intent: NginxNameIntent) =
+        webPublishingCall("POST", serverUrl, WebPublishingRoutes.nativeNginxSites(intent.instance) + "/preview",
+            accessToken, intent.body()) { NativeNginxWire.review(intent,it) }
+    override suspend fun applyNativeName(serverUrl: String, accessToken: String, review: NginxNameReview, id: String) =
+        webPublishingCall("POST", serverUrl, WebPublishingRoutes.nativeNginxSites(review.intent.instance), accessToken,
+            JsonBody().string("operationId", InstallationRoutes.canonicalId(id)).string("reviewId", review.reviewId)
+                .objectField("intent", review.intent.body())) { NativeNginxWire.receipt(id,it) }
+    override suspend fun nativeNameReceipt(serverUrl: String, accessToken: String, id: String) =
+        webPublishingRead(serverUrl, accessToken, WebPublishingRoutes.nativeNginx() + "/operations/" +
+            InstallationRoutes.canonicalId(id)) { NativeNginxWire.receipt(id,it) }
+    override suspend fun nativeNginx(serverUrl: String, accessToken: String) =
+        webPublishingRead(serverUrl, accessToken, WebPublishingRoutes.nativeNginx(), NativeNginxWire::instances)
+    override suspend fun nativeNginxSites(serverUrl: String, accessToken: String, ref: String) =
+        webPublishingRead(serverUrl, accessToken, WebPublishingRoutes.nativeNginxSites(ref), NativeNginxWire::sites)
     override suspend fun discoverWebServers(serverUrl: String, accessToken: String): ApiResult<List<WebServer>> =
         webPublishingCall("POST", serverUrl, WebPublishingRoutes.discover(), accessToken, JsonBody(), WebPublishingWire::servers)
     override suspend fun webServerCandidates(serverUrl: String, accessToken: String): ApiResult<List<WebServerCandidate>> =
@@ -114,8 +127,8 @@ internal object RelaxKonWebPublishingApi : RelaxKonWebPublishingGateway {
     override suspend fun webServerConfigTest(serverUrl: String, accessToken: String, instanceId: String): ApiResult<WebServerConfigTest> =
         webPublishingCall("POST", serverUrl, WebPublishingRoutes.testConfiguration(instanceId), accessToken, JsonBody(), WebPublishingWire::configTest)
 
-    override suspend fun webServerSites(serverUrl: String, accessToken: String, instanceId: String): ApiResult<List<WebServerSite>> =
-        webPublishingRead(serverUrl, accessToken, WebPublishingRoutes.sites(instanceId), WebPublishingWire::sites)
+    override suspend fun webServerPublications(serverUrl: String, accessToken: String, instanceId: String): ApiResult<NginxPublicationRecords> =
+        webPublishingRead(serverUrl, accessToken, WebPublishingRoutes.publications(instanceId)) { PublicationWire.records(instanceId, it) }
 
     override suspend fun certificates(serverUrl: String, accessToken: String): ApiResult<List<ManagedCertificate>> =
         webPublishingRead(serverUrl, accessToken, CertificateRoutes.ROOT, CertificateWire::list)

@@ -78,7 +78,10 @@
     <string name="websites_site_ipv6">Enable IPv6 listeners</string>
     <string name="websites_site_key_path">Server private-key file (optional for combined PEM)</string>
     <!-- BP03 general site management -->
-    <string name="websites_site_manager">Sites</string>
+    <string name="websites_site_manager">Publication records</string>
+    <string name="nginx_publication_drift">Native configuration could not be verified. Records are read-only.</string>
+    <string name="nginx_publication_wait">Waiting for a valid review. If unavailable or expired, close and refresh.</string>
+    <string name="nginx_publication_deadline">Confirm before %1$s. Nginx will be tested and reloaded.</string>
     <string name="websites_site_name">Site name</string>
     <string name="websites_site_pending">Unverified site request: %1$s / %2$s</string>
     <string name="websites_site_port">Port (1–65535)</string>

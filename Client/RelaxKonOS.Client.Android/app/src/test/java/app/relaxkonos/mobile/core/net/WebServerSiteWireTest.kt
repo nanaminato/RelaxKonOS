@@ -25,7 +25,7 @@ class WebServerSiteWireTest {
         assertTrue(json.getJSONArray("routes").getJSONObject(0).getBoolean("disableBuffering"))
         assertTrue(request.matches(site))
     }
-    @Test fun `site deletion encodes both dynamic segments`() {
-        assertEquals("/api/v1.0/webservers/a%2Fb/sites/c%2Fd", WebPublishingRoutes.site("a/b", "c/d"))
+    @Test fun `publication records encode the server id`() {
+        assertEquals("/api/v1.0/webservers/a%2Fb/publication-records", WebPublishingRoutes.publications("a/b"))
     }
 }

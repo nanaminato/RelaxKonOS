@@ -22,25 +22,27 @@ internal fun WebSiteList(server: WebServer, state: NginxState, canManage: Boolea
     val container = (LocalContext.current.applicationContext as RelaxKonApplication).container
     val owner = container.activeSession
     Text(stringResource(R.string.websites_site_manager), style = MaterialTheme.typography.titleSmall)
-    if (canManage && server.canRead && server.canTestConfiguration) OutlinedButton(enabled = !state.busy,
+    val verified = (state.sites[server.id] as? ApiResult.Success)?.value?.revision != null
+    if (verified && canManage && server.canRead && server.canTestConfiguration) OutlinedButton(enabled = !state.busy,
         onClick = { model.editSite(server) }) { Text(stringResource(R.string.websites_site_create)) }
     PageActionRow(refresh = {
         TextButton(enabled = !state.busy, onClick = { model.inspectSites(server.id) }) { ActionLabel(R.string.common_refresh) }
     })
     when (val sites = state.sites[server.id]) {
         is ApiResult.Success -> {
-            if (sites.value.isEmpty()) Text(stringResource(R.string.websites_no_sites))
-            sites.value.forEach { site ->
+            if (!verified) Text(stringResource(R.string.nginx_publication_drift))
+            if (sites.value.records.isEmpty()) Text(stringResource(R.string.websites_no_sites))
+            sites.value.records.forEach { site ->
                 Text(site.name, style = MaterialTheme.typography.titleSmall)
                 Text(site.bindings.joinToString(", ") { "${it.domain}:${it.port}" }, style = MaterialTheme.typography.bodySmall)
                 Text(site.rootPath ?: stringResource(R.string.websites_site_proxy_only), style = MaterialTheme.typography.bodySmall)
                 SiteCertificateBinding(site, state.certificates)
-                ServiceAccess(ExternalServiceAddresses.site(site), ready = !state.busy && !state.loading) {
+                ServiceAccess(ExternalServiceAddresses.site(site), ready = verified && !state.busy && !state.loading) {
                     owner != null && container.activeSession === owner &&
-                        (model.state.sites[server.id] as? ApiResult.Success)?.value?.any { it == site } == true
+                        (model.state.sites[server.id] as? ApiResult.Success)?.value?.records?.any { it == site } == true
                 }
                 site.routes.forEach { Text("${it.path} → ${it.upstream}", style = MaterialTheme.typography.bodySmall) }
-                if (canManage && server.canTestConfiguration) Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+                if (verified && canManage && server.canTestConfiguration) Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
                     OutlinedButton(enabled = !state.busy && state.pendingSites.none { it.serverId == server.id && it.siteId == site.id },
                         onClick = { model.editSite(server, site) }) { Text(stringResource(R.string.websites_site_edit)) }
                     TextButton(enabled = !state.busy && state.pendingSites.none { it.serverId == server.id && it.siteId == site.id },
@@ -57,7 +59,7 @@ internal fun WebSiteRecovery(state: NginxState, model: NginxViewModel, confirm: 
     state.pendingSites.forEach { pending ->
         Text(stringResource(R.string.websites_site_pending, pending.serverId, pending.siteId), style = MaterialTheme.typography.bodySmall)
         val facts = state.siteFacts[pending.serverId]
-        val current = (facts as? ApiResult.Success)?.value?.firstOrNull { it.id == pending.siteId }
+        val current = (facts as? ApiResult.Success)?.value?.records?.firstOrNull { it.id == pending.siteId }
         Text(stringResource(when {
             facts !is ApiResult.Success -> R.string.websites_site_facts_unknown
             current == null -> R.string.websites_site_facts_absent
@@ -66,7 +68,7 @@ internal fun WebSiteRecovery(state: NginxState, model: NginxViewModel, confirm: 
         }), style = MaterialTheme.typography.bodySmall)
         current?.let { Text("${it.name} · ${it.updatedAt}", style = MaterialTheme.typography.bodySmall) }
         TextButton(enabled = !state.busy, onClick = { model.inspectSites(pending.serverId) }) { Text(stringResource(R.string.websites_site_inspect)) }
-        if (facts is ApiResult.Success) TextButton(enabled = !state.busy, onClick = {
+        if (facts is ApiResult.Success && facts.value.revision != null) TextButton(enabled = !state.busy, onClick = {
             confirm(R.string.websites_site_accept_confirm) { model.acceptSiteFacts(pending) }
         }) { Text(stringResource(R.string.websites_site_accept)) }
     }
@@ -143,7 +145,7 @@ internal fun WebSiteEditor(state: NginxState, model: NginxViewModel) {
             RefreshProgressIndicator(visible = state.busy)
             if (draft.expectedUpdatedAt != null) {
                 TextButton(enabled = !state.busy, onClick = { model.inspectSites(draft.serverId) }) { Text(stringResource(R.string.websites_site_inspect)) }
-                if (!pending && (state.sites[draft.serverId] as? ApiResult.Success)?.value?.any { it.id == draft.id } == true)
+                if (!pending && (state.sites[draft.serverId] as? ApiResult.Success)?.value?.records?.any { it.id == draft.id } == true)
                     TextButton(enabled = !state.busy, onClick = {
                         if (changed) review = SiteReview.Reload else model.reloadSiteDraft()
                     }) { Text(stringResource(R.string.websites_site_reload)) }
@@ -152,21 +154,24 @@ internal fun WebSiteEditor(state: NginxState, model: NginxViewModel) {
         confirmButton = { Button(enabled = !state.busy && draft.request() != null && (!draft.httpsEnabled || draft.useServerCertificate || certificateSelectionProblem(state.certificates, draft.certificateId, draft.bindings.map { it.domain }) == null), onClick = { review = SiteReview.Apply }) { Text(stringResource(if (pending) R.string.common_retry else R.string.common_save)) } },
         dismissButton = { TextButton(enabled = !state.busy, onClick = ::close) { Text(stringResource(R.string.common_close)) } })
     review?.let { choice ->
+        val publication = if (choice == SiteReview.Apply)
+            publicationReview(model, state, draft.serverId, draft.request(), null) else null
         AlertDialog(
             onDismissRequest = { review = null },
             title = { Text(stringResource(choice.action)) },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
                     Text(draft.name.trim().ifEmpty { draft.id }, style = MaterialTheme.typography.titleMedium)
+                    if (choice == SiteReview.Apply) ReviewStatus(publication)
                     Text(stringResource(if (choice == SiteReview.Discard && pending)
                         R.string.websites_site_discard_pending else choice.message))
                 }
             },
             confirmButton = {
-                Button(enabled = !state.busy, onClick = {
+                Button(enabled = !state.busy && (choice != SiteReview.Apply || publication?.current() == true), onClick = {
                     review = null
                     when (choice) {
-                        SiteReview.Apply -> model.saveSite()
+                        SiteReview.Apply -> publication?.let(model::saveSite)
                         SiteReview.Reload -> model.reloadSiteDraft()
                         SiteReview.Discard -> model.closeSiteDraft()
                     }
@@ -179,4 +184,35 @@ internal fun WebSiteEditor(state: NginxState, model: NginxViewModel) {
 @Composable
 private fun SiteCheck(checked: Boolean, label: Int, enabled: Boolean, update: (Boolean) -> Unit) {
     CheckboxOption(checked, stringResource(label), enabled, update)
+}
+
+@Composable
+internal fun publicationReview(model: NginxViewModel, state: NginxState, server: String,
+    definition: WebServerSiteRequest?, withdrawn: WebServerSite?): PublicationReview? {
+    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+    val active by lifecycle.currentStateFlow.collectAsState()
+    val resumed = active.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)
+    var review by remember(model.sessionEpoch, state.requestVersion, state.sites[server], definition, withdrawn, resumed) {
+        mutableStateOf<PublicationReview?>(null)
+    }
+    LaunchedEffect(model.sessionEpoch, state.requestVersion, state.sites[server], definition, withdrawn, resumed) {
+        if (!resumed || definition == null && withdrawn == null) return@LaunchedEffect
+        val accepted = try { model.previewSite(server, definition, withdrawn) }
+            catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+            catch (_: Exception) { null } ?: return@LaunchedEffect
+        review = accepted
+        kotlinx.coroutines.delay((accepted.expiry * 1000 - System.currentTimeMillis()).coerceIn(0L, 360000L))
+        review = null
+    }
+    return review
+}
+
+@Composable
+internal fun ReviewStatus(review: PublicationReview?) {
+    if (review == null) Text(stringResource(R.string.nginx_publication_wait))
+    else {
+        Text(stringResource(R.string.nginx_publication_deadline,
+            java.text.DateFormat.getTimeInstance().format(java.util.Date(review.expiry * 1000))))
+        if (review.intent.definition?.grantNginxReadAccess == true) Text(stringResource(R.string.websites_site_grant_read))
+    }
 }

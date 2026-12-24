@@ -22,11 +22,11 @@ internal data class NginxState(
     val operation: WebServerOperation? = null, val installation: InstallationOperation? = null,
     val operationVerified: Boolean = false, val installationVerified: Boolean = false,
     val pending: List<PendingWebServerRequest> = emptyList(), val pendingInstallation: Boolean = false,
-    val sites: Map<String, ApiResult<List<WebServerSite>>> = emptyMap(),
+    val sites: Map<String, ApiResult<NginxPublicationRecords>> = emptyMap(),
     val certificates: ApiResult<List<ManagedCertificate>>? = null,
     val siteDraft: WebSiteDraft? = null, val initialSiteDraft: WebSiteDraft? = null,
     val pendingSites: List<PendingSiteMutation> = emptyList(),
-    val siteFacts: Map<String, ApiResult<List<WebServerSite>>> = emptyMap(),
+    val siteFacts: Map<String, ApiResult<NginxPublicationRecords>> = emptyMap(),
     val siteSaved: Boolean = false, val siteGeneration: Int = 0,
     val problemCode: String? = null, val uncertain: Boolean = false,
 )
@@ -105,7 +105,7 @@ internal class NginxViewModel(private val session: AuthSession, private val gate
         val catalog = if ((system as? ApiResult.Success)?.value in windowsSystems) webServers.catalog(active) else null
         val statuses = mutableMapOf<String, WebServerStatus>()
         val tests = mutableMapOf<String, WebServerConfigTest>()
-        val sites = mutableMapOf<String, ApiResult<List<WebServerSite>>>()
+        val sites = mutableMapOf<String, ApiResult<NginxPublicationRecords>>()
         if (servers is ApiResult.Success) servers.value.forEach { server ->
             (webPublishing.status(active, server.id) as? ApiResult.Success)?.value?.let { statuses[server.id] = it }
             if (server.canRead) sites[server.id] = webSites.sites(active, server.id)
@@ -171,17 +171,33 @@ internal class NginxViewModel(private val session: AuthSession, private val gate
         if (!state.busy && state.pendingSites.none { it.serverId == draft.serverId && it.siteId == draft.id }) state = state.copy(siteDraft = draft)
     }
     fun closeSiteDraft() { if (!state.busy) state = state.copy(siteDraft = null, initialSiteDraft = null) }
-    fun saveSite() = work { active ->
-        val draft = state.siteDraft ?: return@work
-        val request = draft.request() ?: return@work
+    suspend fun previewSite(server: String, request: WebServerSiteRequest?, site: WebServerSite?): PublicationReview? {
+        val active = activeSession ?: return null
+        if (active !== owner || !active.privilegedOperations || state.busy || state.loading) return null
+        val observed = (state.sites[server] as? ApiResult.Success)?.value ?: return null
+        val revision = observed.revision ?: return null
+        if (site != null && site !in observed.records) return null
+        val result = webSites.preview(active, PublicationIntent(server, revision, request, site))
+        verify(active)
+        return (result as? ApiResult.Success)?.value
+    }
+    fun saveSite(review: PublicationReview) {
+        if (owner !== activeSession || !review.current()) return
+        work { active -> saveReviewed(active, review) }
+    }
+    private suspend fun saveReviewed(active: SessionState.Active, review: PublicationReview) {
+        val draft = state.siteDraft ?: return
+        val request = draft.request() ?: return
+        if (review.intent.instance != draft.serverId || review.intent.definition != request ||
+            (state.sites[draft.serverId] as? ApiResult.Success)?.value?.revision != review.intent.revision) return
         if (draft.httpsEnabled && !draft.useServerCertificate) {
-            if (ServerCapabilities.CERTIFICATES !in active.capabilities) { state = state.copy(problemCode = "webserver.site_certificate_unverified"); return@work }
+            if (ServerCapabilities.CERTIFICATES !in active.capabilities) { state = state.copy(problemCode = "webserver.site_certificate_unverified"); return }
             val certificate = certificates.certificate(active, requireNotNull(draft.certificateId)); verify(active)
             if (certificate !is ApiResult.Success || certificate.value.usageProblem(draft.bindings.map { it.domain }) != null) {
-                state = state.copy(problemCode = "webserver.site_certificate_unverified"); return@work
+                state = state.copy(problemCode = "webserver.site_certificate_unverified"); return
             }
         }
-        val result = webSites.save(active, draft.serverId, request, elevationAnswers)
+        val result = webSites.save(active, review, elevationAnswers)
         verify(active); failure(result)
         state = state.copy(pendingSites = webSites.pending(active))
         if (result is ApiResult.Success) {
@@ -189,15 +205,16 @@ internal class NginxViewModel(private val session: AuthSession, private val gate
             reloadSites(active, draft.serverId)
         }
     }
-    fun deleteSite(site: WebServerSite, epoch: Int, version: Long) {
+    fun deleteSite(site: WebServerSite, epoch: Int, version: Long, review: PublicationReview) {
         if (sessionEpoch != epoch || activeSession !== owner || owner?.privilegedOperations != true ||
             state.busy || state.requestVersion != version || state.selectedId != site.serverId ||
             state.servers.none { it.id == site.serverId && it.canTestConfiguration && it.canRead } ||
             state.pendingSites.any { it.serverId == site.serverId && it.siteId == site.id }) return
         val sites = (state.sites[site.serverId] as? ApiResult.Success)?.value ?: return
-        if (sites.singleOrNull { it.id == site.id } != site) return
+        if (sites.records.singleOrNull { it.id == site.id } != site || review.intent.withdrawn != site ||
+            review.intent.revision != sites.revision || !review.current()) return
         work { active ->
-            val result = webSites.delete(active, site, elevationAnswers)
+            val result = webSites.delete(active, review, elevationAnswers)
             verify(active); failure(result)
             state = state.copy(pendingSites = webSites.pending(active))
             if (result is ApiResult.Success) {
@@ -221,7 +238,7 @@ internal class NginxViewModel(private val session: AuthSession, private val gate
     }
     fun reloadSiteDraft() {
         val draft = state.siteDraft ?: return
-        val current = (state.sites[draft.serverId] as? ApiResult.Success)?.value?.firstOrNull { it.id == draft.id } ?: return
+        val current = (state.sites[draft.serverId] as? ApiResult.Success)?.value?.records?.firstOrNull { it.id == draft.id } ?: return
         val refreshed = WebSiteDraft.from(current)
         if (!state.busy && state.pendingSites.none { it.siteId == draft.id && it.serverId == draft.serverId }) state = state.copy(siteDraft = refreshed, initialSiteDraft = refreshed, problemCode = null, uncertain = false)
     }

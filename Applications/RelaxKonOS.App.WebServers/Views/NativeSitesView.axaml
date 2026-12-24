@@ -5,7 +5,12 @@
              x:DataType="app:NativeSitesViewModel" Classes="builtin-app">
     <Grid RowDefinitions="Auto,Auto,*,Auto" Margin="16" RowSpacing="8">
         <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
-            <TextBlock Text="{Binding Message}" TextWrapping="Wrap" VerticalAlignment="Center" />
+            <StackPanel Spacing="4" VerticalAlignment="Center">
+                <ComboBox x:Name="InstancePicker" ItemsSource="{Binding Instances}" SelectedItem="{Binding SelectedInstance, Mode=TwoWay}"
+                          IsVisible="{Binding Instances.Count}" HorizontalAlignment="Stretch" />
+                <TextBlock Text="{Binding InventoryMessage}" IsVisible="{Binding InventoryMessage.Length}" TextWrapping="Wrap" />
+                <TextBlock Text="{Binding Message}" TextWrapping="Wrap" />
+            </StackPanel>
             <Button x:Name="Refresh" Grid.Column="1" Content="{app:Loc webservers.refresh}" Command="{Binding RefreshCommand}"
                     IsEnabled="{Binding !IsLoading}" />
         </Grid>

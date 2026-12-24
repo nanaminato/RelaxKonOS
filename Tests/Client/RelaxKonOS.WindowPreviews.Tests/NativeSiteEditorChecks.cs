@@ -10,6 +10,7 @@ using RelaxKonOS.Protocol.WebServers;
 
 internal sealed class NativeSiteEditorChecks : INativeWebSites
 {
+    public Task<Observation<WebServerInstanceItem>> ListInstancesAsync(CancellationToken ct) => throw new NotSupportedException();
     private sealed class Clock : TimeProvider
     {
         internal DateTimeOffset Now = DateTimeOffset.UtcNow;
@@ -28,14 +29,21 @@ internal sealed class NativeSiteEditorChecks : INativeWebSites
     {
         _loads++;
         if (_offline) throw new IOException("secret");
-        return Task.FromResult(new WebServerSiteObservation(ObservationSummary.Create(_clock.Now,
+        var snapshot = Snapshot();
+        if (instanceRef == "rename-only")
+            snapshot = snapshot with { CreateTargetRef = null, Items = [snapshot.Items.Single() with
+                { Actions = [new("previewName", ActionAvailability.Allowed, null)] }] };
+        return Task.FromResult(snapshot);
+    }
+
+    private WebServerSiteObservation Snapshot() =>
+        new(ObservationSummary.Create(_clock.Now,
             [new("nginx.config", ObservationSourceStatus.Succeeded, [])]),
             [new("ns_" + new string('a', 64), _revision,
                 [new("nf_" + new string('b', 64), "8080", false, false)],
                 [new("nf_" + new string('c', 64), "demo.example", false, false)],
                 [new("nf_" + new string('d', 64), null, false, true)], [], false,
-                [new("preview", ActionAvailability.Allowed, null)])], _revision, "nc_" + new string('e', 64)));
-    }
+                [new("preview", ActionAvailability.Allowed, null)])], _revision, "nc_" + new string('e', 64));
 
     private static readonly string RootReference = "nd_" + new string('e', 64);
     public Task<SiteDirectoryReference?> ChooseDirectoryAsync(string instanceRef, string title, CancellationToken ct) =>
@@ -86,6 +94,8 @@ internal sealed class NativeSiteEditorChecks : INativeWebSites
         var allowed = true;
         var language = CurrentNginxChecks.Language;
         using var model = new NativeSitesViewModel(language, () => true, () => allowed, this, _clock);
+        model.SelectAsync("rename-only").GetAwaiter().GetResult();
+        Assert(model.Editor!.Options is [{ Field: SiteFieldKind.ServerName }], "A rename grant exposed unrelated writes.");
         model.SelectAsync("instance").GetAwaiter().GetResult();
         var editor = model.Editor!;
         var view = new NativeSitesView { DataContext = model };
@@ -118,7 +128,7 @@ internal sealed class NativeSiteEditorChecks : INativeWebSites
             editor.Value = "new.example";
             Review();
             Confirm();
-            Assert(_dispatches == 1 && _loads == 2 && editor.Value == "new.example"
+            Assert(_dispatches == 1 && _loads == 3 && editor.Value == "new.example"
                 && editor.Selected == null && !editor.HasReview && _submitted?.Intent == _draft,
                 "Conflict must retain the draft and require explicit reselection.");
             editor.Selected = editor.Options.Single(o => o.Field == SiteFieldKind.ServerName);
@@ -136,7 +146,7 @@ internal sealed class NativeSiteEditorChecks : INativeWebSites
             editor = model.Editor!;
             Assert(editor.Locked && editor.Operation == unresolved, "Selecting the instance again lost the pending operation.");
             editor.QueryCommand.ExecuteAsync(null).GetAwaiter().GetResult();
-            Assert(!editor.Locked && _loads == 5 && editor.Value == "" && _queries == 2, "Verified outcome must refresh.");
+            Assert(!editor.Locked && _loads == 6 && editor.Value == "" && _queries == 2, "Verified outcome must refresh.");
             editor.Selected = editor.Options.Single(o => o.Kind == SiteChangeKind.Delete);
             Review();
             _offline = true;

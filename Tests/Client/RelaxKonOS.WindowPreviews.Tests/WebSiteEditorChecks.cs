@@ -25,6 +25,7 @@ internal static class WebSiteEditorChecks
         var session = DispatchProxy.Create<IAuthSession, SiteEditorSession>();
         var vm = new WebServerManagerViewModel(client, null!, new WebServerWindowConnection(session), session.CurrentServer?.Platform, new FirewallTestPermissions(),
             new WebServerAuthorization(DispatchProxy.Create<IHostElevationBroker, SiteEditorElevation>()), CurrentNginxChecks.Language);
+        vm.ConfirmPublicationAsync = _ => Task.FromResult(true);
         vm.SelectedServer = new("first", "nginx", WebServerType.Nginx, WebServerManagementMode.Integrated,
             "/nginx", "/nginx.conf", "test", DateTimeOffset.UtcNow, new(true, true, true));
         vm.SiteName = "draft";
@@ -81,6 +82,10 @@ internal static class WebSiteEditorChecks
         PumpUntil(() => manager.Windows.Count == 2);
         Check(!result.IsCompleted && vm.SiteRoutes[0].DisableBuffering, "Keeping changes retains nested route input.");
 
+        vm.ConfirmPublicationAsync = _ => Task.FromResult(false);
+        vm.SaveSiteCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+        Check(stub.Calls == 0 && !vm.IsSavingSite, "Declining publication review leaves the draft untouched.");
+        vm.ConfirmPublicationAsync = _ => Task.FromResult(true);
         var saving = vm.SaveSiteCommand.ExecuteAsync(null);
         Check(vm.IsSavingSite && !vm.SaveSiteCommand.CanExecute(null), "Site submission has a visible exclusive busy state.");
         vm.SaveSiteCommand.ExecuteAsync(null).GetAwaiter().GetResult();
@@ -141,16 +146,39 @@ public class SiteEditorClient : DispatchProxy
     {
         "GetCurrentNginxAsync" => Task.FromResult(new CurrentNginxDto(CurrentServerId)),
         "GetStatusAsync" => Task.FromResult<WebServerStatusDto?>(null),
-        "DeleteSiteAsync" => Delete((string)args![0]!, (string)args[1]!, (DeleteWebServerSiteRequest)args[2]!),
-        "ListSitesAsync" => ReadSites((string)args![0]!),
-        "UpsertSiteAsync" => Save(args),
+        "ListPublicationsAsync" => Records((string)args![0]!),
+        "PreviewPublicationAsync" => Review((NginxPublicationIntent)args![1]!),
+        "CommitPublicationAsync" => Commit((string)args![0]!, (NginxPublicationCommit)args[1]!),
         _ => throw new NotSupportedException(method.Name)
     };
-    private Task<WebServerSiteDto?> Save(object?[]? args)
+    private IReadOnlyList<WebServerSiteDto> _records = [];
+    public string? Revision = new string('1', 64);
+    private async Task<NginxPublicationRecords?> Records(string id)
     {
-        Request = (UpsertWebServerSiteRequest)args![1]!;
+        var result = await ReadSites(id);
+        _records = result ?? [];
+        return result == null ? null : new(result, Revision);
+    }
+    private Task<NginxPublicationReview?> Review(NginxPublicationIntent intent)
+    {
+        var id = intent.Definition?.Id ?? intent.WithdrawId ?? "saved";
+        if (intent.ExpectedRevision != Revision || Revision == null) throw new InvalidOperationException();
+        return Task.FromResult<NginxPublicationReview?>(new(new string('a', 64), DateTimeOffset.UtcNow.AddMinutes(5).ToUnixTimeSeconds(),
+            Revision, id, intent.Definition?.Name ?? _records.Single(s => s.Id == id).Name,
+            intent.WithdrawId != null, intent.Definition?.GrantNginxReadAccess == true));
+    }
+    private async Task<NginxPublicationResult?> Commit(string id, NginxPublicationCommit commit)
+    {
+        if (!commit.Confirmed || commit.Review.ReviewId != new string('a', 64)) throw new InvalidOperationException();
+        if (commit.Intent.WithdrawId is { } site)
+        {
+            await Delete(id, site, new(commit.Intent.WithdrawUpdatedAt!.Value));
+            return new(site, null, true);
+        }
+        Request = commit.Intent.Definition!;
         Calls++;
-        return Pending.Task;
+        var result = await Pending.Task;
+        return result == null ? null : new(result.Id, result, false);
     }
 }
 public class SiteEditorElevation : DispatchProxy

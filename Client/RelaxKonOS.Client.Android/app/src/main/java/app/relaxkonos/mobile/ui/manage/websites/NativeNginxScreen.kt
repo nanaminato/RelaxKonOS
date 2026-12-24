@@ -1,0 +1,146 @@
+package app.relaxkonos.mobile.ui.manage.websites
+
+import androidx.compose.material3.*
+import app.relaxkonos.mobile.ui.common.appContainer
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
+import androidx.compose.runtime.*
+import androidx.compose.ui.res.stringResource
+import app.relaxkonos.mobile.R
+import app.relaxkonos.mobile.core.auth.SessionState
+import app.relaxkonos.mobile.core.net.*
+import app.relaxkonos.mobile.data.WebServerRepository
+import app.relaxkonos.mobile.ui.common.SectionCard
+
+@Composable
+internal fun NativeNginxScreen(owner: SessionState.Active, repository: WebServerRepository) {
+    var refresh by remember { mutableIntStateOf(0) }
+    val dependencies = appContainer()
+    val changes = dependencies.nativeNginx
+    val scope = rememberCoroutineScope()
+    var pending by remember { mutableStateOf<String?>(null) }
+    var busy by remember { mutableStateOf(owner.privilegedOperations) }
+    var message by remember { mutableIntStateOf(0) }
+    var review by remember { mutableStateOf<NginxNameReview?>(null) }
+    var locked by remember { mutableStateOf(false) }
+    suspend fun observePending() {
+        try { pending = changes.pending(owner); locked = false }
+        catch (e: CancellationException) { throw e }
+        catch (_: Exception) { locked = true; message = R.string.nginx_native_uncertain }
+    }
+    LaunchedEffect(owner) {
+        if (owner.privilegedOperations) {
+            observePending()
+            busy = false
+        }
+    }
+    fun perform(action: suspend () -> Unit) {
+        if (busy) return
+        busy = true
+        message = 0
+        scope.launch {
+            try { action() }
+            catch (e: CancellationException) { throw e }
+            catch (_: Exception) { message = R.string.nginx_native_failed }
+            finally {
+                observePending()
+                busy = false
+            }
+        }
+    }
+    fun complete(result: ApiResult<NginxNameReceipt>) {
+        val receipt = (result as? ApiResult.Success)?.value
+        message = when (receipt?.outcome) {
+            "verified" -> R.string.nginx_native_verified
+            "diskVerified" -> R.string.nginx_native_disk
+            "restored" -> R.string.nginx_native_restored
+            "recoveryRequired", "unconfirmed", "inProgress", null -> R.string.nginx_native_uncertain
+            else -> R.string.nginx_native_failed
+        }
+        refresh++
+    }
+    review?.let { plan ->
+        AlertDialog(onDismissRequest = { review = null },
+            title = { Text(stringResource(R.string.nginx_native_confirm)) },
+            text = { Text(stringResource(if (plan.reload) R.string.nginx_native_review_reload else R.string.nginx_native_review_disk,
+                plan.intent.target.before, plan.intent.after, plan.first, plan.last, plan.expires.toString())) },
+            dismissButton = { TextButton(onClick = { review = null }) { Text(stringResource(R.string.common_cancel)) } },
+            confirmButton = {
+                Button(onClick = {
+                    review = null
+                    perform { complete(changes.confirm(owner, plan, dependencies.elevationAnswers)) }
+                }) { Text(stringResource(R.string.nginx_native_confirm)) }
+            })
+    }
+    SectionCard(stringResource(R.string.nginx_native_title)) {
+        Text(stringResource(R.string.nginx_native_note), style = MaterialTheme.typography.bodySmall)
+        if (message != 0 && pending == null && !locked) Text(stringResource(message))
+        if (pending != null || locked) {
+            Text(stringResource(R.string.nginx_native_uncertain))
+            TextButton(enabled = !busy, onClick = {
+                perform { if (pending != null) complete(changes.query(owner)) else observePending() }
+            }) { Text(stringResource(R.string.nginx_native_query)) }
+        }
+        if (busy) LinearProgressIndicator()
+        TextButton(enabled = !busy, onClick = { refresh++ }) { Text(stringResource(R.string.common_refresh)) }
+        key(refresh) {
+            var result by remember { mutableStateOf<ApiResult<NginxObservation<NginxInstance>>?>(null) }
+            LaunchedEffect(Unit) { result = repository.nativeNginx(owner) }
+            NativeResult(result, R.string.nginx_native_none) { instances ->
+                var selected by remember { mutableStateOf(instances.first().ref) }
+                instances.forEachIndexed { index, instance ->
+                    val status = when (instance.processState) {
+                        "running" -> R.string.nginx_native_running
+                        "stopped" -> R.string.nginx_native_stopped
+                        else -> R.string.nginx_native_unknown
+                    }
+                    FilterChip(selected == instance.ref, { selected = instance.ref }, enabled = !busy,
+                        label = { Text("Nginx ${index + 1} · ${stringResource(status)}") })
+                }
+                key(selected) {
+                    var sites by remember { mutableStateOf<ApiResult<NginxObservation<NginxSite>>?>(null) }
+                    LaunchedEffect(Unit) { sites = repository.nativeSites(owner, selected) }
+                    NativeResult(sites, R.string.nginx_native_empty) { rows ->
+                        val hidden = stringResource(R.string.nginx_native_hidden)
+                        for (row in rows) {
+                            HorizontalDivider()
+                            Text(row.names.joinToString { it ?: hidden }.ifEmpty { stringResource(R.string.nginx_native_unnamed) },
+                                style = MaterialTheme.typography.titleSmall)
+                            Text(row.listeners.joinToString { it ?: hidden }.ifEmpty { stringResource(R.string.nginx_native_implicit) })
+                            if (row.explicitTls) Text(stringResource(R.string.nginx_native_tls))
+                            if (owner.privilegedOperations && !locked && pending == null) row.rename?.let { target ->
+                                var value by remember(target) { mutableStateOf("") }
+                                OutlinedTextField(value, { value = it.trim() }, singleLine = true, enabled = !busy,
+                                    label = { Text(stringResource(R.string.nginx_native_name)) })
+                                Button(enabled = !busy && value.isNotBlank() && value != target.before, onClick = {
+                                    val intent = NginxNameIntent(selected, target, value)
+                                    perform {
+                                        review = (changes.preview(owner, intent) as? ApiResult.Success)?.value
+                                        if (review == null) message = R.string.nginx_native_failed
+                                    }
+                                }) { Text(stringResource(R.string.nginx_native_review)) }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun <T> NativeResult(result: ApiResult<NginxObservation<T>>?, empty: Int, content: @Composable (List<T>) -> Unit) {
+    when (result) {
+        null -> Text(stringResource(R.string.common_loading))
+        is ApiResult.Success -> {
+            when (result.value.coverage) {
+                "complete" -> if (result.value.rows.isEmpty()) Text(stringResource(empty))
+                "partial" -> Text(stringResource(R.string.nginx_native_partial))
+                "unsupported" -> Text(stringResource(R.string.nginx_native_unsupported))
+                else -> Text(stringResource(R.string.nginx_native_unavailable))
+            }
+            if (result.value.rows.isNotEmpty()) content(result.value.rows)
+        }
+        else -> Text(stringResource(R.string.nginx_native_unavailable))
+    }
+}

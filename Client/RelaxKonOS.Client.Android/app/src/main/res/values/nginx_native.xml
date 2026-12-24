@@ -1,0 +1,27 @@
+<resources>
+    <string name="nginx_native_title">Native sites</string>
+    <string name="nginx_native_note">Sites read from Nginx configuration files. The running service may use a different revision.</string>
+    <string name="nginx_native_none">No Nginx instances found.</string>
+    <string name="nginx_native_empty">No HTTP sites in this configuration.</string>
+    <string name="nginx_native_running">Running</string>
+    <string name="nginx_native_stopped">Stopped</string>
+    <string name="nginx_native_unknown">Process state unknown</string>
+    <string name="nginx_native_hidden">Hidden</string>
+    <string name="nginx_native_unnamed">No server name</string>
+    <string name="nginx_native_implicit">No explicit listener</string>
+    <string name="nginx_native_tls">TLS configured</string>
+    <string name="nginx_native_partial">Some configuration could not be verified.</string>
+    <string name="nginx_native_unsupported">Native discovery is unavailable on this platform.</string>
+    <string name="nginx_native_unavailable">Cannot verify the configuration. Check the connection and permissions.</string>
+    <string name="nginx_native_name">New host name</string>
+    <string name="nginx_native_review">Review change</string>
+    <string name="nginx_native_confirm">Apply name change</string>
+    <string name="nginx_native_review_reload">Change %1$s to %2$s on lines %3$d–%4$d, reload Nginx and verify traffic. Expires %5$s.</string>
+    <string name="nginx_native_review_disk">Change %1$s to %2$s on lines %3$d–%4$d. The service stays stopped. Expires %5$s.</string>
+    <string name="nginx_native_verified">Reload and traffic verified.</string>
+    <string name="nginx_native_disk">Configuration verified. The service is stopped.</string>
+    <string name="nginx_native_restored">The original configuration was restored.</string>
+    <string name="nginx_native_uncertain">The result is unconfirmed. Check the receipt before another change.</string>
+    <string name="nginx_native_query">Check receipt</string>
+    <string name="nginx_native_failed">Change not approved or verification failed. Refresh before trying again.</string>
+</resources>

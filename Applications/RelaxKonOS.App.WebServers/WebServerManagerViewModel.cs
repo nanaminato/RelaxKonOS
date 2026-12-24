@@ -217,6 +217,8 @@ public sealed partial class WebServerManagerViewModel : ObservableObject, IDispo
         : Text("webservers.action.start");
     public bool HasInstance => SelectedServer is not null;
     public bool ShowPowerAction => IsManagedServer && SelectedRuntimeState != WebServerRuntimeState.Unknown;
+    private string? _publicationRevision;
+    public Func<string, Task<bool>>? ConfirmPublicationAsync { get; set; }
     public Func<string, string, Task<bool>>? ConfirmSiteDeletionAsync { get; set; }
     public Func<string, string, Task<bool>>? ConfirmServiceActionAsync { get; set; }
     private long _statusRequest;
@@ -515,6 +517,21 @@ public sealed partial class WebServerManagerViewModel : ObservableObject, IDispo
                 SelectedSiteCertificateSource?.Value == SiteCertificateSource.Managed ? SelectedSiteCertificate?.Id : null, SiteHttpsEnabled, SiteRedirectHttpToHttps, SiteIpv6Enabled,
                 SelectedSiteCertificateSource?.Value == SiteCertificateSource.ServerFiles && !string.IsNullOrWhiteSpace(SiteCertificatePath) ? SiteCertificatePath : null,
                 SelectedSiteCertificateSource?.Value == SiteCertificateSource.ServerFiles && !string.IsNullOrWhiteSpace(SitePrivateKeyPath) ? SitePrivateKeyPath : null, site?.UpdatedAt);
+            var intent = new NginxPublicationIntent(_publicationRevision, request, null, null);
+            var review = await _client.PreviewPublicationAsync(server.Id, intent, cancellationToken);
+            if (!IsCurrent() || !HasManagePermission || cancellationToken.IsCancellationRequested) return;
+            if (!ValidReview(review, intent) || review!.Name != submittedName || review.Withdraw
+                || review.GrantReadAccess != request.GrantNginxReadAccess || siteId != null && review.SiteId != siteId)
+            {
+                await ReportSiteSaveErrorAsync(Status("webservers.site.publication_drift"));
+                return;
+            }
+            var prompt = Status("webservers.site.publication_review", review.Name,
+                string.Join(", ", bindings.Select(b => $"{b.Domain}:{b.Port}")), server.ExecutablePath,
+                DateTimeOffset.FromUnixTimeSeconds(review.ExpiresAtUnixSeconds).ToLocalTime().ToString("T")).Resolve();
+            if (review.GrantReadAccess) prompt += Environment.NewLine + Text("webservers.site.publication_acl");
+            if (ConfirmPublicationAsync == null || !await ConfirmPublicationAsync(prompt)
+                || !IsCurrent() || !HasManagePermission || !ValidReview(review, intent)) return;
             var saved = await _authorization.ExecuteAsync(HostElevationCapability.NginxConfigurationWrite, server.Id,
                 async () =>
                 {
@@ -530,7 +547,9 @@ public sealed partial class WebServerManagerViewModel : ObservableObject, IDispo
                         throw new OperationCanceledException();
                     }
                     dispatched = true;
-                    return await _client.UpsertSiteAsync(server.Id, request, cancellationToken);
+                    var result = await _client.CommitPublicationAsync(server.Id, new(intent, review, true), cancellationToken);
+                    return result is { Withdrawn: false, Record: { } record } && result.SiteId == review.SiteId
+                        && record.Id == review.SiteId ? record : null;
                 }, cancellationToken);
             if (cancellationToken.IsCancellationRequested || !IsCurrent()) return;
             if (saved is null || saved.ServerId != server.Id || string.IsNullOrWhiteSpace(saved.Id) ||
@@ -588,6 +607,14 @@ public sealed partial class WebServerManagerViewModel : ObservableObject, IDispo
         IsLoading = true;
         try
         {
+            var intent = new NginxPublicationIntent(_publicationRevision, null, site.Id, site.UpdatedAt);
+            var review = await _client.PreviewPublicationAsync(server.Id, intent);
+            if (!Current()) return;
+            if (!ValidReview(review, intent) || !review!.Withdraw || review.SiteId != site.Id || review.Name != site.Name)
+            {
+                SiteStatusText = Status("webservers.site.publication_drift");
+                return;
+            }
             if (!await confirm(Text("webservers.site.delete_title"),
                 Status("webservers.site.delete_confirm", site.Name, site.DomainsDisplay, server.ExecutablePath).Resolve())
                 || !Current()) return;
@@ -603,7 +630,9 @@ public sealed partial class WebServerManagerViewModel : ObservableObject, IDispo
                     return false;
                 }
                 dispatched = true;
-                await _client.DeleteSiteAsync(server.Id, site.Id, new DeleteWebServerSiteRequest(site.UpdatedAt));
+                var result = await _client.CommitPublicationAsync(server.Id, new(intent, review, true));
+                if (result is not { Withdrawn: true, Record: null } || result.SiteId != site.Id)
+                    throw new IOException("Publication withdrawal unconfirmed.");
                 return true;
             });
             if (!deleted || !SameServer()) return;
@@ -807,6 +836,12 @@ public sealed partial class WebServerManagerViewModel : ObservableObject, IDispo
         finally { IsLoading = false; }
     }
 
+    private bool ValidReview(NginxPublicationReview? review, NginxPublicationIntent intent) =>
+        SiteFactsAvailable && review is { ReviewId.Length: 64 } && review.ReviewId.All(char.IsAsciiHexDigitLower)
+        && review.ExpectedRevision == _publicationRevision && review.ExpectedRevision == intent.ExpectedRevision
+        && !string.IsNullOrWhiteSpace(review.SiteId) && review.ExpiresAtUnixSeconds > DateTimeOffset.UtcNow.ToUnixTimeSeconds()
+        && review.ExpiresAtUnixSeconds <= DateTimeOffset.UtcNow.AddMinutes(6).ToUnixTimeSeconds();
+
     private async Task<bool> LoadSitesAsync()
     {
         var server = SelectedServer;
@@ -815,7 +850,8 @@ public sealed partial class WebServerManagerViewModel : ObservableObject, IDispo
         if (server is null || !HasReadPermission) return false;
         try
         {
-            var sites = await _client.ListSitesAsync(server.Id);
+            var publications = await _client.ListPublicationsAsync(server.Id);
+            var sites = publications?.Records;
             if (!HasReadPermission || version != _siteReadVersion || SelectedServer?.Id != server.Id) return false;
             if (sites is null || sites.Any(site => site.ServerId != server.Id))
             {
@@ -826,7 +862,13 @@ public sealed partial class WebServerManagerViewModel : ObservableObject, IDispo
             Sites.Clear();
             foreach (var site in sites) Sites.Add(site);
             if (selectedId is not null) SelectedSite = Sites.FirstOrDefault(site => site.Id == selectedId);
-            SiteFactsAvailable = true;
+            _publicationRevision = publications?.Revision;
+            SiteFactsAvailable = _publicationRevision is { Length: 64 } revision && revision.All(char.IsAsciiHexDigitLower);
+            if (!SiteFactsAvailable)
+            {
+                SiteStatusText = Status("webservers.site.publication_drift");
+                return false;
+            }
             SiteStatusText = Sites.Count == 0
                 ? Status("webservers.site.list_empty")
                 : Status("webservers.site.list_ready", Sites.Count);

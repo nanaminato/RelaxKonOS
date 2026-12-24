@@ -12,6 +12,14 @@ class WebServerRepository(private val gateway: RelaxKonGateway, private val sess
     private val elevations: ElevationRepository, private val index: OperationIndex,
     private val journal: WebServerRequestJournal) {
     private val mutations = Mutex()
+    suspend fun nativeNginx(owner: SessionState.Active) = read(owner) { url, token ->
+        require(ServerCapabilities.WEB_SERVER in owner.capabilities)
+        gateway.nativeNginx(url, token)
+    }
+    suspend fun nativeSites(owner: SessionState.Active, ref: String) = read(owner) { url, token ->
+        require(ServerCapabilities.WEB_SERVER in owner.capabilities)
+        gateway.nativeNginxSites(url, token, ref)
+    }
     suspend fun discover(owner: SessionState.Active) = read(owner) { url, token -> gateway.discoverWebServers(url, token) }
     suspend fun candidates(owner: SessionState.Active) = read(owner) { url, token -> gateway.webServerCandidates(url, token) }
     suspend fun catalog(owner: SessionState.Active) = read(owner) { url, token -> gateway.webServerInstallCatalog(url, token) }

@@ -26,6 +26,9 @@ class WebSiteRepositoryTest {
         ElevationRepository(gateway, session, CredentialVault(InMemoryVaultStorage(), FakeVaultCrypto()), app.relaxkonos.mobile.data.UsageMemoryStore(app.relaxkonos.mobile.data.InMemoryUsageMemoryStorage())), journal)
     private val site = WebPublishingWire.site(WEB_SITE)
     private val request = WebSiteDraft.from(site).request()!!
+    private fun review(definition: WebServerSiteRequest?) = PublicationReview(
+        PublicationIntent("nginx", "a".repeat(64), definition, if (definition == null) site else null),
+        "b".repeat(64), java.time.Instant.now().epochSecond + 300)
     private suspend fun signIn(): SessionState.Active {
         val login = loginSession().let { it.copy(server = it.server.copy(capabilities = setOf(ServerCapabilities.WEB_SERVER), privilegedOperations = true)) }
         gateway.onLogin = { _, _, _ -> ApiResult.Success(login) }
@@ -35,38 +38,38 @@ class WebSiteRepositoryTest {
     @Test fun `transport ambiguity freezes exact original intent and does not persist paths`() = runTest {
         val owner = signIn()
         gateway.onSaveWebSite = { _, _ -> ApiResult.Transport(null) }
-        assertTrue(repository.save(owner, "nginx", request, ElevationAnswerProvider.Declines) is ApiResult.Transport)
+        assertTrue(repository.save(owner, review(request), ElevationAnswerProvider.Declines) is ApiResult.Transport)
         val pending = WebSiteMutationJournal(storage).pending(owner).single()
         assertTrue(pending.attempted)
         assertFalse(storage.bytes!!.decodeToString().contains("/srv/site"))
-        assertTrue(runCatching { repository.save(owner, "nginx", request.copy(name = "different"), ElevationAnswerProvider.Declines) }.isFailure)
+        assertTrue(runCatching { repository.save(owner, review(request.copy(name = "different")), ElevationAnswerProvider.Declines) }.isFailure)
         assertEquals(pending.fingerprint, journal.pending(owner).single().fingerprint)
     }
     @Test fun `explicit retry reads facts and refuses changed version before another write`() = runTest {
         val owner = signIn()
         var writes = 0
         gateway.onSaveWebSite = { _, _ -> writes++; ApiResult.Transport(null) }
-        repository.save(owner, "nginx", request, ElevationAnswerProvider.Declines)
+        repository.save(owner, review(request), ElevationAnswerProvider.Declines)
         gateway.onWebSites = { ApiResult.Success(listOf(site.copy(updatedAt = "2026-09-30T00:00:00.1234568Z"))) }
-        assertEquals("webserver.site_changed", (repository.save(owner, "nginx", request, ElevationAnswerProvider.Declines) as ApiResult.Problem).code)
+        assertEquals("webserver.site_changed", (repository.save(owner, review(request), ElevationAnswerProvider.Declines) as ApiResult.Problem).code)
         assertEquals(1, writes)
         assertEquals(1, journal.pending(owner).size)
     }
     @Test fun `initial conflict clears pending but uncertain delete never treats missing site as success`() = runTest {
         val owner = signIn()
         gateway.onSaveWebSite = { _, _ -> ApiResult.Problem(409, "webserver.site_changed", null) }
-        repository.save(owner, "nginx", request, ElevationAnswerProvider.Declines)
+        repository.save(owner, review(request), ElevationAnswerProvider.Declines)
         assertTrue(journal.pending(owner).isEmpty())
         gateway.onDeleteWebSite = { _, _, _ -> ApiResult.Transport(null) }
-        repository.delete(owner, site, ElevationAnswerProvider.Declines)
+        repository.delete(owner, review(null), ElevationAnswerProvider.Declines)
         gateway.onWebSites = { ApiResult.Success(emptyList()) }
-        assertTrue(repository.delete(owner, site, ElevationAnswerProvider.Declines) is ApiResult.Problem)
+        assertTrue(repository.delete(owner, review(null), ElevationAnswerProvider.Declines) is ApiResult.Problem)
         assertEquals(1, journal.pending(owner).size)
     }
     @Test fun `accepting facts requires successful readback and session ownership`() = runTest {
         val owner = signIn()
         gateway.onSaveWebSite = { _, _ -> ApiResult.Transport(null) }
-        repository.save(owner, "nginx", request, ElevationAnswerProvider.Declines)
+        repository.save(owner, review(request), ElevationAnswerProvider.Declines)
         val pending = journal.pending(owner).single()
         gateway.onWebSites = { ApiResult.Transport(null) }
         assertTrue(repository.acceptFacts(owner, pending) is ApiResult.Transport)
@@ -80,7 +83,7 @@ class WebSiteRepositoryTest {
     @Test fun `foreign success never clears original pending mutation`() = runTest {
         val owner = signIn()
         gateway.onSaveWebSite = { _, _ -> ApiResult.Success(site.copy(serverId = "other")) }
-        assertTrue(repository.save(owner, "nginx", request, ElevationAnswerProvider.Declines) is ApiResult.Transport)
+        assertTrue(repository.save(owner, review(request), ElevationAnswerProvider.Declines) is ApiResult.Transport)
         assertEquals(1, journal.pending(owner).size)
     }
 }

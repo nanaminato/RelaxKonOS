@@ -24,33 +24,56 @@ class WebServerSiteHttpTest {
         server.start()
         try { call("http://127.0.0.1:${server.address.port}", requests) } finally { server.stop(0) }
     }
-    @Test fun `save uses POST current full definition and precise version without a fabricated operation`() = runTest {
-        val request = WebSiteDraft.from(WebPublishingWire.site(WEB_SITE)).request()!!
-        serve(200, WEB_SITE) { url, requests ->
-            assertTrue(RelaxKonApi("test", "test").saveWebServerSite(url, "token", "nginx", request) is ApiResult.Success)
-            assertEquals("POST", requests.single().first)
-            assertEquals("/api/v1.0/webservers/nginx/sites", requests.single().second)
-            assertEquals(request.expectedUpdatedAt, JSONObject(requests.single().third).getString("expectedUpdatedAt"))
+    private val site = WebPublishingWire.site(WEB_SITE)
+    private val definition = WebSiteDraft.from(site).request()!!
+    private val revision = "a".repeat(64)
+    private val intent = PublicationIntent("nginx", revision, definition, null)
+    private val review = PublicationReview(intent, "b".repeat(64), java.time.Instant.now().epochSecond + 300)
+    private val withdrawal = review.copy(intent = PublicationIntent("nginx", revision, null, site))
+    private val api = RelaxKonApi("test", "test")
+    private val route = "/api/v1.0/webservers/nginx/publication-records"
+
+    @Test fun `only observed publications are offered and review binds the definition`() = runTest {
+        serve(200, """{"revision":"$revision","records":[$WEB_SITE]}""") { url, requests ->
+            assertEquals(ApiResult.Success(NginxPublicationRecords(listOf(site), revision)), api.webServerPublications(url, "token", "nginx"))
+            assertEquals("GET" to route, requests.single().let { it.first to it.second })
+        }
+        val body = JSONObject(review.commit().toByteArray().decodeToString())
+        val approved = body.getJSONObject("review").toString()
+        serve(200, approved) { url, requests ->
+            assertEquals(ApiResult.Success(review), api.previewPublication(url, "token", intent))
+            assertEquals("$route/preview", requests.single().second)
+            assertEquals(body.getJSONObject("intent").toString(), JSONObject(requests.single().third).toString())
+        }
+        assertTrue(runCatching { PublicationWire.review(intent, approved.replace("site1", "other")) }.isFailure)
+        assertTrue(runCatching { PublicationWire.records("nginx", "[$WEB_SITE]") }.isFailure)
+    }
+    @Test fun `confirmed publication includes exact revision and precise version`() = runTest {
+        val changed = WEB_SITE.replace("1234567Z", "1234568Z")
+        serve(200, """{"siteId":"site1","record":$changed,"withdrawn":false}""") { url, requests ->
+            assertTrue(api.commitPublication(url, "token", review) is ApiResult.Success)
+            assertEquals("POST" to "$route/commit", requests.single().let { it.first to it.second })
+            val body = JSONObject(requests.single().third)
+            assertTrue(body.getBoolean("confirmed"))
+            assertEquals(review.reviewId, body.getJSONObject("review").getString("reviewId"))
+            assertEquals(revision, body.getJSONObject("intent").getString("expectedRevision"))
+            assertEquals(site.updatedAt, body.getJSONObject("intent").getJSONObject("definition").getString("expectedUpdatedAt"))
         }
     }
-    @Test fun `DELETE carries observed version in its JSON body and accepts no-content response`() = runTest {
-        serve(204, "") { url, requests ->
-            assertTrue(RelaxKonApi("test", "test").deleteWebServerSite(url, "token", "a/b", "site1", "2026-09-30T00:00:00.1234567Z") is ApiResult.Success)
-            assertEquals("DELETE", requests.single().first)
-            assertEquals("/api/v1.0/webservers/a%2Fb/sites/site1", requests.single().second)
-            assertEquals("2026-09-30T00:00:00.1234567Z", JSONObject(requests.single().third).getString("expectedUpdatedAt"))
+    @Test fun `withdrawal carries original record and requires explicit result`() = runTest {
+        serve(200, """{"siteId":"site1","withdrawn":true}""") { url, requests ->
+            assertEquals(ApiResult.Success(null), api.commitPublication(url, "token", withdrawal))
+            val sent = JSONObject(requests.single().third).getJSONObject("intent")
+            assertEquals(site.updatedAt, sent.getString("withdrawUpdatedAt"))
+            assertEquals(site.id, sent.getString("withdrawId"))
         }
+        serve(202, WEB_OPERATION) { url, _ -> assertTrue(api.commitPublication(url, "token", withdrawal) is ApiResult.Transport) }
     }
-    @Test fun `a returned operation payload is not mistaken for synchronous deletion`() = runTest {
-        serve(202, WEB_OPERATION) { url, _ ->
-            assertTrue(RelaxKonApi("test", "test").deleteWebServerSite(url, "token", "nginx", "site1", "2026-09-30T00:00:00.1234567Z") is ApiResult.Transport)
-        }
-    }
-    @Test fun `stale writes stay conflicts and malformed save responses stay unknown`() = runTest {
-        val request = WebSiteDraft.from(WebPublishingWire.site(WEB_SITE)).request()!!
+    @Test fun `conflicts and ambiguous responses remain distinguishable`() = runTest {
         serve(409, """{"problemCode":"webserver.site_changed"}""") { url, _ ->
-            assertEquals("webserver.site_changed", (RelaxKonApi("test", "test").saveWebServerSite(url, "token", "nginx", request) as ApiResult.Problem).code)
+            assertEquals("webserver.site_changed", (api.commitPublication(url, "token", review) as ApiResult.Problem).code)
         }
-        serve(200, "{}") { url, _ -> assertTrue(RelaxKonApi("test", "test").saveWebServerSite(url, "token", "nginx", request) is ApiResult.Transport) }
+        serve(200, "{}") { url, _ -> assertTrue(api.commitPublication(url, "token", review) is ApiResult.Transport) }
+        assertTrue(runCatching { review.copy(expiry = 1).commit() }.isFailure)
     }
 }

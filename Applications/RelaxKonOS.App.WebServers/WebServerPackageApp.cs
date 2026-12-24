@@ -13,7 +13,7 @@ namespace RelaxKonOS.App.WebServers;
 public sealed class WebServerPackageApp : IExternalRemoteApplication
 {
     public ApplicationManifest Manifest { get; } = new(new AppId("relaxkonos.webservers"),
-        "Web Server Manager", "1.1.0", "🌐", "Manage web servers on the RelaxKonOS Server",
+        "Web Server Manager", "1.2.0", "🌐", "Manage web servers on the RelaxKonOS Server",
         [AppPermissions.ServerWebServersRead, AppPermissions.ServerWebServersManage, AppPermissions.ServerComponentsRead,
             AppPermissions.ServerCertificatesRead, AppPermissions.ServerFilesRead],
         ServerRequirements: new ApplicationServerRequirements(Capabilities: [ServerCapabilities.WebServer]),
@@ -94,6 +94,19 @@ public sealed class WebServerPackageApp : IExternalRemoteApplication
         owner = existing ?? context.Windows.ShowWindow(title, workspace, new Rect(70, 55, 1080, 680), Manifest.IconGlyph);
         if (existing is not null) owner.Window.View.Content = workspace;
         workspace.AttachWindowHeader(owner.Window);
+        bool CanRead() => !owner.Closed.IsCancellationRequested && connection.IsCurrent
+            && context.Permissions.IsGranted(AppPermissions.ServerWebServersRead);
+        NativeSitesViewModel? native = null;
+        if (context.NativeWebSites is { } createNative)
+        {
+            native = new NativeSitesViewModel(context.SystemLanguage, CanRead,
+                () => CanRead() && context.Permissions.IsGranted(AppPermissions.ServerWebServersManage),
+                createNative(owner), TimeProvider.System);
+            workspace.AttachNativeSites(native);
+            context.SystemLanguage.LanguageChanged += UpdateLanguage;
+        }
+        void UpdateLanguage(object? sender, SystemLanguageChangedEventArgs args) => native?.RefreshLanguage();
+
         model.Reopen = () => Relaunch(context, owner);
         model.ConfirmSiteDeletionAsync = (title, message) => owner.ConfirmAsync(title, message, Text("webservers.site.delete"));
         model.ConfirmServiceActionAsync = (action, message) => owner.ConfirmAsync(action, message, action);
@@ -113,6 +126,9 @@ public sealed class WebServerPackageApp : IExternalRemoteApplication
         var refreshing = false;
         timer.Tick += async (_, _) =>
         {
+            if (!CanRead()) native?.Clear();
+            else if (!context.Permissions.IsGranted(AppPermissions.ServerWebServersManage) && native?.Editor != null)
+                native.RefreshLanguage();
             if (refreshing || !connection.IsCurrent) return;
             refreshing = true;
             try { await model.SynchronizeCurrentNginxAsync(); }
@@ -121,6 +137,8 @@ public sealed class WebServerPackageApp : IExternalRemoteApplication
         owner.Closed.Register(() =>
         {
             timer.Stop();
+            context.SystemLanguage.LanguageChanged -= UpdateLanguage;
+            native?.Dispose();
             model.Dispose();
         });
         timer.Start();
@@ -143,6 +161,8 @@ public sealed class WebServerPackageApp : IExternalRemoteApplication
             {
                 await owner.ShowDialogAsync<bool>(Text(edit ? "webservers.site.edit" : "webservers.site.new"), dialog =>
                 {
+                    model.ConfirmPublicationAsync = message => owner.ConfirmNestedAsync(dialog,
+                        Text("webservers.site.publication_title"), message, Text("webservers.site.dialog.save_apply"));
                     model.CloseSiteEditorAsync = () => { dialog.Close(true); return Task.CompletedTask; };
                     model.ShowSiteSaveErrorAsync = message => dialog.ShowDialogAsync<bool>(
                         Text("webservers.site.save_error.title"), error => new WebServerSiteSaveErrorDialogView(context.SystemLanguage, message, () => error.Close(true)),
@@ -153,6 +173,7 @@ public sealed class WebServerPackageApp : IExternalRemoteApplication
             finally
             {
                 model.EndSiteEditing();
+                model.ConfirmPublicationAsync = null;
                 model.CloseSiteEditorAsync = null;
                 model.ShowSiteSaveErrorAsync = null;
             }

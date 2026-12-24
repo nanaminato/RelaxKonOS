@@ -78,7 +78,10 @@
     <string name="websites_site_ipv6">启用 IPv6 监听</string>
     <string name="websites_site_key_path">服务器私钥文件（合并 PEM 可不填）</string>
     <!-- BP03 general site management -->
-    <string name="websites_site_manager">站点管理</string>
+    <string name="websites_site_manager">发布记录</string>
+    <string name="nginx_publication_drift">无法核实原生配置，发布记录只读。</string>
+    <string name="nginx_publication_wait">等待有效评审。如评审失败或过期，请关闭后刷新。</string>
+    <string name="nginx_publication_deadline">请在 %1$s 前确认。将验证并重载 Nginx。</string>
     <string name="websites_site_name">站点名称</string>
     <string name="websites_site_pending">待核实的站点请求：%1$s / %2$s</string>
     <string name="websites_site_port">端口（1–65535）</string>

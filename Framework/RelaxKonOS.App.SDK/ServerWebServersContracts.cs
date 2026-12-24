@@ -31,7 +31,7 @@ public interface IServerWebServers
     Task<WebServerOperationDto?> ReloadAsync(string id, CancellationToken cancellationToken = default);
     Task<WebServerOperationDto?> GetOperationAsync(Guid operationId, CancellationToken cancellationToken = default);
     Task<WebServerOperationDto?> CancelOperationAsync(Guid operationId, CancellationToken cancellationToken = default);
-    Task<IReadOnlyList<WebServerSiteDto>?> ListSitesAsync(string id, CancellationToken cancellationToken = default);
-    Task<WebServerSiteDto?> UpsertSiteAsync(string id, UpsertWebServerSiteRequest request, CancellationToken cancellationToken = default);
-    Task DeleteSiteAsync(string id, string siteId, DeleteWebServerSiteRequest request, CancellationToken cancellationToken = default);
+    Task<NginxPublicationRecords?> ListPublicationsAsync(string id, CancellationToken cancellationToken = default);
+    Task<NginxPublicationReview?> PreviewPublicationAsync(string id, NginxPublicationIntent request, CancellationToken cancellationToken = default);
+    Task<NginxPublicationResult?> CommitPublicationAsync(string id, NginxPublicationCommit request, CancellationToken cancellationToken = default);
 }

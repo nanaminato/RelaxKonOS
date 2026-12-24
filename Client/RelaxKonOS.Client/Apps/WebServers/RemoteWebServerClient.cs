@@ -56,33 +56,12 @@ public sealed class RemoteWebServerClient(HttpClient http, IAuthSession session)
     public Task<WebServerOperationDto?> CancelOperationAsync(Guid operationId, CancellationToken cancellationToken = default)
         => SendAsync<WebServerOperationDto?>(HttpMethod.Post, WebServerApiRoutes.CancelOperation.Replace("{operationId}", operationId.ToString("N")), null, NewKey(), cancellationToken);
 
-    public Task<IReadOnlyList<WebServerSiteDto>?> ListSitesAsync(string id, CancellationToken cancellationToken = default)
-        => SendAsync<IReadOnlyList<WebServerSiteDto>?>(HttpMethod.Get, WebServerApiRoutes.Sites.Replace("{id}", WebUtility.UrlEncode(id)), null, null, cancellationToken);
-
-    public async Task<WebServerSiteDto?> UpsertSiteAsync(string id, UpsertWebServerSiteRequest request, CancellationToken cancellationToken = default)
-    {
-        try
-        {
-            return await SendAsync<WebServerSiteDto?>(HttpMethod.Post, WebServerApiRoutes.Sites.Replace("{id}", WebUtility.UrlEncode(id)), request, NewKey(), cancellationToken);
-        }
-        catch (WebServerApiException exception) when (exception.StatusCode == HttpStatusCode.Conflict && exception.ProblemCode == "webserver.http_409")
-        {
-            // A 409 is the API's conflict status for site creation. Keep the user-facing error
-            // useful even if an intermediary stripped the server's JSON problemCode body.
-            throw new WebServerApiException("webserver.site_conflict", exception.StatusCode??HttpStatusCode.NoContent);
-        }
-    }
-
-    public async Task DeleteSiteAsync(string id, string siteId, DeleteWebServerSiteRequest deletion, CancellationToken cancellationToken = default)
-    {
-        if (session.State != AuthSessionState.Authenticated || session.Tokens is null || session.EffectiveBaseUrl is null)
-            throw new InvalidOperationException("RelaxKonOS session is not authenticated.");
-        using var request = new HttpRequestMessage(HttpMethod.Delete, new Uri(new Uri(session.EffectiveBaseUrl), WebServerApiRoutes.SiteById.Replace("{id}", WebUtility.UrlEncode(id)).Replace("{siteId}", WebUtility.UrlEncode(siteId)).TrimStart('/')))
-        { Content = JsonContent.Create(deletion, options: RelaxKonOsJsonOptions.Default) };
-        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", session.Tokens.AccessToken);
-        using var response = await http.SendAsync(request, cancellationToken);
-        if (!response.IsSuccessStatusCode) throw new WebServerApiException(await ReadProblemCodeAsync(response, cancellationToken) ?? FallbackProblemCode(response.StatusCode), response.StatusCode);
-    }
+    public Task<NginxPublicationRecords?> ListPublicationsAsync(string id, CancellationToken cancellationToken = default) =>
+        SendAsync<NginxPublicationRecords?>(HttpMethod.Get, WebServerApiRoutes.Publications.Replace("{id}", WebUtility.UrlEncode(id)), null, null, cancellationToken);
+    public Task<NginxPublicationReview?> PreviewPublicationAsync(string id, NginxPublicationIntent request, CancellationToken cancellationToken = default) =>
+        SendAsync<NginxPublicationReview?>(HttpMethod.Post, WebServerApiRoutes.PublicationReview.Replace("{id}", WebUtility.UrlEncode(id)), request, null, cancellationToken);
+    public Task<NginxPublicationResult?> CommitPublicationAsync(string id, NginxPublicationCommit request, CancellationToken cancellationToken = default) =>
+        SendAsync<NginxPublicationResult?>(HttpMethod.Post, WebServerApiRoutes.PublicationCommit.Replace("{id}", WebUtility.UrlEncode(id)), request, null, cancellationToken);
 
     private static string NewKey() => Guid.NewGuid().ToString("N");
 

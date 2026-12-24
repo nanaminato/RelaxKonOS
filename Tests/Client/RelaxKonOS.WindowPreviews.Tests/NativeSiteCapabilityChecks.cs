@@ -87,7 +87,17 @@ internal static class NativeSiteCapabilityChecks
         var api = new NativeWebSitesCapability(app, permissions, new ExternalServerConnection(memory.Capture(auth)),
             http, broker, files, owner);
         Reject<UnauthorizedAccessException>(() => api.ListSitesAsync(instance, default));
+        Reject<UnauthorizedAccessException>(() => api.ListInstancesAsync(default));
         permissions.Granted.Add(AppPermissions.ServerWebServersRead);
+        var inventory = new Observation<WebServerInstanceItem>(ObservationSummary.Create(DateTimeOffset.UtcNow,
+            [new("nginx.instances", ObservationSourceStatus.Succeeded, [])]),
+            [new(instance, ["Service"], false, WebServerProcessState.Running, [])]);
+        wire.Reply = message => message.RequestUri!.AbsolutePath == WebServerApiRoutes.Native && message.Method == HttpMethod.Get
+            ? Reply(inventory) : throw new Exception("Native inventory route mismatch.");
+        if (api.ListInstancesAsync(default).GetAwaiter().GetResult().Items.Single().InstanceRef != instance)
+            throw new Exception("Native instance lost.");
+        wire.Reply = _ => Reply(inventory with { Items = [inventory.Items.Single(), inventory.Items.Single()] });
+        Reject<InvalidDataException>(() => api.ListInstancesAsync(default));
         Reject<UnauthorizedAccessException>(() => api.PreviewSiteChangeAsync(instance, intent, default));
         permissions.Granted.Add(AppPermissions.ServerWebServersManage);
         Task<SiteDirectoryReference?> Pick() => api.ChooseDirectoryAsync(instance, "Choose", default);
@@ -123,7 +133,7 @@ internal static class NativeSiteCapabilityChecks
         wire.Reply = message =>
         {
             var sent = message.Content!.ReadFromJsonAsync<ApplySiteChangeRequest>(RelaxKonOsJsonOptions.Default).GetAwaiter().GetResult();
-            if (message.Method != HttpMethod.Delete || message.RequestUri!.AbsolutePath != WebServerApiRoutes.SiteById
+            if (message.Method != HttpMethod.Delete || message.RequestUri!.AbsolutePath != WebServerApiRoutes.NativeSiteById
                 .Replace("{id}", instance).Replace("{siteId}", site) || sent != request) throw new Exception("Changed delete intent.");
             return ++calls == 1 ? Reply(new { problemCode = "webserver.elevation_required" }, HttpStatusCode.Forbidden) : Reply(result);
         };

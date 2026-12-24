@@ -11,6 +11,10 @@ internal static class NativeSitesChecks
 {
     private sealed class Sites(Func<string, CancellationToken, Task<WebServerSiteObservation>> read) : INativeWebSites
     {
+        public Task<Observation<WebServerInstanceItem>> ListInstancesAsync(CancellationToken ct) =>
+            Task.FromResult(new Observation<WebServerInstanceItem>(ObservationSummary.Create(DateTimeOffset.UtcNow,
+                [new("nginx.instances", ObservationSourceStatus.Succeeded, [])]),
+                [new("ni_" + new string('a', 64), ["Service"], false, WebServerProcessState.Running, [])]));
         public Task<WebServerSiteObservation> ListSitesAsync(string instanceRef, CancellationToken ct) => read(instanceRef, ct);
         public Task<SiteDirectoryReference?> ChooseDirectoryAsync(string id, string title, CancellationToken ct) => throw new NotSupportedException();
         public Task<SiteChangePreview> PreviewSiteChangeAsync(string id, SiteChangeIntent intent, CancellationToken ct) => throw new NotSupportedException();
@@ -40,6 +44,10 @@ internal static class NativeSitesChecks
             _ => Task.FromResult(Result(false))
         }), TimeProvider.System);
         var view = new NativeSitesView { DataContext = vm };
+        vm.DiscoverAsync().GetAwaiter().GetResult();
+        if (vm.SelectedInstance == null || vm.Instances.Count != 1 || vm.IsLoading ||
+            vm.Message != WebServerLocalization.Resolve(language, "webservers.native.empty"))
+            throw new InvalidOperationException("Native discovery did not open its single instance.");
         var slow = vm.SelectAsync("slow");
         vm.SelectAsync("partial").GetAwaiter().GetResult();
         delayed.SetResult(Result(false));
@@ -64,7 +72,7 @@ internal static class NativeSitesChecks
         vm.SelectAsync("partial").GetAwaiter().GetResult();
         authorized = false;
         vm.RefreshLanguage();
-        if (vm.Rows.Count != 0 || vm.Message.Length != 0) throw new InvalidOperationException("Revoked facts remain visible.");
+        if (vm.Instances.Count != 0 || vm.Rows.Count != 0 || vm.Message.Length != 0) throw new InvalidOperationException("Revoked facts remain visible.");
         Console.WriteLine("Nginx read-only client states and late results passed.");
     }
 }
