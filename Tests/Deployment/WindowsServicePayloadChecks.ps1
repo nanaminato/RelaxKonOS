@@ -41,11 +41,13 @@ $server = Join-Path $root 'server\RelaxKonOS.Server.exe'
 $helper = Join-Path $root 'privileged-helper\RelaxKonOS.PrivilegedHelper.exe'
 $guardian = Join-Path $root 'guardian\RelaxKonOS.Guardian.Agent.exe'
 Set-Fixture RelaxKonOSServer $server 101
+Set-Fixture RelaxKonOSProxyExpiry $server 104
+$script:services.RelaxKonOSProxyExpiry.PathName = '"' + $server + '" proxy-expiry-worker'
 Set-Fixture RelaxKonOSPrivilegedHelper $helper 102
 Set-Fixture RelaxKonOSGuardian $guardian 103
 Assert-WindowsDeploymentPayload $root windowsSystem 'C:\Data' $true
 Check $true 'Current system services pass.'
-foreach ($component in @('RelaxKonOSServer', 'RelaxKonOSPrivilegedHelper', 'RelaxKonOSGuardian')) {
+foreach ($component in @('RelaxKonOSServer', 'RelaxKonOSProxyExpiry', 'RelaxKonOSPrivilegedHelper', 'RelaxKonOSGuardian')) {
     $service = $script:services[$component]
     $original = $service.PathName
     $service.PathName = $original.Replace('0.1.5', 'gitfix')

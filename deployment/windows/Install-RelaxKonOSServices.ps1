@@ -227,6 +227,10 @@ if (Test-Path -LiteralPath $identityHostConfig -PathType Leaf) {
         }
     } catch { throw 'Existing host configuration could not be read; refusing to replace installation policy.' }
 }
+if ((Test-Path -LiteralPath (Join-Path $DataRoot 'server\relaxkonos.db')) -and
+    (-not $jwtSecret -or -not $observabilityInstanceId -or -not $observabilityAuditHmacKey)) {
+    throw 'Missing retained system identity. Restore the installation keys before restarting.'
+}
 if ([string]::IsNullOrWhiteSpace($jwtSecret)) {
     $jwtSecretBytes = New-Object byte[] 48
     Fill-CryptographicRandomBytes $jwtSecretBytes
@@ -331,6 +335,48 @@ if ([string]::IsNullOrWhiteSpace($serverServiceSid)) { throw "Could not resolve 
 & sc.exe config $ServerServiceName obj= 'NT AUTHORITY\LocalService' | Out-Null
 if ($LASTEXITCODE -ne 0) { throw "Could not set '$ServerServiceName' to run as LocalService (sc.exe exit code $LASTEXITCODE)." }
 
+$expiryServiceName = 'RelaxKonOSProxyExpiry'
+$expiryBinary = '"' + $ServerExecutable + '" proxy-expiry-worker'
+$expiryExisting = Get-CimInstance Win32_Service -Filter "Name='RelaxKonOSProxyExpiry'" -ErrorAction Stop
+if ($expiryExisting) {
+    $ownedPrefix = [IO.Path]::GetFullPath($InstallRoot).TrimEnd('\') + '\versions\'
+    if ($expiryExisting.PathName -notmatch '^"([^"]+)" proxy-expiry-worker$' -or
+        -not [IO.Path]::GetFullPath($Matches[1]).StartsWith($ownedPrefix, [StringComparison]::OrdinalIgnoreCase)) {
+        throw 'Proxy expiry service ownership mismatch.'
+    }
+}
+Install-OrUpdateService $expiryServiceName $expiryBinary
+& sc.exe sidtype $expiryServiceName unrestricted | Out-Null
+if ($LASTEXITCODE -ne 0) { throw 'Cannot enable proxy expiry SID.' }
+$expirySid = [regex]::Match(((& sc.exe showsid $expiryServiceName) -join " "), 'S-1-5-80-(?:\d+-){3,}\d+').Value
+if (-not $expirySid -or $expirySid -eq $serverServiceSid) { throw 'Cannot resolve a dedicated proxy expiry SID.' }
+& sc.exe config $expiryServiceName obj= 'NT AUTHORITY\LocalService' | Out-Null
+if ($LASTEXITCODE -ne 0) { throw 'Cannot configure proxy expiry service identity.' }
+$expirySecretBytes = New-Object byte[] 48
+Fill-CryptographicRandomBytes $expirySecretBytes
+$expirySecret = [Convert]::ToBase64String($expirySecretBytes)
+$expiryMac = [Security.Cryptography.HMACSHA256]::new([Convert]::FromBase64String($observabilityAuditHmacKey))
+try {
+    $expiryAuditBytes = $expiryMac.ComputeHash([Text.Encoding]::UTF8.GetBytes('RelaxKonOS.ProxyExpiry.Audit.v1'))
+} finally { $expiryMac.Dispose() }
+$expiryAudit = Join-Path $proxyData 'expiry-audit'
+$expirySettings = [ordered]@{
+    Server = @{ Mode = 'system' }
+    PrivilegedHelper = @{ PipeName = 'relaxkonos-privileged-helper-proxy-expiry'; SharedSecret = $expirySecret; UserExecutionBackend = 'disabled' }
+    Observability = @{
+        InstanceId = $observabilityInstanceId
+        LogDirectory = (Join-Path $expiryAudit 'logs')
+        AuditDatabasePath = (Join-Path $expiryAudit 'security-audit.db')
+        AuditHmacKey = [Convert]::ToBase64String($expiryAuditBytes)
+    }
+}
+$expiryConfig = Join-Path (Split-Path -Parent $ServerExecutable) 'appsettings.proxy-expiry.json'
+if (-not (Test-Path -LiteralPath $expiryConfig)) { New-Item -ItemType File -Path $expiryConfig | Out-Null }
+if ((Get-Item -LiteralPath $expiryConfig -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'Unsafe proxy expiry configuration.' }
+& icacls $expiryConfig /inheritance:r /grant:r 'SYSTEM:F' 'Administrators:F' ("*" + $expirySid + ':R') | Out-Null
+if ($LASTEXITCODE -ne 0) { throw 'Cannot protect proxy expiry configuration.' }
+[IO.File]::WriteAllText($expiryConfig, ($expirySettings | ConvertTo-Json -Depth 5), [Text.UTF8Encoding]::new($false))
+
 . (Join-Path $PSScriptRoot 'RelaxKonOSModuleHostRuntime.ps1')
 $moduleHostPolicy = Install-RelaxKonOSModuleHostRuntime (Join-Path (Split-Path -Parent $ServerExecutable) 'module-host') (Join-Path $privilegedData 'module-host') (Join-Path $serverData 'module-management\packages')
 $helperSettings = [ordered]@{
@@ -338,6 +384,7 @@ $helperSettings = [ordered]@{
     pipeName = 'relaxkonos-privileged-helper'
     sharedSecret = $helperSecret
     serverServiceSid = $serverServiceSid
+    proxyExpiry = @{ ServiceSid = $expirySid; SharedSecret = $expirySecret }
     fileAllowedRoots = @($fileAllowedRoots)
     allowedServiceIds = @($ServerServiceName, $GuardianServiceName)
     helperExecutableSha256 = (Get-FileHash -LiteralPath $PrivilegedHelperExecutable -Algorithm SHA256).Hash
@@ -361,6 +408,16 @@ if ($LASTEXITCODE -ne 0) { throw 'Unable to protect managed certificate storage.
 # diagnostics below this fixed root.  The LocalSystem Helper retains service-management rights;
 # the Server service SID needs Modify so first installation does not fail before that boundary.
 & icacls $proxyData /inheritance:r /grant:r 'SYSTEM:(OI)(CI)F' 'Administrators:(OI)(CI)F' ("*" + $serverServiceSid + ':(OI)(CI)M') | Out-Null
+if ($LASTEXITCODE -ne 0) { throw 'Cannot protect proxy root.' }
+foreach ($relative in @('state','config','state\inbound','config\inbound','expiry-audit')) {
+    $path = Join-Path $proxyData $relative
+    if (-not (Test-Path -LiteralPath $path)) { New-Item -ItemType Directory -Path $path | Out-Null }
+    $item = Get-Item -LiteralPath $path -Force
+    if (-not $item.PSIsContainer -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) { throw 'Unsafe proxy expiry directory.' }
+    if ($relative -in @('state','config')) { continue }
+    & icacls $path /grant:r ("*" + $expirySid + ':(OI)(CI)M') | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw 'Cannot grant access to proxy expiry storage.' }
+}
 & icacls $privilegedConfig /inheritance:r /grant:r 'SYSTEM:F' 'Administrators:F' | Out-Null
 Install-OrUpdateService $PrivilegedHelperServiceName ('"' + $PrivilegedHelperExecutable + '" --windows-service --config "' + $privilegedConfig + '"') -Automatic $true
 
@@ -368,12 +425,14 @@ if ($PSCmdlet.ShouldProcess('RelaxKonOS services', 'Start or restart')) {
     if ($GuardianEnabled) { Restart-Service -Name $GuardianServiceName -Force }
     Restart-Service -Name $PrivilegedHelperServiceName -Force
     Restart-Service -Name $ServerServiceName -Force
-    $startedServices = @($PrivilegedHelperServiceName, $ServerServiceName)
+    Restart-Service -Name $expiryServiceName -Force
+    $startedServices = @($PrivilegedHelperServiceName, $ServerServiceName, $expiryServiceName)
     if ($GuardianEnabled) { $startedServices += $GuardianServiceName }
     foreach ($startedService in $startedServices) { (Get-Service -Name $startedService).WaitForStatus('Running', [TimeSpan]::FromSeconds(30)) }
     Assert-WindowsServicePayload $PrivilegedHelperServiceName $PrivilegedHelperExecutable
     Assert-WindowsServicePayload $ServerServiceName $ServerExecutable
+    Assert-WindowsServicePayload $expiryServiceName $ServerExecutable
     if ($GuardianEnabled) { Assert-WindowsServicePayload $GuardianServiceName $GuardianExecutable }
 }
 
-Write-Host "Installed $GuardianServiceName, $PrivilegedHelperServiceName (LocalSystem), and $ServerServiceName (LocalService). Listening on $($serverListenUri.AbsoluteUri.TrimEnd('/'))."
+Write-Host "Installed $GuardianServiceName, $PrivilegedHelperServiceName (LocalSystem), $ServerServiceName and $expiryServiceName (LocalService). Listening on $($serverListenUri.AbsoluteUri.TrimEnd('/'))."

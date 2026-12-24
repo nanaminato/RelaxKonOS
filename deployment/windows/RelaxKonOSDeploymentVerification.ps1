@@ -22,6 +22,9 @@ function Assert-WindowsServicePayload([string] $Name, [string] $ExpectedExecutab
     if (-not $match.Success) { throw "$Name has an ambiguous service executable path. Quote paths containing spaces." }
     $configured = if ($match.Groups[1].Success) { $match.Groups[1].Value } else { $match.Groups[2].Value }
     Assert-DeploymentExecutablePath $configured $ExpectedExecutable "$Name startup configuration"
+    if ($Name -eq 'RelaxKonOSProxyExpiry' -and $command -ne ('"' + $ExpectedExecutable + '" proxy-expiry-worker')) {
+        throw 'Unexpected proxy expiry command.'
+    }
     $serviceProcessId = [int]$service.ProcessId
     $process = Get-CimInstance -ClassName Win32_Process -Filter "ProcessId=$serviceProcessId" -ErrorAction Stop
     Assert-DeploymentExecutablePath ([string]$process.ExecutablePath) $ExpectedExecutable "$Name running process"
@@ -54,6 +57,7 @@ function Assert-WindowsDeploymentPayload([string] $VersionRoot, [string] $Mode, 
     }
     if ($Mode -ne 'windowsSystem') { throw 'Unsupported Windows deployment mode.' }
     Assert-WindowsServicePayload 'RelaxKonOSServer' $server
+    Assert-WindowsServicePayload 'RelaxKonOSProxyExpiry' $server
     Assert-WindowsServicePayload 'RelaxKonOSPrivilegedHelper' (Join-Path $VersionRoot 'privileged-helper\RelaxKonOS.PrivilegedHelper.exe')
     if ($GuardianEnabled) { Assert-WindowsServicePayload 'RelaxKonOSGuardian' (Join-Path $VersionRoot 'guardian\RelaxKonOS.Guardian.Agent.exe') }
 }

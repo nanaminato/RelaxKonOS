@@ -16,7 +16,8 @@ SOURCE = (Path(__file__).resolve().parents[2] / "Client/RelaxKonOS.Client/Servic
 
 class PreviewTests(unittest.TestCase):
     def collect(self, user=False, *, escape=False, changed=False, denied=False, mounts=(), overrides=None,
-                drift=False, state_fields=None, pam=b"local", private=False, database_error=None, count=1):
+                drift=False, state_fields=None, pam=b"local", private=False, database_error=None, count=1,
+                guardian=None, pending=False, sing_box=None, proxy_state=False, pg=None, running=None):
         main = runpy.run_path(str(SOURCE))["main"]
         world = main.__globals__
         request = dict(mode="LinuxUser" if user else "LinuxSystem", id="rki-" + "1" * 32, version="v1")
@@ -36,6 +37,27 @@ class PreviewTests(unittest.TestCase):
 
         def inspect(path, operation="stat", *, owner=None, limit=262144):
             observed.append((path, operation))
+            if path in ("/var/lib/relaxkonos/postgresql-control", "/var/lib/relaxkonos/postgresql-control/state.json"):
+                if pg is None:
+                    raise FileNotFoundError
+                if operation == "stat":
+                    return SimpleNamespace(st_mode=stat.S_IFDIR | 0o700, st_uid=0)
+                return json.dumps(pg).encode()
+            if path.endswith(("/proxy/state/proxy-server.protected", "/proxy/state/proxy-server.protected.staged")):
+                if proxy_state:
+                    return SimpleNamespace(st_mode=stat.S_IFREG)
+                raise FileNotFoundError()
+            if path == "/etc/systemd/system/relaxkonos-sing-box.service":
+                raise FileNotFoundError()
+            if path.startswith("/data/guardian/state/" if user else "/data/guardian/"):
+                if not guardian or path.split("/")[-1] not in guardian:
+                    raise FileNotFoundError()
+                return guardian[path.split("/")[-1]]
+            if operation == "stat" and path.endswith(("/deployment/pending-transaction.json", "/tunnels/frpc-publication.journal.json",
+                                      "/managed-mihomo", "/databases", "/proxy-server", "/mysql", "/postgresql-control/backups",
+                                      "/mysql-control/backups", "/proxy/engines/mihomo")):
+                if not pending or path != ("/state" if user else "/data") + "/server/deployment/pending-transaction.json":
+                    raise FileNotFoundError()
             if path.endswith((".pid", ".starttime")):
                 raise FileNotFoundError()
             locator = path.endswith("roots.json")
@@ -75,10 +97,29 @@ class PreviewTests(unittest.TestCase):
         fake = SimpleNamespace(geteuid=lambda: 123, environ={"HOME": "/home/u", "XDG_STATE_HOME": "/xdg"},
                                access=lambda *args, **kwargs: True, X_OK=1)
         with patch.dict(world, inspect=inspect, os=fake, mount_boundaries=lambda: set(mounts),
-                        unit_status=lambda unit: {"LoadState": "not-found"}), \
+                        unit_status=lambda unit: {"ActiveState":"activating"} if unit == running else sing_box if unit == "relaxkonos-sing-box.service" and sing_box is not None
+                        else {"LoadState": "not-found", "ActiveState":"inactive", "MainPID":"0", "FragmentPath":""}), \
                 patch.object(sys, "stdin", io.StringIO(json.dumps(request))), contextlib.redirect_stdout(result):
             main()
         return json.loads(result.getvalue()), observed
+
+    def test_offline_job_blockers(self):
+        def blocked(grant, pending=None):
+            return self.collect(pg=dict(BackupSchedule=grant, Pending=pending))[0]["offlineJobBlocked"]
+        self.assertTrue(blocked({"Enabled": True}))
+        self.assertTrue(blocked(None, {}))
+        self.assertFalse(blocked({"Enabled": False}))
+        self.assertIsNone(blocked({}))
+        self.assertIsNone(self.collect(True)[0]["offlineJobBlocked"])
+        for job in ("postgresql-backup", "certificate-renewal"):
+            self.assertTrue(self.collect(running=f"relaxkonos-{job}.service")[0]["offlineJobBlocked"])
+
+    def test_proxy_service_registration(self):
+        self.assertTrue(self.collect(proxy_state=True)[0]["dataBlocked"])
+        self.assertFalse(self.collect()[0]["proxyServerRegistered"])
+        self.assertTrue(self.collect(sing_box={"LoadState": "loaded", "ActiveState": "inactive"})[0]["proxyServerRegistered"])
+        self.assertIsNone(self.collect(sing_box={})[0]["proxyServerRegistered"])
+        self.assertIsNone(self.collect(True, sing_box={"LoadState":"loaded"})[0]["proxyServerRegistered"])
 
     def test_user(self):
         result, observed = self.collect(True)
@@ -92,6 +133,22 @@ class PreviewTests(unittest.TestCase):
                          ("Audit", "/state/server/security-audit.db")} <= resources)
         self.assertNotIn(("/state/secrets", "stat"), observed)
         self.assertFalse(any(op == "read" and ("secrets" in path or path.endswith(".db")) for path, op in observed))
+
+    def test_guardian_and_data_preflight(self):
+        self.assertFalse(self.collect(False)[0]["guardianBusy"])
+        self.assertTrue(self.collect(False, pending=True)[0]["dataBlocked"])
+        self.assertTrue(self.collect(False, guardian={"workloads.json": b'[{}]'})[0]["guardianBusy"])
+        self.assertFalse(self.collect(True)[0]["guardianBusy"])
+        self.assertFalse(self.collect(True)[0]["dataBlocked"])
+        self.assertTrue(self.collect(True, pending=True)[0]["dataBlocked"])
+        busy = self.collect(True, guardian={"workloads.json": b'[{"name":"private-name"}]'})[0]
+        self.assertTrue(busy["guardianBusy"])
+        self.assertNotIn("private-name", json.dumps(busy))
+        self.assertIsNone(self.collect(True, guardian={"scripts.json": b'invalid'})[0]["guardianBusy"])
+        for state in ("queued", "cancelling", "running", "succeeded", "interrupted"):
+            body = json.dumps([dict(state=state)]).encode()
+            self.assertEqual(self.collect(True, guardian={"scripts.json": body})[0]["guardianBusy"],
+                             state not in ("succeeded", "interrupted"))
 
     def test_directory_snapshot(self):
         api = runpy.run_path(str(SOURCE))
@@ -165,7 +222,7 @@ class PreviewTests(unittest.TestCase):
                          dict(schemaVersion=True), dict(installationId="different"), dict(mode="system"), dict(version="v0")):
             with self.subTest(override=override):
                 result, observed = self.collect(True, overrides=override)
-                self.assertIsNone(result["manifest"])
+                self.assertIs(result["manifest"], False)
                 self.assertFalse(any(".." in path for path, _ in observed))
         with self.assertRaises(ValueError):
             self.collect(True, drift=True)
@@ -237,9 +294,15 @@ class PreviewTests(unittest.TestCase):
             return (123, "1234", "/active/server/RelaxKonOS.Server")
         with patch.dict(world, unit_status=lambda unit: sample, process_identity=identity, inspect=inspect):
             def collect(personal):
-                return api["integrations"](personal, "/state", "/active", 123)
+                return api["integrations"](personal, "/state", "/active", 123, "/data")
             self.assertTrue(collect(True)[0]["running"])
             self.assertIsNone(collect(True)[1]["associated"])
+            with patch.dict(world, process_identity=lambda pid: (123, "1234", "/data/guardian/program/RelaxKonOS.Guardian.Agent")):
+                self.assertTrue(collect(True)[1]["associated"])
+                with patch.dict(sample, FragmentPath="/etc/systemd/system/relaxkonos-guardian.service"):
+                    self.assertTrue(collect(False)[1]["associated"])
+                    with patch.dict(world, process_identity=lambda pid: (0, "1234", "/active/guardian/RelaxKonOS.Guardian.Agent")):
+                        self.assertIsNone(collect(False)[1]["associated"])
             self.assertTrue(collect(False)[0]["associated"])
             sample["ActiveState"] = "inactive"
             self.assertFalse(collect(False)[0]["running"])

@@ -1,0 +1,134 @@
+"""Only run inside the disposable boot created by linux_system_guardian_boot.sh."""
+import json
+import os
+from pathlib import Path
+import re
+import socket
+import struct
+import subprocess
+import time
+import uuid
+
+
+assert Path('/run/systemd/container').read_text().strip() == 'systemd-nspawn'
+assert {item[1] for item in socket.if_nameindex()} == {'lo'}
+assert Path('/usr/local').samefile('/opt/local') and not any(Path('/usr/local').iterdir())
+bundle, = [file.parent for file in Path('/opt/bundle').rglob('manifest.json')
+           if (file.parent/'deployment/bootstrap/install-relaxkonos.sh').is_file()]
+program = Path('/opt/relaxkonos')
+data = Path('/var/lib/relaxkonos')
+assert not program.exists() and not data.exists()
+guardian = data/'guardian'
+marker = Path('/etc/relaxkonos/guardian.detached')
+home = Path('/home/rktest')
+heartbeat = home/'beats'
+
+
+def run(script, *args, expect=0):
+    result = subprocess.run(['bash', bundle/'deployment/bootstrap'/script, '--non-interactive', *args],
+                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=100, text=True)
+    if result.returncode != expect:
+        for line in result.stdout.splitlines()[-12:]:
+            if not re.search('secret|password|token|key|credential|authorization', line, re.I):
+                print(line[:180])
+        raise AssertionError((script, result.returncode, expect))
+
+
+def pid(service):
+    return int(subprocess.check_output(['systemctl', 'show', 'relaxkonos-' + service + '.service',
+                                        '-p', 'MainPID', '--value']))
+
+
+def install(port=5000, expect=0):
+    run('install-relaxkonos.sh', '--mode', 'system', '--bundle', str(bundle), '--network', 'local',
+        '--server-port', str(port), '--file-access', 'restricted', '--administrator-file-access', 'restricted',
+        '--root-file-access', 'restricted', '--guardian-enabled', 'true', '--auto-start', 'true', expect=expect)
+    if expect:
+        return
+    assert not marker.exists() and pid('server') and pid('guardian')
+    return json.loads((data/'install-state.json').read_bytes())['installationId']
+
+
+def remove(*options, expect=0):
+    run('uninstall-relaxkonos.sh', '--expected-installation-id', identity, *options, expect=expect)
+
+
+def request(command, **fields):
+    with socket.socket(socket.AF_UNIX) as channel:
+        channel.settimeout(8)
+        channel.connect('/tmp/CoreFxPipe_relaxkonos-guardian')
+        assert struct.unpack('3i', channel.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, 12))[:2] == (agent, 0)
+        message = dict(sharedSecret=secret, command=command, correlation=dict(correlationId=str(uuid.uuid4())), **fields)
+        channel.sendall(json.dumps(message).encode() + b'\n')
+        response = json.loads(channel.makefile('rb').readline(1048576))
+        assert response['success'], (command, response.get('problemCode'))
+
+
+def check_beats():
+    assert pid('guardian') == agent and Path(f'/proc/{agent}/exe').samefile(guardian/'program/RelaxKonOS.Guardian.Agent')
+    initial = heartbeat.stat().st_size if heartbeat.exists() else 0
+    for _ in range(80):
+        if heartbeat.exists() and heartbeat.stat().st_size > initial + 24:
+            break
+        time.sleep(.1)
+    assert heartbeat.stat().st_size > initial + 24 and len(set(heartbeat.read_text().splitlines())) == 1
+
+
+identity = install()
+agent = pid('guardian')
+core = pid('server')
+secret = dict(line.split('=', 1) for line in Path('/etc/relaxkonos/guardian.env').read_text().splitlines())[
+    'RELAXKONOS_GUARDIAN_SHARED_SECRET']
+print('PASS release installation and independent systemd Agent')
+runner = home/'worker.py'
+runner.write_text('import os,time\nassert os.getuid()==1100\nassert not any(k.startswith(("RELAXKONOS_GUARDIAN_",'
+                  '"Jwt__","GuardianAgent__","Observability__")) for k in os.environ)\n'
+                  'for _ in range(2400):\n with open("beats","a") as f: print(os.getpid(),file=f)\n time.sleep(.15)\n')
+launch = dict(executablePath='/usr/bin/python3', workingDirectory=str(home), runAs='rktest', runAsIdentity='1100')
+request('upsert', definition=dict(id='dependent', name='Dependent', arguments=[str(program/'current')], **launch))
+remove('--keep-guardian', expect=66)
+assert pid('server') == core and pid('guardian') == agent and not marker.exists()
+request('delete', workloadId='dependent')
+request('upsert', definition=dict(id='clock', name='Clock', arguments=[str(runner)], enabledOnBoot=True, **launch))
+request('start', workloadId='clock')
+check_beats()
+remove(expect=66)
+remove('--keep-guardian', '--remove-components', 'frp', expect=66)
+assert pid('server') == core and not marker.exists()
+print('PASS dependent workload, implicit stop and mixed removal blocked before service stop')
+unit = Path('/etc/systemd/system/relaxkonos-guardian.service')
+original = unit.read_bytes()
+unit.write_bytes(original + b'# unexpected drift\n')
+subprocess.run(['systemctl', 'daemon-reload'], check=True)
+remove('--keep-guardian', expect=66)
+assert pid('server') == core and not marker.exists()
+unit.write_bytes(original)
+subprocess.run(['systemctl', 'daemon-reload'], check=True)
+print('PASS changed systemd unit blocked before service stop')
+for purge in (False, True):
+    old = identity
+    remove('--keep-guardian', *(['--remove-data'] if purge else []))
+    assert not program.exists() and marker.is_file() and not Path('/etc/relaxkonos/server.env').exists()
+    assert (data/'install-state.json').exists() != purge
+    if purge:
+        assert list(data.iterdir()) == [guardian]
+    check_beats()
+    if not purge:
+        time.sleep(51)
+        assert not program.exists() and pid('server') == 0
+        check_beats()
+        print('PASS workload continued across three watchdog intervals')
+    else:
+        install(5001, expect=66)
+        assert marker.exists() and not os.path.lexists(program/'current')
+        check_beats()
+        print('PASS changed endpoint rejected before activation')
+    identity = install()
+    assert (identity != old) == purge and core != pid('server')
+    check_beats()
+    print('PASS reattach running workload and Agent, purge =', purge)
+request('stop', workloadId='clock')
+request('delete', workloadId='clock')
+remove('--remove-data')
+assert not data.exists() and not program.exists() and not marker.exists()
+print('PASS independent system Guardian')

@@ -96,19 +96,25 @@ dotnet run --project ./deployment/packaging/RelaxKonOS.ReleaseVerifier -- verify
 
 Linux 系统模式在未上传新发布包的维护操作中，从 `/opt/relaxkonos/current/deployment/bootstrap/` 读取当前版本的安装和卸载引擎。桌面端必须同时核对操作终态回执及随后读取的宿主状态：失败回执显示实际失败原因；卸载只有在操作成功且状态确认 `installed=false` 时显示成功，保留数据不等于仍然安装。
 
+Linux 系统版自动启动同时启用 `relaxkonos-certificate-renewal.timer`。停服时的续期前提与暂停办法见[证书管理器](../docs/applications/RelaxKonOS.CertificateManager.md#linux-系统版停服期间续期)。同时启用 `relaxkonos-postgresql-backup.timer`，每 5 分钟检查[已授权的 PostgreSQL 计划](../docs/applications/RelaxKonOS.DatabaseManager.Design.md#42-自动停机恢复点与保留策略)。两项任务和 Core 共用独占锁。升级和卸载会拒绝中断正在运行的离线服务。
+
+Linux 系统版的 `relaxkonos-proxy-expiry.service` 和 Windows 系统版的 `RelaxKonOSProxyExpiry` 随安装、升级与卸载管理，单独停止 Server 不会停止凭据到期检查。Windows 使用 LocalService、单独的服务 SID 和专用 Helper 管道。Linux 和 Windows 系统版卸载前均检查受管 sing-box 服务注册，存在时保留数据和清空数据均被阻断，避免失去凭据到期检查。个人版不接管系统服务。
+
 默认系统卸载保留组件的二进制、配置、托管标记、数据库、共享所有权记录和 Guardian 定义。Windows Nginx、Mihomo、FRP 使用独立 SCM 服务；Linux FRP 使用独立 systemd unit。卸载 Server/Guardian/Helper 不停止这些独立组件，原路径重装按持久化托管记录和实际服务状态恢复管理。
 
-Linux Mihomo 保留 systemd 策略和 `/etc/relaxkonos/proxy/`，重装不擅自启动或重启组件。Nginx 和 SMB 的系统服务、配置与共享保持原状。当前仍须保留原数据根；删除数据走完整组件清理流程，选择性卸载界面另行实施。
+Linux Mihomo 保留 systemd 策略和 `/etc/relaxkonos/proxy/`，重装不擅自启动或重启组件。Nginx 和 SMB 的系统服务、配置与共享保持原状。卸载时可以保留平台数据，也可以显式请求清空。平台数据与第三方组件分开选择。
 
 保留数据卸载把系统部署配置存入数据根的受保护 `deployment/` 目录，原路径重装复用其中的 JWT 密钥、审计实例标识和审计签名密钥。Windows 删除程序目录前显式断开指向持久化 Server 数据的 junction。数据保护密钥仍由原服务账户的宿主 Data Protection 提供者保管；不要删除或更换服务账户及其密钥目录。组件现有状态查询核对实际运行时、Nginx 托管标记和 SMB 所有权，保留记录不代表进程仍在运行。Mihomo 和 Nginx 的固定宿主路径是特权操作契约的一部分，不随自定义通用数据根移动。
 
-`--remove-data` / `-RemoveData` 现在先停止 Server 和 Guardian，再通过已安装 Server 的本地维护入口顺序清理 SMB、Nginx、FRP、Mihomo；Helper 保持可用直到清理成功。Windows 仍需同时指定 `-ConfirmRemoveData`。
+`--remove-data` / `-RemoveData` 仅请求删除平台数据。Windows 仍需同时指定 `-ConfirmRemoveData`。Windows 数据目录内存在受保护的入站状态、暂存文件、授权头或归属待核实的 managed-mihomo 目录时，会阻止清空。
 
-受管理 Nginx 使用已有卸载器；接管的系统 Nginx 仅撤销受管理站点和集成锚点，保留系统安装及其他站点。SMB 仅删除核验所有权和快照一致的共享，不删除共享目录中的文件，也不卸载宿主 SMB/Samba。共享路径若与待删除数据根重叠，则中止卸载，需先迁出共享数据。个人 Windows 安装仅清理本安装的组件，跳过系统 SMB 与其他 Nginx 实例。
+`--remove-components` / `-RemoveComponents` 单独指定要清理的组件。系统版依次处理所选的 SMB、Nginx、FRP、Mihomo。先停 Server 和 Guardian，保留 Helper，Windows 使用安装记录指定版本的 Server 执行本地维护。发现未选中的 Mihomo 运行记录或版本文件嵌套在待删除数据根下时，停服前阻断。选择 Mihomo 仍须通过归属检查，维护进程不会删除无法核实的运行时。
 
-任何组件清理失败、标记损坏、共享外部修改、Server 无法停止或维护入口缺失，都中止卸载并保留程序、Helper 和数据。失败前已完成的清理不会回滚，停止的 Server 也不会自动重启；修复冲突后可重试卸载，或手动启动 Server 继续维护。清理回执保存在 `server/deployment/component-cleanup.json`；全部清理成功后，卸载器将回执复制到 Linux `/var/lib/relaxkonos-deployment/component-cleanup.json` 或 Windows `%ProgramData%\RelaxKonOS-Deployment\component-cleanup.json`（个人安装使用 `%LOCALAPPDATA%`），然后删除程序和数据。默认不删除数据的卸载行为不变。
+受管理 Nginx 使用已有卸载器。系统 Nginx 的集成锚点和共享路径需要独立核查。维护入口检查 SMB 共享与数据根是否重叠，不删除共享目录中的文件，也不卸载宿主 SMB/Samba。共享路径若与待删除数据根重叠，则中止卸载，需先迁出共享数据。个人 Windows 安装仅清理本安装的组件，跳过系统 SMB 与其他 Nginx 实例。
 
-部署行为验证可运行 `python Tests/Deployment/retained_component_checks.py` 和 Windows 下的 `Tests/Deployment/RetainedWindowsComponentChecks.ps1`、`Tests/Deployment/ManagedWindowsCleanupChecks.ps1`；清理中止及回执验证使用 Server 测试工程的 `--managed-component-cleanup-only`。
+任何组件清理失败、标记损坏、共享外部修改、Server 无法停止或维护入口缺失，都中止卸载并保留程序、Helper 和数据。失败前已完成的清理不会回滚，停止的 Server 也不会自动重启；修复冲突后可重试卸载，或手动启动 Server 继续维护。清理回执保存在 `server/deployment/component-cleanup.json`；全部清理成功后，卸载器将回执复制到 Linux `/var/lib/relaxkonos-deployment/component-cleanup.json` 或 Windows `%ProgramData%\RelaxKonOS-Deployment\component-cleanup.json`（个人安装使用 `%LOCALAPPDATA%`），之后移除程序，并按原选择决定是否清空平台数据。
+
+部署行为验证可在支持用户命名空间且安装 bubblewrap 的 Linux 上运行 `python3 Tests/Deployment/retained_component_checks.py` 和 Windows 下的 `Tests/Deployment/RetainedWindowsComponentChecks.ps1`、`Tests/Deployment/ManagedWindowsCleanupChecks.ps1`；清理中止及回执验证使用 Server 测试工程的 `--managed-component-cleanup-only`。
 
 本地维护入口 `--maintenance=remove-managed-components --maintenanceDataRoot <已核验数据根>` 不启动 HTTP 服务，仅允许 root/管理员或已配置的 Windows 个人安装所有者执行，必须在原 Server 已停止且原部署配置与 Helper 仍可用时运行。
 

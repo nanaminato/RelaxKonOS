@@ -359,7 +359,10 @@ parse_request() {
   if [[ "$options_auto_start" != null && ( $kind != install && $kind != configure || $options_mode == linuxUser ) ]]; then launcher_fail invalid_request "Automatic startup requires system install or configure"; fi
   options_guardian_enabled=$(json_literal guardianEnabled)
   case "$options_guardian_enabled" in true|false|null) ;; *) launcher_fail invalid_request "guardianEnabled must be a boolean or null" ;; esac
-  if [[ "$options_guardian_enabled" != null && $kind != install && $kind != configure ]]; then launcher_fail invalid_request "Guardian selection requires install or configure"; fi
+  if [[ "$options_guardian_enabled" != null && $kind != install && $kind != configure ]]; then
+    [[ $kind == uninstall && ( $options_mode == linuxUser || $options_mode == linuxSystem ) && $options_guardian_enabled == true && -z $options_remove_components ]] ||
+      launcher_fail invalid_request "Keeping Guardian requires a Linux uninstall without component removal"
+  fi
   if [[ $kind == configure && ( -z $options_server_port || $(json_literal confirmed) != true ) ]]; then launcher_fail invalid_request "Configure requires port and confirmation"; fi
   options_file_access=$(json_text fileAccess)
   options_certificate_mode=$(json_text certificateMode)

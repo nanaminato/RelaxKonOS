@@ -617,7 +617,7 @@ function Get-ModeDataRoot([string] $Mode) {
 
 function Get-ModeServiceNames([string] $Mode) {
     if ($Mode -eq 'windowsSystem') {
-        $names = @('RelaxKonOSServer', 'RelaxKonOSPrivilegedHelper')
+        $names = @('RelaxKonOSServer', 'RelaxKonOSProxyExpiry', 'RelaxKonOSPrivilegedHelper')
         if (Get-StateFlag (Read-InstallState (Get-ModeInstallState $Mode)) 'guardianEnabled') { $names += 'RelaxKonOSGuardian' }
         return $names
     }

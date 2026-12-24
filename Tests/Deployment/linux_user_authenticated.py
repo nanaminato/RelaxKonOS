@@ -1,0 +1,426 @@
+"""Exercise a disposable User Mode installation through its real HTTP pipeline.
+Called by linux_user_stateless_acceptance.sh. The test account password arrives
+only on stdin. Verify the Unix peer before sending authentication material.
+"""
+import base64
+import hashlib
+import http.client
+import json
+import os
+from pathlib import Path
+import pwd
+import re
+import signal
+import socket
+import struct
+import subprocess
+import sys
+import time
+import urllib.parse
+import uuid
+
+state, data, work = map(Path, sys.argv[1:4])
+server = int((state / "run/server.pid").read_text())
+assert Path(f"/proc/{server}/exe").samefile(data / "server/current/server/RelaxKonOS.Server")
+token = None
+
+
+def request(path, method="GET", body=None, expected=200, headers=None, raw=False):
+    with socket.socket(socket.AF_UNIX) as conn:
+        conn.settimeout(30)
+        conn.connect(str(state / "run/server.sock"))
+        assert struct.unpack("3i", conn.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, 12))[:2] == (server, os.getuid())
+        client = http.client.HTTPConnection("localhost")
+        client.sock = conn
+        options = dict(headers or {})
+        if token:
+            options["Authorization"] = "Bearer " + token
+        if body is not None:
+            options.setdefault("Content-Type", "application/json")
+        client.request(method, path, body, options)
+        response = client.getresponse()
+        content = response.read(4194304)
+        if response.status not in (expected if isinstance(expected, tuple) else (expected,)):
+            raise RuntimeError(f"{method} {path.split('?')[0]} HTTP {response.status}, expected {expected}")
+        if raw or not content or response.status >= 400:
+            return content
+        return json.loads(content)
+
+
+def api(route, method="GET", body=None, expected=200, headers=None, raw=False):
+    return request("/api/v1.0/" + route, method, None if body is None else json.dumps(body), expected, headers, raw)
+
+
+class Terminal:
+    """SignalR JSON over long polling. All requests use the verified local socket."""
+    def __init__(self):
+        root = "/hubs/terminals"
+        negotiation = request(root + "/negotiate?negotiateVersion=1", "POST")
+        self.path = root + "?" + urllib.parse.urlencode({"id": negotiation["connectionToken"]})
+        self.output = bytearray()
+
+    def __enter__(self):
+        assert request(self.path, raw=True) == b""
+        self.send(dict(protocol="json", version=1))
+        assert self.receive() == [{}]
+        return self
+
+    def __exit__(self, *args):
+        request(self.path, "DELETE", expected=(200, 202), raw=True)
+
+    def send(self, value):
+        payload = json.dumps(value).encode() + b"\x1e"
+        request(self.path, "POST", payload, headers={"Content-Type": "text/plain;charset=UTF-8"}, raw=True)
+
+    def receive(self):
+        raw = request(self.path, raw=True)
+        messages = [json.loads(part) for part in raw.split(b"\x1e") if part]
+        for item in messages:
+            if item.get("type") == 1 and item["target"] == "OnOutput":
+                self.output.extend(base64.b64decode(item["arguments"][0], validate=True))
+        return messages
+
+    def invoke(self, name, *args):
+        tag = uuid.uuid4().hex
+        self.send(dict(type=1, invocationId=tag, target=name, arguments=args))
+        end = time.monotonic() + 30
+        while time.monotonic() < end:
+            for item in self.receive():
+                if item.get("type") == 3 and item["invocationId"] == tag:
+                    if "error" in item:
+                        reason = re.sub(r"[^a-zA-Z0-9._: -]", " ", item["error"])
+                        reason = re.sub(r"[a-zA-Z0-9_-]{24,}", "[filtered]", reason)
+                        raise RuntimeError(f"Terminal {name} invocation failed: {reason[:220]}")
+                    return item.get("result")
+        raise TimeoutError(name)
+
+    def verify_output(self, marker):
+        end = time.monotonic() + 30
+        while marker not in self.output and time.monotonic() < end:
+            self.receive()
+        assert marker in self.output
+
+
+def check_terminal(folder):
+    # Print split strings so that terminal input echo cannot satisfy the check.
+    suffix = uuid.uuid4().hex
+    marker = ("rk_recovery_" + suffix).encode()
+    with Terminal() as first:
+        started = first.invoke("Start", dict(columns=80, rows=24, widthPixels=0, heightPixels=0,
+                                             shell=None, workingDirectory=str(folder)), None)
+        sid = started["sessionId"]
+        assert sid and started["created"]
+        first.invoke("Input", base64.b64encode(f"printf '%s%s\\n' rk_recovery_ {suffix}\n".encode()).decode())
+        first.verify_output(marker)
+    with Terminal() as resumed:
+        assert any(s["sessionId"] == sid and not s["hasExited"] for s in resumed.invoke("ListSessions"))
+        attached = resumed.invoke("AttachExisting", sid)
+        assert attached["sessionId"] == sid and not attached["created"]
+        resumed.verify_output(marker)
+        resumed.invoke("Resize", 90, 30, 0, 0)
+        resumed.invoke("Input", base64.b64encode(f"printf '%s%s\\n' rk_resumed_ {suffix}\n".encode()).decode())
+        resumed.verify_output(("rk_resumed_" + suffix).encode())
+        resumed.invoke("CloseSession", sid)
+        assert all(s["sessionId"] != sid for s in resumed.invoke("ListSessions"))
+    print("PASS Terminal PTY disconnect, reattach, output replay, resize, input and close", flush=True)
+
+
+user = pwd.getpwuid(os.getuid()).pw_name
+restoring = sys.argv[4] == "restore"
+if restoring:
+    os.lseek(8, 0, os.SEEK_SET)
+    token, old_workspace, initial_language = json.loads(os.read(8, 65536))
+    os.ftruncate(8, 0)
+    os.close(8)
+    assert token
+    api("auth/me", expected=401)
+    token = None
+print("Ready for private PAM input", flush=True)
+login = api("auth/login", "POST", dict(identifier=user, password=sys.stdin.readline().rstrip("\r\n"),
+                                       clientPlatform="linux", deviceName="Acceptance", clientVersion="1.0"))
+token = login["tokens"]["accessToken"]
+workspace = login["workspace"]["id"]
+subject = login["user"]["id"]
+del login
+assert token and api("auth/me")
+print("PASS authenticated User Mode session", flush=True)
+if sys.argv[4] in ("alerts", "outage"):
+    rows = api("event-alerts/events?type=guardian.workload_failed")["items"]
+    assert len(rows) == 2 and {row["problemCode"] for row in rows} == {
+        "guardian.workload_failed", "guardian.workload_recovered"}
+    alerts = [row for row in api("event-alerts/alerts")["items"] if row["type"] == "guardian.workload_failed"]
+    assert len(alerts) == 1 and alerts[0]["occurrenceCount"] == 1 and alerts[0]["status"].lower() == "resolved"
+    print("PASS two Guardian signals produced exactly one resolved alert after reconnect", flush=True)
+    def wait_agent_alert(status):
+        deadline = time.monotonic() + 65
+        while time.monotonic() < deadline:
+            incidents = [row for row in api("event-alerts/alerts")["items"]
+                         if row["type"] == "guardian.agent_unavailable"]
+            if incidents:
+                assert len(incidents) == 1 and incidents[0]["occurrenceCount"] == 1
+                if incidents[0]["status"].lower() == status:
+                    return
+            time.sleep(1)
+        raise TimeoutError("Agent alert did not reach " + status)
+    if sys.argv[4] == "outage":
+        agent = int((data / "guardian/run/guardian.pid").read_text())
+        handle = os.pidfd_open(agent)
+        try:
+            assert state.parent.parent == work and work.parent == Path("/var/tmp")
+            assert work.name.startswith("rk-user-check.") and work.stat().st_uid == os.getuid()
+            assert Path(f"/proc/{agent}/exe").samefile(data / "guardian/program/RelaxKonOS.Guardian.Agent")
+            try:
+                signal.pidfd_send_signal(handle, signal.SIGSTOP)
+                wait_agent_alert("open")
+            finally:
+                signal.pidfd_send_signal(handle, signal.SIGCONT)
+        finally:
+            os.close(handle)
+    wait_agent_alert("resolved")
+    assert len(api("event-alerts/events?type=guardian.agent_unavailable")["items"]) == 2
+    print("PASS single Guardian availability incident and confirmed recovery", flush=True)
+    sys.exit(0)
+if restoring:
+    assert not api("event-alerts/events?type=guardian.agent_unavailable")["items"]
+    assert not api("event-alerts/events?type=guardian.workload_failed")["items"]
+    assert not any(row["type"] == "guardian.workload_failed" for row in api("event-alerts/alerts")["items"])
+    print("PASS fresh alert ledger after purge", flush=True)
+backup_file = work / "bookmarks.rkbookmarks"
+workload_file = work / "job.rkguardian"
+bookmarks = "browser/bookmarks"
+history = "browser/history"
+example = dict(title="Only bookmark", url="https://example.test/bookmarked")
+preferences = f"workspaces/{workspace}/preferences"
+registry = f"registry/users/{subject}/values"
+desktop = r"Workspace\Desktop"
+values = registry + "?" + urllib.parse.urlencode(dict(scope="workspace", path=desktop))
+
+
+def language():
+    return next(row for row in api(values) if row["name"] == "language")
+
+
+initial = api(preferences)
+if restoring:
+    assert old_workspace != workspace
+    api(f"workspaces/{old_workspace}/preferences", expected=404)
+    assert initial["language"] == language()["desiredValue"] == initial_language
+    print("PASS old access token and workspace rejected, preferences and registry reset", flush=True)
+    assert api(bookmarks) == [] and api(history) == []
+    saved = dict(data=base64.b64encode(backup_file.read_bytes()).decode())
+    assert api(bookmarks + "/restore", "POST", saved) == dict(added=1, preserved=0)
+    restored = api(bookmarks)
+    assert len(restored) == 1 and restored[0]["url"] == example["url"] and not api(history)
+    print("PASS external key and encrypted bookmark survive full purge with new user database", flush=True)
+    folder = work / "home/native"
+    if workload_file.exists():
+        recipe = dict(data=base64.b64encode(workload_file.read_bytes()).decode())
+        api("guardian/restore", "POST", saved, 409)
+        api(bookmarks + "/restore", "POST", recipe, 409)
+        assert api("guardian/workloads") == []
+        job_id = api("guardian/restore", "POST", recipe)["workloadId"]
+        api("guardian/restore", "POST", recipe, 409)
+        row, = api("guardian/workloads")
+        assert row["id"] == job_id and not row["enabledOnBoot"] and row["processId"] is None
+        assert row["desiredState"] == "Stopped" and row["actualState"] == "Stopped"
+        restored_job = api("guardian/workloads/" + job_id)["definition"]
+        assert restored_job["name"] == "Restorable job" and restored_job["runAs"] == user
+        assert restored_job["workingDirectory"] == str(folder) and restored_job["arguments"] == ["90"]
+        assert api("guardian/workloads/" + job_id + "/start", "POST")["success"]
+        row, = api("guardian/workloads")
+        assert Path(f'/proc/{row["processId"]}/exe').samefile("/usr/bin/sleep")
+        assert api("guardian/workloads/" + job_id, "DELETE")["success"]
+        assert not api("guardian/workloads")
+        print("PASS encrypted Guardian definition restored disabled across purge, conflict and domain isolation, explicit start", flush=True)
+    query = urllib.parse.urlencode({"path": str(folder / "test.txt")})
+    assert api("files/content?" + query, raw=True) == b"byte edit\n"
+    fresh = api("git/worktrees/resolve", "POST", {"path": str(folder / "child")})["worktree"]
+    assert fresh["rootPath"] == str(folder)
+    assert api("git/worktrees/" + fresh["worktreeRef"] + "/status")["workspaceRevision"]
+    print("PASS new installation and session reopen native edited file and Git repository", flush=True)
+    sys.exit(0)
+
+baseline = language()
+assert baseline["desiredValue"] == initial["language"] and baseline["revision"] == initial["revision"]
+new_language = "ja-JP" if initial["language"] != "ja-JP" else "en-US"
+saved = api(preferences, "PUT", dict(initial, language=new_language))
+api(preferences, "PUT", initial, 409)
+observed = language()
+assert observed["desiredValue"] == new_language and observed["revision"] == saved["revision"]
+update = dict(scope="workspace", path=desktop, name="language", valueType="string",
+              value="zh-CN" if initial["language"] != "zh-CN" else "follow-system")
+api(registry, "PUT", dict(update, expectedRevision=baseline["revision"]), 409)
+api(registry, "PUT", dict(update, expectedRevision=observed["revision"]))
+assert api(preferences)["language"] == language()["desiredValue"] == update["value"]
+previous = json.dumps([token, workspace, initial["language"]]).encode()
+assert os.write(8, previous) == len(previous)
+os.close(8)
+del previous
+print("PASS Settings and Registry share conditional revisions and reject stale writes", flush=True)
+
+settings = api("browser/settings")
+assert settings["historyEnabled"]
+api(history, "POST", dict(title="Past", url="https://past.test/"), 201)
+settings["historyEnabled"] = False
+assert not api("browser/settings", "PUT", settings)["historyEnabled"]
+api(history, "POST", dict(title="Hidden", url="https://hidden.test/"), 409)
+assert [row["url"] for row in api(history)] == ["https://past.test/"]
+api(bookmarks, "POST", dict(title="Bad", url="https://person@example.test/"), 400)
+api(bookmarks, "POST", example, 201)
+saved = api(bookmarks + "/backup", "POST")
+sealed = base64.b64decode(saved["data"], validate=True)
+assert b"example.test" not in sealed and b"past.test" not in sealed
+backup_file.write_bytes(sealed)
+api(bookmarks, "DELETE")
+api(history, "DELETE")
+damaged = json.loads(sealed)
+damaged["Manifest"]["CreatedAtUtc"] = "2024-01-01T00:00:00Z"
+api(bookmarks + "/restore", "POST", dict(data=base64.b64encode(json.dumps(damaged).encode()).decode()), 409)
+key = work / "recovery.key"
+key.rename(work / "saved.key")
+try:
+    api(bookmarks + "/restore", "POST", saved, 409)
+    assert not key.exists()
+    with key.open("xb") as file:
+        os.fchmod(file.fileno(), 0o600)
+        file.write(os.urandom(32))
+    api(bookmarks + "/restore", "POST", saved, 409)
+finally:
+    (work / "saved.key").replace(key)
+assert not api(bookmarks)
+assert api(bookmarks + "/restore", "POST", saved) == dict(added=1, preserved=0)
+api(bookmarks, "POST", dict(example, title="New title"), 201)
+assert api(bookmarks + "/restore", "POST", saved) == dict(added=0, preserved=1)
+assert api(bookmarks)[0]["title"] == "New title" and not api(history)
+print("PASS Browser history disabled, tampering, missing/wrong key, restore and conflict preservation", flush=True)
+for restricted in ("docker/inventory", "gateway-proxy/squid/native/status", "firewall/rules"):
+    api(restricted, expected=403)
+print("PASS LinuxUser denies Docker, native Squid and Firewall", flush=True)
+api("files/list?" + urllib.parse.urlencode({"path": str(work)}), expected=403)
+folder = work / "home/native"
+folder.mkdir()
+check_terminal(folder)
+file = folder / "test.txt"
+file.write_bytes(b"first\r\n")
+query = urllib.parse.urlencode({"path": str(file)})
+assert any(row["name"] == file.name for row in api("files/list?" + urllib.parse.urlencode({"path": str(folder)}))["files"])
+assert api("files/content?" + query, raw=True) == file.read_bytes()
+text = api("files/text?" + query)
+assert text["version"].lower() == hashlib.sha256(file.read_bytes()).hexdigest()
+change = dict(content="updated\r\n", expectedVersion=text["version"], encoding=text["encoding"], bom=text["bom"])
+api("files/text?" + query, "PUT", change)
+assert file.read_bytes() == b"updated\r\n"
+api("files/text?" + query, "PUT", change, 409)
+binary = dict(path=str(file), content=base64.b64encode(b"byte edit\n").decode(),
+              expectedVersion=api("files/text?" + query)["version"])
+api("files/conditional-content", "PUT", binary)
+assert file.read_bytes() == b"byte edit\n"
+api("files/conditional-content", "PUT", binary, 409)
+print("PASS Explorer list and bytes, text and byte editor writes and stale HTTP 409", flush=True)
+directory = folder / "sub"
+api("files/directory?" + urllib.parse.urlencode({"path": str(directory)}), "POST", expected=201)
+copied = directory / "copy.txt"
+api("files/copy", "POST", dict(sourcePath=str(file), destinationPath=str(copied)))
+assert copied.read_bytes() == file.read_bytes()
+renamed = directory / "renamed.txt"
+api("files/rename", "POST", dict(sourcePath=str(copied), newName=renamed.name))
+assert renamed.is_file() and not copied.exists()
+moved = folder / renamed.name
+api("files/move", "POST", dict(sourcePath=str(renamed), destinationPath=str(moved)))
+assert not renamed.exists() and moved.read_bytes() == file.read_bytes()
+for path in (moved, directory):
+    api("files?" + urllib.parse.urlencode({"path": str(path)}), "DELETE", expected=204)
+    assert not path.exists()
+assert file.read_bytes() == b"byte edit\n"
+print("PASS Explorer directory, copy, rename, move and deletion preserve source", flush=True)
+subprocess.run(["git", "init", "-q", str(folder)], check=True)
+sub = folder / "child"
+sub.mkdir()
+result = api("git/worktrees/resolve", "POST", {"path": str(sub)})
+assert result["kind"] == "worktree", result.get("problem")
+snapshot = result["worktree"]
+assert snapshot["rootPath"] == str(folder) and snapshot["headKind"] == "unborn"
+assert api("git/worktrees/" + snapshot["worktreeRef"])["revision"] == snapshot["revision"]
+print("PASS native Git subdirectory resolves to unregistered worktree and revision", flush=True)
+def git(*args):
+    return subprocess.check_output(["git", "-C", str(folder), "-c", "user.name=Acceptance",
+        "-c", "user.email=test@example.invalid", "-c", "core.hooksPath=/dev/null", *args], timeout=15)
+
+
+git("add", "--", file.name)
+git("commit", "--quiet", "--no-gpg-sign", "-m", "Temporary acceptance worktree")
+target = api("git/worktrees/resolve", "POST", {"path": str(folder)})["worktree"]
+base = "git/worktrees/" + target["worktreeRef"]
+linked = work / "home/linked"
+linked_route = base + "/linked-worktrees"
+create = dict(path=str(linked), reference="HEAD", newBranch="acceptance-linked")
+api(linked_route, "POST", create, 428)
+revision = api(base + "/status")["workspaceRevision"]
+assert revision
+dirty = folder / "external"
+dirty.write_bytes(b"change")
+api(linked_route, "POST", dict(create, expectedRevision=revision), 409)
+assert not linked.exists()
+dirty.unlink()
+created = api(linked_route, "POST", dict(create, expectedRevision=api(base + "/status")["workspaceRevision"]))
+assert created["success"], created["operation"]
+assert (linked / file.name).read_bytes() == file.read_bytes()
+assert str(linked).encode() in git("worktree", "list", "--porcelain")
+assert api("git/worktrees/resolve", "POST", {"path": str(linked)})["worktree"]["rootPath"] == str(linked)
+
+
+def removal():
+    row = next(r for r in api(linked_route) if r["path"] == str(linked))
+    assert row["removalRevision"]
+    return dict(path=str(linked), expectedRevision=row["removalRevision"])
+
+
+review = removal()
+extra = linked / "owned.txt"
+extra.write_bytes(b"do not remove")
+rejected = api(linked_route + "/remove", "POST", review, expected=(200, 409))
+assert (isinstance(rejected, bytes) or not rejected["success"]) and extra.read_bytes() == b"do not remove"
+extra.unlink()
+assert api(linked_route + "/remove", "POST", removal())["success"]
+assert not linked.exists() and len(api(linked_route)) == 1
+print("PASS linked Git worktree, stale creation, dirty removal refusal and clean removal", flush=True)
+with subprocess.Popen(["/usr/bin/sleep", "60"]) as child:
+    try:
+        rows = api("system/processes/query?filter=sleep")["items"]
+        process = next(row for row in rows if row["id"] == child.pid)
+        assert process["startTime"]
+        target = "system/processes/" + str(child.pid)
+        stale = api(target, "DELETE", {"expectedStartTime": "2001-01-01T00:00:00Z"})
+        assert not stale["success"] and child.poll() is None
+        assert api(target, "DELETE", {"expectedStartTime": process["startTime"]})["success"]
+        child.wait(timeout=5)
+    finally:
+        if child.poll() is None:
+            child.terminate()
+print("PASS TaskManager refuses stale identity then terminates own confirmed test process", flush=True)
+if sys.argv[4] == "true":
+    assert api("guardian/status")["isRunning"]
+    job_id = uuid.uuid4().hex
+    definition = dict(id=job_id, name="Restorable job", executablePath="/usr/bin/sleep", arguments=["90"],
+                      workingDirectory=str(folder), enabledOnBoot=True, runAs=user)
+    assert api("guardian/workloads", "POST", dict(definition=definition))["success"]
+    encrypted_job = api("guardian/backups/" + job_id, "POST")
+    binary = base64.b64decode(encrypted_job["data"])
+    assert b"Restorable job" not in binary and b"/usr/bin/sleep" not in binary and str(folder).encode() not in binary
+    workload_file.write_bytes(binary)
+    api("guardian/restore", "POST", encrypted_job, 409)
+    assert api("guardian/workloads/" + job_id)["definition"]["enabledOnBoot"]
+    assert api("guardian/workloads/" + job_id, "DELETE")["success"]
+    damaged = json.loads(binary)
+    field = next(k for k in damaged if k.lower() == "ciphertext")
+    damaged[field] = ("A" if damaged[field][0] != "A" else "B") + damaged[field][1:]
+    api("guardian/restore", "POST", dict(data=base64.b64encode(json.dumps(damaged).encode()).decode()), 409)
+    assert not api("guardian/workloads")
+    print("PASS Guardian owner export, tamper and overwrite rejection", flush=True)
+    key = str(uuid.uuid4())
+    job = dict(executablePath="/usr/bin/true", arguments=[], workingDirectory=str(folder),
+               environment={}, timeoutSeconds=10, runAs=user)
+    for _ in range(2):
+        response = api("guardian/scripts", "POST", job, headers={"Idempotency-Key": key})
+        assert response["success"] and response["scriptTask"]["id"] == key, response.get("problemCode")
+    print("PASS Guardian production status and idempotent script submission", flush=True)

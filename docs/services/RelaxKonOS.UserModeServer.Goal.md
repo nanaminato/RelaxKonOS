@@ -41,6 +41,8 @@ student（已有 Linux / SSH 账号）
 - 不在 User Mode 自动安装、配置或调用 PrivilegedHelper；也不以 passwordless sudo、setuid、capabilities、pkexec 或任意 shell 命令作为替代。
 - 不支持系统级 SMB/FTP、UFW/防火墙、Linux 用户管理、系统服务管理、系统环境修改、Web Server/证书宿主部署、受管代理 TUN、系统 Docker daemon、系统级依赖安装或跨用户进程控制。User Mode Guardian 只守护当前 UID 的工作负载，不是例外。
 
+Linux 个人版的 Guardian 管道按 UID 和规范化状态目录隔离。Agent 在重放工作负载前独占状态目录。仅 Server 退出时，使用同一组 XDG 根目录运行 `relaxkon start` 会核对 Guardian 的 PID、启动时间、执行文件和认证应答，复用仍在工作的 Agent。显式 `relaxkon stop` 会同时停止两者。默认卸载前须先交接或撤销已登记工作负载，等待在途脚本结束。个人版的 `uninstall --keep-guardian` 可保留已运行的独立 Agent 和不依赖平台路径的工作负载。详见[安装管理](../platform/RelaxKonOS.InstallationManagement.Design.md#linux-个人版独立-guardian)。保留数据后重装会复用身份与审计密钥，数据库存在且密钥缺失时拒绝启动。
+
 ## 2. 当前基线与需要拆开的耦合
 
 现有 `deployment/bootstrap/install-relaxkonos.sh` 会在非 root 时重新以 `sudo` 执行，要求 systemd、`sudo`、`visudo` 和 `openssl`，并固定安装到 `/opt/relaxkonos`、`/var/lib/relaxkonos`。它还要求发布包包含 Server、Guardian 和 PrivilegedHelper。

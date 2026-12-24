@@ -86,6 +86,61 @@ if (Test-Path -LiteralPath $statePath -PathType Leaf) {
         }
     }
 }
+if (-not $state -or $state.schemaVersion -ne 1 -or $state.installed -ne $true -or
+    $state.mode -ne $Mode -or $state.installationId -cnotmatch '^rki-[0-9a-f]{32}$' -or
+    $state.version -notmatch '^[0-9A-Za-z][0-9A-Za-z._-]{0,63}$' -or
+    -not $state.dataRoot -or [IO.Path]::GetFullPath([string]$state.dataRoot) -ne $DataRoot) {
+    throw 'Refusing to remove an installation without a matching active record.'
+}
+$activePayload = Join-Path $InstallRoot ('versions\' + $state.version)
+if (-not (Test-Path -LiteralPath (Join-Path $activePayload 'server\RelaxKonOS.Server.exe') -PathType Leaf)) {
+    throw 'Active Server payload cannot be verified.'
+}
+function Assert-ProxyServerIndependent {
+    if ($Mode -ne 'windowsSystem') { return }
+    $services = [Microsoft.Win32.Registry]::LocalMachine.OpenSubKey('SYSTEM\CurrentControlSet\Services')
+    if (-not $services) { throw 'Cannot verify service registrations.' }
+    try {
+        if ($services.GetSubKeyNames() -match '^RelaxKonOSComponent-SingBox-') {
+            throw 'Resolve the managed sing-box service registration before uninstalling its credential expiry worker.'
+        }
+    } finally { $services.Dispose() }
+}
+Assert-ProxyServerIndependent
+if ($Mode -eq 'windowsSystem') {
+    $ownedServices = @{
+        RelaxKonOSProxyExpiry = 'server\RelaxKonOS.Server.exe'
+        RelaxKonOSServer = 'server\RelaxKonOS.Server.exe'
+        RelaxKonOSGuardian = 'guardian\RelaxKonOS.Guardian.Agent.exe'
+        RelaxKonOSPrivilegedHelper = 'privileged-helper\RelaxKonOS.PrivilegedHelper.exe'
+    }
+    foreach ($name in $ownedServices.Keys) {
+        $service = Get-CimInstance Win32_Service -Filter "Name='$name'" -ErrorAction Stop
+        if (-not $service) { continue }
+        $binary = Join-Path $activePayload $ownedServices[$name]
+        if ($service.PathName -notmatch ('^"' + [regex]::Escape($binary) + '"(?:\s|$)')) {
+            throw "Service ownership mismatch: $name"
+        }
+        if ($name -eq 'RelaxKonOSProxyExpiry' -and $service.PathName -ne ('"' + $binary + '" proxy-expiry-worker')) {
+            throw 'Proxy expiry service arguments do not match the installed worker.'
+        }
+        if ($KeepGuardian -and $name -eq 'RelaxKonOSGuardian') {
+            throw 'Cannot keep Guardian while removing its executable and monitored Server.'
+        }
+    }
+    foreach ($file in @('workloads.json','scripts.json')) {
+        $path = Join-Path $DataRoot ('guardian\' + $file)
+        if (-not (Test-Path -LiteralPath $path)) { continue }
+        $raw = [IO.File]::ReadAllText($path)
+        if (-not $raw.TrimStart().StartsWith('[')) { throw 'Invalid Guardian state.' }
+        $tasks = ConvertFrom-Json -InputObject $raw -ErrorAction Stop
+        foreach ($task in $tasks) {
+            if ($file -eq 'workloads.json' -or $task.state -cnotin @('cancelled','succeeded','failed','timedOut','interrupted')) {
+                throw 'Guardian work must be handed off or retired before uninstall.'
+            }
+        }
+    }
+}
 $selectedComponents = @($RemoveComponents -split ',' | Where-Object { $_ })
 if (($selectedComponents -join ',') -ne $RemoveComponents -or
     $selectedComponents.Count -ne @($selectedComponents | Select-Object -Unique).Count -or
@@ -102,8 +157,19 @@ if ($RemoveData) {
             throw "Refusing to remove platform data while unresolved transaction exists: $journalPath"
         }
     }
-    if (('mihomo' -notin $selectedComponents) -and (Test-Path -LiteralPath (Join-Path $DataRoot 'managed-mihomo') -PathType Container)) {
-        throw "Refusing to remove platform data while retained component directory is nested inside DataRoot: $(Join-Path $DataRoot 'managed-mihomo')"
+    foreach ($relative in @('Proxy\state\inbound\proxy-server.protected', 'Proxy\state\inbound\proxy-server.protected.staged',
+            'Proxy\config\inbound\proxy-server.head', 'managed-mihomo')) {
+        if (Test-Path -LiteralPath (Join-Path $DataRoot $relative) -ErrorAction Stop) {
+            throw "Refusing to remove platform data with unresolved proxy ownership: $relative"
+        }
+    }
+    if ('mihomo' -notin $selectedComponents) {
+        $versions = Join-Path $DataRoot 'Proxy\engines\mihomo\versions'
+        if ((Test-Path -LiteralPath (Join-Path $DataRoot 'Proxy\state\mihomo-runtime.json') -ErrorAction Stop) -or
+            ((Test-Path -LiteralPath $versions -ErrorAction Stop) -and
+             [IO.Directory]::GetFileSystemEntries($versions).Length -gt 0)) {
+            throw 'Refusing to remove platform data containing retained Mihomo files.'
+        }
     }
     if (-not $AllowNestedDataPurge -and (Test-Path -LiteralPath (Join-Path $DataRoot 'databases') -PathType Container)) {
         throw "Refusing to remove platform data while retained database directory is nested inside DataRoot: $(Join-Path $DataRoot 'databases')"
@@ -117,13 +183,8 @@ if (-not $NonInteractive) {
 }
 
 function Invoke-ManagedComponentCleanup {
-    $serverCandidates = @(
-        (Join-Path $InstallRoot 'current\server\RelaxKonOS.Server.exe'),
-        (Join-Path $InstallRoot 'runtime\server\RelaxKonOS.Server.exe'),
-        (Join-Path $InstallRoot 'server\RelaxKonOS.Server.exe')
-    )
-    $cleanupServer = $serverCandidates | Where-Object { Test-Path -LiteralPath $_ -PathType Leaf } | Select-Object -First 1
-    if (-not $cleanupServer) { throw 'Managed component cleanup requires the installed Server executable; data was preserved.' }
+    $cleanupServer = Join-Path $activePayload 'server\RelaxKonOS.Server.exe'
+    if (-not (Test-Path -LiteralPath $cleanupServer -PathType Leaf)) { throw 'Missing active cleanup program.' }
     $originalDotnetEnvironment = $env:DOTNET_ENVIRONMENT
     $originalAspnetEnvironment = $env:ASPNETCORE_ENVIRONMENT
     try {
@@ -153,6 +214,7 @@ if ($RemoveComponents -and $Mode -eq 'windowsSystem') {
     foreach ($name in @('RelaxKonOSServer', 'RelaxKonOSGuardian')) {
         if (Get-Service -Name $name -ErrorAction SilentlyContinue) { Stop-Service -Name $name -Force -ErrorAction Stop }
     }
+    Assert-ProxyServerIndependent
     Invoke-ManagedComponentCleanup
 }
 if ($Mode -eq 'windowsUser') {
@@ -167,13 +229,17 @@ if ($Mode -eq 'windowsUser') {
     Set-PersonalPrivileges $InstallRoot $DataRoot ([string]$state.version) -Action 'uninstall'
     Remove-ItemProperty -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -Name 'RelaxKonOSPersonal' -ErrorAction SilentlyContinue
 }
-$serviceNames = if ($Mode -eq 'windowsUser') { @() } elseif ($KeepGuardian) { @('RelaxKonOSServer', 'RelaxKonOSPrivilegedHelper') } else { @('RelaxKonOSServer', 'RelaxKonOSGuardian', 'RelaxKonOSPrivilegedHelper') }
+$serviceNames = if ($Mode -eq 'windowsUser') { @() } elseif ($KeepGuardian) { @('RelaxKonOSServer', 'RelaxKonOSProxyExpiry', 'RelaxKonOSPrivilegedHelper') } else { @('RelaxKonOSServer', 'RelaxKonOSProxyExpiry', 'RelaxKonOSGuardian', 'RelaxKonOSPrivilegedHelper') }
 foreach ($serviceName in $serviceNames) {
     $service = Get-Service -Name $serviceName -ErrorAction SilentlyContinue
     if (-not $service) { continue }
     if ($NonInteractive -or $PSCmdlet.ShouldProcess($serviceName, 'Stop and delete service')) {
-        try { Stop-Service -Name $serviceName -Force -ErrorAction SilentlyContinue } catch { }
+        Stop-Service -Name $serviceName -Force -ErrorAction Stop
+        $service.WaitForStatus('Stopped', [TimeSpan]::FromSeconds(30))
+        $service.Dispose()
+        Assert-ProxyServerIndependent
         & sc.exe delete $serviceName | Out-Null
+        if ($LASTEXITCODE -ne 0) { throw "Service removal failed: $serviceName" }
     }
 }
 
@@ -189,8 +255,9 @@ $ownedFiles = @(
 $hasOwnedPayload = (Test-Path -LiteralPath $versionsRoot -PathType Container) -or (Test-Path -LiteralPath $currentLink) -or
     [bool]($ownedFiles | Where-Object { Test-Path -LiteralPath (Join-Path $InstallRoot $_) -PathType Leaf })
 if ($hasOwnedPayload -and ($NonInteractive -or $PSCmdlet.ShouldProcess($InstallRoot, 'Remove RelaxKonOS program files'))) {
-    if (-not $RemoveData -and $Mode -eq 'windowsSystem') {
+    if (-not $RemoveData) {
         $hostConfigurations = @(
+            (Join-Path $activePayload 'server\appsettings.host.json'),
             (Join-Path $InstallRoot 'current\server\appsettings.host.json'),
             (Join-Path $InstallRoot 'runtime\server\appsettings.host.json'),
             (Join-Path $InstallRoot 'server\appsettings.host.json')
@@ -199,9 +266,17 @@ if ($hasOwnedPayload -and ($NonInteractive -or $PSCmdlet.ShouldProcess($InstallR
         if ($hostConfiguration) {
             $retainedDeployment = Join-Path $DataRoot 'deployment'
             New-Item -ItemType Directory -Path $retainedDeployment -Force | Out-Null
-            & icacls $retainedDeployment /inheritance:r /grant:r 'SYSTEM:(OI)(CI)F' 'Administrators:(OI)(CI)F' | Out-Null
+            if ($Mode -eq 'windowsUser') {
+                $sid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+                & icacls $retainedDeployment /inheritance:r /grant:r ("*$sid" + ':(OI)(CI)F') '*S-1-5-18:(OI)(CI)F' | Out-Null
+            } else {
+                & icacls $retainedDeployment /inheritance:r /grant:r '*S-1-5-18:(OI)(CI)F' '*S-1-5-32-544:(OI)(CI)F' | Out-Null
+            }
             if ($LASTEXITCODE -ne 0) { throw 'Could not protect retained deployment settings.' }
-            Copy-Item -LiteralPath $hostConfiguration -Destination (Join-Path $retainedDeployment 'appsettings.host.json') -Force
+            $settings = [IO.File]::ReadAllText($hostConfiguration) | ConvertFrom-Json
+            $identity = @{ Jwt = @{ Secret = $settings.Jwt.Secret }
+                Observability = @{ InstanceId = $settings.Observability.InstanceId; AuditHmacKey = $settings.Observability.AuditHmacKey } }
+            [IO.File]::WriteAllText((Join-Path $retainedDeployment 'appsettings.host.json'), ($identity | ConvertTo-Json -Depth 4), [Text.UTF8Encoding]::new($false))
         }
     }
     # Detach persistent data junctions before deleting payloads on any PowerShell version.

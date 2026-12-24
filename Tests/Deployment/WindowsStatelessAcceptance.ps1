@@ -1,0 +1,312 @@
+[CmdletBinding()]
+param(
+    [Parameter(Mandatory)][ValidateSet('windowsSystem', 'windowsUser')][string] $Mode,
+    [Parameter(Mandatory)][string] $Bundle,
+    [ValidatePattern('^[a-fA-F0-9]{64}$')][string] $ExpiryFixtureSha256,
+    [switch] $ExerciseCleanupRetry,
+    [switch] $ConfirmMachineChanges
+)
+$ErrorActionPreference = 'Stop'
+$ProgressPreference = 'SilentlyContinue'
+if (-not $ConfirmMachineChanges) { throw 'Run only in an isolated fresh Windows VM with -ConfirmMachineChanges.' }
+$personal = $Mode -eq 'windowsUser'
+$identity = [Security.Principal.WindowsIdentity]::GetCurrent()
+$admin = ([Security.Principal.WindowsPrincipal]$identity).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+if ($admin -eq $personal) { throw 'System requires elevation. Personal requires an interactive standard token.' }
+$install = Join-Path $Bundle 'deployment\bootstrap\Install-RelaxKonOS.ps1'
+$uninstall = Join-Path $Bundle 'deployment\bootstrap\Uninstall-RelaxKonOS.ps1'
+$program = if ($personal) { Join-Path $env:LOCALAPPDATA 'RelaxKonOS-Personal\program' } else { Join-Path $env:ProgramFiles 'RelaxKonOS' }
+$data = if ($personal) { Join-Path $env:LOCALAPPDATA 'RelaxKonOS-Personal\data' } else { Join-Path $env:ProgramData 'RelaxKonOS' }
+$services = if ($personal) { @('RelaxKonOSPersonalHelper-' + $identity.User.Value) } else {
+    @('RelaxKonOSGuardian','RelaxKonOSPrivilegedHelper','RelaxKonOSProxyExpiry','RelaxKonOSServer')
+}
+$startup = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
+function Test-PersonalStartup {
+    return [bool](Get-ItemProperty -LiteralPath $startup -Name RelaxKonOSPersonal -ErrorAction SilentlyContinue)
+}
+if ((Test-Path -LiteralPath $program) -or (Test-Path -LiteralPath $data) -or
+    (Get-Service -Name 'RelaxKonOS*' -ErrorAction SilentlyContinue) -or
+    (Get-Process -Name 'RelaxKonOS*' -ErrorAction SilentlyContinue) -or (Test-PersonalStartup) -or
+    ($personal -and (Test-Path -LiteralPath (Join-Path $env:ProgramFiles ('RelaxKonOS-Personal\' + $identity.User.Value))))) {
+    throw 'Existing installation or startup detected. Refusing acceptance.'
+}
+$stateFile = Join-Path $data 'install-state.json'
+$outside = Join-Path $PSScriptRoot ('independent-' + [guid]::NewGuid().ToString('N'))
+[IO.File]::WriteAllText($outside,'independent')
+$marker = Join-Path $data 'server\acceptance-marker'
+$listener = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback,0)
+$listener.Start()
+$port = $listener.LocalEndpoint.Port
+$listener.Stop()
+$options = @{Mode=$Mode; Language='en-US'; InstallRoot=$program; DataRoot=$data; NonInteractive=$true}
+$receiptRoot = Join-Path $env:ProgramData 'RelaxKonOS-Deployment'
+if ($ExerciseCleanupRetry -and ($personal -or (Test-Path -LiteralPath $receiptRoot))) {
+    throw 'The cleanup retry requires a clean system VM without existing external receipts.'
+}
+function Read-Record { return ([IO.File]::ReadAllText($stateFile) | ConvertFrom-Json) }
+function Assert-Health {
+    if ((Invoke-RestMethod -Uri "http://127.0.0.1:$port/healthz" -TimeoutSec 10).status -ne 'healthy') { throw 'Health failed.' }
+    foreach ($service in $services) {
+        if ((Get-Service -Name $service).Status -ne 'Running') { throw "Not running $service" }
+    }
+    if ($personal -and -not (Test-PersonalStartup)) { throw 'Missing startup registration.' }
+}
+function Read-Identity {
+    $record = Read-Record
+    if ($record.installed -ne $true -or $record.installationId -cnotmatch '^rki-[0-9a-f]{32}$' -or
+        $record.mode -ne $Mode -or $record.installRoot -ne $program -or $record.dataRoot -ne $data) { throw 'Invalid identity.' }
+    $config = Join-Path $program ('versions\' + $record.version + '\server\appsettings.host.json')
+    $settings = [IO.File]::ReadAllText($config) | ConvertFrom-Json
+    if ($settings.Jwt.Secret.Length -lt 32 -or -not $settings.Observability.InstanceId -or
+        $settings.Observability.AuditHmacKey.Length -lt 32) { throw 'Missing identity keys.' }
+    $identity = @($record.installationId, $settings.Jwt.Secret, $settings.Observability.InstanceId, $settings.Observability.AuditHmacKey)
+    if (-not $personal) {
+        $worker = [IO.File]::ReadAllText((Join-Path (Split-Path -Parent $config) 'appsettings.proxy-expiry.json')) | ConvertFrom-Json
+        $key = $worker.Observability.AuditHmacKey
+        if ([Convert]::FromBase64String($key).Length -ne 32 -or $key -ceq $settings.Observability.AuditHmacKey) {
+            throw 'Missing or reused expiry audit key.'
+        }
+        $identity += $key
+    }
+    return $identity
+}
+function Install-Candidate {
+    & $install @options -BundlePath $Bundle -ServerPort $port -NetworkProfile local -CertificateMode none
+    Assert-Health
+    if (-not $personal) {
+        $agentJournal = Join-Path $data 'guardian\workload-events.db'
+        $coreJournal = Join-Path $data 'server\event-alerts.db'
+        $until = [DateTime]::UtcNow.AddSeconds(30)
+        do {
+            if ((Test-Path -LiteralPath $agentJournal -PathType Leaf) -and
+                (Test-Path -LiteralPath $coreJournal -PathType Leaf) -and
+                (Get-Item -LiteralPath $agentJournal).Length -gt 0 -and
+                (Get-Item -LiteralPath $coreJournal).Length -gt 0) { return }
+            Start-Sleep -Milliseconds 500
+        } while ([DateTime]::UtcNow -lt $until)
+        throw 'Persistent Guardian and Core journals are missing.'
+    }
+}
+function Assert-ExpiryRead([string] $auditFile) {
+    $archive = Join-Path $PSScriptRoot 'stateless-win-fixture.zip'
+    if ((Get-FileHash -LiteralPath $archive).Hash -ne $ExpiryFixtureSha256) { throw 'Wrong expiry fixture package.' }
+    $fixtureName = 'RelaxKonOSAcceptanceExpiry'
+    $dir = Join-Path $env:ProgramFiles ('RelaxKonOS-ExpiryFixture-' + [guid]::NewGuid().ToString('N'))
+    $exe = Join-Path $dir 'RelaxKonOS.ModuleHost.Windows.Tests.exe'
+    $output = Join-Path $dir 'fixture'
+    $state = Join-Path $data 'Proxy\state\inbound\proxy-server.protected'
+    $head = Join-Path $data 'Proxy\config\inbound\proxy-server.head'
+    $index = $state + '.expiry'
+    foreach ($file in @($dir,$head,$state,$index,($state+'.staged'))) {
+        if (Test-Path -LiteralPath $file) { throw 'Expected an unused expiry fixture and empty installation.' }
+    }
+    if (Get-Service -Name 'RelaxKonOSComponent-SingBox-*' -ErrorAction SilentlyContinue) { throw 'Managed runtime detected.' }
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    [IO.Compression.ZipFile]::ExtractToDirectory($archive, $dir)
+    try {
+        New-Item -ItemType Directory -Path $output | Out-Null
+        $binary = '"' + $exe + '" --expiry-fixture-service'
+        New-Service -Name $fixtureName -BinaryPathName $binary -StartupType Manual | Out-Null
+        try {
+            & sc.exe config $fixtureName obj= 'NT AUTHORITY\LocalService' | Out-Null
+            if ($LASTEXITCODE -ne 0) { throw 'Cannot set LocalService identity.' }
+            & sc.exe sidtype $fixtureName unrestricted | Out-Null
+            if ($LASTEXITCODE -ne 0) { throw 'Cannot set fixture SID.' }
+            & icacls $output /grant:r ("NT SERVICE\" + $fixtureName + ':(OI)(CI)M') | Out-Null
+            if ($LASTEXITCODE -ne 0) { throw 'Cannot isolate synthetic ledger.' }
+            Start-Service -Name $fixtureName
+            Stop-Service -Name $fixtureName
+        } finally {
+            if ((Get-Service -Name $fixtureName).Status -ne 'Stopped') { Stop-Service -Name $fixtureName }
+            & sc.exe delete $fixtureName | Out-Null
+            if ($LASTEXITCODE -ne 0) { throw 'Cannot remove fixture generator.' }
+        }
+        Stop-Service -Name RelaxKonOSServer -ErrorAction Stop
+        if ((Get-Service -Name RelaxKonOSServer).Status -ne 'Stopped') { throw 'Server did not stop.' }
+        try {
+            [IO.File]::Copy((Join-Path $output 'state\inbound\proxy-server.protected'),$state)
+            [IO.File]::Copy((Join-Path $output 'config\inbound\proxy-server.head'),$head)
+            $until = [DateTime]::UtcNow.AddSeconds(14)
+            while (-not (Test-Path -LiteralPath $index -PathType Leaf)) {
+                if ([DateTime]::UtcNow -ge $until) { throw 'Expiry service could not rebuild the missing protected index.' }
+                Start-Sleep -Milliseconds 250
+            }
+            Start-Sleep -Seconds 2
+            & $exe --expiry-fixture-audit $auditFile
+            if ($LASTEXITCODE -ne 0 -or (Get-Service -Name RelaxKonOSServer).Status -ne 'Stopped') {
+                throw 'Expected authenticated expiry Helper read while Core was stopped.'
+            }
+            Write-Output 'PASS expiry service rebuilt protected index and authenticated to the installed Helper with Server stopped'
+        } finally {
+            foreach ($file in @($head,$state,$index)) {
+                if (Test-Path -LiteralPath $file -PathType Leaf) { Remove-Item -LiteralPath $file -Force }
+            }
+        }
+    } finally {
+        if ((Resolve-Path -LiteralPath $dir).Path -ne $dir -or
+            (Get-Item -LiteralPath $dir -Force).Attributes -band [IO.FileAttributes]::ReparsePoint -or
+            (Get-ChildItem -LiteralPath $dir -Force -Recurse -Attributes ReparsePoint)) { throw 'Unsafe fixture directory.' }
+        Remove-Item -LiteralPath $dir -Force -Recurse
+    }
+}
+function Assert-GuardianRestart {
+    $worker = Get-CimInstance Win32_Service -Filter "Name='RelaxKonOSProxyExpiry'"
+    if ($worker.StartName -ne 'NT AUTHORITY\LocalService' -or $worker.PathName -notmatch ' proxy-expiry-worker$' -or
+        -not $worker.ProcessId) { throw 'Wrong expiry worker identity.' }
+    $versionRoot = Join-Path $program ('versions\' + (Read-Record).version)
+    $workerConfig = [IO.File]::ReadAllText((Join-Path $versionRoot 'server\appsettings.proxy-expiry.json')) | ConvertFrom-Json
+    $coreConfig = [IO.File]::ReadAllText((Join-Path $versionRoot 'server\appsettings.host.json')) | ConvertFrom-Json
+    if ($workerConfig.Jwt -or $workerConfig.GuardianAgent -or
+        $workerConfig.PrivilegedHelper.SharedSecret -eq $coreConfig.PrivilegedHelper.SharedSecret -or
+        $workerConfig.PrivilegedHelper.PipeName -ne 'relaxkonos-privileged-helper-proxy-expiry' -or
+        -not (Test-Path -LiteralPath $workerConfig.Observability.AuditDatabasePath -PathType Leaf)) {
+        throw 'Missing or unisolated expiry worker configuration.'
+    }
+    $guardian = (Get-CimInstance Win32_Service -Filter "Name='RelaxKonOSGuardian'").ProcessId
+    $helper = (Get-CimInstance Win32_Service -Filter "Name='RelaxKonOSPrivilegedHelper'").ProcessId
+    $before = (Get-CimInstance Win32_Service -Filter "Name='RelaxKonOSServer'").ProcessId
+    if (-not $guardian -or -not $helper -or -not $before) { throw 'Incomplete service identity.' }
+    if ($ExpiryFixtureSha256) { Assert-ExpiryRead $workerConfig.Observability.AuditDatabasePath }
+    else { Stop-Service -Name RelaxKonOSServer -ErrorAction Stop }
+    if ((Get-Service -Name RelaxKonOSServer).Status -ne 'Stopped') { throw 'Server did not stop.' }
+    $until = [DateTime]::UtcNow.AddSeconds(105)
+    do {
+        Start-Sleep -Seconds 2
+        $after = (Get-CimInstance Win32_Service -Filter "Name='RelaxKonOSServer'").ProcessId
+        if ($after -and $after -ne $before) {
+            try { Assert-Health } catch { continue }
+            if ((Get-CimInstance Win32_Service -Filter "Name='RelaxKonOSProxyExpiry'").ProcessId -ne $worker.ProcessId -or
+                (Get-CimInstance Win32_Service -Filter "Name='RelaxKonOSGuardian'").ProcessId -ne $guardian -or
+                (Get-CimInstance Win32_Service -Filter "Name='RelaxKonOSPrivilegedHelper'").ProcessId -ne $helper) {
+                throw 'The Guardian or Helper changed during the outage.'
+            }
+            Write-Output 'PASS Windows system journals and automatic Server recovery with unchanged Guardian, expiry worker and Helper'
+            return
+        }
+    } while ([DateTime]::UtcNow -lt $until)
+    throw 'Server did not recover after a controlled stop.'
+}
+function Assert-Blocked([hashtable] $flags,[string] $expected) {
+    $before = @(foreach ($service in $services) { (Get-CimInstance Win32_Service -Filter "Name='$service'").ProcessId })
+    try {
+        & $uninstall @options @flags -ExpectedInstallationId $original[0]
+        throw 'Unexpected successful uninstall.'
+    } catch {
+        if ($_.Exception.Message -notlike $expected) { throw }
+    }
+    Assert-Health
+    $after = @(foreach ($service in $services) { (Get-CimInstance Win32_Service -Filter "Name='$service'").ProcessId })
+    if (Compare-Object $before $after) { throw 'Service restarted during preflight.' }
+}
+function Assert-ProxyPurgeBlockers {
+    foreach ($relative in @('Proxy\state\inbound\proxy-server.protected','Proxy\state\inbound\proxy-server.protected.staged',
+            'Proxy\config\inbound\proxy-server.head')) {
+        $file = Join-Path $data $relative
+        if (Test-Path -LiteralPath $file) { throw 'Unexpected proxy data in empty VM.' }
+        [IO.File]::WriteAllText($file,'fixture')
+        try {
+            Assert-Blocked @{RemoveData=$true;ConfirmRemoveData=$true} '*unresolved proxy ownership*'
+            if ([IO.File]::ReadAllText($file) -ne 'fixture') { throw 'Unowned proxy data changed.' }
+        } finally { Remove-Item -LiteralPath $file -Force }
+    }
+    Write-Output 'PASS Windows protected inbound ledger, staging and authorization head blocked purge before stop'
+}
+function Assert-CleanupRetry {
+    $file = Join-Path $data 'Proxy\state\mihomo-runtime.json'
+    $receipt = Join-Path $data 'server\deployment\component-cleanup.json'
+    $external = Join-Path $receiptRoot 'component-cleanup.json'
+    if ((Test-Path -LiteralPath $file) -or (Test-Path -LiteralPath $receipt) -or (Test-Path -LiteralPath $receiptRoot)) {
+        throw 'This test requires an empty component inventory and no existing cleanup receipts.'
+    }
+    [IO.File]::WriteAllText($file,'fixture')
+    Assert-Blocked @{RemoveData=$true;ConfirmRemoveData=$true} '*retained Mihomo files*'
+    $request = @{ExpectedInstallationId=$original[0]; RemoveData=$true; ConfirmRemoveData=$true; RemoveComponents='mihomo'}
+    try {
+        & $uninstall @options @request
+        throw 'Cleanup should have failed.'
+    } catch {
+        if ($_.Exception.Message -notlike '*Managed component cleanup failed*') { throw }
+    }
+    $result = [IO.File]::ReadAllText($receipt) | ConvertFrom-Json
+    if ($result.Succeeded -ne $false -or @($result.Components).Count -ne 1 -or
+        $result.Components[0].Component -ne 'mihomo' -or $result.Components[0].Succeeded -ne $false -or
+        $result.Components[0].ProblemCode -ne 'deployment.component_ownership_missing' -or
+        (Test-Path -LiteralPath $external) -or [IO.File]::ReadAllText($file) -ne 'fixture' -or
+        [IO.File]::ReadAllText($marker) -ne 'retained' -or (Read-Identity)[0] -ne $original[0]) {
+        throw 'Unconfirmed cleanup changed ownership data or published an incorrect receipt.'
+    }
+    foreach ($name in $services) {
+        $expected = if ($name -in @('RelaxKonOSGuardian','RelaxKonOSServer')) { 'Stopped' } else { 'Running' }
+        if ((Get-Service -Name $name).Status -ne $expected) { throw 'Unexpected service state on failed cleanup.' }
+    }
+    Write-Output 'PASS selected Mihomo ownership failure stopped cleanup without losing installation or data'
+    Remove-Item -LiteralPath $file -Force
+    & $uninstall @options @request
+    Assert-Removed
+    $result = [IO.File]::ReadAllText($external) | ConvertFrom-Json
+    if ((Test-Path -LiteralPath $data) -or $result.Succeeded -ne $true -or @($result.Components).Count -ne 1 -or
+        $result.Components[0].Component -ne 'mihomo' -or $result.Components[0].Succeeded -ne $true) {
+        throw 'The retry receipt does not prove the selected component completed.'
+    }
+    Remove-Item -LiteralPath $external -Force
+    [IO.Directory]::Delete($receiptRoot, $false)
+    Write-Output 'PASS retry after retiring fixture confirmed exactly one component outside the purged data root'
+}
+function Assert-Removed {
+    if ((Test-Path -LiteralPath $program) -or (Test-PersonalStartup)) { throw 'Program or startup survived uninstall.' }
+    foreach ($service in $services) {
+        if (Get-Service -Name $service -ErrorAction SilentlyContinue) { throw "Service survived uninstall $service" }
+    }
+    if ([IO.File]::ReadAllText($outside) -ne 'independent') { throw 'Independent data was changed.' }
+}
+Install-Candidate
+$original = Read-Identity
+if (-not $personal) { Assert-GuardianRestart; Assert-ProxyPurgeBlockers }
+[IO.File]::WriteAllText($marker,'retained')
+Assert-Blocked @{RemoveData=$true} '*ConfirmRemoveData*'
+if (-not $personal) { Assert-Blocked @{KeepGuardian=$true} '*Cannot keep Guardian*' }
+$journal = Join-Path $data 'server\deployment\pending-transaction.json'
+if (Test-Path -LiteralPath $journal) { throw 'Unexpected transaction.' }
+New-Item -ItemType Directory -Path (Split-Path -Parent $journal) -Force | Out-Null
+New-Item -ItemType File -Path $journal -Value '{}' | Out-Null
+Assert-Blocked @{RemoveData=$true;ConfirmRemoveData=$true} '*unresolved transaction*'
+Remove-Item -LiteralPath $journal
+if (-not $personal) {
+    # A disabled service pointing at a nonexistent fixture binary cannot launch anything.
+    $fixture = 'RelaxKonOSComponent-SingBox-' + [guid]::NewGuid().ToString('N').Substring(0,12).ToUpperInvariant()
+    $fixturePath = Join-Path $PSScriptRoot ($fixture + '.exe')
+    if (Test-Path -LiteralPath $fixturePath) { throw 'Unexpected test executable.' }
+    New-Service -Name $fixture -BinaryPathName ('"' + $fixturePath + '"') -StartupType Disabled -ErrorAction Stop | Out-Null
+    try {
+        Assert-Blocked @{} '*sing-box service registration*'
+        Assert-Blocked @{RemoveData=$true;ConfirmRemoveData=$true} '*sing-box service registration*'
+    } finally {
+        & sc.exe delete $fixture | Out-Null
+        if ($LASTEXITCODE -ne 0) { throw 'Cannot remove the disabled registration fixture.' }
+    }
+    Write-Output 'PASS disabled sing-box registration blocked retain and purge before stop'
+}
+Write-Output "PASS $Mode health, ownership and pre-stop blockers"
+& $uninstall @options -ExpectedInstallationId $original[0]
+Assert-Removed
+if ((Read-Record).installed -ne $false -or [IO.File]::ReadAllText($marker) -ne 'retained') { throw 'Retained state missing.' }
+$kept = [IO.File]::ReadAllText((Join-Path $data 'deployment\appsettings.host.json')) | ConvertFrom-Json
+if ($kept.PrivilegedHelper -or $kept.GuardianAgent -or $kept.Kestrel) { throw 'Runtime capabilities were retained.' }
+Install-Candidate
+$again = Read-Identity
+for ($i=0; $i -lt $original.Count; $i++) { if ($original[$i] -cne $again[$i]) { throw "Retained identity mismatch at $i." } }
+if ([IO.File]::ReadAllText($marker) -ne 'retained') { throw 'Data lost on reinstall.' }
+Write-Output "PASS $Mode retained reinstall, stable installation ID, JWT and audit identity"
+if ($ExerciseCleanupRetry) { Assert-CleanupRetry }
+else { & $uninstall @options -ExpectedInstallationId $original[0] -RemoveData -ConfirmRemoveData }
+Assert-Removed
+if (Test-Path -LiteralPath $data) { throw 'Explicit purge incomplete.' }
+Install-Candidate
+$fresh = Read-Identity
+for ($i=0; $i -lt $original.Count; $i++) { if ($original[$i] -ceq $fresh[$i]) { throw "Fresh identity was reused at $i." } }
+if (Test-Path -LiteralPath $marker) { throw 'Old data reappeared.' }
+& $uninstall @options -ExpectedInstallationId $fresh[0] -RemoveData -ConfirmRemoveData
+Assert-Removed
+if (Test-Path -LiteralPath $data) { throw 'Final purge incomplete.' }
+Remove-Item -LiteralPath $outside
+Write-Output "PASS $Mode fresh installation, distinct keys, independent data preserved, test installation removed"

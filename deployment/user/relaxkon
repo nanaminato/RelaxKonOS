@@ -54,12 +54,35 @@ assert_distinct_roots() {
     done
   done
 }
-process_start_time() { [[ -r /proc/$1/stat ]] && awk '{print $22}' /proc/$1/stat; }
+process_start_time() { [[ -r /proc/$1/stat ]] && awk '{sub(/^.*\) /,""); if ($1 != "Z") print $20}' /proc/$1/stat; }
+guardian_pid_if_live() {
+  local pid started record=$data_root/guardian/run/guardian
+  [[ -e $data_root/guardian || -L $data_root/guardian ]] || return 1
+  guardian_owned || return 2
+  if [[ ! -e $record.pid && ! -e $record.starttime ]]; then
+    [[ ! -e $data_root/guardian/state/.owner.lock ]] || flock -n "$data_root/guardian/state/.owner.lock" true || return 2
+    return 1
+  fi
+  [[ -f $record.pid && ! -L $record.pid && -f $record.starttime && ! -L $record.starttime ]] || return 2
+  pid=$(<"$record.pid"); started=$(<"$record.starttime")
+  [[ $pid =~ ^[1-9][0-9]*$ && $started =~ ^[0-9]+$ ]] || return 2
+  if [[ ! -d /proc/$pid ]]; then
+    [[ ! -e $data_root/guardian/state/.owner.lock ]] || flock -n "$data_root/guardian/state/.owner.lock" true || return 2
+    return 1
+  fi
+  [[ $(process_start_time "$pid") == "$started" && $(stat -c %u -- "/proc/$pid") == "$UID" &&
+     /proc/$pid/exe -ef "$data_root/guardian/program/RelaxKonOS.Guardian.Agent" ]] || return 2
+  printf '%s\n' "$pid"
+}
 read_pid() {
   local pidfile=$state_root/run/server.pid startfile=$state_root/run/server.starttime pid started
-  [[ -r $pidfile && -r $startfile ]] || return 1
+  [[ -e $pidfile || -e $startfile ]] || return 1
+  [[ -f $pidfile && ! -L $pidfile && -f $startfile && ! -L $startfile ]] || return 2
   pid=$(<"$pidfile"); started=$(<"$startfile")
-  [[ $pid =~ ^[0-9]+$ && $(stat -c %u -- "/proc/$pid" 2>/dev/null || true) == $UID && $(process_start_time "$pid" || true) == "$started" ]] || return 1
+  [[ $pid =~ ^[1-9][0-9]*$ && $started =~ ^[0-9]+$ ]] || return 2
+  [[ -d /proc/$pid ]] || return 1
+  [[ $(stat -c %u -- "/proc/$pid" 2>/dev/null || true) == $UID &&
+     $(process_start_time "$pid" || true) == "$started" && /proc/$pid/exe -ef "$data_root/server/current/server/RelaxKonOS.Server" ]] || return 2
   printf '%s\n' "$pid"
 }
 server_binary() {
@@ -70,11 +93,47 @@ server_binary() {
   [[ $binary == "$data_root"/server/versions/*/server/RelaxKonOS.Server ]] || fail "server path escaped installation root"
   printf '%s\n' "$binary"
 }
-guardian_binary() {
-  local current=$data_root/server/current binary
-  binary=$(realpath -e -- "$current/guardian/RelaxKonOS.Guardian.Agent") || fail "guardian binary is missing"
-  [[ $binary == "$data_root"/server/versions/*/guardian/RelaxKonOS.Guardian.Agent ]] || fail "guardian path escaped installation root"
-  printf '%s\n' "$binary"
+guardian_owner() {
+  printf '%s\0' "$UID" "$data_root" "$state_root" "$config_root" "$cache_root" | sha256sum | cut -d' ' -f1
+}
+# The independent directory is a sibling of server/ and bin/. Never claim
+# an existing directory, follow links or invent a key for a retained Agent.
+guardian_owned() {
+  local dir=$data_root/guardian item
+  [[ -d $dir && ! -L $dir && $(stat -c %u:%a -- "$dir") == "$UID:700" ]] || return 1
+  for item in owner ipc.secret; do
+    [[ -f $dir/$item && ! -L $dir/$item && $(stat -c %u:%a:%h -- "$dir/$item") == "$UID:600:1" ]] || return 1
+  done
+  [[ $(<"$dir/owner") == "$(guardian_owner)" && $(base64 --decode <"$dir/ipc.secret" | wc -c) == 32 &&
+     -d $dir/state && ! -L $dir/state && -d $dir/run && ! -L $dir/run && ! -L $dir/program &&
+     ! -L $dir/state/.owner.lock && ! -L $dir/guardian.log ]] || return 1
+}
+prepare_guardian() {
+  local dir=$data_root/guardian source=$data_root/server/current/guardian stage
+  if [[ ! -e $dir && ! -L $dir ]]; then
+    stage=$(mktemp -d "$data_root/.guardian.XXXXXXXX") || return 1
+    mkdir -m 700 "$stage/run" "$stage/state" || return 1
+    guardian_owner > "$stage/owner" || return 1
+    head -c 32 /dev/urandom | base64 > "$stage/ipc.secret" || return 1
+    chmod 600 "$stage/owner" "$stage/ipc.secret" || return 1
+    mv -T -- "$stage" "$dir" || return 1
+  fi
+  guardian_owned || fail "independent Guardian identity is unavailable"
+  if [[ ! -d $dir/program ]] || ! diff -qr --no-dereference -- "$source" "$dir/program" >/dev/null; then
+    if guardian_pid_if_live >/dev/null; then
+      fail "a live Guardian must be handed off before changing its runtime"
+    else
+      [[ $? == 1 ]] || fail "cannot verify retained Guardian"
+    fi
+    stage=$(mktemp -d "$dir/.runtime.XXXXXXXX") || return 1
+    cp -a -- "$source/." "$stage/" || return 1
+    # State and key are outside the replaceable runtime. Only an inactive
+    # executor can reach this branch, including during rollback or repair.
+    rm -rf -- "$dir/program" || return 1
+    mv -T -- "$stage" "$dir/program" || return 1
+  fi
+  [[ -x $dir/program/RelaxKonOS.Guardian.Agent && ! -L $dir/program/RelaxKonOS.Guardian.Agent ]] ||
+    fail "independent Guardian executable unavailable"
 }
 write_config() {
   ensure_private_dir "$config_root"; ensure_private_dir "$config_root/secrets"
@@ -150,16 +209,95 @@ write_install_manifest() {
 # Every managed root recorded in the manifest must be inside the roots this invocation uses,
 # so a tampered manifest can never redirect deletion outside the XDG tree.
 assert_manifest_scope() {
-  local manifest=$state_root/install-manifest.json key recorded
-  [[ -r $manifest ]] || fail "install manifest is missing"
-  for key in programRoot configurationRoot databaseRoot secretsRoot logsRoot cacheRoot stateRoot; do
-    recorded=$(sed -nE "s/.*\"$key\"[[:space:]]*:[[:space:]]*\"([^\"]*)\".*/\1/p" "$manifest" | head -n1)
-    [[ -n $recorded ]] || fail "install manifest is missing $key"
-    case "$recorded" in
-      "$data_root"|"$data_root"/*|"$config_root"|"$config_root"/*|"$state_root"|"$state_root"/*|"$cache_root"|"$cache_root"/*) ;;
-      *) fail "install manifest scope escaped the managed roots: $key" ;;
-    esac
-  done
+  if [[ -e $data_root/guardian || -L $data_root/guardian ]]; then
+    guardian_owned || exit 66
+  fi
+  if [[ $keep_guardian == true ]]; then
+    [[ $(read_state_flag guardianEnabled) == true ]] || exit 66
+    guardian_pid_if_live >/dev/null || exit 66
+    diff -qr --no-dereference -- "$data_root/server/current/guardian" "$data_root/guardian/program" >/dev/null || exit 66
+    local hash
+    hash=$(printf '%s' "$state_root" | sha256sum)
+    GuardianAgent__Enabled=true GuardianAgent__PipeName="relaxkonos-guardian-$UID-${hash:0:24}" \
+      GuardianAgent__SharedSecret=$(<"$data_root/guardian/ipc.secret") "$(server_binary)" guardian-health || exit 66
+  fi
+  python3 - "$data_root" "$config_root" "$state_root" "$cache_root" "$1" "$keep_guardian" <<'PY' || exit 66
+import json, os, re, stat, sys
+data, config, state, cache, retention, keep = sys.argv[1:]
+def require(ok):
+    if not ok:
+        sys.exit("Unsafe uninstall scope, unresolved transaction or retained dependency.")
+def unique(pairs):
+    result = dict(pairs)
+    require(len(result) == len(pairs))
+    return result
+def read(name):
+    path = state + "/" + name
+    info = os.lstat(path)
+    require(stat.S_ISREG(info.st_mode) and info.st_uid == os.getuid() and info.st_size <= 65536)
+    with open(path, encoding="utf-8") as file:
+        document = json.load(file, object_pairs_hook=unique)
+    require(type(document["schemaVersion"]) is int and document["schemaVersion"] == 1 and document["mode"] == "user")
+    return document
+record = read("install-state.json")
+manifest = read("install-manifest.json")
+require(re.fullmatch("rki-[0-9a-f]{32}", record["installationId"]))
+require(record["installationId"] == manifest["installationId"] and record["version"] == manifest["version"])
+require([record[k] for k in ("installRoot","dataRoot","configRoot","stateRoot","cacheRoot")] == [data,data,config,state,cache])
+expected = dict(programRoot=data+"/server", configurationRoot=config, databaseRoot=state+"/server",
+                secretsRoot=config+"/secrets", logsRoot=state+"/logs", cacheRoot=cache, stateRoot=state)
+require(all(manifest[k] == v for k,v in expected.items()))
+require(not os.path.lexists(state + "/guardian"))
+guardian = data + "/guardian/state"
+platform = [data+"/server", data+"/bin", config, state, cache]
+def independent(value):
+    return all(value != root and not value.startswith(root + "/") for root in platform)
+def verify_task(task):
+    cwd = task["workingDirectory"]
+    exe = task["executablePath"]
+    require(os.path.isabs(cwd) and os.path.isdir(cwd) and os.path.isabs(exe) and os.path.isfile(exe))
+    require(isinstance(task["arguments"], list))
+    for value in [cwd,exe,*task["arguments"]]:
+        require(isinstance(value, str) and not any(root in value for root in platform))
+        candidate = value.partition("=")[2] if value.startswith("-") and "=" in value else value
+        require(independent(os.path.realpath(os.path.join(cwd,candidate))))
+if os.path.lexists(guardian):
+    require(stat.S_ISDIR(os.lstat(guardian).st_mode))
+    for name in ("workloads.json", "scripts.json"):
+        try:
+            fd = os.open(guardian + "/" + name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        except FileNotFoundError:
+            continue
+        with os.fdopen(fd, encoding="utf-8") as source:
+            info = os.fstat(fd)
+            require(stat.S_ISREG(info.st_mode) and info.st_uid == os.getuid() and info.st_size <= 16777216)
+            tasks = json.load(source, object_pairs_hook=unique)
+        require(isinstance(tasks, list))
+        if name == "workloads.json" and keep == "true":
+            for task in tasks:
+                verify_task(task)
+        elif name == "workloads.json":
+            require(not tasks)
+        else:
+            require(all(t["state"] in ("cancelled","succeeded","failed","timedOut","interrupted") for t in tasks))
+roots = [data+"/server", data+"/bin"]
+if keep != "true":
+    roots.append(data+"/guardian" if retention == "delete" else data+"/guardian/program")
+if retention == "delete":
+    roots.extend([config,state,cache])
+    for root in (state, state+"/server", config, cache):
+        for name in ("deployment/pending-transaction.json","tunnels/frpc-publication.journal.json",
+                     "managed-mihomo","databases"):
+            try:
+                os.lstat(root + "/" + name)
+            except FileNotFoundError:
+                continue
+            require(False)
+with open("/proc/self/mountinfo", encoding="utf-8") as mounts:
+    for line in mounts:
+        path = re.sub(r"\\([0-7]{3})", lambda m: chr(int(m[1],8)), line.split()[4])
+        require(not any(path == root or path.startswith(root + "/") for root in roots))
+PY
 }
 
 activate_version() {
@@ -220,9 +358,16 @@ download_bundle() {
 start() {
   local foreground=${1:-false} pid binary guardian observability_instance_id observability_key observability_key_length
   acquire_lifecycle_lock
-  if pid=$(read_pid); then echo "RelaxKonOS is already running (pid $pid)."; return; fi
+  if pid=$(read_pid); then echo "RelaxKonOS is already running (pid $pid)."; return
+  else [[ $? == 1 ]] || fail "Server identity is uncertain"; fi
   load_guardian_choice
-  binary=$(server_binary); guardian=; [[ $guardian_enabled != true ]] || guardian=$(guardian_binary); ensure_private_dir "$state_root/run"; ensure_private_dir "$state_root/logs"; ensure_private_dir "$state_root/logs/runtime"; ensure_private_dir "$state_root/guardian"; write_config
+  binary=$(server_binary) || return 1
+  ensure_private_dir "$state_root/run"; ensure_private_dir "$state_root/logs"; ensure_private_dir "$state_root/logs/runtime"; write_config
+  local independent=$data_root/guardian
+  if [[ $guardian_enabled == true ]]; then
+    prepare_guardian || return 1
+    guardian=$independent/program/RelaxKonOS.Guardian.Agent
+  fi
   load_listen_host
   load_guardian_choice
   export ASPNETCORE_URLS="http://$listen_host:$port"
@@ -230,10 +375,6 @@ start() {
   export Server__Mode=user Identity__LinuxPamTransport=in-process Identity__LinuxPamService=login Privileges__Backend=disabled UserMode__ControlSocketPath="$state_root/run/server.sock"
   export Storage__DatabasePath="$state_root/server/relaxkonos.db"
   ensure_private_dir "$state_root/server"
-  if [[ ! -f $config_root/secrets/jwt.secret ]]; then
-    (umask 077; head -c 48 /dev/urandom | base64 > "$config_root/secrets/jwt.secret")
-  fi
-  export Jwt__Secret="$(<"$config_root/secrets/jwt.secret")"
   # Relative stores remain persistent rather than living inside a versioned payload.
   local data_link="$(dirname "$binary")/data"
   if [[ -L $data_link ]]; then
@@ -243,30 +384,56 @@ start() {
   else
     ln -s -- "$state_root/server" "$data_link"
   fi
-  export RELAXKONOS_GUARDIAN_MODE=user RELAXKONOS_GUARDIAN_DATA_DIR="$state_root/guardian" RELAXKONOS_GUARDIAN_PIPE="relaxkonos-guardian-$UID"
-  export RELAXKONOS_GUARDIAN_SHARED_SECRET="$(<"$config_root/secrets/guardian.secret" 2>/dev/null || true)"
-  if [[ -z ${RELAXKONOS_GUARDIAN_SHARED_SECRET} ]]; then umask 077; head -c 32 /dev/urandom | base64 > "$config_root/secrets/guardian.secret"; export RELAXKONOS_GUARDIAN_SHARED_SECRET=$(<"$config_root/secrets/guardian.secret"); fi
-  observability_instance_id="$(<"$config_root/secrets/observability.instance-id" 2>/dev/null || true)"
-  if ! [[ "$observability_instance_id" =~ ^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$ ]]; then
-    observability_instance_id="$(cat /proc/sys/kernel/random/uuid)"
-    printf '%s\n' "$observability_instance_id" > "$config_root/secrets/observability.instance-id"
-    chmod 600 "$config_root/secrets/observability.instance-id"
-  fi
-  observability_key="$(<"$config_root/secrets/observability-audit-hmac.key" 2>/dev/null || true)"
-  observability_key_length=0
-  if [[ -n "$observability_key" ]]; then observability_key_length="$(printf '%s' "$observability_key" | base64 -d 2>/dev/null | wc -c || true)"; fi
-  if [[ "$observability_key_length" -lt 32 ]]; then
-    umask 077; head -c 48 /dev/urandom | base64 > "$config_root/secrets/observability-audit-hmac.key"
-    observability_key="$(<"$config_root/secrets/observability-audit-hmac.key")"
-    chmod 600 "$config_root/secrets/observability-audit-hmac.key"
-  fi
+  local scope_hash
+  scope_hash=$(printf '%s' "$state_root" | sha256sum)
+  export RELAXKONOS_GUARDIAN_MODE=user RELAXKONOS_GUARDIAN_DATA_DIR="$independent/state" RELAXKONOS_GUARDIAN_PIPE="relaxkonos-guardian-$UID-${scope_hash:0:24}"
+  local secrets=$config_root/secrets name
+  for name in jwt.secret observability.instance-id observability-audit-hmac.key; do
+    [[ ! -L $secrets/$name && ( ! -e $secrets/$name || ( -f $secrets/$name && -r $secrets/$name ) ) ]] ||
+      fail "unsafe or unreadable identity file: $name"
+    if [[ ! -e $secrets/$name ]]; then
+      [[ ! -e $state_root/server/relaxkonos.db ]] || fail "missing identity file: $name"
+      case "$name" in
+        observability.instance-id) cat /proc/sys/kernel/random/uuid > "$secrets/$name";;
+        jwt.secret|observability-audit-hmac.key) head -c 48 /dev/urandom | base64 > "$secrets/$name";;
+      esac
+    fi
+  done
+  Jwt__Secret=$(<"$secrets/jwt.secret")
+  export Jwt__Secret
+  observability_instance_id=$(<"$secrets/observability.instance-id")
+  observability_key=$(<"$secrets/observability-audit-hmac.key")
+  [[ $observability_instance_id =~ ^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$ ]] ||
+    fail "invalid observability instance identity"
+  for name in jwt.secret observability-audit-hmac.key; do
+    observability_key_length=$(base64 --decode < "$secrets/$name" | wc -c) || fail "invalid secret: $name"
+    (( observability_key_length >= 32 )) || fail "invalid secret length: $name"
+  done
   export Observability__InstanceId="$observability_instance_id" Observability__LogDirectory="$state_root/logs/runtime" Observability__AuditDatabasePath="$state_root/server/security-audit.db" Observability__AuditHmacKey="$observability_key"
   export GuardianAgent__Enabled="$guardian_enabled"
   if [[ $guardian_enabled == true ]]; then
+  RELAXKONOS_GUARDIAN_SHARED_SECRET=$(<"$independent/ipc.secret")
+  export RELAXKONOS_GUARDIAN_SHARED_SECRET
   export GuardianAgent__PipeName="$RELAXKONOS_GUARDIAN_PIPE" GuardianAgent__SharedSecret="$RELAXKONOS_GUARDIAN_SHARED_SECRET"
-  nohup "$guardian" >> "$state_root/logs/guardian.log" 2>&1 9>&- &
-  local guardian_pid=$!
-  printf '%s\n' "$guardian_pid" > "$state_root/run/guardian.pid"; process_start_time "$guardian_pid" > "$state_root/run/guardian.starttime"
+  local guardian_pid
+  if guardian_pid=$(guardian_pid_if_live); then
+    "$binary" guardian-health || return 1
+  else
+    [[ $? == 1 ]] || fail "Guardian identity is uncertain"
+    # Start with no Server JWT, audit, recovery or database configuration.
+    # Keep the secret off argv and leave no working directory in the bundle.
+    nohup python3 -I -c '
+import os,sys
+os.chdir(sys.argv[1])
+env = {k:v for k,v in os.environ.items() if k in ("HOME","USER","LOGNAME","LANG","LC_ALL","TZ",
+    "RELAXKONOS_GUARDIAN_MODE","RELAXKONOS_GUARDIAN_DATA_DIR","RELAXKONOS_GUARDIAN_PIPE",
+    "RELAXKONOS_GUARDIAN_SHARED_SECRET")}
+env["PATH"] = "/usr/local/bin:/usr/bin:/bin"
+os.execve(sys.argv[2],[sys.argv[2]],env)
+' "$independent" "$guardian" </dev/null >> "$independent/guardian.log" 2>&1 9>&- &
+    guardian_pid=$!
+    printf '%s\n' "$guardian_pid" > "$data_root/guardian/run/guardian.pid"; process_start_time "$guardian_pid" > "$data_root/guardian/run/guardian.starttime"
+  fi
   fi
   cd -- "$(dirname "$binary")"
   if [[ $foreground == true ]]; then exec 9>&-; exec "$binary"; fi
@@ -289,11 +456,14 @@ wait_ready() {
 }
 stop() {
   local pid guardian_pid= guardian_started= server_started= deadline
-  pid=$(read_pid) || pid=
+  pid=$(read_pid) || { [[ $? == 1 ]] || return 1; pid=; }
   [[ -z $pid ]] || server_started=$(process_start_time "$pid" || true)
-  if [[ -r $state_root/run/guardian.pid && -r $state_root/run/guardian.starttime ]]; then
-    guardian_pid=$(<"$state_root/run/guardian.pid"); guardian_started=$(<"$state_root/run/guardian.starttime")
-    if [[ ! $guardian_pid =~ ^[0-9]+$ || $(stat -c %u -- "/proc/$guardian_pid" 2>/dev/null || true) != $UID || $(process_start_time "$guardian_pid" || true) != "$guardian_started" ]]; then guardian_pid=; fi
+  if [[ ${1:-all} == server ]]; then
+    guardian_pid=
+  elif guardian_pid=$(guardian_pid_if_live); then
+    guardian_started=$(<"$data_root/guardian/run/guardian.starttime")
+  else
+    [[ $? == 1 ]] || { echo "Cannot verify Guardian identity." >&2; return 1; }
   fi
   [[ -z $pid ]] || kill -TERM "$pid"
   [[ -z $guardian_pid ]] || kill -TERM "$guardian_pid"
@@ -302,7 +472,10 @@ stop() {
     (( SECONDS < deadline )) || { echo 'Processes did not stop; retained PID records for recovery.' >&2; return 1; }
     sleep 1
   done
-  rm -f -- "$state_root/run/server.pid" "$state_root/run/server.starttime" "$state_root/run/server.sock" "$state_root/run/guardian.pid" "$state_root/run/guardian.starttime"
+  rm -f -- "$state_root/run/server.pid" "$state_root/run/server.starttime" "$state_root/run/server.sock"
+  if [[ ${1:-all} != server && -n $guardian_pid ]]; then
+    rm -f -- "$data_root/guardian/run/guardian.pid" "$data_root/guardian/run/guardian.starttime"
+  fi
   [[ -n $pid ]] && echo "Stopped RelaxKonOS." || echo "RelaxKonOS is not running."
 }
 status() {
@@ -327,13 +500,26 @@ start_and_verify() {
 }
 
 install_or_upgrade() {
-  local mode=$1 bundle=$2 uri=$3 sha=$4 version previous_version=
+  local mode=$1 bundle=$2 uri=$3 sha=$4 version previous_version= stopping=all
   canonicalize_roots
   [[ -n $bundle && -z $uri || -z $bundle && -n $uri ]] || fail "specify exactly one of --bundle or --release-uri"
   [[ -n $bundle ]] || bundle=$(download_bundle "$uri" "$sha")
   acquire_lifecycle_lock
   local already_installed=false
   [[ -L $data_root/server/current ]] && already_installed=true
+  [[ ! -e $state_root/guardian && ! -L $state_root/guardian ]] || fail "hand off dependent Guardian state before installation"
+  if [[ $mode == install ]]; then
+    [[ $already_installed == false ]] || fail "use upgrade for an installed Server"
+    if guardian_pid_if_live >/dev/null; then
+      load_guardian_choice
+      [[ $guardian_enabled == true ]] || fail "a retained Guardian is still active"
+      diff -qr --no-dereference -- "$bundle/payload/linux/guardian" "$data_root/guardian/program" >/dev/null ||
+        fail "retained Guardian differs from this release; hand off its work first"
+      stopping=server
+    else
+      [[ $? == 1 ]] || fail "uncertain Guardian ownership"
+    fi
+  fi
   if [[ $mode == upgrade ]]; then
     [[ $already_installed == true ]] || fail "cannot upgrade without an active User Mode installation"
     previous_version=$(readlink "$data_root/server/current"); previous_version=${previous_version#versions/}
@@ -352,7 +538,7 @@ install_or_upgrade() {
   # The activated version never became ready. Restore the previous version when there is one;
   # otherwise leave the host without an active version rather than reporting a false success.
   echo "Readiness check failed for $version." >&2
-  stop >/dev/null || true
+  stop "$stopping" >/dev/null || true
   if [[ -n $previous_version ]]; then
     echo "Restoring $previous_version." >&2
     activate_version "$previous_version"
@@ -438,13 +624,20 @@ uninstall() {
   canonicalize_roots
   acquire_lifecycle_lock
   [[ -f $state_root/install-state.json ]] || fail "install state is missing"
+  local stopping=all
+  if [[ $keep_guardian == true ]]; then stopping=server; fi
   version=$(read_state_field version)
   if [[ $retention == delete ]]; then
     [[ $confirmed == true ]] || fail "deleting data requires explicit confirmation"
-    assert_manifest_scope
   fi
-  stop >/dev/null || true
+  assert_manifest_scope "$retention"
+  stop "$stopping" >/dev/null || fail "could not stop selected processes; installation retained"
+  assert_manifest_scope "$retention"
   rm -rf -- "$data_root/server" "$data_root/bin"
+  if [[ $keep_guardian == false && -d $data_root/guardian ]]; then
+    if [[ $retention == delete ]]; then rm -rf -- "$data_root/guardian"
+    else rm -rf -- "$data_root/guardian/program"; fi
+  fi
   if [[ $retention == delete ]]; then
     rm -rf -- "$config_root" "$state_root" "$cache_root"
     echo "Uninstalled RelaxKonOS User Mode and removed its data."
@@ -502,8 +695,8 @@ case "$subcommand" in
   repair) bundle=; if [[ $# == 2 && $1 == --bundle ]]; then bundle=$2; elif [[ $# != 0 ]]; then fail "repair accepts only --bundle"; fi; repair "$bundle";;
   rollback) [[ $# == 0 ]] || fail "rollback accepts no options"; rollback;;
   uninstall)
-    retention=retain confirmed=false
-    while [[ $# -gt 0 ]]; do case "$1" in --retain-data) retention=retain; shift;; --delete-data) retention=delete; shift;; --confirm-delete-data) confirmed=true; shift;; *) fail "unknown option: $1";; esac; done
+    retention=retain confirmed=false keep_guardian=false
+    while [[ $# -gt 0 ]]; do case "$1" in --retain-data) retention=retain; shift;; --delete-data) retention=delete; shift;; --confirm-delete-data) confirmed=true; shift;; --keep-guardian) keep_guardian=true; shift;; *) fail "unknown option: $1";; esac; done
     uninstall "$retention" "$confirmed"
     ;;
   *) fail "usage: relaxkon {install|start|stop|status|upgrade|configure|repair|rollback|uninstall}";;

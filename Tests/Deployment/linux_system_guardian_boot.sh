@@ -1,0 +1,52 @@
+#!/bin/bash
+# Requires root on Ubuntu. Run only the supplied release in a disposable private boot.
+set -euo pipefail
+nspawn=$(realpath -- "$1")
+bundle=$(realpath -- "$2")
+[[ $(id -u) == 0 && -x $nspawn && -f $bundle && $3 =~ ^[0-9a-f]{64}$ ]]
+echo "$3  $bundle" | sha256sum -c --status
+work=$(mktemp -d /var/tmp/rk-guardian-boot.XXXXXXXX)
+trap 'rm -rf -- "$work"' EXIT
+root=$work/root
+mkdir -p "$root"/{usr,tmp,dev,run,sys,proc,root,var/{lib,log,tmp,spool},opt/{local,bundle},etc/{alternatives,systemd/system,pam.d,sudoers.d},home/rktest}
+chmod 1777 "$root"/{tmp,var/tmp}
+for dir in lib lib64 bin sbin; do ln -s "usr/$dir" "$root/$dir"; done
+cp /usr/lib/os-release "$root/etc/os-release"
+cp /etc/{nsswitch.conf,login.defs,shells} "$root/etc/"
+for bin in /usr/bin/sudo /usr/sbin/visudo; do
+    if [[ -L "$bin" && $(readlink "$bin") == /etc/alternatives/* ]]; then
+        ln -s "$(readlink -f "$bin")" "$root$(readlink "$bin")"
+    fi
+done
+printf '127.0.0.1 localhost\n' >"$root/etc/hosts"
+printf 'root:x:0:0:root:/root:/bin/bash\nnobody:x:65534:65534:nobody:/:/usr/sbin/nologin\nrktest:x:1100:1100:tester:/home/rktest:/bin/bash\nrelaxkonos-server:x:991:991:server:/var/lib/relaxkonos:/usr/sbin/nologin\n' >"$root/etc/passwd"
+printf 'root:x:0:\nsudo:x:27:\nnogroup:x:65534:\nrktest:x:1100:\nrelaxkonos-server:x:991:\n' >"$root/etc/group"
+printf 'root:!:20000:0:99999:7:::\nrktest:!:20000:0:99999:7:::\nrelaxkonos-server:!:20000:0:99999:7:::\n' >"$root/etc/shadow"
+chmod 0600 "$root/etc/shadow"
+printf 'auth sufficient pam_rootok.so\naccount required pam_permit.so\nsession required pam_permit.so\n' >"$root/etc/pam.d/runuser"
+cp "$root/etc/pam.d/runuser" "$root/etc/pam.d/runuser-l"
+chown 1100:1100 "$root/home/rktest"
+ln -s /dev/null "$root/etc/systemd/system/systemd-networkd-wait-online.service"
+for target in sysinit basic network-online; do
+    printf '[Unit]\nDescription=Private boot %s\nDefaultDependencies=no\n' "$target" >"$root/etc/systemd/system/$target.target"
+done
+unzip -qq "$bundle" -d "$root/opt/bundle"
+cp "$(dirname "$0")/linux_system_guardian_live.py" "$root/opt/verify.py"
+cat >"$root/etc/systemd/system/rkguardian.service" <<'UNIT'
+[Unit]
+DefaultDependencies=no
+SuccessAction=poweroff-force
+FailureAction=poweroff-force
+[Service]
+Type=oneshot
+TimeoutStartSec=400
+ExecStart=/usr/bin/python3 -IBu /opt/verify.py
+StandardOutput=append:/opt/verify.log
+StandardError=inherit
+UNIT
+timeout -k 10 420 "$nspawn" --quiet --settings=no --machine="rk-guardian-$RANDOM-$$" \
+    --register=no --link-journal=no --resolv-conf=off --timezone=off --private-network --console=pipe \
+    --directory="$root" --bind-ro=/usr --bind="$root/opt/local:/usr/local" --boot \
+    -- --unit=rkguardian.service --show-status=no >"$work/boot.log" 2>&1 || { tail -6 "$work/boot.log"; exit 1; }
+tail -25 "$root/opt/verify.log"
+grep -qx 'PASS independent system Guardian' "$root/opt/verify.log"

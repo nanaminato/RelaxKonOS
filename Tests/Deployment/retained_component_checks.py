@@ -1,158 +1,248 @@
-"""Run the real Linux uninstaller against an isolated filesystem and fake systemctl."""
+"""Exercise the unmodified Linux system uninstaller in a private filesystem with fake systemd."""
+import base64
+import hashlib
 import json
-import os
 from pathlib import Path
+import secrets
 import shutil
 import subprocess
 import sys
 import tempfile
 import unittest
+import uuid
 
 REPO = Path(__file__).resolve().parents[2]
-BASH = shutil.which('bash') if os.name != 'nt' else r'C:\Program Files\Git\bin\bash.exe'
-
-
-def shell_path(path):
-    value = Path(path).resolve().as_posix()
-    return '/' + value[0].lower() + value[2:] if os.name == 'nt' else value
-
-
-class RetainedComponentChecks(unittest.TestCase):
-    def test_remove_data_requires_successful_component_cleanup(self):
-        (REPO / '.tmp').mkdir(exist_ok=True)
-        for failure, selection in (('false', ''), ('true', ''), ('false', 'nginx,mihomo'), ('true', 'nginx,mihomo')):
-            with self.subTest(failure=failure), tempfile.TemporaryDirectory(prefix='cleanup-components-', dir=REPO / '.tmp') as temporary:
-                root = Path(temporary)
-                program, data = root / 'program', root / 'data'
-                for directory in (program / 'server', data / 'server', root / 'bin'):
-                    directory.mkdir(parents=True)
-                (data / 'install-state.json').write_text(json.dumps(dict(installRoot=shell_path(program), dataRoot=shell_path(data), installed=True, installationId='rki-cleanup', version='1')))
-                (data / 'server/relaxkonos.db').write_text('ownership-fixture')
-                executable = program / 'server/RelaxKonOS.Server'
-                executable.write_text('''#!/bin/bash
-[[ "$*" == *--maintenance=remove-managed-components* ]] || exit 98
-mkdir -p "$TEST_DATA/server/deployment"
-while (( $# )); do if [[ $1 == --maintenanceComponents ]]; then selection=$2; break; fi; shift; done
-python3 - "$TEST_DATA/server/deployment/component-cleanup.json" "$selection" "$TEST_FAILURE" <<'PY'
-import json,sys
-with open(sys.argv[1],'w') as f: json.dump(dict(Succeeded=sys.argv[3]!='true',Components=[dict(Component=c,Succeeded=True) for c in sys.argv[2].split(',')]),f)
+SYSTEMCTL = r"""#!/bin/bash
+set -eu
+echo "$*" >>/case/calls
+[[ $1 == show ]] || exit 0
+case "$2" in
+  relaxkonos-sing-box.service)
+    printf 'LoadState=not-found\nActiveState=inactive\nMainPID=0\nFragmentPath=\n'
+    exit 0 ;;
+  relaxkonos-server.service|relaxkonos-proxy-expiry.service|relaxkonos-certificate-renewal.timer|relaxkonos-certificate-renewal.service|relaxkonos-postgresql-backup.timer|relaxkonos-postgresql-backup.service|relaxkonos-subscription-refresh.timer|relaxkonos-subscription-refresh.service) exe=/case/program/versions/1/server/RelaxKonOS.Server ;;
+  relaxkonos-guardian.service) exe=/case/data/guardian/program/RelaxKonOS.Guardian.Agent ;;
+  relaxkonos-privileged-helper.service) exe=/usr/local/lib/relaxkonos/privileged-helper/RelaxKonOS.PrivilegedHelper ;;
+  *) exit 91 ;;
+esac
+case "$4" in
+  FragmentPath) echo "/etc/systemd/system/$2" ;;
+  Unit) echo "${2%.timer}.service" ;;
+  ExecStart)
+    arg=proxy-expiry-worker
+    if [[ $2 == relaxkonos-certificate-renewal.service ]]; then arg=certificate-renewal-once; fi
+    if [[ $2 == relaxkonos-postgresql-backup.service ]]; then arg=postgresql-backup-once; fi
+    if [[ $2 == relaxkonos-subscription-refresh.service ]]; then arg=subscription-refresh-once; fi
+    echo "{ path=$exe ; argv[]=$exe $arg ; }" ;;
+  ActiveState) if [[ -f /case/running && $2 == relaxkonos-certificate-renewal.service ]]; then echo activating; elif [[ -f /case/subscription && $2 == relaxkonos-subscription-refresh.service ]]; then echo activating; elif [[ -f /case/backup && $2 == relaxkonos-postgresql-backup.service ]]; then echo activating; else echo inactive; fi ;;
+  DropInPaths) ;;
+  *) exit 92 ;;
+esac
+"""
+MAINTENANCE = r"""#!/bin/bash
+set -eu
+[[ $3 == --maintenance=remove-managed-components && $4 == --maintenanceDataRoot && $5 == /case/data &&
+   $6 == --maintenanceComponents && $DOTNET_ENVIRONMENT == Production ]] || exit 98
+mkdir -p /case/data/server/deployment
+python3 -I - "$7" <<'PY'
+import json, pathlib, sys
+ok = not pathlib.Path('/case/fail').exists()
+steps = [dict(Component=c, Succeeded=ok) for c in sys.argv[1].split(',')]
+with open('/case/data/server/deployment/component-cleanup.json','w') as output:
+    json.dump(dict(Succeeded=ok, Components=steps), output)
+sys.exit(0 if ok else 70)
 PY
-[[ "$TEST_FAILURE" != true ]] || exit 70
-''', newline='\n')
-                (root / 'bin/systemctl').write_text('#!/bin/bash\nexit 0\n', newline='\n')
-                if os.name == 'nt':
-                    (root / 'bin/python3').write_text('#!/bin/bash\nexec "' + Path(sys.executable).as_posix() + '" "$@"\n', newline='\n')
-                (root / 'bin/install').write_text('''#!/bin/bash
-args=()
-while (( $# )); do case "$1" in -o|-g|-m) shift 2 ;; *) args+=("$1"); shift ;; esac; done
-if [[ ${args[0]} == -d ]]; then mkdir -p "${args[1]}"; else cp "${args[0]}" "${args[1]}"; fi
-''', newline='\n')
-                for path in [executable, *(root / 'bin').iterdir()]:
-                    path.chmod(0o755)
-                source = (REPO / 'deployment/bootstrap/uninstall-relaxkonos.sh').read_text().replace('[[ $EUID -ne 0 ]]', '[[ 0 -ne 0 ]]')
-                for prefix in ('/etc', '/usr/local/lib/relaxkonos', '/opt/relaxkonos', '/var/lib/relaxkonos'):
-                    source = source.replace(prefix, shell_path(root) + prefix)
-                script = root / 'uninstall.sh'
-                script.write_text('export PATH="' + shell_path(root / 'bin') + ':/usr/bin:$PATH"\n' + source, newline='\n')
-                options = ['--remove-components', selection] if selection else ['--remove-data']
-                result = subprocess.run([BASH, shell_path(script), '--install-root', shell_path(program), '--data-root', shell_path(data), *options, '--non-interactive'],
-                                        env=os.environ | {'TEST_FAILURE': failure, 'TEST_DATA': shell_path(data)}, capture_output=True, text=True, encoding='utf-8')
-                if failure == 'true':
-                    self.assertEqual(result.returncode, 70, result.stderr)
-                    self.assertTrue(program.exists())
-                    self.assertEqual((data / 'server/relaxkonos.db').read_text(), 'ownership-fixture')
-                    self.assertTrue(json.loads((data / 'install-state.json').read_text())['installed'])
-                    self.assertFalse(json.loads((data / 'server/deployment/component-cleanup.json').read_text())['Succeeded'])
-                else:
-                    self.assertEqual(result.returncode, 0, result.stderr)
-                    self.assertFalse(program.exists())
-                    self.assertEqual(data.exists(), bool(selection))
-                    receipt = json.loads((root / 'var/lib/relaxkonos-deployment/component-cleanup.json').read_text())
-                    self.assertTrue(receipt['Succeeded'])
-                    self.assertEqual([x['Component'] for x in receipt['Components']], selection.split(',') if selection else ['smb','nginx','frp','mihomo'])
-                    if selection:
-                        self.assertEqual((data / 'server/relaxkonos.db').read_text(), 'ownership-fixture')
-
-    def test_default_uninstall_preserves_component_state_and_reinstall_identity(self):
-        (REPO / '.tmp').mkdir(exist_ok=True)
-        with tempfile.TemporaryDirectory(prefix='retained-components-', dir=REPO / '.tmp') as temporary:
-            root = Path(temporary)
-            program = root / 'program'
-            data = root / 'data'
-            config = root / 'etc/relaxkonos'
-            for directory in (program, data, config / 'proxy', root / 'bin'):
-                directory.mkdir(parents=True)
-            state = dict(installRoot=shell_path(program), dataRoot=shell_path(data),
-                         installationId='rki-fixture', version='1.0', installed=True)
-            (data / 'install-state.json').write_text(json.dumps(state))
-            retained = {
-                data / 'server/relaxkonos.db': 'database-fixture',
-                data / 'server/runtimes/frp/state.json': '{"activeVersion":"1"}',
-                data / 'guardian/workloads.json': '[]',
-                data / 'proxy/state/mihomo-runtime.json': '{"activeVersion":"1"}',
-                data / 'webserver/nginx/.relaxkonos-managed': 'marker-fixture',
-                config / 'proxy/active.yaml': 'mixed-port: 7890',
-                root / 'etc/nginx/nginx.conf': 'nginx-fixture',
-                root / 'etc/samba/smb.conf': 'smb-fixture',
-            }
-            for path, contents in retained.items():
-                path.parent.mkdir(parents=True, exist_ok=True)
-                path.write_text(contents)
-            env_text = ('Jwt__Secret=fixture-jwt-secret\n'
-                        'Observability__InstanceId=fixture-identity\n'
-                        'Observability__AuditHmacKey=fixture-audit-secret\n')
-            (config / 'server.env').write_text(env_text)
-            (config / 'guardian.env').write_text('obsolete-helper-secret')
-            (root / 'bin/systemctl').write_text('#!/bin/bash\nprintf "%s\\n" "$*" >> "$TEST_CALLS"\ncase "$1" in\nis-enabled) [[ ${TEST_ENABLED:-false} == true ]] ;;\nstart) [[ ${TEST_START_FAIL:-false} != true ]] ;;\nesac\n')
-            (root / 'bin/install').write_text('''#!/bin/bash
-args=()
-while (( $# )); do
-  case "$1" in
-    -o|-g|-m) shift 2 ;;
-    *) args+=("$1"); shift ;;
-  esac
-done
-if [[ ${args[0]} == -d ]]; then mkdir -p "${args[1]}"; else cp "${args[0]}" "${args[1]}"; fi
-''')
-            for path in (root / 'bin').iterdir():
-                path.chmod(0o755)
-            source = (REPO / 'deployment/bootstrap/uninstall-relaxkonos.sh').read_text()
-            source = source.replace('[[ $EUID -ne 0 ]]', '[[ 0 -ne 0 ]]')
-            # Rewrite every fixed host path before execution; no real host mutation occurs.
-            for prefix in ('/etc', '/usr/local/lib/relaxkonos', '/opt/relaxkonos', '/var/lib/relaxkonos'):
-                source = source.replace(prefix, shell_path(root) + prefix)
-            script = root / 'uninstall.sh'
-            script.write_text('export PATH="' + shell_path(root / 'bin') + ':/usr/bin:$PATH"\n' + source, newline='\n')
-            env = os.environ | {'TEST_CALLS': shell_path(root / 'calls')}
-            execution = subprocess.run([BASH, shell_path(script), '--install-root', shell_path(program),
-                            '--data-root', shell_path(data), '--non-interactive'],
-                           env=env, capture_output=True, text=True, encoding='utf-8')
-            self.assertEqual(execution.returncode, 0, execution.stderr)
-            self.assertFalse(program.exists())
-            for path, contents in retained.items():
-                self.assertEqual(path.read_text(), contents, str(path))
-            self.assertEqual((data / 'deployment/server.env').read_text(), env_text)
-            self.assertFalse((config / 'server.env').exists())
-            self.assertFalse((config / 'guardian.env').exists())
-            result = json.loads((data / 'install-state.json').read_text())
-            self.assertFalse(result['installed'])
-            self.assertEqual(result['installationId'], 'rki-fixture')
-            calls = (root / 'calls').read_text()
-            self.assertNotIn('stop relaxkonos-mihomo.service', calls)
-            self.assertNotIn('disable relaxkonos-mihomo', calls)
-            self.assertNotIn('nginx', calls)
-            self.assertNotIn('smb', calls)
-            # Execute the installer's actual identity recovery block against retained data.
-            installer = (REPO / 'deployment/linux/install-relaxkonos-services.sh').read_text()
-            block = installer.split('RETAINED_SERVER_ENV=', 1)[1].split('if [[ ${#JWT_SECRET}', 1)[0]
-            block = 'RETAINED_SERVER_ENV=' + block
-            block = block.replace('/etc/relaxkonos', shell_path(config))
-            recovery = root / 'recover.sh'
-            recovery.write_text('set -euo pipefail\nexport PATH="/usr/bin:$PATH"\nDATA_ROOT="' + shell_path(data) + '"\n' + block +
-                                'printf "%s\\n%s\\n%s\\n" "$JWT_SECRET" "$OBSERVABILITY_INSTANCE_ID" "$OBSERVABILITY_AUDIT_HMAC_KEY"\n', newline='\n')
-            output = subprocess.check_output([BASH, shell_path(recovery)], text=True, encoding='utf-8')
-            self.assertEqual(output.splitlines(), ['fixture-jwt-secret', 'fixture-identity', 'fixture-audit-secret'])
+"""
 
 
-if __name__ == '__main__':
+@unittest.skipUnless(sys.platform.startswith("linux") and shutil.which("bwrap"),
+                     "Requires Linux user namespaces and bubblewrap")
+class RetainedComponentChecks(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory(prefix="rk-retain-")
+        self.addCleanup(temp.cleanup)
+        self.root = root = Path(temp.name)
+        self.program = root / "program"
+        self.data = root / "data"
+        for path in ("etc/relaxkonos/proxy", "etc/systemd/system", "data/guardian", "data/server",
+                     "program/versions/1/server", "program/versions/1/guardian", "var/lib", "local/lib/relaxkonos/privileged-helper"):
+            (root / path).mkdir(parents=True)
+        (root / "etc/passwd").write_text("root:x:0:0:root:/root:/bin/bash\n")
+        (root / "etc/group").write_text("root:x:0:\n")
+        self.installation = "rki-" + uuid.uuid4().hex
+        self.record = self.data / "install-state.json"
+        self.record.write_text(json.dumps(dict(schemaVersion=2, mode="linuxSystem", installed=True,
+            installRoot="/case/program", dataRoot="/case/data", installationId=self.installation,
+            guardianEnabled=True, version="1")))
+        for folder in (self.program, self.program / "versions", self.data):
+            folder.chmod(0o755)
+        self.record.chmod(0o600)
+        (self.program / "current").symlink_to("versions/1")
+        for suffix in ("timer", "service"):
+            (root / f"etc/systemd/system/relaxkonos-certificate-renewal.{suffix}").write_text("# RelaxKonOS offline certificate renewal\n")
+            (root / f"etc/systemd/system/relaxkonos-certificate-renewal.{suffix}").chmod(0o644)
+            (root / f"etc/systemd/system/relaxkonos-postgresql-backup.{suffix}").write_text("# RelaxKonOS offline PostgreSQL backup\n")
+            (root / f"etc/systemd/system/relaxkonos-postgresql-backup.{suffix}").chmod(0o644)
+            (root / f"etc/systemd/system/relaxkonos-subscription-refresh.{suffix}").write_text("# RelaxKonOS offline subscription refresh\n")
+            (root / f"etc/systemd/system/relaxkonos-subscription-refresh.{suffix}").chmod(0o644)
+        for unit in ("server", "proxy-expiry", "guardian", "privileged-helper"):
+            (root / f"etc/systemd/system/relaxkonos-{unit}.service").touch()
+        (root / "local/lib/relaxkonos/privileged-helper/RelaxKonOS.PrivilegedHelper").touch()
+        (self.data / "guardian").chmod(0o700)
+        (self.data / "guardian/program").mkdir()
+        inventory = [["RelaxKonOS.Guardian.Agent", hashlib.sha256(b"").hexdigest()]]
+        (self.data / "guardian/program.sha256").write_text(
+            hashlib.sha256(json.dumps(inventory, separators=(",", ":")).encode()).hexdigest())
+        (self.data / "guardian/program/RelaxKonOS.Guardian.Agent").touch()
+        (self.program / "versions/1/guardian/RelaxKonOS.Guardian.Agent").touch()
+        server = self.program / "versions/1/server/RelaxKonOS.Server"
+        server.write_text(MAINTENANCE)
+        server.chmod(0o755)
+        self.database = self.data / "server/relaxkonos.db"
+        self.database.write_text("ownership")
+        self.keys = [base64.b64encode(secrets.token_bytes(48)).decode(), str(uuid.uuid4()),
+                     base64.b64encode(secrets.token_bytes(48)).decode()]
+        self.identity = "".join(f"{key}={value}\n" for key, value in zip(
+            ["Jwt__Secret", "Observability__InstanceId", "Observability__AuditHmacKey"], self.keys))
+        (root / "etc/relaxkonos/server.env").write_text(self.identity + "Transient=omit\n")
+        (root / "etc/relaxkonos/guardian.env").write_text("fixture")
+        (root / "systemctl").write_text(SYSTEMCTL)
+        (root / "systemctl").chmod(0o755)
+        (root / "uninstall").write_text((REPO / "deployment/bootstrap/uninstall-relaxkonos.sh").read_text())
+        self.receipt = root / "var/lib/relaxkonos-deployment/component-cleanup.json"
+        self.command = ["bwrap", "--die-with-parent", "--unshare-all", "--uid", "0", "--gid", "0",
+            "--clearenv", "--setenv", "PATH", "/usr/bin:/bin", "--ro-bind", "/usr", "/usr",
+            "--symlink", "usr/bin", "/bin", "--symlink", "usr/lib", "/lib", "--symlink", "usr/lib64", "/lib64",
+            "--dev", "/dev", "--proc", "/proc", "--tmpfs", "/tmp",
+            "--bind", root, "/case", "--bind", root / "etc", "/etc", "--bind", root / "var", "/var",
+            "--bind", root / "local", "/usr/local", "--ro-bind", root / "systemctl", "/usr/bin/systemctl",
+            "--chdir", "/case", "--", "/bin/bash"]
+
+    def test_changed_guardian_program_blocks_before_service_stop(self):
+        (self.data / "guardian/program/unowned").write_text("independent")
+        self.uninstall(expected=66)
+        self.uninstall("--remove-data", expected=66)
+        self.assertNotIn("stop ", (self.root / "calls").read_text())
+
+    def test_unfinished_frp_cleanup_requires_explicit_retry(self):
+        intent = self.root / "var/lib/relaxkonos-components/frp-removal.json"
+        intent.parent.mkdir(parents=True, exist_ok=True)
+        intent.write_text("pending")
+        self.uninstall(expected=66)
+        self.uninstall("--remove-data", "--remove-components", "nginx", expected=66)
+        self.assertNotIn("stop ", (self.root / "calls").read_text())
+        self.uninstall("--remove-components", "frp", expected=70)
+        self.assertTrue(intent.is_file() and self.record.is_file() and self.program.exists())
+
+    def test_running_renewal_stops_removal_before_service_stop(self):
+        (self.root / "running").touch()
+        self.uninstall(expected=66)
+        self.assertNotIn("stop ", (self.root / "calls").read_text())
+        self.assertTrue(self.record.is_file())
+
+    def test_granted_backup_blocks_removal_while_timer_idle(self):
+        control = self.root / "var/lib/relaxkonos/postgresql-control"
+        control.mkdir(mode=0o700, parents=True)
+        path = control / "state.json"
+        for policy, pending in (({"Enabled": True}, None), ({"Enabled": 0}, None), (None, {"Phase": "Prepared"})):
+            path.write_text(json.dumps(dict(Pending=pending, BackupSchedule=policy)))
+            for flags in ([], ["--remove-data"]):
+                self.uninstall(*flags, expected=66)
+                self.assertNotIn("stop ", (self.root / "calls").read_text())
+        path.write_text(json.dumps(dict(Pending=None, BackupSchedule={"Enabled": False})))
+        self.uninstall()
+        self.assertTrue(path.is_file())
+
+    def test_subscription_grant_and_worker_block_removal_before_stop(self):
+        grant = self.root / "etc/relaxkonos/subscription-refresh.json"
+        grant.parent.mkdir(parents=True, exist_ok=True)
+        grant.write_text('["00000000-0000-0000-0000-000000000001"]')
+        self.uninstall(expected=66)
+        self.assertTrue(grant.is_file())
+        grant.unlink()
+        (self.root / "subscription").touch()
+        self.uninstall(expected=66)
+        self.assertNotIn("stop ", (self.root / "calls").read_text())
+        self.assertTrue(self.record.is_file())
+
+    def test_running_backup_stops_removal_before_service_stop(self):
+        (self.root / "backup").touch()
+        self.uninstall(expected=66)
+        self.assertNotIn("stop ", (self.root / "calls").read_text())
+        self.assertTrue(self.record.is_file())
+
+    def uninstall(self, *args, expected=0):
+        result = subprocess.run([*self.command, "/case/uninstall", "--install-root", "/case/program",
+            "--data-root", "/case/data", "--expected-installation-id", self.installation, "--non-interactive", *args],
+            capture_output=True, text=True, timeout=25)
+        self.assertEqual(result.returncode, expected, result.stderr)
+
+    def test_retain_and_reinstall_identity(self):
+        retained = {"data/guardian/workloads.json": "[]", "data/server/runtimes/frp/state.json": "{}",
+            "data/proxy/state/mihomo-runtime.json": "{}", "data/webserver/nginx/.relaxkonos-managed": "owned",
+            "etc/relaxkonos/proxy/active.yaml": "fixture", "etc/nginx/nginx.conf": "config", "etc/samba/smb.conf": "config"}
+        for name, content in retained.items():
+            (self.root / name).parent.mkdir(parents=True, exist_ok=True)
+            (self.root / name).write_text(content)
+            (self.root / name).chmod(0o600)
+        self.uninstall()
+        self.assertFalse(self.program.exists())
+        for name, content in retained.items():
+            self.assertEqual((self.root / name).read_text(), content)
+        self.assertFalse(self.receipt.exists())
+        self.assertEqual(self.database.read_text(), "ownership")
+        self.assertFalse(json.loads(self.record.read_text())["installed"])
+        self.assertEqual(json.loads(self.record.read_text())["installationId"], self.installation)
+        for name in ("server.env", "guardian.env"):
+            self.assertFalse((self.root / "etc/relaxkonos" / name).exists())
+        self.assertTrue((self.data / "deployment/server.env").read_text() == self.identity)
+        calls = (self.root / "calls").read_text()
+        for component in ("mihomo", "nginx", "smb", "frp"):
+            self.assertNotIn(component, calls)
+        source = (REPO / "deployment/linux/install-relaxkonos-services.sh").read_text()
+        block = source[source.index("JWT_SECRET=\n"):source.index('previous_umask="$(umask)"', source.index("JWT_SECRET=\n"))]
+        (self.root / "recover").write_text("set -eu\nDATA_ROOT=/case/data\nSERVER_DATA=/case/data/server\n" + block +
+            'printf "%s\\n" "$JWT_SECRET" "$OBSERVABILITY_INSTANCE_ID" "$OBSERVABILITY_AUDIT_HMAC_KEY"\n')
+        recovered = subprocess.check_output([*self.command, "/case/recover"], text=True, timeout=20)
+        self.assertTrue(recovered.splitlines() == self.keys)
+
+    def test_purge_does_not_select_components(self):
+        self.uninstall("--remove-data")
+        self.assertFalse(self.program.exists() or self.data.exists() or self.receipt.exists())
+
+    def test_selective_cleanup_preserves_platform_data(self):
+        self.uninstall("--remove-components", "mihomo,nginx")
+        self.assertFalse(self.program.exists())
+        self.assertEqual(self.database.read_text(), "ownership")
+        self.assertEqual([step["Component"] for step in json.loads(self.receipt.read_text())["Components"]], ["nginx", "mihomo"])
+
+    def test_failure_preserves_installation_and_retry_is_explicit(self):
+        failure = self.root / "fail"
+        failure.touch()
+        options = ("--remove-data", "--remove-components", "smb,nginx,frp,mihomo")
+        self.uninstall(*options, expected=70)
+        self.assertTrue(self.program.exists() and json.loads(self.record.read_text())["installed"])
+        self.assertEqual(self.database.read_text(), "ownership")
+        self.assertFalse(self.receipt.exists())
+        self.assertFalse(json.loads((self.data / "server/deployment/component-cleanup.json").read_text())["Succeeded"])
+        failure.unlink()
+        self.uninstall(*options)
+        self.assertFalse(self.program.exists() or self.data.exists())
+        receipt = json.loads(self.receipt.read_text())
+        self.assertTrue(receipt["Succeeded"])
+        self.assertEqual([item["Component"] for item in receipt["Components"]], options[-1].split(","))
+
+    def test_inbound_state_and_dormant_registration_block_before_stop(self):
+        for name in ("data/proxy/state/proxy-server.protected", "data/proxy/state/proxy-server.protected.staged",
+                     "etc/systemd/system/relaxkonos-sing-box.service"):
+            path = self.root / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.touch()
+            self.uninstall("--remove-data", expected=66)
+            self.assertNotIn("stop ", (self.root / "calls").read_text())
+            self.assertTrue(path.exists())
+            path.unlink()
+
+
+if __name__ == "__main__":
     unittest.main()

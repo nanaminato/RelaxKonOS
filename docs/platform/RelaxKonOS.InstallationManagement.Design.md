@@ -85,3 +85,20 @@ Debian 13 实机发现 0.1.4 已发布、Helper 已更新，但 Server/Guardian 
 个人模式核对 `runtime.json` 的目标执行路径、PID、实际进程路径和启动时间，防止旧记录、旧版本或 PID 复用。独立启动命令不再直接复用仍在运行的其他版本；正常部署先安全停止已记录的旧实例再启动目标版本。个人 Helper 的配置和实际进程由现有 UAC 管理员安装步骤核验，检查失败进入现有 Helper 恢复分支，个人 Server 不因此提权。日期核验同时适用于 PowerShell 5.1 的 JSON 字符串和 PowerShell 7 的 DateTime 值。
 
 Windows Server 发布包必须携带共享核验脚本；打包缺失时拒绝生成发布物。bootstrap 保留 UTF-8 BOM，确保 PowerShell 5.1 正确解析多语言文本。28 项受控核验在 PowerShell 5.1 与 7 均通过，覆盖三个服务的新旧配置/进程、未选择 Guardian、PID 变化、个人实例复用、健康接口正常但版本错误和脚本缺失。原有个人启动、Guardian 选择/配置恢复及证书升级检查通过。没有对本机服务做安装或重启；真实 Windows 系统与个人模式的升级/修复/回滚仍需部署验收。后续重新打包才会包含这些检查，不改写已有发布归档。
+
+## Linux 个人版独立 Guardian
+
+选择启用 Guardian 后，个人版在数据根下建立 `guardian/`。运行文件放在 `program/`，业务状态与活动记录分别放在 `state/` 和 `run/`，私有 IPC 密钥存于 `ipc.secret`。目录与 UID 及四个规范化 XDG 根绑定，和 `server/`、`bin/` 分开。启动器单独设置工作目录和环境，任务不继承 Guardian 的 IPC 密钥。
+
+- `relaxkon uninstall --retain-data --keep-guardian` 保留平台身份、独立 Agent 和已核实的任务。
+- `relaxkon uninstall --delete-data --confirm-delete-data --keep-guardian` 清空平台身份和配置，保留独立 Agent 及其数据。应在同一账号和根目录，使用相同 Guardian 程序的发行包重新安装并启用 Guardian。重装会核对原进程和 IPC 身份。
+- 远程卸载在 `linuxUser` 和 `linuxSystem` 下以 `guardianEnabled=true` 选择保留，其余卸载请求为 null。引擎在停服前和删除前检查归属、运行状态、程序内容、任务声明路径、未决事务及挂载。存在进行中的脚本或直接引用平台目录的任务时拒绝保留。检查无法推断外部脚本运行时自行读取的文件。
+- 默认卸载遇到已登记工作负载会拒绝。撤销工作负载后，保留数据卸载会移除独立运行文件并留下密钥和业务状态，显式清空会移除整个独立目录。个人版没有配置整机启动任务。
+
+## Linux 系统版独立 Guardian
+
+系统模式将 Agent 单独部署到 `<dataRoot>/guardian/program/`，由 root 持有。systemd 使用独立的 `relaxkonos-guardian.service` 与 `/etc/relaxkonos/guardian.env`。升级涉及服务注册、执行路径、卸载器和看护逻辑，须部署完整 Server 包。运行中的旧版须先升级，不能拿新版卸载器直接处理旧目录。
+
+使用 `--keep-guardian` 需要已启用 Guardian 和自动启动，不能同时传入组件删除清单。默认卸载在有工作负载时拒绝。保留时逐项核对程序清单、环境与服务文件摘要、注册位置、主进程、认证 IPC、工作目录和参数。进行中的脚本、挂载、变更过的服务文件和直接引用平台目录的任务都会阻断交接。外部脚本运行时另行打开的文件仍须操作者核实。
+
+保留时先写入 root 专用的 `/etc/relaxkonos/guardian.detached`，看护进程暂停重启 Server，继续监督任务。显式清空仅留下数据根中的 `guardian/` 以及对应系统服务、配置和交接记录。重新安装应选择相同程序根、数据根、监听地址和相同内容的 Guardian，并开启自动启动。激活版本链接前比对交接记录，健康与认证 IPC 通过后才移除记录。需要调整版本时先用匹配的包接回，再执行正常升级。

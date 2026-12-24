@@ -283,7 +283,7 @@ function Stop-RelaxKonOSServices {
         Stop-PersonalServer $InstallRoot $DataRoot
         return
     }
-    foreach ($serviceName in @('RelaxKonOSServer', 'RelaxKonOSGuardian', 'RelaxKonOSPrivilegedHelper')) {
+    foreach ($serviceName in @('RelaxKonOSServer', 'RelaxKonOSProxyExpiry', 'RelaxKonOSGuardian', 'RelaxKonOSPrivilegedHelper')) {
         $service = Get-Service -Name $serviceName -ErrorAction SilentlyContinue
         if ($service -and $service.Status -ne 'Stopped') { Stop-Service -Name $serviceName -Force }
     }

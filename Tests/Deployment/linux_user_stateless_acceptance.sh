@@ -1,0 +1,274 @@
+#!/usr/bin/env bash
+# Use a disposable, private home and only the engine included in the candidate release.
+set -euo pipefail
+[[ $EUID != 0 ]]
+zip=$(realpath -e -- "${1:?server zip required}")
+digest=${2:?expected SHA-256 required}
+[[ $digest =~ ^[0-9a-f]{64}$ ]]
+printf '%s  %s\n' "$digest" "$zip" | sha256sum -c --status
+work=$(mktemp -d /var/tmp/rk-user-check.XXXXXXXX)
+export HOME="$work/home" XDG_CONFIG_HOME="$work/config" XDG_STATE_HOME="$work/state"
+export XDG_CACHE_HOME="$work/cache" XDG_DATA_HOME="$work/data"
+unset RELAXKONOS_USER_DATA_ROOT RELAXKONOS_USER_STATE_ROOT RELAXKONOS_USER_CONFIG_ROOT RELAXKONOS_USER_CACHE_ROOT
+unset RELAXKONOS_PORT RELAXKONOS_GUARDIAN_ENABLED
+guardian=${3:-false}
+auth_check=$(dirname "$(realpath -e -- "$0")")/linux_user_authenticated.py
+[[ $guardian == true || $guardian == false ]]
+mkdir "$HOME"
+if [[ -n ${5:-} ]]; then
+    mkdir -m 700 "$work/launcher"
+    cp -- "$(realpath -e -- "$5")" "$work/launcher/relaxkonos-deploy.sh"
+fi
+bundle="$work/bundle"
+engine="$bundle/deployment/user/relaxkon"
+state="$work/state/relaxkonos"
+data="$work/data/relaxkonos"
+cleanup() {
+    if [[ -e "$state/run/server.pid" || -e "$data/guardian/run/guardian.pid" ]]; then
+        "$engine" stop 8>&- || { echo "Stop failed. Retained $work for inspection." >&2; return 1; }
+    fi
+    [[ "$work" == /var/tmp/rk-user-check.???????? && -O "$work" && ! -L "$work" ]]
+    rm -rf -- "$work"
+}
+trap cleanup EXIT
+unzip -q "$zip" -d "$bundle"
+cd "$work"
+port=$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); print(s.getsockname()[1])')
+installation_id() { python3 -c 'import sys,json; print(json.load(open(sys.argv[1]))["installationId"])' "$state/install-state.json"; }
+identity_digest() { sha256sum "$work/config/relaxkonos/secrets/"* | sha256sum; }
+install_candidate() {
+    "$engine" install --bundle "$bundle" --port "$port" --guardian-enabled "$guardian"
+    "$engine" status
+    curl -fsS --max-time 5 "http://127.0.0.1:$port/healthz" >/dev/null
+    for route in native/status native/configuration; do
+        code=$(curl -sS --max-time 5 -o /dev/null -w '%{http_code}' "http://127.0.0.1:$port/api/v1.0/gateway-proxy/squid/$route")
+        echo "Anonymous $route HTTP $code"
+        [[ "$code" == 401 ]]
+    done
+}
+printf 'keep\n' > "$work/business.txt"
+if [[ ${4:-} == --authenticated ]]; then
+    export BusinessRecovery__HostId="$(cat /proc/sys/kernel/random/uuid)"
+    binding="BusinessRecovery__Subjects__Linux__${EUID}__"
+    export "${binding}Username=$(id -un)" "${binding}SubjectId=$(cat /proc/sys/kernel/random/uuid)" "${binding}KeyFile=$work/recovery.key"
+    (umask 077; head -c 32 /dev/urandom > "$work/recovery.key")
+fi
+install_candidate
+first=$(installation_id)
+first_identity=$(identity_digest)
+[[ "$first" =~ ^rki-[a-f0-9]{32}$ ]]
+if [[ ${4:-} == --authenticated ]]; then
+    # Carry the old session only in an unlinked, private tmpfs file. The
+    # bearer never enters command arguments, the environment or test output.
+    previous=$(mktemp /dev/shm/rk-session.XXXXXXXX)
+    exec 8<>"$previous"
+    unlink "$previous"
+    python3 -I -B "$auth_check" "$state" "$data" "$work" "$guardian"
+fi
+# Do not let any restarted service inherit the session descriptor.
+{
+if [[ $guardian == true ]]; then
+    cat > "$work/check-agent.py" <<'PY'
+import fcntl, hashlib, json, os, pathlib, pwd, signal, socket, struct, subprocess, sys, time, uuid
+state,engine,work,data = map(pathlib.Path,sys.argv[1:5])
+independent = data/"guardian"
+purge = sys.argv[6] == "purge"
+def pid(name):
+    directory = independent if name == "guardian" else state
+    return int((directory/"run"/(name+".pid")).read_text())
+def executable(process):
+    return pathlib.Path(f"/proc/{process}/exe")
+agent,server = pid("guardian"),pid("server")
+assert executable(agent).samefile(independent/"program/RelaxKonOS.Guardian.Agent")
+assert pathlib.Path(f"/proc/{agent}/cwd").samefile(independent)
+assert not any(v.startswith((b"Jwt__",b"Observability__",b"BusinessRecovery__",b"Storage__"))
+               for v in pathlib.Path(f"/proc/{agent}/environ").read_bytes().split(b"\0"))
+assert executable(server).samefile(data/"server/current/server/RelaxKonOS.Server")
+with (independent/"state/.owner.lock").open("r") as file:
+    try:
+        fcntl.flock(file,fcntl.LOCK_EX|fcntl.LOCK_NB)
+        raise AssertionError("Guardian state is not exclusively owned")
+    except BlockingIOError:
+        pass
+uid = os.getuid()
+pipe = f"/tmp/CoreFxPipe_relaxkonos-guardian-{uid}-"+hashlib.sha256(str(state).encode()).hexdigest()[:24]
+def request(command, **fields):
+    with socket.socket(socket.AF_UNIX) as channel:
+        channel.settimeout(10)
+        # Only retry connection setup, never replay a command after sending any bytes.
+        for attempt in range(50):
+            try:
+                channel.connect(pipe)
+                break
+            except (FileNotFoundError, ConnectionRefusedError):
+                if attempt == 49: raise
+                time.sleep(.02)
+        assert struct.unpack("3i",channel.getsockopt(socket.SOL_SOCKET,socket.SO_PEERCRED,12))[:2] == (agent,uid)
+        message = dict(sharedSecret=(independent/"ipc.secret").read_text().strip(),
+                       command=command,correlation=dict(correlationId=str(uuid.uuid4())),**fields)
+        channel.sendall(json.dumps(message).encode()+b"\n")
+        result = json.loads(channel.makefile("rb").readline(1048576))
+        assert result["success"], (command,result.get("problemCode"))
+        return result
+def blocked(*flags):
+    assert subprocess.run([engine,"uninstall","--retain-data",*flags]).returncode == 66
+    assert pid("guardian") == agent and pid("server") == server
+    subprocess.run([engine,"status"],check=True)
+def wait_for(predicate):
+    for _ in range(300):
+        if predicate(): return
+        time.sleep(.1)
+    raise AssertionError("Guardian continuity timeout")
+from concurrent.futures import ThreadPoolExecutor
+with socket.socket(socket.AF_UNIX) as abandoned:
+    abandoned.settimeout(5)
+    abandoned.connect(pipe)
+with ThreadPoolExecutor(max_workers=4) as clients:
+    checks = list(clients.map(lambda _: request("status"), range(64)))
+assert len(checks) == 64 and all(check["status"]["isRunning"] for check in checks)
+assert pid("guardian") == agent
+print("PASS Guardian retained its listener after peer disconnect and 64 overlapping reads")
+heartbeat = work/("heartbeat-purge" if purge else "heartbeat")
+runner = work/"heartbeat.py"
+runner.write_text('import os,time\nassert not any(k.startswith(("RELAXKONOS_GUARDIAN_","Jwt__","GuardianAgent__","Observability__","BusinessRecovery__")) for k in os.environ)\nfor i in range(900):\n with open(' + repr(heartbeat.name) + ',"a") as f: print(os.getpid(),file=f)\n time.sleep(.2)\n')
+launch = dict(executablePath="/usr/bin/python3",workingDirectory=str(work),runAs=pwd.getpwuid(uid).pw_name,runAsIdentity=str(uid))
+request("upsert",definition=dict(id="dependent",name="Dependent",arguments=[str(data/"server/current")],**launch))
+blocked("--keep-guardian")
+request("delete",workloadId="dependent")
+request("upsert",definition=dict(id="clock",name="Clock",arguments=[str(runner)],enabledOnBoot=True,**launch))
+request("start",workloadId="clock")
+wait_for(lambda: heartbeat.exists() and heartbeat.stat().st_size)
+blocked()
+def detach():
+    key = (independent/"ipc.secret").read_bytes()
+    initial = json.loads((state/"install-state.json").read_text())["installationId"]
+    flags = ["--delete-data","--confirm-delete-data"] if purge else ["--retain-data"]
+    launcher = work/"launcher/relaxkonos-deploy.sh"
+    if launcher.is_file():
+        operation = str(uuid.uuid4())
+        selection = dict(schemaVersion=1, operationId=operation, kind="uninstall", options=dict(
+            source="officialStable", network="loopback", mode="linuxUser", confirmed=True, guardianEnabled=True,
+            retention="delete" if purge else "retain", expectedInstallationId=initial))
+        path = launcher.with_name("request.json")
+        path.write_text(json.dumps(selection))
+        path.chmod(0o600)
+        def query():
+            return json.loads(subprocess.check_output(["bash",launcher,"--query",operation]))
+        action = subprocess.run(["bash",launcher,"--run"],stdout=subprocess.PIPE)
+        receipt = query()
+        assert action.returncode == 0 and receipt["state"] == "succeeded", receipt.get("problemCode")
+        assert receipt["result"]["dataRetained"] != purge and receipt["operationId"] == operation
+    else:
+        subprocess.run([engine,"uninstall","--keep-guardian",*flags],check=True)
+    assert not (data/"server").exists() and not (data/"bin").exists() and not executable(server).exists()
+    assert state.exists() != purge and (work/"config/relaxkonos").exists() != purge
+    assert executable(agent).samefile(independent/"program/RelaxKonOS.Guardian.Agent")
+    assert request("status")["status"]["isRunning"]
+    before = len(heartbeat.read_text().splitlines())
+    wait_for(lambda: len(heartbeat.read_text().splitlines()) >= before+5)
+    subprocess.run([engine,"install","--bundle",work/"bundle","--port",sys.argv[5],"--guardian-enabled","true"],check=True)
+    assert pid("guardian") == agent and pid("server") != server
+    assert (independent/"ipc.secret").read_bytes() == key and len(set(heartbeat.read_text().splitlines())) == 1
+    assert (json.loads((state/"install-state.json").read_text())["installationId"] != initial) == purge
+    if launcher.is_file():
+        new_server = pid("server")
+        subprocess.run(["bash",launcher,"--run"],stdout=subprocess.PIPE,check=True)
+        assert query() == receipt and pid("server") == new_server and pid("guardian") == agent
+        print("PASS remote launcher retention receipt and replay without a second uninstall")
+    print("PASS independent Agent and same child across uninstall and reinstall, purge =",purge)
+if purge:
+    detach()
+    request("delete",workloadId="clock")
+    sys.exit(0)
+script_id = str(uuid.uuid4())
+script = dict(id=script_id,ownerIdentity=str(uid),environment={},timeoutSeconds=45,
+              arguments=["-c",'import time; time.sleep(5); open("script-done","a").write("done")'],**launch)
+request("script-submit",ownerIdentity=str(uid),script=script)
+assert executable(server).samefile(data/"server/current/server/RelaxKonOS.Server")
+os.kill(server,signal.SIGTERM)
+wait_for(lambda: not executable(server).exists())
+def batch():
+    return request("events-read-v1",eventCursor=dict(source=str(uuid.UUID(int=0)),sequence=0))["events"]
+assert not batch()["items"]
+failed = str(uuid.uuid4())
+request("upsert",definition=dict(id=failed,name="Outage",arguments=["-c","raise SystemExit(7)"],
+                                 maxRestartAttempts=0,**launch))
+request("start",workloadId=failed)
+wait_for(lambda: len(batch()["items"]) == 1)
+first_event = batch()
+assert first_event["items"][0]["workload"] == failed and first_event["items"][0]["recovered"] is False
+assert batch() == first_event
+request("delete",workloadId=failed)
+request("upsert",definition=dict(id=failed,name="Outage",arguments=["-c","import time; time.sleep(60)"],
+                                healthCheck=dict(type="process",intervalSeconds=1),**launch))
+request("start",workloadId=failed)
+wait_for(lambda: len(batch()["items"]) == 2)
+recovered = batch()
+assert recovered["source"] == first_event["source"] and recovered["items"][1]["workload"] == failed
+assert recovered["items"][1]["recovered"] is True and recovered["items"][1]["sequence"] == 2
+request("delete",workloadId=failed)
+print("PASS Guardian closed workload failure and recovery recorded while Core was offline")
+before = len(heartbeat.read_text().splitlines())
+wait_for(lambda: len(heartbeat.read_text().splitlines()) >= before+6 and (work/"script-done").exists())
+def succeeded():
+    return request("script-get",ownerIdentity=str(uid),workloadId=script_id)["scriptTask"]["state"]=="succeeded"
+wait_for(succeeded)
+assert not (state/"run/server.sock").exists() or not executable(server).exists()
+subprocess.run([engine,"start"],check=True)
+wait_for(lambda: subprocess.run([engine,"status"],stdout=subprocess.DEVNULL).returncode==0)
+assert pid("guardian") == agent and pid("server") != server
+wait_for(lambda: batch()["acknowledgedThrough"] == 2)
+assert not batch()["items"] and batch()["source"] == first_event["source"]
+print("PASS Core consumed both Guardian events and acknowledged the committed sequence")
+request("script-submit",ownerIdentity=str(uid),script=script)
+assert succeeded() and (work/"script-done").read_text()=="done"
+assert len(set(heartbeat.read_text().splitlines()))==1
+server = pid("server")
+detach()
+request("delete",workloadId="clock")
+print("PASS Guardian exclusive lock, two pre-stop blockers, heartbeat and one-shot completion across Server outage, same worker after restart")
+PY
+    python3 -I -B "$work/check-agent.py" "$state" "$engine" "$work" "$data" "$port" retain
+if [[ ${4:-} == --authenticated ]]; then
+    python3 -I -B "$auth_check" "$state" "$data" "$work" outage
+fi
+fi
+printf 'keep\n' > "$state/server/retention-test"
+if "$engine" uninstall --delete-data; then exit 1; fi
+"$engine" status
+echo "PASS unconfirmed data removal refused before shutdown"
+mkdir "$state/server/managed-mihomo"
+if "$engine" uninstall --delete-data --confirm-delete-data; then exit 1; else test "$?" = 66; fi
+rmdir "$state/server/managed-mihomo"
+mkdir -p "$state/server/deployment"
+touch "$state/server/deployment/pending-transaction.json"
+if "$engine" uninstall --delete-data --confirm-delete-data; then exit 1; else test "$?" = 66; fi
+rm "$state/server/deployment/pending-transaction.json"
+"$engine" status
+echo "PASS nested component and pending transaction blocked before shutdown"
+"$engine" uninstall --retain-data
+[[ ! -e "$data/server" && ! -e "$data/bin" && $(installation_id) == "$first" ]]
+cmp "$work/business.txt" "$state/server/retention-test"
+install_candidate
+[[ $(installation_id) == "$first" && $(identity_digest) == "$first_identity" ]]
+cmp "$work/business.txt" "$state/server/retention-test"
+echo "PASS retained identity and state after reinstall"
+if [[ $guardian == true && ${4:-} == --authenticated ]]; then
+    python3 -I -B "$auth_check" "$state" "$data" "$work" alerts
+    echo "PASS Guardian alert projection retained after reinstall"
+fi
+if [[ $guardian == true ]]; then
+    python3 -I -B "$work/check-agent.py" "$state" "$engine" "$work" "$data" "$port" purge
+fi
+"$engine" uninstall --delete-data --confirm-delete-data
+[[ ! -e "$state" && ! -e "$work/config/relaxkonos" && ! -e "$work/cache/relaxkonos" && ! -e "$data/server" ]]
+[[ ! -e "$data/guardian" ]]
+install_candidate
+[[ $(installation_id) != "$first" && $(identity_digest) != "$first_identity" && ! -e "$state/server/retention-test" && $(cat "$work/business.txt") == keep ]]
+echo "PASS fresh identity after explicit purge and independent data retained"
+} 8>&-
+if [[ ${4:-} == --authenticated ]]; then
+    python3 -I -B "$auth_check" "$state" "$data" "$work" restore
+    exec 8>&-
+fi
+"$engine" uninstall --delete-data --confirm-delete-data

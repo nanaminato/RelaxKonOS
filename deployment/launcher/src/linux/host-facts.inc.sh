@@ -79,8 +79,8 @@ mode_listen_url() {
 }
 mode_service_names() {
   case "$1" in
-    linuxSystem) if [[ $(state_flag "$(mode_install_state "$1")" guardianEnabled) == true ]]; then printf '["relaxkonos-server.service","relaxkonos-guardian.service"]'; else printf '["relaxkonos-server.service"]'; fi;;
-    windowsSystem) printf '["RelaxKonOSServer","RelaxKonOSGuardian","RelaxKonOSPrivilegedHelper"]';;
+    linuxSystem) if [[ $(state_flag "$(mode_install_state "$1")" guardianEnabled) == true ]]; then printf '["relaxkonos-server.service","relaxkonos-proxy-expiry.service","relaxkonos-certificate-renewal.timer","relaxkonos-guardian.service"]'; else printf '["relaxkonos-server.service","relaxkonos-proxy-expiry.service","relaxkonos-certificate-renewal.timer"]'; fi;;
+    windowsSystem) printf '["RelaxKonOSServer","RelaxKonOSGuardian","RelaxKonOSProxyExpiry","RelaxKonOSPrivilegedHelper"]';;
     *) printf '[]';;
   esac
 }
@@ -99,9 +99,9 @@ snapshot_json() { # mode stateFile healthy installed dataRetained
     if [[ $1 == linuxSystem ]]; then
       if systemctl is-active --quiet relaxkonos-guardian.service; then guardian_running=true; else guardian_running=false; fi
     elif [[ $1 == linuxUser ]]; then
-      local pid started; pid=$(cat "$(user_state_root)/run/guardian.pid" 2>/dev/null || true); started=$(cat "$(user_state_root)/run/guardian.starttime" 2>/dev/null || true)
+      local pid started; pid=$(cat "$(user_data_root)/guardian/run/guardian.pid" 2>/dev/null || true); started=$(cat "$(user_data_root)/guardian/run/guardian.starttime" 2>/dev/null || true)
       guardian_running=false
-      if [[ $pid =~ ^[0-9]+$ && -n $started && $(stat -c %u "/proc/$pid" 2>/dev/null || true) == $UID && $(awk '{print $22}' "/proc/$pid/stat" 2>/dev/null || true) == "$started" ]]; then guardian_running=true; fi
+      if [[ $pid =~ ^[0-9]+$ && /proc/$pid/exe -ef "$(user_data_root)/guardian/program/RelaxKonOS.Guardian.Agent" && -n $started && $(stat -c %u "/proc/$pid" 2>/dev/null || true) == $UID && $(awk '{print $22}' "/proc/$pid/stat" 2>/dev/null || true) == "$started" ]]; then guardian_running=true; fi
     fi
   fi
   printf '{"installationId":%s,"installed":%s,"mode":"%s","version":%s,"previousVersion":%s,"installRoot":%s,"dataRoot":%s,"listenUrl":%s,"healthy":%s,"dataRetained":%s,"serviceNames":%s,"verifiedAtUtc":"%s","guardianEnabled":%s,"guardianRunning":%s,"autoStart":%s,"fileAccess":%s,"fileRoots":%s}' \

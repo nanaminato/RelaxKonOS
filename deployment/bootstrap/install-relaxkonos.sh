@@ -489,6 +489,21 @@ run_services_installer() { # version listenUrl
     custom) arguments+=(--certificate-path "$CERTIFICATE_PATH" --certificate-password-file "$CERTIFICATE_PASSWORD_FILE") ;;
     self-signed) arguments+=(--self-signed-identities "$SELF_SIGNED_IDENTITIES") ;;
   esac
+  if [[ -f /etc/systemd/system/relaxkonos-certificate-renewal.timer ]] && ! grep -Fq 'certificate-renewal-once' "$engine"; then
+    systemctl disable relaxkonos-certificate-renewal.timer || return 1
+    rm -f -- /etc/systemd/system/relaxkonos-certificate-renewal.{timer,service}
+    systemctl daemon-reload || return 1
+  fi
+  if [[ -f /etc/systemd/system/relaxkonos-postgresql-backup.timer ]] && ! grep -Fq 'postgresql-backup-once' "$engine"; then
+    systemctl disable relaxkonos-postgresql-backup.timer || return 1
+    rm -f -- /etc/systemd/system/relaxkonos-postgresql-backup.{timer,service}
+    systemctl daemon-reload || return 1
+  fi
+  if [[ -f /etc/systemd/system/relaxkonos-subscription-refresh.timer ]] && ! grep -Fq 'subscription-refresh-once' "$engine"; then
+    systemctl disable relaxkonos-subscription-refresh.timer || return 1
+    rm -f -- /etc/systemd/system/relaxkonos-subscription-refresh.{timer,service}
+    systemctl daemon-reload || return 1
+  fi
   bash "$engine" "${arguments[@]}" || status=$?
   return $status
 }
@@ -510,8 +525,9 @@ verify_health() {
   while (( SECONDS < deadline )); do
     if curl "${arguments[@]}" "${LISTEN_SCHEME}://127.0.0.1:$SERVER_PORT/healthz" >/dev/null; then
       verify_service_payload relaxkonos-server.service "$(version_root "$TARGET_VERSION")/server/RelaxKonOS.Server" || return 1
+      verify_service_payload relaxkonos-proxy-expiry.service "$(version_root "$TARGET_VERSION")/server/RelaxKonOS.Server" || return 1
       if [[ "$GUARDIAN_ENABLED" == true ]]; then
-        verify_service_payload relaxkonos-guardian.service "$(version_root "$TARGET_VERSION")/guardian/RelaxKonOS.Guardian.Agent" || return 1
+        verify_service_payload relaxkonos-guardian.service "$DATA_ROOT/guardian/program/RelaxKonOS.Guardian.Agent" || return 1
       fi
       if [[ "$GUARDIAN_ENABLED" != true ]] || "$(version_root "$TARGET_VERSION")/server/RelaxKonOS.Server" guardian-health --environment-file /etc/relaxkonos/server.env; then return 0; fi
     fi
@@ -522,10 +538,54 @@ verify_health() {
   return 1
 }
 
+# Never interrupt an in-flight CA order to replace its executable. Freeze the timer
+# before stopping Core and remove the owned pair if a rollback target lacks the worker.
+quiesce_offline_timers() {
+  local unit file marker
+  local -a timers=()
+  for unit in relaxkonos-certificate-renewal relaxkonos-postgresql-backup relaxkonos-subscription-refresh; do
+    marker='# RelaxKonOS offline certificate renewal'
+    [[ $unit != relaxkonos-postgresql-backup ]] || marker='# RelaxKonOS offline PostgreSQL backup'
+    [[ $unit != relaxkonos-subscription-refresh ]] || marker='# RelaxKonOS offline subscription refresh'
+    for file in /etc/systemd/system/"$unit".{service,timer}; do
+      [[ ! -L "$file" && ( ! -e "$file" || -f "$file" ) ]] || exit 65
+      [[ ! -f "$file" ]] || grep -Fxq "$marker" "$file" || exit 65
+    done
+    [[ -f /etc/systemd/system/"$unit".timer || -f /etc/systemd/system/"$unit".service ]] || continue
+    [[ -f /etc/systemd/system/"$unit".timer && -f /etc/systemd/system/"$unit".service ]] || exit 65
+    [[ $(systemctl show "$unit.service" -p ActiveState --value) =~ ^(inactive|failed)$ ]] || {
+      echo "Offline job still running ($unit). Retry after it finishes." >&2; exit 66;
+    }
+    if systemctl is-active --quiet "$unit.timer"; then timers+=("$unit.timer"); fi
+  done
+  (( ${#timers[@]} )) || return 0
+  systemctl stop "${timers[@]}"
+  for unit in "${timers[@]}"; do
+    if [[ ! $(systemctl show "${unit%.timer}.service" -p ActiveState --value) =~ ^(inactive|failed)$ ]]; then
+      systemctl start "${timers[@]}"
+      exit 66
+    fi
+  done
+}
+
+reattach=false
+if [[ -e /etc/relaxkonos/guardian.detached || -L /etc/relaxkonos/guardian.detached ]]; then
+  [[ "$ACTION" == install && "$GUARDIAN_ENABLED" == true && "$AUTO_START" == true ]] || exit 66
+  reattach=true
+fi
+
 case "$ACTION" in
   install)
     publish_payload "$BUNDLE_PATH" "$TARGET_VERSION"
-    systemctl stop relaxkonos-server.service relaxkonos-guardian.service 2>/dev/null || true
+    if [[ "$reattach" == true ]]; then
+      published="$(version_root "$TARGET_VERSION")"
+      bash "$published/deployment/linux/install-relaxkonos-services.sh" --verify-retained-guardian \
+        "$DATA_ROOT" "$published/guardian/RelaxKonOS.Guardian.Agent" "$INSTALL_ROOT" "$LISTEN_URL"
+    fi
+    quiesce_offline_timers
+    if [[ "$reattach" != true ]]; then
+      systemctl stop relaxkonos-server.service relaxkonos-guardian.service 2>/dev/null || true
+    fi
     activate_version "$TARGET_VERSION"
     run_services_installer "$TARGET_VERSION" "$LISTEN_URL"
     verify_health || { echo 'The server did not pass its health check.' >&2; exit 70; }
@@ -533,11 +593,13 @@ case "$ACTION" in
   upgrade)
     publish_payload "$BUNDLE_PATH" "$TARGET_VERSION"
     copy_host_config "$PREVIOUS_VERSION" "$TARGET_VERSION"
+    quiesce_offline_timers
     systemctl stop relaxkonos-server.service relaxkonos-guardian.service 2>/dev/null || true
     activate_version "$TARGET_VERSION"
     if ! { run_services_installer "$TARGET_VERSION" "$LISTEN_URL" && verify_health; }; then
       # A failed activation must not leave the host on a half-published version.
       echo "Activation of version $TARGET_VERSION failed; restoring version $PREVIOUS_VERSION." >&2
+      quiesce_offline_timers
       systemctl stop relaxkonos-server.service relaxkonos-guardian.service 2>/dev/null || true
       if [[ -n "$PREVIOUS_VERSION" ]]; then
         activate_version "$PREVIOUS_VERSION"
@@ -551,6 +613,7 @@ case "$ACTION" in
     for policy_suffix in '' '-administrator' '-root'; do
       cp -- "/etc/relaxkonos/privileged-helper-roots$policy_suffix" "$TEMPORARY_DIRECTORY/roots$policy_suffix"
     done
+    quiesce_offline_timers
     systemctl stop relaxkonos-server.service relaxkonos-guardian.service 2>/dev/null || true
     if ! { run_services_installer "$TARGET_VERSION" "$LISTEN_URL" && verify_health; }; then
       GUARDIAN_ENABLED="$(state_flag guardianEnabled)"
@@ -565,6 +628,7 @@ case "$ACTION" in
       LISTEN_URL="$(state_field listenUrl)"
       SERVER_PORT="${LISTEN_URL##*:}"
       LISTEN_SCHEME="${LISTEN_URL%%:*}"
+      quiesce_offline_timers
       systemctl stop relaxkonos-server.service relaxkonos-guardian.service 2>/dev/null || true
       if ! { run_services_installer "$TARGET_VERSION" "$LISTEN_URL" && verify_health; }; then
         echo 'Configuration failed and recovery requires attention.' >&2; exit 70
@@ -597,6 +661,7 @@ REPAIR_ZIP
       repaired_version=$(python3 "$(dirname "$0")/../verify-release-inventory.py" "$BUNDLE_PATH" server "$CURRENT_RUNTIME")
       [[ "$repaired_version" == "$TARGET_VERSION" ]] || { echo 'Repair package must match the installed version.' >&2; exit 65; }
     fi
+    quiesce_offline_timers
     systemctl stop relaxkonos-server.service relaxkonos-guardian.service 2>/dev/null || true
     if [[ -n "$BUNDLE_PATH" ]]; then
       for component in server guardian privileged-helper; do
@@ -623,10 +688,12 @@ REPAIR_FILES
     ;;
   rollback)
     copy_host_config "$FROM_VERSION" "$TARGET_VERSION"
+    quiesce_offline_timers
     systemctl stop relaxkonos-server.service relaxkonos-guardian.service 2>/dev/null || true
     activate_version "$TARGET_VERSION"
     if ! { run_services_installer "$TARGET_VERSION" "$LISTEN_URL" && verify_health; }; then
       echo "Rollback to version $TARGET_VERSION failed; restoring version $FROM_VERSION." >&2
+      quiesce_offline_timers
       systemctl stop relaxkonos-server.service relaxkonos-guardian.service 2>/dev/null || true
       if [[ -n "$FROM_VERSION" ]]; then
         activate_version "$FROM_VERSION"
@@ -638,4 +705,5 @@ REPAIR_FILES
 esac
 
 write_install_state "$TARGET_VERSION" "$PREVIOUS_VERSION"
+if [[ "$reattach" == true ]]; then rm -- /etc/relaxkonos/guardian.detached; fi
 echo "$(say done) $LISTEN_URL"

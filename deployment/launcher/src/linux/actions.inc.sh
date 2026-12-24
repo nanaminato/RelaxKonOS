@@ -329,16 +329,19 @@ action_uninstall() {
     linuxUser)
       engine=$(user_engine_path)
       local user_env=(env "RELAXKONOS_USER_DATA_ROOT=$(user_data_root)" "RELAXKONOS_USER_STATE_ROOT=$(user_state_root)" "RELAXKONOS_USER_CONFIG_ROOT=$(user_config_root)" "RELAXKONOS_USER_CACHE_ROOT=$(user_cache_root)")
+      local guardian_args=()
+      if [[ $options_guardian_enabled == true ]]; then guardian_args=(--keep-guardian); fi
       if [[ $options_retention == delete ]]; then
-        run_engine "${user_env[@]}" bash "$engine" uninstall --delete-data --confirm-delete-data || status=$?
+        run_engine "${user_env[@]}" bash "$engine" uninstall --delete-data --confirm-delete-data "${guardian_args[@]}" || status=$?
         retained=false
       else
-        run_engine "${user_env[@]}" bash "$engine" uninstall --retain-data || status=$?
+        run_engine "${user_env[@]}" bash "$engine" uninstall --retain-data "${guardian_args[@]}" || status=$?
       fi
       ;;
     linuxSystem)
       engine=$(system_uninstall_engine_path)
       local component_args=()
+      if [[ $options_guardian_enabled == true ]]; then component_args=(--keep-guardian); fi
       [[ -z $options_remove_components ]] || component_args=(--remove-components "$options_remove_components")
       if [[ $options_retention == delete ]]; then
         run_engine bash "$engine" --install-root "$(system_install_root)" --data-root "$(system_data_root)" --non-interactive "${component_args[@]}" --remove-data || status=$?

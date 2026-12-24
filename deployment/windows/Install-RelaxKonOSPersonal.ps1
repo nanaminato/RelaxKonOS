@@ -19,7 +19,15 @@ $build = [int](Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVers
 if ($build -lt 10240 -or (Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\ProductOptions').ProductType -ne 'WinNT') { throw 'Personal mode requires Windows 10/11.' }
 $serverRoot = Join-Path $InstallRoot ('versions\' + $Version + '\server')
 $configPath = Join-Path $serverRoot 'appsettings.host.json'
-$settings = if (Test-Path -LiteralPath $configPath) { Get-Content -LiteralPath $configPath -Raw | ConvertFrom-Json } else { $null }
+$identityConfig = if (Test-Path -LiteralPath $configPath) { $configPath } else { Join-Path $DataRoot 'deployment\appsettings.host.json' }
+$settings = if (Test-Path -LiteralPath $identityConfig) { [IO.File]::ReadAllText($identityConfig) | ConvertFrom-Json } else { $null }
+if (Test-Path -LiteralPath (Join-Path $DataRoot 'server\relaxkonos.db')) {
+    if (-not $settings -or $settings.Jwt.Secret.Length -lt 32 -or
+        -not [guid]$settings.Observability.InstanceId -or
+        [Convert]::FromBase64String($settings.Observability.AuditHmacKey).Length -lt 32) {
+        throw 'Missing retained personal identity. Restore the installation keys before restarting.'
+    }
+}
 function New-Secret {
     $bytes = New-Object byte[] 48
     $random = [Security.Cryptography.RandomNumberGenerator]::Create()

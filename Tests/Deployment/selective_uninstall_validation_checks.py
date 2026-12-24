@@ -41,7 +41,7 @@ def engine(stage, selection, purge):
     return execute(stage, source + '\nprintf "accepted:%s\\n" "$REMOVE_COMPONENTS"\n', *args)
 
 
-def launcher(stage, selection, retention, mode='linuxSystem', confirmed=True, kind='uninstall'):
+def launcher(stage, selection, retention, mode='linuxSystem', confirmed=True, kind='uninstall', guardian=None):
     tools = stage / 'bin'
     tools.mkdir(exist_ok=True)
     if os.name == 'nt':
@@ -50,6 +50,8 @@ def launcher(stage, selection, retention, mode='linuxSystem', confirmed=True, ki
                    retention=retention, confirmed=confirmed)
     if selection:
         options['removeComponents'] = selection
+    if guardian is not None:
+        options['guardianEnabled'] = guardian
     request = dict(schemaVersion=1, operationId=str(uuid.uuid4()), kind=kind, options=options)
     (stage / 'request.json').write_text(json.dumps(request), encoding='utf-8')
     # Only invoke request parsing. No journal initialization, lock, lookup or action code.
@@ -60,6 +62,17 @@ def launcher(stage, selection, retention, mode='linuxSystem', confirmed=True, ki
 
 
 class SelectionValidation(unittest.TestCase):
+    def test_guardian_retention_is_explicit_and_linux_only(self):
+        for mode, value in [('linuxSystem', False), ('linuxUser', False)]:
+            with tempfile.TemporaryDirectory() as temp:
+                self.assert_rejected(launcher(Path(temp), '', 'delete', mode, guardian=value))
+        for mode in ('linuxUser', 'linuxSystem'):
+            for retention in ('retain', 'delete'):
+                with tempfile.TemporaryDirectory() as temp:
+                    result = launcher(Path(temp), '', retention, mode, guardian=True)
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assert_rejected(launcher(Path(temp), 'frp', retention, mode, guardian=True))
+
     def test_invalid_selection_fails_before_installation_lookup(self):
         for selection, purge in [('nginx,nginx', False), ('docker', False), ('frp,', False), ('docker', True)]:
             with self.subTest(selection=selection), tempfile.TemporaryDirectory() as temp:

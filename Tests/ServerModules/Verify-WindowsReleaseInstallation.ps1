@@ -44,7 +44,7 @@ $request = Get-Content -LiteralPath $ElevatedRequest -Raw | ConvertFrom-Json
 if ($request.id -notmatch '^[0-9a-f]{32}$') { throw 'Invalid acceptance identity.' }
 $root = Join-Path (Join-Path $env:ProgramFiles 'RelaxKonOS-Release-Acceptance') $request.id
 $program = Join-Path $root 'program'; $data = Join-Path $root 'data'
-$services = @('RelaxKonOSGuardian', 'RelaxKonOSServer', 'RelaxKonOSPrivilegedHelper')
+$services = @('RelaxKonOSGuardian', 'RelaxKonOSServer', 'RelaxKonOSProxyExpiry', 'RelaxKonOSPrivilegedHelper')
 foreach ($name in $services) { if (Get-Service -Name $name -ErrorAction SilentlyContinue) { throw 'Acceptance refuses to replace existing production services.' } }
 if (Test-Path -LiteralPath $root) { throw 'Acceptance root must be new.' }
 New-Item -ItemType Directory -Path $root | Out-Null

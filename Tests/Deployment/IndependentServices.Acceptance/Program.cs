@@ -88,7 +88,7 @@ try {
         if(server.ComponentProcess is not {Running:true,AppliedIdentity:"1"}) throw new Exception("FRPS persistent status mismatch.");
         for(var i=0;i<ids.Length;i++) {
             var result=await Runtime(new(ManagedRuntime.Frpc,ManagedRuntimeAction.Status,ProfileId:ids[i]));
-            if(result.ComponentProcess is not {Running:true,Connected:true} || result.ComponentProcess.AppliedIdentity!=new string((char)('a'+i),64)) throw new Exception("FRPC persistent status mismatch.");
+            if(result.ComponentProcess is not {Running:true,Connected:true} || result.ComponentProcess.AppliedIdentity!=new string((char)('A'+i),64)) throw new Exception("FRPC persistent status mismatch.");
         }
         Console.WriteLine("PASS: two FRPC instances and FRPS persisted status/applied proof.");
     } else if(args[0]=="stop-start") {
@@ -120,7 +120,7 @@ try {
 
 Task<PrivilegedOperationResult> Runtime(ManagedRuntimeRequest request)=>Require(new(PrivilegedOperationKind.ManagedRuntime,ManagedRuntime:request));
 Task<PrivilegedOperationResult> StartClient(int i)=>Runtime(new(ManagedRuntime.Frpc,ManagedRuntimeAction.Start,"v0.71.0",ids[i],
-    Client:new("127.0.0.1",17099,TunnelTlsMode.Default,"isolated-acceptance-token",[new("acceptance"+i,TunnelProtocol.Tcp,"127.0.0.1",19999,19090+i,null,false,false)]),AppliedIdentity:new string((char)('a'+i),64)));
+    Client:new("127.0.0.1",17099,TunnelTlsMode.Default,"isolated-acceptance-token",[new("acceptance"+i,TunnelProtocol.Tcp,"127.0.0.1",19999,19090+i,null,false,false)]),AppliedIdentity:new string((char)('A'+i),64)));
 
 async Task SetupMihomo() {
     var release=new MihomoRuntimeManifest().Find(null)!;

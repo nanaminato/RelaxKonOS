@@ -9,6 +9,7 @@ $NonInteractive = $true
 $versionsRoot = Join-Path $InstallRoot 'versions'
 $currentLink = Join-Path $InstallRoot 'current'
 $serverRoot = Join-Path $InstallRoot 'server'
+$activePayload = $InstallRoot
 $serverData = Join-Path $DataRoot 'server'
 $secret = 'fixture-jwt-secret-at-least-32-characters'
 $instance = [guid]::NewGuid().ToString()

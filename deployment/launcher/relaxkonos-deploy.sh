@@ -528,7 +528,10 @@ parse_request() {
   if [[ "$options_auto_start" != null && ( $kind != install && $kind != configure || $options_mode == linuxUser ) ]]; then launcher_fail invalid_request "Automatic startup requires system install or configure"; fi
   options_guardian_enabled=$(json_literal guardianEnabled)
   case "$options_guardian_enabled" in true|false|null) ;; *) launcher_fail invalid_request "guardianEnabled must be a boolean or null" ;; esac
-  if [[ "$options_guardian_enabled" != null && $kind != install && $kind != configure ]]; then launcher_fail invalid_request "Guardian selection requires install or configure"; fi
+  if [[ "$options_guardian_enabled" != null && $kind != install && $kind != configure ]]; then
+    [[ $kind == uninstall && ( $options_mode == linuxUser || $options_mode == linuxSystem ) && $options_guardian_enabled == true && -z $options_remove_components ]] ||
+      launcher_fail invalid_request "Keeping Guardian requires a Linux uninstall without component removal"
+  fi
   if [[ $kind == configure && ( -z $options_server_port || $(json_literal confirmed) != true ) ]]; then launcher_fail invalid_request "Configure requires port and confirmation"; fi
   options_file_access=$(json_text fileAccess)
   options_certificate_mode=$(json_text certificateMode)
@@ -703,8 +706,8 @@ mode_listen_url() {
 }
 mode_service_names() {
   case "$1" in
-    linuxSystem) if [[ $(state_flag "$(mode_install_state "$1")" guardianEnabled) == true ]]; then printf '["relaxkonos-server.service","relaxkonos-guardian.service"]'; else printf '["relaxkonos-server.service"]'; fi;;
-    windowsSystem) printf '["RelaxKonOSServer","RelaxKonOSGuardian","RelaxKonOSPrivilegedHelper"]';;
+    linuxSystem) if [[ $(state_flag "$(mode_install_state "$1")" guardianEnabled) == true ]]; then printf '["relaxkonos-server.service","relaxkonos-proxy-expiry.service","relaxkonos-certificate-renewal.timer","relaxkonos-guardian.service"]'; else printf '["relaxkonos-server.service","relaxkonos-proxy-expiry.service","relaxkonos-certificate-renewal.timer"]'; fi;;
+    windowsSystem) printf '["RelaxKonOSServer","RelaxKonOSGuardian","RelaxKonOSProxyExpiry","RelaxKonOSPrivilegedHelper"]';;
     *) printf '[]';;
   esac
 }
@@ -723,9 +726,9 @@ snapshot_json() { # mode stateFile healthy installed dataRetained
     if [[ $1 == linuxSystem ]]; then
       if systemctl is-active --quiet relaxkonos-guardian.service; then guardian_running=true; else guardian_running=false; fi
     elif [[ $1 == linuxUser ]]; then
-      local pid started; pid=$(cat "$(user_state_root)/run/guardian.pid" 2>/dev/null || true); started=$(cat "$(user_state_root)/run/guardian.starttime" 2>/dev/null || true)
+      local pid started; pid=$(cat "$(user_data_root)/guardian/run/guardian.pid" 2>/dev/null || true); started=$(cat "$(user_data_root)/guardian/run/guardian.starttime" 2>/dev/null || true)
       guardian_running=false
-      if [[ $pid =~ ^[0-9]+$ && -n $started && $(stat -c %u "/proc/$pid" 2>/dev/null || true) == $UID && $(awk '{print $22}' "/proc/$pid/stat" 2>/dev/null || true) == "$started" ]]; then guardian_running=true; fi
+      if [[ $pid =~ ^[0-9]+$ && /proc/$pid/exe -ef "$(user_data_root)/guardian/program/RelaxKonOS.Guardian.Agent" && -n $started && $(stat -c %u "/proc/$pid" 2>/dev/null || true) == $UID && $(awk '{print $22}' "/proc/$pid/stat" 2>/dev/null || true) == "$started" ]]; then guardian_running=true; fi
     fi
   fi
   printf '{"installationId":%s,"installed":%s,"mode":"%s","version":%s,"previousVersion":%s,"installRoot":%s,"dataRoot":%s,"listenUrl":%s,"healthy":%s,"dataRetained":%s,"serviceNames":%s,"verifiedAtUtc":"%s","guardianEnabled":%s,"guardianRunning":%s,"autoStart":%s,"fileAccess":%s,"fileRoots":%s}' \
@@ -1321,16 +1324,19 @@ action_uninstall() {
     linuxUser)
       engine=$(user_engine_path)
       local user_env=(env "RELAXKONOS_USER_DATA_ROOT=$(user_data_root)" "RELAXKONOS_USER_STATE_ROOT=$(user_state_root)" "RELAXKONOS_USER_CONFIG_ROOT=$(user_config_root)" "RELAXKONOS_USER_CACHE_ROOT=$(user_cache_root)")
+      local guardian_args=()
+      if [[ $options_guardian_enabled == true ]]; then guardian_args=(--keep-guardian); fi
       if [[ $options_retention == delete ]]; then
-        run_engine "${user_env[@]}" bash "$engine" uninstall --delete-data --confirm-delete-data || status=$?
+        run_engine "${user_env[@]}" bash "$engine" uninstall --delete-data --confirm-delete-data "${guardian_args[@]}" || status=$?
         retained=false
       else
-        run_engine "${user_env[@]}" bash "$engine" uninstall --retain-data || status=$?
+        run_engine "${user_env[@]}" bash "$engine" uninstall --retain-data "${guardian_args[@]}" || status=$?
       fi
       ;;
     linuxSystem)
       engine=$(system_uninstall_engine_path)
       local component_args=()
+      if [[ $options_guardian_enabled == true ]]; then component_args=(--keep-guardian); fi
       [[ -z $options_remove_components ]] || component_args=(--remove-components "$options_remove_components")
       if [[ $options_retention == delete ]]; then
         run_engine bash "$engine" --install-root "$(system_install_root)" --data-root "$(system_data_root)" --non-interactive "${component_args[@]}" --remove-data || status=$?

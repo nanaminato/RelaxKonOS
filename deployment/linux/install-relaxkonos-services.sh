@@ -8,6 +8,97 @@ if [[ ${EUID} -ne 0 ]]; then
   exit 1
 fi
 
+# Validate a retained Agent before activating the version link, and again before starting services.
+guardian_program() {
+  python3 -I - "$@" <<'GUARDIAN_PROGRAM' || exit 66
+import hashlib, json, os, re, shutil, stat, subprocess, sys, tempfile
+from pathlib import Path
+root, executable = map(Path, sys.argv[1:3])
+source = executable.parent
+dest = root/'program'
+receipt = root/'program.sha256'
+unit = 'relaxkonos-guardian.service'
+def check(ok):
+    if not ok:
+        sys.exit("Cannot verify independent Guardian ownership, configuration or executable.")
+def trusted(path, directory=False):
+    info = path.lstat()
+    check((stat.S_ISDIR if directory else stat.S_ISREG)(info.st_mode) and info.st_uid == 0 and
+          not info.st_mode & 0o022 and (directory or info.st_nlink == 1))
+def digest(folder):
+    trusted(folder, True)
+    items = []
+    for base, dirs, files in os.walk(folder, onerror=lambda _: check(False)):
+        for name in dirs:
+            trusted(Path(base)/name, True)
+        for name in files:
+            file = Path(base)/name
+            trusted(file)
+            with file.open('rb') as stream:
+                value = hashlib.sha256()
+                for chunk in iter(lambda: stream.read(1048576), b''):
+                    value.update(chunk)
+                items.append([str(file.relative_to(folder)), value.hexdigest()])
+    return hashlib.sha256(json.dumps(sorted(items), separators=(',', ':')).encode()).hexdigest()
+trusted(root, True)
+check(root.resolve() == root and source.resolve() == source and os.access(executable, os.X_OK))
+check(root.stat().st_mode & 0o777 == 0o700)
+with open('/proc/self/mountinfo') as mounts:
+    for line in mounts:
+        target = re.sub(r'\\([0-7]{3})', lambda m: chr(int(m[1], 8)), line.split()[4])
+        check(target != str(root) and not target.startswith(str(root) + '/'))
+desired = digest(source)
+exists = os.path.lexists(dest)
+if exists:
+    trusted(receipt)
+    current = digest(dest)
+    check(receipt.read_text().strip() == current)
+else:
+    check(not os.path.lexists(receipt))
+if sys.argv[3] == 'true':
+    marker = Path('/etc/relaxkonos/guardian.detached')
+    trusted(marker)
+    handoff = json.loads(marker.read_bytes())
+    check(exists and desired == current and handoff['digest'] == desired and handoff['program'] == sys.argv[4]
+          and handoff['data'] == str(root.parent) and handoff['listen'] == sys.argv[5])
+    registration = root/'registration.sha256'
+    trusted(registration)
+    check(registration.read_text().splitlines() == [handoff["env"], handoff["unit"]])
+    for name, path in [('env','/etc/relaxkonos/guardian.env'), ('unit','/etc/systemd/system/'+unit)]:
+        file = Path(path)
+        trusted(file)
+        check(hashlib.sha256(file.read_bytes()).hexdigest() == handoff[name])
+    def prop(name):
+        return subprocess.check_output(['systemctl','show',unit,'-p',name,'--value'],text=True).strip()
+    pid = prop('MainPID')
+    check(pid.isdigit() and int(pid)>1 and prop('ActiveState') == 'active' and not prop('DropInPaths')
+          and prop('UnitFileState') == 'enabled' and prop('NeedDaemonReload') == 'no' and prop('FragmentPath') == '/etc/systemd/system/'+unit
+          and os.path.samefile('/proc/'+pid+'/exe',dest/executable.name))
+elif not exists or current != desired:
+    check(subprocess.run(['systemctl','is-active','--quiet',unit]).returncode in (3,4))
+    stage = Path(tempfile.mkdtemp(prefix='.program-',dir=root))
+    shutil.copytree(source,stage,dirs_exist_ok=True,symlinks=True)
+    check(digest(stage) == desired)
+    previous = stage.with_suffix('.previous')
+    check(not os.path.lexists(previous))
+    if exists:
+        dest.rename(previous)
+    stage.rename(dest)
+    with tempfile.NamedTemporaryFile(mode='w',dir=root,delete=False) as stream:
+        stream.write(desired+'\n')
+        stream.flush()
+        os.fsync(stream.fileno())
+    os.replace(stream.name, receipt)
+    if exists:
+        shutil.rmtree(previous)
+GUARDIAN_PROGRAM
+}
+if [[ ${1:-} == --verify-retained-guardian ]]; then
+  [[ $# == 5 ]] || exit 64
+  guardian_program "$2/guardian" "$3" true "$4" "$5"
+  exit 0
+fi
+
 usage() {
   echo "usage: install-relaxkonos-services.sh INSTALL_ROOT SERVER_EXECUTABLE GUARDIAN_EXECUTABLE PRIVILEGED_HELPER_EXECUTABLE SERVER_PORT SERVER_LISTEN_URL [SERVICE_USER] [--data-root PATH] [--certificate-mode none|custom|self-signed] [--certificate-path PFX_PATH] [--certificate-password-file PATH] [--self-signed-identities NAMES] [--file-access restricted|full|whitelist] [--file-roots PATH] [--administrator-file-access restricted|full|whitelist] [--administrator-file-roots PATH] [--root-file-access restricted|full|whitelist] [--root-file-roots PATH] [--docker-access]" >&2
   exit 1
@@ -253,7 +344,24 @@ install -d -o root -g "$SERVICE_GROUP" -m 0710 /etc/relaxkonos
 # Nginx workers must traverse this parent to reach RelaxKonOS-owned public static sites, but
 # must never be able to enumerate the platform data root.
 install -d -o root -g "$SERVICE_GROUP" -m 0711 "$DATA_ROOT" /var/lib/relaxkonos
-install -d -m 0700 "$GUARDIAN_DATA"
+[[ ! -L "$GUARDIAN_DATA" && "$(realpath -m -- "$GUARDIAN_DATA")" == "$GUARDIAN_DATA" ]] || exit 66
+if [[ -e "$GUARDIAN_DATA" ]]; then
+  [[ -d "$GUARDIAN_DATA" && $(stat -c '%u:%a' "$GUARDIAN_DATA") == 0:700 ]] || exit 66
+else
+  install -d -o root -g root -m 0700 "$GUARDIAN_DATA"
+fi
+# The Agent must remain bootable without the release tree, Server or Helper.
+# Reattach only an identical, still-running independent executor.
+GUARDIAN_REATTACH=false
+guardian_marker=/etc/relaxkonos/guardian.detached
+if [[ -e "$guardian_marker" || -L "$guardian_marker" ]]; then
+  GUARDIAN_REATTACH=true
+  [[ "$GUARDIAN_ENABLED" == true && "$AUTO_START" == true && ! -L "$guardian_marker" ]] || exit 66
+fi
+if [[ "$GUARDIAN_ENABLED" == true ]]; then
+  guardian_program "$GUARDIAN_DATA" "$GUARDIAN_EXECUTABLE" "$GUARDIAN_REATTACH" "$INSTALL_ROOT" "$SERVER_LISTEN_URL"
+  GUARDIAN_EXECUTABLE="$GUARDIAN_DATA/program/RelaxKonOS.Guardian.Agent"
+fi
 install -d -o "$SERVICE_USER" -g "$SERVICE_GROUP" -m 0750 "$COMPOSE_DATA"
 install -d -o "$SERVICE_USER" -g "$SERVICE_GROUP" -m 0750 "$SERVER_DATA"
 # Certificate Manager owns its PEM store; bootstrap.pfx stays root-owned and read-only.
@@ -344,32 +452,50 @@ install -d -o root -g "$SERVICE_GROUP" -m 0710 /var/log/relaxkonos
 install -d -o "$SERVICE_USER" -g "$SERVICE_GROUP" -m 0750 /var/log/relaxkonos/runtime
 install -d -o "$SERVICE_USER" -g "$SERVICE_GROUP" -m 0700 /var/log/relaxkonos/proxy
 install -d -o "$SERVICE_USER" -g "$SERVICE_GROUP" -m 0750 "$INSTALL_ROOT/data"
-SECRET="$(openssl rand -base64 48)"
+if [[ "$GUARDIAN_REATTACH" == true ]]; then
+  SECRET="$(sed -n 's/^RELAXKONOS_GUARDIAN_SHARED_SECRET=//p' /etc/relaxkonos/guardian.env)"
+  [[ "$SECRET" =~ ^[a-zA-Z0-9+/]{64}$ ]] || exit 66
+else
+  SECRET="$(openssl rand -base64 48)"
+fi
 JWT_SECRET=
 OBSERVABILITY_INSTANCE_ID=
 OBSERVABILITY_AUDIT_HMAC_KEY=
 RETAINED_SERVER_ENV="$DATA_ROOT/deployment/server.env"
 IDENTITY_SERVER_ENV=/etc/relaxkonos/server.env
 if [[ ! -f "$IDENTITY_SERVER_ENV" ]]; then IDENTITY_SERVER_ENV="$RETAINED_SERVER_ENV"; fi
-if [[ -f "$IDENTITY_SERVER_ENV" ]]; then
-  JWT_SECRET="$(grep -m1 '^Jwt__Secret=' "$IDENTITY_SERVER_ENV" | cut -d= -f2- || true)"
-  OBSERVABILITY_INSTANCE_ID="$(grep -m1 '^Observability__InstanceId=' "$IDENTITY_SERVER_ENV" | cut -d= -f2- || true)"
-  OBSERVABILITY_AUDIT_HMAC_KEY="$(grep -m1 '^Observability__AuditHmacKey=' "$IDENTITY_SERVER_ENV" | cut -d= -f2- || true)"
-fi
-if [[ ${#JWT_SECRET} -lt 32 ]]; then JWT_SECRET="$(openssl rand -base64 48)"; fi
-if ! [[ "$OBSERVABILITY_INSTANCE_ID" =~ ^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$ ]]; then
+if [[ -e "$SERVER_DATA/relaxkonos.db" || -e "$SERVER_DATA/security-audit.db" || -e "$IDENTITY_SERVER_ENV" || -L "$IDENTITY_SERVER_ENV" ]]; then
+  identity="$(python3 -I - "$IDENTITY_SERVER_ENV" <<'PY'
+import base64, os, stat, sys, uuid
+try:
+    fd = os.open(sys.argv[1], os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    with os.fdopen(fd, encoding="utf-8") as source:
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode) or info.st_uid != 0 or info.st_mode & 0o077:
+            sys.exit(65)
+        pairs = [line.rstrip("\n").split("=", 1) for line in source if "=" in line]
+    keys = dict(pairs)
+    if len(keys) != len(pairs) or not uuid.UUID(keys["Observability__InstanceId"]).int:
+        sys.exit(65)
+    for name in ("Jwt__Secret", "Observability__AuditHmacKey"):
+        if len(base64.b64decode(keys[name], validate=True)) < 32:
+            sys.exit(65)
+    print(keys["Jwt__Secret"], keys["Observability__InstanceId"], keys["Observability__AuditHmacKey"])
+except (OSError, KeyError, ValueError):
+    sys.exit(65)
+PY
+)" || { echo 'Existing platform identity is missing or invalid. Restore the original keys.' >&2; exit 65; }
+  read -r JWT_SECRET OBSERVABILITY_INSTANCE_ID OBSERVABILITY_AUDIT_HMAC_KEY <<< "$identity"
+  unset identity
+else
+  JWT_SECRET="$(openssl rand -base64 48)"
   OBSERVABILITY_INSTANCE_ID="$(cat /proc/sys/kernel/random/uuid)"
-fi
-# This secret is installation-owned: it is neither printed nor requested from an operator.
-# Preserve it across repairs/upgrades so the audit integrity chain remains verifiable.
-OBSERVABILITY_KEY_LENGTH=0
-if [[ -n "$OBSERVABILITY_AUDIT_HMAC_KEY" ]]; then
-  OBSERVABILITY_KEY_LENGTH="$(printf '%s' "$OBSERVABILITY_AUDIT_HMAC_KEY" | base64 -d 2>/dev/null | wc -c || true)"
-fi
-if [[ "$OBSERVABILITY_KEY_LENGTH" -lt 32 ]]; then
   OBSERVABILITY_AUDIT_HMAC_KEY="$(openssl rand -base64 48)"
 fi
 
+previous_umask="$(umask)"
+umask 077
+if [[ "$GUARDIAN_REATTACH" != true ]]; then
 cat >/etc/relaxkonos/guardian.env <<EOF
 RELAXKONOS_GUARDIAN_SHARED_SECRET=$SECRET
 RELAXKONOS_GUARDIAN_PIPE=relaxkonos-guardian
@@ -377,6 +503,7 @@ RELAXKONOS_GUARDIAN_DATA_DIR=$GUARDIAN_DATA
 RELAXKONOS_GUARDIAN_SERVER_SERVICE=relaxkonos-server.service
 RELAXKONOS_GUARDIAN_SERVER_HEALTH_URL=${SERVER_LISTEN_URL%%://*}://127.0.0.1:$SERVER_PORT/healthz
 EOF
+fi
 cat >/etc/relaxkonos/server.env <<EOF
 Jwt__Secret=$JWT_SECRET
 GuardianAgent__Enabled=$GUARDIAN_ENABLED
@@ -403,6 +530,7 @@ Kestrel__Certificates__Default__Password=$BOOTSTRAP_CERTIFICATE_PASSWORD
 EOF
 fi
 chmod 0600 /etc/relaxkonos/guardian.env /etc/relaxkonos/server.env
+umask "$previous_umask"
 
 # This is a Helper policy, not Server configuration. The caller selects the access profile;
 # restricted remains the secure default and full access is explicitly opt-in.
@@ -506,6 +634,7 @@ EOF
 GUARDIAN_DEPENDENCY=
 if [[ "$GUARDIAN_ENABLED" == true ]]; then
 GUARDIAN_DEPENDENCY=relaxkonos-guardian.service
+if [[ "$GUARDIAN_REATTACH" != true ]]; then
 cat >/etc/systemd/system/relaxkonos-guardian.service <<EOF
 [Unit]
 Description=RelaxKonOS Guardian Agent
@@ -525,10 +654,194 @@ RestartSec=5
 [Install]
 WantedBy=multi-user.target
 EOF
+fi
 else
   systemctl disable --now relaxkonos-guardian.service 2>/dev/null || true
   rm -f -- /etc/systemd/system/relaxkonos-guardian.service
 fi
+# A separate process drains credential expiry even when Core is down. It has no HTTP endpoint.
+expiry_unit=/etc/systemd/system/relaxkonos-proxy-expiry.service
+if [[ -L "$expiry_unit" ]] || { [[ -e "$expiry_unit" ]] && ! grep -Fxq '# RelaxKonOS proxy credential expiry' "$expiry_unit"; }; then
+  echo 'Unrecognized proxy expiry service registration.' >&2
+  exit 65
+fi
+cat >"$expiry_unit" <<EOF
+# RelaxKonOS proxy credential expiry
+[Unit]
+Description=RelaxKonOS proxy credential expiry
+After=relaxkonos-privileged-helper.service
+Wants=relaxkonos-privileged-helper.service
+
+[Service]
+Type=exec
+EnvironmentFile=/etc/relaxkonos/server.env
+UnsetEnvironment=Jwt__Secret GuardianAgent__SharedSecret Kestrel__Certificates__Default__Password
+Environment=HOME=$DATA_ROOT/server-home
+User=$SERVICE_USER
+Group=$SERVICE_GROUP
+WorkingDirectory=$(dirname "$SERVER_EXECUTABLE")
+ExecStart=$SERVER_EXECUTABLE proxy-expiry-worker
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateNetwork=yes
+RestrictAddressFamilies=AF_UNIX
+UMask=0077
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target
+EOF
+chown root:root "$expiry_unit"
+chmod 0644 "$expiry_unit"
+
+# The timer invokes the same scheduled scan only while no Core owns this installation.
+renewal=/etc/systemd/system/relaxkonos-certificate-renewal
+for file in "$renewal.service" "$renewal.timer"; do
+  if [[ -L "$file" ]] || { [[ -e "$file" ]] && ! grep -Fxq '# RelaxKonOS offline certificate renewal' "$file"; }; then
+    echo 'Unrecognized certificate renewal registration.' >&2
+    exit 65
+  fi
+done
+cat >"$renewal.service" <<EOF
+# RelaxKonOS offline certificate renewal
+[Unit]
+Description=RelaxKonOS offline certificate renewal
+After=network-online.target
+Before=relaxkonos-server.service
+ConditionPathExists=$SERVER_DATA/module-management/host.lock
+
+[Service]
+Type=oneshot
+User=$SERVICE_USER
+Group=$SERVICE_GROUP
+Environment=HOME=$DATA_ROOT/server-home
+Environment=Storage__DatabasePath=$SERVER_DATA/relaxkonos.db
+Environment=Certificate__StorageRoot=$MANAGED_CERTIFICATE_DATA
+Environment=DOTNET_ENVIRONMENT=Production
+WorkingDirectory=$(dirname "$SERVER_EXECUTABLE")
+ExecCondition=/usr/bin/test $INSTALL_ROOT/current/server/RelaxKonOS.Server -ef $SERVER_EXECUTABLE
+ExecStart=$SERVER_EXECUTABLE certificate-renewal-once
+TimeoutStartSec=10min
+NoNewPrivileges=yes
+PrivateTmp=yes
+UMask=0077
+EOF
+cat >"$renewal.timer" <<EOF
+# RelaxKonOS offline certificate renewal
+[Unit]
+Description=Check for due RelaxKonOS certificate renewal during Core downtime
+
+[Timer]
+OnActiveSec=15min
+OnUnitActiveSec=15min
+Unit=relaxkonos-certificate-renewal.service
+
+[Install]
+WantedBy=timers.target
+EOF
+chown root:root "$renewal.service" "$renewal.timer"
+chmod 0644 "$renewal.service" "$renewal.timer"
+
+backup=/etc/systemd/system/relaxkonos-postgresql-backup
+for file in "$backup.service" "$backup.timer"; do
+  if [[ -L "$file" ]] || { [[ -e "$file" ]] && ! grep -Fxq '# RelaxKonOS offline PostgreSQL backup' "$file"; }; then
+    echo 'Unrecognized PostgreSQL backup registration.' >&2
+    exit 65
+  fi
+done
+cat >"$backup.service" <<EOF
+# RelaxKonOS offline PostgreSQL backup
+[Unit]
+Description=RelaxKonOS offline PostgreSQL backup
+After=relaxkonos-privileged-helper.service
+Wants=relaxkonos-privileged-helper.service
+Before=relaxkonos-server.service
+ConditionPathExists=$SERVER_DATA/module-management/host.lock
+
+[Service]
+Type=oneshot
+User=$SERVICE_USER
+Group=$SERVICE_GROUP
+Environment=HOME=$DATA_ROOT/server-home
+EnvironmentFile=/etc/relaxkonos/server.env
+UnsetEnvironment=Jwt__Secret GuardianAgent__SharedSecret Kestrel__Certificates__Default__Password
+Environment=DOTNET_ENVIRONMENT=Production
+WorkingDirectory=$(dirname "$SERVER_EXECUTABLE")
+ExecCondition=/usr/bin/test $INSTALL_ROOT/current/server/RelaxKonOS.Server -ef $SERVER_EXECUTABLE
+ExecStart=$SERVER_EXECUTABLE postgresql-backup-once
+TimeoutStartSec=45min
+PrivateNetwork=yes
+RestrictAddressFamilies=AF_UNIX
+NoNewPrivileges=yes
+PrivateTmp=yes
+UMask=0077
+EOF
+cat >"$backup.timer" <<EOF
+# RelaxKonOS offline PostgreSQL backup
+[Unit]
+Description=Check for due RelaxKonOS PostgreSQL backup during Core downtime
+
+[Timer]
+OnActiveSec=5min
+OnUnitActiveSec=5min
+Unit=relaxkonos-postgresql-backup.service
+
+[Install]
+WantedBy=timers.target
+EOF
+chown root:root "$backup.service" "$backup.timer"
+chmod 0644 "$backup.service" "$backup.timer"
+
+refresh=/etc/systemd/system/relaxkonos-subscription-refresh
+for file in "$refresh.service" "$refresh.timer"; do
+  if [[ -L "$file" ]] || { [[ -e "$file" ]] && ! grep -Fxq '# RelaxKonOS offline subscription refresh' "$file"; }; then
+    echo 'Unrecognized subscription refresh registration.' >&2
+    exit 65
+  fi
+done
+cat >"$refresh.service" <<EOF
+# RelaxKonOS offline subscription refresh
+[Unit]
+Description=RelaxKonOS offline subscription refresh
+After=network.target
+Before=relaxkonos-server.service
+ConditionPathExists=$SERVER_DATA/module-management/host.lock
+ConditionPathExists=/etc/relaxkonos/subscription-refresh.json
+
+[Service]
+Type=oneshot
+User=$SERVICE_USER
+Group=$SERVICE_GROUP
+Environment=HOME=$DATA_ROOT/server-home
+EnvironmentFile=/etc/relaxkonos/server.env
+UnsetEnvironment=Jwt__Secret GuardianAgent__SharedSecret Kestrel__Certificates__Default__Password
+Environment=DOTNET_ENVIRONMENT=Production
+WorkingDirectory=$(dirname "$SERVER_EXECUTABLE")
+ExecCondition=/usr/bin/test $INSTALL_ROOT/current/server/RelaxKonOS.Server -ef $SERVER_EXECUTABLE
+ExecStart=$SERVER_EXECUTABLE subscription-refresh-once
+TimeoutStartSec=6min
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+NoNewPrivileges=yes
+PrivateTmp=yes
+UMask=0077
+EOF
+cat >"$refresh.timer" <<EOF
+# RelaxKonOS offline subscription refresh
+[Unit]
+Description=Check for due RelaxKonOS subscription refresh during Core downtime
+
+[Timer]
+OnActiveSec=5min
+OnUnitActiveSec=15min
+Unit=relaxkonos-subscription-refresh.service
+
+[Install]
+WantedBy=timers.target
+EOF
+chown root:root "$refresh.service" "$refresh.timer"
+chmod 0644 "$refresh.service" "$refresh.timer"
+
 cat >/etc/systemd/system/relaxkonos-server.service <<EOF
 [Unit]
 Description=RelaxKonOS Server
@@ -558,6 +871,11 @@ chmod 0644 /etc/systemd/system/relaxkonos-server.service /etc/systemd/system/rel
 if [[ "$GUARDIAN_ENABLED" == true ]]; then
   chown root:root /etc/systemd/system/relaxkonos-guardian.service
   chmod 0644 /etc/systemd/system/relaxkonos-guardian.service
+  if [[ "$GUARDIAN_REATTACH" != true ]]; then
+    registration="$(mktemp "$GUARDIAN_DATA/.registration.XXXXXXXX")"
+    sha256sum /etc/relaxkonos/guardian.env /etc/systemd/system/relaxkonos-guardian.service | cut -d ' ' -f 1 > "$registration"
+    mv -fT -- "$registration" "$GUARDIAN_DATA/registration.sha256"
+  fi
 fi
 MODULE_HOST="$(dirname "$SERVER_EXECUTABLE")/module-host/RelaxKonOS.ServerModuleHost"
 MODULE_HOST_INSTALLER="$(dirname "${BASH_SOURCE[0]}")/install-relaxkonos-module-host.sh"
@@ -567,16 +885,17 @@ install -d -o "$SERVICE_USER" -g "$SERVICE_GROUP" -m 0700 "$SERVER_DATA/module-m
 bash "$MODULE_HOST_INSTALLER" "$MODULE_HOST" "$SERVER_DATA/module-management/packages" "$SERVICE_USER"
 
 systemctl daemon-reload
-units=(relaxkonos-privileged-helper.service relaxkonos-server.service)
+units=(relaxkonos-privileged-helper.service relaxkonos-proxy-expiry.service relaxkonos-server.service relaxkonos-certificate-renewal.timer relaxkonos-postgresql-backup.timer relaxkonos-subscription-refresh.timer)
 [[ "$GUARDIAN_ENABLED" != true ]] || units+=(relaxkonos-guardian.service)
 if [[ "$AUTO_START" == true ]]; then
   systemctl enable "${units[@]}"
   # restart (not start) so an upgrade always runs the newly installed Helper binary.
   systemctl restart relaxkonos-privileged-helper.service
+  systemctl restart relaxkonos-proxy-expiry.service
   systemctl start "${units[@]}"
 else
   systemctl disable "${units[@]}"
-  systemctl stop relaxkonos-privileged-helper.service 2>/dev/null || true
+  systemctl stop relaxkonos-certificate-renewal.timer relaxkonos-postgresql-backup.timer relaxkonos-subscription-refresh.timer relaxkonos-proxy-expiry.service relaxkonos-privileged-helper.service 2>/dev/null || true
 fi
 if [[ "$DOCKER_ACCESS" == true ]]; then
   # Supplementary groups are captured when systemd spawns the process. A restart is required

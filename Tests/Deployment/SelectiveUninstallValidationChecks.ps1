@@ -10,7 +10,7 @@ function Stop-Launcher([string]$Code, [string]$Message) {
 }
 
 $bootstrap = [IO.File]::ReadAllText((Join-Path $repository 'deployment/bootstrap/Uninstall-RelaxKonOS.ps1'))
-$start = $bootstrap.IndexOf('if ($RemoveData -and -not $RemoveComponents)', [StringComparison]::Ordinal)
+$start = $bootstrap.IndexOf('$selectedComponents = @($RemoveComponents -split', [StringComparison]::Ordinal)
 $end = $bootstrap.IndexOf('if ($RemoveData -and -not $ConfirmRemoveData)', [StringComparison]::Ordinal)
 if ($start -lt 0 -or $end -le $start) { throw 'Review bootstrap selection boundaries.' }
 $selectionParser = [scriptblock]::Create($bootstrap.Substring($start, $end - $start))
@@ -42,7 +42,7 @@ foreach ($mask in 0..15) {
     [array]::Reverse($items)
     foreach ($retention in 'retain','delete') {
         $RemoveData = $retention -eq 'delete'
-        $allowed = -not $RemoveData -or $mask -in @(0,15)
+        $allowed = $true
         foreach ($mode in 'windowsSystem','windowsUser') {
             # Initialize script-scoped options for each standalone request.
             . $requestParser
@@ -51,8 +51,7 @@ foreach ($mask in 0..15) {
         $RemoveComponents = $items -join ','
         try {
             . $selectionParser
-            if (-not $allowed) { throw 'Bootstrap accepted a partial purge.' }
-            $expected = if ($RemoveData) { $components -join ',' } else { $canonical }
+            $expected = $canonical
             if ($RemoveComponents -cne $expected) { throw "Unexpected selection for mask $mask and $retention" }
         } catch {
             if ($allowed -or $_.Exception.Message -notlike 'Invalid component selection*') { throw }
