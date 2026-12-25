@@ -81,6 +81,19 @@ core = pid('server')
 secret = dict(line.split('=', 1) for line in Path('/etc/relaxkonos/guardian.env').read_text().splitlines())[
     'RELAXKONOS_GUARDIAN_SHARED_SECRET']
 print('PASS release installation and independent systemd Agent')
+health_cli = program/'current/server/RelaxKonOS.Server'
+env_file = Path('/etc/relaxkonos/server.env')
+bad_file = Path('/run/unselected-guardian.env')
+bad_file.write_text('GuardianAgent__Enabled=false\n')
+try:
+    for path, code in ((env_file, 0), (bad_file, 70)):
+        probe = subprocess.run([health_cli, 'guardian-health', '--environment-file', path],
+                               env={'PATH': '/usr/bin:/bin', 'GuardianAgent__Enabled': 'false',
+                                    'GuardianAgent__PipeName': 'wrong-pipe'}, timeout=12, capture_output=True)
+        assert probe.returncode == code and not probe.stdout and not probe.stderr
+finally:
+    bad_file.unlink()
+print('PASS explicit Guardian health input excludes inherited environment and refuses disabled endpoint')
 # Seed a pending reservation only in the disposable boot's fresh database.
 operation = uuid.uuid4().hex
 with sqlite3.connect(data/'server/relaxkonos.db') as db:

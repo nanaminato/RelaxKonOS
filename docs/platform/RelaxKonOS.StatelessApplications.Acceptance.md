@@ -460,3 +460,16 @@ Windows 本机通过 `--guardian-read-only` 24 项、`--event-alerts-only` 和 `
 [发布测试](../../Tests/Deployment/WindowsGuardianProgramChecks.ps1) 和[交接测试](../../Tests/Deployment/WindowsGuardianHandoffChecks.ps1) 在 PowerShell 7 与 5.1 通过。使用真实临时文件、独占读锁、配置摘要、原子发布和目录清理，模拟服务管理器、进程及 ACL。覆盖锁定文件复用、同版本内容变动、额外目录、注册账户、命令行、配置变动、依赖平台的任务、运行中脚本、保留数据与清空后的交接记录。
 
 [系统版整机脚本](../../Tests/Deployment/WindowsStatelessAcceptance.ps1) 已增加保留数据和清空数据两种独立 Guardian 卸载、重装、PID 与配置摘要连续检查。虚拟机未连接，尚未执行这两项实机流程。非管理员本地验证不计入 SCM、系统权限或独立任务实测。
+
+## 62 版 Guardian 交接回归
+
+两种完整包同时包含 Core 的认证探测、安装器和 Guardian 更改。ZIP 清单的路径集合、大小及逐文件 SHA-256 均已核对。
+
+| 0.3.0-dev.stateless62 | 文件数 | ZIP SHA-256 |
+| --- | ---: | --- |
+| Windows x64 | 1,430 | `e00b5bff1506b090331aafe3e5dda26e6aef296f60bf7be6a4ac0682292f52c3` |
+| Linux x64 | 1,425 | `abd0ad4fd5399f5a929fdf4fe0c7017d64dd86f23a7db3f854d931c25520da6a` |
+
+- Ubuntu 系统版以 [systemd 隔离启动](../../Tests/Deployment/linux_system_guardian_boot.sh) 运行[真实服务验收](../../Tests/Deployment/linux_system_guardian_live.py)。环境中伪造的停用状态和错误管道未覆盖文件配置，明确禁用的端点返回 70。未决操作、依赖平台的任务、隐式停服、混合移除和服务注册漂移均在停服前阻断。原负载跨三个监护周期持续写心跳。保留与清空后均接回原 Agent 和原子进程，错误端口被拒绝。宿主 Server、Guardian、Docker、Nginx、Squid 主进程未变，宿主仍运行 59 版。
+- Ubuntu 个人版使用临时 XDG 根、`true --authenticated` 及实际启动器。保留和清空两次交接均保持 Agent 和子进程，原号重查不重复卸载。离线故障及恢复投影成一条已解决告警。保留重装身份连续，清空后旧令牌失效、告警库重置，外部书签和 Guardian 工作负载密文恢复，工作负载按停止态恢复后显式启动。临时实例已卸载。
+- Windows 本机对包内 Agent 重跑 61 版两组测试，另验证正确、错误、禁用三种配置和环境隔离。桌面服务器中心回归通过，包含本机二次状态核验与保留目录预览。Windows 启动器选择组合和保留参数校验通过。Android 2,026 项单元测试通过，设备测试编译通过。Windows 虚拟机 SSH 仍超时，ADB 无设备，未计入整机或跨端界面验收。
