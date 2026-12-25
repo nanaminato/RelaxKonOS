@@ -966,15 +966,32 @@ public sealed partial class DockerManagerViewModel(IServerDockerResources resour
 
     [RelayCommand(CanExecute = nameof(CanDeleteImage))] private async Task DeleteImageAsync()
     {
-        var image = SelectedImage; if (image is null) return;
-        var target = $"{image.Repository}:{image.Tag} ({image.Id})";
-        if (!await ConfirmDeletionAsync(text.Format("docker.image.delete_confirmation", target)) || SelectedImage != image || !CanDeleteImage) return;
+        var image = SelectedImage;
+        if (image == null || !CanDeleteImage) return;
+        var change = new DockerImageRemoval(image.Id, $"{image.Repository}:{image.Tag}");
+        bool Current() => ReferenceEquals(image, SelectedImage) && CanDeleteImage;
+        DockerChangeReview<DockerImageRemoval> review;
+        try
+        {
+            review = await resources.ReviewImageRemovalAsync(change);
+            if (!Current() || review.Change != change || review.Revision is not { Length: 64 }) return;
+            var message = text.Format("docker.image.delete_confirmation", $"{change.Reference} ({image.Id})")
+                + "\n" + text.Format("docker.container.review", review.Revision[..12], review.OperationId);
+            if (!await ConfirmDeletionAsync(message) || !Current()) return;
+        }
+        catch (Exception error)
+        {
+            StatusText = text.Ref("docker.status.failed", error.Message);
+            await ShowErrorAsync(StatusText);
+            return;
+        }
         await RunOperationAsync(
-            () => resources.DeleteImageAsync(image.Id, new DockerImageOperationRequest(image.Id, true)),
+            () => CommitReviewedAsync(() => resources.ApplyImageRemovalAsync(new(review, true)),
+                () => resources.GetImageOperationAsync(review.OperationId)),
             result => result.Success ? text.Ref("docker.image.deleted", image.Repository) : text.Ref("docker.image.delete_failed", ProblemText(result.ProblemCode)),
             operationName: text.Format("docker.operation.delete_image", image.Repository));
     }
-    private bool CanDeleteImage => SelectedImage is not null && !IsLoading && !InventoryRefreshFailed;
+    private bool CanDeleteImage => DockerImageRemoval.FullId(SelectedImage?.Id) && !IsLoading && !InventoryRefreshFailed;
     partial void OnSelectedImageChanged(DockerImageDto? value) => DeleteImageCommand.NotifyCanExecuteChanged();
 
     internal async Task<bool> TryCreateNetworkAsync(string name, string driver, Func<string, Task<bool>> confirm)

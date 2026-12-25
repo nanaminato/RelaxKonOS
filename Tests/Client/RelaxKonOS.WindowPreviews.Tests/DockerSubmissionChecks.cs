@@ -137,11 +137,14 @@ internal static class DockerSubmissionChecks
         confirmation.SetResult(true);
         deleting.GetAwaiter().GetResult();
         Check(stub.ActionRequests == 0, "Confirmation cannot transfer to another Compose project.");
-        actions.SelectedImage = new("same-id", "sample", "stable", "10MB", "yesterday");
+        actions.SelectedImage = new("short-id", "sample", "stable", "", "");
+        Check(!actions.DeleteImageCommand.CanExecute(null), "Short image IDs cannot authorize deletion.");
+        var exactId = "sha256:" + new string('a', 64);
+        actions.SelectedImage = new(exactId, "sample", "stable", "10MB", "yesterday");
         actions.SelectedNetwork = new("network-id", "default", "bridge", "local");
         actions.SelectedVolume = new("data", "local", "/old");
-        stub.Images = [new("same-id", "sample", "edge", "10MB", "today"),
-            new("same-id", "sample", "stable", "10MB", "today")];
+        stub.Images = [new(exactId, "sample", "edge", "10MB", "today"),
+            new(exactId, "sample", "stable", "10MB", "today")];
         stub.Networks = [new("different", "default", "bridge", "local"), new("network-id", "renamed", "bridge", "local")];
         stub.Volumes = [new("data", "local", "/new")];
         stub.Inventory = [new("replacement", "renamed", "image", "exited", "ok")];
@@ -153,7 +156,16 @@ internal static class DockerSubmissionChecks
         var warning = "";
         actions.RequestDeletionConfirmationAsync = message => { warning = message; return Task.FromResult(false); };
         actions.DeleteImageCommand.ExecuteAsync(null).GetAwaiter().GetResult();
-        Check(warning.Contains("sample:stable") && warning.Contains("same-id"), "Delete names the tag and ID being removed.");
+        Check(warning.Contains("sample:stable") && warning.Contains(exactId), "Delete names the tag and ID being removed.");
+        Check(warning.Contains(stub.ImageProof!.OperationId.ToString()) && stub.ImageApplies == 0, "Image review must precede confirmation.");
+        actions.RequestDeletionConfirmationAsync = _ => { actions.SelectedImage = stub.Images[0]; return Task.FromResult(true); };
+        actions.DeleteImageCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+        Check(stub.ImageApplies == 0, "An alternate tag inherited an approval.");
+        actions.SelectedImage = stub.Images[1];
+        actions.RequestDeletionConfirmationAsync = _ => Task.FromResult(true);
+        actions.DeleteImageCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+        Check(stub.ImageApplies == 1 && stub.ImageLookups == 1, "A timeout must query the original image operation once.");
+        actions.RequestDeletionConfirmationAsync = message => { warning = message; return Task.FromResult(false); };
         Check(!actions.DeleteNetworkCommand.CanExecute(null), "A short network identity cannot authorize deletion.");
         var networkId = new string('a', 64);
         actions.SelectedNetwork = new(networkId, "bridge", "bridge", "local");
@@ -442,6 +454,8 @@ public class DockerSubmissionStub : DispatchProxy
     public List<string> Inspected = [];
     public IReadOnlyList<DockerContainerDto> Inventory = [];
     public IReadOnlyList<DockerImageDto> Images = [];
+    public int ImageApplies, ImageLookups;
+    public DockerChangeReview<DockerImageRemoval>? ImageProof;
     public int NetworkApplies, NetworkLookups;
     public DockerChangeReview<DockerNetworkRemoval>? NetworkProof;
     public IReadOnlyList<DockerNetworkDto> Networks = [];
@@ -501,6 +515,24 @@ public class DockerSubmissionStub : DispatchProxy
         {
             StackConfirmations.Add(((DockerStackActionRequest)args![2]!).Confirmed);
             return StackAction((string)args[0]!, (DockerStackOperationKind)args[1]!, (string)args[3]!);
+        }
+        if (method.Name == "ReviewImageRemovalAsync")
+            return Task.FromResult(ImageProof = new DockerChangeReview<DockerImageRemoval>(
+                Guid.NewGuid(), (DockerImageRemoval)args![0]!, new string('B', 64),
+                DateTimeOffset.UtcNow.AddMinutes(5).ToUnixTimeSeconds(), new string('C', 64)));
+        if (method.Name == "ApplyImageRemovalAsync")
+        {
+            ImageApplies++;
+            var commit = (DockerChangeCommit<DockerImageRemoval>)args![0]!;
+            if (!commit.Confirmed || commit.Review != ImageProof) throw new InvalidOperationException("Image approval changed.");
+            throw new TimeoutException();
+        }
+        if (method.Name == "GetImageOperationAsync")
+        {
+            ImageLookups++;
+            var id = (Guid)args![0]!;
+            if (id != ImageProof?.OperationId) throw new InvalidOperationException("Image lookup changed.");
+            return Task.FromResult(new DockerChangeReceipt(id, "verified", true, ""));
         }
         if (method.Name == "ReviewNetworkRemovalAsync")
             return Task.FromResult(NetworkProof = new DockerChangeReview<DockerNetworkRemoval>(

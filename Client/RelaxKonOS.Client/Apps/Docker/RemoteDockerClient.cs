@@ -83,7 +83,20 @@ public sealed class RemoteDockerClient(HttpClient http, IAuthSession session) : 
     public Task<DockerStackOperationDto> CancelStackOperationAsync(Guid operationId, string idempotencyKey, CancellationToken cancellationToken = default) =>
         SendAsync<DockerStackOperationDto>(HttpMethod.Post, DockerApiRoutes.StackOperationCancelRoute(operationId), null, idempotencyKey, cancellationToken);
     public Task<DockerOperationResult> PullImageAsync(DockerImageOperationRequest request, CancellationToken cancellationToken = default) => SendAsync<DockerOperationResult>(HttpMethod.Post, DockerApiRoutes.ImagePull, request, cancellationToken);
-    public Task<DockerOperationResult> DeleteImageAsync(string id, DockerImageOperationRequest request, CancellationToken cancellationToken = default) => SendAsync<DockerOperationResult>(HttpMethod.Delete, DockerApiRoutes.ImageDelete.Replace("{id}", Uri.EscapeDataString(id)), request, cancellationToken);
+    public async Task<DockerChangeReview<DockerImageRemoval>> ReviewImageRemovalAsync(DockerImageRemoval request, CancellationToken cancellationToken = default)
+    {
+        var review = await SendAsync<DockerChangeReview<DockerImageRemoval>>(HttpMethod.Post, DockerApiRoutes.ImageReview, request, cancellationToken);
+        return review.Change == request && review.OperationId != Guid.Empty && review.Revision is { Length: 64 } &&
+            review.ReviewId is { Length: 64 } && review.ExpiresAt > DateTimeOffset.UtcNow.ToUnixTimeSeconds()
+            ? review : throw new JsonException("Unexpected Docker image review.");
+    }
+
+    public async Task<DockerChangeReceipt> ApplyImageRemovalAsync(DockerChangeCommit<DockerImageRemoval> request, CancellationToken cancellationToken = default) =>
+        CheckReceipt(request.Review.OperationId, await SendAsync<DockerChangeReceipt>(HttpMethod.Post, DockerApiRoutes.ImageApply, request, cancellationToken));
+
+    public async Task<DockerChangeReceipt> GetImageOperationAsync(Guid operationId, CancellationToken cancellationToken = default) =>
+        CheckReceipt(operationId, await SendAsync<DockerChangeReceipt>(DockerApiRoutes.ImageOperation.Replace("{operationId:guid}", operationId.ToString("D")), cancellationToken));
+
     public Task<DockerOperationResult> CreateContainerAsync(DockerContainerCreateRequest request, CancellationToken cancellationToken = default) => SendAsync<DockerOperationResult>(HttpMethod.Post, DockerApiRoutes.Containers, request, cancellationToken);
     public async Task<DockerStackDefinitionDto?> GetStackDefinitionAsync(string name, CancellationToken cancellationToken = default) => await TrySendAsync<DockerStackDefinitionDto>(DockerApiRoutes.StackDefinition.Replace("{name}", Uri.EscapeDataString(name)), cancellationToken);
     public async Task<DockerChangeReview<DockerNetworkCreateRequest>> ReviewNetworkCreationAsync(DockerNetworkCreateRequest request, CancellationToken cancellationToken = default)
