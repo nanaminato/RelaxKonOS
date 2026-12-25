@@ -84,6 +84,26 @@ internal static partial class NotepadWorkspaceChecks
                 var model = ((Control)window.View.Content!).DataContext!;
                 await CheckSaveAsync(model, path);
                 windows.ForceClose(window);
+                if (_loopback is { FirstWriter: null })
+                {
+                    // Discard only this test's conflicting draft. The next window must bind the external revision.
+                    Check(apps.OpenFile(id, path), "The installed editor declined to reopen the same path.");
+                    for (var i = 0; i < 200 && windows.Windows.Count == 0; i++) await Task.Delay(20);
+                    var reopened = windows.Windows.Single();
+                    var current = ((Control)reopened.View.Content!).DataContext!;
+                    var text = current.GetType().GetProperty("Text")!;
+                    var dirty = current.GetType().GetProperty("IsDirty")!;
+                    for (var i = 0; i < 200 && !Equals(text.GetValue(current), "external"); i++) await Task.Delay(20);
+                    Check(!ReferenceEquals(model, current) && Equals(text.GetValue(current), "external") &&
+                          Equals(dirty.GetValue(current), false) && Equals(current.GetType().GetProperty("CurrentPath")!.GetValue(current), path),
+                          "The reopened editor inherited a stale draft or missed the external write.");
+                    text.SetValue(current, "reopened");
+                    await SubmitAsync(current);
+                    Check(_handler!.LastWriteStatus == 200 && Equals(dirty.GetValue(current), false),
+                        "Reopened editor did not save against the external revision.");
+                    windows.ForceClose(reopened);
+                    Console.WriteLine($"PASS: {id.Value} new window reopened external content and saved with its revision.");
+                }
                 if (_loopback?.FirstWriter is null)
                     Console.WriteLine($"PASS: {id.Value} installed package conditional save and external conflict.");
             }

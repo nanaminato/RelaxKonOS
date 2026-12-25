@@ -176,8 +176,8 @@ Linux x64 `0.3.0-dev.stateless31`，SHA-256 `46b88420fb9625e1c1f890cae8cfacb03fc
 | 类别 | 入口 | 本轮证据与待验行为 |
 | --- | --- | --- |
 | A | ImageViewer | Windows 桌面实测 SVG 解码、流关闭后绘制、非法输入拒绝、切换 Server 与晚到响应隔离。真实跨会话重开待验 |
-| A | Notepad | LinuxUser 文本原字节版本、保留换行、拒绝旧版本 409。09 新身份重开原文件，窗口重开待验 |
-| A | CodeEditor | LinuxUser 条件字节写入及旧版本 409。编辑器界面待验 |
+| A | Notepad | LinuxUser 文本原字节版本、保留换行、拒绝旧版本 409。09 新身份重开原文件，已安装桌面包重开冲突文件并再次保存通过 |
+| A | CodeEditor | LinuxUser 条件字节写入及旧版本 409。已安装桌面包重开、并发保存及另存为通过 |
 | A | Explorer | LinuxUser 列举和读取原始内容，家目录外拒绝 403。09 建目录、复制、改名、移动和删除保留原文件。图形界面待验 |
 | A | SshFiles | Windows 桌面通过 SFTP 绑定、主机密钥、同端点新代次和覆盖保护测试。[真实 SFTP](../../Tests/Client/RelaxKonOS.WindowPreviews.Tests/SftpRuntimeChecks.cs) 使用 Ubuntu 固定主机指纹，拒绝错指纹与排他创建冲突。断开后清除会话密码及指纹，新会话读回原字节并删除，旧会话失效。未保存长期凭据 |
 | A | TaskManager | LinuxUser 对独立 sleep 进程以错误启动时间拒绝终止，再以实测时间确认退出 |
@@ -499,3 +499,10 @@ Linux x64 完整包 `0.3.0-dev.stateless65`，SHA-256 `0ba6c857c87e09c053e3f10ac
 复验在仓库根发布 `Tests/ManagedRuntimes/RelaxKonOS.ManagedRuntimes.Tests.csproj`（Release、linux-x64、自包含），将发布目录作为 `check/` 打入 tar.gz。本次测试工具包 SHA-256 为 `21992d5acc2ed799b37499e9d3a5a52395b54eb17393b1b18b4ab47038bde44b`。在 Ubuntu 使用 [私有启动脚本](../../Tests/Deployment/linux_system_guardian_boot.sh) 及其[检查程序](../../Tests/Deployment/linux_system_expiry_boot.py)，以 root 传入 `<systemd-nspawn> <发行包> <发行包摘要> --managed-expiry <测试工具包> <sing-box-1.14.3-linux-amd64.tar.gz>`。脚本核对固定上游归档摘要 `e2bdf179c15a3652955dc44867e33ca0965c9c9b91b34267dcc5a5d639a5feee`。该测试未经过发布源下载、账户界面签发、整机重启或跨机密钥恢复。Windows 本机另跑 ProxyServer 临时库和进程恢复回归通过。
 
 使用同一 65 版包在第二个全新隔离实例复跑 Guardian 交接。保留与清空两次交接后原工作负载和 Agent 持续运行，服务单元漂移、未决容器操作与错误端点被拒绝。两轮测试结束后，宿主的 Core、Guardian、Nginx、Squid 和 Docker 主进程号均未变，宿主 sing-box 仍未启动。
+
+## Windows 已安装编辑器重开与并发写入
+
+- 执行 Tests/Client/verify-editor-roundtrip.ps1。使用 Release 包安装到测试目录，Avalonia Headless 运行窗口，回环 HTTP 使用用户模式文件端点和测试认证。另在原生 Windows 窗口运行记事本焦点检查。
+- Notepad 和 CodeEditor 均通过条件写入、模拟中断 503、写入后丢失回执和外部改写冲突 409。关闭冲突窗口后重开，读到外部版本，按该版本继续保存成功。Git 编辑器通过写入、中断、回执丢失和冲突检查。
+- 两个进程交替由记事本或代码编辑器先保存，两轮均为一次 200、一次 409，草稿保留。并发另存为仅创建一个与获胜方内容一致的文件。
+- 本次包 SHA-256 为 Notepad c7ebde357be5144e2ba43d5eb0536751b1705d3319cad8119ea8a5e286a903ae，CodeEditor 1720f3b616486cef6b8a3d061d2800de778a63d25fc20a7475b6c1b7a374a928，Git 31ef9b052ced5997541aec32dc44b8508b24711b5e3e896532f5c8824b839d6a。

@@ -102,6 +102,7 @@ internal sealed class InstalledEditorHttpChecks : IEndpointFilter
                 3 => ("first", "saved", "first", 200),
                 4 => ("saved", "split", "saved", 503),
                 5 => ("saved", "draft", "spved", 409),
+                6 when _reads == 5 => ("external", "reopened", "external", 200),
                 _ => ("", "", "", 0)
             };
             if (code != 0 && write.ExpectedVersion == GitTextFileWrite.Version(Encoding.UTF8.GetBytes(baseline))
@@ -164,8 +165,9 @@ internal sealed class InstalledEditorHttpChecks : IEndpointFilter
             File.WriteAllBytes(_path, "base"u8.ToArray());
             _reads = _writes = _unexpected = 0;
             var exitCode = await RunChildAsync(artifact, null);
-            if (exitCode != 0 || _reads != (name == "git" ? 5 : 4) || _writes != 5 || _unexpected != 0
-                || !File.ReadAllBytes(_path).AsSpan().SequenceEqual("external"u8))
+            var expected = name == "git" ? "external" : "reopened";
+            if (exitCode != 0 || _reads != 5 || _writes != (name == "git" ? 5 : 6) || _unexpected != 0
+                || !File.ReadAllBytes(_path).AsSpan().SequenceEqual(Encoding.UTF8.GetBytes(expected)))
                 throw new InvalidOperationException($"{name} child={exitCode} reads={_reads} writes={_writes} unexpected={_unexpected}");
             _path = null;
             Console.WriteLine($"PASS: {name} installed editor, real user-mode file GET, conditional 200, interrupted 503, verified receipt loss and 409, native bytes preserved.");
