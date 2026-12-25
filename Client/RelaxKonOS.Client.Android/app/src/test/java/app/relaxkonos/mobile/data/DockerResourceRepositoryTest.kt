@@ -120,6 +120,23 @@ class DockerResourceRepositoryTest {
         val change = DockerResourceChange(DockerResourceAction.CreateVolume, value = name, driver = "local")
         return change.copy(review = (repository.review(owner, null, change) as ApiResult.Success).value)
     }
+    @Test fun imageReviewRequiresOneExactTagAndFullId() = runTest {
+        val owner = signIn()
+        val image = facts.images!!.single()
+        val selection = DockerResourceTarget(DockerResourceKind.Images, image.id)
+        val change = DockerResourceChange(DockerResourceAction.DeleteImage, image.id, value = "nginx:alpine")
+        assertFalse(DockerResourceValidation.imageRemoval(change.copy(target = image.id.take(12))))
+        val proof = (repository.review(owner, selection, change) as ApiResult.Success).value
+        val approved = change.copy(review = proof)
+        var sends = 0
+        gateway.onDockerResourceChange = { sends++; ApiResult.Success(DockerOperation(true, "", emptyList(), false)) }
+        assertTrue(runCatching { repository.change(owner, facts, selection, change) }.isFailure)
+        val aliases = facts.copy(images = listOf(image, image.copy(tag = "other")))
+        assertTrue(runCatching { repository.change(owner, aliases, selection, approved) }.isFailure)
+        assertEquals(0, sends)
+        assertTrue(repository.change(owner, facts, selection, approved).result is ApiResult.Success)
+        assertEquals(1, sends)
+    }
     @Test fun volumeReviewBindsActionNameLabelsAndExpiry() = runTest {
         val owner = signIn()
         val change = reviewedVolume(owner, "empty")

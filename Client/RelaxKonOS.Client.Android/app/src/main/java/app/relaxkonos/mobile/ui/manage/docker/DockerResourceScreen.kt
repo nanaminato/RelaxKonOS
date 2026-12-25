@@ -159,7 +159,11 @@ private class ResourceLeaveReview(val editor: Any, val draft: DockerResourceDraf
                         } else {
                             val action = when (kind) { DockerResourceKind.Images -> DockerResourceAction.DeleteImage; DockerResourceKind.Networks -> DockerResourceAction.DeleteNetwork; else -> DockerResourceAction.DeleteVolume }
                             val deletable = selected.network?.let { it.id == selected.id && DockerResourceValidation.removable(it) } ?: selected.volume?.usedBy?.isEmpty() ?: true
-                            TextButton(enabled = ready && draft == null && deletable, onClick = { confirm(DockerResourceChange(action, selected.id)) }) { Text(resourceActionLabel(action)) }
+                            val reference = if (kind == DockerResourceKind.Images)
+                                facts.images?.singleOrNull { it.id == selected.id }?.let { "${it.repository}:${it.tag}" } else null
+                            val request = DockerResourceChange(action, selected.id, value = reference)
+                            val allowed = kind != DockerResourceKind.Images || DockerResourceValidation.imageRemoval(request)
+                            TextButton(enabled = ready && draft == null && deletable && allowed, onClick = { confirm(request) }) { Text(resourceActionLabel(action)) }
                         }
                     }
                 } }
@@ -189,7 +193,7 @@ private class ResourceLeaveReview(val editor: Any, val draft: DockerResourceDraf
             title = { Text(label) },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    val name = frozen.target?.container?.name ?: frozen.target?.network?.name
+                    val name = frozen.target?.container?.name ?: frozen.target?.network?.name ?: (change.review as? DockerImageRemovalReview)?.reference
                     Text(name ?: change.container?.name ?: change.target ?: change.value.orEmpty(),
                         style = MaterialTheme.typography.titleMedium)
                     change.review?.let { review ->

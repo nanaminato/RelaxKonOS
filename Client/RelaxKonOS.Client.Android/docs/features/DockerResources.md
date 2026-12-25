@@ -14,7 +14,7 @@ Docker 工作区保留用户选中的栏目和 Compose 目标，配置变化或�
 
 容器列表与详情对 created、running、paused、restarting、removing、exited、dead 显示中英日本地化状态；未知值标为未知并保留原值。服务端额外状态说明原样保留，完全重复状态码的说明不重复显示；镜像、名称和远端输出不作为本地化文本解析。
 
-网络详情含连接容器和共享 Protocol 当前必需的 `labels`；卷详情保留标签、挂载点及运行/停止容器引用。标签判定使用 `relaxkonos.*` 和 `com.docker.compose.*` 保留前缀：资源写入停止，已有 Compose 项目返回 Stack，匹配应用归属和部署 capability 时返回应用页；未知保留标签也保持只读。独立创建不允许伪造这些标签。镜像当前没有 inspect/引用契约，删除影响由明确提示和 Docker 实际拒绝结果呈现，不伪造镜像引用表。
+网络详情含连接容器和共享 Protocol 当前必需的 `labels`；卷详情保留标签、挂载点及运行/停止容器引用。标签判定使用 `relaxkonos.*` 和 `com.docker.compose.*` 保留前缀：资源写入停止，已有 Compose 项目返回 Stack，匹配应用归属和部署 capability 时返回应用页；未知保留标签也保持只读。独立创建不允许伪造这些标签。镜像删除由 Server 检查原生元数据与所有容器引用。移动端没有单独的镜像引用表。
 
 容器统计只在对应栏目可见、Activity 位于前台且没有编辑或确认时自动观察。等待结束后再次核对原登录、原容器 ID、读取代次和前台资格；新读取使旧间隔失效，相同统计响应仍继续按间隔读取。暂停和恢复直接更新观察标记，不依赖中间发生重绘；恢复后继续原容器的读取。读取失败暂停自动观察，已开始的读取可完成，不触发任何资源写入。
 
@@ -30,7 +30,7 @@ Docker 工作区保留用户选中的栏目和 Compose 目标，配置变化或�
 
 - 容器创建完整发送名称/镜像/逐行参数、端口、环境、挂载、网络、重启策略、标签以及 CPU/内存字节/PID/日志驱动与选项。客户端与 Server 当前界限一致；空可选字段保留 Docker 默认值。仅创建，不自动启动。
 - 容器改名、启动、停止、重启、暂停、恢复和删除都先向 `container-changes/review` 提交完整 ID、名称、状态和动作。确认框显示服务端修订与操作号。改名仅修改名称。运行中的容器必须显式选择强制删除才可取得评审，停止可选择零宽限时间。修改选项会废弃旧确认。确认后向 `container-changes/apply` 提交同一评审，网络失败按原操作号查询回执。本地标记仅记录操作标识与目标，不保存评审签名。
-- 镜像支持拉取及按完整 Engine ID 删除；使用当前账户镜像源和 Server 的既有出站消费路径。`sha256:` 加 64 个十六进制字符直接进入 Server 删除校验。
+- 拉取镜像使用当前账户镜像源和 Server 既有出站路径。删除要求单一标签行，按完整小写 `sha256:` ID 和当前显示的仓库标签请求 `image-removals/review`。确认后提交 `image-removals/apply`。结果未知时只查 `image-removals/operations/{operationId}`。标签变动、镜像受管或仍有容器引用时不执行删除。
 - 网络创建先向 `network-creations/review` 提交名称与驱动。确认后向 `network-creations/apply` 提交本次评审，遇到未知结果只查 `network-creations/operations/{operationId}`。可选驱动为 bridge、ipvlan、macvlan 和 overlay，实际能否创建取决于引擎。仅可删除无连接的独立本地网络。向 `network-removals/review` 提交完整 ID、名称、驱动及作用域，确认框显示目标、修订摘要和操作号。确认后向 `network-removals/apply` 提交同一评审。超时或结果未决时只按原号查询 `network-removals/operations/{operationId}`。
 - 卷只支持 `local` 驱动。创建时可填写普通标签，禁止重复键、应用保留前缀和 `io.relaxkonos.volume-instance`。创建和删除都先向 `volume-changes/review` 提交，核对评审的卷名、驱动、动作和标签。确认后使用 `volume-changes/apply`。运行、停止和已创建的容器引用都会阻止删除，删除会永久移除卷数据。结果未知时按原操作号查询 `volume-changes/operations/{operationId}`，未结案时保留本地记录。
 

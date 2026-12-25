@@ -11,6 +11,7 @@ interface RelaxKonDockerGateway {
     suspend fun dockerContainerStats(serverUrl: String, accessToken: String, id: String): ApiResult<DockerContainerStats>
     suspend fun dockerNetworkDetails(serverUrl: String, accessToken: String, id: String): ApiResult<DockerNetworkDetails>
     suspend fun dockerContainerReview(serverUrl: String, accessToken: String, change: DockerResourceChange, target: DockerContainerDetails): ApiResult<DockerContainerReview>
+    suspend fun dockerImageRemovalReview(serverUrl: String, accessToken: String, change: DockerResourceChange): ApiResult<DockerImageRemovalReview>
     suspend fun dockerVolumeReview(serverUrl: String, accessToken: String, change: DockerResourceChange): ApiResult<DockerVolumeReview>
     suspend fun dockerNetworkCreationReview(serverUrl: String, accessToken: String, change: DockerResourceChange): ApiResult<DockerNetworkCreationReview>
     suspend fun dockerNetworkReview(serverUrl: String, accessToken: String, target: DockerNetworkDetails): ApiResult<DockerNetworkReview>
@@ -57,6 +58,9 @@ internal object RelaxKonDockerApi : RelaxKonDockerGateway {
         webPublishingCall("POST", serverUrl, DockerResourceRoutes.REVIEW, accessToken, DockerResourceRoutes.proposal(change, target.name, target.state)) {
             DockerResourceWire.review(it, change, target)
         }
+    override suspend fun dockerImageRemovalReview(serverUrl: String, accessToken: String, change: DockerResourceChange) =
+        webPublishingCall("POST", serverUrl, DockerResourceRoutes.IMAGE_REVIEW, accessToken,
+            DockerResourceRoutes.imageRemovalProposal(change)) { DockerResourceWire.imageRemovalReview(it, change) }
     override suspend fun dockerVolumeReview(serverUrl: String, accessToken: String, change: DockerResourceChange) =
         webPublishingCall("POST", serverUrl, DockerResourceRoutes.VOLUME_REVIEW, accessToken,
             DockerResourceRoutes.volumeProposal(change)) { DockerResourceWire.volumeReview(it, change) }
@@ -72,7 +76,7 @@ internal object RelaxKonDockerApi : RelaxKonDockerGateway {
         webPublishingRead(serverUrl, accessToken, DockerResourceRoutes.receipt(action, operationId)) { DockerResourceWire.receipt(it, operationId) }
     override suspend fun dockerResourceChange(serverUrl: String, accessToken: String, change: DockerResourceChange): ApiResult<DockerOperation> {
         if (!change.requiresReview)
-            return webPublishingCall(DockerResourceRoutes.method(change.action), serverUrl, DockerResourceRoutes.route(change), accessToken, DockerResourceRoutes.body(change), DockerWire::operation)
+            return webPublishingCall("POST", serverUrl, DockerResourceRoutes.route(change), accessToken, DockerResourceRoutes.body(change), DockerWire::operation)
         val review = requireNotNull(change.review)
         val decode = { body: String -> DockerResourceWire.receipt(body, review.operationId) }
         val result = webPublishingCall("POST", serverUrl, DockerResourceRoutes.route(change), accessToken, review.body(change), decode)

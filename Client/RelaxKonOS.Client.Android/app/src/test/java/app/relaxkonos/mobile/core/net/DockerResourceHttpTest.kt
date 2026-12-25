@@ -40,16 +40,16 @@ class DockerResourceHttpTest {
                 "GET /api/v1.0/docker/network-removals/operations/$id"), calls)
         } finally { server.stop(0) }
     }
-    @Test fun `resource lifecycle uses actual methods confirmed bodies encoded identities and no task keys`() = runTest {
+    @Test fun `resource lifecycle uses actual methods confirmed bodies reviewed identities and no task keys`() = runTest {
         val requests = mutableListOf<List<String>>(); val id = "sha256:" + "a".repeat(64)
         val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
         server.createContext("/") { e ->
             requests += listOf(e.requestMethod, e.requestURI.toString(), e.requestBody.readBytes().decodeToString(), e.requestHeaders.getFirst("Authorization"), e.requestHeaders.getFirst("Idempotency-Key").orEmpty())
             val bytes = when (e.requestURI.path) {
-                DockerResourceRoutes.REVIEW, DockerResourceRoutes.NETWORK_REVIEW, DockerResourceRoutes.CREATION_REVIEW, DockerResourceRoutes.VOLUME_REVIEW -> JSONObject().put("change", JSONObject(requests.last()[2]))
+                DockerResourceRoutes.REVIEW, DockerResourceRoutes.NETWORK_REVIEW, DockerResourceRoutes.CREATION_REVIEW, DockerResourceRoutes.VOLUME_REVIEW, DockerResourceRoutes.IMAGE_REVIEW -> JSONObject().put("change", JSONObject(requests.last()[2]))
                     .put("operationId", java.util.UUID.randomUUID().toString()).put("revision", "A".repeat(64))
                     .put("reviewId", "B".repeat(64)).put("expiresAt", System.currentTimeMillis()/1000 + 300).toString()
-                DockerResourceRoutes.APPLY, DockerResourceRoutes.NETWORK_APPLY, DockerResourceRoutes.CREATION_APPLY, DockerResourceRoutes.VOLUME_APPLY -> JSONObject().put("operationId", JSONObject(requests.last()[2]).getJSONObject("review").getString("operationId"))
+                DockerResourceRoutes.APPLY, DockerResourceRoutes.NETWORK_APPLY, DockerResourceRoutes.CREATION_APPLY, DockerResourceRoutes.VOLUME_APPLY, DockerResourceRoutes.IMAGE_APPLY -> JSONObject().put("operationId", JSONObject(requests.last()[2]).getJSONObject("review").getString("operationId"))
                     .put("success", true).put("problemCode", "").put("phase", "verified").toString()
                 else -> """{"success":true,"problemCode":"","logLines":null,"logTruncated":false}"""
             }.toByteArray()
@@ -58,11 +58,20 @@ class DockerResourceHttpTest {
         try {
             val api = RelaxKonApi("test", "test"); val url = "http://127.0.0.1:${server.address.port}"
             val changes = listOf(DockerResourceChange(DockerResourceAction.CreateContainer, container = DockerContainerCreate("web", "nginx", listOf("serve"))),
-                DockerResourceChange(DockerResourceAction.PullImage, value = "nginx:alpine"), DockerResourceChange(DockerResourceAction.DeleteImage, id))
+                DockerResourceChange(DockerResourceAction.PullImage, value = "nginx:alpine"))
             changes.forEach { assertTrue(api.dockerResourceChange(url, "token", it) is ApiResult.Success) }
-            assertEquals(listOf("POST", "POST", "DELETE"), requests.map { it[0] })
-            assertEquals(id, JSONObject(requests[2][2]).getString("imageReference"))
-            assertTrue(requests[2][1].contains("sha256%3A"))
+            assertEquals(listOf("POST", "POST"), requests.map { it[0] })
+            val image = DockerResourceChange(DockerResourceAction.DeleteImage, id, value = "nginx:alpine")
+            val imageProof = (api.dockerImageRemovalReview(url, "token", image) as ApiResult.Success).value
+            assertEquals("/api/v1.0/docker/image-removals/review", requests.last()[1])
+            assertEquals(id, JSONObject(requests.last()[2]).getString("imageId"))
+            assertTrue(runCatching { imageProof.body(image.copy(value = "nginx:latest")) }.isFailure)
+            assertTrue(runCatching { imageProof.body(image.copy(force = true)) }.isFailure)
+            assertTrue(api.dockerResourceChange(url, "token", image.copy(review = imageProof)) is ApiResult.Success)
+            assertEquals("/api/v1.0/docker/image-removals/apply", requests.last()[1])
+            assertEquals(imageProof.operationId, JSONObject(requests.last()[2]).getJSONObject("review").getString("operationId"))
+            assertEquals("/api/v1.0/docker/image-removals/operations/" + imageProof.operationId,
+                DockerResourceRoutes.receipt(image.action, imageProof.operationId))
             for (volume in listOf(
                 DockerResourceChange(DockerResourceAction.CreateVolume, value = "data", driver = "local", labels = listOf("team=mobile")),
                 DockerResourceChange(DockerResourceAction.DeleteVolume, "data"))) {

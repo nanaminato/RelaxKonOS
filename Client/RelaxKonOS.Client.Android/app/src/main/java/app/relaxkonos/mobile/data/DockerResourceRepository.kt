@@ -47,6 +47,10 @@ class DockerResourceRepository(private val gateway: RelaxKonGateway, private val
             return read(owner) { url, token -> gateway.dockerNetworkCreationReview(url, token, change) }
         }
         require(target != null && !target.managed && target.id == change.target)
+        if (change.action == DockerResourceAction.DeleteImage) {
+            require(target.kind == DockerResourceKind.Images && DockerResourceValidation.imageRemoval(change))
+            return read(owner) { url, token -> gateway.dockerImageRemovalReview(url, token, change) }
+        }
         if (change.action == DockerResourceAction.DeleteNetwork) {
             val network = requireNotNull(target.network)
             require(network.id == target.id && DockerResourceValidation.removable(network))
@@ -138,7 +142,12 @@ class DockerResourceRepository(private val gateway: RelaxKonGateway, private val
             else -> {
                 require(target != null && target.id == change.target && !target.managed)
                 when (action) {
-                    DockerResourceAction.DeleteImage -> require(target.kind == DockerResourceKind.Images && facts.images.any { it.id == target.id })
+                    DockerResourceAction.DeleteImage -> {
+                        val review = change.review as? DockerImageRemovalReview
+                        val image = facts.images.singleOrNull { it.id == target.id }
+                        require(target.kind == DockerResourceKind.Images && image != null && review != null && review.matches(change) &&
+                            review.reference == "${image.repository}:${image.tag}" && review.expiresAt > System.currentTimeMillis() / 1000)
+                    }
                     DockerResourceAction.DeleteNetwork -> {
                         val network = requireNotNull(target.network)
                         val review = change.review as? DockerNetworkReview
