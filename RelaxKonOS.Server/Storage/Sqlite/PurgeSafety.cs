@@ -25,8 +25,11 @@ internal static class PurgeSafety
     private const string NoPendingPulls = NoPendingImageRemovals +
         " AND NOT EXISTS (SELECT 1 FROM docker_image_pull_operations WHERE pending IS NOT 0)";
 
-    private const string NoPendingDocker = NoPendingPulls +
+    private const string NoPendingCreations = NoPendingPulls +
         " AND NOT EXISTS (SELECT 1 FROM docker_container_creation_operations WHERE pending IS NOT 0)";
+
+    private const string NoPendingDocker = NoPendingCreations +
+        " AND NOT EXISTS (SELECT 1 FROM docker_image_import_operations WHERE pending IS NOT 0)";
 
     private static bool Exists(string path)
     {
@@ -82,6 +85,8 @@ internal static class PurgeSafety
         check.Transaction = transaction;
         check.CommandText = """
             SELECT CASE
+              WHEN MAX(version) < 36 AND EXISTS
+                (SELECT 1 FROM sqlite_schema WHERE name='docker_image_import_operations') THEN NULL
               WHEN MAX(version) < 35 AND EXISTS
                 (SELECT 1 FROM sqlite_schema WHERE name='docker_container_creation_operations') THEN NULL
               WHEN MAX(version) < 34 AND EXISTS
@@ -94,7 +99,7 @@ internal static class PurgeSafety
                 (SELECT 1 FROM sqlite_schema WHERE name IN ('docker_volume_operations','docker_image_operations')) THEN 31
               WHEN MAX(version) = 32 AND NOT EXISTS
                 (SELECT 1 FROM sqlite_schema WHERE name='docker_image_operations') THEN 32
-              WHEN MAX(version) IN (33,34,35) THEN MAX(version) END
+              WHEN MAX(version) IN (33,34,35,36) THEN MAX(version) END
             FROM relaxkonos_host_schema_migrations
             """;
         var settled = check.ExecuteScalar() switch
@@ -105,7 +110,8 @@ internal static class PurgeSafety
             32L => NoPendingVolumes,
             33L => NoPendingImageRemovals,
             34L => NoPendingPulls,
-            35L => NoPendingDocker,
+            35L => NoPendingCreations,
+            36L => NoPendingDocker,
             _ => null
         };
         if (settled == null) return false;
@@ -186,7 +192,7 @@ internal static class PurgeSafety
             check.Transaction = snapshot;
             if (!SchedulesSettled(check)) return false;
             check.CommandText = $"""
-                SELECT (SELECT MAX(version) FROM relaxkonos_host_schema_migrations) = 35
+                SELECT (SELECT MAX(version) FROM relaxkonos_host_schema_migrations) = 36
                   AND {NoPendingDocker}
                   AND {NoPendingFirewall}
                   AND NOT EXISTS (SELECT 1 FROM smb_share_operations WHERE pending IS NOT 0)
