@@ -68,15 +68,33 @@ def docker(*args):
     return subprocess.check_output(['docker', *args], text=True, timeout=25).strip()
 
 
-def launch():
+def spawn_core(enabled, stream):
+    return subprocess.Popen([server/'RelaxKonOS.Server'], env=dict(env, Modules__Docker__Enabled=str(enabled).lower()),
+                            user=1101, group=1101, extra_groups=[os.stat('/run/docker.sock').st_gid],
+                            cwd=server, stdout=stream, stderr=stream)
+
+
+def check_disabled_blocked():
+    with open('/tmp/deactivation.log', 'w+b') as stream:
+        process = spawn_core(False, stream)
+        try:
+            assert process.wait(timeout=18) != 0
+            stream.seek(0)
+            assert b'Reviewed Docker operations still require receipt verification' in stream.read()
+        finally:
+            if process.poll() is None:
+                process.kill()
+                process.wait(timeout=8)
+
+
+def launch(enabled=True):
     global token
     token = None
-    process = subprocess.Popen([server/'RelaxKonOS.Server'], env=env, user=1101, group=1101,
-                               extra_groups=[os.stat('/run/docker.sock').st_gid], cwd=server, stdout=log, stderr=log)
+    process = spawn_core(enabled, log)
     for _ in range(200):
         assert process.poll() is None, ('Core', process.returncode)
         try:
-            api('docker/inventory', expected=401)
+            api('auth/me', expected=401)
             break
         except OSError:
             time.sleep(.15)
@@ -195,6 +213,7 @@ try:
         db.execute('DROP TRIGGER block_terminal')
     db.close()
     assert purge_status() == 66
+    check_disabled_blocked()
     docker('rename', cid, name+'drift')
     core = launch()
     pending = api(query)
@@ -210,6 +229,15 @@ try:
     assert api(query) == api(route+'apply', original) == verified
     assert docker('inspect', '--format', '{{.State.Status}}', cid) == 'running'
     print('PASS Engine acknowledgement survived final write failure, drift held lock, readback verified, no re-pause')
+    core.terminate()
+    core.wait(timeout=15)
+    core = launch(False)
+    api('docker/inventory', expected=404)
+    core.terminate()
+    core.wait(timeout=15)
+    core = launch()
+    assert api(query) == verified
+    print('PASS Docker deactivation blocked while pending, accepted after readback, receipt retained after re-enabling')
     original = dict(confirmed=True, review=review())
     operation = original['review']['operationId']
     with ThreadPoolExecutor(max_workers=1) as pool:
@@ -232,6 +260,7 @@ try:
         else:
             raise AssertionError('Core returned an unexpected completion')
     assert docker('wait', cid) == '0'
+    check_disabled_blocked()
     assert purge_status() == 66
     core = launch()
     assert purge_status() == 66

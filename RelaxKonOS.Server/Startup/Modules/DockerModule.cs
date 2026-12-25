@@ -6,6 +6,7 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using RelaxKonOS.Server.Docker;
 using RelaxKonOS.Server.ImageMirrors;
 using RelaxKonOS.Server.Storage;
+using RelaxKonOS.Server.Storage.Sqlite;
 using RelaxKonOS.ServerModule.Docker.Contracts;
 
 namespace RelaxKonOS.Server.Startup.Modules;
@@ -88,12 +89,23 @@ internal class DockerModule : IServerModule, IServerModuleDeactivationGuard, ISe
     public ValueTask<IReadOnlyList<ServerModuleOrphanedWork>> InspectOrphanedWorkAsync(
         IServiceProvider services, ServerModuleContext context, CancellationToken cancellationToken)
     {
-        RelaxKonOS.Server.Docker.StackOperationEntry[] entries;
+        cancellationToken.ThrowIfCancellationRequested();
+        var orphaned = new List<ServerModuleOrphanedWork>();
         if (services.GetService<RelaxKonOS.Server.Residency.ModuleResidencyCoordinator>()?.HasBackgroundWork(Id) == true)
             return ValueTask.FromResult<IReadOnlyList<ServerModuleOrphanedWork>>([new ServerModuleOrphanedWork(Id, "Compose execution or cleanup remains owned in this process.")]);
         try
         {
-            entries = services.GetRequiredService<RelaxKonOS.Server.Docker.DockerStackOperationStore>().Read();
+            var entries = services.GetRequiredService<DockerStackOperationStore>().Read();
+            orphaned.AddRange(entries.Where(entry => DockerStackOperationStore.Active(entry.Operation))
+                .Select(entry => new ServerModuleOrphanedWork(Id,
+                    $"compose stack operation {entry.Operation.OperationId} for project \"{entry.Operation.ProjectName}\" "
+                    + $"is still {entry.Operation.State} ({entry.Operation.Kind}).")));
+            if (context.StorageProvider == "sqlite")
+            {
+                var settings = context.Configuration.GetSection("Storage").Get<StorageOptions>() ?? new();
+                if (!PurgeSafety.DockerSettled(Path.GetFullPath(settings.DatabasePath, context.ContentRootPath)))
+                    orphaned.Add(new(Id, "Reviewed Docker operations still require receipt verification."));
+            }
         }
         catch (Exception exception)
         {
@@ -101,17 +113,12 @@ internal class DockerModule : IServerModule, IServerModuleDeactivationGuard, ISe
             // unresolved operation does, and the exception type is the only clue the operator gets.
             return ValueTask.FromResult<IReadOnlyList<ServerModuleOrphanedWork>>(
             [
-                new ServerModuleOrphanedWork(Id, $"the Compose stack operation ledger cannot be read ({exception.GetType().Name}); "
+                new ServerModuleOrphanedWork(Id, $"a Docker operation ledger cannot be read ({exception.GetType().Name}); "
                                                  + "its state must be established before this module can stay disabled."),
             ]);
         }
 
-        return ValueTask.FromResult<IReadOnlyList<ServerModuleOrphanedWork>>(
-            entries.Where(entry => RelaxKonOS.Server.Docker.DockerStackOperationStore.Active(entry.Operation))
-                .Select(entry => new ServerModuleOrphanedWork(Id,
-                    $"compose stack operation {entry.Operation.OperationId} for project \"{entry.Operation.ProjectName}\" "
-                    + $"is still {entry.Operation.State} ({entry.Operation.Kind})."))
-                .ToArray());
+        return ValueTask.FromResult<IReadOnlyList<ServerModuleOrphanedWork>>(orphaned);
     }
 
     public virtual void MapEndpoints(IEndpointRouteBuilder endpoints, ServerModuleContext context)

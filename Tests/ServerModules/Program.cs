@@ -818,12 +818,42 @@ Check(defaults.Capabilities.SetEquals([ServerCapabilities.Terminal, ServerCapabi
     {
         var options = Microsoft.Extensions.Options.Options.Create(
             new RelaxKonOS.Server.Docker.DockerComposeOptions { DataDirectory = root });
+        var database = Path.Combine(root, "host.db");
+        hostBuilder.Configuration["Storage:DatabasePath"] = database;
         var store = new RelaxKonOS.Server.Docker.DockerStackOperationStore(hostBuilder.Environment, options);
         using var services = new ServiceCollection().AddSingleton(store).BuildServiceProvider();
         var guard = new RelaxKonOS.Server.Startup.Modules.DockerModule();
 
         var nothingOrphaned = await guard.InspectOrphanedWorkAsync(services, context, CancellationToken.None);
-        Check(nothingOrphaned.Count == 0, "an empty compose stack ledger leaves nothing orphaned");
+        Check(nothingOrphaned.Count == 0 && !File.Exists(database), "a first boot must not create a database during inspection");
+        File.WriteAllText(database + "-wal", "orphan");
+        Check((await guard.InspectOrphanedWorkAsync(services, context, default)).Count == 1,
+            "a detached WAL cannot be mistaken for a clean first boot");
+        File.Delete(database + "-wal");
+        var connectionString = new Microsoft.Data.Sqlite.SqliteConnectionStringBuilder
+            { DataSource = database, Pooling = false }.ToString();
+        await RelaxKonOS.Server.Storage.Sqlite.HostGlobalMigrationRunner.MigrateAsync(connectionString, default);
+        using (var connection = new Microsoft.Data.Sqlite.SqliteConnection(connectionString))
+        {
+            connection.Open();
+            using var sql = connection.CreateCommand();
+            foreach (var (table, row) in new[]
+            {
+                ("docker_container_operations", "'id','owner','target',1,zeroblob(32)"),
+                ("docker_compose_operations", "'id','owner','engine','request',1,0,zeroblob(32)")
+            })
+            {
+                sql.CommandText = $"INSERT INTO {table} VALUES ({row})";
+                sql.ExecuteNonQuery();
+                var pending = await guard.InspectOrphanedWorkAsync(services, context, default);
+                Check(pending.Count == 1 && pending[0].Description.Contains("receipt verification"),
+                    "pending native Docker work must block module deactivation");
+                sql.CommandText = $"UPDATE {table} SET pending=0";
+                sql.ExecuteNonQuery();
+                Check((await guard.InspectOrphanedWorkAsync(services, context, default)).Count == 0,
+                    "completed Docker receipts must not pin the module");
+            }
+        }
 
         var operation = store.Create("web", RelaxKonOS.Protocol.Docker.DockerStackOperationKind.Deploy, "actor",
             "gate-key", RelaxKonOS.ServerModule.Docker.Contracts.DockerStackValidation.Reference("deploy|web|v1"), out _).Operation;

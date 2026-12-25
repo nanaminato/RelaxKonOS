@@ -2,9 +2,60 @@ using Microsoft.Data.Sqlite;
 
 namespace RelaxKonOS.Server.Storage.Sqlite;
 
-// Offline uninstall check. Do not bootstrap the host, migrate a database or inspect protected payloads.
+// Read-only deactivation and uninstall checks. Do not bootstrap the host, migrate a database or inspect protected payloads.
 internal static class PurgeSafety
 {
+    private const string NoPendingDocker = """
+        NOT EXISTS (SELECT 1 FROM docker_container_operations WHERE pending IS NOT 0)
+        AND NOT EXISTS (SELECT 1 FROM docker_compose_operations WHERE pending IS NOT 0)
+        """;
+
+    private static bool Exists(string path)
+    {
+        try
+        {
+            if ((File.GetAttributes(path) & (FileAttributes.Directory | FileAttributes.ReparsePoint)) != 0)
+                throw new InvalidDataException("Invalid ledger path.");
+            return true;
+        }
+        catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException) { return false; }
+    }
+
+    private static bool HasDatabase(string path)
+    {
+        var present = Exists(path);
+        foreach (var suffix in new[] { "-wal", "-shm", "-journal" })
+            if (Exists(path + suffix) && !present) throw new InvalidDataException("Missing ledger database.");
+        return present;
+    }
+
+    internal static bool DockerSettled(string path)
+    {
+        // First boot can precede storage initialization. Never create a database during inspection.
+        if (!HasDatabase(path)) return true;
+        using var db = Open(path);
+        using var check = db.CreateCommand();
+        check.CommandText = "SELECT " + NoPendingDocker;
+        return check.ExecuteScalar() is 1L;
+    }
+
+    private static SqliteConnection Open(string path)
+    {
+        var db = new SqliteConnection(new SqliteConnectionStringBuilder
+        {
+            DataSource = path, Mode = SqliteOpenMode.ReadOnly, Pooling = false, DefaultTimeout = 3
+        }.ToString());
+        try
+        {
+            db.Open();
+            using var settings = db.CreateCommand();
+            settings.CommandText = "PRAGMA trusted_schema=OFF; PRAGMA query_only=ON;";
+            settings.ExecuteNonQuery();
+            return db;
+        }
+        catch { db.Dispose(); throw; }
+    }
+
     internal static bool CanPurge(string directory)
     {
         try
@@ -12,29 +63,13 @@ internal static class PurgeSafety
             if (!Path.IsPathFullyQualified(directory) ||
                 (File.GetAttributes(directory) & FileAttributes.ReparsePoint) != 0) return false;
             var path = Path.Combine(directory, "relaxkonos.db");
-            foreach (var suffix in new[] { "", "-wal", "-shm", "-journal" })
-            {
-                try
-                {
-                    if ((File.GetAttributes(path + suffix) & (FileAttributes.Directory | FileAttributes.ReparsePoint)) != 0)
-                        return false;
-                }
-                catch (FileNotFoundException) when (suffix.Length != 0) { }
-            }
-
-            using var db = new SqliteConnection(new SqliteConnectionStringBuilder
-            {
-                DataSource = path, Mode = SqliteOpenMode.ReadOnly, Pooling = false, DefaultTimeout = 3
-            }.ToString());
-            db.Open();
+            if (!HasDatabase(path)) return false;
+            using var db = Open(path);
             using var check = db.CreateCommand();
-            check.CommandText = "PRAGMA trusted_schema=OFF; PRAGMA query_only=ON;";
-            check.ExecuteNonQuery();
             // Use one snapshot, including committed WAL frames while Core is still running.
-            check.CommandText = """
+            check.CommandText = $"""
                 SELECT (SELECT MAX(version) FROM relaxkonos_host_schema_migrations) = 29
-                  AND NOT EXISTS (SELECT 1 FROM docker_container_operations WHERE pending IS NOT 0)
-                  AND NOT EXISTS (SELECT 1 FROM docker_compose_operations WHERE pending IS NOT 0)
+                  AND {NoPendingDocker}
                   AND NOT EXISTS (SELECT 1 FROM firewall_rule_operations WHERE pending IS NOT 0)
                   AND NOT EXISTS (SELECT 1 FROM smb_share_operations WHERE pending IS NOT 0)
                   AND NOT EXISTS (SELECT 1 FROM smb_windows_ownership_ledger
@@ -47,7 +82,7 @@ internal static class PurgeSafety
                 """;
             return check.ExecuteScalar() is 1L;
         }
-        catch (Exception e) when (e is SqliteException or IOException or UnauthorizedAccessException or ArgumentException)
+        catch (Exception e) when (e is SqliteException or IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException)
         {
             return false;
         }

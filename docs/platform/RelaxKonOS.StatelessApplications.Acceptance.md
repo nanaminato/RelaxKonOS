@@ -415,3 +415,11 @@ Linux x64 完整包 `0.3.0-dev.stateless56`，SHA-256 `61b0db17556eec11252808a1c
 - 服务端 10 组回归通过，含应用部署归属与引用检查。测试覆盖现有写入口的归属判断。网络与卷的指令评审、持久回执及旧接口下线仍待完成。
 
 Ubuntu 系统版由 55 升级到 56。升级前后宿主数据库检查通过，第三方服务主进程保持。常规 15 组登录态读取与退役入口复验通过。[系统版检查](../../Tests/Deployment/linux_system_authenticated.py) 在主机内比较网络列表和 CLI 返回的全部 4 个网络完整 ID，逐一相同，只输出核验结果和数量。桌面 Docker 操作测试覆盖短 ID、内置网络禁用和确认框完整 ID。Android 2,024 项单元测试通过，设备测试编译通过。
+
+## 57 版 Docker 模块停用与回执核实
+
+Linux x64 完整包 `0.3.0-dev.stateless57`，SHA-256 `c21a473521d0f1ca9335c500688f456dd70f8722fcc89996c2e6ed028639c68c`。涉及 Core 模块注册和离线数据库检查，使用完整发布包。在 Ubuntu 运行[隔离启动脚本](../../Tests/Server/run-container-interruption-linux.sh)，传入解包后的 `payload/linux` 和 systemd-nspawn 路径，不带可选参数。
+
+- [中断检查](../../Tests/Server/container-interruption-live.py) 在引擎确认已落盘、最终写入失败后强制结束 Core。禁用 Docker 启动被拒绝。原生状态漂移期间保持锁定，恢复目标状态后原号只读回查通过。此时禁用启动成功，清单路由不可用。重新启用后原回执仍可查询，无重复暂停。
+- 另一容器收到 TERM、引擎确认尚未落盘时结束 Core，禁用启动和清空平台数据均被阻止。启用启动后重放及同目标新操作均未重复执行。宿主既有服务进程保持。
+- ServerModules 全套检查、服务端 10 组回归及本地 Windows PowerShell 离线数据库检查通过。Windows 仅在临时库验证，未运行整机卸载。
