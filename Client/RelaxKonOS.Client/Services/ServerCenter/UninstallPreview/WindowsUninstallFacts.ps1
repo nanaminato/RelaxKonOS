@@ -235,7 +235,9 @@ function Read-Integration([string] $kind, [string] $name, [string] $suffix) {
             } finally { $service.Dispose() }
             if ($cmd -is [string] -and $cmd -match '^"([^"]+)"(?:\s|$)') {
                 $exe = Get-LocalPath $Matches[1]
-                if ($exe -in @("$program\$suffix", "$active\$suffix", "$program\versions\$($expected.version)\$suffix", "$program\runtime\$suffix") -and (Get-Entry $exe) -eq 'file') {
+                $allowed = if ($kind -eq 'Guardian') { "$program\guardian-service\$($expected.version)\$suffix" }
+                    else { @("$program\$suffix", "$active\$suffix", "$program\versions\$($expected.version)\$suffix", "$program\runtime\$suffix") }
+                if ($exe -in $allowed -and (Get-Entry $exe) -eq 'file') {
                     $row.associated = $true
                 }
             }
@@ -316,7 +318,7 @@ function Read-WindowsFacts {
             Read-Integration 'Startup' '' ''
         } else {
             Read-Integration 'ProxyExpiry' 'RelaxKonOSProxyExpiry' 'server\RelaxKonOS.Server.exe'
-            Read-Integration 'Guardian' 'RelaxKonOSGuardian' 'guardian\RelaxKonOS.Guardian.Agent.exe'
+            Read-Integration 'Guardian' 'RelaxKonOSGuardian' 'RelaxKonOS.Guardian.Agent.exe'
             Read-Integration 'Helper' 'RelaxKonOSPrivilegedHelper' 'privileged-helper\RelaxKonOS.PrivilegedHelper.exe'
         }
     )

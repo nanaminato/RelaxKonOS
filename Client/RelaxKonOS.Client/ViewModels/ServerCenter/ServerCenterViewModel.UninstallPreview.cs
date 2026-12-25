@@ -15,7 +15,7 @@ public partial class ServerCenterViewModel
     private PreviewStatus _previewStatus;
     private UninstallPreviewText PreviewText => new(Text);
     public bool ShowKeepGuardian => SelectedHost?.LastVerified is
-        { Mode: ServerInstallMode.LinuxUser or ServerInstallMode.LinuxSystem, Installed: true };
+        { Mode: ServerInstallMode.LinuxUser or ServerInstallMode.LinuxSystem or ServerInstallMode.WindowsSystem, Installed: true };
     public bool ShowUninstallComponents => SelectedHost?.LastVerified?.Mode != ServerInstallMode.LinuxUser;
     public bool ReadingUninstallPreview => _previewStatus == PreviewStatus.Reading;
     public bool HasUninstallPreview => _preview?.Result is not null;

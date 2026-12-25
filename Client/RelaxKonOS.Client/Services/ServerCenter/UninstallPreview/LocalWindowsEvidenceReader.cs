@@ -26,10 +26,10 @@ internal sealed record WindowsPreviewIdentity(string Sid, bool Elevated, string 
 internal sealed class LocalWindowsEvidenceReader : IUninstallEvidenceReader
 {
     private readonly Func<WindowsPreviewIdentity> _identity;
-    private readonly Func<bool, string, IReadOnlyList<IntegrationFact>> _integrations;
+    private readonly Func<bool, string, string, IReadOnlyList<IntegrationFact>> _integrations;
     public LocalWindowsEvidenceReader() : this(WindowsPreviewIdentity.Capture, WindowsIntegrationProbe.Read) { }
     internal LocalWindowsEvidenceReader(Func<WindowsPreviewIdentity> identity,
-        Func<bool, string, IReadOnlyList<IntegrationFact>> integrations) => (_identity, _integrations) = (identity, integrations);
+        Func<bool, string, string, IReadOnlyList<IntegrationFact>> integrations) => (_identity, _integrations) = (identity, integrations);
 
     internal static PreviewTargetBinding Bind(ServerHostSnapshotDto snapshot, long generation) =>
         new(PreviewEntry.LocalWindows, LocalWindowsServerInstaller.JournalHostId, generation,
@@ -277,7 +277,7 @@ internal sealed class LocalWindowsEvidenceReader : IUninstallEvidenceReader
                 DirectoryAt(legacy) && Directory.EnumerateFileSystemEntries(legacy).Any();
         });
         IReadOnlyList<IntegrationFact> integrations = [];
-        try { integrations = _integrations(personal, program); }
+        try { integrations = _integrations(personal, program, target.Version!); }
         catch (Exception e) when (ReadError(e) || e is System.Security.SecurityException)
         {
             Gap("uninstall.integration.denied");

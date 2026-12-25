@@ -40,13 +40,16 @@ public sealed class LocalWindowsServerInstaller(
     public async Task<ServerHostSnapshotDto> MaintainAsync(ServerDeploymentKind kind, ServerHostSnapshotDto reviewed,
         string language, bool confirmed, ServerDataRetention retention = ServerDataRetention.Retain,
         bool regenerateSelfSignedCertificate = false, string? selfSignedIdentities = null, bool repairFirewall = false,
-        CancellationToken cancellationToken = default, bool removeFirewallRules = true, string? repairPackagePath = null)
+        CancellationToken cancellationToken = default, bool removeFirewallRules = true, string? repairPackagePath = null,
+        bool keepGuardian = false)
     {
         LastOperationId = null;
         if (kind is not (ServerDeploymentKind.Repair or ServerDeploymentKind.Firewall or ServerDeploymentKind.Rollback or ServerDeploymentKind.Uninstall) ||
             !confirmed || !reviewed.Installed || reviewed.Mode != Mode ||
             !ServerInstallationId.IsValid(reviewed.InstallationId) || !Enum.IsDefined(retention) ||
             retention == ServerDataRetention.Delete && kind != ServerDeploymentKind.Uninstall ||
+            keepGuardian && (kind != ServerDeploymentKind.Uninstall ||
+                reviewed is not { Mode: ServerInstallMode.WindowsSystem, GuardianEnabled: true, GuardianRunning: true, AutoStart: true }) ||
             kind != ServerDeploymentKind.Repair && (regenerateSelfSignedCertificate || repairFirewall) ||
             regenerateSelfSignedCertificate && string.IsNullOrWhiteSpace(selfSignedIdentities))
             throw new ArgumentException("Review and confirm a valid local lifecycle action first.");
@@ -54,12 +57,13 @@ public sealed class LocalWindowsServerInstaller(
         var current = await ReadStatusAsync(session, cancellationToken).ConfigureAwait(false);
         if (!current.Installed || current.Mode != reviewed.Mode || current.InstallationId != reviewed.InstallationId ||
             current.InstallRoot != reviewed.InstallRoot || current.DataRoot != reviewed.DataRoot ||
+            keepGuardian && current is not { GuardianEnabled: true, GuardianRunning: true, AutoStart: true } ||
             current.Version != reviewed.Version || current.PreviousVersion != reviewed.PreviousVersion || current.ListenUrl != reviewed.ListenUrl)
             throw new InvalidDataException("The local installation changed; refresh and review it again.");
         await using var repairArchive = kind == ServerDeploymentKind.Repair && !string.IsNullOrWhiteSpace(repairPackagePath)
             ? File.OpenRead(repairPackagePath) : null;
         var options = new ServerDeploymentOptions(repairArchive is null ? ServerPackageSourceKind.OfficialStable : ServerPackageSourceKind.LocalBundle, ServerNetworkProfile.Loopback,
-            retention, Mode, ExpectedInstallationId: current.InstallationId,
+            retention, Mode, ExpectedInstallationId: current.InstallationId, GuardianEnabled: keepGuardian ? true : null,
             Confirmed: true, Language: language, InstallRoot: current.InstallRoot, DataRoot: current.DataRoot,
             CertificateMode: regenerateSelfSignedCertificate ? ServerCertificateMode.SelfSigned : null,
             SelfSignedIdentities: regenerateSelfSignedCertificate ? selfSignedIdentities!.Trim() : null,

@@ -106,6 +106,8 @@ Windows Server 发布包必须携带共享核验脚本；打包缺失时拒绝�
 
 ### Windows 系统版独立 Guardian
 
+桌面端本机维护和 SSH 服务器中心均可选择保留 Guardian。本机要求已核验安装、启用、运行和自启动，SSH 提交前再取状态并核对安装 ID 与版本。卸载影响预览排除独立目录并标注仍需执行器核验依赖。
+
 系统版引擎 `Uninstall-RelaxKonOS.ps1 -KeepGuardian` 保留 `InstallRoot\guardian-service` 和 `DataRoot\guardian`。显式清空平台数据时仍保留上述程序、任务、日志、IPC 凭据和交接记录。普通卸载不会保留服务，个人版不支持 Guardian。
 
 - 必须启用 Guardian 和自动启动，不可同时移除组件。卸载前比对发布包与独立程序、所有者和权限、SCM 服务账户与命令行、实际进程、配置和认证 IPC。仅可保留系统账户的独立工作负载。程序及工作目录不得通过链接或平台目录解析，含路径、变量或文件名等无法证明独立的参数及未完成脚本会阻断保留。

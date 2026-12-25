@@ -12,7 +12,7 @@ internal static class UninstallImpactEvaluator
         var windows = mode is ServerInstallMode.WindowsSystem or ServerInstallMode.WindowsUser;
         var personal = mode == ServerInstallMode.WindowsUser;
         var user = mode == ServerInstallMode.LinuxUser;
-        var keepGuardian = !windows && request.Selection.KeepGuardian;
+        var keepGuardian = !personal && request.Selection.KeepGuardian;
         var delete = request.Selection.Retention == ServerDataRetention.Delete;
         var plan = UninstallSelection.Inspect(mode, request.Selection.Retention, request.Selection.RequestComponents(mode), true);
         var rules = UninstallRules.Resolve(target.Entry, mode, evidence.LauncherHash, evidence.EngineHash, evidence.Source);
@@ -79,7 +79,7 @@ internal static class UninstallImpactEvaluator
         if (keepNested && evidence.NestedMihomo == Finding.Unknown) Gap("uninstall.ownership.unknown", true);
         if (!user && evidence.Payload == Finding.Unknown) Gap("uninstall.payload.unknown", true);
 
-        var preflight = plan.Error != SelectionError.None || request.Selection.KeepGuardian && (windows || request.Selection.Checked != Removal.None) ? Failure.InvalidSelection :
+        var preflight = plan.Error != SelectionError.None || request.Selection.KeepGuardian && (personal || request.Selection.Checked != Removal.None) ? Failure.InvalidSelection :
             (user || personal) && evidence.PersonalIdentityMatches == Finding.Absent ? Failure.PersonalIdentity :
             evidence.Installed == Finding.Absent ? Failure.NotInstalled :
             evidence.Engine == Finding.Absent ? Failure.NoEngine :
@@ -276,9 +276,18 @@ internal static class UninstallImpactEvaluator
             var hit = selected;
             foreach (var removal in removals)
             {
-                if (keepGuardian && mode == ServerInstallMode.LinuxSystem && removal.Role == RootRole.Data &&
-                    ImpactPaths.Compare(removal.Path.Child("guardian"), reference.Target, false).Relation is PathRelation.Same or PathRelation.Contains)
-                    continue;
+                if (keepGuardian && !user)
+                {
+                    var retained = removal.Role switch
+                    {
+                        RootRole.Data => removal.Path.Child("guardian"),
+                        RootRole.Program when windows => removal.Path.Child("guardian-service"),
+                        _ => null
+                    };
+                    if (retained is not null &&
+                        ImpactPaths.Compare(retained, reference.Target, windows).Relation is PathRelation.Same or PathRelation.Contains)
+                        continue;
+                }
                 var relation = ImpactPaths.Compare(removal.Path, reference.Target, windows);
                 if (relation.Relation == PathRelation.Unknown)
                 {

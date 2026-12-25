@@ -18,7 +18,7 @@ internal static class LocalUninstallEvidenceChecks
     private static async Task VerifyAsync(string root)
     {
         var identity = new WindowsPreviewIdentity("fixture-user", false, root, root, root);
-        static IReadOnlyList<IntegrationFact> Probe(bool personal, string program) => personal
+        static IReadOnlyList<IntegrationFact> Probe(bool personal, string program, string version) => personal
             ? [new(ResourceKind.Startup, Finding.Present, Finding.Present, Finding.Unknown)]
             : [new(ResourceKind.Server, Finding.Present, Finding.Present, Finding.Absent)];
         var reader = new LocalWindowsEvidenceReader(() => identity, Probe);

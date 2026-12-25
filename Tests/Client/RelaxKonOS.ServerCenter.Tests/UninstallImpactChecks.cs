@@ -162,6 +162,23 @@ internal static class UninstallImpactChecks
             && i.Effect == ImpactKind.Delete && i.Location == RootRole.Program));
         var system = configured with { Target = configured.Target with { Mode = ServerInstallMode.WindowsSystem },
             Mode = ServerInstallMode.WindowsSystem };
+        var windowsKeep = UninstallSelection.Local(ServerDataRetention.Delete) with { KeepGuardian = true };
+        var windowsAgent = system with
+        {
+            GuardianBusy = Finding.Present, Integrations = withAgent.Integrations,
+            Resources = [Ref(ResourceKind.Program, "C:/App/guardian-service/1/Agent.exe"),
+                Ref(ResourceKind.Credentials, "C:/Data/GUARDIAN/guardian.json"),
+                Ref(ResourceKind.PlatformDatabase, "C:/Data/server/relaxkonos.db")]
+        };
+        var handoff = UninstallImpactEvaluator.Evaluate(new(system.Target, windowsKeep, 1), windowsAgent);
+        Check(handoff.Disposition == Disposition.Indeterminate && handoff.Steps.First().Failure == Failure.None);
+        Check(handoff.Impacts.Any(i => i.Resource == ResourceKind.Guardian && i.Effect == ImpactKind.Retain));
+        Check(handoff.Impacts.Any(i => i.Resource == ResourceKind.PlatformDatabase && i.Effect == ImpactKind.Delete));
+        Check(!handoff.Impacts.Any(i => (i.Resource is ResourceKind.Credentials or ResourceKind.Program or ResourceKind.Guardian)
+            && i.Effect == ImpactKind.Delete));
+        Check(UninstallImpactEvaluator.Evaluate(new(windows.Target, windowsKeep, 1), windows).Steps.First().Failure == Failure.InvalidSelection);
+        Check(UninstallImpactEvaluator.Evaluate(new(system.Target, windowsKeep with { Checked = Removal.Frp }, 1),
+            windowsAgent).Steps.First().Failure == Failure.InvalidSelection);
         Check(Evaluate(system, false).Impacts.Count(i => i.Effect is ImpactKind.CopyToData or ImpactKind.Replace) == 2);
         Check(Evaluate(system with { ProxyServerRegistered = Finding.Present }, false).Steps.First().Failure == Failure.ProxyServerRegistered);
         Check(Evaluate(system with { GuardianBusy = Finding.Present }, false).Steps.First().Failure == Failure.GuardianBusy);

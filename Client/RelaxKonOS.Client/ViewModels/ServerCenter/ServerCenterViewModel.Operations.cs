@@ -191,6 +191,20 @@ public partial class ServerCenterViewModel
                     rollbackVersion = reviewed.PreviousVersion;
                     break;
                 }
+                case ServerDeploymentKind.Uninstall when selection.KeepGuardian && probe.ExistingMode == ServerInstallMode.WindowsSystem:
+                {
+                    var fresh = await ExecuteReadOnlyAsync(session, tools, ServerDeploymentKind.Status,
+                        StatusOptions(ServerInstallMode.WindowsSystem), cancellationToken, sudoPassword).ConfigureAwait(true);
+                    if (fresh.State != ServerDeploymentState.Succeeded || fresh.Snapshot is not
+                        { Installed: true, Mode: ServerInstallMode.WindowsSystem, GuardianEnabled: true, GuardianRunning: true, AutoStart: true } current ||
+                        current.InstallationId != probe.ExistingInstallationId || current.InstallationId != target.LastVerified?.InstallationId ||
+                        current.Version != target.LastVerified?.Version)
+                    {
+                        ErrorMessage = T("server_center.configuration_changed", "The installation changed. Refresh and review the settings again.");
+                        return;
+                    }
+                    break;
+                }
                 case ServerDeploymentKind.Configure:
                 {
                     var fresh = await ExecuteReadOnlyAsync(session, tools, ServerDeploymentKind.Status, StatusOptions(probe.ExistingMode!.Value), cancellationToken, sudoPassword).ConfigureAwait(true);
@@ -210,7 +224,7 @@ public partial class ServerCenterViewModel
 
             var operationMode = recovering ? ServerInstallMode.LinuxSystem : probe.ExistingMode!.Value;
             if (kind == ServerDeploymentKind.Uninstall &&
-                (selectionGeneration != _selectionGeneration || selection.KeepGuardian && (operationMode is not (ServerInstallMode.LinuxUser or ServerInstallMode.LinuxSystem) || selection.Checked != 0) ||
+                (selectionGeneration != _selectionGeneration || selection.KeepGuardian && (operationMode is not (ServerInstallMode.LinuxUser or ServerInstallMode.LinuxSystem or ServerInstallMode.WindowsSystem) || selection.Checked != 0) ||
                  SelectedHost?.HostId != target.HostId || SelectedPlatform != platform))
             {
                 ErrorMessage = T("server_center.configuration_changed", "The installation changed. Refresh and review the settings again.");

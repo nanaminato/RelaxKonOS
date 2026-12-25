@@ -72,10 +72,20 @@ public sealed class LocalServerMaintenanceWindow : Window
         removeData.IsCheckedChanged += (_, _) => { confirmDelete.IsVisible = removeData.IsChecked == true; confirmDelete.IsChecked = false; };
         removeData.Name = "RemoveServerData";
         confirmDelete.Name = "ConfirmDeleteServerData";
+        var keepGuardian = new CheckBox
+        {
+            Name = "KeepGuardian",
+            Content = LocalManagementLayout.Text(_localization.Get("server_center.keep_guardian",
+                "Keep Guardian running with its tasks and separate data")),
+            IsVisible = kind == ServerDeploymentKind.Uninstall && reviewed is
+                { Mode: ServerInstallMode.WindowsSystem, GuardianEnabled: true, GuardianRunning: true, AutoStart: true }
+        };
+        keepGuardian.IsCheckedChanged += (_, _) => confirmDelete.IsChecked = false;
         panel.Children.Add(removeData);
+        panel.Children.Add(keepGuardian);
         if (kind == ServerDeploymentKind.Uninstall && OperatingSystem.IsWindows())
         {
-            _preview = new(reviewed, removeData, _localization, new LocalWindowsEvidenceReader(),
+            _preview = new(reviewed, removeData, keepGuardian, _localization, new LocalWindowsEvidenceReader(),
                 generation => LocalWindowsEvidenceReader.Bind(reviewed, generation));
             panel.Children.Add(LocalManagementLayout.Card(_preview));
         }
@@ -165,7 +175,8 @@ public sealed class LocalServerMaintenanceWindow : Window
             }
             _ = RunAsync(async () => Snapshot = await _installer.MaintainAsync(kind, reviewed,
                 _localization.CurrentLanguage, true, removeData.IsChecked == true ? ServerDataRetention.Delete : ServerDataRetention.Retain,
-                regenerate.IsChecked == true, identities.Text, firewall.IsChecked == true, repairPackagePath: repairPackage.Text), firewall.IsChecked == true);
+                regenerate.IsChecked == true, identities.Text, firewall.IsChecked == true, repairPackagePath: repairPackage.Text,
+                keepGuardian: keepGuardian.IsChecked == true), firewall.IsChecked == true);
         };
         confirm.Classes.Add("accent");
         confirm.Padding = new Thickness(16, 10);

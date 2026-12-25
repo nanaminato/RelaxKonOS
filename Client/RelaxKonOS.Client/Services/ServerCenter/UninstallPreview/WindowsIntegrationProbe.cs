@@ -7,7 +7,7 @@ namespace RelaxKonOS.Client.Services.ServerCenter.UninstallPreview;
 [SupportedOSPlatform("windows")]
 internal static class WindowsIntegrationProbe
 {
-    public static IReadOnlyList<IntegrationFact> Read(bool personal, string program)
+    public static IReadOnlyList<IntegrationFact> Read(bool personal, string program, string version)
     {
         if (personal)
         {
@@ -26,7 +26,7 @@ internal static class WindowsIntegrationProbe
         {
             return [Query(manager, "RelaxKonOSServer", ResourceKind.Server, program, @"server\RelaxKonOS.Server.exe"),
                 Query(manager, "RelaxKonOSProxyExpiry", ResourceKind.ProxyExpiry, program, @"server\RelaxKonOS.Server.exe"),
-                Query(manager, "RelaxKonOSGuardian", ResourceKind.Guardian, program, @"guardian\RelaxKonOS.Guardian.Agent.exe"),
+                Query(manager, "RelaxKonOSGuardian", ResourceKind.Guardian, program, $@"guardian-service\{version}\RelaxKonOS.Guardian.Agent.exe"),
                 Query(manager, "RelaxKonOSPrivilegedHelper", ResourceKind.Helper, program, @"privileged-helper\RelaxKonOS.PrivilegedHelper.exe")];
         }
         finally { CloseServiceHandle(manager); }
@@ -50,7 +50,9 @@ internal static class WindowsIntegrationProbe
             var command = key?.GetValue("ImagePath", null, RegistryValueOptions.DoNotExpandEnvironmentNames) as string;
             var executable = command?.StartsWith('"') == true ? command.Split('"').ElementAtOrDefault(1)
                 : command?.Split(' ').FirstOrDefault();
-            var matches = ImpactPaths.CompareNames(root, executable, true) == PathRelation.Contains &&
+            var matches = kind == ResourceKind.Guardian
+                ? string.Equals(Path.Combine(root, suffix), executable, StringComparison.OrdinalIgnoreCase)
+                : ImpactPaths.CompareNames(root, executable, true) == PathRelation.Contains &&
                 executable!.EndsWith(@"\" + suffix, StringComparison.OrdinalIgnoreCase);
             return new(kind, Finding.Present, matches ? Finding.Present : Finding.Unknown, running);
         }

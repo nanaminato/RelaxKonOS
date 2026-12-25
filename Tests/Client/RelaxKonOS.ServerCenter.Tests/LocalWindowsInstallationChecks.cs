@@ -145,6 +145,18 @@ static class LocalWindowsInstallationChecks
             await new LocalWindowsServerInstaller(deleting, new FileServerCenterReleaseSource(), journal)
                 .MaintainAsync(ServerDeploymentKind.Uninstall, Snapshot, "en-US", true, ServerDataRetention.Delete);
             Check(deleting.Session.Requests[1].Options!.Retention == ServerDataRetention.Delete, "Explicit data deletion reaches the fixed uninstall engine.");
+            var liveGuardian = Snapshot with { GuardianEnabled = true, GuardianRunning = true, AutoStart = true };
+            var retaining = new LocalTestFactory { Session = new LocalTestSession { HostSnapshot = liveGuardian } };
+            await new LocalWindowsServerInstaller(retaining, new FileServerCenterReleaseSource(), journal)
+                .MaintainAsync(ServerDeploymentKind.Uninstall, liveGuardian, "en-US", true, ServerDataRetention.Delete, keepGuardian: true);
+            Check(retaining.Session.Requests[1].Options is { GuardianEnabled: true, Retention: ServerDataRetention.Delete },
+                "Explicit Guardian retention is independent of platform data deletion.");
+            await RejectAsync<ArgumentException>(() => invalidInstaller.MaintainAsync(ServerDeploymentKind.Uninstall,
+                Snapshot, "en-US", true, keepGuardian: true));
+            var stoppedGuardian = new LocalTestFactory { Session = new LocalTestSession { HostSnapshot = liveGuardian with { GuardianRunning = false } } };
+            await RejectAsync<InvalidDataException>(() => new LocalWindowsServerInstaller(stoppedGuardian, new FileServerCenterReleaseSource(), journal)
+                .MaintainAsync(ServerDeploymentKind.Uninstall, liveGuardian, "en-US", true, keepGuardian: true));
+            Check(stoppedGuardian.Session.Requests.Count == 1, "A stopped Guardian invalidates retention before dispatch.");
             var configurationFactory = new LocalTestFactory();
             var configurationInstaller = new LocalWindowsServerInstaller(configurationFactory, new FileServerCenterReleaseSource(), journal);
             var configured = await configurationInstaller.ConfigureAsync(Snapshot, "zh-CN", 5500, true, true,

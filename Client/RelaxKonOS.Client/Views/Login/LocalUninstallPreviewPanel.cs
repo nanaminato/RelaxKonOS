@@ -11,7 +11,7 @@ internal sealed class LocalUninstallPreviewPanel : StackPanel, IDisposable
 {
     private readonly UninstallPreviewCoordinator _preview;
 
-    public LocalUninstallPreviewPanel(ServerHostSnapshotDto reviewed, CheckBox removeData,
+    public LocalUninstallPreviewPanel(ServerHostSnapshotDto reviewed, CheckBox removeData, CheckBox keepGuardian,
         LoginLocalizationService localization, IUninstallEvidenceReader reader, Func<long, PreviewTargetBinding> bind)
     {
         _preview = new(reader);
@@ -48,11 +48,13 @@ internal sealed class LocalUninstallPreviewPanel : StackPanel, IDisposable
         }
         _preview.Changed += Render;
         removeData.IsCheckedChanged += (_, _) => _preview.Invalidate();
+        keepGuardian.IsCheckedChanged += (_, _) => _preview.Invalidate();
         cancel.Click += (_, _) => _preview.Cancel();
         read.Click += async (_, _) =>
         {
             if (_preview.Status == PreviewStatus.Reading) return;
-            selection = UninstallSelection.Local(removeData.IsChecked == true ? ServerDataRetention.Delete : ServerDataRetention.Retain);
+            selection = UninstallSelection.Local(removeData.IsChecked == true ? ServerDataRetention.Delete : ServerDataRetention.Retain)
+                with { KeepGuardian = keepGuardian.IsChecked == true };
             try
             {
                 var target = bind(++generation);
