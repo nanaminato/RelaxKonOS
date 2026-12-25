@@ -129,6 +129,26 @@ for base_path in (data, data/'server'):
             if create:
                 control.rmdir()
 print('PASS control-only database records preserved before stop, detach and purge')
+for root in (data, data/'server'):
+    for path in (root/'managed-mihomo', root/'proxy/engines/mihomo', root/'proxy/state/mihomo-runtime.json'):
+        assert not path.exists() and not path.is_symlink()
+        path.parent.mkdir(parents=True, exist_ok=True)
+        if path.suffix:
+            proof = path
+        else:
+            path.mkdir()
+            proof = path/'test-owned'
+        with proof.open('xb') as f:
+            f.write(b'retained')
+        try:
+            remove('--remove-data', '--remove-components', 'frp,mihomo', expect=66)
+            assert proof.read_bytes() == b'retained' and pid('server') == core and pid('guardian') == agent
+            assert not marker.exists() and not receipt_path.exists()
+        finally:
+            proof.unlink()
+            if proof != path:
+                path.rmdir()
+print('PASS explicit Mihomo selection did not bypass six runtime data guards')
 alias = Path('/opt/published directory')
 alias.mkdir()
 subprocess.run(['mount', '--bind', data/'server', alias], check=True)

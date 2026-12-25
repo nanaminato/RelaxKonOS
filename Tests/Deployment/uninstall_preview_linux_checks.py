@@ -20,7 +20,7 @@ class PreviewTests(unittest.TestCase):
     def collect(self, user=False, *, escape=False, changed=False, denied=False, mounts=(), aliases=(), overrides=None,
                 drift=False, state_fields=None, pam=b"local", private=False, database_error=None, count=1,
                 guardian=None, pending=False, db_control=None, sing_box=None, proxy_state=False, pg=None, running=None, ledger=None,
-                subscription_policy=False, override=None, missing_active=False):
+                subscription_policy=False, override=None, missing_active=False, runtime_path=None):
         main = runpy.run_path(str(SOURCE))["main"]
         world = main.__globals__
         request = dict(mode="LinuxUser" if user else "LinuxSystem", id="rki-" + "1" * 32, version="v1")
@@ -62,6 +62,8 @@ class PreviewTests(unittest.TestCase):
             if path.endswith(("/proxy/state/proxy-server.protected", "/proxy/state/proxy-server.protected.staged")):
                 if proxy_state:
                     return SimpleNamespace(st_mode=stat.S_IFREG)
+                raise FileNotFoundError()
+            if path.endswith("/proxy/state/mihomo-runtime.json") and path not in (runtime_path, "/var/lib/relaxkonos/proxy/state/mihomo-runtime.json"):
                 raise FileNotFoundError()
             if missing_active and path == "/program/versions/v1/server/RelaxKonOS.Server":
                 raise FileNotFoundError()
@@ -204,6 +206,12 @@ class PreviewTests(unittest.TestCase):
             for suffix in ("timer", "service"):
                 self.assertTrue(self.collect(override=f"relaxkonos-{job}.{suffix}")[0]["offlineJobBlocked"])
             self.assertTrue(self.collect(running=f"relaxkonos-{job}.service")[0]["offlineJobBlocked"])
+
+    def test_nested_mihomo_ledger_alone_blocks_purge(self):
+        for root in ("/data", "/data/server", "/state", "/state/server", "/cfg", "/cache"):
+            user = not root.startswith("/data")
+            result, _ = self.collect(user, runtime_path=root + "/proxy/state/mihomo-runtime.json")
+            self.assertTrue(result["dataBlocked" if user else "nestedMihomo"], root)
 
     def test_only_active_cleanup_executable_counts(self):
         self.assertTrue(self.collect()[0]["cleanup"])

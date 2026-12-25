@@ -317,6 +317,13 @@ printf 'keep\n' > "$state/server/retention-test"
 if "$engine" uninstall --delete-data; then exit 1; fi
 "$engine" status
 echo "PASS unconfirmed data removal refused before shutdown"
+mkdir -p "$state/server/proxy/state"
+( set -C; printf 'fixture\n' > "$state/server/proxy/state/mihomo-runtime.json" )
+if "$engine" uninstall --delete-data --confirm-delete-data; then exit 1; else test "$?" = 66; fi
+[[ $(cat "$state/server/proxy/state/mihomo-runtime.json") == fixture ]]
+rm -- "$state/server/proxy/state/mihomo-runtime.json"
+"$engine" status
+echo "PASS nested Mihomo ledger blocked before shutdown"
 mkdir "$state/server/managed-mihomo"
 if "$engine" uninstall --delete-data --confirm-delete-data; then exit 1; else test "$?" = 66; fi
 rmdir "$state/server/managed-mihomo"

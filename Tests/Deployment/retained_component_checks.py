@@ -342,6 +342,22 @@ class RetainedComponentChecks(unittest.TestCase):
         self.uninstall("--remove-components", "mihomo", "--remove-data", expected=70)
         self.assertTrue(self.program.exists() and self.database.is_file() and not self.receipt.exists())
 
+    def test_selecting_mihomo_cannot_destroy_nested_runtime_data(self):
+        for base in (self.data, self.data / "server"):
+            for name in ("managed-mihomo", "proxy/engines/mihomo", "proxy/state/mihomo-runtime.json"):
+                proof = base / name
+                proof.parent.mkdir(parents=True, exist_ok=True)
+                proof.write_bytes(b"runtime")
+                for options in ([], ["--remove-components", "frp,mihomo"]):
+                    self.uninstall("--remove-data", *options, expected=66)
+                    self.assertEqual(proof.read_bytes(), b"runtime")
+                proof.unlink()
+        (self.data / "proxy").rename(self.data / "parked")
+        (self.data / "proxy").symlink_to("missing")
+        self.uninstall("--remove-data", "--remove-components", "mihomo", expected=66)
+        self.assertNotIn("stop ", (self.root / "calls").read_text())
+        self.assertFalse(self.receipt.exists())
+
     def test_failure_preserves_installation_and_retry_is_explicit(self):
         failure = self.root / "fail"
         failure.touch()

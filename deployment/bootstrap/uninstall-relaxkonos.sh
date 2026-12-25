@@ -357,8 +357,19 @@ try:
                           "databases","proxy-server","mysql",
                           "proxy/state/proxy-server.protected","proxy/state/proxy-server.protected.staged"):
                 guard(not os.path.lexists(base+"/"+child))
-            if "mihomo" not in selected.split(","):
-                guard(not any(os.path.lexists(base+"/"+p) for p in ("managed-mihomo","proxy/engines/mihomo")))
+            # The maintenance command can only report Mihomo remnants. Selecting
+            # it cannot authorize platform purge to erase runtime-owned files.
+            for child in ("managed-mihomo", "proxy/engines/mihomo", "proxy/state/mihomo-runtime.json"):
+                candidate = base
+                for part in child.split("/"):
+                    candidate += "/" + part
+                    try:
+                        info = os.lstat(candidate)
+                    except FileNotFoundError:
+                        break
+                    except OSError:
+                        guard(False)
+                    guard(candidate != base + "/" + child and stat.S_ISDIR(info.st_mode))
     # Inspect both mount destinations and sources. A bind outside the removed
     # tree can expose the very same directory under a different share path.
     def check_mount_scope(lines, roots, verify):

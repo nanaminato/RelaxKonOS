@@ -408,7 +408,7 @@ def main():
         names = ["deployment/pending-transaction.json", "tunnels/frpc-publication.journal.json", "databases"]
         if personal:
             roots.extend([locations["Config"], locations["Cache"]])
-            names.append("managed-mihomo")
+            names.extend(["managed-mihomo", "proxy/engines/mihomo", "proxy/state/mihomo-runtime.json"])
         else:
             names.extend(["proxy-server", "mysql",
                           "proxy/state/proxy-server.protected", "proxy/state/proxy-server.protected.staged"])
@@ -438,7 +438,7 @@ def main():
 
     def nested_mihomo():
         for root in (data, data + "/server"):
-            for name in ("managed-mihomo", "proxy/engines/mihomo"):
+            for name in ("managed-mihomo", "proxy/engines/mihomo", "proxy/state/mihomo-runtime.json"):
                 try:
                     inspect(root + "/" + name)
                     return True

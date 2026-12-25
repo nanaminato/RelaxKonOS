@@ -35,7 +35,7 @@ internal static class UninstallImpactChecks
              new(ResourceKind.Certificate, Path("/var/lib/relaxkonos/cert"), ResourceKind.Site, UsePhase.Reload),
              new(ResourceKind.Job, Path("/srv/tasks"), null, UsePhase.Schedule, PlatformExecutor: true)],
             "025FFC3B84A9DDACB02D4643F637CB82B77AB5ECBE0714580B05B3A016E3D4C2",
-            "4DD4C3CE20D88AF334BE06B3A1E11041D0D228BA947573168AC7292D98F5E0C1",
+            "4B22CB9347972F19515AC1698C9349FCD6B58D2B32392C2BCB50C6D445FB75F0",
             EngineSource.Installed, Finding.Present, Finding.Present, Finding.Present, Finding.Absent, Finding.Present,
             ReferenceInventoryComplete: true, CleanupPending: Finding.Absent, GuardianBusy: Finding.Absent, DataBlocked: Finding.Absent, NestedMihomo: Finding.Absent,
             ProxyServerRegistered: Finding.Absent, OfflineJobBlocked: Finding.Absent);
@@ -67,6 +67,8 @@ internal static class UninstallImpactChecks
         Check(Evaluate(facts with { GuardianBusy = Finding.Present }, false).Steps.First().Failure == Failure.GuardianBusy);
         Check(Evaluate(facts with { DataBlocked = Finding.Present }).Steps.First().Failure == Failure.DataBlocked);
         Check(Evaluate(facts with { NestedMihomo = Finding.Present }).Steps.First().Failure == Failure.DataBlocked);
+        Check(Evaluate(facts with { NestedMihomo = Finding.Present }, true, Removal.Mihomo).Steps.First().Failure == Failure.DataBlocked);
+        Check(Evaluate(facts with { NestedMihomo = Finding.Present }, false, Removal.Mihomo).Steps.First().Failure == Failure.None);
         Check(Evaluate(facts with { CleanupPending = Finding.Present }, false, Removal.Frp).Steps.First().Failure == Failure.DataBlocked);
         Check(Evaluate(facts with { CleanupPending = Finding.Present }, false).Steps.First().Failure == Failure.None);
         Check(Evaluate(facts with { CleanupPending = Finding.Unknown }, false, Removal.Frp).Disposition == Disposition.Indeterminate);
@@ -91,7 +93,7 @@ internal static class UninstallImpactChecks
         var user = facts with
         {
             Target = target with { Mode = ServerInstallMode.LinuxUser }, Mode = ServerInstallMode.LinuxUser,
-            EngineHash = "11AAAFDB2AF081859B88BCD08AE91090D56BFD8F0BFE3131BE6F4996D6339EED",
+            EngineHash = "8A174C41612978E33CA23F9A85C24998B104E29A6C025B1D83F6D1F27D616601",
             PersonalIdentityMatches = Finding.Present, ManifestInScope = Finding.Present,
             GuardianBusy = Finding.Absent, DataBlocked = Finding.Absent,
             Roots = [Root(RootRole.Data, "/d"), Root(RootRole.Config, "/cfg"), Root(RootRole.State, "/state"), Root(RootRole.Cache, "/cache")],

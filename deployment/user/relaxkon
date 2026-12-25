@@ -308,12 +308,15 @@ if retention == "delete":
     roots.extend([config,state,cache])
     for root in (state, state+"/server", config, cache):
         for name in ("deployment/pending-transaction.json","tunnels/frpc-publication.journal.json",
-                     "managed-mihomo","databases"):
-            try:
-                os.lstat(root + "/" + name)
-            except FileNotFoundError:
-                continue
-            require(False)
+                     "managed-mihomo","databases","proxy/engines/mihomo","proxy/state/mihomo-runtime.json"):
+            candidate = root
+            for part in name.split("/"):
+                candidate += "/" + part
+                try:
+                    info = os.lstat(candidate)
+                except FileNotFoundError:
+                    break
+                require(candidate != root + "/" + name and stat.S_ISDIR(info.st_mode))
 # Inspect both mount destinations and sources. A bind outside the removed
 # tree can expose the very same directory under a different share path.
 def check_mount_scope(lines, roots, verify):

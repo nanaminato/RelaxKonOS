@@ -73,6 +73,19 @@ echo purge-check-ok
             self.purge(64)
             self.assertFalse((self.home / "state/run").exists())
 
+    def test_mihomo_data_and_unverified_parent(self):
+        for path in ("state/proxy/state/mihomo-runtime.json", "cache/proxy/engines/mihomo",
+                     "config/proxy/state/mihomo-runtime.json", "state/server/managed-mihomo"):
+            retained = self.home / path
+            retained.parent.mkdir(parents=True, exist_ok=True)
+            retained.write_bytes(b"runtime")
+            self.purge(66)
+            self.assertEqual(retained.read_bytes(), b"runtime")
+            retained.unlink()
+        (self.home / "state/server/proxy").symlink_to("missing")
+        self.purge(66)
+        self.assertFalse((self.home / "called").exists())
+
     def test_clean_private_installation(self):
         self.purge(0)
         self.assertTrue((self.home / "called").exists())
