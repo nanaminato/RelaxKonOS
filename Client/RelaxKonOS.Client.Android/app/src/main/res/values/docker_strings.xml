@@ -128,6 +128,7 @@
     <string name="docker_resources_pending">A Docker write has an unknown result. Review current facts and explicitly accept them before another write. No request is replayed.</string>
     <string name="docker_resources_pids">PID limit (optional)</string>
     <string name="docker_resources_ports">Port bindings (host:container)</string>
+    <string name="docker_resources_import">Import image</string>
     <string name="docker_resources_pull">Pull image</string>
     <string name="docker_resources_references">Referenced by: %1$s</string>
     <string name="docker_resources_rename">Rename container</string>

@@ -57,6 +57,19 @@ class JsonBody {
         return this
     }
 
+    internal fun base64(name: String, bytes: ByteArray): JsonBody {
+        fields += name to { out ->
+            out.write('"'.code)
+            val target = object : java.io.FilterOutputStream(out) {
+                override fun write(b: ByteArray, off: Int, len: Int) = out.write(b, off, len)
+                override fun close() = Unit
+            }
+            java.util.Base64.getEncoder().wrap(target).use { it.write(bytes) }
+            out.write('"'.code)
+        }
+        return this
+    }
+
     fun objectField(name: String, value: JsonBody): JsonBody {
         fields += name to { out -> value.writeTo(out) }
         return this

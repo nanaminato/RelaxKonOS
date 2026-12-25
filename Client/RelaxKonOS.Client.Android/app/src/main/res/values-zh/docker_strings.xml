@@ -128,6 +128,7 @@
     <string name="docker_resources_pending">Docker 写入结果未知。请核对当前事实并明确采纳后再写入；不会重放请求。</string>
     <string name="docker_resources_pids">PID 数量限制（可选）</string>
     <string name="docker_resources_ports">端口映射（主机:容器）</string>
+    <string name="docker_resources_import">导入镜像</string>
     <string name="docker_resources_pull">拉取镜像</string>
     <string name="docker_resources_references">引用容器：%1$s</string>
     <string name="docker_resources_rename">重命名容器</string>

@@ -128,6 +128,7 @@
     <string name="docker_resources_pending">Docker 書き込みの結果は不明です。現在の状態を確認して明示的に採用するまで次の書き込みは停止します。要求は再送しません。</string>
     <string name="docker_resources_pids">PID 上限（任意）</string>
     <string name="docker_resources_ports">ポート設定（ホスト:コンテナー）</string>
+    <string name="docker_resources_import">イメージをインポート</string>
     <string name="docker_resources_pull">イメージを取得</string>
     <string name="docker_resources_references">参照コンテナー：%1$s</string>
     <string name="docker_resources_rename">コンテナー名を変更</string>

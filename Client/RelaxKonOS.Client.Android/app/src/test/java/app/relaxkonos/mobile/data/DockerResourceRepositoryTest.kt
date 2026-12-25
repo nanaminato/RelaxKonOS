@@ -45,6 +45,32 @@ class DockerResourceRepositoryTest {
             assertTrue(journal.pending(owner).isEmpty())
         }
     }
+    @Test fun archiveRecoveryPersistsOnlyTheOriginalOperation() = runTest {
+        val archive = DockerImageArchive.read(exportedImageFixture().inputStream())
+        val change = DockerResourceChange(DockerResourceAction.ImportImage, archive = archive)
+        val viewer = signIn(manage = false)
+        assertTrue(runCatching { repository.export(viewer, archive.imageId) }.isFailure)
+        assertTrue(runCatching { repository.review(viewer, null, change) }.isFailure)
+        val owner = signIn()
+        gateway.onDockerExport = { ApiResult.Success(archive) }
+        assertTrue(repository.export(owner, archive.digest) is ApiResult.Transport)
+        val review = (repository.review(owner, null, change) as ApiResult.Success).value
+        var calls = 0
+        gateway.onDockerResourceChange = { calls++; ApiResult.Transport(null) }
+        repository.change(owner, facts, null, change.copy(review = review))
+        val marker = DockerResourceJournal(storage).pending(owner).single()
+        assertEquals(review.operationId, marker.markerId)
+        assertEquals(DockerResourceAction.ImportImage, marker.action)
+        assertNull(marker.target)
+        assertTrue(storage.bytes!!.size < 512)
+        assertFalse(storage.bytes!!.decodeToString().contains("sha256:"))
+        gateway.onDockerChangeReceipt = {
+            ApiResult.Success(DockerChangeReceipt(it, "verified", DockerOperation(true, "", emptyList(), false)))
+        }
+        assertTrue(repository.acceptFacts(owner, marker) is ApiResult.Success)
+        assertEquals(1, calls)
+        assertTrue(repository.pending(owner).isEmpty())
+    }
     private suspend fun signIn(manage: Boolean = true, account: String = "alice"): SessionState.Active {
         gateway.onLogin = { _, _, _ -> ApiResult.Success(loginSession().let { it.copy(userName = account,
             server = it.server.copy(capabilities = setOf(ServerCapabilities.DOCKER), privilegedOperations = manage)) }) }

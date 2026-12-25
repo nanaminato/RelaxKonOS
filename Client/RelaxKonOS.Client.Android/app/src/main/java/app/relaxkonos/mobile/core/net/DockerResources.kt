@@ -28,10 +28,11 @@ data class DockerContainerCreate(val name: String, val image: String, val argume
     }
 }
 enum class DockerResourceKind { Containers, Images, Networks, Volumes }
-enum class DockerResourceAction { CreateContainer, RenameContainer, Start, Stop, Restart, Pause, Unpause, DeleteContainer, PullImage, DeleteImage, CreateNetwork, DeleteNetwork, CreateVolume, DeleteVolume }
+enum class DockerResourceAction { CreateContainer, RenameContainer, Start, Stop, Restart, Pause, Unpause, DeleteContainer, PullImage, ImportImage, DeleteImage, CreateNetwork, DeleteNetwork, CreateVolume, DeleteVolume }
 data class DockerResourceChange(val action: DockerResourceAction, val target: String? = null, val value: String? = null,
     val driver: String? = null, val container: DockerContainerCreate? = null, val labels: List<String> = emptyList(), val force: Boolean = false,
-    val review: DockerChangeReview? = null) {
+    val review: DockerChangeReview? = null, val archive: DockerImageArchive? = null) {
+    init { require((action == DockerResourceAction.ImportImage) == (archive != null)) }
     val volumeAction get() = when (action) {
         DockerResourceAction.CreateVolume -> "create"
         DockerResourceAction.DeleteVolume -> "remove"
@@ -136,6 +137,9 @@ object DockerResourceRoutes {
     fun stats(id: String) = resource(DockerResourceKind.Containers, id) + "/stats"
     const val CREATE_REVIEW = "$ROOT/container-creations/review"
     const val CREATE_APPLY = "$ROOT/container-creations/apply"
+    const val IMPORT_REVIEW = "$ROOT/image-imports/review"
+    const val IMPORT_APPLY = "$ROOT/image-imports/apply"
+    const val EXPORT = "$ROOT/image-exports/"
     const val PULL_REVIEW = "$ROOT/image-pulls/review"
     const val PULL_APPLY = "$ROOT/image-pulls/apply"
     const val REVIEW = "$ROOT/container-changes/review"
@@ -151,6 +155,7 @@ object DockerResourceRoutes {
     fun receipt(action: DockerResourceAction, id: String): String {
         val path = when (action) {
             DockerResourceAction.CreateContainer -> "container-creations"
+            DockerResourceAction.ImportImage -> "image-imports"
             DockerResourceAction.PullImage -> "image-pulls"
             DockerResourceAction.DeleteImage -> "image-removals"
             DockerResourceAction.CreateVolume, DockerResourceAction.DeleteVolume -> "volume-changes"
@@ -193,6 +198,7 @@ object DockerResourceRoutes {
         DockerResourceAction.CreateContainer -> CREATE_APPLY
         DockerResourceAction.RenameContainer, DockerResourceAction.Start, DockerResourceAction.Stop, DockerResourceAction.Restart,
         DockerResourceAction.Pause, DockerResourceAction.Unpause, DockerResourceAction.DeleteContainer -> APPLY
+        DockerResourceAction.ImportImage -> IMPORT_APPLY
         DockerResourceAction.PullImage -> PULL_APPLY
         DockerResourceAction.DeleteImage -> IMAGE_APPLY
         DockerResourceAction.CreateNetwork -> CREATION_APPLY
@@ -298,6 +304,15 @@ internal object DockerResourceWire {
             json.getString("imageId"), json.getString("networkId"), requireNotNull(change.container),
             json.getString("revision"), json.getLong("expiresAt"), json.getString("reviewId"))
         require(review.imageId.matches(Regex("sha256:[0-9a-f]{64}")) && DockerResourceValidation.nativeId(review.networkId))
+        requireFresh(review, change)
+        return review
+    }
+    fun importReview(body: String, change: DockerResourceChange): DockerImportReview {
+        val json = JSONObject(body)
+        require(!json.has("change") && !json.has("contentBase64"))
+        val review = DockerImportReview(InstallationRoutes.canonicalId(json.getString("operationId")),
+            json.getString("imageId"), json.getString("archiveDigest"), json.get("layerCount") as Int,
+            json.getString("revision"), json.getLong("expiresAt"), json.getString("reviewId"))
         requireFresh(review, change)
         return review
     }

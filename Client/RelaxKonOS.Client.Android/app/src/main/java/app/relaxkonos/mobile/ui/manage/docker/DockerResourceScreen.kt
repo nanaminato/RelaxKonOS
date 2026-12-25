@@ -282,6 +282,7 @@ private class ResourceLeaveReview(val editor: Any, val draft: DockerResourceDraf
     DockerResourceAction.Start -> R.string.docker_start; DockerResourceAction.Stop -> R.string.docker_stop; DockerResourceAction.Restart -> R.string.docker_restart
     DockerResourceAction.Pause -> R.string.docker_resources_pause; DockerResourceAction.Unpause -> R.string.docker_resources_unpause
     DockerResourceAction.DeleteContainer -> R.string.docker_resources_delete_container; DockerResourceAction.PullImage -> R.string.docker_resources_pull
+    DockerResourceAction.ImportImage -> R.string.docker_resources_import
     DockerResourceAction.DeleteImage -> R.string.docker_resources_delete_image; DockerResourceAction.CreateNetwork -> R.string.docker_resources_create_network
     DockerResourceAction.DeleteNetwork -> R.string.docker_resources_delete_network; DockerResourceAction.CreateVolume -> R.string.docker_resources_create_volume; DockerResourceAction.DeleteVolume -> R.string.docker_resources_delete_volume
 })

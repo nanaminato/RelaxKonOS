@@ -36,6 +36,10 @@ class DockerResourceRepository(private val gateway: RelaxKonGateway, private val
     suspend fun stats(owner: SessionState.Active, id: String): ApiResult<DockerContainerStats> =
         read(owner) { url, token -> gateway.dockerContainerStats(url, token, id) }.map { require(DockerResourceValidation.identity(it.containerId, id) || DockerResourceValidation.identity(id, it.containerId)); it }
     suspend fun logs(owner: SessionState.Active, id: String): ApiResult<DockerLogs> = read(owner) { url, token -> gateway.dockerContainerLogs(url, token, id, 200) }
+    suspend fun export(owner: SessionState.Active, id: String): ApiResult<DockerImageArchive> {
+        require(owner.privilegedOperations && id.matches(Regex("sha256:[0-9a-f]{64}")))
+        return read(owner) { url, token -> gateway.dockerExport(url, token, id) }.map { require(it.imageId == id); it }
+    }
     suspend fun review(owner: SessionState.Active, target: DockerResourceTarget?, change: DockerResourceChange): ApiResult<DockerChangeReview> {
         require(owner.privilegedOperations)
         if (change.volumeAction != null) {
@@ -45,6 +49,10 @@ class DockerResourceRepository(private val gateway: RelaxKonGateway, private val
         if (change.action == DockerResourceAction.CreateContainer) {
             require(target == null && change.target == null && DockerResourceValidation.create(requireNotNull(change.container)))
             return read(owner) { url, token -> gateway.dockerContainerCreationReview(url, token, change) }
+        }
+        if (change.action == DockerResourceAction.ImportImage) {
+            require(target == null && change.target == null)
+            return read(owner) { url, token -> gateway.dockerImportReview(url, token, change) }
         }
         if (change.action == DockerResourceAction.PullImage) {
             require(target == null && change.target == null && DockerResourceValidation.image(requireNotNull(change.value)))
@@ -133,7 +141,7 @@ class DockerResourceRepository(private val gateway: RelaxKonGateway, private val
         require(facts.status.available && facts.containers != null && facts.images != null && facts.networks != null && facts.volumes != null)
         val action = change.action
         when (action) {
-            DockerResourceAction.CreateContainer, DockerResourceAction.PullImage -> {
+            DockerResourceAction.CreateContainer, DockerResourceAction.PullImage, DockerResourceAction.ImportImage -> {
                 val proof = requireNotNull(change.review)
                 require(target == null && proof.matches(change) && proof.expiresAt > System.currentTimeMillis() / 1000)
             }
