@@ -11,8 +11,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 internal sealed interface ProxyReview {
-    data class Save(val settings: OutboundProxySettings) : ProxyReview
-    data object Clear : ProxyReview
+    class Write(val proof: OutboundProxyReview) : ProxyReview
     data object Refresh : ProxyReview
     data object Leave : ProxyReview
 }
@@ -37,6 +36,8 @@ internal class OutboundProxyEditor(
     var review by mutableStateOf<ProxyReview?>(null)
         private set
     private var activeJob: Job? = null
+    private var approvalGeneration = 0L
+    private var outstanding: String? = null
     private var closed = false
     private var navigation: (() -> Unit)? = null
     fun close() {
@@ -49,7 +50,7 @@ internal class OutboundProxyEditor(
         navigation = null
     }
     val dirty: Boolean get() = draft != null && draft != status?.settings
-    val canSubmit: Boolean get() = owner.privilegedOperations && status != null && draft != null && !busy && review == null
+    val canSubmit: Boolean get() = owner.privilegedOperations && outstanding == null && status != null && draft != null && !busy && review == null
 
     fun change(transform: (OutboundProxySettings) -> OutboundProxySettings) {
         if (canSubmit) draft = draft?.let(transform)
@@ -61,20 +62,63 @@ internal class OutboundProxyEditor(
         if (busy) return
         if (dirty) review = ProxyReview.Refresh else load()
     }
-    fun load() = call(false) { repository.proxyStatus(owner) }
-    fun save() { if (canSubmit) review = ProxyReview.Save(requireNotNull(draft)) }
-    fun clear() { if (canSubmit) review = ProxyReview.Clear }
+    fun load() = call(false, { readBack(null) }) { accept(it, false) }
+    fun save() = propose(draft)
+    fun clear() = propose(null)
+
+    private fun propose(settings: OutboundProxySettings?) {
+        if (!canSubmit) return
+        val generation = ++approvalGeneration
+        val change = OutboundProxyChange(requireNotNull(status).revision, settings)
+        call(false, { repository.reviewProxy(owner, change) }) {
+            if (generation == approvalGeneration && it.change === change && it.current()) review = ProxyReview.Write(it)
+        }
+    }
+
+    private fun accept(result: OutboundProxyStatus, write: Boolean) {
+        status = result
+        draft = result.settings
+        if (write) message = UiMessage(R.string.proxy_saved, tone = StatusTone.Success)
+    }
+
+    private suspend fun readBack(proof: OutboundProxyReview?): ApiResult<OutboundProxyStatus> {
+        if (proof != null) outstanding = proof.operationId
+        val id = outstanding
+        if (id != null) {
+            val result = if (proof == null) repository.proxyReceipt(owner, id) else repository.applyProxy(owner, proof)
+            when (result) {
+                is ApiResult.Success -> {
+                    val receipt = result.value
+                    if (receipt.operationId != id || receipt.phase !in setOf("verified", "refused")) return ApiResult.Transport(null)
+                    outstanding = null
+                    if (proof != null && receipt.phase == "refused") return ApiResult.Problem(409, receipt.operation.problemCode, null)
+                }
+                is ApiResult.Problem -> {
+                    if (proof != null && result.status in setOf(400, 409, 428)) outstanding = null
+                    return result
+                }
+                is ApiResult.Transport -> return result
+            }
+        }
+        return repository.proxyStatus(owner)
+    }
     fun leave(onBack: () -> Unit) { if (!busy) { if (dirty) { navigation = onBack; review = ProxyReview.Leave } else onBack() } }
     fun dismissMessage() { message = null }
-    fun dismiss() { review = null; navigation = null }
+    fun dismiss() { approvalGeneration++; review = null; navigation = null }
     fun confirm(onBack: (() -> Unit)?) {
         if (closed || busy || !isCurrentOwner()) return
         val pending = review ?: return
         val target = navigation; navigation = null
         review = null
         when (pending) {
-            is ProxyReview.Save -> call(true) { repository.saveProxy(owner, pending.settings, confirmed = true) }
-            ProxyReview.Clear -> call(true) { repository.clearProxy(owner) }
+            is ProxyReview.Write -> {
+                if (!pending.proof.current() || pending.proof.change.expectedRevision != status?.revision) {
+                    status = null
+                    message = UiMessage(R.string.proxy_result_unknown)
+                    return
+                }
+                call(true, { readBack(pending.proof) }) { accept(it, true) }
+            }
             ProxyReview.Refresh -> load()
             ProxyReview.Leave -> {
                 draft = status?.settings
@@ -82,7 +126,7 @@ internal class OutboundProxyEditor(
             }
         }
     }
-    private fun call(write: Boolean, action: suspend () -> ApiResult<OutboundProxyStatus>) {
+    private fun <T> call(write: Boolean, action: suspend () -> ApiResult<T>, success: (T) -> Unit) {
         if (closed || busy || !isCurrentOwner()) return
         busy = true
         feedbackVersion++
@@ -92,11 +136,7 @@ internal class OutboundProxyEditor(
                 val result = action()
                 if (closed || !isCurrentOwner()) return@launch
                 when (result) {
-                    is ApiResult.Success -> {
-                        status = result.value
-                        draft = result.value.settings
-                        if (write) message = UiMessage(R.string.proxy_saved, tone = StatusTone.Success)
-                    }
+                    is ApiResult.Success -> success(result.value)
                     is ApiResult.Problem -> {
                         message = proxyProblem(result.code)
                         // A failed read or write requires a fresh host snapshot before another change.
@@ -104,7 +144,7 @@ internal class OutboundProxyEditor(
                     }
                     is ApiResult.Transport -> {
                         status = null
-                        message = UiMessage(if (write) R.string.proxy_result_unknown else R.string.error_connectivity)
+                        message = UiMessage(if (write || outstanding != null) R.string.proxy_result_unknown else R.string.error_connectivity)
                     }
                 }
             } catch (cancelled: CancellationException) {
@@ -112,13 +152,13 @@ internal class OutboundProxyEditor(
                     // Cancellation does not prove that a write never reached the host, and a
                     // cancelled read cannot renew the authority of the previous snapshot.
                     status = null
-                    message = UiMessage(if (write) R.string.proxy_result_unknown else R.string.error_connectivity)
+                    message = UiMessage(if (write || outstanding != null) R.string.proxy_result_unknown else R.string.error_connectivity)
                 }
                 throw cancelled
             } catch (_: Exception) {
                 if (!closed && isCurrentOwner()) {
                     status = null
-                    message = UiMessage(if (write) R.string.proxy_result_unknown else R.string.error_generic)
+                    message = UiMessage(if (write || outstanding != null) R.string.proxy_result_unknown else R.string.error_generic)
                 }
             } finally {
                 if (!closed && isCurrentOwner()) busy = false

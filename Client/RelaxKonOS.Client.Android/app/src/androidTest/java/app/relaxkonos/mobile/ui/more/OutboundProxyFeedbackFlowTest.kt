@@ -51,7 +51,7 @@ class OutboundProxyFeedbackFlowTest {
     private fun text(id: Int) = context.getString(id)
     private val status = OutboundProxyStatus(
         OutboundProxySettings(false, OutboundProxySource.Custom, "", "", "localhost", false, false, false, false),
-        emptyList(), "", "", "", "", false, "linux", null)
+        emptyList(), "", "", "", "", false, "linux", null, "A".repeat(64))
 
     private val navigator = MobileNavigator(Routes.MORE).apply { openSettings(Routes.MORE_NETWORK) }
     private fun show(initiallyActive: Boolean = true, pane: Boolean = false, shell: Boolean = false) {
@@ -72,13 +72,11 @@ class OutboundProxyFeedbackFlowTest {
                 if (cancelRead) throw CancellationException("private cancelled read")
                 return ApiResult.Success(status)
             }
-            override suspend fun saveOutboundProxy(
-                serverUrl: String, accessToken: String, settings: OutboundProxySettings, confirmed: Boolean
-            ): ApiResult<OutboundProxyStatus> {
-                writes++
-                throw CancellationException("unexpected save")
-            }
-            override suspend fun clearOutboundProxy(serverUrl: String, accessToken: String): ApiResult<OutboundProxyStatus> {
+            override suspend fun reviewOutboundProxy(serverUrl: String, accessToken: String, change: OutboundProxyChange) =
+                ApiResult.Success(OutboundProxyReview(java.util.UUID.randomUUID().toString(), "B".repeat(64), Long.MAX_VALUE, "C".repeat(64), change))
+            override suspend fun outboundProxyReceipt(serverUrl: String, accessToken: String, operationId: String) =
+                ApiResult.Success(DockerChangeReceipt(operationId, "verified", DockerOperation(true, "", emptyList(), false)))
+            override suspend fun applyOutboundProxy(serverUrl: String, accessToken: String, review: OutboundProxyReview): ApiResult<DockerChangeReceipt> {
                 writes++
                 throw CancellationException("private cancelled write")
             }

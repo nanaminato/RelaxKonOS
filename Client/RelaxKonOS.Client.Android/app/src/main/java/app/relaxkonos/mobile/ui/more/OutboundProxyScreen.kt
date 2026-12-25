@@ -139,7 +139,7 @@ internal fun OutboundProxyContent(
             title = { Text(stringResource(if (discard) R.string.proxy_discard_title else R.string.proxy_confirm_title)) },
             text = { Text(stringResource(when {
                 discard -> R.string.proxy_discard_message
-                pending == ProxyReview.Clear -> R.string.proxy_confirm_clear
+                pending is ProxyReview.Write && pending.proof.change.settings == null -> R.string.proxy_confirm_clear
                 // Removal can restart an engine even when the last read reports Disabled: the
                 // private server installation marker is not part of the public status contract.
                 else -> R.string.proxy_confirm_save

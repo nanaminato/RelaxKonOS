@@ -8,7 +8,7 @@ internal const val PROXY_STATUS = """{
   "settings":{"enabled":true,"source":"custom","httpProxy":"http://user:p%40ss@proxy:8080","httpsProxy":"","noProxy":"localhost,.example.test,10.0.0.0/8","applyToEngine":true,"applyToBuild":false,"applyToImageTags":true,"applyToRuntimeDownloads":false},
   "layers":[{"target":"engine","state":"restartRequired","problemCode":"","detail":"docker.proxy.detail.restart_pending"},{"target":"build","state":"disabled","problemCode":"","detail":""}],
   "effectiveHttpProxy":"http://http.docker.internal:3128","effectiveHttpsProxy":"","effectiveNoProxy":"localhost",
-  "managedProxyEndpoint":"http://127.0.0.1:7890","managedProxyAvailable":false,"platform":"windows",
+  "managedProxyEndpoint":"http://127.0.0.1:7890","managedProxyAvailable":false,"platform":"windows","revision":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
   "desktopProxy":{"mode":"manual","httpProxy":"http://upstream:8080","httpsProxy":"","noProxy":"localhost","settingsPath":"C:/settings.json","isManual":true}
 }"""
 
@@ -27,16 +27,22 @@ class OutboundProxyWireTest {
         assertFalse(result.managedProxyAvailable)
     }
 
-    @Test fun `save echoes actual secret values and sends explicit confirmation with current casing`() {
+    @Test fun `review binds actual secret values without granting confirmation`() {
         val settings = OutboundProxyWire.status(PROXY_STATUS).settings
-        val request = JSONObject(OutboundProxyWire.request(settings, true).toByteArray().decodeToString())
+        val body = JSONObject(OutboundProxyWire.request(OutboundProxyChange("A".repeat(64), settings)).toByteArray().decodeToString())
+        assertEquals("save", body.getString("action"))
+        assertFalse(body.has("confirmed"))
+        val clear = JSONObject(OutboundProxyWire.request(OutboundProxyChange("A".repeat(64), null)).toByteArray().decodeToString())
+        assertEquals("clear", clear.getString("action"))
+        assertTrue(clear.has("settings") && clear.isNull("settings"))
+        val request = body.getJSONObject("settings")
         assertEquals("custom", request.getString("source"))
         assertEquals(settings.httpProxy, request.getString("httpProxy"))
         assertEquals(settings.noProxy, request.getString("noProxy"))
         assertEquals("", request.getString("httpsProxy"))
-        assertTrue(request.getBoolean("confirmed"))
+        assertFalse(request.has("confirmed"))
         assertFalse(request.getBoolean("applyToRuntimeDownloads"))
-        assertEquals(10, request.length())
+        assertEquals(9, request.length())
     }
 
     @Test fun `managed source and non Desktop host retain failed per-layer result`() {

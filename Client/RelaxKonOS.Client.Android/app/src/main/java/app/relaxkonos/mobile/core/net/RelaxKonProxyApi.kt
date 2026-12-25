@@ -82,8 +82,9 @@ interface RelaxKonProxyGateway {
     suspend fun proxyServerRevokeSubscription(serverUrl: String, accessToken: String, id: String, idempotencyKey: String): ApiResult<String> = ProxyServerUnavailable
 
     suspend fun outboundProxyStatus(serverUrl: String, accessToken: String): ApiResult<OutboundProxyStatus>
-    suspend fun saveOutboundProxy(serverUrl: String, accessToken: String, settings: OutboundProxySettings, confirmed: Boolean): ApiResult<OutboundProxyStatus>
-    suspend fun clearOutboundProxy(serverUrl: String, accessToken: String): ApiResult<OutboundProxyStatus>
+    suspend fun reviewOutboundProxy(serverUrl: String, accessToken: String, change: OutboundProxyChange): ApiResult<OutboundProxyReview>
+    suspend fun applyOutboundProxy(serverUrl: String, accessToken: String, review: OutboundProxyReview): ApiResult<DockerChangeReceipt>
+    suspend fun outboundProxyReceipt(serverUrl: String, accessToken: String, operationId: String): ApiResult<DockerChangeReceipt>
 }
 
 internal object RelaxKonProxyApi : RelaxKonProxyGateway {
@@ -204,17 +205,25 @@ internal object RelaxKonProxyApi : RelaxKonProxyGateway {
         }
 
     override suspend fun outboundProxyStatus(serverUrl: String, accessToken: String): ApiResult<OutboundProxyStatus> =
-        outboundProxyCall("GET", serverUrl, accessToken, null)
+        outboundProxyCall(serverUrl, accessToken, "", null, OutboundProxyWire::status)
 
-    override suspend fun saveOutboundProxy(serverUrl: String, accessToken: String, settings: OutboundProxySettings, confirmed: Boolean): ApiResult<OutboundProxyStatus> =
-        outboundProxyCall("PUT", serverUrl, accessToken, OutboundProxyWire.request(settings, confirmed))
+    override suspend fun reviewOutboundProxy(serverUrl: String, accessToken: String, change: OutboundProxyChange) =
+        outboundProxyCall(serverUrl, accessToken, "/review", OutboundProxyWire.request(change)) { OutboundProxyWire.review(it, change) }
 
-    override suspend fun clearOutboundProxy(serverUrl: String, accessToken: String): ApiResult<OutboundProxyStatus> =
-        outboundProxyCall("DELETE", serverUrl, accessToken, null)
+    override suspend fun applyOutboundProxy(serverUrl: String, accessToken: String, review: OutboundProxyReview) =
+        outboundProxyCall(serverUrl, accessToken, "/apply", OutboundProxyWire.commit(review)) {
+            DockerResourceWire.receipt(it, review.operationId)
+        }
 
-    private suspend fun outboundProxyCall(method: String, serverUrl: String, accessToken: String, body: JsonBody?): ApiResult<OutboundProxyStatus> =
-        when (val result = execute(method, serverUrl, OutboundProxyWire.ROUTE, accessToken, body)) {
-            is ApiResult.Success -> runCatching { OutboundProxyWire.status(result.value) }
+    override suspend fun outboundProxyReceipt(serverUrl: String, accessToken: String, operationId: String) =
+        outboundProxyCall(serverUrl, accessToken, "/operations/" + InstallationRoutes.canonicalId(operationId), null) {
+            DockerResourceWire.receipt(it, operationId)
+        }
+
+    private suspend fun <T> outboundProxyCall(serverUrl: String, accessToken: String, suffix: String, body: JsonBody?,
+        decode: (String) -> T): ApiResult<T> =
+        when (val result = execute(if (body == null) "GET" else "POST", serverUrl, OutboundProxyWire.ROUTE + suffix, accessToken, body)) {
+            is ApiResult.Success -> runCatching { decode(result.value) }
                 .fold({ ApiResult.Success(it) }, { ApiResult.Transport(null) })
             is ApiResult.Problem -> result
             is ApiResult.Transport -> result

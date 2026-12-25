@@ -450,12 +450,18 @@ class FakeGateway : RelaxKonGateway {
     override suspend fun cancelWebServerOperation(serverUrl: String, accessToken: String, operationId: String, idempotencyKey: String): ApiResult<WebServerOperation> = onWebCancel(operationId)
 
     var onOutboundProxyStatus: (suspend () -> ApiResult<OutboundProxyStatus>)? = null
-    var onSaveOutboundProxy: (suspend (OutboundProxySettings, Boolean) -> ApiResult<OutboundProxyStatus>)? = null
-    var onClearOutboundProxy: (suspend () -> ApiResult<OutboundProxyStatus>)? = null
+    var onReviewOutboundProxy: suspend (OutboundProxyChange) -> ApiResult<OutboundProxyReview> = { change ->
+        ApiResult.Success(OutboundProxyReview(java.util.UUID.randomUUID().toString(), "A".repeat(64), Long.MAX_VALUE, "B".repeat(64), change))
+    }
+    var onApplyOutboundProxy: (suspend (OutboundProxyReview) -> ApiResult<DockerChangeReceipt>)? = null
+    var onProxyReceipt: (suspend (String) -> ApiResult<DockerChangeReceipt>)? = null
     override suspend fun outboundProxyStatus(serverUrl: String, accessToken: String) = requireNotNull(onOutboundProxyStatus)()
-    override suspend fun saveOutboundProxy(serverUrl: String, accessToken: String, settings: OutboundProxySettings, confirmed: Boolean) =
-        requireNotNull(onSaveOutboundProxy)(settings, confirmed)
-    override suspend fun clearOutboundProxy(serverUrl: String, accessToken: String) = requireNotNull(onClearOutboundProxy)()
+    override suspend fun reviewOutboundProxy(serverUrl: String, accessToken: String, change: OutboundProxyChange) =
+        onReviewOutboundProxy(change)
+    override suspend fun applyOutboundProxy(serverUrl: String, accessToken: String, review: OutboundProxyReview) =
+        requireNotNull(onApplyOutboundProxy)(review)
+    override suspend fun outboundProxyReceipt(serverUrl: String, accessToken: String, operationId: String) =
+        requireNotNull(onProxyReceipt)(operationId)
 
     var onStartInstallation: (suspend (InstallationKind, InstallationRequest, String) -> ApiResult<InstallationOperation>)? = null
     var onInstallation: (suspend (String) -> ApiResult<InstallationOperation>)? = null

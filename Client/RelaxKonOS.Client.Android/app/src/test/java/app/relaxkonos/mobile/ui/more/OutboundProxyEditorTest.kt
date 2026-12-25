@@ -41,12 +41,12 @@ class OutboundProxyEditorTest {
     }
     @Test fun `cancelled write requires verification and cannot be replayed directly`() = runTest {
         val editor = editor(); var writes = 0
-        gateway.onClearOutboundProxy = { writes++; throw kotlinx.coroutines.CancellationException("cancelled write") }
-        editor.clear(); editor.confirm(null); runCurrent()
+        gateway.onApplyOutboundProxy = { writes++; throw kotlinx.coroutines.CancellationException("cancelled write") }
+        editor.clear(); runCurrent(); editor.confirm(null); runCurrent()
         assertEquals(1, writes); assertFalse(editor.busy); assertNull(editor.status)
         assertFalse(editor.canSubmit)
         assertEquals(app.relaxkonos.mobile.R.string.proxy_result_unknown, editor.message?.resId)
-        editor.clear(); editor.confirm(null); runCurrent(); assertEquals(1, writes)
+        editor.clear(); runCurrent(); editor.confirm(null); runCurrent(); assertEquals(1, writes)
     }
     private val gateway = FakeGateway()
     private val session = AuthSession(gateway)
@@ -66,21 +66,21 @@ class OutboundProxyEditorTest {
         val editor = editor()
         var saves = 0
         var clears = 0
-        gateway.onSaveOutboundProxy = { settings, confirmed ->
-            saves++
-            assertTrue(confirmed)
-            assertEquals("http://secret:pw@host:8080", settings.httpProxy)
-            ApiResult.Success(status.copy(settings = settings))
+        gateway.onApplyOutboundProxy = { proof ->
+            val settings = proof.change.settings
+            if (settings == null) clears++ else saves++
+            assertEquals("http://secret:pw@host:8080", settings?.httpProxy)
+            gateway.onOutboundProxyStatus = { ApiResult.Success(status.copy(settings = requireNotNull(settings))) }
+            verified(proof.operationId)
         }
-        gateway.onClearOutboundProxy = { clears++; ApiResult.Success(status) }
         editor.change { it.copy(httpProxy = "http://secret:pw@host:8080") }
-        editor.save()
+        editor.save(); runCurrent()
         assertEquals(0, saves)
         editor.dismiss()
-        editor.clear()
+        editor.clear(); runCurrent()
         editor.dismiss()
         assertEquals(0, clears)
-        editor.save()
+        editor.save(); runCurrent()
         editor.change { it.copy(httpProxy = "unexpected") }
         editor.confirm(null)
         runCurrent()
@@ -89,8 +89,11 @@ class OutboundProxyEditorTest {
     }
     @Test fun `ambiguous write locks mutations until explicit authoritative refresh`() = runTest {
         val editor = editor()
-        gateway.onClearOutboundProxy = { ApiResult.Transport("lost response") }
-        editor.clear()
+        var submitted: String? = null
+        var reads = 0
+        gateway.onApplyOutboundProxy = { submitted = it.operationId; ApiResult.Transport("lost response") }
+        gateway.onProxyReceipt = { id -> reads++; assertEquals(submitted, id); verified(id) }
+        editor.clear(); runCurrent()
         editor.confirm(null)
         runCurrent()
         assertNull(editor.status)
@@ -100,7 +103,31 @@ class OutboundProxyEditorTest {
         editor.confirm(null)
         runCurrent()
         assertTrue(editor.canSubmit)
+        assertEquals(1, reads)
     }
+
+    private fun verified(id: String) =
+        ApiResult.Success(DockerChangeReceipt(id, "verified", DockerOperation(true, "", emptyList(), false)))
+
+    @Test fun withdrawnReviewCannotReopenDialog() = runTest {
+        val editor = editor()
+        val gate = CompletableDeferred<Unit>()
+        gateway.onReviewOutboundProxy = {
+            gate.await()
+            ApiResult.Success(OutboundProxyReview(java.util.UUID.randomUUID().toString(), "A".repeat(64),
+                Long.MAX_VALUE, "B".repeat(64), it))
+        }
+        editor.save()
+        runCurrent()
+        assertTrue(editor.busy)
+        assertNull(editor.review)
+        editor.dismiss()
+        gate.complete(Unit)
+        runCurrent()
+        assertFalse(editor.busy)
+        assertNull(editor.review)
+    }
+
     @Test fun `dirty refresh and back preserve draft until discard is accepted`() = runTest {
         val editor = editor()
         editor.change { it.copy(noProxy = "changed") }
@@ -129,8 +156,8 @@ class OutboundProxyEditorTest {
     @Test fun `session switch during confirmation cannot save to either host`() = runTest {
         val editor = editor()
         var submissions = 0
-        gateway.onSaveOutboundProxy = { _, _ -> submissions++; ApiResult.Success(status) }
-        editor.save()
+        gateway.onApplyOutboundProxy = { submissions++; verified(it.operationId) }
+        editor.save(); runCurrent()
         session.clearSession()
         editor.confirm(null)
         runCurrent()
@@ -139,7 +166,7 @@ class OutboundProxyEditorTest {
 
     @Test fun `closing the page drops credential-bearing state and cannot reload`() = runTest {
         val editor = editor()
-        editor.save()
+        editor.save(); runCurrent()
         editor.close()
         assertNull(editor.status)
         assertNull(editor.draft)
@@ -157,8 +184,12 @@ class OutboundProxyEditorTest {
         assertEquals(before.noProxy, editor.draft!!.noProxy); assertEquals(before.applyToEngine, editor.draft!!.applyToEngine)
         assertEquals(before.applyToRuntimeDownloads, editor.draft!!.applyToRuntimeDownloads)
         var submitted = 0
-        gateway.onSaveOutboundProxy = { settings, confirmed -> submitted++; assertTrue(confirmed); assertEquals(OutboundProxySource.ManagedProxy, settings.source); ApiResult.Success(status.copy(settings = settings)) }
-        editor.save(); assertEquals(0, submitted); editor.confirm(null); runCurrent(); assertEquals(1, submitted)
+        gateway.onApplyOutboundProxy = { proof ->
+            submitted++
+            assertEquals(OutboundProxySource.ManagedProxy, proof.change.settings?.source)
+            verified(proof.operationId)
+        }
+        editor.save(); runCurrent(); assertEquals(0, submitted); editor.confirm(null); runCurrent(); assertEquals(1, submitted)
     }
     @Test fun `opening managed runtime from dirty outbound form requires discarding and opens requested target`() = runTest {
         val editor = editor(); var managerOpened = false; var backOpened = false
@@ -169,7 +200,7 @@ class OutboundProxyEditorTest {
     }
     @Test fun `observer can read but cannot change shared outbound settings`() = runTest {
         val editor = editor(manage = false); val before = editor.draft
-        editor.selectManaged(); editor.change { it.copy(noProxy = "new") }; editor.save(); editor.clear()
+        editor.selectManaged(); editor.change { it.copy(noProxy = "new") }; editor.save(); runCurrent(); editor.clear(); runCurrent()
         assertEquals(before, editor.draft); assertFalse(editor.canSubmit); assertNull(editor.review)
     }
 

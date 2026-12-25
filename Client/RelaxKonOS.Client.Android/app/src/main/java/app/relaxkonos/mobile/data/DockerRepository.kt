@@ -2,7 +2,8 @@ package app.relaxkonos.mobile.data
 
 import app.relaxkonos.mobile.core.auth.AuthSession
 import app.relaxkonos.mobile.core.auth.SessionState
-import app.relaxkonos.mobile.core.net.OutboundProxySettings
+import app.relaxkonos.mobile.core.net.OutboundProxyChange
+import app.relaxkonos.mobile.core.net.OutboundProxyReview
 import app.relaxkonos.mobile.core.net.ApiResult
 import app.relaxkonos.mobile.core.net.DockerLogs
 import app.relaxkonos.mobile.core.net.DockerOperation
@@ -28,9 +29,12 @@ class DockerRepository(
 ) {
     private val reads = Mutex()
     suspend fun proxyStatus(owner: SessionState.Active) = read(owner) { url, token -> gateway.outboundProxyStatus(url, token) }
-    suspend fun saveProxy(owner: SessionState.Active, settings: OutboundProxySettings, confirmed: Boolean) =
-        read(owner) { url, token -> gateway.saveOutboundProxy(url, token, settings, confirmed) }
-    suspend fun clearProxy(owner: SessionState.Active) = read(owner) { url, token -> gateway.clearOutboundProxy(url, token) }
+    suspend fun reviewProxy(owner: SessionState.Active, change: OutboundProxyChange) =
+        read(owner) { url, token -> gateway.reviewOutboundProxy(url, token, change) }
+    suspend fun applyProxy(owner: SessionState.Active, review: OutboundProxyReview) =
+        read(owner) { url, token -> gateway.applyOutboundProxy(url, token, review) }
+    suspend fun proxyReceipt(owner: SessionState.Active, id: String) =
+        read(owner) { url, token -> gateway.outboundProxyReceipt(url, token, id) }
     suspend fun status(owner: SessionState.Active) = read(owner) { url, token -> gateway.dockerStatus(url, token) }
     suspend fun inventory(owner: SessionState.Active) = read(owner) { url, token -> gateway.dockerInventory(url, token) }
     /** The reference list the operator has to see before deciding to release a volume's data. */

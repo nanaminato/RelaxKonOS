@@ -19,17 +19,47 @@ data class OutboundProxyStatus(
     val settings: OutboundProxySettings, val layers: List<OutboundProxyLayer>,
     val effectiveHttpProxy: String, val effectiveHttpsProxy: String, val effectiveNoProxy: String,
     val managedProxyEndpoint: String, val managedProxyAvailable: Boolean, val platform: String,
-    val desktopProxy: DesktopProxy?,
+    val desktopProxy: DesktopProxy?, val revision: String,
 )
 
+class OutboundProxyChange(val expectedRevision: String, val settings: OutboundProxySettings?)
+class OutboundProxyReview(val operationId: String, val revision: String, val expiresAt: Long,
+    val reviewId: String, val change: OutboundProxyChange) {
+    fun current() = expiresAt > System.currentTimeMillis() / 1000
+}
+
 internal object OutboundProxyWire {
+    private val hex = Regex("[A-F0-9]{64}")
+
+    fun request(change: OutboundProxyChange): JsonBody {
+        require(hex.matches(change.expectedRevision))
+        val body = JsonBody().string("expectedRevision", change.expectedRevision)
+        val settings = change.settings ?: return body.string("action", "clear").raw("settings", "null")
+        return body.string("action", "save").objectField("settings", settingsBody(settings))
+    }
+
+    fun review(body: String, change: OutboundProxyChange): OutboundProxyReview {
+        val json = JSONObject(body)
+        val id = InstallationRoutes.canonicalId(json.getString("operationId"))
+        require(id != DockerImageMirror.DEFAULT_ID && json.length() == 4)
+        return OutboundProxyReview(id, json.getString("revision"), json.getLong("expiresAt"), json.getString("reviewId"), change)
+            .also { require(it.current() && hex.matches(it.revision) && hex.matches(it.reviewId)) }
+    }
+
+    fun commit(review: OutboundProxyReview): JsonBody {
+        require(review.current())
+        return JsonBody().bool("confirmed", true).objectField("review", JsonBody().string("operationId", review.operationId)
+            .objectField("change", request(review.change)).string("revision", review.revision)
+            .raw("expiresAt", review.expiresAt.toString()).string("reviewId", review.reviewId))
+    }
+
     const val ROUTE = "/api/v1.0/docker/proxy"
-    fun request(settings: OutboundProxySettings, confirmed: Boolean): JsonBody = JsonBody()
+    private fun settingsBody(settings: OutboundProxySettings): JsonBody = JsonBody()
         .bool("enabled", settings.enabled).string("source", settings.source.wire)
         .string("httpProxy", settings.httpProxy).string("httpsProxy", settings.httpsProxy)
         .string("noProxy", settings.noProxy).bool("applyToEngine", settings.applyToEngine)
         .bool("applyToBuild", settings.applyToBuild).bool("applyToImageTags", settings.applyToImageTags)
-        .bool("applyToRuntimeDownloads", settings.applyToRuntimeDownloads).bool("confirmed", confirmed)
+        .bool("applyToRuntimeDownloads", settings.applyToRuntimeDownloads)
 
     fun status(body: String): OutboundProxyStatus = JSONObject(body).let { json ->
         val s = json.getJSONObject("settings")
@@ -51,6 +81,6 @@ internal object OutboundProxyWire {
         OutboundProxyStatus(settings, layers, json.getString("effectiveHttpProxy"),
             json.getString("effectiveHttpsProxy"), json.getString("effectiveNoProxy"),
             json.getString("managedProxyEndpoint"), json.getBoolean("managedProxyAvailable"),
-            json.getString("platform"), desktop)
+            json.getString("platform"), desktop, json.getString("revision").also { require(hex.matches(it)) })
     }
 }
