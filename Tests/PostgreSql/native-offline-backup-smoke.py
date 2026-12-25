@@ -9,6 +9,7 @@ import pwd
 import secrets
 import sqlite3
 import subprocess
+import sys
 import time
 import urllib.request
 import uuid
@@ -72,26 +73,58 @@ def prove_copy(state, record):
     check = "SELECT value, has_table_privilege('pg_monitor','db07_offline_sample','SELECT') FROM db07_offline_sample;"
     assert sql(state, check) == '99|f'
     major = int(sql(state, 'SHOW server_version_num;')) // 10000
-    config_path = sql(state, 'SHOW config_file;')
-    assert config_path == f'/etc/postgresql/{major}/rk{source}/postgresql.conf'
+    assert sql(state, 'SHOW config_file;') == f'/etc/postgresql/{major}/rk{source}/postgresql.conf'
+    trial(state, path, record['ManifestHash'], major)
+    assert sql(state, check) == '99|f'
+    print('PASS restored backup has original row and grant while source has changed')
+
+
+def trial(state, path, digest, major):
+    raw = (path / 'manifest.json').read_bytes()
+    assert hashlib.sha256(raw).hexdigest().upper() == digest
+    manifest = json.loads(raw)
+    assert uuid.UUID(manifest['Instance']) == uuid.UUID(state['InstanceId'])
+    assert manifest['Snapshot']['Port'] == state['Port']
+    assert uuid.UUID(manifest['Snapshot']['Pending']['Id']).hex == path.name
+    assert subprocess.check_output(['dpkg-query', '-W', '-f=${Version}', f'postgresql-{major}'],
+                                   text=True) == manifest['Version']
     ctl = f'/usr/lib/postgresql/{major}/bin/pg_ctl'
+    check = "SELECT value, has_table_privilege('pg_monitor','db07_offline_sample','SELECT') FROM db07_offline_sample;"
     with tempfile.TemporaryDirectory(dir='/var/lib/postgresql', prefix='db07-') as folder:
-        target = Path(folder) / 'copy'
+        target = Path(folder) / 'data'
         postgres = pwd.getpwnam('postgres')
         os.chown(folder, postgres.pw_uid, postgres.pw_gid)
-        subprocess.run(['cp', '-a', '--reflink=auto', path / 'data', target], check=True)
+        config = Path(folder) / 'config'
+        for destination, field in ((target, 'Files'), (config, 'ConfigurationFiles')):
+            source = path / destination.name
+            assert source.is_dir() and not source.is_symlink()
+            subprocess.run(['cp', '-a', '--reflink=auto', source, destination], check=True)
+            observed = {}
+            for item in destination.rglob('*'):
+                assert not item.is_symlink()
+                if not item.is_dir():
+                    assert item.is_file()
+                    with item.open('rb') as stream:
+                        observed[str(item.relative_to(destination))] = hashlib.file_digest(stream, 'sha256').hexdigest().upper()
+            assert observed == manifest[field]
+        subprocess.run(['runuser', '-u', 'postgres', '--', f'/usr/lib/postgresql/{major}/bin/pg_checksums',
+                        '--check', '-D', target], check=True, stdout=subprocess.DEVNULL)
         command = ['runuser', '-u', 'postgres', '--', ctl, '-D', target, '-w']
-        options = (f"-c config_file={config_path} -c data_directory={target} -c listen_addresses='' "
-                   f"-c unix_socket_directories={folder} -c external_pid_file={folder}/trial.pid")
+        options = (f"-c config_file={config}/postgresql.conf -c data_directory={target} -c listen_addresses='' "
+                   f"-c hba_file={config}/pg_hba.conf -c ident_file={config}/pg_ident.conf -c ssl=off "
+                   f"-c unix_socket_directories={folder} -c unix_socket_permissions=0700 -c external_pid_file={folder}/trial.pid")
         subprocess.run([*command, '-l', folder + '/trial.log', '-o', options, 'start'], check=True)
         try:
             assert sql(state, 'SHOW data_directory;', folder) == str(target)
             assert not sql(state, 'SHOW listen_addresses;', folder)
+            assert sql(state, 'SHOW unix_socket_directories;', folder) == folder
+            assert sql(state, 'SHOW ssl;', folder) == 'off'
+            for key, file in (('config_file', 'postgresql.conf'), ('hba_file', 'pg_hba.conf'), ('ident_file', 'pg_ident.conf')):
+                assert sql(state, f'SHOW {key};', folder) == str(config / file)
             assert sql(state, check, folder) == '28|t'
-            assert sql(state, check) == '99|f'
         finally:
             subprocess.run([*command, '-m', 'fast', 'stop'], check=True)
-    print('PASS isolated restore has original row and grant while source has changed')
+    print('PASS exact package, both file sets, checksums, private paths, no TCP, original row and SELECT')
 
 
 def check():
@@ -185,5 +218,62 @@ def check():
                 assert not configure(False)['BackupSchedule']['Enabled']
 
 
+def exercise_restore(state, backup):
+    # Only after both trials. This replaces the contents of the disposable source.
+    root = (Path('/var/lib/relaxkonos/postgresql-control/backups') /
+            uuid.UUID(state['InstanceId']).hex / uuid.UUID(backup['Id']).hex)
+    check = "SELECT value, has_table_privilege('pg_monitor','db07_offline_sample','SELECT') FROM db07_offline_sample;"
+    assert sql(state, check) == '99|f'
+    command = {'Confirmed': True, 'Maintenance': {'Action': 'Restore', 'InstanceId': state['InstanceId'],
+               'ExpectedRevision': state['Revision'], 'BackupId': backup['Id']}}
+    for name in ('config/pg_hba.conf', 'data/postgresql.auto.conf', 'manifest.json'):
+        file = root / name
+        assert file.resolve(strict=True) == file and file.is_file() and file.stat().st_nlink == 1
+        original = file.read_bytes()
+        try:
+            file.write_bytes(original + b' ')
+            operation = dict(operation='PostgreSqlExecute', operationId=str(uuid.uuid4()), postgreSql=command)
+            result = json.loads(subprocess.check_output([tool, 'helper-stdin'], input=json.dumps(operation).encode()))
+            assert not result['success'] and result['error'] == 'database.backup_changed', result.get('error')
+        finally:
+            file.write_bytes(original)
+        observed = request()
+        assert observed['Running'] and not observed['PendingOperationId'] and observed['Revision'] == state['Revision']
+        assert sql(state, check) == '99|f'
+    print('PASS three changed backup files rejected before dispatch and source remained available')
+    restored = request('PostgreSqlExecute', command)
+    assert not restored['PendingOperationId'] and not restored['BackupSchedule']['Enabled']
+    if not restored['Running']:
+        restored = request('PostgreSqlExecute', {'Confirmed': True, 'Command': {'Action': 'Start',
+            'InstanceId': state['InstanceId'], 'ExpectedRevision': restored['Revision'], 'Port': state['Port']}})
+    assert restored['ConnectionVerified'] and not restored['BackupSchedule']['Enabled']
+    assert sql(restored, check) == '28|t'
+    print('PASS Helper restored exact automatic backup and kept the schedule revoked')
+
+
 if __name__ == '__main__':
-    check()
+    if sys.argv[1:] in (['--trial-receipt'], ['--exercise-restore']):
+        assert not healthy()
+        state = request()
+        assert not state['BackupSchedule']['Enabled'] and state['Running'] and not state['PendingOperationId']
+        with sqlite3.connect('file:' + str(data/'identity.db') + '?mode=ro', uri=True) as db:
+            (operation, digest), = db.execute(
+                "select OperationId, ManifestDigest from db_backup_claims where State='Completed'").fetchall()
+        backup, = [b for b in state['Backups'] if b['Id'].upper() == operation and b['Automatic'] and b['RestoreVerified']]
+        assert backup['ManifestHash'] == digest
+        if sys.argv[1] == '--exercise-restore':
+            exercise_restore(state, backup)
+            sys.exit(0)
+        print(json.dumps(dict(InstanceId=uuid.UUID(state['InstanceId']).hex, Port=state['Port'],
+                              BackupId=uuid.UUID(operation).hex, ManifestHash=digest)))
+    elif sys.argv[1:] == ['--clean-root']:
+        assert not Path('/var/lib/relaxkonos').exists() and not server.exists() and not helper.exists()
+        assert not list(Path('/etc/postgresql').glob('*/*/postgresql.conf'))
+        assert not subprocess.check_output(['pg_lsclusters', '-h'])
+        assert {p.name for p in Path('/sys/class/net').iterdir()} == {'lo'}
+        identity = json.load(sys.stdin)
+        trial(identity, Path('/opt/db07-trial') / uuid.UUID(identity['BackupId']).hex, identity['ManifestHash'], 18)
+        print('PASS clean root without source, Helper, Core or network')
+    else:
+        assert len(sys.argv) == 1
+        check()

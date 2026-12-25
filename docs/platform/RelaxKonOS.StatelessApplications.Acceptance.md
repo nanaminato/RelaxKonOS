@@ -189,7 +189,7 @@ Linux x64 `0.3.0-dev.stateless31`，SHA-256 `46b88420fb9625e1c1f890cae8cfacb03fc
 | B | Tailscale | 23 版 LinuxSystem 已切换原生状态契约，本机和 2 个对端与 CLI 一致。Windows 独立进程的真实管道读取通过。30 版已切换生产评审，31 版移除旧模块方法并修复回执重开，在 Ubuntu 验证缺独立控制台拒绝与旧请求退役。真实写入和挑战待验 |
 | B | FileServices | 系统版 SMB 服务未运行、445 未监听，共享观察为 unavailable，不能判为零共享。39–40 版另在私有 systemd 下通过外部共享备注发布、回执恢复、重载失败补偿和 SMB3 实际读写核对。91 版拒绝显式移除 SMB。权限、删除与任意共享路径保留待验 |
 | B | WebServers | 35 版 LinuxSystem 已通过 PAM 与 Helper 原生配置读取。私有 systemd 验证未登记站点、越界链接拒绝、外部编辑与重载前后实际流量。37 版通过限定域名发布、重复提交与中断回查。38 版验证旧站点路由退役、受管发布与漂移保护 |
-| B | Databases | 系统版 PostgreSQL 未发现实例，MySQL 发现一个运行中的原生实例，缺凭据未测连接。结果与 systemd 一致。28 版已在隔离的 PostgreSQL 18.7 实例验证停服自动备份、独立恢复、行和权限对照。跨机恢复待验 |
+| B | Databases | 系统版 PostgreSQL 未发现实例，MySQL 发现一个运行中的原生实例，缺凭据未测连接。结果与 systemd 一致。28 版已在隔离的 PostgreSQL 18.7 实例验证停服自动备份、独立恢复、行和权限对照。112 版在同宿主第二个干净容器恢复数据和授权，跨机恢复待验 |
 | B | Squid | Ubuntu [隔离解析与真实流量](../../Tests/Server/run-squid-isolated-linux.sh) 200、403、407。LinuxUser 未登录 401，登录后 403。隔离进程重载、补偿和两处中断已验。34 版真实 PAM、Helper、systemd 重载、密钥缺失与三种回执重开通过。断电恢复待验 |
 | B | Tunnels | Ubuntu systemd 临时实例的真实 Helper IPC、服务换代与 A/B 流量切换通过。44 版已验真实 FRP 独立流量、显式卸载、保留配置和中断重试。46 版已验按实例授权、绑定和撤销。48 版验回环端口受审切换、补偿及 Core 强停回查。Windows SCM、外部后端与 Helper 掉电恢复待验 |
 | C | ProxyManager | 26 版系统服务已验缺密钥拒绝，双宿主已验加密订阅定义恢复与同源凭据重绑。桌面和 Android 已接入加密文件备份和恢复，43 版已验 Linux 系统版停服定时任务、在线接回及去重，原生文件选择器待验 |
@@ -768,3 +768,12 @@ Linux x64 Server 0.3.0-dev.stateless90 的 SHA-256 为 20220df1e0c9a8c17e3af7e38
 - Ubuntu 宿主从 108 升至 111，安装 ID 和 Docker、Squid、Nginx 主进程未变。升级前后清空检查通过，订阅定时器活动，到期执行器无重启。[登录态检查](../../Tests/Deployment/linux_system_authenticated.py) 的 15 项读取和 11 条观察路由交接、注销撤权通过。UFW 停用，SMB 未运行，Tailscale 无独立控制台时拒绝写入。
 - 普通 SSH 账号直接读取系统安装记录被拒绝。提权后运行桌面内嵌的只读脚本，版本、安装 ID、卸载脚本摘要与挂载范围一致，四项阻断标记均为否。两种卸载预检均在确认处输入 n，退出码为 0，Core、Guardian 和上述三个第三方服务的 PID 均未变。没有在宿主再执行删除。
 - Ubuntu bubblewrap 18 项、Linux 预览 18 项、模拟挂载表四组与桌面 128 种选项组合通过。预览只检查锁文件元数据，是否持锁仍由卸载器判定。没有验证其他挂载命名空间、远程桌面完整交互或真实数据库恢复。
+
+## 112 版 PostgreSQL 备份配置与独立恢复演练
+
+Linux x64 112 版 SHA-256 为 55e00a96e6877887b3b19a5ec6e2baa94d15b2d86fb95f5aa8fd61ae42f97f3b。改动涉及 Helper，使用完整包内的 Server 和 Helper 在 Ubuntu 26.04 宿主的专用容器中检验。宿主不安装 PostgreSQL。
+
+- 首次在私有 systemd 容器安装签名软件包 18.7-0ubuntu0.26.04.1，初始化后无法读取数据库进程路径。停库后以独立 PID、断网、容器内 SYS_PTRACE 重新启动快照，核对进程路径，经原操作恢复完成。在线调度 8 项、Windows 上 PostgreSQL 60 项、Server 自动化 25 项和观察权限回归通过。
+- [离线验收](../../Tests/PostgreSql/native-offline-backup-smoke.py) 核对 Core 在线让出执行权、停服备份与重复执行不再派发。Helper 从备份复制数据与配置，核对实际配置、HBA、ident、私有套接字和无 TCP 监听，重启 Core 后 SQLite 的单条完成记录与 Helper 操作号和摘要匹配。
+- [第二个系统根](../../Tests/PostgreSql/native-clean-root-smoke.sh) 自初始化前的干净快照安装同版软件包后断网，无源集群、外部挂载、Core 或 Helper。只经本机管道传入这一次合成备份及其清单。核验逐文件摘要和页校验和后独立启动，表值 28、测试角色有 SELECT，源实例为 99 且已撤销该权限。两容器在同一宿主，未验证跨物理机传输、加密迁移、密钥重绑定或远程 TLS。
+- 源容器恢复前分别改动备份的 HBA、自动配置和清单，均拒绝，原数据库在线且无待决事务。复原字节后真实恢复停在 RestoreDispatched，原数据、待切换目录和三份备份保留，数据库未运行。该容器从镜像继承原数据目录，同一 overlayfs 下对镜像内测试夹具目录执行改名返回 EXDEV。此轮原地切换未通过。

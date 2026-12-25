@@ -160,12 +160,26 @@ public static partial class PrivilegedOperationExecutor
         if(!full.StartsWith(scope,StringComparison.Ordinal)||full==scope.TrimEnd('/'))throw new PgFailure("database.path_untrusted");
         PgNoLinks(full);if(!Directory.Exists(full))return;PgTreeFiles(full);Directory.Delete(full,true);LinuxDirectorySync.Flush(Path.GetDirectoryName(full)!);
     }
-    private static async Task PgStartPrivate(PgLedger l,string? data=null,string? socket=null)
+    private static Task PgStartPrivate(PgLedger l, string? data = null)
     {
-        var plan=PostgreSqlInitializationPlanner.Create(l.Instance!.Value, l.Port, PgMajor(l));data??=plan.DataDirectory;socket??=plan.SocketDirectory;
-        await PgRun("/usr/bin/install",["-d","-m","700","-o","postgres","-g","postgres",socket]);
-        await PgRun("/usr/sbin/runuser",["-u","postgres","--",PgBin(l, "pg_ctl"),"-D",data,"-l",data+"/rk-maintenance.log","-o",
-            "-c config_file="+plan.ConfigurationDirectory+"/postgresql.conf -c data_directory="+data+" -c listen_addresses='' -c unix_socket_directories="+socket+" -c unix_socket_permissions=0700 -c external_pid_file="+data+"/rk-maintenance.pid","-w","start"]);
+        var plan = PostgreSqlInitializationPlanner.Create(l.Instance!.Value, l.Port, PgMajor(l));
+        return PgStartPrivateCluster(l, data == null ? plan : plan with { DataDirectory = data }, trial: false);
+    }
+
+    private static async Task PgStartPrivateCluster(PgLedger l, PostgreSqlInitialization plan, bool trial)
+    {
+        var data = plan.DataDirectory;
+        var socket = plan.SocketDirectory;
+        var config = plan.ConfigurationDirectory;
+        // Debian cluster configuration embeds absolute HBA and ident paths. A trial must
+        // exercise the backup files, with no TCP listener or host TLS key dependency.
+        var options = $"-c config_file={config}/postgresql.conf -c data_directory={data} -c listen_addresses='' " +
+                      $"-c unix_socket_directories={socket} -c unix_socket_permissions=0700 -c external_pid_file={data}/rk-maintenance.pid";
+        if (trial)
+            options += $" -c hba_file={config}/pg_hba.conf -c ident_file={config}/pg_ident.conf -c ssl=off";
+        await PgRun("/usr/bin/install", ["-d", "-m", "700", "-o", "postgres", "-g", "postgres", socket]);
+        await PgRun("/usr/sbin/runuser", ["-u", "postgres", "--", PgBin(l, "pg_ctl"), "-D", data,
+            "-l", data + "/rk-maintenance.log", "-o", options, "-w", "start"]);
     }
     private static async Task<string> PgPrivateSql(PgLedger l,string socket,string db,string sql)=>
         (await PgRun("/usr/sbin/runuser",["-u","postgres","--",PgBin(l, "psql"),"-XqAtw","-v","ON_ERROR_STOP=1","-h",socket,"-p",l.Port.ToString(),"-d",db],input:sql)).Output.Trim();
@@ -179,12 +193,22 @@ public static partial class PrivilegedOperationExecutor
         var check=Path.GetDirectoryName(plan.DataDirectory)!+"/verify-"+id.ToString("N");var data=check+"/data";var socket="/run/postgresql/rkb"+id.ToString("N");
         if(Directory.Exists(check)) { await PgStopCopy(data);PgDeleteOwnedTree(check,Path.GetDirectoryName(plan.DataDirectory)!); }
         await PgRun("/usr/bin/install",["-d","-m","700","-o","postgres","-g","postgres",check]);
-        await PgRun("/usr/bin/cp",["-a","--reflink=auto",PgBackupPath(l,id)+"/data",data],minutes:10);
+        var config = check + "/config";
+        var trial = plan with { DataDirectory = data, ConfigurationDirectory = config, SocketDirectory = socket };
         try
         {
+            await PgRun("/usr/bin/cp", ["-a", "--reflink=auto", PgBackupPath(l, id) + "/data", data], minutes: 10);
+            await PgRun("/usr/bin/cp", ["-a", PgBackupPath(l, id) + "/config", config]);
+            if (PgConfigurationHash(trial) != l.ConfigurationHash)
+                throw new PgFailure("database.backup_changed");
             await PgRun("/usr/sbin/runuser",["-u","postgres","--",PgBin(l, "pg_checksums"),"--check","-D",data],minutes:10);
-            await PgStartPrivate(l,data,socket);
-            if(await PgPrivateSql(l,socket,"postgres","SELECT current_setting('listen_addresses')||'|'||current_setting('data_directory');")!="|"+data)throw new PgFailure("database.backup_unverified");
+            await PgStartPrivateCluster(l, trial, trial: true);
+            const string settings = "SELECT current_setting('listen_addresses'),current_setting('data_directory')," +
+                "current_setting('config_file'),current_setting('hba_file'),current_setting('ident_file')," +
+                "current_setting('unix_socket_directories'),current_setting('ssl');";
+            var expected = $"|{data}|{config}/postgresql.conf|{config}/pg_hba.conf|{config}/pg_ident.conf|{socket}|off";
+            if (await PgPrivateSql(l, socket, "postgres", settings) != expected)
+                throw new PgFailure("database.backup_unverified");
             foreach(var db in l.Databases)await PgVerifyDatabase(l,db,(database,sql)=>PgPrivateSql(l,socket,database,sql));
             foreach(var database in l.Databases.Select(x=>x.Name).Prepend("postgres").Append("template1"))
                 await PgPrivateSql(l,socket,database,"SET default_transaction_read_only=on; SELECT format('SELECT count(*) FROM %I.%I;',n.nspname,c.relname) FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE c.relkind='r' AND n.nspname NOT IN ('pg_catalog','information_schema') AND n.nspname NOT LIKE 'pg_toast%' ORDER BY n.nspname,c.relname;\n\\gexec\n");
@@ -201,11 +225,16 @@ public static partial class PrivilegedOperationExecutor
         await PgRun("/usr/bin/cp",["-a","--reflink=auto",plan.DataDirectory,root+"/data"],minutes:10);
         await PgRun("/usr/bin/cp",["-a",plan.ConfigurationDirectory,root+"/config"]);
         var manifest=new PgBackupManifest(l.Instance!.Value,l.Package!.Version,l,PgTreeFiles(root+"/data"),PgTreeFiles(root+"/config"));
-        PgAtomic(root+"/manifest.json",JsonSerializer.SerializeToUtf8Bytes(manifest,PgJson));
+        var manifestBytes = JsonSerializer.SerializeToUtf8Bytes(manifest, PgJson);
+        PgAtomic(root + "/manifest.json", manifestBytes);
         await PgRun("/usr/bin/sync",["-f",root]);
         if(verify)await PgVerifyBackupCopy(l,id);
-        var record=new PostgreSqlBackup(id,l.Package.Version,DateTimeOffset.UtcNow,PgFileHash(root+"/manifest.json"),verify,l.Pending!.Request.Maintenance?.Action==PostgreSqlMaintenanceAction.ScheduledBackup);
-        l=l with { Backups=[..(l.Backups??[]).Where(x=>x.Id!=id),record] };PgWrite(l);return l;
+        var record = new PostgreSqlBackup(id, l.Package.Version, DateTimeOffset.UtcNow, PgHash(manifestBytes), verify,
+            l.Pending!.Request.Maintenance?.Action == PostgreSqlMaintenanceAction.ScheduledBackup);
+        l = l with { Backups = [..(l.Backups ?? []).Where(x => x.Id != id), record] };
+        PgReadBackup(l, id, requireVerified: verify);
+        PgWrite(l);
+        return l;
     }
     private static async Task PgCheckMaintenanceScope(PgLedger l)
     {
@@ -320,6 +349,7 @@ public static partial class PrivilegedOperationExecutor
                     {
                         PgReadBackup(l,l.Pending!.Id,requireVerified:false);
                         await PgVerifyBackupCopy(l,l.Pending!.Id);
+                        PgReadBackup(l, l.Pending!.Id, requireVerified: false);
                         await PgCheckMaintenanceScope(l);
                         l=l with {Backups=l.Backups!.Select(x=>x.Id==l.Pending!.Id?x with {RestoreVerified=true}:x).ToArray()};PgWrite(l);
                     }

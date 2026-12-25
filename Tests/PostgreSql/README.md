@@ -29,7 +29,16 @@ python3 /opt/native-helper-smoke.py /opt/acceptance/RelaxKonOS.PostgreSql.Tests 
 python3 /opt/native-offline-backup-smoke.py
 ```
 
-The offline test creates a disposable sample table and a grant. It starts Core and Helper, checks exclusive ownership, stops Core, grants downtime, runs the shipped backup command twice and starts an independent restored cluster without TCP. It changes only the fixture's source row and privilege after backup and requires both to differ from the recovered copy. Reopened SQLite must contain exactly the Helper's operation and manifest digest. Destroy the fixture after testing.
+The offline test creates a disposable sample table and a grant. It starts Core and Helper, checks exclusive ownership, stops Core, grants downtime, runs the shipped backup command twice and starts an independent restored cluster without TCP. It changes only the fixture's source row and privilege after backup and requires both to differ from the recovered copy. Reopened SQLite must contain exactly the Helper's operation and manifest digest. Both the release Helper and the independent trial use the backed-up main configuration, HBA and ident files, and verify the active paths via SQL. The trial also compares both trees to the receipt-bound manifest and checks the exact installed package.
+
+For a second-root trial on Ubuntu 26.04, prepare a **second disposable DB-02 container** from a clean root before source initialization. Install the same exact PostgreSQL 18 package without a default cluster. Use a separate PID namespace and no mounts, ports, external network or privileged mode on either container. Put the same marker and offline Python script on both. Keep the second root free of Server, Helper, database state and cluster configuration. Run on the Docker host with the two full container IDs. Use only trusted synthetic fixtures. This streams one unencrypted physical copy and its private manifest between local containers, never to a client or persistent host directory. The copy contains database secrets.
+
+```sh
+bash Tests/PostgreSql/native-clean-root-smoke.sh "$source_id" "$target_id"
+docker exec "$source_id" python3 -I /opt/native-offline-backup-smoke.py --exercise-restore
+```
+
+The final command deliberately alters each of three backup files in turn on the disposable source, restores the original bytes after each refusal and asks Helper to replace the disposable database with the exact automatic backup. Run once after completing the trials. Destroy both containers and their test images after testing. This does not exercise cross-install credential migration, encrypted transport or remote TLS.
 
 ## DB-02 product-path checks
 
