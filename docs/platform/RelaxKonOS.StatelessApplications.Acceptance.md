@@ -736,3 +736,10 @@ Linux x64 Server 0.3.0-dev.stateless90 的 SHA-256 为 20220df1e0c9a8c17e3af7e38
 - [私有 Docker 引擎](../../Tests/Server/container-interruption-live.py) 在 Ubuntu 隔离网络中登录后请求旧的服务器目录构建入口，返回 404。镜像归档往返、拉取、容器、网络和卷的中断与回查回归通过。宿主 Docker、Squid、Nginx、Server 和 Guardian 的主进程未变。
 - 服务端九组回归及模块驻留 244 项通过。构建上下文测试验证应用和操作标识决定路径、缺少 Dockerfile 及嵌套目录均拒绝。未对模板生成的归档执行真实镜像构建。105 版只用于隔离验证，未升级宿主。
 - Android [镜像归档](../../Client/RelaxKonOS.Client.Android/docs/features/DockerResources.md#镜像归档协议) 使用共享协议生成的合成样本和本机 HTTP 服务测试，Debug 单元测试 2035 项通过，仪器测试编译通过。未实测系统文档选择器和真实服务器间传输。
+
+## 106 版 Linux 挂载别名检查
+
+0.3.0-dev.stateless106 的 Linux x64 Server ZIP SHA-256 为 81242c23b33a217f34bb3b2015ec2bce4df4d5ef004d58e51a546653e6167153。改动在独立卸载脚本，使用完整安装包检查发行路径。
+
+- Ubuntu [隔离 systemd](../../Tests/Deployment/linux_system_guardian_live.py) 将 Server 数据目录绑定到包含空格的其他挂载点后，保留 Guardian 的清空请求在停止服务和写入分离标记前以 66 退出。卸载挂载点后，正常保留和清空、重装与原执行器重新连接均通过。宿主服务 PID 保持。
+- LinuxUser 首次 PAM 登录及 Guardian 离线事件通过，首次保留卸载失败。只读复查定位到两个 nsfs 挂载，来源为内核命名空间标识，106 版误当成相对路径拒绝。该版未部署到宿主。

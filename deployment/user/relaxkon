@@ -306,7 +306,12 @@ def check_mount_scope(lines, roots, verify):
     for line in lines:
         fields = line.split()
         verify(len(fields) >= 10 and "-" in fields[6:] and re.fullmatch(r"\d+:\d+", fields[2]))
-        table.append((fields[2], decode(fields[3]), decode(fields[4])))
+        # nsfs names an in-kernel namespace rather than a directory. Its
+        # destination is still a mount and must participate in the target check.
+        separator = fields.index("-", 6)
+        verify(separator + 3 < len(fields))
+        namespace = fields[separator + 1] == "nsfs" and re.fullmatch(r"[a-z]+:\[[0-9]+\]", fields[3])
+        table.append((fields[2], None if namespace else decode(fields[3]), decode(fields[4])))
     verify(any(point == "/" for _, _, point in table))
     for target in roots:
         verify(target.startswith("/") and target != "/" and os.path.normpath(target) == target)
@@ -314,9 +319,10 @@ def check_mount_scope(lines, roots, verify):
         parents = [row for row in table if inside(target, row[2])]
         device, source, point = max(parents, key=lambda row: len(row[2]))
         verify(sum(row[2] == point for row in parents) == 1)
+        verify(source is not None)
         physical = os.path.join(source, os.path.relpath(target, point))
         for other, origin, destination in table:
-            if device != other or inside(target, destination):
+            if origin is None or device != other or inside(target, destination):
                 continue
             verify(not inside(origin, physical) and not inside(physical, origin))
 with open("/proc/self/mountinfo", encoding="utf-8") as mounts:

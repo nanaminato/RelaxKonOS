@@ -48,6 +48,14 @@ class MountScope(unittest.TestCase):
         self.check(base + [mount("/other", "/var/data/mounted", "8:4")])
         self.check(base + [mount("/other", "/var", "8:4")])
 
+    def test_kernel_namespace_is_not_a_directory(self):
+        root = mount("/", "/")
+        ns = "5 2 0:4 net:[123] /run/netns/test rw - nsfs nsfs rw"
+        self.check([root, ns], True)
+        self.check([root, ns.replace("/run/netns/test", "/var/data/test")])
+        self.check([root, ns.replace("net:[123]", "invalid")])
+        self.check([root, ns.replace("- nsfs", "- ext4")])
+
     def test_unknown_namespace(self):
         self.check([])
         self.check([mount("/", "/"), "malformed"])
