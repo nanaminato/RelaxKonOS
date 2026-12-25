@@ -248,7 +248,8 @@ internal sealed class LocalWindowsEvidenceReader : IUninstallEvidenceReader
             return false;
         }
         Finding DataBlocker() => Observe("uninstall.ownership.unknown", () =>
-            DirectoryAt(Path.Combine(data, "databases")) ||
+            Attributes(Path.Combine(data, "databases"), allowLeafLink: true) != null ||
+            Attributes(Path.Combine(data, @"server\databases"), allowLeafLink: true) != null ||
             Attributes(Path.Combine(data, "managed-mihomo")) != null ||
             Attributes(Path.Combine(data, @"Proxy\state\inbound\proxy-server.protected")) != null ||
             Attributes(Path.Combine(data, @"Proxy\state\inbound\proxy-server.protected.staged")) != null ||

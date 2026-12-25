@@ -9,7 +9,6 @@ param(
     [switch] $RemoveData,
     [string] $RemoveComponents = '',
     [switch] $KeepGuardian,
-    [switch] $AllowNestedDataPurge,
     # Deleting data is irreversible, so it requires an explicit second confirmation from the caller
     # in addition to -RemoveData.
     [switch] $ConfirmRemoveData,
@@ -51,7 +50,6 @@ if ($Mode -eq 'windowsSystem' -and -not (Test-Administrator)) {
     if ($RemoveComponents) { $elevationArguments += @('-RemoveComponents', (Quote-Argument $RemoveComponents)) }
     if ($RemoveData) { $elevationArguments += '-RemoveData' }
     if ($KeepGuardian) { $elevationArguments += '-KeepGuardian' }
-    if ($AllowNestedDataPurge) { $elevationArguments += '-AllowNestedDataPurge' }
     if ($ConfirmRemoveData) { $elevationArguments += '-ConfirmRemoveData' }
     if ($ExpectedInstallationId) { $elevationArguments += @('-ExpectedInstallationId', $ExpectedInstallationId) }
     if ($NonInteractive) { $elevationArguments += '-NonInteractive' }
@@ -231,16 +229,16 @@ if ($RemoveData -and -not $ConfirmRemoveData) { throw $Text.dataConfirm }
 if ($RemoveData -and (Test-Path -LiteralPath $DataRoot) -and -not $state) {
     throw "Refusing to remove data without an install-state.json file: $DataRoot"
 }
-function Assert-PurgeSafety {
-    if (-not $RemoveData) { return }
-    $server = Join-Path $activePayload 'server\RelaxKonOS.Server.exe'
-    $result = & $server 'check-data-purge' (Join-Path $DataRoot 'server')
-    if ($LASTEXITCODE -ne 0 -or @($result).Count -ne 1 -or "$result" -cne 'purge-check-ok') {
-        throw 'Pending operations or unreadable host database. Data was preserved.'
+function Assert-PurgePaths {
+    foreach ($base in @($DataRoot, (Join-Path $DataRoot 'server'))) {
+        $attributes = [IO.File]::GetAttributes($base)
+        if (($attributes -band [IO.FileAttributes]::ReparsePoint) -or -not ($attributes -band [IO.FileAttributes]::Directory)) {
+            throw 'Refusing to clear an unverified platform data directory.'
+        }
+        if ([IO.Directory]::GetFileSystemEntries($base, 'databases').Length -gt 0) {
+            throw 'Refusing to remove platform data while retained database storage is nested inside DataRoot.'
+        }
     }
-}
-if ($RemoveData) {
-    Assert-PurgeSafety
     foreach ($relativeJournal in @('server\deployment\pending-transaction.json', 'deployment\pending-transaction.json', 'server\tunnels\frpc-publication.journal.json')) {
         $journalPath = Join-Path $DataRoot $relativeJournal
         if (Test-Path -LiteralPath $journalPath) {
@@ -261,10 +259,17 @@ if ($RemoveData) {
             throw 'Refusing to remove platform data containing retained Mihomo files.'
         }
     }
-    if (-not $AllowNestedDataPurge -and (Test-Path -LiteralPath (Join-Path $DataRoot 'databases') -PathType Container)) {
-        throw "Refusing to remove platform data while retained database directory is nested inside DataRoot: $(Join-Path $DataRoot 'databases')"
+}
+function Assert-PurgeSafety {
+    if (-not $RemoveData) { return }
+    Assert-PurgePaths
+    $server = Join-Path $activePayload 'server\RelaxKonOS.Server.exe'
+    $result = & $server 'check-data-purge' (Join-Path $DataRoot 'server')
+    if ($LASTEXITCODE -ne 0 -or @($result).Count -ne 1 -or "$result" -cne 'purge-check-ok') {
+        throw 'Pending operations or unreadable host database. Data was preserved.'
     }
 }
+if ($RemoveData) { Assert-PurgeSafety }
 
 if (-not $NonInteractive) {
     Write-Host "`n$($Text.title)" -ForegroundColor Cyan
@@ -436,6 +441,7 @@ elseif (Test-Path -LiteralPath $InstallRoot) {
 
 if ($RemoveData -and (Test-Path -LiteralPath $DataRoot)) {
     if ($NonInteractive -or $PSCmdlet.ShouldProcess($DataRoot, 'Remove RelaxKonOS data')) {
+        Assert-PurgePaths
         if ($KeepGuardian) { Remove-PlatformChildren $DataRoot 'guardian' }
         else { Remove-Item -LiteralPath $DataRoot -Recurse -Force }
         Write-Host $Text.dataRemoved -ForegroundColor Green

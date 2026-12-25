@@ -614,3 +614,11 @@ Linux x64 0.3.0-dev.stateless86 包 SHA-256 为 a6dc00cc15666a5e9ab2de4dff6b06d6
 - 私有 systemd 中保留环境变量指定的其他数据根和 FRP 清单，在卸载脚本中只选择 mihomo 并清空测试平台。外部回执仅含 mihomo，检查成功，未写额外数据根。此场景没有安装 Mihomo，仅验证残留检查和组件隔离。Windows 的显式选择、失败后保留、成功回执与目录联接保留测试使用独立目录和模拟维护调用。
 - 桌面 ServerCenter 128 组选择和摘要核对通过。Windows 本机卸载弹窗切换至清空后刷新两次仍显示不清理组件，未自动确认或产生操作编号，取消检查两次后仍保持未确认。服务端 15 组非空显式选择、非法输入、P5 计划与宿主存储测试通过。
 - Ubuntu 宿主按原安装 ID 从 84 升级至 86，未选择清理任何宿主组件。清空预检、订阅定时器、到期执行器、15 项登录检查和 11 项跨设备权限核对通过，原 Nginx、Squid、Docker 主进程未变。未验证 Windows 虚拟机的完整 86 版卸载，未验证模块进入恢复模式时的拒绝分支。
+
+## 87 版 Windows 嵌套数据库保护
+
+Windows x64 包 0.3.0-dev.stateless87 的 SHA-256 为 17117adc89a673fb0950135da2156a234ebdc318fb636b3c0441e0627b79b7c6。核对 ZIP 中的卸载器、Server EXE 和主程序集与待测发布目录逐字节一致。卸载器的 CRLF 版本 SHA-256 为 9303d30c5ea3bf0e5ec165058316bb2c968652118ad376280beb4391fa0d7f9b，桌面同步核对 LF 和 CRLF 版本。
+
+- 使用 [预检脚本](../../Tests/Deployment/windows_purge_checks.py) 的 --bundle 参数指向该发行目录。独立临时目录中验证了数据根的 databases 和 server/databases 两个位置。保留时放行，清空时拒绝，原文件字节不变。移走测试目录后清空预检恢复通过。旧跳过参数已移除。七类 Docker 未决记录、缺失和损坏的数据库、维护入口五种非法调用均通过。
+- Windows 预览本机读取和标准输入 PowerShell 脚本识别两个位置，128 组组合、安装与卸载弹窗回归通过。另行验证保留重装的目录联接、模拟组件回执与 Guardian 交接。
+- 已扩展 [两种模式的虚拟机验收脚本](../../Tests/Deployment/WindowsStatelessAcceptance.ps1)。本轮虚拟机 SSH 超时，未执行该版本整机卸载。预检无权证明实际停服时序或最终删除期间不存在外部并发更改。

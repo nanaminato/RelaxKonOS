@@ -1,16 +1,25 @@
 """Windows PowerShell + built apphost. Exercise preflight and invalid CLI arguments only, never the uninstaller."""
+import argparse
 from contextlib import contextmanager
-from pathlib import Path
-import time
 import os
+from pathlib import Path
 import shutil
 import sqlite3
 import subprocess
 import tempfile
+import time
 
 repository = Path(__file__).resolve().parents[2]
 build = repository / 'RelaxKonOS.Server/bin/Debug/net10.0'
 bootstrap = repository / 'deployment/bootstrap/Uninstall-RelaxKonOS.ps1'
+parser = argparse.ArgumentParser()
+parser.add_argument('--bundle', type=Path, help='Root of a trusted Windows Server build from this checkout.')
+bundle = parser.parse_args().bundle
+if bundle:
+    build = bundle.resolve()/'payload/windows/server'
+    engine = bundle.resolve()/'deployment/bootstrap/Uninstall-RelaxKonOS.ps1'
+    assert engine.read_bytes() == bootstrap.read_bytes(), "Uninstall engine differs from this checkout"
+    bootstrap = engine
 assert (build / 'RelaxKonOS.Server.exe').is_file(), 'Build RelaxKonOS.Server first.'
 
 script = r"""
@@ -20,14 +29,17 @@ $parser = [Management.Automation.Language.Parser]
 $ast = $parser::ParseFile($env:RK_TEST_BOOTSTRAP, [ref]$tokens, [ref]$errors)
 if ($errors.Count) { throw 'Invalid uninstall script' }
 $guard = @($ast.FindAll({param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and
-    $n.Name -eq 'Assert-PurgeSafety'}, $false))
-if ($guard.Count -ne 1) { throw 'Expected a single purge gate.' }
-. ([scriptblock]::Create($guard[0].Extent.Text))
+    $n.Name -in @('Assert-PurgeSafety','Assert-PurgePaths')}, $false))
+if ($guard.Count -ne 2 -or $ast.ParamBlock.Parameters.Name.VariablePath.UserPath -contains 'AllowNestedDataPurge') {
+    throw 'Missing purge gate or unsafe override.'
+}
+foreach ($function in $guard) { . ([scriptblock]::Create($function.Extent.Text)) }
 $activePayload = (Get-Location).Path
 $DataRoot = Join-Path $activePayload 'data'
 $RemoveData = $env:RK_TEST_PURGE -eq 'true'
 try { Assert-PurgeSafety }
 catch {
+    if ($_.Exception.Message -like '*retained database storage*') { exit 67 }
     if ($_.Exception.Message -like 'Pending operations or unreadable host database.*') { exit 66 }
     throw
 }
@@ -107,6 +119,18 @@ with isolated_payload() as temporary:
             CREATE TABLE webserver_operations(completed_at);
         """)
         verify(True, 0)
+        for folder in (root/'data', server):
+            nested = folder/'databases'
+            nested.mkdir()
+            sentinel = nested/'retained'
+            sentinel.write_bytes(b'retained')
+            verify(False, 0)
+            verify(True, 67)
+            assert sentinel.read_bytes() == b'retained'
+            sentinel.unlink()
+            nested.rmdir()
+            verify(True, 0)
+        print('PASS both retained database locations rejected purge and retained their original bytes')
         for kind in ("compose", "container", "network", "network_creation", "volume", "image", "image_pull"):
             table = f"docker_{kind}_operations"
             db.execute(f"INSERT INTO {table} VALUES(1)")

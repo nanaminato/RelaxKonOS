@@ -75,6 +75,12 @@ internal static class WindowsPreviewChannelChecks
         Check((await Probe(binding))?.DataBlocked == Finding.Present);
         Directory.Delete(database + "-wal");
         using var wal = File.Open(database + "-wal", FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None);
+        foreach (var basis in new[] { dataRoot, storage.FullName })
+        {
+            var nested = Directory.CreateDirectory(Path.Combine(basis, "databases"));
+            Check((await Probe(binding))?.DataBlocked == Finding.Present);
+            nested.Delete();
+        }
         var inbound = Directory.CreateDirectory(Path.Combine(dataRoot, @"Proxy\state\inbound"));
         var ledger = Path.Combine(inbound.FullName, "proxy-server.protected");
         File.WriteAllText(ledger, "fixture");

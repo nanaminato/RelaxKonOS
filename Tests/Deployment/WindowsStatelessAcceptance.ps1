@@ -317,6 +317,13 @@ New-Item -ItemType Directory -Path (Split-Path -Parent $journal) -Force | Out-Nu
 New-Item -ItemType File -Path $journal -Value '{}' | Out-Null
 Assert-Blocked @{RemoveData=$true;ConfirmRemoveData=$true} '*unresolved transaction*'
 Remove-Item -LiteralPath $journal
+foreach ($relative in @('databases','server\databases')) {
+    $nested = Join-Path $data $relative
+    New-Item -ItemType Directory -Path $nested -ErrorAction Stop | Out-Null
+    try {
+        Assert-Blocked @{RemoveData=$true;ConfirmRemoveData=$true} '*retained database storage*'
+    } finally { [IO.Directory]::Delete($nested, $false) }
+}
 if (-not $personal) {
     # A disabled service pointing at a nonexistent fixture binary cannot launch anything.
     $fixture = 'RelaxKonOSComponent-SingBox-' + [guid]::NewGuid().ToString('N').Substring(0,12).ToUpperInvariant()

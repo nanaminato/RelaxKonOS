@@ -146,7 +146,8 @@ function Get-Blockers {
         } catch { $busy = $null }
     }
     try {
-        $blocked = (Get-Entry "$data\databases") -eq 'directory' -or
+        $blocked = $null -ne (Get-Entry "$data\databases" $true) -or
+            $null -ne (Get-Entry "$data\server\databases" $true) -or
             $null -ne (Get-Entry "$data\managed-mihomo") -or
             $null -ne (Get-Entry "$data\Proxy\state\inbound\proxy-server.protected") -or
             $null -ne (Get-Entry "$data\Proxy\state\inbound\proxy-server.protected.staged") -or

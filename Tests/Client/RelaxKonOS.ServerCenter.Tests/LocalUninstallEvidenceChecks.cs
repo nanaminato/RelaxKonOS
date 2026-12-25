@@ -61,6 +61,12 @@ internal static class LocalUninstallEvidenceChecks
             Check((await reader.ReadAsync(target, default)).DataBlocked == Finding.Present);
             File.Delete(path);
         }
+        foreach (var basis in new[] { data, server.FullName })
+        {
+            var nested = Directory.CreateDirectory(Path.Combine(basis, "databases"));
+            Check((await reader.ReadAsync(target, default)).DataBlocked == Finding.Present);
+            nested.Delete();
+        }
         File.Move(db, db + ".saved");
         Check((await reader.ReadAsync(target, default)).DataBlocked == Finding.Present);
         Directory.CreateDirectory(db);
