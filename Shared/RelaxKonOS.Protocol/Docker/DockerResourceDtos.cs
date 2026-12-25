@@ -70,7 +70,7 @@ public sealed record DockerContainerCreateRequest(
     string? RestartPolicy = null,
     IReadOnlyList<string>? Labels = null,
     DockerContainerResourceOptions? Resources = null);
-public sealed record DockerNetworkCreateRequest(string Name, string Driver = "bridge", bool Confirmed = false);
+public sealed record DockerNetworkCreateRequest(string Name, string Driver);
 /// <summary>Structured named-volume creation. Labels let higher-level domains prove ownership before
 /// changing or deleting a volume.</summary>
 public sealed record DockerVolumeCreateRequest(

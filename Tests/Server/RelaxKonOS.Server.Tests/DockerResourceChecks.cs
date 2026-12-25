@@ -73,6 +73,21 @@ internal static class DockerResourceChecks
             !acknowledged.CanVerify(beforeRename) && !acknowledged.CanVerify(null),
             "Recovery requires a durable Engine acknowledgement and matching native postcondition.");
         VerifyNetwork(id);
+        var creation = new DockerNetworkCreateRequest("demo", "bridge");
+        var slot = new NetworkCreationSnapshot("demo", "demo", "bridge", true, "rev");
+        var created = slot with { Id = id, Vacant = false };
+        var proof = new DockerChangeRecord<DockerNetworkCreateRequest, NetworkCreationSnapshot>(
+            Guid.NewGuid(), "owner", "target", "request", slot, creation, DateTimeOffset.UtcNow, "acknowledged", null, id);
+        TestAssert.Assert(NetworkCreationSnapshot.Valid(creation) &&
+            !NetworkCreationSnapshot.Valid(creation with { Name = "RELAXKONOS-CA-test" }) &&
+            !NetworkCreationSnapshot.Valid(creation with { Driver = "unknown" }) &&
+            !NetworkCreationSnapshot.Valid(creation with { Name = "bridge" }) &&
+            !created.Matches(creation) && slot.Matches(creation) && proof.CanVerify(created) &&
+            !(proof with { Phase = "dispatching" }).CanVerify(created) &&
+            !(proof with { CreatedId = null }).CanVerify(created) &&
+            !proof.CanVerify(created with { Id = new string('f', 64) }) &&
+            !proof.CanVerify(created with { Driver = "overlay" }) && !proof.CanVerify(slot),
+            "Network creation requires a vacant name and a matching Engine-assigned ID after acknowledgement.");
         var imageId = "sha256:" + new string('a', 64);
         TestAssert.Assert(DockerCliEngineService.IsImageId(imageId) && !DockerCliEngineService.IsImageId("sha256:" + new string('a', 63))
             && !DockerCliEngineService.IsImageId("sha256:" + new string('z', 64)) && !DockerCliEngineService.IsImageId("--force"), "Full image IDs must validate as current Engine identities.");

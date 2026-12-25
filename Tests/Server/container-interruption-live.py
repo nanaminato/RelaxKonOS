@@ -124,6 +124,64 @@ def check_pending():
                                                  (name, cid, operation, original['review']['reviewId']))
 
 
+def network_creation(replace):
+    global core
+    path = 'docker/network-creations/'
+    target = dict(name='interrupted' if replace else 'reviewed', driver='bridge')
+    api('docker/networks', dict(target, confirmed=True), expected=405)
+    api(path+'review', dict(target, driver='unknown'), expected=400)
+    api(path+'review', dict(target, name='relaxkonos-ca-test'), expected=400)
+    api(path+'review', dict(target, name='owned'), expected=409)
+    first = api(path+'review', target)
+    assert first['change'] == target
+    other = docker('network', 'create', '--internal', 'new-network')
+    api(path+'apply', dict(confirmed=True, review=first), expected=409)
+    proof = api(path+'review', target)
+    assert proof['revision'] != first['revision']
+    query = path+'operations/'+proof['operationId']
+    original = dict(confirmed=True, review=proof)
+    api(path+'apply', dict(original, confirmed=False), expected=400)
+    api(path+'apply', dict(original, review=dict(proof, change=dict(target, name='other'))), expected=409)
+    with sqlite3.connect(data/'relaxkonos.db') as db:
+        db.execute("""CREATE TRIGGER block_creation BEFORE UPDATE ON docker_network_creation_operations
+                      WHEN NEW.pending=0 BEGIN SELECT RAISE(ABORT, 'fixture terminal write fault'); END""")
+    db.close()
+    api(path+'apply', original, expected=503)
+    native = docker('network', 'inspect', target['name'], '--format', '{{.Id}}')
+    assert len(native) == 64
+    core.kill()
+    core.wait(timeout=10)
+    with sqlite3.connect(data/'relaxkonos.db') as db:
+        db.execute('DROP TRIGGER block_creation')
+        pending, blob = db.execute("SELECT pending,protected_record FROM docker_network_creation_operations WHERE operation_id=?",
+                                   (uuid.UUID(proof['operationId']).hex,)).fetchone()
+        assert pending == 1 and all(value.encode() not in blob for value in (native, target['name'], proof['reviewId']))
+    db.close()
+    assert purge_status() == 66
+    check_disabled_blocked()
+    if replace:
+        docker('network', 'rm', native)
+        replacement = docker('network', 'create', '--internal', target['name'])
+        assert replacement != native
+    core = launch()
+    assert api(path+'apply', original)['phase'] == 'reconcile'
+    removal = 'docker/network-removals/'
+    if replace:
+        assert api(query)['phase'] == 'reconcile' and purge_status() == 66
+        assert docker('network', 'inspect', target['name'], '--format', '{{.Id}}') == replacement
+        print('PASS creation did not adopt same-name replacement after interruption')
+        return
+    delete = api(removal+'review', dict(target, networkId=native, scope='local'))
+    api(removal+'apply', dict(review=delete, confirmed=True), expected=409)
+    result = api(query)
+    assert result['phase'] == 'verified' and result['success'] and result['operationId'] == proof['operationId']
+    assert api(path+'apply', original) == result and purge_status() == 0
+    assert api(removal+'apply', dict(review=delete, confirmed=True))['success']
+    assert api(path+'apply', original) == result and target['name'] not in docker('network', 'ls', '--format', '{{.Name}}').splitlines()
+    docker('network', 'rm', other)
+    print('PASS creation review, inventory drift, protected assigned ID, pending removal guard, readback and replay')
+
+
 def private_resources():
     global core
     assert daemon is not None and daemon.poll() is None
@@ -221,6 +279,17 @@ def private_resources():
     assert docker('network', 'inspect', 'owned', '--format', '{{.Id}}') == network
     assert 'standalone' not in docker('network', 'ls', '--format', '{{.Name}}').splitlines()
     assert docker('volume', 'ls', '-q') == 'external-data' and not docker('ps', '-aq')
+    creations = 'docker/network-creations/'
+    valid = api(creations+'review', dict(name='confirmed', driver='bridge'))
+    approved = dict(confirmed=True, review=valid)
+    complete = api(creations+'apply', approved)
+    assert complete['success'] and complete['phase'] == 'verified'
+    assert api(creations+'apply', approved) == api(creations+'operations/'+valid['operationId']) == complete
+    assert docker('network', 'ls', '--format', '{{.Name}}').splitlines().count('confirmed') == 1
+    docker('network', 'rm', 'confirmed')
+    print('PASS normal network creation and duplicate delivery')
+    network_creation(False)
+    network_creation(True)
     print('PASS standalone deletion, short ID, alias, built-in network, protected volume/network, attachment and label guards')
 
 

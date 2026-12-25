@@ -105,7 +105,8 @@ internal static class DockerComposeHttpChecks
             "POST engine/restart", "POST containers",  "POST container-changes/review", "POST container-changes/apply",
             "GET container-changes/operations/" + Guid.NewGuid(),
             "POST images/pull", "DELETE images/id", "POST images/build", "POST images/import",
-            "POST networks", "POST volumes", "POST network-removals/review", "POST network-removals/apply",
+            "POST network-creations/review", "POST network-creations/apply",
+            "GET network-creations/operations/" + Guid.NewGuid(), "POST volumes", "POST network-removals/review", "POST network-removals/apply",
             "GET network-removals/operations/" + Guid.NewGuid(), "DELETE volumes/name?confirmed=true",
             "GET containers/alias", "GET containers/alias/logs", "GET networks/id", "GET volumes/name",
             "GET images/id/export", "GET proxy", "PUT proxy", "DELETE proxy", "GET stacks/fixture/definition",
@@ -125,7 +126,7 @@ internal static class DockerComposeHttpChecks
         using (var rename = await http.PutAsJsonAsync("containers/alias", new { name = "legacy" }, ct))
             TestAssert.Assert(rename.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.MethodNotAllowed,
                 "A direct rename endpoint remains reachable.");
-        foreach (var route in new[] { "containers/alias/stop", "stacks/deploy", "stacks/preview", "stacks/fixture/delete", "stacks/fixture/stop" })
+        foreach (var route in new[] { "networks", "containers/alias/stop", "stacks/deploy", "stacks/preview", "stacks/fixture/delete", "stacks/fixture/stop" })
             using (var retired = await http.PostAsJsonAsync(route, new { }, ct))
                 TestAssert.Assert(retired.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.MethodNotAllowed,
                     "An unreviewed stack route remains reachable.");

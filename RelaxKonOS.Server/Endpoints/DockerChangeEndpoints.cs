@@ -15,6 +15,8 @@ internal static class DockerChangeEndpoints
     {
         MapChanges<DockerContainerChange, ContainerSnapshot>(routes, authorize, DockerApiRoutes.ContainerReview,
             DockerApiRoutes.ContainerApply, DockerApiRoutes.ContainerOperation);
+        MapChanges<DockerNetworkCreateRequest, NetworkCreationSnapshot>(routes, authorize, DockerApiRoutes.NetworkCreationReview,
+            DockerApiRoutes.NetworkCreationApply, DockerApiRoutes.NetworkCreationOperation);
         MapChanges<DockerNetworkRemoval, NetworkSnapshot>(routes, authorize, DockerApiRoutes.NetworkReview,
             DockerApiRoutes.NetworkApply, DockerApiRoutes.NetworkOperation);
     }
@@ -101,14 +103,15 @@ internal static class DockerChangeEndpoints
                         DockerChangeProof<TChange>.Authorized(grant, commit.Review, Now()) && !ct.IsCancellationRequested)
                     {
                         phase = "reconcile";
-                        var status = await TSnapshot.DispatchAsync(engine, change!, token);
-                        if (status == TSnapshot.Accepted)
+                        var response = await TSnapshot.DispatchAsync(engine, change!, token);
+                        if (response.Status == TSnapshot.Accepted)
                         {
-                            record = record with { Phase = "acknowledged" };
+                            record = record with { Phase = "acknowledged", CreatedId = response.CreatedId };
                             if (!await journal.SaveAsync(record, CancellationToken.None)) return Conflict();
+                            if (record.CanVerify(await TSnapshot.InspectAsync(engine, grant, change!, token))) phase = "verified";
                         }
-                        if (status == TSnapshot.Accepted || status == System.Net.HttpStatusCode.Conflict)
-                            phase = before.DispatchPhase(change!, status, await TSnapshot.InspectAsync(engine, grant, change!, token));
+                        else if (response.Status == System.Net.HttpStatusCode.Conflict)
+                            phase = before.DispatchPhase(change!, response.Status, await TSnapshot.InspectAsync(engine, grant, change!, token));
                     }
                 }
                 catch (Exception e) when (e is HttpRequestException or IOException or TimeoutException or OperationCanceledException

@@ -11,8 +11,8 @@ internal sealed record ContainerSnapshot(string Id, string Name, string State, s
     public static HttpStatusCode Accepted => HttpStatusCode.NoContent;
     public static Task<ContainerSnapshot?> InspectAsync(LocalDockerInventoryReader engine, DockerReadGrant grant,
         DockerContainerChange change, CancellationToken ct) => engine.InspectAsync(grant, change.ContainerId, ct);
-    public static Task<HttpStatusCode> DispatchAsync(LocalDockerInventoryReader engine, DockerContainerChange change,
-        CancellationToken ct) => engine.DispatchAsync(change, ct);
+    public static async Task<DockerDispatch> DispatchAsync(LocalDockerInventoryReader engine, DockerContainerChange change,
+        CancellationToken ct) => new(await engine.DispatchAsync(change, ct));
 
     public static bool Valid(DockerContainerChange? change) =>
         change is { ContainerId.Length: 64, Name.Length: > 0 and <= 255 } &&

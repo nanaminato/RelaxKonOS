@@ -48,7 +48,7 @@ def api(route, payload=None, expected=200, method=None, expected_problem=None):
                        json.dumps(payload) if payload else None, headers)
         resp = client.getresponse()
         raw = resp.read(8388608)
-        if (route in ("tailscale/status", "tailscale/control") or route.startswith(("webservers/native", "docker/compose/projects/", "docker/container-changes/", "docker/network-removals/"))) and resp.status == 200:
+        if (route in ("tailscale/status", "tailscale/control") or route.startswith(("webservers/native", "docker/compose/projects/", "docker/container-changes/", "docker/network-removals/", "docker/network-creations/"))) and resp.status == 200:
             assert "no-store" in resp.getheader("Cache-Control", "").lower()
         if resp.status not in (expected if isinstance(expected, tuple) else (expected,)):
             raise RuntimeError(f"{route} status {resp.status}, expected {expected}")
@@ -97,10 +97,12 @@ if sys.argv[3:] == ["--docker-handover"]:
     import uuid
     missing = "rkabsent" + uuid.uuid4().hex
     invalid_action = "docker/container-changes/apply"
+    creation = "docker/network-creations/"
     network_path = "docker/network-removals/"
     operation = network_path+"operations/"+str(uuid.uuid4())
     api(invalid_action, expected=401, method="POST")
     api(network_path+"review", expected=401, method="POST")
+    api(creation+"review", expected=401, method="POST")
     first = sign_in("System acceptance observer")
     outstanding = {"first": first}
     try:
@@ -116,6 +118,9 @@ if sys.argv[3:] == ["--docker-handover"]:
         api(network_path+"review", expected=403, method="POST")
         api(network_path+"apply", expected=403, method="POST")
         api(operation, expected=403)
+        api(creation+"review", expected=403, method="POST")
+        api(creation+"apply", expected=403, method="POST")
+        api(creation+"operations/"+str(uuid.uuid4()), expected=403)
         api("docker/proxy", expected=403)
         api("docker/containers/" + missing, expected=403)
         api("docker/compose/projects/" + missing + "/stop/review", expected=403, method="POST")
@@ -129,6 +134,9 @@ if sys.argv[3:] == ["--docker-handover"]:
         api(network_path+"review", expected=403, method="POST")
         api(network_path+"apply", expected=403, method="POST")
         api(operation, expected=403)
+        api(creation+"review", expected=403, method="POST")
+        api(creation+"apply", expected=403, method="POST")
+        api(creation+"operations/"+str(uuid.uuid4()), expected=403)
         api("docker/proxy", expected=403)
         api("auth/logout", dict(refreshToken=observer["refreshToken"]), expected=204)
         del outstanding["first"]
@@ -136,6 +144,7 @@ if sys.argv[3:] == ["--docker-handover"]:
         print("PASS refreshed observer restricted and logout revoked native observation")
         token = second["accessToken"]
         api(operation, expected=404)
+        api(creation+"review", dict(name="bridge", driver="bridge"), expected=400)
         api(network_path+"review", dict(networkId="short", name="test", driver="bridge", scope="local"), expected=400)
         api("docker/containers/" + missing, expected=404)
         api("auth/logout", dict(refreshToken=second["refreshToken"]), expected=204)
@@ -540,6 +549,8 @@ for route in ("auth/me", "guardian/status", "event-alerts/alerts", "docker/inven
         full = subprocess.check_output(["docker", "network", "ls", "--no-trunc", "-q"], text=True, timeout=15)
         assert sorted(ids) == sorted(full.splitlines()) and all(re.fullmatch("[a-f0-9]{64}", key) for key in ids)
         api("docker/networks/invalid?confirmed=true", expected=405, method="DELETE")
+        api("docker/networks", dict(name="--invalid", driver="bridge"), expected=405)
+        api("docker/network-creations/review", dict(name="bridge", driver="bridge"), expected=400)
         api("docker/network-removals/review", dict(networkId="short", name="test", driver="bridge", scope="local"), expected=400)
         print("PASS Docker network full IDs, retired delete and short-ID rejection", flush=True)
         print("Docker counts", dict(observed), "CLI", dict(expected), flush=True)

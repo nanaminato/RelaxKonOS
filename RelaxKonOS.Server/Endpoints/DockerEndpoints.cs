@@ -42,8 +42,6 @@ public static class DockerEndpoints
         control.MapDelete("/images/{id}", (string id, [Microsoft.AspNetCore.Mvc.FromBody] DockerImageOperationRequest request, RelaxKonOS.Server.Docker.IDockerEngineService service, CancellationToken ct) => service.DeleteImageAsync(id, request, ct));
         group.MapGet("/networks", (RelaxKonOS.Server.Docker.IDockerEngineService service, CancellationToken ct) => ReadAsync(() => service.ListNetworksAsync(ct)));
         group.MapGet("/volumes", (RelaxKonOS.Server.Docker.IDockerEngineService service, CancellationToken ct) => ReadAsync(() => service.ListVolumesAsync(ct)));
-        control.MapPost("/networks", (DockerNetworkCreateRequest request, IDockerEngineService service, CancellationToken ct) =>
-            DockerApplicationResourcePolicy.CreateNetworkAsync(service, request, ct));
         control.MapGet("/networks/{id}", async (string id, RelaxKonOS.Server.Docker.IDockerEngineService service, CancellationToken ct) => await HandleAsync(async () => await service.GetNetworkAsync(id, ct) is { } details ? Results.Ok(details) : Results.NotFound()));
         control.MapPost("/volumes", (DockerVolumeCreateRequest request, IDockerEngineService service, CancellationToken ct) =>
             DockerApplicationResourcePolicy.CreateVolumeAsync(service, request, ct));

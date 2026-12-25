@@ -269,12 +269,6 @@ public sealed class DockerCliEngineService(DockerCliEngineOptions options, IDock
         return [.. result.Output.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)];
     }
 
-    public async Task<DockerOperationResult> CreateNetworkAsync(DockerNetworkCreateRequest request, CancellationToken cancellationToken = default)
-    {
-        if (!IsContainerId(request.Name) || !IsContainerId(request.Driver)) return new DockerOperationResult(false, "docker.validation_failed");
-        return ToOperationResult(await RunAsync(["network", "create", "--driver", request.Driver, request.Name], cancellationToken));
-    }
-
     public async Task<DockerOperationResult> CreateVolumeAsync(DockerVolumeCreateRequest request, CancellationToken cancellationToken = default)
     {
         var labels = request.Labels ?? [];

@@ -10,8 +10,11 @@ internal static class PurgeSafety
         AND NOT EXISTS (SELECT 1 FROM docker_compose_operations WHERE pending IS NOT 0)
         """;
 
-    private const string NoPendingDocker = NoPendingContainerOrCompose +
+    private const string NoPendingRemoval = NoPendingContainerOrCompose +
         " AND NOT EXISTS (SELECT 1 FROM docker_network_operations WHERE pending IS NOT 0)";
+
+    private const string NoPendingDocker = NoPendingRemoval +
+        " AND NOT EXISTS (SELECT 1 FROM docker_network_creation_operations WHERE pending IS NOT 0)";
 
     private static bool Exists(string path)
     {
@@ -44,13 +47,21 @@ internal static class PurgeSafety
         check.CommandText = """
             SELECT CASE
               WHEN MAX(version) = 29 AND NOT EXISTS
-                (SELECT 1 FROM sqlite_schema WHERE name='docker_network_operations') THEN 29
-              WHEN MAX(version) = 30 THEN 30 END
+                (SELECT 1 FROM sqlite_schema WHERE name IN ('docker_network_operations','docker_network_creation_operations')) THEN 29
+              WHEN MAX(version) = 30 AND NOT EXISTS
+                (SELECT 1 FROM sqlite_schema WHERE name='docker_network_creation_operations') THEN 30
+              WHEN MAX(version) = 31 THEN 31 END
             FROM relaxkonos_host_schema_migrations
             """;
-        var version = check.ExecuteScalar();
-        if (version is not (29L or 30L)) return false;
-        check.CommandText = "SELECT " + (version is 29L ? NoPendingContainerOrCompose : NoPendingDocker);
+        var settled = check.ExecuteScalar() switch
+        {
+            29L => NoPendingContainerOrCompose,
+            30L => NoPendingRemoval,
+            31L => NoPendingDocker,
+            _ => null
+        };
+        if (settled == null) return false;
+        check.CommandText = "SELECT " + settled;
         return check.ExecuteScalar() is 1L;
     }
 
@@ -83,7 +94,7 @@ internal static class PurgeSafety
             using var check = db.CreateCommand();
             // Use one snapshot, including committed WAL frames while Core is still running.
             check.CommandText = $"""
-                SELECT (SELECT MAX(version) FROM relaxkonos_host_schema_migrations) = 30
+                SELECT (SELECT MAX(version) FROM relaxkonos_host_schema_migrations) = 31
                   AND {NoPendingDocker}
                   AND NOT EXISTS (SELECT 1 FROM firewall_rule_operations WHERE pending IS NOT 0)
                   AND NOT EXISTS (SELECT 1 FROM smb_share_operations WHERE pending IS NOT 0)

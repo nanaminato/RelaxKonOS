@@ -71,11 +71,6 @@ internal static class DockerApplicationResourcePolicy
         return await engine.CreateContainerAsync(request, ct);
     }
 
-    public static Task<DockerOperationResult> CreateNetworkAsync(IDockerEngineService engine,
-        DockerNetworkCreateRequest request, CancellationToken ct) => IsReservedName(request.Name)
-        ? Task.FromResult(new DockerOperationResult(false, ManagedResource))
-        : engine.CreateNetworkAsync(request, ct);
-
     public static Task<DockerOperationResult> CreateVolumeAsync(IDockerEngineService engine,
         DockerVolumeCreateRequest request, CancellationToken ct) => IsReservedName(request.Name) || HasReservedLabel(request.Labels)
         ? Task.FromResult(new DockerOperationResult(false, ManagedResource))

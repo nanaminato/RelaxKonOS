@@ -5,13 +5,15 @@ using RelaxKonOS.Protocol.Docker;
 
 namespace RelaxKonOS.Server.Docker;
 
+internal readonly record struct DockerDispatch(HttpStatusCode Status, string? CreatedId = null);
+
 internal interface IDockerChangeSnapshot<TChange, TSelf> where TSelf : class
 {
     static abstract string Kind { get; }
     static abstract HttpStatusCode Accepted { get; }
     static abstract bool Valid(TChange? change);
     static abstract Task<TSelf?> InspectAsync(LocalDockerInventoryReader engine, DockerReadGrant grant, TChange change, CancellationToken ct);
-    static abstract Task<HttpStatusCode> DispatchAsync(LocalDockerInventoryReader engine, TChange change, CancellationToken ct);
+    static abstract Task<DockerDispatch> DispatchAsync(LocalDockerInventoryReader engine, TChange change, CancellationToken ct);
 
     string Id { get; }
     string Revision { get; }

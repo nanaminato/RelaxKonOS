@@ -7,14 +7,17 @@ using RelaxKonOS.Server.Storage;
 namespace RelaxKonOS.Server.Docker;
 
 internal sealed record DockerChangeRecord<TChange, TSnapshot>(Guid OperationId, string Owner, string Target, string Request,
-    TSnapshot Before, TChange Change, DateTimeOffset Created, string Phase, DateTimeOffset? Finished)
+    TSnapshot Before, TChange Change, DateTimeOffset Created, string Phase, DateTimeOffset? Finished, string? CreatedId = null)
     where TChange : class
     where TSnapshot : class, IDockerChangeSnapshot<TChange, TSnapshot>
 {
+    internal string? CreationTarget { get; init; }
     internal bool Pending => Phase is "dispatching" or "reconcile" or "acknowledged";
     // Engine acceptance is durable evidence, not a successful client receipt until native readback.
     internal bool CanVerify(TSnapshot? after) =>
-        Phase == "acknowledged" && Before.Matches(Change) && Before.Verified(Change, after);
+        Phase == "acknowledged" && Before.Matches(Change) && Before.Verified(Change, after) &&
+        (TSnapshot.Accepted != System.Net.HttpStatusCode.Created ||
+         CreatedId is { Length: > 0 } && CreatedId == after?.Id);
     internal DockerChangeReceipt Receipt => new(OperationId, Phase == "acknowledged" ? "reconcile" : Phase, Phase == "verified", Phase switch
     {
         "verified" => "",
@@ -25,7 +28,13 @@ internal sealed record DockerChangeRecord<TChange, TSnapshot>(Guid OperationId, 
     internal static DockerChangeRecord<TChange, TSnapshot> Create(DockerReadGrant grant, DockerChangeReview<TChange> review, TSnapshot before) =>
         new(review.OperationId, DockerChangeProof<TChange>.Owner(grant),
             DockerChangeProof<TChange>.Hash(new { grant.Scope.HostId, grant.EngineId, before.Id }),
-            DockerChangeProof<TChange>.Hash(review), before, review.Change, DateTimeOffset.UtcNow, "dispatching", null);
+            DockerChangeProof<TChange>.Hash(review), before, review.Change, DateTimeOffset.UtcNow, "dispatching", null)
+        {
+            // Do not remove a network whose creation is awaiting Engine verification.
+            CreationTarget = before is NetworkSnapshot network
+                ? DockerChangeProof<TChange>.Hash(new { grant.Scope.HostId, grant.EngineId, Id = network.Name })
+                : null
+        };
 }
 
 // One outstanding operation per daemon/resource. Neither an unknown result nor a disconnected
@@ -76,10 +85,20 @@ internal sealed class DockerChangeJournal<TChange, TSnapshot>(IConfiguration con
     {
         using var db = Open(true);
         using var command = db.CreateCommand();
+        const string protectCreation = """
+            WHERE NOT EXISTS (SELECT 1 FROM docker_network_creation_operations
+                              WHERE target_hash=$creation AND pending=1)
+            """;
+        var guard = "";
+        if (record.Phase == "dispatching" && record.CreationTarget != null)
+        {
+            guard = protectCreation;
+            command.Parameters.AddWithValue("$creation", record.CreationTarget);
+        }
         command.CommandText = record.Phase == "dispatching"
             ? $"""
               INSERT INTO {Table}(operation_id,owner_hash,target_hash,pending,protected_record)
-              VALUES ($id,$owner,$target,$pending,$data) ON CONFLICT DO NOTHING
+              SELECT $id,$owner,$target,$pending,$data {guard} ON CONFLICT DO NOTHING
               """
             : $"""
               UPDATE {Table} SET pending=$pending,protected_record=$data

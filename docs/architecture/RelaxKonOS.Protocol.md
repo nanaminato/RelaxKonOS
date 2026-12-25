@@ -294,6 +294,9 @@ Server MVC（`AddControllers().AddJsonOptions`）与 SignalR（`AddSignalR().Add
 | GET/POST   | `/api/v1.0/docker/images/{id}/export` / import | —                                              | tar 流 / 导入结果                        | JWT |
 | GET        | `/api/v1.0/docker/networks`                    | query: filters                                 | 网络 DTO\[]                           | JWT |
 | GET | `/api/v1.0/docker/networks/{id}` | 无 | DockerNetworkDetailsDto | DockerManage |
+| POST | `/api/v1.0/docker/network-creations/review` | DockerNetworkCreateRequest | `DockerChangeReview<DockerNetworkCreateRequest>` | DockerManage |
+| POST | `/api/v1.0/docker/network-creations/apply` | `DockerChangeCommit<DockerNetworkCreateRequest>` | DockerChangeReceipt | DockerManage |
+| GET | `/api/v1.0/docker/network-creations/operations/{operationId}` | 无 | DockerChangeReceipt | DockerManage |
 | POST | `/api/v1.0/docker/network-removals/review` | DockerNetworkRemoval | `DockerChangeReview<DockerNetworkRemoval>` | DockerManage |
 | POST | `/api/v1.0/docker/network-removals/apply` | `DockerChangeCommit<DockerNetworkRemoval>` | DockerChangeReceipt | DockerManage |
 | GET | `/api/v1.0/docker/network-removals/operations/{operationId}` | 无 | DockerChangeReceipt | DockerManage |

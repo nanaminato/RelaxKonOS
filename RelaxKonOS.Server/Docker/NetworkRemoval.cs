@@ -22,8 +22,8 @@ internal sealed record NetworkSnapshot(string Id, string Name, string Driver, st
 
     public static Task<NetworkSnapshot?> InspectAsync(LocalDockerInventoryReader engine, DockerReadGrant grant,
         DockerNetworkRemoval change, CancellationToken ct) => engine.InspectNetworkAsync(grant, change, ct);
-    public static Task<HttpStatusCode> DispatchAsync(LocalDockerInventoryReader engine, DockerNetworkRemoval change,
-        CancellationToken ct) => engine.RemoveNetworkAsync(change, ct);
+    public static async Task<DockerDispatch> DispatchAsync(LocalDockerInventoryReader engine, DockerNetworkRemoval change,
+        CancellationToken ct) => new(await engine.RemoveNetworkAsync(change, ct));
 }
 
 internal sealed partial class LocalDockerInventoryReader

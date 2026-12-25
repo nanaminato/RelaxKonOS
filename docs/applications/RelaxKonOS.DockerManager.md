@@ -216,7 +216,10 @@ IDockerEngineService ── IDockerRuntimeInstaller ── IDockerComposeService
 | GET | `/api/v1.0/docker/stack-operations/{id}`、`.../diagnostics` | read | 单次操作的权威记录，以及该步已脱敏、限长、可标记截断的输出 |
 | POST | `/api/v1.0/docker/stack-operations/{id}/cancel` | manage | 请求取消；仅仍在活动的操作可取消 |
 | GET/POST/DELETE | 具体镜像与卷路由见协议 | read/manage | 资源管理，删除前依赖检查 |
-| GET/POST | `/api/v1.0/docker/networks` | read/manage | 列表、创建 |
+| GET | `/api/v1.0/docker/networks` | read | 网络列表 |
+| POST | `/api/v1.0/docker/network-creations/review` | manage | 核对名称和驱动，签发五分钟评审 |
+| POST | `/api/v1.0/docker/network-creations/apply` | manage | 提交评审并核对引擎分配的 ID |
+| GET | `/api/v1.0/docker/network-creations/operations/{operationId}` | manage | 同设备按原号查询创建回执 |
 | GET | `/api/v1.0/docker/networks/{id}` | manage | 网络详情 |
 | POST | `/api/v1.0/docker/network-removals/review` | manage | 核对本地独立网络和引用，签发五分钟评审 |
 | POST | `/api/v1.0/docker/network-removals/apply` | manage | 确认后按完整 ID 删除并验证 |
@@ -466,7 +469,9 @@ Compose 命令退出但进程或输出清理仍无法确认时，原操作保留
 
 ### 独立网络与卷的归属
 
-网络列表使用 `docker network ls --no-trunc`。独立删除只接受与当前详情一致的完整 64 位小写十六进制网络 ID。内置网络、存在连接的网络和有引用的卷均拒绝直接删除。带有 `com.docker.compose.` 或 `relaxkonos.` 标签的网络与卷不能由独立容器接入或通过独立删除入口移除，前缀匹配忽略大小写。创建独立容器和卷也不能声明这些标签。卷名称可被外部复用，卷删除和网络创建仍待接入指令评审。
+网络列表使用 `docker network ls --no-trunc`。独立删除只接受与当前详情一致的完整 64 位小写十六进制网络 ID。内置网络、存在连接的网络和有引用的卷均拒绝直接删除。带有 `com.docker.compose.` 或 `relaxkonos.` 标签的网络与卷不能由独立容器接入或通过独立删除入口移除，前缀匹配忽略大小写。创建独立容器和卷也不能声明这些标签。卷名称可被外部复用，卷删除仍待接入指令评审。
+
+网络创建按名称、驱动及本地引擎网络列表评审。支持引擎声明可用的 bridge、ipvlan、macvlan 和 overlay，overlay 还要求 Swarm 管理能力。普通创建入口不接受保留名称。桌面再次确认时展示名称、驱动、修订和操作号，取消后保留输入。确认后复核清单，写前占用对应名称。引擎返回 201 后把实际 ID 写入加密记录，同名资源只在 ID、驱动和作用域均与该次创建一致时才能结案。待核实期间禁止平台删除该名称下的网络。旧网络 POST 入口已移除。
 
 网络删除评审绑定 Engine、完整网络 ID、名称、驱动、作用域和原生详情修订。仅接受本地独立网络，排除入口、配置专用网络和已停止容器保留的引用。桌面确认框展示名称、完整 ID、修订摘要和操作号。服务端在同一引擎连接上复查后按完整 ID 删除。Docker 未提供原子条件删除，外部并发写入仍可能发生。只有持久化了引擎成功响应且回读确认原 ID 消失，操作才能结案。新建的同名网络不继承旧操作。确认响应尚未落盘时进程退出，保留未决状态并阻止停用和清空。旧网络 DELETE 入口已移除。
 
