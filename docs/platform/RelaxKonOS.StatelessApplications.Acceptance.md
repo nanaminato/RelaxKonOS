@@ -549,3 +549,4 @@ Linux x64 完整包 0.3.0-dev.stateless77，SHA-256 为 096faa7d62c2472337f523d8
 使用上列两个已校验的 Linux x64 完整包。发行引擎检查保留的执行程序是否与准备安装的程序相同。仅验证不同程序被拒绝，以及匹配版本重新接管。
 
 - [个人版脚本](../../Tests/Deployment/linux_user_stateless_acceptance.sh) 在 true、--authenticated 和启动器路径之后追加 76 版 ZIP 路径及其 SHA-256。Ubuntu 上用 77 版安装器在保留和清空后分别尝试安装 76 版，均返回 64 并明确拒绝程序差异。安装记录、配置、Guardian 归属、IPC 密钥与程序摘要不变，未创建 Server。原进程持续响应，子进程心跳增长。随后 77 版接回、两次卸载回执重放、四次 PAM 登录及加密恢复均通过。
+- [系统版隔离启动](../../Tests/Deployment/linux_system_guardian_boot.sh) 传入 77 版包与摘要，再指定 --guardian-mismatch 和 76 版包与摘要。Ubuntu 私有 systemd 中保留和清空后的 76 版安装均返回 66。候选版本会暂存，current 未建立，Core 未启动，交接标记、服务单元、认证配置、程序与注册摘要及安装记录不变。原 Agent 响应 IPC，心跳来自同一非特权子进程，77 版再次接管成功。保留期间另验三个监护间隔，清空后另验更换监听端口被拒。最终卸载清空，宿主服务 PID 不变。

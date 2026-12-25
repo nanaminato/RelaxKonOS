@@ -1,7 +1,7 @@
 #!/bin/bash
 # Requires root on Ubuntu. Run only the supplied release in a disposable private boot.
 set -euo pipefail
-[[ $# == 3 || ( $# == 5 && ( $4 == --component-center || $4 == --component-cancel ) ) || ( $# == 6 && $4 == --managed-expiry ) ]] || exit 64
+[[ $# == 3 || ( $# == 5 && ( $4 == --component-center || $4 == --component-cancel ) ) || ( $# == 6 && ( $4 == --managed-expiry || $4 == --guardian-mismatch ) ) ]] || exit 64
 nspawn=$(realpath -- "$1")
 bundle=$(realpath -- "$2")
 [[ $(id -u) == 0 && -x $nspawn && -f $bundle && $3 =~ ^[0-9a-f]{64}$ ]]
@@ -50,6 +50,12 @@ elif [[ ${4:-} == --managed-expiry ]]; then
     cp "$(dirname "$0")/linux_system_expiry_boot.py" "$root/opt/verify.py"
     success='PASS independent managed expiry'
 else
+    if [[ ${4:-} == --guardian-mismatch ]]; then
+        [[ $6 =~ ^[0-9a-f]{64}$ ]]
+        other=$(realpath -e -- "$5")
+        printf '%s  %s\n' "$6" "$other" | sha256sum -c --status
+        unzip -qq "$other" -d "$root/opt/alternate"
+    fi
     cp "$(dirname "$0")/linux_system_guardian_live.py" "$root/opt/verify.py"
 fi
 cat >"$root/etc/systemd/system/rkguardian.service" <<'UNIT'

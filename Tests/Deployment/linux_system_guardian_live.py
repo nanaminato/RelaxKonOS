@@ -33,6 +33,7 @@ def run(script, *args, expect=0):
             if not re.search('secret|password|token|key|credential|authorization', line, re.I):
                 print(line[:180])
         raise AssertionError((script, result.returncode, expect))
+    return result.stdout
 
 
 def pid(service):
@@ -40,12 +41,12 @@ def pid(service):
                                         '-p', 'MainPID', '--value']))
 
 
-def install(port=5000, expect=0):
-    run('install-relaxkonos.sh', '--mode', 'system', '--bundle', str(bundle), '--network', 'local',
+def install(port=5000, expect=0, source=bundle):
+    output = run('install-relaxkonos.sh', '--mode', 'system', '--bundle', str(source), '--network', 'local',
         '--server-port', str(port), '--file-access', 'restricted', '--administrator-file-access', 'restricted',
         '--root-file-access', 'restricted', '--guardian-enabled', 'true', '--auto-start', 'true', expect=expect)
     if expect:
-        return
+        return output
     assert not marker.exists() and pid('server') and pid('guardian')
     return json.loads((data/'install-state.json').read_bytes())['installationId']
 
@@ -148,6 +149,23 @@ for purge in (False, True):
         assert marker.exists() and not os.path.lexists(program/'current')
         check_beats()
         print('PASS changed endpoint rejected before activation')
+    alternate = Path('/opt/alternate')
+    if alternate.is_dir():
+        dll = 'payload/linux/guardian/RelaxKonOS.Guardian.Agent.dll'
+        assert (alternate/dll).read_bytes() != (bundle/dll).read_bytes()
+        assert json.loads((alternate/'manifest.json').read_bytes())['version'] != json.loads(
+            (bundle/'manifest.json').read_bytes())['version']
+        protected = [marker, unit, Path('/etc/relaxkonos/guardian.env'), guardian/'program.sha256',
+                     guardian/'registration.sha256', data/'install-state.json']
+        def snapshot():
+            return {path: path.read_bytes() for path in protected if path.is_file()}
+        retained = snapshot()
+        output = install(expect=66, source=alternate)
+        assert 'Cannot verify independent Guardian' in output
+        assert snapshot() == retained and not os.path.lexists(program/'current') and not pid('server')
+        request('status')
+        check_beats()
+        print('PASS mismatched release rejected before activation, purge =', purge)
     identity = install()
     assert (identity != old) == purge and core != pid('server')
     check_beats()
