@@ -1,32 +1,31 @@
 using System.Formats.Tar;
 using System.Security.Cryptography;
 using System.Text.Json;
-using RelaxKonOS.Protocol.Docker;
 
-namespace RelaxKonOS.Server.Docker;
+namespace RelaxKonOS.Protocol.Docker;
 
 // Never give the daemon the caller's tar. Only the reviewed config and its ordered,
 // uncompressed layers are forwarded. In particular, no repositories, tags, alternate
 // manifests, paths, links or other archive metadata survive the projection.
-internal sealed record DockerImportArchive(string ImageId, string Digest, int LayerCount, byte[] Payload)
+public sealed record DockerImportArchive(string ImageId, string Digest, int LayerCount, byte[] Payload)
 {
-    internal const int MaxBytes = 16 * 1024 * 1024;
-    internal const int MaxEncodedBytes = (MaxBytes + 2) / 3 * 4;
+    public const int MaxBytes = 16 * 1024 * 1024;
+    public const int MaxEncodedBytes = (MaxBytes + 2) / 3 * 4;
     private static string Hash(byte[] data) => "sha256:" + Convert.ToHexStringLower(SHA256.HashData(data));
 
-    internal static DockerImportArchive? Read(string expected, string content)
+    public static DockerImportArchive? Read(string expected, string content, Action<JsonElement>? validateConfig = null)
     {
         if (!DockerImageRemoval.FullId(expected) || string.IsNullOrEmpty(content) ||
             content.Length > MaxEncodedBytes) return null;
-        try { return Read(expected, Convert.FromBase64String(content)); }
+        try { return Read(Convert.FromBase64String(content), expected, validateConfig); }
         catch (FormatException) { return null; }
     }
 
-    internal static DockerImportArchive? Read(string expected, byte[] bytes)
+    public static DockerImportArchive? Read(byte[] bytes, string? expected = null, Action<JsonElement>? validateConfig = null)
     {
         try
         {
-            if (!DockerImageRemoval.FullId(expected)) return null;
+            if (expected != null && !DockerImageRemoval.FullId(expected)) return null;
             if (bytes.Length is < 1536 or > MaxBytes || bytes.Length % 512 != 0) return null;
             if (!PlainArchive(bytes)) return null;
             using var stream = new MemoryStream(bytes, writable: false);
@@ -53,7 +52,9 @@ internal sealed record DockerImportArchive(string ImageId, string Digest, int La
             if (doc.RootElement.GetArrayLength() != 1) return null;
             var image = doc.RootElement[0];
             if (!parts.TryGetValue(image.GetProperty("Config").GetString()!, out var config) ||
-                config.Length > 1024 * 1024 || Hash(config) != expected) return null;
+                config.Length > 1024 * 1024) return null;
+            var imageId = Hash(config);
+            if (expected != null && imageId != expected) return null;
             using var definition = JsonDocument.Parse(config, options);
             var root = definition.RootElement;
             if (root.GetProperty("os").GetString() != "linux" ||
@@ -63,7 +64,7 @@ internal sealed record DockerImportArchive(string ImageId, string Digest, int La
             // so its view of layer identity and ownership cannot differ from ours.
             if (!Unambiguous(root, "config", "rootfs", "os", "architecture") ||
                 !Unambiguous(settings, "Labels") || !Unambiguous(root.GetProperty("rootfs"), "type", "diff_ids")) return null;
-            LocalDockerInventoryReader.CheckCreationOwner(settings);
+            validateConfig?.Invoke(settings);
             var rootfs = root.GetProperty("rootfs");
             var ids = rootfs.GetProperty("diff_ids");
             var layers = image.GetProperty("Layers");
@@ -94,7 +95,7 @@ internal sealed record DockerImportArchive(string ImageId, string Digest, int La
                 Add("manifest.json", JsonSerializer.SerializeToUtf8Bytes(new[]
                     { new { Config = "config.json", RepoTags = Array.Empty<string>(), Layers = paths } }));
             }
-            return output.Length <= MaxBytes ? new(expected, Hash(bytes), ids.GetArrayLength(), output.ToArray()) : null;
+            return output.Length <= MaxBytes ? new(imageId, Hash(bytes), ids.GetArrayLength(), output.ToArray()) : null;
         }
         catch (Exception e) when (e is ArgumentException or FormatException or InvalidDataException or IOException
             or JsonException or KeyNotFoundException or InvalidOperationException or OverflowException or NotSupportedException)

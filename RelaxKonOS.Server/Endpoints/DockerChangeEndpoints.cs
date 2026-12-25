@@ -92,7 +92,8 @@ internal static class DockerChangeEndpoints
                 using var engine = LocalDockerInventoryReader.Open(grant.Endpoint);
                 if (change is DockerImageImport import)
                 {
-                    engine.ImportArchive = DockerImportArchive.Read(import.ImageId, import.ContentBase64);
+                    engine.ImportArchive = DockerImportArchive.Read(import.ImageId, import.ContentBase64,
+                        LocalDockerInventoryReader.CheckCreationOwner);
                     if (engine.ImportArchive == null) return DockerEndpoints.Problem("docker.validation_failed", 400);
                 }
                 if (change is DockerImageOperationRequest pull)

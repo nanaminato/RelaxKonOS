@@ -32,7 +32,7 @@ internal sealed partial class LocalDockerInventoryReader
             if (buffer.Length + n > limit) throw new DockerReadException("docker.archive_unsupported");
             buffer.Write(chunk, 0, n);
         }
-        var export = DockerImportArchive.Read(imageId, buffer.ToArray())
+        var export = DockerImportArchive.Read(buffer.ToArray(), imageId, CheckCreationOwner)
             ?? throw new DockerReadException("docker.archive_unsupported");
         return new(imageId, Convert.ToBase64String(export.Payload));
     }

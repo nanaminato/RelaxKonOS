@@ -2,6 +2,7 @@ using System.Formats.Tar;
 using System.Security.Cryptography;
 using System.Text.Json;
 using RelaxKonOS.Server.Docker;
+using RelaxKonOS.Protocol.Docker;
 
 internal static class DockerImportChecks
 {
@@ -38,6 +39,8 @@ internal static class DockerImportChecks
         }
         var original = Archive("ok", config);
         var result = DockerImportArchive.Read(image, original) ?? throw new Exception("valid image refused");
+        TestAssert.Assert(DockerImportArchive.Read(Convert.FromBase64String(original))?.ImageId == image,
+            "Local tar inspection did not derive its full image ID");
         TestAssert.Assert(result.LayerCount == 1 && result.ImageId == image &&
             result.Digest == Id(Convert.FromBase64String(original)) &&
             DockerImportArchive.Read(image, Convert.ToBase64String(result.Payload)) != null,
@@ -56,7 +59,7 @@ internal static class DockerImportChecks
             DockerImportArchive.Read(image, "malformed!") == null, "Accepted incomplete or foreign image");
         var owned = Encoding.UTF8.GetBytes(Encoding.UTF8.GetString(config).Replace("\"Env\":",
             "\"Labels\":{\"com.docker.compose.project\":\"owned\"},\"Env\":"));
-        try { DockerImportArchive.Read(Id(owned), Archive("ok", owned)); throw new Exception("Imported managed labels"); }
+        try { DockerImportArchive.Read(Id(owned), Archive("ok", owned), LocalDockerInventoryReader.CheckCreationOwner); throw new Exception("Imported managed labels"); }
         catch (DockerReadException e) when (e.ProblemCode == DockerApplicationResourcePolicy.ManagedResource) { }
         var slot = new ImageImportSnapshot(image, true, "before");
         var change = new RelaxKonOS.Protocol.Docker.DockerImageImport(image, original);
