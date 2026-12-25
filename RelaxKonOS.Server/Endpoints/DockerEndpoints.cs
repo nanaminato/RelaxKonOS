@@ -37,9 +37,6 @@ public static class DockerEndpoints
                 ? Task.FromResult(new DockerOperationResult(false, "docker.operation_failed"))
                 : service.PullImageAsync(request, mirrors.Resolve(userId, request.ImageReference), ct);
         });
-        // DELETE endpoints do not infer a complex parameter as a request body.  The client
-        // sends image-operation options in the body, so make that binding explicit.
-        control.MapDelete("/images/{id}", (string id, [Microsoft.AspNetCore.Mvc.FromBody] DockerImageOperationRequest request, RelaxKonOS.Server.Docker.IDockerEngineService service, CancellationToken ct) => service.DeleteImageAsync(id, request, ct));
         group.MapGet("/networks", (RelaxKonOS.Server.Docker.IDockerEngineService service, CancellationToken ct) => ReadAsync(() => service.ListNetworksAsync(ct)));
         group.MapGet("/volumes", (RelaxKonOS.Server.Docker.IDockerEngineService service, CancellationToken ct) => ReadAsync(() => service.ListVolumesAsync(ct)));
         control.MapGet("/networks/{id}", async (string id, RelaxKonOS.Server.Docker.IDockerEngineService service, CancellationToken ct) => await HandleAsync(async () => await service.GetNetworkAsync(id, ct) is { } details ? Results.Ok(details) : Results.NotFound()));

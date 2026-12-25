@@ -288,8 +288,10 @@ Server MVC（`AddControllers().AddJsonOptions`）与 SignalR（`AddSignalR().Add
 | GET | `/api/v1.0/docker/containers/{id}/logs` | tail | 有限尾部 DTO | DockerManage |
 | GET        | `/api/v1.0/docker/containers/{id}/stats`       | —                                              | 容器统计 DTO                            | JWT |
 | GET        | `/api/v1.0/docker/images`                      | query: filters/all/reference                   | 镜像 DTO\[]                           | JWT |
-| POST       | `/api/v1.0/docker/images/pull`                 | body: 拉取请求（仓库+tag）+ 目标镜像源解析                    | Operation                           | JWT |
-| DELETE     | `/api/v1.0/docker/images/{id}`                 | query: force/noprune                           | 删除结果                                | JWT |
+| POST | `/api/v1.0/docker/images/pull` | DockerImageOperationRequest | DockerOperationResult | DockerManage |
+| POST | `/api/v1.0/docker/image-removals/review` | DockerImageRemoval | `DockerChangeReview<DockerImageRemoval>` | DockerManage |
+| POST | `/api/v1.0/docker/image-removals/apply` | `DockerChangeCommit<DockerImageRemoval>` | DockerChangeReceipt | DockerManage |
+| GET | `/api/v1.0/docker/image-removals/operations/{operationId}` | 无 | DockerChangeReceipt | DockerManage |
 | POST       | `/api/v1.0/docker/images/build`                | multipart: Dockerfile/tar 上下文 + 标签             | Build 结果                            | JWT |
 | GET/POST   | `/api/v1.0/docker/images/{id}/export` / import | —                                              | tar 流 / 导入结果                        | JWT |
 | GET        | `/api/v1.0/docker/networks`                    | query: filters                                 | 网络 DTO\[]                           | JWT |

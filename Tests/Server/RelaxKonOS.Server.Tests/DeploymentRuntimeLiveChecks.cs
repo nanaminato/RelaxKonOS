@@ -430,12 +430,12 @@ internal static class DeploymentRuntimeLiveChecks
                         foreach (var image in images.Where(image => image.Repository == repository))
                         {
                             if (concurrent)
-                                await RemoveFixtureTagAsync($"{image.Repository}:{image.Tag}", cleanup.Token);
+                                await RemoveFixtureImageAsync($"{image.Repository}:{image.Tag}", cleanup.Token);
                             else
                             {
                                 Require(images.Count(candidate => candidate.Id == image.Id) == 1, "The fixture image has another tag.");
-                                Require((await engine.DeleteImageAsync(image.Id, new(image.Id, Confirmed: true), cleanup.Token)).Success,
-                                    $"Failed to remove built fixture image {image.Id}.");
+                                Require(DockerImageRemoval.FullId(image.Id), "Expected the full fixture image ID.");
+                                await RemoveFixtureImageAsync(image.Id, cleanup.Token);
                             }
                         }
                         Require(!(await engine.ListImagesAsync(cleanup.Token)).Any(image => image.Repository == repository), "Build fixture image remains.");
@@ -500,15 +500,15 @@ internal static class DeploymentRuntimeLiveChecks
         return receipt;
     }
 
-    private static async Task RemoveFixtureTagAsync(string imageReference, CancellationToken ct)
+    private static async Task RemoveFixtureImageAsync(string imageReference, CancellationToken ct)
     {
         using var process = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("docker")
         {
             UseShellExecute = false,
-            ArgumentList = { "image", "rm", imageReference },
+            ArgumentList = { "image", "rm", "--no-prune", imageReference },
         }) ?? throw new InvalidOperationException("Could not start Docker fixture cleanup.");
         await process.WaitForExitAsync(ct);
-        Require(process.ExitCode == 0, $"Failed to remove fixture image tag {imageReference}.");
+        Require(process.ExitCode == 0, $"Failed to remove fixture image {imageReference}.");
     }
 
     private static async Task<DeploymentSourceInputDto> UploadArchiveAsync(HttpClient http, string marker, string? archivePath, CancellationToken ct)

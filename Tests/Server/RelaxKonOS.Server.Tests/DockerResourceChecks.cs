@@ -48,6 +48,34 @@ internal static class DockerResourceChecks
             }]));
     }
 
+    private static void VerifyImageRemoval()
+    {
+        var id = "sha256:" + new string('a', 64);
+        var removal = new DockerImageRemoval(id, "sample:stable");
+        ImageSnapshot Inspect(string[] tags, object labels, params object[] users) =>
+            LocalDockerInventoryReader.InspectImageRemoval("engine", removal, JsonSerializer.SerializeToElement(new
+            {
+                Id = id, RepoTags = tags, RepoDigests = System.Array.Empty<string>(), Config = new { Labels = labels }
+            }), JsonSerializer.SerializeToElement(users));
+
+        var original = Inspect([removal.Reference], new { });
+        TestAssert.Assert(original.Matches(removal) && !original.Matches(removal with { Reference = "sample:other" }) &&
+            !ImageSnapshot.Valid(removal with { ImageId = id[7..] }) && !ImageSnapshot.Valid(removal with { ImageId = id.ToUpperInvariant() }) &&
+            original.Verified(removal, null) && !original.Verified(removal, original),
+            "Image deletion binds the full digest and the reviewed display name and requires absence.");
+        void Reject(Func<ImageSnapshot> attempt)
+        {
+            try { attempt(); }
+            catch (DockerReadException) { return; }
+            throw new InvalidDataException("Unexpected image reference or owner admitted.");
+        }
+        Reject(() => Inspect([removal.Reference, "sample:other"], new { }));
+        Reject(() => Inspect(["sample:other"], new { }));
+        Reject(() => Inspect([removal.Reference], new Dictionary<string, string> { ["Com.Docker.Compose.Project"] = "owner" }));
+        foreach (var target in new[] { id, id[7..], "unknown" })
+            Reject(() => Inspect([removal.Reference], new { }, new { ImageID = target, State = "exited" }));
+    }
+
     private static void VerifyVolumes()
     {
         var remove = new DockerVolumeChange("ordinary", "local", "remove");
@@ -91,6 +119,7 @@ internal static class DockerResourceChecks
     internal static async Task RunAsync()
     {
         VerifyVolumes();
+        VerifyImageRemoval();
         var id = new string('a', 64);
         var beforeRename = new ContainerSnapshot(id, "first", "running", "started", "revision");
         var rename = new DockerContainerChange(id, "first", "running", "rename", "occupied");
@@ -130,8 +159,8 @@ internal static class DockerResourceChecks
             !proof.CanVerify(created with { Driver = "overlay" }) && !proof.CanVerify(slot),
             "Network creation requires a vacant name and a matching Engine-assigned ID after acknowledgement.");
         var imageId = "sha256:" + new string('a', 64);
-        TestAssert.Assert(DockerCliEngineService.IsImageId(imageId) && !DockerCliEngineService.IsImageId("sha256:" + new string('a', 63))
-            && !DockerCliEngineService.IsImageId("sha256:" + new string('z', 64)) && !DockerCliEngineService.IsImageId("--force"), "Full image IDs must validate as current Engine identities.");
+        TestAssert.Assert(DockerImageRemoval.FullId(imageId) && !DockerImageRemoval.FullId("sha256:" + new string('a', 63))
+            && !DockerImageRemoval.FullId("sha256:" + new string('z', 64)) && !DockerImageRemoval.FullId("--force"), "Full image IDs must validate as current Engine identities.");
         TestAssert.Assert(DockerCliEngineService.ParseTable("", 3).Count == 0 && DockerCliEngineService.ParseTable("data\tlocal\t\n", 3)[0].Length == 3,
             "Only a successful explicit empty table or complete rows may be read as facts.");
         foreach (var row in new[] { "data", "\tlocal\t/path", "data\tlocal\t/path\textra" })
@@ -183,12 +212,8 @@ internal static class DockerResourceChecks
             using var createdVolume = await client.PostAsJsonAsync("/api/v1.0/docker/volumes", new { name = "demo" });
             TestAssert.Assert(deletedVolume.StatusCode == HttpStatusCode.MethodNotAllowed &&
                 createdVolume.StatusCode == HttpStatusCode.MethodNotAllowed, "Legacy direct volume writes are retired.");
-            using var imageRequest = new HttpRequestMessage(HttpMethod.Delete, "/api/v1.0/docker/images/" + Uri.EscapeDataString(imageId)) {
-                Content = JsonContent.Create(new DockerImageOperationRequest(imageId, true)) };
-            using var deletedImage = await client.SendAsync(imageRequest);
-            var result = await deletedImage.Content.ReadFromJsonAsync<DockerOperationResult>();
-            TestAssert.Assert(deletedImage.StatusCode == HttpStatusCode.OK && result is { Success: false, ProblemCode: "docker.not_installed" },
-                "A valid full image ID must reach the configured CLI, rather than fail ID validation.");
+            using var deletedImage = await client.DeleteAsync("/api/v1.0/docker/images/" + Uri.EscapeDataString(imageId));
+            TestAssert.Assert(deletedImage.StatusCode == HttpStatusCode.NotFound, "The direct image delete route must be retired.");
         }
         finally { await app.StopAsync(); }
         Console.WriteLine("Docker resource HTTP, failed-read protection, full image identity and network ownership checks passed.");

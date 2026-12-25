@@ -15,6 +15,8 @@ internal static class DockerChangeEndpoints
     {
         MapChanges<DockerContainerChange, ContainerSnapshot>(routes, authorize, DockerApiRoutes.ContainerReview,
             DockerApiRoutes.ContainerApply, DockerApiRoutes.ContainerOperation);
+        MapChanges<DockerImageRemoval, ImageSnapshot>(routes, authorize, DockerApiRoutes.ImageReview,
+            DockerApiRoutes.ImageApply, DockerApiRoutes.ImageOperation);
         MapChanges<DockerVolumeChange, VolumeSnapshot>(routes, authorize, DockerApiRoutes.VolumeReview,
             DockerApiRoutes.VolumeApply, DockerApiRoutes.VolumeOperation);
         MapChanges<DockerNetworkCreateRequest, NetworkCreationSnapshot>(routes, authorize, DockerApiRoutes.NetworkCreationReview,

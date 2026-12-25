@@ -42,7 +42,13 @@ public sealed record DockerVolumeDetailsDto(string Name, string Driver, string M
 /// <param name="LogTruncated">True when the head of <see cref="LogLines"/> was dropped, so a reader
 /// never mistakes a tail for the complete command output.</param>
 public sealed record DockerOperationResult(bool Success, string ProblemCode, IReadOnlyList<string>? LogLines = null, bool LogTruncated = false);
-public sealed record DockerImageOperationRequest(string ImageReference, bool Confirmed = false);
+public sealed record DockerImageOperationRequest(string ImageReference);
+[System.Text.Json.Serialization.JsonUnmappedMemberHandling(System.Text.Json.Serialization.JsonUnmappedMemberHandling.Disallow)]
+public sealed record DockerImageRemoval(string ImageId, string Reference)
+{
+    public static bool FullId(string? id) => id is { Length: 71 } && id.StartsWith("sha256:", StringComparison.Ordinal) &&
+        id.AsSpan(7).IndexOfAnyExcept("0123456789abcdef") < 0;
+}
 /// <summary>
 /// Bounded runtime constraints for a created container. A null member leaves the Docker default in
 /// place; it is never translated into an "unlimited" flag.

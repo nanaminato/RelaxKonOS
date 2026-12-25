@@ -264,6 +264,59 @@ def volume_checks(replace=False):
     print('PASS volume creation and removal acknowledgement recovery, shared reservation and no replay')
 
 
+def image_removal():
+    global core
+    path = 'docker/image-removals/'
+    reference = 'rk-network-fixture:local'
+    image = docker('image', 'inspect', '--format', '{{.Id}}', reference)
+    target = dict(imageId=image, reference=reference)
+    api('docker/images/'+image, dict(imageReference=image, confirmed=True), method='DELETE', expected=404)
+    for invalid in (image[7:], image[7:19], reference, image.upper()):
+        api(path+'review', dict(target, imageId=invalid), expected=400)
+    api(path+'review', dict(target, force=True), expected=400)
+    api(path+'review', dict(target, reference='rk-network-fixture:other'), expected=409)
+    proof = api(path+'review', target)
+    assert proof['change'] == target
+    approved = dict(confirmed=True, review=proof)
+    api(path+'apply', dict(approved, confirmed=False), expected=400)
+    docker('tag', image, 'rk-network-fixture:second')
+    api(path+'review', target, expected=409)
+    api(path+'apply', approved, expected=409)
+    docker('image', 'rm', 'rk-network-fixture:second')
+    holder = docker('create', '--pull=never', '--network=none', reference, '/unused')
+    api(path+'review', target, expected=409)
+    api(path+'apply', approved, expected=409)
+    docker('rm', holder)
+    assert docker('image', 'inspect', '--format', '{{.Id}}', reference) == image
+    print('PASS image full digest, alias, force, extra tag and unstarted container guards')
+    with sqlite3.connect(data/'relaxkonos.db') as db:
+        db.execute("""CREATE TRIGGER block_image BEFORE UPDATE ON docker_image_operations
+                      WHEN NEW.pending=0 BEGIN SELECT RAISE(ABORT, 'fixture terminal write fault'); END""")
+    db.close()
+    api(path+'apply', approved, expected=503)
+    assert image not in docker('image', 'ls', '-q', '--no-trunc').splitlines()
+    core.kill()
+    core.wait(timeout=10)
+    with sqlite3.connect(data/'relaxkonos.db') as db:
+        db.execute('DROP TRIGGER block_image')
+        pending, blob = db.execute('SELECT pending,protected_record FROM docker_image_operations WHERE operation_id=?',
+                                   (uuid.UUID(proof['operationId']).hex,)).fetchone()
+        assert pending == 1 and all(v.encode() not in blob for v in (image, reference, proof['reviewId']))
+    db.close()
+    assert purge_status() == 66
+    check_disabled_blocked()
+    subprocess.run(['docker', 'import', '--change', 'LABEL generation=second', '-', reference],
+                   input=bytes(10240), stdout=subprocess.DEVNULL, timeout=30, check=True)
+    replacement = docker('image', 'inspect', '--format', '{{.Id}}', reference)
+    assert image != replacement
+    core = launch()
+    assert api(path+'apply', approved)['phase'] == 'reconcile'
+    receipt = api(path+'operations/'+proof['operationId'])
+    assert receipt['success'] and api(path+'apply', approved) == receipt and purge_status() == 0
+    assert docker('image', 'inspect', '--format', '{{.Id}}', reference) == replacement
+    print('PASS image removal acknowledgement and readback by original ID without deleting retagged replacement')
+
+
 def private_resources():
     global core
     assert daemon is not None and daemon.poll() is None
@@ -352,7 +405,7 @@ def private_resources():
     assert api(path+'operations/'+clean['operationId']) == direct
     print('PASS network retirement, review, stale replacement, sealed acknowledgement, restart, readback and replay')
     volume_checks()
-    docker('image', 'rm', 'rk-network-fixture:local')
+    image_removal()
     assert docker('network', 'inspect', 'owned', '--format', '{{.Id}}') == network
     assert 'standalone' not in docker('network', 'ls', '--format', '{{.Name}}').splitlines()
     assert docker('volume', 'ls', '-q') == 'external-data' and not docker('ps', '-aq')

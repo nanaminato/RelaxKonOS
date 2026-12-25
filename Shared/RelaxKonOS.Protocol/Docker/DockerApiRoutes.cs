@@ -21,7 +21,9 @@ public static class DockerApiRoutes
     public const string ContainerOperation = $"/{V1}/docker/container-changes/operations/{{operationId:guid}}";
     public const string Images = $"/{V1}/docker/images";
     public const string ImagePull = $"/{V1}/docker/images/pull";
-    public const string ImageDelete = $"/{V1}/docker/images/{{id}}";
+    public const string ImageReview = $"/{V1}/docker/image-removals/review";
+    public const string ImageApply = $"/{V1}/docker/image-removals/apply";
+    public const string ImageOperation = $"/{V1}/docker/image-removals/operations/{{operationId:guid}}";
     public const string Networks = $"/{V1}/docker/networks";
     public const string Volumes = $"/{V1}/docker/volumes";
     public const string VolumeReview = $"/{V1}/docker/volume-changes/review";

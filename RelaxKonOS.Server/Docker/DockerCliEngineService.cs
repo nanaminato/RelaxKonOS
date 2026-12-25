@@ -166,13 +166,6 @@ public sealed class DockerCliEngineService(DockerCliEngineOptions options, IDock
         return ToOperationResult(await RunAsync(["pull", imageReference], cancellationToken, CommandTimeout.LongRunning, onOutput));
     }
 
-    public async Task<DockerOperationResult> DeleteImageAsync(string imageId, DockerImageOperationRequest request, CancellationToken cancellationToken = default)
-    {
-        if (!request.Confirmed) return new DockerOperationResult(false, "docker.confirmation_required");
-        if (!IsImageId(imageId)) return new DockerOperationResult(false, "docker.validation_failed");
-        return ToOperationResult(await RunAsync(["image", "rm", imageId], cancellationToken));
-    }
-
     public async Task<DockerOperationResult> CreateContainerAsync(DockerContainerCreateRequest request, CancellationToken cancellationToken = default)
     {
         var ports = request.Ports ?? [];
@@ -486,8 +479,6 @@ public sealed class DockerCliEngineService(DockerCliEngineOptions options, IDock
         ? string.Join(", ", bindings.EnumerateArray().Select(binding => $"{Read(binding, "HostIp")}:{Read(binding, "HostPort")}"))
         : string.Empty;
     private static bool IsContainerId(string value) => value.Length is >= 3 and <= 128 && !value.StartsWith('-') && value.All(character => char.IsAsciiLetterOrDigit(character) || character is '_' or '-' or '.');
-    internal static bool IsImageId(string value) => IsContainerId(value) || value.StartsWith("sha256:", StringComparison.Ordinal)
-        && value.Length == 71 && value.AsSpan(7).IndexOfAnyExcept("0123456789abcdefABCDEF") < 0;
     internal static IReadOnlyDictionary<string, string> ReadLabels(JsonElement root)
     {
         if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("Labels", out var labels)

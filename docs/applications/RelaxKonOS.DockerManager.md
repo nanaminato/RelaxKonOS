@@ -215,7 +215,11 @@ IDockerEngineService ── IDockerRuntimeInstaller ── IDockerComposeService
 | GET | `/api/v1.0/docker/stacks/{name}/operations`、`.../operations/active` | read | 项目操作历史（最新在前）与当前活动操作 |
 | GET | `/api/v1.0/docker/stack-operations/{id}`、`.../diagnostics` | read | 单次操作的权威记录，以及该步已脱敏、限长、可标记截断的输出 |
 | POST | `/api/v1.0/docker/stack-operations/{id}/cancel` | manage | 请求取消；仅仍在活动的操作可取消 |
-| GET/POST/DELETE | 具体镜像与卷路由见协议 | read/manage | 资源管理，删除前依赖检查 |
+| GET | `/api/v1.0/docker/images` | read | 镜像列表 |
+| POST | `/api/v1.0/docker/images/pull` | manage | 通过账户镜像源拉取 |
+| POST | `/api/v1.0/docker/image-removals/review` | manage | 检查完整镜像 ID、引用和归属 |
+| POST | `/api/v1.0/docker/image-removals/apply` | manage | 确认后按 ID 删除，保留父层 |
+| GET | `/api/v1.0/docker/image-removals/operations/{operationId}` | manage | 按原操作号核实结果 |
 | GET | `/api/v1.0/docker/networks` | read | 网络列表 |
 | POST | `/api/v1.0/docker/network-creations/review` | manage | 核对名称和驱动，签发五分钟评审 |
 | POST | `/api/v1.0/docker/network-creations/apply` | manage | 提交评审并核对引擎分配的 ID |
@@ -473,6 +477,8 @@ Compose 命令退出但进程或输出清理仍无法确认时，原操作保留
 恢复观察再次中断时，同一原回执与恢复租约跨第三代 Server 保持。同项目新写入继续被拒绝，直至可按原 ID 核对排空证明。见[恢复观察再次中断实测](../architecture/RelaxKonOS.ServerModuleBoundaries.Design.md)。
 
 ### 独立网络与卷的归属
+
+镜像删除只接受完整小写摘要与列表显示的 `repository:tag`，无标签时显式核对 `<none>`。引擎必须返回相同 ID，最多一个标签和一个同仓库摘要。多标签、受管归属标签、任何状态容器的引用和不明引用都阻止提交。五分钟评审通过后再次读取，删除固定 `force=false` 和 `noprune=true`。只解除标签不算删除成功，须收到原 ID 的 `Deleted` 记录并读回该 ID 不存在。恢复时只查原 ID，同名标签的新镜像不会被再次删除。外部工具仍可能在最后一次核查与执行间改动标签。旧按路径直接删除接口已退役。
 
 网络列表使用 `docker network ls --no-trunc`。独立删除只接受与当前详情一致的完整 64 位小写十六进制网络 ID。内置网络、存在连接的网络和有引用的卷均拒绝直接删除。带有 `com.docker.compose.` 或 `relaxkonos.` 标签的网络与卷不能由独立容器接入或通过独立删除入口移除，前缀匹配忽略大小写。创建独立容器和卷也不能声明这些标签。
 
