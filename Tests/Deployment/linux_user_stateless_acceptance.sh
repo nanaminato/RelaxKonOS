@@ -346,6 +346,21 @@ if "$engine" uninstall --delete-data --confirm-delete-data; then exit 1; else te
 "$engine" status
 rmdir "$state/server/managed-certificates/acme"
 echo "PASS retained ACME material blocked user purge before shutdown"
+for directory in "$state/compose" "$state/docker-compose"; do
+    mkdir "$directory"
+    ( set -C; printf 'fixture\n' > "$directory/.draft" )
+    if "$engine" uninstall --delete-data --confirm-delete-data; then exit 1; else test "$?" = 66; fi
+    "$engine" status
+    [[ $(cat "$directory/.draft") == fixture ]]
+    rm -- "$directory/.draft"
+    ln -s "$directory/missing" "$directory/stack-operations.json"
+    if "$engine" uninstall --delete-data --confirm-delete-data; then exit 1; else test "$?" = 66; fi
+    "$engine" status
+    [[ -L "$directory/stack-operations.json" ]]
+    rm -- "$directory/stack-operations.json"
+    rmdir "$directory"
+done
+echo "PASS both Compose paths preserved hidden sources and dangling ledgers before shutdown"
 python3 -IB - "$state/server/relaxkonos.db" "$engine" <<'PY'
 import sqlite3, subprocess, sys, uuid
 with sqlite3.connect(sys.argv[1]) as db:
