@@ -1,5 +1,7 @@
 using Avalonia.Controls;
 using Avalonia.Threading;
+using Avalonia.Platform.Storage;
+using RelaxKonOS.Protocol.Docker;
 using RelaxKonOS.App.Docker.Views;
 using RelaxKonOS.AppSDK;
 using RelaxKonOS.Core.Applications;
@@ -51,6 +53,43 @@ public sealed class DockerPackageApp : IExternalRemoteApplication
             () => new DockerNativeInventoryView(context.DockerResources, language, context.ServerFiles, owner));
         owner = context.Windows.ShowWindow(text.Get(TitleKey), workspace, new Rect(70, 55, 1180, 760), Manifest.IconGlyph);
         workspace.AttachWindowHeader(owner.Window);
+        var connection = context.ServerConnection;
+        var permissions = context.Permissions;
+        var tar = new FilePickerFileType("Docker tar") { Patterns = ["*.tar"] };
+        model.ArchiveLifetime = owner.Closed;
+        model.ArchiveAccess = () => !owner.Closed.IsCancellationRequested && connection.IsCurrent &&
+            connection.IsController && permissions.IsGranted(AppPermissions.ServerDockerRead) &&
+            permissions.IsGranted(AppPermissions.ServerDockerManage);
+        model.ConfirmArchive = (message, action) => owner.ConfirmAsync(text.Get("docker.images"), message, action);
+        model.PickArchive = async () =>
+        {
+            var top = TopLevel.GetTopLevel(workspace) ?? throw new InvalidOperationException();
+            using var file = (await top.StorageProvider.OpenFilePickerAsync(new()
+            {
+                Title = text.Get("docker.archive.import"), FileTypeFilter = [tar], AllowMultiple = false
+            })).SingleOrDefault();
+            if (file == null || !model.ArchiveAccess()) return null;
+            await using var input = await file.OpenReadAsync();
+            var bytes = new byte[DockerImportArchive.MaxBytes + 1];
+            var count = await input.ReadAtLeastAsync(bytes, bytes.Length, false, owner.Closed);
+            if (count == bytes.Length) throw new InvalidDataException();
+            return bytes[..count];
+        };
+        model.SaveArchive = async (imageId, data, current) =>
+        {
+            var top = TopLevel.GetTopLevel(workspace) ?? throw new InvalidOperationException();
+            using var file = await top.StorageProvider.SaveFilePickerAsync(new()
+            {
+                Title = text.Get("docker.archive.export"), SuggestedFileName = $"image-{imageId[7..19]}.tar",
+                DefaultExtension = "tar", FileTypeChoices = [tar], ShowOverwritePrompt = true
+            });
+            if (file == null || !current()) return false;
+            await using var output = await file.OpenWriteAsync();
+            if (!current()) return false;
+            if (output.CanSeek) output.SetLength(0);
+            await output.WriteAsync(data, owner.Closed);
+            return true;
+        };
         ObserveLanguage(owner, language, text, () =>
         {
             model.RefreshLocalization();

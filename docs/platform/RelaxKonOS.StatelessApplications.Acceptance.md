@@ -724,3 +724,7 @@ Linux x64 Server 0.3.0-dev.stateless90 的 SHA-256 为 20220df1e0c9a8c17e3af7e38
 - [Ubuntu 私有引擎](../../Tests/Server/container-interruption-live.py) 导出合成镜像，核对配置摘要和标准化的三项 tar 内容。原镜像不存在后导出为 404。以先前导出的字节重新评审、确认、加载并再次导出，两个响应完全相同。标签、短 ID、大写 ID、额外参数和 Compose 归属均拒绝，成功响应禁止缓存。真实 docker save 的独立导入、原回执、中断、网络、卷和容器回归通过，宿主服务 PID 保持。
 - [Ubuntu 宿主](../../Tests/Deployment/linux_system_authenticated.py) 从 99 升级至 100，原安装身份、Docker、Nginx 和 Squid 主进程保持，独立到期执行器运行，订阅定时器活动。清空预检、15 项登录读取和 11 项双会话交接通过。旧导出返回 404，短 ID 返回 400，观察者无导出权限。未读取宿主镜像归档。
 - 服务端六组通过。归档实测是私有 Linux 引擎的单层镜像，未验证 Windows 引擎、压缩层、多平台清单或大镜像。
+
+## 桌面镜像归档与连接权限
+
+桌面在 100 版协议上共用本地归档检查，服务端在配置解析后仍独立调用归属检查。[DockerSubmissionChecks](../../Tests/Client/RelaxKonOS.WindowPreviews.Tests/DockerSubmissionChecks.cs) 用内存 tar 和模拟选择器测试导出期间切换选中行、原行重新选中、上传前取消、评审内容脱敏、确认前撤权和响应超时后单次回查。SDK 只读授权拒绝导出、评审、提交和回查。桌面 Docker 对话框和清单两组、服务端六组通过。未操作真实系统文件选择器，也未将桌面连接到业务引擎导出。

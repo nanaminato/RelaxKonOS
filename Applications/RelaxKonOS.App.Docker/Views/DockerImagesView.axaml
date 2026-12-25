@@ -24,6 +24,8 @@
                 </DataGrid.Columns>
             </DataGrid>
             <WrapPanel Grid.Row="3">
+                <Button Margin="0,0,8,0" IsEnabled="{Binding !IsLoading}" Content="{loc:Loc docker.archive.import}" Command="{Binding ImportImageCommand}" />
+                <Button Margin="0,0,8,0" Content="{loc:Loc docker.archive.export}" Command="{Binding ExportImageCommand}" />
                 <Button Content="{loc:Loc docker.image.delete}" Command="{Binding DeleteImageCommand}" Foreground="{DynamicResource DangerBrush}" />
             </WrapPanel>
         </Grid>

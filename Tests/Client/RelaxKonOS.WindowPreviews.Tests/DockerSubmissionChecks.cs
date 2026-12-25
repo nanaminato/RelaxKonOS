@@ -12,6 +12,7 @@ internal static class DockerSubmissionChecks
         var client = DispatchProxy.Create<IRemoteDockerClient, DockerSubmissionStub>();
         var stub = (DockerSubmissionStub)(object)client;
         var vm = new DockerManagerViewModel(client, DockerLocalization.ForLanguage(language)) { IsDockerAvailable = true, StackName = "draft", ComposeYaml = "services: {}" };
+        Task.Run(() => CheckImageArchivesAsync(vm.Labels)).GetAwaiter().GetResult();
         CheckEngineReview(vm.Labels);
         CheckContainerReview(vm.Labels);
         vm.ValidateStackCommand.ExecuteAsync(null).GetAwaiter().GetResult();
@@ -295,6 +296,69 @@ internal static class DockerSubmissionChecks
         }
     }
 
+    private static async Task CheckImageArchivesAsync(DockerText text)
+    {
+        var client = DispatchProxy.Create<IRemoteDockerClient, DockerSubmissionStub>();
+        var stub = (DockerSubmissionStub)(object)client;
+        var access = true;
+        var model = new DockerManagerViewModel(client, text) { IsDockerAvailable = true, ArchiveAccess = () => access };
+        var layer = new byte[10240];
+        var config = System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(new
+        {
+            os = "linux", architecture = "amd64", config = new { Env = new[] { "test-secret" } },
+            rootfs = new { type = "layers", diff_ids = new[] { "sha256:" + Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(layer)) } }
+        });
+        using var buffer = new MemoryStream();
+        using (var tar = new System.Formats.Tar.TarWriter(buffer, System.Formats.Tar.TarEntryFormat.Ustar, true))
+        {
+            void Add(string path, byte[] bytes)
+            {
+                using var input = new MemoryStream(bytes);
+                tar.WriteEntry(new System.Formats.Tar.UstarTarEntry(System.Formats.Tar.TarEntryType.RegularFile, path) { DataStream = input });
+            }
+            Add("settings", config);
+            Add("layer", layer);
+            Add("manifest.json", """[{"Config":"settings","RepoTags":["ignored:latest"],"Layers":["layer"]}]"""u8.ToArray());
+        }
+        var bytes = buffer.ToArray();
+        var archive = DockerImportArchive.Read(bytes)!;
+        var image = new DockerImageDto(archive.ImageId, "demo", "local", "", "");
+        model.SelectedImage = image;
+        var saved = 0;
+        model.SaveArchive = (id, payload, current) =>
+        {
+            Check(id == image.Id && payload.SequenceEqual(archive.Payload) && current(), "Export payload or selection changed");
+            saved++;
+            return Task.FromResult(true);
+        };
+        var export = model.ExportImageCommand.ExecuteAsync(null);
+        model.SelectedImage = null;
+        model.SelectedImage = image;
+        stub.Exported.SetResult(new(image.Id, Convert.ToBase64String(archive.Payload)));
+        await export;
+        Check(saved == 0, "Stale export survived selection change");
+        await model.ExportImageCommand.ExecuteAsync(null);
+        Check(saved == 1, "Current canonical archive was not saved");
+        model.PickArchive = () => Task.FromResult<byte[]?>(bytes);
+        model.ConfirmArchive = (_, _) => Task.FromResult(false);
+        await model.ImportImageCommand.ExecuteAsync(null);
+        Check(stub.ImportReview == null, "Cancelled upload disclosed the archive");
+        var prompts = new List<string>();
+        model.ConfirmArchive = (message, _) => { prompts.Add(message); return Task.FromResult(prompts.Count == 1); };
+        await model.ImportImageCommand.ExecuteAsync(null);
+        Check(prompts.Count == 2 && prompts.Last().Contains(image.Id) && prompts.Last().Contains(archive.Digest) &&
+            !prompts.Last().Contains("test-secret") && stub.ImportWrites == 0, "Review did not bind the archive or exposed secrets");
+        model.ConfirmArchive = (message, _) => { if (message.Contains(archive.Digest)) access = false; return Task.FromResult(true); };
+        await model.ImportImageCommand.ExecuteAsync(null);
+        Check(!access && stub.ImportWrites == 0, "Revocation during confirmation did not stop import");
+        access = true;
+        model.ConfirmArchive = (_, _) => Task.FromResult(true);
+        await model.ImportImageCommand.ExecuteAsync(null);
+        Check(stub.ImportWrites == 1 && stub.ImportReads == 1 && !model.IsLoading,
+            "Lost import response must trigger one lookup without a second load");
+        Console.WriteLine("PASS archive selection, upload consent, redacted review, revocation and receipt recovery");
+    }
+
     private static void CheckContainerReview(DockerText text)
     {
         var client = DispatchProxy.Create<IRemoteDockerClient, DockerSubmissionStub>();
@@ -508,6 +572,9 @@ public class DockerSubmissionStub : DispatchProxy
         var result = await ResourceResult.Task;
         return new(commit.Review.OperationId, result.Success ? "verified" : "refused", result.Success, result.ProblemCode);
     }
+    public TaskCompletionSource<DockerImageImport> Exported = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    public DockerChangeReview<DockerImageImport>? ImportReview;
+    public int ImportWrites, ImportReads;
     public int PullLookups;
     public DockerChangeReview<DockerImageOperationRequest>? ImagePullProof;
     protected override object? Invoke(MethodInfo? method, object?[]? args)
@@ -632,6 +699,29 @@ public class DockerSubmissionStub : DispatchProxy
         }
         if (method.Name == "GetContainerLogsAsync") return Logs.Task;
         if (method.Name == "GetContainerStatsAsync") return Stats.Task;
+        if (method.Name == "ExportImageAsync") return Exported.Task;
+        if (method.Name == "ReviewImageImportAsync")
+        {
+            var change = (DockerImageImport)args![0]!;
+            var archive = DockerImportArchive.Read(change.ImageId, change.ContentBase64)!;
+            var review = new DockerImageImportReview(Guid.NewGuid(), archive.ImageId, archive.Digest, archive.LayerCount,
+                new string('B', 64), DateTimeOffset.UtcNow.AddMinutes(5).ToUnixTimeSeconds(), new string('C', 64));
+            ImportReview = review.Bind(change);
+            return Task.FromResult(review);
+        }
+        if (method.Name == "ApplyImageImportAsync")
+        {
+            var commit = (DockerChangeCommit<DockerImageImport>)args![0]!;
+            if (!commit.Confirmed || commit.Review != ImportReview) throw new InvalidOperationException("Archive request changed");
+            ImportWrites++;
+            throw new TimeoutException();
+        }
+        if (method.Name == "GetImageImportOperationAsync")
+        {
+            if ((Guid)args![0]! != ImportReview!.OperationId) throw new InvalidOperationException("Archive lookup changed");
+            ImportReads++;
+            return Task.FromResult(new DockerChangeReceipt(ImportReview.OperationId, "verified", true, ""));
+        }
         if (method.Name == "ReviewImagePullAsync")
             return Task.FromResult(ImagePullProof = new DockerChangeReview<DockerImageOperationRequest>(
                 Guid.NewGuid(), (DockerImageOperationRequest)args![0]!, new string('B', 64),

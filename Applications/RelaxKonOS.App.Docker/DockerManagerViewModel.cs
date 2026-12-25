@@ -500,6 +500,7 @@ public sealed partial class DockerManagerViewModel(IServerDockerResources resour
         OnPropertyChanged(nameof(ShowEmptyStacks));
         NotifyContainerCommands();
         NotifyStackCommands();
+        ExportImageCommand.NotifyCanExecuteChanged();
         DeleteImageCommand.NotifyCanExecuteChanged(); DeleteNetworkCommand.NotifyCanExecuteChanged(); DeleteVolumeCommand.NotifyCanExecuteChanged();
         LoadNetworkDetailsCommand.NotifyCanExecuteChanged(); LoadVolumeDetailsCommand.NotifyCanExecuteChanged();
     }
@@ -1041,7 +1042,12 @@ public sealed partial class DockerManagerViewModel(IServerDockerResources resour
             operationName: text.Format("docker.operation.delete_image", image.Repository));
     }
     private bool CanDeleteImage => DockerImageRemoval.FullId(SelectedImage?.Id) && !IsLoading && !InventoryRefreshFailed;
-    partial void OnSelectedImageChanged(DockerImageDto? value) => DeleteImageCommand.NotifyCanExecuteChanged();
+    partial void OnSelectedImageChanged(DockerImageDto? value)
+    {
+        _imageSelection++;
+        ExportImageCommand.NotifyCanExecuteChanged();
+        DeleteImageCommand.NotifyCanExecuteChanged();
+    }
 
     internal async Task<bool> TryCreateNetworkAsync(string name, string driver, Func<string, Task<bool>> confirm)
     {
