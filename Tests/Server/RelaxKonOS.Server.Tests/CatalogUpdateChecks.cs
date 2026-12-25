@@ -641,7 +641,26 @@ internal static class CatalogUpdateChecks
             && !fixture.Calls.Contains(nameof(IDockerEngineService.CreateContainerAsync))
             && !fixture.Calls.Contains(nameof(IDockerEngineService.CreateVolumeAsync)), "Ownership labels cannot be supplied by Manager clients.");
 
+        var networkId = new string('e', 64);
+        foreach (var key in new[] { "com.docker.compose.project", "Com.Docker.Compose.Network", "RELAXKONOS.owner" })
+        {
+            var owned = new Dictionary<string, string> { [key] = "external" };
+            fixture.Network = new(networkId, "external", "bridge", "local", [], owned);
+            fixture.Volume = new("external-data", "local", "/private", owned, []);
+            Check((await DockerApplicationResourcePolicy.DeleteNetworkAsync(engine, networkId, true, default)).ProblemCode == reserved.ProblemCode
+                && (await DockerApplicationResourcePolicy.DeleteVolumeAsync(engine, "external-data", true, default)).ProblemCode == reserved.ProblemCode
+                && (await DockerApplicationResourcePolicy.CreateContainerAsync(engine, create with { Network = "external" }, default)).ProblemCode == reserved.ProblemCode
+                && (await DockerApplicationResourcePolicy.CreateContainerAsync(engine, create with { Mounts = ["external-data:/data"] }, default)).ProblemCode == reserved.ProblemCode
+                && (await DockerApplicationResourcePolicy.CreateVolumeAsync(engine, new("test-volume", Labels: [key + "=external"]), default)).ProblemCode == reserved.ProblemCode,
+                "Standalone requests cannot claim, delete or attach resources from another owner.");
+        }
         fixture.Network = fixture.Network with { Labels = emptyLabels };
+        Check(!(await DockerApplicationResourcePolicy.DeleteNetworkAsync(engine, networkId[..12], true, default)).Success,
+            "A short ID must not select a network for deletion.");
+        fixture.Network = fixture.Network with { Containers = ["attached"] };
+        Check(!(await DockerApplicationResourcePolicy.DeleteNetworkAsync(engine, networkId, true, default)).Success &&
+            !fixture.Calls.Contains(nameof(IDockerEngineService.DeleteNetworkAsync)), "An attached network reached the delete path.");
+        fixture.Network = fixture.Network with { Containers = [] };
         fixture.Volume = new("ordinary-data", "local", "/private", emptyLabels, []);
         Check((await DockerApplicationResourcePolicy.CreateContainerAsync(engine,
                 create with { Network = "network-alias", Mounts = ["ordinary-data:/data"] }, default)).Success

@@ -48,13 +48,13 @@ name = 'rkinterrupt' + uuid.uuid4().hex
 log = open('/tmp/service.log', 'wb')
 
 
-def api(path, payload=None, expected=200):
+def api(path, payload=None, expected=200, method=None):
     connection = http.client.HTTPConnection('127.0.0.1', 15514, timeout=35)
     try:
         headers = {'Content-Type': 'application/json'}
         if token:
             headers['Authorization'] = 'Bearer ' + token
-        connection.request('POST' if payload else 'GET', '/api/v1.0/' + path,
+        connection.request(method or ('POST' if payload else 'GET'), '/api/v1.0/' + path,
                            json.dumps(payload) if payload else None, headers)
         response = connection.getresponse()
         assert response.status == expected, (path, response.status, expected)
@@ -106,11 +106,63 @@ def check_pending():
                                                  (name, cid, operation, original['review']['reviewId']))
 
 
-assert docker('image', 'inspect', 'redis:8-alpine', '--format', '{{len .Config.Volumes}}') == '0'
+def private_resources():
+    assert daemon is not None and daemon.poll() is None
+    assert docker('info', '--format', '{{.DockerRootDir}}') == '/var/lib/rk-docker'
+    assert not docker('volume', 'ls', '-q') and not docker('ps', '-aq')
+    denied = 'docker.application_resource_managed'
+    network = docker('network', 'create', '--internal', '--label', 'com.docker.compose.project=external', 'owned')
+    free = docker('network', 'create', '--internal', 'standalone')
+    docker('volume', 'create', '--label', 'Com.Docker.Compose.Volume=data', 'external-data')
+    docker('volume', 'create', 'standalone-data')
+    listed = {n['name']: n['id'] for n in api('docker/networks')}
+    assert listed['owned'] == network and listed['standalone'] == free and len(free) == 64
+
+    def remove(path, code=None):
+        result = api('docker/'+path+'?confirmed=true', method='DELETE')
+        assert result['success'] == (code is None) and (not code or result['problemCode'] == code), path
+
+    remove('networks/'+network, denied)
+    remove('volumes/external-data', denied)
+    for fields in (dict(network='owned'), dict(mounts=['external-data:/data']), dict(labels=['RELAXKONOS.owner=app'])):
+        result = api('docker/containers', dict(name='standalone', image='missing:1', arguments=[], **fields))
+        assert not result['success'] and result['problemCode'] == denied
+    result = api('docker/volumes', dict(name='claim', driver='local', confirmed=True,
+                                        labels=['Com.Docker.Compose.project=external']))
+    assert not result['success'] and result['problemCode'] == denied
+    for key in (free[:12], 'standalone', listed['none']):
+        remove('networks/'+key, 'docker.resources.facts_changed')
+    assert docker('network', 'inspect', 'standalone', '--format', '{{.Id}}') == free
+    remove('networks/'+free)
+    remove('volumes/standalone-data')
+    assert docker('network', 'inspect', 'owned', '--format', '{{.Id}}') == network
+    assert 'standalone' not in docker('network', 'ls', '--format', '{{.Name}}').splitlines()
+    assert docker('volume', 'ls', '-q') == 'external-data' and not docker('ps', '-aq')
+    print('PASS standalone deletion, short ID, alias, built-in network, protected volume/network, attachment and label guards')
+
+
+private = os.environ.get('RK_PRIVATE_RESOURCES') == '1'
+daemon = None
+if not private:
+    assert docker('image', 'inspect', 'redis:8-alpine', '--format', '{{len .Config.Volumes}}') == '0'
 helper_process = subprocess.Popen([helper, '--linux-service', '--config', config], stdout=log, stderr=log)
 core = None
 cid = None
 try:
+    if private:
+        assert not os.path.lexists('/run/docker.sock') and not Path('/var/lib/rk-docker').exists()
+        daemon = subprocess.Popen(['/usr/bin/dockerd', '--host=unix:///run/docker.sock', '--group=rkserver',
+            '--data-root=/var/lib/rk-docker', '--storage-driver=vfs', '--bridge=none',
+            '--iptables=false', '--ip6tables=false', '--ip-forward=false', '--ip-masq=false'],
+            stdout=log, stderr=log)
+        for _ in range(200):
+            assert daemon.poll() is None, 'Private Docker daemon startup failed'
+            if Path('/run/docker.sock').is_socket() and subprocess.run(
+                    ['docker', 'info'], stdout=log, stderr=log, timeout=10).returncode == 0:
+                break
+            time.sleep(.1)
+        else:
+            raise TimeoutError('Private Docker daemon')
     for _ in range(120):
         if ipc.is_socket():
             break
@@ -118,6 +170,9 @@ try:
         time.sleep(.1)
     core = launch()
     assert purge_status() == 0
+    if private:
+        private_resources()
+        raise SystemExit(0)
     cid = docker('run', '--pull=never', '--network=none', '--name', name, '--label', 'rkfixture='+name,
                  '--detach', 'redis:8-alpine', 'sh', '-c',
                  "trap 'echo stopping; sleep 5; exit 0' TERM; echo ready; while :; do sleep .1; done")
@@ -194,11 +249,13 @@ try:
 except Exception:
     log.flush()
     trace = Path('/tmp/service.log').read_text(errors='ignore')
+    if private:
+        print([line[:160] for line in trace.splitlines() if 'failed to start daemon' in line][:2])
     print(sorted(set(re.findall(r'\b[\w.]+Exception\b', trace)))[:12])
     print(re.findall(r' at (RelaxKonOS[\w.]+)\(', trace)[-10:])
     raise
 finally:
-    for process in (core, helper_process):
+    for process in (core, helper_process, daemon):
         if process is not None and process.poll() is None:
             process.terminate()
             try:

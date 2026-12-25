@@ -4,7 +4,14 @@ set -euo pipefail
 release=$(realpath -- "$1")
 nspawn=$(realpath -- "$2")
 [[ $(id -u) == 0 && -x $release/server/RelaxKonOS.Server && -x $release/privileged-helper/RelaxKonOS.PrivilegedHelper ]]
-[[ -S /run/docker.sock && -x /usr/bin/docker ]]
+[[ -x /usr/bin/docker ]]
+case ${3:-} in
+    --private-resources)
+        [[ -x /usr/bin/dockerd ]]
+        engine_args=(--capability=CAP_NET_ADMIN --setenv=RK_PRIVATE_RESOURCES=1) ;;
+    '') [[ -S /run/docker.sock ]]; engine_args=(--bind=/run/docker.sock) ;;
+    *) exit 64 ;;
+esac
 workroot=$(mktemp -d /var/tmp/rk-container-check.XXXXXXXX)
 trap 'rm -rf -- "$workroot"' EXIT
 work=$workroot/root
@@ -19,7 +26,7 @@ for dir in server privileged-helper; do
 done
 cp "$(dirname "$0")/container-interruption-live.py" "$work/opt/"
 ulimit -c 0
-# Only the Docker socket is shared with the host. Never bind systemd, host configuration or data.
+# Resource tests start an isolated daemon. Only the interruption test shares the host Docker socket.
 mkdir -p "$work"/{root,home/rktest,run,tmp,usr,dev,proc,sys,var/lib,var/log,opt/local}
 chmod 1777 "$work/tmp"
 openssl rand -hex 16 >"$work/etc/machine-id"
@@ -28,5 +35,5 @@ ln -s /run "$work/var/run"
 for dir in lib lib64 bin sbin; do ln -s "usr/$dir" "$work/$dir"; done
 "$nspawn" --quiet --settings=no --as-pid2 --machine="rk-container-$RANDOM-$$" \
     --register=no --link-journal=no --resolv-conf=off --timezone=off --private-network --console=pipe \
-    --directory="$work" --bind-ro=/usr --bind="$work/opt/local:/usr/local" --bind=/run/docker.sock \
+    --directory="$work" --bind-ro=/usr --bind="$work/opt/local:/usr/local" "${engine_args[@]}" \
     --setenv=DOTNET_EnableDiagnostics=0 -- /usr/bin/python3 -IBu /opt/container-interruption-live.py

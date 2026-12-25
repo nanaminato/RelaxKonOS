@@ -91,8 +91,7 @@ internal sealed partial class LocalDockerInventoryReader
         var labels = Field(config, "Labels");
         if (labels.ValueKind is not (JsonValueKind.Object or JsonValueKind.Null)) throw Invalid();
         if (DockerApplicationResourcePolicy.IsReservedName(name) || labels.ValueKind == JsonValueKind.Object &&
-            labels.EnumerateObject().Any(l => l.Name.StartsWith("relaxkonos.", StringComparison.OrdinalIgnoreCase)
-                || l.Name.StartsWith("com.docker.compose.", StringComparison.OrdinalIgnoreCase)))
+            labels.EnumerateObject().Any(l => DockerApplicationResourcePolicy.IsOwnedLabel(l.Name)))
             throw new DockerReadException(DockerApplicationResourcePolicy.ManagedResource);
         var state = Field(row, "State");
         var status = Text(state, "Status");

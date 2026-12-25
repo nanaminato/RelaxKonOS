@@ -406,3 +406,10 @@ Ubuntu 26.04、.NET 10.0.16。构建 `Tests/Client/RelaxKonOS.ServerCenter.Tests
 采用上文 55 版同一完整包。Ubuntu 系统版从 54 升级到 55，升级前后均以服务账号执行离线数据库检查并通过，第三方服务主进程保持。重新运行[系统版登录态检查](../../Tests/Deployment/linux_system_authenticated.py)，容器七项操作、名称冲突、回执重放与清理通过。第二设备接管后原控制端和刷新后的观察端均被拒绝写入，注销后失去观察权限。常规 15 组读取及旧入口拒绝通过。桌面测试通过容器回执不可用时按原号查询一次、确认和取消等用例。Android 2,024 项单元测试通过，设备测试编译通过。两端均未计为界面直连当前主机验收。
 
 另在普通账户独立 HOME 和 XDG 目录执行 [LinuxUser 验收](../../Tests/Deployment/linux_user_stateless_acceptance.sh)，传入发行包路径、SHA-256、`true --authenticated` 和当前 Linux 启动器路径。实测 PAM 登录、设置与注册表共享修订、浏览器加密书签、终端重连、文件编辑、Git 工作树、任务进程身份保护和用户版权限拒绝。Guardian 接受 64 个并发读取，Core 离线期间的两个事件接回后只产生一个已恢复告警。通过启动器分别保留和清空平台数据，两次卸载后独立 Guardian 和同一工作进程均连续运行，原号查询与重放没有重复卸载。清空后旧令牌和工作区失效，外部密钥可恢复书签，Guardian 定义以禁用状态恢复，需显式启动。外部文件与仓库仍可重新发现。临时实例已清理，宿主服务 PID 未变。
+
+## 56 版网络与卷归属保护
+
+Linux x64 完整包 `0.3.0-dev.stateless56`，SHA-256 `61b0db17556eec11252808a1c966862032e04e5410db08fcb762b4a82c5edf6f`。改动涉及 Core 资源策略和 CLI 读取。Ubuntu 使用 [隔离启动脚本](../../Tests/Server/run-container-interruption-linux.sh)，参数依次为解包后的 `payload/linux`、systemd-nspawn 可执行文件和 `--private-resources`。这一模式给独立网络命名空间配置网络管理权限，不绑定宿主 Docker 套接字。启动临时 dockerd，使用新数据根，仅创建内部测试网络与空卷。
+
+- [登录态检查](../../Tests/Server/container-interruption-live.py) 通过。列表 ID 与私有 Engine 返回的完整网络 ID 相同。试图用短 ID、名称或内置网络 ID 删除被拒绝。普通独立网络按完整 ID 删除，普通空卷按名称删除。外部 Compose 网络和带混合大小写归属标签的卷保留，受保护网络接入、挂载与创建时自行声明归属均被拒绝。宿主服务 PID 未变。
+- 服务端 10 组回归通过，含应用部署归属与引用检查。测试覆盖现有写入口的归属判断。网络与卷的指令评审、持久回执及旧接口下线仍待完成。

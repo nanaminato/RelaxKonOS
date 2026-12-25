@@ -4,7 +4,7 @@ using RelaxKonOS.ServerModule.Docker.Contracts;
 
 namespace RelaxKonOS.Server.Docker;
 
-/// <summary>Protects the namespaces allocated by application deployment from direct Docker Manager writes.</summary>
+/// <summary>Keep standalone writes outside application and Compose ownership boundaries.</summary>
 internal static class DockerApplicationResourcePolicy
 {
     public const string ManagedResource = DockerStackProblem.ApplicationResourceManaged;
@@ -18,6 +18,13 @@ internal static class DockerApplicationResourcePolicy
 
     public static bool IsManagedContainer(DockerContainerDetailsDto container) => IsManaged(container.Name, container.Labels);
 
+    internal static bool IsOwnedLabel(string key) =>
+        key.StartsWith("relaxkonos.", StringComparison.OrdinalIgnoreCase) ||
+        key.StartsWith("com.docker.compose.", StringComparison.OrdinalIgnoreCase);
+
+    private static bool ReservedForOwner(string name, IReadOnlyDictionary<string, string> labels) =>
+        IsReservedName(name) || labels.Keys.Any(IsOwnedLabel);
+
     public static async Task<DockerOperationResult> CreateContainerAsync(IDockerEngineService engine,
         DockerContainerCreateRequest request, CancellationToken ct)
     {
@@ -28,7 +35,7 @@ internal static class DockerApplicationResourcePolicy
             var network = await engine.GetNetworkAsync(request.Network, ct);
             if (network is null || string.IsNullOrEmpty(network.Id) || string.IsNullOrEmpty(network.Name))
                 return new DockerOperationResult(false, "docker.operation_failed");
-            if (IsManaged(network.Name, network.Labels)) return new DockerOperationResult(false, ManagedResource);
+            if (ReservedForOwner(network.Name, network.Labels)) return new DockerOperationResult(false, ManagedResource);
             request = request with { Network = network.Id };
         }
 
@@ -56,8 +63,8 @@ internal static class DockerApplicationResourcePolicy
             if (volumes.Any(volume => volume.Name.Equals(source, StringComparison.OrdinalIgnoreCase)))
             {
                 var existing = await engine.GetVolumeAsync(source, ct);
-                if (existing is null) return new DockerOperationResult(false, "docker.operation_failed");
-                if (IsManaged(existing.Name, existing.Labels)) return new DockerOperationResult(false, ManagedResource);
+                if (existing is null || existing.Name != source) return new DockerOperationResult(false, "docker.operation_failed");
+                if (ReservedForOwner(existing.Name, existing.Labels)) return new DockerOperationResult(false, ManagedResource);
             }
         }
 
@@ -81,7 +88,10 @@ internal static class DockerApplicationResourcePolicy
         var network = await engine.GetNetworkAsync(id, ct);
         if (network is null || string.IsNullOrEmpty(network.Id) || string.IsNullOrEmpty(network.Name))
             return new DockerOperationResult(false, "docker.operation_failed");
-        if (IsManaged(network.Name, network.Labels)) return new DockerOperationResult(false, ManagedResource);
+        if (ReservedForOwner(network.Name, network.Labels)) return new DockerOperationResult(false, ManagedResource);
+        if (network.Id != id || id.Length != 64 || !id.All(char.IsAsciiHexDigitLower) ||
+            network.Name is "bridge" or "host" or "none" || network.Containers.Count != 0)
+            return new DockerOperationResult(false, "docker.resources.facts_changed");
         return await engine.DeleteNetworkAsync(network.Id, confirmed, ct);
     }
 
@@ -91,7 +101,9 @@ internal static class DockerApplicationResourcePolicy
         if (IsReservedName(name)) return new DockerOperationResult(false, ManagedResource);
         var volume = await engine.GetVolumeAsync(name, ct);
         if (volume is null) return new DockerOperationResult(false, "docker.operation_failed");
-        if (IsManaged(volume.Name, volume.Labels)) return new DockerOperationResult(false, ManagedResource);
+        if (ReservedForOwner(volume.Name, volume.Labels)) return new DockerOperationResult(false, ManagedResource);
+        if (volume.Name != name) return new DockerOperationResult(false, "docker.resources.facts_changed");
+        if (volume.UsedBy.Count != 0) return new DockerOperationResult(false, "docker.volume_in_use");
         return await engine.DeleteVolumeAsync(volume.Name, confirmed, ct);
     }
 
@@ -104,7 +116,6 @@ internal static class DockerApplicationResourcePolicy
     {
         if (label is null) return false;
         var separator = label.IndexOf('=');
-        return separator < 0 ? DockerStackValidation.IsReservedApplicationLabel(label, null)
-            : DockerStackValidation.IsReservedApplicationLabel(label[..separator], label[(separator + 1)..]);
+        return IsOwnedLabel(separator < 0 ? label : label[..separator]);
     }) == true;
 }

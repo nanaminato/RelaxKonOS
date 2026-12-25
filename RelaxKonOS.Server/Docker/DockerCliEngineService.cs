@@ -99,7 +99,7 @@ public sealed class DockerCliEngineService(DockerCliEngineOptions options, IDock
     }
 
     public async Task<IReadOnlyList<DockerNetworkDto>> ListNetworksAsync(CancellationToken cancellationToken = default)
-        => (await RunTableAsync(["network", "ls", "--format", "{{.ID}}\t{{.Name}}\t{{.Driver}}\t{{.Scope}}"], cancellationToken, 4))
+        => (await RunTableAsync(["network", "ls", "--no-trunc", "--format", "{{.ID}}\t{{.Name}}\t{{.Driver}}\t{{.Scope}}"], cancellationToken, 4))
             .Select(row => new DockerNetworkDto(row[0], row[1], row[2], row[3])).ToArray();
 
     public async Task<IReadOnlyList<DockerVolumeDto>> ListVolumesAsync(CancellationToken cancellationToken = default)
