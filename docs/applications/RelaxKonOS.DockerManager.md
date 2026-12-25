@@ -374,7 +374,7 @@ Docker 引擎是整机资源，控制它中断的是**本机所有容器**，因
 - **Linux init 识别**：控制路径先确认 systemd 运行时存在；没有 systemd 时依次使用固定的 OpenRC、`/etc/init.d/docker` 或 SysV `service docker` 入口。Docker 首次安装仍仅支持文档列出的 Ubuntu + systemd 路径，但已运行的原生 Docker 引擎不应因 init 系统不同而被误报为平台不支持。
 - **不改变开机策略**：这些动作不会 `enable`/`disable` 单元，也不会改动宿主上的任何配置文件，仅改变当前运行状态。
 - **确认语义**：`stop` 与 `restart` 必须带 `Confirmed`，否则返回 `docker.engine.problem.confirmation_required` 且不触碰宿主；`start` 不需要确认（它不中断任何东西）。客户端在点击后先弹确认对话框。
-- **返回操作后状态**：响应同时携带动作后的 `DockerStatusDto`，客户端不必轮询即可知道引擎是否恢复；`stop` 之后守护进程不可达属于预期结果，由状态表达，不计作动作失败。
+- **返回操作后状态**：桌面只在已观察到 docker.unavailable 时允许启动，权限不足、未安装或读取超时不能充当停机证据。刷新使先前的确认失效。派发前再次核对会话、权限和版本、系统及架构等状态。成功回执必须带动作后的状态并与刷新读数一致，启动与重启要求引擎可达，停止要求 docker.unavailable。结果不一致、读取失败或回执丢失时提示先核实，不重发。这些状态不包含进程身份，不能证明原生服务换代或排除同版本替换，尚无服务端持久评审回执。
 - **与安装流程的区别**：`DockerEngineInstall` 只负责首次安装与权限授予，安装后需要重启的是 RelaxKonOS Server 自身（见 `docker.access_restart_required`），不是引擎；本节的三个动作不涉及安装。
 
 客户端结果约定沿用 Docker Manager 既有的“HTTP 200 + 结果 DTO”风格：状态对象同时携带两层结果、守护进程自报的有效值与问题码；仅当偏好本身不合法（`DockerProxyValidationException`）时返回 `400` 与 ProblemDetails，客户端读取其中的 `problemCode` 并本地化，未映射的码原样显示而不是被吞掉。

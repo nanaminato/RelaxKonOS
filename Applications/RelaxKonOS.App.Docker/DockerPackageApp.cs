@@ -56,8 +56,8 @@ public sealed class DockerPackageApp : IExternalRemoteApplication
         var connection = context.ServerConnection;
         var permissions = context.Permissions;
         var tar = new FilePickerFileType("Docker tar") { Patterns = ["*.tar"] };
-        model.ArchiveLifetime = owner.Closed;
-        model.ArchiveAccess = () => !owner.Closed.IsCancellationRequested && connection.IsCurrent &&
+        model.WorkspaceLifetime = owner.Closed;
+        model.ManagementAccess = () => !owner.Closed.IsCancellationRequested && connection.IsCurrent &&
             connection.IsController && permissions.IsGranted(AppPermissions.ServerDockerRead) &&
             permissions.IsGranted(AppPermissions.ServerDockerManage);
         model.ConfirmArchive = (message, action) => owner.ConfirmAsync(text.Get("docker.images"), message, action);
@@ -68,7 +68,7 @@ public sealed class DockerPackageApp : IExternalRemoteApplication
             {
                 Title = text.Get("docker.archive.import"), FileTypeFilter = [tar], AllowMultiple = false
             })).SingleOrDefault();
-            if (file == null || !model.ArchiveAccess()) return null;
+            if (file == null || !model.ManagementAccess()) return null;
             await using var input = await file.OpenReadAsync();
             var bytes = new byte[DockerImportArchive.MaxBytes + 1];
             var count = await input.ReadAtLeastAsync(bytes, bytes.Length, false, owner.Closed);

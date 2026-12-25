@@ -9,6 +9,12 @@ namespace RelaxKonOS.App.Docker;
 /// <summary>State and safe, typed operations for the server-local Docker Manager.</summary>
 public sealed partial class DockerManagerViewModel(IServerDockerResources resources, DockerText text) : ObservableObject
 {
+    public Func<bool>? ManagementAccess { get; set; }
+    internal CancellationToken WorkspaceLifetime { get; set; }
+    private bool HasManagementAccess => !WorkspaceLifetime.IsCancellationRequested && ManagementAccess?.Invoke() == true;
+    private DockerStatusDto? _engineObservation;
+    private long _engineRevision;
+
     public DockerText Labels => new(text.Get);
 
     public void RefreshLocalization()
@@ -335,6 +341,7 @@ public sealed partial class DockerManagerViewModel(IServerDockerResources resour
             if (statusTask is { IsCompletedSuccessfully: true }) ApplyEngineStatus(await statusTask);
             else
             {
+                _engineObservation = null;
                 EngineStatusFailed = true;
                 IsDockerAvailable = false;
                 StatusText = text.Ref("docker.status.failed", statusTask?.Exception?.GetBaseException().Message ?? exception.Message);
@@ -363,55 +370,81 @@ public sealed partial class DockerManagerViewModel(IServerDockerResources resour
     public bool HasEngineFeedback => !string.IsNullOrWhiteSpace(EngineActionText.Resolve());
 
     /// <summary>A stopped engine can be started; only a reachable one can be stopped or restarted.</summary>
-    private bool CanStartEngine => !IsEngineActionRunning && !IsLoading && !EngineStatusFailed && !IsDockerAvailable;
-    private bool CanStopEngine => !IsEngineActionRunning && !IsLoading && IsDockerAvailable && !EngineStatusFailed;
+    private bool CanStartEngine => !IsEngineActionRunning && !IsLoading && !EngineStatusFailed && !IsDockerAvailable &&
+        _engineObservation is { IsAvailable: false, ProblemCode: "docker.unavailable" };
+    private bool CanStopEngine => !IsEngineActionRunning && !IsLoading && IsDockerAvailable && !EngineStatusFailed && _engineObservation is { IsAvailable: true };
 
     [RelayCommand(CanExecute = nameof(CanStartEngine))] private Task StartEngineAsync() => ApplyEngineActionAsync(DockerEngineAction.Start);
     [RelayCommand(CanExecute = nameof(CanStopEngine))] private Task StopEngineAsync() => ApplyEngineActionAsync(DockerEngineAction.Stop);
     [RelayCommand(CanExecute = nameof(CanStopEngine))] private Task RestartEngineAsync() => ApplyEngineActionAsync(DockerEngineAction.Restart);
 
-    /// <summary>
-    /// Engine control is host-wide and interrupts every running container, so stop and restart are
-    /// confirmed first and the whole manager is re-read afterwards: the point of the action is the
-    /// engine's resulting state rather than the command's exit code.
-    /// </summary>
     private async Task ApplyEngineActionAsync(DockerEngineAction action)
     {
         var start = action == DockerEngineAction.Start;
-        if (start ? !CanStartEngine : !CanStopEngine) return;
+        if ((start ? !CanStartEngine : !CanStopEngine) || _engineObservation is not { } expected) return;
+        var revision = _engineRevision;
+        bool Current() => HasManagementAccess && revision == _engineRevision && !IsLoading && !EngineStatusFailed;
         var segment = DockerEngineActionRoutes.Segment(action);
+        var dispatched = false;
         IsEngineActionRunning = true;
         try
         {
-            if (!start)
+            if (!HasManagementAccess)
             {
-                if (RequestEngineConfirmationAsync is not { } confirm)
-                {
-                    EngineActionText = text.Ref("docker.engine.problem.confirmation_required");
-                    return;
-                }
-                if (!await confirm(text.Get($"docker.engine.confirm.{segment}"), text.Get($"docker.engine.{segment}")) ||
-                    !IsDockerAvailable || EngineStatusFailed || IsLoading)
-                {
-                    EngineActionText = text.Ref("docker.engine.status.cancelled");
-                    return;
-                }
+                EngineActionText = text.Ref("docker.error.manage_permission");
+                return;
+            }
+            var confirm = RequestEngineConfirmationAsync;
+            if (!start && confirm == null)
+            {
+                EngineActionText = text.Ref("docker.engine.problem.confirmation_required");
+                return;
+            }
+            if ((!start && !await confirm!(text.Get($"docker.engine.confirm.{segment}"),
+                    text.Get($"docker.engine.{segment}"))) || !Current())
+            {
+                EngineActionText = text.Ref("docker.engine.status.cancelled");
+                return;
+            }
+
+            var latest = await resources.GetStatusAsync(WorkspaceLifetime);
+            if (!Current() || latest != expected)
+            {
+                EngineActionText = text.Ref("docker.engine.status.changed");
+                if (Current()) await RefreshAsync();
+                return;
             }
 
             EngineActionText = text.Ref($"docker.engine.status.{segment}");
+            DockerEngineControlResult result;
             try
             {
-                var result = await resources.ApplyEngineActionAsync(action, confirmed: true);
-                if (result.Status is { } status) ApplyEngineStatus(status);
-                EngineActionText = result.Success
-                    ? text.Ref("docker.engine.status.completed")
-                    : text.Ref(result.ProblemCode);
+                dispatched = true;
+                result = await resources.ApplyEngineActionAsync(action, confirmed: true, WorkspaceLifetime);
             }
-            finally { await RefreshAsync(); }
+            finally
+            {
+                if (HasManagementAccess) await RefreshAsync();
+            }
+            if (!HasManagementAccess)
+            {
+                EngineActionText = text.Ref("docker.engine.status.unverified");
+                return;
+            }
+            if (!result.Success)
+            {
+                EngineActionText = text.Ref(result.ProblemCode);
+                return;
+            }
+            var matched = !IsLoading && !EngineStatusFailed && result.Status is { } observed &&
+                _engineObservation == observed && (action == DockerEngineAction.Stop
+                    ? !observed.IsAvailable && observed.ProblemCode == "docker.unavailable"
+                    : observed.IsAvailable);
+            EngineActionText = text.Ref(matched ? "docker.engine.status.completed" : "docker.engine.status.unverified");
         }
-        catch (Exception exception)
+        catch (Exception)
         {
-            EngineActionText = text.Ref("docker.engine.status.failed", exception.Message);
+            EngineActionText = text.Ref(dispatched ? "docker.engine.status.unverified" : "docker.engine.status.changed");
         }
         finally { IsEngineActionRunning = false; }
     }
@@ -469,6 +502,7 @@ public sealed partial class DockerManagerViewModel(IServerDockerResources resour
     private bool CanDeleteContainer => CanStartContainer;
     partial void OnIsDockerAvailableChanged(bool value)
     {
+        _engineRevision++;
         NotifyContainerCommands();
         NotifyStackCommands();
     }
@@ -490,6 +524,7 @@ public sealed partial class DockerManagerViewModel(IServerDockerResources resour
     {
         if (value)
         {
+            _engineRevision++;
             _containerSelectionRevision++;
             OpenSourceFailed = false;
         }
@@ -1451,6 +1486,8 @@ public sealed partial class DockerManagerViewModel(IServerDockerResources resour
 
     private void ApplyEngineStatus(DockerStatusDto status, bool updateMessage = true)
     {
+        _engineRevision++;
+        _engineObservation = status;
         EngineStatusFailed = false;
         IsDockerAvailable = status.IsAvailable;
         EngineVersion = status.ServerVersion ?? "—";
