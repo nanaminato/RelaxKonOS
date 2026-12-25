@@ -58,6 +58,8 @@ def api(path, payload=None, expected=200, method=None):
                            json.dumps(payload) if payload else None, headers)
         response = connection.getresponse()
         assert response.status == expected, (path, response.status, expected)
+        if path.startswith('docker/image-exports/') and expected == 200:
+            assert 'no-store' in response.getheader('Cache-Control', '').lower()
         if expected == 200:
             return json.load(response)
     finally:
@@ -465,6 +467,18 @@ def image_import():
                                        input=bytes(10240), timeout=20).decode().strip()
 
     image = make('original')
+    export = 'docker/image-exports/'
+    api('docker/images/'+image+'/export', expected=404)
+    for invalid in (image[7:19], image[7:], image.upper(), tag):
+        api(export+invalid, expected=400)
+    api(export+image+'?format=raw', expected=400)
+    safe = api(export+image)
+    assert set(safe) == {'imageId', 'contentBase64'} and safe['imageId'] == image
+    import io, tarfile
+    with tarfile.open(fileobj=io.BytesIO(base64.b64decode(safe['contentBase64'], validate=True)), mode='r:') as tar:
+        assert tar.getnames() == ['layer-0.tar', 'config.json', 'manifest.json']
+        assert not json.load(tar.extractfile('manifest.json'))[0]['RepoTags']
+        assert 'sha256:'+hashlib.sha256(tar.extractfile('config.json').read()).hexdigest() == image
     archive = subprocess.check_output(['docker', 'image', 'save', tag], timeout=20)
     draft = dict(imageId=image, contentBase64=base64.b64encode(archive).decode())
     api('docker/images/import', draft, 404)
@@ -512,6 +526,18 @@ def image_import():
     assert image not in docker('image', 'ls', '-aq', '--no-trunc').splitlines()
     assert docker('image', 'inspect', tag, '--format', '{{.Id}}') == replacement
     docker('image', 'rm', tag)
+    api(export+image, expected=404)
+    reopened = api(path+'review', safe)
+    assert reopened.pop('imageId') == image and reopened.pop('layerCount') == 1
+    assert reopened.pop('archiveDigest') == 'sha256:'+hashlib.sha256(base64.b64decode(safe['contentBase64'])).hexdigest()
+    assert api(path+'apply', dict(confirmed=True, review=dict(reopened, change=safe)))['success']
+    assert api(export+image) == safe
+    docker('image', 'rm', image)
+    managed = subprocess.check_output(['docker', 'import', '-c', 'LABEL com.docker.compose.project=fixture', '-', tag],
+                                      input=bytes(10240), timeout=20).decode().strip()
+    api(export+managed, expected=409)
+    docker('image', 'rm', tag)
+    print('PASS reviewed import of native export, canonical tar, identical bytes and digest-only lookup')
     print('PASS private Docker save, untagged import, existing tag preserved, pending removal blocked, recovery without replay')
 
 

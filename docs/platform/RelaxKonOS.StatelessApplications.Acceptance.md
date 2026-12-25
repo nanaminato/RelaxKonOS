@@ -716,3 +716,11 @@ Linux x64 Server 0.3.0-dev.stateless90 的 SHA-256 为 20220df1e0c9a8c17e3af7e38
 - [Ubuntu 私有 Docker](../../Tests/Server/container-interruption-live.py) 通过 docker save 建立单镜像归档，移除原镜像后将同名标签分配给替换镜像。未确认和修改后的草稿均被拒绝。正式提交只加载原 ID，不带标签，未覆盖替换镜像。阻断最终写入后强停 Core，未决行仍在，清空、模块停用和同 ID 删除均被阻断。重新登录后通过原号回查结案，删除原 ID 后重放不会再次加载。网络、卷、镜像、容器与私有仓库回归通过。宿主现有服务 PID 未变。
 - LinuxSystem 隔离启动与 LinuxUser 独立目录分别验证九类未决操作在停服前阻断清空。保留、清空与重装后 Guardian 接回通过。系统版维护进程强停后保留清理意图，用户版四次 PAM 登录验证旧令牌失效、恢复后的书签与禁用定义、文件和工作树。Windows 在临时目录用发布程序与 PowerShell 验证九类阻断，未在 Windows 实机加载镜像。
 - Ubuntu 宿主从 98 升至 99，原安装身份与 Docker、Nginx、Squid 进程保持。清空预检、15 项登录读取、11 项权限交接通过。旧导入接口 404，无效归档 400，观察者不能评审、提交或查询导入。未导入业务镜像，未测试 Windows Docker Desktop、移动或桌面导入界面。
+
+## 100 版镜像归档往返
+
+0.3.0-dev.stateless100 的 Linux x64 Server ZIP SHA-256 为 b149a681c7b90e47eb2b837ce1f97bcb99f78b896612e6895398d0f9e88e7288。Core 与共享协议变更，需完整 Server 验证。
+
+- [Ubuntu 私有引擎](../../Tests/Server/container-interruption-live.py) 导出合成镜像，核对配置摘要和标准化的三项 tar 内容。原镜像不存在后导出为 404。以先前导出的字节重新评审、确认、加载并再次导出，两个响应完全相同。标签、短 ID、大写 ID、额外参数和 Compose 归属均拒绝，成功响应禁止缓存。真实 docker save 的独立导入、原回执、中断、网络、卷和容器回归通过，宿主服务 PID 保持。
+- [Ubuntu 宿主](../../Tests/Deployment/linux_system_authenticated.py) 从 99 升级至 100，原安装身份、Docker、Nginx 和 Squid 主进程保持，独立到期执行器运行，订阅定时器活动。清空预检、15 项登录读取和 11 项双会话交接通过。旧导出返回 404，短 ID 返回 400，观察者无导出权限。未读取宿主镜像归档。
+- 服务端六组通过。归档实测是私有 Linux 引擎的单层镜像，未验证 Windows 引擎、压缩层、多平台清单或大镜像。
