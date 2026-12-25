@@ -151,7 +151,7 @@ Linux x64 `0.3.0-dev.stateless28`，SHA-256 `11071a2fc58f160cec0ca5f5e3f2b2d80e7
 
 ### 29 版 Linux 系统版持续授权保护
 
-Linux x64 `0.3.0-dev.stateless29`，SHA-256 `cc9e23137e30e6d18a8e531cbf217a7180331c58e355fa55275da102754f6e20`。卸载引擎随发行包更新，从 28 整包升级，Docker、Squid、Nginx 主进程不变。Ubuntu 的 8 项隔离卸载、14 项 Linux 卸载证据和桌面服务中心检查通过。激活的 PostgreSQL 备份策略、未完成的原生事务及运行中的定时服务会阻止移除。主机复核无离线任务阻塞，仍有未核实的失效 sing-box 注册，保留、清空预检均返回 66，未停服。未在该注册存在时强制卸载。
+Linux x64 `0.3.0-dev.stateless29`，SHA-256 `cc9e23137e30e6d18a8e531cbf217a7180331c58e355fa55275da102754f6e20`。卸载引擎随发行包更新，从 28 整包升级，Docker、Squid、Nginx 主进程不变。Ubuntu 的 8 项隔离卸载、14 项 Linux 卸载证据和桌面服务中心检查通过。激活的 PostgreSQL 备份策略、未完成的原生事务及运行中的定时服务会阻止移除。主机复核无离线任务阻塞，仍有未核实的失效 sing-box 注册，保留、清空预检均返回 66，未停服。未在该注册存在时强制卸载。后续 80 版已核实该失效单元来源并移出注册目录，见下文。
 
 ### 30 版 Tailscale 评审入口
 
@@ -566,3 +566,9 @@ Linux x64 完整包 0.3.0-dev.stateless77，SHA-256 为 096faa7d62c2472337f523d8
 - 运行 [私有 systemd](../../Tests/Server/run-squid-systemd-linux.sh) 的 ufw 场景，使用包内 payload/linux。启动探针改为未登录 GET firewall/policy 返回 401，登录后旧 status 返回 404。[独立检查](../../Tests/Server/ufw-systemd-live.py) 用带关联号的单次 Helper 请求验证读取成功、混入路径被拒、12 个旧指令全部以 64 和 InvalidRequest 拒绝。原始规则文件未变。
 - 隔离系统中非 root Core 使用实际 Helper 套接字。核验停用、启用、规则冲突、重排失效、缺授权时禁止派发，另用独立对端核验 TCP 放行与阻断、模拟管理连接中断和外部撤销规则后恢复。宿主规则文件摘要及服务主进程未变。产品没有自动恢复执行器。
 - 常驻 Ubuntu 79 升 80，预检、健康、独立到期和订阅定时器正常，Nginx、Squid、Docker 主进程不变。登录复查原生读取和旧接口拒绝，UFW 仍停用。接管与注销后复核 11 个观察入口通过。临时上传目录已清理。
+
+### 80 版宿主卸载预检复查
+
+- 使用当前发行包中的 uninstall-relaxkonos.sh，SHA-256 为 9b8765fa9a18c351bbf71dceb88a58456bfd8c5dcc1bfe778453feb48faac4d1。指定当前安装身份，保留和清空两种模式最初都因残留的 relaxkonos-sing-box.service 返回 66。
+- 单元文件 SHA-256 为 936465f3bbef490a6d0c1abfb09ba04effbce63defb56e6cd536129a126210ba，与 [SingBoxOperations](../../RelaxKonOS.PrivilegedHelper/SingBoxOperations.cs) 的固定路径 Linux 模板逐字节一致。已验证 root 所有、单一硬链接、无覆盖配置、无反向依赖、停用、无进程和待运行作业。程序目录、受保护状态和授权头均不存在。
+- 人工将该文件移至 /root/relaxkonos-orphan-80/relaxkonos-sing-box.service，父目录权限 0700。重新加载 systemd 后已确认该单元未注册。两次预检均进入确认提示，回答 n 后返回 0。Server、Helper、Guardian、独立到期服务、Nginx、Squid、Docker 的主进程不变，登录复查通过。未更改产品卸载保护，未执行本轮宿主卸载。
