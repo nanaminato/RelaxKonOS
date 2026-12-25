@@ -48,7 +48,7 @@ def api(route, payload=None, expected=200, method=None, expected_problem=None):
                        json.dumps(payload) if payload else None, headers)
         resp = client.getresponse()
         raw = resp.read(8388608)
-        if (route in ("tailscale/status", "tailscale/control") or route.startswith(("webservers/native", "docker/compose/projects/", "docker/container-changes/", "docker/network-removals/", "docker/network-creations/"))) and resp.status == 200:
+        if (route in ("tailscale/status", "tailscale/control") or route.startswith(("webservers/native", "docker/compose/projects/", "docker/container-changes/", "docker/network-removals/", "docker/network-creations/", "docker/volume-changes/"))) and resp.status == 200:
             assert "no-store" in resp.getheader("Cache-Control", "").lower()
         if resp.status not in (expected if isinstance(expected, tuple) else (expected,)):
             raise RuntimeError(f"{route} status {resp.status}, expected {expected}")
@@ -103,6 +103,7 @@ if sys.argv[3:] == ["--docker-handover"]:
     api(invalid_action, expected=401, method="POST")
     api(network_path+"review", expected=401, method="POST")
     api(creation+"review", expected=401, method="POST")
+    api("docker/volume-changes/review", expected=401, method="POST")
     first = sign_in("System acceptance observer")
     outstanding = {"first": first}
     try:
@@ -121,6 +122,9 @@ if sys.argv[3:] == ["--docker-handover"]:
         api(creation+"review", expected=403, method="POST")
         api(creation+"apply", expected=403, method="POST")
         api(creation+"operations/"+str(uuid.uuid4()), expected=403)
+        api("docker/volume-changes/review", expected=403, method="POST")
+        api("docker/volume-changes/apply", expected=403, method="POST")
+        api("docker/volume-changes/operations/"+str(uuid.uuid4()), expected=403)
         api("docker/proxy", expected=403)
         api("docker/containers/" + missing, expected=403)
         api("docker/compose/projects/" + missing + "/stop/review", expected=403, method="POST")
@@ -137,6 +141,9 @@ if sys.argv[3:] == ["--docker-handover"]:
         api(creation+"review", expected=403, method="POST")
         api(creation+"apply", expected=403, method="POST")
         api(creation+"operations/"+str(uuid.uuid4()), expected=403)
+        api("docker/volume-changes/review", expected=403, method="POST")
+        api("docker/volume-changes/apply", expected=403, method="POST")
+        api("docker/volume-changes/operations/"+str(uuid.uuid4()), expected=403)
         api("docker/proxy", expected=403)
         api("auth/logout", dict(refreshToken=observer["refreshToken"]), expected=204)
         del outstanding["first"]
@@ -144,6 +151,7 @@ if sys.argv[3:] == ["--docker-handover"]:
         print("PASS refreshed observer restricted and logout revoked native observation")
         token = second["accessToken"]
         api(operation, expected=404)
+        api("docker/volume-changes/operations/"+str(uuid.uuid4()), expected=404)
         api(creation+"review", dict(name="bridge", driver="bridge"), expected=400)
         api(network_path+"review", dict(networkId="short", name="test", driver="bridge", scope="local"), expected=400)
         api("docker/containers/" + missing, expected=404)
@@ -552,7 +560,10 @@ for route in ("auth/me", "guardian/status", "event-alerts/alerts", "docker/inven
         api("docker/networks", dict(name="--invalid", driver="bridge"), expected=405)
         api("docker/network-creations/review", dict(name="bridge", driver="bridge"), expected=400)
         api("docker/network-removals/review", dict(networkId="short", name="test", driver="bridge", scope="local"), expected=400)
-        print("PASS Docker network full IDs, retired delete and short-ID rejection", flush=True)
+        api("docker/volumes", dict(name="--invalid", driver="local"), expected=405)
+        api("docker/volumes/--invalid?confirmed=true", expected=405, method="DELETE")
+        api("docker/volume-changes/review", dict(name="--invalid", driver="local", action="create"), expected=400)
+        print("PASS Docker network full IDs, retired network and volume routes and invalid target rejection", flush=True)
         print("Docker counts", dict(observed), "CLI", dict(expected), flush=True)
         if observed != expected:
             failures.append(route)

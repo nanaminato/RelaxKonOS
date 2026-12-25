@@ -473,3 +473,11 @@ Windows 本机通过 `--guardian-read-only` 24 项、`--event-alerts-only` 和 `
 - Ubuntu 系统版以 [systemd 隔离启动](../../Tests/Deployment/linux_system_guardian_boot.sh) 运行[真实服务验收](../../Tests/Deployment/linux_system_guardian_live.py)。环境中伪造的停用状态和错误管道未覆盖文件配置，明确禁用的端点返回 70。未决操作、依赖平台的任务、隐式停服、混合移除和服务注册漂移均在停服前阻断。原负载跨三个监护周期持续写心跳。保留与清空后均接回原 Agent 和原子进程，错误端口被拒绝。宿主 Server、Guardian、Docker、Nginx、Squid 主进程未变，宿主仍运行 59 版。
 - Ubuntu 个人版使用临时 XDG 根、`true --authenticated` 及实际启动器。保留和清空两次交接均保持 Agent 和子进程，原号重查不重复卸载。离线故障及恢复投影成一条已解决告警。保留重装身份连续，清空后旧令牌失效、告警库重置，外部书签和 Guardian 工作负载密文恢复，工作负载按停止态恢复后显式启动。临时实例已卸载。
 - Windows 本机对包内 Agent 重跑 61 版两组测试，另验证正确、错误、禁用三种配置和环境隔离。桌面服务器中心回归通过，包含本机二次状态核验与保留目录预览。Windows 启动器选择组合和保留参数校验通过。Android 2,026 项单元测试通过，设备测试编译通过。Windows 虚拟机 SSH 仍超时，ADB 无设备，未计入整机或跨端界面验收。
+
+## 64 版本地独立卷的创建、删除与回查
+
+Linux x64 完整包 `0.3.0-dev.stateless64`，SHA-256 `ac10c12c3875cd360cfc5393f199e9acbe0151872fb3938c0338a84829928eed`。本轮修改 Core 端点、共享协议和主库第 32 次迁移。Ubuntu 系统版从 59 升级到 64。升级前后离线数据库检查通过，原 Docker、Nginx、Squid 主进程未变，订阅定时器保持启用且活动，独立到期进程稳定。
+
+- [隔离引擎验收](../../Tests/Server/container-interruption-live.py) 使用与 56 版相同的 `--private-resources` 方式。对专用空卷验证了普通标签、保留标签、篡改、驱动、同名替换、已创建容器引用和旧路由 405。分别在创建和删除得到引擎确认后阻止终态写入，强停 Core，验证密文、停用与清空保护、反向操作被拒绝、回查结案和重复提交无副作用。另一次中断后替换同名卷，原操作保持未决，替换卷未被删除。隔离环境退出后宿主原服务 PID 未变。未消除外部进程在最后一次检查与按名称删除之间替换卷的风险。
+- [登录态检查](../../Tests/Deployment/linux_system_authenticated.py) 通过 15 组读取、直接卷写入退役、无效卷名拒绝、`--docker-handover` 双会话切换、刷新和注销及 `--container-live` 七项独立容器操作。宿主卷数量与 CLI 一致，为零，未对宿主卷执行写入。
+- 服务端 10 组、ServerModules 全套、桌面 Docker 和对话框回归通过。Android 2,027 项单测均通过，设备测试编译通过。Windows 虚拟机 SSH 超时，ADB 无设备，本版未验 Windows 和平板直连，也未验第三方卷驱动。
