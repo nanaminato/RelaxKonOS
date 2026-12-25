@@ -223,6 +223,31 @@ try:
 finally:
     bad_file.unlink()
 print('PASS explicit Guardian health input excludes inherited environment and refuses disabled endpoint')
+# Exercise the published CLI directly so outer installer checks cannot mask an alias.
+def purge_probe(directory, expected):
+    result = subprocess.run([health_cli, 'check-data-purge', directory], cwd='/', env={'PATH': '/usr/bin:/bin'},
+                            capture_output=True, timeout=20)
+    assert result.returncode == expected, (result.returncode, expected)
+    assert (result.stdout.strip() == b'purge-check-ok') == (expected == 0)
+
+
+purge_probe(data/'server', 0)
+alias = Path('/run/aliased-server-root')
+alias.symlink_to(data)
+try:
+    purge_probe(alias/'server', 66)
+finally:
+    alias.unlink()
+for source in (data/'server/relaxkonos.db', state, modules/'host.lock'):
+    alias = data/'purge-probe-alias'
+    os.link(source, alias)
+    try:
+        purge_probe(data/'server', 66)
+        assert alias.samefile(source) and pid('server') == core and pid('guardian') == agent
+    finally:
+        alias.unlink()
+purge_probe(data/'server', 0)
+print('PASS published purge check rejected redirected ancestor and database, module state and lock aliases')
 # Seed a pending reservation only in the disposable boot's fresh database.
 with sqlite3.connect(data/'server/relaxkonos.db') as db:
     for kind in ("compose", "container", "network", "network_creation", "volume", "image", "image_pull", "container_creation", "image_import", "engine", "proxy"):

@@ -205,6 +205,16 @@ exit 0
         (ledger/'host.lock').touch()
         (ledger/'state.json').write_bytes(initial[0])
         verify(True, 0)
+        for source in (database, ledger/'state.json', ledger/'host.lock'):
+            alias = root/'ledger-alias'
+            os.link(source, alias)
+            try:
+                verify(True, 66)
+                assert source.samefile(alias)
+            finally:
+                alias.unlink()
+            verify(True, 0)
+        print('PASS published purge check refused database, module state and lock aliases')
         certificates = server/'managed-certificates'
         certificates.mkdir()
         verify(True, 0)

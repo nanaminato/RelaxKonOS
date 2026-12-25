@@ -46,6 +46,17 @@ private static async Task VerifyPurgeSafetyAsync(string root)
     File.WriteAllText(Path.Combine(modules, "state.json"), JsonSerializer.Serialize(state, json));
     File.WriteAllText(Path.Combine(modules, "host.lock"), "");
     TestAssert.Assert(Inspect().Count == 0, "Clean module and database state blocked purge.");
+    var beforeSwap = UninstallPlanCoordinator.ReviewPlatformPurge(root);
+    var stateFile = Path.Combine(modules, "state.json");
+    File.Move(stateFile, stateFile + ".previous");
+    File.Copy(stateFile + ".previous", stateFile);
+    var afterSwap = UninstallPlanCoordinator.ReviewPlatformPurge(root);
+    TestAssert.Assert(afterSwap.CanExecute && afterSwap.PlanRevision != beforeSwap.PlanRevision &&
+        afterSwap.PlanRevision == UninstallPlanCoordinator.ReviewPlatformPurge(root).PlanRevision,
+        "Purge review did not bind the current module ledger identity.");
+    var alias = Path.Combine(root, "..", Path.GetFileName(root));
+    TestAssert.Assert(UninstallPlanCoordinator.ReviewPlatformPurge(alias).Blockers is [{ ResourceId: "platform.path" }],
+        "A noncanonical root reached purge inspection.");
     var materials = Path.Combine(root, "managed-certificates");
     Directory.CreateDirectory(materials);
     TestAssert.Assert(Inspect().Count == 0, "Empty provisioned certificate storage blocked purge.");

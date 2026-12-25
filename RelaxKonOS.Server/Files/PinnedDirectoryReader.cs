@@ -61,6 +61,15 @@ internal class PinnedDirectoryReader
         return opened.Stamp;
     }
 
+    // A maintenance probe runs alongside Core and must not prevent SQLite from
+    // writing. This only observes file identity and does not lock its contents.
+    internal string IdentifySharedFile(string path)
+    {
+        using var opened = Authorized(path, false,
+            leaf => CreateFileW(leaf, 0x80, 7, 0, 3, 0x00200000, 0));
+        return opened.Stamp;
+    }
+
     internal async ValueTask<PinnedFile> ReadPinnedAsync(string path, int remainingBytes, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();

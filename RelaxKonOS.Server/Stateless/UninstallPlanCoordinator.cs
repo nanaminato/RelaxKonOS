@@ -1,5 +1,6 @@
 using RelaxKonOS.Protocol.Stateless;
 using RelaxKonOS.Server.Startup;
+using RelaxKonOS.Server.Files;
 using RelaxKonOS.Server.Storage.Sqlite;
 
 namespace RelaxKonOS.Server.Stateless;
@@ -87,32 +88,70 @@ public sealed class UninstallPlanCoordinator
     {
         var unresolved = new List<string>();
         var retained = new List<UninstallBusinessDataDescriptor>();
-        var database = PurgeSafety.InspectDatabase(dataDirectory);
-        if (!database.Settled) unresolved.Add("platform.database");
-        if (!ModuleManagementStore.ModuleTransactionsSettled(dataDirectory)) unresolved.Add("platform.modules");
-        if (database.CertificateState)
-            Retain("certificates.metadata", Path.Combine(dataDirectory, "relaxkonos.db"));
-        var materials = Path.Combine(dataDirectory, "managed-certificates");
+        string? rootStamp = null;
+        var files = new Dictionary<string, string?>(StringComparer.Ordinal);
+        var inspecting = "platform.path";
         try
         {
-            if (!Path.IsPathFullyQualified(dataDirectory) || Path.GetFullPath(dataDirectory) != dataDirectory ||
-                Path.GetDirectoryName(dataDirectory) == null) unresolved.Add("platform.path");
-            else if (HasCertificateMaterial(materials)) Retain("certificates.material", materials);
+            var pinned = new PinnedDirectoryReader([dataDirectory]);
+            rootStamp = pinned.IdentifyDirectory(dataDirectory);
+            inspecting = "platform.database";
+            var db = Path.Combine(dataDirectory, "relaxkonos.db");
+            files[db] = pinned.IdentifySharedFile(db);
+            foreach (var suffix in new[] { "-wal", "-shm", "-journal" })
+                files[db + suffix] = OptionalFile(pinned, db + suffix);
+            var database = PurgeSafety.InspectDatabase(dataDirectory);
+            if (!database.Settled) unresolved.Add(inspecting);
+            if (database.CertificateState) Retain("certificates.metadata", db);
+
+            inspecting = "platform.modules";
+            var modules = Path.Combine(dataDirectory, "module-management");
+            foreach (var name in new[] { "state.json", "host.lock" })
+            {
+                var path = Path.Combine(modules, name);
+                files[path] = pinned.IdentifySharedFile(path);
+            }
+            var packages = Path.Combine(modules, ModulePackageOperationStore.LedgerName);
+            files[packages] = OptionalFile(pinned, packages);
+            if (!ModuleManagementStore.ModuleTransactionsSettled(dataDirectory)) unresolved.Add(inspecting);
+
+            inspecting = "certificates.material";
+            var materials = Path.Combine(dataDirectory, "managed-certificates");
+            if (HasCertificateMaterial(materials)) Retain(inspecting, materials);
+
+            inspecting = "platform.path";
+            foreach (var (path, stamp) in files)
+            {
+                if (stamp != null ? pinned.IdentifySharedFile(path) != stamp : OptionalFile(pinned, path) != null)
+                {
+                    unresolved.Add(inspecting);
+                    break;
+                }
+            }
+            if (pinned.IdentifyDirectory(dataDirectory) != rootStamp) unresolved.Add(inspecting);
         }
-        catch (Exception e) when (e is UnauthorizedAccessException or IOException or InvalidDataException or ArgumentException)
+        catch (Exception e) when (e is UnauthorizedAccessException or IOException or InvalidDataException or ArgumentException
+            or PlatformNotSupportedException)
         {
-            unresolved.Add("certificates.material");
+            unresolved.Add(inspecting);
         }
 
         var facts = System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(new
         {
-            dataDirectory, unresolved, retained = retained.Select(r => r.DataId)
+            dataDirectory, rootStamp, files, unresolved, retained = retained.Select(r => r.DataId)
         });
         var revision = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(facts));
         return new UninstallPlanCoordinator().BuildPlan(
             new(false, true, [], [], [], []),
             new(revision, OperatingSystem.IsWindows(), AppContext.BaseDirectory, dataDirectory,
                 [], [], retained, [], unresolved));
+
+        static string? OptionalFile(PinnedDirectoryReader reader, string path)
+        {
+            try { _ = File.GetAttributes(path); }
+            catch (FileNotFoundException) { return null; }
+            return reader.IdentifySharedFile(path);
+        }
 
         // This inspection grants no authority to destroy the discovered item.
         void Retain(string id, string path) =>
