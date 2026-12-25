@@ -419,7 +419,7 @@ function Parse-Request {
     if ($kind -notin @('probe', 'install', 'upgrade', 'repair', 'configure', 'firewall', 'uninstall', 'status', 'rollback')) {
         Stop-Launcher 'server-deployment.unknown_action' "unsupported action: $kind"
     }
-    if ($null -ne $script:optionsGuardianEnabled -and $kind -notin @('install', 'configure')) { Stop-Launcher 'server-deployment.invalid_request' 'Guardian selection requires install or configure.' }
+    if ($null -ne $script:optionsGuardianEnabled -and $kind -notin @('install', 'configure', 'uninstall')) { Stop-Launcher 'server-deployment.invalid_request' 'Unsupported Guardian selection.' }
     if ($kind -eq 'configure' -and ($null -eq (Get-LiteralOption 'serverPort') -or -not (Get-LiteralOption 'confirmed'))) { Stop-Launcher 'server-deployment.invalid_request' 'Configure requires port and confirmation.' }
     $script:optionsRemoveFirewallRules = Get-LiteralOption 'removeFirewallRules'
     if ($null -ne $script:optionsRemoveFirewallRules -and $script:optionsRemoveFirewallRules -isnot [bool]) { Stop-Launcher 'server-deployment.invalid_request' 'removeFirewallRules must be boolean.' }
@@ -496,6 +496,11 @@ function Parse-Request {
     }
     $confirmed = Get-LiteralOption 'confirmed'
     if ($confirmed -is [bool] -and $confirmed) { $script:optionsConfirmed = $true }
+    if ($kind -eq 'uninstall' -and $null -ne $script:optionsGuardianEnabled -and
+        (-not $script:optionsGuardianEnabled -or $script:optionsMode -ne 'windowsSystem' -or
+        $script:optionsRemoveComponents -or -not $script:optionsConfirmed -or -not $script:optionsExpectedInstallationId)) {
+        Stop-Launcher 'server-deployment.invalid_request' 'Retaining Guardian requires a confirmed system uninstall with an installation ID and no component removal.'
+    }
     if ($script:optionsRemoveComponents -and -not $script:optionsConfirmed) {
         Stop-Launcher 'server-deployment.invalid_request' 'component removal requires confirmation'
     }
@@ -1377,6 +1382,7 @@ function Invoke-UninstallAction {
     if (-not $engine) { Stop-Launcher 'server-deployment.not_supported' 'no System Mode uninstall engine is available on this host' }
 
     $arguments = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $engine, '-NonInteractive', '-Mode', $script:optionsMode, '-Language', $script:optionsLanguage, '-InstallRoot', (Get-ModeInstallRoot $script:optionsMode), '-DataRoot', (Get-ModeDataRoot $script:optionsMode))
+    if ($script:optionsGuardianEnabled) { $arguments += '-KeepGuardian' }
     if ($script:optionsRemoveComponents) { $arguments += @('-RemoveComponents', $script:optionsRemoveComponents) }
     if ($script:optionsRetention -eq 'delete') {
         $arguments += @('-RemoveData', '-ConfirmRemoveData')

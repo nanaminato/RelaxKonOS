@@ -24,7 +24,7 @@ public sealed record ServerDeploymentRequest(
 /// <param name="ExpectedInstallationId">升级/修复/卸载/回滚必须与宿主实际安装标识一致，否则拒绝执行。</param>
 /// <param name="Confirmed">破坏性动作（卸载删除数据、升级中断服务）的显式确认。</param>
 /// <param name="RemoveComponents">卸载时显式移除的固定组件标识，按逗号分隔：smb、nginx、frp、mihomo。空值保留全部组件；删除平台数据不会隐含选择任何第三方组件。</param>
-/// <param name="GuardianEnabled">安装或配置时选择 Guardian。卸载时 LinuxUser 和 LinuxSystem 可显式传 true 保留运行中的独立 Guardian，不能同时移除组件，其余卸载请求传 null。</param>
+/// <param name="GuardianEnabled">安装或配置时选择 Guardian。卸载时 LinuxUser、LinuxSystem 和 WindowsSystem 可显式传 true 保留运行中的独立 Guardian，不能同时移除组件，其余卸载请求传 null。</param>
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record ServerDeploymentOptions(
     [property: JsonPropertyName("source")] ServerPackageSourceKind Source,

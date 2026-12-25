@@ -20,14 +20,17 @@ foreach ($command in $commands) {
 }
 
 function Test-Selection([string]$Mode, [string]$Retention, [string]$Selection, [bool]$Allowed,
-                        [bool]$Confirmed = $true, [string]$Kind = 'uninstall') {
+                        [bool]$Confirmed = $true, [string]$Kind = 'uninstall', $Guardian = $null, [bool]$WithId = $true) {
     $options = @{ source = 'officialStable'; network = 'loopback'; mode = $Mode; retention = $Retention; confirmed = $Confirmed }
+    if ($null -ne $Guardian) { $options.guardianEnabled = $Guardian }
+    if ($WithId) { $options.expectedInstallationId = 'rki-' + [guid]::NewGuid().ToString('N') }
     if ($Selection) { $options.removeComponents = $Selection }
     $request = @{ schemaVersion = 1; operationId = [guid]::NewGuid().ToString(); kind = $Kind; options = $options }
     $script:record = @{}
     try {
         Parse-Request
         if (-not $Allowed) { throw "Accepted invalid selection $Mode $Retention $Selection $Kind" }
+        if ($script:optionsGuardianEnabled -ne $Guardian) { throw 'Parser changed Guardian selection.' }
         if ($script:optionsRemoveComponents -cne $Selection -or $script:optionsMode -cne $Mode -or
             $script:optionsRetention -cne $Retention) { throw 'Parser changed selection or target.' }
     } catch {
@@ -67,3 +70,17 @@ Test-Selection windowsSystem retain frp $false $false
 . $requestParser
 Test-Selection windowsSystem retain frp $false $true probe
 Write-Output 'PASS: 64 Windows launcher selections, 32 bootstrap normalizations and 5 malformed requests.'
+
+foreach ($retention in 'retain','delete') {
+    . $requestParser
+    Test-Selection windowsSystem $retention '' $true -Guardian $true
+    . $requestParser
+    Test-Selection windowsSystem $retention '' $false -Guardian $false
+    . $requestParser
+    Test-Selection windowsSystem $retention 'frp' $false -Guardian $true
+    . $requestParser
+    Test-Selection windowsSystem $retention '' $false -Guardian $true -WithId $false
+    . $requestParser
+    Test-Selection windowsSystem $retention '' $false -Guardian $true -Confirmed $false
+}
+Write-Output 'PASS Windows Guardian selection requires explicit retention, identity, confirmation and no third-party cleanup.'
