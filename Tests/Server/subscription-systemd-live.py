@@ -9,6 +9,8 @@ from contextlib import closing
 assert subscription and {i[1] for i in socket.if_nameindex()} == {'lo'}
 subprocess.run(['ip', 'address', 'add', '192.0.2.9/32', 'dev', 'lo'], check=True)
 hits = {}
+fetching = threading.Event()
+release_fetch = threading.Event()
 policy = Path('/etc/relaxkonos/subscription-refresh.json')
 
 
@@ -18,6 +20,10 @@ class Feed(http.server.BaseHTTPRequestHandler):
 
     def do_GET(self):
         hits[self.path] = n = hits.get(self.path, 0) + 1
+        if self.path == '/interrupt' and n == 2:
+            fetching.set()
+            release_fetch.wait(35)
+            return
         if self.path == '/race' and n == 2:
             race_file.write_text('# edited externally\n' + race_file.read_text())
         if self.path == '/revoked' and n == 2:
@@ -80,6 +86,8 @@ def offline():
 
 
 first, second, race, revoked = [create(name) for name in ('first', 'second', 'race', 'revoked')]
+interrupted = create('interrupt')
+untouched = target(interrupted).read_bytes()
 race_file = target(race)
 before = race_file.read_bytes()
 original = target(revoked).read_bytes()
@@ -97,8 +105,28 @@ assert hits == initial
 check('real TLS import, inactive Mihomo drafts, absent/unsafe grants, Core ownership and due checks')
 # Only advance fixture subscriptions, while the fixture Core is stopped.
 with closing(sqlite3.connect(data/'identity.db')) as db:
-    assert db.execute("UPDATE proxy_subscriptions SET last_updated_at='2024-01-01T00:00:00.0000000+00:00'").rowcount == 4
+    assert db.execute("UPDATE proxy_subscriptions SET last_updated_at='2024-01-01T00:00:00.0000000+00:00'").rowcount == 5
     db.commit()
+grant(interrupted)
+with subprocess.Popen([server/'RelaxKonOS.Server', 'subscription-refresh-once'], cwd=server,
+                      env=env, user=1101, group=1101, extra_groups=[], stdout=log, stderr=log) as worker:
+    try:
+        assert fetching.wait(25)
+        with closing(sqlite3.connect(data/'identity.db')) as db:
+            op, who, state = db.execute('SELECT OperationId, ExecutorId, State FROM p4_task_claims').fetchone()
+            assert (who, state) == ('mihomo.fetch.offline', 'Pending')
+        worker.kill()
+        assert worker.wait(timeout=5) == -9
+    finally:
+        release_fetch.set()
+run('failed', 75)
+run('failed', 75)
+assert hits['/interrupt'] == 2 and target(interrupted).read_bytes() == untouched
+with closing(sqlite3.connect(data/'identity.db')) as db:
+    assert db.execute('SELECT OperationId, State FROM p4_task_claims').fetchall() == [(op, 'Failed')]
+    assert db.execute('SELECT COUNT(*) FROM proxy_subscriptions WHERE pending_draft_operation_id IS NOT NULL').fetchone() == (0,)
+check('SIGKILL during HTTPS fetch, original slot failed once without replacing, activating or refetching')
+grant(first)
 with open('/etc/relaxkonos/server.env', 'x') as stream:
     os.fchmod(stream.fileno(), 0o600)
     for key, value in env.items():
@@ -141,8 +169,9 @@ with closing(sqlite3.connect(data/'identity.db')) as db:
         'SELECT TaskId, ExecutorId, State FROM p4_task_claims')}
     assert claims == {first['id']: ('mihomo.draft.offline', 'Completed'),
                       second['id']: ('mihomo.draft.core', 'Completed'),
-                      race['id']: ('mihomo.draft.offline', 'Failed'),
-                      revoked['id']: ('mihomo.draft.offline', 'Failed')}, list(claims.values())
+                      race['id']: ('mihomo.fetch.offline', 'Failed'),
+                      revoked['id']: ('mihomo.fetch.offline', 'Failed'),
+                      interrupted['id']: ('mihomo.fetch.offline', 'Failed')}, list(claims.values())
 run('already_completed')
 processes = start()
 assert all(not row['isActive'] for row in api('proxy/subscriptions'))
