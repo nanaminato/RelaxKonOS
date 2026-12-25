@@ -193,7 +193,7 @@ Linux x64 `0.3.0-dev.stateless31`，SHA-256 `46b88420fb9625e1c1f890cae8cfacb03fc
 | B | Squid | Ubuntu [隔离解析与真实流量](../../Tests/Server/run-squid-isolated-linux.sh) 200、403、407。LinuxUser 未登录 401，登录后 403。隔离进程重载、补偿和两处中断已验。34 版真实 PAM、Helper、systemd 重载、密钥缺失与三种回执重开通过。断电恢复待验 |
 | B | Tunnels | Ubuntu systemd 临时实例的真实 Helper IPC、服务换代与 A/B 流量切换通过。44 版已验真实 FRP 独立流量、显式卸载、保留配置和中断重试。46 版已验按实例授权、绑定和撤销。48 版验回环端口受审切换、补偿及 Core 强停回查。Windows SCM、外部后端与 Helper 掉电恢复待验 |
 | C | ProxyManager | 26 版系统服务已验缺密钥拒绝，双宿主已验加密订阅定义恢复与同源凭据重绑。桌面和 Android 已接入加密文件备份和恢复，43 版已验 Linux 系统版停服定时任务、在线接回及去重，原生文件选择器待验 |
-| C | ProxyServer | 19 版 LinuxSystem 独立执行器和回环流量通过，20 版旧业务状态回放被拒。21、22 版 WindowsSystem 独立执行器持续运行、解密重建索引、Helper 读取与卸载保护通过。受管运行时到期发布及跨机恢复待验 |
+| C | ProxyServer | 19 版 LinuxSystem 独立执行器和回环流量通过，20 版旧业务状态回放被拒。21、22 版 WindowsSystem 独立执行器持续运行、解密重建索引、Helper 读取与卸载保护通过。65 版 LinuxSystem 已通过真实 Helper、受管到期发布及 Core 接回。Windows 受管到期发布及跨机恢复待验 |
 | C | Certificates | 18 版材料校验和私有 CA 续期中断恢复通过。27 版 Linux 系统版内置模块已验停服独立续期和重复触发。Windows 和密钥恢复待验 |
 | C | ApplicationDeployments | Ubuntu 已验独立加密描述符、空目录重建、原端口回滚和误删保护。25 版安装服务已验授权与缺密钥拒绝。桌面和 Android 已接入文件恢复。含卷、秘密及外部站点的接回待验 |
 | C | ProcessGuardian | LinuxUser 的 HTTP 提交与重复任务 ID、IPC 心跳、跨停服脚本完成、重启复用同一执行者通过。09 和 Windows 临时 Agent 还通过了断开后并发读取。WindowsSystem 已验证服务生命周期和 Server 自动重启。15 实测 LinuxUser 加密定义恢复，桌面权限撤回、取消、超限与回查通过。Android 通过本地 HTTP 契约、文件上限、切换登录和回执丢失保护测试。两端原生文件选择器待验 |
@@ -489,3 +489,13 @@ Linux x64 完整包 `0.3.0-dev.stateless65`，SHA-256 `0ba6c857c87e09c053e3f10ac
 - [私有 Docker 验收](../../Tests/Server/container-interruption-live.py) 在 `--private-resources` 模式导入空镜像。旧 DELETE 返回 404。短 ID、别名、非小写、强制删除、标签不符、增加标签和创建未运行容器的引用均被拒绝。解除引用后，在引擎确认删除与最终状态落盘之间注入故障并强停 Core。核对加密未决记录、禁止清空和停用，再以同一标签导入不同 ID。重启后原号查询确认原镜像已删除，重复请求没有移除替换镜像。网络和卷中断回归通过。隔离环境已清理。
 - [系统版登录态检查](../../Tests/Deployment/linux_system_authenticated.py) 覆盖 15 组读取、旧接口下线、短 ID 拒绝、双会话控制权与注销、独立容器七种操作。宿主 3 个镜像与 CLI 计数一致，未删除宿主镜像。未测无标签、仅摘要及多架构镜像。
 - 通过服务端 10 组、ServerModules 全套、Windows 临时数据库卸载预检、桌面 Docker 及对话框回归。Android 2,028 项单测通过，设备测试编译通过。未计入 Windows 和 Android 真机直连。
+
+## 65 版独立到期服务与真实 Helper
+
+使用上一节的 Linux x64 65 版原包，未重新构建生产程序。需要一并安装系统服务、Helper、Core 和独立到期工作进程。宿主已有停用的 sing-box 注册，本次仅在 Ubuntu 私有 systemd 启动环境内操作。网络命名空间只有回环接口，没有默认路由。测试源站地址也只绑定到该接口。
+
+[验收程序](../../Tests/ManagedRuntimes/ProxyOfflineExpiryChecks.cs) 通过现有夹具预置受管归档和两份临时授权。工作进程通过正式的状态目录、授权头和数据保护密钥访问凭据。安装后的 Core 停止，独立服务以非 root 账户经 Unix 套接字调用正式 Helper。两份授权最初均能通过真实 VLESS/TLS 访问隔离源站。到期后旧连接被关闭，旧授权的连接不能到达源站，保留授权继续转发。原生服务的已加载配置摘要与候选一致，受管修订只增加一次，Helper 已提交回执同时匹配原配置和新配置。Core 再次健康后保留同一进程、修订和回执，两种凭据的实测结果不变。
+
+复验在仓库根发布 `Tests/ManagedRuntimes/RelaxKonOS.ManagedRuntimes.Tests.csproj`（Release、linux-x64、自包含），将发布目录作为 `check/` 打入 tar.gz。本次测试工具包 SHA-256 为 `21992d5acc2ed799b37499e9d3a5a52395b54eb17393b1b18b4ab47038bde44b`。在 Ubuntu 使用 [私有启动脚本](../../Tests/Deployment/linux_system_guardian_boot.sh) 及其[检查程序](../../Tests/Deployment/linux_system_expiry_boot.py)，以 root 传入 `<systemd-nspawn> <发行包> <发行包摘要> --managed-expiry <测试工具包> <sing-box-1.14.3-linux-amd64.tar.gz>`。脚本核对固定上游归档摘要 `e2bdf179c15a3652955dc44867e33ca0965c9c9b91b34267dcc5a5d639a5feee`。该测试未经过发布源下载、账户界面签发、整机重启或跨机密钥恢复。Windows 本机另跑 ProxyServer 临时库和进程恢复回归通过。
+
+使用同一 65 版包在第二个全新隔离实例复跑 Guardian 交接。保留与清空两次交接后原工作负载和 Agent 持续运行，服务单元漂移、未决容器操作与错误端点被拒绝。两轮测试结束后，宿主的 Core、Guardian、Nginx、Squid 和 Docker 主进程号均未变，宿主 sing-box 仍未启动。

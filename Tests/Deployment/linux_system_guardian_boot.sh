@@ -1,6 +1,7 @@
 #!/bin/bash
 # Requires root on Ubuntu. Run only the supplied release in a disposable private boot.
 set -euo pipefail
+[[ $# == 3 || ( $# == 6 && $4 == --managed-expiry ) ]] || exit 64
 nspawn=$(realpath -- "$1")
 bundle=$(realpath -- "$2")
 [[ $(id -u) == 0 && -x $nspawn && -f $bundle && $3 =~ ^[0-9a-f]{64}$ ]]
@@ -31,7 +32,20 @@ for target in sysinit basic network-online; do
     printf '[Unit]\nDescription=Private boot %s\nDefaultDependencies=no\n' "$target" >"$root/etc/systemd/system/$target.target"
 done
 unzip -qq "$bundle" -d "$root/opt/bundle"
-cp "$(dirname "$0")/linux_system_guardian_live.py" "$root/opt/verify.py"
+capabilities=()
+success='PASS independent system Guardian'
+if [[ ${4:-} == --managed-expiry ]]; then
+    # Only inside this fresh PID/network namespace. The service host checks /proc/<DynamicUser pid>/root.
+    capabilities=(--capability=CAP_SYS_PTRACE,CAP_NET_ADMIN)
+    echo "e2bdf179c15a3652955dc44867e33ca0965c9c9b91b34267dcc5a5d639a5feee  $6" | sha256sum -c --status
+    tar xOf "$6" sing-box-1.14.3-linux-amd64/sing-box >"$root/opt/sing-box"
+    cp "$5" "$root/opt/check.tar.gz"
+    chmod 755 "$root/opt/sing-box"
+    cp "$(dirname "$0")/linux_system_expiry_boot.py" "$root/opt/verify.py"
+    success='PASS independent managed expiry'
+else
+    cp "$(dirname "$0")/linux_system_guardian_live.py" "$root/opt/verify.py"
+fi
 cat >"$root/etc/systemd/system/rkguardian.service" <<'UNIT'
 [Unit]
 DefaultDependencies=no
@@ -46,7 +60,7 @@ StandardError=inherit
 UNIT
 timeout -k 10 420 "$nspawn" --quiet --settings=no --machine="rk-guardian-$RANDOM-$$" \
     --register=no --link-journal=no --resolv-conf=off --timezone=off --private-network --console=pipe \
-    --directory="$root" --bind-ro=/usr --bind="$root/opt/local:/usr/local" --boot \
+    "${capabilities[@]}" --directory="$root" --bind-ro=/usr --bind="$root/opt/local:/usr/local" --boot \
     -- --unit=rkguardian.service --show-status=no >"$work/boot.log" 2>&1 || { tail -6 "$work/boot.log"; exit 1; }
 tail -25 "$root/opt/verify.log"
-grep -qx 'PASS independent system Guardian' "$root/opt/verify.log"
+grep -qx "$success" "$root/opt/verify.log"

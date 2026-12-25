@@ -213,6 +213,12 @@ if (args is ["runtime-managed-service-client", var singBoxSocket])
     await ManagedServiceChecks.RunSocketClientAsync(singBoxSocket);
     return;
 }
+if (args is ["runtime-proxy-offline-expiry", var expiryPhase] && OperatingSystem.IsLinux())
+{
+    await ProxyOfflineExpiryChecks.RunAsync(expiryPhase);
+    return;
+}
+
 if (args is ["runtime-proxy-systemd", var nativeHelper, var nativeServer, var nativeSingBox])
 {
     await ProxySystemdRecoveryChecks.RunAsync(nativeHelper, nativeServer, nativeSingBox);

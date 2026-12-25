@@ -387,6 +387,8 @@ Linux 私有 systemd 的联合验收同时启用系统代理。独立 Helper 中
 
 同一 Linux 隔离宿主已联合验证 TUN 恢复、系统代理与授权到期。Helper 中断期间保留 TUN 标记，非 root 完整 Server 重启后由 Core 移除设备并恢复原路由规则。Mihomo 继续转发，入站原候选按台账确认，后续到期各自提交一次。
 
+Linux 系统版的独立到期服务已在 65 版私有 systemd 环境实测。Core 停止期间，非 root 工作进程通过正式 Helper 切换受管 sing-box，撤销已到期授权并关闭旧连接。重新启动 Core 后，受管修订、进程号与原回执不变，过期凭据无法重新连接，保留凭据仍能通过 TLS 访问隔离源站。测试预置受管归档状态，使用固定摘要的 1.14.3 二进制。[复验方法和边界](../platform/RelaxKonOS.StatelessApplications.Acceptance.md#65-版独立到期服务与真实-helper)
+
 到期发布的候选落盘后，原任务继续接收 Helper 响应并提交终态。Core 停机等待原任务及异步作用域清理。原受保护台账和到期索引继续承载恢复与调度责任。见[模块边界台账](../architecture/RelaxKonOS.ServerModuleBoundaries.Design.md)。
 
 入站管理受理对象随请求解析，原发布台账与准入锁由 Core 持有。活跃 Mihomo TUN 下，已实测 sing-box 发布应答丢失后按原 ID 恢复，原发布键与恢复键返回同一终态，两份授权均继续转发。[入站受理与原回执实测](../architecture/RelaxKonOS.ServerModuleBoundaries.Design.md)
