@@ -102,7 +102,8 @@ internal static class DockerComposeHttpChecks
         http.DefaultRequestHeaders.Remove("X-Test-Role");
         http.DefaultRequestHeaders.Add("X-Test-Role", "observer");
         foreach (var route in new[] {
-            "POST engine/restart", "POST containers",  "POST container-changes/review", "POST container-changes/apply",
+            "POST engine/restart", "POST container-creations/review", "POST container-creations/apply",
+            "GET container-creations/operations/" + Guid.NewGuid(), "POST container-changes/review", "POST container-changes/apply",
             "GET container-changes/operations/" + Guid.NewGuid(),
             "POST image-pulls/review", "POST image-pulls/apply", "GET image-pulls/operations/" + Guid.NewGuid(),
             "POST image-removals/review", "POST image-removals/apply", "GET image-removals/operations/" + Guid.NewGuid(), "POST images/build", "POST images/import",
@@ -127,10 +128,10 @@ internal static class DockerComposeHttpChecks
         using (var rename = await http.PutAsJsonAsync("containers/alias", new { name = "legacy" }, ct))
             TestAssert.Assert(rename.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.MethodNotAllowed,
                 "A direct rename endpoint remains reachable.");
-        foreach (var route in new[] { "networks", "containers/alias/stop", "stacks/deploy", "stacks/preview", "stacks/fixture/delete", "stacks/fixture/stop" })
+        foreach (var route in new[] { "containers", "networks", "containers/alias/stop", "stacks/deploy", "stacks/preview", "stacks/fixture/delete", "stacks/fixture/stop" })
             using (var retired = await http.PostAsJsonAsync(route, new { }, ct))
                 TestAssert.Assert(retired.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.MethodNotAllowed,
-                    "An unreviewed stack route remains reachable.");
+                    "An unreviewed Docker route remains reachable: " + route + ".");
         foreach (var route in new[] { "compose/drafts/review", "compose/drafts/apply", "compose/projects/fixture/delete/review", "compose/projects/fixture/delete/apply" })
             using (var forbidden = await http.PostAsJsonAsync(route, new { }, ct))
                 TestAssert.Assert(forbidden.StatusCode == HttpStatusCode.Forbidden && !fixture.Entered.Task.IsCompleted,
