@@ -1,0 +1,82 @@
+"""Run the shipped user engine as an ordinary Linux account in temporary XDG roots."""
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+
+ENGINE = Path(__file__).resolve().parents[2] / "deployment/user/relaxkon"
+
+
+@unittest.skipUnless(sys.platform == "linux" and os.geteuid() != 0, "ordinary Linux account required")
+class UserRootChecks(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory(prefix="rk user ")
+        self.addCleanup(tmp.cleanup)
+        self.home = Path(tmp.name)
+        self.env = dict(PATH="/usr/bin:/bin", HOME=tmp.name)
+        for role in ("data", "config", "state", "cache"):
+            path = self.home / role
+            path.mkdir(mode=0o700)
+            self.env["RELAXKONOS_USER_" + role.upper() + "_ROOT"] = str(path)
+        data, config, state, cache = [str(self.home / role) for role in ("data", "config", "state", "cache")]
+        documents = dict(schemaVersion=1, mode="user", installationId="rki-" + "a"*32, version="1")
+        self.record = self.home / "state/install-state.json"
+        self.record.write_text(json.dumps(dict(documents, installed=True, guardianEnabled=False,
+            installRoot=data, dataRoot=data, configRoot=config, stateRoot=state, cacheRoot=cache)))
+        self.manifest = self.home / "state/install-manifest.json"
+        self.manifest.write_text(json.dumps(dict(documents, programRoot=data+"/server", configurationRoot=config,
+            databaseRoot=state+"/server", secretsRoot=config+"/secrets", logsRoot=state+"/logs",
+            cacheRoot=cache, stateRoot=state)))
+        self.server = self.home / "data/server/versions/1/server/RelaxKonOS.Server"
+        self.server.parent.mkdir(parents=True)
+        (self.home / "data/server/current").symlink_to("versions/1")
+        self.server.write_text("""#!/bin/bash
+set -eu
+test "$1" == check-data-purge
+touch "$HOME/called"
+if [[ -f "$HOME/replace" ]]; then
+    file="$HOME/state/install-manifest.json"
+    cp -p -- "$file" "$file.new"
+    mv -- "$file.new" "$file"
+fi
+echo purge-check-ok
+""")
+        self.server.chmod(0o700)
+
+    def purge(self, expected):
+        result = subprocess.run(["bash", ENGINE, "uninstall", "--delete-data", "--confirm-delete-data"],
+                                capture_output=True, env=self.env, timeout=10)
+        self.assertEqual(result.returncode, expected, result.stderr)
+        self.assertEqual(self.record.exists(), expected != 0)
+        self.assertEqual(self.server.exists(), expected != 0)
+
+    def test_changed_manifest_after_read(self):
+        (self.home / "replace").touch()
+        self.purge(66)
+        self.assertTrue((self.home / "called").exists())
+
+    def test_inactive_record_and_aliased_manifest(self):
+        original = self.record.read_bytes()
+        self.record.write_text(json.dumps(dict(json.loads(original), installed=False)))
+        self.purge(66)
+        self.record.write_bytes(original)
+        os.link(self.manifest, self.home / "retained")
+        self.purge(66)
+        self.assertFalse((self.home / "called").exists())
+
+    def test_aliases_and_nested_roots_rejected_before_lock(self):
+        for alias in ("cache/../data", "state/nested", "config", "data"):
+            self.env["RELAXKONOS_USER_CACHE_ROOT"] = str(self.home / alias)
+            self.purge(64)
+            self.assertFalse((self.home / "state/run").exists())
+
+    def test_clean_private_installation(self):
+        self.purge(0)
+        self.assertTrue((self.home / "called").exists())
+
+
+if __name__ == "__main__":
+    unittest.main()

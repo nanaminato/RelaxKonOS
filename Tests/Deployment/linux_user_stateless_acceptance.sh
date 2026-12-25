@@ -71,6 +71,40 @@ fi
 install_candidate
 first=$(installation_id)
 first_identity=$(identity_digest)
+python3 -I - "$engine" "$data" "$state" <<'PY'
+import itertools, json, os, pathlib, subprocess, sys
+engine, data, state = map(pathlib.Path, sys.argv[1:])
+pid = (state/"run/server.pid").read_bytes()
+def denied(*options, env=None, code=64):
+    result = subprocess.run([engine,"uninstall",*options], env=env, capture_output=True, timeout=20)
+    assert result.returncode == code, (result.returncode, options)
+    assert (state/"run/server.pid").read_bytes() == pid
+    os.kill(int(pid), 0)
+for left, right in itertools.combinations(("DATA","CACHE","STATE","CONFIG"), 2):
+    target = str(data.parent.parent / "alias")
+    env = dict(os.environ)
+    env["RELAXKONOS_USER_"+left+"_ROOT"] = target
+    env["RELAXKONOS_USER_"+right+"_ROOT"] = target + "/../alias"
+    denied("--retain-data", env=env)
+    assert not pathlib.Path(target).exists()
+denied("--retain-data", "--delete-data", "--confirm-delete-data")
+denied("--delete-data", "--confirm-delete-data", "--retain-data")
+denied("--confirm-delete-data")
+denied("--keep-guardian", "--keep-guardian")
+manifest = state/"install-manifest.json"
+record = state/"install-state.json"
+saved = [(path, path.read_bytes()) for path in (record, manifest)]
+try:
+    # Both metadata files agree, but the running version has not changed.
+    for path, original in saved:
+        path.write_text(json.dumps(dict(json.loads(original),version="different")))
+    denied("--retain-data", code=66)
+    denied("--delete-data", "--confirm-delete-data", code=66)
+finally:
+    for path, original in saved:
+        path.write_bytes(original)
+print("PASS equal canonical roots, conflicting options and mismatched active version refused before stop")
+PY
 [[ "$first" =~ ^rki-[a-f0-9]{32}$ ]]
 if [[ ${4:-} == --desktop-files ]]; then
     previous=$(mktemp /dev/shm/rk-session.XXXXXXXX)

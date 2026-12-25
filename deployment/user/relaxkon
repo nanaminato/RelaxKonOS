@@ -21,7 +21,13 @@ skip_file_checks=false
 fail() { echo "$command_name: $*" >&2; exit 64; }
 [[ $EUID -ne 0 ]] || fail "User Mode must not run as root"
 require_absolute() { [[ $1 == /* && $1 != / ]] || fail "directory overrides must be absolute, non-root paths"; }
-canonical_root() { realpath -m -- "$1"; }
+canonical_root() {
+  local root
+  IFS= read -r -d '' root < <(realpath -zm -- "$1") || fail "cannot resolve lifecycle directory"
+  require_absolute "$root"
+  [[ $root != *[[:cntrl:]]* && $root != *'"'* && $root != *'\'* ]] || fail "directory is not representable in the installation record"
+  printf '%s\n' "$root"
+}
 # Lifecycle commands that do not accept root overrides must canonicalize the environment roots the
 # same way install does, otherwise the recorded install manifest would look out of scope.
 canonicalize_roots() {
@@ -48,10 +54,12 @@ acquire_lifecycle_lock() {
 }
 assert_distinct_roots() {
   local a b
+  local -a checked=()
   for a in "$data_root" "$config_root" "$state_root" "$cache_root"; do
-    for b in "$data_root" "$config_root" "$state_root" "$cache_root"; do
-      [[ $a == "$b" || $a != "$b"/* && $b != "$a"/* ]] || fail "XDG roots must not overlap"
+    for b in "${checked[@]}"; do
+      [[ $a != "$b" && $a != "$b"/* && $b != "$a"/* ]] || fail "XDG roots must not overlap"
     done
+    checked+=("$a")
   done
 }
 process_start_time() { [[ -r /proc/$1/stat ]] && awk '{sub(/^.*\) /,""); if ($1 != "Z") print $20}' /proc/$1/stat; }
@@ -209,21 +217,10 @@ write_install_manifest() {
 # Every managed root recorded in the manifest must be inside the roots this invocation uses,
 # so a tampered manifest can never redirect deletion outside the XDG tree.
 assert_manifest_scope() {
-  if [[ -e $data_root/guardian || -L $data_root/guardian ]]; then
-    guardian_owned || exit 66
-  fi
-  if [[ $keep_guardian == true ]]; then
-    [[ $(read_state_flag guardianEnabled) == true ]] || exit 66
-    guardian_pid_if_live >/dev/null || exit 66
-    diff -qr --no-dereference -- "$data_root/server/current/guardian" "$data_root/guardian/program" >/dev/null || exit 66
-    local hash
-    hash=$(printf '%s' "$state_root" | sha256sum)
-    GuardianAgent__Enabled=true GuardianAgent__PipeName="relaxkonos-guardian-$UID-${hash:0:24}" \
-      GuardianAgent__SharedSecret=$(<"$data_root/guardian/ipc.secret") "$(server_binary)" guardian-health || exit 66
-  fi
-  python3 - "$data_root" "$config_root" "$state_root" "$cache_root" "$1" "$keep_guardian" <<'PY' || exit 66
-import json, os, re, stat, sys
-data, config, state, cache, retention, keep = sys.argv[1:]
+  local observed
+  observed=$(python3 -I - "$data_root" "$config_root" "$state_root" "$cache_root" "$1" "$keep_guardian" "$version" "$removal_revision" <<'PY'
+import hashlib, json, os, re, stat, subprocess, sys
+data, config, state, cache, retention, keep, version, previous = sys.argv[1:]
 def require(ok):
     if not ok:
         sys.exit("Unsafe uninstall scope, unresolved transaction or retained dependency.")
@@ -234,12 +231,36 @@ def unique(pairs):
 def read(name):
     path = state + "/" + name
     info = os.lstat(path)
-    require(stat.S_ISREG(info.st_mode) and info.st_uid == os.getuid() and info.st_size <= 65536)
+    require(stat.S_ISREG(info.st_mode) and info.st_uid == os.getuid() and info.st_size <= 65536 and info.st_nlink == 1)
     with open(path, encoding="utf-8") as file:
         document = json.load(file, object_pairs_hook=unique)
     require(type(document["schemaVersion"]) is int and document["schemaVersion"] == 1 and document["mode"] == "user")
     return document
+def revision():
+    snapshot = [retention, keep]
+    for path in [data, config, state, cache, state+"/install-state.json", state+"/install-manifest.json",
+                 data+"/bin", data+"/server", data+"/server/current", data+"/server/versions",
+                 data+"/server/current/server/RelaxKonOS.Server"]:
+        try:
+            info = os.lstat(path)
+        except FileNotFoundError:
+            snapshot.append([path, None])
+            continue
+        item = [path, info.st_dev, info.st_ino, info.st_mode, info.st_uid, info.st_gid]
+        if not stat.S_ISDIR(info.st_mode):
+            item.extend([info.st_ctime_ns, info.st_mtime_ns, info.st_size])
+        snapshot.append(item)
+    return hashlib.sha256(json.dumps(snapshot, separators=(",",":")).encode()).hexdigest()
+before = revision()
+require(not previous or previous == before)
 record = read("install-state.json")
+require(record["installed"] is True and version == record["version"] and re.fullmatch(r"[0-9A-Za-z][0-9A-Za-z._-]{0,63}", version))
+current = data+"/server/current"
+require(os.readlink(current) == "versions/"+record["version"])
+executable = current+"/server/RelaxKonOS.Server"
+require(os.path.realpath(executable) == data+"/server/versions/"+record["version"]+"/server/RelaxKonOS.Server")
+binary = os.lstat(executable)
+require(stat.S_ISREG(binary.st_mode) and binary.st_uid == os.getuid() and os.access(executable, os.X_OK))
 manifest = read("install-manifest.json")
 require(re.fullmatch("rki-[0-9a-f]{32}", record["installationId"]))
 require(record["installationId"] == manifest["installationId"] and record["version"] == manifest["version"])
@@ -327,12 +348,26 @@ def check_mount_scope(lines, roots, verify):
             verify(not inside(origin, physical) and not inside(physical, origin))
 with open("/proc/self/mountinfo", encoding="utf-8") as mounts:
     check_mount_scope(mounts, roots, require)
+if retention == "delete":
+    result = subprocess.run([executable, "check-data-purge", state+"/server"], timeout=20, capture_output=True)
+    require(result.returncode == 0 and result.stdout.strip() == b"purge-check-ok")
+require(revision() == before)
+print(before)
 PY
-  if [[ $1 == delete ]]; then
-    local executable result
-    executable=$(server_binary) || exit 66
-    result=$(timeout 20 "$executable" check-data-purge "$state_root/server") || exit 66
-    [[ $result == purge-check-ok ]] || exit 66
+  ) || exit 66
+  [[ $observed =~ ^[0-9a-f]{64}$ && ( -z $removal_revision || $removal_revision == "$observed" ) ]] || exit 66
+  removal_revision=$observed
+  if [[ -e $data_root/guardian || -L $data_root/guardian ]]; then
+    guardian_owned || exit 66
+  fi
+  if [[ $keep_guardian == true ]]; then
+    [[ $(read_state_flag guardianEnabled) == true ]] || exit 66
+    guardian_pid_if_live >/dev/null || exit 66
+    diff -qr --no-dereference -- "$data_root/server/current/guardian" "$data_root/guardian/program" >/dev/null || exit 66
+    local hash
+    hash=$(printf '%s' "$state_root" | sha256sum)
+    GuardianAgent__Enabled=true GuardianAgent__PipeName="relaxkonos-guardian-$UID-${hash:0:24}" \
+      GuardianAgent__SharedSecret=$(<"$data_root/guardian/ipc.secret") "$(server_binary)" guardian-health || exit 66
   fi
 }
 
@@ -656,7 +691,7 @@ rollback() {
 # Uninstall defaults to keeping data: only program files are removed, and the installation id and
 # configuration/database/secrets/logs/state roots stay so a reinstall can recognise and reuse them.
 uninstall() {
-  local retention=$1 confirmed=$2 version
+  local retention=$1 confirmed=$2 version removal_revision=
   canonicalize_roots
   acquire_lifecycle_lock
   [[ -f $state_root/install-state.json ]] || fail "install state is missing"
@@ -675,7 +710,7 @@ uninstall() {
     else rm -rf -- "$data_root/guardian/program"; fi
   fi
   if [[ $retention == delete ]]; then
-    rm -rf -- "$config_root" "$state_root" "$cache_root"
+    rm -rf -- "$config_root" "$cache_root" "$state_root"
     echo "Uninstalled RelaxKonOS User Mode and removed its data."
   else
     write_install_state "$version" "" false
@@ -725,14 +760,26 @@ case "$subcommand" in
     [[ -z $uri ]] || skip_file_checks=false
     install_or_upgrade "$subcommand" "$bundle" "$uri" "$sha"
     ;;
-  start) [[ ${1:-} == --foreground || -z ${1:-} ]] || fail "unknown option: ${1:-}"; start "$([[ ${1:-} == --foreground ]] && echo true || echo false)";;
-  stop) [[ $# == 0 ]] || fail "stop accepts no options"; acquire_lifecycle_lock; stop;;
+  start) canonicalize_roots; [[ ${1:-} == --foreground || -z ${1:-} ]] || fail "unknown option: ${1:-}"; start "$([[ ${1:-} == --foreground ]] && echo true || echo false)";;
+  stop) canonicalize_roots; [[ $# == 0 ]] || fail "stop accepts no options"; acquire_lifecycle_lock; stop;;
   status) [[ $# == 0 ]] || fail "status accepts no options"; canonicalize_roots; status;;
   repair) bundle=; if [[ $# == 2 && $1 == --bundle ]]; then bundle=$2; elif [[ $# != 0 ]]; then fail "repair accepts only --bundle"; fi; repair "$bundle";;
   rollback) [[ $# == 0 ]] || fail "rollback accepts no options"; rollback;;
   uninstall)
-    retention=retain confirmed=false keep_guardian=false
-    while [[ $# -gt 0 ]]; do case "$1" in --retain-data) retention=retain; shift;; --delete-data) retention=delete; shift;; --confirm-delete-data) confirmed=true; shift;; --keep-guardian) keep_guardian=true; shift;; *) fail "unknown option: $1";; esac; done
+    retention= confirmed=false keep_guardian=false
+    while [[ $# -gt 0 ]]; do
+      case "$1" in
+        --retain-data|--delete-data)
+          [[ -z $retention ]] || fail "choose one retention policy"
+          retention=${1#--}; retention=${retention%-data} ;;
+        --confirm-delete-data) [[ $confirmed == false ]] || fail "repeated confirmation"; confirmed=true ;;
+        --keep-guardian) [[ $keep_guardian == false ]] || fail "repeated Guardian selection"; keep_guardian=true ;;
+        *) fail "unknown option: $1" ;;
+      esac
+      shift
+    done
+    retention=${retention:-retain}
+    [[ $confirmed == false || $retention == delete ]] || fail "confirmation requires --delete-data"
     uninstall "$retention" "$confirmed"
     ;;
   *) fail "usage: relaxkon {install|start|stop|status|upgrade|configure|repair|rollback|uninstall}";;
