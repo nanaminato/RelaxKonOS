@@ -6,8 +6,8 @@
 
 | 模式 | 发行包与环境 | 已复核 | 未覆盖 |
 | --- | --- | --- | --- |
-| LinuxSystem | Ubuntu 26.04，Linux x64 06 | 已清空 p5accept，三次重装健康。核对错误 ID、保留依赖 Guardian、嵌套组件及未决事务均在停服前拒绝。保留重装四项身份值一致，清空重装四项均改变。第三方服务状态及主进程连续 | 宿主未选第三方组件。44 版在私有 systemd 中选择移除 FRP 并核对保留与重试，未重启整机 |
-| LinuxUser | Ubuntu 26.04，Linux x64 02 至 05、08 至 15 | 02 和 15 关闭 Guardian，03 至 05 开启。保留重装沿用身份与密钥，显式清空后重装得到新身份。未确认、嵌套组件、未决事务、保留内置执行器与未交接负载均在停服前拒绝 | 仅支持用户目录内平台卸载，不接管系统组件。14 已验证同版本独立 Guardian 保留与接回，跨版本和整机重启待测 |
+| LinuxSystem | Ubuntu 26.04，Linux x64 06、50、53、55 | 已清空 p5accept，三次重装健康。核对错误 ID、保留依赖 Guardian、嵌套组件及未决事务均在停服前拒绝。保留重装四项身份值一致，清空重装四项均改变。第三方服务状态及主进程连续 | 宿主未选第三方组件。44 版在私有 systemd 中选择移除 FRP 并核对保留与重试，未重启整机 |
+| LinuxUser | Ubuntu 26.04，Linux x64 02 至 05、08 至 15、53、55 | 02 和 15 关闭 Guardian，03 至 05 开启。保留重装沿用身份与密钥，显式清空后重装得到新身份。未确认、嵌套组件、未决事务、保留内置执行器与未交接负载均在停服前拒绝 | 仅支持用户目录内平台卸载，不接管系统组件。14 和 55 已验证同版本独立 Guardian 保留与接回，跨版本和整机重启待测 |
 | WindowsSystem | Windows 11 Home VMware，Windows x64 04、14、21、22、24 | LocalService Server、Guardian、专属特权服务通过健康检查。拒绝未确认清空、未决事务和保留依赖程序目录的 Guardian。保留重装及清空重装通过 | 24 版验证显式选择 Mihomo 时的拒绝、修复重试与回执。未删除真实第三方组件 |
 | WindowsUser | 同一虚拟机，全新普通权限交互会话，Windows x64 04 | 用户确认专属 Helper 的 UAC。启动项、服务、健康检查、两项停服前拒绝、保留重装和清空重装通过。此模式不提供 Guardian | 未选第三方组件，未验证跨账号提权 |
 
@@ -184,7 +184,7 @@ Linux x64 `0.3.0-dev.stateless31`，SHA-256 `46b88420fb9625e1c1f890cae8cfacb03fc
 | A | Terminal | Ubuntu 两种模式均通过 PTY 重连和关闭。Windows 本机 ConPTY 输入输出、调整尺寸、退出与启动失败清理通过 |
 | A | PortForwarding | Windows 客户端通过真实 SSH 将本地回环转发至 Ubuntu 临时回环 HTTPS 服务，指纹核对后收到 204。结束本次 SSH 子进程后列表清空且端口可重新绑定。见 [转发检查](../../Tests/Client/RelaxKonOS.WindowPreviews.Tests/PortForwardRuntimeChecks.cs) 的 RK_FORWARD_TEST_DROP_CHILD=1 |
 | B | Git | LinuxUser 未登记工作树子目录解析到真实根，引用回读修订一致。09 创建关联工作树，缺修订 428、旧修订 409、脏工作树拒绝移除、清洁工作树可移除，清空后重新发现原仓库 |
-| B | Docker | 系统版 HTTP 清单为完整，2 个容器、3 个镜像、4 个网络、0 个卷与 CLI 一致，隔离 Compose 渲染通过。LinuxUser 403。07 已通过受审发布及 Core 重启回执查询。17 通过草稿改版与旧路由退役。45 通过四种项目操作及容器原地重启后的失效检查。桌面清单、弹窗和取消通过。Android 概览通过合成 HTTP 和引用校验，未在平板上验证实际清单及外部项目选源 |
+| B | Docker | 系统版 HTTP 清单为完整，2 个容器、3 个镜像、4 个网络、0 个卷与 CLI 一致，隔离 Compose 渲染通过。LinuxUser 403。07 已通过受审发布及 Core 重启回执查询。17 通过草稿改版与旧路由退役。45 通过四种项目操作及容器原地重启后的失效检查。51 至 55 通过设备接管、独立容器七项操作、重名拒绝、派发中断和引擎确认恢复。桌面清单、弹窗、回查和取消通过。Android 概览通过合成 HTTP 和引用校验，未在平板上验证实际清单及外部项目选源 |
 | B | Firewall | LinuxUser 403。系统版 08 原生读取和旧直写路由退役通过。42 版私有 UFW 已验外部重排失效、同条件异动作拒绝、合成管理连接断开及外部恢复。产品条件执行器和自动恢复待验 |
 | B | Tailscale | 23 版 LinuxSystem 已切换原生状态契约，本机和 2 个对端与 CLI 一致。Windows 独立进程的真实管道读取通过。30 版已切换生产评审，31 版移除旧模块方法并修复回执重开，在 Ubuntu 验证缺独立控制台拒绝与旧请求退役。真实写入和挑战待验 |
 | B | FileServices | 系统版 SMB 服务未运行、445 未监听，共享观察为 unavailable，不能判为零共享。39–40 版另在私有 systemd 下通过外部共享备注发布、回执恢复、重载失败补偿和 SMB3 实际读写核对。权限、删除与卸载保留待验 |
@@ -400,3 +400,9 @@ Ubuntu 隔离根目录使用 Linux x64 完整包 `0.3.0-dev.stateless55`，SHA-2
 ## Linux 桌面 Secret Service
 
 Ubuntu 26.04、.NET 10.0.16。构建 `Tests/Client/RelaxKonOS.ServerCenter.Tests` 后，将测试程序集与依赖放在 Ubuntu 同一目录，以普通用户执行 [临时会话脚本](../../Tests/Client/RelaxKonOS.ServerCenter.Tests/linux-secret-service.sh)，参数为程序集路径与 `--extract-ubuntu-packages`。从 Ubuntu 软件源下载并临时解包 gnome-keyring、libsecret 和依赖，没有安装到系统。脚本使用空 HOME、独立 XDG 目录和新会话总线，核对 Secret Service 的进程号属于本轮启动的密钥环。严格单项入口遇到服务不可用会失败。随机测试槽位的写入、读回一致、清除、清除后为空四项全部通过。未使用账号凭据，未测试桌面界面。
+
+## 55 版宿主部署、跨设备权限与用户模式复验
+
+采用上文 55 版同一完整包。Ubuntu 系统版从 54 升级到 55，升级前后均以服务账号执行离线数据库检查并通过，第三方服务主进程保持。重新运行[系统版登录态检查](../../Tests/Deployment/linux_system_authenticated.py)，容器七项操作、名称冲突、回执重放与清理通过。第二设备接管后原控制端和刷新后的观察端均被拒绝写入，注销后失去观察权限。常规 15 组读取及旧入口拒绝通过。桌面测试通过容器回执不可用时按原号查询一次、确认和取消等用例。Android 2,024 项单元测试通过，设备测试编译通过。两端均未计为界面直连当前主机验收。
+
+另在普通账户独立 HOME 和 XDG 目录执行 [LinuxUser 验收](../../Tests/Deployment/linux_user_stateless_acceptance.sh)，传入发行包路径、SHA-256、`true --authenticated` 和当前 Linux 启动器路径。实测 PAM 登录、设置与注册表共享修订、浏览器加密书签、终端重连、文件编辑、Git 工作树、任务进程身份保护和用户版权限拒绝。Guardian 接受 64 个并发读取，Core 离线期间的两个事件接回后只产生一个已恢复告警。通过启动器分别保留和清空平台数据，两次卸载后独立 Guardian 和同一工作进程均连续运行，原号查询与重放没有重复卸载。清空后旧令牌和工作区失效，外部密钥可恢复书签，Guardian 定义以禁用状态恢复，需显式启动。外部文件与仓库仍可重新发现。临时实例已清理，宿主服务 PID 未变。
