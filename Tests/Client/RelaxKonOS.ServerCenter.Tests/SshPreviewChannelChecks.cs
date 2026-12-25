@@ -19,8 +19,8 @@ internal static class SshPreviewChannelChecks
             mode = "LinuxSystem", id = binding.InstallationId, version = "1.0", engine = new string('a', 64),
             roots = new[] { new { kind = "Data", path = "/data", volume = "1" }, new { kind = "Program", path = "/app", volume = "1" } },
             resources = new[] { new { kind = "PostgreSql", path = "/data/pg", volume = "1" } },
-            integrations = new[] { "Server", "Guardian", "ProxyExpiry", "Helper" }.Select(kind =>
-                new { kind, installed = true, associated = true, running = kind == "Server" }),
+            integrations = new[] { "Server", "Guardian", "ProxyExpiry", "Helper", "CertificateRenewal", "PostgreSqlSchedule", "SubscriptionRefresh" }.Select(kind =>
+                new { kind, installed = true, associated = true, running = kind is "Server" or "CertificateRenewal" }),
             windowsConfiguration = (object?)null, unverified = new[] { "MySql" }, truncated = true,
             cleanupPending = (bool?)null, guardianBusy = (bool?)null, dataBlocked = (bool?)null, nestedMihomo = (bool?)null, proxyServerRegistered = (bool?)null, offlineJobBlocked = (bool?)null,
             deployment = new { server = true, guardian = true, helper = true, tools = true, policy = true,
@@ -31,7 +31,12 @@ internal static class SshPreviewChannelChecks
         Check(Parse(body).Resources.Single().Resource == ResourceKind.PostgreSql);
         var report = UninstallImpactEvaluator.Evaluate(new(binding, new(ServerDataRetention.Retain,
             Removal.None, SelectionOrigin.Initial), 1), Parse(body));
-        Check(report.Impacts.Single(i => i.Effect == ImpactKind.Stop).Resource == ResourceKind.Server);
+        Check(report.Impacts.Count(i => i.Effect == ImpactKind.Stop) == 2);
+        Check(report.Impacts.Any(i => i.Effect == ImpactKind.Stop && i.Resource == ResourceKind.Server));
+        Check(report.Impacts.Any(i => i.Effect == ImpactKind.Stop && i.Resource == ResourceKind.CertificateRenewal
+            && i.Step == ActionStep.StopPlatform));
+        foreach (var job in new[] { ResourceKind.CertificateRenewal, ResourceKind.PostgreSqlSchedule, ResourceKind.SubscriptionRefresh })
+            Check(report.Impacts.Any(i => i.Resource == job && i.Effect == ImpactKind.Delete && i.Step == ActionStep.Integration));
         Check(report.Impacts.Any(i => i.Resource == ResourceKind.ProxyExpiry && i.Effect == ImpactKind.Delete));
         Check(report.Impacts.Any(i => i.Resource == ResourceKind.Guardian && i.Effect == ImpactKind.Delete));
         Check(!report.Impacts.Any(i => i.Resource == ResourceKind.NestedMount));
@@ -56,7 +61,7 @@ internal static class SshPreviewChannelChecks
         Check(deleting.Issues.Any(i => i.Code == "uninstall.root.mount"));
         Check(!deleting.Impacts.Any(i => i.Effect is ImpactKind.CopyToData or ImpactKind.Replace));
         Check(deleting.Impacts.Single(i => i.Resource == ResourceKind.RetainedEnvironment).Step == ActionStep.Data);
-        foreach (var bad in new[] { "{}", body.Replace("Helper", "Server"), body.Replace("/data/pg", "/data/../escape"), body.Replace("PostgreSql", "123"),
+        foreach (var bad in new[] { "{}", body.Replace("Helper", "Server"), body.Replace("SubscriptionRefresh", "CertificateRenewal"), body.Replace("/data/pg", "/data/../escape"), body.Replace("PostgreSql", "123"),
                      body.Replace("[\"Data\"]", "null"), body.Replace("[\"Data\"]", "[\"UserBin\"]"),
                      body.Replace("[\"Data\"]", "[\"Data\",\"Data\"]"), body.Replace("\"mounted\":", "\"missing\":"),
                      body.Replace("PostgreSql", "NestedMount"), body.Replace("\"pam\":true", "\"pam\":false"),

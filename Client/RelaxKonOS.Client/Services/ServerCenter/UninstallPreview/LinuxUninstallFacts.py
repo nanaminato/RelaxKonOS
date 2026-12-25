@@ -222,8 +222,12 @@ def user_process(kind, state, uid, binary):
 
 
 def unit_status(unit):
-    command = ["/usr/bin/systemctl", "--no-pager", "--no-ask-password", "show",
-               "--property=LoadState,ActiveState,MainPID,FragmentPath,DropInPaths,NeedDaemonReload", unit]
+    properties = "LoadState,ActiveState,MainPID,FragmentPath,DropInPaths,NeedDaemonReload"
+    if unit.endswith(".timer"):
+        properties += ",Unit"
+    elif any(unit == "relaxkonos-" + job + ".service" for _, job, _ in OFFLINE_JOBS):
+        properties += ",ExecStart"
+    command = ["/usr/bin/systemctl", "--no-pager", "--no-ask-password", "show", "--property=" + properties, unit]
     with subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                           env={"LC_ALL": "C", "PATH": "/usr/bin:/bin"}) as child:
         try:
@@ -260,6 +264,45 @@ def system_service(unit, binary):
         if identity and identity[2] == binary:
             associated = True
     return True, associated, running
+
+
+OFFLINE_JOBS = (
+    ("CertificateRenewal", "certificate-renewal", "certificate renewal"),
+    ("PostgreSqlSchedule", "postgresql-backup", "PostgreSQL backup"),
+    ("SubscriptionRefresh", "subscription-refresh", "subscription refresh"),
+)
+
+
+def scheduled_jobs(active):
+    def observe(job, marker):
+        base = "relaxkonos-" + job
+        binary = active + "/server/RelaxKonOS.Server"
+        for suffix in (".timer", ".service"):
+            name = base + suffix
+            unit = unit_status(name)
+            fragment = "/etc/systemd/system/" + name
+            if (unit["LoadState"] != "loaded" or unit["FragmentPath"] != fragment
+                    or unit["DropInPaths"] or unit["NeedDaemonReload"] != "no"):
+                return False, None
+            header = inspect(fragment, "read", owner=0, limit=16384).splitlines()[:1]
+            if header != [("# RelaxKonOS offline " + marker).encode()]:
+                return False, None
+            if suffix == ".timer":
+                if unit["Unit"] != base + ".service":
+                    return False, None
+                running = {"active": True, "inactive": False, "failed": False}.get(unit["ActiveState"])
+            elif (unit["ActiveState"] not in ("inactive", "failed") or unit["MainPID"] != "0"
+                  or not unit["ExecStart"].startswith("{ path=" + binary + " ;")
+                  or "argv[]=" + binary + " " + job + "-once ;" not in unit["ExecStart"]):
+                return False, None
+        return True, running
+
+    jobs = []
+    for kind, job, marker in OFFLINE_JOBS:
+        owned, running = optional(lambda: observe(job, marker)) or (None, None)
+        jobs.append(dict(kind=kind, installed=True if owned else None, associated=True if owned else None,
+                         running=running, blocked=None if owned is None else not owned))
+    return jobs
 
 
 def integrations(personal, state, active, uid, data):
@@ -354,20 +397,14 @@ def main():
                 or state["MainPID"] != "0" or state["FragmentPath"] != ""
                 or exists("/etc/systemd/system/" + unit))
 
+    jobs = [] if personal else scheduled_jobs(active)
+
     def offline_job_blocked():
         if personal:
             return None
-        if exists("/etc/relaxkonos/subscription-refresh.json"):
+        if any(job["blocked"] for job in jobs) or exists("/etc/relaxkonos/subscription-refresh.json"):
             return True
-        for job in ("certificate-renewal", "postgresql-backup", "subscription-refresh"):
-            for suffix in (".timer", ".service"):
-                name = "relaxkonos-" + job + suffix
-                unit = unit_status(name)
-                if (unit["LoadState"] != "loaded" or unit["FragmentPath"] != "/etc/systemd/system/" + name
-                        or unit["DropInPaths"] or unit["NeedDaemonReload"] != "no"):
-                    return True
-                if suffix == ".service" and (unit["ActiveState"] not in ("inactive", "failed") or unit["MainPID"] != "0"):
-                    return True
+        require(all(job["blocked"] is False for job in jobs))
         root = "/var/lib/relaxkonos/postgresql-control"
         try:
             directory = inspect(root)
@@ -570,6 +607,9 @@ def main():
     require(table == mount_boundaries() and roots(personal, uid) == locations and metadata(record, uid) == doc)
     require(inspect(current, "link") == pointer and optional(digest) == engine_hash)
     require(root_facts == [fact(k, v) for k, v in locations.items()])
+    if not personal:
+        require(jobs == scheduled_jobs(active))
+        output["integrations"].extend({k: v for k, v in job.items() if k != "blocked"} for job in jobs)
     require(output["offlineJobBlocked"] == optional(offline_job_blocked))
     require(output["proxyServerRegistered"] == optional(proxy_server_registered))
     require(output["guardianBusy"] == optional(guardian_busy) and output["dataBlocked"] == optional(data_blocked))

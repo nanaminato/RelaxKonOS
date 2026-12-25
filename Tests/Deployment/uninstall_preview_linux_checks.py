@@ -20,7 +20,8 @@ class PreviewTests(unittest.TestCase):
     def collect(self, user=False, *, escape=False, changed=False, denied=False, mounts=(), aliases=(), overrides=None,
                 drift=False, state_fields=None, pam=b"local", private=False, database_error=None, count=1,
                 guardian=None, pending=False, db_control=None, sing_box=None, proxy_state=False, pg=None, running=None, ledger=None,
-                subscription_policy=False, override=None, missing_active=False, runtime_path=None, certificates=False):
+                subscription_policy=False, override=None, missing_active=False, runtime_path=None, certificates=False,
+                changed_job=None):
         main = runpy.run_path(str(SOURCE))["main"]
         world = main.__globals__
         request = dict(mode="LinuxUser" if user else "LinuxSystem", id="rki-" + "1" * 32, version="v1")
@@ -103,6 +104,12 @@ class PreviewTests(unittest.TestCase):
                     raise database_error()
                 return [f"{i + 1:032x}" for i in range(count)]
             if operation == "read":
+                if path.startswith("/etc/systemd/system/relaxkonos-"):
+                    if changed_job == "owner":
+                        raise ValueError()
+                    marker = {"certificate-renewal": "certificate renewal", "postgresql-backup": "PostgreSQL backup",
+                              "subscription-refresh": "subscription refresh"}[path.split("relaxkonos-")[1].split(".")[0]]
+                    return b"foreign" if changed_job == "marker" else ("# RelaxKonOS offline " + marker).encode()
                 if path == "/etc/pam.d/relaxkonos":
                     return pam
                 if locator:
@@ -129,7 +136,13 @@ class PreviewTests(unittest.TestCase):
                 return sing_box
             if unit.split(".")[0] in ("relaxkonos-certificate-renewal", "relaxkonos-postgresql-backup",
                                       "relaxkonos-subscription-refresh"):
-                return dict(LoadState="loaded", ActiveState="activating" if unit == running else "inactive",
+                binary = "/program/versions/v1/server/RelaxKonOS.Server"
+                base = unit.split(".")[0]
+                command = "other" if changed_job == "argument" else base.removeprefix("relaxkonos-") + "-once"
+                return dict(LoadState="loaded", ActiveState=("active" if unit.endswith(".timer") else "activating")
+                            if unit == running else "inactive",
+                            Unit="other" if changed_job == "target" else base + ".service",
+                            ExecStart="{ path=" + binary + " ; argv[]=" + binary + " " + command + " ; }",
                             MainPID="0", FragmentPath="/etc/systemd/system/" + unit,
                             DropInPaths="/foreign" if unit == override else "", NeedDaemonReload="no")
             return dict(LoadState="not-found", ActiveState="inactive", MainPID="0", FragmentPath="")
@@ -205,6 +218,21 @@ class PreviewTests(unittest.TestCase):
                 entry.touch(mode=0)
                 check(False)
             self.assertEqual(json.loads(record.read_text()), document)
+
+    def test_offline_integrations(self):
+        jobs = ("CertificateRenewal", "PostgreSqlSchedule", "SubscriptionRefresh")
+        result, _ = self.collect(running="relaxkonos-certificate-renewal.timer")
+        rows = result["integrations"][-3:]
+        self.assertEqual([r["kind"] for r in rows], list(jobs))
+        self.assertEqual([r["running"] for r in rows], [True, False, False])
+        self.assertTrue(all(r["associated"] and r["installed"] for r in rows))
+        self.assertFalse(result["offlineJobBlocked"])
+        self.assertNotIn("argv[]", json.dumps(result))
+        for fault in ("marker", "argument", "target", "owner"):
+            broken, _ = self.collect(changed_job=fault)
+            self.assertIs(broken["offlineJobBlocked"], None if fault == "owner" else True)
+            self.assertTrue(all(r["associated"] is None for r in broken["integrations"][-3:]))
+        self.assertEqual(len(self.collect(True)[0]["integrations"]), 2)
 
     def test_offline_job_blockers(self):
         def blocked(grant, pending=None):

@@ -137,16 +137,18 @@ internal static class UninstallImpactEvaluator
                     ActionStep.Integration, UsePhase.Current, Basis.Rule));
                 continue;
             }
+            var scheduled = integration.Kind is ResourceKind.CertificateRenewal or ResourceKind.PostgreSqlSchedule or ResourceKind.SubscriptionRefresh;
             if (integration.Running == Finding.Present)
                 impacts.Add(new(integration.Kind, null, null, ImpactKind.Stop, Severity.High,
-                    integration.Kind is ResourceKind.Helper or ResourceKind.ProxyExpiry || !cleanup && !user && !personal ? ActionStep.Integration : ActionStep.StopPlatform,
+                    integration.Kind is ResourceKind.Helper or ResourceKind.ProxyExpiry || !scheduled && !cleanup && !user && !personal
+                        ? ActionStep.Integration : ActionStep.StopPlatform,
                     UsePhase.Current, Basis.Rule));
             else if (integration.Running == Finding.Unknown && integration.Kind != ResourceKind.Startup)
                 Gap("uninstall.service.unknown");
             // A per-user PID record is not a service registration.
             if (user || personal && integration.Kind == ResourceKind.Server) continue;
             impacts.Add(new(integration.Kind, null, null, ImpactKind.Delete, Severity.High,
-                ActionStep.Integration, UsePhase.Restart, Basis.Rule));
+                ActionStep.Integration, scheduled ? UsePhase.Schedule : UsePhase.Restart, Basis.Rule));
         }
 
         var roots = new Dictionary<RootRole, PathFact>();
