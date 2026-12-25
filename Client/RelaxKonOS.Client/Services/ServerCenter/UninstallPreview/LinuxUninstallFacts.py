@@ -404,6 +404,11 @@ def main():
         return False
 
     def data_blocked():
+        try:
+            if inspect(state + "/server/managed-certificates", "nonempty"):
+                return True
+        except FileNotFoundError:
+            pass
         roots = [state, state + "/server"]
         names = ["deployment/pending-transaction.json", "tunnels/frpc-publication.journal.json", "databases"]
         if personal:
@@ -501,6 +506,7 @@ def main():
         add("Audit", data + "/guardian/state/audit.jsonl")
         add("PlatformDatabase", data + "/guardian/state/workload-events.db")
         add("Cache", locations["Cache"])
+        add("Certificate", state + "/server/managed-certificates", True)
         add("Audit", state + "/logs")
         add("Audit", state + "/server/security-audit.db")
     else:

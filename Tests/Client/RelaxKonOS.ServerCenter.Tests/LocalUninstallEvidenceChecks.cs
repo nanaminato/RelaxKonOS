@@ -66,6 +66,10 @@ internal static class LocalUninstallEvidenceChecks
             Check((await reader.ReadAsync(target, default)).DataBlocked == Finding.Present);
             nested.Delete();
         }
+        var account = Directory.CreateDirectory(Path.Combine(server.FullName, "managed-certificates", "acme"));
+        Check((await reader.ReadAsync(target, default)).DataBlocked == Finding.Present);
+        account.Delete();
+        Check((await reader.ReadAsync(target, default)).DataBlocked == Finding.Absent);
         File.Move(db, db + ".saved");
         Check((await reader.ReadAsync(target, default)).DataBlocked == Finding.Present);
         Directory.CreateDirectory(db);

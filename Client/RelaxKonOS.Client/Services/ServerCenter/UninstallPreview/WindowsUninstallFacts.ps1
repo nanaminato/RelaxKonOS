@@ -146,7 +146,11 @@ function Get-Blockers {
         } catch { $busy = $null }
     }
     try {
-        $blocked = $null -ne (Get-Entry "$data\databases" $true) -or
+        $managed = "$data\server\managed-certificates"
+        $kind = Get-Entry $managed $true
+        $blocked = ($null -ne $kind -and ($kind -ne 'directory' -or
+            [Linq.Enumerable]::Any([IO.Directory]::EnumerateFileSystemEntries($managed)))) -or
+            $null -ne (Get-Entry "$data\databases" $true) -or
             $null -ne (Get-Entry "$data\server\databases" $true) -or
             $null -ne (Get-Entry "$data\managed-mihomo") -or
             $null -ne (Get-Entry "$data\Proxy\state\inbound\proxy-server.protected") -or

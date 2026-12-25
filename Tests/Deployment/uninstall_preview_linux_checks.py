@@ -20,7 +20,7 @@ class PreviewTests(unittest.TestCase):
     def collect(self, user=False, *, escape=False, changed=False, denied=False, mounts=(), aliases=(), overrides=None,
                 drift=False, state_fields=None, pam=b"local", private=False, database_error=None, count=1,
                 guardian=None, pending=False, db_control=None, sing_box=None, proxy_state=False, pg=None, running=None, ledger=None,
-                subscription_policy=False, override=None, missing_active=False, runtime_path=None):
+                subscription_policy=False, override=None, missing_active=False, runtime_path=None, certificates=False):
         main = runpy.run_path(str(SOURCE))["main"]
         world = main.__globals__
         request = dict(mode="LinuxUser" if user else "LinuxSystem", id="rki-" + "1" * 32, version="v1")
@@ -40,6 +40,10 @@ class PreviewTests(unittest.TestCase):
 
         def inspect(path, operation="stat", *, owner=None, limit=262144):
             observed.append((path, operation))
+            if operation == "nonempty" and path.endswith("/server/managed-certificates"):
+                if certificates is None:
+                    raise PermissionError()
+                return certificates
             if operation == "database-control":
                 if path != db_control:
                     raise FileNotFoundError()
@@ -134,6 +138,15 @@ class PreviewTests(unittest.TestCase):
                 patch.object(sys, "stdin", io.StringIO(json.dumps(request))), contextlib.redirect_stdout(result):
             main()
         return json.loads(result.getvalue()), observed
+
+    def test_certificate_material_without_reading_keys(self):
+        for user in (True, False):
+            for present in (True, False, None):
+                facts, observed = self.collect(user, certificates=present)
+                self.assertIs(facts["dataBlocked"], present)
+                target = ("/state" if user else "/data") + "/server/managed-certificates"
+                self.assertIn((target, "nonempty"), observed)
+                self.assertFalse(any(path.startswith(target + "/") for path, operation in observed))
 
     def test_database_metadata_without_opening_ledger(self):
         for user in (True, False):

@@ -247,7 +247,16 @@ internal sealed class LocalWindowsEvidenceReader : IUninstallEvidenceReader
             }
             return false;
         }
+        bool CertificateMaterial()
+        {
+            var path = Path.Combine(data, @"server\managed-certificates");
+            var attributes = Attributes(path, allowLeafLink: true);
+            return attributes is { } entry &&
+                ((entry & (FileAttributes.Directory | FileAttributes.ReparsePoint)) != FileAttributes.Directory ||
+                    Directory.EnumerateFileSystemEntries(path).Any());
+        }
         Finding DataBlocker() => Observe("uninstall.ownership.unknown", () =>
+            CertificateMaterial() ||
             Attributes(Path.Combine(data, "databases"), allowLeafLink: true) != null ||
             Attributes(Path.Combine(data, @"server\databases"), allowLeafLink: true) != null ||
             Attributes(Path.Combine(data, "managed-mihomo")) != null ||

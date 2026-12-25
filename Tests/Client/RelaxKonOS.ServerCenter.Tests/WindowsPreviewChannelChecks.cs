@@ -81,6 +81,10 @@ internal static class WindowsPreviewChannelChecks
             Check((await Probe(binding))?.DataBlocked == Finding.Present);
             nested.Delete();
         }
+        var account = Directory.CreateDirectory(Path.Combine(storage.FullName, "managed-certificates", "acme"));
+        Check((await Probe(binding))?.DataBlocked == Finding.Present);
+        account.Delete();
+        Check((await Probe(binding))?.DataBlocked == Finding.Absent);
         var inbound = Directory.CreateDirectory(Path.Combine(dataRoot, @"Proxy\state\inbound"));
         var ledger = Path.Combine(inbound.FullName, "proxy-server.protected");
         File.WriteAllText(ledger, "fixture");
