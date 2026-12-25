@@ -1,5 +1,7 @@
 """Windows PowerShell + built apphost. Execute only the preflight function, never the uninstaller."""
+from contextlib import contextmanager
 from pathlib import Path
+import time
 import shutil
 import sqlite3
 import subprocess
@@ -40,7 +42,24 @@ def verify(delete, expected):
     assert check.returncode == expected, (delete, expected, check.returncode)
 
 
-with tempfile.TemporaryDirectory(prefix='rk purge ') as temporary:
+@contextmanager
+def isolated_payload():
+    directory = tempfile.TemporaryDirectory(prefix='rk purge ')
+    try:
+        yield directory.name
+    finally:
+        # A short-lived image mapping can outlive the last PowerShell probe.
+        for attempt in range(21):
+            try:
+                directory.cleanup()
+                break
+            except PermissionError as error:
+                if error.winerror != 32 or attempt == 20:
+                    raise
+                time.sleep(0.1)
+
+
+with isolated_payload() as temporary:
     root = Path(temporary)
     (root/'server').mkdir()
     for pattern in ('*.dll', 'RelaxKonOS.Server.exe', 'RelaxKonOS.Server.*json'):
@@ -78,7 +97,8 @@ with tempfile.TemporaryDirectory(prefix='rk purge ') as temporary:
             CREATE TABLE webserver_operations(completed_at);
         """)
         verify(True, 0)
-        for table in ("docker_container_operations", "docker_volume_operations", "docker_image_operations", "docker_image_pull_operations"):
+        for kind in ("compose", "container", "network", "network_creation", "volume", "image", "image_pull"):
+            table = f"docker_{kind}_operations"
             db.execute(f"INSERT INTO {table} VALUES(1)")
             db.commit()
             verify(False, 0)
@@ -90,4 +110,4 @@ with tempfile.TemporaryDirectory(prefix='rk purge ') as temporary:
         db.close()
     database.write_bytes(b'invalid database')
     verify(True, 66)
-    print('PASS Windows PowerShell purge guard, missing/corrupt database, WAL, pending, retention and completion')
+print('PASS Windows PowerShell purge guard, missing/corrupt database, WAL, seven pending Docker operations, retention and completion')

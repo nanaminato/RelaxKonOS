@@ -294,15 +294,21 @@ rm "$state/server/deployment/pending-transaction.json"
 echo "PASS nested component and pending transaction blocked before shutdown"
 python3 -IB - "$state/server/relaxkonos.db" "$engine" <<'PY'
 import sqlite3, subprocess, sys, uuid
-operation = uuid.uuid4().hex
 with sqlite3.connect(sys.argv[1]) as db:
-    db.execute("INSERT INTO docker_container_operations VALUES (?,'test','target',1,randomblob(32))", (operation,))
-    db.commit()
-    assert subprocess.run([sys.argv[2], "uninstall", "--delete-data", "--confirm-delete-data"]).returncode == 66
-    subprocess.run([sys.argv[2], "status"], check=True)
-    assert db.execute("DELETE FROM docker_container_operations WHERE operation_id=? AND pending=1",
-                      (operation,)).rowcount == 1
-print("PASS pending container operation blocked user purge before shutdown")
+    for kind in ("compose", "container", "network", "network_creation", "volume", "image", "image_pull"):
+        operation = uuid.uuid4().hex
+        table = f"docker_{kind}_operations"
+        if kind == "compose":
+            db.execute(f"INSERT INTO {table} VALUES (?,'test','engine',?,1,0,randomblob(32))", (operation, operation))
+        else:
+            db.execute(f"INSERT INTO {table} VALUES (?,'test','target',1,randomblob(32))", (operation,))
+        db.commit()
+        assert subprocess.run([sys.argv[2], "uninstall", "--delete-data", "--confirm-delete-data"]).returncode == 66
+        subprocess.run([sys.argv[2], "status"], check=True)
+        assert db.execute(f"DELETE FROM {table} WHERE operation_id=? AND pending=1", (operation,)).rowcount == 1
+        db.commit()
+db.close()
+print("PASS all seven pending Docker operations blocked user purge before shutdown")
 PY
 "$engine" uninstall --retain-data
 [[ ! -e "$data/server" && ! -e "$data/bin" && $(installation_id) == "$first" ]]

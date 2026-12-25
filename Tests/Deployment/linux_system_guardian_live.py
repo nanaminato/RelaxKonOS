@@ -96,16 +96,21 @@ finally:
     bad_file.unlink()
 print('PASS explicit Guardian health input excludes inherited environment and refuses disabled endpoint')
 # Seed a pending reservation only in the disposable boot's fresh database.
-operation = uuid.uuid4().hex
 with sqlite3.connect(data/'server/relaxkonos.db') as db:
-    db.execute("INSERT INTO docker_container_operations VALUES (?,'test','target',1,randomblob(32))", (operation,))
-    db.commit()
-    remove('--remove-data', '--keep-guardian', expect=66)
-    assert pid('server') == core and pid('guardian') == agent and not marker.exists()
-    assert db.execute("DELETE FROM docker_container_operations WHERE operation_id=? AND pending=1",
-                      (operation,)).rowcount == 1
+    for kind in ("compose", "container", "network", "network_creation", "volume", "image", "image_pull"):
+        operation = uuid.uuid4().hex
+        table = f"docker_{kind}_operations"
+        if kind == "compose":
+            db.execute(f"INSERT INTO {table} VALUES (?,'test','engine',?,1,0,randomblob(32))", (operation, operation))
+        else:
+            db.execute(f"INSERT INTO {table} VALUES (?,'test','target',1,randomblob(32))", (operation,))
+        db.commit()
+        remove('--remove-data', '--keep-guardian', expect=66)
+        assert pid('server') == core and pid('guardian') == agent and not marker.exists()
+        assert db.execute(f"DELETE FROM {table} WHERE operation_id=? AND pending=1", (operation,)).rowcount == 1
+        db.commit()
 db.close()
-print('PASS pending container operation blocked purge before detachment or service stop')
+print("PASS all seven pending Docker operations blocked system purge before shutdown")
 runner = home/'worker.py'
 runner.write_text('import os,time\nassert os.getuid()==1100\nassert not any(k.startswith(("RELAXKONOS_GUARDIAN_",'
                   '"Jwt__","GuardianAgent__","Observability__")) for k in os.environ)\n'
