@@ -217,6 +217,74 @@ def run(root, server, tests, mode):
         return {"domains": [domain], "challengeType": "webRootHttp01", "contactEmail": "fixture@example.test",
                 "acceptedTerms": True, "publicReachabilityConfirmed": True}
 
+    def key_command(action, cert_id, data, status, **overrides):
+        result = subprocess.run(["dotnet", str(server), "certificate-key", action, cert_id],
+                                cwd=root, env=dict(env, **overrides), input=data, capture_output=True, timeout=15)
+        assert result.returncode == status, (action, result.returncode, status)
+        assert result.stderr in (b"", b"certificate.key_operation_refused\n")
+        if status or action != "export":
+            assert not result.stdout
+        return result.stdout
+
+    def verify_key_recovery(cert_id, key):
+        folder = root / "material" / cert_id
+        index = folder / "current.json"
+        snapshot = index.read_bytes()
+        directory = folder / "versions" / json.loads(snapshot)["version"]
+        version_key = directory / "private.key"
+        nginx_key = folder / "nginx-private.key"
+        original_key = version_key.read_bytes()
+        assert original_key == nginx_key.read_bytes()
+        bundle = key_command("export", cert_id, key, 0)
+        assert b"PRIVATE KEY" not in bundle and original_key not in bundle
+        envelope = json.loads(bundle)
+        assert envelope["Manifest"]["SubjectId"] == cert_id
+        for action, path in (("restore-version", version_key), ("restore-nginx", nginx_key)):
+            identity = path.stat().st_ino
+            key_command(action, cert_id, key + bundle, 66)
+            assert path.stat().st_ino == identity
+            path.unlink()
+
+        def refused(data=key + bundle, **overrides):
+            key_command("restore-version", cert_id, data, 66, **overrides)
+            assert not version_key.exists() and not nginx_key.exists()
+
+        refused(secrets.token_bytes(32) + bundle)
+        refused(Observability__InstanceId="22222222-2222-2222-2222-222222222222")
+        value = envelope["Ciphertext"]
+        envelope["Ciphertext"] = ("A" if value[0] != "A" else "B") + value[1:]
+        refused(key + json.dumps(envelope).encode())
+        outside = root / "unrelated"
+        version_key.symlink_to(outside)
+        refused()
+        assert version_key.is_symlink() and not outside.exists()
+        version_key.unlink()
+        index.write_text(json.dumps(dict(json.loads(snapshot), status=7)))
+        refused()
+        index.write_bytes(snapshot)
+        with sqlite3.connect(root / "identity.db") as db:
+            for column, replacement in (("revision", 1000000), ("status", "Revoked"), ("current_version", "e" * 32)):
+                previous, = db.execute(f"SELECT {column} FROM certificate_records WHERE certificate_id=?", (cert_id,)).fetchone()
+                db.execute(f"UPDATE certificate_records SET {column}=? WHERE certificate_id=?", (replacement, cert_id))
+                db.commit()
+                refused()
+                db.execute(f"UPDATE certificate_records SET {column}=? WHERE certificate_id=?", (previous, cert_id))
+                db.commit()
+        chain = folder / "nginx-fullchain.pem"
+        original_chain = chain.read_bytes()
+        chain.write_bytes(original_chain + b"\n")
+        key_command("restore-nginx", cert_id, key + bundle, 66)
+        assert not nginx_key.exists()
+        chain.write_bytes(original_chain)
+        key_command("restore-version", cert_id, key + bundle, 0)
+        assert not nginx_key.exists()
+        key_command("restore-nginx", cert_id, key + bundle, 0)
+        for path in (version_key, nginx_key):
+            assert path.stat().st_mode & 0o777 == 0o600 and path.read_bytes() == original_key
+        assert index.read_bytes() == snapshot
+        print("PASS encrypted leaf key recovery: scope, tampering, revision, revocation, symlink, no overwrite, nginx", flush=True)
+        return bundle
+
     def verify_revocation():
         fault = root / "response-fault"
         held = root / "revocation-response-held"
@@ -621,6 +689,8 @@ def run(root, server, tests, mode):
                             raise RuntimeError(f"{name} exited {status}: {error}")
                     assert expected in (root / f"{name}.stdout").read_text(), name
 
+                recovery_key = secrets.token_bytes(32)
+                key_command("export", original["certificateId"], recovery_key, 75)
                 once("busy", "certificate.renewal_owner_busy")
                 assert not schedule.exists() and healthy()
                 initial.terminate()
@@ -629,6 +699,7 @@ def run(root, server, tests, mode):
                 once("disabled", "certificate.renewal_not_enabled")
                 assert not schedule.exists()
                 env["Modules__Certificates__Enabled"] = "true"
+                backup = verify_key_recovery(original["certificateId"], recovery_key)
                 once("offline", "certificate.renewal_scan_completed")
                 assert not healthy()
                 persisted = schedule.read_bytes()
@@ -645,6 +716,11 @@ def run(root, server, tests, mode):
                     assert receipt["certificateId"] == original["certificateId"]
                     assert request(certificate, token)["fingerprintSha256"] != fingerprint
                     assert schedule.read_bytes() == persisted
+                folder = root / "material" / original["certificateId"]
+                new_key = folder / "versions" / json.loads((folder / "current.json").read_bytes())["version"] / "private.key"
+                new_key.unlink()
+                key_command("restore-version", original["certificateId"], recovery_key + backup, 66)
+                assert not new_key.exists()
                 print("PASS offline renewal: busy, disabled, single slot, private CA, receipt and new leaf after restart", flush=True)
                 return
             if mode == "ari-fallback":

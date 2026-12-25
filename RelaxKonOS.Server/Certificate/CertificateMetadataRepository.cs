@@ -9,6 +9,7 @@ namespace RelaxKonOS.Server.Certificate;
 /// <summary>SQLite source of truth for certificate metadata. Private PEM remains file-only.</summary>
 internal sealed class CertificateMetadataRepository
 {
+    internal const string Columns = "certificate_id, current_version, primary_domain, domains_json, challenge_type, key_algorithm, issuer, serial_number, thumbprint, not_before, not_after, status, created_at, updated_at, contact_email, renewal_window_start, renewal_window_end, last_renewal_at, last_renewal_problem_code, kind, fingerprint_sha256";
     private readonly string _connectionString;
     private readonly bool _enabled;
 
@@ -69,7 +70,7 @@ internal sealed class CertificateMetadataRepository
         await using var connection = new SqliteConnection(_connectionString);
         await connection.OpenAsync(cancellationToken);
         await using var command = connection.CreateCommand();
-        command.CommandText = "SELECT certificate_id, current_version, primary_domain, domains_json, challenge_type, key_algorithm, issuer, serial_number, thumbprint, not_before, not_after, status, created_at, updated_at, contact_email, renewal_window_start, renewal_window_end, last_renewal_at, last_renewal_problem_code, kind, fingerprint_sha256 FROM certificate_records WHERE certificate_id=$id;";
+        command.CommandText = $"SELECT {Columns} FROM certificate_records WHERE certificate_id=$id;";
         command.Parameters.AddWithValue("$id", id.ToString("D"));
         await using var reader = await command.ExecuteReaderAsync(cancellationToken);
         return await reader.ReadAsync(cancellationToken) ? Read(reader) : null;
@@ -81,7 +82,7 @@ internal sealed class CertificateMetadataRepository
         await using var connection = new SqliteConnection(_connectionString);
         await connection.OpenAsync(cancellationToken);
         await using var command = connection.CreateCommand();
-        command.CommandText = "SELECT certificate_id, current_version, primary_domain, domains_json, challenge_type, key_algorithm, issuer, serial_number, thumbprint, not_before, not_after, status, created_at, updated_at, contact_email, renewal_window_start, renewal_window_end, last_renewal_at, last_renewal_problem_code, kind, fingerprint_sha256 FROM certificate_records ORDER BY primary_domain;";
+        command.CommandText = $"SELECT {Columns} FROM certificate_records ORDER BY primary_domain;";
         await using var reader = await command.ExecuteReaderAsync(cancellationToken);
         var results = new List<StoredCertificate>();
         while (await reader.ReadAsync(cancellationToken)) results.Add(Read(reader));
@@ -120,7 +121,7 @@ internal sealed class CertificateMetadataRepository
         await command.ExecuteNonQueryAsync(cancellationToken);
     }
 
-    private static StoredCertificate Read(SqliteDataReader reader)
+    internal static StoredCertificate Read(SqliteDataReader reader)
     {
         var domains = System.Text.Json.JsonSerializer.Deserialize<string[]>(reader.GetString(3)) ?? [];
         return new StoredCertificate(Guid.Parse(reader.GetString(0)), reader.GetString(1), reader.GetString(2), domains,

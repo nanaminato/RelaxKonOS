@@ -6,6 +6,22 @@
 
 仅初次签发允许在没有账户文件时注册 ACME 账户。续期、撤销和 ARI 查询、更新只能使用已有账户。恢复时需独立保管证书目录、原账户密钥和续期关系，不能仅凭域名重新注册后声称恢复了原身份。实测范围见[无状态验收记录](../platform/RelaxKonOS.StatelessApplications.Acceptance.md)。
 
+### Linux 系统版离线修复当前叶证书私钥
+
+在受信的本机终端停止 Core，使用 Server 服务账号、该安装的工作目录与服务环境运行以下命令。命令读取 Production 的内置证书模块配置、SQLite 路径、证书根目录和 Observability 实例 ID。它与 Core 和停服续期共用宿主排他锁。不要把密钥写进命令行或环境变量。密钥须是独立保管的 32 个随机原始字节，和备份包分开存放。示例中的变量都是文件路径或证书 ID。
+
+```sh
+umask 077
+set -C
+./RelaxKonOS.Server certificate-key export "$id" < "$key_file" > "$new_bundle"
+cat -- "$key_file" "$new_bundle" | ./RelaxKonOS.Server certificate-key restore-version "$id"
+cat -- "$key_file" "$new_bundle" | ./RelaxKonOS.Server certificate-key restore-nginx "$id"
+```
+
+导出后检查退出码并保留成功生成的加密包。后两行是发生丢失时按需选择的修复操作，每次只补一个文件。第一种补当前版本的 private.key，第二种补 nginx-private.key，并额外要求 Nginx 稳定路径的证书链与当前版本逐字节相同。写入以 0600 临时文件落盘，不覆盖现有文件，也不重载 Nginx。退出码 64 表示参数、输入或宿主条件不符，75 表示宿主忙，78 表示模块或操作记录阻止执行，66 表示证据、密钥、文件或处理错误。
+
+恢复包绑定安装实例、证书 ID、版本与证书链摘要，要求数据库修订号与导出时完全一致。当前文件索引和数据库须一致，叶证书在有效期内，指纹与私钥配对通过。发现撤销请求记录也会拒绝修复。更新续期窗口或结果会改变修订号，须重新导出。该操作信任当前宿主和操作记录，无法鉴别整套数据库与材料同时回滚，也不查询外部 CA。它不恢复 ACME 账户密钥、已删除的索引、证书链、部署关系或另一安装的身份。
+
 ### 卸载时保留证书
 
 平台清空在停服前和删除前核对 Server 数据目录中的 managed-certificates，以及同一 SQLite 读取事务内的证书、ACME 账户和部署三张表。受管目录有内容或任一表仍有记录时，卸载器只允许保留相应平台数据。目录为链接、无法确定状态或表被视图替换时也拒绝清空。检查不读取私钥，不导出证书，也不核实自定义外部目录。安装器的 bootstrap.pfx 仍属于平台启动身份，显式清空会移除该副本。清空保护不能代替账户和密钥的独立备份。

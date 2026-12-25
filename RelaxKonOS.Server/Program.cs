@@ -22,6 +22,8 @@ switch (args)
         Environment.ExitCode = await SubscriptionRefreshHost.RunAsync(args); return;
     case ["postgresql-backup-once"]:
         Environment.ExitCode = await PostgreSqlBackupHost.RunAsync(); return;
+    case ["certificate-key", ..]:
+        Environment.ExitCode = await CertificateKeyCommand.RunAsync(args); return;
     case ["certificate-renewal-once"]:
         Environment.ExitCode = await CertificateRenewalHost.RunAsync(); return;
     case ["proxy-expiry-worker"]:

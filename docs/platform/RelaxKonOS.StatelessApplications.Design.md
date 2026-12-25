@@ -11,7 +11,7 @@
 | P1 公共边界 | 工作区权限、观察作用域、文件条件写入、平台偏好和四模式卸载预览 | 各客户端在真实设备上更换主机、撤权和重新连接时的行为 |
 | P2 原生试点 | Git 工作树解析，Linux Nginx 域名和 SMB 备注的条件变更 | Nginx 其他字段与 TLS，SMB 权限变更与清理归属 |
 | P3 其他原生资源 | Docker 分项评审，防火墙读取与评审，Tailscale 原生状态和控制计划，Squid、FRPC 受限发布，数据库实例观察 | Docker 剩余直写入口，防火墙执行与自动恢复，Tailscale 实际登录，跨机数据库恢复 |
-| P4 持续任务与恢复 | 各领域独立执行器，书签、Guardian 定义、订阅和普通镜像部署的加密恢复 | 通用任务交接、Windows 调度、密钥和跨机恢复，移动端文件选择实测 |
+| P4 持续任务与恢复 | 各领域独立执行器，书签、Guardian 定义、订阅和普通镜像部署的加密恢复，Linux 系统版当前证书私钥离线修复 | 通用任务交接、Windows 调度、ACME 账户密钥和跨机恢复，移动端文件选择实测 |
 | P5 卸载 | 各平台安装引擎的保留与清空、显式组件清单、协调器的数据子目录清空计划、Linux 卸载修订复核、停服前后检查和部分独立执行器保留 | 完整计划执行及逐项业务数据销毁未贯通，Windows 新发行包需整机复验 |
 
 [按应用、安装模式和发行包查看实测证据](RelaxKonOS.StatelessApplications.Acceptance.md)。以下规则中未列入实测的行为仍须逐项验证。
@@ -130,7 +130,7 @@ sequenceDiagram
 
 - **ProcessGuardian** 已接入[工作负载定义的加密导出和停止态恢复](../applications/RelaxKonOS.ProcessGuardian.md#加密导出与恢复)。独立 Agent 通过数据目录的排他锁控制并发。卸载与接回由各安装引擎核对服务、程序、配置和工作负载依赖。GuardianHandoffBoundary 只有测试调用。
 - **ComponentCenter** 按组件使用发现结果、安装台账、版本与归属检查。实际覆盖见[受管运行时跟踪表](RelaxKonOS.ManagedRuntimes.Design.md)。ComponentReceiptVerifier 仅用于测试签名收据和版本匹配规则，未替代各组件的归属检查。组件可见不等于可以回滚或清理。
-- **Certificates** 已接入[Linux 系统版停服续期](../applications/RelaxKonOS.CertificateManager.md#linux-系统版停服期间续期)。CertificateStore 调用 CanRenew 拒绝缺私钥或外部续期的证书。唯一站点引用的删除判定只有测试调用，未接入站点联动删除。
+- **Certificates** 已接入[Linux 系统版停服续期](../applications/RelaxKonOS.CertificateManager.md#linux-系统版停服期间续期)。同一安装可[修复当前叶证书私钥](../applications/RelaxKonOS.CertificateManager.md#linux-系统版离线修复当前叶证书私钥)，须保留 SQLite 和证书链。CertificateStore 调用 CanRenew 拒绝缺私钥或外部续期的证书。唯一站点引用的删除判定只有测试调用，未接入站点联动删除。
 - **ProxyManager (Mihomo) & ProxyServer (sing-box)**：外部 Mihomo 仅有运行 YAML 与控制 API 时只展示运行态，禁止虚构订阅定义。已登记的订阅可[独立备份定义并重新绑定来源](../proxy/recovery.md#跨安装恢复订阅定义)，Linux 系统版支持[按 ID 授权的停用草稿更新](../proxy/recovery.md#linux-系统版定时更新草稿)。sing-box 的生产保护由独立到期服务、Helper 与卸载脚本承担。ProxyServerIndependenceBoundary 和 ExternalMihomoView 仅有测试调用，跨机恢复后的撤销保护待验。
 - **ApplicationDeployments**：普通镜像实例可凭[独立加密描述符](../applications/RelaxKonOS.BackupRecovery.Contract.md#独立部署描述符)恢复目录和修订。只接回原容器，核验完整 ID、规范名、修订标签和镜像 ID。发现进程、名称前缀或复制标签都不足以回滚或删除。含卷、秘密、站点或受管模板的实例仍须单独恢复。
 - **Browser**：关闭历史后客户端停止上报，服务端拒绝新历史写入。独立加密备份仅含 HTTP(S) 书签，不导出或恢复历史、会话和 Cookie。见[宿主配置与恢复步骤](../applications/RelaxKonOS.Browser.md#独立书签恢复)。

@@ -33,7 +33,7 @@ internal interface ICertificateStore
 }
 
 /// <summary>Canonical PEM store. Metadata is separate from private material and the HTTP API only sees DTO projections.</summary>
-internal sealed class FileCertificateStore : ICertificateStore
+internal sealed partial class FileCertificateStore : ICertificateStore
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { WriteIndented = false };
     private readonly string _root;
