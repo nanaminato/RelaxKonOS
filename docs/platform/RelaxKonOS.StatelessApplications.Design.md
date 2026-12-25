@@ -4,6 +4,18 @@
 
 ---
 
+## 生产接入核对
+
+| 阶段 | 已进入实际执行路径 | 仍需核实或补齐 |
+| --- | --- | --- |
+| P1 公共边界 | 工作区权限、观察作用域、文件条件写入、平台偏好和四模式卸载预览 | 各客户端在真实设备上更换主机、撤权和重新连接时的行为 |
+| P2 原生试点 | Git 工作树解析，Linux Nginx 域名和 SMB 备注的条件变更 | Nginx 其他字段与 TLS，SMB 权限变更与清理归属 |
+| P3 其他原生资源 | Docker 分项评审，防火墙读取与评审，Tailscale 原生状态和控制计划，Squid、FRPC 受限发布，数据库实例观察 | Docker 剩余直写入口，防火墙执行与自动恢复，Tailscale 实际登录，跨机数据库恢复 |
+| P4 持续任务与恢复 | 各领域独立执行器，书签、Guardian 定义、订阅和普通镜像部署的加密恢复 | 通用任务交接、Windows 调度、密钥和跨机恢复，移动端文件选择实测 |
+| P5 卸载 | 各平台安装引擎的保留与清空、显式组件清单、停服前后检查和部分独立执行器保留 | 通用计划协调器及逐项业务数据销毁未贯通，Windows 新发行包需整机复验 |
+
+[按应用、安装模式和发行包查看实测证据](RelaxKonOS.StatelessApplications.Acceptance.md)。以下规则中未列入实测的行为仍须逐项验证。
+
 ## 1. 核心原则与状态分类
 
 ### 1.1 架构原则
@@ -116,10 +128,10 @@ sequenceDiagram
 
 ### 3.2 必要业务状态域边界（C 类）
 
-- **ProcessGuardian**：桌面与 Server 已接入[工作负载定义的加密导出和停止态恢复](../applications/RelaxKonOS.ProcessGuardian.md#加密导出与恢复)。区分 `NativeService` 与 `IndependentAgent`；`GuardianHandoffBoundary` 仅在旧执行者已停止或同执行者续任时授予独占控制权，确保平台停服后受控工作负载与计划任务持续运行。
-- **ComponentCenter**：实时发现软件并独立核验安装收据；`ComponentReceiptVerifier` 使用主机密钥对 `HostId|ComponentId|Version|PreviousVersion|Origin` 做 HMAC-SHA256 校验，缺收据、伪造收据或外部版本漂移均降级为 `Unknown` 并关闭 `CanAutoCleanup`/`CanRollback`；仅 `Managed` 且版本一致、存在不同 `PreviousVersion` 时允许回滚。
-- **Certificates**：Linux 系统版已接入[停服期间续期](../applications/RelaxKonOS.CertificateManager.md#linux-系统版停服期间续期)。公钥信息可重建，私钥/签发账户/续期关系独立保护；`CertificateIndependenceBoundary` 禁止对缺私钥或外部续期证书发起续期，且仅当证书被唯一站点引用（`ReferencingSites.Count == 1`）时允许随站点移除。
-- **ProxyManager (Mihomo) & ProxyServer (sing-box)**：外部 Mihomo 仅有运行 YAML 与控制 API 时只展示运行态，禁止虚构订阅定义。已登记的订阅可[独立备份定义并重新绑定来源](../proxy/recovery.md#跨安装恢复订阅定义)，Linux 系统版支持[按 ID 授权的停用草稿更新](../proxy/recovery.md#linux-系统版定时更新草稿)；ProxyServer 凭据受 `ProxyServerIndependenceBoundary` 约束，跨停服到期后仍拒绝访问，持久撤销集防止旧备份复活已撤销凭据，存在到期凭据且无独立到期执行器时阻断声称可安全保留的卸载。
+- **ProcessGuardian** 已接入[工作负载定义的加密导出和停止态恢复](../applications/RelaxKonOS.ProcessGuardian.md#加密导出与恢复)。独立 Agent 通过数据目录的排他锁控制并发。卸载与接回由各安装引擎核对服务、程序、配置和工作负载依赖。GuardianHandoffBoundary 只有测试调用。
+- **ComponentCenter** 按组件使用发现结果、安装台账、版本与归属检查。实际覆盖见[受管运行时跟踪表](RelaxKonOS.ManagedRuntimes.Design.md)。ComponentReceiptVerifier 仅用于测试签名收据和版本匹配规则，未替代各组件的归属检查。组件可见不等于可以回滚或清理。
+- **Certificates** 已接入[Linux 系统版停服续期](../applications/RelaxKonOS.CertificateManager.md#linux-系统版停服期间续期)。CertificateStore 调用 CanRenew 拒绝缺私钥或外部续期的证书。唯一站点引用的删除判定只有测试调用，未接入站点联动删除。
+- **ProxyManager (Mihomo) & ProxyServer (sing-box)**：外部 Mihomo 仅有运行 YAML 与控制 API 时只展示运行态，禁止虚构订阅定义。已登记的订阅可[独立备份定义并重新绑定来源](../proxy/recovery.md#跨安装恢复订阅定义)，Linux 系统版支持[按 ID 授权的停用草稿更新](../proxy/recovery.md#linux-系统版定时更新草稿)。sing-box 的生产保护由独立到期服务、Helper 与卸载脚本承担。ProxyServerIndependenceBoundary 和 ExternalMihomoView 仅有测试调用，跨机恢复后的撤销保护待验。
 - **ApplicationDeployments**：普通镜像实例可凭[独立加密描述符](../applications/RelaxKonOS.BackupRecovery.Contract.md#独立部署描述符)恢复目录和修订。只接回原容器，核验完整 ID、规范名、修订标签和镜像 ID。发现进程、名称前缀或复制标签都不足以回滚或删除。含卷、秘密、站点或受管模板的实例仍须单独恢复。
 - **Browser**：关闭历史后客户端停止上报，服务端拒绝新历史写入。独立加密备份仅含 HTTP(S) 书签，不导出或恢复历史、会话和 Cookie。见[宿主配置与恢复步骤](../applications/RelaxKonOS.Browser.md#独立书签恢复)。
 - **EventAlerts**：`EventAlertBoundary` 的 `CanProject` 已接入事件存储。空库持久化投影基线，早于基线或已有告警最新时间的信号仅进入时间线。Guardian 在 Core 停机时保存工作负载故障和恢复信号，Core 将来源游标、事件与告警变更放在同一个事务中，提交后才回传确认。
@@ -130,10 +142,12 @@ sequenceDiagram
 
 ### 4.1 持续任务交接与单执行者去重
 
-`ContinuousTaskHandoffCoordinator` 覆盖 7 类持续任务域：`CertificateRenewal`、`DatabaseBackup`、`SubscriptionUpdate`、`ProxyCredentialExpiry`、`GuardianWorkload`、`GuardianScript`、`EventAlertWatch`。
+`ContinuousTaskHandoffCoordinator` 的协议与测试覆盖 7 类持续任务域：`CertificateRenewal`、`DatabaseBackup`、`SubscriptionUpdate`、`ProxyCredentialExpiry`、`GuardianWorkload`、`GuardianScript`、`EventAlertWatch`。
+
+生产启动未注册 ITaskHandoffHost，也没有映射 MapContinuousExecution。下图描述的是通用协调器的测试路径。现有交接由各领域分别实现。证书续期、数据库备份、订阅更新使用宿主排他锁，凭据到期与 Guardian 由独立服务承担。Guardian 停服事件由 Core 接回后合并。
 
 - **安全强制约束**：`SecurityMandatory == true` 的任务（如 `ProxyCredentialExpiry`）在协议反序列化与协调器层双重禁止降级为 `ConfirmedPaused`（返回 `Blocked` / `handoff.securityMandatoryCannotPause`），必须保持运行、完成交接或先安全撤销授权。
-- **SQLite 槽位去重**：表 `p4_task_claims` 以 `(TaskId, SlotUtc)` 为复合主键（`OperationId` 唯一，`State ∈ {Pending, Completed, Failed}`），通过 `INSERT OR IGNORE` 原子领取槽位，保证并发与重装下同一槽位至多执行一次。
+- **SQLite 槽位去重**：表 `p4_task_claims` 以 `(TaskId, SlotUtc)` 为复合主键（`OperationId` 唯一，`State ∈ {Pending, Completed, Failed}`），通过 `INSERT OR IGNORE` 原子领取槽位，在保留该表时防止重复领取。生产订阅调度使用该表，PostgreSQL 备份另用 db_backup_claims。显式清空后不会保留旧时段记录。
 
 ```mermaid
 stateDiagram-v2
