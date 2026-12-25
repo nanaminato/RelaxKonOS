@@ -270,6 +270,10 @@ public sealed class UninstallPlanCoordinator
             }
         }
 
+        var protectedPaths = inventory.Components.Select(c => (Id: c.ComponentId, Path: c.DataDirectory))
+            .Concat(inventory.BusinessData.Where(d => !selectedBusinessData.Contains(d.DataId))
+                .Select(d => (Id: d.DataId, Path: d.Path))).ToArray();
+
         // 2. Platform binaries resource entry.
         var platformDependents = inventory.ContinuousTasks
             .Where(t => t.DependsOnPlatformBinaries || t.DependsOnPlatformHelperOrEnv)
@@ -282,6 +286,13 @@ public sealed class UninstallPlanCoordinator
 
         if (selection.RemovePlatformBinaries)
         {
+            foreach (var item in protectedPaths.Append((Id: "platform.data", Path: inventory.PlatformDataRoot)))
+            {
+                if (MayOverlap(item.Path, inventory.PlatformInstallRoot, inventory.IsWindows))
+                    blockers.Add(new("uninstall.blocked.nested_retained_directory", UninstallBlockerCategory.PlatformBinaryDependency,
+                        item.Id, "The program tree cannot be separated from a data directory.",
+                        "Verify distinct canonical roots before removing platform binaries."));
+            }
             foreach (var executor in inventory.IndependentExecutors.Where(e => !selectedExecutors.Contains(e.ExecutorId) && e.DependsOnPlatformBinaries))
             {
                 blockers.Add(new UninstallBlocker(
@@ -326,31 +337,30 @@ public sealed class UninstallPlanCoordinator
         if (selection.RemovePlatformData)
         {
             blockers.AddRange(TransactionBlockers(inventory.UnresolvedTransactionIds));
+            if (!Canonical(inventory.PlatformDataRoot, inventory.IsWindows) &&
+                !inventory.UnresolvedTransactionIds.Contains("platform.path", StringComparer.Ordinal))
+                blockers.AddRange(TransactionBlockers(["platform.path"]));
 
             foreach (var component in inventory.Components)
             {
-                if (selectedComponents.Contains(component.ComponentId))
-                {
-                    continue;
-                }
-
+                // RemoveComponentPreserveData never authorizes destruction of its data or keys.
                 if (component.EncryptionKeyPlatformExclusive)
                 {
                     blockers.Add(new UninstallBlocker(
                         Code: "uninstall.blocked.platform_exclusive_key",
                         Category: UninstallBlockerCategory.PlatformDataSafety,
                         ResourceId: component.ComponentId,
-                        Reason: $"Retained component '{component.ComponentId}' relies on encryption keys exclusively held by the platform.",
+                        Reason: $"Preserved data for component '{component.ComponentId}' relies on encryption keys exclusively held by the platform.",
                         Remediation: "Export component-level encryption keys out of platform data before clearing platform data."));
                 }
 
-                if (IsNestedUnderRoot(component.DataDirectory, inventory.PlatformDataRoot, inventory.IsWindows))
+                if (MayOverlap(component.DataDirectory, inventory.PlatformDataRoot, inventory.IsWindows))
                 {
                     blockers.Add(new UninstallBlocker(
                         Code: "uninstall.blocked.nested_retained_directory",
                         Category: UninstallBlockerCategory.PlatformDataSafety,
                         ResourceId: component.ComponentId,
-                        Reason: $"Retained component '{component.ComponentId}' directory '{component.DataDirectory}' is nested inside recursive cleanup root '{inventory.PlatformDataRoot}'.",
+                        Reason: $"Data directory '{component.DataDirectory}' for '{component.ComponentId}' cannot be separated from cleanup root '{inventory.PlatformDataRoot}'.",
                         Remediation: "Migrate the retained component directory outside the platform data root before clearing platform data."));
                 }
             }
@@ -372,13 +382,13 @@ public sealed class UninstallPlanCoordinator
                         Remediation: "Export the business protection key before clearing platform data."));
                 }
 
-                if (IsNestedUnderRoot(data.Path, inventory.PlatformDataRoot, inventory.IsWindows))
+                if (MayOverlap(data.Path, inventory.PlatformDataRoot, inventory.IsWindows))
                 {
                     blockers.Add(new UninstallBlocker(
                         Code: "uninstall.blocked.nested_retained_directory",
                         Category: UninstallBlockerCategory.PlatformDataSafety,
                         ResourceId: data.DataId,
-                        Reason: $"Retained business data '{data.DataId}' at '{data.Path}' is nested inside recursive cleanup root '{inventory.PlatformDataRoot}'.",
+                        Reason: $"Retained business data '{data.DataId}' at '{data.Path}' cannot be separated from cleanup root '{inventory.PlatformDataRoot}'.",
                         Remediation: "Relocate retained business data outside the platform data root before clearing platform data."));
                 }
             }
@@ -491,6 +501,18 @@ public sealed class UninstallPlanCoordinator
 
             if (destroying)
             {
+                if (!Canonical(data.Path, inventory.IsWindows) || !Canonical(inventory.PlatformDataRoot, inventory.IsWindows) ||
+                    protectedPaths.Any(item => MayOverlap(item.Path, data.Path, inventory.IsWindows)) ||
+                    inventory.BusinessData.Any(other => other.DataId != data.DataId && selectedBusinessData.Contains(other.DataId) &&
+                        MayOverlap(other.Path, data.Path, inventory.IsWindows)) ||
+                    IsNestedUnderRoot(inventory.PlatformDataRoot, data.Path, inventory.IsWindows) ||
+                    MayOverlap(inventory.PlatformInstallRoot, data.Path, inventory.IsWindows))
+                {
+                    dataBlocked = true;
+                    blockers.Add(new("uninstall.blocked.business_data_target_drift", UninstallBlockerCategory.BusinessDataSafety,
+                        data.DataId, "The data target cannot be isolated from another resource.",
+                        "Verify a distinct canonical path and review all affected data before destruction."));
+                }
                 if (!confirmedBusinessData.Contains(data.DataId))
                 {
                     dataBlocked = true;
@@ -780,6 +802,25 @@ public sealed class UninstallPlanCoordinator
 
         return steps;
     }
+
+    // The inventory may describe a remote OS. Reject ambiguous lexical paths here.
+    // The execution driver must separately check real file identities and mount aliases.
+    private static bool Canonical(string path, bool windows)
+    {
+        if (string.IsNullOrWhiteSpace(path) || path.Any(char.IsControl)) return false;
+        if (windows)
+        {
+            if (path.Length < 4 || !char.IsAsciiLetter(path[0]) || path[1] != ':' || path[2] != '\\' ||
+                path.AsSpan(2).IndexOfAny(":/*?\"<>|") >= 0) return false;
+            return path[3..].Split('\\').All(part => part.Length != 0 && !part.EndsWith('.') && !part.EndsWith(' '));
+        }
+        return path.StartsWith('/') && !path.Contains('\\') &&
+            path[1..].Split('/').All(part => part is not ("" or "." or ".."));
+    }
+
+    private static bool MayOverlap(string first, string second, bool windows) =>
+        !Canonical(first, windows) || !Canonical(second, windows) ||
+        IsNestedUnderRoot(first, second, windows) || IsNestedUnderRoot(second, first, windows);
 
     internal static bool IsNestedUnderRoot(string candidatePath, string cleanupRoot, bool isWindows)
     {

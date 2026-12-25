@@ -142,6 +142,46 @@ internal static class P5UninstallDecouplingChecks
         Check(UninstallPlanCoordinator.IsNestedUnderRoot(@"C:\ProgramData\RelaxKonOS\managed-mihomo", @"c:\programdata\relaxkonos", isWindows: true),
             "Windows nested path check must be case-insensitive.");
 
+        var removeEngine = deletePlatformOnly with { RemoveComponents = ["mihomo"] };
+        var keepData = coordinator.BuildPlan(removeEngine, unsafeDataInventory with { UnresolvedTransactionIds = [] });
+        Check(!keepData.CanExecute && keepData.Blockers.Any(b => b.Code == "uninstall.blocked.platform_exclusive_key") &&
+            keepData.Blockers.Any(b => b.Code == "uninstall.blocked.nested_retained_directory"),
+            "Selecting a component authorized implicit destruction of its data or key.");
+        foreach (var unsafePath in new[] { "", "relative", "/var/lib", "/external/../var/lib/relaxkonos",
+                     "/opt/relaxkonos/runtime", "/opt/relaxkonos", "/srv//unknown" })
+        {
+            var inventory = cleanInventory with { Components = [cleanInventory.Components[3] with { DataDirectory = unsafePath }] };
+            var blocked = coordinator.BuildPlan(removeEngine, inventory);
+            var driver = new StubUninstallDriver(inventory.HostRevision);
+            Check(!blocked.CanExecute && !(await coordinator.ExecuteAsync(blocked, driver)).Succeeded && driver.ObservedOrder.Count == 0,
+                "An overlapping or unverified component data path reached removal.");
+        }
+        foreach (var target in new[] { "/", "/var/lib", "/opt/relaxkonos", "/etc", "/srv/backups", "/srv/backups/../data" })
+        {
+            var inventory = cleanInventory with
+            {
+                BusinessData = [data with { Path = target }, data with { DataId = "retained", Path = "/srv/backups/keep" }]
+            };
+            Check(!coordinator.BuildPlan(destroy, inventory).CanExecute,
+                "Explicit data destruction could recursively consume another resource.");
+        }
+        Check(coordinator.BuildPlan(destroy, cleanInventory).CanExecute, "An isolated confirmed backup could not be selected.");
+
+        var windows = cleanInventory with
+        {
+            IsWindows = true, PlatformDataRoot = @"C:\ProgramData\RelaxKonOS", PlatformInstallRoot = @"C:\RelaxKonOS",
+            Components = [], BusinessData = []
+        };
+        var purgeOnly = deletePlatformOnly with { RemovePlatformBinaries = false };
+        Check(coordinator.BuildPlan(purgeOnly, windows).CanExecute, "An isolated Windows data root should be eligible.");
+        foreach (var path in new[] { @"C:\", @"C:relative", @"\\host\share", @"C:\Data\..\Root", @"C:\Data.", @"C:\Data:other" })
+            Check(!coordinator.BuildPlan(purgeOnly, windows with { PlatformDataRoot = path }).CanExecute,
+                "An ambiguous Windows path was accepted for recursive deletion.");
+        Check(!coordinator.BuildPlan(purgeOnly, windows with
+        {
+            BusinessData = [data with { Path = @"c:\programdata\relaxkonos\retained" }]
+        }).CanExecute, "Windows case differences concealed retained data.");
+
         // P5-02c: Explicit component removal blocked on unknown origin, shared dependent, or unreadable state.
         var unsafeComponentInventory = cleanInventory with
         {
