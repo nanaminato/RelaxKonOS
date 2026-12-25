@@ -270,7 +270,7 @@ function Invoke-ServicesInstaller([string] $Version, [string] $ListenUrl) {
     foreach ($file in $requiredPayload) {
         if (-not (Test-Path -LiteralPath $file -PathType Leaf)) { throw "The payload for version $Version is incomplete: $file" }
     }
-    & $engine -InstallRoot $InstallRoot -ServerExecutable $server -GuardianExecutable $guardian -PrivilegedHelperExecutable $helper `
+    & $engine -InstallRoot $InstallRoot -ServerExecutable $server -GuardianExecutable $guardian -GuardianVersion $Version -PrivilegedHelperExecutable $helper `
         -ServerPort $ServerPort -ServerListenUrl $ListenUrl -DataRoot $DataRoot -CertificateMode $CertificateMode -CertificatePath $CertificatePath `
         -CertificatePassword $CertificatePassword -SelfSignedIdentities $SelfSignedIdentities -FileAccess $FileAccess -FileRootsFile $FileRootsFile `
         -EnableWindowsUserExecution -GuardianEnabled $GuardianSelected -AutoStart $AutoStartSelected

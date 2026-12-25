@@ -111,13 +111,15 @@ if ($Mode -eq 'windowsSystem') {
     $ownedServices = @{
         RelaxKonOSProxyExpiry = 'server\RelaxKonOS.Server.exe'
         RelaxKonOSServer = 'server\RelaxKonOS.Server.exe'
-        RelaxKonOSGuardian = 'guardian\RelaxKonOS.Guardian.Agent.exe'
+        RelaxKonOSGuardian = $null
         RelaxKonOSPrivilegedHelper = 'privileged-helper\RelaxKonOS.PrivilegedHelper.exe'
     }
     foreach ($name in $ownedServices.Keys) {
         $service = Get-CimInstance Win32_Service -Filter "Name='$name'" -ErrorAction Stop
         if (-not $service) { continue }
-        $binary = Join-Path $activePayload $ownedServices[$name]
+        $binary = if ($name -eq 'RelaxKonOSGuardian') {
+            Join-Path $InstallRoot ("guardian-service\" + $state.version + '\RelaxKonOS.Guardian.Agent.exe')
+        } else { Join-Path $activePayload $ownedServices[$name] }
         if ($service.PathName -notmatch ('^"' + [regex]::Escape($binary) + '"(?:\s|$)')) {
             throw "Service ownership mismatch: $name"
         }

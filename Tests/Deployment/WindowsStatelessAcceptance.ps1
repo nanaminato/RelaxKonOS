@@ -170,7 +170,13 @@ function Assert-GuardianRestart {
         $binding -cne ("RelaxKonOSServer`n" + $configuration.protectedServerMonitor.healthUrl + "`n")) {
         throw 'Guardian watchdog binding does not match the running Server.'
     }
-    $guardian = (Get-CimInstance Win32_Service -Filter "Name='RelaxKonOSGuardian'").ProcessId
+    $registration = Get-CimInstance Win32_Service -Filter "Name='RelaxKonOSGuardian'"
+    $expected = Join-Path $program ('guardian-service\' + (Read-Record).version + '\RelaxKonOS.Guardian.Agent.exe')
+    if ($registration.PathName -ne ('"' + $expected + '" --config "' + (Join-Path $data 'guardian\guardian.json') + '"') -or
+        (Get-Process -Id $registration.ProcessId).Path -ne $expected) {
+        throw 'Guardian must run from its independent service directory.'
+    }
+    $guardian = $registration.ProcessId
     $helper = (Get-CimInstance Win32_Service -Filter "Name='RelaxKonOSPrivilegedHelper'").ProcessId
     $before = (Get-CimInstance Win32_Service -Filter "Name='RelaxKonOSServer'").ProcessId
     if (-not $guardian -or -not $helper -or -not $before) { throw 'Incomplete service identity.' }

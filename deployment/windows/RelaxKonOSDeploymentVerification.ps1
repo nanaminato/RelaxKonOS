@@ -59,5 +59,51 @@ function Assert-WindowsDeploymentPayload([string] $VersionRoot, [string] $Mode, 
     Assert-WindowsServicePayload 'RelaxKonOSServer' $server
     Assert-WindowsServicePayload 'RelaxKonOSProxyExpiry' $server
     Assert-WindowsServicePayload 'RelaxKonOSPrivilegedHelper' (Join-Path $VersionRoot 'privileged-helper\RelaxKonOS.PrivilegedHelper.exe')
-    if ($GuardianEnabled) { Assert-WindowsServicePayload 'RelaxKonOSGuardian' (Join-Path $VersionRoot 'guardian\RelaxKonOS.Guardian.Agent.exe') }
+    if ($GuardianEnabled) {
+        $install = Split-Path -Parent (Split-Path -Parent $VersionRoot)
+        Assert-WindowsServicePayload 'RelaxKonOSGuardian' (Get-GuardianProgramPath $install (Split-Path -Leaf $VersionRoot))
+    }
+}
+
+function Get-GuardianProgramPath([string] $Root, [string] $Version) {
+    if ($Version -cnotmatch '\A[0-9A-Za-z][0-9A-Za-z._-]{0,63}\z' -or $Version.EndsWith('.') -or
+        $Version -match '^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(\.|$)') { throw 'Invalid Guardian version.' }
+    return Join-Path $Root "guardian-service\$Version\RelaxKonOS.Guardian.Agent.exe"
+}
+
+function Assert-GuardianPrivateItem([string] $Path) {
+    if ([IO.File]::GetAttributes($Path) -band [IO.FileAttributes]::ReparsePoint) { throw 'Guardian path is a link.' }
+    $acl = Get-Acl -LiteralPath $Path -ErrorAction Stop
+    $trusted = @('S-1-5-18','S-1-5-32-544')
+    if ($acl.GetOwner([Security.Principal.SecurityIdentifier]).Value -notin $trusted) {
+        throw 'Untrusted Guardian owner.'
+    }
+    foreach ($rule in $acl.GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier])) {
+        if ($rule.AccessControlType -eq 'Allow' -and $rule.IdentityReference.Value -notin $trusted) {
+            throw 'Untrusted Guardian access.'
+        }
+    }
+}
+
+function Assert-GuardianProgram([string] $Source, [string] $Program) {
+    Assert-GuardianPrivateItem (Split-Path -Parent $Program)
+    Assert-GuardianPrivateItem $Program
+    if ([IO.File]::GetAttributes($Source) -band [IO.FileAttributes]::ReparsePoint) { throw 'Unsafe Guardian source.' }
+    $files = [IO.Directory]::GetFileSystemEntries($Source)
+    if ($files.Length -ne [IO.Directory]::GetFileSystemEntries($Program).Length -or
+        -not [IO.File]::Exists((Join-Path $Source 'RelaxKonOS.Guardian.Agent.exe'))) {
+        throw 'Incomplete Guardian program.'
+    }
+    foreach ($file in $files) {
+        $copy = Join-Path $Program ([IO.Path]::GetFileName($file))
+        if ([IO.File]::GetAttributes($file) -band ([IO.FileAttributes]::Directory -bor [IO.FileAttributes]::ReparsePoint)) {
+            throw 'Expected a flat Guardian publish directory.'
+        }
+        Assert-GuardianPrivateItem $copy
+        if (-not [IO.File]::Exists($copy) -or
+            (Get-FileHash -LiteralPath $file -Algorithm SHA256 -ErrorAction Stop).Hash -cne
+            (Get-FileHash -LiteralPath $copy -Algorithm SHA256 -ErrorAction Stop).Hash) {
+            throw 'Guardian published file mismatch.'
+        }
+    }
 }

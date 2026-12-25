@@ -5,6 +5,7 @@ param(
     [string] $InstallRoot = (Join-Path $env:ProgramFiles 'RelaxKonOS'),
     [string] $ServerExecutable,
     [string] $GuardianExecutable,
+    [Parameter(Mandatory)][string] $GuardianVersion,
     [string] $PrivilegedHelperExecutable,
     [int] $ServerPort = 5000,
     [string] $ServerListenUrl,
@@ -64,6 +65,41 @@ function Fill-CryptographicRandomBytes([byte[]] $Bytes) {
     $generator = [Security.Cryptography.RandomNumberGenerator]::Create()
     try { $generator.GetBytes($Bytes) }
     finally { $generator.Dispose() }
+}
+
+function Publish-GuardianProgram([string] $Root, [string] $Version, [string] $Source, $PrivateAcl) {
+    $exe = Get-GuardianProgramPath $Root $Version
+    $directory = Split-Path -Parent $exe
+    $parent = Split-Path -Parent $directory
+    if ([IO.File]::GetAttributes($Root) -band [IO.FileAttributes]::ReparsePoint) { throw 'Unsafe install root.' }
+    if (-not [IO.Directory]::Exists($parent)) {
+        $created = New-Item -ItemType Directory -Path $parent -ErrorAction Stop
+        Set-Acl -LiteralPath $created.FullName -AclObject $PrivateAcl -ErrorAction Stop
+    }
+    Assert-GuardianPrivateItem $parent
+    if (-not [IO.Directory]::Exists($directory)) {
+        $stage = Join-Path $parent ('.publish-' + [guid]::NewGuid().ToString('N'))
+        [IO.Directory]::CreateDirectory($stage) | Out-Null
+        try {
+            if ([IO.File]::GetAttributes($Source) -band [IO.FileAttributes]::ReparsePoint) { throw 'Unsafe Guardian source.' }
+            foreach ($file in [IO.Directory]::GetFileSystemEntries($Source)) {
+                if ([IO.File]::GetAttributes($file) -band ([IO.FileAttributes]::Directory -bor [IO.FileAttributes]::ReparsePoint)) {
+                    throw 'Expected a flat Guardian publish directory.'
+                }
+                [IO.File]::Copy($file, (Join-Path $stage ([IO.Path]::GetFileName($file))))
+            }
+            Assert-GuardianProgram $Source $stage
+            [IO.Directory]::Move($stage, $directory)
+        } finally {
+            if ([IO.Directory]::Exists($stage)) {
+                foreach ($file in [IO.Directory]::GetFiles($stage)) { [IO.File]::Delete($file) }
+                [IO.Directory]::Delete($stage, $false)
+            }
+        }
+    } else {
+        Assert-GuardianProgram $Source $directory
+    }
+    return $exe
 }
 
 function Disable-GuardianServerMonitor([string] $Directory, [int] $WaitMilliseconds = 75000) {
@@ -175,6 +211,9 @@ foreach ($principal in @('S-1-5-18', 'S-1-5-32-544')) {
 }
 $guardianAcl.SetOwner([Security.Principal.SecurityIdentifier]::new('S-1-5-32-544'))
 Set-Acl -LiteralPath $guardianData -AclObject $guardianAcl -ErrorAction Stop
+if ($GuardianEnabled) {
+    $GuardianExecutable = Publish-GuardianProgram $InstallRoot $GuardianVersion (Split-Path -Parent $GuardianExecutable) $guardianAcl
+}
 Disable-GuardianServerMonitor $guardianData
 New-Item -ItemType Directory -Force -Path $composeData | Out-Null
 New-Item -ItemType Directory -Force -Path $serverData | Out-Null

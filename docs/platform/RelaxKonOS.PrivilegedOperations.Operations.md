@@ -182,19 +182,19 @@ Helper 以冲突结果拒绝而不会再次执行。
 ### Windows 文件访问配置
 
 `Install-RelaxKonOSServices.ps1` 默认使用 `-FileAccess restricted`，仅允许
-`%ProgramData%\RelaxKonOS`。可在提升的 PowerShell 会话中选择：
+`%ProgramData%\RelaxKonOS`。在提升的 PowerShell 会话中将 $version 设为发布清单中的版本，再选择文件权限范围。
 
 ```powershell
 # 默认的最小权限策略。
-.\deployment\windows\Install-RelaxKonOSServices.ps1 -FileAccess restricted
+.\deployment\windows\Install-RelaxKonOSServices.ps1 -GuardianVersion $version -FileAccess restricted
 
 # 从 JSON 白名单文件加载受管目录。
-.\deployment\windows\Install-RelaxKonOSServices.ps1 `
+.\deployment\windows\Install-RelaxKonOSServices.ps1 -GuardianVersion $version `
   -FileAccess whitelist `
   -FileRootsFile .\deployment\windows\privileged-helper-roots.example.json
 
 # 授权安装时所有已就绪的本地卷（C:\、D:\ 等）；不包含 UNC 网络共享。
-.\deployment\windows\Install-RelaxKonOSServices.ps1 -FileAccess full
+.\deployment\windows\Install-RelaxKonOSServices.ps1 -GuardianVersion $version -FileAccess full
 ```
 
 白名单文件必须是 JSON 字符串数组，且每项为绝对 Windows 或 UNC 路径；可从
