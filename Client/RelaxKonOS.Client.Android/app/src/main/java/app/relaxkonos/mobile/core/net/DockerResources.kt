@@ -39,6 +39,7 @@ data class DockerResourceChange(val action: DockerResourceAction, val target: St
         else -> null
     }
 }
+data class DockerContainerReceipt(val operationId: String, val phase: String, val operation: DockerOperation)
 data class DockerContainerReview(val operationId: String, val id: String, val name: String, val state: String,
     val action: String, val newName: String?, val force: Boolean, val revision: String, val expiresAt: Long, val reviewId: String) {
     fun matches(change: DockerResourceChange) = change.target == id && change.nativeAction == action &&
@@ -136,12 +137,13 @@ internal object DockerResourceWire {
             review.expiresAt > System.currentTimeMillis() / 1000)
         return review
     }
-    fun receipt(body: String, operationId: String): DockerOperation {
+    fun receipt(body: String, operationId: String): DockerContainerReceipt {
         val json = JSONObject(body)
         val phase = json.getString("phase")
         require(json.getString("operationId") == operationId && phase in setOf("verified", "refused", "dispatching", "reconcile") &&
             json.getBoolean("success") == (phase == "verified"))
-        return DockerOperation(phase == "verified", json.getString("problemCode"), emptyList(), false)
+        return DockerContainerReceipt(operationId, phase,
+            DockerOperation(phase == "verified", json.getString("problemCode"), emptyList(), false))
     }
     fun container(body: String) = JSONObject(body).let { j -> DockerContainerDetails(j.getString("id"), j.getString("name"), j.getString("image"), j.getString("created"),
         j.getString("state"), j.getString("status"), j.getString("command"), j.getString("workingDirectory"), j.getString("restartPolicy"),

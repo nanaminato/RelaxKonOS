@@ -37,6 +37,37 @@ class DockerResourceRepositoryTest {
         gateway.onDockerContainerDetails = { ApiResult.Success(detail) }; gateway.onDockerNetworkDetails = { ApiResult.Success(network) }; gateway.onDockerVolumeDetails = { ApiResult.Success(volume) }
         return session.state.value as SessionState.Active
     }
+    @Test fun `container recovery uses the persisted operation and never adopts an unresolved receipt`() = runTest {
+        val owner = signIn()
+        val id = java.util.UUID.randomUUID().toString()
+        val review = DockerContainerReview(id, detail.id, detail.name, detail.state, "stop", null, false,
+            "A".repeat(64), System.currentTimeMillis() / 1000 + 300, "B".repeat(64))
+        journal.begin(owner, DockerResourceChange(DockerResourceAction.Stop, detail.id, review = review))
+        val marker = DockerResourceJournal(storage).pending(owner).single()
+        assertEquals(id, marker.markerId)
+        assertFalse(storage.bytes!!.decodeToString().contains(review.reviewId))
+        val success = DockerOperation(true, "", emptyList(), false)
+        for (result in listOf(ApiResult.Transport(null), ApiResult.Problem(403, "denied", null),
+            ApiResult.Success(DockerContainerReceipt("other", "verified", success)),
+            ApiResult.Success(DockerContainerReceipt(id, "dispatching", success.copy(success = false))),
+            ApiResult.Success(DockerContainerReceipt(id, "reconcile", success.copy(success = false))))) {
+            gateway.onDockerContainerReceipt = { assertEquals(id, it); result }
+            assertFalse(repository.acceptFacts(owner, marker) is ApiResult.Success)
+            assertEquals(marker, journal.pending(owner).single())
+        }
+        gateway.onDockerContainerReceipt = { ApiResult.Success(DockerContainerReceipt(it, "verified", success)) }
+        assertTrue(repository.acceptFacts(owner, marker) is ApiResult.Success)
+        assertTrue(journal.pending(owner).isEmpty())
+        val withdrawn = journal.begin(owner, DockerResourceChange(DockerResourceAction.Stop, detail.id,
+            review = review.copy(operationId = java.util.UUID.randomUUID().toString())))
+        gateway.onDockerContainerReceipt = { ApiResult.Problem(404, "not_found", null) }
+        gateway.onDockerStatus = { ApiResult.Transport(null) }
+        assertFalse(repository.acceptFacts(owner, withdrawn) is ApiResult.Success)
+        assertEquals(withdrawn, journal.pending(owner).single())
+        gateway.onDockerStatus = { ApiResult.Success(status) }
+        assertTrue(repository.acceptFacts(owner, withdrawn) is ApiResult.Success)
+        assertTrue(journal.pending(owner).isEmpty())
+    }
     @Test fun `unknown creation stores no body or secret and requires explicit adoption without replay`() = runTest {
         val owner = signIn(); var calls = 0
         val change = DockerResourceChange(DockerResourceAction.CreateContainer, container = DockerContainerCreate("PrivateName", "nginx", listOf("PrivateCommand"), environment = listOf("TOKEN=PrivateSecret")))
@@ -113,7 +144,11 @@ class DockerResourceRepositoryTest {
     @Test fun `success with lost postread or explicit failed operation remains uncertain`() = runTest {
         val owner = signIn(); gateway.onDockerResourceChange = { gateway.onDockerVolumes = { ApiResult.Transport(null) }; ApiResult.Success(DockerOperation(true, "", emptyList(), false)) }
         repository.change(owner, facts, target, DockerResourceChange(DockerResourceAction.Start, target.id)).result; assertEquals(1, repository.pending(owner).size)
-        gateway.onDockerVolumes = { ApiResult.Success(facts.volumes!!) }; repository.acceptFacts(owner, repository.pending(owner).single())
+        gateway.onDockerVolumes = { ApiResult.Success(facts.volumes!!) }
+        gateway.onDockerContainerReceipt = { ApiResult.Success(DockerContainerReceipt(it, "verified",
+            DockerOperation(true, "", emptyList(), false))) }
+        assertTrue(repository.acceptFacts(owner, repository.pending(owner).single()) is ApiResult.Success)
+        assertTrue(repository.pending(owner).isEmpty())
         gateway.onDockerResourceChange = { ApiResult.Success(DockerOperation(false, "docker.operation_failed", emptyList(), false)) }
         repository.change(owner, facts, target, DockerResourceChange(DockerResourceAction.Start, target.id)).result; assertEquals(1, repository.pending(owner).size)
     }

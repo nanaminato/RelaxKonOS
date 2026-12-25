@@ -66,6 +66,17 @@ class DockerResourceRepository(private val gateway: RelaxKonGateway, private val
     }
     suspend fun acceptFacts(owner: SessionState.Active, marker: PendingDockerResource): ApiResult<DockerResourceFacts> = gate.mutex.withLock {
         verify(owner); require(marker in journal.pending(owner))
+        if (DockerResourceChange(marker.action).nativeAction != null) {
+            val result = read(owner) { url, token -> gateway.dockerContainerReceipt(url, token, marker.markerId) }
+            when (result) {
+                is ApiResult.Success -> if (result.value.operationId != marker.markerId ||
+                    result.value.phase !in setOf("verified", "refused"))
+                    return@withLock ApiResult.Problem(409, "docker.control.unverified", null)
+                // A review can be withdrawn before dispatch. There is no server reservation in that case.
+                is ApiResult.Problem -> if (result.status != 404) return@withLock result
+                is ApiResult.Transport -> return@withLock result
+            }
+        }
         facts(owner).also { if (it is ApiResult.Success && it.value.status.available) journal.complete(marker) }
     }
     private suspend fun approved(owner: SessionState.Active, expected: DockerResourceFacts, target: DockerResourceTarget?): ApiResult<Unit> {

@@ -125,6 +125,7 @@ class FakeGateway : RelaxKonGateway {
     var onDockerContainerStats: (String) -> ApiResult<DockerContainerStats> = { error("Unexpected stats") }
     var onDockerNetworkDetails: (String) -> ApiResult<DockerNetworkDetails> = { error("Unexpected network details") }
     var onDockerVolumeDetails: (String) -> ApiResult<DockerVolumeDetails> = { error("Unexpected volume details") }
+    var onDockerContainerReceipt: (String) -> ApiResult<DockerContainerReceipt> = { error("Unexpected container receipt") }
     var onDockerResourceChange: (DockerResourceChange) -> ApiResult<DockerOperation> = { error("Unexpected resource change") }
     var onDockerContainers: () -> ApiResult<List<DockerContainer>> = { ApiResult.Transport(null) }
     var onDockerImages: () -> ApiResult<List<DockerImage>> = { ApiResult.Transport(null) }
@@ -137,6 +138,7 @@ class FakeGateway : RelaxKonGateway {
     override suspend fun dockerContainerReview(serverUrl: String, accessToken: String, change: DockerResourceChange, target: DockerContainerDetails) =
         ApiResult.Success(DockerContainerReview(java.util.UUID.randomUUID().toString(), target.id, target.name, target.state,
             requireNotNull(change.nativeAction), change.value, change.force, "A".repeat(64), System.currentTimeMillis() / 1000 + 300, "B".repeat(64)))
+    override suspend fun dockerContainerReceipt(serverUrl: String, accessToken: String, operationId: String) = onDockerContainerReceipt(operationId)
     override suspend fun dockerResourceChange(serverUrl: String, accessToken: String, change: DockerResourceChange) = onDockerResourceChange(change)
     override suspend fun dockerContainers(serverUrl: String, accessToken: String) = onDockerContainers()
     override suspend fun dockerImages(serverUrl: String, accessToken: String) = onDockerImages()

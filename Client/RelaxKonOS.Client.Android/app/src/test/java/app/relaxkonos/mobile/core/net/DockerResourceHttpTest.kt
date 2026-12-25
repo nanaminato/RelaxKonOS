@@ -7,6 +7,31 @@ import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
 class DockerResourceHttpTest {
+    @Test fun `pending container submission is followed by one scoped GET without a second POST`() = runTest {
+        val id = java.util.UUID.randomUUID().toString()
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        val calls = mutableListOf<String>()
+        server.createContext("/") { exchange ->
+            calls += exchange.requestMethod + " " + exchange.requestURI.path
+            exchange.requestBody.readBytes()
+            val verified = exchange.requestMethod == "GET"
+            val bytes = JSONObject().put("operationId", id).put("success", verified)
+                .put("phase", if (verified) "verified" else "reconcile")
+                .put("problemCode", if (verified) "" else "docker.operation_unavailable").toString().toByteArray()
+            exchange.sendResponseHeaders(200, bytes.size.toLong())
+            exchange.responseBody.use { it.write(bytes) }
+            exchange.close()
+        }
+        server.start()
+        try {
+            val review = DockerContainerReview(id, "a".repeat(64), "test", "running", "stop", null, false,
+                "A".repeat(64), System.currentTimeMillis() / 1000 + 300, "B".repeat(64))
+            val change = DockerResourceChange(DockerResourceAction.Stop, review.id, review = review)
+            val result = RelaxKonApi("test", "test").dockerResourceChange("http://127.0.0.1:${server.address.port}", "token", change)
+            assertTrue(result is ApiResult.Success && result.value.success)
+            assertEquals(listOf("POST " + DockerResourceRoutes.APPLY, "GET " + DockerResourceRoutes.receipt(id)), calls)
+        } finally { server.stop(0) }
+    }
     @Test fun `resource lifecycle uses actual methods confirmed bodies encoded identities and no task keys`() = runTest {
         val requests = mutableListOf<List<String>>(); val id = "sha256:" + "a".repeat(64)
         val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
