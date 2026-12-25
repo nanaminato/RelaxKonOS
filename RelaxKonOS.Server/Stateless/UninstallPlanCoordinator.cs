@@ -59,7 +59,8 @@ public interface IUninstallExecutionDriver
     Task<(bool Succeeded, string? ErrorCode, string? Message)> RemoveComponentAsync(string componentId, CancellationToken cancellationToken);
     Task<(bool Succeeded, string? ErrorCode, string? Message)> VerifyComponentReceiptAsync(string componentId, CancellationToken cancellationToken);
     Task<(bool Succeeded, string? ErrorCode, string? Message)> DestroyBusinessDataAsync(string dataId, CancellationToken cancellationToken);
-    Task<(bool Succeeded, string? ErrorCode, string? Message)> RemovePlatformBinariesAsync(IReadOnlyList<string> removedExecutorIds, CancellationToken cancellationToken);
+    Task<(bool Succeeded, string? ErrorCode, string? Message)> RemoveIndependentExecutorAsync(string executorId, CancellationToken cancellationToken);
+    Task<(bool Succeeded, string? ErrorCode, string? Message)> RemovePlatformBinariesAsync(CancellationToken cancellationToken);
     Task<(bool Succeeded, string? ErrorCode, string? Message)> CleanPlatformDataAsync(CancellationToken cancellationToken);
 }
 
@@ -102,14 +103,36 @@ public sealed class UninstallPlanCoordinator
         ArgumentNullException.ThrowIfNull(selection);
         ArgumentNullException.ThrowIfNull(inventory);
 
-        var selectedExecutors = new HashSet<string>(selection.RemoveIndependentExecutors, StringComparer.OrdinalIgnoreCase);
-        var selectedComponents = new HashSet<string>(selection.RemoveComponents, StringComparer.OrdinalIgnoreCase);
-        var selectedBusinessData = new HashSet<string>(selection.DestroyBusinessDataIds, StringComparer.OrdinalIgnoreCase);
-        var confirmedBusinessData = new HashSet<string>(selection.ConfirmedBusinessDataIds, StringComparer.OrdinalIgnoreCase);
+        // Keep exactly the reviewed targets even if the caller reuses its UI lists.
+        selection = selection with
+        {
+            RemoveIndependentExecutors = Array.AsReadOnly(selection.RemoveIndependentExecutors.ToArray()),
+            RemoveComponents = Array.AsReadOnly(selection.RemoveComponents.ToArray()),
+            DestroyBusinessDataIds = Array.AsReadOnly(selection.DestroyBusinessDataIds.ToArray()),
+            ConfirmedBusinessDataIds = Array.AsReadOnly(selection.ConfirmedBusinessDataIds.ToArray())
+        };
+
+        var selectedExecutors = new HashSet<string>(selection.RemoveIndependentExecutors, StringComparer.Ordinal);
+        var selectedComponents = new HashSet<string>(selection.RemoveComponents, StringComparer.Ordinal);
+        var selectedBusinessData = new HashSet<string>(selection.DestroyBusinessDataIds, StringComparer.Ordinal);
+        var confirmedBusinessData = new HashSet<string>(selection.ConfirmedBusinessDataIds, StringComparer.Ordinal);
 
         var resources = new List<UninstallPlanResource>();
         var blockers = new List<UninstallBlocker>();
         var taskDispositions = new List<UninstallTaskDispositionEntry>();
+
+        var executorIds = inventory.IndependentExecutors.Select(e => e.ExecutorId).ToHashSet(StringComparer.Ordinal);
+        foreach (var id in selectedExecutors.Where(id => !executorIds.Contains(id)))
+            blockers.Add(new("uninstall.blocked.executor_unknown", UninstallBlockerCategory.PlatformBinaryDependency,
+                id, "The selected executor is not in this inventory.", "Refresh the inventory and review the executor."));
+
+        if (new[] { selection.RemoveIndependentExecutors, selection.RemoveComponents,
+                    selection.DestroyBusinessDataIds, selection.ConfirmedBusinessDataIds }
+            .Any(ids => ids.Any(string.IsNullOrWhiteSpace) || ids.Distinct(StringComparer.Ordinal).Count() != ids.Count) ||
+            !confirmedBusinessData.IsSubsetOf(selectedBusinessData))
+            blockers.Add(new("uninstall.blocked.invalid_selection", UninstallBlockerCategory.PlatformDataSafety,
+                "selection", "The selection contains duplicate, empty or unrelated targets.",
+                "Select and confirm each target exactly once."));
 
         // 1. Evaluate continuous tasks and platform binary dependencies.
         foreach (var task in inventory.ContinuousTasks)
@@ -162,7 +185,7 @@ public sealed class UninstallPlanCoordinator
             .Concat(inventory.IndependentExecutors
                 .Where(e => !selectedExecutors.Contains(e.ExecutorId) && e.DependsOnPlatformBinaries)
                 .Select(e => e.ExecutorId))
-            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .Distinct(StringComparer.Ordinal)
             .ToArray();
 
         if (selection.RemovePlatformBinaries)
@@ -285,7 +308,7 @@ public sealed class UninstallPlanCoordinator
                 : "None"));
 
         // 5. Third-party components (strictly explicit — never implicitly selected!).
-        var knownComponentMap = inventory.Components.ToDictionary(c => c.ComponentId, StringComparer.OrdinalIgnoreCase);
+        var knownComponentMap = inventory.Components.ToDictionary(c => c.ComponentId, StringComparer.Ordinal);
         foreach (var unknownId in selectedComponents.Where(id => !knownComponentMap.ContainsKey(id)))
         {
             blockers.Add(new UninstallBlocker(
@@ -357,7 +380,7 @@ public sealed class UninstallPlanCoordinator
         }
 
         // 6. Business data destruction (strictly explicit + per-item confirmation).
-        var knownDataMap = inventory.BusinessData.ToDictionary(d => d.DataId, StringComparer.OrdinalIgnoreCase);
+        var knownDataMap = inventory.BusinessData.ToDictionary(d => d.DataId, StringComparer.Ordinal);
         foreach (var unknownDataId in selectedBusinessData.Where(id => !knownDataMap.ContainsKey(id)))
         {
             blockers.Add(new UninstallBlocker(
@@ -441,9 +464,9 @@ public sealed class UninstallPlanCoordinator
             PlanRevision: inventory.HostRevision,
             GeneratedAtUtc: _clock(),
             Selection: selection,
-            Resources: resources,
-            TaskDispositions: taskDispositions,
-            Blockers: blockers);
+            Resources: resources.AsReadOnly(),
+            TaskDispositions: taskDispositions.AsReadOnly(),
+            Blockers: blockers.AsReadOnly());
     }
 
     /// <summary>
@@ -511,7 +534,7 @@ public sealed class UninstallPlanCoordinator
             // Reconcile prior receipt on retry so already-completed destructive steps are not repeated blindly.
             if (step.Stage is UninstallExecutionStage.ProcessExplicitComponents
                 or UninstallExecutionStage.ProcessExplicitBusinessData
-                or UninstallExecutionStage.RemovePlatformBinaries
+                or UninstallExecutionStage.RemovePrograms
                 or UninstallExecutionStage.CleanPlatformData &&
                 priorCompletedKeys.Contains((step.Stage, step.TargetId)))
             {
@@ -535,8 +558,10 @@ public sealed class UninstallPlanCoordinator
                     await driver.VerifyComponentReceiptAsync(step.TargetId, cancellationToken),
                 UninstallExecutionStage.ProcessExplicitBusinessData =>
                     await driver.DestroyBusinessDataAsync(step.TargetId, cancellationToken),
-                UninstallExecutionStage.RemovePlatformBinaries =>
-                    await driver.RemovePlatformBinariesAsync(plan.Selection.RemoveIndependentExecutors, cancellationToken),
+                UninstallExecutionStage.RemovePrograms when step.TargetId == "platform.binaries" =>
+                    await driver.RemovePlatformBinariesAsync(cancellationToken),
+                UninstallExecutionStage.RemovePrograms when step.TargetId.StartsWith("executor.", StringComparison.Ordinal) =>
+                    await driver.RemoveIndependentExecutorAsync(step.TargetId["executor.".Length..], cancellationToken),
                 UninstallExecutionStage.CleanPlatformData =>
                     await driver.CleanPlatformDataAsync(cancellationToken),
                 _ => (false, "uninstall.unknown_stage", "Unknown execution stage.")
@@ -595,9 +620,14 @@ public sealed class UninstallPlanCoordinator
             steps.Add((UninstallExecutionStage.ProcessExplicitBusinessData, dataId));
         }
 
-        if (plan.Selection.RemovePlatformBinaries || plan.Selection.RemoveIndependentExecutors.Count > 0)
+        foreach (var executor in plan.Selection.RemoveIndependentExecutors)
         {
-            steps.Add((UninstallExecutionStage.RemovePlatformBinaries, "platform.binaries"));
+            steps.Add((UninstallExecutionStage.RemovePrograms, $"executor.{executor}"));
+        }
+
+        if (plan.Selection.RemovePlatformBinaries)
+        {
+            steps.Add((UninstallExecutionStage.RemovePrograms, "platform.binaries"));
         }
 
         if (plan.Selection.RemovePlatformData)

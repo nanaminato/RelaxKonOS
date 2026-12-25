@@ -33,6 +33,30 @@ internal static class P5UninstallDecouplingChecks
         Check(cleanPlan.Resources.Single(r => r.ResourceId == "platform.data").Action == UninstallResourceAction.DestroyData,
             "Platform data should be cleaned when all safety guards pass.");
 
+        var executors = new List<string> { "guardian-agent" };
+        var onlyAgent = deletePlatformOnly with
+        {
+            RemovePlatformBinaries = false, RemovePlatformData = false, RemoveIndependentExecutors = executors
+        };
+        var agentPlan = coordinator.BuildPlan(onlyAgent, cleanInventory);
+        executors[0] = "unreviewed";
+        var agentDriver = new StubUninstallDriver(cleanInventory.HostRevision);
+        var agentReceipt = await coordinator.ExecuteAsync(agentPlan, agentDriver);
+        Check(agentReceipt.Succeeded && !agentDriver.PlatformBinariesRemoved && !agentDriver.PlatformDataCleaned &&
+            agentDriver.ObservedOrder.Last() == "RemoveExecutor:guardian-agent" &&
+            agentReceipt.Completed.Last() is { Stage: UninstallExecutionStage.RemovePrograms, TargetId: "executor.guardian-agent" },
+            "An executor-only plan must remove exactly the reviewed executor and leave both platform scopes untouched.");
+        foreach (var invalid in new[] { onlyAgent,
+            deletePlatformOnly with { RemoveIndependentExecutors = ["guardian-agent", "guardian-agent"] },
+            deletePlatformOnly with { RemoveComponents = ["frp", "frp"] },
+            deletePlatformOnly with { DestroyBusinessDataIds = ["db.pg.backups"], ConfirmedBusinessDataIds = ["DB.PG.BACKUPS"] } })
+        {
+            var badPlan = coordinator.BuildPlan(invalid, cleanInventory);
+            var driver = new StubUninstallDriver(cleanInventory.HostRevision);
+            Check(!badPlan.CanExecute && !(await coordinator.ExecuteAsync(badPlan, driver)).Succeeded &&
+                  driver.ObservedOrder.Count == 0, "An invalid target reached the uninstall driver.");
+        }
+
         // P5-02a: Platform binary removal blocked when retained continuous task or executor depends on platform binaries.
         var platformDepInventory = cleanInventory with
         {
@@ -183,7 +207,7 @@ internal static class P5UninstallDecouplingChecks
             "First component smb should be recorded as Completed.");
         Check(failReceipt.Failed.Single().Stage == UninstallExecutionStage.ProcessExplicitComponents && failReceipt.Failed.Single().TargetId == "frp",
             "Failed component frp should be recorded in Failed.");
-        Check(failReceipt.NotExecuted.Any(n => n.Stage == UninstallExecutionStage.RemovePlatformBinaries),
+        Check(failReceipt.NotExecuted.Any(n => n.Stage == UninstallExecutionStage.RemovePrograms),
             "RemovePlatformBinaries must be in NotExecuted.");
         Check(failReceipt.NotExecuted.Any(n => n.Stage == UninstallExecutionStage.CleanPlatformData),
             "CleanPlatformData must be in NotExecuted.");
@@ -291,7 +315,13 @@ internal static class P5UninstallDecouplingChecks
             return Task.FromResult<(bool, string?, string?)>((true, null, $"Destroyed {dataId}"));
         }
 
-        public Task<(bool, string?, string?)> RemovePlatformBinariesAsync(IReadOnlyList<string> removedExecutorIds, CancellationToken ct)
+        public Task<(bool, string?, string?)> RemoveIndependentExecutorAsync(string executorId, CancellationToken ct)
+        {
+            ObservedOrder.Add($"RemoveExecutor:{executorId}");
+            return Task.FromResult<(bool, string?, string?)>((true, null, null));
+        }
+
+        public Task<(bool, string?, string?)> RemovePlatformBinariesAsync(CancellationToken ct)
         {
             ObservedOrder.Add("RemovePlatformBinaries");
             PlatformBinariesRemoved = true;

@@ -207,6 +207,8 @@ stateDiagram-v2
 
 ### 5.3 失败即停 8 阶段执行顺序
 
+计划生成时复制所选清单，区分大小写，拒绝清单外的执行器、重复项与无对应目标的确认。第七阶段的每个独立执行器单独执行并以 executor.<ID> 记录结果，仅当显式选择平台程序时才执行 platform.binaries。仅移除执行器不能触发平台程序删除。该分步执行路径使用测试驱动，实际卸载器仍自行处理 Guardian。
+
 ```mermaid
 flowchart TD
     S1["1. FreezeConflictingWrites\n冻结冲突写入"] --> S2["2. ReverifyPlanRevision\n复核计划与宿主修订"]
@@ -214,7 +216,7 @@ flowchart TD
     S3 --> S4["4. ProcessExplicitComponents\n处理显式选择的第三方组件"]
     S4 --> S5["5. VerifyComponentReceipts\n逐项核对组件清理回执"]
     S5 --> S6["6. ProcessExplicitBusinessData\n销毁逐项确认的业务数据"]
-    S6 --> S7["7. RemovePlatformBinaries\n移除无依赖平台程序与已选执行器"]
+    S6 --> S7["7. RemovePrograms\n移除无依赖平台程序与已选执行器"]
     S7 --> S8["8. CleanPlatformData\n清理已确认平台数据"]
 
     S1 -. 失败即停 .-> Halt["中止后续破坏性步骤\n保留恢复材料\n回执区分 Completed / Failed / NotExecuted"]

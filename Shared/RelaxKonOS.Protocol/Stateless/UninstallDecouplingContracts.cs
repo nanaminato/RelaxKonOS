@@ -97,7 +97,7 @@ public enum UninstallExecutionStage
     ProcessExplicitComponents,
     VerifyComponentReceipts,
     ProcessExplicitBusinessData,
-    RemovePlatformBinaries,
+    RemovePrograms,
     CleanPlatformData
 }
 
