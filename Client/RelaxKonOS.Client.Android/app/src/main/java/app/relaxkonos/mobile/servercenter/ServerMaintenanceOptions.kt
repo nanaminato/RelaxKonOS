@@ -2,7 +2,8 @@ package app.relaxkonos.mobile.servercenter
 
 internal fun ServerHostSnapshot.canKeepGuardian() =
     installed && guardianEnabled == true && guardianRunning == true &&
-        (mode == ServerInstallMode.LinuxUser || mode == ServerInstallMode.LinuxSystem && autoStart == true)
+        (mode == ServerInstallMode.LinuxUser ||
+            mode in setOf(ServerInstallMode.LinuxSystem, ServerInstallMode.WindowsSystem) && autoStart == true)
 
 /** Certificate rotation is explicit and scoped to a system installation repair. */
 internal fun maintenanceOptions(
@@ -18,7 +19,8 @@ internal fun maintenanceOptions(
 ): ServerDeploymentOptions {
     require(ServerInstallationId.isValid(installationId))
     require(!keepGuardian || kind == ServerDeploymentKind.Uninstall &&
-        (mode == ServerInstallMode.LinuxUser || mode == ServerInstallMode.LinuxSystem) && removeComponents.isEmpty())
+        mode in setOf(ServerInstallMode.LinuxUser, ServerInstallMode.LinuxSystem, ServerInstallMode.WindowsSystem) &&
+        removeComponents.isEmpty())
     val rotate = kind == ServerDeploymentKind.Repair && repairCertificate
     val identities = if (rotate) {
         require(mode != ServerInstallMode.LinuxUser) { "server-deployment.not_supported" }

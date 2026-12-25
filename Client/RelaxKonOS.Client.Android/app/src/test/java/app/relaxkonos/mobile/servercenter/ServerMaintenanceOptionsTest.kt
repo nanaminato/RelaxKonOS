@@ -7,23 +7,27 @@ import java.util.UUID
 class ServerMaintenanceOptionsTest {
     private val id = "rki-7938f9cecaf40c97a275dada52cbf27f"
 
-    @Test fun `keeping Guardian requires live Linux facts and system autostart`() {
+    @Test fun `keeping Guardian requires live service facts and system autostart`() {
         val active = ServerHostSnapshot(true, "now", mode = ServerInstallMode.LinuxSystem,
             guardianEnabled = true, guardianRunning = true, autoStart = true)
         assertTrue(active.canKeepGuardian())
         assertTrue(active.copy(mode = ServerInstallMode.LinuxUser, autoStart = null).canKeepGuardian())
         assertFalse(active.copy(installed = false).canKeepGuardian())
-        assertFalse(active.copy(mode = ServerInstallMode.WindowsSystem).canKeepGuardian())
+        val windows = active.copy(mode = ServerInstallMode.WindowsSystem)
+        assertTrue(windows.canKeepGuardian())
         assertFalse(active.copy(mode = null).canKeepGuardian())
         for (flag in listOf(null, false)) {
+            assertFalse(windows.copy(autoStart = flag).canKeepGuardian())
+            assertFalse(windows.copy(guardianEnabled = flag).canKeepGuardian())
+            assertFalse(windows.copy(guardianRunning = flag).canKeepGuardian())
             assertFalse(active.copy(autoStart = flag).canKeepGuardian())
             assertFalse(active.copy(guardianRunning = flag).canKeepGuardian())
             assertFalse(active.copy(guardianEnabled = flag).canKeepGuardian())
         }
     }
 
-    @Test fun `both Linux modes can keep Guardian independently of data deletion`() {
-        for (mode in listOf(ServerInstallMode.LinuxSystem, ServerInstallMode.LinuxUser)) {
+    @Test fun `all supported modes can keep Guardian independently of data deletion`() {
+        for (mode in ServerInstallMode.entries) {
             for (purge in listOf(false, true)) {
                 val choice = maintenanceOptions(ServerDeploymentKind.Uninstall, mode, id, purge, keepGuardian = true)
                 val json = String(ServerDeploymentWire.writeRequest(ServerDeploymentRequest(
@@ -39,9 +43,6 @@ class ServerMaintenanceOptionsTest {
             assertThrows(IllegalArgumentException::class.java) {
                 maintenanceOptions(ServerDeploymentKind.Repair, mode, id, keepGuardian = true)
             }
-        }
-        assertThrows(IllegalArgumentException::class.java) {
-            maintenanceOptions(ServerDeploymentKind.Uninstall, ServerInstallMode.WindowsSystem, id, keepGuardian = true)
         }
     }
 
