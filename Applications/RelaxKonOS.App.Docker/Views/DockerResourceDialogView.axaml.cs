@@ -13,7 +13,7 @@ internal partial class DockerResourceDialogView : UserControl
     private readonly DockerManagerViewModel _vm;
     private readonly ModalDialog<bool> _dialog;
     private readonly DockerResourceAction _action;
-    private readonly Func<string, Task<bool>> _confirmNetwork;
+    private readonly Func<string, Task<bool>> _confirmCreation;
     private bool _pending;
 
     public DockerResourceDialogView(DockerManagerViewModel vm, ModalDialog<bool> dialog,
@@ -25,8 +25,8 @@ internal partial class DockerResourceDialogView : UserControl
         InitializeComponent();
         DataContext = vm;
         var labels = vm.Labels;
-        _confirmNetwork = message => owner.ConfirmNestedAsync(dialog, labels.Get("docker.network.create"), message,
-            labels.Get("docker.network.create"));
+        var creation = labels.Get(action == DockerResourceAction.Volume ? "docker.volume.create" : "docker.network.create");
+        _confirmCreation = message => owner.ConfirmNestedAsync(dialog, creation, message, creation);
         if (action == DockerResourceAction.PullImage)
         {
             FieldLabel.Text = labels.Get("docker.image.reference");
@@ -83,8 +83,8 @@ internal partial class DockerResourceDialogView : UserControl
         Feedback.BringIntoView();
         var success = _action switch
         {
-            DockerResourceAction.Network => await _vm.TryCreateNetworkAsync(Value, (string)Driver.SelectedItem!, _confirmNetwork),
-            DockerResourceAction.Volume => await _vm.TryCreateVolumeAsync(Value, (string)Driver.SelectedItem!),
+            DockerResourceAction.Network => await _vm.TryCreateNetworkAsync(Value, (string)Driver.SelectedItem!, _confirmCreation),
+            DockerResourceAction.Volume => await _vm.TryCreateVolumeAsync(Value, (string)Driver.SelectedItem!, _confirmCreation),
             DockerResourceAction.PullImage => await _vm.TryPullImageAsync(Value),
             _ => throw new InvalidOperationException()
         };

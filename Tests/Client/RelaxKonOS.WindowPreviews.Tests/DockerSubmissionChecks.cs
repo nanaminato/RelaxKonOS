@@ -471,6 +471,14 @@ public class DockerSubmissionStub : DispatchProxy
         return new(commit.Review.OperationId, result.Success ? "verified" : "refused", result.Success, result.ProblemCode);
     }
     public DockerChangeReview<DockerNetworkCreateRequest>? CreationProof;
+    private async Task<DockerChangeReceipt> FinishVolumeAsync(DockerChangeCommit<DockerVolumeChange> commit)
+    {
+        if (!commit.Confirmed || commit.Review != VolumeProof) throw new InvalidOperationException("Unapproved creation.");
+        ResourceRequests.Add(commit.Review.Change);
+        var result = await ResourceResult.Task;
+        return new(commit.Review.OperationId, result.Success ? "verified" : "refused", result.Success, result.ProblemCode);
+    }
+    public DockerChangeReview<DockerVolumeChange>? VolumeProof;
     protected override object? Invoke(MethodInfo? method, object?[]? args)
     {
         if (method!.Name == "ReviewNetworkCreationAsync")
@@ -479,6 +487,12 @@ public class DockerSubmissionStub : DispatchProxy
                 DateTimeOffset.UtcNow.AddMinutes(5).ToUnixTimeSeconds(), new string('C', 64)));
         if (method.Name == "ApplyNetworkCreationAsync")
             return FinishNetworkCreationAsync((DockerChangeCommit<DockerNetworkCreateRequest>)args![0]!);
+        if (method.Name == "ReviewVolumeAsync")
+            return Task.FromResult(VolumeProof = new DockerChangeReview<DockerVolumeChange>(
+                Guid.NewGuid(), (DockerVolumeChange)args![0]!, new string('B', 64),
+                DateTimeOffset.UtcNow.AddMinutes(5).ToUnixTimeSeconds(), new string('C', 64)));
+        if (method.Name == "ApplyVolumeAsync")
+            return FinishVolumeAsync((DockerChangeCommit<DockerVolumeChange>)args![0]!);
         if (method.Name == "ListStacksAsync") return Task.FromResult(Stacks);
         if (method.Name == "ReviewStackActionAsync")
             return Task.FromResult(new DockerStackActionReview((string)args![0]!,
@@ -569,7 +583,7 @@ public class DockerSubmissionStub : DispatchProxy
         }
         if (method.Name == "GetContainerLogsAsync") return Logs.Task;
         if (method.Name == "GetContainerStatsAsync") return Stats.Task;
-        if (method.Name is "PullImageAsync" or "CreateVolumeAsync")
+        if (method.Name == "PullImageAsync")
         {
             ResourceRequests.Add(args![0]!);
             return ResourceResult.Task;

@@ -99,7 +99,19 @@ public sealed class RemoteDockerClient(HttpClient http, IAuthSession session) : 
 
     public async Task<DockerChangeReceipt> GetNetworkCreationOperationAsync(Guid operationId, CancellationToken cancellationToken = default) =>
         CheckReceipt(operationId, await SendAsync<DockerChangeReceipt>(DockerApiRoutes.NetworkCreationOperation.Replace("{operationId:guid}", operationId.ToString("D")), cancellationToken));
-    public Task<DockerOperationResult> CreateVolumeAsync(DockerVolumeCreateRequest request, CancellationToken cancellationToken = default) => SendAsync<DockerOperationResult>(HttpMethod.Post, DockerApiRoutes.Volumes, request, cancellationToken);
+    public async Task<DockerChangeReview<DockerVolumeChange>> ReviewVolumeAsync(DockerVolumeChange request, CancellationToken cancellationToken = default)
+    {
+        var review = await SendAsync<DockerChangeReview<DockerVolumeChange>>(HttpMethod.Post, DockerApiRoutes.VolumeReview, request, cancellationToken);
+        return request.Matches(review.Change) && review.OperationId != Guid.Empty && review.Revision is { Length: 64 } &&
+            review.ReviewId is { Length: 64 } && review.ExpiresAt > DateTimeOffset.UtcNow.ToUnixTimeSeconds()
+            ? review : throw new JsonException("Unexpected Docker volume review.");
+    }
+
+    public async Task<DockerChangeReceipt> ApplyVolumeAsync(DockerChangeCommit<DockerVolumeChange> request, CancellationToken cancellationToken = default) =>
+        CheckReceipt(request.Review.OperationId, await SendAsync<DockerChangeReceipt>(HttpMethod.Post, DockerApiRoutes.VolumeApply, request, cancellationToken));
+
+    public async Task<DockerChangeReceipt> GetVolumeOperationAsync(Guid operationId, CancellationToken cancellationToken = default) =>
+        CheckReceipt(operationId, await SendAsync<DockerChangeReceipt>(DockerApiRoutes.VolumeOperation.Replace("{operationId:guid}", operationId.ToString("D")), cancellationToken));
     public async Task<DockerNetworkDetailsDto?> GetNetworkAsync(string id, CancellationToken cancellationToken = default) => await TrySendAsync<DockerNetworkDetailsDto>(DockerApiRoutes.NetworkById.Replace("{id}", Uri.EscapeDataString(id)), cancellationToken);
     public async Task<DockerVolumeDetailsDto?> GetVolumeAsync(string name, CancellationToken cancellationToken = default) => await TrySendAsync<DockerVolumeDetailsDto>(DockerApiRoutes.VolumeByName.Replace("{name}", Uri.EscapeDataString(name)), cancellationToken);
     public async Task<DockerChangeReview<DockerNetworkRemoval>> ReviewNetworkRemovalAsync(DockerNetworkRemoval request, CancellationToken cancellationToken = default)
@@ -116,7 +128,6 @@ public sealed class RemoteDockerClient(HttpClient http, IAuthSession session) : 
     public async Task<DockerChangeReceipt> GetNetworkOperationAsync(Guid operationId, CancellationToken cancellationToken = default) =>
         CheckReceipt(operationId, await SendAsync<DockerChangeReceipt>(DockerApiRoutes.NetworkOperation.Replace("{operationId:guid}", operationId.ToString("D")), cancellationToken));
 
-    public Task<DockerOperationResult> DeleteVolumeAsync(string name, bool confirmed, CancellationToken cancellationToken = default) => SendAsync<DockerOperationResult>(HttpMethod.Delete, $"{DockerApiRoutes.VolumeByName.Replace("{name}", Uri.EscapeDataString(name))}?confirmed={confirmed.ToString().ToLowerInvariant()}", null, cancellationToken);
     public async Task<DockerContainerLogsDto?> GetContainerLogsAsync(string id, int tail = 200, CancellationToken cancellationToken = default) => await TrySendAsync<DockerContainerLogsDto>($"{DockerApiRoutes.ContainerLogs.Replace("{id}", Uri.EscapeDataString(id))}?tail={tail}", cancellationToken);
     public async Task<DockerContainerStatsDto?> GetContainerStatsAsync(string id, CancellationToken cancellationToken = default) => await TrySendAsync<DockerContainerStatsDto>(DockerApiRoutes.ContainerStats.Replace("{id}", Uri.EscapeDataString(id)), cancellationToken);
     public Task<DockerEngineControlResult> ApplyEngineActionAsync(DockerEngineAction action, bool confirmed, CancellationToken cancellationToken = default) =>

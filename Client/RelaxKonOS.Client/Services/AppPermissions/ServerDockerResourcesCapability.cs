@@ -173,8 +173,15 @@ internal sealed class ServerDockerResourcesCapability(AppId appId, IAppPermissio
     public Task<DockerChangeReceipt> GetNetworkCreationOperationAsync(Guid operationId, CancellationToken cancellationToken) =>
         ExecuteAsync(() => client.GetNetworkCreationOperationAsync(operationId, cancellationToken), CoreAppPermissions.ServerDockerManage, cancellationToken);
 
-    public Task<DockerOperationResult> CreateVolumeAsync(DockerVolumeCreateRequest request, CancellationToken cancellationToken) =>
-        ExecuteAsync(() => client.CreateVolumeAsync(request, cancellationToken), CoreAppPermissions.ServerDockerManage, cancellationToken);
+    public Task<DockerChangeReview<DockerVolumeChange>> ReviewVolumeAsync(DockerVolumeChange request, CancellationToken cancellationToken) =>
+        ExecuteAsync(() => client.ReviewVolumeAsync(request, cancellationToken), CoreAppPermissions.ServerDockerManage, cancellationToken);
+
+    public Task<DockerChangeReceipt> ApplyVolumeAsync(DockerChangeCommit<DockerVolumeChange> request, CancellationToken cancellationToken) =>
+        ExecuteAsync(() => client.ApplyVolumeAsync(request, cancellationToken), CoreAppPermissions.ServerDockerManage, cancellationToken);
+
+    public Task<DockerChangeReceipt> GetVolumeOperationAsync(Guid operationId, CancellationToken cancellationToken) =>
+        ExecuteAsync(() => client.GetVolumeOperationAsync(operationId, cancellationToken), CoreAppPermissions.ServerDockerManage, cancellationToken);
+
 
     public Task<DockerNetworkDetailsDto?> GetNetworkAsync(string id, CancellationToken cancellationToken) =>
         ExecuteAsync(() => client.GetNetworkAsync(id, cancellationToken), CoreAppPermissions.ServerDockerRead, cancellationToken);
@@ -192,8 +199,6 @@ internal sealed class ServerDockerResourcesCapability(AppId appId, IAppPermissio
         ExecuteAsync(() => client.GetNetworkOperationAsync(operationId, cancellationToken), CoreAppPermissions.ServerDockerManage, cancellationToken);
 
 
-    public Task<DockerOperationResult> DeleteVolumeAsync(string name, bool confirmed, CancellationToken cancellationToken) =>
-        ExecuteAsync(() => client.DeleteVolumeAsync(name, confirmed, cancellationToken), CoreAppPermissions.ServerDockerManage, cancellationToken);
 
     public Task<DockerContainerLogsDto?> GetContainerLogsAsync(string id, int tail, CancellationToken cancellationToken) =>
         ExecuteAsync(() => client.GetContainerLogsAsync(id, tail, cancellationToken), CoreAppPermissions.ServerDockerRead, cancellationToken);

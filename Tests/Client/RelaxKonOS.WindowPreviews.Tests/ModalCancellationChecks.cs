@@ -892,10 +892,10 @@ internal static class ModalCancellationChecks
                 "A single available driver is shown as text.");
             input.Text = "  demo  ";
             Dispatcher.UIThread.RunJobs();
-            void NetworkDecision(bool allow, int submitted)
+            void CreationDecision(bool allow, int submitted)
             {
                 Check(SpinWait.SpinUntil(() => { Dispatcher.UIThread.RunJobs(); return manager.Windows.Count == 3; }, 2000)
-                    && stub.ResourceRequests.Count == submitted, "Creation must wait for a reviewed network confirmation.");
+                    && stub.ResourceRequests.Count == submitted, "Creation must wait for a reviewed creation confirmation.");
                 var confirmation = (ConfirmDialogViewModel)((Control)manager.Windows.Last().View.Content!).DataContext!;
                 if (allow) confirmation.YesCommand.Execute(null); else confirmation.NoCommand.Execute(null);
                 Check(SpinWait.SpinUntil(() =>
@@ -904,22 +904,22 @@ internal static class ModalCancellationChecks
                     return manager.Windows.Count == 2 && (allow ? stub.ResourceRequests.Count == submitted + 1 : submit.IsEnabled);
                 }, 2000), "Network decision did not return to the editor.");
             }
-            if (kind == "network")
+            if (kind is "network" or "volume")
             {
                 submit.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-                NetworkDecision(false, 0);
-                Check(input.Text == "  demo  " && stub.ResourceRequests.Count == 0, "Cancelled creation discarded the draft or wrote the network.");
+                CreationDecision(false, 0);
+                Check(input.Text == "  demo  " && stub.ResourceRequests.Count == 0, "Cancelled creation discarded the draft or wrote a resource.");
             }
             submit.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             submit.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            if (kind == "network") NetworkDecision(true, 0);
+            if (kind is "network" or "volume") CreationDecision(true, 0);
             manager.Close(window);
             Check(!input.IsEnabled && !result.IsCompleted && feedback.IsVisible && stub.ResourceRequests.Count == 1,
                 "Pending request remains visible and ignores duplicate submission and close.");
             Check(kind switch
             {
                 "network" => stub.ResourceRequests[0] is DockerNetworkCreateRequest { Name: "demo", Driver: "overlay" },
-                "volume" => stub.ResourceRequests[0] is DockerVolumeCreateRequest { Name: "demo", Driver: "local" },
+                "volume" => stub.ResourceRequests[0] is DockerVolumeChange { Action: "create", Name: "demo", Driver: "local" },
                 _ => stub.ResourceRequests[0] is DockerImageOperationRequest { ImageReference: "demo" }
             }, "Submit trims the input and includes the selected driver.");
             stub.ResourceResult.SetResult(new(false, "docker.test_refused"));
@@ -927,12 +927,12 @@ internal static class ModalCancellationChecks
                 && !result.IsCompleted && input.Text == "  demo  " && feedback.Text == vm.StatusText.Resolve(),
                 "Failure preserves the input and exposes the reason.");
             stub.ResourceResult = new();
-            var priorProof = stub.CreationProof;
+            var priorProof = kind == "network" ? stub.CreationProof?.OperationId : stub.VolumeProof?.OperationId;
             submit.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            if (kind == "network")
+            if (kind is "network" or "volume")
             {
-                NetworkDecision(true, 1);
-                Check(stub.CreationProof != priorProof, "A new attempt must acquire a new creation review.");
+                CreationDecision(true, 1);
+                Check((kind == "network" ? stub.CreationProof?.OperationId : stub.VolumeProof?.OperationId) != priorProof, "A new attempt must acquire a new creation review.");
             }
             stub.ResourceResult.SetResult(new(true, ""));
             Check(WaitForDialogClosed(manager, result)

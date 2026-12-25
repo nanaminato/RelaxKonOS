@@ -1067,21 +1067,64 @@ public sealed partial class DockerManagerViewModel(IServerDockerResources resour
         LoadNetworkDetailsCommand.NotifyCanExecuteChanged();
     }
 
-    internal Task<bool> TryCreateVolumeAsync(string name, string driver) =>
-        SubmitResourceAsync(text.Format("docker.operation.create_volume", name),
-            () => resources.CreateVolumeAsync(new DockerVolumeCreateRequest(name, driver)),
+    internal async Task<bool> TryCreateVolumeAsync(string name, string driver, Func<string, Task<bool>> confirm)
+    {
+        if (IsLoading || !await EnsureDockerAvailableAsync()) return false;
+        var change = new DockerVolumeChange(name, driver, "create");
+        var title = text.Format("docker.operation.create_volume", name);
+        DockerChangeReview<DockerVolumeChange> review;
+        try
+        {
+            review = await resources.ReviewVolumeAsync(change);
+            if (IsLoading || !change.Matches(review.Change) || review.Revision is not { Length: 64 }) return false;
+            var message = title + "\n" + text.Get("docker.volume.driver") + " · " + driver
+                + "\n" + text.Format("docker.container.review", review.Revision[..12], review.OperationId);
+            if (!await confirm(message))
+            {
+                StatusText = default;
+                return false;
+            }
+        }
+        catch (Exception error)
+        {
+            StatusText = text.Ref("docker.status.failed", error.Message);
+            return false;
+        }
+        return await SubmitResourceAsync(title,
+            () => CommitReviewedAsync(() => resources.ApplyVolumeAsync(new(review, true)),
+                () => resources.GetVolumeOperationAsync(review.OperationId)),
             result => result.Success ? text.Ref("docker.volume.created", name)
                 : text.Ref("docker.volume.create_failed", ProblemText(result.ProblemCode)));
+    }
+
     [RelayCommand(CanExecute = nameof(CanDeleteVolume))] private async Task DeleteVolumeAsync()
     {
-        var volume = SelectedVolume; if (volume is null) return;
-        if (!await ConfirmDeletionAsync(text.Format("docker.volume.delete_confirmation", volume.Name)) || SelectedVolume != volume || !CanDeleteVolume) return;
+        var volume = SelectedVolume;
+        if (volume == null || !CanDeleteVolume) return;
+        var change = new DockerVolumeChange(volume.Name, volume.Driver, "remove");
+        bool Current() => ReferenceEquals(volume, SelectedVolume) && CanDeleteVolume;
+        DockerChangeReview<DockerVolumeChange> review;
+        try
+        {
+            review = await resources.ReviewVolumeAsync(change);
+            if (!Current() || !change.Matches(review.Change) || review.Revision is not { Length: 64 }) return;
+            var message = text.Format("docker.volume.delete_confirmation", volume.Name)
+                + "\n" + text.Format("docker.container.review", review.Revision[..12], review.OperationId);
+            if (!await ConfirmDeletionAsync(message) || !Current()) return;
+        }
+        catch (Exception error)
+        {
+            StatusText = text.Ref("docker.status.failed", error.Message);
+            await ShowErrorAsync(StatusText);
+            return;
+        }
         await RunOperationAsync(
-            () => resources.DeleteVolumeAsync(volume.Name, true),
+            () => CommitReviewedAsync(() => resources.ApplyVolumeAsync(new(review, true)),
+                () => resources.GetVolumeOperationAsync(review.OperationId)),
             result => result.Success ? text.Ref("docker.volume.deleted", volume.Name) : text.Ref("docker.volume.delete_failed", ProblemText(result.ProblemCode)),
             operationName: text.Format("docker.operation.delete_volume", volume.Name));
     }
-    private bool CanDeleteVolume => SelectedVolume is not null && !IsLoading && !InventoryRefreshFailed;
+    private bool CanDeleteVolume => SelectedVolume is { Driver: "local" } && !IsLoading && !InventoryRefreshFailed;
     [RelayCommand(CanExecute = nameof(CanLoadVolumeDetails))]
     private async Task LoadVolumeDetailsAsync()
     {
