@@ -105,6 +105,23 @@ for flags in [('--remove-components', 'smb'), ('--remove-data', '--remove-compon
     assert not marker.exists() and not receipt_path.exists()
     assert subprocess.run(['systemctl', 'is-active', '--quiet', 'relaxkonos-subscription-refresh.timer']).returncode == 0
 print('PASS unverifiable SMB retain and purge rejected before stop, detach or cleanup')
+for base_path in (data, data/'server'):
+    for key in ('postgresql-control', 'mysql-control'):
+        control = base_path/key
+        create = not control.exists()
+        control.mkdir(mode=0o700, exist_ok=True)
+        proof = control/('instance-' + uuid.uuid4().hex + '.json')
+        with proof.open('xb') as test:
+            test.write(b'retained')
+        try:
+            remove('--remove-data', '--keep-guardian', expect=66)
+            assert proof.read_bytes() == b'retained' and pid('server') == core and pid('guardian') == agent
+            assert not marker.exists()
+        finally:
+            proof.unlink()
+            if create:
+                control.rmdir()
+print('PASS control-only database records preserved before stop, detach and purge')
 alias = Path('/opt/published directory')
 alias.mkdir()
 subprocess.run(['mount', '--bind', data/'server', alias], check=True)

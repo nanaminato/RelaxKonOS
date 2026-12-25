@@ -288,8 +288,30 @@ try:
         require(result.returncode == 0 and result.stdout.strip() == b"purge-check-ok",
                 "Pending operations or unreadable host database. Data was preserved.", 66)
         for base in (data, data+"/server"):
+            # A query may leave an empty lock. Every other control artifact
+            # (including additional instance ledgers) belongs to the database.
+            for name in ("postgresql-control", "mysql-control"):
+                control = base + "/" + name
+                try:
+                    info = os.lstat(control)
+                except FileNotFoundError:
+                    continue
+                guard(stat.S_ISDIR(info.st_mode) and info.st_uid == 0 and not info.st_mode & 0o022)
+                with os.scandir(control) as entries:
+                    for entry in entries:
+                        guard(entry.name == "lock")
+                        lock = entry.stat(follow_symlinks=False)
+                        guard(stat.S_ISREG(lock.st_mode) and not lock.st_size and lock.st_uid == 0 and lock.st_nlink == 1)
+                        import fcntl
+                        handle = os.open(entry.path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+                        with os.fdopen(handle, "rb") as stream:
+                            guard(os.path.samestat(lock, os.fstat(stream.fileno())))
+                            try:
+                                fcntl.flock(stream, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                            except BlockingIOError:
+                                guard(False)
             for child in ("deployment/pending-transaction.json","tunnels/frpc-publication.journal.json",
-                          "databases","proxy-server","mysql","postgresql-control/backups","mysql-control/backups",
+                          "databases","proxy-server","mysql",
                           "proxy/state/proxy-server.protected","proxy/state/proxy-server.protected.staged"):
                 guard(not os.path.lexists(base+"/"+child))
             if "mihomo" not in selected.split(","):

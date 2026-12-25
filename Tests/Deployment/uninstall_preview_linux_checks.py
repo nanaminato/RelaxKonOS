@@ -19,7 +19,7 @@ SOURCE = (Path(__file__).resolve().parents[2] / "Client/RelaxKonOS.Client/Servic
 class PreviewTests(unittest.TestCase):
     def collect(self, user=False, *, escape=False, changed=False, denied=False, mounts=(), aliases=(), overrides=None,
                 drift=False, state_fields=None, pam=b"local", private=False, database_error=None, count=1,
-                guardian=None, pending=False, sing_box=None, proxy_state=False, pg=None, running=None, ledger=None):
+                guardian=None, pending=False, db_control=None, sing_box=None, proxy_state=False, pg=None, running=None, ledger=None):
         main = runpy.run_path(str(SOURCE))["main"]
         world = main.__globals__
         request = dict(mode="LinuxUser" if user else "LinuxSystem", id="rki-" + "1" * 32, version="v1")
@@ -39,6 +39,10 @@ class PreviewTests(unittest.TestCase):
 
         def inspect(path, operation="stat", *, owner=None, limit=262144):
             observed.append((path, operation))
+            if operation == "database-control":
+                if path != db_control:
+                    raise FileNotFoundError()
+                return True
             if operation == "ledger":
                 base = ("/state" if user else "/data") + "/server/relaxkonos.db"
                 self.assertTrue(path.startswith(base))
@@ -204,6 +208,16 @@ class PreviewTests(unittest.TestCase):
                          ("Audit", "/state/server/security-audit.db")} <= resources)
         self.assertNotIn(("/state/secrets", "stat"), observed)
         self.assertFalse(any(op == "read" and ("secrets" in path or path.endswith(".db")) for path, op in observed))
+
+    def test_database_control_artifacts_only_block_system_data_purge(self):
+        for root in ("/data", "/data/server"):
+            for name in ("postgresql-control", "mysql-control"):
+                target = root + "/" + name
+                snapshot, observed = self.collect(db_control=target)
+                self.assertTrue(snapshot["dataBlocked"])
+                self.assertIn((target, "database-control"), observed)
+                self.assertNotIn((target + "/state.json", "read"), observed)
+                self.assertFalse(self.collect(True, db_control=target)[0]["dataBlocked"])
 
     def test_guardian_and_data_preflight(self):
         self.assertFalse(self.collect(False)[0]["guardianBusy"])

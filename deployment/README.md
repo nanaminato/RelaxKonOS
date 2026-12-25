@@ -112,6 +112,8 @@ Linux Mihomo 保留 systemd 策略和 `/etc/relaxkonos/proxy/`，重装不擅自
 
 受管理 Nginx 使用已有卸载器。系统 Nginx 的集成锚点和共享路径需要独立核查。平台不卸载宿主 SMB/Samba。未选择 SMB 时不会主动枚举共享。清空前须另外核实各共享的实际路径，先迁出位于待删除数据根内的共享数据。个人 Windows 安装仅清理本安装的组件，跳过系统 SMB 与其他 Nginx 实例。
 
+Linux 系统版清空数据前检查安装数据根和其 server 子目录下的 postgresql-control 与 mysql-control。控制目录包含实例、授权、备份或其他文件时，即使没有数据库内容目录，也会阻止清空。仅允许空目录或单个空闲、零字节、root 所有且无其他硬链接的普通 lock 文件。实际卸载器检查文件锁，SSH 预览只检查目录和文件元数据，不能证明执行时没有并发任务。 需要保留这些记录时使用保留数据卸载。
+
 任何组件清理失败、标记损坏、共享外部修改、Server 无法停止或维护入口缺失，都中止卸载并保留程序、Helper 和数据。失败前已完成的清理不会回滚，停止的 Server 也不会自动重启；修复冲突后可重试卸载，或手动启动 Server 继续维护。清理回执保存在 `server/deployment/component-cleanup.json`；完整回执与未决标记共用本次操作号。全部成功后，维护进程输出唯一一行 `cleanup-ok <SHA-256>` 作为完成凭据。卸载器核对回执原始字节、非空操作号、组件顺序和逐项结果，缺失、重复或错配均停止，不能复用上次同一清单的成功回执。校验通过后将已核对的同一份字节原子写入 Linux `/var/lib/relaxkonos-deployment/component-cleanup.json` 或 Windows `%ProgramData%\RelaxKonOS-Deployment\component-cleanup.json`（个人安装使用 `%LOCALAPPDATA%`），之后移除程序，并按原选择决定是否清空平台数据。
 
 部署行为验证可在支持用户命名空间且安装 bubblewrap 的 Linux 上运行 `python3 Tests/Deployment/retained_component_checks.py` 和 Windows 下的 `Tests/Deployment/RetainedWindowsComponentChecks.ps1`、`Tests/Deployment/ManagedWindowsCleanupChecks.ps1`；清理中止及回执验证使用 Server 测试工程的 `--managed-component-cleanup-only`。

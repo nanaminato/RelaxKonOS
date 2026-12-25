@@ -168,6 +168,27 @@ class RetainedComponentChecks(unittest.TestCase):
         self.assertNotIn("stop ", (self.root / "calls").read_text())
         self.assertTrue(self.record.is_file())
 
+    def test_database_control_state_is_not_platform_data(self):
+        for base in (self.data, self.data / "server"):
+            for name in ("postgresql-control", "mysql-control"):
+                control = base / name
+                control.mkdir(mode=0o700)
+                for item in ("state.json", "instance-" + "1" * 32 + ".json", "lock"):
+                    path = control / item
+                    path.write_bytes(b"owned")
+                    self.uninstall("--remove-data", expected=66)
+                    self.assertNotIn("stop ", (self.root / "calls").read_text())
+                    self.assertEqual(path.read_bytes(), b"owned")
+                    path.unlink()
+                (control / "lock").touch()
+                import fcntl
+                with (control / "lock").open("rb") as held:
+                    fcntl.flock(held, fcntl.LOCK_EX)
+                    self.uninstall("--remove-data", expected=66)
+                self.assertNotIn("stop ", (self.root / "calls").read_text())
+        self.uninstall("--remove-data")
+        self.assertFalse(self.data.exists())
+
     def test_granted_backup_blocks_removal_while_timer_idle(self):
         control = self.root / "var/lib/relaxkonos/postgresql-control"
         control.mkdir(mode=0o700, parents=True)

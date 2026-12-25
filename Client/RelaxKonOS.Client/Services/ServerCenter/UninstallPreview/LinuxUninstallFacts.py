@@ -99,7 +99,7 @@ def inspect(path, operation="stat", *, owner=None, limit=LIMIT):
         if operation == "stat":
             require(stat.S_ISDIR(info.st_mode) or stat.S_ISREG(info.st_mode))
             return info
-        directory = operation in ("nonempty", "instances")
+        directory = operation in ("nonempty", "instances", "database-control")
         require(stat.S_ISDIR(info.st_mode) if directory else stat.S_ISREG(info.st_mode))
         if owner is not None:
             require(info.st_uid == owner and not info.st_mode & 0o022)
@@ -114,7 +114,18 @@ def inspect(path, operation="stat", *, owner=None, limit=LIMIT):
             require(fingerprint(os.fstat(fd)) == fingerprint(info))
             if directory:
                 with os.scandir(fd) as entries:
-                    if operation == "nonempty":
+                    if operation == "database-control":
+                        content = False
+                        for entry in entries:
+                            if entry.name != "lock":
+                                content = True
+                                break
+                            lock = entry.stat(follow_symlinks=False)
+                            if not (stat.S_ISREG(lock.st_mode) and lock.st_uid == 0 and
+                                    lock.st_nlink == 1 and lock.st_size == 0):
+                                content = True
+                                break
+                    elif operation == "nonempty":
                         content = next(entries, None) is not None
                     else:
                         ids = []
@@ -392,9 +403,16 @@ def main():
             roots.extend([locations["Config"], locations["Cache"]])
             names.append("managed-mihomo")
         else:
-            names.extend(["proxy-server", "mysql", "postgresql-control/backups", "mysql-control/backups",
+            names.extend(["proxy-server", "mysql",
                           "proxy/state/proxy-server.protected", "proxy/state/proxy-server.protected.staged"])
         for root in roots:
+            if not personal:
+                for name in ("postgresql-control", "mysql-control"):
+                    try:
+                        if inspect(root + "/" + name, "database-control", owner=0):
+                            return True
+                    except FileNotFoundError:
+                        pass
             for name in names:
                 try:
                     inspect(root + "/" + name)
