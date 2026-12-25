@@ -1,7 +1,8 @@
-"""Windows PowerShell + built apphost. Execute only the preflight function, never the uninstaller."""
+"""Windows PowerShell + built apphost. Exercise preflight and invalid CLI arguments only, never the uninstaller."""
 from contextlib import contextmanager
 from pathlib import Path
 import time
+import os
 import shutil
 import sqlite3
 import subprocess
@@ -35,7 +36,6 @@ exit 0
 
 
 def verify(delete, expected):
-    import os
     env = dict(os.environ, RK_TEST_BOOTSTRAP=str(bootstrap), RK_TEST_PURGE=str(delete).lower())
     check = subprocess.run(['powershell.exe', '-NonInteractive', '-NoProfile', '-Command', script],
                            env=env, cwd=root, timeout=25)
@@ -71,6 +71,16 @@ with isolated_payload() as temporary:
         shutil.copyfile(library, target)
     server = root/'data/server'
     server.mkdir(parents=True)
+    base = [root/'server/RelaxKonOS.Server.exe', '--contentRoot', root/'server']
+    selection = ['--maintenance=remove-managed-components', '--maintenanceDataRoot', root/'data']
+    environment = dict(os.environ, DOTNET_ENVIRONMENT='Production', maintenance='remove-managed-components',
+                       maintenanceComponents='mihomo', maintenanceDataRoot=str(root/'unselected'))
+    for options in ([], selection, [*selection, '--maintenanceComponents', ''],
+                    [*selection, '--maintenanceComponents', 'mihomo,'],
+                    [*selection, '--maintenanceComponents', 'mihomo', '--maintenanceComponents', 'mihomo']):
+        probe = subprocess.run([*base, *options], cwd=root, env=environment, capture_output=True, timeout=15)
+        assert probe.returncode == 64 and not (root/'unselected').exists() and not list(server.iterdir())
+    print('PASS isolated Windows apphost refused ambient, omitted, empty, malformed and repeated selections')
     verify(True, 66)
     database = server/'relaxkonos.db'
     assert not database.exists()

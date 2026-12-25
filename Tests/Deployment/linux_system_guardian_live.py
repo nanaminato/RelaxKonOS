@@ -84,6 +84,21 @@ secret = dict(line.split('=', 1) for line in Path('/etc/relaxkonos/guardian.env'
 print('PASS release installation and independent systemd Agent')
 health_cli = program/'current/server/RelaxKonOS.Server'
 env_file = Path('/etc/relaxkonos/server.env')
+# Only the private boot may exercise the privileged maintenance CLI.
+receipt_path = data/'server/deployment/component-cleanup.json'
+outside = Path('/run/unselected-cleanup')
+assert not receipt_path.exists() and not outside.exists()
+env = dict(PATH='/usr/bin:/bin', DOTNET_ENVIRONMENT='Production', maintenanceComponents='frp',
+           maintenanceDataRoot=str(outside), maintenance='remove-managed-components')
+base = [health_cli, '--contentRoot', health_cli.parent]
+selection = ['--maintenance=remove-managed-components', '--maintenanceDataRoot', data]
+for args in ([], selection, [*selection, '--maintenanceComponents', ''],
+             [*selection, '--maintenanceComponents', 'frp,'],
+             [*selection, '--maintenanceComponents', 'frp', '--maintenanceComponents', 'nginx']):
+    result = subprocess.run([*base, *args], env=env, timeout=15, capture_output=True)
+    assert result.returncode == 64 and not receipt_path.exists() and not outside.exists(), result.returncode
+    assert pid('server') == core and pid('guardian') == agent
+print('PASS ambient, omitted, empty, malformed and repeated cleanup selections rejected before host startup')
 bad_file = Path('/run/unselected-guardian.env')
 bad_file.write_text('GuardianAgent__Enabled=false\n')
 try:
@@ -177,6 +192,12 @@ for purge in (False, True):
     print('PASS reattach running workload and Agent, purge =', purge)
 request('stop', workloadId='clock')
 request('delete', workloadId='clock')
-remove('--remove-data')
+# No managed runtime is installed. Only the explicitly selected footprint check should run.
+os.environ.update(maintenanceComponents='frp', maintenanceDataRoot=str(outside))
+remove('--remove-data', '--remove-components', 'mihomo')
+receipt = json.loads(Path('/var/lib/relaxkonos-deployment/component-cleanup.json').read_bytes())
+item, = receipt['Components']
+assert receipt['Succeeded'] and item['Component'] == 'mihomo' and item['Succeeded'] and not outside.exists()
+print('PASS explicit Mihomo footprint check only, no ambient FRP or data root override')
 assert not data.exists() and not program.exists() and not marker.exists()
 print('PASS independent system Guardian')
