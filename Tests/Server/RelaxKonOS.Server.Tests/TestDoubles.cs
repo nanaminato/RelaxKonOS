@@ -402,11 +402,17 @@ sealed class RecordingDockerEngineHostController : IDockerEngineHostController
     public bool IsSupported { get; set; } = true;
     public bool Succeed { get; set; } = true;
 
-    public Task<DockerEngineHostCommandResult> ApplyAsync(DockerEngineAction action, CancellationToken cancellationToken = default)
+    public DockerDaemonObservation Sample { get; set; } = new(false, true, new string('a', 64));
+    public Task<DockerDaemonObservation?> ObserveAsync(CancellationToken cancellationToken) =>
+        Task.FromResult<DockerDaemonObservation?>(Sample);
+
+    public Task<DockerEngineHostCommandResult> ApplyAsync(DockerEngineAction action, DockerDaemonObservation expected, CancellationToken cancellationToken = default)
     {
+        TestAssert.Assert(expected == Sample, "Host received a different service instance.");
         Requests.Add(action);
+        if (Succeed) Sample = new(action != DockerEngineAction.Stop, true, new string('b', 64));
         return Task.FromResult(Succeed
-            ? new DockerEngineHostCommandResult(true, string.Empty)
+            ? new DockerEngineHostCommandResult(true, string.Empty, Sample)
             : new DockerEngineHostCommandResult(false, DockerEngineProblem.ActionFailed));
     }
 }

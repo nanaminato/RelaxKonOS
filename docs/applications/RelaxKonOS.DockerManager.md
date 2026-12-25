@@ -245,7 +245,8 @@ IDockerEngineService ── IDockerRuntimeInstaller ── IDockerComposeService
 | GET | `/api/v1.0/docker/volume-changes/operations/{operationId}` | manage | 同设备按原操作号回查 |
 | GET | `/api/v1.0/docker/events` | `server.docker.read` | 过滤后的事件和审计只读流 |
 | GET/PUT/DELETE | `/api/v1.0/docker/proxy` | read/manage | 读取、写入、移除守护进程层与构建层代理；写操作返回完整状态，被拒绝时返回稳定问题码 |
-| POST | `/api/v1.0/docker/engine/{action}` | `server.docker.manage` | 启动/停止/重启整机 Docker 引擎；`stop`/`restart` 必须带 `confirmed`，返回操作后的引擎状态 |
+| POST | `/api/v1.0/docker/engine-changes/review` 和 `/apply` | `server.docker.manage` | 整机引擎实例的短期评审与确认 |
+| GET | `/api/v1.0/docker/engine-changes/operations/{operationId}` | `server.docker.manage` | 读取原操作回执，不重执行 |
 
 长任务（拉取、构建、部署、导入导出、安装）返回 `OperationId`，以通用 SignalR 任务通道推送阶段、百分比、可本地化消息键和终态。日志与终端必须设置最大帧、速率限制、取消和断连清理；浏览器/客户端不保留 raw Docker stream。
 
@@ -360,7 +361,7 @@ Docker Engine 仍是容器、镜像、卷、网络和运行状态的数据来源
 
 ### 3.6 引擎生命周期控制
 
-Docker 引擎是整机资源，控制它中断的是**本机所有容器**，因此与独立容器的 `/container-changes/apply` 分开，独立为 `/docker/engine/{action}`，并要求 `server.docker.manage`：
+引擎启停与重启影响宿主上的全部容器。管理端通过 /docker/engine-changes/review 取得当前服务实例的评审。评审绑定主机、用户、工作区、设备、应用、会话、本地端点、操作号、动作及实例修订，最多有效五分钟。评审和回查不连接 Engine。Core 重启后未提交的评审失效。
 
 | 动作 | Linux（原生守护进程） | Windows（Docker Desktop） |
 |---|---|---|
@@ -368,12 +369,12 @@ Docker 引擎是整机资源，控制它中断的是**本机所有容器**，因
 | `stop` | `systemctl stop docker.service`，使用专用激活套接字时同一事务停止 `docker.socket`。在 OpenRC/SysV 上执行固定的 Docker 服务动作 | `docker desktop stop` |
 | `restart` | `systemctl restart docker.service`；在 OpenRC/SysV 上执行固定的 Docker 服务动作 | `docker desktop restart` |
 
-- 客户端明确提交 confirmed 和 stopActivationSocket。只接受 stop 时后者为真，其他动作必须为假。缺少任一字段或范围不符时返回 400，动作本身的确认由模块检查。启停前核对 CLI 选中的本机端点，拒绝把远端上下文的操作转给本机。
+- 评审必须包含 action 和 stopActivationSocket。只有 stop 要求后者为真。提交原评审和 confirmed=true。CLI 指向非本机端点、实例或会话变化时拒绝。Windows 按当前会话中 Docker Desktop 后端进程及启动时间核对，无法区分会话时拒绝。
 - **Linux init 识别**：控制路径先确认 systemd 运行时存在；没有 systemd 时依次使用固定的 OpenRC、`/etc/init.d/docker` 或 SysV `service docker` 入口。Docker 首次安装仍仅支持文档列出的 Ubuntu + systemd 路径，但已运行的原生 Docker 引擎不应因 init 系统不同而被误报为平台不支持。
 - systemd 路径串行执行固定服务动作。只接受已加载且无需重载、没有排队任务的 docker.service。运行时核对主进程、/usr/bin/dockerd 和 InvocationID。只有服务要求 docker.socket、套接字仅触发该服务且监听 /run/docker.sock 时才会联动。未使用激活套接字的服务仅操作自身。其他触发关系、非标准程序位置或状态不明均拒绝。启动和重启后要求新服务实例运行，停止后要求服务不再运行且专用套接字不再监听。前后核对单元路径、覆盖文件路径和启动策略。Helper 在动作前重新读取本次启动标识、服务实例及服务和套接字状态变更时间，修订不一致则拒绝。OpenRC/SysV 通过固定入口、唯一 dockerd 进程、标准 PID 文件和进程启动时间复核运行实例。无法证明状态时拒绝。观察不连接 Docker API。外部管理程序仍能在最终检查与命令之间改变状态。
 - **不改变开机策略**：这些动作不会 `enable`/`disable` 单元，也不会改动宿主上的任何配置文件，仅改变当前运行状态。
-- **确认语义**：`stop` 与 `restart` 必须带 `Confirmed`，否则返回 `docker.engine.problem.confirmation_required` 且不触碰宿主；`start` 不需要确认（它不中断任何东西）。客户端在点击后先弹确认对话框。
-- **返回操作后状态**：桌面只在已观察到 docker.unavailable 时允许启动，权限不足、未安装或读取超时不能充当停机证据。刷新使先前的确认失效。派发前再次核对会话、权限和版本、系统及架构等状态。成功回执必须带动作后的状态并与刷新读数一致，启动与重启要求引擎可达，停止要求 docker.unavailable。结果不一致、读取失败或回执丢失时提示先核实，不重发。这些状态不包含进程身份，不能证明原生服务换代或排除同版本替换，尚无服务端持久评审回执。
+- 桌面仅在状态为 `docker.unavailable` 时允许用户点击启动。停止与重启在取得评审后弹出确认框。提交前重新核对权限与状态。收到同号 verified 回执后还要刷新，启动或重启要求引擎可用，停止要求 `docker.unavailable`。传输失败时只按原号查询。
+- SQLite 先保留全机唯一未决记录，执行确认与最终观察分开加密落盘。重启后仅在已持久保存的动作确认与当前实例修订相符时结案。没有确认、观察矛盾或状态未知的记录继续阻止新动作、其他受审资源写入、模块停用和平台清空。相同操作号和原评审返回已有回执，换意图拒绝。此锁不覆盖外部管理员、引擎代理设置及应用部署。
 - **与安装流程的区别**：`DockerEngineInstall` 只负责首次安装与权限授予，安装后需要重启的是 RelaxKonOS Server 自身（见 `docker.access_restart_required`），不是引擎；本节的三个动作不涉及安装。
 
 客户端结果约定沿用 Docker Manager 既有的“HTTP 200 + 结果 DTO”风格：状态对象同时携带两层结果、守护进程自报的有效值与问题码；仅当偏好本身不合法（`DockerProxyValidationException`）时返回 `400` 与 ProblemDetails，客户端读取其中的 `problemCode` 并本地化，未映射的码原样显示而不是被吞掉。

@@ -687,5 +687,5 @@ public sealed record DockerDaemonCommand(
 
 public sealed record DockerDaemonObservation(
     [property: JsonRequired] bool Running,
-    [property: JsonRequired] bool ActivationSocket,
+    [property: JsonRequired] bool SocketActive,
     [property: JsonRequired] string Revision);

@@ -6,7 +6,7 @@ using RelaxKonOS.ServerModule.Docker.Contracts;
 namespace RelaxKonOS.Server.Docker;
 
 /// <summary>Host-level outcome of an engine lifecycle command. The problem code is a localization key.</summary>
-public sealed record DockerEngineHostCommandResult(bool Success, string ProblemCode);
+public sealed record DockerEngineHostCommandResult(bool Success, string ProblemCode, DockerDaemonObservation? Observed = null);
 
 /// <summary>
 /// Owns the platform mechanism for starting, stopping, and restarting the Docker engine. It mirrors
@@ -20,8 +20,9 @@ public interface IDockerEngineHostController
     string Platform { get; }
     /// <summary>Whether this host has a mechanism for controlling the engine at all.</summary>
     bool IsSupported { get; }
+    Task<DockerDaemonObservation?> ObserveAsync(CancellationToken cancellationToken);
     /// <summary>Runs the command. The caller owns confirmation, because it kills running containers.</summary>
-    Task<DockerEngineHostCommandResult> ApplyAsync(DockerEngineAction action, CancellationToken cancellationToken = default);
+    Task<DockerEngineHostCommandResult> ApplyAsync(DockerEngineAction action, DockerDaemonObservation expected, CancellationToken cancellationToken = default);
 }
 
 public sealed class DockerEngineHostController(IPrivilegedOperationTransport transport, ILogger<DockerEngineHostController> logger)
@@ -31,10 +32,47 @@ public sealed class DockerEngineHostController(IPrivilegedOperationTransport tra
 
     public bool IsSupported => OperatingSystem.IsLinux() || OperatingSystem.IsWindows();
 
-    public async Task<DockerEngineHostCommandResult> ApplyAsync(DockerEngineAction action, CancellationToken cancellationToken = default)
+    public async Task<DockerDaemonObservation?> ObserveAsync(CancellationToken cancellationToken)
     {
-        if (OperatingSystem.IsLinux()) return await ApplyLinuxAsync(action, cancellationToken);
-        if (OperatingSystem.IsWindows()) return await ApplyDesktopAsync(action, cancellationToken);
+        cancellationToken.ThrowIfCancellationRequested();
+        if (OperatingSystem.IsLinux())
+        {
+            var result = await transport.ExecuteAsync(new(PrivilegedOperationKind.DockerEngineServiceObservation), cancellationToken);
+            return result.Success && result.DockerDaemon is { Revision.Length: 64 } facts ? facts : null;
+        }
+        if (!OperatingSystem.IsWindows()) return null;
+        // Docker Desktop may have multiple backend processes. A different session or any
+        // unreadable process prevents an unambiguous lifecycle review.
+        using var self = System.Diagnostics.Process.GetCurrentProcess();
+        var backends = System.Diagnostics.Process.GetProcessesByName("com.docker.backend");
+        try
+        {
+            if (backends.Any(p => p.SessionId != self.SessionId || p.HasExited)) return null;
+            var revision = DockerChangeProof<DockerEngineChange>.Hash(new
+            {
+                Platform, self.SessionId,
+                Processes = backends.OrderBy(p => p.Id).Select(p => new { p.Id, Start = p.StartTime.ToUniversalTime() }).ToArray()
+            });
+            return new(backends.Length > 0, false, revision);
+        }
+        catch (Exception e) when (e is InvalidOperationException or System.ComponentModel.Win32Exception) { return null; }
+        finally { foreach (var process in backends) process.Dispose(); }
+    }
+
+    public async Task<DockerEngineHostCommandResult> ApplyAsync(DockerEngineAction action, DockerDaemonObservation expected, CancellationToken cancellationToken = default)
+    {
+        if (expected.Running == (action == DockerEngineAction.Start))
+            return new(false, "docker.resources.facts_changed");
+        if (OperatingSystem.IsLinux()) return await ApplyLinuxAsync(action, expected, cancellationToken);
+        if (OperatingSystem.IsWindows())
+        {
+            if (await ObserveAsync(cancellationToken) != expected) return new(false, "docker.resources.facts_changed");
+            var result = await ApplyDesktopAsync(action, cancellationToken);
+            if (!result.Success) return result;
+            var after = await ObserveAsync(cancellationToken);
+            return after != null && after.Revision != expected.Revision && after.Running == (action != DockerEngineAction.Stop)
+                ? result with { Observed = after } : new(false, DockerEngineProblem.DesktopCommandFailed);
+        }
         return new DockerEngineHostCommandResult(false, DockerEngineProblem.PlatformUnsupported);
     }
 
@@ -42,7 +80,7 @@ public sealed class DockerEngineHostController(IPrivilegedOperationTransport tra
     /// The unit name is a Helper constant, so the request carries only the action and the observed revision. The Helper does
     /// not enable or disable the unit, which leaves the host's boot policy untouched.
     /// </summary>
-    private async Task<DockerEngineHostCommandResult> ApplyLinuxAsync(DockerEngineAction action, CancellationToken cancellationToken)
+    private async Task<DockerEngineHostCommandResult> ApplyLinuxAsync(DockerEngineAction action, DockerDaemonObservation facts, CancellationToken cancellationToken)
     {
         var requested = action switch
         {
@@ -51,18 +89,15 @@ public sealed class DockerEngineHostController(IPrivilegedOperationTransport tra
             DockerEngineAction.Restart => PrivilegedServiceAction.Restart,
             _ => throw new ArgumentOutOfRangeException(nameof(action)),
         };
-        var result = await transport.ExecuteAsync(new(PrivilegedOperationKind.DockerEngineServiceObservation), cancellationToken);
-        if (result.Success && result.DockerDaemon is { Revision.Length: 64 } facts)
-        {
-            result = await transport.ExecuteAsync(new(PrivilegedOperationKind.DockerEngineServiceAction,
-                DockerServiceAction: new(requested, action == DockerEngineAction.Stop, facts.Revision)), cancellationToken);
-            if (result.Success && result.DockerDaemon is { Revision.Length: 64 } after &&
-                after.Revision != facts.Revision && after.Running == (action != DockerEngineAction.Stop))
-                return new(true, string.Empty);
-        }
+        var result = await transport.ExecuteAsync(new(PrivilegedOperationKind.DockerEngineServiceAction,
+            DockerServiceAction: new(requested, action == DockerEngineAction.Stop, facts.Revision)), cancellationToken);
+        if (result.Success && result.DockerDaemon is { Revision.Length: 64 } after &&
+            after.Revision != facts.Revision && after.Running == (action != DockerEngineAction.Stop))
+            return new(true, string.Empty, after);
         logger.LogWarning("Docker engine service action failed. ProblemCode={ProblemCode}", result.ProblemCode);
         return new DockerEngineHostCommandResult(false, result.ProblemCode switch
         {
+            PrivilegedProblemCode.PlanChanged or PrivilegedProblemCode.ResourceNotAllowed => "docker.resources.facts_changed",
             PrivilegedProblemCode.UnsupportedOperation => DockerEngineProblem.PlatformUnsupported,
             PrivilegedProblemCode.HelperUnavailable => DockerEngineProblem.HelperUnavailable,
             PrivilegedProblemCode.AccessDenied => DockerEngineProblem.HelperUnavailable,

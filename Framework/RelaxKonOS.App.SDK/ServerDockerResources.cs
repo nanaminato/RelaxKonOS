@@ -10,9 +10,9 @@ public sealed class ComposeAuthorizationException(Exception? inner = null)
 public interface IServerDockerResources
 {
     Task<DockerProxyStatusDto> GetProxyStatusAsync(CancellationToken cancellationToken = default);
-    /// <summary>Stops and restarts require explicit operator confirmation.</summary>
-    Task<DockerEngineControlResult> ApplyEngineActionAsync(DockerEngineAction action, bool confirmed,
-        CancellationToken cancellationToken = default);
+    Task<DockerChangeReview<DockerEngineChange>> ReviewEngineChangeAsync(DockerEngineChange request, CancellationToken cancellationToken = default);
+    Task<DockerChangeReceipt> ApplyEngineChangeAsync(DockerChangeCommit<DockerEngineChange> request, CancellationToken cancellationToken = default);
+    Task<DockerChangeReceipt> GetEngineOperationAsync(Guid operationId, CancellationToken cancellationToken = default);
     Task<ComposeSourceReference> SelectComposeSourceAsync(SelectComposeSource request, CancellationToken cancellationToken = default);
     Task<ComposeReceipt> ApplyReviewedComposeAsync(ApplyReviewedCompose request, CancellationToken cancellationToken = default);
     Task<ComposeReceipt> GetReviewedComposeOperationAsync(Guid operationId, CancellationToken cancellationToken = default);

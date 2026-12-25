@@ -12,8 +12,9 @@ public static class DockerApiRoutes
     public const string ComposeReview = $"/{V1}/docker/compose/review";
     public const string Inventory = $"/{V1}/docker/inventory";
     public const string Status = $"/{V1}/docker/status";
-    /// <summary>Host-wide engine lifecycle action; <c>{action}</c> is a DockerEngineAction segment.</summary>
-    public const string EngineAction = $"/{V1}/docker/engine/{{action}}";
+    public const string EngineReview = $"/{V1}/docker/engine-changes/review";
+    public const string EngineApply = $"/{V1}/docker/engine-changes/apply";
+    public const string EngineOperation = $"/{V1}/docker/engine-changes/operations/{{operationId:guid}}";
     public const string Containers = $"/{V1}/docker/containers";
     public const string ContainerById = $"/{V1}/docker/containers/{{id}}";
     public const string ContainerReview = $"/{V1}/docker/container-changes/review";

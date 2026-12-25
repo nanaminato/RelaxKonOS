@@ -77,11 +77,15 @@ internal sealed class ServerDockerResourcesCapability(AppId appId, IAppPermissio
     public Task<DockerProxyStatusDto> GetProxyStatusAsync(CancellationToken cancellationToken) =>
         ReadAsync(client.GetProxyStatusAsync, cancellationToken);
 
-    public Task<DockerEngineControlResult> ApplyEngineActionAsync(DockerEngineAction action, bool confirmed, CancellationToken cancellationToken) =>
-        ExecuteAsync(() => action is DockerEngineAction.Stop or DockerEngineAction.Restart && !confirmed
-            ? Task.FromResult(new DockerEngineControlResult(false, "docker.engine.problem.confirmation_required", null))
-            : client.ApplyEngineActionAsync(action, confirmed, cancellationToken),
-            CoreAppPermissions.ServerDockerManage, cancellationToken);
+    public Task<DockerChangeReview<DockerEngineChange>> ReviewEngineChangeAsync(DockerEngineChange request, CancellationToken cancellationToken) =>
+        ExecuteAsync(() => client.ReviewEngineChangeAsync(request, cancellationToken), CoreAppPermissions.ServerDockerManage, cancellationToken);
+
+    public Task<DockerChangeReceipt> ApplyEngineChangeAsync(DockerChangeCommit<DockerEngineChange> request, CancellationToken cancellationToken) =>
+        ExecuteAsync(() => request.Confirmed ? client.ApplyEngineChangeAsync(request, cancellationToken)
+            : Task.FromResult(new DockerChangeReceipt(request.Review.OperationId, "refused", false, "docker.engine.problem.confirmation_required")), CoreAppPermissions.ServerDockerManage, cancellationToken);
+
+    public Task<DockerChangeReceipt> GetEngineOperationAsync(Guid operationId, CancellationToken cancellationToken) =>
+        ExecuteAsync(() => client.GetEngineOperationAsync(operationId, cancellationToken), CoreAppPermissions.ServerDockerManage, cancellationToken);
 
     public Task<IReadOnlyList<ImageMirrorDto>> ListAsync(CancellationToken cancellationToken) =>
         ReadAsync(mirrors.ListAsync, cancellationToken);

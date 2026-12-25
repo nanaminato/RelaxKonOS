@@ -88,6 +88,7 @@ internal static class DockerComposeHttpChecks
         app.MapDockerEndpoints();
         app.MapDockerProxyEndpoints();
         app.MapDockerImageExport((_, _) => throw new InvalidOperationException("Unauthorized image export"));
+        app.MapDockerEngineChanges((_, _) => throw new InvalidOperationException("Unauthorized service observation"));
         app.MapDockerChanges((_, _) => throw new InvalidOperationException("Unauthorized container inspection"));
         await app.StartAsync(ct);
         using var http = new HttpClient(new SocketsHttpHandler { UseProxy = false }) { BaseAddress = new Uri(app.Services.GetRequiredService<IServer>()
@@ -103,7 +104,8 @@ internal static class DockerComposeHttpChecks
         http.DefaultRequestHeaders.Remove("X-Test-Role");
         http.DefaultRequestHeaders.Add("X-Test-Role", "observer");
         foreach (var route in new[] {
-            "POST engine/restart", "POST container-creations/review", "POST container-creations/apply",
+            "POST engine-changes/review", "POST engine-changes/apply", "GET engine-changes/operations/" + Guid.NewGuid(),
+            "POST container-creations/review", "POST container-creations/apply",
             "GET container-creations/operations/" + Guid.NewGuid(), "POST container-changes/review", "POST container-changes/apply",
             "GET container-changes/operations/" + Guid.NewGuid(),
             "POST image-pulls/review", "POST image-pulls/apply", "GET image-pulls/operations/" + Guid.NewGuid(),
@@ -124,6 +126,8 @@ internal static class DockerComposeHttpChecks
                 "Observer reached a privileged Docker endpoint: " + route);
         }
 
+        using (var direct = await http.PostAsync("engine/restart", null, ct))
+            TestAssert.Assert(direct.StatusCode == HttpStatusCode.NotFound, "Direct engine command remains reachable");
         using (var removedExport = await http.GetAsync("images/id/export", ct))
             TestAssert.Assert(removedExport.StatusCode == HttpStatusCode.NotFound, "Direct archive export remains reachable");
         using (var removed = await http.DeleteAsync("networks/id?confirmed=true", ct))

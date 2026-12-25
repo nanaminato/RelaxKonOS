@@ -31,6 +31,11 @@ internal static class DockerChangeEndpoints
             DockerApiRoutes.NetworkApply, DockerApiRoutes.NetworkOperation);
     }
 
+    internal static void MapDockerEngineChanges(this IEndpointRouteBuilder routes,
+        Func<ObservationScope, CancellationToken, Task<DockerReadGrant?>> authorize) =>
+        MapChanges<DockerEngineChange, DockerEngineSnapshot>(routes, authorize, DockerApiRoutes.EngineReview,
+            DockerApiRoutes.EngineApply, DockerApiRoutes.EngineOperation);
+
     private static void MapChanges<TChange, TSnapshot>(IEndpointRouteBuilder routes,
         Func<ObservationScope, CancellationToken, Task<DockerReadGrant?>> authorize,
         string reviewRoute, string applyRoute, string operationRoute)
@@ -74,7 +79,7 @@ internal static class DockerChangeEndpoints
                 {
                     var receipt = await journal.FindAsync(grant, id, ct);
                     if (receipt?.Phase == "acknowledged")
-                        receipt = await VerifyAcknowledgedAsync(journal, grant, receipt, Current, clock, ct);
+                        receipt = await VerifyAcknowledgedAsync(journal, grant, receipt, Current, clock, services, ct);
                     if (!await Current(ct)) return Results.Forbid();
                     return receipt == null ? Results.NotFound() : Results.Ok(receipt.Receipt);
                 }
@@ -90,6 +95,7 @@ internal static class DockerChangeEndpoints
                 }
 
                 using var engine = LocalDockerInventoryReader.Open(grant.Endpoint);
+                if (change is DockerEngineChange) engine.Lifecycle = services.GetRequiredService<DockerEngineControlService>();
                 if (change is DockerImageImport import)
                 {
                     engine.ImportArchive = DockerImportArchive.Read(import.ImageId, import.ContentBase64,
@@ -124,7 +130,12 @@ internal static class DockerChangeEndpoints
                 bool Unchanged(TSnapshot? current) => before is ImagePullSnapshot
                     ? before.Revision == current?.Revision : before.Equals(current);
                 var phase = "refused";
-                using var budget = new CancellationTokenSource(before is ImagePullSnapshot ? TimeSpan.FromMinutes(15) : TimeSpan.FromSeconds(50));
+                using var budget = new CancellationTokenSource(before switch
+                {
+                    ImagePullSnapshot => TimeSpan.FromMinutes(15),
+                    DockerEngineSnapshot => TimeSpan.FromMinutes(4),
+                    _ => TimeSpan.FromSeconds(50)
+                });
                 var token = budget.Token;
                 try
                 {
@@ -167,7 +178,7 @@ internal static class DockerChangeEndpoints
     // cannot be inferred from the current state, even if another operator reached the target.
     private static async Task<DockerChangeRecord<TChange, TSnapshot>> VerifyAcknowledgedAsync<TChange, TSnapshot>(
         DockerChangeJournal<TChange, TSnapshot> journal, DockerReadGrant grant, DockerChangeRecord<TChange, TSnapshot> prior,
-        Func<CancellationToken, Task<bool>> current, TimeProvider clock, CancellationToken ct)
+        Func<CancellationToken, Task<bool>> current, TimeProvider clock, IServiceProvider services, CancellationToken ct)
         where TChange : class
         where TSnapshot : class, IDockerChangeSnapshot<TChange, TSnapshot>
     {
@@ -179,6 +190,7 @@ internal static class DockerChangeEndpoints
         try
         {
             using var engine = LocalDockerInventoryReader.Open(grant.Endpoint);
+            if (record.Before is DockerEngineSnapshot) engine.Lifecycle = services.GetRequiredService<DockerEngineControlService>();
             if (record.Before is ImagePullSnapshot pull) engine.PullTarget = pull.Target;
             if (!record.CanVerify(await TSnapshot.InspectAsync(engine, grant, record.Change, ct))) return record;
         }

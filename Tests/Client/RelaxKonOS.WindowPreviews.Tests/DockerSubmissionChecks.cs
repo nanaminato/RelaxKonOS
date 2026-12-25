@@ -799,13 +799,19 @@ public class DockerSubmissionStub : DispatchProxy
             Submissions++;
             return Pending.Task;
         }
-        if (method.Name == "ApplyEngineActionAsync")
+        if (method.Name == "ReviewEngineChangeAsync")
+            return Task.FromResult(new DockerChangeReview<DockerEngineChange>(Guid.NewGuid(), (DockerEngineChange)args![0]!,
+                new string('a', 64), DateTimeOffset.UtcNow.AddMinutes(3).ToUnixTimeSeconds(), new string('B', 64)));
+        if (method.Name == "ApplyEngineChangeAsync")
         {
-            EngineWrites.Add(((DockerEngineAction)args![0]!, (bool)args[1]!));
+            var command = (DockerChangeCommit<DockerEngineChange>)args![0]!;
+            if (!DockerEngineActionRoutes.TryParse(command.Review.Change.Action, out var engineAction) ||
+                command.Review.Change.StopActivationSocket != (engineAction == DockerEngineAction.Stop))
+                throw new InvalidOperationException();
+            EngineWrites.Add((engineAction, command.Confirmed));
             EngineAvailable = EngineWrites.Last().Action != DockerEngineAction.Stop;
-            var status = Status();
             AfterEngineAction?.Invoke();
-            return Task.FromResult(new DockerEngineControlResult(true, "", status));
+            return Task.FromResult(new DockerChangeReceipt(command.Review.OperationId, "verified", true, ""));
         }
         if (method.Name == "GetStatusAsync")
         {

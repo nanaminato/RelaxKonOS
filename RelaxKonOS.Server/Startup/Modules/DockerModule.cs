@@ -36,6 +36,7 @@ internal class DockerModule : IServerModule, IServerModuleDeactivationGuard, ISe
     {
         builder.Services.TryAddSingleton(TimeProvider.System);
         builder.Services.AddSingleton<ComposeDeploymentJournal>();
+        builder.Services.AddSingleton<DockerChangeJournal<DockerEngineChange, DockerEngineSnapshot>>();
         builder.Services.AddSingleton<DockerChangeJournal<DockerImageRemoval, ImageSnapshot>>();
         builder.Services.AddSingleton<DockerChangeJournal<DockerImageImport, ImageImportSnapshot>>();
         builder.Services.AddSingleton<DockerChangeJournal<DockerImageOperationRequest, ImagePullSnapshot>>();
@@ -84,7 +85,7 @@ internal class DockerModule : IServerModule, IServerModuleDeactivationGuard, ISe
         // Engine lifecycle control reuses the same platform split as the proxy configurator: a systemd
         // unit driven through the privileged Helper, or the Docker Desktop CLI.
         builder.Services.AddSingleton<RelaxKonOS.Server.Docker.IDockerEngineHostController, RelaxKonOS.Server.Docker.DockerEngineHostController>();
-        builder.Services.AddSingleton<IDockerEngineControlService>(services => new DockerEngineControlService(
+        builder.Services.AddSingleton<DockerEngineControlService>(services => new DockerEngineControlService(
             services.GetRequiredService<IDockerEngineHostController>(), services.GetRequiredService<IDockerEngineService>(),
             services.GetRequiredService<ILogger<DockerEngineControlService>>()) { Execution = Execution });
     }
@@ -147,6 +148,8 @@ internal class DockerModule : IServerModule, IServerModuleDeactivationGuard, ISe
         Task<DockerReadGrant?> Authorize(Observations.ObservationScope scope, CancellationToken ct) =>
             LocalDockerInventoryReader.AuthorizeAsync(endpoints.ServiceProvider.GetRequiredService<IDockerEngineService>(), scope, ct);
         native.MapDockerChanges(Authorize);
+        native.MapDockerEngineChanges((scope, ct) => LocalDockerInventoryReader.AuthorizeServiceAsync(
+            endpoints.ServiceProvider.GetRequiredService<IDockerEngineService>(), scope, ct));
         native.MapDockerImageExport(Authorize);
         native.MapDockerInventory(Authorize, LocalDockerInventoryReader.ObserveAsync);
         native.MapDockerSourceReview(Authorize, LocalDockerInventoryReader.ObserveAsync);

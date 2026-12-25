@@ -40,13 +40,9 @@ public static class DockerEngineActionRoutes
     }
 }
 
-/// <summary>
-/// Request for an engine lifecycle action. <see cref="Confirmed"/> is mandatory for
-/// <see cref="DockerEngineAction.Stop"/> and <see cref="DockerEngineAction.Restart"/>, because
-/// those interrupt every running container on the machine.
-/// </summary>
-public sealed record DockerEngineActionRequest(
-    [property: System.Text.Json.Serialization.JsonRequired] bool Confirmed,
+/// <summary>Explicitly scope the stop to include the dedicated activation socket when present.</summary>
+public sealed record DockerEngineChange(
+    [property: System.Text.Json.Serialization.JsonRequired] string Action,
     [property: System.Text.Json.Serialization.JsonRequired] bool StopActivationSocket);
 
 /// <summary>
@@ -54,4 +50,7 @@ public sealed record DockerEngineActionRequest(
 /// caller learns whether the engine actually came back without issuing a second request.
 /// <see cref="Status"/> is null when the action was rejected before it reached the host.
 /// </summary>
-public sealed record DockerEngineControlResult(bool Success, string ProblemCode, DockerStatusDto? Status);
+public sealed record DockerEngineControlResult(bool Success, string ProblemCode, DockerStatusDto? Status)
+{
+    public string? AcknowledgedRevision { get; init; }
+}

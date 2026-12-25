@@ -731,8 +731,21 @@ def engine_lifecycle():
         output = subprocess.check_output(['systemctl', 'show', name, '--all', '-p', fields], text=True)
         return dict(line.split('=', 1) for line in output.splitlines())
 
-    def control(action, confirmed=True):
-        return api('docker/engine/' + action, dict(confirmed=confirmed, stopActivationSocket=action == 'stop'))
+    global core
+    path = 'docker/engine-changes/'
+
+    def prepare(action, expected=200):
+        return api(path+'review', dict(action=action, stopActivationSocket=action == 'stop'), expected=expected)
+
+    def control(action):
+        proof = prepare(action)
+        result = api(path+'apply', dict(review=proof, confirmed=True))
+        if not result['success']:
+            print("action phase", action, result['phase'], result['problemCode'], api(path+'operations/'+proof['operationId'])['phase'])
+            print(unit('docker.service'), unit('docker.socket'))
+        assert result['operationId'] == proof['operationId'] and result['phase'] == 'verified' and result['success']
+        assert api(path+'operations/'+proof['operationId']) == result
+        return result
 
     def running():
         assert docker('info', '--format', '{{.DockerRootDir}}') == '/var/lib/rk-docker'
@@ -746,22 +759,58 @@ def engine_lifecycle():
     api('docker/installation/plan', expected=404)
     api('docker/installation/plan', dict(confirmed=False), expected=404)
     api('docker/installation/execute', dict(confirmed=False), expected=404)
-    api('docker/engine/stop', dict(confirmed=True), expected=400)
-    api('docker/engine/start', dict(stopActivationSocket=False), expected=400)
-    api('docker/engine/stop', dict(confirmed=True, stopActivationSocket=False), expected=400)
-    api('docker/engine/restart', dict(confirmed=True, stopActivationSocket=True), expected=400)
-    assert not control('stop', False)['success'] and not control('restart', False)['success']
+    api('docker/engine/stop', dict(confirmed=True, stopActivationSocket=True), expected=404)
+    api(path+'review', dict(action='stop'), expected=400)
+    api(path+'review', dict(action='stop', stopActivationSocket=False), expected=400)
+    api(path+'review', dict(action='restart', stopActivationSocket=True), expected=400)
+    prepare('start', expected=409)
+    stale = prepare('stop')
+    api(path+'apply', dict(review=stale, confirmed=False), expected=400)
+    api(path+'apply', dict(review=dict(stale, change=dict(action='restart', stopActivationSocket=False)), confirmed=True), expected=409)
     assert running() == first and unit('docker.socket') == activation
-    print('PASS obsolete, mismatched and unconfirmed requests rejected without interruption')
-    restart = control('restart')
-    assert restart['success'] and restart['status']['isAvailable'], restart['problemCode']
+    subprocess.run(['systemctl', 'restart', 'docker.service'], check=True, timeout=35)
+    first = running()
+    api(path+'apply', dict(review=stale, confirmed=True), expected=409)
+    api(path+'operations/'+stale['operationId'], expected=404)
+    assert running() == first
+    print('PASS retired route, scope mismatch, missing confirmation, tampering and stale service refused')
+    proof = prepare('restart')
+    original = dict(review=proof, confirmed=True)
+    query = path+'operations/'+proof['operationId']
+    with sqlite3.connect(data/'relaxkonos.db') as db:
+        db.execute("INSERT INTO docker_network_operations VALUES ('fixture','test','test',1,randomblob(32))")
+        db.commit()
+        api(path+'apply', original, expected=409)
+        assert running() == first
+        db.execute("DELETE FROM docker_network_operations WHERE operation_id='fixture'")
+        db.execute("""CREATE TRIGGER block_engine BEFORE UPDATE ON docker_engine_operations
+                      WHEN NEW.pending=0 BEGIN SELECT RAISE(ABORT, 'fixture terminal write fault'); END""")
+    db.close()
+    api(path+'apply', original, expected=503)
     second = running()
     assert second['InvocationID'] != first['InvocationID'] and second['MainPID'] != first['MainPID']
     assert second['UnitFileState'] == first['UnitFileState']
-    print('PASS private daemon replaced and Engine available')
+    assert purge_status() != 0
+    api(path+'apply', dict(review=prepare('stop'), confirmed=True), expected=409)
+    volume = api('docker/volume-changes/review', dict(name='engine-block', action='create', driver='local'))
+    api('docker/volume-changes/apply', dict(review=volume, confirmed=True), expected=409)
+    core.kill()
+    core.wait(timeout=10)
+    with sqlite3.connect(data/'relaxkonos.db') as db:
+        db.execute('DROP TRIGGER block_engine')
+        pending, blob = db.execute("SELECT pending,protected_record FROM docker_engine_operations WHERE operation_id=?",
+                                   (uuid.UUID(proof['operationId']).hex,)).fetchone()
+        assert pending == 1 and all(item.encode() not in blob for item in (proof['revision'], proof['reviewId'], 'restart'))
+    db.close()
+    check_disabled_blocked()
+    core = launch()
+    receipt = api(query)
+    assert receipt['success'] and receipt['phase'] == 'verified' and receipt['operationId'] == proof['operationId']
+    assert api(path+'apply', original) == receipt and running() == second and purge_status() == 0
+    print('PASS private restart, encrypted reservation, reciprocal exclusion, purge and deactivation guard, readback without replay')
     stop = control('stop')
     assert stop['success'], stop['problemCode']
-    for status in (stop['status'], api('docker/status'), api('docker/status')):
+    for status in (api('docker/status'), api('docker/status')):
         assert not status['isAvailable'] and status['problemCode'] == 'docker.unavailable', status['problemCode']
     stopped = unit('docker.service')
     assert stopped['ActiveState'] == 'inactive' and stopped['MainPID'] == '0'
@@ -769,7 +818,7 @@ def engine_lifecycle():
     assert not Path('/run/docker.sock').exists()
     print('PASS status reads did not reactivate the daemon')
     start = control('start')
-    assert start['success'] and start['status']['isAvailable'], start['problemCode']
+    assert start['success'] and api('docker/status')['isAvailable'], start['problemCode']
     third = running()
     assert third['InvocationID'] != second['InvocationID'] and third['UnitFileState'] == first['UnitFileState']
     assert unit('docker.socket') == activation
@@ -780,7 +829,7 @@ def engine_lifecycle():
     try:
         socket_unit.write_text(text + 'ListenStream=/run/another.sock\n')
         subprocess.run(['systemctl', 'daemon-reload'], check=True, timeout=20)
-        assert not control('stop')['success']
+        prepare('stop', expected=503)
         assert running() == third and unit('docker.socket') == activation
     finally:
         socket_unit.write_text(text)

@@ -17,6 +17,7 @@ internal sealed record DockerChangeRecord<TChange, TSnapshot>(Guid OperationId, 
     // Engine acceptance is durable evidence, not a successful client receipt until native readback.
     internal bool CanVerify(TSnapshot? after) =>
         Phase == "acknowledged" && Before.Matches(Change) && Before.Verified(Change, after) &&
+        (Before is not DockerEngineSnapshot || CreatedId != null && CreatedId == after?.Revision) &&
         (Before is not ImageImportSnapshot || CreatedId == Before.Id) &&
         (after is not ImagePullSnapshot image || image.HasDigest(CreatedId)) &&
         (TSnapshot.Accepted(Change) != System.Net.HttpStatusCode.Created ||

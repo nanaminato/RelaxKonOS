@@ -116,19 +116,25 @@ internal static async Task VerifyDockerEngineControlAsync(string root)
         && !DockerCliEngineService.LocalSocketUnavailable(socketFailure + "permission denied")
         && !DockerCliEngineService.LocalSocketUnavailable(socketFailure.Replace("/var/run", "/elsewhere") + "connection refused"),
         "Only the fixed local socket with a connection failure can signal Docker 29 engine unavailability.");
-    TestAssert.Assert(DockerApiRoutes.EngineAction == "/api/v1.0/docker/engine/{action}",
+    TestAssert.Assert(DockerApiRoutes.EngineReview == "/api/v1.0/docker/engine-changes/review",
         "The Docker engine action route moved away from the versioned public base.");
     TestAssert.Assert(DockerEngineActionRoutes.Segment(DockerEngineAction.Restart) == "restart"
         && DockerEngineActionRoutes.TryParse("stop", out var parsedStop) && parsedStop == DockerEngineAction.Stop
         && !DockerEngineActionRoutes.TryParse("delete", out _),
         "The engine action segment table no longer maps exactly the supported lifecycle actions.");
 
+    var active = new DockerEngineSnapshot(new(true, true, new string('a', 64)));
+    var stopped = new DockerEngineSnapshot(new(false, false, new string('b', 64)));
+    TestAssert.Assert(active.Verified(new("stop", true), stopped) &&
+        !active.Verified(new("stop", true), new(stopped.Instance with { SocketActive = true })) &&
+        stopped.Verified(new("start", false), active) && !active.Verified(new("restart", false), active),
+        "A stop must close the activation socket and a restart must replace the service.");
     var daemon = DispatchProxy.Create<IDockerEngineService, StubDockerEngine>();
     var controller = new RecordingDockerEngineHostController();
     var service = new DockerEngineControlService(controller, daemon, NullLogger<DockerEngineControlService>.Instance);
 
     // An unknown action must not reach the host at all.
-    var invalid = await service.ApplyAsync("delete", confirmed: true);
+    var invalid = await service.ApplyAsync("delete", confirmed: true, controller.Sample);
     TestAssert.Assert(!invalid.Success && invalid.ProblemCode == DockerEngineProblem.InvalidAction
         && invalid.Status is null && controller.Requests.Count == 0,
         "An unsupported engine action reached the host instead of being rejected.");
@@ -136,27 +142,27 @@ internal static async Task VerifyDockerEngineControlAsync(string root)
     // Stop and restart terminate every running container, so neither happens without confirmation.
     foreach (var action in new[] { "stop", "restart" })
     {
-        var unconfirmed = await service.ApplyAsync(action, confirmed: false);
+        var unconfirmed = await service.ApplyAsync(action, confirmed: false, controller.Sample);
         TestAssert.Assert(!unconfirmed.Success && unconfirmed.ProblemCode == DockerEngineProblem.ConfirmationRequired,
             $"An unconfirmed '{action}' was accepted.");
     }
     TestAssert.Assert(controller.Requests.Count == 0, "An unconfirmed engine action was executed on the host.");
 
     // Start interrupts nothing, so it needs no confirmation and is passed through unchanged.
-    var started = await service.ApplyAsync("start", confirmed: false);
+    var started = await service.ApplyAsync("start", confirmed: false, controller.Sample);
     TestAssert.Assert(started.Success && started.Status is { IsAvailable: true } && controller.Requests.SequenceEqual([DockerEngineAction.Start]),
         "Starting the engine was blocked, mis-mapped, or reported without the engine state.");
 
     // A host failure is reported with its own code, and the engine state is still reported.
     controller.Succeed = false;
-    var failed = await service.ApplyAsync("restart", confirmed: true);
+    var failed = await service.ApplyAsync("restart", confirmed: true, controller.Sample);
     TestAssert.Assert(!failed.Success && failed.ProblemCode == DockerEngineProblem.ActionFailed && failed.Status is not null
         && controller.Requests[^1] == DockerEngineAction.Restart,
         "A failed engine command did not report its problem code, the engine state, or the wrong action.");
 
     // A platform without a mechanism never touches a host command.
     controller.IsSupported = false;
-    var unsupported = await service.ApplyAsync("start", confirmed: false);
+    var unsupported = await service.ApplyAsync("start", confirmed: false, controller.Sample);
     TestAssert.Assert(!unsupported.Success && unsupported.ProblemCode == DockerEngineProblem.PlatformUnsupported
         && controller.Requests.Count == 2,
         "A platform without an engine mechanism still ran a host command.");

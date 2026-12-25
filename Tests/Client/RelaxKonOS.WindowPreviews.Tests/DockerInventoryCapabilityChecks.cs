@@ -87,20 +87,21 @@ internal static class DockerInventoryCapabilityChecks
         grants.Manage = true;
         var operation = await capability.ApplyContainerChangeAsync(commit);
         Check(operation.Success && transport.Requests == 3, "A Docker management grant must forward the typed operation.");
-        var unconfirmed = await capability.ApplyEngineActionAsync(DockerEngineAction.Restart, confirmed: false);
+        var engineReview = await capability.ReviewEngineChangeAsync(new("restart", false));
+        var unconfirmed = await capability.ApplyEngineChangeAsync(new(engineReview, false));
         Check(unconfirmed is { Success: false, ProblemCode: "docker.engine.problem.confirmation_required" }
-            && transport.Requests == 3, "An unconfirmed engine restart must not reach the server.");
-        var confirmed = await capability.ApplyEngineActionAsync(DockerEngineAction.Restart, confirmed: true);
+            && transport.Requests == 4, "An unconfirmed engine restart must not reach the server.");
+        var confirmed = await capability.ApplyEngineChangeAsync(new(engineReview, true));
         var mirrorModel = new DockerImageMirrorsViewModel(mirrors, new DockerText(key => key));
         await mirrorModel.LoadAsync();
         var customMirror = mirrorModel.Mirrors.Single(item => !item.IsDefault);
         await mirrorModel.SelectCommand.ExecuteAsync(customMirror);
-        Check(confirmed.Success && transport.Requests == 6 && transport.SelectedMirror == customMirror.Id
+        Check(confirmed.Success && transport.Requests == 7 && transport.SelectedMirror == customMirror.Id
             && customMirror.IsSelected && !mirrorModel.Mirrors.Single(item => item.IsDefault).IsSelected,
             "The mirror workspace did not persist and display the selected account mirror.");
         var snapshot = await capability.ObserveInventoryAsync();
         Check(snapshot.Resources.Items.Single().ResourceKey == snapshot.Projects.Items.Single().Value.Members.Single().ContainerRef &&
-            transport.Requests == 7, "Docker native inventory associations lost.");
+            transport.Requests == 8, "Docker native inventory associations lost.");
         var target = new ComposeSourceTarget(new string('A', 64), new string('B', 64));
         var select = new SelectComposeSource(target, new("/private-root", ["compose.yml"], ["private.env"], []));
         await RejectAsync<UnauthorizedAccessException>(() => capability.SelectComposeSourceAsync(select));
@@ -111,7 +112,7 @@ internal static class DockerInventoryCapabilityChecks
         grants.Granted = false;
         await RejectAsync<UnauthorizedAccessException>(() => capability.SelectComposeSourceAsync(select));
         grants.Granted = true;
-        Check(transport.Requests == 7, "Missing Compose grant reached the network.");
+        Check(transport.Requests == 8, "Missing Compose grant reached the network.");
         var selected = await capability.SelectComposeSourceAsync(select);
         var review = new ReviewComposeSource(target, selected.SourceRef);
         var preview = await capability.ReviewComposeSourceAsync(review);
@@ -123,7 +124,7 @@ internal static class DockerInventoryCapabilityChecks
         broker.DuringPrompt = () => grants.FilesRevision++;
         await RejectAsync<ComposeAuthorizationException>(() => capability.ApplyReviewedComposeAsync(apply));
         broker.DuringPrompt = null;
-        Check(transport.Requests == 9, "Authorization failure dispatched a deployment.");
+        Check(transport.Requests == 10, "Authorization failure dispatched a deployment.");
         var receipt = await capability.ApplyReviewedComposeAsync(apply);
         grants.Files = false;
         await RejectAsync<UnauthorizedAccessException>(() => capability.ApplyReviewedComposeAsync(apply));
@@ -133,12 +134,12 @@ internal static class DockerInventoryCapabilityChecks
         grants.Files = true;
         transport.BeforeResponse = () => grants.FilesRevision++;
         await RejectAsync<UnauthorizedAccessException>(() => capability.ReviewComposeSourceAsync(review));
-        Check(transport.Requests == 13, "A changed permission revision was retried.");
+        Check(transport.Requests == 14, "A changed permission revision was retried.");
         grants.Granted = false;
-        await RejectAsync<UnauthorizedAccessException>(() => capability.ApplyEngineActionAsync(DockerEngineAction.Restart, true));
+        await RejectAsync<UnauthorizedAccessException>(() => capability.ApplyEngineChangeAsync(new(engineReview, true)));
         await RejectAsync<UnauthorizedAccessException>(() => mirrors.SelectAsync(null));
         await RejectAsync<UnauthorizedAccessException>(() => capability.ApplyContainerChangeAsync(commit));
-        Check(transport.Requests == 13, "A management grant alone must not bypass the observation grant.");
+        Check(transport.Requests == 14, "A management grant alone must not bypass the observation grant.");
         grants.Granted = true;
 
         // Regrant before response still invalidates the earlier operation.
@@ -146,9 +147,9 @@ internal static class DockerInventoryCapabilityChecks
         await RejectAsync<UnauthorizedAccessException>(() => capability.GetStatusAsync());
         await RejectAsync<UnauthorizedAccessException>(() => capability.ApplyContainerChangeAsync(commit));
         transport.BeforeResponse = () => grants.ManageRevision++;
-        await RejectAsync<UnauthorizedAccessException>(() => capability.ApplyEngineActionAsync(DockerEngineAction.Restart, true));
+        await RejectAsync<UnauthorizedAccessException>(() => capability.ApplyEngineChangeAsync(new(engineReview, true)));
         await RejectAsync<UnauthorizedAccessException>(() => mirrors.SelectAsync(customMirror.Id));
-        Check(transport.Requests == 17, "A stale Docker operation was retried.");
+        Check(transport.Requests == 18, "A stale Docker operation was retried.");
         Check((await capability.GetStatusAsync()).IsAvailable, "Changing manage permission invalidated a read-only request.");
         transport.BeforeResponse = () => session.ServiceId = "https://replacement.invalid";
         await RejectAsync<InvalidOperationException>(() => capability.ObserveInventoryAsync());
@@ -156,11 +157,11 @@ internal static class DockerInventoryCapabilityChecks
         await RejectAsync<InvalidOperationException>(() => capability.ApplyContainerChangeAsync(commit));
         await RejectAsync<InvalidOperationException>(() => mirrors.SelectAsync(null));
         await mirrorModel.SelectCommand.ExecuteAsync(mirrorModel.Mirrors.Single(item => item.IsDefault));
-        Check(transport.Requests == 19 && customMirror.IsSelected && !mirrorModel.IsLoading
+        Check(transport.Requests == 20 && customMirror.IsSelected && !mirrorModel.IsLoading
             && mirrorModel.StatusText.StartsWith("docker.mirrors.select_failed", StringComparison.Ordinal),
             "A stale mirror workspace contacted the replacement server or lost its observed selection.");
         await proxyModel.LoadAsync();
-        Check(transport.Requests == 19 && proxyModel.HasProblem && !proxyModel.HasDesktopProxy
+        Check(transport.Requests == 20 && proxyModel.HasProblem && !proxyModel.HasDesktopProxy
             && proxyModel.DesktopProxyHttp.Length == 0, "A stale proxy workspace retained data or contacted the replacement server.");
         Console.WriteLine("Docker inventory SDK permission checks and connection binding passed.");
     }
@@ -251,14 +252,24 @@ internal static class DockerInventoryCapabilityChecks
                     Content = JsonContent.Create(new DockerChangeReceipt(commit!.Review.OperationId, "verified", true, "")),
                 };
             }
-            if (request.Method == HttpMethod.Post && request.RequestUri!.AbsolutePath == DockerApiRoutes.EngineAction
-                .Replace("{action}", "restart"))
+            if (request.Method == HttpMethod.Post && request.RequestUri!.AbsolutePath == DockerApiRoutes.EngineReview)
             {
-                var action = await request.Content!.ReadFromJsonAsync<DockerEngineActionRequest>(cancellationToken);
-                Check(action is { Confirmed: true, StopActivationSocket: false }, "Restart cannot stop the activation socket.");
+                var change = await request.Content!.ReadFromJsonAsync<DockerEngineChange>(cancellationToken);
+                Check(change == new DockerEngineChange("restart", false), "Unexpected engine review.");
                 return new HttpResponseMessage(HttpStatusCode.OK)
                 {
-                    Content = JsonContent.Create(new DockerEngineControlResult(true, "", null)),
+                    Content = JsonContent.Create(new DockerChangeReview<DockerEngineChange>(Guid.NewGuid(), change!,
+                        new string('A', 64), DateTimeOffset.UtcNow.AddMinutes(3).ToUnixTimeSeconds(), new string('B', 64))),
+                };
+            }
+            if (request.Method == HttpMethod.Post && request.RequestUri!.AbsolutePath == DockerApiRoutes.EngineApply)
+            {
+                var action = await request.Content!.ReadFromJsonAsync<DockerChangeCommit<DockerEngineChange>>(cancellationToken);
+                Check(action is { Confirmed: true, Review.Change: { Action: "restart", StopActivationSocket: false } },
+                    "Restart cannot stop the activation socket.");
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = JsonContent.Create(new DockerChangeReceipt(action!.Review.OperationId, "verified", true, "")),
                 };
             }
             if (request.Method == HttpMethod.Get && request.RequestUri!.AbsolutePath == ImageMirrorApiRoutes.Target.Replace("{target}", "docker"))

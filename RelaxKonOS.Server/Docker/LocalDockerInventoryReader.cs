@@ -18,7 +18,9 @@ internal sealed partial class LocalDockerInventoryReader : IDockerInventoryReade
         OperatingSystem.IsLinux() && selected == "unix:///var/run/docker.sock" ||
         OperatingSystem.IsWindows() && selected == "npipe:////./pipe/docker_engine";
 
-    internal static async Task<DockerReadGrant?> AuthorizeAsync(IDockerEngineService engine,
+    // Resolving the selected local CLI context is safe while stopped. Querying /info
+    // would connect to the activation socket and can itself start the service.
+    internal static async Task<DockerReadGrant?> AuthorizeServiceAsync(IDockerEngineService engine,
         Observations.ObservationScope scope, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
@@ -27,11 +29,20 @@ internal sealed partial class LocalDockerInventoryReader : IDockerInventoryReade
             scope.WorkspaceId == Guid.Empty || engine is not DockerCliEngineService cli) return null;
         var selected = await cli.SelectedLocalEndpointAsync(ct);
         if (selected == null) throw new DockerReadException("docker.endpoint_unsupported");
+        return new(scope, sid, selected, "local-docker-service");
+    }
+
+    internal static async Task<DockerReadGrant?> AuthorizeAsync(IDockerEngineService engine,
+        Observations.ObservationScope scope, CancellationToken ct)
+    {
+        var service = await AuthorizeServiceAsync(engine, scope, ct);
+        if (service == null) return null;
+        var selected = service.Endpoint;
         using var reader = Open(selected);
         using var document = await reader.GetAsync(selected, "info", ct);
         var id = Text(document.RootElement, "ID");
         if (string.IsNullOrWhiteSpace(id)) throw Invalid();
-        return new(scope, sid, selected, id);
+        return service with { EngineId = id };
     }
 
     internal static async Task<DockerInventorySnapshot> ObserveAsync(DockerReadGrant grant, CancellationToken ct)

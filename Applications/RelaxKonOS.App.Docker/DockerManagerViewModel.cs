@@ -400,6 +400,14 @@ public sealed partial class DockerManagerViewModel(IServerDockerResources resour
                 EngineActionText = text.Ref("docker.engine.problem.confirmation_required");
                 return;
             }
+            var change = new DockerEngineChange(segment, action == DockerEngineAction.Stop);
+            var review = await resources.ReviewEngineChangeAsync(change, WorkspaceLifetime);
+            if (!Current() || review.Change != change || review.OperationId == Guid.Empty ||
+                review.ExpiresAt <= DateTimeOffset.UtcNow.ToUnixTimeSeconds())
+            {
+                EngineActionText = text.Ref("docker.engine.status.changed");
+                return;
+            }
             if ((!start && !await confirm!(text.Get($"docker.engine.confirm.{segment}"),
                     text.Get($"docker.engine.{segment}"))) || !Current())
             {
@@ -408,7 +416,7 @@ public sealed partial class DockerManagerViewModel(IServerDockerResources resour
             }
 
             var latest = await resources.GetStatusAsync(WorkspaceLifetime);
-            if (!Current() || latest != expected)
+            if (!Current() || latest != expected || review.ExpiresAt <= DateTimeOffset.UtcNow.ToUnixTimeSeconds())
             {
                 EngineActionText = text.Ref("docker.engine.status.changed");
                 if (Current()) await RefreshAsync();
@@ -416,11 +424,17 @@ public sealed partial class DockerManagerViewModel(IServerDockerResources resour
             }
 
             EngineActionText = text.Ref($"docker.engine.status.{segment}");
-            DockerEngineControlResult result;
+            DockerChangeReceipt result;
             try
             {
                 dispatched = true;
-                result = await resources.ApplyEngineActionAsync(action, confirmed: true, WorkspaceLifetime);
+                try { result = await resources.ApplyEngineChangeAsync(new(review, true), WorkspaceLifetime); }
+                catch (Exception) when (HasManagementAccess && !WorkspaceLifetime.IsCancellationRequested)
+                {
+                    result = await resources.GetEngineOperationAsync(review.OperationId, WorkspaceLifetime);
+                }
+                if (result.Phase is "reconcile" or "dispatching" && HasManagementAccess)
+                    result = await resources.GetEngineOperationAsync(review.OperationId, WorkspaceLifetime);
             }
             finally
             {
@@ -436,8 +450,8 @@ public sealed partial class DockerManagerViewModel(IServerDockerResources resour
                 EngineActionText = text.Ref(result.ProblemCode);
                 return;
             }
-            var matched = !IsLoading && !EngineStatusFailed && result.Status is { } observed &&
-                _engineObservation == observed && (action == DockerEngineAction.Stop
+            var matched = result.OperationId == review.OperationId && result.Phase == "verified" &&
+                !IsLoading && !EngineStatusFailed && _engineObservation is { } observed && (action == DockerEngineAction.Stop
                     ? !observed.IsAvailable && observed.ProblemCode == "docker.unavailable"
                     : observed.IsAvailable);
             EngineActionText = text.Ref(matched ? "docker.engine.status.completed" : "docker.engine.status.unverified");

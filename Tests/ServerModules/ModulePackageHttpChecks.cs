@@ -853,8 +853,8 @@ internal static class ModulePackageHttpChecks
                     {
                         check(error.StatusCode == 400, "the restored signed Docker executor validates a Compose preview before launching Docker");
                     }
-                    var engine = composeScope.ServiceProvider.GetRequiredService<IDockerEngineControlService>();
-                    var restart = await engine.ApplyAsync("restart", confirmed: false);
+                    var engine = composeScope.ServiceProvider.GetRequiredService<RelaxKonOS.Server.Docker.DockerEngineControlService>();
+                    var restart = await engine.ApplyAsync("restart", false, new(true, true, new string('a', 64)));
                     check(!restart.Success && restart.ProblemCode == DockerEngineProblem.ConfirmationRequired,
                         "the restored signed Docker package refuses an unconfirmed Engine restart");
                     var mirrorResolver = composeScope.ServiceProvider.GetRequiredService<IDockerImageMirrorResolver>();
