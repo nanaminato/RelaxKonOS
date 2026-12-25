@@ -728,3 +728,11 @@ Linux x64 Server 0.3.0-dev.stateless90 的 SHA-256 为 20220df1e0c9a8c17e3af7e38
 ## 桌面镜像归档与连接权限
 
 桌面在 100 版协议上共用本地归档检查，服务端在配置解析后仍独立调用归属检查。[DockerSubmissionChecks](../../Tests/Client/RelaxKonOS.WindowPreviews.Tests/DockerSubmissionChecks.cs) 用内存 tar 和模拟选择器测试导出期间切换选中行、原行重新选中、上传前取消、评审内容脱敏、确认前撤权和响应超时后单次回查。SDK 只读授权拒绝导出、评审、提交和回查。桌面 Docker 对话框和清单两组、服务端六组通过。未操作真实系统文件选择器，也未将桌面连接到业务引擎导出。
+
+## 105 版独立镜像构建入口下线
+
+0.3.0-dev.stateless105 的 Linux x64 Server ZIP SHA-256 为 ed471f63e86035b64f31bedc5f5886525a3db57715649ef7a6d7fe905b2a11d3。改动涉及 Core、共享协议和应用部署，所以使用完整发行包。
+
+- [私有 Docker 引擎](../../Tests/Server/container-interruption-live.py) 在 Ubuntu 隔离网络中登录后请求旧的服务器目录构建入口，返回 404。镜像归档往返、拉取、容器、网络和卷的中断与回查回归通过。宿主 Docker、Squid、Nginx、Server 和 Guardian 的主进程未变。
+- 服务端九组回归及模块驻留 244 项通过。构建上下文测试验证应用和操作标识决定路径、缺少 Dockerfile 及嵌套目录均拒绝。未对模板生成的归档执行真实镜像构建。105 版只用于隔离验证，未升级宿主。
+- Android [镜像归档](../../Client/RelaxKonOS.Client.Android/docs/features/DockerResources.md#镜像归档协议) 使用共享协议生成的合成样本和本机 HTTP 服务测试，Debug 单元测试 2035 项通过，仪器测试编译通过。未实测系统文档选择器和真实服务器间传输。
