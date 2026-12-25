@@ -45,7 +45,7 @@ public static class DockerApiRoutes
     public const string ContainerLogs = $"/{V1}/docker/containers/{{id}}/logs";
     public const string ContainerStats = $"/{V1}/docker/containers/{{id}}/stats";
     public const string ImageBuild = $"/{V1}/docker/images/build";
-    public const string ImageExport = $"/{V1}/docker/images/{{id}}/export";
+    public const string ImageExport = $"/{V1}/docker/image-exports/{{imageId}}";
     public const string ImageImportReview = $"/{V1}/docker/image-imports/review";
     public const string ImageImportApply = $"/{V1}/docker/image-imports/apply";
     public const string ImageImportOperation = $"/{V1}/docker/image-imports/operations/{{operationId:guid}}";

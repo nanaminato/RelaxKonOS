@@ -220,6 +220,7 @@ IDockerEngineService ── IDockerRuntimeInstaller ── IDockerComposeService
 | GET | `/api/v1.0/docker/stack-operations/{id}`、`.../diagnostics` | read | 单次操作的权威记录，以及该步已脱敏、限长、可标记截断的输出 |
 | POST | `/api/v1.0/docker/stack-operations/{id}/cancel` | manage | 请求取消；仅仍在活动的操作可取消 |
 | GET | `/api/v1.0/docker/images` | read | 镜像列表 |
+| GET | `/api/v1.0/docker/image-exports/{imageId}` | manage | 以完整镜像 ID 导出可评审的无标签归档 |
 | POST | `/api/v1.0/docker/image-imports/review` | manage | 校验本地镜像 ID、归档和各层摘要 |
 | POST | `/api/v1.0/docker/image-imports/apply` | manage | 仅加载评审过的单镜像，不赋予标签 |
 | GET | `/api/v1.0/docker/image-imports/operations/{operationId}` | manage | 按原操作号核对引擎确认和原生镜像 |
@@ -505,9 +506,11 @@ Docker 对已存在的同名卷也可能返回 201。创建时追加随机标签
 
 停用前与禁用启动时检查后台任务、项目执行记录和 SQLite 中的受审容器、网络与 Compose 回执。任何未决项、无法读取的账本或缺少主库的日志文件均阻止停用。首次启动尚未创建主库且无旁文件时，检查不会创建数据库。保留模块运行以便原设备核实回执。核实后可停用，重新启用仍可按原号查询。
 
-## 单镜像归档导入
+## 单镜像归档导出与导入
 
-原 POST images/import 已移除。控制者提交 DockerImageImport，包含完整的 sha256 镜像 ID 和 Base64 编码的 Docker save 归档。当前仅接受 16 MiB 内的普通 tar、单份 manifest.json 镜像条目、Linux amd64 或 arm64 配置、1 至 128 层未压缩内容。配置摘要必须等于镜像 ID，每一层的摘要必须与配置中同位置的 diff_id 一致。拒绝重复路径、外层链接、扩展头和受管标签。导出内容可能超过此范围，不能假设每一份导出都可在此导入。
+原 GET images/{id}/export 已移除。导出与导入共用 DockerImageImport 结构。控制者只能用完整镜像 ID 从当前本机引擎读取。导出前后复核工作区和引擎，传输全程使用同一条原生连接。Core 先核实配置归属，再在内存中限量读取、核实原生内容并重建无标签归档。响应禁止缓存，不使用宿主临时归档。原来的 64 MiB CLI 导出已收紧至导入所支持的 16 MiB，超出范围的归档或受管镜像拒绝导出。
+
+原 POST images/import 已移除。控制者提交 DockerImageImport，包含完整的 sha256 镜像 ID 和 Base64 编码的 Docker save 归档。当前仅接受 16 MiB 内的普通 tar、单份 manifest.json 镜像条目、Linux amd64 或 arm64 配置、1 至 128 层未压缩内容。配置摘要必须等于镜像 ID，每一层的摘要必须与配置中同位置的 diff_id 一致。拒绝重复路径、外层链接、扩展头和受管标签。其他工具生成的归档可能超过此范围。
 
 服务端只将核对后的配置与各层写到新的固定路径，重建不带标签的 manifest.json。其他清单、仓库和原始标签不会交给引擎。归档校验不证明镜像来源可信，也不会启动容器。评审返回镜像 ID、原归档摘要、层数、修订、操作号、有效期和评审凭据。确认时以 Bind 绑定原始草稿。评审不回显归档，受保护的操作记录仅保留身份与请求摘要等核验信息。
 

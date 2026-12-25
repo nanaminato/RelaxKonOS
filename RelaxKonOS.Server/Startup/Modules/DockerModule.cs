@@ -147,6 +147,7 @@ internal class DockerModule : IServerModule, IServerModuleDeactivationGuard, ISe
         Task<DockerReadGrant?> Authorize(Observations.ObservationScope scope, CancellationToken ct) =>
             LocalDockerInventoryReader.AuthorizeAsync(endpoints.ServiceProvider.GetRequiredService<IDockerEngineService>(), scope, ct);
         native.MapDockerChanges(Authorize);
+        native.MapDockerImageExport(Authorize);
         native.MapDockerInventory(Authorize, LocalDockerInventoryReader.ObserveAsync);
         native.MapDockerSourceReview(Authorize, LocalDockerInventoryReader.ObserveAsync);
         native.MapReviewedCompose(Authorize, LocalDockerInventoryReader.ObserveAsync);

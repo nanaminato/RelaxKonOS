@@ -18,9 +18,15 @@ internal sealed record DockerImportArchive(string ImageId, string Digest, int La
     {
         if (!DockerImageRemoval.FullId(expected) || string.IsNullOrEmpty(content) ||
             content.Length > MaxEncodedBytes) return null;
+        try { return Read(expected, Convert.FromBase64String(content)); }
+        catch (FormatException) { return null; }
+    }
+
+    internal static DockerImportArchive? Read(string expected, byte[] bytes)
+    {
         try
         {
-            var bytes = Convert.FromBase64String(content);
+            if (!DockerImageRemoval.FullId(expected)) return null;
             if (bytes.Length is < 1536 or > MaxBytes || bytes.Length % 512 != 0) return null;
             if (!PlainArchive(bytes)) return null;
             using var stream = new MemoryStream(bytes, writable: false);
@@ -88,7 +94,7 @@ internal sealed record DockerImportArchive(string ImageId, string Digest, int La
                 Add("manifest.json", JsonSerializer.SerializeToUtf8Bytes(new[]
                     { new { Config = "config.json", RepoTags = Array.Empty<string>(), Layers = paths } }));
             }
-            return new(expected, Hash(bytes), ids.GetArrayLength(), output.ToArray());
+            return output.Length <= MaxBytes ? new(expected, Hash(bytes), ids.GetArrayLength(), output.ToArray()) : null;
         }
         catch (Exception e) when (e is ArgumentException or FormatException or InvalidDataException or IOException
             or JsonException or KeyNotFoundException or InvalidOperationException or OverflowException or NotSupportedException)

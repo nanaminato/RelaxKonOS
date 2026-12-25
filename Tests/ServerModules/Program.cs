@@ -1557,7 +1557,6 @@ sealed class NoDockerEngine : RelaxKonOS.Server.Docker.IDockerEngineService
     public Task<RelaxKonOS.Protocol.Docker.DockerContainerStatsDto?> GetContainerStatsAsync(string id, CancellationToken ct = default) => throw Missing();
     public Task<RelaxKonOS.Protocol.Docker.DockerOperationResult> BuildImageAsync(RelaxKonOS.Protocol.Docker.DockerBuildRequest request,
         bool includeBuildOutput = false, CancellationToken ct = default, Action<string>? onOutput = null) => throw Missing();
-    public Task<RelaxKonOS.Protocol.Docker.DockerImageArchiveDto?> ExportImageAsync(string imageId, CancellationToken ct = default) => throw Missing();
 }
 
 sealed class FakeRuntimeFactory(string moduleId) : IServerModuleRuntimeFactory

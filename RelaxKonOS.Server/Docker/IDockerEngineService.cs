@@ -39,5 +39,4 @@ public interface IDockerEngineService
     /// to false because build output can echo Dockerfile content and build arguments, so only a caller
     /// that owns the context being built may ask for it.</param>
     Task<DockerOperationResult> BuildImageAsync(DockerBuildRequest request, bool includeBuildOutput = false, CancellationToken cancellationToken = default, Action<string>? onOutput = null);
-    Task<DockerImageArchiveDto?> ExportImageAsync(string imageId, CancellationToken cancellationToken = default);
 }

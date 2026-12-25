@@ -38,7 +38,6 @@ public sealed class DockerCliEngineService(DockerCliEngineOptions options, IDock
         return context.Success && context.Output.Trim() == "unix:///var/run/docker.sock";
     }
 
-    private const int MaxArchiveBytes = 64 * 1024 * 1024;
     /// <summary>Command output is kept as a bounded tail: enough to explain a failure, never a stream.</summary>
     private const int MaximumLogLines = 100;
     private const int MaximumLogLineLength = 512;
@@ -331,21 +330,6 @@ public sealed class DockerCliEngineService(DockerCliEngineOptions options, IDock
         // without the command's own text; the general Docker Manager endpoint keeps the default and
         // still exposes nothing. Either way the full output stays in the protected server log.
         return ToOperationResult(await RunAsync(arguments, cancellationToken, CommandTimeout.LongRunning, onOutput, carriesBuildProxy: true), includeBuildOutput);
-    }
-
-    public async Task<DockerImageArchiveDto?> ExportImageAsync(string imageId, CancellationToken cancellationToken = default)
-    {
-        if (!IsImageReference(imageId)) return null;
-        var archivePath = Path.Combine(Path.GetTempPath(), $"relaxkonos-docker-{Guid.NewGuid():N}.tar");
-        try
-        {
-            var result = await RunAsync(["image", "save", "--output", archivePath, imageId], cancellationToken);
-            if (!result.Success || !File.Exists(archivePath)) return null;
-            var size = new FileInfo(archivePath).Length;
-            if (size > MaxArchiveBytes) return null;
-            return new DockerImageArchiveDto(imageId, Convert.ToBase64String(await File.ReadAllBytesAsync(archivePath, cancellationToken)));
-        }
-        finally { if (File.Exists(archivePath)) File.Delete(archivePath); }
     }
 
     private static readonly IReadOnlyDictionary<string, string> AllowedActions = new Dictionary<string, string>(StringComparer.Ordinal)

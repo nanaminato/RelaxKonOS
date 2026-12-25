@@ -87,6 +87,7 @@ internal static class DockerComposeHttpChecks
         app.UseAuthorization();
         app.MapDockerEndpoints();
         app.MapDockerProxyEndpoints();
+        app.MapDockerImageExport((_, _) => throw new InvalidOperationException("Unauthorized image export"));
         app.MapDockerChanges((_, _) => throw new InvalidOperationException("Unauthorized container inspection"));
         await app.StartAsync(ct);
         using var http = new HttpClient(new SocketsHttpHandler { UseProxy = false }) { BaseAddress = new Uri(app.Services.GetRequiredService<IServer>()
@@ -112,7 +113,7 @@ internal static class DockerComposeHttpChecks
             "GET network-creations/operations/" + Guid.NewGuid(), "POST volume-changes/review", "POST volume-changes/apply", "POST network-removals/review", "POST network-removals/apply",
             "GET network-removals/operations/" + Guid.NewGuid(), "GET volume-changes/operations/" + Guid.NewGuid(),
             "GET containers/alias", "GET containers/alias/logs", "GET networks/id", "GET volumes/name",
-            "GET images/id/export", "GET proxy", "PUT proxy", "DELETE proxy", "GET stacks/fixture/definition",
+            "GET image-exports/id", "GET proxy", "PUT proxy", "DELETE proxy", "GET stacks/fixture/definition",
             "GET stack-operations/" + Guid.NewGuid() + "/diagnostics", "POST stack-operations/" + Guid.NewGuid() + "/cancel"
         })
         {
@@ -123,6 +124,8 @@ internal static class DockerComposeHttpChecks
                 "Observer reached a privileged Docker endpoint: " + route);
         }
 
+        using (var removedExport = await http.GetAsync("images/id/export", ct))
+            TestAssert.Assert(removedExport.StatusCode == HttpStatusCode.NotFound, "Direct archive export remains reachable");
         using (var removed = await http.DeleteAsync("networks/id?confirmed=true", ct))
             TestAssert.Assert(removed.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.MethodNotAllowed,
                 "A direct network deletion endpoint remains reachable.");

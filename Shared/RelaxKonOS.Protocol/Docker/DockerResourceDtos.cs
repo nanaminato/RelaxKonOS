@@ -98,9 +98,7 @@ public sealed record DockerVolumeChange(string Name, string Driver, string Actio
 public sealed record DockerContainerLogsDto(IReadOnlyList<string> Lines, bool Truncated);
 public sealed record DockerContainerStatsDto(string ContainerId, string CpuPercent, string MemoryUsage, string NetworkIo, string BlockIo);
 public sealed record DockerBuildRequest(string ContextDirectory, string ImageReference, string? Dockerfile = null);
-/// <summary>Bounded base64 archive transfer. The server never accepts arbitrary host paths.</summary>
-public sealed record DockerImageArchiveDto(string ImageReference, string ContentBase64);
-
+/// <summary>One local image and its untagged, importable archive.</summary>
 [System.Text.Json.Serialization.JsonUnmappedMemberHandling(System.Text.Json.Serialization.JsonUnmappedMemberHandling.Disallow)]
 public sealed record DockerImageImport(string ImageId, string ContentBase64);
 /// <summary>Import is by immutable ID only. No caller-supplied tags are published.</summary>
