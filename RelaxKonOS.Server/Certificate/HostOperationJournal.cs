@@ -17,8 +17,50 @@ internal sealed class HostOperationJournal
     public HostOperationJournal(IHostEnvironment environment, IConfiguration configuration)
     {
         var storage = configuration.GetSection("Storage").Get<StorageOptions>() ?? new StorageOptions();
-        _connectionString = $"Data Source={Path.Combine(environment.ContentRootPath, storage.DatabasePath)}";
+        _connectionString = new SqliteConnectionStringBuilder
+        {
+            DataSource = Path.Combine(environment.ContentRootPath, storage.DatabasePath)
+        }.ToString();
         _enabled = string.Equals(storage.Provider, "sqlite", StringComparison.OrdinalIgnoreCase);
+    }
+
+    // The JSON ledger is committed first. A missing SQLite row or a nonterminal
+    // row can lag a crash. The reverse must never erase a witnessed operation.
+    internal async Task VerifyHistoryAsync(IEnumerable<CertificateOperationJournalEntry> entries, CancellationToken ct)
+    {
+        if (!_enabled) return;
+        var byId = entries.ToDictionary(e => e.Operation.OperationId.ToString("D"), StringComparer.Ordinal);
+        await using var connection = new SqliteConnection(new SqliteConnectionStringBuilder(_connectionString)
+        {
+            Mode = SqliteOpenMode.ReadOnly, Pooling = false
+        }.ToString());
+        await connection.OpenAsync(ct);
+        await using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT operation_id, idempotency_key, certificate_id, kind, state, stage, problem_code, started_at, completed_at
+            FROM certificate_operations
+            """;
+        await using var rows = await command.ExecuteReaderAsync(ct);
+        while (await rows.ReadAsync(ct))
+        {
+            ct.ThrowIfCancellationRequested();
+            if (!byId.TryGetValue(rows.GetString(0), out var entry) || rows.GetString(1) != entry.IdempotencyKey ||
+                rows.GetString(2) != entry.Operation.CertificateId?.ToString("D") || rows.GetString(3) != entry.Operation.Kind)
+                throw new InvalidDataException("Certificate operation identity mismatch.");
+            var op = entry.Operation;
+            var state = rows.GetString(4);
+            if (!rows.IsDBNull(7) && rows.GetString(7) != op.StartedAt?.ToString("O"))
+                throw new InvalidDataException("Certificate operation start mismatch.");
+            if (state is "Running" or "Queued")
+            {
+                if (!rows.IsDBNull(8) || state == "Running" && op.State == CertificateOperationState.Queued)
+                    throw new InvalidDataException("Certificate operation state regressed.");
+                continue;
+            }
+            if (state != op.State.ToString() || rows.GetString(5) != op.Stage || rows.GetString(6) != op.ProblemCode ||
+                rows.GetString(8) != op.CompletedAt?.ToString("O"))
+                throw new InvalidDataException("Certificate operation result mismatch.");
+        }
     }
 
     public async Task UpsertAsync(IEnumerable<CertificateOperationJournalEntry> entries, CancellationToken cancellationToken)

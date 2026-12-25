@@ -85,16 +85,52 @@ internal sealed partial class CertificateOperationStore : IHostedService, IDispo
     public void Dispose() => _work.Dispose();
     private void RequireReady()
     { if (!_ready) throw new ModuleUnavailableException("module-load-failed", 30, "Certificate operation startup recovery is not complete."); }
-    internal static IReadOnlyList<Guid> ReadPending(IHostEnvironment environment, bool includeRevocations = false)
+    private static PersistedOperation[] ReadLedger(string path)
     {
-        var path = Path.Combine(environment.ContentRootPath, "data", "certificate-operations.json");
-        if (Directory.Exists(path)) throw new IOException("Certificate operation ledger path is not a file.");
-        if (!File.Exists(path)) return [];
-        return (JsonSerializer.Deserialize<PersistedOperation[]>(File.ReadAllText(path), Json) ?? throw new JsonException("Certificate ledger must be an array."))
-            .Where(o => o.State is CertificateOperationState.Queued or CertificateOperationState.Running || o.KestrelRecovery is { Completed: false }
-                || includeRevocations && o.Revocation is not null)
-            .Select(o => o.OperationId).ToArray();
+        try
+        {
+            var records = JsonSerializer.Deserialize<PersistedOperation[]>(File.ReadAllText(path), Json)
+                ?? throw new JsonException("Certificate ledger must be an array.");
+            var ids = new HashSet<Guid>();
+            var keys = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var item in records)
+                if (item == null || item.OperationId == Guid.Empty || !ids.Add(item.OperationId) ||
+                    string.IsNullOrWhiteSpace(item.IdempotencyKey) || !keys.Add(item.IdempotencyKey) ||
+                    !Enum.IsDefined(item.State) || string.IsNullOrWhiteSpace(item.Kind) ||
+                    (item.State is CertificateOperationState.Queued or CertificateOperationState.Running) != (item.CompletedAt == null))
+                    throw new InvalidDataException("Ambiguous certificate operation history.");
+            return records;
+        }
+        catch (FileNotFoundException) when (new FileInfo(path).LinkTarget == null) { return []; }
+        catch (DirectoryNotFoundException) when (!Directory.Exists(Path.GetDirectoryName(path))) { return []; }
     }
+
+    private static bool Pending(PersistedOperation item) =>
+        item.State is CertificateOperationState.Queued or CertificateOperationState.Running ||
+        item.KestrelRecovery is { Completed: false } || item.Revocation is not null;
+
+    internal static IReadOnlyList<Guid> ReadPending(IHostEnvironment environment) =>
+        ReadLedger(Path.Combine(environment.ContentRootPath, "data", "certificate-operations.json"))
+            .Where(Pending).Select(o => o.OperationId).ToArray();
+
+    internal static async Task<bool> CanRunOfflineAsync(IHostEnvironment environment, IConfiguration configuration)
+    {
+        try
+        {
+            var records = ReadLedger(Path.Combine(environment.ContentRootPath, "data", "certificate-operations.json"));
+            if (records.Any(Pending)) return false;
+            await new HostOperationJournal(environment, configuration).VerifyHistoryAsync(records.Select(Entry), default);
+            return true;
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException
+            or JsonException or Microsoft.Data.Sqlite.SqliteException or InvalidOperationException or InvalidCastException)
+        {
+            return false;
+        }
+    }
+
+    private static CertificateOperationJournalEntry Entry(PersistedOperation item) =>
+        new(item.ToDto(), item.IdempotencyKey, item.Actor);
 
     // Creation retries have a freshly proposed certificate ID; it cannot be part of their request identity.
     internal static string RequestScope(string requestKey, Guid certificateId, string kind, string? actor) =>
@@ -488,11 +524,13 @@ internal sealed partial class CertificateOperationStore : IHostedService, IDispo
 
     private async Task LoadAndRecoverAsync(CancellationToken ct)
     {
-        if (Directory.Exists(_path)) throw new IOException("Certificate operation ledger path is not a file.");
-        if (!File.Exists(_path)) return;
         try
         {
-            foreach (var item in JsonSerializer.Deserialize<PersistedOperation[]>(await File.ReadAllTextAsync(_path, ct), Json) ?? throw new JsonException("Certificate ledger must be an array."))
+            ct.ThrowIfCancellationRequested();
+            var history = ReadLedger(_path);
+            await _journal.VerifyHistoryAsync(history.Select(Entry), ct);
+            if (history.Length == 0) return;
+            foreach (var item in history)
             {
                 PersistedOperation recovered;
                 try
@@ -526,7 +564,7 @@ internal sealed partial class CertificateOperationStore : IHostedService, IDispo
     private async Task SaveAsync(CancellationToken ct)
     {
         await SaveLedgerAsync(ct);
-        await _journal.UpsertAsync(_operations.Values.Select(operation => new CertificateOperationJournalEntry(operation.ToDto(), operation.IdempotencyKey, operation.Actor)), ct);
+        await _journal.UpsertAsync(_operations.Values.Select(Entry), ct);
     }
 
     private async Task SaveLedgerAsync(CancellationToken ct)

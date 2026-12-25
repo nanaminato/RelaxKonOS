@@ -44,7 +44,7 @@ internal static class CertificateKeyCommand
             if (!ModuleManagementStore.AllowsOfflineExecution(config, root, ServerModules.CertificatesId) ||
                 InstalledModuleCatalog.Load(root).Any(module => module.Id == ServerModules.CertificatesId) ||
                 !File.Exists(Path.Combine(root, "data", "certificate-operations.json")) ||
-                CertificateOperationStore.ReadPending(builder.Environment, includeRevocations: true).Count != 0)
+                !await CertificateOperationStore.CanRunOfflineAsync(builder.Environment, config))
                 return 78;
 
             var store = new FileCertificateStore(builder.Environment, new() { StorageRoot = material },

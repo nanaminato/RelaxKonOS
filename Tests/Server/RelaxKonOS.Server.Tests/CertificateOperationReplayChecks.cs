@@ -41,6 +41,14 @@ internal static class CertificateOperationReplayChecks
         var recovered = await afterRestart.StartAsync("same-key", Guid.NewGuid(), "issue", "alice", Action, CancellationToken.None, CancellationToken.None);
         TestAssert.Assert(recovered.OperationId == first.OperationId && recovered.CertificateId == firstId && executions == 5, "Durable creation replay lost request identity after reopening the ledger.");
 
+        var db = Path.Combine(root, "journal.db");
+        try { await VerifyHistoryAsync(root, environment, first, firstId); }
+        finally
+        {
+            using var pool = new Microsoft.Data.Sqlite.SqliteConnection(
+                new Microsoft.Data.Sqlite.SqliteConnectionStringBuilder { DataSource = db }.ToString());
+            Microsoft.Data.Sqlite.SqliteConnection.ClearPool(pool);
+        }
         var runs = new CertificateRenewalRunRepository(environment);
         var now = DateTimeOffset.UtcNow;
         var slot = (await runs.BeginDueAsync(now, default))!;
@@ -163,5 +171,46 @@ internal static class CertificateOperationReplayChecks
             _ => throw new InvalidOperationException("A later scan must not create another CA order."), default, default, automaticRenewal: true);
         TestAssert.Assert(cancelled.State == CertificateOperationState.Cancelled && nextScan == cancelled,
             "A later scan must retain the cancelled receipt with the original ACME order after restarting.");
+    }
+
+    private static async Task VerifyHistoryAsync(string root, IHostEnvironment env, CertificateOperationDto queued, Guid certificate)
+    {
+        var db = Path.Combine(root, "journal.db");
+        var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+            { ["Storage:Provider"] = "sqlite", ["Storage:DatabasePath"] = db }).Build();
+        await RelaxKonOS.Server.Storage.Sqlite.HostGlobalMigrationRunner.MigrateAsync(new Microsoft.Data.Sqlite.SqliteConnectionStringBuilder { DataSource = db, Pooling = false }.ToString(), default);
+        var journal = new HostOperationJournal(env, configuration);
+        var path = Path.Combine(root, "data", "certificate-operations.json");
+        var original = await File.ReadAllBytesAsync(path);
+        var key = CertificateOperationStore.RequestScope("same-key", certificate, "issue", "alice");
+        var row = new CertificateOperationJournalEntry(queued, key, "alice");
+        await journal.UpsertAsync([row], default);
+        TestAssert.Assert(await CertificateOperationStore.CanRunOfflineAsync(env, configuration),
+            "A completed ledger may lead the SQLite admission after a crash.");
+        var records = System.Text.Json.Nodes.JsonNode.Parse(original)!.AsArray();
+        var first = records.Single(n => n!["operationId"]!.GetValue<Guid>() == queued.OperationId)!;
+        var terminal = row with { Operation = System.Text.Json.JsonSerializer.Deserialize<CertificateOperationDto>(
+            first.ToJsonString(), new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web)
+            { Converters = { new System.Text.Json.Serialization.JsonStringEnumConverter() } })! };
+        await journal.UpsertAsync([terminal], default);
+        TestAssert.Assert(await CertificateOperationStore.CanRunOfflineAsync(env, configuration), "Matching history rejected.");
+        try
+        {
+            File.Delete(path);
+            TestAssert.Assert(!await CertificateOperationStore.CanRunOfflineAsync(env, configuration), "Missing operation file accepted.");
+            foreach (var invalid in new[] { "[]", "[" + first + "," + first + "]", "[{}]", "not-json" })
+            {
+                await File.WriteAllTextAsync(path, invalid);
+                TestAssert.Assert(!await CertificateOperationStore.CanRunOfflineAsync(env, configuration), "Lost or ambiguous receipt accepted.");
+            }
+            foreach (var field in new[] { "operationId", "certificateId", "kind", "idempotencyKey", "stage", "problemCode", "completedAt" })
+            {
+                var altered = first.DeepClone();
+                altered[field] = field == "completedAt" ? DateTimeOffset.UnixEpoch.ToString("O") : Guid.NewGuid().ToString("D");
+                await File.WriteAllTextAsync(path, "[" + altered + "]");
+                TestAssert.Assert(!await CertificateOperationStore.CanRunOfflineAsync(env, configuration), "Changed " + field + " accepted.");
+            }
+        }
+        finally { await File.WriteAllBytesAsync(path, original); }
     }
 }

@@ -778,6 +778,32 @@ def run(root, server, tests, mode):
                 once("disabled", "certificate.renewal_not_enabled")
                 assert not schedule.exists()
                 env["Modules__Certificates__Enabled"] = "true"
+                ledger = root / "data" / "certificate-operations.json"
+                witnessed = ledger.read_bytes()
+                traffic = (root / "relay.log").read_bytes()
+                try:
+                    for case in ("missing", "empty", "duplicate", "changed"):
+                        records = json.loads(witnessed)
+                        if case == "missing":
+                            ledger.unlink()
+                        else:
+                            if case == "empty":
+                                records = []
+                            elif case == "duplicate":
+                                records.append(records[0])
+                            else:
+                                records[0]["idempotencyKey"] += "-changed"
+                            ledger.write_text(json.dumps(records))
+                        before = ledger.read_bytes() if ledger.exists() else None
+                        with process([server, "certificate-renewal-once"], "ledger-" + case) as worker:
+                            assert worker.wait(timeout=15) == 75, case
+                        key_command("export", original["certificateId"], recovery_key, 78)
+                        key_command("export", None, recovery_key, 78)
+                        assert (ledger.read_bytes() if ledger.exists() else None) == before
+                        assert not schedule.exists() and (root / "relay.log").read_bytes() == traffic
+                finally:
+                    ledger.write_bytes(witnessed)
+                print("PASS missing, empty, duplicated and substituted certificate history refused before CA or key access", flush=True)
                 folder = root / "material" / original["certificateId"]
                 created = json.loads((folder / "current.json").read_bytes())["createdAt"]
                 backup = verify_key_recovery(original["certificateId"], recovery_key)

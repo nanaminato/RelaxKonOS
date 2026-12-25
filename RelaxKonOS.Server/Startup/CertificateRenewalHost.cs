@@ -45,7 +45,7 @@ internal static class CertificateRenewalHost
             return 0;
         }
         // Leave interrupted orders, package reconciliation and pending TLS recovery to Core.
-        if (CertificateOperationStore.ReadPending(builder.Environment, includeRevocations: true).Count != 0)
+        if (!await CertificateOperationStore.CanRunOfflineAsync(builder.Environment, config))
             return 75;
         if (InstalledModuleCatalog.Load(root).Any(module => module.Id == ServerModules.CertificatesId))
             return 78;
