@@ -447,3 +447,10 @@ Linux x64 完整包 `0.3.0-dev.stateless59`，SHA-256 `d8ad05575f12100f8eb7e6f58
 Windows 本机通过 `--guardian-read-only` 24 项、`--event-alerts-only` 和 `--guardian-monitor-live`。后者使用临时目录、动态回环端口和不存在的随机服务，验证错误内容拒绝、持有监护文件时无法删除、未授权时不探测、授权后失败告警与恢复、撤销后停止探测。未修改当前安装的服务。
 
 [Guardian 安装器测试](../../Tests/Deployment/GuardianComponentChecks.ps1) 在 PowerShell 7 和 Windows PowerShell 5.1 通过。文件写入、替换、临时文件清理与共享锁使用真实文件系统，权限对象和服务注册使用模拟。另通过 30 项 Windows 运行程序检查、临时目录联接和保留身份检查、两种模式的证书存储检查。整机脚本已增加监护文件核验。虚拟机离线，未验证管理员权限下目录 ACL 生效和实际服务重启。程序及任务保留仍待接入。
+
+## 61 版 Windows 服务注销后的监护和管道
+
+60 版中使用从未注册过的服务名时，健康检查失败，直接打开管道得到错误码 2，不能认定是权限拒绝。61 版改由安装器预先写入服务 SID。Windows x64 完整包 `0.3.0-dev.stateless61`，SHA-256 `e7d1f4e66551b2d4c26a29fe26bfb31f5bbb081fc46e31448ce4228ed696a414`。核对清单中 1,430 个文件的长度和摘要通过。
+
+- 本机执行 [windows_guardian_binding.py](../../Tests/Deployment/windows_guardian_binding.py) 加解包目录，使用随机未注册服务名、真实服务 SID、回环健康地址及包内授权函数。两轮进程启动、暂停、授权、撤销通过。六次普通用户管道访问均返回错误码 5。未注册或操作本机服务。
+- `--guardian-agent-live` 加包内 Agent 路径，独立普通管道上认证读取、客户端中断后 64 次并发状态读取、故障工作负载事件重放与确认通过。另通过 Guardian 读取、事件告警和监护回归。管理员服务管道认证、真实服务卸载与重装仍需在虚拟机验收。

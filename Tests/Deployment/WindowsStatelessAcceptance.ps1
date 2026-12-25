@@ -164,7 +164,9 @@ function Assert-GuardianRestart {
     }
     $configuration = [IO.File]::ReadAllText((Join-Path $data 'guardian\guardian.json')) | ConvertFrom-Json
     $binding = [IO.File]::ReadAllText((Join-Path $data 'guardian\server-monitor.enabled'))
-    if ($configuration.protectedServerMonitor.serviceName -cne 'RelaxKonOSServer' -or
+    $sid = [regex]::Match(((& sc.exe showsid RelaxKonOSServer) -join " "), 'S-1-5-80-(?:[0-9]+-){4}[0-9]+').Value
+    if ($LASTEXITCODE -ne 0 -or -not $sid -or $configuration.protectedServerMonitor.serverServiceSid -cne $sid -or
+        $configuration.protectedServerMonitor.serviceName -cne 'RelaxKonOSServer' -or
         $binding -cne ("RelaxKonOSServer`n" + $configuration.protectedServerMonitor.healthUrl + "`n")) {
         throw 'Guardian watchdog binding does not match the running Server.'
     }

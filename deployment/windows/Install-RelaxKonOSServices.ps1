@@ -295,12 +295,16 @@ if ([string]::IsNullOrWhiteSpace($observabilityAuditHmacKey)) {
     $observabilityAuditHmacKey = [Convert]::ToBase64String($observabilityKeyBytes)
 }
 
+$sidOutput = (& sc.exe showsid $ServerServiceName) -join " "
+$serverServiceSid = [regex]::Match($sidOutput, 'S-1-5-80-(?:[0-9]+-){4}[0-9]+').Value
+if ($LASTEXITCODE -ne 0 -or -not $serverServiceSid) { throw "Could not resolve service SID for $ServerServiceName." }
 $agentSettings = [ordered]@{
     pipeName = 'relaxkonos-guardian'
     sharedSecret = $sharedSecret
     dataDirectory = $guardianData
     protectedServerMonitor = [ordered]@{
         serviceName = $ServerServiceName
+        serverServiceSid = $serverServiceSid
         healthUrl = ($serverListenUri.Scheme + "://127.0.0.1:$ServerPort/healthz")
         intervalSeconds = 15
         timeoutSeconds = 5
@@ -407,9 +411,6 @@ Install-OrUpdateService $ServerServiceName ('"' + $ServerExecutable + '" --urls 
 # identity allowed to connect to the Helper pipe and read its machine secret.
 & sc.exe sidtype $ServerServiceName unrestricted | Out-Null
 if ($LASTEXITCODE -ne 0) { throw "Could not enable the service SID for '$ServerServiceName' (sc.exe exit code $LASTEXITCODE)." }
-$sidOutput = (& sc.exe showsid $ServerServiceName) -join "`n"
-$serverServiceSid = [regex]::Match($sidOutput, 'S-1-5-80-(?:\d+-){3,}\d+').Value
-if ([string]::IsNullOrWhiteSpace($serverServiceSid)) { throw "Could not resolve service SID for $ServerServiceName." }
 & sc.exe config $ServerServiceName obj= 'NT AUTHORITY\LocalService' | Out-Null
 if ($LASTEXITCODE -ne 0) { throw "Could not set '$ServerServiceName' to run as LocalService (sc.exe exit code $LASTEXITCODE)." }
 

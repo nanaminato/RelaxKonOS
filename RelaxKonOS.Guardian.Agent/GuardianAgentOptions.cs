@@ -24,6 +24,15 @@ internal sealed record GuardianAgentOptions(
             ServiceName = Environment.GetEnvironmentVariable("RELAXKONOS_GUARDIAN_SERVER_SERVICE") ?? monitor.ServiceName,
             HealthUrl = Environment.GetEnvironmentVariable("RELAXKONOS_GUARDIAN_SERVER_HEALTH_URL") ?? monitor.HealthUrl,
         };
+        // A retained Agent may start with no corresponding SCM registration.
+        // Never depend on a live NTAccount lookup or fall back to a wider pipe ACL.
+        if (OperatingSystem.IsWindows() && !string.IsNullOrWhiteSpace(monitor.ServiceName))
+        {
+            var sid = monitor.ServerServiceSid;
+            if (sid is null || !System.Text.RegularExpressions.Regex.IsMatch(sid, @"\AS-1-5-80-(?:[0-9]{1,10}-){4}[0-9]{1,10}\z")
+                || new System.Security.Principal.SecurityIdentifier(sid).Value != sid)
+                throw new InvalidOperationException("A canonical Server service SID is required for the Guardian pipe.");
+        }
         return new GuardianAgentOptions(
             Environment.GetEnvironmentVariable("RELAXKONOS_GUARDIAN_PIPE") ?? config.PipeName ?? "relaxkonos-guardian",
             Environment.GetEnvironmentVariable("RELAXKONOS_GUARDIAN_SHARED_SECRET") ?? config.SharedSecret ?? string.Empty,
@@ -72,7 +81,8 @@ internal sealed record ProtectedServerMonitorOptions(
     string? HealthUrl = null,
     int IntervalSeconds = 15,
     int TimeoutSeconds = 5,
-    int FailureThreshold = 3)
+    int FailureThreshold = 3,
+    string? ServerServiceSid = null)
 {
     public bool IsEnabled => IsServiceName(ServiceName) && IsLoopbackHttpUrl(HealthUrl)
         && IntervalSeconds is >= 1 and <= 3600

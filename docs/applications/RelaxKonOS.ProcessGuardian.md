@@ -28,7 +28,7 @@
 
 ### Windows 系统版的 Server 监护授权
 
-系统服务安装器先保护 Guardian 数据目录，再写入 IPC 配置。安装器在服务启动并比对运行程序后，发布 `server-monitor.enabled`。内容是服务名和回环健康地址，两行均以 LF 结束，编码为无 BOM 的 UTF-8。Agent 每次检测都核对这两行与内存中的监护配置完全一致。文件缺失、不可读、被替换为链接或内容不符都会暂停对 Server 的检测和重启，不停止用户工作负载。检测和服务重启期间保持只读句柄，安装器等待句柄释放后才可撤销。Windows 维护停服时先停止 Guardian，避免旧监护进程拉起正在停用的 Server。
+系统服务安装器先保护 Guardian 数据目录，再把系统计算的 Server 服务 SID 写入 `protectedServerMonitor.serverServiceSid`。即使服务已经注销，Agent 仍可用该 SID 创建受限管道。Windows 监护配置缺失服务 SID 或格式无效时启动失败。安装器在服务启动并比对运行程序后，发布 `server-monitor.enabled`。内容是服务名和回环健康地址，两行均以 LF 结束，编码为无 BOM 的 UTF-8。Agent 每次检测都核对这两行与内存中的监护配置完全一致。文件缺失、不可读、被替换为链接或内容不符都会暂停对 Server 的检测和重启，不停止用户工作负载。检测和服务重启期间保持只读句柄，安装器等待句柄释放后才可撤销。Windows 维护停服时先停止 Guardian，避免旧监护进程拉起正在停用的 Server。
 
 该授权只负责监护开关。Windows 版可执行文件仍位于版本目录，卸载保留仍被拒绝。
 

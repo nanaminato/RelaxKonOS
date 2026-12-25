@@ -49,8 +49,7 @@ internal sealed class GuardianPipeServer(GuardianAgentOptions options, WorkloadS
             PipeAccessRights.FullControl, AccessControlType.Allow));
         security.AddAccessRule(new PipeAccessRule(new SecurityIdentifier(WellKnownSidType.BuiltinAdministratorsSid, null),
             PipeAccessRights.FullControl, AccessControlType.Allow));
-        var serverIdentity = (SecurityIdentifier)new NTAccount("NT SERVICE", options.ProtectedServerMonitor.ServiceName!)
-            .Translate(typeof(SecurityIdentifier));
+        var serverIdentity = new SecurityIdentifier(options.ProtectedServerMonitor.ServerServiceSid!);
         security.AddAccessRule(new PipeAccessRule(serverIdentity, PipeAccessRights.ReadWrite, AccessControlType.Allow));
         return NamedPipeServerStreamAcl.Create(options.PipeName, PipeDirection.InOut, 1,
             PipeTransmissionMode.Byte, PipeOptions.Asynchronous, 0, 0, security);
