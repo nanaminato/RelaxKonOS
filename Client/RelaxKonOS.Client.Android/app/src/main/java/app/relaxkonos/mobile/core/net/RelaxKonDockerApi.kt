@@ -11,6 +11,7 @@ interface RelaxKonDockerGateway {
     suspend fun dockerContainerStats(serverUrl: String, accessToken: String, id: String): ApiResult<DockerContainerStats>
     suspend fun dockerNetworkDetails(serverUrl: String, accessToken: String, id: String): ApiResult<DockerNetworkDetails>
     suspend fun dockerContainerReview(serverUrl: String, accessToken: String, change: DockerResourceChange, target: DockerContainerDetails): ApiResult<DockerContainerReview>
+    suspend fun dockerVolumeReview(serverUrl: String, accessToken: String, change: DockerResourceChange): ApiResult<DockerVolumeReview>
     suspend fun dockerNetworkCreationReview(serverUrl: String, accessToken: String, change: DockerResourceChange): ApiResult<DockerNetworkCreationReview>
     suspend fun dockerNetworkReview(serverUrl: String, accessToken: String, target: DockerNetworkDetails): ApiResult<DockerNetworkReview>
     suspend fun dockerChangeReceipt(serverUrl: String, accessToken: String, action: DockerResourceAction, operationId: String): ApiResult<DockerChangeReceipt>
@@ -56,6 +57,9 @@ internal object RelaxKonDockerApi : RelaxKonDockerGateway {
         webPublishingCall("POST", serverUrl, DockerResourceRoutes.REVIEW, accessToken, DockerResourceRoutes.proposal(change, target.name, target.state)) {
             DockerResourceWire.review(it, change, target)
         }
+    override suspend fun dockerVolumeReview(serverUrl: String, accessToken: String, change: DockerResourceChange) =
+        webPublishingCall("POST", serverUrl, DockerResourceRoutes.VOLUME_REVIEW, accessToken,
+            DockerResourceRoutes.volumeProposal(change)) { DockerResourceWire.volumeReview(it, change) }
     override suspend fun dockerNetworkCreationReview(serverUrl: String, accessToken: String, change: DockerResourceChange) =
         webPublishingCall("POST", serverUrl, DockerResourceRoutes.CREATION_REVIEW, accessToken,
             DockerResourceRoutes.creationProposal(change)) { DockerResourceWire.creationReview(it, change) }

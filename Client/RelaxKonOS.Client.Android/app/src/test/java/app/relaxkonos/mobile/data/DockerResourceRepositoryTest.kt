@@ -116,12 +116,37 @@ class DockerResourceRepositoryTest {
         val result = repository.change(owner, facts, target, DockerResourceChange(DockerResourceAction.DeleteContainer, target.id)).result
         assertEquals("docker.resources.facts_changed", (result as ApiResult.Problem).code); assertTrue(repository.pending(owner).isEmpty())
     }
+    private suspend fun reviewedVolume(owner: SessionState.Active, name: String): DockerResourceChange {
+        val change = DockerResourceChange(DockerResourceAction.CreateVolume, value = name, driver = "local")
+        return change.copy(review = (repository.review(owner, null, change) as ApiResult.Success).value)
+    }
+    @Test fun volumeReviewBindsActionNameLabelsAndExpiry() = runTest {
+        val owner = signIn()
+        val change = reviewedVolume(owner, "empty")
+        val proof = change.review as DockerVolumeReview
+        var sends = 0
+        gateway.onDockerResourceChange = { sends++; ApiResult.Success(DockerOperation(true, "", emptyList(), false)) }
+        for (bad in listOf(change.copy(review = null), change.copy(value = "other"), change.copy(driver = "nfs"),
+            change.copy(labels = listOf("env=prod")), change.copy(review = proof.copy(expiresAt = 1)))) {
+            assertTrue(runCatching { repository.change(owner, facts, null, bad) }.isFailure)
+        }
+        for (labels in listOf(listOf("io.RelaxKonOS.volume-instance=forged"), listOf("env=a", "ENV=b"))) {
+            assertFalse(DockerResourceValidation.volume(change.copy(labels = labels)))
+        }
+        val selection = DockerResourceTarget(DockerResourceKind.Volumes, volume.name, volume = volume)
+        val removal = DockerResourceChange(DockerResourceAction.DeleteVolume, volume.name)
+        assertTrue(runCatching { repository.change(owner, facts, selection, removal.copy(review = proof)) }.isFailure)
+        assertEquals(0, sends)
+        val approved = (repository.review(owner, selection, removal) as ApiResult.Success).value
+        assertTrue(repository.change(owner, facts, selection, removal.copy(review = approved)).result is ApiResult.Success)
+        assertEquals(1, sends)
+    }
     @Test fun `relative container and image ages do not block an unchanged creation`() = runTest {
         val owner = signIn(); var calls = 0
         gateway.onDockerContainers = { ApiResult.Success(facts.containers!!.map { it.copy(status = "Up 3 minutes") }) }
         gateway.onDockerImages = { ApiResult.Success(facts.images!!.map { it.copy(createdSince = "2 hours ago") }) }
         gateway.onDockerResourceChange = { calls++; ApiResult.Success(DockerOperation(true, "", emptyList(), false)) }
-        val change = DockerResourceChange(DockerResourceAction.CreateVolume, value = "test-data", driver = "local")
+        val change = reviewedVolume(owner, "test-data")
         assertTrue(repository.change(owner, facts, null, change).result is ApiResult.Success)
         assertEquals(1, calls); assertTrue(repository.pending(owner).isEmpty())
     }
@@ -129,7 +154,7 @@ class DockerResourceRepositoryTest {
         val owner = signIn(); var calls = 0
         gateway.onDockerContainers = { ApiResult.Success(facts.containers!!.map { it.copy(state = "exited", status = "Exited (0) 1 minute ago") }) }
         gateway.onDockerResourceChange = { calls++; ApiResult.Success(DockerOperation(true, "", emptyList(), false)) }
-        val result = repository.change(owner, facts, null, DockerResourceChange(DockerResourceAction.CreateVolume, value = "test-data", driver = "local")).result
+        val result = repository.change(owner, facts, null, reviewedVolume(owner, "test-data")).result
         assertEquals("docker.resources.facts_changed", (result as ApiResult.Problem).code)
         assertEquals(0, calls); assertTrue(repository.pending(owner).isEmpty())
     }
@@ -210,14 +235,14 @@ class DockerResourceRepositoryTest {
     @Test fun `known resource receipt and logs survive verification exception`() = runTest {
         val owner = signIn(); val receipt = DockerOperation(true, "", listOf("received"), false)
         gateway.onDockerResourceChange = { gateway.onDockerStatus = { error("private verification error") }; ApiResult.Success(receipt) }
-        val outcome = repository.change(owner, facts, null, DockerResourceChange(DockerResourceAction.CreateVolume, value = "new-data", driver = "local"))
+        val outcome = repository.change(owner, facts, null, reviewedVolume(owner, "new-data"))
         assertEquals(ApiResult.Success(receipt), outcome.result); assertEquals(ApiResult.Transport(null), outcome.facts)
         assertEquals(1, repository.pending(owner).size)
     }
     @Test fun `local resource marker cleanup cannot erase known successful receipt`() = runTest {
         val owner = signIn(); val receipt = DockerOperation(true, "", emptyList(), false)
         gateway.onDockerResourceChange = { storage.failWrites = true; ApiResult.Success(receipt) }
-        val outcome = repository.change(owner, facts, null, DockerResourceChange(DockerResourceAction.CreateVolume, value = "new-data", driver = "local"))
+        val outcome = repository.change(owner, facts, null, reviewedVolume(owner, "new-data"))
         assertEquals(ApiResult.Success(receipt), outcome.result); assertEquals(ApiResult.Success(facts), outcome.facts)
         assertTrue(outcome.storageFailed); assertEquals(1, repository.pending(owner).size)
     }

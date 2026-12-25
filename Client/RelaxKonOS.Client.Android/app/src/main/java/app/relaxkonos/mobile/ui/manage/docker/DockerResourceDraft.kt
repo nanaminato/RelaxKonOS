@@ -21,10 +21,8 @@ internal data class DockerResourceDraft(val action: DockerResourceAction, val na
                 require(DockerResourceValidation.networkCreation(name.trim(), driver.trim()))
                 DockerResourceChange(action, value = name.trim(), driver = driver.trim())
             }
-            DockerResourceAction.CreateVolume -> {
-                require(DockerResourceValidation.name(name.trim()) && DockerResourceValidation.name(driver.trim()) && DockerResourceValidation.labels(lines(labels)))
-                DockerResourceChange(action, value = name.trim(), driver = driver.trim(), labels = lines(labels))
-            }
+            DockerResourceAction.CreateVolume -> DockerResourceChange(action, value = name.trim(), driver = driver.trim(),
+                labels = lines(labels)).also { require(DockerResourceValidation.volume(it)) }
             else -> error("Not an editor action")
         }
     }.getOrNull()

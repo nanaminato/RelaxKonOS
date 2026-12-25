@@ -32,7 +32,7 @@ Docker 工作区保留用户选中的栏目和 Compose 目标，配置变化或�
 - 容器改名、启动、停止、重启、暂停、恢复和删除都先向 `container-changes/review` 提交完整 ID、名称、状态和动作。确认框显示服务端修订与操作号。改名仅修改名称。运行中的容器必须显式选择强制删除才可取得评审，停止可选择零宽限时间。修改选项会废弃旧确认。确认后向 `container-changes/apply` 提交同一评审，网络失败按原操作号查询回执。本地标记仅记录操作标识与目标，不保存评审签名。
 - 镜像支持拉取及按完整 Engine ID 删除；使用当前账户镜像源和 Server 的既有出站消费路径。`sha256:` 加 64 个十六进制字符直接进入 Server 删除校验。
 - 网络创建先向 `network-creations/review` 提交名称与驱动。确认后向 `network-creations/apply` 提交本次评审，遇到未知结果只查 `network-creations/operations/{operationId}`。可选驱动为 bridge、ipvlan、macvlan 和 overlay，实际能否创建取决于引擎。仅可删除无连接的独立本地网络。向 `network-removals/review` 提交完整 ID、名称、驱动及作用域，确认框显示目标、修订摘要和操作号。确认后向 `network-removals/apply` 提交同一评审。超时或结果未决时只按原号查询 `network-removals/operations/{operationId}`。
-- 卷支持名称/驱动/标签创建和删除。运行或停止容器引用都阻止删除；删除永久移除卷数据。Server 引用读取失败返回 503 并禁止继续 rm。
+- 卷只支持 `local` 驱动。创建时可填写普通标签，禁止重复键、应用保留前缀和 `io.relaxkonos.volume-instance`。创建和删除都先向 `volume-changes/review` 提交，核对评审的卷名、驱动、动作和标签。确认后使用 `volume-changes/apply`。运行、停止和已创建的容器引用都会阻止删除，删除会永久移除卷数据。结果未知时按原操作号查询 `volume-changes/operations/{operationId}`，未结案时保留本地记录。
 
 600dp 以上列表和详情/编辑两栏，窄屏纵向排列；表单保留 IME 空间。同页切换资源类型、刷新、选择另一资源和返回先确认丢弃草稿。Docker 工作区切换栏目保留草稿，隐藏栏目或退到后台撤销尚未提交的执行及放弃确认，并重新遮盖敏感详情；返回后须重新审阅确认，不执行旧跳转。英文、简体中文与日文资源同步维护。
 

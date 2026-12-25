@@ -257,7 +257,8 @@ private class ResourceLeaveReview(val editor: Any, val draft: DockerResourceDraf
         field(R.string.docker_resources_log_driver, draft.logDriver, { draft.copy(logDriver = it) })
         field(R.string.docker_resources_log_options, draft.logOptions, { draft.copy(logOptions = it) }, true)
     }
-    if (draft.action in listOf(DockerResourceAction.CreateNetwork, DockerResourceAction.CreateVolume)) field(R.string.docker_resources_driver, draft.driver, { draft.copy(driver = it) })
+    if (draft.action == DockerResourceAction.CreateNetwork) field(R.string.docker_resources_driver, draft.driver, { draft.copy(driver = it) })
+    if (draft.action == DockerResourceAction.CreateVolume) Text(stringResource(R.string.docker_resources_driver) + " · local")
     if (draft.action in listOf(DockerResourceAction.CreateContainer, DockerResourceAction.CreateVolume)) field(R.string.docker_resources_labels, draft.labels, { draft.copy(labels = it) }, true)
     key(draft) {
         Row { TextButton(enabled = enabled, onClick = onCancel) { Text(stringResource(R.string.common_cancel)) }; Button(enabled = ready && draft.change(null) != null, onClick = onReview) { Text(stringResource(R.string.docker_resources_review)) } }

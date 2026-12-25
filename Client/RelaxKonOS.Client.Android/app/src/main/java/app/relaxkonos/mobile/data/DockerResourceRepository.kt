@@ -38,6 +38,10 @@ class DockerResourceRepository(private val gateway: RelaxKonGateway, private val
     suspend fun logs(owner: SessionState.Active, id: String): ApiResult<DockerLogs> = read(owner) { url, token -> gateway.dockerContainerLogs(url, token, id, 200) }
     suspend fun review(owner: SessionState.Active, target: DockerResourceTarget?, change: DockerResourceChange): ApiResult<DockerChangeReview> {
         require(owner.privilegedOperations)
+        if (change.volumeAction != null) {
+            validateVolume(target, change)
+            return read(owner) { url, token -> gateway.dockerVolumeReview(url, token, change) }
+        }
         if (change.action == DockerResourceAction.CreateNetwork) {
             require(target == null && change.target == null)
             return read(owner) { url, token -> gateway.dockerNetworkCreationReview(url, token, change) }
@@ -105,6 +109,13 @@ class DockerResourceRepository(private val gateway: RelaxKonGateway, private val
         networks = networks?.sortedBy { it.id },
         volumes = volumes?.sortedBy { it.name },
     )
+    private fun validateVolume(target: DockerResourceTarget?, change: DockerResourceChange) {
+        require(DockerResourceValidation.volume(change))
+        if (change.action == DockerResourceAction.CreateVolume) require(target == null)
+        else require(target != null && target.kind == DockerResourceKind.Volumes && !target.managed &&
+            target.id == change.target && target.volume != null && target.volume.name == target.id &&
+            target.volume.driver == "local" && target.volume.usedBy.isEmpty())
+    }
     private fun validate(facts: DockerResourceFacts, target: DockerResourceTarget?, change: DockerResourceChange) {
         require(facts.status.available && facts.containers != null && facts.images != null && facts.networks != null && facts.volumes != null)
         val action = change.action
@@ -117,9 +128,12 @@ class DockerResourceRepository(private val gateway: RelaxKonGateway, private val
                     DockerResourceValidation.networkCreation(review.name, review.driver) &&
                     review.expiresAt > System.currentTimeMillis() / 1000 && facts.networks.none { it.name == review.name })
             }
-            DockerResourceAction.CreateVolume -> {
-                require(DockerResourceValidation.name(requireNotNull(change.value)) && DockerResourceValidation.name(requireNotNull(change.driver)))
-                require(DockerResourceValidation.labels(change.labels))
+            DockerResourceAction.CreateVolume, DockerResourceAction.DeleteVolume -> {
+                validateVolume(target, change)
+                val review = change.review as? DockerVolumeReview
+                require(review != null && review.matches(change) && review.expiresAt > System.currentTimeMillis() / 1000)
+                if (action == DockerResourceAction.CreateVolume) require(facts.volumes.none { it.name == review.name })
+                else require(facts.volumes.any { it.name == review.name && it.driver == review.driver })
             }
             else -> {
                 require(target != null && target.id == change.target && !target.managed)
@@ -134,7 +148,6 @@ class DockerResourceRepository(private val gateway: RelaxKonGateway, private val
                             facts.networks.any { it.id == network.id && it.name == network.name &&
                                 it.driver == network.driver && it.scope == network.scope })
                     }
-                    DockerResourceAction.DeleteVolume -> require(target.kind == DockerResourceKind.Volumes && target.volume != null && target.volume.usedBy.isEmpty() && facts.volumes.any { it.name == target.id })
                     else -> {
                         require(target.kind == DockerResourceKind.Containers && target.container != null && facts.containers.any { it.id == target.id })
                         if (action == DockerResourceAction.RenameContainer) require(DockerResourceValidation.name(requireNotNull(change.value)))

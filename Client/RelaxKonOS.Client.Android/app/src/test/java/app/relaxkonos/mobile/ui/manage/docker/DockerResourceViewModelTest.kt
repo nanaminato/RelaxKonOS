@@ -61,6 +61,7 @@ class DockerResourceViewModelTest {
         var sends = 0
         gateway.onDockerResourceChange = { sends++; throw CancellationException("private write") }
         model.requestChange(requireNotNull(model.state.owner), facts, null, change)
+        runCurrent()
         model.change(requireNotNull(model.confirmation)); advanceUntilIdle()
         assertNull(model.state.facts); assertEquals(1, model.state.pending.size)
         model.refresh(); advanceUntilIdle()
@@ -69,7 +70,10 @@ class DockerResourceViewModelTest {
     }
     @Test fun `adoption failure does not reread facts`() = runTest {
         login(); runCurrent(); model.refresh(); advanceUntilIdle()
-        val marker = journal.begin(requireNotNull(model.state.owner), change)
+        val owner = requireNotNull(model.state.owner)
+        val proof = (repository.review(owner, null, change) as ApiResult.Success).value
+        val marker = journal.begin(owner, change.copy(review = proof))
+        gateway.onDockerChangeReceipt = { ApiResult.Success(DockerChangeReceipt(it, "verified", successfulReceipt)) }
         var reads = 0
         gateway.onDockerStatus = { reads++; if (reads == 1) ApiResult.Transport(null) else ApiResult.Success(facts.status) }
         model.accept(marker); advanceUntilIdle()
@@ -79,6 +83,7 @@ class DockerResourceViewModelTest {
     private suspend fun TestScope.review(): ResourceConfirmation {
         login(); runCurrent(); model.refresh(); advanceUntilIdle()
         model.requestChange(requireNotNull(model.state.owner), facts, null, change)
+        runCurrent()
         return requireNotNull(model.confirmation)
     }
     @Test fun `same facts after relogin cannot reuse old resource confirmation`() = runTest {
@@ -92,6 +97,7 @@ class DockerResourceViewModelTest {
         val close = { model.dismissConfirmation(old) }
         close()
         model.requestChange(requireNotNull(model.state.owner), facts, null, change)
+        runCurrent()
         val fresh = requireNotNull(model.confirmation)
         close(); assertSame(fresh, model.confirmation)
         var sends = 0
@@ -103,6 +109,7 @@ class DockerResourceViewModelTest {
         login(); runCurrent(); model.refresh(); advanceUntilIdle()
         val owner = requireNotNull(model.state.owner)
         model.requestChange(owner, facts, null, change)
+        runCurrent()
         val fresh = requireNotNull(model.confirmation)
         model.withdrawReview(old.owner); assertSame(fresh, model.confirmation)
         model.withdrawReview(owner); assertNull(model.confirmation)
@@ -112,6 +119,7 @@ class DockerResourceViewModelTest {
         gateway.onDockerResourceChange = { sends++; ApiResult.Transport(null) }
         model.refresh(); advanceUntilIdle(); assertNull(model.confirmation)
         model.requestChange(requireNotNull(model.state.owner), facts, null, change)
+        runCurrent()
         val fresh = requireNotNull(model.confirmation)
         model.change(old); advanceUntilIdle(); assertEquals(0, sends)
         model.dismissConfirmation(fresh); model.change(fresh); advanceUntilIdle(); assertEquals(0, sends)
@@ -120,6 +128,7 @@ class DockerResourceViewModelTest {
         val old = review(); model.stop(); model.change(old); advanceUntilIdle()
         model.refresh(); advanceUntilIdle()
         model.requestChange(requireNotNull(model.state.owner), facts, null, change)
+        runCurrent()
         val fresh = requireNotNull(model.confirmation); var sends = 0
         gateway.onDockerResourceChange = { sends++; ApiResult.Transport(null) }
         model.change(fresh); model.change(fresh); advanceUntilIdle()
@@ -240,8 +249,9 @@ class DockerResourceViewModelTest {
         timer.cancelAndJoin()
     }
     private val successfulReceipt = DockerOperation(true, "", listOf("created"), false)
-    private fun submitVolume() {
+    private fun TestScope.submitVolume() {
         model.requestChange(requireNotNull(model.state.owner), facts, null, change)
+        runCurrent()
         model.change(requireNotNull(model.confirmation))
     }
     @Test fun `resource success uses one verification and keeps receipt`() = runTest {
@@ -271,7 +281,20 @@ class DockerResourceViewModelTest {
         gateway.onDockerStatus = { ApiResult.Success(facts.status) }
         model.refresh(); advanceUntilIdle()
         assertEquals(successfulReceipt, model.state.result); assertEquals(1, model.state.pending.size)
-        model.accept(model.state.pending.single()); advanceUntilIdle()
+        val marker = model.state.pending.single()
+        val queries = mutableListOf<String>()
+        gateway.onDockerChangeReceipt = {
+            queries += it
+            ApiResult.Success(DockerChangeReceipt(it, "reconcile", DockerOperation(false, "docker.control.unverified", emptyList(), false)))
+        }
+        model.accept(marker); advanceUntilIdle()
+        assertEquals(listOf(marker), model.state.pending)
+        gateway.onDockerChangeReceipt = {
+            queries += it
+            ApiResult.Success(DockerChangeReceipt(it, "verified", successfulReceipt))
+        }
+        model.accept(marker); advanceUntilIdle()
+        assertEquals(listOf(marker.markerId, marker.markerId), queries)
         assertEquals(successfulReceipt, model.state.result); assertTrue(model.state.pending.isEmpty()); assertEquals(1, sends)
     }
 
