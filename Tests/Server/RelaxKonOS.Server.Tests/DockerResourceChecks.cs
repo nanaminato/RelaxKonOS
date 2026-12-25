@@ -120,6 +120,7 @@ internal static class DockerResourceChecks
     {
         VerifyVolumes();
         VerifyImageRemoval();
+        await DockerPullChecks.RunAsync();
         var id = new string('a', 64);
         var beforeRename = new ContainerSnapshot(id, "first", "running", "started", "revision");
         var rename = new DockerContainerChange(id, "first", "running", "rename", "occupied");
