@@ -148,13 +148,14 @@ exit 0
         db.executescript("""
             PRAGMA journal_mode=WAL;
             CREATE TABLE relaxkonos_host_schema_migrations(version);
-            INSERT INTO relaxkonos_host_schema_migrations VALUES(34);
+            INSERT INTO relaxkonos_host_schema_migrations VALUES(35);
             CREATE TABLE docker_container_operations(pending);
             CREATE TABLE docker_network_operations(pending);
             CREATE TABLE docker_network_creation_operations(pending);
             CREATE TABLE docker_volume_operations(pending);
             CREATE TABLE docker_image_operations(pending);
             CREATE TABLE docker_image_pull_operations(pending);
+            CREATE TABLE docker_container_creation_operations(pending);
             CREATE TABLE docker_compose_operations(pending);
             CREATE TABLE firewall_rule_operations(pending);
             CREATE TABLE smb_share_operations(pending);
@@ -210,7 +211,7 @@ exit 0
             nested.rmdir()
             verify(True, 0)
         print('PASS both retained database locations rejected purge and retained their original bytes')
-        for kind in ("compose", "container", "network", "network_creation", "volume", "image", "image_pull"):
+        for kind in ("compose", "container", "network", "network_creation", "volume", "image", "image_pull", "container_creation"):
             table = f"docker_{kind}_operations"
             db.execute(f"INSERT INTO {table} VALUES(1)")
             db.commit()

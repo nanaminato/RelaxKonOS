@@ -135,7 +135,7 @@ finally:
 print('PASS explicit Guardian health input excludes inherited environment and refuses disabled endpoint')
 # Seed a pending reservation only in the disposable boot's fresh database.
 with sqlite3.connect(data/'server/relaxkonos.db') as db:
-    for kind in ("compose", "container", "network", "network_creation", "volume", "image", "image_pull"):
+    for kind in ("compose", "container", "network", "network_creation", "volume", "image", "image_pull", "container_creation"):
         operation = uuid.uuid4().hex
         table = f"docker_{kind}_operations"
         if kind == "compose":
