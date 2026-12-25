@@ -17,7 +17,12 @@ function Invoke-TestCleanup($executable, $contentRootFlag, $contentRoot, $mainte
     $receiptFolder = Join-Path $DataRoot 'server/deployment'
     New-Item -ItemType Directory -Path $receiptFolder -Force | Out-Null
     $components = @($selection -split ',') | ForEach-Object { @{ Component = $_; Succeeded = $true } }
-    [IO.File]::WriteAllText((Join-Path $receiptFolder 'component-cleanup.json'), (@{ Succeeded = -not $script:failCleanup; Components = $components } | ConvertTo-Json -Depth 5))
+    $content = [Text.Encoding]::UTF8.GetBytes((@{ OperationId = [guid]::NewGuid().ToString('D')
+        Succeeded = -not $script:failCleanup; Components = $components } | ConvertTo-Json -Depth 5))
+    if (-not $script:stale) { [IO.File]::WriteAllBytes((Join-Path $receiptFolder 'component-cleanup.json'), $content) }
+    $sha = [Security.Cryptography.SHA256]::Create()
+    try { Write-Output ('cleanup-ok ' + [BitConverter]::ToString($sha.ComputeHash($content)).Replace('-', '')) }
+    finally { $sha.Dispose() }
     $global:LASTEXITCODE = if ($script:failCleanup) { 70 } else { 0 }
 }
 try {
@@ -47,6 +52,11 @@ try {
     $savedReceipt = Get-Content -LiteralPath (Join-Path $env:ProgramData 'RelaxKonOS-Deployment/component-cleanup.json') -Raw | ConvertFrom-Json
     if (-not $savedReceipt.Succeeded) { throw 'Successful receipt was not preserved outside the data root.' }
     if ($env:DOTNET_ENVIRONMENT -ne 'FixtureEnvironment' -or $env:ASPNETCORE_ENVIRONMENT -ne 'FixtureEnvironment') { throw 'Cleanup leaked environment changes.' }
+    $script:stale = $true
+    $failed = $false
+    try { Invoke-ManagedComponentCleanup } catch { $failed = $_.Exception.Message -like '*does not match this operation*' }
+    if (-not $failed) { throw 'Another operation could reuse a stale successful receipt.' }
+    $script:stale = $false
     $RemoveComponents = 'nginx,mihomo'
     Invoke-ManagedComponentCleanup
     $selectedReceipt = Get-Content -LiteralPath (Join-Path $env:ProgramData 'RelaxKonOS-Deployment/component-cleanup.json') -Raw | ConvertFrom-Json

@@ -36,6 +36,7 @@ internal static class MaintenanceStartup
         var receiptPath = Path.Combine(command.DataRoot, "server", "deployment", "component-cleanup.json");
         var receipt = await ManagedComponentCleanup.RemoveAsync(app.Services, receiptPath, command.DataRoot,
             personalCleanup, CancellationToken.None, command.Components);
+        if (receipt.Succeeded) Console.WriteLine(receipt.Confirmation());
         Environment.ExitCode = receipt.Succeeded ? 0 : 70;
     }
 }

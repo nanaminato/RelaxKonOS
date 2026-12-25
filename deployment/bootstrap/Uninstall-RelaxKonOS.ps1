@@ -316,7 +316,7 @@ function Invoke-ManagedComponentCleanup {
     try {
         $env:DOTNET_ENVIRONMENT = 'Production'
         $env:ASPNETCORE_ENVIRONMENT = 'Production'
-        & $cleanupServer '--contentRoot' (Split-Path -Parent $cleanupServer) '--maintenance=remove-managed-components' '--maintenanceDataRoot' $DataRoot '--maintenanceComponents' $RemoveComponents
+        $maintenanceOutput = & $cleanupServer '--contentRoot' (Split-Path -Parent $cleanupServer) '--maintenance=remove-managed-components' '--maintenanceDataRoot' $DataRoot '--maintenanceComponents' $RemoveComponents
         if ($LASTEXITCODE -ne 0) { throw 'Managed component cleanup failed; program files and data were preserved for repair.' }
     } finally {
         $env:DOTNET_ENVIRONMENT = $originalDotnetEnvironment
@@ -324,16 +324,34 @@ function Invoke-ManagedComponentCleanup {
     }
     $receipt = Join-Path $DataRoot 'server\deployment\component-cleanup.json'
     if (-not (Test-Path -LiteralPath $receipt -PathType Leaf)) { throw 'Managed component cleanup produced no receipt; data was preserved.' }
-    $cleanupReceipt = Get-Content -LiteralPath $receipt -Raw | ConvertFrom-Json
+    $confirmation = @($maintenanceOutput | Where-Object { $_ -cmatch '^cleanup-ok ' })
+    $file = Get-Item -LiteralPath $receipt -Force
+    if ($file.Length -gt 65536 -or ($file.Attributes -band [IO.FileAttributes]::ReparsePoint)) { throw 'Unsafe cleanup receipt.' }
+    $content = [IO.File]::ReadAllBytes($receipt)
+    $sha = [Security.Cryptography.SHA256]::Create()
+    try { $digest = [BitConverter]::ToString($sha.ComputeHash($content)).Replace('-', '') } finally { $sha.Dispose() }
+    if ($confirmation.Count -ne 1 -or $confirmation[0] -cne "cleanup-ok $digest") {
+        throw 'Managed component cleanup receipt does not match this operation.'
+    }
+    $cleanupReceipt = [Text.Encoding]::UTF8.GetString($content) | ConvertFrom-Json
     $componentNames = @($cleanupReceipt.Components | ForEach-Object { $_.Component }) -join ','
     if ($cleanupReceipt.Succeeded -isnot [bool] -or -not $cleanupReceipt.Succeeded -or
-        $componentNames -ne $RemoveComponents -or
+        [guid]::ParseExact($cleanupReceipt.OperationId, 'D') -eq [guid]::Empty -or
+        $componentNames -cne $RemoveComponents -or
         @($cleanupReceipt.Components | Where-Object { $_.Succeeded -isnot [bool] -or -not $_.Succeeded }).Count -ne 0) {
         throw 'Managed component cleanup receipt is incomplete; data was preserved.'
     }
     $receiptRoot = if ($Mode -eq 'windowsUser') { Join-Path $env:LOCALAPPDATA 'RelaxKonOS-Deployment' } else { Join-Path $env:ProgramData 'RelaxKonOS-Deployment' }
     New-Item -ItemType Directory -Path $receiptRoot -Force | Out-Null
-    Copy-Item -LiteralPath $receipt -Destination (Join-Path $receiptRoot 'component-cleanup.json') -Force
+    if ((Get-Item -LiteralPath $receiptRoot -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) {
+        throw 'Unsafe cleanup audit directory.'
+    }
+    $destination = Join-Path $receiptRoot 'component-cleanup.json'
+    $temporary = Join-Path $receiptRoot ([guid]::NewGuid().ToString('N') + '.tmp')
+    $stream = [IO.File]::Open($temporary, [IO.FileMode]::CreateNew, [IO.FileAccess]::Write, [IO.FileShare]::None)
+    try { $stream.Write($content, 0, $content.Length); $stream.Flush($true) } finally { $stream.Dispose() }
+    if ([IO.File]::Exists($destination)) { [IO.File]::Replace($temporary, $destination, [System.Management.Automation.Language.NullString]::Value) }
+    else { [IO.File]::Move($temporary, $destination) }
 }
 if ($RemoveComponents -and $Mode -eq 'windowsSystem') {
     if (-not ($NonInteractive -or $PSCmdlet.ShouldProcess($DataRoot, 'Clean up managed components before removing data'))) { return }

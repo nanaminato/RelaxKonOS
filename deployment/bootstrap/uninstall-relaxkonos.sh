@@ -373,7 +373,7 @@ if [[ -n "$REMOVE_COMPONENTS" ]]; then
     if [[ -x "$candidate" ]]; then cleanup_server="$candidate"; break; fi
   done
   [[ -n "$cleanup_server" ]] || { echo 'Managed component cleanup requires the installed Server executable; data was preserved.' >&2; exit 70; }
-  (
+  maintenance_output=$(
     configuration=/etc/relaxkonos/server.env
     [[ -f "$configuration" ]] || configuration="$DATA_ROOT/deployment/server.env"
     if [[ -f "$configuration" ]]; then
@@ -386,21 +386,43 @@ if [[ -n "$REMOVE_COMPONENTS" ]]; then
   ) || { echo 'Managed component cleanup failed; program files and data were preserved for repair.' >&2; exit 70; }
   receipt="$DATA_ROOT/server/deployment/component-cleanup.json"
   [[ -f "$receipt" ]] || { echo 'Managed component cleanup produced no receipt; data was preserved.' >&2; exit 70; }
-  python3 - "$receipt" "$REMOVE_COMPONENTS" <<'PY' || { echo 'Managed component cleanup receipt is incomplete; data was preserved.' >&2; exit 70; }
-import json, sys
+  confirmation=$(printf '%s\n' "$maintenance_output" | grep -E '^cleanup-ok ' || :)
+  [[ ! -e /var/lib/relaxkonos-components/frp-removal.json && ! -L /var/lib/relaxkonos-components/frp-removal.json ]] || exit 70
+  python3 -I - "$receipt" "$REMOVE_COMPONENTS" "$confirmation" <<'PY' || { echo 'Managed component cleanup receipt is incomplete; data was preserved.' >&2; exit 70; }
+import hashlib, json, os, stat, sys, tempfile, uuid
 try:
-    with open(sys.argv[1], encoding='utf-8') as source:
-        receipt = json.load(source)
+    fd = os.open(sys.argv[1], os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    with os.fdopen(fd, 'rb') as source:
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode) or info.st_uid or info.st_size > 65536:
+            sys.exit(70)
+        content = source.read(65537)
+    if "cleanup-ok " + hashlib.sha256(content).hexdigest().upper() != sys.argv[3]:
+        sys.exit(70)
+    receipt = json.loads(content)
     components = receipt['Components']
-    assert receipt['Succeeded'] is True
-    assert [item['Component'] for item in components] == sys.argv[2].split(',')
-    assert all(item['Succeeded'] is True for item in components)
-except (OSError, ValueError, KeyError, TypeError, AssertionError):
+    if (not uuid.UUID(receipt['OperationId']).int or receipt['Succeeded'] is not True or
+            [item['Component'] for item in components] != sys.argv[2].split(',') or
+            any(item['Succeeded'] is not True or item.get('ProblemCode') for item in components)):
+        sys.exit(70)
+    directory = '/var/lib/relaxkonos-deployment'
+    os.makedirs(directory, mode=0o700, exist_ok=True)
+    folder = os.lstat(directory)
+    if not stat.S_ISDIR(folder.st_mode) or folder.st_uid or folder.st_mode & 0o022:
+        sys.exit(70)
+    with tempfile.NamedTemporaryFile(dir=directory, delete=False) as saved:
+        saved.write(content)
+        saved.flush()
+        os.fsync(saved.fileno())
+    os.replace(saved.name, directory + '/component-cleanup.json')
+    fd = os.open(directory, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+except (OSError, ValueError, KeyError, TypeError, AttributeError):
     sys.exit(70)
 PY
-  [[ ! -e /var/lib/relaxkonos-components/frp-removal.json && ! -L /var/lib/relaxkonos-components/frp-removal.json ]] || exit 70
-  install -d -o root -g root -m 0700 /var/lib/relaxkonos-deployment
-  install -o root -g root -m 0600 "$receipt" /var/lib/relaxkonos-deployment/component-cleanup.json
 fi
 systemctl stop "${units[@]}" || exit 70
 for unit in "${units[@]}"; do

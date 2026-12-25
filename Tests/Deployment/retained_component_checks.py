@@ -57,11 +57,14 @@ fi
    $6 == --maintenanceComponents && $DOTNET_ENVIRONMENT == Production ]] || exit 98
 mkdir -p /case/data/server/deployment
 python3 -I - "$7" <<'PY'
-import json, pathlib, sys
+import hashlib, json, pathlib, sys, uuid
 ok = not pathlib.Path('/case/fail').exists()
 steps = [dict(Component=c, Succeeded=ok) for c in sys.argv[1].split(',')]
-with open('/case/data/server/deployment/component-cleanup.json','w') as output:
-    json.dump(dict(Succeeded=ok, Components=steps), output)
+content = json.dumps(dict(OperationId=str(uuid.uuid4()), Succeeded=ok, Components=steps)).encode()
+if not pathlib.Path('/case/replay').exists():
+    pathlib.Path('/case/data/server/deployment/component-cleanup.json').write_bytes(content)
+if ok:
+    print('cleanup-ok ' + hashlib.sha256(content).hexdigest().upper())
 sys.exit(0 if ok else 70)
 PY
 """
@@ -278,6 +281,15 @@ class RetainedComponentChecks(unittest.TestCase):
         self.assertNotIn("stop ", (self.root / "calls").read_text() if (self.root / "calls").exists() else "")
         self.assertTrue(self.program.exists() and self.record.exists() and self.database.exists())
         self.assertFalse(self.receipt.exists())
+
+    def test_stale_success_cannot_authorize_data_removal(self):
+        stale = self.data / "server/deployment/component-cleanup.json"
+        stale.parent.mkdir(exist_ok=True)
+        stale.write_text(json.dumps(dict(OperationId=str(uuid.uuid4()), Succeeded=True,
+            Components=[dict(Component="mihomo", Succeeded=True)])))
+        (self.root / "replay").touch()
+        self.uninstall("--remove-components", "mihomo", "--remove-data", expected=70)
+        self.assertTrue(self.program.exists() and self.database.is_file() and not self.receipt.exists())
 
     def test_failure_preserves_installation_and_retry_is_explicit(self):
         failure = self.root / "fail"

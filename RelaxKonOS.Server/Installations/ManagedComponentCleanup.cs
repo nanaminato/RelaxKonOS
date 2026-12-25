@@ -1,4 +1,6 @@
 using System.Security.Principal;
+using System.Security.Cryptography;
+using RelaxKonOS.Protocol.Privileged;
 using System.Text.Json;
 using RelaxKonOS.Protocol.Proxy;
 using RelaxKonOS.Server.Proxy;
@@ -9,7 +11,13 @@ using RelaxKonOS.Server.WebServer;
 namespace RelaxKonOS.Server.Installations;
 
 public sealed record ComponentCleanupResult(string Component, bool Succeeded, string? ProblemCode);
-public sealed record ComponentCleanupReceipt(bool Succeeded, IReadOnlyList<ComponentCleanupResult> Components);
+public sealed record ComponentCleanupReceipt(Guid OperationId, bool Succeeded, IReadOnlyList<ComponentCleanupResult> Components)
+{
+    // The uninstaller compares this process output with the exact bytes it archives.
+    internal string Confirmation() => Succeeded && OperationId != Guid.Empty
+        ? "cleanup-ok " + Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(this)))
+        : throw new InvalidOperationException("No completed cleanup receipt.");
+}
 
 /// <summary>Sequential, local maintenance. A failed step prevents deletion of ownership data.</summary>
 public static class ManagedComponentCleanup
@@ -33,13 +41,15 @@ public static class ManagedComponentCleanup
                 throw new IOException("Unsafe cleanup receipt directory.");
         if (OperatingSystem.IsWindows()) directory.Create();
         else Directory.CreateDirectory(directory.FullName, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        if (OperatingSystem.IsLinux()) LinuxDirectorySync.Flush(directory.Parent!.FullName);
         var transaction = Path.Combine(directory.FullName, "pending-transaction.json");
         var operation = Guid.NewGuid();
         var results = new List<ComponentCleanupResult>();
         // The same exclusive marker guards concurrent calls, crashes and cleanup with a different selection.
         // A stale success receipt is never sufficient evidence that this transaction finished.
         WriteNew(transaction, new { OperationId = operation, Components = plan.Select(x => x.Name).ToArray() });
-        var receipt = new ComponentCleanupReceipt(false, []);
+        if (OperatingSystem.IsLinux()) LinuxDirectorySync.Flush(directory.FullName);
+        var receipt = new ComponentCleanupReceipt(operation, false, []);
         Publish(receipt);
         foreach (var step in plan)
         {
@@ -54,13 +64,14 @@ public static class ManagedComponentCleanup
             }
             var succeeded = string.IsNullOrEmpty(problem);
             results.Add(new ComponentCleanupResult(step.Name, succeeded, problem));
-            receipt = new ComponentCleanupReceipt(succeeded && results.Count == plan.Length, results.ToArray());
+            receipt = new ComponentCleanupReceipt(operation, succeeded && results.Count == plan.Length, results.ToArray());
             // Complete the checkpoint even when cancellation races the native operation.
             Publish(receipt);
             if (uncertain) return receipt;
             if (!succeeded) break;
         }
         File.Delete(transaction);
+        if (OperatingSystem.IsLinux()) LinuxDirectorySync.Flush(directory.FullName);
         return receipt;
 
         void Publish(ComponentCleanupReceipt current)
@@ -68,6 +79,7 @@ public static class ManagedComponentCleanup
             var temporary = Path.Combine(directory.FullName, $".cleanup-{Guid.NewGuid():N}.tmp");
             WriteNew(temporary, current);
             File.Move(temporary, path, overwrite: true);
+            if (OperatingSystem.IsLinux()) LinuxDirectorySync.Flush(directory.FullName);
         }
 
         static void WriteNew<T>(string file, T value)

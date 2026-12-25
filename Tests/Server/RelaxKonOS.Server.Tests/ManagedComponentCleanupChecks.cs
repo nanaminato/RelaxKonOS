@@ -175,6 +175,10 @@ static class ManagedComponentCleanupChecks
         var persisted = JsonSerializer.Deserialize<ComponentCleanupReceipt>(await File.ReadAllTextAsync(receiptPath))!;
         TestAssert.Assert(!persisted.Succeeded && persisted.Components.Count == 2
             && persisted.Components[1].ProblemCode == "ownership_conflict", "Failed cleanup lost its durable receipt.");
+        TestAssert.Assert(persisted.OperationId != Guid.Empty && persisted.OperationId == failed.OperationId,
+            "Failed cleanup lost its operation identity.");
+        try { failed.Confirmation(); throw new IOException("Failed cleanup emitted a success confirmation."); }
+        catch (InvalidOperationException) { }
         var pending = Path.Combine(root, "failure", "pending-transaction.json");
         TestAssert.Assert(!File.Exists(pending), "A known refusal must retain the failure receipt without a pending marker.");
         called.Clear();
@@ -190,6 +194,9 @@ static class ManagedComponentCleanupChecks
         await first.Task.WaitAsync(TimeSpan.FromSeconds(5));
         var interim = JsonSerializer.Deserialize<ComponentCleanupReceipt>(await File.ReadAllTextAsync(receiptPath))!;
         var intent = await File.ReadAllTextAsync(pending);
+        TestAssert.Assert(interim.OperationId != failed.OperationId &&
+            JsonDocument.Parse(intent).RootElement.GetProperty("OperationId").GetGuid() == interim.OperationId,
+            "Pending intent and partial cleanup must share a fresh operation ID.");
         TestAssert.Assert(!interim.Succeeded && interim.Components.Single() is { Component: "nginx", Succeeded: true }
             && intent.Contains("nginx") && intent.Contains("frp"), "Partial cleanup published success or lost its intent.");
         try
@@ -201,7 +208,12 @@ static class ManagedComponentCleanupChecks
         TestAssert.Assert(called.SequenceEqual(["nginx"]) && await File.ReadAllTextAsync(pending) == intent,
             "Concurrent cleanup changed the recorded targets.");
         resume.SetResult();
-        TestAssert.Assert((await active).Succeeded && !File.Exists(pending), "Settled cleanup remained pending.");
+        var settled = await active;
+        TestAssert.Assert(settled.Succeeded && !File.Exists(pending), "Settled cleanup remained pending.");
+        var digest = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(await File.ReadAllBytesAsync(receiptPath)));
+        TestAssert.Assert(settled.OperationId == interim.OperationId && settled.Confirmation() == "cleanup-ok " + digest &&
+            (settled with { OperationId = Guid.NewGuid() }).Confirmation() != settled.Confirmation(),
+            "The final confirmation did not bind the exact persisted operation and steps.");
         called.Clear();
         var successful = await ManagedComponentCleanup.RunAsync([
             ("smb", Step("smb")), ("nginx", Step("nginx")), ("frp", Step("frp")), ("mihomo", Step("mihomo"))
