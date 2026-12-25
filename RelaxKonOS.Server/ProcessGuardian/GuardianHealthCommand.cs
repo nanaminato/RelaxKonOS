@@ -25,12 +25,15 @@ public static class GuardianHealthCommand
                 default:
                 {
                     if (args.Length != 1) return 64;
+                    configuration.AddEnvironmentVariables();
                     break;
                 }
             }
-            configuration.AddEnvironmentVariables();
-            var options = configuration.Build().GetSection("GuardianAgent").Get<GuardianAgentOptions>() ?? new GuardianAgentOptions();
-            if (!options.Enabled) return 0;
+            // Explicit deployment inputs must not be silently replaced by the caller's environment.
+            var section = configuration.Build().GetSection("GuardianAgent");
+            if (!section.GetValue<bool>("Enabled") || string.IsNullOrWhiteSpace(section["PipeName"]) ||
+                string.IsNullOrWhiteSpace(section["SharedSecret"])) return 70;
+            var options = section.Get<GuardianAgentOptions>()!;
             var service = new NamedPipeProcessGuardianService(options);
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(4));
             var status = await service.GetStatusAsync(timeout.Token);

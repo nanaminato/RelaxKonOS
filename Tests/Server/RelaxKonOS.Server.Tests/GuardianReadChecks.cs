@@ -50,6 +50,27 @@ public static class GuardianReadChecks
                     status = await service.GetStatusAsync(timeout.Token);
                     if (!status.IsRunning) await Task.Delay(100, timeout.Token);
                 } while (!status.IsRunning);
+                var inherited = Environment.GetEnvironmentVariable("GuardianAgent__Enabled");
+                try
+                {
+                    Environment.SetEnvironmentVariable("GuardianAgent__Enabled", "false");
+                    var json = Path.Combine(root.FullName, "appsettings.host.json");
+                    var env = Path.Combine(root.FullName, "server.env");
+                    foreach (var (enabled, key, expected) in new[] { (true, secret, 0), (false, secret, 70), (true, "wrong", 70) })
+                    {
+                        await File.WriteAllTextAsync(json, JsonSerializer.Serialize(new
+                            { GuardianAgent = new { Enabled = enabled, PipeName = pipe, SharedSecret = key } }));
+                        await File.WriteAllLinesAsync(env, [$"GuardianAgent__Enabled={enabled}",
+                            $"GuardianAgent__PipeName={pipe}", $"GuardianAgent__SharedSecret={key}"]);
+                        if (await GuardianHealthCommand.RunAsync(["guardian-health", "--host-config", json]) != expected ||
+                            await GuardianHealthCommand.RunAsync(["guardian-health", "--environment-file", env]) != expected)
+                            throw new InvalidOperationException("Guardian deployment configuration was not authoritative.");
+                    }
+                    if (await GuardianHealthCommand.RunAsync(["guardian-health"]) != 70)
+                        throw new InvalidOperationException("Disabled Agent passed the explicit health check.");
+                    Console.WriteLine("PASS: Guardian health requires the selected endpoint and authenticated response.");
+                }
+                finally { Environment.SetEnvironmentVariable("GuardianAgent__Enabled", inherited); }
                 await using (var abandoned = new NamedPipeClientStream(".", pipe, PipeDirection.InOut, PipeOptions.Asynchronous))
                     await abandoned.ConnectAsync(timeout.Token);
                 var reads = Enumerable.Range(0, 4).Select(async _ =>

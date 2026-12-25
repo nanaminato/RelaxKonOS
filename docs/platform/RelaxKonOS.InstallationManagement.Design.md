@@ -53,7 +53,7 @@ WindowsSystem、LinuxSystem 和 LinuxUser 支持 Guardian；WindowsUser 当前�
 
 安装记录必须显式保存组件选择；缺少该字段时不猜测为已选择，也不通过旧格式解析或迁移适配继续维护。预发布旧记录需按当前安装契约重新部署；Linux 记录丢失时可从可信宿主配置恢复选择。
 
-部署成功时对所选 Guardian 执行宿主本地 `guardian-health` 认证 IPC 检查。配置失败恢复原监听地址、启动选择、组件选择与文件白名单，恢复核验失败明确要求处理，不发布目标状态。
+部署成功时对所选 Guardian 执行宿主本地 `guardian-health` 认证 IPC 检查。指定主机配置或环境文件时仅读取该文件，未指定时读取进程环境。必须显式启用并提供管道名和密钥，未启用或认证失败返回 70。配置失败恢复原监听地址、启动选择、组件选择与文件白名单，恢复核验失败明确要求处理，不发布目标状态。
 
 受控验证包括协议序列化、Linux 参数映射、Windows 注册 / 移除分支、三种模式配置失败恢复、跳过 Guardian 的安装记录恢复、本地配置提交前状态复核、桌面视图回归、Guardian IPC 读取及 Android 维护契约测试。桌面 / Server / Android 构建已通过；图像编解码已迁至 SkiaSharp，Server 不再残留 ImageSharp 依赖告警。
 
