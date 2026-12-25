@@ -6,7 +6,7 @@
 
 | 模式 | 发行包与环境 | 已复核 | 未覆盖 |
 | --- | --- | --- | --- |
-| LinuxSystem | Ubuntu 26.04，Linux x64 06、50、53、55、56、58、59、62、64、65、76、77、79、80、83、84、86、88、89、90 | 已清空 p5accept，三次重装健康。核对错误 ID、保留依赖 Guardian、嵌套组件及未决事务均在停服前拒绝。保留重装四项身份值一致，清空重装四项均改变。第三方服务状态及主进程连续 | 宿主未选第三方组件。44 版在私有 systemd 中选择移除 FRP 并核对保留与重试，未重启整机 |
+| LinuxSystem | Ubuntu 26.04，Linux x64 06、50、53、55、56、58、59、62、64、65、76、77、79、80、83、84、86、88、89、90、91 | 已清空 p5accept，三次重装健康。核对错误 ID、保留依赖 Guardian、嵌套组件及未决事务均在停服前拒绝。保留重装四项身份值一致，清空重装四项均改变。第三方服务状态及主进程连续 | 宿主未选第三方组件。44 版在私有 systemd 中选择移除 FRP 并核对保留与重试，未重启整机 |
 | LinuxUser | Ubuntu 26.04，Linux x64 02 至 05、08 至 15、53、55、62、65、77、84 | 02 和 15 关闭 Guardian，03 至 05 开启。保留重装沿用身份与密钥，显式清空后重装得到新身份。未确认、嵌套组件、未决事务、保留内置执行器与未交接负载均在停服前拒绝 | 仅支持用户目录内平台卸载，不接管系统组件。14、55、62、77 和 84 已验证同版本独立 Guardian 保留与接回。77 版已验拒绝 76 版程序，跨版本交接与整机重启待测 |
 | WindowsSystem | Windows 11 Home VMware，Windows x64 04、14、21、22、24 | LocalService Server、Guardian、专属特权服务通过健康检查。拒绝未确认清空、未决事务和保留依赖程序目录的 Guardian。保留重装及清空重装通过 | 24 版验证显式选择 Mihomo 时的拒绝、修复重试与回执。未删除真实第三方组件 |
 | WindowsUser | 同一虚拟机，全新普通权限交互会话，Windows x64 04 | 用户确认专属 Helper 的 UAC。启动项、服务、健康检查、两项停服前拒绝、保留重装和清空重装通过。此模式不提供 Guardian | 未选第三方组件，未验证跨账号提权 |
@@ -646,3 +646,12 @@ Linux x64 Server 0.3.0-dev.stateless90 的 SHA-256 为 20220df1e0c9a8c17e3af7e38
 
 - [私有 systemd 实测](../../Tests/Server/subscription-systemd-live.py) 对六个合成 HTTPS 源执行两次强制中断。保留授权场景与 89 一致。第二次中断后仍有授权时维护命令返回 78，删除授权后错配订阅和操作号均返回 75。仅原编号对首次返回 0，重复执行返回 75。数据库原时段为 Failed，原草稿字节不变，源只收到初次导入及中断的两次请求，未恢复授权。
 - 缺少编号、格式错误和多余参数返回 64，Core 持锁时返回 75。原定时服务与在线接回回归通过。未验证外部 Proxy 模块、跨机恢复及 Windows 定时任务。
+
+## 91 版系统 SMB 清理停服前拒绝
+
+0.3.0-dev.stateless91 的 Linux x64 Server ZIP SHA-256 为 5fb55587f67076bec5f672fdd6bbdc9f247f08e03536cd0e5e5dc4e7e4f1a70b，Windows x64 为 9141088ea9c679a3c52eec49fc7908982f943506e020ac9891d21fcecc04a070。两个 ZIP 的卸载器与源码逐字节相同，Server 可执行文件与发布目录相同。安装引擎与桌面核验摘要一起更新。
+
+- [LinuxSystem 私有 systemd](../../Tests/Deployment/linux_system_guardian_live.py) 保留时选择 SMB，清空时选择 FRP 与 SMB。两次均返回 66，Server 和 Guardian PID 未变，定时器仍活动，无分离标记与组件清理回执。七种 Docker 和两类任务领取阻断、跨三次监护、两次重装接回及单选 Mihomo 检查通过。未执行共享移除，当前维护入口无法完整核实所有共享与归属。
+- [Linux 隔离文件系统](../../Tests/Deployment/retained_component_checks.py) 首轮 13 项有 7 项失败。测试账户 umask 为 0002，模拟的 Guardian 与备份控制文件允许同组写入。按实际安装权限设置测试文件后，13 项全部通过。此组模拟 systemd 与维护程序。
+- [Windows 选择测试](../../Tests/Deployment/SelectiveUninstallValidationChecks.ps1) 验证 64 组启动器请求与 64 组预检，包括个人版跳过。91 版临时目录检查通过，含嵌套目录、任务、WAL 和七种 Docker 事务。桌面四种模式的脚本摘要、卸载预览与弹窗通过。Windows 虚拟机 SSH 超时，整机停服顺序未复验。
+- Ubuntu 宿主按原安装身份从 90 升级，清空预检、独立执行器、15 项登录检查及 11 项双会话权限检查通过。未清理宿主 SMB，未验证不选 SMB 时跨共享的物理路径保护。
