@@ -17,7 +17,7 @@ SOURCE = (Path(__file__).resolve().parents[2] / "Client/RelaxKonOS.Client/Servic
 
 
 class PreviewTests(unittest.TestCase):
-    def collect(self, user=False, *, escape=False, changed=False, denied=False, mounts=(), overrides=None,
+    def collect(self, user=False, *, escape=False, changed=False, denied=False, mounts=(), aliases=(), overrides=None,
                 drift=False, state_fields=None, pam=b"local", private=False, database_error=None, count=1,
                 guardian=None, pending=False, sing_box=None, proxy_state=False, pg=None, running=None, ledger=None):
         main = runpy.run_path(str(SOURCE))["main"]
@@ -107,7 +107,9 @@ class PreviewTests(unittest.TestCase):
         result = io.StringIO()
         fake = SimpleNamespace(geteuid=lambda: 123, environ={"HOME": "/home/u", "XDG_STATE_HOME": "/xdg"},
                                access=lambda *args, **kwargs: True, X_OK=1)
-        with patch.dict(world, inspect=inspect, os=fake, mount_boundaries=lambda: set(mounts),
+        table = [("8:1", "/", "/")] + [("8:2", "/", m) for m in mounts] + [
+            ("8:1", name, "/private-export-" + str(i)) for i, name in enumerate(aliases)]
+        with patch.dict(world, inspect=inspect, os=fake, mount_boundaries=lambda: table,
                         unit_status=lambda unit: {"ActiveState":"activating"} if unit == running else sing_box if unit == "relaxkonos-sing-box.service" and sing_box is not None
                         else {"LoadState": "not-found", "ActiveState":"inactive", "MainPID":"0", "FragmentPath":""}), \
                 patch.object(sys, "stdin", io.StringIO(json.dumps(request))), contextlib.redirect_stdout(result):
@@ -132,7 +134,7 @@ class PreviewTests(unittest.TestCase):
         main = runpy.run_path(str(SOURCE))["main"]
         with tempfile.TemporaryDirectory(dir="/var/tmp") as home, patch.dict(os.environ, {"HOME": home}, clear=True):
             world = main.__globals__
-            world["mounts"] = world["mount_boundaries"]()
+            world["mounts"] = {point for _, _, point in world["mount_boundaries"]()}
             roots = world["roots"](True, os.geteuid())
             for path in roots.values():
                 Path(path).mkdir(parents=True)
@@ -298,6 +300,18 @@ class PreviewTests(unittest.TestCase):
                 self.assertFalse(any(".." in path for path, _ in observed))
         with self.assertRaises(ValueError):
             self.collect(True, drift=True)
+
+    def test_bind_sources_are_reported_only_by_affected_role(self):
+        for user, aliases, expected in (
+            (True, ["/data/bin/secret", "/state/server"], ["State", "UserBin"]),
+            (False, ["/data/server", "/program-old"], ["Data"]),
+            (False, ["/usr/local/lib/relaxkonos"], ["Program"]),
+            (False, ["/data/guardian"], ["Data", "Program"]),
+        ):
+            result, observed = self.collect(user, aliases=aliases)
+            self.assertEqual(result["mounted"], expected)
+            self.assertNotIn("private-export", json.dumps(result))
+            self.assertFalse(any("private-export" in path for path, _ in observed))
 
     def test_nested_mounts(self):
         result, observed = self.collect(True, mounts=["/data/other", "/data/bin/private", "/data/server-old",

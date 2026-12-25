@@ -2,6 +2,7 @@
 import hashlib
 import json
 import os
+import posixpath
 import re
 import stat
 import selectors
@@ -34,8 +35,36 @@ def mount_boundaries():
     with open("/proc/self/mountinfo", "rb") as stream:
         raw = stream.read(LIMIT + 1)
     require(len(raw) <= LIMIT)
-    return {re.sub(r"\\([0-7]{3})", lambda match: chr(int(match[1], 8)), line.split()[4])
-            for line in raw.decode().splitlines()}
+    def path(value):
+        decoded = re.sub(r"\\([0-7]{3})", lambda m: chr(int(m[1], 8)), value)
+        require(decoded.startswith("/") and not decoded.startswith("//") and posixpath.normpath(decoded) == decoded)
+        return decoded
+
+    rows = []
+    for line in raw.decode().splitlines():
+        fields = line.split()
+        require(len(fields) >= 10 and "-" in fields[6:] and re.fullmatch(r"\d+:\d+", fields[2]))
+        separator = fields.index("-", 6)
+        require(separator + 3 < len(fields))
+        namespace = fields[separator + 1] == "nsfs" and re.fullmatch(r"[a-z]+:\[[0-9]+\]", fields[3])
+        rows.append((fields[2], None if namespace else path(fields[3]), path(fields[4])))
+    require(any(point == "/" for _, _, point in rows))
+    return sorted(rows, key=lambda row: (row[2], row[0], row[1] or ""))
+
+
+def mounted_scope(rows, target):
+    def inside(child, parent):
+        return child == parent or child.startswith(parent.rstrip("/") + "/")
+
+    if any(inside(point, target) for _, _, point in rows):
+        return True
+    parents = [row for row in rows if inside(target, row[2])]
+    device, source, point = max(parents, key=lambda row: len(row[2]))
+    if source is None or sum(row[2] == point for row in parents) != 1:
+        return True
+    physical = posixpath.join(source, posixpath.relpath(target, point))
+    return any(other == device and origin is not None and not inside(target, destination) and
+               (inside(origin, physical) or inside(physical, origin)) for other, origin, destination in rows)
 
 
 def fingerprint(info):
@@ -242,7 +271,8 @@ def integrations(personal, state, active, uid, data):
 
 def main():
     global mounts
-    mounts = mount_boundaries()
+    table = mount_boundaries()
+    mounts = {point for _, _, point in table}
     request = json.load(sys.stdin)
     personal = request["mode"] == "LinuxUser"
     require(personal or request["mode"] == "LinuxSystem")
@@ -271,8 +301,10 @@ def main():
         del scopes["Data"]
         scopes.update(UserServer=data + "/server", UserBin=data + "/bin",
                       UserGuardian=data + "/guardian", UserGuardianProgram=data + "/guardian/program")
-    mounted = sorted(role for role, root in scopes.items()
-                     if any(m == root or m.startswith(root + "/") for m in mounts))
+    mounted = {role for role, root in scopes.items() if mounted_scope(table, root)}
+    # System removal also checks the helper and Guardian before stopping services, even on retain.
+    if not personal and any(mounted_scope(table, path) for path in ("/usr/local/lib/relaxkonos", data + "/guardian")):
+        mounted.add("Program")
     program = data + "/server" if personal else locations["Program"]
     current = program + "/current"
     pointer = inspect(current, "link")
@@ -499,7 +531,7 @@ def main():
         return False
 
     output = dict(mode=request["mode"], id=doc["installationId"], version=version, roots=root_facts,
-                  mounted=mounted, integrations=integrations(personal, state, active, uid, data),
+                  mounted=sorted(mounted), integrations=integrations(personal, state, active, uid, data),
                   proxyServerRegistered=optional(proxy_server_registered), offlineJobBlocked=optional(offline_job_blocked),
                   cleanupPending=None if personal else optional(cleanup_pending),
                   guardianBusy=optional(guardian_busy), dataBlocked=optional(data_blocked),
@@ -508,7 +540,7 @@ def main():
                   deployment=None if personal else deployment_files(), windowsConfiguration=None,
                   resources=resources, payload=True, junction="None", engine=engine_hash, cleanup=None if personal else optional(cleanup),
                   manifest=optional(manifest) if personal else None, remnants=None if personal else optional(leftovers))
-    require(mounts == mount_boundaries() and roots(personal, uid) == locations and metadata(record, uid) == doc)
+    require(table == mount_boundaries() and roots(personal, uid) == locations and metadata(record, uid) == doc)
     require(inspect(current, "link") == pointer and optional(digest) == engine_hash)
     require(root_facts == [fact(k, v) for k, v in locations.items()])
     require(output["offlineJobBlocked"] == optional(offline_job_blocked))

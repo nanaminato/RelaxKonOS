@@ -1,5 +1,8 @@
 """Check both self-contained Linux uninstallers against the same mount namespace snapshots."""
 from pathlib import Path
+import io
+import runpy
+from unittest.mock import patch
 import posixpath
 import re
 import textwrap
@@ -33,6 +36,14 @@ class MountScope(unittest.TestCase):
                     verify(*args)
                 else:
                     self.assertRaises(AssertionError, verify, *args)
+
+        preview = runpy.run_path(str(ROOT / "Client/RelaxKonOS.Client/Services/ServerCenter/UninstallPreview/LinuxUninstallFacts.py"))
+        with patch("builtins.open", return_value=io.BytesIO("\n".join(extra).encode())):
+            try:
+                blocked = preview["mounted_scope"](preview["mount_boundaries"](), "/var/data")
+            except ValueError:
+                blocked = True
+        self.assertEqual(blocked, not allowed, "Preview and installer must agree.")
 
     def test_reverse_bind(self):
         root = mount("/vm", "/")
