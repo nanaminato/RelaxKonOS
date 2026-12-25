@@ -49,6 +49,18 @@ $tokens = $errors = $null
 $installerPath = Join-Path $repository 'deployment/windows/Install-RelaxKonOSServices.ps1'
 $installer = [Management.Automation.Language.Parser]::ParseFile($installerPath, [ref]$tokens, [ref]$errors)
 Check ($errors.Count -eq 0) 'Service installer syntax.'
+$compose = $installer.Find({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'New-ComposeDirectoryAcl' }, $true)
+. ([scriptblock]::Create($compose.Extent.Text))
+$testSid = 'S-1-5-80-100-200-300-400-500'
+$acl = New-ComposeDirectoryAcl $testSid
+$rules = $acl.GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier])
+Check ($acl.AreAccessRulesProtected -and $rules.Count -eq 3 -and
+    @($rules | Where-Object { $_.IdentityReference.Value -in @('S-1-5-18','S-1-5-32-544') -and
+        $_.FileSystemRights -eq 'FullControl' }).Count -eq 2) 'Unexpected Compose administrators.'
+$writer = $rules | Where-Object { $_.IdentityReference.Value -eq $testSid }
+Check ($writer.AccessControlType -eq 'Allow' -and $writer.InheritanceFlags -eq 'ContainerInherit, ObjectInherit' -and
+    $writer.FileSystemRights -eq 'Modify, Synchronize') 'Unexpected Compose service rights.'
+Reject { New-ComposeDirectoryAcl 'S-1-5-19' } 'Shared LocalService granted Compose access.'
 $project = $installer.Find({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'New-RenewalSettings' }, $true)
 . ([scriptblock]::Create($project.Extent.Text))
 $previous = '{"Jwt":{"Secret":"private"},"ModuleManagement":{"Authority":"managed","Mode":"recovery","Secret":"private"},"Modules":{"Certificates":{"Enabled":false,"Secret":"private"}}}' | ConvertFrom-Json

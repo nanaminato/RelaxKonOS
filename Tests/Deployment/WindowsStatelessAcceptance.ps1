@@ -179,6 +179,17 @@ function Assert-GuardianRestart {
         $binding -cne ("RelaxKonOSServer`n" + $configuration.protectedServerMonitor.healthUrl + "`n")) {
         throw 'Guardian watchdog binding does not match the running Server.'
     }
+    $composePath = Join-Path $data 'docker-compose'
+    $acl = Get-Acl -LiteralPath $composePath -ErrorAction Stop
+    $rules = $acl.GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier])
+    $writer = @($rules | Where-Object { $_.IdentityReference.Value -eq $sid })
+    if ($coreConfig.DockerCompose.DataDirectory -ne $composePath -or -not $acl.AreAccessRulesProtected -or
+        $rules.Count -ne 3 -or $writer.Count -ne 1 -or $writer[0].AccessControlType -ne 'Allow' -or
+        $writer[0].InheritanceFlags -ne 'ContainerInherit, ObjectInherit' -or
+        $writer[0].FileSystemRights -ne 'Modify, Synchronize' -or
+        @($rules | Where-Object { $_.IdentityReference.Value -notin @($sid,'S-1-5-18','S-1-5-32-544') }).Count) {
+        throw 'Compose data ACL differs from Server service ownership.'
+    }
     $registration = Get-CimInstance Win32_Service -Filter "Name='RelaxKonOSGuardian'"
     $expected = Join-Path $program ('guardian-service\' + (Read-Record).version + '\RelaxKonOS.Guardian.Agent.exe')
     if ($registration.PathName -ne ('"' + $expected + '" --config "' + (Join-Path $data 'guardian\guardian.json') + '"') -or

@@ -78,6 +78,19 @@ if ($previousWorker) {
     if ($previousWorker.State -ne 'Stopped') { Stop-Service -Name $renewalName -ErrorAction Stop }
 }
 
+function New-ComposeDirectoryAcl([string] $ServiceSid) {
+    if ($ServiceSid -cnotmatch '\AS-1-5-80-(?:[0-9]+-){4}[0-9]+\z') { throw 'Invalid Compose service SID.' }
+    $acl = [Security.AccessControl.DirectorySecurity]::new()
+    $acl.SetAccessRuleProtection($true, $false)
+    $acl.SetOwner([Security.Principal.SecurityIdentifier]::new('S-1-5-32-544'))
+    foreach ($principal in @('S-1-5-18', 'S-1-5-32-544', $ServiceSid)) {
+        $rights = if ($principal -eq $ServiceSid) { 'Modify' } else { 'FullControl' }
+        $acl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new(
+            [Security.Principal.SecurityIdentifier]::new($principal), $rights, 'ContainerInherit, ObjectInherit', 'None', 'Allow'))
+    }
+    return $acl
+}
+
 function New-RenewalSettings([string] $Data, $HostSettings) {
     $settings = [ordered]@{
         Server = @{ Mode = 'system' }
@@ -244,7 +257,22 @@ if ($GuardianEnabled) {
     $GuardianExecutable = Publish-GuardianProgram $InstallRoot $GuardianVersion (Split-Path -Parent $GuardianExecutable) $guardianAcl
 }
 Disable-GuardianServerMonitor $guardianData
-New-Item -ItemType Directory -Force -Path $composeData | Out-Null
+foreach ($directory in @($DataRoot, $composeData)) {
+    try { $attributes = [IO.File]::GetAttributes($directory) }
+    catch [IO.FileNotFoundException] {
+        if ($directory -eq $DataRoot) { throw }
+        New-Item -ItemType Directory -Path $composeData -ErrorAction Stop | Out-Null
+        $attributes = [IO.File]::GetAttributes($directory)
+    }
+    if (($attributes -band [IO.FileAttributes]::ReparsePoint) -or -not ($attributes -band [IO.FileAttributes]::Directory)) {
+        throw 'Unsafe Compose directory.'
+    }
+}
+$sidOutput = (& sc.exe showsid $ServerServiceName) -join " "
+$serverServiceSid = [regex]::Match($sidOutput, 'S-1-5-80-(?:[0-9]+-){4}[0-9]+').Value
+if ($LASTEXITCODE -ne 0 -or -not $serverServiceSid) { throw "Could not resolve service SID for $ServerServiceName." }
+# Only the Server service, not every process running as LocalService, owns Compose recovery.
+Set-Acl -LiteralPath $composeData -AclObject (New-ComposeDirectoryAcl $serverServiceSid) -ErrorAction Stop
 New-Item -ItemType Directory -Force -Path $serverData | Out-Null
 New-Item -ItemType Directory -Force -Path $managedCertificateData | Out-Null
 New-Item -ItemType Directory -Force -Path $proxyData | Out-Null
@@ -365,9 +393,6 @@ if ([string]::IsNullOrWhiteSpace($observabilityAuditHmacKey)) {
     $observabilityAuditHmacKey = [Convert]::ToBase64String($observabilityKeyBytes)
 }
 
-$sidOutput = (& sc.exe showsid $ServerServiceName) -join " "
-$serverServiceSid = [regex]::Match($sidOutput, 'S-1-5-80-(?:[0-9]+-){4}[0-9]+').Value
-if ($LASTEXITCODE -ne 0 -or -not $serverServiceSid) { throw "Could not resolve service SID for $ServerServiceName." }
 $agentSettings = [ordered]@{
     pipeName = 'relaxkonos-guardian'
     sharedSecret = $sharedSecret
@@ -453,7 +478,6 @@ if (-not $reattach) {
 
 # The Agent is privileged only to restart the one installer-declared Server service.
 # Keep secret-bearing files readable by SYSTEM and Administrators only.
-& icacls $composeData /inheritance:r /grant:r 'SYSTEM:(OI)(CI)F' 'Administrators:(OI)(CI)F' | Out-Null
 & icacls $privilegedData /inheritance:r /grant:r 'SYSTEM:(OI)(CI)F' 'Administrators:(OI)(CI)F' | Out-Null
 
 function Install-OrUpdateService([string] $Name, [string] $BinaryPath, [bool] $Automatic = $AutoStart) {
