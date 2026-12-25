@@ -197,7 +197,7 @@ Linux x64 `0.3.0-dev.stateless31`，SHA-256 `46b88420fb9625e1c1f890cae8cfacb03fc
 | C | Certificates | 18 版材料校验和私有 CA 续期中断恢复通过。27 版 Linux 系统版内置模块已验停服独立续期和重复触发。Windows 和密钥恢复待验 |
 | C | ApplicationDeployments | Ubuntu 已验独立加密描述符、空目录重建、原端口回滚和误删保护。25 版安装服务已验授权与缺密钥拒绝。桌面和 Android 已接入文件恢复。含卷、秘密及外部站点的接回待验 |
 | C | ProcessGuardian | LinuxUser 的 HTTP 提交与重复任务 ID、IPC 心跳、跨停服脚本完成、重启复用同一执行者通过。09 和 Windows 临时 Agent 还通过了断开后并发读取。WindowsSystem 已验证服务生命周期和 Server 自动重启。15 实测 LinuxUser 加密定义恢复，桌面权限撤回、取消、超限与回查通过。Android 通过本地 HTTP 契约、文件上限、切换登录和回执丢失保护测试。两端原生文件选择器待验 |
-| C | ComponentCenter | Windows 目录重建、签名部署恢复、来源停用和 3 语言 × 2 主题通过。宿主运行时生命周期仍待验 |
+| C | ComponentCenter | Windows 目录重建、签名部署恢复、来源停用和 3 语言 × 2 主题通过。76 版 Ubuntu 已验 sing-box 七步变更、传输取消、Core 重启后新进程只读复核。Windows SCM 和其他运行时仍待验 |
 | C | Browser | LinuxUser 05 经两次真实登录验证关闭历史后 409、缺失和错误密钥、元数据篡改、同网址冲突、清空重装后仅恢复书签。桌面 24 组布局及模拟文件选择、取消通过。原生文件选择器与 Windows 恢复待验 |
 | C | EventAlerts | LinuxUser 11 关闭 Core 后由 Guardian 记录故障和健康恢复。重启后确认序号 2，HTTP 时间线恰有两条，单一告警已恢复、计数 1。13 实测 Agent 自身失联、恢复与重装。受保护 Server 的重启拒绝及恢复通过隔离检查。WindowsSystem 14 已验受控停服后自动恢复，其他来源待验 |
 | D | Registry | LinuxUser 11 真实读写语言字段，和工作区偏好共享修订，过期写入 409。清空后恢复默认，同时外部文件和仓库仍可用。桌面注册表能力测试通过 |
@@ -519,3 +519,19 @@ Linux x64 完整包 `0.3.0-dev.stateless65`，SHA-256 `0ba6c857c87e09c053e3f10ac
 - Release 版 WindowPreviews.Tests 的 --component-center-only 运行[双进程检查](../../Tests/Client/RelaxKonOS.WindowPreviews.Tests/StagingInterruptionChecks.cs)。在临时虚拟系统盘安装 1.0.0，子进程实际解压 2.0.0，在联合部署核验回调处等待。另一管理器启动后旧版本路径不变、子进程和已解压程序集仍在。
 - 强停子进程后再次启动，清除已中断的暂存目录和锁文件，未标记和标记不匹配的目录保留。旧版本仍能发现，重试后新管理器读到 2.0.0。此次未连接真实部署后端，未验证切换指针后掉电。
 - 同轮应用包目录、模拟远端来源及签名部署恢复、组件中心三语言双主题均通过。登录对象固定在同一测试会话内，另跑 --tailscale-scope-only，确认真实的会话切换仍被拒绝。
+
+## 76 版组件中心原号回查与系统版升级
+
+Linux x64 完整包 0.3.0-dev.stateless76，SHA-256 为 31e515b872fc9d98eed4f8df40fcd8087b125865f622f9e1ee8ad1e8cb1f5219。改动涉及系统 Helper 的 IPC，单独更换模块无法验证此路径。见[复现步骤](../../Tests/Client/RelaxKonOS.Installation.Tests/ComponentCenter.HostAcceptance.md#ubuntu-私有-systemd-启动环境)。
+
+- 65 版私有实例首次安装的宿主操作与 Helper 台账均为 Succeeded，但任务收到 NeedsRecovery 和 task.domain_recovery_required。回查使用的原操作号已被通信层占用。修正后仅放行该运行时的查询复用，写命令仍受原限制。Windows 本机受管运行时测试宿主运行成功，含 35 项生命周期边界、106 项配置事务和 29 项提交后实测检查。下载代理的专用 CA 探针在此机跳过。
+- Ubuntu 私有 systemd 环境运行 Linux 桌面 ViewModel 与真实 HTTPS、PAM、sudo 资格、TaskPlan、Helper 及签名来源。正式客户端程序集在无图形界面的测试宿主中运行。94 项检查通过。按实测修订及版本依次为 6 安装 1.13.21，12 更新 1.14.3，18 修复 1.14.3，24 回退 1.13.21，30 保留数据卸载，36 重装 1.13.21 且配置身份一致，42 清空卸载。每次均核对原回执、不可变提交证据和实际状态。最终无待恢复操作。
+- 重启私有 Core，用新客户端和新登录重开七份历史任务，28 项检查通过。登录后只允许 GET。另起私有系统验证排队取消和下载 65536 字节后取消，27 项检查通过，原任务身份、重复取消修订及取消回执一致。临时源停用，隔离实例及上传目录已清理。未验证 Windows 管道与切换后的晚到取消。
+- 常驻 Ubuntu 系统版从 65 升到 76，安装身份核对和升级前后清空预检通过，Docker、Nginx 和 Squid 主进程不变。独立到期服务正常，订阅计时器启用。登录复验 15 组读取和旧接口拒绝，Docker 与 CLI 计数一致。防火墙停用、SMB 共享不可观察、MySQL 缺连接凭据。常驻宿主未执行 sing-box 安装。
+
+| 实测程序集 | SHA-256 |
+| --- | --- |
+| RelaxKonOS.PrivilegedHelper.dll | 37c1fbfb74e8cd3f530e8abb729c8522fdee96f6bad84c54a43ff1d2c1fd1e8a |
+| RelaxKonOS.Server.dll | 36d2d63924f3908195e5f50518091b5d54acd9d387624e4f08ec97e32b1bd89d |
+| RelaxKonOS.Client.dll | 49df067d1f6a10fcbaa8585bb8d7226418b4585d875b05c03d050d534af1a1e9 |
+| RelaxKonOS.Installation.Tests.dll | e45db4e2d9ad6a7ba8de690e4ca098f6b82a534033c6174da9d99927f86d9557 |

@@ -1,7 +1,7 @@
 #!/bin/bash
 # Requires root on Ubuntu. Run only the supplied release in a disposable private boot.
 set -euo pipefail
-[[ $# == 3 || ( $# == 6 && $4 == --managed-expiry ) ]] || exit 64
+[[ $# == 3 || ( $# == 5 && ( $4 == --component-center || $4 == --component-cancel ) ) || ( $# == 6 && $4 == --managed-expiry ) ]] || exit 64
 nspawn=$(realpath -- "$1")
 bundle=$(realpath -- "$2")
 [[ $(id -u) == 0 && -x $nspawn && -f $bundle && $3 =~ ^[0-9a-f]{64}$ ]]
@@ -34,7 +34,13 @@ done
 unzip -qq "$bundle" -d "$root/opt/bundle"
 capabilities=()
 success='PASS independent system Guardian'
-if [[ ${4:-} == --managed-expiry ]]; then
+if [[ ${4:-} == --component-center || ${4:-} == --component-cancel ]]; then
+    if [[ $4 == --component-cancel ]]; then touch "$root/opt/check-cancellation"; fi
+    capabilities=(--capability=CAP_SYS_PTRACE,CAP_NET_ADMIN)
+    cp "$5" "$root/opt/component.tar.gz"
+    cp "$(dirname "$0")/linux_system_component_boot.py" "$root/opt/verify.py"
+    success='PASS isolated component lifecycle'
+elif [[ ${4:-} == --managed-expiry ]]; then
     # Only inside this fresh PID/network namespace. The service host checks /proc/<DynamicUser pid>/root.
     capabilities=(--capability=CAP_SYS_PTRACE,CAP_NET_ADMIN)
     echo "e2bdf179c15a3652955dc44867e33ca0965c9c9b91b34267dcc5a5d639a5feee  $6" | sha256sum -c --status

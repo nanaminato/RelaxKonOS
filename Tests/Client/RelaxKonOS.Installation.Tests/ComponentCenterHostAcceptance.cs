@@ -149,6 +149,29 @@ internal static class ComponentCenterHostAcceptance
                         throw new InvalidOperationException("acceptance.task_request_failed");
                     await Task.Delay(200, deadline.Token);
                 }
+                if (reopened.CurrentTaskRun is { State: not TaskRunState.Succeeded } failed)
+                {
+                    static string Code(string? code) => code is { Length: > 0 and <= 96 }
+                        && code.All(c => char.IsAsciiLetterOrDigit(c) || c is '.' or '_' or '-') ? code : "none";
+                    records.Add(new { change, failed.RunId, failed.State, problem = Code(failed.ProblemCode),
+                        steps = failed.Steps.Select(step => new { step.State, problem = Code(step.ProblemCode) }) });
+                    Console.Error.WriteLine($"FAIL: Host acceptance {change} {failed.State} {Code(failed.ProblemCode)}");
+                    await reopened.ReadTaskEvidenceCommand.ExecuteAsync(null);
+                    foreach (var item in reopened.TaskEvidence)
+                    {
+                        var snapshot = item.Evidence.Snapshot;
+                        Console.Error.WriteLine($"FAIL: Host acceptance observation {item.Evidence.OperationState} " +
+                            $"{Code(snapshot?.ProblemCode)} {snapshot?.Receipt?.Outcome} {Code(snapshot?.Receipt?.ProblemCode)}");
+                    }
+                    foreach (var step in failed.Steps)
+                    {
+                        Console.Error.WriteLine($"FAIL: Host acceptance step {step.State} {Code(step.ProblemCode)}");
+                        if (step.DomainOperationId is not { } operation) continue;
+                        var operations = new RelaxKonOS.Client.Services.Installation.InstallationClient(http, session);
+                        var original = await operations.GetAsync(operation, deadline.Token);
+                        Console.Error.WriteLine($"FAIL: Host acceptance operation {original?.State} {original?.Stage} {Code(original?.ProblemCode)}");
+                    }
+                }
                 Check(reopened.CurrentTaskRun?.State == TaskRunState.Succeeded, "task reached receipt-verified success");
                 await reopened.ReadTaskEvidenceCommand.ExecuteAsync(null);
                 Check(reopened.TaskEvidence.Any(item => item.Evidence.Snapshot?.Receipt?.Outcome == RuntimeSwitchOutcome.Succeeded),

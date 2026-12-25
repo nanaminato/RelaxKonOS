@@ -106,3 +106,24 @@ RelaxKonOS.Installation.Tests --component-center-cancel-host \
 七步生命周期入口现在对每个已完成原操作检查不可变 commitWitness 与 Helper 新鲜核验结果完全一致，共 94 项；旧的 87 项实测记录对应新增证明检查前的构建。当前 HTTP 快照必须显式包含 commitWitness，null 表示没有可用原提交证明；历史保存的缺失证明不能在读取时补造。正常七步成功不证明真正执行中断或补偿成功。
 
 2026-10-25 当前提交证明构建：专用 Debian 13 x64 上七步 94 项、重启后只读复核 28 项通过；来源和临时环境已撤下，保护账本保留。实际部署摘要与公开证据包见[组件中心提交证明](../../../docs/platform/RelaxKonOS.ComponentCenter.Design.md#桌面原操作成功提交证据2026-10-25)。
+
+### Ubuntu 私有 systemd 启动环境
+
+[私有启动入口](../../Deployment/linux_system_guardian_boot.sh) 使用只读 /usr、独立根目录、独立 PID 与网络命名空间。以下模式仅用于专用 Ubuntu 测试机和本地审核过的测试产物。每次创建私有系统，生成一次性 PAM 账号密码、限定到已安装 Helper 的管理员资格和单次启动的 HTTPS 信任。登录、版本清单、下载均验证证书。生产安装器使用自定义证书安装 System 服务。结束时禁用临时发布源，私有系统与内部证据文件随测试目录清理，仅输出核验结果。需要保留原始任务引用时请用上面的独立宿主入口。
+
+在准备机上将已校验的两个归档放在独立目录，按上文准备签名清单。此模式要求 source 为 rk-cc74，base-uri 为 https://192.168.246.11:18443/。该地址仅分配给私有网络的 lo。不要把发布者私钥放进测试归档。
+
+```bash
+dotnet publish Tests/Client/RelaxKonOS.Installation.Tests -c Release -r linux-x64 --self-contained true -o staging/check
+cp "$SOURCE_DIR"/{catalog.json,policy.json} staging/
+cp "$ARCHIVE_DIR"/sing-box-{1.13.21,1.14.3}-linux-amd64.tar.gz staging/
+tar -C staging -czf component.tar.gz check policy.json catalog.json sing-box-{1.13.21,1.14.3}-linux-amd64.tar.gz
+sha256sum component.tar.gz
+```
+
+在 Ubuntu 上核对测试归档和完整 Linux 发行包摘要，以 root 从仓库根运行。NSPAWN 指向本机 systemd-nspawn 的可执行文件，SERVER_ZIP 和 SERVER_SHA256 对应同一候选版。两个模式分别安装，各自独占临时系统。第一项成功后在同一私有系统重启 Core 再做新进程只读复核。第二项在发送 65536 字节后暂停测试镜像，检查排队及传输期间的取消。
+
+```bash
+bash Tests/Deployment/linux_system_guardian_boot.sh "$NSPAWN" "$SERVER_ZIP" "$SERVER_SHA256" --component-center component.tar.gz
+bash Tests/Deployment/linux_system_guardian_boot.sh "$NSPAWN" "$SERVER_ZIP" "$SERVER_SHA256" --component-cancel component.tar.gz
+```
