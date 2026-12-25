@@ -1,4 +1,3 @@
-using System.Text.Json;
 using RelaxKonOS.Protocol.Certificates;
 
 namespace RelaxKonOS.Server.Certificate;
@@ -81,13 +80,22 @@ internal sealed class CertificateRenewalRunRepository(IHostEnvironment environme
     }
     private List<Run> Read()
     {
-        try
+        var runs = CertificateLedgerFile.Read<List<Run>>(_path) ?? [];
+        var ids = new HashSet<Guid>();
+        var pending = false;
+        foreach (var run in runs)
         {
-            return JsonSerializer.Deserialize<List<Run>>(File.ReadAllText(_path)) ?? throw new JsonException("Renewal runs must be an array.");
+            if (pending || run == null || run.Id == Guid.Empty || !ids.Add(run.Id) || !run.Scheduled ||
+                run.StartedAt == default || run.Operations == null || !Unique(run.Operations) ||
+                run.Rejected < 0 || !Unique(run.RejectedCertificates ?? []))
+                throw new InvalidDataException("Ambiguous certificate scan history.");
+            pending = run.CompletedAt == null;
         }
-        catch (FileNotFoundException) { return []; }
-        catch (DirectoryNotFoundException) { return []; }
+        return runs;
+
+        static bool Unique(Guid[] values) => !values.Contains(Guid.Empty) && values.Distinct().Count() == values.Length;
     }
+
     private async Task UpdateAsync(Action<List<Run>> update, CancellationToken ct)
     {
         await _gate.WaitAsync(ct);
@@ -100,15 +108,6 @@ internal sealed class CertificateRenewalRunRepository(IHostEnvironment environme
         finally { _gate.Release(); }
     }
 
-    private async Task SaveAsync(List<Run> runs, CancellationToken ct)
-    {
-        Directory.CreateDirectory(Path.GetDirectoryName(_path)!);
-        var temp = _path + ".tmp";
-        await using (var output = new FileStream(temp, FileMode.Create, FileAccess.Write, FileShare.None))
-        {
-            await JsonSerializer.SerializeAsync(output, runs, cancellationToken: ct);
-            output.Flush(flushToDisk: true);
-        }
-        File.Move(temp, _path, true);
-    }
+    private Task SaveAsync(List<Run> runs, CancellationToken ct) =>
+        CertificateLedgerFile.SaveAsync(_path, runs, null, ct);
 }

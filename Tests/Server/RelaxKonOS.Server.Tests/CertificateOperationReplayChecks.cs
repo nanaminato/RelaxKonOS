@@ -19,6 +19,10 @@ internal static class CertificateOperationReplayChecks
                 new TestResidentBackgroundLeases(), challengeFiles);
             await ledger.StartAsync(CancellationToken.None); return ledger;
         }
+        var directory = Directory.CreateDirectory(Path.Combine(root, "data")).FullName;
+        var sentinels = new[] { "certificate-operations.json.tmp", "certificate-renewal-runs.json.tmp" }
+            .Select(name => Path.Combine(directory, name)).ToArray();
+        foreach (var path in sentinels) await File.WriteAllTextAsync(path, "untouched");
         var store = await CreateAsync();
         var executions = 0;
         Task<string> Action(CancellationToken _) { Interlocked.Increment(ref executions); return Task.FromResult(""); }
@@ -89,6 +93,19 @@ internal static class CertificateOperationReplayChecks
             && await reopenedRuns.BeginDueAsync(now.AddHours(23), default) is null
             && (await reopenedRuns.BeginDueAsync(now.AddDays(1), default)) is { } next && next.Id != runId,
             "A completed scan must retain its next due boundary across reopening.");
+
+        foreach (var path in sentinels)
+            TestAssert.Assert(await File.ReadAllTextAsync(path) == "untouched", "Publication replaced an unrelated temp file.");
+        var schedulePath = Path.Combine(directory, "certificate-renewal-runs.json");
+        var saved = await File.ReadAllBytesAsync(schedulePath);
+        try
+        {
+            await File.WriteAllTextAsync(schedulePath, "[{}]");
+            try { await runs.BeginDueAsync(now, default); throw new Exception("Invalid slot was replaced."); }
+            catch (InvalidDataException) { }
+            TestAssert.Assert(await File.ReadAllTextAsync(schedulePath) == "[{}]", "Invalid slot was rewritten.");
+        }
+        finally { await File.WriteAllBytesAsync(schedulePath, saved); }
 
         var websiteId = Guid.NewGuid();
         var challenge = WebRootChallengeFile.Describe("original-token", "original-authorization");

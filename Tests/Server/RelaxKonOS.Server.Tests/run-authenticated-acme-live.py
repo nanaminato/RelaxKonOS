@@ -804,12 +804,40 @@ def run(root, server, tests, mode):
                 finally:
                     ledger.write_bytes(witnessed)
                 print("PASS missing, empty, duplicated and substituted certificate history refused before CA or key access", flush=True)
+                for path, status in ((ledger, 75), (schedule, 78)):
+                    probe = root / "alias"
+                    probe.write_bytes(witnessed if path == ledger else b"[]")
+                    path.unlink(missing_ok=True)
+                    try:
+                        for kind in ("hard", "symbolic", "dangling"):
+                            if kind == "hard":
+                                os.link(probe, path)
+                            else:
+                                path.symlink_to(probe if kind == "symbolic" else root / "absent")
+                            with process([server, "certificate-renewal-once"], "alias-" + kind) as worker:
+                                assert worker.wait(timeout=15) == status, (kind, status)
+                            assert os.path.lexists(path) and (root / "relay.log").read_bytes() == traffic
+                            path.unlink()
+                        assert probe.read_bytes() == (witnessed if path == ledger else b"[]")
+                    finally:
+                        path.unlink(missing_ok=True)
+                        probe.unlink()
+                        if path == ledger:
+                            ledger.write_bytes(witnessed)
+                for path in (ledger, schedule):
+                    Path(str(path) + ".tmp").symlink_to(root / "unrelated")
+                print("PASS certificate ledger and schedule aliases refused before CA traffic", flush=True)
                 folder = root / "material" / original["certificateId"]
                 created = json.loads((folder / "current.json").read_bytes())["createdAt"]
                 backup = verify_key_recovery(original["certificateId"], recovery_key)
                 account_summary = verify_account_key(recovery_key, backup, original["certificateId"])
                 once("offline", "certificate.renewal_scan_completed")
                 assert not healthy()
+                assert not (root / "unrelated").exists()
+                for path in (ledger, schedule):
+                    unused = Path(str(path) + ".tmp")
+                    assert unused.is_symlink() and path.stat().st_mode & 0o777 == 0o600
+                    unused.unlink()
                 persisted = schedule.read_bytes()
                 scan, = json.loads(persisted)
                 assert scan["Scheduled"] and scan["CompletedAt"]

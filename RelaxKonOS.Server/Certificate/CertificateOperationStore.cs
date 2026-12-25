@@ -87,22 +87,16 @@ internal sealed partial class CertificateOperationStore : IHostedService, IDispo
     { if (!_ready) throw new ModuleUnavailableException("module-load-failed", 30, "Certificate operation startup recovery is not complete."); }
     private static PersistedOperation[] ReadLedger(string path)
     {
-        try
-        {
-            var records = JsonSerializer.Deserialize<PersistedOperation[]>(File.ReadAllText(path), Json)
-                ?? throw new JsonException("Certificate ledger must be an array.");
-            var ids = new HashSet<Guid>();
-            var keys = new HashSet<string>(StringComparer.Ordinal);
-            foreach (var item in records)
-                if (item == null || item.OperationId == Guid.Empty || !ids.Add(item.OperationId) ||
-                    string.IsNullOrWhiteSpace(item.IdempotencyKey) || !keys.Add(item.IdempotencyKey) ||
-                    !Enum.IsDefined(item.State) || string.IsNullOrWhiteSpace(item.Kind) ||
-                    (item.State is CertificateOperationState.Queued or CertificateOperationState.Running) != (item.CompletedAt == null))
-                    throw new InvalidDataException("Ambiguous certificate operation history.");
-            return records;
-        }
-        catch (FileNotFoundException) when (new FileInfo(path).LinkTarget == null) { return []; }
-        catch (DirectoryNotFoundException) when (!Directory.Exists(Path.GetDirectoryName(path))) { return []; }
+        var records = CertificateLedgerFile.Read<PersistedOperation[]>(path, Json) ?? [];
+        var ids = new HashSet<Guid>();
+        var keys = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var item in records)
+            if (item == null || item.OperationId == Guid.Empty || !ids.Add(item.OperationId) ||
+                string.IsNullOrWhiteSpace(item.IdempotencyKey) || !keys.Add(item.IdempotencyKey) ||
+                !Enum.IsDefined(item.State) || string.IsNullOrWhiteSpace(item.Kind) ||
+                (item.State is CertificateOperationState.Queued or CertificateOperationState.Running) != (item.CompletedAt == null))
+                throw new InvalidDataException("Ambiguous certificate operation history.");
+        return records;
     }
 
     private static bool Pending(PersistedOperation item) =>
@@ -567,17 +561,8 @@ internal sealed partial class CertificateOperationStore : IHostedService, IDispo
         await _journal.UpsertAsync(_operations.Values.Select(Entry), ct);
     }
 
-    private async Task SaveLedgerAsync(CancellationToken ct)
-    {
-        Directory.CreateDirectory(Path.GetDirectoryName(_path)!);
-        var temp = _path + ".tmp";
-        await using (var output = new FileStream(temp, FileMode.Create, FileAccess.Write, FileShare.None))
-        {
-            await JsonSerializer.SerializeAsync(output, _operations.Values, Json, ct);
-            output.Flush(flushToDisk: true);
-        }
-        File.Move(temp, _path, true);
-    }
+    private Task SaveLedgerAsync(CancellationToken ct) =>
+        CertificateLedgerFile.SaveAsync(_path, _operations.Values, Json, ct);
 
     private sealed record PersistedOperation(Guid OperationId, string IdempotencyKey, Guid CertificateId, string Kind, string? Actor,
         CertificateOperationState State, string Stage, string ProblemCode, DateTimeOffset? StartedAt, DateTimeOffset? CompletedAt,

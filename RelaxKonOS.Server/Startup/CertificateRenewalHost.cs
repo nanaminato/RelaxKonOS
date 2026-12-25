@@ -39,7 +39,11 @@ internal static class CertificateRenewalHost
         }
 
         var runs = new CertificateRenewalRunRepository(builder.Environment);
-        if (await runs.NextScanAsync(default) > DateTimeOffset.UtcNow)
+        DateTimeOffset? next;
+        try { next = await runs.NextScanAsync(default); }
+        catch (Exception error) when (error is InvalidDataException or IOException or UnauthorizedAccessException
+            or System.Text.Json.JsonException or ArgumentOutOfRangeException) { return 78; }
+        if (next > DateTimeOffset.UtcNow)
         {
             Console.WriteLine("certificate.renewal_not_due");
             return 0;
