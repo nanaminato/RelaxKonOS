@@ -255,6 +255,16 @@ class DockerResourceRepositoryTest {
         gateway.onDockerResourceChange = { ApiResult.Success(DockerOperation(false, "docker.operation_failed", emptyList(), false)) }
         repository.change(owner, facts, target, reviewedAction(DockerResourceAction.Start)).result; assertEquals(1, repository.pending(owner).size)
     }
+    @Test fun `drift on last check before dispatch leaves no unknown operation`() = runTest {
+        val owner = signIn()
+        var reads = 0
+        gateway.onDockerContainerDetails = {
+            ApiResult.Success(if (++reads == 1) detail else detail.copy(state = "exited"))
+        }
+        val outcome = repository.change(owner, facts, target, reviewedAction(DockerResourceAction.Start))
+        assertEquals("docker.resources.facts_changed", (outcome.result as ApiResult.Problem).code)
+        assertTrue(repository.pending(owner).isEmpty())
+    }
     @Test fun `401 retry rereads detail ownership before resending rejected write`() = runTest {
         val owner = signIn(); var calls = 0
         gateway.onDockerResourceChange = { calls++; ApiResult.Problem(401, ProblemCodes.UNAUTHORIZED, null) }

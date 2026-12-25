@@ -73,10 +73,12 @@ class DockerResourceRepository(private val gateway: RelaxKonGateway, private val
         val available = gate.check(owner); if (available !is ApiResult.Success) return@withLock DockerResourceOutcome(failure(available), ApiResult.Transport(null))
         validate(expected, target, change)
         val before = approved(owner, expected, target); if (before !is ApiResult.Success) return@withLock DockerResourceOutcome(failure(before), ApiResult.Transport(null))
-        val marker = journal.begin(owner, change)
+        var marker: PendingDockerResource? = null
         val result = session.authenticated { url, token ->
             verify(owner)
             val latest = approved(owner, expected, target); if (latest !is ApiResult.Success) return@authenticated failure<DockerOperation>(latest)
+            currentCoroutineContext().ensureActive()
+            if (marker == null) marker = journal.begin(owner, change)
             gateway.dockerResourceChange(url, token, change)
         }
         verify(owner)
@@ -87,7 +89,7 @@ class DockerResourceRepository(private val gateway: RelaxKonGateway, private val
             ApiResult.Transport(null)
         } catch (_: Exception) { verify(owner); ApiResult.Transport(null) }
         val storageFailed = if (result is ApiResult.Success && result.value.success && current is ApiResult.Success && current.value.status.available) {
-            try { journal.complete(marker); false } catch (_: Exception) { true }
+            try { journal.complete(requireNotNull(marker)); false } catch (_: Exception) { true }
         } else false
         DockerResourceOutcome(result, current, storageFailed)
     }

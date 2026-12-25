@@ -10,6 +10,7 @@ class DockerResourceHttpTest {
     @Test fun `pending container submission is followed by one scoped GET without a second POST`() = runTest {
         val id = java.util.UUID.randomUUID().toString()
         val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        val expireReceipt = java.util.concurrent.atomic.AtomicBoolean()
         val calls = mutableListOf<String>()
         server.createContext("/") { exchange ->
             calls += exchange.requestMethod + " " + exchange.requestURI.path
@@ -18,7 +19,7 @@ class DockerResourceHttpTest {
             val bytes = JSONObject().put("operationId", id).put("success", verified)
                 .put("phase", if (verified) "verified" else "reconcile")
                 .put("problemCode", if (verified) "" else "docker.operation_unavailable").toString().toByteArray()
-            exchange.sendResponseHeaders(200, bytes.size.toLong())
+            exchange.sendResponseHeaders(if (verified && expireReceipt.get()) 401 else 200, bytes.size.toLong())
             exchange.responseBody.use { it.write(bytes) }
             exchange.close()
         }
@@ -31,6 +32,12 @@ class DockerResourceHttpTest {
             assertTrue(result is ApiResult.Success && result.value.success)
             assertEquals(listOf("POST " + DockerResourceRoutes.APPLY, "GET " + DockerResourceRoutes.receipt(change.action, id)), calls)
             calls.clear()
+            expireReceipt.set(true)
+            val expired = RelaxKonApi("test", "test").dockerResourceChange("http://127.0.0.1:${server.address.port}", "token", change)
+            assertTrue(expired is ApiResult.Transport)
+            assertEquals(listOf("POST " + DockerResourceRoutes.APPLY, "GET " + DockerResourceRoutes.receipt(change.action, id)), calls)
+            calls.clear()
+            expireReceipt.set(false)
             val draft = DockerContainerCreate("demo", "example:stable", listOf("echo"))
             val expires = System.currentTimeMillis() / 1000 + 300
             for (operation in listOf(

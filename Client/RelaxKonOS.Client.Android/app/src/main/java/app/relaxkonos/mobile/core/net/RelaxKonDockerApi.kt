@@ -88,7 +88,10 @@ internal object RelaxKonDockerApi : RelaxKonDockerGateway {
         val result = webPublishingCall("POST", serverUrl, DockerResourceRoutes.route(change), accessToken, review.body(change), decode)
         val receipt = if (result is ApiResult.Transport || result is ApiResult.Problem && result.status == 503 ||
             result is ApiResult.Success && result.value.phase in setOf("reconcile", "dispatching"))
-            dockerChangeReceipt(serverUrl, accessToken, change.action, review.operationId) else result
+            dockerChangeReceipt(serverUrl, accessToken, change.action, review.operationId).let { lookup ->
+                // A 401 from the GET must never cause AuthSession to repeat the POST.
+                if (lookup is ApiResult.Problem && lookup.isSessionExpired()) ApiResult.Transport(null) else lookup
+            } else result
         return when (receipt) {
             is ApiResult.Success -> ApiResult.Success(receipt.value.operation)
             is ApiResult.Problem -> receipt
