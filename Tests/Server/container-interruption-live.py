@@ -163,6 +163,23 @@ def private_resources():
     api(path+'apply', dict(original, review=dict(proof, revision='F'*64)), expected=409)
     api(path+'apply', dict(original, review=dict(proof, change=dict(target, networkId=network))), expected=409)
     assert docker('network', 'inspect', 'standalone', '--format', '{{.Id}}') == free
+    # An unstarted container retains its selected network without a live network endpoint.
+    # Import a synthetic empty rootfs in the private daemon. Never pull or run the image.
+    subprocess.run(['docker', 'import', '-', 'rk-network-fixture:local'], input=bytes(10240),
+                   stdout=subprocess.DEVNULL, timeout=30, check=True)
+    for selector in ('standalone', free):
+        holder = docker('create', '--pull=never', '--network='+selector, 'rk-network-fixture:local', '/unused')
+        assert docker('inspect', '--format', '{{.State.Status}}', holder) == 'created'
+        assert docker('network', 'inspect', free, '--format', '{{len .Containers}}') == '0'
+        api(path+'review', target, expected=409)
+        api(path+'apply', original, expected=409)
+        assert docker('network', 'inspect', free, '--format', '{{.Id}}') == free
+        docker('rm', holder)
+    unrelated = docker('create', '--pull=never', '--network=none', 'rk-network-fixture:local', '/unused')
+    assert api(path+'review', target)['change'] == target
+    docker('rm', unrelated)
+    docker('image', 'rm', 'rk-network-fixture:local')
+    print('PASS empty endpoint map, created container by name and ID, late attachment and unrelated container')
     # A new network with the same name must never become the target of a prior approval.
     docker('network', 'rm', free)
     replacement = docker('network', 'create', '--internal', 'standalone')
@@ -195,7 +212,10 @@ def private_resources():
     assert api(path+'apply', original) == result and purge_status() == 0
     api(path+'apply', dict(original, review=dict(proof, revision='F'*64)), expected=409)
     assert docker('network', 'inspect', 'standalone', '--format', '{{.Id}}') == recreated
-    docker('network', 'rm', recreated)
+    clean = api(path+'review', dict(target, networkId=recreated))
+    direct = api(path+'apply', dict(review=clean, confirmed=True))
+    assert direct['phase'] == 'verified' and direct['success']
+    assert api(path+'operations/'+clean['operationId']) == direct
     print('PASS network retirement, review, stale replacement, sealed acknowledgement, restart, readback and replay')
     remove('volumes/standalone-data')
     assert docker('network', 'inspect', 'owned', '--format', '{{.Id}}') == network

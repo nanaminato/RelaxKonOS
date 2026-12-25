@@ -430,4 +430,6 @@ Linux x64 完整包 `0.3.0-dev.stateless58`，SHA-256 `92a75089723cefef71c4b25c3
 
 - Ubuntu 按 56 版相同参数运行[隔离 Docker 检查](../../Tests/Server/run-container-interruption-linux.sh)和[登录态检查](../../Tests/Server/container-interruption-live.py)。旧网络删除入口返回 405。短 ID、名称、内置和有归属的网络、目标不一致、未确认和篡改评审均被拒绝。同名重建后原评审未生效。新评审删除成功后模拟数据库最终写入失败，强停 Core，检查受保护记录、清空阻断和模块停用阻断。再次同名重建，启动后重放请求只返回未决状态，原号回查确认旧 ID 已不存在，重复确认未触及新网络。宿主服务 PID 未变。
 - Ubuntu 系统版从 56 升级到 58，升级前后数据库检查通过。订阅定时器启用，到期服务保持运行，Docker、Nginx、Squid 主进程未变。[系统版登录态检查](../../Tests/Deployment/linux_system_authenticated.py) 常规 15 组读取、4 个网络完整 ID 与 CLI 一致、旧入口 405、短 ID 拒绝。另运行 `--docker-handover` 与 `--container-live`。第二设备接管后旧端及其刷新会话均无法评审、提交或查询网络删除。容器七种操作、重名拒绝和回执重放均通过。
-- 全套 ServerModules、10 组服务端回归、Windows 本地 PowerShell 临时数据库检查及桌面 Docker 测试通过。桌面验证选择变化即撤销、超时仅查原号。Android 单元测试 2,025 项通过，设备测试编译通过。桌面和 Android 尚未直连该版做界面验收。已停止容器保留网络引用的情形使用合成原生响应覆盖，尚未在真实引擎上复验。
+- 全套 ServerModules、10 组服务端回归、Windows 本地 PowerShell 临时数据库检查及桌面 Docker 测试通过。桌面验证选择变化即撤销、超时仅查原号。Android 单元测试 2,025 项通过，设备测试编译通过。桌面和 Android 尚未直连该版做界面验收。已退出容器通过合成原生响应覆盖。
+
+复验使用已安装 58 版的程序副本、私有 dockerd 和导入的空镜像。分别按名称和完整 ID 创建引用目标网络的容器，状态为 `created`，引擎网络详情中活动端点数量为零。确认前新增的这两种引用均使新评审及已有评审的提交返回 409。改为无关容器后评审通过。还验证了无故障时直接取得已完成回执并按号查回。没有启动空镜像容器，没有修改宿主 Docker 数据。
