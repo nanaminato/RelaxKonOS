@@ -1598,4 +1598,4 @@ ACME SDK 在签发、撤销、订单观察或 ARI 工作开始时按需加载。
 
 ## Windows 系统版的独立续期入口
 
-certificate-renewal-worker 只接受 Windows 服务管理器以 LocalService 和 RelaxKonOSCertificateRenewal 服务 SID 启动的无附加参数进程。每 15 分钟尝试取得 Core 的宿主锁，未取得时不加载证书模块。执行时读取程序目录内独立的 appsettings.renewal.json，核实系统模式、数据目录、SQLite 文件和证书目录，不加载 Core 的专属 Helper 和登录密钥。仅运行内置证书模块的到期扫描，复用在线服务的日计划和操作回执，不启动管理监听器。已安装替代模块、有未决操作或恢复模式时不签发。启动器部署和 SCM 实机结果须分别核验。
+certificate-renewal-worker 只接受 Windows 服务管理器以 LocalService 和 RelaxKonOSCertificateRenewal 服务 SID 启动的无附加参数进程。每 15 分钟尝试取得 Core 的宿主锁，未取得时不加载证书模块。执行时读取程序目录内独立的 appsettings.renewal.json，核实系统模式、数据目录、SQLite 文件和证书目录，不加载 Core 的专属 Helper 和登录密钥。仅运行内置证书模块的到期扫描，复用在线服务的日计划和操作回执，不启动管理监听器。已安装替代模块、有未决操作或恢复模式时不签发。Windows 系统安装器注册此服务。当前已通过独立执行入口及部署脚本模拟检查，尚无 SCM 下的续期实测结论。

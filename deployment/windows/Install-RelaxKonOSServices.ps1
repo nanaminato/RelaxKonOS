@@ -61,6 +61,48 @@ if (($CertificateMode -eq 'none' -and $serverListenUri.Scheme -ne 'http') -or ($
 }
 $DataRoot = [IO.Path]::GetFullPath($DataRoot)
 
+$renewalName = 'RelaxKonOSCertificateRenewal'
+$renewalCommand = '"' + $ServerExecutable + '" certificate-renewal-worker'
+$runtimeFile = Join-Path (Split-Path -Parent $ServerExecutable) 'RelaxKonOS.Server.runtimeconfig.json'
+$runtime = Get-Content -LiteralPath $runtimeFile -Raw -ErrorAction Stop | ConvertFrom-Json
+if ($runtime.runtimeOptions.configProperties.'RelaxKonOS.CertificateRenewalService' -ne $true) {
+    throw 'Payload does not support certificate renewal services.'
+}
+$previousWorker = Get-CimInstance Win32_Service -Filter "Name='RelaxKonOSCertificateRenewal'" -ErrorAction Stop
+if ($previousWorker) {
+    $prefix = [regex]::Escape($InstallRoot.TrimEnd('\') + '\versions\')
+    if ($previousWorker.StartName -ne 'NT AUTHORITY\LocalService' -or
+        $previousWorker.PathName -notmatch ('^"' + $prefix + '[A-Za-z0-9][A-Za-z0-9._-]{0,63}\\server\\RelaxKonOS\.Server\.exe" certificate-renewal-worker$')) {
+        throw 'Certificate renewal service ownership mismatch.'
+    }
+    if ($previousWorker.State -ne 'Stopped') { Stop-Service -Name $renewalName -ErrorAction Stop }
+}
+
+function New-RenewalSettings([string] $Data, $HostSettings) {
+    $settings = [ordered]@{
+        Server = @{ Mode = 'system' }
+        PrivilegedHelper = @{ UserExecutionBackend = 'disabled' }
+        Storage = @{ Provider = 'sqlite'; DatabasePath = (Join-Path $Data 'relaxkonos.db') }
+        Certificate = @{ StorageRoot = (Join-Path $Data 'managed-certificates') }
+    }
+    if ($HostSettings -and $HostSettings.ModuleManagement) {
+        $settings.ModuleManagement = @{}
+        foreach ($key in @('Authority', 'Mode')) {
+            if ($HostSettings.ModuleManagement.$key) { $settings.ModuleManagement[$key] = $HostSettings.ModuleManagement.$key }
+        }
+    }
+    if ($HostSettings -and $HostSettings.Modules) {
+        $settings.Modules = @{}
+        foreach ($module in $HostSettings.Modules.PSObject.Properties) {
+            if ($module.Name -notmatch '^[A-Za-z0-9._-]+$' -or $module.Value.Enabled -isnot [bool]) {
+                throw 'Cannot determine offline module selection.'
+            }
+            $settings.Modules[$module.Name] = @{ Enabled = $module.Value.Enabled }
+        }
+    }
+    return $settings
+}
+
 function Fill-CryptographicRandomBytes([byte[]] $Bytes) {
     $generator = [Security.Cryptography.RandomNumberGenerator]::Create()
     try { $generator.GetBytes($Bytes) }
@@ -486,6 +528,27 @@ if ((Get-Item -LiteralPath $expiryConfig -Force).Attributes -band [IO.FileAttrib
 if ($LASTEXITCODE -ne 0) { throw 'Cannot protect proxy expiry configuration.' }
 [IO.File]::WriteAllText($expiryConfig, ($expirySettings | ConvertTo-Json -Depth 5), [Text.UTF8Encoding]::new($false))
 
+Install-OrUpdateService $renewalName $renewalCommand
+& sc.exe sidtype $renewalName unrestricted | Out-Null
+if ($LASTEXITCODE -ne 0) { throw 'Cannot enable certificate renewal SID.' }
+$renewalSid = [regex]::Match(((& sc.exe showsid $renewalName) -join " "), 'S-1-5-80-(?:\d+-){4}\d+').Value
+if (-not $renewalSid -or $renewalSid -in @($expirySid, $serverServiceSid)) { throw 'Invalid renewal service SID.' }
+& sc.exe config $renewalName obj= 'NT AUTHORITY\LocalService' | Out-Null
+if ($LASTEXITCODE -ne 0) { throw 'Cannot set certificate renewal identity.' }
+$renewalConfig = Join-Path (Split-Path -Parent $ServerExecutable) 'appsettings.renewal.json'
+$renewalSettings = New-RenewalSettings $serverData $existingServerSettings
+$renewalTemp = $renewalConfig + '.' + [guid]::NewGuid().ToString('N')
+$body = [Text.UTF8Encoding]::new($false).GetBytes(($renewalSettings | ConvertTo-Json -Depth 8))
+$outFile = [IO.File]::Open($renewalTemp, 'CreateNew', 'Write', 'None')
+try { $outFile.Write($body, 0, $body.Length); $outFile.Flush($true) } finally { $outFile.Dispose() }
+& icacls $renewalTemp /inheritance:r /grant:r '*S-1-5-18:F' '*S-1-5-32-544:F' ("*" + $renewalSid + ':R') | Out-Null
+if ($LASTEXITCODE -ne 0) { throw 'Cannot protect certificate renewal settings.' }
+if ([IO.File]::Exists($renewalConfig)) {
+    if ([IO.File]::GetAttributes($renewalConfig) -band [IO.FileAttributes]::ReparsePoint) { throw 'Unsafe renewal settings path.' }
+    [IO.File]::Delete($renewalConfig)
+}
+[IO.File]::Move($renewalTemp, $renewalConfig)
+
 . (Join-Path $PSScriptRoot 'RelaxKonOSModuleHostRuntime.ps1')
 $moduleHostPolicy = Install-RelaxKonOSModuleHostRuntime (Join-Path (Split-Path -Parent $ServerExecutable) 'module-host') (Join-Path $privilegedData 'module-host') (Join-Path $serverData 'module-management\packages')
 $helperSettings = [ordered]@{
@@ -510,7 +573,18 @@ if ($bootstrapCertificate) {
     & icacls $bootstrapCertificate.Path /inheritance:r /grant:r 'SYSTEM:F' 'Administrators:F' ("*" + $serverServiceSid + ':R') | Out-Null
 }
 & icacls $serverData /inheritance:r /grant:r 'SYSTEM:(OI)(CI)F' 'Administrators:(OI)(CI)F' ("*" + $serverServiceSid + ':(OI)(CI)M') | Out-Null
-& icacls $managedCertificateData /inheritance:r /grant:r 'SYSTEM:(OI)(CI)F' 'Administrators:(OI)(CI)F' ("*" + $serverServiceSid + ':(OI)(CI)M') | Out-Null
+if ($LASTEXITCODE -ne 0) { throw 'Cannot protect server data.' }
+# SQLite sidecars and atomic ledgers are created directly inside serverData.
+# Do not propagate the worker grant to unrelated trees or the bootstrap PFX.
+$renewalIdentity = [Security.Principal.SecurityIdentifier]::new($renewalSid)
+$acl = Get-Acl -LiteralPath $serverData -ErrorAction Stop
+$acl.PurgeAccessRules($renewalIdentity)
+$acl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new(
+    $renewalIdentity, 'ReadAndExecute, CreateFiles', 'None', 'None', 'Allow'))
+$acl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new(
+    $renewalIdentity, 'Modify', 'ObjectInherit', 'InheritOnly, NoPropagateInherit', 'Allow'))
+Set-Acl -LiteralPath $serverData -AclObject $acl -ErrorAction Stop
+& icacls $managedCertificateData /inheritance:r /grant:r 'SYSTEM:(OI)(CI)F' 'Administrators:(OI)(CI)F' ("*" + $serverServiceSid + ':(OI)(CI)M') ("*" + $renewalSid + ':(OI)(CI)M') | Out-Null
 if ($LASTEXITCODE -ne 0) { throw 'Unable to protect managed certificate storage.' }
 & icacls $observabilityLogData /inheritance:r /grant:r 'SYSTEM:(OI)(CI)F' 'Administrators:(OI)(CI)F' ("*" + $serverServiceSid + ':(OI)(CI)M') | Out-Null
 # The Server owns the verified Mihomo runtime, controller configuration, GEO data, state, and
@@ -535,12 +609,14 @@ if ($PSCmdlet.ShouldProcess('RelaxKonOS services', 'Start or restart')) {
     Restart-Service -Name $PrivilegedHelperServiceName -Force
     Restart-Service -Name $ServerServiceName -Force
     Restart-Service -Name $expiryServiceName -Force
-    $startedServices = @($PrivilegedHelperServiceName, $ServerServiceName, $expiryServiceName)
+    Restart-Service -Name $renewalName -Force
+    $startedServices = @($PrivilegedHelperServiceName, $ServerServiceName, $expiryServiceName, $renewalName)
     if ($GuardianEnabled) { $startedServices += $GuardianServiceName }
     foreach ($startedService in $startedServices) { (Get-Service -Name $startedService).WaitForStatus('Running', [TimeSpan]::FromSeconds(30)) }
     Assert-WindowsServicePayload $PrivilegedHelperServiceName $PrivilegedHelperExecutable
     Assert-WindowsServicePayload $ServerServiceName $ServerExecutable
     Assert-WindowsServicePayload $expiryServiceName $ServerExecutable
+    Assert-WindowsServicePayload $renewalName $ServerExecutable
     if ($GuardianEnabled) {
         Assert-WindowsServicePayload $GuardianServiceName $GuardianExecutable
         if ($reattach) {
@@ -551,4 +627,4 @@ if ($PSCmdlet.ShouldProcess('RelaxKonOS services', 'Start or restart')) {
     }
 }
 
-Write-Host "Installed $GuardianServiceName, $PrivilegedHelperServiceName (LocalSystem), $ServerServiceName and $expiryServiceName (LocalService). Listening on $($serverListenUri.AbsoluteUri.TrimEnd('/'))."
+Write-Host "Installed $GuardianServiceName, $PrivilegedHelperServiceName (LocalSystem), $ServerServiceName, $renewalName and $expiryServiceName (LocalService). Listening on $($serverListenUri.AbsoluteUri.TrimEnd('/'))."

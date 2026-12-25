@@ -283,7 +283,7 @@ function Stop-RelaxKonOSServices {
         Stop-PersonalServer $InstallRoot $DataRoot
         return
     }
-    foreach ($serviceName in @('RelaxKonOSGuardian', 'RelaxKonOSServer', 'RelaxKonOSProxyExpiry', 'RelaxKonOSPrivilegedHelper')) {
+    foreach ($serviceName in @('RelaxKonOSCertificateRenewal', 'RelaxKonOSGuardian', 'RelaxKonOSServer', 'RelaxKonOSProxyExpiry', 'RelaxKonOSPrivilegedHelper')) {
         $service = Get-Service -Name $serviceName -ErrorAction SilentlyContinue
         if ($service -and $service.Status -ne 'Stopped') { Stop-Service -Name $serviceName -Force }
     }
@@ -396,6 +396,18 @@ if ($CertificatePasswordFile) {
 $InstallRoot = [IO.Path]::GetFullPath($InstallRoot)
 $DataRoot = [IO.Path]::GetFullPath($DataRoot)
 $existingState = Read-InstallState
+if ($Mode -eq 'windowsSystem') {
+    $renewal = Get-CimInstance Win32_Service -Filter "Name='RelaxKonOSCertificateRenewal'" -ErrorAction Stop
+    if ($renewal) {
+        if ($Action -eq 'install' -or -not $existingState -or $renewal.StartName -ne 'NT AUTHORITY\LocalService') {
+            throw 'Unexpected certificate renewal service.'
+        }
+        $installedServer = Join-Path (Get-VersionRoot (Get-StateValue $existingState 'version')) 'server\RelaxKonOS.Server.exe'
+        if ($renewal.PathName -cne ('"' + $installedServer + '" certificate-renewal-worker')) {
+            throw 'Certificate renewal service belongs to a different payload.'
+        }
+    }
+}
 if ($Mode -eq 'windowsSystem' -and $Action -ne 'install' -and
     (Test-Path -LiteralPath (Join-Path $DataRoot 'guardian\handoff.json') -ErrorAction Stop)) {
     throw 'Finish the pending Guardian handoff before changing the installation.'
@@ -697,6 +709,13 @@ try {
         Set-CurrentVersion $targetVersion
         Invoke-ServicesInstaller $targetVersion $effectiveListenUrl
     } elseif ($Action -eq 'rollback') {
+        if ($Mode -eq 'windowsSystem') {
+            $runtimeFile = Join-Path (Get-VersionRoot $targetVersion) 'server\RelaxKonOS.Server.runtimeconfig.json'
+            $runtime = Get-Content -LiteralPath $runtimeFile -Raw -ErrorAction Stop | ConvertFrom-Json
+            if ($runtime.runtimeOptions.configProperties.'RelaxKonOS.CertificateRenewalService' -ne $true) {
+                throw 'Selected release does not support certificate renewal services.'
+            }
+        }
         $fromVersion = Get-StateValue $existingState 'version'
         # The target version directory still holds the host config it was installed with, so the
         # token key has to be overwritten with the live one to keep active sessions valid.

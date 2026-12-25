@@ -14,6 +14,23 @@ function Reject([scriptblock] $Action, [string] $Message) {
 }
 
 # Exercise the production checks without modifying real services, processes or the registry.
+$tokens = $errors = $null
+$installerPath = Join-Path $repository 'deployment/windows/Install-RelaxKonOSServices.ps1'
+$installer = [Management.Automation.Language.Parser]::ParseFile($installerPath, [ref]$tokens, [ref]$errors)
+Check ($errors.Count -eq 0) 'Service installer syntax.'
+$project = $installer.Find({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'New-RenewalSettings' }, $true)
+. ([scriptblock]::Create($project.Extent.Text))
+$previous = '{"Jwt":{"Secret":"private"},"ModuleManagement":{"Authority":"managed","Mode":"recovery","Secret":"private"},"Modules":{"Certificates":{"Enabled":false,"Secret":"private"}}}' | ConvertFrom-Json
+$settings = New-RenewalSettings 'C:\Data\server' $previous
+Check ($settings.ModuleManagement.Mode -eq 'recovery' -and $settings.ModuleManagement.Authority -eq 'managed' -and
+    $settings.Modules.Certificates.Enabled -eq $false -and ($settings | ConvertTo-Json -Depth 8) -notmatch 'private') 'Worker configuration only carries module selection.'
+Check ($settings.Storage.DatabasePath -eq 'C:\Data\server\relaxkonos.db' -and
+    $settings.Certificate.StorageRoot -eq 'C:\Data\server\managed-certificates') 'Wrong worker storage.'
+$previous.Modules.Certificates.Enabled = 'false'
+Reject { New-RenewalSettings 'C:\Data\server' $previous } 'Ambiguous module selection accepted.'
+$fresh = New-RenewalSettings 'C:\Data\server' $null
+Check ($fresh.Server.Mode -eq 'system' -and $fresh.PrivilegedHelper.UserExecutionBackend -eq 'disabled' -and
+    -not $fresh.PrivilegedHelper.SharedSecret) 'Fresh worker received authority.'
 $root = 'C:\Program Files\RelaxKonOS\versions\0.1.5'
 $script:services = @{}
 $script:processes = @{}
@@ -33,7 +50,7 @@ function Get-CimInstance {
     throw "Unexpected CIM class $ClassName"
 }
 function Set-Fixture([string] $Name, [string] $Executable, [int] $Number) {
-    $script:services[$Name] = [pscustomobject]@{ State = 'Running'; ProcessId = $Number; PathName = ('"' + $Executable + '" --config "C:\Data\config.json"') }
+    $script:services[$Name] = [pscustomobject]@{ State = 'Running'; StartName = 'NT AUTHORITY\LocalService'; ProcessId = $Number; PathName = ('"' + $Executable + '" --config "C:\Data\config.json"') }
     $script:processes[$Number] = [pscustomobject]@{ ExecutablePath = $Executable }
     $script:reads = 0
 }
@@ -41,13 +58,22 @@ $server = Join-Path $root 'server\RelaxKonOS.Server.exe'
 $helper = Join-Path $root 'privileged-helper\RelaxKonOS.PrivilegedHelper.exe'
 $guardian = 'C:\Program Files\RelaxKonOS\guardian-service\0.1.5\RelaxKonOS.Guardian.Agent.exe'
 Set-Fixture RelaxKonOSServer $server 101
+Set-Fixture RelaxKonOSCertificateRenewal $server 105
+$renewal = $script:services.RelaxKonOSCertificateRenewal
+$renewal.PathName = '"' + $server + '" certificate-renewal-worker'
+$renewal.StartName = 'LocalSystem'
+Reject { Assert-WindowsServicePayload RelaxKonOSCertificateRenewal $server } 'Wrong worker identity accepted.'
+$renewal.StartName = 'NT AUTHORITY\LocalService'
+$renewal.PathName += ' --urls http://localhost'
+Reject { Assert-WindowsServicePayload RelaxKonOSCertificateRenewal $server } 'Unexpected worker arguments accepted.'
+$renewal.PathName = '"' + $server + '" certificate-renewal-worker'
 Set-Fixture RelaxKonOSProxyExpiry $server 104
 $script:services.RelaxKonOSProxyExpiry.PathName = '"' + $server + '" proxy-expiry-worker'
 Set-Fixture RelaxKonOSPrivilegedHelper $helper 102
 Set-Fixture RelaxKonOSGuardian $guardian 103
 Assert-WindowsDeploymentPayload $root windowsSystem 'C:\Data' $true
 Check $true 'Current system services pass.'
-foreach ($component in @('RelaxKonOSServer', 'RelaxKonOSProxyExpiry', 'RelaxKonOSPrivilegedHelper', 'RelaxKonOSGuardian')) {
+foreach ($component in @('RelaxKonOSServer', 'RelaxKonOSProxyExpiry', 'RelaxKonOSCertificateRenewal', 'RelaxKonOSPrivilegedHelper', 'RelaxKonOSGuardian')) {
     $service = $script:services[$component]
     $original = $service.PathName
     $service.PathName = $original.Replace('0.1.5', 'gitfix')
@@ -144,7 +170,7 @@ try { Complete-Package @{ Kind = 'server'; Directory = $missingPackage } @{} } c
 }
 Check $missingCheck 'Packaging must reject a Windows bundle missing the runtime verifier.'
 
-foreach ($file in @('deployment/windows/RelaxKonOSDeploymentVerification.ps1', 'deployment/windows/Set-RelaxKonOSPersonalPrivileges.ps1',
+foreach ($file in @('deployment/bootstrap/Uninstall-RelaxKonOS.ps1', 'Tests/Deployment/WindowsStatelessAcceptance.ps1', 'deployment/windows/RelaxKonOSDeploymentVerification.ps1', 'deployment/windows/Set-RelaxKonOSPersonalPrivileges.ps1',
     'deployment/windows/Install-RelaxKonOSServices.ps1', 'deployment/windows/RelaxKonOSPersonalRuntime.ps1', 'deployment/packaging/New-RelaxKonOSRelease.ps1')) {
     $null = [Management.Automation.Language.Parser]::ParseFile((Join-Path $repository $file), [ref]$tokens, [ref]$errors)
     Check ($errors.Count -eq 0) "$file parses."

@@ -25,12 +25,17 @@ function Assert-WindowsServicePayload([string] $Name, [string] $ExpectedExecutab
     if ($Name -eq 'RelaxKonOSProxyExpiry' -and $command -ne ('"' + $ExpectedExecutable + '" proxy-expiry-worker')) {
         throw 'Unexpected proxy expiry command.'
     }
+    if ($Name -eq 'RelaxKonOSCertificateRenewal' -and (
+            $command -cne ('"' + $ExpectedExecutable + '" certificate-renewal-worker') -or
+            $service.StartName -ne 'NT AUTHORITY\LocalService')) {
+        throw 'Unexpected certificate renewal command or identity.'
+    }
     $serviceProcessId = [int]$service.ProcessId
     $process = Get-CimInstance -ClassName Win32_Process -Filter "ProcessId=$serviceProcessId" -ErrorAction Stop
     Assert-DeploymentExecutablePath ([string]$process.ExecutablePath) $ExpectedExecutable "$Name running process"
     # Fail closed if SCM changed the process during inspection.
     $confirmed = Get-CimInstance -ClassName Win32_Service -Filter ("Name='" + $Name + "'") -ErrorAction Stop
-    if ($confirmed.State -ne 'Running' -or $confirmed.ProcessId -ne $serviceProcessId -or $confirmed.PathName -ne $service.PathName) {
+    if ($confirmed.StartName -ne $service.StartName -or $confirmed.State -ne 'Running' -or $confirmed.ProcessId -ne $serviceProcessId -or $confirmed.PathName -ne $service.PathName) {
         throw "$Name changed during deployment verification; retry after the service has settled."
     }
 }
@@ -58,6 +63,7 @@ function Assert-WindowsDeploymentPayload([string] $VersionRoot, [string] $Mode, 
     if ($Mode -ne 'windowsSystem') { throw 'Unsupported Windows deployment mode.' }
     Assert-WindowsServicePayload 'RelaxKonOSServer' $server
     Assert-WindowsServicePayload 'RelaxKonOSProxyExpiry' $server
+    Assert-WindowsServicePayload 'RelaxKonOSCertificateRenewal' $server
     Assert-WindowsServicePayload 'RelaxKonOSPrivilegedHelper' (Join-Path $VersionRoot 'privileged-helper\RelaxKonOS.PrivilegedHelper.exe')
     if ($GuardianEnabled) {
         $install = Split-Path -Parent (Split-Path -Parent $VersionRoot)

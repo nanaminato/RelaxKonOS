@@ -89,6 +89,13 @@ with isolated_payload() as temporary:
     server = root/'data/server'
     server.mkdir(parents=True)
     base = [root/'server/RelaxKonOS.Server.exe', '--contentRoot', root/'server']
+    runtime = json.loads((root/'server/RelaxKonOS.Server.runtimeconfig.json').read_bytes())
+    assert runtime['runtimeOptions']['configProperties']['RelaxKonOS.CertificateRenewalService'] is True
+    for command in ('certificate-renewal-worker', 'certificate-renewal-once'):
+        for extra in ([], ['--contentRoot', str(root)]):
+            probe = subprocess.run([base[0], command, *extra], cwd=root, capture_output=True, timeout=15)
+            assert probe.returncode == 64 and not list(server.iterdir()) and not (root/'server/data').exists()
+    print('PASS Windows renewal marker present, interactive and extra-argument launches refused')
     selection = ['--maintenance=remove-managed-components', '--maintenanceDataRoot', root/'data']
     environment = dict(os.environ, DOTNET_ENVIRONMENT='Production', maintenance='remove-managed-components',
                        maintenanceComponents='mihomo', maintenanceDataRoot=str(root/'unselected'))

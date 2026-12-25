@@ -309,6 +309,12 @@ Docker Engine 内置安装使用固定的官方 APT 软件源：Debian 13 → De
 
 Linux SSH 提权支持 sudo 和 su：先验证当前账号的 sudo 授权，失败后使用同一管理员密码尝试 `su` 到 root。Debian 禁止 root SSH 登录且普通账号没有 sudo 授权时，可填写 root 密码进行检查和系统维护。探测字段 `privilegeElevationAvailable` 表示存在 sudo 或 su 工具，实际授权在执行时验证。su 命令参数按 Bash 参数逐个转义，部署引擎标准输入为 `/dev/null`；密码不进入命令、文件或日志。提权命令总是在当前账号 `PATH` 之前补上标准管理目录 `/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin`：`su` 不重置环境，而非登录 SSH 会话的 `PATH` 通常到 `/usr/bin:/bin` 为止，否则以 root 运行的引擎会把 `/usr/sbin` 下已安装的 `visudo` 等工具判为缺失并拒绝安装。系统安装仍需 sudo/visudo 供运行时 Helper 使用，缺少依赖时按预检提示安装。
 
+## Windows 系统版证书续期服务
+
+系统版安装器将 RelaxKonOSCertificateRenewal 注册为 LocalService，启用独立服务 SID，随自动启动选项设置启动方式。安装时复制独立的模块选择和存储配置，不复制 JWT、Guardian 或 Helper 凭据。服务能写入受管证书目录、Server 数据目录下的直接文件（包括共用的 SQLite 数据库）并使用 LocalService 的模块管理锁。它与 Core 属于同一数据库信任范围。该服务没有 Helper 管道授权。个人版不注册此服务。
+
+升级、修复和卸载会停止该服务。安装器检查运行时配置中的 RelaxKonOS.CertificateRenewalService 标记，拒绝向缺少此能力的旧程序注册该命令。回滚目标也需要具备此能力。服务启动验证会核对固定参数、运行账号与进程路径。尚未在 Windows SCM 上确认实际续期。
+
 ## Linux 系统版服务名称核验
 
 启动器在读取已安装实例的状态和结果时，按固定名称查询 systemd 的 FragmentPath。仅列出配置路径位于 /etc/systemd/system 且名称匹配的 Server、Helper、代理凭据到期服务、证书续期、PostgreSQL 备份及订阅刷新的三组定时器和一次性服务。Guardian 还需安装记录标记启用。服务名称只说明查询到相应单元，不表示单元健康、任务完成或可授权卸载。未安装的实例和 Linux 个人版返回空清单。
