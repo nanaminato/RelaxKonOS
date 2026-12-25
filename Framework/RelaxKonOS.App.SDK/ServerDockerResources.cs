@@ -40,6 +40,11 @@ public interface IServerDockerResources
     Task<IReadOnlyList<DockerStackOperationDto>> ListStackOperationsAsync(string name, int limit = 20, CancellationToken cancellationToken = default);
     Task<DockerStackOperationDiagnosticsDto?> GetStackOperationDiagnosticsAsync(Guid operationId, CancellationToken cancellationToken = default);
     Task<DockerStackOperationDto> CancelStackOperationAsync(Guid operationId, string idempotencyKey, CancellationToken cancellationToken = default);
+    Task<DockerImageImport> ExportImageAsync(string imageId, CancellationToken cancellationToken = default);
+    Task<DockerImageImportReview> ReviewImageImportAsync(DockerImageImport request, CancellationToken cancellationToken = default);
+    Task<DockerChangeReceipt> ApplyImageImportAsync(DockerChangeCommit<DockerImageImport> request, CancellationToken cancellationToken = default);
+    Task<DockerChangeReceipt> GetImageImportOperationAsync(Guid operationId, CancellationToken cancellationToken = default);
+
     Task<DockerChangeReview<DockerImageOperationRequest>> ReviewImagePullAsync(DockerImageOperationRequest request, CancellationToken cancellationToken = default);
     Task<DockerChangeReceipt> ApplyImagePullAsync(DockerChangeCommit<DockerImageOperationRequest> request, CancellationToken cancellationToken = default);
     Task<DockerChangeReceipt> GetImagePullOperationAsync(Guid operationId, CancellationToken cancellationToken = default);

@@ -16,18 +16,18 @@ internal sealed class ServerDockerResourcesCapability(AppId appId, IAppPermissio
     : IServerDockerResources, IServerDockerImageMirrors
 {
     public Task<ComposeSourceReference> SelectComposeSourceAsync(SelectComposeSource request, CancellationToken cancellationToken) =>
-        WithComposeAccessAsync(() => client.SelectComposeSourceAsync(request, cancellationToken), cancellationToken);
+        WithDockerAccessAsync(() => client.SelectComposeSourceAsync(request, cancellationToken), cancellationToken);
 
     public Task<ComposePreview> ReviewComposeSourceAsync(ReviewComposeSource request, CancellationToken cancellationToken) =>
-        WithComposeAccessAsync(() => client.ReviewComposeSourceAsync(request, cancellationToken), cancellationToken);
+        WithDockerAccessAsync(() => client.ReviewComposeSourceAsync(request, cancellationToken), cancellationToken);
 
     public Task<ComposeReceipt> ApplyReviewedComposeAsync(ApplyReviewedCompose request, CancellationToken cancellationToken) =>
-        WithComposeAccessAsync(() => client.ApplyReviewedComposeAsync(request, cancellationToken), cancellationToken, deployment: request);
+        WithDockerAccessAsync(() => client.ApplyReviewedComposeAsync(request, cancellationToken), cancellationToken, deployment: request);
 
     public Task<ComposeReceipt> GetReviewedComposeOperationAsync(Guid operationId, CancellationToken cancellationToken) =>
-        WithComposeAccessAsync(() => client.GetReviewedComposeOperationAsync(operationId, cancellationToken), cancellationToken, false);
+        WithDockerAccessAsync(() => client.GetReviewedComposeOperationAsync(operationId, cancellationToken), cancellationToken, false);
 
-    private async Task<T> WithComposeAccessAsync<T>(Func<Task<T>> action, CancellationToken ct, bool files = true,
+    private async Task<T> WithDockerAccessAsync<T>(Func<Task<T>> action, CancellationToken ct, bool files = true,
         ApplyReviewedCompose? deployment = null)
     {
         string[] required = files
@@ -151,6 +151,18 @@ internal sealed class ServerDockerResourcesCapability(AppId appId, IAppPermissio
 
     public Task<DockerStackOperationDto> CancelStackOperationAsync(Guid operationId, string idempotencyKey, CancellationToken cancellationToken) =>
         ExecuteAsync(() => client.CancelStackOperationAsync(operationId, idempotencyKey, cancellationToken), CoreAppPermissions.ServerDockerManage, cancellationToken);
+
+    public Task<DockerImageImport> ExportImageAsync(string imageId, CancellationToken cancellationToken) =>
+        WithDockerAccessAsync(() => client.ExportImageAsync(imageId, cancellationToken), cancellationToken, files: false);
+
+    public Task<DockerImageImportReview> ReviewImageImportAsync(DockerImageImport request, CancellationToken cancellationToken) =>
+        WithDockerAccessAsync(() => client.ReviewImageImportAsync(request, cancellationToken), cancellationToken, files: false);
+
+    public Task<DockerChangeReceipt> ApplyImageImportAsync(DockerChangeCommit<DockerImageImport> request, CancellationToken cancellationToken) =>
+        WithDockerAccessAsync(() => client.ApplyImageImportAsync(request, cancellationToken), cancellationToken, files: false);
+
+    public Task<DockerChangeReceipt> GetImageImportOperationAsync(Guid operationId, CancellationToken cancellationToken) =>
+        WithDockerAccessAsync(() => client.GetImageImportOperationAsync(operationId, cancellationToken), cancellationToken, files: false);
 
     public Task<DockerChangeReview<DockerImageOperationRequest>> ReviewImagePullAsync(DockerImageOperationRequest request, CancellationToken cancellationToken) =>
         ExecuteAsync(() => client.ReviewImagePullAsync(request, cancellationToken), CoreAppPermissions.ServerDockerManage, cancellationToken);

@@ -56,6 +56,12 @@ internal static class DockerInventoryCapabilityChecks
         await RejectAsync<UnauthorizedAccessException>(() => capability.ApplyNetworkCreationAsync(new(
             new(Guid.NewGuid(), create, commit.Review.Revision, commit.Review.ExpiresAt, commit.Review.ReviewId), true)));
         await RejectAsync<UnauthorizedAccessException>(() => capability.GetNetworkCreationOperationAsync(Guid.NewGuid()));
+        var archive = new DockerImageImport("sha256:" + new string('a', 64), "AA==");
+        await RejectAsync<UnauthorizedAccessException>(() => capability.ExportImageAsync(archive.ImageId));
+        await RejectAsync<UnauthorizedAccessException>(() => capability.ReviewImageImportAsync(archive));
+        await RejectAsync<UnauthorizedAccessException>(() => capability.ApplyImageImportAsync(new(
+            new(Guid.NewGuid(), archive, commit.Review.Revision, commit.Review.ExpiresAt, commit.Review.ReviewId), true)));
+        await RejectAsync<UnauthorizedAccessException>(() => capability.GetImageImportOperationAsync(Guid.NewGuid()));
         var pull = new DockerImageOperationRequest("demo:stable");
         await RejectAsync<UnauthorizedAccessException>(() => capability.ReviewImagePullAsync(pull));
         await RejectAsync<UnauthorizedAccessException>(() => capability.ApplyImagePullAsync(new(

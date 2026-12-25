@@ -82,6 +82,31 @@ public sealed class RemoteDockerClient(HttpClient http, IAuthSession session) : 
         await TrySendAsync<DockerStackOperationDiagnosticsDto>(DockerApiRoutes.StackOperationDiagnosticsRoute(operationId), cancellationToken);
     public Task<DockerStackOperationDto> CancelStackOperationAsync(Guid operationId, string idempotencyKey, CancellationToken cancellationToken = default) =>
         SendAsync<DockerStackOperationDto>(HttpMethod.Post, DockerApiRoutes.StackOperationCancelRoute(operationId), null, idempotencyKey, cancellationToken);
+    public async Task<DockerImageImport> ExportImageAsync(string imageId, CancellationToken cancellationToken = default)
+    {
+        if (!DockerImageRemoval.FullId(imageId)) throw new ArgumentException(nameof(imageId));
+        var result = await SendAsync<DockerImageImport>(DockerApiRoutes.ImageExport.Replace("{imageId}", imageId), cancellationToken);
+        return result.ImageId == imageId && result.ContentBase64 is { Length: > 0 and <= DockerImportArchive.MaxEncodedBytes }
+            ? result : throw new JsonException("Unexpected Docker export.");
+    }
+
+    public async Task<DockerImageImportReview> ReviewImageImportAsync(DockerImageImport request, CancellationToken cancellationToken = default)
+    {
+        var proof = await SendAsync<DockerImageImportReview>(HttpMethod.Post, DockerApiRoutes.ImageImportReview, request, cancellationToken);
+        return proof.ImageId == request.ImageId && DockerImageRemoval.FullId(proof.ImageId) &&
+            DockerImageRemoval.FullId(proof.ArchiveDigest) && proof.LayerCount is > 0 and <= 128 &&
+            proof.OperationId != Guid.Empty && proof.Revision is { Length: 64 } && proof.ReviewId is { Length: 64 } &&
+            proof.ExpiresAt > DateTimeOffset.UtcNow.ToUnixTimeSeconds()
+            ? proof : throw new JsonException("Unexpected Docker import review.");
+    }
+
+    public async Task<DockerChangeReceipt> ApplyImageImportAsync(DockerChangeCommit<DockerImageImport> request,
+        CancellationToken cancellationToken = default) =>
+        CheckReceipt(request.Review.OperationId, await SendAsync<DockerChangeReceipt>(HttpMethod.Post, DockerApiRoutes.ImageImportApply, request, cancellationToken));
+
+    public async Task<DockerChangeReceipt> GetImageImportOperationAsync(Guid operationId, CancellationToken cancellationToken = default) =>
+        CheckReceipt(operationId, await SendAsync<DockerChangeReceipt>(DockerApiRoutes.ImageImportOperation.Replace("{operationId:guid}", operationId.ToString("D")), cancellationToken));
+
     public async Task<DockerChangeReview<DockerImageOperationRequest>> ReviewImagePullAsync(DockerImageOperationRequest request, CancellationToken cancellationToken = default)
     {
         var review = await SendAsync<DockerChangeReview<DockerImageOperationRequest>>(HttpMethod.Post, DockerApiRoutes.ImagePullReview, request, cancellationToken);
