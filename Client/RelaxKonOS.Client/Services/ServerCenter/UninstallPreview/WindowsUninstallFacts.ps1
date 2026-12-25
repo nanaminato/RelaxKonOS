@@ -124,6 +124,22 @@ function Test-InvalidLedgerPath {
     return $false
 }
 
+function Test-ComposeMaterial([string] $path) {
+    $entry = Get-Entry $path $true
+    if ($null -eq $entry) { return $false }
+    if ($entry -ne 'directory') { return $true }
+    foreach ($child in [IO.Directory]::EnumerateFileSystemEntries($path)) {
+        $leaf = [IO.Path]::GetFileName($child)
+        if ($leaf -ceq 'stack-operations.json') {
+            if ((Get-Entry $child $true) -ne 'file') { return $true }
+        } elseif ($leaf -cin @('managed', 'preview')) {
+            if ((Get-Entry $child $true) -ne 'directory' -or
+                [Linq.Enumerable]::Any([IO.Directory]::EnumerateFileSystemEntries($child))) { return $true }
+        } else { return $true }
+    }
+    return $false
+}
+
 function Get-Blockers {
     $busy = $null
     if (-not $personal) {
@@ -159,6 +175,7 @@ function Get-Blockers {
             $null -ne (Get-Entry "$data\server\deployment\pending-transaction.json") -or
             $null -ne (Get-Entry "$data\deployment\pending-transaction.json") -or
             $null -ne (Get-Entry "$data\server\tunnels\frpc-publication.journal.json") -or
+            (Test-ComposeMaterial "$data\compose") -or (Test-ComposeMaterial "$data\docker-compose") -or
             (Test-InvalidLedgerPath)
     } catch { $blocked = $null }
     try {

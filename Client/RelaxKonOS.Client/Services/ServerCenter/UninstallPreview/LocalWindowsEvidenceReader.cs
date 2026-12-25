@@ -255,8 +255,29 @@ internal sealed class LocalWindowsEvidenceReader : IUninstallEvidenceReader
                 ((entry & (FileAttributes.Directory | FileAttributes.ReparsePoint)) != FileAttributes.Directory ||
                     Directory.EnumerateFileSystemEntries(path).Any());
         }
+        bool ComposeMaterial(string name)
+        {
+            var path = Path.Combine(data, name);
+            var root = Attributes(path, allowLeafLink: true);
+            if (root == null) return false;
+            const FileAttributes mask = FileAttributes.Directory | FileAttributes.ReparsePoint;
+            if ((root.Value & mask) != FileAttributes.Directory) return true;
+            foreach (var child in Directory.EnumerateFileSystemEntries(path))
+            {
+                var leaf = Path.GetFileName(child);
+                if (leaf is not ("stack-operations.json" or "preview" or "managed")) return true;
+                if (Attributes(child, allowLeafLink: true) is not { } entry) return true;
+                if (leaf == "stack-operations.json")
+                {
+                    if ((entry & mask) != 0) return true;
+                }
+                else if ((entry & mask) != FileAttributes.Directory || Directory.EnumerateFileSystemEntries(child).Any())
+                    return true;
+            }
+            return false;
+        }
         Finding DataBlocker() => Observe("uninstall.ownership.unknown", () =>
-            CertificateMaterial() ||
+            CertificateMaterial() || ComposeMaterial("docker-compose") || ComposeMaterial("compose") ||
             Attributes(Path.Combine(data, "databases"), allowLeafLink: true) != null ||
             Attributes(Path.Combine(data, @"server\databases"), allowLeafLink: true) != null ||
             Attributes(Path.Combine(data, "managed-mihomo")) != null ||

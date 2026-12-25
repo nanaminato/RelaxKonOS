@@ -99,7 +99,7 @@ def inspect(path, operation="stat", *, owner=None, limit=LIMIT):
         if operation == "stat":
             require(stat.S_ISDIR(info.st_mode) or stat.S_ISREG(info.st_mode))
             return info
-        directory = operation in ("nonempty", "instances", "database-control")
+        directory = operation in ("nonempty", "instances", "database-control", "compose")
         require(stat.S_ISDIR(info.st_mode) if directory else stat.S_ISREG(info.st_mode))
         if owner is not None:
             require(info.st_uid == owner and not info.st_mode & 0o022)
@@ -114,7 +114,19 @@ def inspect(path, operation="stat", *, owner=None, limit=LIMIT):
             require(fingerprint(os.fstat(fd)) == fingerprint(info))
             if directory:
                 with os.scandir(fd) as entries:
-                    if operation == "database-control":
+                    if operation == "compose":
+                        # Names and metadata only. The offline installer validates the ledger itself.
+                        content = False
+                        for entry in entries:
+                            if entry.name == "stack-operations.json":
+                                ledger = entry.stat(follow_symlinks=False)
+                                if stat.S_ISREG(ledger.st_mode) and ledger.st_nlink == 1:
+                                    continue
+                            if entry.name in ("preview", "managed") and not inspect(path + "/" + entry.name, "nonempty"):
+                                continue
+                            content = True
+                            break
+                    elif operation == "database-control":
                         content = False
                         for entry in entries:
                             if entry.name != "lock":
@@ -446,6 +458,12 @@ def main():
                 return True
         except FileNotFoundError:
             pass
+        for name in ("docker-compose", "compose"):
+            try:
+                if inspect(state + "/" + name, "compose"):
+                    return True
+            except FileNotFoundError:
+                pass
         roots = [state, state + "/server"]
         names = ["deployment/pending-transaction.json", "tunnels/frpc-publication.journal.json", "databases"]
         if personal:

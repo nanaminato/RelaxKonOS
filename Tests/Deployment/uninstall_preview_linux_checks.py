@@ -21,7 +21,7 @@ class PreviewTests(unittest.TestCase):
                 drift=False, state_fields=None, pam=b"local", private=False, database_error=None, count=1,
                 guardian=None, pending=False, db_control=None, sing_box=None, proxy_state=False, pg=None, running=None, ledger=None,
                 subscription_policy=False, override=None, missing_active=False, runtime_path=None, certificates=False,
-                changed_job=None):
+                changed_job=None, compose=False):
         main = runpy.run_path(str(SOURCE))["main"]
         world = main.__globals__
         request = dict(mode="LinuxUser" if user else "LinuxSystem", id="rki-" + "1" * 32, version="v1")
@@ -45,6 +45,10 @@ class PreviewTests(unittest.TestCase):
                 if certificates is None:
                     raise PermissionError()
                 return certificates
+            if operation == "compose":
+                if compose is None:
+                    raise PermissionError()
+                return path.endswith("/" + str(compose))
             if operation == "database-control":
                 if path != db_control:
                     raise FileNotFoundError()
@@ -161,6 +165,13 @@ class PreviewTests(unittest.TestCase):
                 self.assertIn((target, "nonempty"), observed)
                 self.assertFalse(any(path.startswith(target + "/") for path, operation in observed))
 
+    def test_compose_metadata_only(self):
+        for user in (True, False):
+            for name in ("compose", "docker-compose", False, None):
+                facts, observed = self.collect(user, compose=name)
+                self.assertIs(facts["dataBlocked"], None if name is None else bool(name))
+                self.assertTrue(any(operation == "compose" for path, operation in observed))
+
     def test_database_metadata_without_opening_ledger(self):
         for user in (True, False):
             def blocked(ledger):
@@ -205,6 +216,22 @@ class PreviewTests(unittest.TestCase):
             check(True)
             database.touch(mode=0)
             check(False)
+            compose = state / "compose"
+            working = compose / "preview"
+            working.mkdir(parents=True)
+            ledger = compose / "stack-operations.json"
+            ledger.touch(mode=0)
+            check(False)
+            side = working / ".draft"
+            side.touch(mode=0)
+            check(True)
+            side.unlink()
+            side.hardlink_to(ledger)
+            check(True)
+            side.unlink()
+            ledger.unlink()
+            working.rmdir()
+            compose.rmdir()
             for suffix in ("-wal", "-shm", "-journal", ""):
                 entry = database.with_name(database.name + suffix)
                 if not suffix:

@@ -66,6 +66,26 @@ internal static class LocalUninstallEvidenceChecks
             Check((await reader.ReadAsync(target, default)).DataBlocked == Finding.Present);
             nested.Delete();
         }
+        foreach (var composeFolder in new[] { "compose", "docker-compose" })
+        {
+            var stacks = Path.Combine(data, composeFolder);
+            var scratch = Directory.CreateDirectory(Path.Combine(stacks, "preview"));
+            var history = Path.Combine(stacks, "stack-operations.json");
+            using (File.Open(history, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None))
+            {
+                Check((await reader.ReadAsync(target, default)).DataBlocked == Finding.Absent);
+                var draftPath = Path.Combine(scratch.FullName, ".draft");
+                File.WriteAllText(draftPath, "private");
+                Check((await reader.ReadAsync(target, default)).DataBlocked == Finding.Present);
+                File.Delete(draftPath);
+                var project = Directory.CreateDirectory(Path.Combine(stacks, "project"));
+                Check((await reader.ReadAsync(target, default)).DataBlocked == Finding.Present);
+                project.Delete();
+            }
+            File.Delete(history);
+            scratch.Delete();
+            if (composeFolder == "docker-compose") Directory.Delete(stacks);
+        }
         var account = Directory.CreateDirectory(Path.Combine(server.FullName, "managed-certificates", "acme"));
         Check((await reader.ReadAsync(target, default)).DataBlocked == Finding.Present);
         account.Delete();
