@@ -206,6 +206,12 @@ private class ResourceLeaveReview(val editor: Any, val draft: DockerResourceDraf
                         Text(change.target, style = MaterialTheme.typography.bodySmall)
                     change.container?.let {
                         Text(it.image)
+                        (change.review as? DockerContainerCreationReview)?.let { proof ->
+                            Text(proof.imageId, style = MaterialTheme.typography.bodySmall)
+                            Text(stringResource(R.string.docker_resources_network) + " · " + proof.networkId)
+                        }
+                        if (it.ports.isNotEmpty()) Text(it.ports.joinToString("\n"))
+                        if (it.mounts.isNotEmpty()) Text(it.mounts.joinToString("\n"))
                         Text(stringResource(R.string.docker_resources_create_only))
                     }
                     change.driver?.takeIf { it.isNotBlank() }?.let {
@@ -226,7 +232,7 @@ private class ResourceLeaveReview(val editor: Any, val draft: DockerResourceDraf
                         style = MaterialTheme.typography.bodySmall)
                 }
             },
-            confirmButton = { Button(enabled = !state.busy && (!change.requiresReview || change.review != null), onClick = { model.change(frozen) }) { Text(label) } },
+            confirmButton = { Button(enabled = !state.busy && change.review != null, onClick = { model.change(frozen) }) { Text(label) } },
             dismissButton = { TextButton(onClick = dismiss) { Text(stringResource(R.string.common_cancel)) } }
         )
     }

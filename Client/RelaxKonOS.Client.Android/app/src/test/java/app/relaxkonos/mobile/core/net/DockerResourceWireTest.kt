@@ -25,10 +25,10 @@ class DockerResourceWireTest {
         assertTrue(DockerResourceValidation.identity("abc123", "abc123fff")); assertFalse(DockerResourceValidation.identity("web", "web-other"))
     }
     @Test fun `full create preserves typed constraints and rejects invalid values or forged ownership`() {
-        val create = DockerContainerCreate("web", "nginx:alpine", listOf("serve", "--flag"), listOf("8080:80"), listOf("KEY=value"), listOf("data:/data"), "bridge", "always", listOf("team=研发"), DockerContainerResources(0.5, 4096, 20, "local", listOf("max-size=10m")))
+        val create = DockerContainerCreate("web", "nginx:alpine", listOf("serve", "--flag"), listOf("8080:80"), listOf("KEY=value"), listOf("data:/data"), "bridge", "always", listOf("team=研发"), DockerContainerResources(0.5, 67108864, 20, "local", listOf("max-size=10m")))
         assertTrue(DockerResourceValidation.create(create))
         val body = JSONObject(create.body().toByteArray().decodeToString()); assertEquals(0.5, body.getJSONObject("resources").getDouble("cpuCores"), 0.0)
-        assertEquals(4096L, body.getJSONObject("resources").getLong("memoryBytes"))
+        assertEquals(67108864L, body.getJSONObject("resources").getLong("memoryBytes"))
         assertFalse(DockerResourceValidation.create(create.copy(resources = DockerContainerResources(Double.NaN))))
         assertFalse(DockerResourceValidation.create(create.copy(resources = DockerContainerResources(memoryBytes = -1))))
         assertFalse(DockerResourceValidation.create(create.copy(labels = listOf("relaxkonos.owner=application-deployment"))))

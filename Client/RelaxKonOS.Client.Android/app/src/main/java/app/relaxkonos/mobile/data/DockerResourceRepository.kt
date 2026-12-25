@@ -42,6 +42,14 @@ class DockerResourceRepository(private val gateway: RelaxKonGateway, private val
             validateVolume(target, change)
             return read(owner) { url, token -> gateway.dockerVolumeReview(url, token, change) }
         }
+        if (change.action == DockerResourceAction.CreateContainer) {
+            require(target == null && change.target == null && DockerResourceValidation.create(requireNotNull(change.container)))
+            return read(owner) { url, token -> gateway.dockerContainerCreationReview(url, token, change) }
+        }
+        if (change.action == DockerResourceAction.PullImage) {
+            require(target == null && change.target == null && DockerResourceValidation.image(requireNotNull(change.value)))
+            return read(owner) { url, token -> gateway.dockerPullReview(url, token, change) }
+        }
         if (change.action == DockerResourceAction.CreateNetwork) {
             require(target == null && change.target == null)
             return read(owner) { url, token -> gateway.dockerNetworkCreationReview(url, token, change) }
@@ -84,16 +92,14 @@ class DockerResourceRepository(private val gateway: RelaxKonGateway, private val
     }
     suspend fun acceptFacts(owner: SessionState.Active, marker: PendingDockerResource): ApiResult<DockerResourceFacts> = gate.mutex.withLock {
         verify(owner); require(marker in journal.pending(owner))
-        if (DockerResourceChange(marker.action).requiresReview) {
-            val result = read(owner) { url, token -> gateway.dockerChangeReceipt(url, token, marker.action, marker.markerId) }
-            when (result) {
-                is ApiResult.Success -> if (result.value.operationId != marker.markerId ||
-                    result.value.phase !in setOf("verified", "refused"))
-                    return@withLock ApiResult.Problem(409, "docker.control.unverified", null)
-                // A review can be withdrawn before dispatch. There is no server reservation in that case.
-                is ApiResult.Problem -> if (result.status != 404) return@withLock result
-                is ApiResult.Transport -> return@withLock result
-            }
+        val result = read(owner) { url, token -> gateway.dockerChangeReceipt(url, token, marker.action, marker.markerId) }
+        when (result) {
+            is ApiResult.Success -> if (result.value.operationId != marker.markerId ||
+                result.value.phase !in setOf("verified", "refused"))
+                return@withLock ApiResult.Problem(409, "docker.control.unverified", null)
+            // A review can be withdrawn before dispatch. There is no server reservation in that case.
+            is ApiResult.Problem -> if (result.status != 404) return@withLock result
+            is ApiResult.Transport -> return@withLock result
         }
         facts(owner).also { if (it is ApiResult.Success && it.value.status.available) journal.complete(marker) }
     }
@@ -124,8 +130,10 @@ class DockerResourceRepository(private val gateway: RelaxKonGateway, private val
         require(facts.status.available && facts.containers != null && facts.images != null && facts.networks != null && facts.volumes != null)
         val action = change.action
         when (action) {
-            DockerResourceAction.CreateContainer -> require(DockerResourceValidation.create(requireNotNull(change.container)))
-            DockerResourceAction.PullImage -> require(DockerResourceValidation.image(requireNotNull(change.value)))
+            DockerResourceAction.CreateContainer, DockerResourceAction.PullImage -> {
+                val proof = requireNotNull(change.review)
+                require(target == null && proof.matches(change) && proof.expiresAt > System.currentTimeMillis() / 1000)
+            }
             DockerResourceAction.CreateNetwork -> {
                 val review = change.review as? DockerNetworkCreationReview
                 require(target == null && review != null && review.matches(change) &&

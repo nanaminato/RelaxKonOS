@@ -28,9 +28,9 @@ Docker 工作区保留用户选中的栏目和 Compose 目标，配置变化或�
 
 放弃确认固定原草稿、编辑身份和原导航，只能消费一次。旧继续编辑、放弃或外部关闭回调不能消费后来重新打开的决定；明确放弃才清除原草稿并执行原导航。变更忙碌或变更确认期间，旧编辑回调不能修改输入或创建其他决定。进程回收仍不恢复草稿及正文。
 
-- 容器创建完整发送名称/镜像/逐行参数、端口、环境、挂载、网络、重启策略、标签以及 CPU/内存字节/PID/日志驱动与选项。客户端与 Server 当前界限一致；空可选字段保留 Docker 默认值。仅创建，不自动启动。
+- 容器创建完整发送名称/镜像/逐行参数、端口、环境、挂载、网络、重启策略、标签以及 CPU/内存字节/PID/日志驱动与选项。使用 `container-creations/review` 核对本地镜像和网络完整 ID，确认时将原始草稿和评审发至 `container-creations/apply`。命名卷必须已存在且为无驱动参数的本地卷。禁止宿主绑定挂载和宿主网络。环境变量逐项显式赋值，内存下限为 6 MiB。仅创建，启动需另行确认。结果未知时只查 `container-creations/operations/{operationId}`。
 - 容器改名、启动、停止、重启、暂停、恢复和删除都先向 `container-changes/review` 提交完整 ID、名称、状态和动作。确认框显示服务端修订与操作号。改名仅修改名称。运行中的容器必须显式选择强制删除才可取得评审，停止可选择零宽限时间。修改选项会废弃旧确认。确认后向 `container-changes/apply` 提交同一评审，网络失败按原操作号查询回执。本地标记仅记录操作标识与目标，不保存评审签名。
-- 拉取镜像使用当前账户镜像源和 Server 既有出站路径。删除要求单一标签行，按完整小写 `sha256:` ID 和当前显示的仓库标签请求 `image-removals/review`。确认后提交 `image-removals/apply`。结果未知时只查 `image-removals/operations/{operationId}`。标签变动、镜像受管或仍有容器引用时不执行删除。
+- 拉取镜像使用当前账户镜像源。通过 `image-pulls/review` 评审单个引用，确认后向 `image-pulls/apply` 提交原评审。结果未知时只查 `image-pulls/operations/{operationId}`。删除要求单一标签行，按完整小写 `sha256:` ID 和当前显示的仓库标签请求 `image-removals/review`。确认后提交 `image-removals/apply`。结果未知时只查 `image-removals/operations/{operationId}`。标签变动、镜像受管或仍有容器引用时不执行删除。
 - 网络创建先向 `network-creations/review` 提交名称与驱动。确认后向 `network-creations/apply` 提交本次评审，遇到未知结果只查 `network-creations/operations/{operationId}`。可选驱动为 bridge、ipvlan、macvlan 和 overlay，实际能否创建取决于引擎。仅可删除无连接的独立本地网络。向 `network-removals/review` 提交完整 ID、名称、驱动及作用域，确认框显示目标、修订摘要和操作号。确认后向 `network-removals/apply` 提交同一评审。超时或结果未决时只按原号查询 `network-removals/operations/{operationId}`。
 - 卷只支持 `local` 驱动。创建时可填写普通标签，禁止重复键、应用保留前缀和 `io.relaxkonos.volume-instance`。创建和删除都先向 `volume-changes/review` 提交，核对评审的卷名、驱动、动作和标签。确认后使用 `volume-changes/apply`。运行、停止和已创建的容器引用都会阻止删除，删除会永久移除卷数据。结果未知时按原操作号查询 `volume-changes/operations/{operationId}`，未结案时保留本地记录。
 
@@ -44,7 +44,7 @@ Docker 工作区保留用户选中的栏目和 Compose 目标，配置变化或�
 
 执行前读取全部列表和目标详情，比对操作人刚确认的事实；每次 401 拒绝后的认证重试再次比对。列表或所有权/引用/状态变化返回事实冲突。受审容器操作及网络创建和删除在服务端重新核对原生修订，Docker 引擎本身没有原子条件写入。
 
-受审容器操作和网络创建、删除使用服务端操作号，回执仍待核实时禁止采纳。其余同步资源结果直接使用 `success/problemCode/logLines/logTruncated`，没有任务 ID、取消或幂等键。请求发送前记录本机 `docker-resources.bin` 未知标记，只有 serviceId/账户/action/既有目标/本机 UUID；不保存创建名称、命令、环境、挂载、镜像请求或正文。失败、断线和成功后事实回读失败均保留标记；再次读取不会重放。只有成功且可达集合回读后自动清除，或用户核对可达事实并显式采纳后解除阻断。采纳不宣称原请求成功。
+容器、镜像、网络和卷的所有变更均使用服务端评审和原操作号，回执仍待核实时禁止采纳。请求发送前记录本机 `docker-resources.bin` 未知标记，只有 serviceId/账户/action/既有目标/操作号；不保存创建名称、命令、环境、挂载、镜像请求或正文。失败、断线和成功后事实回读失败均保留标记；再次读取不会重放。只有成功且可达集合回读后自动清除，或用户核对可达事实并显式采纳后解除阻断。采纳不宣称原请求成功。
 
 运维中心聚合原标记并返回本页；引擎/镜像源未知记录仍返回 [引擎管理](DockerEngine.md)。Compose 保留既有持久操作、原 ID 查询和取消路径，见 [Docker 与 Compose](DockerCompose.md)。
 

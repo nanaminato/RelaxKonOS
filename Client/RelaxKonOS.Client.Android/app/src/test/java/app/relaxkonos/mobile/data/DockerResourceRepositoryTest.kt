@@ -95,7 +95,14 @@ class DockerResourceRepositoryTest {
     }
     @Test fun `unknown creation stores no body or secret and requires explicit adoption without replay`() = runTest {
         val owner = signIn(); var calls = 0
-        val change = DockerResourceChange(DockerResourceAction.CreateContainer, container = DockerContainerCreate("PrivateName", "nginx", listOf("PrivateCommand"), environment = listOf("TOKEN=PrivateSecret")))
+        val draft = DockerResourceChange(DockerResourceAction.CreateContainer, container = DockerContainerCreate("PrivateName", "nginx", listOf("PrivateCommand"), environment = listOf("TOKEN=PrivateSecret")))
+        val proof = (repository.review(owner, null, draft) as ApiResult.Success).value
+        val change = draft.copy(review = proof)
+        assertFalse(change.toString().contains("PrivateSecret"))
+        gateway.onDockerChangeReceipt = {
+            assertEquals(proof.operationId, it)
+            ApiResult.Success(DockerChangeReceipt(it, "verified", DockerOperation(true, "", emptyList(), false)))
+        }
         gateway.onDockerResourceChange = { calls++; ApiResult.Transport(null) }
         assertTrue(repository.change(owner, facts, null, change).result is ApiResult.Transport)
         listOf("PrivateName", "PrivateCommand", "PrivateSecret").forEach { assertFalse(storage.bytes!!.decodeToString().contains(it)) }
@@ -104,7 +111,14 @@ class DockerResourceRepositoryTest {
         assertTrue(repository.acceptFacts(owner, marker) is ApiResult.Success); assertTrue(repository.pending(owner).isEmpty()); assertEquals(1, calls)
     }
     @Test fun `all collection failures stay unknown and unavailable engine cannot adopt resource result`() = runTest {
-        val owner = signIn(); val marker = journal.begin(owner, DockerResourceChange(DockerResourceAction.PullImage, value = "nginx"))
+        val owner = signIn()
+        val draft = DockerResourceChange(DockerResourceAction.PullImage, value = "nginx")
+        val proof = (repository.review(owner, null, draft) as ApiResult.Success).value
+        val marker = journal.begin(owner, draft.copy(review = proof))
+        gateway.onDockerChangeReceipt = {
+            assertEquals(proof.operationId, it)
+            ApiResult.Success(DockerChangeReceipt(it, "verified", DockerOperation(true, "", emptyList(), false)))
+        }
         gateway.onDockerVolumes = { ApiResult.Transport(null) }; assertTrue(repository.facts(owner) is ApiResult.Transport)
         gateway.onDockerStatus = { ApiResult.Success(status.copy(available = false)) }
         val unavailable = (repository.facts(owner) as ApiResult.Success).value
