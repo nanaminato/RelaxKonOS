@@ -348,23 +348,6 @@ public sealed class DockerCliEngineService(DockerCliEngineOptions options, IDock
         finally { if (File.Exists(archivePath)) File.Delete(archivePath); }
     }
 
-    public async Task<DockerOperationResult> ImportImageAsync(DockerImageArchiveDto archive, CancellationToken cancellationToken = default)
-    {
-        if (!IsImageReference(archive.ImageReference) || string.IsNullOrWhiteSpace(archive.ContentBase64) || archive.ContentBase64.Length > MaxArchiveBytes * 4 / 3 + 8)
-            return new DockerOperationResult(false, "docker.validation_failed");
-        byte[] content;
-        try { content = Convert.FromBase64String(archive.ContentBase64); }
-        catch (FormatException) { return new DockerOperationResult(false, "docker.validation_failed"); }
-        if (content.Length > MaxArchiveBytes) return new DockerOperationResult(false, "docker.archive_too_large");
-        var archivePath = Path.Combine(Path.GetTempPath(), $"relaxkonos-docker-{Guid.NewGuid():N}.tar");
-        try
-        {
-            await File.WriteAllBytesAsync(archivePath, content, cancellationToken);
-            return ToOperationResult(await RunAsync(["image", "load", "--input", archivePath], cancellationToken, CommandTimeout.LongRunning), includeLogLines: false);
-        }
-        finally { if (File.Exists(archivePath)) File.Delete(archivePath); }
-    }
-
     private static readonly IReadOnlyDictionary<string, string> AllowedActions = new Dictionary<string, string>(StringComparer.Ordinal)
     {
         ["start"] = "start", ["stop"] = "stop", ["restart"] = "restart", ["pause"] = "pause", ["unpause"] = "unpause", ["delete"] = "rm",

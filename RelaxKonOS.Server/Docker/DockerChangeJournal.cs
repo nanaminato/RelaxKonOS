@@ -16,6 +16,7 @@ internal sealed record DockerChangeRecord<TChange, TSnapshot>(Guid OperationId, 
     // Engine acceptance is durable evidence, not a successful client receipt until native readback.
     internal bool CanVerify(TSnapshot? after) =>
         Phase == "acknowledged" && Before.Matches(Change) && Before.Verified(Change, after) &&
+        (Before is not ImageImportSnapshot || CreatedId == Before.Id) &&
         (after is not ImagePullSnapshot image || image.HasDigest(CreatedId)) &&
         (TSnapshot.Accepted(Change) != System.Net.HttpStatusCode.Created ||
          CreatedId is { Length: > 0 } && CreatedId == after?.Id);
@@ -31,8 +32,12 @@ internal sealed record DockerChangeRecord<TChange, TSnapshot>(Guid OperationId, 
         new(review.OperationId, DockerChangeProof<TChange>.Owner(grant),
             DockerChangeProof<TChange>.Hash(new { grant.Scope.HostId, grant.EngineId, Id = before is VolumeSnapshot volume ? volume.Name : before.Id }),
             DockerChangeProof<TChange>.Hash(review), before,
-            review.Change is DockerContainerCreateRequest draft
-                ? (TChange)(object)ContainerCreationSnapshot.Evidence(draft) : review.Change, DateTimeOffset.UtcNow, "dispatching", null)
+            review.Change switch
+            {
+                DockerContainerCreateRequest draft => (TChange)(object)ContainerCreationSnapshot.Evidence(draft),
+                DockerImageImport import => (TChange)(object)(import with { ContentBase64 = "" }),
+                _ => review.Change
+            }, DateTimeOffset.UtcNow, "dispatching", null)
         {
             // Do not mutate resources whose creation is awaiting Engine verification.
             CreationTarget = before switch
@@ -107,9 +112,14 @@ internal sealed class DockerChangeJournal<TChange, TSnapshot>(IConfiguration con
         // Removal reserves an ID, but pulling a tag can change which ID it names. Exclude
         // concurrent opposite operations even when the tag has not been assigned an ID yet.
         if (record.Phase == "dispatching" && record.Before is ImagePullSnapshot)
-            guard = "WHERE NOT EXISTS (SELECT 1 FROM docker_image_operations WHERE pending=1)";
+            guard = "WHERE NOT EXISTS (SELECT 1 FROM docker_image_operations WHERE pending=1) " +
+                "AND NOT EXISTS (SELECT 1 FROM docker_image_import_operations WHERE pending=1)";
         if (record.Phase == "dispatching" && record.Before is ImageSnapshot)
-            guard = "WHERE NOT EXISTS (SELECT 1 FROM docker_image_pull_operations WHERE pending=1)";
+            guard = "WHERE NOT EXISTS (SELECT 1 FROM docker_image_pull_operations WHERE pending=1) " +
+                "AND NOT EXISTS (SELECT 1 FROM docker_image_import_operations WHERE pending=1 AND target_hash=$target)";
+        if (record.Phase == "dispatching" && record.Before is ImageImportSnapshot)
+            guard = "WHERE NOT EXISTS (SELECT 1 FROM docker_image_pull_operations WHERE pending=1) " +
+                "AND NOT EXISTS (SELECT 1 FROM docker_image_operations WHERE pending=1 AND target_hash=$target)";
         command.CommandText = record.Phase == "dispatching"
             ? $"""
               INSERT INTO {Table}(operation_id,owner_hash,target_hash,pending,protected_record)

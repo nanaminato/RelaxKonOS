@@ -46,7 +46,9 @@ public static class DockerApiRoutes
     public const string ContainerStats = $"/{V1}/docker/containers/{{id}}/stats";
     public const string ImageBuild = $"/{V1}/docker/images/build";
     public const string ImageExport = $"/{V1}/docker/images/{{id}}/export";
-    public const string ImageImport = $"/{V1}/docker/images/import";
+    public const string ImageImportReview = $"/{V1}/docker/image-imports/review";
+    public const string ImageImportApply = $"/{V1}/docker/image-imports/apply";
+    public const string ImageImportOperation = $"/{V1}/docker/image-imports/operations/{{operationId:guid}}";
     /// <summary>Parses a definition and answers with the services it would run. Nothing is applied.</summary>
     public const string StackPreview = $"/{V1}/docker/compose/drafts/review";
     public const string Stacks = $"/{V1}/docker/stacks";

@@ -58,6 +58,28 @@ internal static class DockerImportChecks
             "\"Labels\":{\"com.docker.compose.project\":\"owned\"},\"Env\":"));
         try { DockerImportArchive.Read(Id(owned), Archive("ok", owned)); throw new Exception("Imported managed labels"); }
         catch (DockerReadException e) when (e.ProblemCode == DockerApplicationResourcePolicy.ManagedResource) { }
+        var slot = new ImageImportSnapshot(image, true, "before");
+        var change = new RelaxKonOS.Protocol.Docker.DockerImageImport(image, original);
+        var stored = new DockerChangeRecord<RelaxKonOS.Protocol.Docker.DockerImageImport, ImageImportSnapshot>(
+            Guid.NewGuid(), "owner", "target", "request", slot, change with { ContentBase64 = "" },
+            DateTimeOffset.UtcNow, "acknowledged", null, image);
+        var after = slot with { Vacant = false, Revision = "after" };
+        TestAssert.Assert(stored.CanVerify(after) && !stored.CanVerify(slot) &&
+            !(stored with { CreatedId = Id(layer) }).CanVerify(after) && !stored.CanVerify(after with { Id = Id(layer) }) &&
+            !(stored with { Phase = "reconcile" }).CanVerify(after), "Ambiguous import became verified");
+        var success = $"Loaded image ID: {image}\n";
+        var ack = JsonSerializer.SerializeToUtf8Bytes(new { stream = success });
+        TestAssert.Assert(ImageImportSnapshot.Acknowledgement(image, ack).CreatedId == image, "Valid acknowledgement rejected");
+        foreach (var frame in new object[] { new { error = "failed" }, new { stream = "progress" },
+            new { stream = success, error = "later" }, new { stream = $"Loaded image ID: {Id(layer)}\n" } })
+        {
+            try
+            {
+                ImageImportSnapshot.Acknowledgement(image, JsonSerializer.SerializeToUtf8Bytes(frame));
+                throw new Exception("Wrong Engine acknowledgement accepted");
+            }
+            catch (InvalidDataException) { }
+        }
         Console.WriteLine("PASS Docker import archive binds config and layers, discards all tags and alternate metadata.");
     }
 }

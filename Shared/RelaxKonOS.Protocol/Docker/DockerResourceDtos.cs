@@ -100,3 +100,13 @@ public sealed record DockerContainerStatsDto(string ContainerId, string CpuPerce
 public sealed record DockerBuildRequest(string ContextDirectory, string ImageReference, string? Dockerfile = null);
 /// <summary>Bounded base64 archive transfer. The server never accepts arbitrary host paths.</summary>
 public sealed record DockerImageArchiveDto(string ImageReference, string ContentBase64);
+
+[System.Text.Json.Serialization.JsonUnmappedMemberHandling(System.Text.Json.Serialization.JsonUnmappedMemberHandling.Disallow)]
+public sealed record DockerImageImport(string ImageId, string ContentBase64);
+/// <summary>Import is by immutable ID only. No caller-supplied tags are published.</summary>
+public sealed record DockerImageImportReview(Guid OperationId, string ImageId, string ArchiveDigest, int LayerCount,
+    string Revision, long ExpiresAt, string ReviewId)
+{
+    public DockerChangeReview<DockerImageImport> Bind(DockerImageImport draft) =>
+        new(OperationId, draft, Revision, ExpiresAt, ReviewId);
+}

@@ -11,12 +11,13 @@ namespace RelaxKonOS.Server.Docker;
 internal sealed record DockerImportArchive(string ImageId, string Digest, int LayerCount, byte[] Payload)
 {
     internal const int MaxBytes = 16 * 1024 * 1024;
+    internal const int MaxEncodedBytes = (MaxBytes + 2) / 3 * 4;
     private static string Hash(byte[] data) => "sha256:" + Convert.ToHexStringLower(SHA256.HashData(data));
 
     internal static DockerImportArchive? Read(string expected, string content)
     {
         if (!DockerImageRemoval.FullId(expected) || string.IsNullOrEmpty(content) ||
-            content.Length > (MaxBytes + 2) / 3 * 4) return null;
+            content.Length > MaxEncodedBytes) return null;
         try
         {
             var bytes = Convert.FromBase64String(content);

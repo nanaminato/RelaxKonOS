@@ -15,6 +15,8 @@ internal static class DockerChangeEndpoints
     {
         MapChanges<DockerContainerChange, ContainerSnapshot>(routes, authorize, DockerApiRoutes.ContainerReview,
             DockerApiRoutes.ContainerApply, DockerApiRoutes.ContainerOperation);
+        MapChanges<DockerImageImport, ImageImportSnapshot>(routes, authorize, DockerApiRoutes.ImageImportReview,
+            DockerApiRoutes.ImageImportApply, DockerApiRoutes.ImageImportOperation);
         MapChanges<DockerImageOperationRequest, ImagePullSnapshot>(routes, authorize, DockerApiRoutes.ImagePullReview,
             DockerApiRoutes.ImagePullApply, DockerApiRoutes.ImagePullOperation);
         MapChanges<DockerImageRemoval, ImageSnapshot>(routes, authorize, DockerApiRoutes.ImageReview,
@@ -88,6 +90,11 @@ internal static class DockerChangeEndpoints
                 }
 
                 using var engine = LocalDockerInventoryReader.Open(grant.Endpoint);
+                if (change is DockerImageImport import)
+                {
+                    engine.ImportArchive = DockerImportArchive.Read(import.ImageId, import.ContentBase64);
+                    if (engine.ImportArchive == null) return DockerEndpoints.Problem("docker.validation_failed", 400);
+                }
                 if (change is DockerImageOperationRequest pull)
                     engine.PullTarget = ImagePullSnapshot.Resolve(services, grant, pull);
                 var before = await TSnapshot.InspectAsync(engine, grant, change!, ct);
@@ -97,6 +104,9 @@ internal static class DockerChangeEndpoints
                 if (commit == null)
                 {
                     var proof = DockerChangeProof<TChange>.Issue(grant, change!, before.Revision, Now());
+                    if (engine.ImportArchive is { } archive)
+                        return Results.Ok(new DockerImageImportReview(proof.OperationId, archive.ImageId, archive.Digest,
+                            archive.LayerCount, proof.Revision, proof.ExpiresAt, proof.ReviewId));
                     return before is ContainerCreationSnapshot slot
                         ? Results.Ok(new DockerContainerCreationReview(proof.OperationId, slot.ImageId, slot.NetworkId,
                             proof.Revision, proof.ExpiresAt, proof.ReviewId))
