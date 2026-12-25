@@ -32,6 +32,21 @@ cleanup() {
 }
 trap cleanup EXIT
 unzip -q "$zip" -d "$bundle"
+if (( $# > 5 )); then
+    [[ $# == 7 && $guardian == true && $4 != --desktop-files && $7 =~ ^[0-9a-f]{64}$ ]]
+    other=$(realpath -e -- "$6")
+    printf '%s  %s\n' "$7" "$other" | sha256sum -c --status
+    unzip -q "$other" -d "$work/alternate"
+    python3 -I - "$bundle" "$work/alternate" <<'PY'
+import json, pathlib, sys
+first, other = map(pathlib.Path,sys.argv[1:])
+def version(root):
+    return json.loads((root/"manifest.json").read_text(encoding="utf-8-sig"))["version"]
+agent = "payload/linux/guardian/RelaxKonOS.Guardian.Agent.dll"
+assert version(first) != version(other)
+assert (first/agent).read_bytes() != (other/agent).read_bytes()
+PY
+fi
 cd "$work"
 port=$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); print(s.getsockname()[1])')
 installation_id() { python3 -c 'import sys,json; print(json.load(open(sys.argv[1]))["installationId"])' "$state/install-state.json"; }
@@ -179,6 +194,24 @@ def detach():
     assert request("status")["status"]["isRunning"]
     before = len(heartbeat.read_text().splitlines())
     wait_for(lambda: len(heartbeat.read_text().splitlines()) >= before+5)
+    alternate = work/"alternate"
+    if alternate.is_dir():
+        def snapshot():
+            # A lifecycle invocation may recreate run/launcher.lock even after purge.
+            roots = (state/"install-state.json", independent/"owner", independent/"ipc.secret")
+            paths = [*roots, *(independent/"program").rglob("*"), *(work/"config/relaxkonos").rglob("*")]
+            return {path: hashlib.sha256(path.read_bytes()).digest() for path in paths if path.is_file()}
+        retained = snapshot()
+        refusal = subprocess.run([engine,"install","--bundle",alternate,"--port",sys.argv[5],
+                                  "--guardian-enabled","true"],capture_output=True)
+        assert refusal.returncode == 64 and b"retained Guardian differs from this release" in refusal.stderr
+        assert not (data/"server").exists() and not (state/"run/server.pid").exists()
+        assert snapshot() == retained and pid("guardian") == agent
+        assert request("status")["status"]["isRunning"]
+        after = heartbeat.stat().st_size
+        wait_for(lambda: heartbeat.stat().st_size > after)
+        assert len(set(heartbeat.read_text().splitlines())) == 1
+        print("PASS mismatched Guardian refused before activation, same child running, purge =",purge)
     subprocess.run([engine,"install","--bundle",work/"bundle","--port",sys.argv[5],"--guardian-enabled","true"],check=True)
     assert pid("guardian") == agent and pid("server") != server
     assert (independent/"ipc.secret").read_bytes() == key and len(set(heartbeat.read_text().splitlines())) == 1
