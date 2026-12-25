@@ -22,6 +22,7 @@ internal sealed record DockerChangeRecord<TChange, TSnapshot>(Guid OperationId, 
     internal DockerChangeReceipt Receipt => new(OperationId, Phase == "acknowledged" ? "reconcile" : Phase, Phase == "verified", Phase switch
     {
         "verified" => "",
+        "refused" when Before is ImagePullSnapshot => "docker.image_pull_refused",
         "refused" => "docker.resources.facts_changed",
         _ => "docker.operation_unavailable"
     });

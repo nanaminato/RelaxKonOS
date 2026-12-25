@@ -48,6 +48,7 @@
     "docker.native.conflict": "成员归属冲突，无法确定项目来源",
     "docker.native.missing": "尚未验证 Compose 文件或渲染输入",
     "docker.logs_timeline": "日志时间线",
+    "docker.problem.image_pull_refused": "拉取请求被拒绝。请检查镜像引用和仓库访问权限后重新评审。",
     "docker.problem.application_resource_managed": "请通过所属 Compose 项目或应用部署变更此资源。",
     "docker.status.loading": "正在检查服务器本机 Docker Engine…",
     "docker.status.available": "Docker Engine {0} 可用（{1}）。",

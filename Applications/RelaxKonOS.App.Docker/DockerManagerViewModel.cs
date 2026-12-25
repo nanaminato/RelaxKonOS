@@ -1519,6 +1519,7 @@ public sealed partial class DockerManagerViewModel(IServerDockerResources resour
     /// </summary>
     private string ProblemText(string problemCode, string? fallbackKey = null) => problemCode switch
     {
+        "docker.image_pull_refused" => text.Get("docker.problem.image_pull_refused"),
         "docker.operation_timeout" => text.Get("docker.problem.timeout"),
         "docker.operation_failed" or "docker.compose_failed" => text.Get("docker.problem.failed"),
         "docker.stack_no_services" => text.Get("docker.problem.stack_no_services"),

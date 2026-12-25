@@ -99,9 +99,21 @@ internal sealed partial class LocalDockerInventoryReader
         using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);
         if (response.StatusCode is HttpStatusCode.BadRequest or HttpStatusCode.Forbidden or HttpStatusCode.NotFound
             or HttpStatusCode.Unauthorized or HttpStatusCode.Conflict) return new(HttpStatusCode.Conflict);
+        if (response.StatusCode == HttpStatusCode.InternalServerError)
+        {
+            // A registry rejection can arrive before the first progress frame.
+            await response.Content.LoadIntoBufferAsync(65536, ct);
+            using var doc = JsonDocument.Parse(await response.Content.ReadAsByteArrayAsync(ct),
+                new JsonDocumentOptions { MaxDepth = 2, AllowDuplicateProperties = false });
+            var root = doc.RootElement;
+            if (root.ValueKind == JsonValueKind.Object && root.GetPropertyCount() == 1 &&
+                root.TryGetProperty("message", out var message) && message.ValueKind == JsonValueKind.String &&
+                !string.IsNullOrWhiteSpace(message.GetString())) return new(HttpStatusCode.Conflict);
+            throw Invalid();
+        }
         if (response.StatusCode != HttpStatusCode.OK) throw Invalid();
         await using var stream = await response.Content.ReadAsStreamAsync(ct);
-        try { return new(HttpStatusCode.OK, await target.ReadAcknowledgementAsync(stream, ct)); }
+        try { return await target.ReadAcknowledgementAsync(stream, ct); }
         catch (DecoderFallbackException) { throw new InvalidDataException(); }
     }
 }

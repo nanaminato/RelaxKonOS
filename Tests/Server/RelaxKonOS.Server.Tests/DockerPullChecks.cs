@@ -24,14 +24,22 @@ internal static class DockerPullChecks
         static string Frame(string status) => JsonSerializer.Serialize(new { status }) + "\n";
         var proof = Frame("Digest: " + digest);
         var end = Frame("Status: Downloaded newer image for " + pinned.Reference);
-        async Task<string> Read(string input)
+        async Task<DockerDispatch> Read(string input)
         {
             using var stream = new MemoryStream(Encoding.UTF8.GetBytes(input));
             return await pinned.ReadAcknowledgementAsync(stream, default);
         }
-        TestAssert.Assert(await Read(Frame(new string('a', 9000)) + proof + end) == digest,
+        TestAssert.Assert(await Read(Frame(new string('a', 9000)) + proof + end) == new DockerDispatch(System.Net.HttpStatusCode.OK, digest),
             "A complete multi-buffer pull was not acknowledged.");
-        foreach (var stream in new[] { "", proof, end, proof + end.TrimEnd(), proof + proof + end, end + proof + end,
+        const string error = "{\"error\":\"denied\",\"errorDetail\":{\"message\":\"denied\"}}\n";
+        var failure = await Read(Frame("Downloading") + error);
+        TestAssert.Assert(failure == new DockerDispatch(System.Net.HttpStatusCode.Conflict) &&
+            await Read(proof + Frame("Status: Image is up to date for " + pinned.Reference)) ==
+                new DockerDispatch(System.Net.HttpStatusCode.OK, digest),
+            "Complete rejection or up-to-date result was misclassified.");
+        foreach (var stream in new[] { "", proof, end, error.TrimEnd(), error + error, error + proof + end,
+            proof + error, proof + end + error, error.Replace("denied\"}", "different\"}"),
+            error.Replace("denied", ""), proof + end.Replace("demo/test", "demo/other"), proof + end.TrimEnd(), proof + proof + end, end + proof + end,
             proof.Replace(new string('a', 64), new string('b', 64)) + end, proof + "{\"errorDetail\":{}}\n" + end, proof + end + "{\"error\":\"late\"}\n",
             Frame(new string('a', 65537)) + proof + end })
         {
@@ -65,6 +73,12 @@ internal static class DockerPullChecks
             !confirmed.CanVerify(empty) && !(confirmed with { Phase = "dispatching" }).CanVerify(match) &&
             !(confirmed with { CreatedId = match.LocalId }).CanVerify(match),
             "Only the acknowledged repository digest may finish an image pull.");
+        var rejection = System.Net.HttpStatusCode.Conflict;
+        TestAssert.Assert(empty.DispatchPhase(request, rejection, match) == "reconcile" &&
+            empty.DispatchPhase(request, rejection, null) == "reconcile" &&
+            empty.DispatchPhase(request, rejection, empty) == "refused" &&
+            (confirmed with { Phase = "refused" }).Receipt.ProblemCode == "docker.image_pull_refused",
+            "A refused pull must have unchanged local facts.");
         try
         {
             Read("busybox", new Dictionary<string, string> { ["com.docker.compose.project"] = "owned" });

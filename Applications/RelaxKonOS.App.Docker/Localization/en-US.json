@@ -48,6 +48,7 @@
     "docker.native.conflict": "Conflicting membership. Project source is uncertain.",
     "docker.native.missing": "Compose files or render inputs are unverified",
     "docker.logs_timeline": "Logs timeline",
+    "docker.problem.image_pull_refused": "The pull was refused. Check the image reference and registry access, then review it again.",
     "docker.problem.application_resource_managed": "Use the owning Compose project or application deployment to change this resource.",
     "docker.status.loading": "Checking the server's local Docker Engine…",
     "docker.status.available": "Docker Engine {0} is available ({1}).",

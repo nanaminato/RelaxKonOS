@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Net;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
@@ -65,7 +66,7 @@ internal sealed record DockerPullTarget(string Repository, string Selector)
 
     // Engine HTTP 200 starts a progress stream. Errors may arrive after successful layer downloads.
     // Keep raw diagnostics, paths and registry responses out of the durable receipt.
-    internal async Task<string> ReadAcknowledgementAsync(Stream stream, CancellationToken ct)
+    internal async Task<DockerDispatch> ReadAcknowledgementAsync(Stream stream, CancellationToken ct)
     {
         using var reader = new StreamReader(stream, new UTF8Encoding(false, true), false, 8192, leaveOpen: true);
         var buffer = new char[8192];
@@ -73,6 +74,7 @@ internal sealed record DockerPullTarget(string Repository, string Selector)
         string? digest = null;
         var total = 0;
         var finished = false;
+        var rejected = false;
         int count;
         while ((count = await reader.ReadAsync(buffer.AsMemory(), ct)) != 0)
         {
@@ -89,8 +91,20 @@ internal sealed record DockerPullTarget(string Repository, string Selector)
                     new JsonDocumentOptions { MaxDepth = 12, AllowDuplicateProperties = false });
                 line.Clear();
                 var row = doc.RootElement;
-                if (finished || row.ValueKind != JsonValueKind.Object || row.TryGetProperty("error", out _) ||
-                    row.TryGetProperty("errorDetail", out _) || !row.TryGetProperty("status", out var field) ||
+                if (finished || row.ValueKind != JsonValueKind.Object) throw new InvalidDataException();
+                if (row.TryGetProperty("error", out var error))
+                {
+                    // Engine may finish an HTTP 200 response with a failure. Require an
+                    // unambiguous terminal frame and EOF before treating it as a refusal.
+                    if (digest != null || row.GetPropertyCount() != 2 || error.ValueKind != JsonValueKind.String ||
+                        string.IsNullOrWhiteSpace(error.GetString()) || !row.TryGetProperty("errorDetail", out var detail) ||
+                        detail.ValueKind != JsonValueKind.Object || detail.GetPropertyCount() != 1 ||
+                        !detail.TryGetProperty("message", out var message) || message.ValueKind != JsonValueKind.String ||
+                        !message.ValueEquals(error.GetString())) throw new InvalidDataException();
+                    finished = rejected = true;
+                    continue;
+                }
+                if (row.TryGetProperty("errorDetail", out _) || !row.TryGetProperty("status", out var field) ||
                     field.ValueKind != JsonValueKind.String || field.GetString() is not { Length: > 0 } status)
                     throw new InvalidDataException();
                 if (status.StartsWith("Digest: ", StringComparison.Ordinal))
@@ -98,16 +112,20 @@ internal sealed record DockerPullTarget(string Repository, string Selector)
                     if (digest != null || !DockerImageRemoval.FullId(status[8..])) throw new InvalidDataException();
                     digest = status[8..];
                 }
-                if (status.StartsWith("Status: Downloaded newer image for ", StringComparison.Ordinal) ||
-                    status.StartsWith("Status: Image is up to date for ", StringComparison.Ordinal))
+                if (status.StartsWith("Status: ", StringComparison.Ordinal))
                 {
-                    if (digest == null) throw new InvalidDataException();
+                    const string downloaded = "Status: Downloaded newer image for ";
+                    const string current = "Status: Image is up to date for ";
+                    var name = status.StartsWith(downloaded, StringComparison.Ordinal) ? status[downloaded.Length..] :
+                        status.StartsWith(current, StringComparison.Ordinal) ? status[current.Length..] : null;
+                    if (digest == null || Parse(name) != this) throw new InvalidDataException();
                     finished = true;
                 }
             }
         }
-        if (line.Length != 0 || !finished || digest == null || Digest && digest != Selector)
-            throw new InvalidDataException();
-        return digest;
+        if (line.Length != 0 || !finished) throw new InvalidDataException();
+        if (rejected) return new(HttpStatusCode.Conflict);
+        if (digest == null || Digest && digest != Selector) throw new InvalidDataException();
+        return new(HttpStatusCode.OK, digest);
     }
 }
