@@ -34,7 +34,7 @@ internal interface IVerifiedFirewallChange
 }
 
 internal sealed class ReviewedFirewallDeployment(FirewallRuleReview review,
-    FirewallOperationJournal<VerifiedFirewallChange> journal, IConditionalFirewallHost<VerifiedFirewallChange> host,
+    FirewallOperationJournal<VerifiedFirewallChange> journal, IConditionalFirewallHost<VerifiedFirewallChange>? host,
     TimeProvider clock, Func<FirewallReadGrant, CancellationToken, Task<bool>> manage,
     Func<FirewallReadGrant, FirewallOperationRequest, CancellationToken, Task<bool>> elevated)
     : FirewallDeployment<FirewallOperationRequest, VerifiedFirewallChange>(journal, host, clock, manage, elevated)
@@ -48,7 +48,7 @@ internal sealed class ReviewedFirewallDeployment(FirewallRuleReview review,
 }
 
 internal sealed class ReviewedPolicyDeployment(FirewallPolicyReview review,
-    FirewallOperationJournal<VerifiedFirewallPolicy> journal, IConditionalFirewallHost<VerifiedFirewallPolicy> host,
+    FirewallOperationJournal<VerifiedFirewallPolicy> journal, IConditionalFirewallHost<VerifiedFirewallPolicy>? host,
     TimeProvider clock, Func<FirewallReadGrant, CancellationToken, Task<bool>> manage,
     Func<FirewallReadGrant, RelaxKonOS.Protocol.Privileged.HostElevationCapability, string, CancellationToken, Task<bool>> elevated)
     : FirewallDeployment<FirewallPolicyRequest, VerifiedFirewallPolicy>(journal, host, clock, manage,
@@ -64,7 +64,7 @@ internal sealed class ReviewedPolicyDeployment(FirewallPolicyReview review,
 
 internal abstract class FirewallDeployment<TRequest, TApproval>(
     FirewallOperationJournal<TApproval> journal,
-    IConditionalFirewallHost<TApproval> host, TimeProvider clock, Func<FirewallReadGrant, CancellationToken, Task<bool>> manage,
+    IConditionalFirewallHost<TApproval>? host, TimeProvider clock, Func<FirewallReadGrant, CancellationToken, Task<bool>> manage,
     Func<FirewallReadGrant, TRequest, CancellationToken, Task<bool>> elevated)
     where TRequest : class, IFirewallOperationRequest
     where TApproval : class, IVerifiedFirewallChange
@@ -94,6 +94,7 @@ internal abstract class FirewallDeployment<TRequest, TApproval>(
             await RequireAsync(grant, null, ct);
             return existing.Receipt;
         }
+        if (host == null) throw new FirewallReviewException("firewall.operation_unavailable", 503);
         if (lease == null) throw new FirewallReviewException("firewall.busy", 409);
         await RequireAsync(grant, request, ct);
         var approved = await ValidateAsync(grant, request, ct);
@@ -142,20 +143,29 @@ internal abstract class FirewallDeployment<TRequest, TApproval>(
         using var lease = HostOperationLease.TryEnter("Firewall", id, 200);
         var entry = await journal.FindAsync(grant, id, null, ct);
         await RequireAsync(grant, null, ct);
-        if (lease == null || entry == null || !entry.Pending) return entry?.Receipt;
+        if (host == null || lease == null || entry == null || !entry.Pending) return entry?.Receipt;
         if (entry.Phase == Prepared) entry = await Advance(entry, NotDispatched);
         else
         {
             // Only durable operation-specific native evidence can resolve an interrupted dispatch.
             var receipt = await host.ReadReceiptAsync(entry.Plan, ct);
             await RequireAsync(grant, null, ct);
-            if (entry.Phase is Dispatching or Unconfirmed) entry = await RecordAsync(entry, receipt);
-            if (entry.Phase is Restoring or RecoveryRequired && Matches(entry.Plan, receipt, FirewallNativeOutcome.Restored))
+            // The independent host may have finished compensating before Core could
+            // persist either the apply acknowledgement or the restoration checkpoint.
+            if (Matches(entry.Plan, receipt, FirewallNativeOutcome.Restored))
+            {
+                if (!entry.RestorationStarted) entry = await Advance(entry, Restoring);
                 entry = await CheckRestoreAsync(entry, ct);
-            else if (entry.Phase is Committed or RecoveryRequired && Matches(entry.Plan, receipt, FirewallNativeOutcome.Applied))
-                entry = await VerifyAsync(entry, false, ct);
-            else if (entry.Phase is Restoring or Committed)
-                entry = await Advance(entry, RecoveryRequired);
+            }
+            else
+            {
+                if (entry.Phase is Dispatching or Unconfirmed) entry = await RecordAsync(entry, receipt);
+                if (entry.Phase is Committed or RecoveryRequired && !entry.RestorationStarted &&
+                    Matches(entry.Plan, receipt, FirewallNativeOutcome.Applied))
+                    entry = await VerifyAsync(entry, false, ct);
+                else if (entry.Phase is Restoring or Committed)
+                    entry = await Advance(entry, RecoveryRequired);
+            }
         }
         await RequireAsync(grant, null, ct);
         return entry.Receipt;
@@ -181,6 +191,7 @@ internal abstract class FirewallDeployment<TRequest, TApproval>(
 
     private async Task<FirewallOperation<TApproval>> VerifyAsync(FirewallOperation<TApproval> entry, bool live, CancellationToken ct)
     {
+        ArgumentNullException.ThrowIfNull(host);
         var checks = await host.CheckAsync(entry.Plan, false, ct);
         if (checks.NativeRevision == entry.Plan.ExpectedAfter)
         {
@@ -197,6 +208,7 @@ internal abstract class FirewallDeployment<TRequest, TApproval>(
 
     private async Task<FirewallOperation<TApproval>> CheckRestoreAsync(FirewallOperation<TApproval> entry, CancellationToken ct)
     {
+        ArgumentNullException.ThrowIfNull(host);
         var checks = await host.CheckAsync(entry.Plan, true, ct);
         if (checks.NativeRevision == entry.Plan.Approved.NativeRevision && checks.Passed)
             return await Advance(entry, Restored, checks);

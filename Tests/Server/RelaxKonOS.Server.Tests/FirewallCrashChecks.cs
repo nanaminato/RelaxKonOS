@@ -19,6 +19,7 @@ internal static class FirewallCrashChecks
             ("dispatching", Dispatching, Unconfirmed, 0),
             ("applied", Dispatching, Unconfirmed, 1),
             ("receipt", Dispatching, Verified, 1),
+            ("independent", Dispatching, Restored, 2),
             ("committed", Committed, Verified, 1),
             ("restoring", Restoring, RecoveryRequired, 1),
             ("restored", Restoring, Restored, 2)
@@ -168,6 +169,11 @@ internal static class FirewallCrashChecks
                 await fixture.Barrier("applied");
                 var proof = new FirewallNativeReceipt(plan.OperationId, "recovery", FirewallNativeOutcome.Applied, "after");
                 await File.WriteAllBytesAsync(fixture.receipt, JsonSerializer.SerializeToUtf8Bytes(proof), ct);
+                if (fixture.point == "independent")
+                {
+                    await RestoreIfCurrentAsync(plan, ct);
+                    await fixture.Barrier("independent");
+                }
                 await fixture.Barrier("receipt");
                 return proof;
             }

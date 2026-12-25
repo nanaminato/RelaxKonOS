@@ -1,5 +1,6 @@
 """System checks. Docker mutation and restart fixtures require explicit flags. No credentials in argv or output."""
 import http.client
+import uuid
 import json
 import os
 import re
@@ -94,7 +95,6 @@ def sign_in(device):
 
 if sys.argv[3:] == ["--docker-handover"]:
     # Two test device identities for this account. No real Docker resource is a mutation target.
-    import uuid
     missing = "rkabsent" + uuid.uuid4().hex
     invalid_action = "docker/container-changes/apply"
     creation = "docker/network-creations/"
@@ -118,6 +118,7 @@ if sys.argv[3:] == ["--docker-handover"]:
         api("firewall/rules/preview", method="POST", expected=403)
         api("firewall/policy/preview", method="POST", expected=403)
         api("firewall/operations/" + str(uuid.uuid4()), expected=403)
+        api("firewall/policy/operations/" + str(uuid.uuid4()), expected=403)
         api(squid_listener + "receipt", squid_unknown, 403)
 
     def revoked():
@@ -220,7 +221,6 @@ if not restart_core:
 
 def reviewed_compose(project, root):
     import hashlib
-    import uuid
     import re
     assert re.fullmatch("rktest[a-f0-9]{16}", project)
     path = Path(root) / "compose.yaml"
@@ -267,7 +267,6 @@ def reviewed_compose(project, root):
 
 
 if restart_core or sys.argv[3:] == ["--container-live"]:
-    import uuid
 
     def docker(*args):
         return subprocess.check_output(["docker", *args], text=True, timeout=30).strip()
@@ -407,7 +406,6 @@ if restart_core or sys.argv[3:] == ["--container-live"]:
 
 if sys.argv[3:] == ["--draft-live"]:
     import time
-    import uuid
     name = "rkhttp" + uuid.uuid4().hex
     root = Path("/var/lib/relaxkonos/docker-compose")
     directory = root / name
@@ -595,6 +593,10 @@ for route in ("auth/me", "guardian/status", "event-alerts/alerts", "docker/inven
                 value = value["summary"]
             fields[name] = value.get("outcome", list(value)[:8])
     print(route, 200, fields, flush=True)
+    if route == "firewall/rules":
+        for prefix in ("firewall/operations/", "firewall/policy/operations/"):
+            api(prefix + str(uuid.uuid4()), expected=404, expected_problem="firewall.receipt_unknown")
+        print("PASS firewall missing receipts distinguished from unavailable executor", flush=True)
     if route == "docker/inventory":
         observed = Counter(row["value"]["kind"].lower() for row in result["resources"]["items"])
         expected = Counter()

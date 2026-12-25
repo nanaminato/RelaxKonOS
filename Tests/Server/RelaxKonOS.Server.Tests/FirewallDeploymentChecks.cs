@@ -31,7 +31,12 @@ internal static class FirewallDeploymentChecks
             throw new Exception("Expected rejection " + status);
         }
 
+        ReviewedFirewallDeployment WithoutHost() => new(review, Journal(), null, clock,
+            (_, _) => Task.FromResult(manage), (_, _, _) => Task.FromResult(elevated));
         var first = await Request();
+        TestAssert.Assert(await WithoutHost().GetOperationAsync(grant, first.OperationId, default) == null,
+            "Missing executor invented a firewall receipt");
+        await Reject(() => WithoutHost().ApplyRuleChangeAsync(grant, first, default), 503);
         TestAssert.Assert(await Query(first.OperationId) == null, "Invented receipt for missing operation");
         await Reject(() => Apply(first), 403);
         elevated = true;
@@ -60,6 +65,9 @@ internal static class FirewallDeploymentChecks
         var done = await running;
         TestAssert.Assert(done.Phase == Verified && done.Checks?.Passed == true, "Verified dispatch missing checks");
         elevated = false;
+        TestAssert.Assert(await WithoutHost().GetOperationAsync(grant, live.OperationId, default) == done &&
+            await WithoutHost().ApplyRuleChangeAsync(grant, live, default) == done,
+            "A durable terminal receipt became inaccessible without its original executor");
         TestAssert.Assert(await Apply(live) == done && host.Writes == 1, "Replay requested elevation or dispatched");
         await Reject(() => Apply(live with { ReviewId = next.ReviewId }), 409);
         await Reject(() => Open().GetOperationAsync(grant with { Scope = grant.Scope with { SubjectId = Guid.NewGuid() } },
@@ -86,6 +94,8 @@ internal static class FirewallDeploymentChecks
         var lost = await Apply(await Request());
         var writes = host.Writes;
         TestAssert.Assert(lost.Phase == Unconfirmed, "Missing acknowledgement promoted to verified");
+        TestAssert.Assert(await WithoutHost().GetOperationAsync(grant, lost.OperationId, default) == lost,
+            "Missing host changed an unresolved receipt");
         var receipt = host.Last;
         host.Last = null;
         TestAssert.Assert((await Query(lost.OperationId))?.Phase == Unconfirmed, "Invented completion from observation");
@@ -94,6 +104,27 @@ internal static class FirewallDeploymentChecks
         host.Last = receipt;
         TestAssert.Assert((await Query(lost.OperationId))?.Phase == Verified && host.Writes == writes,
             "Receipt recovery executed a second write");
+
+        var interrupted = await Apply(await Request());
+        var original = await Journal().FindAsync(grant, interrupted.OperationId, null, default);
+        var recovered = host.Last! with
+        {
+            Outcome = FirewallNativeOutcome.Restored, NativeRevision = original!.Plan.Approved.NativeRevision
+        };
+        host.Last = recovered with { RecoveryRevision = "different" };
+        TestAssert.Assert((await Query(interrupted.OperationId))?.Phase == Unconfirmed, "Mismatched restore accepted");
+        host.Last = recovered;
+        host.FailRestoreCheck = true;
+        TestAssert.Assert((await Query(interrupted.OperationId))?.Phase == RecoveryRequired,
+            "Missing management probe accepted during autonomous recovery");
+        host.Last = recovered with { Outcome = FirewallNativeOutcome.Applied, NativeRevision = original.Plan.ExpectedAfter };
+        TestAssert.Assert((await Query(interrupted.OperationId))?.Phase == RecoveryRequired,
+            "Stale application evidence superseded a confirmed restoration");
+        host.Last = recovered;
+        host.FailRestoreCheck = false;
+        host.Mode = "";
+        TestAssert.Assert((await Query(interrupted.OperationId))?.Phase == Restored && host.Restores == 3 &&
+            host.Writes == writes + 1, "Receipt lookup dispatched or repeated a restoration");
 
         await PolicyAsync(grant, ledger, keys, clock, live.OperationId, Query, async () => { await Apply(await Request()); });
 
@@ -169,6 +200,7 @@ internal static class FirewallDeploymentChecks
     internal sealed class Host<TApproval> : IConditionalFirewallHost<TApproval> where TApproval : IVerifiedFirewallChange
     {
         internal int Reads, Writes, Restores;
+        internal bool FailRestoreCheck;
         internal string Mode = "";
         internal Action? AfterPrepare;
         internal FirewallNativeReceipt? Last;
@@ -199,7 +231,7 @@ internal static class FirewallDeploymentChecks
         }
 
         public Task<FirewallChecks> CheckAsync(FirewallRecoveryPlan<TApproval> plan, bool original, CancellationToken ct) =>
-            Task.FromResult(original ? new FirewallChecks(plan.Approved.NativeRevision!, true, true, true)
+            Task.FromResult(original ? new FirewallChecks(plan.Approved.NativeRevision!, true, true, !FailRestoreCheck)
                 : new(Mode == "drift" ? "other" : plan.ExpectedAfter, Mode != "allow", Mode != "deny", Mode != "management"));
 
         public Task<FirewallNativeReceipt> RestoreIfCurrentAsync(FirewallRecoveryPlan<TApproval> plan, CancellationToken ct)

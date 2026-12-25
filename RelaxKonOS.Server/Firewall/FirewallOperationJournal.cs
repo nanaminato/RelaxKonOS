@@ -12,6 +12,7 @@ internal sealed record FirewallOperation<TApproval>(Guid Id, string Owner, strin
     FirewallTransition[] History)
 {
     internal FirewallOperationPhase Phase => History[^1].Phase;
+    internal bool RestorationStarted => History.Any(h => h.Phase == Restoring);
     internal bool Pending => Phase is not (Verified or Restored or NotDispatched);
     internal FirewallReceipt Receipt => new(Id, Phase, History[^1].At, History[^1].Checks is { } checks
         ? new(checks.AllowedPath, checks.DeniedPath, checks.ManagementPath) : null);
@@ -86,11 +87,13 @@ internal sealed class FirewallOperationJournal<TApproval>(FirewallReferenceLedge
         FirewallChecks? checks, CancellationToken ct)
     {
         if ((old.Phase, phase) is not ((Prepared, NotDispatched or Dispatching)
-            or (Dispatching, Unconfirmed or Committed or NotDispatched)
-            or (Unconfirmed, Committed or NotDispatched)
+            or (Dispatching, Unconfirmed or Committed or NotDispatched or Restoring)
+            or (Unconfirmed, Committed or NotDispatched or Restoring)
             or (Committed, Verified or RecoveryRequired or Restoring)
             or (Restoring, Restored or RecoveryRequired)
-            or (RecoveryRequired, Verified or Restored)) ||
+            or (RecoveryRequired, Verified or Restored or Restoring)) ||
+            phase is Restoring or Verified && old.RestorationStarted ||
+            phase == Restored && !old.RestorationStarted ||
             phase is Verified or Restored && checks?.Passed != true) throw new InvalidOperationException();
         var next = old with { History = [.. old.History, new(phase, clock.GetUtcNow(), checks)] };
         if (!await SaveAsync(next, ct)) throw new FirewallReviewException("firewall.operation_conflict", 409);

@@ -53,13 +53,13 @@ desired 仅含动作、方向、协议、源地址、目标地址和端口。仅
 
 - 先复验评审与授权，受限端准备密封的原生恢复依据。提交 Prepared 后，占用该主机唯一未决槽位，冻结自动规则引用变更。再次核验目标、集合、依赖和提权。准备阶段失败记 NotDispatched。
 - 先持久化 Dispatching，再进入原生条件写入。受限端必须在原生锁内比较当前状态，不能保证时拒绝。回执绑定操作号、恢复修订和原生修订。无可信回执保持 Unconfirmed。写后读取与预期一致且允许、拒绝、管理通道三类检查均通过，才能记 Verified。
-- 检查失败且当前值仍匹配预期写后值时，先记录 Restoring，再由受限端条件恢复。原值和三类检查复验通过才记 Restored，不能确认时保留 RecoveryRequired 并阻断后续变更。查询可核对受保护历史和受限端回执，不能派发写入或补偿。
-- 跨进程互斥按操作号区分存活执行者和中断任务，域名与 Compose 分离。单独测试命令为 Server.Tests --firewall-reviewed-recovery-only。规则删除、防火墙停用、默认策略变更各覆盖预备、派发、写后未记回执、原生回执已落盘、提交、恢复中、恢复已落盘七个中断点。测试进程使用临时数据库和文件模拟原生效果，未执行系统命令或探测真实连通性。真实受限执行器尚待接入。
+- 检查失败且当前值仍匹配预期写后值时，先记录 Restoring，再由受限端条件恢复。原值和三类检查复验通过才记 Restored，不能确认时保留 RecoveryRequired 并阻断后续变更。查询可核对受保护历史和受限端回执，不能派发写入或补偿。若独立执行器在 Core 记录写入确认前已恢复，先按操作号、恢复修订和原值核对证据，持久记录 Restoring 后复检三条通路。进入恢复流程后，旧的写入确认不能再使操作转为 Verified。
+- 跨进程互斥按操作号区分存活执行者和中断任务，域名与 Compose 分离。单独测试命令为 Server.Tests --firewall-reviewed-recovery-only。规则删除、防火墙停用、默认策略变更各覆盖预备、派发、写后未记回执、原生回执已落盘、独立恢复早于 Core 确认、提交、恢复中、恢复已落盘八个中断点。测试进程使用临时数据库和文件模拟原生效果，未执行系统命令或探测真实连通性。真实受限执行器尚待接入。
 
 ### 提交及回执
 
 - ApplyRuleChangeAsync 向 POST /api/v1.0/firewall/rules/apply 提交 operationId、原始 change 和 reviewId。桌面仅接受本连接、本权限修订下取得的评审实例，尝试提交后不能重复使用。专用 FirewallRuleApply 提权目标为 firewall:rule: 后接操作号（N 格式）、换行和 reviewId 拼接后的 SHA-256 大写十六进制摘要。提权返回后再次核对授权及有效期。明确未发送时抛出 FirewallNotSubmittedException，发送后异常不得自动重试。
-- GetOperationAsync 使用 GET /api/v1.0/firewall/operations/{operationId}。两个端点都验证 controller、当前连接和操作归属。同号同意图重放及查询无需再次提权。404 表示无可用回执，不能推定没有执行。响应不缓存，仅包括操作号、阶段、时间以及可用的允许、拒绝和管理路径核验结果。Verified 和 Restored 必须携带三项通过的检查。原生修订、恢复凭据和内部审计历史不外发。
+- GetOperationAsync 使用 GET /api/v1.0/firewall/operations/{operationId}。两个端点都验证 controller、当前连接和操作归属。同号同意图重放及查询无需再次提权。规则和策略均允许在执行器缺失时读取已有加密回执，相同请求重放只读原记录，未决状态保持不变。新操作缺少执行器时返回 503。404 和 firewall.receipt_unknown 表示无可用回执，不能推定没有执行。响应不缓存，仅包括操作号、阶段、时间以及可用的允许、拒绝和管理路径核验结果。Verified 和 Restored 必须携带三项通过的检查。原生修订、恢复凭据和内部审计历史不外发。
 
 ### 启停和默认策略评审
 

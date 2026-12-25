@@ -107,8 +107,7 @@ internal static class FirewallObservationEndpoints
                     }
                     var deployment = new ReviewedPolicyDeployment(review,
                         new(references, services.GetRequiredService<IDataProtectionProvider>(), clock),
-                        services.GetService<IConditionalFirewallHost<VerifiedFirewallPolicy>>()
-                            ?? throw new FirewallReviewException("firewall.operation_unavailable", 503), clock, Manage, Elevated);
+                        services.GetService<IConditionalFirewallHost<VerifiedFirewallPolicy>>(), clock, Manage, Elevated);
                     var receipt = policyRequest != null
                         ? await deployment.ApplyPolicyAsync(grant, policyRequest, ct)
                         : await deployment.GetOperationAsync(grant, policyOperation!.Value, ct);
@@ -132,8 +131,7 @@ internal static class FirewallObservationEndpoints
                     }
                     var journal = new FirewallOperationJournal<VerifiedFirewallChange>(references, services.GetRequiredService<IDataProtectionProvider>(), clock);
                     var deployment = new ReviewedFirewallDeployment(review, journal,
-                        services.GetService<IConditionalFirewallHost<VerifiedFirewallChange>>()
-                            ?? throw new FirewallReviewException("firewall.operation_unavailable", 503), clock, Manage, Elevated);
+                        services.GetService<IConditionalFirewallHost<VerifiedFirewallChange>>(), clock, Manage, Elevated);
                     var receipt = request != null
                         ? await deployment.ApplyRuleChangeAsync(grant, request, ct)
                         : await deployment.GetOperationAsync(grant, operationId!.Value, ct);

@@ -82,6 +82,8 @@ for request in (disable, defaults):
     assert decision['blockers'] and not decision['reviewId']
     api('firewall/policy/apply', dict(operationId=str(uuid.uuid4()),reviewId='fake',change=request),503)
 api('firewall/rules/apply', dict(operationId=str(uuid.uuid4()),reviewId='fake',change=old),503)
+for prefix in ('firewall/operations/', 'firewall/policy/operations/'):
+    api(prefix + str(uuid.uuid4()), expected=404)
 assert native() == before and api('firewall/policy')['revision'] == policy['revision']
 check('active policy, missing rule and policy execution authority blocks forged requests without mutation')
 api('firewall/rules/preview', {k:v for k,v in old.items() if k != 'expectedRuleSetRevision'}, 428)
