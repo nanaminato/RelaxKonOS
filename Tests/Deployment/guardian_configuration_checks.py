@@ -31,7 +31,8 @@ cp() { :; }
 ADMINISTRATOR_FILE_ACCESS=restricted
 ROOT_FILE_ACCESS=restricted
 calls=0
-systemctl() { :; }
+quiesce_offline_timers() { echo quiesce; }
+systemctl() { echo "$*"; }
 state_flag() { printf false; }
 state_field() { printf 'http://127.0.0.1:5000'; }
 run_services_installer() { printf '%s/%s/%s\n' "$2" "$GUARDIAN_ENABLED" "$SERVER_PORT"; }
@@ -40,7 +41,10 @@ case configure in
 ''' + branch + "esac\n"
         result = self.run_script(script)
         self.assertEqual(result.returncode, 70, result.stderr)
-        self.assertEqual(result.stdout.splitlines(), ["http://0.0.0.0:5500/true/5500", "http://127.0.0.1:5000/false/5000"])
+        stop = "stop relaxkonos-server.service relaxkonos-guardian.service"
+        self.assertEqual(result.stdout.splitlines(), [
+            "quiesce", stop, "http://0.0.0.0:5500/true/5500",
+            "quiesce", stop, "http://127.0.0.1:5000/false/5000"])
         self.assertIn("previous settings restored", result.stderr)
 
     def test_user_configuration_failure_restores_without_republishing_state(self):
