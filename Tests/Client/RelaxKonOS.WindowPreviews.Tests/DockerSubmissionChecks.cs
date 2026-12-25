@@ -301,16 +301,23 @@ internal static class DockerSubmissionChecks
         Check(stub.ActionRequests == 0 && reviews.Last().Action == text.Get("docker.action.pause"), "Cancelling pause sends nothing.");
         decision = new();
         decision.SetResult(true);
+        stub.InterruptedContainerPhase = "reconcile";
         vm.RestartContainerCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+        Check(stub.ContainerLookups.Count == 1 && stub.ContainerLookups.Single() == stub.LastContainerOperation,
+            "A pending reply must only query the original operation.");
         Check(stub.ContainerWrites.Single() == (container.Id, "restart", true) &&
             reviews.Last().Action == text.Get("docker.action.restart"), "Confirmed restart submits the reviewed target once.");
         vm.SelectedContainer = container with { State = "paused" };
         Check(!vm.PauseContainerCommand.CanExecute(null) && vm.UnpauseContainerCommand.CanExecute(null), "Paused containers can resume.");
+        stub.InterruptedContainerPhase = "unavailable";
         vm.UnpauseContainerCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+        Check(stub.ContainerLookups.Count == 2 && stub.ContainerLookups.Last() == stub.LastContainerOperation,
+            "A terminal storage error must not cause a second mutation.");
+        stub.InterruptedContainerPhase = null;
         vm.SelectedContainer = container with { State = "exited" };
         Check(!vm.StopContainerCommand.CanExecute(null) && vm.StartContainerCommand.CanExecute(null), "Stopped containers can start.");
         vm.StartContainerCommand.ExecuteAsync(null).GetAwaiter().GetResult();
-        Check(reviews.Count == 6 && stub.ContainerWrites.Skip(1).SequenceEqual([(container.Id, "unpause", true), (container.Id, "start", true)]),
+        Check(stub.ContainerLookups.Count == 2 && reviews.Count == 6 && stub.ContainerWrites.Skip(1).SequenceEqual([(container.Id, "unpause", true), (container.Id, "start", true)]),
             "Resume and start each require a separate review.");
         Console.WriteLine("Docker container actions, exact targets, cancellation and refresh invalidation passed.");
     }
@@ -400,6 +407,9 @@ public class DockerSubmissionStub : DispatchProxy
     public int ActionRequests;
     public IReadOnlyList<DockerStackDto> Stacks = [];
     public List<bool> StackConfirmations = [];
+    public List<Guid> ContainerLookups = [];
+    public Guid LastContainerOperation;
+    public string? InterruptedContainerPhase;
     public List<(string Id, string Action, bool Confirmed)> ContainerWrites = [];
     public Func<string, DockerStackOperationKind, string, Task<DockerStackOperationDto>>? StackAction;
     public TaskCompletionSource<DockerProxyStatusDto> Proxy = new();
@@ -444,6 +454,12 @@ public class DockerSubmissionStub : DispatchProxy
         if (method.Name == "ReviewContainerChangeAsync")
             return Task.FromResult(new DockerContainerReview(Guid.NewGuid(), (DockerContainerChange)args![0]!,
                 new string('A', 64), DateTimeOffset.UtcNow.AddMinutes(5).ToUnixTimeSeconds(), new string('B', 64)));
+        if (method.Name == "GetContainerOperationAsync")
+        {
+            var id = (Guid)args![0]!;
+            ContainerLookups.Add(id);
+            return Task.FromResult(new DockerContainerReceipt(id, "verified", true, ""));
+        }
         if (method.Name == "ApplyContainerChangeAsync")
         {
             var commit = (DockerContainerCommit)args![0]!;
@@ -455,6 +471,11 @@ public class DockerSubmissionStub : DispatchProxy
             }
             ActionRequests++;
             ContainerWrites.Add((change.ContainerId, change.Action, commit.Confirmed));
+            LastContainerOperation = commit.Review.OperationId;
+            if (InterruptedContainerPhase == "unavailable")
+                throw new DockerStackRequestException("docker.operation_unavailable");
+            if (InterruptedContainerPhase == "reconcile")
+                return Task.FromResult(new DockerContainerReceipt(LastContainerOperation, "reconcile", false, "docker.operation_unavailable"));
             return Task.FromResult(new DockerContainerReceipt(commit.Review.OperationId, "verified", true, ""));
         }
         if (method.Name == "ApplyStackActionAsync")

@@ -599,12 +599,15 @@ public sealed partial class DockerManagerViewModel(IServerDockerResources resour
 
     private async Task<DockerOperationResult> CommitContainerAsync(DockerContainerReview review)
     {
-        DockerContainerReceipt receipt;
+        DockerContainerReceipt? receipt = null;
         try { receipt = await resources.ApplyContainerChangeAsync(new(review, true)); }
-        catch (Exception error) when (error is System.Net.Http.HttpRequestException or TimeoutException or TaskCanceledException)
+        catch (Exception error) when (error is System.Net.Http.HttpRequestException or TimeoutException or TaskCanceledException
+            or DockerStackRequestException { ProblemCode: "docker.operation_unavailable" })
         {
-            receipt = await resources.GetContainerOperationAsync(review.OperationId);
+            // The Engine may have accepted the request. Only query the original operation.
         }
+        if (receipt is null or { Phase: "reconcile" })
+            receipt = await resources.GetContainerOperationAsync(review.OperationId);
         return new(receipt.Success, receipt.ProblemCode);
     }
 
