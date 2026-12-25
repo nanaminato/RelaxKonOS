@@ -134,16 +134,34 @@ internal static class HostNetworkChecks
         private DockerProxySettingsDto _settings = new(false, DockerProxySource.Custom, "", "", "", true, true, false, false);
         protected override object? Invoke(MethodInfo? method, object?[]? args)
         {
-            if (method!.Name == "SaveProxyAsync")
+            switch (method!.Name)
             {
-                Writes++;
-                if (Fail) throw new IOException("offline");
-                var request = (SaveDockerProxySettingsRequest)args![0]!;
-                _settings = _settings with { Enabled = request.Enabled, HttpProxy = request.HttpProxy ?? "" };
+                case "get_ProxySession": return "session";
+                case "ReviewProxyAsync":
+                    Reviewed = (DockerProxyChange)args![0]!;
+                    Id = Guid.NewGuid();
+                    return Task.FromResult(new DockerProxyReview(Id, new string('B', 64),
+                        DateTimeOffset.UtcNow.ToUnixTimeSeconds() + 300, new string('C', 64)));
+                case "ApplyProxyAsync":
+                    var commit = (DockerChangeCommit<DockerProxyChange>)args![0]!;
+                    Check(commit.Confirmed && commit.Review.OperationId == Id && commit.Review.Change == Reviewed,
+                        "A different proxy change was committed.");
+                    Writes++;
+                    if (Fail) throw new IOException("offline");
+                    _settings = commit.Review.Change.Settings!;
+                    return Task.FromResult(new DockerChangeReceipt(Id, "verified", true, ""));
+                case "GetProxyOperationAsync":
+                    Check((Guid)args![0]! == Id, "Queried an unrelated receipt.");
+                    Reads++;
+                    return Task.FromResult(new DockerChangeReceipt(Id, "refused", false, "docker.resources.refused"));
+                case "GetProxyStatusAsync":
+                    return Task.FromResult(new DockerProxyStatusDto(_settings, [], "", "", "", "", false, "test", new string('A', 64)));
+                default: throw new InvalidOperationException(method.Name);
             }
-            else if (method.Name != "GetProxyStatusAsync") throw new InvalidOperationException(method.Name);
-            return Task.FromResult(new DockerProxyStatusDto(_settings, [], "", "", "", "", false, "test"));
         }
+        public int Reads;
+        public Guid Id;
+        public DockerProxyChange? Reviewed;
     }
 
     public class OverviewFixture : DispatchProxy
@@ -181,7 +199,7 @@ internal static class HostNetworkChecks
         var confirm = new TaskCompletionSource<bool>();
         proxy.RequestConfirmationAsync = _ => confirm.Task;
         var attempt = proxy.SaveCommand.ExecuteAsync(null);
-        Check(!proxy.CanEdit && !proxy.SaveCommand.CanExecute(null) && !proxy.RefreshCommand.CanExecute(null),
+        Check(fixture.Reviewed?.Settings?.HttpProxy == proxy.HttpProxy && !proxy.CanEdit && !proxy.SaveCommand.CanExecute(null) && !proxy.RefreshCommand.CanExecute(null),
             "Proxy confirmation did not lock the draft.");
         confirm.SetResult(false);
         Dispatcher.UIThread.RunJobs();
@@ -189,8 +207,12 @@ internal static class HostNetworkChecks
         proxy.RequestConfirmationAsync = _ => Task.FromResult(true);
         fixture.Fail = true;
         proxy.SaveCommand.ExecuteAsync(null).GetAwaiter().GetResult();
-        Check(proxy.StatusText.IsEmpty && !proxy.ProblemText.IsEmpty && proxy.SaveCommand.CanExecute(null),
-            "Proxy failure retained saving status or prevented retry.");
+        Check(proxy.StatusText.IsEmpty && !proxy.ProblemText.IsEmpty && !proxy.SaveCommand.CanExecute(null) && fixture.Writes == 1,
+            "An uncertain proxy operation permitted a second submission.");
+        proxy.RefreshCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+        Check(fixture.Reads == 1 && fixture.Writes == 1 && proxy.CanEdit, "Refresh replayed a proxy change.");
+        proxy.IsEnabled = true;
+        proxy.HttpProxy = "http://proxy.example:8080";
         fixture.Fail = false;
         proxy.SaveCommand.ExecuteAsync(null).GetAwaiter().GetResult();
         Check(fixture.Writes == 2 && !proxy.SaveCommand.CanExecute(null) && proxy.ProblemText.IsEmpty,
@@ -232,6 +254,8 @@ internal static class HostNetworkChecks
             }
         }
         finally { window.Close(); }
+        proxy.UseManagedProxy = true;
+        Check(proxy.HttpProxy == "" && proxy.HttpsProxy == "", "Managed proxy retained custom credentials.");
     }
 
     private static void Check(bool condition, string message) { if (!condition) throw new Exception(message); }

@@ -397,7 +397,7 @@ internal static class ModalCancellationChecks
         Check(vm.IsLoading && !refresh.IsEffectivelyEnabled && stub.ProxyReads == 1, "Proxy refresh is single-flight.");
         var status = new DockerProxyStatusDto(new(true, DockerProxySource.Custom, "", "", "", true, false, false, false),
             [], "http://relay.invalid:3128", "https://user:secret@proxy.invalid:8443", "localhost,127.0.0.1",
-            "", false, "windows", new("manual", "http://upstream.invalid", "", "localhost", new string('A', 160)));
+            "", false, "windows", new string('A', 64), new("manual", "http://upstream.invalid", "", "localhost", new string('A', 160)));
         stub.Proxy.SetResult(status);
         Check(SpinWait.SpinUntil(() => { Dispatcher.UIThread.RunJobs(); return !vm.IsLoading; }, 2000),
             "Proxy refresh completed.");

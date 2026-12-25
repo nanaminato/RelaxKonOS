@@ -5,8 +5,10 @@ namespace RelaxKonOS.Client.Apps.Docker;
 
 public interface IRemoteDockerClient : IServerDockerResources
 {
-    Task<DockerProxyStatusDto> SaveProxyAsync(SaveDockerProxySettingsRequest request, CancellationToken cancellationToken = default);
-    Task<DockerProxyStatusDto> ClearProxyAsync(CancellationToken cancellationToken = default);
+    string ProxySession { get; }
+    Task<DockerProxyReview> ReviewProxyAsync(DockerProxyChange change, string owner, CancellationToken cancellationToken = default);
+    Task<DockerChangeReceipt> ApplyProxyAsync(DockerChangeCommit<DockerProxyChange> commit, string owner, CancellationToken cancellationToken = default);
+    Task<DockerChangeReceipt> GetProxyOperationAsync(Guid operationId, string owner, CancellationToken cancellationToken = default);
 }
 
 /// <summary>

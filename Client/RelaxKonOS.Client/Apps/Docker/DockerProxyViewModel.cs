@@ -66,18 +66,22 @@ public sealed partial class DockerProxyViewModel(IRemoteDockerClient client) : O
 
     private bool IsEngineLayerInstalled => _engineLayerState is DockerProxyLayerState.Applied or DockerProxyLayerState.RestartRequired;
 
-    private SaveDockerProxySettingsRequest? _baseline;
-    private SaveDockerProxySettingsRequest Draft => new(IsEnabled,
+    private string _owner = "", _revision = "";
+    private Guid? _pending;
+    private DockerProxySettingsDto? _baseline;
+    private DockerProxySettingsDto Draft => new(IsEnabled,
         UseManagedProxy ? DockerProxySource.ManagedProxy : DockerProxySource.Custom,
         HttpProxy, HttpsProxy, NoProxy, ApplyToEngine, ApplyToBuild, ApplyToImageTags, ApplyToRuntimeDownloads);
     private bool Idle => !IsLoading && !IsSaving;
-    public bool CanEdit => Idle && _baseline is not null;
+    public bool CanEdit => Idle && _baseline is not null && _pending == null && _owner == client.ProxySession;
     private bool CanSave => CanEdit && Draft != _baseline && (!IsEnabled || !UseManagedProxy || IsManagedProxyAvailable);
 
     private void UpdateActions()
     {
         OnPropertyChanged(nameof(CanEdit));
         SaveCommand.NotifyCanExecuteChanged();
+        ClearCommand.NotifyCanExecuteChanged();
+        ImportDesktopProxyCommand.NotifyCanExecuteChanged();
         RefreshCommand.NotifyCanExecuteChanged();
     }
 
@@ -106,12 +110,26 @@ public sealed partial class DockerProxyViewModel(IRemoteDockerClient client) : O
             if (_baseline is not null && Draft != _baseline &&
                 !await RequestConfirmationAsync(LocalizedText.Get("settings.outbound_proxy.discard"))) return;
             StatusText = default;
-            Apply(await client.GetProxyStatusAsync());
+            var owner = client.ProxySession;
+            if (owner != _owner) _pending = null;
+            if (_pending is Guid id)
+            {
+                var receipt = await client.GetProxyOperationAsync(id, owner);
+                if (receipt.Phase is not ("verified" or "refused"))
+                    throw new DockerProxyRequestException("docker.proxy.problem.request_failed");
+                _pending = null;
+            }
+            var current = await client.GetProxyStatusAsync();
+            if (owner != client.ProxySession || string.IsNullOrEmpty(owner)) return;
+            _owner = owner;
+            Apply(current);
             ProblemText = default;
         }
-        catch (Exception exception)
+        catch (Exception)
         {
-            ProblemText = LocalizedText.Ref("docker.proxy.status.load_failed", exception.Message);
+            _baseline = null;
+            ProblemText = _pending == null ? LocalizedText.Ref("docker.proxy.status.load_failed",
+                LocalizedText.Get("docker.proxy.problem.request_failed")) : LocalizedText.Ref("docker.proxy.problem.unknown_result");
         }
         finally
         {
@@ -123,71 +141,53 @@ public sealed partial class DockerProxyViewModel(IRemoteDockerClient client) : O
     private Task RefreshAsync() => LoadAsync();
 
     [RelayCommand(CanExecute = nameof(CanSave))]
-    private async Task SaveAsync()
+    private Task SaveAsync() => CanSave ? SubmitAsync(false) : Task.CompletedTask;
+
+    [RelayCommand(CanExecute = nameof(CanEdit))]
+    private Task ClearAsync() => CanEdit ? SubmitAsync(true) : Task.CompletedTask;
+
+    private async Task SubmitAsync(bool clear)
     {
-        if (!CanSave) return;
-        var request = Draft;
+        var captured = Draft;
+        var change = new DockerProxyChange(clear ? "clear" : "save", _revision, clear ? null : captured);
         IsSaving = true;
         ProblemText = default;
         StatusText = default;
         try
         {
-            if (RestartsDocker && !await RequestConfirmationAsync(LocalizedText.Get("docker.proxy.confirm.restart")))
+            var review = await client.ReviewProxyAsync(change, _owner);
+            if (_owner != client.ProxySession || captured != Draft) return;
+            if (!await RequestConfirmationAsync(LocalizedText.Get(clear ? "docker.proxy.confirm.clear" : "docker.proxy.confirm.restart")))
             {
                 StatusText = LocalizedText.Ref("docker.proxy.status.cancelled");
                 return;
             }
-            if (request != Draft) return;
-            StatusText = LocalizedText.Ref("docker.proxy.status.saving");
-            request = request with { Confirmed = true };
-            Apply(await client.SaveProxyAsync(request));
-            StatusText = LocalizedText.Ref("docker.proxy.status.saved");
+            if (_owner != client.ProxySession || captured != Draft || review.ExpiresAt <= DateTimeOffset.UtcNow.ToUnixTimeSeconds())
+                throw new DockerProxyRequestException("docker.proxy.problem.request_failed");
+            StatusText = LocalizedText.Ref(clear ? "docker.proxy.status.clearing" : "docker.proxy.status.saving");
+            _pending = review.OperationId;
+            var receipt = await client.ApplyProxyAsync(new(review.Bind(change), true), _owner);
+            if (receipt.Phase == "refused") _pending = null;
+            if (!receipt.Success || receipt.Phase != "verified")
+                throw new InvalidOperationException(LocalizedText.Get("docker.proxy.problem.request_failed"));
+            var status = await client.GetProxyStatusAsync();
+            if (_owner != client.ProxySession) return;
+            Apply(status);
+            _pending = null;
+            StatusText = LocalizedText.Ref(clear ? "docker.proxy.status.cleared" : "docker.proxy.status.saved");
         }
         catch (DockerProxyRequestException exception)
         {
+            _pending = null;
             StatusText = default;
-            // The problem code is itself a resource key, so it renders as text and an unmapped code
-            // still shows verbatim instead of disappearing.
             ProblemText = LocalizedText.Ref(exception.ProblemCode);
         }
-        catch (Exception exception)
+        catch (Exception)
         {
             StatusText = default;
-            ProblemText = LocalizedText.Ref("docker.proxy.status.save_failed", exception.Message);
+            ProblemText = LocalizedText.Ref(_pending == null ? "docker.proxy.problem.request_failed" : "docker.proxy.problem.unknown_result");
         }
-        finally
-        {
-            IsSaving = false;
-        }
-    }
-
-    [RelayCommand]
-    private async Task ClearAsync()
-    {
-        if (IsSaving) return;
-        ProblemText = default;
-
-        if (IsEngineLayerInstalled && !await RequestConfirmationAsync(LocalizedText.Get("docker.proxy.confirm.clear")))
-        {
-            StatusText = LocalizedText.Ref("docker.proxy.status.cancelled");
-            return;
-        }
-
-        IsSaving = true;
-        StatusText = LocalizedText.Ref("docker.proxy.status.clearing");
-        try
-        {
-            Apply(await client.ClearProxyAsync());
-            StatusText = LocalizedText.Ref("docker.proxy.status.cleared");
-        }
-        catch (Exception exception)
-        {
-            ProblemText = LocalizedText.Ref("docker.proxy.status.save_failed", exception.Message);
-        }
-        finally
-        {
-            IsSaving = false;
-        }
+        finally { IsSaving = false; }
     }
 
     [ObservableProperty] private bool _hasDesktopProxy;
@@ -203,7 +203,7 @@ public sealed partial class DockerProxyViewModel(IRemoteDockerClient client) : O
     /// place that value is visible: the daemon's own report always names Docker Desktop's internal
     /// relay, so it cannot show which proxy image pulls actually leave through.
     /// </summary>
-    [RelayCommand]
+    [RelayCommand(CanExecute = nameof(CanEdit))]
     private void ImportDesktopProxy()
     {
         UseManagedProxy = false;
@@ -217,6 +217,8 @@ public sealed partial class DockerProxyViewModel(IRemoteDockerClient client) : O
     /// <summary>Copies a server status into the form. Credentials are shown, because this form is the operator's own.</summary>
     private void Apply(DockerProxyStatusDto status)
     {
+        if (status.Revision is not { Length: 64 }) throw new DockerProxyRequestException("docker.proxy.problem.request_failed");
+        _revision = status.Revision;
         IsEnabled = status.Settings.Enabled;
         UseManagedProxy = status.Settings.Source == DockerProxySource.ManagedProxy;
         HttpProxy = status.Settings.HttpProxy;
@@ -282,6 +284,11 @@ public sealed partial class DockerProxyViewModel(IRemoteDockerClient client) : O
 
     partial void OnUseManagedProxyChanged(bool value)
     {
+        if (value)
+        {
+            HttpProxy = "";
+            HttpsProxy = "";
+        }
         DraftChanged();
         OnPropertyChanged(nameof(UseCustomProxy));
         OnPropertyChanged(nameof(CanEditProxyUrls));

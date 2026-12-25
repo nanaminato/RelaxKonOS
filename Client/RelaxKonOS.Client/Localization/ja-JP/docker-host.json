@@ -44,8 +44,8 @@
     "docker.proxy.desktop.import": "上のフォームに取り込む",
     "docker.proxy.desktop.imported": "Docker Desktop のプロキシ値をフォームに取り込みました。保存すると反映されます。",
     "docker.proxy.confirm_continue": "続行",
-    "docker.proxy.confirm.restart": "保存すると Docker デーモンが再起動され、実行中のコンテナは中断され、しばらくコンテナサービスにアクセスできなくなります。続行しますか？",
-    "docker.proxy.confirm.clear": "プロキシ設定を解除すると、ホストの Docker プロキシ設定も削除され、Docker が再起動されて実行中のコンテナは中断されます。続行しますか？",
+    "docker.proxy.confirm.restart": "共有プロキシ設定を保存しますか？エンジンのプロキシを変更すると Docker が再起動し、実行中のコンテナが中断される場合があります。",
+    "docker.proxy.confirm.clear": "共有プロキシ設定を削除しますか？エンジンのプロキシを変更すると Docker が再起動し、実行中のコンテナが中断される場合があります。",
     "docker.proxy.status.load_failed": "プロキシ設定を読み込めませんでした: {0}",
     "docker.proxy.status.save_failed": "プロキシ設定を保存できませんでした: {0}",
     "docker.proxy.status.saving": "プロキシ設定を保存しています…",
@@ -80,6 +80,7 @@
     "docker.proxy.problem.desktop_stop_failed": "Docker Desktop を停止できなかったため、設定の書き換えを中止しました。",
     "docker.proxy.problem.desktop_settings_not_applied": "Docker Desktop は書き込んだプロキシ値を保持しませんでした。",
     "docker.proxy.problem.daemon_unavailable": "Docker デーモンからプロキシ状態を読み取れませんでした。",
+    "docker.proxy.problem.unknown_result": "結果を確認できません。更新して元の操作結果を確認してから変更してください。",
     "docker.proxy.problem.request_failed": "サーバーがプロキシ設定リクエストを拒否しました。",
     "docker.engine.problem.confirmation_required": "実行中のコンテナを中断する操作のため、先に確認が必要です。"
   }

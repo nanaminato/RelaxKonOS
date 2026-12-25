@@ -292,7 +292,7 @@ internal static class DockerInventoryCapabilityChecks
                     Content = JsonContent.Create(new DockerProxyStatusDto(
                         new(true, DockerProxySource.Custom, "", "", "", true, false, false, false),
                         [new(DockerProxyTarget.Engine, DockerProxyLayerState.Applied, "", "")],
-                        "http://http.docker.internal:3128", "", "", "", false, "windows",
+                        "http://http.docker.internal:3128", "", "", "", false, "windows", new string('A', 64),
                         new("manual", "http://proxy.fixture.invalid:3128", "", "", "fixture.json"))),
                 };
             Check(request.Method == HttpMethod.Get && request.RequestUri!.AbsolutePath == DockerApiRoutes.Status,

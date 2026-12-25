@@ -209,24 +209,46 @@ public sealed class RemoteDockerClient(HttpClient http, IAuthSession session) : 
         CheckReceipt(operationId, await SendAsync<DockerChangeReceipt>(DockerApiRoutes.EngineOperation.Replace("{operationId:guid}", operationId.ToString("D")), cancellationToken));
 
     public Task<DockerProxyStatusDto> GetProxyStatusAsync(CancellationToken cancellationToken = default) => SendAsync<DockerProxyStatusDto>(DockerProxyApiRoutes.Proxy, cancellationToken);
-    public Task<DockerProxyStatusDto> SaveProxyAsync(SaveDockerProxySettingsRequest request, CancellationToken cancellationToken = default) => SendProxyAsync(HttpMethod.Put, request, cancellationToken);
-    public Task<DockerProxyStatusDto> ClearProxyAsync(CancellationToken cancellationToken = default) => SendProxyAsync(HttpMethod.Delete, null, cancellationToken);
+    public string ProxySession => session.State == AuthSessionState.Authenticated && session.Tokens != null && session.EffectiveBaseUrl != null
+        ? ProxyScope(session.EffectiveBaseUrl.ToString(), session.Tokens.AccessToken) : "";
 
-    /// <summary>
-    /// A proxy write answers with the full status on success and with a problem document on
-    /// rejection. The status also has to survive a refusal, so the response is inspected before
-    /// <c>EnsureSuccessStatusCode</c> would collapse it into a generic transport error.
-    /// </summary>
-    private async Task<DockerProxyStatusDto> SendProxyAsync(HttpMethod method, object? body, CancellationToken cancellationToken)
+    private static string ProxyScope(string url, string token) =>
+        Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(url + "\n" + token)));
+
+    public async Task<DockerProxyReview> ReviewProxyAsync(DockerProxyChange change, string owner, CancellationToken cancellationToken = default)
     {
-        if (session.State != AuthSessionState.Authenticated || session.Tokens is null || session.EffectiveBaseUrl is null)
-            throw new InvalidOperationException(LocalizedText.Get("docker.error.not_signed_in"));
-        using var request = new HttpRequestMessage(method, new Uri(new Uri(session.EffectiveBaseUrl), DockerProxyApiRoutes.Proxy.TrimStart('/')));
-        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", session.Tokens.AccessToken);
-        if (body is not null) request.Content = JsonContent.Create(body, options: RelaxKonOsJsonOptions.Default);
+        var review = await SendProxyAsync<DockerProxyReview>(owner, DockerProxyApiRoutes.Review, change, cancellationToken);
+        return review.OperationId != Guid.Empty && review.Revision is { Length: 64 } && review.ReviewId is { Length: 64 }
+            && review.ExpiresAt > DateTimeOffset.UtcNow.ToUnixTimeSeconds()
+            ? review : throw new DockerProxyRequestException("docker.proxy.problem.request_failed");
+    }
+
+    public async Task<DockerChangeReceipt> ApplyProxyAsync(DockerChangeCommit<DockerProxyChange> commit, string owner, CancellationToken cancellationToken = default) =>
+        CheckReceipt(commit.Review.OperationId, await SendProxyAsync<DockerChangeReceipt>(owner, DockerProxyApiRoutes.Apply, commit, cancellationToken));
+
+    public async Task<DockerChangeReceipt> GetProxyOperationAsync(Guid operationId, string owner, CancellationToken cancellationToken = default) =>
+        CheckReceipt(operationId, await SendProxyAsync<DockerChangeReceipt>(owner,
+            DockerProxyApiRoutes.Operation.Replace("{operationId:guid}", operationId.ToString("D")), null, cancellationToken));
+
+    private async Task<T> SendProxyAsync<T>(string owner, string route, object? body, CancellationToken cancellationToken)
+    {
+        var url = session.EffectiveBaseUrl;
+        var token = session.Tokens?.AccessToken;
+        if (url == null || token == null || owner != ProxyScope(url.ToString(), token) || owner != ProxySession)
+            throw new DockerProxyRequestException("docker.error.not_signed_in");
+        using var request = new HttpRequestMessage(body == null ? HttpMethod.Get : HttpMethod.Post,
+            new Uri(new Uri(url), route.TrimStart('/')));
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        if (body != null) request.Content = JsonContent.Create(body, options: RelaxKonOsJsonOptions.Default);
         using var response = await http.SendAsync(request, cancellationToken);
-        if (!response.IsSuccessStatusCode) throw new DockerProxyRequestException(await ReadProblemCodeAsync(response, "docker.proxy.problem.request_failed", cancellationToken));
-        return await response.Content.ReadFromJsonAsync<DockerProxyStatusDto>(RelaxKonOsJsonOptions.Default, cancellationToken)
+        if (owner != ProxySession) throw new InvalidOperationException(LocalizedText.Get("docker.error.not_signed_in"));
+        if (!response.IsSuccessStatusCode)
+        {
+            if (response.StatusCode is System.Net.HttpStatusCode.BadRequest or System.Net.HttpStatusCode.Conflict)
+                throw new DockerProxyRequestException(await ReadProblemCodeAsync(response, "docker.proxy.problem.request_failed", cancellationToken));
+            response.EnsureSuccessStatusCode();
+        }
+        return await response.Content.ReadFromJsonAsync<T>(RelaxKonOsJsonOptions.Default, cancellationToken)
             ?? throw new InvalidOperationException(LocalizedText.Get("docker.error.empty_response"));
     }
 
