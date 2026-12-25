@@ -124,8 +124,28 @@ with sqlite3.connect(data/'server/relaxkonos.db') as db:
         assert pid('server') == core and pid('guardian') == agent and not marker.exists()
         assert db.execute(f"DELETE FROM {table} WHERE operation_id=? AND pending=1", (operation,)).rowcount == 1
         db.commit()
+    print("PASS all seven pending Docker operations blocked system purge before shutdown")
+    # Isolated, no scheduled work. Leave existing scheduler tables in place.
+    for table, columns, values in (
+        ("p4_task_claims", "TaskId TEXT,SlotUtc INTEGER,ExecutorId TEXT,OperationId TEXT,State TEXT",
+         (str(uuid.uuid4()), 0, 'mihomo.draft.offline', str(uuid.uuid4()), 'Pending')),
+        ("db_backup_claims", "ScheduleId TEXT,InstanceId TEXT,DueAtUtc INTEGER,OperationId TEXT,State TEXT,ManifestDigest TEXT",
+         (str(uuid.uuid4()), str(uuid.uuid4()), 0, str(uuid.uuid4()), 'Pending', None))
+    ):
+        created = not db.execute("SELECT 1 FROM sqlite_schema WHERE name=?", (table,)).fetchone()
+        if created:
+            db.execute(f"CREATE TABLE {table} ({columns})")
+        db.execute(f"INSERT INTO {table} VALUES ({','.join('?' for _ in values)})", values)
+        db.commit()
+        remove('--remove-data', '--keep-guardian', expect=66)
+        assert pid('server') == core and pid('guardian') == agent and not marker.exists()
+        assert db.execute(f"DELETE FROM {table} WHERE OperationId=? AND State='Pending'", (values[3],)).rowcount == 1
+        if created:
+            assert not db.execute(f"SELECT 1 FROM {table}").fetchone()
+            db.execute(f"DROP TABLE {table}")
+        db.commit()
 db.close()
-print("PASS all seven pending Docker operations blocked system purge before shutdown")
+print("PASS pending subscription and PostgreSQL backup claims blocked purge before shutdown")
 runner = home/'worker.py'
 runner.write_text('import os,time\nassert os.getuid()==1100\nassert not any(k.startswith(("RELAXKONOS_GUARDIAN_",'
                   '"Jwt__","GuardianAgent__","Observability__")) for k in os.environ)\n'

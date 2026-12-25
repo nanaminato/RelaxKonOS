@@ -6,7 +6,7 @@
 
 | 模式 | 发行包与环境 | 已复核 | 未覆盖 |
 | --- | --- | --- | --- |
-| LinuxSystem | Ubuntu 26.04，Linux x64 06、50、53、55、56、58、59、62、64、65、76、77、79、80、83、84、86 | 已清空 p5accept，三次重装健康。核对错误 ID、保留依赖 Guardian、嵌套组件及未决事务均在停服前拒绝。保留重装四项身份值一致，清空重装四项均改变。第三方服务状态及主进程连续 | 宿主未选第三方组件。44 版在私有 systemd 中选择移除 FRP 并核对保留与重试，未重启整机 |
+| LinuxSystem | Ubuntu 26.04，Linux x64 06、50、53、55、56、58、59、62、64、65、76、77、79、80、83、84、86、88 | 已清空 p5accept，三次重装健康。核对错误 ID、保留依赖 Guardian、嵌套组件及未决事务均在停服前拒绝。保留重装四项身份值一致，清空重装四项均改变。第三方服务状态及主进程连续 | 宿主未选第三方组件。44 版在私有 systemd 中选择移除 FRP 并核对保留与重试，未重启整机 |
 | LinuxUser | Ubuntu 26.04，Linux x64 02 至 05、08 至 15、53、55、62、65、77、84 | 02 和 15 关闭 Guardian，03 至 05 开启。保留重装沿用身份与密钥，显式清空后重装得到新身份。未确认、嵌套组件、未决事务、保留内置执行器与未交接负载均在停服前拒绝 | 仅支持用户目录内平台卸载，不接管系统组件。14、55、62、77 和 84 已验证同版本独立 Guardian 保留与接回。77 版已验拒绝 76 版程序，跨版本交接与整机重启待测 |
 | WindowsSystem | Windows 11 Home VMware，Windows x64 04、14、21、22、24 | LocalService Server、Guardian、专属特权服务通过健康检查。拒绝未确认清空、未决事务和保留依赖程序目录的 Guardian。保留重装及清空重装通过 | 24 版验证显式选择 Mihomo 时的拒绝、修复重试与回执。未删除真实第三方组件 |
 | WindowsUser | 同一虚拟机，全新普通权限交互会话，Windows x64 04 | 用户确认专属 Helper 的 UAC。启动项、服务、健康检查、两项停服前拒绝、保留重装和清空重装通过。此模式不提供 Guardian | 未选第三方组件，未验证跨账号提权 |
@@ -622,3 +622,12 @@ Windows x64 包 0.3.0-dev.stateless87 的 SHA-256 为 17117adc89a673fb0950135da2
 - 使用 [预检脚本](../../Tests/Deployment/windows_purge_checks.py) 的 --bundle 参数指向该发行目录。独立临时目录中验证了数据根的 databases 和 server/databases 两个位置。保留时放行，清空时拒绝，原文件字节不变。移走测试目录后清空预检恢复通过。旧跳过参数已移除。七类 Docker 未决记录、缺失和损坏的数据库、维护入口五种非法调用均通过。
 - Windows 预览本机读取和标准输入 PowerShell 脚本识别两个位置，128 组组合、安装与卸载弹窗回归通过。另行验证保留重装的目录联接、模拟组件回执与 Guardian 交接。
 - 已扩展 [两种模式的虚拟机验收脚本](../../Tests/Deployment/WindowsStatelessAcceptance.ps1)。本轮虚拟机 SSH 超时，未执行该版本整机卸载。预检无权证明实际停服时序或最终删除期间不存在外部并发更改。
+
+## 88 版未决任务与平台清空
+
+0.3.0-dev.stateless88 的 Linux x64 Server ZIP SHA-256 为 dc6899b3526fd61becd3fedca4737b638b09aa09c3cd843ef6c05b8a1697346e，Windows x64 为 e66daad2d0419b6882153106c427dc11a78bedb9080ae5ddb27e803d1536076d。预检属于 Core 维护入口，需更新整套 Server。
+
+- [LinuxSystem 私有 systemd](../../Tests/Deployment/linux_system_guardian_live.py) 依次注入仅领取时段、尚未提交草稿意图的订阅，以及未决数据库备份。执行 --remove-data --keep-guardian 均返回 66，Server 与 Guardian PID 未变，未发生交接。七种 Docker 阻断、三次监护、保留及清空重装接回、无效清单与单选 Mihomo 的残留检查回归通过。
+- [Windows 临时目录](../../Tests/Deployment/windows_purge_checks.py) 运行发行程序和卸载器预检片段。覆盖 WAL 中未决领取、备份摘要损坏、已完成领取、两处嵌套目录和五类无效维护调用。未运行该版虚拟机整机卸载。
+- 两平台的未决行由测试构造。另用实际 EF 领取接口测试延迟建表、状态转换和同名视图替换，宿主存储、观察、PostgreSQL、订阅恢复、订阅边界及 P5 六组通过。仅已完成并有合法摘要的备份或明确失败的备份可通过此项检查，未验证备份文件可恢复性。
+- Ubuntu 宿主从 86 更新至 88，安装身份延续，清空预检和独立执行器检查通过。15 项登录检查及两个会话的 11 项观察权限交接通过。Docker 与本机 CLI 同为 2 个容器、3 个镜像、4 个网络、0 个卷。UFW 未启用，SMB 不可用，MySQL 无凭据，本轮未验证这些应用的实际写入。

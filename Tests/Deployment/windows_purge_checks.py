@@ -119,6 +119,23 @@ with isolated_payload() as temporary:
             CREATE TABLE webserver_operations(completed_at);
         """)
         verify(True, 0)
+        db.execute("CREATE TABLE p4_task_claims(State)")
+        db.execute("INSERT INTO p4_task_claims VALUES ('Pending')")
+        db.commit()
+        verify(False, 0)
+        verify(True, 66)
+        db.execute("UPDATE p4_task_claims SET State='Failed'")
+        db.execute("CREATE TABLE db_backup_claims(State, ManifestDigest)")
+        db.execute("INSERT INTO db_backup_claims VALUES ('Pending',NULL)")
+        db.commit()
+        verify(True, 66)
+        db.execute("UPDATE db_backup_claims SET State='Completed'")
+        db.commit()
+        verify(True, 66)
+        db.execute("UPDATE db_backup_claims SET ManifestDigest=?", ('A'*64,))
+        db.commit()
+        verify(True, 0)
+        print('PASS scheduler claims and missing backup proof blocked purge until settled')
         for folder in (root/'data', server):
             nested = folder/'databases'
             nested.mkdir()
