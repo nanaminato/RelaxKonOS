@@ -101,6 +101,11 @@ internal static class TailscaleScopeChecks
 
 public class TailscaleScopeAuthFixture : ProxyServerScopeAuthFixture
 {
+    // AuthenticatedHttpHandler binds requests to the user object for the lifetime of a login.
+    private readonly UserDto _user;
+    public TailscaleScopeAuthFixture() => _user = new UserDto(_login.UserId, "fixture",
+        RelaxKonOS.Protocol.Common.HostPlatformKind.Windows, "fixture", DateTimeOffset.UtcNow, null);
+
     private readonly SessionDto _login = new(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(),
         DateTimeOffset.UtcNow, DateTimeOffset.UtcNow, default, Guid.NewGuid(), "test", DateTimeOffset.UtcNow);
 
@@ -108,8 +113,7 @@ public class TailscaleScopeAuthFixture : ProxyServerScopeAuthFixture
         method?.Name switch
         {
             "get_CurrentSession" => _login,
-            "get_CurrentUser" => new UserDto(_login.UserId, "fixture", RelaxKonOS.Protocol.Common.HostPlatformKind.Windows,
-                "fixture", DateTimeOffset.UtcNow, null),
+            "get_CurrentUser" => _user,
             "get_CurrentWorkspace" => new WorkspaceDto(_login.WorkspaceId, _login.UserId, "fixture", WorkspaceState.Running,
                 DateTimeOffset.UtcNow, null),
             "GetAccessTokenAsync" => Task.FromResult<string?>("fixture-token"),
