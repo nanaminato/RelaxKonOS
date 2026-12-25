@@ -112,6 +112,25 @@ for flags in [('--remove-components', 'smb'), ('--remove-data', '--remove-compon
     assert not marker.exists() and not receipt_path.exists()
     assert subprocess.run(['systemctl', 'is-active', '--quiet', 'relaxkonos-subscription-refresh.timer']).returncode == 0
 print('PASS unverifiable SMB retain and purge rejected before stop, detach or cleanup')
+certificates = data/'server/managed-certificates'
+assert certificates.is_dir() and not any(certificates.iterdir())
+account = certificates/'acme'
+account.mkdir()
+try:
+    remove('--remove-data', '--keep-guardian', expect=66)
+    assert pid('server') == core and pid('guardian') == agent and account.is_dir() and not marker.exists()
+finally:
+    account.rmdir()
+certificates.rmdir()
+certificates.symlink_to('/run/not-a-certificate-directory')
+try:
+    remove('--remove-data', expect=66)
+    assert pid('server') == core and pid('guardian') == agent and certificates.is_symlink()
+finally:
+    certificates.unlink()
+    certificates.mkdir(mode=0o700)
+    os.chown(certificates, (data/'server').stat().st_uid, (data/'server').stat().st_gid)
+print('PASS managed ACME directory and dangling certificate root both refused before stop')
 for base_path in (data, data/'server'):
     for key in ('postgresql-control', 'mysql-control'):
         control = base_path/key

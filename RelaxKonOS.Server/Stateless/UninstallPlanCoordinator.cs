@@ -81,14 +81,52 @@ public sealed class UninstallPlanCoordinator
         _clock = clock ?? (() => DateTimeOffset.UtcNow);
     }
 
-    // Shared by the local check-data-purge command and the transaction rule in
-    // BuildPlan. This evidence covers the two platform ledgers, not path ownership.
-    internal static IReadOnlyList<UninstallBlocker> InspectPlatformTransactions(string dataDirectory)
+    // This read-only plan covers the server data subtree. The platform scripts also
+    // check the containing roots and their services. It cannot authorize execution.
+    internal static DecoupledUninstallPlan ReviewPlatformPurge(string dataDirectory)
     {
         var unresolved = new List<string>();
-        if (!PurgeSafety.DatabaseSettled(dataDirectory)) unresolved.Add("platform.database");
+        var retained = new List<UninstallBusinessDataDescriptor>();
+        var database = PurgeSafety.InspectDatabase(dataDirectory);
+        if (!database.Settled) unresolved.Add("platform.database");
         if (!ModuleManagementStore.ModuleTransactionsSettled(dataDirectory)) unresolved.Add("platform.modules");
-        return TransactionBlockers(unresolved);
+        if (database.CertificateState)
+            Retain("certificates.metadata", Path.Combine(dataDirectory, "relaxkonos.db"));
+        var materials = Path.Combine(dataDirectory, "managed-certificates");
+        try
+        {
+            if (!Path.IsPathFullyQualified(dataDirectory) || Path.GetFullPath(dataDirectory) != dataDirectory ||
+                Path.GetDirectoryName(dataDirectory) == null) unresolved.Add("platform.path");
+            else if (HasCertificateMaterial(materials)) Retain("certificates.material", materials);
+        }
+        catch (Exception e) when (e is UnauthorizedAccessException or IOException or InvalidDataException or ArgumentException)
+        {
+            unresolved.Add("certificates.material");
+        }
+
+        var facts = System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(new
+        {
+            dataDirectory, unresolved, retained = retained.Select(r => r.DataId)
+        });
+        var revision = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(facts));
+        return new UninstallPlanCoordinator().BuildPlan(
+            new(false, true, [], [], [], []),
+            new(revision, OperatingSystem.IsWindows(), AppContext.BaseDirectory, dataDirectory,
+                [], [], retained, [], unresolved));
+
+        // This inspection grants no authority to destroy the discovered item.
+        void Retain(string id, string path) =>
+            retained.Add(new(id, path, "relaxkonos.certificates", "", "", false, false, []));
+    }
+
+    private static bool HasCertificateMaterial(string path)
+    {
+        FileAttributes attributes;
+        try { attributes = File.GetAttributes(path); }
+        catch (FileNotFoundException) { return false; }
+        if ((attributes & (FileAttributes.Directory | FileAttributes.ReparsePoint)) != FileAttributes.Directory)
+            throw new InvalidDataException("Unverified certificate storage.");
+        return Directory.EnumerateFileSystemEntries(path).Any();
     }
 
     private static UninstallBlocker[] TransactionBlockers(IEnumerable<string> ids) =>

@@ -186,20 +186,20 @@ internal static class PurgeSafety
         return check.ExecuteScalar() is 1L;
     }
 
-    internal static bool DatabaseSettled(string directory)
+    internal static (bool Settled, bool CertificateState) InspectDatabase(string directory)
     {
         try
         {
             if (!Path.IsPathFullyQualified(directory) ||
-                (File.GetAttributes(directory) & FileAttributes.ReparsePoint) != 0) return false;
+                (File.GetAttributes(directory) & FileAttributes.ReparsePoint) != 0) return default;
             var path = Path.Combine(directory, "relaxkonos.db");
-            if (!HasDatabase(path)) return false;
+            if (!HasDatabase(path)) return default;
             using var db = Open(path);
             using var check = db.CreateCommand();
             // Use one snapshot, including committed WAL frames while Core is still running.
             using var snapshot = db.BeginTransaction(deferred: true);
             check.Transaction = snapshot;
-            if (!SchedulesSettled(check)) return false;
+            if (!SchedulesSettled(check)) return default;
             check.CommandText = $"""
                 SELECT (SELECT MAX(version) FROM relaxkonos_host_schema_migrations) = 37
                   AND {NoPendingDocker}
@@ -213,11 +213,20 @@ internal static class PurgeSafety
                   AND NOT EXISTS (SELECT 1 FROM certificate_operations WHERE completed_at IS NULL)
                   AND NOT EXISTS (SELECT 1 FROM webserver_operations WHERE completed_at IS NULL)
                 """;
-            return check.ExecuteScalar() is 1L;
+            var settled = check.ExecuteScalar() is 1L;
+            // Only existence is needed. Never project subjects, paths, key references or payloads.
+            check.CommandText = """
+                SELECT CASE WHEN (SELECT count(*) FROM sqlite_schema WHERE type='table' AND name IN
+                    ('certificate_records','certificate_deployment_records','acme_account_records'))=3
+                THEN EXISTS(SELECT 1 FROM certificate_records)
+                  OR EXISTS(SELECT 1 FROM certificate_deployment_records)
+                  OR EXISTS(SELECT 1 FROM acme_account_records) END
+                """;
+            return check.ExecuteScalar() is long state ? (settled, state != 0) : default;
         }
         catch (Exception e) when (e is SqliteException or IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException)
         {
-            return false;
+            return default;
         }
     }
 }

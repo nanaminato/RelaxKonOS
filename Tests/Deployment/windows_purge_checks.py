@@ -190,6 +190,9 @@ exit 0
             CREATE TABLE smb_windows_server_security_ledger(reconciliation_required);
             CREATE TABLE proxy_subscriptions(pending_draft_operation_id,pending_draft_abandoning);
             CREATE TABLE certificate_operations(completed_at);
+            CREATE TABLE certificate_records(value);
+            CREATE TABLE acme_account_records(value);
+            CREATE TABLE certificate_deployment_records(value);
             CREATE TABLE webserver_operations(completed_at);
         """)
         # The purge target is the recorded data root. It must not use the
@@ -201,6 +204,22 @@ exit 0
         (ledger/'host.lock').touch()
         (ledger/'state.json').write_bytes(initial[0])
         verify(True, 0)
+        certificates = server/'managed-certificates'
+        certificates.mkdir()
+        verify(True, 0)
+        account = certificates/'acme'
+        account.mkdir()
+        verify(True, 66)
+        verify(False, 0)
+        account.rmdir()
+        for table in ('certificate_records','acme_account_records','certificate_deployment_records'):
+            db.execute(f"INSERT INTO {table} VALUES(1)")
+            db.commit()
+            verify(True, 66)
+            db.execute(f"DELETE FROM {table}")
+            db.commit()
+        verify(True, 0)
+        print('PASS managed certificate storage and all three retained certificate ledgers block purge')
         for parent in (root/'data', server):
             for relative in ('managed-mihomo', 'Proxy/engines/mihomo', 'Proxy/state/mihomo-runtime.json'):
                 location = parent/relative

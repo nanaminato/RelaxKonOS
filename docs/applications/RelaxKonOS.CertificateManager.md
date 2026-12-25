@@ -6,7 +6,11 @@
 
 仅初次签发允许在没有账户文件时注册 ACME 账户。续期、撤销和 ARI 查询、更新只能使用已有账户。恢复时需独立保管证书目录、原账户密钥和续期关系，不能仅凭域名重新注册后声称恢复了原身份。实测范围见[无状态验收记录](../platform/RelaxKonOS.StatelessApplications.Acceptance.md)。
 
-### Linux 系统版停服期间续期
+### 卸载时保留证书
+
+平台清空在停服前和删除前核对 Server 数据目录中的 managed-certificates，以及同一 SQLite 读取事务内的证书、ACME 账户和部署三张表。受管目录有内容或任一表仍有记录时，卸载器只允许保留相应平台数据。目录为链接、无法确定状态或表被视图替换时也拒绝清空。检查不读取私钥，不导出证书，也不核实自定义外部目录。安装器的 bootstrap.pfx 仍属于平台启动身份，显式清空会移除该副本。清空保护不能代替账户和密钥的独立备份。
+
+## Linux 系统版停服期间续期
 
 开启自动启动的 Linux 系统版安装 `relaxkonos-certificate-renewal.timer`，每 15 分钟调用一次 `certificate-renewal-once`。正常运行时仍由 Core 主持每日扫描。独立进程打开现有 `data/module-management/host.lock`，只有独占成功后才能读取续期状态、处理到期任务并等待操作回执落盘。运行中的 Core 及其他正在扫描的进程持锁时，记录 `certificate.renewal_owner_busy` 后退出。重复运行以同一份扫描完成时间和请求键判断是否到期，不开管理监听。
 

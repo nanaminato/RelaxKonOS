@@ -118,6 +118,8 @@ Linux 系统版清空数据前检查安装数据根和其 server 子目录下的
 
 部署行为验证可在支持用户命名空间且安装 bubblewrap 的 Linux 上运行 `python3 Tests/Deployment/retained_component_checks.py` 和 Windows 下的 `Tests/Deployment/RetainedWindowsComponentChecks.ps1`、`Tests/Deployment/ManagedWindowsCleanupChecks.ps1`；清理中止及回执验证使用 Server 测试工程的 `--managed-component-cleanup-only`。
 
+128 版起，平台清空会保留证书管理器的业务状态。若 server/managed-certificates 有任何条目、目录类型或访问权限无法核实，或主机数据库仍保存证书、ACME 账户、部署记录，则拒绝清空。请选择保留数据，核对证书、账户私钥和使用方后再单独处理。不要通过删除账本绕过预检。空目录和单独的 server/certificates/bootstrap.pfx 不触发此项。桌面预览检查目录但不打开数据库，最终以卸载器检查为准。
+
 93 版起，仅清空平台数据也必须通过模块事务检查。四种安装模式都用已登记的 Server 数据目录执行 `check-data-purge`。未完成的模块或包操作、未确认的启动、缺失或无法核实的模块状态都会阻止清空。保留数据且不清理组件时不触发此项检查。
 
 显式组件清理在停服前运行 `--contentRoot <Server目录> --maintenance=check-component-state --maintenanceDataRoot <安装数据根> --maintenanceComponents <有序组件清单>`。不接受省略数据根或清单的旧调用。预检只读核对现有模块目录、状态、启动标记和模块包操作，不启动网络服务、不创建缺失状态、不改写权限。恢复模式、未结束的操作或未完成启动均阻止组件清理。包含 Mihomo 时还要核对固定运行时根和安装数据根，存在残留、链接或无法验证时阻止整个选择。只有检查通过才输出 `component-check-ok`。停服后的实际清理取得宿主锁并再次核对。需要恢复时先按模块或运行时恢复流程处理，禁止通过删除标记来放行卸载。

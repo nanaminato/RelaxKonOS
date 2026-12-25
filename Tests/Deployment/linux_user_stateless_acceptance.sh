@@ -341,6 +341,11 @@ if "$engine" uninstall --delete-data --confirm-delete-data; then exit 1; else te
 [[ $(cat "$startup") == fixture ]]
 rm -- "$startup"
 echo "PASS pending module startup blocked user purge before shutdown"
+mkdir -p "$state/server/managed-certificates/acme"
+if "$engine" uninstall --delete-data --confirm-delete-data; then exit 1; else test "$?" = 66; fi
+"$engine" status
+rmdir "$state/server/managed-certificates/acme"
+echo "PASS retained ACME material blocked user purge before shutdown"
 python3 -IB - "$state/server/relaxkonos.db" "$engine" <<'PY'
 import sqlite3, subprocess, sys, uuid
 with sqlite3.connect(sys.argv[1]) as db:

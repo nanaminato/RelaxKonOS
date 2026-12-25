@@ -11,7 +11,7 @@ using RelaxKonOS.ServerModule.Terminal;
 switch (args)
 {
     case ["check-data-purge", var directory]:
-        if (RelaxKonOS.Server.Stateless.UninstallPlanCoordinator.InspectPlatformTransactions(directory).Count == 0)
+        if (RelaxKonOS.Server.Stateless.UninstallPlanCoordinator.ReviewPlatformPurge(directory).CanExecute)
             Console.WriteLine("purge-check-ok");
         else Environment.ExitCode = 66;
         return;
