@@ -76,6 +76,24 @@ internal static async Task VerifyStackOperationsAsync(string root)
     var store = NewStackStore(ledgerRoot, 16);
 
     var request = DockerStackValidation.Reference("deploy|shop|v1");
+    // Deliberately omit the host filesystem and configuration. An unsupported
+    // process must never resolve either to find a different installation's ledger.
+    using (var host = new ServiceCollection().AddSingleton<IServerModeResolver, TestUserModeResolver>()
+        .AddSingleton(DockerStackOperationStore.ForHost).BuildServiceProvider())
+    {
+        var disabledStore = host.GetRequiredService<DockerStackOperationStore>();
+        var leases = new TestResidentBackgroundLeases();
+        using var dormant = new DockerStackOperationCoordinator(disabledStore,
+            new OperationTestScopeFactory<IDockerComposeService>(() => throw new InvalidOperationException()),
+            Options.Create(new DockerComposeOptions()), new TestApplicationLifetime(), new CaptureOperationalEvents(),
+            NullLogger<DockerStackOperationCoordinator>.Instance, leases);
+        await dormant.StartAsync(default);
+        TestAssert.Assert(!disabledStore.Supported && !dormant.HasResponsibility && leases.Acquired == 0 &&
+            CaptureStackFailure(() => disabledStore.Read(), "A disabled host exposed a Compose ledger.").ProblemCode ==
+                DockerStackProblem.StoreUnavailable, "A disabled host took responsibility for Compose recovery.");
+        await dormant.StopAsync(default);
+    }
+
     var protectedRoot = Path.Combine(root, "stack-protected");
     var protectedStore = NewStackStore(protectedRoot, 4);
     var path = Path.Combine(protectedRoot, "stack-operations.json");

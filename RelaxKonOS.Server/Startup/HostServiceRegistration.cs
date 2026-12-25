@@ -76,7 +76,7 @@ internal static class HostServiceRegistration
         // the deactivation gate has to read it while the manager is disabled. The coordinator that
         // writes to it and reconciles it stays in the module.
         builder.Services.Configure<RelaxKonOS.Server.Docker.DockerComposeOptions>(builder.Configuration.GetSection("DockerCompose"));
-        builder.Services.AddSingleton<RelaxKonOS.Server.Docker.DockerStackOperationStore>();
+        builder.Services.AddSingleton(RelaxKonOS.Server.Docker.DockerStackOperationStore.ForHost);
         var guardianOptions = builder.Configuration.GetSection("GuardianAgent").Get<RelaxKonOS.Server.ProcessGuardian.GuardianAgentOptions>() ?? new RelaxKonOS.Server.ProcessGuardian.GuardianAgentOptions();
         builder.Services.AddSingleton(guardianOptions);
         builder.Services.AddSingleton<RelaxKonOS.Server.ProcessGuardian.IProcessGuardianService, RelaxKonOS.Server.ProcessGuardian.NamedPipeProcessGuardianService>();

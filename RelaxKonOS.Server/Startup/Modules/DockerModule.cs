@@ -106,7 +106,8 @@ internal class DockerModule : IServerModule, IServerModuleDeactivationGuard, ISe
             return ValueTask.FromResult<IReadOnlyList<ServerModuleOrphanedWork>>([new ServerModuleOrphanedWork(Id, "Compose execution or cleanup remains owned in this process.")]);
         try
         {
-            var entries = services.GetRequiredService<DockerStackOperationStore>().Read();
+            var store = services.GetRequiredService<DockerStackOperationStore>();
+            var entries = store.Supported ? store.Read() : [];
             orphaned.AddRange(entries.Where(entry => DockerStackOperationStore.Active(entry.Operation))
                 .Select(entry => new ServerModuleOrphanedWork(Id,
                     $"compose stack operation {entry.Operation.OperationId} for project \"{entry.Operation.ProjectName}\" "

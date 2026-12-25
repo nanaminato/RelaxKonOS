@@ -448,6 +448,7 @@ internal sealed class DockerStackOperationCoordinator(
     /// </summary>
     public async Task StartAsync(CancellationToken cancellationToken)
     {
+        if (!operations.Supported) return;
         using var recoveryWork = await _workOwner.AdmitAsync(cancellationToken);
         using var startup = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, recoveryWork.Token);
         List<StackOperationEntry> awaitingEngine;

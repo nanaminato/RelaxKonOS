@@ -4,6 +4,7 @@ using Microsoft.Extensions.Options;
 using RelaxKonOS.Protocol.Common;
 using RelaxKonOS.Protocol.Docker;
 using RelaxKonOS.Server.Files;
+using RelaxKonOS.Server.HostMode;
 using RelaxKonOS.Server.Proxy.Mihomo;
 using RelaxKonOS.ServerModule.Docker.Contracts;
 
@@ -60,6 +61,22 @@ internal sealed class DockerStackOperationStore
         PropertyNameCaseInsensitive = false,
         UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow
     };
+
+    // A Linux personal host has no Engine authority. Even opening the default
+    // system ledger here would give it a different installation's recovery duty.
+    internal bool Supported { get; } = true;
+
+    private DockerStackOperationStore()
+    {
+        Supported = false;
+        _unavailable = true;
+        _path = string.Empty;
+    }
+
+    internal static DockerStackOperationStore ForHost(IServiceProvider services) =>
+        services.GetRequiredService<IServerModeResolver>().Supports(ServerHostFeature.Docker)
+            ? new(services.GetRequiredService<IHostEnvironment>(), services.GetRequiredService<IOptions<DockerComposeOptions>>())
+            : new();
 
     public DockerStackOperationStore(IHostEnvironment environment, IOptions<DockerComposeOptions> options)
     {
