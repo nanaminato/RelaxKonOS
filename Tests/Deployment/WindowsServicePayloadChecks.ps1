@@ -101,6 +101,13 @@ Check ($errors.Count -eq 0) 'Bootstrap parses.'
 $health = $bootstrap.Find({ param($node) $node -is [Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq 'Test-LoopbackHealth' }, $true)
 Invoke-Expression $health.Extent.Text
 if (-not ('RelaxKonOSDeploymentHealthProbe' -as [type])) { Add-Type 'public static class RelaxKonOSDeploymentHealthProbe { public static bool Check(string url) { return true; } }' }
+# The desktop probe above is stubbed. PowerShell Core must also avoid contacting a local installation.
+function Invoke-WebRequest {
+    [CmdletBinding()] param([uri] $Uri, [switch] $NoProxy, [switch] $SkipCertificateCheck,
+        [int] $MaximumRedirection, [int] $TimeoutSec)
+    if ($Uri.AbsoluteUri -ne 'http://127.0.0.1:5000/healthz') { throw 'Unexpected test endpoint.' }
+    return [pscustomobject]@{ StatusCode = 200 }
+}
 function Get-InstalledEnginePath { $verification }
 function Get-VersionRoot { $root }
 $Mode = 'windowsSystem'; $GuardianSelected = $false; $DataRoot = 'C:\Data'; $targetVersion = '0.1.5'
@@ -110,6 +117,7 @@ $WarningPreference = 'SilentlyContinue'
 Check (-not (Test-LoopbackHealth 'http://localhost:5000')) 'Healthy HTTP cannot mask an old Server process.'
 Set-Fixture RelaxKonOSServer $server 101
 Check (Test-LoopbackHealth 'http://localhost:5000') 'Healthy HTTP and current payload pass.'
+Remove-Item Function:\Invoke-WebRequest
 
 $runtimeAst = [Management.Automation.Language.Parser]::ParseFile((Join-Path $repository 'deployment/windows/RelaxKonOSPersonalRuntime.ps1'), [ref]$tokens, [ref]$errors)
 $start = $runtimeAst.Find({ param($node) $node -is [Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq 'Start-PersonalServer' }, $true)

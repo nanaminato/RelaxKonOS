@@ -24,6 +24,14 @@ try {
     $settings = @{ Jwt = @{ Secret = $secret }; Observability = @{ InstanceId = $instance; AuditHmacKey = $auditKey } }
     [IO.File]::WriteAllText((Join-Path $serverRoot 'appsettings.host.json'), ($settings | ConvertTo-Json -Depth 5))
     $source = [IO.File]::ReadAllText((Join-Path $repository 'deployment/bootstrap/Uninstall-RelaxKonOS.ps1')).Replace("`r`n", "`n")
+    $tokens = $null; $errors = $null
+    $ast = [Management.Automation.Language.Parser]::ParseInput($source, [ref]$tokens, [ref]$errors)
+    if ($errors.Count) { throw 'Windows uninstaller did not parse.' }
+    $guard = $ast.Find({ param($node)
+        $node -is [Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq 'Assert-PurgeSafety'
+    }, $true)
+    if (-not $guard) { throw 'Missing data purge guard.' }
+    . ([scriptblock]::Create($guard.Extent.Text))
     $start = $source.IndexOf('# Only a recognised RelaxKonOS installation')
     $end = $source.IndexOf("`nif (`$RemoveData -and (Test-Path", $start)
     if ($start -lt 0 -or $end -lt 0) { throw 'Uninstall payload block was not found.' }
