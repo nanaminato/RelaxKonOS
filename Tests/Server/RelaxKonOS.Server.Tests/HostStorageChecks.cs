@@ -131,6 +131,7 @@ private static async Task VerifyPurgeSafetyAsync(string root)
         ("docker_image_pull_operations", "'id','owner','target',1,zeroblob(32)"),
         ("docker_container_creation_operations", "'id','owner','target',1,zeroblob(32)"),
         ("docker_image_import_operations", "'id','owner','target',1,zeroblob(32)"),
+        ("docker_proxy_operations", "'id','owner','target',1,zeroblob(32)"),
         ("docker_engine_operations", "'id','owner','target',1,zeroblob(32)"),
         ("docker_compose_operations", "'id','owner','engine','hash',1,0,zeroblob(32)"),
         ("firewall_rule_operations", "'id','owner','hash',1,0,zeroblob(32)"),
@@ -146,6 +147,14 @@ private static async Task VerifyPurgeSafetyAsync(string root)
     TestAssert.Assert(!PurgeSafety.FirewallSettled(file) && !PurgeSafety.InspectDatabase(root).Settled,
         "A view cannot substitute for the firewall operation journal.");
     Run("BEGIN; DROP VIEW firewall_rule_operations; ALTER TABLE held RENAME TO firewall_rule_operations; COMMIT");
+    Run("BEGIN; ALTER TABLE docker_proxy_operations RENAME TO held; CREATE VIEW docker_proxy_operations AS SELECT * FROM held WHERE 0; COMMIT");
+    TestAssert.Assert(!PurgeSafety.DockerSettled(file) && !PurgeSafety.InspectDatabase(root).Settled,
+        "A view cannot substitute for the proxy operation journal.");
+    Run("BEGIN; DROP VIEW docker_proxy_operations; ALTER TABLE held RENAME TO docker_proxy_operations; COMMIT");
+    Run("DELETE FROM relaxkonos_host_schema_migrations WHERE version=38");
+    TestAssert.Assert(!PurgeSafety.DockerSettled(file), "Unexpected proxy ledger must block deactivation.");
+    Run("DROP TABLE docker_proxy_operations");
+    TestAssert.Assert(PurgeSafety.DockerSettled(file) && !PurgeSafety.InspectDatabase(root).Settled, "Pre-proxy schema can migrate but cannot purge.");
     Run("BEGIN; ALTER TABLE docker_engine_operations RENAME TO held; CREATE VIEW docker_engine_operations AS SELECT * FROM held WHERE 0; COMMIT");
     TestAssert.Assert(!PurgeSafety.DockerSettled(file) && !PurgeSafety.InspectDatabase(root).Settled,
         "A view cannot substitute for the engine operation journal.");
@@ -228,7 +237,7 @@ internal static async Task VerifyHostGlobalMigrationAsync(string root)
     await connection.OpenAsync();
     await using var command = connection.CreateCommand();
     command.CommandText = "SELECT MAX(version) FROM relaxkonos_host_schema_migrations;";
-    TestAssert.Assert(Convert.ToInt32(await command.ExecuteScalarAsync()) == 37, "HostGlobal migrations did not reach the expected version.");
+    TestAssert.Assert(Convert.ToInt32(await command.ExecuteScalarAsync()) == 38, "HostGlobal migrations did not reach the expected version.");
     command.CommandText = "SELECT EXISTS(SELECT 1 FROM pragma_table_info('certificate_deployment_records') WHERE name='kestrel_chain_sha256');";
     TestAssert.Assert(Convert.ToInt64(await command.ExecuteScalarAsync()) == 1, "Kestrel deployment chain digest was not migrated.");
     command.CommandText = "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='docker_proxy_settings');";

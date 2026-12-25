@@ -126,7 +126,7 @@ internal sealed class DockerChangeJournal<TChange, TSnapshot>(IConfiguration con
         // The lock persists across Core restarts while the result remains uncertain.
         if (record.Phase == "dispatching")
             guard += (guard.Length == 0 ? "WHERE " : " AND ") +
-                (TSnapshot.Kind == "engine" ? PurgeSafety.NoPendingResources : PurgeSafety.NoPendingEngine);
+                (TSnapshot.Kind is "engine" or "proxy" ? PurgeSafety.NoPendingDocker : PurgeSafety.NoPendingEngine);
         command.CommandText = record.Phase == "dispatching"
             ? $"""
               INSERT INTO {Table}(operation_id,owner_hash,target_hash,pending,protected_record)

@@ -26,6 +26,12 @@ using RoyalTerminal.Terminal;
 using System.Security.Claims;
 using System.Text.Encodings.Web;
 
+if (args is ["--docker-deactivation-checks"])
+{
+    await CheckDockerDeactivationAsync();
+    return;
+}
+
 if (args is ["--git-residency-http"])
 {
     await GitResidencyHttpAsync();
@@ -808,7 +814,10 @@ Check(defaults.Capabilities.SetEquals([ServerCapabilities.Terminal, ServerCapabi
     Check(blocked.Inspections == inspectedWhileGated, "an enabled durable module is not inspected for orphaned work");
 }
 
+await CheckDockerDeactivationAsync();
+
 // The Docker guard reads the real ledger instead of trusting a flag.
+static async Task CheckDockerDeactivationAsync()
 {
     var hostBuilder = WebApplication.CreateBuilder();
     var context = ServerModuleContext.Create(hostBuilder.Configuration, hostBuilder.Environment, "sqlite");
@@ -847,6 +856,7 @@ Check(defaults.Capabilities.SetEquals([ServerCapabilities.Terminal, ServerCapabi
                 ("docker_image_pull_operations", "'id','owner','target',1,zeroblob(32)"),
                 ("docker_container_creation_operations", "'id','owner','target',1,zeroblob(32)"),
                 ("docker_image_import_operations", "'id','owner','target',1,zeroblob(32)"),
+                ("docker_proxy_operations", "'id','owner','target',1,zeroblob(32)"),
                 ("docker_engine_operations", "'id','owner','target',1,zeroblob(32)"),
                 ("docker_compose_operations", "'id','owner','engine','request',1,0,zeroblob(32)")
             })
@@ -855,11 +865,11 @@ Check(defaults.Capabilities.SetEquals([ServerCapabilities.Terminal, ServerCapabi
                 sql.ExecuteNonQuery();
                 var pending = await guard.InspectOrphanedWorkAsync(services, context, default);
                 Check(pending.Count == 1 && pending[0].Description.Contains("receipt verification"),
-                    "pending native Docker work must block module deactivation");
+                    $"pending {table} must block module deactivation");
                 sql.CommandText = $"UPDATE {table} SET pending=0";
                 sql.ExecuteNonQuery();
                 Check((await guard.InspectOrphanedWorkAsync(services, context, default)).Count == 0,
-                    "completed Docker receipts must not pin the module");
+                    $"completed {table} receipts must not pin the module");
             }
         }
 

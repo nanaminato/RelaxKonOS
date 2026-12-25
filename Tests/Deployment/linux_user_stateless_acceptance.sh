@@ -349,7 +349,7 @@ echo "PASS retained ACME material blocked user purge before shutdown"
 python3 -IB - "$state/server/relaxkonos.db" "$engine" <<'PY'
 import sqlite3, subprocess, sys, uuid
 with sqlite3.connect(sys.argv[1]) as db:
-    for kind in ("compose", "container", "network", "network_creation", "volume", "image", "image_pull", "container_creation", "image_import", "engine"):
+    for kind in ("compose", "container", "network", "network_creation", "volume", "image", "image_pull", "container_creation", "image_import", "engine", "proxy"):
         operation = uuid.uuid4().hex
         table = f"docker_{kind}_operations"
         if kind == "compose":
@@ -362,7 +362,7 @@ with sqlite3.connect(sys.argv[1]) as db:
         assert db.execute(f"DELETE FROM {table} WHERE operation_id=? AND pending=1", (operation,)).rowcount == 1
         db.commit()
 db.close()
-print("PASS all ten pending Docker operations blocked user purge before shutdown")
+print("PASS all eleven pending Docker operations blocked user purge before shutdown")
 PY
 "$engine" uninstall --retain-data
 [[ ! -e "$data/server" && ! -e "$data/bin" && $(installation_id) == "$first" ]]

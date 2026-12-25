@@ -225,7 +225,7 @@ finally:
 print('PASS explicit Guardian health input excludes inherited environment and refuses disabled endpoint')
 # Seed a pending reservation only in the disposable boot's fresh database.
 with sqlite3.connect(data/'server/relaxkonos.db') as db:
-    for kind in ("compose", "container", "network", "network_creation", "volume", "image", "image_pull", "container_creation", "image_import", "engine"):
+    for kind in ("compose", "container", "network", "network_creation", "volume", "image", "image_pull", "container_creation", "image_import", "engine", "proxy"):
         operation = uuid.uuid4().hex
         table = f"docker_{kind}_operations"
         if kind == "compose":
@@ -237,7 +237,7 @@ with sqlite3.connect(data/'server/relaxkonos.db') as db:
         assert pid('server') == core and pid('guardian') == agent and not marker.exists()
         assert db.execute(f"DELETE FROM {table} WHERE operation_id=? AND pending=1", (operation,)).rowcount == 1
         db.commit()
-    print("PASS all ten pending Docker operations blocked system purge before shutdown")
+    print("PASS all eleven pending Docker operations blocked system purge before shutdown")
     # Isolated, no scheduled work. Leave existing scheduler tables in place.
     for table, columns, values in (
         ("p4_task_claims", "TaskId TEXT,SlotUtc INTEGER,ExecutorId TEXT,OperationId TEXT,State TEXT",

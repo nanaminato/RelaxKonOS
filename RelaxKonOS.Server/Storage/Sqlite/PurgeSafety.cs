@@ -31,11 +31,16 @@ internal static class PurgeSafety
     internal const string NoPendingResources = NoPendingCreations +
         " AND NOT EXISTS (SELECT 1 FROM docker_image_import_operations WHERE pending IS NOT 0)";
 
-    internal const string NoPendingEngine =
+    private const string NoPendingLifecycle =
         "EXISTS (SELECT 1 FROM sqlite_schema WHERE name='docker_engine_operations' AND type='table')" +
         " AND NOT EXISTS (SELECT 1 FROM docker_engine_operations WHERE pending IS NOT 0)";
 
-    private const string NoPendingDocker = NoPendingResources + " AND " + NoPendingEngine;
+    private const string NoPendingProxy =
+        "EXISTS (SELECT 1 FROM sqlite_schema WHERE name='docker_proxy_operations' AND type='table')" +
+        " AND NOT EXISTS (SELECT 1 FROM docker_proxy_operations WHERE pending IS NOT 0)";
+
+    internal const string NoPendingEngine = NoPendingLifecycle + " AND " + NoPendingProxy;
+    internal const string NoPendingDocker = NoPendingResources + " AND " + NoPendingEngine;
 
     private static bool Exists(string path)
     {
@@ -91,6 +96,8 @@ internal static class PurgeSafety
         check.Transaction = transaction;
         check.CommandText = """
             SELECT CASE
+              WHEN MAX(version) < 38 AND EXISTS
+                (SELECT 1 FROM sqlite_schema WHERE name='docker_proxy_operations' COLLATE NOCASE) THEN NULL
               WHEN MAX(version) < 37 AND EXISTS
                 (SELECT 1 FROM sqlite_schema WHERE name='docker_engine_operations' COLLATE NOCASE) THEN NULL
               WHEN MAX(version) < 36 AND EXISTS
@@ -107,7 +114,7 @@ internal static class PurgeSafety
                 (SELECT 1 FROM sqlite_schema WHERE name IN ('docker_volume_operations','docker_image_operations')) THEN 31
               WHEN MAX(version) = 32 AND NOT EXISTS
                 (SELECT 1 FROM sqlite_schema WHERE name='docker_image_operations') THEN 32
-              WHEN MAX(version) IN (33,34,35,36,37) THEN MAX(version) END
+              WHEN MAX(version) IN (33,34,35,36,37,38) THEN MAX(version) END
             FROM relaxkonos_host_schema_migrations
             """;
         var settled = check.ExecuteScalar() switch
@@ -120,7 +127,8 @@ internal static class PurgeSafety
             34L => NoPendingPulls,
             35L => NoPendingCreations,
             36L => NoPendingResources,
-            37L => NoPendingDocker,
+            37L => NoPendingResources + " AND " + NoPendingLifecycle,
+            38L => NoPendingDocker,
             _ => null
         };
         if (settled == null) return false;
@@ -201,7 +209,7 @@ internal static class PurgeSafety
             check.Transaction = snapshot;
             if (!SchedulesSettled(check)) return default;
             check.CommandText = $"""
-                SELECT (SELECT MAX(version) FROM relaxkonos_host_schema_migrations) = 37
+                SELECT (SELECT MAX(version) FROM relaxkonos_host_schema_migrations) = 38
                   AND {NoPendingDocker}
                   AND {NoPendingFirewall}
                   AND NOT EXISTS (SELECT 1 FROM smb_share_operations WHERE pending IS NOT 0)
