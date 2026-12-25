@@ -175,6 +175,33 @@ static class ManagedComponentCleanupChecks
         var persisted = JsonSerializer.Deserialize<ComponentCleanupReceipt>(await File.ReadAllTextAsync(receiptPath))!;
         TestAssert.Assert(!persisted.Succeeded && persisted.Components.Count == 2
             && persisted.Components[1].ProblemCode == "ownership_conflict", "Failed cleanup lost its durable receipt.");
+        var pending = Path.Combine(root, "failure", "pending-transaction.json");
+        TestAssert.Assert(!File.Exists(pending), "A known refusal must retain the failure receipt without a pending marker.");
+        called.Clear();
+        var first = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var resume = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var active = ManagedComponentCleanup.RunAsync([
+            ("nginx", Step("nginx")), ("frp", async token => {
+                first.SetResult();
+                await resume.Task.WaitAsync(token);
+                return null;
+            })
+        ], receiptPath, default);
+        await first.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        var interim = JsonSerializer.Deserialize<ComponentCleanupReceipt>(await File.ReadAllTextAsync(receiptPath))!;
+        var intent = await File.ReadAllTextAsync(pending);
+        TestAssert.Assert(!interim.Succeeded && interim.Components.Single() is { Component: "nginx", Succeeded: true }
+            && intent.Contains("nginx") && intent.Contains("frp"), "Partial cleanup published success or lost its intent.");
+        try
+        {
+            await ManagedComponentCleanup.RunAsync([("mihomo", Step("mihomo"))], receiptPath, default);
+            throw new InvalidOperationException("Concurrent cleanup displaced its predecessor.");
+        }
+        catch (IOException) { }
+        TestAssert.Assert(called.SequenceEqual(["nginx"]) && await File.ReadAllTextAsync(pending) == intent,
+            "Concurrent cleanup changed the recorded targets.");
+        resume.SetResult();
+        TestAssert.Assert((await active).Succeeded && !File.Exists(pending), "Settled cleanup remained pending.");
         called.Clear();
         var successful = await ManagedComponentCleanup.RunAsync([
             ("smb", Step("smb")), ("nginx", Step("nginx")), ("frp", Step("frp")), ("mihomo", Step("mihomo"))
@@ -186,5 +213,24 @@ static class ManagedComponentCleanupChecks
         ], Path.Combine(root, "exception", "component-cleanup.json"), default);
         TestAssert.Assert(!exception.Succeeded && exception.Components[0].ProblemCode == "deployment.component_cleanup_failed",
             "Unexpected cleanup failure was treated as success or exposed exception details.");
+        var interrupted = Path.Combine(root, "exception", "pending-transaction.json");
+        TestAssert.Assert(File.Exists(interrupted), "Lost acknowledgement must block automatic retry.");
+        called.Clear();
+        try
+        {
+            await ManagedComponentCleanup.RunAsync([("frp", Step("frp"))],
+                Path.Combine(root, "exception", "component-cleanup.json"), default);
+            throw new InvalidOperationException("Interrupted cleanup was replayed.");
+        }
+        catch (IOException) { }
+        var invalidPath = Path.Combine(root, "unwritable", "receipt.json");
+        Directory.CreateDirectory(invalidPath);
+        try
+        {
+            await ManagedComponentCleanup.RunAsync([("frp", Step("frp"))], invalidPath, default);
+            throw new InvalidOperationException("Cleanup without a writable receipt was accepted.");
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        TestAssert.Assert(called.Count == 0, "Cleanup ran before a durable checkpoint.");
     }
 }

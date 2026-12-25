@@ -22,24 +22,62 @@ public static class ManagedComponentCleanup
         IEnumerable<(string Name, Func<CancellationToken, Task<string?>> Execute)> steps,
         string receiptPath, CancellationToken ct)
     {
+        ct.ThrowIfCancellationRequested();
+        var plan = steps.ToArray();
+        if (plan.Length == 0 || plan.Select(x => x.Name).Distinct(StringComparer.Ordinal).Count() != plan.Length)
+            throw new ArgumentException("Missing or duplicate cleanup steps.", nameof(steps));
+        var path = Path.GetFullPath(receiptPath);
+        var directory = new DirectoryInfo(Path.GetDirectoryName(path)!);
+        for (var item = directory; item != null; item = item.Parent)
+            if (item.LinkTarget != null || item.Exists && (item.Attributes & FileAttributes.ReparsePoint) != 0)
+                throw new IOException("Unsafe cleanup receipt directory.");
+        if (OperatingSystem.IsWindows()) directory.Create();
+        else Directory.CreateDirectory(directory.FullName, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        var transaction = Path.Combine(directory.FullName, "pending-transaction.json");
+        var operation = Guid.NewGuid();
         var results = new List<ComponentCleanupResult>();
-        foreach (var step in steps)
+        // The same exclusive marker guards concurrent calls, crashes and cleanup with a different selection.
+        // A stale success receipt is never sufficient evidence that this transaction finished.
+        WriteNew(transaction, new { OperationId = operation, Components = plan.Select(x => x.Name).ToArray() });
+        var receipt = new ComponentCleanupReceipt(false, []);
+        Publish(receipt);
+        foreach (var step in plan)
         {
+            ct.ThrowIfCancellationRequested();
             string? problem;
+            var uncertain = false;
             try { problem = await step.Execute(ct); }
-            catch (Exception) { problem = "deployment.component_cleanup_failed"; }
-            results.Add(new ComponentCleanupResult(step.Name, string.IsNullOrEmpty(problem), problem));
-            var receipt = new ComponentCleanupReceipt(results.All(x => x.Succeeded), results.ToArray());
-            var directory = Path.GetDirectoryName(Path.GetFullPath(receiptPath))!;
-            Directory.CreateDirectory(directory);
-            if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(directory, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
-            var temporary = receiptPath + ".new";
-            await File.WriteAllTextAsync(temporary, JsonSerializer.Serialize(receipt), ct);
-            if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(temporary, UnixFileMode.UserRead | UnixFileMode.UserWrite);
-            File.Move(temporary, receiptPath, overwrite: true);
-            if (!receipt.Succeeded) return receipt;
+            catch (Exception)
+            {
+                uncertain = true;
+                problem = "deployment.component_cleanup_failed";
+            }
+            var succeeded = string.IsNullOrEmpty(problem);
+            results.Add(new ComponentCleanupResult(step.Name, succeeded, problem));
+            receipt = new ComponentCleanupReceipt(succeeded && results.Count == plan.Length, results.ToArray());
+            // Complete the checkpoint even when cancellation races the native operation.
+            Publish(receipt);
+            if (uncertain) return receipt;
+            if (!succeeded) break;
         }
-        return new ComponentCleanupReceipt(true, results);
+        File.Delete(transaction);
+        return receipt;
+
+        void Publish(ComponentCleanupReceipt current)
+        {
+            var temporary = Path.Combine(directory.FullName, $".cleanup-{Guid.NewGuid():N}.tmp");
+            WriteNew(temporary, current);
+            File.Move(temporary, path, overwrite: true);
+        }
+
+        static void WriteNew<T>(string file, T value)
+        {
+            var options = new FileStreamOptions { Mode = FileMode.CreateNew, Access = FileAccess.Write, Share = FileShare.None };
+            if (!OperatingSystem.IsWindows()) options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
+            using var stream = new FileStream(file, options);
+            JsonSerializer.Serialize(stream, value);
+            stream.Flush(flushToDisk: true);
+        }
     }
 
     internal static bool ValidSelection(string? components)
