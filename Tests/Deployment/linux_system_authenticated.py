@@ -97,6 +97,11 @@ if sys.argv[3:] == ["--docker-handover"]:
     # Two test device identities for this account. No real Docker resource is a mutation target.
     missing = "rkabsent" + uuid.uuid4().hex
     invalid_action = "docker/container-changes/apply"
+    engine_path = "docker/engine-changes/"
+    restart = dict(action="restart", stopActivationSocket=False)
+    api(engine_path + "review", restart, expected=401)
+    api(engine_path + "apply", method="POST", expected=401)
+    api(engine_path + "operations/" + str(uuid.uuid4()), expected=401)
     creation = "docker/network-creations/"
     network_path = "docker/network-removals/"
     operation = network_path+"operations/"+str(uuid.uuid4())
@@ -117,6 +122,9 @@ if sys.argv[3:] == ["--docker-handover"]:
                     "components/sing-box/state")
 
     def denied_control():
+        api(engine_path + "review", restart, expected=403)
+        api(engine_path + "apply", dict(review=offered, confirmed=False), expected=403)
+        api(engine_receipt, expected=403)
         api("firewall/rules/preview", method="POST", expected=403)
         api("firewall/policy/preview", method="POST", expected=403)
         api("firewall/operations/" + str(uuid.uuid4()), expected=403)
@@ -131,6 +139,8 @@ if sys.argv[3:] == ["--docker-handover"]:
     outstanding = {"first": first}
     try:
         token = first["accessToken"]
+        offered = api(engine_path + "review", restart)
+        engine_receipt = engine_path + "operations/" + offered["operationId"]
         api("docker/containers/" + missing, expected=404)
         token = None
         second = sign_in("System acceptance")
@@ -203,6 +213,9 @@ if sys.argv[3:] == ["--docker-handover"]:
         revoked()
         print("PASS refreshed observer restricted and logout revoked native observation")
         token = second["accessToken"]
+        fresh = api(engine_path + "review", restart)
+        assert fresh["revision"] == offered["revision"] and fresh["operationId"] != offered["operationId"]
+        api(engine_receipt, expected=404)
         api(operation, expected=404)
         api("docker/volume-changes/operations/"+str(uuid.uuid4()), expected=404)
         api("docker/image-removals/operations/"+str(uuid.uuid4()), expected=404)
@@ -217,6 +230,9 @@ if sys.argv[3:] == ["--docker-handover"]:
         revoked()
         print("PASS logout of both sessions revoked", len(observations), "observation routes")
         api("docker/containers/" + missing, expected=(401, 403))
+        api(engine_path + "review", restart, expected=(401, 403))
+        api(engine_receipt, expected=(401, 403))
+        print("PASS engine reviews and receipt scope across control transfer, refresh and logout")
         print("PASS active controller reached Docker inspect, logout revoked management")
     finally:
         for item in outstanding.values():

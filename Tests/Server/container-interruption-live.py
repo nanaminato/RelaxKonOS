@@ -96,6 +96,13 @@ def check_disabled_blocked():
                 process.wait(timeout=8)
 
 
+def login_as(device):
+    global token
+    token = None
+    token = api('auth/login', dict(identifier='rktest', password=password, clientPlatform='linux',
+                                   deviceName=device, clientVersion='1.0'))['tokens']['accessToken']
+
+
 def launch(enabled=True):
     global token
     token = None
@@ -107,8 +114,7 @@ def launch(enabled=True):
             break
         except OSError:
             time.sleep(.15)
-    token = api('auth/login', dict(identifier='rktest', password=password, clientPlatform='linux',
-                                   deviceName='Container recovery', clientVersion='1.0'))['tokens']['accessToken']
+    login_as('Container recovery')
     return process
 
 
@@ -731,7 +737,7 @@ def engine_lifecycle():
         output = subprocess.check_output(['systemctl', 'show', name, '--all', '-p', fields], text=True)
         return dict(line.split('=', 1) for line in output.splitlines())
 
-    global core
+    global core, token
     path = 'docker/engine-changes/'
 
     def prepare(action, expected=200):
@@ -764,6 +770,24 @@ def engine_lifecycle():
     api(path+'review', dict(action='stop', stopActivationSocket=False), expected=400)
     api(path+'review', dict(action='restart', stopActivationSocket=True), expected=400)
     prepare('start', expected=409)
+    # Exercise confirmed submissions only against the isolated service. Control transfer
+    # must revoke the previous session without transferring its unused authorization.
+    previous = token
+    offered = prepare('restart')
+    submission = dict(review=offered, confirmed=True)
+    query = path+'operations/'+offered['operationId']
+    login_as('Engine handover')
+    next_controller = token
+    token = previous
+    prepare('restart', expected=403)
+    api(path+'apply', submission, expected=403)
+    api(query, expected=403)
+    token = next_controller
+    assert prepare('restart')['revision'] == offered['revision']
+    api(path+'apply', submission, expected=409)
+    api(query, expected=404)
+    assert running() == first and unit('docker.socket') == activation
+    print('PASS control transfer denied former controller and rejected inherited review without restart or receipt')
     stale = prepare('stop')
     api(path+'apply', dict(review=stale, confirmed=False), expected=400)
     api(path+'apply', dict(review=dict(stale, change=dict(action='restart', stopActivationSocket=False)), confirmed=True), expected=409)
@@ -804,6 +828,10 @@ def engine_lifecycle():
     db.close()
     check_disabled_blocked()
     core = launch()
+    api(query, expected=403)
+    api(path+'apply', original, expected=403)
+    assert running() == second and purge_status() != 0
+    login_as('Engine handover')
     receipt = api(query)
     assert receipt['success'] and receipt['phase'] == 'verified' and receipt['operationId'] == proof['operationId']
     assert api(path+'apply', original) == receipt and running() == second and purge_status() == 0
