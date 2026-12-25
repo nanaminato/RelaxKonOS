@@ -63,13 +63,13 @@ public sealed class DockerEngineProxyConfigurator(IPrivilegedOperationTransport 
     /// <summary>
     /// Docker Desktop owns the daemon inside its own VM and ignores <c>daemon.json</c>, so the only
     /// supported route is its per-user settings file. Docker Desktop rewrites that file while
-    /// shutting down, so it is stopped first and started again afterwards; when the Server cannot
-    /// drive the desktop application, the write still lands and the operator restarts it.
+    /// shutting down. Stop before writing, then require the same file contents and restart.
     /// </summary>
     private async Task<DockerEngineProxyApplyResult> ApplyDockerDesktopAsync(bool enabled, DockerProxyResolution resolution, CancellationToken cancellationToken)
     {
         var path = DockerDesktopProxySettings.ResolveSettingsPath();
-        if (path is null) return new DockerEngineProxyApplyResult(false, DockerProxyProblem.DesktopSettingsNotFound);
+        if (path is null || DockerDesktopProxySettings.Revision(path) is not { } revision)
+            return new DockerEngineProxyApplyResult(false, DockerProxyProblem.DesktopSettingsNotFound);
 
         if (!await DockerDesktopProxySettings.RunDesktopCommandAsync("stop", TimeSpan.FromMinutes(2), cancellationToken))
             return new DockerEngineProxyApplyResult(false, DockerProxyProblem.DesktopStopFailed);
@@ -77,17 +77,19 @@ public sealed class DockerEngineProxyConfigurator(IPrivilegedOperationTransport 
         var started = false;
         try
         {
-            if (!DockerDesktopProxySettings.TryWrite(path, resolution.HttpProxy, resolution.HttpsProxy, resolution.NoProxy, enabled, out var problemCode))
+            if (DockerDesktopProxySettings.ResolveSettingsPath() != path)
+                return new(false, DockerProxyProblem.DesktopSettingsUnreadable);
+            if (!DockerDesktopProxySettings.TryWrite(path, revision, resolution.HttpProxy, resolution.HttpsProxy, resolution.NoProxy, enabled, out var problemCode))
                 return new DockerEngineProxyApplyResult(false, problemCode);
 
             // Read the file back rather than trusting the write: Docker Desktop can present a locked or
             // replaced file, and a proxy that silently failed to stick would otherwise be reported as
             // installed until the operator noticed the daemon was still using the old upstream.
             if (DockerDesktopProxySettings.TryRead(path) is not { } stored) return new DockerEngineProxyApplyResult(false, DockerProxyProblem.DesktopSettingsUnreadable);
-            var http = string.Equals(stored.Mode, DockerDesktopProxySettings.ManualMode, StringComparison.OrdinalIgnoreCase)
-                ? stored.HttpProxy.Trim()
-                : string.Empty;
-            if (enabled && !string.Equals(http, resolution.HttpProxy, StringComparison.OrdinalIgnoreCase))
+            if (stored.Mode != (enabled ? DockerDesktopProxySettings.ManualMode : DockerDesktopProxySettings.SystemMode)
+                || stored.HttpProxy != (enabled ? resolution.HttpProxy : string.Empty)
+                || stored.HttpsProxy != (enabled ? resolution.HttpsProxy : string.Empty)
+                || stored.NoProxy != (enabled ? resolution.NoProxy : string.Empty))
                 return new DockerEngineProxyApplyResult(false, DockerProxyProblem.DesktopSettingsNotApplied);
 
             started = await DockerDesktopProxySettings.RunDesktopCommandAsync("start", TimeSpan.FromMinutes(3), cancellationToken);

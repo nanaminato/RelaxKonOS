@@ -243,6 +243,34 @@ internal static async Task VerifyDockerProxyAsync(string root)
     TestAssert.Assert(DockerDesktopProxySettings.TryRead(Path.Combine(root, "absent-settings.json")) is null,
         "A missing Docker Desktop settings file was reported as a configured proxy.");
 
+    var profile = Path.Combine(root, "isolated-profile");
+    var profileDir = Directory.CreateDirectory(Path.Combine(profile, "Docker")).FullName;
+    var target = Path.Combine(profileDir, "settings-store.json");
+    TestAssert.Assert(DockerDesktopProxySettings.ResolveProfile(profile) == null, "A missing Desktop file was treated as writable.");
+    File.Copy(desktopPath, target);
+    var observed = DockerDesktopProxySettings.Revision(target)!;
+    TestAssert.Assert(observed is { Length: 64 } && DockerDesktopProxySettings.ResolveProfile(profile) == target,
+        "The one local Desktop document was not selected.");
+    var other = Path.Combine(profileDir, "settings.json");
+    File.Copy(target, other);
+    TestAssert.Assert(DockerDesktopProxySettings.ResolveProfile(profile) == null, "A timestamp decided between two Desktop files.");
+    File.Delete(other);
+    await File.AppendAllTextAsync(target, " ");
+    var changed = await File.ReadAllTextAsync(target);
+    TestAssert.Assert(!DockerDesktopProxySettings.TryWrite(target, observed, "http://test", "http://test", "", true, out _)
+        && await File.ReadAllTextAsync(target) == changed, "A racing Desktop edit was overwritten.");
+    TestAssert.Assert(DockerDesktopProxySettings.TryWrite(target, DockerDesktopProxySettings.Revision(target)!,
+        "http://test", "http://tls", "localhost", true, out _)
+        && DockerDesktopProxySettings.TryRead(target) is { HttpProxy: "http://test", HttpsProxy: "http://tls", NoProxy: "localhost" }
+        && System.Text.Json.Nodes.JsonNode.Parse(await File.ReadAllTextAsync(target))!["Unrelated"]!.GetValue<int>() == 7,
+        "The conditional Desktop proxy update failed or changed an unowned key.");
+    foreach (var invalid in new[] { """{"ProxyHTTPMode":"manual","ProxyHTTPMode":"system"}""",
+                 """{"OverrideProxyHTTP":false}""", "[]", "" })
+    {
+        await File.WriteAllTextAsync(target, invalid);
+        TestAssert.Assert(DockerDesktopProxySettings.ResolveProfile(profile) == null, "Ambiguous Desktop settings were accepted.");
+    }
+
     // Docker Desktop always reports its own internal relay, so a non-empty daemon proxy proves only
     // that the relay exists. The stored upstream is the only value that can confirm this layer.
     var desktopDaemon = DispatchProxy.Create<IDockerEngineService, StubDockerEngine>();

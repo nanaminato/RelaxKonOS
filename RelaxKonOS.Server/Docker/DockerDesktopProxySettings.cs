@@ -1,6 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using Microsoft.Win32;
+using System.Security.Cryptography;
 using RelaxKonOS.Protocol.Docker;
 using RelaxKonOS.ServerModule.Docker.Contracts;
 
@@ -23,95 +23,72 @@ internal static class DockerDesktopProxySettings
     internal const string ManualMode = "manual";
     internal const string SystemMode = "system";
 
-    /// <summary>
-    /// Finds the settings file of the Docker Desktop installation in use. The Server may run as a
-    /// service account, so the interactive user's profile is resolved from the machine profile list
-    /// when the process's own profile has no Docker Desktop file.
-    /// </summary>
+    // Session zero and another user's roaming profile are never Desktop management targets.
     internal static string? ResolveSettingsPath()
     {
-        var candidates = new List<string>();
-        var current = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
-        if (!string.IsNullOrWhiteSpace(current))
-            candidates.AddRange(FileNames.Select(name => Path.Combine(current, "Docker", name)));
-        candidates.AddRange(InteractiveUserCandidates());
-
-        var existing = candidates.Where(File.Exists)
-            .Distinct(StringComparer.OrdinalIgnoreCase)
-            .OrderByDescending(SafeLastWriteTime)
-            .ToArray();
-        if (existing.Length > 0) return existing[0];
-
-        // No installation was found, but a Docker Desktop install may still be pending. Only the
-        // process's own profile is a safe guess; a profile we do not own must never be created.
-        var primary = string.IsNullOrWhiteSpace(current) ? null : Path.Combine(current, "Docker", FileNames[0]);
-        return primary is not null && Directory.Exists(Path.GetDirectoryName(primary)) ? primary : null;
+        if (!OperatingSystem.IsWindows() || !Environment.UserInteractive) return null;
+        using var self = System.Diagnostics.Process.GetCurrentProcess();
+        return self.SessionId > 0
+            ? ResolveProfile(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData))
+            : null;
     }
 
-    private static IEnumerable<string> InteractiveUserCandidates()
+    internal static string? ResolveProfile(string directory)
     {
-        foreach (var profile in ReadProfileImagePaths())
-            foreach (var name in FileNames)
-            {
-                // A profile path the process cannot combine is skipped rather than aborting the
-                // whole probe; one malformed entry must not hide a usable installation.
-                string? candidate = null;
-                try { candidate = Path.Combine(profile, "AppData", "Roaming", "Docker", name); }
-                catch (ArgumentException) { /* A malformed profile path is not a candidate. */ }
-                if (candidate is not null) yield return candidate;
-            }
-    }
-
-    /// <summary>
-    /// Profiles of interactive users, read from the machine's profile list. The Server may run as a
-    /// service account whose own profile holds no Docker Desktop settings, so the installation of
-    /// the signed-in operator has to be located through this list instead.
-    /// </summary>
-    private static string[] ReadProfileImagePaths()
-    {
-        // The analyzer cannot see that Registry is Windows-only, and this assembly also runs on
-        // Linux, so the platform check has to be explicit here rather than in the caller.
-        if (!OperatingSystem.IsWindows()) return [];
+        if (!Path.IsPathFullyQualified(directory)) return null;
         try
         {
-            using var key = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList");
-            if (key is null) return [];
-            // An explicit loop rather than a query: the platform analyzer loses the Windows guard
-            // once the body is captured in a lambda, and would flag the registry access.
-            var names = key.GetSubKeyNames();
-            var paths = new List<string>(names.Length);
-            foreach (var name in names)
-            {
-                using var profile = key.OpenSubKey(name);
-                if (profile?.GetValue("ProfileImagePath") is string path && path.Length > 0) paths.Add(path);
-            }
-            return [.. paths];
+            var root = Path.Combine(directory, "Docker");
+            var matches = Directory.EnumerateFileSystemEntries(root)
+                .Where(file => FileNames.Contains(Path.GetFileName(file), StringComparer.OrdinalIgnoreCase)).Take(2).ToArray();
+            return matches.Length == 1 && ReadImage(matches[0]) != null ? matches[0] : null;
         }
-        catch (System.Security.SecurityException) { return []; }
-        catch (UnauthorizedAccessException) { return []; }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException) { return null; }
     }
 
-    private static DateTime SafeLastWriteTime(string path)
+    private sealed record SettingsImage(string Revision, JsonObject Document);
+
+    private static SettingsImage? ReadImage(string path)
     {
-        try { return File.GetLastWriteTimeUtc(path); }
-        catch (IOException) { return DateTime.MinValue; }
-        catch (UnauthorizedAccessException) { return DateTime.MinValue; }
+        if (!Path.IsPathFullyQualified(path)) return null;
+        var file = new FileInfo(path);
+        for (var folder = file.Directory; folder != null; folder = folder.Parent)
+            if (!folder.Exists || folder.Attributes.HasFlag(FileAttributes.ReparsePoint)) return null;
+        if (!file.Exists || file.Attributes.HasFlag(FileAttributes.ReparsePoint) || file.Length is <= 0 or > 1048576)
+            return null;
+        using var input = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+        if (input.Length is <= 0 or > 1048576) return null;
+        var bytes = new byte[input.Length];
+        input.ReadExactly(bytes);
+        var content = JsonNode.Parse(bytes, documentOptions: new JsonDocumentOptions { AllowDuplicateProperties = false });
+        if (content is not JsonObject document) return null;
+        foreach (var key in new[] { ProxyModeKey, HttpProxyKey, HttpsProxyKey, ExcludeKey })
+            if (document.TryGetPropertyValue(key, out var value) && value?.GetValueKind() != JsonValueKind.String) return null;
+        return new(Convert.ToHexString(SHA256.HashData(bytes)), document);
+    }
+
+    internal static string? Revision(string path)
+    {
+        try { return ReadImage(path)?.Revision; }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException) { return null; }
     }
 
     /// <summary>
     /// Writes the proxy the daemon should use. A file that cannot be parsed is left untouched:
     /// overwriting it would destroy settings this feature does not understand.
     /// </summary>
-    internal static bool TryWrite(string path, string httpProxy, string httpsProxy, string noProxy, bool enabled, out string problemCode)
+    internal static bool TryWrite(string path, string revision, string httpProxy, string httpsProxy, string noProxy, bool enabled, out string problemCode)
     {
         problemCode = string.Empty;
         JsonObject document;
         try
         {
-            var content = File.Exists(path) ? File.ReadAllText(path) : "{}";
-            document = string.IsNullOrWhiteSpace(content)
-                ? new JsonObject()
-                : JsonNode.Parse(content) as JsonObject ?? throw new JsonException();
+            if (ReadImage(path) is not { } image || image.Revision != revision)
+            {
+                problemCode = DockerProxyProblem.DesktopSettingsUnreadable;
+                return false;
+            }
+            document = image.Document;
         }
         catch (JsonException) { problemCode = DockerProxyProblem.DesktopSettingsInvalid; return false; }
         catch (IOException) { problemCode = DockerProxyProblem.DesktopSettingsUnreadable; return false; }
@@ -136,16 +113,24 @@ internal static class DockerDesktopProxySettings
         }
 
         var temporary = path + ".relaxkonos-" + Guid.NewGuid().ToString("N");
+        var created = false;
         try
         {
-            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-            File.WriteAllText(temporary, document.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
-            File.Move(temporary, path, overwrite: true);
+            var bytes = JsonSerializer.SerializeToUtf8Bytes(document, new JsonSerializerOptions { WriteIndented = true });
+            if (bytes.Length > 1048576) { problemCode = DockerProxyProblem.DesktopSettingsInvalid; return false; }
+            using (var output = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            {
+                created = true;
+                output.Write(bytes);
+                output.Flush(true);
+            }
+            if (Revision(path) != revision) { problemCode = DockerProxyProblem.DesktopSettingsLocked; return false; }
+            File.Replace(temporary, path, null);
             return true;
         }
         catch (IOException) { problemCode = DockerProxyProblem.DesktopSettingsLocked; return false; }
         catch (UnauthorizedAccessException) { problemCode = DockerProxyProblem.DesktopSettingsDenied; return false; }
-        finally { if (File.Exists(temporary)) TryDelete(temporary); }
+        finally { if (created && File.Exists(temporary)) TryDelete(temporary); }
     }
 
     /// <summary>
@@ -157,9 +142,8 @@ internal static class DockerDesktopProxySettings
     {
         try
         {
-            if (!File.Exists(path)) return null;
-            var content = File.ReadAllText(path);
-            if (string.IsNullOrWhiteSpace(content) || JsonNode.Parse(content) is not JsonObject document) return null;
+            if (ReadImage(path) is not { } image) return null;
+            var document = image.Document;
             return new DockerDesktopProxyDto(
                 ReadString(document, ProxyModeKey),
                 ReadString(document, HttpProxyKey),
