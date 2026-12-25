@@ -38,6 +38,40 @@ class DockerResourceViewModelTest {
         gateway.onDockerNetworks = { ApiResult.Success(emptyList()) }
         gateway.onDockerVolumes = { ApiResult.Success(emptyList()) }
     }
+    @Test fun archivePickerCannotFollowRefreshReselectionOrLogout() = runTest {
+        val file = DockerImageArchive.read(exportedImageFixture().inputStream())
+        val image = DockerImage(file.imageId, "demo", "test", "1MB", "today")
+        val other = image.copy(id = file.digest)
+        gateway.onDockerImages = { ApiResult.Success(listOf(image, other)) }
+        login(); runCurrent(); model.refresh(); advanceUntilIdle()
+        model.select(DockerResourceKind.Images, file.imageId); advanceUntilIdle()
+        val original = model.state
+        var calls = 0
+        gateway.onDockerExport = { calls++; ApiResult.Success(file) }
+        assertSame(file, model.exportSelected(original))
+        model.select(DockerResourceKind.Images, other.id); advanceUntilIdle()
+        model.select(DockerResourceKind.Images, file.imageId); advanceUntilIdle()
+        assertNull(model.exportSelected(original))
+        assertEquals(1, calls)
+        model.reviewArchive(original, file); advanceUntilIdle()
+        assertNull(model.confirmation)
+        gateway.onDockerExport = { model.refresh(); ApiResult.Success(file) }
+        assertNull(model.exportSelected(model.state))
+        advanceUntilIdle()
+        val current = model.state
+        model.reviewArchive(current, file); advanceUntilIdle()
+        val review = requireNotNull(model.confirmation)
+        assertSame(file, review.change.archive)
+        assertTrue(review.change.review is DockerImportReview)
+        model.withdrawReview(current.owner)
+        model.change(review); advanceUntilIdle()
+        assertTrue(model.state.pending.isEmpty())
+        val signedIn = model.state
+        session.clearSession()
+        assertFalse(model.archiveCurrent(signedIn))
+        model.reviewArchive(signedIn, file); advanceUntilIdle()
+        assertNull(model.confirmation)
+    }
     @After fun cleanup() { store.clear(); Dispatchers.resetMain() }
     private suspend fun login() {
         gateway.onLogin = { _, _, _ -> ApiResult.Success(loginSession().let {

@@ -128,6 +128,13 @@
     <string name="docker_resources_pending">A Docker write has an unknown result. Review current facts and explicitly accept them before another write. No request is replayed.</string>
     <string name="docker_resources_pids">PID limit (optional)</string>
     <string name="docker_resources_ports">Port bindings (host:container)</string>
+    <string name="docker_archive_export">Export image</string>
+    <string name="docker_archive_upload">Upload for review</string>
+    <string name="docker_archive_consent">Send the full archive to server %1$s for review? Layers and settings may contain secrets. Import requires a separate confirmation.\n\n%2$d bytes · %3$d layers\nImage ID\n%4$s\nArchive digest\n%5$s</string>
+    <string name="docker_archive_disclose">Export this untagged image to a trusted location. Layers and settings may contain secrets.\n\n%1$s</string>
+    <string name="docker_archive_review">Import %1$d layers without tags.\nArchive digest\n%2$s\nReview expires %3$s</string>
+    <string name="docker_archive_error">Transfer failed. Use an untagged RelaxKonOS tar up to 16 MiB and check permissions.</string>
+    <string name="docker_archive_saved">Image archive saved</string>
     <string name="docker_resources_import">Import image</string>
     <string name="docker_resources_pull">Pull image</string>
     <string name="docker_resources_references">Referenced by: %1$s</string>

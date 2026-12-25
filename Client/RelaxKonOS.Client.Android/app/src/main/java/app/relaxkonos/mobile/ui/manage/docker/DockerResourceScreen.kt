@@ -112,6 +112,9 @@ private class ResourceLeaveReview(val editor: Any, val draft: DockerResourceDraf
             key(observationEpoch, draftEditor) {
                 if (owner.privilegedOperations) OutlinedButton(enabled = ready && draft == null, onClick = { openEditor(DockerResourceDraft(create, driver = if (kind == DockerResourceKind.Networks) "bridge" else "local")) }) { Text(resourceActionLabel(create)) }
             }
+            if (kind == DockerResourceKind.Images && active && ready && draft == null && confirmation == null) {
+                key(owner, state.feedbackVersion, draftEditor) { DockerArchiveActions(model, state) }
+            }
             val rows = when (kind) {
                 DockerResourceKind.Containers -> facts.containers.orEmpty().map { Triple(it.id, it.names, "${it.image} · ${dockerContainerStatus(it.state, it.status)}") }
                 DockerResourceKind.Images -> facts.images.orEmpty().map { Triple(it.id, "${it.repository}:${it.tag}", "${it.id} · ${it.size} · ${it.createdSince}") }
@@ -194,11 +197,15 @@ private class ResourceLeaveReview(val editor: Any, val draft: DockerResourceDraf
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     val name = frozen.target?.container?.name ?: frozen.target?.network?.name ?: (change.review as? DockerImageRemovalReview)?.reference
-                    Text(name ?: change.container?.name ?: change.target ?: change.value.orEmpty(),
+                    Text(name ?: change.archive?.imageId ?: change.container?.name ?: change.target ?: change.value.orEmpty(),
                         style = MaterialTheme.typography.titleMedium)
                     change.review?.let { review ->
                         Text(stringResource(R.string.docker_resources_revision, review.revision.take(12), review.operationId),
                             style = MaterialTheme.typography.bodySmall)
+                    }
+                    (change.review as? DockerImportReview)?.let { proof ->
+                        Text(stringResource(R.string.docker_archive_review, proof.layerCount, proof.archiveDigest,
+                            java.text.DateFormat.getDateTimeInstance().format(java.util.Date(proof.expiresAt * 1000))))
                     }
                     if (change.action == DockerResourceAction.RenameContainer)
                         Text(stringResource(R.string.docker_resources_new_name, change.value.orEmpty()))

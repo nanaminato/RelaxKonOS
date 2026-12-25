@@ -19,6 +19,23 @@ internal class ResourceConfirmation(val owner: SessionState.Active, val facts: D
 internal class DockerResourceViewModel(private val session: AuthSession, private val resources: DockerResourceRepository, private val gate: DockerMutationGate) : ViewModel() {
     private var reviewGeneration = 0
     var confirmation by mutableStateOf<ResourceConfirmation?>(null); private set
+    // Bind a picker to a single rendered snapshot, even if a later selection has the same image ID.
+    fun archiveCurrent(snapshot: DockerResourceState) = state === snapshot && session.state.value === snapshot.owner &&
+        snapshot.owner?.privilegedOperations == true && snapshot.facts?.status?.available == true &&
+        !snapshot.busy && snapshot.pending.isEmpty() && snapshot.blocked == null && confirmation == null
+
+    suspend fun exportSelected(snapshot: DockerResourceState): DockerImageArchive? {
+        if (!archiveCurrent(snapshot)) return null
+        val id = snapshot.target?.takeIf { it.kind == DockerResourceKind.Images }?.id ?: return null
+        if (snapshot.facts?.images?.none { it.id == id } != false) return null
+        val result = resources.export(requireNotNull(snapshot.owner), id)
+        return (result as? ApiResult.Success)?.value?.takeIf { archiveCurrent(snapshot) && it.imageId == id }
+    }
+
+    fun reviewArchive(snapshot: DockerResourceState, archive: DockerImageArchive) {
+        if (archiveCurrent(snapshot)) requestChange(requireNotNull(snapshot.owner), requireNotNull(snapshot.facts), null,
+            DockerResourceChange(DockerResourceAction.ImportImage, archive = archive))
+    }
     fun dismissConfirmation(review: ResourceConfirmation) {
         if (confirmation === review) confirmation = null
     }

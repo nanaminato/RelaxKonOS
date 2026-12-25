@@ -128,6 +128,13 @@
     <string name="docker_resources_pending">Docker 写入结果未知。请核对当前事实并明确采纳后再写入；不会重放请求。</string>
     <string name="docker_resources_pids">PID 数量限制（可选）</string>
     <string name="docker_resources_ports">端口映射（主机:容器）</string>
+    <string name="docker_archive_export">导出镜像</string>
+    <string name="docker_archive_upload">上传并评审</string>
+    <string name="docker_archive_consent">将完整归档上传到服务器 %1$s 进行评审？镜像层和配置可能包含密钥。导入还需单独确认。\n\n%2$d 字节 · %3$d 层\n镜像 ID\n%4$s\n归档摘要\n%5$s</string>
+    <string name="docker_archive_disclose">请将此无标签镜像保存到可信位置。镜像层和配置可能包含密钥。\n\n%1$s</string>
+    <string name="docker_archive_review">导入 %1$d 层，不写入标签。\n归档摘要\n%2$s\n评审有效期至 %3$s</string>
+    <string name="docker_archive_error">传输失败。请使用不超过 16 MiB 的 RelaxKonOS 无标签 tar，并检查访问权限。</string>
+    <string name="docker_archive_saved">镜像归档已保存</string>
     <string name="docker_resources_import">导入镜像</string>
     <string name="docker_resources_pull">拉取镜像</string>
     <string name="docker_resources_references">引用容器：%1$s</string>
