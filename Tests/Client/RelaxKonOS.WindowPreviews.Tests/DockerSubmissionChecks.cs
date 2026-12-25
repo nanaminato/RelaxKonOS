@@ -161,7 +161,19 @@ internal static class DockerSubmissionChecks
         actions.SelectedNetwork = new(networkId, "standalone", "bridge", "local");
         Check(actions.DeleteNetworkCommand.CanExecute(null), "A full standalone identity should be reviewable.");
         actions.DeleteNetworkCommand.ExecuteAsync(null).GetAwaiter().GetResult();
-        Check(warning.Contains("standalone") && warning.Contains(networkId), "Network confirmation must identify the exact target.");
+        Check(warning.Contains("standalone") && warning.Contains(networkId) && warning.Contains(stub.NetworkProof!.OperationId.ToString())
+            && stub.NetworkApplies == 0, "Network confirmation must identify the exact target and review before cancellation.");
+        actions.RequestDeletionConfirmationAsync = _ =>
+        {
+            actions.SelectedNetwork = new(new string('b', 64), "standalone", "bridge", "local");
+            return Task.FromResult(true);
+        };
+        actions.DeleteNetworkCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+        Check(stub.NetworkApplies == 0, "A replacement network inherited an earlier approval.");
+        actions.RequestDeletionConfirmationAsync = _ => Task.FromResult(true);
+        actions.DeleteNetworkCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+        Check(stub.NetworkApplies == 1 && stub.NetworkLookups == 1, "Network timeout must only query the approved operation.");
+        actions.RequestDeletionConfirmationAsync = message => { warning = message; return Task.FromResult(false); };
         actions.SelectedNetwork = stub.Networks[1];
         stub.FailInventory = true;
         actions.RefreshCommand.ExecuteAsync(null).GetAwaiter().GetResult();
@@ -430,6 +442,8 @@ public class DockerSubmissionStub : DispatchProxy
     public List<string> Inspected = [];
     public IReadOnlyList<DockerContainerDto> Inventory = [];
     public IReadOnlyList<DockerImageDto> Images = [];
+    public int NetworkApplies, NetworkLookups;
+    public DockerChangeReview<DockerNetworkRemoval>? NetworkProof;
     public IReadOnlyList<DockerNetworkDto> Networks = [];
     public IReadOnlyList<DockerVolumeDto> Volumes = [];
     public Func<string, Task<IReadOnlyList<DockerStackOperationDto>>> History =
@@ -459,6 +473,24 @@ public class DockerSubmissionStub : DispatchProxy
         {
             StackConfirmations.Add(((DockerStackActionRequest)args![2]!).Confirmed);
             return StackAction((string)args[0]!, (DockerStackOperationKind)args[1]!, (string)args[3]!);
+        }
+        if (method.Name == "ReviewNetworkRemovalAsync")
+            return Task.FromResult(NetworkProof = new DockerChangeReview<DockerNetworkRemoval>(
+                Guid.NewGuid(), (DockerNetworkRemoval)args![0]!, new string('B', 64),
+                DateTimeOffset.UtcNow.AddMinutes(5).ToUnixTimeSeconds(), new string('C', 64)));
+        if (method.Name == "ApplyNetworkRemovalAsync")
+        {
+            NetworkApplies++;
+            var commit = (DockerChangeCommit<DockerNetworkRemoval>)args![0]!;
+            if (!commit.Confirmed || commit.Review != NetworkProof) throw new InvalidOperationException("Network approval changed.");
+            throw new TimeoutException();
+        }
+        if (method.Name == "GetNetworkOperationAsync")
+        {
+            NetworkLookups++;
+            var id = (Guid)args![0]!;
+            if (id != NetworkProof?.OperationId) throw new InvalidOperationException("Network lookup changed.");
+            return Task.FromResult(new DockerChangeReceipt(id, "verified", true, ""));
         }
         if (method.Name == "ReviewContainerChangeAsync")
             return Task.FromResult(new DockerChangeReview<DockerContainerChange>(Guid.NewGuid(), (DockerContainerChange)args![0]!,

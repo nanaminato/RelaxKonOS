@@ -176,8 +176,15 @@ internal sealed class ServerDockerResourcesCapability(AppId appId, IAppPermissio
     public Task<DockerVolumeDetailsDto?> GetVolumeAsync(string name, CancellationToken cancellationToken) =>
         ExecuteAsync(() => client.GetVolumeAsync(name, cancellationToken), CoreAppPermissions.ServerDockerRead, cancellationToken);
 
-    public Task<DockerOperationResult> DeleteNetworkAsync(string id, bool confirmed, CancellationToken cancellationToken) =>
-        ExecuteAsync(() => client.DeleteNetworkAsync(id, confirmed, cancellationToken), CoreAppPermissions.ServerDockerManage, cancellationToken);
+    public Task<DockerChangeReview<DockerNetworkRemoval>> ReviewNetworkRemovalAsync(DockerNetworkRemoval request, CancellationToken cancellationToken) =>
+        ExecuteAsync(() => client.ReviewNetworkRemovalAsync(request, cancellationToken), CoreAppPermissions.ServerDockerManage, cancellationToken);
+
+    public Task<DockerChangeReceipt> ApplyNetworkRemovalAsync(DockerChangeCommit<DockerNetworkRemoval> request, CancellationToken cancellationToken) =>
+        ExecuteAsync(() => client.ApplyNetworkRemovalAsync(request, cancellationToken), CoreAppPermissions.ServerDockerManage, cancellationToken);
+
+    public Task<DockerChangeReceipt> GetNetworkOperationAsync(Guid operationId, CancellationToken cancellationToken) =>
+        ExecuteAsync(() => client.GetNetworkOperationAsync(operationId, cancellationToken), CoreAppPermissions.ServerDockerManage, cancellationToken);
+
 
     public Task<DockerOperationResult> DeleteVolumeAsync(string name, bool confirmed, CancellationToken cancellationToken) =>
         ExecuteAsync(() => client.DeleteVolumeAsync(name, confirmed, cancellationToken), CoreAppPermissions.ServerDockerManage, cancellationToken);

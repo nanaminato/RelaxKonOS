@@ -597,17 +597,22 @@ public sealed partial class DockerManagerViewModel(IServerDockerResources resour
         }
     }
 
-    private async Task<DockerOperationResult> CommitContainerAsync(DockerChangeReview<DockerContainerChange> review)
+    private Task<DockerOperationResult> CommitContainerAsync(DockerChangeReview<DockerContainerChange> review) =>
+        CommitReviewedAsync(() => resources.ApplyContainerChangeAsync(new(review, true)),
+            () => resources.GetContainerOperationAsync(review.OperationId));
+
+    private static async Task<DockerOperationResult> CommitReviewedAsync(
+        Func<Task<DockerChangeReceipt>> apply, Func<Task<DockerChangeReceipt>> lookup)
     {
         DockerChangeReceipt? receipt = null;
-        try { receipt = await resources.ApplyContainerChangeAsync(new(review, true)); }
+        try { receipt = await apply(); }
         catch (Exception error) when (error is System.Net.Http.HttpRequestException or TimeoutException or TaskCanceledException
             or DockerStackRequestException { ProblemCode: "docker.operation_unavailable" })
         {
             // The Engine may have accepted the request. Only query the original operation.
         }
-        if (receipt is null or { Phase: "reconcile" })
-            receipt = await resources.GetContainerOperationAsync(review.OperationId);
+        if (receipt is null or { Phase: "reconcile" or "dispatching" })
+            receipt = await lookup();
         return new(receipt.Success, receipt.ProblemCode);
     }
 
@@ -979,15 +984,33 @@ public sealed partial class DockerManagerViewModel(IServerDockerResources resour
                 : text.Ref("docker.network.create_failed", ProblemText(result.ProblemCode)));
     [RelayCommand(CanExecute = nameof(CanDeleteNetwork))] private async Task DeleteNetworkAsync()
     {
-        var network = SelectedNetwork; if (network is null) return;
-        if (!await ConfirmDeletionAsync(text.Format("docker.network.delete_confirmation", $"{network.Name} ({network.Id})")) || SelectedNetwork != network || !CanDeleteNetwork) return;
+        var network = SelectedNetwork;
+        if (network == null || !CanDeleteNetwork) return;
+        var change = new DockerNetworkRemoval(network.Id, network.Name, network.Driver, network.Scope);
+        bool Current() => ReferenceEquals(network, SelectedNetwork) && CanDeleteNetwork;
+        DockerChangeReview<DockerNetworkRemoval> review;
+        try
+        {
+            review = await resources.ReviewNetworkRemovalAsync(change);
+            if (!Current() || review.Change != change || review.Revision is not { Length: 64 }) return;
+            var message = text.Format("docker.network.delete_confirmation", $"{network.Name} ({network.Id})")
+                + "\n" + text.Format("docker.container.review", review.Revision[..12], review.OperationId);
+            if (!await ConfirmDeletionAsync(message) || !Current()) return;
+        }
+        catch (Exception error)
+        {
+            StatusText = text.Ref("docker.status.failed", error.Message);
+            await ShowErrorAsync(StatusText);
+            return;
+        }
         await RunOperationAsync(
-            () => resources.DeleteNetworkAsync(network.Id, true),
+            () => CommitReviewedAsync(() => resources.ApplyNetworkRemovalAsync(new(review, true)),
+                () => resources.GetNetworkOperationAsync(review.OperationId)),
             result => result.Success ? text.Ref("docker.network.deleted", network.Name) : text.Ref("docker.network.delete_failed", ProblemText(result.ProblemCode)),
             operationName: text.Format("docker.operation.delete_network", network.Name));
     }
-    private bool CanDeleteNetwork => SelectedNetwork is { Id.Length: 64 } network &&
-        network.Id.All(char.IsAsciiHexDigitLower) && network.Name is not ("bridge" or "host" or "none") &&
+    private bool CanDeleteNetwork => SelectedNetwork is { Id.Length: 64, Scope: "local" } network &&
+        network.Id.All(char.IsAsciiHexDigitLower) && network.Name is not ("bridge" or "host" or "none" or "docker_gwbridge" or "ingress") &&
         !IsLoading && !InventoryRefreshFailed;
     [RelayCommand(CanExecute = nameof(CanLoadNetworkDetails))]
     private async Task LoadNetworkDetailsAsync()

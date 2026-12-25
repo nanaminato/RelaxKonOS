@@ -60,7 +60,7 @@ public sealed class RemoteDockerClient(HttpClient http, IAuthSession session) : 
 
     private static DockerChangeReceipt CheckReceipt(Guid operationId, DockerChangeReceipt receipt) =>
         operationId != Guid.Empty && receipt.OperationId == operationId && receipt.Phase is "verified" or "refused" or "reconcile" or "dispatching"
-        && receipt.Success == (receipt.Phase == "verified") ? receipt : throw new JsonException("Unexpected Docker container receipt.");
+        && receipt.Success == (receipt.Phase == "verified") ? receipt : throw new JsonException("Unexpected Docker change receipt.");
     /// <summary>Parses a definition without applying it. The answer is what the operator approves.</summary>
     public Task<DockerStackPreviewDto> PreviewStackAsync(DockerStackDefinitionDto definition, CancellationToken cancellationToken = default) =>
         SendAsync<DockerStackPreviewDto>(HttpMethod.Post, DockerApiRoutes.StackPreview, definition, cancellationToken);
@@ -90,7 +90,20 @@ public sealed class RemoteDockerClient(HttpClient http, IAuthSession session) : 
     public Task<DockerOperationResult> CreateVolumeAsync(DockerVolumeCreateRequest request, CancellationToken cancellationToken = default) => SendAsync<DockerOperationResult>(HttpMethod.Post, DockerApiRoutes.Volumes, request, cancellationToken);
     public async Task<DockerNetworkDetailsDto?> GetNetworkAsync(string id, CancellationToken cancellationToken = default) => await TrySendAsync<DockerNetworkDetailsDto>(DockerApiRoutes.NetworkById.Replace("{id}", Uri.EscapeDataString(id)), cancellationToken);
     public async Task<DockerVolumeDetailsDto?> GetVolumeAsync(string name, CancellationToken cancellationToken = default) => await TrySendAsync<DockerVolumeDetailsDto>(DockerApiRoutes.VolumeByName.Replace("{name}", Uri.EscapeDataString(name)), cancellationToken);
-    public Task<DockerOperationResult> DeleteNetworkAsync(string id, bool confirmed, CancellationToken cancellationToken = default) => SendAsync<DockerOperationResult>(HttpMethod.Delete, $"{DockerApiRoutes.NetworkById.Replace("{id}", Uri.EscapeDataString(id))}?confirmed={confirmed.ToString().ToLowerInvariant()}", null, cancellationToken);
+    public async Task<DockerChangeReview<DockerNetworkRemoval>> ReviewNetworkRemovalAsync(DockerNetworkRemoval request, CancellationToken cancellationToken = default)
+    {
+        var review = await SendAsync<DockerChangeReview<DockerNetworkRemoval>>(HttpMethod.Post, DockerApiRoutes.NetworkReview, request, cancellationToken);
+        return review.Change == request && review.OperationId != Guid.Empty && review.Revision is { Length: 64 } &&
+            review.ReviewId is { Length: 64 } && review.ExpiresAt > DateTimeOffset.UtcNow.ToUnixTimeSeconds()
+            ? review : throw new JsonException("Unexpected Docker network review.");
+    }
+
+    public async Task<DockerChangeReceipt> ApplyNetworkRemovalAsync(DockerChangeCommit<DockerNetworkRemoval> request, CancellationToken cancellationToken = default) =>
+        CheckReceipt(request.Review.OperationId, await SendAsync<DockerChangeReceipt>(HttpMethod.Post, DockerApiRoutes.NetworkApply, request, cancellationToken));
+
+    public async Task<DockerChangeReceipt> GetNetworkOperationAsync(Guid operationId, CancellationToken cancellationToken = default) =>
+        CheckReceipt(operationId, await SendAsync<DockerChangeReceipt>(DockerApiRoutes.NetworkOperation.Replace("{operationId:guid}", operationId.ToString("D")), cancellationToken));
+
     public Task<DockerOperationResult> DeleteVolumeAsync(string name, bool confirmed, CancellationToken cancellationToken = default) => SendAsync<DockerOperationResult>(HttpMethod.Delete, $"{DockerApiRoutes.VolumeByName.Replace("{name}", Uri.EscapeDataString(name))}?confirmed={confirmed.ToString().ToLowerInvariant()}", null, cancellationToken);
     public async Task<DockerContainerLogsDto?> GetContainerLogsAsync(string id, int tail = 200, CancellationToken cancellationToken = default) => await TrySendAsync<DockerContainerLogsDto>($"{DockerApiRoutes.ContainerLogs.Replace("{id}", Uri.EscapeDataString(id))}?tail={tail}", cancellationToken);
     public async Task<DockerContainerStatsDto?> GetContainerStatsAsync(string id, CancellationToken cancellationToken = default) => await TrySendAsync<DockerContainerStatsDto>(DockerApiRoutes.ContainerStats.Replace("{id}", Uri.EscapeDataString(id)), cancellationToken);

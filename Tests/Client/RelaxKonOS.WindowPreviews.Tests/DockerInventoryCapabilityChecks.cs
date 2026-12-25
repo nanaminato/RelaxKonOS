@@ -40,6 +40,11 @@ internal static class DockerInventoryCapabilityChecks
         Check(status is { IsAvailable: true, ServerVersion: "fixture" } && transport.Requests == 1,
             "The captured connection did not return Docker status.");
         await RejectAsync<UnauthorizedAccessException>(() => capability.ApplyContainerChangeAsync(commit));
+        var network = new DockerNetworkRemoval(new string('b', 64), "standalone", "bridge", "local");
+        await RejectAsync<UnauthorizedAccessException>(() => capability.ReviewNetworkRemovalAsync(network));
+        await RejectAsync<UnauthorizedAccessException>(() => capability.ApplyNetworkRemovalAsync(new(
+            new(Guid.NewGuid(), network, commit.Review.Revision, commit.Review.ExpiresAt, commit.Review.ReviewId), true)));
+        await RejectAsync<UnauthorizedAccessException>(() => capability.GetNetworkOperationAsync(Guid.NewGuid()));
         await RejectAsync<UnauthorizedAccessException>(() => mirrors.SelectAsync(null));
         Check(transport.Requests == 1, "The Docker read grant must not authorize a management or mirror selection request.");
         var proxyModel = new DockerProxyStatusViewModel(capability, new DockerText(key => key));
