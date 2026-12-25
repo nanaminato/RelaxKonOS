@@ -44,7 +44,7 @@ class DockerControlRepositoryTest {
         val owner = signIn()
         gateway.onDockerEngineAction = { action, confirmed ->
             assertEquals(DockerEngineAction.Stop, action); assertTrue(confirmed)
-            val stopped = status.copy(available = false, problemCode = "docker.daemon_unavailable")
+            val stopped = status.copy(available = false, problemCode = "docker.unavailable")
             gateway.onDockerStatus = { ApiResult.Success(stopped) }; ApiResult.Success(DockerEngineResult(true, "", stopped))
         }
         assertTrue(repository.change(owner, facts, DockerControlChange(DockerControlKind.EngineStop)).result is ApiResult.Success)
@@ -86,7 +86,7 @@ class DockerControlRepositoryTest {
         val owner = signIn(); var calls = 0
         gateway.onDockerEngineAction = { _, _ -> calls++; ApiResult.Problem(401, ProblemCodes.UNAUTHORIZED, null) }
         gateway.onRefresh = { _, _ ->
-            gateway.onDockerStatus = { ApiResult.Success(status.copy(available = false, problemCode = "docker.daemon_unavailable")) }
+            gateway.onDockerStatus = { ApiResult.Success(status.copy(available = false, problemCode = "docker.unavailable")) }
             ApiResult.Success(AuthTokens("fresh", "refresh-2", null, null))
         }
         assertEquals("docker.control.facts_changed", (repository.change(owner, facts, DockerControlChange(DockerControlKind.EngineRestart)).result as ApiResult.Problem).code)
@@ -121,11 +121,78 @@ class DockerControlRepositoryTest {
         assertEquals(ApiResult.Success(Unit), outcome.result); assertEquals(ApiResult.Transport(null), outcome.facts)
         assertEquals(1, repository.pending(owner).size)
     }
+    @Test fun `final preflight drift or transport failure never reserves an unsent write`() = runTest {
+        val owner = signIn()
+        for (drift in listOf(false, true)) {
+            var reads = 0
+            gateway.onDockerStatus = {
+                when {
+                    ++reads != 2 -> ApiResult.Success(status)
+                    drift -> ApiResult.Success(status.copy(available = false))
+                    else -> ApiResult.Transport(null)
+                }
+            }
+            gateway.onDockerEngineAction = { _, _ -> fail("unexpected dispatch"); error("unreachable") }
+            val outcome = repository.change(owner, facts, DockerControlChange(DockerControlKind.EngineRestart))
+            assertFalse(outcome.result is ApiResult.Success)
+            assertNull(storage.bytes)
+        }
+    }
+    @Test fun `command success cannot clear a contradictory or missing engine observation`() = runTest {
+        val owner = signIn()
+        for (reported in listOf(null, status, status.copy(available = false, problemCode = "docker.permission_denied"))) {
+            gateway.onDockerStatus = { ApiResult.Success(status) }
+            gateway.onDockerEngineAction = { _, _ ->
+                gateway.onDockerStatus = { ApiResult.Success(reported ?: status) }
+                ApiResult.Success(DockerEngineResult(true, "", reported))
+            }
+            val outcome = repository.change(owner, facts, DockerControlChange(DockerControlKind.EngineStop))
+            assertEquals(ApiResult.Success(Unit), outcome.result)
+            repository.acceptFacts(owner, repository.pending(owner).single())
+        }
+    }
+    @Test fun `a mirror receipt must match the approved request and new observation`() = runTest {
+        val owner = signIn()
+        val request = DockerMirrorRequest(" Updated ", "https://MIRROR.example:443/")
+        val change = DockerControlChange(DockerControlKind.MirrorUpdate, id, request)
+        val saved = mirror.copy(name = "Updated")
+        gateway.onDockerUpdateMirror = { _, _ -> ApiResult.Success(mirror) }
+        assertTrue(repository.change(owner, facts, change).result is ApiResult.Transport)
+        repository.acceptFacts(owner, repository.pending(owner).single())
+        gateway.onDockerUpdateMirror = { _, _ -> ApiResult.Success(saved) }
+        assertEquals(ApiResult.Success(Unit), repository.change(owner, facts, change).result)
+        repository.acceptFacts(owner, repository.pending(owner).single())
+        gateway.onDockerUpdateMirror = { _, _ ->
+            gateway.onDockerMirrors = { ApiResult.Success(listOf(facts.mirrors.first(), saved)) }
+            ApiResult.Success(saved)
+        }
+        assertEquals(ApiResult.Success(Unit), repository.change(owner, facts, change).result)
+        assertTrue(repository.pending(owner).isEmpty())
+    }
+    @Test fun `delete selection and creation require the intended mirror identity`() = runTest {
+        val owner = signIn()
+        gateway.onDockerDeleteMirror = { ApiResult.Success(Unit) }
+        gateway.onDockerSelectMirror = { ApiResult.Success(Unit) }
+        gateway.onDockerCreateMirror = { ApiResult.Success(mirror) }
+        for (change in listOf(DockerControlChange(DockerControlKind.MirrorDelete, id),
+            DockerControlChange(DockerControlKind.MirrorSelect, id),
+            DockerControlChange(DockerControlKind.MirrorCreate, mirror = DockerMirrorRequest(mirror.name, mirror.endpoint)))) {
+            val outcome = repository.change(owner, facts, change)
+            if (change.kind == DockerControlKind.MirrorCreate) assertTrue(outcome.result is ApiResult.Transport)
+            else assertEquals(ApiResult.Success(Unit), outcome.result)
+            repository.acceptFacts(owner, repository.pending(owner).single())
+        }
+    }
     @Test fun `cleanup failure does not erase known write and verified facts`() = runTest {
         val owner = signIn()
-        gateway.onDockerDeleteMirror = { storage.failWrites = true; ApiResult.Success(Unit) }
+        val updated = facts.copy(mirrors = facts.mirrors.filterNot { it.id == id })
+        gateway.onDockerDeleteMirror = {
+            storage.failWrites = true
+            gateway.onDockerMirrors = { ApiResult.Success(updated.mirrors) }
+            ApiResult.Success(Unit)
+        }
         val outcome = repository.change(owner, facts, DockerControlChange(DockerControlKind.MirrorDelete, id))
-        assertEquals(ApiResult.Success(Unit), outcome.result); assertEquals(ApiResult.Success(facts), outcome.facts)
+        assertEquals(ApiResult.Success(Unit), outcome.result); assertEquals(ApiResult.Success(updated), outcome.facts)
         assertTrue(outcome.storageFailed); assertEquals(1, repository.pending(owner).size)
     }
 

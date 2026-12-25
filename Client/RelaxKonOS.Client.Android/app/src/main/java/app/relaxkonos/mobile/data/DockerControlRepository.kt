@@ -5,7 +5,6 @@ import app.relaxkonos.mobile.core.net.*
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
 data class DockerControlOutcome(val result: ApiResult<Unit>, val facts: ApiResult<DockerControlFacts>, val storageFailed: Boolean = false)
@@ -23,19 +22,40 @@ class DockerControlRepository(private val gateway: RelaxKonGateway, private val 
         validate(expected, change)
         val before = facts(owner); if (before !is ApiResult.Success) return@withLock DockerControlOutcome(failure(before), before)
         if (before.value != expected) return@withLock DockerControlOutcome(ApiResult.Problem(409, "docker.control.facts_changed", null), before)
-        val marker = journal.begin(owner, change)
+        var marker: PendingDockerControl? = null
+        var savedMirror: DockerImageMirror? = null
+        var engineStatus: DockerStatus? = null
+        fun ApiResult<DockerImageMirror>.acknowledge(): ApiResult<Unit> = when (this) {
+            is ApiResult.Success -> {
+                val matchingId = if (change.kind == DockerControlKind.MirrorCreate)
+                    expected.mirrors.none { it.id == value.id } else value.id == change.target
+                if (value.default || !matchingId || !requireNotNull(change.mirror).matches(value))
+                    ApiResult.Transport("Mismatched mirror result")
+                else {
+                    savedMirror = value
+                    ApiResult.Success(Unit)
+                }
+            }
+            else -> failure(this)
+        }
         val result = session.authenticated { url, token ->
             verify(owner)
             // A refresh-token retry must reread the approved facts before resending a rejected request.
             val latest = facts(owner); if (latest !is ApiResult.Success) return@authenticated failure<Unit>(latest)
             if (latest.value != expected) return@authenticated ApiResult.Problem(409, "docker.control.facts_changed", null)
+            currentCoroutineContext().ensureActive()
+            verify(owner)
+            if (marker == null) marker = journal.begin(owner, change)
             val action = change.engine
             if (action != null) when (val response = gateway.dockerEngineAction(url, token, action, true)) {
-                is ApiResult.Success -> if (response.value.success) ApiResult.Success(Unit) else ApiResult.Problem(400, response.value.problemCode, null)
+                is ApiResult.Success -> if (response.value.success) {
+                    engineStatus = response.value.status
+                    ApiResult.Success(Unit)
+                } else ApiResult.Problem(400, response.value.problemCode, null)
                 else -> failure(response)
             } else when (change.kind) {
-                DockerControlKind.MirrorCreate -> gateway.dockerCreateMirror(url, token, requireNotNull(change.mirror)).unit()
-                DockerControlKind.MirrorUpdate -> gateway.dockerUpdateMirror(url, token, requireNotNull(change.target), requireNotNull(change.mirror)).unit(change.target)
+                DockerControlKind.MirrorCreate -> gateway.dockerCreateMirror(url, token, requireNotNull(change.mirror)).acknowledge()
+                DockerControlKind.MirrorUpdate -> gateway.dockerUpdateMirror(url, token, requireNotNull(change.target), requireNotNull(change.mirror)).acknowledge()
                 DockerControlKind.MirrorDelete -> gateway.dockerDeleteMirror(url, token, requireNotNull(change.target))
                 DockerControlKind.MirrorSelect -> gateway.dockerSelectMirror(url, token, change.target.takeUnless { it == DockerImageMirror.DEFAULT_ID })
                 else -> error("Unexpected Docker change")
@@ -48,8 +68,11 @@ class DockerControlRepository(private val gateway: RelaxKonGateway, private val 
             verify(owner)
             ApiResult.Transport(null)
         } catch (_: Exception) { verify(owner); ApiResult.Transport(null) }
-        val storageFailed = if (result is ApiResult.Success && verifiedFacts is ApiResult.Success) {
-            try { journal.complete(marker); false } catch (_: Exception) { true }
+        currentCoroutineContext().ensureActive()
+        verify(owner)
+        val storageFailed = if (result is ApiResult.Success && verifiedFacts is ApiResult.Success &&
+            verifiedFacts.value.reflects(change, savedMirror, engineStatus)) {
+            try { journal.complete(requireNotNull(marker)); false } catch (_: Exception) { true }
         } else false
         // Keep the write receipt separate from the one follow-up read and local marker cleanup.
         DockerControlOutcome(result, verifiedFacts, storageFailed)
@@ -79,10 +102,22 @@ class DockerControlRepository(private val gateway: RelaxKonGateway, private val 
         if (session.state.value !== owner) throw CancellationException("Docker control session changed")
         require(ServerCapabilities.DOCKER in owner.capabilities)
     }
-    private fun ApiResult<DockerImageMirror>.unit(expectedId: String? = null): ApiResult<Unit> = when (this) {
-        is ApiResult.Success -> if (!value.default && (expectedId == null || value.id == expectedId)) ApiResult.Success(Unit) else ApiResult.Transport("Mismatched mirror result")
-        else -> failure(this)
+    private fun DockerMirrorRequest.matches(saved: DockerImageMirror): Boolean {
+        val candidate = endpoint.trim().let { if ("://" in it) it else "https://$it" }
+        val uri = java.net.URI(candidate)
+        val authority = uri.host.lowercase() + if (uri.port == -1 || uri.port == 443) "" else ":${uri.port}"
+        return saved.name == name.trim() && saved.endpoint == authority
     }
+
+    private fun DockerControlFacts.reflects(change: DockerControlChange, saved: DockerImageMirror?, engine: DockerStatus?) = when (change.kind) {
+        DockerControlKind.MirrorCreate, DockerControlKind.MirrorUpdate -> saved != null && saved in mirrors
+        DockerControlKind.MirrorDelete -> mirrors.none { it.id == change.target }
+        DockerControlKind.MirrorSelect -> mirrors.singleOrNull { it.selected }?.id == change.target
+        DockerControlKind.EngineStart, DockerControlKind.EngineRestart -> status.available && status == engine
+        // This checks agreement with the acknowledged command, not native service state.
+        DockerControlKind.EngineStop -> status == engine && !status.available && status.problemCode == "docker.unavailable"
+    }
+
     private fun <T> failure(result: ApiResult<*>): ApiResult<T> = when (result) {
         is ApiResult.Problem -> result; is ApiResult.Transport -> result; is ApiResult.Success -> error("Expected failed result")
     }

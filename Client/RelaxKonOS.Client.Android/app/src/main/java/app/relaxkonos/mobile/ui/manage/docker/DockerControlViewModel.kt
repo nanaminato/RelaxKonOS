@@ -170,7 +170,8 @@ internal class DockerControlViewModel(private val session: AuthSession, private 
             state = state.copy(problem = when {
                 outcome.storageFailed -> "docker.control.recovery_storage_failed"
                 problem(result) != null -> problem(result)
-                result is ApiResult.Success && outcome.facts !is ApiResult.Success -> "docker.control.refresh_failed"
+                result is ApiResult.Success && (outcome.facts !is ApiResult.Success ||
+                    (state.problem == null && state.pending.isNotEmpty())) -> "docker.control.refresh_failed"
                 else -> state.problem
             })
         }

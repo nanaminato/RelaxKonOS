@@ -368,6 +368,24 @@ class DockerControlViewModelTest {
         assertEquals(1, model.state.saved); assertEquals(facts, model.state.facts)
         assertNull(model.state.problem); assertTrue(model.state.pending.isEmpty())
     }
+    @Test fun `successful receipt and changed engine observation keep the recovery prompt`() = runTest {
+        login(); runCurrent(); model.refresh(); advanceUntilIdle()
+        var sends = 0
+        gateway.onDockerEngineAction = { _, _ ->
+            sends++
+            gateway.onDockerStatus = { ApiResult.Success(facts.status.copy(available = false, problemCode = "docker.unavailable")) }
+            ApiResult.Success(DockerEngineResult(true, "", facts.status))
+        }
+        model.requestChange(requireNotNull(model.state.owner), facts, change)
+        model.change(requireNotNull(model.confirmation)); advanceUntilIdle()
+        assertEquals(1, model.state.saved)
+        assertFalse(requireNotNull(model.state.facts).status.available)
+        assertEquals("docker.control.refresh_failed", model.state.problem)
+        assertEquals(1, model.state.pending.size)
+        model.refresh(); advanceUntilIdle()
+        assertEquals(1, model.state.pending.size)
+        assertEquals(1, sends)
+    }
     @Test fun `failed post-write verification retains success and blocks replay`() = runTest {
         login(); runCurrent(); model.refresh(); advanceUntilIdle()
         var sends = 0
