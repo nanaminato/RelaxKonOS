@@ -114,6 +114,9 @@ startup.write_text('fixture')
 try:
     remove('--remove-components', 'mihomo', expect=66)
     remove('--remove-data', '--remove-components', 'mihomo', expect=66)
+    remove('--remove-data', expect=66)
+    remove('--remove-data', '--keep-guardian', expect=66)
+    assert not marker.exists()
     assert pid('server') == core and pid('guardian') == agent and not receipt_path.exists()
     assert startup.read_text() == 'fixture' and state.read_bytes() == original
 finally:

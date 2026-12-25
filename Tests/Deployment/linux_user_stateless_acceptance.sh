@@ -292,6 +292,14 @@ if "$engine" uninstall --delete-data --confirm-delete-data; then exit 1; else te
 rm "$state/server/deployment/pending-transaction.json"
 "$engine" status
 echo "PASS nested component and pending transaction blocked before shutdown"
+startup="$state/server/module-management/package-startup.json"
+[[ ! -e $startup && ! -L $startup ]]
+( set -C; printf 'fixture\n' > "$startup" )
+if "$engine" uninstall --delete-data --confirm-delete-data; then exit 1; else test "$?" = 66; fi
+"$engine" status
+[[ $(cat "$startup") == fixture ]]
+rm -- "$startup"
+echo "PASS pending module startup blocked user purge before shutdown"
 python3 -IB - "$state/server/relaxkonos.db" "$engine" <<'PY'
 import sqlite3, subprocess, sys, uuid
 with sqlite3.connect(sys.argv[1]) as db:

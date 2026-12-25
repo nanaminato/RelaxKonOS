@@ -164,7 +164,23 @@ exit 0
             CREATE TABLE certificate_operations(completed_at);
             CREATE TABLE webserver_operations(completed_at);
         """)
+        # The purge target is the recorded data root. It must not use the
+        # module store under the independent executable fixture above.
+        verify(True, 66)
+        ledger = server/'module-management'
+        assert not ledger.exists()
+        ledger.mkdir()
+        (ledger/'host.lock').touch()
+        (ledger/'state.json').write_bytes(initial[0])
         verify(True, 0)
+        pending = ledger/'package-startup.json'
+        pending.write_bytes(b'pending')
+        verify(False, 0)
+        verify(True, 66)
+        assert pending.read_bytes() == b'pending'
+        pending.unlink()
+        verify(True, 0)
+        print('PASS platform purge uses recorded module ledger and preserves startup evidence')
         db.execute("CREATE TABLE p4_task_claims(State)")
         db.execute("INSERT INTO p4_task_claims VALUES ('Pending')")
         db.commit()
