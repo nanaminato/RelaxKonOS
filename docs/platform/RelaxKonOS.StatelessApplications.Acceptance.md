@@ -197,13 +197,13 @@ Linux x64 `0.3.0-dev.stateless31`，SHA-256 `46b88420fb9625e1c1f890cae8cfacb03fc
 | C | Certificates | 18 版材料校验和私有 CA 续期中断恢复通过。27 版 Linux 系统版内置模块已验停服独立续期和重复触发。Windows 和密钥恢复待验 |
 | C | ApplicationDeployments | Ubuntu 已验独立加密描述符、空目录重建、原端口回滚和误删保护。25 版安装服务已验授权与缺密钥拒绝。桌面和 Android 已接入文件恢复。含卷、秘密及外部站点的接回待验 |
 | C | ProcessGuardian | LinuxUser 的 HTTP 提交与重复任务 ID、IPC 心跳、跨停服脚本完成、重启复用同一执行者通过。09 和 Windows 临时 Agent 还通过了断开后并发读取。WindowsSystem 已验证服务生命周期和 Server 自动重启。15 实测 LinuxUser 加密定义恢复，桌面权限撤回、取消、超限与回查通过。Android 通过本地 HTTP 契约、文件上限、切换登录和回执丢失保护测试。两端原生文件选择器待验 |
-| C | ComponentCenter | 自动化覆盖部分来源和权限边界，宿主生命周期待验 |
+| C | ComponentCenter | Windows 目录重建、签名部署恢复、来源停用和 3 语言 × 2 主题通过。宿主运行时生命周期仍待验 |
 | C | Browser | LinuxUser 05 经两次真实登录验证关闭历史后 409、缺失和错误密钥、元数据篡改、同网址冲突、清空重装后仅恢复书签。桌面 24 组布局及模拟文件选择、取消通过。原生文件选择器与 Windows 恢复待验 |
 | C | EventAlerts | LinuxUser 11 关闭 Core 后由 Guardian 记录故障和健康恢复。重启后确认序号 2，HTTP 时间线恰有两条，单一告警已恢复、计数 1。13 实测 Agent 自身失联、恢复与重装。受保护 Server 的重启拒绝及恢复通过隔离检查。WindowsSystem 14 已验受控停服后自动恢复，其他来源待验 |
 | D | Registry | LinuxUser 11 真实读写语言字段，和工作区偏好共享修订，过期写入 409。清空后恢复默认，同时外部文件和仓库仍可用。桌面注册表能力测试通过 |
 | D | Settings | LinuxUser 11 偏好旧修订 409，清空后原访问令牌 401、原工作区 404，重新登录偏好重置。桌面设置、设备设置、环境及桌面动作测试通过。未验证全部高权限授权 |
 | D | ServerCenter | 预览、SSH 契约、身份及回滚自动化通过。实际安装走发行引擎。Linux Secret Service 在独立会话中通过真实写入、读回、清除和空槽复核，完整桌面登录保存操作仍待验 |
-| D | AppInstaller | 受管事务中断恢复待验 |
+| D | AppInstaller | Windows 实测两个进程共享虚拟系统盘，受控解包后强停更新进程，原版本保留、清理与重试通过。跨宿主联合事务中断仍待验 |
 | D | Welcome | Windows 桌面 --welcome-only 通过，覆盖实例、用户及设备的首次引导标记。未在全新桌面手动走完引导 |
 
 ## FRPC 实机补验
@@ -513,3 +513,9 @@ Linux x64 完整包 `0.3.0-dev.stateless65`，SHA-256 `0ba6c857c87e09c053e3f10ac
 - 在 Windows 构建 Release 版 WindowPreviews.Tests。通过已核验主机身份的 SSH 通道启动 [Linux 检查](../../Tests/Deployment/linux_user_stateless_acceptance.sh)，参数为发行包路径、摘要、false 和 --desktop-files。由 [Windows 控制器](../../Tests/Deployment/desktop_file_sessions.py) 连接标准流。两轮均经 PAM、Unix 套接字对端校验和实际 HTTP 端点。Windows 使用原生 Avalonia 窗口和应用入口，测试会话与只读桥接器转交目录、下载和内容响应。本项不覆盖桌面登录界面、直接网络传输或文件选择器。
 - 首次读取后注销，刷新返回 401。清空重装后安装 ID 和身份摘要均变化，旧访问令牌访问 auth/me 返回 401。依据[登录契约](RelaxKonOS.Login.md)，单独注销时访问令牌自然过期，实测此时 auth/me 仍返回 200。
 - 再次登录后先逐字节比对原三个文件，再从系统改名、换图和修改文本。另起 Windows 进程，Explorer 只显示改名后的新条目及另两个文件，ImageViewer 由 120×60 变为 180×60 且关窗释放图像，Notepad 和 CodeEditor 均从 first revision 变为 second revision 且无未保存标记。第二轮注销后刷新同样被拒。测试实例、临时主目录和上传目录已清理。
+
+## Windows 应用包安装中断与组件中心
+
+- Release 版 WindowPreviews.Tests 的 --component-center-only 运行[双进程检查](../../Tests/Client/RelaxKonOS.WindowPreviews.Tests/StagingInterruptionChecks.cs)。在临时虚拟系统盘安装 1.0.0，子进程实际解压 2.0.0，在联合部署核验回调处等待。另一管理器启动后旧版本路径不变、子进程和已解压程序集仍在。
+- 强停子进程后再次启动，清除已中断的暂存目录和锁文件，未标记和标记不匹配的目录保留。旧版本仍能发现，重试后新管理器读到 2.0.0。此次未连接真实部署后端，未验证切换指针后掉电。
+- 同轮应用包目录、模拟远端来源及签名部署恢复、组件中心三语言双主题均通过。登录对象固定在同一测试会话内，另跑 --tailscale-scope-only，确认真实的会话切换仍被拒绝。

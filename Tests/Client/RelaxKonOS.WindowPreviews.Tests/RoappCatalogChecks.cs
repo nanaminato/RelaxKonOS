@@ -81,6 +81,8 @@ internal static class RoappCatalogChecks
         {
             await PackageDiscoveryChecks.RunAsync(root);
             await PublishAsync("1.0.0");
+            await StagingInterruptionChecks.RunAsync(root, packagePath, id, PublishAsync);
+            await PublishAsync("1.0.0");
             var auth = DispatchProxy.Create<IAuthSession, RecoveryArchiveAuth>();
             var actor = (RecoveryArchiveAuth)(object)auth;
             var transport = new RecoveryArchiveTransport { Bytes = await File.ReadAllBytesAsync(packagePath) };

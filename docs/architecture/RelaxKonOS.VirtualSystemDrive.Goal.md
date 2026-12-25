@@ -187,6 +187,8 @@ Host 维护 `IBuiltInApplicationFactoryRegistry`，它是 `builtinKey → IRemot
 
 首版可以把包 `manifest.json` 和 VSD descriptor 的公共字段保持一一映射；不得引入两套互相漂移的字段。安装失败、应用加载失败或新版本不兼容时必须保留上一个 `current` 版本，并提供明确的未启动状态。
 
+每次解包前先在 Programs/External/.staging 下独占创建同名 .lease 文件，写入本次 GUID 后才创建暂存目录。锁文件位于目录旁边，允许 Windows 在持锁期间移动整棵目录。完整启动扫描结束后才尝试清理。只有能独占打开锁文件、文件名与其中的 16 字节 GUID 一致、路径符合 VSD 限制时才清理对应暂存目录。运行中的安装、无标记目录及标记异常的目录保持原状。手动刷新不执行清理。锁仅保护暂存期，不能替代发布时的版本与权限检查。
+
 ### 4.4 Catalog 发现与注册管道
 
 ```text

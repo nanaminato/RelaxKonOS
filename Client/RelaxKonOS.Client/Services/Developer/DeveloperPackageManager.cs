@@ -309,10 +309,19 @@ public sealed partial class DeveloperPackageManager
         Func<string, CancellationToken, Task<DeveloperPackageManifest>> extract, PackageOrigin origin, CancellationToken cancellationToken,
         Func<DeveloperPackageManifest, CancellationToken, Task<AppDeploymentReceipt>>? verifyDeployment = null)
     {
-        var staging = _drive.ResolveUnder(_root, $".staging/{Guid.NewGuid():N}");
+        var id = Guid.NewGuid();
+        var attempt = id.ToString("N");
+        var staging = _drive.ResolveUnder(_root, $".staging/{attempt}");
+        var leasePath = _drive.ResolveUnder(_root, $".staging/{attempt}.lease");
+        FileStream? lease = null;
         string? destination = null;
         try
         {
+            Directory.CreateDirectory(Path.GetDirectoryName(staging)!);
+            // Keep the lock beside the payload so Windows can rename the entire directory.
+            lease = new FileStream(leasePath, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+            lease.Write(id.ToByteArray());
+            lease.Flush();
             Directory.CreateDirectory(staging);
             var manifest = await extract(staging, cancellationToken);
             ValidateManifest(manifest, origin);
@@ -358,7 +367,7 @@ public sealed partial class DeveloperPackageManager
         }
         finally
         {
-            TryDeleteDirectory(staging);
+            if (lease is not null) ReleaseStaging(lease, staging);
             if (destination is not null) TryDeleteDirectory(destination);
         }
     }
@@ -683,30 +692,51 @@ public sealed partial class DeveloperPackageManager
         && !versionId.Contains('/')
         && ApplicationDescriptorValidator.IsSafeRelativePath(versionId);
 
-    /// <summary>
-    /// Removes staging folders abandoned by an installation that the process never finished.
-    /// </summary>
-    /// <remarks>
-    /// Each attempt uses its own <c>.staging/&lt;id&gt;</c> folder and deletes it in a <c>finally</c>, so
-    /// anything still there at startup belongs to a crashed or killed client. Left alone they would
-    /// accumulate unpacked packages forever, and a read-only root must not turn this into a failure.
-    /// </remarks>
+    // A different client can be installing into the same drive. Never sweep an unmarked
+    // directory, a live attempt, or a path that no longer satisfies VSD containment.
     private void CleanupStagingDebris()
     {
         string staging;
-        string[] directories;
+        string[] markers;
         try
         {
             staging = _drive.ResolveUnder(_root, ".staging");
             if (!Directory.Exists(staging)) return;
-            directories = Directory.EnumerateDirectories(staging).ToArray();
+            markers = Directory.GetFiles(staging, "*.lease");
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or VirtualSystemDriveException)
         {
             RecordActivationDiagnostic($"VSD staging cleanup unavailable: error={exception.GetType().Name}.");
             return;
         }
-        foreach (var directory in directories) TryDeleteDirectory(directory);
+        foreach (var marker in markers)
+        {
+            var attempt = Path.GetFileNameWithoutExtension(marker);
+            if (!Guid.TryParseExact(attempt, "N", out var id)) continue;
+            try
+            {
+                var leasePath = _drive.ResolveUnder(staging, Path.GetFileName(marker));
+                var payload = _drive.ResolveUnder(staging, attempt);
+                using var lease = new FileStream(leasePath, FileMode.Open, FileAccess.Read, FileShare.None);
+                if (lease.Length != 16) continue;
+                var owner = new byte[16];
+                lease.ReadExactly(owner);
+                if (new Guid(owner) == id) ReleaseStaging(lease, payload);
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException or VirtualSystemDriveException)
+            {
+                // Active, unavailable or already reclaimed by another process.
+            }
+        }
+    }
+
+    private static void ReleaseStaging(FileStream lease, string payload)
+    {
+        var path = lease.Name;
+        using (lease) TryDeleteDirectory(payload);
+        if (Directory.Exists(payload)) return; // Retry an incomplete cleanup on the next startup.
+        try { File.Delete(path); }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
     }
 
     private static void TryDeleteDirectory(string directory)

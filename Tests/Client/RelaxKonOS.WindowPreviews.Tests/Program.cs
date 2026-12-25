@@ -39,6 +39,12 @@ if (args is ["--sftp-runtime-only"])
     return;
 }
 
+if (args is ["--staging-interruption-worker", var attempt])
+{
+    await StagingInterruptionChecks.WorkerAsync(Guid.ParseExact(attempt, "N"));
+    return;
+}
+
 if (args is ["--forward-test-child"])
 {
     await Task.Delay(TimeSpan.FromSeconds(30));
