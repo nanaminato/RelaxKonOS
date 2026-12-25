@@ -19,6 +19,11 @@ foreach ($command in $commands) {
     if ($command.GetCommandName() -notin @('Where-Object','Select-Object')) { throw 'Unexpected bootstrap dependency.' }
 }
 
+$guardEnd = $bootstrap.IndexOf('if ($RemoveData -and (Test-Path -LiteralPath $DataRoot)', $end, [StringComparison]::Ordinal)
+if ($guardEnd -le $end) { throw 'Review preflight boundaries.' }
+$preflight = [scriptblock]::Create($bootstrap.Substring($end, $guardEnd - $end))
+$ConfirmRemoveData = $true
+
 function Test-Selection([string]$Mode, [string]$Retention, [string]$Selection, [bool]$Allowed,
                         [bool]$Confirmed = $true, [string]$Kind = 'uninstall', $Guardian = $null, [bool]$WithId = $true) {
     $options = @{ source = 'officialStable'; network = 'loopback'; mode = $Mode; retention = $Retention; confirmed = $Confirmed }
@@ -56,6 +61,15 @@ foreach ($mask in 0..15) {
             . $selectionParser
             $expected = $canonical
             if ($RemoveComponents -cne $expected) { throw "Unexpected selection for mask $mask and $retention" }
+            foreach ($Mode in 'windowsSystem','windowsUser') {
+                $refused = $Mode -eq 'windowsSystem' -and ($mask -band 1)
+                try {
+                    . $preflight
+                    if ($refused) { throw 'Unverified SMB cleanup could stop system services.' }
+                } catch {
+                    if (-not $refused -or $_.Exception.Message -cne 'deployment.smb_references_unknown') { throw }
+                }
+            }
         } catch {
             if ($allowed -or $_.Exception.Message -notlike 'Invalid component selection*') { throw }
         }
@@ -69,7 +83,7 @@ foreach ($bad in 'frp,frp','docker','nginx,') {
 Test-Selection windowsSystem retain frp $false $false
 . $requestParser
 Test-Selection windowsSystem retain frp $false $true probe
-Write-Output 'PASS: 64 Windows launcher selections, 32 bootstrap normalizations and 5 malformed requests.'
+Write-Output 'PASS: 64 Windows launcher selections, 32 bootstrap normalizations, 64 SMB preflight decisions and 5 malformed requests.'
 
 foreach ($retention in 'retain','delete') {
     . $requestParser

@@ -86,6 +86,8 @@ internal static class UninstallImpactEvaluator
             !rules.Known ? Failure.None :
             mode == ServerInstallMode.LinuxSystem && evidence.Payload == Finding.Absent ? Failure.UnrecognizedPayload :
             user && evidence.ManifestInScope == Finding.Absent ? Failure.ScopeRejected :
+            system && plan.Engine.HasFlag(Removal.Smb) ?
+                evidence.ShareConflict == Finding.Present ? Failure.ShareConflict : Failure.ShareReferencesUnknown :
             mode == ServerInstallMode.LinuxSystem && evidence.OfflineJobBlocked == Finding.Present ? Failure.OfflineJobBlocked :
             system && evidence.ProxyServerRegistered == Finding.Present ? Failure.ProxyServerRegistered :
             checksGuardian && !keepGuardian && evidence.GuardianBusy == Finding.Present ? Failure.GuardianBusy :
@@ -103,9 +105,9 @@ internal static class UninstallImpactEvaluator
         {
             var smb = (plan.Engine & ~plan.Skipped).HasFlag(Removal.Smb);
             var mihomo = plan.Engine.HasFlag(Removal.Mihomo);
-            if (smb && evidence.ShareConflict == Finding.Unknown) Gap("uninstall.share.unknown");
+            if (smb && !rules.Known && evidence.ShareConflict == Finding.Unknown) Gap("uninstall.share.unknown");
             if (mihomo && evidence.MihomoRemnants == Finding.Unknown) Gap("uninstall.mihomo.unknown");
-            Step(ActionStep.Smb, rules.Known && evidence.ShareConflict == Finding.Present ? Failure.ShareConflict : Failure.None, !smb);
+            Step(ActionStep.Smb, skip: !smb);
             Step(ActionStep.Nginx, skip: !plan.Engine.HasFlag(Removal.Nginx));
             Step(ActionStep.Frp, skip: !plan.Engine.HasFlag(Removal.Frp));
             Step(ActionStep.Mihomo, rules.Known && evidence.MihomoRemnants == Finding.Present ? Failure.MissingOwnership : Failure.None, !mihomo);

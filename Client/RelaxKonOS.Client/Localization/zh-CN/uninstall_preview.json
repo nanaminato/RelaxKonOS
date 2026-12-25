@@ -82,6 +82,7 @@
     "uninstall_preview.GuardianBusy": "Guardian 仍有工作负载或未完成脚本，请先交接或撤销。",
     "uninstall_preview.DataBlocked": "无法清空数据。请检查平台数据库路径、待核对事务和需保留的组件。",
     "uninstall_preview.NoCleanupProgram": "缺少清理程序",
+    "uninstall_preview.ShareReferencesUnknown": "无法完整核实 SMB 共享引用和归属，停服前拒绝清理",
     "uninstall_preview.ShareConflict": "共享冲突",
     "uninstall_preview.MissingOwnership": "Mihomo 残留归属不明",
     "uninstall_preview.ForeignLink": "数据链接指向外来目标",

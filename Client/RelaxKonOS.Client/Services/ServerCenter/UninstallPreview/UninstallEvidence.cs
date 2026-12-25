@@ -29,7 +29,7 @@ internal enum Failure
 {
     None, InvalidSelection, IdentityChanged, NotInstalled, NoEngine, ScopeRejected, NoCleanupProgram,
     GuardianBusy, ProxyServerRegistered, OfflineJobBlocked, DataBlocked,
-    ShareConflict, MissingOwnership, ForeignLink, UnrecognizedPayload, PersonalIdentity
+    ShareConflict, ShareReferencesUnknown, MissingOwnership, ForeignLink, UnrecognizedPayload, PersonalIdentity
 }
 
 internal sealed record IntegrationFact(ResourceKind Kind, Finding Installed, Finding Associated, Finding Running);

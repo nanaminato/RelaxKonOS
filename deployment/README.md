@@ -108,9 +108,9 @@ Linux Mihomo 保留 systemd 策略和 `/etc/relaxkonos/proxy/`，重装不擅自
 
 `--remove-data` / `-RemoveData` 仅请求删除平台数据。Windows 仍需同时指定 `-ConfirmRemoveData`。Windows 数据目录内存在受保护的入站状态、暂存文件、授权头或归属待核实的 managed-mihomo 目录时，会阻止清空。
 
-`--remove-components` / `-RemoveComponents` 单独指定要清理的组件。系统版依次处理所选的 SMB、Nginx、FRP、Mihomo。先停 Server 和 Guardian，保留 Helper，Windows 使用安装记录指定版本的 Server 执行本地维护。发现未选中的 Mihomo 运行记录或版本文件嵌套在待删除数据根下时，停服前阻断。选择 Mihomo 仍须通过归属检查，维护进程不会删除无法核实的运行时。
+`--remove-components` / `-RemoveComponents` 单独指定要清理的组件。91 版的 Linux 和 Windows 系统版尚无完整的 SMB 共享归属及物理路径核对能力。只要选择包含 smb，保留或清空均在停服前拒绝整个请求并报告 `deployment.smb_references_unknown`，其他组件也不会开始清理。其余选择按 Nginx、FRP、Mihomo 的顺序处理。进入清理时停 Server 和 Guardian，保留 Helper，Windows 使用安装记录指定版本的 Server 执行本地维护。发现未选中的 Mihomo 运行记录或版本文件嵌套在待删除数据根下时，停服前阻断。选择 Mihomo 仍须通过归属检查，维护进程不会删除无法核实的运行时。
 
-受管理 Nginx 使用已有卸载器。系统 Nginx 的集成锚点和共享路径需要独立核查。维护入口检查 SMB 共享与数据根是否重叠，不删除共享目录中的文件，也不卸载宿主 SMB/Samba。共享路径若与待删除数据根重叠，则中止卸载，需先迁出共享数据。个人 Windows 安装仅清理本安装的组件，跳过系统 SMB 与其他 Nginx 实例。
+受管理 Nginx 使用已有卸载器。系统 Nginx 的集成锚点和共享路径需要独立核查。平台不卸载宿主 SMB/Samba。未选择 SMB 时不会主动枚举共享。清空前须另外核实各共享的实际路径，先迁出位于待删除数据根内的共享数据。个人 Windows 安装仅清理本安装的组件，跳过系统 SMB 与其他 Nginx 实例。
 
 任何组件清理失败、标记损坏、共享外部修改、Server 无法停止或维护入口缺失，都中止卸载并保留程序、Helper 和数据。失败前已完成的清理不会回滚，停止的 Server 也不会自动重启；修复冲突后可重试卸载，或手动启动 Server 继续维护。清理回执保存在 `server/deployment/component-cleanup.json`；全部清理成功后，卸载器将回执复制到 Linux `/var/lib/relaxkonos-deployment/component-cleanup.json` 或 Windows `%ProgramData%\RelaxKonOS-Deployment\component-cleanup.json`（个人安装使用 `%LOCALAPPDATA%`），之后移除程序，并按原选择决定是否清空平台数据。
 

@@ -82,6 +82,7 @@
     "uninstall_preview.GuardianBusy": "Guardian のワークロードや未完了のスクリプトを先に引き継ぐか解除してください。",
     "uninstall_preview.DataBlocked": "データを削除できません。プラットフォームのデータベースのパス、保留中のトランザクション、保持対象のコンポーネントを確認してください。",
     "uninstall_preview.NoCleanupProgram": "クリーンアップ実行ファイルなし",
+    "uninstall_preview.ShareReferencesUnknown": "SMB 共有の参照と所有権を確認できないため、サービスの停止前にクリーンアップを中止します",
     "uninstall_preview.ShareConflict": "共有の競合",
     "uninstall_preview.MissingOwnership": "Mihomo 残存物の所有関係が不明",
     "uninstall_preview.ForeignLink": "予期しないデータリンク",

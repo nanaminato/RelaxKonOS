@@ -99,6 +99,12 @@ for args in ([], selection, [*selection, '--maintenanceComponents', ''],
     assert result.returncode == 64 and not receipt_path.exists() and not outside.exists(), result.returncode
     assert pid('server') == core and pid('guardian') == agent
 print('PASS ambient, omitted, empty, malformed and repeated cleanup selections rejected before host startup')
+for flags in [('--remove-components', 'smb'), ('--remove-data', '--remove-components', 'frp,smb')]:
+    remove(*flags, expect=66)
+    assert pid('server') == core and pid('guardian') == agent
+    assert not marker.exists() and not receipt_path.exists()
+    assert subprocess.run(['systemctl', 'is-active', '--quiet', 'relaxkonos-subscription-refresh.timer']).returncode == 0
+print('PASS unverifiable SMB retain and purge rejected before stop, detach or cleanup')
 bad_file = Path('/run/unselected-guardian.env')
 bad_file.write_text('GuardianAgent__Enabled=false\n')
 try:

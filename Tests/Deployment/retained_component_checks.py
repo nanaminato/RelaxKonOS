@@ -102,6 +102,11 @@ class RetainedComponentChecks(unittest.TestCase):
             hashlib.sha256(json.dumps(inventory, separators=(",", ":")).encode()).hexdigest())
         (self.data / "guardian/program/RelaxKonOS.Guardian.Agent").touch()
         (self.program / "versions/1/guardian/RelaxKonOS.Guardian.Agent").touch()
+        # Match the installer even under a group-writable developer umask.
+        for directory in (self.data / "guardian/program", self.program / "versions/1/guardian"):
+            directory.chmod(0o755)
+            (directory / "RelaxKonOS.Guardian.Agent").chmod(0o755)
+        (self.data / "guardian/program.sha256").chmod(0o600)
         server = self.program / "versions/1/server/RelaxKonOS.Server"
         server.write_text(MAINTENANCE)
         server.chmod(0o755)
@@ -153,6 +158,7 @@ class RetainedComponentChecks(unittest.TestCase):
         path = control / "state.json"
         for policy, pending in (({"Enabled": True}, None), ({"Enabled": 0}, None), (None, {"Phase": "Prepared"})):
             path.write_text(json.dumps(dict(Pending=pending, BackupSchedule=policy)))
+            path.chmod(0o600)
             for flags in ([], ["--remove-data"]):
                 self.uninstall(*flags, expected=66)
                 self.assertNotIn("stop ", (self.root / "calls").read_text())
@@ -234,10 +240,17 @@ class RetainedComponentChecks(unittest.TestCase):
         self.assertEqual(self.database.read_text(), "ownership")
         self.assertEqual([step["Component"] for step in json.loads(self.receipt.read_text())["Components"]], ["nginx", "mihomo"])
 
+    def test_smb_without_complete_ownership_stops_before_any_unit(self):
+        self.uninstall("--remove-components", "smb", expected=66)
+        self.uninstall("--remove-data", "--remove-components", "frp,smb", expected=66)
+        self.assertNotIn("stop ", (self.root / "calls").read_text() if (self.root / "calls").exists() else "")
+        self.assertTrue(self.program.exists() and self.record.exists() and self.database.exists())
+        self.assertFalse(self.receipt.exists())
+
     def test_failure_preserves_installation_and_retry_is_explicit(self):
         failure = self.root / "fail"
         failure.touch()
-        options = ("--remove-data", "--remove-components", "smb,nginx,frp,mihomo")
+        options = ("--remove-data", "--remove-components", "nginx,frp,mihomo")
         self.uninstall(*options, expected=70)
         self.assertTrue(self.program.exists() and json.loads(self.record.read_text())["installed"])
         self.assertEqual(self.database.read_text(), "ownership")

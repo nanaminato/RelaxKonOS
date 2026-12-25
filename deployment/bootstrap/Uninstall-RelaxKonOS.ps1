@@ -226,6 +226,11 @@ if (($selectedComponents -join ',') -ne $RemoveComponents -or
     @($selectedComponents | Where-Object { $_ -notin @('smb','nginx','frp','mihomo') }).Count) { throw 'Invalid component selection.' }
 $RemoveComponents = (@('smb','nginx','frp','mihomo') | Where-Object { $_ -in $selectedComponents }) -join ','
 if ($RemoveData -and -not $ConfirmRemoveData) { throw $Text.dataConfirm }
+# System SMB cleanup requires a complete ownership and physical reference provider.
+# Personal installations skip this component and cannot act on system shares.
+if ($Mode -eq 'windowsSystem' -and 'smb' -in $selectedComponents) {
+    throw 'deployment.smb_references_unknown'
+}
 if ($RemoveData -and (Test-Path -LiteralPath $DataRoot) -and -not $state) {
     throw "Refusing to remove data without an install-state.json file: $DataRoot"
 }

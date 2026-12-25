@@ -95,6 +95,9 @@ try:
         guard(len(base64.b64decode(keys["Observability__AuditHmacKey"], validate=True)) >= 32)
         guard(uuid.UUID(keys["Observability__InstanceId"]).int != 0)
     require(re.fullmatch(r"rki-[0-9a-f]{32}", record["installationId"]) and (not expected or expected == record["installationId"]))
+    # The installed maintenance host has no complete SMB ownership and physical
+    # reference provider. Do not stop any unit for a cleanup it cannot verify.
+    require("smb" not in selected.split(","), "deployment.smb_references_unknown", 66)
     version = record["version"]
     require(re.fullmatch(r"[0-9A-Za-z][0-9A-Za-z._-]{0,63}", version))
     require(os.readlink(program+"/current") == "versions/"+version)

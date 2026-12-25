@@ -310,6 +310,10 @@ $original = Read-Identity
 if (-not $personal) { Assert-GuardianRestart; Assert-ProxyPurgeBlockers }
 [IO.File]::WriteAllText($marker,'retained')
 Assert-Blocked @{RemoveData=$true} '*ConfirmRemoveData*'
+if (-not $personal) {
+    Assert-Blocked @{RemoveComponents='smb'} 'deployment.smb_references_unknown'
+    Assert-Blocked @{RemoveData=$true;ConfirmRemoveData=$true;RemoveComponents='frp,smb'} 'deployment.smb_references_unknown'
+}
 if (-not $personal) { Assert-Blocked @{KeepGuardian=$true;RemoveComponents='mihomo'} '*Cannot keep Guardian*' }
 $journal = Join-Path $data 'server\deployment\pending-transaction.json'
 if (Test-Path -LiteralPath $journal) { throw 'Unexpected transaction.' }
