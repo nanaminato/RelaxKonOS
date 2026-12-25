@@ -12,17 +12,13 @@ namespace RelaxKonOS.Server.Startup;
 /// scan admission, CA requests, durable receipts and disposal. Never starts a management listener.</summary>
 internal static class CertificateRenewalHost
 {
-    internal static async Task<int> RunAsync()
-    {
-        if (!OperatingSystem.IsLinux()) return 64;
-        var builder = WebApplication.CreateBuilder();
-        builder.Configuration.AddJsonFile("appsettings.host.json", optional: true, reloadOnChange: false);
-        var root = builder.Environment.ContentRootPath;
-        var config = builder.Configuration;
-        var mode = new ServerModeResolver(config, UserExecutionBackendResolver.Resolve(config, builder.Environment));
-        if (!builder.Environment.IsProduction() || mode.Mode != ServerMode.System || !mode.Supports(ServerHostFeature.Certificates)
-            || config["Storage:Provider"] != "sqlite") return 64;
+    internal static Task<int> RunAsync() => OperatingSystem.IsLinux()
+        ? RunPassAsync(Directory.GetCurrentDirectory(), dedicatedService: false, default)
+        : Task.FromResult(64);
 
+    internal static async Task<int> RunPassAsync(string root, bool dedicatedService, CancellationToken stopping)
+    {
+        stopping.ThrowIfCancellationRequested();
         FileStream? ownership;
         try { ownership = ModuleManagementStore.AcquireOfflineOwnership(root); }
         catch (InvalidDataException) { return 78; }
@@ -32,6 +28,25 @@ internal static class CertificateRenewalHost
             Console.WriteLine("certificate.renewal_owner_busy");
             return 0;
         }
+        // The Windows scheduler stays alive while Core owns the lock. Create a
+        // fresh, listener-free application only for an admitted offline pass.
+        var builder = WebApplication.CreateBuilder(new WebApplicationOptions
+        {
+            ContentRootPath = root, Args = [], EnvironmentName = dedicatedService ? Environments.Production : null
+        });
+        var config = builder.Configuration;
+        using var lifetime = (IDisposable)config;
+        if (dedicatedService)
+        {
+            // No host transport secrets, process overrides or user-provided settings.
+            config.Sources.Clear();
+            config.AddJsonFile("appsettings.renewal.json", optional: false, reloadOnChange: false);
+            if (!WindowsRenewalService.ValidConfiguration(root, config)) return 64;
+        }
+        else config.AddJsonFile("appsettings.host.json", optional: true, reloadOnChange: false);
+        var mode = new ServerModeResolver(config, UserExecutionBackendResolver.Resolve(config, builder.Environment));
+        if (!builder.Environment.IsProduction() || mode.Mode != ServerMode.System || !mode.Supports(ServerHostFeature.Certificates)
+            || config["Storage:Provider"] != "sqlite") return 64;
         if (!ModuleManagementStore.AllowsOfflineExecution(config, root, ServerModules.CertificatesId))
         {
             Console.WriteLine("certificate.renewal_not_enabled");
@@ -40,7 +55,7 @@ internal static class CertificateRenewalHost
 
         var runs = new CertificateRenewalRunRepository(builder.Environment);
         DateTimeOffset? next;
-        try { next = await runs.NextScanAsync(default); }
+        try { next = await runs.NextScanAsync(stopping); }
         catch (Exception error) when (error is InvalidDataException or IOException or UnauthorizedAccessException
             or System.Text.Json.JsonException or ArgumentOutOfRangeException) { return 78; }
         if (next > DateTimeOffset.UtcNow)
@@ -72,7 +87,8 @@ internal static class CertificateRenewalHost
         await using var app = builder.Build();
         var provider = app.Services;
         var store = provider.GetRequiredService<CertificateOperationStore>();
-        using var budget = new CancellationTokenSource(TimeSpan.FromMinutes(8));
+        using var budget = CancellationTokenSource.CreateLinkedTokenSource(stopping);
+        budget.CancelAfter(TimeSpan.FromMinutes(8));
         var token = budget.Token;
         try
         {

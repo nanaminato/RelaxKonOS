@@ -27,6 +27,10 @@ switch (args)
         Environment.ExitCode = await CertificateKeyCommand.RunAsync(args); return;
     case ["certificate-renewal-once"]:
         Environment.ExitCode = await CertificateRenewalHost.RunAsync(); return;
+    case ["certificate-renewal-worker"]:
+        Environment.ExitCode = await WindowsRenewalService.RunAsync(); return;
+    case ["certificate-renewal-once" or "certificate-renewal-worker", ..]:
+        Environment.ExitCode = 64; return;
     case ["proxy-expiry-worker"]:
         Environment.ExitCode = await ProxyExpiryHost.RunAsync(); return;
     case ["terminal-worker"]:

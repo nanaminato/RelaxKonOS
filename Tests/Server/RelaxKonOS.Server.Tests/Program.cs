@@ -248,6 +248,11 @@ if (args is ["--docker-process-recovery-only"])
     await DockerProcessRecoveryChecks.RunAsync();
     return;
 }
+if (args is ["--offline-renewal-only"])
+{
+    await OfflineRenewalChecks.RunAsync();
+    return;
+}
 if (args.Contains("--acme-code-only"))
 {
     await AcmeExecutionChecks.RunAsync();
