@@ -357,10 +357,17 @@ def main():
     def offline_job_blocked():
         if personal:
             return None
-        for job in ("certificate-renewal", "postgresql-backup"):
-            unit = unit_status("relaxkonos-" + job + ".service")
-            if unit["ActiveState"] not in ("inactive", "failed") or unit["MainPID"] != "0":
-                return True
+        if exists("/etc/relaxkonos/subscription-refresh.json"):
+            return True
+        for job in ("certificate-renewal", "postgresql-backup", "subscription-refresh"):
+            for suffix in (".timer", ".service"):
+                name = "relaxkonos-" + job + suffix
+                unit = unit_status(name)
+                if (unit["LoadState"] != "loaded" or unit["FragmentPath"] != "/etc/systemd/system/" + name
+                        or unit["DropInPaths"] or unit["NeedDaemonReload"] != "no"):
+                    return True
+                if suffix == ".service" and (unit["ActiveState"] not in ("inactive", "failed") or unit["MainPID"] != "0"):
+                    return True
         root = "/var/lib/relaxkonos/postgresql-control"
         try:
             directory = inspect(root)
@@ -542,11 +549,8 @@ def main():
                 or (exists(versions) and inspect(versions, "nonempty")))
 
     def cleanup():
-        for folder in (active, program + "/runtime", program):
-            path = folder + "/server/RelaxKonOS.Server"
-            if exists(path) and stat.S_ISREG(inspect(path).st_mode) and os.access(path, os.X_OK, follow_symlinks=False):
-                return True
-        return False
+        path = active + "/server/RelaxKonOS.Server"
+        return exists(path) and stat.S_ISREG(inspect(path).st_mode) and os.access(path, os.X_OK, follow_symlinks=False)
 
     output = dict(mode=request["mode"], id=doc["installationId"], version=version, roots=root_facts,
                   mounted=sorted(mounted), integrations=integrations(personal, state, active, uid, data),

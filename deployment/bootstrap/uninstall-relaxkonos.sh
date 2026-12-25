@@ -5,6 +5,7 @@ INSTALL_ROOT=/opt/relaxkonos
 DATA_ROOT=/var/lib/relaxkonos
 REMOVE_DATA=false
 REMOVE_COMPONENTS=
+components_seen=false
 KEEP_GUARDIAN=false
 NON_INTERACTIVE=false
 EXPECTED_INSTALLATION_ID=
@@ -19,7 +20,10 @@ while [[ $# -gt 0 ]]; do
   case "$1" in
     --install-root) INSTALL_ROOT="${2:-}"; shift 2 ;;
     --data-root) DATA_ROOT="${2:-}"; shift 2 ;;
-    --remove-components) REMOVE_COMPONENTS="${2:-}"; shift 2 ;;
+    --remove-components)
+      [[ $components_seen == false && ${2:-} =~ ^[a-z]+(,[a-z]+)*$ ]] || usage
+      components_seen=true
+      REMOVE_COMPONENTS="$2"; shift 2 ;;
     --remove-data) REMOVE_DATA=true; shift ;;
     --keep-guardian) KEEP_GUARDIAN=true; shift ;;
     --expected-installation-id) EXPECTED_INSTALLATION_ID="${2:-}"; shift 2 ;;
@@ -49,18 +53,25 @@ if [[ $EUID -ne 0 ]]; then
   exec sudo -- bash "$0" "${ORIGINAL_ARGUMENTS[@]}"
 fi
 
+# The launcher also serializes its own requests. Direct invocations must
+# exclude other system bootstrap engines, including those using custom roots.
+exec {deployment_lock}>>/run/relaxkonos-bootstrap.lock
+flock -n "$deployment_lock" || { echo 'System deployment lock unavailable.' >&2; exit 66; }
+
 INSTALL_ROOT="$(realpath -m -- "$INSTALL_ROOT")"
 DATA_ROOT="$(realpath -m -- "$DATA_ROOT")"
 [[ "$INSTALL_ROOT" != "$DATA_ROOT" && "$INSTALL_ROOT" != "$DATA_ROOT"/* && "$DATA_ROOT" != "$INSTALL_ROOT"/* ]] || { echo 'Install and data paths must not overlap.' >&2; exit 64; }
 
 state_file="$DATA_ROOT/install-state.json"
+removal_revision=
 # Only an active system installation can own the units below.
 
 # Compare both roots, the active payload and every managed unit before stopping anything.
 check_removal() {
-  python3 -I - "$INSTALL_ROOT" "$DATA_ROOT" "$EXPECTED_INSTALLATION_ID" "$REMOVE_DATA" "$KEEP_GUARDIAN" "$REMOVE_COMPONENTS" "${1:-verify}" <<'PY'
-import json, os, re, stat, subprocess, sys
-program, data, expected, purge, keep, selected, phase = sys.argv[1:]
+  local observed
+  observed=$(python3 -I - "$INSTALL_ROOT" "$DATA_ROOT" "$EXPECTED_INSTALLATION_ID" "$REMOVE_DATA" "$KEEP_GUARDIAN" "$REMOVE_COMPONENTS" "${1:-verify}" "$removal_revision" <<'PY'
+import hashlib, json, os, re, stat, subprocess, sys
+program, data, expected, purge, keep, selected, phase, previous = sys.argv[1:]
 def require(ok, message="Installation identity or ownership could not be verified.", code=65):
     if not ok:
         sys.exit(fail(message, code))
@@ -83,6 +94,30 @@ try:
     for path in (program, data, program+"/versions"):
         st = os.lstat(path)
         require(path != "/" and stat.S_ISDIR(st.st_mode) and st.st_uid == 0 and not st.st_mode & 0o022)
+    # Bind stable identities only. Logs, live database contents and unit state
+    # legitimately change during shutdown and are checked separately.
+    def revision():
+        evidence = [program, data, purge, keep, selected]
+        for path in sorted(paths):
+            try:
+                info = os.lstat(path)
+            except FileNotFoundError:
+                evidence.append([path, None])
+                continue
+            identity = [path, info.st_dev, info.st_ino, info.st_mode, info.st_uid, info.st_gid]
+            if not stat.S_ISDIR(info.st_mode):
+                identity.extend([info.st_size, info.st_mtime_ns, info.st_ctime_ns])
+            evidence.append(identity)
+        return hashlib.sha256(json.dumps(evidence, separators=(",",":")).encode()).hexdigest()
+    paths = {program, program+"/versions", program+"/current", data, data+"/server",
+             data+"/install-state.json", data+"/guardian", "/usr/local/lib/relaxkonos",
+             "/etc/relaxkonos/server.env", "/etc/relaxkonos/guardian.env",
+             "/etc/relaxkonos/privileged-helper.json"}
+    for unit in ("server", "proxy-expiry", "guardian", "privileged-helper",
+                 "certificate-renewal", "postgresql-backup", "subscription-refresh"):
+        paths.add("/etc/systemd/system/relaxkonos-"+unit+".service")
+    for job in ("certificate-renewal", "postgresql-backup", "subscription-refresh"):
+        paths.add("/etc/systemd/system/relaxkonos-"+job+".timer")
     record = read(data+"/install-state.json")
     require(record["schemaVersion"] == 2 and record["installed"] is True and record["mode"] == "linuxSystem")
     require(record["installRoot"] == program and record["dataRoot"] == data)
@@ -103,6 +138,12 @@ try:
     require(os.readlink(program+"/current") == "versions/"+version)
     active = program+"/versions/"+version
     require(os.path.realpath(active) == active)
+    paths.update([active, active+"/server", active+"/server/RelaxKonOS.Server",
+                  active+"/server/RelaxKonOS.Server.dll", data+"/guardian/program/RelaxKonOS.Guardian.Agent",
+                  "/usr/local/lib/relaxkonos/privileged-helper/RelaxKonOS.PrivilegedHelper"])
+    observed = revision()
+    guard(record == read(data+"/install-state.json"))
+    require(not previous or observed == previous, "Deployment changed since uninstall review.", 66)
     for unit, binary in (("server", active+"/server/RelaxKonOS.Server"),
                          ("proxy-expiry", active+"/server/RelaxKonOS.Server"),
                          ("guardian", data+"/guardian/program/RelaxKonOS.Guardian.Agent"),
@@ -114,11 +155,12 @@ try:
             require(not os.path.lexists(fragment))
             continue
         require(actual == fragment and not os.path.islink(fragment) and os.path.isfile(binary))
+        for key, value in (("DropInPaths", ""), ("NeedDaemonReload", "no")):
+            guard(subprocess.check_output(["systemctl","show",name,"-p",key,"--value"], text=True).strip() == value)
         execution = subprocess.check_output(["systemctl","show",name,"-p","ExecStart","--value"], text=True)
         require(execution.startswith("{ path="+binary+" ;"))
         if unit == "proxy-expiry":
             require("argv[]="+binary+" proxy-expiry-worker ;" in execution)
-            require(not subprocess.check_output(["systemctl","show",name,"-p","DropInPaths","--value"], text=True).strip())
         if unit == "guardian":
             guard(record["guardianEnabled"] is True)
     for job, marker in (("certificate-renewal", "certificate renewal"), ("postgresql-backup", "PostgreSQL backup"),
@@ -129,6 +171,7 @@ try:
             def prop(key):
                 return subprocess.check_output(["systemctl", "show", name, "-p", key, "--value"], text=True).strip()
             require(prop("FragmentPath") == fragment and not os.path.islink(fragment) and not prop("DropInPaths"))
+            guard(prop("NeedDaemonReload") == "no")
             st = os.lstat(fragment)
             require(stat.S_ISREG(st.st_mode) and st.st_uid == 0 and not st.st_mode & 0o022)
             with open(fragment, encoding="utf-8") as unit_file:
@@ -168,7 +211,7 @@ try:
                     "Revoke the PostgreSQL backup schedule before removing its executor.", 66)
     marker = "/etc/relaxkonos/guardian.detached"
     guardian = data+"/guardian"
-    import hashlib, tempfile
+    import tempfile
     if record["guardianEnabled"] or os.path.lexists(guardian+"/program"):
         def trusted(path, directory=False):
             st = os.lstat(path)
@@ -350,6 +393,8 @@ try:
                 verify(not inside(origin, physical) and not inside(physical, origin))
     with open("/proc/self/mountinfo", encoding="utf-8") as mounts:
         check_mount_scope(mounts, targets, guard)
+    guard(observed == revision())
+    print(observed)
     if phase == "detach" and keep == "true" and not os.path.lexists(marker):
         with tempfile.NamedTemporaryFile(mode="w", dir="/etc/relaxkonos", delete=False) as f:
             json.dump(config, f)
@@ -364,11 +409,16 @@ try:
 except (OSError, KeyError, TypeError, ValueError, subprocess.SubprocessError):
     sys.exit(fail("Installation or retained resource state is unreadable.", 65))
 PY
+  ) || return $?
+  [[ $observed =~ ^[0-9a-f]{64}$ ]] || return 66
+  removal_revision=$observed
 }
 check_removal
 
 if [[ "$NON_INTERACTIVE" == false ]]; then
   echo 'This removes RelaxKonOS services and program files.'
+  printf 'Program directory %q\nRemove platform data %s at %q\nKeep Guardian %s\nRemove components %s\n' \
+    "$INSTALL_ROOT" "$REMOVE_DATA" "$DATA_ROOT" "$KEEP_GUARDIAN" "${REMOVE_COMPONENTS:-none}"
   if [[ "$REMOVE_DATA" == false ]]; then echo "Data will be kept at: $DATA_ROOT"; fi
   read -r -p 'Continue? [y/N] ' confirmation
   [[ "$confirmation" =~ ^([yY]|[yY][eE][sS])$ ]] || exit 0
@@ -378,7 +428,7 @@ fi
 units=(relaxkonos-server.service relaxkonos-proxy-expiry.service relaxkonos-certificate-renewal.timer relaxkonos-postgresql-backup.timer relaxkonos-subscription-refresh.timer)
 if [[ "$KEEP_GUARDIAN" != true && -f /etc/systemd/system/relaxkonos-guardian.service ]]; then units+=(relaxkonos-guardian.service); fi
 units+=(relaxkonos-privileged-helper.service)
-if [[ "$KEEP_GUARDIAN" == true ]]; then check_removal detach; fi
+check_removal detach
 systemctl stop relaxkonos-certificate-renewal.timer relaxkonos-postgresql-backup.timer relaxkonos-subscription-refresh.timer || exit 70
 check_removal
 systemctl stop relaxkonos-server.service || exit 70
@@ -390,19 +440,14 @@ if [[ -n "$REMOVE_COMPONENTS" ]]; then
       echo "Could not stop $unit; preserving installation and data." >&2; exit 70
     fi
   done
-  cleanup_server=
-  for candidate in "$INSTALL_ROOT/current/server/RelaxKonOS.Server" "$INSTALL_ROOT/runtime/server/RelaxKonOS.Server" "$INSTALL_ROOT/server/RelaxKonOS.Server"; do
-    if [[ -x "$candidate" ]]; then cleanup_server="$candidate"; break; fi
-  done
-  [[ -n "$cleanup_server" ]] || { echo 'Managed component cleanup requires the installed Server executable; data was preserved.' >&2; exit 70; }
+  cleanup_server="$INSTALL_ROOT/current/server/RelaxKonOS.Server"
+  [[ -x "$cleanup_server" ]] || { echo 'Managed component cleanup requires the installed Server executable; data was preserved.' >&2; exit 70; }
   maintenance_output=$(
     configuration=/etc/relaxkonos/server.env
-    [[ -f "$configuration" ]] || configuration="$DATA_ROOT/deployment/server.env"
-    if [[ -f "$configuration" ]]; then
-      while IFS= read -r line; do
-        if [[ "$line" =~ ^([A-Za-z_][A-Za-z0-9_]*)=(.*)$ ]]; then export "${BASH_REMATCH[1]}=${BASH_REMATCH[2]}"; fi
-      done < "$configuration"
-    fi
+    [[ -f "$configuration" ]] || exit 70
+    while IFS= read -r line; do
+      if [[ "$line" =~ ^([A-Za-z_][A-Za-z0-9_]*)=(.*)$ ]]; then export "${BASH_REMATCH[1]}=${BASH_REMATCH[2]}"; fi
+    done < "$configuration"
     export DOTNET_ENVIRONMENT=Production ASPNETCORE_ENVIRONMENT=Production
     "$cleanup_server" --contentRoot "$(dirname "$cleanup_server")" --maintenance=remove-managed-components --maintenanceDataRoot "$DATA_ROOT" --maintenanceComponents "$REMOVE_COMPONENTS"
   ) || { echo 'Managed component cleanup failed; program files and data were preserved for repair.' >&2; exit 70; }

@@ -178,6 +178,8 @@ stateDiagram-v2
 
 当前生产路径仍由各平台安装引擎校验与执行。93 版的 check-data-purge 调用 UninstallPlanCoordinator.InspectPlatformTransactions，与 BuildPlan 共用未决事务阻断规则。完整 BuildPlan 与分步执行器仍待接入。
 
+Linux 系统版的安装、升级、修复、配置、回滚和卸载引擎在解析系统根前独占 /run/relaxkonos-bootstrap.lock。锁不可用时拒绝继续。卸载从首次预检到退出持有锁，在确认后首次停服前、停止定时器后、停止 Core 后以及删除服务和程序前核对同一轮修订。修订包括规范路径、选择项、程序与数据根、当前版本链接、安装记录、主要可执行文件、服务与定时器文件和环境文件的文件系统身份。目录只核对身份和权限，普通文件额外核对大小、修改与元数据变更时间。发现替换、额外 systemd 配置或待重载单元时停止。修订只在本次进程内保存，不能冻结第三方写入，也不包含所有业务目录内容。
+
 1. **平台程序**（`RemovePlatformBinaries`）
 2. **平台数据**（`RemovePlatformData`）
 3. **独立执行器**（`RemoveIndependentExecutors`，脚本支持 `--keep-guardian`/`-KeepGuardian`）

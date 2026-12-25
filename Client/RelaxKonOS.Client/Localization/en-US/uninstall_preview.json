@@ -77,7 +77,7 @@
     "uninstall_preview.NoEngine": "Missing uninstall engine",
     "uninstall_preview.ScopeRejected": "Manifest outside managed roots",
     "uninstall_preview.ProxyExpiry": "Proxy credential expiry service",
-    "uninstall_preview.OfflineJobBlocked": "Wait for offline jobs and database operations to finish and disable scheduled PostgreSQL backups before uninstalling.",
+    "uninstall_preview.OfflineJobBlocked": "Check offline job services and timers. Wait for pending jobs and database operations to finish, disable scheduled PostgreSQL backups and revoke subscription refresh authorization before uninstalling.",
     "uninstall_preview.ProxyServerRegistered": "Remove the managed sing-box service registration first. Its credential expiry checks depend on Server.",
     "uninstall_preview.GuardianBusy": "Hand off or retire Guardian workloads and unfinished scripts before uninstalling.",
     "uninstall_preview.DataBlocked": "Cannot clear data. Check the platform database path, pending transactions and retained components.",

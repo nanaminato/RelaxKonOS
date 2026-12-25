@@ -19,7 +19,8 @@ SOURCE = (Path(__file__).resolve().parents[2] / "Client/RelaxKonOS.Client/Servic
 class PreviewTests(unittest.TestCase):
     def collect(self, user=False, *, escape=False, changed=False, denied=False, mounts=(), aliases=(), overrides=None,
                 drift=False, state_fields=None, pam=b"local", private=False, database_error=None, count=1,
-                guardian=None, pending=False, db_control=None, sing_box=None, proxy_state=False, pg=None, running=None, ledger=None):
+                guardian=None, pending=False, db_control=None, sing_box=None, proxy_state=False, pg=None, running=None, ledger=None,
+                subscription_policy=False, override=None, missing_active=False):
         main = runpy.run_path(str(SOURCE))["main"]
         world = main.__globals__
         request = dict(mode="LinuxUser" if user else "LinuxSystem", id="rki-" + "1" * 32, version="v1")
@@ -61,6 +62,10 @@ class PreviewTests(unittest.TestCase):
             if path.endswith(("/proxy/state/proxy-server.protected", "/proxy/state/proxy-server.protected.staged")):
                 if proxy_state:
                     return SimpleNamespace(st_mode=stat.S_IFREG)
+                raise FileNotFoundError()
+            if missing_active and path == "/program/versions/v1/server/RelaxKonOS.Server":
+                raise FileNotFoundError()
+            if path == "/etc/relaxkonos/subscription-refresh.json" and not subscription_policy:
                 raise FileNotFoundError()
             if path == "/etc/systemd/system/relaxkonos-sing-box.service":
                 raise FileNotFoundError()
@@ -113,9 +118,17 @@ class PreviewTests(unittest.TestCase):
                                access=lambda *args, **kwargs: True, X_OK=1)
         table = [("8:1", "/", "/")] + [("8:2", "/", m) for m in mounts] + [
             ("8:1", name, "/private-export-" + str(i)) for i, name in enumerate(aliases)]
-        with patch.dict(world, inspect=inspect, os=fake, mount_boundaries=lambda: table,
-                        unit_status=lambda unit: {"ActiveState":"activating"} if unit == running else sing_box if unit == "relaxkonos-sing-box.service" and sing_box is not None
-                        else {"LoadState": "not-found", "ActiveState":"inactive", "MainPID":"0", "FragmentPath":""}), \
+        def status(unit):
+            if unit == "relaxkonos-sing-box.service" and sing_box is not None:
+                return sing_box
+            if unit.split(".")[0] in ("relaxkonos-certificate-renewal", "relaxkonos-postgresql-backup",
+                                      "relaxkonos-subscription-refresh"):
+                return dict(LoadState="loaded", ActiveState="activating" if unit == running else "inactive",
+                            MainPID="0", FragmentPath="/etc/systemd/system/" + unit,
+                            DropInPaths="/foreign" if unit == override else "", NeedDaemonReload="no")
+            return dict(LoadState="not-found", ActiveState="inactive", MainPID="0", FragmentPath="")
+
+        with patch.dict(world, inspect=inspect, os=fake, mount_boundaries=lambda: table, unit_status=status), \
                 patch.object(sys, "stdin", io.StringIO(json.dumps(request))), contextlib.redirect_stdout(result):
             main()
         return json.loads(result.getvalue()), observed
@@ -186,8 +199,18 @@ class PreviewTests(unittest.TestCase):
         self.assertFalse(blocked({"Enabled": False}))
         self.assertIsNone(blocked({}))
         self.assertIsNone(self.collect(True)[0]["offlineJobBlocked"])
-        for job in ("postgresql-backup", "certificate-renewal"):
+        self.assertTrue(self.collect(subscription_policy=True)[0]["offlineJobBlocked"])
+        for job in ("postgresql-backup", "certificate-renewal", "subscription-refresh"):
+            for suffix in ("timer", "service"):
+                self.assertTrue(self.collect(override=f"relaxkonos-{job}.{suffix}")[0]["offlineJobBlocked"])
             self.assertTrue(self.collect(running=f"relaxkonos-{job}.service")[0]["offlineJobBlocked"])
+
+    def test_only_active_cleanup_executable_counts(self):
+        self.assertTrue(self.collect()[0]["cleanup"])
+        facts, observed = self.collect(missing_active=True)
+        self.assertFalse(facts["cleanup"])
+        self.assertFalse(any(name in ("/program/server/RelaxKonOS.Server", "/program/runtime/server/RelaxKonOS.Server")
+                             for name, _ in observed))
 
     def test_proxy_service_registration(self):
         self.assertTrue(self.collect(proxy_state=True)[0]["dataBlocked"])

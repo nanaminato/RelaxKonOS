@@ -36,7 +36,8 @@ case "$4" in
     if [[ $2 == relaxkonos-subscription-refresh.service ]]; then arg=subscription-refresh-once; fi
     echo "{ path=$exe ; argv[]=$exe $arg ; }" ;;
   ActiveState) if [[ -f /case/running && $2 == relaxkonos-certificate-renewal.service ]]; then echo activating; elif [[ -f /case/subscription && $2 == relaxkonos-subscription-refresh.service ]]; then echo activating; elif [[ -f /case/backup && $2 == relaxkonos-postgresql-backup.service ]]; then echo activating; else echo inactive; fi ;;
-  DropInPaths) ;;
+  DropInPaths) if [[ -f /case/override && $2 == relaxkonos-server.service ]]; then echo /unexpected.conf; fi ;;
+  NeedDaemonReload) if [[ -f /case/reload && $2 == relaxkonos-privileged-helper.service ]]; then echo yes; else echo no; fi ;;
   *) exit 92 ;;
 esac
 """
@@ -135,7 +136,7 @@ class RetainedComponentChecks(unittest.TestCase):
         self.command = ["bwrap", "--die-with-parent", "--unshare-all", "--uid", "0", "--gid", "0",
             "--clearenv", "--setenv", "PATH", "/usr/bin:/bin", "--ro-bind", "/usr", "/usr",
             "--symlink", "usr/bin", "/bin", "--symlink", "usr/lib", "/lib", "--symlink", "usr/lib64", "/lib64",
-            "--dev", "/dev", "--proc", "/proc", "--tmpfs", "/tmp",
+            "--dev", "/dev", "--proc", "/proc", "--tmpfs", "/tmp", "--tmpfs", "/run",
             "--bind", root, "/case", "--bind", root / "etc", "/etc", "--bind", root / "var", "/var",
             "--bind", local, "/usr/local", "--ro-bind", root / "systemctl", "/usr/bin/systemctl",
             "--chdir", "/case", "--", "/bin/bash"]
@@ -226,6 +227,35 @@ class RetainedComponentChecks(unittest.TestCase):
             "--data-root", "/case/data", "--expected-installation-id", self.installation, "--non-interactive", *args],
             capture_output=True, text=True, timeout=25)
         self.assertEqual(result.returncode, expected, result.stderr)
+
+    def test_unapproved_override_or_stale_unit_blocks_before_stop(self):
+        for flag in ("reload", "override"):
+            marker = self.root / flag
+            marker.touch()
+            self.uninstall(expected=66)
+            marker.unlink()
+        self.assertNotIn("stop ", (self.root / "calls").read_text())
+
+    def test_same_installation_replacement_during_confirmation(self):
+        for relative in ("data/install-state.json", "program/versions/1/server/RelaxKonOS.Server",
+                         "etc/systemd/system/relaxkonos-server.service", "etc/relaxkonos/server.env"):
+            with self.subTest(path=relative):
+                with subprocess.Popen([*self.command, "/case/uninstall", "--install-root", "/case/program",
+                        "--data-root", "/case/data", "--expected-installation-id", self.installation],
+                        stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True) as proc:
+                    try:
+                        self.assertIn("removes RelaxKonOS", proc.stdout.readline())
+                        path = self.root / relative
+                        other = path.with_suffix(".replacement")
+                        shutil.copy2(path, other)
+                        other.replace(path)
+                        _, error = proc.communicate("y\n", timeout=20)
+                        self.assertEqual(proc.returncode, 66, error)
+                        self.assertIn("changed since uninstall review", error)
+                    finally:
+                        if proc.poll() is None:
+                            proc.kill()
+        self.assertNotIn("stop ", (self.root / "calls").read_text())
 
     def test_retain_and_reinstall_identity(self):
         retained = {"data/guardian/workloads.json": "[]", "data/server/runtimes/frp/state.json": "{}",

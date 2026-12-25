@@ -1,5 +1,5 @@
 """Exercise Linux uninstall selection parsers without staging a deployment or invoking an engine."""
-import json, os, shutil, subprocess, tempfile, unittest, uuid, sys
+import json, os, shlex, shutil, subprocess, tempfile, unittest, uuid, sys
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
@@ -36,6 +36,11 @@ def engine(stage, selection, purge):
     args = ['--non-interactive']
     if selection:
         args += ['--remove-components', selection]
+    if '\n' in selection:
+        # Construct the exact argument in Bash. MSYS may strip trailing newlines
+        # from a Windows process command line before Bash sees the argument.
+        source = 'set -- ' + shlex.join(args) + '\n' + source
+        args = []
     if purge:
         args.append('--remove-data')
     return execute(stage, source + '\nprintf "accepted:%s\\n" "$REMOVE_COMPONENTS"\n', *args)
@@ -73,8 +78,16 @@ class SelectionValidation(unittest.TestCase):
                     self.assertEqual(result.returncode, 0, result.stderr)
                     self.assert_rejected(launcher(Path(temp), 'frp', retention, mode, guardian=True))
 
+    def test_explicit_empty_or_repeated_selection_rejected(self):
+        with tempfile.TemporaryDirectory() as temp:
+            source = before(BOOTSTRAP, '\nif [[ $EUID -ne 0 ]]; then')
+            for args in ([""], ["nginx", "--remove-components", "frp"]):
+                result = execute(Path(temp), source, "--remove-components", *args)
+                self.assertEqual(result.returncode, 64)
+
     def test_invalid_selection_fails_before_installation_lookup(self):
-        for selection, purge in [('nginx,nginx', False), ('docker', False), ('frp,', False), ('docker', True)]:
+        for selection, purge in [('nginx,nginx', False), ('docker', False), ('frp,', False), ('docker', True),
+                                 ('frp\nmihomo', False), ('nginx\n', True)]:
             with self.subTest(selection=selection), tempfile.TemporaryDirectory() as temp:
                 result = engine(Path(temp), selection, purge)
                 self.assertEqual(result.returncode, 64, result.stderr)

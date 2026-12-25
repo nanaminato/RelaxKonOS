@@ -1,4 +1,5 @@
 """Only run inside the disposable boot created by linux_system_guardian_boot.sh."""
+import fcntl
 import json
 import os
 from pathlib import Path
@@ -79,6 +80,12 @@ def check_beats():
 identity = install()
 agent = pid('guardian')
 core = pid('server')
+with open('/run/relaxkonos-bootstrap.lock', 'a') as lock:
+    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    install(expect=66)
+    remove('--remove-data', expect=66)
+    assert pid('server') == core and pid('guardian') == agent and not marker.exists()
+print('PASS competing install and purge rejected under system deployment lock')
 secret = dict(line.split('=', 1) for line in Path('/etc/relaxkonos/guardian.env').read_text().splitlines())[
     'RELAXKONOS_GUARDIAN_SHARED_SECRET']
 print('PASS release installation and independent systemd Agent')

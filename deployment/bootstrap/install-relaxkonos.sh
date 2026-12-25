@@ -188,6 +188,11 @@ fi
 case "$(uname -m)" in x86_64|amd64) CURRENT_RUNTIME=linux-x64 ;; aarch64|arm64) CURRENT_RUNTIME=linux-arm64 ;; *) echo 'Unsupported Linux architecture.' >&2; exit 64 ;; esac
 
 [[ "$INSTALL_ROOT" == /* && "$INSTALL_ROOT" != / && "$DATA_ROOT" == /* && "$DATA_ROOT" != / ]] || { echo 'Install and data paths must be absolute, non-root paths.' >&2; exit 64; }
+# The launcher also serializes its own requests. Direct invocations must
+# exclude other system bootstrap engines, including those using custom roots.
+exec {deployment_lock}>>/run/relaxkonos-bootstrap.lock
+flock -n "$deployment_lock" || { echo 'System deployment lock unavailable.' >&2; exit 66; }
+
 INSTALL_ROOT="$(realpath -m -- "$INSTALL_ROOT")"
 DATA_ROOT="$(realpath -m -- "$DATA_ROOT")"
 [[ "$INSTALL_ROOT" != "$DATA_ROOT" && "$INSTALL_ROOT" != "$DATA_ROOT"/* && "$DATA_ROOT" != "$INSTALL_ROOT"/* ]] || { echo 'Install and data paths must not overlap.' >&2; exit 64; }

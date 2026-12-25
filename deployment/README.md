@@ -169,6 +169,10 @@ Linux 服务端发布包必须包含 `deployment/verify-release-inventory.py`。
 
 Linux System Mode 使用 SSH 用户及 sudo 安装时，安装后的防火墙探测和规则添加也必须通过同一 sudo 身份执行。防火墙诊断失败会写入该操作的受限诊断附件；主机防火墙未启用时，成功回执的 `firewallStatus` 为 `disabled`，不会启用防火墙或添加无效规则。
 
+Linux 系统版的安装、升级、修复、配置、回滚和卸载引擎在解析系统根前独占 /run/relaxkonos-bootstrap.lock。锁不可用时拒绝继续。卸载从首次预检到退出持有锁，在确认后首次停服前、停止定时器后、停止 Core 后以及删除服务和程序前核对同一轮修订。修订包括规范路径、选择项、程序与数据根、当前版本链接、安装记录、主要可执行文件、服务与定时器文件和环境文件的文件系统身份。目录只核对身份和权限，普通文件额外核对大小、修改与元数据变更时间。发现替换、额外 systemd 配置或待重载单元时停止。修订只在本次进程内保存，不能冻结第三方写入，也不包含所有业务目录内容。
+
+Linux 系统版只调用当前版本的 Server 执行显式组件清理。省略 --remove-components 表示不选组件，显式空值、重复传参、重复组件或带换行的名称均拒绝。Linux SSH 预览还会检查订阅刷新授权文件，及续期、订阅刷新和 PostgreSQL 备份的服务与定时器。预览不能替代执行前检查。
+
 Linux System Mode 发布安装目录时，显式把安装、卸载和服务部署脚本设为 `0755`，避免 Windows 制作的 ZIP 经普通解压后没有执行位。服务器中心通过 Bash 执行安装与卸载引擎，按实际执行身份检查文件存在且可读；安装包缺少卸载引擎时，在安装前拒绝该包。
 
 现有安装若遇到 `no System Mode uninstall engine is available on this host`，应先检查 `/opt/relaxkonos/current/deployment/bootstrap/uninstall-relaxkonos.sh` 是否存在，以及经 sudo 执行时能否读取；脚本存在但没有执行位时，可将其权限修复为 `0755` 后重新发起卸载。
