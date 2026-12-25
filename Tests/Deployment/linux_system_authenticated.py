@@ -48,7 +48,7 @@ def api(route, payload=None, expected=200, method=None, expected_problem=None):
                        json.dumps(payload) if payload else None, headers)
         resp = client.getresponse()
         raw = resp.read(8388608)
-        if (route in ("tailscale/status", "tailscale/control") or route.startswith(("webservers/native", "docker/compose/projects/", "docker/container-changes/", "docker/network-removals/", "docker/network-creations/", "docker/volume-changes/", "docker/image-removals/"))) and resp.status == 200:
+        if (route in ("tailscale/status", "tailscale/control") or route.startswith(("webservers/native", "docker/compose/projects/", "docker/container-changes/", "docker/network-removals/", "docker/network-creations/", "docker/volume-changes/", "docker/image-removals/", "docker/image-pulls/"))) and resp.status == 200:
             assert "no-store" in resp.getheader("Cache-Control", "").lower()
         if resp.status not in (expected if isinstance(expected, tuple) else (expected,)):
             raise RuntimeError(f"{route} status {resp.status}, expected {expected}")
@@ -105,6 +105,7 @@ if sys.argv[3:] == ["--docker-handover"]:
     api(creation+"review", expected=401, method="POST")
     api("docker/volume-changes/review", expected=401, method="POST")
     api("docker/image-removals/review", expected=401, method="POST")
+    api("docker/image-pulls/review", expected=401, method="POST")
     # The stale controller token is still a valid access token. Require live workspace
     # state for native reads. Use the component observation, which cannot initialize a runtime.
     observations = ("docker/inventory", "firewall/rules", "firewall/policy", "tailscale/status",
@@ -145,10 +146,13 @@ if sys.argv[3:] == ["--docker-handover"]:
         api(creation+"operations/"+str(uuid.uuid4()), expected=403)
         api("docker/volume-changes/review", expected=403, method="POST")
         api("docker/image-removals/review", expected=403, method="POST")
+        api("docker/image-pulls/review", expected=403, method="POST")
         api("docker/volume-changes/apply", expected=403, method="POST")
         api("docker/image-removals/apply", expected=403, method="POST")
+        api("docker/image-pulls/apply", expected=403, method="POST")
         api("docker/volume-changes/operations/"+str(uuid.uuid4()), expected=403)
         api("docker/image-removals/operations/"+str(uuid.uuid4()), expected=403)
+        api("docker/image-pulls/operations/"+str(uuid.uuid4()), expected=403)
         api("docker/proxy", expected=403)
         api("docker/containers/" + missing, expected=403)
         api("docker/compose/projects/" + missing + "/stop/review", expected=403, method="POST")
@@ -168,10 +172,13 @@ if sys.argv[3:] == ["--docker-handover"]:
         api(creation+"operations/"+str(uuid.uuid4()), expected=403)
         api("docker/volume-changes/review", expected=403, method="POST")
         api("docker/image-removals/review", expected=403, method="POST")
+        api("docker/image-pulls/review", expected=403, method="POST")
         api("docker/volume-changes/apply", expected=403, method="POST")
         api("docker/image-removals/apply", expected=403, method="POST")
+        api("docker/image-pulls/apply", expected=403, method="POST")
         api("docker/volume-changes/operations/"+str(uuid.uuid4()), expected=403)
         api("docker/image-removals/operations/"+str(uuid.uuid4()), expected=403)
+        api("docker/image-pulls/operations/"+str(uuid.uuid4()), expected=403)
         api("docker/proxy", expected=403)
         api("auth/logout", dict(refreshToken=observer["refreshToken"]), expected=204)
         del outstanding["first"]
@@ -181,6 +188,7 @@ if sys.argv[3:] == ["--docker-handover"]:
         api(operation, expected=404)
         api("docker/volume-changes/operations/"+str(uuid.uuid4()), expected=404)
         api("docker/image-removals/operations/"+str(uuid.uuid4()), expected=404)
+        api("docker/image-pulls/operations/"+str(uuid.uuid4()), expected=404)
         api(creation+"review", dict(name="bridge", driver="bridge"), expected=400)
         api(network_path+"review", dict(networkId="short", name="test", driver="bridge", scope="local"), expected=400)
         api("docker/containers/" + missing, expected=404)
@@ -592,6 +600,8 @@ for route in ("auth/me", "guardian/status", "event-alerts/alerts", "docker/inven
         api("docker/networks", dict(name="--invalid", driver="bridge"), expected=405)
         api("docker/network-creations/review", dict(name="bridge", driver="bridge"), expected=400)
         api("docker/network-removals/review", dict(networkId="short", name="test", driver="bridge", scope="local"), expected=400)
+        api("docker/images/pull", dict(imageReference="--invalid"), expected=404)
+        api("docker/image-pulls/review", dict(imageReference="--invalid"), expected=400)
         api("docker/images/--invalid", expected=404, method="DELETE")
         api("docker/image-removals/review", dict(imageId="short", reference="test:tag"), expected=400)
         api("docker/volumes", dict(name="--invalid", driver="local"), expected=405)

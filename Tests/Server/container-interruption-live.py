@@ -317,11 +317,123 @@ def image_removal():
     print('PASS image removal acknowledgement and readback by original ID without deleting retagged replacement')
 
 
+def image_pull():
+    """Serve a single synthetic image on the private daemon's loopback, never execute it."""
+    global core
+    import gzip
+    import hashlib
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+    from threading import Thread
+    assert private and docker('info', '--format', '{{.DockerRootDir}}') == '/var/lib/rk-docker'
+    assert {name for _, name in socket.if_nameindex()} == {'lo'}
+
+    def digest(content):
+        return 'sha256:' + hashlib.sha256(content).hexdigest()
+
+    def descriptor(content, media):
+        return dict(mediaType=media, digest=digest(content), size=len(content))
+
+    media = 'application/vnd.docker.distribution.manifest.v2+json'
+    raw = bytes(10240)
+    layer = gzip.compress(raw, mtime=0)
+    config = json.dumps(dict(architecture='amd64', os='linux', config=dict(Labels={'fixture': 'rk-pull'}),
+                             rootfs=dict(type='layers', diff_ids=[digest(raw)]),
+                             history=[dict(created_by='rk-fixture')])).encode()
+    manifest = json.dumps(dict(schemaVersion=2, mediaType=media,
+        config=descriptor(config, 'application/vnd.docker.container.image.v1+json'),
+        layers=[descriptor(layer, 'application/vnd.docker.image.rootfs.diff.tar.gzip')])).encode()
+    calls = []
+
+    class Registry(BaseHTTPRequestHandler):
+        def log_message(self, *args):
+            pass
+
+        def do_GET(self):
+            path = self.path.split('?', 1)[0]
+            calls.append(path)
+            body, kind = {
+                '/v2/': (b'{}', 'application/json'),
+                '/v2/demo/manifests/stable': (manifest, media),
+                '/v2/demo/manifests/' + digest(manifest): (manifest, media),
+                '/v2/demo/blobs/' + digest(layer): (layer, 'application/octet-stream'),
+                '/v2/demo/blobs/' + digest(config): (config, 'application/octet-stream')
+            }.get(path, (None, None))
+            if body is None:
+                self.send_error(404)
+                return
+            self.send_response(200)
+            self.send_header('Docker-Distribution-API-Version', 'registry/2.0')
+            self.send_header('Content-Type', kind)
+            self.send_header('Content-Length', str(len(body)))
+            self.send_header('Docker-Content-Digest', digest(body))
+            self.end_headers()
+            if self.command == 'GET':
+                self.wfile.write(body)
+
+        do_HEAD = do_GET
+
+    with ThreadingHTTPServer(('127.0.0.1', 0), Registry) as registry:
+        Thread(target=registry.serve_forever, daemon=True).start()
+        path = 'docker/image-pulls/'
+        repository = '127.0.0.1:' + str(registry.server_port) + '/demo'
+        reference = repository + ':stable'
+        target = dict(imageReference=reference)
+        api('docker/images/pull', target, 404)
+        api(path+'review', dict(target, endpoint='client'), 400)
+        api(path+'review', dict(imageReference=repository+':'), 400)
+        proof = api(path+'review', target)
+        assert proof['change'] == target
+        approved = dict(confirmed=True, review=proof)
+        api(path+'apply', dict(approved, confirmed=False), 400)
+        api(path+'apply', dict(approved, review=dict(proof, change=dict(imageReference=repository+':other'))), 409)
+        assert not calls
+        with sqlite3.connect(data/'relaxkonos.db') as db:
+            db.execute("""CREATE TRIGGER block_pull BEFORE UPDATE ON docker_image_pull_operations
+                          WHEN NEW.pending=0 BEGIN SELECT RAISE(ABORT, 'fixture terminal write fault'); END""")
+        db.close()
+        api(path+'apply', approved, 503)
+        assert '/v2/demo/manifests/stable' in calls and '/v2/demo/blobs/'+digest(config) in calls
+        count = len(calls)
+        image = json.loads(docker('image', 'inspect', reference))[0]
+        assert repository + '@' + digest(manifest) in image['RepoDigests']
+        core.kill()
+        core.wait(timeout=10)
+        with sqlite3.connect(data/'relaxkonos.db') as db:
+            db.execute('DROP TRIGGER block_pull')
+            pending, blob = db.execute('SELECT pending,protected_record FROM docker_image_pull_operations WHERE operation_id=?',
+                                       (uuid.UUID(proof['operationId']).hex,)).fetchone()
+            assert pending and all(value.encode() not in blob for value in (reference, digest(manifest), proof['reviewId']))
+        db.close()
+        assert purge_status() == 66
+        check_disabled_blocked()
+        core = launch()
+        assert api(path+'apply', approved)['phase'] == 'reconcile'
+        remove = 'docker/image-removals/'
+        drop = api(remove+'review', dict(imageId=image['Id'], reference=reference))
+        api(remove+'apply', dict(confirmed=True, review=drop), 409)
+        receipt = api(path+'operations/'+proof['operationId'])
+        assert receipt['success'] and receipt['phase'] == 'verified' and api(path+'apply', approved) == receipt
+        assert count == len(calls) and purge_status() == 0
+        print('PASS private registry pull, sealed digest, pending removal guard, Core restart and no second download')
+        stale = api(path+'review', target)
+        docker('image', 'rm', reference)
+        api(path+'apply', dict(confirmed=True, review=stale), 409)
+        assert count == len(calls)
+        pinned = dict(imageReference=repository+'@'+digest(manifest))
+        fresh = api(path+'review', pinned)
+        result = api(path+'apply', dict(confirmed=True, review=fresh))
+        assert result['success'] and result['operationId'] == fresh['operationId']
+        assert api(path+'operations/'+fresh['operationId']) == result and purge_status() == 0
+        registry.shutdown()
+        print('PASS removed tag invalidated review, digest-only pull confirmed against native repository identity')
+
+
 def private_resources():
     global core
     assert daemon is not None and daemon.poll() is None
     assert docker('info', '--format', '{{.DockerRootDir}}') == '/var/lib/rk-docker'
     assert not docker('volume', 'ls', '-q') and not docker('ps', '-aq')
+    image_pull()
     denied = 'docker.application_resource_managed'
     network = docker('network', 'create', '--internal', '--label', 'com.docker.compose.project=external', 'owned')
     free = docker('network', 'create', '--internal', 'standalone')
