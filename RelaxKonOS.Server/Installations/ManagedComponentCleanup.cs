@@ -1,9 +1,8 @@
 using System.Security.Principal;
 using System.Security.Cryptography;
 using System.Text.Json;
-using RelaxKonOS.Protocol.Privileged;
 using RelaxKonOS.Server.Proxy;
-using RelaxKonOS.Server.Files;
+using RelaxKonOS.Protocol.Stateless;
 using RelaxKonOS.Server.Startup;
 using RelaxKonOS.Server.Runtimes;
 using RelaxKonOS.Server.WebServer;
@@ -11,10 +10,10 @@ using RelaxKonOS.Server.WebServer;
 namespace RelaxKonOS.Server.Installations;
 
 public sealed record ComponentCleanupResult(string Component, bool Succeeded, string? ProblemCode);
-public sealed record ComponentCleanupReceipt(Guid OperationId, bool Succeeded, IReadOnlyList<ComponentCleanupResult> Components)
+public sealed record ComponentCleanupReceipt(Guid OperationId, bool Succeeded, IReadOnlyList<ComponentCleanupResult> Components, UninstallExecutionReceipt? Execution)
 {
     // The uninstaller compares this process output with the exact bytes it archives.
-    internal string Confirmation() => Succeeded && OperationId != Guid.Empty
+    internal string Confirmation() => Succeeded && OperationId != Guid.Empty && Execution is { Succeeded: true } && Execution.PlanId == OperationId.ToString("D")
         ? "cleanup-ok " + Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(this)))
         : throw new InvalidOperationException("No completed cleanup receipt.");
 }
@@ -26,99 +25,12 @@ public static class ManagedComponentCleanup
         ? UserExecution.ServerProcessIdentity.IsPrivileged()
         : OperatingSystem.IsWindows() && new WindowsPrincipal(WindowsIdentity.GetCurrent()).IsInRole(WindowsBuiltInRole.Administrator);
 
-    public static async Task<ComponentCleanupReceipt> RunAsync(
+    internal static Task<ComponentCleanupReceipt> RunAsync(
         IEnumerable<(string Name, Func<CancellationToken, Task<string?>> Execute)> steps,
-        string receiptPath, CancellationToken ct)
+        string receiptPath, CancellationToken ct, Func<bool>? recheck = null)
     {
         ct.ThrowIfCancellationRequested();
-        var plan = steps.ToArray();
-        if (plan.Length == 0 || plan.Select(x => x.Name).Distinct(StringComparer.Ordinal).Count() != plan.Length)
-            throw new ArgumentException("Missing or duplicate cleanup steps.", nameof(steps));
-        var path = Path.GetFullPath(receiptPath);
-        var directory = new DirectoryInfo(Path.GetDirectoryName(path)!);
-        for (var item = directory; item != null; item = item.Parent)
-            if (item.LinkTarget != null || item.Exists && (item.Attributes & FileAttributes.ReparsePoint) != 0)
-                throw new IOException("Unsafe cleanup receipt directory.");
-        if (OperatingSystem.IsWindows()) directory.Create();
-        else Directory.CreateDirectory(directory.FullName, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
-        if (OperatingSystem.IsLinux()) LinuxDirectorySync.Flush(directory.Parent!.FullName);
-        var pinned = new PinnedDirectoryReader([directory.FullName]);
-        var transaction = Path.Combine(directory.FullName, "pending-transaction.json");
-        var operation = Guid.NewGuid();
-        var results = new List<ComponentCleanupResult>();
-        // The same exclusive marker guards concurrent calls, crashes and cleanup with a different selection.
-        // A stale success receipt is never sufficient evidence that this transaction finished.
-        var intent = JsonSerializer.SerializeToUtf8Bytes(new { OperationId = operation, Components = plan.Select(x => x.Name).ToArray() });
-        WriteNew(transaction, intent);
-        var intentStamp = pinned.Identify(transaction);
-        if (OperatingSystem.IsLinux()) LinuxDirectorySync.Flush(directory.FullName);
-        var receipt = new ComponentCleanupReceipt(operation, false, []);
-        var checkpoint = await PublishAsync(receipt);
-        foreach (var step in plan)
-        {
-            await VerifyAsync(checkpoint);
-            ct.ThrowIfCancellationRequested();
-            string? problem;
-            var uncertain = false;
-            try { problem = await step.Execute(ct); }
-            catch (Exception)
-            {
-                uncertain = true;
-                problem = "deployment.component_cleanup_failed";
-            }
-            var succeeded = string.IsNullOrEmpty(problem);
-            results.Add(new ComponentCleanupResult(step.Name, succeeded, problem));
-            receipt = new ComponentCleanupReceipt(operation, succeeded && results.Count == plan.Length, results.ToArray());
-            // Complete the checkpoint even when cancellation races the native operation.
-            await VerifyAsync(checkpoint);
-            checkpoint = await PublishAsync(receipt, checkpoint);
-            if (uncertain) return receipt;
-            if (!succeeded) break;
-        }
-        await VerifyAsync(checkpoint);
-        File.Delete(transaction);
-        if (OperatingSystem.IsLinux()) LinuxDirectorySync.Flush(directory.FullName);
-        return receipt;
-
-        // The native operation might already have run. Never repair a changed checkpoint
-        // by overwriting it, even if the next step would otherwise be safe to attempt.
-        async Task VerifyAsync((string Stamp, byte[] Bytes) checkpoint)
-        {
-            await VerifyFileAsync(path, checkpoint.Stamp, checkpoint.Bytes);
-            await VerifyFileAsync(transaction, intentStamp, intent);
-        }
-
-        async Task VerifyFileAsync(string file, string stamp, byte[] bytes)
-        {
-            var stored = await pinned.ReadPinnedAsync(file, bytes.Length, CancellationToken.None);
-            if (stored.PathStamp != stamp || !stored.Bytes.Span.SequenceEqual(bytes) || pinned.Identify(file) != stamp)
-                throw new IOException("Component cleanup evidence changed.");
-        }
-
-        async Task<(string Stamp, byte[] Bytes)> PublishAsync(ComponentCleanupReceipt current,
-            (string Stamp, byte[] Bytes)? previous = null)
-        {
-            var temporary = Path.Combine(directory.FullName, $".cleanup-{Guid.NewGuid():N}.tmp");
-            var bytes = JsonSerializer.SerializeToUtf8Bytes(current);
-            await VerifyFileAsync(transaction, intentStamp, intent);
-            WriteNew(temporary, bytes);
-            var stamp = pinned.Identify(temporary);
-            await VerifyFileAsync(temporary, stamp, bytes);
-            if (previous is { } prior) await VerifyAsync(prior);
-            else await VerifyFileAsync(transaction, intentStamp, intent);
-            File.Move(temporary, path, overwrite: true);
-            if (OperatingSystem.IsLinux()) LinuxDirectorySync.Flush(directory.FullName);
-            return (stamp, bytes);
-        }
-
-        static void WriteNew(string file, byte[] bytes)
-        {
-            var options = new FileStreamOptions { Mode = FileMode.CreateNew, Access = FileAccess.Write, Share = FileShare.None };
-            if (!OperatingSystem.IsWindows()) options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
-            using var stream = new FileStream(file, options);
-            stream.Write(bytes);
-            stream.Flush(flushToDisk: true);
-        }
+        return new ComponentCleanupDriver(steps.ToArray(), receiptPath, recheck).ExecuteAsync(ct);
     }
 
     internal static bool ValidSelection(string? components)
@@ -147,7 +59,9 @@ public static class ManagedComponentCleanup
             }),
             ("mihomo", _ => Task.FromResult(CheckMihomo(dataRoot, services.GetRequiredService<IProxyPlatformPaths>())))
         ];
-        return RunAsync(steps.Where(x => selected.Contains(x.Name, StringComparer.Ordinal)), receiptPath, ct);
+        return RunAsync(steps.Where(x => selected.Contains(x.Name, StringComparer.Ordinal)), receiptPath, ct,
+            () => !selected.Contains("mihomo", StringComparer.Ordinal) ||
+                CheckMihomo(dataRoot, services.GetRequiredService<IProxyPlatformPaths>()) == null);
     }
 
     /// <summary>

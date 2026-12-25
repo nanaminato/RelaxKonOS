@@ -3,6 +3,7 @@ using RelaxKonOS.Server.Installations;
 using RelaxKonOS.Server.Startup;
 using RelaxKonOS.Server.Proxy;
 using System.Text.Json;
+using RelaxKonOS.Protocol.Stateless;
 
 static class ManagedComponentCleanupChecks
 {
@@ -211,6 +212,11 @@ static class ManagedComponentCleanupChecks
             return Task.FromResult(problem);
         };
         var receiptPath = Path.Combine(root, "failure", "component-cleanup.json");
+        var blocked = await ManagedComponentCleanup.RunAsync([("frp", Step("frp"))],
+            Path.Combine(root, "late-block", "component-cleanup.json"), default, () => false);
+        TestAssert.Assert(!blocked.Succeeded && called.Count == 0 &&
+            blocked.Execution?.Failed.Single().Stage == UninstallExecutionStage.VerifyRetainedIndependence &&
+            blocked.Execution.NotExecuted.Count == 2, "A late guard failure reached a component.");
         var failed = await ManagedComponentCleanup.RunAsync([
             ("smb", Step("smb")), ("nginx", Step("nginx", "ownership_conflict")), ("frp", Step("frp"))
         ], receiptPath, default);
@@ -219,6 +225,11 @@ static class ManagedComponentCleanupChecks
         var persisted = JsonSerializer.Deserialize<ComponentCleanupReceipt>(await File.ReadAllTextAsync(receiptPath))!;
         TestAssert.Assert(!persisted.Succeeded && persisted.Components.Count == 2
             && persisted.Components[1].ProblemCode == "ownership_conflict", "Failed cleanup lost its durable receipt.");
+        TestAssert.Assert(persisted.Execution is { Succeeded: false } failure &&
+            failure.PlanId == failed.OperationId.ToString("D") && failure.PlanRevision.Length == 64 &&
+            failure.Failed.Single() is { Stage: UninstallExecutionStage.ProcessExplicitComponents, TargetId: "nginx" } &&
+            failure.NotExecuted.Select(item => item.TargetId).SequenceEqual(["nginx", "frp", "frp"]),
+            "Failed component execution did not preserve ordered checkpoints.");
         TestAssert.Assert(persisted.OperationId != Guid.Empty && persisted.OperationId == failed.OperationId,
             "Failed cleanup lost its operation identity.");
         try { failed.Confirmation(); throw new IOException("Failed cleanup emitted a success confirmation."); }
@@ -253,11 +264,25 @@ static class ManagedComponentCleanupChecks
             "Concurrent cleanup changed the recorded targets.");
         resume.SetResult();
         var settled = await active;
+        TestAssert.Assert(settled.Execution is { Succeeded: true } execution &&
+            execution.PlanRevision == JsonDocument.Parse(intent).RootElement.GetProperty("PlanRevision").GetString() &&
+            execution.Completed.Select(s => s.Stage).SequenceEqual([
+                UninstallExecutionStage.FreezeConflictingWrites, UninstallExecutionStage.ReverifyPlanRevision,
+                UninstallExecutionStage.VerifyRetainedIndependence, UninstallExecutionStage.ProcessExplicitComponents,
+                UninstallExecutionStage.VerifyComponentReceipts, UninstallExecutionStage.ProcessExplicitComponents,
+                UninstallExecutionStage.VerifyComponentReceipts]) &&
+            execution.Failed.Count == 0 && execution.NotExecuted.Count == 0,
+            "Cleanup was not bound to the original component-only execution plan.");
         TestAssert.Assert(settled.Succeeded && !File.Exists(pending), "Settled cleanup remained pending.");
         var digest = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(await File.ReadAllBytesAsync(receiptPath)));
-        TestAssert.Assert(settled.OperationId == interim.OperationId && settled.Confirmation() == "cleanup-ok " + digest &&
-            (settled with { OperationId = Guid.NewGuid() }).Confirmation() != settled.Confirmation(),
+        TestAssert.Assert(settled.OperationId == interim.OperationId && settled.Confirmation() == "cleanup-ok " + digest,
             "The final confirmation did not bind the exact persisted operation and steps.");
+        try
+        {
+            (settled with { OperationId = Guid.NewGuid() }).Confirmation();
+            throw new IOException("A different operation reused the completed plan.");
+        }
+        catch (InvalidOperationException) { }
         called.Clear();
         var successful = await ManagedComponentCleanup.RunAsync([
             ("smb", Step("smb")), ("nginx", Step("nginx")), ("frp", Step("frp")), ("mihomo", Step("mihomo"))
