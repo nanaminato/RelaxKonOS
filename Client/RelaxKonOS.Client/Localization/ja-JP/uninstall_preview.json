@@ -17,7 +17,6 @@
     "uninstall_preview.estimated": "スクリプトの版が未確認のため推定です。",
     "uninstall_preview.Retain": "プラットフォームデータを保持します。タスクは停止する場合があります。",
     "uninstall_preview.Delete": "プラットフォームデータを削除します。独立したバックアップを確認してください。",
-    "uninstall_preview.implicit": "アンインストールスクリプトが自動で追加",
     "uninstall_preview.explicit": "選択した保守項目",
     "uninstall_preview.none": "コンポーネントの削除なし",
     "uninstall_preview.personal": "SMB は対象外です。個人用 Helper の削除時に昇格を求められる場合があります。",

@@ -119,9 +119,9 @@ internal static class LocalInstallationCloseChecks
                 "Changing retention invalidates evidence and requires separate confirmation.");
             Read();
             Read();
-            Check(summary.Text!.Contains(Text("implicit")) && summary.Text.Contains("smb,nginx,frp,mihomo")
+            Check(summary.Text!.Contains(Text("none")) && !summary.Text.Contains(Text("explicit"))
                 && !summary.Text.Contains(fixture.FullName) && confirm.IsChecked != true && installer.LastOperationId is null,
-                "Two refreshes show implicit cleanup without recording an operation or confirming deletion.");
+                "Refreshing twice must not select components, record an operation or confirm deletion.");
             for (var i = 0; i < 2; i++)
             {
                 check.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));

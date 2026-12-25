@@ -38,9 +38,9 @@ internal sealed class UninstallPreviewText(Func<string, string, string> localize
         if (mode == ServerInstallMode.LinuxUser) lines.Add(Label("linuxuser"));
         else
         {
-            var components = report.Selection.Engine;
+            var components = report.Selection.Engine & ~report.Selection.Skipped;
             lines.Add(components == Removal.None ? Label("none") :
-                Label(report.Selection.ImplicitAll ? "implicit" : "explicit") + " · " + UninstallSelection.Format(components));
+                Label("explicit") + " · " + UninstallSelection.Format(components));
             if (mode == ServerInstallMode.WindowsUser) lines.Add(Label("personal"));
         }
         foreach (var failure in report.Steps.Where(s => s.Failure != Failure.None))

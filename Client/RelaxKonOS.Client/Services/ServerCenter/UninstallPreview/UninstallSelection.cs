@@ -5,7 +5,7 @@ namespace RelaxKonOS.Client.Services.ServerCenter.UninstallPreview;
 [Flags]
 internal enum Removal { None = 0, Smb = 1, Nginx = 2, Frp = 4, Mihomo = 8, All = 15 }
 internal enum SelectionOrigin { Initial, Retention, Smb, Nginx, Frp, Mihomo, LocalWindows, Guardian }
-internal enum SelectionError { None, InvalidComponent, Duplicate, WrongAction, PartialDelete, UserMode, Confirmation, DataConfirmation, InvalidOptions }
+internal enum SelectionError { None, InvalidComponent, Duplicate, WrongAction, UserMode, Confirmation, DataConfirmation, InvalidOptions }
 
 internal readonly record struct UninstallSelection(ServerDataRetention Retention, Removal Checked, SelectionOrigin Origin, bool KeepGuardian = false)
 {
@@ -52,11 +52,11 @@ internal readonly record struct UninstallSelection(ServerDataRetention Retention
             if (!confirmed) return Reject(SelectionError.Confirmation);
         }
         if (delete && !confirmed) return Reject(SelectionError.DataConfirmation);
-        return new(SelectionError.None, selected, false,
+        return new(SelectionError.None, selected,
             mode == ServerInstallMode.WindowsUser ? selected & Removal.Smb : Removal.None);
     }
 
-    private static RemovalPlan Reject(SelectionError error) => new(error, Removal.None, false, Removal.None);
+    private static RemovalPlan Reject(SelectionError error) => new(error, Removal.None, Removal.None);
 }
 
-internal sealed record RemovalPlan(SelectionError Error, Removal Engine, bool ImplicitAll, Removal Skipped);
+internal sealed record RemovalPlan(SelectionError Error, Removal Engine, Removal Skipped);

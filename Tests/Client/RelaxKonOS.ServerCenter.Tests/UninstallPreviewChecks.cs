@@ -2,6 +2,7 @@ using RelaxKonOS.Client.Services;
 using RelaxKonOS.Client.Services.ServerCenter.UninstallPreview;
 using RelaxKonOS.Client.ViewModels.ServerCenter;
 using RelaxKonOS.Protocol.ServerCenter;
+using RelaxKonOS.Protocol.Common;
 
 internal static class UninstallPreviewChecks
 {
@@ -47,8 +48,15 @@ internal static class UninstallPreviewChecks
             var plan = UninstallSelection.Inspect(mode, retention, raw, true);
             Check(plan.Error == (user && mask != 0 ? SelectionError.UserMode : SelectionError.None));
             var expected = plan.Error != SelectionError.None || user ? Removal.None : (Removal)mask;
-            Check(plan.Engine == expected && !plan.ImplicitAll);
+            Check(plan.Engine == expected);
             Check(plan.Skipped == (mode == ServerInstallMode.WindowsUser ? expected & Removal.Smb : Removal.None));
+            var report = new UninstallReport(plan, ObservationOutcome.Complete, Disposition.Conditional, [], [], []);
+            var text = new UninstallPreviewText((_, name) => name);
+            var summary = text.Summary(new(Guid.NewGuid(), "input", DateTimeOffset.UnixEpoch, "known", report),
+                mode, null, selection);
+            var active = UninstallSelection.Format(expected & ~plan.Skipped);
+            Check(summary.Split(Environment.NewLine).Contains(user ? "linuxuser" :
+                active.Length == 0 ? "none" : "explicit · " + active));
             var remote = UninstallSelection.Inspect(mode, retention, selection.RequestComponents(mode), true);
             Check(user ? remote.Error == SelectionError.None && remote.Engine == Removal.None : remote == plan);
         }

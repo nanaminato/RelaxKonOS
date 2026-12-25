@@ -67,7 +67,7 @@ internal static class UninstallImpactChecks
         Check(Evaluate(facts with { GuardianBusy = Finding.Present }, false).Steps.First().Failure == Failure.GuardianBusy);
         Check(Evaluate(facts with { DataBlocked = Finding.Present }).Steps.First().Failure == Failure.DataBlocked);
         Check(Evaluate(facts with { NestedMihomo = Finding.Present }).Steps.First().Failure == Failure.DataBlocked);
-        Check(dataOnly.Selection.Engine == Removal.None && !dataOnly.Selection.ImplicitAll);
+        Check(dataOnly.Selection.Engine == Removal.None);
         Check(dataOnly.Steps.Where(s => s.Action is ActionStep.Smb or ActionStep.Nginx or ActionStep.Frp or ActionStep.Mihomo)
             .All(s => s.Reach == Reach.Skipped));
         // With explicit component selection, all component guards and impact rules still apply.

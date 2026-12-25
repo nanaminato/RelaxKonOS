@@ -17,7 +17,6 @@
     "uninstall_preview.estimated": "脚本版本未核实，仅按已知规则估算。",
     "uninstall_preview.Retain": "保留平台数据，平台任务仍可能停止。",
     "uninstall_preview.Delete": "删除平台数据，请先核实独立备份。",
-    "uninstall_preview.implicit": "卸载脚本自动包含",
     "uninstall_preview.explicit": "所选维护项",
     "uninstall_preview.none": "不清理组件",
     "uninstall_preview.personal": "跳过 SMB。正式卸载个人 Helper 时可能另行请求提权。",

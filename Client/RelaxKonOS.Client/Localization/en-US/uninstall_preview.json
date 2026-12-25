@@ -17,7 +17,6 @@
     "uninstall_preview.estimated": "Unverified script version. Estimates only.",
     "uninstall_preview.Retain": "Keep platform data. Platform tasks may stop.",
     "uninstall_preview.Delete": "Delete platform data. Verify an independent backup first.",
-    "uninstall_preview.implicit": "Automatically included by the uninstall script",
     "uninstall_preview.explicit": "Selected maintenance",
     "uninstall_preview.none": "No component cleanup",
     "uninstall_preview.personal": "SMB is skipped. Personal Helper removal may request elevation during uninstall.",
