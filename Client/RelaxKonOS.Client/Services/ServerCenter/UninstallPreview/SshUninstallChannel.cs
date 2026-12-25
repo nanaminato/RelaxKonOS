@@ -118,7 +118,7 @@ public sealed partial class SshNetServerCenterTransport
     private sealed record ProbeResponse(string Mode, string Id, string Version, PathRow[] Roots, PathRow[] Resources,
         string? Engine, bool? Cleanup, bool? Manifest, bool? Remnants, bool Payload, string Junction, IntegrationRow[] Integrations,
         string[]? Mounted, LinuxDeploymentFacts? Deployment, WindowsConfigurationFacts? WindowsConfiguration,
-        string[] Unverified, bool Truncated, bool? GuardianBusy, bool? DataBlocked, bool? NestedMihomo, bool? ProxyServerRegistered, bool? OfflineJobBlocked);
+        string[] Unverified, bool Truncated, bool? GuardianBusy, bool? DataBlocked, bool? NestedMihomo, bool? ProxyServerRegistered, bool? OfflineJobBlocked, bool? CleanupPending);
 
     internal static UninstallEvidence ParsePreview(byte[] bytes, PreviewTargetBinding binding, string launcher)
     {
@@ -201,7 +201,7 @@ public sealed partial class SshNetServerCenterTransport
             PersonalIdentityMatches: Finding.Present, Junction: junction, Integrations: integrations, MountedScopes: mounted,
             Deployment: result.Deployment, WindowsConfiguration: result.WindowsConfiguration,
             UnverifiedResources: unverified, ReferencesTruncated: result.Truncated,
-            GuardianBusy: FindingOf(result.GuardianBusy), DataBlocked: FindingOf(result.DataBlocked),
+            CleanupPending: FindingOf(result.CleanupPending), GuardianBusy: FindingOf(result.GuardianBusy), DataBlocked: FindingOf(result.DataBlocked),
             NestedMihomo: FindingOf(result.NestedMihomo), ProxyServerRegistered: FindingOf(result.ProxyServerRegistered),
             OfflineJobBlocked: FindingOf(result.OfflineJobBlocked));
     }

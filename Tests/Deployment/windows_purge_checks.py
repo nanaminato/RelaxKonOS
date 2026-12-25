@@ -104,8 +104,10 @@ $guard = $ast.Find({param($n) $n -is [Management.Automation.Language.FunctionDef
 if ($errors.Count -or !$guard) { throw 'Missing component state check' }
 . ([scriptblock]::Create($guard.Extent.Text))
 $activePayload = (Get-Location).Path
+$DataRoot = Join-Path $activePayload 'data'
 try { Assert-ComponentState }
 catch {
+    if ($_.Exception.Message -like 'Unresolved component transaction*') { exit 67 }
     if ($_.Exception.Message -like 'Module recovery or unreadable state*') { exit 66 }
     throw
 }
@@ -131,6 +133,17 @@ exit 0
     initial = (state.read_bytes(), state.stat().st_mtime_ns)
     component_check(0)
     component_check(66, 'recovery')
+    for parent in (root/'data', server):
+        folder = parent/'deployment'
+        folder.mkdir()
+        intent = folder/'pending-transaction.json'
+        intent.write_bytes(b'pending')
+        component_check(67)
+        assert intent.read_bytes() == b'pending'
+        intent.unlink()
+        folder.rmdir()
+    component_check(0)
+    print('PASS Windows component-only preflight preserved unresolved transactions before shutdown')
     marker = modules/'package-startup.json'
     marker.write_bytes(b'preserve')
     component_check(66)

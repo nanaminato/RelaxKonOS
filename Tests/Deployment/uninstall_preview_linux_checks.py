@@ -206,6 +206,9 @@ class PreviewTests(unittest.TestCase):
     def test_guardian_and_data_preflight(self):
         self.assertFalse(self.collect(False)[0]["guardianBusy"])
         self.assertTrue(self.collect(False, pending=True)[0]["dataBlocked"])
+        self.assertTrue(self.collect(False, pending=True)[0]["cleanupPending"])
+        self.assertFalse(self.collect(False)[0]["cleanupPending"])
+        self.assertIsNone(self.collect(True)[0]["cleanupPending"])
         self.assertTrue(self.collect(False, guardian={"workloads.json": b'[{}]'})[0]["guardianBusy"])
         self.assertFalse(self.collect(True)[0]["guardianBusy"])
         self.assertFalse(self.collect(True)[0]["dataBlocked"])

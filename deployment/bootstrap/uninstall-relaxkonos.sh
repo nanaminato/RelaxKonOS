@@ -259,6 +259,15 @@ try:
                                           text=True).strip()
         owner = pwd.getpwnam(account)
     if selected:
+        # An interrupted removal must be reconciled before another selection is attempted.
+        for base in (data, data+"/server"):
+            directory = base+"/deployment"
+            try:
+                guard(stat.S_ISDIR(os.lstat(directory).st_mode))
+                os.lstat(directory+"/pending-transaction.json")
+            except FileNotFoundError:
+                continue
+            require(False, "Unresolved component transaction. Reconcile it before cleanup.", 66)
         # Observe under the Server account. The cleanup process rechecks under
         # exclusive host ownership after stop, without booting module recovery.
         with open("/etc/relaxkonos/server.env", encoding="utf-8") as env:

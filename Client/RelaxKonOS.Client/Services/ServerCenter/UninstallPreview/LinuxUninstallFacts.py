@@ -344,6 +344,15 @@ def main():
                 return True
         return False
 
+    def cleanup_pending():
+        for root in (state, state + "/server"):
+            try:
+                inspect(root + "/deployment/pending-transaction.json")
+                return True
+            except FileNotFoundError:
+                pass
+        return False
+
     def data_blocked():
         roots = [state, state + "/server"]
         names = ["deployment/pending-transaction.json", "tunnels/frpc-publication.journal.json", "databases"]
@@ -492,6 +501,7 @@ def main():
     output = dict(mode=request["mode"], id=doc["installationId"], version=version, roots=root_facts,
                   mounted=mounted, integrations=integrations(personal, state, active, uid, data),
                   proxyServerRegistered=optional(proxy_server_registered), offlineJobBlocked=optional(offline_job_blocked),
+                  cleanupPending=None if personal else optional(cleanup_pending),
                   guardianBusy=optional(guardian_busy), dataBlocked=optional(data_blocked),
                   nestedMihomo=None if personal else optional(nested_mihomo),
                   unverified=sorted(unverified), truncated=truncated,
@@ -507,6 +517,7 @@ def main():
     if personal:
         require(output["manifest"] == optional(manifest))
     else:
+        require(output["cleanupPending"] == optional(cleanup_pending))
         require(output["nestedMihomo"] == optional(nested_mihomo))
         require(output["deployment"] == deployment_files())
     print(json.dumps(output, ensure_ascii=True, separators=(",", ":")))

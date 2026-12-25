@@ -35,9 +35,9 @@ internal static class UninstallImpactChecks
              new(ResourceKind.Certificate, Path("/var/lib/relaxkonos/cert"), ResourceKind.Site, UsePhase.Reload),
              new(ResourceKind.Job, Path("/srv/tasks"), null, UsePhase.Schedule, PlatformExecutor: true)],
             "025FFC3B84A9DDACB02D4643F637CB82B77AB5ECBE0714580B05B3A016E3D4C2",
-            "9790574ABA41635F460288A5F972B061CFDDB5A07C726FA7425C1EF4AC0F9F97",
+            "0F41DA913765D29CDBB931B066F8FF811ACDD2F616F3FF72F09A0992961A1743",
             EngineSource.Installed, Finding.Present, Finding.Present, Finding.Present, Finding.Absent, Finding.Present,
-            ReferenceInventoryComplete: true, GuardianBusy: Finding.Absent, DataBlocked: Finding.Absent, NestedMihomo: Finding.Absent,
+            ReferenceInventoryComplete: true, CleanupPending: Finding.Absent, GuardianBusy: Finding.Absent, DataBlocked: Finding.Absent, NestedMihomo: Finding.Absent,
             ProxyServerRegistered: Finding.Absent, OfflineJobBlocked: Finding.Absent);
         UninstallReport Evaluate(UninstallEvidence sample, bool delete = true, Removal? components = null) => UninstallImpactEvaluator.Evaluate(
             new(sample.Target, new(delete ? ServerDataRetention.Delete : ServerDataRetention.Retain, components ?? Removal.None, SelectionOrigin.Retention), 1), sample);
@@ -67,6 +67,9 @@ internal static class UninstallImpactChecks
         Check(Evaluate(facts with { GuardianBusy = Finding.Present }, false).Steps.First().Failure == Failure.GuardianBusy);
         Check(Evaluate(facts with { DataBlocked = Finding.Present }).Steps.First().Failure == Failure.DataBlocked);
         Check(Evaluate(facts with { NestedMihomo = Finding.Present }).Steps.First().Failure == Failure.DataBlocked);
+        Check(Evaluate(facts with { CleanupPending = Finding.Present }, false, Removal.Frp).Steps.First().Failure == Failure.DataBlocked);
+        Check(Evaluate(facts with { CleanupPending = Finding.Present }, false).Steps.First().Failure == Failure.None);
+        Check(Evaluate(facts with { CleanupPending = Finding.Unknown }, false, Removal.Frp).Disposition == Disposition.Indeterminate);
         Check(dataOnly.Selection.Engine == Removal.None);
         Check(dataOnly.Steps.Where(s => s.Action is ActionStep.Smb or ActionStep.Nginx or ActionStep.Frp or ActionStep.Mihomo)
             .All(s => s.Reach == Reach.Skipped));
@@ -139,7 +142,7 @@ internal static class UninstallImpactChecks
         {
             Target = target with { Mode = ServerInstallMode.WindowsUser }, Mode = ServerInstallMode.WindowsUser,
             LauncherHash = "CBEB25F65090C84CB9B9FF4C6C8D8ACBE6771A2C1BA262DC3DD072D593AB60F4",
-            EngineHash = "F8125E58FEDAFD4E300CAAB09DD0578F341BC55E2227BDED6F1DA9EEEE8A12EF",
+            EngineHash = "8AC30F5EA3CD5B06FBF78840F8BF95EBE1ED39F448DAB6DAC364A8CF65B47B98",
             Roots = [Root(RootRole.Data, "C:/Data"), Root(RootRole.Program, "C:/App")],
             Resources = [Ref(ResourceKind.PlatformDatabase, "c:/data/server/file")],
             PersonalIdentityMatches = Finding.Present, MihomoRemnants = Finding.Absent, Junction = LinkState.Expected

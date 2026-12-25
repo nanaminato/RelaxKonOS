@@ -275,6 +275,15 @@ function Assert-PurgeSafety {
     }
 }
 function Assert-ComponentState {
+    foreach ($base in @($DataRoot, (Join-Path $DataRoot 'server'))) {
+        $directory = Join-Path $base 'deployment'
+        if ([IO.Directory]::GetFileSystemEntries($base, 'deployment').Length -eq 0) { continue }
+        $attributes = [IO.File]::GetAttributes($directory)
+        if (($attributes -band [IO.FileAttributes]::ReparsePoint) -or -not ($attributes -band [IO.FileAttributes]::Directory) -or
+            [IO.Directory]::GetFileSystemEntries($directory, 'pending-transaction.json').Length -gt 0) {
+            throw 'Unresolved component transaction. Reconcile it before cleanup.'
+        }
+    }
     $server = Join-Path $activePayload 'server\RelaxKonOS.Server.exe'
     $originalDotnetEnvironment = $env:DOTNET_ENVIRONMENT
     $originalAspnetEnvironment = $env:ASPNETCORE_ENVIRONMENT

@@ -74,6 +74,8 @@ internal static class UninstallImpactEvaluator
         var checksGuardian = mode != ServerInstallMode.WindowsUser;
         if (keepGuardian) Gap("uninstall.guardian.independence", true);
         if (checksGuardian && evidence.GuardianBusy == Finding.Unknown) Gap("uninstall.service.unknown", true);
+        var cleanComponents = !user && plan.Engine != Removal.None;
+        if (cleanComponents && evidence.CleanupPending == Finding.Unknown) Gap("uninstall.ownership.unknown", true);
         if (delete && evidence.DataBlocked == Finding.Unknown) Gap("uninstall.ownership.unknown", true);
         var keepNested = !user && delete && !plan.Engine.HasFlag(Removal.Mihomo);
         if (keepNested && evidence.NestedMihomo == Finding.Unknown) Gap("uninstall.ownership.unknown", true);
@@ -91,6 +93,7 @@ internal static class UninstallImpactEvaluator
             mode == ServerInstallMode.LinuxSystem && evidence.OfflineJobBlocked == Finding.Present ? Failure.OfflineJobBlocked :
             system && evidence.ProxyServerRegistered == Finding.Present ? Failure.ProxyServerRegistered :
             checksGuardian && !keepGuardian && evidence.GuardianBusy == Finding.Present ? Failure.GuardianBusy :
+            cleanComponents && evidence.CleanupPending == Finding.Present ? Failure.DataBlocked :
             delete && evidence.DataBlocked == Finding.Present ? Failure.DataBlocked :
             keepNested && evidence.NestedMihomo == Finding.Present ? Failure.DataBlocked : Failure.None;
         Step(ActionStep.Preflight, preflight);

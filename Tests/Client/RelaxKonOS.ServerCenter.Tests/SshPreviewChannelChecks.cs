@@ -22,7 +22,7 @@ internal static class SshPreviewChannelChecks
             integrations = new[] { "Server", "Guardian", "ProxyExpiry", "Helper" }.Select(kind =>
                 new { kind, installed = true, associated = true, running = kind == "Server" }),
             windowsConfiguration = (object?)null, unverified = new[] { "MySql" }, truncated = true,
-            guardianBusy = (bool?)null, dataBlocked = (bool?)null, nestedMihomo = (bool?)null, proxyServerRegistered = (bool?)null, offlineJobBlocked = (bool?)null,
+            cleanupPending = (bool?)null, guardianBusy = (bool?)null, dataBlocked = (bool?)null, nestedMihomo = (bool?)null, proxyServerRegistered = (bool?)null, offlineJobBlocked = (bool?)null,
             deployment = new { server = true, guardian = true, helper = true, tools = true, policy = true,
                 pam = true, pamManaged = false, retained = true },
             mounted = new[] { "Data" }, payload = true, junction = "None", cleanup = true, manifest = (bool?)null, remnants = false

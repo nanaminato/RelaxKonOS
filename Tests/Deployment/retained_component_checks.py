@@ -245,6 +245,18 @@ class RetainedComponentChecks(unittest.TestCase):
         self.assertEqual(self.database.read_text(), "ownership")
         self.assertEqual([step["Component"] for step in json.loads(self.receipt.read_text())["Components"]], ["nginx", "mihomo"])
 
+    def test_interrupted_component_cleanup_blocks_before_stop(self):
+        for base in (self.data, self.data / "server"):
+            transaction = base / "deployment/pending-transaction.json"
+            transaction.parent.mkdir(exist_ok=True)
+            transaction.write_bytes(b"pending")
+            self.uninstall("--remove-components", "frp", expected=66)
+            self.uninstall("--remove-data", "--remove-components", "mihomo", expected=66)
+            self.assertNotIn("stop ", (self.root / "calls").read_text())
+            self.assertFalse(self.receipt.exists())
+            self.assertEqual(transaction.read_bytes(), b"pending")
+            transaction.unlink()
+
     def test_module_recovery_refuses_components_before_stop(self):
         (self.root / "recovery").touch()
         self.uninstall("--remove-components", "frp", expected=66)

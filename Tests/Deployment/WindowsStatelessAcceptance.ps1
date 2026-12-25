@@ -327,6 +327,7 @@ $journal = Join-Path $data 'server\deployment\pending-transaction.json'
 if (Test-Path -LiteralPath $journal) { throw 'Unexpected transaction.' }
 New-Item -ItemType Directory -Path (Split-Path -Parent $journal) -Force | Out-Null
 New-Item -ItemType File -Path $journal -Value '{}' | Out-Null
+Assert-Blocked @{RemoveComponents='mihomo'} '*unresolved component transaction*'
 Assert-Blocked @{RemoveData=$true;ConfirmRemoveData=$true} '*unresolved transaction*'
 Remove-Item -LiteralPath $journal
 foreach ($relative in @('databases','server\databases')) {

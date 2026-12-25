@@ -272,6 +272,10 @@ internal sealed class LocalWindowsEvidenceReader : IUninstallEvidenceReader
         });
         var registered = ProxyServerRegistration();
         var guardianBusy = GuardianWork();
+        Finding CleanupTransaction() => Observe("uninstall.ownership.unknown", () =>
+            Attributes(Path.Combine(data, @"server\deployment\pending-transaction.json")) != null ||
+            Attributes(Path.Combine(data, @"deployment\pending-transaction.json")) != null);
+        var cleanupPending = CleanupTransaction();
         var dataBlocked = DataBlocker();
         var nested = NestedProxy();
         Resource(ResourceKind.PlatformDatabase, Path.Combine(data, @"server\relaxkonos.db"), true);
@@ -302,7 +306,7 @@ internal sealed class LocalWindowsEvidenceReader : IUninstallEvidenceReader
         Gap("uninstall.references.partial");
         ct.ThrowIfCancellationRequested();
         if (_identity() != identity || !DirectoryAt(program) || !DirectoryAt(data) || configuration != Configuration() ||
-            ResolveActive() != active || registered != ProxyServerRegistration() || guardianBusy != GuardianWork() || dataBlocked != DataBlocker() || nested != NestedProxy() ||
+            ResolveActive() != active || registered != ProxyServerRegistration() || guardianBusy != GuardianWork() || dataBlocked != DataBlocker() || cleanupPending != CleanupTransaction() || nested != NestedProxy() ||
             links.Any(pair => Attributes(pair.Key, true)?.HasFlag(FileAttributes.ReparsePoint) != true ||
                 LinkTarget(pair.Key) != pair.Value) ||
             !state.SequenceEqual(ReadBounded(statePath, ct)) ||
@@ -312,7 +316,7 @@ internal sealed class LocalWindowsEvidenceReader : IUninstallEvidenceReader
             [new(RootRole.Program, Fact(program)), new(RootRole.Data, Fact(data))], resources, launcher, engineHash,
             EngineSource.Installed, engine, payload, cleanup, MihomoRemnants: remnants, Junction: junction,
             PersonalIdentityMatches: Finding.Present, Integrations: integrations, WindowsConfiguration: configuration,
-            UnverifiedResources: unverified, GuardianBusy: guardianBusy, DataBlocked: dataBlocked, NestedMihomo: nested,
+            UnverifiedResources: unverified, GuardianBusy: guardianBusy, DataBlocked: dataBlocked, CleanupPending: cleanupPending, NestedMihomo: nested,
             ProxyServerRegistered: registered);
     }
 

@@ -172,7 +172,11 @@ function Get-Blockers {
             finally { if ($services) { $services.Dispose() } }
         } catch { $registered = $null }
     }
-    return @{ proxyServerRegistered = $registered; guardianBusy = $busy; dataBlocked = $blocked; nestedMihomo = $nested }
+    try {
+        $cleanupPending = $null -ne (Get-Entry "$data\server\deployment\pending-transaction.json") -or
+            $null -ne (Get-Entry "$data\deployment\pending-transaction.json")
+    } catch { $cleanupPending = $null }
+    return @{ cleanupPending = $cleanupPending; proxyServerRegistered = $registered; guardianBusy = $busy; dataBlocked = $blocked; nestedMihomo = $nested }
 }
 
 function Get-Active {
@@ -343,6 +347,7 @@ function Read-WindowsFacts {
     return @{ mode = $expected.mode; id = $expected.id; version = $expected.version
         windowsConfiguration = $configuration
         unverified = @($unverified | Sort-Object -Unique); truncated = $false
+        cleanupPending = $blockers.cleanupPending
         offlineJobBlocked = $null
         proxyServerRegistered = $blockers.proxyServerRegistered
         guardianBusy = $blockers.guardianBusy; dataBlocked = $blockers.dataBlocked; nestedMihomo = $blockers.nestedMihomo

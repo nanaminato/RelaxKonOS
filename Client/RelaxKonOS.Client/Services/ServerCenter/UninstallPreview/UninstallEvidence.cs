@@ -54,7 +54,7 @@ internal sealed record UninstallEvidence(PreviewTargetBinding Target, Observatio
     LinuxDeploymentFacts? Deployment = null, WindowsConfigurationFacts? WindowsConfiguration = null,
     IReadOnlySet<ResourceKind>? UnverifiedResources = null, bool ReferencesTruncated = false,
     Finding GuardianBusy = Finding.Unknown, Finding DataBlocked = Finding.Unknown, Finding NestedMihomo = Finding.Unknown,
-    Finding ProxyServerRegistered = Finding.Unknown, Finding OfflineJobBlocked = Finding.Unknown);
+    Finding ProxyServerRegistered = Finding.Unknown, Finding OfflineJobBlocked = Finding.Unknown, Finding CleanupPending = Finding.Unknown);
 
 internal interface IUninstallEvidenceReader
 {
