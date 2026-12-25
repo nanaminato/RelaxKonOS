@@ -7,6 +7,7 @@ using RelaxKonOS.Server.Residency;
 using RelaxKonOS.Server.Startup;
 using RelaxKonOS.ServerModule.Abstractions;
 using RelaxKonOS.ServerModule.Certificates.Contracts;
+using RelaxKonOS.Server.Files;
 
 namespace RelaxKonOS.Server.Certificate;
 
@@ -87,7 +88,7 @@ internal sealed partial class CertificateOperationStore : IHostedService, IDispo
     { if (!_ready) throw new ModuleUnavailableException("module-load-failed", 30, "Certificate operation startup recovery is not complete."); }
     private static PersistedOperation[] ReadLedger(string path)
     {
-        var records = CertificateLedgerFile.Read<PersistedOperation[]>(path, Json) ?? [];
+        var records = PinnedJsonLedger.Read<PersistedOperation[]>(path, Json, out _, allowDataLink: true) ?? [];
         var ids = new HashSet<Guid>();
         var keys = new HashSet<string>(StringComparer.Ordinal);
         foreach (var item in records)
@@ -562,7 +563,7 @@ internal sealed partial class CertificateOperationStore : IHostedService, IDispo
     }
 
     private Task SaveLedgerAsync(CancellationToken ct) =>
-        CertificateLedgerFile.SaveAsync(_path, _operations.Values, Json, ct);
+        PinnedJsonLedger.SaveAsync(_path, _operations.Values, Json, ct, allowDataLink: true);
 
     private sealed record PersistedOperation(Guid OperationId, string IdempotencyKey, Guid CertificateId, string Kind, string? Actor,
         CertificateOperationState State, string Stage, string ProblemCode, DateTimeOffset? StartedAt, DateTimeOffset? CompletedAt,

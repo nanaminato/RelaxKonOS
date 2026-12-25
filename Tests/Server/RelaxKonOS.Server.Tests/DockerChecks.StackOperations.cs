@@ -76,6 +76,41 @@ internal static async Task VerifyStackOperationsAsync(string root)
     var store = NewStackStore(ledgerRoot, 16);
 
     var request = DockerStackValidation.Reference("deploy|shop|v1");
+    var protectedRoot = Path.Combine(root, "stack-protected");
+    var protectedStore = NewStackStore(protectedRoot, 4);
+    var path = Path.Combine(protectedRoot, "stack-operations.json");
+    File.WriteAllText(path + ".tmp", "unrelated");
+    protectedStore.Create("ledger", DockerStackOperationKind.Stop, actor, "guard-1", request, out _);
+    TestAssert.Assert(File.ReadAllText(path + ".tmp") == "unrelated", "A fixed staging path was overwritten.");
+    var stale = NewStackStore(protectedRoot, 4);
+    protectedStore.Create("second", DockerStackOperationKind.Stop, actor, "guard-2", request, out _);
+    var latest = File.ReadAllBytes(path);
+    TestAssert.Assert(CaptureStackFailure(() => stale.Create("third", DockerStackOperationKind.Stop,
+        actor, "guard-3", request, out _), "A stale writer replaced the current ledger.").ProblemCode
+        == DockerStackProblem.StoreUnavailable && latest.SequenceEqual(File.ReadAllBytes(path))
+        && Directory.GetFiles(protectedRoot, "*.tmp").Length == 1, "A stale writer lost receipts or left debris.");
+    File.Move(path, path + ".saved");
+    TestAssert.Assert(CaptureStackFailure(() => protectedStore.Create("fourth", DockerStackOperationKind.Stop,
+        actor, "guard-4", request, out _), "A missing ledger was recreated.").ProblemCode
+        == DockerStackProblem.StoreUnavailable && !File.Exists(path), "Missing authority was ignored.");
+    Directory.CreateDirectory(path);
+    TestAssert.Assert(CaptureStackFailure(() => NewStackStore(protectedRoot, 4).Read(),
+        "A directory became an empty ledger.").ProblemCode == DockerStackProblem.StoreUnavailable,
+        "An invalid ledger path bypassed recovery.");
+    if (OperatingSystem.IsLinux())
+    {
+        Directory.Delete(path);
+        File.CreateSymbolicLink(path, path + ".missing");
+        TestAssert.Assert(CaptureStackFailure(() => NewStackStore(protectedRoot, 4).Read(),
+            "A dangling ledger was ignored.").ProblemCode == DockerStackProblem.StoreUnavailable,
+            "A dangling ledger bypassed recovery.");
+        var alias = Path.Combine(root, "stack-alias");
+        Directory.CreateSymbolicLink(alias, ledgerRoot);
+        TestAssert.Assert(CaptureStackFailure(() => NewStackStore(alias, 4).Read(),
+            "An alias became a ledger root.").ProblemCode == DockerStackProblem.StoreUnavailable,
+            "A directory link bypassed recovery.");
+    }
+
     var created = store.Create("shop", DockerStackOperationKind.Deploy, actor, "key-1", request, out var wasCreated);
     TestAssert.Assert(wasCreated && DockerStackOperationStore.Active(created.Operation) && created.Operation.Cancellable
         && created.Operation.ProblemCode is null && created.Operation.Services.Count == 0,

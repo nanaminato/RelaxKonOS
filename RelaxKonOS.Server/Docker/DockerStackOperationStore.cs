@@ -3,6 +3,7 @@ using System.Text.Json.Serialization;
 using Microsoft.Extensions.Options;
 using RelaxKonOS.Protocol.Common;
 using RelaxKonOS.Protocol.Docker;
+using RelaxKonOS.Server.Files;
 using RelaxKonOS.Server.Proxy.Mihomo;
 using RelaxKonOS.ServerModule.Docker.Contracts;
 
@@ -50,6 +51,7 @@ internal sealed class DockerStackOperationStore
     private readonly object _gate = new();
     private readonly string _path;
     private Ledger _ledger = new([], []);
+    private string? _stamp;
     private bool _unavailable;
 
     private static readonly JsonSerializerOptions Json = new(RelaxKonOsJsonOptions.Default)
@@ -62,8 +64,7 @@ internal sealed class DockerStackOperationStore
         _path = DockerComposePaths.LedgerPath(environment, options.Value.DataDirectory);
         try
         {
-            if (!File.Exists(_path)) return;
-            _ledger = JsonSerializer.Deserialize<Ledger>(File.ReadAllText(_path), Json) ?? throw new JsonException();
+            _ledger = PinnedJsonLedger.Read<Ledger>(_path, Json, out _stamp) ?? new Ledger([], []);
             if (_ledger.Entries is null || _ledger.Audit is null
                 || _ledger.Entries.Select(x => x.Operation.OperationId).Distinct().Count() != _ledger.Entries.Length
                 || _ledger.Entries.Any(x => !Valid(x))
@@ -234,14 +235,7 @@ internal sealed class DockerStackOperationStore
         try
         {
             var bounded = Bound(next);
-            Directory.CreateDirectory(Path.GetDirectoryName(_path)!);
-            var bytes = JsonSerializer.SerializeToUtf8Bytes(bounded, Json);
-            using (var stream = new FileStream(_path + ".tmp", FileMode.Create, FileAccess.Write, FileShare.None))
-            {
-                stream.Write(bytes);
-                stream.Flush(flushToDisk: true);
-            }
-            File.Move(_path + ".tmp", _path, overwrite: true);
+            _stamp = PinnedJsonLedger.Save(_path, bounded, Json, _stamp);
             _ledger = bounded;
         }
         catch

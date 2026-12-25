@@ -1,4 +1,5 @@
 using RelaxKonOS.Protocol.Certificates;
+using RelaxKonOS.Server.Files;
 
 namespace RelaxKonOS.Server.Certificate;
 
@@ -80,7 +81,7 @@ internal sealed class CertificateRenewalRunRepository(IHostEnvironment environme
     }
     private List<Run> Read()
     {
-        var runs = CertificateLedgerFile.Read<List<Run>>(_path) ?? [];
+        var runs = PinnedJsonLedger.Read<List<Run>>(_path, null, out _, allowDataLink: true) ?? [];
         var ids = new HashSet<Guid>();
         var pending = false;
         foreach (var run in runs)
@@ -109,5 +110,5 @@ internal sealed class CertificateRenewalRunRepository(IHostEnvironment environme
     }
 
     private Task SaveAsync(List<Run> runs, CancellationToken ct) =>
-        CertificateLedgerFile.SaveAsync(_path, runs, null, ct);
+        PinnedJsonLedger.SaveAsync(_path, runs, null, ct, allowDataLink: true);
 }
