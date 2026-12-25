@@ -33,6 +33,13 @@ internal static class SubscriptionSchedule
     internal static string FetchExecutor(bool offline) => offline ? "mihomo.fetch.offline" : "mihomo.fetch.core";
     internal static string DraftExecutor(bool offline) => offline ? "mihomo.draft.offline" : "mihomo.draft.core";
 
+    internal static async Task<bool> ReconcileFetchAsync(RelaxKonOsDbContext db, Guid id, Guid operation, CancellationToken ct)
+    {
+        var claims = new ContinuousTaskClaims(db);
+        if (await claims.PendingAsync(id, ct) is not [var pending] || pending.OperationId != operation) return false;
+        return await FailFetchAsync(db, id, operation, pending.ExecutorId, ct);
+    }
+
     internal static async Task<bool> FailFetchAsync(RelaxKonOsDbContext db, Guid id, Guid operation,
         string executor, CancellationToken ct)
     {
@@ -42,7 +49,8 @@ internal static class SubscriptionSchedule
             UPDATE p4_task_claims SET State='Failed'
             WHERE TaskId={id} AND OperationId={operation} AND ExecutorId={executor} AND State='Pending'
               AND NOT EXISTS (SELECT 1 FROM proxy_subscriptions
-                  WHERE pending_draft_operation_id={key} OR last_draft_refresh_operation_id={key})
+                  WHERE pending_draft_operation_id={key} COLLATE NOCASE
+                     OR last_draft_refresh_operation_id={key} COLLATE NOCASE)
             """, ct) == 1;
     }
 

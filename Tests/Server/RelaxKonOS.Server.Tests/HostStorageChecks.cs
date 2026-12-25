@@ -341,7 +341,10 @@ internal static async Task VerifyProxySubscriptionRepositoryAsync(string root)
             && !await repository.PrepareDraftRefreshAsync(interrupted with { ProfileId = Guid.NewGuid() }, true, default)
             && !await SubscriptionSchedule.FailFetchAsync(context, created.Id, interrupted.OperationId,
                 SubscriptionSchedule.FetchExecutor(false), default)
-            && await SubscriptionSchedule.FailFetchAsync(context, created.Id, interrupted.OperationId, fetch, default)
+            && !await SubscriptionSchedule.ReconcileFetchAsync(context, created.Id, Guid.NewGuid(), default)
+            && !await SubscriptionSchedule.ReconcileFetchAsync(context, Guid.NewGuid(), interrupted.OperationId, default)
+            && await SubscriptionSchedule.ReconcileFetchAsync(context, created.Id, interrupted.OperationId, default)
+            && !await SubscriptionSchedule.ReconcileFetchAsync(context, created.Id, interrupted.OperationId, default)
             && !await repository.PrepareDraftRefreshAsync(interrupted, true, default)
             && !await claims.TryClaimSlotAsync(created.Id, timestamp, fetch, Guid.NewGuid(), default)
             && await repository.ReadDraftRefreshIntentAsync(interrupted.OperationId, default) == null,
@@ -352,7 +355,7 @@ internal static async Task VerifyProxySubscriptionRepositoryAsync(string root)
             && await repository.PrepareDraftRefreshAsync(scheduled, true, default)
             && await repository.ReadDraftRefreshIntentAsync(scheduled.OperationId, default) == scheduled
             && (await claims.InspectSlotAsync(created.Id, next, default))?.ExecutorId == SubscriptionSchedule.DraftExecutor(true)
-            && !await SubscriptionSchedule.FailFetchAsync(context, created.Id, scheduled.OperationId, fetch, default)
+            && !await SubscriptionSchedule.ReconcileFetchAsync(context, created.Id, scheduled.OperationId, default)
             && !await SubscriptionSchedule.FailFetchAsync(context, created.Id, scheduled.OperationId,
                 SubscriptionSchedule.DraftExecutor(true), default),
             "A committed draft must no longer be closable as a download failure.");

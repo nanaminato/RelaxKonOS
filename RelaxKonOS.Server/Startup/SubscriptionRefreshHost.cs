@@ -40,9 +40,16 @@ internal static class SubscriptionRefreshHost
 {
     // One invocation owns the same module-management lock as Core until all scopes
     // have been disposed. Do not start Kestrel, lifecycle workers or a controller.
-    internal static async Task<int> RunAsync()
+    internal static async Task<int> RunAsync(string[] args)
     {
         if (!OperatingSystem.IsLinux()) return 64;
+        var subscription = Guid.Empty;
+        var operation = Guid.Empty;
+        if (args is not ["subscription-refresh-once"] &&
+            (args is not ["subscription-reconcile-fetch", var taskId, var opId] ||
+             !Guid.TryParseExact(taskId, "D", out subscription) || subscription == Guid.Empty ||
+             !Guid.TryParseExact(opId, "D", out operation) || operation == Guid.Empty)) return 64;
+        var reconcile = subscription != Guid.Empty;
         var builder = WebApplication.CreateBuilder();
         builder.Configuration.AddJsonFile("appsettings.host.json", optional: true, reloadOnChange: false);
         var config = builder.Configuration;
@@ -53,7 +60,8 @@ internal static class SubscriptionRefreshHost
         try
         {
             var ids = SubscriptionSchedule.Read();
-            if (ids.Length == 0)
+            if (reconcile && ids.Contains(subscription)) return 78;
+            if (!reconcile && ids.Length == 0)
             {
                 Console.WriteLine("proxy.subscription_schedule_not_configured");
                 return 0;
@@ -62,7 +70,7 @@ internal static class SubscriptionRefreshHost
             if (ownership == null)
             {
                 Console.WriteLine("proxy.subscription_schedule_owner_busy");
-                return 0;
+                return reconcile ? 75 : 0;
             }
             if (!ModuleManagementStore.AllowsOfflineExecution(config, root, ServerModules.ProxyId) ||
                 InstalledModuleCatalog.Load(root).Any(module => module.Id == ServerModules.ProxyId) ||
@@ -71,6 +79,17 @@ internal static class SubscriptionRefreshHost
             if (config["Storage:DatabasePath"] is not { } file || !Path.IsPathFullyQualified(file) ||
                 !File.Exists(file) || File.GetAttributes(file).HasFlag(FileAttributes.ReparsePoint)) return 78;
             var db = new SqliteConnectionStringBuilder { DataSource = file, Mode = SqliteOpenMode.ReadWrite };
+            if (reconcile)
+            {
+                // No URL decryption, host startup, draft file access or downloader.
+                await using var context = new RelaxKonOsDbContext(
+                    new DbContextOptionsBuilder<RelaxKonOsDbContext>().UseSqlite(db.ToString()).Options);
+                using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+                if (!await SubscriptionSchedule.ReconcileFetchAsync(context, subscription, operation, timeout.Token))
+                    return 75;
+                Console.WriteLine("proxy.subscription_schedule_fetch_closed");
+                return 0;
+            }
             var services = builder.Services;
             services.Configure<StorageOptions>(config.GetSection("Storage"));
             services.AddDbContext<RelaxKonOsDbContext>(options => options.UseSqlite(db.ToString()));

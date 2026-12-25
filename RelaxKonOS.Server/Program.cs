@@ -15,8 +15,9 @@ switch (args)
         return;
     case ["tailscale-recovery-console", var peer]:
         Environment.ExitCode = await RelaxKonOS.Server.Tailscale.TailscaleRecoveryConsole.RunAsync(peer); return;
-    case ["subscription-refresh-once"]:
-        Environment.ExitCode = await SubscriptionRefreshHost.RunAsync(); return;
+    case ["subscription-refresh-once", ..]:
+    case ["subscription-reconcile-fetch", ..]:
+        Environment.ExitCode = await SubscriptionRefreshHost.RunAsync(args); return;
     case ["postgresql-backup-once"]:
         Environment.ExitCode = await PostgreSqlBackupHost.RunAsync(); return;
     case ["certificate-renewal-once"]:
