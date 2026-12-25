@@ -40,7 +40,10 @@ switch (args.FirstOrDefault())
         Environment.ExitCode = await RelaxKonOS.Server.ProcessGuardian.GuardianHealthCommand.RunAsync(args); return;
 }
 
-if (!ComponentRemovalCommand.TryParse(args, out var removal))
+var checkComponents = args is ["--contentRoot", var directoryPath, "--maintenance=check-component-state"]
+    && Path.IsPathFullyQualified(directoryPath);
+ComponentRemovalCommand? removal = null;
+if (!checkComponents && !ComponentRemovalCommand.TryParse(args, out removal))
 {
     Environment.ExitCode = 64;
     return;
@@ -65,20 +68,29 @@ var isDevelopment = environmentName.Equals(Environments.Development, StringCompa
 // The installer writes this optional host configuration before the mode boundary is evaluated.
 // It must not be possible for a later configuration provider to change an already-validated mode.
 builder.Configuration.AddJsonFile("appsettings.host.json", optional: true, reloadOnChange: false);
+if (checkComponents)
+{
+    if (ModuleManagementStore.CanCleanComponents(builder.Configuration, builder.Environment.ContentRootPath))
+        Console.WriteLine("component-check-ok");
+    else Environment.ExitCode = 66;
+    return;
+}
 if (removal is null && builder.Configuration["maintenance"] is not null)
 {
     Environment.ExitCode = 64;
     return;
 }
-using var moduleManagement = ModuleManagementStore.StartHost(builder.Configuration, builder.Environment.ContentRootPath);
+using var moduleManagement = removal is null
+    ? ModuleManagementStore.StartHost(builder.Configuration, builder.Environment.ContentRootPath)
+    : ModuleManagementStore.OpenForComponentCleanup(builder.Configuration, builder.Environment.ContentRootPath);
+if (moduleManagement is null)
+{
+    Environment.ExitCode = 66;
+    return;
+}
 var installedModules = InstalledModuleCatalog.Load(builder.Environment.ContentRootPath);
 if (moduleManagement.RecoveryMode)
 {
-    if (removal is not null)
-    {
-        Environment.ExitCode = 66;
-        return;
-    }
     await using var recoveryHost = await ModuleRecoveryHost.BuildAsync(builder, moduleManagement);
     await recoveryHost.RunAsync();
     return;
@@ -191,7 +203,7 @@ try
 }
 catch
 {
-    if (!startupVerified)
+    if (removal is null && !startupVerified)
     {
         try { moduleManagement.RecordStartupFailure(startupStage); }
         catch { Console.Error.WriteLine("module-startup-failure-record-unavailable"); }

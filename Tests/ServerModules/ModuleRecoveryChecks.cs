@@ -28,6 +28,8 @@ internal static class ModuleRecoveryChecks
             var disabled = store.Apply("actor", plan.PlanId, running);
             var path = Path.Combine(root, "data", "module-management", "state.json");
             var before = File.ReadAllBytes(path);
+            check(!ModuleManagementStore.CanCleanComponents(config, root) && before.SequenceEqual(File.ReadAllBytes(path)),
+                "component preflight refuses an unverified module change and leaves its receipt intact");
             var report = ModuleManagementStore.ReadRecoveryReport(root);
             check(report.ObservationScope == "desired-only" && !report.DesiredEnabledModuleIds.Contains(RelaxKonOS.Server.Startup.ServerModules.GitId)
                 && report.UnresolvedOperations.Any(operation => operation.OperationId == disabled.OperationId),
@@ -94,6 +96,8 @@ internal static class ModuleRecoveryChecks
             check(store.PlanStatus("local:test", recovered.PlanId).Plan.Target.Action == ServerModuleAction.Enable,
                 "offline recovery keeps its exact enable intent and original plan receipt in the normal ledger");
             store.RecordStartupFailure("deactivation");
+            check(!ModuleManagementStore.CanCleanComponents(config, root),
+                "failed startup keeps component cleanup blocked");
             var failedStartup = store.Operation("local:test", recovered.OperationId);
             check(failedStartup.State == ServerModuleOperationState.RecoveryRequired
                 && failedStartup.ProblemCode == "module-startup-deactivation-failed"
@@ -108,6 +112,8 @@ internal static class ModuleRecoveryChecks
             check(store.Operation("local:test", recovered.OperationId).State == ServerModuleOperationState.Succeeded
                 && store.Operation("actor", disabled.OperationId).ProblemCode == "module-target-superseded",
                 "successful startup verifies a failed candidate against the original target and rejects a superseded target");
+            check(ModuleManagementStore.CanCleanComponents(config, root),
+                "verified module startup releases preflight without releasing the live Core lock");
             var verified = File.ReadAllBytes(path);
             store.RecordStartupFailure("host");
             check(verified.SequenceEqual(File.ReadAllBytes(path)),

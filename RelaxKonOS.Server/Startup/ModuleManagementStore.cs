@@ -445,10 +445,12 @@ internal sealed partial class ModuleManagementStore : IDisposable
     }
 
     private Document Read() => ReadDocument(_path);
-    private static Document ReadDocument(string path)
+    private static Document ReadDocument(string path) => ReadDocument(path, out _);
+    private static Document ReadDocument(string path, out string contents)
     {
         if (new FileInfo(path).Length > 32 * 1024 * 1024) throw new InvalidDataException("Module management state exceeds capacity.");
-        var result = JsonSerializer.Deserialize<Document>(File.ReadAllText(path), new JsonSerializerOptions(RelaxKonOsJsonOptions.Default)
+        contents = File.ReadAllText(path);
+        var result = JsonSerializer.Deserialize<Document>(contents, new JsonSerializerOptions(RelaxKonOsJsonOptions.Default)
         { PropertyNameCaseInsensitive = false, UnmappedMemberHandling = System.Text.Json.Serialization.JsonUnmappedMemberHandling.Disallow });
         if (result is null || !Guid.TryParse(result.ServiceId, out _) || string.IsNullOrWhiteSpace(result.Revision)
             || result.EnabledIds is null || result.EnabledIds.Length > 128 || result.EnabledIds.Any(string.IsNullOrWhiteSpace)
@@ -456,7 +458,8 @@ internal sealed partial class ModuleManagementStore : IDisposable
             || result.Policies is null || result.Policies.Count > 128
             || !ValidDesktopDependencies(result.DesktopDependencies)
             || result.Plans is null || result.Operations is null || result.Plans.Count > 10000 || result.Operations.Count > 10000
-            || result.Plans.Any(x => x.Plan is null || string.IsNullOrWhiteSpace(x.Actor) || x.Plan.ServiceId != result.ServiceId
+            || result.Operations.Any(x => x is null)
+            || result.Plans.Any(x => x is null || x.Plan is null || string.IsNullOrWhiteSpace(x.Actor) || x.Plan.ServiceId != result.ServiceId
                 || x.Plan.Target is null || x.Plan.Target.ServiceId != result.ServiceId)
             || result.Plans.Select(x => x.Plan.PlanId).Distinct().Count() != result.Plans.Count
             || result.Operations.Select(x => x.OperationId).Distinct().Count() != result.Operations.Count

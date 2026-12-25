@@ -36,8 +36,9 @@ internal static class ModulePackageOperationStore
         try { document = JsonSerializer.Deserialize<ModulePackageOperationDocument>(File.ReadAllBytes(path), RelaxKonOsJsonOptions.Default); }
         catch (JsonException) { throw Invalid(); }
         if (document is null || document.SchemaVersion != 1 || document.Operations is not { Length: <= Maximum }
+            || document.Operations.Any(operation => operation is null)
             || document.Operations.Select(operation => operation.OperationId).Distinct().Count() != document.Operations.Length
-            || document.Operations.Any(operation => operation is null || operation.OperationId == Guid.Empty
+            || document.Operations.Any(operation => operation.OperationId == Guid.Empty
                 || operation.Action is not ("install" or "rollback" or "update") || !Identifier(operation.ModuleId)
                 || !Version(operation.Version) || !Identifier(operation.ReleaseId) || !Digest(operation.ArtifactSha256)
                 || operation.PreviousVersion is not null && !Version(operation.PreviousVersion)

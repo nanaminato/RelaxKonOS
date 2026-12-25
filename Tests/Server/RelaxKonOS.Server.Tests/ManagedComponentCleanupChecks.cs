@@ -92,8 +92,42 @@ static class ManagedComponentCleanupChecks
         }
     }
 
+    private static void CheckOfflineState(string root)
+    {
+        var config = new Microsoft.Extensions.Configuration.ConfigurationManager();
+        bool Ready() => ModuleManagementStore.CanCleanComponents(config, root);
+        ModuleManagementStore? Open() => ModuleManagementStore.OpenForComponentCleanup(config, root);
+        TestAssert.Assert(!Ready() && Open() == null && !Directory.Exists(root),
+            "Cleanup initialized a missing module configuration.");
+        Directory.CreateDirectory(root);
+        using (var live = new ModuleManagementStore(config, root))
+            TestAssert.Assert(Ready() && Open() == null, "Cleanup must check a live Core without taking its lock.");
+        var directory = Path.Combine(root, "data", "module-management");
+        var state = Path.Combine(directory, "state.json");
+        var bytes = File.ReadAllBytes(state);
+        var modified = File.GetLastWriteTimeUtc(state);
+        var marker = ModulePackageStartupGuard.PathFor(root);
+        File.WriteAllText(marker, "preserve");
+        TestAssert.Assert(!Ready() && Open() == null && File.ReadAllText(marker) == "preserve",
+            "Cleanup consumed a startup marker.");
+        File.Delete(marker);
+        var package = ModulePackageOperationStore.PathFor(root);
+        File.WriteAllText(package, "invalid");
+        TestAssert.Assert(!Ready() && Open() == null && File.ReadAllText(package) == "invalid",
+            "Cleanup accepted an invalid package ledger.");
+        File.Delete(package);
+        config["ModuleManagement:Mode"] = "recovery";
+        TestAssert.Assert(!Ready() && Open() == null, "Recovery mode allowed component cleanup.");
+        config["ModuleManagement:Mode"] = "normal";
+        using (var cleanup = Open())
+            TestAssert.Assert(cleanup != null && Ready() && Open() == null, "Missing exclusive cleanup lease.");
+        TestAssert.Assert(File.ReadAllBytes(state).SequenceEqual(bytes) && File.GetLastWriteTimeUtc(state) == modified &&
+            !File.Exists(marker), "Cleanup must preserve module state and must not simulate startup.");
+    }
+
     public static async Task RunAsync(string root)
     {
+        CheckOfflineState(Path.Combine(root, "offline"));
         string[] args = ["--contentRoot", root, "--maintenance=remove-managed-components",
             "--maintenanceDataRoot", root, "--maintenanceComponents", "frp"];
         TestAssert.Assert(ComponentRemovalCommand.TryParse([], out var ordinary) && ordinary == null &&
