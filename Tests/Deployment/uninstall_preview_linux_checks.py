@@ -2,6 +2,8 @@
 import contextlib
 import io
 import json
+import os
+import tempfile
 from pathlib import Path
 import runpy
 import stat
@@ -17,7 +19,7 @@ SOURCE = (Path(__file__).resolve().parents[2] / "Client/RelaxKonOS.Client/Servic
 class PreviewTests(unittest.TestCase):
     def collect(self, user=False, *, escape=False, changed=False, denied=False, mounts=(), overrides=None,
                 drift=False, state_fields=None, pam=b"local", private=False, database_error=None, count=1,
-                guardian=None, pending=False, sing_box=None, proxy_state=False, pg=None, running=None):
+                guardian=None, pending=False, sing_box=None, proxy_state=False, pg=None, running=None, ledger=None):
         main = runpy.run_path(str(SOURCE))["main"]
         world = main.__globals__
         request = dict(mode="LinuxUser" if user else "LinuxSystem", id="rki-" + "1" * 32, version="v1")
@@ -37,6 +39,15 @@ class PreviewTests(unittest.TestCase):
 
         def inspect(path, operation="stat", *, owner=None, limit=262144):
             observed.append((path, operation))
+            if operation == "ledger":
+                base = ("/state" if user else "/data") + "/server/relaxkonos.db"
+                self.assertTrue(path.startswith(base))
+                mode = (ledger if ledger is not None else {"": stat.S_IFREG}).get(path[len(base):])
+                if mode is None:
+                    raise FileNotFoundError()
+                if mode is PermissionError:
+                    raise PermissionError()
+                return SimpleNamespace(st_mode=mode)
             if path in ("/var/lib/relaxkonos/postgresql-control", "/var/lib/relaxkonos/postgresql-control/state.json"):
                 if pg is None:
                     raise FileNotFoundError
@@ -102,6 +113,64 @@ class PreviewTests(unittest.TestCase):
                 patch.object(sys, "stdin", io.StringIO(json.dumps(request))), contextlib.redirect_stdout(result):
             main()
         return json.loads(result.getvalue()), observed
+
+    def test_database_metadata_without_opening_ledger(self):
+        for user in (True, False):
+            def blocked(ledger):
+                facts, observed = self.collect(user, ledger=ledger)
+                self.assertFalse(any("relaxkonos.db" in name and op not in ("stat", "ledger")
+                                     for name, op in observed))
+                return facts["dataBlocked"]
+            self.assertIs(blocked({}), True)
+            self.assertIsNone(blocked({"": PermissionError}))
+            for suffix in ("", "-wal", "-shm", "-journal"):
+                for mode in (stat.S_IFREG, stat.S_IFLNK, stat.S_IFDIR, stat.S_IFIFO):
+                    self.assertIs(blocked({"": stat.S_IFREG, suffix: mode}), mode != stat.S_IFREG)
+
+    @unittest.skipUnless(sys.platform == "linux" and os.geteuid() != 0, "ordinary Linux account required")
+    def test_private_home_ledger_paths(self):
+        main = runpy.run_path(str(SOURCE))["main"]
+        with tempfile.TemporaryDirectory(dir="/var/tmp") as home, patch.dict(os.environ, {"HOME": home}, clear=True):
+            world = main.__globals__
+            world["mounts"] = world["mount_boundaries"]()
+            roots = world["roots"](True, os.geteuid())
+            for path in roots.values():
+                Path(path).mkdir(parents=True)
+            state, program = Path(roots["State"]), Path(roots["Data"]) / "server"
+            request = dict(mode="LinuxUser", id="rki-" + "1" * 32, version="v1")
+            document = dict(schemaVersion=1, installed=True, mode="user", installRoot=roots["Data"],
+                            installationId=request["id"], version=request["version"],
+                            **{role.lower()+"Root": path for role, path in roots.items()})
+            record = state / "install-state.json"
+            record.write_text(json.dumps(document))
+            record.chmod(0o600)
+            (program / "versions/v1").mkdir(parents=True)
+            (program / "current").symlink_to("versions/v1")
+            database = state / "server/relaxkonos.db"
+            database.parent.mkdir()
+
+            def check(expected):
+                result = io.StringIO()
+                with patch.object(sys, "stdin", io.StringIO(json.dumps(request))), contextlib.redirect_stdout(result):
+                    main()
+                self.assertIs(json.loads(result.getvalue())["dataBlocked"], expected)
+
+            check(True)
+            database.touch(mode=0)
+            check(False)
+            for suffix in ("-wal", "-shm", "-journal", ""):
+                entry = database.with_name(database.name + suffix)
+                if not suffix:
+                    database.unlink()
+                entry.symlink_to(record)
+                check(True)
+                entry.unlink()
+                entry.mkdir()
+                check(True)
+                entry.rmdir()
+                entry.touch(mode=0)
+                check(False)
+            self.assertEqual(json.loads(record.read_text()), document)
 
     def test_offline_job_blockers(self):
         def blocked(grant, pending=None):

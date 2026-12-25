@@ -81,7 +81,7 @@
     "uninstall_preview.OfflineJobBlocked": "オフラインジョブとデータベース操作の完了を待ち、アンインストール前に PostgreSQL の自動バックアップを無効にしてください。",
     "uninstall_preview.ProxyServerRegistered": "管理対象の sing-box サービスは資格情報の期限確認に Server を使用します。先にサービスの登録を解除してください。",
     "uninstall_preview.GuardianBusy": "Guardian のワークロードや未完了のスクリプトを先に引き継ぐか解除してください。",
-    "uninstall_preview.DataBlocked": "保留中のトランザクションまたは保持対象のコンポーネントがあるため、データを削除できません。",
+    "uninstall_preview.DataBlocked": "データを削除できません。プラットフォームのデータベースのパス、保留中のトランザクション、保持対象のコンポーネントを確認してください。",
     "uninstall_preview.NoCleanupProgram": "クリーンアップ実行ファイルなし",
     "uninstall_preview.ShareConflict": "共有の競合",
     "uninstall_preview.MissingOwnership": "Mihomo 残存物の所有関係が不明",

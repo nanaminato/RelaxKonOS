@@ -40,7 +40,7 @@ internal static class WindowsPreviewChannelChecks
         var certificates = Directory.CreateDirectory(Path.Combine(storage.FullName, "certificates"));
         using var certificate = File.Open(Path.Combine(certificates.FullName, "bootstrap.pfx"), FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None);
         File.WriteAllText(Path.Combine(storage.FullName, "security-audit.db"), "audit");
-        using var locked = File.Open(database, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None);
+
         async Task<UninstallEvidence?> Probe(PreviewTargetBinding target)
         {
             var info = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, @"WindowsPowerShell\v1.0\powershell.exe"),
@@ -69,6 +69,12 @@ internal static class WindowsPreviewChannelChecks
         Check((await Probe(binding))?.CleanupProgram == Finding.Absent);
         var active = Directory.CreateDirectory(Path.Combine(installRoot, "versions", binding.Version!, "server"));
         File.WriteAllText(Path.Combine(active.FullName, "RelaxKonOS.Server.exe"), "fixture");
+        Check((await Probe(binding))?.DataBlocked == Finding.Present);
+        using var locked = File.Open(database, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None);
+        Directory.CreateDirectory(database + "-wal");
+        Check((await Probe(binding))?.DataBlocked == Finding.Present);
+        Directory.Delete(database + "-wal");
+        using var wal = File.Open(database + "-wal", FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None);
         var inbound = Directory.CreateDirectory(Path.Combine(dataRoot, @"Proxy\state\inbound"));
         var ledger = Path.Combine(inbound.FullName, "proxy-server.protected");
         File.WriteAllText(ledger, "fixture");

@@ -599,3 +599,9 @@ Linux x64 包 0.3.0-dev.stateless84 的 SHA-256 为 38938c41d4515f39fd0ccc2391ce
 - [LinuxUser](../../Tests/Deployment/linux_user_stateless_acceptance.sh) 在临时 HOME 下经 Launcher、PAM 和独立 Guardian 复验。七次清空均返回 66，随后状态检查成功。四次登录覆盖停服故障与恢复合并为一条告警、保留重装与显式清空、旧凭据失效、加密书签和禁用状态的 Guardian 定义恢复、重新打开原文件和仓库。
 - [Windows PowerShell](../../Tests/Deployment/windows_purge_checks.py) 使用本机编译的检查程序和临时 SQLite WAL。七种操作均验证保留、未决清空阻断和结案后放行。首次清理临时 DLL 遇到共享冲突，已清除该临时目录，增加限时清理重试，复跑退出 0。仅运行预检函数。未在 Windows 虚拟机执行 84 版卸载。
 - Ubuntu 宿主从 83 升级至 84。变更在 Core 内部的引擎响应解析与回执生成，需更新 Server。安装 ID 校验、升级前后清空预检、订阅定时器与独立到期执行器均通过。Nginx、Squid、Docker 的主进程未变。登录核对 15 项，Docker 数量与 CLI 一致，两个会话的控制权切换和注销撤权复核 11 条读取路由。UFW 未启用，SMB 无监听，MySQL 无凭据，未据此判定写入或数据库连接通过。
+
+## 卸载预览与平台数据库路径
+
+服务器中心本机 Windows 读取器、Windows PowerShell 采集器和 Linux 采集器均只核对文件类型。Windows 本机运行 ServerCenter 测试的 --uninstall-preview-only，锁定数据库、缺失数据库、辅助文件是目录、远程采集脚本、四种模式的启动器和引擎摘要检查通过。Windows 远程采集使用本机临时路径和标准输入，未连接虚拟机。
+
+Ubuntu 普通账户运行 [Linux 预览测试](../../Tests/Deployment/uninstall_preview_linux_checks.py) 全部 16 项通过。在 /var/tmp 临时 HOME 下，主文件缺失、主文件或辅助文件为符号链接或目录时均报告阻断。文件权限为 000 的普通文件仍可核对类型。Ubuntu 系统版 84 在本机执行采集器，识别到已知卸载引擎和平台数据库，五项元数据阻断标志均为否。未读取数据库内容，无法据此判定不存在未决事务。

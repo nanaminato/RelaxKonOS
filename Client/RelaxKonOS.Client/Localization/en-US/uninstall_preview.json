@@ -81,7 +81,7 @@
     "uninstall_preview.OfflineJobBlocked": "Wait for offline jobs and database operations to finish and disable scheduled PostgreSQL backups before uninstalling.",
     "uninstall_preview.ProxyServerRegistered": "Remove the managed sing-box service registration first. Its credential expiry checks depend on Server.",
     "uninstall_preview.GuardianBusy": "Hand off or retire Guardian workloads and unfinished scripts before uninstalling.",
-    "uninstall_preview.DataBlocked": "Pending transactions or retained components prevent data removal.",
+    "uninstall_preview.DataBlocked": "Cannot clear data. Check the platform database path, pending transactions and retained components.",
     "uninstall_preview.NoCleanupProgram": "Missing cleanup executable",
     "uninstall_preview.ShareConflict": "Share conflict",
     "uninstall_preview.MissingOwnership": "Unverified Mihomo remnants",

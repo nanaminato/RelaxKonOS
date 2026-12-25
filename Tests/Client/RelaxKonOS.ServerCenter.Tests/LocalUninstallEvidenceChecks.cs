@@ -61,6 +61,18 @@ internal static class LocalUninstallEvidenceChecks
             Check((await reader.ReadAsync(target, default)).DataBlocked == Finding.Present);
             File.Delete(path);
         }
+        File.Move(db, db + ".saved");
+        Check((await reader.ReadAsync(target, default)).DataBlocked == Finding.Present);
+        Directory.CreateDirectory(db);
+        Check((await reader.ReadAsync(target, default)).DataBlocked == Finding.Present);
+        Directory.Delete(db);
+        File.Move(db + ".saved", db);
+        foreach (var suffix in new[] { "-wal", "-shm", "-journal" })
+        {
+            Directory.CreateDirectory(db + suffix);
+            Check((await reader.ReadAsync(target, default)).DataBlocked == Finding.Present);
+            Directory.Delete(db + suffix);
+        }
         var original = Snapshot();
         using (File.Open(config, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
         using (File.Open(db, FileMode.Open, FileAccess.ReadWrite, FileShare.None))

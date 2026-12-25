@@ -233,6 +233,20 @@ internal sealed class LocalWindowsEvidenceReader : IUninstallEvidenceReader
             }
             return false;
         });
+        bool InvalidLedgerPath()
+        {
+            var database = Path.Combine(data, @"server\relaxkonos.db");
+            foreach (var suffix in new[] { "", "-wal", "-shm", "-journal" })
+            {
+                var attributes = Attributes(database + suffix, allowLeafLink: true);
+                if (attributes is not { } entry)
+                {
+                    if (suffix.Length == 0) return true;
+                }
+                else if ((entry & (FileAttributes.Directory | FileAttributes.ReparsePoint)) != 0) return true;
+            }
+            return false;
+        }
         Finding DataBlocker() => Observe("uninstall.ownership.unknown", () =>
             DirectoryAt(Path.Combine(data, "databases")) ||
             Attributes(Path.Combine(data, "managed-mihomo")) != null ||
@@ -241,7 +255,7 @@ internal sealed class LocalWindowsEvidenceReader : IUninstallEvidenceReader
             Attributes(Path.Combine(data, @"Proxy\config\inbound\proxy-server.head")) != null ||
             Attributes(Path.Combine(data, @"server\deployment\pending-transaction.json")) != null ||
             Attributes(Path.Combine(data, @"deployment\pending-transaction.json")) != null ||
-            Attributes(Path.Combine(data, @"server\tunnels\frpc-publication.journal.json")) != null);
+            Attributes(Path.Combine(data, @"server\tunnels\frpc-publication.journal.json")) != null || InvalidLedgerPath());
         Finding NestedProxy() => Observe("uninstall.ownership.unknown", () =>
         {
             var versions = Path.Combine(data, @"Proxy\engines\mihomo\versions");

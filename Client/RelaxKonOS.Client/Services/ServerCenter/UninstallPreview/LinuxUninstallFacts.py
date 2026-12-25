@@ -59,6 +59,8 @@ def inspect(path, operation="stat", *, owner=None, limit=LIMIT):
             os.close(parent)
             parent = fd
         info = os.stat(name, dir_fd=parent, follow_symlinks=False)
+        if operation == "ledger":
+            return info  # lstat only, never open the database or follow its final link.
         if operation == "link":
             require(stat.S_ISLNK(info.st_mode))
             target = os.readlink(name, dir_fd=parent)
@@ -358,6 +360,14 @@ def main():
                     return True
                 except FileNotFoundError:
                     pass
+        for suffix in ("", "-wal", "-shm", "-journal"):
+            try:
+                entry = inspect(state + "/server/relaxkonos.db" + suffix, "ledger")
+                if not stat.S_ISREG(entry.st_mode):
+                    return True
+            except FileNotFoundError:
+                if not suffix:
+                    return True
         return False
 
     def nested_mihomo():

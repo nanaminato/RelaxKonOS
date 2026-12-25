@@ -115,6 +115,15 @@ function Get-Configuration {
     return @{ source = $source; retained = $retained }
 }
 
+function Test-InvalidLedgerPath {
+    foreach ($suffix in @('', '-wal', '-shm', '-journal')) {
+        $entry = Get-Entry "$data\server\relaxkonos.db$suffix" $true
+        if ($null -eq $entry -and $suffix) { continue }
+        if ($entry -ne 'file') { return $true }
+    }
+    return $false
+}
+
 function Get-Blockers {
     $busy = $null
     if (-not $personal) {
@@ -144,7 +153,8 @@ function Get-Blockers {
             $null -ne (Get-Entry "$data\Proxy\config\inbound\proxy-server.head") -or
             $null -ne (Get-Entry "$data\server\deployment\pending-transaction.json") -or
             $null -ne (Get-Entry "$data\deployment\pending-transaction.json") -or
-            $null -ne (Get-Entry "$data\server\tunnels\frpc-publication.journal.json")
+            $null -ne (Get-Entry "$data\server\tunnels\frpc-publication.journal.json") -or
+            (Test-InvalidLedgerPath)
     } catch { $blocked = $null }
     try {
         $versions = "$data\Proxy\engines\mihomo\versions"
