@@ -25,6 +25,11 @@ internal static class LifecycleChecks
             var created = 0;
             SingBoxRuntimeLifecycle Create() { created++; return lifecycle; }
             var query = new PrivilegedOperationRequest(PrivilegedOperationKind.SingBoxRuntimeQuery, OperationId: Guid.NewGuid());
+            Check(PrivilegedOperationReplayPolicy.UsesDurableReceipt(query.Operation)
+                && !PrivilegedOperationReplayPolicy.UsesDurableReceipt(PrivilegedOperationKind.SingBoxRuntimeExecute)
+                && !PrivilegedOperationReplayPolicy.UsesDurableReceipt(PrivilegedOperationKind.SingBoxRuntimeRecover)
+                && !PrivilegedOperationReplayPolicy.UsesDurableReceipt(PrivilegedOperationKind.SingBoxRuntimeRecoveryClose),
+                "Only receipt queries may reuse an executed sing-box IPC operation ID");
             var probe = query with { Operation = PrivilegedOperationKind.SingBoxComponentObservation };
             for (var attempt = 0; attempt < 2; attempt++)
             {

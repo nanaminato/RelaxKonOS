@@ -17,6 +17,9 @@ internal static class PrivilegedOperationReplayPolicy
         or PrivilegedOperationKind.TailscaleLoginRecoveryRead or PrivilegedOperationKind.TailscaleLoginClose
         or PrivilegedOperationKind.TailscaleLoginRecoveryReceipt
         // Receipt observations reuse the publication ID before and after the mutation.
+        // The task reconciler reads the original install receipt under its operation ID.
+        // Execute and recovery commands still consume their own IPC replay slots.
+        or PrivilegedOperationKind.SingBoxRuntimeQuery
         or PrivilegedOperationKind.MihomoRuntimeQuery or PrivilegedOperationKind.ProxyServerPublicationReceipt
         or PrivilegedOperationKind.MihomoProbeWitnessRegister or PrivilegedOperationKind.MihomoProbeWitnessRead
         or PrivilegedOperationKind.MihomoProbeHostStart or PrivilegedOperationKind.MihomoProbeHostComplete
