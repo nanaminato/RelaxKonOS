@@ -1,5 +1,7 @@
 package app.relaxkonos.mobile.data
 
+import app.relaxkonos.mobile.engineProof
+import app.relaxkonos.mobile.verifiedEngine
 import app.relaxkonos.mobile.FakeGateway
 import app.relaxkonos.mobile.loginSession
 import app.relaxkonos.mobile.core.auth.*
@@ -23,6 +25,34 @@ class DockerControlRepositoryTest {
     private val status = DockerStatus(true, "", "28", "linux", "amd64")
     private val mirror = DockerImageMirror(id, "Mirror", "mirror.example", false)
     private val facts = DockerControlFacts(status, listOf(DockerImageMirror(DockerImageMirror.DEFAULT_ID, "Default", "", true), mirror))
+    @Test fun engineReceiptRequiresOriginalOperationBeforeAdoption() = runTest {
+        val owner = signIn()
+        val review = engineProof(DockerEngineAction.Restart)
+        val change = DockerControlChange(DockerControlKind.EngineRestart, review = review)
+        var sends = 0
+        gateway.onDockerEngineAction = { proof ->
+            sends++
+            assertEquals(review, proof)
+            ApiResult.Transport(null)
+        }
+        val stale = change.copy(review = review.copy(expiresAt = 0))
+        assertTrue(repository.change(owner, facts, stale).result is ApiResult.Problem)
+        assertNull(storage.bytes)
+        assertTrue(repository.change(owner, facts, change).result is ApiResult.Transport)
+        val marker = DockerControlJournal(storage).pending(owner).single()
+        assertEquals(review.operationId, marker.markerId)
+        assertFalse(storage.bytes!!.decodeToString().contains(review.reviewId))
+        for (receipt in listOf(verifiedEngine(id), verifiedEngine(review.operationId).copy(phase = "reconcile"))) {
+            gateway.onDockerEngineReceipt = { ApiResult.Success(receipt) }
+            assertTrue(repository.acceptFacts(owner, marker) is ApiResult.Problem)
+            assertEquals(marker, repository.pending(owner).single())
+        }
+        gateway.onDockerEngineReceipt = { ApiResult.Success(verifiedEngine(it)) }
+        assertTrue(repository.acceptFacts(owner, marker) is ApiResult.Success)
+        assertTrue(repository.pending(owner).isEmpty())
+        assertEquals(1, sends)
+    }
+
     private suspend fun signIn(manage: Boolean = true, account: String = "alice"): SessionState.Active {
         gateway.onLogin = { _, _, _ -> ApiResult.Success(loginSession().let { it.copy(userName = account,
             server = it.server.copy(capabilities = setOf(ServerCapabilities.DOCKER), privilegedOperations = manage)) }) }
@@ -42,22 +72,22 @@ class DockerControlRepositoryTest {
     }
     @Test fun `engine stop succeeds with unavailable post action status after explicit confirmation`() = runTest {
         val owner = signIn()
-        gateway.onDockerEngineAction = { action, confirmed ->
-            assertEquals(DockerEngineAction.Stop, action); assertTrue(confirmed)
+        gateway.onDockerEngineAction = { proof ->
+            assertEquals(DockerEngineAction.Stop, proof.action); assertTrue(proof.current())
             val stopped = status.copy(available = false, problemCode = "docker.unavailable")
-            gateway.onDockerStatus = { ApiResult.Success(stopped) }; ApiResult.Success(DockerEngineResult(true, "", stopped))
+            gateway.onDockerStatus = { ApiResult.Success(stopped) }; ApiResult.Success(verifiedEngine(proof.operationId))
         }
-        assertTrue(repository.change(owner, facts, DockerControlChange(DockerControlKind.EngineStop)).result is ApiResult.Success)
+        assertTrue(repository.change(owner, facts, DockerControlChange(DockerControlKind.EngineStop, review = engineProof(DockerEngineAction.Stop))).result is ApiResult.Success)
         assertTrue(repository.pending(owner).isEmpty()); assertFalse((repository.facts(owner) as ApiResult.Success).value.status.available)
     }
     @Test fun `state or mirror change refuses write before starting local marker`() = runTest {
         val owner = signIn(); gateway.onDockerMirrors = { ApiResult.Success(facts.mirrors.map { it.copy(selected = !it.selected) }) }
-        val result = repository.change(owner, facts, DockerControlChange(DockerControlKind.EngineRestart)).result
+        val result = repository.change(owner, facts, DockerControlChange(DockerControlKind.EngineRestart, review = engineProof(DockerEngineAction.Restart))).result
         assertEquals("docker.control.facts_changed", (result as ApiResult.Problem).code); assertTrue(repository.pending(owner).isEmpty())
     }
     @Test fun `failed or unverified post action retains marker and failed reads cannot adopt`() = runTest {
-        val owner = signIn(); gateway.onDockerEngineAction = { _, _ -> ApiResult.Success(DockerEngineResult(false, "docker.engine.problem.action_failed", status)) }
-        assertTrue(repository.change(owner, facts, DockerControlChange(DockerControlKind.EngineRestart)).result is ApiResult.Problem)
+        val owner = signIn(); gateway.onDockerEngineAction = { proof -> ApiResult.Success(DockerChangeReceipt(proof.operationId, "refused", DockerOperation(false, "docker.engine.problem.action_failed", emptyList(), false))) }
+        assertTrue(repository.change(owner, facts, DockerControlChange(DockerControlKind.EngineRestart, review = engineProof(DockerEngineAction.Restart))).result is ApiResult.Problem)
         val pending = repository.pending(owner).single(); gateway.onDockerMirrors = { ApiResult.Transport(null) }
         assertTrue(repository.acceptFacts(owner, pending) is ApiResult.Transport); assertEquals(1, repository.pending(owner).size)
     }
@@ -71,9 +101,9 @@ class DockerControlRepositoryTest {
     }
     @Test fun `observer switched identity and damaged journal cannot submit or erase pending changes`() = runTest {
         val observer = signIn(false)
-        assertTrue(runCatching { repository.change(observer, facts, DockerControlChange(DockerControlKind.EngineStart)).result }.isFailure)
+        assertTrue(runCatching { repository.change(observer, facts, DockerControlChange(DockerControlKind.EngineStart, review = engineProof(DockerEngineAction.Start))).result }.isFailure)
         val owner = signIn(); storage.bytes = byteArrayOf(1, 2)
-        assertTrue(runCatching { repository.change(owner, facts, DockerControlChange(DockerControlKind.EngineStart)).result }.isFailure)
+        assertTrue(runCatching { repository.change(owner, facts, DockerControlChange(DockerControlKind.EngineStart, review = engineProof(DockerEngineAction.Start))).result }.isFailure)
         storage.bytes = null; signIn(account = "bob")
         assertTrue(runCatching { repository.facts(owner) }.exceptionOrNull() is CancellationException)
     }
@@ -84,22 +114,22 @@ class DockerControlRepositoryTest {
     }
     @Test fun `authentication retry rereads facts and refuses changed host before repeating rejected write`() = runTest {
         val owner = signIn(); var calls = 0
-        gateway.onDockerEngineAction = { _, _ -> calls++; ApiResult.Problem(401, ProblemCodes.UNAUTHORIZED, null) }
+        gateway.onDockerEngineAction = { proof -> calls++; ApiResult.Problem(401, ProblemCodes.UNAUTHORIZED, null) }
         gateway.onRefresh = { _, _ ->
             gateway.onDockerStatus = { ApiResult.Success(status.copy(available = false, problemCode = "docker.unavailable")) }
             ApiResult.Success(AuthTokens("fresh", "refresh-2", null, null))
         }
-        assertEquals("docker.control.facts_changed", (repository.change(owner, facts, DockerControlChange(DockerControlKind.EngineRestart)).result as ApiResult.Problem).code)
+        assertEquals("docker.control.facts_changed", (repository.change(owner, facts, DockerControlChange(DockerControlKind.EngineRestart, review = engineProof(DockerEngineAction.Restart))).result as ApiResult.Problem).code)
         assertEquals(1, calls); assertEquals(1, repository.pending(owner).size)
     }
     @Test fun `authentication retry uses same approved change and only resumes rejected request`() = runTest {
         val owner = signIn(); var calls = 0
-        gateway.onDockerEngineAction = { action, confirmed ->
-            assertEquals(DockerEngineAction.Restart, action); assertTrue(confirmed); calls++
-            if (calls == 1) ApiResult.Problem(401, ProblemCodes.UNAUTHORIZED, null) else ApiResult.Success(DockerEngineResult(true, "", status))
+        gateway.onDockerEngineAction = { proof ->
+            assertEquals(DockerEngineAction.Restart, proof.action); assertTrue(proof.current()); calls++
+            if (calls == 1) ApiResult.Problem(401, ProblemCodes.UNAUTHORIZED, null) else ApiResult.Success(verifiedEngine(proof.operationId))
         }
         gateway.onRefresh = { _, _ -> ApiResult.Success(AuthTokens("fresh", "refresh-2", null, null)) }
-        assertTrue(repository.change(owner, facts, DockerControlChange(DockerControlKind.EngineRestart)).result is ApiResult.Success)
+        assertTrue(repository.change(owner, facts, DockerControlChange(DockerControlKind.EngineRestart, review = engineProof(DockerEngineAction.Restart))).result is ApiResult.Success)
         assertEquals(2, calls); assertTrue(repository.pending(owner).isEmpty())
     }
     @Test fun `success followed by lost read remains uncertain`() = runTest {
@@ -132,8 +162,8 @@ class DockerControlRepositoryTest {
                     else -> ApiResult.Transport(null)
                 }
             }
-            gateway.onDockerEngineAction = { _, _ -> fail("unexpected dispatch"); error("unreachable") }
-            val outcome = repository.change(owner, facts, DockerControlChange(DockerControlKind.EngineRestart))
+            gateway.onDockerEngineAction = { proof -> fail("unexpected dispatch"); error("unreachable") }
+            val outcome = repository.change(owner, facts, DockerControlChange(DockerControlKind.EngineRestart, review = engineProof(DockerEngineAction.Restart)))
             assertFalse(outcome.result is ApiResult.Success)
             assertNull(storage.bytes)
         }
@@ -142,11 +172,11 @@ class DockerControlRepositoryTest {
         val owner = signIn()
         for (reported in listOf(null, status, status.copy(available = false, problemCode = "docker.permission_denied"))) {
             gateway.onDockerStatus = { ApiResult.Success(status) }
-            gateway.onDockerEngineAction = { _, _ ->
+            gateway.onDockerEngineAction = { proof ->
                 gateway.onDockerStatus = { ApiResult.Success(reported ?: status) }
-                ApiResult.Success(DockerEngineResult(true, "", reported))
+                ApiResult.Success(verifiedEngine(proof.operationId))
             }
-            val outcome = repository.change(owner, facts, DockerControlChange(DockerControlKind.EngineStop))
+            val outcome = repository.change(owner, facts, DockerControlChange(DockerControlKind.EngineStop, review = engineProof(DockerEngineAction.Stop)))
             assertEquals(ApiResult.Success(Unit), outcome.result)
             repository.acceptFacts(owner, repository.pending(owner).single())
         }

@@ -14,13 +14,15 @@ class FileDockerControlStorage(private val directory: File) : InstallationReques
         if (!temporary.renameTo(file)) { temporary.delete(); error("Unable to persist Docker control marker") }
     }
 }
-/** Local uncertain-write records. IDs are never sent as idempotency keys and no payload is saved. */
+/** Local uncertain-write records. Engine markers retain only the server operation ID for readback. Mirrors use a local ID. */
 class DockerControlJournal(private val storage: InstallationRequestStorage) {
     @Synchronized fun pending(owner: SessionState.Active) = read().filter { it.serviceId == owner.serviceId && it.account == owner.userName }
     @Synchronized fun begin(owner: SessionState.Active, change: DockerControlChange): PendingDockerControl {
         val entries = read(); require(entries.size < 100 && entries.none { it.serviceId == owner.serviceId && it.account == owner.userName })
         change.target?.let(InstallationRoutes::canonicalId)
-        return PendingDockerControl(owner.serviceId, owner.userName, change.kind, change.target, UUID.randomUUID().toString()).also { write(entries + it) }
+        return PendingDockerControl(owner.serviceId, owner.userName, change.kind, change.target,
+            if (change.engine != null) InstallationRoutes.canonicalId(requireNotNull(change.review).operationId)
+            else UUID.randomUUID().toString()).also { write(entries + it) }
     }
     @Synchronized fun complete(entry: PendingDockerControl) = write(read().filterNot {
         it.markerId == entry.markerId && it.serviceId == entry.serviceId && it.account == entry.account

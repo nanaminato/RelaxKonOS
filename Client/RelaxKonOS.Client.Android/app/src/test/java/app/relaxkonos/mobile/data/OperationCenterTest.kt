@@ -1,5 +1,6 @@
 package app.relaxkonos.mobile.data
 
+import app.relaxkonos.mobile.engineProof
 import app.relaxkonos.mobile.FakeGateway
 import app.relaxkonos.mobile.loginSession
 import app.relaxkonos.mobile.core.auth.*
@@ -51,7 +52,7 @@ class OperationCenterTest {
 
     @Test fun `Docker control unknown records have native recovery without fake remote task IDs`() = runTest {
         val owner = signIn(ServerCapabilities.DOCKER)
-        dockerJournal.begin(owner, DockerControlChange(DockerControlKind.EngineRestart))
+        dockerJournal.begin(owner, DockerControlChange(DockerControlKind.EngineRestart, review = engineProof(DockerEngineAction.Restart)))
         val snapshot = center.refresh(owner)
         assertEquals(1, snapshot.pendingDockerControl.size); assertTrue(snapshot.items.isEmpty())
         val other = signIn()

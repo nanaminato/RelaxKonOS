@@ -46,7 +46,9 @@ internal class DockerControlViewModel(private val session: AuthSession, private 
     fun dismissConfirmation(review: ControlConfirmation) {
         if (confirmation === review) confirmation = null
     }
+    private var reviewGeneration = 0
     fun withdrawReviews(owner: SessionState.Active?) {
+        if (state.owner === owner) reviewGeneration++
         if (state.owner === owner) { confirmation = null; installationCancellation = null; recoveryForm = null }
     }
     var recoveryForm by mutableStateOf<DockerRecoveryForm?>(null); private set
@@ -95,7 +97,20 @@ internal class DockerControlViewModel(private val session: AuthSession, private 
             state.busy || recoveryForm != null || state.facts != facts || state.pending.isNotEmpty() || state.resourcePending ||
             state.pendingInstallation || state.installation?.state?.active == true ||
             state.installation != null && !state.installationVerified) return
-        confirmation = ControlConfirmation(owner, facts, change)
+        val action = change.engine
+        if (action == null) {
+            confirmation = ControlConfirmation(owner, facts, change)
+            return
+        }
+        val ticket = ++reviewGeneration
+        work { active ->
+            val result = control.review(active, action)
+            verify(active)
+            if (ticket != reviewGeneration || active !== owner || state.facts != facts) return@work
+            if (result is ApiResult.Success && result.value.action == action && result.value.current())
+                confirmation = ControlConfirmation(owner, facts, change.copy(review = result.value))
+            else state = state.copy(problem = problem(result) ?: "docker.control.unverified")
+        }
     }
     suspend fun observeInstallation(canObserve: () -> Boolean) {
         val owner = state.owner ?: return
@@ -165,7 +180,7 @@ internal class DockerControlViewModel(private val session: AuthSession, private 
             require(!state.pendingInstallation && state.installation?.state?.active != true && (state.installation == null || state.installationVerified))
             val outcome = control.change(owner, expected, change); verify(owner)
             val result = outcome.result
-            if (result is ApiResult.Success) state = state.copy(saved = state.saved + 1, savedChange = change)
+            if (result is ApiResult.Success) state = state.copy(saved = state.saved + 1, savedChange = change.copy(review = null))
             showFacts(owner, outcome.facts)
             state = state.copy(problem = when {
                 outcome.storageFailed -> "docker.control.recovery_storage_failed"

@@ -96,9 +96,14 @@ class DockerControlCancellationFlowTest {
                 if (failAfterMirrorCreate) readFailure = IllegalStateException("private verification failure")
                 return ApiResult.Success(created)
             }
-            override suspend fun dockerEngineAction(serverUrl: String, accessToken: String, action: DockerEngineAction, confirmed: Boolean): ApiResult<DockerEngineResult> {
+            override suspend fun dockerEngineReview(serverUrl: String, accessToken: String, action: DockerEngineAction) =
+                ApiResult.Success(DockerEngineReview(java.util.UUID.randomUUID().toString(), action, "A".repeat(64),
+                    System.currentTimeMillis() / 1000 + 300, "B".repeat(64)))
+            override suspend fun dockerEngineReceipt(serverUrl: String, accessToken: String, operationId: String) =
+                ApiResult.Problem(404, "not_found", null)
+            override suspend fun dockerEngineApply(serverUrl: String, accessToken: String, review: DockerEngineReview): ApiResult<DockerChangeReceipt> {
                 writes++
-                if (successfulEngineAction) return ApiResult.Success(DockerEngineResult(true, "", facts.status))
+                if (successfulEngineAction) return ApiResult.Success(DockerChangeReceipt(review.operationId, "verified", DockerOperation(true, "", emptyList(), false)))
                 throw CancellationException("private cancelled write")
             }
         }

@@ -1,6 +1,8 @@
 package app.relaxkonos.mobile.ui.manage.docker
 
 import androidx.lifecycle.ViewModelStore
+import app.relaxkonos.mobile.engineProof
+import app.relaxkonos.mobile.verifiedEngine
 import app.relaxkonos.mobile.FakeGateway
 import app.relaxkonos.mobile.loginSession
 import app.relaxkonos.mobile.core.auth.AuthSession
@@ -37,7 +39,7 @@ class DockerControlViewModelTest {
         ElevationRepository(gateway, session, CredentialVault(InMemoryVaultStorage(), FakeVaultCrypto()), UsageMemoryStore(InMemoryUsageMemoryStorage())),
         index, installationJournal)
     private val facts = DockerControlFacts(DockerStatus(true, "", "28", "linux", "amd64"), emptyList())
-    private val change = DockerControlChange(DockerControlKind.EngineRestart)
+    private val change = DockerControlChange(DockerControlKind.EngineRestart, review = engineProof(DockerEngineAction.Restart))
     private val task = InstallationOperation("11111111-1111-1111-1111-111111111111", InstallationService.Docker, InstallationKind.Install,
         InstallationState.Running, InstallationStage.Installing, null, null, 1, 1, null, true)
     private val store = ViewModelStore()
@@ -167,8 +169,8 @@ class DockerControlViewModelTest {
     @Test fun `cancelled engine restart keeps pending marker without replay`() = runTest {
         login(); runCurrent(); model.refresh(); advanceUntilIdle()
         var sends = 0
-        gateway.onDockerEngineAction = { _, _ -> sends++; throw CancellationException("private write") }
-        model.requestChange(requireNotNull(model.state.owner), facts, change)
+        gateway.onDockerEngineAction = { proof -> sends++; throw CancellationException("private write") }
+        model.requestChange(requireNotNull(model.state.owner), facts, change); runCurrent()
         model.change(requireNotNull(model.confirmation)); advanceUntilIdle()
         assertNull(model.state.facts); assertEquals(1, model.state.pending.size)
         model.refresh(); advanceUntilIdle()
@@ -184,14 +186,27 @@ class DockerControlViewModelTest {
         assertNull(model.state.facts); assertEquals(listOf(marker), model.state.pending)
         assertEquals(1, reads); assertEquals("docker.control.unverified", model.state.problem)
     }
+    @Test fun withdrawnReviewCannotShowLateConfirmation() = runTest {
+        login(); runCurrent(); model.refresh(); advanceUntilIdle()
+        val owner = requireNotNull(model.state.owner)
+        val release = CompletableDeferred<Unit>()
+        gateway.onDockerEngineReview = { action -> release.await(); ApiResult.Success(engineProof(action)) }
+        model.requestChange(owner, facts, change); runCurrent()
+        assertTrue(model.state.busy); assertNull(model.confirmation)
+        model.withdrawReviews(owner)
+        release.complete(Unit); advanceUntilIdle()
+        assertFalse(model.state.busy); assertNull(model.confirmation)
+        assertTrue(model.state.pending.isEmpty())
+    }
+
     private suspend fun TestScope.review(): ControlConfirmation {
         login(); runCurrent(); model.refresh(); advanceUntilIdle()
-        model.requestChange(requireNotNull(model.state.owner), facts, change)
+        model.requestChange(requireNotNull(model.state.owner), facts, change); runCurrent()
         return requireNotNull(model.confirmation)
     }
     @Test fun `new login with identical engine facts rejects old confirmation`() = runTest {
         val old = review(); var sends = 0
-        gateway.onDockerEngineAction = { _, _ -> sends++; ApiResult.Transport(null) }
+        gateway.onDockerEngineAction = { proof -> sends++; ApiResult.Transport(null) }
         login(); runCurrent(); model.refresh(); advanceUntilIdle()
         model.change(old); advanceUntilIdle(); assertEquals(0, sends); assertTrue(model.state.pending.isEmpty())
     }
@@ -199,11 +214,11 @@ class DockerControlViewModelTest {
         val old = review()
         val close = { model.dismissConfirmation(old) }
         close()
-        model.requestChange(requireNotNull(model.state.owner), facts, change)
+        model.requestChange(requireNotNull(model.state.owner), facts, change); runCurrent()
         val fresh = requireNotNull(model.confirmation)
         close(); assertSame(fresh, model.confirmation)
         var sends = 0
-        gateway.onDockerEngineAction = { _, _ -> sends++; ApiResult.Transport(null) }
+        gateway.onDockerEngineAction = { proof -> sends++; ApiResult.Transport(null) }
         model.change(fresh); model.change(fresh); advanceUntilIdle(); assertEquals(1, sends)
     }
     @Test fun `old close cannot dismiss reopened installation cancellation`() = runTest {
@@ -221,7 +236,7 @@ class DockerControlViewModelTest {
         val old = review()
         login(); runCurrent(); model.refresh(); advanceUntilIdle()
         val owner = requireNotNull(model.state.owner)
-        model.requestChange(owner, facts, change)
+        model.requestChange(owner, facts, change); runCurrent()
         val fresh = requireNotNull(model.confirmation)
         model.withdrawReviews(old.owner); assertSame(fresh, model.confirmation)
         model.withdrawReviews(owner); assertNull(model.confirmation)
@@ -234,9 +249,9 @@ class DockerControlViewModelTest {
     }
     @Test fun `refresh and dismissal invalidate old confirmation even after reopening`() = runTest {
         val old = review(); var sends = 0
-        gateway.onDockerEngineAction = { _, _ -> sends++; ApiResult.Transport(null) }
+        gateway.onDockerEngineAction = { proof -> sends++; ApiResult.Transport(null) }
         model.refresh(); advanceUntilIdle(); assertNull(model.confirmation)
-        model.requestChange(requireNotNull(model.state.owner), facts, change)
+        model.requestChange(requireNotNull(model.state.owner), facts, change); runCurrent()
         val fresh = requireNotNull(model.confirmation)
         model.change(old); advanceUntilIdle(); assertEquals(0, sends)
         model.dismissConfirmation(fresh); model.change(fresh); advanceUntilIdle(); assertEquals(0, sends)
@@ -244,9 +259,9 @@ class DockerControlViewModelTest {
     @Test fun `stop invalidates review and fresh confirmation is consumed once`() = runTest {
         val old = review(); model.stop(); model.change(old); advanceUntilIdle()
         model.refresh(); advanceUntilIdle()
-        model.requestChange(requireNotNull(model.state.owner), facts, change)
+        model.requestChange(requireNotNull(model.state.owner), facts, change); runCurrent()
         val fresh = requireNotNull(model.confirmation); var sends = 0
-        gateway.onDockerEngineAction = { _, _ -> sends++; ApiResult.Transport(null) }
+        gateway.onDockerEngineAction = { proof -> sends++; ApiResult.Transport(null) }
         model.change(fresh); model.change(fresh); advanceUntilIdle()
         assertEquals(1, sends); assertEquals(1, model.state.pending.size)
     }
@@ -361,8 +376,8 @@ class DockerControlViewModelTest {
         login(); runCurrent(); model.refresh(); advanceUntilIdle()
         var reads = 0; var sends = 0
         gateway.onDockerStatus = { reads++; check(reads <= 3) { "redundant read" }; ApiResult.Success(facts.status) }
-        gateway.onDockerEngineAction = { _, _ -> sends++; ApiResult.Success(DockerEngineResult(true, "", facts.status)) }
-        model.requestChange(requireNotNull(model.state.owner), facts, change)
+        gateway.onDockerEngineAction = { proof -> sends++; ApiResult.Success(verifiedEngine(proof.operationId)) }
+        model.requestChange(requireNotNull(model.state.owner), facts, change); runCurrent()
         model.change(requireNotNull(model.confirmation)); advanceUntilIdle()
         assertEquals(3, reads); assertEquals(1, sends)
         assertEquals(1, model.state.saved); assertEquals(facts, model.state.facts)
@@ -371,12 +386,12 @@ class DockerControlViewModelTest {
     @Test fun `successful receipt and changed engine observation keep the recovery prompt`() = runTest {
         login(); runCurrent(); model.refresh(); advanceUntilIdle()
         var sends = 0
-        gateway.onDockerEngineAction = { _, _ ->
+        gateway.onDockerEngineAction = { proof ->
             sends++
             gateway.onDockerStatus = { ApiResult.Success(facts.status.copy(available = false, problemCode = "docker.unavailable")) }
-            ApiResult.Success(DockerEngineResult(true, "", facts.status))
+            ApiResult.Success(verifiedEngine(proof.operationId))
         }
-        model.requestChange(requireNotNull(model.state.owner), facts, change)
+        model.requestChange(requireNotNull(model.state.owner), facts, change); runCurrent()
         model.change(requireNotNull(model.confirmation)); advanceUntilIdle()
         assertEquals(1, model.state.saved)
         assertFalse(requireNotNull(model.state.facts).status.available)
@@ -389,8 +404,8 @@ class DockerControlViewModelTest {
     @Test fun `failed post-write verification retains success and blocks replay`() = runTest {
         login(); runCurrent(); model.refresh(); advanceUntilIdle()
         var sends = 0
-        gateway.onDockerEngineAction = { _, _ -> sends++; gateway.onDockerStatus = { error("private post-write failure") }; ApiResult.Success(DockerEngineResult(true, "", facts.status)) }
-        model.requestChange(requireNotNull(model.state.owner), facts, change)
+        gateway.onDockerEngineAction = { proof -> sends++; gateway.onDockerStatus = { error("private post-write failure") }; ApiResult.Success(verifiedEngine(proof.operationId)) }
+        model.requestChange(requireNotNull(model.state.owner), facts, change); runCurrent()
         model.change(requireNotNull(model.confirmation)); advanceUntilIdle()
         assertEquals(1, model.state.saved); assertNull(model.state.facts)
         assertEquals("docker.control.refresh_failed", model.state.problem); assertEquals(1, model.state.pending.size)

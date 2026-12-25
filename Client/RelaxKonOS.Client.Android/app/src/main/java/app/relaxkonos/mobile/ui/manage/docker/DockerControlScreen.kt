@@ -133,7 +133,7 @@ WorkspaceSection(!mirrorsOnly && !recordsOnly) {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
                 if (manage && !notInstalled) DockerEngineAction.entries.forEach { action ->
                     val kind = when (action) { DockerEngineAction.Start -> DockerControlKind.EngineStart; DockerEngineAction.Stop -> DockerControlKind.EngineStop; DockerEngineAction.Restart -> DockerControlKind.EngineRestart }
-                    OutlinedButton(enabled = ready && draft == null && (action == DockerEngineAction.Start || facts.status.available),
+                    OutlinedButton(enabled = ready && draft == null && ((action == DockerEngineAction.Start) != facts.status.available),
                         onClick = { model.requestChange(requireNotNull(owner), facts, DockerControlChange(kind)) }) { Text(controlActionLabel(kind)) }
                 }
             }

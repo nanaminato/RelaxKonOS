@@ -5,11 +5,11 @@ import org.junit.Test
 
 class DockerControlWireTest {
     private val default = """{"id":"00000000-0000-0000-0000-000000000000","target":"docker","name":"Default","endpoint":"","isSelected":true}"""
-    @Test fun `engine current result distinguishes accepted stop from availability`() {
-        val result = DockerControlWire.engine("""{"success":true,"problemCode":"","status":{"isAvailable":false,"problemCode":"docker.daemon_unavailable","serverVersion":null,"operatingSystem":null,"architecture":null}}""")
-        assertTrue(result.success); assertFalse(result.status!!.available)
-        assertNull(DockerControlWire.engine("""{"success":false,"problemCode":"docker.engine.problem.confirmation_required","status":null}""").status)
-        assertTrue(runCatching { DockerControlWire.engine("""{"success":true}""") }.isFailure)
+    @Test fun engineReviewBindsActionAndSocket() {
+        val json = """{"operationId":"11111111-1111-1111-1111-111111111111","change":{"action":"stop","stopActivationSocket":true},"revision":"${"a".repeat(64)}","expiresAt":${System.currentTimeMillis()/1000+300},"reviewId":"${"B".repeat(64)}"}"""
+        assertTrue(DockerControlWire.engineReview(json, DockerEngineAction.Stop).current())
+        for (bad in listOf(json.replace("stop", "start"), json.replace("true", "false"), """{"success":true}"""))
+            assertTrue(runCatching { DockerControlWire.engineReview(bad, DockerEngineAction.Stop) }.isFailure)
         assertTrue(runCatching { DockerWire.status("{}") }.isFailure)
     }
     @Test fun `mirror list requires current target unique identities default and one selection`() {

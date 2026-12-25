@@ -21,7 +21,9 @@ interface RelaxKonDockerGateway {
     suspend fun dockerNetworkReview(serverUrl: String, accessToken: String, target: DockerNetworkDetails): ApiResult<DockerNetworkReview>
     suspend fun dockerChangeReceipt(serverUrl: String, accessToken: String, action: DockerResourceAction, operationId: String): ApiResult<DockerChangeReceipt>
     suspend fun dockerResourceChange(serverUrl: String, accessToken: String, change: DockerResourceChange): ApiResult<DockerOperation>
-    suspend fun dockerEngineAction(serverUrl: String, accessToken: String, action: DockerEngineAction, confirmed: Boolean): ApiResult<DockerEngineResult>
+    suspend fun dockerEngineReview(serverUrl: String, accessToken: String, action: DockerEngineAction): ApiResult<DockerEngineReview>
+    suspend fun dockerEngineApply(serverUrl: String, accessToken: String, review: DockerEngineReview): ApiResult<DockerChangeReceipt>
+    suspend fun dockerEngineReceipt(serverUrl: String, accessToken: String, operationId: String): ApiResult<DockerChangeReceipt>
     suspend fun dockerMirrors(serverUrl: String, accessToken: String): ApiResult<List<DockerImageMirror>>
     suspend fun dockerCreateMirror(serverUrl: String, accessToken: String, request: DockerMirrorRequest): ApiResult<DockerImageMirror>
     suspend fun dockerUpdateMirror(serverUrl: String, accessToken: String, id: String, request: DockerMirrorRequest): ApiResult<DockerImageMirror>
@@ -108,9 +110,18 @@ internal object RelaxKonDockerApi : RelaxKonDockerGateway {
             is ApiResult.Transport -> receipt
         }
     }
-    override suspend fun dockerEngineAction(serverUrl: String, accessToken: String, action: DockerEngineAction, confirmed: Boolean): ApiResult<DockerEngineResult> =
-        webPublishingCall("POST", serverUrl, DockerControlRoutes.engine(action), accessToken, JsonBody().bool("confirmed", confirmed)
-            .bool("stopActivationSocket", action == DockerEngineAction.Stop), DockerControlWire::engine)
+    override suspend fun dockerEngineReview(serverUrl: String, accessToken: String, action: DockerEngineAction) =
+        webPublishingCall("POST", serverUrl, DockerControlRoutes.ENGINE + "review", accessToken, action.proposal()) {
+            DockerControlWire.engineReview(it, action)
+        }
+    override suspend fun dockerEngineApply(serverUrl: String, accessToken: String, review: DockerEngineReview) =
+        webPublishingCall("POST", serverUrl, DockerControlRoutes.ENGINE + "apply", accessToken, review.commit()) {
+            DockerResourceWire.receipt(it, review.operationId)
+        }
+    override suspend fun dockerEngineReceipt(serverUrl: String, accessToken: String, operationId: String) =
+        webPublishingRead(serverUrl, accessToken, DockerControlRoutes.ENGINE + "operations/" + InstallationRoutes.canonicalId(operationId)) {
+            DockerResourceWire.receipt(it, operationId)
+        }
     override suspend fun dockerMirrors(serverUrl: String, accessToken: String): ApiResult<List<DockerImageMirror>> =
         webPublishingRead(serverUrl, accessToken, DockerControlRoutes.MIRRORS, DockerControlWire::mirrors)
     override suspend fun dockerCreateMirror(serverUrl: String, accessToken: String, request: DockerMirrorRequest): ApiResult<DockerImageMirror> =

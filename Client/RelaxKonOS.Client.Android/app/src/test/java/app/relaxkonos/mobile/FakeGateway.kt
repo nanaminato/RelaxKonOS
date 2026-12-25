@@ -170,7 +170,9 @@ class FakeGateway : RelaxKonGateway {
     var onStackRequest: (String) -> ApiResult<DockerStackOperation> = { error("Unexpected stack request lookup") }
     override suspend fun dockerStackOperationByRequest(serverUrl: String, accessToken: String, requestKey: String) = onStackRequest(requestKey)
     var onDockerStatus: () -> ApiResult<DockerStatus> = { error("Unexpected Docker status read") }
-    var onDockerEngineAction: (DockerEngineAction, Boolean) -> ApiResult<DockerEngineResult> = { _, _ -> error("Unexpected engine action") }
+    var onDockerEngineAction: (DockerEngineReview) -> ApiResult<DockerChangeReceipt> = { error("Unexpected engine action") }
+    var onDockerEngineReceipt: (String) -> ApiResult<DockerChangeReceipt> = { ApiResult.Success(verifiedEngine(it)) }
+    var onDockerEngineReview: suspend (DockerEngineAction) -> ApiResult<DockerEngineReview> = { ApiResult.Success(engineProof(it)) }
     var onDockerMirrors: () -> ApiResult<List<DockerImageMirror>> = { error("Unexpected mirrors read") }
     var onDockerCreateMirror: (DockerMirrorRequest) -> ApiResult<DockerImageMirror> = { error("Unexpected mirror create") }
     var onDockerUpdateMirror: (String, DockerMirrorRequest) -> ApiResult<DockerImageMirror> = { _, _ -> error("Unexpected mirror update") }
@@ -179,7 +181,9 @@ class FakeGateway : RelaxKonGateway {
     var onDockerInventory: suspend () -> ApiResult<DockerInventory> = { ApiResult.Transport(null) }
     override suspend fun dockerInventory(serverUrl: String, accessToken: String) = onDockerInventory()
     override suspend fun dockerStatus(serverUrl: String, accessToken: String) = onDockerStatus()
-    override suspend fun dockerEngineAction(serverUrl: String, accessToken: String, action: DockerEngineAction, confirmed: Boolean) = onDockerEngineAction(action, confirmed)
+    override suspend fun dockerEngineReview(serverUrl: String, accessToken: String, action: DockerEngineAction) = onDockerEngineReview(action)
+    override suspend fun dockerEngineApply(serverUrl: String, accessToken: String, review: DockerEngineReview) = onDockerEngineAction(review)
+    override suspend fun dockerEngineReceipt(serverUrl: String, accessToken: String, operationId: String) = onDockerEngineReceipt(operationId)
     override suspend fun dockerMirrors(serverUrl: String, accessToken: String) = onDockerMirrors()
     override suspend fun dockerCreateMirror(serverUrl: String, accessToken: String, request: DockerMirrorRequest) = onDockerCreateMirror(request)
     override suspend fun dockerUpdateMirror(serverUrl: String, accessToken: String, id: String, request: DockerMirrorRequest) = onDockerUpdateMirror(id, request)
@@ -795,3 +799,7 @@ fun loginSession(
         refreshTokenExpiresAtMillis = null,
     ),
  workspaceId = "11111111-1111-1111-1111-111111111111")
+
+fun engineProof(action: DockerEngineAction) = DockerEngineReview(java.util.UUID.randomUUID().toString(), action,
+    "a".repeat(64), System.currentTimeMillis() / 1000 + 300, "B".repeat(64))
+fun verifiedEngine(id: String) = DockerChangeReceipt(id, "verified", DockerOperation(true, "", emptyList(), false))

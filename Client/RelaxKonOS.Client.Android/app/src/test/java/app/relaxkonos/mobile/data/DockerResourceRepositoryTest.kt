@@ -1,5 +1,6 @@
 package app.relaxkonos.mobile.data
 
+import app.relaxkonos.mobile.engineProof
 import app.relaxkonos.mobile.FakeGateway
 import app.relaxkonos.mobile.loginSession
 import app.relaxkonos.mobile.core.auth.*
@@ -248,7 +249,7 @@ class DockerResourceRepositoryTest {
         assertTrue(repository.pending(owner).isEmpty())
     }
     @Test fun `control unknown and active or unverified installation block standalone and Compose writes`() = runTest {
-        val owner = signIn(); val marker = control.begin(owner, DockerControlChange(DockerControlKind.EngineRestart))
+        val owner = signIn(); val marker = control.begin(owner, DockerControlChange(DockerControlKind.EngineRestart, review = engineProof(DockerEngineAction.Restart)))
         val change = reviewedAction(DockerResourceAction.Start)
         assertTrue(repository.change(owner, facts, target, change).result is ApiResult.Problem)
         val index = OperationIndex(object : OperationIndexStorage { override fun read(): ByteArray? = null; override fun write(bytes: ByteArray) = Unit })
@@ -259,7 +260,7 @@ class DockerResourceRepositoryTest {
     }
     @Test fun `resource unknown blocks engine writes through same gate`() = runTest {
         val owner = signIn(); journal.begin(owner, reviewedAction(DockerResourceAction.DeleteContainer))
-        assertTrue(DockerControlRepository(gateway, session, control, gate).change(owner, DockerControlFacts(status, emptyList()), DockerControlChange(DockerControlKind.EngineStop)).result is ApiResult.Problem)
+        assertTrue(DockerControlRepository(gateway, session, control, gate).change(owner, DockerControlFacts(status, emptyList()), DockerControlChange(DockerControlKind.EngineStop, review = engineProof(DockerEngineAction.Stop))).result is ApiResult.Problem)
     }
     @Test fun `successful mutation rereads actual facts before clearing original marker`() = runTest {
         val owner = signIn(); gateway.onDockerResourceChange = { change ->
