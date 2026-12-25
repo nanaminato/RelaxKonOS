@@ -12,8 +12,9 @@ namespace RelaxKonOS.Server.Startup;
 internal static class ModulePackageStartupGuard
 {
     internal sealed record Marker(int SchemaVersion, string ProcessGeneration, DateTimeOffset StartedAt);
+    internal const string MarkerName = "package-startup.json";
     internal static string PathFor(string contentRoot) =>
-        Path.Combine(contentRoot, "data", "module-management", "package-startup.json");
+        Path.Combine(contentRoot, "data", "module-management", MarkerName);
 
     internal static void Begin(string contentRoot, IConfiguration configuration, string processGeneration)
     {

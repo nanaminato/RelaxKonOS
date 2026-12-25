@@ -9,7 +9,7 @@ using RelaxKonOS.ServerModule.Terminal;
 switch (args)
 {
     case ["check-data-purge", var directory]:
-        if (RelaxKonOS.Server.Storage.Sqlite.PurgeSafety.CanPurge(directory))
+        if (RelaxKonOS.Server.Stateless.UninstallPlanCoordinator.InspectPlatformTransactions(directory).Count == 0)
             Console.WriteLine("purge-check-ok");
         else Environment.ExitCode = 66;
         return;

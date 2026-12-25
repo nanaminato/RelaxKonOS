@@ -36,21 +36,40 @@ internal sealed partial class ModuleManagementStore
 
     private static Document ReadCleanupState(IConfiguration configuration, string root, out string contents)
     {
-        var directory = Path.Combine(root, "data", "module-management");
-        var file = Path.Combine(directory, "state.json");
         if ((configuration["ModuleManagement:Mode"] ?? "normal") != "normal" ||
-            (configuration["ModuleManagement:Authority"] ?? "deployment") is not ("managed" or "deployment") ||
-            (File.GetAttributes(directory) & FileAttributes.ReparsePoint) != 0 ||
+            (configuration["ModuleManagement:Authority"] ?? "deployment") is not ("managed" or "deployment"))
+            throw new InvalidDataException();
+        return ReadSettledState(Path.Combine(root, "data"), out contents);
+    }
+
+    // Purge is given the recorded Server data directory, never a release path.
+    internal static bool ModuleTransactionsSettled(string dataDirectory)
+    {
+        try
+        {
+            if (!Path.IsPathFullyQualified(dataDirectory) ||
+                (File.GetAttributes(dataDirectory) & FileAttributes.ReparsePoint) != 0) return false;
+            _ = ReadSettledState(dataDirectory, out _);
+            return true;
+        }
+        catch (Exception error) when (Unavailable(error) || error is ArgumentException) { return false; }
+    }
+
+    private static Document ReadSettledState(string dataDirectory, out string contents)
+    {
+        var directory = Path.Combine(dataDirectory, "module-management");
+        var file = Path.Combine(directory, "state.json");
+        if ((File.GetAttributes(directory) & FileAttributes.ReparsePoint) != 0 ||
             (File.GetAttributes(file) & (FileAttributes.Directory | FileAttributes.ReparsePoint)) != 0 ||
             (File.GetAttributes(Path.Combine(directory, "host.lock")) &
                 (FileAttributes.Directory | FileAttributes.ReparsePoint)) != 0 ||
-            Directory.GetFileSystemEntries(directory, Path.GetFileName(ModulePackageStartupGuard.PathFor(root))).Length != 0)
+            Directory.GetFileSystemEntries(directory, ModulePackageStartupGuard.MarkerName).Length != 0)
             throw new InvalidDataException();
 
-        var packages = ModulePackageOperationStore.PathFor(root);
+        var packages = Path.Combine(directory, ModulePackageOperationStore.LedgerName);
         if (Directory.GetFileSystemEntries(directory, Path.GetFileName(packages)).Length != 0 &&
             ((File.GetAttributes(packages) & (FileAttributes.Directory | FileAttributes.ReparsePoint)) != 0 ||
-             ModulePackageOperationStore.Read(root).Any(operation =>
+             ModulePackageOperationStore.ReadFile(packages).Any(operation =>
                  operation.State is not (ModulePackageOperationState.Succeeded or ModulePackageOperationState.Failed))))
             throw new InvalidDataException();
 

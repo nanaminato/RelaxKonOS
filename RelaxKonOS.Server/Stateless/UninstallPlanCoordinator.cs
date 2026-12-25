@@ -1,4 +1,6 @@
 using RelaxKonOS.Protocol.Stateless;
+using RelaxKonOS.Server.Startup;
+using RelaxKonOS.Server.Storage.Sqlite;
 
 namespace RelaxKonOS.Server.Stateless;
 
@@ -74,6 +76,24 @@ public sealed class UninstallPlanCoordinator
     {
         _clock = clock ?? (() => DateTimeOffset.UtcNow);
     }
+
+    // Shared by the local check-data-purge command and the transaction rule in
+    // BuildPlan. This evidence covers the two platform ledgers, not path ownership.
+    internal static IReadOnlyList<UninstallBlocker> InspectPlatformTransactions(string dataDirectory)
+    {
+        var unresolved = new List<string>();
+        if (!PurgeSafety.DatabaseSettled(dataDirectory)) unresolved.Add("platform.database");
+        if (!ModuleManagementStore.ModuleTransactionsSettled(dataDirectory)) unresolved.Add("platform.modules");
+        return TransactionBlockers(unresolved);
+    }
+
+    private static UninstallBlocker[] TransactionBlockers(IEnumerable<string> ids) =>
+        ids.Select(id => new UninstallBlocker(
+            Code: "uninstall.blocked.unresolved_transaction",
+            Category: UninstallBlockerCategory.PlatformDataSafety,
+            ResourceId: id,
+            Reason: $"Platform transaction state '{id}' is pending or unverified.",
+            Remediation: "Reconcile, complete, or roll back pending transactions before clearing platform data.")).ToArray();
 
     public DecoupledUninstallPlan BuildPlan(
         DecoupledUninstallSelection selection,
@@ -190,18 +210,7 @@ public sealed class UninstallPlanCoordinator
         // 4. Platform data safety guards (when RemovePlatformData == true).
         if (selection.RemovePlatformData)
         {
-            if (inventory.UnresolvedTransactionIds.Count > 0)
-            {
-                foreach (var txId in inventory.UnresolvedTransactionIds)
-                {
-                    blockers.Add(new UninstallBlocker(
-                        Code: "uninstall.blocked.unresolved_transaction",
-                        Category: UninstallBlockerCategory.PlatformDataSafety,
-                        ResourceId: txId,
-                        Reason: $"Unresolved transaction '{txId}' exists under platform data.",
-                        Remediation: "Reconcile, complete, or roll back pending transactions before clearing platform data."));
-                }
-            }
+            blockers.AddRange(TransactionBlockers(inventory.UnresolvedTransactionIds));
 
             foreach (var component in inventory.Components)
             {

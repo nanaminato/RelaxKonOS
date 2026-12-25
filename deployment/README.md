@@ -116,6 +116,8 @@ Linux Mihomo 保留 systemd 策略和 `/etc/relaxkonos/proxy/`，重装不擅自
 
 部署行为验证可在支持用户命名空间且安装 bubblewrap 的 Linux 上运行 `python3 Tests/Deployment/retained_component_checks.py` 和 Windows 下的 `Tests/Deployment/RetainedWindowsComponentChecks.ps1`、`Tests/Deployment/ManagedWindowsCleanupChecks.ps1`；清理中止及回执验证使用 Server 测试工程的 `--managed-component-cleanup-only`。
 
+93 版起，仅清空平台数据也必须通过模块事务检查。四种安装模式都用已登记的 Server 数据目录执行 `check-data-purge`。未完成的模块或包操作、未确认的启动、缺失或无法核实的模块状态都会阻止清空。保留数据且不清理组件时不触发此项检查。
+
 92 版对显式组件清理在停服前运行 `--contentRoot <Server目录> --maintenance=check-component-state`。仅观察现有模块目录、状态、启动标记和模块包操作，不打开网络服务、不创建缺失状态、不改写权限。恢复模式、未结束的操作或未完成启动均阻止组件清理。程序只有在检查通过时输出 `component-check-ok`。停服后的实际清理还要取得同一宿主的独占锁并重新核对。需要恢复时应先按模块恢复流程处理，禁止通过删除标记来放行卸载。
 
 卸载脚本按固定顺序调用 `--contentRoot <Server目录> --maintenance=remove-managed-components --maintenanceDataRoot <已核验数据根> --maintenanceComponents <组件清单>`。清单仅接受 smb、nginx、frp、mihomo 的非空子集，使用英文逗号分隔。缺失、空项、重复项或未知组件会在初始化前返回 64。环境变量和配置文件不能代替命令行选择或改写清理目录。不移除任何组件时跳过此命令。维护入口不启动 HTTP 服务，仅允许 root/管理员或已配置的 Windows 个人安装所有者执行，必须在原 Server 已停止且原部署配置与 Helper 仍可用时运行。

@@ -1,5 +1,6 @@
 using RelaxKonOS.Server.Databases;
 using RelaxKonOS.Server.Stateless;
+using RelaxKonOS.Server.Startup;
 
 internal static class HostStorageChecks
 {
@@ -23,7 +24,7 @@ private static async Task VerifyPurgeSafetyAsync(string root)
 {
     Directory.CreateDirectory(root);
     var file = Path.Combine(root, "relaxkonos.db");
-    TestAssert.Assert(!PurgeSafety.CanPurge(root) && !File.Exists(file), "Missing host database must not be created.");
+    TestAssert.Assert(!PurgeSafety.DatabaseSettled(root) && !File.Exists(file), "Missing host database must not be created.");
     var connectionString = new Microsoft.Data.Sqlite.SqliteConnectionStringBuilder
         { DataSource = file, Pooling = false }.ToString();
     await HostGlobalMigrationRunner.MigrateAsync(connectionString, default);
@@ -32,7 +33,37 @@ private static async Task VerifyPurgeSafetyAsync(string root)
     using var command = db.CreateCommand();
     void Run(string sql) { command.CommandText = sql; command.ExecuteNonQuery(); }
     Run("PRAGMA journal_mode=WAL; PRAGMA wal_autocheckpoint=0;");
-    TestAssert.Assert(PurgeSafety.CanPurge(root), "Clean migrated database should allow purge.");
+    TestAssert.Assert(PurgeSafety.DatabaseSettled(root), "Clean migrated database should allow purge.");
+    IReadOnlyList<RelaxKonOS.Protocol.Stateless.UninstallBlocker> Inspect() =>
+        UninstallPlanCoordinator.InspectPlatformTransactions(root);
+    var modules = Path.Combine(root, "module-management");
+    TestAssert.Assert(Inspect() is [{ ResourceId: "platform.modules" }] && !Directory.Exists(modules),
+        "A missing module ledger must block a clean database without creating files.");
+    Directory.CreateDirectory(modules);
+    var state = new ModuleManagementStore.Document(Guid.NewGuid().ToString("N"), "test", [], new(), [], []);
+    var json = RelaxKonOS.Protocol.Common.RelaxKonOsJsonOptions.Default;
+    File.WriteAllText(Path.Combine(modules, "state.json"), JsonSerializer.Serialize(state, json));
+    File.WriteAllText(Path.Combine(modules, "host.lock"), "");
+    TestAssert.Assert(Inspect().Count == 0, "Clean module and database state blocked purge.");
+    var marker = Path.Combine(modules, ModulePackageStartupGuard.MarkerName);
+    File.WriteAllText(marker, "fixture");
+    TestAssert.Assert(Inspect() is [{ ResourceId: "platform.modules" }] && File.ReadAllText(marker) == "fixture",
+        "Unverified startup must remain intact and block platform-only purge.");
+    File.Delete(marker);
+    var package = Path.Combine(modules, ModulePackageOperationStore.LedgerName);
+    var stamp = DateTimeOffset.UtcNow;
+    foreach (var status in new[] { "Applying", "AwaitingRestart", "Succeeded", "Failed" })
+    {
+        var op = new ModulePackageOperation(Guid.NewGuid(), "install", "example", "1.0.0",
+            "test", new string('a', 64), null, status, null, stamp, stamp, null);
+        var payload = JsonSerializer.Serialize(new ModulePackageOperationDocument(1, [op]), json);
+        File.WriteAllText(package, payload);
+        TestAssert.Assert((Inspect().Count == 0) == (status is "Succeeded" or "Failed") &&
+            File.ReadAllText(package) == payload, "Package operation settlement or immutability failed: " + status);
+    }
+    File.WriteAllText(package, "invalid");
+    TestAssert.Assert(Inspect() is [{ ResourceId: "platform.modules" }], "Corrupt package ledger allowed purge.");
+    File.Delete(package);
     await using (var context = new RelaxKonOsDbContext(new DbContextOptionsBuilder<RelaxKonOsDbContext>()
                      .UseSqlite(connectionString).Options))
     {
@@ -43,22 +74,22 @@ private static async Task VerifyPurgeSafetyAsync(string root)
         var now = DateTimeOffset.UtcNow;
         await tasks.ProvisionAsync(default);
         TestAssert.Assert(await tasks.TryClaimSlotAsync(Guid.NewGuid(), now, "mihomo.draft.offline", refresh, default)
-            && !PurgeSafety.CanPurge(root), "A task without a draft intent must still block purge.");
+            && Inspect() is [{ ResourceId: "platform.database" }], "A task without a draft intent must still block purge.");
         await backups.ProvisionAsync(default);
         TestAssert.Assert(backups.TryClaim(Guid.NewGuid(), Guid.NewGuid(), now, backup) &&
-            await tasks.CompleteSlotAsync(refresh, false, default) && !PurgeSafety.CanPurge(root),
+            await tasks.CompleteSlotAsync(refresh, false, default) && !PurgeSafety.DatabaseSettled(root),
             "Finishing a task released an unrelated backup claim.");
         TestAssert.Assert(await backups.CompleteAsync(backup, BackupClaimState.Completed, new string('A', 64), default)
-            && PurgeSafety.CanPurge(root), "Completed scheduler claims blocked purge.");
+            && PurgeSafety.DatabaseSettled(root), "Completed scheduler claims blocked purge.");
         Run("UPDATE db_backup_claims SET ManifestDigest=NULL");
-        TestAssert.Assert(!PurgeSafety.CanPurge(root), "Missing completed backup evidence allowed purge.");
+        TestAssert.Assert(!PurgeSafety.DatabaseSettled(root), "Missing completed backup evidence allowed purge.");
         Run("UPDATE db_backup_claims SET ManifestDigest='invalid'");
-        TestAssert.Assert(!PurgeSafety.CanPurge(root), "Invalid backup digest allowed purge.");
+        TestAssert.Assert(!PurgeSafety.DatabaseSettled(root), "Invalid backup digest allowed purge.");
         Run("UPDATE db_backup_claims SET State='Failed', ManifestDigest=NULL");
         Run("DROP TABLE p4_task_claims");
-        TestAssert.Assert(PurgeSafety.CanPurge(root), "A failed backup with no task scheduler blocked purge.");
+        TestAssert.Assert(PurgeSafety.DatabaseSettled(root), "A failed backup with no task scheduler blocked purge.");
         Run("CREATE VIEW p4_task_claims AS SELECT 'Completed' AS State");
-        TestAssert.Assert(!PurgeSafety.CanPurge(root), "A view was accepted as a real scheduling ledger.");
+        TestAssert.Assert(!PurgeSafety.DatabaseSettled(root), "A view was accepted as a real scheduling ledger.");
         Run("DROP VIEW p4_task_claims");
     }
     foreach (var (table, row) in new[]
@@ -75,35 +106,35 @@ private static async Task VerifyPurgeSafetyAsync(string root)
     })
     {
         Run($"INSERT INTO {table} VALUES ({row})");
-        TestAssert.Assert(!PurgeSafety.CanPurge(root), $"Committed pending work in {table} was ignored.");
+        TestAssert.Assert(!PurgeSafety.DatabaseSettled(root), $"Committed pending work in {table} was ignored.");
         Run($"UPDATE {table} SET pending=0");
-        TestAssert.Assert(PurgeSafety.CanPurge(root), $"Completed receipt in {table} blocked purge.");
+        TestAssert.Assert(PurgeSafety.DatabaseSettled(root), $"Completed receipt in {table} blocked purge.");
     }
     Run("DELETE FROM relaxkonos_host_schema_migrations WHERE version=34");
     TestAssert.Assert(!PurgeSafety.DockerSettled(file), "Unexpected pull ledger must block deactivation.");
     Run("DROP TABLE docker_image_pull_operations");
-    TestAssert.Assert(PurgeSafety.DockerSettled(file) && !PurgeSafety.CanPurge(root), "Pre-pull schema can migrate but cannot purge.");
+    TestAssert.Assert(PurgeSafety.DockerSettled(file) && !PurgeSafety.DatabaseSettled(root), "Pre-pull schema can migrate but cannot purge.");
     Run("DELETE FROM relaxkonos_host_schema_migrations WHERE version=33");
     TestAssert.Assert(!PurgeSafety.DockerSettled(file), "Mismatched image ledger must block deactivation.");
     Run("DROP TABLE docker_image_operations");
-    TestAssert.Assert(PurgeSafety.DockerSettled(file) && !PurgeSafety.CanPurge(root), "Pre-image schema can migrate but cannot purge.");
+    TestAssert.Assert(PurgeSafety.DockerSettled(file) && !PurgeSafety.DatabaseSettled(root), "Pre-image schema can migrate but cannot purge.");
     Run("DELETE FROM relaxkonos_host_schema_migrations WHERE version=32");
     TestAssert.Assert(!PurgeSafety.DockerSettled(file), "Mismatched volume ledger must block deactivation.");
     Run("DROP TABLE docker_volume_operations");
-    TestAssert.Assert(PurgeSafety.DockerSettled(file) && !PurgeSafety.CanPurge(root), "Pre-volume schema can migrate but cannot purge.");
+    TestAssert.Assert(PurgeSafety.DockerSettled(file) && !PurgeSafety.DatabaseSettled(root), "Pre-volume schema can migrate but cannot purge.");
     Run("DELETE FROM relaxkonos_host_schema_migrations WHERE version=31");
     TestAssert.Assert(!PurgeSafety.DockerSettled(file), "Unexpected creation ledger must prevent deactivation.");
     Run("DROP TABLE docker_network_creation_operations");
-    TestAssert.Assert(PurgeSafety.DockerSettled(file) && !PurgeSafety.CanPurge(root), "Network removal ledger must remain readable before migration.");
+    TestAssert.Assert(PurgeSafety.DockerSettled(file) && !PurgeSafety.DatabaseSettled(root), "Network removal ledger must remain readable before migration.");
     Run("DELETE FROM relaxkonos_host_schema_migrations WHERE version=30");
     TestAssert.Assert(!PurgeSafety.DockerSettled(file), "A mismatched network ledger cannot pass the startup check.");
     Run("DROP TABLE docker_network_operations");
-    TestAssert.Assert(PurgeSafety.DockerSettled(file) && !PurgeSafety.CanPurge(root),
+    TestAssert.Assert(PurgeSafety.DockerSettled(file) && !PurgeSafety.DatabaseSettled(root),
         "Disabled startup must allow migration of a settled host without allowing purge.");
     await HostGlobalMigrationRunner.MigrateAsync(connectionString, default);
-    TestAssert.Assert(PurgeSafety.DockerSettled(file) && PurgeSafety.CanPurge(root), "Network migration must restore the guard.");
+    TestAssert.Assert(PurgeSafety.DockerSettled(file) && PurgeSafety.DatabaseSettled(root), "Network migration must restore the guard.");
     Run("DROP TABLE docker_container_operations");
-    TestAssert.Assert(!PurgeSafety.CanPurge(root), "An unreadable pending ledger must block purge.");
+    TestAssert.Assert(!PurgeSafety.DatabaseSettled(root), "An unreadable pending ledger must block purge.");
 }
 
 internal static async Task VerifyHostGlobalMigrationAsync(string root)

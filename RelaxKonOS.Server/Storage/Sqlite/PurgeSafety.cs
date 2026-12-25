@@ -141,7 +141,7 @@ internal static class PurgeSafety
         return check.ExecuteScalar() is 1L;
     }
 
-    internal static bool CanPurge(string directory)
+    internal static bool DatabaseSettled(string directory)
     {
         try
         {

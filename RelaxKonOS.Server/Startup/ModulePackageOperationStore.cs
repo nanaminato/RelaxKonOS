@@ -23,13 +23,18 @@ internal static class ModulePackageOperationStore
 {
     private const int Limit = 1024 * 1024;
     private const int Maximum = 1000;
+    internal const string LedgerName = "package-operations.json";
     internal static string PathFor(string contentRoot) =>
-        Path.Combine(contentRoot, "data", "module-management", "package-operations.json");
+        Path.Combine(contentRoot, "data", "module-management", LedgerName);
 
     internal static IReadOnlyList<ModulePackageOperation> Read(string contentRoot)
     {
         var path = PathFor(contentRoot);
-        if (!File.Exists(path)) return [];
+        return File.Exists(path) ? ReadFile(path) : [];
+    }
+
+    internal static IReadOnlyList<ModulePackageOperation> ReadFile(string path)
+    {
         var info = new FileInfo(path);
         if (info.Length is <= 0 or > Limit) throw Invalid();
         ModulePackageOperationDocument? document;
