@@ -19,8 +19,11 @@ internal static class PurgeSafety
     private const string NoPendingVolumes = NoPendingNetworks +
         " AND NOT EXISTS (SELECT 1 FROM docker_volume_operations WHERE pending IS NOT 0)";
 
-    private const string NoPendingDocker = NoPendingVolumes +
+    private const string NoPendingImageRemovals = NoPendingVolumes +
         " AND NOT EXISTS (SELECT 1 FROM docker_image_operations WHERE pending IS NOT 0)";
+
+    private const string NoPendingDocker = NoPendingImageRemovals +
+        " AND NOT EXISTS (SELECT 1 FROM docker_image_pull_operations WHERE pending IS NOT 0)";
 
     private static bool Exists(string path)
     {
@@ -52,6 +55,8 @@ internal static class PurgeSafety
         check.Transaction = transaction;
         check.CommandText = """
             SELECT CASE
+              WHEN MAX(version) < 34 AND EXISTS
+                (SELECT 1 FROM sqlite_schema WHERE name='docker_image_pull_operations') THEN NULL
               WHEN MAX(version) = 29 AND NOT EXISTS
                 (SELECT 1 FROM sqlite_schema WHERE name IN ('docker_network_operations','docker_network_creation_operations','docker_volume_operations','docker_image_operations')) THEN 29
               WHEN MAX(version) = 30 AND NOT EXISTS
@@ -60,7 +65,7 @@ internal static class PurgeSafety
                 (SELECT 1 FROM sqlite_schema WHERE name IN ('docker_volume_operations','docker_image_operations')) THEN 31
               WHEN MAX(version) = 32 AND NOT EXISTS
                 (SELECT 1 FROM sqlite_schema WHERE name='docker_image_operations') THEN 32
-              WHEN MAX(version) = 33 THEN 33 END
+              WHEN MAX(version) IN (33,34) THEN MAX(version) END
             FROM relaxkonos_host_schema_migrations
             """;
         var settled = check.ExecuteScalar() switch
@@ -69,7 +74,8 @@ internal static class PurgeSafety
             30L => NoPendingRemoval,
             31L => NoPendingNetworks,
             32L => NoPendingVolumes,
-            33L => NoPendingDocker,
+            33L => NoPendingImageRemovals,
+            34L => NoPendingDocker,
             _ => null
         };
         if (settled == null) return false;
@@ -106,7 +112,7 @@ internal static class PurgeSafety
             using var check = db.CreateCommand();
             // Use one snapshot, including committed WAL frames while Core is still running.
             check.CommandText = $"""
-                SELECT (SELECT MAX(version) FROM relaxkonos_host_schema_migrations) = 33
+                SELECT (SELECT MAX(version) FROM relaxkonos_host_schema_migrations) = 34
                   AND {NoPendingDocker}
                   AND NOT EXISTS (SELECT 1 FROM firewall_rule_operations WHERE pending IS NOT 0)
                   AND NOT EXISTS (SELECT 1 FROM smb_share_operations WHERE pending IS NOT 0)
