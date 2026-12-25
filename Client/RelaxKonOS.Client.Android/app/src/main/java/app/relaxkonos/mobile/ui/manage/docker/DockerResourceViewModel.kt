@@ -33,7 +33,7 @@ internal class DockerResourceViewModel(private val session: AuthSession, private
         if (session.state.value !== owner || state.owner !== owner || !owner.privilegedOperations || state.busy ||
             state.facts != facts || !facts.status.available || state.pending.isNotEmpty() || state.blocked != null ||
             change.target != null && (target == null || target != state.target)) return
-        if (change.nativeAction == null || (change.action == DockerResourceAction.DeleteContainer &&
+        if (!change.requiresReview || (change.action == DockerResourceAction.DeleteContainer &&
                 target?.container?.state == "running" && !change.force)) {
             confirmation = ResourceConfirmation(owner, facts, target, change)
             return
@@ -98,7 +98,7 @@ internal class DockerResourceViewModel(private val session: AuthSession, private
         state = state.copy(logs = (result as? ApiResult.Success)?.value, problem = problem(result))
     }
     fun change(review: ResourceConfirmation) {
-        if (confirmation !== review || review.change.nativeAction != null && review.change.review == null) return
+        if (confirmation !== review || review.change.requiresReview && review.change.review == null) return
         confirmation = null
         if (session.state.value !== review.owner || state.owner !== review.owner || state.facts != review.facts ||
             review.target != null && state.target != review.target) return

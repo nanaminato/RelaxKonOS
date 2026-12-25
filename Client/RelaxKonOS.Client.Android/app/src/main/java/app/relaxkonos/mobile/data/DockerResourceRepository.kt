@@ -36,8 +36,13 @@ class DockerResourceRepository(private val gateway: RelaxKonGateway, private val
     suspend fun stats(owner: SessionState.Active, id: String): ApiResult<DockerContainerStats> =
         read(owner) { url, token -> gateway.dockerContainerStats(url, token, id) }.map { require(DockerResourceValidation.identity(it.containerId, id) || DockerResourceValidation.identity(id, it.containerId)); it }
     suspend fun logs(owner: SessionState.Active, id: String): ApiResult<DockerLogs> = read(owner) { url, token -> gateway.dockerContainerLogs(url, token, id, 200) }
-    suspend fun review(owner: SessionState.Active, target: DockerResourceTarget, change: DockerResourceChange): ApiResult<DockerContainerReview> {
+    suspend fun review(owner: SessionState.Active, target: DockerResourceTarget, change: DockerResourceChange): ApiResult<DockerChangeReview> {
         require(owner.privilegedOperations && !target.managed && target.id == change.target)
+        if (change.action == DockerResourceAction.DeleteNetwork) {
+            val network = requireNotNull(target.network)
+            require(network.id == target.id && DockerResourceValidation.removable(network))
+            return read(owner) { url, token -> gateway.dockerNetworkReview(url, token, network) }
+        }
         return read(owner) { url, token -> gateway.dockerContainerReview(url, token, change, requireNotNull(target.container)) }
     }
 
@@ -66,8 +71,8 @@ class DockerResourceRepository(private val gateway: RelaxKonGateway, private val
     }
     suspend fun acceptFacts(owner: SessionState.Active, marker: PendingDockerResource): ApiResult<DockerResourceFacts> = gate.mutex.withLock {
         verify(owner); require(marker in journal.pending(owner))
-        if (DockerResourceChange(marker.action).nativeAction != null) {
-            val result = read(owner) { url, token -> gateway.dockerContainerReceipt(url, token, marker.markerId) }
+        if (DockerResourceChange(marker.action).requiresReview) {
+            val result = read(owner) { url, token -> gateway.dockerChangeReceipt(url, token, marker.action, marker.markerId) }
             when (result) {
                 is ApiResult.Success -> if (result.value.operationId != marker.markerId ||
                     result.value.phase !in setOf("verified", "refused"))
@@ -109,8 +114,15 @@ class DockerResourceRepository(private val gateway: RelaxKonGateway, private val
                 require(target != null && target.id == change.target && !target.managed)
                 when (action) {
                     DockerResourceAction.DeleteImage -> require(target.kind == DockerResourceKind.Images && facts.images.any { it.id == target.id })
-                    DockerResourceAction.DeleteNetwork -> require(target.kind == DockerResourceKind.Networks && DockerResourceValidation.networkId(target.id) &&
-                        target.network?.id == target.id && target.network.containers.isEmpty() && target.network.name !in setOf("bridge", "host", "none") && facts.networks.any { it.id == target.id })
+                    DockerResourceAction.DeleteNetwork -> {
+                        val network = requireNotNull(target.network)
+                        val review = change.review as? DockerNetworkReview
+                        require(target.kind == DockerResourceKind.Networks && target.id == network.id &&
+                            DockerResourceValidation.removable(network) && review != null && review.matches(change) &&
+                            review.identifies(network) && review.expiresAt > System.currentTimeMillis() / 1000 &&
+                            facts.networks.any { it.id == network.id && it.name == network.name &&
+                                it.driver == network.driver && it.scope == network.scope })
+                    }
                     DockerResourceAction.DeleteVolume -> require(target.kind == DockerResourceKind.Volumes && target.volume != null && target.volume.usedBy.isEmpty() && facts.volumes.any { it.name == target.id })
                     else -> {
                         require(target.kind == DockerResourceKind.Containers && target.container != null && facts.containers.any { it.id == target.id })

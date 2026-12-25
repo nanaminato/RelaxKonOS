@@ -159,7 +159,7 @@ class DockerResourceViewModelTest {
         model.updateForce(unapproved, true)
         advanceUntilIdle()
         val deleteReview = requireNotNull(model.confirmation)
-        assertTrue(requireNotNull(deleteReview.change.review).force)
+        assertTrue((deleteReview.change.review as DockerContainerReview).force)
         model.updateForce(deleteReview, false)
         assertNull(requireNotNull(model.confirmation).change.review)
         model.requestChange(requireNotNull(model.state.owner), facts, model.state.target, old.change.copy(review = null))

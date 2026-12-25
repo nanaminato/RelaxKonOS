@@ -158,7 +158,7 @@ private class ResourceLeaveReview(val editor: Any, val draft: DockerResourceDraf
                             }
                         } else {
                             val action = when (kind) { DockerResourceKind.Images -> DockerResourceAction.DeleteImage; DockerResourceKind.Networks -> DockerResourceAction.DeleteNetwork; else -> DockerResourceAction.DeleteVolume }
-                            val deletable = selected.network?.let { it.containers.isEmpty() && it.name !in setOf("bridge", "host", "none") } ?: selected.volume?.usedBy?.isEmpty() ?: true
+                            val deletable = selected.network?.let { it.id == selected.id && DockerResourceValidation.removable(it) } ?: selected.volume?.usedBy?.isEmpty() ?: true
                             TextButton(enabled = ready && draft == null && deletable, onClick = { confirm(DockerResourceChange(action, selected.id)) }) { Text(resourceActionLabel(action)) }
                         }
                     }
@@ -222,7 +222,7 @@ private class ResourceLeaveReview(val editor: Any, val draft: DockerResourceDraf
                         style = MaterialTheme.typography.bodySmall)
                 }
             },
-            confirmButton = { Button(enabled = !state.busy && (change.nativeAction == null || change.review != null), onClick = { model.change(frozen) }) { Text(label) } },
+            confirmButton = { Button(enabled = !state.busy && (!change.requiresReview || change.review != null), onClick = { model.change(frozen) }) { Text(label) } },
             dismissButton = { TextButton(onClick = dismiss) { Text(stringResource(R.string.common_cancel)) } }
         )
     }

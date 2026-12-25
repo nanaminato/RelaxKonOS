@@ -29,7 +29,15 @@ class DockerResourceHttpTest {
             val change = DockerResourceChange(DockerResourceAction.Stop, review.id, review = review)
             val result = RelaxKonApi("test", "test").dockerResourceChange("http://127.0.0.1:${server.address.port}", "token", change)
             assertTrue(result is ApiResult.Success && result.value.success)
-            assertEquals(listOf("POST " + DockerResourceRoutes.APPLY, "GET " + DockerResourceRoutes.receipt(id)), calls)
+            assertEquals(listOf("POST " + DockerResourceRoutes.APPLY, "GET " + DockerResourceRoutes.receipt(change.action, id)), calls)
+            calls.clear()
+            val network = DockerNetworkReview(id, "e".repeat(64), "custom", "bridge", "local",
+                "A".repeat(64), System.currentTimeMillis() / 1000 + 300, "B".repeat(64))
+            val remove = DockerResourceChange(DockerResourceAction.DeleteNetwork, network.id, review = network)
+            val receipt = RelaxKonApi("test", "test").dockerResourceChange("http://127.0.0.1:${server.address.port}", "token", remove)
+            assertTrue(receipt is ApiResult.Success && receipt.value.success)
+            assertEquals(listOf("POST /api/v1.0/docker/network-removals/apply",
+                "GET /api/v1.0/docker/network-removals/operations/$id"), calls)
         } finally { server.stop(0) }
     }
     @Test fun `resource lifecycle uses actual methods confirmed bodies encoded identities and no task keys`() = runTest {
@@ -38,10 +46,10 @@ class DockerResourceHttpTest {
         server.createContext("/") { e ->
             requests += listOf(e.requestMethod, e.requestURI.toString(), e.requestBody.readBytes().decodeToString(), e.requestHeaders.getFirst("Authorization"), e.requestHeaders.getFirst("Idempotency-Key").orEmpty())
             val bytes = when (e.requestURI.path) {
-                DockerResourceRoutes.REVIEW -> JSONObject().put("change", JSONObject(requests.last()[2]))
+                DockerResourceRoutes.REVIEW, DockerResourceRoutes.NETWORK_REVIEW -> JSONObject().put("change", JSONObject(requests.last()[2]))
                     .put("operationId", java.util.UUID.randomUUID().toString()).put("revision", "A".repeat(64))
                     .put("reviewId", "B".repeat(64)).put("expiresAt", System.currentTimeMillis()/1000 + 300).toString()
-                DockerResourceRoutes.APPLY -> JSONObject().put("operationId", JSONObject(requests.last()[2]).getJSONObject("review").getString("operationId"))
+                DockerResourceRoutes.APPLY, DockerResourceRoutes.NETWORK_APPLY -> JSONObject().put("operationId", JSONObject(requests.last()[2]).getJSONObject("review").getString("operationId"))
                     .put("success", true).put("problemCode", "").put("phase", "verified").toString()
                 else -> """{"success":true,"problemCode":"","logLines":null,"logTruncated":false}"""
             }.toByteArray()
@@ -51,13 +59,28 @@ class DockerResourceHttpTest {
             val api = RelaxKonApi("test", "test"); val url = "http://127.0.0.1:${server.address.port}"
             val changes = listOf(DockerResourceChange(DockerResourceAction.CreateContainer, container = DockerContainerCreate("web", "nginx", listOf("serve"))),
                 DockerResourceChange(DockerResourceAction.PullImage, value = "nginx:alpine"), DockerResourceChange(DockerResourceAction.DeleteImage, id),
-                DockerResourceChange(DockerResourceAction.CreateNetwork, value = "custom", driver = "bridge"), DockerResourceChange(DockerResourceAction.DeleteNetwork, "e".repeat(64)),
+                DockerResourceChange(DockerResourceAction.CreateNetwork, value = "custom", driver = "bridge"),
                 DockerResourceChange(DockerResourceAction.CreateVolume, value = "data", driver = "local", labels = listOf("team=mobile")), DockerResourceChange(DockerResourceAction.DeleteVolume, "data"))
             changes.forEach { assertTrue(api.dockerResourceChange(url, "token", it) is ApiResult.Success) }
-            assertEquals(listOf("POST", "POST", "DELETE", "POST", "DELETE", "POST", "DELETE"), requests.map { it[0] })
+            assertEquals(listOf("POST", "POST", "DELETE", "POST", "POST", "DELETE"), requests.map { it[0] })
             assertEquals(id, JSONObject(requests[2][2]).getString("imageReference"))
-            assertTrue(requests[2][1].contains("sha256%3A")); assertEquals("/api/v1.0/docker/networks/" + "e".repeat(64) + "?confirmed=true", requests[4][1])
-            assertTrue(requests[4][2].isEmpty() && requests[6][2].isEmpty()); assertEquals("team=mobile", JSONObject(requests[5][2]).getJSONArray("labels").getString(0))
+            assertTrue(requests[2][1].contains("sha256%3A"))
+            assertTrue(requests[5][2].isEmpty())
+            assertEquals("team=mobile", JSONObject(requests[4][2]).getJSONArray("labels").getString(0))
+            val network = DockerNetworkDetails("e".repeat(64), "custom", "bridge", "local", emptyList(), emptyMap())
+            val proof = (api.dockerNetworkReview(url, "token", network) as ApiResult.Success).value
+            assertEquals("/api/v1.0/docker/network-removals/review", requests.last()[1])
+            val removal = DockerResourceChange(DockerResourceAction.DeleteNetwork, network.id, review = proof)
+            assertTrue(runCatching { proof.body(removal.copy(target = "f".repeat(64))) }.isFailure)
+            assertTrue(api.dockerResourceChange(url, "token", removal) is ApiResult.Success)
+            assertEquals("POST", requests.last()[0])
+            assertEquals("/api/v1.0/docker/network-removals/apply", requests.last()[1])
+            val apply = JSONObject(requests.last()[2])
+            assertTrue(apply.getBoolean("confirmed"))
+            val reviewed = apply.getJSONObject("review")
+            assertEquals(proof.operationId, reviewed.getString("operationId"))
+            assertEquals(network.id, reviewed.getJSONObject("change").getString("networkId"))
+            assertTrue(runCatching { DockerResourceWire.networkReview(reviewed.toString(), network.copy(name = "other")) }.isFailure)
             val target = DockerContainerDetails("a".repeat(64), "app", "image", "", "running", "", "", "", "",
                 emptyList(), emptyList(), emptyList(), emptyList(), emptyMap())
             for (action in listOf(DockerResourceAction.RenameContainer, DockerResourceAction.DeleteContainer,

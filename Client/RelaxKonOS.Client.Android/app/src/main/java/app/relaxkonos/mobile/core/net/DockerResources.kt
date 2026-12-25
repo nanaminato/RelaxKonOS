@@ -30,7 +30,8 @@ enum class DockerResourceKind { Containers, Images, Networks, Volumes }
 enum class DockerResourceAction { CreateContainer, RenameContainer, Start, Stop, Restart, Pause, Unpause, DeleteContainer, PullImage, DeleteImage, CreateNetwork, DeleteNetwork, CreateVolume, DeleteVolume }
 data class DockerResourceChange(val action: DockerResourceAction, val target: String? = null, val value: String? = null,
     val driver: String? = null, val container: DockerContainerCreate? = null, val labels: List<String> = emptyList(), val force: Boolean = false,
-    val review: DockerContainerReview? = null) {
+    val review: DockerChangeReview? = null) {
+    val requiresReview get() = nativeAction != null || action == DockerResourceAction.DeleteNetwork
     val nativeAction get() = when (action) {
         DockerResourceAction.RenameContainer -> "rename"
         DockerResourceAction.DeleteContainer -> "delete"
@@ -39,18 +40,38 @@ data class DockerResourceChange(val action: DockerResourceAction, val target: St
         else -> null
     }
 }
-data class DockerContainerReceipt(val operationId: String, val phase: String, val operation: DockerOperation)
-data class DockerContainerReview(val operationId: String, val id: String, val name: String, val state: String,
-    val action: String, val newName: String?, val force: Boolean, val revision: String, val expiresAt: Long, val reviewId: String) {
-    fun matches(change: DockerResourceChange) = change.target == id && change.nativeAction == action &&
-        change.value == newName && change.force == force
+data class DockerChangeReceipt(val operationId: String, val phase: String, val operation: DockerOperation)
+sealed interface DockerChangeReview {
+    val operationId: String
+    val revision: String
+    val expiresAt: Long
+    val reviewId: String
+    fun matches(change: DockerResourceChange): Boolean
+    fun proposal(change: DockerResourceChange): JsonBody
     fun body(change: DockerResourceChange): JsonBody {
         require(matches(change) && expiresAt > System.currentTimeMillis() / 1000)
         return JsonBody().bool("confirmed", true).objectField("review", JsonBody().string("operationId", operationId)
-            .objectField("change", DockerResourceRoutes.proposal(change, name, state))
+            .objectField("change", proposal(change))
             .string("revision", revision).raw("expiresAt", expiresAt.toString()).string("reviewId", reviewId))
     }
+}
+data class DockerContainerReview(override val operationId: String, val id: String, val name: String, val state: String,
+    val action: String, val newName: String?, val force: Boolean, override val revision: String,
+    override val expiresAt: Long, override val reviewId: String) : DockerChangeReview {
+    override fun matches(change: DockerResourceChange) = change.target == id && change.nativeAction == action &&
+        change.value == newName && change.force == force
+    override fun proposal(change: DockerResourceChange) = DockerResourceRoutes.proposal(change, name, state)
     override fun toString() = "DockerContainerReview($operationId)"
+}
+data class DockerNetworkReview(override val operationId: String, val id: String, val name: String,
+    val driver: String, val scope: String, override val revision: String, override val expiresAt: Long,
+    override val reviewId: String) : DockerChangeReview {
+    override fun matches(change: DockerResourceChange) = change.action == DockerResourceAction.DeleteNetwork &&
+        change.target == id && !change.force && change.value == null && DockerResourceValidation.networkId(id)
+    fun identifies(target: DockerNetworkDetails) = id == target.id && name == target.name &&
+        driver == target.driver && scope == target.scope
+    override fun proposal(change: DockerResourceChange) = DockerResourceRoutes.networkProposal(id, name, driver, scope)
+    override fun toString() = "DockerNetworkReview($operationId)"
 }
 data class DockerResourceFacts(val status: DockerStatus, val containers: List<DockerContainer>?, val images: List<DockerImage>?,
     val networks: List<DockerNetwork>?, val volumes: List<DockerVolume>?)
@@ -68,7 +89,17 @@ object DockerResourceRoutes {
     fun stats(id: String) = resource(DockerResourceKind.Containers, id) + "/stats"
     const val REVIEW = "$ROOT/container-changes/review"
     const val APPLY = "$ROOT/container-changes/apply"
-    fun receipt(id: String) = "$ROOT/container-changes/operations/" + InstallationRoutes.canonicalId(id)
+    const val NETWORK_REVIEW = "$ROOT/network-removals/review"
+    const val NETWORK_APPLY = "$ROOT/network-removals/apply"
+    fun receipt(action: DockerResourceAction, id: String): String {
+        require(DockerResourceChange(action).requiresReview)
+        val path = if (action == DockerResourceAction.DeleteNetwork) "network-removals" else "container-changes"
+        return "$ROOT/$path/operations/" + InstallationRoutes.canonicalId(id)
+    }
+    fun networkProposal(id: String, name: String, driver: String, scope: String): JsonBody {
+        require(DockerResourceValidation.networkId(id) && scope == "local")
+        return JsonBody().string("networkId", id).string("name", name).string("driver", driver).string("scope", scope)
+    }
     fun proposal(change: DockerResourceChange, name: String, state: String): JsonBody {
         val id = requireNotNull(change.target)
         require(id.matches(Regex("[0-9a-f]{64}")))
@@ -83,13 +114,14 @@ object DockerResourceRoutes {
         DockerResourceAction.PullImage -> DockerRoutes.IMAGES + "/pull"
         DockerResourceAction.DeleteImage -> resource(DockerResourceKind.Images, requireNotNull(change.target))
         DockerResourceAction.CreateNetwork -> DockerRoutes.NETWORKS
-        DockerResourceAction.DeleteNetwork -> resource(DockerResourceKind.Networks,
-            requireNotNull(change.target).also { require(DockerResourceValidation.networkId(it)) }) + "?confirmed=true"
+        DockerResourceAction.DeleteNetwork -> NETWORK_APPLY.also {
+            require(DockerResourceValidation.networkId(requireNotNull(change.target)))
+        }
         DockerResourceAction.CreateVolume -> DockerRoutes.VOLUMES
         DockerResourceAction.DeleteVolume -> resource(DockerResourceKind.Volumes, requireNotNull(change.target)) + "?confirmed=true"
     }
     fun method(action: DockerResourceAction) = when (action) {
-        DockerResourceAction.DeleteImage, DockerResourceAction.DeleteNetwork, DockerResourceAction.DeleteVolume -> "DELETE"
+        DockerResourceAction.DeleteImage, DockerResourceAction.DeleteVolume -> "DELETE"
         else -> "POST"
     }
     fun body(change: DockerResourceChange): JsonBody? = when (change.action) {
@@ -100,7 +132,7 @@ object DockerResourceRoutes {
             .string("driver", requireNotNull(change.driver)).bool("confirmed", true).apply {
                 if (change.action == DockerResourceAction.CreateVolume) raw("labels", JSONArray(change.labels).toString())
             }
-        DockerResourceAction.DeleteNetwork, DockerResourceAction.DeleteVolume -> null
+        DockerResourceAction.DeleteVolume -> null
         else -> requireNotNull(change.review).body(change)
     }
 }
@@ -125,6 +157,9 @@ object DockerResourceValidation {
             (r?.logDriver.isNullOrEmpty() || r?.logDriver in setOf("json-file", "local", "journald", "syslog", "none")) &&
             (r == null || r.logOptions.size <= 8 && r.logOptions.all { it.length in 3..128 && '=' in it && it.all { c -> c.isLetterOrDigit() && c.code < 128 || c in "_-.=/" } })
     }
+    fun removable(target: DockerNetworkDetails) = networkId(target.id) && target.scope == "local" &&
+        target.containers.isEmpty() && target.labels.keys.none(::ownedLabel) &&
+        target.name !in setOf("bridge", "host", "none", "docker_gwbridge", "ingress")
     fun networkId(id: String) = id.length == 64 && id.all { it in "0123456789abcdef" }
     fun identity(expected: String, actual: String) = expected == actual || expected.length >= 3 && expected.all { it in "0123456789abcdefABCDEF" } && actual.all { it in "0123456789abcdefABCDEF" } && actual.startsWith(expected)
 }
@@ -141,12 +176,23 @@ internal object DockerResourceWire {
             review.expiresAt > System.currentTimeMillis() / 1000)
         return review
     }
-    fun receipt(body: String, operationId: String): DockerContainerReceipt {
+    fun networkReview(body: String, target: DockerNetworkDetails): DockerNetworkReview {
+        val json = JSONObject(body)
+        val current = json.getJSONObject("change")
+        val review = DockerNetworkReview(InstallationRoutes.canonicalId(json.getString("operationId")),
+            current.getString("networkId"), current.getString("name"), current.getString("driver"), current.getString("scope"),
+            json.getString("revision"), json.getLong("expiresAt"), json.getString("reviewId"))
+        require(DockerResourceValidation.removable(target) && review.identifies(target) &&
+            review.revision.matches(Regex("[A-F0-9]{64}")) && review.reviewId.matches(Regex("[A-F0-9]{64}")) &&
+            review.expiresAt > System.currentTimeMillis() / 1000)
+        return review
+    }
+    fun receipt(body: String, operationId: String): DockerChangeReceipt {
         val json = JSONObject(body)
         val phase = json.getString("phase")
         require(json.getString("operationId") == operationId && phase in setOf("verified", "refused", "dispatching", "reconcile") &&
             json.getBoolean("success") == (phase == "verified"))
-        return DockerContainerReceipt(operationId, phase,
+        return DockerChangeReceipt(operationId, phase,
             DockerOperation(phase == "verified", json.getString("problemCode"), emptyList(), false))
     }
     fun container(body: String) = JSONObject(body).let { j -> DockerContainerDetails(j.getString("id"), j.getString("name"), j.getString("image"), j.getString("created"),
