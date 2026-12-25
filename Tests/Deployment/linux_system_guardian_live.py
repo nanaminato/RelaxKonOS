@@ -351,6 +351,45 @@ finally:
     obstruction.unlink()
 print('PASS late dangling runtime link blocked all mixed cleanup before dispatch')
 libc = ctypes.CDLL('libc.so.6', use_errno=True)
+# Substitute the receipt after its first publication. The maintenance process must
+# stop even when the bytes are identical. This probe has no native removal target.
+def verify_checkpoint_identity():
+    watch = libc.inotify_init1(os.O_CLOEXEC | os.O_NONBLOCK)
+    assert watch >= 0 and libc.inotify_add_watch(watch, os.fsencode(receipt_path.parent), 0x80) >= 0
+    with subprocess.Popen([*base, *selection, '--maintenanceComponents', 'mihomo'], env=maintenance_env,
+                          stdout=subprocess.PIPE, stderr=subprocess.DEVNULL) as child:
+        try:
+            assert select.select([watch], [], [], 20)[0], child.poll()
+            assert receipt_path.name.encode() + b'\0' in os.read(watch, 65536)
+            child.send_signal(signal.SIGSTOP)
+            _, status = os.waitpid(child.pid, os.WUNTRACED)
+            assert os.WIFSTOPPED(status)
+            current = transaction.read_bytes()
+            initial = receipt_path.read_bytes()
+            record = json.loads(initial)
+            assert record['OperationId'] == json.loads(current)['OperationId']
+            assert not record['Succeeded'] and record['Components'] == []
+            receipt_path.rename(receipt_path.with_name('original-checkpoint.json'))
+            with receipt_path.open('xb') as replacement:
+                replacement.write(initial)
+            receipt_path.chmod(0o600)
+            child.send_signal(signal.SIGCONT)
+            output, _ = child.communicate(timeout=20)
+            assert child.returncode != 0 and b'cleanup-ok' not in output
+            assert transaction.read_bytes() == current and receipt_path.read_bytes() == initial
+        finally:
+            os.close(watch)
+            if child.poll() is None:
+                child.kill()
+    # Only this disposable, read-only probe can be settled without a runtime repair.
+    assert json.loads(current)['Components'] == ['mihomo']
+    assert not (data/'managed-mihomo').exists() and not (data/'server/proxy/state/mihomo-runtime.json').exists()
+    transaction.rename(transaction.with_name('drift-probe-intent.json'))
+    receipt_path.rename(receipt_path.with_name('drift-probe-copy.json'))
+    print('PASS substituted component checkpoint blocked completion and retained both files')
+
+
+verify_checkpoint_identity()
 watch = libc.inotify_init1(os.O_CLOEXEC | os.O_NONBLOCK)
 assert watch >= 0 and libc.inotify_add_watch(watch, os.fsencode(receipt_path.parent), 8) >= 0
 with subprocess.Popen([*base, *selection, '--maintenanceComponents', 'mihomo'], env=maintenance_env,

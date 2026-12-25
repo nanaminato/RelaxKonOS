@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using RelaxKonOS.Protocol.Privileged;
 using RelaxKonOS.Server.Proxy;
+using RelaxKonOS.Server.Files;
 using RelaxKonOS.Server.Startup;
 using RelaxKonOS.Server.Runtimes;
 using RelaxKonOS.Server.WebServer;
@@ -41,17 +42,21 @@ public static class ManagedComponentCleanup
         if (OperatingSystem.IsWindows()) directory.Create();
         else Directory.CreateDirectory(directory.FullName, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
         if (OperatingSystem.IsLinux()) LinuxDirectorySync.Flush(directory.Parent!.FullName);
+        var pinned = new PinnedDirectoryReader([directory.FullName]);
         var transaction = Path.Combine(directory.FullName, "pending-transaction.json");
         var operation = Guid.NewGuid();
         var results = new List<ComponentCleanupResult>();
         // The same exclusive marker guards concurrent calls, crashes and cleanup with a different selection.
         // A stale success receipt is never sufficient evidence that this transaction finished.
-        WriteNew(transaction, new { OperationId = operation, Components = plan.Select(x => x.Name).ToArray() });
+        var intent = JsonSerializer.SerializeToUtf8Bytes(new { OperationId = operation, Components = plan.Select(x => x.Name).ToArray() });
+        WriteNew(transaction, intent);
+        var intentStamp = pinned.Identify(transaction);
         if (OperatingSystem.IsLinux()) LinuxDirectorySync.Flush(directory.FullName);
         var receipt = new ComponentCleanupReceipt(operation, false, []);
-        Publish(receipt);
+        var checkpoint = await PublishAsync(receipt);
         foreach (var step in plan)
         {
+            await VerifyAsync(checkpoint);
             ct.ThrowIfCancellationRequested();
             string? problem;
             var uncertain = false;
@@ -65,28 +70,53 @@ public static class ManagedComponentCleanup
             results.Add(new ComponentCleanupResult(step.Name, succeeded, problem));
             receipt = new ComponentCleanupReceipt(operation, succeeded && results.Count == plan.Length, results.ToArray());
             // Complete the checkpoint even when cancellation races the native operation.
-            Publish(receipt);
+            await VerifyAsync(checkpoint);
+            checkpoint = await PublishAsync(receipt, checkpoint);
             if (uncertain) return receipt;
             if (!succeeded) break;
         }
+        await VerifyAsync(checkpoint);
         File.Delete(transaction);
         if (OperatingSystem.IsLinux()) LinuxDirectorySync.Flush(directory.FullName);
         return receipt;
 
-        void Publish(ComponentCleanupReceipt current)
+        // The native operation might already have run. Never repair a changed checkpoint
+        // by overwriting it, even if the next step would otherwise be safe to attempt.
+        async Task VerifyAsync((string Stamp, byte[] Bytes) checkpoint)
         {
-            var temporary = Path.Combine(directory.FullName, $".cleanup-{Guid.NewGuid():N}.tmp");
-            WriteNew(temporary, current);
-            File.Move(temporary, path, overwrite: true);
-            if (OperatingSystem.IsLinux()) LinuxDirectorySync.Flush(directory.FullName);
+            await VerifyFileAsync(path, checkpoint.Stamp, checkpoint.Bytes);
+            await VerifyFileAsync(transaction, intentStamp, intent);
         }
 
-        static void WriteNew<T>(string file, T value)
+        async Task VerifyFileAsync(string file, string stamp, byte[] bytes)
+        {
+            var stored = await pinned.ReadPinnedAsync(file, bytes.Length, CancellationToken.None);
+            if (stored.PathStamp != stamp || !stored.Bytes.Span.SequenceEqual(bytes) || pinned.Identify(file) != stamp)
+                throw new IOException("Component cleanup evidence changed.");
+        }
+
+        async Task<(string Stamp, byte[] Bytes)> PublishAsync(ComponentCleanupReceipt current,
+            (string Stamp, byte[] Bytes)? previous = null)
+        {
+            var temporary = Path.Combine(directory.FullName, $".cleanup-{Guid.NewGuid():N}.tmp");
+            var bytes = JsonSerializer.SerializeToUtf8Bytes(current);
+            await VerifyFileAsync(transaction, intentStamp, intent);
+            WriteNew(temporary, bytes);
+            var stamp = pinned.Identify(temporary);
+            await VerifyFileAsync(temporary, stamp, bytes);
+            if (previous is { } prior) await VerifyAsync(prior);
+            else await VerifyFileAsync(transaction, intentStamp, intent);
+            File.Move(temporary, path, overwrite: true);
+            if (OperatingSystem.IsLinux()) LinuxDirectorySync.Flush(directory.FullName);
+            return (stamp, bytes);
+        }
+
+        static void WriteNew(string file, byte[] bytes)
         {
             var options = new FileStreamOptions { Mode = FileMode.CreateNew, Access = FileAccess.Write, Share = FileShare.None };
             if (!OperatingSystem.IsWindows()) options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
             using var stream = new FileStream(file, options);
-            JsonSerializer.Serialize(stream, value);
+            stream.Write(bytes);
             stream.Flush(flushToDisk: true);
         }
     }

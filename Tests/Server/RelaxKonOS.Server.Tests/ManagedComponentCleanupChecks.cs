@@ -279,6 +279,36 @@ static class ManagedComponentCleanupChecks
             throw new InvalidOperationException("Interrupted cleanup was replayed.");
         }
         catch (IOException) { }
+        foreach (var marker in new[] { true, false })
+        foreach (var replace in new[] { true, false })
+        {
+            var folder = Path.Combine(root, $"changed-{marker}-{replace}");
+            var output = Path.Combine(folder, "component-cleanup.json");
+            var intentFile = Path.Combine(folder, "pending-transaction.json");
+            var evidence = marker ? intentFile : output;
+            byte[]? modified = null;
+            async Task<string?> ChangeEvidence(CancellationToken ct)
+            {
+                modified = await File.ReadAllBytesAsync(evidence, ct);
+                if (replace)
+                {
+                    // Preserve the bytes but substitute another file object.
+                    File.Move(evidence, evidence + ".old");
+                }
+                else modified[0] ^= 1;
+                await File.WriteAllBytesAsync(evidence, modified, ct);
+                return null;
+            }
+            try
+            {
+                await ManagedComponentCleanup.RunAsync([("nginx", ChangeEvidence), ("frp", Step("frp"))], output, default);
+                throw new InvalidOperationException("Changed transaction evidence authorized another removal.");
+            }
+            catch (IOException) { }
+            TestAssert.Assert(called.Count == 0 && modified != null && File.Exists(intentFile) &&
+                (await File.ReadAllBytesAsync(evidence)).SequenceEqual(modified),
+                "Cleanup displaced modified evidence or continued after drift.");
+        }
         var invalidPath = Path.Combine(root, "unwritable", "receipt.json");
         Directory.CreateDirectory(invalidPath);
         try
