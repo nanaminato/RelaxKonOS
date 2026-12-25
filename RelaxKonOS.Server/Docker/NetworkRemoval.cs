@@ -8,7 +8,7 @@ internal sealed record NetworkSnapshot(string Id, string Name, string Driver, st
     : IDockerChangeSnapshot<DockerNetworkRemoval, NetworkSnapshot>
 {
     public static string Kind => "network";
-    public static HttpStatusCode Accepted => HttpStatusCode.NoContent;
+    public static HttpStatusCode Accepted(DockerNetworkRemoval change) => HttpStatusCode.NoContent;
     public static bool Valid(DockerNetworkRemoval? change) =>
         change is { NetworkId.Length: 64, Name.Length: > 0 and <= 255, Driver.Length: > 0 and <= 128, Scope: "local" } &&
         change.NetworkId.All(char.IsAsciiHexDigitLower) && !change.Name.Any(char.IsControl) &&
@@ -18,7 +18,7 @@ internal sealed record NetworkSnapshot(string Id, string Name, string Driver, st
         Id == change.NetworkId && Name == change.Name && Driver == change.Driver && Scope == change.Scope;
     public bool Verified(DockerNetworkRemoval change, NetworkSnapshot? after) => Matches(change) && after == null;
     public string DispatchPhase(DockerNetworkRemoval change, HttpStatusCode status, NetworkSnapshot? after) =>
-        status == Accepted && Verified(change, after) ? "verified" : "reconcile";
+        status == Accepted(change) && Verified(change, after) ? "verified" : "reconcile";
 
     public static Task<NetworkSnapshot?> InspectAsync(LocalDockerInventoryReader engine, DockerReadGrant grant,
         DockerNetworkRemoval change, CancellationToken ct) => engine.InspectNetworkAsync(grant, change, ct);

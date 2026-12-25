@@ -48,8 +48,49 @@ internal static class DockerResourceChecks
             }]));
     }
 
+    private static void VerifyVolumes()
+    {
+        var remove = new DockerVolumeChange("ordinary", "local", "remove");
+        var create = remove with { Action = "create" };
+        VolumeSnapshot Read(object labels, object? options = null, params object[] users) =>
+            LocalDockerInventoryReader.ReadVolume("engine", remove, JsonSerializer.SerializeToElement(new
+            {
+                remove.Name, remove.Driver, Scope = "local", Mountpoint = "/private", CreatedAt = "2026-01-01T00:00:00Z",
+                Labels = labels, Options = options
+            }), JsonSerializer.SerializeToElement(users));
+        var labelled = create with { Labels = ["env=测试", "role=db=primary"] };
+        TestAssert.Assert(VolumeSnapshot.Valid(labelled) && labelled.Matches(labelled with { Labels = [.. labelled.Labels!] }) &&
+            !create.Matches(labelled) && !VolumeSnapshot.Valid(remove with { Labels = labelled.Labels }) &&
+            !VolumeSnapshot.Valid(create with { Labels = ["env=a", "ENV=b"] }) &&
+            !VolumeSnapshot.Valid(create with { Labels = ["io.RelaxKonOS.volume-instance=override"] }) &&
+            !VolumeSnapshot.Valid(create with { Labels = ["com.Docker.compose.volume=foo"] }),
+            "Reviewed creation binds user labels and excludes reserved and duplicate keys.");
+        var free = new VolumeSnapshot(create.Name, create.Name, true, "revision");
+        var filled = Read(new { purpose = "original" });
+        var proof = new DockerChangeRecord<DockerVolumeChange, VolumeSnapshot>(
+            Guid.NewGuid(), "owner", "target", "request", free, create, DateTimeOffset.UtcNow, "acknowledged", null, filled.Id);
+        TestAssert.Assert(free.Matches(create) && !free.Matches(remove) && filled.Matches(remove) &&
+            !VolumeSnapshot.Valid(create with { Driver = "external" }) && !VolumeSnapshot.Valid(create with { Name = "../bad" }) &&
+            !VolumeSnapshot.Valid(remove with { Action = "force" }) && proof.CanVerify(filled) &&
+            !proof.CanVerify(Read(new { purpose = "replacement" })) && !(proof with { CreatedId = null }).CanVerify(filled) &&
+            (proof with { Before = filled, Change = remove, CreatedId = null }).CanVerify(free),
+            "Volume creation requires an acknowledged matching identity, removal requires confirmed absence.");
+        void Block(Func<VolumeSnapshot> attempt)
+        {
+            try { attempt(); }
+            catch (DockerReadException) { return; }
+            throw new InvalidDataException("Admitted an owned, mounted or nonlocal volume.");
+        }
+        Block(() => Read(new { }, new { type = "nfs" }));
+        foreach (var key in new[] { "RELAXKONOS.owner", "Com.Docker.Compose.Volume" })
+            Block(() => Read(new Dictionary<string, string> { [key] = "external" }));
+        foreach (var state in new[] { "running", "exited", "created" })
+            Block(() => Read(new { }, null, new { State = state, Mounts = new[] { new { Type = "volume", remove.Name } } }));
+    }
+
     internal static async Task RunAsync()
     {
+        VerifyVolumes();
         var id = new string('a', 64);
         var beforeRename = new ContainerSnapshot(id, "first", "running", "started", "revision");
         var rename = new DockerContainerChange(id, "first", "running", "rename", "occupied");
@@ -139,9 +180,9 @@ internal static class DockerResourceChecks
                     "Failed resource reads must return 503, never a successful empty collection.");
             }
             using var deletedVolume = await client.DeleteAsync("/api/v1.0/docker/volumes/data?confirmed=true");
-            TestAssert.Assert(deletedVolume.StatusCode == HttpStatusCode.ServiceUnavailable
-                && (await deletedVolume.Content.ReadAsStringAsync()).Contains("docker.not_installed"),
-                "Failed volume inspection must block removal and preserve the Docker read problem.");
+            using var createdVolume = await client.PostAsJsonAsync("/api/v1.0/docker/volumes", new { name = "demo" });
+            TestAssert.Assert(deletedVolume.StatusCode == HttpStatusCode.MethodNotAllowed &&
+                createdVolume.StatusCode == HttpStatusCode.MethodNotAllowed, "Legacy direct volume writes are retired.");
             using var imageRequest = new HttpRequestMessage(HttpMethod.Delete, "/api/v1.0/docker/images/" + Uri.EscapeDataString(imageId)) {
                 Content = JsonContent.Create(new DockerImageOperationRequest(imageId, true)) };
             using var deletedImage = await client.SendAsync(imageRequest);

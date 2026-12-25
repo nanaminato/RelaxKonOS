@@ -220,7 +220,7 @@ internal sealed class ApplicationDeploymentRuntime(
         }
         var labels = ApplicationDeploymentValidation.Labels(application.Id, application.Name, revision.Id, revision.Number,
             operationId, ApplicationDeploymentValidation.RoleVolume);
-        var result = await engine.CreateVolumeAsync(new DockerVolumeCreateRequest(name, Labels: labels), cancellationToken);
+        var result = await engine.CreateVolumeAsync(new ManagedVolumeCreateRequest(name, Labels: labels), cancellationToken);
         if (!result.Success) throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.VolumeCreateFailed, 409);
     }
 

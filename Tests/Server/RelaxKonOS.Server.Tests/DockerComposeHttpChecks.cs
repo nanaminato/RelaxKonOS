@@ -106,8 +106,8 @@ internal static class DockerComposeHttpChecks
             "GET container-changes/operations/" + Guid.NewGuid(),
             "POST images/pull", "DELETE images/id", "POST images/build", "POST images/import",
             "POST network-creations/review", "POST network-creations/apply",
-            "GET network-creations/operations/" + Guid.NewGuid(), "POST volumes", "POST network-removals/review", "POST network-removals/apply",
-            "GET network-removals/operations/" + Guid.NewGuid(), "DELETE volumes/name?confirmed=true",
+            "GET network-creations/operations/" + Guid.NewGuid(), "POST volume-changes/review", "POST volume-changes/apply", "POST network-removals/review", "POST network-removals/apply",
+            "GET network-removals/operations/" + Guid.NewGuid(), "GET volume-changes/operations/" + Guid.NewGuid(),
             "GET containers/alias", "GET containers/alias/logs", "GET networks/id", "GET volumes/name",
             "GET images/id/export", "GET proxy", "PUT proxy", "DELETE proxy", "GET stacks/fixture/definition",
             "GET stack-operations/" + Guid.NewGuid() + "/diagnostics", "POST stack-operations/" + Guid.NewGuid() + "/cancel"

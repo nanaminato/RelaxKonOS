@@ -8,6 +8,8 @@ public sealed record DockerContainerActionRequest(bool Force = false, bool Confi
 /// <summary>Docker permits renaming an existing container without recreating it.</summary>
 public sealed record DockerContainerUpdateRequest(string Name);
 
+/// <summary>Internal application deployment volume declaration. Never bind this to a Manager route.</summary>
+public sealed record ManagedVolumeCreateRequest(string Name, IReadOnlyList<string> Labels);
 public sealed record DockerImageIdentity(string Id, string OperatingSystem, string Architecture, IReadOnlyList<string> RepositoryDigests);
 
 /// <summary>The only server boundary allowed to invoke the host's local Docker CLI/transport.</summary>
@@ -30,7 +32,7 @@ public interface IDockerEngineService
     Task<DockerOperationResult> UpdateContainerAsync(string id, DockerContainerUpdateRequest request, CancellationToken cancellationToken = default);
     Task<DockerNetworkDetailsDto?> GetNetworkAsync(string id, CancellationToken cancellationToken = default);
     Task<DockerVolumeDetailsDto?> GetVolumeAsync(string name, CancellationToken cancellationToken = default);
-    Task<DockerOperationResult> CreateVolumeAsync(DockerVolumeCreateRequest request, CancellationToken cancellationToken = default);
+    Task<DockerOperationResult> CreateVolumeAsync(ManagedVolumeCreateRequest request, CancellationToken cancellationToken = default);
     Task<DockerOperationResult> DeleteVolumeAsync(string name, bool confirmed, CancellationToken cancellationToken = default);
     Task<DockerContainerLogsDto?> GetContainerLogsAsync(string id, int tail, CancellationToken cancellationToken = default);
     Task<DockerContainerStatsDto?> GetContainerStatsAsync(string id, CancellationToken cancellationToken = default);

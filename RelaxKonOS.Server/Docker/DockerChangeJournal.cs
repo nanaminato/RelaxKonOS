@@ -16,7 +16,7 @@ internal sealed record DockerChangeRecord<TChange, TSnapshot>(Guid OperationId, 
     // Engine acceptance is durable evidence, not a successful client receipt until native readback.
     internal bool CanVerify(TSnapshot? after) =>
         Phase == "acknowledged" && Before.Matches(Change) && Before.Verified(Change, after) &&
-        (TSnapshot.Accepted != System.Net.HttpStatusCode.Created ||
+        (TSnapshot.Accepted(Change) != System.Net.HttpStatusCode.Created ||
          CreatedId is { Length: > 0 } && CreatedId == after?.Id);
     internal DockerChangeReceipt Receipt => new(OperationId, Phase == "acknowledged" ? "reconcile" : Phase, Phase == "verified", Phase switch
     {
@@ -27,7 +27,7 @@ internal sealed record DockerChangeRecord<TChange, TSnapshot>(Guid OperationId, 
 
     internal static DockerChangeRecord<TChange, TSnapshot> Create(DockerReadGrant grant, DockerChangeReview<TChange> review, TSnapshot before) =>
         new(review.OperationId, DockerChangeProof<TChange>.Owner(grant),
-            DockerChangeProof<TChange>.Hash(new { grant.Scope.HostId, grant.EngineId, before.Id }),
+            DockerChangeProof<TChange>.Hash(new { grant.Scope.HostId, grant.EngineId, Id = before is VolumeSnapshot volume ? volume.Name : before.Id }),
             DockerChangeProof<TChange>.Hash(review), before, review.Change, DateTimeOffset.UtcNow, "dispatching", null)
         {
             // Do not remove a network whose creation is awaiting Engine verification.

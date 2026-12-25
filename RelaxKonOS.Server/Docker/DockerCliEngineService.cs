@@ -269,12 +269,12 @@ public sealed class DockerCliEngineService(DockerCliEngineOptions options, IDock
         return [.. result.Output.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)];
     }
 
-    public async Task<DockerOperationResult> CreateVolumeAsync(DockerVolumeCreateRequest request, CancellationToken cancellationToken = default)
+    public async Task<DockerOperationResult> CreateVolumeAsync(ManagedVolumeCreateRequest request, CancellationToken cancellationToken = default)
     {
         var labels = request.Labels ?? [];
-        if (!IsContainerId(request.Name) || !IsContainerId(request.Driver) || labels.Count > 32 || labels.Any(label => !IsLabel(label)))
+        if (!IsContainerId(request.Name) || labels.Count > 32 || labels.Any(label => !IsLabel(label)))
             return new DockerOperationResult(false, "docker.validation_failed");
-        var arguments = new List<string> { "volume", "create", "--driver", request.Driver };
+        var arguments = new List<string> { "volume", "create", "--driver", "local" };
         foreach (var label in labels) { arguments.Add("--label"); arguments.Add(label); }
         arguments.Add(request.Name);
         return ToOperationResult(await RunAsync(arguments, cancellationToken));

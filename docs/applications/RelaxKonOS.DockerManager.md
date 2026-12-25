@@ -224,6 +224,11 @@ IDockerEngineService ── IDockerRuntimeInstaller ── IDockerComposeService
 | POST | `/api/v1.0/docker/network-removals/review` | manage | 核对本地独立网络和引用，签发五分钟评审 |
 | POST | `/api/v1.0/docker/network-removals/apply` | manage | 确认后按完整 ID 删除并验证 |
 | GET | `/api/v1.0/docker/network-removals/operations/{operationId}` | manage | 回查同一设备的删除回执 |
+| GET | `/api/v1.0/docker/volumes` | read | 卷列表 |
+| GET | `/api/v1.0/docker/volumes/{name}` | manage | 卷详情和占用情况 |
+| POST | `/api/v1.0/docker/volume-changes/review` | manage | 核对卷和容器引用，签发五分钟评审 |
+| POST | `/api/v1.0/docker/volume-changes/apply` | manage | 确认后创建或删除本地独立卷 |
+| GET | `/api/v1.0/docker/volume-changes/operations/{operationId}` | manage | 同设备按原操作号回查 |
 | GET | `/api/v1.0/docker/events` | `server.docker.read` | 过滤后的事件和审计只读流 |
 | GET/PUT/DELETE | `/api/v1.0/docker/proxy` | read/manage | 读取、写入、移除守护进程层与构建层代理；写操作返回完整状态，被拒绝时返回稳定问题码 |
 | POST | `/api/v1.0/docker/engine/{action}` | `server.docker.manage` | 启动/停止/重启整机 Docker 引擎；`stop`/`restart` 必须带 `confirmed`，返回操作后的引擎状态 |
@@ -263,7 +268,7 @@ Docker Engine 仍是容器、镜像、卷、网络和运行状态的数据来源
 - 单次写入是 `*.tmp` 写完 `Flush(true)` 后 `File.Move(overwrite)`；写失败即整库 fail-closed（`docker.stack_store_unavailable`），不会留下半份账本；
 - 打开时校验每条记录的结构（GUID、项目名、枚举、四类 64 字符引用、服务字段长度上限），任一不合法按不可用处理而不是带着坏数据继续运行。
 
-**卷保护**：`docker.volume_in_use` 与 `DockerVolumeDetailsDto.UsedBy` 是同一判据的两面。`GET /volumes/{name}` 用 `docker ps --all --filter volume=<name>` 列出引用容器（**停止**的容器也算占用），`DELETE /volumes/{name}` 在引用非空时返回 `docker.volume_in_use` 而不是先解绑再删。`compose down` 不带 `--volumes`，所以删除项目后卷仍在。
+**卷保护**。详情通过 `docker ps --all --filter volume=<name>` 列出引用。评审和提交直接检查同一引擎全部容器的挂载，已创建和已停止的容器也算占用。`compose down` 不带 `--volumes`，所以删除项目后卷仍在。
 
 容器日志合并 Docker CLI 的 stdout/stderr，有统一 UTC 时间前缀时按前缀排序，再保留请求尾部；单行最多 512 字符，裁剪或可能截尾时 `Truncated` 为 true。
 
@@ -469,7 +474,11 @@ Compose 命令退出但进程或输出清理仍无法确认时，原操作保留
 
 ### 独立网络与卷的归属
 
-网络列表使用 `docker network ls --no-trunc`。独立删除只接受与当前详情一致的完整 64 位小写十六进制网络 ID。内置网络、存在连接的网络和有引用的卷均拒绝直接删除。带有 `com.docker.compose.` 或 `relaxkonos.` 标签的网络与卷不能由独立容器接入或通过独立删除入口移除，前缀匹配忽略大小写。创建独立容器和卷也不能声明这些标签。卷名称可被外部复用，卷删除仍待接入指令评审。
+网络列表使用 `docker network ls --no-trunc`。独立删除只接受与当前详情一致的完整 64 位小写十六进制网络 ID。内置网络、存在连接的网络和有引用的卷均拒绝直接删除。带有 `com.docker.compose.` 或 `relaxkonos.` 标签的网络与卷不能由独立容器接入或通过独立删除入口移除，前缀匹配忽略大小写。创建独立容器和卷也不能声明这些标签。
+
+独立卷只允许本地引擎的 `local` 驱动和作用域。`volume-changes` 评审绑定卷名、驱动、动作（`create` 或 `remove`）、创建标签和当前原生修订。最多允许 32 个普通标签，拒绝重复键和保留键。带驱动选项或应用归属的卷不能删除。确认前重读，按引擎和卷名共用一个未结操作位置，未核实的创建也会阻止删除。删除不强制，成功后确认卷已不存在。旧直接创建和删除入口已下线。
+
+Docker 对已存在的同名卷也可能返回 201。创建时追加随机标签 `io.relaxkonos.volume-instance`，比对返回的完整标签和原生元数据摘要，确认记录加密落盘后才允许通过原操作号核实。外部程序替换卷后若摘要不同会保持待核实。Docker 没有按不可变 ID 条件删除卷的接口，最后一次读取和删除之间仍有竞态。同一秒创建、元数据完全相同的外部卷也可能无法区分。
 
 网络创建按名称、驱动及本地引擎网络列表评审。支持引擎声明可用的 bridge、ipvlan、macvlan 和 overlay，overlay 还要求 Swarm 管理能力。普通创建入口不接受保留名称。桌面再次确认时展示名称、驱动、修订和操作号，取消后保留输入。确认后复核清单，写前占用对应名称。引擎返回 201 后把实际 ID 写入加密记录，同名资源只在 ID、驱动和作用域均与该次创建一致时才能结案。待核实期间禁止平台删除该名称下的网络。旧网络 POST 入口已移除。
 

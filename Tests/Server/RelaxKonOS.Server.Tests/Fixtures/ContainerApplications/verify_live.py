@@ -12,7 +12,6 @@ import socket
 import subprocess
 import time
 from urllib.error import HTTPError
-from urllib.parse import quote
 from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
 from uuid import uuid4
 
@@ -125,8 +124,11 @@ class Acceptance:
         return names[0]
 
     def refuse_volume_delete(self, volume):
-        result = self.api(f"{DOCKER}/volumes/{quote(volume, safe='')}?confirmed=true", "DELETE", expected=(200,))
-        require(not result["success"] and result["problemCode"] == "docker.application_resource_managed",
+        reserved = volume.lower().startswith(("relaxkonos-ad-", "relaxkonos-ca-"))
+        result = self.api(f"{DOCKER}/volume-changes/review", "POST",
+                          dict(name=volume, driver="local", action="remove"), expected=(400 if reserved else 409,))
+        expected = "docker.validation_failed" if reserved else "docker.application_resource_managed"
+        require(result["problemCode"] == expected and volume in self.docker("volume", "ls", "-q").splitlines(),
                 "Docker Manager did not refuse a managed volume deletion.")
         self.record("managed-volume-delete-refused", volume=volume, problem=result["problemCode"])
 

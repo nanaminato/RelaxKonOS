@@ -10,7 +10,7 @@ internal readonly record struct DockerDispatch(HttpStatusCode Status, string? Cr
 internal interface IDockerChangeSnapshot<TChange, TSelf> where TSelf : class
 {
     static abstract string Kind { get; }
-    static abstract HttpStatusCode Accepted { get; }
+    static abstract HttpStatusCode Accepted(TChange change);
     static abstract bool Valid(TChange? change);
     static abstract Task<TSelf?> InspectAsync(LocalDockerInventoryReader engine, DockerReadGrant grant, TChange change, CancellationToken ct);
     static abstract Task<DockerDispatch> DispatchAsync(LocalDockerInventoryReader engine, TChange change, CancellationToken ct);

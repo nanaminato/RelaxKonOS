@@ -71,13 +71,14 @@ public sealed record DockerContainerCreateRequest(
     IReadOnlyList<string>? Labels = null,
     DockerContainerResourceOptions? Resources = null);
 public sealed record DockerNetworkCreateRequest(string Name, string Driver);
-/// <summary>Structured named-volume creation. Labels let higher-level domains prove ownership before
-/// changing or deleting a volume.</summary>
-public sealed record DockerVolumeCreateRequest(
-    string Name,
-    string Driver = "local",
-    bool Confirmed = false,
-    IReadOnlyList<string>? Labels = null);
+/// <summary>Standalone volumes. Driver options and ownership labels are not accepted.</summary>
+[System.Text.Json.Serialization.JsonUnmappedMemberHandling(System.Text.Json.Serialization.JsonUnmappedMemberHandling.Disallow)]
+public sealed record DockerVolumeChange(string Name, string Driver, string Action, IReadOnlyList<string>? Labels = null)
+{
+    public bool Matches(DockerVolumeChange? other) =>
+        other is not null && Name == other.Name && Driver == other.Driver && Action == other.Action &&
+        (Labels ?? []).SequenceEqual(other.Labels ?? []);
+}
 public sealed record DockerContainerLogsDto(IReadOnlyList<string> Lines, bool Truncated);
 public sealed record DockerContainerStatsDto(string ContainerId, string CpuPercent, string MemoryUsage, string NetworkIo, string BlockIo);
 public sealed record DockerBuildRequest(string ContextDirectory, string ImageReference, string? Dockerfile = null);

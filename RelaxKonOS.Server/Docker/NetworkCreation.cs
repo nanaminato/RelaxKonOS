@@ -9,7 +9,7 @@ internal sealed record NetworkCreationSnapshot(string Id, string Name, string Dr
     : IDockerChangeSnapshot<DockerNetworkCreateRequest, NetworkCreationSnapshot>
 {
     public static string Kind => "network_creation";
-    public static HttpStatusCode Accepted => HttpStatusCode.Created;
+    public static HttpStatusCode Accepted(DockerNetworkCreateRequest change) => HttpStatusCode.Created;
     public static bool Valid(DockerNetworkCreateRequest? change) =>
         change is { Name.Length: > 0 and <= 128, Driver: "bridge" or "ipvlan" or "macvlan" or "overlay" } &&
         char.IsAsciiLetterOrDigit(change.Name[0]) &&

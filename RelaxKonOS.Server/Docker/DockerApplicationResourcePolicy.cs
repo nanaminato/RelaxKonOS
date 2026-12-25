@@ -71,23 +71,6 @@ internal static class DockerApplicationResourcePolicy
         return await engine.CreateContainerAsync(request, ct);
     }
 
-    public static Task<DockerOperationResult> CreateVolumeAsync(IDockerEngineService engine,
-        DockerVolumeCreateRequest request, CancellationToken ct) => IsReservedName(request.Name) || HasReservedLabel(request.Labels)
-        ? Task.FromResult(new DockerOperationResult(false, ManagedResource))
-        : engine.CreateVolumeAsync(request, ct);
-
-    public static async Task<DockerOperationResult> DeleteVolumeAsync(IDockerEngineService engine, string name, bool confirmed, CancellationToken ct)
-    {
-        if (!confirmed) return new DockerOperationResult(false, "docker.confirmation_required");
-        if (IsReservedName(name)) return new DockerOperationResult(false, ManagedResource);
-        var volume = await engine.GetVolumeAsync(name, ct);
-        if (volume is null) return new DockerOperationResult(false, "docker.operation_failed");
-        if (ReservedForOwner(volume.Name, volume.Labels)) return new DockerOperationResult(false, ManagedResource);
-        if (volume.Name != name) return new DockerOperationResult(false, "docker.resources.facts_changed");
-        if (volume.UsedBy.Count != 0) return new DockerOperationResult(false, "docker.volume_in_use");
-        return await engine.DeleteVolumeAsync(volume.Name, confirmed, ct);
-    }
-
     private static bool IsManaged(string name, IReadOnlyDictionary<string, string> labels) =>
         IsReservedName(name)
         || labels.TryGetValue(ApplicationDeploymentValidation.OwnerLabel, out var owner) && owner == ApplicationDeploymentValidation.OwnerValue

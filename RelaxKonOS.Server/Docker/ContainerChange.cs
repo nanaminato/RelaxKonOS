@@ -8,7 +8,7 @@ internal sealed record ContainerSnapshot(string Id, string Name, string State, s
     : IDockerChangeSnapshot<DockerContainerChange, ContainerSnapshot>
 {
     public static string Kind => "container";
-    public static HttpStatusCode Accepted => HttpStatusCode.NoContent;
+    public static HttpStatusCode Accepted(DockerContainerChange change) => HttpStatusCode.NoContent;
     public static Task<ContainerSnapshot?> InspectAsync(LocalDockerInventoryReader engine, DockerReadGrant grant,
         DockerContainerChange change, CancellationToken ct) => engine.InspectAsync(grant, change.ContainerId, ct);
     public static async Task<DockerDispatch> DispatchAsync(LocalDockerInventoryReader engine, DockerContainerChange change,

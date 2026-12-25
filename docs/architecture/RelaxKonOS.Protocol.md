@@ -301,7 +301,10 @@ Server MVC（`AddControllers().AddJsonOptions`）与 SignalR（`AddSignalR().Add
 | POST | `/api/v1.0/docker/network-removals/apply` | `DockerChangeCommit<DockerNetworkRemoval>` | DockerChangeReceipt | DockerManage |
 | GET | `/api/v1.0/docker/network-removals/operations/{operationId}` | 无 | DockerChangeReceipt | DockerManage |
 | GET        | `/api/v1.0/docker/volumes`                     | query: filters                                 | 卷 DTO\[]                            | JWT |
-| GET/DELETE | `/api/v1.0/docker/volumes/{name}`              | DELETE query: `confirmed`                       | 卷详情（含 `usedBy`）/ 操作结果              | JWT |
+| GET | `/api/v1.0/docker/volumes/{name}` | 无 | 卷详情（含 `usedBy`） | DockerManage |
+| POST | `/api/v1.0/docker/volume-changes/review` | DockerVolumeChange | `DockerChangeReview<DockerVolumeChange>` | DockerManage |
+| POST | `/api/v1.0/docker/volume-changes/apply` | `DockerChangeCommit<DockerVolumeChange>` | DockerChangeReceipt | DockerManage |
+| GET | `/api/v1.0/docker/volume-changes/operations/{operationId}` | 无 | DockerChangeReceipt | DockerManage |
 | POST       | `/api/v1.0/docker/compose/drafts/review`              | body: `DockerStackDefinitionDto`（名称 + Compose YAML） | `DockerStackPreviewDto`（服务/命名卷/网络 + 文档与原生目标共同绑定的 `definitionVersion`）。只读 | controller |
 | GET        | `/api/v1.0/docker/stacks`                      | —                                              | Stack DTO\[]                        | JWT |
 | POST       | `/api/v1.0/docker/compose/drafts/apply`               | body: `DockerStackDeployRequest`（定义 + 预览回报的 `definitionVersion`）+ `Idempotency-Key` | `202` + `DockerStackOperationDto`，缺版本 428 | controller |

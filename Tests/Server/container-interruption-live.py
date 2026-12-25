@@ -182,6 +182,88 @@ def network_creation(replace):
     print('PASS creation review, inventory drift, protected assigned ID, pending removal guard, readback and replay')
 
 
+def volume_checks(replace=False):
+    global core
+    prefix = 'docker/volume-changes/'
+    def review(target, expected=200):
+        return api(prefix+'review', target, expected=expected)
+    def apply(proof, expected=200):
+        return api(prefix+'apply', dict(review=proof, confirmed=True), expected=expected)
+    def query(proof):
+        return api(prefix+'operations/'+proof['operationId'])
+    def interrupt(proof):
+        global core
+        with sqlite3.connect(data/'relaxkonos.db') as db:
+            db.execute("""CREATE TRIGGER block_volume BEFORE UPDATE ON docker_volume_operations
+                          WHEN NEW.pending=0 BEGIN SELECT RAISE(ABORT, 'fixture terminal write fault'); END""")
+        db.close()
+        apply(proof, 503)
+        core.kill()
+        core.wait(timeout=10)
+        with sqlite3.connect(data/'relaxkonos.db') as db:
+            db.execute('DROP TRIGGER block_volume')
+            pending, blob = db.execute('SELECT pending,protected_record FROM docker_volume_operations WHERE operation_id=?',
+                                       (uuid.UUID(proof['operationId']).hex,)).fetchone()
+            assert pending == 1 and all(v.encode() not in blob for v in
+                                        (proof['change']['name'], proof['reviewId'], proof['operationId']))
+        db.close()
+        assert purge_status() == 66
+        check_disabled_blocked()
+        core = launch()
+        assert apply(proof)['phase'] == 'reconcile'
+
+    create = dict(name='standalone-data', driver='local', action='create')
+    remove = dict(create, action='remove')
+    if replace:
+        proof = review(create)
+        interrupt(proof)
+        docker('volume', 'rm', create['name'])
+        docker('volume', 'create', '--label', 'source=replacement', create['name'])
+        assert query(proof)['phase'] == 'reconcile' and purge_status() == 66
+        apply(review(remove), 409)
+        assert docker('volume', 'inspect', '--format', '{{index .Labels "source"}}', create['name']) == 'replacement'
+        print('PASS volume creation did not adopt or remove a replacement with the same name')
+        return
+    for bad in (dict(create, driver='foreign'), dict(create, name='relaxkonos-ca-test'),
+                dict(create, action='force'), dict(create, labels=['relaxkonos.owner=app']),
+                dict(create, labels=['io.RelaxKonOS.volume-instance=fake']), dict(remove, labels=['env=test'])):
+        review(bad, 400)
+    review(create, 409)
+    old = review(remove)
+    holder = docker('create', '--pull=never', '--network=none', '-v', 'standalone-data:/data',
+                    'rk-network-fixture:local', '/unused')
+    review(remove, 409)
+    apply(old, 409)
+    docker('rm', holder)
+    docker('volume', 'rm', create['name'])
+    docker('volume', 'create', '--label', 'instance=replacement', create['name'])
+    apply(old, 409)
+    delete = review(remove)
+    assert delete['revision'] != old['revision']
+    api(prefix+'apply', dict(review=delete, confirmed=False), expected=400)
+    apply(dict(delete, change=create), 409)
+    result = apply(delete)
+    assert result['success'] and query(delete) == result
+    print('PASS volume name reuse, attachment, owner, action, driver and confirmation guards')
+    create['labels'] = ['purpose=test=one', 'role=测试']
+    creation = review(create)
+    assert creation['change'] == create
+    apply(dict(creation, change=dict(create, labels=['purpose=edited'])), 409)
+    interrupt(creation)
+    assert docker('volume', 'inspect', '--format', '{{index .Labels "purpose"}}', create['name']) == 'test=one'
+    instance = docker('volume', 'inspect', '--format', '{{index .Labels "io.relaxkonos.volume-instance"}}', create['name'])
+    assert len(instance) == 32
+    apply(review(remove), 409)
+    assert query(creation)['success'] and apply(creation) == query(creation)
+    assert apply(delete) == result and create['name'] in docker('volume', 'ls', '-q').splitlines()
+    removal = review(remove)
+    interrupt(removal)
+    apply(review(create), 409)
+    assert query(removal)['success'] and apply(removal) == query(removal)
+    assert apply(creation)['success'] and create['name'] not in docker('volume', 'ls', '-q').splitlines()
+    print('PASS volume creation and removal acknowledgement recovery, shared reservation and no replay')
+
+
 def private_resources():
     global core
     assert daemon is not None and daemon.poll() is None
@@ -195,21 +277,16 @@ def private_resources():
     listed = {n['name']: n['id'] for n in api('docker/networks')}
     assert listed['owned'] == network and listed['standalone'] == free and len(free) == 64
 
-    def remove(path, code=None):
-        result = api('docker/'+path+'?confirmed=true', method='DELETE')
-        assert result['success'] == (code is None) and (not code or result['problemCode'] == code), path
-
     path = 'docker/network-removals/'
     target = dict(networkId=free, name='standalone', driver='bridge', scope='local')
     api('docker/networks/'+free+'?confirmed=true', expected=405, method='DELETE')
     api(path+'review', dict(target, name='owned', networkId=network), expected=409)
-    remove('volumes/external-data', denied)
+    api('docker/volumes/external-data?confirmed=true', expected=405, method='DELETE')
+    api('docker/volume-changes/review', dict(name='external-data', driver='local', action='remove'), expected=409)
     for fields in (dict(network='owned'), dict(mounts=['external-data:/data']), dict(labels=['RELAXKONOS.owner=app'])):
         result = api('docker/containers', dict(name='standalone', image='missing:1', arguments=[], **fields))
         assert not result['success'] and result['problemCode'] == denied
-    result = api('docker/volumes', dict(name='claim', driver='local', confirmed=True,
-                                        labels=['Com.Docker.Compose.project=external']))
-    assert not result['success'] and result['problemCode'] == denied
+    api('docker/volumes', dict(name='claim', driver='local', confirmed=True), expected=405)
     for key in (free[:12], 'standalone'):
         api(path+'review', dict(target, networkId=key), expected=400)
     api(path+'review', dict(target, networkId=listed['none'], name='none'), expected=400)
@@ -236,7 +313,6 @@ def private_resources():
     unrelated = docker('create', '--pull=never', '--network=none', 'rk-network-fixture:local', '/unused')
     assert api(path+'review', target)['change'] == target
     docker('rm', unrelated)
-    docker('image', 'rm', 'rk-network-fixture:local')
     print('PASS empty endpoint map, created container by name and ID, late attachment and unrelated container')
     # A new network with the same name must never become the target of a prior approval.
     docker('network', 'rm', free)
@@ -275,7 +351,8 @@ def private_resources():
     assert direct['phase'] == 'verified' and direct['success']
     assert api(path+'operations/'+clean['operationId']) == direct
     print('PASS network retirement, review, stale replacement, sealed acknowledgement, restart, readback and replay')
-    remove('volumes/standalone-data')
+    volume_checks()
+    docker('image', 'rm', 'rk-network-fixture:local')
     assert docker('network', 'inspect', 'owned', '--format', '{{.Id}}') == network
     assert 'standalone' not in docker('network', 'ls', '--format', '{{.Name}}').splitlines()
     assert docker('volume', 'ls', '-q') == 'external-data' and not docker('ps', '-aq')
@@ -290,6 +367,7 @@ def private_resources():
     print('PASS normal network creation and duplicate delivery')
     network_creation(False)
     network_creation(True)
+    volume_checks(replace=True)
     print('PASS standalone deletion, short ID, alias, built-in network, protected volume/network, attachment and label guards')
 
 

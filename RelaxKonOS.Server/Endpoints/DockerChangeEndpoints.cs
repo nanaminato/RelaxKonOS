@@ -15,6 +15,8 @@ internal static class DockerChangeEndpoints
     {
         MapChanges<DockerContainerChange, ContainerSnapshot>(routes, authorize, DockerApiRoutes.ContainerReview,
             DockerApiRoutes.ContainerApply, DockerApiRoutes.ContainerOperation);
+        MapChanges<DockerVolumeChange, VolumeSnapshot>(routes, authorize, DockerApiRoutes.VolumeReview,
+            DockerApiRoutes.VolumeApply, DockerApiRoutes.VolumeOperation);
         MapChanges<DockerNetworkCreateRequest, NetworkCreationSnapshot>(routes, authorize, DockerApiRoutes.NetworkCreationReview,
             DockerApiRoutes.NetworkCreationApply, DockerApiRoutes.NetworkCreationOperation);
         MapChanges<DockerNetworkRemoval, NetworkSnapshot>(routes, authorize, DockerApiRoutes.NetworkReview,
@@ -104,7 +106,7 @@ internal static class DockerChangeEndpoints
                     {
                         phase = "reconcile";
                         var response = await TSnapshot.DispatchAsync(engine, change!, token);
-                        if (response.Status == TSnapshot.Accepted)
+                        if (response.Status == TSnapshot.Accepted(change!))
                         {
                             record = record with { Phase = "acknowledged", CreatedId = response.CreatedId };
                             if (!await journal.SaveAsync(record, CancellationToken.None)) return Conflict();

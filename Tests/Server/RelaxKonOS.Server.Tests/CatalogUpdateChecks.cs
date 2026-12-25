@@ -568,16 +568,8 @@ internal static class CatalogUpdateChecks
         Check((await runtime.ResolveImageIdentityAsync("mirror.example/library/busybox:1.37", "linux/amd64", default)).ImageId == privateId,
             "An explicitly addressed registry must retain its own image identity.");
 
-        fixture.Volume = new("legacy-data", "local", "/private",
-            new Dictionary<string, string> { [ApplicationDeploymentValidation.OwnerLabel] = ApplicationDeploymentValidation.OwnerValue }, []);
-        var reserved = await DockerApplicationResourcePolicy.DeleteVolumeAsync(engine, "relaxkonos-ca-project_db", true, default);
-        var labelled = await DockerApplicationResourcePolicy.DeleteVolumeAsync(engine, fixture.Volume.Name, true, default);
-        Check(reserved.ProblemCode == DockerApplicationResourcePolicy.ManagedResource && labelled.ProblemCode == reserved.ProblemCode
-            && !fixture.Calls.Contains(nameof(IDockerEngineService.DeleteVolumeAsync)),
-            "Docker Manager must block deletion of both reserved and labelled volumes before dispatch.");
-        fixture.Volume = fixture.Volume with { Labels = new Dictionary<string, string>() };
-        Check((await DockerApplicationResourcePolicy.DeleteVolumeAsync(engine, fixture.Volume.Name, true, default)).Success,
-            "A user-managed volume continues through the existing Engine delete path.");
+        Check(!VolumeSnapshot.Valid(new("relaxkonos-ca-project_db", "local", "remove")),
+            "Docker Manager cannot review removal of a reserved application volume.");
 
         var owner = Guid.NewGuid();
         var other = Guid.NewGuid();
@@ -629,13 +621,12 @@ internal static class CatalogUpdateChecks
 
         fixture.Network = new("immutable-network-id", "external-network", "bridge", "local", [], managedLabel);
         var create = new DockerContainerCreateRequest("ordinary", "nginx:1.0", []);
-        Check((await DockerApplicationResourcePolicy.CreateContainerAsync(engine, create with { Network = "network-alias" }, default)).ProblemCode == reserved.ProblemCode,
+        Check((await DockerApplicationResourcePolicy.CreateContainerAsync(engine, create with { Network = "network-alias" }, default)).ProblemCode == DockerApplicationResourcePolicy.ManagedResource,
             "A Manager container cannot join an application network by its ID or alias.");
-        Check((await DockerApplicationResourcePolicy.CreateContainerAsync(engine, create with { Mounts = ["relaxkonos-ca-instance-data:/data"] }, default)).ProblemCode == reserved.ProblemCode
+        Check((await DockerApplicationResourcePolicy.CreateContainerAsync(engine, create with { Mounts = ["relaxkonos-ca-instance-data:/data"] }, default)).ProblemCode == DockerApplicationResourcePolicy.ManagedResource
             && (await DockerApplicationResourcePolicy.CreateContainerAsync(engine, create with { Mounts = ["/var/lib/docker:/data"] }, default)).ProblemCode == "docker.validation_failed",
             "A Manager container cannot mount managed data by name or bind the host filesystem.");
-        Check((await DockerApplicationResourcePolicy.CreateVolumeAsync(engine, new("ordinary", Labels: ["relaxkonos.owner=application-deployment"]), default)).ProblemCode == reserved.ProblemCode
-            && !fixture.Calls.Contains(nameof(IDockerEngineService.CreateContainerAsync))
+        Check(!fixture.Calls.Contains(nameof(IDockerEngineService.CreateContainerAsync))
             && !fixture.Calls.Contains(nameof(IDockerEngineService.CreateVolumeAsync)), "Ownership labels cannot be supplied by Manager clients.");
 
         var networkId = new string('e', 64);
@@ -644,10 +635,8 @@ internal static class CatalogUpdateChecks
             var owned = new Dictionary<string, string> { [key] = "external" };
             fixture.Network = new(networkId, "external", "bridge", "local", [], owned);
             fixture.Volume = new("external-data", "local", "/private", owned, []);
-            Check((await DockerApplicationResourcePolicy.DeleteVolumeAsync(engine, "external-data", true, default)).ProblemCode == reserved.ProblemCode
-                && (await DockerApplicationResourcePolicy.CreateContainerAsync(engine, create with { Network = "external" }, default)).ProblemCode == reserved.ProblemCode
-                && (await DockerApplicationResourcePolicy.CreateContainerAsync(engine, create with { Mounts = ["external-data:/data"] }, default)).ProblemCode == reserved.ProblemCode
-                && (await DockerApplicationResourcePolicy.CreateVolumeAsync(engine, new("test-volume", Labels: [key + "=external"]), default)).ProblemCode == reserved.ProblemCode,
+            Check((await DockerApplicationResourcePolicy.CreateContainerAsync(engine, create with { Network = "external" }, default)).ProblemCode == DockerApplicationResourcePolicy.ManagedResource
+                && (await DockerApplicationResourcePolicy.CreateContainerAsync(engine, create with { Mounts = ["external-data:/data"] }, default)).ProblemCode == DockerApplicationResourcePolicy.ManagedResource,
                 "Standalone requests cannot claim, delete or attach resources from another owner.");
         }
         fixture.Network = fixture.Network with { Labels = emptyLabels };
