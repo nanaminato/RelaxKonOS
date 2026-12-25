@@ -1,10 +1,28 @@
 using RelaxKonOS.ServerModule.Certificates.Contracts;
 using System.Runtime.Loader;
+using System.Security.Cryptography;
 
 internal static class AcmeExecutionChecks
 {
     internal static async Task RunAsync()
     {
+        using (var accountKey = ECDsa.Create(ECCurve.NamedCurves.nistP256))
+        {
+            var fingerprint = Convert.ToHexString(SHA256.HashData(accountKey.ExportSubjectPublicKeyInfo()));
+            var pem = accountKey.ExportPkcs8PrivateKeyPem();
+            TestAssert.Assert(AcmeAccountPublicKey.FromPem(pem).Sha256 == fingerprint &&
+                AcmeAccountPublicKey.FromPem(accountKey.ExportECPrivateKeyPem()).Sha256 == fingerprint,
+                "ACME account identity must follow the public key, independent of PEM encoding.");
+            foreach (var invalid in new[] { accountKey.ExportSubjectPublicKeyInfoPem(), pem + "\n" + pem })
+            {
+                try
+                {
+                    _ = AcmeAccountPublicKey.FromPem(invalid);
+                    throw new InvalidOperationException("Public-only or ambiguous account material accepted.");
+                }
+                catch (InvalidDataException) { }
+            }
+        }
         var gate = new AcmeExecution(TimeSpan.FromMilliseconds(30));
         var directory = new Uri("https://fixture.invalid/dir");
         var identity = new AcmeOrderIdentity(directory, new(directory, "/account"), "fixture", new(directory, "/order"));

@@ -1,8 +1,7 @@
 using Microsoft.Data.Sqlite;
-using System.Security.Cryptography;
-using System.Text;
 using RelaxKonOS.Protocol.Certificates;
 using RelaxKonOS.Server.Storage;
+using RelaxKonOS.ServerModule.Certificates.Contracts;
 
 namespace RelaxKonOS.Server.Certificate;
 
@@ -89,23 +88,27 @@ internal sealed class CertificateMetadataRepository
         return results;
     }
 
-    public async Task UpsertAcmeAccountAsync(Uri directoryUrl, string contactEmail, string keyReference, string? accountUrl, CancellationToken cancellationToken)
+    public async Task UpsertAcmeAccountAsync(Uri directoryUrl, string contactEmail, AcmeAccountPublicKey key, string? accountUrl, CancellationToken cancellationToken)
     {
         if (!_enabled) return;
-        var accountId = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(directoryUrl.AbsoluteUri)))[..32].ToLowerInvariant();
+        var accountId = AcmeAccountPublicKey.AccountId(directoryUrl);
         await using var connection = new SqliteConnection(_connectionString);
         await connection.OpenAsync(cancellationToken);
         await using var command = connection.CreateCommand();
         command.CommandText = """
             INSERT INTO acme_account_records(account_id,directory_url,account_url,contact_email,key_reference,revision,created_at,updated_at)
             VALUES($id,$directory,$accountUrl,$email,$key,1,$now,$now)
-            ON CONFLICT(account_id) DO UPDATE SET account_url=excluded.account_url,contact_email=excluded.contact_email,key_reference=excluded.key_reference,revision=acme_account_records.revision+1,updated_at=excluded.updated_at;
+            ON CONFLICT(account_id) DO UPDATE SET account_url=excluded.account_url,contact_email=excluded.contact_email,key_reference=excluded.key_reference,
+                revision=acme_account_records.revision+1,updated_at=excluded.updated_at
+            WHERE acme_account_records.account_url IS NOT excluded.account_url
+               OR acme_account_records.contact_email IS NOT excluded.contact_email
+               OR acme_account_records.key_reference IS NOT excluded.key_reference;
             """;
         command.Parameters.AddWithValue("$id", accountId);
         command.Parameters.AddWithValue("$directory", directoryUrl.AbsoluteUri);
         command.Parameters.AddWithValue("$accountUrl", (object?)accountUrl ?? DBNull.Value);
         command.Parameters.AddWithValue("$email", contactEmail);
-        command.Parameters.AddWithValue("$key", keyReference);
+        command.Parameters.AddWithValue("$key", key.Sha256);
         command.Parameters.AddWithValue("$now", DateTimeOffset.UtcNow.ToString("O"));
         await command.ExecuteNonQueryAsync(cancellationToken);
     }

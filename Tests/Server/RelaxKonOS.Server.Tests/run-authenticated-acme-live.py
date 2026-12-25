@@ -218,13 +218,75 @@ def run(root, server, tests, mode):
                 "acceptedTerms": True, "publicReachabilityConfirmed": True}
 
     def key_command(action, cert_id, data, status, **overrides):
-        result = subprocess.run(["dotnet", str(server), "certificate-key", action, cert_id],
+        command = ["certificate-key", action, cert_id] if cert_id else ["acme-account-key", action]
+        result = subprocess.run(["dotnet", str(server), *command],
                                 cwd=root, env=dict(env, **overrides), input=data, capture_output=True, timeout=15)
         assert result.returncode == status, (action, result.returncode, status)
         assert result.stderr in (b"", b"certificate.key_operation_refused\n")
         if status or action != "export":
             assert not result.stdout
         return result.stdout
+
+    def account_state():
+        with sqlite3.connect(root / "identity.db") as db:
+            row, = db.execute("SELECT account_id,account_url,key_reference,revision FROM acme_account_records")
+        assert row[1] and re.fullmatch('[0-9A-F]{64}', row[2]) and row[3] > 0
+        return row
+
+    def verify_account_key(key, leaf_backup, cert_id):
+        previous = account_state()
+        folder = root / "material" / "acme" / previous[0][:24]
+        target = folder / "account.key"
+        original = target.read_bytes()
+        assert target.stat().st_mode & 0o777 == 0o600
+        sealed = key_command("export", None, key, 0)
+        assert b'PRIVATE KEY' not in sealed and original not in sealed and previous[1].encode() not in sealed
+        key_command("restore", None, key + sealed, 66)
+        assert target.read_bytes() == original
+        link = folder / "other.key"
+        os.link(target, link)
+        try:
+            key_command("export", None, key, 66)
+        finally:
+            link.unlink()
+        target.chmod(0o644)
+        key_command("export", None, key, 66)
+        target.chmod(0o600)
+        # Another valid private key cannot substitute for the key witnessed by the CA.
+        target.write_bytes((root / "material" / cert_id / "nginx-private.key").read_bytes())
+        key_command("export", None, key, 66)
+        target.unlink()
+
+        def refused(data=key + sealed, **overrides):
+            key_command("restore", None, data, 66, **overrides)
+            assert not target.exists()
+
+        refused(secrets.token_bytes(32) + sealed)
+        refused(key + leaf_backup)
+        refused(Observability__InstanceId="22222222-2222-2222-2222-222222222222")
+        refused(Certificate__DirectoryUrl="https://localhost:14002/dir")
+        damaged = json.loads(sealed)
+        value = damaged["Ciphertext"]
+        damaged["Ciphertext"] = ("A" if value[0] != "A" else "B") + value[1:]
+        refused(key + json.dumps(damaged).encode())
+        target.symlink_to(link)
+        refused()
+        assert target.is_symlink() and not link.exists()
+        target.unlink()
+        with sqlite3.connect(root / "identity.db") as db:
+            for column, replacement in (("key_reference", "A" * 64), ("revision", 1000000),
+                                        ("contact_email", "other@example.test"), ("account_url", "https://localhost/other")):
+                old, = db.execute(f"SELECT {column} FROM acme_account_records").fetchone()
+                db.execute(f"UPDATE acme_account_records SET {column}=?", (replacement,))
+                db.commit()
+                refused()
+                db.execute(f"UPDATE acme_account_records SET {column}=?", (old,))
+                db.commit()
+        key_command("restore", None, key + sealed, 0)
+        assert target.read_bytes() == original and target.stat().st_mode & 0o777 == 0o600
+        assert account_state() == previous
+        print("PASS offline account key, original CA and host scope, public fingerprint, file identity, no overwrite", flush=True)
+        return previous
 
     def verify_key_recovery(cert_id, key):
         folder = root / "material" / cert_id
@@ -707,6 +769,7 @@ def run(root, server, tests, mode):
 
                 recovery_key = secrets.token_bytes(32)
                 key_command("export", original["certificateId"], recovery_key, 75)
+                key_command("export", None, recovery_key, 75)
                 once("busy", "certificate.renewal_owner_busy")
                 assert not schedule.exists() and healthy()
                 initial.terminate()
@@ -718,6 +781,7 @@ def run(root, server, tests, mode):
                 folder = root / "material" / original["certificateId"]
                 created = json.loads((folder / "current.json").read_bytes())["createdAt"]
                 backup = verify_key_recovery(original["certificateId"], recovery_key)
+                account_summary = verify_account_key(recovery_key, backup, original["certificateId"])
                 once("offline", "certificate.renewal_scan_completed")
                 assert not healthy()
                 persisted = schedule.read_bytes()
@@ -734,6 +798,8 @@ def run(root, server, tests, mode):
                     assert receipt["certificateId"] == original["certificateId"]
                     assert request(certificate, token)["fingerprintSha256"] != fingerprint
                     assert schedule.read_bytes() == persisted
+                assert account_state() == account_summary
+                print("PASS restored ACME identity renewed without registering or rotating the account", flush=True)
                 updated = json.loads((folder / "current.json").read_bytes())
                 assert updated["createdAt"] == created and updated["lastRenewalAt"] != created
                 replacement = key_command("export", original["certificateId"], recovery_key, 0)

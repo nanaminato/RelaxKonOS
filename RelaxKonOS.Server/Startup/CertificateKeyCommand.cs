@@ -12,9 +12,11 @@ internal static class CertificateKeyCommand
 {
     internal static async Task<int> RunAsync(string[] args)
     {
+        var account = args is ["acme-account-key", "export" or "restore"];
+        var certificate = Guid.Empty;
+        if (!account && (args is not ["certificate-key", "export" or "restore-version" or "restore-nginx", var id] ||
+            !Guid.TryParseExact(id, "D", out certificate) || certificate == Guid.Empty)) return 64;
         if (!OperatingSystem.IsLinux() || !Console.IsInputRedirected ||
-            args is not ["certificate-key", "export" or "restore-version" or "restore-nginx", var id] ||
-            !Guid.TryParseExact(id, "D", out var certificate) || certificate == Guid.Empty ||
             args[1] == "export" && !Console.IsOutputRedirected) return 64;
         var key = new byte[32];
         try
@@ -47,8 +49,11 @@ internal static class CertificateKeyCommand
 
             var store = new FileCertificateStore(builder.Environment, new() { StorageRoot = material },
                 new CertificateMetadataRepository(builder.Environment, config));
-            var result = await store.RecoverKeyAsync(host, certificate, database, key, bundle.AsMemory(0, length),
-                args[1] == "restore-nginx");
+            var result = account
+                ? await store.RecoverAccountKeyAsync(host, new Uri(config["Certificate:DirectoryUrl"] ??
+                    new CertificateOptions().DirectoryUrl, UriKind.Absolute), database, key, bundle.AsMemory(0, length))
+                : await store.RecoverKeyAsync(host, certificate, database, key, bundle.AsMemory(0, length),
+                    args[1] == "restore-nginx");
             if (result != null)
             {
                 using var output = Console.OpenStandardOutput();

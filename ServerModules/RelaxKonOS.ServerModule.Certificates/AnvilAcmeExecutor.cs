@@ -308,11 +308,13 @@ public sealed class AnvilAcmeExecutor(AcmeExecutionPorts ports, ILogger logger) 
             if (file.Length is not (> 0 and <= 1048576))
                 throw new CertificateOperationException("certificate.material_unavailable");
             logger.LogInformation("Loading existing ACME account key. Directory={Directory}", directoryUri);
-            var key = KeyFactory.FromPem(await File.ReadAllTextAsync(accountKeyPath, cancellationToken));
+            var pem = await File.ReadAllTextAsync(accountKeyPath, cancellationToken);
+            var key = KeyFactory.FromPem(pem);
+            var identity = AcmeAccountPublicKey.FromPem(pem);
             var existing = new AcmeContext(directoryUri, key, CreateHttpClient(directoryUri));
             await AcmeCallLifetime.AwaitAsync(() => existing.Account(), cancellationToken);
             var accountUri = await AcmeCallLifetime.AwaitAsync(() => existing.GetAccountUri(), cancellationToken);
-            await ports.RecordAccount(directoryUri, contactEmail, accountKeyPath, accountUri?.AbsoluteUri, cancellationToken);
+            await ports.RecordAccount(directoryUri, contactEmail, identity, accountUri?.AbsoluteUri, cancellationToken);
             return existing;
         }
 
@@ -322,19 +324,28 @@ public sealed class AnvilAcmeExecutor(AcmeExecutionPorts ports, ILogger logger) 
         CreatePrivateDirectory(acmeDirectory);
         CreatePrivateDirectory(accountDirectory);
         var accountKey = KeyFactory.NewKey(KeyAlgorithm.ES256);
+        var newPem = accountKey.ToPem();
+        var publicKey = AcmeAccountPublicKey.FromPem(newPem);
         var created = new AcmeContext(directoryUri, accountKey, CreateHttpClient(directoryUri));
         logger.LogInformation("Creating ACME account. Directory={Directory}", directoryUri);
         await AcmeCallLifetime.AwaitAsync(() => created.NewAccount(contactEmail, true), cancellationToken);
         var temporary = accountKeyPath + "." + Guid.NewGuid().ToString("N") + ".tmp";
         try
         {
-            await File.WriteAllTextAsync(temporary, accountKey.ToPem(), new UTF8Encoding(false), cancellationToken);
-            if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(temporary, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+            var options = new FileStreamOptions { Mode = FileMode.CreateNew, Access = FileAccess.Write, Share = FileShare.None };
+            if (!OperatingSystem.IsWindows()) options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
+            await using (var fileStream = new FileStream(temporary, options))
+            {
+                await using var writer = new StreamWriter(fileStream, new UTF8Encoding(false), leaveOpen: true);
+                await writer.WriteAsync(newPem.AsMemory(), cancellationToken);
+                await writer.FlushAsync(cancellationToken);
+                fileStream.Flush(flushToDisk: true);
+            }
             File.Move(temporary, accountKeyPath, false);
         }
         finally { if (File.Exists(temporary)) File.Delete(temporary); }
         var createdAccountUri = await AcmeCallLifetime.AwaitAsync(() => created.GetAccountUri(), cancellationToken);
-        await ports.RecordAccount(directoryUri, contactEmail, accountKeyPath, createdAccountUri?.AbsoluteUri, cancellationToken);
+        await ports.RecordAccount(directoryUri, contactEmail, publicKey, createdAccountUri?.AbsoluteUri, cancellationToken);
         logger.LogInformation("ACME account created and stored. Directory={Directory} AccountUri={AccountUri}", directoryUri, createdAccountUri);
         return created;
         }
@@ -351,8 +362,7 @@ public sealed class AnvilAcmeExecutor(AcmeExecutionPorts ports, ILogger logger) 
         var root = ports.StorageRoot ?? (OperatingSystem.IsWindows()
             ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "RelaxKonOS", "certificates")
             : "/var/lib/relaxkonos/certificates");
-        var id = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(directoryUri.AbsoluteUri)))[..24].ToLowerInvariant();
-        return Path.Combine(Path.GetFullPath(root), "acme", id, "account.key");
+        return AcmeAccountPublicKey.KeyPath(root, directoryUri);
     }
 
     private static void CreatePrivateDirectory(string path)
