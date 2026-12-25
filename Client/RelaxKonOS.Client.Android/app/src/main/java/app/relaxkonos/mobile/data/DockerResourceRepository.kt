@@ -69,6 +69,7 @@ class DockerResourceRepository(private val gateway: RelaxKonGateway, private val
 
     suspend fun change(owner: SessionState.Active, expected: DockerResourceFacts, target: DockerResourceTarget?, change: DockerResourceChange): DockerResourceOutcome = gate.mutex.withLock {
         verify(owner)
+        require(owner.privilegedOperations)
         val available = gate.check(owner); if (available !is ApiResult.Success) return@withLock DockerResourceOutcome(failure(available), ApiResult.Transport(null))
         validate(expected, target, change)
         val before = approved(owner, expected, target); if (before !is ApiResult.Success) return@withLock DockerResourceOutcome(failure(before), ApiResult.Transport(null))
@@ -167,6 +168,11 @@ class DockerResourceRepository(private val gateway: RelaxKonGateway, private val
                     }
                     else -> {
                         require(target.kind == DockerResourceKind.Containers && target.container != null && facts.containers.any { it.id == target.id })
+                        val proof = change.review as? DockerContainerReview
+                        require(proof != null && proof.matches(change) && proof.id == target.container.id &&
+                            DockerResourceValidation.nativeId(proof.id) &&
+                            proof.name == target.container.name && proof.state == target.container.state &&
+                            proof.expiresAt > System.currentTimeMillis() / 1000)
                         if (action == DockerResourceAction.RenameContainer) require(DockerResourceValidation.name(requireNotNull(change.value)))
                         else if (action == DockerResourceAction.Pause) require(target.container.state == "running")
                         else if (action == DockerResourceAction.Unpause) require(target.container.state == "paused")

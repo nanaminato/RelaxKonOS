@@ -114,7 +114,7 @@ data class DockerNetworkReview(override val operationId: String, val id: String,
     val driver: String, val scope: String, override val revision: String, override val expiresAt: Long,
     override val reviewId: String) : DockerChangeReview {
     override fun matches(change: DockerResourceChange) = change.action == DockerResourceAction.DeleteNetwork &&
-        change.target == id && !change.force && change.value == null && DockerResourceValidation.networkId(id)
+        change.target == id && !change.force && change.value == null && DockerResourceValidation.nativeId(id)
     fun identifies(target: DockerNetworkDetails) = id == target.id && name == target.name &&
         driver == target.driver && scope == target.scope
     override fun proposal(change: DockerResourceChange) = DockerResourceRoutes.networkProposal(id, name, driver, scope)
@@ -179,7 +179,7 @@ object DockerResourceRoutes {
         return JsonBody().string("name", name).string("driver", driver)
     }
     fun networkProposal(id: String, name: String, driver: String, scope: String): JsonBody {
-        require(DockerResourceValidation.networkId(id) && scope == "local")
+        require(DockerResourceValidation.nativeId(id) && scope == "local")
         return JsonBody().string("networkId", id).string("name", name).string("driver", driver).string("scope", scope)
     }
     fun proposal(change: DockerResourceChange, name: String, state: String): JsonBody {
@@ -197,7 +197,7 @@ object DockerResourceRoutes {
         DockerResourceAction.DeleteImage -> IMAGE_APPLY
         DockerResourceAction.CreateNetwork -> CREATION_APPLY
         DockerResourceAction.DeleteNetwork -> NETWORK_APPLY.also {
-            require(DockerResourceValidation.networkId(requireNotNull(change.target)))
+            require(DockerResourceValidation.nativeId(requireNotNull(change.target)))
         }
         DockerResourceAction.CreateVolume, DockerResourceAction.DeleteVolume -> VOLUME_APPLY
     }
@@ -249,10 +249,10 @@ object DockerResourceValidation {
     fun networkCreation(value: String, driver: String) = name(value) && value.first().isLetterOrDigit() &&
         value !in setOf("default", "none", "bridge", "host", "ingress", "docker_gwbridge") &&
         driver in setOf("bridge", "ipvlan", "macvlan", "overlay")
-    fun removable(target: DockerNetworkDetails) = networkId(target.id) && target.scope == "local" &&
+    fun removable(target: DockerNetworkDetails) = nativeId(target.id) && target.scope == "local" &&
         target.containers.isEmpty() && target.labels.keys.none(::ownedLabel) &&
         target.name !in setOf("bridge", "host", "none", "docker_gwbridge", "ingress")
-    fun networkId(id: String) = id.length == 64 && id.all { it in "0123456789abcdef" }
+    fun nativeId(id: String) = id.length == 64 && id.all { it in "0123456789abcdef" }
     fun identity(expected: String, actual: String) = expected == actual || expected.length >= 3 && expected.all { it in "0123456789abcdefABCDEF" } && actual.all { it in "0123456789abcdefABCDEF" } && actual.startsWith(expected)
 }
 internal object DockerResourceWire {
@@ -297,7 +297,7 @@ internal object DockerResourceWire {
         val review = DockerContainerCreationReview(InstallationRoutes.canonicalId(json.getString("operationId")),
             json.getString("imageId"), json.getString("networkId"), requireNotNull(change.container),
             json.getString("revision"), json.getLong("expiresAt"), json.getString("reviewId"))
-        require(review.imageId.matches(Regex("sha256:[0-9a-f]{64}")) && DockerResourceValidation.networkId(review.networkId))
+        require(review.imageId.matches(Regex("sha256:[0-9a-f]{64}")) && DockerResourceValidation.nativeId(review.networkId))
         requireFresh(review, change)
         return review
     }

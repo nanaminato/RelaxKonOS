@@ -3,7 +3,6 @@ package app.relaxkonos.mobile.data
 import app.relaxkonos.mobile.core.auth.SessionState
 import app.relaxkonos.mobile.core.net.*
 import java.io.*
-import java.util.UUID
 
 data class PendingDockerResource(val serviceId: String, val account: String, val action: DockerResourceAction, val target: String?, val markerId: String)
 class FileDockerResourceStorage(private val directory: File) : InstallationRequestStorage {
@@ -18,8 +17,11 @@ class DockerResourceJournal(private val storage: InstallationRequestStorage) {
     @Synchronized fun pending(owner: SessionState.Active) = read().filter { it.serviceId == owner.serviceId && it.account == owner.userName }
     @Synchronized fun begin(owner: SessionState.Active, change: DockerResourceChange): PendingDockerResource {
         val entries = read(); require(entries.size < 100 && entries.none { it.serviceId == owner.serviceId && it.account == owner.userName })
+        val proof = requireNotNull(change.review)
+        require(proof.matches(change) && proof.expiresAt > System.currentTimeMillis() / 1000)
+        val operationId = InstallationRoutes.canonicalId(proof.operationId)
         change.target?.let(DockerResourceRoutes::segment)
-        return PendingDockerResource(owner.serviceId, owner.userName, change.action, change.target, change.review?.operationId ?: UUID.randomUUID().toString()).also { write(entries + it) }
+        return PendingDockerResource(owner.serviceId, owner.userName, change.action, change.target, operationId).also { write(entries + it) }
     }
     @Synchronized fun complete(marker: PendingDockerResource) = write(read().filterNot {
         it.markerId == marker.markerId && it.serviceId == marker.serviceId && it.account == marker.account

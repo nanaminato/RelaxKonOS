@@ -22,12 +22,29 @@ class DockerResourceRepositoryTest {
     private val gate = DockerMutationGate(control, journal, DockerComposeJournal(Storage())) { installation }
     private val repository = DockerResourceRepository(gateway, session, journal, gate)
     private val status = DockerStatus(true, "", "28", "linux", "amd64")
-    private val detail = DockerContainerDetails("abc123ffff", "web", "nginx", "now", "running", "Up", "serve", "", "no", emptyList(), emptyList(), listOf("bridge"), emptyList(), emptyMap())
+    private val detail = DockerContainerDetails("a".repeat(64), "web", "nginx", "now", "running", "Up", "serve", "", "no", emptyList(), emptyList(), listOf("bridge"), emptyList(), emptyMap())
     private val network = DockerNetworkDetails("e".repeat(64), "custom", "bridge", "local", emptyList(), emptyMap())
     private val volume = DockerVolumeDetails("data", "local", "/data", emptyList(), emptyMap())
-    private val facts = DockerResourceFacts(status, listOf(DockerContainer("abc123", "web", "nginx", "running", "Up")),
+    private val facts = DockerResourceFacts(status, listOf(DockerContainer(detail.id, "web", "nginx", "running", "Up")),
         listOf(DockerImage("sha256:" + "a".repeat(64), "nginx", "alpine", "10MB", "now")), listOf(DockerNetwork(network.id, "custom", "bridge", "local")), listOf(DockerVolume("data", "local", "/data")))
-    private val target = DockerResourceTarget(DockerResourceKind.Containers, "abc123", container = detail)
+    private val target = DockerResourceTarget(DockerResourceKind.Containers, detail.id, container = detail)
+    private fun reviewedAction(action: DockerResourceAction, value: String? = null): DockerResourceChange {
+        val draft = DockerResourceChange(action, target.id, value, force = action == DockerResourceAction.DeleteContainer)
+        return draft.copy(review = DockerContainerReview(java.util.UUID.randomUUID().toString(), detail.id, detail.name,
+            detail.state, requireNotNull(draft.nativeAction), value, draft.force, "A".repeat(64),
+            System.currentTimeMillis() / 1000 + 300, "B".repeat(64)))
+    }
+    @Test fun noLocalOperationNumberForMissingOrChangedReview() = runTest {
+        val owner = signIn()
+        val valid = reviewedAction(DockerResourceAction.Stop)
+        val proof = valid.review as DockerContainerReview
+        for (bad in listOf(valid.copy(review = null), valid.copy(force = true),
+            valid.copy(review = proof.copy(expiresAt = 1)))) {
+            assertTrue(runCatching { journal.begin(owner, bad) }.isFailure)
+            assertTrue(runCatching { repository.change(owner, facts, target, bad) }.isFailure)
+            assertTrue(journal.pending(owner).isEmpty())
+        }
+    }
     private suspend fun signIn(manage: Boolean = true, account: String = "alice"): SessionState.Active {
         gateway.onLogin = { _, _, _ -> ApiResult.Success(loginSession().let { it.copy(userName = account,
             server = it.server.copy(capabilities = setOf(ServerCapabilities.DOCKER), privilegedOperations = manage)) }) }
@@ -127,7 +144,7 @@ class DockerResourceRepositoryTest {
     }
     @Test fun `changed details refuse before writing even when summary lists are unchanged`() = runTest {
         val owner = signIn(); gateway.onDockerContainerDetails = { ApiResult.Success(detail.copy(labels = mapOf("com.docker.compose.project" to "stack"))) }
-        val result = repository.change(owner, facts, target, DockerResourceChange(DockerResourceAction.DeleteContainer, target.id)).result
+        val result = repository.change(owner, facts, target, reviewedAction(DockerResourceAction.DeleteContainer)).result
         assertEquals("docker.resources.facts_changed", (result as ApiResult.Problem).code); assertTrue(repository.pending(owner).isEmpty())
     }
     private suspend fun reviewedVolume(owner: SessionState.Active, name: String): DockerResourceChange {
@@ -206,7 +223,7 @@ class DockerResourceRepositoryTest {
     }
     @Test fun `control unknown and active or unverified installation block standalone and Compose writes`() = runTest {
         val owner = signIn(); val marker = control.begin(owner, DockerControlChange(DockerControlKind.EngineRestart))
-        val change = DockerResourceChange(DockerResourceAction.Start, target.id)
+        val change = reviewedAction(DockerResourceAction.Start)
         assertTrue(repository.change(owner, facts, target, change).result is ApiResult.Problem)
         val index = OperationIndex(object : OperationIndexStorage { override fun read(): ByteArray? = null; override fun write(bytes: ByteArray) = Unit })
         assertTrue(DockerRepository(gateway, session, index, gate).stackAction(owner,
@@ -215,7 +232,7 @@ class DockerResourceRepositoryTest {
         assertTrue(repository.change(owner, facts, target, change).result is ApiResult.Transport); assertTrue(repository.pending(owner).isEmpty())
     }
     @Test fun `resource unknown blocks engine writes through same gate`() = runTest {
-        val owner = signIn(); journal.begin(owner, DockerResourceChange(DockerResourceAction.DeleteContainer, target.id))
+        val owner = signIn(); journal.begin(owner, reviewedAction(DockerResourceAction.DeleteContainer))
         assertTrue(DockerControlRepository(gateway, session, control, gate).change(owner, DockerControlFacts(status, emptyList()), DockerControlChange(DockerControlKind.EngineStop)).result is ApiResult.Problem)
     }
     @Test fun `successful mutation rereads actual facts before clearing original marker`() = runTest {
@@ -224,25 +241,25 @@ class DockerResourceRepositoryTest {
             gateway.onDockerContainers = { ApiResult.Success(facts.containers!!.map { it.copy(names = "new-name") }) }
             ApiResult.Success(DockerOperation(true, "", listOf("done"), false))
         }
-        assertTrue(repository.change(owner, facts, target, DockerResourceChange(DockerResourceAction.RenameContainer, target.id, "new-name")).result is ApiResult.Success)
+        assertTrue(repository.change(owner, facts, target, reviewedAction(DockerResourceAction.RenameContainer, "new-name")).result is ApiResult.Success)
         assertTrue(repository.pending(owner).isEmpty())
     }
     @Test fun `success with lost postread or explicit failed operation remains uncertain`() = runTest {
         val owner = signIn(); gateway.onDockerResourceChange = { gateway.onDockerVolumes = { ApiResult.Transport(null) }; ApiResult.Success(DockerOperation(true, "", emptyList(), false)) }
-        repository.change(owner, facts, target, DockerResourceChange(DockerResourceAction.Start, target.id)).result; assertEquals(1, repository.pending(owner).size)
+        repository.change(owner, facts, target, reviewedAction(DockerResourceAction.Start)).result; assertEquals(1, repository.pending(owner).size)
         gateway.onDockerVolumes = { ApiResult.Success(facts.volumes!!) }
         gateway.onDockerChangeReceipt = { ApiResult.Success(DockerChangeReceipt(it, "verified",
             DockerOperation(true, "", emptyList(), false))) }
         assertTrue(repository.acceptFacts(owner, repository.pending(owner).single()) is ApiResult.Success)
         assertTrue(repository.pending(owner).isEmpty())
         gateway.onDockerResourceChange = { ApiResult.Success(DockerOperation(false, "docker.operation_failed", emptyList(), false)) }
-        repository.change(owner, facts, target, DockerResourceChange(DockerResourceAction.Start, target.id)).result; assertEquals(1, repository.pending(owner).size)
+        repository.change(owner, facts, target, reviewedAction(DockerResourceAction.Start)).result; assertEquals(1, repository.pending(owner).size)
     }
     @Test fun `401 retry rereads detail ownership before resending rejected write`() = runTest {
         val owner = signIn(); var calls = 0
         gateway.onDockerResourceChange = { calls++; ApiResult.Problem(401, ProblemCodes.UNAUTHORIZED, null) }
         gateway.onRefresh = { _, _ -> gateway.onDockerContainerDetails = { ApiResult.Success(detail.copy(state = "exited")) }; ApiResult.Success(AuthTokens("fresh", "refresh-2", null, null)) }
-        assertEquals("docker.resources.facts_changed", (repository.change(owner, facts, target, DockerResourceChange(DockerResourceAction.Start, target.id)).result as ApiResult.Problem).code)
+        assertEquals("docker.resources.facts_changed", (repository.change(owner, facts, target, reviewedAction(DockerResourceAction.Start)).result as ApiResult.Problem).code)
         assertEquals(1, calls); assertEquals(1, repository.pending(owner).size)
     }
     @Test fun `read identities must match selected resource including full container id prefix`() = runTest {
@@ -252,15 +269,15 @@ class DockerResourceRepositoryTest {
         gateway.onDockerVolumeDetails = { ApiResult.Success(volume.copy(name = "other")) }; assertTrue(repository.target(owner, DockerResourceKind.Volumes, "data") is ApiResult.Transport)
     }
     @Test fun `observer switched session and corrupt journal cannot write or erase another owner marker`() = runTest {
-        val observer = signIn(false); assertTrue(runCatching { repository.change(observer, facts, target, DockerResourceChange(DockerResourceAction.Start, target.id)).result }.isFailure)
-        val owner = signIn(); val marker = journal.begin(owner, DockerResourceChange(DockerResourceAction.Start, target.id)); val bob = signIn(account = "bob")
+        val observer = signIn(false); assertTrue(runCatching { repository.change(observer, facts, target, reviewedAction(DockerResourceAction.Start)).result }.isFailure)
+        val owner = signIn(); val marker = journal.begin(owner, reviewedAction(DockerResourceAction.Start)); val bob = signIn(account = "bob")
         assertTrue(repository.pending(bob).isEmpty()); assertTrue(runCatching { repository.acceptFacts(bob, marker) }.isFailure)
         assertTrue(runCatching { repository.facts(owner) }.exceptionOrNull() is CancellationException)
-        storage.bytes = byteArrayOf(1, 2); assertTrue(runCatching { repository.change(bob, facts, target, DockerResourceChange(DockerResourceAction.Start, target.id)).result }.isFailure)
+        storage.bytes = byteArrayOf(1, 2); assertTrue(runCatching { repository.change(bob, facts, target, reviewedAction(DockerResourceAction.Start)).result }.isFailure)
     }
     @Test fun `cancelled write waiting for shared gate starts no local marker or host request`() = runTest {
         val owner = signIn(); gate.mutex.lock()
-        val job = launch(start = CoroutineStart.UNDISPATCHED) { repository.change(owner, facts, target, DockerResourceChange(DockerResourceAction.Start, target.id)).result }
+        val job = launch(start = CoroutineStart.UNDISPATCHED) { repository.change(owner, facts, target, reviewedAction(DockerResourceAction.Start)).result }
         job.cancelAndJoin(); gate.mutex.unlock(); assertTrue(repository.pending(owner).isEmpty())
     }
     @Test fun `known resource receipt and logs survive verification exception`() = runTest {

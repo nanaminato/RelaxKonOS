@@ -96,7 +96,9 @@ class OperationCenterTest {
 
     @Test fun `unknown Docker resource writes remain markers without fabricated tasks and capability gates recovery`() = runTest {
         val owner = signIn(ServerCapabilities.DOCKER)
-        val marker = dockerResources.begin(owner, DockerResourceChange(DockerResourceAction.DeleteVolume, "data"))
+        val marker = dockerResources.begin(owner, DockerResourceChange(DockerResourceAction.DeleteVolume, "data",
+            review = DockerVolumeReview(java.util.UUID.randomUUID().toString(), "data", "local", "remove", emptyList(),
+                "A".repeat(64), System.currentTimeMillis() / 1000 + 300, "B".repeat(64))))
         val snapshot = center.refresh(owner)
         assertEquals(listOf(marker), snapshot.pendingDockerResources); assertTrue(snapshot.items.isEmpty())
         val unavailable = signIn(); assertTrue(center.refresh(unavailable).pendingDockerResources.isEmpty())
