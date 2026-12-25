@@ -1,4 +1,4 @@
-using System.Security.Claims;
+using Microsoft.AspNetCore.Authorization;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using RelaxKonOS.Protocol.Common;
@@ -16,6 +16,7 @@ namespace RelaxKonOS.Server.Endpoints;
 
 internal static class TailscaleObservationEndpoints
 {
+    internal const string ManagePolicy = "TailscaleManage";
     private static readonly JsonSerializerOptions Wire = new(RelaxKonOsJsonOptions.Default)
     {
         AllowDuplicateProperties = false, RespectRequiredConstructorParameters = true,
@@ -53,7 +54,8 @@ internal static class TailscaleObservationEndpoints
             return null;
         var generation = await currentGeneration(scope, ct);
         if (generation == null || generation == Guid.Empty) return null;
-        var details = http.User.Claims.Any(c => c.Type is "role" or ClaimTypes.Role && c.Value == "controller")
+        var details = (await http.RequestServices.GetRequiredService<IAuthorizationService>()
+            .AuthorizeAsync(http.User, null, ManagePolicy)).Succeeded
             && grants.IsGranted(http.User, HostElevationCapability.HostNetworkChange, TailscaleAccess.Resource);
         return new(scope, generation.Value, details);
     }

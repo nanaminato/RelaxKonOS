@@ -333,7 +333,7 @@ internal static async Task VerifyLiveHttpDisconnectAsync(string ledgerDirectory,
     builder.Services.AddSingleton<RelaxKonOS.Server.ImageMirrors.IDockerImageMirrorResolver>(_ => throw new NotSupportedException());
     builder.Services.AddSingleton<RelaxKonOS.Server.HostMode.IServerModeResolver, ProgressTestMode>();
     builder.Services.AddAuthentication();
-    builder.Services.AddAuthorization(options => RelaxKonOS.Server.Startup.AuthenticationServiceRegistration.AddDockerObservationPolicy(options, (_, _) => true));
+    builder.Services.AddAuthorization(options => RelaxKonOS.Server.Startup.AuthenticationServiceRegistration.AddWorkspacePolicies(options, (_, _) => true));
     await using var app = builder.Build();
     app.UseRouting();
     app.Use(async (context, next) =>

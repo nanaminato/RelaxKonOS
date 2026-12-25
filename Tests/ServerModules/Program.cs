@@ -976,8 +976,7 @@ foreach (var enabled in new[] { true, false })
     var modules = RelaxKonOS.Server.Startup.ServerModules.Create(builder.Configuration);
     builder.Services.AddSignalR();
     builder.Services.AddAuthentication("test").AddScheme<AuthenticationSchemeOptions, NoAuthentication>("test", _ => { });
-    builder.Services.AddAuthorization(options => RelaxKonOS.Server.Startup.AuthenticationServiceRegistration.AddDockerObservationPolicy(options, (_, _) => true));
-    builder.Services.AddAuthorization(RelaxKonOS.Server.Startup.AuthenticationServiceRegistration.AddFirewallObservationPolicy);
+    builder.Services.AddAuthorization(options => RelaxKonOS.Server.Startup.AuthenticationServiceRegistration.AddWorkspacePolicies(options, (_, _) => true));
     builder.Services.AddScoped<RelaxKonOS.Server.Observations.ObservationScopeFactory>(_ =>
         throw new InvalidOperationException("Unauthenticated requests must not reach native observation."));
     // Core-owned service the module routes resolve; the module itself must not register it.

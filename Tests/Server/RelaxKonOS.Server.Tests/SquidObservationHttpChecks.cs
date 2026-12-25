@@ -91,8 +91,7 @@ internal sealed class SquidObservationHttpChecks : IPrivilegedOperationTransport
         builder.Services.AddAuthentication("test").AddScheme<AuthenticationSchemeOptions, ProgressTestAuthentication>("test", _ => { });
         builder.Services.AddAuthorization(options =>
         {
-            AuthenticationServiceRegistration.AddSquidObservationPolicy(options);
-            AuthenticationServiceRegistration.AddSquidManagementPolicy(options);
+            AuthenticationServiceRegistration.AddWorkspacePolicies(options, (_, _) => true);
         });
         builder.Services.AddSingleton(scopes);
         builder.Services.AddSingleton(new SquidNativeReader(host, host, TimeProvider.System));

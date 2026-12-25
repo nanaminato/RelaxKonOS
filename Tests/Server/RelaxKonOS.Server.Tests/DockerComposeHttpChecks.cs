@@ -56,7 +56,7 @@ internal static class DockerComposeHttpChecks
         builder.WebHost.UseUrls("http://127.0.0.1:0");
         builder.Logging.ClearProviders();
         builder.Services.AddAuthentication("test").AddScheme<AuthenticationSchemeOptions, ProgressTestAuthentication>("test", _ => { });
-        builder.Services.AddAuthorization(options => RelaxKonOS.Server.Startup.AuthenticationServiceRegistration.AddDockerObservationPolicy(options, (_, _) => true));
+        builder.Services.AddAuthorization(options => RelaxKonOS.Server.Startup.AuthenticationServiceRegistration.AddWorkspacePolicies(options, (_, _) => true));
         builder.Services.AddSingleton<IServerModeResolver, ProgressTestMode>();
         builder.Services.AddSingleton<IResidentModuleWorkLeaseSource>(leases);
         var engine = DispatchProxy.Create<IDockerEngineService, CatalogUpdateEngine>();

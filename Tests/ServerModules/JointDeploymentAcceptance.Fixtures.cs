@@ -248,7 +248,6 @@ internal static partial class JointDeploymentAcceptance
                     RelaxKonOS.Server.UserExecution.UserExecutionBackend.Helper));
                 builder.Services.AddSingleton<RelaxKonOS.Server.UserExecution.IUserExecutionContextResolver, NoTailscaleUserExecution>();
                 builder.Services.AddScoped<RelaxKonOS.Server.Observations.ObservationScopeFactory>();
-                builder.Services.AddAuthorization(RelaxKonOS.Server.Startup.AuthenticationServiceRegistration.AddTailscaleObservationPolicy);
                 builder.Services.AddSingleton<Microsoft.AspNetCore.DataProtection.IDataProtectionProvider>(
                     new Microsoft.AspNetCore.DataProtection.EphemeralDataProtectionProvider());
                 RelaxKonOS.Server.Startup.ServerModules.CreateManaged(new HashSet<string> { "relaxkonos.tailscale" }, installed).ConfigureServices(builder, context);
@@ -303,7 +302,7 @@ internal static partial class JointDeploymentAcceptance
             {
                 options.AddPolicy(ServerModuleManagementEndpoints.ManagePolicy,
                     policy => policy.RequireAuthenticatedUser().RequireAssertion(user => ServerModuleManagementEndpoints.CanManage(user.User)));
-                AuthenticationServiceRegistration.AddTunnelPolicies(options);
+                AuthenticationServiceRegistration.AddWorkspacePolicies(options, (_, _) => true);
             });
             WebApplication? app = null;
             try

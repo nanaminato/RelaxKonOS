@@ -33,7 +33,7 @@ internal static class DatabaseHttpChecks
         builder.Logging.ClearProviders();
         builder.WebHost.UseUrls("http://127.0.0.1:0");
         builder.Services.AddAuthentication("test").AddScheme<AuthenticationSchemeOptions, ProgressTestAuthentication>("test", _ => { });
-        builder.Services.AddAuthorization(AuthenticationServiceRegistration.AddDatabasePolicies);
+        builder.Services.AddAuthorization(options => AuthenticationServiceRegistration.AddWorkspacePolicies(options, (_, _) => true));
         builder.Services.AddSingleton(scopes);
         builder.Services.AddSingleton(new DatabaseObserver(source));
         await using var app = builder.Build();

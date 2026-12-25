@@ -32,12 +32,7 @@ internal static class ObservationAuthorizationChecks
         services.AddSingleton<SessionValidityService>();
         services.AddAuthorization(options =>
         {
-            RelaxKonOS.Server.Startup.AuthenticationServiceRegistration.AddDockerObservationPolicy(options, (_, _) => true);
-            RelaxKonOS.Server.Startup.AuthenticationServiceRegistration.AddFirewallObservationPolicy(options);
-            RelaxKonOS.Server.Startup.AuthenticationServiceRegistration.AddTunnelPolicies(options);
-            RelaxKonOS.Server.Startup.AuthenticationServiceRegistration.AddDatabasePolicies(options);
-            RelaxKonOS.Server.Startup.AuthenticationServiceRegistration.AddSquidObservationPolicy(options);
-            RelaxKonOS.Server.Startup.AuthenticationServiceRegistration.AddTailscaleObservationPolicy(options);
+            RelaxKonOS.Server.Startup.AuthenticationServiceRegistration.AddWorkspacePolicies(options, (_, _) => true);
             options.AddPolicy(RuntimeCatalogEndpoints.ReadPolicy, p => p.RequireClaim("role", "observer"));
             foreach (var policy in new[] { FileAuthorizationPolicies.Read, FileAuthorizationPolicies.List })
                 options.AddPolicy(policy, p => p.RequireClaim(RelaxKonOsAuthSchemes.ScopeClaim, FileAuthorizationPolicies.ScopeForPolicy(policy)));

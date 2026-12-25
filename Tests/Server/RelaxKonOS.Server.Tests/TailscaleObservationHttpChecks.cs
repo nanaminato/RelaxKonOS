@@ -118,7 +118,7 @@ internal sealed class TailscaleObservationHttpChecks : IPrivilegedOperationTrans
         builder.Logging.ClearProviders();
         builder.WebHost.UseUrls("http://127.0.0.1:0");
         builder.Services.AddAuthentication("test").AddScheme<AuthenticationSchemeOptions, ProgressTestAuthentication>("test", _ => { });
-        builder.Services.AddAuthorization(AuthenticationServiceRegistration.AddTailscaleObservationPolicy);
+        builder.Services.AddAuthorization(options => AuthenticationServiceRegistration.AddWorkspacePolicies(options, (_, _) => true));
         builder.Services.AddSingleton(scopes);
         builder.Services.AddSingleton<TimeProvider>(TimeProvider.System);
         builder.Services.AddSingleton<IHostElevationSessionStore>(host);

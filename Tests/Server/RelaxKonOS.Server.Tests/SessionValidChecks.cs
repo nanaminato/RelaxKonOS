@@ -1,4 +1,8 @@
 using System.Security.Claims;
+using Microsoft.AspNetCore.Authorization;
+using RelaxKonOS.Server.Endpoints;
+using RelaxKonOS.Server.Observations;
+using RelaxKonOS.Server.Startup;
 using System.Text.Json;
 using RelaxKonOS.Protocol.Privileged;
 using RelaxKonOS.Protocol.Registry;
@@ -89,18 +93,47 @@ internal static class SessionValidChecks
         workspace.ControllerGrantedAt = login.AuthenticatedAt;
         workspace.ControllerLeaseExpiresAt = login.AuthenticatedAt.AddMinutes(5);
         workspaces.Update(workspace);
+        var policies = new ServiceCollection();
+        policies.AddLogging();
+        policies.AddAuthorization(options => AuthenticationServiceRegistration.AddWorkspacePolicies(options, validity.HasWorkspaceAccess));
+        using var auth = policies.BuildServiceProvider();
+        var authorize = auth.GetRequiredService<IAuthorizationService>();
+        string[] reads = [ObservationPolicy.Docker.ReadPolicy, ObservationPolicy.Firewall.ReadPolicy,
+            ObservationPolicy.Tailscale.ReadPolicy, ObservationPolicy.Tunnels.ReadPolicy, ObservationPolicy.Databases.ReadPolicy,
+            ObservationPolicy.Smb.ReadPolicy, ObservationPolicy.Squid.ReadPolicy, RuntimeCatalogEndpoints.ReadPolicy,
+            ApplicationDeploymentEndpoints.ReadPolicy, "EventsRead"];
+        string[] writes = [DockerInventoryEndpoints.ManagePolicy, FirewallObservationEndpoints.ManagePolicy,
+            TailscaleObservationEndpoints.ManagePolicy, "TunnelsManage", "DatabasesManage", "FileServicesManage", "ProxyManage",
+            "ProxyDangerous", "ProxyServerExport", RuntimeCatalogEndpoints.ManagePolicy, ApplicationDeploymentEndpoints.ManagePolicy,
+            "EventsManage", "EventsCriticalSuppress"];
+        void VerifyPolicies(string claim, string role, bool read, bool write)
+        {
+            var actor = new ClaimsIdentity(subject);
+            actor.AddClaim(new Claim(claim, role));
+            foreach (var name in reads.Concat(writes))
+            {
+                var allowed = authorize.AuthorizeAsync(new ClaimsPrincipal(actor), null, name).GetAwaiter().GetResult().Succeeded;
+                if (allowed != (reads.Contains(name) ? read : write)) throw new Exception($"Stale workspace role for {name}");
+            }
+        }
+        VerifyPolicies("role", "controller", true, true);
+        VerifyPolicies(ClaimTypes.Role, "observer", true, false);
+        VerifyPolicies("app_id", "controller", false, false);
         Verify(validity.HasWorkspaceAccess(controller, true), "current device holds a live grant");
         workspace.ControllerDeviceId = Guid.NewGuid();
         workspaces.Update(workspace);
+        VerifyPolicies("role", "controller", true, false);
         Verify(!validity.HasWorkspaceAccess(controller, true) && validity.HasWorkspaceAccess(controller, false),
             "handed-over device can still observe but cannot control");
         workspace.ControllerDeviceId = login.DeviceId;
         workspace.ControllerGrantedAt = login.AuthenticatedAt.AddSeconds(-1);
         workspaces.Update(workspace);
+        VerifyPolicies(ClaimTypes.Role, "controller", true, false);
         Verify(!validity.HasWorkspaceAccess(controller, true), "same device must match the granted session");
         workspace.ControllerGrantedAt = login.AuthenticatedAt;
         workspace.ControllerLeaseExpiresAt = DateTimeOffset.UtcNow;
         workspaces.Update(workspace);
+        VerifyPolicies("role", "controller", true, false);
         Verify(!validity.HasWorkspaceAccess(controller, true), "expired workspace controller lease");
         // Real access tokens also carry their original authentication time.
         ((ClaimsIdentity)principal.Identity!).AddClaim(new("auth_time", DateTimeOffset.UtcNow.ToUnixTimeSeconds().ToString()));
@@ -111,6 +144,8 @@ internal static class SessionValidChecks
         Verify(checkedStore.IsGranted(principal, other, target), "persisted live session can reuse verification");
         login.Status = RelaxKonOS.Protocol.Workspace.SessionStatus.Expired;
         sessions.Update(login);
+        VerifyPolicies("role", "controller", false, false);
+        VerifyPolicies("role", "observer", false, false);
         Verify(!validity.HasWorkspaceAccess(controller, false), "expired sessions lose observation access");
         Verify(!checkedStore.IsGranted(principal, other, target) && !checkedStore.IsGranted(principal, original, "host/processes"),
             "persisted session revocation blocks remembered and scoped authorization");

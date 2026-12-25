@@ -305,7 +305,7 @@ webBuilder.Logging.ClearProviders();
 webBuilder.Host.UseDefaultServiceProvider(options => { options.ValidateScopes = true; options.ValidateOnBuild = true; });
 webBuilder.WebHost.UseUrls("http://127.0.0.1:0");
 webBuilder.Services.AddAuthentication("test").AddScheme<Microsoft.AspNetCore.Authentication.AuthenticationSchemeOptions, TestAuthenticationHandler>("test", _ => { });
-webBuilder.Services.AddAuthorization(AuthenticationServiceRegistration.AddTailscaleObservationPolicy);
+webBuilder.Services.AddAuthorization(options => AuthenticationServiceRegistration.AddWorkspacePolicies(options, (_, _) => true));
 var accounts = new InMemoryUserRepository();
 accounts.Add(new() { Id = Guid.Parse("b192be55-f4ea-4277-9b98-5c95b3be23af"), SecurityVersion = 1 });
 webBuilder.Services.AddSingleton<IUserRepository>(accounts);

@@ -1,4 +1,8 @@
 using System.Net;
+using System.Security.Claims;
+using Microsoft.AspNetCore.Authorization;
+using RelaxKonOS.Server.Endpoints;
+using RelaxKonOS.Server.Observations;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -191,7 +195,7 @@ internal static class AuthenticationServiceRegistration
                 };
             });
         builder.Services.AddOptions<Microsoft.AspNetCore.Authorization.AuthorizationOptions>()
-            .Configure<SessionValidityService>((options, validity) => AddDockerObservationPolicy(options, validity.HasWorkspaceAccess));
+            .Configure<SessionValidityService>((options, validity) => AddWorkspacePolicies(options, validity.HasWorkspaceAccess));
         builder.Services.AddAuthorization(options =>
         {
             options.AddPolicy("WindowsOwnerDeviceBootstrap", policy => policy
@@ -213,119 +217,45 @@ internal static class AuthenticationServiceRegistration
                         !context.User.HasClaim(RelaxKonOsAuthSchemes.TokenTypeClaim, RelaxKonOsAuthSchemes.FileCapabilityTokenType)
                         || context.User.HasClaim(RelaxKonOsAuthSchemes.ScopeClaim, requiredScope)));
             }
-            AddTunnelPolicies(options);
-            AddDatabasePolicies(options);
-            AddEventAlertPolicies(options);
-            AddFirewallObservationPolicy(options);
-            AddTailscaleObservationPolicy(options);
-            AddSquidObservationPolicy(options);
-            options.AddPolicy(RelaxKonOS.Server.Endpoints.RuntimeCatalogEndpoints.ReadPolicy, policy =>
-                policy.RequireAuthenticatedUser().RequireAssertion(context =>
-                    context.User.HasClaim("role", "controller") || context.User.HasClaim("role", "observer")
-                    || context.User.HasClaim(System.Security.Claims.ClaimTypes.Role, "controller")
-                    || context.User.HasClaim(System.Security.Claims.ClaimTypes.Role, "observer")));
-            options.AddPolicy(RelaxKonOS.Server.Endpoints.RuntimeCatalogEndpoints.ManagePolicy, policy =>
-                policy.RequireAuthenticatedUser().RequireAssertion(context =>
-                    context.User.HasClaim("role", "controller")
-                    || context.User.HasClaim(System.Security.Claims.ClaimTypes.Role, "controller")));
             options.AddPolicy(RelaxKonOS.Server.Endpoints.ServerModuleManagementEndpoints.ManagePolicy, policy =>
                 policy.RequireAuthenticatedUser().RequireAssertion(context =>
                     RelaxKonOS.Server.Endpoints.ServerModuleManagementEndpoints.CanManage(context.User)));
-            options.AddPolicy("ProxyServerExport", policy => policy.RequireAuthenticatedUser().RequireAssertion(context =>
-                context.User.HasClaim("role", "controller") || context.User.HasClaim(System.Security.Claims.ClaimTypes.Role, "controller")));
-            AddSquidManagementPolicy(options);
-            options.AddPolicy("ProxyDangerous", policy => policy.RequireAuthenticatedUser().RequireAssertion(context =>
-                context.User.HasClaim("role", "controller") || context.User.HasClaim(System.Security.Claims.ClaimTypes.Role, "controller")));
-            options.AddPolicy("FileServicesRead", policy => policy.RequireAuthenticatedUser().RequireAssertion(context =>
-                context.User.HasClaim("role", "controller") || context.User.HasClaim("role", "observer")
-                || context.User.HasClaim(System.Security.Claims.ClaimTypes.Role, "controller") || context.User.HasClaim(System.Security.Claims.ClaimTypes.Role, "observer")));
-            options.AddPolicy("FileServicesManage", policy => policy.RequireAuthenticatedUser().RequireAssertion(context =>
-                context.User.HasClaim("role", "controller") || context.User.HasClaim(System.Security.Claims.ClaimTypes.Role, "controller")));
-            // Containerised application deployment follows the same role boundary as the other host-mutating
-            // features: an observer may read, and only a controller may change a running workload.
-            options.AddPolicy(RelaxKonOS.Server.Endpoints.ApplicationDeploymentEndpoints.ReadPolicy, policy =>
-                policy.RequireAuthenticatedUser().RequireAssertion(context =>
-                    context.User.HasClaim("role", "controller") || context.User.HasClaim("role", "observer")
-                    || context.User.HasClaim(System.Security.Claims.ClaimTypes.Role, "controller")
-                    || context.User.HasClaim(System.Security.Claims.ClaimTypes.Role, "observer")));
-            options.AddPolicy(RelaxKonOS.Server.Endpoints.ApplicationDeploymentEndpoints.ManagePolicy, policy =>
-                policy.RequireAuthenticatedUser().RequireAssertion(context =>
-                    context.User.HasClaim("role", "controller") || context.User.HasClaim(System.Security.Claims.ClaimTypes.Role, "controller")));
         });
         return forwardedHeaders;
     }
 
-    internal static void AddSquidManagementPolicy(Microsoft.AspNetCore.Authorization.AuthorizationOptions options)
+    // A token grants an upper bound. A refreshed role, another device taking control, logout or
+    // a new login on the same device can all invalidate access before the JWT expires.
+    internal static void AddWorkspacePolicies(AuthorizationOptions options, Func<ClaimsPrincipal, bool, bool> hasWorkspaceAccess)
     {
-        options.AddPolicy("ProxyManage", policy => policy.RequireAuthenticatedUser().RequireAssertion(context =>
-                context.User.HasClaim("role", "controller") || context.User.HasClaim(System.Security.Claims.ClaimTypes.Role, "controller")));
-    }
+        void Register(string name, bool control) =>
+            options.AddPolicy(name, policy => policy.RequireAuthenticatedUser().RequireAssertion(context =>
+                context.User.Claims.Any(claim => claim.Type is "role" or ClaimTypes.Role &&
+                    (claim.Value == "controller" || !control && claim.Value == "observer"))
+                && hasWorkspaceAccess(context.User, control)));
 
-    internal static void AddSquidObservationPolicy(Microsoft.AspNetCore.Authorization.AuthorizationOptions options)
-    {
-        options.AddPolicy(RelaxKonOS.Server.Observations.ObservationPolicy.Squid.ReadPolicy, policy => policy.RequireAuthenticatedUser().RequireAssertion(context =>
-                context.User.HasClaim("role", "controller") || context.User.HasClaim("role", "observer")
-                || context.User.HasClaim(System.Security.Claims.ClaimTypes.Role, "controller") || context.User.HasClaim(System.Security.Claims.ClaimTypes.Role, "observer")));
-    }
-
-    internal static void AddTailscaleObservationPolicy(Microsoft.AspNetCore.Authorization.AuthorizationOptions options)
-    {
-        options.AddPolicy(RelaxKonOS.Server.Observations.ObservationPolicy.Tailscale.ReadPolicy, policy =>
-            policy.RequireAuthenticatedUser().RequireAssertion(context => context.User.Claims.Any(c =>
-                (c.Type is "role" or System.Security.Claims.ClaimTypes.Role) && (c.Value is "observer" or "controller"))));
-    }
-
-    internal static void AddFirewallObservationPolicy(Microsoft.AspNetCore.Authorization.AuthorizationOptions options)
-    {
-        options.AddPolicy(RelaxKonOS.Server.Endpoints.FirewallObservationEndpoints.ManagePolicy, policy =>
-            policy.RequireAuthenticatedUser().RequireAssertion(context => context.User.HasClaim("role", "controller")
-                || context.User.HasClaim(System.Security.Claims.ClaimTypes.Role, "controller")));
-        options.AddPolicy(RelaxKonOS.Server.Observations.ObservationPolicy.Firewall.ReadPolicy, policy =>
-            policy.RequireAuthenticatedUser().RequireAssertion(context => context.User.Claims.Any(c =>
-                (c.Type is "role" or System.Security.Claims.ClaimTypes.Role) && (c.Value is "observer" or "controller"))));
-    }
-
-    internal static void AddDockerObservationPolicy(Microsoft.AspNetCore.Authorization.AuthorizationOptions options,
-        Func<System.Security.Claims.ClaimsPrincipal, bool, bool> hasWorkspaceAccess)
-    {
-        options.AddPolicy(RelaxKonOS.Server.Endpoints.DockerInventoryEndpoints.ManagePolicy, policy =>
-            policy.RequireAuthenticatedUser().RequireAssertion(context => (context.User.HasClaim("role", "controller")
-                || context.User.HasClaim(System.Security.Claims.ClaimTypes.Role, "controller")) && hasWorkspaceAccess(context.User, true)));
-        options.AddPolicy(RelaxKonOS.Server.Observations.ObservationPolicy.Docker.ReadPolicy, policy =>
-            policy.RequireAuthenticatedUser().RequireAssertion(context =>
-                (context.User.HasClaim("role", "controller") || context.User.HasClaim("role", "observer")
-                || context.User.HasClaim(System.Security.Claims.ClaimTypes.Role, "controller")
-                || context.User.HasClaim(System.Security.Claims.ClaimTypes.Role, "observer")) && hasWorkspaceAccess(context.User, false)));
-    }
-
-    internal static void AddEventAlertPolicies(Microsoft.AspNetCore.Authorization.AuthorizationOptions options)
-    {
-        options.AddPolicy("EventsRead", policy => policy.RequireAuthenticatedUser().RequireAssertion(context =>
-            context.User.HasClaim("role", "controller") || context.User.HasClaim("role", "observer")
-            || context.User.HasClaim(System.Security.Claims.ClaimTypes.Role, "controller") || context.User.HasClaim(System.Security.Claims.ClaimTypes.Role, "observer")));
-        options.AddPolicy("EventsManage", policy => policy.RequireAuthenticatedUser().RequireAssertion(context =>
-            context.User.HasClaim("role", "controller") || context.User.HasClaim(System.Security.Claims.ClaimTypes.Role, "controller")));
-        options.AddPolicy("EventsCriticalSuppress", policy => policy.RequireAuthenticatedUser().RequireAssertion(context =>
-            context.User.HasClaim("role", "controller") || context.User.HasClaim(System.Security.Claims.ClaimTypes.Role, "controller")));
-    }
-
-    internal static void AddTunnelPolicies(Microsoft.AspNetCore.Authorization.AuthorizationOptions options)
-    {
-        // JwtBearer may map the standard role claim to ClaimTypes.Role depending on the host's
-        // inbound-claim mapping setting. Accept either representation, but never a client app id.
-        options.AddPolicy("TunnelsRead", policy => policy.RequireAuthenticatedUser().RequireAssertion(context =>
-            context.User.HasClaim("role", "controller") || context.User.HasClaim("role", "observer")
-            || context.User.HasClaim(System.Security.Claims.ClaimTypes.Role, "controller") || context.User.HasClaim(System.Security.Claims.ClaimTypes.Role, "observer")));
-        options.AddPolicy("TunnelsManage", policy => policy.RequireAuthenticatedUser().RequireAssertion(context =>
-            context.User.HasClaim("role", "controller") || context.User.HasClaim(System.Security.Claims.ClaimTypes.Role, "controller")));
-    }
-
-    internal static void AddDatabasePolicies(Microsoft.AspNetCore.Authorization.AuthorizationOptions options)
-    {
-        options.AddPolicy("DatabasesRead", policy => policy.RequireAuthenticatedUser().RequireAssertion(context =>
-            context.User.HasClaim("role", "controller") || context.User.HasClaim("role", "observer")
-            || context.User.HasClaim(System.Security.Claims.ClaimTypes.Role, "controller") || context.User.HasClaim(System.Security.Claims.ClaimTypes.Role, "observer")));
-        options.AddPolicy("DatabasesManage", policy => policy.RequireAuthenticatedUser().RequireAssertion(context =>
-            context.User.HasClaim("role", "controller") || context.User.HasClaim(System.Security.Claims.ClaimTypes.Role, "controller")));
+        Register(ObservationPolicy.Docker.ReadPolicy, false);
+        Register(DockerInventoryEndpoints.ManagePolicy, true);
+        Register(ObservationPolicy.Firewall.ReadPolicy, false);
+        Register(FirewallObservationEndpoints.ManagePolicy, true);
+        Register(ObservationPolicy.Tailscale.ReadPolicy, false);
+        Register(TailscaleObservationEndpoints.ManagePolicy, true);
+        Register(ObservationPolicy.Tunnels.ReadPolicy, false);
+        Register("TunnelsManage", true);
+        Register(ObservationPolicy.Databases.ReadPolicy, false);
+        Register("DatabasesManage", true);
+        Register(ObservationPolicy.Smb.ReadPolicy, false);
+        Register("FileServicesManage", true);
+        Register(ObservationPolicy.Squid.ReadPolicy, false);
+        Register("ProxyManage", true);
+        Register("ProxyDangerous", true);
+        Register("ProxyServerExport", true);
+        Register(RuntimeCatalogEndpoints.ReadPolicy, false);
+        Register(RuntimeCatalogEndpoints.ManagePolicy, true);
+        Register(ApplicationDeploymentEndpoints.ReadPolicy, false);
+        Register(ApplicationDeploymentEndpoints.ManagePolicy, true);
+        Register("EventsRead", false);
+        Register("EventsManage", true);
+        Register("EventsCriticalSuppress", true);
     }
 }

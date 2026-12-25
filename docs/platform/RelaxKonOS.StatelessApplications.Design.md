@@ -48,6 +48,7 @@ flowchart LR
 ### 2.1 服务端 `ObservationScope` 与统一观察契约
 
 - **`ObservationScope`**：仅由服务端内部创建，绑定 `HostId`、`ActorId`、`EffectiveUser`、`AuthorizationScope`、`SessionGeneration`、`ProviderId`；客户端不可覆盖身份、权限或任意扫描根。
+- **工作区当前授权**。具名的 Docker、防火墙、Tailscale、隧道、数据库、SMB、代理、运行时、应用部署及事件告警策略通过 AddWorkspacePolicies 注册。读取要求活动会话、账号安全版本、工作区归属与设备身份一致。管理动作另核对控制端令牌、当前控制设备、签发对应的登录时刻和租约有效期。接管后旧设备仍可在会话内读取已授权的投影，不能凭旧角色管理。Tailscale 对端明细还要核对当前控制权及提权。会话注销或 Core 重启后，具名策略拒绝旧会话。单独使用认证或文件能力的入口遵循各自契约。
 - **统一返回模型**：
   - `Observation<TItem>`：包含 `Outcome`（`Complete` / `Partial` / `Unavailable` / `Unsupported`）、`Items`、`Sources`、`ObservedAtUtc`。
   - `ObservedResource<T>`：包含 `ProviderId`、`ResourceKey`、`Origin`、`Revision`、`Value`、`Actions`。

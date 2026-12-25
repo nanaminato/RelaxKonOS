@@ -121,7 +121,7 @@ internal static class EventAlertChecks
         builder.WebHost.UseUrls("http://127.0.0.1:0");
         builder.Services.AddAuthentication("test").AddScheme<AuthenticationSchemeOptions, ProgressTestAuthentication>("test", _ => { });
         builder.Services.AddDataProtection().UseEphemeralDataProtectionProvider();
-        builder.Services.AddAuthorization(AuthenticationServiceRegistration.AddEventAlertPolicies);
+        builder.Services.AddAuthorization(options => AuthenticationServiceRegistration.AddWorkspacePolicies(options, (_, _) => true));
         var sanitizer = new ObservabilitySanitizer(new ObservabilityOptions());
         var options = new EventAlertsOptions { DatabasePath = "event-alerts-http.db" };
         var store = new EventAlertStore(builder.Environment, options, sanitizer);

@@ -34,7 +34,7 @@ internal static class FirewallObservationHttpChecks
         builder.Logging.ClearProviders();
         builder.WebHost.UseUrls("http://127.0.0.1:0");
         builder.Services.AddAuthentication("test").AddScheme<AuthenticationSchemeOptions, ProgressTestAuthentication>("test", _ => { });
-        builder.Services.AddAuthorization(AuthenticationServiceRegistration.AddFirewallObservationPolicy);
+        builder.Services.AddAuthorization(options => AuthenticationServiceRegistration.AddWorkspacePolicies(options, (_, _) => true));
         builder.Services.AddSingleton(factory);
         builder.Services.AddSingleton<TimeProvider>(TimeProvider.System);
         var executor = new FirewallDeploymentChecks.Host<VerifiedFirewallChange>();

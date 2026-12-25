@@ -25,7 +25,7 @@ internal static class FrpcHttpChecks
         builder.Logging.ClearProviders();
         builder.WebHost.UseUrls("http://127.0.0.1:0");
         builder.Services.AddAuthentication("test").AddScheme<AuthenticationSchemeOptions, ProgressTestAuthentication>("test", _ => { });
-        builder.Services.AddAuthorization(AuthenticationServiceRegistration.AddTunnelPolicies);
+        builder.Services.AddAuthorization(options => AuthenticationServiceRegistration.AddWorkspacePolicies(options, (_, _) => true));
         builder.Services.AddSingleton(scopes);
         builder.Services.AddSingleton(new FrpcObserver(new FrpcObservationChecks()));
         builder.Services.AddSingleton(TimeProvider.System);
