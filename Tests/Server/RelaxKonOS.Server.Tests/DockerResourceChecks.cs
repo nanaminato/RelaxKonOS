@@ -25,6 +25,16 @@ internal static class DockerResourceChecks
             beforeRename.DispatchPhase(rename, System.Net.HttpStatusCode.NoContent, beforeRename) == "reconcile" &&
             beforeRename.DispatchPhase(rename, System.Net.HttpStatusCode.NoContent, beforeRename with { Name = "occupied" }) == "verified",
             "Only a confirmed rename collision can release an unchanged target after an Engine conflict.");
+        var interrupted = new ContainerChangeRecord(Guid.NewGuid(), "owner", "target", "request",
+            beforeRename, rename, DateTimeOffset.UtcNow, "dispatching", null);
+        var acknowledged = interrupted with { Phase = "acknowledged" };
+        var renamed = beforeRename with { Name = "occupied" };
+        TestAssert.Assert(!interrupted.CanVerify(renamed) &&
+            !(interrupted with { Phase = "reconcile" }).CanVerify(renamed) &&
+            acknowledged is { Pending: true, Receipt: { Phase: "reconcile", Success: false } } &&
+            acknowledged.CanVerify(renamed) && !acknowledged.CanVerify(renamed with { Started = "other" }) &&
+            !acknowledged.CanVerify(beforeRename) && !acknowledged.CanVerify(null),
+            "Recovery requires a durable Engine acknowledgement and matching native postcondition.");
         var imageId = "sha256:" + new string('a', 64);
         TestAssert.Assert(DockerCliEngineService.IsImageId(imageId) && !DockerCliEngineService.IsImageId("sha256:" + new string('a', 63))
             && !DockerCliEngineService.IsImageId("sha256:" + new string('z', 64)) && !DockerCliEngineService.IsImageId("--force"), "Full image IDs must validate as current Engine identities.");

@@ -389,3 +389,10 @@ Ubuntu LinuxSystem `0.3.0-dev.stateless54`，SHA-256 `d71262fcf13d135aeb8ad40e48
 [登录态容器测试](../../Tests/Deployment/linux_system_authenticated.py) 使用 `--container-live`。请求把独立容器改为另一个带 Compose 标签的测试容器的名字。引擎拒绝，结果为 `refused`，两个容器的名称和状态未变。按号回查和重放结果一致。重新评审后改为未占用的名字成功，再次提交旧请求仍只返回拒绝回执。其余六种操作、旧路径拒绝、失效评审和专用资源清理通过。服务端九组回归通过。
 
 升级后另跑 15 组登录态读取、Guardian 心跳、旧路径退役与拒绝用例，Docker API 和 CLI 数量一致。宿主 UFW 为 inactive，SMB 未运行，均未执行在线变更。
+
+## 55 版引擎确认与最终回执分开恢复
+
+Ubuntu 隔离根目录使用 Linux x64 完整包 `0.3.0-dev.stateless55`，SHA-256 `74f302b4c22e4a32afa005a8daffd095e558bbd63dfb1e66f0e2b8d6f1f72573`。变更涉及 Core 端点和宿主加密记录。服务端 9 组回归通过。[隔离中断验证](../../Tests/Server/container-interruption-live.py) 分两次强停独立 Core。
+
+- 已收到引擎确认。仅在临时 SQLite 库用触发器拒绝最终结案写入，容器实际已暂停，提交返回 503。强停 Core 后撤销触发器，将暂停中的容器临时改名。重启后按号查询仍为 `reconcile`，清空仍被阻止。名称还原后重复提交不会结案，原设备回查才得到 `verified`，清空检查恢复通过。外部恢复运行后重放和查询都没有再次暂停。
+- 尚未收到确认。容器接收 TERM 并延迟退出时强停 Core。仍拒绝清空，重启不会因目标已退出而认定成功。再次启动该容器后原请求和新请求均未重复停止它。宿主各服务主进程保持，测试容器已清理。

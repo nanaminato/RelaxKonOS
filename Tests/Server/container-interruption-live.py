@@ -85,8 +85,8 @@ def launch():
     return process
 
 
-def review():
-    return api(route+'review', dict(containerId=cid, name=name, state='running', action='stop', force=False))
+def review(action='stop'):
+    return api(route+'review', dict(containerId=cid, name=name, state='running', action=action, force=False))
 
 
 def signals():
@@ -123,6 +123,38 @@ try:
                  "trap 'echo stopping; sleep 5; exit 0' TERM; echo ready; while :; do sleep .1; done")
     assert re.fullmatch('[0-9a-f]{64}', cid)
     assert docker('logs', cid) == 'ready'
+    # Interrupt only the terminal SQLite transition. The Engine acknowledgement must survive.
+    original = dict(confirmed=True, review=review('pause'))
+    operation = original['review']['operationId']
+    query = route+'operations/'+operation
+    with sqlite3.connect(data/'relaxkonos.db') as db:
+        db.execute("""CREATE TRIGGER block_terminal BEFORE UPDATE ON docker_container_operations
+                      WHEN NEW.pending=0 BEGIN SELECT RAISE(ABORT, 'fixture terminal write fault'); END""")
+    db.close()
+    api(route+'apply', original, expected=503)
+    assert docker('inspect', '--format', '{{.State.Status}}', cid) == 'paused'
+    check_pending()
+    core.kill()
+    core.wait(timeout=10)
+    with sqlite3.connect(data/'relaxkonos.db') as db:
+        db.execute('DROP TRIGGER block_terminal')
+    db.close()
+    assert purge_status() == 66
+    docker('rename', cid, name+'drift')
+    core = launch()
+    pending = api(query)
+    assert pending['operationId'] == operation and pending['phase'] == 'reconcile' and not pending['success']
+    assert api(route+'apply', original) == pending and purge_status() == 66
+    check_pending()
+    docker('rename', cid, name)
+    assert api(route+'apply', original) == pending
+    verified = api(query)
+    assert verified['operationId'] == operation and verified['phase'] == 'verified' and verified['success']
+    assert api(route+'apply', original) == verified and purge_status() == 0
+    assert docker('unpause', cid) == cid
+    assert api(query) == api(route+'apply', original) == verified
+    assert docker('inspect', '--format', '{{.State.Status}}', cid) == 'running'
+    print('PASS Engine acknowledgement survived final write failure, drift held lock, readback verified, no re-pause')
     original = dict(confirmed=True, review=review())
     operation = original['review']['operationId']
     with ThreadPoolExecutor(max_workers=1) as pool:

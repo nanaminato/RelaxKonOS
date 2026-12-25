@@ -4,6 +4,7 @@ using Microsoft.Data.Sqlite;
 using RelaxKonOS.Protocol.Docker;
 using RelaxKonOS.Server.Docker;
 using RelaxKonOS.Server.Observations;
+using RelaxKonOS.Server.Storage;
 
 namespace RelaxKonOS.Server.Endpoints;
 
@@ -48,6 +49,8 @@ internal static class ContainerChangeEndpoints
                 if (lookup is { } id)
                 {
                     var receipt = await journal.FindAsync(grant, id, ct);
+                    if (receipt?.Phase == "acknowledged")
+                        receipt = await VerifyAcknowledgedAsync(journal, grant, receipt, Current, clock, ct);
                     if (!await Current(ct)) return Results.Forbid();
                     return receipt == null ? Results.NotFound() : Results.Ok(receipt.Receipt);
                 }
@@ -71,7 +74,9 @@ internal static class ContainerChangeEndpoints
                 if (before.Revision != commit.Review.Revision || !ContainerSnapshot.Authorized(grant, commit.Review, Now()))
                     return Conflict();
                 var record = ContainerChangeRecord.Create(grant, commit.Review, before);
-                if (!await journal.SaveAsync(record, ct)) return DockerEndpoints.Problem("docker.engine_busy", 409);
+                using var lease = HostOperationLease.TryEnter("DockerContainer", record.OperationId);
+                if (lease == null || !await journal.SaveAsync(record, ct))
+                    return DockerEndpoints.Problem("docker.engine_busy", 409);
 
                 // Once reserved, finish recording the result even when the HTTP client disconnects.
                 var phase = "refused";
@@ -85,14 +90,22 @@ internal static class ContainerChangeEndpoints
                     {
                         phase = "reconcile";
                         var status = await engine.DispatchAsync(change, token);
+                        if (status == System.Net.HttpStatusCode.NoContent)
+                        {
+                            record = record with { Phase = "acknowledged" };
+                            if (!await journal.SaveAsync(record, CancellationToken.None)) return Conflict();
+                        }
                         if (status is System.Net.HttpStatusCode.NoContent or System.Net.HttpStatusCode.Conflict)
                             phase = before.DispatchPhase(change, status, await engine.InspectAsync(grant, change.ContainerId, token));
                     }
                 }
                 catch (Exception e) when (e is HttpRequestException or IOException or TimeoutException or OperationCanceledException
                     or DockerReadException or System.Text.Json.JsonException or UnauthorizedAccessException) { }
-                record = record with { Phase = phase, Finished = clock.GetUtcNow() };
-                if (!await journal.SaveAsync(record, CancellationToken.None)) return Conflict();
+                if (record.Phase != "acknowledged" || phase == "verified")
+                {
+                    record = record with { Phase = phase, Finished = clock.GetUtcNow() };
+                    if (!await journal.SaveAsync(record, CancellationToken.None)) return Conflict();
+                }
                 return await Current(ct) ? Results.Ok(record.Receipt) : Results.Forbid();
             }
             catch (UnauthorizedAccessException) { return Results.Forbid(); }
@@ -101,5 +114,32 @@ internal static class ContainerChangeEndpoints
             catch (Exception ex) when (ex is SqliteException or CryptographicException or InvalidDataException or HttpRequestException)
             { return DockerEndpoints.Problem("docker.operation_unavailable", 503); }
         }
+    }
+
+    // This path only reads the same local Engine. A 204 lost before its durable checkpoint
+    // cannot be inferred from the current state, even if another operator reached the target.
+    private static async Task<ContainerChangeRecord> VerifyAcknowledgedAsync(
+        ContainerChangeJournal journal, DockerReadGrant grant, ContainerChangeRecord prior,
+        Func<CancellationToken, Task<bool>> current, TimeProvider clock, CancellationToken ct)
+    {
+        using var lease = HostOperationLease.TryEnter("DockerContainer", prior.OperationId);
+        if (lease == null) return prior;
+        var record = await journal.FindAsync(grant, prior.OperationId, ct) ?? throw new InvalidDataException();
+        if (record.Phase != "acknowledged") return record;
+        if (!await current(ct)) throw new UnauthorizedAccessException();
+        try
+        {
+            using var engine = LocalDockerInventoryReader.Open(grant.Endpoint);
+            if (!record.CanVerify(await engine.InspectAsync(grant, record.Before.Id, ct))) return record;
+        }
+        catch (Exception ex) when (ex is HttpRequestException or IOException or TimeoutException or DockerReadException
+            or System.Text.Json.JsonException || ex is OperationCanceledException && !ct.IsCancellationRequested)
+        {
+            return record;
+        }
+        if (!await current(ct)) throw new UnauthorizedAccessException();
+        var verified = record with { Phase = "verified", Finished = clock.GetUtcNow() };
+        if (!await journal.SaveAsync(verified, ct)) throw new InvalidDataException();
+        return verified;
     }
 }

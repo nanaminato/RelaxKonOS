@@ -9,8 +9,11 @@ namespace RelaxKonOS.Server.Docker;
 internal sealed record ContainerChangeRecord(Guid OperationId, string Owner, string Target, string Request,
     ContainerSnapshot Before, DockerContainerChange Change, DateTimeOffset Created, string Phase, DateTimeOffset? Finished)
 {
-    internal bool Pending => Phase is "dispatching" or "reconcile";
-    internal DockerContainerReceipt Receipt => new(OperationId, Phase, Phase == "verified", Phase switch
+    internal bool Pending => Phase is "dispatching" or "reconcile" or "acknowledged";
+    // Engine acceptance is durable evidence, not a successful client receipt until native readback.
+    internal bool CanVerify(ContainerSnapshot? after) =>
+        Phase == "acknowledged" && Before.Matches(Change) && Before.Verified(Change, after);
+    internal DockerContainerReceipt Receipt => new(OperationId, Phase == "acknowledged" ? "reconcile" : Phase, Phase == "verified", Phase switch
     {
         "verified" => "",
         "refused" => "docker.resources.facts_changed",
@@ -57,7 +60,7 @@ internal sealed class ContainerChangeJournal(IConfiguration config, IHostEnviron
         if (row.GetString(0) != owner) throw new UnauthorizedAccessException();
         var record = JsonSerializer.Deserialize<ContainerChangeRecord>(Protector(id, owner).Unprotect((byte[])row[3]));
         if (record == null || record.OperationId != id || record.Owner != owner || record.Target != row.GetString(1) ||
-            record.Pending != row.GetBoolean(2) || record.Phase is not ("dispatching" or "reconcile" or "verified" or "refused"))
+            record.Pending != row.GetBoolean(2) || record.Phase is not ("dispatching" or "reconcile" or "acknowledged" or "verified" or "refused"))
             throw new InvalidDataException();
         return record;
     }
