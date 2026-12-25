@@ -6,8 +6,8 @@
 
 | 模式 | 发行包与环境 | 已复核 | 未覆盖 |
 | --- | --- | --- | --- |
-| LinuxSystem | Ubuntu 26.04，Linux x64 06、50、53、55、56、58、59 | 已清空 p5accept，三次重装健康。核对错误 ID、保留依赖 Guardian、嵌套组件及未决事务均在停服前拒绝。保留重装四项身份值一致，清空重装四项均改变。第三方服务状态及主进程连续 | 宿主未选第三方组件。44 版在私有 systemd 中选择移除 FRP 并核对保留与重试，未重启整机 |
-| LinuxUser | Ubuntu 26.04，Linux x64 02 至 05、08 至 15、53、55 | 02 和 15 关闭 Guardian，03 至 05 开启。保留重装沿用身份与密钥，显式清空后重装得到新身份。未确认、嵌套组件、未决事务、保留内置执行器与未交接负载均在停服前拒绝 | 仅支持用户目录内平台卸载，不接管系统组件。14 和 55 已验证同版本独立 Guardian 保留与接回，跨版本和整机重启待测 |
+| LinuxSystem | Ubuntu 26.04，Linux x64 06、50、53、55、56、58、59、62、64、65、76、77 | 已清空 p5accept，三次重装健康。核对错误 ID、保留依赖 Guardian、嵌套组件及未决事务均在停服前拒绝。保留重装四项身份值一致，清空重装四项均改变。第三方服务状态及主进程连续 | 宿主未选第三方组件。44 版在私有 systemd 中选择移除 FRP 并核对保留与重试，未重启整机 |
+| LinuxUser | Ubuntu 26.04，Linux x64 02 至 05、08 至 15、53、55、62、65、77 | 02 和 15 关闭 Guardian，03 至 05 开启。保留重装沿用身份与密钥，显式清空后重装得到新身份。未确认、嵌套组件、未决事务、保留内置执行器与未交接负载均在停服前拒绝 | 仅支持用户目录内平台卸载，不接管系统组件。14、55、62 和 77 已验证同版本独立 Guardian 保留与接回，跨版本和整机重启待测 |
 | WindowsSystem | Windows 11 Home VMware，Windows x64 04、14、21、22、24 | LocalService Server、Guardian、专属特权服务通过健康检查。拒绝未确认清空、未决事务和保留依赖程序目录的 Guardian。保留重装及清空重装通过 | 24 版验证显式选择 Mihomo 时的拒绝、修复重试与回执。未删除真实第三方组件 |
 | WindowsUser | 同一虚拟机，全新普通权限交互会话，Windows x64 04 | 用户确认专属 Helper 的 UAC。启动项、服务、健康检查、两项停服前拒绝、保留重装和清空重装通过。此模式不提供 Guardian | 未选第三方组件，未验证跨账号提权 |
 
@@ -535,3 +535,11 @@ Linux x64 完整包 0.3.0-dev.stateless76，SHA-256 为 31e515b872fc9d98eed4f8df
 | RelaxKonOS.Server.dll | 36d2d63924f3908195e5f50518091b5d54acd9d387624e4f08ec97e32b1bd89d |
 | RelaxKonOS.Client.dll | 49df067d1f6a10fcbaa8585bb8d7226418b4585d875b05c03d050d534af1a1e9 |
 | RelaxKonOS.Installation.Tests.dll | e45db4e2d9ad6a7ba8de690e4ca098f6b82a534033c6174da9d99927f86d9557 |
+
+## 77 版工作区接管、注销和个人版恢复
+
+Linux x64 完整包 0.3.0-dev.stateless77，SHA-256 为 096faa7d62c2472337f523d852fbfae038ecf6a1ea0fd6b15c096ca5e31b54e1。授权策略由 Core 注册，因此系统版和个人版均使用整包。Windows 本地会话、观察、防火墙边界与中断恢复、Docker 观察、Tailscale 专项及独立套件、ServerModules 通过。
+
+- Ubuntu 私有系统版复验组件中心七步变更 94 项、重启只读观察 28 项。常驻系统版从 76 升至 77，清空预检、服务健康、订阅定时器及独立到期进程通过。Nginx、Squid、Docker 主进程未变。登录复验 15 组接口，防火墙仍停用、SMB 共享仍不可观察、MySQL 未提供连接凭据。
+- [系统版双设备脚本](../../Tests/Deployment/linux_system_authenticated.py) 使用 --docker-handover。接管后原控制端仍可读取 Docker 清单、防火墙规则和策略、Tailscale 状态、Squid 状态、隧道实例、SMB 状态、MySQL 实例、告警、应用部署目录与 sing-box 组件观察。原令牌和刷新后的观察者均被拒绝执行 Docker 管理、防火墙评审及回执查询、Squid 管理回查。两个会话分别注销后，上述 11 个入口逐一返回 401 或 403。只覆盖这些端点及其具名授权策略，未向宿主防火墙写规则。
+- [个人版](../../Tests/Deployment/linux_user_stateless_acceptance.sh) 启用 Guardian、--authenticated 和发行包启动器，四次 PAM 登录通过。核验停服期间心跳、告警去重和恢复、保留与清空后复用同一子进程、启动器同号重放、未决卸载阻断。清空后旧令牌与工作区被拒绝，偏好与注册表重置，原文件和仓库仍可打开。外部密钥恢复书签和禁用的 Guardian 定义，显式启动通过。

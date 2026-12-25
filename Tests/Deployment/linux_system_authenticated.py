@@ -105,6 +105,23 @@ if sys.argv[3:] == ["--docker-handover"]:
     api(creation+"review", expected=401, method="POST")
     api("docker/volume-changes/review", expected=401, method="POST")
     api("docker/image-removals/review", expected=401, method="POST")
+    # The stale controller token is still a valid access token. Require live workspace
+    # state for native reads. Use the component observation, which cannot initialize a runtime.
+    observations = ("docker/inventory", "firewall/rules", "firewall/policy", "tailscale/status",
+                    "gateway-proxy/squid/native/status", "tunnels/instances", "file-services/smb/status",
+                    "databases/mysql/instances", "event-alerts/alerts", "application-deployments/catalog",
+                    "components/sing-box/state")
+
+    def denied_control():
+        api("firewall/rules/preview", method="POST", expected=403)
+        api("firewall/policy/preview", method="POST", expected=403)
+        api("firewall/operations/" + str(uuid.uuid4()), expected=403)
+        api(squid_listener + "receipt", squid_unknown, 403)
+
+    def revoked():
+        for route in observations:
+            api(route, expected=(401, 403))
+
     first = sign_in("System acceptance observer")
     outstanding = {"first": first}
     try:
@@ -115,7 +132,10 @@ if sys.argv[3:] == ["--docker-handover"]:
         outstanding["second"] = second
         del password
         token = first["accessToken"]
-        api("docker/inventory")
+        denied_control()
+        for route in observations:
+            api(route)
+        print("PASS previous controller retained scoped observations across", len(observations), "routes")
         api(invalid_action, expected=403, method="POST")
         api(network_path+"review", expected=403, method="POST")
         api(network_path+"apply", expected=403, method="POST")
@@ -137,6 +157,7 @@ if sys.argv[3:] == ["--docker-handover"]:
         observer = api("auth/refresh", dict(refreshToken=first["refreshToken"]))["tokens"]
         outstanding["first"] = observer
         token = observer["accessToken"]
+        denied_control()
         api("docker/inventory")
         api(invalid_action, expected=403, method="POST")
         api(network_path+"review", expected=403, method="POST")
@@ -154,7 +175,7 @@ if sys.argv[3:] == ["--docker-handover"]:
         api("docker/proxy", expected=403)
         api("auth/logout", dict(refreshToken=observer["refreshToken"]), expected=204)
         del outstanding["first"]
-        api("docker/inventory", expected=(401, 403))
+        revoked()
         print("PASS refreshed observer restricted and logout revoked native observation")
         token = second["accessToken"]
         api(operation, expected=404)
@@ -165,6 +186,8 @@ if sys.argv[3:] == ["--docker-handover"]:
         api("docker/containers/" + missing, expected=404)
         api("auth/logout", dict(refreshToken=second["refreshToken"]), expected=204)
         del outstanding["second"]
+        revoked()
+        print("PASS logout of both sessions revoked", len(observations), "observation routes")
         api("docker/containers/" + missing, expected=(401, 403))
         print("PASS active controller reached Docker inspect, logout revoked management")
     finally:
