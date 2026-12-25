@@ -25,10 +25,33 @@ internal static class EventAlertChecks
             builder.WebHost.UseUrls("http://127.0.0.1:0");
             await using var app = builder.Build();
             var ready = false;
-            app.MapGet("/healthz", () => Microsoft.AspNetCore.Http.Results.StatusCode(Volatile.Read(ref ready) ? 200 : 503));
+            var probes = 0;
+            app.MapGet("/healthz", () =>
+            {
+                Interlocked.Increment(ref probes);
+                return Microsoft.AspNetCore.Http.Results.StatusCode(Volatile.Read(ref ready) ? 200 : 503);
+            });
             await app.StartAsync();
             var options = new RelaxKonOS.Guardian.Agent.GuardianAgentOptions("unused", "unused", root.FullName, false,
                 new("rk-absent-" + Guid.NewGuid().ToString("N"), app.Urls.Single() + "/healthz", 1, 2, 2));
+            var binding = Path.Combine(root.FullName, "server-monitor.enabled");
+            var content = $"{options.ProtectedServerMonitor.ServiceName}\n{options.ProtectedServerMonitor.HealthUrl}\n";
+            if (OperatingSystem.IsWindows())
+            {
+                File.WriteAllText(binding, content + "wrong");
+                using var rejected = ProtectedServerMonitor.OpenWindowsBinding(options);
+                TestAssert.Assert(rejected == null, "Mismatched monitor binding was accepted.");
+                File.WriteAllText(binding, content);
+                using (var acquired = ProtectedServerMonitor.OpenWindowsBinding(options))
+                {
+                    TestAssert.Assert(acquired != null, "Correct monitor binding was not acquired.");
+                    var refused = false;
+                    try { File.Delete(binding); }
+                    catch (IOException) { refused = true; }
+                    TestAssert.Assert(refused, "An in-flight restart lost its binding.");
+                }
+                File.Delete(binding);
+            }
             var monitor = new ProtectedServerMonitor(options,
                 Microsoft.Extensions.Logging.Abstractions.NullLogger<ProtectedServerMonitor>.Instance);
             var journal = new GuardianEventJournal(root.FullName);
@@ -50,6 +73,13 @@ internal static class EventAlertChecks
                     cursor = await GuardianEventCollector.CommitAsync(store,
                         JsonSerializer.Deserialize<GuardianEventBatch>(wire, RelaxKonOsJsonOptions.Default)!, cursor, timeout.Token);
                 }
+                if (OperatingSystem.IsWindows())
+                {
+                    await Task.Delay(2500, timeout.Token);
+                    TestAssert.Assert(!run.IsCompleted && Volatile.Read(ref probes) == 0 && journal.Read(cursor).Items.Count == 0,
+                        "A detached Windows monitor probed Core or emitted a spurious incident.");
+                    File.WriteAllText(binding, content);
+                }
                 await Receive(false);
                 TestAssert.Assert((await store.ListAlertsAsync(10, null, null, null, default)).Items.Single() is
                     { Status: OperationalAlertStatus.Open, Type: "guardian.server_restart_failed" }, "Missing restart incident.");
@@ -58,6 +88,20 @@ internal static class EventAlertChecks
                 TestAssert.Assert((await store.ListAlertsAsync(10, null, null, null, default)).Items.Single() is
                     { OccurrenceCount: 1, Status: OperationalAlertStatus.Resolved } && journal.Read(cursor).Items.Count == 0,
                     "The healthy Server did not close the restart incident.");
+                if (OperatingSystem.IsWindows())
+                {
+                    while (true)
+                    {
+                        try { File.Delete(binding); break; }
+                        catch (IOException) { await Task.Delay(30, timeout.Token); }
+                    }
+                    var prior = Volatile.Read(ref probes);
+                    Volatile.Write(ref ready, false);
+                    await Task.Delay(2500, timeout.Token);
+                    TestAssert.Assert(prior == Volatile.Read(ref probes) && journal.Read(cursor).Items.Count == 0,
+                        "Revoked binding did not suspend Windows probes.");
+                    Console.WriteLine("PASS Windows monitor binding, in-flight exclusion, attach and detach.");
+                }
                 Console.WriteLine("PASS protected Server restart refusal, journal, 503 to 200 health transition and resolved incident.");
             }
             finally { timeout.Cancel(); await run; await app.StopAsync(); }

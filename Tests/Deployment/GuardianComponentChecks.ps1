@@ -84,3 +84,73 @@ if ($inherited.Guardian -isnot [bool] -or -not $inherited.Guardian) {
     throw 'An installation record must still supply the Guardian selection when the request omits it.'
 }
 Write-Output 'PASS: Guardian registration/removal follows selection; selections resolve to real booleans; failed configuration restores prior network and component choice.'
+
+# Exercise published monitor bindings with real file sharing but no service changes.
+foreach ($name in @('Disable-GuardianServerMonitor','Enable-GuardianServerMonitor')) {
+    $definition = $ast.Find({ param($entry)
+        $entry -is [Management.Automation.Language.FunctionDefinitionAst] -and $entry.Name -eq $name
+    }, $true)
+    if (-not $definition) { throw "Missing monitor binding function $name" }
+    . ([scriptblock]::Create($definition.Extent.Text))
+}
+$fixture = Join-Path ([IO.Path]::GetTempPath()) ('rk-guardian-binding-' + [guid]::NewGuid().ToString('N'))
+[IO.Directory]::CreateDirectory($fixture) | Out-Null
+$binding = Join-Path $fixture 'server-monitor.enabled'
+try {
+    Disable-GuardianServerMonitor $fixture
+    $rejected = $false
+    try { Enable-GuardianServerMonitor $fixture 'test' 'https://example.invalid:5000/healthz' } catch { $rejected = $true }
+    if (-not $rejected -or [IO.File]::Exists($binding)) { throw 'Unexpected monitor target accepted.' }
+    Enable-GuardianServerMonitor $fixture 'test' 'http://127.0.0.1:5000/healthz'
+    $expected = [Text.Encoding]::UTF8.GetBytes("test`nhttp://127.0.0.1:5000/healthz`n")
+    if ([Convert]::ToBase64String([IO.File]::ReadAllBytes($binding)) -ne [Convert]::ToBase64String($expected)) {
+        throw 'Unexpected binding bytes.'
+    }
+    $held = [IO.File]::Open($binding, 'Open', 'Read', 'Read')
+    try {
+        $blocked = $false
+        try { Disable-GuardianServerMonitor $fixture 0 } catch { $blocked = $_.Exception.Message -like '*Cannot suspend*' }
+        if (-not $blocked -or -not [IO.File]::Exists($binding)) { throw 'Active monitor was not protected.' }
+    } finally { $held.Dispose() }
+    Disable-GuardianServerMonitor $fixture
+    if ([IO.Directory]::GetFileSystemEntries($fixture).Length) { throw 'Unrevoked binding or temporary file remains.' }
+} finally {
+    [IO.File]::Delete($binding)
+    [IO.Directory]::Delete($fixture, $false)
+}
+Write-Output 'PASS Windows monitor binding exact bytes, target validation, in-flight block and revocation.'
+
+# Exercise the production write/replace sequence without changing host ACLs. Owner
+# checks are simulated here and are also required on the elevated acceptance host.
+& {
+    $source = $ast.Extent.Text
+    $start = $source.IndexOf('$agentStaging =')
+    $end = $source.IndexOf('# The Agent is privileged', $start)
+    if ($start -lt 0 -or $end -lt 0) { throw 'Guardian configuration publisher missing.' }
+    $publish = [scriptblock]::Create($source.Substring($start, $end - $start))
+    $guardianData = Join-Path ([IO.Path]::GetTempPath()) ('rk-guardian-publish-' + [guid]::NewGuid().ToString('N'))
+    [IO.Directory]::CreateDirectory($guardianData) | Out-Null
+    $guardianConfig = Join-Path $guardianData 'guardian.json'
+    $existing = [Security.AccessControl.FileSecurity]::new()
+    $existing.SetOwner([Security.Principal.SecurityIdentifier]::new('S-1-5-32-544'))
+    function Get-Acl { [CmdletBinding()] param($LiteralPath) $existing }
+    function Set-Acl { [CmdletBinding()] param($LiteralPath, $AclObject) }
+    try {
+        foreach ($sequence in @(1, 2)) {
+            $agentSettings = @{ generation = $sequence }
+            & $publish
+            $actual = [IO.File]::ReadAllText($guardianConfig) | ConvertFrom-Json
+            if ($actual.generation -ne $sequence) { throw 'Configuration was not published.' }
+        }
+        $existing.SetAccessRuleProtection($true, $false)
+        $invalid = $false
+        try { & $publish } catch { $invalid = $_.Exception.Message -like '*explicit access rules*' }
+        if (-not $invalid -or [IO.Directory]::GetFileSystemEntries($guardianData).Length -ne 1) {
+            throw 'Unexpected configuration ACL accepted or temporary file retained.'
+        }
+    } finally {
+        [IO.File]::Delete($guardianConfig)
+        [IO.Directory]::Delete($guardianData, $false)
+    }
+}
+Write-Output 'PASS Windows Guardian first publish, replace, unexpected ACL refusal and staging cleanup.'

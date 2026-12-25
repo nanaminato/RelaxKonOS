@@ -162,6 +162,12 @@ function Assert-GuardianRestart {
         -not (Test-Path -LiteralPath $workerConfig.Observability.AuditDatabasePath -PathType Leaf)) {
         throw 'Missing or unisolated expiry worker configuration.'
     }
+    $configuration = [IO.File]::ReadAllText((Join-Path $data 'guardian\guardian.json')) | ConvertFrom-Json
+    $binding = [IO.File]::ReadAllText((Join-Path $data 'guardian\server-monitor.enabled'))
+    if ($configuration.protectedServerMonitor.serviceName -cne 'RelaxKonOSServer' -or
+        $binding -cne ("RelaxKonOSServer`n" + $configuration.protectedServerMonitor.healthUrl + "`n")) {
+        throw 'Guardian watchdog binding does not match the running Server.'
+    }
     $guardian = (Get-CimInstance Win32_Service -Filter "Name='RelaxKonOSGuardian'").ProcessId
     $helper = (Get-CimInstance Win32_Service -Filter "Name='RelaxKonOSPrivilegedHelper'").ProcessId
     $before = (Get-CimInstance Win32_Service -Filter "Name='RelaxKonOSServer'").ProcessId

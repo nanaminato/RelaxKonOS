@@ -441,3 +441,9 @@ Linux x64 完整包 `0.3.0-dev.stateless59`，SHA-256 `d8ad05575f12100f8eb7e6f58
 - [私有 Docker 实测](../../Tests/Server/container-interruption-live.py) 按 56 版的 `--private-resources` 方式执行，安装后又以安装目录的程序副本执行。旧创建入口 405。占用名称、保留名称、不支持的驱动、清单漂移、未确认和篡改均被拒绝。正常创建及重复提交只有一个网络。模拟最终写入失败后强停 Core，核对加密记录、禁止清空及禁止停用。原网络仍在时，回查前拒绝删除，回查后可删除，重放原请求没有重建。原网络被替换时，原操作保持未决，同名网络未被认领。实际创建使用 bridge，其他驱动未实测。
 - [登录态检查](../../Tests/Deployment/linux_system_authenticated.py) 常规 15 组读取、旧接口下线、`--docker-handover` 两端控制权和 `--container-live` 七项容器操作通过。两端使用独立登录会话。未对宿主现有网络执行写入。
 - ServerModules 全套、服务端 10 组、Windows 本地临时数据库检查、桌面 Docker 及对话框测试通过，覆盖创建取消保留草稿和重试重新评审。Android 2,026 项单元测试通过，设备测试编译通过。当前 Windows 测试虚拟机 SSH 超时，ADB 未发现平板，未计入本版跨端界面直连验收。
+
+## Windows 系统版监护授权的本机验证
+
+Windows 本机通过 `--guardian-read-only` 24 项、`--event-alerts-only` 和 `--guardian-monitor-live`。后者使用临时目录、动态回环端口和不存在的随机服务，验证错误内容拒绝、持有监护文件时无法删除、未授权时不探测、授权后失败告警与恢复、撤销后停止探测。未修改当前安装的服务。
+
+[Guardian 安装器测试](../../Tests/Deployment/GuardianComponentChecks.ps1) 在 PowerShell 7 和 Windows PowerShell 5.1 通过。文件写入、替换、临时文件清理与共享锁使用真实文件系统，权限对象和服务注册使用模拟。另通过 30 项 Windows 运行程序检查、临时目录联接和保留身份检查、两种模式的证书存储检查。整机脚本已增加监护文件核验。虚拟机离线，未验证管理员权限下目录 ACL 生效和实际服务重启。程序及任务保留仍待接入。

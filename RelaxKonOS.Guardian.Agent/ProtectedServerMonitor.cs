@@ -49,10 +49,14 @@ internal sealed class ProtectedServerMonitor(GuardianAgentOptions options, ILogg
         var awaitingHealth = false;
         while (!cancellationToken.IsCancellationRequested)
         {
+            try { await Task.Delay(TimeSpan.FromSeconds(_options.IntervalSeconds), cancellationToken); }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { break; }
+            // A Windows maintenance operation must be able to revoke monitoring and wait out
+            // an in-flight SCM restart. Hold the same handle through the entire iteration.
+            using var binding = OperatingSystem.IsWindows() ? OpenWindowsBinding(options) : null;
             try
             {
-                await Task.Delay(TimeSpan.FromSeconds(_options.IntervalSeconds), cancellationToken);
-                if (Detached())
+                if (OperatingSystem.IsWindows() ? binding == null : Detached())
                 {
                     failures = 0;
                     awaitingHealth = false;
@@ -93,6 +97,33 @@ internal sealed class ProtectedServerMonitor(GuardianAgentOptions options, ILogg
             else
                 logger.LogError("Could not restart protected RelaxKonOS Server service {ServiceName}.", _options.ServiceName);
         }
+    }
+
+    internal static FileStream? OpenWindowsBinding(GuardianAgentOptions agent)
+    {
+        var file = Path.Combine(agent.DataDirectory, "server-monitor.enabled");
+        FileStream? opened = null;
+        try
+        {
+            if ((File.GetAttributes(agent.DataDirectory) & FileAttributes.ReparsePoint) != 0 ||
+                (File.GetAttributes(file) & (FileAttributes.Directory | FileAttributes.ReparsePoint)) != 0) return null;
+            var monitor = agent.ProtectedServerMonitor;
+            var expected = System.Text.Encoding.UTF8.GetBytes($"{monitor.ServiceName}\n{monitor.HealthUrl}\n");
+            opened = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.Read);
+            if (opened.Length != expected.Length) return null;
+            var actual = new byte[expected.Length];
+            opened.ReadExactly(actual);
+            if (!actual.AsSpan().SequenceEqual(expected)) return null;
+            var binding = opened;
+            opened = null;
+            return binding;
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            // Missing, inaccessible and partially published bindings all suspend only the watchdog.
+            return null;
+        }
+        finally { opened?.Dispose(); }
     }
 
     // The root installer marks the Agent detached before intentionally stopping Core.

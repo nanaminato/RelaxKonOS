@@ -66,6 +66,45 @@ function Fill-CryptographicRandomBytes([byte[]] $Bytes) {
     finally { $generator.Dispose() }
 }
 
+function Disable-GuardianServerMonitor([string] $Directory, [int] $WaitMilliseconds = 75000) {
+    $item = Get-Item -LiteralPath $Directory -Force -ErrorAction Stop
+    if (-not $item.PSIsContainer -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+        throw 'Guardian directory must be a local directory, not a junction.'
+    }
+    $binding = Join-Path $Directory 'server-monitor.enabled'
+    $clock = [Diagnostics.Stopwatch]::StartNew()
+    while ($true) {
+        try {
+            [IO.File]::Delete($binding)
+            return
+        } catch [IO.IOException] {
+            # The Agent pins this file until any in-flight SCM restart has completed.
+            if (($_.Exception.GetBaseException().HResult -band 0xffff) -ne 32 -or $clock.ElapsedMilliseconds -ge $WaitMilliseconds) {
+                throw 'Cannot suspend the Guardian Server monitor.'
+            }
+            Start-Sleep -Milliseconds 100
+        }
+    }
+}
+
+function Enable-GuardianServerMonitor([string] $Directory, [string] $ServiceName, [string] $HealthUrl) {
+    if ($ServiceName -notmatch '^[A-Za-z0-9_.-]{1,256}$' -or
+        $HealthUrl -notmatch '^https?://127\.0\.0\.1:[0-9]{1,5}/healthz$' -or ([uri]$HealthUrl).Port -lt 1) {
+        throw 'Invalid Guardian monitor target.'
+    }
+    $file = Join-Path $Directory 'server-monitor.enabled'
+    $staged = Join-Path $Directory ('server-monitor.' + [guid]::NewGuid().ToString('N') + '.tmp')
+    $bytes = [Text.Encoding]::UTF8.GetBytes("$ServiceName`n$HealthUrl`n")
+    $stream = [IO.File]::Open($staged, [IO.FileMode]::CreateNew, [IO.FileAccess]::Write, [IO.FileShare]::None)
+    try {
+        try { $stream.Write($bytes, 0, $bytes.Length); $stream.Flush($true) }
+        finally { $stream.Dispose() }
+        [IO.File]::Move($staged, $file)
+    } finally {
+        if ([IO.File]::Exists($staged)) { [IO.File]::Delete($staged) }
+    }
+}
+
 function Test-FullyQualifiedWindowsPath([string] $Path) {
     return (-not [string]::IsNullOrWhiteSpace($Path) -and $Path -match '^[a-zA-Z]:[\\/]|^\\\\')
 }
@@ -124,6 +163,19 @@ $serverHostConfig = Join-Path (Split-Path -Parent $ServerExecutable) 'appsetting
 $privilegedData = Join-Path $DataRoot 'privileged-helper'
 $privilegedConfig = Join-Path $privilegedData 'helper.json'
 New-Item -ItemType Directory -Force -Path $guardianData | Out-Null
+if ((Get-Item -LiteralPath $guardianData -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) {
+    throw 'Unsafe Guardian directory.'
+}
+# Protect the directory before publishing any configuration, including the IPC secret.
+$guardianAcl = [Security.AccessControl.DirectorySecurity]::new()
+$guardianAcl.SetAccessRuleProtection($true, $false)
+foreach ($principal in @('S-1-5-18', 'S-1-5-32-544')) {
+    $guardianAcl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new(
+        [Security.Principal.SecurityIdentifier]::new($principal), 'FullControl', 'ContainerInherit, ObjectInherit', 'None', 'Allow'))
+}
+$guardianAcl.SetOwner([Security.Principal.SecurityIdentifier]::new('S-1-5-32-544'))
+Set-Acl -LiteralPath $guardianData -AclObject $guardianAcl -ErrorAction Stop
+Disable-GuardianServerMonitor $guardianData
 New-Item -ItemType Directory -Force -Path $composeData | Out-Null
 New-Item -ItemType Directory -Force -Path $serverData | Out-Null
 New-Item -ItemType Directory -Force -Path $managedCertificateData | Out-Null
@@ -294,11 +346,37 @@ if ($bootstrapCertificate) {
         }
     }
 }
-[IO.File]::WriteAllText($guardianConfig, ($agentSettings | ConvertTo-Json -Depth 5), [Text.UTF8Encoding]::new($false))
+# Publish the IPC secret from a new file in the protected directory.
+$agentStaging = Join-Path $guardianData ('guardian.' + [guid]::NewGuid().ToString('N') + '.tmp')
+$agentBytes = [Text.Encoding]::UTF8.GetBytes(($agentSettings | ConvertTo-Json -Depth 5))
+$agentWriter = [IO.File]::Open($agentStaging, [IO.FileMode]::CreateNew, [IO.FileAccess]::Write, [IO.FileShare]::None)
+try {
+    try { $agentWriter.Write($agentBytes, 0, $agentBytes.Length); $agentWriter.Flush($true) }
+    finally { $agentWriter.Dispose() }
+    $publishedAcl = Get-Acl -LiteralPath $agentStaging -ErrorAction Stop
+    $publishedAcl.SetOwner([Security.Principal.SecurityIdentifier]::new('S-1-5-32-544'))
+    Set-Acl -LiteralPath $agentStaging -AclObject $publishedAcl -ErrorAction Stop
+    if ([IO.File]::Exists($guardianConfig)) {
+        if ([IO.File]::GetAttributes($guardianConfig) -band [IO.FileAttributes]::ReparsePoint) {
+            throw 'Unsafe Guardian configuration path.'
+        }
+        # Replace preserves the prior file ACL. Accept only files inheriting the protected directory.
+        $existingAcl = Get-Acl -LiteralPath $guardianConfig -ErrorAction Stop
+        if ($existingAcl.AreAccessRulesProtected -or $existingAcl.GetAccessRules($true, $false,
+                [Security.Principal.SecurityIdentifier]).Count -ne 0 -or
+            $existingAcl.GetOwner([Security.Principal.SecurityIdentifier]).Value -notin @('S-1-5-18','S-1-5-32-544')) {
+            throw 'Unexpected Guardian configuration owner or explicit access rules.'
+        }
+        [IO.File]::Replace($agentStaging, $guardianConfig, [System.Management.Automation.Language.NullString]::Value)
+    } else {
+        [IO.File]::Move($agentStaging, $guardianConfig)
+    }
+} finally {
+    if ([IO.File]::Exists($agentStaging)) { [IO.File]::Delete($agentStaging) }
+}
 
 # The Agent is privileged only to restart the one installer-declared Server service.
 # Keep secret-bearing files readable by SYSTEM and Administrators only.
-& icacls $guardianData /inheritance:r /grant:r 'SYSTEM:(OI)(CI)F' 'Administrators:(OI)(CI)F' | Out-Null
 & icacls $composeData /inheritance:r /grant:r 'SYSTEM:(OI)(CI)F' 'Administrators:(OI)(CI)F' | Out-Null
 & icacls $privilegedData /inheritance:r /grant:r 'SYSTEM:(OI)(CI)F' 'Administrators:(OI)(CI)F' | Out-Null
 
@@ -432,7 +510,10 @@ if ($PSCmdlet.ShouldProcess('RelaxKonOS services', 'Start or restart')) {
     Assert-WindowsServicePayload $PrivilegedHelperServiceName $PrivilegedHelperExecutable
     Assert-WindowsServicePayload $ServerServiceName $ServerExecutable
     Assert-WindowsServicePayload $expiryServiceName $ServerExecutable
-    if ($GuardianEnabled) { Assert-WindowsServicePayload $GuardianServiceName $GuardianExecutable }
+    if ($GuardianEnabled) {
+        Assert-WindowsServicePayload $GuardianServiceName $GuardianExecutable
+        Enable-GuardianServerMonitor $guardianData $ServerServiceName $agentSettings.protectedServerMonitor.healthUrl
+    }
 }
 
 Write-Host "Installed $GuardianServiceName, $PrivilegedHelperServiceName (LocalSystem), $ServerServiceName and $expiryServiceName (LocalService). Listening on $($serverListenUri.AbsoluteUri.TrimEnd('/'))."

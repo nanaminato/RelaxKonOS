@@ -26,6 +26,12 @@
 
 系统部署中 Guardian 以 root 运行，Server 以独立服务账户运行。Guardian 的 systemd unit 设置 `Group` 为 Server 的服务组，并使用 `UMask=0007`；本地命名管道对应的 Unix 套接字由 root 拥有，仅 root 和该服务组可连接，不向其他用户开放。安装器随服务账户生成这一配置；用户态部署仍由同一 UID 使用私有权限。Server 将 IPC 权限拒绝转换为 `guardian.agent_permission_denied`，客户端提示修复服务器安装后刷新，而不是未处理的 HTTP 500。
 
+### Windows 系统版的 Server 监护授权
+
+系统服务安装器先保护 Guardian 数据目录，再写入 IPC 配置。安装器在服务启动并比对运行程序后，发布 `server-monitor.enabled`。内容是服务名和回环健康地址，两行均以 LF 结束，编码为无 BOM 的 UTF-8。Agent 每次检测都核对这两行与内存中的监护配置完全一致。文件缺失、不可读、被替换为链接或内容不符都会暂停对 Server 的检测和重启，不停止用户工作负载。检测和服务重启期间保持只读句柄，安装器等待句柄释放后才可撤销。Windows 维护停服时先停止 Guardian，避免旧监护进程拉起正在停用的 Server。
+
+该授权只负责监护开关。Windows 版可执行文件仍位于版本目录，卸载保留仍被拒绝。
+
 ### Windows 正式部署布局
 
 Windows 部署脚本默认采用以下布局。它只注册服务和生成机器配置；发布/安装包必须先将两个 self-contained 发布产物放到对应位置。
@@ -37,6 +43,7 @@ C:\Program Files\RelaxKonOS\
 
 C:\ProgramData\RelaxKonOS\
 ├── guardian\guardian.json       # 安装程序生成，ACL 保护
+├── guardian\server-monitor.enabled  # 安装器核验运行程序后发布
 └── workloads\                    # 用户的受守护应用发布目录
 ```
 
