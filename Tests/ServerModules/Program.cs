@@ -842,6 +842,7 @@ Check(defaults.Capabilities.SetEquals([ServerCapabilities.Terminal, ServerCapabi
                 ("docker_container_operations", "'id','owner','target',1,zeroblob(32)"),
                 ("docker_network_operations", "'id','owner','target',1,zeroblob(32)"),
                 ("docker_network_creation_operations", "'id','owner','target',1,zeroblob(32)"),
+                ("docker_volume_operations", "'id','owner','target',1,zeroblob(32)"),
                 ("docker_compose_operations", "'id','owner','engine','request',1,0,zeroblob(32)")
             })
             {

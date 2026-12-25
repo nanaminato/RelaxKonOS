@@ -61,10 +61,11 @@ with tempfile.TemporaryDirectory(prefix='rk purge ') as temporary:
         db.executescript("""
             PRAGMA journal_mode=WAL;
             CREATE TABLE relaxkonos_host_schema_migrations(version);
-            INSERT INTO relaxkonos_host_schema_migrations VALUES(31);
+            INSERT INTO relaxkonos_host_schema_migrations VALUES(32);
             CREATE TABLE docker_container_operations(pending);
             CREATE TABLE docker_network_operations(pending);
             CREATE TABLE docker_network_creation_operations(pending);
+            CREATE TABLE docker_volume_operations(pending);
             CREATE TABLE docker_compose_operations(pending);
             CREATE TABLE firewall_rule_operations(pending);
             CREATE TABLE smb_share_operations(pending);
@@ -75,13 +76,14 @@ with tempfile.TemporaryDirectory(prefix='rk purge ') as temporary:
             CREATE TABLE webserver_operations(completed_at);
         """)
         verify(True, 0)
-        db.execute("INSERT INTO docker_container_operations VALUES(1)")
-        db.commit()
-        verify(False, 0)
-        verify(True, 66)
-        db.execute("UPDATE docker_container_operations SET pending=0")
-        db.commit()
-        verify(True, 0)
+        for table in ("docker_container_operations", "docker_volume_operations"):
+            db.execute(f"INSERT INTO {table} VALUES(1)")
+            db.commit()
+            verify(False, 0)
+            verify(True, 66)
+            db.execute(f"UPDATE {table} SET pending=0")
+            db.commit()
+            verify(True, 0)
     finally:
         db.close()
     database.write_bytes(b'invalid database')
