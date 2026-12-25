@@ -268,6 +268,7 @@
     "database.backup_scope_unsupported": "首轮维护不支持外部库、扩展、复制或外部表空间。",
     "database.backup_space_insufficient": "备份及恢复演练的可用空间不足。",
     "database.backup_unverified": "备份未通过隔离恢复校验。",
+    "database.restore_storage_unsupported": "当前文件系统无法保证原子切换数据目录。请使用独立的非叠加文件系统。",
     "database.restore_uncertain": "数据目录切换状态不明确，保留原事务与隔离。",
     "database.backup_schedule_title": "自动备份与保留策略",
     "database.backup_schedule_hint": "仅用于本机停机恢复。默认跳过运行中的实例。手动备份和更新前备份不受保留数限制。",

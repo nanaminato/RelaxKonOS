@@ -223,6 +223,9 @@ def exercise_restore(state, backup):
     root = (Path('/var/lib/relaxkonos/postgresql-control/backups') /
             uuid.UUID(state['InstanceId']).hex / uuid.UUID(backup['Id']).hex)
     check = "SELECT value, has_table_privilege('pg_monitor','db07_offline_sample','SELECT') FROM db07_offline_sample;"
+    if sql(state, check) == '28|t':
+        # A resumed trial may have already restored this disposable sample.
+        sql(state, 'UPDATE db07_offline_sample SET value=99; REVOKE SELECT ON db07_offline_sample FROM pg_monitor;')
     assert sql(state, check) == '99|f'
     command = {'Confirmed': True, 'Maintenance': {'Action': 'Restore', 'InstanceId': state['InstanceId'],
                'ExpectedRevision': state['Revision'], 'BackupId': backup['Id']}}
@@ -241,7 +244,11 @@ def exercise_restore(state, backup):
         assert observed['Running'] and not observed['PendingOperationId'] and observed['Revision'] == state['Revision']
         assert sql(state, check) == '99|f'
     print('PASS three changed backup files rejected before dispatch and source remained available')
-    restored = request('PostgreSqlExecute', command)
+    verify_restore(state, request('PostgreSqlExecute', command))
+
+
+def verify_restore(state, restored):
+    check = "SELECT value, has_table_privilege('pg_monitor','db07_offline_sample','SELECT') FROM db07_offline_sample;"
     assert not restored['PendingOperationId'] and not restored['BackupSchedule']['Enabled']
     if not restored['Running']:
         restored = request('PostgreSqlExecute', {'Confirmed': True, 'Command': {'Action': 'Start',
@@ -249,6 +256,59 @@ def exercise_restore(state, backup):
     assert restored['ConnectionVerified'] and not restored['BackupSchedule']['Enabled']
     assert sql(restored, check) == '28|t'
     print('PASS Helper restored exact automatic backup and kept the schedule revoked')
+
+
+def resume_restore():
+    ledger = Path('/var/lib/relaxkonos/postgresql-control/state.json')
+    raw = ledger.read_bytes()
+    pending = json.loads(raw)['Pending']
+    assert pending['Phase'] == 'RestoreDispatched' and pending['Request']['Maintenance']['Action'] == 'Restore'
+    state = request()
+    assert state['PendingOperationId'] == pending['Id'] and not state['Running']
+    assert not state['BackupSchedule']['Enabled']
+    options = {'Confirmed': True, 'RecoverOperationId': pending['Id']}
+    operation = uuid.UUID(pending['Id']).hex
+    parent = Path('/var/lib/relaxkonos/databases') / uuid.UUID(state['InstanceId']).hex
+    staged, source, prior = parent / ('restore-' + operation), parent / 'data', parent / ('before-restore-' + operation)
+    assert parent.resolve(strict=True) == parent and not prior.exists()
+    assert all(p.is_dir() and not p.is_symlink() for p in (source, staged))
+    marker = Path('/etc/systemd/system') / ('postgresql@18-rk' + uuid.UUID(state['InstanceId']).hex + '.service')
+
+    def refused(code):
+        message = dict(operation='PostgreSqlRecover', operationId=str(uuid.uuid4()), postgreSql=options)
+        result = json.loads(subprocess.check_output([tool, 'helper-stdin'], input=json.dumps(message).encode()))
+        assert not result['success'] and result['error'] == code, result.get('error')
+        assert marker.readlink() == Path('/dev/null') and ledger.read_bytes() == raw
+        assert staged.is_dir() and source.is_dir() and not request()['Running']
+
+    filesystem = subprocess.check_output(['stat', '-f', '-c', '%T', parent], text=True).strip()
+    if filesystem == 'overlayfs':
+        refused('database.restore_storage_unsupported')
+        print('PASS overlay refusal retained the original operation, isolation and both trees')
+        return
+    assert filesystem == 'tmpfs'
+    for directory in (staged, source):
+        probe = directory / 'db07-extra'
+        with probe.open('xb') as file:
+            file.write(b'unexpected')
+        try:
+            refused('database.restore_uncertain')
+        finally:
+            probe.unlink()
+    prior.mkdir()
+    try:
+        refused('database.restore_uncertain')
+    finally:
+        prior.rmdir()
+    print('PASS staged drift, source drift and ambiguous prior directory refused')
+    result = request('PostgreSqlRecover', options)
+    assert result['CommittedOperationId'] == pending['Id']
+    assert not staged.exists() and not prior.exists() and not marker.is_symlink()
+    verify_restore(state, result)
+    replay = request('PostgreSqlRecover', options)
+    assert replay['CommittedOperationId'] == pending['Id'] and replay['Running']
+    assert len(replay['Backups']) == len(state['Backups']) and not replay['BackupSchedule']['Enabled']
+    print('PASS original restore operation recovered and replay did not take another backup')
 
 
 if __name__ == '__main__':
@@ -266,6 +326,8 @@ if __name__ == '__main__':
             sys.exit(0)
         print(json.dumps(dict(InstanceId=uuid.UUID(state['InstanceId']).hex, Port=state['Port'],
                               BackupId=uuid.UUID(operation).hex, ManifestHash=digest)))
+    elif sys.argv[1:] == ['--resume-restore']:
+        resume_restore()
     elif sys.argv[1:] == ['--clean-root']:
         assert not Path('/var/lib/relaxkonos').exists() and not server.exists() and not helper.exists()
         assert not list(Path('/etc/postgresql').glob('*/*/postgresql.conf'))

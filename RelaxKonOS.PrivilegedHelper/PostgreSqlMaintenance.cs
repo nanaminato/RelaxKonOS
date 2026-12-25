@@ -114,6 +114,7 @@ public static partial class PrivilegedOperationExecutor
         if(c.Action==PostgreSqlMaintenanceAction.Restore)
         {
             var backup=PgReadBackup(l,c.BackupId!.Value);
+            await PgRequireRestoreStorage(PostgreSqlInitializationPlanner.Create(c.InstanceId, l.Port, PgMajor(l)));
             // Never revive a password or permission revoked since this backup.
             if(backup.Version!=l.Package.Version || backup.Snapshot.ConfigurationHash!=l.ConfigurationHash || JsonSerializer.Serialize(backup.Snapshot.Accounts)!=JsonSerializer.Serialize(l.Accounts)
                || JsonSerializer.Serialize(backup.Snapshot.Databases)!=JsonSerializer.Serialize(l.Databases))throw new PgFailure("database.backup_identity_changed");
@@ -154,6 +155,64 @@ public static partial class PrivilegedOperationExecutor
         if(config.Count!=value.ConfigurationFiles.Count||config.Any(x=>!value.ConfigurationFiles.TryGetValue(x.Key,out var hash)||hash!=x.Value))throw new PgFailure("database.backup_changed");
         return value;
     }
+    private static async Task PgRequireRestoreStorage(PostgreSqlInitialization plan)
+    {
+        // Even siblings can fail rename with EXDEV for a lower-layer directory. Never
+        // emulate an atomic switch by recursively copying or deleting the live tree.
+        var parent = Path.GetDirectoryName(plan.DataDirectory)!;
+        PgNoLinks(parent);
+        var type = (await PgRun("/usr/bin/stat", ["-f", "-c", "%T", "--", parent])).Output.Trim();
+        if (type is "" or "overlayfs" or "overlay")
+            throw new PgFailure("database.restore_storage_unsupported");
+    }
+
+    private static void PgCheckRestoreFiles(string path, PgBackupManifest manifest, bool cleanup = false)
+    {
+        PgNoLinks(path);
+        if (cleanup && !Path.Exists(path)) return;
+        if (!Directory.Exists(path)) throw new PgFailure("database.restore_uncertain");
+        var files = PgTreeFiles(path);
+        if ((!cleanup && files.Count != manifest.Files.Count) ||
+            files.Any(file => !manifest.Files.TryGetValue(file.Key, out var hash) || hash != file.Value))
+            throw new PgFailure("database.restore_uncertain");
+    }
+
+    private static void PgSwitchRestoreTrees(PostgreSqlInitialization plan, string staged, string prior,
+        PgBackupManifest source, PgBackupManifest target)
+    {
+        var data = plan.DataDirectory;
+        var parent = Path.GetDirectoryName(data)!;
+        foreach (var directory in new[] { data, staged, prior })
+        {
+            PgNoLinks(directory);
+            if (Path.Exists(directory) && !Directory.Exists(directory)) throw new PgFailure("database.restore_uncertain");
+        }
+        // There are exactly three admissible checkpoints around the two atomic renames.
+        switch (Directory.Exists(data), Directory.Exists(staged), Directory.Exists(prior))
+        {
+            case (true, true, false):
+                PgCheckRestoreFiles(data, source);
+                PgCheckRestoreFiles(staged, target);
+                Directory.Move(data, prior);
+                LinuxDirectorySync.Flush(parent);
+                break;
+            case (false, true, true):
+                PgCheckRestoreFiles(prior, source);
+                PgCheckRestoreFiles(staged, target);
+                break;
+            case (true, false, true):
+                PgCheckRestoreFiles(prior, source);
+                PgCheckRestoreFiles(data, target);
+                LinuxDirectorySync.Flush(parent);
+                return;
+            default:
+                throw new PgFailure("database.restore_uncertain");
+        }
+        Directory.Move(staged, data);
+        LinuxDirectorySync.Flush(parent);
+        PgCheckRestoreFiles(data, target);
+    }
+
     private static void PgDeleteOwnedTree(string path,string parent)
     {
         var full=Path.GetFullPath(path);var scope=Path.GetFullPath(parent).TrimEnd('/')+"/";
@@ -302,6 +361,7 @@ public static partial class PrivilegedOperationExecutor
         var command=l.Pending!.Request.Maintenance!;var plan=PostgreSqlInitializationPlanner.Create(command.InstanceId, l.Port, PgMajor(l));
         if(l.Pending!.Phase=="Prepared" && command.Target is {} target)
         {if(!AptPackageResolution.MatchesExpectation(target,await PgResolveMaintenance(l)))throw new PgFailure("database.plan_changed");await PgDownloadMaintenance(target);}
+        if (command.Action == PostgreSqlMaintenanceAction.Restore) await PgRequireRestoreStorage(plan);
         if(l.Instance is not null && !l.DataDeleted && l.Pending!.Phase!="RestoreDispatched"
            && !(command.Action==PostgreSqlMaintenanceAction.UninstallDeleteData && l.Pending.Phase=="PackageRemoved"))
             await PgVerifyConfiguration(l,allowAdminMask:true);
@@ -373,12 +433,23 @@ public static partial class PrivilegedOperationExecutor
                 }
                 if(l.Pending!.Phase=="RestoreDispatched")
                 {
-                    if(!Directory.Exists(prior)){Directory.Move(plan.DataDirectory,prior);LinuxDirectorySync.Flush(parent);}
-                    if(!Directory.Exists(plan.DataDirectory))Directory.Move(staged,plan.DataDirectory);
-                    if(Directory.Exists(staged))throw new PgFailure("database.restore_uncertain");
-                    LinuxDirectorySync.Flush(parent);l=PgPhase(l,"Restored");
+                    var source = PgReadBackup(l, l.Pending.Id);
+                    PgSwitchRestoreTrees(plan, staged, prior, source, backup);
+                    l = PgPhase(l, "Restored");
                 }
-                if(l.Pending!.Phase=="Restored") {await PgCheckMaintenanceScope(l);PgDeleteOwnedTree(prior,parent);l=PgPhase(l,"MaintenanceVerified");}
+                if (l.Pending!.Phase == "Restored")
+                {
+                    PgCheckRestoreFiles(prior, PgReadBackup(l, l.Pending.Id));
+                    await PgVerifyConfiguration(l, allowAdminMask: true);
+                    await PgCheckMaintenanceScope(l);
+                    l = PgPhase(l, "RestoreCleanup");
+                }
+                if (l.Pending!.Phase == "RestoreCleanup")
+                {
+                    PgCheckRestoreFiles(prior, PgReadBackup(l, l.Pending.Id), cleanup: true);
+                    PgDeleteOwnedTree(prior, parent);
+                    l = PgPhase(l, "MaintenanceVerified");
+                }
             }
             else if(command.Action is PostgreSqlMaintenanceAction.UninstallKeepData or PostgreSqlMaintenanceAction.UninstallDeleteData)
             {
