@@ -63,12 +63,35 @@ public static partial class PrivilegedOperationExecutor
 
         internal static bool Matches(Image? expected) => Read(DockerProxyDropInPath) == expected;
 
-        internal static Image? Publish(string? content, string loaded)
+        internal static DockerProxyObservation Observe(DockerInvocation service)
         {
             const string parent = DockerProxyDropInDirectory;
-            if (loaded is not ("" or DockerProxyDropInPath) || (content == null && loaded == ""))
-                throw new UnauthorizedAccessException();
+            var loaded = service.Units.ServiceDropIns;
+            if (service.Pid == 0 || loaded is not ("" or DockerProxyDropInPath)) throw new UnauthorizedAccessException();
             using var system = Open(Path.GetDirectoryName(parent)!, true, default);
+            SafeFileHandle? directory;
+            try { directory = Open(parent, true, default); }
+            catch (FileNotFoundException) when (loaded == "") { directory = null; }
+            using (directory)
+            {
+                var file = directory == null ? null : Read(DockerProxyDropInPath);
+                if ((file == null) != (loaded == "") || directory != null &&
+                    Directory.EnumerateFileSystemEntries(Pinned(directory)).Any(path => Path.GetFileName(path) != Name))
+                    throw new UnauthorizedAccessException();
+                var evidence = System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(new
+                {
+                    service.Observation().Revision, Parent = directory == null ? null : Inspect(directory, true).Stamp, file
+                });
+                return new(Convert.ToHexString(SHA256.HashData(evidence)), file != null);
+            }
+        }
+
+        internal static Image? Publish(string? content, DockerInvocation service, string expected)
+        {
+            const string parent = DockerProxyDropInDirectory;
+            var loaded = service.Units.ServiceDropIns;
+            if (loaded == "" && content == null) throw new UnauthorizedAccessException();
+            if (Observe(service).Revision != expected) throw new UnauthorizedAccessException();
             if (loaded == "" && !Path.Exists(parent))
                 Directory.CreateDirectory(parent, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute |
                     UnixFileMode.GroupRead | UnixFileMode.GroupExecute | UnixFileMode.OtherRead | UnixFileMode.OtherExecute);

@@ -438,6 +438,7 @@ public static partial class PrivilegedOperationExecutor
                 PrivilegedOperationKind.ProxyMihomoRemoveSystemService => await RemoveProxyMihomoSystemServiceAsync(),
                 PrivilegedOperationKind.GitPackageInstall => await InstallGitPackageAsync(),
                 PrivilegedOperationKind.DockerEngineInstall => await InstallDockerEngineAsync(),
+                PrivilegedOperationKind.DockerEngineProxyObservation => await ObserveDockerEngineProxyAsync(),
                 PrivilegedOperationKind.DockerEngineConfigureProxy => await ConfigureDockerEngineProxyAsync(request.DockerProxy),
                 PrivilegedOperationKind.DockerEngineServiceObservation => await DockerLifecycleAsync(null),
                 PrivilegedOperationKind.DockerEngineServiceAction => await ApplyDockerEngineServiceActionAsync(request.DockerServiceAction),

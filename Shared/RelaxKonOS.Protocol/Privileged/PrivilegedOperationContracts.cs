@@ -256,6 +256,7 @@ public enum PrivilegedOperationKind
     NginxSiteReceipt,
     SmbPublishLinuxDescription,
     DockerEngineServiceObservation,
+    DockerEngineProxyObservation,
 }
 
 /// <summary>
@@ -400,9 +401,12 @@ public sealed record SmbWindowsInventory([property: JsonRequired] bool Complete,
 /// <summary>
 /// Structured Linux Docker daemon proxy. The Helper validates every value again and can only write
 /// it into its own fixed <c>docker.service</c> drop-in; no path, unit name, or command is accepted.
-/// Proxy URLs may embed credentials, so the Helper never echoes them back.
+/// User information is forbidden in the unit environment.
 /// </summary>
-public sealed record DockerProxyConfiguration(string HttpProxy, string HttpsProxy, string NoProxy, bool Enabled = true);
+public sealed record DockerProxyConfiguration(string HttpProxy, string HttpsProxy, string NoProxy,
+    [property: JsonRequired] bool Enabled, [property: JsonRequired] string ExpectedRevision);
+
+public sealed record DockerProxyObservation([property: JsonRequired] string Revision, [property: JsonRequired] bool Configured);
 
 /// <summary>Stable, non-secret failure classifications returned by a local Helper.</summary>
 [JsonConverter(typeof(JsonStringEnumConverter<PrivilegedProblemCode>))]
@@ -662,7 +666,8 @@ public sealed record PrivilegedOperationResult(
     [property: JsonPropertyName("mihomoProbeHost")] MihomoProbeHostIdentity? MihomoProbeHost = null,
     [property: JsonPropertyName("frpcService")] FrpcServiceReceipt? FrpcService = null,
     [property: JsonPropertyName("frpcPublicationReceipt")] FrpcServicePublicationReceipt? FrpcPublicationReceipt = null,
-    [property: JsonPropertyName("dockerDaemon")] DockerDaemonObservation? DockerDaemon = null);
+    [property: JsonPropertyName("dockerDaemon")] DockerDaemonObservation? DockerDaemon = null,
+    [property: JsonPropertyName("dockerProxyState")] DockerProxyObservation? DockerProxyState = null);
 
 /// <summary>Root-owned terminal evidence for a fixed Nginx reload.</summary>
 public sealed record NginxNativeReloadReceipt(Guid OperationId, [property: JsonRequired] bool Succeeded);

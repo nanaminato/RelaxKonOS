@@ -134,10 +134,17 @@ public sealed class DockerProxyService(
         }
     }
 
+    private async Task<DockerEngineProxyApplyResult> ApplyNativeAsync(bool enabled, DockerProxyResolution resolution, CancellationToken ct)
+    {
+        var witness = await configurator.ObserveAsync(ct);
+        if (witness == null || !enabled && !witness.Configured) return new(false, DockerProxyProblem.EngineApplyFailed);
+        return await configurator.ApplyAsync(enabled, resolution, witness.Revision, ct);
+    }
+
     private async Task<DockerProxyLayerDto> InstallEngineLayerAsync(DockerProxyResolution resolution, CancellationToken cancellationToken)
     {
         var wasApplied = (await ReadSavedAsync(cancellationToken))?.EngineApplied == true;
-        var result = await configurator.ApplyAsync(true, resolution, cancellationToken);
+        var result = await ApplyNativeAsync(true, resolution, cancellationToken);
         await RecordEngineOutcomeAsync(result.Success || wasApplied, result.Success ? string.Empty : result.ProblemCode, cancellationToken);
         return new DockerProxyLayerDto(DockerProxyTarget.Engine,
             result.Success ? DockerProxyLayerState.RestartRequired : DockerProxyLayerState.Failed,
@@ -155,7 +162,7 @@ public sealed class DockerProxyService(
         if (!configurator.IsSupported)
             return new DockerProxyLayerDto(DockerProxyTarget.Engine, DockerProxyLayerState.Unsupported, DockerProxyProblem.PlatformUnsupported, string.Empty);
 
-        var result = await configurator.ApplyAsync(false, resolution, cancellationToken);
+        var result = await ApplyNativeAsync(false, resolution, cancellationToken);
         await RecordEngineOutcomeAsync(!result.Success && previous.EngineApplied, result.Success ? string.Empty : result.ProblemCode, cancellationToken);
         logger.LogInformation("Docker daemon proxy removal completed. Success={Success}", result.Success);
         return new DockerProxyLayerDto(DockerProxyTarget.Engine,

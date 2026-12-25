@@ -109,11 +109,31 @@ public static partial class PrivilegedOperationExecutor
     private const int MaximumProxyValueLength = ManagedServiceOverride.MaximumProxyValueLength;
     private const int MaximumProxyBypassLength = ManagedServiceOverride.MaximumProxyBypassLength;
 
+    static async Task<PrivilegedOperationResult> ObserveDockerEngineProxyAsync()
+    {
+        if (!OperatingSystem.IsLinux() || !Directory.Exists(SystemdRuntimeDirectory))
+            return DockerFailure(PrivilegedProblemCode.UnsupportedOperation);
+        if (!await DockerLifecycleGate.WaitAsync(0)) return DockerFailure(PrivilegedProblemCode.ResourceNotAllowed);
+        try
+        {
+            var service = await ObserveDockerInvocationAsync();
+            return service == null ? DockerFailure(PrivilegedProblemCode.ResourceNotAllowed)
+                : new(true, DockerProxyState: DockerProxyDropIn.Observe(service));
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException
+            or FormatException or InvalidOperationException or System.ComponentModel.Win32Exception)
+        {
+            return DockerFailure(PrivilegedProblemCode.ResourceNotAllowed);
+        }
+        finally { DockerLifecycleGate.Release(); }
+    }
+
     static async Task<PrivilegedOperationResult> ConfigureDockerEngineProxyAsync(DockerProxyConfiguration? configuration)
     {
         if (!OperatingSystem.IsLinux() || !File.Exists("/usr/bin/systemctl"))
             return DockerFailure(PrivilegedProblemCode.UnsupportedOperation);
-        if (configuration is null || !TryResolveDockerProxyValues(configuration, out var httpProxy, out var httpsProxy, out var noProxy))
+        if (configuration?.ExpectedRevision is not { Length: 64 } || !configuration.ExpectedRevision.All(char.IsAsciiHexDigitUpper) ||
+            !TryResolveDockerProxyValues(configuration, out var httpProxy, out var httpsProxy, out var noProxy))
             return DockerFailure(PrivilegedProblemCode.InvalidRequest);
         if (!await DockerLifecycleGate.WaitAsync(0)) return DockerFailure(PrivilegedProblemCode.ResourceNotAllowed);
         try
@@ -121,7 +141,9 @@ public static partial class PrivilegedOperationExecutor
             var before = await ObserveDockerInvocationAsync();
             if (before == null) return DockerFailure(PrivilegedProblemCode.ResourceNotAllowed);
             var content = configuration.Enabled ? ManagedServiceOverride.SerializeDockerProxy(httpProxy, httpsProxy, noProxy) : null;
-            var published = DockerProxyDropIn.Publish(content, before.Units.ServiceDropIns);
+            if (DockerProxyDropIn.Observe(before).Revision != configuration.ExpectedRevision)
+                return DockerFailure(PrivilegedProblemCode.PlanChanged);
+            var published = DockerProxyDropIn.Publish(content, before, configuration.ExpectedRevision);
             var reload = await RunFixedCommandAsync(SystemctlPath, ["daemon-reload"], TimeSpan.FromSeconds(60), "docker proxy daemon reload failed");
             if (!reload.Success) return reload;
             var observed = await ObserveDockerInvocationAsync();
@@ -130,7 +152,6 @@ public static partial class PrivilegedOperationExecutor
                 observed.Units != (before.Units with { ServiceDropIns = configuration.Enabled ? DockerProxyDropInPath : string.Empty }) ||
                 !DockerProxyDropIn.Matches(published))
                 return DockerFailure(PrivilegedProblemCode.PlanChanged);
-            if (before.Pid == 0) return new(true);
             var restart = await RunFixedCommandAsync(SystemctlPath, ["try-restart", DockerServiceUnit], TimeSpan.FromSeconds(120), "docker service restart failed");
             if (!restart.Success) return restart;
             var after = await ObserveDockerInvocationAsync();
