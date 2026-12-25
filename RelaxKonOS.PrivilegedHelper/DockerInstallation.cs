@@ -115,44 +115,32 @@ public static partial class PrivilegedOperationExecutor
             return DockerFailure(PrivilegedProblemCode.UnsupportedOperation);
         if (configuration is null || !TryResolveDockerProxyValues(configuration, out var httpProxy, out var httpsProxy, out var noProxy))
             return DockerFailure(PrivilegedProblemCode.InvalidRequest);
-        if (!IsManageableProxyTarget()) return DockerFailure(PrivilegedProblemCode.ResourceNotAllowed);
-
+        if (!await DockerLifecycleGate.WaitAsync(0)) return DockerFailure(PrivilegedProblemCode.ResourceNotAllowed);
         try
         {
-            if (configuration.Enabled)
-            {
-                var content = ManagedServiceOverride.SerializeDockerProxy(httpProxy, httpsProxy, noProxy);
-                Directory.CreateDirectory(DockerProxyDropInDirectory);
-                File.SetUnixFileMode(DockerProxyDropInDirectory,
-                    UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute
-                    | UnixFileMode.GroupRead | UnixFileMode.GroupExecute
-                    | UnixFileMode.OtherRead | UnixFileMode.OtherExecute);
-                await AtomicWriteTextAsync(DockerProxyDropInPath, content);
-                File.SetUnixFileMode(DockerProxyDropInPath,
-                    UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.GroupRead | UnixFileMode.OtherRead);
-                // Read the drop-in back rather than probing the unit environment: systemctl would
-                // echo the value, and a proxy URL may embed a credential.
-                if (await File.ReadAllTextAsync(DockerProxyDropInPath) != content)
-                    return DockerFailure(PrivilegedProblemCode.InternalError);
-            }
-            else if (File.Exists(DockerProxyDropInPath))
-            {
-                File.Delete(DockerProxyDropInPath);
-                // Do not leave an empty drop-in directory behind: it is not this product's file set
-                // any more, and an unexplained directory invites the next reader to guess what wrote it.
-                if (Directory.Exists(DockerProxyDropInDirectory)
-                    && !Directory.EnumerateFileSystemEntries(DockerProxyDropInDirectory).Any())
-                    Directory.Delete(DockerProxyDropInDirectory);
-            }
-
-            var reload = await RunFixedCommandAsync("/usr/bin/systemctl", ["daemon-reload"], TimeSpan.FromSeconds(60), "docker proxy daemon reload failed");
+            var before = await ObserveDockerInvocationAsync();
+            if (before == null) return DockerFailure(PrivilegedProblemCode.ResourceNotAllowed);
+            var content = configuration.Enabled ? ManagedServiceOverride.SerializeDockerProxy(httpProxy, httpsProxy, noProxy) : null;
+            var published = DockerProxyDropIn.Publish(content, before.Units.ServiceDropIns);
+            var reload = await RunFixedCommandAsync(SystemctlPath, ["daemon-reload"], TimeSpan.FromSeconds(60), "docker proxy daemon reload failed");
             if (!reload.Success) return reload;
-            // try-restart is a no-op for a stopped daemon, which picks the drop-in up on its next
-            // start; restarting a daemon nobody asked to run would be a surprise host change.
-            return await RunFixedCommandAsync("/usr/bin/systemctl", ["try-restart", "docker.service"], TimeSpan.FromSeconds(120), "docker service restart failed");
+            var observed = await ObserveDockerInvocationAsync();
+            if (observed == null || observed.Pid != before.Pid || observed.Instance != before.Instance ||
+                observed.SocketActive != before.SocketActive || observed.Units.Socket != before.Units.Socket ||
+                observed.Units != (before.Units with { ServiceDropIns = configuration.Enabled ? DockerProxyDropInPath : string.Empty }) ||
+                !DockerProxyDropIn.Matches(published))
+                return DockerFailure(PrivilegedProblemCode.PlanChanged);
+            if (before.Pid == 0) return new(true);
+            var restart = await RunFixedCommandAsync(SystemctlPath, ["try-restart", DockerServiceUnit], TimeSpan.FromSeconds(120), "docker service restart failed");
+            if (!restart.Success) return restart;
+            var after = await ObserveDockerInvocationAsync();
+            return after is { Pid: > 0 } && after.Instance != before.Instance && after.Units == observed.Units &&
+                after.SocketActive == before.SocketActive && DockerProxyDropIn.Matches(published) ? new(true) : DockerFailure(PrivilegedProblemCode.InternalError);
         }
-        catch (UnauthorizedAccessException) { return DockerFailure(PrivilegedProblemCode.AccessDenied); }
-        catch (IOException) { return DockerFailure(PrivilegedProblemCode.InternalError); }
+        catch (UnauthorizedAccessException) { return DockerFailure(PrivilegedProblemCode.ResourceNotAllowed); }
+        catch (Exception e) when (e is IOException or InvalidDataException or FormatException or InvalidOperationException
+            or System.ComponentModel.Win32Exception) { return DockerFailure(PrivilegedProblemCode.InternalError); }
+        finally { DockerLifecycleGate.Release(); }
     }
 
     /// <summary>Re-validates every value. The Server sends trimmed values, but the Helper never trusts that.</summary>
@@ -171,7 +159,7 @@ public static partial class PrivilegedOperationExecutor
                                                          && value.All(IsSafeUnitValueCharacter)
                                                          && Uri.TryCreate(value, UriKind.Absolute, out var uri)
                                                          && uri.Scheme is "http" or "https"
-                                                         && !string.IsNullOrWhiteSpace(uri.Host)
+                                                         && !string.IsNullOrWhiteSpace(uri.Host) && !value.Contains('@')
                                                          && string.IsNullOrEmpty(uri.Query) && string.IsNullOrEmpty(uri.Fragment);
 
     /// <summary>A bypass list is a comma-separated set of host, domain, or CIDR tokens.</summary>
@@ -193,19 +181,6 @@ public static partial class PrivilegedOperationExecutor
     /// <summary>Rejects quotes, backslashes, control characters, and non-ASCII, so a value cannot
     /// terminate the systemd unit line or inject a second directive.</summary>
     private static bool IsSafeUnitValueCharacter(char character) => character is >= '!' and <= '~' && character is not ('"' or '\\');
-
-    private static bool IsManageableProxyTarget()
-    {
-        try
-        {
-            return !HasReparsePoint(DockerProxyDropInDirectory) && !HasReparsePoint(DockerProxyDropInPath);
-        }
-        catch (IOException) { return false; }
-        catch (UnauthorizedAccessException) { return false; }
-    }
-
-    private static bool HasReparsePoint(string path) => (File.Exists(path) || Directory.Exists(path))
-                                                        && (File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0;
 
     private static string? ReadDockerAccessUser()
     {

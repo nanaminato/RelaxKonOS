@@ -12,7 +12,7 @@ public static partial class PrivilegedOperationExecutor
     private const string DockerSocketUnit = "docker.socket";
     private static readonly SemaphoreSlim DockerLifecycleGate = new(1, 1);
 
-    private sealed record DockerUnitIdentity(string Service, string? Socket);
+    private sealed record DockerUnitIdentity(string Service, string? Socket, string ServiceDropIns);
     private sealed record DockerInvocation(DockerUnitIdentity Units, int Pid, string Instance, bool SocketActive, string State)
     {
         internal DockerDaemonObservation Observation()
@@ -86,7 +86,7 @@ public static partial class PrivilegedOperationExecutor
         var processes = Process.GetProcessesByName("dockerd");
         try
         {
-            var identity = new DockerUnitIdentity(executable, null);
+            var identity = new DockerUnitIdentity(executable, null, string.Empty);
             if (processes.Length == 0 && !File.Exists(pidFile) && !File.Exists("/run/docker.sock"))
                 return new(identity, 0, "", false, "");
             if (processes.Length != 1 || !File.Exists(pidFile)) return null;
@@ -137,7 +137,7 @@ public static partial class PrivilegedOperationExecutor
             socketId = UnitIdentity(socket);
             socketState = socket["StateChangeTimestampMonotonic"];
         }
-        return new(new(UnitIdentity(service), socketId), pid, invocation.ToString("N"), listening,
+        return new(new(string.Join('\n', service["FragmentPath"], service["UnitFileState"]), socketId, service["DropInPaths"]), pid, invocation.ToString("N"), listening,
             $"{service["StateChangeTimestampMonotonic"]}:{socketState}");
 
         static string UnitIdentity(Dictionary<string, string> fields) =>
