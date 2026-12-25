@@ -105,6 +105,20 @@ for flags in [('--remove-components', 'smb'), ('--remove-data', '--remove-compon
     assert not marker.exists() and not receipt_path.exists()
     assert subprocess.run(['systemctl', 'is-active', '--quiet', 'relaxkonos-subscription-refresh.timer']).returncode == 0
 print('PASS unverifiable SMB retain and purge rejected before stop, detach or cleanup')
+for parent in (data, data/'server'):
+    folder = parent/'deployment'
+    folder.mkdir(exist_ok=True)
+    transaction = folder/'pending-transaction.json'
+    with transaction.open('xb') as f:
+        f.write(b'interrupted')
+    try:
+        remove('--remove-components', 'mihomo', expect=66)
+        remove('--remove-data', '--remove-components', 'frp', expect=66)
+        assert transaction.read_bytes() == b'interrupted' and not receipt_path.exists()
+        assert pid('server') == core and pid('guardian') == agent
+    finally:
+        transaction.unlink()
+print('PASS interrupted component transactions blocked both retention and purge before shutdown')
 modules = data/'server/module-management'
 state = modules/'state.json'
 startup = modules/'package-startup.json'
@@ -235,6 +249,63 @@ for purge in (False, True):
     print('PASS reattach running workload and Agent, purge =', purge)
 request('stop', workloadId='clock')
 request('delete', workloadId='clock')
+# Interrupt only our own maintenance child, immediately after the exclusive intent is flushed.
+# This boot has no managed Mihomo instance. Its only step is a read-only footprint check.
+import ctypes
+import select
+import signal
+
+transaction = receipt_path.with_name('pending-transaction.json')
+receipt_path.parent.mkdir(exist_ok=True)
+assert not transaction.exists() and not receipt_path.exists()
+subprocess.run(['systemctl', 'stop', 'relaxkonos-server.service'], check=True, timeout=40)
+assert not pid('server')
+maintenance_env = dict(line.split('=', 1) for line in env_file.read_text().splitlines() if '=' in line)
+maintenance_env.update(PATH='/usr/bin:/bin', DOTNET_ENVIRONMENT='Production', ASPNETCORE_ENVIRONMENT='Production')
+libc = ctypes.CDLL('libc.so.6', use_errno=True)
+watch = libc.inotify_init1(os.O_CLOEXEC | os.O_NONBLOCK)
+assert watch >= 0 and libc.inotify_add_watch(watch, os.fsencode(receipt_path.parent), 8) >= 0
+with subprocess.Popen([*base, *selection, '--maintenanceComponents', 'mihomo'], env=maintenance_env,
+                      stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) as child:
+    try:
+        assert select.select([watch], [], [], 20)[0], child.poll()
+        assert transaction.name.encode() + b'\0' in os.read(watch, 65536)
+        child.kill()
+        assert child.wait(timeout=10) == -signal.SIGKILL
+    finally:
+        os.close(watch)
+        if child.poll() is None:
+            child.kill()
+intent = transaction.read_bytes()
+assert json.loads(intent)['Components'] == ['mihomo']
+assert (transaction.stat().st_mode & 0o777) == 0o600
+assert not receipt_path.exists() or not json.loads(receipt_path.read_bytes())['Succeeded']
+subprocess.run(['systemctl', 'start', 'relaxkonos-server.service'], check=True, timeout=40)
+import http.client
+running = pid('server')
+assert running and pid('guardian')
+for _ in range(200):
+    health = http.client.HTTPConnection('127.0.0.1', 5000, timeout=2)
+    try:
+        health.request('GET', '/healthz')
+        if health.getresponse().status == 200 and not startup.exists():
+            break
+    except OSError:
+        pass
+    finally:
+        health.close()
+    time.sleep(.15)
+else:
+    raise AssertionError(('Core after interrupted maintenance', running == pid('server'), startup.exists(),
+                          state.stat().st_uid, (modules/'host.lock').stat().st_uid))
+assert running == pid('server')
+for flags in [('--remove-components', 'frp'), ('--remove-components', 'mihomo'), ('--remove-data',)]:
+    remove(*flags, expect=66)
+    assert pid('server') == running and transaction.read_bytes() == intent
+# Archive the test intent manually only after checking the installed fixture is still empty.
+assert not (data/'managed-mihomo').exists() and not (data/'server/proxy/state/mihomo-runtime.json').exists()
+transaction.rename(transaction.with_name('verified-mihomo-check.json'))
+print('PASS real maintenance SIGKILL, preserved intent, same and different selection and purge refused before stop')
 # No managed runtime is installed. Only the explicitly selected footprint check should run.
 os.environ.update(maintenanceComponents='frp', maintenanceDataRoot=str(outside))
 original = state.read_bytes()
