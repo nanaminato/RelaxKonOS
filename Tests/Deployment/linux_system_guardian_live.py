@@ -361,6 +361,23 @@ receipt_path.parent.mkdir(exist_ok=True)
 assert not transaction.exists() and not receipt_path.exists()
 subprocess.run(['systemctl', 'stop', 'relaxkonos-server.service'], check=True, timeout=40)
 assert not pid('server')
+# The real installer uses a data link. Exercise both its unprivileged systemd
+# execution context and the existing durable schedule, with no CA configured.
+renewal = 'relaxkonos-certificate-renewal'
+subprocess.run(['systemctl', 'is-active', '--quiet', renewal + '.timer'], check=True)
+schedule = data/'server/certificate-renewal-runs.json'
+assert not schedule.exists() and (program/'current/server/data').samefile(data/'server')
+for attempt in range(2):
+    subprocess.run(['systemctl', 'start', renewal + '.service'], check=True, timeout=25)
+    assert not pid('server') and pid('guardian') == agent
+    assert schedule.stat().st_uid == (data/'server').stat().st_uid and schedule.stat().st_mode & 0o777 == 0o600
+    if not attempt:
+        snapshot = schedule.read_bytes()
+        record, = json.loads(snapshot)
+        assert record['Scheduled'] and record['CompletedAt'] and record['Operations'] == []
+    else:
+        assert schedule.read_bytes() == snapshot
+print('PASS installed certificate service wrote one protected scan through the data link while Core stayed offline')
 maintenance_env = dict(line.split('=', 1) for line in env_file.read_text().splitlines() if '=' in line)
 maintenance_env.update(PATH='/usr/bin:/bin', DOTNET_ENVIRONMENT='Production', ASPNETCORE_ENVIRONMENT='Production')
 # A new blocker after preflight must prevent even the first FRP step.
