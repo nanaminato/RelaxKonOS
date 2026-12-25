@@ -248,7 +248,10 @@ function Read-Integration([string] $kind, [string] $name, [string] $suffix) {
         } else {
             $key = [Microsoft.Win32.Registry]::LocalMachine.OpenSubKey("SYSTEM\CurrentControlSet\Services\$name", $false)
             if ($null -eq $key) { $row.installed = $false; return $row }
-            try { $cmd = $key.GetValue('ImagePath', $null, [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames) }
+            try {
+                $cmd = $key.GetValue('ImagePath', $null, [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
+                if ($kind -eq 'CertificateRenewalService') { $account = $key.GetValue('ObjectName') }
+            }
             finally { $key.Dispose() }
             $service = Get-Service -Name $name -ErrorAction Stop
             try {
@@ -260,6 +263,12 @@ function Read-Integration([string] $kind, [string] $name, [string] $suffix) {
                 $exe = Get-LocalPath $Matches[1]
                 $allowed = if ($kind -eq 'Guardian') { "$program\guardian-service\$($expected.version)\$suffix" }
                     else { @("$program\$suffix", "$active\$suffix", "$program\versions\$($expected.version)\$suffix", "$program\runtime\$suffix") }
+                if ($kind -eq 'CertificateRenewalService') {
+                    $payload = "$program\versions\$($expected.version)\$suffix"
+                    if ($account -ne 'NT AUTHORITY\LocalService' -or $cmd -cne ('"' + $payload + '" certificate-renewal-worker')) {
+                        return $row
+                    }
+                }
                 if ($exe -in $allowed -and (Get-Entry $exe) -eq 'file') {
                     $row.associated = $true
                 }
@@ -338,6 +347,7 @@ function Read-WindowsFacts {
         if ($personal) {
             Read-Integration 'Startup' '' ''
         } else {
+            Read-Integration 'CertificateRenewalService' 'RelaxKonOSCertificateRenewal' 'server\RelaxKonOS.Server.exe'
             Read-Integration 'ProxyExpiry' 'RelaxKonOSProxyExpiry' 'server\RelaxKonOS.Server.exe'
             Read-Integration 'Guardian' 'RelaxKonOSGuardian' 'RelaxKonOS.Guardian.Agent.exe'
             Read-Integration 'Helper' 'RelaxKonOSPrivilegedHelper' 'privileged-helper\RelaxKonOS.PrivilegedHelper.exe'

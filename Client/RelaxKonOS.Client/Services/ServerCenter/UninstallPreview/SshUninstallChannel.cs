@@ -161,7 +161,7 @@ public sealed partial class SshNetServerCenterTransport
             ServerInstallMode.WindowsUser => [ResourceKind.Server, ResourceKind.Startup],
             ServerInstallMode.LinuxSystem => [ResourceKind.Server, ResourceKind.Guardian, ResourceKind.ProxyExpiry, ResourceKind.Helper,
                 ResourceKind.CertificateRenewal, ResourceKind.PostgreSqlSchedule, ResourceKind.SubscriptionRefresh],
-            ServerInstallMode.WindowsSystem => [ResourceKind.Server, ResourceKind.Guardian, ResourceKind.ProxyExpiry, ResourceKind.Helper],
+            ServerInstallMode.WindowsSystem => [ResourceKind.Server, ResourceKind.Guardian, ResourceKind.ProxyExpiry, ResourceKind.Helper, ResourceKind.CertificateRenewalService],
             _ => throw new InvalidDataException()
         };
         if (result.Integrations.Length != expected.Length) throw new InvalidDataException();

@@ -137,7 +137,8 @@ internal static class UninstallImpactEvaluator
                     ActionStep.Integration, UsePhase.Current, Basis.Rule));
                 continue;
             }
-            var scheduled = integration.Kind is ResourceKind.CertificateRenewal or ResourceKind.PostgreSqlSchedule or ResourceKind.SubscriptionRefresh;
+            var scheduled = integration.Kind is ResourceKind.CertificateRenewal or ResourceKind.PostgreSqlSchedule or ResourceKind.SubscriptionRefresh
+                or ResourceKind.CertificateRenewalService;
             if (integration.Running == Finding.Present)
                 impacts.Add(new(integration.Kind, null, null, ImpactKind.Stop, Severity.High,
                     integration.Kind is ResourceKind.Helper or ResourceKind.ProxyExpiry || !scheduled && !cleanup && !user && !personal

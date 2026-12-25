@@ -77,6 +77,7 @@
     "uninstall_preview.NoEngine": "アンインストールエンジンなし",
     "uninstall_preview.ScopeRejected": "管理範囲外のマニフェスト",
     "uninstall_preview.ProxyExpiry": "プロキシ資格情報の期限管理サービス",
+    "uninstall_preview.CertificateRenewalService": "証明書更新サービス",
     "uninstall_preview.CertificateRenewal": "証明書更新タイマーとサービス",
     "uninstall_preview.PostgreSqlSchedule": "PostgreSQL バックアップタイマーとサービス",
     "uninstall_preview.SubscriptionRefresh": "サブスクリプション更新タイマーとサービス",

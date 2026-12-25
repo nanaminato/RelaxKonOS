@@ -77,6 +77,7 @@
     "uninstall_preview.NoEngine": "缺少卸载引擎",
     "uninstall_preview.ScopeRejected": "清单超出受管范围",
     "uninstall_preview.ProxyExpiry": "代理凭据到期服务",
+    "uninstall_preview.CertificateRenewalService": "证书续期服务",
     "uninstall_preview.CertificateRenewal": "证书续期定时器和服务",
     "uninstall_preview.PostgreSqlSchedule": "PostgreSQL 备份定时器和服务",
     "uninstall_preview.SubscriptionRefresh": "订阅刷新定时器和服务",

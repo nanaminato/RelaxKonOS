@@ -13,6 +13,37 @@ function Reject([scriptblock] $Action, [string] $Message) {
     Check $rejected $Message
 }
 
+# Read only the production functions. All SCM and installation state calls are local fixtures.
+& {
+    $tokens = $errors = $null
+    $launcher = Join-Path $repository 'deployment/launcher/RelaxKonOS-Deploy.ps1'
+    $ast = [Management.Automation.Language.Parser]::ParseFile($launcher, [ref]$tokens, [ref]$errors)
+    Check ($errors.Count -eq 0) 'Windows launcher syntax.'
+    foreach ($functionName in @('Get-ModeServiceNames', 'Get-StateFlag')) {
+        $node = $ast.Find({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and
+            $n.Name -eq $functionName }, $true)
+        . ([scriptblock]::Create($node.Extent.Text))
+    }
+    $fixture = [pscustomobject]@{ installed = $true; guardianEnabled = $true }
+    function Get-ModeInstallState { 'fixture' }
+    function Read-InstallState { $fixture }
+    function Get-Service {
+        [CmdletBinding()] param([string]$Name)
+        if ($Name -ne $missing) { [IO.MemoryStream]::new() }
+    }
+    $missing = ''
+    $expected = @('RelaxKonOSServer', 'RelaxKonOSProxyExpiry', 'RelaxKonOSCertificateRenewal',
+        'RelaxKonOSPrivilegedHelper', 'RelaxKonOSGuardian')
+    Check ((@(Get-ModeServiceNames 'windowsSystem') -join ',') -ceq ($expected -join ',')) 'Windows service inventory mismatch.'
+    $missing = 'RelaxKonOSCertificateRenewal'
+    $fixture.guardianEnabled = $false
+    Check ((@(Get-ModeServiceNames 'windowsSystem') -join ',') -ceq ($expected[0,1,3] -join ',')) 'Missing or disabled services reported.'
+    $fixture.installed = $false
+    Check (@(Get-ModeServiceNames 'windowsSystem').Count -eq 0) 'Uninstalled service names reported.'
+    $fixture.installed = $true
+    Check (@(Get-ModeServiceNames 'windowsUser').Count -eq 0) 'Personal mode reported system services.'
+}
+
 # Exercise the production checks without modifying real services, processes or the registry.
 $tokens = $errors = $null
 $installerPath = Join-Path $repository 'deployment/windows/Install-RelaxKonOSServices.ps1'

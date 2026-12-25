@@ -77,6 +77,7 @@
     "uninstall_preview.NoEngine": "Missing uninstall engine",
     "uninstall_preview.ScopeRejected": "Manifest outside managed roots",
     "uninstall_preview.ProxyExpiry": "Proxy credential expiry service",
+    "uninstall_preview.CertificateRenewalService": "Certificate renewal service",
     "uninstall_preview.CertificateRenewal": "Certificate renewal timer and service",
     "uninstall_preview.PostgreSqlSchedule": "PostgreSQL backup timer and service",
     "uninstall_preview.SubscriptionRefresh": "Subscription refresh timer and service",

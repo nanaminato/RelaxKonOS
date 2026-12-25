@@ -8,7 +8,7 @@ import java.util.UUID
 
 class ServerInstallationOptionsWireTest {
     @Test
-    fun linuxSystemIncludesAllOfflineJobs() {
+    fun systemModesIncludeOfflineRenewal() {
         assertEquals(listOf(
             "relaxkonos-server.service", "relaxkonos-privileged-helper.service",
             "relaxkonos-proxy-expiry.service", "relaxkonos-certificate-renewal.timer",
@@ -17,6 +17,7 @@ class ServerInstallationOptionsWireTest {
             "relaxkonos-subscription-refresh.service", "relaxkonos-guardian.service",
         ), ServerDeploymentModeMatrix.linuxSystem.serviceNames)
         assertTrue(ServerDeploymentModeMatrix.linuxUser.serviceNames.isEmpty())
+        assertTrue("RelaxKonOSCertificateRenewal" in ServerDeploymentModeMatrix.windowsSystem.serviceNames)
     }
 
     @Test

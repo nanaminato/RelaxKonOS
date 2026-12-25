@@ -18,6 +18,8 @@ internal static class UninstallImpactChecks
             "relaxkonos-subscription-refresh.service", "relaxkonos-guardian.service",
         ]));
         Check(ServerDeploymentModeMatrix.LinuxUser.ServiceNames.Count == 0);
+        Check(ServerDeploymentModeMatrix.WindowsSystem.ServiceNames.Contains("RelaxKonOSCertificateRenewal"));
+        Check(ServerDeploymentModeMatrix.WindowsUser.ServiceNames.Count == 0);
         Check(ImpactPaths.CompareNames("/srv/rk-data", "/srv/rk-data-old", false) == PathRelation.Separate);
         Check(ImpactPaths.CompareNames("/srv/rk-data", "/srv", false) == PathRelation.Inside);
         Check(ImpactPaths.CompareNames("/srv/Web", "/srv/web", false) == PathRelation.Separate);
@@ -42,7 +44,7 @@ internal static class UninstallImpactChecks
              Ref(ResourceKind.Share, "/var/lib"),
              new(ResourceKind.Certificate, Path("/var/lib/relaxkonos/cert"), ResourceKind.Site, UsePhase.Reload),
              new(ResourceKind.Job, Path("/srv/tasks"), null, UsePhase.Schedule, PlatformExecutor: true)],
-            "759BC318CF869EAE6CF4969BA7ACE6FF50A1EC4B74FFC009FA4CD86496EC1438",
+            "F4B064E6B0AA4BB17D1DA565A772D017119C6A04AC4B2891531212AB00E8DBDE",
             "B24D9C22E3C07292126FC61ECB203EE19CE0726E5B32A970D6FF19B6C6EA0E27",
             EngineSource.Installed, Finding.Present, Finding.Present, Finding.Present, Finding.Absent, Finding.Present,
             ReferenceInventoryComplete: true, CleanupPending: Finding.Absent, GuardianBusy: Finding.Absent, DataBlocked: Finding.Absent, NestedMihomo: Finding.Absent,
@@ -151,7 +153,7 @@ internal static class UninstallImpactChecks
         var windows = facts with
         {
             Target = target with { Mode = ServerInstallMode.WindowsUser }, Mode = ServerInstallMode.WindowsUser,
-            LauncherHash = "CBEB25F65090C84CB9B9FF4C6C8D8ACBE6771A2C1BA262DC3DD072D593AB60F4",
+            LauncherHash = "F4FAC6858DF86A9F43B128D6BDF853AFFB7383E52588B26BDDF5378F3E0DB6FF",
             EngineHash = "12A301DB74E688EC738EB5988579ED14FC37D583BDEF3F84E702B86931DAA308",
             Roots = [Root(RootRole.Data, "C:/Data"), Root(RootRole.Program, "C:/App")],
             Resources = [Ref(ResourceKind.PlatformDatabase, "c:/data/server/file")],

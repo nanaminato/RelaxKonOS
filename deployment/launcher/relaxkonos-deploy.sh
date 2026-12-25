@@ -724,7 +724,7 @@ mode_service_names() {
       done
       printf ']'
       ;;
-    windowsSystem) printf '["RelaxKonOSServer","RelaxKonOSGuardian","RelaxKonOSProxyExpiry","RelaxKonOSPrivilegedHelper"]';;
+    windowsSystem) printf '["RelaxKonOSServer","RelaxKonOSProxyExpiry","RelaxKonOSCertificateRenewal","RelaxKonOSPrivilegedHelper","RelaxKonOSGuardian"]';;
     *) printf '[]';;
   esac
 }

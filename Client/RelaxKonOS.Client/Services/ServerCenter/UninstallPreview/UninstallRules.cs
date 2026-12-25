@@ -16,10 +16,10 @@ internal sealed record UninstallRules(string Id, bool LauncherKnown, bool Engine
         if (!Enum.IsDefined(entry) || !Enum.IsDefined(mode) || linux && entry == PreviewEntry.LocalWindows)
             return new("unsupported", false, false, EngineSource.Unknown);
         var launcherKnown = linux
-            ? string.Equals(launcher, "759BC318CF869EAE6CF4969BA7ACE6FF50A1EC4B74FFC009FA4CD86496EC1438", StringComparison.OrdinalIgnoreCase)
+            ? string.Equals(launcher, "F4B064E6B0AA4BB17D1DA565A772D017119C6A04AC4B2891531212AB00E8DBDE", StringComparison.OrdinalIgnoreCase)
             : launcher?.ToUpperInvariant() is
-                "CBEB25F65090C84CB9B9FF4C6C8D8ACBE6771A2C1BA262DC3DD072D593AB60F4" or
-                "092627F433DAF745E3FA5EC988DA65F0A9AEFE36E2A922B02B0E9B56EBF497E0";
+                "F4FAC6858DF86A9F43B128D6BDF853AFFB7383E52588B26BDDF5378F3E0DB6FF" or
+                "299C930BC1EA60689E030F3413868479C5112C3A6F184B16F8FA95F6F958255F";
         var engineKnown = source is EngineSource.Bundled or EngineSource.Installed &&
             (mode, engine?.ToUpperInvariant()) switch
             {

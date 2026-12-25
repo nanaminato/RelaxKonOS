@@ -622,9 +622,17 @@ function Get-ModeDataRoot([string] $Mode) {
 
 function Get-ModeServiceNames([string] $Mode) {
     if ($Mode -eq 'windowsSystem') {
-        $names = @('RelaxKonOSServer', 'RelaxKonOSProxyExpiry', 'RelaxKonOSPrivilegedHelper')
-        if (Get-StateFlag (Read-InstallState (Get-ModeInstallState $Mode)) 'guardianEnabled') { $names += 'RelaxKonOSGuardian' }
-        return $names
+        $state = Read-InstallState (Get-ModeInstallState $Mode)
+        if (-not (Get-StateFlag $state 'installed')) { return @() }
+        $names = @('RelaxKonOSServer', 'RelaxKonOSProxyExpiry', 'RelaxKonOSCertificateRenewal', 'RelaxKonOSPrivilegedHelper')
+        if (Get-StateFlag $state 'guardianEnabled') { $names += 'RelaxKonOSGuardian' }
+        foreach ($name in $names) {
+            $service = Get-Service -Name $name -ErrorAction SilentlyContinue
+            if ($service) {
+                try { $name } finally { $service.Dispose() }
+            }
+        }
+        return
     }
     return @()
 }

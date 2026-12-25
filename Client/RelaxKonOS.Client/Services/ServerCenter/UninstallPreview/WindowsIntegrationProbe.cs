@@ -25,6 +25,8 @@ internal static class WindowsIntegrationProbe
         try
         {
             return [Query(manager, "RelaxKonOSServer", ResourceKind.Server, program, @"server\RelaxKonOS.Server.exe"),
+                Query(manager, "RelaxKonOSCertificateRenewal", ResourceKind.CertificateRenewalService, program,
+                    $@"versions\{version}\server\RelaxKonOS.Server.exe"),
                 Query(manager, "RelaxKonOSProxyExpiry", ResourceKind.ProxyExpiry, program, @"server\RelaxKonOS.Server.exe"),
                 Query(manager, "RelaxKonOSGuardian", ResourceKind.Guardian, program, $@"guardian-service\{version}\RelaxKonOS.Guardian.Agent.exe"),
                 Query(manager, "RelaxKonOSPrivilegedHelper", ResourceKind.Helper, program, @"privileged-helper\RelaxKonOS.PrivilegedHelper.exe")];
@@ -54,6 +56,9 @@ internal static class WindowsIntegrationProbe
                 ? string.Equals(Path.Combine(root, suffix), executable, StringComparison.OrdinalIgnoreCase)
                 : ImpactPaths.CompareNames(root, executable, true) == PathRelation.Contains &&
                 executable!.EndsWith(@"\" + suffix, StringComparison.OrdinalIgnoreCase);
+            if (kind == ResourceKind.CertificateRenewalService)
+                matches = command == $"\"{Path.Combine(root, suffix)}\" certificate-renewal-worker" &&
+                    string.Equals(key?.GetValue("ObjectName") as string, @"NT AUTHORITY\LocalService", StringComparison.OrdinalIgnoreCase);
             return new(kind, Finding.Present, matches ? Finding.Present : Finding.Unknown, running);
         }
         finally { CloseServiceHandle(service); }

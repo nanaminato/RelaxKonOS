@@ -148,7 +148,7 @@ public static class ServerDeploymentModeMatrix
         RequiresElevation: true, SupportsSudoElevation: false, RequiresElevatedSshToken: true,
         SupportsSystemService: true, SupportsRollback: true, SupportsDataRetention: true,
         DefaultLoopbackOnly: true, DefaultInstallRootToken: @"%ProgramFiles%\RelaxKonOS", DefaultDataRootToken: @"%ProgramData%\RelaxKonOS",
-        HealthPath: "/healthz", ServiceNames: ["RelaxKonOSServer", "RelaxKonOSGuardian", "RelaxKonOSProxyExpiry", "RelaxKonOSPrivilegedHelper"]);
+        HealthPath: "/healthz", ServiceNames: ["RelaxKonOSServer", "RelaxKonOSProxyExpiry", "RelaxKonOSCertificateRenewal", "RelaxKonOSPrivilegedHelper", "RelaxKonOSGuardian"]);
 
     public static ServerDeploymentModeCapabilities WindowsUser { get; } = new(
         ServerInstallMode.WindowsUser, HostPlatformKind.Windows,

@@ -15,7 +15,7 @@ internal enum ResourceKind
     PostgreSql, DatabaseBackup, MySql, PlatformDatabase, Credentials, HostConfiguration, Certificate, Share, Site,
     Container, Deployment, Frp, Nginx, Proxy, Job, Audit, Index, Helper, ProxyExpiry, Guardian, Startup, Program, Server, Other, NestedMount, Cache,
     GuardianConfiguration, HelperConfiguration, HelperTools, SudoPolicy, PamPolicy, RetainedEnvironment,
-    CertificateRenewal, PostgreSqlSchedule, SubscriptionRefresh
+    CertificateRenewal, PostgreSqlSchedule, SubscriptionRefresh, CertificateRenewalService
 }
 internal enum UsePhase { Current, Reload, Restart, Schedule, Recovery }
 internal enum Finding { Unknown, Present, Absent }

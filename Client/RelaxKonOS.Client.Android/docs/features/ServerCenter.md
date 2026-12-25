@@ -6,7 +6,7 @@
 
 ## 组件与安装设置
 
-Linux 系统版的服务名称来自 SSH 核验快照。列表包含实际查到的 Server、专属 Helper、代理凭据到期服务，以及证书续期、PostgreSQL 备份和订阅刷新各自的定时器与服务。仅在安装已启用 Guardian 且查到对应单元时列出它。名称不能证明服务正在运行或任务已完成。Linux 个人版没有这些系统单元。
+Linux 系统版的服务名称来自 SSH 核验快照。列表包含实际查到的 Server、专属 Helper、代理凭据到期服务，以及证书续期、PostgreSQL 备份和订阅刷新各自的定时器与服务。仅在安装已启用 Guardian 且查到对应单元时列出它。名称不能证明服务正在运行或任务已完成。Linux 个人版没有这些系统单元。Windows 系统版从主机查询已注册的服务名称，其中包括独立证书续期服务 RelaxKonOSCertificateRenewal。
 
 首次安装可取消“安装进程守护”，Linux System、Linux User 和 Windows System 都支持。包仍携带同版本 Agent；升级与普通修复继承宿主记录的选择。
 
