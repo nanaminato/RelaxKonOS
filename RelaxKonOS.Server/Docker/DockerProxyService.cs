@@ -33,6 +33,8 @@ public sealed class DockerProxyService(
     IDockerDesktopProxyReader desktopProxy,
     ILogger<DockerProxyService> logger) : IDockerProxyService
 {
+    private readonly SemaphoreSlim _mutations = new(1, 1);
+
     internal DockerComposeExecution Execution { private get; set; } = DockerComposeExecution.Shared;
 
     public async Task<DockerProxyStatusDto> GetStatusAsync(CancellationToken cancellationToken = default)
@@ -51,11 +53,23 @@ public sealed class DockerProxyService(
 
     public async Task<DockerProxyStatusDto> SaveAsync(SaveDockerProxySettingsRequest request, Guid actorUserId, CancellationToken cancellationToken = default)
     {
+        await _mutations.WaitAsync(cancellationToken);
+        try { return await SaveUnderLockAsync(request, actorUserId, cancellationToken); }
+        finally { _mutations.Release(); }
+    }
+
+    private async Task<DockerProxyStatusDto> SaveUnderLockAsync(SaveDockerProxySettingsRequest request, Guid actorUserId, CancellationToken cancellationToken)
+    {
         using var lease = Execution.Acquire<IDockerProxyProjection>(DockerComposeExecution.ProxyProjectionEntryType);
-        var previous = await ReadSavedAsync(cancellationToken);
+        var previous = await ReadBeforeMutationAsync(cancellationToken);
         // Saving an unconfirmed replacement must not forget that the old daemon setting is still
         // installed. That marker is what lets a later Clear remove the old setting safely.
         var normalized = Normalize(request, actorUserId);
+        if (normalized.ApplyToEngine && configurator.Platform == "linux-systemd" &&
+            (normalized.HttpProxy.Contains('@') || normalized.HttpsProxy.Contains('@')))
+            throw new DockerProxyValidationException(DockerProxyProblem.ConfigurationInvalid);
+        if (previous?.EngineApplied == true && !normalized.ApplyToEngine && !request.Confirmed)
+            throw new DockerProxyValidationException(DockerProxyProblem.ConfirmationRequired);
         normalized.EngineApplied = previous?.EngineApplied == true;
         normalized.EngineProblemCode = previous?.EngineApplied == true && request.Enabled && request.ApplyToEngine && !request.Confirmed
             ? DockerProxyProblem.ConfirmationRequired
@@ -94,21 +108,30 @@ public sealed class DockerProxyService(
     /// </summary>
     public async Task<DockerProxyStatusDto> ClearAsync(Guid actorUserId, CancellationToken cancellationToken = default)
     {
-        var previous = await ReadSavedAsync(cancellationToken);
-        await settings.DeleteAsync(cancellationToken);
-        resolver.Invalidate();
-
-        var resolution = await resolver.ResolveAsync(cancellationToken);
-        if (previous is null)
-            return await GetStatusAsync(cancellationToken);
-
-        var layers = new List<DockerProxyLayerDto>
+        await _mutations.WaitAsync(cancellationToken);
+        try
         {
-            BuildLayer(resolution),
-            await RetireEngineLayerAsync(previous, resolution, cancellationToken),
-        };
-        var engineState = await SafeReadEngineProxyAsync(cancellationToken);
-        return Describe(resolution, null, engineState, ReadDesktopProxy(), layers);
+            var previous = await ReadBeforeMutationAsync(cancellationToken);
+            if (previous is null) return await GetStatusAsync(cancellationToken);
+            var retirement = await RetireEngineLayerAsync(previous, DockerProxyResolution.Disabled(), cancellationToken);
+            if (retirement.State is DockerProxyLayerState.Failed or DockerProxyLayerState.Unsupported)
+                throw new DockerProxyValidationException(retirement.ProblemCode);
+            await settings.DeleteAsync(cancellationToken);
+            resolver.Invalidate();
+            var resolution = await resolver.ResolveAsync(cancellationToken);
+            return Describe(resolution, null, await SafeReadEngineProxyAsync(cancellationToken), ReadDesktopProxy(),
+                [BuildLayer(resolution), retirement]);
+        }
+        finally { _mutations.Release(); }
+    }
+
+    private async Task<DockerProxySetting?> ReadBeforeMutationAsync(CancellationToken ct)
+    {
+        try { return await settings.GetAsync(ct); }
+        catch (DockerProxySecretUnreadableException)
+        {
+            throw new DockerProxyValidationException(DockerProxyProblem.StoredValueUnreadable);
+        }
     }
 
     private async Task<DockerProxyLayerDto> InstallEngineLayerAsync(DockerProxyResolution resolution, CancellationToken cancellationToken)

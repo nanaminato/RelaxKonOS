@@ -174,6 +174,15 @@ internal static async Task VerifyDockerProxyAsync(string root)
         "A rejected proxy preference did not report the configuration problem code.");
     TestAssert.Assert(await serviceSettings.GetAsync() is null, "A rejected proxy preference was still persisted.");
 
+    fixture.Configurator.Platform = "linux-systemd";
+    var unsafeUnit = await CaptureAsync<DockerProxyValidationException>(() =>
+        fixture.Service.SaveAsync(new SaveDockerProxySettingsRequest(true, DockerProxySource.Custom, secret, Confirmed: true), actor),
+        "The Linux daemon accepted credentials in a unit environment.");
+    TestAssert.Assert(unsafeUnit.ProblemCode == DockerProxyProblem.ConfigurationInvalid &&
+        await serviceSettings.GetAsync() is null && fixture.Configurator.Requests.Count == 0,
+        "Rejected Linux daemon credentials affected the host or preferences.");
+    fixture.Configurator.Platform = "test-mechanism";
+
     var normalizedSave = await fixture.Service.SaveAsync(
         new SaveDockerProxySettingsRequest(true, DockerProxySource.Custom, secret, null, "localhost;127.0.0.1,::1", false, false), actor);
     TestAssert.Assert(normalizedSave.Settings.NoProxy == "localhost,127.0.0.1,::1"
@@ -271,8 +280,19 @@ internal static async Task VerifyDockerProxyAsync(string root)
         "A host with no daemon mechanism did not report the engine layer as unsupported.");
 
     // --- Service: clearing retires the daemon layer, and only if we installed one -------------
+    var refused = await CaptureAsync<DockerProxyValidationException>(() =>
+        fixture.Service.SaveAsync(new SaveDockerProxySettingsRequest(false, DockerProxySource.Custom), actor),
+        "A disable without confirmation retired an installed engine configuration.");
+    TestAssert.Assert(refused.ProblemCode == DockerProxyProblem.ConfirmationRequired && fixture.Configurator.Requests.Count == 2,
+        "Missing confirmation reached the native engine.");
+    fixture.Configurator.Succeed = false;
+    await CaptureAsync<DockerProxyValidationException>(() => fixture.Service.ClearAsync(actor),
+        "A failed engine cleanup was reported as a cleared preference.");
+    TestAssert.Assert(await serviceSettings.GetAsync() is { EngineApplied: true },
+        "Failed engine cleanup lost the marker required to retry.");
+    fixture.Configurator.Succeed = true;
     var cleared = await fixture.Service.ClearAsync(actor);
-    TestAssert.Assert(await serviceSettings.GetAsync() is null && fixture.Configurator.Requests.Count == 3 && !fixture.Configurator.Requests[^1]
+    TestAssert.Assert(await serviceSettings.GetAsync() is null && fixture.Configurator.Requests.Count == 4 && !fixture.Configurator.Requests[^1]
         && cleared.Layers.Single(layer => layer.Target == DockerProxyTarget.Engine).State == DockerProxyLayerState.RestartRequired,
         "Clearing did not retire the daemon layer that RelaxKonOS had installed.");
 

@@ -17,6 +17,11 @@ public static class DockerProxyEndpoints
     {
         var group = app.MapGroup(DockerProxyApiRoutes.Proxy)
             .RequireAuthorization(Observations.ObservationPolicy.Docker.ReadPolicy, DockerInventoryEndpoints.ManagePolicy)
+            .AddEndpointFilter(async (context, next) =>
+            {
+                context.HttpContext.Response.Headers.CacheControl = "no-store";
+                return await next(context);
+            })
             .WithTags("Docker")
             .RequireHostFeature(ServerHostFeature.Docker);
 
@@ -40,7 +45,8 @@ public static class DockerProxyEndpoints
         group.MapDelete("", async (ClaimsPrincipal principal, IDockerProxyService service, CancellationToken ct) =>
         {
             if (!TryResolveActor(principal, out var actorUserId)) return Results.Unauthorized();
-            return Results.Ok(await service.ClearAsync(actorUserId, ct));
+            try { return Results.Ok(await service.ClearAsync(actorUserId, ct)); }
+            catch (DockerProxyValidationException exception) { return Problem(exception.ProblemCode); }
         });
 
         return app;

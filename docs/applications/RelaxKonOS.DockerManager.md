@@ -310,6 +310,12 @@ Docker Engine 仍是容器、镜像、卷、网络和运行状态的数据来源
 | `Engine`（守护进程层） | 镜像拉取等守护进程自身的出网 | 写 `/etc/systemd/system/docker.service.d/http-proxy.conf` drop-in，再 `systemctl daemon-reload` + `try-restart docker.service` | Docker Desktop 忽略 `daemon.json`，改为编辑 `%APPDATA%\Docker\settings-store.json`（键 `ProxyHTTPMode`/`OverrideProxyHTTP`/`OverrideProxyHTTPS`/`OverrideProxyExclude`），前后 `docker desktop stop`/`start`，写后回读该文件校验取值确实落盘 |
 | `Build`（构建层） | `docker build` 的构建期出网 | Server 在 `docker build` 上追加**无值** `--build-arg`（`HTTP_PROXY`/`http_proxy`/`HTTPS_PROXY`/`https_proxy`/`NO_PROXY`/`no_proxy`），代理值放在该子进程的环境变量里；不写宿主文件、不进镜像 `Config.Env`、不出现在命令行 | 同左（`docker build` 的机制与平台无关） |
 
+Linux 系统版从 131 版开始对守护进程的代理配置执行以下检查。
+
+- 只有内置 Helper 创建的单一 http-proxy.conf 可替换或移除。创建需要独占目标位置，不能覆盖管理员配置。现有文件须为 root 所有、权限 0600、单一硬链接。Helper 通过扩展属性 user.relaxkonos.docker-proxy 核对设备号、inode 与文件内容。文件系统须支持扩展属性及 renameat2。缺少属性的旧文件、手工复制的文件、额外配置与被改动的文件均须先由管理员核实。只含代理变量的管理员配置仍可参与软件包身份核验，该核验不授予编辑权。
+- Helper 和引擎启停共用互斥锁。替换或移除时先固定目录和文件身份，再原子交换或移走，核对新旧文件后才清理。遇到交换结果不明时保留现场。重新加载后核对单元、实际加载路径和服务实例，已在运行的服务才尝试重启。停止期间不启动服务。清除偏好若遇到原生移除失败，将保留应用记录供重试。重载或重启失败后可能需要人工核对磁盘与活动状态。
+- Linux 守护进程层拒绝带 @ 的代理地址，以免将内嵌凭据写入 systemd 环境。另行配置的构建和下载代理不受该限制。代理接口响应禁止缓存。关闭已应用的引擎层需要显式确认。当前直接清除接口与平台偏好写入尚未接入统一评审和操作回执。
+
 - **代理来源**：`Custom`（运维填写 URL）或 `ManagedProxy`（复用内置代理运行时，即 mihomo 的 mixed-port 监听）。内置来源不落库任何 URL，避免切回自定义时复活过期值；解析时对 `127.0.0.1:{MixedPort}` 做 TCP 监听探测，不可达则判定失败关闭（`docker.proxy.problem.managed_proxy_unavailable`），不会把守护进程指向无人监听的端口。
 - **单一解析器**：`IDockerProxyResolver` 是两层唯一的取值来源（带 5 秒缓存 + 保存后 `Invalidate`），因此同一次保存不可能只作用于其中一层。
 - **构建层无须宿主操作**：`DockerCliEngineService` 在 `docker build` 上追加**无值** `--build-arg HTTP_PROXY`（六种拼写），代理值由同一次解析写入该子进程的环境变量。两半必须成对使用（`DockerBuildProxy` 是唯一实现），无值写法让 `docker` 自己从环境变量取值，因此凭据不会出现在命令行（`ps`、任务管理器、shell 历史都看不到），也不会像 `--build-arg NAME=value` 那样被带进进程列表。该层不写宿主文件，也不写入镜像的 `Config.Env`。只有 build 命令会读代理配置，其余 docker 命令保持继承环境不变。`docker compose` 栈路径**不在覆盖范围内**，原因见本节末。

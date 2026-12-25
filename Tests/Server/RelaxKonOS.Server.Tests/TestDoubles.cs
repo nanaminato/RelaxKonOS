@@ -422,7 +422,7 @@ sealed class RecordingDockerEngineProxyConfigurator : IDockerEngineProxyConfigur
 {
     public List<bool> Requests { get; } = [];
 
-    public string Platform => "test-mechanism";
+    public string Platform { get; set; } = "test-mechanism";
     public bool IsSupported { get; set; } = true;
     public bool Succeed { get; set; } = true;
 

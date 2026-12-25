@@ -65,7 +65,7 @@ def api(path, payload=None, expected=200, method=None):
                            json.dumps(payload) if payload else None, headers)
         response = connection.getresponse()
         assert response.status == expected, (path, response.status, expected)
-        if path.startswith('docker/image-exports/') and expected == 200:
+        if (path.startswith('docker/image-exports/') or path == 'docker/proxy') and expected == 200:
             assert 'no-store' in response.getheader('Cache-Control', '').lower()
         if expected == 200:
             return json.load(response)
@@ -863,7 +863,86 @@ def engine_lifecycle():
         socket_unit.write_text(text)
         subprocess.run(['systemctl', 'daemon-reload'], check=True, timeout=20)
     print('PASS nonexclusive activation socket was not stopped')
+    proxy_drop_in(running)
     print('PASS private Docker engine lifecycle')
+
+
+def proxy_drop_in(running):
+    assert engine_test and Path('/run/systemd/container').read_text().strip() == 'systemd-nspawn'
+    parent = Path('/etc/systemd/system/docker.service.d')
+    target = parent / 'http-proxy.conf'
+    parent.mkdir()
+    route = 'docker/proxy'
+    one = 'http://127.0.0.1:38172'
+    two = 'http://127.0.0.1:38173'
+
+    def reload_units():
+        subprocess.run(['systemctl', 'daemon-reload'], check=True, timeout=20)
+
+    def save(url, expected=200):
+        request = dict(enabled=True, source='custom', httpProxy=url, httpsProxy=url, noProxy='localhost',
+                       applyToBuild=False, applyToEngine=True, confirmed=True)
+        status = api(route, request, method='PUT', expected=expected)
+        if expected == 200:
+            layer, = [item for item in status['layers'] if item['target'] == 'engine']
+            return layer['state']
+
+    def verify(url):
+        assert target.stat().st_mode & 0o777 == 0o600 and target.stat().st_uid == 0
+        assert len(os.getxattr(target, 'user.relaxkonos.docker-proxy')) == 32
+        assert json.loads(docker('info', '--format', '{{json .}}'))['HttpProxy'] == url
+        assert api(route)['effectiveHttpProxy'] == url
+
+    first = running()
+    save('http://example:fixture@127.0.0.1:38172', expected=400)
+    assert not target.exists() and not api(route)['settings']['enabled']
+    foreign = b'[Service]\nEnvironment="NO_PROXY=localhost"\n'
+    target.write_bytes(foreign)
+    target.chmod(0o600)
+    reload_units()
+    assert save(one) == 'failed' and target.read_bytes() == foreign and running() == first
+    target.unlink()
+    outside = Path('/tmp/never-create')
+    target.symlink_to(outside)
+    reload_units()
+    # The dangling override can itself mark UnitFileState bad during daemon-reload.
+    linked = running()
+    assert linked['MainPID'] == first['MainPID'] and linked['InvocationID'] == first['InvocationID']
+    result = save(one)
+    assert result == 'failed', result
+    assert target.is_symlink() and not outside.exists()
+    assert running() == linked
+    target.unlink()
+    reload_units()
+    assert running() == first
+    result = save(one)
+    assert result == 'applied', (result, target.exists(), running() == first)
+    verify(one)
+    second = running()
+    assert second != first
+    original = target.read_bytes()
+    written = target.stat().st_ino
+    link = parent.parent / '.rk-proxy-hardlink'
+    os.link(target, link)
+    assert save(two) == 'failed' and target.samefile(link) and running() == second
+    link.unlink()
+    target.write_bytes(original.replace(b'38172', b'38174'))
+    reload_units()
+    api(route, method='DELETE', expected=400)
+    assert target.read_bytes() == original.replace(b'38172', b'38174') and running() == second
+    assert api(route)['settings']['enabled']
+    target.write_bytes(original)
+    reload_units()
+    assert save(two) == 'applied' and target.stat().st_ino != written
+    verify(two)
+    third = running()
+    assert third != second
+    api(route, dict(enabled=False, source='custom', confirmed=False), method='PUT', expected=400)
+    assert running() == third
+    cleared = api(route, method='DELETE')
+    assert not cleared['settings']['enabled'] and not target.exists() and running() != third
+    assert not json.loads(docker('info', '--format', '{{json .}}'))['HttpProxy'] and not list(parent.iterdir())
+    print('PASS private proxy creation, replacement, retirement, credential rejection, foreign file, links and drift')
 
 
 private = os.environ.get('RK_PRIVATE_RESOURCES') == '1'
