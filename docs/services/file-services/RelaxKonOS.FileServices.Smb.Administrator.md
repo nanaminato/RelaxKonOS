@@ -66,7 +66,7 @@ Windows principal 必须是现有 SID，且只能用于 share ACL；V1 不管理
 - `file-services.smb.reconciliation_required`：检查 Windows share API 实际状态与 ACL，选择保持外部修改或在 UI 中重新确认新的受管资源；不要编辑数据库账本。
 - `file-services.smb.system_account_not_found`：先在宿主操作系统中准备用户；V1 不提供账户创建。
 
-系统模式下，卸载维护必须先核对所有共享对数据根的引用，再独立核对创建收据。业务列表、Windows 台账或 Linux 专属 include 都不能单独授权删除。当前版本尚未接入完整的原生维护检查器，选择 SMB 清理会返回 `deployment.smb_references_unknown` 并停止后续清理。完整删除数据也会选择 SMB，因此同样受阻。请保留数据和共享，勿手动绕过失败回执。个人模式仍跳过该步骤。
+系统模式下，卸载维护必须先核对所有共享对数据根的引用，再独立核对创建收据。业务列表、Windows 台账或 Linux 专属 include 都不能单独授权删除。当前版本尚未接入完整的原生维护检查器，选择 SMB 清理会返回 `deployment.smb_references_unknown` 并停止后续清理。清空平台数据不会自动选择 SMB。只有显式选择 smb 才会触发此维护步骤。请保留数据和共享，勿手动绕过失败回执。个人模式仍跳过该步骤。
 
 此维护步骤不会删除 share、marker、专属配置、Samba 包、宿主用户、共享目录或 Windows File Server role。SFTP、FTP/FTPS、WebDAV 和 NFS 均不属于 V1。
 

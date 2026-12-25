@@ -42,12 +42,19 @@ public static class ManagedComponentCleanup
         return new ComponentCleanupReceipt(true, results);
     }
 
-    public static Task<ComponentCleanupReceipt> RemoveAsync(IServiceProvider services, string receiptPath, string dataRoot, bool personal, CancellationToken ct, string components = "smb,nginx,frp,mihomo")
+    internal static bool ValidSelection(string? components)
     {
-        var selected = components.Split(',', StringSplitOptions.RemoveEmptyEntries);
-        if (selected.Length != selected.Distinct(StringComparer.Ordinal).Count() ||
-            selected.Any(x => x is not ("smb" or "nginx" or "frp" or "mihomo")))
-            throw new ArgumentException("Invalid component selection.");
+        if (string.IsNullOrEmpty(components) || components.Length > "smb,nginx,frp,mihomo".Length) return false;
+        var selected = components.Split(',');
+        return selected.Length == selected.Distinct(StringComparer.Ordinal).Count() &&
+            selected.All(x => x is "smb" or "nginx" or "frp" or "mihomo");
+    }
+
+    public static Task<ComponentCleanupReceipt> RemoveAsync(IServiceProvider services, string receiptPath,
+        string dataRoot, bool personal, CancellationToken ct, string components)
+    {
+        if (!ValidSelection(components)) throw new ArgumentException("Invalid component selection.", nameof(components));
+        var selected = components.Split(',');
         IEnumerable<(string Name, Func<CancellationToken, Task<string?>> Execute)> steps = [
             ("smb", token => personal ? Task.FromResult<string?>(null) : RemoveSharesAsync(services, dataRoot, token)),
             ("nginx", token => services.GetRequiredService<NginxWebServerManager>().RemoveOwnedInstallationAsync(personal, token)),

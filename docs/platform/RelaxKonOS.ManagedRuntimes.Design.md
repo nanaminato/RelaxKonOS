@@ -326,3 +326,7 @@ MR-03 / MB-04 在 Linux 私有 systemd 验证补偿启动作业 ID 落盘后的�
 MR-03 / MB-04 具名再启动沿原执行 ID 保存分流 DNS 逐条派发与成功退出。末条应答未知时，Helper 按原执行确认发送端证据不足，完整 Server 保留原同键回执及新键门禁。见[实机证据](../architecture/RelaxKonOS.ServerModuleBoundaries.Design.md)。
 
 MR-03 / MB-04 具名启动在 DNS 发送端已全部确认时，可在原归档锁内按原发布和执行核对配置、制品和原生网络，写回原启动终态。完整 Server 只按同一原回执结案。Helper 终态已保存后的恢复应答再次中断也已验证原队列与两项工作租约。见[恢复应答中断实测](../architecture/RelaxKonOS.ServerModuleBoundaries.Design.md)。待核验具名启动已验证停用拒绝，原执行结案后禁用管理入口继续保留原生所有权。见[具名启动停用实测](../architecture/RelaxKonOS.ServerModuleBoundaries.Design.md)。见[原执行恢复实测](../architecture/RelaxKonOS.ServerModuleBoundaries.Design.md)。
+
+### 平台卸载的组件选择（MR-03、MR-04、MR-05、MR-08）
+
+平台清空不自动选择运行时。本地维护命令只接受[卸载脚本明确给出的组件清单](../../deployment/README.md)，不从环境、设置文件或缺省值扩展选择。SMB、Nginx、FRP、Mihomo 仍按各自的归属和依赖规则处理。显式选择并不保证一定能移除组件，Mihomo 的平台清理仅核对残留。此项没有增加运行时版本或来源。

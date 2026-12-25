@@ -1,30 +1,41 @@
 using RelaxKonOS.Server.HostMode;
+using RelaxKonOS.Server.Installations;
 
 namespace RelaxKonOS.Server.Startup;
 
+// Only the explicit local uninstall command may select destructive work. Settings files
+// and environment variables cannot request cleanup, replace its data root or add components.
+internal sealed record ComponentRemovalCommand(string DataRoot, string Components)
+{
+    internal static bool TryParse(string[] args, out ComponentRemovalCommand? command)
+    {
+        command = null;
+        if (!args.Any(arg => arg.StartsWith("--maintenance", StringComparison.OrdinalIgnoreCase))) return true;
+        if (args is not ["--contentRoot", var content, "--maintenance=remove-managed-components",
+                         "--maintenanceDataRoot", var data, "--maintenanceComponents", var components] ||
+            !Path.IsPathFullyQualified(content) || !Path.IsPathFullyQualified(data) ||
+            !ManagedComponentCleanup.ValidSelection(components)) return false;
+        command = new(data, components);
+        return true;
+    }
+}
+
 internal static class MaintenanceStartup
 {
-    public static async Task<bool> RunMaintenanceAsync(this WebApplication app, WebApplicationBuilder builder, ServerModeResolver serverModeResolver)
+    public static async Task RunMaintenanceAsync(this WebApplication app, WebApplicationBuilder builder,
+        ServerModeResolver serverModeResolver, ComponentRemovalCommand command)
     {
-        if (builder.Configuration["maintenance"] == "remove-managed-components")
-        {
-            var personalCleanup = serverModeResolver.Mode == RelaxKonOS.Protocol.Common.ServerMode.User;
-            var personalOwner = personalCleanup && OperatingSystem.IsWindows()
-                && builder.Configuration["Personal:OwnerSid"] == System.Security.Principal.WindowsIdentity.GetCurrent().User?.Value;
-            if (!RelaxKonOS.Server.Installations.ManagedComponentCleanup.IsAuthorized() && !personalOwner)
-                throw new UnauthorizedAccessException("Managed component cleanup requires local administrator/root authority.");
-            if (personalCleanup && !OperatingSystem.IsWindows())
-                throw new InvalidOperationException("Linux User Mode does not own system components.");
-            var cleanupDataRoot = builder.Configuration["maintenanceDataRoot"];
-            if (string.IsNullOrWhiteSpace(cleanupDataRoot) || !Path.IsPathFullyQualified(cleanupDataRoot))
-                throw new InvalidOperationException("Managed component cleanup requires the recorded absolute data root.");
-            var receiptPath = Path.Combine(cleanupDataRoot, "server", "deployment", "component-cleanup.json");
-            var receipt = await RelaxKonOS.Server.Installations.ManagedComponentCleanup.RemoveAsync(app.Services, receiptPath, cleanupDataRoot, personalCleanup, CancellationToken.None,
-                builder.Configuration["maintenanceComponents"] ?? "smb,nginx,frp,mihomo");
-            Environment.ExitCode = receipt.Succeeded ? 0 : 70;
-            await app.DisposeAsync();
-            return true;
-        }
-        return false;
+        await using var lifetime = app;
+        var personalCleanup = serverModeResolver.Mode == RelaxKonOS.Protocol.Common.ServerMode.User;
+        var personalOwner = personalCleanup && OperatingSystem.IsWindows()
+            && builder.Configuration["Personal:OwnerSid"] == System.Security.Principal.WindowsIdentity.GetCurrent().User?.Value;
+        if (!ManagedComponentCleanup.IsAuthorized() && !personalOwner)
+            throw new UnauthorizedAccessException("Managed component cleanup requires local administrator/root authority.");
+        if (personalCleanup && !OperatingSystem.IsWindows())
+            throw new InvalidOperationException("Linux User Mode does not own system components.");
+        var receiptPath = Path.Combine(command.DataRoot, "server", "deployment", "component-cleanup.json");
+        var receipt = await ManagedComponentCleanup.RemoveAsync(app.Services, receiptPath, command.DataRoot,
+            personalCleanup, CancellationToken.None, command.Components);
+        Environment.ExitCode = receipt.Succeeded ? 0 : 70;
     }
 }

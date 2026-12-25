@@ -17,6 +17,8 @@ flowchart LR
 
 ## 受管运行时公共目录接入进度（MR-03，2026-10-20）
 
+平台卸载只有显式选择 mihomo 才会调用残留检查。发现受管目录、旧运行状态或已有版本时停止清理。移除受管运行时仍须通过组件中心核实归属，清空平台数据不授予运行时删除权。
+
 ### 2026-10-20：受管下载路由与有界重试（平台层）
 
 受管下载现在只走两种路由：直连，或宿主已保存的下载代理偏好（`ApplyToRuntimeDownloads`）。路由由 Server 解析成 `RuntimeDownloadProxy`，只在取字节的动词（目录刷新、`*RuntimeExecute`）上随操作传给 Helper；Helper 复校验后才连接，路由不进冻结计划、幂等摘要或台账，因此换路由不会作废已受理安装，内核运行时自己的出站代理也不继承该值。偏好启用但不可用返回 `runtime.download_proxy_unavailable`，不静默退回直连；非法值返回 `runtime.download_proxy_invalid`。

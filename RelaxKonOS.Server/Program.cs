@@ -39,6 +39,12 @@ switch (args.FirstOrDefault())
         Environment.ExitCode = await RelaxKonOS.Server.ProcessGuardian.GuardianHealthCommand.RunAsync(args); return;
 }
 
+if (!ComponentRemovalCommand.TryParse(args, out var removal))
+{
+    Environment.ExitCode = 64;
+    return;
+}
+
 // `dotnet run` normally treats the project directory as ContentRoot, which would put every
 // ContentRoot-relative runtime artifact under the checkout's data directory. Keep development
 // data beside the compiled executable instead, while installed hosts retain their configured
@@ -58,10 +64,20 @@ var isDevelopment = environmentName.Equals(Environments.Development, StringCompa
 // The installer writes this optional host configuration before the mode boundary is evaluated.
 // It must not be possible for a later configuration provider to change an already-validated mode.
 builder.Configuration.AddJsonFile("appsettings.host.json", optional: true, reloadOnChange: false);
+if (removal is null && builder.Configuration["maintenance"] is not null)
+{
+    Environment.ExitCode = 64;
+    return;
+}
 using var moduleManagement = ModuleManagementStore.StartHost(builder.Configuration, builder.Environment.ContentRootPath);
 var installedModules = InstalledModuleCatalog.Load(builder.Environment.ContentRootPath);
 if (moduleManagement.RecoveryMode)
 {
+    if (removal is not null)
+    {
+        Environment.ExitCode = 66;
+        return;
+    }
     await using var recoveryHost = await ModuleRecoveryHost.BuildAsync(builder, moduleManagement);
     await recoveryHost.RunAsync();
     return;
@@ -122,7 +138,11 @@ try
 
     startupStage = "build";
     var app = builder.Build();
-    if (await app.RunMaintenanceAsync(builder, serverModeResolver)) return;
+    if (removal is not null)
+    {
+        await app.RunMaintenanceAsync(builder, serverModeResolver, removal);
+        return;
+    }
     app.Logger.LogInformation("Authentication configuration loaded. ServerMode={ServerMode} LinuxPamTransport={LinuxPamTransport} PrivilegedHelperPathConfigured={PrivilegedHelperPathConfigured} UserExecutionBackend={UserExecutionBackend}",
         serverModeResolver.Mode, linuxPamTransport, !string.IsNullOrWhiteSpace(builder.Configuration["PrivilegedHelper:HelperPath"]), userExecutionBackend);
     IdentityServiceRegistration.ReportUserExecutionBackend(app.Logger, userExecutionBackend, serverModeResolver.Mode, privilegedHelperOptions);

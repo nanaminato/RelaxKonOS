@@ -1,5 +1,6 @@
 using Microsoft.Extensions.DependencyInjection;
 using RelaxKonOS.Server.Installations;
+using RelaxKonOS.Server.Startup;
 using System.Text.Json;
 
 static class ManagedComponentCleanupChecks
@@ -93,6 +94,34 @@ static class ManagedComponentCleanupChecks
 
     public static async Task RunAsync(string root)
     {
+        string[] args = ["--contentRoot", root, "--maintenance=remove-managed-components",
+            "--maintenanceDataRoot", root, "--maintenanceComponents", "frp"];
+        TestAssert.Assert(ComponentRemovalCommand.TryParse([], out var ordinary) && ordinary == null &&
+            ComponentRemovalCommand.TryParse(args, out var frp) && frp == new ComponentRemovalCommand(root, "frp") &&
+            !ComponentRemovalCommand.TryParse(args[..5], out _) &&
+            !ComponentRemovalCommand.TryParse([.. args, "--maintenanceComponents", "nginx"], out _) &&
+            !ComponentRemovalCommand.TryParse([.. args[..4], "relative", .. args[5..]], out _),
+            "Only the exact local command may request component cleanup.");
+        var names = new[] { "smb", "nginx", "frp", "mihomo" };
+        for (var mask = 1; mask < 16; mask++)
+        {
+            var selected = string.Join(',', names.Where((_, i) => (mask & (1 << i)) != 0));
+            TestAssert.Assert(ComponentRemovalCommand.TryParse([.. args[..6], selected], out var command) &&
+                command == new ComponentRemovalCommand(root, selected), "Explicit selection changed.");
+        }
+        using var services = new ServiceCollection().BuildServiceProvider();
+        var rejected = Path.Combine(root, "invalid", "receipt.json");
+        foreach (var invalid in new[] { "", " ", "frp,", ",frp", "frp,,smb", "frp,frp", "FRP", "all", "smb, nginx" })
+        {
+            TestAssert.Assert(!ComponentRemovalCommand.TryParse([.. args[..6], invalid], out _), "Invalid CLI selection.");
+            try
+            {
+                await ManagedComponentCleanup.RemoveAsync(services, rejected, root, true, default, invalid);
+                throw new InvalidOperationException("Invalid cleanup selection accepted.");
+            }
+            catch (ArgumentException ex) when (ex.ParamName == "components") { }
+        }
+        TestAssert.Assert(!File.Exists(rejected), "Invalid cleanup wrote a receipt.");
         await CheckSharesAsync(root);
         TestAssert.Assert(ManagedComponentCleanup.SharedPathOverlapsDataRoot(Path.Combine(root, "shared"), root)
             && ManagedComponentCleanup.SharedPathOverlapsDataRoot(root, Path.Combine(root, "data"))
