@@ -39,8 +39,11 @@ foreach ($function in $guard) { . ([scriptblock]::Create($function.Extent.Text))
 $activePayload = (Get-Location).Path
 $DataRoot = Join-Path $activePayload 'data'
 $RemoveData = $env:RK_TEST_PURGE -eq 'true'
+$selectedComponents = @('mihomo')
 try { Assert-PurgeSafety }
 catch {
+    if ($_.Exception.Message -like '*retained Mihomo files*' -or
+        $_.Exception.Message -like '*unresolved proxy ownership*') { exit 68 }
     if ($_.Exception.Message -like '*retained database storage*') { exit 67 }
     if ($_.Exception.Message -like 'Pending operations or unreadable host database.*') { exit 66 }
     throw
@@ -188,6 +191,19 @@ exit 0
         (ledger/'host.lock').touch()
         (ledger/'state.json').write_bytes(initial[0])
         verify(True, 0)
+        for parent in (root/'data', server):
+            for relative in ('managed-mihomo', 'Proxy/engines/mihomo', 'Proxy/state/mihomo-runtime.json'):
+                location = parent/relative
+                proof = location if location.suffix else location/'retained'
+                proof.parent.mkdir(parents=True, exist_ok=True)
+                proof.write_bytes(b'retained')
+                verify(True, 68)
+                assert proof.read_bytes() == b'retained'
+                proof.unlink()
+                if location != proof:
+                    location.rmdir()
+        verify(True, 0)
+        print('PASS published Windows purge checks preserved six runtime paths with Mihomo selected')
         pending = ledger/'package-startup.json'
         pending.write_bytes(b'pending')
         verify(False, 0)

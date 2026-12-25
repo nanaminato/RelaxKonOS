@@ -119,7 +119,7 @@ GitHub API 配额耗尽、网络断开、清单过期、摘要变化、目标不
 
 ## 7. 当前盘点与补齐任务
 
-MR-03 已在 Linux 两种安装引擎中分开平台清空与组件归属检查。显式勾选 Mihomo 仍会阻止清空包含运行时或其记录的数据根。详见[代理应用进度](../applications/RelaxKonOS.ProxyManager.Design.md#受管运行时公共目录接入进度mr-032026-10-20)。
+MR-03 已在 Linux 与 Windows 的系统和个人版安装引擎中分开平台清空与组件归属检查。显式勾选 Mihomo 仍会阻止清空包含运行时或其记录的数据根。详见[代理应用进度](../applications/RelaxKonOS.ProxyManager.Design.md#受管运行时公共目录接入进度mr-032026-10-20)。
 
 MR-02、MR-03 桌面权限边界已补充本地修订校验。旧授权下发起的读取与冻结确认不可跨撤权再授权复用。仅完成模拟回归，未增加受管版本、安装来源或实机生命周期验收。详见[组件中心跟踪](RelaxKonOS.ComponentCenter.Design.md)。
 

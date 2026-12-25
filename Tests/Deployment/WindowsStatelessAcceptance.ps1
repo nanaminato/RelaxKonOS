@@ -234,7 +234,10 @@ function Assert-CleanupRetry {
     }
     [IO.File]::WriteAllText($file,'fixture')
     Assert-Blocked @{RemoveData=$true;ConfirmRemoveData=$true} '*retained Mihomo files*'
-    $request = @{ExpectedInstallationId=$original[0]; RemoveData=$true; ConfirmRemoveData=$true; RemoveComponents='mihomo'}
+    Assert-Blocked @{RemoveData=$true;ConfirmRemoveData=$true;RemoveComponents='mihomo'} '*retained Mihomo files*'
+    if (Test-Path -LiteralPath $receipt) { throw 'Preflight started component cleanup.' }
+    # Exercise the cleanup failure separately with platform data retained.
+    $request = @{ExpectedInstallationId=$original[0]; RemoveComponents='mihomo'}
     try {
         & $uninstall @options @request
         throw 'Cleanup should have failed.'
@@ -255,7 +258,7 @@ function Assert-CleanupRetry {
     }
     Write-Output 'PASS selected Mihomo ownership failure stopped cleanup without losing installation or data'
     Remove-Item -LiteralPath $file -Force
-    & $uninstall @options @request
+    & $uninstall @options @request -RemoveData -ConfirmRemoveData
     Assert-Removed
     $result = [IO.File]::ReadAllText($external) | ConvertFrom-Json
     if ((Test-Path -LiteralPath $data) -or $result.Succeeded -ne $true -or @($result.Components).Count -ne 1 -or

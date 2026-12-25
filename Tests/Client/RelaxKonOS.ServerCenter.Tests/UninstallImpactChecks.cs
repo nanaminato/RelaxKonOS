@@ -144,7 +144,7 @@ internal static class UninstallImpactChecks
         {
             Target = target with { Mode = ServerInstallMode.WindowsUser }, Mode = ServerInstallMode.WindowsUser,
             LauncherHash = "CBEB25F65090C84CB9B9FF4C6C8D8ACBE6771A2C1BA262DC3DD072D593AB60F4",
-            EngineHash = "82E61A6611DBC85EB20FE5658B1E791E8EED7E05F292724BD375FB49B9F87682",
+            EngineHash = "4E07F9E3E01FE565ED6FA1B387E7DC13B0CDA8F33A9183B2DABE290A304ABFA3",
             Roots = [Root(RootRole.Data, "C:/Data"), Root(RootRole.Program, "C:/App")],
             Resources = [Ref(ResourceKind.PlatformDatabase, "c:/data/server/file")],
             PersonalIdentityMatches = Finding.Present, MihomoRemnants = Finding.Absent, Junction = LinkState.Expected
@@ -163,6 +163,7 @@ internal static class UninstallImpactChecks
         Check(Evaluate(configured, false).Impacts.Count(i => i.Effect is ImpactKind.CopyToData or ImpactKind.Replace) == 2);
         Check(Evaluate(configured with { DataBlocked = Finding.Present }).Steps.First().Failure == Failure.DataBlocked);
         Check(Evaluate(configured with { NestedMihomo = Finding.Present }).Steps.First().Failure == Failure.DataBlocked);
+        Check(Evaluate(configured with { NestedMihomo = Finding.Present }, true, Removal.Mihomo).Steps.First().Failure == Failure.DataBlocked);
         Check(Evaluate(configured, false).Impacts.Any(i => i.Resource == ResourceKind.HostConfiguration
             && i.Effect == ImpactKind.Delete && i.Location == RootRole.Program));
         var system = configured with { Target = configured.Target with { Mode = ServerInstallMode.WindowsSystem },

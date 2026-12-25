@@ -258,11 +258,10 @@ internal sealed class LocalWindowsEvidenceReader : IUninstallEvidenceReader
             Attributes(Path.Combine(data, @"deployment\pending-transaction.json")) != null ||
             Attributes(Path.Combine(data, @"server\tunnels\frpc-publication.journal.json")) != null || InvalidLedgerPath());
         Finding NestedProxy() => Observe("uninstall.ownership.unknown", () =>
-        {
-            var versions = Path.Combine(data, @"Proxy\engines\mihomo\versions");
-            return Attributes(Path.Combine(data, @"Proxy\state\mihomo-runtime.json")) != null ||
-                DirectoryAt(versions) && Directory.EnumerateFileSystemEntries(versions).Any();
-        });
+            new[] { data, Path.Combine(data, "server") }.Any(root =>
+                Attributes(Path.Combine(root, "managed-mihomo"), allowLeafLink: true) != null ||
+                Attributes(Path.Combine(root, @"Proxy\state\mihomo-runtime.json"), allowLeafLink: true) != null ||
+                Attributes(Path.Combine(root, @"Proxy\engines\mihomo"), allowLeafLink: true) != null));
         Finding ProxyServerRegistration() => personal ? Finding.Unknown : Observe("uninstall.service.unknown", () =>
         {
             using var services = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Services")

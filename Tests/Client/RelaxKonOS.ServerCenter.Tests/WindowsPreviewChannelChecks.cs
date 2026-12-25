@@ -86,8 +86,15 @@ internal static class WindowsPreviewChannelChecks
         File.WriteAllText(ledger, "fixture");
         Check((await Probe(binding))?.DataBlocked == Finding.Present);
         File.Delete(ledger);
+        foreach (var basis in new[] { dataRoot, storage.FullName })
+        foreach (var relative in new[] { "managed-mihomo", @"Proxy\engines\mihomo", @"Proxy\state\mihomo-runtime.json" })
+        {
+            var item = Directory.CreateDirectory(Path.Combine(basis, relative));
+            Check((await Probe(binding))?.NestedMihomo == Finding.Present);
+            item.Delete();
+        }
         var result = await Probe(binding);
-        Check(result?.DataBlocked == Finding.Absent);
+        Check(result is { DataBlocked: Finding.Absent, NestedMihomo: Finding.Absent });
         Check(result is { CleanupProgram: Finding.Present, Payload: Finding.Present, Engine: Finding.Absent });
         Check(result!.Integrations is { Count: 4 } && result.Integrations.Any(i => i.Kind == ResourceKind.ProxyExpiry)
             && result.Integrations.All(i => i.Associated != Finding.Present));

@@ -44,7 +44,6 @@ internal static class LocalUninstallEvidenceChecks
         Directory.CreateDirectory(Path.Combine(server.FullName, "managed-certificates"));
         File.WriteAllText(Path.Combine(server.FullName, "security-audit.db"), "audit");
         var proxy = Directory.CreateDirectory(Path.Combine(data, @"Proxy\state"));
-        File.WriteAllText(Path.Combine(proxy.FullName, "mihomo-runtime.json"), "private marker");
         Directory.CreateDirectory(Path.Combine(data, "compose"));
         string[] Snapshot() => Directory.EnumerateFileSystemEntries(root, "*", SearchOption.AllDirectories)
             .Order(StringComparer.Ordinal).Select(p => p + File.GetLastWriteTimeUtc(p).Ticks +
@@ -79,6 +78,16 @@ internal static class LocalUninstallEvidenceChecks
             Check((await reader.ReadAsync(target, default)).DataBlocked == Finding.Present);
             Directory.Delete(db + suffix);
         }
+        Check((await reader.ReadAsync(target, default)).NestedMihomo == Finding.Absent);
+        foreach (var basis in new[] { data, server.FullName })
+        foreach (var relative in new[] { "managed-mihomo", @"Proxy\engines\mihomo", @"Proxy\state\mihomo-runtime.json" })
+        {
+            var entry = Directory.CreateDirectory(Path.Combine(basis, relative));
+            Check((await reader.ReadAsync(target, default)).NestedMihomo == Finding.Present);
+            entry.Delete();
+            if (relative == @"Proxy\engines\mihomo") Directory.Delete(Path.Combine(basis, @"Proxy\engines"));
+        }
+        File.WriteAllText(Path.Combine(proxy.FullName, "mihomo-runtime.json"), "private marker");
         var original = Snapshot();
         using (File.Open(config, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
         using (File.Open(db, FileMode.Open, FileAccess.ReadWrite, FileShare.None))

@@ -19,7 +19,7 @@ flowchart LR
 
 平台卸载只有显式选择 mihomo 才会调用维护进程的残留检查。发现受管目录、旧运行状态或已有版本时停止清理。移除受管运行时仍须通过组件中心核实归属，清空平台数据不授予运行时删除权。
 
-MR-03 卸载边界。Linux 系统版清空平台数据前，在安装数据根与 server 子目录检查 managed-mihomo、proxy/engines/mihomo 和 proxy/state/mihomo-runtime.json。任意一项存在、上级路径无法核实或指向链接时均停止。显式选择 mihomo 仍只允许维护进程核对残留。个人版在状态、状态下的 server、配置和缓存目录检查这些路径。发现残留时先保留原目录，使用组件中心核对原安装归属，不能通过重复勾选组件绕过保护。
+MR-03 卸载边界。Windows 两种模式检查安装数据根和 server 下的受管目录、Proxy 引擎目录和运行记录。即使引擎目录为空也阻止清空。已验证发布包预检和两版 PowerShell，待新版虚拟机重装复验。Linux 系统版清空平台数据前，在安装数据根与 server 子目录检查 managed-mihomo、proxy/engines/mihomo 和 proxy/state/mihomo-runtime.json。任意一项存在、上级路径无法核实或指向链接时均停止。显式选择 mihomo 仍只允许维护进程核对残留。Linux 个人版在状态、状态下的 server、配置和缓存目录检查这些路径。发现残留时先保留原目录，使用组件中心核对原安装归属，不能通过重复勾选组件绕过保护。
 
 ### 2026-10-20：受管下载路由与有界重试（平台层）
 

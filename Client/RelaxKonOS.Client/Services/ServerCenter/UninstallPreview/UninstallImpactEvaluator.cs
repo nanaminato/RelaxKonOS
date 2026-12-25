@@ -77,7 +77,7 @@ internal static class UninstallImpactEvaluator
         var cleanComponents = !user && plan.Engine != Removal.None;
         if (cleanComponents && evidence.CleanupPending == Finding.Unknown) Gap("uninstall.ownership.unknown", true);
         if (delete && evidence.DataBlocked == Finding.Unknown) Gap("uninstall.ownership.unknown", true);
-        var keepNested = !user && delete && (mode == ServerInstallMode.LinuxSystem || !plan.Engine.HasFlag(Removal.Mihomo));
+        var keepNested = !user && delete;
         if (keepNested && evidence.NestedMihomo == Finding.Unknown) Gap("uninstall.ownership.unknown", true);
         if (!user && evidence.Payload == Finding.Unknown) Gap("uninstall.payload.unknown", true);
 

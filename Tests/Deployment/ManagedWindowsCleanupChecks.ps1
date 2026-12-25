@@ -39,6 +39,30 @@ try {
     $ast = [Management.Automation.Language.Parser]::ParseFile((Join-Path $repository 'deployment/bootstrap/Uninstall-RelaxKonOS.ps1'), [ref]$tokens, [ref]$errors)
     if ($errors) { throw ($errors | Out-String) }
     $definition = $ast.Find({ param($node) $node -is [Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq 'Invoke-ManagedComponentCleanup' }, $true)
+    $purge = $ast.Find({ param($node) $node -is [Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq 'Assert-PurgePaths' }, $true)
+    . ([scriptblock]::Create($purge.Extent.Text))
+    foreach ($selectedComponents in @('frp','mihomo')) {
+        foreach ($base in @($DataRoot, (Join-Path $DataRoot 'server'))) {
+            foreach ($relative in @('managed-mihomo','Proxy\state\mihomo-runtime.json','Proxy\engines\mihomo')) {
+                $path = Join-Path $base $relative
+                $directory = $relative -ne 'Proxy\state\mihomo-runtime.json'
+                if ($directory) { $file = Join-Path $path 'retained' } else { $file = $path }
+                [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($file)) | Out-Null
+                [IO.File]::WriteAllText($file, 'retained')
+                try {
+                    Assert-PurgePaths
+                    throw 'Nested runtime was accepted.'
+                } catch {
+                    if ($_.Exception.Message -notlike '*Mihomo files*' -and $_.Exception.Message -notlike '*unresolved proxy ownership*') { throw }
+                }
+                if ([IO.File]::ReadAllText($file) -ne 'retained') { throw 'Runtime data changed.' }
+                [IO.File]::Delete($file)
+                if ($directory) { [IO.Directory]::Delete($path, $false) }
+                Assert-PurgePaths
+            }
+        }
+    }
+    Write-Output 'PASS: Windows platform purge blocked six runtime paths regardless of selection.'
     # Only the native process boundary is mocked; run the real cleanup function.
     Invoke-Expression $definition.Extent.Text.Replace('& $cleanupServer', 'Invoke-TestCleanup $cleanupServer')
     $script:failCleanup = $true

@@ -158,11 +158,15 @@ function Get-Blockers {
             (Test-InvalidLedgerPath)
     } catch { $blocked = $null }
     try {
-        $versions = "$data\Proxy\engines\mihomo\versions"
-        $entry = Get-Entry $versions
-        Assert-Fact ($entry -ne 'file')
-        $nested = $null -ne (Get-Entry "$data\Proxy\state\mihomo-runtime.json") -or
-            ($entry -eq 'directory' -and [IO.Directory]::GetFileSystemEntries($versions).Length -gt 0)
+        $nested = $false
+        foreach ($base in @($data, "$data\server")) {
+            if ($null -ne (Get-Entry "$base\managed-mihomo" $true) -or
+                $null -ne (Get-Entry "$base\Proxy\state\mihomo-runtime.json" $true) -or
+                $null -ne (Get-Entry "$base\Proxy\engines\mihomo" $true)) {
+                $nested = $true
+                break
+            }
+        }
     } catch { $nested = $null }
     $registered = $null
     if (-not $personal) {

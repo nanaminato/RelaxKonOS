@@ -256,12 +256,21 @@ function Assert-PurgePaths {
             throw "Refusing to remove platform data with unresolved proxy ownership: $relative"
         }
     }
-    if ('mihomo' -notin $selectedComponents) {
-        $versions = Join-Path $DataRoot 'Proxy\engines\mihomo\versions'
-        if ((Test-Path -LiteralPath (Join-Path $DataRoot 'Proxy\state\mihomo-runtime.json') -ErrorAction Stop) -or
-            ((Test-Path -LiteralPath $versions -ErrorAction Stop) -and
-             [IO.Directory]::GetFileSystemEntries($versions).Length -gt 0)) {
-            throw 'Refusing to remove platform data containing retained Mihomo files.'
+    # Component cleanup only inspects Mihomo. Never let a successful check
+    # against the fixed runtime root authorize clearing a different data root.
+    foreach ($base in @($DataRoot, (Join-Path $DataRoot 'server'))) {
+        foreach ($relative in @('managed-mihomo','Proxy\state\mihomo-runtime.json','Proxy\engines\mihomo')) {
+            $cursor = $base
+            $target = Join-Path $base $relative
+            foreach ($part in $relative.Split('\')) {
+                if ([IO.Directory]::GetFileSystemEntries($cursor, $part).Length -eq 0) { break }
+                $cursor = Join-Path $cursor $part
+                $attr = [IO.File]::GetAttributes($cursor)
+                if ($cursor -eq $target -or ($attr -band [IO.FileAttributes]::ReparsePoint) -or
+                    -not ($attr -band [IO.FileAttributes]::Directory)) {
+                    throw 'Refusing to remove platform data containing retained Mihomo files.'
+                }
+            }
         }
     }
 }
