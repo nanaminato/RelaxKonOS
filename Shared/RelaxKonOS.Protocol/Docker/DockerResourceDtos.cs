@@ -20,10 +20,10 @@ public sealed record DockerContainerDetailsDto(
     string? ImageId = null);
 public sealed record DockerContainerChange(string ContainerId, string Name, string State, string Action,
     string? NewName = null, bool Force = false);
-public sealed record DockerContainerReview(Guid OperationId, DockerContainerChange Change, string Revision,
+public sealed record DockerChangeReview<TChange>(Guid OperationId, TChange Change, string Revision,
     long ExpiresAt, string ReviewId);
-public sealed record DockerContainerCommit(DockerContainerReview Review, bool Confirmed);
-public sealed record DockerContainerReceipt(Guid OperationId, string Phase, bool Success, string ProblemCode);
+public sealed record DockerChangeCommit<TChange>(DockerChangeReview<TChange> Review, bool Confirmed);
+public sealed record DockerChangeReceipt(Guid OperationId, string Phase, bool Success, string ProblemCode);
 
 public sealed record DockerImageDto(string Id, string Repository, string Tag, string Size, string CreatedSince);
 public sealed record DockerNetworkDto(string Id, string Name, string Driver, string Scope);

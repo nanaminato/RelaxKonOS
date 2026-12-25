@@ -44,21 +44,21 @@ public sealed class RemoteDockerClient(HttpClient http, IAuthSession session) : 
     public async Task<DockerContainerDetailsDto?> GetContainerAsync(string id, CancellationToken cancellationToken = default) => await TrySendAsync<DockerContainerDetailsDto>(DockerApiRoutes.ContainerById.Replace("{id}", Uri.EscapeDataString(id)), cancellationToken);
     public Task<IReadOnlyList<DockerStackDto>> ListStacksAsync(CancellationToken cancellationToken = default) => SendAsync<IReadOnlyList<DockerStackDto>>(DockerApiRoutes.Stacks, cancellationToken);
     public Task<IReadOnlyList<DockerStackServiceDto>> ListStackServicesAsync(string name, CancellationToken cancellationToken = default) => SendAsync<IReadOnlyList<DockerStackServiceDto>>(DockerApiRoutes.StackServices.Replace("{name}", Uri.EscapeDataString(name)), cancellationToken);
-    public async Task<DockerContainerReview> ReviewContainerChangeAsync(DockerContainerChange request, CancellationToken cancellationToken = default)
+    public async Task<DockerChangeReview<DockerContainerChange>> ReviewContainerChangeAsync(DockerContainerChange request, CancellationToken cancellationToken = default)
     {
-        var review = await SendAsync<DockerContainerReview>(HttpMethod.Post, DockerApiRoutes.ContainerReview, request, cancellationToken);
+        var review = await SendAsync<DockerChangeReview<DockerContainerChange>>(HttpMethod.Post, DockerApiRoutes.ContainerReview, request, cancellationToken);
         return review.Change == request && review.OperationId != Guid.Empty && review.Revision is { Length: 64 } &&
             review.ReviewId is { Length: 64 } && review.ExpiresAt > DateTimeOffset.UtcNow.ToUnixTimeSeconds()
             ? review : throw new JsonException("Unexpected Docker container review.");
     }
 
-    public async Task<DockerContainerReceipt> ApplyContainerChangeAsync(DockerContainerCommit request, CancellationToken cancellationToken = default) =>
-        CheckReceipt(request.Review.OperationId, await SendAsync<DockerContainerReceipt>(HttpMethod.Post, DockerApiRoutes.ContainerApply, request, cancellationToken));
+    public async Task<DockerChangeReceipt> ApplyContainerChangeAsync(DockerChangeCommit<DockerContainerChange> request, CancellationToken cancellationToken = default) =>
+        CheckReceipt(request.Review.OperationId, await SendAsync<DockerChangeReceipt>(HttpMethod.Post, DockerApiRoutes.ContainerApply, request, cancellationToken));
 
-    public async Task<DockerContainerReceipt> GetContainerOperationAsync(Guid operationId, CancellationToken cancellationToken = default) =>
-        CheckReceipt(operationId, await SendAsync<DockerContainerReceipt>(DockerApiRoutes.ContainerOperation.Replace("{operationId:guid}", operationId.ToString("D")), cancellationToken));
+    public async Task<DockerChangeReceipt> GetContainerOperationAsync(Guid operationId, CancellationToken cancellationToken = default) =>
+        CheckReceipt(operationId, await SendAsync<DockerChangeReceipt>(DockerApiRoutes.ContainerOperation.Replace("{operationId:guid}", operationId.ToString("D")), cancellationToken));
 
-    private static DockerContainerReceipt CheckReceipt(Guid operationId, DockerContainerReceipt receipt) =>
+    private static DockerChangeReceipt CheckReceipt(Guid operationId, DockerChangeReceipt receipt) =>
         operationId != Guid.Empty && receipt.OperationId == operationId && receipt.Phase is "verified" or "refused" or "reconcile" or "dispatching"
         && receipt.Success == (receipt.Phase == "verified") ? receipt : throw new JsonException("Unexpected Docker container receipt.");
     /// <summary>Parses a definition without applying it. The answer is what the operator approves.</summary>

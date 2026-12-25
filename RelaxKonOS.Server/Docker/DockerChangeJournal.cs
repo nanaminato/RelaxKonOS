@@ -6,30 +6,37 @@ using RelaxKonOS.Server.Storage;
 
 namespace RelaxKonOS.Server.Docker;
 
-internal sealed record ContainerChangeRecord(Guid OperationId, string Owner, string Target, string Request,
-    ContainerSnapshot Before, DockerContainerChange Change, DateTimeOffset Created, string Phase, DateTimeOffset? Finished)
+internal sealed record DockerChangeRecord<TChange, TSnapshot>(Guid OperationId, string Owner, string Target, string Request,
+    TSnapshot Before, TChange Change, DateTimeOffset Created, string Phase, DateTimeOffset? Finished)
+    where TChange : class
+    where TSnapshot : class, IDockerChangeSnapshot<TChange, TSnapshot>
 {
     internal bool Pending => Phase is "dispatching" or "reconcile" or "acknowledged";
     // Engine acceptance is durable evidence, not a successful client receipt until native readback.
-    internal bool CanVerify(ContainerSnapshot? after) =>
+    internal bool CanVerify(TSnapshot? after) =>
         Phase == "acknowledged" && Before.Matches(Change) && Before.Verified(Change, after);
-    internal DockerContainerReceipt Receipt => new(OperationId, Phase == "acknowledged" ? "reconcile" : Phase, Phase == "verified", Phase switch
+    internal DockerChangeReceipt Receipt => new(OperationId, Phase == "acknowledged" ? "reconcile" : Phase, Phase == "verified", Phase switch
     {
         "verified" => "",
         "refused" => "docker.resources.facts_changed",
         _ => "docker.operation_unavailable"
     });
 
-    internal static ContainerChangeRecord Create(DockerReadGrant grant, DockerContainerReview review, ContainerSnapshot before) =>
-        new(review.OperationId, ContainerSnapshot.Owner(grant),
-            ContainerSnapshot.Hash(new { grant.Scope.HostId, grant.EngineId, before.Id }),
-            ContainerSnapshot.Hash(review), before, review.Change, DateTimeOffset.UtcNow, "dispatching", null);
+    internal static DockerChangeRecord<TChange, TSnapshot> Create(DockerReadGrant grant, DockerChangeReview<TChange> review, TSnapshot before) =>
+        new(review.OperationId, DockerChangeProof<TChange>.Owner(grant),
+            DockerChangeProof<TChange>.Hash(new { grant.Scope.HostId, grant.EngineId, before.Id }),
+            DockerChangeProof<TChange>.Hash(review), before, review.Change, DateTimeOffset.UtcNow, "dispatching", null);
 }
 
-// One outstanding operation per daemon/container. Neither an unknown result nor a disconnected
+// One outstanding operation per daemon/resource. Neither an unknown result nor a disconnected
 // client is permission to dispatch the command again. The journal is never an inventory source.
-internal sealed class ContainerChangeJournal(IConfiguration config, IHostEnvironment host, IDataProtectionProvider protection)
+internal sealed class DockerChangeJournal<TChange, TSnapshot>(IConfiguration config, IHostEnvironment host, IDataProtectionProvider protection)
+    where TChange : class
+    where TSnapshot : class, IDockerChangeSnapshot<TChange, TSnapshot>
 {
+    // The resource kind is defined by the registered server type, never by request data.
+    internal static string Resource => char.ToUpperInvariant(TSnapshot.Kind[0]) + TSnapshot.Kind[1..];
+    private static readonly string Table = $"docker_{TSnapshot.Kind}_operations";
     private readonly StorageOptions settings = config.GetSection("Storage").Get<StorageOptions>() ?? new();
 
     private SqliteConnection Open(bool write)
@@ -46,36 +53,36 @@ internal sealed class ContainerChangeJournal(IConfiguration config, IHostEnviron
     }
 
     private IDataProtector Protector(Guid id, string owner) =>
-        protection.CreateProtector("RelaxKonOS.Docker.ContainerChange.v1", id.ToString("N"), owner);
+        protection.CreateProtector($"RelaxKonOS.Docker.{Resource}Change.v1", id.ToString("N"), owner);
 
-    internal async Task<ContainerChangeRecord?> FindAsync(DockerReadGrant grant, Guid id, CancellationToken ct)
+    internal async Task<DockerChangeRecord<TChange, TSnapshot>?> FindAsync(DockerReadGrant grant, Guid id, CancellationToken ct)
     {
         using var db = Open(false);
         using var command = db.CreateCommand();
-        command.CommandText = "SELECT owner_hash,target_hash,pending,protected_record FROM docker_container_operations WHERE operation_id=$id";
+        command.CommandText = $"SELECT owner_hash,target_hash,pending,protected_record FROM {Table} WHERE operation_id=$id";
         command.Parameters.AddWithValue("$id", id.ToString("N"));
         using var row = await command.ExecuteReaderAsync(ct);
         if (!await row.ReadAsync(ct)) return null;
-        var owner = ContainerSnapshot.Owner(grant);
+        var owner = DockerChangeProof<TChange>.Owner(grant);
         if (row.GetString(0) != owner) throw new UnauthorizedAccessException();
-        var record = JsonSerializer.Deserialize<ContainerChangeRecord>(Protector(id, owner).Unprotect((byte[])row[3]));
+        var record = JsonSerializer.Deserialize<DockerChangeRecord<TChange, TSnapshot>>(Protector(id, owner).Unprotect((byte[])row[3]));
         if (record == null || record.OperationId != id || record.Owner != owner || record.Target != row.GetString(1) ||
             record.Pending != row.GetBoolean(2) || record.Phase is not ("dispatching" or "reconcile" or "acknowledged" or "verified" or "refused"))
             throw new InvalidDataException();
         return record;
     }
 
-    internal async Task<bool> SaveAsync(ContainerChangeRecord record, CancellationToken ct)
+    internal async Task<bool> SaveAsync(DockerChangeRecord<TChange, TSnapshot> record, CancellationToken ct)
     {
         using var db = Open(true);
         using var command = db.CreateCommand();
         command.CommandText = record.Phase == "dispatching"
-            ? """
-              INSERT INTO docker_container_operations(operation_id,owner_hash,target_hash,pending,protected_record)
+            ? $"""
+              INSERT INTO {Table}(operation_id,owner_hash,target_hash,pending,protected_record)
               VALUES ($id,$owner,$target,$pending,$data) ON CONFLICT DO NOTHING
               """
-            : """
-              UPDATE docker_container_operations SET pending=$pending,protected_record=$data
+            : $"""
+              UPDATE {Table} SET pending=$pending,protected_record=$data
               WHERE operation_id=$id AND owner_hash=$owner AND target_hash=$target AND pending=1
               """;
         command.Parameters.AddWithValue("$id", record.OperationId.ToString("N"));

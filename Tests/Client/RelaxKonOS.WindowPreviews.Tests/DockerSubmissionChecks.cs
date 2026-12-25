@@ -444,7 +444,7 @@ public class DockerSubmissionStub : DispatchProxy
     public TaskCompletionSource<DockerOperationResult> RenameResult = new();
     public List<(string Id, string Name)> Renames = [];
 
-    private async Task<DockerContainerReceipt> FinishRenameAsync(Guid id)
+    private async Task<DockerChangeReceipt> FinishRenameAsync(Guid id)
     {
         var result = await RenameResult.Task;
         return new(id, result.Success ? "verified" : "refused", result.Success, result.ProblemCode);
@@ -461,17 +461,17 @@ public class DockerSubmissionStub : DispatchProxy
             return StackAction((string)args[0]!, (DockerStackOperationKind)args[1]!, (string)args[3]!);
         }
         if (method.Name == "ReviewContainerChangeAsync")
-            return Task.FromResult(new DockerContainerReview(Guid.NewGuid(), (DockerContainerChange)args![0]!,
+            return Task.FromResult(new DockerChangeReview<DockerContainerChange>(Guid.NewGuid(), (DockerContainerChange)args![0]!,
                 new string('A', 64), DateTimeOffset.UtcNow.AddMinutes(5).ToUnixTimeSeconds(), new string('B', 64)));
         if (method.Name == "GetContainerOperationAsync")
         {
             var id = (Guid)args![0]!;
             ContainerLookups.Add(id);
-            return Task.FromResult(new DockerContainerReceipt(id, "verified", true, ""));
+            return Task.FromResult(new DockerChangeReceipt(id, "verified", true, ""));
         }
         if (method.Name == "ApplyContainerChangeAsync")
         {
-            var commit = (DockerContainerCommit)args![0]!;
+            var commit = (DockerChangeCommit<DockerContainerChange>)args![0]!;
             var change = commit.Review.Change;
             if (change.Action == "rename")
             {
@@ -484,8 +484,8 @@ public class DockerSubmissionStub : DispatchProxy
             if (InterruptedContainerPhase == "unavailable")
                 throw new DockerStackRequestException("docker.operation_unavailable");
             if (InterruptedContainerPhase == "reconcile")
-                return Task.FromResult(new DockerContainerReceipt(LastContainerOperation, "reconcile", false, "docker.operation_unavailable"));
-            return Task.FromResult(new DockerContainerReceipt(commit.Review.OperationId, "verified", true, ""));
+                return Task.FromResult(new DockerChangeReceipt(LastContainerOperation, "reconcile", false, "docker.operation_unavailable"));
+            return Task.FromResult(new DockerChangeReceipt(commit.Review.OperationId, "verified", true, ""));
         }
         if (method.Name == "ApplyStackActionAsync")
         {

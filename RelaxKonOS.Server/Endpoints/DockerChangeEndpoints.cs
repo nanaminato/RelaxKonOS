@@ -8,20 +8,30 @@ using RelaxKonOS.Server.Storage;
 
 namespace RelaxKonOS.Server.Endpoints;
 
-internal static class ContainerChangeEndpoints
+internal static class DockerChangeEndpoints
 {
     internal static void MapContainerChanges(this IEndpointRouteBuilder routes,
         Func<ObservationScope, CancellationToken, Task<DockerReadGrant?>> authorize)
     {
+        MapChanges<DockerContainerChange, ContainerSnapshot>(routes, authorize, DockerApiRoutes.ContainerReview,
+            DockerApiRoutes.ContainerApply, DockerApiRoutes.ContainerOperation);
+    }
+
+    private static void MapChanges<TChange, TSnapshot>(IEndpointRouteBuilder routes,
+        Func<ObservationScope, CancellationToken, Task<DockerReadGrant?>> authorize,
+        string reviewRoute, string applyRoute, string operationRoute)
+        where TChange : class
+        where TSnapshot : class, IDockerChangeSnapshot<TChange, TSnapshot>
+    {
         var control = routes.MapGroup("").RequireAuthorization(ObservationPolicy.Docker.ReadPolicy, DockerInventoryEndpoints.ManagePolicy);
-        control.MapPost(DockerApiRoutes.ContainerReview, (HttpContext context, DockerContainerChange change, CancellationToken ct) =>
+        control.MapPost(reviewRoute, (HttpContext context, TChange change, CancellationToken ct) =>
             Handle(context, change, null, null, ct));
-        control.MapPost(DockerApiRoutes.ContainerApply, (HttpContext context, DockerContainerCommit commit, CancellationToken ct) =>
+        control.MapPost(applyRoute, (HttpContext context, DockerChangeCommit<TChange> commit, CancellationToken ct) =>
             Handle(context, commit.Review?.Change, commit, null, ct));
-        control.MapGet(DockerApiRoutes.ContainerOperation, (HttpContext context, Guid operationId, CancellationToken ct) =>
+        control.MapGet(operationRoute, (HttpContext context, Guid operationId, CancellationToken ct) =>
             Handle(context, null, null, operationId, ct));
 
-        async Task<IResult> Handle(HttpContext context, DockerContainerChange? change, DockerContainerCommit? commit,
+        async Task<IResult> Handle(HttpContext context, TChange? change, DockerChangeCommit<TChange>? commit,
             Guid? lookup, CancellationToken ct)
         {
             static IResult Conflict() => DockerEndpoints.Problem("docker.resources.facts_changed", 409);
@@ -29,14 +39,14 @@ internal static class ContainerChangeEndpoints
             if (commit != null && commit.Review is not { Revision.Length: 64, ReviewId.Length: 64 })
                 return DockerEndpoints.Problem("docker.review_required", 428);
             if (commit is { Confirmed: false }) return DockerEndpoints.Problem("docker.confirmation_required", 400);
-            if (lookup == null && !ContainerSnapshot.Valid(change)) return DockerEndpoints.Problem("docker.validation_failed", 400);
+            if (lookup == null && (change == null || !TSnapshot.Valid(change))) return DockerEndpoints.Problem("docker.validation_failed", 400);
             var scopes = services.GetRequiredService<ObservationScopeFactory>();
             var scope = await scopes.CreateAsync(context.User, ObservationPolicy.Docker, ct);
             if (scope == null) return Results.Forbid();
             var grant = await authorize(scope, ct);
             if (grant == null || grant.Scope != scope) return Results.Forbid();
             var policies = services.GetRequiredService<IAuthorizationService>();
-            var journal = services.GetRequiredService<ContainerChangeJournal>();
+            var journal = services.GetRequiredService<DockerChangeJournal<TChange, TSnapshot>>();
             var clock = services.GetRequiredService<TimeProvider>();
             long Now() => clock.GetUtcNow().ToUnixTimeSeconds();
             async Task<bool> Current(CancellationToken token) =>
@@ -60,21 +70,21 @@ internal static class ContainerChangeEndpoints
                     if (previous != null)
                     {
                         if (!await Current(ct)) return Results.Forbid();
-                        return previous.Request == ContainerSnapshot.Hash(commit.Review) ? Results.Ok(previous.Receipt) : Conflict();
+                        return previous.Request == DockerChangeProof<TChange>.Hash(commit.Review) ? Results.Ok(previous.Receipt) : Conflict();
                     }
-                    if (!ContainerSnapshot.Authorized(grant, commit.Review, Now())) return Conflict();
+                    if (!DockerChangeProof<TChange>.Authorized(grant, commit.Review, Now())) return Conflict();
                 }
 
                 using var engine = LocalDockerInventoryReader.Open(grant.Endpoint);
-                var before = await engine.InspectAsync(grant, change!.ContainerId, ct);
+                var before = await TSnapshot.InspectAsync(engine, grant, change!, ct);
                 if (before == null) return Results.NotFound();
-                if (!before.Matches(change)) return Conflict();
+                if (!before.Matches(change!)) return Conflict();
                 if (!await Current(ct)) return Results.Forbid();
-                if (commit == null) return Results.Ok(before.Issue(grant, change, Now()));
-                if (before.Revision != commit.Review.Revision || !ContainerSnapshot.Authorized(grant, commit.Review, Now()))
+                if (commit == null) return Results.Ok(DockerChangeProof<TChange>.Issue(grant, change!, before.Revision, Now()));
+                if (before.Revision != commit.Review.Revision || !DockerChangeProof<TChange>.Authorized(grant, commit.Review, Now()))
                     return Conflict();
-                var record = ContainerChangeRecord.Create(grant, commit.Review, before);
-                using var lease = HostOperationLease.TryEnter("DockerContainer", record.OperationId);
+                var record = DockerChangeRecord<TChange, TSnapshot>.Create(grant, commit.Review, before);
+                using var lease = HostOperationLease.TryEnter("Docker" + DockerChangeJournal<TChange, TSnapshot>.Resource, record.OperationId);
                 if (lease == null || !await journal.SaveAsync(record, ct))
                     return DockerEndpoints.Problem("docker.engine_busy", 409);
 
@@ -85,18 +95,18 @@ internal static class ContainerChangeEndpoints
                 try
                 {
                     if (!ct.IsCancellationRequested && await Current(token) &&
-                        await engine.InspectAsync(grant, change.ContainerId, token) == before &&
-                        ContainerSnapshot.Authorized(grant, commit.Review, Now()) && !ct.IsCancellationRequested)
+                        before.Equals(await TSnapshot.InspectAsync(engine, grant, change!, token)) &&
+                        DockerChangeProof<TChange>.Authorized(grant, commit.Review, Now()) && !ct.IsCancellationRequested)
                     {
                         phase = "reconcile";
-                        var status = await engine.DispatchAsync(change, token);
-                        if (status == System.Net.HttpStatusCode.NoContent)
+                        var status = await TSnapshot.DispatchAsync(engine, change!, token);
+                        if (status == TSnapshot.Accepted)
                         {
                             record = record with { Phase = "acknowledged" };
                             if (!await journal.SaveAsync(record, CancellationToken.None)) return Conflict();
                         }
-                        if (status is System.Net.HttpStatusCode.NoContent or System.Net.HttpStatusCode.Conflict)
-                            phase = before.DispatchPhase(change, status, await engine.InspectAsync(grant, change.ContainerId, token));
+                        if (status == TSnapshot.Accepted || status == System.Net.HttpStatusCode.Conflict)
+                            phase = before.DispatchPhase(change!, status, await TSnapshot.InspectAsync(engine, grant, change!, token));
                     }
                 }
                 catch (Exception e) when (e is HttpRequestException or IOException or TimeoutException or OperationCanceledException
@@ -116,13 +126,15 @@ internal static class ContainerChangeEndpoints
         }
     }
 
-    // This path only reads the same local Engine. A 204 lost before its durable checkpoint
+    // This path only reads the same local Engine. An acknowledgement lost before its durable checkpoint
     // cannot be inferred from the current state, even if another operator reached the target.
-    private static async Task<ContainerChangeRecord> VerifyAcknowledgedAsync(
-        ContainerChangeJournal journal, DockerReadGrant grant, ContainerChangeRecord prior,
+    private static async Task<DockerChangeRecord<TChange, TSnapshot>> VerifyAcknowledgedAsync<TChange, TSnapshot>(
+        DockerChangeJournal<TChange, TSnapshot> journal, DockerReadGrant grant, DockerChangeRecord<TChange, TSnapshot> prior,
         Func<CancellationToken, Task<bool>> current, TimeProvider clock, CancellationToken ct)
+        where TChange : class
+        where TSnapshot : class, IDockerChangeSnapshot<TChange, TSnapshot>
     {
-        using var lease = HostOperationLease.TryEnter("DockerContainer", prior.OperationId);
+        using var lease = HostOperationLease.TryEnter("Docker" + DockerChangeJournal<TChange, TSnapshot>.Resource, prior.OperationId);
         if (lease == null) return prior;
         var record = await journal.FindAsync(grant, prior.OperationId, ct) ?? throw new InvalidDataException();
         if (record.Phase != "acknowledged") return record;
@@ -130,7 +142,7 @@ internal static class ContainerChangeEndpoints
         try
         {
             using var engine = LocalDockerInventoryReader.Open(grant.Endpoint);
-            if (!record.CanVerify(await engine.InspectAsync(grant, record.Before.Id, ct))) return record;
+            if (!record.CanVerify(await TSnapshot.InspectAsync(engine, grant, record.Change, ct))) return record;
         }
         catch (Exception ex) when (ex is HttpRequestException or IOException or TimeoutException or DockerReadException
             or System.Text.Json.JsonException || ex is OperationCanceledException && !ct.IsCancellationRequested)

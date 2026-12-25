@@ -1,4 +1,5 @@
 using RelaxKonOS.Protocol.Common;
+using RelaxKonOS.Protocol.Docker;
 using RelaxKonOS.Server.Endpoints;
 using RelaxKonOS.Server.HostMode;
 using Microsoft.Extensions.Options;
@@ -35,7 +36,7 @@ internal class DockerModule : IServerModule, IServerModuleDeactivationGuard, ISe
     {
         builder.Services.TryAddSingleton(TimeProvider.System);
         builder.Services.AddSingleton<ComposeDeploymentJournal>();
-        builder.Services.AddSingleton<ContainerChangeJournal>();
+        builder.Services.AddSingleton<DockerChangeJournal<DockerContainerChange, ContainerSnapshot>>();
         builder.Services.AddSingleton(services =>
         {
             var settings = services.GetRequiredService<IOptions<DockerComposeOptions>>().Value;

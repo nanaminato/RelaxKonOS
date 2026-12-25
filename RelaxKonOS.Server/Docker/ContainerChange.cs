@@ -1,18 +1,20 @@
 using System.Net;
-using System.Security.Cryptography;
 using System.Text.Json;
 using RelaxKonOS.Protocol.Docker;
 
 namespace RelaxKonOS.Server.Docker;
 
 internal sealed record ContainerSnapshot(string Id, string Name, string State, string Started, string Revision)
+    : IDockerChangeSnapshot<DockerContainerChange, ContainerSnapshot>
 {
-    internal static string Hash(object value) => Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(value)));
-    private static readonly byte[] Key = RandomNumberGenerator.GetBytes(32);
-    internal static string Owner(DockerReadGrant grant) => Hash(new { grant.Scope.HostId, grant.Scope.SubjectId,
-        grant.Scope.WorkspaceId, grant.Scope.DeviceId, grant.Scope.AppId, grant.Endpoint, grant.EngineId });
+    public static string Kind => "container";
+    public static HttpStatusCode Accepted => HttpStatusCode.NoContent;
+    public static Task<ContainerSnapshot?> InspectAsync(LocalDockerInventoryReader engine, DockerReadGrant grant,
+        DockerContainerChange change, CancellationToken ct) => engine.InspectAsync(grant, change.ContainerId, ct);
+    public static Task<HttpStatusCode> DispatchAsync(LocalDockerInventoryReader engine, DockerContainerChange change,
+        CancellationToken ct) => engine.DispatchAsync(change, ct);
 
-    internal static bool Valid(DockerContainerChange? change) =>
+    public static bool Valid(DockerContainerChange? change) =>
         change is { ContainerId.Length: 64, Name.Length: > 0 and <= 255 } &&
         change.ContainerId.All(char.IsAsciiHexDigitLower) && !change.Name.Any(char.IsControl) &&
         (!change.Force || change.Action is "delete" or "stop") &&
@@ -29,10 +31,10 @@ internal sealed record ContainerSnapshot(string Id, string Name, string State, s
             _ => false
         };
 
-    internal bool Matches(DockerContainerChange change) =>
+    public bool Matches(DockerContainerChange change) =>
         Id == change.ContainerId && Name == change.Name && State == change.State;
 
-    internal bool Verified(DockerContainerChange change, ContainerSnapshot? after)
+    public bool Verified(DockerContainerChange change, ContainerSnapshot? after)
     {
         if (change.Action == "delete") return after == null;
         if (after == null || after.Id != Id || after.Name != (change.NewName ?? Name)) return false;
@@ -47,29 +49,13 @@ internal sealed record ContainerSnapshot(string Id, string Name, string State, s
         };
     }
 
-    internal string DispatchPhase(DockerContainerChange change, HttpStatusCode status, ContainerSnapshot? after)
+    public string DispatchPhase(DockerContainerChange change, HttpStatusCode status, ContainerSnapshot? after)
     {
         if (status == HttpStatusCode.NoContent && Verified(change, after)) return "verified";
         // A rename collision is conclusive only when the same connection confirms no target drift.
         if (status == HttpStatusCode.Conflict && change.Action == "rename" && this == after) return "refused";
         return "reconcile";
     }
-
-    internal DockerContainerReview Issue(DockerReadGrant grant, DockerContainerChange change, long now)
-    {
-        if (!Valid(change) || !Matches(change)) throw new DockerReadException("docker.resources.facts_changed");
-        var review = new DockerContainerReview(Guid.NewGuid(), change, Revision, now + 300, "");
-        return review with { ReviewId = Convert.ToHexString(Sign(grant, review)) };
-    }
-
-    private static byte[] Sign(DockerReadGrant grant, DockerContainerReview review) =>
-        HMACSHA256.HashData(Key, JsonSerializer.SerializeToUtf8Bytes(new { owner = Owner(grant), grant.Generation,
-            review.OperationId, review.Change, review.Revision, review.ExpiresAt }));
-
-    internal static bool Authorized(DockerReadGrant grant, DockerContainerReview review, long now) =>
-        review.OperationId != Guid.Empty && review.ExpiresAt > now && review.ExpiresAt <= now + 300 &&
-        review.ReviewId is { Length: 64 } id && id.All(char.IsAsciiHexDigitUpper) &&
-        CryptographicOperations.FixedTimeEquals(Convert.FromHexString(id), Sign(grant, review));
 }
 
 internal sealed partial class LocalDockerInventoryReader
@@ -96,7 +82,7 @@ internal sealed partial class LocalDockerInventoryReader
         var state = Field(row, "State");
         var status = Text(state, "Status");
         var started = Text(state, "StartedAt");
-        var revision = ContainerSnapshot.Hash(new { grant.EngineId, id, name, status, started,
+        var revision = DockerChangeProof<DockerContainerChange>.Hash(new { grant.EngineId, id, name, status, started,
             finished = Text(state, "FinishedAt"), created = Text(row, "Created"), image = Text(row, "Image"),
             restarts = Field(row, "RestartCount").GetInt64(), pid = Field(state, "Pid").GetInt64(),
             mounts = Field(row, "Mounts"), networks = Field(Field(row, "NetworkSettings"), "Networks"),

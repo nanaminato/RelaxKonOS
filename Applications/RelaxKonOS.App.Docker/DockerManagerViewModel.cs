@@ -570,7 +570,7 @@ public sealed partial class DockerManagerViewModel(IServerDockerResources resour
             operationName: text.Format("docker.operation.container_action", OperationText(action), container.Names));
     }
 
-    private async Task<DockerContainerReview?> ConfirmContainerAsync(DockerContainerChange change, Func<bool> current)
+    private async Task<DockerChangeReview<DockerContainerChange>?> ConfirmContainerAsync(DockerContainerChange change, Func<bool> current)
     {
         if (_reviewingContainer || RequestContainerConfirmationAsync is not { } confirm) return null;
         _reviewingContainer = true;
@@ -597,9 +597,9 @@ public sealed partial class DockerManagerViewModel(IServerDockerResources resour
         }
     }
 
-    private async Task<DockerOperationResult> CommitContainerAsync(DockerContainerReview review)
+    private async Task<DockerOperationResult> CommitContainerAsync(DockerChangeReview<DockerContainerChange> review)
     {
-        DockerContainerReceipt? receipt = null;
+        DockerChangeReceipt? receipt = null;
         try { receipt = await resources.ApplyContainerChangeAsync(new(review, true)); }
         catch (Exception error) when (error is System.Net.Http.HttpRequestException or TimeoutException or TaskCanceledException
             or DockerStackRequestException { ProblemCode: "docker.operation_unavailable" })

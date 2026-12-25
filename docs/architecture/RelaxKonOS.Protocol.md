@@ -282,9 +282,9 @@ Server MVC（`AddControllers().AddJsonOptions`）与 SignalR（`AddSignalR().Add
 | GET | `/api/v1.0/docker/containers` | 无 | 完整 ID 容器 DTO 列表 | DockerRead |
 | POST | `/api/v1.0/docker/containers` | 创建请求 | DockerOperationResult | DockerManage |
 | GET | `/api/v1.0/docker/containers/{id}` | 无 | 容器详情 DTO | DockerManage |
-| POST | `/api/v1.0/docker/container-changes/review` | DockerContainerChange | DockerContainerReview | DockerManage |
-| POST | `/api/v1.0/docker/container-changes/apply` | DockerContainerCommit | DockerContainerReceipt | DockerManage |
-| GET | `/api/v1.0/docker/container-changes/operations/{operationId}` | 无 | DockerContainerReceipt | DockerManage |
+| POST | `/api/v1.0/docker/container-changes/review` | DockerContainerChange | `DockerChangeReview<DockerContainerChange>` | DockerManage |
+| POST | `/api/v1.0/docker/container-changes/apply` | `DockerChangeCommit<DockerContainerChange>` | DockerChangeReceipt | DockerManage |
+| GET | `/api/v1.0/docker/container-changes/operations/{operationId}` | 无 | DockerChangeReceipt | DockerManage |
 | GET | `/api/v1.0/docker/containers/{id}/logs` | tail | 有限尾部 DTO | DockerManage |
 | GET        | `/api/v1.0/docker/containers/{id}/stats`       | —                                              | 容器统计 DTO                            | JWT |
 | GET        | `/api/v1.0/docker/images`                      | query: filters/all/reference                   | 镜像 DTO\[]                           | JWT |

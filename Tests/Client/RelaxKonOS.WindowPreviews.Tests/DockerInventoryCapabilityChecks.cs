@@ -34,7 +34,7 @@ internal static class DockerInventoryCapabilityChecks
         await RejectAsync<UnauthorizedAccessException>(() => capability.GetStatusAsync());
         Check(transport.Requests == 0, "A missing read grant sent an inventory request.");
         grants.Granted = true;
-        var commit = new DockerContainerCommit(new(Guid.NewGuid(), new(new string('a', 64), "fixture", "running", "stop"),
+        var commit = new DockerChangeCommit<DockerContainerChange>(new(Guid.NewGuid(), new(new string('a', 64), "fixture", "running", "stop"),
             new string('B', 64), DateTimeOffset.UtcNow.AddMinutes(5).ToUnixTimeSeconds(), new string('C', 64)), true);
         var status = await capability.GetStatusAsync();
         Check(status is { IsAvailable: true, ServerVersion: "fixture" } && transport.Requests == 1,
@@ -192,11 +192,11 @@ internal static class DockerInventoryCapabilityChecks
             }
             if (request.Method == HttpMethod.Post && request.RequestUri!.AbsolutePath == DockerApiRoutes.ContainerApply)
             {
-                var commit = await request.Content!.ReadFromJsonAsync<DockerContainerCommit>(RelaxKonOsJsonOptions.Default, cancellationToken);
+                var commit = await request.Content!.ReadFromJsonAsync<DockerChangeCommit<DockerContainerChange>>(RelaxKonOsJsonOptions.Default, cancellationToken);
                 Check(commit is { Confirmed: true, Review.Change.Action: "stop" }, "A reviewed stop changed on the wire.");
                 return new HttpResponseMessage(HttpStatusCode.OK)
                 {
-                    Content = JsonContent.Create(new DockerContainerReceipt(commit!.Review.OperationId, "verified", true, "")),
+                    Content = JsonContent.Create(new DockerChangeReceipt(commit!.Review.OperationId, "verified", true, "")),
                 };
             }
             if (request.Method == HttpMethod.Post && request.RequestUri!.AbsolutePath == DockerApiRoutes.EngineAction

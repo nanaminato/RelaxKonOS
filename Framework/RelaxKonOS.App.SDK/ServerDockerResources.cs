@@ -26,9 +26,9 @@ public interface IServerDockerResources
     Task<IReadOnlyList<DockerStackDto>> ListStacksAsync(CancellationToken cancellationToken = default);
     Task<DockerContainerDetailsDto?> GetContainerAsync(string id, CancellationToken cancellationToken = default);
     Task<IReadOnlyList<DockerStackServiceDto>> ListStackServicesAsync(string name, CancellationToken cancellationToken = default);
-    Task<DockerContainerReview> ReviewContainerChangeAsync(DockerContainerChange request, CancellationToken cancellationToken = default);
-    Task<DockerContainerReceipt> ApplyContainerChangeAsync(DockerContainerCommit request, CancellationToken cancellationToken = default);
-    Task<DockerContainerReceipt> GetContainerOperationAsync(Guid operationId, CancellationToken cancellationToken = default);
+    Task<DockerChangeReview<DockerContainerChange>> ReviewContainerChangeAsync(DockerContainerChange request, CancellationToken cancellationToken = default);
+    Task<DockerChangeReceipt> ApplyContainerChangeAsync(DockerChangeCommit<DockerContainerChange> request, CancellationToken cancellationToken = default);
+    Task<DockerChangeReceipt> GetContainerOperationAsync(Guid operationId, CancellationToken cancellationToken = default);
     /// <summary>Parses a definition and returns what it would run. Nothing is applied.</summary>
     Task<DockerStackPreviewDto> PreviewStackAsync(DockerStackDefinitionDto definition, CancellationToken cancellationToken = default);
     /// <summary>Submits a deployment. The server answers with a durable operation, not with the result.</summary>

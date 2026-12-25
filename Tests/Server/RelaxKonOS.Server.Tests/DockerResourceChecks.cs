@@ -25,7 +25,7 @@ internal static class DockerResourceChecks
             beforeRename.DispatchPhase(rename, System.Net.HttpStatusCode.NoContent, beforeRename) == "reconcile" &&
             beforeRename.DispatchPhase(rename, System.Net.HttpStatusCode.NoContent, beforeRename with { Name = "occupied" }) == "verified",
             "Only a confirmed rename collision can release an unchanged target after an Engine conflict.");
-        var interrupted = new ContainerChangeRecord(Guid.NewGuid(), "owner", "target", "request",
+        var interrupted = new DockerChangeRecord<DockerContainerChange, ContainerSnapshot>(Guid.NewGuid(), "owner", "target", "request",
             beforeRename, rename, DateTimeOffset.UtcNow, "dispatching", null);
         var acknowledged = interrupted with { Phase = "acknowledged" };
         var renamed = beforeRename with { Name = "occupied" };
