@@ -184,7 +184,7 @@ Linux x64 `0.3.0-dev.stateless31`，SHA-256 `46b88420fb9625e1c1f890cae8cfacb03fc
 | A | Terminal | Ubuntu 两种模式均通过 PTY 重连和关闭。Windows 本机 ConPTY 输入输出、调整尺寸、退出与启动失败清理通过 |
 | A | PortForwarding | Windows 客户端通过真实 SSH 将本地回环转发至 Ubuntu 临时回环 HTTPS 服务，指纹核对后收到 204。结束本次 SSH 子进程后列表清空且端口可重新绑定。见 [转发检查](../../Tests/Client/RelaxKonOS.WindowPreviews.Tests/PortForwardRuntimeChecks.cs) 的 RK_FORWARD_TEST_DROP_CHILD=1 |
 | B | Git | LinuxUser 未登记工作树子目录解析到真实根，引用回读修订一致。09 创建关联工作树，缺修订 428、旧修订 409、脏工作树拒绝移除、清洁工作树可移除，清空后重新发现原仓库 |
-| B | Docker | 系统版 HTTP 清单为完整，2 个容器、3 个镜像、4 个网络、0 个卷与 CLI 一致，隔离 Compose 渲染通过。LinuxUser 403。07 已通过受审发布及 Core 重启回执查询。17 通过草稿改版与旧路由退役。45 通过四种项目操作及容器原地重启后的失效检查。51 至 55 通过设备接管、独立容器七项操作、重名拒绝、派发中断和引擎确认恢复。56 通过网络完整 ID 核验和私有引擎资源归属检查。桌面清单、弹窗、回查和取消通过。Android 概览通过合成 HTTP 和引用校验，未在平板上验证实际清单及外部项目选源 |
+| B | Docker | 系统版 HTTP 清单为完整，2 个容器、3 个镜像、4 个网络、0 个卷与 CLI 一致，隔离 Compose 渲染通过。LinuxUser 403。07 已通过受审发布及 Core 重启回执查询。17 通过草稿改版与旧路由退役。45 通过四种项目操作及容器原地重启后的失效检查。51 至 55 通过设备接管、独立容器七项操作、重名拒绝、派发中断和引擎确认恢复。56 通过网络完整 ID 核验和私有引擎资源归属检查。58–59 已验证网络删除和创建，64 验证独立卷创建与删除，65 验证镜像删除和中断后同标签替换。桌面清单、弹窗、回查和取消通过。Android 概览通过合成 HTTP 和引用校验，未在平板上验证实际清单及外部项目选源 |
 | B | Firewall | LinuxUser 403。系统版 08 原生读取和旧直写路由退役通过。42 版私有 UFW 已验外部重排失效、同条件异动作拒绝、合成管理连接断开及外部恢复。产品条件执行器和自动恢复待验 |
 | B | Tailscale | 23 版 LinuxSystem 已切换原生状态契约，本机和 2 个对端与 CLI 一致。Windows 独立进程的真实管道读取通过。30 版已切换生产评审，31 版移除旧模块方法并修复回执重开，在 Ubuntu 验证缺独立控制台拒绝与旧请求退役。真实写入和挑战待验 |
 | B | FileServices | 系统版 SMB 服务未运行、445 未监听，共享观察为 unavailable，不能判为零共享。39–40 版另在私有 systemd 下通过外部共享备注发布、回执恢复、重载失败补偿和 SMB3 实际读写核对。权限、删除与卸载保留待验 |
@@ -481,3 +481,11 @@ Linux x64 完整包 `0.3.0-dev.stateless64`，SHA-256 `ac10c12c3875cd360cfc5393f
 - [隔离引擎验收](../../Tests/Server/container-interruption-live.py) 使用与 56 版相同的 `--private-resources` 方式。对专用空卷验证了普通标签、保留标签、篡改、驱动、同名替换、已创建容器引用和旧路由 405。分别在创建和删除得到引擎确认后阻止终态写入，强停 Core，验证密文、停用与清空保护、反向操作被拒绝、回查结案和重复提交无副作用。另一次中断后替换同名卷，原操作保持未决，替换卷未被删除。隔离环境退出后宿主原服务 PID 未变。未消除外部进程在最后一次检查与按名称删除之间替换卷的风险。
 - [登录态检查](../../Tests/Deployment/linux_system_authenticated.py) 通过 15 组读取、直接卷写入退役、无效卷名拒绝、`--docker-handover` 双会话切换、刷新和注销及 `--container-live` 七项独立容器操作。宿主卷数量与 CLI 一致，为零，未对宿主卷执行写入。
 - 服务端 10 组、ServerModules 全套、桌面 Docker 和对话框回归通过。Android 2,027 项单测均通过，设备测试编译通过。Windows 虚拟机 SSH 超时，ADB 无设备，本版未验 Windows 和平板直连，也未验第三方卷驱动。
+
+## 65 版按完整镜像 ID 删除与中断恢复
+
+Linux x64 完整包 `0.3.0-dev.stateless65`，SHA-256 `0ba6c857c87e09c053e3f10ac33ecbbd067f6747aafe76883413cdbb3ddfa243`。Core 注册、共享协议和主库第 33 次迁移需要整包升级。Ubuntu 系统版从 64 升级至 65，升级前后离线检查通过，Docker、Nginx、Squid 主进程未变，订阅定时器活动，独立到期服务运行。
+
+- [私有 Docker 验收](../../Tests/Server/container-interruption-live.py) 在 `--private-resources` 模式导入空镜像。旧 DELETE 返回 404。短 ID、别名、非小写、强制删除、标签不符、增加标签和创建未运行容器的引用均被拒绝。解除引用后，在引擎确认删除与最终状态落盘之间注入故障并强停 Core。核对加密未决记录、禁止清空和停用，再以同一标签导入不同 ID。重启后原号查询确认原镜像已删除，重复请求没有移除替换镜像。网络和卷中断回归通过。隔离环境已清理。
+- [系统版登录态检查](../../Tests/Deployment/linux_system_authenticated.py) 覆盖 15 组读取、旧接口下线、短 ID 拒绝、双会话控制权与注销、独立容器七种操作。宿主 3 个镜像与 CLI 计数一致，未删除宿主镜像。未测无标签、仅摘要及多架构镜像。
+- 通过服务端 10 组、ServerModules 全套、Windows 临时数据库卸载预检、桌面 Docker 及对话框回归。Android 2,028 项单测通过，设备测试编译通过。未计入 Windows 和 Android 真机直连。
