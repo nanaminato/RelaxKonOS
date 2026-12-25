@@ -59,7 +59,7 @@ data class DockerResourceTarget(val kind: DockerResourceKind, val id: String, va
     val labels get() = container?.labels ?: network?.labels ?: volume?.labels.orEmpty()
     val applicationId get() = labels["relaxkonos.application-id"]?.takeIf { labels["relaxkonos.owner"] == "application-deployment" }
     val stack get() = labels["com.docker.compose.project"]?.takeIf(String::isNotBlank)
-    val managed get() = labels.keys.any { it.startsWith("relaxkonos.") || it.startsWith("com.docker.compose.") }
+    val managed get() = labels.keys.any(DockerResourceValidation::ownedLabel)
 }
 object DockerResourceRoutes {
     private const val ROOT = "/api/v1.0/docker"
@@ -83,7 +83,8 @@ object DockerResourceRoutes {
         DockerResourceAction.PullImage -> DockerRoutes.IMAGES + "/pull"
         DockerResourceAction.DeleteImage -> resource(DockerResourceKind.Images, requireNotNull(change.target))
         DockerResourceAction.CreateNetwork -> DockerRoutes.NETWORKS
-        DockerResourceAction.DeleteNetwork -> resource(DockerResourceKind.Networks, requireNotNull(change.target)) + "?confirmed=true"
+        DockerResourceAction.DeleteNetwork -> resource(DockerResourceKind.Networks,
+            requireNotNull(change.target).also { require(DockerResourceValidation.networkId(it)) }) + "?confirmed=true"
         DockerResourceAction.CreateVolume -> DockerRoutes.VOLUMES
         DockerResourceAction.DeleteVolume -> resource(DockerResourceKind.Volumes, requireNotNull(change.target)) + "?confirmed=true"
     }
@@ -107,8 +108,10 @@ object DockerResourceValidation {
     fun name(value: String) = value.length in 3..128 && !value.startsWith('-') && value.all { it.isLetterOrDigit() && it.code < 128 || it in "_.-" }
     fun image(value: String) = value.length in 1..255 && !value.startsWith('-') && value.all { it.isLetterOrDigit() && it.code < 128 || it in "/:._-" }
     fun option(value: String) = value.length in 1..4096 && value.none(Char::isISOControl)
+    fun ownedLabel(key: String) = key.startsWith("relaxkonos.", ignoreCase = true) ||
+        key.startsWith("com.docker.compose.", ignoreCase = true)
     fun labels(values: List<String>) = values.size <= 32 && values.all {
-        it.length in 3..256 && '=' in it && !it.substringBefore('=').let { key -> key.startsWith("relaxkonos.") || key.startsWith("com.docker.compose.") } &&
+        it.length in 3..256 && '=' in it && !ownedLabel(it.substringBefore('=')) &&
             it.all { c -> c.isLetterOrDigit() && c.code < 128 || c in "_-.=/: " || c.code in 128..65535 }
     }
     fun create(value: DockerContainerCreate): Boolean {
@@ -122,6 +125,7 @@ object DockerResourceValidation {
             (r?.logDriver.isNullOrEmpty() || r?.logDriver in setOf("json-file", "local", "journald", "syslog", "none")) &&
             (r == null || r.logOptions.size <= 8 && r.logOptions.all { it.length in 3..128 && '=' in it && it.all { c -> c.isLetterOrDigit() && c.code < 128 || c in "_-.=/" } })
     }
+    fun networkId(id: String) = id.length == 64 && id.all { it in "0123456789abcdef" }
     fun identity(expected: String, actual: String) = expected == actual || expected.length >= 3 && expected.all { it in "0123456789abcdefABCDEF" } && actual.all { it in "0123456789abcdefABCDEF" } && actual.startsWith(expected)
 }
 internal object DockerResourceWire {

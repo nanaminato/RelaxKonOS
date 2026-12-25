@@ -51,12 +51,12 @@ class DockerResourceHttpTest {
             val api = RelaxKonApi("test", "test"); val url = "http://127.0.0.1:${server.address.port}"
             val changes = listOf(DockerResourceChange(DockerResourceAction.CreateContainer, container = DockerContainerCreate("web", "nginx", listOf("serve"))),
                 DockerResourceChange(DockerResourceAction.PullImage, value = "nginx:alpine"), DockerResourceChange(DockerResourceAction.DeleteImage, id),
-                DockerResourceChange(DockerResourceAction.CreateNetwork, value = "custom", driver = "bridge"), DockerResourceChange(DockerResourceAction.DeleteNetwork, "abc123"),
+                DockerResourceChange(DockerResourceAction.CreateNetwork, value = "custom", driver = "bridge"), DockerResourceChange(DockerResourceAction.DeleteNetwork, "e".repeat(64)),
                 DockerResourceChange(DockerResourceAction.CreateVolume, value = "data", driver = "local", labels = listOf("team=mobile")), DockerResourceChange(DockerResourceAction.DeleteVolume, "data"))
             changes.forEach { assertTrue(api.dockerResourceChange(url, "token", it) is ApiResult.Success) }
             assertEquals(listOf("POST", "POST", "DELETE", "POST", "DELETE", "POST", "DELETE"), requests.map { it[0] })
             assertEquals(id, JSONObject(requests[2][2]).getString("imageReference"))
-            assertTrue(requests[2][1].contains("sha256%3A")); assertEquals("/api/v1.0/docker/networks/abc123?confirmed=true", requests[4][1])
+            assertTrue(requests[2][1].contains("sha256%3A")); assertEquals("/api/v1.0/docker/networks/" + "e".repeat(64) + "?confirmed=true", requests[4][1])
             assertTrue(requests[4][2].isEmpty() && requests[6][2].isEmpty()); assertEquals("team=mobile", JSONObject(requests[5][2]).getJSONArray("labels").getString(0))
             val target = DockerContainerDetails("a".repeat(64), "app", "image", "", "running", "", "", "", "",
                 emptyList(), emptyList(), emptyList(), emptyList(), emptyMap())

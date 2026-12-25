@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Keep this feature file and its resource keys aligned across values, values-zh and values-ja. -->
 <resources>
-    <string name="docker_problem_application_resource_managed">请在应用部署中变更此受管资源。</string>
+    <string name="docker_problem_application_resource_managed">请通过所属 Compose 项目或应用部署变更此资源。</string>
     <string name="docker_stack_show_pending">查看待核实项</string>
     <string name="docker_stack_recovery_title">核实原 Compose 请求</string>
     <string name="docker_stack_result_unknown">原变更尚无已核实回执。新的变更前请先核实；不会重放请求。</string>

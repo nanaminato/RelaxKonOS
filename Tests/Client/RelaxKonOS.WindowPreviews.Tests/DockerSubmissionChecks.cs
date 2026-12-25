@@ -154,6 +154,15 @@ internal static class DockerSubmissionChecks
         actions.RequestDeletionConfirmationAsync = message => { warning = message; return Task.FromResult(false); };
         actions.DeleteImageCommand.ExecuteAsync(null).GetAwaiter().GetResult();
         Check(warning.Contains("sample:stable") && warning.Contains("same-id"), "Delete names the tag and ID being removed.");
+        Check(!actions.DeleteNetworkCommand.CanExecute(null), "A short network identity cannot authorize deletion.");
+        var networkId = new string('a', 64);
+        actions.SelectedNetwork = new(networkId, "bridge", "bridge", "local");
+        Check(!actions.DeleteNetworkCommand.CanExecute(null), "Built-in networks cannot be deleted.");
+        actions.SelectedNetwork = new(networkId, "standalone", "bridge", "local");
+        Check(actions.DeleteNetworkCommand.CanExecute(null), "A full standalone identity should be reviewable.");
+        actions.DeleteNetworkCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+        Check(warning.Contains("standalone") && warning.Contains(networkId), "Network confirmation must identify the exact target.");
+        actions.SelectedNetwork = stub.Networks[1];
         stub.FailInventory = true;
         actions.RefreshCommand.ExecuteAsync(null).GetAwaiter().GetResult();
         Check(actions.InventoryRefreshFailed && actions.Containers.Count == 1 &&

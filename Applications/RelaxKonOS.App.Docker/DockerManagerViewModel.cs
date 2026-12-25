@@ -980,13 +980,15 @@ public sealed partial class DockerManagerViewModel(IServerDockerResources resour
     [RelayCommand(CanExecute = nameof(CanDeleteNetwork))] private async Task DeleteNetworkAsync()
     {
         var network = SelectedNetwork; if (network is null) return;
-        if (!await ConfirmDeletionAsync(text.Format("docker.network.delete_confirmation", network.Name)) || SelectedNetwork != network || !CanDeleteNetwork) return;
+        if (!await ConfirmDeletionAsync(text.Format("docker.network.delete_confirmation", $"{network.Name} ({network.Id})")) || SelectedNetwork != network || !CanDeleteNetwork) return;
         await RunOperationAsync(
             () => resources.DeleteNetworkAsync(network.Id, true),
             result => result.Success ? text.Ref("docker.network.deleted", network.Name) : text.Ref("docker.network.delete_failed", ProblemText(result.ProblemCode)),
             operationName: text.Format("docker.operation.delete_network", network.Name));
     }
-    private bool CanDeleteNetwork => SelectedNetwork is not null && !IsLoading && !InventoryRefreshFailed;
+    private bool CanDeleteNetwork => SelectedNetwork is { Id.Length: 64 } network &&
+        network.Id.All(char.IsAsciiHexDigitLower) && network.Name is not ("bridge" or "host" or "none") &&
+        !IsLoading && !InventoryRefreshFailed;
     [RelayCommand(CanExecute = nameof(CanLoadNetworkDetails))]
     private async Task LoadNetworkDetailsAsync()
     {

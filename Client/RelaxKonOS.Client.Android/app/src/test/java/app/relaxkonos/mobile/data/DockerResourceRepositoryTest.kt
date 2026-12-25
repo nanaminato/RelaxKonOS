@@ -23,10 +23,10 @@ class DockerResourceRepositoryTest {
     private val repository = DockerResourceRepository(gateway, session, journal, gate)
     private val status = DockerStatus(true, "", "28", "linux", "amd64")
     private val detail = DockerContainerDetails("abc123ffff", "web", "nginx", "now", "running", "Up", "serve", "", "no", emptyList(), emptyList(), listOf("bridge"), emptyList(), emptyMap())
-    private val network = DockerNetworkDetails("def456", "custom", "bridge", "local", emptyList(), emptyMap())
+    private val network = DockerNetworkDetails("e".repeat(64), "custom", "bridge", "local", emptyList(), emptyMap())
     private val volume = DockerVolumeDetails("data", "local", "/data", emptyList(), emptyMap())
     private val facts = DockerResourceFacts(status, listOf(DockerContainer("abc123", "web", "nginx", "running", "Up")),
-        listOf(DockerImage("sha256:" + "a".repeat(64), "nginx", "alpine", "10MB", "now")), listOf(DockerNetwork("def456", "custom", "bridge", "local")), listOf(DockerVolume("data", "local", "/data")))
+        listOf(DockerImage("sha256:" + "a".repeat(64), "nginx", "alpine", "10MB", "now")), listOf(DockerNetwork(network.id, "custom", "bridge", "local")), listOf(DockerVolume("data", "local", "/data")))
     private val target = DockerResourceTarget(DockerResourceKind.Containers, "abc123", container = detail)
     private suspend fun signIn(manage: Boolean = true, account: String = "alice"): SessionState.Active {
         gateway.onLogin = { _, _, _ -> ApiResult.Success(loginSession().let { it.copy(userName = account,
@@ -112,7 +112,12 @@ class DockerResourceRepositoryTest {
         val owner = signIn()
         val managed = target.copy(container = detail.copy(labels = mapOf("relaxkonos.owner" to "application-deployment")))
         assertTrue(runCatching { repository.change(owner, facts, managed, DockerResourceChange(DockerResourceAction.Stop, target.id)).result }.isFailure)
-        for (n in listOf(network.copy(containers = listOf("stopped")), network.copy(name = "bridge"))) {
+        assertFalse(DockerResourceValidation.labels(listOf("Com.Docker.Compose.project=external")))
+        assertFalse(DockerResourceValidation.labels(listOf("RELAXKONOS.owner=external")))
+        assertTrue(runCatching { DockerResourceRoutes.route(
+            DockerResourceChange(DockerResourceAction.DeleteNetwork, network.id.take(12))) }.isFailure)
+        for (n in listOf(network.copy(containers = listOf("stopped")), network.copy(name = "bridge"),
+            network.copy(labels = mapOf("Com.Docker.Compose.project" to "external")))) {
             assertTrue(runCatching { repository.change(owner, facts, DockerResourceTarget(DockerResourceKind.Networks, n.id, network = n), DockerResourceChange(DockerResourceAction.DeleteNetwork, n.id)).result }.isFailure)
         }
         assertTrue(runCatching { repository.change(owner, facts, DockerResourceTarget(DockerResourceKind.Volumes, "data", volume = volume.copy(usedBy = listOf("stopped"))), DockerResourceChange(DockerResourceAction.DeleteVolume, "data")).result }.isFailure)

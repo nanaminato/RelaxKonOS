@@ -109,7 +109,8 @@ class DockerResourceRepository(private val gateway: RelaxKonGateway, private val
                 require(target != null && target.id == change.target && !target.managed)
                 when (action) {
                     DockerResourceAction.DeleteImage -> require(target.kind == DockerResourceKind.Images && facts.images.any { it.id == target.id })
-                    DockerResourceAction.DeleteNetwork -> require(target.kind == DockerResourceKind.Networks && target.network != null && target.network.containers.isEmpty() && target.network.name !in setOf("bridge", "host", "none") && facts.networks.any { it.id == target.id })
+                    DockerResourceAction.DeleteNetwork -> require(target.kind == DockerResourceKind.Networks && DockerResourceValidation.networkId(target.id) &&
+                        target.network?.id == target.id && target.network.containers.isEmpty() && target.network.name !in setOf("bridge", "host", "none") && facts.networks.any { it.id == target.id })
                     DockerResourceAction.DeleteVolume -> require(target.kind == DockerResourceKind.Volumes && target.volume != null && target.volume.usedBy.isEmpty() && facts.volumes.any { it.name == target.id })
                     else -> {
                         require(target.kind == DockerResourceKind.Containers && target.container != null && facts.containers.any { it.id == target.id })

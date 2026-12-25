@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Keep this feature file and its resource keys aligned across values, values-zh and values-ja. -->
 <resources>
-    <string name="docker_problem_application_resource_managed">この管理対象リソースはアプリケーションデプロイから変更してください。</string>
+    <string name="docker_problem_application_resource_managed">このリソースは管理元の Compose プロジェクトまたはアプリケーションデプロイから変更してください。</string>
     <string name="docker_stack_show_pending">未確認の操作</string>
     <string name="docker_stack_recovery_title">元の Compose リクエストを確認</string>
     <string name="docker_stack_result_unknown">元の変更の受付結果が未確認です。新しい変更の前に確認してください。リクエストは再送されません。</string>

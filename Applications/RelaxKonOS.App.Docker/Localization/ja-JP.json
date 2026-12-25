@@ -48,7 +48,7 @@
     "docker.native.conflict": "所属が競合しているため、プロジェクトの取得元を特定できません。",
     "docker.native.missing": "Compose ファイルまたは設定の入力が未確認です",
     "docker.logs_timeline": "ログタイムライン",
-    "docker.problem.application_resource_managed": "この管理対象リソースはアプリケーションデプロイから変更してください。",
+    "docker.problem.application_resource_managed": "このリソースは管理元の Compose プロジェクトまたはアプリケーションデプロイから変更してください。",
     "docker.status.loading": "サーバーのローカル Docker Engine を確認しています…",
     "docker.status.available": "Docker Engine {0} を利用できます（{1}）。",
     "docker.status.unavailable": "Docker Engine は利用できません: {0}。",
