@@ -100,6 +100,47 @@ internal static class PurgeSafety
         catch { db.Dispose(); throw; }
     }
 
+    // Both schedulers provision their own tables on first use. Check their presence and
+    // terminal states in the same read transaction as the main host ledgers.
+    private static bool SchedulesSettled(SqliteCommand check)
+    {
+        check.CommandText = """
+            SELECT name, type FROM sqlite_schema
+            WHERE name COLLATE NOCASE IN ('p4_task_claims','db_backup_claims')
+            """;
+        var subscriptions = false;
+        var backups = false;
+        using (var tables = check.ExecuteReader())
+        {
+            while (tables.Read())
+            {
+                if (tables.GetString(1) != "table") return false;
+                switch (tables.GetString(0))
+                {
+                    case "p4_task_claims": subscriptions = true; break;
+                    case "db_backup_claims": backups = true; break;
+                    default: return false;
+                }
+            }
+        }
+        if (subscriptions)
+        {
+            check.CommandText = """
+                SELECT NOT EXISTS (SELECT 1 FROM p4_task_claims
+                    WHERE State IS NULL OR State COLLATE BINARY NOT IN ('Completed', 'Failed'))
+                """;
+            if (check.ExecuteScalar() is not 1L) return false;
+        }
+        if (!backups) return true;
+        check.CommandText = """
+            SELECT NOT EXISTS (SELECT 1 FROM db_backup_claims
+                WHERE State IS NULL OR State COLLATE BINARY NOT IN ('Completed', 'Failed')
+                   OR (State='Completed' AND (typeof(ManifestDigest) != 'text' OR length(ManifestDigest) != 64
+                                            OR ManifestDigest GLOB '*[^0-9A-F]*')))
+            """;
+        return check.ExecuteScalar() is 1L;
+    }
+
     internal static bool CanPurge(string directory)
     {
         try
@@ -111,6 +152,9 @@ internal static class PurgeSafety
             using var db = Open(path);
             using var check = db.CreateCommand();
             // Use one snapshot, including committed WAL frames while Core is still running.
+            using var snapshot = db.BeginTransaction(deferred: true);
+            check.Transaction = snapshot;
+            if (!SchedulesSettled(check)) return false;
             check.CommandText = $"""
                 SELECT (SELECT MAX(version) FROM relaxkonos_host_schema_migrations) = 34
                   AND {NoPendingDocker}

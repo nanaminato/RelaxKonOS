@@ -1,3 +1,6 @@
+using RelaxKonOS.Server.Databases;
+using RelaxKonOS.Server.Stateless;
+
 internal static class HostStorageChecks
 {
 internal static async Task VerifyRenewalRetryAsync(string root)
@@ -30,6 +33,34 @@ private static async Task VerifyPurgeSafetyAsync(string root)
     void Run(string sql) { command.CommandText = sql; command.ExecuteNonQuery(); }
     Run("PRAGMA journal_mode=WAL; PRAGMA wal_autocheckpoint=0;");
     TestAssert.Assert(PurgeSafety.CanPurge(root), "Clean migrated database should allow purge.");
+    await using (var context = new RelaxKonOsDbContext(new DbContextOptionsBuilder<RelaxKonOsDbContext>()
+                     .UseSqlite(connectionString).Options))
+    {
+        var tasks = new ContinuousTaskClaims(context);
+        var backups = new PostgreSqlBackupClaimLedger(context);
+        var refresh = Guid.NewGuid();
+        var backup = Guid.NewGuid();
+        var now = DateTimeOffset.UtcNow;
+        await tasks.ProvisionAsync(default);
+        TestAssert.Assert(await tasks.TryClaimSlotAsync(Guid.NewGuid(), now, "mihomo.draft.offline", refresh, default)
+            && !PurgeSafety.CanPurge(root), "A task without a draft intent must still block purge.");
+        await backups.ProvisionAsync(default);
+        TestAssert.Assert(backups.TryClaim(Guid.NewGuid(), Guid.NewGuid(), now, backup) &&
+            await tasks.CompleteSlotAsync(refresh, false, default) && !PurgeSafety.CanPurge(root),
+            "Finishing a task released an unrelated backup claim.");
+        TestAssert.Assert(await backups.CompleteAsync(backup, BackupClaimState.Completed, new string('A', 64), default)
+            && PurgeSafety.CanPurge(root), "Completed scheduler claims blocked purge.");
+        Run("UPDATE db_backup_claims SET ManifestDigest=NULL");
+        TestAssert.Assert(!PurgeSafety.CanPurge(root), "Missing completed backup evidence allowed purge.");
+        Run("UPDATE db_backup_claims SET ManifestDigest='invalid'");
+        TestAssert.Assert(!PurgeSafety.CanPurge(root), "Invalid backup digest allowed purge.");
+        Run("UPDATE db_backup_claims SET State='Failed', ManifestDigest=NULL");
+        Run("DROP TABLE p4_task_claims");
+        TestAssert.Assert(PurgeSafety.CanPurge(root), "A failed backup with no task scheduler blocked purge.");
+        Run("CREATE VIEW p4_task_claims AS SELECT 'Completed' AS State");
+        TestAssert.Assert(!PurgeSafety.CanPurge(root), "A view was accepted as a real scheduling ledger.");
+        Run("DROP VIEW p4_task_claims");
+    }
     foreach (var (table, row) in new[]
     {
         ("docker_container_operations", "'id','owner','target',1,zeroblob(32)"),
