@@ -37,7 +37,31 @@ def native():
     return tuple(Path('/etc/ufw', name).read_bytes() for name in ('user.rules','user6.rules'))
 
 
+def helper_observation(operation, expected, **payload):
+    request = dict(operation=operation, operationId=str(uuid.uuid4()),
+                   correlation=dict(correlationId=str(uuid.uuid4())), **payload)
+    response = subprocess.run([helper], input=json.dumps(request), text=True, capture_output=True, timeout=12)
+    result = json.loads(response.stdout)['Result']
+    assert response.returncode == result['exitCode'] == expected and result['success'] == (expected == 0), (
+        operation, response.returncode, result['problemCode'])
+    if expected:
+        assert result['problemCode'] == 'InvalidRequest'
+    else:
+        assert 'Status: inactive' in base64.b64decode(result['outputBase64']).decode()
+
+
 assert firewall('status').strip() == 'Status: inactive'
+api('firewall/status', expected=404)
+original = native()
+helper_observation('FirewallUfwStatus', 0, firewallNumberedStatus=True)
+helper_observation('FirewallUfwStatus', 64, path='/invalid')
+for retired in ('FirewallUfwSetEnabled', 'FirewallUfwSetDefaults', 'FirewallUfwCreateRule',
+                'FirewallUfwReplaceRule', 'FirewallUfwDeleteRule', 'FirewallWindowsStatus',
+                'FirewallWindowsRules', 'FirewallWindowsSetEnabled', 'FirewallWindowsSetDefaults',
+                'FirewallWindowsCreateRule', 'FirewallWindowsReplaceRule', 'FirewallWindowsDeleteRule'):
+    helper_observation(retired, 64)
+assert native() == original and firewall('status').strip() == 'Status: inactive'
+check('read-only Helper observation, mixed request rejected, twelve retired verbs and status route absent')
 assert api('firewall/rules')['rules']['summary']['outcome'] == 'unavailable'
 for action, port in [('allow',18181), ('deny',18182), ('allow',18183)]:
     firewall(action, 'from', '192.0.2.2', 'to', 'any', 'port', str(port), 'proto', 'tcp')

@@ -105,7 +105,8 @@ def start():
     for _ in range(180):
         assert core.poll() is None, ('Core', core.returncode)
         try:
-            api('proxy/subscriptions' if subscription else route if nginx else route + 'status', expected=401)
+            probe = 'proxy/subscriptions' if subscription else route if nginx else route + ('policy' if ufw else 'status')
+            api(probe, expected=401)
             break
         except OSError:
             time.sleep(.15)
