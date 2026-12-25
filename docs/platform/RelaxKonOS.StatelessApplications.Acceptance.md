@@ -381,3 +381,11 @@ Ubuntu Linux x64 发布包 `0.3.0-dev.stateless53`，SHA-256 `3b25d0d928af21fa27
 - LinuxSystem 在 [独立 systemd 系统](../../Tests/Deployment/linux_system_guardian_boot.sh) 和 LinuxUser 在 [独立 XDG 目录](../../Tests/Deployment/linux_user_stateless_acceptance.sh) 各自的临时数据库写入一条合成容器未决记录。两者清空均在停服前返回 66，系统版 Guardian 未脱离。在测试库撤去该行后，两种模式均通过保留重装和清空重装。系统版保留 Guardian，原工作负载进程跨卸载连续运行，错误端口被拒绝。用户版本轮关闭 Guardian。宿主原服务 PID 不变。
 - Ubuntu 的 [12 项隔离检查](../../Tests/Deployment/retained_component_checks.py) 使用替身模拟停服后才出现的未决状态，验证组件清理未开始。Windows 本机运行 [PowerShell 预检](../../Tests/Deployment/windows_purge_checks.py)，使用编译后的 Server 与临时 WAL 数据库，仅提取卸载器的检查函数。覆盖未建库、未决、保留、已完成和损坏，未执行本机卸载。Windows 两种模式的新包卸载尚未实测。
 - 服务端 9 组、桌面服务器中心、Windows 选择解析及启动器同步检查通过。桌面测试未运行 Linux Secret Service 往返。此检查阻止未决记录被清空，不负责解除未决状态。
+
+## 54 版容器改名重名冲突
+
+Ubuntu LinuxSystem `0.3.0-dev.stateless54`，SHA-256 `d71262fcf13d135aeb8ad40e48835ce0837210069ebd9d13ab10f6ad970d8422`。Core 处理逻辑与已验的 53 版卸载引擎一起整包部署，从 52 版升级。部署前核对四张操作表均无未决标志。服务账号运行离线数据库检查通过。订阅定时器、凭据到期进程运行，Docker、Nginx 和 Squid 主进程不变。
+
+[登录态容器测试](../../Tests/Deployment/linux_system_authenticated.py) 使用 `--container-live`。请求把独立容器改为另一个带 Compose 标签的测试容器的名字。引擎拒绝，结果为 `refused`，两个容器的名称和状态未变。按号回查和重放结果一致。重新评审后改为未占用的名字成功，再次提交旧请求仍只返回拒绝回执。其余六种操作、旧路径拒绝、失效评审和专用资源清理通过。服务端九组回归通过。
+
+升级后另跑 15 组登录态读取、Guardian 心跳、旧路径退役与拒绝用例，Docker API 和 CLI 数量一致。宿主 UFW 为 inactive，SMB 未运行，均未执行在线变更。

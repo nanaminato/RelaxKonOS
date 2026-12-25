@@ -13,6 +13,18 @@ internal static class DockerResourceChecks
 {
     internal static async Task RunAsync()
     {
+        var id = new string('a', 64);
+        var beforeRename = new ContainerSnapshot(id, "first", "running", "started", "revision");
+        var rename = new DockerContainerChange(id, "first", "running", "rename", "occupied");
+        const System.Net.HttpStatusCode conflict = System.Net.HttpStatusCode.Conflict;
+        TestAssert.Assert(beforeRename.DispatchPhase(rename, conflict, beforeRename) == "refused" &&
+            beforeRename.DispatchPhase(rename, conflict, beforeRename with { Revision = "changed" }) == "reconcile" &&
+            beforeRename.DispatchPhase(rename, conflict, null) == "reconcile" &&
+            beforeRename.DispatchPhase(rename with { Action = "stop", NewName = null }, conflict, beforeRename) == "reconcile" &&
+            beforeRename.DispatchPhase(rename, System.Net.HttpStatusCode.InternalServerError, beforeRename) == "reconcile" &&
+            beforeRename.DispatchPhase(rename, System.Net.HttpStatusCode.NoContent, beforeRename) == "reconcile" &&
+            beforeRename.DispatchPhase(rename, System.Net.HttpStatusCode.NoContent, beforeRename with { Name = "occupied" }) == "verified",
+            "Only a confirmed rename collision can release an unchanged target after an Engine conflict.");
         var imageId = "sha256:" + new string('a', 64);
         TestAssert.Assert(DockerCliEngineService.IsImageId(imageId) && !DockerCliEngineService.IsImageId("sha256:" + new string('a', 63))
             && !DockerCliEngineService.IsImageId("sha256:" + new string('z', 64)) && !DockerCliEngineService.IsImageId("--force"), "Full image IDs must validate as current Engine identities.");

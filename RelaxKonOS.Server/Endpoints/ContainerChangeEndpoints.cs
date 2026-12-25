@@ -84,9 +84,9 @@ internal static class ContainerChangeEndpoints
                         ContainerSnapshot.Authorized(grant, commit.Review, Now()) && !ct.IsCancellationRequested)
                     {
                         phase = "reconcile";
-                        if (await engine.DispatchAsync(change, token) &&
-                            before.Verified(change, await engine.InspectAsync(grant, change.ContainerId, token)))
-                            phase = "verified";
+                        var status = await engine.DispatchAsync(change, token);
+                        if (status is System.Net.HttpStatusCode.NoContent or System.Net.HttpStatusCode.Conflict)
+                            phase = before.DispatchPhase(change, status, await engine.InspectAsync(grant, change.ContainerId, token));
                     }
                 }
                 catch (Exception e) when (e is HttpRequestException or IOException or TimeoutException or OperationCanceledException

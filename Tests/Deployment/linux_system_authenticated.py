@@ -306,7 +306,16 @@ if restart_core or sys.argv[3:] == ["--container-live"]:
         assert current(cid)[1] == "paused"
         apply(review("unpause"))
         assert current(cid)[1] == "running"
+        prior = current(cid)
+        collision = review("rename", newName=name + "compose")
+        refused = api(root + "apply", collision)
+        assert refused["phase"] == "refused" and refused["success"] is False
+        assert refused["operationId"] == collision["review"]["operationId"]
+        assert api(root + "operations/" + refused["operationId"]) == api(root + "apply", collision) == refused
+        assert current(cid) == prior and current(project)[:2] == ["/" + name + "compose", "created"]
         apply(review("rename", newName=name + "renamed"))
+        assert api(root + "apply", collision) == refused
+        print("PASS occupied name refused, retry stable and new reviewed rename accepted")
         assert current(cid)[0] == "/" + name + "renamed"
         apply(review("stop", force=True))
         assert current(cid)[1] == "exited"

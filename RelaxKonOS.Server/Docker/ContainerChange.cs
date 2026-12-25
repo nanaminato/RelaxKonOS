@@ -47,6 +47,14 @@ internal sealed record ContainerSnapshot(string Id, string Name, string State, s
         };
     }
 
+    internal string DispatchPhase(DockerContainerChange change, HttpStatusCode status, ContainerSnapshot? after)
+    {
+        if (status == HttpStatusCode.NoContent && Verified(change, after)) return "verified";
+        // A rename collision is conclusive only when the same connection confirms no target drift.
+        if (status == HttpStatusCode.Conflict && change.Action == "rename" && this == after) return "refused";
+        return "reconcile";
+    }
+
     internal DockerContainerReview Issue(DockerReadGrant grant, DockerContainerChange change, long now)
     {
         if (!Valid(change) || !Matches(change)) throw new DockerReadException("docker.resources.facts_changed");
@@ -97,7 +105,7 @@ internal sealed partial class LocalDockerInventoryReader
         return new(id, name, status, started, revision);
     }
 
-    internal async Task<bool> DispatchAsync(DockerContainerChange change, CancellationToken ct)
+    internal async Task<HttpStatusCode> DispatchAsync(DockerContainerChange change, CancellationToken ct)
     {
         if (!ContainerSnapshot.Valid(change)) throw new InvalidDataException();
         var suffix = change.Action switch
@@ -110,6 +118,6 @@ internal sealed partial class LocalDockerInventoryReader
         using var request = new HttpRequestMessage(change.Action == "delete" ? HttpMethod.Delete : HttpMethod.Post,
             "containers/" + change.ContainerId + suffix);
         using var response = await http.SendAsync(request, ct);
-        return response.StatusCode == HttpStatusCode.NoContent;
+        return response.StatusCode;
     }
 }
