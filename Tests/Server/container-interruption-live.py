@@ -65,7 +65,7 @@ def api(path, payload=None, expected=200, method=None):
                            json.dumps(payload) if payload else None, headers)
         response = connection.getresponse()
         assert response.status == expected, (path, response.status, expected)
-        if (path.startswith('docker/image-exports/') or path == 'docker/proxy') and expected == 200:
+        if (path.startswith('docker/image-exports/') or path.startswith('docker/proxy')) and expected == 200:
             assert 'no-store' in response.getheader('Cache-Control', '').lower()
         if expected == 200:
             return json.load(response)
@@ -879,13 +879,53 @@ def proxy_drop_in(running):
     def reload_units():
         subprocess.run(['systemctl', 'daemon-reload'], check=True, timeout=20)
 
-    def save(url, expected=200):
-        request = dict(enabled=True, source='custom', httpProxy=url, httpsProxy=url, noProxy='localhost',
-                       applyToBuild=False, applyToEngine=True, confirmed=True)
-        status = api(route, request, method='PUT', expected=expected)
-        if expected == 200:
-            layer, = [item for item in status['layers'] if item['target'] == 'engine']
-            return layer['state']
+    def change(url):
+        draft = None if url is None else dict(enabled=True, source='custom', httpProxy=url, httpsProxy=url,
+            noProxy='localhost', applyToBuild=False, applyToEngine=True, applyToImageTags=False, applyToRuntimeDownloads=False)
+        return dict(action='clear' if draft is None else 'save', expectedRevision=api(route)['revision'], settings=draft)
+
+    def save(url, expected=200, interrupt=False):
+        global core
+        request = change(url)
+        proof = api(route+'/review', request, expected=expected)
+        if expected != 200:
+            return
+        assert set(proof) == {'operationId', 'revision', 'expiresAt', 'reviewId'}
+        proposal = dict(proof, change=request)
+        query = route+'/operations/'+proof['operationId']
+        apply = route+'/apply'
+        commit = dict(review=proposal, confirmed=True)
+        api(apply, dict(commit, confirmed=False), expected=400)
+        api(apply, dict(commit, review=dict(proposal, change=change(one if url != one else two))), expected=409)
+        api(query, expected=404)
+        if interrupt:
+            with sqlite3.connect(data/'relaxkonos.db') as db:
+                db.execute("""CREATE TRIGGER block_proxy BEFORE UPDATE ON docker_proxy_operations
+                              WHEN NEW.pending=0 BEGIN SELECT RAISE(ABORT, 'fixture terminal write fault'); END""")
+            db.close()
+            api(apply, commit, expected=503)
+            now = running()
+            core.kill()
+            core.wait(timeout=10)
+            with sqlite3.connect(data/'relaxkonos.db') as db:
+                db.execute('DROP TRIGGER block_proxy')
+                pending, blob = db.execute("SELECT pending,protected_record FROM docker_proxy_operations WHERE operation_id=?",
+                                           (uuid.UUID(proof['operationId']).hex,)).fetchone()
+                assert pending == 1 and all(item.encode() not in blob for item in (proof['revision'], proof['reviewId'], url))
+            db.close()
+            assert purge_status() != 0
+            core = launch()
+            api(query, expected=403)
+            login_as('Engine handover')
+            receipt = api(query)
+            assert running() == now and purge_status() == 0
+        else:
+            receipt = api(apply, commit)
+        assert receipt['success'] and receipt['phase'] == 'verified' and receipt['operationId'] == proof['operationId'], receipt
+        now = running()
+        assert api(query) == receipt and api(apply, commit) == receipt and running() == now
+        api(route+'/review', request, expected=409)
+        return api(route)
 
     def verify(url):
         assert target.stat().st_mode & 0o777 == 0o600 and target.stat().st_uid == 0
@@ -894,13 +934,18 @@ def proxy_drop_in(running):
         assert api(route)['effectiveHttpProxy'] == url
 
     first = running()
+    api(route, method='PUT', expected=405)
+    api(route, method='DELETE', expected=405)
+    api(route+'/review', dict(action='clear', expectedRevision=api(route)['revision']), expected=400)
+    save(None, expected=409)
     save('http://example:fixture@127.0.0.1:38172', expected=400)
     assert not target.exists() and not api(route)['settings']['enabled']
     foreign = b'[Service]\nEnvironment="NO_PROXY=localhost"\n'
     target.write_bytes(foreign)
     target.chmod(0o600)
     reload_units()
-    assert save(one) == 'failed' and target.read_bytes() == foreign and running() == first
+    save(one, expected=409)
+    assert target.read_bytes() == foreign and running() == first
     target.unlink()
     outside = Path('/tmp/never-create')
     target.symlink_to(outside)
@@ -908,15 +953,14 @@ def proxy_drop_in(running):
     # The dangling override can itself mark UnitFileState bad during daemon-reload.
     linked = running()
     assert linked['MainPID'] == first['MainPID'] and linked['InvocationID'] == first['InvocationID']
-    result = save(one)
-    assert result == 'failed', result
+    save(one, expected=409)
     assert target.is_symlink() and not outside.exists()
     assert running() == linked
     target.unlink()
     reload_units()
     assert running() == first
-    result = save(one)
-    assert result == 'applied', (result, target.exists(), running() == first)
+    result = save(one, interrupt=True)
+    assert result['settings']['enabled'] and target.exists()
     verify(one)
     second = running()
     assert second != first
@@ -924,25 +968,24 @@ def proxy_drop_in(running):
     written = target.stat().st_ino
     link = parent.parent / '.rk-proxy-hardlink'
     os.link(target, link)
-    assert save(two) == 'failed' and target.samefile(link) and running() == second
+    save(two, expected=409)
+    assert target.samefile(link) and running() == second
     link.unlink()
     target.write_bytes(original.replace(b'38172', b'38174'))
     reload_units()
-    api(route, method='DELETE', expected=400)
+    save(None, expected=409)
     assert target.read_bytes() == original.replace(b'38172', b'38174') and running() == second
     assert api(route)['settings']['enabled']
     target.write_bytes(original)
     reload_units()
-    assert save(two) == 'applied' and target.stat().st_ino != written
+    assert save(two)['settings']['httpProxy'] == two and target.stat().st_ino != written
     verify(two)
     third = running()
     assert third != second
-    api(route, dict(enabled=False, source='custom', confirmed=False), method='PUT', expected=400)
-    assert running() == third
-    cleared = api(route, method='DELETE')
+    cleared = save(None)
     assert not cleared['settings']['enabled'] and not target.exists() and running() != third
     assert not json.loads(docker('info', '--format', '{{json .}}'))['HttpProxy'] and not list(parent.iterdir())
-    print('PASS private proxy creation, replacement, retirement, credential rejection, foreign file, links and drift')
+    print('PASS reviewed proxy interruption, readback, no replay, private creation, replacement, retirement, credential rejection, foreign file, links and drift')
 
 
 private = os.environ.get('RK_PRIVATE_RESOURCES') == '1'

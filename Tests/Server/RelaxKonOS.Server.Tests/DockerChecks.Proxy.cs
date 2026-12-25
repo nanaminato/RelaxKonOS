@@ -167,70 +167,62 @@ internal static async Task VerifyDockerProxyAsync(string root)
     var fixture = CreateDockerProxyService(serviceSettings, serviceResolver, daemon);
     var actor = Guid.NewGuid();
 
+    async Task<DockerProxyStatusDto> Publish(DockerProxyService service, DockerProxySettingsDto? draft,
+        DockerProxySnapshot? reviewed = null)
+    {
+        reviewed ??= await service.InspectAsync(default);
+        return await service.PublishAsync(new(draft == null ? "clear" : "save", reviewed.Preference, draft), reviewed, actor, default);
+    }
+
+    var draft = new DockerProxySettingsDto(true, DockerProxySource.Custom, secret, "", "localhost", true, true, false, false);
     var rejected = await CaptureAsync<DockerProxyValidationException>(() =>
-        fixture.Service.SaveAsync(new SaveDockerProxySettingsRequest(true, DockerProxySource.Custom, "nope", null, null, true, true, true), actor),
-        "An invalid proxy URL was accepted instead of being rejected.");
-    TestAssert.Assert(rejected.ProblemCode == DockerProxyProblem.ConfigurationInvalid,
-        "A rejected proxy preference did not report the configuration problem code.");
-    TestAssert.Assert(await serviceSettings.GetAsync() is null, "A rejected proxy preference was still persisted.");
+        Publish(fixture.Service, draft with { HttpProxy = "nope" }), "An invalid proxy URL was accepted.");
+    TestAssert.Assert(rejected.ProblemCode == DockerProxyProblem.ConfigurationInvalid &&
+        await serviceSettings.GetAsync() is null, "A rejected proxy preference was persisted.");
 
     fixture.Configurator.Platform = "linux-systemd";
-    var unsafeUnit = await CaptureAsync<DockerProxyValidationException>(() =>
-        fixture.Service.SaveAsync(new SaveDockerProxySettingsRequest(true, DockerProxySource.Custom, secret, Confirmed: true), actor),
+    var unsafeUnit = await CaptureAsync<DockerProxyValidationException>(() => Publish(fixture.Service, draft),
         "The Linux daemon accepted credentials in a unit environment.");
     TestAssert.Assert(unsafeUnit.ProblemCode == DockerProxyProblem.ConfigurationInvalid &&
         await serviceSettings.GetAsync() is null && fixture.Configurator.Requests.Count == 0,
         "Rejected Linux daemon credentials affected the host or preferences.");
     fixture.Configurator.Platform = "test-mechanism";
 
-    var normalizedSave = await fixture.Service.SaveAsync(
-        new SaveDockerProxySettingsRequest(true, DockerProxySource.Custom, secret, null, "localhost;127.0.0.1,::1", false, false), actor);
+    var original = await fixture.Service.InspectAsync(default);
+    var evidence = DockerProxySnapshot.Evidence(new("save", original.Preference, draft));
+    TestAssert.Assert(evidence.Settings is { HttpProxy: "", HttpsProxy: "", NoProxy: "" } && draft.HttpProxy == secret,
+        "Proxy evidence retained sensitive fields or altered the original draft.");
+    var normalizedSave = await Publish(fixture.Service, draft with
+        { NoProxy = "localhost;127.0.0.1,::1", ApplyToEngine = false, ApplyToBuild = false });
     TestAssert.Assert(normalizedSave.Settings.NoProxy == "localhost,127.0.0.1,::1"
         && (await serviceSettings.GetAsync())?.NoProxy == "localhost,127.0.0.1,::1",
         "A Windows-style bypass list was not persisted in Docker's comma-separated form.");
+    await CaptureAsync<DockerProxyValidationException>(() => Publish(fixture.Service, draft, original),
+        "A stale preference revision could overwrite a newer draft.");
+    TestAssert.Assert(fixture.Configurator.Requests.Count == 0, "A stale write reached Docker.");
 
-    // Without confirmation the daemon layer is not written, but the build layer still reports.
-    var unconfirmed = await fixture.Service.SaveAsync(
-        new SaveDockerProxySettingsRequest(true, DockerProxySource.Custom, secret, null, "localhost", true, true, Confirmed: false), actor);
-    TestAssert.Assert(unconfirmed.Layers.Single(layer => layer.Target == DockerProxyTarget.Engine) is
-            { State: DockerProxyLayerState.Failed, ProblemCode: DockerProxyProblem.ConfirmationRequired }
-        && unconfirmed.Layers.Single(layer => layer.Target == DockerProxyTarget.Build) is
-            { State: DockerProxyLayerState.Applied, Detail: DockerProxyDetail.BuildOnly }
-        && fixture.Configurator.Requests.Count == 0,
-        "Saving without confirmation wrote the daemon layer, or the build layer was misreported.");
-
-    // Written but not yet live: the daemon still reports no proxy.
     stubbedDaemon.State = new DockerEngineProxyState(string.Empty, string.Empty, string.Empty);
-    var written = await fixture.Service.SaveAsync(
-        new SaveDockerProxySettingsRequest(true, DockerProxySource.Custom, secret, null, "localhost", true, true, Confirmed: true), actor);
+    var before = await fixture.Service.InspectAsync(default);
+    var write = new DockerProxyChange("save", before.Preference, draft);
+    var written = await Publish(fixture.Service, draft, before);
     TestAssert.Assert(fixture.Configurator.Requests.Count == 1 && fixture.Configurator.Requests[0]
         && written.Layers.Single(layer => layer.Target == DockerProxyTarget.Engine) is
-            { State: DockerProxyLayerState.RestartRequired, Detail: DockerProxyDetail.RestartPending },
-        "A confirmed save did not install the daemon layer, or did not report it as awaiting a restart.");
+            { State: DockerProxyLayerState.RestartRequired, Detail: DockerProxyDetail.RestartPending }
+        && !before.Verified(write, await fixture.Service.InspectAsync(default)),
+        "A pending daemon restart was misreported.");
 
-    // Live: the daemon now reports the proxy. The operator reads every reported value verbatim,
-    // because a masked echo would be written back as the mask on the next save; keeping the
-    // credential away from the wider audience of a log or an audit record stays MaskProxy's job.
     stubbedDaemon.State = new DockerEngineProxyState(secret, secret, "localhost");
-    var applied = await fixture.Service.SaveAsync(
-        new SaveDockerProxySettingsRequest(true, DockerProxySource.Custom, secret, null, "localhost", true, true, Confirmed: true), actor);
-    TestAssert.Assert(applied.Layers.Single(layer => layer.Target == DockerProxyTarget.Engine).State == DockerProxyLayerState.Applied,
-        "A daemon that reports a proxy was not recognised as the layer being live.");
-    TestAssert.Assert(applied.Settings.HttpProxy == secret, "The saved preference is no longer returned to its owner for the form to round-trip.");
-    TestAssert.Assert(applied.EffectiveHttpProxy == secret && applied.EffectiveHttpsProxy == secret && applied.EffectiveNoProxy == "localhost",
-        "The daemon-reported proxy was not returned verbatim to the operator who owns the setting.");
-    TestAssert.Assert(applied.DesktopProxy is null, "A host without Docker Desktop reported a Docker Desktop proxy.");
+    var applied = await fixture.Service.GetStatusAsync();
+    var after = await fixture.Service.InspectAsync(default);
+    TestAssert.Assert(before.Verified(write, after) && !before.Verified(write, after with { Native = before.Native })
+        && !after.Matches(write), "Live readback did not bind both preference and host revision.");
+    TestAssert.Assert(applied.Settings.HttpProxy == secret && applied.EffectiveHttpProxy == secret &&
+        applied.EffectiveHttpsProxy == secret && applied.EffectiveNoProxy == "localhost" && applied.DesktopProxy == null,
+        "Proxy fields did not round-trip to the authenticated operator.");
     TestAssert.Assert(!applied.Layers.Any(layer => layer.Detail.Contains("s3cr3t", StringComparison.Ordinal)
-        || layer.ProblemCode.Contains("s3cr3t", StringComparison.Ordinal)),
-        "A layer diagnostic contained the proxy credential.");
-
-    // Replacing an already-installed proxy without confirmation must leave enough state for Clear
-    // to retire the old daemon setting. Otherwise the old proxy remains active indefinitely.
-    var replacementUnconfirmed = await fixture.Service.SaveAsync(
-        new SaveDockerProxySettingsRequest(true, DockerProxySource.Custom, "http://replacement:8080", null, "localhost", true, true, Confirmed: false), actor);
-    TestAssert.Assert(replacementUnconfirmed.Layers.Single(layer => layer.Target == DockerProxyTarget.Engine).ProblemCode == DockerProxyProblem.ConfirmationRequired
-        && fixture.Configurator.Requests.Count == 2,
-        "An unconfirmed replacement changed the daemon layer instead of preserving it for explicit removal.");
+        || layer.ProblemCode.Contains("s3cr3t", StringComparison.Ordinal)), "A layer diagnostic contained the proxy credential.");
+    await CaptureAsync<DockerProxyValidationException>(() => Publish(fixture.Service, null, after with { Native = before.Native }),
+        "A stale host revision allowed cleanup.");
 
     // --- Docker Desktop: the stored upstream decides the layer, not the internal relay ---------
     var desktopPath = Path.Combine(root, "settings-store.json");
@@ -281,8 +273,7 @@ internal static async Task VerifyDockerProxyAsync(string root)
     var desktopFixture = CreateDockerProxyService(desktopSettings, new DockerProxyResolver(desktopSettings, new StaticProxySettingsService()),
         desktopDaemon, desktopProxy: desktopReader);
 
-    await desktopFixture.Service.SaveAsync(
-        new SaveDockerProxySettingsRequest(true, DockerProxySource.Custom, "http://desktop:8080", null, "internal", true, true, Confirmed: true), actor);
+    await Publish(desktopFixture.Service, draft with { HttpProxy = "http://desktop:8080", NoProxy = "internal" });
     var drifted = await desktopFixture.Service.GetStatusAsync();
     TestAssert.Assert(drifted.Layers.Single(layer => layer.Target == DockerProxyTarget.Engine) is
             { State: DockerProxyLayerState.RestartRequired, Detail: DockerProxyDetail.DesktopUpstreamDiffers },
@@ -308,26 +299,21 @@ internal static async Task VerifyDockerProxyAsync(string root)
         "A host with no daemon mechanism did not report the engine layer as unsupported.");
 
     // --- Service: clearing retires the daemon layer, and only if we installed one -------------
-    var refused = await CaptureAsync<DockerProxyValidationException>(() =>
-        fixture.Service.SaveAsync(new SaveDockerProxySettingsRequest(false, DockerProxySource.Custom), actor),
-        "A disable without confirmation retired an installed engine configuration.");
-    TestAssert.Assert(refused.ProblemCode == DockerProxyProblem.ConfirmationRequired && fixture.Configurator.Requests.Count == 2,
-        "Missing confirmation reached the native engine.");
     fixture.Configurator.Succeed = false;
-    await CaptureAsync<DockerProxyValidationException>(() => fixture.Service.ClearAsync(actor),
+    await CaptureAsync<DockerReadException>(() => Publish(fixture.Service, null),
         "A failed engine cleanup was reported as a cleared preference.");
     TestAssert.Assert(await serviceSettings.GetAsync() is { EngineApplied: true },
         "Failed engine cleanup lost the marker required to retry.");
     fixture.Configurator.Succeed = true;
-    var cleared = await fixture.Service.ClearAsync(actor);
-    TestAssert.Assert(await serviceSettings.GetAsync() is null && fixture.Configurator.Requests.Count == 4 && !fixture.Configurator.Requests[^1]
-        && cleared.Layers.Single(layer => layer.Target == DockerProxyTarget.Engine).State == DockerProxyLayerState.RestartRequired,
+    var cleared = await Publish(fixture.Service, null);
+    TestAssert.Assert(await serviceSettings.GetAsync() is null && fixture.Configurator.Requests.Count == 3 && !fixture.Configurator.Requests[^1]
+        && !cleared.Settings.Enabled && after.Verified(new("clear", after.Preference, null), await fixture.Service.InspectAsync(default)),
         "Clearing did not retire the daemon layer that RelaxKonOS had installed.");
 
     var freshSettings = new InMemoryDockerProxySettingsRepository();
     var untouched = CreateDockerProxyService(freshSettings, new DockerProxyResolver(freshSettings, new StaticProxySettingsService()),
         DispatchProxy.Create<IDockerEngineService, StubDockerEngine>());
-    await untouched.Service.ClearAsync(actor);
+    await CaptureAsync<DockerProxyValidationException>(() => Publish(untouched.Service, null), "Cleared absent settings.");
     TestAssert.Assert(untouched.Configurator.Requests.Count == 0,
         "Clearing a preference that was never installed on the host restarted Docker for nothing.");
 
@@ -336,13 +322,12 @@ internal static async Task VerifyDockerProxyAsync(string root)
     var brokenPort = ReserveUnusedPort();
     var broken = CreateDockerProxyService(brokenSettings, new DockerProxyResolver(brokenSettings, new TestProxySettingsService(brokenPort)),
         DispatchProxy.Create<IDockerEngineService, StubDockerEngine>());
-    var brokenStatus = await broken.Service.SaveAsync(
-        new SaveDockerProxySettingsRequest(true, DockerProxySource.ManagedProxy, null, null, null, true, true, Confirmed: true), actor);
-    TestAssert.Assert(brokenStatus.Layers.Single(layer => layer.Target == DockerProxyTarget.Build).ProblemCode == DockerProxyProblem.ManagedProxyUnavailable
-        && brokenStatus.Layers.Single(layer => layer.Target == DockerProxyTarget.Engine) is
-            { State: DockerProxyLayerState.Failed, ProblemCode: DockerProxyProblem.ManagedProxyUnavailable }
-        && broken.Configurator.Requests.Count == 0,
-        "A managed proxy with no listener was written to the daemon instead of failing closed.");
+    var managedDraft = draft with { Source = DockerProxySource.ManagedProxy, HttpProxy = "" };
+    var brokenStatus = await broken.Service.GetStatusAsync();
+    await CaptureAsync<DockerProxyValidationException>(() => Publish(broken.Service, managedDraft),
+        "An unavailable managed proxy was accepted.");
+    TestAssert.Assert(await brokenSettings.GetAsync() == null && broken.Configurator.Requests.Count == 0,
+        "A missing listener changed the preference or the daemon.");
     TestAssert.Assert(brokenStatus.ManagedProxyEndpoint == $"http://127.0.0.1:{brokenPort}",
         "The unusable managed proxy endpoint was not advertised so the operator can find it.");
 
@@ -353,9 +338,7 @@ internal static async Task VerifyDockerProxyAsync(string root)
     var buildFixture = CreateDockerProxyService(buildSettings,
         new DockerProxyResolver(buildSettings, new TestProxySettingsService(((IPEndPoint)buildListener.LocalEndpoint).Port)),
         DispatchProxy.Create<IDockerEngineService, StubDockerEngine>());
-    var loopbackBuild = await buildFixture.Service.SaveAsync(
-        new SaveDockerProxySettingsRequest(true, DockerProxySource.ManagedProxy, null, null, "localhost",
-            ApplyToEngine: false, ApplyToBuild: true, Confirmed: true), actor);
+    var loopbackBuild = await Publish(buildFixture.Service, managedDraft with { ApplyToEngine = false });
     TestAssert.Assert(loopbackBuild.Layers.Single(layer => layer.Target == DockerProxyTarget.Build) is
             { State: DockerProxyLayerState.Applied, Detail: DockerProxyDetail.BuildLoopbackUnreachable },
         "A build proxy on the local machine was reported as a plain success instead of warning that a build container cannot reach it.");

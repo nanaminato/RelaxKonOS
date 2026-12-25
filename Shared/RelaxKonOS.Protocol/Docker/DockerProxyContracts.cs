@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using RelaxKonOS.Protocol.Common;
 
 namespace RelaxKonOS.Protocol.Docker;
@@ -53,32 +54,27 @@ public sealed record DockerProxyLayerDto(DockerProxyTarget Target, DockerProxyLa
 /// hidden from the authorized operator who typed them. The values are protected at rest.
 /// </summary>
 public sealed record DockerProxySettingsDto(
-    bool Enabled,
-    DockerProxySource Source,
-    string HttpProxy,
-    string HttpsProxy,
-    string NoProxy,
-    bool ApplyToEngine,
-    bool ApplyToBuild,
-    bool ApplyToImageTags,
-    bool ApplyToRuntimeDownloads);
+    [property: JsonRequired] bool Enabled,
+    [property: JsonRequired] DockerProxySource Source,
+    [property: JsonRequired] string HttpProxy,
+    [property: JsonRequired] string HttpsProxy,
+    [property: JsonRequired] string NoProxy,
+    [property: JsonRequired] bool ApplyToEngine,
+    [property: JsonRequired] bool ApplyToBuild,
+    [property: JsonRequired] bool ApplyToImageTags,
+    [property: JsonRequired] bool ApplyToRuntimeDownloads);
 
-/// <summary>
-/// Shared outbound-proxy preference to save. An empty HTTPS proxy means "reuse the HTTP proxy". Installing the
-/// daemon layer restarts Docker and interrupts running containers, so it requires
-/// <see cref="Confirmed"/>.
-/// </summary>
-public sealed record SaveDockerProxySettingsRequest(
-    bool Enabled,
-    DockerProxySource Source,
-    string? HttpProxy = null,
-    string? HttpsProxy = null,
-    string? NoProxy = null,
-    bool ApplyToEngine = true,
-    bool ApplyToBuild = true,
-    bool ApplyToImageTags = false,
-    bool ApplyToRuntimeDownloads = false,
-    bool Confirmed = false);
+public sealed record DockerProxyChange(
+    [property: JsonRequired] string Action,
+    [property: JsonRequired] string ExpectedRevision,
+    [property: JsonRequired, JsonIgnore(Condition = JsonIgnoreCondition.Never)] DockerProxySettingsDto? Settings);
+
+// Never echo the draft (which may contain credentials) in a review.
+public sealed record DockerProxyReview(Guid OperationId, string Revision, long ExpiresAt, string ReviewId)
+{
+    public DockerChangeReview<DockerProxyChange> Bind(DockerProxyChange change) =>
+        new(OperationId, change, Revision, ExpiresAt, ReviewId);
+}
 
 /// <summary>
 /// What Docker Desktop itself has stored in its own settings file. Docker Desktop ignores
@@ -116,10 +112,14 @@ public sealed record DockerProxyStatusDto(
     string ManagedProxyEndpoint,
     bool ManagedProxyAvailable,
     string Platform,
+    [property: JsonRequired] string Revision,
     DockerDesktopProxyDto? DesktopProxy = null);
 
 public static class DockerProxyApiRoutes
 {
     private const string V1 = RelaxKonOsEndpoints.ApiVersionPrefix;
     public const string Proxy = $"/{V1}/docker/proxy";
+    public const string Review = Proxy + "/review";
+    public const string Apply = Proxy + "/apply";
+    public const string Operation = Proxy + "/operations/{operationId:guid}";
 }

@@ -87,6 +87,7 @@ internal static class DockerComposeHttpChecks
         app.UseAuthorization();
         app.MapDockerEndpoints();
         app.MapDockerProxyEndpoints();
+        app.MapDockerProxyChanges();
         app.MapDockerImageExport((_, _) => throw new InvalidOperationException("Unauthorized image export"));
         app.MapDockerEngineChanges((_, _) => throw new InvalidOperationException("Unauthorized service observation"));
         app.MapDockerChanges((_, _) => throw new InvalidOperationException("Unauthorized container inspection"));
@@ -115,7 +116,7 @@ internal static class DockerComposeHttpChecks
             "GET network-creations/operations/" + Guid.NewGuid(), "POST volume-changes/review", "POST volume-changes/apply", "POST network-removals/review", "POST network-removals/apply",
             "GET network-removals/operations/" + Guid.NewGuid(), "GET volume-changes/operations/" + Guid.NewGuid(),
             "GET containers/alias", "GET containers/alias/logs", "GET networks/id", "GET volumes/name",
-            "GET image-exports/id", "GET proxy", "PUT proxy", "DELETE proxy", "GET stacks/fixture/definition",
+            "GET image-exports/id", "GET proxy", "POST proxy/review", "POST proxy/apply", "GET proxy/operations/" + Guid.NewGuid(), "GET stacks/fixture/definition",
             "GET stack-operations/" + Guid.NewGuid() + "/diagnostics", "POST stack-operations/" + Guid.NewGuid() + "/cancel"
         })
         {
@@ -126,6 +127,9 @@ internal static class DockerComposeHttpChecks
                 "Observer reached a privileged Docker endpoint: " + route);
         }
 
+        foreach (var verb in new[] { HttpMethod.Put, HttpMethod.Delete })
+            using (var old = await http.SendAsync(new HttpRequestMessage(verb, "proxy"), ct))
+                TestAssert.Assert(old.StatusCode == HttpStatusCode.MethodNotAllowed, "Direct proxy write remains reachable.");
         using (var direct = await http.PostAsync("engine/restart", null, ct))
             TestAssert.Assert(direct.StatusCode == HttpStatusCode.NotFound, "Direct engine command remains reachable");
         using (var removedExport = await http.GetAsync("images/id/export", ct))

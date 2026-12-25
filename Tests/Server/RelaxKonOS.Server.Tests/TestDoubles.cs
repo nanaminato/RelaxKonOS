@@ -427,12 +427,13 @@ sealed class RecordingDockerEngineProxyConfigurator : IDockerEngineProxyConfigur
     public bool Succeed { get; set; } = true;
 
     private bool _configured;
+    private string Revision => new((char)('A' + Requests.Count), 64);
     public Task<DockerProxyObservation?> ObserveAsync(CancellationToken cancellationToken) =>
-        Task.FromResult<DockerProxyObservation?>(new(new string('A', 64), _configured));
+        Task.FromResult<DockerProxyObservation?>(new(Revision, _configured));
 
     public Task<DockerEngineProxyApplyResult> ApplyAsync(bool enabled, DockerProxyResolution resolution, string revision, CancellationToken cancellationToken = default)
     {
-        TestAssert.Assert(revision == new string('A', 64), "Missing native Docker proxy revision.");
+        TestAssert.Assert(revision == Revision, "Missing native Docker proxy revision.");
         Requests.Add(enabled);
         if (Succeed) _configured = enabled;
         return Task.FromResult(Succeed

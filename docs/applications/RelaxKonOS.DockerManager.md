@@ -244,7 +244,10 @@ IDockerEngineService ── IDockerRuntimeInstaller ── IDockerComposeService
 | POST | `/api/v1.0/docker/volume-changes/apply` | manage | 确认后创建或删除本地独立卷 |
 | GET | `/api/v1.0/docker/volume-changes/operations/{operationId}` | manage | 同设备按原操作号回查 |
 | GET | `/api/v1.0/docker/events` | `server.docker.read` | 过滤后的事件和审计只读流 |
-| GET/PUT/DELETE | `/api/v1.0/docker/proxy` | read/manage | 读取、写入、移除守护进程层与构建层代理；写操作返回完整状态，被拒绝时返回稳定问题码 |
+| GET | `/api/v1.0/docker/proxy` | read/manage | DockerProxyStatusDto，含偏好 revision，禁止缓存 |
+| POST | `/api/v1.0/docker/proxy/review` | read/manage | DockerProxyReview，仅 operationId、revision、expiresAt、reviewId |
+| POST | `/api/v1.0/docker/proxy/apply` | read/manage | DockerChangeReceipt，成功后重新读取状态 |
+| GET | `/api/v1.0/docker/proxy/operations/{operationId}` | read/manage | DockerChangeReceipt，核实已确认变更，不重发命令 |
 | POST | `/api/v1.0/docker/engine-changes/review` 和 `/apply` | `server.docker.manage` | 整机引擎实例的短期评审与确认 |
 | GET | `/api/v1.0/docker/engine-changes/operations/{operationId}` | `server.docker.manage` | 读取原操作回执，不重执行 |
 
@@ -313,15 +316,16 @@ Docker Engine 仍是容器、镜像、卷、网络和运行状态的数据来源
 Linux 系统版从 131 版开始对守护进程的代理配置执行以下检查。
 
 - 只有内置 Helper 创建的单一 http-proxy.conf 可替换或移除。创建需要独占目标位置，不能覆盖管理员配置。现有文件须为 root 所有、权限 0600、单一硬链接。Helper 通过扩展属性 user.relaxkonos.docker-proxy 核对设备号、inode 与文件内容。文件系统须支持扩展属性及 renameat2。缺少属性的旧文件、手工复制的文件、额外配置与被改动的文件均须先由管理员核实。只含代理变量的管理员配置仍可参与软件包身份核验，该核验不授予编辑权。
-- Helper 和引擎启停共用互斥锁。DockerEngineProxyObservation 返回运行实例、目录与原生文件合成的修订值及配置存在标志。DockerEngineConfigureProxy 必须带上该修订值，缺失或不匹配就拒绝写入。替换或移除时先固定目录和文件身份，再原子交换或移走，核对新旧文件后才清理。遇到交换结果不明时保留现场。重新加载后核对单元、实际加载路径和服务实例，已在运行的服务才尝试重启。引擎已停止时拒绝发布。清除偏好若遇到原生移除失败，将保留应用记录供重试。重载或重启失败后可能需要人工核对磁盘与活动状态。
-- Linux 守护进程层拒绝带 @ 的代理地址，以免将内嵌凭据写入 systemd 环境。另行配置的构建和下载代理不受该限制。代理接口响应禁止缓存。关闭已应用的引擎层需要显式确认。当前直接清除接口与平台偏好写入尚未接入统一评审和操作回执。
+- Helper 和引擎启停共用互斥锁。DockerEngineProxyObservation 返回运行实例、目录与原生文件合成的修订值及配置存在标志。DockerEngineConfigureProxy 必须带上该修订值，缺失或不匹配就拒绝写入。替换或移除时先固定目录和文件身份，再原子交换或移走，核对新旧文件后才清理。遇到交换结果不明时保留现场。重新加载后核对单元、实际加载路径和服务实例，已在运行的服务才尝试重启。引擎已停止时拒绝发布。原生移除失败时保留偏好，结果不明时锁定操作供核实。重载或重启失败后可能需要人工核对磁盘与活动状态。
+- Linux 守护进程层拒绝带 @ 的代理地址，以免将内嵌凭据写入 systemd 环境。另行配置的构建和下载代理不受该限制。代理接口响应禁止缓存。关闭已应用的引擎层需要显式确认。保存和清除均使用评审接口。
 
 - **代理来源**：`Custom`（运维填写 URL）或 `ManagedProxy`（复用内置代理运行时，即 mihomo 的 mixed-port 监听）。内置来源不落库任何 URL，避免切回自定义时复活过期值；解析时对 `127.0.0.1:{MixedPort}` 做 TCP 监听探测，不可达则判定失败关闭（`docker.proxy.problem.managed_proxy_unavailable`），不会把守护进程指向无人监听的端口。
-- **单一解析器**：`IDockerProxyResolver` 是两层唯一的取值来源（带 5 秒缓存 + 保存后 `Invalidate`），因此同一次保存不可能只作用于其中一层。
+- **单一解析器**：`IDockerProxyResolver` 是两层唯一的取值来源（带 5 秒缓存 + 保存后 `Invalidate`），原生写入和偏好落库分步执行。两步之间中断时须核对未决操作，不能假定状态一致。
 - **构建层无须宿主操作**：`DockerCliEngineService` 在 `docker build` 上追加**无值** `--build-arg HTTP_PROXY`（六种拼写），代理值由同一次解析写入该子进程的环境变量。两半必须成对使用（`DockerBuildProxy` 是唯一实现），无值写法让 `docker` 自己从环境变量取值，因此凭据不会出现在命令行（`ps`、任务管理器、shell 历史都看不到），也不会像 `--build-arg NAME=value` 那样被带进进程列表。该层不写宿主文件，也不写入镜像的 `Config.Env`。只有 build 命令会读代理配置，其余 docker 命令保持继承环境不变。`docker compose` 栈路径**不在覆盖范围内**，原因见本节末。
 - **凭据处理**：代理 URL 可能内嵌 `user:pass@`。服务端加密存储；**返回界面时不做掩码** —— 已保存的偏好与守护进程自报的有效值都原样返回，只在日志、审计、问题码与层诊断中经 `DockerProxyValidation.MaskProxy` 去掉 userinfo。掩码只面向“非操作者”的读者：若把掩码值回填进表单，下一次保存就会把真实凭据改写成 `***`，等于损坏配置。特权 Helper 也从不回显收到的值（读回校验用文件内容比对而非 `systemctl show`，后者会打印环境变量）。
 - **宿主全局**：Docker daemon 是机器资源而非租户资源，故配置为单行表、以最后一位获授权写入者为准，不采用镜像源的每用户模型；`updated_by` 仅用于可追溯。
-- **确认语义**：安装/替换守护进程层会重启 Docker 并中断运行中的容器，因此 `SaveDockerProxySettingsRequest.Confirmed` 缺失时该层只返回 `docker.proxy.problem.confirmation_required` 而不写宿主；客户端在提交前用确认对话框取回该确认。移除时仅当本机确曾由 RelaxKonOS 写入过（`engine_applied`）才触碰宿主，避免为一次空操作重启 Docker。
+- **确认与回读**。用 GET 返回的 `revision` 构造 `{action, expectedRevision, settings}`。`save` 须提供全部九个设置字段，`clear` 必须显式传 `settings: null`。评审只返回操作号、快照修订值、到期时间和签名。客户端显示影响提示，确认后将原草稿作为 `review.change` 加回并传 `confirmed: true`。五分钟后或偏好、控制权、受管来源、原生事实变化时须重新评审。
+- **中断恢复**。写入前将操作预留到 `docker_proxy_operations`。加密记录不含代理地址或绕过名单的原文。仅安装引擎层或移除已接管引擎层时才写宿主，原生操作接受后再保存或删除偏好。验证需要匹配确认时的偏好修订值。涉及引擎层时还须验证原生版本更替和配置存在性，安装时须确认活动层生效。只凭当前状态不能补造缺失的确认。客户端收到 `verified` 后重新读取状态，响应丢失时按原号核实。`dispatching` 和 `reconcile` 不代表成功，未决时阻止冲突写入、停用及数据清空。
 - **读取 Docker Desktop 自身的配置**：Docker Desktop 始终让守护进程连到它自己的内部代理（`docker info` 报 `http.docker.internal:3128`），并把该内部代理的上游动态指向运维填写的地址。因此守护进程的自报值在该平台**永远看不到真实上游**。`IDockerDesktopProxyReader` 直接读取 `settings-store.json` 的 `ProxyHTTPMode` 与 override 键，页面单独展示“Docker Desktop 正在使用的代理”，并提供一键导入表单。
 - **“已写入”不等于“已生效”**：守护进程层写入成功后状态先为 `RestartRequired`，再由回读判定。判定依据按平台区分：
   - **Docker Desktop**：以 `settings-store.json` 中实际保存的上游是否等于解析值判定（比较前归一化首尾空白、末尾 `/` 与大小写）。相等 → `Applied`；manual 模式但上游不同 → `RestartRequired` + `docker.proxy.detail.desktop_upstream_differs`；仍是 `system` 模式 → `RestartRequired` + `docker.proxy.detail.desktop_restart_pending`。这样不会因为“守护进程报了个非空代理”（那个代理其实是 Docker Desktop 的内部中转）而误判为已生效。该判定不依赖守护进程是否在运行。

@@ -277,6 +277,10 @@ Server MVC（`AddControllers().AddJsonOptions`）与 SignalR（`AddSignalR().Add
 | 方法         | 路径                                           | 请求                                             | 响应                                  | 认证  |
 | ---------- | -------------------------------------------- | ---------------------------------------------- | ----------------------------------- | --- |
 | GET        | `/api/v1.0/docker/status`                      | —                                              | `DockerStatusDto`（引擎/Compose 状态与版本） | JWT |
+| GET | `/api/v1.0/docker/proxy` | Docker 读取及管理权限 | DockerProxyStatusDto，含偏好 revision，禁止缓存 |
+| POST | `/api/v1.0/docker/proxy/review` | DockerProxyChange，expectedRevision 取自状态。save 提交完整 settings，clear 显式传 null | DockerProxyReview，仅 operationId、revision、expiresAt、reviewId |
+| POST | `/api/v1.0/docker/proxy/apply` | review 内加入原 change，外层 confirmed=true | DockerChangeReceipt，成功后重新读取状态 |
+| GET | `/api/v1.0/docker/proxy/operations/{operationId}` | 原操作号 | DockerChangeReceipt，核实已确认变更，不重发命令 |
 | POST | `/api/v1.0/docker/engine-changes/review` | DockerEngineChange，其中 action 为 start、stop 或 restart，仅 stop 要求 stopActivationSocket 为真 | DockerChangeReview<DockerEngineChange> | DockerManage |
 | POST | `/api/v1.0/docker/engine-changes/apply` | 完整 review 与 confirmed=true | DockerChangeReceipt | DockerManage |
 | GET | `/api/v1.0/docker/engine-changes/operations/{operationId}` | 原操作号 | DockerChangeReceipt | DockerManage |

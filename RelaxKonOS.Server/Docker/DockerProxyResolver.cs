@@ -49,12 +49,16 @@ public sealed class DockerProxyResolver(IDockerProxySettingsRepository settings,
 
     private async Task<DockerProxyResolution> ResolveCoreAsync(CancellationToken cancellationToken)
     {
-        var (managedEndpoint, managedAvailable) = await ProbeManagedProxyAsync(cancellationToken);
-
         DockerProxySetting? saved;
         try { saved = await settings.GetAsync(cancellationToken); }
         catch (DockerProxySecretUnreadableException) { return DockerProxyResolution.Disabled(DockerProxyProblem.StoredValueUnreadable); }
 
+        return await ResolveDraftAsync(saved, cancellationToken);
+    }
+
+    internal async Task<DockerProxyResolution> ResolveDraftAsync(DockerProxySetting? saved, CancellationToken cancellationToken)
+    {
+        var (managedEndpoint, managedAvailable) = await ProbeManagedProxyAsync(cancellationToken);
         if (saved is null || !saved.Enabled)
             return DockerProxyResolution.Disabled() with { ManagedProxyEndpoint = managedEndpoint, ManagedProxyAvailable = managedAvailable };
 

@@ -36,6 +36,15 @@ internal static class DockerChangeEndpoints
         MapChanges<DockerEngineChange, DockerEngineSnapshot>(routes, authorize, DockerApiRoutes.EngineReview,
             DockerApiRoutes.EngineApply, DockerApiRoutes.EngineOperation);
 
+    // Outbound downloads also work on a host without a Docker CLI. This reader only
+    // calls the host proxy service and never opens the local Engine connection.
+    internal static void MapDockerProxyChanges(this IEndpointRouteBuilder routes) =>
+        MapChanges<DockerProxyChange, DockerProxySnapshot>(routes, (scope, _) =>
+            Task.FromResult<DockerReadGrant?>(scope.SessionId is Guid session && session != Guid.Empty
+                ? new(scope, session, OperatingSystem.IsWindows() ? "npipe:////./pipe/docker_engine" :
+                    "unix:///var/run/docker.sock", "host-outbound-proxy") : null),
+            DockerProxyApiRoutes.Review, DockerProxyApiRoutes.Apply, DockerProxyApiRoutes.Operation);
+
     private static void MapChanges<TChange, TSnapshot>(IEndpointRouteBuilder routes,
         Func<ObservationScope, CancellationToken, Task<DockerReadGrant?>> authorize,
         string reviewRoute, string applyRoute, string operationRoute)
@@ -58,7 +67,11 @@ internal static class DockerChangeEndpoints
             if (commit != null && commit.Review is not { Revision.Length: 64, ReviewId.Length: 64 })
                 return DockerEndpoints.Problem("docker.review_required", 428);
             if (commit is { Confirmed: false }) return DockerEndpoints.Problem("docker.confirmation_required", 400);
-            if (lookup == null && (change == null || !TSnapshot.Valid(change))) return DockerEndpoints.Problem("docker.validation_failed", 400);
+            try
+            {
+                if (lookup == null && (change == null || !TSnapshot.Valid(change))) return DockerEndpoints.Problem("docker.validation_failed", 400);
+            }
+            catch (DockerProxyValidationException e) { return DockerEndpoints.Problem(e.ProblemCode, 400); }
             var scopes = services.GetRequiredService<ObservationScopeFactory>();
             var scope = await scopes.CreateAsync(context.User, ObservationPolicy.Docker, ct);
             if (scope == null) return Results.Forbid();
@@ -95,6 +108,7 @@ internal static class DockerChangeEndpoints
                 }
 
                 using var engine = LocalDockerInventoryReader.Open(grant.Endpoint);
+                if (change is DockerProxyChange) engine.Proxy = services.GetRequiredService<DockerProxyService>();
                 if (change is DockerEngineChange) engine.Lifecycle = services.GetRequiredService<DockerEngineControlService>();
                 if (change is DockerImageImport import)
                 {
@@ -111,6 +125,8 @@ internal static class DockerChangeEndpoints
                 if (commit == null)
                 {
                     var proof = DockerChangeProof<TChange>.Issue(grant, change!, before.Revision, Now());
+                    if (before is DockerProxySnapshot)
+                        return Results.Ok(new DockerProxyReview(proof.OperationId, proof.Revision, proof.ExpiresAt, proof.ReviewId));
                     if (engine.ImportArchive is { } archive)
                         return Results.Ok(new DockerImageImportReview(proof.OperationId, archive.ImageId, archive.Digest,
                             archive.LayerCount, proof.Revision, proof.ExpiresAt, proof.ReviewId));
@@ -133,6 +149,7 @@ internal static class DockerChangeEndpoints
                 using var budget = new CancellationTokenSource(before switch
                 {
                     ImagePullSnapshot => TimeSpan.FromMinutes(15),
+                    DockerProxySnapshot => TimeSpan.FromMinutes(7),
                     DockerEngineSnapshot => TimeSpan.FromMinutes(4),
                     _ => TimeSpan.FromSeconds(50)
                 });
@@ -166,6 +183,7 @@ internal static class DockerChangeEndpoints
                 }
                 return await Current(ct) ? Results.Ok(record.Receipt) : Results.Forbid();
             }
+            catch (DockerProxyValidationException e) { return DockerEndpoints.Problem(e.ProblemCode, 409); }
             catch (UnauthorizedAccessException) { return Results.Forbid(); }
             catch (DockerReadException ex) when (ex.ProblemCode is DockerApplicationResourcePolicy.ManagedResource or "docker.resources.facts_changed")
             { return DockerEndpoints.Problem(ex.ProblemCode, 409); }
@@ -190,6 +208,7 @@ internal static class DockerChangeEndpoints
         try
         {
             using var engine = LocalDockerInventoryReader.Open(grant.Endpoint);
+            if (record.Before is DockerProxySnapshot) engine.Proxy = services.GetRequiredService<DockerProxyService>();
             if (record.Before is DockerEngineSnapshot) engine.Lifecycle = services.GetRequiredService<DockerEngineControlService>();
             if (record.Before is ImagePullSnapshot pull) engine.PullTarget = pull.Target;
             if (!record.CanVerify(await TSnapshot.InspectAsync(engine, grant, record.Change, ct))) return record;

@@ -76,7 +76,9 @@ internal class DockerModule : IServerModule, IServerModuleDeactivationGuard, ISe
             OperatingSystem.IsWindows()
                 ? new RelaxKonOS.Server.Docker.WindowsDockerDesktopProxyReader()
                 : new RelaxKonOS.Server.Docker.UnsupportedDockerDesktopProxyReader());
-        builder.Services.AddSingleton<IDockerProxyService>(services =>
+        builder.Services.AddSingleton<DockerChangeJournal<DockerProxyChange, DockerProxySnapshot>>();
+        builder.Services.AddSingleton<IDockerProxyService>(services => services.GetRequiredService<DockerProxyService>());
+        builder.Services.AddSingleton<DockerProxyService>(services =>
         {
             var proxy = ActivatorUtilities.CreateInstance<DockerProxyService>(services);
             proxy.Execution = Execution;
@@ -148,6 +150,7 @@ internal class DockerModule : IServerModule, IServerModuleDeactivationGuard, ISe
         Task<DockerReadGrant?> Authorize(Observations.ObservationScope scope, CancellationToken ct) =>
             LocalDockerInventoryReader.AuthorizeAsync(endpoints.ServiceProvider.GetRequiredService<IDockerEngineService>(), scope, ct);
         native.MapDockerChanges(Authorize);
+        native.MapDockerProxyChanges();
         native.MapDockerEngineChanges((scope, ct) => LocalDockerInventoryReader.AuthorizeServiceAsync(
             endpoints.ServiceProvider.GetRequiredService<IDockerEngineService>(), scope, ct));
         native.MapDockerImageExport(Authorize);

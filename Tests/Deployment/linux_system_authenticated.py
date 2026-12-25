@@ -99,6 +99,10 @@ if sys.argv[3:] == ["--docker-handover"]:
     invalid_action = "docker/container-changes/apply"
     engine_path = "docker/engine-changes/"
     restart = dict(action="restart", stopActivationSocket=False)
+    api("docker/proxy", expected=401)
+    api("docker/proxy/review", method="POST", expected=401)
+    api("docker/proxy/apply", method="POST", expected=401)
+    api("docker/proxy/operations/"+str(uuid.uuid4()), expected=401)
     api(engine_path + "review", restart, expected=401)
     api(engine_path + "apply", method="POST", expected=401)
     api(engine_path + "operations/" + str(uuid.uuid4()), expected=401)
@@ -175,6 +179,9 @@ if sys.argv[3:] == ["--docker-handover"]:
         api("docker/image-imports/operations/"+str(uuid.uuid4()), expected=403)
         api("docker/container-creations/operations/"+str(uuid.uuid4()), expected=403)
         api("docker/proxy", expected=403)
+        api("docker/proxy/review", method="POST", expected=403)
+        api("docker/proxy/apply", method="POST", expected=403)
+        api("docker/proxy/operations/"+str(uuid.uuid4()), expected=403)
         api("docker/containers/" + missing, expected=403)
         api("docker/compose/projects/" + missing + "/stop/review", expected=403, method="POST")
         print("PASS previous controller blocked after handover, native observation retained")
@@ -208,6 +215,9 @@ if sys.argv[3:] == ["--docker-handover"]:
         api("docker/image-imports/operations/"+str(uuid.uuid4()), expected=403)
         api("docker/container-creations/operations/"+str(uuid.uuid4()), expected=403)
         api("docker/proxy", expected=403)
+        api("docker/proxy/review", method="POST", expected=403)
+        api("docker/proxy/apply", method="POST", expected=403)
+        api("docker/proxy/operations/"+str(uuid.uuid4()), expected=403)
         api("auth/logout", dict(refreshToken=observer["refreshToken"]), expected=204)
         del outstanding["first"]
         revoked()

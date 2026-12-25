@@ -16,8 +16,6 @@ public interface IDockerProxyService
 {
     /// <summary>Saved preference, per-layer outcome, and the proxy the daemon actually reports.</summary>
     Task<DockerProxyStatusDto> GetStatusAsync(CancellationToken cancellationToken = default);
-    Task<DockerProxyStatusDto> SaveAsync(SaveDockerProxySettingsRequest request, Guid actorUserId, CancellationToken cancellationToken = default);
-    Task<DockerProxyStatusDto> ClearAsync(Guid actorUserId, CancellationToken cancellationToken = default);
 }
 
 /// <summary>
@@ -51,133 +49,71 @@ public sealed class DockerProxyService(
             [BuildLayer(resolution), EngineLayer(resolution, saved, engineState, desktop)]);
     }
 
-    public async Task<DockerProxyStatusDto> SaveAsync(SaveDockerProxySettingsRequest request, Guid actorUserId, CancellationToken cancellationToken = default)
+    private static string Preference(DockerProxySetting? saved) =>
+        DockerChangeProof<DockerProxyChange>.Hash(new { saved });
+
+    internal async Task<DockerProxySnapshot> InspectAsync(CancellationToken ct)
     {
-        await _mutations.WaitAsync(cancellationToken);
-        try { return await SaveUnderLockAsync(request, actorUserId, cancellationToken); }
-        finally { _mutations.Release(); }
-    }
-
-    private async Task<DockerProxyStatusDto> SaveUnderLockAsync(SaveDockerProxySettingsRequest request, Guid actorUserId, CancellationToken cancellationToken)
-    {
-        using var lease = Execution.Acquire<IDockerProxyProjection>(DockerComposeExecution.ProxyProjectionEntryType);
-        var previous = await ReadBeforeMutationAsync(cancellationToken);
-        // Saving an unconfirmed replacement must not forget that the old daemon setting is still
-        // installed. That marker is what lets a later Clear remove the old setting safely.
-        var normalized = Normalize(request, actorUserId);
-        if (normalized.ApplyToEngine && configurator.Platform == "linux-systemd" &&
-            (normalized.HttpProxy.Contains('@') || normalized.HttpsProxy.Contains('@')))
-            throw new DockerProxyValidationException(DockerProxyProblem.ConfigurationInvalid);
-        if (previous?.EngineApplied == true && !normalized.ApplyToEngine && !request.Confirmed)
-            throw new DockerProxyValidationException(DockerProxyProblem.ConfirmationRequired);
-        normalized.EngineApplied = previous?.EngineApplied == true;
-        normalized.EngineProblemCode = previous?.EngineApplied == true && request.Enabled && request.ApplyToEngine && !request.Confirmed
-            ? DockerProxyProblem.ConfirmationRequired
-            : string.Empty;
-        await settings.SaveAsync(normalized, cancellationToken);
-        resolver.Invalidate();
-
-        var resolution = await resolver.ResolveAsync(cancellationToken);
-        var buildLayer = lease.Executor.BuildLayer(resolution);
-        var engineLayer = lease.Executor.DecideEngineChange(resolution, configurator.IsSupported, request.Confirmed) switch
-        {
-            DockerProxyEngineChange.InvalidResolution => new DockerProxyLayerDto(DockerProxyTarget.Engine, DockerProxyLayerState.Failed, resolution.ProblemCode, string.Empty),
-            DockerProxyEngineChange.Retire when resolution.ProblemCode.Length == 0 && !resolution.EngineLayerRequested =>
-                await RetireEngineLayerAsync(previous, resolution, cancellationToken),
-            DockerProxyEngineChange.Unsupported => new DockerProxyLayerDto(DockerProxyTarget.Engine, DockerProxyLayerState.Unsupported, DockerProxyProblem.PlatformUnsupported, string.Empty),
-            DockerProxyEngineChange.ConfirmationRequired => new DockerProxyLayerDto(DockerProxyTarget.Engine, DockerProxyLayerState.Failed, DockerProxyProblem.ConfirmationRequired, string.Empty),
-            DockerProxyEngineChange.Install when request.Confirmed && resolution.EngineLayerRequested =>
-                await InstallEngineLayerAsync(resolution, cancellationToken),
-            _ => throw new InvalidOperationException("The Docker proxy module returned an invalid Engine change."),
-        };
-
-        // The freshly installed layer is re-evaluated against the daemon's own read-back, because a
-        // written configuration is not yet a live one.
-        var engineState = await SafeReadEngineProxyAsync(cancellationToken);
-        var desktop = ReadDesktopProxy();
-        var reEvaluated = engineLayer.State == DockerProxyLayerState.RestartRequired
-            ? EngineLayer(resolution, await ReadSavedAsync(cancellationToken), engineState, desktop)
-            : engineLayer;
-        return Describe(resolution, await ReadSavedAsync(cancellationToken), engineState, desktop,
-            [buildLayer, reEvaluated]);
-    }
-
-    /// <summary>
-    /// Clearing the preference also removes the daemon configuration, because leaving a stale proxy
-    /// behind would keep redirecting pulls with no setting left to explain it.
-    /// </summary>
-    public async Task<DockerProxyStatusDto> ClearAsync(Guid actorUserId, CancellationToken cancellationToken = default)
-    {
-        await _mutations.WaitAsync(cancellationToken);
-        try
-        {
-            var previous = await ReadBeforeMutationAsync(cancellationToken);
-            if (previous is null) return await GetStatusAsync(cancellationToken);
-            var retirement = await RetireEngineLayerAsync(previous, DockerProxyResolution.Disabled(), cancellationToken);
-            if (retirement.State is DockerProxyLayerState.Failed or DockerProxyLayerState.Unsupported)
-                throw new DockerProxyValidationException(retirement.ProblemCode);
-            await settings.DeleteAsync(cancellationToken);
-            resolver.Invalidate();
-            var resolution = await resolver.ResolveAsync(cancellationToken);
-            return Describe(resolution, null, await SafeReadEngineProxyAsync(cancellationToken), ReadDesktopProxy(),
-                [BuildLayer(resolution), retirement]);
-        }
-        finally { _mutations.Release(); }
-    }
-
-    private async Task<DockerProxySetting?> ReadBeforeMutationAsync(CancellationToken ct)
-    {
-        try { return await settings.GetAsync(ct); }
+        DockerProxySetting? saved;
+        try { saved = await settings.GetAsync(ct); }
         catch (DockerProxySecretUnreadableException)
         {
             throw new DockerProxyValidationException(DockerProxyProblem.StoredValueUnreadable);
         }
+        var native = configurator.IsSupported ? await configurator.ObserveAsync(ct) : null;
+        var status = await GetStatusAsync(ct);
+        if (status.Revision != Preference(saved)) throw new DockerReadException("docker.resources.facts_changed");
+        return new(status.Revision, saved != null, saved?.EngineApplied == true, native,
+            status.ManagedProxyAvailable, DockerProxySnapshot.ManagedHash(status.ManagedProxyEndpoint),
+            status.Layers.Single(layer => layer.Target == DockerProxyTarget.Engine).State == DockerProxyLayerState.Applied,
+            DockerChangeProof<DockerProxyChange>.Hash(new { status.EffectiveHttpProxy, status.EffectiveHttpsProxy,
+                status.EffectiveNoProxy, status.DesktopProxy }));
     }
 
-    private async Task<DockerEngineProxyApplyResult> ApplyNativeAsync(bool enabled, DockerProxyResolution resolution, CancellationToken ct)
+    // Resolve and validate the proposed configuration without publishing it to any of
+    // the shared download consumers. The applied record changes only after host acceptance.
+    internal async Task<DockerProxyStatusDto> PublishAsync(DockerProxyChange change, DockerProxySnapshot reviewed,
+        Guid actor, CancellationToken ct)
     {
-        var witness = await configurator.ObserveAsync(ct);
-        if (witness == null || !enabled && !witness.Configured) return new(false, DockerProxyProblem.EngineApplyFailed);
-        return await configurator.ApplyAsync(enabled, resolution, witness.Revision, ct);
-    }
+        await _mutations.WaitAsync(ct);
+        try
+        {
+            if (reviewed != await InspectAsync(ct) || !reviewed.Matches(change))
+                throw new DockerProxyValidationException("docker.resources.facts_changed");
+            var next = change.Settings is { } draft ? Normalize(draft, actor) : null;
+            if (resolver is not DockerProxyResolver shared) throw new InvalidDataException();
+            if (next is { ApplyToEngine: true } && configurator.Platform == "linux-systemd" &&
+                (next.HttpProxy.Contains('@') || next.HttpsProxy.Contains('@')))
+                throw new DockerProxyValidationException(DockerProxyProblem.ConfigurationInvalid);
+            var resolution = await shared.ResolveDraftAsync(next, ct);
+            if (resolution.ProblemCode.Length != 0) throw new DockerProxyValidationException(resolution.ProblemCode);
+            if (next is { Enabled: true, Source: DockerProxySource.ManagedProxy } &&
+                DockerProxySnapshot.ManagedHash(resolution.ManagedProxyEndpoint) != reviewed.Managed)
+                throw new DockerProxyValidationException("docker.resources.facts_changed");
 
-    private async Task<DockerProxyLayerDto> InstallEngineLayerAsync(DockerProxyResolution resolution, CancellationToken cancellationToken)
-    {
-        var wasApplied = (await ReadSavedAsync(cancellationToken))?.EngineApplied == true;
-        var result = await ApplyNativeAsync(true, resolution, cancellationToken);
-        await RecordEngineOutcomeAsync(result.Success || wasApplied, result.Success ? string.Empty : result.ProblemCode, cancellationToken);
-        return new DockerProxyLayerDto(DockerProxyTarget.Engine,
-            result.Success ? DockerProxyLayerState.RestartRequired : DockerProxyLayerState.Failed,
-            result.Success ? string.Empty : result.ProblemCode, result.Detail);
-    }
-
-    /// <summary>
-    /// Removes a previously installed daemon configuration. A daemon that was never configured on
-    /// this host is left alone, so a save cannot restart Docker for nothing.
-    /// </summary>
-    private async Task<DockerProxyLayerDto> RetireEngineLayerAsync(DockerProxySetting? previous, DockerProxyResolution resolution, CancellationToken cancellationToken)
-    {
-        if (previous is null || !previous.EngineApplied)
-            return new DockerProxyLayerDto(DockerProxyTarget.Engine, DockerProxyLayerState.Disabled, string.Empty, string.Empty);
-        if (!configurator.IsSupported)
-            return new DockerProxyLayerDto(DockerProxyTarget.Engine, DockerProxyLayerState.Unsupported, DockerProxyProblem.PlatformUnsupported, string.Empty);
-
-        var result = await ApplyNativeAsync(false, resolution, cancellationToken);
-        await RecordEngineOutcomeAsync(!result.Success && previous.EngineApplied, result.Success ? string.Empty : result.ProblemCode, cancellationToken);
-        logger.LogInformation("Docker daemon proxy removal completed. Success={Success}", result.Success);
-        return new DockerProxyLayerDto(DockerProxyTarget.Engine,
-            result.Success ? DockerProxyLayerState.RestartRequired : DockerProxyLayerState.Failed,
-            result.Success ? string.Empty : result.ProblemCode, result.Detail);
-    }
-
-    /// <summary>Persists whether a RelaxKonOS-managed daemon setting still exists and its latest outcome.</summary>
-    private async Task RecordEngineOutcomeAsync(bool engineApplied, string problemCode, CancellationToken cancellationToken)
-    {
-        var saved = await ReadSavedAsync(cancellationToken);
-        if (saved is null) return;
-        saved.EngineApplied = engineApplied;
-        saved.EngineProblemCode = problemCode;
-        await settings.SaveAsync(saved, cancellationToken);
+            using var lease = Execution.Acquire<IDockerProxyProjection>(DockerComposeExecution.ProxyProjectionEntryType);
+            var changeKind = lease.Executor.DecideEngineChange(resolution, configurator.IsSupported, true);
+            var install = next?.ApplyToEngine == true;
+            if (changeKind != (install ? DockerProxyEngineChange.Install : DockerProxyEngineChange.Retire))
+                throw new DockerProxyValidationException(DockerProxyProblem.EngineApplyFailed);
+            if (install || reviewed.Applied)
+            {
+                if (reviewed.Native == null) throw new DockerProxyValidationException(DockerProxyProblem.EngineApplyFailed);
+                var result = await configurator.ApplyAsync(install, resolution, reviewed.Native.Revision, ct);
+                if (!result.Success) throw new DockerReadException(result.ProblemCode);
+            }
+            if (next == null) await settings.DeleteAsync(ct);
+            else
+            {
+                next.EngineApplied = install;
+                await settings.SaveAsync(next, ct);
+            }
+            resolver.Invalidate();
+            var status = await GetStatusAsync(ct);
+            if (status.Revision != Preference(next)) throw new InvalidDataException();
+            return status;
+        }
+        finally { _mutations.Release(); }
     }
 
     private DockerProxyLayerDto BuildLayer(DockerProxyResolution resolution)
@@ -197,16 +133,19 @@ public sealed class DockerProxyService(
     private DockerProxyStatusDto Describe(DockerProxyResolution resolution, DockerProxySetting? saved, DockerEngineProxyState? engineState, DockerDesktopProxyDto? desktop, IReadOnlyList<DockerProxyLayerDto> layers) =>
         new(ToDto(saved), layers,
             engineState?.HttpProxy ?? string.Empty, engineState?.HttpsProxy ?? string.Empty, engineState?.NoProxy ?? string.Empty,
-            resolution.ManagedProxyEndpoint, resolution.ManagedProxyAvailable, configurator.Platform, desktop);
+            resolution.ManagedProxyEndpoint, resolution.ManagedProxyAvailable, configurator.Platform, Preference(saved), desktop);
 
     /// <summary>
     /// Validates and normalizes the request. The managed source derives its URLs from the proxy
     /// runtime, so a caller cannot point Docker at an arbitrary endpoint through this source.
     /// </summary>
-    private static DockerProxySetting Normalize(SaveDockerProxySettingsRequest request, Guid actorUserId)
+    internal static DockerProxySetting Normalize(DockerProxySettingsDto request, Guid actorUserId)
     {
-        _ = DockerProxyValidation.TryNormalize(request.HttpProxy, out var httpProxy);
-        _ = DockerProxyValidation.TryNormalize(request.HttpsProxy, out var httpsProxy);
+        if (!Enum.IsDefined(request.Source) || request.HttpProxy == null || request.HttpsProxy == null || request.NoProxy == null ||
+            !DockerProxyValidation.TryNormalize(request.HttpProxy, out var httpProxy) ||
+            !DockerProxyValidation.TryNormalize(request.HttpsProxy, out var httpsProxy) ||
+            request.Source == DockerProxySource.ManagedProxy && (httpProxy.Length != 0 || httpsProxy.Length != 0))
+            throw new DockerProxyValidationException(DockerProxyProblem.ConfigurationInvalid);
         if (!DockerProxyValidation.TryNormalizeBypassList(request.NoProxy, out var noProxy)
             || !DockerProxyValidation.IsValidBypassList(noProxy))
             throw new DockerProxyValidationException(DockerProxyProblem.ConfigurationInvalid);
