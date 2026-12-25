@@ -343,6 +343,7 @@ def image_pull():
         config=descriptor(config, 'application/vnd.docker.container.image.v1+json'),
         layers=[descriptor(layer, 'application/vnd.docker.image.rootfs.diff.tar.gzip')])).encode()
     calls = []
+    missing_layer = True
 
     class Registry(BaseHTTPRequestHandler):
         def log_message(self, *args):
@@ -358,7 +359,7 @@ def image_pull():
                 '/v2/demo/blobs/' + digest(layer): (layer, 'application/octet-stream'),
                 '/v2/demo/blobs/' + digest(config): (config, 'application/octet-stream')
             }.get(path, (None, None))
-            if body is None:
+            if body is None or missing_layer and path.endswith('/blobs/' + digest(layer)):
                 self.send_error(404)
                 return
             self.send_response(200)
@@ -387,6 +388,29 @@ def image_pull():
         api(path+'apply', dict(approved, confirmed=False), 400)
         api(path+'apply', dict(approved, review=dict(proof, change=dict(imageReference=repository+':other'))), 409)
         assert not calls
+        # A missing manifest fails before progress, a missing layer fails after HTTP 200.
+        # Neither may leave an outstanding write, and neither may be retried on replay.
+        for tag in ('absent', 'stable'):
+            change = dict(imageReference=repository+':'+tag)
+            proposal = api(path+'review', change)
+            attempt = dict(confirmed=True, review=proposal)
+            assert '/v2/demo/manifests/'+tag not in calls
+            rejection = api(path+'apply', attempt)
+            assert '/v2/demo/manifests/'+tag in calls
+            if tag == 'stable':
+                assert '/v2/demo/blobs/'+digest(layer) in calls
+            assert rejection == dict(operationId=proposal['operationId'], phase='refused', success=False,
+                                     problemCode='docker.image_pull_refused'), (tag, rejection.get('phase'))
+            count = len(calls)
+            assert api(path+'operations/'+proposal['operationId']) == rejection
+            assert api(path+'apply', attempt) == rejection and len(calls) == count
+            assert not docker('image', 'ls', '-q', change['imageReference']) and purge_status() == 0
+        print('PASS absent manifest and missing layer refused, no replay, no target and no purge blocker')
+        missing_layer = False
+        calls.clear()
+        proof = api(path+'review', target)
+        assert proof['operationId'] != proposal['operationId']
+        approved = dict(confirmed=True, review=proof)
         with sqlite3.connect(data/'relaxkonos.db') as db:
             db.execute("""CREATE TRIGGER block_pull BEFORE UPDATE ON docker_image_pull_operations
                           WHEN NEW.pending=0 BEGIN SELECT RAISE(ABORT, 'fixture terminal write fault'); END""")
