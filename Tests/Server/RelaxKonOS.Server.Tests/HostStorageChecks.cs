@@ -25,6 +25,7 @@ private static async Task VerifyPurgeSafetyAsync(string root)
     Directory.CreateDirectory(root);
     var file = Path.Combine(root, "relaxkonos.db");
     TestAssert.Assert(!PurgeSafety.DatabaseSettled(root) && !File.Exists(file), "Missing host database must not be created.");
+    TestAssert.Assert(PurgeSafety.FirewallSettled(file) && !File.Exists(file), "First firewall check created storage.");
     var connectionString = new Microsoft.Data.Sqlite.SqliteConnectionStringBuilder
         { DataSource = file, Pooling = false }.ToString();
     await HostGlobalMigrationRunner.MigrateAsync(connectionString, default);
@@ -111,6 +112,10 @@ private static async Task VerifyPurgeSafetyAsync(string root)
         Run($"UPDATE {table} SET pending=0");
         TestAssert.Assert(PurgeSafety.DatabaseSettled(root), $"Completed receipt in {table} blocked purge.");
     }
+    Run("BEGIN; ALTER TABLE firewall_rule_operations RENAME TO held; CREATE VIEW firewall_rule_operations AS SELECT * FROM held WHERE 0; COMMIT");
+    TestAssert.Assert(!PurgeSafety.FirewallSettled(file) && !PurgeSafety.DatabaseSettled(root),
+        "A view cannot substitute for the firewall operation journal.");
+    Run("BEGIN; DROP VIEW firewall_rule_operations; ALTER TABLE held RENAME TO firewall_rule_operations; COMMIT");
     Run("DELETE FROM relaxkonos_host_schema_migrations WHERE version=35");
     TestAssert.Assert(!PurgeSafety.DockerSettled(file), "Unexpected creation ledger must block deactivation.");
     Run("DROP TABLE docker_container_creation_operations");

@@ -47,6 +47,30 @@ internal static class PurgeSafety
         return present;
     }
 
+    private const string NoPendingFirewall = """
+        EXISTS (SELECT 1 FROM sqlite_schema WHERE name='firewall_rule_operations' AND type='table')
+        AND NOT EXISTS (SELECT 1 FROM firewall_rule_operations WHERE pending IS NOT 0)
+        """;
+
+    internal static bool FirewallSettled(string path)
+    {
+        if (!HasDatabase(path)) return true;
+        using var db = Open(path);
+        using var snapshot = db.BeginTransaction(deferred: true);
+        using var check = db.CreateCommand();
+        check.Transaction = snapshot;
+        // The disabled-startup guard runs before migrations. Only a database that
+        // predates the journal and has no such object can legitimately lack it.
+        check.CommandText = """
+            SELECT MAX(version) FROM relaxkonos_host_schema_migrations
+            """;
+        if (check.ExecuteScalar() is not long version || version < 1) return false;
+        check.CommandText = version < 28
+            ? "SELECT NOT EXISTS (SELECT 1 FROM sqlite_schema WHERE name='firewall_rule_operations' COLLATE NOCASE)"
+            : "SELECT " + NoPendingFirewall;
+        return check.ExecuteScalar() is 1L;
+    }
+
     internal static bool DockerSettled(string path)
     {
         // First boot can precede storage initialization. Never create a database during inspection.
@@ -164,7 +188,7 @@ internal static class PurgeSafety
             check.CommandText = $"""
                 SELECT (SELECT MAX(version) FROM relaxkonos_host_schema_migrations) = 35
                   AND {NoPendingDocker}
-                  AND NOT EXISTS (SELECT 1 FROM firewall_rule_operations WHERE pending IS NOT 0)
+                  AND {NoPendingFirewall}
                   AND NOT EXISTS (SELECT 1 FROM smb_share_operations WHERE pending IS NOT 0)
                   AND NOT EXISTS (SELECT 1 FROM smb_windows_ownership_ledger
                                   WHERE pending_operation IS NOT NULL OR reconciliation_required IS NOT 0)

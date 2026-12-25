@@ -31,6 +31,7 @@ internal static class FirewallCrashChecks
                 var id = Guid.NewGuid();
                 await HostGlobalMigrationRunner.MigrateAsync(new SqliteConnectionStringBuilder
                     { DataSource = Path.Combine(root.FullName, "host.db"), Pooling = false }.ToString(), default);
+                var ledger = Path.Combine(root.FullName, "host.db");
                 var reader = new Fixture(root.FullName, kind, "query", id);
                 using var worker = DockerProcessRecoveryChecks.StartWorker("--firewall-reviewed-worker",
                     root.FullName, kind + ":" + point, id.ToString("N"));
@@ -42,12 +43,16 @@ internal static class FirewallCrashChecks
                     var active = await reader.QueryAsync(id);
                     TestAssert.Assert(!worker.HasExited && active?.Phase == live && reader.Reads == 0,
                         "Recovery raced the active firewall process at " + point);
+                    TestAssert.Assert(!PurgeSafety.FirewallSettled(ledger), "Active firewall operation allowed deactivation");
                     worker.Kill();
                     await worker.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(15));
                 }
                 finally { await DockerProcessRecoveryChecks.StopWorkerAsync(worker); }
 
+                TestAssert.Assert(!PurgeSafety.FirewallSettled(ledger), "Interrupted operation allowed deactivation");
                 var result = await reader.QueryAsync(id);
+                TestAssert.Assert(PurgeSafety.FirewallSettled(ledger) == (recovered is NotDispatched or Verified or Restored),
+                    "Firewall deactivation disagreed with recovered receipt: " + recovered);
                 var replay = await reader.ReplayAsync(request);
                 TestAssert.Assert(result?.Phase == recovered && replay == result &&
                     (File.Exists(reader.Effects) ? File.ReadAllLines(reader.Effects).Length : 0) == effects,

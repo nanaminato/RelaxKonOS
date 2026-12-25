@@ -30,7 +30,9 @@ internal static class FirewallResidencyChecks
             builder.Configuration.AddInMemoryCollection(catalog.KnownModuleIds.ToDictionary(
                 id => "Modules:" + RelaxKonOS.Server.Startup.ServerModules.ConfigurationName(id) + ":Enabled", id => (string?)(id == RelaxKonOS.Server.Startup.ServerModules.FirewallId).ToString()));
             var modules = RelaxKonOS.Server.Startup.ServerModules.Create(builder.Configuration);
-            var context = ServerModuleContext.Create(builder.Configuration, builder.Environment, "memory");
+            var database = Path.Combine(root, "firewall.db");
+            builder.Configuration["Storage:DatabasePath"] = database;
+            var context = ServerModuleContext.Create(builder.Configuration, builder.Environment, "sqlite");
             var transport = new FirewallTransport();
             var mode = new FirewallMode(builder.Configuration);
             var elevations = new FirewallElevation();
@@ -60,6 +62,30 @@ internal static class FirewallResidencyChecks
             var facts = (await client.GetFromJsonAsync<ServerModuleDto[]>("/inventory", RelaxKonOsJsonOptions.Default))!;
             check(facts.Single(module => module.Id == RelaxKonOS.Server.Startup.ServerModules.FirewallId).Residency is { State: "dormant", Releasable: true }
                 && transport.Calls == 0, "firewall inventory reports the dormant object boundary without waking it");
+            check(!File.Exists(database), "first inventory leaves firewall storage uninitialized");
+            var connectionString = new Microsoft.Data.Sqlite.SqliteConnectionStringBuilder
+                { DataSource = database, Pooling = false }.ToString();
+            await RelaxKonOS.Server.Storage.Sqlite.HostGlobalMigrationRunner.MigrateAsync(connectionString, default);
+            using (var db = new Microsoft.Data.Sqlite.SqliteConnection(connectionString))
+            {
+                db.Open();
+                using var sql = db.CreateCommand();
+                sql.CommandText = "INSERT INTO firewall_rule_operations VALUES ('id','owner','hash',1,0,zeroblob(32))";
+                sql.ExecuteNonQuery();
+                async Task<ServerModuleDto> Inventory() =>
+                    (await client.GetFromJsonAsync<ServerModuleDto[]>("/inventory", RelaxKonOsJsonOptions.Default))!
+                    .Single(module => module.Id == RelaxKonOS.Server.Startup.ServerModules.FirewallId);
+                check(await Inventory() is { RecoveryState: "required", OrphanedWork.Count: 1, Residency.State: "dormant" }
+                    && transport.Calls == 0, "pending firewall work blocks deactivation without waking Helper");
+                sql.CommandText = "UPDATE firewall_rule_operations SET pending=0";
+                sql.ExecuteNonQuery();
+                check(await Inventory() is { RecoveryState: "none", OrphanedWork.Count: 0 } && transport.Calls == 0,
+                    "settled firewall receipts no longer block deactivation");
+                sql.CommandText = "DROP TABLE firewall_rule_operations";
+                sql.ExecuteNonQuery();
+                check(await Inventory() is { RecoveryState: "required", OrphanedWork.Count: 1 } && transport.Calls == 0,
+                    "an unreadable firewall ledger blocks deactivation without inspecting native policy");
+            }
             mode.Allowed = false;
             check((await client.GetAsync(policyRoute)).StatusCode == HttpStatusCode.Forbidden && transport.Calls == 0
                 && coordinator.Describe(RelaxKonOS.Server.Startup.ServerModules.FirewallId)!.Generation == 0,

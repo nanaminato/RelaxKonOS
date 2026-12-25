@@ -2,6 +2,8 @@ using RelaxKonOS.Protocol.Common;
 using RelaxKonOS.Server.Endpoints;
 using RelaxKonOS.Server.Firewall;
 using RelaxKonOS.Server.Residency;
+using RelaxKonOS.Server.Storage;
+using RelaxKonOS.Server.Storage.Sqlite;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace RelaxKonOS.Server.Startup.Modules;
@@ -11,7 +13,7 @@ namespace RelaxKonOS.Server.Startup.Modules;
 /// runs through the Core-owned privileged Helper transport and the elevation grant check, so
 /// enabling or disabling it never widens the authorization surface.
 /// </summary>
-internal class FirewallModule : IServerModule, IServerModuleResidency
+internal class FirewallModule : IServerModule, IServerModuleResidency, IServerModuleDeactivationGuard
 {
     public string Id => ServerModules.FirewallId;
     public IReadOnlyList<string> Capabilities => [ServerCapabilities.Firewall];
@@ -23,6 +25,31 @@ internal class FirewallModule : IServerModule, IServerModuleResidency
         builder.Services.TryAddSingleton(TimeProvider.System);
         builder.Services.AddFirewallObservation();
         builder.Services.AddSingleton<FirewallReferenceLedger>();
+    }
+
+    public ValueTask<IReadOnlyList<ServerModuleOrphanedWork>> InspectOrphanedWorkAsync(
+        IServiceProvider services, ServerModuleContext context, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        // A disabled module has no registered ledger or executor. Inspect only the
+        // pending bit shared by rule and policy operations, without loading either.
+        try
+        {
+            if (context.StorageProvider == "sqlite")
+            {
+                var storage = context.Configuration.GetSection("Storage").Get<StorageOptions>() ?? new();
+                if (!PurgeSafety.FirewallSettled(Path.GetFullPath(storage.DatabasePath, context.ContentRootPath)))
+                    return Blocked("Firewall operations still require receipt verification.");
+            }
+            return ValueTask.FromResult<IReadOnlyList<ServerModuleOrphanedWork>>([]);
+        }
+        catch (Exception error) when (error is not OperationCanceledException)
+        {
+            return Blocked($"Firewall operation ledger cannot be read ({error.GetType().Name}).");
+        }
+
+        ValueTask<IReadOnlyList<ServerModuleOrphanedWork>> Blocked(string reason) =>
+            ValueTask.FromResult<IReadOnlyList<ServerModuleOrphanedWork>>([new(Id, reason, RecoveryRequired: true)]);
     }
 
     public virtual void MapEndpoints(IEndpointRouteBuilder endpoints, ServerModuleContext context)

@@ -158,3 +158,50 @@ for port in (18181,18182,18183):
 finally:
     peer.terminate()
     peer.wait(timeout=3)
+
+# Production startup with a synthetic pending row in this private boot only.
+# Leave the same privileged Helper and UFW instance running throughout.
+core, daemon = processes
+core.terminate()
+core.wait(timeout=15)
+assert data == Path('/opt/server/data') and (data/'identity.db').is_file()
+assert daemon.poll() is None and native() == before
+disabled = dict(env, Modules__Firewall__Enabled='false')
+as_server = dict(user=1101, group=1101, extra_groups=[], cwd=server, env=disabled)
+marker = uuid.uuid4().hex
+
+
+def journal_fixture(pending):
+    subprocess.run(['python3', '-I', '-c', """
+import sqlite3, sys
+with sqlite3.connect('file:/opt/server/data/identity.db?mode=rw', uri=True) as db:
+    op = sys.argv[1]
+    if sys.argv[2] == '1':
+        assert not db.execute('SELECT 1 FROM firewall_rule_operations').fetchone()
+        db.execute('INSERT INTO firewall_rule_operations VALUES (?, ?, ?, 1, 0, zeroblob(32))', (op, op, op))
+    else:
+        assert db.execute('UPDATE firewall_rule_operations SET pending=0 WHERE operation_id=? AND pending=1 AND generation=0 AND protected_record=zeroblob(32)', (op,)).rowcount == 1
+""", marker, str(pending)], check=True, timeout=10, **as_server)
+
+
+journal_fixture(1)
+refusal = subprocess.run([server/'RelaxKonOS.Server'], stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                         timeout=30, **as_server)
+assert refusal.returncode != 0 and b'Firewall operations still require receipt verification' in refusal.stdout
+assert native() == before and daemon.poll() is None
+journal_fixture(0)
+token = None
+processes = subprocess.Popen([server/'RelaxKonOS.Server'], stdout=log, stderr=log, **as_server), daemon
+for _ in range(180):
+    assert processes[0].poll() is None
+    try:
+        api('gateway-proxy/squid/native/status', expected=401)
+        break
+    except ConnectionError:
+        time.sleep(.15)
+else:
+    raise RuntimeError('disabled startup timed out')
+api('firewall/policy', expected=404)
+api('firewall/rules', expected=404)
+assert daemon.poll() is None and native() == before
+check('pending firewall journal blocked disabled startup, settled fixture allowed Core without routes, Helper and UFW unchanged')
