@@ -35,7 +35,7 @@ internal static class UninstallImpactChecks
              new(ResourceKind.Certificate, Path("/var/lib/relaxkonos/cert"), ResourceKind.Site, UsePhase.Reload),
              new(ResourceKind.Job, Path("/srv/tasks"), null, UsePhase.Schedule, PlatformExecutor: true)],
             "025FFC3B84A9DDACB02D4643F637CB82B77AB5ECBE0714580B05B3A016E3D4C2",
-            "4B22CB9347972F19515AC1698C9349FCD6B58D2B32392C2BCB50C6D445FB75F0",
+            "2C2C9CA870D5BA9354406C22DA02225977C9B048803EA4BA54C66D35D7F1C676",
             EngineSource.Installed, Finding.Present, Finding.Present, Finding.Present, Finding.Absent, Finding.Present,
             ReferenceInventoryComplete: true, CleanupPending: Finding.Absent, GuardianBusy: Finding.Absent, DataBlocked: Finding.Absent, NestedMihomo: Finding.Absent,
             ProxyServerRegistered: Finding.Absent, OfflineJobBlocked: Finding.Absent);
@@ -68,7 +68,7 @@ internal static class UninstallImpactChecks
         Check(Evaluate(facts with { DataBlocked = Finding.Present }).Steps.First().Failure == Failure.DataBlocked);
         Check(Evaluate(facts with { NestedMihomo = Finding.Present }).Steps.First().Failure == Failure.DataBlocked);
         Check(Evaluate(facts with { NestedMihomo = Finding.Present }, true, Removal.Mihomo).Steps.First().Failure == Failure.DataBlocked);
-        Check(Evaluate(facts with { NestedMihomo = Finding.Present }, false, Removal.Mihomo).Steps.First().Failure == Failure.None);
+        Check(Evaluate(facts with { NestedMihomo = Finding.Present }, false, Removal.Mihomo).Steps.First().Failure == Failure.DataBlocked);
         Check(Evaluate(facts with { CleanupPending = Finding.Present }, false, Removal.Frp).Steps.First().Failure == Failure.DataBlocked);
         Check(Evaluate(facts with { CleanupPending = Finding.Present }, false).Steps.First().Failure == Failure.None);
         Check(Evaluate(facts with { CleanupPending = Finding.Unknown }, false, Removal.Frp).Disposition == Disposition.Indeterminate);
@@ -77,8 +77,8 @@ internal static class UninstallImpactChecks
             .All(s => s.Reach == Reach.Skipped));
         // With explicit component selection, all component guards and impact rules still apply.
         var result = Evaluate(facts, delete: true, Removal.All & ~Removal.Smb);
-        Check(result.Disposition == Disposition.ExpectedRefusal && result.Steps.Single(s => s.Action == ActionStep.Mihomo).Failure == Failure.MissingOwnership);
-        Check(result.Steps.Last().Reach == Reach.Blocked && result.Steps[1].Reach == Reach.Conditional);
+        Check(result.Disposition == Disposition.ExpectedRefusal && result.Steps.First().Failure == Failure.MissingOwnership);
+        Check(result.Steps.Last().Reach == Reach.Blocked && result.Steps[1].Reach == Reach.Blocked);
         Check(result.Impacts.Count(i => i.Location == RootRole.Data && i.Effect == ImpactKind.Delete) == 4);
         Check(result.Impacts.Any(i => i.Effect == ImpactKind.SharedBackupRoot));
         Check(result.Impacts.Single(i => i.Resource == ResourceKind.Frp).Step == ActionStep.Frp);
@@ -87,7 +87,7 @@ internal static class UninstallImpactChecks
         Check(result.Impacts.Count(i => i.Resource == ResourceKind.Job && i.Effect is ImpactKind.Retain or ImpactKind.Stop) == 2);
         Check(result.Impacts.SequenceEqual(Evaluate(facts with { Resources = facts.Resources.Reverse().ToArray() }, delete: true, Removal.All & ~Removal.Smb).Impacts));
         Check(Evaluate(facts with { ShareConflict = Finding.Present }, delete: true, Removal.All).Steps.Single(s => s.Failure != Failure.None).Failure == Failure.ShareConflict);
-        Check(Evaluate(facts with { CleanupProgram = Finding.Absent }, delete: true, Removal.All & ~Removal.Smb).Steps.Single(s => s.Failure != Failure.None).Action == ActionStep.StopPlatform);
+        Check(Evaluate(facts with { CleanupProgram = Finding.Absent, MihomoRemnants = Finding.Absent }, delete: true, Removal.All & ~Removal.Smb).Steps.Single(s => s.Failure != Failure.None).Action == ActionStep.StopPlatform);
         Check(Evaluate(facts with { EngineHash = null }).Disposition == Disposition.Indeterminate);
         Check(Evaluate(facts with { InstallationId = ServerInstallationId.NewId() }).Impacts.Count == 0);
         var user = facts with
@@ -144,7 +144,7 @@ internal static class UninstallImpactChecks
         {
             Target = target with { Mode = ServerInstallMode.WindowsUser }, Mode = ServerInstallMode.WindowsUser,
             LauncherHash = "CBEB25F65090C84CB9B9FF4C6C8D8ACBE6771A2C1BA262DC3DD072D593AB60F4",
-            EngineHash = "4E07F9E3E01FE565ED6FA1B387E7DC13B0CDA8F33A9183B2DABE290A304ABFA3",
+            EngineHash = "10EBF714D135DFFD600BDB64400A048E3D3C1A2830F164EFD8C392CF93B24167",
             Roots = [Root(RootRole.Data, "C:/Data"), Root(RootRole.Program, "C:/App")],
             Resources = [Ref(ResourceKind.PlatformDatabase, "c:/data/server/file")],
             PersonalIdentityMatches = Finding.Present, MihomoRemnants = Finding.Absent, Junction = LinkState.Expected

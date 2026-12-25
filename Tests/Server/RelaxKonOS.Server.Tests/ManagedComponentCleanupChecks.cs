@@ -1,6 +1,7 @@
 using Microsoft.Extensions.DependencyInjection;
 using RelaxKonOS.Server.Installations;
 using RelaxKonOS.Server.Startup;
+using RelaxKonOS.Server.Proxy;
 using System.Text.Json;
 
 static class ManagedComponentCleanupChecks
@@ -23,6 +24,48 @@ static class ManagedComponentCleanupChecks
             var result = Ownership;
             AfterOwnership?.Invoke();
             return Task.FromResult(result);
+        }
+    }
+
+    private sealed class RuntimeLocations(string fixedRoot) : IProxyPlatformPaths
+    {
+        public string GetEngineVersionsDirectory(string engineId) => Path.Combine(fixedRoot, "proxy", "engines", engineId, "versions");
+        public string GetStateDirectory() => Path.Combine(fixedRoot, "proxy", "state");
+        public string GetEngineDataDirectory(string engineId) => throw new NotSupportedException();
+        public string GetProtectedConfigurationDirectory() => throw new NotSupportedException();
+        public string GetSanitizedLogDirectory() => throw new NotSupportedException();
+    }
+
+    private static void CheckComponentSelection(string root)
+    {
+        var data = Path.Combine(root, "chosen");
+        var fixedRoot = Path.Combine(root, "fixed");
+        var paths = new RuntimeLocations(fixedRoot);
+        string[] args = ["--contentRoot", root, "--maintenance=check-component-state",
+                         "--maintenanceDataRoot", data, "--maintenanceComponents", "frp,mihomo"];
+        var selected = new ComponentRemovalCommand(data, "frp,mihomo", true);
+        TestAssert.Assert(!ComponentRemovalCommand.TryParse(args[..3], out _) &&
+            !ComponentRemovalCommand.TryParse([.. args[..6], "mihomo,mihomo"], out _) &&
+            ComponentRemovalCommand.TryParse(args, out var parsed) && parsed == selected,
+            "Component inspection must bind the same explicit data root and selection as removal.");
+        TestAssert.Assert(ManagedComponentCleanup.CanBegin(selected, paths) && !Directory.Exists(data),
+            "Preflight initialized missing data.");
+        foreach (var directory in new[] { fixedRoot, data, Path.Combine(data, "server") })
+        foreach (var name in new[] { "managed-mihomo", Path.Combine("proxy", "state", "mihomo-runtime.json"),
+                                      Path.Combine("proxy", "engines", "mihomo") })
+        {
+            var path = Path.Combine(directory, name);
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            File.WriteAllText(path, "marker");
+            TestAssert.Assert(!ManagedComponentCleanup.CanBegin(selected, paths) &&
+                !ManagedComponentCleanup.CanBegin(selected with { InspectOnly = false }, paths) &&
+                ManagedComponentCleanup.CanBegin(selected with { Components = "frp" }, paths) &&
+                File.ReadAllText(path) == "marker", "A mixed selection ignored retained or unexpected runtime data.");
+            File.Delete(path);
+            Directory.CreateDirectory(path);
+            TestAssert.Assert(!ManagedComponentCleanup.CanBegin(selected, paths), "Unexpected directory accepted.");
+            Directory.Delete(path);
+            TestAssert.Assert(ManagedComponentCleanup.CanBegin(selected, paths), "Selection remained blocked after reconciliation.");
         }
     }
 
@@ -128,10 +171,11 @@ static class ManagedComponentCleanupChecks
     public static async Task RunAsync(string root)
     {
         CheckOfflineState(Path.Combine(root, "offline"));
+        CheckComponentSelection(Path.Combine(root, "selection"));
         string[] args = ["--contentRoot", root, "--maintenance=remove-managed-components",
             "--maintenanceDataRoot", root, "--maintenanceComponents", "frp"];
         TestAssert.Assert(ComponentRemovalCommand.TryParse([], out var ordinary) && ordinary == null &&
-            ComponentRemovalCommand.TryParse(args, out var frp) && frp == new ComponentRemovalCommand(root, "frp") &&
+            ComponentRemovalCommand.TryParse(args, out var frp) && frp == new ComponentRemovalCommand(root, "frp", false) &&
             !ComponentRemovalCommand.TryParse(args[..5], out _) &&
             !ComponentRemovalCommand.TryParse([.. args, "--maintenanceComponents", "nginx"], out _) &&
             !ComponentRemovalCommand.TryParse([.. args[..4], "relative", .. args[5..]], out _),
@@ -141,7 +185,7 @@ static class ManagedComponentCleanupChecks
         {
             var selected = string.Join(',', names.Where((_, i) => (mask & (1 << i)) != 0));
             TestAssert.Assert(ComponentRemovalCommand.TryParse([.. args[..6], selected], out var command) &&
-                command == new ComponentRemovalCommand(root, selected), "Explicit selection changed.");
+                command == new ComponentRemovalCommand(root, selected, false), "Explicit selection changed.");
         }
         using var services = new ServiceCollection().BuildServiceProvider();
         var rejected = Path.Combine(root, "invalid", "receipt.json");

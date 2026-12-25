@@ -234,29 +234,14 @@ function Assert-CleanupRetry {
     }
     [IO.File]::WriteAllText($file,'fixture')
     Assert-Blocked @{RemoveData=$true;ConfirmRemoveData=$true} '*retained Mihomo files*'
-    Assert-Blocked @{RemoveData=$true;ConfirmRemoveData=$true;RemoveComponents='mihomo'} '*retained Mihomo files*'
+    Assert-Blocked @{RemoveData=$true;ConfirmRemoveData=$true;RemoveComponents='mihomo'} '*Module recovery, unreadable state*'
     if (Test-Path -LiteralPath $receipt) { throw 'Preflight started component cleanup.' }
-    # Exercise the cleanup failure separately with platform data retained.
+    Assert-Blocked @{RemoveComponents='frp,mihomo'} '*Module recovery, unreadable state*'
+    if ((Test-Path -LiteralPath $receipt) -or (Test-Path -LiteralPath $external) -or
+        [IO.File]::ReadAllText($file) -ne 'fixture' -or [IO.File]::ReadAllText($marker) -ne 'retained' -or
+        (Read-Identity)[0] -ne $original[0]) { throw 'Preflight changed runtime data or dispatched cleanup.' }
+    Write-Output 'PASS mixed selection blocked before stopping services or starting cleanup'
     $request = @{ExpectedInstallationId=$original[0]; RemoveComponents='mihomo'}
-    try {
-        & $uninstall @options @request
-        throw 'Cleanup should have failed.'
-    } catch {
-        if ($_.Exception.Message -notlike '*Managed component cleanup failed*') { throw }
-    }
-    $result = [IO.File]::ReadAllText($receipt) | ConvertFrom-Json
-    if ($result.Succeeded -ne $false -or @($result.Components).Count -ne 1 -or
-        $result.Components[0].Component -ne 'mihomo' -or $result.Components[0].Succeeded -ne $false -or
-        $result.Components[0].ProblemCode -ne 'deployment.component_ownership_missing' -or
-        (Test-Path -LiteralPath $external) -or [IO.File]::ReadAllText($file) -ne 'fixture' -or
-        [IO.File]::ReadAllText($marker) -ne 'retained' -or (Read-Identity)[0] -ne $original[0]) {
-        throw 'Unconfirmed cleanup changed ownership data or published an incorrect receipt.'
-    }
-    foreach ($name in $services) {
-        $expected = if ($name -in @('RelaxKonOSGuardian','RelaxKonOSServer')) { 'Stopped' } else { 'Running' }
-        if ((Get-Service -Name $name).Status -ne $expected) { throw 'Unexpected service state on failed cleanup.' }
-    }
-    Write-Output 'PASS selected Mihomo ownership failure stopped cleanup without losing installation or data'
     Remove-Item -LiteralPath $file -Force
     & $uninstall @options @request -RemoveData -ConfirmRemoveData
     Assert-Removed
@@ -317,7 +302,7 @@ $moduleMarker = Join-Path $data 'server\module-management\package-startup.json'
 if (Test-Path -LiteralPath $moduleMarker) { throw 'Unexpected module startup marker.' }
 New-Item -ItemType File -Path $moduleMarker -Value 'fixture' -ErrorAction Stop | Out-Null
 try {
-    Assert-Blocked @{RemoveComponents='mihomo'} '*Module recovery or unreadable state*'
+    Assert-Blocked @{RemoveComponents='mihomo'} '*Module recovery, unreadable state*'
     Assert-Blocked @{RemoveData=$true;ConfirmRemoveData=$true} '*Pending operations or unreadable host database*'
     if ([IO.File]::ReadAllText($moduleMarker) -ne 'fixture') { throw 'Module startup marker was consumed.' }
 } finally { Remove-Item -LiteralPath $moduleMarker }

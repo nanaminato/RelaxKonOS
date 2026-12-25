@@ -99,7 +99,7 @@ env = dict(PATH='/usr/bin:/bin', DOTNET_ENVIRONMENT='Production', maintenanceCom
            maintenanceDataRoot=str(outside), maintenance='remove-managed-components')
 base = [health_cli, '--contentRoot', health_cli.parent]
 selection = ['--maintenance=remove-managed-components', '--maintenanceDataRoot', data]
-for args in ([], selection, [*selection, '--maintenanceComponents', ''],
+for args in ([], ['--maintenance=check-component-state'], selection, [*selection, '--maintenanceComponents', ''],
              [*selection, '--maintenanceComponents', 'frp,'],
              [*selection, '--maintenanceComponents', 'frp', '--maintenanceComponents', 'nginx']):
     result = subprocess.run([*base, *args], env=env, timeout=15, capture_output=True)
@@ -141,6 +141,7 @@ for root in (data, data/'server'):
         with proof.open('xb') as f:
             f.write(b'retained')
         try:
+            remove('--remove-components', 'frp,mihomo', expect=66)
             remove('--remove-data', '--remove-components', 'frp,mihomo', expect=66)
             assert proof.read_bytes() == b'retained' and pid('server') == core and pid('guardian') == agent
             assert not marker.exists() and not receipt_path.exists()
@@ -318,6 +319,18 @@ subprocess.run(['systemctl', 'stop', 'relaxkonos-server.service'], check=True, t
 assert not pid('server')
 maintenance_env = dict(line.split('=', 1) for line in env_file.read_text().splitlines() if '=' in line)
 maintenance_env.update(PATH='/usr/bin:/bin', DOTNET_ENVIRONMENT='Production', ASPNETCORE_ENVIRONMENT='Production')
+# A new blocker after preflight must prevent even the first FRP step.
+obstruction = data/'server/managed-mihomo'
+assert not obstruction.exists() and not obstruction.is_symlink()
+obstruction.symlink_to('unavailable-target')
+try:
+    denied = subprocess.run([*base, *selection, '--maintenanceComponents', 'frp,mihomo'], env=maintenance_env,
+                            capture_output=True, timeout=20)
+    assert denied.returncode == 66 and not receipt_path.exists() and not transaction.exists()
+    assert obstruction.is_symlink()
+finally:
+    obstruction.unlink()
+print('PASS late dangling runtime link blocked all mixed cleanup before dispatch')
 libc = ctypes.CDLL('libc.so.6', use_errno=True)
 watch = libc.inotify_init1(os.O_CLOEXEC | os.O_NONBLOCK)
 assert watch >= 0 and libc.inotify_add_watch(watch, os.fsencode(receipt_path.parent), 8) >= 0

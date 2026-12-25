@@ -92,7 +92,7 @@ with isolated_payload() as temporary:
     selection = ['--maintenance=remove-managed-components', '--maintenanceDataRoot', root/'data']
     environment = dict(os.environ, DOTNET_ENVIRONMENT='Production', maintenance='remove-managed-components',
                        maintenanceComponents='mihomo', maintenanceDataRoot=str(root/'unselected'))
-    for options in ([], selection, [*selection, '--maintenanceComponents', ''],
+    for options in ([], ['--maintenance=check-component-state'], selection, [*selection, '--maintenanceComponents', ''],
                     [*selection, '--maintenanceComponents', 'mihomo,'],
                     [*selection, '--maintenanceComponents', 'mihomo', '--maintenanceComponents', 'mihomo']):
         probe = subprocess.run([*base, *options], cwd=root, env=environment, capture_output=True, timeout=15)
@@ -108,19 +108,20 @@ if ($errors.Count -or !$guard) { throw 'Missing component state check' }
 . ([scriptblock]::Create($guard.Extent.Text))
 $activePayload = (Get-Location).Path
 $DataRoot = Join-Path $activePayload 'data'
+$RemoveComponents = $env:RK_TEST_COMPONENTS
 try { Assert-ComponentState }
 catch {
     if ($_.Exception.Message -like 'Unresolved component transaction*') { exit 67 }
-    if ($_.Exception.Message -like 'Module recovery or unreadable state*') { exit 66 }
+    if ($_.Exception.Message -like 'Module recovery, unreadable state*') { exit 66 }
     throw
 }
 if ($env:DOTNET_ENVIRONMENT -ne 'Fixture') { throw 'Preflight changed the parent environment.' }
 exit 0
 """
 
-    def component_check(expected, mode='normal'):
+    def component_check(expected, mode='normal', selection='frp'):
         env = dict(os.environ, DOTNET_ENVIRONMENT='Fixture', RK_TEST_BOOTSTRAP=str(bootstrap),
-                   ModuleManagement__Mode=mode)
+                   ModuleManagement__Mode=mode, RK_TEST_COMPONENTS=selection)
         result = subprocess.run(['powershell.exe', '-NonInteractive', '-NoProfile', '-Command', probe_script],
                                 cwd=root, env=env, timeout=25)
         assert result.returncode == expected, result.returncode
@@ -136,6 +137,14 @@ exit 0
     initial = (state.read_bytes(), state.stat().st_mtime_ns)
     component_check(0)
     component_check(66, 'recovery')
+    for folder in (root/'data', server):
+        path = folder/'managed-mihomo'
+        path.write_bytes(b'retained')
+        component_check(66, selection='frp,mihomo')
+        component_check(0)
+        assert path.read_bytes() == b'retained' and not (server/'deployment').exists()
+        path.unlink()
+    print('PASS mixed selection refused before dispatch, FRP-only inspection unchanged')
     for parent in (root/'data', server):
         folder = parent/'deployment'
         folder.mkdir()

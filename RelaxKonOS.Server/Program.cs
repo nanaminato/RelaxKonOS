@@ -1,5 +1,7 @@
 using RelaxKonOS.Server.HostMode;
 using RelaxKonOS.Server.Identity;
+using RelaxKonOS.Server.Installations;
+using RelaxKonOS.Server.Proxy.Platform;
 using RelaxKonOS.Server.Residency;
 using RelaxKonOS.Server.Secrets;
 using RelaxKonOS.Server.Startup;
@@ -40,10 +42,7 @@ switch (args.FirstOrDefault())
         Environment.ExitCode = await RelaxKonOS.Server.ProcessGuardian.GuardianHealthCommand.RunAsync(args); return;
 }
 
-var checkComponents = args is ["--contentRoot", var directoryPath, "--maintenance=check-component-state"]
-    && Path.IsPathFullyQualified(directoryPath);
-ComponentRemovalCommand? removal = null;
-if (!checkComponents && !ComponentRemovalCommand.TryParse(args, out removal))
+if (!ComponentRemovalCommand.TryParse(args, out var removal))
 {
     Environment.ExitCode = 64;
     return;
@@ -68,9 +67,10 @@ var isDevelopment = environmentName.Equals(Environments.Development, StringCompa
 // The installer writes this optional host configuration before the mode boundary is evaluated.
 // It must not be possible for a later configuration provider to change an already-validated mode.
 builder.Configuration.AddJsonFile("appsettings.host.json", optional: true, reloadOnChange: false);
-if (checkComponents)
+if (removal is { InspectOnly: true })
 {
-    if (ModuleManagementStore.CanCleanComponents(builder.Configuration, builder.Environment.ContentRootPath))
+    if (ModuleManagementStore.CanCleanComponents(builder.Configuration, builder.Environment.ContentRootPath) &&
+        ManagedComponentCleanup.CanBegin(removal, new ProxyPlatformPaths(builder.Configuration)))
         Console.WriteLine("component-check-ok");
     else Environment.ExitCode = 66;
     return;
@@ -83,7 +83,8 @@ if (removal is null && builder.Configuration["maintenance"] is not null)
 using var moduleManagement = removal is null
     ? ModuleManagementStore.StartHost(builder.Configuration, builder.Environment.ContentRootPath)
     : ModuleManagementStore.OpenForComponentCleanup(builder.Configuration, builder.Environment.ContentRootPath);
-if (moduleManagement is null)
+if (moduleManagement is null ||
+    removal != null && !ManagedComponentCleanup.CanBegin(removal, new ProxyPlatformPaths(builder.Configuration)))
 {
     Environment.ExitCode = 66;
     return;

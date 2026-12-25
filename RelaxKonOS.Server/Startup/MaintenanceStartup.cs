@@ -5,17 +5,18 @@ namespace RelaxKonOS.Server.Startup;
 
 // Only the explicit local uninstall command may select destructive work. Settings files
 // and environment variables cannot request cleanup, replace its data root or add components.
-internal sealed record ComponentRemovalCommand(string DataRoot, string Components)
+internal sealed record ComponentRemovalCommand(string DataRoot, string Components, bool InspectOnly)
 {
     internal static bool TryParse(string[] args, out ComponentRemovalCommand? command)
     {
         command = null;
         if (!args.Any(arg => arg.StartsWith("--maintenance", StringComparison.OrdinalIgnoreCase))) return true;
-        if (args is not ["--contentRoot", var content, "--maintenance=remove-managed-components",
+        if (args is not ["--contentRoot", var content, var action,
                          "--maintenanceDataRoot", var data, "--maintenanceComponents", var components] ||
+            action is not ("--maintenance=check-component-state" or "--maintenance=remove-managed-components") ||
             !Path.IsPathFullyQualified(content) || !Path.IsPathFullyQualified(data) ||
             !ManagedComponentCleanup.ValidSelection(components)) return false;
-        command = new(data, components);
+        command = new(data, components, action == "--maintenance=check-component-state");
         return true;
     }
 }
@@ -26,6 +27,7 @@ internal static class MaintenanceStartup
         ServerModeResolver serverModeResolver, ComponentRemovalCommand command)
     {
         await using var lifetime = app;
+        if (command.InspectOnly) throw new InvalidOperationException("A read-only check cannot dispatch cleanup.");
         var personalCleanup = serverModeResolver.Mode == RelaxKonOS.Protocol.Common.ServerMode.User;
         var personalOwner = personalCleanup && OperatingSystem.IsWindows()
             && builder.Configuration["Personal:OwnerSid"] == System.Security.Principal.WindowsIdentity.GetCurrent().User?.Value;

@@ -317,12 +317,13 @@ try:
             module_env = unique([line.rstrip("\n").split("=", 1) for line in env
                                  if "=" in line and line.lower().startswith("modulemanagement__")])
         result = subprocess.run([active+"/server/RelaxKonOS.Server", "--contentRoot", active+"/server",
-                                 "--maintenance=check-component-state"],
+                                 "--maintenance=check-component-state", "--maintenanceDataRoot", data,
+                                 "--maintenanceComponents", selected],
                                 cwd="/", env={"PATH":"/usr/bin:/bin", "DOTNET_ENVIRONMENT":"Production", **module_env},
                                 user=owner.pw_uid, group=owner.pw_gid, extra_groups=[] if owner.pw_uid else None,
                                 capture_output=True, timeout=20)
         require(result.returncode == 0 and result.stdout.strip() == b"component-check-ok",
-                "Module recovery or unreadable state prevents component cleanup.", 66)
+                "Module recovery, unreadable state or retained runtime files prevent component cleanup.", 66)
     if purge == "true":
         targets.append(data)
         result = subprocess.run([active+"/server/RelaxKonOS.Server", "check-data-purge", data+"/server"],

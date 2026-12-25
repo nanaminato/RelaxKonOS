@@ -299,9 +299,9 @@ function Assert-ComponentState {
     try {
         $env:DOTNET_ENVIRONMENT = 'Production'
         $env:ASPNETCORE_ENVIRONMENT = 'Production'
-        $result = & $server '--contentRoot' (Split-Path -Parent $server) '--maintenance=check-component-state'
+        $result = & $server '--contentRoot' (Split-Path -Parent $server) '--maintenance=check-component-state' '--maintenanceDataRoot' $DataRoot '--maintenanceComponents' $RemoveComponents
         if ($LASTEXITCODE -ne 0 -or @($result).Count -ne 1 -or "$result" -cne 'component-check-ok') {
-            throw 'Module recovery or unreadable state prevents component cleanup.'
+            throw 'Module recovery, unreadable state or retained runtime files prevent component cleanup.'
         }
     } finally {
         $env:DOTNET_ENVIRONMENT = $originalDotnetEnvironment

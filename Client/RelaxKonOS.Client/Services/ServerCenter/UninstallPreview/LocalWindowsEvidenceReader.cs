@@ -290,9 +290,9 @@ internal sealed class LocalWindowsEvidenceReader : IUninstallEvidenceReader
         Resource(ResourceKind.Proxy, proxy);
         var remnants = Observe("uninstall.proxy.unreadable", () =>
         {
-            var legacy = Path.Combine(proxy, @"engines\mihomo\versions");
             return FileAt(Path.Combine(proxy, @"state\mihomo-runtime.json")) ||
-                DirectoryAt(legacy) && Directory.EnumerateFileSystemEntries(legacy).Any();
+                DirectoryAt(Path.Combine(proxy, @"engines\mihomo")) ||
+                DirectoryAt(Path.Combine(Path.GetDirectoryName(proxy)!, "managed-mihomo"));
         });
         IReadOnlyList<IntegrationFact> integrations = [];
         try { integrations = _integrations(personal, program, target.Version!); }

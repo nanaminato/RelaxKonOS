@@ -45,6 +45,7 @@ MAINTENANCE = r"""#!/bin/bash
 set -eu
 if [[ ${3:-} == --maintenance=check-component-state ]]; then
     [[ $1 == --contentRoot && $2 == /case/program/versions/1/server && ! -f /case/recovery ]] || exit 66
+    [[ $4 == --maintenanceDataRoot && $5 == /case/data && $6 == --maintenanceComponents && -n $7 && $# == 7 ]] || exit 64
     echo component-check-ok
     exit 0
 fi

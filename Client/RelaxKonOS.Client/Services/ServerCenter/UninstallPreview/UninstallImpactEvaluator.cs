@@ -77,7 +77,9 @@ internal static class UninstallImpactEvaluator
         var cleanComponents = !user && plan.Engine != Removal.None;
         if (cleanComponents && evidence.CleanupPending == Finding.Unknown) Gap("uninstall.ownership.unknown", true);
         if (delete && evidence.DataBlocked == Finding.Unknown) Gap("uninstall.ownership.unknown", true);
-        var keepNested = !user && delete;
+        var inspectMihomo = !user && plan.Engine.HasFlag(Removal.Mihomo);
+        var keepNested = !user && (delete || inspectMihomo);
+        if (inspectMihomo && evidence.MihomoRemnants == Finding.Unknown) Gap("uninstall.mihomo.unknown", true);
         if (keepNested && evidence.NestedMihomo == Finding.Unknown) Gap("uninstall.ownership.unknown", true);
         if (!user && evidence.Payload == Finding.Unknown) Gap("uninstall.payload.unknown", true);
 
@@ -95,7 +97,8 @@ internal static class UninstallImpactEvaluator
             checksGuardian && !keepGuardian && evidence.GuardianBusy == Finding.Present ? Failure.GuardianBusy :
             cleanComponents && evidence.CleanupPending == Finding.Present ? Failure.DataBlocked :
             delete && evidence.DataBlocked == Finding.Present ? Failure.DataBlocked :
-            keepNested && evidence.NestedMihomo == Finding.Present ? Failure.DataBlocked : Failure.None;
+            keepNested && evidence.NestedMihomo == Finding.Present ? Failure.DataBlocked :
+            inspectMihomo && evidence.MihomoRemnants == Finding.Present ? Failure.MissingOwnership : Failure.None;
         Step(ActionStep.Preflight, preflight);
         if (preflight == Failure.PersonalIdentity || (user || personal) && evidence.PersonalIdentityMatches != Finding.Present)
             return Result();
@@ -107,13 +110,11 @@ internal static class UninstallImpactEvaluator
         if (!user)
         {
             var smb = (plan.Engine & ~plan.Skipped).HasFlag(Removal.Smb);
-            var mihomo = plan.Engine.HasFlag(Removal.Mihomo);
             if (smb && !rules.Known && evidence.ShareConflict == Finding.Unknown) Gap("uninstall.share.unknown");
-            if (mihomo && evidence.MihomoRemnants == Finding.Unknown) Gap("uninstall.mihomo.unknown");
             Step(ActionStep.Smb, skip: !smb);
             Step(ActionStep.Nginx, skip: !plan.Engine.HasFlag(Removal.Nginx));
             Step(ActionStep.Frp, skip: !plan.Engine.HasFlag(Removal.Frp));
-            Step(ActionStep.Mihomo, rules.Known && evidence.MihomoRemnants == Finding.Present ? Failure.MissingOwnership : Failure.None, !mihomo);
+            Step(ActionStep.Mihomo, skip: !inspectMihomo);
         }
         if (windows && evidence.Junction is LinkState.Unknown or LinkState.Broken) Gap("uninstall.junction.unknown");
         Step(ActionStep.Integration, rules.Known && windows && evidence.Payload == Finding.Present &&

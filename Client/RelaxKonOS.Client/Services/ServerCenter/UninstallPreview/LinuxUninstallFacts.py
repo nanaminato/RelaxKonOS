@@ -544,9 +544,8 @@ def main():
 
     def leftovers():
         proxy = "/var/lib/relaxkonos/proxy"
-        versions = proxy + "/engines/mihomo/versions"
         return (exists("/var/lib/relaxkonos/managed-mihomo") or exists(proxy + "/state/mihomo-runtime.json")
-                or (exists(versions) and inspect(versions, "nonempty")))
+                or exists(proxy + "/engines/mihomo"))
 
     def cleanup():
         path = active + "/server/RelaxKonOS.Server"

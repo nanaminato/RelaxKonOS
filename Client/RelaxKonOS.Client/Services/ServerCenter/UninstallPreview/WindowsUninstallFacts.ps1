@@ -322,13 +322,11 @@ function Read-WindowsFacts {
         $marker = Get-Entry "$proxy\state\mihomo-runtime.json"
         Assert-Fact ($marker -ne 'directory')
         $remnants = $marker -eq 'file'
-        $versions = "$proxy\engines\mihomo\versions"
-        if (-not $remnants) {
-            $entry = Get-Entry $versions
+        foreach ($path in @("$proxy\engines\mihomo", ([IO.Path]::Combine([IO.Path]::GetDirectoryName($proxy),'managed-mihomo')))) {
+            if ($remnants) { break }
+            $entry = Get-Entry $path
             Assert-Fact ($entry -ne 'file')
-        }
-        if (-not $remnants -and $entry -eq 'directory') {
-            foreach ($item in [IO.Directory]::EnumerateFileSystemEntries($versions)) { $remnants = $true; break }
+            $remnants = $entry -eq 'directory'
         }
     } catch { $remnants = $null }
     $integrations = @(

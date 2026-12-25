@@ -1,10 +1,9 @@
 using System.Security.Principal;
 using System.Security.Cryptography;
-using RelaxKonOS.Protocol.Privileged;
 using System.Text.Json;
-using RelaxKonOS.Protocol.Proxy;
+using RelaxKonOS.Protocol.Privileged;
 using RelaxKonOS.Server.Proxy;
-using RelaxKonOS.Server.Proxy.Platform;
+using RelaxKonOS.Server.Startup;
 using RelaxKonOS.Server.Runtimes;
 using RelaxKonOS.Server.WebServer;
 
@@ -113,9 +112,10 @@ public static class ManagedComponentCleanup
                 // A service can outlive the Server release pointer. Use one lifecycle
                 // lock and do not probe by executing Server-owned binaries as root.
                 var result = await runtime.UninstallManagedFrpcAsync(true, token);
-                return result.Succeeded ? null : result.ProblemCode;
+                return result.Succeeded ? null : string.IsNullOrWhiteSpace(result.ProblemCode)
+                    ? "deployment.component_cleanup_failed" : result.ProblemCode;
             }),
-            ("mihomo", token => Task.FromResult(RemoveMihomoAsync(services)))
+            ("mihomo", _ => Task.FromResult(CheckMihomo(dataRoot, services.GetRequiredService<IProxyPlatformPaths>())))
         ];
         return RunAsync(steps.Where(x => selected.Contains(x.Name, StringComparer.Ordinal)), receiptPath, ct);
     }
@@ -125,29 +125,58 @@ public static class ManagedComponentCleanup
     /// (original-record proof, service stop and kernel-side cleanup). This maintenance path can only
     /// report the remaining footprint; it never deletes ledger-owned bytes or claims a clean removal.
     /// </summary>
-    private static string? RemoveMihomoAsync(IServiceProvider services)
-    {
-        var paths = services.GetRequiredService<IProxyPlatformPaths>();
-        var leftovers = new List<string>();
-        if (OperatingSystem.IsLinux() && Directory.Exists("/var/lib/relaxkonos/managed-mihomo"))
-            leftovers.Add("managed runtime root");
-        if (File.Exists(Path.Combine(paths.GetStateDirectory(), "mihomo-runtime.json")))
-            leftovers.Add("legacy runtime state");
-        var versions = paths.GetEngineVersionsDirectory("mihomo");
-        if (Directory.Exists(versions) && Directory.EnumerateFileSystemEntries(versions).Any())
-            leftovers.Add("legacy runtime versions");
-        return leftovers.Count == 0 ? null : "deployment.component_ownership_missing";
-    }
+    internal static bool CanBegin(ComponentRemovalCommand command, IProxyPlatformPaths paths) =>
+        !command.Components.Split(',').Contains("mihomo", StringComparer.Ordinal) ||
+        CheckMihomo(command.DataRoot, paths) == null;
 
-    private static void RequirePlainTree(string root)
+    private static string? CheckMihomo(string dataRoot, IProxyPlatformPaths paths)
     {
-        if (!Directory.Exists(root)) return;
-        if ((File.GetAttributes(root) & FileAttributes.ReparsePoint) != 0) throw new IOException("Unsafe managed component directory.");
-        foreach (var entry in Directory.EnumerateFileSystemEntries(root))
+        const string conflict = "deployment.component_ownership_missing";
+        try
         {
-            var attributes = File.GetAttributes(entry);
-            if ((attributes & FileAttributes.ReparsePoint) != 0) throw new IOException("Unsafe managed component entry.");
-            if ((attributes & FileAttributes.Directory) != 0) RequirePlainTree(entry);
+            var proxy = OperatingSystem.IsWindows() ? "Proxy" : "proxy";
+            var state = paths.GetStateDirectory();
+            var fixedRoot = Path.GetDirectoryName(Path.GetDirectoryName(state));
+            var engine = Path.GetDirectoryName(paths.GetEngineVersionsDirectory("mihomo"));
+            if (string.IsNullOrEmpty(fixedRoot) || string.IsNullOrEmpty(engine) ||
+                !VerifiedAbsent(Path.Combine(fixedRoot, "managed-mihomo")) ||
+                !VerifiedAbsent(Path.Combine(state, "mihomo-runtime.json")) ||
+                !VerifiedAbsent(engine)) return conflict;
+
+            foreach (var root in new[] { dataRoot, Path.Combine(dataRoot, "server") })
+            {
+                if (!VerifiedAbsent(Path.Combine(root, "managed-mihomo")) ||
+                    !VerifiedAbsent(Path.Combine(root, proxy, "state", "mihomo-runtime.json")) ||
+                    !VerifiedAbsent(Path.Combine(root, proxy, "engines", "mihomo"))) return conflict;
+            }
+            return null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        {
+            return conflict;
+        }
+
+        // Exists() hides access errors and mismatched file types. Inspect each
+        // parent without traversing links, and reject any occupied leaf.
+        static bool VerifiedAbsent(string path)
+        {
+            if (!Path.IsPathFullyQualified(path)) return false;
+            var full = Path.GetFullPath(path);
+            var root = Path.GetPathRoot(full)!;
+            if (OperatingSystem.IsWindows() && (root.StartsWith(@"\\", StringComparison.Ordinal) ||
+                new DriveInfo(root).DriveType != DriveType.Fixed)) return false;
+            var cursor = root;
+            foreach (var part in full[root.Length..].Split(Path.DirectorySeparatorChar, StringSplitOptions.RemoveEmptyEntries))
+            {
+                cursor = Path.Combine(cursor, part);
+                FileAttributes attributes;
+                try { attributes = File.GetAttributes(cursor); }
+                catch (FileNotFoundException) { return true; }
+                catch (DirectoryNotFoundException) { return true; }
+                if ((attributes & (FileAttributes.Directory | FileAttributes.ReparsePoint)) != FileAttributes.Directory)
+                    return false;
+            }
+            return false;
         }
     }
 
