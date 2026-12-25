@@ -105,6 +105,18 @@ for flags in [('--remove-components', 'smb'), ('--remove-data', '--remove-compon
     assert not marker.exists() and not receipt_path.exists()
     assert subprocess.run(['systemctl', 'is-active', '--quiet', 'relaxkonos-subscription-refresh.timer']).returncode == 0
 print('PASS unverifiable SMB retain and purge rejected before stop, detach or cleanup')
+alias = Path('/opt/published directory')
+alias.mkdir()
+subprocess.run(['mount', '--bind', data/'server', alias], check=True)
+try:
+    remove('--remove-data', '--keep-guardian', expect=66)
+    assert pid('server') == core and pid('guardian') == agent
+    assert not marker.exists() and not receipt_path.exists()
+    assert (alias/'relaxkonos.db').samefile(data/'server/relaxkonos.db')
+finally:
+    subprocess.run(['umount', alias], check=True)
+    alias.rmdir()
+print('PASS reverse bind alias blocked before stop, detach or purge')
 for parent in (data, data/'server'):
     folder = parent/'deployment'
     folder.mkdir(exist_ok=True)

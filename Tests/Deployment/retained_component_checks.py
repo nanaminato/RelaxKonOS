@@ -73,11 +73,12 @@ class RetainedComponentChecks(unittest.TestCase):
     def setUp(self):
         temp = tempfile.TemporaryDirectory(prefix="rk-retain-")
         self.addCleanup(temp.cleanup)
-        self.root = root = Path(temp.name)
+        self.root = root = Path(temp.name) / "case"
+        local = Path(temp.name) / "local"
         self.program = root / "program"
         self.data = root / "data"
         for path in ("etc/relaxkonos/proxy", "etc/systemd/system", "data/guardian", "data/server",
-                     "program/versions/1/server", "program/versions/1/guardian", "var/lib", "local/lib/relaxkonos/privileged-helper"):
+                     "program/versions/1/server", "program/versions/1/guardian", "var/lib"):
             (root / path).mkdir(parents=True)
         (root / "etc/passwd").write_text("root:x:0:0:root:/root:/bin/bash\n")
         (root / "etc/group").write_text("root:x:0:\n")
@@ -99,7 +100,8 @@ class RetainedComponentChecks(unittest.TestCase):
             (root / f"etc/systemd/system/relaxkonos-subscription-refresh.{suffix}").chmod(0o644)
         for unit in ("server", "proxy-expiry", "guardian", "privileged-helper"):
             (root / f"etc/systemd/system/relaxkonos-{unit}.service").touch()
-        (root / "local/lib/relaxkonos/privileged-helper/RelaxKonOS.PrivilegedHelper").touch()
+        (local / "lib/relaxkonos/privileged-helper").mkdir(parents=True)
+        (local / "lib/relaxkonos/privileged-helper/RelaxKonOS.PrivilegedHelper").touch()
         (self.data / "guardian").chmod(0o700)
         (self.data / "guardian/program").mkdir()
         inventory = [["RelaxKonOS.Guardian.Agent", hashlib.sha256(b"").hexdigest()]]
@@ -132,8 +134,14 @@ class RetainedComponentChecks(unittest.TestCase):
             "--symlink", "usr/bin", "/bin", "--symlink", "usr/lib", "/lib", "--symlink", "usr/lib64", "/lib64",
             "--dev", "/dev", "--proc", "/proc", "--tmpfs", "/tmp",
             "--bind", root, "/case", "--bind", root / "etc", "/etc", "--bind", root / "var", "/var",
-            "--bind", root / "local", "/usr/local", "--ro-bind", root / "systemctl", "/usr/bin/systemctl",
+            "--bind", local, "/usr/local", "--ro-bind", root / "systemctl", "/usr/bin/systemctl",
             "--chdir", "/case", "--", "/bin/bash"]
+
+    def test_bind_alias_of_data_is_blocked_before_service_stop(self):
+        self.command[1:1] = ["--ro-bind", self.data / "server", "/published"]
+        self.uninstall("--remove-data", expected=66)
+        self.assertNotIn("stop ", (self.root / "calls").read_text())
+        self.assertTrue(self.database.is_file())
 
     def test_changed_guardian_program_blocks_before_service_stop(self):
         (self.data / "guardian/program/unowned").write_text("independent")

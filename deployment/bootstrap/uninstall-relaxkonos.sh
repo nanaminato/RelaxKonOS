@@ -294,10 +294,34 @@ try:
                 guard(not os.path.lexists(base+"/"+child))
             if "mihomo" not in selected.split(","):
                 guard(not any(os.path.lexists(base+"/"+p) for p in ("managed-mihomo","proxy/engines/mihomo")))
+    # Inspect both mount destinations and sources. A bind outside the removed
+    # tree can expose the very same directory under a different share path.
+    def check_mount_scope(lines, roots, verify):
+        def inside(child, parent):
+            return child == parent or child.startswith(parent.rstrip("/") + "/")
+        def decode(value):
+            path = re.sub(r"\\([0-7]{3})", lambda m: chr(int(m[1], 8)), value)
+            verify(path.startswith("/") and not path.startswith("//") and os.path.normpath(path) == path)
+            return path
+        table = []
+        for line in lines:
+            fields = line.split()
+            verify(len(fields) >= 10 and "-" in fields[6:] and re.fullmatch(r"\d+:\d+", fields[2]))
+            table.append((fields[2], decode(fields[3]), decode(fields[4])))
+        verify(any(point == "/" for _, _, point in table))
+        for target in roots:
+            verify(target.startswith("/") and target != "/" and os.path.normpath(target) == target)
+            verify(not any(inside(point, target) for _, _, point in table))
+            parents = [row for row in table if inside(target, row[2])]
+            device, source, point = max(parents, key=lambda row: len(row[2]))
+            verify(sum(row[2] == point for row in parents) == 1)
+            physical = os.path.join(source, os.path.relpath(target, point))
+            for other, origin, destination in table:
+                if device != other or inside(target, destination):
+                    continue
+                verify(not inside(origin, physical) and not inside(physical, origin))
     with open("/proc/self/mountinfo", encoding="utf-8") as mounts:
-        for line in mounts:
-            path = re.sub(r"\\([0-7]{3})", lambda m: chr(int(m[1],8)), line.split()[4])
-            guard(not any(path == root or path.startswith(root+"/") for root in targets))
+        check_mount_scope(mounts, targets, guard)
     if phase == "detach" and keep == "true" and not os.path.lexists(marker):
         with tempfile.NamedTemporaryFile(mode="w", dir="/etc/relaxkonos", delete=False) as f:
             json.dump(config, f)
