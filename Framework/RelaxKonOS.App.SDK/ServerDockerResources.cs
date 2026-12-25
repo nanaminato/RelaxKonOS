@@ -47,7 +47,9 @@ public interface IServerDockerResources
     Task<DockerChangeReview<DockerImageRemoval>> ReviewImageRemovalAsync(DockerImageRemoval request, CancellationToken cancellationToken = default);
     Task<DockerChangeReceipt> ApplyImageRemovalAsync(DockerChangeCommit<DockerImageRemoval> request, CancellationToken cancellationToken = default);
     Task<DockerChangeReceipt> GetImageOperationAsync(Guid operationId, CancellationToken cancellationToken = default);
-    Task<DockerOperationResult> CreateContainerAsync(DockerContainerCreateRequest request, CancellationToken cancellationToken = default);
+    Task<DockerContainerCreationReview> ReviewContainerCreationAsync(DockerContainerCreateRequest request, CancellationToken cancellationToken = default);
+    Task<DockerChangeReceipt> ApplyContainerCreationAsync(DockerChangeCommit<DockerContainerCreateRequest> request, CancellationToken cancellationToken = default);
+    Task<DockerChangeReceipt> GetContainerCreationOperationAsync(Guid operationId, CancellationToken cancellationToken = default);
     Task<DockerStackDefinitionDto?> GetStackDefinitionAsync(string name, CancellationToken cancellationToken = default);
     Task<DockerChangeReview<DockerNetworkCreateRequest>> ReviewNetworkCreationAsync(DockerNetworkCreateRequest request, CancellationToken cancellationToken = default);
     Task<DockerChangeReceipt> ApplyNetworkCreationAsync(DockerChangeCommit<DockerNetworkCreateRequest> request, CancellationToken cancellationToken = default);

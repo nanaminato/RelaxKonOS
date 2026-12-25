@@ -9,12 +9,15 @@ internal partial class DockerContainerDialogView : UserControl
 {
     private readonly DockerManagerViewModel _viewModel;
     private readonly ModalDialog<bool> _dialog;
+    private readonly Func<string, Task<bool>> _confirm;
     private bool _creating;
 
     public DockerContainerDialogView(DockerManagerViewModel vm, ModalDialog<bool> dialog, IExternalAppWindowHandle owner)
     {
         _viewModel = vm;
         _dialog = dialog;
+        _confirm = message => owner.ConfirmNestedAsync(dialog, vm.Labels.Get("docker.container.create"),
+            message, vm.Labels.Get("docker.container.create"));
         InitializeComponent();
         DataContext = vm;
         var original = Draft;
@@ -54,7 +57,7 @@ internal partial class DockerContainerDialogView : UserControl
         _creating = true;
         Failure.IsVisible = false;
         UpdateActions();
-        if (await _viewModel.TryCreateContainerAsync())
+        if (await _viewModel.TryCreateContainerAsync(_confirm))
         {
             _dialog.Close(true);
             return;
@@ -62,7 +65,7 @@ internal partial class DockerContainerDialogView : UserControl
         _creating = false;
         UpdateActions();
         Failure.Text = _viewModel.StatusText.Resolve();
-        Failure.IsVisible = true;
-        Failure.BringIntoView();
+        Failure.IsVisible = !string.IsNullOrEmpty(Failure.Text);
+        if (Failure.IsVisible) Failure.BringIntoView();
     }
 }

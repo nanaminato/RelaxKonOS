@@ -972,8 +972,24 @@ internal static class ModalCancellationChecks
         view.FindControl<TextBox>("EnvironmentField")!.Text = "OPTION=yes";
         Dispatcher.UIThread.RunJobs();
         Check(create.IsEnabled, "Valid container draft enables creation.");
+        void Decide(bool allow, int previous)
+        {
+            Check(SpinWait.SpinUntil(() => { Dispatcher.UIThread.RunJobs(); return manager.Windows.Count == 3; }, 2000)
+                && stub.Created.Count == previous, "Container write preceded confirmation.");
+            var prompt = (ConfirmDialogViewModel)((Control)manager.Windows.Last().View.Content!).DataContext!;
+            if (allow) prompt.YesCommand.Execute(null); else prompt.NoCommand.Execute(null);
+            Check(SpinWait.SpinUntil(() =>
+            {
+                Dispatcher.UIThread.RunJobs();
+                return manager.Windows.Count == 2 && (allow ? stub.Created.Count == previous + 1 : create.IsEnabled);
+            }, 2000), "Creation confirmation failed to return to draft.");
+        }
+        create.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Decide(false, 0);
+        Check(stub.Created.Count == 0 && vm.ContainerEnvironment == "OPTION=yes", "Cancellation must keep the draft.");
         create.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         create.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Decide(true, 0);
         manager.Close(window);
         Check(!result.IsCompleted && !create.IsEnabled && stub.Created.Count == 1 &&
             stub.Created[0] is { Name: "app", Image: "image:v1", Ports: ["8080:80", "8081:81"],
@@ -990,6 +1006,7 @@ internal static class ModalCancellationChecks
         Check(!result.IsCompleted && vm.ContainerName == " app ", "Keep editing preserves the original input.");
         stub.CreateResult = new();
         create.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Decide(true, 1);
         stub.CreateResult.SetResult(new(true, ""));
         Check(WaitForDialogClosed(manager, result)
             && stub.Created.Count == 2 && vm.ContainerEnvironment == "" && vm.ContainerName == "",

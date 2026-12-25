@@ -280,7 +280,9 @@ Server MVC（`AddControllers().AddJsonOptions`）与 SignalR（`AddSignalR().Add
 | GET        | `/api/v1.0/docker/installation/plan`           | —                                              | `DockerInstallationPlanDto`         | JWT |
 | POST       | `/api/v1.0/docker/installation/execute`        | body: 安装选项                                     | Operation 式结果                       | JWT |
 | GET | `/api/v1.0/docker/containers` | 无 | 完整 ID 容器 DTO 列表 | DockerRead |
-| POST | `/api/v1.0/docker/containers` | 创建请求 | DockerOperationResult | DockerManage |
+| POST | `/api/v1.0/docker/container-creations/review` | DockerContainerCreateRequest | DockerContainerCreationReview（不回显草稿） | DockerManage |
+| POST | `/api/v1.0/docker/container-creations/apply` | `DockerChangeCommit<DockerContainerCreateRequest>`（原草稿和确认） | DockerChangeReceipt | DockerManage |
+| GET | `/api/v1.0/docker/container-creations/operations/{operationId}` | 无 | DockerChangeReceipt | DockerManage |
 | GET | `/api/v1.0/docker/containers/{id}` | 无 | 容器详情 DTO | DockerManage |
 | POST | `/api/v1.0/docker/container-changes/review` | DockerContainerChange | `DockerChangeReview<DockerContainerChange>` | DockerManage |
 | POST | `/api/v1.0/docker/container-changes/apply` | `DockerChangeCommit<DockerContainerChange>` | DockerChangeReceipt | DockerManage |

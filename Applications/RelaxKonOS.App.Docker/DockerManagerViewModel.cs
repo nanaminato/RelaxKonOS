@@ -962,7 +962,7 @@ public sealed partial class DockerManagerViewModel(IServerDockerResources resour
                 : text.Ref("docker.image.pull_failed", ProblemText(result.ProblemCode)));
     }
 
-    internal async Task<bool> TryCreateContainerAsync()
+    internal async Task<bool> TryCreateContainerAsync(Func<string, Task<bool>> confirm)
     {
         if (IsLoading) return false;
         if (string.IsNullOrWhiteSpace(ContainerName) || string.IsNullOrWhiteSpace(ContainerImage))
@@ -974,10 +974,35 @@ public sealed partial class DockerManagerViewModel(IServerDockerResources resour
         var request = new DockerContainerCreateRequest(ContainerName.Trim(), ContainerImage.Trim(),
             Lines(ContainerArguments), Lines(ContainerPorts), Lines(ContainerEnvironment), Lines(ContainerMounts),
             ContainerNetwork, ContainerRestartPolicy);
+        var title = text.Format("docker.operation.create_container", request.Name);
+        DockerContainerCreationReview proof;
+        try
+        {
+            proof = await resources.ReviewContainerCreationAsync(request);
+            if (IsLoading || !DockerImageRemoval.FullId(proof.ImageId) ||
+                proof.NetworkId is not { Length: 64 } || proof.Revision is not { Length: 64 }) return false;
+            var message = title + "\n" + request.Image + "\n" + proof.ImageId
+                + "\n" + text.Get("docker.container.network") + " · " + request.Network + " · " + proof.NetworkId[..12]
+                + "\n" + text.Get("docker.container.restart") + " · " + request.RestartPolicy
+                + (request.Ports is { Count: > 0 } ? "\n" + text.Get("docker.container.ports") + "\n" + string.Join("\n", request.Ports) : "")
+                + (request.Mounts is { Count: > 0 } ? "\n" + text.Get("docker.container.mounts") + "\n" + string.Join("\n", request.Mounts) : "")
+                + "\n" + text.Format("docker.container.review", proof.Revision[..12], proof.OperationId);
+            if (!await confirm(message) || IsLoading)
+            {
+                StatusText = default;
+                return false;
+            }
+        }
+        catch (Exception error)
+        {
+            StatusText = text.Ref("docker.status.failed", error.Message);
+            return false;
+        }
         IsLoading = true;
-        BeginOperation(text.Format("docker.operation.create_container", request.Name));
+        BeginOperation(title);
         return await CompleteOperationAsync(
-            () => resources.CreateContainerAsync(request),
+            () => CommitReviewedAsync(() => resources.ApplyContainerCreationAsync(new(proof.Bind(request), true)),
+                () => resources.GetContainerCreationOperationAsync(proof.OperationId)),
             result => result.Success ? text.Ref("docker.container.created", request.Name) : text.Ref("docker.container.create_failed", ProblemText(result.ProblemCode)),
             onSuccess: () =>
             {

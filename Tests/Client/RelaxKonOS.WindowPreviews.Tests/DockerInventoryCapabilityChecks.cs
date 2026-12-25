@@ -46,6 +46,11 @@ internal static class DockerInventoryCapabilityChecks
         await RejectAsync<UnauthorizedAccessException>(() => capability.ApplyVolumeAsync(new(
             new(Guid.NewGuid(), volume, commit.Review.Revision, commit.Review.ExpiresAt, commit.Review.ReviewId), true)));
         await RejectAsync<UnauthorizedAccessException>(() => capability.GetVolumeOperationAsync(Guid.NewGuid()));
+        var draft = new DockerContainerCreateRequest("demo", "demo:v1", []);
+        await RejectAsync<UnauthorizedAccessException>(() => capability.ReviewContainerCreationAsync(draft));
+        await RejectAsync<UnauthorizedAccessException>(() => capability.ApplyContainerCreationAsync(new(
+            new(Guid.NewGuid(), draft, commit.Review.Revision, commit.Review.ExpiresAt, commit.Review.ReviewId), true)));
+        await RejectAsync<UnauthorizedAccessException>(() => capability.GetContainerCreationOperationAsync(Guid.NewGuid()));
         var create = new DockerNetworkCreateRequest("sample", "bridge");
         await RejectAsync<UnauthorizedAccessException>(() => capability.ReviewNetworkCreationAsync(create));
         await RejectAsync<UnauthorizedAccessException>(() => capability.ApplyNetworkCreationAsync(new(

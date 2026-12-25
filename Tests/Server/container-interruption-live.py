@@ -452,13 +452,83 @@ def image_pull():
         print('PASS removed tag invalidated review, digest-only pull confirmed against native repository identity')
 
 
+def container_creation(network):
+    global core
+    path = 'docker/container-creations/'
+    secret = secrets.token_hex(20)
+    target = dict(name='reviewed-create', image='rk-network-fixture:local', arguments=['/unused', secret],
+                  environment=['FIXTURE='+secret], labels=['example=value'], network='standalone',
+                  ports=['127.0.0.1:8080:80'], mounts=['standalone-data:/data:ro'], restartPolicy='unless-stopped')
+    api('docker/containers', target, 405)
+    for fields in (dict(network='owned'), dict(mounts=['external-data:/data']), dict(mounts=['missing:/data'])):
+        api(path+'review', dict(target, **fields), 409)
+    for fields in (dict(labels=['RELAXKONOS.owner=app']), dict(environment=['HOME']), dict(mounts=['/host:/data'])):
+        api(path+'review', dict(target, **fields), 400)
+    api(path+'review', dict(target, image='missing:1'), 404)
+    image = docker('image', 'inspect', target['image'], '--format', '{{.Id}}')
+
+    def proposal():
+        proof = api(path+'review', target)
+        assert proof.pop('imageId') == image and proof.pop('networkId') == network
+        assert 'change' not in proof and secret not in json.dumps(proof)
+        return dict(confirmed=True, review=dict(proof, change=target))
+
+    stale = proposal()
+    docker('tag', image, 'rk-network-fixture:saved')
+    subprocess.run(['docker', 'import', '-c', 'LABEL test=replaced', '-', target['image']], input=bytes(10240),
+                   stdout=subprocess.DEVNULL, timeout=30, check=True)
+    api(path+'apply', stale, 409)
+    docker('tag', image, target['image'])
+    docker('image', 'rm', 'rk-network-fixture:saved')
+    original = proposal()
+    proof = original['review']
+    query = path+'operations/'+proof['operationId']
+    api(path+'apply', dict(original, confirmed=False), 400)
+    api(path+'apply', dict(original, review=dict(proof, change=dict(target, environment=['FIXTURE=other']))), 409)
+    assert not docker('ps', '-aq') and purge_status() == 0
+    with sqlite3.connect(data/'relaxkonos.db') as db:
+        db.execute("""CREATE TRIGGER block_container_creation BEFORE UPDATE ON docker_container_creation_operations
+                      WHEN NEW.pending=0 BEGIN SELECT RAISE(ABORT, 'fixture terminal write fault'); END""")
+    db.close()
+    api(path+'apply', original, 503)
+    row = json.loads(docker('inspect', target['name']))[0]
+    cid = row['Id']
+    assert row['State']['Status'] == 'created' and row['Image'] == image
+    assert 'FIXTURE='+secret in row['Config']['Env'] and row['Config']['Cmd'] == target['arguments']
+    assert row['HostConfig']['PortBindings']['80/tcp'][0]['HostIp'] == '127.0.0.1'
+    assert row['Mounts'][0]['Name'] == 'standalone-data' and not row['Mounts'][0]['RW']
+    core.kill()
+    core.wait(timeout=10)
+    with sqlite3.connect(data/'relaxkonos.db') as db:
+        db.execute('DROP TRIGGER block_container_creation')
+        pending, blob = db.execute('SELECT pending,protected_record FROM docker_container_creation_operations WHERE operation_id=?',
+                                   (uuid.UUID(proof['operationId']).hex,)).fetchone()
+        assert pending and all(v.encode() not in blob for v in (secret, target['name'], cid, proof['reviewId']))
+    db.close()
+    assert purge_status() == 66
+    check_disabled_blocked()
+    core = launch()
+    assert api(path+'apply', original)['phase'] == 'reconcile'
+    removal = api(route+'review', dict(containerId=cid, name=target['name'], state='created', action='delete'))
+    api(route+'apply', dict(confirmed=True, review=removal), 409)
+    docker('rename', cid, 'held-create')
+    replacement = docker('create', '--name', target['name'], '--network='+network, target['image'], '/unused')
+    assert api(query)['phase'] == 'reconcile' and purge_status() == 66
+    docker('rm', replacement)
+    docker('rename', cid, target['name'])
+    receipt = api(query)
+    assert receipt['success'] and receipt['phase'] == 'verified' and purge_status() == 0
+    assert api(route+'apply', dict(confirmed=True, review=removal))['success']
+    assert api(path+'apply', original) == receipt and not docker('ps', '-aq')
+    print('PASS container creation retirement, ownership, tag drift, secret binding, native ID, guarded recovery and no replay')
+
+
 def private_resources():
     global core
     assert daemon is not None and daemon.poll() is None
     assert docker('info', '--format', '{{.DockerRootDir}}') == '/var/lib/rk-docker'
     assert not docker('volume', 'ls', '-q') and not docker('ps', '-aq')
     image_pull()
-    denied = 'docker.application_resource_managed'
     network = docker('network', 'create', '--internal', '--label', 'com.docker.compose.project=external', 'owned')
     free = docker('network', 'create', '--internal', 'standalone')
     docker('volume', 'create', '--label', 'Com.Docker.Compose.Volume=data', 'external-data')
@@ -472,9 +542,9 @@ def private_resources():
     api(path+'review', dict(target, name='owned', networkId=network), expected=409)
     api('docker/volumes/external-data?confirmed=true', expected=405, method='DELETE')
     api('docker/volume-changes/review', dict(name='external-data', driver='local', action='remove'), expected=409)
-    for fields in (dict(network='owned'), dict(mounts=['external-data:/data']), dict(labels=['RELAXKONOS.owner=app'])):
-        result = api('docker/containers', dict(name='standalone', image='missing:1', arguments=[], **fields))
-        assert not result['success'] and result['problemCode'] == denied
+    subprocess.run(['docker', 'import', '-', 'rk-network-fixture:local'], input=bytes(10240),
+                   stdout=subprocess.DEVNULL, timeout=30, check=True)
+    container_creation(free)
     api('docker/volumes', dict(name='claim', driver='local', confirmed=True), expected=405)
     for key in (free[:12], 'standalone'):
         api(path+'review', dict(target, networkId=key), expected=400)
@@ -488,9 +558,6 @@ def private_resources():
     api(path+'apply', dict(original, review=dict(proof, change=dict(target, networkId=network))), expected=409)
     assert docker('network', 'inspect', 'standalone', '--format', '{{.Id}}') == free
     # An unstarted container retains its selected network without a live network endpoint.
-    # Import a synthetic empty rootfs in the private daemon. Never pull or run the image.
-    subprocess.run(['docker', 'import', '-', 'rk-network-fixture:local'], input=bytes(10240),
-                   stdout=subprocess.DEVNULL, timeout=30, check=True)
     for selector in ('standalone', free):
         holder = docker('create', '--pull=never', '--network='+selector, 'rk-network-fixture:local', '/unused')
         assert docker('inspect', '--format', '{{.State.Status}}', holder) == 'created'

@@ -469,6 +469,14 @@ public class DockerSubmissionStub : DispatchProxy
     public TaskCompletionSource<DockerContainerStatsDto?> Stats = new();
     public TaskCompletionSource<DockerOperationResult> CreateResult = new();
     public List<DockerContainerCreateRequest> Created = [];
+    private DockerContainerCreationReview? creation;
+    private async Task<DockerChangeReceipt> FinishCreationAsync(DockerChangeCommit<DockerContainerCreateRequest> commit)
+    {
+        if (!commit.Confirmed || creation?.Bind(commit.Review.Change) != commit.Review) throw new InvalidOperationException();
+        Created.Add(commit.Review.Change);
+        var result = await CreateResult.Task;
+        return new(commit.Review.OperationId, result.Success ? "verified" : "refused", result.Success, result.ProblemCode);
+    }
     public TaskCompletionSource<DockerOperationResult> RenameResult = new();
     public List<(string Id, string Name)> Renames = [];
 
@@ -636,11 +644,11 @@ public class DockerSubmissionStub : DispatchProxy
         }
         if (method.Name == "ApplyImagePullAsync")
             return FinishImagePullAsync((DockerChangeCommit<DockerImageOperationRequest>)args![0]!);
-        if (method.Name == "CreateContainerAsync")
-        {
-            Created.Add((DockerContainerCreateRequest)args![0]!);
-            return CreateResult.Task;
-        }
+        if (method.Name == "ReviewContainerCreationAsync")
+            return Task.FromResult(creation = new DockerContainerCreationReview(Guid.NewGuid(), "sha256:" + new string('a', 64),
+                new string('b', 64), new string('B', 64), DateTimeOffset.UtcNow.AddMinutes(5).ToUnixTimeSeconds(), new string('C', 64)));
+        if (method.Name == "ApplyContainerCreationAsync")
+            return FinishCreationAsync((DockerChangeCommit<DockerContainerCreateRequest>)args![0]!);
         if (method.Name == "GetStackOperationAsync" && Progress is not null)
         {
             ProgressReads++;

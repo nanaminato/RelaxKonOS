@@ -619,33 +619,19 @@ internal static class CatalogUpdateChecks
             && !ContainerSnapshot.Valid(ordinary with { NewName = "RELAXKONOS-CA-other" }),
             "Standalone changes require a full native ID and cannot allocate application names.");
 
-        fixture.Network = new("immutable-network-id", "external-network", "bridge", "local", [], managedLabel);
-        var create = new DockerContainerCreateRequest("ordinary", "nginx:1.0", []);
-        Check((await DockerApplicationResourcePolicy.CreateContainerAsync(engine, create with { Network = "network-alias" }, default)).ProblemCode == DockerApplicationResourcePolicy.ManagedResource,
-            "A Manager container cannot join an application network by its ID or alias.");
-        Check((await DockerApplicationResourcePolicy.CreateContainerAsync(engine, create with { Mounts = ["relaxkonos-ca-instance-data:/data"] }, default)).ProblemCode == DockerApplicationResourcePolicy.ManagedResource
-            && (await DockerApplicationResourcePolicy.CreateContainerAsync(engine, create with { Mounts = ["/var/lib/docker:/data"] }, default)).ProblemCode == "docker.validation_failed",
-            "A Manager container cannot mount managed data by name or bind the host filesystem.");
-        Check(!fixture.Calls.Contains(nameof(IDockerEngineService.CreateContainerAsync))
-            && !fixture.Calls.Contains(nameof(IDockerEngineService.CreateVolumeAsync)), "Ownership labels cannot be supplied by Manager clients.");
-
-        var networkId = new string('e', 64);
         foreach (var key in new[] { "com.docker.compose.project", "Com.Docker.Compose.Network", "RELAXKONOS.owner" })
         {
             var owned = new Dictionary<string, string> { [key] = "external" };
-            fixture.Network = new(networkId, "external", "bridge", "local", [], owned);
-            fixture.Volume = new("external-data", "local", "/private", owned, []);
-            Check((await DockerApplicationResourcePolicy.CreateContainerAsync(engine, create with { Network = "external" }, default)).ProblemCode == DockerApplicationResourcePolicy.ManagedResource
-                && (await DockerApplicationResourcePolicy.CreateContainerAsync(engine, create with { Mounts = ["external-data:/data"] }, default)).ProblemCode == DockerApplicationResourcePolicy.ManagedResource,
-                "Standalone requests cannot claim, delete or attach resources from another owner.");
+            try
+            {
+                LocalDockerInventoryReader.CheckCreationOwner(System.Text.Json.JsonSerializer.SerializeToElement(new { Labels = owned }));
+                throw new Exception("Standalone creation attached another owner's resource.");
+            }
+            catch (DockerReadException error) when (error.ProblemCode == DockerApplicationResourcePolicy.ManagedResource) { }
         }
-        fixture.Network = fixture.Network with { Labels = emptyLabels };
-        fixture.Volume = new("ordinary-data", "local", "/private", emptyLabels, []);
-        Check((await DockerApplicationResourcePolicy.CreateContainerAsync(engine,
-                create with { Network = "network-alias", Mounts = ["ordinary-data:/data"] }, default)).Success
-            && fixture.CreatedContainer?.Network == fixture.Network.Id,
-            "An ordinary container still accepts a named volume and an inspected user network.");
-        Console.WriteLine("Docker Manager ownership checks passed for container mutations, mounts, networks, and volume labels.");
+        Check(!fixture.Calls.Contains(nameof(IDockerEngineService.CreateContainerAsync))
+            && !fixture.Calls.Contains(nameof(IDockerEngineService.CreateVolumeAsync)), "Manager validation called a deployment write.");
+        Console.WriteLine("Docker Manager ownership checks passed for container mutations and resource ownership labels.");
     }
 
     private static void Expect(Action action, string problem) {
@@ -659,7 +645,6 @@ public class CatalogUpdateEngine : DispatchProxy
 {
     public DockerContainerDetailsDto? Container { get; set; }
     public DockerNetworkDetailsDto? Network { get; set; }
-    public DockerContainerCreateRequest? CreatedContainer { get; set; }
     public DockerStatusDto? ReportedStatus { get; set; }
     public DockerImageIdentity? Image { get; set; }
     public IReadOnlyList<DockerImageDto> ListedImages { get; set; } = [];
@@ -682,11 +667,6 @@ public class CatalogUpdateEngine : DispatchProxy
         if (method.Name == nameof(IDockerEngineService.GetNetworkAsync)) return Task.FromResult(Network);
         if (method.Name == nameof(IDockerEngineService.ListVolumesAsync)) return Task.FromResult<IReadOnlyList<DockerVolumeDto>>(
             Volume is { } volume ? [new(volume.Name, volume.Driver, volume.Mountpoint)] : []);
-        if (method.Name == nameof(IDockerEngineService.CreateContainerAsync))
-        {
-            CreatedContainer = (DockerContainerCreateRequest)args![0]!;
-            return Task.FromResult(new DockerOperationResult(true, ""));
-        }
         if (method.Name == nameof(IDockerEngineService.DeleteVolumeAsync)) return Task.FromResult(new DockerOperationResult(true, ""));
         throw new NotSupportedException("Docker writes are outside this fixture.");
     }
