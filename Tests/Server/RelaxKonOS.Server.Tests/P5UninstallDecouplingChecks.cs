@@ -18,6 +18,35 @@ internal static class P5UninstallDecouplingChecks
             DestroyBusinessDataIds: [],
             ConfirmedBusinessDataIds: []);
 
+        var task = cleanInventory.ContinuousTasks.Single();
+        var data = cleanInventory.BusinessData.Single();
+        foreach (var incomplete in new[]
+        {
+            cleanInventory with { HostRevision = " " },
+            cleanInventory with { Components = [.. cleanInventory.Components, cleanInventory.Components[0]] },
+            cleanInventory with { ContinuousTasks = [task, task] },
+            cleanInventory with { BusinessData = [data, data] },
+            cleanInventory with { IndependentExecutors = [] },
+            cleanInventory with { ContinuousTasks = [task with { HasIndependentExecutor = false }] }
+        })
+        {
+            var driver = new StubUninstallDriver(incomplete.HostRevision);
+            var refused = coordinator.BuildPlan(deletePlatformOnly, incomplete);
+            Check(!refused.CanExecute && !(await coordinator.ExecuteAsync(refused, driver)).Succeeded &&
+                driver.ObservedOrder.Count == 0, "Incomplete inventory reached the uninstall driver.");
+        }
+        var destroy = deletePlatformOnly with { DestroyBusinessDataIds = [data.DataId], ConfirmedBusinessDataIds = [data.DataId] };
+        Check(!coordinator.BuildPlan(destroy, cleanInventory with
+        {
+            BusinessData = [data with { ExpectedRevision = "", CurrentRevision = "" }]
+        }).CanExecute, "Two missing revisions cannot establish business data identity.");
+        var linked = cleanInventory with
+        {
+            Components = [cleanInventory.Components[0] with { SharedDependents = ["nginx"] }, cleanInventory.Components[1]]
+        };
+        Check(!coordinator.BuildPlan(deletePlatformOnly with { RemoveComponents = ["smb", "nginx"] }, linked).CanExecute &&
+            coordinator.BuildPlan(deletePlatformOnly with { RemoveComponents = ["nginx", "smb"] }, linked).CanExecute,
+            "Remove shared dependents first, so a later failure cannot leave them without their provider.");
         var cleanPlan = coordinator.BuildPlan(deletePlatformOnly, cleanInventory);
         Check(cleanPlan.CanExecute, "Clean decoupled plan should be executable.");
         Check(cleanPlan.Selection.RemoveComponents.Count == 0, "Clearing platform data must not implicitly select components.");

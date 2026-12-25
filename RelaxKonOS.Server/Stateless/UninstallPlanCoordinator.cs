@@ -125,6 +125,16 @@ public sealed class UninstallPlanCoordinator
         var taskDispositions = new List<UninstallTaskDispositionEntry>();
 
         var executorIds = inventory.IndependentExecutors.Select(e => e.ExecutorId).ToHashSet(StringComparer.Ordinal);
+        var componentIds = inventory.Components.Select(c => c.ComponentId).ToHashSet(StringComparer.Ordinal);
+        var dataIds = inventory.BusinessData.Select(d => d.DataId).ToHashSet(StringComparer.Ordinal);
+        var taskIds = inventory.ContinuousTasks.Select(t => t.TaskId).ToHashSet(StringComparer.Ordinal);
+        if (string.IsNullOrWhiteSpace(inventory.HostRevision) ||
+            executorIds.Count != inventory.IndependentExecutors.Count || taskIds.Count != inventory.ContinuousTasks.Count ||
+            componentIds.Count != inventory.Components.Count || dataIds.Count != inventory.BusinessData.Count ||
+            executorIds.Concat(componentIds).Concat(dataIds).Concat(taskIds).Any(string.IsNullOrWhiteSpace))
+            blockers.Add(new("uninstall.blocked.inventory_incomplete", UninstallBlockerCategory.PlatformDataSafety,
+                "inventory", "The host revision or resource identities are missing or ambiguous.",
+                "Refresh the authoritative inventory before selecting targets."));
         foreach (var id in selectedExecutors.Where(id => !executorIds.Contains(id)))
             blockers.Add(new("uninstall.blocked.executor_unknown", UninstallBlockerCategory.PlatformBinaryDependency,
                 id, "The selected executor is not in this inventory.", "Refresh the inventory and review the executor."));
@@ -141,7 +151,9 @@ public sealed class UninstallPlanCoordinator
         foreach (var task in inventory.ContinuousTasks)
         {
             var executorRemoved = selectedExecutors.Contains(task.ExecutorId);
-            var blockedByPlatform = selection.RemovePlatformBinaries && (task.DependsOnPlatformBinaries || task.DependsOnPlatformHelperOrEnv);
+            var blockedByPlatform = selection.RemovePlatformBinaries &&
+                (task.DependsOnPlatformBinaries || task.DependsOnPlatformHelperOrEnv ||
+                 !task.HasIndependentExecutor || !executorIds.Contains(task.ExecutorId));
 
             if (blockedByPlatform)
             {
@@ -149,11 +161,11 @@ public sealed class UninstallPlanCoordinator
                     Code: "uninstall.blocked.retained_task_depends_on_platform",
                     Category: UninstallBlockerCategory.PlatformBinaryDependency,
                     ResourceId: task.TaskId,
-                    Reason: $"Retained continuous task '{task.TaskId}' still depends on platform binaries, Helper, env files, or service account.",
+                    Reason: $"Retained continuous task '{task.TaskId}' does not have a verified executor independent of the platform.",
                     Remediation: "Hand off the task to an independent executor or revoke/pause its schedule before removing platform binaries."));
                 taskDispositions.Add(new UninstallTaskDispositionEntry(
                     task.TaskId, task.ExecutorId, TaskHandoffDisposition.Blocked,
-                    "Task depends on platform binaries or Helper."));
+                    "Task independence has not been established."));
             }
             else if (executorRemoved && task.SecurityConstraintEnforced)
             {
@@ -311,8 +323,7 @@ public sealed class UninstallPlanCoordinator
                 : "None"));
 
         // 5. Third-party components (strictly explicit — never implicitly selected!).
-        var knownComponentMap = inventory.Components.ToDictionary(c => c.ComponentId, StringComparer.Ordinal);
-        foreach (var unknownId in selectedComponents.Where(id => !knownComponentMap.ContainsKey(id)))
+        foreach (var unknownId in selectedComponents.Where(id => !componentIds.Contains(id)))
         {
             blockers.Add(new UninstallBlocker(
                 Code: "uninstall.blocked.component_unknown_origin",
@@ -351,8 +362,11 @@ public sealed class UninstallPlanCoordinator
                         Remediation: "Uninstall externally managed software with native host tools."));
                 }
 
+                // A dependent scheduled later still needs this component if its own removal fails.
+                var preceding = selection.RemoveComponents.TakeWhile(id => id != component.ComponentId)
+                    .ToHashSet(StringComparer.Ordinal);
                 var unhandledDependents = component.SharedDependents
-                    .Where(dep => !selectedComponents.Contains(dep))
+                    .Where(dep => !preceding.Contains(dep))
                     .ToArray();
                 if (unhandledDependents.Length > 0)
                 {
@@ -362,7 +376,7 @@ public sealed class UninstallPlanCoordinator
                         Category: UninstallBlockerCategory.ComponentSafety,
                         ResourceId: component.ComponentId,
                         Reason: $"Component '{component.ComponentId}' still has unhandled shared dependents: {string.Join(", ", unhandledDependents)}.",
-                        Remediation: "Detach or explicitly remove shared dependents before uninstalling this component."));
+                        Remediation: "Detach shared dependents or select them for removal ahead of this component."));
                 }
             }
 
@@ -383,8 +397,7 @@ public sealed class UninstallPlanCoordinator
         }
 
         // 6. Business data destruction (strictly explicit + per-item confirmation).
-        var knownDataMap = inventory.BusinessData.ToDictionary(d => d.DataId, StringComparer.Ordinal);
-        foreach (var unknownDataId in selectedBusinessData.Where(id => !knownDataMap.ContainsKey(id)))
+        foreach (var unknownDataId in selectedBusinessData.Where(id => !dataIds.Contains(id)))
         {
             blockers.Add(new UninstallBlocker(
                 Code: "uninstall.blocked.business_data_target_drift",
@@ -423,7 +436,8 @@ public sealed class UninstallPlanCoordinator
                         Remediation: "Release all active site, service, or certificate references before destroying this data."));
                 }
 
-                if (!string.Equals(data.ExpectedRevision, data.CurrentRevision, StringComparison.Ordinal))
+                if (string.IsNullOrWhiteSpace(data.ExpectedRevision) ||
+                    !string.Equals(data.ExpectedRevision, data.CurrentRevision, StringComparison.Ordinal))
                 {
                     dataBlocked = true;
                     blockers.Add(new UninstallBlocker(
