@@ -33,6 +33,12 @@ internal sealed class ServerDockerResourcesCapability(AppId appId, IAppPermissio
         string[] required = files
             ? [CoreAppPermissions.ServerDockerRead, CoreAppPermissions.ServerDockerManage, CoreAppPermissions.ServerFilesRead]
             : [CoreAppPermissions.ServerDockerRead, CoreAppPermissions.ServerDockerManage];
+        return await WithPermissionsAsync(action, ct, required, deployment);
+    }
+
+    private async Task<T> WithPermissionsAsync<T>(Func<Task<T>> action, CancellationToken ct, string[] required,
+        ApplyReviewedCompose? deployment = null)
+    {
         var revisions = required.Select(permission => permissions.GetRevision(appId, permission)).ToArray();
         void CheckAccess()
         {
@@ -91,10 +97,11 @@ internal sealed class ServerDockerResourcesCapability(AppId appId, IAppPermissio
 
     private async Task ChangeMirrorAsync(Func<Task> change, CancellationToken cancellationToken)
     {
-        cancellationToken.ThrowIfCancellationRequested();
-        EnsureAccess(CoreAppPermissions.ServerDockerManage);
-        await change();
-        EnsureAccess(CoreAppPermissions.ServerDockerManage);
+        await WithDockerAccessAsync(async () =>
+        {
+            await change();
+            return true;
+        }, cancellationToken, files: false);
     }
 
     public Task<DockerStatusDto> GetStatusAsync(CancellationToken cancellationToken) =>
@@ -239,14 +246,13 @@ internal sealed class ServerDockerResourcesCapability(AppId appId, IAppPermissio
     private Task<T> ReadAsync<T>(Func<CancellationToken, Task<T>> read, CancellationToken cancellationToken) =>
         ExecuteAsync(() => read(cancellationToken), CoreAppPermissions.ServerDockerRead, cancellationToken);
 
-    private async Task<T> ExecuteAsync<T>(Func<Task<T>> execute, string permission, CancellationToken cancellationToken)
-    {
-        cancellationToken.ThrowIfCancellationRequested();
-        EnsureAccess(permission);
-        var result = await execute();
-        EnsureAccess(permission);
-        return result;
-    }
+    private Task<T> ExecuteAsync<T>(Func<Task<T>> execute, string permission, CancellationToken cancellationToken) =>
+        permission switch
+        {
+            CoreAppPermissions.ServerDockerRead => WithPermissionsAsync(execute, cancellationToken, [permission]),
+            CoreAppPermissions.ServerDockerManage => WithDockerAccessAsync(execute, cancellationToken, files: false),
+            _ => throw new UnauthorizedAccessException()
+        };
 
     private void EnsureAccess(string permission)
     {

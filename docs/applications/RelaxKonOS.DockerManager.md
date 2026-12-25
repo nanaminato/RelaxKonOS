@@ -2,6 +2,8 @@
 
 ## 原生清单与 Compose 评审
 
+桌面 Docker 能力在调用前固定所需授权的修订，返回前再次核对连接、会话、授权和修订。只读调用只需要读取权，变更和管理回执需要读取与管理两项授权，Compose 选源、评审与发布另需文件读取权。期间撤权再授权也会拒绝把旧结果交给应用。已经派发的变更可能仍在服务端完成，应查询原回执或重新读取当前状态，不能据此重发。
+
 Docker 管理模块启用时，`GET /api/v1.0/docker/inventory` 使用当前主机 Docker CLI 选定的本机端点。Linux 支持 `unix:///var/run/docker.sock`，Windows 支持 `npipe:////./pipe/docker_engine`。远程上下文、未知引擎和主机权限不足时拒绝提供清单。每次读取在同一连接上核对引擎 ID，返回前再核对会话与端点。资源或项目覆盖不全时保留可信子集，禁止推断其余资源已删除。
 
 在 `/api/v1.0/docker/compose` 下，`POST /source` 绑定用户显式选择的文件，`POST /review` 以捕获的原始字节生成评审，`POST /apply` 要求同一项目修订、评审和操作级提权，`GET /operations/{operationId}` 查询回执。部署需要 SQLite 日志。管理员须配置 `DockerCompose:ReviewedExecutablePath` 为受保护的独立 Compose 可执行文件绝对路径，并通过 `DockerCompose:ReviewedExecutableSha256` 指定已独立核实的摘要。缺少固定版本或摘要不匹配时禁止渲染和发布，不搜索 PATH。内联草稿仅用于新建或更新归属明确的本地项目。外部项目须独立选源。

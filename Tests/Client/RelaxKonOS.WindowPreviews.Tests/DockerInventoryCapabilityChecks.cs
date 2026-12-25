@@ -134,17 +134,33 @@ internal static class DockerInventoryCapabilityChecks
         transport.BeforeResponse = () => grants.FilesRevision++;
         await RejectAsync<UnauthorizedAccessException>(() => capability.ReviewComposeSourceAsync(review));
         Check(transport.Requests == 13, "A changed permission revision was retried.");
+        grants.Granted = false;
+        await RejectAsync<UnauthorizedAccessException>(() => capability.ApplyEngineActionAsync(DockerEngineAction.Restart, true));
+        await RejectAsync<UnauthorizedAccessException>(() => mirrors.SelectAsync(null));
+        await RejectAsync<UnauthorizedAccessException>(() => capability.ApplyContainerChangeAsync(commit));
+        Check(transport.Requests == 13, "A management grant alone must not bypass the observation grant.");
+        grants.Granted = true;
+
+        // Regrant before response still invalidates the earlier operation.
+        transport.BeforeResponse = () => grants.ReadRevision++;
+        await RejectAsync<UnauthorizedAccessException>(() => capability.GetStatusAsync());
+        await RejectAsync<UnauthorizedAccessException>(() => capability.ApplyContainerChangeAsync(commit));
+        transport.BeforeResponse = () => grants.ManageRevision++;
+        await RejectAsync<UnauthorizedAccessException>(() => capability.ApplyEngineActionAsync(DockerEngineAction.Restart, true));
+        await RejectAsync<UnauthorizedAccessException>(() => mirrors.SelectAsync(customMirror.Id));
+        Check(transport.Requests == 17, "A stale Docker operation was retried.");
+        Check((await capability.GetStatusAsync()).IsAvailable, "Changing manage permission invalidated a read-only request.");
         transport.BeforeResponse = () => session.ServiceId = "https://replacement.invalid";
         await RejectAsync<InvalidOperationException>(() => capability.ObserveInventoryAsync());
         await RejectAsync<InvalidOperationException>(() => capability.GetStatusAsync());
         await RejectAsync<InvalidOperationException>(() => capability.ApplyContainerChangeAsync(commit));
         await RejectAsync<InvalidOperationException>(() => mirrors.SelectAsync(null));
         await mirrorModel.SelectCommand.ExecuteAsync(mirrorModel.Mirrors.Single(item => item.IsDefault));
-        Check(transport.Requests == 14 && customMirror.IsSelected && !mirrorModel.IsLoading
+        Check(transport.Requests == 19 && customMirror.IsSelected && !mirrorModel.IsLoading
             && mirrorModel.StatusText.StartsWith("docker.mirrors.select_failed", StringComparison.Ordinal),
             "A stale mirror workspace contacted the replacement server or lost its observed selection.");
         await proxyModel.LoadAsync();
-        Check(transport.Requests == 14 && proxyModel.HasProblem && !proxyModel.HasDesktopProxy
+        Check(transport.Requests == 19 && proxyModel.HasProblem && !proxyModel.HasDesktopProxy
             && proxyModel.DesktopProxyHttp.Length == 0, "A stale proxy workspace retained data or contacted the replacement server.");
         Console.WriteLine("Docker inventory SDK permission checks and connection binding passed.");
     }
@@ -278,12 +294,20 @@ internal static class DockerInventoryCapabilityChecks
         public bool Granted { get; set; }
         public bool Manage { get; set; }
         public bool Files { get; set; }
+        public long ReadRevision { get; set; }
+        public long ManageRevision { get; set; }
         public long FilesRevision { get; set; }
         public bool IsGranted(AppId id, string permission) =>
             id.Value == "relaxkonos.docker" && (permission == AppPermissions.ServerDockerRead && Granted
                 || permission == AppPermissions.ServerDockerManage && Manage
                 || permission == AppPermissions.ServerFilesRead && Files);
-        public long GetRevision(AppId id, string permission) => permission == AppPermissions.ServerFilesRead ? FilesRevision : 0;
+        public long GetRevision(AppId id, string permission) => permission switch
+        {
+            AppPermissions.ServerFilesRead => FilesRevision,
+            AppPermissions.ServerDockerRead => ReadRevision,
+            AppPermissions.ServerDockerManage => ManageRevision,
+            _ => throw new InvalidOperationException()
+        };
         public AppPermissionStatus GetUserDecision(AppId id, string permission) => AppPermissionStatus.Undecided;
         public AppPermissionStatus GetStatus(AppId id, string permission) =>
             IsGranted(id, permission) ? AppPermissionStatus.Granted : AppPermissionStatus.Denied;
