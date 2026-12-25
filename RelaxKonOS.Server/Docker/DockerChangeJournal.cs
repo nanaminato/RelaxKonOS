@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.DataProtection;
 using Microsoft.Data.Sqlite;
 using RelaxKonOS.Protocol.Docker;
 using RelaxKonOS.Server.Storage;
+using RelaxKonOS.Server.Storage.Sqlite;
 
 namespace RelaxKonOS.Server.Docker;
 
@@ -120,6 +121,11 @@ internal sealed class DockerChangeJournal<TChange, TSnapshot>(IConfiguration con
         if (record.Phase == "dispatching" && record.Before is ImageImportSnapshot)
             guard = "WHERE NOT EXISTS (SELECT 1 FROM docker_image_pull_operations WHERE pending=1) " +
                 "AND NOT EXISTS (SELECT 1 FROM docker_image_operations WHERE pending=1 AND target_hash=$target)";
+        // Reserve the daemon and any reviewed resource in mutually exclusive SQLite statements.
+        // The lock persists across Core restarts while the result remains uncertain.
+        if (record.Phase == "dispatching")
+            guard += (guard.Length == 0 ? "WHERE " : " AND ") +
+                (TSnapshot.Kind == "engine" ? PurgeSafety.NoPendingResources : PurgeSafety.NoPendingEngine);
         command.CommandText = record.Phase == "dispatching"
             ? $"""
               INSERT INTO {Table}(operation_id,owner_hash,target_hash,pending,protected_record)

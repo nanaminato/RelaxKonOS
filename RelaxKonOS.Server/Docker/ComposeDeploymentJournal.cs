@@ -5,6 +5,7 @@ using Microsoft.Data.Sqlite;
 using RelaxKonOS.Protocol.Docker;
 using RelaxKonOS.Server.Observations;
 using RelaxKonOS.Server.Storage;
+using RelaxKonOS.Server.Storage.Sqlite;
 
 namespace RelaxKonOS.Server.Docker;
 
@@ -135,9 +136,10 @@ internal sealed class ComposeDeploymentJournal(IConfiguration config, IHostEnvir
         using var db = Open(true);
         using var command = db.CreateCommand();
         command.CommandText = generation == 0
-            ? """
+            ? $"""
               INSERT INTO docker_compose_operations(operation_id,owner_hash,engine_hash,request_hash,pending,generation,protected_record)
-              VALUES ($id,$owner,$engine,$request,$pending,$generation,$record) ON CONFLICT DO NOTHING
+              SELECT $id,$owner,$engine,$request,$pending,$generation,$record
+              WHERE {PurgeSafety.NoPendingEngine} ON CONFLICT DO NOTHING
               """
             : """
               UPDATE docker_compose_operations SET pending=$pending, generation=$generation, protected_record=$record
