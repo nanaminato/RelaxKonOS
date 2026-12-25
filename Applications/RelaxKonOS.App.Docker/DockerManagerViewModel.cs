@@ -977,11 +977,36 @@ public sealed partial class DockerManagerViewModel(IServerDockerResources resour
     private bool CanDeleteImage => SelectedImage is not null && !IsLoading && !InventoryRefreshFailed;
     partial void OnSelectedImageChanged(DockerImageDto? value) => DeleteImageCommand.NotifyCanExecuteChanged();
 
-    internal Task<bool> TryCreateNetworkAsync(string name, string driver) =>
-        SubmitResourceAsync(text.Format("docker.operation.create_network", name),
-            () => resources.CreateNetworkAsync(new DockerNetworkCreateRequest(name, driver)),
+    internal async Task<bool> TryCreateNetworkAsync(string name, string driver, Func<string, Task<bool>> confirm)
+    {
+        if (IsLoading || !await EnsureDockerAvailableAsync()) return false;
+        var change = new DockerNetworkCreateRequest(name, driver);
+        var title = text.Format("docker.operation.create_network", name);
+        DockerChangeReview<DockerNetworkCreateRequest> review;
+        try
+        {
+            review = await resources.ReviewNetworkCreationAsync(change);
+            if (IsLoading || review.Change != change || review.Revision is not { Length: 64 }) return false;
+            var message = title + "\n" + text.Get("docker.network.driver") + " · " + driver
+                + "\n" + text.Format("docker.container.review", review.Revision[..12], review.OperationId);
+            if (!await confirm(message))
+            {
+                StatusText = default;
+                return false;
+            }
+        }
+        catch (Exception error)
+        {
+            StatusText = text.Ref("docker.status.failed", error.Message);
+            return false;
+        }
+        return await SubmitResourceAsync(title,
+            () => CommitReviewedAsync(() => resources.ApplyNetworkCreationAsync(new(review, true)),
+                () => resources.GetNetworkCreationOperationAsync(review.OperationId)),
             result => result.Success ? text.Ref("docker.network.created", name)
                 : text.Ref("docker.network.create_failed", ProblemText(result.ProblemCode)));
+    }
+
     [RelayCommand(CanExecute = nameof(CanDeleteNetwork))] private async Task DeleteNetworkAsync()
     {
         var network = SelectedNetwork;

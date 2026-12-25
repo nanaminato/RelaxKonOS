@@ -463,9 +463,23 @@ public class DockerSubmissionStub : DispatchProxy
         var result = await RenameResult.Task;
         return new(id, result.Success ? "verified" : "refused", result.Success, result.ProblemCode);
     }
+    private async Task<DockerChangeReceipt> FinishNetworkCreationAsync(DockerChangeCommit<DockerNetworkCreateRequest> commit)
+    {
+        if (!commit.Confirmed || commit.Review != CreationProof) throw new InvalidOperationException("Unapproved creation.");
+        ResourceRequests.Add(commit.Review.Change);
+        var result = await ResourceResult.Task;
+        return new(commit.Review.OperationId, result.Success ? "verified" : "refused", result.Success, result.ProblemCode);
+    }
+    public DockerChangeReview<DockerNetworkCreateRequest>? CreationProof;
     protected override object? Invoke(MethodInfo? method, object?[]? args)
     {
-        if (method!.Name == "ListStacksAsync") return Task.FromResult(Stacks);
+        if (method!.Name == "ReviewNetworkCreationAsync")
+            return Task.FromResult(CreationProof = new DockerChangeReview<DockerNetworkCreateRequest>(
+                Guid.NewGuid(), (DockerNetworkCreateRequest)args![0]!, new string('B', 64),
+                DateTimeOffset.UtcNow.AddMinutes(5).ToUnixTimeSeconds(), new string('C', 64)));
+        if (method.Name == "ApplyNetworkCreationAsync")
+            return FinishNetworkCreationAsync((DockerChangeCommit<DockerNetworkCreateRequest>)args![0]!);
+        if (method.Name == "ListStacksAsync") return Task.FromResult(Stacks);
         if (method.Name == "ReviewStackActionAsync")
             return Task.FromResult(new DockerStackActionReview((string)args![0]!,
                 DockerStackActionRoutes.Segment((DockerStackOperationKind)args[1]!), new string('A', 64), 2, 1, 0, new string('B', 75)));
@@ -555,7 +569,7 @@ public class DockerSubmissionStub : DispatchProxy
         }
         if (method.Name == "GetContainerLogsAsync") return Logs.Task;
         if (method.Name == "GetContainerStatsAsync") return Stats.Task;
-        if (method.Name is "PullImageAsync" or "CreateNetworkAsync" or "CreateVolumeAsync")
+        if (method.Name is "PullImageAsync" or "CreateVolumeAsync")
         {
             ResourceRequests.Add(args![0]!);
             return ResourceResult.Task;

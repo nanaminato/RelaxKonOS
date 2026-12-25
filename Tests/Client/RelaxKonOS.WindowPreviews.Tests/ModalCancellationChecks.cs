@@ -892,8 +892,27 @@ internal static class ModalCancellationChecks
                 "A single available driver is shown as text.");
             input.Text = "  demo  ";
             Dispatcher.UIThread.RunJobs();
+            void NetworkDecision(bool allow, int submitted)
+            {
+                Check(SpinWait.SpinUntil(() => { Dispatcher.UIThread.RunJobs(); return manager.Windows.Count == 3; }, 2000)
+                    && stub.ResourceRequests.Count == submitted, "Creation must wait for a reviewed network confirmation.");
+                var confirmation = (ConfirmDialogViewModel)((Control)manager.Windows.Last().View.Content!).DataContext!;
+                if (allow) confirmation.YesCommand.Execute(null); else confirmation.NoCommand.Execute(null);
+                Check(SpinWait.SpinUntil(() =>
+                {
+                    Dispatcher.UIThread.RunJobs();
+                    return manager.Windows.Count == 2 && (allow ? stub.ResourceRequests.Count == submitted + 1 : submit.IsEnabled);
+                }, 2000), "Network decision did not return to the editor.");
+            }
+            if (kind == "network")
+            {
+                submit.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                NetworkDecision(false, 0);
+                Check(input.Text == "  demo  " && stub.ResourceRequests.Count == 0, "Cancelled creation discarded the draft or wrote the network.");
+            }
             submit.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             submit.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            if (kind == "network") NetworkDecision(true, 0);
             manager.Close(window);
             Check(!input.IsEnabled && !result.IsCompleted && feedback.IsVisible && stub.ResourceRequests.Count == 1,
                 "Pending request remains visible and ignores duplicate submission and close.");
@@ -908,7 +927,13 @@ internal static class ModalCancellationChecks
                 && !result.IsCompleted && input.Text == "  demo  " && feedback.Text == vm.StatusText.Resolve(),
                 "Failure preserves the input and exposes the reason.");
             stub.ResourceResult = new();
+            var priorProof = stub.CreationProof;
             submit.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            if (kind == "network")
+            {
+                NetworkDecision(true, 1);
+                Check(stub.CreationProof != priorProof, "A new attempt must acquire a new creation review.");
+            }
             stub.ResourceResult.SetResult(new(true, ""));
             Check(WaitForDialogClosed(manager, result)
                 && stub.ResourceRequests.Count == 2 && stub.ResourceRequests[0].Equals(stub.ResourceRequests[1]),

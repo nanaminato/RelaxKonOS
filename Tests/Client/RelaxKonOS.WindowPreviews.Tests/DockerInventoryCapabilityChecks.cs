@@ -41,6 +41,11 @@ internal static class DockerInventoryCapabilityChecks
             "The captured connection did not return Docker status.");
         await RejectAsync<UnauthorizedAccessException>(() => capability.ApplyContainerChangeAsync(commit));
         var network = new DockerNetworkRemoval(new string('b', 64), "standalone", "bridge", "local");
+        var create = new DockerNetworkCreateRequest("sample", "bridge");
+        await RejectAsync<UnauthorizedAccessException>(() => capability.ReviewNetworkCreationAsync(create));
+        await RejectAsync<UnauthorizedAccessException>(() => capability.ApplyNetworkCreationAsync(new(
+            new(Guid.NewGuid(), create, commit.Review.Revision, commit.Review.ExpiresAt, commit.Review.ReviewId), true)));
+        await RejectAsync<UnauthorizedAccessException>(() => capability.GetNetworkCreationOperationAsync(Guid.NewGuid()));
         await RejectAsync<UnauthorizedAccessException>(() => capability.ReviewNetworkRemovalAsync(network));
         await RejectAsync<UnauthorizedAccessException>(() => capability.ApplyNetworkRemovalAsync(new(
             new(Guid.NewGuid(), network, commit.Review.Revision, commit.Review.ExpiresAt, commit.Review.ReviewId), true)));
