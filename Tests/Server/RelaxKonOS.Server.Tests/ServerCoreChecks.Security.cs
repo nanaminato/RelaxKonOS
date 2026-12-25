@@ -108,13 +108,10 @@ internal static async Task VerifyPrivilegedOperationProtocolAsync()
         "Native-service facade did not preserve its allowlisted structured request.");
 
     await using var firewallExecution = new CollectibleFirewallExecution(new(HostPlatformKind.Linux,
-            new FirewallHostOperations(transport), new FirewallExecutionLog(NullLogger.Instance)));
-        var firewall = firewallExecution.Module.Firewall;
-    TestAssert.Assert((await firewall.SetEnabledAsync(true, CancellationToken.None)).Success,
-        "Firewall operation was not accepted by the transport facade.");
-    TestAssert.Assert(transport.LastRequest?.Operation == PrivilegedOperationKind.FirewallUfwSetEnabled
-        && transport.LastRequest.FirewallEnabled == true,
-        "Firewall facade did not preserve its closed enabled-state request.");
+        new FirewallHostOperations(transport)));
+    await firewallExecution.Module.ObserveUfwAsync(default);
+    TestAssert.Assert(transport.LastRequest is { Operation: PrivilegedOperationKind.FirewallUfwStatus, FirewallNumberedStatus: false },
+        "Firewall observation did not preserve the read-only UFW request.");
 }
 
 internal static void VerifyLinuxSystemAuthenticationProvider()

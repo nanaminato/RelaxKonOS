@@ -343,8 +343,7 @@ public static partial class PrivilegedOperationExecutor
                 : request.ReadCount is not null)
             return Fail(64, PrivilegedProblemCode.InvalidRequest, "invalid file read range");
 
-        if (request.Operation is >= PrivilegedOperationKind.FirewallWindowsStatus and <= PrivilegedOperationKind.FirewallWindowsDeleteRule
-            or PrivilegedOperationKind.FirewallObserveWindowsRules)
+        if (request.Operation == PrivilegedOperationKind.FirewallObserveWindowsRules)
             return OperatingSystem.IsWindows() ? WindowsFirewallOperations.Execute(request)
                 : Fail(64, PrivilegedProblemCode.UnsupportedOperation, "Windows firewall is unavailable");
 
@@ -441,12 +440,11 @@ public static partial class PrivilegedOperationExecutor
                 PrivilegedOperationKind.DockerEngineInstall => await InstallDockerEngineAsync(),
                 PrivilegedOperationKind.DockerEngineConfigureProxy => await ConfigureDockerEngineProxyAsync(request.DockerProxy),
                 PrivilegedOperationKind.DockerEngineServiceAction => await ApplyDockerEngineServiceActionAsync(request.DockerServiceAction),
-                PrivilegedOperationKind.FirewallUfwStatus => await ReadFirewallStatusAsync(request.FirewallNumberedStatus == true),
-                PrivilegedOperationKind.FirewallUfwSetEnabled => await SetFirewallEnabledAsync(request.FirewallEnabled),
-                PrivilegedOperationKind.FirewallUfwSetDefaults => await SetFirewallDefaultsAsync(request.FirewallIncomingPolicy, request.FirewallOutgoingPolicy),
-                PrivilegedOperationKind.FirewallUfwCreateRule => await CreateFirewallRuleAsync(request),
-                PrivilegedOperationKind.FirewallUfwReplaceRule => await ReplaceFirewallRuleAsync(request),
-                PrivilegedOperationKind.FirewallUfwDeleteRule => await DeleteFirewallRuleAsync(request.FirewallRuleNumber, request.FirewallCompanionRuleNumber),
+                PrivilegedOperationKind.FirewallUfwStatus => request == new PrivilegedOperationRequest(request.Operation,
+                    OperationId: request.OperationId, Correlation: request.Correlation, Version: request.Version,
+                    FirewallNumberedStatus: request.FirewallNumberedStatus)
+                    ? await ReadFirewallStatusAsync(request.FirewallNumberedStatus == true)
+                    : Fail(64, PrivilegedProblemCode.InvalidRequest, "invalid UFW observation"),
                 PrivilegedOperationKind.SmbDetect => await DetectSmbAsync(),
                 PrivilegedOperationKind.SmbPackageInstall => await InstallSambaPackageAsync(),
                 PrivilegedOperationKind.SmbServiceAction => await ApplySmbServiceActionAsync(request.SmbServiceAction),

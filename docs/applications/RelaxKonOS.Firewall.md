@@ -2,7 +2,7 @@
 
 > 状态：**原生读取和评审已接入，真实条件写入待接入**。
 
-Firewall 已接入官方模块 `relaxkonos.firewall`，默认启用。受控 Server 配置设置 `Modules:Firewall:Enabled=false` 并重启后，`IHostFirewallService`、`/api/v1.0/firewall/*` 路由与 `server.firewall` 能力一并消失，桌面端因此在这台 Server 上阻止打开该应用。该开关不移除发布包中的代码，也不会卸载、停用或回滚宿主防火墙的现有规则与策略；需要修改宿主防火墙时必须使用应用内的显式操作与提权流程。详见[模块设计实施记录](../architecture/RelaxKonOS.ModulesAndExtensions.Design.md#firewall-与-system-performance-迁移2026-10-28)。
+Firewall 已接入官方模块 `relaxkonos.firewall`，默认启用。受控 Server 配置设置 `Modules:Firewall:Enabled=false` 并重启后，`IUfwObservation`、`IWindowsFirewallObservation`、`/api/v1.0/firewall/*` 路由与 `server.firewall` 能力一并消失，桌面端因此在这台 Server 上阻止打开该应用。该开关不移除发布包中的代码，也不会卸载、停用或回滚宿主防火墙的现有规则与策略；需要修改宿主防火墙时必须使用应用内的显式操作与提权流程。详见[模块设计实施记录](../architecture/RelaxKonOS.ModulesAndExtensions.Design.md#firewall-与-system-performance-迁移2026-10-28)。
 
 ## P3-02 原生观察
 
@@ -13,6 +13,10 @@ Linux 执行模块的 [IUfwObservation](../../Shared/RelaxKonOS.ServerModule.Fir
 Windows 从 IWindowsFirewallObservation 经 WindowsObserveRules 端口发出固定的 FirewallObserveWindowsRules 请求。Helper [本机 CIM 读取器](../../RelaxKonOS.PrivilegedHelper/WindowsFirewallObservation.cs) 仅访问本机 root/StandardCimv2 的预定义表。读取规则与配置文件的策略值，按 InstanceID 关联应用、服务、端口、地址、接口及接口类型。显示名仅作展示，控制字符导致该字段缺失。同名规则逐条保留。原生 ID 重复时不关联过滤条件，单表重复匹配也不任选一条。返回的 ReadFilters 标识成功读取的表，过滤条件为 null 时不能推断为不受限制。策略来源字段按提供程序原值保留，不能据此断言本地规则一定生效或可修改。
 
 此操作仅供内部证据采集。单表上限 16384 条，原生响应编码前不超过 8 MiB。规则主表失败时报告不可用，其他表不可读时保留规则并标注缺口。宿主不接受附加写入字段，模块拒绝重复字段、缺字段或来源标志矛盾的响应。涉及 Helper、Core 及共享契约，后续设备验证须部署匹配构建，单独更新执行模块不能覆盖这条链路。
+
+### 模块与 Helper
+
+模块直接实现 Linux 和 Windows 原生快照读取，Core 仅提供两个观察指令。UFW 的编号只供显示和变更检测。旧的 COM 清单、规则合并投影、按序号编辑与策略直写均已移除。缺少权限、过滤器不完整、读取期间发生变化和停用状态分别按原生证据报告。任何观察结果都不会直接触发写入。升级时须同步发布共享协议、Core、Helper 和执行模块。
 
 ### 生产 HTTP 与 SDK
 

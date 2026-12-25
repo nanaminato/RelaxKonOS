@@ -1,20 +1,10 @@
 using System.Net;
 using System.Net.Sockets;
-using RelaxKonOS.Protocol.Privileged;
 
 namespace RelaxKonOS.Protocol.Firewall;
 
 public static class WindowsFirewallValidation
 {
-    public static bool IsPolicy(FirewallDefaultPolicy? value) => value is FirewallDefaultPolicy.Allow or FirewallDefaultPolicy.Deny;
-    public static bool IsRule(PrivilegedOperationRequest request) =>
-        request.FirewallRuleAction is FirewallRuleAction.Allow or FirewallRuleAction.Deny
-        && request.FirewallRuleDirection is FirewallRuleDirection.In or FirewallRuleDirection.Out
-        && request.FirewallRuleProtocol is FirewallRuleProtocol.Tcp or FirewallRuleProtocol.Udp or FirewallRuleProtocol.Any
-        && IsAddress(request.FirewallSource) && IsAddress(request.FirewallDestination)
-        && IsPort(request.FirewallPort)
-        && (request.FirewallRuleProtocol != FirewallRuleProtocol.Any || request.FirewallPort == "any");
-
     public static bool IsAddress(string? value)
     {
         if (value == "any") return true;

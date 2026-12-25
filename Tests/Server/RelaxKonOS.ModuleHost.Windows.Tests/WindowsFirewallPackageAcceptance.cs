@@ -60,11 +60,9 @@ internal static class WindowsFirewallPackageAcceptance
                 var modules = RelaxKonOS.Server.Startup.ServerModules.CreateManaged(new HashSet<string> { moduleId }, installed);
                 modules.ConfigureServices(builder, ServerModuleContext.Create(builder.Configuration, builder.Environment, "memory"));
                 await using var app = builder.Build();
-                var service = app.Services.GetRequiredService<IHostFirewallService>();
-                if (await service.GetStatusAsync(default) is not { IsAvailable: true, Backend: "windows-defender" })
-                    throw new InvalidOperationException("The native Windows Firewall backend did not return status.");
-                var rules = await service.ListRulesAsync(default);
-                Console.WriteLine($"Firewall {version} authenticated IPC read succeeded ({rules.Count} managed rules).");
+                var service = app.Services.GetRequiredService<IWindowsFirewallObservation>();
+                var snapshot = await service.ObserveWindowsAsync(default);
+                Console.WriteLine($"Firewall {version} authenticated IPC read succeeded ({snapshot.Rules.Length} native rules).");
             }
         }
         finally { Directory.Delete(root, recursive: true); }

@@ -337,7 +337,6 @@ Compose 编排的**每个变更都是持久操作，不是同步结果**（`comp
 
 | 方法 | 相对路径 | 契约 |
 | --- | --- | --- |
-| GET | `/status` | 后端可用性与启用状态 |
 | GET | `/rules` | FirewallRuleSet，含覆盖范围、资源引用、集合修订和创建决策 |
 | GET | `/policy` | FirewallPolicyObservation，含配置列表、独立修订和评审资格 |
 | POST | `/rules/preview`、`/policy/preview` | FirewallRuleChange 或 FirewallPolicyIntent，返回影响、阻断项及可用时的短期评审凭据 |
@@ -772,7 +771,7 @@ RemoteTerminal 的 PTY 流传输**已在 Protocol 契约内**，走 SignalR Hub 
 
 * 业务代码直接调用 HTTP / WebSocket（必须经 Protocol 契约）
 
-* 把 Server 端 OS 抽象（`IIdentityProvider`、`ISystemMetricsProvider`、`IDockerEngineService`、`IHostFirewallService`、`IHostGitCli`、`ITunnelService`、`IWebServerManager`、`IFileService`、`IProcessGuardianService` 等）放进 Protocol
+* 把 Server 端 OS 抽象（`IIdentityProvider`、`ISystemMetricsProvider`、`IDockerEngineService`、`IUfwObservation`、`IWindowsFirewallObservation`、`IHostGitCli`、`ITunnelService`、`IWebServerManager`、`IFileService`、`IProcessGuardianService` 等）放进 Protocol
 
 * 在 Protocol 中硬编码宿主机路径、OS 专用配置或安全敏感内容（私钥、ACME account key、凭据明文）
 

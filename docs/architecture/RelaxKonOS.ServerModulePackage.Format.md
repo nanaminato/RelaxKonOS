@@ -132,7 +132,7 @@ RelaxKonOS.Server modules sign-catalog --payload <合并后的JSON> --policy <�
 
 Proxy 包解包并验证文件摘要后，宿主检查总览、连接快照、订阅解析、排队订阅、Mihomo 发布和 Squid 回执入口的接口和公开构造签名。检查在提交版本目录前完成，无需创建执行器实例。重用或激活暂存版本、回退至历史版本时重新验证文件摘要与执行契约。执行契约不兼容时返回 `module-package-execution-contract`，保留当前选中的版本。
 
-Firewall 包在相同的安装、暂存复用和回退边界校验 `IFirewallExecutionModule` 接口及接收 `FirewallExecutionContext` 的公开构造函数。
+Firewall 包在相同的安装、暂存复用和回退边界校验 `IFirewallExecutionModule` 接口及接收 `FirewallExecutionContext` 的公开构造函数。执行模块直接实现 IUfwObservation 和 IWindowsFirewallObservation，加载时只接收平台和只读宿主端口。共享契约已变更，需同步构建 Core、Helper 与执行包。
 Tailscale 包在这些边界校验 `ITailscaleExecution` 接口及公开无参构造函数。
 Tunnels 包在这些边界校验 `ITunnelExecution` 接口及公开无参构造函数。
 Application Deployments 包在 CLI 打包、安装、已选版本重试、激活、回退和启动时校验公开静态 `PrepareBuildContextAsync` 和 `PruneBuildContexts` 入口。打包时入口不兼容会在写出归档和签名前返回 `module-package-execution-contract`。该执行包无模块依赖，需随目标 Core 契约重新打包并签名。

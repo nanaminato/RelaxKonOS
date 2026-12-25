@@ -218,7 +218,7 @@ internal static class FirewallObservationCapabilityChecks
             ]));
             return new HttpResponseMessage(HttpStatusCode.OK)
             {
-                Content = ArrayResponse ? JsonContent.Create(Array.Empty<FirewallRuleDto>()) :
+                Content = ArrayResponse ? JsonContent.Create(Array.Empty<object>()) :
                     JsonContent.Create(data, options: RelaxKonOsJsonOptions.Default)
             };
         }

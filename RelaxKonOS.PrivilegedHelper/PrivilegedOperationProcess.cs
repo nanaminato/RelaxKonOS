@@ -11,10 +11,6 @@ namespace RelaxKonOS.PrivilegedHelper;
 /// </summary>
 public static partial class PrivilegedOperationExecutor
 {
-    static Task<PrivilegedOperationResult> RunUfwAsync(IReadOnlyList<string> arguments, string failure) => !OperatingSystem.IsLinux() || !File.Exists("/usr/sbin/ufw")
-        ? Task.FromResult(Fail(64, PrivilegedProblemCode.UnsupportedOperation, "ufw is unavailable"))
-        : RunFixedCommandAsync("/usr/sbin/ufw", arguments, TimeSpan.FromSeconds(30), failure);
-
     static async Task<PrivilegedOperationResult> RunAptAsync(IReadOnlyList<string> arguments, TimeSpan timeout, string failure)
     {
         using var deadline = new CancellationTokenSource(timeout);

@@ -6,7 +6,7 @@ using RelaxKonOS.ServerModule.Firewall.Contracts;
 
 namespace RelaxKonOS.ServerModule.Firewall;
 
-internal sealed partial class LinuxUfwFirewallService
+internal sealed class LinuxUfwFirewallService(IFirewallHostOperations transport) : IUfwObservation
 {
     private static readonly Regex Heading = Pattern(@"^To\s+Action\s+From$");
     private static readonly Regex Separator = Pattern(@"^--\s+------\s+----$");
@@ -25,7 +25,7 @@ internal sealed partial class LinuxUfwFirewallService
         async Task<string> Read(bool numbered)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var response = await _transport.ExecuteAsync(new(FirewallHostOperation.UfwStatus,
+            var response = await transport.ExecuteAsync(new(FirewallHostOperation.UfwStatus,
                 FirewallNumberedStatus: numbered), cancellationToken).ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
             if (!response.Success || response.OutputBase64 is not { Length: > 0 and <= 2097152 } data)
@@ -93,7 +93,7 @@ internal sealed partial class LinuxUfwFirewallService
         var destination = ports.Success ? parts.Length == 1 ? "Anywhere" : parts[0] : to;
         if (!Address(destination, v6) || !Address(from, v6)) return null;
         var port = ports.Success ? ports.Groups["ports"].Value : "any";
-        if (ports.Success && !TryNormalizePort(port, out _)) return null;
+        if (ports.Success && !RelaxKonOS.Protocol.Firewall.WindowsFirewallValidation.IsPort(port)) return null;
         if (ports.Success) port = string.Join(':', port.Split(':').Select(p => int.Parse(p, System.Globalization.CultureInfo.InvariantCulture)));
         return new(number, match.Groups["action"].Value.ToLowerInvariant(), match.Groups["dir"].Value.ToLowerInvariant(),
             v6 ? "IPv6" : "IPv4", Canonical(from), Canonical(destination), port,

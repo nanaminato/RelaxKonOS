@@ -2,7 +2,6 @@ using RelaxKonOS.Protocol.Common;
 using RelaxKonOS.Server.Endpoints;
 using RelaxKonOS.Server.Firewall;
 using RelaxKonOS.Server.Residency;
-using RelaxKonOS.ServerModule.Firewall.Contracts;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace RelaxKonOS.Server.Startup.Modules;
@@ -24,8 +23,6 @@ internal class FirewallModule : IServerModule, IServerModuleResidency
         builder.Services.TryAddSingleton(TimeProvider.System);
         builder.Services.AddFirewallObservation();
         builder.Services.AddSingleton<FirewallReferenceLedger>();
-        builder.Services.AddSingleton<IHostFirewallService>(services => ModuleServiceProxy<IHostFirewallService>.Create(
-            services.GetRequiredService<ModuleResidencyCoordinator>(), Id));
     }
 
     public virtual void MapEndpoints(IEndpointRouteBuilder endpoints, ServerModuleContext context)

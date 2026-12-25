@@ -10,9 +10,8 @@ internal static class UfwObservationChecks
     internal static async Task RunAsync()
     {
         var transport = new Reader();
-        await using var execution = new CollectibleFirewallExecution(new(HostPlatformKind.Linux, transport,
-            new FirewallExecutionLog(NullLogger.Instance)));
-        var observer = (IUfwObservation)execution.Module.Firewall;
+        await using var execution = new CollectibleFirewallExecution(new(HostPlatformKind.Linux, transport));
+        var observer = execution.Module;
         async Task<UfwSnapshot> Read(string rows, string? changed = null, string policy = Verbose)
         {
             transport.Set(policy, rows, changed ?? rows, policy);

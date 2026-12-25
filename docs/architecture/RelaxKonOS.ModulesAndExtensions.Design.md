@@ -285,7 +285,7 @@ Windows 开发机上的验证：Server 与桌面 Client 构建通过（既有警
 
 - **框架**：`IServerModule` 增加能力声明，`ConfigureServices`/`MapEndpoints` 接收只读的 `ServerModuleContext`（配置、宿主环境、平台），模块拿不到已构建的 `WebApplication`，因此无法调整 Core 中间件顺序。模块的配置名由模块 ID 派生（`relaxkonos.system-performance` → `Modules:SystemPerformance`），避免 ID 与配置名各自维护而漂移；重复 ID、重复配置名、未知模块、未知设置项、错误布尔值、缺失/循环依赖仍阻止启动。
 - **能力发布**：启动快照的启用集合求和得到能力集合，`ServerDescriptorFactory.ApplyModules` 统一用它裁掉模块拥有的 `server.terminal`/`server.firewall`/`server.metrics`/`server.processes`；登录描述和认证后的 `/server/capabilities` 走同一方法，两处不会再给出不同答案。部署模式仍是上界：模块不能让 User Mode 主机公布特权能力。
-- **新迁移模块**：`relaxkonos.firewall`（`IHostFirewallService` 平台实现、`/api/v1.0/firewall/*`）与 `relaxkonos.system-performance`（指标 Provider、`PerformanceSampler` 及其 HostedService、`PerformanceBroadcastService`、进程采样、`/api/v1.0/system/performance/*`、`/api/v1.0/system/processes/*`、`/hubs/performance`）。
+- **新迁移模块**：`relaxkonos.firewall`（`IUfwObservation`、`IWindowsFirewallObservation` 平台实现、`/api/v1.0/firewall/*`）与 `relaxkonos.system-performance`（指标 Provider、`PerformanceSampler` 及其 HostedService、`PerformanceBroadcastService`、进程采样、`/api/v1.0/system/performance/*`、`/api/v1.0/system/processes/*`、`/hubs/performance`）。
 - **边界修正**：`/api/v1.0/system/network-addresses` 从系统监控端点文件拆到 Core 的 `HostNetworkEndpoints`，因为代理应用只问「这台主机可被哪些地址访问」，与是否启用性能采样无关；`PerformanceBroadcastService` 从事务型 Workspace 注册移入模块，禁用后不再留下喂给不存在 Hub 的后台循环。桌面任务管理器声明 `server.metrics` 与 `server.processes`，与 Terminal 声明 `server.terminal` 同一机制。
 
 配置：`Modules:Firewall:Enabled`、`Modules:SystemPerformance:Enabled`（与既有 `Modules:Terminal:Enabled` 同形），默认全部启用，空配置等同旧行为。变更需重启，不提供安装/卸载、远程更新或在线切换；三个模块的代码与原生依赖仍在 Server 发布包内。

@@ -234,6 +234,8 @@ HTTP 请求中。
 审计日志只包含 operation ID、operation、资源哈希、结果和问题码；若发现密码、JWT、
 共享密钥、文件内容或完整命令行，应视为安全缺陷并立即轮换相关密钥。
 
-## Windows firewall operations
+## 防火墙观察
 
-`FirewallWindowsStatus` and `FirewallWindowsRules` return structured JSON facts. `FirewallWindowsSetEnabled`, `FirewallWindowsSetDefaults`, `FirewallWindowsCreateRule`, `FirewallWindowsReplaceRule` and `FirewallWindowsDeleteRule` accept only the dedicated firewall fields. Helper rejects unrelated request fields. Native COM operations manage all three profiles and the marker-owned `RelaxKonOS Firewall` rule group; there is no shell execution. The public API requires a scoped review and one of `FirewallRuleApply`, `FirewallSetEnabled` or `FirewallSetDefaults`. Missing safety evidence blocks dispatch.
+仅支持 FirewallUfwStatus 和 FirewallObserveWindowsRules。前者可指定是否读取带编号的状态，后者读取 Windows 原生策略、规则和过滤器。Helper 拒绝与观察无关的参数。两种操作都不能更改系统规则。
+
+旧的 UFW 和 Windows 直接修改指令、按序号编辑参数与旧 COM 清单已经移除，原协议编号留空。HTTP 变更需要评审和对应的提权授权。当前未提供生产条件执行器与独立恢复证据，不能派发变更。

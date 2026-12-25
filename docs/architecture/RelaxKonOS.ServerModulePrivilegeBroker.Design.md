@@ -312,7 +312,7 @@ Broker 不新增“任意命令”Helper 操作。封闭边界应位于软件包
 | `FileWrite/Delete` | `ModuleFileQuery`/`ModuleFileApply`：root 策略限定根、路径规范形、前置摘要、原子发布与回执；`SetMode/SetOwner` 未交付 |
 | `DataPreserve/Backup/Delete` | `ModuleDataQuery`/`ModuleDataApply`：精确数据根、结构摘要、受保护备份/保留回执；`Restore` 未交付 |
 | `AppQuery/RotateCredential` | `ModuleApplicationQuery`/`ModuleApplicationApply`：root 应用策略、root-only 秘密文件、mysql-admin 固定协议；`Configure/RecoverCredential` 未交付 |
-| `FirewallRule` | 既有 `FirewallUfw*`/`FirewallWindows*` |
+| `FirewallRule` | 只读观察使用 FirewallUfwStatus 或 FirewallObserveWindowsRules。未提供直接修改防火墙的 Helper 指令 |
 | `NetworkListener/Tun` | 既有主机网络操作 |
 | `HostSetting` | 既有 `HostTimeApply`/`HostIdentityApply`/`HostEnvironmentApply` 等 |
 | `ProcessExecute` | 新增受限操作；首版可不实现 |

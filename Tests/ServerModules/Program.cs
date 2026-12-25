@@ -1036,7 +1036,8 @@ foreach (var enabled in new[] { true, false })
         $"disabled publication module registers no background loop enabled={enabled}");
     Check(builder.Services.Any(service => service.ServiceType == typeof(IUserTerminalPtyFactory)) == enabled, $"PTY registration enabled={enabled}");
     Check(builder.Services.Any(service => service.ServiceType == typeof(TerminalSessionManager)) == enabled, $"session manager enabled={enabled}");
-    Check(builder.Services.Any(service => service.ServiceType == typeof(RelaxKonOS.ServerModule.Firewall.Contracts.IHostFirewallService)) == enabled,
+    Check(builder.Services.Any(service => service.ServiceType == typeof(IUfwObservation)) == enabled &&
+        builder.Services.Any(service => service.ServiceType == typeof(IWindowsFirewallObservation)) == enabled,
         $"firewall service registration enabled={enabled}");
     Check(builder.Services.Any(service => service.ServiceType == typeof(RelaxKonOS.Server.SystemPerformance.PerformanceSampler)) == enabled,
         $"performance sampler registration enabled={enabled}");

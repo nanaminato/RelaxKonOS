@@ -213,8 +213,7 @@ sudo deployment/linux/install-relaxkonos-privileged-helper-development.sh "$USER
 
 然后选择 Server 的 `http-linux-privileged` 启动配置。该配置的
 `PrivilegedHelper__SocketPath` 指向开发 Helper 的 socket；`PrivilegedHelper__HelperPath`/`SudoPath`
-仅用于过渡性的 user-execution。普通 `http` 配置不包含这些路径，因此适合 UI/API 调试；一旦发起真实
-UFW 修改，它会稳定返回 `firewall.privileged_proxy_required`。
+仅用于过渡性的 user-execution。普通 `http` 配置不包含这些路径，适合 UI/API 调试。UFW 观察依赖 Helper，无法读取时返回不可用。Helper 未提供直接修改规则或策略的指令。
 
 ### `http-linux-privileged` 登录返回 503
 
@@ -244,7 +243,7 @@ Linux 目录只保存 RelaxKonOS 的受管标记；系统包 Nginx 仍由 `nginx
 若只需给 Helper 的 Dispatcher 设断点，可直接以 root 执行构建产物并传入一条结构化请求：
 
 ```bash
-printf '%s' '{"operation":"FirewallUfwStatus","operationId":"11111111-1111-1111-1111-111111111111"}' \
+printf '%s' '{"operation":"FirewallUfwStatus","operationId":"11111111-1111-1111-1111-111111111111","correlation":{"correlationId":"22222222-2222-2222-2222-222222222222"}}' \
   | sudo ./RelaxKonOS.PrivilegedHelper/bin/Debug/net10.0/RelaxKonOS.PrivilegedHelper
 ```
 

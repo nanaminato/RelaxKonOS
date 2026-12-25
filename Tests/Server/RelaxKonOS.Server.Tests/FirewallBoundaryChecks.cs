@@ -19,8 +19,8 @@ internal static class FirewallBoundaryChecks
         { if (!success) throw new InvalidOperationException(message); Console.WriteLine($"PASS FIREWALL BOUNDARY {++count}: {message}"); }
         Check(!typeof(RelaxKonOS.Server.Startup.ServerModules).Assembly.GetReferencedAssemblies().Any(name => name.Name == "RelaxKonOS.ServerModule.Firewall"),
             "Host does not statically reference the Firewall execution assembly");
-        Check(typeof(IHostFirewallService).Assembly.GetName().Name == "RelaxKonOS.ServerModule.Firewall.Contracts"
-            && !typeof(IHostFirewallService).Assembly.GetReferencedAssemblies().Any(name => name.Name is "RelaxKonOS.Server" or "RelaxKonOS.ServerModule.Firewall"),
+        Check(typeof(IFirewallExecutionModule).Assembly.GetName().Name == "RelaxKonOS.ServerModule.Firewall.Contracts"
+            && !typeof(IFirewallExecutionModule).Assembly.GetReferencedAssemblies().Any(name => name.Name is "RelaxKonOS.Server" or "RelaxKonOS.ServerModule.Firewall"),
             "Firewall service, exceptions and narrow ports belong to independent shared contracts");
         Check(!typeof(FirewallHostRequest).GetProperties().Any(property => property.PropertyType == typeof(PrivilegedOperationRequest)
                 || property.Name is "Path" or "ServiceId" or "PackageChange"),
@@ -29,7 +29,7 @@ internal static class FirewallBoundaryChecks
         foreach (var platform in new[] { HostPlatformKind.Linux, HostPlatformKind.Windows })
         {
             await using var fixture = new Fixture(platform);
-            var factory = fixture.Factory; var coordinator = fixture.Coordinator; var service = fixture.Service; var transport = fixture.Transport;
+            var factory = fixture.Factory; var coordinator = fixture.Coordinator; var transport = fixture.Transport;
             Check(factory.LastCodeReference is null && coordinator.Describe(RelaxKonOS.Server.Startup.ServerModules.FirewallId)!.Generation == 0,
                 $"{platform}: dormant inventory does not load execution code");
             var code = await RunRetainedVectorsAsync(fixture, retained);
@@ -40,12 +40,12 @@ internal static class FirewallBoundaryChecks
                     && !(error.StackTrace ?? "").Contains("WindowsFirewallService", StringComparison.Ordinal)),
                 $"{platform}: shared exception snapshots contain no original private stack or inner exception");
             var nativeReads = platform == HostPlatformKind.Linux ? 4 : 1;
-            Check(!transport.Disposed && transport.Calls == 100 + nativeReads,
-                $"{platform}: original calls plus exactly {nativeReads} native reads, borrowed Core Helper retained");
+            Check(!transport.Disposed && transport.Calls == 60 + 40 * nativeReads,
+                $"{platform}: each success uses {nativeReads} native reads, each failure one, borrowed Core Helper retained");
 
             transport.Mode = Mode.Pending;
             using var cancellation = new CancellationTokenSource();
-            var pending = service.SetEnabledAsync(true, cancellation.Token);
+            var pending = fixture.ReadAsync(cancellation.Token);
             await transport.Entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
             var protectedCode = factory.LastCodeReference!;
             cancellation.Cancel();
@@ -53,25 +53,29 @@ internal static class FirewallBoundaryChecks
                 && await coordinator.TrySleepAsync(RelaxKonOS.Server.Startup.ServerModules.FirewallId, default) == "module-active-work",
                 $"{platform}: request cancellation cannot detach non-cooperative Helper work or release execution code");
             Collect();
-            Check(protectedCode.IsAlive, $"{platform}: actual in-flight mutation retains its execution generation");
+            Check(protectedCode.IsAlive, $"{platform}: actual in-flight observation retains its execution generation");
             var before = transport.Calls;
             transport.Pending!.SetResult(new(false, ProblemCode: PrivilegedProblemCode.RecoveryRequired));
-            var unknown = await pending;
-            retained.Add(pending); retained.Add(unknown);
-            Check(!unknown.Success && unknown.ProblemCode == "firewall.operation_failed" && transport.Calls == before,
-                $"{platform}: an ended Core operation with unknown result is neither reported successful nor replayed");
+            try { await pending; throw new Exception("Cancelled observation succeeded"); }
+            catch (OperationCanceledException error) { retained.Add(error); }
+            retained.Add(pending);
+            Check(transport.Calls == before, $"{platform}: cancellation did not replay the native read");
             Check(await coordinator.TrySleepAsync(RelaxKonOS.Server.Startup.ServerModules.FirewallId, default) is null && !transport.Disposed,
                 $"{platform}: only actual facade task completion permits release; OS/Helper responsibility remains external");
             await CollectAsync(protectedCode);
-            Check(!protectedCode.IsAlive, $"{platform}: a retained completed mutation task does not pin execution code");
+            Check(!protectedCode.IsAlive, $"{platform}: a retained cancelled observation task does not pin execution code");
 
             transport.Entered = new(TaskCreationOptions.RunContinuationsAsynchronously);
-            var lateDenied = service.ListRulesAsync(default);
+            var lateDenied = fixture.ReadAsync(default);
             await transport.Entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
             var lateCode = factory.LastCodeReference!;
             transport.Pending!.SetResult(new(false, ProblemCode: PrivilegedProblemCode.AccessDenied));
-            try { await lateDenied; throw new Exception("A late denied read unexpectedly succeeded"); }
-            catch (FirewallRulesUnavailableException error) { retained.Add(error); }
+            try
+            {
+                if (await lateDenied is not UfwSnapshot { Coverage: UfwCoverage.Unavailable })
+                    throw new Exception("A late denied read unexpectedly succeeded");
+            }
+            catch (FirewallRulesUnavailableException error) when (platform == HostPlatformKind.Windows) { retained.Add(error); }
             retained.Add(lateDenied);
             Check(await coordinator.TrySleepAsync(RelaxKonOS.Server.Startup.ServerModules.FirewallId, default) is null,
                 $"{platform}: a genuinely asynchronous failed Helper read finishes before execution release");
@@ -82,17 +86,9 @@ internal static class FirewallBoundaryChecks
             var port = new FirewallHostOperations(transport); before = transport.Calls;
             try { await port.ExecuteAsync(new((FirewallHostOperation)int.MaxValue), default); throw new Exception("Unrestricted privileged verb accepted"); }
             catch (InvalidOperationException) { }
-            Check(transport.Calls == before && !(await port.ExecuteAsync(new(FirewallHostOperation.WindowsStatus, FirewallRuleNumber: 1), default)).Success
+            Check(transport.Calls == before && !(await port.ExecuteAsync(new(FirewallHostOperation.WindowsObserveRules, FirewallNumberedStatus: true), default)).Success
                 && transport.Calls == before, $"{platform}: unknown verbs and fields belonging to another operation never reach Core transport");
             await VerifyPendingBudgetAsync(fixture, Check);
-            if (platform == HostPlatformKind.Linux)
-            {
-                transport.Mode = Mode.Success;
-                before = transport.Calls;
-                var created = await service.CreateRuleAsync(new("allow", "in", "tcp", "127.0.0.1", "any", "43197"), default);
-                Check(created.Success && transport.Calls == before + 1,
-                    "Linux: a new rule has no existing rule numbers and reaches the Core Helper once");
-            }
         }
         WeakReference? failedCode = null;
         var failedActivation = Task.Run(() => new CollectibleFirewallExecution(null!, code => failedCode = code));
@@ -137,9 +133,14 @@ internal static class FirewallBoundaryChecks
         var installed = (InstalledFirewallModule)modules.Single();
         _ = RelaxKonOS.Server.Startup.ServerModules.CreateManaged(new HashSet<string> { RelaxKonOS.Server.Startup.ServerModules.FirewallId }, modules);
         await using var runtime = await installed.RuntimeFactory.CreateAsync(fixture.App.Services, fixture.Context, default);
-        var service = (IHostFirewallService)runtime.Resolve(typeof(IHostFirewallService));
-        await service.ListRulesAsync(default);
-        if (fixture.Transport.Calls != 1 || installed.ArtifactDigest != accepted.ArchiveSha256)
+        if (fixture.Platform == HostPlatformKind.Linux)
+        {
+            var observation = await ((IUfwObservation)runtime.Resolve(typeof(IUfwObservation))).ObserveUfwAsync(default);
+            if (observation.Rules.Count != 2) throw new InvalidOperationException("Lost physical UFW rules.");
+        }
+        else
+            await ((IWindowsFirewallObservation)runtime.Resolve(typeof(IWindowsFirewallObservation))).ObserveWindowsAsync(default);
+        if (fixture.Transport.Calls != (fixture.Platform == HostPlatformKind.Linux ? 4 : 1) || installed.ArtifactDigest != accepted.ArchiveSha256)
             throw new InvalidOperationException("The installed Firewall package did not serve through the Core Helper port.");
         Console.WriteLine("PASS FIREWALL BOUNDARY: verified and loaded the signed Firewall package, then read through the unchanged Core port");
     }
@@ -151,52 +152,27 @@ internal static class FirewallBoundaryChecks
         for (var cycle = 0; cycle < 100; cycle++)
         {
             fixture.Transport.Mode = (cycle % 5) switch { 0 or 1 => Mode.Success, 2 => Mode.Denied, 3 => Mode.Malformed, _ => Mode.Cancelled };
-            Task task;
-            if (fixture.Transport.Mode == Mode.Success && cycle % 5 == 1)
+            var task = fixture.ReadAsync(default);
+            try
             {
-                var read = fixture.Service.ListRulesAsync(default); task = read;
-                var rules = await read;
-                if (rules.Count != 1 || rules[0].Port != "443") throw new Exception("Real platform rule projection changed");
-                retained.Add(rules);
-                if (cycle == 1)
+                var result = await task;
+                if (fixture.Transport.Mode == Mode.Success)
                 {
-                    var id = RelaxKonOS.Server.Startup.ServerModules.FirewallId;
-                    if (fixture.Platform == HostPlatformKind.Linux)
-                    {
-                        var native = ModuleServiceProxy<IUfwObservation>.Create(fixture.Coordinator, id).ObserveUfwAsync(default);
-                        var snapshot = await native;
-                        if (snapshot.Rules.Count != 2) throw new Exception("Lost physical UFW rules at Host boundary");
-                        retained.Add(native);
-                        retained.Add(snapshot);
-                    }
-                    else
-                    {
-                        var native = ModuleServiceProxy<IWindowsFirewallObservation>.Create(fixture.Coordinator, id).ObserveWindowsAsync(default);
-                        retained.Add(await native);
-                        retained.Add(native);
-                    }
+                    if (result is not (UfwSnapshot { Rules.Count: 2 } or WindowsFirewallSnapshot { Rules.Length: 0 }))
+                        throw new Exception("Native firewall snapshot changed");
                 }
+                else if (fixture.Transport.Mode == Mode.Cancelled || result is not UfwSnapshot { Coverage: UfwCoverage.Unavailable })
+                    throw new Exception("Failed read reported as authoritative");
+                retained.Add(result);
             }
-            else if (fixture.Transport.Mode == Mode.Denied)
+            catch (FirewallRulesUnavailableException error) when (fixture.Platform == HostPlatformKind.Windows &&
+                fixture.Transport.Mode is Mode.Denied or Mode.Malformed)
             {
-                var read = fixture.Service.ListRulesAsync(default); task = read;
-                try { await read; throw new Exception("Denied rules reported as an authoritative list"); }
-                catch (FirewallRulesUnavailableException error)
-                { if (error.ProblemCode != "firewall.privileged_proxy_required") throw; retained.Add(error); }
+                if (error.ProblemCode != (fixture.Transport.Mode == Mode.Denied
+                    ? "firewall.privileged_proxy_required" : "firewall.invalid_observation")) throw;
+                retained.Add(error);
             }
-            else
-            {
-                var read = fixture.Service.GetStatusAsync(default); task = read;
-                try
-                {
-                    var dto = await read;
-                    if (fixture.Transport.Mode != Mode.Success || !dto.IsAvailable) throw new Exception("Unexpected read result");
-                    retained.Add(dto);
-                }
-                catch (FirewallExecutionException error) when (fixture.Transport.Mode == Mode.Malformed)
-                { if (error.ProblemCode != "firewall.operation_failed") throw; retained.Add(error); }
-                catch (OperationCanceledException error) when (fixture.Transport.Mode == Mode.Cancelled) { retained.Add(error); }
-            }
+            catch (OperationCanceledException error) when (fixture.Transport.Mode == Mode.Cancelled) { retained.Add(error); }
             retained.Add(task);
             var reference = fixture.Factory.LastCodeReference!; code.Add(reference);
             if (await fixture.Coordinator.TrySleepAsync(RelaxKonOS.Server.Startup.ServerModules.FirewallId, default) is not null)
@@ -241,7 +217,10 @@ internal static class FirewallBoundaryChecks
         internal readonly FirewallModuleRuntimeFactory Factory = new();
         internal readonly Transport Transport;
         internal readonly ModuleResidencyCoordinator Coordinator;
-        internal readonly IHostFirewallService Service;
+        private readonly IUfwObservation _linux;
+        private readonly IWindowsFirewallObservation _windows;
+        internal async Task<object> ReadAsync(CancellationToken ct) => Platform == HostPlatformKind.Linux
+            ? await _linux.ObserveUfwAsync(ct) : await _windows.ObserveWindowsAsync(ct);
         private readonly string _root;
         internal Fixture(HostPlatformKind platform)
         {
@@ -254,7 +233,9 @@ internal static class FirewallBoundaryChecks
             builder.Services.AddSingleton(services => new ModuleResidencyCoordinator([Factory],
                 ModuleResidencyOptions.Parse(builder.Configuration, ids, ids), services, Context, services.GetRequiredService<ILogger<ModuleResidencyCoordinator>>()));
             App = builder.Build(); Coordinator = App.Services.GetRequiredService<ModuleResidencyCoordinator>();
-            Service = ModuleServiceProxy<IHostFirewallService>.Create(Coordinator, RelaxKonOS.Server.Startup.ServerModules.FirewallId);
+            var id = RelaxKonOS.Server.Startup.ServerModules.FirewallId;
+            _linux = ModuleServiceProxy<IUfwObservation>.Create(Coordinator, id);
+            _windows = ModuleServiceProxy<IWindowsFirewallObservation>.Create(Coordinator, id);
         }
         public async ValueTask DisposeAsync()
         {
@@ -280,14 +261,11 @@ internal static class FirewallBoundaryChecks
             if (Mode == Mode.Cancelled) return Task.FromCanceled<PrivilegedOperationResult>(new(true));
             if (Mode == Mode.Denied) return Task.FromResult(new PrivilegedOperationResult(false, ProblemCode: PrivilegedProblemCode.AccessDenied));
             if (Mode == Mode.Malformed) return Task.FromResult(new PrivilegedOperationResult(true, OutputBase64: "not-base64"));
-            var rules = request.FirewallNumberedStatus == true || request.Operation == PrivilegedOperationKind.FirewallWindowsRules;
+            var rules = request.FirewallNumberedStatus == true;
             var output = platform == HostPlatformKind.Linux
                 ? Encoding.UTF8.GetBytes(rules ? "Status: active\n[ 1] 443/tcp ALLOW IN Anywhere\n[ 2] 443/tcp (v6) ALLOW IN Anywhere (v6)\n"
                     : "Status: active\nDefault: deny (incoming), allow (outgoing)\n")
-                : request.Operation == PrivilegedOperationKind.FirewallObserveWindowsRules
-                    ? JsonSerializer.SerializeToUtf8Bytes(new WindowsFirewallSnapshot(null, [], WindowsFilterSources.None))
-                : rules ? JsonSerializer.SerializeToUtf8Bytes(new[] { new FirewallRuleDto(1, "allow", "in", "tcp", "any", "any", "443") })
-                    : JsonSerializer.SerializeToUtf8Bytes(new FirewallStatusDto(true, true, "windows-defender", null, "deny", "allow"));
+                : JsonSerializer.SerializeToUtf8Bytes(new WindowsFirewallSnapshot(null, [], WindowsFilterSources.None));
             return Task.FromResult(new PrivilegedOperationResult(true, OutputBase64: Convert.ToBase64String(output)));
         }
         public void Dispose() => Disposed = true;

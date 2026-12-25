@@ -185,20 +185,9 @@ public enum PrivilegedOperationKind
     HostIdentityApply,
     HostEnvironmentRead,
     HostEnvironmentApply,
-    FirewallWindowsStatus,
-    FirewallWindowsRules,
-    FirewallWindowsSetEnabled,
-    FirewallWindowsSetDefaults,
-    FirewallWindowsCreateRule,
-    FirewallWindowsReplaceRule,
-    FirewallWindowsDeleteRule,
-    FirewallUfwStatus,
-    FirewallUfwSetEnabled,
-    FirewallUfwSetDefaults,
-    FirewallUfwCreateRule,
-    FirewallUfwReplaceRule,
-    FirewallUfwDeleteRule,
-    SmbDetect,
+    // Retired COM and direct UFW mutation slots are never reassigned.
+    FirewallUfwStatus = HostEnvironmentApply + 8,
+    SmbDetect = FirewallUfwStatus + 6,
     SmbPackageInstall,
     SmbServiceAction,
     // Retired private configuration read.
@@ -414,19 +403,6 @@ public sealed record SmbWindowsInventory([property: JsonRequired] bool Complete,
 /// </summary>
 public sealed record DockerProxyConfiguration(string HttpProxy, string HttpsProxy, string NoProxy, bool Enabled = true);
 
-/// <summary>Closed UFW rule verbs. Endpoint values are validated again by the Helper.</summary>
-[JsonConverter(typeof(JsonStringEnumConverter<FirewallRuleAction>))]
-public enum FirewallRuleAction { Allow, Deny, Reject, Limit }
-
-[JsonConverter(typeof(JsonStringEnumConverter<FirewallRuleDirection>))]
-public enum FirewallRuleDirection { In, Out }
-
-[JsonConverter(typeof(JsonStringEnumConverter<FirewallRuleProtocol>))]
-public enum FirewallRuleProtocol { Tcp, Udp, Any }
-
-[JsonConverter(typeof(JsonStringEnumConverter<FirewallDefaultPolicy>))]
-public enum FirewallDefaultPolicy { Allow, Deny, Reject }
-
 /// <summary>Stable, non-secret failure classifications returned by a local Helper.</summary>
 [JsonConverter(typeof(JsonStringEnumConverter<PrivilegedProblemCode>))]
 public enum PrivilegedProblemCode
@@ -541,18 +517,7 @@ public sealed record PrivilegedOperationRequest(
     [property: JsonPropertyName("moduleApplicationApply")] ModuleApplicationTransaction? ModuleApplicationApply = null,
     [property: JsonPropertyName("proxyMihomoServiceAction")] ProxyMihomoServiceAction? ProxyMihomoServiceAction = null,
     [property: JsonPropertyName("linuxSystemProxy")] LinuxSystemProxyConfiguration? LinuxSystemProxy = null,
-    [property: JsonPropertyName("firewallEnabled")] bool? FirewallEnabled = null,
     [property: JsonPropertyName("firewallNumberedStatus")] bool? FirewallNumberedStatus = null,
-    [property: JsonPropertyName("firewallIncomingPolicy")] FirewallDefaultPolicy? FirewallIncomingPolicy = null,
-    [property: JsonPropertyName("firewallOutgoingPolicy")] FirewallDefaultPolicy? FirewallOutgoingPolicy = null,
-    [property: JsonPropertyName("firewallRuleAction")] FirewallRuleAction? FirewallRuleAction = null,
-    [property: JsonPropertyName("firewallRuleDirection")] FirewallRuleDirection? FirewallRuleDirection = null,
-    [property: JsonPropertyName("firewallRuleProtocol")] FirewallRuleProtocol? FirewallRuleProtocol = null,
-    [property: JsonPropertyName("firewallSource")] string? FirewallSource = null,
-    [property: JsonPropertyName("firewallDestination")] string? FirewallDestination = null,
-    [property: JsonPropertyName("firewallPort")] string? FirewallPort = null,
-    [property: JsonPropertyName("firewallRuleNumber")] int? FirewallRuleNumber = null,
-    [property: JsonPropertyName("firewallCompanionRuleNumber")] int? FirewallCompanionRuleNumber = null,
     [property: JsonPropertyName("dockerProxy")] DockerProxyConfiguration? DockerProxy = null,
     [property: JsonPropertyName("dockerServiceAction")] PrivilegedServiceAction? DockerServiceAction = null,
     [property: JsonPropertyName("smbServiceAction")] SmbServiceAction? SmbServiceAction = null,

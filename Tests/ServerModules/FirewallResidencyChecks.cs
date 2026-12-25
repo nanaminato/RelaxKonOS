@@ -85,7 +85,9 @@ internal static class FirewallResidencyChecks
                 "even an elevated request cannot bypass the policy review");
             transport.Pending = new(TaskCreationOptions.RunContinuationsAsynchronously);
             using var cancelled = new CancellationTokenSource();
-            var held = app.Services.GetRequiredService<IHostFirewallService>().GetStatusAsync(cancelled.Token);
+            Task held = OperatingSystem.IsLinux()
+                ? app.Services.GetRequiredService<IUfwObservation>().ObserveUfwAsync(cancelled.Token)
+                : app.Services.GetRequiredService<IWindowsFirewallObservation>().ObserveWindowsAsync(cancelled.Token);
             await transport.Entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
             check(await coordinator.TrySleepAsync(RelaxKonOS.Server.Startup.ServerModules.FirewallId, CancellationToken.None) == "module-active-work",
                 "a firewall request in the Helper holds a lease and blocks memory release");
