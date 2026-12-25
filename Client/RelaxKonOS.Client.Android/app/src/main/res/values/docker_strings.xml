@@ -39,6 +39,7 @@
     <string name="docker_control_engine_restart">Restart engine</string>
     <string name="docker_control_engine_start">Start engine</string>
     <string name="docker_control_engine_stop">Stop engine</string>
+    <string name="docker_control_stop_warning">Stopping the engine interrupts all running containers on this host, including Compose and deployed apps. On Linux with systemd this also stops the dedicated Docker activation socket. Boot settings stay unchanged.</string>
     <string name="docker_control_engine_warning">All running containers on this host will be interrupted, including Compose and deployed applications.</string>
     <string name="docker_control_identify">I verified this ID belongs to the original Docker installation request</string>
     <string name="docker_control_install">Install Docker Engine</string>

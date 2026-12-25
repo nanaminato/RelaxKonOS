@@ -401,7 +401,7 @@
     "docker.engine.start": "Start engine",
     "docker.engine.stop": "Stop engine",
     "docker.engine.restart": "Restart engine",
-    "docker.engine.confirm.stop": "Stopping the Docker engine interrupts every running container, and container services stay unavailable until it is started again.",
+    "docker.engine.confirm.stop": "Stopping the engine interrupts all running containers on this host, including Compose and deployed apps. On Linux with systemd this also stops the dedicated Docker activation socket. Boot settings stay unchanged.",
     "docker.engine.confirm.restart": "Restarting the Docker engine interrupts every running container and briefly makes container services unreachable.",
     "docker.engine.status.start": "Starting the Docker engine…",
     "docker.engine.status.stop": "Stopping the Docker engine…",

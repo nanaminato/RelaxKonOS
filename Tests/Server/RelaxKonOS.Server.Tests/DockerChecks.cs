@@ -101,6 +101,12 @@ internal static async Task<T> CaptureAsync<T>(Func<Task> action, string message)
 
 internal static async Task VerifyDockerEngineControlAsync(string root)
 {
+    const string socketFailure = "failed to connect to the docker API at unix:///var/run/docker.sock; check if the path is correct and if the daemon is running: dial unix /var/run/docker.sock: connect: ";
+    TestAssert.Assert(DockerCliEngineService.LocalSocketUnavailable(socketFailure + "no such file or directory\n")
+        && DockerCliEngineService.LocalSocketUnavailable(socketFailure + "connection refused")
+        && !DockerCliEngineService.LocalSocketUnavailable(socketFailure + "permission denied")
+        && !DockerCliEngineService.LocalSocketUnavailable(socketFailure.Replace("/var/run", "/elsewhere") + "connection refused"),
+        "Only the fixed local socket with a connection failure can signal Docker 29 engine unavailability.");
     TestAssert.Assert(DockerApiRoutes.EngineAction == "/api/v1.0/docker/engine/{action}",
         "The Docker engine action route moved away from the versioned public base.");
     TestAssert.Assert(DockerEngineActionRoutes.Segment(DockerEngineAction.Restart) == "restart"

@@ -6,6 +6,7 @@ nspawn=$(realpath -- "$2")
 [[ $(id -u) == 0 && -x $release/server/RelaxKonOS.Server && -x $release/privileged-helper/RelaxKonOS.PrivilegedHelper ]]
 [[ -x /usr/bin/docker ]]
 case ${3:-} in
+    --private-engine) [[ -x /usr/bin/dockerd ]]; engine_args=(--capability=CAP_NET_ADMIN,CAP_SYS_PTRACE) ;;
     --private-resources)
         [[ -x /usr/bin/dockerd ]]
         engine_args=(--capability=CAP_NET_ADMIN --setenv=RK_PRIVATE_RESOURCES=1) ;;
@@ -33,6 +34,56 @@ openssl rand -hex 16 >"$work/etc/machine-id"
 cp /usr/lib/os-release "$work/etc/os-release"
 ln -s /run "$work/var/run"
 for dir in lib lib64 bin sbin; do ln -s "usr/$dir" "$work/$dir"; done
+if [[ ${3:-} == --private-engine ]]; then
+    mkdir -p "$work/etc/systemd/system"
+    for target in sysinit basic sockets; do
+        printf '[Unit]\nDescription=Private %s\nDefaultDependencies=no\n' "$target" >"$work/etc/systemd/system/$target.target"
+    done
+    cat >"$work/etc/systemd/system/docker.socket" <<'UNIT'
+[Unit]
+Description=Disposable Docker API
+DefaultDependencies=no
+[Socket]
+ListenStream=/run/docker.sock
+SocketMode=0660
+SocketGroup=rkserver
+RemoveOnStop=yes
+UNIT
+    cat >"$work/etc/systemd/system/docker.service" <<'UNIT'
+[Unit]
+Description=Disposable Docker daemon
+DefaultDependencies=no
+After=docker.socket
+Requires=docker.socket
+[Service]
+Type=notify
+Delegate=yes
+TimeoutStartSec=30
+TimeoutStopSec=20
+ExecStart=/usr/bin/dockerd --host=fd:// --group=rkserver --data-root=/var/lib/rk-docker --storage-driver=vfs --bridge=none --iptables=false --ip6tables=false --ip-forward=false --ip-masq=false
+UNIT
+    cat >"$work/etc/systemd/system/rkengine.service" <<'UNIT'
+[Unit]
+DefaultDependencies=no
+SuccessAction=poweroff-force
+FailureAction=poweroff-force
+[Service]
+Type=oneshot
+Environment=RK_ENGINE_TEST=1
+Environment=DOTNET_EnableDiagnostics=0
+TimeoutStartSec=180
+ExecStart=/usr/bin/python3 -IBu /opt/container-interruption-live.py
+StandardOutput=append:/opt/verify.log
+StandardError=inherit
+UNIT
+    timeout -k 10 220 "$nspawn" --quiet --settings=no --machine="rk-engine-$RANDOM-$$" \
+        --register=no --link-journal=no --resolv-conf=off --timezone=off --private-network --console=pipe \
+        --directory="$work" --bind-ro=/usr --bind="$work/opt/local:/usr/local" "${engine_args[@]}" \
+        --boot -- --unit=rkengine.service --show-status=no >"$workroot/boot.log" 2>&1 || { tail -6 "$workroot/boot.log"; exit 1; }
+    tail -20 "$work/opt/verify.log"
+    grep -qx 'PASS private Docker engine lifecycle' "$work/opt/verify.log"
+    exit
+fi
 "$nspawn" --quiet --settings=no --as-pid2 --machine="rk-container-$RANDOM-$$" \
     --register=no --link-journal=no --resolv-conf=off --timezone=off --private-network --console=pipe \
     --directory="$work" --bind-ro=/usr --bind="$work/opt/local:/usr/local" "${engine_args[@]}" \

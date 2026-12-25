@@ -12,7 +12,7 @@ Linux 部署显式启用 `--docker-access` 时，即使 Docker 尚未安装，�
 
 管理 → Docker → 引擎与镜像源，入口按当前 `server.docker` capability 门控。页面读取当前 Engine 状态、版本、系统与架构，成功返回 unavailable 与请求未被核验分开显示；只有当前会话的 privilegedOperations 为真才显示写入动作。引擎不可达不自动等于未安装。
 
-Start/Stop/Restart 调用当前 `/docker/engine/{action}`，提交结构化 confirmed。确认指出整个宿主、所有容器、Compose 与应用部署受影响。Linux 使用宿主 Helper 的固定 Docker 服务；Windows 依赖 Docker Desktop 的受支持 CLI。
+Start/Stop/Restart 调用当前 `/docker/engine/{action}`，提交 confirmed 和 stopActivationSocket 两个必填布尔值。只有 stop 要求后者为真，确认内容包括在 systemd 上同时停用本次运行中的 Docker 专用激活套接字，不改变开机设置。确认指出整个宿主、所有容器、Compose 与应用部署受影响。Linux 使用宿主 Helper 的固定 Docker 服务；Windows 依赖 Docker Desktop 的受支持 CLI。
 
 启动引擎时显示主机范围，停止和重启时说明对运行中容器及部署应用的影响。确认按钮使用对应动作。编辑镜像源时，按“修改前”和“修改后”列出名称与地址，取消保存后保留草稿。选择镜像源或修改已选源时说明对当前账户后续拉取的影响，删除已选源时说明回到默认来源。离开未保存草稿时可选“继续编辑”或“放弃修改”。
 

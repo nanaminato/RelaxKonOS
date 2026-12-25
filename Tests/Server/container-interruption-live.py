@@ -14,7 +14,14 @@ import time
 import uuid
 
 assert {name for _, name in socket.if_nameindex()} == {"lo"}
-assert not Path('/etc/shadow').exists() and os.environ.get('container') == 'systemd-nspawn'
+engine_test = os.environ.get('RK_ENGINE_TEST') == '1'
+assert not Path('/etc/shadow').exists()
+if engine_test:
+    assert Path('/run/systemd/container').read_text().strip() == 'systemd-nspawn'
+    assert not Path('/run/docker.sock').exists()
+    assert Path('/etc/systemd/system/docker.service').read_text().startswith('[Unit]\nDescription=Disposable Docker daemon\n')
+else:
+    assert os.environ.get('container') == 'systemd-nspawn'
 server = Path('/opt/server')
 helper = Path('/opt/privileged-helper/RelaxKonOS.PrivilegedHelper')
 data = server / 'data'
@@ -718,14 +725,80 @@ def private_resources():
     print('PASS standalone deletion, short ID, alias, built-in network, protected volume/network, attachment and label guards')
 
 
+def engine_lifecycle():
+    def unit(name):
+        fields = 'ActiveState,MainPID,InvocationID,UnitFileState' if name == 'docker.service' else 'ActiveState,UnitFileState'
+        output = subprocess.check_output(['systemctl', 'show', name, '--all', '-p', fields], text=True)
+        return dict(line.split('=', 1) for line in output.splitlines())
+
+    def control(action, confirmed=True):
+        return api('docker/engine/' + action, dict(confirmed=confirmed, stopActivationSocket=action == 'stop'))
+
+    def running():
+        assert docker('info', '--format', '{{.DockerRootDir}}') == '/var/lib/rk-docker'
+        assert not docker('ps', '-aq')
+        current = unit('docker.service')
+        assert current['ActiveState'] == 'active' and int(current['MainPID']) > 1 and current['InvocationID']
+        return current
+
+    first, activation = running(), unit('docker.socket')
+    assert activation['ActiveState'] == 'active'
+    api('docker/installation/plan', expected=404)
+    api('docker/installation/plan', dict(confirmed=False), expected=404)
+    api('docker/installation/execute', dict(confirmed=False), expected=404)
+    api('docker/engine/stop', dict(confirmed=True), expected=400)
+    api('docker/engine/start', dict(stopActivationSocket=False), expected=400)
+    api('docker/engine/stop', dict(confirmed=True, stopActivationSocket=False), expected=400)
+    api('docker/engine/restart', dict(confirmed=True, stopActivationSocket=True), expected=400)
+    assert not control('stop', False)['success'] and not control('restart', False)['success']
+    assert running() == first and unit('docker.socket') == activation
+    print('PASS obsolete, mismatched and unconfirmed requests rejected without interruption')
+    restart = control('restart')
+    assert restart['success'] and restart['status']['isAvailable'], restart['problemCode']
+    second = running()
+    assert second['InvocationID'] != first['InvocationID'] and second['MainPID'] != first['MainPID']
+    assert second['UnitFileState'] == first['UnitFileState']
+    print('PASS private daemon replaced and Engine available')
+    stop = control('stop')
+    assert stop['success'], stop['problemCode']
+    for status in (stop['status'], api('docker/status'), api('docker/status')):
+        assert not status['isAvailable'] and status['problemCode'] == 'docker.unavailable', status['problemCode']
+    stopped = unit('docker.service')
+    assert stopped['ActiveState'] == 'inactive' and stopped['MainPID'] == '0'
+    assert unit('docker.socket')['ActiveState'] == 'inactive'
+    assert not Path('/run/docker.sock').exists()
+    print('PASS status reads did not reactivate the daemon')
+    start = control('start')
+    assert start['success'] and start['status']['isAvailable'], start['problemCode']
+    third = running()
+    assert third['InvocationID'] != second['InvocationID'] and third['UnitFileState'] == first['UnitFileState']
+    assert unit('docker.socket') == activation
+    # A different listen path or extra triggers are not part of the confirmed action.
+    socket_unit = Path('/etc/systemd/system/docker.socket')
+    text = socket_unit.read_text()
+    assert 'ListenStream=/run/docker.sock' in text
+    try:
+        socket_unit.write_text(text + 'ListenStream=/run/another.sock\n')
+        subprocess.run(['systemctl', 'daemon-reload'], check=True, timeout=20)
+        assert not control('stop')['success']
+        assert running() == third and unit('docker.socket') == activation
+    finally:
+        socket_unit.write_text(text)
+        subprocess.run(['systemctl', 'daemon-reload'], check=True, timeout=20)
+    print('PASS nonexclusive activation socket was not stopped')
+    print('PASS private Docker engine lifecycle')
+
+
 private = os.environ.get('RK_PRIVATE_RESOURCES') == '1'
 daemon = None
-if not private:
+if not private and not engine_test:
     assert docker('image', 'inspect', 'redis:8-alpine', '--format', '{{len .Config.Volumes}}') == '0'
 helper_process = subprocess.Popen([helper, '--linux-service', '--config', config], stdout=log, stderr=log)
 core = None
 cid = None
 try:
+    if engine_test:
+        subprocess.run(['systemctl', 'start', 'docker.service'], check=True, timeout=40)
     if private:
         assert not os.path.lexists('/run/docker.sock') and not Path('/var/lib/rk-docker').exists()
         daemon = subprocess.Popen(['/usr/bin/dockerd', '--host=unix:///run/docker.sock', '--group=rkserver',
@@ -747,6 +820,9 @@ try:
         time.sleep(.1)
     core = launch()
     assert purge_status() == 0
+    if engine_test:
+        engine_lifecycle()
+        raise SystemExit(0)
     if private:
         private_resources()
         raise SystemExit(0)

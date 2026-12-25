@@ -33,6 +33,7 @@ class DockerControlHttpTest {
             assertEquals(listOf("POST", "POST", "POST", "POST", "PUT", "DELETE", "PUT", "PUT"), requests.map { it[0] })
             assertEquals(listOf("start", "stop", "restart"), requests.take(3).map { it[1].substringAfterLast('/') })
             assertTrue(requests.take(3).all { JSONObject(it[2]).getBoolean("confirmed") })
+            assertEquals(listOf(false, true, false), requests.take(3).map { JSONObject(it[2]).getBoolean("stopActivationSocket") })
             assertEquals("Changed", JSONObject(requests[4][2]).getString("name")); assertTrue(requests[5][2].isEmpty())
             assertEquals(id, JSONObject(requests[6][2]).getString("mirrorId")); assertTrue(JSONObject(requests[7][2]).isNull("mirrorId"))
             assertTrue(requests.all { it[3] == "Bearer token" && it[4].isEmpty() })

@@ -109,7 +109,8 @@ internal object RelaxKonDockerApi : RelaxKonDockerGateway {
         }
     }
     override suspend fun dockerEngineAction(serverUrl: String, accessToken: String, action: DockerEngineAction, confirmed: Boolean): ApiResult<DockerEngineResult> =
-        webPublishingCall("POST", serverUrl, DockerControlRoutes.engine(action), accessToken, JsonBody().bool("confirmed", confirmed), DockerControlWire::engine)
+        webPublishingCall("POST", serverUrl, DockerControlRoutes.engine(action), accessToken, JsonBody().bool("confirmed", confirmed)
+            .bool("stopActivationSocket", action == DockerEngineAction.Stop), DockerControlWire::engine)
     override suspend fun dockerMirrors(serverUrl: String, accessToken: String): ApiResult<List<DockerImageMirror>> =
         webPublishingRead(serverUrl, accessToken, DockerControlRoutes.MIRRORS, DockerControlWire::mirrors)
     override suspend fun dockerCreateMirror(serverUrl: String, accessToken: String, request: DockerMirrorRequest): ApiResult<DockerImageMirror> =

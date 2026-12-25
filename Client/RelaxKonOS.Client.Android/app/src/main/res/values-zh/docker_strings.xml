@@ -39,6 +39,7 @@
     <string name="docker_control_engine_restart">重启引擎</string>
     <string name="docker_control_engine_start">启动引擎</string>
     <string name="docker_control_engine_stop">停止引擎</string>
+    <string name="docker_control_stop_warning">停止引擎会中断此主机上所有运行中的容器，包括 Compose 和已部署应用。Linux systemd 还会停止 Docker 专用的激活套接字，保留开机启动设置。</string>
     <string name="docker_control_engine_warning">将中断此主机上所有运行中的容器，包括 Compose 和已部署应用。</string>
     <string name="docker_control_identify">我已确认此 ID 属于原始 Docker 安装请求</string>
     <string name="docker_control_install">安装 Docker 引擎</string>

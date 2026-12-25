@@ -465,8 +465,8 @@ public enum PrivilegedProblemCode
 /// <c>ModuleApplicationApply</c> — Frozen application-management action. Only the apply verb reads it.
 /// </para>
 /// <para>
-/// <c>DockerServiceAction</c> — Lifecycle action for the fixed Docker daemon unit. The unit name is a Helper
-/// constant, so a caller cannot aim this at another service.
+/// <c>DockerServiceAction</c> — Lifecycle action for the fixed Docker daemon and its dedicated activation socket.
+/// Callers cannot specify unit names.
 /// </para>
 /// <para>
 /// <c>TailscaleLogin</c> — Confirmed first-login plan. Only the begin verb reads it.
@@ -519,7 +519,7 @@ public sealed record PrivilegedOperationRequest(
     [property: JsonPropertyName("linuxSystemProxy")] LinuxSystemProxyConfiguration? LinuxSystemProxy = null,
     [property: JsonPropertyName("firewallNumberedStatus")] bool? FirewallNumberedStatus = null,
     [property: JsonPropertyName("dockerProxy")] DockerProxyConfiguration? DockerProxy = null,
-    [property: JsonPropertyName("dockerServiceAction")] PrivilegedServiceAction? DockerServiceAction = null,
+    [property: JsonPropertyName("dockerServiceAction")] DockerDaemonCommand? DockerServiceAction = null,
     [property: JsonPropertyName("smbServiceAction")] SmbServiceAction? SmbServiceAction = null,
     [property: JsonPropertyName("smbUsername")] string? SmbUsername = null,
     [property: JsonPropertyName("smbPassword")] string? SmbPassword = null,
@@ -677,3 +677,7 @@ public sealed record LinuxSystemProxyConfiguration(bool Enabled, string Host, in
 /// <summary>Historical Helper acknowledgement and a separate readback of the original effect.</summary>
 public sealed record LinuxSystemProxyReceipt(Guid OperationId,
     [property: JsonRequired] bool Applied, [property: JsonRequired] bool Current);
+
+public sealed record DockerDaemonCommand(
+    [property: JsonRequired] PrivilegedServiceAction Action,
+    [property: JsonRequired] bool StopActivationSocket);

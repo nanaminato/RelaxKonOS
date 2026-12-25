@@ -632,6 +632,13 @@ for route in ("auth/me", "guardian/status", "event-alerts/alerts", "docker/inven
             api("docker/container-creations/apply", dict(review=dict(slot, change=draft), confirmed=False), expected=400)
             api("docker/container-creations/operations/" + slot["operationId"], expected=404)
             print("PASS container creation preview, withheld confirmation and no reservation", flush=True)
+        api("docker/engine/stop", dict(confirmed=False), expected=400)
+        api("docker/engine/stop", dict(confirmed=False, stopActivationSocket=False), expected=400)
+        denied = api("docker/engine/stop", dict(confirmed=False, stopActivationSocket=True))
+        assert not denied["success"] and denied["problemCode"] == "docker.engine.problem.confirmation_required"
+        api("docker/installation/plan", dict(confirmed=False), expected=404)
+        api("docker/installation/execute", dict(confirmed=False), expected=404)
+        print("PASS engine scope, unconfirmed stop denial and retired installation routes", flush=True)
         api("docker/images/build", dict(contextDirectory="", imageReference="--invalid"), expected=404)
         api("docker/images/import", dict(imageReference="--invalid", contentBase64="AA=="), expected=404)
         api("docker/image-imports/review", dict(imageId="sha256:"+"1"*64, contentBase64="AA=="), expected=400)

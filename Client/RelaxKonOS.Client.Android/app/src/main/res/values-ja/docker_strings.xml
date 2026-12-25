@@ -39,6 +39,7 @@
     <string name="docker_control_engine_restart">エンジンを再起動</string>
     <string name="docker_control_engine_start">エンジンを開始</string>
     <string name="docker_control_engine_stop">エンジンを停止</string>
+    <string name="docker_control_stop_warning">エンジンを停止すると、Compose やデプロイ済みアプリを含む稼働中の全コンテナが中断されます。Linux の systemd では Docker 専用の起動ソケットも停止します。自動起動設定は変わりません。</string>
     <string name="docker_control_engine_warning">Compose とデプロイ済みアプリを含む、このホスト上のすべての稼働中コンテナが中断されます。</string>
     <string name="docker_control_identify">この ID が元の Docker インストール要求に属することを確認しました</string>
     <string name="docker_control_install">Docker Engine をインストール</string>

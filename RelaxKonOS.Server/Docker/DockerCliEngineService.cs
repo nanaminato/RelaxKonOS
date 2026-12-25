@@ -460,12 +460,21 @@ public sealed class DockerCliEngineService(DockerCliEngineOptions options, IDock
             context.Exists && !context.Attributes.HasFlag(FileAttributes.ReparsePoint) &&
             dockerfile.Exists && !dockerfile.Attributes.HasFlag(FileAttributes.ReparsePoint);
     }
+    internal static bool LocalSocketUnavailable(string diagnostic)
+    {
+        var error = diagnostic.Trim();
+        return error.StartsWith("failed to connect to the docker API at unix:///var/run/docker.sock;", StringComparison.OrdinalIgnoreCase) &&
+            (error.EndsWith("dial unix /var/run/docker.sock: connect: no such file or directory", StringComparison.Ordinal) ||
+             error.EndsWith("dial unix /var/run/docker.sock: connect: connection refused", StringComparison.Ordinal));
+    }
+
     private static string ToProblemCode(CommandResult result)
     {
         if (result.TimedOut) return "docker.operation_timeout";
         if (string.Equals(result.Error, "not_found", StringComparison.OrdinalIgnoreCase)) return "docker.not_installed";
         if (result.Error.Contains("permission denied", StringComparison.OrdinalIgnoreCase)) return "docker.permission_denied";
-        return result.Error.Contains("Cannot connect to the Docker daemon", StringComparison.OrdinalIgnoreCase)
+        return LocalSocketUnavailable(result.Error)
+            || result.Error.Contains("Cannot connect to the Docker daemon", StringComparison.OrdinalIgnoreCase)
             || result.Error.Contains("Is the docker daemon running", StringComparison.OrdinalIgnoreCase)
             || result.Error.Contains("docker_engine", StringComparison.OrdinalIgnoreCase)
             ? "docker.unavailable"

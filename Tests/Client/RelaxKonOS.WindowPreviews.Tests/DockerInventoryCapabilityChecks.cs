@@ -253,10 +253,14 @@ internal static class DockerInventoryCapabilityChecks
             }
             if (request.Method == HttpMethod.Post && request.RequestUri!.AbsolutePath == DockerApiRoutes.EngineAction
                 .Replace("{action}", "restart"))
+            {
+                var action = await request.Content!.ReadFromJsonAsync<DockerEngineActionRequest>(cancellationToken);
+                Check(action is { Confirmed: true, StopActivationSocket: false }, "Restart cannot stop the activation socket.");
                 return new HttpResponseMessage(HttpStatusCode.OK)
                 {
                     Content = JsonContent.Create(new DockerEngineControlResult(true, "", null)),
                 };
+            }
             if (request.Method == HttpMethod.Get && request.RequestUri!.AbsolutePath == ImageMirrorApiRoutes.Target.Replace("{target}", "docker"))
                 return new HttpResponseMessage(HttpStatusCode.OK)
                 {

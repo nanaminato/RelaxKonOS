@@ -25,6 +25,18 @@ public sealed class DockerEngineControlService(
 
         public async Task<DockerEngineControlResult> ApplyAsync(DockerEngineAction action, CancellationToken cancellationToken)
         {
+            if (engine is DockerCliEngineService cli)
+            {
+                try
+                {
+                    if (await cli.SelectedLocalEndpointAsync(cancellationToken) == null)
+                        return new(false, DockerEngineProblem.PlatformUnsupported, null);
+                }
+                catch (DockerReadException)
+                {
+                    return new(false, DockerEngineProblem.ActionFailed, null);
+                }
+            }
             logger.LogInformation("Docker engine action requested. Action={Action}", DockerEngineActionRoutes.Segment(action));
             var result = await controller.ApplyAsync(action, cancellationToken);
             DockerStatusDto? status = null;

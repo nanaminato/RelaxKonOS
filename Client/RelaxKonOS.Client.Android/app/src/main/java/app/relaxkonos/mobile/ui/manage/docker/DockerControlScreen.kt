@@ -266,7 +266,8 @@ WorkspaceSection(mirrorsOnly) {
                     }
                     val impact = when (change.kind) {
                         DockerControlKind.EngineStart -> R.string.docker_control_start_scope
-                        DockerControlKind.EngineStop, DockerControlKind.EngineRestart -> R.string.docker_control_engine_warning
+                        DockerControlKind.EngineStop -> R.string.docker_control_stop_warning
+                        DockerControlKind.EngineRestart -> R.string.docker_control_engine_warning
                         DockerControlKind.MirrorSelect -> R.string.docker_control_mirror_warning
                         DockerControlKind.MirrorUpdate -> if (target?.selected == true) R.string.docker_control_mirror_warning else null
                         DockerControlKind.MirrorDelete -> if (target?.selected == true) R.string.docker_control_delete_selected else null

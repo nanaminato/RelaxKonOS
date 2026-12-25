@@ -401,7 +401,7 @@
     "docker.engine.start": "エンジンを起動",
     "docker.engine.stop": "エンジンを停止",
     "docker.engine.restart": "エンジンを再起動",
-    "docker.engine.confirm.stop": "Docker エンジンを停止すると、実行中のすべてのコンテナが中断され、再起動するまでコンテナサービスを利用できません。",
+    "docker.engine.confirm.stop": "エンジンを停止すると、Compose やデプロイ済みアプリを含む稼働中の全コンテナが中断されます。Linux の systemd では Docker 専用の起動ソケットも停止します。自動起動設定は変わりません。",
     "docker.engine.confirm.restart": "Docker エンジンを再起動すると、実行中のすべてのコンテナが中断され、しばらくコンテナサービスにアクセスできません。",
     "docker.engine.status.start": "Docker エンジンを起動しています…",
     "docker.engine.status.stop": "Docker エンジンを停止しています…",

@@ -95,7 +95,7 @@ Shared/RelaxKonOS.Protocol/
 │                        # CpuUsageDto、MemoryUsageDto、DiskUsageDto、NetworkUsageDto、GpuUsageDto、NetworkAddressDto
 │                        # ProcessInfoDto、ProcessPageDto、KillProcessResultDto、SystemMonitorApiRoutes
 ├── Docker/              # DockerResourceDtos（容器/镜像/网络/卷/服务 DTO）、DockerStackDtos（Stack/Service/Validate/Deploy）
-│                        # DockerStatusDto、DockerInstallationPlanDto、DockerApiRoutes
+│                        # DockerStatusDto、DockerEngineActionRequest、DockerApiRoutes
 ├── Git/                 # GitDtos（仓库/分支/提交/变更/差异/合并/远程/状态/登录 DTO）、GitApiRoutes
 ├── Firewall/            # FirewallDtos（状态/规则/默认策略/变更请求/结果）、FirewallApiRoutes
 ├── Tunnels/             # TunnelContracts（Profile/Definition/Secret/Runtime/Audit/Frps/登录 DTO）、TunnelApiRoutes
@@ -277,8 +277,7 @@ Server MVC（`AddControllers().AddJsonOptions`）与 SignalR（`AddSignalR().Add
 | 方法         | 路径                                           | 请求                                             | 响应                                  | 认证  |
 | ---------- | -------------------------------------------- | ---------------------------------------------- | ----------------------------------- | --- |
 | GET        | `/api/v1.0/docker/status`                      | —                                              | `DockerStatusDto`（引擎/Compose 状态与版本） | JWT |
-| GET        | `/api/v1.0/docker/installation/plan`           | —                                              | `DockerInstallationPlanDto`         | JWT |
-| POST       | `/api/v1.0/docker/installation/execute`        | body: 安装选项                                     | Operation 式结果                       | JWT |
+| POST | `/api/v1.0/docker/engine/{action}` | DockerEngineActionRequest，confirmed 与 stopActivationSocket 必填。仅 stop 要求后者为真，stop 和 restart 要求前者为真 | DockerEngineControlResult | DockerManage |
 | GET | `/api/v1.0/docker/containers` | 无 | 完整 ID 容器 DTO 列表 | DockerRead |
 | POST | `/api/v1.0/docker/container-creations/review` | DockerContainerCreateRequest | DockerContainerCreationReview（不回显草稿） | DockerManage |
 | POST | `/api/v1.0/docker/container-creations/apply` | `DockerChangeCommit<DockerContainerCreateRequest>`（原草稿和确认） | DockerChangeReceipt | DockerManage |

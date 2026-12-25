@@ -48,10 +48,11 @@ public sealed class DockerEngineHostController(IPrivilegedOperationTransport tra
         {
             DockerEngineAction.Start => PrivilegedServiceAction.Start,
             DockerEngineAction.Stop => PrivilegedServiceAction.Stop,
-            _ => PrivilegedServiceAction.Restart,
+            DockerEngineAction.Restart => PrivilegedServiceAction.Restart,
+            _ => throw new ArgumentOutOfRangeException(nameof(action)),
         };
         var result = await transport.ExecuteAsync(
-            new PrivilegedOperationRequest(PrivilegedOperationKind.DockerEngineServiceAction, DockerServiceAction: requested),
+            new PrivilegedOperationRequest(PrivilegedOperationKind.DockerEngineServiceAction, DockerServiceAction: new(requested, action == DockerEngineAction.Stop)),
             cancellationToken);
         if (result.Success) return new DockerEngineHostCommandResult(true, string.Empty);
         logger.LogWarning("Docker engine service action failed. ProblemCode={ProblemCode}", result.ProblemCode);

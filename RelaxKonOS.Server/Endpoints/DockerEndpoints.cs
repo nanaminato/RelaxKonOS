@@ -18,7 +18,13 @@ public static class DockerEndpoints
         group.MapGet("/status", (RelaxKonOS.Server.Docker.IDockerEngineService service, CancellationToken ct) => service.GetStatusAsync(ct));
         // Host-wide engine lifecycle. Stopping or restarting the engine terminates every running
         // container, so the request has to carry an explicit confirmation.
-        control.MapPost("/engine/{action}", (string action, DockerEngineActionRequest request, IDockerEngineControlService service, CancellationToken ct) => service.ApplyAsync(action, request.Confirmed, ct));
+        control.MapPost("/engine/{action}", async Task<IResult> (string action, DockerEngineActionRequest request,
+            IDockerEngineControlService service, CancellationToken ct) =>
+        {
+            if (request.StopActivationSocket != (action == "stop"))
+                return Results.BadRequest(new DockerEngineControlResult(false, DockerEngineProblem.InvalidAction, null));
+            return Results.Ok(await service.ApplyAsync(action, request.Confirmed, ct));
+        });
         group.MapGet("/containers", (RelaxKonOS.Server.Docker.IDockerEngineService service, CancellationToken ct) => ReadAsync(() => service.ListContainersAsync(ct)));
         control.MapGet("/containers/{id}", (string id, IDockerEngineService service, CancellationToken ct) => HandleAsync(async () =>
         {

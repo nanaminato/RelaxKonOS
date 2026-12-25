@@ -45,7 +45,9 @@ public static class DockerEngineActionRoutes
 /// <see cref="DockerEngineAction.Stop"/> and <see cref="DockerEngineAction.Restart"/>, because
 /// those interrupt every running container on the machine.
 /// </summary>
-public sealed record DockerEngineActionRequest(bool Confirmed = false);
+public sealed record DockerEngineActionRequest(
+    [property: System.Text.Json.Serialization.JsonRequired] bool Confirmed,
+    [property: System.Text.Json.Serialization.JsonRequired] bool StopActivationSocket);
 
 /// <summary>
 /// Outcome of an engine lifecycle action together with the engine state read afterwards, so a

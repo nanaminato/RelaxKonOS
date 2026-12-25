@@ -197,7 +197,7 @@ public sealed class RemoteDockerClient(HttpClient http, IAuthSession session) : 
     public Task<DockerEngineControlResult> ApplyEngineActionAsync(DockerEngineAction action, bool confirmed, CancellationToken cancellationToken = default) =>
         SendAsync<DockerEngineControlResult>(HttpMethod.Post,
             DockerApiRoutes.EngineAction.Replace("{action}", DockerEngineActionRoutes.Segment(action)),
-            new DockerEngineActionRequest(confirmed), cancellationToken);
+            new DockerEngineActionRequest(confirmed, action == DockerEngineAction.Stop), cancellationToken);
     public Task<DockerProxyStatusDto> GetProxyStatusAsync(CancellationToken cancellationToken = default) => SendAsync<DockerProxyStatusDto>(DockerProxyApiRoutes.Proxy, cancellationToken);
     public Task<DockerProxyStatusDto> SaveProxyAsync(SaveDockerProxySettingsRequest request, CancellationToken cancellationToken = default) => SendProxyAsync(HttpMethod.Put, request, cancellationToken);
     public Task<DockerProxyStatusDto> ClearProxyAsync(CancellationToken cancellationToken = default) => SendProxyAsync(HttpMethod.Delete, null, cancellationToken);

@@ -86,11 +86,14 @@ public static partial class PrivilegedOperationExecutor
     private const string ServicePath = "/usr/sbin/service";
     private const string DockerInitScriptPath = "/etc/init.d/docker";
 
-    static async Task<PrivilegedOperationResult> ApplyDockerEngineServiceActionAsync(PrivilegedServiceAction? action)
+    static async Task<PrivilegedOperationResult> ApplyDockerEngineServiceActionAsync(DockerDaemonCommand? request)
     {
+        var action = request?.Action;
         if (!OperatingSystem.IsLinux())
             return DockerFailure(PrivilegedProblemCode.UnsupportedOperation);
         if (action is not (PrivilegedServiceAction.Start or PrivilegedServiceAction.Stop or PrivilegedServiceAction.Restart))
+            return DockerFailure(PrivilegedProblemCode.InvalidRequest);
+        if (request!.StopActivationSocket != (action == PrivilegedServiceAction.Stop))
             return DockerFailure(PrivilegedProblemCode.InvalidRequest);
         var command = action switch
         {
@@ -103,7 +106,7 @@ public static partial class PrivilegedOperationExecutor
         // using systemctl: its binary alone is often present in a container or WSL distribution
         // where PID 1 is not systemd.
         if (Directory.Exists(SystemdRuntimeDirectory) && File.Exists(SystemctlPath))
-            return await RunFixedCommandAsync(SystemctlPath, [command, DockerServiceUnit], TimeSpan.FromSeconds(120), "docker systemd service action failed");
+            return await ApplyDockerSystemdAsync(command);
         if (File.Exists(OpenRcServicePath))
             return await RunFixedCommandAsync(OpenRcServicePath, [DockerServiceName, command], TimeSpan.FromSeconds(120), "docker OpenRC service action failed");
         if (File.Exists(DockerInitScriptPath))
