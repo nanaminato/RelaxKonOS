@@ -234,8 +234,8 @@ internal static async Task VerifyProxySubscriptionRepositoryAsync(string root)
     var candidate = ProxyDraftRefreshRecovery.Mark(yaml, childId);
     var intent = new ProxyDraftRefreshIntent(created.Id, profile.Id, childId,
         Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(candidate))), timestamp);
-    TestAssert.Assert(await repository.PrepareDraftRefreshAsync(intent, default)
-        && !await repository.PrepareDraftRefreshAsync(intent with { OperationId = batchId }, default),
+    TestAssert.Assert(await repository.PrepareDraftRefreshAsync(intent, null, default)
+        && !await repository.PrepareDraftRefreshAsync(intent with { OperationId = batchId }, null, default),
         "The original draft intent must exclude another writer.");
     var path = ProxyDraftRefreshRecovery.ProfilePath(paths, profile.Id);
     Directory.CreateDirectory(Path.GetDirectoryName(path)!);
@@ -280,7 +280,7 @@ internal static async Task VerifyProxySubscriptionRepositoryAsync(string root)
     var singleCandidate = ProxyDraftRefreshRecovery.Mark(yaml, singleId);
     var singleIntent = intent with { OperationId = singleId, Identity = Convert.ToHexString(
         System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(singleCandidate))) };
-    TestAssert.Assert(await repository.PrepareDraftRefreshAsync(singleIntent, default), "Single draft refresh must use the same checkpoint.");
+    TestAssert.Assert(await repository.PrepareDraftRefreshAsync(singleIntent, null, default), "Single draft refresh must use the same checkpoint.");
     await File.WriteAllTextAsync(path, singleCandidate);
     var singleReceipt = await reopened.GetAsync(singleId, default);
     TestAssert.Assert(singleReceipt is { State: ProxyOperationState.Succeeded, Stage: "completed", CompletedAt: not null }
@@ -295,7 +295,7 @@ internal static async Task VerifyProxySubscriptionRepositoryAsync(string root)
     var unappliedIntent = intent with { OperationId = unappliedId, Identity = Convert.ToHexString(
         System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(stagedYaml))),
         PreviousIdentity = await ProxyDraftRefreshRecovery.ReadIdentityAsync(path, default) };
-    TestAssert.Assert(await repository.PrepareDraftRefreshAsync(unappliedIntent, default), "The unapplied draft must reserve its original ID.");
+    TestAssert.Assert(await repository.PrepareDraftRefreshAsync(unappliedIntent, null, default), "The unapplied draft must reserve its original ID.");
     var missingStage = await reopened.GetAsync(unappliedId, default);
     TestAssert.Assert(missingStage is { Stage: "publication_pending", CompletedAt: null },
         "An unchanged target with no stage is insufficient before a cleanup decision.");
@@ -328,6 +328,39 @@ internal static async Task VerifyProxySubscriptionRepositoryAsync(string root)
         && (await repository.GetAsync(created.Id, default))?.Subscription.LastUpdatedAt == timestamp
         && (await unappliedQueue.InspectResponsibilitiesAsync(default)).Count == 0,
         "The original not-applied receipt must close the operation without touching the previous draft or timestamp.");
+
+    await using (var context = new RelaxKonOsDbContext(new DbContextOptionsBuilder<RelaxKonOsDbContext>()
+                     .UseSqlite(connection.ConnectionString).Options))
+    {
+        var claims = new ContinuousTaskClaims(context);
+        await claims.ProvisionAsync(default);
+        var fetch = SubscriptionSchedule.FetchExecutor(true);
+        var interrupted = intent with { OperationId = Guid.NewGuid() };
+        TestAssert.Assert(await claims.TryClaimSlotAsync(created.Id, timestamp, fetch, interrupted.OperationId, default)
+            && !await repository.PrepareDraftRefreshAsync(interrupted, false, default)
+            && !await repository.PrepareDraftRefreshAsync(interrupted with { ProfileId = Guid.NewGuid() }, true, default)
+            && !await SubscriptionSchedule.FailFetchAsync(context, created.Id, interrupted.OperationId,
+                SubscriptionSchedule.FetchExecutor(false), default)
+            && await SubscriptionSchedule.FailFetchAsync(context, created.Id, interrupted.OperationId, fetch, default)
+            && !await repository.PrepareDraftRefreshAsync(interrupted, true, default)
+            && !await claims.TryClaimSlotAsync(created.Id, timestamp, fetch, Guid.NewGuid(), default)
+            && await repository.ReadDraftRefreshIntentAsync(interrupted.OperationId, default) == null,
+            "A rejected draft must roll back promotion. Only the matching fetch may close, without replay.");
+        var scheduled = intent with { OperationId = Guid.NewGuid() };
+        var next = timestamp.AddHours(1);
+        TestAssert.Assert(await claims.TryClaimSlotAsync(created.Id, next, fetch, scheduled.OperationId, default)
+            && await repository.PrepareDraftRefreshAsync(scheduled, true, default)
+            && await repository.ReadDraftRefreshIntentAsync(scheduled.OperationId, default) == scheduled
+            && (await claims.InspectSlotAsync(created.Id, next, default))?.ExecutorId == SubscriptionSchedule.DraftExecutor(true)
+            && !await SubscriptionSchedule.FailFetchAsync(context, created.Id, scheduled.OperationId, fetch, default)
+            && !await SubscriptionSchedule.FailFetchAsync(context, created.Id, scheduled.OperationId,
+                SubscriptionSchedule.DraftExecutor(true), default),
+            "A committed draft must no longer be closable as a download failure.");
+        command.CommandText = "UPDATE p4_task_claims SET ExecutorId='mihomo.fetch.offline' WHERE State='Pending'";
+        await command.ExecuteNonQueryAsync();
+        TestAssert.Assert(!await SubscriptionSchedule.FailFetchAsync(context, created.Id, scheduled.OperationId, fetch, default),
+            "Conflicting intent evidence must block interrupted fetch recovery.");
+    }
 
     var downloadFactory = new FixtureHttpClientFactory(Encoding.UTF8.GetBytes("proxies: []\n"));
     var downloader = new ProxySubscriptionDownloader(downloadFactory, new StaticProxySettingsService());

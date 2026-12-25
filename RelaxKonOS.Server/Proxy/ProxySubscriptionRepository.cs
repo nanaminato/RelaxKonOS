@@ -15,7 +15,7 @@ public interface IProxySubscriptionRepository
     Task<ProxySubscriptionDto> CreateAsync(string name, Guid profileId, string url, ProxySubscriptionDownloadRoute downloadRoute, CancellationToken cancellationToken);
     Task<ProxySubscriptionDto> RestoreInactiveAsync(string name, string profileName, string url,
         ProxySubscriptionDownloadRoute route, CancellationToken ct);
-    Task<bool> PrepareDraftRefreshAsync(ProxyDraftRefreshIntent intent, CancellationToken ct);
+    Task<bool> PrepareDraftRefreshAsync(ProxyDraftRefreshIntent intent, bool? scheduledOffline, CancellationToken ct);
     Task<bool> CommitPreparedDraftRefreshAsync(ProxyDraftRefreshIntent intent, CancellationToken ct);
     Task<bool> BeginDraftAbandonmentAsync(ProxyDraftRefreshIntent intent, CancellationToken ct);
     Task<bool> CompleteDraftAbandonmentAsync(ProxyDraftRefreshIntent intent, DateTimeOffset completedAt, CancellationToken ct);
@@ -125,14 +125,14 @@ public sealed class SqliteProxySubscriptionRepository(
         return new(id, name, profile, false, null, now, now);
     }
 
-    public Task<bool> PrepareDraftRefreshAsync(ProxyDraftRefreshIntent intent, CancellationToken ct) =>
+    public Task<bool> PrepareDraftRefreshAsync(ProxyDraftRefreshIntent intent, bool? scheduledOffline, CancellationToken ct) =>
         WriteDraftRefreshAsync(intent, """
             UPDATE proxy_subscriptions
             SET pending_draft_operation_id=$operation,pending_draft_identity=$identity,pending_draft_retrieved_at=$retrieved,
                 pending_draft_previous_identity=$previous,pending_draft_abandoning=0
             WHERE subscription_id=$id AND profile_id=$profile AND pending_draft_operation_id IS NULL
               AND EXISTS (SELECT 1 FROM proxy_profiles WHERE profile_id=$profile AND is_active=0);
-            """, ct);
+            """, ct, scheduledOffline: scheduledOffline);
 
     public Task<bool> CommitPreparedDraftRefreshAsync(ProxyDraftRefreshIntent intent, CancellationToken ct) =>
         WriteDraftRefreshAsync(intent, """
@@ -167,10 +167,29 @@ public sealed class SqliteProxySubscriptionRepository(
             """, ct, completedAt);
 
     private async Task<bool> WriteDraftRefreshAsync(ProxyDraftRefreshIntent intent, string sql, CancellationToken ct,
-        DateTimeOffset? abandoned = null)
+        DateTimeOffset? abandoned = null, bool? scheduledOffline = null)
     {
         await using var connection = await OpenAsync(ct);
+        // A scheduled writer must promote its own fetch and reserve the draft in
+        // the same commit. An interrupted fetch can then be failed without guessing
+        // whether a replacement may have started. Manual drafts need no task table.
+        using var transaction = scheduledOffline.HasValue ? connection.BeginTransaction() : null;
+        if (scheduledOffline is { } offline)
+        {
+            await using var claim = connection.CreateCommand();
+            claim.Transaction = transaction;
+            claim.CommandText = """
+                UPDATE p4_task_claims SET ExecutorId=$writer
+                WHERE TaskId=$task AND OperationId=$op AND ExecutorId=$fetch AND State='Pending'
+                """;
+            claim.Parameters.AddWithValue("$task", intent.SubscriptionId);
+            claim.Parameters.AddWithValue("$op", intent.OperationId);
+            claim.Parameters.AddWithValue("$fetch", SubscriptionSchedule.FetchExecutor(offline));
+            claim.Parameters.AddWithValue("$writer", SubscriptionSchedule.DraftExecutor(offline));
+            if (await claim.ExecuteNonQueryAsync(ct) != 1) return false;
+        }
         await using var command = connection.CreateCommand();
+        command.Transaction = transaction;
         command.CommandText = sql;
         command.Parameters.AddWithValue("$id", intent.SubscriptionId.ToString("D"));
         command.Parameters.AddWithValue("$profile", intent.ProfileId.ToString("D"));
@@ -179,7 +198,9 @@ public sealed class SqliteProxySubscriptionRepository(
         command.Parameters.AddWithValue("$retrieved", intent.RetrievedAt.ToString("O"));
         command.Parameters.AddWithValue("$previous", (object?)intent.PreviousIdentity ?? DBNull.Value);
         if (abandoned is { } completedAt) command.Parameters.AddWithValue("$abandoned", completedAt.ToString("O"));
-        return await command.ExecuteNonQueryAsync(ct) == 1;
+        if (await command.ExecuteNonQueryAsync(ct) != 1) return false;
+        transaction?.Commit();
+        return true;
     }
 
     public async Task<ProxyDraftRefreshIntent?> ReadDraftRefreshIntentAsync(Guid operationId, CancellationToken ct)

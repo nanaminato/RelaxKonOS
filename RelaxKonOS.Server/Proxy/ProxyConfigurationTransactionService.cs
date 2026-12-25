@@ -14,7 +14,7 @@ public sealed record ProxyQueuedSubscriptionRefresh(Guid OperationId, MihomoSubs
 public sealed record ProxyQueuedSubscriptionActivation(Guid OperationId, Guid SubscriptionId);
 public sealed record ProxyQueuedDraftRefresh(Guid SubscriptionId, Guid OperationId, DateTimeOffset RetrievedAt)
 {
-    internal string? ScheduledFromIdentity { get; init; }
+    internal (string Identity, bool Offline)? Schedule { get; init; }
 }
 
 /// <summary>Serializes raw-YAML application. Raw configuration is never returned through public contracts.</summary>
@@ -105,10 +105,10 @@ public sealed class ProxyConfigurationTransactionService(
                         await ProxyDraftRefreshRecovery.ReadIdentityAsync(target, cancellationToken));
                     // A scheduled fetch may have overlapped a manual edit or activation.
                     // Compare under the publication gate before reserving the draft.
-                    if (draft.ScheduledFromIdentity is { } expected && expected != intent.PreviousIdentity)
+                    if (draft.Schedule is { } expected && expected.Identity != intent.PreviousIdentity)
                         return ProxyProblemCodes.RecoveryRequired;
                     preparingDraft = true;
-                    if (!await subscriptions.PrepareDraftRefreshAsync(intent, cancellationToken))
+                    if (!await subscriptions.PrepareDraftRefreshAsync(intent, draft.Schedule?.Offline, cancellationToken))
                     {
                         preparingDraft = false;
                         return ProxyProblemCodes.ConfigApplyFailed;

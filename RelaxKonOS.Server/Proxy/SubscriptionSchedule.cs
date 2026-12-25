@@ -1,5 +1,6 @@
 using System.Runtime.InteropServices;
 using System.Text.Json;
+using Microsoft.EntityFrameworkCore;
 using RelaxKonOS.Protocol.Proxy;
 using RelaxKonOS.Server.Proxy.Mihomo;
 using RelaxKonOS.Server.Stateless;
@@ -28,6 +29,22 @@ internal static class SubscriptionSchedule
 
     [DllImport("libc", SetLastError = true)]
     private static extern int statx(int directory, string path, int flags, uint mask, out Metadata metadata);
+
+    internal static string FetchExecutor(bool offline) => offline ? "mihomo.fetch.offline" : "mihomo.fetch.core";
+    internal static string DraftExecutor(bool offline) => offline ? "mihomo.draft.offline" : "mihomo.draft.core";
+
+    internal static async Task<bool> FailFetchAsync(RelaxKonOsDbContext db, Guid id, Guid operation,
+        string executor, CancellationToken ct)
+    {
+        if (executor != FetchExecutor(true) && executor != FetchExecutor(false)) return false;
+        var key = operation.ToString("D");
+        return await db.Database.ExecuteSqlInterpolatedAsync($"""
+            UPDATE p4_task_claims SET State='Failed'
+            WHERE TaskId={id} AND OperationId={operation} AND ExecutorId={executor} AND State='Pending'
+              AND NOT EXISTS (SELECT 1 FROM proxy_subscriptions
+                  WHERE pending_draft_operation_id={key} OR last_draft_refresh_operation_id={key})
+            """, ct) == 1;
+    }
 
     internal static Guid[] Read()
     {
@@ -100,9 +117,6 @@ internal sealed class SubscriptionDraftExecutor(RelaxKonOsDbContext db, IProxySu
     IProxyProfileRepository profiles, IProxyPlatformPaths paths, MihomoPublicationStore publication,
     IProxyConfigurationTransactionService drafts, ProxySubscriptionDownloader downloader)
 {
-    private const string Offline = "mihomo.draft.offline";
-    private const string Online = "mihomo.draft.core";
-
     internal async Task<string> RefreshAsync(Guid id, bool offline, DateTimeOffset now, CancellationToken ct)
     {
         var claims = new ContinuousTaskClaims(db);
@@ -112,11 +126,17 @@ internal sealed class SubscriptionDraftExecutor(RelaxKonOsDbContext db, IProxySu
         {
             // The scheduled loop is single-threaded. The offline pass also holds Core's
             // installation lock. An abandoned slot can only be inspected, never replayed.
-            if (pending is not [{ ExecutorId: Online or Offline } prior]) return "pending";
-            var recovered = await new ProxyDraftRefreshRecovery(paths, subscriptions, publication)
-                .ReconcileAsync(prior.OperationId, id, ct);
-            if (recovered.Pending || recovered.Receipt == null ||
-                !await claims.CompleteSlotAsync(prior.OperationId, recovered.Receipt.Applied, ct)) return "pending";
+            if (pending is not [var prior]) return "pending";
+            if (prior.ExecutorId == SubscriptionSchedule.DraftExecutor(true) ||
+                prior.ExecutorId == SubscriptionSchedule.DraftExecutor(false))
+            {
+                var recovered = await new ProxyDraftRefreshRecovery(paths, subscriptions, publication)
+                    .ReconcileAsync(prior.OperationId, id, ct);
+                if (recovered.Pending || recovered.Receipt == null ||
+                    !await claims.CompleteSlotAsync(prior.OperationId, recovered.Receipt.Applied, ct)) return "pending";
+            }
+            else if (!await SubscriptionSchedule.FailFetchAsync(db, id, prior.OperationId, prior.ExecutorId, ct))
+                return "pending";
         }
 
         var slot = DateTimeOffset.FromUnixTimeSeconds(now.ToUnixTimeSeconds() / 3600 * 3600);
@@ -136,7 +156,8 @@ internal sealed class SubscriptionDraftExecutor(RelaxKonOsDbContext db, IProxySu
         if (await ProxyDraftRefreshRecovery.ReadIdentityAsync(target, ct) is not { Length: 64 } previous)
             return "ineligible";
         var operation = Guid.NewGuid();
-        if (!await claims.TryClaimSlotAsync(id, slot, offline ? Offline : Online, operation, ct)) return "pending";
+        var fetch = SubscriptionSchedule.FetchExecutor(offline);
+        if (!await claims.TryClaimSlotAsync(id, slot, fetch, operation, ct)) return "pending";
 
         try
         {
@@ -144,23 +165,24 @@ internal sealed class SubscriptionDraftExecutor(RelaxKonOsDbContext db, IProxySu
             var download = await downloader.DownloadAsync(record.Url, record.DownloadRoute, ct);
             if (!SubscriptionSchedule.Read().Contains(id) || await subscriptions.GetAsync(id, ct) != record || await profiles.GetAsync(profile.Id, ct) != profile)
                 return await Finish(false);
-            var draft = new ProxyQueuedDraftRefresh(id, operation, DateTimeOffset.UtcNow) { ScheduledFromIdentity = previous };
+            var draft = new ProxyQueuedDraftRefresh(id, operation, DateTimeOffset.UtcNow) { Schedule = (previous, offline) };
             var problem = await drafts.StoreAsync(profile.Id, download.Content, ct, draft);
-            if (problem != null && await subscriptions.ReadDraftRefreshIntentAsync(operation, ct) != null) return "pending";
+            if (problem != null) return await Finish(false);
             var receipt = await subscriptions.ReadDraftRefreshReceiptAsync(operation, id, ct);
-            if (problem == null && receipt is not { Applied: true }) return "pending";
-            return await Finish(problem == null && receipt is { Applied: true });
+            return receipt is { Applied: true } ? await Finish(true) : "pending";
         }
         catch (Exception)
         {
-            // Never close an ambiguous native write as a harmless download failure.
-            if (await subscriptions.ReadDraftRefreshIntentAsync(operation, CancellationToken.None) != null ||
-                await subscriptions.ReadDraftRefreshReceiptAsync(operation, id, CancellationToken.None) != null)
-                return "pending";
+            // Only a fetch that never acquired the draft is safe to close here.
             return await Finish(false);
         }
 
-        async Task<string> Finish(bool ok) =>
-            !await claims.CompleteSlotAsync(operation, ok, CancellationToken.None) ? "pending" : ok ? "completed" : "failed";
+        async Task<string> Finish(bool ok)
+        {
+            var closed = ok
+                ? await claims.CompleteSlotAsync(operation, true, CancellationToken.None)
+                : await SubscriptionSchedule.FailFetchAsync(db, id, operation, fetch, CancellationToken.None);
+            return !closed ? "pending" : ok ? "completed" : "failed";
+        }
     }
 }
