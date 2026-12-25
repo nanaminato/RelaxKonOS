@@ -82,6 +82,9 @@ class DockerResourceCancellationFlowTest {
             override suspend fun dockerContainerReview(serverUrl: String, accessToken: String, change: DockerResourceChange, target: DockerContainerDetails) =
                 ApiResult.Success(DockerContainerReview(java.util.UUID.randomUUID().toString(), target.id, target.name, target.state,
                     requireNotNull(change.nativeAction), change.value, change.force, "A".repeat(64), System.currentTimeMillis() / 1000 + 300, "B".repeat(64)))
+            override suspend fun dockerNetworkCreationReview(serverUrl: String, accessToken: String, change: DockerResourceChange) =
+                ApiResult.Success(DockerNetworkCreationReview(java.util.UUID.randomUUID().toString(), requireNotNull(change.value),
+                    requireNotNull(change.driver), "A".repeat(64), System.currentTimeMillis() / 1000 + 300, "B".repeat(64)))
             override suspend fun dockerNetworkReview(serverUrl: String, accessToken: String, target: DockerNetworkDetails) =
                 ApiResult.Success(DockerNetworkReview(java.util.UUID.randomUUID().toString(), target.id, target.name,
                     target.driver, target.scope, "A".repeat(64), System.currentTimeMillis() / 1000 + 300, "B".repeat(64)))

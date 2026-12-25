@@ -17,7 +17,11 @@ internal data class DockerResourceDraft(val action: DockerResourceAction, val na
             }
             DockerResourceAction.RenameContainer -> { require(DockerResourceValidation.name(name.trim())); DockerResourceChange(action, target, name.trim()) }
             DockerResourceAction.PullImage -> { require(DockerResourceValidation.image(image.trim())); DockerResourceChange(action, value = image.trim()) }
-            DockerResourceAction.CreateNetwork, DockerResourceAction.CreateVolume -> {
+            DockerResourceAction.CreateNetwork -> {
+                require(DockerResourceValidation.networkCreation(name.trim(), driver.trim()))
+                DockerResourceChange(action, value = name.trim(), driver = driver.trim())
+            }
+            DockerResourceAction.CreateVolume -> {
                 require(DockerResourceValidation.name(name.trim()) && DockerResourceValidation.name(driver.trim()) && DockerResourceValidation.labels(lines(labels)))
                 DockerResourceChange(action, value = name.trim(), driver = driver.trim(), labels = lines(labels))
             }

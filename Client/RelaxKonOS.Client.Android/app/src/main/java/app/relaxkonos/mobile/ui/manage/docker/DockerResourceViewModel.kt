@@ -38,14 +38,14 @@ internal class DockerResourceViewModel(private val session: AuthSession, private
             confirmation = ResourceConfirmation(owner, facts, target, change)
             return
         }
-        val selected = target ?: return
+        val selected = state.target
         val version = ++reviewGeneration
         work {
-            val result = resources.review(owner, selected, change)
+            val result = resources.review(owner, target, change)
             verify(owner)
             if (version != reviewGeneration || state.target != selected || state.facts != facts) return@work
             if (result is ApiResult.Success && result.value.matches(change))
-                confirmation = ResourceConfirmation(owner, facts, selected, change.copy(review = result.value))
+                confirmation = ResourceConfirmation(owner, facts, target, change.copy(review = result.value))
             else state = state.copy(problem = problem(result) ?: "docker.resources.facts_changed")
         }
     }

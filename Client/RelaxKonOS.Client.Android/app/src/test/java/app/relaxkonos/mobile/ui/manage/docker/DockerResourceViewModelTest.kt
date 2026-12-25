@@ -139,6 +139,27 @@ class DockerResourceViewModelTest {
         advanceTimeBy(3_000); runCurrent(); timer.join()
         assertEquals(listOf(first, second), reads)
     }
+    @Test fun `creation confirmation is bound to the reviewed driver and consumed only once`() = runTest {
+        model.dismissConfirmation(review())
+        val owner = requireNotNull(model.state.owner)
+        val proposal = DockerResourceChange(DockerResourceAction.CreateNetwork, value = "demo", driver = "bridge")
+        model.requestChange(owner, facts, null, proposal)
+        advanceUntilIdle()
+        val old = requireNotNull(model.confirmation)
+        val proof = old.change.review as DockerNetworkCreationReview
+        assertFalse(proof.matches(proposal.copy(driver = "overlay")))
+        model.dismissConfirmation(old)
+        model.requestChange(owner, facts, null, proposal)
+        advanceUntilIdle()
+        val current = requireNotNull(model.confirmation)
+        assertNotEquals(proof.operationId, current.change.review?.operationId)
+        var sends = 0
+        gateway.onDockerResourceChange = { sends++; ApiResult.Transport(null) }
+        model.change(old); model.change(current); model.change(current)
+        advanceUntilIdle()
+        assertEquals(1, sends)
+        assertEquals(current.change.review?.operationId, model.state.pending.single().markerId)
+    }
     @Test fun `force edits replace approval and switching target revokes it`() = runTest {
         model.dismissConfirmation(review())
         val id = "a".repeat(64)

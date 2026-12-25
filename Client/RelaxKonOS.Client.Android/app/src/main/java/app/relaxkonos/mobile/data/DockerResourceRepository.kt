@@ -36,8 +36,13 @@ class DockerResourceRepository(private val gateway: RelaxKonGateway, private val
     suspend fun stats(owner: SessionState.Active, id: String): ApiResult<DockerContainerStats> =
         read(owner) { url, token -> gateway.dockerContainerStats(url, token, id) }.map { require(DockerResourceValidation.identity(it.containerId, id) || DockerResourceValidation.identity(id, it.containerId)); it }
     suspend fun logs(owner: SessionState.Active, id: String): ApiResult<DockerLogs> = read(owner) { url, token -> gateway.dockerContainerLogs(url, token, id, 200) }
-    suspend fun review(owner: SessionState.Active, target: DockerResourceTarget, change: DockerResourceChange): ApiResult<DockerChangeReview> {
-        require(owner.privilegedOperations && !target.managed && target.id == change.target)
+    suspend fun review(owner: SessionState.Active, target: DockerResourceTarget?, change: DockerResourceChange): ApiResult<DockerChangeReview> {
+        require(owner.privilegedOperations)
+        if (change.action == DockerResourceAction.CreateNetwork) {
+            require(target == null && change.target == null)
+            return read(owner) { url, token -> gateway.dockerNetworkCreationReview(url, token, change) }
+        }
+        require(target != null && !target.managed && target.id == change.target)
         if (change.action == DockerResourceAction.DeleteNetwork) {
             val network = requireNotNull(target.network)
             require(network.id == target.id && DockerResourceValidation.removable(network))
@@ -106,7 +111,13 @@ class DockerResourceRepository(private val gateway: RelaxKonGateway, private val
         when (action) {
             DockerResourceAction.CreateContainer -> require(DockerResourceValidation.create(requireNotNull(change.container)))
             DockerResourceAction.PullImage -> require(DockerResourceValidation.image(requireNotNull(change.value)))
-            DockerResourceAction.CreateNetwork, DockerResourceAction.CreateVolume -> {
+            DockerResourceAction.CreateNetwork -> {
+                val review = change.review as? DockerNetworkCreationReview
+                require(target == null && review != null && review.matches(change) &&
+                    DockerResourceValidation.networkCreation(review.name, review.driver) &&
+                    review.expiresAt > System.currentTimeMillis() / 1000 && facts.networks.none { it.name == review.name })
+            }
+            DockerResourceAction.CreateVolume -> {
                 require(DockerResourceValidation.name(requireNotNull(change.value)) && DockerResourceValidation.name(requireNotNull(change.driver)))
                 require(DockerResourceValidation.labels(change.labels))
             }
