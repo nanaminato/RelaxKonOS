@@ -1,6 +1,7 @@
 using RelaxKonOS.Protocol.Stateless;
 using RelaxKonOS.Server.Startup;
 using RelaxKonOS.Server.Files;
+using RelaxKonOS.Server.Docker;
 using RelaxKonOS.Server.Storage.Sqlite;
 
 namespace RelaxKonOS.Server.Stateless;
@@ -82,19 +83,24 @@ public sealed class UninstallPlanCoordinator
         _clock = clock ?? (() => DateTimeOffset.UtcNow);
     }
 
-    // This read-only plan covers the server data subtree. The platform scripts also
-    // check the containing roots and their services. It cannot authorize execution.
+    // The CLI receives the Server directory. Installers purge its parent, including
+    // both possible sibling Compose locations. This plan cannot authorize execution.
     internal static DecoupledUninstallPlan ReviewPlatformPurge(string dataDirectory)
     {
         var unresolved = new List<string>();
         var retained = new List<UninstallBusinessDataDescriptor>();
         string? rootStamp = null;
+        var platformRoot = dataDirectory;
+        var compose = new Dictionary<string, ComposeInspection>();
         var files = new Dictionary<string, string?>(StringComparer.Ordinal);
         var inspecting = "platform.path";
         try
         {
             var pinned = new PinnedDirectoryReader([dataDirectory]);
             rootStamp = pinned.IdentifyDirectory(dataDirectory);
+            platformRoot = Path.GetDirectoryName(dataDirectory)!;
+            var parent = new PinnedDirectoryReader([platformRoot]);
+            if (parent.IdentifyDirectory(dataDirectory) != rootStamp) throw new IOException();
             inspecting = "platform.database";
             var db = Path.Combine(dataDirectory, "relaxkonos.db");
             files[db] = pinned.IdentifySharedFile(db);
@@ -119,6 +125,16 @@ public sealed class UninstallPlanCoordinator
             var materials = Path.Combine(dataDirectory, "managed-certificates");
             if (HasCertificateMaterial(materials)) Retain(inspecting, materials);
 
+            foreach (var name in new[] { "docker-compose", "compose" })
+            {
+                inspecting = "docker." + name;
+                var path = Path.Combine(platformRoot, name);
+                var snapshot = InspectCompose(parent, path);
+                compose.Add(path, snapshot);
+                if (!snapshot.Settled) unresolved.Add(inspecting);
+                if (snapshot.HasSources) Retain(inspecting + ".sources", path, "relaxkonos.docker");
+            }
+
             inspecting = "platform.path";
             foreach (var (path, stamp) in files)
             {
@@ -128,22 +144,24 @@ public sealed class UninstallPlanCoordinator
                     break;
                 }
             }
-            if (pinned.IdentifyDirectory(dataDirectory) != rootStamp) unresolved.Add(inspecting);
+            if (parent.IdentifyDirectory(dataDirectory) != rootStamp) unresolved.Add(inspecting);
+            foreach (var (path, snapshot) in compose)
+                if (snapshot != InspectCompose(parent, path)) unresolved.Add("docker." + Path.GetFileName(path));
         }
         catch (Exception e) when (e is UnauthorizedAccessException or IOException or InvalidDataException or ArgumentException
-            or PlatformNotSupportedException)
+            or PlatformNotSupportedException or System.Text.Json.JsonException)
         {
             unresolved.Add(inspecting);
         }
 
         var facts = System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(new
         {
-            dataDirectory, rootStamp, files, unresolved, retained = retained.Select(r => r.DataId)
+            dataDirectory, rootStamp, files, compose, unresolved, retained = retained.Select(r => r.DataId)
         });
         var revision = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(facts));
         return new UninstallPlanCoordinator().BuildPlan(
             new(false, true, [], [], [], []),
-            new(revision, OperatingSystem.IsWindows(), AppContext.BaseDirectory, dataDirectory,
+            new(revision, OperatingSystem.IsWindows(), AppContext.BaseDirectory, platformRoot,
                 [], [], retained, [], unresolved));
 
         static string? OptionalFile(PinnedDirectoryReader reader, string path)
@@ -154,8 +172,39 @@ public sealed class UninstallPlanCoordinator
         }
 
         // This inspection grants no authority to destroy the discovered item.
-        void Retain(string id, string path) =>
-            retained.Add(new(id, path, "relaxkonos.certificates", "", "", false, false, []));
+        void Retain(string id, string path, string owner = "relaxkonos.certificates") =>
+            retained.Add(new(id, path, owner, "", "", false, false, []));
+    }
+
+    private sealed record ComposeInspection(string? Root, string? Ledger, bool HasSources, bool Settled);
+
+    private static ComposeInspection InspectCompose(PinnedDirectoryReader parent, string path)
+    {
+        try { _ = File.GetAttributes(path); }
+        catch (FileNotFoundException) { return new(null, null, false, true); }
+        var root = parent.IdentifyDirectory(path);
+        var sources = false;
+        var settled = true;
+        string? ledger = null;
+        foreach (var entry in Directory.EnumerateFileSystemEntries(path))
+        {
+            switch (Path.GetFileName(entry))
+            {
+                case DockerComposePaths.LedgerName:
+                    settled = DockerStackOperationStore.SettledForPurge(entry, out ledger);
+                    if (ledger == null || ledger != parent.Identify(entry)) throw new IOException();
+                    break;
+                case "managed" or "preview":
+                    parent.IdentifyDirectory(entry);
+                    sources |= Directory.EnumerateFileSystemEntries(entry).Any();
+                    break;
+                default:
+                    sources = true;
+                    break;
+            }
+        }
+        if (parent.IdentifyDirectory(path) != root) throw new IOException();
+        return new(root, ledger, sources, settled);
     }
 
     private static bool HasCertificateMaterial(string path)

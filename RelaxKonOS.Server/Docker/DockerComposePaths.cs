@@ -36,7 +36,9 @@ internal static class DockerComposePaths
         throw new PlatformNotSupportedException("RelaxKonOS Docker Compose storage supports Windows and Linux hosts only.");
     }
 
+    internal const string LedgerName = "stack-operations.json";
+
     /// <summary>The durable operation ledger. It lives next to the sources it describes.</summary>
     public static string LedgerPath(IHostEnvironment environment, string? configured) =>
-        Path.Combine(ResolveDataDirectory(environment, configured), "stack-operations.json");
+        Path.Combine(ResolveDataDirectory(environment, configured), LedgerName);
 }

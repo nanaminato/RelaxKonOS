@@ -56,21 +56,43 @@ internal sealed class DockerStackOperationStore
 
     private static readonly JsonSerializerOptions Json = new(RelaxKonOsJsonOptions.Default)
     {
+        AllowDuplicateProperties = false,
+        PropertyNameCaseInsensitive = false,
         UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow
     };
 
     public DockerStackOperationStore(IHostEnvironment environment, IOptions<DockerComposeOptions> options)
     {
         _path = DockerComposePaths.LedgerPath(environment, options.Value.DataDirectory);
-        try
-        {
-            _ledger = PinnedJsonLedger.Read<Ledger>(_path, Json, out _stamp) ?? new Ledger([], []);
-            if (_ledger.Entries is null || _ledger.Audit is null
-                || _ledger.Entries.Select(x => x.Operation.OperationId).Distinct().Count() != _ledger.Entries.Length
-                || _ledger.Entries.Any(x => !Valid(x))
-                || _ledger.Audit.Any(x => !Valid(x, _ledger.Entries))) throw new JsonException();
-        }
+        try { _ledger = Load(_path, out _stamp) ?? new Ledger([], []); }
         catch { _unavailable = true; }
+    }
+
+    private static Ledger? Load(string path, out string? stamp)
+    {
+        var ledger = PinnedJsonLedger.Read<Ledger>(path, Json, out stamp);
+        if (ledger == null) return null;
+        if (ledger.Entries == null || ledger.Audit == null
+            || ledger.Entries.Any(x => x == null || !Valid(x))
+            || ledger.Entries.Select(x => x.Operation.OperationId).Distinct().Count() != ledger.Entries.Length
+            || ledger.Audit.Any(x => x == null || !Valid(x, ledger.Entries))) throw new JsonException();
+        return ledger;
+    }
+
+    // Never run startup reconciliation or infer a completed operation from Engine state on uninstall.
+    internal static bool SettledForPurge(string path, out string? stamp)
+    {
+        var ledger = Load(path, out stamp);
+        return ledger != null && ledger.Entries.All(entry =>
+            !entry.CleanupPending && entry.ExecutionPending == false && !entry.Operation.Cancellable
+            && entry.Operation.CompletedAt != null && entry.Operation.CompletedAt != default(DateTimeOffset)
+            && entry.ProjectReference == DockerStackValidation.Reference(entry.Operation.ProjectName)
+            && entry.ActorReference == entry.Operation.RequestedByReference
+            && (entry.Operation.State, entry.Operation.Stage) is
+                (DockerStackOperationState.Succeeded, DockerStackOperationStage.Completed)
+                or (DockerStackOperationState.Cancelled, DockerStackOperationStage.Cancelled)
+                or (DockerStackOperationState.Interrupted, DockerStackOperationStage.Interrupted)
+                or (DockerStackOperationState.PartialFailed or DockerStackOperationState.Failed, DockerStackOperationStage.Failed));
     }
 
     public static bool Active(DockerStackOperationDto operation) =>
@@ -290,7 +312,7 @@ internal sealed class DockerStackOperationStore
         && (!entry.CleanupPending || Active(operation) && !operation.Cancellable)
         && (entry.ExecutionPending != true || operation.State == DockerStackOperationState.Running)
         && operation.Services.Count <= 64
-        && operation.Services.All(service => service.Service?.Length <= 63 && service.Container?.Length <= 128
+        && operation.Services.All(service => service != null && service.Service?.Length <= 63 && service.Container?.Length <= 128
             && service.Image?.Length <= 255 && service.State?.Length <= 32 && service.Status?.Length <= 256)
         && entry.ActorReference?.Length == 64
         && entry.IdempotencyReference?.Length == 64

@@ -1,6 +1,7 @@
 using RelaxKonOS.Server.Databases;
 using RelaxKonOS.Server.Stateless;
 using RelaxKonOS.Server.Startup;
+using RelaxKonOS.ServerModule.Docker.Contracts;
 
 internal static class HostStorageChecks
 {
@@ -46,6 +47,59 @@ private static async Task VerifyPurgeSafetyAsync(string root)
     File.WriteAllText(Path.Combine(modules, "state.json"), JsonSerializer.Serialize(state, json));
     File.WriteAllText(Path.Combine(modules, "host.lock"), "");
     TestAssert.Assert(Inspect().Count == 0, "Clean module and database state blocked purge.");
+    foreach (var name in new[] { "compose", "docker-compose" })
+    {
+        var stacks = Path.Combine(Path.GetDirectoryName(root)!, name);
+        var store = DockerChecks.NewStackStore(stacks, 4);
+        var preview = Directory.CreateDirectory(Path.Combine(stacks, "preview"));
+        Directory.CreateDirectory(Path.Combine(stacks, "managed"));
+        TestAssert.Assert(Inspect().Count == 0, "Empty Compose scratch directories blocked removal.");
+        var draft = Path.Combine(preview.FullName, "private-project.yml");
+        File.WriteAllText(draft, "fixture");
+        var kept = UninstallPlanCoordinator.ReviewPlatformPurge(root);
+        TestAssert.Assert(kept.Blockers is [var source] && source.ResourceId == "docker." + name + ".sources"
+            && kept.Resources.Any(r => r.Owner == "relaxkonos.docker" &&
+                r.Action == RelaxKonOS.Protocol.Stateless.UninstallResourceAction.Keep)
+            && !JsonSerializer.Serialize(kept).Contains("private-project") && File.ReadAllText(draft) == "fixture",
+            "Nested Compose sources were disclosed or selected for deletion.");
+        File.Delete(draft);
+        var queued = store.Create("fixture", DockerStackOperationKind.Stop, "tester", "key",
+            DockerStackValidation.Reference("request"), out _);
+        var path = Path.Combine(stacks, DockerComposePaths.LedgerName);
+        var queuedBytes = File.ReadAllBytes(path);
+        TestAssert.Assert(Inspect() is [var pendingStack] && pendingStack.ResourceId == "docker." + name
+            && queuedBytes.SequenceEqual(File.ReadAllBytes(path)), "Queued stack was purged or reconciled.");
+        store.Update(queued.Operation.OperationId, op => op with
+        {
+            State = DockerStackOperationState.Running, Stage = DockerStackOperationStage.Applying, Cancellable = false
+        }, "running", cleanupPending: true, executionPending: true);
+        TestAssert.Assert(Inspect().Count == 1, "Pending execution and cleanup were ignored.");
+        store.Update(queued.Operation.OperationId, op => op with
+        {
+            State = DockerStackOperationState.Succeeded, Stage = DockerStackOperationStage.Completed,
+            CompletedAt = DateTimeOffset.UtcNow
+        }, "completed");
+        var settled = UninstallPlanCoordinator.ReviewPlatformPurge(root);
+        TestAssert.Assert(settled.CanExecute, "Settled stack history alone blocked platform purge.");
+        var original = File.ReadAllText(path);
+        File.Move(path, path + ".previous");
+        File.WriteAllText(path, original);
+        TestAssert.Assert(!UninstallPlanCoordinator.ReviewPlatformPurge(root).CanExecute,
+            "Unexpected Compose side file was not retained.");
+        File.Delete(path + ".previous");
+        TestAssert.Assert(settled.PlanRevision != UninstallPlanCoordinator.ReviewPlatformPurge(root).PlanRevision,
+            "Replacement of the settled stack ledger was invisible.");
+        foreach (var invalid in new[] { "null", "{}", """{"entries":[],"entries":[],"audit":[]}""",
+                     """{"entries":[null],"audit":[]}""", original.Replace("completed", "queued") })
+        {
+            File.WriteAllText(path, invalid);
+            TestAssert.Assert(Inspect().Count == 1 && File.ReadAllText(path) == invalid, "Invalid stack evidence passed.");
+        }
+        File.Delete(path);
+        Directory.Delete(preview.FullName);
+        Directory.Delete(Path.Combine(stacks, "managed"));
+        Directory.Delete(stacks);
+    }
     var beforeSwap = UninstallPlanCoordinator.ReviewPlatformPurge(root);
     var stateFile = Path.Combine(modules, "state.json");
     File.Move(stateFile, stateFile + ".previous");

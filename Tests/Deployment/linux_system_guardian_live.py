@@ -232,6 +232,50 @@ def purge_probe(directory, expected):
 
 
 purge_probe(data/'server', 0)
+compose = data/'docker-compose'
+assert compose.is_dir() and not any(compose.iterdir())
+stack = compose/'stack-operations.json'
+stack.write_text('{"entries":[],"audit":[]}')
+stack.chmod(0o644)
+purge_probe(data/'server', 0)
+try:
+    for link in ('hard', 'dangling', 'duplicate', 'source', 'scratch'):
+        extra = data/'compose-alias'
+        if link == 'hard':
+            os.link(stack, extra)
+        elif link == 'dangling':
+            stack.unlink()
+            stack.symlink_to(extra)
+        elif link == 'duplicate':
+            stack.write_text('{"entries":[null],"entries":[],"audit":[]}')
+        elif link == 'source':
+            extra = compose/'.hidden-project'
+            extra.mkdir()
+        else:
+            extra = compose/'preview'
+            extra.mkdir()
+            (extra/'compose.yml').write_text('fixture')
+        try:
+            purge_probe(data/'server', 66)
+            remove('--remove-data', '--keep-guardian', expect=66)
+            assert pid('server') == core and pid('guardian') == agent and not marker.exists()
+            if link == 'scratch':
+                assert (extra/'compose.yml').read_text() == 'fixture'
+        finally:
+            if link == 'hard':
+                extra.unlink()
+            if link == 'dangling':
+                stack.unlink()
+            if link == 'scratch':
+                (extra/'compose.yml').unlink()
+            if link in ('source', 'scratch'):
+                extra.rmdir()
+            stack.write_text('{"entries":[],"audit":[]}')
+            stack.chmod(0o644)
+finally:
+    stack.unlink()
+purge_probe(data/'server', 0)
+print('PASS Compose source, temporary project, ambiguous receipts and linked ledgers blocked before shutdown')
 alias = Path('/run/aliased-server-root')
 alias.symlink_to(data)
 try:

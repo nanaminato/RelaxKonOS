@@ -222,6 +222,27 @@ exit 0
                 alias.unlink()
             verify(True, 0)
         print('PASS published purge check refused database, module state and lock aliases')
+        for name in ('compose', 'docker-compose'):
+            compose = server.parent/name
+            compose.mkdir()
+            stack = compose/'stack-operations.json'
+            stack.write_text('{"entries":[],"audit":[]}')
+            verify(True, 0)
+            project = compose/'project'
+            project.mkdir()
+            verify(True, 66)
+            verify(False, 0)
+            project.rmdir()
+            alias = root/'stack-alias'
+            os.link(stack, alias)
+            verify(True, 66)
+            assert stack.samefile(alias)
+            alias.unlink()
+            stack.write_text('{"entries":[null],"entries":[],"audit":[]}')
+            verify(True, 66)
+            stack.unlink()
+            compose.rmdir()
+        print('PASS system and personal Compose projects, corrupt or linked ledgers refused before purge')
         certificates = server/'managed-certificates'
         certificates.mkdir()
         verify(True, 0)
