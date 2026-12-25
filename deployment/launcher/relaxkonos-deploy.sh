@@ -706,7 +706,24 @@ mode_listen_url() {
 }
 mode_service_names() {
   case "$1" in
-    linuxSystem) if [[ $(state_flag "$(mode_install_state "$1")" guardianEnabled) == true ]]; then printf '["relaxkonos-server.service","relaxkonos-proxy-expiry.service","relaxkonos-certificate-renewal.timer","relaxkonos-guardian.service"]'; else printf '["relaxkonos-server.service","relaxkonos-proxy-expiry.service","relaxkonos-certificate-renewal.timer"]'; fi;;
+    linuxSystem)
+      local file unit fragment separator=''
+      local -a units=(relaxkonos-server.service relaxkonos-privileged-helper.service relaxkonos-proxy-expiry.service
+        relaxkonos-certificate-renewal.{timer,service} relaxkonos-postgresql-backup.{timer,service}
+        relaxkonos-subscription-refresh.{timer,service})
+      file=$(mode_install_state "$1")
+      if [[ $(state_flag "$file" installed) != true ]]; then printf '[]'; return; fi
+      if [[ $(state_flag "$file" guardianEnabled) == true ]]; then units+=(relaxkonos-guardian.service); fi
+      # Report only observed deployment unit names. This does not authorize stopping a unit.
+      printf '['
+      for unit in "${units[@]}"; do
+        fragment=$(systemctl --no-pager --no-ask-password show --property=FragmentPath --value "$unit" 2>/dev/null) || continue
+        [[ $fragment == "/etc/systemd/system/$unit" ]] || continue
+        printf '%s"%s"' "$separator" "$unit"
+        separator=,
+      done
+      printf ']'
+      ;;
     windowsSystem) printf '["RelaxKonOSServer","RelaxKonOSGuardian","RelaxKonOSProxyExpiry","RelaxKonOSPrivilegedHelper"]';;
     *) printf '[]';;
   esac

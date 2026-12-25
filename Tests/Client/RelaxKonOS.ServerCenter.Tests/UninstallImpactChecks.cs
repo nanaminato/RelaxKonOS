@@ -10,6 +10,14 @@ internal static class UninstallImpactChecks
 
     public static void Run()
     {
+        Check(ServerDeploymentModeMatrix.LinuxSystem.ServiceNames.SequenceEqual([
+            "relaxkonos-server.service", "relaxkonos-privileged-helper.service",
+            "relaxkonos-proxy-expiry.service", "relaxkonos-certificate-renewal.timer",
+            "relaxkonos-certificate-renewal.service", "relaxkonos-postgresql-backup.timer",
+            "relaxkonos-postgresql-backup.service", "relaxkonos-subscription-refresh.timer",
+            "relaxkonos-subscription-refresh.service", "relaxkonos-guardian.service",
+        ]));
+        Check(ServerDeploymentModeMatrix.LinuxUser.ServiceNames.Count == 0);
         Check(ImpactPaths.CompareNames("/srv/rk-data", "/srv/rk-data-old", false) == PathRelation.Separate);
         Check(ImpactPaths.CompareNames("/srv/rk-data", "/srv", false) == PathRelation.Inside);
         Check(ImpactPaths.CompareNames("/srv/Web", "/srv/web", false) == PathRelation.Separate);
@@ -34,7 +42,7 @@ internal static class UninstallImpactChecks
              Ref(ResourceKind.Share, "/var/lib"),
              new(ResourceKind.Certificate, Path("/var/lib/relaxkonos/cert"), ResourceKind.Site, UsePhase.Reload),
              new(ResourceKind.Job, Path("/srv/tasks"), null, UsePhase.Schedule, PlatformExecutor: true)],
-            "025FFC3B84A9DDACB02D4643F637CB82B77AB5ECBE0714580B05B3A016E3D4C2",
+            "759BC318CF869EAE6CF4969BA7ACE6FF50A1EC4B74FFC009FA4CD86496EC1438",
             "B24D9C22E3C07292126FC61ECB203EE19CE0726E5B32A970D6FF19B6C6EA0E27",
             EngineSource.Installed, Finding.Present, Finding.Present, Finding.Present, Finding.Absent, Finding.Present,
             ReferenceInventoryComplete: true, CleanupPending: Finding.Absent, GuardianBusy: Finding.Absent, DataBlocked: Finding.Absent, NestedMihomo: Finding.Absent,

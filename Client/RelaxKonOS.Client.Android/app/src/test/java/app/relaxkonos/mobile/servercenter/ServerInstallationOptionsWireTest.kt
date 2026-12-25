@@ -8,6 +8,18 @@ import java.util.UUID
 
 class ServerInstallationOptionsWireTest {
     @Test
+    fun linuxSystemIncludesAllOfflineJobs() {
+        assertEquals(listOf(
+            "relaxkonos-server.service", "relaxkonos-privileged-helper.service",
+            "relaxkonos-proxy-expiry.service", "relaxkonos-certificate-renewal.timer",
+            "relaxkonos-certificate-renewal.service", "relaxkonos-postgresql-backup.timer",
+            "relaxkonos-postgresql-backup.service", "relaxkonos-subscription-refresh.timer",
+            "relaxkonos-subscription-refresh.service", "relaxkonos-guardian.service",
+        ), ServerDeploymentModeMatrix.linuxSystem.serviceNames)
+        assertTrue(ServerDeploymentModeMatrix.linuxUser.serviceNames.isEmpty())
+    }
+
+    @Test
     fun `explicitly skipped Guardian stays false rather than preserve null`() {
         val fields = wireOptions(ServerDeploymentOptions(ServerPackageSourceKind.OfficialStable,
             ServerNetworkProfile.Loopback, guardianEnabled = false, autoStart = false, removeFirewallRules = true))

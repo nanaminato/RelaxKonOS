@@ -128,7 +128,13 @@ public static class ServerDeploymentModeMatrix
         RequiresElevation: true, SupportsSudoElevation: true, RequiresElevatedSshToken: false,
         SupportsSystemService: true, SupportsRollback: true, SupportsDataRetention: true,
         DefaultLoopbackOnly: true, DefaultInstallRootToken: "/opt/relaxkonos", DefaultDataRootToken: "/var/lib/relaxkonos",
-        HealthPath: "/healthz", ServiceNames: ["relaxkonos-server.service", "relaxkonos-proxy-expiry.service", "relaxkonos-guardian.service"]);
+        HealthPath: "/healthz", ServiceNames: [
+            "relaxkonos-server.service", "relaxkonos-privileged-helper.service",
+            "relaxkonos-proxy-expiry.service", "relaxkonos-certificate-renewal.timer",
+            "relaxkonos-certificate-renewal.service", "relaxkonos-postgresql-backup.timer",
+            "relaxkonos-postgresql-backup.service", "relaxkonos-subscription-refresh.timer",
+            "relaxkonos-subscription-refresh.service", "relaxkonos-guardian.service",
+        ]);
 
     public static ServerDeploymentModeCapabilities LinuxUser { get; } = new(
         ServerInstallMode.LinuxUser, HostPlatformKind.Linux,
