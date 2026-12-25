@@ -87,7 +87,12 @@ Write-Output 'PASS: Guardian registration/removal follows selection; selections 
 
 # Exercise published monitor bindings with real file sharing but no service changes.
 foreach ($name in @('Disable-GuardianServerMonitor','Enable-GuardianServerMonitor')) {
-    $definition = $ast.Find({ param($entry)
+    $sourceAst = $ast
+    if ($name -eq 'Disable-GuardianServerMonitor') {
+        $sourceAst = [Management.Automation.Language.Parser]::ParseFile(
+            (Join-Path $repository 'deployment/windows/RelaxKonOSDeploymentVerification.ps1'), [ref]$tokens, [ref]$errors)
+    }
+    $definition = $sourceAst.Find({ param($entry)
         $entry -is [Management.Automation.Language.FunctionDefinitionAst] -and $entry.Name -eq $name
     }, $true)
     if (-not $definition) { throw "Missing monitor binding function $name" }
@@ -124,9 +129,10 @@ Write-Output 'PASS Windows monitor binding exact bytes, target validation, in-fl
 # checks are simulated here and are also required on the elevated acceptance host.
 & {
     $source = $ast.Extent.Text
-    $start = $source.IndexOf('$agentStaging =')
+    $start = $source.LastIndexOf('if (-not $reattach)', $source.IndexOf('$agentStaging ='))
     $end = $source.IndexOf('# The Agent is privileged', $start)
     if ($start -lt 0 -or $end -lt 0) { throw 'Guardian configuration publisher missing.' }
+    $reattach = $false
     $publish = [scriptblock]::Create($source.Substring($start, $end - $start))
     $guardianData = Join-Path ([IO.Path]::GetTempPath()) ('rk-guardian-publish-' + [guid]::NewGuid().ToString('N'))
     [IO.Directory]::CreateDirectory($guardianData) | Out-Null

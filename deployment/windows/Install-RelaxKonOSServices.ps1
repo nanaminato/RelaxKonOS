@@ -102,27 +102,6 @@ function Publish-GuardianProgram([string] $Root, [string] $Version, [string] $So
     return $exe
 }
 
-function Disable-GuardianServerMonitor([string] $Directory, [int] $WaitMilliseconds = 75000) {
-    $item = Get-Item -LiteralPath $Directory -Force -ErrorAction Stop
-    if (-not $item.PSIsContainer -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
-        throw 'Guardian directory must be a local directory, not a junction.'
-    }
-    $binding = Join-Path $Directory 'server-monitor.enabled'
-    $clock = [Diagnostics.Stopwatch]::StartNew()
-    while ($true) {
-        try {
-            [IO.File]::Delete($binding)
-            return
-        } catch [IO.IOException] {
-            # The Agent pins this file until any in-flight SCM restart has completed.
-            if (($_.Exception.GetBaseException().HResult -band 0xffff) -ne 32 -or $clock.ElapsedMilliseconds -ge $WaitMilliseconds) {
-                throw 'Cannot suspend the Guardian Server monitor.'
-            }
-            Start-Sleep -Milliseconds 100
-        }
-    }
-}
-
 function Enable-GuardianServerMonitor([string] $Directory, [string] $ServiceName, [string] $HealthUrl) {
     if ($ServiceName -notmatch '^[A-Za-z0-9_.-]{1,256}$' -or
         $HealthUrl -notmatch '^https?://127\.0\.0\.1:[0-9]{1,5}/healthz$' -or ([uri]$HealthUrl).Port -lt 1) {
@@ -195,6 +174,14 @@ $managedCertificateData = Join-Path $serverData 'managed-certificates'
 $proxyData = Join-Path $env:ProgramData 'RelaxKonOS\Proxy'
 $observabilityLogData = Join-Path $DataRoot 'logs\runtime'
 $guardianConfig = Join-Path $guardianData 'guardian.json'
+$handoffFile = Join-Path $guardianData 'handoff.json'
+$reattach = Test-Path -LiteralPath $handoffFile -ErrorAction Stop
+$healthUrl = $serverListenUri.Scheme + "://127.0.0.1:$ServerPort/healthz"
+if ($reattach) {
+    if (-not $GuardianEnabled -or -not $AutoStart -or $GuardianServiceName -cne 'RelaxKonOSGuardian' -or
+        $ServerServiceName -cne 'RelaxKonOSServer') { throw 'Cannot replace a retained Guardian.' }
+    $retainedAgent = Get-GuardianHandoff $InstallRoot $DataRoot $GuardianVersion $healthUrl -Reattach
+}
 $serverHostConfig = Join-Path (Split-Path -Parent $ServerExecutable) 'appsettings.host.json'
 $privilegedData = Join-Path $DataRoot 'privileged-helper'
 $privilegedConfig = Join-Path $privilegedData 'helper.json'
@@ -285,7 +272,9 @@ function Install-BootstrapCertificate {
 $bootstrapCertificate = Install-BootstrapCertificate
 $secretBytes = New-Object byte[] 48
 Fill-CryptographicRandomBytes $secretBytes
-$sharedSecret = [Convert]::ToBase64String($secretBytes)
+$sharedSecret = if ($reattach) {
+    ([IO.File]::ReadAllText($guardianConfig) | ConvertFrom-Json -ErrorAction Stop).sharedSecret
+} else { [Convert]::ToBase64String($secretBytes) }
 $helperSecretBytes = New-Object byte[] 48
 Fill-CryptographicRandomBytes $helperSecretBytes
 $helperSecret = [Convert]::ToBase64String($helperSecretBytes)
@@ -344,7 +333,7 @@ $agentSettings = [ordered]@{
     protectedServerMonitor = [ordered]@{
         serviceName = $ServerServiceName
         serverServiceSid = $serverServiceSid
-        healthUrl = ($serverListenUri.Scheme + "://127.0.0.1:$ServerPort/healthz")
+        healthUrl = $healthUrl
         intervalSeconds = 15
         timeoutSeconds = 5
         failureThreshold = 3
@@ -390,32 +379,34 @@ if ($bootstrapCertificate) {
     }
 }
 # Publish the IPC secret from a new file in the protected directory.
-$agentStaging = Join-Path $guardianData ('guardian.' + [guid]::NewGuid().ToString('N') + '.tmp')
-$agentBytes = [Text.Encoding]::UTF8.GetBytes(($agentSettings | ConvertTo-Json -Depth 5))
-$agentWriter = [IO.File]::Open($agentStaging, [IO.FileMode]::CreateNew, [IO.FileAccess]::Write, [IO.FileShare]::None)
-try {
-    try { $agentWriter.Write($agentBytes, 0, $agentBytes.Length); $agentWriter.Flush($true) }
-    finally { $agentWriter.Dispose() }
-    $publishedAcl = Get-Acl -LiteralPath $agentStaging -ErrorAction Stop
-    $publishedAcl.SetOwner([Security.Principal.SecurityIdentifier]::new('S-1-5-32-544'))
-    Set-Acl -LiteralPath $agentStaging -AclObject $publishedAcl -ErrorAction Stop
-    if ([IO.File]::Exists($guardianConfig)) {
-        if ([IO.File]::GetAttributes($guardianConfig) -band [IO.FileAttributes]::ReparsePoint) {
-            throw 'Unsafe Guardian configuration path.'
+if (-not $reattach) {
+    $agentStaging = Join-Path $guardianData ('guardian.' + [guid]::NewGuid().ToString('N') + '.tmp')
+    $agentBytes = [Text.Encoding]::UTF8.GetBytes(($agentSettings | ConvertTo-Json -Depth 5))
+    $agentWriter = [IO.File]::Open($agentStaging, [IO.FileMode]::CreateNew, [IO.FileAccess]::Write, [IO.FileShare]::None)
+    try {
+        try { $agentWriter.Write($agentBytes, 0, $agentBytes.Length); $agentWriter.Flush($true) }
+        finally { $agentWriter.Dispose() }
+        $publishedAcl = Get-Acl -LiteralPath $agentStaging -ErrorAction Stop
+        $publishedAcl.SetOwner([Security.Principal.SecurityIdentifier]::new('S-1-5-32-544'))
+        Set-Acl -LiteralPath $agentStaging -AclObject $publishedAcl -ErrorAction Stop
+        if ([IO.File]::Exists($guardianConfig)) {
+            if ([IO.File]::GetAttributes($guardianConfig) -band [IO.FileAttributes]::ReparsePoint) {
+                throw 'Unsafe Guardian configuration path.'
+            }
+            # Replace preserves the prior file ACL. Accept only files inheriting the protected directory.
+            $existingAcl = Get-Acl -LiteralPath $guardianConfig -ErrorAction Stop
+            if ($existingAcl.AreAccessRulesProtected -or $existingAcl.GetAccessRules($true, $false,
+                    [Security.Principal.SecurityIdentifier]).Count -ne 0 -or
+                $existingAcl.GetOwner([Security.Principal.SecurityIdentifier]).Value -notin @('S-1-5-18','S-1-5-32-544')) {
+                throw 'Unexpected Guardian configuration owner or explicit access rules.'
+            }
+            [IO.File]::Replace($agentStaging, $guardianConfig, [System.Management.Automation.Language.NullString]::Value)
+        } else {
+            [IO.File]::Move($agentStaging, $guardianConfig)
         }
-        # Replace preserves the prior file ACL. Accept only files inheriting the protected directory.
-        $existingAcl = Get-Acl -LiteralPath $guardianConfig -ErrorAction Stop
-        if ($existingAcl.AreAccessRulesProtected -or $existingAcl.GetAccessRules($true, $false,
-                [Security.Principal.SecurityIdentifier]).Count -ne 0 -or
-            $existingAcl.GetOwner([Security.Principal.SecurityIdentifier]).Value -notin @('S-1-5-18','S-1-5-32-544')) {
-            throw 'Unexpected Guardian configuration owner or explicit access rules.'
-        }
-        [IO.File]::Replace($agentStaging, $guardianConfig, [System.Management.Automation.Language.NullString]::Value)
-    } else {
-        [IO.File]::Move($agentStaging, $guardianConfig)
+    } finally {
+        if ([IO.File]::Exists($agentStaging)) { [IO.File]::Delete($agentStaging) }
     }
-} finally {
-    if ([IO.File]::Exists($agentStaging)) { [IO.File]::Delete($agentStaging) }
 }
 
 # The Agent is privileged only to restart the one installer-declared Server service.
@@ -438,7 +429,7 @@ function Install-OrUpdateService([string] $Name, [string] $BinaryPath, [bool] $A
 }
 
 if ($GuardianEnabled) {
-    Install-OrUpdateService $GuardianServiceName ('"' + $GuardianExecutable + '" --config "' + $guardianConfig + '"')
+    if (-not $reattach) { Install-OrUpdateService $GuardianServiceName ('"' + $GuardianExecutable + '" --config "' + $guardianConfig + '"') }
 } elseif (Get-Service -Name $GuardianServiceName -ErrorAction SilentlyContinue) {
     Stop-Service -Name $GuardianServiceName -Force
     & sc.exe delete $GuardianServiceName | Out-Null
@@ -540,7 +531,7 @@ foreach ($relative in @('state','config','state\inbound','config\inbound','expir
 Install-OrUpdateService $PrivilegedHelperServiceName ('"' + $PrivilegedHelperExecutable + '" --windows-service --config "' + $privilegedConfig + '"') -Automatic $true
 
 if ($PSCmdlet.ShouldProcess('RelaxKonOS services', 'Start or restart')) {
-    if ($GuardianEnabled) { Restart-Service -Name $GuardianServiceName -Force }
+    if ($GuardianEnabled -and -not $reattach) { Restart-Service -Name $GuardianServiceName -Force }
     Restart-Service -Name $PrivilegedHelperServiceName -Force
     Restart-Service -Name $ServerServiceName -Force
     Restart-Service -Name $expiryServiceName -Force
@@ -552,6 +543,10 @@ if ($PSCmdlet.ShouldProcess('RelaxKonOS services', 'Start or restart')) {
     Assert-WindowsServicePayload $expiryServiceName $ServerExecutable
     if ($GuardianEnabled) {
         Assert-WindowsServicePayload $GuardianServiceName $GuardianExecutable
+        if ($reattach) {
+            $confirmed = Get-GuardianHandoff $InstallRoot $DataRoot $GuardianVersion $healthUrl -Reattach -CheckHost
+            if ($confirmed.ProcessId -ne $retainedAgent.ProcessId) { throw 'Retained Guardian was restarted.' }
+        }
         Enable-GuardianServerMonitor $guardianData $ServerServiceName $agentSettings.protectedServerMonitor.healthUrl
     }
 }

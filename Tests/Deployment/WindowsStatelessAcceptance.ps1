@@ -266,6 +266,38 @@ function Assert-CleanupRetry {
     [IO.Directory]::Delete($receiptRoot, $false)
     Write-Output 'PASS retry after retiring fixture confirmed exactly one component outside the purged data root'
 }
+function Assert-IndependentGuardian([bool] $Purge) {
+    $before = Get-CimInstance Win32_Service -Filter "Name='RelaxKonOSGuardian'"
+    $guardianRoot = Join-Path $data 'guardian'
+    $savedHash = (Get-FileHash -LiteralPath (Join-Path $guardianRoot 'guardian.json')).Hash
+    $record = Join-Path $guardianRoot 'handoff.json'
+    $authorization = Join-Path $guardianRoot 'server-monitor.enabled'
+    $id = (Read-Record).installationId
+    & $uninstall @options -ExpectedInstallationId $id -KeepGuardian -RemoveData:$Purge -ConfirmRemoveData:$Purge
+    if (-not (Test-Path -LiteralPath $record -PathType Leaf) -or (Test-Path -LiteralPath $authorization) -or
+        (Test-Path -LiteralPath (Join-Path $program 'versions')) -or (Test-Path -LiteralPath (Join-Path $program 'deployment')) -or
+        (Test-Path -LiteralPath (Join-Path $data 'server')) -eq $Purge -or (Test-Path -LiteralPath $stateFile) -eq $Purge) {
+        throw 'Guardian detach retained incorrect files.'
+    }
+    foreach ($name in $services) {
+        if ($name -ne 'RelaxKonOSGuardian' -and (Get-Service -Name $name -ErrorAction SilentlyContinue)) {
+            throw 'Platform service survived Guardian detach.'
+        }
+    }
+    foreach ($stage in @('detached','attached')) {
+        if ($stage -eq 'attached') {
+            Install-Candidate
+            if ((Test-Path -LiteralPath $record) -or -not (Test-Path -LiteralPath $authorization) -or
+                ((Read-Record).installationId -eq $id) -eq $Purge) { throw 'Unexpected reattachment state.' }
+        }
+        $after = Get-CimInstance Win32_Service -Filter "Name='RelaxKonOSGuardian'"
+        if ($after.ProcessId -ne $before.ProcessId -or $after.State -ne 'Running' -or $after.PathName -ne $before.PathName -or
+            (Get-FileHash -LiteralPath (Join-Path $guardianRoot 'guardian.json')).Hash -ne $savedHash) {
+            throw 'Guardian continuity lost.'
+        }
+    }
+    Write-Output "PASS independent Windows Guardian retained and reattached, purge=$Purge"
+}
 function Assert-Removed {
     if ((Test-Path -LiteralPath $program) -or (Test-PersonalStartup)) { throw 'Program or startup survived uninstall.' }
     foreach ($service in $services) {
@@ -278,7 +310,7 @@ $original = Read-Identity
 if (-not $personal) { Assert-GuardianRestart; Assert-ProxyPurgeBlockers }
 [IO.File]::WriteAllText($marker,'retained')
 Assert-Blocked @{RemoveData=$true} '*ConfirmRemoveData*'
-if (-not $personal) { Assert-Blocked @{KeepGuardian=$true} '*Cannot keep Guardian*' }
+if (-not $personal) { Assert-Blocked @{KeepGuardian=$true;RemoveComponents='mihomo'} '*Cannot keep Guardian*' }
 $journal = Join-Path $data 'server\deployment\pending-transaction.json'
 if (Test-Path -LiteralPath $journal) { throw 'Unexpected transaction.' }
 New-Item -ItemType Directory -Path (Split-Path -Parent $journal) -Force | Out-Null
@@ -319,6 +351,11 @@ Install-Candidate
 $fresh = Read-Identity
 for ($i=0; $i -lt $original.Count; $i++) { if ($original[$i] -ceq $fresh[$i]) { throw "Fresh identity was reused at $i." } }
 if (Test-Path -LiteralPath $marker) { throw 'Old data reappeared.' }
+if (-not $personal) {
+    Assert-IndependentGuardian $false
+    Assert-IndependentGuardian $true
+    $fresh = Read-Identity
+}
 & $uninstall @options -ExpectedInstallationId $fresh[0] -RemoveData -ConfirmRemoveData
 Assert-Removed
 if (Test-Path -LiteralPath $data) { throw 'Final purge incomplete.' }

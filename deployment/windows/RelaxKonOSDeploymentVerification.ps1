@@ -107,3 +107,77 @@ function Assert-GuardianProgram([string] $Source, [string] $Program) {
         }
     }
 }
+
+function Disable-GuardianServerMonitor([string] $Directory, [int] $WaitMilliseconds = 75000) {
+    $item = Get-Item -LiteralPath $Directory -Force -ErrorAction Stop
+    if (-not $item.PSIsContainer -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+        throw 'Guardian directory must be a local directory, not a junction.'
+    }
+    $binding = Join-Path $Directory 'server-monitor.enabled'
+    $clock = [Diagnostics.Stopwatch]::StartNew()
+    while ($true) {
+        try {
+            [IO.File]::Delete($binding)
+            return
+        } catch [IO.IOException] {
+            # The Agent pins this file until any in-flight SCM restart has completed.
+            if (($_.Exception.GetBaseException().HResult -band 0xffff) -ne 32 -or $clock.ElapsedMilliseconds -ge $WaitMilliseconds) {
+                throw 'Cannot suspend the Guardian Server monitor.'
+            }
+            Start-Sleep -Milliseconds 100
+        }
+    }
+}
+
+function Get-GuardianHandoff([string] $Root, [string] $Data, [string] $Version, [string] $Url,
+                            [switch] $Reattach, [switch] $CheckHost) {
+    $exe = Get-GuardianProgramPath $Root $Version
+    $dir = Join-Path $Data 'guardian'
+    $config = Join-Path $dir 'guardian.json'
+    $record = Join-Path $dir 'handoff.json'
+    foreach ($path in @($Root,$Data)) {
+        if ([IO.File]::GetAttributes($path) -band [IO.FileAttributes]::ReparsePoint) { throw 'Linked Guardian root.' }
+    }
+    Assert-GuardianPrivateItem $dir
+    Assert-GuardianPrivateItem $config
+    $active = Join-Path $Root "versions\$Version"
+    Assert-GuardianProgram (Join-Path $active 'guardian') (Split-Path -Parent $exe)
+    $registration = Get-CimInstance Win32_Service -Filter "Name='RelaxKonOSGuardian'" -ErrorAction Stop
+    if (-not $registration -or $registration.StartName -ne 'LocalSystem' -or $registration.StartMode -ne 'Auto' -or
+        $registration.PathName -ne ('"' + $exe + '" --config "' + $config + '"')) {
+        throw 'Independent Guardian registration mismatch.'
+    }
+    Assert-WindowsServicePayload 'RelaxKonOSGuardian' $exe
+    $running = Get-CimInstance Win32_Process -Filter ("ProcessId=" + [int]$registration.ProcessId) -ErrorAction Stop
+    if ($running.CommandLine -ne $registration.PathName -or $running.ExecutablePath -ne $exe) {
+        throw 'Running Guardian configuration mismatch.'
+    }
+    $settings = [IO.File]::ReadAllText($config) | ConvertFrom-Json -ErrorAction Stop
+    $monitor = $settings.protectedServerMonitor
+    $sid = [regex]::Match(((& sc.exe showsid RelaxKonOSServer) -join " "), 'S-1-5-80-(?:[0-9]+-){4}[0-9]+').Value
+    if ($LASTEXITCODE -ne 0 -or -not $sid -or $monitor.serverServiceSid -cne $sid -or
+        $monitor.serviceName -cne 'RelaxKonOSServer' -or $Url -notmatch '^https?://127\.0\.0\.1:[0-9]{1,5}/healthz$' -or
+        $monitor.healthUrl -cne $Url -or $settings.dataDirectory -ne $dir -or $settings.mode -or
+        $settings.pipeName -cne 'relaxkonos-guardian' -or $settings.sharedSecret -cnotmatch '\A[A-Za-z0-9+/]{64}\z') {
+        throw 'Independent Guardian settings mismatch.'
+    }
+    $digest = (Get-FileHash -LiteralPath $config -Algorithm SHA256 -ErrorAction Stop).Hash
+    if ($Reattach -or (Test-Path -LiteralPath $record -ErrorAction Stop)) {
+        Assert-GuardianPrivateItem $record
+        $saved = [IO.File]::ReadAllText($record) | ConvertFrom-Json -ErrorAction Stop
+        if ($saved.version -cne $Version -or $saved.installRoot -ne $Root -or $saved.dataRoot -ne $Data -or
+            $saved.configHash -cne $digest) { throw 'Guardian handoff record mismatch.' }
+    }
+    if ($CheckHost) {
+        $hostPath = Join-Path $active 'server\appsettings.host.json'
+        $selected = ([IO.File]::ReadAllText($hostPath) | ConvertFrom-Json -ErrorAction Stop).GuardianAgent
+        if ($selected.Enabled -isnot [bool] -or -not $selected.Enabled -or $selected.PipeName -cne $settings.pipeName -or
+            $selected.SharedSecret -cne $settings.sharedSecret) { throw 'Guardian host selection mismatch.' }
+        & (Join-Path $active 'server\RelaxKonOS.Server.exe') guardian-health --host-config $hostPath | Out-Null
+        if ($LASTEXITCODE -ne 0) { throw 'Guardian authentication failed.' }
+    }
+    $confirmed = Get-CimInstance Win32_Service -Filter "Name='RelaxKonOSGuardian'" -ErrorAction Stop
+    if ($confirmed.ProcessId -ne $registration.ProcessId -or $confirmed.State -ne 'Running' -or
+        $confirmed.PathName -ne $registration.PathName) { throw 'Guardian changed during handoff.' }
+    return [pscustomobject]@{ ProcessId = $registration.ProcessId; ConfigHash = $digest }
+}

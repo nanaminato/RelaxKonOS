@@ -42,9 +42,12 @@ def authorize(enable):
     source = r"""
 $ErrorActionPreference = 'Stop'
 $tokens = $errors = $null
-$ast = [Management.Automation.Language.Parser]::ParseFile($env:RK_INSTALLER, [ref]$tokens, [ref]$errors)
-if ($errors.Count) { throw 'Invalid installer.' }
 foreach ($name in @('Enable-GuardianServerMonitor','Disable-GuardianServerMonitor')) {
+    $path = if ($name -eq 'Disable-GuardianServerMonitor') {
+        Join-Path (Split-Path -Parent $env:RK_INSTALLER) 'RelaxKonOSDeploymentVerification.ps1'
+    } else { $env:RK_INSTALLER }
+    $ast = [Management.Automation.Language.Parser]::ParseFile($path, [ref]$tokens, [ref]$errors)
+    if ($errors.Count) { throw 'Invalid installer.' }
     $function = $ast.Find({ param($node)
         $node -is [Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq $name
     }, $false)

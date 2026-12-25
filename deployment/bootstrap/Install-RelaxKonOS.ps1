@@ -396,6 +396,10 @@ if ($CertificatePasswordFile) {
 $InstallRoot = [IO.Path]::GetFullPath($InstallRoot)
 $DataRoot = [IO.Path]::GetFullPath($DataRoot)
 $existingState = Read-InstallState
+if ($Mode -eq 'windowsSystem' -and $Action -ne 'install' -and
+    (Test-Path -LiteralPath (Join-Path $DataRoot 'guardian\handoff.json') -ErrorAction Stop)) {
+    throw 'Finish the pending Guardian handoff before changing the installation.'
+}
 
 # Upgrade, repair and rollback continue an existing installation: parameters the caller did not
 # explicitly set are inherited from the recorded installation instead of silently reset to defaults.
@@ -584,6 +588,19 @@ try {
             if ((Read-Host $M.confirm) -match '^(n|no)$') { return }
         }
         if ($Action -eq 'install') {
+            $reattach = $false
+            if ($Mode -eq 'windowsSystem') {
+                $handoffFile = Join-Path $DataRoot 'guardian\handoff.json'
+                $reattach = Test-Path -LiteralPath $handoffFile -PathType Leaf -ErrorAction Stop
+                $service = Get-CimInstance Win32_Service -Filter "Name='RelaxKonOSGuardian'" -ErrorAction Stop
+                if ($reattach) {
+                    $saved = [IO.File]::ReadAllText($handoffFile) | ConvertFrom-Json -ErrorAction Stop
+                    if (-not $GuardianSelected -or -not $AutoStartSelected -or -not $service -or
+                        $saved.installRoot -ne $InstallRoot -or $saved.dataRoot -ne $DataRoot -or $saved.version -cne $targetVersion) {
+                        throw 'Reinstall with the retained Guardian version, roots and automatic startup.'
+                    }
+                } elseif ($service) { throw 'Cannot replace a Guardian service without its handoff record.' }
+            }
             New-Item -ItemType Directory -Path (Get-VersionsRoot) -Force | Out-Null
             Copy-ReleasePayload $BundlePath $manifest $targetVersion -ReplacePublishedVersion | Out-Null
             Set-CurrentVersion $targetVersion
@@ -715,6 +732,7 @@ try {
         installRoot = $InstallRoot; dataRoot = $DataRoot; networkProfile = $NetworkProfile; listenUrl = $effectiveListenUrl
         certificateMode = $CertificateMode; fileAccess = $FileAccess; guardianEnabled = $GuardianSelected; autoStart = $AutoStartSelected
     })
+    if ($Action -eq 'install' -and $reattach) { [IO.File]::Delete($handoffFile) }
     Write-Host $M.health -ForegroundColor Green
     Write-Host "$($M.done) $effectiveListenUrl" -ForegroundColor Green
 }

@@ -107,6 +107,99 @@ function Assert-ProxyServerIndependent {
     } finally { $services.Dispose() }
 }
 Assert-ProxyServerIndependent
+function Assert-ExternalGuardianPath([string] $Path) {
+    if ($Path -notmatch '^[A-Za-z]:\\' -or $Path.Contains('~') -or $Path.Contains('%')) {
+        throw 'Unsupported Guardian dependency path.'
+    }
+    $resolved = [IO.Path]::GetFullPath($Path)
+    foreach ($root in @($InstallRoot,$DataRoot)) {
+        if ($resolved.TrimEnd('\') -eq $root.TrimEnd('\') -or
+            $resolved.StartsWith($root.TrimEnd('\') + '\', [StringComparison]::OrdinalIgnoreCase)) {
+            throw 'Guardian workload depends on platform files.'
+        }
+    }
+    while ($resolved) {
+        if ([IO.File]::GetAttributes($resolved) -band [IO.FileAttributes]::ReparsePoint) { throw 'Linked Guardian dependency.' }
+        $resolved = [IO.Path]::GetDirectoryName($resolved)
+    }
+}
+
+function Assert-GuardianTasks {
+    foreach ($file in @('workloads.json','scripts.json')) {
+        $path = Join-Path $DataRoot ('guardian\' + $file)
+        if (-not (Test-Path -LiteralPath $path -ErrorAction Stop)) { continue }
+        if ([IO.File]::GetAttributes($path) -band [IO.FileAttributes]::ReparsePoint) { throw 'Linked Guardian state.' }
+        $raw = [IO.File]::ReadAllText($path)
+        if (-not $raw.TrimStart().StartsWith('[')) { throw 'Invalid Guardian state.' }
+        $tasks = ConvertFrom-Json -InputObject $raw -ErrorAction Stop
+        if ($null -eq $tasks -and $raw -notmatch '^\s*\[\s*\]\s*$') { throw 'Invalid Guardian state.' }
+        foreach ($task in $tasks) {
+            if ($file -eq 'workloads.json' -and $KeepGuardian) {
+                if (-not [IO.File]::Exists($task.executablePath) -or -not [IO.Directory]::Exists($task.workingDirectory) -or
+                    $task.arguments -isnot [array] -or $task.runAsIdentity -cne 'S-1-5-18') {
+                    throw 'Cannot verify independent Guardian workload.'
+                }
+                Assert-ExternalGuardianPath $task.executablePath
+                Assert-ExternalGuardianPath $task.workingDirectory
+                foreach ($argument in $task.arguments) {
+                    if ($argument -isnot [string] -or $argument -match '[\\/:~%]|\.\.' -or
+                        $argument -match '^(?:[^=]+=)?[^=]+\.[A-Za-z0-9]+$') {
+                        throw 'Cannot establish independence of Guardian workload arguments.'
+                    }
+                }
+            } elseif ($file -eq 'workloads.json' -or $task.state -cnotin @('cancelled','succeeded','failed','timedOut','interrupted')) {
+                throw 'Guardian work must be handed off or retired before uninstall.'
+            }
+        }
+    }
+}
+
+function Remove-PlatformEntry([string] $Path, [string] $Parent) {
+    $full = [IO.Path]::GetFullPath($Path)
+    if ([IO.Path]::GetDirectoryName($full) -ne $Parent) { throw 'Unexpected platform child.' }
+    $attributes = [IO.File]::GetAttributes($full)
+    if ($attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'Unexpected platform link.' }
+    if ($attributes -band [IO.FileAttributes]::Directory) {
+        foreach ($entry in [IO.Directory]::GetFileSystemEntries($full)) { Remove-PlatformEntry $entry $full }
+        [IO.Directory]::Delete($full, $false)
+    } else {
+        if ($attributes -band [IO.FileAttributes]::ReadOnly) {
+            [IO.File]::SetAttributes($full, ($attributes -band (-bnot [IO.FileAttributes]::ReadOnly)))
+        }
+        [IO.File]::Delete($full)
+    }
+}
+function Remove-PlatformChildren([string] $Root, [string] $Keep) {
+    $exact = [IO.Path]::GetFullPath($Root).TrimEnd('\')
+    if ($exact -notin @($InstallRoot.TrimEnd('\'),$DataRoot.TrimEnd('\')) -or $exact.Length -lt 4 -or
+        [IO.File]::GetAttributes($exact) -band [IO.FileAttributes]::ReparsePoint) { throw 'Unsafe platform root.' }
+    foreach ($child in [IO.Directory]::GetFileSystemEntries($exact)) {
+        $path = [IO.Path]::GetFullPath($child)
+        if ([IO.Path]::GetDirectoryName($path) -ne $exact) { throw 'Unexpected platform child.' }
+        if ([IO.Path]::GetFileName($path) -eq $Keep) { continue }
+        Remove-PlatformEntry $path $exact
+    }
+}
+if (-not $KeepGuardian -and $Mode -eq 'windowsSystem' -and (Test-Path -LiteralPath (Join-Path $DataRoot 'guardian\handoff.json') -ErrorAction Stop)) {
+    throw 'Finish the pending Guardian handoff before ordinary removal.'
+}
+if ($KeepGuardian) {
+    if ($Mode -ne 'windowsSystem' -or $RemoveComponents -or $state.guardianEnabled -isnot [bool] -or
+        -not $state.guardianEnabled -or $state.autoStart -isnot [bool] -or -not $state.autoStart) {
+        throw 'Cannot keep Guardian without automatic system service startup or during component removal.'
+    }
+    # Bind the helper source to this engine. Execute only the bytes already checked.
+    $verifyPath = Join-Path $InstallRoot 'deployment\windows\RelaxKonOSDeploymentVerification.ps1'
+    $verification = [IO.File]::ReadAllText($verifyPath).Replace([string][char]13 + [char]10, [string][char]10)
+    $sha = [Security.Cryptography.SHA256]::Create()
+    try { $hash = [BitConverter]::ToString($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes($verification))).Replace('-','') }
+    finally { $sha.Dispose() }
+    if ($hash -cne 'CB93208CB297E5EC716FF3E0B596F1BC901DFAEE300D9EF907263AC1ADC68443') { throw 'Guardian verifier mismatch.' }
+    . ([scriptblock]::Create($verification))
+    $listen = [Uri]$state.listenUrl
+    $healthUrl = $listen.Scheme + '://127.0.0.1:' + $listen.Port + '/healthz'
+    $retainedAgent = Get-GuardianHandoff $InstallRoot $DataRoot $state.version $healthUrl -CheckHost
+}
 if ($Mode -eq 'windowsSystem') {
     $ownedServices = @{
         RelaxKonOSProxyExpiry = 'server\RelaxKonOS.Server.exe'
@@ -126,22 +219,8 @@ if ($Mode -eq 'windowsSystem') {
         if ($name -eq 'RelaxKonOSProxyExpiry' -and $service.PathName -ne ('"' + $binary + '" proxy-expiry-worker')) {
             throw 'Proxy expiry service arguments do not match the installed worker.'
         }
-        if ($KeepGuardian -and $name -eq 'RelaxKonOSGuardian') {
-            throw 'Cannot keep Guardian while removing its executable and monitored Server.'
-        }
     }
-    foreach ($file in @('workloads.json','scripts.json')) {
-        $path = Join-Path $DataRoot ('guardian\' + $file)
-        if (-not (Test-Path -LiteralPath $path)) { continue }
-        $raw = [IO.File]::ReadAllText($path)
-        if (-not $raw.TrimStart().StartsWith('[')) { throw 'Invalid Guardian state.' }
-        $tasks = ConvertFrom-Json -InputObject $raw -ErrorAction Stop
-        foreach ($task in $tasks) {
-            if ($file -eq 'workloads.json' -or $task.state -cnotin @('cancelled','succeeded','failed','timedOut','interrupted')) {
-                throw 'Guardian work must be handed off or retired before uninstall.'
-            }
-        }
-    }
+    Assert-GuardianTasks
 }
 $selectedComponents = @($RemoveComponents -split ',' | Where-Object { $_ })
 if (($selectedComponents -join ',') -ne $RemoveComponents -or
@@ -222,7 +301,7 @@ function Invoke-ManagedComponentCleanup {
 }
 if ($RemoveComponents -and $Mode -eq 'windowsSystem') {
     if (-not ($NonInteractive -or $PSCmdlet.ShouldProcess($DataRoot, 'Clean up managed components before removing data'))) { return }
-    foreach ($name in @('RelaxKonOSServer', 'RelaxKonOSGuardian')) {
+    foreach ($name in @('RelaxKonOSGuardian', 'RelaxKonOSServer')) {
         if (Get-Service -Name $name -ErrorAction SilentlyContinue) { Stop-Service -Name $name -Force -ErrorAction Stop }
     }
     Assert-ProxyServerIndependent
@@ -243,7 +322,33 @@ if ($Mode -eq 'windowsUser') {
     Set-PersonalPrivileges $InstallRoot $DataRoot ([string]$state.version) -Action 'uninstall'
     Remove-ItemProperty -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -Name 'RelaxKonOSPersonal' -ErrorAction SilentlyContinue
 }
-$serviceNames = if ($Mode -eq 'windowsUser') { @() } elseif ($KeepGuardian) { @('RelaxKonOSServer', 'RelaxKonOSProxyExpiry', 'RelaxKonOSPrivilegedHelper') } else { @('RelaxKonOSServer', 'RelaxKonOSProxyExpiry', 'RelaxKonOSGuardian', 'RelaxKonOSPrivilegedHelper') }
+if ($KeepGuardian) {
+    if (-not ($NonInteractive -or $PSCmdlet.ShouldProcess($InstallRoot, 'Detach Guardian and remove the platform'))) { return }
+    $NonInteractive = $true
+    $guardianDirectory = Join-Path $DataRoot 'guardian'
+    Disable-GuardianServerMonitor $guardianDirectory
+    if (Get-Service -Name RelaxKonOSServer -ErrorAction SilentlyContinue) {
+        Stop-Service -Name RelaxKonOSServer -Force -ErrorAction Stop
+    }
+    Assert-GuardianTasks
+    Assert-PurgeSafety
+    $confirmed = Get-GuardianHandoff $InstallRoot $DataRoot $state.version $healthUrl -CheckHost
+    if ($confirmed.ProcessId -ne $retainedAgent.ProcessId -or $confirmed.ConfigHash -cne $retainedAgent.ConfigHash) {
+        throw 'Guardian changed before detach.'
+    }
+    $marker = Join-Path $guardianDirectory 'handoff.json'
+    if (-not [IO.File]::Exists($marker)) {
+        $temp = Join-Path $guardianDirectory ('handoff.' + [guid]::NewGuid().ToString('N') + '.tmp')
+        $record = @{ version=$state.version; installRoot=$InstallRoot; dataRoot=$DataRoot; configHash=$confirmed.ConfigHash }
+        $bytes = [Text.Encoding]::UTF8.GetBytes(($record | ConvertTo-Json -Compress))
+        $writer = [IO.File]::Open($temp, 'CreateNew', 'Write', 'None')
+        try {
+            try { $writer.Write($bytes,0,$bytes.Length); $writer.Flush($true) } finally { $writer.Dispose() }
+            [IO.File]::Move($temp,$marker)
+        } finally { if ([IO.File]::Exists($temp)) { [IO.File]::Delete($temp) } }
+    }
+}
+$serviceNames = if ($Mode -eq 'windowsUser') { @() } elseif ($KeepGuardian) { @('RelaxKonOSServer', 'RelaxKonOSProxyExpiry', 'RelaxKonOSPrivilegedHelper') } else { @('RelaxKonOSGuardian', 'RelaxKonOSServer', 'RelaxKonOSProxyExpiry', 'RelaxKonOSPrivilegedHelper') }
 foreach ($serviceName in $serviceNames) {
     $service = Get-Service -Name $serviceName -ErrorAction SilentlyContinue
     if (-not $service) { continue }
@@ -311,7 +416,19 @@ if ($hasOwnedPayload -and ($NonInteractive -or $PSCmdlet.ShouldProcess($InstallR
         }
         [IO.Directory]::Delete($dataLink, $false)
     }
-    Remove-Item -LiteralPath $InstallRoot -Recurse -Force
+    if ($KeepGuardian) {
+        $confirmed = Get-GuardianHandoff $InstallRoot $DataRoot $state.version $healthUrl -Reattach -CheckHost
+        if ($confirmed.ProcessId -ne $retainedAgent.ProcessId) { throw 'Guardian changed before platform removal.' }
+        if (Test-Path -LiteralPath $currentLink) {
+            $current = Get-Item -LiteralPath $currentLink -Force
+            if (-not ($current.Attributes -band [IO.FileAttributes]::ReparsePoint) -or
+                [IO.Path]::GetFullPath([string]$current.Target).TrimEnd('\') -ne $activePayload.TrimEnd('\')) {
+                throw 'Foreign current release junction.'
+            }
+            [IO.Directory]::Delete($currentLink, $false)
+        }
+        Remove-PlatformChildren $InstallRoot 'guardian-service'
+    } else { Remove-Item -LiteralPath $InstallRoot -Recurse -Force }
 }
 elseif (Test-Path -LiteralPath $InstallRoot) {
     Write-Warning "$($Text.unrecognized)$InstallRoot"
@@ -319,7 +436,8 @@ elseif (Test-Path -LiteralPath $InstallRoot) {
 
 if ($RemoveData -and (Test-Path -LiteralPath $DataRoot)) {
     if ($NonInteractive -or $PSCmdlet.ShouldProcess($DataRoot, 'Remove RelaxKonOS data')) {
-        Remove-Item -LiteralPath $DataRoot -Recurse -Force
+        if ($KeepGuardian) { Remove-PlatformChildren $DataRoot 'guardian' }
+        else { Remove-Item -LiteralPath $DataRoot -Recurse -Force }
         Write-Host $Text.dataRemoved -ForegroundColor Green
     }
 }
@@ -355,4 +473,10 @@ elseif (-not $RemoveData) {
     Write-Host $Text.dataKept -ForegroundColor Yellow
 }
 
+if ($KeepGuardian) {
+    $service = Get-CimInstance Win32_Service -Filter "Name='RelaxKonOSGuardian'" -ErrorAction Stop
+    if ($service.State -ne 'Running' -or $service.ProcessId -ne $retainedAgent.ProcessId -or
+        -not [IO.File]::Exists($marker)) { throw 'Independent Guardian continuity check failed.' }
+    Write-Host 'Independent Guardian and its state were retained.'
+}
 Write-Host $Text.removed -ForegroundColor Green

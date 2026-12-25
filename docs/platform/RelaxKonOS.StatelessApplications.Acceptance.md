@@ -454,3 +454,9 @@ Windows 本机通过 `--guardian-read-only` 24 项、`--event-alerts-only` 和 `
 
 - 本机执行 [windows_guardian_binding.py](../../Tests/Deployment/windows_guardian_binding.py) 加解包目录，使用随机未注册服务名、真实服务 SID、回环健康地址及包内授权函数。两轮进程启动、暂停、授权、撤销通过。六次普通用户管道访问均返回错误码 5。未注册或操作本机服务。
 - `--guardian-agent-live` 加包内 Agent 路径，独立普通管道上认证读取、客户端中断后 64 次并发状态读取、故障工作负载事件重放与确认通过。另通过 Guardian 读取、事件告警和监护回归。管理员服务管道认证、真实服务卸载与重装仍需在虚拟机验收。
+
+## Windows 独立程序和卸载交接的本地验证
+
+[发布测试](../../Tests/Deployment/WindowsGuardianProgramChecks.ps1) 和[交接测试](../../Tests/Deployment/WindowsGuardianHandoffChecks.ps1) 在 PowerShell 7 与 5.1 通过。使用真实临时文件、独占读锁、配置摘要、原子发布和目录清理，模拟服务管理器、进程及 ACL。覆盖锁定文件复用、同版本内容变动、额外目录、注册账户、命令行、配置变动、依赖平台的任务、运行中脚本、保留数据与清空后的交接记录。
+
+[系统版整机脚本](../../Tests/Deployment/WindowsStatelessAcceptance.ps1) 已增加保留数据和清空数据两种独立 Guardian 卸载、重装、PID 与配置摘要连续检查。虚拟机未连接，尚未执行这两项实机流程。非管理员本地验证不计入 SCM、系统权限或独立任务实测。
