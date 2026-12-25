@@ -172,8 +172,8 @@ internal sealed class ApplicationDeploymentRuntime(
     /// failed build has no other channel: without it the operator is left with a problem code and no
     /// way to see why the image did not build.
     /// </summary>
-    public async Task<DockerOperationResult> BuildAsync(string contextDirectory, string imageReference, CancellationToken cancellationToken, Action<string> onOutput)
-        => await engine.BuildImageAsync(new DockerBuildRequest(contextDirectory, imageReference), includeBuildOutput: true, cancellationToken, onOutput);
+    public async Task<DockerOperationResult> BuildAsync(DeploymentImageBuild request, CancellationToken cancellationToken, Action<string> onOutput)
+        => await engine.BuildDeploymentImageAsync(request, cancellationToken, onOutput);
 
     /// <summary>Resolves the observed identity of an image. Tags are display only; this is the binding.</summary>
     public async Task<(string? ImageId, string? Reference)> ResolveImageIdentityAsync(string imageReference, string platform, CancellationToken cancellationToken)

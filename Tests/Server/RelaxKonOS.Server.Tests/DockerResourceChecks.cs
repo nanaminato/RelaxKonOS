@@ -116,8 +116,35 @@ internal static class DockerResourceChecks
             Block(() => Read(new { }, null, new { State = state, Mounts = new[] { new { Type = "volume", remove.Name } } }));
     }
 
+    private static void VerifyDeploymentBuild()
+    {
+        var root = Directory.CreateTempSubdirectory("rk-deployment-build-");
+        try { VerifyContext(root); }
+        finally { root.Delete(recursive: true); }
+    }
+
+    private static void VerifyContext(DirectoryInfo root)
+    {
+        var application = Guid.NewGuid();
+        var operation = Guid.NewGuid();
+        var build = new DeploymentImageBuild(root.FullName, application, operation, "local:demo");
+        var engine = new DockerCliEngineService(new() { DeploymentBuildRoot = root.FullName },
+            new DisabledDockerProxyResolver(), Microsoft.Extensions.Logging.Abstractions.NullLogger<DockerCliEngineService>.Instance);
+        TestAssert.Assert(!engine.IsDeploymentContext(build) && build.ContextDirectory ==
+            Path.Combine(root.FullName, $"{application:N}-{operation:N}"), "Build directory was not scoped to the deployment.");
+        Directory.CreateDirectory(build.ContextDirectory);
+        TestAssert.Assert(!engine.IsDeploymentContext(build), "Accepted an incomplete context.");
+        File.WriteAllText(Path.Combine(build.ContextDirectory, "Dockerfile"), "FROM scratch");
+        TestAssert.Assert(engine.IsDeploymentContext(build), "Rejected the generated deployment context.");
+        var nested = new DeploymentImageBuild(build.ContextDirectory, application, operation, "local:demo");
+        Directory.CreateDirectory(nested.ContextDirectory);
+        File.WriteAllText(Path.Combine(nested.ContextDirectory, "Dockerfile"), "FROM scratch");
+        TestAssert.Assert(!engine.IsDeploymentContext(nested), "Admitted an arbitrary nested source directory.");
+    }
+
     internal static async Task RunAsync()
     {
+        VerifyDeploymentBuild();
         VerifyVolumes();
         VerifyImageRemoval();
         DockerCreationChecks.Run();

@@ -115,7 +115,7 @@ internal static class DeploymentRuntimeLiveChecks
         }
         var directory = Directory.CreateTempSubdirectory("rk-deployment-http-");
         if (buildArchive)
-            deploymentEngine = new DockerCliEngineService(new() { BuildRoots = [Path.Combine(directory.FullName, new ApplicationDeploymentOptions().RootDirectory, "build")] },
+            deploymentEngine = new DockerCliEngineService(new() { DeploymentBuildRoot = Path.Combine(directory.FullName, new ApplicationDeploymentOptions().RootDirectory, "build") },
                 new DisabledDockerProxyResolver(), NullLogger<DockerCliEngineService>.Instance);
         ConcurrentArchiveEngine? concurrencyProbe = null;
         if (concurrent)
@@ -578,11 +578,11 @@ internal static class DeploymentRuntimeLiveChecks
         public IDockerEngineService Engine { get; set; } = null!;
 
         protected override object? Invoke(MethodInfo? targetMethod, object?[]? args) =>
-            targetMethod!.Name == nameof(IDockerEngineService.BuildImageAsync)
-                ? BuildAsync((DockerBuildRequest)args![0]!, (bool)args[1]!, (CancellationToken)args[2]!, (Action<string>?)args[3])
+            targetMethod!.Name == nameof(IDockerEngineService.BuildDeploymentImageAsync)
+                ? BuildAsync((DeploymentImageBuild)args![0]!, (CancellationToken)args[1]!, (Action<string>?)args[2])
                 : targetMethod.Invoke(Engine, args);
 
-        private async Task<DockerOperationResult> BuildAsync(DockerBuildRequest request, bool includeBuildOutput,
+        private async Task<DockerOperationResult> BuildAsync(DeploymentImageBuild request,
             CancellationToken ct, Action<string>? onOutput)
         {
             bool isFirst;
@@ -613,7 +613,7 @@ internal static class DeploymentRuntimeLiveChecks
                     "Retention did not remove any completed fixture contexts.");
                 Directory.SetLastWriteTimeUtc(request.ContextDirectory, DateTime.UtcNow.AddHours(1));
             }
-            return await Engine.BuildImageAsync(request, includeBuildOutput, ct, onOutput);
+            return await Engine.BuildDeploymentImageAsync(request, ct, onOutput);
         }
 
         public void OnReceipt(Guid applicationId, Guid operationId)

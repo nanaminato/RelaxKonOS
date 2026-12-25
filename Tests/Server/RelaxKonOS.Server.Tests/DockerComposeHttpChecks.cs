@@ -107,7 +107,7 @@ internal static class DockerComposeHttpChecks
             "GET container-creations/operations/" + Guid.NewGuid(), "POST container-changes/review", "POST container-changes/apply",
             "GET container-changes/operations/" + Guid.NewGuid(),
             "POST image-pulls/review", "POST image-pulls/apply", "GET image-pulls/operations/" + Guid.NewGuid(),
-            "POST image-removals/review", "POST image-removals/apply", "GET image-removals/operations/" + Guid.NewGuid(), "POST images/build",
+            "POST image-removals/review", "POST image-removals/apply", "GET image-removals/operations/" + Guid.NewGuid(),
             "POST image-imports/review", "POST image-imports/apply", "GET image-imports/operations/" + Guid.NewGuid(),
             "POST network-creations/review", "POST network-creations/apply",
             "GET network-creations/operations/" + Guid.NewGuid(), "POST volume-changes/review", "POST volume-changes/apply", "POST network-removals/review", "POST network-removals/apply",
@@ -132,7 +132,7 @@ internal static class DockerComposeHttpChecks
         using (var rename = await http.PutAsJsonAsync("containers/alias", new { name = "legacy" }, ct))
             TestAssert.Assert(rename.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.MethodNotAllowed,
                 "A direct rename endpoint remains reachable.");
-        foreach (var route in new[] { "containers", "networks", "images/import", "containers/alias/stop", "stacks/deploy", "stacks/preview", "stacks/fixture/delete", "stacks/fixture/stop" })
+        foreach (var route in new[] { "containers", "networks", "images/import", "images/build", "containers/alias/stop", "stacks/deploy", "stacks/preview", "stacks/fixture/delete", "stacks/fixture/stop" })
             using (var retired = await http.PostAsJsonAsync(route, new { }, ct))
                 TestAssert.Assert(retired.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.MethodNotAllowed,
                     "An unreviewed Docker route remains reachable: " + route + ".");

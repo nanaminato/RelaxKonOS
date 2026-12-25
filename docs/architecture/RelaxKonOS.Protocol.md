@@ -296,7 +296,6 @@ Server MVC（`AddControllers().AddJsonOptions`）与 SignalR（`AddSignalR().Add
 | POST | `/api/v1.0/docker/image-removals/review` | DockerImageRemoval | `DockerChangeReview<DockerImageRemoval>` | DockerManage |
 | POST | `/api/v1.0/docker/image-removals/apply` | `DockerChangeCommit<DockerImageRemoval>` | DockerChangeReceipt | DockerManage |
 | GET | `/api/v1.0/docker/image-removals/operations/{operationId}` | 无 | DockerChangeReceipt | DockerManage |
-| POST       | `/api/v1.0/docker/images/build`                | multipart: Dockerfile/tar 上下文 + 标签             | Build 结果                            | JWT |
 | GET | `/api/v1.0/docker/image-exports/{imageId}` | 完整镜像 ID | DockerImageImport | DockerManage |
 | POST | `/api/v1.0/docker/image-imports/review` | DockerImageImport | DockerImageImportReview | DockerManage |
 | POST | `/api/v1.0/docker/image-imports/apply` | `DockerChangeCommit<DockerImageImport>` | DockerChangeReceipt | DockerManage |

@@ -312,7 +312,7 @@ Docker 不能像 Terminal/Git 那样整体迁入：审计发现同一个 `RelaxK
 
 因此边界按「谁需要事实」切分：
 
-- **Core 保留**：`DockerCliEngineOptions`（含为部署构建上下文追加的 `BuildRoots`）、`IDockerEngineService`、`IDockerRuntimeInstaller`、`IDockerProxyResolver`、`IOutboundProxyHttpClientFactory`、`IRuntimeDownloadProxyProvider`。它们回答的是「这台主机怎么执行 docker」与「出站代理是什么」，与是否展示管理器无关。
+- **Core 保留**：`DockerCliEngineOptions`（构建目录由应用部署根目录派生）、`IDockerEngineService`、`IDockerRuntimeInstaller`、`IDockerProxyResolver`、`IOutboundProxyHttpClientFactory`、`IRuntimeDownloadProxyProvider`。它们回答的是「这台主机怎么执行 docker」与「出站代理是什么」，与是否展示管理器无关。
 - **`relaxkonos.docker` 拥有**：容器/镜像/网络/卷编辑端点、`IDockerComposeService`、`DockerStackOperationStore` 与栈操作协调器（HostedService）、`IDockerEngineProxyConfigurator`/`IDockerDesktopProxyReader`/`IDockerProxyService`、引擎生命周期控制、`IDockerImageMirrorResolver`、`/api/v1.0/docker/*` 与 `server.docker`。
 - 端点分组原有的 `RequireHostFeature(ServerHostFeature.Docker)` 保留：模块启用但宿主模式不支持时仍然拒绝，模块不是特权能力的来源。
 

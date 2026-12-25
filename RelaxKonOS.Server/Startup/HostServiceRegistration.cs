@@ -44,10 +44,7 @@ internal static class HostServiceRegistration
 
         // Built-in Docker manager: the provider uses Docker's local CLI transport only; no socket/pipe
         // is ever exposed to clients. Guardian intentionally remains a separate Agent boundary.
-        // The application-deployment domain generates its build contexts under its own root, so that root
-        // is approved here too. Without it every archive-source build is rejected before the Docker CLI is
-        // ever invoked, and the failure only surfaces later as a build problem. Deriving the path from the
-        // deployment options keeps a single source of truth for where build contexts live.
+        // Only the deployment worker builds images, under its own generated context root.
         builder.Services.AddSingleton(sp =>
         {
             var configured = sp.GetRequiredService<IConfiguration>().GetSection("DockerEngine")
@@ -56,7 +53,7 @@ internal static class HostServiceRegistration
                 builder.Environment.ContentRootPath,
                 sp.GetRequiredService<RelaxKonOS.Server.ApplicationDeployments.ApplicationDeploymentOptions>().RootDirectory,
                 "build");
-            return configured with { BuildRoots = [.. configured.BuildRoots, deploymentBuildRoot] };
+            return configured with { DeploymentBuildRoot = deploymentBuildRoot };
         });
         builder.Services.AddSingleton<RelaxKonOS.Server.Docker.IDockerEngineService, RelaxKonOS.Server.Docker.DockerCliEngineService>();
         builder.Services.AddSingleton<RelaxKonOS.Server.Docker.IDockerRuntimeInstaller, RelaxKonOS.Server.Docker.DockerRuntimeInstaller>();

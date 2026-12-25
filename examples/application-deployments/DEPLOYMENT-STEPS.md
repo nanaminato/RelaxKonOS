@@ -810,7 +810,7 @@ HEARTBEAT_SECONDS=2
 | 宿主端口已被占用 / 与另一个已部署应用冲突（`port_unavailable` / `port_conflict`） | 18081–18084 被别的进程或另一个应用占了 | 换一个端口，并同步调整验证用的 URL |
 | 找不到该镜像 / 镜像仓库拒绝了凭据（`image_not_found` / `registry_authentication_failed`） | 镜像引用打错，或私有仓库缺凭据 | 用 `nginx:1.29.0-alpine`；私有仓库先配好凭据 |
 | 该镜像不支持此服务器的平台（`platform_unsupported`） | 镜像没有 `linux/amd64`、`linux/arm64` 或 `linux/arm` 变体 | 换一个多架构或 Linux 变体的镜像 |
-| 构建镜像失败。且失败几乎是**瞬间**出现的（`build_failed`） | 服务端**在调用 `docker build` 之前**就拒绝了：Docker 引擎的构建路径白名单（`DockerCliEngineOptions.BuildRoots`）里没有部署的构建根目录。特征：进度从 `Building` 到 `Failed` 只隔几毫秒，服务端日志里**没有 `docker build` 命令行** | 确认服务端已包含「把部署构建根并入构建白名单」的修复；没有的话需在配置节 `DockerEngine:BuildRoots` 里显式写**绝对路径**，且与 `ApplicationDeployments:RootDirectory` 手工对齐 |
+| 构建镜像在进入 Building 后立即失败 | 运行构建前发现部署上下文缺失、目录不符或 Dockerfile 无效 | 核对应用部署根下的 build 目录、应用 ID 与操作 ID 对应的工作目录以及模板生成的 Dockerfile。构建根目录、上下文目录和 Dockerfile 不能是符号链接或重解析点。 |
 | 构建镜像失败。且日志里能看到 `docker build`（`build_failed`） | 构建真的跑了但失败：拉不到基础镜像（`Bad Gateway` / 超时），或 Python 装不上依赖 | 见上文「基础镜像必须拉得下来」：配 registry mirror，或把第 2 步「基础镜像」改成可达镜像源上的同一镜像并留空「运行时版本」 |
 | 安装依赖失败。（`dependency_install_failed`） | 构建期 `pip install` 装不上（离线环境） | 先让宿主能访问 PyPI；不需要依赖的用例改用 `demo-python-worker` |
 | 容器引擎不可用 / 未安装容器引擎 | Docker 没起或不可达 | 启动 Docker Engine |

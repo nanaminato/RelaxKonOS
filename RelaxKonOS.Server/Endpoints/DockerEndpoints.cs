@@ -40,7 +40,6 @@ public static class DockerEndpoints
             return await service.GetContainerLogsAsync(details.Id, tail ?? 200, ct) is { } logs ? Results.Ok(logs) : Results.NotFound();
         }));
         group.MapGet("/containers/{id}/stats", async (string id, RelaxKonOS.Server.Docker.IDockerEngineService service, CancellationToken ct) => await HandleAsync(async () => await service.GetContainerStatsAsync(id, ct) is { } stats ? Results.Ok(stats) : Results.NotFound()));
-        control.MapPost("/images/build", (DockerBuildRequest request, RelaxKonOS.Server.Docker.IDockerEngineService service, CancellationToken ct) => service.BuildImageAsync(request, cancellationToken: ct));
         group.MapGet("/stacks", (HttpContext http) => ComposeReadAsync(http,
             static async (compose, ct) => Results.Ok(await compose.ListAsync(ct))));
         // Preview is a read of the actual Compose parser, with its own process and temporary file.

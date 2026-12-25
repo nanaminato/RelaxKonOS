@@ -631,7 +631,8 @@ internal sealed class ApplicationDeploymentService(
     private async Task<string> BuildArchiveImageAsync(ApplicationRecord application, DeploymentPlan plan, Guid operationId,
         string actor, IApplicationDeploymentProgress progress, CancellationToken cancellationToken)
     {
-        var contextDirectory = Path.Combine(BuildRoot, $"{application.Id:N}-{operationId:N}");
+        var request = new RelaxKonOS.Server.Docker.DeploymentImageBuild(BuildRoot, application.Id, operationId, plan.ImageReference);
+        var contextDirectory = request.ContextDirectory;
         lock (_buildContextsGate)
         {
             _activeBuildContexts.Add(contextDirectory);
@@ -643,7 +644,7 @@ internal sealed class ApplicationDeploymentService(
                 entryPoint = await archiveExecution.PrepareBuildContextAsync(archive.Stream, contextDirectory, plan,
                     application.WorkloadKind, application.ContainerPort, options, cancellationToken);
             await progress.ReportAsync(new ApplicationDeploymentProgress(DeploymentStage.Building, null, true), cancellationToken);
-            var build = await runtime.BuildAsync(contextDirectory, plan.ImageReference, cancellationToken, line => liveLogs.Append(operationId, line));
+            var build = await runtime.BuildAsync(request, cancellationToken, line => liveLogs.Append(operationId, line));
             if (!build.Success)
                 throw new ApplicationDeploymentException(ApplicationDeploymentProblemCodes.BuildFailed, 409, build.LogLines, build.LogTruncated);
             return entryPoint;

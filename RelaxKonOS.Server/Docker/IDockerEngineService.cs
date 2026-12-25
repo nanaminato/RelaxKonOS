@@ -12,6 +12,21 @@ public sealed record DockerContainerUpdateRequest(string Name);
 public sealed record ManagedVolumeCreateRequest(string Name, IReadOnlyList<string> Labels);
 public sealed record DockerImageIdentity(string Id, string OperatingSystem, string Architecture, IReadOnlyList<string> RepositoryDigests);
 
+/// <summary>Only archive deployment can issue a build. Neither the directory nor the Dockerfile
+/// is a client input. This type has no wire contract.</summary>
+public sealed class DeploymentImageBuild
+{
+    internal DeploymentImageBuild(string root, Guid applicationId, Guid operationId, string imageReference)
+    {
+        if (applicationId == Guid.Empty || operationId == Guid.Empty) throw new ArgumentException("Missing deployment identity.");
+        ContextDirectory = Path.Combine(PathSafety.Normalize(root), $"{applicationId:N}-{operationId:N}");
+        ImageReference = imageReference;
+    }
+
+    public string ContextDirectory { get; }
+    public string ImageReference { get; }
+}
+
 /// <summary>The only server boundary allowed to invoke the host's local Docker CLI/transport.</summary>
 public interface IDockerEngineService
 {
@@ -35,8 +50,5 @@ public interface IDockerEngineService
     Task<DockerOperationResult> DeleteVolumeAsync(string name, bool confirmed, CancellationToken cancellationToken = default);
     Task<DockerContainerLogsDto?> GetContainerLogsAsync(string id, int tail, CancellationToken cancellationToken = default);
     Task<DockerContainerStatsDto?> GetContainerStatsAsync(string id, CancellationToken cancellationToken = default);
-    /// <param name="includeBuildOutput">Returns the build's own stdout/stderr to the caller. It defaults
-    /// to false because build output can echo Dockerfile content and build arguments, so only a caller
-    /// that owns the context being built may ask for it.</param>
-    Task<DockerOperationResult> BuildImageAsync(DockerBuildRequest request, bool includeBuildOutput = false, CancellationToken cancellationToken = default, Action<string>? onOutput = null);
+    Task<DockerOperationResult> BuildDeploymentImageAsync(DeploymentImageBuild request, CancellationToken cancellationToken = default, Action<string>? onOutput = null);
 }

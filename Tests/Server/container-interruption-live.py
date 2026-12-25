@@ -460,6 +460,7 @@ def image_import():
     import hashlib
     assert private and docker('info', '--format', '{{.DockerRootDir}}') == '/var/lib/rk-docker'
     path = 'docker/image-imports/'
+    api('docker/images/build', dict(contextDirectory="", imageReference="--invalid"), expected=404)
     tag = 'rk-archive:fixture'
 
     def make(label):

@@ -311,25 +311,14 @@ public sealed class DockerCliEngineService(DockerCliEngineOptions options, IDock
         return row is null ? null : new DockerContainerStatsDto(row[0], row[1], row[2], row[3], row[4]);
     }
 
-    public async Task<DockerOperationResult> BuildImageAsync(DockerBuildRequest request, bool includeBuildOutput = false, CancellationToken cancellationToken = default, Action<string>? onOutput = null)
+    public async Task<DockerOperationResult> BuildDeploymentImageAsync(DeploymentImageBuild request, CancellationToken cancellationToken = default, Action<string>? onOutput = null)
     {
-        if (!IsImageReference(request.ImageReference) || !IsBuildPathAllowed(request.ContextDirectory, out var contextDirectory))
+        if (!IsImageReference(request.ImageReference) || !IsDeploymentContext(request))
             return new DockerOperationResult(false, "docker.validation_failed");
         var arguments = new List<string> { "build", "--tag", request.ImageReference };
         if (onOutput is not null) arguments.Add("--progress=plain");
-        if (!string.IsNullOrWhiteSpace(request.Dockerfile))
-        {
-            var dockerfile = Path.GetFullPath(request.Dockerfile);
-            if (!File.Exists(dockerfile) || !PathSafety.IsWithin(contextDirectory, dockerfile)) return new DockerOperationResult(false, "docker.validation_failed");
-            arguments.Add("--file"); arguments.Add(dockerfile);
-        }
-        arguments.Add(contextDirectory);
-        // Build output can echo Dockerfile content and build arguments, so it is only returned to a
-        // caller that already owns what is being built. The application-deployment path builds a
-        // server-generated context from a template-authored Dockerfile and cannot explain a failure
-        // without the command's own text; the general Docker Manager endpoint keeps the default and
-        // still exposes nothing. Either way the full output stays in the protected server log.
-        return ToOperationResult(await RunAsync(arguments, cancellationToken, CommandTimeout.LongRunning, onOutput, carriesBuildProxy: true), includeBuildOutput);
+        arguments.Add(request.ContextDirectory);
+        return ToOperationResult(await RunAsync(arguments, cancellationToken, CommandTimeout.LongRunning, onOutput, carriesBuildProxy: true));
     }
 
     private static readonly IReadOnlyDictionary<string, string> AllowedActions = new Dictionary<string, string>(StringComparer.Ordinal)
@@ -460,14 +449,16 @@ public sealed class DockerCliEngineService(DockerCliEngineOptions options, IDock
         && value.All(character => char.IsAsciiLetterOrDigit(character) || character is '_' or '-' or '.' or '=' or '/' or ':' or ' ' || character is >= '\u0080' and <= '\uffff');
     private static bool IsLogOption(string value) => value.Length is >= 3 and <= 128 && value.Contains('=')
         && value.All(character => char.IsAsciiLetterOrDigit(character) || character is '_' or '-' or '.' or '=' or '/');
-    private bool IsBuildPathAllowed(string path, out string fullPath)
+    internal bool IsDeploymentContext(DeploymentImageBuild request)
     {
-        fullPath = string.Empty;
-        if (string.IsNullOrWhiteSpace(path) || options.BuildRoots.Count == 0) return false;
-        try { fullPath = Path.GetFullPath(path); }
-        catch (Exception) { return false; }
-        var candidate = fullPath;
-        return Directory.Exists(candidate) && options.BuildRoots.Any(root => PathSafety.IsWithin(Path.GetFullPath(root), candidate));
+        if (string.IsNullOrWhiteSpace(options.DeploymentBuildRoot)) return false;
+        var context = new DirectoryInfo(request.ContextDirectory);
+        var dockerfile = new FileInfo(Path.Combine(context.FullName, "Dockerfile"));
+        return context.Parent is { } root &&
+            string.Equals(root.FullName, PathSafety.Normalize(options.DeploymentBuildRoot), PathSafety.Comparison) &&
+            root.Exists && !root.Attributes.HasFlag(FileAttributes.ReparsePoint) &&
+            context.Exists && !context.Attributes.HasFlag(FileAttributes.ReparsePoint) &&
+            dockerfile.Exists && !dockerfile.Attributes.HasFlag(FileAttributes.ReparsePoint);
     }
     private static string ToProblemCode(CommandResult result)
     {
@@ -484,12 +475,12 @@ public sealed class DockerCliEngineService(DockerCliEngineOptions options, IDock
     private enum CommandTimeout { Status, Standard, LongRunning }
 }
 
-/// <summary>Host-admin approved source roots for Docker builds; an API caller cannot read arbitrary paths.</summary>
+/// <summary>Local CLI settings. Only application deployment supplies a build root.</summary>
 public sealed record DockerCliEngineOptions
 {
     /// <summary>Host-configured Docker CLI path. Never taken from an API request.</summary>
     public string ExecutablePath { get; init; } = "docker";
-    public IReadOnlyList<string> BuildRoots { get; init; } = [];
+    internal string? DeploymentBuildRoot { get; init; }
     /// <summary>Maximum duration for fast availability checks.</summary>
     public int StatusCommandTimeoutSeconds { get; init; } = 10;
     /// <summary>Maximum duration for regular Docker management commands.</summary>
