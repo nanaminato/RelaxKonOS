@@ -452,6 +452,69 @@ def image_pull():
         print('PASS removed tag invalidated review, digest-only pull confirmed against native repository identity')
 
 
+
+def image_import():
+    global core
+    import hashlib
+    assert private and docker('info', '--format', '{{.DockerRootDir}}') == '/var/lib/rk-docker'
+    path = 'docker/image-imports/'
+    tag = 'rk-archive:fixture'
+
+    def make(label):
+        return subprocess.check_output(['docker', 'import', '-c', 'LABEL test='+label, '-', tag],
+                                       input=bytes(10240), timeout=20).decode().strip()
+
+    image = make('original')
+    archive = subprocess.check_output(['docker', 'image', 'save', tag], timeout=20)
+    draft = dict(imageId=image, contentBase64=base64.b64encode(archive).decode())
+    api('docker/images/import', draft, 404)
+    api(path+'review', dict(draft, contentBase64='malformed'), 400)
+    docker('image', 'rm', tag)
+    replacement = make('replacement')
+    assert image != replacement
+    proof = api(path+'review', draft)
+    assert proof.pop('imageId') == image and proof.pop('layerCount') == 1
+    assert proof.pop('archiveDigest') == 'sha256:' + hashlib.sha256(archive).hexdigest()
+    assert 'change' not in proof and 'contentBase64' not in json.dumps(proof)
+    original = dict(confirmed=True, review=dict(proof, change=draft))
+    query = path+'operations/'+proof['operationId']
+    api(path+'apply', dict(original, confirmed=False), 400)
+    api(path+'apply', dict(confirmed=True, review=dict(proof, change=dict(draft, contentBase64='AA=='))), 409)
+    api(query, expected=404)
+    with sqlite3.connect(data/'relaxkonos.db') as db:
+        db.execute("""CREATE TRIGGER block_import BEFORE UPDATE ON docker_image_import_operations
+                      WHEN NEW.pending=0 BEGIN SELECT RAISE(ABORT, 'fixture terminal write fault'); END""")
+    db.close()
+    api(path+'apply', original, 503)
+    row, = json.loads(docker('image', 'inspect', image))
+    assert row['Id'] == image and not row['RepoTags'] and not row['RepoDigests']
+    assert docker('image', 'inspect', tag, '--format', '{{.Id}}') == replacement
+    core.kill()
+    core.wait(timeout=10)
+    with sqlite3.connect(data/'relaxkonos.db') as db:
+        db.execute('DROP TRIGGER block_import')
+        pending, blob = db.execute('SELECT pending,protected_record FROM docker_image_import_operations WHERE operation_id=?',
+                                   (uuid.UUID(proof['operationId']).hex,)).fetchone()
+        assert pending and len(blob) < 4096 and all(v.encode() not in blob for v in (image, proof['reviewId']))
+    db.close()
+    assert purge_status() == 66
+    check_disabled_blocked()
+    core = launch()
+    assert api(path+'apply', original)['phase'] == 'reconcile'
+    remove = 'docker/image-removals/'
+    drop = api(remove+'review', dict(imageId=image, reference='<none>:<none>'))
+    api(remove+'apply', dict(confirmed=True, review=drop), 409)
+    receipt = api(query)
+    assert receipt['success'] and purge_status() == 0
+    api(path+'review', draft, 409)
+    assert api(remove+'apply', dict(confirmed=True, review=drop))['success']
+    assert api(path+'apply', original) == receipt and api(query) == receipt
+    assert image not in docker('image', 'ls', '-aq', '--no-trunc').splitlines()
+    assert docker('image', 'inspect', tag, '--format', '{{.Id}}') == replacement
+    docker('image', 'rm', tag)
+    print('PASS private Docker save, untagged import, existing tag preserved, pending removal blocked, recovery without replay')
+
+
 def container_creation(network):
     global core
     path = 'docker/container-creations/'
@@ -528,6 +591,7 @@ def private_resources():
     assert daemon is not None and daemon.poll() is None
     assert docker('info', '--format', '{{.DockerRootDir}}') == '/var/lib/rk-docker'
     assert not docker('volume', 'ls', '-q') and not docker('ps', '-aq')
+    image_import()
     image_pull()
     network = docker('network', 'create', '--internal', '--label', 'com.docker.compose.project=external', 'owned')
     free = docker('network', 'create', '--internal', 'standalone')

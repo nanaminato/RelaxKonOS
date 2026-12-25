@@ -708,3 +708,11 @@ Linux x64 Server 0.3.0-dev.stateless90 的 SHA-256 为 20220df1e0c9a8c17e3af7e38
 - [Ubuntu 私有 systemd](../../Tests/Server/ufw-systemd-live.py) 保持 Helper 与启用的 UFW，在隔离数据库注入一条合成未决记录，以防火墙模块停用配置重新启动 Core，进程明确拒绝启动。测试仅将该行标为结案后再次启动，Squid 请求进入认证，规则和策略路由均为 404。Helper 未退出，规则文件内容不变。未决标记用于测试停用判断，不代表真实回执已恢复。
 - [模块清单](../../Tests/ServerModules/FirewallResidencyChecks.cs) 在未决和缺表时报告需要恢复，结案后解除，首次读取没有创建库文件，期间未加载执行器或调用 Helper。模块驻留和后台工作共 244 项通过。服务端存储、只读、模块边界和 24 个进程中断点通过，终态允许停用，未确认和仍需恢复继续阻断。伪装成操作表的视图同时被停用和清空预检拒绝。
 - Ubuntu 宿主由 97 升级至 98，清空预检、15 项登录读取和 11 项双会话权限交接通过，原安装身份与 Docker、Nginx、Squid 主进程保持。没有在宿主注入未决记录或修改防火墙。未复测新版 Windows 与移动设备。
+
+## 99 版无标签导入与九类 Docker 卸载阻断
+
+0.3.0-dev.stateless99 的 Linux x64 Server ZIP SHA-256 为 c91cfe7aa9d7d63b9d02f549c4d005bd62122d8044d7b35e60cf5b76bdb7caf7，Windows x64 为 8f6cd996086aebcd35077259dd158686ed5a4350cf634ddcf77c8a7108d33dba。共享协议、Core 路由和宿主数据库迁移 36 同时变化，使用完整发行包。
+
+- [Ubuntu 私有 Docker](../../Tests/Server/container-interruption-live.py) 通过 docker save 建立单镜像归档，移除原镜像后将同名标签分配给替换镜像。未确认和修改后的草稿均被拒绝。正式提交只加载原 ID，不带标签，未覆盖替换镜像。阻断最终写入后强停 Core，未决行仍在，清空、模块停用和同 ID 删除均被阻断。重新登录后通过原号回查结案，删除原 ID 后重放不会再次加载。网络、卷、镜像、容器与私有仓库回归通过。宿主现有服务 PID 未变。
+- LinuxSystem 隔离启动与 LinuxUser 独立目录分别验证九类未决操作在停服前阻断清空。保留、清空与重装后 Guardian 接回通过。系统版维护进程强停后保留清理意图，用户版四次 PAM 登录验证旧令牌失效、恢复后的书签与禁用定义、文件和工作树。Windows 在临时目录用发布程序与 PowerShell 验证九类阻断，未在 Windows 实机加载镜像。
+- Ubuntu 宿主从 98 升至 99，原安装身份与 Docker、Nginx、Squid 进程保持。清空预检、15 项登录读取、11 项权限交接通过。旧导入接口 404，无效归档 400，观察者不能评审、提交或查询导入。未导入业务镜像，未测试 Windows Docker Desktop、移动或桌面导入界面。
