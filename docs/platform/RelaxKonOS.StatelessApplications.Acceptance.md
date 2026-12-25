@@ -743,3 +743,11 @@ Linux x64 Server 0.3.0-dev.stateless90 的 SHA-256 为 20220df1e0c9a8c17e3af7e38
 
 - Ubuntu [隔离 systemd](../../Tests/Deployment/linux_system_guardian_live.py) 将 Server 数据目录绑定到包含空格的其他挂载点后，保留 Guardian 的清空请求在停止服务和写入分离标记前以 66 退出。卸载挂载点后，正常保留和清空、重装与原执行器重新连接均通过。宿主服务 PID 保持。
 - LinuxUser 首次 PAM 登录及 Guardian 离线事件通过，首次保留卸载失败。只读复查定位到两个 nsfs 挂载，来源为内核命名空间标识，106 版误当成相对路径拒绝。该版未部署到宿主。
+
+## 107 版 Linux 两种安装模式
+
+0.3.0-dev.stateless107 的 Linux x64 Server ZIP SHA-256 为 77e9dbd7d17d8affd3e2d834fc93a7f47e007eb740042f0f93a111c580973b82。修正独立卸载脚本的 nsfs 来源识别，完整包用于验证安装和重装。
+
+- [LinuxUser](../../Tests/Deployment/linux_user_stateless_acceptance.sh) 四次 PAM 登录通过。原来失败的保留卸载和启动器重放成功，清空、重装后原 Guardian 和子进程继续运行，旧工作区与令牌失效，新身份恢复外部密钥加密的书签与禁用的 Guardian 定义，可打开原始文件与 Git 工作树。
+- [LinuxSystem](../../Tests/Deployment/linux_system_guardian_live.py) 反向挂载、九类 Docker 操作、订阅与备份待决保护均通过。保留与清空重装后接回 Guardian，强停维护进程后拒绝清空或再次删除。首次运行结束时宿主 PID 检查失败，Server、Guardian、Nginx、Squid 的启动时间落在 Ubuntu 自动更新窗口内。同包重跑后隔离场景和宿主 PID 连续性检查全部通过。
+- 四组模拟挂载表检查与 16 项 bubblewrap 隔离回归通过。未覆盖其他挂载命名空间和任意 SMB 路径别名。
