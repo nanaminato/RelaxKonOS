@@ -224,4 +224,4 @@ exit 0
         db.close()
     database.write_bytes(b'invalid database')
     verify(True, 66)
-print('PASS Windows PowerShell purge guard, missing/corrupt database, WAL, seven pending Docker operations, retention and completion')
+print('PASS Windows PowerShell purge guard, missing/corrupt database, WAL, eight pending Docker operations, retention and completion')

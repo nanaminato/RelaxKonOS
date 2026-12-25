@@ -147,7 +147,7 @@ with sqlite3.connect(data/'server/relaxkonos.db') as db:
         assert pid('server') == core and pid('guardian') == agent and not marker.exists()
         assert db.execute(f"DELETE FROM {table} WHERE operation_id=? AND pending=1", (operation,)).rowcount == 1
         db.commit()
-    print("PASS all seven pending Docker operations blocked system purge before shutdown")
+    print("PASS all eight pending Docker operations blocked system purge before shutdown")
     # Isolated, no scheduled work. Leave existing scheduler tables in place.
     for table, columns, values in (
         ("p4_task_claims", "TaskId TEXT,SlotUtc INTEGER,ExecutorId TEXT,OperationId TEXT,State TEXT",

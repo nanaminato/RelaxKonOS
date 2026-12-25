@@ -316,7 +316,7 @@ with sqlite3.connect(sys.argv[1]) as db:
         assert db.execute(f"DELETE FROM {table} WHERE operation_id=? AND pending=1", (operation,)).rowcount == 1
         db.commit()
 db.close()
-print("PASS all seven pending Docker operations blocked user purge before shutdown")
+print("PASS all eight pending Docker operations blocked user purge before shutdown")
 PY
 "$engine" uninstall --retain-data
 [[ ! -e "$data/server" && ! -e "$data/bin" && $(installation_id) == "$first" ]]
