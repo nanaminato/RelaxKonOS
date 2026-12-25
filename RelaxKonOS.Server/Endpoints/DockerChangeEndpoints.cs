@@ -21,6 +21,8 @@ internal static class DockerChangeEndpoints
             DockerApiRoutes.ImageApply, DockerApiRoutes.ImageOperation);
         MapChanges<DockerVolumeChange, VolumeSnapshot>(routes, authorize, DockerApiRoutes.VolumeReview,
             DockerApiRoutes.VolumeApply, DockerApiRoutes.VolumeOperation);
+        MapChanges<DockerContainerCreateRequest, ContainerCreationSnapshot>(routes, authorize, DockerApiRoutes.ContainerCreationReview,
+            DockerApiRoutes.ContainerCreationApply, DockerApiRoutes.ContainerCreationOperation);
         MapChanges<DockerNetworkCreateRequest, NetworkCreationSnapshot>(routes, authorize, DockerApiRoutes.NetworkCreationReview,
             DockerApiRoutes.NetworkCreationApply, DockerApiRoutes.NetworkCreationOperation);
         MapChanges<DockerNetworkRemoval, NetworkSnapshot>(routes, authorize, DockerApiRoutes.NetworkReview,
@@ -92,7 +94,14 @@ internal static class DockerChangeEndpoints
                 if (before == null) return Results.NotFound();
                 if (!before.Matches(change!)) return Conflict();
                 if (!await Current(ct)) return Results.Forbid();
-                if (commit == null) return Results.Ok(DockerChangeProof<TChange>.Issue(grant, change!, before.Revision, Now()));
+                if (commit == null)
+                {
+                    var proof = DockerChangeProof<TChange>.Issue(grant, change!, before.Revision, Now());
+                    return before is ContainerCreationSnapshot slot
+                        ? Results.Ok(new DockerContainerCreationReview(proof.OperationId, slot.ImageId, slot.NetworkId,
+                            proof.Revision, proof.ExpiresAt, proof.ReviewId))
+                        : Results.Ok(proof);
+                }
                 if (before.Revision != commit.Review.Revision || !DockerChangeProof<TChange>.Authorized(grant, commit.Review, Now()))
                     return Conflict();
                 var record = DockerChangeRecord<TChange, TSnapshot>.Create(grant, commit.Review, before);

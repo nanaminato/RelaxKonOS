@@ -31,6 +31,9 @@ public static class DockerApiRoutes
     public const string VolumeReview = $"/{V1}/docker/volume-changes/review";
     public const string VolumeApply = $"/{V1}/docker/volume-changes/apply";
     public const string VolumeOperation = $"/{V1}/docker/volume-changes/operations/{{operationId:guid}}";
+    public const string ContainerCreationReview = $"/{V1}/docker/container-creations/review";
+    public const string ContainerCreationApply = $"/{V1}/docker/container-creations/apply";
+    public const string ContainerCreationOperation = $"/{V1}/docker/container-creations/operations/{{operationId:guid}}";
     public const string NetworkCreationReview = $"/{V1}/docker/network-creations/review";
     public const string NetworkCreationApply = $"/{V1}/docker/network-creations/apply";
     public const string NetworkCreationOperation = $"/{V1}/docker/network-creations/operations/{{operationId:guid}}";

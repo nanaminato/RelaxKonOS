@@ -54,6 +54,7 @@ public sealed record DockerImageRemoval(string ImageId, string Reference)
 /// Bounded runtime constraints for a created container. A null member leaves the Docker default in
 /// place; it is never translated into an "unlimited" flag.
 /// </summary>
+[System.Text.Json.Serialization.JsonUnmappedMemberHandling(System.Text.Json.Serialization.JsonUnmappedMemberHandling.Disallow)]
 public sealed record DockerContainerResourceOptions(
     double? CpuCores = null,
     long? MemoryBytes = null,
@@ -66,6 +67,7 @@ public sealed record DockerContainerResourceOptions(
 /// the server can compose a safe <c>docker create</c> invocation without the client building CLI
 /// strings. Labels are how a managed resource declares its owner.
 /// </summary>
+[System.Text.Json.Serialization.JsonUnmappedMemberHandling(System.Text.Json.Serialization.JsonUnmappedMemberHandling.Disallow)]
 public sealed record DockerContainerCreateRequest(
     string Name,
     string Image,
@@ -77,6 +79,13 @@ public sealed record DockerContainerCreateRequest(
     string? RestartPolicy = null,
     IReadOnlyList<string>? Labels = null,
     DockerContainerResourceOptions? Resources = null);
+/// <summary>Creation never echoes the command, environment, labels or other draft contents.</summary>
+public sealed record DockerContainerCreationReview(Guid OperationId, string ImageId, string NetworkId, string Revision,
+    long ExpiresAt, string ReviewId)
+{
+    public DockerChangeReview<DockerContainerCreateRequest> Bind(DockerContainerCreateRequest draft) =>
+        new(OperationId, draft, Revision, ExpiresAt, ReviewId);
+}
 public sealed record DockerNetworkCreateRequest(string Name, string Driver);
 /// <summary>Standalone volumes. Driver options and ownership labels are not accepted.</summary>
 [System.Text.Json.Serialization.JsonUnmappedMemberHandling(System.Text.Json.Serialization.JsonUnmappedMemberHandling.Disallow)]

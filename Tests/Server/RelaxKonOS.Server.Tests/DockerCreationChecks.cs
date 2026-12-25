@@ -39,6 +39,18 @@ internal static class DockerCreationChecks
             request with { Resources = new(LogDriver: "local", LogOptions: ["env=TEST"]) }
         })
             TestAssert.Assert(ContainerSpecification.Parse(invalid) == null, "Unsafe standalone create accepted.");
+        var proof = new ContainerCreationSnapshot("demo", "demo", image, network, "volume", true, "revision");
+        var id = new string('c', 64);
+        var created = proof with { Id = id, Vacant = false };
+        var record = new DockerChangeRecord<DockerContainerCreateRequest, ContainerCreationSnapshot>(
+            Guid.NewGuid(), "owner", "target", "review", proof, ContainerCreationSnapshot.Evidence(request),
+            DateTimeOffset.UtcNow, "acknowledged", null, id);
+        TestAssert.Assert(record.CanVerify(created) && !record.CanVerify(created with { Id = network }) &&
+            !record.CanVerify(created with { ImageId = "different" }) && !record.CanVerify(created with { NetworkId = id }) &&
+            !record.CanVerify(created with { VolumeRevision = "different" }) && !record.CanVerify(null) &&
+            !(record with { Phase = "dispatching" }).CanVerify(created) &&
+            record.Change is { Arguments.Count: 0, Environment: null, Labels: null, Resources: null },
+            "Unverified creation accepted or sensitive fields retained.");
         Console.WriteLine("PASS Docker standalone structured arguments and rejected host inputs.");
     }
 }

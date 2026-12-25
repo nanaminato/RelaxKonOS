@@ -30,12 +30,17 @@ internal sealed record DockerChangeRecord<TChange, TSnapshot>(Guid OperationId, 
     internal static DockerChangeRecord<TChange, TSnapshot> Create(DockerReadGrant grant, DockerChangeReview<TChange> review, TSnapshot before) =>
         new(review.OperationId, DockerChangeProof<TChange>.Owner(grant),
             DockerChangeProof<TChange>.Hash(new { grant.Scope.HostId, grant.EngineId, Id = before is VolumeSnapshot volume ? volume.Name : before.Id }),
-            DockerChangeProof<TChange>.Hash(review), before, review.Change, DateTimeOffset.UtcNow, "dispatching", null)
+            DockerChangeProof<TChange>.Hash(review), before,
+            review.Change is DockerContainerCreateRequest draft
+                ? (TChange)(object)ContainerCreationSnapshot.Evidence(draft) : review.Change, DateTimeOffset.UtcNow, "dispatching", null)
         {
-            // Do not remove a network whose creation is awaiting Engine verification.
-            CreationTarget = before is NetworkSnapshot network
-                ? DockerChangeProof<TChange>.Hash(new { grant.Scope.HostId, grant.EngineId, Id = network.Name })
-                : null
+            // Do not mutate resources whose creation is awaiting Engine verification.
+            CreationTarget = before switch
+            {
+                NetworkSnapshot network => DockerChangeProof<TChange>.Hash(new { grant.Scope.HostId, grant.EngineId, Id = network.Name }),
+                ContainerSnapshot container => DockerChangeProof<TChange>.Hash(new { grant.Scope.HostId, grant.EngineId, Id = container.Name }),
+                _ => null
+            }
         };
 }
 
@@ -94,7 +99,9 @@ internal sealed class DockerChangeJournal<TChange, TSnapshot>(IConfiguration con
         var guard = "";
         if (record.Phase == "dispatching" && record.CreationTarget != null)
         {
-            guard = protectCreation;
+            guard = record.Before is ContainerSnapshot
+                ? "WHERE NOT EXISTS (SELECT 1 FROM docker_container_creation_operations WHERE target_hash=$creation AND pending=1)"
+                : protectCreation;
             command.Parameters.AddWithValue("$creation", record.CreationTarget);
         }
         // Removal reserves an ID, but pulling a tag can change which ID it names. Exclude
