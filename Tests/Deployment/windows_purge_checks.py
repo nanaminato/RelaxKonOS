@@ -1,5 +1,7 @@
 """Windows PowerShell + built apphost. Exercise preflight and invalid CLI arguments only, never the uninstaller."""
 import argparse
+import json
+import uuid
 from contextlib import contextmanager
 import os
 from pathlib import Path
@@ -93,6 +95,50 @@ with isolated_payload() as temporary:
         probe = subprocess.run([*base, *options], cwd=root, env=environment, capture_output=True, timeout=15)
         assert probe.returncode == 64 and not (root/'unselected').exists() and not list(server.iterdir())
     print('PASS isolated Windows apphost refused ambient, omitted, empty, malformed and repeated selections')
+    probe_script = r"""
+$ErrorActionPreference = 'Stop'
+$tokens = $errors = $null
+$ast = [Management.Automation.Language.Parser]::ParseFile($env:RK_TEST_BOOTSTRAP, [ref]$tokens, [ref]$errors)
+$guard = $ast.Find({param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and
+    $n.Name -eq 'Assert-ComponentState'}, $false)
+if ($errors.Count -or !$guard) { throw 'Missing component state check' }
+. ([scriptblock]::Create($guard.Extent.Text))
+$activePayload = (Get-Location).Path
+try { Assert-ComponentState }
+catch {
+    if ($_.Exception.Message -like 'Module recovery or unreadable state*') { exit 66 }
+    throw
+}
+if ($env:DOTNET_ENVIRONMENT -ne 'Fixture') { throw 'Preflight changed the parent environment.' }
+exit 0
+"""
+
+    def component_check(expected, mode='normal'):
+        env = dict(os.environ, DOTNET_ENVIRONMENT='Fixture', RK_TEST_BOOTSTRAP=str(bootstrap),
+                   ModuleManagement__Mode=mode)
+        result = subprocess.run(['powershell.exe', '-NonInteractive', '-NoProfile', '-Command', probe_script],
+                                cwd=root, env=env, timeout=25)
+        assert result.returncode == expected, result.returncode
+
+    modules = root/'server/data/module-management'
+    component_check(66)
+    assert not modules.exists()
+    modules.mkdir(parents=True)
+    state = modules/'state.json'
+    state.write_text(json.dumps(dict(serviceId=uuid.uuid4().hex, revision='fixture', enabledIds=[],
+                                     policies={}, plans=[], operations=[])))
+    (modules/'host.lock').touch()
+    initial = (state.read_bytes(), state.stat().st_mtime_ns)
+    component_check(0)
+    component_check(66, 'recovery')
+    marker = modules/'package-startup.json'
+    marker.write_bytes(b'preserve')
+    component_check(66)
+    blocked = subprocess.run([*base, *selection, '--maintenanceComponents', 'mihomo'],
+                             cwd=root, env=environment, capture_output=True, timeout=15)
+    assert blocked.returncode == 66 and marker.read_bytes() == b'preserve' and not list(server.iterdir())
+    assert initial == (state.read_bytes(), state.stat().st_mtime_ns)
+    print('PASS module state checked without initialization, startup recovery, state writes or cleanup receipt')
     verify(True, 66)
     database = server/'relaxkonos.db'
     assert not database.exists()

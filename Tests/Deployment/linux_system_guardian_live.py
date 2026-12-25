@@ -105,6 +105,20 @@ for flags in [('--remove-components', 'smb'), ('--remove-data', '--remove-compon
     assert not marker.exists() and not receipt_path.exists()
     assert subprocess.run(['systemctl', 'is-active', '--quiet', 'relaxkonos-subscription-refresh.timer']).returncode == 0
 print('PASS unverifiable SMB retain and purge rejected before stop, detach or cleanup')
+modules = data/'server/module-management'
+state = modules/'state.json'
+startup = modules/'package-startup.json'
+assert state.is_file() and not startup.exists()
+original = state.read_bytes()
+startup.write_text('fixture')
+try:
+    remove('--remove-components', 'mihomo', expect=66)
+    remove('--remove-data', '--remove-components', 'mihomo', expect=66)
+    assert pid('server') == core and pid('guardian') == agent and not receipt_path.exists()
+    assert startup.read_text() == 'fixture' and state.read_bytes() == original
+finally:
+    startup.unlink()
+print('PASS pending module startup rejected before stop and preserved for Core')
 bad_file = Path('/run/unselected-guardian.env')
 bad_file.write_text('GuardianAgent__Enabled=false\n')
 try:
@@ -220,6 +234,14 @@ request('stop', workloadId='clock')
 request('delete', workloadId='clock')
 # No managed runtime is installed. Only the explicitly selected footprint check should run.
 os.environ.update(maintenanceComponents='frp', maintenanceDataRoot=str(outside))
+original = state.read_bytes()
+prior = state.stat()
+remove('--remove-components', 'mihomo')
+after = state.stat()
+assert not startup.exists() and state.read_bytes() == original
+assert (after.st_uid, after.st_mode, after.st_ino, after.st_mtime_ns) == (prior.st_uid, prior.st_mode, prior.st_ino, prior.st_mtime_ns)
+assert install() == identity and pid('server') and pid('guardian')
+print('PASS retained component check preserved module state, ownership and restart')
 remove('--remove-data', '--remove-components', 'mihomo')
 receipt = json.loads(Path('/var/lib/relaxkonos-deployment/component-cleanup.json').read_bytes())
 item, = receipt['Components']

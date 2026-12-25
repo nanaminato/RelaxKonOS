@@ -274,6 +274,23 @@ function Assert-PurgeSafety {
         throw 'Pending operations or unreadable host database. Data was preserved.'
     }
 }
+function Assert-ComponentState {
+    $server = Join-Path $activePayload 'server\RelaxKonOS.Server.exe'
+    $originalDotnetEnvironment = $env:DOTNET_ENVIRONMENT
+    $originalAspnetEnvironment = $env:ASPNETCORE_ENVIRONMENT
+    try {
+        $env:DOTNET_ENVIRONMENT = 'Production'
+        $env:ASPNETCORE_ENVIRONMENT = 'Production'
+        $result = & $server '--contentRoot' (Split-Path -Parent $server) '--maintenance=check-component-state'
+        if ($LASTEXITCODE -ne 0 -or @($result).Count -ne 1 -or "$result" -cne 'component-check-ok') {
+            throw 'Module recovery or unreadable state prevents component cleanup.'
+        }
+    } finally {
+        $env:DOTNET_ENVIRONMENT = $originalDotnetEnvironment
+        $env:ASPNETCORE_ENVIRONMENT = $originalAspnetEnvironment
+    }
+}
+if ($RemoveComponents) { Assert-ComponentState }
 if ($RemoveData) { Assert-PurgeSafety }
 
 if (-not $NonInteractive) {

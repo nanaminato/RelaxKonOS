@@ -311,6 +311,13 @@ if (-not $personal) { Assert-GuardianRestart; Assert-ProxyPurgeBlockers }
 [IO.File]::WriteAllText($marker,'retained')
 Assert-Blocked @{RemoveData=$true} '*ConfirmRemoveData*'
 if (-not $personal) {
+    $moduleMarker = Join-Path $data 'server\module-management\package-startup.json'
+    if (Test-Path -LiteralPath $moduleMarker) { throw 'Unexpected module startup marker.' }
+    New-Item -ItemType File -Path $moduleMarker -Value 'fixture' -ErrorAction Stop | Out-Null
+    try {
+        Assert-Blocked @{RemoveComponents='mihomo'} '*Module recovery or unreadable state*'
+        if ([IO.File]::ReadAllText($moduleMarker) -ne 'fixture') { throw 'Module startup marker was consumed.' }
+    } finally { Remove-Item -LiteralPath $moduleMarker }
     Assert-Blocked @{RemoveComponents='smb'} 'deployment.smb_references_unknown'
     Assert-Blocked @{RemoveData=$true;ConfirmRemoveData=$true;RemoveComponents='frp,smb'} 'deployment.smb_references_unknown'
 }

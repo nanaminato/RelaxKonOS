@@ -253,12 +253,26 @@ try:
             else:
                 guard(all(t["state"] in ("cancelled","succeeded","failed","timedOut","interrupted") for t in tasks))
     targets = [program, "/usr/local/lib/relaxkonos", guardian]
-    if purge == "true":
-        targets.append(data)
+    if selected or purge == "true":
         import pwd
         account = subprocess.check_output(["systemctl","show","relaxkonos-server.service","-p","User","--value"],
                                           text=True).strip()
         owner = pwd.getpwnam(account)
+    if selected:
+        # Observe under the Server account. The cleanup process rechecks under
+        # exclusive host ownership after stop, without booting module recovery.
+        with open("/etc/relaxkonos/server.env", encoding="utf-8") as env:
+            module_env = unique([line.rstrip("\n").split("=", 1) for line in env
+                                 if "=" in line and line.lower().startswith("modulemanagement__")])
+        result = subprocess.run([active+"/server/RelaxKonOS.Server", "--contentRoot", active+"/server",
+                                 "--maintenance=check-component-state"],
+                                cwd="/", env={"PATH":"/usr/bin:/bin", "DOTNET_ENVIRONMENT":"Production", **module_env},
+                                user=owner.pw_uid, group=owner.pw_gid, extra_groups=[] if owner.pw_uid else None,
+                                capture_output=True, timeout=20)
+        require(result.returncode == 0 and result.stdout.strip() == b"component-check-ok",
+                "Module recovery or unreadable state prevents component cleanup.", 66)
+    if purge == "true":
+        targets.append(data)
         result = subprocess.run([active+"/server/RelaxKonOS.Server", "check-data-purge", data+"/server"],
                                 cwd="/", env={"PATH":"/usr/bin:/bin"}, user=owner.pw_uid, group=owner.pw_gid,
                                 extra_groups=[] if owner.pw_uid else None, capture_output=True, timeout=20)

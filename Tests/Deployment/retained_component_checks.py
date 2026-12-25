@@ -42,6 +42,11 @@ esac
 """
 MAINTENANCE = r"""#!/bin/bash
 set -eu
+if [[ ${3:-} == --maintenance=check-component-state ]]; then
+    [[ $1 == --contentRoot && $2 == /case/program/versions/1/server && ! -f /case/recovery ]] || exit 66
+    echo component-check-ok
+    exit 0
+fi
 if [[ $1 == check-data-purge ]]; then
     [[ $2 == /case/data/server && ! -f /case/pending ]] || exit 66
     if [[ -f /case/late && $(grep -c '^stop relaxkonos-server.service' /case/calls) -gt 0 ]]; then exit 66; fi
@@ -239,6 +244,13 @@ class RetainedComponentChecks(unittest.TestCase):
         self.assertFalse(self.program.exists())
         self.assertEqual(self.database.read_text(), "ownership")
         self.assertEqual([step["Component"] for step in json.loads(self.receipt.read_text())["Components"]], ["nginx", "mihomo"])
+
+    def test_module_recovery_refuses_components_before_stop(self):
+        (self.root / "recovery").touch()
+        self.uninstall("--remove-components", "frp", expected=66)
+        self.uninstall("--remove-data", "--remove-components", "mihomo", expected=66)
+        self.assertNotIn("stop ", (self.root / "calls").read_text())
+        self.assertFalse(self.receipt.exists())
 
     def test_smb_without_complete_ownership_stops_before_any_unit(self):
         self.uninstall("--remove-components", "smb", expected=66)
