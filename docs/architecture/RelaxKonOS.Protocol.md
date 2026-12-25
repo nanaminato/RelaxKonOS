@@ -293,7 +293,10 @@ Server MVC（`AddControllers().AddJsonOptions`）与 SignalR（`AddSignalR().Add
 | POST       | `/api/v1.0/docker/images/build`                | multipart: Dockerfile/tar 上下文 + 标签             | Build 结果                            | JWT |
 | GET/POST   | `/api/v1.0/docker/images/{id}/export` / import | —                                              | tar 流 / 导入结果                        | JWT |
 | GET        | `/api/v1.0/docker/networks`                    | query: filters                                 | 网络 DTO\[]                           | JWT |
-| GET/DELETE | `/api/v1.0/docker/networks/{id}`               | —                                              | 网络详情 / 204                          | JWT |
+| GET | `/api/v1.0/docker/networks/{id}` | 无 | DockerNetworkDetailsDto | DockerManage |
+| POST | `/api/v1.0/docker/network-removals/review` | DockerNetworkRemoval | `DockerChangeReview<DockerNetworkRemoval>` | DockerManage |
+| POST | `/api/v1.0/docker/network-removals/apply` | `DockerChangeCommit<DockerNetworkRemoval>` | DockerChangeReceipt | DockerManage |
+| GET | `/api/v1.0/docker/network-removals/operations/{operationId}` | 无 | DockerChangeReceipt | DockerManage |
 | GET        | `/api/v1.0/docker/volumes`                     | query: filters                                 | 卷 DTO\[]                            | JWT |
 | GET/DELETE | `/api/v1.0/docker/volumes/{name}`              | DELETE query: `confirmed`                       | 卷详情（含 `usedBy`）/ 操作结果              | JWT |
 | POST       | `/api/v1.0/docker/compose/drafts/review`              | body: `DockerStackDefinitionDto`（名称 + Compose YAML） | `DockerStackPreviewDto`（服务/命名卷/网络 + 文档与原生目标共同绑定的 `definitionVersion`）。只读 | controller |

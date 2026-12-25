@@ -5,10 +5,13 @@ namespace RelaxKonOS.Server.Storage.Sqlite;
 // Read-only deactivation and uninstall checks. Do not bootstrap the host, migrate a database or inspect protected payloads.
 internal static class PurgeSafety
 {
-    private const string NoPendingDocker = """
+    private const string NoPendingContainerOrCompose = """
         NOT EXISTS (SELECT 1 FROM docker_container_operations WHERE pending IS NOT 0)
         AND NOT EXISTS (SELECT 1 FROM docker_compose_operations WHERE pending IS NOT 0)
         """;
+
+    private const string NoPendingDocker = NoPendingContainerOrCompose +
+        " AND NOT EXISTS (SELECT 1 FROM docker_network_operations WHERE pending IS NOT 0)";
 
     private static bool Exists(string path)
     {
@@ -35,7 +38,19 @@ internal static class PurgeSafety
         if (!HasDatabase(path)) return true;
         using var db = Open(path);
         using var check = db.CreateCommand();
-        check.CommandText = "SELECT " + NoPendingDocker;
+        // Disabled modules are checked before startup applies the next host migration.
+        using var transaction = db.BeginTransaction(deferred: true);
+        check.Transaction = transaction;
+        check.CommandText = """
+            SELECT CASE
+              WHEN MAX(version) = 29 AND NOT EXISTS
+                (SELECT 1 FROM sqlite_schema WHERE name='docker_network_operations') THEN 29
+              WHEN MAX(version) = 30 THEN 30 END
+            FROM relaxkonos_host_schema_migrations
+            """;
+        var version = check.ExecuteScalar();
+        if (version is not (29L or 30L)) return false;
+        check.CommandText = "SELECT " + (version is 29L ? NoPendingContainerOrCompose : NoPendingDocker);
         return check.ExecuteScalar() is 1L;
     }
 
@@ -68,7 +83,7 @@ internal static class PurgeSafety
             using var check = db.CreateCommand();
             // Use one snapshot, including committed WAL frames while Core is still running.
             check.CommandText = $"""
-                SELECT (SELECT MAX(version) FROM relaxkonos_host_schema_migrations) = 29
+                SELECT (SELECT MAX(version) FROM relaxkonos_host_schema_migrations) = 30
                   AND {NoPendingDocker}
                   AND NOT EXISTS (SELECT 1 FROM firewall_rule_operations WHERE pending IS NOT 0)
                   AND NOT EXISTS (SELECT 1 FROM smb_share_operations WHERE pending IS NOT 0)

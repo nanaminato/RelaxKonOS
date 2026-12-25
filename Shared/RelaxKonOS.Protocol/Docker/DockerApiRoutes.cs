@@ -24,6 +24,9 @@ public static class DockerApiRoutes
     public const string ImageDelete = $"/{V1}/docker/images/{{id}}";
     public const string Networks = $"/{V1}/docker/networks";
     public const string Volumes = $"/{V1}/docker/volumes";
+    public const string NetworkReview = $"/{V1}/docker/network-removals/review";
+    public const string NetworkApply = $"/{V1}/docker/network-removals/apply";
+    public const string NetworkOperation = $"/{V1}/docker/network-removals/operations/{{operationId:guid}}";
     public const string NetworkById = $"/{V1}/docker/networks/{{id}}";
     public const string VolumeByName = $"/{V1}/docker/volumes/{{name}}";
     public const string ContainerLogs = $"/{V1}/docker/containers/{{id}}/logs";

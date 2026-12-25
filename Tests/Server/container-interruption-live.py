@@ -125,6 +125,7 @@ def check_pending():
 
 
 def private_resources():
+    global core
     assert daemon is not None and daemon.poll() is None
     assert docker('info', '--format', '{{.DockerRootDir}}') == '/var/lib/rk-docker'
     assert not docker('volume', 'ls', '-q') and not docker('ps', '-aq')
@@ -140,7 +141,10 @@ def private_resources():
         result = api('docker/'+path+'?confirmed=true', method='DELETE')
         assert result['success'] == (code is None) and (not code or result['problemCode'] == code), path
 
-    remove('networks/'+network, denied)
+    path = 'docker/network-removals/'
+    target = dict(networkId=free, name='standalone', driver='bridge', scope='local')
+    api('docker/networks/'+free+'?confirmed=true', expected=405, method='DELETE')
+    api(path+'review', dict(target, name='owned', networkId=network), expected=409)
     remove('volumes/external-data', denied)
     for fields in (dict(network='owned'), dict(mounts=['external-data:/data']), dict(labels=['RELAXKONOS.owner=app'])):
         result = api('docker/containers', dict(name='standalone', image='missing:1', arguments=[], **fields))
@@ -148,10 +152,51 @@ def private_resources():
     result = api('docker/volumes', dict(name='claim', driver='local', confirmed=True,
                                         labels=['Com.Docker.Compose.project=external']))
     assert not result['success'] and result['problemCode'] == denied
-    for key in (free[:12], 'standalone', listed['none']):
-        remove('networks/'+key, 'docker.resources.facts_changed')
+    for key in (free[:12], 'standalone'):
+        api(path+'review', dict(target, networkId=key), expected=400)
+    api(path+'review', dict(target, networkId=listed['none'], name='none'), expected=400)
+    api(path+'review', dict(target, name='other'), expected=409)
+    proof = api(path+'review', target)
+    assert proof['change'] == target and len(proof['revision']) == len(proof['reviewId']) == 64
+    original = dict(review=proof, confirmed=True)
+    api(path+'apply', dict(original, confirmed=False), expected=400)
+    api(path+'apply', dict(original, review=dict(proof, revision='F'*64)), expected=409)
+    api(path+'apply', dict(original, review=dict(proof, change=dict(target, networkId=network))), expected=409)
     assert docker('network', 'inspect', 'standalone', '--format', '{{.Id}}') == free
-    remove('networks/'+free)
+    # A new network with the same name must never become the target of a prior approval.
+    docker('network', 'rm', free)
+    replacement = docker('network', 'create', '--internal', 'standalone')
+    assert replacement != free
+    api(path+'apply', original, expected=404)
+    proof = api(path+'review', dict(target, networkId=replacement))
+    original = dict(review=proof, confirmed=True)
+    query = path+'operations/'+proof['operationId']
+    with sqlite3.connect(data/'relaxkonos.db') as db:
+        db.execute("""CREATE TRIGGER block_terminal BEFORE UPDATE ON docker_network_operations
+                      WHEN NEW.pending=0 BEGIN SELECT RAISE(ABORT, 'fixture terminal write fault'); END""")
+    db.close()
+    api(path+'apply', original, expected=503)
+    assert 'standalone' not in docker('network', 'ls', '--format', '{{.Name}}').splitlines()
+    core.kill()
+    core.wait(timeout=10)
+    with sqlite3.connect(data/'relaxkonos.db') as db:
+        db.execute('DROP TRIGGER block_terminal')
+        pending, blob = db.execute("SELECT pending,protected_record FROM docker_network_operations WHERE operation_id=?",
+                                   (uuid.UUID(proof['operationId']).hex,)).fetchone()
+        assert pending == 1 and all(value.encode() not in blob for value in (replacement, 'standalone', proof['reviewId']))
+    db.close()
+    assert purge_status() == 66
+    check_disabled_blocked()
+    recreated = docker('network', 'create', '--internal', 'standalone')
+    core = launch()
+    assert api(path+'apply', original)['phase'] == 'reconcile'
+    result = api(query)
+    assert result['phase'] == 'verified' and result['success'] and result['operationId'] == proof['operationId']
+    assert api(path+'apply', original) == result and purge_status() == 0
+    api(path+'apply', dict(original, review=dict(proof, revision='F'*64)), expected=409)
+    assert docker('network', 'inspect', 'standalone', '--format', '{{.Id}}') == recreated
+    docker('network', 'rm', recreated)
+    print('PASS network retirement, review, stale replacement, sealed acknowledgement, restart, readback and replay')
     remove('volumes/standalone-data')
     assert docker('network', 'inspect', 'owned', '--format', '{{.Id}}') == network
     assert 'standalone' not in docker('network', 'ls', '--format', '{{.Name}}').splitlines()

@@ -81,20 +81,6 @@ internal static class DockerApplicationResourcePolicy
         ? Task.FromResult(new DockerOperationResult(false, ManagedResource))
         : engine.CreateVolumeAsync(request, ct);
 
-    public static async Task<DockerOperationResult> DeleteNetworkAsync(IDockerEngineService engine, string id, bool confirmed, CancellationToken ct)
-    {
-        if (!confirmed) return new DockerOperationResult(false, "docker.confirmation_required");
-        if (IsReservedName(id)) return new DockerOperationResult(false, ManagedResource);
-        var network = await engine.GetNetworkAsync(id, ct);
-        if (network is null || string.IsNullOrEmpty(network.Id) || string.IsNullOrEmpty(network.Name))
-            return new DockerOperationResult(false, "docker.operation_failed");
-        if (ReservedForOwner(network.Name, network.Labels)) return new DockerOperationResult(false, ManagedResource);
-        if (network.Id != id || id.Length != 64 || !id.All(char.IsAsciiHexDigitLower) ||
-            network.Name is "bridge" or "host" or "none" || network.Containers.Count != 0)
-            return new DockerOperationResult(false, "docker.resources.facts_changed");
-        return await engine.DeleteNetworkAsync(network.Id, confirmed, ct);
-    }
-
     public static async Task<DockerOperationResult> DeleteVolumeAsync(IDockerEngineService engine, string name, bool confirmed, CancellationToken ct)
     {
         if (!confirmed) return new DockerOperationResult(false, "docker.confirmation_required");

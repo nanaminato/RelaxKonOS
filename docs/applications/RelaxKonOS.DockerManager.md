@@ -215,7 +215,12 @@ IDockerEngineService ── IDockerRuntimeInstaller ── IDockerComposeService
 | GET | `/api/v1.0/docker/stacks/{name}/operations`、`.../operations/active` | read | 项目操作历史（最新在前）与当前活动操作 |
 | GET | `/api/v1.0/docker/stack-operations/{id}`、`.../diagnostics` | read | 单次操作的权威记录，以及该步已脱敏、限长、可标记截断的输出 |
 | POST | `/api/v1.0/docker/stack-operations/{id}/cancel` | manage | 请求取消；仅仍在活动的操作可取消 |
-| GET/POST/DELETE | `/api/v1.0/docker/images|networks|volumes` | read/manage | 资源管理，删除前依赖检查 |
+| GET/POST/DELETE | 具体镜像与卷路由见协议 | read/manage | 资源管理，删除前依赖检查 |
+| GET/POST | `/api/v1.0/docker/networks` | read/manage | 列表、创建 |
+| GET | `/api/v1.0/docker/networks/{id}` | manage | 网络详情 |
+| POST | `/api/v1.0/docker/network-removals/review` | manage | 核对本地独立网络和引用，签发五分钟评审 |
+| POST | `/api/v1.0/docker/network-removals/apply` | manage | 确认后按完整 ID 删除并验证 |
+| GET | `/api/v1.0/docker/network-removals/operations/{operationId}` | manage | 回查同一设备的删除回执 |
 | GET | `/api/v1.0/docker/events` | `server.docker.read` | 过滤后的事件和审计只读流 |
 | GET/PUT/DELETE | `/api/v1.0/docker/proxy` | read/manage | 读取、写入、移除守护进程层与构建层代理；写操作返回完整状态，被拒绝时返回稳定问题码 |
 | POST | `/api/v1.0/docker/engine/{action}` | `server.docker.manage` | 启动/停止/重启整机 Docker 引擎；`stop`/`restart` 必须带 `confirmed`，返回操作后的引擎状态 |
@@ -461,8 +466,10 @@ Compose 命令退出但进程或输出清理仍无法确认时，原操作保留
 
 ### 独立网络与卷的归属
 
-网络列表使用 `docker network ls --no-trunc`。独立删除只接受与当前详情一致的完整 64 位小写十六进制网络 ID。内置网络、存在连接的网络和有引用的卷均拒绝直接删除。带有 `com.docker.compose.` 或 `relaxkonos.` 标签的网络与卷不能由独立容器接入或通过独立删除入口移除，前缀匹配忽略大小写。创建独立容器和卷也不能声明这些标签。上述检查不提供跨操作原子性，卷的名称可被外部复用，完整的指令评审和回执仍待接入。
+网络列表使用 `docker network ls --no-trunc`。独立删除只接受与当前详情一致的完整 64 位小写十六进制网络 ID。内置网络、存在连接的网络和有引用的卷均拒绝直接删除。带有 `com.docker.compose.` 或 `relaxkonos.` 标签的网络与卷不能由独立容器接入或通过独立删除入口移除，前缀匹配忽略大小写。创建独立容器和卷也不能声明这些标签。卷名称可被外部复用，卷删除和网络创建仍待接入指令评审。
+
+网络删除评审绑定 Engine、完整网络 ID、名称、驱动、作用域和原生详情修订。仅接受本地独立网络，排除入口、配置专用网络和已停止容器保留的引用。桌面确认框展示名称、完整 ID、修订摘要和操作号。服务端在同一引擎连接上复查后按完整 ID 删除。Docker 未提供原子条件删除，外部并发写入仍可能发生。只有持久化了引擎成功响应且回读确认原 ID 消失，操作才能结案。新建的同名网络不继承旧操作。确认响应尚未落盘时进程退出，保留未决状态并阻止停用和清空。旧网络 DELETE 入口已移除。
 
 ### 模块停用与未决回执
 
-停用前与禁用启动时检查后台任务、项目执行记录和 SQLite 中的受审容器、Compose 回执。任何未决项、无法读取的账本或缺少主库的日志文件均阻止停用。首次启动尚未创建主库且无旁文件时，检查不会创建数据库。保留模块运行以便原设备核实回执。核实后可停用，重新启用仍可按原号查询。
+停用前与禁用启动时检查后台任务、项目执行记录和 SQLite 中的受审容器、网络与 Compose 回执。任何未决项、无法读取的账本或缺少主库的日志文件均阻止停用。首次启动尚未创建主库且无旁文件时，检查不会创建数据库。保留模块运行以便原设备核实回执。核实后可停用，重新启用仍可按原号查询。

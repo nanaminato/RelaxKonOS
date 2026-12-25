@@ -286,13 +286,6 @@ public sealed class DockerCliEngineService(DockerCliEngineOptions options, IDock
         return ToOperationResult(await RunAsync(arguments, cancellationToken));
     }
 
-    public async Task<DockerOperationResult> DeleteNetworkAsync(string id, bool confirmed, CancellationToken cancellationToken = default)
-    {
-        if (!confirmed) return new DockerOperationResult(false, "docker.confirmation_required");
-        if (!IsContainerId(id)) return new DockerOperationResult(false, "docker.validation_failed");
-        return ToOperationResult(await RunAsync(["network", "rm", id], cancellationToken));
-    }
-
     public async Task<DockerOperationResult> DeleteVolumeAsync(string name, bool confirmed, CancellationToken cancellationToken = default)
     {
         if (!confirmed) return new DockerOperationResult(false, "docker.confirmation_required");

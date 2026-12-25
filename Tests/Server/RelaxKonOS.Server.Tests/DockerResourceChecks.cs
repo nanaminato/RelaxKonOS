@@ -11,6 +11,43 @@ using RelaxKonOS.Server.ImageMirrors;
 
 internal static class DockerResourceChecks
 {
+    private static void VerifyNetwork(string id)
+    {
+        var change = new DockerNetworkRemoval(id, "standalone", "bridge", "local");
+        TestAssert.Assert(NetworkSnapshot.Valid(change) && !NetworkSnapshot.Valid(change with { NetworkId = id[..12] }) &&
+            !NetworkSnapshot.Valid(change with { Name = "bridge" }) && !NetworkSnapshot.Valid(change with { Scope = "swarm" }),
+            "Only a full standalone local network identity can be reviewed.");
+        NetworkSnapshot Read(object endpoints, object labels, object[] containers) => LocalDockerInventoryReader.ReadNetwork(
+            "engine", id, System.Text.Json.JsonSerializer.SerializeToElement(new
+            {
+                Id = id, Name = change.Name, change.Driver, change.Scope, Containers = endpoints,
+                Ingress = false, ConfigOnly = false, Labels = labels
+            }), System.Text.Json.JsonSerializer.SerializeToElement(containers));
+        var before = Read(new { }, new { }, []);
+        TestAssert.Assert(before.Matches(change) && !before.Matches(change with { Name = "another" }) &&
+            before != Read(new { }, new { purpose = "changed" }, []) &&
+            before.DispatchPhase(change, System.Net.HttpStatusCode.NoContent, null) == "verified" &&
+            before.DispatchPhase(change, System.Net.HttpStatusCode.NoContent, before) == "reconcile" &&
+            before.DispatchPhase(change, System.Net.HttpStatusCode.NotFound, null) == "reconcile",
+            "Network completion requires an acknowledgement and authoritative absence.");
+        void Reject(Func<NetworkSnapshot> attempt, string code = "docker.resources.facts_changed")
+        {
+            try { attempt(); }
+            catch (DockerReadException ex) when (ex.ProblemCode == code) { return; }
+            throw new InvalidDataException("Unexpected network removal admission.");
+        }
+        Reject(() => Read(new { endpoint = new { } }, new { }, []));
+        foreach (var label in new[] { "Com.Docker.Compose.Network", "RELAXKONOS.owner" })
+            Reject(() => Read(new { }, new Dictionary<string,string> { [label] = "external" }, []),
+                DockerApplicationResourcePolicy.ManagedResource);
+        foreach (var mode in new[] { id, change.Name, id[..12], "default" })
+            Reject(() => Read(new { }, new { }, [new
+            {
+                State = "exited", HostConfig = new { NetworkMode = mode },
+                NetworkSettings = new { Networks = mode == "default" ? (object)new { other = new { NetworkID = id } } : new { } }
+            }]));
+    }
+
     internal static async Task RunAsync()
     {
         var id = new string('a', 64);
@@ -35,6 +72,7 @@ internal static class DockerResourceChecks
             acknowledged.CanVerify(renamed) && !acknowledged.CanVerify(renamed with { Started = "other" }) &&
             !acknowledged.CanVerify(beforeRename) && !acknowledged.CanVerify(null),
             "Recovery requires a durable Engine acknowledgement and matching native postcondition.");
+        VerifyNetwork(id);
         var imageId = "sha256:" + new string('a', 64);
         TestAssert.Assert(DockerCliEngineService.IsImageId(imageId) && !DockerCliEngineService.IsImageId("sha256:" + new string('a', 63))
             && !DockerCliEngineService.IsImageId("sha256:" + new string('z', 64)) && !DockerCliEngineService.IsImageId("--force"), "Full image IDs must validate as current Engine identities.");

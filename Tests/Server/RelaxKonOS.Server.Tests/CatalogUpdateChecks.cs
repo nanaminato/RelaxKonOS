@@ -628,9 +628,6 @@ internal static class CatalogUpdateChecks
             "Standalone changes require a full native ID and cannot allocate application names.");
 
         fixture.Network = new("immutable-network-id", "external-network", "bridge", "local", [], managedLabel);
-        Check((await DockerApplicationResourcePolicy.DeleteNetworkAsync(engine, "network-alias", true, default)).ProblemCode == reserved.ProblemCode
-            && !fixture.Calls.Contains(nameof(IDockerEngineService.DeleteNetworkAsync)),
-            "A network alias cannot bypass its application owner label.");
         var create = new DockerContainerCreateRequest("ordinary", "nginx:1.0", []);
         Check((await DockerApplicationResourcePolicy.CreateContainerAsync(engine, create with { Network = "network-alias" }, default)).ProblemCode == reserved.ProblemCode,
             "A Manager container cannot join an application network by its ID or alias.");
@@ -647,20 +644,13 @@ internal static class CatalogUpdateChecks
             var owned = new Dictionary<string, string> { [key] = "external" };
             fixture.Network = new(networkId, "external", "bridge", "local", [], owned);
             fixture.Volume = new("external-data", "local", "/private", owned, []);
-            Check((await DockerApplicationResourcePolicy.DeleteNetworkAsync(engine, networkId, true, default)).ProblemCode == reserved.ProblemCode
-                && (await DockerApplicationResourcePolicy.DeleteVolumeAsync(engine, "external-data", true, default)).ProblemCode == reserved.ProblemCode
+            Check((await DockerApplicationResourcePolicy.DeleteVolumeAsync(engine, "external-data", true, default)).ProblemCode == reserved.ProblemCode
                 && (await DockerApplicationResourcePolicy.CreateContainerAsync(engine, create with { Network = "external" }, default)).ProblemCode == reserved.ProblemCode
                 && (await DockerApplicationResourcePolicy.CreateContainerAsync(engine, create with { Mounts = ["external-data:/data"] }, default)).ProblemCode == reserved.ProblemCode
                 && (await DockerApplicationResourcePolicy.CreateVolumeAsync(engine, new("test-volume", Labels: [key + "=external"]), default)).ProblemCode == reserved.ProblemCode,
                 "Standalone requests cannot claim, delete or attach resources from another owner.");
         }
         fixture.Network = fixture.Network with { Labels = emptyLabels };
-        Check(!(await DockerApplicationResourcePolicy.DeleteNetworkAsync(engine, networkId[..12], true, default)).Success,
-            "A short ID must not select a network for deletion.");
-        fixture.Network = fixture.Network with { Containers = ["attached"] };
-        Check(!(await DockerApplicationResourcePolicy.DeleteNetworkAsync(engine, networkId, true, default)).Success &&
-            !fixture.Calls.Contains(nameof(IDockerEngineService.DeleteNetworkAsync)), "An attached network reached the delete path.");
-        fixture.Network = fixture.Network with { Containers = [] };
         fixture.Volume = new("ordinary-data", "local", "/private", emptyLabels, []);
         Check((await DockerApplicationResourcePolicy.CreateContainerAsync(engine,
                 create with { Network = "network-alias", Mounts = ["ordinary-data:/data"] }, default)).Success

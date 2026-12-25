@@ -26,6 +26,7 @@ public sealed record DockerChangeCommit<TChange>(DockerChangeReview<TChange> Rev
 public sealed record DockerChangeReceipt(Guid OperationId, string Phase, bool Success, string ProblemCode);
 
 public sealed record DockerImageDto(string Id, string Repository, string Tag, string Size, string CreatedSince);
+public sealed record DockerNetworkRemoval(string NetworkId, string Name, string Driver, string Scope);
 public sealed record DockerNetworkDto(string Id, string Name, string Driver, string Scope);
 public sealed record DockerVolumeDto(string Name, string Driver, string Mountpoint);
 public sealed record DockerNetworkDetailsDto(string Id, string Name, string Driver, string Scope, IReadOnlyList<string> Containers, IReadOnlyDictionary<string, string> Labels);

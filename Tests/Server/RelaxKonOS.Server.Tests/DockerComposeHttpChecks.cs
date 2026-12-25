@@ -87,7 +87,7 @@ internal static class DockerComposeHttpChecks
         app.UseAuthorization();
         app.MapDockerEndpoints();
         app.MapDockerProxyEndpoints();
-        app.MapContainerChanges((_, _) => throw new InvalidOperationException("Unauthorized container inspection"));
+        app.MapDockerChanges((_, _) => throw new InvalidOperationException("Unauthorized container inspection"));
         await app.StartAsync(ct);
         using var http = new HttpClient(new SocketsHttpHandler { UseProxy = false }) { BaseAddress = new Uri(app.Services.GetRequiredService<IServer>()
             .Features.Get<IServerAddressesFeature>()!.Addresses.Single() + "/api/v1.0/docker/") };
@@ -105,7 +105,8 @@ internal static class DockerComposeHttpChecks
             "POST engine/restart", "POST containers",  "POST container-changes/review", "POST container-changes/apply",
             "GET container-changes/operations/" + Guid.NewGuid(),
             "POST images/pull", "DELETE images/id", "POST images/build", "POST images/import",
-            "POST networks", "POST volumes", "DELETE networks/id?confirmed=true", "DELETE volumes/name?confirmed=true",
+            "POST networks", "POST volumes", "POST network-removals/review", "POST network-removals/apply",
+            "GET network-removals/operations/" + Guid.NewGuid(), "DELETE volumes/name?confirmed=true",
             "GET containers/alias", "GET containers/alias/logs", "GET networks/id", "GET volumes/name",
             "GET images/id/export", "GET proxy", "PUT proxy", "DELETE proxy", "GET stacks/fixture/definition",
             "GET stack-operations/" + Guid.NewGuid() + "/diagnostics", "POST stack-operations/" + Guid.NewGuid() + "/cancel"
@@ -118,6 +119,9 @@ internal static class DockerComposeHttpChecks
                 "Observer reached a privileged Docker endpoint: " + route);
         }
 
+        using (var removed = await http.DeleteAsync("networks/id?confirmed=true", ct))
+            TestAssert.Assert(removed.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.MethodNotAllowed,
+                "A direct network deletion endpoint remains reachable.");
         using (var rename = await http.PutAsJsonAsync("containers/alias", new { name = "legacy" }, ct))
             TestAssert.Assert(rename.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.MethodNotAllowed,
                 "A direct rename endpoint remains reachable.");

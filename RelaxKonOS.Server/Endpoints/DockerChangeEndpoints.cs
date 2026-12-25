@@ -10,11 +10,13 @@ namespace RelaxKonOS.Server.Endpoints;
 
 internal static class DockerChangeEndpoints
 {
-    internal static void MapContainerChanges(this IEndpointRouteBuilder routes,
+    internal static void MapDockerChanges(this IEndpointRouteBuilder routes,
         Func<ObservationScope, CancellationToken, Task<DockerReadGrant?>> authorize)
     {
         MapChanges<DockerContainerChange, ContainerSnapshot>(routes, authorize, DockerApiRoutes.ContainerReview,
             DockerApiRoutes.ContainerApply, DockerApiRoutes.ContainerOperation);
+        MapChanges<DockerNetworkRemoval, NetworkSnapshot>(routes, authorize, DockerApiRoutes.NetworkReview,
+            DockerApiRoutes.NetworkApply, DockerApiRoutes.NetworkOperation);
     }
 
     private static void MapChanges<TChange, TSnapshot>(IEndpointRouteBuilder routes,
@@ -119,7 +121,7 @@ internal static class DockerChangeEndpoints
                 return await Current(ct) ? Results.Ok(record.Receipt) : Results.Forbid();
             }
             catch (UnauthorizedAccessException) { return Results.Forbid(); }
-            catch (DockerReadException ex) when (ex.ProblemCode == DockerApplicationResourcePolicy.ManagedResource)
+            catch (DockerReadException ex) when (ex.ProblemCode is DockerApplicationResourcePolicy.ManagedResource or "docker.resources.facts_changed")
             { return DockerEndpoints.Problem(ex.ProblemCode, 409); }
             catch (Exception ex) when (ex is SqliteException or CryptographicException or InvalidDataException or HttpRequestException)
             { return DockerEndpoints.Problem("docker.operation_unavailable", 503); }

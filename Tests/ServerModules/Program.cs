@@ -840,6 +840,7 @@ Check(defaults.Capabilities.SetEquals([ServerCapabilities.Terminal, ServerCapabi
             foreach (var (table, row) in new[]
             {
                 ("docker_container_operations", "'id','owner','target',1,zeroblob(32)"),
+                ("docker_network_operations", "'id','owner','target',1,zeroblob(32)"),
                 ("docker_compose_operations", "'id','owner','engine','request',1,0,zeroblob(32)")
             })
             {
@@ -1549,7 +1550,6 @@ sealed class NoDockerEngine : RelaxKonOS.Server.Docker.IDockerEngineService
         RelaxKonOS.Protocol.Docker.DockerNetworkCreateRequest request, CancellationToken ct = default) => throw Missing();
     public Task<RelaxKonOS.Protocol.Docker.DockerOperationResult> CreateVolumeAsync(
         RelaxKonOS.Protocol.Docker.DockerVolumeCreateRequest request, CancellationToken ct = default) => throw Missing();
-    public Task<RelaxKonOS.Protocol.Docker.DockerOperationResult> DeleteNetworkAsync(string id, bool confirmed, CancellationToken ct = default) => throw Missing();
     public Task<RelaxKonOS.Protocol.Docker.DockerOperationResult> DeleteVolumeAsync(string name, bool confirmed, CancellationToken ct = default) => throw Missing();
     public Task<RelaxKonOS.Protocol.Docker.DockerContainerLogsDto?> GetContainerLogsAsync(string id, int tail, CancellationToken ct = default) => throw Missing();
     public Task<RelaxKonOS.Protocol.Docker.DockerContainerStatsDto?> GetContainerStatsAsync(string id, CancellationToken ct = default) => throw Missing();

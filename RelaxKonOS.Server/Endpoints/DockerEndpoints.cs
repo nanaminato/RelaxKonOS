@@ -48,8 +48,6 @@ public static class DockerEndpoints
         control.MapPost("/volumes", (DockerVolumeCreateRequest request, IDockerEngineService service, CancellationToken ct) =>
             DockerApplicationResourcePolicy.CreateVolumeAsync(service, request, ct));
         control.MapGet("/volumes/{name}", async (string name, RelaxKonOS.Server.Docker.IDockerEngineService service, CancellationToken ct) => await HandleAsync(async () => await service.GetVolumeAsync(name, ct) is { } details ? Results.Ok(details) : Results.NotFound()));
-        control.MapDelete("/networks/{id}", (string id, bool confirmed, IDockerEngineService service, CancellationToken ct) =>
-            ReadAsync(() => DockerApplicationResourcePolicy.DeleteNetworkAsync(service, id, confirmed, ct)));
         control.MapDelete("/volumes/{name}", (string name, bool confirmed, IDockerEngineService service, CancellationToken ct) =>
             ReadAsync(() => DockerApplicationResourcePolicy.DeleteVolumeAsync(service, name, confirmed, ct)));
         control.MapGet("/containers/{id}/logs", (string id, int? tail, IDockerEngineService service, CancellationToken ct) => HandleAsync(async () =>

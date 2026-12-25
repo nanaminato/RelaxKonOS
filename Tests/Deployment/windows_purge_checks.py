@@ -61,8 +61,9 @@ with tempfile.TemporaryDirectory(prefix='rk purge ') as temporary:
         db.executescript("""
             PRAGMA journal_mode=WAL;
             CREATE TABLE relaxkonos_host_schema_migrations(version);
-            INSERT INTO relaxkonos_host_schema_migrations VALUES(29);
+            INSERT INTO relaxkonos_host_schema_migrations VALUES(30);
             CREATE TABLE docker_container_operations(pending);
+            CREATE TABLE docker_network_operations(pending);
             CREATE TABLE docker_compose_operations(pending);
             CREATE TABLE firewall_rule_operations(pending);
             CREATE TABLE smb_share_operations(pending);
