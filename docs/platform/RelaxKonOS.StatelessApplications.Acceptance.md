@@ -175,10 +175,10 @@ Linux x64 `0.3.0-dev.stateless31`，SHA-256 `46b88420fb9625e1c1f890cae8cfacb03fc
 
 | 类别 | 入口 | 本轮证据与待验行为 |
 | --- | --- | --- |
-| A | ImageViewer | Windows 桌面实测 SVG 解码、流关闭后绘制、非法输入拒绝、切换 Server 与晚到响应隔离。真实跨会话重开待验 |
-| A | Notepad | LinuxUser 文本原字节版本、保留换行、拒绝旧版本 409。09 新身份重开原文件，已安装桌面包重开冲突文件并再次保存通过 |
-| A | CodeEditor | LinuxUser 条件字节写入及旧版本 409。已安装桌面包重开、并发保存及另存为通过 |
-| A | Explorer | LinuxUser 列举和读取原始内容，家目录外拒绝 403。09 建目录、复制、改名、移动和删除保留原文件。图形界面待验 |
+| A | ImageViewer | Windows 桌面实测 SVG 解码、流关闭后绘制、非法输入拒绝、切换 Server 与晚到响应隔离。65 版 LinuxUser 清空重装后 Windows 新进程按原路径读到新尺寸 |
+| A | Notepad | LinuxUser 文本原字节版本、保留换行、拒绝旧版本 409。09 新身份重开原文件，已安装桌面包重开冲突文件并再次保存通过。65 版跨重装读取外部新文本通过 |
+| A | CodeEditor | LinuxUser 条件字节写入及旧版本 409。已安装桌面包重开、并发保存及另存为通过。65 版跨重装读取外部新文本通过 |
+| A | Explorer | LinuxUser 列举和读取原始内容，家目录外拒绝 403。09 建目录、复制、改名、移动和删除保留原文件。65 版 Windows 原生窗口跨重装看到改名后的目录项 |
 | A | SshFiles | Windows 桌面通过 SFTP 绑定、主机密钥、同端点新代次和覆盖保护测试。[真实 SFTP](../../Tests/Client/RelaxKonOS.WindowPreviews.Tests/SftpRuntimeChecks.cs) 使用 Ubuntu 固定主机指纹，拒绝错指纹与排他创建冲突。断开后清除会话密码及指纹，新会话读回原字节并删除，旧会话失效。未保存长期凭据 |
 | A | TaskManager | LinuxUser 对独立 sleep 进程以错误启动时间拒绝终止，再以实测时间确认退出 |
 | A | Terminal | Ubuntu 两种模式均通过 PTY 重连和关闭。Windows 本机 ConPTY 输入输出、调整尺寸、退出与启动失败清理通过 |
@@ -506,3 +506,10 @@ Linux x64 完整包 `0.3.0-dev.stateless65`，SHA-256 `0ba6c857c87e09c053e3f10ac
 - Notepad 和 CodeEditor 均通过条件写入、模拟中断 503、写入后丢失回执和外部改写冲突 409。关闭冲突窗口后重开，读到外部版本，按该版本继续保存成功。Git 编辑器通过写入、中断、回执丢失和冲突检查。
 - 两个进程交替由记事本或代码编辑器先保存，两轮均为一次 200、一次 409，草稿保留。并发另存为仅创建一个与获胜方内容一致的文件。
 - 本次包 SHA-256 为 Notepad c7ebde357be5144e2ba43d5eb0536751b1705d3319cad8119ea8a5e286a903ae，CodeEditor 1720f3b616486cef6b8a3d061d2800de778a63d25fc20a7475b6c1b7a374a928，Git 31ef9b052ced5997541aec32dc44b8508b24711b5e3e896532f5c8824b839d6a。
+
+## 65 版 LinuxUser 清空重装与 Windows 原生文件窗口
+
+- 测试对象为 65 版 Linux 发行包，SHA-256 为 0ba6c857c87e09c053e3f10ac33ecbbd067f6747aafe76883413cdbb3ddfa243。以临时 HOME 和 XDG 目录非特权安装。部署引擎和安装身份属于验收对象，因此使用整包。未更改常驻系统版。
+- 在 Windows 构建 Release 版 WindowPreviews.Tests。通过已核验主机身份的 SSH 通道启动 [Linux 检查](../../Tests/Deployment/linux_user_stateless_acceptance.sh)，参数为发行包路径、摘要、false 和 --desktop-files。由 [Windows 控制器](../../Tests/Deployment/desktop_file_sessions.py) 连接标准流。两轮均经 PAM、Unix 套接字对端校验和实际 HTTP 端点。Windows 使用原生 Avalonia 窗口和应用入口，测试会话与只读桥接器转交目录、下载和内容响应。本项不覆盖桌面登录界面、直接网络传输或文件选择器。
+- 首次读取后注销，刷新返回 401。清空重装后安装 ID 和身份摘要均变化，旧访问令牌访问 auth/me 返回 401。依据[登录契约](RelaxKonOS.Login.md)，单独注销时访问令牌自然过期，实测此时 auth/me 仍返回 200。
+- 再次登录后先逐字节比对原三个文件，再从系统改名、换图和修改文本。另起 Windows 进程，Explorer 只显示改名后的新条目及另两个文件，ImageViewer 由 120×60 变为 180×60 且关窗释放图像，Notepad 和 CodeEditor 均从 first revision 变为 second revision 且无未保存标记。第二轮注销后刷新同样被拒。测试实例、临时主目录和上传目录已清理。

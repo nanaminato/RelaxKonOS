@@ -127,6 +127,14 @@ def check_terminal(folder):
 
 user = pwd.getpwuid(os.getuid()).pw_name
 restoring = sys.argv[4] == "restore"
+if sys.argv[4] == "desktop-fresh":
+    os.lseek(8, 0, os.SEEK_SET)
+    token = os.read(8, 65536).decode()
+    os.ftruncate(8, 0)
+    os.close(8)
+    assert token
+    api("auth/me", expected=401)
+    token = None
 if restoring:
     os.lseek(8, 0, os.SEEK_SET)
     token, old_workspace, initial_language = json.loads(os.read(8, 65536))
@@ -141,9 +149,61 @@ login = api("auth/login", "POST", dict(identifier=user, password=sys.stdin.readl
 token = login["tokens"]["accessToken"]
 workspace = login["workspace"]["id"]
 subject = login["user"]["id"]
+desktop = sys.argv[4] in ("desktop-first", "desktop-fresh")
+if desktop:
+    refresh = login["tokens"]["refreshToken"]
 del login
 assert token and api("auth/me")
 print("PASS authenticated User Mode session", flush=True)
+if desktop:
+    signal.alarm(100)
+    folder = work / "home/native"
+    fresh = sys.argv[4] == "desktop-fresh"
+    phase = "fresh" if fresh else "first"
+
+    def image(width):
+        return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {width} 60">'
+                f'<rect width="{width}" height="60" fill="red"/></svg>').encode()
+
+    def contents():
+        return {p.name: p.read_bytes() for p in folder.iterdir()}
+
+    previous = {"first.txt": b"", "note.txt": b"first revision", "sample.svg": image(120)}
+    if fresh:
+        assert contents() == previous
+        (folder / "first.txt").rename(folder / "fresh.txt")
+        expected = {"fresh.txt": b"", "note.txt": b"second revision", "sample.svg": image(180)}
+    else:
+        folder.mkdir()
+        expected = previous
+    for name, content in expected.items():
+        (folder / name).write_bytes(content)
+    print("DESKTOP", folder, phase, flush=True)
+    actions = {"list": ("list", ""), "image": ("download", "sample.svg"), "text": ("content", "note.txt")}
+    reads = []
+    for _ in range(9):
+        action = sys.stdin.readline().strip()
+        if action == "done":
+            break
+        route, name = actions[action]
+        query = urllib.parse.urlencode({"path": str(folder / name)})
+        body = api("files/" + route + "?" + query, raw=True)
+        if name:
+            assert body == expected[name]
+        else:
+            directory = json.loads(body)
+            assert sorted(entry["name"] for entry in directory["files"]) == sorted(expected)
+            assert not directory["directories"]
+        reads.append(action)
+        print("BYTES", base64.b64encode(body).decode(), flush=True)
+    assert action == "done" and sorted(reads) == ["image", "list", "text", "text"]
+    assert contents() == expected
+    api("auth/logout", "POST", dict(refreshToken=refresh), expected=204)
+    api("auth/refresh", "POST", dict(refreshToken=refresh), expected=401)
+    if not fresh:
+        assert os.write(8, token.encode()) == len(token)
+    sys.exit(0)
+
 if sys.argv[4] in ("alerts", "outage"):
     rows = api("event-alerts/events?type=guardian.workload_failed")["items"]
     assert len(rows) == 2 and {row["problemCode"] for row in rows} == {

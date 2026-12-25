@@ -57,6 +57,19 @@ install_candidate
 first=$(installation_id)
 first_identity=$(identity_digest)
 [[ "$first" =~ ^rki-[a-f0-9]{32}$ ]]
+if [[ ${4:-} == --desktop-files ]]; then
+    previous=$(mktemp /dev/shm/rk-session.XXXXXXXX)
+    exec 8<>"$previous"
+    unlink "$previous"
+    python3 -I -B "$auth_check" "$state" "$data" "$work" desktop-first
+    "$engine" uninstall --delete-data --confirm-delete-data 8>&-
+    (install_candidate) 8>&-
+    [[ $(installation_id) != "$first" && $(identity_digest) != "$first_identity" ]]
+    python3 -I -B "$auth_check" "$state" "$data" "$work" desktop-fresh
+    "$engine" uninstall --delete-data --confirm-delete-data
+    echo "PASS desktop sessions across purge"
+    exit 0
+fi
 if [[ ${4:-} == --authenticated ]]; then
     # Carry the old session only in an unlinked, private tmpfs file. The
     # bearer never enters command arguments, the environment or test output.
