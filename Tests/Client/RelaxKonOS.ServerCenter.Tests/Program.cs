@@ -14,6 +14,11 @@ using RoyalTerminal.Terminal.Transport.Ssh;
 using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Text.Json;
+if (args is ["--linux-secret-service-only"])
+{
+    SecretStoreChecks.Run(required: true);
+    return;
+}
 if (args is ["--linux-ssh-probe", var portText, var user, var fingerprint, var launcherPath])
 {
     await LinuxSshProbeChecks.RunAsync(portText, user, fingerprint, launcherPath);

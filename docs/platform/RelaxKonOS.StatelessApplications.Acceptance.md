@@ -202,7 +202,7 @@ Linux x64 `0.3.0-dev.stateless31`，SHA-256 `46b88420fb9625e1c1f890cae8cfacb03fc
 | C | EventAlerts | LinuxUser 11 关闭 Core 后由 Guardian 记录故障和健康恢复。重启后确认序号 2，HTTP 时间线恰有两条，单一告警已恢复、计数 1。13 实测 Agent 自身失联、恢复与重装。受保护 Server 的重启拒绝及恢复通过隔离检查。WindowsSystem 14 已验受控停服后自动恢复，其他来源待验 |
 | D | Registry | LinuxUser 11 真实读写语言字段，和工作区偏好共享修订，过期写入 409。清空后恢复默认，同时外部文件和仓库仍可用。桌面注册表能力测试通过 |
 | D | Settings | LinuxUser 11 偏好旧修订 409，清空后原访问令牌 401、原工作区 404，重新登录偏好重置。桌面设置、设备设置、环境及桌面动作测试通过。未验证全部高权限授权 |
-| D | ServerCenter | 预览、SSH 契约、身份及回滚自动化通过。实际安装走发行引擎，界面操作与 Linux Secret Service 待验 |
+| D | ServerCenter | 预览、SSH 契约、身份及回滚自动化通过。实际安装走发行引擎。Linux Secret Service 在独立会话中通过真实写入、读回、清除和空槽复核，完整桌面登录保存操作仍待验 |
 | D | AppInstaller | 受管事务中断恢复待验 |
 | D | Welcome | Windows 桌面 --welcome-only 通过，覆盖实例、用户及设备的首次引导标记。未在全新桌面手动走完引导 |
 
@@ -396,3 +396,7 @@ Ubuntu 隔离根目录使用 Linux x64 完整包 `0.3.0-dev.stateless55`，SHA-2
 
 - 已收到引擎确认。仅在临时 SQLite 库用触发器拒绝最终结案写入，容器实际已暂停，提交返回 503。强停 Core 后撤销触发器，将暂停中的容器临时改名。重启后按号查询仍为 `reconcile`，清空仍被阻止。名称还原后重复提交不会结案，原设备回查才得到 `verified`，清空检查恢复通过。外部恢复运行后重放和查询都没有再次暂停。
 - 尚未收到确认。容器接收 TERM 并延迟退出时强停 Core。仍拒绝清空，重启不会因目标已退出而认定成功。再次启动该容器后原请求和新请求均未重复停止它。宿主各服务主进程保持，测试容器已清理。
+
+## Linux 桌面 Secret Service
+
+Ubuntu 26.04、.NET 10.0.16。构建 `Tests/Client/RelaxKonOS.ServerCenter.Tests` 后，将测试程序集与依赖放在 Ubuntu 同一目录，以普通用户执行 [临时会话脚本](../../Tests/Client/RelaxKonOS.ServerCenter.Tests/linux-secret-service.sh)，参数为程序集路径与 `--extract-ubuntu-packages`。从 Ubuntu 软件源下载并临时解包 gnome-keyring、libsecret 和依赖，没有安装到系统。脚本使用空 HOME、独立 XDG 目录和新会话总线，核对 Secret Service 的进程号属于本轮启动的密钥环。严格单项入口遇到服务不可用会失败。随机测试槽位的写入、读回一致、清除、清除后为空四项全部通过。未使用账号凭据，未测试桌面界面。

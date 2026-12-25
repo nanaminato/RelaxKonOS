@@ -16,32 +16,37 @@ static class SecretStoreChecks
         Console.WriteLine("PASS: " + message);
     }
 
-    public static void Run()
+    public static void Run(bool required = false)
     {
         if (!OperatingSystem.IsLinux())
         {
+            if (required) throw new PlatformNotSupportedException();
             Console.WriteLine("SKIP: Secret Service 写入往返检查只在 Linux 上运行");
             return;
         }
 
         var store = new LinuxSecretServiceStore(PlatformSecretSlot.LinuxSecret(
-            "com.relaxkonos.client.secret-store-check", "application", "RelaxKonOS.SecretStoreCheck",
+            "com.relaxkonos.client.secret-store-check", "application", "RelaxKonOS.SecretStoreCheck." + Guid.NewGuid().ToString("N"),
             "RelaxKonOS secret store check"));
 
         // TryRead 返回 false 表示 libsecret 连不上 Secret Service（D-Bus 错误），
         // 而不是「槽位为空」。前者是环境限制，后者才是可以写入的密钥环。
         if (!store.TryRead(out var existing))
         {
+            if (required) throw new InvalidOperationException("Secret Service was not reachable.");
             Console.WriteLine("SKIP: 本机没有可用的 Secret Service，跳过写入往返检查");
             return;
         }
 
-        if (existing is not null) store.TryClear();
+        if (existing is not null) throw new InvalidOperationException("Test slot occupied. Existing item preserved.");
 
-        const string payload = "relaxkonos-secret-store-check";
+        var payload = Guid.NewGuid().ToString("N");
         Check(store.TryWrite(payload), "Linux Secret Service 写入成功");
-        Check(store.TryRead(out var roundTrip) && roundTrip == payload, "Linux Secret Service 读回一致");
-        Check(store.TryClear(), "Linux Secret Service 清除成功");
+        try
+        {
+            Check(store.TryRead(out var roundTrip) && roundTrip == payload, "Linux Secret Service 读回一致");
+        }
+        finally { Check(store.TryClear(), "Linux Secret Service 清除成功"); }
         Check(store.TryRead(out var cleared) && cleared is null, "Linux Secret Service 清除后槽位为空");
     }
 }
