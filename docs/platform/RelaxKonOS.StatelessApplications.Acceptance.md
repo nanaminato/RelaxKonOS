@@ -751,3 +751,11 @@ Linux x64 Server 0.3.0-dev.stateless90 的 SHA-256 为 20220df1e0c9a8c17e3af7e38
 - [LinuxUser](../../Tests/Deployment/linux_user_stateless_acceptance.sh) 四次 PAM 登录通过。原来失败的保留卸载和启动器重放成功，清空、重装后原 Guardian 和子进程继续运行，旧工作区与令牌失效，新身份恢复外部密钥加密的书签与禁用的 Guardian 定义，可打开原始文件与 Git 工作树。
 - [LinuxSystem](../../Tests/Deployment/linux_system_guardian_live.py) 反向挂载、九类 Docker 操作、订阅与备份待决保护均通过。保留与清空重装后接回 Guardian，强停维护进程后拒绝清空或再次删除。首次运行结束时宿主 PID 检查失败，Server、Guardian、Nginx、Squid 的启动时间落在 Ubuntu 自动更新窗口内。同包重跑后隔离场景和宿主 PID 连续性检查全部通过。
 - 四组模拟挂载表检查与 16 项 bubblewrap 隔离回归通过。未覆盖其他挂载命名空间和任意 SMB 路径别名。
+
+## 108 版组件清理回执与升级
+
+维护进程和两端卸载器共同修改，使用完整 0.3.0-dev.stateless108 Server 包。Linux x64 ZIP SHA-256 为 f58ed64c55a22ec8dcc3d978419b83417ae0acfd3399128be200c51d978ed72a，Windows x64 为 d75281118c44a9947731ebcee3a365e5d778d3f5c7baeecd6de150ace2d9d58e。
+
+- [LinuxSystem 隔离启动](../../Tests/Deployment/linux_system_guardian_live.py) 在真实维护进程写入意图后强停，未决标记阻止相同或不同选择和清空。核对并移走该测试意图后，显式 Mihomo 残留检查使用新操作号，完整回执经脚本核验后保存到数据根外。保留和清空重装均接回原 Guardian。宿主 PID 保持。此场景没有安装 Mihomo，不证明已删除托管运行时。
+- [Ubuntu 宿主](../../Tests/Deployment/linux_system_authenticated.py) 从 100 版升级到 108 版，安装标识未变，Docker、Nginx、Squid 主进程保持。订阅定时器活动，独立到期执行器未重启，清空预检通过。登录后 15 项读取、旧构建和归档接口 404、11 项控制权交接及注销撤权通过。防火墙未启用，SMB 未运行，Tailscale 缺少独立控制台时拒绝写入。
+- Ubuntu bubblewrap 17 项，以及 Windows PowerShell 5.1 和 PowerShell 7 的进程模拟拒绝了同清单的过期成功回执。Windows 发布程序在临时目录通过模块、数据库、九类 Docker 未决操作等预检。未在 Windows 整机操作组件，LinuxUser 不执行系统组件清理。后续协调器对任务交接、目标修订和依赖次序的检查另通过本地七组测试，不计入本次已部署程序。
