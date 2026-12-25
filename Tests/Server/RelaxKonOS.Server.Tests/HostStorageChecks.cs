@@ -36,6 +36,7 @@ private static async Task VerifyPurgeSafetyAsync(string root)
         ("docker_network_operations", "'id','owner','target',1,zeroblob(32)"),
         ("docker_network_creation_operations", "'id','owner','target',1,zeroblob(32)"),
         ("docker_volume_operations", "'id','owner','target',1,zeroblob(32)"),
+        ("docker_image_operations", "'id','owner','target',1,zeroblob(32)"),
         ("docker_compose_operations", "'id','owner','engine','hash',1,0,zeroblob(32)"),
         ("firewall_rule_operations", "'id','owner','hash',1,0,zeroblob(32)"),
         ("smb_share_operations", "'id','owner','target',1,0,zeroblob(32)")
@@ -46,6 +47,10 @@ private static async Task VerifyPurgeSafetyAsync(string root)
         Run($"UPDATE {table} SET pending=0");
         TestAssert.Assert(PurgeSafety.CanPurge(root), $"Completed receipt in {table} blocked purge.");
     }
+    Run("DELETE FROM relaxkonos_host_schema_migrations WHERE version=33");
+    TestAssert.Assert(!PurgeSafety.DockerSettled(file), "Mismatched image ledger must block deactivation.");
+    Run("DROP TABLE docker_image_operations");
+    TestAssert.Assert(PurgeSafety.DockerSettled(file) && !PurgeSafety.CanPurge(root), "Pre-image schema can migrate but cannot purge.");
     Run("DELETE FROM relaxkonos_host_schema_migrations WHERE version=32");
     TestAssert.Assert(!PurgeSafety.DockerSettled(file), "Mismatched volume ledger must block deactivation.");
     Run("DROP TABLE docker_volume_operations");
@@ -104,7 +109,7 @@ internal static async Task VerifyHostGlobalMigrationAsync(string root)
     await connection.OpenAsync();
     await using var command = connection.CreateCommand();
     command.CommandText = "SELECT MAX(version) FROM relaxkonos_host_schema_migrations;";
-    TestAssert.Assert(Convert.ToInt32(await command.ExecuteScalarAsync()) == 32, "HostGlobal migrations did not reach the expected version.");
+    TestAssert.Assert(Convert.ToInt32(await command.ExecuteScalarAsync()) == 33, "HostGlobal migrations did not reach the expected version.");
     command.CommandText = "SELECT EXISTS(SELECT 1 FROM pragma_table_info('certificate_deployment_records') WHERE name='kestrel_chain_sha256');";
     TestAssert.Assert(Convert.ToInt64(await command.ExecuteScalarAsync()) == 1, "Kestrel deployment chain digest was not migrated.");
     command.CommandText = "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='docker_proxy_settings');";
