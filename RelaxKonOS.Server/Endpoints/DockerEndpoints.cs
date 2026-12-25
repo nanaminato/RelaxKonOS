@@ -29,14 +29,6 @@ public static class DockerEndpoints
         control.MapPost("/containers", (DockerContainerCreateRequest request, IDockerEngineService service, CancellationToken ct) =>
             ReadAsync(() => DockerApplicationResourcePolicy.CreateContainerAsync(service, request, ct)));
         group.MapGet("/images", (RelaxKonOS.Server.Docker.IDockerEngineService service, CancellationToken ct) => ReadAsync(() => service.ListImagesAsync(ct)));
-        control.MapPost("/images/pull", (DockerImageOperationRequest request, ClaimsPrincipal principal, RelaxKonOS.Server.ImageMirrors.IDockerImageMirrorResolver mirrors, RelaxKonOS.Server.Docker.IDockerEngineService service, CancellationToken ct) =>
-        {
-            var subject = principal.FindFirst(System.IdentityModel.Tokens.Jwt.JwtRegisteredClaimNames.Sub)?.Value
-                ?? principal.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
-            return !Guid.TryParse(subject, out var userId)
-                ? Task.FromResult(new DockerOperationResult(false, "docker.operation_failed"))
-                : service.PullImageAsync(request, mirrors.Resolve(userId, request.ImageReference), ct);
-        });
         group.MapGet("/networks", (RelaxKonOS.Server.Docker.IDockerEngineService service, CancellationToken ct) => ReadAsync(() => service.ListNetworksAsync(ct)));
         group.MapGet("/volumes", (RelaxKonOS.Server.Docker.IDockerEngineService service, CancellationToken ct) => ReadAsync(() => service.ListVolumesAsync(ct)));
         control.MapGet("/networks/{id}", async (string id, RelaxKonOS.Server.Docker.IDockerEngineService service, CancellationToken ct) => await HandleAsync(async () => await service.GetNetworkAsync(id, ct) is { } details ? Results.Ok(details) : Results.NotFound()));

@@ -16,6 +16,7 @@ internal sealed record DockerChangeRecord<TChange, TSnapshot>(Guid OperationId, 
     // Engine acceptance is durable evidence, not a successful client receipt until native readback.
     internal bool CanVerify(TSnapshot? after) =>
         Phase == "acknowledged" && Before.Matches(Change) && Before.Verified(Change, after) &&
+        (after is not ImagePullSnapshot image || image.HasDigest(CreatedId)) &&
         (TSnapshot.Accepted(Change) != System.Net.HttpStatusCode.Created ||
          CreatedId is { Length: > 0 } && CreatedId == after?.Id);
     internal DockerChangeReceipt Receipt => new(OperationId, Phase == "acknowledged" ? "reconcile" : Phase, Phase == "verified", Phase switch
@@ -95,6 +96,12 @@ internal sealed class DockerChangeJournal<TChange, TSnapshot>(IConfiguration con
             guard = protectCreation;
             command.Parameters.AddWithValue("$creation", record.CreationTarget);
         }
+        // Removal reserves an ID, but pulling a tag can change which ID it names. Exclude
+        // concurrent opposite operations even when the tag has not been assigned an ID yet.
+        if (record.Phase == "dispatching" && record.Before is ImagePullSnapshot)
+            guard = "WHERE NOT EXISTS (SELECT 1 FROM docker_image_operations WHERE pending=1)";
+        if (record.Phase == "dispatching" && record.Before is ImageSnapshot)
+            guard = "WHERE NOT EXISTS (SELECT 1 FROM docker_image_pull_operations WHERE pending=1)";
         command.CommandText = record.Phase == "dispatching"
             ? $"""
               INSERT INTO {Table}(operation_id,owner_hash,target_hash,pending,protected_record)

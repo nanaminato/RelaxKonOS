@@ -152,8 +152,14 @@ internal sealed class ServerDockerResourcesCapability(AppId appId, IAppPermissio
     public Task<DockerStackOperationDto> CancelStackOperationAsync(Guid operationId, string idempotencyKey, CancellationToken cancellationToken) =>
         ExecuteAsync(() => client.CancelStackOperationAsync(operationId, idempotencyKey, cancellationToken), CoreAppPermissions.ServerDockerManage, cancellationToken);
 
-    public Task<DockerOperationResult> PullImageAsync(DockerImageOperationRequest request, CancellationToken cancellationToken) =>
-        ExecuteAsync(() => client.PullImageAsync(request, cancellationToken), CoreAppPermissions.ServerDockerManage, cancellationToken);
+    public Task<DockerChangeReview<DockerImageOperationRequest>> ReviewImagePullAsync(DockerImageOperationRequest request, CancellationToken cancellationToken) =>
+        ExecuteAsync(() => client.ReviewImagePullAsync(request, cancellationToken), CoreAppPermissions.ServerDockerManage, cancellationToken);
+
+    public Task<DockerChangeReceipt> ApplyImagePullAsync(DockerChangeCommit<DockerImageOperationRequest> request, CancellationToken cancellationToken) =>
+        ExecuteAsync(() => client.ApplyImagePullAsync(request, cancellationToken), CoreAppPermissions.ServerDockerManage, cancellationToken);
+
+    public Task<DockerChangeReceipt> GetImagePullOperationAsync(Guid operationId, CancellationToken cancellationToken) =>
+        ExecuteAsync(() => client.GetImagePullOperationAsync(operationId, cancellationToken), CoreAppPermissions.ServerDockerManage, cancellationToken);
 
     public Task<DockerChangeReview<DockerImageRemoval>> ReviewImageRemovalAsync(DockerImageRemoval request, CancellationToken cancellationToken) =>
         ExecuteAsync(() => client.ReviewImageRemovalAsync(request, cancellationToken), CoreAppPermissions.ServerDockerManage, cancellationToken);

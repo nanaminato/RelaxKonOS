@@ -493,6 +493,15 @@ public class DockerSubmissionStub : DispatchProxy
         return new(commit.Review.OperationId, result.Success ? "verified" : "refused", result.Success, result.ProblemCode);
     }
     public DockerChangeReview<DockerVolumeChange>? VolumeProof;
+    private async Task<DockerChangeReceipt> FinishImagePullAsync(DockerChangeCommit<DockerImageOperationRequest> commit)
+    {
+        if (!commit.Confirmed || commit.Review != ImagePullProof) throw new InvalidOperationException("Unapproved pull.");
+        ResourceRequests.Add(commit.Review.Change);
+        var result = await ResourceResult.Task;
+        return new(commit.Review.OperationId, result.Success ? "verified" : "refused", result.Success, result.ProblemCode);
+    }
+    public int PullLookups;
+    public DockerChangeReview<DockerImageOperationRequest>? ImagePullProof;
     protected override object? Invoke(MethodInfo? method, object?[]? args)
     {
         if (method!.Name == "ReviewNetworkCreationAsync")
@@ -615,11 +624,18 @@ public class DockerSubmissionStub : DispatchProxy
         }
         if (method.Name == "GetContainerLogsAsync") return Logs.Task;
         if (method.Name == "GetContainerStatsAsync") return Stats.Task;
-        if (method.Name == "PullImageAsync")
+        if (method.Name == "ReviewImagePullAsync")
+            return Task.FromResult(ImagePullProof = new DockerChangeReview<DockerImageOperationRequest>(
+                Guid.NewGuid(), (DockerImageOperationRequest)args![0]!, new string('B', 64),
+                DateTimeOffset.UtcNow.AddMinutes(5).ToUnixTimeSeconds(), new string('C', 64)));
+        if (method.Name == "GetImagePullOperationAsync")
         {
-            ResourceRequests.Add(args![0]!);
-            return ResourceResult.Task;
+            if ((Guid)args![0]! != ImagePullProof!.OperationId) throw new InvalidOperationException("Unexpected pull ID.");
+            PullLookups++;
+            return Task.FromResult(new DockerChangeReceipt(ImagePullProof.OperationId, "verified", true, ""));
         }
+        if (method.Name == "ApplyImagePullAsync")
+            return FinishImagePullAsync((DockerChangeCommit<DockerImageOperationRequest>)args![0]!);
         if (method.Name == "CreateContainerAsync")
         {
             Created.Add((DockerContainerCreateRequest)args![0]!);

@@ -104,7 +104,8 @@ internal static class DockerComposeHttpChecks
         foreach (var route in new[] {
             "POST engine/restart", "POST containers",  "POST container-changes/review", "POST container-changes/apply",
             "GET container-changes/operations/" + Guid.NewGuid(),
-            "POST images/pull", "POST image-removals/review", "POST image-removals/apply", "GET image-removals/operations/" + Guid.NewGuid(), "POST images/build", "POST images/import",
+            "POST image-pulls/review", "POST image-pulls/apply", "GET image-pulls/operations/" + Guid.NewGuid(),
+            "POST image-removals/review", "POST image-removals/apply", "GET image-removals/operations/" + Guid.NewGuid(), "POST images/build", "POST images/import",
             "POST network-creations/review", "POST network-creations/apply",
             "GET network-creations/operations/" + Guid.NewGuid(), "POST volume-changes/review", "POST volume-changes/apply", "POST network-removals/review", "POST network-removals/apply",
             "GET network-removals/operations/" + Guid.NewGuid(), "GET volume-changes/operations/" + Guid.NewGuid(),

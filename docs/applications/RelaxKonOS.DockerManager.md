@@ -216,7 +216,9 @@ IDockerEngineService ── IDockerRuntimeInstaller ── IDockerComposeService
 | GET | `/api/v1.0/docker/stack-operations/{id}`、`.../diagnostics` | read | 单次操作的权威记录，以及该步已脱敏、限长、可标记截断的输出 |
 | POST | `/api/v1.0/docker/stack-operations/{id}/cancel` | manage | 请求取消；仅仍在活动的操作可取消 |
 | GET | `/api/v1.0/docker/images` | read | 镜像列表 |
-| POST | `/api/v1.0/docker/images/pull` | manage | 通过账户镜像源拉取 |
+| POST | `/api/v1.0/docker/image-pulls/review` | manage | 按账户镜像源评审单一标签或摘要 |
+| POST | `/api/v1.0/docker/image-pulls/apply` | manage | 核对原评审与确认，按操作号提交 |
+| GET | `/api/v1.0/docker/image-pulls/operations/{operationId}` | manage | 查询原回执，使用记录的仓库核实摘要 |
 | POST | `/api/v1.0/docker/image-removals/review` | manage | 检查完整镜像 ID、引用和归属 |
 | POST | `/api/v1.0/docker/image-removals/apply` | manage | 确认后按 ID 删除，保留父层 |
 | GET | `/api/v1.0/docker/image-removals/operations/{operationId}` | manage | 按原操作号核实结果 |
@@ -282,11 +284,11 @@ Docker Engine 仍是容器、镜像、卷、网络和运行状态的数据来源
 
 镜像源在 Docker 管理器的“镜像源”页面按 RelaxKonOS 账户配置，而不是写入宿主机的全局 `daemon.json`。用户可维护多个 HTTPS、Docker Hub 兼容的 registry host，并选择其中一个或“默认”。
 
-- 默认：原样执行 `docker pull mysql:8.4`，由 Docker 使用默认 registry。
-- 选中镜像源：服务端从数据库读取当前用户的选择，将 Docker Hub 引用转换为 `{mirror}/library/mysql:8.4` 后再调用 Docker CLI。
-- 显式 registry（例如 `ghcr.io/owner/image`）不转换，避免把第三方镜像错误发送至 Docker Hub 镜像源。
+评审只接收 imageReference。服务端使用当前账户选择，将 mysql:8.4 解析为 docker.io/library/mysql:8.4 或选定镜像源下的 library/mysql:8.4。显式指定的其他仓库保持原样。根据 [Docker Engine v1.47 的 images/create 参数](https://github.com/moby/moby/blob/v27.5.1/api/swagger.yaml#L8692-L8707)，省略标签时显式提交 latest，避免拉取全部标签。摘要单独作为选择器，不能同时指定标签。
 
-镜像地址不会由 Docker Manager 客户端随拉取请求发送，因此客户端不能替换其他用户的服务端选择；未来可通过 `ImageMirrorTarget` 扩展到其他镜像类服务。
+桌面显示请求的引用、评审修订和操作号，确认后再提交。原 POST images/pull 已移除。评审绑定会话、Engine 身份、实际仓库、当前镜像 ID、标签和仓库摘要。派发前重读，选源变化或原标签指向别处时拒绝。经识别的应用托管镜像禁止覆盖。使用本机 Engine 套接字，未接入私有仓库凭据助手。
+
+主机迁移 34 增加独立加密拉取台账。未决拉取和移除互斥，未决操作阻止模块停用和清空。只有 Engine 返回完整的成功进度流、持久化摘要确认并从同一仓库的原目标回读匹配摘要后才标记 verified。失去确认的请求不得重发，已记录确认但缺少最终结果时，原号查询只读取本机 Engine。镜像源切换后仍核对原仓库。无持久化确认时仍需人工核实。不承诺阻止外部操作者在最后核验与派发之间更改标签。
 
 ### 3.5 网络代理
 

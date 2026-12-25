@@ -213,6 +213,8 @@ internal static class DockerResourceChecks
             using var createdVolume = await client.PostAsJsonAsync("/api/v1.0/docker/volumes", new { name = "demo" });
             TestAssert.Assert(deletedVolume.StatusCode == HttpStatusCode.MethodNotAllowed &&
                 createdVolume.StatusCode == HttpStatusCode.MethodNotAllowed, "Legacy direct volume writes are retired.");
+            using var directPull = await client.PostAsJsonAsync("/api/v1.0/docker/images/pull", new { imageReference = "demo" });
+            TestAssert.Assert(directPull.StatusCode == HttpStatusCode.NotFound, "Direct image pull must be retired.");
             using var deletedImage = await client.DeleteAsync("/api/v1.0/docker/images/" + Uri.EscapeDataString(imageId));
             TestAssert.Assert(deletedImage.StatusCode == HttpStatusCode.NotFound, "The direct image delete route must be retired.");
         }

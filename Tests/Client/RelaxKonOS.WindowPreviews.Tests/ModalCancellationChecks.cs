@@ -904,15 +904,12 @@ internal static class ModalCancellationChecks
                     return manager.Windows.Count == 2 && (allow ? stub.ResourceRequests.Count == submitted + 1 : submit.IsEnabled);
                 }, 2000), "Network decision did not return to the editor.");
             }
-            if (kind is "network" or "volume")
-            {
-                submit.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-                CreationDecision(false, 0);
-                Check(input.Text == "  demo  " && stub.ResourceRequests.Count == 0, "Cancelled creation discarded the draft or wrote a resource.");
-            }
+            submit.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            CreationDecision(false, 0);
+            Check(input.Text == "  demo  " && stub.ResourceRequests.Count == 0, "Cancelled creation discarded the draft or wrote a resource.");
             submit.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             submit.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            if (kind is "network" or "volume") CreationDecision(true, 0);
+            CreationDecision(true, 0);
             manager.Close(window);
             Check(!input.IsEnabled && !result.IsCompleted && feedback.IsVisible && stub.ResourceRequests.Count == 1,
                 "Pending request remains visible and ignores duplicate submission and close.");
@@ -927,17 +924,24 @@ internal static class ModalCancellationChecks
                 && !result.IsCompleted && input.Text == "  demo  " && feedback.Text == vm.StatusText.Resolve(),
                 "Failure preserves the input and exposes the reason.");
             stub.ResourceResult = new();
-            var priorProof = kind == "network" ? stub.CreationProof?.OperationId : stub.VolumeProof?.OperationId;
-            submit.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            if (kind is "network" or "volume")
+            Guid? Proof() => kind switch
             {
-                CreationDecision(true, 1);
-                Check((kind == "network" ? stub.CreationProof?.OperationId : stub.VolumeProof?.OperationId) != priorProof, "A new attempt must acquire a new creation review.");
-            }
-            stub.ResourceResult.SetResult(new(true, ""));
+                "network" => stub.CreationProof?.OperationId,
+                "volume" => stub.VolumeProof?.OperationId,
+                _ => stub.ImagePullProof?.OperationId
+            };
+            var priorProof = Proof();
+            submit.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            CreationDecision(true, 1);
+            Check(Proof() != priorProof, "A new attempt must acquire a new review.");
+            var lookups = stub.PullLookups;
+            if (kind == "image") stub.ResourceResult.SetException(new TimeoutException());
+            else stub.ResourceResult.SetResult(new(true, ""));
             Check(WaitForDialogClosed(manager, result)
                 && stub.ResourceRequests.Count == 2 && stub.ResourceRequests[0].Equals(stub.ResourceRequests[1]),
                 "Retry uses the same inputs and closes on success.");
+            Check(stub.PullLookups == lookups + (kind == "image" ? 1 : 0),
+                "A lost pull response must query the original operation exactly once.");
         }
         Console.WriteLine("Docker network, volume and image dialog checks passed.");
     }

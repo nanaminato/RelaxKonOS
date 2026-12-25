@@ -42,6 +42,7 @@ public sealed record DockerVolumeDetailsDto(string Name, string Driver, string M
 /// <param name="LogTruncated">True when the head of <see cref="LogLines"/> was dropped, so a reader
 /// never mistakes a tail for the complete command output.</param>
 public sealed record DockerOperationResult(bool Success, string ProblemCode, IReadOnlyList<string>? LogLines = null, bool LogTruncated = false);
+[System.Text.Json.Serialization.JsonUnmappedMemberHandling(System.Text.Json.Serialization.JsonUnmappedMemberHandling.Disallow)]
 public sealed record DockerImageOperationRequest(string ImageReference);
 [System.Text.Json.Serialization.JsonUnmappedMemberHandling(System.Text.Json.Serialization.JsonUnmappedMemberHandling.Disallow)]
 public sealed record DockerImageRemoval(string ImageId, string Reference)

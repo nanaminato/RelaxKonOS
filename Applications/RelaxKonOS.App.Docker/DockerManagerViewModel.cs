@@ -932,11 +932,35 @@ public sealed partial class DockerManagerViewModel(IServerDockerResources resour
         return await CompleteOperationAsync(operation, status, null, refreshOnFailure: false);
     }
 
-    internal Task<bool> TryPullImageAsync(string name) =>
-        SubmitResourceAsync(text.Format("docker.operation.pull", name),
-            () => resources.PullImageAsync(new DockerImageOperationRequest(name)),
+    internal async Task<bool> TryPullImageAsync(string name, Func<string, Task<bool>> confirm)
+    {
+        if (IsLoading || !await EnsureDockerAvailableAsync()) return false;
+        var change = new DockerImageOperationRequest(name);
+        var title = text.Format("docker.operation.pull", name);
+        DockerChangeReview<DockerImageOperationRequest> review;
+        try
+        {
+            review = await resources.ReviewImagePullAsync(change);
+            if (IsLoading || review.Change != change || review.Revision is not { Length: 64 }) return false;
+            var message = title
+                + "\n" + text.Format("docker.container.review", review.Revision[..12], review.OperationId);
+            if (!await confirm(message))
+            {
+                StatusText = default;
+                return false;
+            }
+        }
+        catch (Exception error)
+        {
+            StatusText = text.Ref("docker.status.failed", error.Message);
+            return false;
+        }
+        return await SubmitResourceAsync(title,
+            () => CommitReviewedAsync(() => resources.ApplyImagePullAsync(new(review, true)),
+                () => resources.GetImagePullOperationAsync(review.OperationId)),
             result => result.Success ? text.Ref("docker.image.pull_succeeded", name)
                 : text.Ref("docker.image.pull_failed", ProblemText(result.ProblemCode)));
+    }
 
     internal async Task<bool> TryCreateContainerAsync()
     {

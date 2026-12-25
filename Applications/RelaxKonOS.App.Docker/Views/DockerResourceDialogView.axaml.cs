@@ -25,7 +25,12 @@ internal partial class DockerResourceDialogView : UserControl
         InitializeComponent();
         DataContext = vm;
         var labels = vm.Labels;
-        var creation = labels.Get(action == DockerResourceAction.Volume ? "docker.volume.create" : "docker.network.create");
+        var creation = labels.Get(action switch
+        {
+            DockerResourceAction.Volume => "docker.volume.create",
+            DockerResourceAction.PullImage => "docker.image.pull",
+            _ => "docker.network.create"
+        });
         _confirmCreation = message => owner.ConfirmNestedAsync(dialog, creation, message, creation);
         if (action == DockerResourceAction.PullImage)
         {
@@ -85,7 +90,7 @@ internal partial class DockerResourceDialogView : UserControl
         {
             DockerResourceAction.Network => await _vm.TryCreateNetworkAsync(Value, (string)Driver.SelectedItem!, _confirmCreation),
             DockerResourceAction.Volume => await _vm.TryCreateVolumeAsync(Value, (string)Driver.SelectedItem!, _confirmCreation),
-            DockerResourceAction.PullImage => await _vm.TryPullImageAsync(Value),
+            DockerResourceAction.PullImage => await _vm.TryPullImageAsync(Value, _confirmCreation),
             _ => throw new InvalidOperationException()
         };
         if (success)

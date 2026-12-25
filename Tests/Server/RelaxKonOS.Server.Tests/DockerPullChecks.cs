@@ -1,5 +1,6 @@
 using System.Text.Json;
 using RelaxKonOS.Server.Docker;
+using RelaxKonOS.Protocol.Docker;
 
 internal static class DockerPullChecks
 {
@@ -37,6 +38,38 @@ internal static class DockerPullChecks
             try { await Read(stream); throw new InvalidOperationException("Ambiguous Engine progress was accepted."); }
             catch (InvalidDataException) { }
         }
+        VerifyReadback(busybox, digest);
         Console.WriteLine("PASS Docker pull target normalization and bounded digest acknowledgement.");
+    }
+
+    private static void VerifyReadback(DockerPullTarget target, string digest)
+    {
+        var request = new DockerImageOperationRequest("busybox");
+        var empty = ImagePullSnapshot.Read("daemon", request.ImageReference, target, null);
+        var mirror = DockerPullTarget.Parse("mirror.test/library/busybox")!;
+        var moved = ImagePullSnapshot.Read("daemon", request.ImageReference, mirror, null);
+        TestAssert.Assert(empty.Revision != moved.Revision && empty.Revision !=
+            ImagePullSnapshot.Read("other", request.ImageReference, target, null).Revision,
+            "Pull approval survived an account mirror or Engine switch.");
+        ImagePullSnapshot Read(string repository, object labels) => ImagePullSnapshot.Read("daemon",
+            request.ImageReference, target, JsonSerializer.SerializeToElement(new
+            {
+                Id = "sha256:" + new string('b', 64), RepoTags = new[] { "busybox:latest" },
+                RepoDigests = new[] { repository + "@" + digest }, Config = new { Labels = labels }
+            }));
+        var confirmed = new DockerChangeRecord<DockerImageOperationRequest, ImagePullSnapshot>(
+            Guid.NewGuid(), "owner", "target", "request", empty, request, DateTimeOffset.UtcNow,
+            "acknowledged", null, digest);
+        var match = Read("busybox", new { });
+        TestAssert.Assert(confirmed.CanVerify(match) && !confirmed.CanVerify(Read("other", new { })) &&
+            !confirmed.CanVerify(empty) && !(confirmed with { Phase = "dispatching" }).CanVerify(match) &&
+            !(confirmed with { CreatedId = match.LocalId }).CanVerify(match),
+            "Only the acknowledged repository digest may finish an image pull.");
+        try
+        {
+            Read("busybox", new Dictionary<string, string> { ["com.docker.compose.project"] = "owned" });
+            throw new InvalidOperationException("Pull can overwrite a managed image.");
+        }
+        catch (DockerReadException ex) when (ex.ProblemCode == DockerApplicationResourcePolicy.ManagedResource) { }
     }
 }

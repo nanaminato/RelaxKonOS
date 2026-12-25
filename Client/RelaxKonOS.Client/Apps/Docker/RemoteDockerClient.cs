@@ -82,7 +82,20 @@ public sealed class RemoteDockerClient(HttpClient http, IAuthSession session) : 
         await TrySendAsync<DockerStackOperationDiagnosticsDto>(DockerApiRoutes.StackOperationDiagnosticsRoute(operationId), cancellationToken);
     public Task<DockerStackOperationDto> CancelStackOperationAsync(Guid operationId, string idempotencyKey, CancellationToken cancellationToken = default) =>
         SendAsync<DockerStackOperationDto>(HttpMethod.Post, DockerApiRoutes.StackOperationCancelRoute(operationId), null, idempotencyKey, cancellationToken);
-    public Task<DockerOperationResult> PullImageAsync(DockerImageOperationRequest request, CancellationToken cancellationToken = default) => SendAsync<DockerOperationResult>(HttpMethod.Post, DockerApiRoutes.ImagePull, request, cancellationToken);
+    public async Task<DockerChangeReview<DockerImageOperationRequest>> ReviewImagePullAsync(DockerImageOperationRequest request, CancellationToken cancellationToken = default)
+    {
+        var review = await SendAsync<DockerChangeReview<DockerImageOperationRequest>>(HttpMethod.Post, DockerApiRoutes.ImagePullReview, request, cancellationToken);
+        return review.Change == request && review.OperationId != Guid.Empty && review.Revision is { Length: 64 } &&
+            review.ReviewId is { Length: 64 } && review.ExpiresAt > DateTimeOffset.UtcNow.ToUnixTimeSeconds()
+            ? review : throw new JsonException("Unexpected Docker pull review.");
+    }
+
+    public async Task<DockerChangeReceipt> ApplyImagePullAsync(DockerChangeCommit<DockerImageOperationRequest> request, CancellationToken cancellationToken = default) =>
+        CheckReceipt(request.Review.OperationId, await SendAsync<DockerChangeReceipt>(HttpMethod.Post, DockerApiRoutes.ImagePullApply, request, cancellationToken));
+
+    public async Task<DockerChangeReceipt> GetImagePullOperationAsync(Guid operationId, CancellationToken cancellationToken = default) =>
+        CheckReceipt(operationId, await SendAsync<DockerChangeReceipt>(DockerApiRoutes.ImagePullOperation.Replace("{operationId:guid}", operationId.ToString("D")), cancellationToken));
+
     public async Task<DockerChangeReview<DockerImageRemoval>> ReviewImageRemovalAsync(DockerImageRemoval request, CancellationToken cancellationToken = default)
     {
         var review = await SendAsync<DockerChangeReview<DockerImageRemoval>>(HttpMethod.Post, DockerApiRoutes.ImageReview, request, cancellationToken);

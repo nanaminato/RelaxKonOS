@@ -15,6 +15,8 @@ internal static class DockerChangeEndpoints
     {
         MapChanges<DockerContainerChange, ContainerSnapshot>(routes, authorize, DockerApiRoutes.ContainerReview,
             DockerApiRoutes.ContainerApply, DockerApiRoutes.ContainerOperation);
+        MapChanges<DockerImageOperationRequest, ImagePullSnapshot>(routes, authorize, DockerApiRoutes.ImagePullReview,
+            DockerApiRoutes.ImagePullApply, DockerApiRoutes.ImagePullOperation);
         MapChanges<DockerImageRemoval, ImageSnapshot>(routes, authorize, DockerApiRoutes.ImageReview,
             DockerApiRoutes.ImageApply, DockerApiRoutes.ImageOperation);
         MapChanges<DockerVolumeChange, VolumeSnapshot>(routes, authorize, DockerApiRoutes.VolumeReview,
@@ -84,6 +86,8 @@ internal static class DockerChangeEndpoints
                 }
 
                 using var engine = LocalDockerInventoryReader.Open(grant.Endpoint);
+                if (change is DockerImageOperationRequest pull)
+                    engine.PullTarget = ImagePullSnapshot.Resolve(services, grant, pull);
                 var before = await TSnapshot.InspectAsync(engine, grant, change!, ct);
                 if (before == null) return Results.NotFound();
                 if (!before.Matches(change!)) return Conflict();
@@ -97,13 +101,17 @@ internal static class DockerChangeEndpoints
                     return DockerEndpoints.Problem("docker.engine_busy", 409);
 
                 // Once reserved, finish recording the result even when the HTTP client disconnects.
+                bool Unchanged(TSnapshot? current) => before is ImagePullSnapshot
+                    ? before.Revision == current?.Revision : before.Equals(current);
                 var phase = "refused";
-                using var budget = new CancellationTokenSource(TimeSpan.FromSeconds(50));
+                using var budget = new CancellationTokenSource(before is ImagePullSnapshot ? TimeSpan.FromMinutes(15) : TimeSpan.FromSeconds(50));
                 var token = budget.Token;
                 try
                 {
                     if (!ct.IsCancellationRequested && await Current(token) &&
-                        before.Equals(await TSnapshot.InspectAsync(engine, grant, change!, token)) &&
+                        Unchanged(await TSnapshot.InspectAsync(engine, grant, change!, token)) &&
+                        (change is not DockerImageOperationRequest image || engine.PullTarget == ImagePullSnapshot.Resolve(services, grant, image)) &&
+                        await Current(token) &&
                         DockerChangeProof<TChange>.Authorized(grant, commit.Review, Now()) && !ct.IsCancellationRequested)
                     {
                         phase = "reconcile";
@@ -118,7 +126,7 @@ internal static class DockerChangeEndpoints
                             phase = before.DispatchPhase(change!, response.Status, await TSnapshot.InspectAsync(engine, grant, change!, token));
                     }
                 }
-                catch (Exception e) when (e is HttpRequestException or IOException or TimeoutException or OperationCanceledException
+                catch (Exception e) when (e is HttpRequestException or IOException or InvalidDataException or TimeoutException or OperationCanceledException
                     or DockerReadException or System.Text.Json.JsonException or UnauthorizedAccessException) { }
                 if (record.Phase != "acknowledged" || phase == "verified")
                 {
@@ -130,7 +138,7 @@ internal static class DockerChangeEndpoints
             catch (UnauthorizedAccessException) { return Results.Forbid(); }
             catch (DockerReadException ex) when (ex.ProblemCode is DockerApplicationResourcePolicy.ManagedResource or "docker.resources.facts_changed")
             { return DockerEndpoints.Problem(ex.ProblemCode, 409); }
-            catch (Exception ex) when (ex is SqliteException or CryptographicException or InvalidDataException or HttpRequestException)
+            catch (Exception ex) when (ex is SqliteException or CryptographicException or InvalidDataException or HttpRequestException or DockerReadException or System.Text.Json.JsonException or TimeoutException)
             { return DockerEndpoints.Problem("docker.operation_unavailable", 503); }
         }
     }
@@ -151,9 +159,10 @@ internal static class DockerChangeEndpoints
         try
         {
             using var engine = LocalDockerInventoryReader.Open(grant.Endpoint);
+            if (record.Before is ImagePullSnapshot pull) engine.PullTarget = pull.Target;
             if (!record.CanVerify(await TSnapshot.InspectAsync(engine, grant, record.Change, ct))) return record;
         }
-        catch (Exception ex) when (ex is HttpRequestException or IOException or TimeoutException or DockerReadException
+        catch (Exception ex) when (ex is HttpRequestException or IOException or InvalidDataException or TimeoutException or DockerReadException
             or System.Text.Json.JsonException || ex is OperationCanceledException && !ct.IsCancellationRequested)
         {
             return record;
