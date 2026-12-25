@@ -35,7 +35,7 @@ internal static class UninstallImpactChecks
              new(ResourceKind.Certificate, Path("/var/lib/relaxkonos/cert"), ResourceKind.Site, UsePhase.Reload),
              new(ResourceKind.Job, Path("/srv/tasks"), null, UsePhase.Schedule, PlatformExecutor: true)],
             "025FFC3B84A9DDACB02D4643F637CB82B77AB5ECBE0714580B05B3A016E3D4C2",
-            "2C2C9CA870D5BA9354406C22DA02225977C9B048803EA4BA54C66D35D7F1C676",
+            "B24D9C22E3C07292126FC61ECB203EE19CE0726E5B32A970D6FF19B6C6EA0E27",
             EngineSource.Installed, Finding.Present, Finding.Present, Finding.Present, Finding.Absent, Finding.Present,
             ReferenceInventoryComplete: true, CleanupPending: Finding.Absent, GuardianBusy: Finding.Absent, DataBlocked: Finding.Absent, NestedMihomo: Finding.Absent,
             ProxyServerRegistered: Finding.Absent, OfflineJobBlocked: Finding.Absent);
@@ -144,7 +144,7 @@ internal static class UninstallImpactChecks
         {
             Target = target with { Mode = ServerInstallMode.WindowsUser }, Mode = ServerInstallMode.WindowsUser,
             LauncherHash = "CBEB25F65090C84CB9B9FF4C6C8D8ACBE6771A2C1BA262DC3DD072D593AB60F4",
-            EngineHash = "10EBF714D135DFFD600BDB64400A048E3D3C1A2830F164EFD8C392CF93B24167",
+            EngineHash = "97DC6FEFD2C4165237BFA1BB3746BB076109DFD13E86FA19FFE147449D8E4390",
             Roots = [Root(RootRole.Data, "C:/Data"), Root(RootRole.Program, "C:/App")],
             Resources = [Ref(ResourceKind.PlatformDatabase, "c:/data/server/file")],
             PersonalIdentityMatches = Finding.Present, MihomoRemnants = Finding.Absent, Junction = LinkState.Expected

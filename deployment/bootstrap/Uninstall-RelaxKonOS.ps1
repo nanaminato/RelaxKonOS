@@ -317,6 +317,30 @@ if (-not $NonInteractive) {
     if ((Read-Host $Text.confirm) -notmatch '^(y|yes)$') { return }
 }
 
+function Assert-ComponentExecutionReceipt($Receipt, [string] $Selection) {
+    $record = $Receipt.Execution
+    $id = $Receipt.OperationId
+    if ($record.planId -cne $id -or $record.planRevision -cnotmatch '^[0-9A-F]{64}$' -or
+        $record.succeeded -isnot [bool] -or -not $record.succeeded -or
+        $record.failed -isnot [array] -or $record.failed.Count -ne 0 -or
+        $record.notExecuted -isnot [array] -or $record.notExecuted.Count -ne 0) {
+        throw 'Unverified component execution.'
+    }
+    $expected = @("FreezeConflictingWrites/$id", "ReverifyPlanRevision/$($record.planRevision)", "VerifyRetainedIndependence/$id")
+    foreach ($name in $Selection.Split(',')) {
+        $expected += @("ProcessExplicitComponents/$name", "VerifyComponentReceipts/$name")
+    }
+    if ($record.completed -isnot [array] -or $record.completed.Count -ne $expected.Count) {
+        throw 'Incomplete component execution.'
+    }
+    for ($index = 0; $index -lt $expected.Count; $index++) {
+        $item = $record.completed[$index]
+        if ($item.status -cne 'Completed' -or $item.errorCode -or "$($item.stage)/$($item.targetId)" -cne $expected[$index]) {
+            throw 'Unexpected component checkpoint.'
+        }
+    }
+}
+
 function Invoke-ManagedComponentCleanup {
     $cleanupServer = Join-Path $activePayload 'server\RelaxKonOS.Server.exe'
     if (-not (Test-Path -LiteralPath $cleanupServer -PathType Leaf)) { throw 'Missing active cleanup program.' }
@@ -343,6 +367,7 @@ function Invoke-ManagedComponentCleanup {
         throw 'Managed component cleanup receipt does not match this operation.'
     }
     $cleanupReceipt = [Text.Encoding]::UTF8.GetString($content) | ConvertFrom-Json
+    Assert-ComponentExecutionReceipt $cleanupReceipt $RemoveComponents
     $componentNames = @($cleanupReceipt.Components | ForEach-Object { $_.Component }) -join ','
     if ($cleanupReceipt.Succeeded -isnot [bool] -or -not $cleanupReceipt.Succeeded -or
         [guid]::ParseExact($cleanupReceipt.OperationId, 'D') -eq [guid]::Empty -or

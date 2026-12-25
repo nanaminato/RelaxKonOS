@@ -247,6 +247,8 @@ function Assert-CleanupRetry {
     Assert-Removed
     $result = [IO.File]::ReadAllText($external) | ConvertFrom-Json
     if ((Test-Path -LiteralPath $data) -or $result.Succeeded -ne $true -or @($result.Components).Count -ne 1 -or
+        $result.Execution.planId -cne $result.OperationId -or $result.Execution.completed.Count -ne 5 -or
+        $result.Execution.completed[-1].stage -cne 'VerifyComponentReceipts' -or
         $result.Components[0].Component -ne 'mihomo' -or $result.Components[0].Succeeded -ne $true) {
         throw 'The retry receipt does not prove the selected component completed.'
     }

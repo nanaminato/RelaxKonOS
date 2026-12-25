@@ -116,6 +116,8 @@ Linux 系统版清空数据前检查安装数据根和其 server 子目录下的
 
 任何组件清理失败、标记损坏、共享外部修改、Server 无法停止或维护入口缺失，都中止卸载并保留程序、Helper 和数据。失败前已完成的清理不会回滚，停止的 Server 也不会自动重启；修复冲突后可重试卸载，或手动启动 Server 继续维护。清理回执保存在 `server/deployment/component-cleanup.json`；完整回执与未决标记共用本次操作号。维护进程在每个组件执行前后、发布下一步回执前和解除未决标记前，重新核对本次意图和已写入回执的目录身份、文件身份、单链接和完整字节。文件被同内容副本替换也会中止。中断后保留现场供人工核实，不自动重放。全部成功后，维护进程输出唯一一行 `cleanup-ok <SHA-256>` 作为完成凭据。卸载器核对回执原始字节、非空操作号、组件顺序和逐项结果，缺失、重复或错配均停止，不能复用上次同一清单的成功回执。校验通过后将已核对的同一份字节原子写入 Linux `/var/lib/relaxkonos-deployment/component-cleanup.json` 或 Windows `%ProgramData%\RelaxKonOS-Deployment\component-cleanup.json`（个人安装使用 `%LOCALAPPDATA%`），之后移除程序，并按原选择决定是否清空平台数据。
 
+组件清理的最终回执包含 Execution，记录计划号、修订号、已完成、失败和未执行的阶段。卸载器只接受同一操作号、同一有序组件清单的完整回执。前三步是 FreezeConflictingWrites、ReverifyPlanRevision、VerifyRetainedIndependence。此后每项组件都必须依次出现 ProcessExplicitComponents 和 VerifyComponentReceipts。缺少阶段、顺序错乱、使用已跳过状态或混入其他目标都会阻止归档和卸载。组件计划不能隐式删除程序、业务数据或独立执行器。Windows 可运行 Tests/Deployment/ComponentReceiptChecks.ps1 单独验证回执解析。
+
 部署行为验证可在支持用户命名空间且安装 bubblewrap 的 Linux 上运行 `python3 Tests/Deployment/retained_component_checks.py` 和 Windows 下的 `Tests/Deployment/RetainedWindowsComponentChecks.ps1`、`Tests/Deployment/ManagedWindowsCleanupChecks.ps1`；清理中止及回执验证使用 Server 测试工程的 `--managed-component-cleanup-only`。
 
 128 版起，平台清空会保留证书管理器的业务状态。若 server/managed-certificates 有任何条目、目录类型或访问权限无法核实，或主机数据库仍保存证书、ACME 账户、部署记录，则拒绝清空。请选择保留数据，核对证书、账户私钥和使用方后再单独处理。不要通过删除账本绕过预检。空目录和单独的 server/certificates/bootstrap.pfx 不触发此项。桌面预览检查目录但不打开数据库，最终以卸载器检查为准。

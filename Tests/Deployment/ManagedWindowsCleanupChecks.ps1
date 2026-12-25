@@ -17,8 +17,20 @@ function Invoke-TestCleanup($executable, $contentRootFlag, $contentRoot, $mainte
     $receiptFolder = Join-Path $DataRoot 'server/deployment'
     New-Item -ItemType Directory -Path $receiptFolder -Force | Out-Null
     $components = @($selection -split ',') | ForEach-Object { @{ Component = $_; Succeeded = $true } }
-    $content = [Text.Encoding]::UTF8.GetBytes((@{ OperationId = [guid]::NewGuid().ToString('D')
-        Succeeded = -not $script:failCleanup; Components = $components } | ConvertTo-Json -Depth 5))
+    $id = [guid]::NewGuid().ToString('D')
+    $revision = 'A' * 64
+    $completed = @(
+        @{ stage='FreezeConflictingWrites'; targetId=$id; status='Completed' }
+        @{ stage='ReverifyPlanRevision'; targetId=$revision; status='Completed' }
+        @{ stage='VerifyRetainedIndependence'; targetId=$id; status='Completed' }
+    )
+    foreach ($name in $selection.Split(',')) {
+        $completed += @{stage='ProcessExplicitComponents';targetId=$name;status='Completed'}
+        $completed += @{stage='VerifyComponentReceipts';targetId=$name;status='Completed'}
+    }
+    $execution = @{planId=$id;planRevision=$revision;succeeded=$true;completed=$completed;failed=@();notExecuted=@()}
+    $content = [Text.Encoding]::UTF8.GetBytes((@{ OperationId = $id; Execution = $execution
+        Succeeded = -not $script:failCleanup; Components = $components } | ConvertTo-Json -Depth 6))
     if (-not $script:stale) { [IO.File]::WriteAllBytes((Join-Path $receiptFolder 'component-cleanup.json'), $content) }
     $sha = [Security.Cryptography.SHA256]::Create()
     try { Write-Output ('cleanup-ok ' + [BitConverter]::ToString($sha.ComputeHash($content)).Replace('-', '')) }
@@ -38,6 +50,8 @@ try {
     $errors = $null
     $ast = [Management.Automation.Language.Parser]::ParseFile((Join-Path $repository 'deployment/bootstrap/Uninstall-RelaxKonOS.ps1'), [ref]$tokens, [ref]$errors)
     if ($errors) { throw ($errors | Out-String) }
+    $verify = $ast.Find({ param($node) $node -is [Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq 'Assert-ComponentExecutionReceipt' }, $true)
+    . ([scriptblock]::Create($verify.Extent.Text))
     $definition = $ast.Find({ param($node) $node -is [Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq 'Invoke-ManagedComponentCleanup' }, $true)
     $purge = $ast.Find({ param($node) $node -is [Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq 'Assert-PurgePaths' }, $true)
     . ([scriptblock]::Create($purge.Extent.Text))

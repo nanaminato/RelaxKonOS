@@ -471,6 +471,12 @@ print('PASS retained component check preserved module state, ownership and resta
 remove('--remove-data', '--remove-components', 'mihomo')
 receipt = json.loads(Path('/var/lib/relaxkonos-deployment/component-cleanup.json').read_bytes())
 item, = receipt['Components']
+execution = receipt['Execution']
+assert execution['planId'] == receipt['OperationId'] and execution['succeeded']
+assert [(step['stage'], step['targetId']) for step in execution['completed']] == [
+    ('FreezeConflictingWrites', receipt['OperationId']), ('ReverifyPlanRevision', execution['planRevision']),
+    ('VerifyRetainedIndependence', receipt['OperationId']), ('ProcessExplicitComponents', 'mihomo'),
+    ('VerifyComponentReceipts', 'mihomo')]
 assert uuid.UUID(receipt['OperationId']).int and receipt['OperationId'] != json.loads(intent)['OperationId']
 assert receipt['Succeeded'] and item['Component'] == 'mihomo' and item['Succeeded'] and not outside.exists()
 print('PASS explicit Mihomo footprint check only, no ambient FRP or data root override')

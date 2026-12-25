@@ -62,7 +62,16 @@ python3 -I - "$7" <<'PY'
 import hashlib, json, pathlib, sys, uuid
 ok = not pathlib.Path('/case/fail').exists()
 steps = [dict(Component=c, Succeeded=ok) for c in sys.argv[1].split(',')]
-content = json.dumps(dict(OperationId=str(uuid.uuid4()), Succeeded=ok, Components=steps)).encode()
+operation = str(uuid.uuid4())
+revision = 'A' * 64
+stages = [('FreezeConflictingWrites', operation), ('ReverifyPlanRevision', revision), ('VerifyRetainedIndependence', operation)]
+for item in steps:
+    stages.extend([('ProcessExplicitComponents', item['Component']), ('VerifyComponentReceipts', item['Component'])])
+if pathlib.Path('/case/skip-verification').exists():
+    stages.pop()
+execution = dict(planId=operation, planRevision=revision, succeeded=ok, failed=[], notExecuted=[],
+                 completed=[dict(stage=s, targetId=t, status='Completed') for s,t in stages])
+content = json.dumps(dict(OperationId=operation, Succeeded=ok, Components=steps, Execution=execution)).encode()
 if not pathlib.Path('/case/replay').exists():
     pathlib.Path('/case/data/server/deployment/component-cleanup.json').write_bytes(content)
 if ok:
@@ -307,6 +316,11 @@ class RetainedComponentChecks(unittest.TestCase):
         self.assertFalse(self.program.exists())
         self.assertEqual(self.database.read_text(), "ownership")
         self.assertEqual([step["Component"] for step in json.loads(self.receipt.read_text())["Components"]], ["nginx", "mihomo"])
+
+    def test_missing_component_verification_blocks_archiving_and_purge(self):
+        (self.root / "skip-verification").touch()
+        self.uninstall("--remove-components", "frp", "--remove-data", expected=70)
+        self.assertTrue(self.program.exists() and self.database.is_file() and not self.receipt.exists())
 
     def test_interrupted_component_cleanup_blocks_before_stop(self):
         for base in (self.data, self.data / "server"):

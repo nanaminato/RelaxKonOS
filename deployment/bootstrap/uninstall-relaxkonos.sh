@@ -468,7 +468,7 @@ if [[ -n "$REMOVE_COMPONENTS" ]]; then
   confirmation=$(printf '%s\n' "$maintenance_output" | grep -E '^cleanup-ok ' || :)
   [[ ! -e /var/lib/relaxkonos-components/frp-removal.json && ! -L /var/lib/relaxkonos-components/frp-removal.json ]] || exit 70
   python3 -I - "$receipt" "$REMOVE_COMPONENTS" "$confirmation" <<'PY' || { echo 'Managed component cleanup receipt is incomplete; data was preserved.' >&2; exit 70; }
-import hashlib, json, os, stat, sys, tempfile, uuid
+import hashlib, json, os, re, stat, sys, tempfile, uuid
 try:
     fd = os.open(sys.argv[1], os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
     with os.fdopen(fd, 'rb') as source:
@@ -480,6 +480,17 @@ try:
         sys.exit(70)
     receipt = json.loads(content)
     components = receipt['Components']
+    execution = receipt['Execution']
+    plan = receipt['OperationId']
+    revision = execution['planRevision']
+    expected = [('FreezeConflictingWrites', plan), ('ReverifyPlanRevision', revision), ('VerifyRetainedIndependence', plan)]
+    for name in sys.argv[2].split(','):
+        expected.extend([('ProcessExplicitComponents', name), ('VerifyComponentReceipts', name)])
+    if (execution['planId'] != plan or not re.fullmatch('[0-9A-F]{64}', revision) or
+            execution['succeeded'] is not True or execution['failed'] != [] or execution['notExecuted'] != [] or
+            [(item['stage'], item['targetId']) for item in execution['completed']] != expected or
+            any(item['status'] != 'Completed' or item.get('errorCode') for item in execution['completed'])):
+        sys.exit(70)
     if (not uuid.UUID(receipt['OperationId']).int or receipt['Succeeded'] is not True or
             [item['Component'] for item in components] != sys.argv[2].split(',') or
             any(item['Succeeded'] is not True or item.get('ProblemCode') for item in components)):
