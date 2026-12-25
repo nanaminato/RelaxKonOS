@@ -525,6 +525,10 @@ for route in ("auth/me", "guardian/status", "event-alerts/alerts", "docker/inven
         for kind, args in {"container": ["ps", "-aq"], "image": ["image", "ls", "-q"],
                            "network": ["network", "ls", "-q"], "volume": ["volume", "ls", "-q"]}.items():
             expected[kind] = len(set(subprocess.check_output(["docker", *args], text=True, timeout=15).splitlines()))
+        ids = [network["id"] for network in api("docker/networks")]
+        full = subprocess.check_output(["docker", "network", "ls", "--no-trunc", "-q"], text=True, timeout=15)
+        assert sorted(ids) == sorted(full.splitlines()) and all(re.fullmatch("[a-f0-9]{64}", key) for key in ids)
+        print("PASS Docker network list uses complete Engine identities", flush=True)
         print("Docker counts", dict(observed), "CLI", dict(expected), flush=True)
         if observed != expected:
             failures.append(route)
