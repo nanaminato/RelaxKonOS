@@ -228,7 +228,9 @@ flowchart TD
     S6 -. 失败即停 .-> Halt
 ```
 
-重试时先核对前次回执，已完成项标记为 `SkippedAlreadyCompleted`，不重复执行不可逆步骤。ServerCenter 只读预览（覆盖 LinuxSystem / WindowsSystem / WindowsUser / LinuxUser 四种安装模式）与卸载脚本保持一致的解耦规则与启动器/引擎 SHA-256 摘要校验。
+协调器重试先核对前次回执的计划号、修订、步骤顺序、目标、状态和完整性。冻结写入后还要求执行驱动以本地授权记录核对计划和最新回执。已完成的不可逆项标记为 `SkippedAlreadyCompleted`，本次重试若在更早的修订检查失败也保留这些记录。该流程目前由测试驱动验证，未提供生产授权存储或完整的五维执行驱动。
+
+ServerCenter 只读预览（覆盖 LinuxSystem / WindowsSystem / WindowsUser / LinuxUser 四种安装模式）与卸载脚本保持一致的解耦规则与启动器/引擎 SHA-256 摘要校验。
 
 ---
 

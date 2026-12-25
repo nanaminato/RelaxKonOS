@@ -214,9 +214,38 @@ internal static class P5UninstallDecouplingChecks
         Check(!failDriver.PlatformBinariesRemoved && !failDriver.PlatformDataCleaned,
             "Platform binaries and data must NOT be removed after component cleanup failure.");
 
+        foreach (var invalid in new[]
+        {
+            failReceipt with { PlanId = "unrelated" }, failReceipt with { PlanRevision = "other" },
+            failReceipt with { Succeeded = true }, failReceipt with { Completed = failReceipt.Completed.Reverse().ToArray() },
+            failReceipt with { NotExecuted = [] }, failReceipt with { Failed = [] },
+            failReceipt with { Completed = [.. failReceipt.Completed.SkipLast(1), failReceipt.Completed[0]] }
+        })
+        {
+            var driver = new StubUninstallDriver(cleanInventory.HostRevision);
+            try
+            {
+                await coordinator.ExecuteAsync(explicitPlan, driver, invalid);
+                throw new InvalidOperationException("Mismatched prior receipt accepted.");
+            }
+            catch (InvalidDataException) { }
+            Check(driver.ObservedOrder.Count == 0, "Malformed recovery evidence reached the driver.");
+        }
+        var untrusted = new StubUninstallDriver(cleanInventory.HostRevision) { EvidenceVerified = false };
+        try
+        {
+            await coordinator.ExecuteAsync(explicitPlan, untrusted, failReceipt);
+            throw new InvalidOperationException("Unverified receipt accepted.");
+        }
+        catch (InvalidDataException) { }
+        Check(untrusted.ObservedOrder.SequenceEqual(["FreezeConflictingWrites"]), "Untrusted recovery initiated removal.");
+        var delayed = await coordinator.ExecuteAsync(explicitPlan, new StubUninstallDriver("drift"), failReceipt);
+        Check(!delayed.Succeeded && delayed.Completed.Any(item => item.Status == UninstallStepStatus.SkippedAlreadyCompleted &&
+            item.TargetId == "smb"), "Earlier irreversible checkpoint lost during a failed retry.");
+
         // 3c. Retry with prior receipt skips already-completed smb and finishes cleanly in exact order.
         var retryDriver = new StubUninstallDriver(cleanInventory.HostRevision);
-        var retryReceipt = await coordinator.ExecuteAsync(explicitPlan, retryDriver, priorReceipt: failReceipt);
+        var retryReceipt = await coordinator.ExecuteAsync(explicitPlan, retryDriver, priorReceipt: delayed);
         Check(retryReceipt.Succeeded, "Retry should succeed once failure is resolved.");
         Check(!retryDriver.RemovedComponents.Contains("smb"), "Retry must not re-run already-completed smb removal.");
         Check(retryDriver.RemovedComponents.SequenceEqual(["frp"]), "Retry should only remove remaining component frp.");
@@ -278,6 +307,10 @@ internal static class P5UninstallDecouplingChecks
             ObservedOrder.Add("FreezeConflictingWrites");
             return Task.FromResult<(bool, string?, string?)>((true, null, "Frozen"));
         }
+
+        public bool EvidenceVerified { get; init; } = true;
+        public Task<bool> VerifyExecutionEvidenceAsync(DecoupledUninstallPlan plan, UninstallExecutionReceipt? priorReceipt,
+            CancellationToken ct) => Task.FromResult(EvidenceVerified);
 
         public Task<string> ReadCurrentHostRevisionAsync(CancellationToken ct)
         {

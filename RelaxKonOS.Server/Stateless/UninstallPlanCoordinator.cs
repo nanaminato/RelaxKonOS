@@ -54,6 +54,9 @@ public sealed record UninstallHostInventory(
 public interface IUninstallExecutionDriver
 {
     Task<(bool Succeeded, string? ErrorCode, string? Message)> FreezeConflictingWritesAsync(string planId, CancellationToken cancellationToken);
+    // Compare against the authorized local plan and its latest durable receipt under the write freeze.
+    // Matching public IDs alone cannot prove approval or the outcome of a destructive step.
+    Task<bool> VerifyExecutionEvidenceAsync(DecoupledUninstallPlan plan, UninstallExecutionReceipt? priorReceipt, CancellationToken cancellationToken);
     Task<string> ReadCurrentHostRevisionAsync(CancellationToken cancellationToken);
     Task<(bool Succeeded, string? ErrorCode, string? Message)> VerifyRetainedIndependenceAsync(DecoupledUninstallPlan plan, CancellationToken cancellationToken);
     Task<(bool Succeeded, string? ErrorCode, string? Message)> RemoveComponentAsync(string componentId, CancellationToken cancellationToken);
@@ -464,7 +467,10 @@ public sealed class UninstallPlanCoordinator
             PlanRevision: inventory.HostRevision,
             GeneratedAtUtc: _clock(),
             Selection: selection,
-            Resources: resources.AsReadOnly(),
+            Resources: resources.ConvertAll(resource => resource with
+            {
+                Dependents = Array.AsReadOnly(resource.Dependents.ToArray())
+            }).AsReadOnly(),
             TaskDispositions: taskDispositions.AsReadOnly(),
             Blockers: blockers.AsReadOnly());
     }
@@ -511,36 +517,34 @@ public sealed class UninstallPlanCoordinator
                 NotExecuted: notExecuted);
         }
 
-        var priorCompletedKeys = new HashSet<(UninstallExecutionStage Stage, string TargetId)>();
-        if (priorReceipt is not null &&
-            string.Equals(priorReceipt.PlanId, plan.PlanId, StringComparison.Ordinal) &&
-            string.Equals(priorReceipt.PlanRevision, plan.PlanRevision, StringComparison.Ordinal))
+        if (priorReceipt != null)
         {
-            foreach (var item in priorReceipt.Completed)
+            priorReceipt = priorReceipt with
             {
-                priorCompletedKeys.Add((item.Stage, item.TargetId));
-            }
+                Completed = Array.AsReadOnly(priorReceipt.Completed.ToArray()),
+                Failed = Array.AsReadOnly(priorReceipt.Failed.ToArray()),
+                NotExecuted = Array.AsReadOnly(priorReceipt.NotExecuted.ToArray())
+            };
+            ValidatePriorReceipt(plan, plannedSteps, priorReceipt);
         }
+        var priorCompletedKeys = (priorReceipt?.Completed ?? [])
+            .Select(item => (item.Stage, item.TargetId)).ToHashSet();
 
         var halted = false;
         foreach (var step in plannedSteps)
         {
-            if (halted)
-            {
-                notExecuted.Add(new UninstallStepReceipt(step.Stage, step.TargetId, UninstallStepStatus.NotExecuted));
-                continue;
-            }
-
-            // Reconcile prior receipt on retry so already-completed destructive steps are not repeated blindly.
-            if (step.Stage is UninstallExecutionStage.ProcessExplicitComponents
-                or UninstallExecutionStage.ProcessExplicitBusinessData
-                or UninstallExecutionStage.RemovePrograms
-                or UninstallExecutionStage.CleanPlatformData &&
-                priorCompletedKeys.Contains((step.Stage, step.TargetId)))
+            // Preserve the earlier destructive checkpoints even when this retry stops at
+            // a safety check that precedes them. The next attempt must not replay them.
+            if (Irreversible(step.Stage) && priorCompletedKeys.Contains(step))
             {
                 completed.Add(new UninstallStepReceipt(
                     step.Stage, step.TargetId, UninstallStepStatus.SkippedAlreadyCompleted,
-                    Message: "Verified completed in prior receipt."));
+                    Message: "Recorded in the preceding receipt."));
+                continue;
+            }
+            if (halted)
+            {
+                notExecuted.Add(new UninstallStepReceipt(step.Stage, step.TargetId, UninstallStepStatus.NotExecuted));
                 continue;
             }
 
@@ -549,7 +553,7 @@ public sealed class UninstallPlanCoordinator
                 UninstallExecutionStage.FreezeConflictingWrites =>
                     await driver.FreezeConflictingWritesAsync(plan.PlanId, cancellationToken),
                 UninstallExecutionStage.ReverifyPlanRevision =>
-                    await ReverifyRevisionAsync(plan.PlanRevision, driver, cancellationToken),
+                    await ReverifyRevisionAsync(plan, priorReceipt, driver, cancellationToken),
                 UninstallExecutionStage.VerifyRetainedIndependence =>
                     await driver.VerifyRetainedIndependenceAsync(plan, cancellationToken),
                 UninstallExecutionStage.ProcessExplicitComponents =>
@@ -589,11 +593,59 @@ public sealed class UninstallPlanCoordinator
             NotExecuted: notExecuted);
     }
 
+    private static bool Irreversible(UninstallExecutionStage stage) => stage is
+        UninstallExecutionStage.ProcessExplicitComponents or UninstallExecutionStage.ProcessExplicitBusinessData
+        or UninstallExecutionStage.RemovePrograms or UninstallExecutionStage.CleanPlatformData;
+
+    private static void ValidatePriorReceipt(DecoupledUninstallPlan plan,
+        List<(UninstallExecutionStage Stage, string TargetId)> steps, UninstallExecutionReceipt prior)
+    {
+        static void Require(bool condition)
+        {
+            if (!condition) throw new InvalidDataException("Uninstall receipt does not match the ordered plan.");
+        }
+        Require(prior.PlanId == plan.PlanId && prior.PlanRevision == plan.PlanRevision &&
+            prior.Failed.Count == (prior.Succeeded ? 0 : 1) &&
+            prior.Completed.Count + prior.Failed.Count + prior.NotExecuted.Count == steps.Count);
+        var completed = new Queue<UninstallStepReceipt>(prior.Completed);
+        var failed = new Queue<UninstallStepReceipt>(prior.Failed);
+        var remaining = new Queue<UninstallStepReceipt>(prior.NotExecuted);
+        var halted = false;
+        var incompleteRemoval = false;
+        foreach (var step in steps)
+        {
+            bool Matches(UninstallStepReceipt? entry) => entry != null &&
+                entry.Stage == step.Stage && entry.TargetId == step.TargetId;
+            if (completed.TryPeek(out var done) && Matches(done))
+            {
+                var skipped = done.Status == UninstallStepStatus.SkippedAlreadyCompleted;
+                Require(skipped ? Irreversible(step.Stage) : !halted && done.Status == UninstallStepStatus.Completed);
+                Require(!incompleteRemoval && done.ErrorCode == null);
+                completed.Dequeue();
+                continue;
+            }
+            if (!halted)
+            {
+                Require(failed.TryDequeue(out var failure) && Matches(failure) && failure.Status == UninstallStepStatus.Failed);
+                halted = true;
+            }
+            else
+            {
+                Require(remaining.TryDequeue(out var pending) && Matches(pending) && pending.Status == UninstallStepStatus.NotExecuted);
+            }
+            incompleteRemoval |= Irreversible(step.Stage);
+        }
+        Require(completed.Count == 0 && failed.Count == 0 && remaining.Count == 0);
+    }
+
     private static async Task<(bool Succeeded, string? ErrorCode, string? Message)> ReverifyRevisionAsync(
-        string expectedRevision,
+        DecoupledUninstallPlan plan, UninstallExecutionReceipt? prior,
         IUninstallExecutionDriver driver,
         CancellationToken cancellationToken)
     {
+        if (!await driver.VerifyExecutionEvidenceAsync(plan, prior, cancellationToken))
+            throw new InvalidDataException("Unverified uninstall plan or previous execution receipt.");
+        var expectedRevision = plan.PlanRevision;
         var current = await driver.ReadCurrentHostRevisionAsync(cancellationToken);
         return string.Equals(current, expectedRevision, StringComparison.Ordinal)
             ? (true, null, "Plan revision verified.")
