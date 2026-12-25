@@ -1114,8 +1114,8 @@ foreach (var enabled in new[] { true, false })
 
     Check(await PostAsync(client, "/hubs/terminals/negotiate?negotiateVersion=1") == (enabled ? HttpStatusCode.Unauthorized : HttpStatusCode.NotFound),
         $"real terminal hub route and authorization enabled={enabled}");
-    Check(await GetAsync(client, $"/{RelaxKonOsEndpoints.ApiVersionPrefix}/firewall/status") == (enabled ? HttpStatusCode.Unauthorized : HttpStatusCode.NotFound),
-        $"real firewall route and authorization enabled={enabled}");
+    Check(await GetAsync(client, $"/{RelaxKonOsEndpoints.ApiVersionPrefix}/firewall/status") == HttpStatusCode.NotFound,
+        $"retired firewall status remains absent with module enabled={enabled}");
     foreach (var route in new[] { RelaxKonOS.Protocol.Firewall.FirewallApiRoutes.Rules, RelaxKonOS.Protocol.Firewall.FirewallApiRoutes.Policy })
         Check(await GetAsync(client, route) == (enabled ? HttpStatusCode.Unauthorized : HttpStatusCode.NotFound),
             $"native firewall route and authorization enabled={enabled}");

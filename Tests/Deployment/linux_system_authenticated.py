@@ -538,6 +538,7 @@ assert all(action["action"] == "read" or action["availability"] != "allowed"
            for row in sites["items"] for action in row["actions"])
 print("PASS native Nginx service, scope, graph, redaction and read-only actions")
 ufw = subprocess.check_output(["ufw", "status"], env=dict(os.environ, LC_ALL="C"), text=True, timeout=15).strip()
+api("firewall/status", expected=404)
 for path, method in (("enabled", "PUT"), ("defaults", "PUT"), ("rules", "POST")):
     api("firewall/" + path, expected=(404, 405), method=method)
 print("PASS retired firewall routes")

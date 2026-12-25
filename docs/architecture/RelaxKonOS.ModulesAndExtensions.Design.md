@@ -290,7 +290,7 @@ Windows 开发机上的验证：Server 与桌面 Client 构建通过（既有警
 
 配置：`Modules:Firewall:Enabled`、`Modules:SystemPerformance:Enabled`（与既有 `Modules:Terminal:Enabled` 同形），默认全部启用，空配置等同旧行为。变更需重启，不提供安装/卸载、远程更新或在线切换；三个模块的代码与原生依赖仍在 Server 发布包内。
 
-Windows 开发机验证：`Tests/ServerModules` 39 项通过（默认集合、逐模块开关、非法配置、依赖缺失/循环/重复/配置名冲突、注册与能力一致性，以及真实回环 HTTP 在启用时 401、禁用时 404；网络地址路由在两种状态都保持 401）。`RelaxKonOS.Server.Tests` 的 `--squid-only`、`--session-valid-only`、`--performance-only`、`--terminal-contract-only`、`--process-termination-only`、`--alias-only`（68 项）、`--firewall-read-only`、`--settings-only` 均通过。真实 Server 进程（`DOTNET_ENVIRONMENT=Development`，临时端口）在默认配置与 `Modules:SystemPerformance:Enabled=false`+`Modules:Firewall:Enabled=false` 两种环境下启动成功，路由矩阵为：`/healthz` 200、`network-addresses` 401、`terminals` Hub 401 恒在；`performance/info`、`firewall/status`、`performance` Hub 由 401 变为 404。
+Windows 开发机验证：`Tests/ServerModules` 39 项通过（默认集合、逐模块开关、非法配置、依赖缺失/循环/重复/配置名冲突、注册与能力一致性，以及真实回环 HTTP 在启用时 401、禁用时 404；网络地址路由在两种状态都保持 401）。`RelaxKonOS.Server.Tests` 的 `--squid-only`、`--session-valid-only`、`--performance-only`、`--terminal-contract-only`、`--process-termination-only`、`--alias-only`（68 项）、`--firewall-read-only`、`--settings-only` 均通过。真实 Server 进程（`DOTNET_ENVIRONMENT=Development`，临时端口）在默认配置与 `Modules:SystemPerformance:Enabled=false`+`Modules:Firewall:Enabled=false` 两种环境下启动成功，路由矩阵为：`/healthz` 200、`network-addresses` 401、`terminals` Hub 401 恒在；`performance/info`、`performance` Hub 由 401 变为 404。当前防火墙回归分别验证 rules 和 policy 在模块启用时匿名访问返回 401、禁用时返回 404。已退役的 status 在两种状态下均返回 404。
 
 未完成：Proxy 的交叉依赖（任务编排、网关代理、系统代理）当时仍未拆分（已于同日迁移，见「Proxy / GatewayProxy / ProxyServer 迁移」一节）；Docker 的审计结果见下一节。缺失能力的常驻入口与原因提示、模块管理界面、Linux 实机矩阵、模块组合下的重启/恢复与活动会话处置、发布体积与空闲资源基线均未验证；本文不据此宣布阶段 4 验收通过。
 

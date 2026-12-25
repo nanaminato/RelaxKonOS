@@ -6,7 +6,6 @@ namespace RelaxKonOS.Protocol.Firewall;
 public static class FirewallApiRoutes
 {
     private const string V1 = RelaxKonOsEndpoints.ApiVersionPrefix;
-    public const string Status = $"/{V1}/firewall/status";
     public const string Rules = $"/{V1}/firewall/rules";
     public const string Policy = $"/{V1}/firewall/policy";
     public const string PolicyPreview = Policy + "/preview";

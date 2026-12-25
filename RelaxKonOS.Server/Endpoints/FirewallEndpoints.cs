@@ -2,7 +2,6 @@ using RelaxKonOS.Protocol.Common;
 using RelaxKonOS.Protocol.Firewall;
 using RelaxKonOS.Server.Firewall;
 using RelaxKonOS.Server.HostMode;
-using RelaxKonOS.ServerModule.Firewall.Contracts;
 
 namespace RelaxKonOS.Server.Endpoints;
 
@@ -19,9 +18,6 @@ internal static class FirewallEndpoints
     internal static void MapFirewallEndpoints(this IEndpointRouteBuilder app)
     {
         var group = app.MapGroup("").WithTags("Firewall").RequireHostFeature(ServerHostFeature.Firewall);
-        group.MapGet(FirewallApiRoutes.Status, (IHostFirewallService firewall, CancellationToken ct) =>
-            firewall.GetStatusAsync(ct)).RequireAuthorization();
-
         var platform = OperatingSystem.IsLinux() ? HostPlatformKind.Linux : HostPlatformKind.Windows;
         var safety = app.ServiceProvider.GetService<IFirewallSafetyAuthority>();
         group.MapFirewallObservation((scope, ct) =>

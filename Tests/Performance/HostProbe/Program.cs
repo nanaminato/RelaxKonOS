@@ -40,12 +40,13 @@ async Task<bool> ReadFirewall(string phase)
 {
     try
     {
-        var firewall = await http.GetFromJsonAsync<JsonElement>("/api/v1.0/firewall/status");
-        var rules = await http.GetFromJsonAsync<JsonElement>("/api/v1.0/firewall/rules");
-        var available = firewall.GetProperty("isAvailable").GetBoolean();
-        WritePhase(phase, new { available, backend = firewall.GetProperty("backend").GetString(),
-            ruleCount = rules.GetProperty("rules").GetProperty("items").GetArrayLength(),
-            outcome = rules.GetProperty("rules").GetProperty("summary").GetProperty("outcome").GetString() });
+        var policy = await http.GetFromJsonAsync<JsonElement>("/api/v1.0/firewall/policy");
+        var rules = (await http.GetFromJsonAsync<JsonElement>("/api/v1.0/firewall/rules")).GetProperty("rules");
+        var profiles = policy.GetProperty("profiles").GetArrayLength();
+        var outcome = rules.GetProperty("summary").GetProperty("outcome").GetString();
+        var available = profiles > 0 || outcome is "complete" or "partial";
+        WritePhase(phase, new { available, profiles, ruleCount = rules.GetProperty("items").GetArrayLength(),
+            outcome, policyOutcome = policy.GetProperty("summary").GetProperty("outcome").GetString() });
         return available;
     }
     catch (HttpRequestException exception)

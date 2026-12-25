@@ -95,7 +95,7 @@ desired 仅含动作、方向、协议、源地址、目标地址和端口。仅
 
 ## 生产验收边界
 
-- 正式模块提供原生观察和评审，未配置 `IFirewallSafetyAuthority` 或对应条件执行器时不得签发可执行评审或派发变更。旧的直接写接口已移除。部署脚本的自动规则仍需接入引用台账。
+- 正式模块提供原生观察和评审，未配置 `IFirewallSafetyAuthority` 或对应条件执行器时不得签发可执行评审或派发变更。原先独立的 GET /api/v1.0/firewall/status 和直接写接口均已移除。状态读取统一走受工作区授权的 policy 与 rules。性能探针分别记录策略和规则的覆盖情况，停用只看策略中实际观察到的配置。部署脚本的自动规则仍需接入引用台账。
 - Ubuntu 系统版实测停用 UFW 会保留停用状态，规则不可用且无写修订。Windows 原生只读测试存在部分覆盖。见[逐项记录](../platform/RelaxKonOS.StatelessApplications.Acceptance.md)。
 - 回滚、断连、恢复和真实主机写入仍需在有独立控制台的隔离环境中验证。
 

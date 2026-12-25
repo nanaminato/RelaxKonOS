@@ -147,7 +147,18 @@ internal static partial class JointDeploymentAcceptance
         public string GetSanitizedLogDirectory() => throw new NotSupportedException();
     }
 
-    private sealed class NoTailscaleUserExecution : RelaxKonOS.Server.UserExecution.IUserExecutionContextResolver
+    internal static void AddNativeObservationFixture(IServiceCollection services)
+    {
+        var accounts = new RelaxKonOS.Server.Storage.InMemoryUserRepository();
+        foreach (var user in new[] { ModuleTestAuthentication.Admin, ModuleTestAuthentication.Observer })
+            accounts.Add(new() { Id = Guid.Parse(user), SecurityVersion = 1 });
+        services.AddSingleton<RelaxKonOS.Server.Storage.IUserRepository>(accounts);
+        services.AddSingleton<RelaxKonOS.Server.Identity.SessionValidityService>();
+        services.AddSingleton<RelaxKonOS.Server.UserExecution.IUserExecutionContextResolver, NoNativeUserExecution>();
+        services.AddScoped<RelaxKonOS.Server.Observations.ObservationScopeFactory>();
+    }
+
+    private sealed class NoNativeUserExecution : RelaxKonOS.Server.UserExecution.IUserExecutionContextResolver
     {
         public RelaxKonOS.Server.UserExecution.UserExecutionContext Resolve(System.Security.Claims.ClaimsPrincipal user) => throw new NotSupportedException();
     }
@@ -237,24 +248,18 @@ internal static partial class JointDeploymentAcceptance
                 builder.Services.AddSingleton(DispatchProxy.Create<IGitRepositoryHost, GitEngineProbeHost>());
             }
             var hasTailscale = online.Any(module => module.Id == "relaxkonos.tailscale");
+            var hasFirewall = online.Any(module => module.Id == RelaxKonOS.Server.Startup.ServerModules.FirewallId);
+            if (hasTailscale || hasFirewall) AddNativeObservationFixture(builder.Services);
             if (hasTailscale)
             {
-                var accounts = new RelaxKonOS.Server.Storage.InMemoryUserRepository();
-                foreach (var user in new[] { ModuleTestAuthentication.Admin, ModuleTestAuthentication.Observer })
-                    accounts.Add(new() { Id = Guid.Parse(user), SecurityVersion = 1 });
-                builder.Services.AddSingleton<RelaxKonOS.Server.Storage.IUserRepository>(accounts);
-                builder.Services.AddSingleton<RelaxKonOS.Server.Identity.SessionValidityService>();
                 builder.Services.AddSingleton<IServerModeResolver>(new ServerModeResolver(builder.Configuration,
                     RelaxKonOS.Server.UserExecution.UserExecutionBackend.Helper));
-                builder.Services.AddSingleton<RelaxKonOS.Server.UserExecution.IUserExecutionContextResolver, NoTailscaleUserExecution>();
-                builder.Services.AddScoped<RelaxKonOS.Server.Observations.ObservationScopeFactory>();
                 builder.Services.AddSingleton<Microsoft.AspNetCore.DataProtection.IDataProtectionProvider>(
                     new Microsoft.AspNetCore.DataProtection.EphemeralDataProtectionProvider());
                 RelaxKonOS.Server.Startup.ServerModules.CreateManaged(new HashSet<string> { "relaxkonos.tailscale" }, installed).ConfigureServices(builder, context);
                 if (!hasTunnels)
                     builder.Services.AddSingleton<IHostElevationSessionStore, NoElevation>();
             }
-            var hasFirewall = online.Any(module => module.Id == RelaxKonOS.Server.Startup.ServerModules.FirewallId);
             if (hasFirewall)
             {
                 builder.Services.AddSingleton<IServerModeResolver>(new ServerModeResolver(builder.Configuration,

@@ -424,7 +424,7 @@ internal static partial class JointDeploymentAcceptance
 
     private static async Task VerifySignedFirewallAsync(TestHost host, string _)
     {
-        const string route = "/api/v1.0/firewall/status";
+        const string route = FirewallApiRoutes.Policy;
         using var client = new HttpClient { BaseAddress = new Uri(host.Url) };
         var fixture = host.Services.GetRequiredService<IPrivilegedOperationTransport>() as FirewallResidencyChecks.FirewallTransport;
         var callsBeforeRead = fixture?.Calls;
@@ -432,12 +432,13 @@ internal static partial class JointDeploymentAcceptance
         Require(anonymous.StatusCode == System.Net.HttpStatusCode.Unauthorized && (fixture is null || fixture.Calls == callsBeforeRead),
             $"anonymous firewall reads cannot reach the Helper transport ({anonymous.StatusCode}, calls {callsBeforeRead} to {fixture?.Calls})");
         client.DefaultRequestHeaders.Add("test-user", ModuleTestAuthentication.Admin);
-        var status = await client.GetFromJsonAsync<FirewallStatusDto>(route, RelaxKonOsJsonOptions.Default);
-        Require(status is { IsAvailable: true } && (fixture is null || status.IsEnabled && fixture.Calls == callsBeforeRead + 1),
-            "the joint-installed signed Firewall module returns status through the production route and Helper adapter");
+        var policy = await client.GetFromJsonAsync<FirewallPolicyObservation>(route, RelaxKonOsJsonOptions.Default);
+        Require(policy is { Profiles.Count: > 0 } && (fixture is null || policy.Revision != null &&
+            fixture.Calls == callsBeforeRead + FirewallResidencyChecks.FirewallTransport.ReadCalls),
+            "the joint-installed signed Firewall module returns native policy through the production route and Helper adapter");
         var callsAfterRead = fixture?.Calls;
         using var denied = await client.PutAsJsonAsync("/api/v1.0/firewall/enabled",
-            new UpdateFirewallEnabledRequest(!status!.IsEnabled), RelaxKonOsJsonOptions.Default);
+            new { enabled = false }, RelaxKonOsJsonOptions.Default);
         Require(denied.StatusCode == System.Net.HttpStatusCode.NotFound
             && (fixture is null || fixture.Calls == callsAfterRead),
             "the signed Firewall host exposes no unreviewed policy mutation route");

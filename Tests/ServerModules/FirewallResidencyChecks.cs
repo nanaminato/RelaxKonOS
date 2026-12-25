@@ -38,7 +38,8 @@ internal static class FirewallResidencyChecks
             builder.Services.AddSingleton<IServerModeResolver>(mode);
             builder.Services.AddSingleton<IHostElevationSessionStore>(elevations);
             builder.Services.AddAuthentication("module-test").AddScheme<AuthenticationSchemeOptions, ModuleTestAuthentication>("module-test", _ => { });
-            builder.Services.AddAuthorization();
+            builder.Services.AddAuthorization(options => AuthenticationServiceRegistration.AddWorkspacePolicies(options, (_, _) => true));
+            JointDeploymentAcceptance.AddNativeObservationFixture(builder.Services);
             modules.ConfigureServices(builder, context);
             await using var app = builder.Build();
             app.UseServerProblemMapping(); app.UseAuthentication(); app.UseAuthorization();
@@ -49,8 +50,10 @@ internal static class FirewallResidencyChecks
             var coordinator = app.Services.GetRequiredService<ModuleResidencyCoordinator>();
             var address = app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.Single();
             using var client = new HttpClient { BaseAddress = new Uri(address) };
-            const string statusRoute = "/api/v1.0/firewall/status";
-            check((await client.GetAsync(statusRoute)).StatusCode == HttpStatusCode.Unauthorized && transport.Calls == 0
+            const string policyRoute = FirewallApiRoutes.Policy;
+            check((await client.GetAsync("/api/v1.0/firewall/status")).StatusCode == HttpStatusCode.NotFound,
+                "retired status route is absent");
+            check((await client.GetAsync(policyRoute)).StatusCode == HttpStatusCode.Unauthorized && transport.Calls == 0
                 && coordinator.Describe(RelaxKonOS.Server.Startup.ServerModules.FirewallId)!.Generation == 0,
                 "unauthenticated firewall request does not load its facade or call the Helper");
             client.DefaultRequestHeaders.Add("test-user", ModuleTestAuthentication.Admin);
@@ -58,27 +61,27 @@ internal static class FirewallResidencyChecks
             check(facts.Single(module => module.Id == RelaxKonOS.Server.Startup.ServerModules.FirewallId).Residency is { State: "dormant", Releasable: true }
                 && transport.Calls == 0, "firewall inventory reports the dormant object boundary without waking it");
             mode.Allowed = false;
-            check((await client.GetAsync(statusRoute)).StatusCode == HttpStatusCode.Forbidden && transport.Calls == 0
+            check((await client.GetAsync(policyRoute)).StatusCode == HttpStatusCode.Forbidden && transport.Calls == 0
                 && coordinator.Describe(RelaxKonOS.Server.Startup.ServerModules.FirewallId)!.Generation == 0,
                 "deployment feature denial precedes firewall runtime loading");
             mode.Allowed = true;
             var denied = await client.PutAsJsonAsync("/api/v1.0/firewall/enabled", new { enabled = true });
             check(denied.StatusCode == HttpStatusCode.NotFound && transport.Calls == 0 && coordinator.Describe(RelaxKonOS.Server.Startup.ServerModules.FirewallId)!.Generation == 0,
                 "the retired unreviewed firewall route cannot wake the module or call Helper");
-            var status = await client.GetFromJsonAsync<FirewallStatusDto>(statusRoute, RelaxKonOsJsonOptions.Default);
-            check(status is { IsAvailable: true, IsEnabled: true } && transport.Calls == 1
+            var policy = await client.GetFromJsonAsync<FirewallPolicyObservation>(policyRoute, RelaxKonOsJsonOptions.Default);
+            check(policy is { Summary.Outcome: ObservationOutcome.Complete, Revision: not null } && transport.Calls == FirewallTransport.ReadCalls
                 && coordinator.Describe(RelaxKonOS.Server.Startup.ServerModules.FirewallId) is { State: ModuleResidencyState.Active, ActiveLeases: 0 },
-                "authorized firewall read wakes the real platform facade and returns its fully materialized status");
+                "authorized firewall read wakes the real platform facade and returns its fully materialized policy");
             var generation = coordinator.Describe(RelaxKonOS.Server.Startup.ServerModules.FirewallId)!.Generation;
             check(await coordinator.TrySleepAsync(RelaxKonOS.Server.Startup.ServerModules.FirewallId, CancellationToken.None) is null
                 && !transport.Disposed && coordinator.Describe(RelaxKonOS.Server.Startup.ServerModules.FirewallId)!.State == ModuleResidencyState.Dormant,
                 "firewall object release leaves the Core Helper transport and external firewall untouched");
-            await client.GetAsync(statusRoute);
-            check(coordinator.Describe(RelaxKonOS.Server.Startup.ServerModules.FirewallId)!.Generation > generation && transport.Calls == 2,
+            await client.GetAsync(policyRoute);
+            check(coordinator.Describe(RelaxKonOS.Server.Startup.ServerModules.FirewallId)!.Generation > generation && transport.Calls == FirewallTransport.ReadCalls * 2,
                 "the next firewall request creates a new facade generation and executes the read once");
             elevations.Allowed = true;
             using var retired = await client.PutAsJsonAsync("/api/v1.0/firewall/defaults", new { incomingPolicy = "allow", outgoingPolicy = "allow" });
-            check(retired.StatusCode == HttpStatusCode.NotFound && transport.Calls == 2,
+            check(retired.StatusCode == HttpStatusCode.NotFound && transport.Calls == FirewallTransport.ReadCalls * 2,
                 "even an elevated request cannot bypass the policy review");
             transport.Pending = new(TaskCreationOptions.RunContinuationsAsynchronously);
             using var cancelled = new CancellationTokenSource();
@@ -118,6 +121,7 @@ internal static class FirewallResidencyChecks
 
     internal sealed class FirewallTransport : IPrivilegedOperationTransport, IDisposable
     {
+        internal static int ReadCalls => OperatingSystem.IsLinux() ? 4 : 2;
         internal int Calls;
         internal bool Disposed;
         internal PrivilegedOperationRequest? Last;
@@ -127,9 +131,15 @@ internal static class FirewallResidencyChecks
         {
             Calls++; Last = request;
             if (Pending is { } pending) { Entered.TrySetResult(); await pending.Task.WaitAsync(cancellationToken); }
-            var output = request.Operation == PrivilegedOperationKind.FirewallWindowsStatus
-                ? JsonSerializer.SerializeToUtf8Bytes(new FirewallStatusDto(true, true, "windows-defender", null, "deny", "allow"))
-                : Encoding.UTF8.GetBytes("Status: active\nDefault: deny (incoming), allow (outgoing)\n");
+            var output = request.Operation switch
+            {
+                PrivilegedOperationKind.FirewallObserveWindowsRules => JsonSerializer.SerializeToUtf8Bytes(
+                    new WindowsFirewallSnapshot([new("domain", 1, 4, 2, 1, 1, []), new("private", 1, 4, 2, 1, 1, []),
+                        new("public", 1, 4, 2, 1, 1, [])], [], WindowsFilterSources.All)),
+                PrivilegedOperationKind.FirewallUfwStatus => Encoding.UTF8.GetBytes(request.FirewallNumberedStatus == true
+                    ? "Status: active\n" : "Status: active\nDefault: deny (incoming), allow (outgoing)\n"),
+                _ => throw new InvalidOperationException("Unexpected firewall operation")
+            };
             return new(true, OutputBase64: Convert.ToBase64String(output));
         }
         public void Dispose() => Disposed = true;
