@@ -95,25 +95,9 @@ public static partial class PrivilegedOperationExecutor
             return DockerFailure(PrivilegedProblemCode.InvalidRequest);
         if (request!.StopActivationSocket != (action == PrivilegedServiceAction.Stop))
             return DockerFailure(PrivilegedProblemCode.InvalidRequest);
-        var command = action switch
-        {
-            PrivilegedServiceAction.Start => "start",
-            PrivilegedServiceAction.Stop => "stop",
-            _ => "restart",
-        };
-        // Unlike installation this changes no enablement or unit-file state, so the host's boot
-        // policy stays exactly as the administrator left it. Check the active init runtime before
-        // using systemctl: its binary alone is often present in a container or WSL distribution
-        // where PID 1 is not systemd.
-        if (Directory.Exists(SystemdRuntimeDirectory) && File.Exists(SystemctlPath))
-            return await ApplyDockerSystemdAsync(command);
-        if (File.Exists(OpenRcServicePath))
-            return await RunFixedCommandAsync(OpenRcServicePath, [DockerServiceName, command], TimeSpan.FromSeconds(120), "docker OpenRC service action failed");
-        if (File.Exists(DockerInitScriptPath))
-            return await RunFixedCommandAsync(DockerInitScriptPath, [command], TimeSpan.FromSeconds(120), "docker init script action failed");
-        if (File.Exists(ServicePath))
-            return await RunFixedCommandAsync(ServicePath, [DockerServiceName, command], TimeSpan.FromSeconds(120), "docker service action failed");
-        return DockerFailure(PrivilegedProblemCode.UnsupportedOperation);
+        if (request.ExpectedRevision is not { Length: 64 } || !request.ExpectedRevision.All(char.IsAsciiHexDigitLower))
+            return DockerFailure(PrivilegedProblemCode.InvalidRequest);
+        return await DockerLifecycleAsync(request);
     }
 
     // Docker Desktop ignores daemon.json proxies, but a native Linux daemon reads its proxy from

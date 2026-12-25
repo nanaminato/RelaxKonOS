@@ -255,6 +255,7 @@ public enum PrivilegedOperationKind
     NginxPublishSite,
     NginxSiteReceipt,
     SmbPublishLinuxDescription,
+    DockerEngineServiceObservation,
 }
 
 /// <summary>
@@ -660,7 +661,8 @@ public sealed record PrivilegedOperationResult(
     [property: JsonPropertyName("mihomoProbeExit")] MihomoProbeExitWitness? MihomoProbeExit = null,
     [property: JsonPropertyName("mihomoProbeHost")] MihomoProbeHostIdentity? MihomoProbeHost = null,
     [property: JsonPropertyName("frpcService")] FrpcServiceReceipt? FrpcService = null,
-    [property: JsonPropertyName("frpcPublicationReceipt")] FrpcServicePublicationReceipt? FrpcPublicationReceipt = null);
+    [property: JsonPropertyName("frpcPublicationReceipt")] FrpcServicePublicationReceipt? FrpcPublicationReceipt = null,
+    [property: JsonPropertyName("dockerDaemon")] DockerDaemonObservation? DockerDaemon = null);
 
 /// <summary>Root-owned terminal evidence for a fixed Nginx reload.</summary>
 public sealed record NginxNativeReloadReceipt(Guid OperationId, [property: JsonRequired] bool Succeeded);
@@ -680,4 +682,10 @@ public sealed record LinuxSystemProxyReceipt(Guid OperationId,
 
 public sealed record DockerDaemonCommand(
     [property: JsonRequired] PrivilegedServiceAction Action,
-    [property: JsonRequired] bool StopActivationSocket);
+    [property: JsonRequired] bool StopActivationSocket,
+    [property: JsonRequired] string ExpectedRevision);
+
+public sealed record DockerDaemonObservation(
+    [property: JsonRequired] bool Running,
+    [property: JsonRequired] bool ActivationSocket,
+    [property: JsonRequired] string Revision);

@@ -39,7 +39,7 @@ public sealed class DockerEngineHostController(IPrivilegedOperationTransport tra
     }
 
     /// <summary>
-    /// The unit name is a Helper constant, so the request carries only the action. The Helper does
+    /// The unit name is a Helper constant, so the request carries only the action and the observed revision. The Helper does
     /// not enable or disable the unit, which leaves the host's boot policy untouched.
     /// </summary>
     private async Task<DockerEngineHostCommandResult> ApplyLinuxAsync(DockerEngineAction action, CancellationToken cancellationToken)
@@ -51,10 +51,15 @@ public sealed class DockerEngineHostController(IPrivilegedOperationTransport tra
             DockerEngineAction.Restart => PrivilegedServiceAction.Restart,
             _ => throw new ArgumentOutOfRangeException(nameof(action)),
         };
-        var result = await transport.ExecuteAsync(
-            new PrivilegedOperationRequest(PrivilegedOperationKind.DockerEngineServiceAction, DockerServiceAction: new(requested, action == DockerEngineAction.Stop)),
-            cancellationToken);
-        if (result.Success) return new DockerEngineHostCommandResult(true, string.Empty);
+        var result = await transport.ExecuteAsync(new(PrivilegedOperationKind.DockerEngineServiceObservation), cancellationToken);
+        if (result.Success && result.DockerDaemon is { Revision.Length: 64 } facts)
+        {
+            result = await transport.ExecuteAsync(new(PrivilegedOperationKind.DockerEngineServiceAction,
+                DockerServiceAction: new(requested, action == DockerEngineAction.Stop, facts.Revision)), cancellationToken);
+            if (result.Success && result.DockerDaemon is { Revision.Length: 64 } after &&
+                after.Revision != facts.Revision && after.Running == (action != DockerEngineAction.Stop))
+                return new(true, string.Empty);
+        }
         logger.LogWarning("Docker engine service action failed. ProblemCode={ProblemCode}", result.ProblemCode);
         return new DockerEngineHostCommandResult(false, result.ProblemCode switch
         {

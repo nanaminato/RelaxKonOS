@@ -439,6 +439,7 @@ public static partial class PrivilegedOperationExecutor
                 PrivilegedOperationKind.GitPackageInstall => await InstallGitPackageAsync(),
                 PrivilegedOperationKind.DockerEngineInstall => await InstallDockerEngineAsync(),
                 PrivilegedOperationKind.DockerEngineConfigureProxy => await ConfigureDockerEngineProxyAsync(request.DockerProxy),
+                PrivilegedOperationKind.DockerEngineServiceObservation => await DockerLifecycleAsync(null),
                 PrivilegedOperationKind.DockerEngineServiceAction => await ApplyDockerEngineServiceActionAsync(request.DockerServiceAction),
                 PrivilegedOperationKind.FirewallUfwStatus => request == new PrivilegedOperationRequest(request.Operation,
                     OperationId: request.OperationId, Correlation: request.Correlation, Version: request.Version,

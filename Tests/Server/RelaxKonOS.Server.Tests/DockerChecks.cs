@@ -101,6 +101,15 @@ internal static async Task<T> CaptureAsync<T>(Func<Task> action, string message)
 
 internal static async Task VerifyDockerEngineControlAsync(string root)
 {
+    var expected = new DockerDaemonCommand(PrivilegedServiceAction.Stop, true, new string('a', 64));
+    var command = JsonSerializer.Serialize(expected);
+    TestAssert.Assert(JsonSerializer.Deserialize<DockerDaemonCommand>(command) == expected,
+        "Helper command lost its service-instance revision.");
+    await CaptureAsync<JsonException>(() => Task.FromResult(JsonSerializer.Deserialize<DockerDaemonCommand>(
+        """{"Action":1,"StopActivationSocket":true}""")), "Helper accepted an action without a service revision.");
+    var observation = new PrivilegedOperationResult(true, DockerDaemon: new(true, true, expected.ExpectedRevision));
+    TestAssert.Assert(JsonSerializer.Deserialize<PrivilegedOperationResult>(JsonSerializer.Serialize(observation))?.DockerDaemon
+        == observation.DockerDaemon, "Helper observation lost its revision or activation state.");
     const string socketFailure = "failed to connect to the docker API at unix:///var/run/docker.sock; check if the path is correct and if the daemon is running: dial unix /var/run/docker.sock: connect: ";
     TestAssert.Assert(DockerCliEngineService.LocalSocketUnavailable(socketFailure + "no such file or directory\n")
         && DockerCliEngineService.LocalSocketUnavailable(socketFailure + "connection refused")

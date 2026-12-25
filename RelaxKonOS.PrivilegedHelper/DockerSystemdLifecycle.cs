@@ -1,4 +1,7 @@
+using System.Diagnostics;
 using System.Globalization;
+using System.Security.Cryptography;
+using System.Text.Json;
 using System.Text;
 using RelaxKonOS.Protocol.Privileged;
 
@@ -10,39 +13,95 @@ public static partial class PrivilegedOperationExecutor
     private static readonly SemaphoreSlim DockerLifecycleGate = new(1, 1);
 
     private sealed record DockerUnitIdentity(string Service, string? Socket);
-    private sealed record DockerInvocation(DockerUnitIdentity Units, int Pid, Guid Invocation, bool SocketActive);
-
-    private static async Task<PrivilegedOperationResult> ApplyDockerSystemdAsync(string command)
+    private sealed record DockerInvocation(DockerUnitIdentity Units, int Pid, string Instance, bool SocketActive, string State)
     {
+        internal DockerDaemonObservation Observation()
+        {
+            var boot = Guid.ParseExact(File.ReadAllText("/proc/sys/kernel/random/boot_id").Trim(), "D");
+            var bytes = JsonSerializer.SerializeToUtf8Bytes(new { boot, Units, Pid, Instance, SocketActive, State });
+            return new(Pid != 0, SocketActive, Convert.ToHexStringLower(SHA256.HashData(bytes)));
+        }
+    }
+
+    // Observation must not open the Docker socket. A status read could itself wake a stopped daemon.
+    private static async Task<PrivilegedOperationResult> DockerLifecycleAsync(DockerDaemonCommand? request)
+    {
+        if (!OperatingSystem.IsLinux()) return DockerFailure(PrivilegedProblemCode.UnsupportedOperation);
         if (!await DockerLifecycleGate.WaitAsync(0)) return DockerFailure(PrivilegedProblemCode.ResourceNotAllowed);
         try
         {
-            var before = await ObserveDockerInvocationAsync();
-            if (before == null || (before.Pid == 0) != (command == "start"))
-                return DockerFailure(PrivilegedProblemCode.ResourceNotAllowed);
+            var systemd = Directory.Exists(SystemdRuntimeDirectory);
+            var executable = systemd ? SystemctlPath : File.Exists(OpenRcServicePath) ? OpenRcServicePath :
+                File.Exists(DockerInitScriptPath) ? DockerInitScriptPath : ServicePath;
+            if (!File.Exists(executable)) return DockerFailure(PrivilegedProblemCode.UnsupportedOperation);
+            async Task<DockerInvocation?> Observe() => systemd
+                ? await ObserveDockerInvocationAsync() : ObserveDockerInit(executable);
 
-            // A status read opens the Docker socket. Leaving its activation unit listening
-            // would immediately undo a confirmed stop. Never change enablement or unit files.
-            string[] args = command == "stop" && before.SocketActive
-                ? ["stop", DockerServiceUnit, DockerSocketUnit] : [command, DockerServiceUnit];
-            var result = await RunFixedCommandAsync(SystemctlPath, args, TimeSpan.FromSeconds(120),
-                "docker systemd service action failed");
+            var before = await Observe();
+            if (before == null) return DockerFailure(PrivilegedProblemCode.ResourceNotAllowed);
+            var facts = before.Observation();
+            if (request == null) return new(true, DockerDaemon: facts);
+            if (facts.Revision != request.ExpectedRevision || facts.Running == (request.Action == PrivilegedServiceAction.Start))
+                return DockerFailure(PrivilegedProblemCode.PlanChanged);
+            var command = request.Action switch
+            {
+                PrivilegedServiceAction.Start => "start",
+                PrivilegedServiceAction.Stop => "stop",
+                PrivilegedServiceAction.Restart => "restart",
+                _ => throw new InvalidDataException()
+            };
+
+            // Stop the dedicated activation socket with the service. Never change enablement.
+            string[] args = executable switch
+            {
+                SystemctlPath when command == "stop" && before.SocketActive => ["stop", DockerServiceUnit, DockerSocketUnit],
+                SystemctlPath => [command, DockerServiceUnit],
+                DockerInitScriptPath => [command],
+                _ => [DockerServiceName, command]
+            };
+            var result = await RunFixedCommandAsync(executable, args, TimeSpan.FromSeconds(120),
+                "docker service action failed");
             if (!result.Success) return result;
 
-            var after = await ObserveDockerInvocationAsync();
+            var after = await Observe();
             if (after == null || before.Units != after.Units ||
                 (command == "stop" ? after.Pid != 0 || after.SocketActive :
-                    after.Pid == 0 || after.Invocation == before.Invocation ||
+                    after.Pid == 0 || after.Instance == before.Instance ||
                     (after.Units.Socket != null && !after.SocketActive)))
                 return DockerFailure(PrivilegedProblemCode.InternalError);
-            return result;
+            return new(true, DockerDaemon: after.Observation());
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException
-            or FormatException or System.ComponentModel.Win32Exception)
+            or FormatException or InvalidOperationException or System.ComponentModel.Win32Exception)
         {
             return DockerFailure(PrivilegedProblemCode.InternalError);
         }
         finally { DockerLifecycleGate.Release(); }
+    }
+
+    private static DockerInvocation? ObserveDockerInit(string executable)
+    {
+        // A missing PID file alone does not prove the daemon has stopped.
+        const string pidFile = "/run/docker.pid";
+        var processes = Process.GetProcessesByName("dockerd");
+        try
+        {
+            var identity = new DockerUnitIdentity(executable, null);
+            if (processes.Length == 0 && !File.Exists(pidFile) && !File.Exists("/run/docker.sock"))
+                return new(identity, 0, "", false, "");
+            if (processes.Length != 1 || !File.Exists(pidFile)) return null;
+            var process = processes[0];
+            var pid = process.Id;
+            if (pid <= 1 || new FileInfo(pidFile).LinkTarget != null ||
+                File.ReadAllText(pidFile).Trim() != pid.ToString(CultureInfo.InvariantCulture) ||
+                new FileInfo($"/proc/{pid}/exe").LinkTarget is not ("/usr/bin/dockerd" or "/usr/sbin/dockerd"))
+                return null;
+            return new(identity, pid, process.StartTime.ToUniversalTime().Ticks.ToString(CultureInfo.InvariantCulture), false, "");
+        }
+        finally
+        {
+            foreach (var process in processes) process.Dispose();
+        }
     }
 
     private static async Task<DockerInvocation?> ObserveDockerInvocationAsync()
@@ -66,6 +125,7 @@ public static partial class PrivilegedOperationExecutor
         if (service["TriggeredBy"] != (required ? DockerSocketUnit : "")) return null;
         string? socketId = null;
         var listening = false;
+        var socketState = "";
         if (required)
         {
             var socket = await ReadDockerUnitAsync(DockerSocketUnit, "ActiveState,SubState,Triggers,Listen,Accept");
@@ -75,8 +135,10 @@ public static partial class PrivilegedOperationExecutor
             if (!listening && (active || socket["ActiveState"] != "inactive" || socket["SubState"] != "dead"))
                 return null;
             socketId = UnitIdentity(socket);
+            socketState = socket["StateChangeTimestampMonotonic"];
         }
-        return new(new(UnitIdentity(service), socketId), pid, invocation, listening);
+        return new(new(UnitIdentity(service), socketId), pid, invocation.ToString("N"), listening,
+            $"{service["StateChangeTimestampMonotonic"]}:{socketState}");
 
         static string UnitIdentity(Dictionary<string, string> fields) =>
             string.Join('\n', fields["FragmentPath"], fields["DropInPaths"], fields["UnitFileState"]);
@@ -84,7 +146,7 @@ public static partial class PrivilegedOperationExecutor
 
     private static async Task<Dictionary<string, string>> ReadDockerUnitAsync(string unit, string properties)
     {
-        var keys = "Id,LoadState,FragmentPath,DropInPaths,UnitFileState,NeedDaemonReload,Job," + properties;
+        var keys = "Id,LoadState,FragmentPath,DropInPaths,UnitFileState,NeedDaemonReload,Job,StateChangeTimestampMonotonic," + properties;
         var result = await RunFixedCommandWithOutputAsync(SystemctlPath,
             ["show", "--all", "--property=" + keys, unit], "docker systemd observation failed");
         if (!result.Success || string.IsNullOrEmpty(result.OutputBase64)) throw new InvalidDataException();
