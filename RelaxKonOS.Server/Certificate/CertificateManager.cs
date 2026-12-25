@@ -202,7 +202,7 @@ internal sealed class CertificateManager(ICertificateStore certificates, IAcmeSe
             var baseline = recordKey is null ? null : await operations.ReadRenewalBaselineAsync(current, ct);
             var material = await acme.IssueAsync(AcmeAccountAccess.ExistingOnly, certificateId, existing.Domains, existing.ChallengeType, existing.KeyAlgorithm, existing.ContactEmail,
                 ct, recordOrder, recordChallenge, recordKey is null ? null : key => recordKey(key, baseline));
-            await certificates.SaveAsync(material with { LastRenewalAt = DateTimeOffset.UtcNow }, ct);
+            await certificates.SaveAsync(material with { CreatedAt = current.CreatedAt, LastRenewalAt = DateTimeOffset.UtcNow }, ct);
             await renewalInfo.MarkReplacedAsync(oldMaterial, existing.ContactEmail, ct);
             var replacementRecord = await certificates.GetAsync(certificateId, ct);
             if (replacementRecord is null) return ("certificate.material_unavailable", null);

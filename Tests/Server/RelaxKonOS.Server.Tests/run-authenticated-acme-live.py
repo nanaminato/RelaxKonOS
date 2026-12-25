@@ -384,6 +384,15 @@ def run(root, server, tests, mode):
                 assert fingerprint(original_tls) == fingerprints[0].replace(":", "")
                 fingerprints[0] = renewed
                 print(f"PASS KESTREL TLS RENEWAL: {renewal['operationId']}; original connection and independent SNI survived", flush=True)
+        key = secrets.token_bytes(32)
+        backups = {identifier: key_command("export", identifier, key, 0) for identifier in (known_id, unknown_id)}
+
+        def reject_key_repair(identifier, status):
+            target = root / "material" / identifier / "nginx-private.key"
+            target.unlink(missing_ok=True)
+            key_command("restore-nginx", identifier, key + backups[identifier], status)
+            assert not target.exists()
+
         with sqlite3.connect(database) as connection:
             connection.execute("""
                 CREATE TRIGGER hold_revocation_cleanup BEFORE DELETE ON certificate_deployment_records
@@ -423,6 +432,7 @@ def run(root, server, tests, mode):
             assert native.read_text().splitlines() == ["200"]
             stop(active)
 
+        reject_key_repair(known_id, 78)
         with process([server], "revocation-blocked") as blocked:
             wait_for(blocked, healthy, "revocation-blocked")
             token = login()
@@ -455,6 +465,10 @@ def run(root, server, tests, mode):
             assert native.read_text().splitlines() == ["200"]
             print(f"PASS ACME REVOCATION CONFIRMED RECOVERY: {operation}; one CA dispatch, original local cleanup", flush=True)
 
+        reject_key_repair(known_id, 66)
+        with process([server], "revocation-loss") as recovered:
+            wait_for(recovered, healthy, "revocation-loss")
+            token = login()
             fault.write_text("lose-revocation")
             lost = request(unknown + "/revoke", token, {"confirmed": True}, "unknown-revoke", 202)
             unknown_operation = lost["operationId"]
@@ -464,6 +478,8 @@ def run(root, server, tests, mode):
             assert native.read_text().splitlines() == ["200", "200"]
             stop(recovered)
 
+        reject_key_repair(unknown_id, 78)
+        print("PASS key repair denied during cleanup, after verified revocation and after lost CA response", flush=True)
         with process([server], "revocation-unknown") as restarted:
             wait_for(restarted, healthy, "revocation-unknown")
             token = login()
@@ -699,6 +715,8 @@ def run(root, server, tests, mode):
                 once("disabled", "certificate.renewal_not_enabled")
                 assert not schedule.exists()
                 env["Modules__Certificates__Enabled"] = "true"
+                folder = root / "material" / original["certificateId"]
+                created = json.loads((folder / "current.json").read_bytes())["createdAt"]
                 backup = verify_key_recovery(original["certificateId"], recovery_key)
                 once("offline", "certificate.renewal_scan_completed")
                 assert not healthy()
@@ -716,11 +734,15 @@ def run(root, server, tests, mode):
                     assert receipt["certificateId"] == original["certificateId"]
                     assert request(certificate, token)["fingerprintSha256"] != fingerprint
                     assert schedule.read_bytes() == persisted
-                folder = root / "material" / original["certificateId"]
-                new_key = folder / "versions" / json.loads((folder / "current.json").read_bytes())["version"] / "private.key"
+                updated = json.loads((folder / "current.json").read_bytes())
+                assert updated["createdAt"] == created and updated["lastRenewalAt"] != created
+                replacement = key_command("export", original["certificateId"], recovery_key, 0)
+                new_key = folder / "versions" / updated["version"] / "private.key"
                 new_key.unlink()
                 key_command("restore-version", original["certificateId"], recovery_key + backup, 66)
                 assert not new_key.exists()
+                key_command("restore-version", original["certificateId"], recovery_key + replacement, 0)
+                assert new_key.read_bytes() == (folder / "nginx-private.key").read_bytes()
                 print("PASS offline renewal: busy, disabled, single slot, private CA, receipt and new leaf after restart", flush=True)
                 return
             if mode == "ari-fallback":
