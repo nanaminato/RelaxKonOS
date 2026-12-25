@@ -1,0 +1,63 @@
+using System.Formats.Tar;
+using System.Security.Cryptography;
+using System.Text.Json;
+using RelaxKonOS.Server.Docker;
+
+internal static class DockerImportChecks
+{
+    internal static void Run()
+    {
+        static string Id(byte[] value) => "sha256:" + Convert.ToHexStringLower(SHA256.HashData(value));
+        byte[] layer = new byte[10240];
+        var config = JsonSerializer.SerializeToUtf8Bytes(new
+        {
+            os = "linux", architecture = "amd64", config = new { Env = new[] { "KEY=hidden" } },
+            rootfs = new { type = "layers", diff_ids = new[] { Id(layer) } }
+        });
+        var image = Id(config);
+        string Archive(string mode, byte[] settings)
+        {
+            using var tar = new MemoryStream();
+            using (var writer = new TarWriter(tar, TarEntryFormat.Ustar, leaveOpen: true))
+            {
+                void Add(string name, byte[] bytes)
+                {
+                    using var input = new MemoryStream(bytes);
+                    writer.WriteEntry(new UstarTarEntry(TarEntryType.RegularFile, name) { DataStream = input });
+                }
+                var item = new { Config = "settings", RepoTags = new[] { "business:latest" }, Layers = new[] { "layer" } };
+                Add("manifest.json", JsonSerializer.SerializeToUtf8Bytes(mode == "multiple" ? new[] { item, item } : [item]));
+                Add("settings", settings);
+                Add("layer", mode == "tampered" ? new byte[4096] : layer);
+                Add("index.json", "unreviewed"u8.ToArray());
+                if (mode == "duplicate") Add("settings", settings);
+                if (mode == "path") Add("../escape", []);
+                if (mode == "link") writer.WriteEntry(new UstarTarEntry(TarEntryType.SymbolicLink, "other") { LinkName = "layer" });
+            }
+            return Convert.ToBase64String(tar.ToArray());
+        }
+        var original = Archive("ok", config);
+        var result = DockerImportArchive.Read(image, original) ?? throw new Exception("valid image refused");
+        TestAssert.Assert(result.LayerCount == 1 && result.ImageId == image &&
+            result.Digest == Id(Convert.FromBase64String(original)) &&
+            DockerImportArchive.Read(image, Convert.ToBase64String(result.Payload)) != null,
+            "Canonical image was not bound to its original digest, config and layers");
+        using var reader = new TarReader(new MemoryStream(result.Payload));
+        TestAssert.Assert(reader.GetNextEntry()?.Name == "layer-0.tar" && reader.GetNextEntry()?.Name == "config.json",
+            "Unexpected canonical image paths");
+        var manifest = reader.GetNextEntry()!;
+        using var doc = JsonDocument.Parse(manifest.DataStream!);
+        TestAssert.Assert(manifest.Name == "manifest.json" && doc.RootElement[0].GetProperty("RepoTags").GetArrayLength() == 0 &&
+            reader.GetNextEntry() == null, "Archive retained a caller tag or alternate manifest");
+        foreach (var mode in new[] { "path", "link", "multiple", "duplicate", "tampered" })
+            TestAssert.Assert(DockerImportArchive.Read(image, Archive(mode, config)) == null, "Accepted " + mode);
+        TestAssert.Assert(DockerImportArchive.Read(Id(layer), original) == null &&
+            DockerImportArchive.Read(image, original[..^8]) == null &&
+            DockerImportArchive.Read(image, "malformed!") == null, "Accepted incomplete or foreign image");
+        var owned = Encoding.UTF8.GetBytes(Encoding.UTF8.GetString(config).Replace("\"Env\":",
+            "\"Labels\":{\"com.docker.compose.project\":\"owned\"},\"Env\":"));
+        try { DockerImportArchive.Read(Id(owned), Archive("ok", owned)); throw new Exception("Imported managed labels"); }
+        catch (DockerReadException e) when (e.ProblemCode == DockerApplicationResourcePolicy.ManagedResource) { }
+        Console.WriteLine("PASS Docker import archive binds config and layers, discards all tags and alternate metadata.");
+    }
+}

@@ -121,6 +121,7 @@ internal static class DockerResourceChecks
         VerifyVolumes();
         VerifyImageRemoval();
         DockerCreationChecks.Run();
+        DockerImportChecks.Run();
         await DockerPullChecks.RunAsync();
         var id = new string('a', 64);
         var beforeRename = new ContainerSnapshot(id, "first", "running", "started", "revision");
