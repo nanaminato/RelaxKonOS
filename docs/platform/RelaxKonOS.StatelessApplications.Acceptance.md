@@ -1323,3 +1323,18 @@ Ubuntu 26.04 LTS x64 普通用户运行 [LinuxUser 验收脚本](../../Tests/Dep
 | 业务恢复 | 未提供外部恢复密钥的系统版按预期拒绝订阅及部署描述恢复，未下载订阅。未验证跨机成功恢复。 |
 
 Windows 侧使用 Ubuntu 实际 LAN 地址直连 5000，先核对 SSH 主机密钥与已有会话一致，未使用端口映射。匿名 GET `/api/v1.0/server/host-operating-system` 返回 200 且仅有 kind=ubuntu。server/capabilities、auth/me、docker/inventory 和 webservers/native 返回 401。外部访问 /healthz 与 /ready 返回 404，符合 [回环限制](../../RelaxKonOS.Server/Endpoints/HealthEndpoints.cs)，宿主回环 /healthz 返回 200。该直连验证没有传递登录凭据。回收本轮临时工具、脚本和测试归档后复查当前链接为 181 版，Core 仍为 PID 282790。
+
+### 182 版 Windows 系统版分步卸载和晚到事务
+
+Windows 11 Home 虚拟机，系统版本 10.0.26300，PowerShell 7。Windows x64 Server 包 `0.3.0-dev.stateless182`，SHA-256 为 `8beec2b0d32995392f52cbc2e3733a969e78d6e3b163541aa9c6cd26a2e82020`。本次变更涉及 Server 维护命令和引导脚本，需要完整发行包。解压前在虚拟机核对摘要，使用 [WindowsStatelessAcceptance.ps1](../../Tests/Deployment/WindowsStatelessAcceptance.ps1) 指向完整解包目录，传入 `-Mode windowsSystem -ExerciseLatePurgeRefusal -ExerciseCleanupRetry -ConfirmMachineChanges`。脚本检测到既有实例会退出。11 项检查通过，包括六服务健康、Guardian 自动拉起 Core、未决操作和代理归属在停服前阻断。
+
+| 本次卸载的计划号 | 完成步数 | 观察结果 |
+| --- | ---: | --- |
+| `uplan-aef1f1f0ba2247b6ada1fc8ac7d5a1a4` | 5 | 移除 Guardian 和平台程序，保留数据。重装后安装 ID、JWT、审计身份和到期凭据审计密钥连续。 |
+| `uplan-76621f01bc894ae3bb3b722e70c38bf8` | 5 | 在程序已移除、写回安装记录时注入模块启动标记。第六步按预期拒绝，平台数据目标返回 `uninstall.system_purge_drift`。安装记录显示已卸载，标记与业务哨兵均在。只移除注入标记后，原身份重装通过。 |
+| `uplan-481603a42b384120b7aea2c6d29183af` | 6 | 混合组件选择被拒后，撤销模拟的 Mihomo 归属冲突，显式选择该组件重试。独立组件回执仅有该项，五步完成并保存在清空范围外。平台清空后重装使用全新身份。 |
+| `uplan-90397b4e4f8849b3b8081d35a238cf51` | 4 | 保留 Guardian 和平台数据，只移除平台程序。原进程和配置摘要跨重装保持一致。 |
+| `uplan-d47b4b4f9e2846deb1ee8e66ffb1fb29` | 5 | 保留 Guardian，移除平台程序和平台数据。原 Guardian 进程接回新平台身份，监护授权重新建立。 |
+| `uplan-973ce796c5ff4e84a3fb80bda2d75e5b` | 6 | 最终移除含 Guardian 的测试实例，独立文件未变。复查服务、进程、程序和数据根、组件回执测试目录和临时协调器均已清理。 |
+
+每份回执前三步分别为停写、修订复核和独立性检查。故障注入使用 PowerShell 断点，生产路径没有测试开关。测试未移除真实第三方 Mihomo 实例，未模拟断电。完整流程使用 PowerShell 7，Windows PowerShell 5.1 另测两类回执和发布包预检。两种 PowerShell 均通过组件及平台回执合计 18 项篡改拒绝测试。Server 的 P5、存储、清空账本和客户端四模式预览检查通过。
