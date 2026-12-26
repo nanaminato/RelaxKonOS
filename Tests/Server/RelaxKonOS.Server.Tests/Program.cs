@@ -967,6 +967,11 @@ if (args.Contains("--managed-outbound-proxy-only"))
     finally { Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools(); Directory.Delete(proxyRoot, recursive: true); }
     return;
 }
+if (args is ["--subscription-device-review", var reviewServer, var reviewDevice])
+{
+    await SubscriptionRecoveryChecks.RunDeviceAsync(reviewServer, reviewDevice);
+    return;
+}
 if (args is ["--subscription-recovery-only"])
 {
     await SubscriptionRecoveryChecks.RunAsync();

@@ -11,6 +11,8 @@ param(
     [string]$Runner = 'androidx.test.runner.AndroidJUnitRunner',
     [string]$AdbPath = 'adb',
     [switch]$IsolatedReview,
+    [ValidatePattern('^[a-f0-9-]{36},[0-9]{4,5},[0-9]{4,5},[a-f0-9]{32},[0-9.]{7,15}$')]
+    [string]$SubscriptionReview,
     [switch]$ShowSoftwareKeyboard
 )
 
@@ -40,7 +42,14 @@ try {
     if (!$IsolatedReview -and $Classes.Contains('app.relaxkonos.mobile.testing.DescriptorPickerReviewTest')) {
         throw 'Run the document picker in the isolated application.'
     }
-    & $AdbPath -s $Device shell am instrument -w -r -e class $Classes `
+    $extras = @()
+    if ($SubscriptionReview) {
+        if (!$IsolatedReview -or $Classes -cne 'app.relaxkonos.mobile.testing.DescriptorPickerReviewTest#proxyRequiresFreshSourceBeforeRestore') {
+            throw 'Subscription endpoints require the isolated subscription picker test.'
+        }
+        $extras = @('-e', 'subscriptionReview', $SubscriptionReview)
+    }
+    & $AdbPath -s $Device shell am instrument -w -r -e class $Classes @extras `
         "$package.test/$Runner" 2>&1 | ForEach-Object {
         $line = "$_"
         $lines.Add($line)

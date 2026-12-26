@@ -221,8 +221,18 @@ class DescriptorPickerReviewTest {
 
     @Test fun proxyRequiresFreshSourceBeforeRestore() {
         val restores = AtomicInteger()
-        val source = "https://review.invalid/new-feed"
-        val row = ProxySubscription(id, "Review", UUID.randomUUID().toString(), false, null)
+        val review = InstrumentationRegistry.getArguments().getString("subscriptionReview")?.split(',')?.also {
+            require(it.size == 5 && UUID.fromString(it[0]).toString() == it[0])
+            require(it[1].toInt() in 1024..65535 && it[2].toInt() in 1024..65535 && it[1] != it[2])
+            require(it[3].matches(Regex("[0-9a-f]{32}")))
+            val octets = it[4].split('.').map(String::toInt)
+            require(octets.size == 4 && octets.all { part -> part in 0..255 } && octets.joinToString(".") == it[4])
+            require(octets[0] == 10 || octets[0] == 172 && octets[1] in 16..31 ||
+                octets[0] == 192 && octets[1] == 168)
+        }
+        val source = if (review == null) "https://review.invalid/new-feed" else "https://feed.example.test/device"
+        val row = ProxySubscription(review?.first() ?: id, "Review", UUID.randomUUID().toString(), false, null)
+        val exported = java.util.concurrent.atomic.AtomicReference(bytes)
         val gateway = object : RelaxKonGateway by container.gateway {
             override suspend fun login(serverUrl: String, identifier: String, password: CharArray) = signedIn()
             override suspend fun proxyOverview(serverUrl: String, accessToken: String) = ApiResult.Success(
@@ -241,12 +251,24 @@ class DescriptorPickerReviewTest {
                 ApiResult.Success(null)
             override suspend fun backupProxySubscription(serverUrl: String, accessToken: String, id: String): ApiResult<ByteArray> {
                 assertEquals(row.id, id)
-                return ApiResult.Success(bytes.copyOf())
+                if (review == null) return ApiResult.Success(bytes.copyOf())
+                val result = container.gateway.backupProxySubscription(
+                    "http://${review[4]}:${review[1]}", "review-${review[3]}", id)
+                if (result is ApiResult.Success) exported.set(result.value.copyOf())
+                return result
             }
             override suspend fun restoreProxySubscription(serverUrl: String, accessToken: String, request: SubscriptionRestore): ApiResult<ProxySubscription> {
-                assertArrayEquals(SubscriptionRestore(bytes, source).body().toByteArray(), request.body().toByteArray())
-                restores.incrementAndGet()
-                return ApiResult.Success(row.copy(id = UUID.randomUUID().toString()))
+                assertArrayEquals(SubscriptionRestore(exported.get(), source).body().toByteArray(), request.body().toByteArray())
+                val result = if (review == null) ApiResult.Success(row.copy(id = UUID.randomUUID().toString()))
+                    else container.gateway.restoreProxySubscription(
+                        "http://${review[4]}:${review[2]}", "review-${review[3]}", request)
+                if (result is ApiResult.Success) {
+                    assertNotEquals(row.id, result.value.id)
+                    assertFalse(result.value.active)
+                    assertNull(result.value.lastUpdatedAtMillis)
+                    restores.incrementAndGet()
+                }
+                return result
             }
         }
         val session = session(gateway)
@@ -288,7 +310,7 @@ class DescriptorPickerReviewTest {
             })
             rule.waitUntil(5_000) { !model.state.busy }
             assertFalse(model.state.uncertain)
-        } finally { local.clean(bytes) }
+        } finally { local.clean(exported.get()) }
     }
 
     private fun exercise(fileName: String, restores: AtomicInteger, saveLabel: Int, restoreLabel: Int,

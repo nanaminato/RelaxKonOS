@@ -1,0 +1,56 @@
+# Requires the isolated process-review APKs and the matching Debug server tests.
+[CmdletBinding()]
+param(
+    [Parameter(Mandatory)][string]$Device,
+    [Parameter(Mandatory)][ipaddress]$ServerAddress,
+    [string]$AdbPath = 'adb'
+)
+
+$ErrorActionPreference = 'Stop'
+function Invoke-DeviceAdb {
+    param([string[]]$AdbArguments)
+    $output = @(& $AdbPath -s $Device @AdbArguments 2>&1)
+    if ($LASTEXITCODE) { throw 'ADB command failed.' }
+    ($output -join [Environment]::NewLine).Trim()
+}
+if ((Invoke-DeviceAdb @('shell','am','get-current-user')) -ne '0') {
+    throw 'Select the test device owner profile.'
+}
+$binary = Resolve-Path (Join-Path $PSScriptRoot '../../../Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.dll')
+$fixture = [Diagnostics.Process]::new()
+$fixture.StartInfo = [Diagnostics.ProcessStartInfo]::new('dotnet')
+$fixture.StartInfo.UseShellExecute = $false
+$fixture.StartInfo.CreateNoWindow = $true
+$fixture.StartInfo.RedirectStandardInput = $true
+$fixture.StartInfo.RedirectStandardOutput = $true
+$fixture.StartInfo.ArgumentList.Add($binary.Path)
+$fixture.StartInfo.ArgumentList.Add('--subscription-device-review')
+$wifi = Invoke-DeviceAdb @('shell','ip','-4','-o','addr','show','wlan0')
+$addresses = [regex]::Matches($wifi, ' inet ([0-9.]+)/')
+if ($addresses.Count -ne 1) { throw 'Expected one Wi-Fi IPv4 address.' }
+$fixture.StartInfo.ArgumentList.Add($ServerAddress.ToString())
+$fixture.StartInfo.ArgumentList.Add($addresses[0].Groups[1].Value)
+$started = $false
+try {
+    $started = $fixture.Start()
+    if (!$started) { throw 'Could not start the subscription fixture.' }
+    $ready = $fixture.StandardOutput.ReadLineAsync().WaitAsync([TimeSpan]::FromSeconds(30)).GetAwaiter().GetResult()
+    if ($ready -cnotmatch '^READY ([a-f0-9-]{36}) ([0-9]+) ([0-9]+) ([0-9a-f]{32})$') {
+        throw 'Unexpected subscription fixture startup.'
+    }
+    $id, $source, $target, $review = $Matches[1], $Matches[2], $Matches[3], $Matches[4]
+    $case = 'app.relaxkonos.mobile.testing.DescriptorPickerReviewTest#proxyRequiresFreshSourceBeforeRestore'
+    $route = @($id, $source, $target, $review, $ServerAddress.ToString()) -join ','
+    & "$PSScriptRoot/Run-Instrumentation.ps1" -Device $Device -AdbPath $AdbPath -Classes $case -ExpectedTests 1 -IsolatedReview -SubscriptionReview $route
+    $fixture.StandardInput.WriteLine('DONE')
+    if (!$fixture.WaitForExit(20000) -or $fixture.ExitCode -ne 0) { throw 'Server verification failed.' }
+    $result = $fixture.StandardOutput.ReadToEnd().Trim()
+    if ($result -cnotmatch '^PASS device subscription recovery ') { throw 'Missing recovery result.' }
+    Write-Host $result
+} finally {
+    if ($started -and !$fixture.HasExited) {
+        $fixture.StandardInput.Close()
+        if (!$fixture.WaitForExit(10000)) { $fixture.Kill() }
+    }
+    $fixture.Dispose()
+}

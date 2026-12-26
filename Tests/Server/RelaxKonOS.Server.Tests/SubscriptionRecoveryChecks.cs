@@ -12,8 +12,25 @@ using RelaxKonOS.Server.Stateless;
 
 internal static class SubscriptionRecoveryChecks
 {
-    internal static async Task RunAsync()
+    internal static Task RunAsync() => RunAsync(null, null);
+
+    internal static Task RunDeviceAsync(string server, string device)
     {
+        static IPAddress PrivateAddress(string value)
+        {
+            var ip = IPAddress.Parse(value);
+            if (ip.ToString() != value || ip.GetAddressBytes() is not
+                ([10, _, _, _] or [172, >= 16 and <= 31, _, _] or [192, 168, _, _]))
+                throw new ArgumentException("Use a private LAN IPv4 address.");
+            return ip;
+        }
+        if (server == device) throw new ArgumentException("Expected a separate Android device.");
+        return RunAsync(PrivateAddress(server), PrivateAddress(device));
+    }
+
+    private static async Task RunAsync(IPAddress? listen, IPAddress? peer)
+    {
+        var deviceReview = peer != null;
         var allowed = Enumerable.Range(0, 4).Select(_ => Guid.NewGuid()).ToArray();
         Check(SubscriptionSchedule.Parse(JsonSerializer.SerializeToUtf8Bytes(allowed)).SequenceEqual(allowed),
             "grant ordering");
@@ -33,6 +50,9 @@ internal static class SubscriptionRecoveryChecks
         var host = Guid.NewGuid().ToString("D");
         var subject = Guid.NewGuid();
         var key = RandomNumberGenerator.GetBytes(32);
+        var reviewId = Guid.NewGuid().ToString("N");
+        var exports = 0;
+        var imports = 0;
         const string binding = "BusinessRecovery:Subjects:Linux:10001:";
         const string source = "https://feed.example.test/private?token=secret-original";
         const string renewed = "https://feed.example.test/new?token=secret-renewed";
@@ -48,6 +68,32 @@ internal static class SubscriptionRecoveryChecks
                 var subscriptions = original.Services.GetRequiredService<IProxySubscriptionRepository>();
                 var profile = await profiles.UpsertAsync(null, "Draft", MihomoEngine.Id, null, default);
                 before = await subscriptions.CreateAsync("Feed", profile.Id, source, ProxySubscriptionDownloadRoute.SystemProxy, default);
+                if (deviceReview)
+                {
+                    await using var destination = await StartAsync("fresh");
+                    using var originHttp = Client(original);
+                    using var destinationHttp = Client(destination);
+                    var destinationProfiles = destination.Services.GetRequiredService<IProxyProfileRepository>();
+                    var destinationStore = destination.Services.GetRequiredService<IProxySubscriptionRepository>();
+                    var running = await destinationProfiles.UpsertAsync(null, "Active", MihomoEngine.Id, null, default);
+                    await destinationProfiles.SetActiveAsync(running.Id, default);
+                    Console.WriteLine($"READY {before.Id:D} {originHttp.BaseAddress!.Port} {destinationHttp.BaseAddress!.Port} {reviewId}");
+                    using var deadline = new CancellationTokenSource(TimeSpan.FromMinutes(2));
+                    var completion = await Task.Run(Console.ReadLine).WaitAsync(deadline.Token);
+                    if (completion is null) return;
+                    Check(completion == "DONE", "device review interrupted");
+                    await destination.StopAsync();
+                    await original.StopAsync();
+                    var restored = (await destinationStore.ListAsync(default)).Single();
+                    Check(exports == 1 && imports == 1 && restored.Id != before.Id && restored.ProfileId != before.ProfileId
+                        && restored is { Name: "Feed", IsActive: false, LastUpdatedAt: null }
+                        && (await destinationProfiles.GetActiveAsync(default))?.Id == running.Id
+                        && await destinationStore.GetAsync(restored.Id, default) is
+                            { Url: "https://feed.example.test/device", DownloadRoute: ProxySubscriptionDownloadRoute.SystemProxy },
+                        "device restore or activation");
+                    Console.WriteLine("PASS device subscription recovery across separate databases and protection rings.");
+                    return;
+                }
                 using var http = Client(original);
                 var export = ProxyApiRoutes.Subscriptions + $"/{before.Id:D}/backup";
                 using (var denied = await http.PostAsync(export, null))
@@ -130,7 +176,8 @@ internal static class SubscriptionRecoveryChecks
             var directory = root.CreateSubdirectory(name);
             var builder = WebApplication.CreateBuilder(new WebApplicationOptions { ContentRootPath = directory.FullName });
             builder.Logging.ClearProviders();
-            builder.WebHost.UseUrls("http://127.0.0.1:0");
+            builder.WebHost.UseUrls($"http://{listen ?? IPAddress.Loopback}:0");
+            if (deviceReview) builder.WebHost.ConfigureKestrel(options => options.Limits.MaxRequestBodySize = 64 * 1024);
             var user = Guid.NewGuid();
             var users = new InMemoryUserRepository();
             users.Add(new() { Id = user, Username = "fixture", Platform = RelaxKonOS.Protocol.Common.HostPlatformKind.Linux,
@@ -158,6 +205,24 @@ internal static class SubscriptionRecoveryChecks
             builder.Services.AddScoped<ProxySubscriptionRecovery>();
             builder.Services.AddSingleton<ProxyAuditStore>();
             var app = builder.Build();
+            if (deviceReview)
+            {
+                app.Use(async (context, next) =>
+                {
+                    if (!Equals(context.Connection.RemoteIpAddress, peer) ||
+                        context.Request.Headers.Authorization.ToString() != "Bearer review-" + reviewId ||
+                        context.Request.Method != "POST" || context.Request.Headers.ContainsKey("X-Test-Role"))
+                    {
+                        context.Response.StatusCode = 403;
+                        return;
+                    }
+                    context.Response.Headers.Connection = "close";
+                    context.Request.Headers["X-Test-Role"] = "manager";
+                    if (name == "original") Interlocked.Increment(ref exports);
+                    else Interlocked.Increment(ref imports);
+                    await next(context);
+                });
+            }
             app.UseAuthentication();
             app.UseAuthorization();
             app.MapSubscriptionRecoveryEndpoints();
