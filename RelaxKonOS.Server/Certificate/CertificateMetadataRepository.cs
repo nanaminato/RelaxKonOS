@@ -26,9 +26,18 @@ internal sealed class CertificateMetadataRepository
         await using var connection = new SqliteConnection(_connectionString);
         await connection.OpenAsync(cancellationToken);
         await using var command = connection.CreateCommand();
+        PrepareWrite(command, certificate, insertOnly: false);
+        await command.ExecuteNonQueryAsync(cancellationToken);
+    }
+
+    internal static void PrepareWrite(SqliteCommand command, StoredCertificate certificate, bool insertOnly)
+    {
         command.CommandText = """
             INSERT INTO certificate_records (certificate_id, primary_domain, domains_json, challenge_type, key_algorithm, issuer, serial_number, thumbprint, not_before, not_after, current_version, previous_version, status, revision, created_at, updated_at, contact_email, renewal_window_start, renewal_window_end, last_renewal_at, last_renewal_problem_code, kind, fingerprint_sha256)
             VALUES ($id, $domain, $domains, $challenge, $algorithm, $issuer, $serial, $thumbprint, $notBefore, $notAfter, $version, NULL, $status, 1, $created, $updated, $email, $renewalStart, $renewalEnd, $lastRenewalAt, $lastRenewalProblem, $kind, $fingerprint)
+            """;
+        if (!insertOnly) command.CommandText += """
+
             ON CONFLICT(certificate_id) DO UPDATE SET
                 primary_domain=excluded.primary_domain, domains_json=excluded.domains_json, challenge_type=excluded.challenge_type, key_algorithm=excluded.key_algorithm,
                 issuer=excluded.issuer, serial_number=excluded.serial_number, thumbprint=excluded.thumbprint,
@@ -60,7 +69,6 @@ internal sealed class CertificateMetadataRepository
         command.Parameters.AddWithValue("$lastRenewalProblem", (object?)certificate.LastRenewalProblemCode ?? DBNull.Value);
         command.Parameters.AddWithValue("$kind", certificate.Kind.ToString());
         command.Parameters.AddWithValue("$fingerprint", (object?)certificate.FingerprintSha256 ?? DBNull.Value);
-        await command.ExecuteNonQueryAsync(cancellationToken);
     }
 
     public async Task<StoredCertificate?> GetAsync(Guid id, CancellationToken cancellationToken)

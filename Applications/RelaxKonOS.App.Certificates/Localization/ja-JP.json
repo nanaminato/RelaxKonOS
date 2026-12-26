@@ -157,6 +157,7 @@
     "certificates.problem.public_reachability_confirmation_required": "証明書を要求する前に公開到達性を確認してください。",
     "certificates.problem.not_found": "証明書が見つかりません。",
     "certificates.problem.revoked": "失効した証明書は更新できません。",
+    "certificates.problem.imported_unmanaged": "インポート済み証明書の更新または失効については発行者にお問い合わせください。",
     "certificates.problem.self_signed_not_renewable": "自己署名証明書は更新できません。新しい自己署名証明書を作成してください。",
     "certificates.problem.self_signed_not_revocable": "自己署名証明書は認証局が発行していないため失効できません。",
     "certificates.problem.confirmation_required": "続行する前にこの操作を確認してください。",

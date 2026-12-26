@@ -20,6 +20,42 @@ internal sealed partial class FileCertificateStore
     internal async Task<byte[]?> RecoverKeyAsync(Guid host, Guid id, string database, byte[] key,
         ReadOnlyMemory<byte> bundle, bool nginx)
     {
+        var (record, revision, chain, directory) = await ReadActiveMaterialAsync(id, database);
+        var root = CertificateRoot(id);
+        if (nginx && !chain.AsSpan().SequenceEqual(ReadBoundedFile(Path.Combine(root, "nginx-fullchain.pem"), 1048576)))
+            throw new InvalidDataException();
+        var target = nginx ? Path.Combine(root, "nginx-private.key") : Path.Combine(directory, "private.key");
+        var domain = $"certificates/key/{record.Version}/{Convert.ToHexString(SHA256.HashData(chain))}";
+        var hostId = host.ToString("D");
+        byte[] pem;
+        if (bundle.IsEmpty)
+        {
+            if (nginx || File.GetUnixFileMode(target) != KeyMode) throw new InvalidDataException();
+            pem = ReadBoundedFile(target, 16384);
+        }
+        else
+        {
+            if (Path.Exists(target) || new FileInfo(target).LinkTarget != null) throw new InvalidDataException();
+            var envelope = EncryptedBusinessStateVault.Decode(bundle.Span);
+            if (envelope.Manifest?.RevocationWatermark != revision) throw new InvalidDataException();
+            pem = EncryptedBusinessStateVault.Restore<byte[]>(envelope, domain, hostId, id, revision, key).Value
+                ?? throw new InvalidDataException();
+        }
+
+        try
+        {
+            VerifyPair(record, chain, pem);
+            if (bundle.IsEmpty)
+                return EncryptedBusinessStateVault.Encode(EncryptedBusinessStateVault.Export(domain, hostId, id, revision, key, pem));
+            PublishMissingKey(target, pem);
+            return null;
+        }
+        finally { CryptographicOperations.ZeroMemory(pem); }
+    }
+
+    private async Task<(StoredCertificate Record, long Revision, byte[] Chain, string Directory)> ReadActiveMaterialAsync(
+        Guid id, string database)
+    {
         RequireRealDirectory(Path.GetDirectoryName(database)!);
         if (new FileInfo(database) is not { Exists: true, LinkTarget: null }) throw new InvalidDataException();
         using var connection = new SqliteConnection(new SqliteConnectionStringBuilder
@@ -51,35 +87,7 @@ internal sealed partial class FileCertificateStore
             JsonSerializer.Serialize(index, Json) != JsonSerializer.Serialize(record, Json))
             throw new InvalidDataException();
         var chain = ReadBoundedFile(Path.Combine(directory, "fullchain.pem"), 1048576);
-        if (nginx && !chain.AsSpan().SequenceEqual(ReadBoundedFile(Path.Combine(root, "nginx-fullchain.pem"), 1048576)))
-            throw new InvalidDataException();
-        var target = nginx ? Path.Combine(root, "nginx-private.key") : Path.Combine(directory, "private.key");
-        var domain = $"certificates/key/{record.Version}/{Convert.ToHexString(SHA256.HashData(chain))}";
-        var hostId = host.ToString("D");
-        byte[] pem;
-        if (bundle.IsEmpty)
-        {
-            if (nginx || File.GetUnixFileMode(target) != KeyMode) throw new InvalidDataException();
-            pem = ReadBoundedFile(target, 16384);
-        }
-        else
-        {
-            if (Path.Exists(target) || new FileInfo(target).LinkTarget != null) throw new InvalidDataException();
-            var envelope = EncryptedBusinessStateVault.Decode(bundle.Span);
-            if (envelope.Manifest?.RevocationWatermark != revision) throw new InvalidDataException();
-            pem = EncryptedBusinessStateVault.Restore<byte[]>(envelope, domain, hostId, id, revision, key).Value
-                ?? throw new InvalidDataException();
-        }
-
-        try
-        {
-            VerifyPair(record, chain, pem);
-            if (bundle.IsEmpty)
-                return EncryptedBusinessStateVault.Encode(EncryptedBusinessStateVault.Export(domain, hostId, id, revision, key, pem));
-            PublishMissingKey(target, pem);
-            return null;
-        }
-        finally { CryptographicOperations.ZeroMemory(pem); }
+        return (record, revision, chain, directory);
     }
 
     private static void RequireRealDirectory(string path)

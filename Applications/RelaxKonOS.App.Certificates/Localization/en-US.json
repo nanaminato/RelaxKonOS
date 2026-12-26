@@ -157,6 +157,7 @@
     "certificates.problem.public_reachability_confirmation_required": "Confirm public reachability before requesting the certificate.",
     "certificates.problem.not_found": "The certificate could not be found.",
     "certificates.problem.revoked": "A revoked certificate cannot be renewed.",
+    "certificates.problem.imported_unmanaged": "Contact the issuer to renew or revoke an imported certificate.",
     "certificates.problem.self_signed_not_renewable": "Self-signed certificates cannot be renewed; create a new self-signed certificate instead.",
     "certificates.problem.self_signed_not_revocable": "Self-signed certificates are not issued by a certificate authority and cannot be revoked.",
     "certificates.problem.confirmation_required": "Confirm this action before continuing.",
