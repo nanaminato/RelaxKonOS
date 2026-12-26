@@ -182,25 +182,55 @@ class DescriptorPickerReviewTest {
         ServerDescriptor("linux", setOf(ServerCapabilities.PROXY), true),
         AuthTokens("test-access", "test-refresh", null, null), controller = controller, workspaceId = UUID.randomUUID().toString()))
 
+    private fun reviewRoute() =
+        InstrumentationRegistry.getArguments().getString("recoveryReview")?.split(',')?.also {
+            require(it.size == 5 && UUID.fromString(it[0]).toString() == it[0])
+            require(it[1].toInt() in 1024..65535 && it[2].toInt() in 1024..65535 && it[1] != it[2])
+            require(it[3].matches(Regex("[0-9a-f]{32}")))
+            val octets = it[4].split('.').map(String::toInt)
+            require(octets.size == 4 && octets.all { part -> part in 0..255 } && octets.joinToString(".") == it[4])
+            require(octets[0] == 10 || octets[0] == 172 && octets[1] in 16..31 ||
+                octets[0] == 192 && octets[1] == 168)
+        }
+
     @Test fun guardianRequiresSelectionAndStoppedReadback() {
         val restores = AtomicInteger()
-        val row = GuardianWorkload("job", "Job", "Stopped", "Stopped", null, 0, null, 0, "/bin/job", "/tmp", false, "review", null, null)
+        val review = reviewRoute()
+        val exported = java.util.concurrent.atomic.AtomicReference(bytes)
+        val readbacks = AtomicInteger()
+        val row = GuardianWorkload(review?.first() ?: id, "Job", "Stopped", "Stopped", null, 0, null, 0, "/bin/job", "/tmp", false, "review", null, null)
         val gateway = object : RelaxKonGateway by container.gateway {
             override suspend fun login(serverUrl: String, identifier: String, password: CharArray) = signedIn(controller = true)
             override suspend fun guardianStatus(serverUrl: String, accessToken: String) = ApiResult.Success(GuardianStatus(true, true, "", "test"))
-            override suspend fun guardianWorkloads(serverUrl: String, accessToken: String) = ApiResult.Success(listOf(row))
+            override suspend fun guardianWorkloads(serverUrl: String, accessToken: String): ApiResult<List<GuardianWorkload>> {
+                if (review == null || restores.get() == 0) return ApiResult.Success(listOf(row))
+                val result = container.gateway.guardianWorkloads("http://${review[4]}:${review[2]}", "review-${review[3]}")
+                if (result is ApiResult.Success) {
+                    assertEquals(row.id, result.value.single().id)
+                    readbacks.incrementAndGet()
+                }
+                return result
+            }
             override suspend fun guardianLogs(serverUrl: String, accessToken: String, id: String) = ApiResult.Success(emptyList<GuardianLog>())
             override suspend fun guardianDefinition(serverUrl: String, accessToken: String, id: String) =
-                ApiResult.Success(GuardianDefinitionResult(true, "", GuardianDefinition("job", "Job", "/bin/job", emptyList(),
+                ApiResult.Success(GuardianDefinitionResult(true, "", GuardianDefinition(row.id, "Job", "/bin/job", emptyList(),
                     "/tmp", false, 15, 3, null, "review", "uid:1000")))
             override suspend fun guardianBackup(serverUrl: String, accessToken: String, id: String): ApiResult<ByteArray> {
                 assertEquals(row.id, id)
-                return ApiResult.Success(bytes.copyOf())
+                if (review == null) return ApiResult.Success(bytes.copyOf())
+                val result = container.gateway.guardianBackup("http://${review[4]}:${review[1]}", "review-${review[3]}", id)
+                if (result is ApiResult.Success) exported.set(result.value.copyOf())
+                return result
             }
             override suspend fun guardianRestore(serverUrl: String, accessToken: String, data: ByteArray): ApiResult<String> {
-                assertArrayEquals(bytes, data)
-                restores.incrementAndGet()
-                return ApiResult.Success(row.id)
+                assertArrayEquals(exported.get(), data)
+                val result = if (review == null) ApiResult.Success(row.id)
+                    else container.gateway.guardianRestore("http://${review[4]}:${review[2]}", "review-${review[3]}", data)
+                if (result is ApiResult.Success) {
+                    assertEquals(row.id, result.value)
+                    restores.incrementAndGet()
+                }
+                return result
             }
         }
         val session = session(gateway)
@@ -229,20 +259,13 @@ class DescriptorPickerReviewTest {
                 afterSaving = { rule.runOnIdle { model.select(null) } })
             rule.waitUntil(5_000) { !model.state.value.loading }
             assertFalse(model.state.value.error || model.state.value.unknown)
-        } finally { local.clean(bytes) }
+            if (review != null) assertTrue(readbacks.get() > 0)
+        } finally { local.clean(exported.get()) }
     }
 
     @Test fun proxyRequiresFreshSourceBeforeRestore() {
         val restores = AtomicInteger()
-        val review = InstrumentationRegistry.getArguments().getString("subscriptionReview")?.split(',')?.also {
-            require(it.size == 5 && UUID.fromString(it[0]).toString() == it[0])
-            require(it[1].toInt() in 1024..65535 && it[2].toInt() in 1024..65535 && it[1] != it[2])
-            require(it[3].matches(Regex("[0-9a-f]{32}")))
-            val octets = it[4].split('.').map(String::toInt)
-            require(octets.size == 4 && octets.all { part -> part in 0..255 } && octets.joinToString(".") == it[4])
-            require(octets[0] == 10 || octets[0] == 172 && octets[1] in 16..31 ||
-                octets[0] == 192 && octets[1] == 168)
-        }
+        val review = reviewRoute()
         val source = if (review == null) "https://review.invalid/new-feed" else "https://feed.example.test/device"
         val row = ProxySubscription(review?.first() ?: id, "Review", UUID.randomUUID().toString(), false, null)
         val exported = java.util.concurrent.atomic.AtomicReference(bytes)

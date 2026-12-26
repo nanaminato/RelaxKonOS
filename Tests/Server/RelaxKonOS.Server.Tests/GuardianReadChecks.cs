@@ -11,10 +11,9 @@ using RelaxKonOS.App.ProcessGuardian;
 
 public static class GuardianReadChecks
 {
-    public static async Task RunAgentAsync(string executable, string[] desktopArgs)
+    internal static (System.Diagnostics.ProcessStartInfo Start, GuardianAgentOptions Options) AgentStart(
+        string executable, DirectoryInfo root)
     {
-        if (desktopArgs.Length is not (0 or 2)) throw new ArgumentException("Expected a desktop test runner and an official .roapp.");
-        var root = Directory.CreateTempSubdirectory("rk-guardian-agent-");
         var pipe = "rk-guardian-agent-" + Guid.NewGuid().ToString("N");
         var secret = Convert.ToHexString(System.Security.Cryptography.RandomNumberGenerator.GetBytes(32));
         var start = new System.Diagnostics.ProcessStartInfo(Path.GetFullPath(executable))
@@ -31,6 +30,17 @@ public static class GuardianReadChecks
         start.Environment["RELAXKONOS_GUARDIAN_CONFIG"] = Path.Combine(root.FullName, "guardian.json");
         start.Environment.Remove("RELAXKONOS_GUARDIAN_SERVER_SERVICE");
         start.Environment.Remove("RELAXKONOS_GUARDIAN_SERVER_HEALTH_URL");
+        start.CreateNoWindow = true;
+        return (start, new GuardianAgentOptions { PipeName = pipe, SharedSecret = secret });
+    }
+
+    public static async Task RunAgentAsync(string executable, string[] desktopArgs)
+    {
+        if (desktopArgs.Length is not (0 or 2)) throw new ArgumentException("Expected a desktop test runner and an official .roapp.");
+        var root = Directory.CreateTempSubdirectory("rk-guardian-agent-");
+        var (start, options) = AgentStart(executable, root);
+        var pipe = options.PipeName;
+        var secret = options.SharedSecret;
         try
         {
             var workloadName = "Guardian acceptance " + Guid.NewGuid().ToString("N");

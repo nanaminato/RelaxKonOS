@@ -1525,3 +1525,11 @@ Android 的 [Guardian](../../Client/RelaxKonOS.Client.Android/docs/features/Guar
 ### 202 轮平板文件往返与订阅恢复复验
 
 SM-X510 独立验收包按 [设备验证说明](../../Client/RelaxKonOS.Client.Android/docs/development/Verification.md) 执行。首次组合执行卡在 Activity 退出，另有一次找不到下载目录中的测试文件。修正测试清理和精确文件搜索后，部署定义、Guardian、订阅三项组合通过（15.372 秒），网关为模拟实现。另跑订阅直连，平板经局域网访问两套临时服务，JUnit 单项和服务端双库、独立保护密钥、一次导入、保持未激活断言均通过。该项使用测试身份，不覆盖生产登录。
+
+### 203 轮 Guardian 直连密文恢复
+
+SM-X510 通过局域网直连 Windows 上的两个临时 Kestrel 实例，未做端口映射。两套 Agent 使用独立进程、数据目录、管道与 IPC 密钥，目标初始为空。分别生成平台用户 ID，绑定同一 SID、宿主、恢复主体和一次性密钥。使用生产 HTTP 处理器、运行身份校验与 Agent。设备测试身份和源列表由测试提供，不含生产登录、TLS、Windows 服务安装或跨机授权。
+
+- 在仓库根目录构建 Server 测试后运行 `dotnet run --project Tests/Server/RelaxKonOS.Server.Tests --no-build -- --guardian-recovery-review RelaxKonOS.Guardian.Agent/bin/Debug/net10.0/RelaxKonOS.Guardian.Agent.exe`。回环验证缺失测试授权时拒绝，首次恢复成功，重复恢复返回 409。
+- 按 [设备验收说明](../../Client/RelaxKonOS.Client.Android/docs/development/Verification.md) 执行 Guardian 直连，JUnit 单项 6.9 秒，宿主输出 `PASS device guardian recovery`。导出和恢复各一次，文件逐字节相同，生产接口回读并由目标 Agent 复核唯一工作负载、完整定义、停止状态、无 PID、开机禁用、重启次数为零。Agent DLL SHA-256 为 `a62948e0bd510372ff28b6719ac1a6c805efc5babb8186232e2ebacb353c226a`。
+- 同一测试包复验订阅直连 5.248 秒和选择器组合 3 项 17.384 秒，全部通过。部署定义仍缺直连密文恢复证据。

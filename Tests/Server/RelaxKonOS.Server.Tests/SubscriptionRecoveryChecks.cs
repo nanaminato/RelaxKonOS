@@ -47,16 +47,17 @@ internal static class SubscriptionRecoveryChecks
 
     internal static Task RunAsync(bool crossHost = false) => RunAsync(null, null, crossHost);
 
+    internal static IPAddress PrivateAddress(string value)
+    {
+        var ip = IPAddress.Parse(value);
+        if (ip.ToString() != value || ip.GetAddressBytes() is not
+            ([10, _, _, _] or [172, >= 16 and <= 31, _, _] or [192, 168, _, _]))
+            throw new ArgumentException("Use a private LAN IPv4 address.");
+        return ip;
+    }
+
     internal static Task RunDeviceAsync(string server, string device)
     {
-        static IPAddress PrivateAddress(string value)
-        {
-            var ip = IPAddress.Parse(value);
-            if (ip.ToString() != value || ip.GetAddressBytes() is not
-                ([10, _, _, _] or [172, >= 16 and <= 31, _, _] or [192, 168, _, _]))
-                throw new ArgumentException("Use a private LAN IPv4 address.");
-            return ip;
-        }
         if (server == device) throw new ArgumentException("Expected a separate Android device.");
         return RunAsync(PrivateAddress(server), PrivateAddress(device));
     }

@@ -12,7 +12,7 @@ param(
     [string]$AdbPath = 'adb',
     [switch]$IsolatedReview,
     [ValidatePattern('^[a-f0-9-]{36},[0-9]{4,5},[0-9]{4,5},[a-f0-9]{32},[0-9.]{7,15}$')]
-    [string]$SubscriptionReview,
+    [string]$RecoveryReview,
     [switch]$ShowSoftwareKeyboard
 )
 
@@ -43,11 +43,14 @@ try {
         throw 'Run the document picker in the isolated application.'
     }
     $extras = @()
-    if ($SubscriptionReview) {
-        if (!$IsolatedReview -or $Classes -cne 'app.relaxkonos.mobile.testing.DescriptorPickerReviewTest#proxyRequiresFreshSourceBeforeRestore') {
-            throw 'Subscription endpoints require the isolated subscription picker test.'
+    if ($RecoveryReview) {
+        if (!$IsolatedReview -or $Classes -cnotin @(
+            'app.relaxkonos.mobile.testing.DescriptorPickerReviewTest#proxyRequiresFreshSourceBeforeRestore',
+            'app.relaxkonos.mobile.testing.DescriptorPickerReviewTest#guardianRequiresSelectionAndStoppedReadback'
+        )) {
+            throw 'Recovery endpoints require an isolated recovery picker test.'
         }
-        $extras = @('-e', 'subscriptionReview', $SubscriptionReview)
+        $extras = @('-e', 'recoveryReview', $RecoveryReview)
     }
     & $AdbPath -s $Device shell am instrument -w -r -e class $Classes @extras `
         "$package.test/$Runner" 2>&1 | ForEach-Object {
