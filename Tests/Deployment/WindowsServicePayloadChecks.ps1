@@ -109,8 +109,22 @@ foreach ($bad in @($null, '', 'http://ca.test/', 'https://user@ca.test/', 'https
     Reject { New-OfflineWorkerSettings 'C:\Data\server' $policy } 'Unsafe CA accepted.'
 }
 $policy.Certificate.DirectoryUrl = $copied.DirectoryUrl
+$removeAst = [Management.Automation.Language.Parser]::ParseInput($uninstallText, [ref]$tokens, [ref]$errors)
+Check ($errors.Count -eq 0) 'Uninstaller syntax.'
+$retain = $removeAst.Find({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and
+    $n.Name -eq 'New-RetainedHostIdentity' }, $true)
+. ([scriptblock]::Create($retain.Extent.Text))
+$retained = New-RetainedHostIdentity $policy 'windowsSystem'
+$reinstalled = New-OfflineWorkerSettings 'C:\Data\server' ($retained | ConvertTo-Json -Depth 4 | ConvertFrom-Json)
+Check ($retained.Certificate.Count -eq 6 -and ($retained | ConvertTo-Json -Depth 4) -notmatch 'private|StorageRoot' -and
+    $reinstalled.Certificate.DirectoryUrl -ceq $policy.Certificate.DirectoryUrl -and
+    $reinstalled.Certificate.VersionRetentionCount -eq 4) 'Retained CA policy changed.'
+Check (!(New-RetainedHostIdentity $policy 'windowsUser').Certificate) 'Personal install inherited system renewal policy.'
 $policy.Certificate | Add-Member NoteProperty DirectoryRootDer 'not-a-certificate'
 Reject { New-OfflineWorkerSettings 'C:\Data\server' $policy } 'Invalid CA certificate accepted.'
+Check ((New-RetainedHostIdentity $policy 'windowsSystem').Certificate.DirectoryRootDer -eq 'not-a-certificate') 'CA missing on reactivation.'
+$policy.Certificate.DirectoryRootDer = @{ Secret = 'private' }
+Reject { New-RetainedHostIdentity $policy 'windowsSystem' } 'Nested CA policy retained.'
 $policy.Certificate.PSObject.Properties.Remove('DirectoryRootDer')
 $policy.Certificate.RenewalFallbackDays = $false
 Reject { New-OfflineWorkerSettings 'C:\Data\server' $policy } 'Invalid renewal schedule accepted.'

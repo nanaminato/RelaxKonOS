@@ -155,7 +155,7 @@ internal static class UninstallImpactChecks
         {
             Target = target with { Mode = ServerInstallMode.WindowsUser }, Mode = ServerInstallMode.WindowsUser,
             LauncherHash = "9394CF7CB01D0815DF4DE73F3DC643C6FED0BDE289E83644C4B68FCD997C8B0A",
-            EngineHash = "2EE1A54C89EA9FD89604F041044C0C1F7C01C93C0EA135F73F1C8989F17C88EE",
+            EngineHash = "61E994FDEE6FBE4F6FFEC789DCC1844CC0D99CD9612E374A336AC3CF8E75BD0B",
             Roots = [Root(RootRole.Data, "C:/Data"), Root(RootRole.Program, "C:/App")],
             Resources = [Ref(ResourceKind.PlatformDatabase, "c:/data/server/file")],
             PersonalIdentityMatches = Finding.Present, MihomoRemnants = Finding.Absent, Junction = LinkState.Expected

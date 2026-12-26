@@ -306,6 +306,29 @@ function Assert-PurgePaths {
         }
     }
 }
+# Keep only settings needed to reopen the same installation and renew its certificates.
+# The installer reconstructs owned storage paths and validates the CA before starting SCM.
+function New-RetainedHostIdentity($Settings, [string] $InstallMode) {
+    $identity = @{ Jwt = @{ Secret = $Settings.Jwt.Secret }
+        Observability = @{ InstanceId = $Settings.Observability.InstanceId; AuditHmacKey = $Settings.Observability.AuditHmacKey } }
+    if ($InstallMode -eq 'windowsSystem' -and $null -ne $Settings.Certificate) {
+        $policy = $Settings.Certificate
+        if ($policy -isnot [pscustomobject]) { throw 'Cannot retain an ambiguous certificate policy.' }
+        $identity.Certificate = @{}
+        foreach ($key in @('DirectoryUrl','DirectoryRootDer','ChallengeRoot','RenewalFallbackDays',
+                'RenewalRetryMaxAttempts','RenewalRetryBaseDelayMinutes','VersionRetentionCount')) {
+            if ($policy.PSObject.Properties[$key]) {
+                $value = $policy.$key
+                if ($value -isnot [string] -and $value -isnot [int] -and $value -isnot [long]) {
+                    throw 'Cannot retain an ambiguous certificate setting.'
+                }
+                $identity.Certificate[$key] = $value
+            }
+        }
+    }
+    return $identity
+}
+
 function Assert-PurgeSafety {
     if (-not $RemoveData) { return }
     Assert-PurgePaths
@@ -521,8 +544,7 @@ if ($hasOwnedPayload -and ($NonInteractive -or $PSCmdlet.ShouldProcess($InstallR
             }
             if ($LASTEXITCODE -ne 0) { throw 'Could not protect retained deployment settings.' }
             $settings = [IO.File]::ReadAllText($hostConfiguration) | ConvertFrom-Json
-            $identity = @{ Jwt = @{ Secret = $settings.Jwt.Secret }
-                Observability = @{ InstanceId = $settings.Observability.InstanceId; AuditHmacKey = $settings.Observability.AuditHmacKey } }
+            $identity = New-RetainedHostIdentity $settings $Mode
             [IO.File]::WriteAllText((Join-Path $retainedDeployment 'appsettings.host.json'), ($identity | ConvertTo-Json -Depth 4), [Text.UTF8Encoding]::new($false))
         }
     }
