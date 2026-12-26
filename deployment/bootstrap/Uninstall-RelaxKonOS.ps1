@@ -112,6 +112,20 @@ namespace RelaxKonOS {
             uint disposition, uint flags, IntPtr template);
         [DllImport("kernel32.dll", SetLastError=true)]
         static extern bool GetFileInformationByHandle(SafeFileHandle file, [Out] uint[] info);
+        [DllImport("kernel32.dll", CharSet=CharSet.Unicode, SetLastError=true, ExactSpelling=true)]
+        static extern uint GetFinalPathNameByHandleW(SafeFileHandle file, System.Text.StringBuilder path,
+            uint size, uint flags);
+        public static string PhysicalPath(string path) {
+            using (var h = CreateFileW(path, 0x80, 7, IntPtr.Zero, 3, 0x02000000, IntPtr.Zero)) {
+                var buffer = new System.Text.StringBuilder(32768);
+                var info = new uint[13];
+                if (h.IsInvalid || !GetFileInformationByHandle(h, info) || (info[0] & 0x10) == 0)
+                    throw new IOException("Cannot open local directory.");
+                uint count = GetFinalPathNameByHandleW(h, buffer, (uint)buffer.Capacity, 1); // VOLUME_NAME_GUID
+                if (count == 0 || count >= buffer.Capacity) throw new IOException("Unresolved volume path.");
+                return buffer.ToString();
+            }
+        }
         public static string Stamp(string path) {
             using (var h = CreateFileW(path, 0x80, 7, IntPtr.Zero, 3, 0x02200000, IntPtr.Zero)) {
                 var info = new uint[13];
@@ -375,6 +389,59 @@ if ($Mode -eq 'windowsSystem' -and 'smb' -in $selectedComponents) {
 if ($RemoveData -and (Test-Path -LiteralPath $DataRoot) -and -not $state) {
     throw "Refusing to remove data without an install-state.json file: $DataRoot"
 }
+# Native references are independent of RelaxKonOS ownership. Even a hidden, external
+# share can be damaged by deleting programs or data. Never remove or modify a share.
+function Get-SharedFolderPaths {
+    # Persistent shares may survive a stopped LanmanServer. Read only their folder values.
+    $key = [Microsoft.Win32.Registry]::LocalMachine.OpenSubKey('SYSTEM\CurrentControlSet\Services\LanmanServer\Shares')
+    if ($key) {
+        try {
+            foreach ($name in $key.GetValueNames()) {
+                if ($key.GetValueKind($name) -ne 'MultiString') { throw 'Unexpected share metadata.' }
+                $values = @($key.GetValue($name) | Where-Object { $_ -match '^Path=' })
+                if ($values.Count -ne 1) { throw 'Unresolved share folder.' }
+                $values[0].Substring(5)
+            }
+        } finally { $key.Dispose() }
+    }
+    $service = Get-Service -Name LanmanServer -ErrorAction Stop
+    if ($service.Status -eq 'Stopped') { return }
+    if ($service.Status -ne 'Running') { throw 'Unstable SMB service.' }
+    foreach ($share in Get-CimInstance -ClassName Win32_Share -Property Name,Path,Type -ErrorAction Stop) {
+        if ($null -eq $share.Type -or !$share.Name) { throw 'Incomplete native share.' }
+        if (([long]$share.Type -band 65535) -ne 0) { continue }
+        # The built-in drive administration share would otherwise cover the whole volume.
+        if ([long]$share.Type -eq 2147483648 -and $share.Name -match '^[A-Za-z]\$$' -and
+            $share.Path -eq ($share.Name.Substring(0,1) + ':\')) { continue }
+        if (!$share.Path) { throw 'No native share path.' }
+        $share.Path
+    }
+    $service.Refresh()
+    if ($service.Status -ne 'Running') { throw 'Unstable SMB service.' }
+}
+function Assert-SharedFoldersDetached([string[]] $Roots) {
+    if ($Mode -ne 'windowsSystem') { return }
+    try {
+        $targets = @($Roots | ForEach-Object { [RelaxKonOS.UninstallDirectory]::PhysicalPath($_).TrimEnd('\') + '\' })
+        $logical = @($Roots | ForEach-Object { [IO.Path]::GetFullPath($_).TrimEnd('\') + '\' })
+        foreach ($folder in @(Get-SharedFolderPaths)) {
+            if ($folder -notmatch '^[A-Za-z]:\\' -or $folder.Substring(2).Contains(':')) { throw 'Nonlocal share.' }
+            $path = [IO.Path]::GetFullPath($folder).TrimEnd('\') + '\'
+            $resolved = [RelaxKonOS.UninstallDirectory]::PhysicalPath($folder).TrimEnd('\') + '\'
+            for ($index = 0; $index -lt $targets.Count; $index++) {
+                if ($path.StartsWith($logical[$index], [StringComparison]::OrdinalIgnoreCase) -or
+                    $logical[$index].StartsWith($path, [StringComparison]::OrdinalIgnoreCase) -or
+                    $resolved.StartsWith($targets[$index], [StringComparison]::OrdinalIgnoreCase) -or
+                    $targets[$index].StartsWith($resolved, [StringComparison]::OrdinalIgnoreCase)) {
+                    throw 'deployment.smb_path_in_use'
+                }
+            }
+        }
+    } catch {
+        if ($_.Exception.Message -ceq 'deployment.smb_path_in_use') { throw }
+        throw 'deployment.smb_references_unknown'
+    }
+}
 function Assert-PurgePaths {
     foreach ($base in @($DataRoot, (Join-Path $DataRoot 'server'))) {
         $attributes = [IO.File]::GetAttributes($base)
@@ -579,6 +646,7 @@ if (-not $NonInteractive) {
 }
 $evidence = @{ Data = $initialData }
 function Get-RemovalRevision {
+    Assert-SharedFoldersDetached $removalRoots
     Assert-Registrations
     $stamp = Get-InstallationStamp
     if ($stamp -cne $initialInstallation -or (Get-DataStamp) -cne $initialData) { throw 'Installation changed.' }
@@ -651,8 +719,10 @@ function Assert-RemovalScope([string] $Step) {
     if ((Get-DataStamp) -cne $evidence.Data) { throw 'Platform data identity changed.' }
     if ($Step -eq 'data') {
         if (-not $RemoveData) { throw 'Data removal not selected.' }
+        Assert-SharedFoldersDetached @($DataRoot)
         Assert-PurgePaths
     } else {
+        Assert-SharedFoldersDetached $removalRoots
         if ((Get-InstallationStamp) -cne $initialInstallation) { throw 'Platform files changed.' }
         if ($RemoveData) { Assert-PurgePaths }
     }

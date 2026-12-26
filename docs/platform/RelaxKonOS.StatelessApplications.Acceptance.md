@@ -187,7 +187,7 @@ Linux x64 `0.3.0-dev.stateless31`，SHA-256 `46b88420fb9625e1c1f890cae8cfacb03fc
 | B | Docker | 系统版 HTTP 清单为完整，2 个容器、3 个镜像、4 个网络、0 个卷与 CLI 一致，隔离 Compose 渲染通过。LinuxUser 403。07 已通过受审发布及 Core 重启回执查询。17 通过草稿改版与旧路由退役。45 通过四种项目操作及容器原地重启后的失效检查。51 至 55 通过设备接管、独立容器七项操作、重名拒绝、派发中断和引擎确认恢复。56 通过网络完整 ID 核验和私有引擎资源归属检查。58–59 已验证网络删除和创建，64 验证独立卷创建与删除，65 验证镜像删除和中断后同标签替换。83 验证按标签和摘要拉取及中断回查。84 验证仓库缺少清单或镜像层时的拒绝与重新评审。95 验证独立容器创建，99–100 验证无标签镜像导入、导出与恢复，105 验证旧构建路由退役。118 在私有 systemd 验证引擎启停、重启和非专属套接字拒绝。桌面清单、弹窗、回查和取消通过。Android 概览与镜像归档通过合成 HTTP 或本地夹具校验，未在平板上验证实际清单及外部项目选源 |
 | B | Firewall | LinuxUser 403。系统版 08 原生读取和旧直写路由退役通过。42 版私有 UFW 已验外部重排失效、同条件异动作拒绝、合成管理连接断开及外部恢复。79 版已退役独立状态读取。80 版已拒绝 12 个旧 Helper 指令，97–98 验证回执查询和无执行器时的拒绝，产品条件执行器和自动恢复待验 |
 | B | Tailscale | 23 版 LinuxSystem 已切换原生状态契约，本机和 2 个对端与 CLI 一致。Windows 独立进程的真实管道读取通过。30 版已切换生产评审，31 版移除旧模块方法并修复回执重开，在 Ubuntu 验证缺独立控制台拒绝与旧请求退役。真实写入和挑战待验 |
-| B | FileServices | 系统版 SMB 服务未运行、445 未监听，共享观察为 unavailable，不能判为零共享。39–40 版另在私有 systemd 下通过外部共享备注发布、回执恢复、重载失败补偿和 SMB3 实际读写核对。185 版在相同隔离方式下通过授权读写切换、实际 SMB3 传输及失败补偿。91 版拒绝显式移除 SMB。Windows 11 另通过一次性 Helper 外部备注、共享创建和 ACL 切换实测。服务模式、删除与任意共享路径保留待验 |
+| B | FileServices | 系统版 SMB 服务未运行、445 未监听，共享观察为 unavailable，不能判为零共享。39–40 版另在私有 systemd 下通过外部共享备注发布、回执恢复、重载失败补偿和 SMB3 实际读写核对。185 版在相同隔离方式下通过授权读写切换、实际 SMB3 传输及失败补偿。91 版拒绝显式移除 SMB。Windows 11 另通过一次性 Helper 外部备注、共享创建和 ACL 切换实测。Windows 系统版另验证了删除范围重叠拒绝与无关共享保留。登录后的服务管道、共享删除和 Linux 共享路径检查待验 |
 | B | WebServers | 35 版 LinuxSystem 已通过 PAM 与 Helper 原生配置读取。私有 systemd 验证未登记站点、越界链接拒绝、外部编辑与重载前后实际流量。37 版通过限定域名发布、重复提交与中断回查。38 版验证旧站点路由退役、受管发布与漂移保护。184 版已测回环端口在线切换与失败恢复 |
 | B | Databases | 系统版 PostgreSQL 未发现实例，MySQL 发现一个运行中的原生实例，缺凭据未测连接。结果与 systemd 一致。28 版已在隔离的 PostgreSQL 18.7 实例验证停服自动备份、独立恢复、行和权限对照。112 版在同宿主第二个干净容器恢复数据和授权，跨机恢复待验 |
 | B | Squid | Ubuntu [隔离解析与真实流量](../../Tests/Server/run-squid-isolated-linux.sh) 200、403、407。LinuxUser 未登录 401，登录后 403。隔离进程重载、补偿和两处中断已验。34 版真实 PAM、Helper、systemd 重载、密钥缺失与三种回执重开通过。断电恢复待验 |
@@ -1394,3 +1394,13 @@ Windows 11 家庭版，在与[外部备注](#windows-外部共享备注)相同�
 | 190 复验 | 生产注册编译通过。运行两个脚本模式，创建、错误证明拒绝、两次授权变更、备注修改恢复、目录证据和探针检查均通过。用不同的本机 UNC 地址验证读文件、拒绝写、允许写入并核对内容、恢复只读后拒绝写。两次结束均无测试共享和目录残留。 |
 
 [访问测试](../../Tests/Server/RelaxKonOS.Server.Tests/WindowsShareAccessLiveChecks.cs)使用实际创建回执构造内存中的归属记录并调用生产发布器和一次性 Helper。本机 `--file-services-only`、`--smb-samples-only` 分别验证应用层的提权、台账和审计路径以及原生样本。尚未在已安装的 Windows 系统版、个人版或 Windows Server 上通过完整登录和服务管道复验，不据此认定跨机访问、断电回滚或卸载清理已通过。真实用户有效访问的生产回执仍为 configurationOnly。
+
+## Windows 系统版共享路径与卸载
+
+在 Windows 11 家庭版隔离虚拟机部署完整 `0.3.0-dev.stateless191` win-x64 Server 包，SHA-256 为 `683b306126227aacc638aad73b40baa12604505db10f4a5832f48aca747b1cf1`。此次需要验证 Core 注册、Helper 契约和系统服务身份，使用干净安装。仅绑定 IPv4 回环，六项服务运行。监听进程与 Core 服务 PID 一致，Core 未使用 LocalSystem，Helper 以 LocalSystem 运行。健康检查通过。匿名请求列表、能力、待核对操作、创建上下文、属性预览与提交、权限预览与提交均返回 401。按 ID 的 PUT 和 DELETE 返回 404，旧 POST shares 返回 405。未使用系统账号登录，不据此判定已验证认证后的服务管道。
+
+本轮在安装后单独更新[卸载脚本](../../deployment/bootstrap/Uninstall-RelaxKonOS.ps1)，实测文件 SHA-256 为 `9a4ed077f0321d7c249ed6e2bbe142a0b81f1aa9b639a0ba3b6093d9c503aac9`。该变更不在上述 191 ZIP 内。运行 [WindowsShareRemovalLiveChecks.ps1](../../Tests/Deployment/WindowsShareRemovalLiveChecks.ps1)，指定该文件、当前安装 ID、`-ConfirmIsolatedMachine` 和 `-PurgeTestInstall`。仅可对可清空的独立测试安装使用。
+
+- 分别在程序和数据根下创建唯一临时子目录、探针和仅向测试账号开放读取的隐藏共享。保留卸载与清空卸载均返回 `deployment.smb_path_in_use`。六个服务 PID 和文件内容未变化。两次重复运行通过。
+- 将独立共享放在两个根之外，收到卸载回执，六项服务、程序和数据目录均已移除。共享目录、描述符和通过 UNC 读出的探针均保持不变。脚本最后清理该临时共享并复查，普通共享为零。
+- [路径测试](../../Tests/Deployment/WindowsShareRemovalChecks.ps1)在 Windows PowerShell 和 PowerShell 7 验证上下级、同名、目录联接、无关路径、不可读来源和个人版跳过。部署载荷 109 项、Guardian 交接、组件选择、运行时保留和启动器一致性检查通过。未经实测的场景包括停服期间新增共享、硬链接、个人版共享保护与显式 SMB 组件移除。
