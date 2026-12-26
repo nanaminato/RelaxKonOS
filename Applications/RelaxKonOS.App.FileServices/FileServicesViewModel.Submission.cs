@@ -103,12 +103,15 @@ public sealed partial class FileServicesViewModel
     }
 
     private bool CanSubmitPatch() => ConfirmPatchAsync != null && CanManage && _shareObservation != null &&
-        PatchIntent() is { Patch: { } patch } && (_shareObservation.Summary.Outcome == ObservationOutcome.Complete ||
-            ShareReviewCoverage.CoversSambaDescription(_shareObservation.Summary) &&
-            PermissionTarget()?.Resource.ProviderId == "samba.disk" && patch is { Description.Length: > 0, ReadOnly: null }) &&
+        PatchIntent() is { Patch: { } patch } && PermissionTarget() is { } target &&
         _patchPreview is { Blockers.Count: 0, Apply.Availability: ActionAvailability.RequiresConfirmation,
             Apply.ReasonCode: "host_elevation", ReloadRequired: not null } review &&
-        review.ExpiresAtUtc > DateTimeOffset.UtcNow;
+        review.ExpiresAtUtc > DateTimeOffset.UtcNow &&
+        (_shareObservation.Summary.Outcome == ObservationOutcome.Complete ||
+            ShareReviewCoverage.CoversSambaDiskProperties(_shareObservation.Summary) &&
+            target.Resource.ProviderId == "samba.disk") &&
+        (patch.ReadOnly == null || patch.Description == null && review.ReloadRequired == true &&
+            target.Resource is { ProviderId: "samba.disk", Value.DiskFlags: { Available: true, GuestAllowed: false } });
 
     private static DetachedPatch Detach(FileShareItem item, SharePropertyPatch patch)
     {

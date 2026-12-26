@@ -16,7 +16,7 @@ internal interface ISambaPatchHost
     Task<bool> HealthyAsync(SambaServiceEntry expected);
 }
 
-internal sealed class SambaPatchTransaction(ISambaPatchHost host)
+internal sealed class SambaPatchTransaction(ISambaPatchHost host, Func<bool> authorized)
 {
     // A rename changes both inode and ctime. Bind the actual post-switch identity only after
     // validation, reload (if necessary) and the final comparison against this transaction's file.
@@ -40,7 +40,7 @@ internal sealed class SambaPatchTransaction(ISambaPatchHost host)
             if (!await Matches(before, ct)) return SambaPatchOutcome.Conflict;
             active = true;
             var written = await host.ReplaceAsync(before.Files[index], after.Files[index].Document.Original,
-                () => Matches(before, ct), ct);
+                async () => await Matches(before, ct) && authorized(), ct);
             if (written == null) return SambaPatchOutcome.Conflict;
             committed = true;
 

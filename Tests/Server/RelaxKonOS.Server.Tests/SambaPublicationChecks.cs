@@ -65,11 +65,12 @@ internal static class SambaPublicationChecks
             Checks++;
             return Task.FromResult(!Unhealthy || Writes == 2);
         }
+        public bool Authorized = true;
         public string? PublishedRevision;
         public async Task<SambaPatchOutcome> Apply(CancellationToken ct = default)
         {
             var plan = SambaCandidateTree.Plan(Capture(), Entry, "example", "after", null, ct)!;
-            var transaction = new SambaPatchTransaction(this);
+            var transaction = new SambaPatchTransaction(this, () => Authorized);
             var result = await transaction.ApplyAsync(plan, ct);
             PublishedRevision = transaction.PublishedRevision;
             return result;
@@ -84,15 +85,25 @@ internal static class SambaPublicationChecks
         TestAssert.Assert(running.PublishedRevision == SambaNativeObservation.Revision(running.Capture(), running.Entry),
             "Receipt must bind the actual staged inode after reload.");
         var coverage = SambaNativeObservation.Project(running.Capture(), default, running.Entry).Summary;
-        TestAssert.Assert(RelaxKonOS.Protocol.FileServices.ShareReviewCoverage.CoversSambaDescription(coverage) &&
-            !RelaxKonOS.Protocol.FileServices.ShareReviewCoverage.CoversSambaDescription(coverage with
+        TestAssert.Assert(RelaxKonOS.Protocol.FileServices.ShareReviewCoverage.CoversSambaDiskProperties(coverage) &&
+            !RelaxKonOS.Protocol.FileServices.ShareReviewCoverage.CoversSambaDiskProperties(coverage with
                 { Sources = [coverage.Sources[0] with { Issues = [.. coverage.Sources[0].Issues, new("samba.disk", "unresolved", false)] }] }),
             "Only the effective access gap can be independent of a comment.");
-        var command = new SmbLinuxDescriptionCommand(new("disk-" + new string('B', 64), new string('C', 64), "new", null),
+        var command = new SmbLinuxPatchCommand(new("disk-" + new string('B', 64), new string('C', 64), "new", null),
             new(new string('D', 64), new string('E', 64), true, null, true));
         TestAssert.Assert(command.IsValid() && !(command with { Query = command.Query with { ReadOnly = false } }).IsValid()
             && !(command with { Evidence = command.Evidence with { CandidateValidated = false } }).IsValid(),
-            "Description publisher must refuse access changes and unvalidated candidates.");
+            "Mixed patches and unvalidated candidates must fail.");
+        var access = command with { Query = command.Query with { Description = null, ReadOnly = false } };
+        var granted = access with { Evidence = access.Evidence with { AccessPolicyRevision = new string('F', 64) } };
+        TestAssert.Assert(!access.IsValid() && granted.IsValid()
+            && !(command with { Evidence = granted.Evidence }).IsValid()
+            && !(granted with { Query = granted.Query with { Description = "mixed" } }).IsValid(),
+            "Access grants must bind exactly one read-only change.");
+        var revoked = new Fixture();
+        revoked.Switching = () => revoked.Authorized = false;
+        TestAssert.Assert(await revoked.Apply() == SambaPatchOutcome.Conflict && revoked.Writes == 0,
+            "Revocation during validation must prevent publication.");
         var stopped = new Fixture { Entry = new(Main, 0, "", "smbd") };
         TestAssert.Assert(await stopped.Apply() == SambaPatchOutcome.ConfigurationOnly &&
             stopped is { Child: After, Writes: 1, Reloads: 0, Checks: 0 }, "Stopped publication touched runtime.");

@@ -25,9 +25,9 @@ public sealed record FileShareItem(
 
 public static class ShareReviewCoverage
 {
-    // Only the ordinary access assessment may be missing. A disk comment has no authority
-    // to change read-only flags, ACLs, share ownership or the directory itself.
-    public static bool CoversSambaDescription(ObservationSummary summary) =>
+    // Only the ordinary access assessment may be missing. Changing access also requires a
+    // separately validated host policy. Never infer effective user rights from this coverage.
+    public static bool CoversSambaDiskProperties(ObservationSummary summary) =>
         summary is { Outcome: ObservationOutcome.Partial, Sources: [{ SourceId: "samba.disk",
             Status: ObservationSourceStatus.Succeeded, Issues: [{ SourceId: "samba.disk", Code: "effective_access_unverified" }] }] };
 }

@@ -89,6 +89,32 @@ internal static class PatchPreviewChecks
             "Draft escaped its window session");
         Console.WriteLine("PASS: external SMB preview, field selection, stale review, conflicts and denied changes.");
 
+        var disk = current with { DiskFlags = new(false, true, false) };
+        var linux = new FakeClient { ProviderId = "samba.disk", ShareData = [disk], PartialShares = true };
+        var editor = new FileServicesViewModel(linux, new Permissions(), () => true, key => key);
+        var grant = result with
+        {
+            Differences = [new("readOnly", "false", "true")], AccessMayChange = true,
+            Blockers = [], ReloadRequired = true,
+            Apply = new("apply", ActionAvailability.RequiresConfirmation, "host_elevation")
+        };
+        linux.PreviewReader = _ => Task.FromResult(grant);
+        editor.ConfirmPatchAsync = _ => Task.FromResult(false);
+        await editor.StartAsync();
+        foreach (var accessOnly in new[] { false, true })
+        {
+            linux.OnlyAccessMissing = accessOnly;
+            await editor.RefreshCommand.ExecuteAsync(null);
+            editor.SelectedShare = disk;
+            editor.PatchReadOnly = true;
+            await editor.PreviewPatchCommand.ExecuteAsync(null);
+            Check(editor.SubmitPatchCommand.CanExecute(null) == accessOnly, "Unexpected disk coverage for access change");
+        }
+        grant = grant with { ReloadRequired = false };
+        await editor.PreviewPatchCommand.ExecuteAsync(null);
+        Check(!editor.SubmitPatchCommand.CanExecute(null), "Stopped Samba cannot publish an access change");
+        editor.InvalidateWindowSession();
+
         client.PartialShares = false;
         await vm.RefreshCommand.ExecuteAsync(null);
         vm.SelectedShare = current;

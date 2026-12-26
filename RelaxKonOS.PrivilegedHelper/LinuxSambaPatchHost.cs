@@ -13,32 +13,40 @@ public static partial class PrivilegedOperationExecutor
         var snapshot = await SambaNativeObservation.CaptureAsync(ct);
         if (snapshot is not { } live) return SmbOutput(new SmbLinuxPatchEvidence(null, null, null, "source_unavailable"));
         var evidence = SambaNativeObservation.Prepare(live.Graph, live.Entry, query, ct, out var plan);
-        if (query is { Description.Length: > 0, ReadOnly: null } && plan != null && IsSupportedDebianFamily()
-            && await SambaTestparm.CandidateAsync(plan.Candidate, ct))
-            evidence = evidence with { CandidateValidated = true };
+        if (plan != null && IsSupportedDebianFamily())
+        {
+            var grant = query is { Description: null, ReadOnly: bool requested }
+                ? SambaAccessPolicy.Revision(plan, requested, ct) : null;
+            if ((query is { Description.Length: > 0, ReadOnly: null } || grant != null)
+                && await SambaTestparm.CandidateAsync(plan.Candidate, ct))
+                evidence = evidence with { CandidateValidated = true, AccessPolicyRevision = grant };
+        }
         return SmbOutput(evidence);
     }
 
     [SupportedOSPlatform("linux")]
-    private static async Task<PrivilegedOperationResult> PublishSambaDescriptionAsync(PrivilegedOperationRequest request)
+    private static async Task<PrivilegedOperationResult> PublishSambaPatchAsync(PrivilegedOperationRequest request)
     {
         if (request.OperationId is not { } id || id == Guid.Empty || !IsSupportedDebianFamily() ||
-            request.SmbDescription is not { } command || !command.IsValid() ||
-            request != new PrivilegedOperationRequest(PrivilegedOperationKind.SmbPublishLinuxDescription,
-                OperationId: id, Correlation: request.Correlation, Version: request.Version, SmbDescription: command))
+            request.SmbPublication is not { } command || !command.IsValid() ||
+            request != new PrivilegedOperationRequest(PrivilegedOperationKind.SmbPublishLinuxPatch,
+                OperationId: id, Correlation: request.Correlation, Version: request.Version, SmbPublication: command))
             return Fail(64, PrivilegedProblemCode.InvalidRequest, "invalid Samba publication request");
         var ct = CancellationToken.None;
         await SambaManagedFile.Gate.WaitAsync(ct);
         try
         {
             var snapshot = await SambaNativeObservation.CaptureAsync(ct);
-            if (snapshot is not { } live) return SmbOutput(new SmbLinuxDescriptionReceipt(id, SambaPatchOutcome.Conflict, null));
+            if (snapshot is not { } live) return SmbOutput(new SmbLinuxPatchReceipt(id, SambaPatchOutcome.Conflict, null));
             var evidence = SambaNativeObservation.Prepare(live.Graph, live.Entry, command.Query, ct, out var plan);
-            if (plan == null || evidence != (command.Evidence with { CandidateValidated = false }))
-                return SmbOutput(new SmbLinuxDescriptionReceipt(id, SambaPatchOutcome.Conflict, null));
-            var transaction = new SambaPatchTransaction(new LinuxSambaPatchHost());
+            bool Authorized() => command.Query.ReadOnly is not bool requested ||
+                plan != null && SambaAccessPolicy.Revision(plan, requested, ct) == command.Evidence.AccessPolicyRevision;
+            if (plan == null || evidence != (command.Evidence with { CandidateValidated = false, AccessPolicyRevision = null })
+                || !Authorized())
+                return SmbOutput(new SmbLinuxPatchReceipt(id, SambaPatchOutcome.Conflict, null));
+            var transaction = new SambaPatchTransaction(new LinuxSambaPatchHost(), Authorized);
             var outcome = await transaction.ApplyAsync(plan, ct);
-            return SmbOutput(new SmbLinuxDescriptionReceipt(id, outcome, transaction.PublishedRevision));
+            return SmbOutput(new SmbLinuxPatchReceipt(id, outcome, transaction.PublishedRevision));
         }
         finally { SambaManagedFile.Gate.Release(); }
     }

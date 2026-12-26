@@ -19,7 +19,7 @@ Windows 仅检测主机 SMB 安全策略。服务控制与共享操作不会自�
 
 Windows 枚举中断或台账不可用时仍展示已确认的共享。Linux 系统模式从已核实的 smbd.service 入口读取原生配置，无需专属文件。仅支持 /etc/samba/ 下可核实的绝对 .conf 路径。包装脚本、无法确认的启动参数、相对 include 或动态共享可能导致列表不完整或不可用。未知配置显示为不确定状态。
 
-Linux 的列表仅能核对磁盘定义，不能证明账号实际访问权限。当列表唯一缺口为有效访问权限未核实时，可以单独评审未登记共享的已有备注。其他缺口阻止该操作。部分列表不能用于新建、修改权限或移除共享。服务和账号操作独立。请勿将空白列表视为主机没有共享。Helper、服务端、SDK 和桌面应用需要同步更新。
+Linux 的列表仅能核对磁盘定义，不能证明账号实际访问权限。当列表唯一缺口为有效访问权限未核实时，可以单独评审未登记共享的已有备注，或按下述授权评审只读标志。其他缺口阻止该操作。部分列表不能用于新建、修改权限或移除共享。服务和账号操作独立。请勿将空白列表视为主机没有共享。Helper、服务端、SDK 和桌面应用需要同步更新。
 
 选择共享后可点“访问权限”查看共享与目录两组证据。Windows 的无 DACL、空 DACL 和未读到 DACL 分别显示。目录权限未知时，请勿据此判断某个账号一定能访问。列表引用五分钟后或服务端重启后失效，请刷新后重试。切换共享或刷新不会保留旧权限结果。
 
@@ -33,7 +33,7 @@ Linux 原生共享可以指向现有真实目录。应避免暴露系统目录�
 - `/etc/samba/relaxkonos.conf` 及其原子暂存/备份文件；
 - 带稳定 ID 的 share sections。
 
-Linux 仅支持在既有、非专属的静态定义中替换一处明确的 comment。不得清空备注或夹带只读、访客、路径或账号变更。文件需要由 root:root 所有，不能有链接或扩展属性。Server 与 Helper 需要一起更新。
+Linux 备注变更在既有、非专属的静态定义中替换一处明确的 comment。不得清空备注或夹带只读、访客、路径或账号变更。文件需要由 root:root 所有，不能有链接或扩展属性。Server 与 Helper 需要一起更新。
 
 Windows 可共享任意已存在的本地目录，仍拒绝 reparse-point 路径。共享磁盘根目录或系统目录可能暴露敏感信息。HostGlobal ownership ledger 保存由 RelaxKonOS 创建的 **share name**、路径哈希和实际 API readback snapshot。`ADMIN$`、`C$`、`IPC$` 和任意 `$` share 永远不可管理。资源被重命名、删除、替换、路径或 ACL 改变时标记 drift，返回 `file-services.smb.reconciliation_required`，而不会覆盖外部改动。
 
@@ -91,3 +91,22 @@ Samba uses a read-only default plus an explicit write list for authenticated use
 Enabling a share outside `D:\RelaxKonOSShares` (Windows) or `/srv/relaxkonos-shares` (Linux) opens a confirmation dialog owned by the share editor. Continue proceeds to administrator authentication; Cancel closes the warning without saving or enabling the share. The server accepts existing directories outside these defaults. Administrator authentication uses a system modal that covers the desktop, including the share editor.
 
 Windows share and service operations no longer issue a separate server-security mutation. Host policy is inspected during status checks. Share snapshot checks still apply.
+
+## 只读标志授权
+
+默认拒绝访问变更。Linux 系统版仅支持运行中的独立 smbd。管理员检查实际共享、账号、目录权限与两种配置，确认允许该账号写入后，才在主机上创建 `/etc/samba/relaxkonos-access.json`。使用 root 所有的普通单链接文件，权限 0600，最多 4096 字节。父目录由 root 控制，路径不得经过符号链接。删除文件将阻止新的切换，已有配置不会自动恢复。
+
+JSON 对象必须恰有以下六个大小写敏感的字符串字段，禁止重复键。摘要为完整原始文件字节的 SHA-256，使用大写十六进制，保留空白和换行。
+
+| 字段 | 对应内容 |
+| --- | --- |
+| `Share` | 唯一静态共享名 |
+| `Path` | `/srv/` 下的一级目录 |
+| `User` | `valid users` 中唯一的非 root 账号 |
+| `EntrySha256` | `/etc/samba/smb.conf` 的摘要 |
+| `ReadOnlySha256` | 共享定义文件含 `read only = yes` 时的摘要 |
+| `WritableSha256` | 同一文件只将该值改为 `no` 时的摘要 |
+
+共享名、目录末段和账号均以 ASCII 字母开头，最多 64 位，只含 ASCII 字母、数字、下划线和连字符。主配置的 global 段需有 `security = user`、`server role = standalone server` 和一次静态 include，可另设 workgroup、netbios name、interfaces、bind interfaces only、smb ports。被包含文件只定义此共享，显式设置 path、valid users、read only、guest ok 为 no、available 为 yes，可另设 comment、browseable 和 create mask。参数不得重复或续行。额外的读写列表、继承和动态配置均不在授权范围。
+
+每次仅改只读标志，须重新预览、确认访问影响并通过主机提权。修改备注或任何受约束字节后，需要管理员重新审查并更新摘要。请用新建 SMB 会话核对真实访问。该操作不会改目录 ACL、管理 Samba 密码或断开已有连接。

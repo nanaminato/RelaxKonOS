@@ -183,7 +183,7 @@ internal sealed class ShareOperationJournal(IConfiguration configuration, IHostE
     internal static ShareRecoveryObservation Compare(ShareRecovery recovery, Observation<FileShareItem> inventory)
     {
         if (inventory.Summary.Outcome != ObservationOutcome.Complete &&
-            !(recovery.Provider == "samba.disk" && ShareReviewCoverage.CoversSambaDescription(inventory.Summary)))
+            !(recovery.Provider == "samba.disk" && ShareReviewCoverage.CoversSambaDiskProperties(inventory.Summary)))
             return ShareRecoveryObservation.Unavailable;
         var matches = inventory.Items.Where(x => x.Resource.ProviderId == recovery.Provider &&
             string.Equals(x.Resource.Value.Name, recovery.Name, StringComparison.OrdinalIgnoreCase)).Take(2).ToArray();

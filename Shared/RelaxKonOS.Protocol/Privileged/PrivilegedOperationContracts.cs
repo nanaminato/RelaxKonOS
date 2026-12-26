@@ -254,7 +254,7 @@ public enum PrivilegedOperationKind
     NginxReviewSite,
     NginxPublishSite,
     NginxSiteReceipt,
-    SmbPublishLinuxDescription,
+    SmbPublishLinuxPatch,
     DockerEngineServiceObservation,
     DockerEngineProxyObservation,
 }
@@ -362,18 +362,21 @@ public sealed record SmbLinuxPatchQuery(string TargetId, string ExpectedRevision
 }
 
 public sealed record SmbLinuxPatchEvidence(string? BeforeHash, string? AfterHash, bool? ReloadRequired, string? Blocker,
-    bool CandidateValidated = false);
+    bool CandidateValidated = false, string? AccessPolicyRevision = null);
 
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
-public sealed record SmbLinuxDescriptionCommand(SmbLinuxPatchQuery Query, SmbLinuxPatchEvidence Evidence)
+public sealed record SmbLinuxPatchCommand(SmbLinuxPatchQuery Query, SmbLinuxPatchEvidence Evidence)
 {
-    public bool IsValid() => Query is { Description: { Length: > 0 }, ReadOnly: null } && Query.IsValid()
+    public bool IsValid() => Query is not null && Query.IsValid()
+        && (Query is { Description.Length: > 0, ReadOnly: null } && Evidence is { AccessPolicyRevision: null }
+            || Query is { Description: null, ReadOnly: not null }
+                && Evidence is { ReloadRequired: true } && Evidence.AccessPolicyRevision is { Length: 64 } revision && revision.All(Uri.IsHexDigit))
         && Evidence is { BeforeHash.Length: 64, AfterHash.Length: 64, ReloadRequired: not null, Blocker: null, CandidateValidated: true }
         && Evidence.BeforeHash != Evidence.AfterHash && Evidence.BeforeHash.All(Uri.IsHexDigit) && Evidence.AfterHash.All(Uri.IsHexDigit);
 }
 
 public enum SambaPatchOutcome { Conflict, Rejected, ConfigurationOnly, Reloaded, Compensated, ReconciliationRequired }
-public sealed record SmbLinuxDescriptionReceipt(Guid OperationId, SambaPatchOutcome Outcome, string? PublishedRevision);
+public sealed record SmbLinuxPatchReceipt(Guid OperationId, SambaPatchOutcome Outcome, string? PublishedRevision);
 
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record SmbWindowsRemarkQuery(string Name, string ExpectedRevision, string Description)
@@ -566,7 +569,7 @@ public sealed record PrivilegedOperationRequest(
     [property: JsonPropertyName("postgreSqlInstance")] Guid? PostgreSqlInstance = null,
     [property: JsonPropertyName("postgreSql")] RelaxKonOS.Protocol.Databases.PostgreSqlInstallationRequest? PostgreSql = null,
     [property: JsonPropertyName("nginxChange")] RelaxKonOS.Protocol.WebServers.NginxNativeCommand? NginxChange = null,
-    [property: JsonPropertyName("smbDescription")] SmbLinuxDescriptionCommand? SmbDescription = null,
+    [property: JsonPropertyName("smbPublication")] SmbLinuxPatchCommand? SmbPublication = null,
     [property: JsonPropertyName("nginxScope")] string? NginxScope = null,
     [property: JsonPropertyName("squidPublication")] RelaxKonOS.Protocol.GatewayProxy.SquidListenerCommand? SquidPublication = null,
     [property: JsonPropertyName("squidListener")] RelaxKonOS.Protocol.GatewayProxy.SquidListenerCheck? SquidListener = null,

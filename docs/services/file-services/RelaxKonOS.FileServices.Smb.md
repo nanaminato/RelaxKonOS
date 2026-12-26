@@ -166,7 +166,7 @@ GET    /api/v1.0/file-services/smb/connection
 
 `ListPendingShareOperationsAsync` 需要读取和管理权限，读取前后重新校验会话及授权。按主机、用户、工作区、设备和应用限定范围，只返回经过解密及索引一致性检查的未决操作号。按 GUID 的 N 格式升序每页最多 32 条，首请求省略 after，后续传上一页最后一个非空操作号。分页期间记录可能变化，重新查询首页可发现落在旧游标之前的新记录。结果禁止缓存。查找由用户主动发起，不参与原生共享的观察流程。列表为空不能证明某个操作成功，选择记录后仍需查询原操作回执。
 
-评审标识绑定短期共享引用、意图、目录证据、候选摘要、差异与阻断原因，过期时间不超过列表引用。返回字段级差异、目录保留、访问影响和重载提示。Linux 只在内存检查候选，Windows 备注保真和共享创建连续性仍需验证。当前评审返回禁止提交的原因，不能用作执行凭据。原有共享写入入口尚未切换至评审提交，不应将此版本作为 P2 发布版。
+评审标识绑定短期共享引用、意图、目录证据、候选摘要、差异与阻断原因，过期时间不超过列表引用。返回字段级差异、目录保留、访问影响和重载提示。Linux 的非空备注或只读标志可以单独提交。后者还要求运行中的 smbd 和[本机授权](RelaxKonOS.FileServices.Smb.Administrator.md#只读标志授权)。评审本身不授予执行权限。
 
 条件提交通过 ApplyShareChangeAsync 发送 operationId、reviewId 和原 intent。只有读取及管理授权均有效时才查询同号操作。相同请求返回已有回执，同号不同意图返回 409。新请求在 SMB 互斥锁内重新检查登录、提升、目标、修订、目录和候选。未放行的候选返回 409，不写入操作记录。该通道覆盖 Windows 创建、外部共享属性和具备创建凭据的 Windows 共享备注。属性及备注的生产发布器尚未注册。
 
@@ -199,7 +199,8 @@ SmbDetect
 SmbPackageInstall                           # Linux Samba or the fixed Windows Server FS-FileServer role
 SmbServiceAction(action = Start | Stop | Restart | Reload)
 SmbObserveLinuxShares                       # Linux only, fixed service, no caller-supplied path
-SmbPreviewLinuxPatch(targetId, expectedRevision, description?, readOnly?) # Linux only, no disk writes
+SmbPreviewLinuxPatch(targetId, expectedRevision, description?, readOnly?) # Linux only, no live configuration writes
+SmbPublishLinuxPatch(operationId, smbPublication) # one field and reviewed evidence
 SmbObserveWindowsShares                     # Windows only, SmbWindowsInventory(Complete, Items)
 SmbPreviewWindowsRemark(name, expectedRevision, description) # Windows only, read-only
 SmbPreviewWindowsPermissions(name, expectedRevision, changes) # Windows only, before/after fingerprints and policy proof
@@ -252,11 +253,11 @@ Linux 系统模式通过独立的 `SmbObserveLinuxShares` 只读观察。Helper 
 
 只读取 /etc/samba/ 下的绝对 .conf 路径。逐层 openat 禁止跟随链接，核对 root 属主、写权限、普通文件和链接数，使用设备号、inode、变更时间和字节摘要复核。相对 include、动态来源、重复定义与参数歧义不能证明完整。普通列表排除隐藏、特殊和路径未知的定义，不输出任意指令或原始账号规则。未被引用的专属文件不进入列表。
 
-Linux 属性预览由受限 Helper 在内存中生成。目标是系统观察得到的磁盘标识，修订同时包含入口、服务实例和配置图。仅支持唯一且显式的备注及只读字段。候选需重新解析并复核其他字段，返回变更前后摘要、重载提示或阻断原因。此步骤不写配置、不调用 testparm、不重载、不提供发布授权。
+Linux 属性预览由受限 Helper 在内存中生成。目标是系统观察得到的磁盘标识，修订同时包含入口、服务实例和配置图。仅支持唯一且显式的备注及只读字段。候选需重新解析并复核其他字段，返回变更前后摘要、重载提示或阻断原因。可执行的候选需要在隔离副本上通过 testparm。预览不写现场配置，不重载。只读变更的评审摘要还绑定授权文件身份与内容，Helper 在提交及交换前复查。
 
 当前结果仅描述磁盘配置。DiskFlags 的可空值表示静态只读、可用及访客配置，未知值由桌面三态显示，不证明实际访问权。目录 ACL、动态覆盖和身份连续性仍未核验，返回 Partial，不授予管理权。入口或文件身份无法核实则返回 Unavailable。
 
-静态图无缺口时，根据段头和段内参数来自的实际文件判定来源。只出现在普通文件中的段为 noRecord，允许请求属性预览。只出现在已从入口读取的 /etc/samba/relaxkonos.conf 中的段为 dedicatedFile。跨两类文件或有图缺口时为 unknown。文件类别参与图修订，文件位置不构成创建凭据，专属及未知来源均不能走外部属性补丁。目录和有效访问等覆盖不足时仍禁止提交。 桌面选中共享后分别显示配置来源、归属证据、现场变化及权限缺口，不以 Managed=false 推断外部定义。
+静态图无缺口时，根据段头和段内参数来自的实际文件判定来源。只出现在普通文件中的段为 noRecord，允许请求属性预览。只出现在已从入口读取的 /etc/samba/relaxkonos.conf 中的段为 dedicatedFile。跨两类文件或有图缺口时为 unknown。文件类别参与图修订，文件位置不构成创建凭据，专属及未知来源均不能走外部属性补丁。目录证据缺失时禁止提交。部分列表仅允许有效访问未核实这一处缺口，且只适用于已通过单字段校验的磁盘补丁。 桌面选中共享后分别显示配置来源、归属证据、现场变化及权限缺口，不以 Managed=false 推断外部定义。
 
 外部属性预览要求实际入口路径与来源图一致，仅接受允许范围内的绝对路径和无重复物理身份的文件。按捕获的文件字节重新展开整棵候选树，检查段顺序、引用上下文、参数位置与目标值。隔离验证副本仅按字节范围重定向实际 include，重新解析后核对完整结构和所有非 include 参数。验证副本与待发布原文分离。预览只在内存生成副本，不启动工具或写入磁盘。
 

@@ -99,7 +99,7 @@ internal static class IdentityServiceRegistration
         builder.Services.AddScoped<RelaxKonOS.Server.FileServices.ShareChangeExecution>();
         if (OperatingSystem.IsLinux())
             builder.Services.AddScoped<RelaxKonOS.Server.FileServices.ISharePatchPublisher,
-                RelaxKonOS.Server.FileServices.SambaDescriptionPublisher>();
+                RelaxKonOS.Server.FileServices.SambaPatchPublisher>();
         builder.Services.AddSingleton<RelaxKonOS.Server.FileServices.ShareOperationJournal>();
         builder.Services.AddScoped<RelaxKonOS.Server.FileServices.IShareDirectoryReader, RelaxKonOS.Server.FileServices.ShareDirectoryReader>();
         builder.Services.AddSingleton<RelaxKonOS.Server.FileServices.IFileServiceManager, RelaxKonOS.Server.FileServices.FileServiceManager>();

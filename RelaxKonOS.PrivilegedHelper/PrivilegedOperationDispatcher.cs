@@ -450,8 +450,8 @@ public static partial class PrivilegedOperationExecutor
                 PrivilegedOperationKind.SmbDetect => await DetectSmbAsync(),
                 PrivilegedOperationKind.SmbPackageInstall => await InstallSambaPackageAsync(),
                 PrivilegedOperationKind.SmbServiceAction => await ApplySmbServiceActionAsync(request.SmbServiceAction),
-                PrivilegedOperationKind.SmbPublishLinuxDescription when OperatingSystem.IsLinux() =>
-                    await PublishSambaDescriptionAsync(request),
+                PrivilegedOperationKind.SmbPublishLinuxPatch when OperatingSystem.IsLinux() =>
+                    await PublishSambaPatchAsync(request),
                 PrivilegedOperationKind.SmbPreviewLinuxPatch when OperatingSystem.IsLinux() => request.OperationId is { } previewId &&
                     previewId != Guid.Empty && request.SmbLinuxPatch is { } patch && patch.IsValid() &&
                     request == new PrivilegedOperationRequest(request.Operation, OperationId: previewId,

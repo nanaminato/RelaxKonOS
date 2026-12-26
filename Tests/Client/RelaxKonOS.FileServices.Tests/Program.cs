@@ -385,12 +385,14 @@ sealed class FakeClient : IServerFileServices
  public Task<SharePermissionDetails> GetSharePermissionsAsync(string shareRef, CancellationToken ct = default) =>
      PermissionReader?.Invoke(shareRef) ?? throw new InvalidOperationException();
  public Func<string, Task<SharePermissionDetails>>? PermissionReader;
- public bool PartialShares;
+ public bool PartialShares, OnlyAccessMissing;
  public Task<Observation<FileShareItem>> ObserveSharesAsync(CancellationToken ct = default)
  {
      Read("shares");
-     var summary = ObservationSummary.Create(DateTimeOffset.UtcNow, [new("fixture", ObservationSourceStatus.Succeeded,
-         PartialShares ? [new("fixture", "partial", true)] : [])]);
+     var source = OnlyAccessMissing ? "samba.disk" : "fixture";
+     var summary = ObservationSummary.Create(DateTimeOffset.UtcNow, [new(source, ObservationSourceStatus.Succeeded,
+         OnlyAccessMissing ? [new(source, "effective_access_unverified", false)] :
+         PartialShares ? [new(source, "partial", true)] : [])]);
      return Task.FromResult(new Observation<FileShareItem>(summary, ShareData.Select(x =>
          new FileShareItem(new(ProviderId, ShareReference ?? x.Id, "fixture", ShareRevision, x,
              [new("edit", ActionAvailability.RequiresConfirmation, "test"), new("remove", ActionAvailability.RequiresConfirmation, "test")]),

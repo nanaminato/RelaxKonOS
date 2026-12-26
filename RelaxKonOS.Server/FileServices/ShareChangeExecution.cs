@@ -14,7 +14,7 @@ namespace RelaxKonOS.Server.FileServices;
 
 internal sealed record SharePatchPlan(ShareChangeIntent Intent, FileShareItem Target, DirectorySecurityEvidence Directory,
     string ExpectedAfterRevision, string PlatformProof, WindowsSmbOwnershipRecord? Ownership = null,
-    SmbLinuxDescriptionCommand? Samba = null);
+    SmbLinuxPatchCommand? Samba = null);
 
 internal sealed record SharePatchReceipt(ShareWriteOutcome Outcome, string? PublishedRevision = null);
 
@@ -42,7 +42,7 @@ internal sealed partial class ShareChangeExecution(ShareReadSession reads, Share
     private sealed record Publication(string ShareRef, FileShareItem Target, DirectorySecurityEvidence Directory,
         string ExpectedAfterRevision, WindowsSmbOwnershipRecord? Ownership, string AuditAction,
         Func<Guid, Task<SharePatchReceipt>> Publish, Func<Guid, Task<ShareVerificationState>> Verify, Func<FileShareItem, bool>? CheckReadback = null,
-        IReadOnlyList<PriorShareGrant>? PriorGrants = null, SmbLinuxDescriptionCommand? Samba = null) : Submission(new ShareRecovery(
+        IReadOnlyList<PriorShareGrant>? PriorGrants = null, SmbLinuxPatchCommand? Samba = null) : Submission(new ShareRecovery(
             Target.Resource.ProviderId, Target.Resource.Value.Name,
             PriorGrants == null ? Target.Resource.Value.Description : null,
             PriorGrants == null ? Target.Resource.Value.DiskFlags?.ReadOnly : null,
@@ -203,10 +203,12 @@ internal sealed partial class ShareChangeExecution(ShareReadSession reads, Share
                     x.Resource.Value.Id == original.Value.Id);
                 var directory = await directories.ReadAsync(context.User, scope, original.Value.Path, ct);
                 var matches = (current.Summary.Outcome == ObservationOutcome.Complete ||
-                        plan.Samba != null && publishedRevision != null && ShareReviewCoverage.CoversSambaDescription(current.Summary))
+                        plan.Samba != null && publishedRevision != null && ShareReviewCoverage.CoversSambaDiskProperties(current.Summary))
                     && after != null && (plan.Samba == null ||
-                        after.Resource.Value.Description == (compensated ? original.Value.Description : plan.Samba.Query.Description)
-                        && after.Resource.Value.DiskFlags == original.Value.DiskFlags) &&
+                        after.Resource.Value.Description == (compensated ? original.Value.Description :
+                            plan.Samba.Query.Description ?? original.Value.Description)
+                        && after.Resource.Value.DiskFlags == (!compensated && plan.Samba.Query.ReadOnly is bool requested
+                            && original.Value.DiskFlags is { } flags ? flags with { ReadOnly = requested } : original.Value.DiskFlags)) &&
                     (plan.Ownership == null
                         ? !after.Resource.Value.Managed && !after.Resource.Value.Drifted && after.Ownership == plan.Target.Ownership
                         : after.Resource.Value.Managed && after.Ownership == ShareOwnershipEvidence.Pending &&
