@@ -1189,3 +1189,13 @@ Windows x64 发行包 SHA-256 为 `e6d91c6bcd2ecaa9153135fadf37eaa9cdbaf198dc402
 171 版验收后，同一 PowerShell 进程加载 SQLite 退役测试证书并调用正式清空卸载，删除 e_sqlite3.dll 时失败。服务已删除，卸载未完成，重试因预检程序缺文件而拒绝。从校验过的原 ZIP 仅恢复 8 个缺失程序文件，原路径预检通过，使用独立进程完成正式清空卸载。
 
 在 172 版测试机单独验证后续 Windows 卸载器源文件，CRLF SHA-256 为 `2707a8f830dc54770a8c9619d2317d4d621f2aa7bb9d1a2c500c339c7dbfd2ea`，该文件未打入 172 ZIP。[实机脚本](../../Tests/Deployment/WindowsUninstallModuleLockChecks.ps1)传入预期安装 ID、Bundle 和 Uninstaller，在每次调用卸载器时使用无关 ID。未加载和显式释放安装目录中的 SQLite 原生库时均在安装标识检查处拒绝。加载期间更早拒绝调用者占用，不执行卸载。两版 PowerShell 各通过 109 项部署断言，另通过 10 项证书升级和四模式桌面预览。未模拟其他进程的占用，也未验证所有文件锁或中断恢复。
+
+## 172 版 WindowsSystem 证书续期与部署记录复核
+
+Core 的证书部署仓库改为在同一事务内推进当前默认选择的版本，使用完整 Windows x64 发布包 `04f00183a214c2a7403e42e5ef5276e0082fb1582f85c26d59f5b24d2ba0ca88`。测试工具使用 170 版的同一归档。webserver、acme-code、offline-renewal、certificate-renewal-records、certificate-binding 和 certificate-replay 六组测试通过，覆盖续期另一个 SNI 证书不切换默认、默认换发后失败不回退到旧版本。
+
+- Windows 11 Home，正式 HTTPS 安装、Guardian 关闭。首次握手版本 `5c38301eed794390be34f6ba77e74549`。Core 停止，独立服务 PID 6780 完成日计划 `04ab1bee-70f8-4792-a038-7f4bc293c793`，对应唯一成功操作 `bf181cd9-c03d-4b89-9f97-43c2a57fe2f4`。Pebble 共处理两个订单和两次完成请求，包含初次签发。
+- 在已安装的 SQLite 数据库中按证书 `ed25d103-e893-4265-8443-917973a6ef62` 只读复查，kestrel 和 kestrel-default 的当前版本与上次成功版本均为 `c2a79235373540cdb8964c71f3969ad9`，修订均为 2。Core 接回 75 秒后，域名 SNI 与直接 IP 的新连接均匹配新证书并得到 HTTP 200。没有重复续期。
+- 退役仅本次生成的绑定、证书与账户。另起独立进程，使用上节记录的新版卸载器和实际安装标识执行正式清空，通过。172 版归档自身未包含后续的调用进程 DLL 占用检查。复查无安装服务、进程、程序根和数据根，移除已核对目录清单的 168 至 172 版虚拟机验收文件。未修改开发机已有个人版安装。
+
+以上为 WindowsSystem 内置证书模块、私有 CA 与 Kestrel 实测。未验证公网 CA、Windows Nginx 自动重载、跨机恢复、已过期绑定的自动接回、强制终止后的密钥容器清理，未在此轮重跑 WindowsUser、Linux 或真实客户端首次绑定。
