@@ -20,7 +20,7 @@ class BackupRecoveryRepository(
 ) {
     private val requests = Mutex()
     // Descriptors use BusinessRecovery, independently of the definition-backup key provider.
-    fun canTransfer(owner: SessionState.Active) = session.state.value === owner && owner.privilegedOperations &&
+    fun canTransfer(owner: SessionState.Active) = session.state.value === owner && owner.controller && owner.privilegedOperations &&
         ServerCapabilities.APPLICATION_DEPLOYMENTS in owner.capabilities
 
     suspend fun exportDescriptor(owner: SessionState.Active, id: String) = call(owner) { url, token ->

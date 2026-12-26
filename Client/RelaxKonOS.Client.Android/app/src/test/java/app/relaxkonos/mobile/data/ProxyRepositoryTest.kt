@@ -19,8 +19,8 @@ class ProxyRepositoryTest {
     private val index = OperationIndex(object : OperationIndexStorage { var bytes: ByteArray? = null; override fun read() = bytes; override fun write(bytes: ByteArray) { this.bytes = bytes } })
     private val repository = ProxyRepository(gateway, session, index, journal)
     private val id = "11111111-1111-1111-1111-111111111111"
-    private suspend fun signIn(account: String = "alice", manage: Boolean = true): SessionState.Active {
-        gateway.onLogin = { _, _, _ -> ApiResult.Success(loginSession().let { it.copy(userName = account, server = it.server.copy(capabilities = setOf(ServerCapabilities.PROXY), privilegedOperations = manage)) }) }
+    private suspend fun signIn(account: String = "alice", manage: Boolean = true, controller: Boolean = true): SessionState.Active {
+        gateway.onLogin = { _, _, _ -> ApiResult.Success(loginSession().let { it.copy(userName = account, controller = controller, server = it.server.copy(capabilities = setOf(ServerCapabilities.PROXY), privilegedOperations = manage)) }) }
         session.login(ServerConnectionIdentityRules.direct("https://example.test"), account, "pw".toCharArray()) {}
         return session.state.value as SessionState.Active
     }
@@ -55,6 +55,23 @@ class ProxyRepositoryTest {
         assertEquals(listOf(pending.key, pending.key), keys); assertTrue(journal.pending(owner).isEmpty())
         assertEquals(id, index.forOwner(owner).single().operationId)
     }
+    @Test fun observerCannotTransferOrCreatePendingRestore() = runTest {
+        val owner = signIn(controller = false)
+        facts()
+        var calls = 0
+        gateway.onBackupSubscription = { calls++; ApiResult.Transport(null) }
+        gateway.onRestoreSubscription = { calls++; ApiResult.Transport(null) }
+        val request = SubscriptionRestore(byteArrayOf(1), "https://example.test/new")
+        assertFalse(repository.canTransfer(owner))
+        assertTrue(runCatching { repository.backup(owner, id) }.exceptionOrNull() is IllegalArgumentException)
+        assertTrue(runCatching { repository.restore(owner, request) }.exceptionOrNull() is IllegalArgumentException)
+        assertEquals(0, calls)
+        assertTrue(journal.pending(owner).isEmpty())
+        val active = signIn()
+        assertTrue(repository.canTransfer(active))
+        assertFalse(repository.canTransfer(owner))
+    }
+
     @Test fun restoreAuditFailureRespectsCommitBoundary() = runTest {
         val owner = signIn(); facts()
         val request = SubscriptionRestore(byteArrayOf(1), "https://example.test/secret")

@@ -35,6 +35,7 @@ internal fun readSubscriptionFile(input: InputStream): ByteArray {
 @Composable
 internal fun SubscriptionTransfer(model: ProxyViewModel, owner: SessionState.Active, version: Long,
     enabled: Boolean, row: ProxySubscription? = null) {
+    if (!owner.controller) return
     val context = LocalContext.current
     val scope = rememberCoroutineScope { Dispatchers.Main.immediate }
     var busy by remember { mutableStateOf(false) }

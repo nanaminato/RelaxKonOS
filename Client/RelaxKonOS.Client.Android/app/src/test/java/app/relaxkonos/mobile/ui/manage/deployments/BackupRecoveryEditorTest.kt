@@ -44,9 +44,9 @@ class BackupRecoveryEditorTest {
         override fun write(bytes: ByteArray) = Unit
     }), journal)
     @Test fun descriptorAuthorityIsIndependentOfDefinitionBackups() = runTest {
-        suspend fun asOwner(manage: Boolean): SessionState.Active {
+        suspend fun asOwner(manage: Boolean, controller: Boolean = true): SessionState.Active {
             authentication.onLogin = { _, _, _ -> ApiResult.Success(loginSession().let {
-                it.copy(server = it.server.copy(capabilities = setOf(ServerCapabilities.APPLICATION_DEPLOYMENTS),
+                it.copy(controller = controller, server = it.server.copy(capabilities = setOf(ServerCapabilities.APPLICATION_DEPLOYMENTS),
                     privilegedOperations = manage))
             }) }
             session.login(ServerConnectionIdentityRules.direct("https://backup-review.invalid"), "review", "test".toCharArray()) {}
@@ -54,6 +54,14 @@ class BackupRecoveryEditorTest {
         }
         val first = asOwner(true)
         assertTrue(repository.canTransfer(first))
+        val observer = asOwner(true, controller = false)
+        assertFalse(repository.canTransfer(observer))
+        val id = java.util.UUID.randomUUID().toString()
+        val file = DeploymentDescriptor.read(
+            """{"Manifest":{"Domain":"application-deployments.descriptor.$id","BundleId":"$id","SchemaVersion":1}}""".encodeToByteArray()
+        )
+        assertTrue(runCatching { repository.exportDescriptor(observer, id) }.exceptionOrNull() is IllegalArgumentException)
+        assertTrue(runCatching { repository.restoreDescriptor(observer, file) }.exceptionOrNull() is IllegalArgumentException)
         val second = asOwner(false)
         assertFalse(repository.canTransfer(first))
         assertFalse(repository.canTransfer(second))

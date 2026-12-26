@@ -1544,3 +1544,10 @@ Ubuntu、Docker 29.8.2、.NET 10.0.16、本地 BusyBox 1.37，镜像 ID `sha256:
 
 - 按 [设备验证说明](../../Client/RelaxKonOS.Client.Android/docs/development/Verification.md) 启动 `--deployment-device-review`。首次执行未收到完整设备请求，调整标准输入读取顺序后重跑。SM-X510 局域网直连，无端口映射。JUnit 单项 7.119 秒，系统文件逐字节相同，导出和恢复各一次。缺确认、无密钥、错误主体、篡改均未建立目标记录。实际恢复后关闭源端，目标仍指向原完整容器 ID，保留两份修订和当前修订，无伪造操作历史，健康标记正确。不同请求键重复恢复被拒。原端口回滚、同名前缀和容器替换保护、精确删除通过，宿主退出码 0。
 - 同一程序集回归 `--deployment-runtime-live`，先关源服务再恢复，同键重放、冲突、回滚、清理均通过。复核 `relaxkonos-ad-` 容器与本轮临时目录均无残留。统一脚本再次通过订阅与 Guardian 实机直连。未覆盖生产登录、跨宿主容器迁移、卷、秘密与外部站点。
+
+### 206 轮订阅与部署定义的控制端限制
+
+Android 生产入口和请求层均要求当前登录为控制端。观察端即使具有服务能力也不能提交部署描述符和订阅备份、恢复，订阅不会写入待恢复记录。见 [部署](../../Client/RelaxKonOS.Client.Android/docs/features/ApplicationDeployments.md) 和 [订阅](../../Client/RelaxKonOS.Client.Android/docs/features/Proxy.md)。角色拒绝由 JVM 覆盖，未在双设备登录下验证撤权。
+
+- 代理、备份恢复、部署和 Guardian 共 40 个测试套件、310 项通过，无跳过。
+- SM-X510 隔离构建 APK SHA-256 为 `9d92184bddd9004eecd8ed76ca603905e9a441b353f347b2f3639ed035f5c599`。控制端测试身份下文件往返组合 3 项 17.366 秒，订阅直连 5.139 秒，部署定义直连 4.718 秒。订阅与部署服务端均通过复核，Ubuntu 恢复后回滚、替换保护及清理通过。

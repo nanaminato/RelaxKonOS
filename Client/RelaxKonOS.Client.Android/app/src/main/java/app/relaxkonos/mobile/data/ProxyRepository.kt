@@ -70,8 +70,12 @@ class ProxyRepository(private val gateway: RelaxKonGateway, private val session:
     suspend fun activateProfile(owner: SessionState.Active, id: String) = mutate(owner, ProxyWrite.Activate, id) { u, t -> gateway.activateProxyProfile(u, t, id) }
     suspend fun deleteProfile(owner: SessionState.Active, id: String) = mutate(owner, ProxyWrite.Delete, id) { u, t -> gateway.deleteProxyProfile(u, t, id) }
     suspend fun apply(owner: SessionState.Active, id: String, yaml: String) = mutate(owner, ProxyWrite.Configuration, id) { u, t -> gateway.applyProxyConfiguration(u, t, id, yaml) }
+    fun canTransfer(owner: SessionState.Active) = session.state.value === owner && owner.controller &&
+        owner.privilegedOperations && ServerCapabilities.PROXY in owner.capabilities
+
     suspend fun backup(owner: SessionState.Active, id: String): ApiResult<ByteArray> {
-        manage(owner)
+        verify(owner)
+        require(canTransfer(owner))
         val key = InstallationRoutes.canonicalId(id)
         return read(owner) { u, t -> gateway.backupProxySubscription(u, t, key) }.let { result ->
             if (result is ApiResult.Success && result.value.size !in 1..SubscriptionBackupLimit) ApiResult.Transport(null) else result
@@ -113,6 +117,7 @@ class ProxyRepository(private val gateway: RelaxKonGateway, private val session:
     }
     private suspend fun <T> mutate(owner: SessionState.Active, write: ProxyWrite, target: String?, call: suspend (String, String) -> ApiResult<T>): ApiResult<T> = mutations.withLock {
         manage(owner)
+        if (write == ProxyWrite.Restore) require(canTransfer(owner))
         if (write == ProxyWrite.Import || write == ProxyWrite.Restore) {
             // The import dialog may outlive a working SSH tunnel. Do not leave a
             // write marker when a read already proves the connection unavailable.

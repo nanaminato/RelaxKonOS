@@ -261,7 +261,7 @@ internal class ProxyViewModel(private val session: AuthSession, private val repo
     fun delete(profile: ProxyProfile) = mutation { active -> repository.deleteProfile(active, profile.id) }
     fun apply(profile: ProxyProfile, yaml: String) = mutation { active -> repository.apply(active, profile.id, yaml) }
     fun ownsTransfer(active: SessionState.Active, version: Long) =
-        activeSession === active && owner === active && active.privilegedOperations &&
+        activeSession === active && owner === active && repository.canTransfer(active) &&
             state.requestVersion == version && !state.busy && !state.uncertain && state.pending.isEmpty()
 
     suspend fun backup(active: SessionState.Active, version: Long, row: ProxySubscription): ByteArray? {

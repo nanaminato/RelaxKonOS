@@ -125,7 +125,7 @@ class DescriptorPickerReviewTest {
         val gateway = object : RelaxKonGateway by container.gateway {
             override suspend fun login(serverUrl: String, identifier: String, password: CharArray) = ApiResult.Success(
                 LoginSession("review", "review", ServerDescriptor("linux", setOf(ServerCapabilities.APPLICATION_DEPLOYMENTS), true),
-                    AuthTokens("test-access", "test-refresh", null, null), workspaceId = UUID.randomUUID().toString()))
+                    AuthTokens("test-access", "test-refresh", null, null), controller = true, workspaceId = UUID.randomUUID().toString()))
             override suspend fun exportDeploymentDescriptor(serverUrl: String, accessToken: String, id: String): ApiResult<DeploymentDescriptor> {
                 assertEquals(applicationId, id)
                 if (review == null) return ApiResult.Success(DeploymentDescriptor.read(bytes))
@@ -176,7 +176,7 @@ class DescriptorPickerReviewTest {
     private fun session(gateway: RelaxKonGateway): AuthSession = AuthSession(gateway).also {
         runBlocking { it.login(ServerConnectionIdentityRules.direct("https://review.invalid"), "review", "test".toCharArray()) {} }
     }
-    private fun signedIn(controller: Boolean = false) = ApiResult.Success(LoginSession("review", "review",
+    private fun signedIn(controller: Boolean) = ApiResult.Success(LoginSession("review", "review",
         ServerDescriptor("linux", setOf(ServerCapabilities.PROXY), true),
         AuthTokens("test-access", "test-refresh", null, null), controller = controller, workspaceId = UUID.randomUUID().toString()))
 
@@ -268,7 +268,7 @@ class DescriptorPickerReviewTest {
         val row = ProxySubscription(review?.first() ?: id, "Review", UUID.randomUUID().toString(), false, null)
         val exported = java.util.concurrent.atomic.AtomicReference(bytes)
         val gateway = object : RelaxKonGateway by container.gateway {
-            override suspend fun login(serverUrl: String, identifier: String, password: CharArray) = signedIn()
+            override suspend fun login(serverUrl: String, identifier: String, password: CharArray) = signedIn(controller = true)
             override suspend fun proxyOverview(serverUrl: String, accessToken: String) = ApiResult.Success(
                 ProxyOverview(ProxyRuntime("managed", ProxyRuntimeState.Running, "1", null, true, ""),
                     null, false, true, "healthy", "", false, true, false, "linux", false,
