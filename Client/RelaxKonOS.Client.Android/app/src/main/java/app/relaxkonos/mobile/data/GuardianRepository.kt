@@ -11,12 +11,12 @@ class GuardianRepository(private val gateway: RelaxKonGateway, private val sessi
     private val pipe = Mutex()
     private val mutations = Mutex()
     suspend fun status(owner: SessionState.Active) = owned(owner) { url, token -> gateway.guardianStatus(url, token) }
-    suspend fun backup(owner: SessionState.Active, id: String) = owned(owner) { url, token ->
+    suspend fun backup(owner: SessionState.Active, id: String) = owned(owner, manage = true) { url, token ->
         gateway.guardianBackup(url, token, id)
     }
     suspend fun restore(owner: SessionState.Active, data: ByteArray): ApiResult<GuardianOperation> = mutations.withLock {
         require(data.size in 1..GuardianBackupLimit)
-        when (val receipt = owned(owner) { url, token -> gateway.guardianRestore(url, token, data) }) {
+        when (val receipt = owned(owner, manage = true) { url, token -> gateway.guardianRestore(url, token, data) }) {
             is ApiResult.Success -> {
                 val rows = (workloads(owner) as? ApiResult.Success)?.value
                 val row = rows?.singleOrNull { it.id == receipt.value }
@@ -48,7 +48,7 @@ class GuardianRepository(private val gateway: RelaxKonGateway, private val sessi
             require(expected == null || expected.id == requested.id)
             // Preflight is repeated inside authenticated(), so a refresh cannot silently replace
             // a definition that changed while administrator credentials were being requested.
-            when (val result = owned(owner) { url, token ->
+            when (val result = owned(owner, manage = true) { url, token ->
                 when (val before = gateway.guardianDefinition(url, token, requested.id).also { guardOwner(owner) }) {
                     is ApiResult.Success -> {
                         val actual = before.value
@@ -80,10 +80,10 @@ class GuardianRepository(private val gateway: RelaxKonGateway, private val sessi
     }
     suspend fun action(owner: SessionState.Active, id: String, action: String): ApiResult<GuardianOperation> = mutations.withLock {
         require(action in listOf("start", "stop", "restart"))
-        normalize(owned(owner) { url, token -> gateway.guardianAction(url, token, id, action) })
+        normalize(owned(owner, manage = true) { url, token -> gateway.guardianAction(url, token, id, action) })
     }
     suspend fun delete(owner: SessionState.Active, id: String): ApiResult<GuardianOperation> = mutations.withLock {
-        normalize(owned(owner) { url, token -> gateway.guardianDelete(url, token, id) })
+        normalize(owned(owner, manage = true) { url, token -> gateway.guardianDelete(url, token, id) })
     }
     private fun normalize(result: ApiResult<GuardianOperation>): ApiResult<GuardianOperation> =
         if (result is ApiResult.Success && !result.value.success) failed(result.value) else result
@@ -91,9 +91,10 @@ class GuardianRepository(private val gateway: RelaxKonGateway, private val sessi
         if (result.problemCode in listOf("guardian.agent_timeout", "guardian.agent_unavailable", "guardian.agent_invalid_response")) 503 else 400,
         result.problemCode, null)
     private fun guardOwner(owner: SessionState.Active) { if (session.state.value !== owner) throw CancellationException("Guardian owner changed.") }
-    private suspend fun <T> owned(owner: SessionState.Active, call: suspend (String, String) -> ApiResult<T>): ApiResult<T> = pipe.withLock {
+    private suspend fun <T> owned(owner: SessionState.Active, manage: Boolean = false, call: suspend (String, String) -> ApiResult<T>): ApiResult<T> = pipe.withLock {
         fun guard() { if (session.state.value !== owner) throw CancellationException("Guardian owner changed.") }
         guard()
+        if (manage && !owner.controller) return@withLock ApiResult.Problem(403, "forbidden", null)
         val result = try {
             session.authenticated { url, token -> guard(); call(url, token).also { guard() } }
         } catch (cancelled: CancellationException) {

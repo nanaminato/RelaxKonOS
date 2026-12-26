@@ -1519,3 +1519,5 @@ Linux x64 Server ZIP SHA-256 为 `a713abd2e07286a25da1210e38d8581ce6ac625932e47b
 ### 201 轮 Guardian 客户端核对
 
 桌面执行 `--guardian-capability-only`。访问权限、SDK 生命周期、工作区和编辑器检查通过。为已授予管理权限的应用切换到观察端角色，可读取列表，导出、恢复和生命周期操作未发往服务端。恢复控制端后允许提交。接入使用模拟传输，未使用桌面真实窗口验证双设备切换。
+
+Android 的 [Guardian](../../Client/RelaxKonOS.Client.Android/docs/features/Guardian.md) 相关 60 项 JVM 测试通过，常规设备测试和独立进程验收源集均编译通过。SM-X510 处于安全锁屏，本轮未在平板复验界面。

@@ -65,7 +65,7 @@ internal fun GuardianRestoreButton(model: GuardianViewModel, owner: SessionState
             } finally { picking = false }
         }
     }
-    TextButton(enabled = state.transferEnabled && !picking && pending == null, onClick = {
+    TextButton(enabled = owner.controller && state.transferEnabled && !picking && pending == null, onClick = {
         if (picking || pending != null || !model.canTransfer(owner)) return@TextButton
         picking = true
         try { open.launch(arrayOf("*/*")) }
@@ -79,7 +79,7 @@ internal fun GuardianRestoreButton(model: GuardianViewModel, owner: SessionState
             title = { Text(stringResource(R.string.guardian_transfer_import_title)) },
             text = { Text(stringResource(R.string.guardian_transfer_import_text)) },
             confirmButton = {
-                TextButton(enabled = state.transferEnabled, onClick = {
+                TextButton(enabled = owner.controller && state.transferEnabled, onClick = {
                     if (pending !== data || !model.canTransfer(owner)) return@TextButton
                     pending = null
                     model.restore(owner, data)
@@ -115,7 +115,7 @@ internal fun GuardianBackupButton(model: GuardianViewModel, owner: SessionState.
             } finally { busy = false }
         }
     }
-    OutlinedButton(enabled = state.transferEnabled && !busy && pending == null, onClick = {
+    OutlinedButton(enabled = owner.controller && state.transferEnabled && !busy && pending == null, onClick = {
         if (busy || pending != null || !model.canTransfer(owner, row)) return@OutlinedButton
         busy = true
         scope.launch {

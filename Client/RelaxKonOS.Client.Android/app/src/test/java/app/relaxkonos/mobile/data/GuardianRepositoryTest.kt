@@ -16,12 +16,23 @@ class GuardianRepositoryTest {
     private val original = GuardianDefinition("job", "Job", "/bin/job", listOf("", " spaced ", "a\nb"), "/work", true,
         49, 17, GuardianHealthCheck("http", "https://host/health", 37, 11, 9), "alice", "uid:1042")
     private var actual: GuardianDefinition? = original; private var sends = 0
-    private suspend fun login(): SessionState.Active {
-        gateway.onLogin = { _, _, _ -> ApiResult.Success(loginSession(userName = "alice")) }
+    private suspend fun login(controller: Boolean = true): SessionState.Active {
+        gateway.onLogin = { _, _, _ -> ApiResult.Success(loginSession(userName = "alice").copy(controller = controller)) }
         session.login(ServerConnectionIdentityRules.direct("https://host"), "alice", "pw".toCharArray()) {}
         gateway.onGuardianDefinition = { ApiResult.Success(GuardianDefinitionResult(actual != null, if (actual == null) "guardian.workload_not_found" else "", actual)) }
         gateway.onGuardianSave = { value, _ -> sends++; actual = value.copy(runAsIdentity = "uid:1042"); ApiResult.Success(GuardianDefinitionResult(true, "", actual)) }
         return session.state.value as SessionState.Active
+    }
+    @Test fun observerReadsDefinitionButCannotSubmitOrExport() = runTest {
+        val owner = login(controller = false)
+        assertEquals(original, (repository.definition(owner, original.id) as ApiResult.Success).value)
+        val secret = "test".toCharArray()
+        val results = listOf(repository.save(owner, original, original, GuardianApproval("admin", secret)),
+            repository.action(owner, original.id, "start"), repository.delete(owner, original.id),
+            repository.backup(owner, original.id), repository.restore(owner, byteArrayOf(1)))
+        assertTrue(results.all { it is ApiResult.Problem && it.status == 403 })
+        assertTrue(secret.all { it == '\u0000' })
+        assertEquals(0, sends)
     }
     @Test fun `successful edit reads back the complete definition and clears approval`() = runTest {
         val owner = login(); val next = original.copy(name = "Renamed")

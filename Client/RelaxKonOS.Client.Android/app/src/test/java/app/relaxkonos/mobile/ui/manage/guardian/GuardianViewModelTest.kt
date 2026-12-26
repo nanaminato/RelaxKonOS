@@ -186,11 +186,27 @@ class GuardianViewModelTest {
         model.restore(old, data); advanceUntilIdle()
         assertEquals(2, count)
     }
+    @Test fun observerCanInspectButCannotStartActionOrTransfer() = runTest {
+        gateway.onLogin = { _, _, _ -> ApiResult.Success(loginSession().copy(controller = false)) }
+        login(); runCurrent()
+        gateway.onGuardianWorkloads = { ApiResult.Success(listOf(workload)) }
+        model.load(owner); advanceUntilIdle()
+        assertFalse(model.canTransfer(owner))
+        model.select(workload.id); advanceUntilIdle()
+        assertEquals(definition, model.state.value.definition)
+        assertFalse(model.canTransfer(owner, workload))
+        model.beginEdit(definition, false)
+        model.requestAction(owner, workload, "restart")
+        model.act(workload.id, "restart"); advanceUntilIdle()
+        assertNull(model.editing)
+        assertNull(model.actionReview)
+        assertEquals(0, actions)
+    }
     @Before fun setup() {
         Dispatchers.setMain(StandardTestDispatcher())
         model = GuardianViewModel(session, GuardianRepository(gateway, session))
         store.put("guardian", model)
-        gateway.onLogin = { _, _, _ -> ApiResult.Success(loginSession()) }
+        gateway.onLogin = { _, _, _ -> ApiResult.Success(loginSession().copy(controller = true)) }
         gateway.onGuardianStatus = { ApiResult.Success(GuardianStatus(true, true, "", "test")) }
         gateway.onGuardianWorkloads = { ApiResult.Success(emptyList()) }
         gateway.onGuardianDefinition = { ApiResult.Success(GuardianDefinitionResult(true, "", definition)) }

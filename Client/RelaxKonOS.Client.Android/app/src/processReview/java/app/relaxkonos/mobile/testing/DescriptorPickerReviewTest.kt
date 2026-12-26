@@ -165,15 +165,15 @@ class DescriptorPickerReviewTest {
     private fun session(gateway: RelaxKonGateway): AuthSession = AuthSession(gateway).also {
         runBlocking { it.login(ServerConnectionIdentityRules.direct("https://review.invalid"), "review", "test".toCharArray()) {} }
     }
-    private fun signedIn() = ApiResult.Success(LoginSession("review", "review",
+    private fun signedIn(controller: Boolean = false) = ApiResult.Success(LoginSession("review", "review",
         ServerDescriptor("linux", setOf(ServerCapabilities.PROXY), true),
-        AuthTokens("test-access", "test-refresh", null, null), workspaceId = UUID.randomUUID().toString()))
+        AuthTokens("test-access", "test-refresh", null, null), controller = controller, workspaceId = UUID.randomUUID().toString()))
 
     @Test fun guardianRequiresSelectionAndStoppedReadback() {
         val restores = AtomicInteger()
         val row = GuardianWorkload("job", "Job", "Stopped", "Stopped", null, 0, null, 0, "/bin/job", "/tmp", false, "review", null, null)
         val gateway = object : RelaxKonGateway by container.gateway {
-            override suspend fun login(serverUrl: String, identifier: String, password: CharArray) = signedIn()
+            override suspend fun login(serverUrl: String, identifier: String, password: CharArray) = signedIn(controller = true)
             override suspend fun guardianStatus(serverUrl: String, accessToken: String) = ApiResult.Success(GuardianStatus(true, true, "", "test"))
             override suspend fun guardianWorkloads(serverUrl: String, accessToken: String) = ApiResult.Success(listOf(row))
             override suspend fun guardianLogs(serverUrl: String, accessToken: String, id: String) = ApiResult.Success(emptyList<GuardianLog>())

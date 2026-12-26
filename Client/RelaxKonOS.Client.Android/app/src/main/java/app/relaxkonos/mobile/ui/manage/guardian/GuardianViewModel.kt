@@ -45,7 +45,7 @@ class GuardianViewModel(private val session: AuthSession, private val repository
     }
     internal fun requestAction(active: SessionState.Active, target: GuardianWorkload, action: String) {
         val state = mutable.value
-        if (current(active) && !state.loading && !state.stale && !state.unknown && editing == null &&
+        if (active.controller && current(active) && !state.loading && !state.stale && !state.unknown && editing == null &&
             state.selectedId == target.id && target in state.workloads && action in setOf("start", "stop", "restart", "delete"))
             actionReview = GuardianActionReview(active, target, action)
     }
@@ -53,7 +53,7 @@ class GuardianViewModel(private val session: AuthSession, private val repository
         val state = mutable.value
         if (actionReview !== review) return
         actionReview = null
-        if (!current(review.owner) || state.loading || state.stale || state.unknown || editing != null ||
+        if (!review.owner.controller || !current(review.owner) || state.loading || state.stale || state.unknown || editing != null ||
             state.selectedId != review.target.id || review.target !in state.workloads) return
         if (review.action == "delete") delete(review.target.id) else act(review.target.id, review.action)
     }
@@ -152,7 +152,7 @@ class GuardianViewModel(private val session: AuthSession, private val repository
             }
         }
     }
-    fun beginEdit(value: GuardianDefinition, creating: Boolean) { if (!mutable.value.loading && !mutable.value.unknown && !mutable.value.stale) editing = GuardianDraft(value, creating) }
+    fun beginEdit(value: GuardianDefinition, creating: Boolean) { if (owner?.let { it.controller && current(it) } == true && !mutable.value.loading && !mutable.value.unknown && !mutable.value.stale) editing = GuardianDraft(value, creating) }
     fun cancelEdit() { if (!mutable.value.loading) editing = null }
     fun readEditor() {
         val draft = editing ?: return; val active = owner ?: return
@@ -176,7 +176,7 @@ class GuardianViewModel(private val session: AuthSession, private val repository
     }
     fun save(draft: GuardianDraft, definition: GuardianDefinition, approval: GuardianApproval?) {
         val active = owner
-        if (active == null || !current(active) || mutable.value.loading || mutable.value.unknown || mutable.value.stale || editing !== draft) { approval?.password?.fill('\u0000'); return }
+        if (active == null || !active.controller || !current(active) || mutable.value.loading || mutable.value.unknown || mutable.value.stale || editing !== draft) { approval?.password?.fill('\u0000'); return }
         mutable.update { it.copy(loading = true, error = false, problemCode = null) }
         work = viewModelScope.launch {
             try {
@@ -197,7 +197,7 @@ class GuardianViewModel(private val session: AuthSession, private val repository
     internal fun owns(active: SessionState.Active) = current(active)
     internal fun canTransfer(active: SessionState.Active, row: GuardianWorkload? = null): Boolean {
         val snapshot = mutable.value
-        return current(active) && editing == null && actionReview == null &&
+        return active.controller && current(active) && editing == null && actionReview == null &&
             !snapshot.loading && !snapshot.unknown && !snapshot.stale && snapshot.status?.running == true &&
             snapshot.selectedId == row?.id && (row == null || row in snapshot.workloads)
     }
@@ -216,7 +216,7 @@ class GuardianViewModel(private val session: AuthSession, private val repository
     fun delete(id: String) = mutate { active -> repository.delete(active, id) }
     private fun mutate(call: suspend (SessionState.Active) -> ApiResult<app.relaxkonos.mobile.core.net.GuardianOperation>) {
         val active = owner ?: return
-        if (!current(active) || mutable.value.loading || mutable.value.unknown || mutable.value.stale) return
+        if (!active.controller || !current(active) || mutable.value.loading || mutable.value.unknown || mutable.value.stale) return
         mutable.update { it.copy(loading = true, error = false, problemCode = null) }
         work = viewModelScope.launch {
             try { val result = call(active); if (current(active) && result !is ApiResult.Success) failure(result) }
