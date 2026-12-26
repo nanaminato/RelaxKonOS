@@ -24,7 +24,7 @@
 
 复验使用独立账号或可恢复的空白虚拟机。涉及 Core、共享协议、部署引擎及 Guardian，使用整包覆盖它们的组合行为。04 包生成后新增的 FRPC 代码不在该包实机结论内。
 
-- 在 Ubuntu 使用非 root 测试账号运行 [Linux 验收脚本](../../Tests/Deployment/linux_user_stateless_acceptance.sh)。参数依次为发行包 ZIP、可信摘要、`true` 和可选的 `--authenticated`。登录态检查从标准输入读取同一测试账号的一行密码，先验证 Unix 套接字的对端 PID、UID 和可执行文件。勿在参数或日志里传递口令。脚本只清理本次生成的临时 XDG 根。
+- 在 Ubuntu 使用非 root 测试账号运行 [Linux 验收脚本](../../Tests/Deployment/linux_user_stateless_acceptance.sh)。参数依次为发行包 ZIP、可信摘要、`true` 和可选的 `--authenticated`。每次出现 `Ready for private PAM input` 时从标准输入读取同一测试账号的一行密码。请求发送前核对 Unix 套接字的对端 PID、UID 和可执行文件。当前脚本在清空后还会以第二个设备身份登录并切回首个设备，启用 Guardian 时共六次登录，关闭时共四次。勿在参数或日志里传递口令。脚本只清理本次生成的临时 XDG 根。
 - 在空白 Windows 虚拟机上使用 [Windows 验收脚本](../../Tests/Deployment/WindowsStatelessAcceptance.ps1)，以 `-Bundle` 指向完整解包目录，指定 `-Mode windowsSystem` 或 `-Mode windowsUser` 和 `-ConfirmMachineChanges`。分别使用管理员与普通权限，个人版由交互用户确认 UAC。测试会删除本次创建的实例及数据，检测到已有安装时拒绝运行。
 
 - [Linux 系统版验收脚本](../../Tests/Deployment/linux_system_stateless_acceptance.sh) 仅用于明确允许删除现有安装及数据的测试机。使用已核验的解包目录、预期当前版本、`--confirm-purge-and-reinstall`。脚本要求现有测试机采用 LAN 5000、已开启 Docker 和 Guardian，重装文件权限改用 restricted。06 包实测 Nginx、Squid、Docker 主进程未变，Mihomo 与 sing-box 维持原停用状态。未向外部服务写入业务配置。
@@ -1253,3 +1253,25 @@ Ubuntu 26.04 LTS x64 普通用户运行 [LinuxUser 验收脚本](../../Tests/Dep
 - 保留重装核对安装 ID、密钥摘要和测试数据，清空重装核对新身份及外部文件。11 类未决 Docker 操作、两个 Compose 根的隐藏源文件和悬空台账、未决模块启动、Mihomo 与 ACME 保留材料均在停服前阻断清空。保留 Guardian 时确认独立 IPC 密钥、Agent 和子进程连续，停服期间负载故障和恢复事件由 Core 接回。
 - `uplan-069f949cf13f42869957fa9a459f7c74` 使用 pidfd 暂停本轮临时 Core，待其收到停止信号后换入字节相同、文件身份不同的安装清单。恢复进程后卸载退出 66。停写已完成，修订复核失败，独立性检查、程序移除与数据清空均未执行。确认程序和数据库仍在，恢复清单后正常清空。
 - Ubuntu 7 项个人版范围检查与 4 项挂载检查、Server 的 P5、宿主存储与清空命令测试、桌面四模式摘要检查通过。临时发布包和日志已清理，宿主系统版 Core PID 2627 未变。未覆盖断电、跨进程恢复、真实业务逐项销毁和其他三个模式的协调器接入。
+
+### 178 版 Linux 个人版移除程序后再检查平台台账
+
+同一 Ubuntu 普通账户使用 `0.3.0-dev.stateless178` Linux x64 完整包，SHA-256 为 `c7a152363bd3c9c6f72b56d91b041d2d375a63e004973ab37ed27d9f34fc7a6c`。协调器在程序移除后仍需执行真实 SQLite、模块、证书、WebServer 及 Compose 检查，因此更新 Server 和引擎后重新打包。每行均使用全新临时 XDG 目录。
+
+| [脚本](../../Tests/Deployment/linux_user_stateless_acceptance.sh)追加参数 | 通过项 | 保留计划 | 清空计划 |
+| --- | --- | --- | --- |
+| `false` | 15 | `uplan-0b6f62c7b2f44988b3e3d350f16c50a1` | `uplan-efbce7e6c1e5427a9519414bc5eabb59` |
+| `true --fixture <启动器>` | 21 | `uplan-f60ac70f33cc46b987195d0db711331d` | `uplan-cc1066cef2d34ed882f9acdf8db7b044` |
+| `true --authenticated <启动器>`，扩展控制权测试前 | 46 | `uplan-377647c2d28a45d497e623ca7b63e3ed` | `uplan-3d2c46bd25ae4f37bb28f8c37dce47cb` |
+
+- 停服时替换同内容清单再次被拒绝，计划 `uplan-46162f4a39f44e0db5ea5bdb185e031a`。计划 `uplan-0d1853dcd71148c8a0712f4e4abdeb69` 在实际删除程序后由测试命令包装脚本向临时 SQLite 库提交一条未决容器操作，无真实容器变更。卸载返回 66，platform.binaries 已完成，CleanPlatformData 返回 `uninstall.user_purge_drift`。数据库、未决行、安装 ID 与密钥摘要均保留。仅删除该行后使用同包重装，安装 ID 和密钥未变，服务健康，最终确认清空成功。
+- 正式启动器在保留独立 Guardian 的两种卸载后都支持结果重放。直接引擎另核验 4、5、6 步回执。8 项 Ubuntu 个人版范围检查含错序批准，另通过挂载、四模式桌面摘要、P5、存储与离线命令测试。
+- 真实 PAM 四次登录。设置与注册表条件修订、浏览器历史与加密书签、终端重连、文件编辑和冲突、原生 Git 工作树、任务管理器进程身份、Guardian 脚本幂等与离线事件接回通过。Docker、Squid 原生状态和防火墙在个人版拒绝访问。清空后旧令牌和旧工作区被拒，告警记录重置，外置密钥恢复书签及默认停用的 Guardian 定义，显式启动测试进程成功。此处在同一宿主重装，未覆盖跨机密钥迁移。
+
+### 178 版会话接管与 Windows 原生窗口
+
+同一 Ubuntu 主机、同一普通账户、两个 Linux 设备身份。扩展 [PAM 验收](../../Tests/Deployment/linux_user_authenticated.py) 后使用 `false --authenticated` 通过 29 项，保留计划 `uplan-f982e81a2d7c476e8fbdc3e4970118ef`，清空计划 `uplan-0684887356f240c8a6f0ae56cccb9350`。启用 Guardian 并传入正式启动器，`true --authenticated <启动器>` 六次 PAM 登录、48 项检查全部通过，保留计划 `uplan-a245095ce6c94c848bd65e68d04abe73`，清空计划 `uplan-cbb63fa4dcf64d08b961ac8d9baa9b46`。测试后已清理本轮临时发布包、脚本与日志，系统版 Core PID 2627 未变。
+
+- 清空前将访问令牌、工作区、语言和 Git 引用暂存于已解除目录链接的私有 tmpfs 文件。重装后原访问令牌返回 401，新会话对原工作区和 Git 引用均得到 404。按同一路径重新解析后，工作树引用更新，原文件内容和仓库仍可读取。
+- 以设备 A、设备 B、设备 A 顺序登录相同工作区。读取告警列表验证活动会话读权限。对随机不存在的告警请求解决，当前控制会话进入业务处理并返回 404，旧会话在鉴权时得到 403，未修改任何告警。A 再次登录仍沿用原设备 ID，只有新会话获得控制权。两端互用 Git 引用均得到 404，原会话可读取自己的引用。B 注销后读取告警返回 403，原引用返回 404，A 新会话仍可管理。该测试使用真实登录和 Unix 套接字，不涉及两台物理设备。
+- 使用 `false --desktop-files` 和 [Windows 控制器](../../Tests/Deployment/desktop_file_sessions.py) 通过 SSH 只读桥接执行两轮 [原生文件窗口](../../Tests/Client/RelaxKonOS.WindowPreviews.Tests/LinuxFileSessionChecks.cs)。清空后重登，目录从 first.txt 切换到 fresh.txt，图片查看器读取的 SVG 宽度从 120 变为 180，关闭后释放图像，记事本和代码编辑器均显示第二版内容。仅桥接测试目录、文件和图像响应，未验证桌面直接网络登录、选取文件或跨设备保存。

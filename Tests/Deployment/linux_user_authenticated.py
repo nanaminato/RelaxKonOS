@@ -137,15 +137,23 @@ if sys.argv[4] == "desktop-fresh":
     token = None
 if restoring:
     os.lseek(8, 0, os.SEEK_SET)
-    token, old_workspace, initial_language = json.loads(os.read(8, 65536))
+    token, old_workspace, initial_language, old_tree = json.loads(os.read(8, 65536))
     os.ftruncate(8, 0)
     os.close(8)
     assert token
     api("auth/me", expected=401)
     token = None
-print("Ready for private PAM input", flush=True)
-login = api("auth/login", "POST", dict(identifier=user, password=sys.stdin.readline().rstrip("\r\n"),
-                                       clientPlatform="linux", deviceName="Acceptance", clientVersion="1.0"))
+
+
+def authenticate(name):
+    print("Ready for private PAM input", flush=True)
+    return api("auth/login", "POST", dict(identifier=user, password=sys.stdin.readline().rstrip("\r\n"),
+                                           clientPlatform="linux", deviceName=name, clientVersion="1.0"))
+
+
+login = authenticate("Acceptance")
+device = login["device"]["id"]
+session = login["session"]["id"]
 token = login["tokens"]["accessToken"]
 workspace = login["workspace"]["id"]
 subject = login["user"]["id"]
@@ -294,10 +302,58 @@ if restoring:
         print("PASS encrypted Guardian definition restored disabled across purge, conflict and domain isolation, explicit start", flush=True)
     query = urllib.parse.urlencode({"path": str(folder / "test.txt")})
     assert api("files/content?" + query, raw=True) == b"byte edit\n"
+    api("git/worktrees/" + old_tree, expected=404)
     fresh = api("git/worktrees/resolve", "POST", {"path": str(folder / "child")})["worktree"]
     assert fresh["rootPath"] == str(folder)
     assert api("git/worktrees/" + fresh["worktreeRef"] + "/status")["workspaceRevision"]
-    print("PASS new installation and session reopen native edited file and Git repository", flush=True)
+    assert fresh["worktreeRef"] != old_tree
+    print("PASS new installation rejects old Git reference and reopens native edited file and repository", flush=True)
+
+    # A random missing alert distinguishes controller access to the action
+    # (404) from authorization denial (403) without mutating any alert.
+    alerts = "event-alerts/alerts"
+    action = alerts + "/" + str(uuid.uuid4()) + "/resolve"
+    def check_control(expected):
+        assert "items" in api(alerts)
+        api(action, "POST", {"reason": "Session verification"}, expected)
+
+    first_token = token
+    first_route = "git/worktrees/" + fresh["worktreeRef"]
+    check_control(404)
+    token = None
+    second = authenticate("Acceptance-Second")
+    assert second["workspace"]["id"] == workspace and second["user"]["id"] == subject
+    assert second["device"]["id"] != device and second["session"]["id"] != session
+    token = second["tokens"]["accessToken"]
+    check_control(404)
+    api(first_route, expected=404)
+    peer = api("git/worktrees/resolve", "POST", {"path": str(folder)})["worktree"]
+    peer_route = "git/worktrees/" + peer["worktreeRef"]
+    assert peer_route != first_route and api(peer_route)["rootPath"] == str(folder)
+    token = first_token
+    check_control(403)
+    api(peer_route, expected=404)
+    assert api(first_route)["rootPath"] == str(folder)
+    print("PASS takeover preserves authorized reads, denies former control and isolates Git references", flush=True)
+
+    token = None
+    again = authenticate("Acceptance")
+    assert again["workspace"]["id"] == workspace and again["device"]["id"] == device
+    assert again["session"]["id"] not in (session, second["session"]["id"])
+    token = again["tokens"]["accessToken"]
+    check_control(404)
+    api(first_route, expected=404)
+    api(peer_route, expected=404)
+    token = first_token
+    check_control(403)
+    token = second["tokens"]["accessToken"]
+    check_control(403)
+    api("auth/logout", "POST", dict(refreshToken=second["tokens"]["refreshToken"]), expected=204)
+    api(alerts, expected=403)
+    api(peer_route, expected=404)
+    token = again["tokens"]["accessToken"]
+    check_control(404)
+    print("PASS same-device login grants only the new session control, peer logout revokes named reads", flush=True)
     sys.exit(0)
 
 baseline = language()
@@ -312,10 +368,6 @@ update = dict(scope="workspace", path=desktop, name="language", valueType="strin
 api(registry, "PUT", dict(update, expectedRevision=baseline["revision"]), 409)
 api(registry, "PUT", dict(update, expectedRevision=observed["revision"]))
 assert api(preferences)["language"] == language()["desiredValue"] == update["value"]
-previous = json.dumps([token, workspace, initial["language"]]).encode()
-assert os.write(8, previous) == len(previous)
-os.close(8)
-del previous
 print("PASS Settings and Registry share conditional revisions and reject stale writes", flush=True)
 
 settings = api("browser/settings")
@@ -410,6 +462,10 @@ def git(*args):
 git("add", "--", file.name)
 git("commit", "--quiet", "--no-gpg-sign", "-m", "Temporary acceptance worktree")
 target = api("git/worktrees/resolve", "POST", {"path": str(folder)})["worktree"]
+previous = json.dumps([token, workspace, initial["language"], target["worktreeRef"]]).encode()
+assert os.write(8, previous) == len(previous)
+os.close(8)
+del previous
 base = "git/worktrees/" + target["worktreeRef"]
 linked = work / "home/linked"
 linked_route = base + "/linked-worktrees"
