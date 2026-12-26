@@ -93,33 +93,62 @@ internal sealed partial class NginxNativePublication
             return 0;
         }
         Require(pid > 1);
-        var port = plan.Grant.Policy.Port;
-        var sockets = new List<string>();
+        var listeners = plan.Grant.Checks.Select(c => c.Port).Distinct().ToDictionary(p => $"{p:X4}", _ => new List<string>());
         foreach (var table in new[] { "tcp", "tcp6" })
         {
             foreach (var line in File.ReadLines("/proc/net/" + table).Skip(1))
             {
                 var fields = line.Split(' ', StringSplitOptions.RemoveEmptyEntries);
-                if (fields.Length < 10 || fields[3] != "0A" || !fields[1].EndsWith($":{port:X4}", StringComparison.Ordinal)) continue;
-                Require(fields[1] == $"0100007F:{port:X4}" && fields[9] != "0");
+                if (fields.Length < 10 || fields[3] != "0A") continue;
+                var port = fields[1][(fields[1].LastIndexOf(':') + 1)..];
+                if (!listeners.TryGetValue(port, out var sockets)) continue;
+                Require(fields[1] == $"0100007F:{port}" && fields[9] != "0");
                 sockets.Add("socket:[" + fields[9] + "]");
             }
         }
-        Require(sockets.Count == 1 && Directory.EnumerateFiles($"/proc/{pid}/fd")
-            .Any(f => new FileInfo(f).LinkTarget == sockets[0]));
+        var owned = Directory.EnumerateFiles($"/proc/{pid}/fd")
+            .Select(f => new FileInfo(f).LinkTarget).ToHashSet(StringComparer.Ordinal);
+        Require(listeners.Values.All(sockets => sockets.Count == 1 && owned.Contains(sockets[0])));
         foreach (var path in plan.Grant.Inputs.Keys)
             Require(ProcessSeesFile(pid, path, Stamp(path, ct)));
         return pid;
     }
 
-    private static async Task<bool> ProbeAsync(Plan plan, bool original, int pid, CancellationToken ct, bool initial = false)
+    // systemctl can return while the old workers still accept connections.
+    // A successful request to a new worker alone does not prove cutover.
+    private static HashSet<(int Pid, ulong Start)> Workers(int master)
+    {
+        var path = $"/proc/{master}/task/{master}/children";
+        var children = File.ReadAllText(path);
+        HashSet<(int, ulong)> workers = [];
+        try
+        {
+            foreach (var child in children.Split(' ', StringSplitOptions.RemoveEmptyEntries))
+            {
+                if (!int.TryParse(child, out var pid) || pid <= 1) throw new InvalidDataException();
+                var stat = $"/proc/{pid}/stat";
+                var start = NginxLinuxMaster.StartTicks(pid, File.ReadAllText(stat));
+                var title = File.ReadAllText($"/proc/{pid}/cmdline").TrimEnd('\0', ' ');
+                if (title == "nginx: worker process") workers.Add((pid, start));
+                if (start != NginxLinuxMaster.StartTicks(pid, File.ReadAllText(stat))) return [];
+            }
+        }
+        catch (IOException) { return []; }
+        catch (InvalidDataException) { return []; }
+        return children == File.ReadAllText(path) ? workers : [];
+    }
+
+    private static async Task<bool> ProbeAsync(Plan plan, bool original, int pid, CancellationToken ct,
+        HashSet<(int Pid, ulong Start)>? previous = null)
     {
         for (var i = 0; i < 20; i++)
         {
             if (await OwnerAsync(plan, ct) != pid) return false;
-            if (await NginxRouteChecks.VerifyAsync(plan.Grant.Checks, original, ct))
-                return await OwnerAsync(plan, ct) == pid;
-            if (initial) return false;
+            var workers = Workers(pid);
+            if (workers.Count > 0 && (previous == null || !workers.Overlaps(previous))
+                && await NginxRouteChecks.VerifyAsync(plan.Grant.Checks, original, ct)
+                && await OwnerAsync(plan, ct) == pid && workers.SetEquals(Workers(pid))) return true;
+            if (previous == null) return false;
             await Task.Delay(150, ct);
         }
         return false;

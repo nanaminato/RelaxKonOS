@@ -229,12 +229,13 @@ def verify_nginx():
     def service(*args):
         return subprocess.check_output(['systemctl', *args, 'nginx.service'], text=True, timeout=25).strip()
 
-    def fetch(host, expected):
-        client = http.client.HTTPConnection('127.0.0.1', 18084, timeout=4)
+    def fetch(host, expected, port=18084):
+        client = http.client.HTTPConnection('127.0.0.1', port, timeout=4)
         try:
             client.request('GET', '/probe', headers={'Host': host})
             response = client.getresponse()
-            assert response.status == 200 and response.read() == expected
+            body = response.read()
+            assert response.status == 200 and body == expected, (host, port, response.status, body == site, body == control)
         finally:
             client.close()
 
@@ -249,7 +250,7 @@ def verify_nginx():
     subprocess.run(['/usr/bin/sudo', '-n', '-l', '-U', 'rktest', '-u', 'root', '--', helper], check=True)
     root = Path('/etc/nginx')
     (root/'nginx.conf').write_text('''user www-data;
-worker_processes 1;
+worker_processes 2;
 pid /run/nginx.pid;
 events {}
 http {
@@ -336,7 +337,7 @@ server {
     target.write_bytes(original)
     target.chmod(0o640)
     rules = root/'relaxkonos-publish.json'
-    policy = dict(Target='site.conf', Control='default.conf', Port=18084,
+    policy = dict(Target='site.conf', Control='default.conf', Port=18084, AlternatePort=None,
                   First='original.example.test', Second='changed.example.test', DefaultHost='control.example.test',
                   Path='/probe', SiteSha256=hashlib.sha256(site).hexdigest(), ControlSha256=hashlib.sha256(control).hexdigest())
     def review(state, name, enabled=True):
@@ -357,8 +358,10 @@ server {
         assert preview['differences'][0]['after'] == name
         return endpoint, dict(operationId=str(uuid.uuid4()), reviewId=preview['reviewId'], intent=change)
     review('stopped', policy['Second'], False)
-    rules.write_text(json.dumps(policy))
+    rules.write_text(json.dumps({k:v for k,v in policy.items() if k != 'AlternatePort'}))
     rules.chmod(0o600)
+    review('stopped', policy['Second'], False)
+    rules.write_text(json.dumps(policy))
     endpoint, stale = review('stopped', policy['Second'])
     target.write_bytes(original + b'# external edit\n')
     api(endpoint, stale, 409)
@@ -379,6 +382,33 @@ server {
         api(url, dict(request, reviewId='nr_' + '0'*80), 409)
         assert target.stat().st_ino == inode
         return response
+    def port_review(state, port, offered=True):
+        endpoint = discover(state)
+        snapshot = api(endpoint)
+        fallback, row = snapshot['items']
+        def allows(item):
+            return any(a['action'] == 'previewPort' and a['availability'] == 'allowed' for a in item['actions'])
+        assert allows(row) == offered and not allows(fallback)
+        field, = row['listeners']
+        update = dict(kind='listenPort', fieldRef=field['fieldRef'], port=port)
+        change = dict(kind='update', expectedRevision=snapshot['revision'], siteRef=row['siteRef'], changes=[update])
+        def refuse(part):
+            api(endpoint + '/preview', dict(change, changes=[part]), 409)
+        if not offered:
+            refuse(update)
+            return
+        refuse(dict(update, port=18086))
+        refuse(dict(update, fieldRef=row['names'][0]['fieldRef']))
+        refuse(dict(update, fieldRef=fallback['listeners'][0]['fieldRef']))
+        api(endpoint + '/preview', dict(change, changes=[update, dict(kind='serverName',
+            fieldRef=row['names'][0]['fieldRef'], name=policy['Second'])]), 400)
+        preview = api(endpoint + '/preview', change)
+        assert preview['requiresReload'] == (state == 'running')
+        diff, = preview['differences']
+        assert diff['field'] == 'ListenPort' and not diff['redacted']
+        assert diff['before'] == field['value'] and diff['after'] == f'127.0.0.1:{port}', diff
+        return endpoint, dict(operationId=str(uuid.uuid4()), reviewId=preview['reviewId'], intent=change)
+    port_review('stopped', 18085, False)
     first = publish('stopped', policy['Second'])
     assert service('show','-p','ActiveState','--value') == 'inactive'
     check('stopped atomic publication, mode 0640, exact diff, idempotent replay')
@@ -397,9 +427,53 @@ server {
     fetch(policy['DefaultHost'],control)
     assert target.read_bytes() == original
     check('failed control evidence prevents exchange, live reboot-free reload verifies three Host routes')
+    # Both loopback sockets must be present on the fixed control server.
+    policy['AlternatePort'] = 18085
+    rules.write_text(json.dumps(policy))
+    port_review('running', 18085, False)
+    default = root/'conf.d/default.conf'
+    default.write_bytes(default.read_bytes().replace(b'  server_name', b'  listen 127.0.0.1:18085;\n  server_name'))
+    service('reload')
+    for _ in range(40):
+        try:
+            fetch(policy['DefaultHost'], control, 18085)
+            break
+        except (AssertionError, OSError):
+            time.sleep(.1)
+    else:
+        raise AssertionError('second control port unavailable')
+    url, stale = port_review('running', 18085)
+    rules.write_text(json.dumps(dict(policy, AlternatePort=policy['Port'])))
+    api(url, stale, 403)
+    assert target.read_bytes() == original
+    rules.write_text(json.dumps(policy))
+    check('port permission requires both listeners, disallows unrelated hosts, fields and third ports, rechecks policy')
+    def switch_port(port):
+        url, request = port_review('running', port)
+        children = Path(f'/proc/{pid}/task/{pid}/children')
+        before = set(children.read_text().split())
+        assert len(before) == 2
+        response = api(url, request)
+        assert response['outcome'] == 'verified', response
+        assert target.read_bytes() == original.replace(b'127.0.0.1:18084', f'127.0.0.1:{port}'.encode())
+        assert target.stat().st_mode & 0o777 == 0o640
+        assert service('show','-p','MainPID','--value') == pid
+        after = set(children.read_text().split())
+        assert len(after) == 2 and before.isdisjoint(after), (before, after)
+        for _ in range(3):
+            for listener in (18084,18085):
+                fetch(policy['First'], site if port == listener else control, listener)
+                fetch(policy['Second'], control, listener)
+                fetch(policy['DefaultHost'], control, listener)
+        inode = target.stat().st_ino
+        assert api(url, request) == response and target.stat().st_ino == inode
+        return response
+    moved = switch_port(18085)
+    restored = switch_port(18084)
+    check('live listener changed and returned, exact bytes, stable master, six routes and replay checked')
     stop()
     processes = start()
-    for response in (first,second):
+    for response in (first,second,moved,restored):
         assert api(route + '/operations/' + response['operationId']) == response
     assert service('show','-p','MainPID','--value') == pid
     ledger = Path('/var/lib/relaxkonos-nginx-recovery')
@@ -417,8 +491,35 @@ server {
     assert api(route + '/operations/' + second['operationId']) == second
     check('missing key reports unconfirmed without silently creating a replacement')
 
-    # Leave a deterministic window between the distribution reload and systemctl returning.
+    # Run after the packaged reload command in the private systemd boot. Change
+    # the test response only while the candidate listener is on disk.
     drop = Path('/etc/systemd/system/nginx.service.d/interrupt.conf')
+    Path('/opt/good-probe').write_bytes(site)
+    Path('/opt/response.py').write_text("""from pathlib import Path
+candidate = b'127.0.0.1:18085;' in Path('/etc/nginx/conf.d/site.conf').read_bytes()
+Path('/var/www/site/probe').write_bytes(b'wrong' if candidate else Path('/opt/good-probe').read_bytes())
+with open('/opt/reload-phases', 'a') as f:
+    print('candidate' if candidate else 'original', file=f)
+""")
+    drop.write_text('[Service]\nExecReload=/usr/bin/python3 -I /opt/response.py\n')
+    subprocess.run(['systemctl','daemon-reload'], check=True)
+    url, rejected = port_review('running', 18085)
+    recovery = api(url, rejected)
+    assert recovery['outcome'] == 'restored' and recovery['switched'] and recovery['reloadConfirmed']
+    assert recovery['probePassed'] is False and recovery['validationPassed'] is True
+    assert service('show','-p','MainPID','--value') == pid
+    assert target.read_bytes() == original and target.stat().st_mode & 0o777 == 0o640
+    for listener in (18084,18085):
+        fetch(policy['First'], site if listener == 18084 else control, listener)
+        fetch(policy['Second'], control, listener)
+        fetch(policy['DefaultHost'], control, listener)
+    assert api(url, rejected) == recovery
+    assert api(route + '/operations/' + rejected['operationId']) == recovery
+    assert Path('/opt/reload-phases').read_text().splitlines() == ['candidate','original']
+    assert not (ledger/'pending').exists()
+    check('incorrect response after live port change caused exact restoration, verified traffic and no duplicate reload')
+
+    # Leave a deterministic window between the distribution reload and systemctl returning.
     drop.write_text('[Service]\nExecReload=/usr/bin/sleep 5\n')
     subprocess.run(['systemctl','daemon-reload'], check=True)
     url, request = review('running',policy['Second'])

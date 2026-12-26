@@ -23,9 +23,10 @@ internal sealed partial class NginxNativePublication : LinuxTrustedFiles
         UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow
     };
 
-    private sealed record Policy(string Target, string Control, int Port, string First, string Second,
+    private sealed record Policy(string Target, string Control, int Port, int? AlternatePort, string First, string Second,
         string DefaultHost, string Path, string SiteSha256, string ControlSha256);
-    private sealed record Grant(Policy Policy, string Stamp, string Current, string Next, NginxRouteCheck[] Checks,
+    private sealed record Binding(string Host, int Port);
+    private sealed record Grant(Policy Policy, string Stamp, SiteFieldKind Kind, Binding Current, Binding Next, NginxRouteCheck[] Checks,
         Dictionary<string, string> Inputs);
 
     private static string Hash(ReadOnlySpan<byte> data) => Convert.ToHexStringLower(SHA256.HashData(data));
@@ -44,7 +45,7 @@ internal sealed partial class NginxNativePublication : LinuxTrustedFiles
 
     // A local administrator selects a dedicated pair of static, loopback-only virtual hosts.
     // Neither an HTTP field nor an include can introduce a file, network destination or probe.
-    private static Grant Authorize(NginxInstance instance, NginxGraph graph, CancellationToken ct)
+    private static Grant Authorize(NginxInstance instance, NginxGraph graph, SiteFieldKind kind, CancellationToken ct)
     {
         Require(instance.Entry == Entry && instance.Prefix == "/usr/share/nginx"
             && !instance.Diverged && instance.ProcessState != WebServerProcessState.Unknown
@@ -61,6 +62,7 @@ internal sealed partial class NginxNativePublication : LinuxTrustedFiles
         Require(FileName(policy.Target) && FileName(policy.Control) && policy.Target != policy.Control
             && string.CompareOrdinal(policy.Control, policy.Target) < 0
             && policy.Port is >= 1024 and <= 65535 && policy.Path != null
+            && (policy.AlternatePort == null || policy.AlternatePort is >= 1024 and <= 65535 && policy.AlternatePort != policy.Port)
             && policy.First != null && policy.Second != null && policy.DefaultHost != null
             && new[] { policy.First, policy.Second, policy.DefaultHost }.Distinct().Count() == 3
             && IsDigest(policy.SiteSha256) && IsDigest(policy.ControlSha256));
@@ -70,28 +72,43 @@ internal sealed partial class NginxNativePublication : LinuxTrustedFiles
             && edge.Matches.SequenceEqual([control, target]) && graph.FileIdentities.Count == 3);
         var projection = NginxSiteProjection.From(graph, ct);
         Require(projection.Sites.Count == 2 && projection.Outcome == ObservationOutcome.Complete);
+        int[] ports = policy.AlternatePort is int alternate ? [policy.Port, alternate] : [policy.Port];
         string Name(NginxHttpSite site, string expected)
         {
             Require(site.Block.Origin.Path == expected && site.Block.Origin.Syntax.Directives.Count == 1
                 && site.ReadOnlyReasons.Count == 0 && site.Locations.Count == 0 && site.Roots.Count == 1
-                && site.Names is [{ Directive.Arguments.Count: 1 }] && site.Listeners.Count == 1
-                && site.Listeners[0].Directive.Arguments.Single().Value == $"127.0.0.1:{policy.Port}");
+                && site.Names is [{ Directive.Arguments.Count: 1 }]);
             return site.Names[0].Directive.Arguments[0].Value;
         }
-        Require(Name(projection.Sites[0], control) == policy.DefaultHost);
-        var current = Name(projection.Sites[1], target);
-        Require(current == policy.First || current == policy.Second);
-        var next = current == policy.First ? policy.Second : policy.First;
+        // A fixed first vhost owns the fallback on every approved socket, even while
+        // the target moves. A change cannot create a listener or displace another app.
+        var reference = projection.Sites[0];
+        var selected = projection.Sites[1];
+        Require(Name(reference, control) == policy.DefaultHost && reference.Listeners.Count == ports.Length
+            && reference.Listeners.Select(l => l.Directive.Arguments.Single().Value).Order(StringComparer.Ordinal)
+                .SequenceEqual(ports.Select(p => $"127.0.0.1:{p}").Order(StringComparer.Ordinal)));
+        var host = Name(selected, target);
+        Require((host == policy.First || host == policy.Second) && selected.Listeners.Count == 1);
+        var address = selected.Listeners[0].Directive.Arguments.Single().Value;
+        var port = ports.SingleOrDefault(p => address == $"127.0.0.1:{p}");
+        Require(port != 0);
+        var current = new Binding(host, port);
+        var next = kind switch
+        {
+            SiteFieldKind.ServerName => current with { Host = host == policy.First ? policy.Second : policy.First },
+            SiteFieldKind.ListenPort when ports.Length == 2 => current with { Port = ports.Single(p => p != port) },
+            _ => throw new UnauthorizedAccessException()
+        };
         var served = new NginxRouteMarker(200, policy.SiteSha256, null);
         var fallback = new NginxRouteMarker(200, policy.ControlSha256, null);
-        NginxRouteCheck[] checks = [
-            new(current, policy.Port, policy.Path, false, false, served, fallback),
-            new(next, policy.Port, policy.Path, false, false, fallback, served),
-            new(policy.DefaultHost, policy.Port, policy.Path, false, true, fallback, fallback)
-        ];
+        var checks = (from p in ports
+                      from h in new[] { policy.First, policy.Second, policy.DefaultHost }
+                      let route = new Binding(h, p)
+                      select new NginxRouteCheck(h, p, policy.Path, false, route != current && route != next,
+                          route == current ? served : fallback, route == next ? served : fallback)).ToArray();
         Require(NginxRouteChecks.Valid(checks));
         var inputs = new[] { Entry, control, target, Binary }.ToDictionary(p => p, p => Stamp(p, ct));
-        return new(policy, Digest(new { info.Stamp, Policy = Hash(bytes), inputs }), current, next, checks, inputs);
+        return new(policy, Digest(new { info.Stamp, Policy = Hash(bytes), inputs }), kind, current, next, checks, inputs);
     }
 
     internal static WebServerSiteObservation Offer(NginxInstance instance, NginxGraph graph,
@@ -99,10 +116,12 @@ internal sealed partial class NginxNativePublication : LinuxTrustedFiles
     {
         try
         {
-            _ = Authorize(instance, graph, ct);
+            var grant = Authorize(instance, graph, SiteFieldKind.ServerName, ct);
             var rows = observation.Items.ToArray();
             if (rows.Length != 2) return observation;
             rows[1] = rows[1] with { Actions = [.. rows[1].Actions, new("previewName", ActionAvailability.Allowed, null)] };
+            if (grant.Policy.AlternatePort != null)
+                rows[1] = rows[1] with { Actions = [.. rows[1].Actions, new("previewPort", ActionAvailability.Allowed, null)] };
             return observation with { Items = rows };
         }
         catch (Exception e) when (NginxNativeInventory.Unavailable(e) || e is JsonException)
@@ -127,11 +146,15 @@ internal sealed partial class NginxNativePublication : LinuxTrustedFiles
         var intent = command.Intent!;
         if (graph.Revision == null || writer.Revision(instance, graph.Revision) != intent.ExpectedRevision)
             throw new InvalidOperationException();
-        var grant = Authorize(instance, graph, ct);
+        if (intent.Kind != SiteChangeKind.Update || intent.Changes is not [var patch]) throw new UnauthorizedAccessException();
+        var grant = Authorize(instance, graph, patch.Kind, ct);
         var row = writer.Project(instance, graph, ct).Items[1];
-        Require(intent.Kind == SiteChangeKind.Update && intent.SiteRef == row.SiteRef
-            && intent.Changes is [{ Kind: SiteFieldKind.ServerName } patch]
-            && patch.FieldRef == row.Names.Single().FieldRef && patch.Name == grant.Next);
+        Require(intent.SiteRef == row.SiteRef && (patch.Kind switch
+        {
+            SiteFieldKind.ServerName => patch.FieldRef == row.Names.Single().FieldRef && patch.Name == grant.Next.Host,
+            SiteFieldKind.ListenPort => patch.FieldRef == row.Listeners.Single().FieldRef && patch.Port == grant.Next.Port,
+            _ => false
+        }));
         var summary = ObservationSummary.Create(DateTimeOffset.UtcNow, [new("nginx.instances", ObservationSourceStatus.Succeeded, [])]);
         var coverage = NginxFileCoverage.Build(new(summary, instances), new Dictionary<string, NginxGraph>
             { [instance.Stamp] = graph }, instance, ct) ?? throw new InvalidOperationException();

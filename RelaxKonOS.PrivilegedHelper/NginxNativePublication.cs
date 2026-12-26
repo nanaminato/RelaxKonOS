@@ -112,7 +112,7 @@ internal sealed partial class NginxNativePublication
         var original = plan.Original.Bytes;
         var pid = await OwnerAsync(plan, ct);
         if (!await ValidateAsync(plan, original, candidate, ct)
-            || pid != 0 && !await ProbeAsync(plan, true, pid, ct, initial: true))
+            || pid != 0 && !await ProbeAsync(plan, true, pid, ct))
             return Finish(new(id, ValidationFailed, "ValidationFailed", false, false, null, null, true));
         plan = await EvaluateAsync(command, scope, ct);
         if (!candidate.AsSpan().SequenceEqual(plan.Change.Patch.Candidate.Span)
@@ -128,12 +128,15 @@ internal sealed partial class NginxNativePublication
         Require(live.Current == plan.Grant.Next);
         var valid = await ValidateAsync(plan, candidate, candidate, ct);
         bool? reloaded = null, probed = null;
-        async Task Reload(NginxFileImage expected)
+        async Task<HashSet<(int Pid, ulong Start)>> Reload(NginxFileImage expected)
         {
             Require(await OwnerAsync(plan, ct) == pid);
             await StableAsync(plan, expected, ct);
+            var previous = Workers(pid);
+            Require(previous.Count > 0);
             await CommandAsync(Systemctl, ["reload", Unit], ct);
             Require(await OwnerAsync(plan, ct) == pid);
+            return previous;
         }
         if (valid)
         {
@@ -143,9 +146,9 @@ internal sealed partial class NginxNativePublication
                 await StableAsync(plan, written, ct);
                 return Finish(new(id, DiskVerified, "DiskVerified", true, true, null, null, true));
             }
-            await Reload(written);
+            var previous = await Reload(written);
             reloaded = true;
-            probed = await ProbeAsync(plan, false, pid, ct);
+            probed = await ProbeAsync(plan, false, pid, ct, previous);
             if (probed == true)
             {
                 await StableAsync(plan, written, ct);
@@ -156,8 +159,8 @@ internal sealed partial class NginxNativePublication
         Require(await ValidateAsync(plan, original, original, ct));
         if (pid != 0)
         {
-            await Reload(restored);
-            Require(await ProbeAsync(plan, true, pid, ct));
+            var previous = await Reload(restored);
+            Require(await ProbeAsync(plan, true, pid, ct, previous));
         }
         await StableAsync(plan, restored, ct);
         return Finish(new(id, Restored, "Restored", true, valid, reloaded, probed, true));

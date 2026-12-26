@@ -6,9 +6,9 @@
 
 Linux 系统版 Helper 仅检查系统 nginx.service、/usr/sbin/nginx 与 /etc/nginx 配置树，使用 Debian 布局的默认前缀和配置入口。sites-enabled 可通过单层链接指向同树 sites-available 下的普通文件。读取固定链接和目标，配置图再次核对物理身份及内容。无法确认时报告不完整，不给出可写修订。Helper 仅向 Core 返回脱敏的实例和站点投影。桌面 Web Server Manager 1.2.0 的“原生站点”页使用这个入口。受管部署与网站发布仍有独立记录。
 
-## Linux 系统版域名发布
+## Linux 系统版域名和端口发布
 
-管理员可为独占的静态站点配置本地策略。默认只读。仅允许在同一个站点的两个明确域名之间切换。当前 `nginx.conf` 的 http 块须仅通过 `include /etc/nginx/conf.d/*.conf` 引入两个文件，每个文件有一个静态 server 块、一个明确 root、一个单值 server_name、一个同端口的 127.0.0.1 监听，无 location。链接只用于观察。对照站点文件名须按序排在目标之前。
+管理员可为独占的静态站点配置本地策略。默认只读。每次只允许切换同一站点的域名或监听端口。当前 `nginx.conf` 的 http 块须仅通过 `include /etc/nginx/conf.d/*.conf` 引入两个文件，每个文件有一个静态 server 块、一个明确 root、一个单值 server_name，无 location。目标只有一个 127.0.0.1 监听，对照站点必须在每个授权端口上各有一个 127.0.0.1 监听。链接只用于观察。对照站点文件名须按序排在目标之前。
 
 `/etc/nginx/relaxkonos-publish.json` 由 root 持有，权限 0600，最多 8192 字节。JSON 对象严格区分大小写，不允许重复或额外字段。
 
@@ -16,12 +16,13 @@ Linux 系统版 Helper 仅检查系统 nginx.service、/usr/sbin/nginx 与 /etc/
 | --- | --- |
 | Target、Control | 目标与对照的 .conf 文件名，主名仅允许 ASCII 字母、数字、连字符和下划线 |
 | First、Second、DefaultHost | 两个可互换名称及固定对照域名，三者互异 |
-| Port、Path | 1024 到 65535 的整数及静态 HTTP 探测路径，例如 /probe |
+| Port、AlternatePort | 两个键均必填。Port 为 1024 到 65535 的整数。AlternatePort 为 null 时只开放域名变更，填写同一范围内不同的整数时可切换端口。缺少键或策略与实际监听不符时只读。 |
+| Path | 静态 HTTP 探测路径，例如 /probe |
 | SiteSha256、ControlSha256 | 两个站点各自返回 200 时验证的正文 SHA-256，使用不同的 64 位小写十六进制字符串 |
 
-官方桌面应用通过 `IExternalAppContext.NativeWebSites` 获取 `INativeWebSites`。观察返回允许的 `previewName` 时仅开放域名字段。控制者通过 POST `/{id}/sites/preview` 评审，确认后以原意图、评审编号和唯一操作编号 POST `/{id}/sites`。提交需要实例范围内的 `NginxConfigurationWrite` 授权。以 GET `/operations/{operationId}` 回查。所有相对路径均基于 `/api/v1.0/webservers/native`。
+官方桌面应用通过 `IExternalAppContext.NativeWebSites` 获取 `INativeWebSites`。观察中允许的 `previewName` 和 `previewPort` 分别开放域名和监听端口。端口变更提交 kind 为 listenPort、目标监听的 fieldRef 和整数 port。只有策略中的另一个端口可通过评审，不能改变监听地址。控制者通过 POST `/{id}/sites/preview` 评审，确认后以原意图、评审编号和唯一操作编号 POST `/{id}/sites`。提交需要实例范围内的 `NginxConfigurationWrite` 授权。以 GET `/operations/{operationId}` 回查。所有相对路径均基于 `/api/v1.0/webservers/native`。
 
-Helper 在隔离环境运行 nginx -t，复核原始文件身份后原子交换。停服只确认磁盘，不自动启动。在线需验证进程代次、监听归属及变更前后的三个 Host 响应。恢复目录为 `/var/lib/relaxkonos-nginx-recovery`，密钥与加密事务记录需一并保留。若结果未知或要求恢复核对，先核对原编号、配置和实际服务，禁止用新编号重放。
+Helper 在隔离环境运行 nginx -t，复核原始文件身份后原子交换。停服只确认磁盘，不自动启动。在线需核对所有授权端口均由同一主进程独占监听。重载前记录工作进程 PID 和启动时刻，重载后要求新旧工作进程集合不交叠。对每个授权端口分别探测三个 Host 的响应，探测前后工作进程集合须保持一致。仅允许目标域名和端口的对应路由发生预期变化。回滚重载同样核对工作进程和原有路由。恢复目录为 `/var/lib/relaxkonos-nginx-recovery`，密钥与加密事务记录需一并保留。若结果未知或要求恢复核对，先核对原编号、配置和实际服务，禁止用新编号重放。
 
 ## P2-02b · 隔离站点评审与提交
 
@@ -36,7 +37,7 @@ Helper 在隔离环境运行 nginx -t，复核原始文件身份后原子交换�
 
 桌面视图通过 INativeWebSites 消费 WebServerSiteObservation。完整观察中的 preview 动作允许选择变更，直接写入仍受禁。单次可修改一个明确字段、提交一个静态站点模板或删除一个独立块。桌面能力代理使用服务器文件选择器，仅把短期引用传给编辑器。评审展示行号、脱敏差异、重载要求和截止时间，改动草稿后须再次评审。
 
-提交时生成操作号。连接中断后只查该号，未确认时锁定编辑。当前窗口在同一授权上下文切换实例时保留各自待查操作号，关闭或撤销授权时清除。冲突后保留文本草稿并取消目标选择。提交后的重新观察失败时旧列表显示原观察时间，禁用编辑。生产仅支持上节限定域名操作。目录选择、跨窗口恢复和其他原生写入尚未接入生产。
+提交时生成操作号。连接中断后只查该号，未确认时锁定编辑。当前窗口在同一授权上下文切换实例时保留各自待查操作号，关闭或撤销授权时清除。冲突后保留文本草稿并取消目标选择。提交后的重新观察失败时旧列表显示原观察时间，禁用编辑。生产支持上节限定的域名和端口操作。目录选择、跨窗口恢复和其他原生写入尚未接入生产。
 
 ## P2-02a · 首站引导核验
 

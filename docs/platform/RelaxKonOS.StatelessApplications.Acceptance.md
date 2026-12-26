@@ -188,7 +188,7 @@ Linux x64 `0.3.0-dev.stateless31`，SHA-256 `46b88420fb9625e1c1f890cae8cfacb03fc
 | B | Firewall | LinuxUser 403。系统版 08 原生读取和旧直写路由退役通过。42 版私有 UFW 已验外部重排失效、同条件异动作拒绝、合成管理连接断开及外部恢复。79 版已退役独立状态读取。80 版已拒绝 12 个旧 Helper 指令，97–98 验证回执查询和无执行器时的拒绝，产品条件执行器和自动恢复待验 |
 | B | Tailscale | 23 版 LinuxSystem 已切换原生状态契约，本机和 2 个对端与 CLI 一致。Windows 独立进程的真实管道读取通过。30 版已切换生产评审，31 版移除旧模块方法并修复回执重开，在 Ubuntu 验证缺独立控制台拒绝与旧请求退役。真实写入和挑战待验 |
 | B | FileServices | 系统版 SMB 服务未运行、445 未监听，共享观察为 unavailable，不能判为零共享。39–40 版另在私有 systemd 下通过外部共享备注发布、回执恢复、重载失败补偿和 SMB3 实际读写核对。91 版拒绝显式移除 SMB。权限、删除与任意共享路径保留待验 |
-| B | WebServers | 35 版 LinuxSystem 已通过 PAM 与 Helper 原生配置读取。私有 systemd 验证未登记站点、越界链接拒绝、外部编辑与重载前后实际流量。37 版通过限定域名发布、重复提交与中断回查。38 版验证旧站点路由退役、受管发布与漂移保护 |
+| B | WebServers | 35 版 LinuxSystem 已通过 PAM 与 Helper 原生配置读取。私有 systemd 验证未登记站点、越界链接拒绝、外部编辑与重载前后实际流量。37 版通过限定域名发布、重复提交与中断回查。38 版验证旧站点路由退役、受管发布与漂移保护。184 版已测回环端口在线切换与失败恢复 |
 | B | Databases | 系统版 PostgreSQL 未发现实例，MySQL 发现一个运行中的原生实例，缺凭据未测连接。结果与 systemd 一致。28 版已在隔离的 PostgreSQL 18.7 实例验证停服自动备份、独立恢复、行和权限对照。112 版在同宿主第二个干净容器恢复数据和授权，跨机恢复待验 |
 | B | Squid | Ubuntu [隔离解析与真实流量](../../Tests/Server/run-squid-isolated-linux.sh) 200、403、407。LinuxUser 未登录 401，登录后 403。隔离进程重载、补偿和两处中断已验。34 版真实 PAM、Helper、systemd 重载、密钥缺失与三种回执重开通过。断电恢复待验 |
 | B | Tunnels | Ubuntu systemd 临时实例的真实 Helper IPC、服务换代与 A/B 流量切换通过。44 版已验真实 FRP 独立流量、显式卸载、保留配置和中断重试。46 版已验按实例授权、绑定和撤销。48 版验回环端口受审切换、补偿及 Core 强停回查。Windows SCM、外部后端与 Helper 掉电恢复待验 |
@@ -257,7 +257,7 @@ Core 授权、协议和特权操作均有变更，Ubuntu LinuxSystem 使用完�
 1. 两个独立静态虚拟主机，仅允许交换目标站点的两个指定域名。策略缺失、过期修订及伪造评审均返回 409，缺修订返回 428。停服提交仅变更一处名称，保留注释和 0640 权限，返回 DiskVerified，服务仍停止。同编号重试返回原回执且 inode 不变，换评审重用编号返回 409。
 2. 启动后错误响应摘要在写前被拒绝，返回 422。在线改回原名得到 Verified。核对原名、新名和对照域名的实际 HTTP 响应，主进程号不变，文件与初始字节完全相同。Core 与 Helper 重启、重新登录后查到同一结果。移走日志密钥后返回 Unconfirmed，未生成新密钥。
 3. 在正常 ExecReload 后追加五秒等待。新域名已经承接流量、重载命令尚未返回时对隔离 Helper 发送 SIGKILL，客户端收到 502。重启两个进程后原操作为 RecoveryRequired，加密待核对记录保留，新操作返回 Unconfirmed，未再替换文件或主进程。
-4. 此轮未断电，未测试 TLS 写入、线上补偿、Windows 发布或连接真机的客户端确认流程。仅覆盖[本地策略允许的域名变更](../applications/RelaxKonOS.WebServerManager.Design.md#linux-系统版域名发布)。
+4. 此轮未断电，未测试 TLS 写入、线上补偿、Windows 发布或连接真机的客户端确认流程。仅覆盖[本地策略允许的域名变更](../applications/RelaxKonOS.WebServerManager.Design.md#linux-系统版域名和端口发布)。
 
 ## Nginx 受管发布与旧站点路由退役
 
@@ -1344,3 +1344,17 @@ Windows 11 Home 虚拟机，系统版本 10.0.26300，PowerShell 7。Windows x64
 在 Windows 上运行 `python Tests/Deployment/windows_purge_checks.py --bundle <182 版完整解包目录>`。Windows PowerShell 5.1 从引导脚本中只加载管道读写、步骤分派和回执核对三个函数，在临时目录启动发布包中的真实 `coordinate-user-uninstall`。停服、UAC 和删除用本地测试函数记录，台账复核使用临时 SQLite 和模块文件。
 
 保留数据及正常清空的步骤顺序正确。模拟取消授权时平台程序步骤失败，数据步骤记为未执行。在程序步骤写入未决标记后，清空返回 `uninstall.user_purge_drift`，未调用数据动作。带着未决标记再试，停写后的修订核对失败，未进入独立性与删除步骤。本项没有在交互桌面安装或移除专属 Helper。
+
+### 183 至 184 版 LinuxSystem 原生 Nginx 监听端口
+
+使用 Ubuntu 的独立 systemd-nspawn 启动环境、私有回环网络、发行版 Nginx、非 root Core、PAM 与 Helper。Server 和 Helper 的授权与重载判断同时变化，使用完整 Linux x64 Server 包。测试前后宿主的 Core、Guardian、Nginx、Squid、Docker 主进程 PID 一致。宿主仍使用 181 版。
+
+- 183 包 SHA-256 为 `89503baed0b4b2f5e35e465dee5e01896b94982ec678ef275328395c59951200`。第一次端口变更 API 返回 verified，随即发出的独立请求未得到预期正文。这次验收失败。没有记录当时的工作进程集合，无法证明由哪个进程响应。
+- 184 包 SHA-256 为 `e5e6ee8456c13191da050dea4f8b5991a3df70d73614265fbca03b3d01afeea9`。重载后核对工作进程换代和全部路由探测期间的进程集合。单工作进程和双工作进程均通过。复现时将包解压到临时目录，执行 [隔离启动脚本](../../Tests/Server/run-squid-systemd-linux.sh)，依次传 systemd-nspawn、解包内 payload/linux 和 nginx。流量与故障断言见 [实机脚本](../../Tests/Server/squid-systemd-live.py)。
+
+| 检查 | 实测 |
+| --- | --- |
+| 授权范围 | 缺少 AlternatePort 的策略被拒，显式 null 只允许域名变更。对照站点未绑定第二端口时拒绝端口评审。第三端口、错误字段、其他站点引用、混合字段和评审后策略变更均未获准发布。 |
+| 在线切换 | 目标站点在 127.0.0.1 的 18084 与 18085 之间往返。双进程场景每次换代检查新旧 PID 集合不重叠。三个 Host 在两个端口上立即连续核对三轮。主进程不变，权限仍为 0640，文件仅监听端口变化，重放未再次写入。 |
+| 失败恢复 | 测试单元在加载候选配置后更改探测正文。收到 restored，验证原字节、权限、主进程及六条访问路径。重放和结果查询得到同一回执，单元只记录候选和原配置两次重载，无未决标记。 |
+| 恢复边界 | PAM 重登及 Core、Helper 重启后仍可查原操作。密钥缺失时未新建密钥。重载中终止 Helper 后保留加密证据，禁止重放和继续修改。未验证 TLS 变更、外部监听或实际断电。 |
