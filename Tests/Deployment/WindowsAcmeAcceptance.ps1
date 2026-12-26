@@ -45,7 +45,8 @@ function Sql([string]$sql) {
 $https = ([uri]$record.listenUrl).Scheme -eq 'https'
 function Assert-ManagedListener {
     $index = Get-Content -LiteralPath "$storage\$certificate\current.json" -Raw | ConvertFrom-Json
-    if ((Sql "SELECT current_version FROM certificate_deployment_records WHERE target_type='kestrel' AND certificate_id='$certificate'") -ne $index.version) {
+    if ($index.version -cnotmatch '^[0-9a-f]{32}$' -or
+        (Sql "SELECT count(*) FROM certificate_deployment_records WHERE target_type IN ('kestrel','kestrel-default') AND target_name='relaxkonos' AND certificate_id='$certificate' AND current_version='$($index.version)' AND last_successful_version=current_version") -ne 2) {
         throw 'Deployment did not follow the current version.'
     }
     & "$run\RelaxKonOS.ModuleHost.Windows.Tests.exe" --acme-handshake ([uri]$record.listenUrl).Port ($index.fingerprintSha256.Replace(':',''))

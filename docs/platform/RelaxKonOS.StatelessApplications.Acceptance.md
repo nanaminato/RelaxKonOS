@@ -1179,3 +1179,7 @@ Windows x64 发行包 SHA-256 为 `e6d91c6bcd2ecaa9153135fadf37eaa9cdbaf198dc402
 
 - Windows 11 Home 自签回环 HTTPS，Guardian 关闭。测试程序用首次申请的 160 秒叶证书预置 Kestrel 默认绑定，正式 Core 启动后，域名 SNI 与直接 IP 均握手成功并返回 HTTP 200。旧版本 `590a8a210f834b9b9cd804227a9e99c5`。
 - 停止 Core 后正式服务 PID 6676 完成扫描 `a8cff1d1-b44f-42e8-ab4e-4fc32f0843a2`，唯一操作 `c75fc6ee-7d7b-4796-933d-64b649e1d6b1` 成功，Pebble 共两单两次完成。Core 重新启动后和接回 75 秒后分别检查，两种连接均出示 `e19920d9e5b3465d81e610a43713d6bb` 对应的新叶证书且 HTTP 200。SQLite 绑定指向新版本，计划未重复执行。仅就绪轮询允许自签，独立握手校验实际指纹、有效期及 SNI 名称。首次部署记录由测试程序创建，不含客户端登录与提交绑定。未覆盖原绑定已经过期后再启动续期的情况。
+
+## 171 版 WindowsSystem 默认选择的版本不一致
+
+完整 Windows x64 ZIP SHA-256 为 `0cb5b8e432ec770698581fe6623cad7fa663d23940f05add39ffc23344185109`。本版调整了 Core 及离线执行器停止时的证书句柄释放。临时测试数据库和真实安装均复现另一项故障。扫描 `85384b7c-d7b4-46df-8b29-a40c0d6044ed` 的操作 `7bb4d188-519e-4acb-a2ae-fd4f1f0367c3` 成功。初始 kestrel 与 kestrel-default 均为 `41c1da7af83e46368128157581e500f3`，修订 1。换发后按证书 ID 只读查询，kestrel 已指向 `6df94aadc4954ede95933676b0ffa3c4`，修订 2，kestrel-default 的当前与上次成功版本仍是初始值，修订 1。服务恢复按证书 ID 选择默认绑定。监听器握手结果不能代替数据库两行的一致性检查。

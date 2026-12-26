@@ -138,6 +138,23 @@ internal static async Task VerifyDeploymentAndNginxSnapshotsAsync(string root)
     var otherCertificate = certificate with { Id = Guid.NewGuid(), PrimaryDomain = "two.example.test", Domains = ["two.example.test"] };
     await deployments.RecordKestrelAsync(otherCertificate, true, null, CancellationToken.None, makeDefault: true);
     await deployments.RecordKestrelAsync(certificate with { Version = new string('b', 32) }, true, null, CancellationToken.None);
+    var renewedDefault = otherCertificate with { Version = new string('c', 32) };
+    await deployments.RecordKestrelAsync(renewedDefault, true, null, default);
+    await deployments.RecordKestrelAsync(otherCertificate, false, "certificate.kestrel_activation_failed", default);
+    await using (var check = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={databasePath}"))
+    {
+        await check.OpenAsync();
+        await using var query = check.CreateCommand();
+        query.CommandText = """
+            SELECT COUNT(*) FROM certificate_deployment_records
+            WHERE certificate_id=$id AND target_type IN ('kestrel','kestrel-default')
+              AND current_version=$version AND last_successful_version=$version
+            """;
+        query.Parameters.AddWithValue("$id", renewedDefault.Id.ToString("D"));
+        query.Parameters.AddWithValue("$version", renewedDefault.Version);
+        TestAssert.Assert(await query.ExecuteScalarAsync() is 2L,
+            "Default selection did not retain the last successful renewal version.");
+    }
     var restoredBindings = await deployments.ListKestrelAsync(CancellationToken.None);
     TestAssert.Assert(restoredBindings.Single(binding => binding.IsDefault).CertificateId == otherCertificate.Id,
         "Renewing another SNI certificate changed the persisted server default.");

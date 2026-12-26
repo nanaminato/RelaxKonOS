@@ -44,7 +44,11 @@ internal sealed class CertificateDeploymentRepository
                 problem_code=excluded.problem_code, revision=certificate_deployment_records.revision+1, updated_at=excluded.updated_at;
             INSERT INTO certificate_deployment_records(deployment_id,certificate_id,target_type,target_name,current_version,last_successful_version,last_health_check_at,problem_code,revision,created_at,updated_at)
             SELECT 'kestrel-default:relaxkonos',$certificate,$defaultType,$name,$current,$successful,$health,NULL,1,$now,$now
-            WHERE $succeeded AND $makeDefault
+            WHERE $succeeded AND ($makeDefault OR EXISTS (
+                SELECT 1 FROM certificate_deployment_records
+                WHERE deployment_id='kestrel-default:relaxkonos' AND certificate_id=$certificate
+                  AND target_type=$defaultType AND target_name=$name
+            ))
             ON CONFLICT(deployment_id) DO UPDATE SET certificate_id=excluded.certificate_id,
                 current_version=excluded.current_version,last_successful_version=excluded.last_successful_version,
                 last_health_check_at=excluded.last_health_check_at,revision=certificate_deployment_records.revision+1,updated_at=excluded.updated_at;
