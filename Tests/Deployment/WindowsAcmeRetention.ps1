@@ -9,9 +9,6 @@ param(
     [switch]$ConfirmMachineChanges
 )
 $ErrorActionPreference = 'Stop'
-if ((Get-Process -Id $PID).Modules.ModuleName -contains 'e_sqlite3.dll') {
-    throw 'Run retention in a fresh PowerShell process, separate from the ACME fixture.'
-}
 $worker = 'RelaxKonOSCertificateRenewal'
 $core = 'RelaxKonOSServer'
 $data = Join-Path $env:ProgramData 'RelaxKonOS'

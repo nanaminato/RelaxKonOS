@@ -43,6 +43,26 @@ if ($WhatIfPreference) {
     [void]$PSCmdlet.ShouldProcess($InstallRoot, 'Uninstall RelaxKonOS (clean managed components first when removing data)')
     return
 }
+# A DLL mapped by this PowerShell process stays locked even after all SCM services stop.
+# Check the invoking process before elevation too, since it waits for the elevated child.
+function Assert-UninstallerModulesDetached([string[]] $Roots) {
+    $prefixes = @($Roots | ForEach-Object { [IO.Path]::GetFullPath($_).TrimEnd('\') + '\' })
+    $process = [Diagnostics.Process]::GetCurrentProcess()
+    try {
+        foreach ($module in $process.Modules) {
+            $path = [IO.Path]::GetFullPath($module.FileName)
+            foreach ($prefix in $prefixes) {
+                if ($path.StartsWith($prefix, [StringComparison]::OrdinalIgnoreCase)) {
+                    throw 'This PowerShell process has loaded installation files. Close it and run uninstall in a fresh process.'
+                }
+            }
+        }
+    } finally { $process.Dispose() }
+}
+$removalRoots = @($InstallRoot)
+if ($RemoveData) { $removalRoots += $DataRoot }
+Assert-UninstallerModulesDetached $removalRoots
+
 if ($Mode -eq 'windowsSystem' -and -not (Test-Administrator)) {
     Write-Host $Text.elevation
     $elevationArguments = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Quote-Argument $PSCommandPath), '-Language', $Language,

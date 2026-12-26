@@ -1183,3 +1183,9 @@ Windows x64 发行包 SHA-256 为 `e6d91c6bcd2ecaa9153135fadf37eaa9cdbaf198dc402
 ## 171 版 WindowsSystem 默认选择的版本不一致
 
 完整 Windows x64 ZIP SHA-256 为 `0cb5b8e432ec770698581fe6623cad7fa663d23940f05add39ffc23344185109`。本版调整了 Core 及离线执行器停止时的证书句柄释放。临时测试数据库和真实安装均复现另一项故障。扫描 `85384b7c-d7b4-46df-8b29-a40c0d6044ed` 的操作 `7bb4d188-519e-4acb-a2ae-fd4f1f0367c3` 成功。初始 kestrel 与 kestrel-default 均为 `41c1da7af83e46368128157581e500f3`，修订 1。换发后按证书 ID 只读查询，kestrel 已指向 `6df94aadc4954ede95933676b0ffa3c4`，修订 2，kestrel-default 的当前与上次成功版本仍是初始值，修订 1。服务恢复按证书 ID 选择默认绑定。监听器握手结果不能代替数据库两行的一致性检查。
+
+## Windows 卸载进程自身的映射文件检查
+
+171 版验收后，同一 PowerShell 进程加载 SQLite 退役测试证书并调用正式清空卸载，删除 e_sqlite3.dll 时失败。服务已删除，卸载未完成，重试因预检程序缺文件而拒绝。从校验过的原 ZIP 仅恢复 8 个缺失程序文件，原路径预检通过，使用独立进程完成正式清空卸载。
+
+在 172 版测试机单独验证后续 Windows 卸载器源文件，CRLF SHA-256 为 `2707a8f830dc54770a8c9619d2317d4d621f2aa7bb9d1a2c500c339c7dbfd2ea`，该文件未打入 172 ZIP。[实机脚本](../../Tests/Deployment/WindowsUninstallModuleLockChecks.ps1)传入预期安装 ID、Bundle 和 Uninstaller，在每次调用卸载器时使用无关 ID。未加载和显式释放安装目录中的 SQLite 原生库时均在安装标识检查处拒绝。加载期间更早拒绝调用者占用，不执行卸载。两版 PowerShell 各通过 109 项部署断言，另通过 10 项证书升级和四模式桌面预览。未模拟其他进程的占用，也未验证所有文件锁或中断恢复。

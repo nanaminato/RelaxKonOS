@@ -349,3 +349,5 @@ Linux SSH 提权支持 sudo 和 su：先验证当前账号的 sudo 授权，失�
 在 HTTP 模式的同一隔离安装继续运行 [WindowsAcmeRetention.ps1](../Tests/Deployment/WindowsAcmeRetention.ps1)。传入相同的 -Bundle、-ExpectedInstallationId、-ConfirmMachineChanges，并用 -CertificateId 指定首次签发输出的测试证书 ID。此脚本会实际调用清空卸载并预期拒绝，然后执行保留卸载和原包重装。仅在专用、可清空的测试机上执行。核对两个版本、账户、日计划和操作回执的文件摘要，以及 Core 和独立服务的 CA 配置。测试程序已退出，重装后不提供持续可用的 CA 或 WebRoot 服务。
 
 必须从新的 PowerShell 进程启动保留重装验收。签发脚本加载了安装目录中的 SQLite 原生库，同一进程继续卸载会占用 DLL。
+
+Windows 正式卸载入口在提权和停服之前核对当前 PowerShell 进程已经映射的模块路径。如果模块来自安装根或本次要清空的数据根，先退出占用文件的进程，再从新进程运行卸载。该检查覆盖调用者自身已映射的 DLL，不能检测其他进程的全部文件锁。

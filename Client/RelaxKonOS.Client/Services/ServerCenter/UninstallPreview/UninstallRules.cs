@@ -26,8 +26,8 @@ internal sealed record UninstallRules(string Id, bool LauncherKnown, bool Engine
                 (ServerInstallMode.LinuxSystem, "B24D9C22E3C07292126FC61ECB203EE19CE0726E5B32A970D6FF19B6C6EA0E27") => true,
                 (ServerInstallMode.LinuxUser, "8A174C41612978E33CA23F9A85C24998B104E29A6C025B1D83F6D1F27D616601") => true,
                 (ServerInstallMode.WindowsSystem or ServerInstallMode.WindowsUser,
-                    "F6E05AE72C0CAF178A0D4B445DED0EFCEC0C5972EC1854AB8AAD4DD3F63475CD" or
-                    "61E994FDEE6FBE4F6FFEC789DCC1844CC0D99CD9612E374A336AC3CF8E75BD0B") => true,
+                    "8FD10ED9ECAE4CAB5A9409FE4078EEEE64E4AA2B1E564FAA64F192607A00F413" or
+                    "2707A8F830DC54770A8C9619D2317D4D621F2AA7BB9D1A2C500C339C7DBFD2EA") => true,
                 _ => false
             };
         return new(launcherKnown && engineKnown ? "uninstall.p5-decoupled" : "unverified", launcherKnown, engineKnown, source);

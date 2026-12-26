@@ -111,6 +111,18 @@ foreach ($bad in @($null, '', 'http://ca.test/', 'https://user@ca.test/', 'https
 $policy.Certificate.DirectoryUrl = $copied.DirectoryUrl
 $removeAst = [Management.Automation.Language.Parser]::ParseInput($uninstallText, [ref]$tokens, [ref]$errors)
 Check ($errors.Count -eq 0) 'Uninstaller syntax.'
+$detached = $removeAst.Find({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and
+    $n.Name -eq 'Assert-UninstallerModulesDetached' }, $true)
+. ([scriptblock]::Create($detached.Extent.Text))
+$running = [Diagnostics.Process]::GetCurrentProcess()
+try { $mappedRoot = [IO.Path]::GetDirectoryName($running.MainModule.FileName) } finally { $running.Dispose() }
+$unrelated = Join-Path $mappedRoot ('not-loaded-' + [guid]::NewGuid().ToString('N'))
+Assert-UninstallerModulesDetached @($unrelated, $mappedRoot.Substring(0, $mappedRoot.Length - 1))
+Reject { Assert-UninstallerModulesDetached @($mappedRoot.ToLowerInvariant() + '\') } 'Mapped program directory accepted.'
+Reject { Assert-UninstallerModulesDetached @($unrelated,$mappedRoot) } 'Mapped data directory accepted.'
+$preflight = $uninstallText.IndexOf('Assert-UninstallerModulesDetached $removalRoots')
+Check ($preflight -gt 0 -and $preflight -lt $uninstallText.IndexOf('Write-Host $Text.elevation') -and
+    $preflight -lt $uninstallText.IndexOf('Stop-Service')) 'Caller libraries must be checked before elevation and service stops.'
 $retain = $removeAst.Find({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and
     $n.Name -eq 'New-RetainedHostIdentity' }, $true)
 . ([scriptblock]::Create($retain.Extent.Text))
