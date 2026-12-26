@@ -9,10 +9,13 @@ namespace RelaxKonOS.Server.Certificate;
 internal sealed record KestrelCertificateSelectorSnapshot(bool Registered, bool IsDefault, IReadOnlyList<string> HostNames,
     string? FingerprintSha256, DateTimeOffset? NotBefore, DateTimeOffset? NotAfter);
 
-internal sealed class KestrelCertificateRegistry
+internal sealed class KestrelCertificateRegistry : IDisposable
 {
     private readonly Dictionary<Guid, SslStreamCertificateContext> _certificates = [];
     private readonly Dictionary<string, Guid> _hostBindings = new(StringComparer.OrdinalIgnoreCase);
+    // Retired keys are still needed by handshakes that selected them before the swap.
+    // Avoid extending their lifetime, but release any surviving containers on host shutdown.
+    private readonly List<WeakReference<SslStreamCertificateContext>> _retired = [];
     private Guid? _defaultCertificateId;
     private readonly object _gate = new();
 
@@ -60,6 +63,7 @@ internal sealed class KestrelCertificateRegistry
             if (!current.Registered || current.FingerprintSha256 != expected.Fingerprint || current.IsDefault != expected.IsDefault
                 || !current.HostNames.SequenceEqual(expected.HostNames) || !commit()) return false;
             // Binding and default identity already match. Swap only the immutable TLS material.
+            Retire(certificateId);
             _certificates[certificateId] = replacement;
             return true;
         }
@@ -76,9 +80,32 @@ internal sealed class KestrelCertificateRegistry
             foreach (var host in _hostBindings.Where(item => item.Value == certificateId).Select(item => item.Key).ToArray()) _hostBindings.Remove(host);
             foreach (var host in names) _hostBindings[host!] = certificateId;
             // Handshakes already using a context hold their own reference. The registry owns only active versions.
+            Retire(certificateId);
             _certificates[certificateId] = context;
             if (makeDefault || _defaultCertificateId is null) _defaultCertificateId = certificateId;
             return true;
+        }
+    }
+
+    private bool Retire(Guid certificateId)
+    {
+        if (!_certificates.Remove(certificateId, out var old)) return false;
+        _retired.RemoveAll(reference => !reference.TryGetTarget(out _));
+        _retired.Add(new(old));
+        return true;
+    }
+
+    public void Dispose()
+    {
+        lock (_gate)
+        {
+            foreach (var context in _certificates.Values) context.TargetCertificate.Dispose();
+            foreach (var reference in _retired)
+                if (reference.TryGetTarget(out var context)) context.TargetCertificate.Dispose();
+            _certificates.Clear();
+            _retired.Clear();
+            _hostBindings.Clear();
+            _defaultCertificateId = null;
         }
     }
 
@@ -88,7 +115,7 @@ internal sealed class KestrelCertificateRegistry
         {
             if (expectedSha256 is not null && (!_certificates.TryGetValue(certificateId, out var current)
                 || current.TargetCertificate.GetCertHashString(HashAlgorithmName.SHA256) != expectedSha256)) return false;
-            if (!_certificates.Remove(certificateId)) return false;
+            if (!Retire(certificateId)) return false;
             foreach (var host in _hostBindings.Where(item => item.Value == certificateId).Select(item => item.Key).ToArray()) _hostBindings.Remove(host);
             if (_defaultCertificateId == certificateId) _defaultCertificateId = _certificates.Count == 0 ? null : _certificates.Keys.First();
             return true;

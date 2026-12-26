@@ -39,6 +39,17 @@ internal static class CertificateBindingChecks
         TestAssert.Assert(CertificateUsagePolicy.Problem(metadata with { NotAfter = now }, now) == "certificate.not_usable", "Expiry boundary was accepted.");
         TestAssert.Assert(CertificateUsagePolicy.Problem(metadata with { NotBefore = now.AddSeconds(1) }, now) == "certificate.not_usable", "Future material was accepted.");
         TestAssert.Assert(CertificateUsagePolicy.Problem(metadata with { Status = CertificateStatus.Revoked }, now) == "certificate.revoked", "Revoked material was accepted.");
+        using (var lifecycle = new KestrelCertificateRegistry())
+        {
+            var first = await certificates.LoadKestrelVersionAsync(id, metadata.Version, default);
+            var second = await certificates.LoadKestrelVersionAsync(id, metadata.Version, default);
+            TestAssert.Assert(lifecycle.Activate(id, first!, metadata.Domains) &&
+                lifecycle.Activate(id, second!, metadata.Domains) && first!.TargetCertificate.HasPrivateKey,
+                "A handshake lost its key during replacement.");
+            lifecycle.Dispose();
+            TestAssert.Assert(first!.TargetCertificate.Handle == IntPtr.Zero && second!.TargetCertificate.Handle == IntPtr.Zero &&
+                lifecycle.Select("one.example.test") == null, "TLS keys remained open after host shutdown.");
+        }
         var registry = new KestrelCertificateRegistry();
         using var wildcard = CertificateChecks.CreateX509("*.example.test");
         using var exact = CertificateChecks.CreateX509("one.example.test");

@@ -134,7 +134,7 @@ try
     var userExecutionBackend = RelaxKonOS.Server.UserExecution.UserExecutionBackendResolver.Resolve(builder.Configuration, builder.Environment);
     var serverModeResolver = new ServerModeResolver(builder.Configuration, userExecutionBackend);
     builder.Services.AddSingleton<IServerModeResolver>(serverModeResolver);
-    var kestrelCertificates = builder.ConfigureHostListeners(serverModeResolver);
+    using var kestrelCertificates = builder.ConfigureHostListeners(serverModeResolver);
 
     // Persisted host secrets must survive upgrades that change the content root.
     builder.Services.AddHostDataProtection();
