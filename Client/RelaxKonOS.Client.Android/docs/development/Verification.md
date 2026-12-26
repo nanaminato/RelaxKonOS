@@ -493,7 +493,7 @@ SSH 终端确认检查覆盖 CR、LF、CRLF 与 Ctrl/Alt 组合、完整长文�
 
 维护进程恢复专项须另外启用 `-PrelaxkonProcessReview=true`，确认测试 APK 包含 `MaintenanceProcessRecoveryTest`。使用 `tools/Run-MaintenanceProcessReview.ps1 -Device <序列号> -IsolatedReview`。准备进程写完检查点后会被刻意终止。只计入新进程的恢复结果，核对原操作、零重复提交和测试文件清理。请勿对日常客户端执行中断测试。
 
-部署定义文件选择器专项使用上述独立包与进程测试源集。单独执行 `tools/Run-Instrumentation.ps1 -Device <序列号> -IsolatedReview -Classes app.relaxkonos.mobile.testing.DescriptorPickerReviewTest -ExpectedTests 1`。需要已解锁设备和本地 DocumentsUI 下载目录。核对随机命名的合成文件经系统选择器保存、重新选择、确认前零提交、确认后仅一次提交、内容逐字节相同。用例只删除本次创建并核对过内容的文件。测试使用生产界面、存储访问框架和模拟网关，不核验服务端密文认证。
+部署定义、Guardian 工作负载与订阅的文件选择器专项使用上述独立包与进程测试源集。单独执行 `tools/Run-Instrumentation.ps1 -Device <序列号> -IsolatedReview -Classes app.relaxkonos.mobile.testing.DescriptorPickerReviewTest -ExpectedTests 3`。需要已解锁设备和本地 DocumentsUI 下载目录。核对随机命名的合成文件经系统选择器保存、重新选择、确认前零提交、确认后仅一次提交、内容逐字节相同。订阅未提供新的来源前恢复按钮须禁用。Guardian 必须回读到停用且无进程的工作负载。用例只删除本次创建并核对过内容的文件。测试使用生产界面、存储访问框架和模拟网关，不核验服务端密文认证。
 
 设备测试使用 `tools/Run-Instrumentation.ps1` 运行已安装的测试 APK。脚本必须同时看到正数 JUnit 完成数量、`OK` 和正常 instrumentation 终态，且实际数量与 `-ExpectedTests` 一致；失败、崩溃、忽略/假设跳过、零用例或不完整输出均返回失败。ADB 退出码 0 本身不代表测试通过。脚本不安装或编译 APK，运行前须单独核对最终构建与安装版本。
 

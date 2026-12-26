@@ -24,9 +24,13 @@ import app.relaxkonos.mobile.R
 import app.relaxkonos.mobile.RelaxKonApplication
 import app.relaxkonos.mobile.core.auth.*
 import app.relaxkonos.mobile.core.net.*
-import app.relaxkonos.mobile.data.BackupRecoveryRepository
-import app.relaxkonos.mobile.data.BackupRecoveryRequestJournal
-import app.relaxkonos.mobile.data.FileBackupRecoveryRequestStorage
+import app.relaxkonos.mobile.data.*
+import app.relaxkonos.mobile.ui.manage.guardian.*
+import app.relaxkonos.mobile.ui.manage.proxy.*
+import androidx.lifecycle.ViewModelStore
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import org.junit.After
 import app.relaxkonos.mobile.servercenter.ServerConnectionIdentityRules
 import app.relaxkonos.mobile.ui.manage.deployments.DescriptorTransfer
 import java.util.UUID
@@ -44,13 +48,18 @@ class DescriptorPickerReviewTest {
 
     // Dispatch the real contracts through the Activity. Pin the starting folder
     // and retain the returned create URI only to clean up our exact test bytes.
-    private inner class LocalPicker(val activity: ComponentActivity) : ActivityResultRegistryOwner {
+    private inner class LocalPicker(val activity: ComponentActivity, val fileName: String) : ActivityResultRegistryOwner {
         @Volatile var created: Uri? = null
         override val activityResultRegistry = object : ActivityResultRegistry() {
             override fun <I, O> onLaunch(requestCode: Int, contract: ActivityResultContract<I, O>,
                 input: I, options: ActivityOptionsCompat?) {
                 val intent = contract.createIntent(activity, input)
                 check(intent.action == Intent.ACTION_OPEN_DOCUMENT || intent.action == Intent.ACTION_CREATE_DOCUMENT)
+                if (intent.action == Intent.ACTION_CREATE_DOCUMENT) {
+                    val suggested = requireNotNull(intent.getStringExtra(Intent.EXTRA_TITLE))
+                    require(suggested.substringAfterLast('.') == fileName.substringAfterLast('.'))
+                    intent.putExtra(Intent.EXTRA_TITLE, fileName)
+                }
                 intent.putExtra(DocumentsContract.EXTRA_INITIAL_URI,
                     DocumentsContract.buildDocumentUri("com.android.externalstorage.documents", "primary:Download"))
                 lateinit var launcher: ActivityResultLauncher<Intent>
@@ -69,7 +78,10 @@ class DescriptorPickerReviewTest {
             require(uri.authority in setOf("com.android.externalstorage.documents", "com.android.providers.downloads.documents"))
             val resolver = activity.contentResolver
             val data = requireNotNull(resolver.openInputStream(uri)).use { stream ->
-                app.relaxkonos.mobile.ui.manage.deployments.readDescriptorFile(stream).bytes()
+                val data = ByteArray(bytes.size)
+                java.io.DataInputStream(stream).readFully(data)
+                assertEquals(-1, stream.read())
+                data
             }
             assertArrayEquals(bytes, data)
             assertTrue(DocumentsContract.deleteDocument(resolver, uri))
@@ -97,10 +109,11 @@ class DescriptorPickerReviewTest {
         return false
     }
 
+    private val id = UUID.randomUUID().toString()
+    private val store = ViewModelStore()
+    @After fun clear() = rule.runOnUiThread { store.clear() }
+
     @Test fun localDocumentRoundTripRequiresConfirmation() {
-        val args = InstrumentationRegistry.getArguments()
-        val id = UUID.fromString(requireNotNull(args.getString("reviewId"))).toString()
-        require(instrumentation.targetContext.packageName == "app.relaxkonos.mobile.statelesscheck")
         val fileName = "$id.rkdeploy"
         val bytes = """{"Manifest":{"Domain":"application-deployments.descriptor.$id","BundleId":"${UUID.randomUUID()}","SchemaVersion":1},"Fixture":true}""".encodeToByteArray()
         val container = (rule.activity.application as RelaxKonApplication).container
@@ -126,7 +139,7 @@ class DescriptorPickerReviewTest {
         val owner = session.state.value as SessionState.Active
         val repository = BackupRecoveryRepository(gateway, session, container.operationIndex,
             BackupRecoveryRequestJournal(FileBackupRecoveryRequestStorage(instrumentation.targetContext.noBackupFilesDir)))
-        val local = LocalPicker(rule.activity)
+        val local = LocalPicker(rule.activity, fileName)
         rule.setContent {
             CompositionLocalProvider(LocalActivityResultRegistryOwner provides local) {
                 MaterialTheme {
@@ -138,16 +151,151 @@ class DescriptorPickerReviewTest {
             }
         }
         try {
-            exercise(fileName, restores, refreshes)
+            exercise(fileName, restores, R.string.descriptor_export, R.string.descriptor_restore)
+            rule.waitUntil(5_000) { refreshes.get() == 1 }
             assertNotNull(local.created)
         } finally {
             local.clean(bytes)
         }
     }
 
-    private fun exercise(fileName: String, restores: AtomicInteger, refreshes: AtomicInteger) {
+    private val container get() = (instrumentation.targetContext.applicationContext as RelaxKonApplication).container
+    private val bytes = UUID.randomUUID().toString().encodeToByteArray()
+
+    private fun session(gateway: RelaxKonGateway): AuthSession = AuthSession(gateway).also {
+        runBlocking { it.login(ServerConnectionIdentityRules.direct("https://review.invalid"), "review", "test".toCharArray()) {} }
+    }
+    private fun signedIn() = ApiResult.Success(LoginSession("review", "review",
+        ServerDescriptor("linux", setOf(ServerCapabilities.PROXY), true),
+        AuthTokens("test-access", "test-refresh", null, null), workspaceId = UUID.randomUUID().toString()))
+
+    @Test fun guardianRequiresSelectionAndStoppedReadback() {
+        val restores = AtomicInteger()
+        val row = GuardianWorkload("job", "Job", "Stopped", "Stopped", null, 0, null, 0, "/bin/job", "/tmp", false, "review", null, null)
+        val gateway = object : RelaxKonGateway by container.gateway {
+            override suspend fun login(serverUrl: String, identifier: String, password: CharArray) = signedIn()
+            override suspend fun guardianStatus(serverUrl: String, accessToken: String) = ApiResult.Success(GuardianStatus(true, true, "", "test"))
+            override suspend fun guardianWorkloads(serverUrl: String, accessToken: String) = ApiResult.Success(listOf(row))
+            override suspend fun guardianLogs(serverUrl: String, accessToken: String, id: String) = ApiResult.Success(emptyList<GuardianLog>())
+            override suspend fun guardianDefinition(serverUrl: String, accessToken: String, id: String) =
+                ApiResult.Success(GuardianDefinitionResult(true, "", GuardianDefinition("job", "Job", "/bin/job", emptyList(),
+                    "/tmp", false, 15, 3, null, "review", "uid:1000")))
+            override suspend fun guardianBackup(serverUrl: String, accessToken: String, id: String): ApiResult<ByteArray> {
+                assertEquals(row.id, id)
+                return ApiResult.Success(bytes.copyOf())
+            }
+            override suspend fun guardianRestore(serverUrl: String, accessToken: String, data: ByteArray): ApiResult<String> {
+                assertArrayEquals(bytes, data)
+                restores.incrementAndGet()
+                return ApiResult.Success(row.id)
+            }
+        }
+        val session = session(gateway)
+        val owner = session.state.value as SessionState.Active
+        lateinit var model: GuardianViewModel
+        rule.runOnUiThread {
+            model = GuardianViewModel(session, GuardianRepository(gateway, session))
+            store.put("guardian", model)
+            model.load(owner)
+        }
+        rule.waitUntil(5_000) { model.canTransfer(owner) }
+        rule.runOnUiThread { model.select(row.id) }
+        rule.waitUntil(5_000) { model.canTransfer(owner, row) }
+        val local = LocalPicker(rule.activity, "$id.rkguardian")
+        rule.setContent {
+            CompositionLocalProvider(LocalActivityResultRegistryOwner provides local) {
+                MaterialTheme {
+                    val state by model.state.collectAsState()
+                    if (state.selectedId == null) GuardianRestoreButton(model, owner, state)
+                    else GuardianBackupButton(model, owner, state, row)
+                }
+            }
+        }
+        try {
+            exercise(local.fileName, restores, R.string.guardian_transfer_export, R.string.guardian_transfer_import,
+                afterSaving = { rule.runOnIdle { model.select(null) } })
+            rule.waitUntil(5_000) { !model.state.value.loading }
+            assertFalse(model.state.value.error || model.state.value.unknown)
+        } finally { local.clean(bytes) }
+    }
+
+    @Test fun proxyRequiresFreshSourceBeforeRestore() {
+        val restores = AtomicInteger()
+        val source = "https://review.invalid/new-feed"
+        val row = ProxySubscription(id, "Review", UUID.randomUUID().toString(), false, null)
+        val gateway = object : RelaxKonGateway by container.gateway {
+            override suspend fun login(serverUrl: String, identifier: String, password: CharArray) = signedIn()
+            override suspend fun proxyOverview(serverUrl: String, accessToken: String) = ApiResult.Success(
+                ProxyOverview(ProxyRuntime("managed", ProxyRuntimeState.Running, "1", null, true, ""),
+                    null, false, true, "healthy", "", false, true, false, "linux", false,
+                    ProxySystemProxyCapabilities(true, false, true, false)))
+            override suspend fun proxyProfiles(serverUrl: String, accessToken: String) = ApiResult.Success(emptyList<ProxyProfile>())
+            override suspend fun proxySubscriptions(serverUrl: String, accessToken: String) = ApiResult.Success(listOf(row))
+            override suspend fun proxySettings(serverUrl: String, accessToken: String) =
+                ApiResult.Success(ProxySettings(false, false, true, false, false, "info", 7890, false, "127.0.0.1", null, null))
+            override suspend fun proxyDownloadOptions(serverUrl: String, accessToken: String) = ApiResult.Success(false)
+            override suspend fun proxyRecovery(serverUrl: String, accessToken: String) = ApiResult.Success(ProxyRecovery(false, false, null, ""))
+            override suspend fun runtimeResources(serverUrl: String, accessToken: String) =
+                ApiResult.Success(ManagedRuntimeResources(null, emptyList(), "runtime.installation_absent"))
+            override suspend fun activeInstallation(serverUrl: String, accessToken: String, service: InstallationService): ApiResult<InstallationOperation?> =
+                ApiResult.Success(null)
+            override suspend fun backupProxySubscription(serverUrl: String, accessToken: String, id: String): ApiResult<ByteArray> {
+                assertEquals(row.id, id)
+                return ApiResult.Success(bytes.copyOf())
+            }
+            override suspend fun restoreProxySubscription(serverUrl: String, accessToken: String, request: SubscriptionRestore): ApiResult<ProxySubscription> {
+                assertArrayEquals(SubscriptionRestore(bytes, source).body().toByteArray(), request.body().toByteArray())
+                restores.incrementAndGet()
+                return ApiResult.Success(row.copy(id = UUID.randomUUID().toString()))
+            }
+        }
+        val session = session(gateway)
+        val owner = session.state.value as SessionState.Active
+        val index = container.operationIndex
+        val elevation = ElevationRepository(gateway, session, container.vault, UsageMemoryStore(InMemoryUsageMemoryStorage()))
+        fun storage() = object : InstallationRequestStorage {
+            var data: ByteArray? = null
+            override fun read() = data
+            override fun write(bytes: ByteArray) { data = bytes.copyOf() }
+        }
+        lateinit var model: ProxyViewModel
+        rule.runOnUiThread {
+            model = ProxyViewModel(session, ProxyRepository(gateway, session, index, ProxyRequestJournal(storage())),
+                InstallationRepository(gateway, session, elevation, index, InstallationRequestJournal(storage())),
+                index, ElevationAnswerProvider.Declines)
+            store.put("proxy", model)
+            model.setInteractionActive(true)
+            model.refresh()
+        }
+        rule.waitUntil(5_000) { !model.state.busy && model.state.subscriptions is ApiResult.Success }
+        val local = LocalPicker(rule.activity, "$id.rksub")
+        rule.setContent {
+            CompositionLocalProvider(LocalActivityResultRegistryOwner provides local) {
+                MaterialTheme {
+                    Column {
+                        val version = model.state.requestVersion
+                        SubscriptionTransfer(model, owner, version, true, row)
+                        SubscriptionTransfer(model, owner, version, true)
+                    }
+                }
+            }
+        }
+        try {
+            exercise(local.fileName, restores, R.string.mihomo_backup, R.string.mihomo_restore, beforeConfirm = {
+                rule.onNode(hasClickAction() and hasAnyAncestor(isDialog()) and
+                    hasText(instrumentation.targetContext.getString(R.string.mihomo_restore))).assertIsNotEnabled()
+                rule.onNode(hasSetTextAction()).performTextReplacement(source)
+            })
+            rule.waitUntil(5_000) { !model.state.busy }
+            assertFalse(model.state.uncertain)
+        } finally { local.clean(bytes) }
+    }
+
+    private fun exercise(fileName: String, restores: AtomicInteger, saveLabel: Int, restoreLabel: Int,
+        afterSaving: () -> Unit = {}, beforeConfirm: () -> Unit = {}) {
+        require(instrumentation.targetContext.packageName == "app.relaxkonos.mobile.statelesscheck")
         fun label(key: Int) = instrumentation.targetContext.getString(key)
-        rule.onNodeWithText(label(R.string.descriptor_export)).performClick()
+        rule.onNodeWithText(label(saveLabel)).performClick()
         picker { root ->
             if (root.findAccessibilityNodeInfosByText(fileName).none { it.text?.toString() == fileName }) return@picker false
             if (listOf("Download", "Downloads", "下载", "下载内容", "ダウンロード").none { title ->
@@ -158,17 +306,18 @@ class DescriptorPickerReviewTest {
             }
             click(save)
         }
-        val restore = hasText(label(R.string.descriptor_restore)) and hasClickAction()
-        rule.waitUntil(12_000) { rule.onAllNodes(restore and isEnabled()).fetchSemanticsNodes().size == 1 &&
-            automation.rootInActiveWindow?.packageName == instrumentation.targetContext.packageName }
-        rule.waitUntil(8_000) { rule.onAllNodes(hasText(label(R.string.descriptor_export)) and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
+        val restore = hasText(label(restoreLabel)) and hasClickAction()
+        rule.waitUntil(12_000) { automation.rootInActiveWindow?.packageName == instrumentation.targetContext.packageName }
+        rule.waitUntil(8_000) { rule.onAllNodes(hasText(label(saveLabel)) and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
+        afterSaving()
         rule.onNode(restore).performClick()
         picker { root -> click(root.findAccessibilityNodeInfosByText(fileName).firstOrNull { it.text?.toString() == fileName }) }
         val confirm = restore and hasAnyAncestor(isDialog())
         rule.waitUntil(10_000) { rule.onAllNodes(confirm).fetchSemanticsNodes().size == 1 }
+        beforeConfirm()
         assertEquals(0, restores.get())
         rule.onNode(confirm).performClick()
-        rule.waitUntil(5_000) { refreshes.get() == 1 }
+        rule.waitUntil(5_000) { restores.get() == 1 }
         assertEquals(1, restores.get())
     }
 }

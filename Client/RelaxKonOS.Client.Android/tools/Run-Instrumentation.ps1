@@ -37,14 +37,10 @@ try {
 
     $lines = [System.Collections.Generic.List[string]]::new()
     $package = if ($IsolatedReview) { 'app.relaxkonos.mobile.statelesscheck' } else { 'app.relaxkonos.mobile' }
-    $extra = @()
-    if ($Classes -eq 'app.relaxkonos.mobile.testing.DescriptorPickerReviewTest') {
-        if (!$IsolatedReview -or $ExpectedTests -ne 1) { throw 'Run the document picker separately in the isolated application.' }
-        $reviewId = [guid]::NewGuid().ToString('D')
-        Write-Host "Local Downloads fixture $reviewId.rkdeploy"
-        $extra = @('-e', 'reviewId', $reviewId)
+    if (!$IsolatedReview -and $Classes.Contains('app.relaxkonos.mobile.testing.DescriptorPickerReviewTest')) {
+        throw 'Run the document picker in the isolated application.'
     }
-    & $AdbPath -s $Device shell am instrument -w -r -e class $Classes @extra `
+    & $AdbPath -s $Device shell am instrument -w -r -e class $Classes `
         "$package.test/$Runner" 2>&1 | ForEach-Object {
         $line = "$_"
         $lines.Add($line)

@@ -41,7 +41,7 @@ private val GuardianUiState.transferEnabled: Boolean
 @Composable
 internal fun GuardianRestoreButton(model: GuardianViewModel, owner: SessionState.Active, state: GuardianUiState) {
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
+    val scope = rememberCoroutineScope { Dispatchers.Main.immediate }
     var pending by remember { mutableStateOf<ByteArray?>(null) }
     var picking by remember { mutableStateOf(false) }
     val open = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -92,7 +92,7 @@ internal fun GuardianRestoreButton(model: GuardianViewModel, owner: SessionState
 @Composable
 internal fun GuardianBackupButton(model: GuardianViewModel, owner: SessionState.Active, state: GuardianUiState, row: GuardianWorkload) {
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
+    val scope = rememberCoroutineScope { Dispatchers.Main.immediate }
     var pending by remember { mutableStateOf<ByteArray?>(null) }
     var busy by remember { mutableStateOf(false) }
     val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
