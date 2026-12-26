@@ -79,12 +79,21 @@ def serve():
     return subprocess.check_output(['systemctl','show','-p','MainPID','--value','smbd.service'], text=True).strip()
 
 
-def transfer():
+def transfer(writable=False):
     base = ['smbclient','//127.0.0.1/Documents','-m','SMB3','--option=client min protocol=SMB3','-A','/opt/private.auth','-c']
     copy = Path('/opt/download')
     subprocess.run(base+['get probe /opt/download'], check=True, stdout=log, stderr=log, timeout=12)
     assert copy.read_bytes() == probe.read_bytes()
     copy.unlink()
+    if writable:
+        anonymous = base[:-3] + ['-N', '-c', 'put /srv/fixture/probe denied']
+        assert subprocess.run(anonymous, stdout=log, stderr=log, timeout=12).returncode != 0
+        assert not (probe.parent/'denied').exists()
+        subprocess.run(base+['put /srv/fixture/probe uploaded'], check=True, stdout=log, stderr=log, timeout=12)
+        subprocess.run(base+['get uploaded /opt/download'], check=True, stdout=log, stderr=log, timeout=12)
+        assert copy.read_bytes() == probe.read_bytes() == (probe.parent/'uploaded').read_bytes()
+        copy.unlink()
+        return
     assert subprocess.run(base+['put /srv/fixture/probe denied'], stdout=log, stderr=log, timeout=12).returncode != 0
     assert not (probe.parent/'denied').exists()
 
@@ -94,9 +103,14 @@ def apply(change, expected):
     assert result['stage'] == expected and result['nativeCommitted'] and result['auditState'] == 'recorded', result
     assert result['operationId'] == change['operationId'] and result['ledgerState'] == 'notRequired'
     assert result['verificationState'] == expected
-    label = change['intent']['patch']['description']
-    assert shares()['value']['description'] == label
-    assert source.read_bytes() == original.replace(b'Original remark', label.encode())
+    patch = change['intent']['patch']
+    label = patch.get('description', 'Original remark')
+    value = shares()['value']
+    assert value['description'] == label and value['diskFlags']['readOnly'] == patch.get('readOnly', True)
+    expected_file = original.replace(b'Original remark', label.encode())
+    if patch.get('readOnly') is False:
+        expected_file = expected_file.replace(b'read only = yes', b'read only = no')
+    assert source.read_bytes() == expected_file
     assert (source.stat().st_mode & 0o777) == 0o640 and source.stat().st_uid == 0 and source.stat().st_gid == 0
     assert main.read_bytes() == entry and not list(source.parent.glob(".rk-samba-*"))
     inode = source.stat().st_ino
@@ -153,9 +167,78 @@ transfer()
 assert source.read_bytes() == original
 check('original Samba definition and actual SMB3 data verified')
 
+import hashlib
+policy = Path('/etc/samba/relaxkonos-access.json')
+writable = original.replace(b'read only = yes', b'read only = no')
+
+
+def digest(data):
+    return hashlib.sha256(data).hexdigest().upper()
+
+
+grant = dict(Share='Documents', Path='/srv/fixture', User='rktest', EntrySha256=digest(entry),
+             ReadOnlySha256=digest(original), WritableSha256=digest(writable))
+
+
+def access(read_only, denied=False, mixed=False):
+    resource = shares()
+    patch = dict(readOnly=read_only)
+    if mixed:
+        patch['description'] = 'Mixed change'
+    change = dict(kind='patch', shareRef=resource['resourceKey'], expectedRevision=resource['revision'], patch=patch)
+    review = api(route+'shares/preview', change)
+    assert review['accessMayChange'] and review['directoryPreserved'] and review['reloadRequired']
+    if denied:
+        assert 'coverage_incomplete' in review['blockers'], review['blockers']
+        return
+    assert not review['blockers'], review['blockers']
+    return dict(operationId=str(uuid.uuid4()), reviewId=review['reviewId'], intent=change)
+
+
+access(False, denied=True)
+policy.write_text(json.dumps(grant))
+policy.chmod(0o644)
+access(False, denied=True)
+policy.chmod(0o600)
+for invalid in [dict(grant, User='other'), dict(grant, Path='/srv/other'), dict(grant, WritableSha256='A'*64)]:
+    policy.write_text(json.dumps(invalid))
+    access(False, denied=True)
+policy.write_text(json.dumps(grant)[:-1] + ', "User":"rktest"}')
+access(False, denied=True)
+policy.write_text(json.dumps(grant))
+access(False, denied=True, mixed=True)
+stale = access(False)
+policy.write_text(json.dumps(grant, indent=2))
+api(route+'shares/apply', stale, 409)
+assert source.read_bytes() == original
+transfer()
+check('missing, unsafe, mismatched, duplicate, mixed and rotated Samba grants refused')
+directory = probe.parent.stat()
+apply(access(False), 'verified')
+transfer(writable=True)
+apply(access(True), 'verified')
+transfer()
+now = probe.parent.stat()
+assert (now.st_ino, now.st_uid, now.st_gid, now.st_mode) == (directory.st_ino, directory.st_uid, directory.st_gid, directory.st_mode)
+assert (probe.parent/'uploaded').read_bytes() == probe.read_bytes()
+assert subprocess.check_output(['systemctl','show','-p','MainPID','--value','smbd.service'],text=True).strip() == pid
+check('approved read-only toggle, authenticated SMB3 upload and download, anonymous denied, write refused after restore')
+
+drop = Path('/etc/systemd/system/smbd.service.d/refuse.conf')
+drop.write_text('[Service]\nExecReload=/usr/bin/grep -q "read only = yes" /etc/samba/fixture.conf\n')
+subprocess.run(['systemctl', 'daemon-reload'], check=True)
+refused = access(False)
+receipt = api(route+'shares/apply', refused)
+assert receipt['stage'] == 'compensated' and receipt['verificationState'] == 'verified', receipt
+assert receipt['nativeCommitted'] and receipt['auditState'] == 'recorded'
+assert original == source.read_bytes() and main.read_bytes() == entry
+assert api(route+'shares/apply', refused) == receipt
+transfer()
+policy.unlink()
+check('rejected writable reload compensated, read-only SMB3 access restored')
+
 # Make the extra systemd reload step reject only the new intent. The rollback must
 # verify the replacement identity, reload the original and retain an honest receipt.
-drop = Path('/etc/systemd/system/smbd.service.d/refuse.conf')
 drop.write_text('[Service]\nExecReload=/usr/bin/grep -q "comment = Original remark" /etc/samba/fixture.conf\n')
 subprocess.run(['systemctl', 'daemon-reload'], check=True)
 refused = preview('Refuse this change')

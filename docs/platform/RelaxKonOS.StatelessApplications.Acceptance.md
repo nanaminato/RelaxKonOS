@@ -187,7 +187,7 @@ Linux x64 `0.3.0-dev.stateless31`，SHA-256 `46b88420fb9625e1c1f890cae8cfacb03fc
 | B | Docker | 系统版 HTTP 清单为完整，2 个容器、3 个镜像、4 个网络、0 个卷与 CLI 一致，隔离 Compose 渲染通过。LinuxUser 403。07 已通过受审发布及 Core 重启回执查询。17 通过草稿改版与旧路由退役。45 通过四种项目操作及容器原地重启后的失效检查。51 至 55 通过设备接管、独立容器七项操作、重名拒绝、派发中断和引擎确认恢复。56 通过网络完整 ID 核验和私有引擎资源归属检查。58–59 已验证网络删除和创建，64 验证独立卷创建与删除，65 验证镜像删除和中断后同标签替换。83 验证按标签和摘要拉取及中断回查。84 验证仓库缺少清单或镜像层时的拒绝与重新评审。95 验证独立容器创建，99–100 验证无标签镜像导入、导出与恢复，105 验证旧构建路由退役。118 在私有 systemd 验证引擎启停、重启和非专属套接字拒绝。桌面清单、弹窗、回查和取消通过。Android 概览与镜像归档通过合成 HTTP 或本地夹具校验，未在平板上验证实际清单及外部项目选源 |
 | B | Firewall | LinuxUser 403。系统版 08 原生读取和旧直写路由退役通过。42 版私有 UFW 已验外部重排失效、同条件异动作拒绝、合成管理连接断开及外部恢复。79 版已退役独立状态读取。80 版已拒绝 12 个旧 Helper 指令，97–98 验证回执查询和无执行器时的拒绝，产品条件执行器和自动恢复待验 |
 | B | Tailscale | 23 版 LinuxSystem 已切换原生状态契约，本机和 2 个对端与 CLI 一致。Windows 独立进程的真实管道读取通过。30 版已切换生产评审，31 版移除旧模块方法并修复回执重开，在 Ubuntu 验证缺独立控制台拒绝与旧请求退役。真实写入和挑战待验 |
-| B | FileServices | 系统版 SMB 服务未运行、445 未监听，共享观察为 unavailable，不能判为零共享。39–40 版另在私有 systemd 下通过外部共享备注发布、回执恢复、重载失败补偿和 SMB3 实际读写核对。91 版拒绝显式移除 SMB。权限、删除与任意共享路径保留待验 |
+| B | FileServices | 系统版 SMB 服务未运行、445 未监听，共享观察为 unavailable，不能判为零共享。39–40 版另在私有 systemd 下通过外部共享备注发布、回执恢复、重载失败补偿和 SMB3 实际读写核对。185 版在相同隔离方式下通过授权读写切换、实际 SMB3 传输及失败补偿。91 版拒绝显式移除 SMB。ACL、删除与任意共享路径保留待验 |
 | B | WebServers | 35 版 LinuxSystem 已通过 PAM 与 Helper 原生配置读取。私有 systemd 验证未登记站点、越界链接拒绝、外部编辑与重载前后实际流量。37 版通过限定域名发布、重复提交与中断回查。38 版验证旧站点路由退役、受管发布与漂移保护。184 版已测回环端口在线切换与失败恢复 |
 | B | Databases | 系统版 PostgreSQL 未发现实例，MySQL 发现一个运行中的原生实例，缺凭据未测连接。结果与 systemd 一致。28 版已在隔离的 PostgreSQL 18.7 实例验证停服自动备份、独立恢复、行和权限对照。112 版在同宿主第二个干净容器恢复数据和授权，跨机恢复待验 |
 | B | Squid | Ubuntu [隔离解析与真实流量](../../Tests/Server/run-squid-isolated-linux.sh) 200、403、407。LinuxUser 未登录 401，登录后 403。隔离进程重载、补偿和两处中断已验。34 版真实 PAM、Helper、systemd 重载、密钥缺失与三种回执重开通过。断电恢复待验 |
@@ -1364,3 +1364,12 @@ Windows 11 Home 虚拟机，系统版本 10.0.26300，PowerShell 7。Windows x64
 - Windows 桌面在 [原生站点编辑器测试](../../Tests/Client/RelaxKonOS.WindowPreviews.Tests/NativeSiteEditorChecks.cs) 中分别检查只授予域名、只授予端口的界面。端口变更引用唯一监听字段，返回域名差异时不能确认，匹配时显示完整回环地址。Server 和 WindowPreviews 两个测试项目的 `--nginx-native-only` 均通过。该桌面用例使用模拟服务。
 - 移动端按 [Android 验证说明](../../Client/RelaxKonOS.Client.Android/docs/development/Verification.md) 运行，4 项回环 HTTP 测试通过。SM-X510 使用独立测试应用和模拟网关，换主机、用户、工作区、撤权及原身份回查用例通过。安全锁屏导致 Compose 首屏未出现，真机界面项未通过。API 35 平板模拟器上界面与回查两项通过。两个客户端均未据此认定已经直连 184 版完成完整线上发布。
 - 隔离应用与仪器测试 APK 的 SHA-256 分别为 `264bb26e16bbb00112dfa1da8baea76b7e75c61c2036d169b0ae696b8dd81beb` 和 `e2e1fb69037926fad81493e85fe1896f0e290a470e40cecae847a5e783b0965b`。复核实机上的摘要后已移除本轮隔离应用并关闭只读模拟器。
+
+## Samba 静态共享只读切换
+
+Linux x64 系统版 0.3.0-dev.stateless185，Server 包 SHA-256 为 `cf85a1e72751b75e02baae0d82c877d44aee114cce9dfd544c70cfa461a1f587`。本次同时修改 Core、Helper 和共享契约，采用完整发行包中的 payload/linux，按[外部共享备注](#samba-外部共享备注)命令在 Ubuntu 私有挂载与网络命名空间启动。临时解包 systemd-container、Samba 与依赖，没有在宿主安装 Samba。前后对比宿主 smbd、Squid、Nginx、Docker、Server 和 Guardian 的 MainPID，均未改变。
+
+- [验收脚本](../../Tests/Server/samba-systemd-live.py)经非 root Core、PAM 登录和 Helper 套接字操作未登记的外部 include。重跑停服备注、在线重载、配置漂移、Core 和 Helper 重启后重查回执及旧引用拒绝，均通过。
+- 未配置授权、权限 0644、账号或路径不符、候选摘要不符、重复键及混合字段均被阻断。预览后重写相同授权内容并改变排版，提交返回 409，原始字节和只读行为不变。
+- 授权切换为可写后，匿名上传失败，认证 SMB3 新连接上传成功，再次连接下载并逐字节核对。恢复只读后，新连接可读、拒绝写入，已上传文件保留，目录 inode、属主、属组和模式不变，smbd 主进程未更换。回执重放未再次替换文件。
+- 为可写配置和备注分别注入 systemd reload 失败，两次都返回 compensated，写后验证和审计通过，恢复原文件及实际只读行为。未覆盖已连接会话的访问撤销、跨机 SMB、Windows 发布、ACL 编辑和共享删除。Linux 用户版没有执行此系统级操作。
