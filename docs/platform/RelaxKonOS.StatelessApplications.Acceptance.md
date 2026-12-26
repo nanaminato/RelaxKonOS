@@ -189,7 +189,7 @@ Linux x64 `0.3.0-dev.stateless31`，SHA-256 `46b88420fb9625e1c1f890cae8cfacb03fc
 | B | Tailscale | 23 版 LinuxSystem 已切换原生状态契约，本机和 2 个对端与 CLI 一致。Windows 独立进程的真实管道读取通过。30 版已切换生产评审，31 版移除旧模块方法并修复回执重开，在 Ubuntu 验证缺独立控制台拒绝与旧请求退役。真实写入和挑战待验 |
 | B | FileServices | 系统版 SMB 服务未运行、445 未监听，共享观察为 unavailable，不能判为零共享。39–40 版另在私有 systemd 下通过外部共享备注发布、回执恢复、重载失败补偿和 SMB3 实际读写核对。185 版在相同隔离方式下通过授权读写切换、实际 SMB3 传输及失败补偿。91 版拒绝显式移除 SMB。Windows 11 另通过一次性 Helper 外部备注、共享创建和 ACL 切换实测，194 轮增加了真实 SQLite 台账与托管备注恢复。Windows 系统版另验证了删除范围重叠拒绝与无关共享保留。Linux 系统版 193 已核对静态共享重叠、配置替换拒绝及独立共享清空后读写。Windows 登录后的服务管道与共享删除待验 |
 | B | WebServers | 35 版 LinuxSystem 已通过 PAM 与 Helper 原生配置读取。私有 systemd 验证未登记站点、越界链接拒绝、外部编辑与重载前后实际流量。37 版通过限定域名发布、重复提交与中断回查。38 版验证旧站点路由退役、受管发布与漂移保护。184 版已测回环端口在线切换与失败恢复 |
-| B | Databases | 系统版 PostgreSQL 未发现实例，MySQL 发现一个运行中的原生实例，缺凭据未测连接。结果与 systemd 一致。28 版已在隔离的 PostgreSQL 18.7 实例验证停服自动备份、独立恢复、行和权限对照。112 版在同宿主第二个干净容器恢复数据和授权，跨机恢复待验 |
+| B | Databases | 系统版 PostgreSQL 未发现实例，MySQL 发现一个运行中的原生实例，缺凭据未测连接。结果与 systemd 一致。28 版已在隔离的 PostgreSQL 18.7 实例验证停服自动备份、独立恢复、行和权限对照。112 版在同宿主第二个干净容器恢复数据和授权。199 轮已实测跨机离线恢复 PostgreSQL 普通表，未转移账号和授权。完整实例异机恢复待验 |
 | B | Squid | Ubuntu [隔离解析与真实流量](../../Tests/Server/run-squid-isolated-linux.sh) 200、403、407。LinuxUser 未登录 401，登录后 403。隔离进程重载、补偿和两处中断已验。34 版真实 PAM、Helper、systemd 重载、密钥缺失与三种回执重开通过。断电恢复待验 |
 | B | Tunnels | Ubuntu systemd 临时实例的真实 Helper IPC、服务换代与 A/B 流量切换通过。44 版已验真实 FRP 独立流量、显式卸载、保留配置和中断重试。46 版已验按实例授权、绑定和撤销。48 版验回环端口受审切换、补偿及 Core 强停回查。Windows SCM、外部后端与 Helper 掉电恢复待验 |
 | C | ProxyManager | 26 版系统服务已验缺密钥拒绝，双宿主已验加密订阅定义恢复与同源凭据重绑。195 版两组独立身份及密钥通过离线转交和回环 HTTP 导入。196 轮 Windows 到 Ubuntu 系统版跨机实测通过，重启后重新登录并导出相同定义。桌面和 Android 已接入加密文件备份和恢复，43 版已验 Linux 系统版停服定时任务、在线接回及去重，原生文件选择器待验 |
@@ -1463,3 +1463,12 @@ Windows 11 家庭版，在与[外部备注](#windows-外部共享备注)相同�
 - [系统版接收脚本](../../Tests/Server/transfer-systemd-live.py)暂时将隔离环境的审计文件位置替换为空目录。合法导入返回 503 和 `proxy.subscription_audit_unavailable`，没有创建订阅或配置。恢复真实文件后同一请求返回 201，重复请求返回 409。重启 Core、Helper 和重新登录后记录仍停用，导出内容摘要匹配。成功恢复、重复拒绝、重新备份均写入开始与结果记录，审计不含测试域名或 URL 凭据。宿主服务 PID 未变，Windows 发送程序及临时目录已清理。
 - 在本机回环 HTTP 和 SQLite 上另用 [SubscriptionRecoveryChecks](../../Tests/Server/RelaxKonOS.Server.Tests/SubscriptionRecoveryChecks.cs) 注入结束审计故障，收到 503 和 `proxy.subscription_restore_audit_incomplete`。库中只有一条新停用订阅，原活动配置未动。该阶段的故障注入未在系统服务实机重复。
 - `--proxy-only` 桌面测试验证两类反馈。Android 编译与 55 项代理相关单元测试通过，其中新增检查区分明确拒绝和已提交后的未决核对，保留标记时二次提交被阻止。未在 Android 实机上注入审计故障。
+
+## 198–199 轮 PostgreSQL 18.7 跨机表数据恢复
+
+使用 [Windows 源端](../../Tests/PostgreSql/portable-source.ps1) 和 [Ubuntu 目标端](../../Tests/PostgreSql/portable-transfer.py)。两端各自初始化一个临时原生集群，仅监听回环。该命令位于 Server 启动分支，使用独立发布的 Core，未部署 Helper、模块或系统服务。安装模式记为离线命令，未覆盖四种安装器、HTTP、桌面或 Android。无宿主服务变更。验收后两端均停库并清除了临时数据库和一次性密钥。
+
+- 198 轮 Windows 源端输出重定向等待问题已在验收脚本修复。首次真正导出因驱动认证选项解析失败而拒绝。199 轮改为驱动接受的 `ScramSHA256`，新增连接字符串往返测试。Windows x64 独立发布 ZIP SHA-256 为 `578f63d1ad4487d2ef4b1e01a0054992b604498ba23a0024afb0425dfee44b35`，Linux x64 为 `4df508199e99fdf54658d0195d08a3311e8e3ca257a10251c3e8f7d8c9c66a54`。
+- Windows 11 Home 导出后删除源表一行并停库。两端密文均为 90098 字节，SHA-256 为 `e167485e8060088a24459ca544596d2efa4bc277a2654fc6234dfa54fc2f1e65`。Ubuntu 26.04 的独立集群恢复两表 1025 + 2 行，逐行核对了源端后删行、中文、反斜线、换行、制表符、NULL、二进制、数值、时区、JSONB 和重复行。目标表归目标角色所有，源角色未创建。目标停库、重启再查结果相同。
+- 12 组拒绝均返回 66 且 stdout 为空，覆盖错误密钥和数据库密码、源或目标标识不符、同集群、批次不符、篡改、增列、删列、目标非空、第二表撤销 INSERT 和成功后重放。日志核实第二表 COPY 确实因权限失败，第一表行数仍为零。独立核对数据后未做断电或提交应答丢失注入。
+- 本地 `--postgresql-only` 通过转交校验与 112 项既有检查（含 25 项调度检查）。本轮只验收[限定逻辑数据](../applications/RelaxKonOS.DatabaseManager.Design.md#异机逻辑数据转交)。既有物理备份仍要求同实例、配置、版本与账号一致，未实现完整实例异机灾备。

@@ -202,3 +202,12 @@ Run the independent secondary deletion scenario after the two-instance smoke, wh
 ```powershell
 docker exec relaxkonos-db07c python3 /opt/native-multi-instance-smoke.py /opt/acceptance/RelaxKonOS.PostgreSql.Tests --delete-second
 ```
+
+## Portable logical transfer
+
+Use two disposable **private** working directories on different machines. Each must contain its own self-contained Server publish under `server/`. This check runs the offline startup command only. It creates temporary PostgreSQL 18 clusters with generated passwords and only loopback listeners. Do not reuse existing clusters. Keep both directories private and remove them after stopping the fixtures. Never commit test output or transfer secrets.
+
+1. On Linux put matching PostgreSQL 18 utilities on PATH, copy `portable-transfer.py` to the private directory and run `python3 portable-transfer.py prepare` as a regular user with Python assertions enabled. Retain its printed endpoint. The fixture stops the cluster.
+2. On Windows place verified PostgreSQL 18 binaries and their supporting files in `pgsql/`. In the private directory run `pwsh -NoProfile -File ./portable-source.ps1 -Target <endpoint>`. Use the matching Windows Server publish. The script exports with a non-superuser, changes the source and stops the cluster.
+3. Copy only `source/bundle.json` and `source/args` to the Linux private directory. Deliver `source/key` separately via a confidential authenticated channel. Verify the artifact SHA-256 at both ends.
+4. Run `python3 portable-transfer.py receive`. Require all refusal cases, a successful restore, independent data and role checks, and a clean stop. Run `python3 portable-transfer.py verify` to restart the target and independently check the restored rows, roles and ownership again. Do not reuse the target after a partial run. See the [operator contract](../../docs/applications/RelaxKonOS.DatabaseManager.Design.md#异机逻辑数据转交) for production limits.
