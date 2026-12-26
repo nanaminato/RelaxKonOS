@@ -343,3 +343,7 @@ Linux SSH 提权支持 sudo 和 su：先验证当前账号的 sudo 授权，失�
 2. 在仅管理员和 SYSTEM 可写的目录放入脚本、测试程序 ZIP 和 Let's Encrypt Pebble v2.10.3 的 pebble-windows-amd64.zip、pebble-challtestsrv-windows-amd64.zip。两个工具的归档摘要固定在脚本内。使用空闲的回环端口 5002、8053、8055、14000、15000。
 3. 指定原安装包展开路径 -Bundle、实际安装标识 -ExpectedInstallationId、测试程序包摘要 -FixtureSha256 和 -ConfirmMachineChanges。脚本重新调用系统服务安装器生成私有 CA 配置，测试服务端点仅在回环监听。临时测试进程提供 HTTP-01 文件端点，测试程序用内置 ACME 实现申请首次证书。第二次申请由安装的续期服务执行。
 4. 检查换发前后版本、账户引用、证书与密钥匹配、扫描和操作 ID、Core 接回后的健康状态及回执。测试结束后会停止临时进程并清除测试 CA 的 HTTPS 服务端私钥。短期业务证书、账户和回执保留在测试安装中，平台清空预检应拒绝。验收完恢复虚拟机快照，或单独退役本次测试数据和安装。
+
+在同一隔离安装继续运行 [WindowsAcmeRetention.ps1](../Tests/Deployment/WindowsAcmeRetention.ps1)。传入相同的 -Bundle、-ExpectedInstallationId、-ConfirmMachineChanges，并用 -CertificateId 指定首次签发输出的测试证书 ID。此脚本会实际调用清空卸载并预期拒绝，然后执行保留卸载和原包重装。仅在专用、可清空的测试机上执行。核对两个版本、账户、日计划和操作回执的文件摘要，以及 Core 和独立服务的 CA 配置。测试程序已退出，重装后不提供持续可用的 CA 或 WebRoot 服务。
+
+必须从新的 PowerShell 进程启动保留重装验收。签发脚本加载了安装目录中的 SQLite 原生库，同一进程继续卸载会占用 DLL。
