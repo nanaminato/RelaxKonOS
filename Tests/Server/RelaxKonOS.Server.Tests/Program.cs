@@ -42,6 +42,11 @@ if (args is ["--smb-testparm-only"])
     await SmbNativeSamples.CheckTestparmAsync();
     return;
 }
+if (args is ["--smb-windows-access", var accessHelper, var accessName, var accessPath] && OperatingSystem.IsWindows())
+{
+    await WindowsShareAccessLiveChecks.RunAsync(accessHelper, accessName, accessPath);
+    return;
+}
 if (args is ["--smb-windows-remark", var remarkHelper, var remarkName, var remarkPath])
 {
     await WindowsRemarkLiveChecks.RunAsync(remarkHelper, remarkName, remarkPath);
