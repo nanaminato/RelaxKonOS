@@ -94,6 +94,7 @@ public sealed class UninstallPlanCoordinator
         string? rootStamp = null;
         var platformRoot = dataDirectory;
         var compose = new Dictionary<string, ComposeInspection>();
+        (string? Stamp, bool HasData) materials = default;
         var files = new Dictionary<string, string?>(StringComparer.Ordinal);
         var inspecting = "platform.path";
         try
@@ -143,8 +144,9 @@ public sealed class UninstallPlanCoordinator
             files[web] = webStamp;
 
             inspecting = "certificates.material";
-            var materials = Path.Combine(dataDirectory, "managed-certificates");
-            if (HasCertificateMaterial(materials)) Retain(inspecting, materials);
+            var certificateRoot = Path.Combine(dataDirectory, "managed-certificates");
+            materials = InspectDirectory(pinned, certificateRoot);
+            if (materials.HasData) Retain(inspecting, certificateRoot);
 
             foreach (var name in new[] { "docker-compose", "compose" })
             {
@@ -166,6 +168,9 @@ public sealed class UninstallPlanCoordinator
                 }
             }
             if (parent.IdentifyDirectory(dataDirectory) != rootStamp) unresolved.Add(inspecting);
+            inspecting = "certificates.material";
+            if (materials != InspectDirectory(pinned, certificateRoot)) unresolved.Add(inspecting);
+            inspecting = "platform.path";
             foreach (var (path, snapshot) in compose)
                 if (snapshot != InspectCompose(parent, path)) unresolved.Add("docker." + Path.GetFileName(path));
         }
@@ -177,7 +182,7 @@ public sealed class UninstallPlanCoordinator
 
         var facts = System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(new
         {
-            dataDirectory, rootStamp, files, compose, unresolved, retained = retained.Select(r => r.DataId)
+            dataDirectory, rootStamp, files, compose, certificateRootStamp = materials.Stamp, unresolved, retained = retained.Select(r => r.DataId)
         });
         var revision = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(facts));
         return new UninstallPlanCoordinator().BuildPlan(
@@ -197,16 +202,17 @@ public sealed class UninstallPlanCoordinator
             retained.Add(new(id, path, owner, "", "", false, false, []));
     }
 
-    private sealed record ComposeInspection(string? Root, string? Ledger, bool HasSources, bool Settled);
+    private sealed record ComposeInspection(string? Root, string? Ledger, string? Managed, string? Preview,
+        bool HasSources, bool Settled);
 
     private static ComposeInspection InspectCompose(PinnedDirectoryReader parent, string path)
     {
         try { _ = File.GetAttributes(path); }
-        catch (FileNotFoundException) { return new(null, null, false, true); }
+        catch (FileNotFoundException) { return new(null, null, null, null, false, true); }
         var root = parent.IdentifyDirectory(path);
         var sources = false;
         var settled = true;
-        string? ledger = null;
+        string? ledger = null, managed = null, preview = null;
         foreach (var entry in Directory.EnumerateFileSystemEntries(path))
         {
             switch (Path.GetFileName(entry))
@@ -216,8 +222,11 @@ public sealed class UninstallPlanCoordinator
                     if (ledger == null || ledger != parent.Identify(entry)) throw new IOException();
                     break;
                 case "managed" or "preview":
-                    parent.IdentifyDirectory(entry);
-                    sources |= Directory.EnumerateFileSystemEntries(entry).Any();
+                    var (stamp, populated) = InspectDirectory(parent, entry);
+                    if (stamp == null) throw new IOException();
+                    if (Path.GetFileName(entry) == "managed") managed = stamp;
+                    else preview = stamp;
+                    sources |= populated;
                     break;
                 default:
                     sources = true;
@@ -225,17 +234,17 @@ public sealed class UninstallPlanCoordinator
             }
         }
         if (parent.IdentifyDirectory(path) != root) throw new IOException();
-        return new(root, ledger, sources, settled);
+        return new(root, ledger, managed, preview, sources, settled);
     }
 
-    private static bool HasCertificateMaterial(string path)
+    private static (string? Stamp, bool HasData) InspectDirectory(PinnedDirectoryReader reader, string path)
     {
-        FileAttributes attributes;
-        try { attributes = File.GetAttributes(path); }
-        catch (FileNotFoundException) { return false; }
-        if ((attributes & (FileAttributes.Directory | FileAttributes.ReparsePoint)) != FileAttributes.Directory)
-            throw new InvalidDataException("Unverified certificate storage.");
-        return Directory.EnumerateFileSystemEntries(path).Any();
+        try { _ = File.GetAttributes(path); }
+        catch (FileNotFoundException) { return (null, false); }
+        var stamp = reader.IdentifyDirectory(path);
+        var populated = Directory.EnumerateFileSystemEntries(path).Any();
+        if (reader.IdentifyDirectory(path) != stamp) throw new IOException();
+        return (stamp, populated);
     }
 
     private static UninstallBlocker[] TransactionBlockers(IEnumerable<string> ids) =>

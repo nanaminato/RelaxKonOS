@@ -1472,3 +1472,16 @@ Windows 11 家庭版，在与[外部备注](#windows-外部共享备注)相同�
 - Windows 11 Home 导出后删除源表一行并停库。两端密文均为 90098 字节，SHA-256 为 `e167485e8060088a24459ca544596d2efa4bc277a2654fc6234dfa54fc2f1e65`。Ubuntu 26.04 的独立集群恢复两表 1025 + 2 行，逐行核对了源端后删行、中文、反斜线、换行、制表符、NULL、二进制、数值、时区、JSONB 和重复行。目标表归目标角色所有，源角色未创建。目标停库、重启再查结果相同。
 - 12 组拒绝均返回 66 且 stdout 为空，覆盖错误密钥和数据库密码、源或目标标识不符、同集群、批次不符、篡改、增列、删列、目标非空、第二表撤销 INSERT 和成功后重放。日志核实第二表 COPY 确实因权限失败，第一表行数仍为零。独立核对数据后未做断电或提交应答丢失注入。
 - 本地 `--postgresql-only` 通过转交校验与 112 项既有检查（含 25 项调度检查）。本轮只验收[限定逻辑数据](../applications/RelaxKonOS.DatabaseManager.Design.md#异机逻辑数据转交)。既有物理备份仍要求同实例、配置、版本与账号一致，未实现完整实例异机灾备。
+
+## 200 版清空前台账与空目录身份复核
+
+变更位于 Core 的离线清空检查和卸载协调器，Linux 个人版需用包含新 Core 的发行包重装。Ubuntu 26.04 用 [个人版验收脚本](../../Tests/Deployment/linux_user_stateless_acceptance.sh) 在临时 HOME 和 XDG 目录执行，第三个参数为 `false`，未启用 Guardian。`0.3.0-dev.stateless200` 的 Linux x64 Server ZIP SHA-256 为 `b953fb0fe7640ccfa646e4de9afd797335263d10a1c5c9422c42a466313aa6c6`。
+
+| 环境 | 已核实 |
+| --- | --- |
+| LinuxUser，安装及卸载 | 仅残留订阅草稿前序身份时清空返回 66，原服务仍在运行。11 种 Docker 未决操作、组件台账、证书材料与两个 Compose 位置仍能阻断。保留及重装沿用原身份，清空再装获得新身份，外部文件仍保留。 |
+| LinuxUser，删除途中 | 停服时等内容替换安装清单，程序未删。另两次用验收脚本在真实程序删除后分别写入未决容器操作、把空的 managed-certificates 换成另一个空目录。回执均在 CleanPlatformData 返回 `uninstall.user_purge_drift`，计划分别为 `uplan-f1fba79df26a4923bb0d103ead66a5ee` 和 `uplan-8b61aa83955548c78509e3531cb11d38`。两次修复安装均复核了原安装 ID 和密钥摘要，最终清空成功。 |
+| Windows 本地预检 | [预检与管道脚本](../../Tests/Deployment/windows_purge_checks.py) 调用实际 PowerShell 函数和 Debug Server。仅剩订阅草稿身份、SMB 台账被视图替代均阻止清空。个人版模拟程序删除后更换空证书目录，数据删除函数未调用。未卸载本机服务。 |
+| 本地回归 | `--host-storage-only`、`--purge-ledger-cli-only` 和 `--p5-uninstall-only` 通过。替换两处 Compose 的 managed 或 preview 空目录使清空基准失效。对四个草稿字段和六种同名视图逐一核对拒绝及修复。 |
+
+本轮没有重跑 Linux 系统版和 Windows 两种安装模式的整机卸载。目录身份复核仍受最后批准与删除之间的时间差限制。未授权或执行独立业务数据销毁。

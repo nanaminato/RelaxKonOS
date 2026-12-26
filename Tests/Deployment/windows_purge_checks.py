@@ -86,9 +86,15 @@ function Remove-PlatformPrograms {
     $calls.Add('programs')
     if ($case -eq 'cancel') { throw 'Fixture declined authorization.' }
     if ($case -eq 'late') { [IO.File]::WriteAllText($marker, 'fixture') }
+    if ($case -eq 'replaced') {
+        [IO.Directory]::Move($materials, (Join-Path $dir 'original-materials'))
+        [IO.Directory]::CreateDirectory($materials) | Out-Null
+    }
 }
 function Remove-PlatformData { $calls.Add('data') }
-foreach ($case in @('retain','cancel','delete','late','blocked')) {
+$materials = Join-Path $dir 'data\server\managed-certificates'
+[IO.Directory]::CreateDirectory($materials) | Out-Null
+foreach ($case in @('retain','cancel','delete','replaced','late','blocked')) {
     $RemoveData = $case -ne 'retain'
     $retention = if ($RemoveData) { 'delete' } else { 'retain' }
     $calls = [Collections.Generic.List[string]]::new()
@@ -124,7 +130,7 @@ foreach ($case in @('retain','cancel','delete','late','blocked')) {
             if ($failure -ne 'Fixture declined authorization.' -or $r.failed[0].targetId -ne 'platform.binaries' -or
                 $r.notExecuted[0].targetId -ne 'platform.data') { throw 'Cancellation did not stop data cleanup.' }
         }
-        'late' {
+        { $_ -in @('late', 'replaced') } {
             if ($failure -ne 'Platform purge safety changed.' -or $r.failed[0].errorCode -ne 'uninstall.user_purge_drift') {
                 throw 'Missing personal purge drift receipt.'
             }
@@ -144,6 +150,8 @@ foreach ($case in @('retain','cancel','delete','late','blocked')) {
                             cwd=root, env=env, timeout=60)
     assert result.returncode == 0 and marker.read_bytes() == b'fixture'
     marker.unlink()
+    (root/'original-materials').rmdir()
+    (root/'data/server/managed-certificates').rmdir()
     print('PASS personal coordinator pipe with simulated actions: retain, cancellation, purge, late and post-stop refusal')
 
 
@@ -301,7 +309,8 @@ exit 0
             CREATE TABLE smb_share_operations(pending);
             CREATE TABLE smb_windows_ownership_ledger(pending_operation,reconciliation_required);
             CREATE TABLE smb_windows_server_security_ledger(reconciliation_required);
-            CREATE TABLE proxy_subscriptions(pending_draft_operation_id,pending_draft_abandoning);
+            CREATE TABLE proxy_subscriptions(pending_draft_operation_id,pending_draft_abandoning,
+                pending_draft_identity,pending_draft_previous_identity,pending_draft_retrieved_at);
             CREATE TABLE certificate_operations(completed_at);
             CREATE TABLE certificate_records(value);
             CREATE TABLE acme_account_records(value);
@@ -317,6 +326,23 @@ exit 0
         (ledger/'host.lock').touch()
         (ledger/'state.json').write_bytes(initial[0])
         verify(True, 0)
+        db.execute("INSERT INTO proxy_subscriptions VALUES(NULL,0,'orphan',NULL,NULL)")
+        db.commit()
+        verify(True, 66)
+        verify(False, 0)
+        db.execute("DELETE FROM proxy_subscriptions")
+        db.commit()
+        db.executescript("""
+            ALTER TABLE smb_share_operations RENAME TO hidden_smb;
+            CREATE VIEW smb_share_operations AS SELECT * FROM hidden_smb;
+        """)
+        verify(True, 66)
+        db.executescript("""
+            DROP VIEW smb_share_operations;
+            ALTER TABLE hidden_smb RENAME TO smb_share_operations;
+        """)
+        verify(True, 0)
+        print('PASS orphan draft and substituted SMB ledger refused before purge')
         verify_personal_pipe()
         for source in (database, ledger/'state.json', ledger/'host.lock'):
             alias = root/'ledger-alias'

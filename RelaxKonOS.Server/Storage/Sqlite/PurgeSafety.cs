@@ -153,29 +153,47 @@ internal static class PurgeSafety
         catch { db.Dispose(); throw; }
     }
 
-    // Both schedulers provision their own tables on first use. Check their presence and
-    // terminal states in the same read transaction as the main host ledgers.
-    private static bool SchedulesSettled(SqliteCommand check)
+    // Reject views, virtual tables, missing ledgers and noncanonical names before reading
+    // any state. Only the two scheduler tables are provisioned lazily.
+    private static bool LedgersPresentAndSchedulesSettled(SqliteCommand check)
     {
-        check.CommandText = """
-            SELECT name, type FROM sqlite_schema
-            WHERE name COLLATE NOCASE IN ('p4_task_claims','db_backup_claims')
-            """;
+        var required = new HashSet<string>(StringComparer.Ordinal)
+        {
+            "relaxkonos_host_schema_migrations",
+            "docker_container_operations", "docker_compose_operations", "docker_network_operations",
+            "docker_network_creation_operations", "docker_volume_operations", "docker_image_operations",
+            "docker_image_pull_operations", "docker_container_creation_operations", "docker_image_import_operations",
+            "docker_engine_operations", "docker_proxy_operations", "firewall_rule_operations",
+            "smb_share_operations", "smb_windows_ownership_ledger", "smb_windows_server_security_ledger",
+            "proxy_subscriptions", "certificate_operations", "webserver_operations",
+            "certificate_records", "certificate_deployment_records", "acme_account_records"
+        };
+        check.CommandText = "PRAGMA main.table_list";
         var subscriptions = false;
         var backups = false;
         using (var tables = check.ExecuteReader())
         {
             while (tables.Read())
             {
-                if (tables.GetString(1) != "table") return false;
-                switch (tables.GetString(0))
+                var name = tables.GetString(1);
+                var ordinary = tables.GetString(2) == "table";
+                if (required.Remove(name))
                 {
-                    case "p4_task_claims": subscriptions = true; break;
-                    case "db_backup_claims": backups = true; break;
-                    default: return false;
+                    if (!ordinary) return false;
+                }
+                else if (name.Equals("p4_task_claims", StringComparison.OrdinalIgnoreCase))
+                {
+                    if (!ordinary || name != "p4_task_claims") return false;
+                    subscriptions = true;
+                }
+                else if (name.Equals("db_backup_claims", StringComparison.OrdinalIgnoreCase))
+                {
+                    if (!ordinary || name != "db_backup_claims") return false;
+                    backups = true;
                 }
             }
         }
+        if (required.Count != 0) return false;
         if (subscriptions)
         {
             check.CommandText = """
@@ -207,7 +225,7 @@ internal static class PurgeSafety
             // Use one snapshot, including committed WAL frames while Core is still running.
             using var snapshot = db.BeginTransaction(deferred: true);
             check.Transaction = snapshot;
-            if (!SchedulesSettled(check)) return default;
+            if (!LedgersPresentAndSchedulesSettled(check)) return default;
             check.CommandText = $"""
                 SELECT (SELECT MAX(version) FROM relaxkonos_host_schema_migrations) = 38
                   AND {NoPendingDocker}
@@ -217,18 +235,17 @@ internal static class PurgeSafety
                                   WHERE pending_operation IS NOT NULL OR reconciliation_required IS NOT 0)
                   AND NOT EXISTS (SELECT 1 FROM smb_windows_server_security_ledger WHERE reconciliation_required IS NOT 0)
                   AND NOT EXISTS (SELECT 1 FROM proxy_subscriptions WHERE pending_draft_operation_id IS NOT NULL
-                                  OR pending_draft_abandoning IS NOT 0)
+                                  OR pending_draft_identity IS NOT NULL OR pending_draft_retrieved_at IS NOT NULL
+                                  OR pending_draft_previous_identity IS NOT NULL OR pending_draft_abandoning IS NOT 0)
                   AND NOT EXISTS (SELECT 1 FROM certificate_operations WHERE completed_at IS NULL)
                   AND NOT EXISTS (SELECT 1 FROM webserver_operations WHERE completed_at IS NULL)
                 """;
             var settled = check.ExecuteScalar() is 1L;
             // Only existence is needed. Never project subjects, paths, key references or payloads.
             check.CommandText = """
-                SELECT CASE WHEN (SELECT count(*) FROM sqlite_schema WHERE type='table' AND name IN
-                    ('certificate_records','certificate_deployment_records','acme_account_records'))=3
-                THEN EXISTS(SELECT 1 FROM certificate_records)
-                  OR EXISTS(SELECT 1 FROM certificate_deployment_records)
-                  OR EXISTS(SELECT 1 FROM acme_account_records) END
+                SELECT EXISTS(SELECT 1 FROM certificate_records)
+                    OR EXISTS(SELECT 1 FROM certificate_deployment_records)
+                    OR EXISTS(SELECT 1 FROM acme_account_records)
                 """;
             return check.ExecuteScalar() is long state ? (settled, state != 0) : default;
         }

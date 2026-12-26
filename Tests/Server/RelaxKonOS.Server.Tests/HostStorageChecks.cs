@@ -15,9 +15,55 @@ internal static async Task VerifyPurgeCliAsync()
             { DataSource = Path.Combine(root, "relaxkonos.db"), Pooling = false };
         await HostGlobalMigrationRunner.MigrateAsync(connection.ToString(), default);
         SeedModuleState(root);
+        using (var db = new Microsoft.Data.Sqlite.SqliteConnection(connection.ToString()))
+        {
+            db.Open();
+            CheckIncompleteLedgerEvidence(db, root, expected => CheckPurgeCli(root, expected));
+        }
         VerifyPurgeLedgers(root, expected => CheckPurgeCli(root, expected));
     }
     finally { temporary.Delete(recursive: true); }
+}
+
+private static void CheckIncompleteLedgerEvidence(Microsoft.Data.Sqlite.SqliteConnection db, string root,
+    Action<bool>? checkCli = null)
+{
+    using var sql = db.CreateCommand();
+    void Run(string text)
+    {
+        sql.CommandText = text;
+        sql.ExecuteNonQuery();
+    }
+
+    void Deny(string evidence)
+    {
+        var plan = UninstallPlanCoordinator.ReviewPlatformPurge(root);
+        TestAssert.Assert(!plan.CanExecute && plan.Blockers is [{ ResourceId: "platform.database" }],
+            $"Unverified {evidence} allowed data removal.");
+        checkCli?.Invoke(false);
+    }
+
+    foreach (var name in new[] { "docker_volume_operations", "smb_share_operations", "proxy_subscriptions",
+        "webserver_operations", "certificate_operations", "relaxkonos_host_schema_migrations" })
+    {
+        Run($"ALTER TABLE {name} RENAME TO original; CREATE VIEW {name} AS SELECT * FROM original;");
+        Deny(name);
+        Run($"DROP VIEW {name}; ALTER TABLE original RENAME TO {name};");
+    }
+    Run("""
+        INSERT INTO proxy_subscriptions(subscription_id,name,profile_id,protected_url,created_at,updated_at)
+        VALUES('fixture','fixture','fixture','private-fixture',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)
+        """);
+    foreach (var column in new[] { "pending_draft_identity", "pending_draft_previous_identity",
+        "pending_draft_retrieved_at", "pending_draft_operation_id" })
+    {
+        Run($"UPDATE proxy_subscriptions SET {column}='orphan'");
+        Deny(column);
+        Run($"UPDATE proxy_subscriptions SET {column}=NULL");
+    }
+    Run("DELETE FROM proxy_subscriptions WHERE subscription_id='fixture'");
+    TestAssert.Assert(UninstallPlanCoordinator.ReviewPlatformPurge(root).CanExecute, "Repair did not clear purge block.");
+    checkCli?.Invoke(true);
 }
 
 private static void CheckPurgeCli(string root, bool allowed)
@@ -155,6 +201,19 @@ private static async Task VerifyPurgeSafetyAsync(string root)
     var json = RelaxKonOS.Protocol.Common.RelaxKonOsJsonOptions.Default;
     TestAssert.Assert(Inspect().Count == 0, "Clean module and database state blocked purge.");
     VerifyPurgeLedgers(root);
+    CheckIncompleteLedgerEvidence(db, root);
+    void CheckEmptyDirectoryReplacement(string path)
+    {
+        var before = UninstallPlanCoordinator.ReviewPlatformPurge(root);
+        var prior = Path.Combine(root, "prior-directory");
+        Directory.Move(path, prior);
+        Directory.CreateDirectory(path);
+        var after = UninstallPlanCoordinator.ReviewPlatformPurge(root);
+        TestAssert.Assert(before.CanExecute && after.CanExecute && before.PlanRevision != after.PlanRevision &&
+            after.PlanRevision == UninstallPlanCoordinator.ReviewPlatformPurge(root).PlanRevision,
+            "Empty directory replacement did not invalidate the reviewed scope: " + Path.GetFileName(path));
+        Directory.Delete(prior);
+    }
     foreach (var name in new[] { "compose", "docker-compose" })
     {
         var stacks = Path.Combine(Path.GetDirectoryName(root)!, name);
@@ -162,6 +221,8 @@ private static async Task VerifyPurgeSafetyAsync(string root)
         var preview = Directory.CreateDirectory(Path.Combine(stacks, "preview"));
         Directory.CreateDirectory(Path.Combine(stacks, "managed"));
         TestAssert.Assert(Inspect().Count == 0, "Empty Compose scratch directories blocked removal.");
+        CheckEmptyDirectoryReplacement(preview.FullName);
+        CheckEmptyDirectoryReplacement(Path.Combine(stacks, "managed"));
         var draft = Path.Combine(preview.FullName, "private-project.yml");
         File.WriteAllText(draft, "fixture");
         var kept = UninstallPlanCoordinator.ReviewPlatformPurge(root);
@@ -222,6 +283,7 @@ private static async Task VerifyPurgeSafetyAsync(string root)
     var materials = Path.Combine(root, "managed-certificates");
     Directory.CreateDirectory(materials);
     TestAssert.Assert(Inspect().Count == 0, "Empty provisioned certificate storage blocked purge.");
+    CheckEmptyDirectoryReplacement(materials);
     var sign = Path.Combine(materials, "acme");
     Directory.CreateDirectory(sign);
     var plan = UninstallPlanCoordinator.ReviewPlatformPurge(root);
