@@ -1,5 +1,6 @@
 extern alias modulehelper;
 using System.Diagnostics;
+using System.Security.AccessControl;
 using System.Security.Cryptography;
 using System.Security.Principal;
 using System.Text;
@@ -39,8 +40,10 @@ internal sealed class WindowsNginxFixture(WindowsManagedRuntimePolicy policy, We
         try
         {
             var entry = Path.Combine(root, "conf", "nginx.conf");
-            var dir = Directory.CreateDirectory(Path.Combine(root, "conf", "conf.d", "relaxkonos.d"));
-            var file = Path.Combine(dir.FullName, Site + ".conf");
+            var file = Path.Combine(root, "conf", "conf.d", "relaxkonos.d", Site + ".conf");
+            RequireReader(executable, sid, FileSystemRights.ReadAndExecute);
+            RequireReader(entry, sid, FileSystemRights.Read);
+            RequireReader(Path.Combine(root, "conf", "mime.types"), sid, FileSystemRights.Read);
             var site = $$"""
                 server {
                     listen 127.0.0.1:{{port}} ssl;
@@ -50,8 +53,8 @@ internal sealed class WindowsNginxFixture(WindowsManagedRuntimePolicy policy, We
                     location = /healthz { return 200 'ok'; }
                 }
                 """;
-            await File.WriteAllTextAsync(entry, "events {}\nhttp {\n    include conf.d/relaxkonos.d/*.conf;\n}\n", ct);
-            await File.WriteAllTextAsync(file, site, ct);
+            await fixture.WriteConfigurationAsync(entry, "events {}\nhttp {\n    include conf.d/relaxkonos.d/*.conf;\n}\n", sid);
+            await fixture.WriteConfigurationAsync(file, site, sid);
             await fixture.RequireAsync(new(ManagedRuntime.Nginx, ManagedRuntimeAction.Test));
             var stamp = await new NginxCertificateEvidence(executable, entry).CaptureAsync(file, site, ct)
                 ?? throw new InvalidDataException("Nginx site write failed.");
@@ -72,6 +75,24 @@ internal sealed class WindowsNginxFixture(WindowsManagedRuntimePolicy policy, We
             await fixture.DisposeAsync();
             throw;
         }
+    }
+
+    private static void RequireReader(string file, string sid, FileSystemRights expected)
+    {
+        var acl = new FileInfo(file).GetAccessControl();
+        var grants = acl.GetAccessRules(true, true, typeof(SecurityIdentifier)).Cast<FileSystemAccessRule>()
+            .Where(rule => rule.AccessControlType == AccessControlType.Allow && rule.IdentityReference.Value == sid);
+        var rights = grants.Aggregate((FileSystemRights)0, (mask, rule) => mask | rule.FileSystemRights);
+        if (!acl.AreAccessRulesProtected || (rights & ~FileSystemRights.Synchronize) != expected)
+            throw new InvalidOperationException("Unexpected Server grant for " + Path.GetFileName(file));
+    }
+
+    private async Task WriteConfigurationAsync(string file, string text, string sid)
+    {
+        var result = await WindowsManagedRuntimeHost.FileAsync(new(PrivilegedOperationKind.NginxWriteManagedFile,
+            Path: file, ContentBase64: Convert.ToBase64String(Encoding.UTF8.GetBytes(text))), policy);
+        if (!result.Success) throw new InvalidOperationException($"Nginx write failed ({result.ProblemCode}).");
+        RequireReader(file, sid, FileSystemRights.Read);
     }
 
     private Process Launch(params string[] args)

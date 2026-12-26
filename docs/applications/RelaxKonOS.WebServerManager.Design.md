@@ -1831,3 +1831,7 @@ Windows 官方归档下载使用 Core 出站下载工厂。已保存的主机、
 Windows 安装任务遇到监听端口不可用时，组件中心会显示端口号，并指引用户确认占用方、调整 IIS 站点绑定或改用空闲端口，然后重新检查配置。
 
 桌面组件中心在 Nginx 安装失败后提供服务停止入口，适用 Windows 和 Linux 系统宿主。用户须核实端口占用方、从运行中的候选服务中选择目标、确认停止并完成该服务的管理员授权。Windows 提供 IIS 的 W3SVC 停止操作，Linux 只列出宿主通过 GuardianNativeServices:AllowedServiceNames 配置的服务，Helper 仍独立核验 `/etc/relaxkonos/privileged-services` 允许名单。候选列表不是端口归属检测结果。停止后提示重新检查 Nginx 配置。
+
+### Windows 受管实例的文件权限
+
+Helper 解包到暂存目录时，为配置的读取者 SID 显式授予 nginx.exe 读取执行权限，供 Core 使用 -V 发现实例。conf 内文件只允许读取，Helper 原子替换配置时按最终路径创建权限。完整性记录、归档收据和 FRP 私有配置不使用该授权。目录的继承规则不能替代文件创建时的 ACL。此变更不扫描或修改已有实例，不增加安装源或多版本能力。

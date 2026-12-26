@@ -65,7 +65,7 @@ internal static partial class WindowsManagedRuntimeHost
                     if (bytes.Length > PrivilegedOperationProtocol.MaximumFileContentBytes) return Failure(PrivilegedProblemCode.ContentTooLarge);
                     if (path.Contains(".conf", StringComparison.OrdinalIgnoreCase)) ValidateNginxText(Encoding.UTF8.GetString(bytes), policy);
                     ProtectDirectory(Path.GetDirectoryName(path)!, policy);
-                    await AtomicWriteAsync(path, bytes);
+                    await AtomicWriteAsync(path, bytes, NginxFileSecurity(policy, policy.NginxRoot, path));
                     break;
                 case PrivilegedOperationKind.NginxMoveManagedFile:
                     File.Move(path, AllowedNginxFile(request.DestinationPath, policy), request.Overwrite);
@@ -346,7 +346,7 @@ internal static partial class WindowsManagedRuntimeHost
                 && entry.FullName != $"nginx-{version}/nginx.exe") throw new InvalidDataException();
             ProtectDirectory(Path.GetDirectoryName(target)!, policy);
             using var input = entry.Open();
-            using var output = CreateProtectedFile(target);
+            using var output = CreateProtectedFile(target, NginxFileSecurity(policy, Path.Combine(destination, "nginx-" + version), target));
             input.CopyTo(output);
         }
         if (!File.Exists(Path.Combine(destination, "nginx-" + version, "nginx.exe"))
@@ -440,15 +440,33 @@ internal static partial class WindowsManagedRuntimeHost
         security.SetOwner(new SecurityIdentifier(WellKnownSidType.BuiltinAdministratorsSid, null));
         file.SetAccessControl(security);
     }
-    private static FileStream CreateProtectedFile(string path)
+    // File creation with an explicit DACL cannot rely on the directory's reader ACEs.
+    // Decide rights from the final path, including when the physical file is an atomic-write stage.
+    internal static FileSecurity NginxFileSecurity(WindowsManagedRuntimePolicy policy, string root, string path)
+    {
+        var security = AdministratorFileSecurity();
+        security.SetAccessRuleProtection(isProtected: true, preserveInheritance: false);
+        var rights = string.Equals(Path.Combine(root, "nginx.exe"), path, StringComparison.OrdinalIgnoreCase)
+            ? FileSystemRights.ReadAndExecute
+            : WindowsManagedRuntimePolicy.Contains(Path.Combine(root, "conf"), path) ? FileSystemRights.Read : 0;
+        if (rights != 0)
+            foreach (var sid in policy.ReaderSids.Distinct())
+                security.AddAccessRule(new FileSystemAccessRule(new SecurityIdentifier(sid), rights, AccessControlType.Allow));
+        return security;
+    }
+
+    private static FileSecurity AdministratorFileSecurity()
     {
         var security = new FileSecurity();
         var administrators = new SecurityIdentifier(WellKnownSidType.BuiltinAdministratorsSid, null);
         security.SetOwner(administrators);
         foreach (var sid in new[] { new SecurityIdentifier(WellKnownSidType.LocalSystemSid, null), administrators })
             security.AddAccessRule(new FileSystemAccessRule(sid, FileSystemRights.FullControl, AccessControlType.Allow));
-        return new FileInfo(path).Create(FileMode.CreateNew, FileSystemRights.Write, FileShare.None, 81920, FileOptions.None, security);
+        return security;
     }
+    private static FileStream CreateProtectedFile(string path, FileSecurity? security = null) =>
+        new FileInfo(path).Create(FileMode.CreateNew, FileSystemRights.Write, FileShare.None, 81920, FileOptions.None,
+            security ?? AdministratorFileSecurity());
     private static void RequireProtectedPath(string path, bool directory)
     {
         FileSystemSecurity security = directory ? new DirectoryInfo(path).GetAccessControl() : new FileInfo(path).GetAccessControl();
@@ -468,13 +486,13 @@ internal static partial class WindowsManagedRuntimeHost
         WindowsManagedRuntimePolicy.RequireNoLinks(root);
         foreach (var path in Directory.EnumerateFileSystemEntries(root, "*", SearchOption.AllDirectories)) WindowsManagedRuntimePolicy.RequireNoLinks(path);
     }
-    private static async Task AtomicWriteAsync(string path, byte[] bytes)
+    private static async Task AtomicWriteAsync(string path, byte[] bytes, FileSecurity? security = null)
     {
         WindowsManagedRuntimePolicy.RequireNoLinks(path);
         var stage = path + ".helper-" + Guid.NewGuid().ToString("N");
         try
         {
-            await using (var output = CreateProtectedFile(stage)) await output.WriteAsync(bytes);
+            await using (var output = CreateProtectedFile(stage, security)) await output.WriteAsync(bytes);
             File.Move(stage, path, overwrite: true);
         }
         finally { if (File.Exists(stage)) File.Delete(stage); }

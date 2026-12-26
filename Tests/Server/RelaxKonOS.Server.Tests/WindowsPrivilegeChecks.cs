@@ -11,6 +11,7 @@ internal static class WindowsPrivilegeChecks
         var privateRoot = Path.Combine(root, "private-runtime");
         var policy = WindowsManagedRuntimePolicy.Create(nginx, privateRoot, [Path.Combine(root, "archives")], [], null);
         policy.Validate();
+        if (OperatingSystem.IsWindows()) VerifyNginxFileAcl(policy);
         var parse = typeof(HostAdministratorAuthenticator).GetMethod("ParseUsername", BindingFlags.Static | BindingFlags.NonPublic)!;
         foreach (var (name, expectedAccount, expectedDomain) in new (string, string, string?)[]
         {
@@ -155,6 +156,34 @@ internal static class WindowsPrivilegeChecks
         System.IO.FileSystemAclExtensions.SetAccessControl(directory, acl);
         var result = await WindowsManagedRuntimeHost.ExecuteAsync(new(ManagedRuntime.Nginx, ManagedRuntimeAction.Start), policy);
         TestAssert.Assert(!result.Success && result.ProblemCode == PrivilegedProblemCode.ResourceNotAllowed, "Caller-created runtime hashes bypassed ownership/ACL validation.");
+    }
+
+    [System.Runtime.Versioning.SupportedOSPlatform("windows")]
+    private static void VerifyNginxFileAcl(WindowsManagedRuntimePolicy policy)
+    {
+        var reader = new System.Security.Principal.SecurityIdentifier("S-1-5-80-123-456-789-1011-1213");
+        policy = policy with { ReaderSids = [reader.Value] };
+        foreach (var root in new[] { policy.NginxRoot, Path.Combine(policy.NginxRoot, ".stage", "nginx-1.30.6") })
+        foreach (var (relative, rights) in new (string, FileSystemRights)[]
+        {
+            ("nginx.exe", FileSystemRights.ReadAndExecute),
+            (@"conf\nginx.conf", FileSystemRights.Read),
+            (@"conf\conf.d\relaxkonos.d\site.conf", FileSystemRights.Read),
+            (@"conf\mime.types", FileSystemRights.Read),
+            (@"conf-other\site.conf", 0),
+            (@"html\nginx.exe", 0),
+            (".helper-integrity.json", 0)
+        })
+        {
+            var acl = WindowsManagedRuntimeHost.NginxFileSecurity(policy, root, Path.Combine(root, relative));
+            var grants = acl.GetAccessRules(true, true, typeof(System.Security.Principal.SecurityIdentifier))
+                .Cast<FileSystemAccessRule>().Where(rule => rule.AccessControlType == AccessControlType.Allow).ToArray();
+            var actual = grants.Where(rule => reader.Equals(rule.IdentityReference))
+                .Aggregate((FileSystemRights)0, (mask, rule) => mask | rule.FileSystemRights);
+            TestAssert.Assert(acl.AreAccessRulesProtected && (actual & ~FileSystemRights.Synchronize) == rights
+                && grants.Count(rule => rule.FileSystemRights == FileSystemRights.FullControl) == 2
+                && grants.Length == (rights == 0 ? 2 : 3), "Unexpected Nginx file grant for " + relative);
+        }
     }
 
     private static async Task VerifyGrantsAsync()
