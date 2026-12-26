@@ -1054,3 +1054,11 @@ Windows 11 Home 隔离虚拟机。Windows x64 发行包 SHA-256 为 acd4e8e7408e
 ## Docker 管理模块的正式路由检查
 
 [DockerComposeHttpChecks](../../Tests/Server/RelaxKonOS.Server.Tests/DockerComposeHttpChecks.cs) 直接调用 DockerModule.MapEndpoints 枚举正式注册，核对 13 条读取、19 条管理读取和 28 条 POST，拒绝未列出的路由、重复注册、匿名访问及缺少权限策略。测试用本机 Kestrel 和模拟引擎验证匿名、观察者与管理角色，并对已移除的写入路径发起拒绝检查。Compose、观察、资源、控制及代理五组回归通过。此项属于服务端契约核对，不计作新的引擎实机写入。
+
+## 158 版 WindowsSystem 独立证书扫描
+
+使用上文 158 版安装包重新安装到干净的 Windows 11 Home 虚拟机。仅监听本地回环，禁用 Guardian 以免重新拉起 Core。确认内置证书模块启用，并在 Core 首次扫描前停止 Server。以安装记录中的 ID 和 `-ConfirmMachineChanges` 调用 [WindowsOfflineRenewalAcceptance.ps1](../../Tests/Deployment/WindowsOfflineRenewalAcceptance.ps1)。
+
+- 虚拟机本地时间 00:02:53 启动独立服务，PID 736。00:03:19 确认 Server 已停止且尚无扫描记录。未调整时钟、服务周期或手工创建回执。00:17:53 唯一计划扫描开始并完成。操作和拒绝均为零，模块状态文件摘要未变化。
+- 重新启动 Core，等待健康后再观察 75 秒，覆盖首轮调度。扫描回执文件摘要未变，原续期进程仍在，Core 健康。
+- 此轮只核验 Windows 独立调度、写入权限和接回，无真实待续期证书。Ubuntu 隔离 CA 的签发证据不能代替 Windows 证书签发与部署。
