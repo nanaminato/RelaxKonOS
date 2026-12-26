@@ -10,6 +10,7 @@ import androidx.compose.ui.res.stringResource
 import app.relaxkonos.mobile.R
 import app.relaxkonos.mobile.core.auth.SessionState
 import app.relaxkonos.mobile.core.net.*
+import app.relaxkonos.mobile.data.BackupRecoveryRepository
 import app.relaxkonos.mobile.ui.common.appContainer
 import kotlinx.coroutines.*
 import java.io.InputStream
@@ -29,11 +30,11 @@ internal fun readDescriptorFile(stream: InputStream): DeploymentDescriptor {
 
 @Composable
 internal fun DescriptorTransfer(owner: SessionState.Active, enabled: Boolean, exportId: String? = null,
-    existing: List<DeploymentApplication> = emptyList(), refresh: () -> Unit = {}) {
-    val repository = appContainer().backupRecovery
+    existing: List<DeploymentApplication> = emptyList(), refresh: () -> Unit = {},
+    repository: BackupRecoveryRepository = appContainer().backupRecovery) {
     if (!repository.canTransfer(owner)) return
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
+    val scope = rememberCoroutineScope { Dispatchers.Main.immediate }
     var pending by remember { mutableStateOf<DeploymentDescriptor?>(null) }
     var busy by remember { mutableStateOf(false) }
     val available by rememberUpdatedState(enabled)
