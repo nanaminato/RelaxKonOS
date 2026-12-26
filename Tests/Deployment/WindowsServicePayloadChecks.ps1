@@ -13,6 +13,14 @@ function Reject([scriptblock] $CheckAction, [string] $Message) {
     Check $rejected $Message
 }
 
+# Guardian handoff runs only the verifier pinned by the installed uninstall engine.
+$verifierText = [IO.File]::ReadAllText($verification).Replace([string][char]13 + [char]10, [string][char]10)
+$sha = [Security.Cryptography.SHA256]::Create()
+try { $pinned = [BitConverter]::ToString($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes($verifierText))).Replace('-','') }
+finally { $sha.Dispose() }
+$uninstallText = [IO.File]::ReadAllText((Join-Path $repository 'deployment/bootstrap/Uninstall-RelaxKonOS.ps1'))
+Check ($uninstallText.Contains("if (`$hash -cne '$pinned')")) 'Guardian handoff verifier digest needs updating.'
+
 # Read only the production functions. All SCM and installation state calls are local fixtures.
 & {
     $tokens = $errors = $null
