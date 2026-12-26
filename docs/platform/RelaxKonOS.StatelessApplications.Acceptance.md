@@ -1358,3 +1358,9 @@ Windows 11 Home 虚拟机，系统版本 10.0.26300，PowerShell 7。Windows x64
 | 在线切换 | 目标站点在 127.0.0.1 的 18084 与 18085 之间往返。双进程场景每次换代检查新旧 PID 集合不重叠。三个 Host 在两个端口上立即连续核对三轮。主进程不变，权限仍为 0640，文件仅监听端口变化，重放未再次写入。 |
 | 失败恢复 | 测试单元在加载候选配置后更改探测正文。收到 restored，验证原字节、权限、主进程及六条访问路径。重放和结果查询得到同一回执，单元只记录候选和原配置两次重载，无未决标记。 |
 | 恢复边界 | PAM 重登及 Core、Helper 重启后仍可查原操作。密钥缺失时未新建密钥。重载中终止 Helper 后保留加密证据，禁止重放和继续修改。未验证 TLS 变更、外部监听或实际断电。 |
+
+### Nginx 184 端口变更的客户端验收
+
+- Windows 桌面在 [原生站点编辑器测试](../../Tests/Client/RelaxKonOS.WindowPreviews.Tests/NativeSiteEditorChecks.cs) 中分别检查只授予域名、只授予端口的界面。端口变更引用唯一监听字段，返回域名差异时不能确认，匹配时显示完整回环地址。Server 和 WindowPreviews 两个测试项目的 `--nginx-native-only` 均通过。该桌面用例使用模拟服务。
+- 移动端按 [Android 验证说明](../../Client/RelaxKonOS.Client.Android/docs/development/Verification.md) 运行，4 项回环 HTTP 测试通过。SM-X510 使用独立测试应用和模拟网关，换主机、用户、工作区、撤权及原身份回查用例通过。安全锁屏导致 Compose 首屏未出现，真机界面项未通过。API 35 平板模拟器上界面与回查两项通过。两个客户端均未据此认定已经直连 184 版完成完整线上发布。
+- 隔离应用与仪器测试 APK 的 SHA-256 分别为 `264bb26e16bbb00112dfa1da8baea76b7e75c61c2036d169b0ae696b8dd81beb` 和 `e2e1fb69037926fad81493e85fe1896f0e290a470e40cecae847a5e783b0965b`。复核实机上的摘要后已移除本轮隔离应用并关闭只读模拟器。
