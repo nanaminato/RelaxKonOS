@@ -65,7 +65,8 @@ $renewalName = 'RelaxKonOSCertificateRenewal'
 $renewalCommand = '"' + $ServerExecutable + '" certificate-renewal-worker'
 $runtimeFile = Join-Path (Split-Path -Parent $ServerExecutable) 'RelaxKonOS.Server.runtimeconfig.json'
 $runtime = Get-Content -LiteralPath $runtimeFile -Raw -ErrorAction Stop | ConvertFrom-Json
-if ($runtime.runtimeOptions.configProperties.'RelaxKonOS.CertificateRenewalService' -ne $true) {
+$support = $runtime.runtimeOptions.configProperties.'RelaxKonOS.CertificateRenewalService'
+if ($support -isnot [bool] -or -not $support) {
     throw 'Payload does not support certificate renewal services.'
 }
 $previousWorker = Get-CimInstance Win32_Service -Filter "Name='RelaxKonOSCertificateRenewal'" -ErrorAction Stop

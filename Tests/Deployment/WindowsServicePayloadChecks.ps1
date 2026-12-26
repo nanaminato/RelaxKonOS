@@ -7,9 +7,9 @@ function Check([bool] $Condition, [string] $Message) {
     if (-not $Condition) { throw $Message }
     $script:checks++
 }
-function Reject([scriptblock] $Action, [string] $Message) {
+function Reject([scriptblock] $CheckAction, [string] $Message) {
     $rejected = $false
-    try { & $Action } catch { $rejected = $true }
+    try { & $CheckAction } catch { $rejected = $true }
     Check $rejected $Message
 }
 
@@ -167,6 +167,43 @@ Remove-Item Function:\Get-Content
 $tokens = $null; $errors = $null
 $bootstrap = [Management.Automation.Language.Parser]::ParseFile((Join-Path $repository 'deployment/bootstrap/Install-RelaxKonOS.ps1'), [ref]$tokens, [ref]$errors)
 Check ($errors.Count -eq 0) 'Bootstrap parses.'
+& {
+    foreach ($name in @('Get-StateValue','Assert-RenewalPayload','Assert-ActivationPayloads')) {
+        $node = $bootstrap.Find({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $name }, $true)
+        . ([scriptblock]::Create($node.Extent.Text))
+    }
+    $Mode = 'windowsSystem'
+    $existingState = [pscustomobject]@{ version = 'active' }
+    function Get-VersionRoot([string] $v) { "C:\versions\$v" }
+    function Get-Content {
+        [CmdletBinding()] param([string] $LiteralPath, [switch] $Raw)
+        $value = switch ($LiteralPath) {
+            'C:\candidate\RelaxKonOS.Server.runtimeconfig.json' { $targetMarker }
+            'C:\versions\active\server\RelaxKonOS.Server.runtimeconfig.json' { $activeMarker }
+            default { throw 'Unexpected runtime path.' }
+        }
+        return '{"runtimeOptions":{"configProperties":{"RelaxKonOS.CertificateRenewalService":' + $value + '}}}'
+    }
+    foreach ($Action in @('upgrade', 'rollback')) {
+        $targetMarker = 'true'
+        $activeMarker = 'true'
+        Assert-ActivationPayloads 'C:\candidate'
+        foreach ($bad in @('false','null','1','"true"','[true]')) {
+            $activeMarker = $bad
+            Reject { Assert-ActivationPayloads 'C:\candidate' } 'Cannot restore current version.'
+            $activeMarker = 'true'
+            $targetMarker = $bad
+            Reject { Assert-ActivationPayloads 'C:\candidate' } 'Invalid candidate marker.'
+            $targetMarker = 'true'
+        }
+    }
+    $Action = 'repair'
+    $activeMarker = 'false'
+    Assert-ActivationPayloads 'C:\candidate'
+    $Mode = 'windowsUser'
+    $targetMarker = 'false'
+    Assert-ActivationPayloads 'C:\candidate'
+}
 $health = $bootstrap.Find({ param($node) $node -is [Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq 'Test-LoopbackHealth' }, $true)
 Invoke-Expression $health.Extent.Text
 if (-not ('RelaxKonOSDeploymentHealthProbe' -as [type])) { Add-Type 'public static class RelaxKonOSDeploymentHealthProbe { public static bool Check(string url) { return true; } }' }

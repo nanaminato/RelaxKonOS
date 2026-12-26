@@ -184,6 +184,27 @@ function Set-CurrentVersion([string] $Version) {
     New-Item -ItemType Junction -Path $link -Target $target | Out-Null
 }
 
+function Assert-RenewalPayload([string] $ServerDirectory) {
+    $runtimeFile = Join-Path $ServerDirectory 'RelaxKonOS.Server.runtimeconfig.json'
+    $runtime = Get-Content -LiteralPath $runtimeFile -Raw -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop
+    $support = $runtime.runtimeOptions.configProperties.'RelaxKonOS.CertificateRenewalService'
+    if ($support -isnot [bool] -or -not $support) {
+        throw 'This Windows system payload cannot run the dedicated renewal service.'
+    }
+}
+
+function Assert-ActivationPayloads([string] $CandidateDirectory) {
+    if ($Mode -ne 'windowsSystem') { return }
+    Assert-RenewalPayload $CandidateDirectory
+    if ($Action -in @('upgrade', 'rollback')) {
+        # The same service installer must also be able to re-activate the
+        # running version if the candidate fails its SCM or health checks.
+        $currentVersion = Get-StateValue $existingState 'version'
+        if (-not $currentVersion) { throw 'Missing recovery version.' }
+        Assert-RenewalPayload (Join-Path (Get-VersionRoot $currentVersion) 'server')
+    }
+}
+
 function Copy-ReleasePayload([string] $BundleRoot, $Manifest, [string] $Version, [switch] $ReplacePublishedVersion) {
     $versionRoot = Get-VersionRoot $Version
     if (Test-Path -LiteralPath $versionRoot) {
@@ -570,6 +591,16 @@ try {
         if (-not $targetVersion) { throw "There is no recorded version for -Action $Action." }
     }
 
+    if ($Mode -eq 'windowsSystem') {
+        if ($Action -in @('install', 'upgrade')) {
+            $candidate = Resolve-ContainedPath $BundlePath $manifest.payload.windows.server
+            Assert-ActivationPayloads (Split-Path -Parent $candidate)
+        } elseif ($Action -eq 'repair' -and $BundlePath) {
+            Assert-ActivationPayloads (Resolve-ContainedPath $BundlePath 'payload\windows\server')
+        } else {
+            Assert-ActivationPayloads (Join-Path (Get-VersionRoot $targetVersion) 'server')
+        }
+    }
     $effectiveListenUrl = Get-ListenUrl $NetworkProfile $CertificateMode $ServerPort
     if ($Action -in @('install', 'upgrade')) {
         if ($NetworkProfile -eq 'lan') { Write-Warning $M.lan }
@@ -709,13 +740,6 @@ try {
         Set-CurrentVersion $targetVersion
         Invoke-ServicesInstaller $targetVersion $effectiveListenUrl
     } elseif ($Action -eq 'rollback') {
-        if ($Mode -eq 'windowsSystem') {
-            $runtimeFile = Join-Path (Get-VersionRoot $targetVersion) 'server\RelaxKonOS.Server.runtimeconfig.json'
-            $runtime = Get-Content -LiteralPath $runtimeFile -Raw -ErrorAction Stop | ConvertFrom-Json
-            if ($runtime.runtimeOptions.configProperties.'RelaxKonOS.CertificateRenewalService' -ne $true) {
-                throw 'Selected release does not support certificate renewal services.'
-            }
-        }
         $fromVersion = Get-StateValue $existingState 'version'
         # The target version directory still holds the host config it was installed with, so the
         # token key has to be overwritten with the live one to keep active sessions valid.
