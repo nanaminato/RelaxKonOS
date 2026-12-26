@@ -982,6 +982,12 @@ if (args is ["--subscription-device-review", var reviewServer, var reviewDevice]
     await SubscriptionRecoveryChecks.RunDeviceAsync(reviewServer, reviewDevice);
     return;
 }
+if (args is ["--business-transfer-only"])
+{
+    BusinessTransferChecks.Run();
+    await SubscriptionRecoveryChecks.RunAsync(crossHost: true);
+    return;
+}
 if (args is ["--subscription-recovery-only"])
 {
     await SubscriptionRecoveryChecks.RunAsync();

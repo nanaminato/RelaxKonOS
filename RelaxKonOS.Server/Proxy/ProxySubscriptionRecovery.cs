@@ -9,8 +9,8 @@ namespace RelaxKonOS.Server.Proxy;
 /// new binding to the same HTTPS origin. No download, publication or controller call occurs here.</summary>
 internal sealed class ProxySubscriptionRecovery(IProxySubscriptionRepository subscriptions, IProxyProfileRepository profiles)
 {
-    private const string Domain = "mihomo.subscription";
-    private sealed record Intent(string Name, string ProfileName, string Host, int Port, ProxySubscriptionDownloadRoute Route);
+    internal const string Domain = "mihomo.subscription";
+    internal sealed record Intent(string Name, string ProfileName, string Host, int Port, ProxySubscriptionDownloadRoute Route);
 
     internal async Task<ProxySubscriptionBackup?> ExportAsync(Guid id, BusinessRecovery scope, CancellationToken ct)
     {
@@ -22,6 +22,7 @@ internal sealed class ProxySubscriptionRecovery(IProxySubscriptionRepository sub
             throw new ProxySubscriptionException(ProxyProblemCodes.SubscriptionInvalid);
         var uri = Validate(source.Url);
         var intent = new Intent(source.Subscription.Name, profile.Name, uri.IdnHost, uri.Port, source.DownloadRoute);
+        if (!ValidIntent(intent)) throw new ProxySubscriptionException(ProxyProblemCodes.SubscriptionInvalid);
         var bytes = EncryptedBusinessStateVault.Encode(EncryptedBusinessStateVault.Export(
             Domain, scope.HostId, scope.SubjectId, 0, scope.Key, intent));
         if (bytes.Length > ProxySubscriptionBackup.MaximumBytes)
@@ -45,11 +46,17 @@ internal sealed class ProxySubscriptionRecovery(IProxySubscriptionRepository sub
         if (result.Outcome == StateRestoreOutcome.KeyUnavailable)
             throw new ProxySubscriptionException(ProxyProblemCodes.SubscriptionRecoveryUnavailable);
         if (result.Outcome != StateRestoreOutcome.Restored || result.Value is not { } intent ||
-            uri.IdnHost != intent.Host || uri.Port != intent.Port || !Enum.IsDefined(intent.Route) ||
-            !ValidName(intent.Name) || !ValidName(intent.ProfileName))
+            uri.IdnHost != intent.Host || uri.Port != intent.Port || !ValidIntent(intent))
             throw new ProxySubscriptionException(ProxyProblemCodes.SubscriptionInvalid);
         return await subscriptions.RestoreInactiveAsync(intent.Name, intent.ProfileName, uri.AbsoluteUri, intent.Route, ct);
     }
+
+    internal static bool ValidIntent(Intent intent) =>
+        ValidName(intent.Name) && ValidName(intent.ProfileName) && Enum.IsDefined(intent.Route) &&
+        intent.Host is { Length: > 0 and <= 253 } && intent.Port is > 0 and <= 65535 &&
+        Uri.CheckHostName(intent.Host) == UriHostNameType.Dns &&
+        Uri.TryCreate($"https://{intent.Host}:{intent.Port}/", UriKind.Absolute, out var origin) &&
+        !origin.IsLoopback && origin.IdnHost == intent.Host;
 
     private static bool ValidName(string? name) => name is { Length: >= 1 and <= 128 } && name == name.Trim() &&
         !name.Any(char.IsControl) && !name.Contains("://", StringComparison.Ordinal);

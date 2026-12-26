@@ -60,6 +60,8 @@ Browser 1.0.7 的设置页可导出或选择本地 `.rkbookmarks` 文件。导�
 - `BusinessRecovery:Subjects:<Linux 或 Windows>:<UID 或 SID>` 下的 `Username` 为规范系统用户名，`SubjectId` 为该账号独占的稳定 UUID，`KeyFile` 为单独保管的 32 字节随机二进制密钥文件绝对路径。目录须防止其他账号写入，Linux 文件仅限所有者读写，Windows 限制 ACL。更换账号或重用 UID 时重新分配绑定。
 - 服务器不会补建丢失的密钥。清空重装后，管理员重新提供原绑定与原密钥，用户重新登录并手动选择原备份。恢复失败不修改现有收藏。
 
+迁往另一台主机时使用[离线转交](../platform/RelaxKonOS.BusinessTransfer.md)。接收方用自己的绑定和密钥生成普通书签备份，再从设置页恢复。
+
 集合读取采用 `offset` + `limit` 的单页数组：默认 100、最大 500，非正 limit 归一为 1，负 offset 归一为 0。书签可用 `url` 参数精确查询，当前页星标因此不依赖已加载的书签列表。右侧栏默认关闭，打开后按需追加页面；本地新增、删除、历史记录写入后重新加载首屏，异步过期页不会覆盖新状态。完整契约见 [Protocol](../architecture/RelaxKonOS.Protocol.md)。
 
 ## 界面与平台行为

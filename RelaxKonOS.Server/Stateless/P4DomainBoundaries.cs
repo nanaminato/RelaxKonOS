@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.Text;
+using RelaxKonOS.Protocol.Browser;
 
 namespace RelaxKonOS.Server.Stateless;
 
@@ -89,6 +90,12 @@ internal sealed record BrowserExportBundle(IReadOnlyList<BrowserBookmark> Bookma
 
 internal static class BrowserStateBoundary
 {
+    internal const string BookmarkDomain = "browser.bookmarks";
+
+    internal static bool ValidBackup(BrowserExportBundle? bundle) =>
+        bundle?.Bookmarks is { Count: <= BrowserBackup.MaximumBookmarks } entries &&
+        SanitizeImport(bundle).Bookmarks.Count == entries.Count;
+
     internal static bool IsSafe(string? url) =>
         url is { Length: > 0 and <= 8192 } && !url.Any(char.IsControl) && !url.Contains('\\') &&
         Uri.TryCreate(url, UriKind.Absolute, out var uri) &&

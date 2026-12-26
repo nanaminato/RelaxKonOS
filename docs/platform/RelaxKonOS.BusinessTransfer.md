@@ -1,0 +1,44 @@
+# 跨宿主转交书签和订阅定义
+
+源和目标使用各自的 `BusinessRecovery:HostId`、主体绑定与长期密钥。管理员先按[书签恢复配置](../applications/RelaxKonOS.Browser.md#独立书签恢复)在两台机器上分别核对账号、主体和密钥文件权限。宿主 UUID 必须不同。目标账号和主体由接收方明确指定，名称相同不构成授权。两端使用独立的长期密钥。不要复制源数据库、账号绑定或长期密钥到目标机。
+
+该离线命令只接受 `bookmarks` 和 `subscription` 两种类型。每次转交只处理一个文件。源书签中可能包含敏感网址，请先审阅。订阅定义不携带来源路径、查询参数或下载内容。Guardian 任务、容器关联、证书、账号凭据和有撤销水位的状态不适用。
+
+## 操作步骤
+
+1. 源用户在客户端导出正常的加密备份。管理员从两端可信配置核对源宿主、源主体、目标宿主和目标主体四个 UUID。单独准备本次专用的 32 字节随机转交密钥。用受控的密钥交付渠道提供给接收方，和中间文件分开传递。核对接收方及转交密钥的 SHA-256 指纹。
+2. 在源主机运行 `send`。输入密钥是源用户的恢复密钥，输出密钥是转交密钥。仅将生成的中间文件交给接收方。中间文件不能直接导入应用。
+3. 在目标主机运行 `receive`，四个 UUID 保持原顺序。输入密钥是转交密钥，输出密钥是目标用户的恢复密钥。用目标端独立保管的指纹核对输出密钥。接收方不需要源用户的恢复密钥。
+4. 目标用户登录客户端，通过原恢复入口选择目标文件。书签按 URL 合并，原有标题保留。订阅须重新提供同一 HTTPS 来源的 URL 并确认，恢复后保持停用。核对导入结果，按保管策略清理转交密钥与中间文件。一次性使用由管理员管理，命令没有服务端销毁或防重放台账。
+
+## 标准流契约
+
+```text
+RelaxKonOS.Server business-transfer send|receive bookmarks|subscription SOURCE_HOST SOURCE_SUBJECT TARGET_HOST TARGET_SUBJECT OUTPUT_KEY_SHA256
+```
+
+程序不启动 HTTP 服务，不读取数据库，不生成丢失的恢复密钥。UUID 用带连字符的 D 格式。最后一项是输出密钥的 SHA-256 大写十六进制指纹。两端均通过二进制标准输入依次提供 32 字节输入密钥、32 字节输出密钥和加密文件内容，中间无分隔符。标准输出仅包含转交密文或目标端备份。不要通过命令行、环境变量、日志或文本管道传递密钥。Windows 使用 `RelaxKonOS.Server.exe`。
+
+以下 Python 示例在各端分别使用，变量指向管理员核实的绝对路径。运行目录与密钥目录必须仅授权给操作账号，Linux 使用 0700 目录和 0600 文件，Windows 使用受限 ACL。指纹应从受信记录取值。示例拒绝覆盖已有输出。
+
+```python
+from pathlib import Path
+import os
+import subprocess
+
+def transfer(server, action, kind, identities, fingerprint, key_in, key_out, backup, output):
+    first = Path(key_in).read_bytes()
+    second = Path(key_out).read_bytes()
+    if len(first) != 32 or len(second) != 32:
+        raise ValueError("Expected two 32-byte keys")
+    result = subprocess.run(
+        [server, "business-transfer", action, kind, *identities, fingerprint],
+        input=first + second + Path(backup).read_bytes(),
+        stdout=subprocess.PIPE, check=True, timeout=30)
+    if not result.stdout:
+        raise ValueError("No encrypted result")
+    with open(output, "xb", opener=lambda path, flags: os.open(path, flags, 0o600)) as dest:
+        dest.write(result.stdout)
+```
+
+退出码 0 表示本次转换成功，64 表示参数或重定向错误，66 表示拒绝转换或读写失败。非零退出时丢弃输出。书签备份最多 4 MiB、10,000 条，订阅备份最多 16 KiB。中间文件为认证域预留额外 256 字节。每步都认证完整清单与源载荷，检查类型和内容，再用新随机数加密。转交域绑定源宿主和主体，中间清单绑定目标宿主和主体。普通恢复端点只接受目标绑定下的原生应用备份。

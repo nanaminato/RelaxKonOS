@@ -30,6 +30,8 @@ Linux 直连设置的宿主策略变更在收到运行时确认后，可按原 I
 
 ## 跨安装恢复订阅定义
 
+跨宿主迁移可先使用[离线转交](../platform/RelaxKonOS.BusinessTransfer.md)将订阅定义转为目标主体的加密备份。转交文件本身不能被恢复接口接受。
+
 控制者可通过 `POST /api/v1.0/proxy/subscriptions/{subscriptionId}/backup` 导出订阅名称、配置名称、HTTPS 域名和端口及下载方式。使用[独立主体及恢复密钥](../applications/RelaxKonOS.Browser.md#独立书签恢复)，保存返回的 Base64 字段 `data`。解码后的密文不超过 16 KiB。备份不包含来源 URL 的路径和查询、抓取正文、运行配置、激活授权或历史回执。
 
 重装后重新登录，调用 `POST /api/v1.0/proxy/subscriptions/restore`，提交 `data`、重新授权的 `sourceUrl` 和 `confirmed: true`。只接受相同 HTTPS 域名和端口，不接受用户信息、片段、IP 字面量或本地回环。请使用受保护的连接，勿在日志中保存请求体。域名与网络策略在后续实际下载时再次检查。

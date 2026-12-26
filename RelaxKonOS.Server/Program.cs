@@ -19,6 +19,8 @@ switch (args)
         Environment.ExitCode = uninstallMode.HasValue && Console.IsInputRedirected && Console.IsOutputRedirected
             ? await PlatformUninstallDriver.RunAsync(args[1..], Console.In, Console.Out, uninstallMode.Value) : 64;
         return;
+    case ["business-transfer", ..]:
+        Environment.ExitCode = BusinessTransferCommand.Run(args); return;
     case ["check-data-purge", var directory]:
         if (RelaxKonOS.Server.Stateless.UninstallPlanCoordinator.ReviewPlatformPurge(directory).CanExecute)
             Console.WriteLine("purge-check-ok");

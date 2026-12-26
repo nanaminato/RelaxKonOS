@@ -45,7 +45,7 @@ internal static class SubscriptionRecoveryChecks
         }
     }
 
-    internal static Task RunAsync() => RunAsync(null, null);
+    internal static Task RunAsync(bool crossHost = false) => RunAsync(null, null, crossHost);
 
     internal static Task RunDeviceAsync(string server, string device)
     {
@@ -61,7 +61,7 @@ internal static class SubscriptionRecoveryChecks
         return RunAsync(PrivateAddress(server), PrivateAddress(device));
     }
 
-    private static async Task RunAsync(IPAddress? listen, IPAddress? peer)
+    private static async Task RunAsync(IPAddress? listen, IPAddress? peer, bool crossHost = false)
     {
         Check(SubscriptionDraftExecutor.FailureCategory("https://example.test/?token=private") == "unavailable" &&
             SubscriptionDraftExecutor.FailureCategory(ProxyProblemCodes.RuntimeIntegrityFailed) == ProxyProblemCodes.RuntimeIntegrityFailed,
@@ -158,19 +158,43 @@ internal static class SubscriptionRecoveryChecks
             var drafts = fresh.Services.GetRequiredService<IProxyProfileRepository>();
             var active = await drafts.UpsertAsync(null, "Active", MihomoEngine.Id, null, default);
             await drafts.SetActiveAsync(active.Id, default);
-            var request = new RestoreProxySubscriptionRequest(backup.Data, renewed, true);
+            var destinationSubject = subject;
+            var rebound = backup.Data;
+            byte[]? transferred = null;
+            if (crossHost)
+            {
+                var destinationHost = Guid.NewGuid();
+                destinationSubject = Guid.NewGuid();
+                var destinationKey = RandomNumberGenerator.GetBytes(32);
+                var transit = RandomNumberGenerator.GetBytes(32);
+                transferred = BusinessTransferChecks.Transfer("subscription", true, Guid.Parse(host), subject,
+                    destinationHost, destinationSubject, key, transit, backup.Data);
+                rebound = BusinessTransferChecks.Transfer("subscription", false, Guid.Parse(host), subject,
+                    destinationHost, destinationSubject, transit, destinationKey, transferred);
+                CryptographicOperations.ZeroMemory(transit);
+                fresh.Configuration["BusinessRecovery:HostId"] = destinationHost.ToString("D");
+                fresh.Configuration[binding + "SubjectId"] = destinationSubject.ToString("D");
+                await File.WriteAllBytesAsync(keyFile, destinationKey);
+                CryptographicOperations.ZeroMemory(destinationKey);
+            }
+            var request = new RestoreProxySubscriptionRequest(rebound, renewed, true);
             await Restore(request, HttpStatusCode.Unauthorized);
             client.DefaultRequestHeaders.Add("X-Test-Role", "manager");
+            if (transferred is not null)
+            {
+                await Restore(request with { Data = backup.Data }, HttpStatusCode.BadRequest);
+                await Restore(request with { Data = transferred }, HttpStatusCode.BadRequest);
+            }
             await Restore(request with { Confirmed = false }, HttpStatusCode.BadRequest);
             foreach (var url in new[] { "", source.Replace("https:", "http:"), "https://localhost/test", "https://other.example.test",
                 "https://feed.example.test:444", "https://user@feed.example.test/", "https://feed.example.test/#token" })
                 await Restore(request with { SourceUrl = url }, HttpStatusCode.BadRequest);
-            byte[] damaged = [.. backup.Data];
+            byte[] damaged = [.. rebound];
             damaged[^7] ^= 1;
             await Restore(request with { Data = damaged }, HttpStatusCode.BadRequest);
             fresh.Configuration[binding + "SubjectId"] = Guid.NewGuid().ToString("D");
             await Restore(request, HttpStatusCode.BadRequest);
-            fresh.Configuration[binding + "SubjectId"] = subject.ToString("D");
+            fresh.Configuration[binding + "SubjectId"] = destinationSubject.ToString("D");
             fresh.Configuration[binding + "KeyFile"] = keyFile + ".absent";
             await Restore(request, HttpStatusCode.Conflict);
             fresh.Configuration[binding + "KeyFile"] = keyFile;

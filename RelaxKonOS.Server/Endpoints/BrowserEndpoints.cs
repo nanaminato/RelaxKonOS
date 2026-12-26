@@ -14,7 +14,6 @@ namespace RelaxKonOS.Server.Endpoints;
 public static class BrowserEndpoints
 {
     private const string ProblemBase = "https://relaxkonos.app/problems/";
-    private const string BookmarkDomain = "browser.bookmarks";
     private static readonly Lock[] HistoryLocks = Enumerable.Range(0, 64).Select(_ => new Lock()).ToArray();
     private static Lock HistoryLock(Guid user) => HistoryLocks[user.GetHashCode() & 63];
 
@@ -60,7 +59,7 @@ public static class BrowserEndpoints
             if (payload.Bookmarks.Count != rows.Count)
                 return Results.Problem(statusCode: 409, title: "InvalidBookmark");
             var data = EncryptedBusinessStateVault.Encode(EncryptedBusinessStateVault.Export(
-                BookmarkDomain, scope.HostId, scope.SubjectId, 0, scope.Key, payload));
+                BrowserStateBoundary.BookmarkDomain, scope.HostId, scope.SubjectId, 0, scope.Key, payload));
             return data.Length <= BrowserBackup.MaximumBytes ? Results.Ok(new BrowserBackup(data))
                 : Results.Problem(statusCode: 413, title: "BackupTooLarge");
         }).RequireAuthorization().WithTags("Browser");
@@ -77,15 +76,15 @@ public static class BrowserEndpoints
             try
             {
                 result = EncryptedBusinessStateVault.Restore<BrowserExportBundle>(
-                    EncryptedBusinessStateVault.Decode(request.Data), BookmarkDomain,
+                    EncryptedBusinessStateVault.Decode(request.Data), BrowserStateBoundary.BookmarkDomain,
                     scope.HostId, scope.SubjectId, 0, scope.Key);
             }
             catch (JsonException) { return Results.Problem(statusCode: 400, title: "InvalidBackup"); }
             if (result.Outcome != StateRestoreOutcome.Restored)
                 return Results.Problem(statusCode: 409, title: result.Outcome.ToString());
-            if (result.Value?.Bookmarks is not { Count: <= BrowserBackup.MaximumBookmarks } entries ||
-                BrowserStateBoundary.SanitizeImport(result.Value).Bookmarks.Count != entries.Count)
+            if (result.Value is not { } payload || !BrowserStateBoundary.ValidBackup(payload))
                 return Results.Problem(statusCode: 400, title: "InvalidBookmark");
+            var entries = payload.Bookmarks;
             var added = repo.MergeBookmarks(id, entries.Select(b => new CreateBookmarkRequest(b.Title, b.Url)).ToArray());
             return Results.Ok(new BrowserRestoreResult(added, entries.Count - added));
         }).WithMetadata(new RequestSizeLimitAttribute(6 * 1024 * 1024)).RequireAuthorization().WithTags("Browser");

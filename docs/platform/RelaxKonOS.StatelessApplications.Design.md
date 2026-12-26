@@ -166,6 +166,8 @@ stateDiagram-v2
 
 ### 4.2 独立加密业务状态保险库（`EncryptedBusinessStateVault`）
 
+书签与订阅定义已接入[跨宿主离线转交](RelaxKonOS.BusinessTransfer.md)。只接受撤销水位为零、通过相应应用校验的载荷。转交文件使用独立域，源和目标两端分别核对宿主、主体与输出密钥指纹。常规 HTTP 恢复仍按当前账号绑定校验。
+
 - **密钥模型**：使用独立管理的 **32 字节恢复密钥**（`KeyFingerprint = SHA256(key)` 64 位大写十六进制）；长度错误或指纹不匹配返回 `KeyUnavailable`，**严禁生成替代密钥伪装恢复成功**。
 - **域隔离 AES-256-GCM** 使用 12 字节随机 Nonce 和 16 字节 Tag。AAD 是固定结构的 UTF-8 JSON，按顺序包含 Purpose（`RelaxKonOS/P4/state`）和完整 Manifest，连同 UTC 创建时间、密钥指纹与载荷摘要一起认证。只接受版本 1。校验明文 SHA-256 后清零明文字节缓冲区。
 - **单调撤销水位（`RevocationWatermark`）**：恢复校验顺序为 `ScopeMismatch` → `KeyUnavailable` → `RevocationConflict`（当 `bundle.RevocationWatermark < currentRevocationWatermark` 时拒绝，确保旧备份绝不复活已撤销凭据）→ `IntegrityFailed` → `Restored`。
