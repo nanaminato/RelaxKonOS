@@ -68,12 +68,194 @@ platform_revision=
 remaining_revision=
 # Only an active system installation can own the units below.
 
+# Independent of the installation and Helper: the last check runs after program removal.
+# Only static, root-controlled Samba disk definitions can establish disjoint paths.
+samba_scope() {
+  python3 -I - "$INSTALL_ROOT" "$DATA_ROOT" "$REMOVE_DATA" "$KEEP_GUARDIAN" <<'SAMBA'
+import hashlib, json, os, re, stat, subprocess, sys
+program, data, purge, keep = sys.argv[1:]
+roots = [program, "/usr/local/lib/relaxkonos", "/etc/relaxkonos"]
+if purge == "true":
+    roots.append(data)
+elif keep == "false":
+    roots.append(data + "/guardian/program")
+
+def verify(ok):
+    if not ok:
+        raise ValueError()
+
+def check_folder(path):
+    verify(path.startswith("/") and not path.startswith("//") and not re.search(r"""[%*?"'\\\x00-\x1f]""", path))
+    resolved = os.path.realpath(path, strict=True)
+    verify(os.path.isdir(resolved))
+    for root in roots:
+        for candidate in (os.path.normpath(path), resolved):
+            if os.path.commonpath([candidate, root]) in (candidate, root):
+                sys.exit("deployment.smb_path_in_use")
+    folder = os.stat(resolved)
+    return [path, resolved, folder.st_dev, folder.st_ino]
+
+def read_config(path):
+    verify(path.startswith("/etc/samba/") and path.endswith(".conf") and os.path.normpath(path) == path
+           and not re.search(r"""[%*?"'\\\x00-\x1f]""", path))
+    parent = os.path.dirname(path)
+    while parent != "/":
+        meta = os.lstat(parent)
+        verify(stat.S_ISDIR(meta.st_mode) and not meta.st_uid and not meta.st_mode & 0o022)
+        parent = os.path.dirname(parent)
+    fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW)
+    with os.fdopen(fd, "rb") as stream:
+        meta = os.fstat(fd)
+        verify(stat.S_ISREG(meta.st_mode) and not meta.st_uid and not meta.st_mode & 0o022
+               and meta.st_nlink == 1 and meta.st_size <= 1048576)
+        raw = stream.read(1048577)
+        verify(len(raw) == meta.st_size and meta.st_ctime_ns == os.fstat(fd).st_ctime_ns)
+    return raw, (meta.st_dev, meta.st_ino, meta.st_ctime_ns, hashlib.sha256(raw).hexdigest())
+
+def inspect(entry):
+    stamps, shares = {}, {}
+    section = "global"
+    def expand(path):
+        nonlocal section
+        verify(len(stamps) < 32 and path not in stamps)
+        raw, stamps[path] = read_config(path)
+        for text in raw.decode("utf-8-sig").split("\n"):
+            line = text.strip(" \t\r")
+            verify(not line.endswith("\\") and not re.search(r"[\x00-\x08\x0a-\x1f]", line))
+            if not line or line[0] in "#;":
+                continue
+            if line.startswith("["):
+                verify(re.fullmatch(r"\[[^\[\]%]+\]", line))
+                section = line[1:-1].strip().casefold()
+                verify(section and section not in ("homes", "printers") and section not in shares)
+                if section != "global":
+                    shares[section] = None
+                continue
+            key, separator, value = line.partition("=")
+            key, value = re.sub(r"[ \t]", "", key).lower(), value.strip()
+            verify(separator and key and key not in ("configfile", "configbackend", "copy", "registryshares",
+                   "usersharepath", "usersharemaxshares", "preload", "autoservices", "rootdirectory"))
+            if key == "include":
+                expand(value)
+            if key in ("path", "directory"):
+                verify(section in shares and shares[section] is None)
+                shares[section] = check_folder(value)
+    expand(entry)
+    verify(all(shares.values()))
+    return stamps, shares
+
+def output(args):
+    # Only execute the fixed system utilities from root-controlled paths.
+    path = args[0]
+    while path != "/":
+        meta = os.lstat(path)
+        verify(not meta.st_uid and not meta.st_mode & 0o022 and
+               (stat.S_ISREG(meta.st_mode) if path == args[0] else stat.S_ISDIR(meta.st_mode)))
+        path = os.path.dirname(path)
+    result = subprocess.run(args, cwd="/", env={"PATH":"/usr/bin:/bin", "LC_ALL":"C"},
+                            stdin=subprocess.DEVNULL, capture_output=True, timeout=5, check=True)
+    verify(len(result.stdout) <= 4194304)
+    return result.stdout.decode()
+
+def service():
+    lines = output(["/usr/bin/systemctl","show","smbd.service","-p",
+                    "LoadState,NeedDaemonReload,ActiveState,SubState,MainPID,InvocationID,ExecStart"])
+    state = dict(line.split("=", 1) for line in lines.splitlines())
+    binary = "/usr/sbin/smbd"
+    if state["LoadState"] == "not-found":
+        verify(state["ActiveState"] == "inactive" and state["MainPID"] == "0" and not os.path.lexists(binary))
+        return None
+    verify(state["LoadState"] == "loaded" and state["NeedDaemonReload"] == "no")
+    command = state["ExecStart"]
+    verify(command.startswith("{ path=" + binary + " ; argv[]=") and command.count("{") == 1)
+    args = command.split("argv[]=", 1)[1].split(" ; ", 1)[0].split()
+    pid = int(state["MainPID"])
+    def config(argv):
+        verify(argv and argv[0] == binary)
+        path = None
+        rest = iter(argv[1:])
+        for value in rest:
+            if value in ("-F", "-D", "--daemon", "--foreground", "--no-process-group"):
+                continue
+            verify(not path)
+            if value in ("-s", "--configfile"):
+                path = next(rest, None)
+            elif value.startswith("--configfile="):
+                path = value.split("=", 1)[1]
+            else:
+                raise ValueError()
+            verify(path)
+        return path
+    if pid > 1:
+        verify((state["ActiveState"],state["SubState"]) == ("active","running"))
+        if args[-1:] == ["$SMBDOPTIONS"]:
+            args.pop()
+        proc = f"/proc/{pid}"
+        verify(os.readlink(proc + "/exe") == binary and os.path.samefile(proc + "/root", "/"))
+        with open(proc + "/cmdline", "rb") as stream:
+            actual = stream.read(32769)
+        verify(len(actual) <= 32768 and actual.endswith(b"\0") and config(actual[:-1].decode().split("\0")) == config(args))
+    else:
+        verify((pid,state["ActiveState"],state["SubState"]) == (0,"inactive","dead"))
+    path = config(args)
+    if not path:
+        verify(re.findall(r"(?m)^\s*CONFIGFILE:\s*(\S+)", output([binary,"--build-options"])) == ["/etc/samba/smb.conf"])
+    # daemon-reload clears ExecStart's last-run timestamps and child pid.
+    # Keep the command definition, MainPID and InvocationID across that reload.
+    state["ExecStart"] = command.split(" ; start_time=", 1)[0]
+    return path or "/etc/samba/smb.conf", state
+
+def snapshot():
+    instance = service()
+    if not instance:
+        return None
+    entry, unit = instance
+    users = "/var/lib/samba/usershares"
+    def check_usershares():
+        if os.path.lexists(users):
+            verify(not os.path.islink(users) and not os.listdir(users))
+    check_usershares()
+    stamps, shares = inspect(entry)
+    # Cross-check the static projection against Samba's own effective section list.
+    native = output(["/usr/bin/testparm", "-s", entry])
+    observed = {}
+    for text in native.splitlines():
+        if text.startswith("[") and text.endswith("]"):
+            section = text[1:-1].casefold()
+            if section != "global":
+                verify(section not in observed)
+                observed[section] = None
+        elif text.strip().startswith("path = "):
+            verify(section in observed and observed[section] is None)
+            observed[section] = check_folder(text.split("=", 1)[1].strip())
+    verify(observed == shares and (stamps, shares) == inspect(entry) and instance == service())
+    check_usershares()
+    return unit, stamps, shares
+
+try:
+    print(hashlib.sha256(json.dumps(snapshot(), sort_keys=True).encode()).hexdigest())
+except (OSError, ValueError, KeyError, subprocess.SubprocessError, UnboundLocalError):
+    sys.exit("deployment.smb_references_unknown")
+SAMBA
+}
+samba_revision=
+check_samba_scope() {
+  local current
+  current=$(samba_scope) || return 66
+  if [[ ! $current =~ ^[0-9a-f]{64}$ || ( -n $samba_revision && $samba_revision != "$current" ) ]]; then
+    echo 'deployment.smb_references_unknown' >&2
+    return 66
+  fi
+  samba_revision=$current
+}
+
 # Compare both roots, the active payload and every managed unit before stopping anything.
 check_removal() {
   local observed
-  observed=$(python3 -I - "$INSTALL_ROOT" "$DATA_ROOT" "$EXPECTED_INSTALLATION_ID" "$REMOVE_DATA" "$KEEP_GUARDIAN" "$REMOVE_COMPONENTS" "${1:-verify}" "$removal_revision" "$platform_revision" "$remaining_revision" <<'PY'
+  check_samba_scope || return 66
+  observed=$(python3 -I - "$samba_revision" "$INSTALL_ROOT" "$DATA_ROOT" "$EXPECTED_INSTALLATION_ID" "$REMOVE_DATA" "$KEEP_GUARDIAN" "$REMOVE_COMPONENTS" "${1:-verify}" "$removal_revision" "$platform_revision" "$remaining_revision" <<'PY'
 import hashlib, json, os, re, stat, subprocess, sys
-program, data, expected, purge, keep, selected, phase, previous, platform_revision, remaining_revision = sys.argv[1:]
+samba_revision, program, data, expected, purge, keep, selected, phase, previous, platform_revision, remaining_revision = sys.argv[1:]
 def require(ok, message="Installation identity or ownership could not be verified.", code=65):
     if not ok:
         sys.exit(fail(message, code))
@@ -105,7 +287,7 @@ try:
     # Bind stable identities only. Logs, live database contents and unit state
     # legitimately change during shutdown and are checked separately.
     def revision(removed=()):
-        evidence = [program, data, purge, keep, selected, recovery_identity]
+        evidence = [program, data, purge, keep, selected, recovery_identity, samba_revision]
         for path in sorted(paths):
             try:
                 if path in removed:
@@ -604,6 +786,7 @@ remove_system_guardian() {
   check_removal
   require_stopped "${stopping[@]}"
   confirm_purge_step guardian
+  check_samba_scope
   if [[ -f /etc/systemd/system/relaxkonos-guardian.service ]]; then
     systemctl disable relaxkonos-guardian.service || exit 70
     rm -f -- /etc/systemd/system/relaxkonos-guardian.service
@@ -629,6 +812,7 @@ remove_system_programs() {
   for unit in "${units[@]}"; do rm -f -- "/etc/systemd/system/$unit"; done
   systemctl daemon-reload
 
+  check_samba_scope
   [[ ! -e "$INSTALL_ROOT" ]] || rm -rf -- "$INSTALL_ROOT"
 
   rm -rf -- /usr/local/lib/relaxkonos
@@ -673,6 +857,7 @@ remove_system_data() {
   # are already gone. A normal reinstall must be able to reuse this data.
   mark_uninstalled
   confirm_purge_step data
+  check_samba_scope
   # Delete only the data root recorded by the installation; a caller-supplied path is never trusted.
   if [[ "$KEEP_GUARDIAN" == true ]]; then
     # The root itself and the independent Guardian subtree are not deletion targets.

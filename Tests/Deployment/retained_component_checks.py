@@ -14,6 +14,10 @@ import uuid
 REPO = Path(__file__).resolve().parents[2]
 SYSTEMCTL = r"""#!/bin/bash
 set -eu
+if [[ $1 == show && $2 == smbd.service ]]; then
+    printf 'LoadState=not-found\nActiveState=inactive\nMainPID=0\n'
+    exit 0
+fi
 echo "$*" >>/case/calls
 [[ $1 == show ]] || exit 0
 case "$2" in
@@ -191,8 +195,12 @@ class RetainedComponentChecks(unittest.TestCase):
         (root / "uninstall").write_text((REPO / "deployment/bootstrap/uninstall-relaxkonos.sh").read_text())
         self.receipt = root / "var/lib/relaxkonos-deployment/component-cleanup.json"
         self.command = ["bwrap", "--die-with-parent", "--unshare-all", "--uid", "0", "--gid", "0",
-            "--clearenv", "--setenv", "PATH", "/usr/bin:/bin", "--ro-bind", "/usr", "/usr",
-            "--symlink", "usr/bin", "/bin", "--symlink", "usr/lib", "/lib", "--symlink", "usr/lib64", "/lib64",
+            # Host root is unmapped in a user namespace. Give the fake systemctl
+            # root-owned parent directories and keep the host's smbd out of /usr.
+            "--clearenv", "--setenv", "PATH", "/usr/bin:/bin", "--ro-bind", "/usr", "/system",
+            "--dir", "/usr/bin", "--symlink", "system/bin", "/bin",
+            "--symlink", "/system/lib", "/usr/lib", "--symlink", "/system/lib64", "/usr/lib64",
+            "--symlink", "usr/lib", "/lib", "--symlink", "usr/lib64", "/lib64",
             "--dev", "/dev", "--proc", "/proc", "--tmpfs", "/tmp", "--tmpfs", "/run",
             "--bind", root, "/case", "--bind", root / "etc", "/etc", "--bind", root / "var", "/var",
             "--bind", local, "/usr/local", "--ro-bind", root / "systemctl", "/usr/bin/systemctl",
