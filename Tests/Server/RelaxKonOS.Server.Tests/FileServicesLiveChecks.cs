@@ -221,7 +221,7 @@ internal static class FileServicesLiveChecks
         }
     }
 
-    private sealed class OneShotHelper(string executable) : IPrivilegedOperationTransport
+    internal sealed class OneShotHelper(string executable) : IPrivilegedOperationTransport
     {
         public async Task<PrivilegedOperationResult> ExecuteAsync(PrivilegedOperationRequest request, CancellationToken cancellationToken = default)
         {

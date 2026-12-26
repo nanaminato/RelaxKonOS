@@ -42,6 +42,11 @@ if (args is ["--smb-testparm-only"])
     await SmbNativeSamples.CheckTestparmAsync();
     return;
 }
+if (args is ["--smb-windows-remark", var remarkHelper, var remarkName, var remarkPath])
+{
+    await WindowsRemarkLiveChecks.RunAsync(remarkHelper, remarkName, remarkPath);
+    return;
+}
 if (args is ["--smb-samples-only"])
 {
     await SmbReadChecks.RunAsync();
