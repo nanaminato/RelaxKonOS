@@ -14,7 +14,7 @@ try {
     $hash = [BitConverter]::ToString($sha.ComputeHash($bytes)).Replace('-','')
 } finally { $sha.Dispose() }
 if (-not $source.Contains($hash)) { throw 'Uninstaller and verification source pins differ.' }
-foreach ($name in @('Assert-GuardianTasks','Assert-ExternalGuardianPath','Remove-PlatformEntry','Remove-PlatformChildren')) {
+foreach ($name in @('Assert-GuardianTasks','Assert-ExternalGuardianPath','Remove-PlatformEntry','Remove-PlatformChildren','Publish-GuardianHandoff')) {
     $def = $ast.Find({param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $name},$false)
     . ([scriptblock]::Create($def.Extent.Text))
 }
@@ -90,10 +90,7 @@ try {
     $state = @{version='1.0'}
     $confirmed = $first
     $guardianDirectory = $agent
-    $start = $source.IndexOf('    $marker = Join-Path $guardianDirectory')
-    $end = $source.IndexOf('$serviceNames = if', $start)
-    if ($start -lt 0 -or $end -lt 0) { throw 'Missing marker publisher.' }
-    . ([scriptblock]::Create($source.Substring($start,$end-$start).Trim().TrimEnd('}')))
+    Publish-GuardianHandoff
     foreach ($delete in @($false,$true)) {
         Remove-PlatformChildren $InstallRoot 'guardian-service'
         if ($delete) { Remove-PlatformChildren $DataRoot 'guardian' }

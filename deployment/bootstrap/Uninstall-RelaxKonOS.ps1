@@ -98,11 +98,62 @@ if ($InstallRoot.TrimEnd('\') -eq $DataRoot.TrimEnd('\') -or
 }
 $statePath = Join-Path $DataRoot 'install-state.json'
 
+# Directory names alone do not identify the installation across a service stop.
+if (-not ('RelaxKonOS.UninstallDirectory' -as [type])) {
+    Add-Type -TypeDefinition @'
+using System;
+using System.IO;
+using System.Runtime.InteropServices;
+using Microsoft.Win32.SafeHandles;
+namespace RelaxKonOS {
+    public static class UninstallDirectory {
+        [DllImport("kernel32.dll", CharSet=CharSet.Unicode, SetLastError=true)]
+        static extern SafeFileHandle CreateFileW(string path, uint access, uint share, IntPtr security,
+            uint disposition, uint flags, IntPtr template);
+        [DllImport("kernel32.dll", SetLastError=true)]
+        static extern bool GetFileInformationByHandle(SafeFileHandle file, [Out] uint[] info);
+        public static string Stamp(string path) {
+            using (var h = CreateFileW(path, 0x80, 7, IntPtr.Zero, 3, 0x02200000, IntPtr.Zero)) {
+                var info = new uint[13];
+                if (h.IsInvalid || !GetFileInformationByHandle(h, info) || (info[0] & 0x410) != 0x10)
+                    throw new IOException("Cannot verify a physical installation directory.");
+                return string.Format("{0:x8}:{1:x8}{2:x8}", info[7], info[11], info[12]);
+            }
+        }
+    }
+}
+'@
+}
+function Get-PhysicalDirectory([string] $Path) {
+    $cursor = [IO.Path]::GetFullPath($Path)
+    if ($cursor -notmatch '^[A-Za-z]:\\[^\\]' -or $cursor -ne $Path) { throw 'Invalid local directory.' }
+    $stamp = [RelaxKonOS.UninstallDirectory]::Stamp($cursor)
+    while ($cursor = [IO.Path]::GetDirectoryName($cursor)) {
+        if ([IO.File]::GetAttributes($cursor) -band [IO.FileAttributes]::ReparsePoint) { throw 'Linked installation ancestor.' }
+    }
+    return $stamp
+}
+function Get-FileStamp([string] $Path) {
+    if ([IO.File]::GetAttributes($Path) -band [IO.FileAttributes]::ReparsePoint) { throw 'Linked installation file.' }
+    return (Get-FileHash -LiteralPath $Path -Algorithm SHA256 -ErrorAction Stop).Hash
+}
+function Get-RemovalHash([string[]] $Fields) {
+    $bytes = [Text.Encoding]::UTF8.GetBytes(($Fields -join [char]0))
+    $sha = [Security.Cryptography.SHA256]::Create()
+    try { return [BitConverter]::ToString($sha.ComputeHash($bytes)).Replace('-', '').ToLowerInvariant() }
+    finally { $sha.Dispose() }
+}
+function Get-DataStamp {
+    return Get-RemovalHash @((Get-PhysicalDirectory $DataRoot), (Get-PhysicalDirectory (Join-Path $DataRoot 'server')), (Get-FileStamp $statePath))
+}
+$initialData = Get-DataStamp
+
 # The install-state file is the only authority for what this engine may remove. It must record this
 # exact install root and, when the caller supplied one, the same managed installation id.
 $state = $null
 if (Test-Path -LiteralPath $statePath -PathType Leaf) {
-    try { $state = Get-Content -LiteralPath $statePath -Raw | ConvertFrom-Json } catch { $state = $null }
+    try { $state = [IO.File]::ReadAllText($statePath) | ConvertFrom-Json } catch { $state = $null }
+    if ((Get-DataStamp) -cne $initialData) { throw 'Installation changed while reading state.' }
     if ($state) {
         $recordedRoot = [string]$state.installRoot
         if ([string]::IsNullOrWhiteSpace($recordedRoot) -or [IO.Path]::GetFullPath($recordedRoot) -ne $InstallRoot) {
@@ -123,6 +174,43 @@ $activePayload = Join-Path $InstallRoot ('versions\' + $state.version)
 if (-not (Test-Path -LiteralPath (Join-Path $activePayload 'server\RelaxKonOS.Server.exe') -PathType Leaf)) {
     throw 'Active Server payload cannot be verified.'
 }
+$serverRoot = Join-Path $activePayload 'server'
+$activeServer = Join-Path $serverRoot 'RelaxKonOS.Server.exe'
+$currentLink = Join-Path $InstallRoot 'current'
+function Assert-CurrentRelease {
+    $current = Get-Item -LiteralPath $currentLink -Force
+    if (-not ($current.Attributes -band [IO.FileAttributes]::ReparsePoint) -or
+        [IO.Path]::GetFullPath([string]$current.Target).TrimEnd('\') -ne $activePayload.TrimEnd('\')) {
+        throw 'Foreign current release junction.'
+    }
+}
+function Get-InstallationStamp {
+    Assert-CurrentRelease
+    return Get-RemovalHash @($Mode, $InstallRoot, $DataRoot, (Get-DataStamp), (Get-PhysicalDirectory $InstallRoot),
+        (Get-PhysicalDirectory $serverRoot), (Get-FileStamp $activeServer), (Get-FileStamp (Join-Path $serverRoot 'RelaxKonOS.Server.dll')),
+        (Get-FileStamp (Join-Path $serverRoot 'appsettings.host.json')))
+}
+$initialInstallation = Get-InstallationStamp
+function Get-ServiceStamp($Service) {
+    return Get-RemovalHash @($Service.Name, $Service.PathName, $Service.StartName, $Service.StartMode)
+}
+$registrations = @{}
+function Assert-Registrations([switch] $Stopped) {
+    if ($Mode -eq 'windowsUser') {
+        if ($Stopped -and (Test-Path -LiteralPath (Join-Path $DataRoot 'runtime.json'))) { throw 'Personal Server restarted.' }
+        return
+    }
+    foreach ($name in $ownedServices.Keys) {
+        $service = Get-CimInstance Win32_Service -Filter "Name='$name'" -ErrorAction Stop
+        if ($service) {
+            if ((Get-ServiceStamp $service) -cne $registrations[$name]) { throw "Service changed: $name" }
+            if ($Stopped -and $service.State -ne 'Stopped' -and -not ($KeepGuardian -and $name -eq 'RelaxKonOSGuardian')) {
+                throw "Service still running: $name"
+            }
+        } elseif ($registrations.ContainsKey($name)) { throw "Missing service: $name" }
+    }
+}
+
 function Assert-ProxyServerIndependent {
     if ($Mode -ne 'windowsSystem') { return }
     $machine = [Microsoft.Win32.RegistryKey]::OpenBaseKey('LocalMachine', 'Registry64')
@@ -250,6 +338,7 @@ if ($Mode -eq 'windowsSystem') {
     foreach ($name in $ownedServices.Keys) {
         $service = Get-CimInstance Win32_Service -Filter "Name='$name'" -ErrorAction Stop
         if (-not $service) { continue }
+        $registrations[$name] = Get-ServiceStamp $service
         $binary = if ($name -eq 'RelaxKonOSGuardian') {
             Join-Path $InstallRoot ("guardian-service\" + $state.version + '\RelaxKonOS.Guardian.Agent.exe')
         } else { Join-Path $activePayload $ownedServices[$name] }
@@ -462,50 +551,69 @@ function Invoke-ManagedComponentCleanup {
     if ([IO.File]::Exists($destination)) { [IO.File]::Replace($temporary, $destination, [System.Management.Automation.Language.NullString]::Value) }
     else { [IO.File]::Move($temporary, $destination) }
 }
-if ($RemoveComponents -and $Mode -eq 'windowsSystem') {
-    if (-not ($NonInteractive -or $PSCmdlet.ShouldProcess($DataRoot, 'Clean up managed components before removing data'))) { return }
-    foreach ($name in @('RelaxKonOSCertificateRenewal', 'RelaxKonOSSubscriptionRefresh', 'RelaxKonOSGuardian', 'RelaxKonOSServer')) {
-        if (Get-Service -Name $name -ErrorAction SilentlyContinue) { Stop-Service -Name $name -Force -ErrorAction Stop }
-    }
-    Assert-ProxyServerIndependent
-    Assert-PurgeSafety
-    Invoke-ManagedComponentCleanup
-    Assert-PurgeSafety
-}
 if ($Mode -eq 'windowsUser') {
     if (Test-Administrator) { throw 'Personal uninstall must run without elevation.' }
     $prefix = [IO.Path]::GetFullPath($env:LOCALAPPDATA).TrimEnd('\') + '\RelaxKonOS-Personal\'
-    foreach ($root in @($InstallRoot, $DataRoot)) { if (-not [IO.Path]::GetFullPath($root).StartsWith($prefix, [StringComparison]::OrdinalIgnoreCase)) { throw 'Unsafe personal root.' } }
-    if (-not $state -or $state.mode -ne 'windowsUser') { throw 'No recognized personal installation.' }
+    foreach ($root in @($InstallRoot, $DataRoot)) {
+        if (-not $root.StartsWith($prefix, [StringComparison]::OrdinalIgnoreCase)) { throw 'Unsafe personal root.' }
+    }
     . (Join-Path $InstallRoot 'deployment\windows\RelaxKonOSPersonalRuntime.ps1')
     . (Join-Path $InstallRoot 'deployment\windows\RelaxKonOSPersonalPrivileges.ps1')
-    Stop-PersonalServer $InstallRoot $DataRoot
-    Assert-PurgeSafety
-    if ($RemoveComponents) { Invoke-ManagedComponentCleanup; Assert-PurgeSafety }
-    Set-PersonalPrivileges $InstallRoot $DataRoot ([string]$state.version) -Action 'uninstall'
-    Remove-ItemProperty -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -Name 'RelaxKonOSPersonal' -ErrorAction SilentlyContinue
 }
-if ($KeepGuardian) {
-    if (-not ($NonInteractive -or $PSCmdlet.ShouldProcess($InstallRoot, 'Detach Guardian and remove the platform'))) { return }
-    $NonInteractive = $true
-    $guardianDirectory = Join-Path $DataRoot 'guardian'
-    if (Get-Service -Name RelaxKonOSSubscriptionRefresh -ErrorAction SilentlyContinue) {
-        Stop-Service -Name RelaxKonOSSubscriptionRefresh -Force -ErrorAction Stop
+$guardianDirectory = Join-Path $DataRoot 'guardian'
+$marker = Join-Path $guardianDirectory 'handoff.json'
+$choice = if ($KeepGuardian) { 'keep' } elseif ($registrations.ContainsKey('RelaxKonOSGuardian')) { 'remove' } else { 'absent' }
+$retention = if ($RemoveData) { 'delete' } else { 'retain' }
+$serviceNames = @('RelaxKonOSCertificateRenewal','RelaxKonOSSubscriptionRefresh','RelaxKonOSGuardian',
+    'RelaxKonOSServer','RelaxKonOSProxyExpiry','RelaxKonOSPrivilegedHelper') | Where-Object {
+        $registrations.ContainsKey($_) -and ($_ -ne 'RelaxKonOSGuardian' -or -not $KeepGuardian)
     }
-    if (Get-Service -Name RelaxKonOSCertificateRenewal -ErrorAction SilentlyContinue) {
-        Stop-Service -Name RelaxKonOSCertificateRenewal -Force -ErrorAction Stop
+if (-not $NonInteractive) {
+    if ($RemoveComponents -and -not $PSCmdlet.ShouldProcess($RemoveComponents, 'Clean up managed components')) { return }
+    if ($KeepGuardian -and -not $PSCmdlet.ShouldProcess($InstallRoot, 'Detach Guardian')) { return }
+    foreach ($name in $serviceNames) {
+        if (-not $PSCmdlet.ShouldProcess($name, 'Stop and delete service')) { return }
     }
-    Disable-GuardianServerMonitor $guardianDirectory
-    if (Get-Service -Name RelaxKonOSServer -ErrorAction SilentlyContinue) {
-        Stop-Service -Name RelaxKonOSServer -Force -ErrorAction Stop
-    }
-    Assert-GuardianTasks
+    if (-not $PSCmdlet.ShouldProcess($InstallRoot, 'Remove RelaxKonOS program files')) { return }
+    if ($RemoveData -and -not $PSCmdlet.ShouldProcess($DataRoot, 'Remove RelaxKonOS data')) { return }
+}
+$evidence = @{ Data = $initialData }
+function Get-RemovalRevision {
+    Assert-Registrations
+    $stamp = Get-InstallationStamp
+    if ($stamp -cne $initialInstallation -or (Get-DataStamp) -cne $initialData) { throw 'Installation changed.' }
+    return Get-RemovalHash (@($stamp,$choice,$retention,$RemoveComponents) + @($registrations.Values | Sort-Object))
+}
+function Stop-RegisteredService([string] $Name) {
+    $service = Get-Service -Name $Name -ErrorAction Stop
+    try {
+        if ($service.Status -ne 'Stopped') { Stop-Service -Name $Name -ErrorAction Stop }
+        $service.WaitForStatus('Stopped', [TimeSpan]::FromSeconds(30))
+    } finally { $service.Dispose() }
+}
+function Stop-PlatformWrites {
+    if ((Get-RemovalRevision) -cne $revision) { throw 'Changed before stop.' }
+    Assert-ProxyServerIndependent
     Assert-PurgeSafety
-    $confirmed = Get-GuardianHandoff $InstallRoot $DataRoot $state.version $healthUrl -CheckHost
-    if ($confirmed.ProcessId -ne $retainedAgent.ProcessId -or $confirmed.ConfigHash -cne $retainedAgent.ConfigHash) {
-        throw 'Guardian changed before detach.'
+    if ($Mode -eq 'windowsUser') { Stop-PersonalServer $InstallRoot $DataRoot }
+    else {
+        if ($KeepGuardian) { Disable-GuardianServerMonitor $guardianDirectory }
+        foreach ($name in $serviceNames) {
+            if ($RemoveComponents -and $name -eq 'RelaxKonOSPrivilegedHelper') { continue }
+            Stop-RegisteredService $name
+        }
     }
-    $marker = Join-Path $guardianDirectory 'handoff.json'
+    Assert-PurgeSafety
+    if ($RemoveComponents) {
+        Assert-ProxyServerIndependent
+        Invoke-ManagedComponentCleanup
+        if ($registrations.ContainsKey('RelaxKonOSPrivilegedHelper')) { Stop-RegisteredService 'RelaxKonOSPrivilegedHelper' }
+        Assert-PurgeSafety
+    }
+    Assert-Registrations -Stopped
+}
+
+function Publish-GuardianHandoff {
     if (-not [IO.File]::Exists($marker)) {
         $temp = Join-Path $guardianDirectory ('handoff.' + [guid]::NewGuid().ToString('N') + '.tmp')
         $record = @{ version=$state.version; installRoot=$InstallRoot; dataRoot=$DataRoot; configHash=$confirmed.ConfigHash }
@@ -517,136 +625,273 @@ if ($KeepGuardian) {
         } finally { if ([IO.File]::Exists($temp)) { [IO.File]::Delete($temp) } }
     }
 }
-$serviceNames = if ($Mode -eq 'windowsUser') { @() } elseif ($KeepGuardian) { @('RelaxKonOSCertificateRenewal', 'RelaxKonOSSubscriptionRefresh', 'RelaxKonOSServer', 'RelaxKonOSProxyExpiry', 'RelaxKonOSPrivilegedHelper') } else { @('RelaxKonOSCertificateRenewal', 'RelaxKonOSSubscriptionRefresh', 'RelaxKonOSGuardian', 'RelaxKonOSServer', 'RelaxKonOSProxyExpiry', 'RelaxKonOSPrivilegedHelper') }
-foreach ($serviceName in $serviceNames) {
-    $service = Get-Service -Name $serviceName -ErrorAction SilentlyContinue
-    if (-not $service) { continue }
-    if ($NonInteractive -or $PSCmdlet.ShouldProcess($serviceName, 'Stop and delete service')) {
-        Stop-Service -Name $serviceName -Force -ErrorAction Stop
-        $service.WaitForStatus('Stopped', [TimeSpan]::FromSeconds(30))
-        $service.Dispose()
-        Assert-ProxyServerIndependent
-        Assert-PurgeSafety
-        & sc.exe delete $serviceName | Out-Null
-        if ($LASTEXITCODE -ne 0) { throw "Service removal failed: $serviceName" }
+function Assert-IndependentRemoval {
+    Assert-Registrations -Stopped
+    Assert-ProxyServerIndependent
+    if ($Mode -eq 'windowsSystem') { Assert-GuardianTasks }
+    if ($KeepGuardian) {
+        $confirmed = Get-GuardianHandoff $InstallRoot $DataRoot $state.version $healthUrl -CheckHost
+        if ($confirmed.ProcessId -ne $retainedAgent.ProcessId -or $confirmed.ConfigHash -cne $retainedAgent.ConfigHash) {
+            throw 'Guardian changed before detach.'
+        }
+        Publish-GuardianHandoff
     }
 }
-
-# Only a recognised RelaxKonOS installation may be removed. The versioned payload directory or the
-# current junction is the ownership marker, so an arbitrary directory at this path is preserved.
-$versionsRoot = Join-Path $InstallRoot 'versions'
-$currentLink = Join-Path $InstallRoot 'current'
-$ownedFiles = @(
-    'server\RelaxKonOS.Server.exe',
-    'guardian\RelaxKonOS.Guardian.Agent.exe',
-    'privileged-helper\RelaxKonOS.PrivilegedHelper.exe'
-)
-$hasOwnedPayload = (Test-Path -LiteralPath $versionsRoot -PathType Container) -or (Test-Path -LiteralPath $currentLink) -or
-    [bool]($ownedFiles | Where-Object { Test-Path -LiteralPath (Join-Path $InstallRoot $_) -PathType Leaf })
-if ($hasOwnedPayload -and ($NonInteractive -or $PSCmdlet.ShouldProcess($InstallRoot, 'Remove RelaxKonOS program files'))) {
-    Assert-PurgeSafety
-    if (-not $RemoveData) {
-        $hostConfigurations = @(
-            (Join-Path $activePayload 'server\appsettings.host.json'),
-            (Join-Path $InstallRoot 'current\server\appsettings.host.json'),
-            (Join-Path $InstallRoot 'runtime\server\appsettings.host.json'),
-            (Join-Path $InstallRoot 'server\appsettings.host.json')
-        )
-        $hostConfiguration = $hostConfigurations | Where-Object { Test-Path -LiteralPath $_ -PathType Leaf } | Select-Object -First 1
-        if ($hostConfiguration) {
-            $retainedDeployment = Join-Path $DataRoot 'deployment'
-            New-Item -ItemType Directory -Path $retainedDeployment -Force | Out-Null
-            if ($Mode -eq 'windowsUser') {
-                $sid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
-                & icacls $retainedDeployment /inheritance:r /grant:r ("*$sid" + ':(OI)(CI)F') '*S-1-5-18:(OI)(CI)F' | Out-Null
-            } else {
-                & icacls $retainedDeployment /inheritance:r /grant:r '*S-1-5-18:(OI)(CI)F' '*S-1-5-32-544:(OI)(CI)F' | Out-Null
-            }
-            if ($LASTEXITCODE -ne 0) { throw 'Could not protect retained deployment settings.' }
-            $settings = [IO.File]::ReadAllText($hostConfiguration) | ConvertFrom-Json
-            $identity = New-RetainedHostIdentity $settings $Mode
-            [IO.File]::WriteAllText((Join-Path $retainedDeployment 'appsettings.host.json'), ($identity | ConvertTo-Json -Depth 4), [Text.UTF8Encoding]::new($false))
-        }
+function Assert-Continuity {
+    if (-not $KeepGuardian) { return }
+    $service = Get-CimInstance Win32_Service -Filter "Name='RelaxKonOSGuardian'" -ErrorAction Stop
+    if ($service.State -ne 'Running' -or $service.ProcessId -ne $retainedAgent.ProcessId -or
+        -not [IO.File]::Exists($marker)) { throw 'Independent Guardian continuity check failed.' }
+}
+function Assert-RemovalScope([string] $Step) {
+    Assert-Registrations -Stopped
+    Assert-ProxyServerIndependent
+    if ($Mode -eq 'windowsSystem') { Assert-GuardianTasks }
+    Assert-Continuity
+    if ((Get-DataStamp) -cne $evidence.Data) { throw 'Platform data identity changed.' }
+    if ($Step -eq 'data') {
+        if (-not $RemoveData) { throw 'Data removal not selected.' }
+        Assert-PurgePaths
+    } else {
+        if ((Get-InstallationStamp) -cne $initialInstallation) { throw 'Platform files changed.' }
+        if ($RemoveData) { Assert-PurgePaths }
     }
-    # Detach persistent data junctions before deleting payloads on any PowerShell version.
-    $payloadRoots = @($InstallRoot, (Join-Path $InstallRoot 'runtime'), (Join-Path $InstallRoot 'current'))
-    if (Test-Path -LiteralPath $versionsRoot -PathType Container) {
-        $payloadRoots += @(Get-ChildItem -LiteralPath $versionsRoot -Directory -Force | ForEach-Object { $_.FullName })
+}
+function Remove-Registration([string] $Name) {
+    $service = Get-CimInstance Win32_Service -Filter "Name='$Name'" -ErrorAction Stop
+    if ($service.State -ne 'Stopped' -or (Get-ServiceStamp $service) -cne $registrations[$Name]) {
+        throw "Service changed before removal: $Name"
     }
-    foreach ($payloadRoot in $payloadRoots) {
-        $dataLink = Join-Path $payloadRoot 'server\data'
+    & sc.exe delete $Name | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw "Service removal failed: $Name" }
+    $registrations.Remove($Name)
+}
+function Write-InstallationFile([string] $Path, $Record) {
+    $temp = Join-Path ([IO.Path]::GetDirectoryName($Path)) ([guid]::NewGuid().ToString('N') + '.tmp')
+    $bytes = [Text.Encoding]::UTF8.GetBytes(($Record | ConvertTo-Json -Depth 5))
+    $writer = [IO.File]::Open($temp, 'CreateNew', 'Write', 'None')
+    try { $writer.Write($bytes,0,$bytes.Length); $writer.Flush($true) } finally { $writer.Dispose() }
+    if ([IO.File]::Exists($Path)) {
+        [void](Get-FileStamp $Path)
+        [IO.File]::Replace($temp, $Path, [Management.Automation.Language.NullString]::Value)
+    } else { [IO.File]::Move($temp, $Path) }
+}
+function Save-RetainedIdentity {
+    $retainedDeployment = Join-Path $DataRoot 'deployment'
+    [void][IO.Directory]::CreateDirectory($retainedDeployment)
+    [void](Get-PhysicalDirectory $retainedDeployment)
+    $owner = if ($Mode -eq 'windowsUser') { [Security.Principal.WindowsIdentity]::GetCurrent().User.Value } else { 'S-1-5-32-544' }
+    & icacls $retainedDeployment /inheritance:r /grant:r ("*$owner" + ':(OI)(CI)F') '*S-1-5-18:(OI)(CI)F' | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw 'Could not protect retained deployment settings.' }
+    $settings = [IO.File]::ReadAllText((Join-Path $activePayload 'server\appsettings.host.json')) | ConvertFrom-Json
+    $identity = New-RetainedHostIdentity $settings $Mode
+    Write-InstallationFile (Join-Path $retainedDeployment 'appsettings.host.json') $identity
+}
+function Remove-ProgramTree {
+    $versionsRoot = Join-Path $InstallRoot 'versions'
+    Assert-CurrentRelease
+    foreach ($version in [IO.Directory]::GetDirectories($versionsRoot)) {
+        [void](Get-PhysicalDirectory $version)
+        $server = Join-Path $version 'server'
+        if (-not [IO.Directory]::Exists($server)) { continue }
+        [void](Get-PhysicalDirectory $server)
+        $dataLink = Join-Path $server 'data'
         if (-not (Test-Path -LiteralPath $dataLink)) { continue }
         $link = Get-Item -LiteralPath $dataLink -Force
         if (($link.Attributes -band [IO.FileAttributes]::ReparsePoint) -eq 0) { continue }
-        $expectedTarget = [IO.Path]::GetFullPath((Join-Path $DataRoot 'server')).TrimEnd('\')
-        if ([IO.Path]::GetFullPath([string]$link.Target).TrimEnd('\') -ne $expectedTarget) {
+        if ([IO.Path]::GetFullPath([string]$link.Target).TrimEnd('\') -ne (Join-Path $DataRoot 'server')) {
             throw 'Refusing to remove a payload with a foreign Server data junction.'
         }
         [IO.Directory]::Delete($dataLink, $false)
     }
+    [IO.Directory]::Delete($currentLink, $false)
+    if ($KeepGuardian) { Remove-PlatformChildren $InstallRoot 'guardian-service' }
+    else { Remove-PlatformChildren $InstallRoot ''; [IO.Directory]::Delete($InstallRoot, $false) }
+}
+function Remove-PlatformPrograms {
+    # A last-minute refusal of data cleanup must leave the identity usable for reinstall.
+    Save-RetainedIdentity
+    if ($Mode -eq 'windowsUser') {
+        Set-PersonalPrivileges $InstallRoot $DataRoot ([string]$state.version) -Action 'uninstall'
+        Remove-ItemProperty -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -Name 'RelaxKonOSPersonal' -ErrorAction SilentlyContinue
+    }
+    foreach ($name in $serviceNames) {
+        if ($name -ne 'RelaxKonOSGuardian') { Remove-Registration $name }
+    }
+    Assert-RemovalScope 'programs'
     if ($KeepGuardian) {
         $confirmed = Get-GuardianHandoff $InstallRoot $DataRoot $state.version $healthUrl -Reattach -CheckHost
         if ($confirmed.ProcessId -ne $retainedAgent.ProcessId) { throw 'Guardian changed before platform removal.' }
-        if (Test-Path -LiteralPath $currentLink) {
-            $current = Get-Item -LiteralPath $currentLink -Force
-            if (-not ($current.Attributes -band [IO.FileAttributes]::ReparsePoint) -or
-                [IO.Path]::GetFullPath([string]$current.Target).TrimEnd('\') -ne $activePayload.TrimEnd('\')) {
-                throw 'Foreign current release junction.'
+    }
+    Remove-ProgramTree
+    $retained = [ordered]@{
+        schemaVersion   = 1
+        installed       = $false
+        mode            = if ($state.mode) { [string]$state.mode } else { 'windowsSystem' }
+        installationId  = [string]$state.installationId
+        version         = [string]$state.version
+        previousVersion = $null
+        installedAtUtc  = [DateTime]::UtcNow.ToString('O')
+        installRoot     = $InstallRoot
+        dataRoot        = $DataRoot
+        networkProfile  = $state.networkProfile
+        listenUrl       = $state.listenUrl
+        certificateMode = $state.certificateMode
+        fileAccess      = $state.fileAccess
+        guardianEnabled = if ($null -ne $state.guardianEnabled) { [bool]$state.guardianEnabled } else { $Mode -ne 'windowsUser' }
+        autoStart       = if ($null -ne $state.autoStart) { [bool]$state.autoStart } else { $true }
+    }
+    Write-InstallationFile $statePath $retained
+    $evidence.Data = Get-DataStamp
+    Assert-Continuity
+}
+function Remove-PlatformData {
+    if ($KeepGuardian) { Remove-PlatformChildren $DataRoot 'guardian' }
+    else { Remove-PlatformChildren $DataRoot ''; [IO.Directory]::Delete($DataRoot, $false) }
+    Assert-Continuity
+}
+
+function Read-PlanLine($Process) {
+    $read = $Process.StandardOutput.ReadLineAsync()
+    if (-not $read.Wait(30000) -or -not $read.Result -or $read.Result.Length -gt 16384) {
+        throw 'Uninstall coordinator timeout or invalid response.'
+    }
+    return $read.Result
+}
+function Assert-PlanReceipt($Receipt, $Plan, $Steps, [int] $Completed) {
+    $targets = @{
+        freeze = "FreezeConflictingWrites/$($Plan.planId)"
+        revision = "ReverifyPlanRevision/$($Plan.revision)"
+        independence = "VerifyRetainedIndependence/$($Plan.planId)"
+        guardian = 'RemovePrograms/executor.guardian'
+        programs = 'RemovePrograms/platform.binaries'
+        data = 'CleanPlatformData/platform.data'
+    }
+    if ($Receipt.planId -cne $Plan.planId -or $Receipt.planRevision -cne $Plan.revision -or
+        $Receipt.succeeded -isnot [bool] -or $Receipt.succeeded -ne ($Completed -eq $Steps.Count)) {
+        throw 'Mismatched uninstall receipt.'
+    }
+    $index = 0
+    foreach ($group in @('Completed','Failed','NotExecuted')) {
+        if ($Receipt.$group -isnot [array]) { throw 'Incomplete uninstall receipt.' }
+        foreach ($row in $Receipt.$group) {
+            $status = if ($index -lt $Completed) { 'Completed' } elseif ($index -eq $Completed) { 'Failed' } else { 'NotExecuted' }
+            if ($index -ge $Steps.Count -or $group -cne $status -or $row.status -cne $status -or
+                "$($row.stage)/$($row.targetId)" -cne $targets[$Steps[$index]] -or
+                ($group -eq 'Completed' -and $row.errorCode)) { throw 'Unexpected uninstall checkpoint.' }
+            $index++
+        }
+    }
+    if ($index -ne $Steps.Count) { throw 'Missing uninstall checkpoint.' }
+}
+function Invoke-RemovalPlan($Process) {
+    $line = Read-PlanLine $Process
+    if (-not $line.StartsWith('plan ')) { throw 'Missing uninstall plan.' }
+    $plan = $line.Substring(5) | ConvertFrom-Json
+    if ($plan.planId -cnotmatch '^uplan-[a-f0-9]{32}$' -or $plan.revision -cne $revision -or
+        $plan.retention -cne $retention -or $plan.guardian -cne $choice) { throw 'Unexpected uninstall selection.' }
+    $steps = @('freeze','revision','independence')
+    if ($choice -eq 'remove') { $steps += 'guardian' }
+    $steps += 'programs'
+    if ($RemoveData) { $steps += 'data' }
+    $completed = 0
+    $failure = $null
+    foreach ($step in $steps) {
+        $line = Read-PlanLine $Process
+        if ($line.StartsWith('receipt ') -and $step -eq 'independence' -and $RemoveData) {
+            # The stopped ledger was unreadable or had pending work.
+            $completed--
+            $failure = 'Stopped platform data failed verification.'
+            break
+        }
+        if ($line -cne $step) { throw 'Unexpected uninstall action.' }
+        $reply = "$step ok"
+        try {
+            switch ($step) {
+                'freeze' { Stop-PlatformWrites }
+                'revision' { $reply = 'revision ' + (Get-RemovalRevision) }
+                'independence' { Assert-IndependentRemoval }
+                default {
+                    Assert-RemovalScope $step
+                    if ($RemoveData) {
+                        $Process.StandardInput.WriteLine("$step ready")
+                        if ((Read-PlanLine $Process) -cne "$step approved") { throw 'Platform purge safety changed.' }
+                        Assert-RemovalScope $step
+                    }
+                    switch ($step) {
+                        'guardian' {
+                            Remove-Registration 'RelaxKonOSGuardian'
+                            Remove-PlatformEntry (Join-Path $InstallRoot 'guardian-service') $InstallRoot
+                        }
+                        'programs' { Remove-PlatformPrograms }
+                        'data' { Remove-PlatformData }
+                    }
+                }
             }
-            [IO.Directory]::Delete($currentLink, $false)
+        } catch {
+            $failure = $_
+            $reply = "$step failed"
         }
-        Remove-PlatformChildren $InstallRoot 'guardian-service'
-    } else { Remove-Item -LiteralPath $InstallRoot -Recurse -Force }
-}
-elseif (Test-Path -LiteralPath $InstallRoot) {
-    Write-Warning "$($Text.unrecognized)$InstallRoot"
+        $Process.StandardInput.WriteLine($reply)
+        if ($failure) { break }
+        $completed++
+    }
+    if (-not $line.StartsWith('receipt ')) { $line = Read-PlanLine $Process }
+    $Process.StandardInput.Close()
+    $expectedCode = if ($failure) { 66 } else { 0 }
+    if (-not $line.StartsWith('receipt ') -or -not $Process.WaitForExit(30000) -or
+        $Process.ExitCode -ne $expectedCode -or $Process.StandardOutput.ReadToEnd().Length) { throw 'Missing final uninstall receipt.' }
+    Assert-PlanReceipt ($line.Substring(8) | ConvertFrom-Json) $plan $steps $completed
+    Write-Output ('uninstall-execution ' + $line.Substring(8))
+    if ($failure) { throw $failure }
 }
 
-if ($RemoveData -and (Test-Path -LiteralPath $DataRoot)) {
-    if ($NonInteractive -or $PSCmdlet.ShouldProcess($DataRoot, 'Remove RelaxKonOS data')) {
-        Assert-PurgePaths
-        if ($KeepGuardian) { Remove-PlatformChildren $DataRoot 'guardian' }
-        else { Remove-Item -LiteralPath $DataRoot -Recurse -Force }
-        Write-Host $Text.dataRemoved -ForegroundColor Green
+# Windows locks the executable and loaded libraries until exit. Run only the
+# release runtime and assemblies outside both trees, without host configuration.
+$revision = Get-RemovalRevision
+$parent = if ($Mode -eq 'windowsUser') { [Environment]::GetFolderPath('LocalApplicationData') } else { [Environment]::GetFolderPath('ProgramFiles') }
+[void](Get-PhysicalDirectory $parent)
+$work = Join-Path $parent ('RelaxKonOS-Uninstall-' + [guid]::NewGuid().ToString('N'))
+foreach ($root in @($InstallRoot,$DataRoot)) {
+    if ($work.StartsWith($root.TrimEnd('\') + '\', [StringComparison]::OrdinalIgnoreCase)) { throw 'Unsafe coordinator location.' }
+}
+$driver = [Diagnostics.Process]::new()
+$started = $false
+New-Item -ItemType Directory -Path $work -ErrorAction Stop | Out-Null
+$workStamp = Get-PhysicalDirectory $work
+try {
+    foreach ($file in [IO.Directory]::GetFiles($serverRoot)) {
+        $leaf = [IO.Path]::GetFileName($file)
+        if ($leaf -notlike '*.dll' -and $leaf -notin @('RelaxKonOS.Server.exe','RelaxKonOS.Server.deps.json','RelaxKonOS.Server.runtimeconfig.json')) { continue }
+        if ([IO.File]::GetAttributes($file) -band [IO.FileAttributes]::ReparsePoint) { throw 'Linked coordinator file.' }
+        [IO.File]::Copy($file, (Join-Path $work $leaf), $false)
     }
-}
-elseif (-not $RemoveData) {
-    # Retained data must no longer look like an active managed installation, so a reinstall is
-    # recognised as a fresh install and the installation id can be reused.
-    if ($state) {
-        $retained = [ordered]@{
-            schemaVersion   = 1
-            installed       = $false
-            mode            = if ($state.mode) { [string]$state.mode } else { 'windowsSystem' }
-            installationId  = [string]$state.installationId
-            version         = [string]$state.version
-            previousVersion = $null
-            installedAtUtc  = [DateTime]::UtcNow.ToString('O')
-            installRoot     = $InstallRoot
-            dataRoot        = $DataRoot
-            networkProfile  = $state.networkProfile
-            listenUrl       = $state.listenUrl
-            certificateMode = $state.certificateMode
-            fileAccess      = $state.fileAccess
-            guardianEnabled = if ($null -ne $state.guardianEnabled) { [bool]$state.guardianEnabled } else { $Mode -ne 'windowsUser' }
-            autoStart       = if ($null -ne $state.autoStart) { [bool]$state.autoStart } else { $true }
-        }
-        $temporary = "$statePath.new"
-        [IO.File]::WriteAllText($temporary, ($retained | ConvertTo-Json -Depth 5), [Text.UTF8Encoding]::new($false))
-        Move-Item -LiteralPath $temporary -Destination $statePath -Force
-        if ($Mode -eq 'windowsUser') {
-            $sid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
-            & icacls $statePath /inheritance:r /grant:r ("*$sid" + ':F') '*S-1-5-18:F' | Out-Null
-        } else { & icacls $statePath /inheritance:r /grant:r 'SYSTEM:F' 'Administrators:F' | Out-Null }
+    $start = $driver.StartInfo
+    $start.WorkingDirectory = $work
+    $start.FileName = Join-Path $work 'RelaxKonOS.Server.exe'
+    $action = if ($Mode -eq 'windowsUser') { 'coordinate-user-uninstall' } else { 'coordinate-system-uninstall' }
+    $start.Arguments = @($action,$revision,$retention,$choice,(Quote-Argument $InstallRoot),(Quote-Argument $DataRoot)) -join ' '
+    $start.UseShellExecute = $false
+    $start.CreateNoWindow = $true
+    $start.RedirectStandardInput = $true
+    $start.RedirectStandardOutput = $true
+    $start.RedirectStandardError = $true
+    $started = $driver.Start()
+    if (-not $started) { throw 'Could not start uninstall coordinator.' }
+    $driver.BeginErrorReadLine()
+    Invoke-RemovalPlan $driver
+} finally {
+    if ($started -and -not $driver.HasExited) {
+        $driver.StandardInput.Close()
+        if (-not $driver.WaitForExit(5000)) { $driver.Kill(); $driver.WaitForExit() }
     }
-    Write-Host $Text.dataKept -ForegroundColor Yellow
+    $driver.Dispose()
+    if ([IO.Path]::GetDirectoryName($work) -ne $parent -or [IO.Path]::GetFileName($work) -cnotmatch '^RelaxKonOS-Uninstall-[a-f0-9]{32}$' -or
+        (Get-PhysicalDirectory $work) -cne $workStamp) { throw 'Coordinator location changed.' }
+    Remove-PlatformEntry $work $parent
 }
-
-if ($KeepGuardian) {
-    $service = Get-CimInstance Win32_Service -Filter "Name='RelaxKonOSGuardian'" -ErrorAction Stop
-    if ($service.State -ne 'Running' -or $service.ProcessId -ne $retainedAgent.ProcessId -or
-        -not [IO.File]::Exists($marker)) { throw 'Independent Guardian continuity check failed.' }
-    Write-Host 'Independent Guardian and its state were retained.'
-}
+if ($RemoveData) { Write-Host $Text.dataRemoved -ForegroundColor Green }
+else { Write-Host $Text.dataKept -ForegroundColor Yellow }
+if ($KeepGuardian) { Write-Host 'Independent Guardian and its state were retained.' }
 Write-Host $Text.removed -ForegroundColor Green
 } finally { $deploymentLease.Dispose() }

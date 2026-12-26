@@ -8,8 +8,8 @@ $RemoveData = $false
 $NonInteractive = $true
 $versionsRoot = Join-Path $InstallRoot 'versions'
 $currentLink = Join-Path $InstallRoot 'current'
-$serverRoot = Join-Path $InstallRoot 'server'
-$activePayload = $InstallRoot
+$activePayload = Join-Path $versionsRoot '1.0'
+$serverRoot = Join-Path $activePayload 'server'
 $serverData = Join-Path $DataRoot 'server'
 $secret = 'fixture-jwt-secret-at-least-32-characters'
 $instance = [guid]::NewGuid().ToString()
@@ -20,6 +20,7 @@ try {
     New-Item -ItemType Directory -Path $serverRoot, $serverData -Force | Out-Null
     [IO.File]::WriteAllText((Join-Path $serverRoot 'RelaxKonOS.Server.exe'), 'fixture')
     [IO.File]::WriteAllText((Join-Path $serverData 'relaxkonos.db'), 'retained-database')
+    New-Item -ItemType Junction -Path $currentLink -Target $activePayload | Out-Null
     New-Item -ItemType Junction -Path (Join-Path $serverRoot 'data') -Target $serverData | Out-Null
     $settings = @{ Jwt = @{ Secret = $secret }; Observability = @{ InstanceId = $instance; AuditHmacKey = $auditKey } }
     [IO.File]::WriteAllText((Join-Path $serverRoot 'appsettings.host.json'), ($settings | ConvertTo-Json -Depth 5))
@@ -27,15 +28,19 @@ try {
     $tokens = $null; $errors = $null
     $ast = [Management.Automation.Language.Parser]::ParseInput($source, [ref]$tokens, [ref]$errors)
     if ($errors.Count) { throw 'Windows uninstaller did not parse.' }
-    $guard = $ast.Find({ param($node)
-        $node -is [Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq 'Assert-PurgeSafety'
+    $native = $ast.Find({ param($node)
+        $node -is [Management.Automation.Language.IfStatementAst] -and $node.Extent.Text.StartsWith("if (-not ('RelaxKonOS.UninstallDirectory'")
     }, $true)
-    if (-not $guard) { throw 'Missing data purge guard.' }
-    . ([scriptblock]::Create($guard.Extent.Text))
-    $start = $source.IndexOf('# Only a recognised RelaxKonOS installation')
-    $end = $source.IndexOf("`nif (`$RemoveData -and (Test-Path", $start)
-    if ($start -lt 0 -or $end -lt 0) { throw 'Uninstall payload block was not found.' }
-    Invoke-Expression $source.Substring($start, $end - $start)
+    . ([scriptblock]::Create($native.Extent.Text))
+    foreach ($name in @('Assert-CurrentRelease','Get-PhysicalDirectory','Get-FileStamp','New-RetainedHostIdentity',
+        'Write-InstallationFile','Save-RetainedIdentity','Remove-ProgramTree','Remove-PlatformChildren','Remove-PlatformEntry')) {
+        $def = $ast.Find({ param($node)
+            $node -is [Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq $name
+        }, $true)
+        . ([scriptblock]::Create($def.Extent.Text))
+    }
+    Save-RetainedIdentity
+    Remove-ProgramTree
     if (Test-Path -LiteralPath $InstallRoot) { throw 'Program files survived uninstall.' }
     if ([IO.File]::ReadAllText((Join-Path $serverData 'relaxkonos.db')) -ne 'retained-database') { throw 'Uninstall traversed the persistent data junction.' }
     $serverHostConfig = Join-Path $fixtureRoot 'new-release/appsettings.host.json'
@@ -52,6 +57,7 @@ try {
     # Only the explicitly created workspace fixture may be removed.
     $expectedPrefix = [IO.Path]::GetFullPath((Join-Path $repository '.tmp')).TrimEnd('\') + '\'
     if (-not [IO.Path]::GetFullPath($fixtureRoot).StartsWith($expectedPrefix, [StringComparison]::OrdinalIgnoreCase)) { throw 'Unsafe fixture path.' }
+    if (Test-Path -LiteralPath $currentLink) { [IO.Directory]::Delete($currentLink, $false) }
     $remainingLink = Join-Path $serverRoot 'data'
     if (Test-Path -LiteralPath $remainingLink) { [IO.Directory]::Delete($remainingLink, $false) }
     if (Test-Path -LiteralPath $fixtureRoot) { Remove-Item -LiteralPath $fixtureRoot -Recurse -Force }
