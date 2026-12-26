@@ -1609,3 +1609,5 @@ Windows 系统版维护时先验证 PFX 文件。复用已安装的同一路径�
 Windows 系统安装器从 appsettings.host.json 的 Certificate 节生成 Core 与续期服务的配置。切换版本及保留数据卸载后重装时保留 HTTPS DirectoryUrl、本地绝对路径 ChallengeRoot、续期提前天数、失败上限、重试间隔与版本保留数。目录 URL 不能带凭据、查询或片段。未指定时安装器写入默认 Let's Encrypt 生产地址。修改私有 CA 策略前先停止两个服务，通过安装器重新生成配置并核对两份 Certificate 一致后再运行。自定义挑战目录需预先授予两个服务 SID 写入权限及前端只读权限。离线服务不接受缺少 DirectoryUrl 的配置，遇到未知字段或非法地址时不会建立日计划。
 
 私有 ACME 服务可设置 Certificate.DirectoryRootDer，内容为一张公开 CA 证书的标准 Base64 DER，不含 PEM 头尾或私钥。设置后签发、续期、撤销和原订单查询仅信任此根，限制为目录 URL 的同一 HTTPS 主机及端口，仍验证证书链、名称和有效期。请提供完整服务端链。此模式不下载中间证书，不查询吊销状态，不改 Windows 信任库。所有 ACME 目录禁用自动重定向。此项与管理端 HTTPS、签发的业务证书及 ACME 账户密钥相互独立。
+
+Windows 上供 Kestrel 握手使用的 PEM 证书通过内存 PKCS#12 临时导入当前服务身份的密钥容器。导入后清零缓冲区，不指定 PersistKeySet。容器由证书对象持有，释放时清理。业务版本文件和 ACME 账户密钥仍在受管目录内，不注册到系统信任库。

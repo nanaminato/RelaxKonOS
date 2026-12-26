@@ -224,7 +224,23 @@ internal sealed partial class FileCertificateStore : ICertificateStore
             try
             {
                 chain.ImportFromPem(pem);
-                return SslStreamCertificateContext.Create(leaf, chain, offline: true);
+                if (!OperatingSystem.IsWindows())
+                    return SslStreamCertificateContext.Create(leaf, chain, offline: true);
+
+                // Schannel cannot complete a server handshake with the ephemeral key
+                // returned by CreateFromPem. Keep a temporary per-identity container
+                // for exactly the lifetime of the context's target certificate.
+                using (leaf)
+                {
+                    var pfx = leaf.Export(X509ContentType.Pkcs12);
+                    try
+                    {
+                        var server = X509CertificateLoader.LoadPkcs12(pfx, null, X509KeyStorageFlags.UserKeySet);
+                        try { return SslStreamCertificateContext.Create(server, chain, offline: true); }
+                        catch { server.Dispose(); throw; }
+                    }
+                    finally { CryptographicOperations.ZeroMemory(pfx); }
+                }
             }
             finally
             {

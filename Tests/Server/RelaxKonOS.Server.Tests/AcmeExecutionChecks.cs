@@ -5,6 +5,7 @@ using System.Security.Cryptography.X509Certificates;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Builder;
 using System.Net;
+using System.Net.Security;
 
 internal static class AcmeExecutionChecks
 {
@@ -90,9 +91,24 @@ internal static class AcmeExecutionChecks
         names.AddIpAddress(IPAddress.Loopback);
         tls.CertificateExtensions.Add(names.Build());
         using var leaf = tls.Create(ca, now.AddMinutes(-1), now.AddHours(1), RandomNumberGenerator.GetBytes(16));
-        using var pair = leaf.CopyWithPrivateKey(serverKey);
-        // Schannel needs a key container. The temporary key is deleted on disposal.
-        using var server = X509CertificateLoader.LoadPkcs12(pair.Export(X509ContentType.Pkcs12), null);
+        var root = Directory.CreateTempSubdirectory("rk-directory-tls-");
+        SslStreamCertificateContext context;
+        try
+        {
+            var environment = new TestHostEnvironment(root.FullName);
+            var settings = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+                { ["Storage:Provider"] = "memory" }).Build();
+            var store = new FileCertificateStore(environment, new() { StorageRoot = root.FullName },
+                new CertificateMetadataRepository(environment, settings));
+            var id = Guid.NewGuid();
+            await store.SaveAsync(new CertificateMaterial(id, ["local.example.test"], CertificateChallengeType.WebRootHttp01,
+                CertificateKeyAlgorithm.EcdsaP256, "fixture@example.test", leaf.ExportCertificatePem(),
+                serverKey.ExportPkcs8PrivateKeyPem(), now), default);
+            var stored = await store.GetAsync(id, default) ?? throw new InvalidOperationException();
+            context = await store.LoadKestrelVersionAsync(id, stored.Version, default) ?? throw new InvalidOperationException();
+        }
+        finally { root.Delete(true); }
+        using var server = context.TargetCertificate;
         try
         {
             using var bad = AcmeDirectoryTransport.LoadRoot(Convert.ToBase64String(leaf.RawData));
@@ -100,7 +116,15 @@ internal static class AcmeExecutionChecks
         }
         catch (InvalidDataException) { }
         var builder = WebApplication.CreateBuilder();
-        builder.WebHost.ConfigureKestrel(options => options.Listen(IPAddress.Loopback, 0, listen => listen.UseHttps(server)));
+        builder.WebHost.ConfigureKestrel(options => options.Listen(IPAddress.Loopback, 0, listen => listen.UseHttps(tls =>
+        {
+            tls.ServerCertificate = server;
+            tls.OnAuthenticate = (_, auth) =>
+            {
+                auth.ServerCertificate = null;
+                auth.ServerCertificateContext = context;
+            };
+        })));
         await using var app = builder.Build();
         app.MapGet("/dir", () => "directory");
         app.MapGet("/redirect", () => Microsoft.AspNetCore.Http.Results.Redirect("/dir"));
