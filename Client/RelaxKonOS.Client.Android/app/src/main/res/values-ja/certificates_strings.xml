@@ -124,6 +124,8 @@
     <string name="certificates_no_matches">一致する証明書はありません</string>
     <string name="certificates_select">証明書を選択して詳細を確認してください。</string>
     <string name="certificates_self_signed">自己署名証明書を作成</string>
+    <string name="certificates_imported">インポート済み</string>
+    <string name="certificates_imported_note">インポートした証明書の信頼性と失効状態を確認し、有効期限前に手動で置き換えてください。</string>
     <string name="certificates_self_signed_note">自己署名証明書はクライアント側で別途信頼する必要があります。作成だけで HTTPS や公開信頼は有効になりません。</string>
     <string name="certificates_serial">シリアル番号: %1$s</string>
     <string name="certificates_stage_interrupted">サーバー再起動で中断</string>

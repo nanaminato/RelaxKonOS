@@ -6,7 +6,7 @@ import org.json.JSONObject
 enum class CertificateStatus(val wire: String) { Pending("pending"), Validating("validating"), Issued("issued"), Active("active"), Renewing("renewing"), Failed("failed"), Expired("expired"), Revoked("revoked") }
 enum class CertificateChallenge(val wire: String) { DirectHttp01("directHttp01"), WebRootHttp01("webRootHttp01"), Dns01("dns01") }
 enum class CertificateKey(val wire: String) { EcdsaP256("ecdsaP256"), Rsa2048("rsa2048") }
-enum class CertificateKind(val wire: String) { Acme("acme"), SelfSigned("selfSigned") }
+enum class CertificateKind(val wire: String) { Acme("acme"), SelfSigned("selfSigned"), Imported("imported") }
 enum class CertificateOperationState(val wire: String) {
     Queued("queued"), Running("running"), Succeeded("succeeded"), Failed("failed"), Cancelled("cancelled");
     val active get() = this == Queued || this == Running

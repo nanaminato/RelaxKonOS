@@ -5,7 +5,7 @@ namespace RelaxKonOS.Protocol.Certificates;
 public enum CertificateStatus { Pending, Validating, Issued, Active, Renewing, Failed, Expired, Revoked }
 public enum CertificateChallengeType { DirectHttp01, WebRootHttp01, Dns01 }
 public enum CertificateKeyAlgorithm { EcdsaP256, Rsa2048 }
-public enum CertificateKind { Acme, SelfSigned }
+public enum CertificateKind { Acme, SelfSigned, Imported }
 public enum CertificateOperationState { Queued, Running, Succeeded, Failed, Cancelled }
 
 public sealed record CertificateOrderObservationDto(

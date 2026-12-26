@@ -71,7 +71,7 @@ internal sealed class CertificateRenewalScan(ICertificateStore certificates, ICe
         foreach (var certificate in await certificates.ListAsync(ct))
         {
             ct.ThrowIfCancellationRequested();
-            if (handled.Contains(certificate.Id) || certificate.Kind == CertificateKind.SelfSigned
+            if (handled.Contains(certificate.Id) || certificate.Kind != CertificateKind.Acme
                 || certificate.Status == CertificateStatus.Revoked || string.IsNullOrWhiteSpace(certificate.ContactEmail)) continue;
 
             var now = DateTimeOffset.UtcNow;

@@ -23,6 +23,7 @@ public sealed class CertificateEnumTextConverter : IMultiValueConverter
             CertificateChallengeType.WebRootHttp01 => Text("certificates.challenge.webroot_http01"),
             CertificateChallengeType.Dns01 => Text("certificates.challenge.dns01"),
             CertificateKind.Acme => Text("certificates.kind.acme"),
+            CertificateKind.Imported => Text("certificates.kind.imported"),
             CertificateKind.SelfSigned => Text("certificates.kind.self_signed"),
             _ => Text("certificates.status_value.unknown"),
         };

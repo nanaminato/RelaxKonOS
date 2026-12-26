@@ -124,6 +124,8 @@
     <string name="certificates_no_matches">没有匹配的证书</string>
     <string name="certificates_select">选择证书查看详情。</string>
     <string name="certificates_self_signed">创建自签名证书</string>
+    <string name="certificates_imported">已导入</string>
+    <string name="certificates_imported_note">导入的证书需要自行核对信任和吊销状态，并在到期前手动更换。</string>
     <string name="certificates_self_signed_note">自签名证书需要客户端另行信任，创建不等于已启用 HTTPS 或已获公信。</string>
     <string name="certificates_serial">序列号：%1$s</string>
     <string name="certificates_stage_interrupted">服务端重启后中断</string>

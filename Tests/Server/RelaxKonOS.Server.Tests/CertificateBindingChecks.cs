@@ -98,6 +98,12 @@ internal static class CertificateBindingChecks
         TestAssert.Assert(createdResult.State == CertificateOperationState.Succeeded, "Self-signed creation failed in the Server-owned store.");
         var createdCertificate = await certificates.GetAsync(created.CertificateId!.Value, CancellationToken.None);
         TestAssert.Assert(createdCertificate?.Kind == CertificateKind.SelfSigned && createdCertificate.Domains.SequenceEqual(["192.168.1.5"]), "Self-signed IP certificate was not saved.");
+        var imported = Guid.NewGuid();
+        await certificates.SaveAsync(CertificateChecks.CreateMaterial(imported, "imported.example.test") with
+            { Kind = CertificateKind.Imported, ContactEmail = "unused@example.test" }, default);
+        TestAssert.Assert((await manager.RenewAsync(imported, "imported-renew", "alice", default)).ProblemCode == "certificate.imported_unmanaged"
+            && (await manager.RevokeAsync(imported, "imported-revoke", new(true), "alice", default)).ProblemCode == "certificate.imported_unmanaged",
+            "Imported material was allowed to exercise ACME authority.");
         var facts = await manager.GetKestrelDeploymentAsync(id, CancellationToken.None);
         TestAssert.Assert(facts.CertificateExists && facts.Registered && !facts.HttpsConfigured && facts.HostNames.SequenceEqual(["one.example.test"]), "GET confused issuance, registration, and listeners.");
         var rejected = await manager.DeployKestrelAsync(id, "request", "alice", CancellationToken.None);

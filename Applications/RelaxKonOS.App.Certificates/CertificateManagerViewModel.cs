@@ -222,6 +222,7 @@ public sealed partial class CertificateManagerViewModel : ObservableObject
         get
         {
             if (SelectedCertificate is not { } certificate) return Text("certificates.renewal.select");
+            if (certificate.Kind == CertificateKind.Imported) return Text("certificates.renewal.imported");
             if (certificate.Kind == CertificateKind.SelfSigned) return Text("certificates.renewal.self_signed");
             if (certificate.Renewal is not { } renewal) return Text("certificates.renewal.unavailable");
             var lines = new List<string> { Text(renewal.AutomaticEnabled ? "certificates.renewal.enabled" : "certificates.renewal.disabled") };

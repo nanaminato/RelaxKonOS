@@ -44,6 +44,7 @@ class CertificateWireTest {
         val certificate = CertificateWire.certificate(CERTIFICATE_JSON)
         assertEquals(CertificateChallenge.WebRootHttp01, certificate.challengeType)
         assertEquals(CertificateKind.Acme, certificate.kind)
+        assertEquals(CertificateKind.Imported, CertificateWire.certificate(JSONObject(CERTIFICATE_JSON).put("kind", "imported").toString()).kind)
         assertEquals("sha256", certificate.fingerprintSha256)
         assertNotNull(certificate.renewalWindowStartMillis)
         assertNull(certificate.lastRenewalAtMillis)

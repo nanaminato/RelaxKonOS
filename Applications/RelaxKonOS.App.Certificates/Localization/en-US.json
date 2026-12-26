@@ -98,6 +98,8 @@
     "certificates.column.not_before": "Valid from",
     "certificates.column.not_after": "Valid until",
     "certificates.kind.acme": "ACME",
+    "certificates.kind.imported": "Imported",
+    "certificates.renewal.imported": "Check trust and revocation for imported certificates and replace them manually before expiry.",
     "certificates.kind.self_signed": "Self-signed",
     "certificates.fingerprint.sha256": "SHA-256 fingerprint",
     "certificates.fingerprint.help": "Compare this value character by character with the SHA-256 fingerprint shown by the client or browser to confirm it is your certificate.",

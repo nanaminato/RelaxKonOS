@@ -124,6 +124,8 @@
     <string name="certificates_no_matches">No matching certificates</string>
     <string name="certificates_select">Select a certificate to inspect.</string>
     <string name="certificates_self_signed">Create self-signed certificate</string>
+    <string name="certificates_imported">Imported</string>
+    <string name="certificates_imported_note">Check trust and revocation for imported certificates and replace them manually before expiry.</string>
     <string name="certificates_self_signed_note">Self-signed certificates require separate client trust. Creating one does not enable HTTPS or make it publicly trusted.</string>
     <string name="certificates_serial">Serial: %1$s</string>
     <string name="certificates_stage_interrupted">Interrupted on server restart</string>

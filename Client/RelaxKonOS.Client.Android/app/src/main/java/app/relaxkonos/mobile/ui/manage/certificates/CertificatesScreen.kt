@@ -264,7 +264,11 @@ private fun CertificateDetail(state: CertificatesState, model: CertificatesViewM
         SelectionContainer { Text(stringResource(R.string.certificates_san_list, names.joinToString(", "))) }
     }
     Text(certificateStatusLabel(certificate.status))
-    Text(stringResource(if (certificate.kind == CertificateKind.SelfSigned) R.string.certificates_self_signed_note else R.string.certificates_acme))
+    Text(stringResource(when (certificate.kind) {
+        CertificateKind.Imported -> R.string.certificates_imported
+        CertificateKind.Acme -> R.string.certificates_acme
+        CertificateKind.SelfSigned -> R.string.certificates_self_signed_note
+    }))
     if (certificate.kind == CertificateKind.Acme) Text(certificateChallengeLabel(certificate.challengeType))
     Text(certificateKeyLabel(certificate.keyAlgorithm))
     certificate.issuer?.let { Text(stringResource(R.string.certificates_issuer, it)) }
@@ -309,6 +313,7 @@ private fun RenewalHistory(certificate: ManagedCertificate) {
     var expanded by rememberSaveable(certificate.id) { mutableStateOf(false) }
     TextButton(onClick = { expanded = !expanded }) { Text(stringResource(R.string.certificates_renewal_title)) }
     if (!expanded) return
+    if (certificate.kind == CertificateKind.Imported) { Text(stringResource(R.string.certificates_imported_note)); return }
     if (certificate.kind == CertificateKind.SelfSigned) { Text(stringResource(R.string.certificates_renewal_self_signed)); return }
     val renewal = certificate.renewal
     if (renewal == null) { Text(stringResource(R.string.certificates_renewal_unavailable)); return }

@@ -187,6 +187,7 @@ internal sealed class CertificateManager(ICertificateStore certificates, IAcmeSe
         var existing = await certificates.GetAsync(certificateId, cancellationToken);
         if (existing is null) return Failure("renew", "certificate.not_found");
         if (existing.Kind == CertificateKind.SelfSigned) return Failure("renew", "certificate.self_signed_not_renewable");
+        if (existing.Kind != CertificateKind.Acme) return Failure("renew", "certificate.imported_unmanaged");
         if (existing.Status == CertificateStatus.Revoked) return Failure("renew", "certificate.revoked");
         if (string.IsNullOrWhiteSpace(existing.ContactEmail)) return Failure("renew", "certificate.contact_unavailable");
         using (var proof = await certificates.LoadRenewalMaterialAsync(existing, cancellationToken))
@@ -243,6 +244,7 @@ internal sealed class CertificateManager(ICertificateStore certificates, IAcmeSe
         var existing = await certificates.GetAsync(certificateId, cancellationToken);
         if (existing is null) return Failure("revoke", "certificate.not_found");
         if (existing.Kind == CertificateKind.SelfSigned) return Failure("revoke", "certificate.self_signed_not_revocable");
+        if (existing.Kind != CertificateKind.Acme) return Failure("revoke", "certificate.imported_unmanaged");
         if (string.IsNullOrWhiteSpace(existing.ContactEmail)) return Failure("revoke", "certificate.contact_unavailable");
         return await operations.StartRevocationAsync(idempotencyKey, certificateId, actor, acme.RevokeAsync,
             lifetime.ApplicationStopping, cancellationToken);

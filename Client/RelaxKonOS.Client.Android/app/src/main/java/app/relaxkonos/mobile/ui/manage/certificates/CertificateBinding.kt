@@ -47,6 +47,7 @@ internal fun ManagedCertificatePicker(result: ApiResult<List<ManagedCertificate>
             certificate.fingerprintSha256?.let { Text(stringResource(R.string.certificates_fingerprint, it), style = MaterialTheme.typography.bodySmall) }
             if (problem != null) Text(certificateUsageLabel(problem), color = MaterialTheme.colorScheme.error)
             if (certificate.kind == CertificateKind.SelfSigned) Text(stringResource(R.string.certificates_self_signed_note), style = MaterialTheme.typography.bodySmall)
+            if (certificate.kind == CertificateKind.Imported) Text(stringResource(R.string.certificates_imported_note), style = MaterialTheme.typography.bodySmall)
         } }
     } else Text(stringResource(R.string.certificates_binding_unverified), color = MaterialTheme.colorScheme.error)
     if (selectedId != null) TextButton(enabled = enabled, onClick = { select(null) }) { Text(stringResource(R.string.certificates_binding_clear)) }
@@ -67,6 +68,7 @@ internal fun SiteCertificateBinding(site: WebServerSite, result: ApiResult<List<
         it.notAfterMillis?.let { expiry -> Text(stringResource(R.string.certificates_expires, DateFormat.getDateTimeInstance().format(Date(expiry)))) }
         it.usageProblem(site.bindings.map { binding -> binding.domain })?.let { problem -> Text(certificateUsageLabel(problem), color = MaterialTheme.colorScheme.error) }
         if (it.kind == CertificateKind.SelfSigned) Text(stringResource(R.string.certificates_self_signed_note))
+        if (it.kind == CertificateKind.Imported) Text(stringResource(R.string.certificates_imported_note))
     }
     Text(stringResource(R.string.certificates_binding_evidence), style = MaterialTheme.typography.bodySmall)
 }

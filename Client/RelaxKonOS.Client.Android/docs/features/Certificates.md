@@ -50,7 +50,7 @@ Android 写入要求当前会话 `privilegedOperations`；Server HTTP 入口验�
 
 权限不足进入统一管理员认证流程，成功后复用原请求键重试；不同动作或不同证书的授权不能互用。Direct HTTP-01 的 TCP 80 实际监听权限仍需宿主配置满足。
 
-ACME 证书可续期和撤销，已撤销证书不提供续期；自签名不提供 ACME 续期/撤销。所有类型可确认删除，具体材料和状态由 Server 校验。续期确认说明关联部署可能变化；撤销联系签发方并解除 Kestrel 选择；删除移除元数据/受保护材料与 Kestrel 选择，不等于撤销证书或删除网站。共享权限与执行细节见 [证书管理](../../../../docs/applications/RelaxKonOS.CertificateManager.md)。
+ACME 证书可续期和撤销，已撤销证书不提供续期；自签名和导入证书（`kind=imported`）不提供 ACME 续期或撤销。详情和绑定页提示导入证书的信任、吊销核对和手动更换要求。所有类型可确认删除，具体材料和状态由 Server 校验。续期确认说明关联部署可能变化；撤销联系签发方并解除 Kestrel 选择；删除移除元数据/受保护材料与 Kestrel 选择，不等于撤销证书或删除网站。共享权限与执行细节见 [证书管理](../../../../docs/applications/RelaxKonOS.CertificateManager.md)。
 
 ## 任务、未知结果与恢复
 

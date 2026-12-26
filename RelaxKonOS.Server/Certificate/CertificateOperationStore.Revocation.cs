@@ -26,7 +26,8 @@ internal sealed partial class CertificateOperationStore
     {
         var current = await _certificates.GetAsync(certificateId, ct);
         if (current is null) return "certificate.not_found";
-        if (current.Kind != CertificateKind.Acme) return "certificate.self_signed_not_revocable";
+        if (current.Kind == CertificateKind.SelfSigned) return "certificate.self_signed_not_revocable";
+        if (current.Kind != CertificateKind.Acme) return "certificate.imported_unmanaged";
         if (current.Status == CertificateStatus.Revoked) return "";
         if (string.IsNullOrWhiteSpace(current.ContactEmail)) return "certificate.contact_unavailable";
         if (_kestrel is null || _deployments is null) return "certificate.revocation_failed";
