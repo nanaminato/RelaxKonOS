@@ -87,22 +87,25 @@ def offline():
 
 first, second, race, revoked = [create(name) for name in ('first', 'second', 'race', 'revoked')]
 withdrawn = create('withdraw')
+published = create('published')
 interrupted = create('interrupt')
 untouched = target(interrupted).read_bytes()
 race_file = target(race)
 before = race_file.read_bytes()
 original = target(revoked).read_bytes()
 initial = dict(hits)
-def reconcile(code, *args):
-    result = subprocess.run([server/'RelaxKonOS.Server', 'subscription-reconcile-fetch', *args], cwd=server,
+def reconcile(code, *args, phase='fetch'):
+    result = subprocess.run([server/'RelaxKonOS.Server', 'subscription-reconcile-' + phase, *args], cwd=server,
                             env=env, user=1101, group=1101, extra_groups=[], stdout=subprocess.PIPE,
                             stderr=log, text=True, timeout=35)
     assert result.returncode == code, result.returncode
-    assert ('proxy.subscription_schedule_fetch_closed' in result.stdout) == (code == 0)
+    assert (f'proxy.subscription_schedule_{phase}_closed' in result.stdout) == (code == 0)
 
 
 run('not_configured')
 reconcile(64)
+reconcile(64, published['id'], 'invalid', phase='draft')
+reconcile(75, published['id'], str(uuid.uuid4()), phase='draft')
 reconcile(64, withdrawn['id'], 'invalid')
 reconcile(64, withdrawn['id'], str(uuid.uuid4()), 'extra')
 reconcile(75, withdrawn['id'], str(uuid.uuid4()))
@@ -118,7 +121,7 @@ assert hits == initial
 check('real TLS import, inactive Mihomo drafts, absent/unsafe grants, Core ownership and due checks')
 # Only advance fixture subscriptions, while the fixture Core is stopped.
 with closing(sqlite3.connect(data/'identity.db')) as db:
-    assert db.execute("UPDATE proxy_subscriptions SET last_updated_at='2024-01-01T00:00:00.0000000+00:00'").rowcount == 6
+    assert db.execute("UPDATE proxy_subscriptions SET last_updated_at='2024-01-01T00:00:00.0000000+00:00'").rowcount == 7
     db.commit()
 
 
@@ -153,6 +156,7 @@ prior = target(withdrawn).read_bytes()
 aborted = interrupt_fetch(withdrawn)
 reconcile(78, withdrawn['id'], aborted)
 policy.unlink()
+reconcile(75, withdrawn['id'], aborted, phase='draft')
 reconcile(75, withdrawn['id'], op)
 reconcile(75, first['id'], aborted)
 reconcile(0, withdrawn['id'], aborted)
@@ -161,7 +165,6 @@ with closing(sqlite3.connect(data/'identity.db')) as db:
     assert db.execute('SELECT State FROM p4_task_claims WHERE OperationId=?', (aborted,)).fetchone() == ('Failed',)
 assert not policy.exists() and hits['/withdraw'] == 2 and target(withdrawn).read_bytes() == prior
 check('revoked interrupted fetch closed by exact ID pair only, no reauthorization, download or file change')
-grant(first)
 # Fail the state transition after the real rename. The receipt and slot must
 # both roll back. Restart through the service without a third HTTPS request.
 with closing(sqlite3.connect(data/'identity.db')) as db:
@@ -169,6 +172,9 @@ with closing(sqlite3.connect(data/'identity.db')) as db:
         CREATE TRIGGER reject_slot_commit BEFORE UPDATE OF State ON p4_task_claims
         WHEN NEW.State='Completed' BEGIN SELECT RAISE(ABORT, 'private slot failure'); END;
     """)
+grant(published)
+run('pending', 75)
+grant(first)
 run('pending', 75)
 replaced = target(first).read_bytes()
 assert b'test-2' in replaced and hits['/first'] == 2
@@ -180,6 +186,38 @@ with closing(sqlite3.connect(data/'identity.db')) as db:
     assert state == 'Pending' and intent == operation.lower() and receipt is None
     db.execute('DROP TRIGGER reject_slot_commit')
     db.commit()
+    (writer, state, intent, receipt), = db.execute(proof, (published['id'],)).fetchall()
+    assert state == 'Pending' and intent == writer.lower() and receipt is None
+draft = target(published)
+exact = draft.read_bytes()
+assert b'test-2' in exact and hits['/published'] == 2
+grant(published)
+reconcile(78, published['id'], writer, phase='draft')
+policy.unlink()
+reconcile(75, published['id'], writer)
+reconcile(75, published['id'], operation, phase='draft')
+draft.write_bytes(exact + b'# external change\n')
+reconcile(75, published['id'], writer, phase='draft')
+assert draft.read_bytes() == exact + b'# external change\n'
+draft.write_bytes(exact)
+stage = draft.with_name('.draft-' + uuid.UUID(writer).hex)
+stage.hardlink_to(draft)
+reconcile(75, published['id'], writer, phase='draft')
+assert stage.read_bytes() == draft.read_bytes() == exact
+stage.unlink()
+stage.symlink_to('missing-candidate')
+reconcile(75, published['id'], writer, phase='draft')
+assert stage.is_symlink()
+stage.unlink()
+before_proof = draft.stat()
+reconcile(0, published['id'], writer, phase='draft')
+reconcile(75, published['id'], writer, phase='draft')
+assert not policy.exists() and hits['/published'] == 2 and draft.read_bytes() == exact
+assert (draft.stat().st_ino, draft.stat().st_mtime_ns) == (before_proof.st_ino, before_proof.st_mtime_ns)
+with closing(sqlite3.connect(data/'identity.db')) as db:
+    assert db.execute(proof, (published['id'],)).fetchall() == [(writer, 'Completed', None, writer.lower())]
+check('revoked published draft closed once without a grant, download, file edit or activation')
+grant(first)
 with open('/etc/relaxkonos/server.env', 'x') as stream:
     os.fchmod(stream.fileno(), 0o600)
     for key, value in env.items():
@@ -218,13 +256,14 @@ for _ in range(140):
 else:
     print(re.findall('proxy.subscription_schedule_[a-z_]+', Path('/opt/private.log').read_text(errors='replace')))
     raise AssertionError('online worker')
-for row in [first, second]:
+for row in [first, second, published]:
     assert 'test-2' in api('proxy/subscriptions/' + row['id'] + '/content')['content']
 stop()
 with closing(sqlite3.connect(data/'identity.db')) as db:
     claims = {task.lower(): (who, state) for task, who, state in db.execute(
         'SELECT TaskId, ExecutorId, State FROM p4_task_claims')}
-    assert claims == {first['id']: ('mihomo.draft.offline', 'Completed'),
+    assert claims == {published['id']: ('mihomo.draft.offline', 'Completed'),
+                      first['id']: ('mihomo.draft.offline', 'Completed'),
                       second['id']: ('mihomo.draft.core', 'Completed'),
                       race['id']: ('mihomo.fetch.offline', 'Failed'),
                       revoked['id']: ('mihomo.fetch.offline', 'Failed'),

@@ -46,7 +46,7 @@ internal static class SubscriptionRefreshHost
         var subscription = Guid.Empty;
         var operation = Guid.Empty;
         if (args is not ["subscription-refresh-once"] &&
-            (args is not ["subscription-reconcile-fetch", var taskId, var opId] ||
+            (args is not ["subscription-reconcile-fetch" or "subscription-reconcile-draft", var taskId, var opId] ||
              !Guid.TryParseExact(taskId, "D", out subscription) || subscription == Guid.Empty ||
              !Guid.TryParseExact(opId, "D", out operation) || operation == Guid.Empty)) return 64;
         var reconcile = subscription != Guid.Empty;
@@ -81,10 +81,21 @@ internal static class SubscriptionRefreshHost
             var db = new SqliteConnectionStringBuilder { DataSource = file, Mode = SqliteOpenMode.ReadWrite };
             if (reconcile)
             {
-                // No URL decryption, host startup, draft file access or downloader.
+                // Neither command initializes host services, secret protection or the downloader.
+                using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+                if (args[0] == "subscription-reconcile-draft")
+                {
+                    await using var connection = new SqliteConnection(db.ToString());
+                    await connection.OpenAsync(timeout.Token);
+                    if (!await SqliteProxySubscriptionRepository.ReconcileRevokedDraftAsync(
+                            connection, new ProxyPlatformPaths(config), subscription, operation,
+                            () => !SubscriptionSchedule.Read().Contains(subscription), timeout.Token))
+                        return 75;
+                    Console.WriteLine("proxy.subscription_schedule_draft_closed");
+                    return 0;
+                }
                 await using var context = new RelaxKonOsDbContext(
                     new DbContextOptionsBuilder<RelaxKonOsDbContext>().UseSqlite(db.ToString()).Options);
-                using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
                 if (!await SubscriptionSchedule.ReconcileFetchAsync(context, subscription, operation, timeout.Token))
                     return 75;
                 Console.WriteLine("proxy.subscription_schedule_fetch_closed");

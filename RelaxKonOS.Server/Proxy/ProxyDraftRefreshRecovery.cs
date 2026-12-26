@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using System.Text;
 using Microsoft.Data.Sqlite;
 using RelaxKonOS.ManagedRuntimes;
+using RelaxKonOS.Server.Files;
 using RelaxKonOS.Server.Proxy.Mihomo;
 
 namespace RelaxKonOS.Server.Proxy;
@@ -87,6 +88,25 @@ internal sealed class ProxyDraftRefreshRecovery(IProxyPlatformPaths paths, IProx
         var completedAt = DateTimeOffset.UtcNow;
         return await subscriptions.CompleteDraftAbandonmentAsync(intent, completedAt, CancellationToken.None)
             ? new ProxyDraftRefreshReceipt(false, completedAt) : null;
+    }
+
+    // After withdrawal only observe the published file. Never enter the normal
+    // abandonment path, which can remove a staged candidate.
+    internal static async Task<bool> VerifyPublishedAsync(IProxyPlatformPaths paths, ProxyDraftRefreshIntent intent,
+        CancellationToken ct)
+    {
+        var path = ProfilePath(paths, intent.ProfileId);
+        var directory = new PinnedDirectoryReader([Path.GetDirectoryName(path)!]);
+        var file = await directory.ReadPinnedAsync(path, 5 * 1024 * 1024, ct);
+        if (!file.Bytes.Span.StartsWith(Encoding.UTF8.GetBytes(Marker(intent.OperationId))) ||
+            Convert.ToHexString(SHA256.HashData(file.Bytes.Span)) != intent.Identity) return false;
+        try
+        {
+            _ = File.GetAttributes(StagedPath(paths, intent.OperationId));
+            return false;
+        }
+        catch (FileNotFoundException) { }
+        return directory.Identify(path) == file.PathStamp;
     }
 
     internal static async Task<string?> ReadIdentityAsync(string path, CancellationToken ct, Guid? operationId = null)

@@ -135,7 +135,9 @@ public sealed class SqliteProxySubscriptionRepository(
             """, ct, preparing: true, scheduledOffline: scheduledOffline);
 
     public Task<bool> CommitPreparedDraftRefreshAsync(ProxyDraftRefreshIntent intent, CancellationToken ct) =>
-        WriteDraftRefreshAsync(intent, """
+        WriteDraftRefreshAsync(intent, CommitDraftSql, ct, applied: true);
+
+    private const string CommitDraftSql = """
             UPDATE proxy_subscriptions
             SET last_updated_at=$retrieved,updated_at=$retrieved,last_draft_refresh_operation_id=$operation,last_draft_not_applied_at=NULL,
                 pending_draft_operation_id=NULL,pending_draft_identity=NULL,pending_draft_retrieved_at=NULL,pending_draft_previous_identity=NULL
@@ -143,7 +145,7 @@ public sealed class SqliteProxySubscriptionRepository(
               AND pending_draft_identity=$identity AND pending_draft_retrieved_at=$retrieved
               AND pending_draft_previous_identity IS $previous AND pending_draft_abandoning=0
               AND EXISTS (SELECT 1 FROM proxy_profiles WHERE profile_id=$profile AND is_active=0);
-            """, ct, applied: true);
+            """;
 
     public Task<bool> BeginDraftAbandonmentAsync(ProxyDraftRefreshIntent intent, CancellationToken ct) =>
         WriteDraftRefreshAsync(intent, """
@@ -174,6 +176,16 @@ public sealed class SqliteProxySubscriptionRepository(
         // the same commit. An interrupted fetch can then be failed without guessing
         // whether a replacement may have started. Manual drafts need no task table.
         using var transaction = connection.BeginTransaction();
+        if (!await ApplyDraftAsync(connection, transaction, intent, sql, ct, abandoned, preparing, scheduledOffline, applied))
+            return false;
+        transaction.Commit();
+        return true;
+    }
+
+    private static async Task<bool> ApplyDraftAsync(SqliteConnection connection, SqliteTransaction transaction,
+        ProxyDraftRefreshIntent intent, string sql, CancellationToken ct, DateTimeOffset? abandoned,
+        bool preparing, bool? scheduledOffline, bool? applied)
+    {
         if (scheduledOffline is { } offline)
         {
             await using var claim = connection.CreateCommand();
@@ -199,10 +211,7 @@ public sealed class SqliteProxySubscriptionRepository(
         command.Parameters.AddWithValue("$previous", (object?)intent.PreviousIdentity ?? DBNull.Value);
         if (abandoned is { } completedAt) command.Parameters.AddWithValue("$abandoned", completedAt.ToString("O"));
         if (await command.ExecuteNonQueryAsync(ct) != 1) return false;
-        if (!await CheckDraftClaimAsync(connection, transaction, intent, preparing, scheduledOffline, applied, ct))
-            return false;
-        transaction.Commit();
-        return true;
+        return await CheckDraftClaimAsync(connection, transaction, intent, preparing, scheduledOffline, applied, ct);
     }
 
     // A receipt can be superseded by the next manual edit. Close its scheduled
@@ -246,7 +255,14 @@ public sealed class SqliteProxySubscriptionRepository(
     public async Task<ProxyDraftRefreshIntent?> ReadDraftRefreshIntentAsync(Guid operationId, CancellationToken ct)
     {
         await using var connection = await OpenAsync(ct);
+        return await ReadIntentAsync(connection, null, operationId, ct);
+    }
+
+    private static async Task<ProxyDraftRefreshIntent?> ReadIntentAsync(SqliteConnection connection,
+        SqliteTransaction? transaction, Guid operationId, CancellationToken ct)
+    {
         await using var command = connection.CreateCommand();
+        command.Transaction = transaction;
         command.CommandText = """
             SELECT subscription_id,profile_id,pending_draft_identity,pending_draft_retrieved_at,
                 pending_draft_previous_identity,pending_draft_abandoning
@@ -269,6 +285,35 @@ public sealed class SqliteProxySubscriptionRepository(
         var intent = new ProxyDraftRefreshIntent(subscription, profile, operationId, identity, retrieved, previous, abandoning == 1);
         if (await row.ReadAsync(ct)) throw new InvalidDataException("Duplicate draft refresh checkpoint.");
         return intent;
+    }
+
+    internal static async Task<bool> ReconcileRevokedDraftAsync(SqliteConnection connection, IProxyPlatformPaths paths,
+        Guid taskId, Guid operationId, Func<bool> stillRevoked, CancellationToken ct)
+    {
+        // Keep claim validation, proof inspection and the original receipt in
+        // one immediate transaction. No subscription URL or key ring is needed.
+        using var transaction = connection.BeginTransaction();
+        await using var check = connection.CreateCommand();
+        check.Transaction = transaction;
+        check.CommandText = """
+            SELECT COUNT(*)=1 AND MAX(TaskId=$task AND OperationId=$op AND ExecutorId IN ($online,$offline))
+              AND NOT EXISTS (SELECT 1 FROM proxy_subscriptions WHERE last_draft_refresh_operation_id=$op COLLATE NOCASE)
+              AND (SELECT COUNT(*) FROM proxy_subscriptions WHERE pending_draft_operation_id=$op COLLATE NOCASE)=1
+            FROM p4_task_claims WHERE TaskId=$task COLLATE NOCASE AND State='Pending'
+            """;
+        check.Parameters.AddWithValue("$task", taskId);
+        check.Parameters.AddWithValue("$op", operationId);
+        check.Parameters.AddWithValue("$online", SubscriptionSchedule.DraftExecutor(false));
+        check.Parameters.AddWithValue("$offline", SubscriptionSchedule.DraftExecutor(true));
+        if (await check.ExecuteScalarAsync(ct) is not 1L) return false;
+        var intent = await ReadIntentAsync(connection, transaction, operationId, ct);
+        if (intent is not { Abandoning: false, PreviousIdentity: not null } || intent.SubscriptionId != taskId ||
+            !await ProxyDraftRefreshRecovery.VerifyPublishedAsync(paths, intent, ct) ||
+            !await ApplyDraftAsync(connection, transaction, intent, CommitDraftSql, ct,
+                abandoned: null, preparing: false, scheduledOffline: null, applied: true) ||
+            !stillRevoked()) return false;
+        transaction.Commit();
+        return true;
     }
 
     private static bool IsDigest(string value) => value.Length == 64 && value.All(Uri.IsHexDigit);

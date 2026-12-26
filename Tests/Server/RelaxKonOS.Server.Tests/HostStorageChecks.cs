@@ -577,6 +577,37 @@ internal static async Task VerifyProxySubscriptionRepositoryAsync(string root)
             && await repository.CommitPreparedDraftRefreshAsync(manual, default)
             && (await claims.InspectSlotAsync(created.Id, next, default))?.State == "Failed",
             "A later manual receipt must not reopen or change the scheduled slot.");
+
+        var revokedId = Guid.NewGuid();
+        var published = ProxyDraftRefreshRecovery.Mark(yaml, revokedId);
+        var revoked = unappliedIntent with { OperationId = revokedId, Identity = Convert.ToHexString(
+            System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(published))) };
+        next = next.AddHours(1);
+        Task<bool> CloseDraft(Guid subscription, Guid operation, bool withdrawn = true) =>
+            SqliteProxySubscriptionRepository.ReconcileRevokedDraftAsync(
+                connection, paths, subscription, operation, () => withdrawn, default);
+        TestAssert.Assert(await claims.TryClaimSlotAsync(created.Id, next, SubscriptionSchedule.FetchExecutor(false),
+                revokedId, default)
+            && !await CloseDraft(created.Id, revokedId)
+            && await repository.PrepareDraftRefreshAsync(revoked, false, default)
+            && !await CloseDraft(created.Id, revokedId), "An unapplied draft cannot be closed as published.");
+        await File.WriteAllTextAsync(path, published);
+        var residue = ProxyDraftRefreshRecovery.StagedPath(paths, revokedId);
+        await File.WriteAllTextAsync(residue, published);
+        TestAssert.Assert(!await CloseDraft(created.Id, revokedId) && await File.ReadAllTextAsync(residue) == published,
+            "An ambiguous stage must remain untouched.");
+        File.Delete(residue);
+        TestAssert.Assert(!await CloseDraft(Guid.NewGuid(), revokedId)
+            && !await CloseDraft(created.Id, Guid.NewGuid())
+            && !await CloseDraft(created.Id, revokedId, withdrawn: false)
+            && (await claims.InspectSlotAsync(created.Id, next, default))?.State == "Pending"
+            && await repository.ReadDraftRefreshIntentAsync(revokedId, default) == revoked
+            && await CloseDraft(created.Id, revokedId) && !await CloseDraft(created.Id, revokedId)
+            && (await claims.InspectSlotAsync(created.Id, next, default))?.State == "Completed"
+            && await repository.ReadDraftRefreshReceiptAsync(revokedId, created.Id, default)
+                == new ProxyDraftRefreshReceipt(true, revoked.RetrievedAt)
+            && await File.ReadAllTextAsync(path) == published,
+            "Only the original published writer may settle once, with its original time and bytes.");
     }
 
     var downloadFactory = new FixtureHttpClientFactory(Encoding.UTF8.GetBytes("proxies: []\n"));

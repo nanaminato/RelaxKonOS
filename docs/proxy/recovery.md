@@ -59,3 +59,11 @@ Core 启动后及每 15 分钟检查一次。定时器启用 5 分钟后首次�
 Linux 系统版 90 起，管理员可在停服时核对一个已撤权的下载。先停止 Core 和独立订阅定时器，等待在途执行器退出。核对当前安装身份，从宿主 SQLite 的 p4_task_claims 只读取得对应订阅的 TaskId 和原 OperationId。仅处理还处于 Pending 的 mihomo.fetch.core 或 mihomo.fetch.offline。不要使用 URL 或令牌。
 
 使用已安装订阅服务的运行用户、工作目录和生产环境运行 `RelaxKonOS.Server subscription-reconcile-fetch <TaskId> <OperationId>`，两个参数均为带连字符的 UUID。不要以 root 身份加载 Server 环境。命令要求独占宿主锁、内置 Proxy 可正常离线执行、授权文件中不再包含该订阅。它不解密来源，不下载，不修改配置文件。仅有一个匹配的未决下载且没有冲突意图或回执时，原时段改为 Failed 并输出 `proxy.subscription_schedule_fetch_closed`。成功返回 0。参数错误返回 64，仍有授权或模块检查失败返回 78，锁忙、操作号不符、已关闭、写入阶段或无法核对时返回 75。任何未决写入仍需按发布意图和回执核对。完成后根据原运行策略恢复服务。
+
+## 撤权后确认已经替换的草稿
+
+Linux 系统版 156 起，按上节停服、撤权并核对安装身份。若原时段是 Pending 的 mihomo.draft.core 或 mihomo.draft.offline，用同一个服务账户和运行环境执行 `RelaxKonOS.Server subscription-reconcile-draft <TaskId> <OperationId>`。请先停止其他草稿编辑，执行过程中保持授权撤回。两个参数均为带连字符的 UUID。
+
+命令只核对唯一的写入意图、未启用的配置、文件中的原操作标记和内容摘要，并确认没有遗留暂存文件。符合条件时将原回执与时段 Completed 一起提交，保留原获取时间。成功输出 `proxy.subscription_schedule_draft_closed` 并返回 0。命令不读取来源、不下载、不写入或删除配置文件、不激活草稿。
+
+参数错误返回 64，仍有授权或模块检查失败返回 78，锁忙、操作不匹配、已结案或证据不足返回 75。文件未替换、存在暂存文件、文件被编辑或仍在放弃写入时，保留未决记录并人工核查。不要为通过检查而删除暂存文件或修改操作标记。核对完成后按原策略恢复服务。
