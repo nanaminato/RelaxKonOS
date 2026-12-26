@@ -1564,3 +1564,17 @@ Android 生产入口和请求层均要求当前登录为控制端。观察端即
 - Linux 系统版使用同一发行包，在单独启动的 [systemd-nspawn 验收环境](../../Tests/Deployment/linux_system_guardian_live.py) 复验未决事务、空目录替换、原地追加三种阻断。原地写入对应 `uplan-33327f4d69594c01b8cffc868b57afeb`，已移除程序，`platform.data` 返回 `uninstall.system_purge_drift`。核对原文件编号和摘要并恢复后，保留三项安装身份重装通过。最终清空六步通过，独立 Guardian、显式组件范围验证通过。Ubuntu 宿主原有服务 PID 未变。
 - Windows 系统版在 Windows 11 Home 10.0.26300 隔离机运行 [WindowsStatelessAcceptance.ps1](../../Tests/Deployment/WindowsStatelessAcceptance.ps1) 的 `-Mode windowsSystem -ExerciseLatePurgeRefusal -ConfirmMachineChanges`。208 版 win-x64 包 SHA-256 为 `1d082d5c98fa4b878224291c740be797d8a53a17a12d364bcceaa17eb4dbccae`，运行脚本 SHA-256 为 `cee969c08d6a260833a80b8904cfa11d6b9241ef5877ffc14b311e5c8903f9cd`。新增未决事务、空目录替换、模块状态原地追加的计划号依次为 `uplan-3c89f8fcdfff440ca16a08c04f142d7c`、`uplan-ab8354d9a1254bb9a6106e1821e89efc`、`uplan-902f5837779748a1a30e8ebc5867427f`。三次均在程序移除后返回 `uninstall.system_purge_drift`，数据保留，修复后按原身份重装。自动恢复、清空重装换新身份、两种 Guardian 保留及交接、最终清理通过。复查安装目录、服务和测试包均无残留。未选组件失败重试。
 - Windows 个人版运行 [发行包预检](../../Tests/Deployment/windows_purge_checks.py)，真实个人版协调器与引导函数对接，停服、程序与数据移除使用模拟动作。同一文件改写后拒绝清空。Windows 部署载荷 109 项及启动器一致性通过。未运行需要交互桌面 UAC 的个人版整机验收。
+
+### 209 轮 Linux 系统版登录与恢复权限
+
+复用 208 版 Linux 发行包，无生产组件变更。在 Ubuntu 执行 [隔离启动器](../../Tests/Deployment/linux_system_guardian_boot.sh) 的 `--recovery-roles` 分支，参数依次为 systemd-nspawn、发行包、摘要、分支选项。同目录放置 [启动后验证](../../Tests/Deployment/linux_system_guardian_live.py) 和 [登录检查](../../Tests/Deployment/linux_system_authenticated.py)。独立启动环境只有回环网卡，使用专用用户库和临时测试账号。运行安装的 Core、Helper 和 Guardian，真实 PAM 登录两次。未使用宿主账号或宿主密码。
+
+| 登录状态 | Guardian 工作负载、部署目录读取 | 订阅、部署定义、Guardian 各自的导出和恢复 |
+| --- | --- | --- |
+| 匿名 | 未测 | 六项均为 401 |
+| 首个控制端、接管后的新控制端 | 均为 200 | 均到达未配置恢复密钥检查，409 |
+| 被接管的原控制端持旧访问令牌 | 均为 200 | 六项均为 403 |
+| 原端刷新后的观察端 | 均为 200 | 六项均为 403 |
+| 两个会话分别注销后 | 拒绝 | 均拒绝，断言接受 401 或 403 |
+
+卸载计划 `uplan-f81df727c693415f9d7fbb1cc24c0dee` 六步清空通过，宿主服务 PID 未变。此项使用两个测试设备身份访问同一系统，未在两台物理客户端上执行，也未用真实业务密钥进行导入。

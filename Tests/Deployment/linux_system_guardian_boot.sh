@@ -1,7 +1,7 @@
 #!/bin/bash
 # Requires root on Ubuntu. Run only the supplied release in a disposable private boot.
 set -euo pipefail
-[[ $# == 3 || ( $# == 5 && ( $4 == --component-center || $4 == --component-cancel || $4 == --samba ) ) || ( $# == 6 && ( $4 == --managed-expiry || $4 == --guardian-mismatch ) ) ]] || exit 64
+[[ $# == 3 || ( $# == 4 && $4 == --recovery-roles ) || ( $# == 5 && ( $4 == --component-center || $4 == --component-cancel || $4 == --samba ) ) || ( $# == 6 && ( $4 == --managed-expiry || $4 == --guardian-mismatch ) ) ]] || exit 64
 nspawn=$(realpath -- "$1")
 bundle=$(realpath -- "$2")
 [[ $(id -u) == 0 && -x $nspawn && -f $bundle && $3 =~ ^[0-9a-f]{64}$ ]]
@@ -76,6 +76,16 @@ elif [[ ${4:-} == --managed-expiry ]]; then
     cp "$(dirname "$0")/linux_system_expiry_boot.py" "$root/opt/verify.py"
     success='PASS independent managed expiry'
 else
+    if [[ ${4:-} == --recovery-roles ]]; then
+        # The installed PAM service includes these files. Only the private
+        # boot's rktest account gets a password. No host accounts are mounted.
+        echo 'auth required pam_unix.so' >"$root/etc/pam.d/common-auth"
+        echo 'account required pam_unix.so' >"$root/etc/pam.d/common-account"
+        echo 'password required pam_unix.so' >"$root/etc/pam.d/chpasswd"
+        cp "$(dirname "$0")/linux_system_authenticated.py" "$root/opt/recovery-roles.py"
+        capabilities=(--capability=CAP_SYS_PTRACE)
+        success='PASS isolated recovery roles'
+    fi
     if [[ ${4:-} == --guardian-mismatch ]]; then
         [[ $6 =~ ^[0-9a-f]{64}$ ]]
         other=$(realpath -e -- "$5")

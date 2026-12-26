@@ -93,6 +93,54 @@ def sign_in(device):
                                   deviceName=device, clientVersion="1.0"))["tokens"]
 
 
+if sys.argv[3:] == ["--recovery-roles"]:
+    # The isolated host has no business recovery binding. A controller reaches
+    # the missing-key check. Observers must be rejected before it.
+    def transfers(expected):
+        for route, body in (
+            (descriptor + "export-descriptor", None),
+            (descriptor + "restore-descriptor", dict(data="AA==", confirmed=True)),
+            (subscription_backup, None),
+            (subscription_restore, invalid_backup),
+            ("guardian/backups/" + str(uuid.uuid4()), None),
+            ("guardian/restore", dict(data="AA==")),
+        ):
+            api(route, body, method="POST", expected=expected)
+
+    def observe(expected=200):
+        api("guardian/workloads", expected=expected)
+        api("application-deployments/catalog", expected=expected)
+
+    transfers(401)
+    first = sign_in("Recovery first")
+    token = first["accessToken"]
+    observe()
+    transfers(409)
+    token = None
+    second = sign_in("Recovery second")
+    del password
+    token = first["accessToken"]
+    observe()
+    transfers(403)
+    print("PASS six recovery routes rejected a superseded controller while reads survived")
+    refreshed = api("auth/refresh", dict(refreshToken=first["refreshToken"]))["tokens"]
+    token = refreshed["accessToken"]
+    observe()
+    transfers(403)
+    api("auth/logout", dict(refreshToken=refreshed["refreshToken"]), expected=204)
+    observe((401, 403))
+    transfers((401, 403))
+    print("PASS refreshed observer denied all six transfers, logout revoked reads")
+    token = second["accessToken"]
+    observe()
+    transfers(409)
+    api("auth/logout", dict(refreshToken=second["refreshToken"]), expected=204)
+    observe((401, 403))
+    transfers((401, 403))
+    print("PASS active controller reached recovery key checks and lost access after logout")
+    sys.exit(0)
+
+
 if sys.argv[3:] == ["--docker-handover"]:
     # Two test device identities for this account. No real Docker resource is a mutation target.
     missing = "rkabsent" + uuid.uuid4().hex

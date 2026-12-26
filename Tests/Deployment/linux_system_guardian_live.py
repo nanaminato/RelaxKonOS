@@ -95,6 +95,21 @@ def check_beats():
 
 
 identity = install()
+if Path('/opt/recovery-roles.py').is_file():
+    import secrets
+    assert os.getuid() == 0 and home.stat().st_uid == 1100
+    assert Path('/etc/passwd').read_text().count('rktest:x:1100:1100:') == 1
+    assert 'rktest:!:' in Path('/etc/shadow').read_text()
+    password = secrets.token_urlsafe(32)
+    subprocess.run(['chpasswd'], input='rktest:' + password + '\n', text=True, check=True, timeout=15)
+    version = Path(f'/proc/{pid("server")}/exe').resolve(strict=True).parent.parent.name
+    subprocess.run(['python3', '-IBu', '/opt/recovery-roles.py', version, 'rktest', '--recovery-roles'],
+                   input=password + '\n', text=True, check=True, timeout=100)
+    del password
+    remove('--remove-data')
+    assert not data.exists() and not program.exists()
+    print('PASS isolated recovery roles')
+    raise SystemExit(0)
 if Path('/opt/linux_system_samba_live.py').is_file():
     exec(compile(Path('/opt/linux_system_samba_live.py').read_bytes(), 'linux_system_samba_live.py', 'exec'))
     raise SystemExit(0)
