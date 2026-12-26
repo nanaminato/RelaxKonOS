@@ -195,8 +195,8 @@ Linux x64 `0.3.0-dev.stateless31`，SHA-256 `46b88420fb9625e1c1f890cae8cfacb03fc
 | C | ProxyManager | 26 版系统服务已验缺密钥拒绝，双宿主已验加密订阅定义恢复与同源凭据重绑。195 版两组独立身份及密钥通过离线转交和回环 HTTP 导入。196 轮 Windows 到 Ubuntu 系统版跨机实测通过，重启后重新登录并导出相同定义。桌面和 Android 已接入加密文件备份和恢复，43 版已验 Linux 系统版停服定时任务、在线接回及去重。平板已通过系统选择器和直连恢复，使用合成登录，桌面原生选择器待验 |
 | C | ProxyServer | 19 版 LinuxSystem 独立执行器和回环流量通过，20 版旧业务状态回放被拒。21、22 版 WindowsSystem 独立执行器持续运行、解密重建索引、Helper 读取与卸载保护通过。65 版 LinuxSystem 已通过真实 Helper、受管到期发布及 Core 接回。Windows 受管到期发布及跨机恢复待验 |
 | C | Certificates | 18 版材料校验和私有 CA 续期中断恢复通过。27 版 Linux 系统版内置模块已验停服独立续期和重复触发。130、136 版 Linux 系统版已验叶证书与 ACME 账户密钥恢复，Windows 系统版已验停服续期和 Kestrel、受管 Nginx 接回。跨宿主恢复待验 |
-| C | ApplicationDeployments | Ubuntu 已验独立加密描述符、空目录重建、原端口回滚和误删保护。25 版安装服务已验授权与缺密钥拒绝。桌面和 Android 已接入文件恢复。含卷、秘密及外部站点的接回待验 |
-| C | ProcessGuardian | LinuxUser 的 HTTP 提交与重复任务 ID、IPC 心跳、跨停服脚本完成、重启复用同一执行者通过。09 和 Windows 临时 Agent 还通过了断开后并发读取。WindowsSystem 已验证服务生命周期和 Server 自动重启。201 版 Ubuntu 个人版验证控制权交接后的管理拒绝和注销后日志协商拒绝。15 实测 LinuxUser 加密定义恢复，桌面权限撤回、取消、超限与回查通过。Android 通过本地 HTTP 契约、文件上限、切换登录和回执丢失保护测试。平板已用模拟网关通过系统文件选择器往返。桌面原生文件选择器和跨机身份待验 |
+| C | ApplicationDeployments | Ubuntu 已验独立加密描述符、空目录重建、原端口回滚和误删保护。25 版安装服务已验授权与缺密钥拒绝。桌面和 Android 已接入文件恢复。205 轮平板直连 Ubuntu 已验同宿主密文恢复与容器接回。含卷、秘密及外部站点的接回待验 |
+| C | ProcessGuardian | LinuxUser 的 HTTP 提交与重复任务 ID、IPC 心跳、跨停服脚本完成、重启复用同一执行者通过。09 和 Windows 临时 Agent 还通过了断开后并发读取。WindowsSystem 已验证服务生命周期和 Server 自动重启。201 版 Ubuntu 个人版验证控制权交接后的管理拒绝和注销后日志协商拒绝。15 实测 LinuxUser 加密定义恢复，桌面权限撤回、取消、超限与回查通过。Android 通过本地 HTTP 契约、文件上限、切换登录和回执丢失保护测试。203 轮平板直连两套 Windows Agent 已验密文恢复和停用回读。桌面原生文件选择器和跨机身份待验 |
 | C | ComponentCenter | Windows 目录重建、签名部署恢复、来源停用和 3 语言 × 2 主题通过。76 版 Ubuntu 已验 sing-box 七步变更、传输取消、Core 重启后新进程只读复核。Windows SCM 和其他运行时仍待验 |
 | C | Browser | LinuxUser 05 经两次真实登录验证关闭历史后 409、缺失和错误密钥、元数据篡改、同网址冲突、清空重装后仅恢复书签。桌面 24 组布局及模拟文件选择、取消通过。195 版从 Windows 临时 HTTP 测试端向 Ubuntu 个人版转交 549 条书签通过。原生文件选择器与 Windows 接收待验 |
 | C | EventAlerts | LinuxUser 11 关闭 Core 后由 Guardian 记录故障和健康恢复。重启后确认序号 2，HTTP 时间线恰有两条，单一告警已恢复、计数 1。13 实测 Agent 自身失联、恢复与重装。受保护 Server 的重启拒绝及恢复通过隔离检查。WindowsSystem 14 已验受控停服后自动恢复，其他来源待验 |
@@ -1537,3 +1537,10 @@ SM-X510 通过局域网直连 Windows 上的两个临时 Kestrel 实例，未做
 ### 204 轮 Guardian 平板交互
 
 SM-X510 独立包初跑在第七项的 Activity 退出阶段停滞，未计通过。与文件选择器共用显式等待销毁的清理逻辑后，`GuardianCancellationFlowTest` 全部 16 项通过（47.067 秒），覆盖暂停和恢复、目标变化、取消、日志撤权与重复确认。再次执行文件选择器组合 3 项通过（18.141 秒）。均使用模拟网关。
+
+### 205 轮平板直连 Ubuntu 部署定义恢复
+
+Ubuntu、Docker 29.8.2、.NET 10.0.16、本地 BusyBox 1.37，镜像 ID `sha256:bdf57e528e45e4433820e045b29b4597825a1c9e38353532d90a01445013f82e`。仅发布 linux-x64 测试程序集与随附的执行模块，不替换已安装 Core 或模块。测试 DLL SHA-256 为 `a2723e6891e13d67fe5283e15567deb195ac91602d23c10ed823b6abc5aa74b7`。临时目录、独立目录库、不同平台用户 ID，共用一次性业务密钥、宿主与主体。使用测试登录，工作负载只监听回环。
+
+- 按 [设备验证说明](../../Client/RelaxKonOS.Client.Android/docs/development/Verification.md) 启动 `--deployment-device-review`。首次执行未收到完整设备请求，调整标准输入读取顺序后重跑。SM-X510 局域网直连，无端口映射。JUnit 单项 7.119 秒，系统文件逐字节相同，导出和恢复各一次。缺确认、无密钥、错误主体、篡改均未建立目标记录。实际恢复后关闭源端，目标仍指向原完整容器 ID，保留两份修订和当前修订，无伪造操作历史，健康标记正确。不同请求键重复恢复被拒。原端口回滚、同名前缀和容器替换保护、精确删除通过，宿主退出码 0。
+- 同一程序集回归 `--deployment-runtime-live`，先关源服务再恢复，同键重放、冲突、回滚、清理均通过。复核 `relaxkonos-ad-` 容器与本轮临时目录均无残留。统一脚本再次通过订阅与 Guardian 实机直连。未覆盖生产登录、跨宿主容器迁移、卷、秘密与外部站点。

@@ -1,7 +1,7 @@
 # Requires the isolated process-review APKs and the matching Debug server tests.
 [CmdletBinding()]
 param(
-    [Parameter(Mandatory)][ValidateSet('guardian','subscription')][string]$Kind,
+    [Parameter(Mandatory)][ValidateSet('guardian','subscription','deployment')][string]$Kind,
     [Parameter(Mandatory)][string]$Device,
     [Parameter(Mandatory)][ipaddress]$ServerAddress,
     [string]$AdbPath = 'adb'
@@ -14,9 +14,28 @@ function Invoke-DeviceAdb {
     if ($LASTEXITCODE) { throw 'ADB command failed.' }
     ($output -join [Environment]::NewLine).Trim()
 }
+if ($Kind -eq 'deployment') { $startup = [Console]::ReadLine() }
 if ((Invoke-DeviceAdb @('shell','am','get-current-user')) -ne '0') {
     throw 'Select the test device owner profile.'
 }
+function Invoke-RecoveryPicker([string]$ready, [string]$test) {
+    if ($ready -cnotmatch '^READY ([a-f0-9-]{36}) ([0-9]+) ([0-9]+) ([0-9a-f]{32})$') {
+        throw 'Unexpected recovery fixture startup.'
+    }
+    $id, $source, $target, $review = $Matches[1], $Matches[2], $Matches[3], $Matches[4]
+    $case = "app.relaxkonos.mobile.testing.DescriptorPickerReviewTest#$test"
+    $route = @($id, $source, $target, $review, $ServerAddress.ToString()) -join ','
+    & "$PSScriptRoot/Run-Instrumentation.ps1" -Device $Device -AdbPath $AdbPath -Classes $case -ExpectedTests 1 -IsolatedReview -RecoveryReview $route
+}
+
+# The Docker fixture runs on the Linux host. Its caller passes only the
+# READY line through stdin, then returns DONE to that host after JUnit passes.
+if ($Kind -eq 'deployment') {
+    Invoke-RecoveryPicker $startup 'localDocumentRoundTripRequiresConfirmation'
+    Write-Output 'DONE'
+    return
+}
+
 $binary = Resolve-Path (Join-Path $PSScriptRoot '../../../Tests/Server/RelaxKonOS.Server.Tests/bin/Debug/net10.0/RelaxKonOS.Server.Tests.dll')
 $fixture = [Diagnostics.Process]::new()
 $fixture.StartInfo = [Diagnostics.ProcessStartInfo]::new('dotnet')
@@ -45,13 +64,7 @@ try {
     $started = $fixture.Start()
     if (!$started) { throw 'Could not start the recovery fixture.' }
     $ready = $fixture.StandardOutput.ReadLineAsync().WaitAsync([TimeSpan]::FromSeconds(30)).GetAwaiter().GetResult()
-    if ($ready -cnotmatch '^READY ([a-f0-9-]{36}) ([0-9]+) ([0-9]+) ([0-9a-f]{32})$') {
-        throw 'Unexpected recovery fixture startup.'
-    }
-    $id, $source, $target, $review = $Matches[1], $Matches[2], $Matches[3], $Matches[4]
-    $case = "app.relaxkonos.mobile.testing.DescriptorPickerReviewTest#$test"
-    $route = @($id, $source, $target, $review, $ServerAddress.ToString()) -join ','
-    & "$PSScriptRoot/Run-Instrumentation.ps1" -Device $Device -AdbPath $AdbPath -Classes $case -ExpectedTests 1 -IsolatedReview -RecoveryReview $route
+    Invoke-RecoveryPicker $ready $test
     $fixture.StandardInput.WriteLine('DONE')
     if (!$fixture.WaitForExit(20000) -or $fixture.ExitCode -ne 0) { throw 'Server verification failed.' }
     $result = $fixture.StandardOutput.ReadToEnd().Trim()

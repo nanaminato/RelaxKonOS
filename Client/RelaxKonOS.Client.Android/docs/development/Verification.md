@@ -499,7 +499,7 @@ SSH 终端确认检查覆盖 CR、LF、CRLF 与 Ctrl/Alt 组合、完整长文�
 
 部署定义、Guardian 工作负载与订阅的文件选择器专项使用上述独立包与进程测试源集。单独执行 `tools/Run-Instrumentation.ps1 -Device <序列号> -IsolatedReview -Classes app.relaxkonos.mobile.testing.DescriptorPickerReviewTest -ExpectedTests 3`。需要已解锁设备和本地 DocumentsUI 下载目录。核对随机命名的合成文件经系统选择器保存、重新选择、确认前零提交、确认后仅一次提交、内容逐字节相同。订阅未提供新的来源前恢复按钮须禁用。Guardian 必须回读到停用且无进程的工作负载。下载目录首屏没有测试文件时，按随机标识搜索，仅选择完整同名文件。用例只删除本次创建并核对过内容的文件，并等待宿主 Activity 销毁。测试使用生产界面、存储访问框架和模拟网关，不核验服务端密文认证。
 
-### 订阅与 Guardian 密文跨端恢复
+### 订阅、Guardian 与部署定义的密文跨端恢复
 
 在可信测试局域网使用两套临时 ASP.NET Core 服务。先从仓库根目录执行 `dotnet build Tests/Server/RelaxKonOS.Server.Tests`，再从 Android 项目使用 PowerShell 7 执行 `./tools/Run-DeviceRecoveryReview.ps1 -Kind subscription -Device <序列号> -ServerAddress <开发机私网IPv4>`。设备须已安装上述独立 APK、解锁并通过 wlan0 获得唯一的私网 IPv4。ADB 仅启动测试并读取设备地址，文件导出和恢复直接访问开发机的两个临时 HTTP 端口。脚本不修改防火墙。
 
@@ -508,6 +508,10 @@ SSH 终端确认检查覆盖 CR、LF、CRLF 与 Ctrl/Alt 组合、完整长文�
 订阅通过条件为一项 JUnit 正常结束且宿主输出 `PASS device subscription recovery`。核对系统选择器文件字节、重新输入来源、各一次导出和恢复、目标订阅及配置得到新标识、未激活且无更新时间、原活动配置保持不变。测试结束时删除通过字节核对的文件并关闭临时服务。该专项不覆盖生产登录、TLS、跨宿主身份迁移或真实下载。
 
 Guardian 使用 Windows 开发机，从仓库根目录执行 `dotnet build RelaxKonOS.Guardian.Agent`，然后按上述步骤使用 `-Kind guardian`。脚本启动两个独立 Agent 子进程，分别使用私有数据目录、命名管道和通信密钥，使用当前 Windows 账户的 SID 校验运行身份。仅源端预置一份已停用定义，不启动负载。目标端的恢复、列表回读走实际 HTTP 和 Agent，要求 JUnit 单项通过、宿主输出 `PASS device guardian recovery`，且恰好导出和恢复各一次，目标定义一致、开机启动关闭、没有 PID 和重启。测试会经局域网返回该账户的运行名称和测试路径。仅在可信测试网络和授权设备上执行。
+
+部署定义使用独立 Linux 测试宿主和本地缓存的 `busybox:1.37`，在该机运行 Server 测试的 `--deployment-device-review <镜像完整ID> <宿主私网IPv4> <设备私网IPv4>`。测试会创建、替换、回滚并删除临时容器，需具备 Docker 权限。工作负载端口仅监听回环。两个临时 HTTP 服务分别只允许平板向本轮应用导出和恢复各一次。
+
+由测试控制程序私下读取 Linux 进程输出中以 `READY ` 开头的一行，通过标准输入交给独立进程 `pwsh -NoProfile -File ./tools/Run-DeviceRecoveryReview.ps1 -Kind deployment -Device <序列号> -ServerAddress <宿主私网IPv4>`。该行含临时授权，不写入日志。只有 JUnit 单项通过且脚本正常输出 `DONE` 时，才将 `DONE` 送回 Linux 进程的标准输入。要求宿主报告 `PASS device deployment recovery` 并最终正常退出。核对原容器 ID、两份修订、活动修订、源端停止后健康响应、回滚和删除保护。该项不迁移 Docker 运行时、卷或密钥。
 
 设备测试使用 `tools/Run-Instrumentation.ps1` 运行已安装的测试 APK。脚本必须同时看到正数 JUnit 完成数量、`OK` 和正常 instrumentation 终态，且实际数量与 `-ExpectedTests` 一致；失败、崩溃、忽略/假设跳过、零用例或不完整输出均返回失败。ADB 退出码 0 本身不代表测试通过。脚本不安装或编译 APK，运行前须单独核对最终构建与安装版本。
 

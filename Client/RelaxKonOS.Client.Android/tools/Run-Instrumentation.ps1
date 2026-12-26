@@ -46,7 +46,8 @@ try {
     if ($RecoveryReview) {
         if (!$IsolatedReview -or $Classes -cnotin @(
             'app.relaxkonos.mobile.testing.DescriptorPickerReviewTest#proxyRequiresFreshSourceBeforeRestore',
-            'app.relaxkonos.mobile.testing.DescriptorPickerReviewTest#guardianRequiresSelectionAndStoppedReadback'
+            'app.relaxkonos.mobile.testing.DescriptorPickerReviewTest#guardianRequiresSelectionAndStoppedReadback',
+            'app.relaxkonos.mobile.testing.DescriptorPickerReviewTest#localDocumentRoundTripRequiresConfirmation'
         )) {
             throw 'Recovery endpoints require an isolated recovery picker test.'
         }

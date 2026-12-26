@@ -16,7 +16,7 @@ using RelaxKonOS.Server.Startup;
 
 internal static class DeploymentRuntimeLiveChecks
 {
-    public static async Task RunAsync(string imageId, string? desktopRunner = null, string? package = null)
+    public static async Task RunAsync(string imageId, string? desktopRunner = null, string? package = null, DeploymentDeviceReview? device = null)
     {
         if (!Regex.IsMatch(imageId, @"\Asha256:[0-9a-f]{64}\z"))
             throw new ArgumentException("Expected the immutable ID of a locally cached BusyBox image.", nameof(imageId));
@@ -73,12 +73,12 @@ internal static class DeploymentRuntimeLiveChecks
                 $"The fixture container {name} remains in Docker.");
         }
         Console.WriteLine("Live Application Deployments runtime create, HTTP readiness, stop and cleanup passed.");
-        using var deploymentDeadline = new CancellationTokenSource(TimeSpan.FromMinutes(2));
-        await VerifyHttpDeploymentAsync(engine, imageId, http, port, desktopRunner, package, deploymentDeadline.Token);
+        using var deploymentDeadline = new CancellationTokenSource(TimeSpan.FromMinutes(device == null ? 2 : 4));
+        await VerifyHttpDeploymentAsync(engine, imageId, http, port, desktopRunner, package, device, deploymentDeadline.Token);
     }
 
     private static async Task VerifyHttpDeploymentAsync(IDockerEngineService engine, string imageId, HttpClient workload,
-        int port, string? desktopRunner, string? package, CancellationToken ct)
+        int port, string? desktopRunner, string? package, DeploymentDeviceReview? device, CancellationToken ct)
     {
         const string cachedReference = "busybox:1.37";
         Require((await engine.InspectImageAsync(cachedReference, ct))?.Id == imageId,
@@ -98,6 +98,8 @@ internal static class DeploymentRuntimeLiveChecks
         var installedRoot = Environment.GetEnvironmentVariable("RK_TEST_DEPLOYMENTS_INSTALLED_ROOT");
         var coldImage = Environment.GetEnvironmentVariable("RK_TEST_DEPLOYMENTS_COLD_IMAGE");
         Require(!buildArchive || coldImage is null, "Archive build acceptance does not use cold image deployment mode.");
+        Require(device == null || (!buildArchive && !pullFromRegistry && coldImage == null && installedRoot == null),
+            "Tablet review requires the cached image and bundled execution assembly.");
         var imageReference = coldImage ?? cachedReference;
         HashSet<string>? priorImageIds = null;
         if (coldImage is not null)
@@ -142,7 +144,8 @@ internal static class DeploymentRuntimeLiveChecks
                 var builder = WebApplication.CreateBuilder(new WebApplicationOptions { ContentRootPath = hostRoot.FullName });
                 builder.Logging.ClearProviders();
                 builder.Logging.AddSimpleConsole().SetMinimumLevel(LogLevel.Warning);
-                builder.WebHost.UseUrls("http://127.0.0.1:0");
+                if (device == null) builder.WebHost.UseUrls("http://127.0.0.1:0");
+                else device.Configure(builder);
                 var userId = Guid.NewGuid();
                 var users = new InMemoryUserRepository();
                 users.Add(new() { Id = userId, Username = "fixture", Platform = RelaxKonOS.Protocol.Common.HostPlatformKind.Linux,
@@ -177,6 +180,7 @@ internal static class DeploymentRuntimeLiveChecks
                 builder.Services.AddSingleton<RelaxKonOS.Server.EventAlerts.IOperationalEventPublisher, CatalogUpdateEventPublisher>();
                 builder.Services.AddSingleton<IFileService>(_ => throw new NotSupportedException("No staged input is used."));
                 var instance = builder.Build();
+                device?.Restrict(instance, source: hostRoot == directory);
                 instance.UseAuthentication();
                 instance.UseAuthorization();
                 modules.MapEndpoints(instance, moduleContext);
@@ -187,7 +191,7 @@ internal static class DeploymentRuntimeLiveChecks
             await app.StartAsync(ct);
             try
             {
-                var address = app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.Single();
+                var address = app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.Single(url => new Uri(url).IsLoopback);
                 using var http = new HttpClient(new HttpClientHandler { UseProxy = false }) { BaseAddress = new Uri(address) };
                 http.DefaultRequestHeaders.Add("X-Test-Role", "controller");
                 var definition = new CreateApplicationRequest(marker, sourceKind, HealthCheckPath: healthPath, HostPort: port);
@@ -314,13 +318,13 @@ internal static class DeploymentRuntimeLiveChecks
                     var backup = await exported.Content.ReadFromJsonAsync<DeploymentDescriptorBackup>(RelaxKonOsJsonOptions.Default, ct);
                     Require(backup is not null && !System.Text.Encoding.UTF8.GetString(backup.Data).Contains(marker),
                         "Missing or plaintext descriptor.");
-                    await app.StopAsync(ct);
+                    if (device == null) await app.StopAsync(ct);
                     await VerifyWorkloadResponseAsync();
                     await using var fresh = NewHost(directory.CreateSubdirectory("fresh"));
                     await fresh.StartAsync(ct);
                     using var restoredHttp = new HttpClient(new HttpClientHandler { UseProxy = false })
                     {
-                        BaseAddress = new Uri(fresh.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.Single())
+                        BaseAddress = new Uri(fresh.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.Single(url => new Uri(url).IsLoopback))
                     };
                     restoredHttp.DefaultRequestHeaders.Add("X-Test-Role", "controller");
                     var restore = BackupRecoveryApiRoutes.RestoreDeployment(application.Id);
@@ -345,8 +349,16 @@ internal static class DeploymentRuntimeLiveChecks
                     await CheckRestoreAsync(payload with { Data = damaged }, HttpStatusCode.Conflict);
                     Require((await restoredHttp.GetAsync(ApplicationDeploymentApiRoutes.Application(application.Id), ct)).StatusCode == HttpStatusCode.NotFound,
                         "Failed restore created a catalog entry.");
-                    await CheckRestoreAsync(payload, HttpStatusCode.Created);
-                    await CheckRestoreAsync(payload, HttpStatusCode.Created);
+                    if (device == null)
+                    {
+                        await CheckRestoreAsync(payload, HttpStatusCode.Created);
+                        await CheckRestoreAsync(payload, HttpStatusCode.Created);
+                    }
+                    else
+                    {
+                        await device.TransferAsync(application.Id, app, fresh, ct);
+                        await app.StopAsync(ct);
+                    }
                     await CheckRestoreAsync(payload, HttpStatusCode.Conflict, "duplicate");
                     var recovered = await restoredHttp.GetFromJsonAsync<ApplicationDeploymentSnapshotDto>(
                         ApplicationDeploymentApiRoutes.Application(application.Id), RelaxKonOsJsonOptions.Default, ct);
@@ -355,7 +367,8 @@ internal static class DeploymentRuntimeLiveChecks
                         && recovered.Application.CurrentRevisionId == snapshot.Application.CurrentRevisionId && recovered.Operations.Count == 0,
                         "Recovery lost the running revision or fabricated operation history.");
                     await VerifyWorkloadResponseAsync();
-                    Console.WriteLine("PASS fresh catalog and user, encrypted descriptor, missing key, subject, integrity, confirmation, replay, collision and health.");
+                    if (device != null) Console.WriteLine("PASS device deployment recovery, same live container, two revisions, healthy after source stop.");
+                    else Console.WriteLine("PASS fresh catalog and user, encrypted descriptor, missing key, subject, integrity, confirmation, replay, collision and health.");
 
                     var shadow = canonical + "-external";
                     var duplicate = await engine.CreateContainerAsync(new(shadow, imageId, ["sleep", "120"],

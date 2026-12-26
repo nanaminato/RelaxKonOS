@@ -77,6 +77,11 @@ if (args is ["--logs-timeline-only"])
     await LogsTimelineChecks.RunAsync();
     return;
 }
+if (args is ["--deployment-device-review", var deviceImageId, var linuxAddress, var tabletAddress])
+{
+    await DeploymentRuntimeLiveChecks.RunAsync(deviceImageId, device: new(linuxAddress, tabletAddress));
+    return;
+}
 if (args is ["--deployment-runtime-live", var busyBoxImageId])
 {
     await DeploymentRuntimeLiveChecks.RunAsync(busyBoxImageId);
