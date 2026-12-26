@@ -6,9 +6,9 @@ using RelaxKonOS.ServerModule.Certificates.Contracts;
 namespace RelaxKonOS.Server.Certificate;
 
 /// <summary>Host-owned ports and account gate for the bundled ACME executor.</summary>
-internal sealed class AnvilAcmeService : IAcmeService, IAcmeRenewalInfoProvider
+internal sealed class AnvilAcmeService : IAcmeService, IAcmeRenewalInfoProvider, IDisposable
 {
-    private static readonly SocketsHttpHandler AccountTransport = new();
+    private readonly AcmeDirectoryTransport _transport;
     private readonly AcmeExecutionPorts _ports;
     private readonly ILogger _logger;
     private readonly AcmeExecution _execution;
@@ -22,13 +22,16 @@ internal sealed class AnvilAcmeService : IAcmeService, IAcmeRenewalInfoProvider
     {
         this._execution = execution;
         this._logger = logger;
+        _transport = new AcmeDirectoryTransport(options);
         _ports = new AcmeExecutionPorts(options.DirectoryUrl, options.StorageRoot, new SemaphoreSlim(1, 1), metadata.UpsertAcmeAccountAsync, webRoot.RequireVacant,
             (isDirect, token, value, ct) => Store(isDirect).PutAsync(token, value, ct),
             (isDirect, token, owned, ct) => owned is null ? Store(isDirect).RemoveAsync(token, ct) : webRoot.RemoveOwnedAsync(owned, ct),
-            AccountTransport, createHttpClient);
+            _transport, createHttpClient);
 
         IHttp01ChallengeStore Store(bool isDirect) => isDirect ? direct : webRoot;
     }
+
+    public void Dispose() => _transport.Dispose();
 
     public Task<CertificateMaterial> IssueAsync(AcmeAccountAccess access, Guid certificateId, IReadOnlyList<string> domains, CertificateChallengeType challengeType,
         CertificateKeyAlgorithm keyAlgorithm, string contactEmail, CancellationToken cancellationToken,

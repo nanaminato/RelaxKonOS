@@ -1,11 +1,16 @@
 using RelaxKonOS.ServerModule.Certificates.Contracts;
 using System.Runtime.Loader;
 using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Builder;
+using System.Net;
 
 internal static class AcmeExecutionChecks
 {
     internal static async Task RunAsync()
     {
+        await CheckPrivateDirectoryAsync();
         using (var accountKey = ECDsa.Create(ECCurve.NamedCurves.nistP256))
         {
             var fingerprint = Convert.ToHexString(SHA256.HashData(accountKey.ExportSubjectPublicKeyInfo()));
@@ -70,6 +75,57 @@ internal static class AcmeExecutionChecks
         TestAssert.Assert(!AssemblyLoadContext.Default.Assemblies.Any(assembly => assembly.GetName().Name is "Certify.ACME.Anvil" or "RelaxKonOS.ServerModule.Certificates"),
             "The SDK and its executor must never load into the default context.");
         Console.WriteLine("PASS ACME COLLECTIBLE: five generations collected with retained observations and failures");
+    }
+
+    private static async Task CheckPrivateDirectoryAsync()
+    {
+        using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        var request = new CertificateRequest("CN=ACME fixture CA", key, HashAlgorithmName.SHA256);
+        request.CertificateExtensions.Add(new X509BasicConstraintsExtension(true, false, 0, true));
+        var now = DateTimeOffset.UtcNow;
+        using var ca = request.CreateSelfSigned(now.AddHours(-1), now.AddHours(2));
+        using var serverKey = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        var tls = new CertificateRequest("CN=local", serverKey, HashAlgorithmName.SHA256);
+        var names = new SubjectAlternativeNameBuilder();
+        names.AddIpAddress(IPAddress.Loopback);
+        tls.CertificateExtensions.Add(names.Build());
+        using var leaf = tls.Create(ca, now.AddMinutes(-1), now.AddHours(1), RandomNumberGenerator.GetBytes(16));
+        using var pair = leaf.CopyWithPrivateKey(serverKey);
+        // Schannel needs a key container. The temporary key is deleted on disposal.
+        using var server = X509CertificateLoader.LoadPkcs12(pair.Export(X509ContentType.Pkcs12), null);
+        try
+        {
+            using var bad = AcmeDirectoryTransport.LoadRoot(Convert.ToBase64String(leaf.RawData));
+            throw new InvalidOperationException("ACME leaf accepted as a CA.");
+        }
+        catch (InvalidDataException) { }
+        var builder = WebApplication.CreateBuilder();
+        builder.WebHost.ConfigureKestrel(options => options.Listen(IPAddress.Loopback, 0, listen => listen.UseHttps(server)));
+        await using var app = builder.Build();
+        app.MapGet("/dir", () => "directory");
+        app.MapGet("/redirect", () => Microsoft.AspNetCore.Http.Results.Redirect("/dir"));
+        await app.StartAsync();
+        var origin = app.Urls.Single();
+        var options = new CertificateOptions { DirectoryUrl = origin + "/dir", DirectoryRootDer = Convert.ToBase64String(ca.RawData) };
+        using var trusted = new HttpClient(new AcmeDirectoryTransport(options));
+        TestAssert.Assert(await trusted.GetStringAsync(options.DirectoryUrl) == "directory", "Private ACME CA unavailable.");
+        using var redirect = await trusted.GetAsync(origin + "/redirect");
+        TestAssert.Assert(redirect.StatusCode == HttpStatusCode.Found, "ACME redirected.");
+        await Refused(trusted, options.DirectoryUrl.Replace("https:", "http:"), false);
+        options.DirectoryUrl = options.DirectoryUrl.Replace("127.0.0.1", "localhost");
+        await Refused(trusted, options.DirectoryUrl, false);
+        using var wrongHost = new HttpClient(new AcmeDirectoryTransport(options));
+        await Refused(wrongHost, options.DirectoryUrl, true);
+        using var system = new HttpClient(new AcmeDirectoryTransport(new()));
+        await Refused(system, origin + "/dir", true);
+        await app.StopAsync();
+
+        static async Task Refused(HttpClient client, string url, bool tls)
+        {
+            try { await client.GetStringAsync(url); throw new InvalidOperationException("Unsafe directory accepted."); }
+            catch (HttpRequestException e) when (tls ? e.HttpRequestError == HttpRequestError.SecureConnectionError :
+                e.Message.Contains("outside the private ACME directory origin")) { }
+        }
     }
 
     internal static async Task WaitForCollectionAsync(AcmeExecution gate, WeakReference code, CancellationToken ct)

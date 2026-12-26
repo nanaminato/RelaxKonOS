@@ -201,7 +201,7 @@ public sealed class AnvilAcmeExecutor(AcmeExecutionPorts ports, ILogger logger) 
 
             // With the existing account URI Anvil can sign POST-as-GET directly. Restrict
             // this transport to directory/nonce reads and the exact original order request.
-            using var handler = new OrderReadHandler(directory, identity.Order);
+            using var handler = new OrderReadHandler(directory, identity.Order, ports.AccountTransport);
             using var http = new HttpClient(handler, disposeHandler: false)
                 { Timeout = TimeSpan.FromSeconds(15), MaxResponseContentBufferSize = 1024 * 1024 };
             http.DefaultRequestHeaders.UserAgent.ParseAdd("RelaxKonOS/1.0");
@@ -240,8 +240,18 @@ public sealed class AnvilAcmeExecutor(AcmeExecutionPorts ports, ILogger logger) 
         target is { IsAbsoluteUri: true, Scheme: "https", UserInfo.Length: 0, Fragment.Length: 0, Query.Length: 0 }
         && string.Equals(directory.IdnHost, target.IdnHost, StringComparison.OrdinalIgnoreCase) && directory.Port == target.Port;
 
-    private sealed class OrderReadHandler(Uri directory, Uri order) : DelegatingHandler(new SocketsHttpHandler { AllowAutoRedirect = false })
+    private sealed class OrderReadHandler(Uri directory, Uri order, HttpMessageHandler transport) : HttpMessageHandler
     {
+        // Keep the original origin and POST-as-GET restrictions. Use the host's non-redirecting
+        // directory transport so recovery observes the same trust anchor as issuance.
+        private readonly HttpMessageInvoker _client = new(transport, disposeHandler: false);
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing) _client.Dispose();
+            base.Dispose(disposing);
+        }
+
         internal Uri? Certificate { get; set; }
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
@@ -257,7 +267,7 @@ public sealed class AnvilAcmeExecutor(AcmeExecutionPorts ports, ILogger logger) 
                 if (!envelope.RootElement.TryGetProperty("payload", out var payload) || payload.ValueKind != JsonValueKind.String
                     || payload.GetString() != "") throw new HttpRequestException("ACME order observation requires an empty JWS payload.");
             }
-            return await base.SendAsync(request, ct);
+            return await _client.SendAsync(request, ct);
         }
     }
 

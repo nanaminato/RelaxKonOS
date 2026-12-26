@@ -3,6 +3,7 @@ namespace RelaxKonOS.Server.Certificate;
 public sealed class CertificateOptions
 {
     public string DirectoryUrl { get; set; } = "https://acme-v02.api.letsencrypt.org/directory";
+    public string? DirectoryRootDer { get; set; }
     public string? StorageRoot { get; set; }
     public string? ChallengeRoot { get; set; }
     public int RenewalFallbackDays { get; set; } = 30;

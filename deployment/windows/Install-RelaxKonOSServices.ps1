@@ -129,6 +129,20 @@ function New-OfflineWorkerSettings([string] $Data, $HostSettings) {
                 -not $uri.IsWellFormedOriginalString()) { throw 'Invalid ACME directory URL.' }
             $settings.Certificate.DirectoryUrl = $url
         }
+        if ($policy.PSObject.Properties['DirectoryRootDer']) {
+            $encoded = $policy.DirectoryRootDer
+            if ($encoded -isnot [string] -or $encoded.Length -gt 32768) { throw 'Invalid ACME trust anchor.' }
+            $bytes = [Convert]::FromBase64String($encoded)
+            if ([Security.Cryptography.X509Certificates.X509Certificate2]::GetCertContentType($bytes) -ne 'Cert') {
+                throw 'Expected a public ACME CA certificate.'
+            }
+            $anchor = [Security.Cryptography.X509Certificates.X509Certificate2]::new($bytes)
+            try {
+                if (-not $anchor.Extensions['2.5.29.19'].CertificateAuthority -or
+                    [Convert]::ToBase64String($anchor.RawData) -cne $encoded) { throw 'Invalid ACME CA certificate.' }
+                $settings.Certificate.DirectoryRootDer = $encoded
+            } finally { $anchor.Dispose() }
+        }
         foreach ($key in @('RenewalFallbackDays','RenewalRetryMaxAttempts','RenewalRetryBaseDelayMinutes','VersionRetentionCount')) {
             if ($policy.PSObject.Properties[$key]) {
                 $number = $policy.$key

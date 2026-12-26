@@ -109,6 +109,9 @@ foreach ($bad in @($null, '', 'http://ca.test/', 'https://user@ca.test/', 'https
     Reject { New-OfflineWorkerSettings 'C:\Data\server' $policy } 'Unsafe CA accepted.'
 }
 $policy.Certificate.DirectoryUrl = $copied.DirectoryUrl
+$policy.Certificate | Add-Member NoteProperty DirectoryRootDer 'not-a-certificate'
+Reject { New-OfflineWorkerSettings 'C:\Data\server' $policy } 'Invalid CA certificate accepted.'
+$policy.Certificate.PSObject.Properties.Remove('DirectoryRootDer')
 $policy.Certificate.RenewalFallbackDays = $false
 Reject { New-OfflineWorkerSettings 'C:\Data\server' $policy } 'Invalid renewal schedule accepted.'
 $policy.Certificate.RenewalFallbackDays = 10

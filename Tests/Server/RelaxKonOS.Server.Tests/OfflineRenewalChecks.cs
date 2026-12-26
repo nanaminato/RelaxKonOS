@@ -50,6 +50,7 @@ internal static class OfflineRenewalChecks
                 valid.Replace("https://", "https://user@"),
                 valid.Replace("/dir", "/dir?token=secret"),
                 valid.Replace("RenewalFallbackDays", "Secret"),
+                valid.Replace("RenewalFallbackDays", "DirectoryRootDer"),
                 valid.Replace("Days\":7", "Days\":0")
             })
             {

@@ -35,10 +35,17 @@ internal sealed class WindowsRenewalService(ILogger<WindowsRenewalService> logge
             directory.Query.Length != 0 || directory.Fragment.Length != 0 || !directory.IsWellFormedOriginalString() ||
             config.AsEnumerable().Any(pair => pair.Value != null && !Allowed(pair.Key, pair.Value))) return false;
 
+        if (config["Certificate:DirectoryRootDer"] is { } encoded)
+        {
+            try { using var anchor = Certificate.AcmeDirectoryTransport.LoadRoot(encoded); }
+            catch (Exception error) when (error is InvalidDataException or FormatException or
+                System.Security.Cryptography.CryptographicException) { return false; }
+        }
+
         static bool Allowed(string key, string value) => key switch
         {
             "Server:Mode" or "Storage:Provider" or "Storage:DatabasePath" or "Certificate:DirectoryUrl" or
-            "Certificate:StorageRoot" or "PrivilegedHelper:UserExecutionBackend" or "ModuleManagement:Authority" or
+            "Certificate:DirectoryRootDer" or "Certificate:StorageRoot" or "PrivilegedHelper:UserExecutionBackend" or "ModuleManagement:Authority" or
             "ModuleManagement:Mode" => true,
             "Certificate:ChallengeRoot" => Path.IsPathFullyQualified(value) &&
                 !value.StartsWith(@"\\", StringComparison.Ordinal) &&
