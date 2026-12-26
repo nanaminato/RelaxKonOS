@@ -69,3 +69,11 @@ The command checks the sole pending writer, original intent, inactive profile, o
 Exit 64 indicates invalid arguments. Exit 78 covers an active grant or failed module checks. Exit 75 covers busy ownership, mismatched or closed operations and inconclusive evidence. If the draft changed, a staged file remains, replacement never happened or abandonment started, preserve all evidence for manual review. Do not remove staged files or edit markers to force settlement. Restore the previous service policy after checking.
 
 The scheduled writer rechecks the grant and the subscription and profile records after validation, while holding the publication gate. It also verifies the prior draft and the operation marker and digest on the staged candidate before reserving the write. A withdrawal observed there fails the fetch without replacing the draft. Withdrawing the grant does not cancel an already admitted write.
+
+## Scheduled draft refresh on Windows system installations
+
+From build 161 with bundled Proxy and SQLite, Core and RelaxKonOSSubscriptionRefresh share UTC hourly claims. The LocalService worker checks after one minute and every 15 minutes thereafter. It requires exclusive ownership while Core is offline. Only explicitly authorized direct subscriptions and inactive drafts qualify. Personal installations omit the service.
+
+Administrators can set SubscriptionRefresh as REG_SZ under 64-bit `HKLM\SOFTWARE\Policies\RelaxKonOS`. Use a JSON array of up to four distinct nonzero subscription UUIDs, at most 4096 UTF-8 bytes. Never include URLs or tokens. Only Administrators, SYSTEM and TrustedInstaller may own or write the key. Grant Core and the worker read access. Restored subscriptions require new grants. To revoke, remove the value, wait for admitted writes and verify receipts. Even an empty array blocks uninstall until the value is removed.
+
+For offline reconciliation, revoke first and stop both services. Run the commands above with the original IDs from the installed RelaxKonOS.Server.exe as an elevated administrator. Verify the result before restoring service policy.

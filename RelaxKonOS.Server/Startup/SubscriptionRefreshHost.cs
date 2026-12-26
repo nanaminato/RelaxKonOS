@@ -18,7 +18,7 @@ internal sealed class SubscriptionRefreshWorker(IServiceProvider root,
 {
     protected override async Task ExecuteAsync(CancellationToken ct)
     {
-        if (!OperatingSystem.IsLinux() || !environment.IsProduction() || mode.Mode != ServerMode.System ||
+        if ((!OperatingSystem.IsLinux() && !OperatingSystem.IsWindows()) || !environment.IsProduction() || mode.Mode != ServerMode.System ||
             !mode.Supports(ServerHostFeature.PrivilegedOperations)) return;
         using var timer = new PeriodicTimer(TimeSpan.FromMinutes(15));
         do
@@ -42,7 +42,18 @@ internal static class SubscriptionRefreshHost
     // have been disposed. Do not start Kestrel, lifecycle workers or a controller.
     internal static async Task<int> RunAsync(string[] args)
     {
-        if (!OperatingSystem.IsLinux()) return 64;
+        if (OperatingSystem.IsLinux()) return await RunPassAsync(args, null, default);
+        if (!OperatingSystem.IsWindows() ||
+            args is not ["subscription-reconcile-fetch" or "subscription-reconcile-draft", _, _]) return 64;
+        using var identity = System.Security.Principal.WindowsIdentity.GetCurrent();
+        if (!new System.Security.Principal.WindowsPrincipal(identity).IsInRole(
+            System.Security.Principal.WindowsBuiltInRole.Administrator)) return 64;
+        return await RunPassAsync(args, AppContext.BaseDirectory, default);
+    }
+
+    internal static async Task<int> RunPassAsync(string[] args, string? serviceRoot, CancellationToken stopping)
+    {
+        stopping.ThrowIfCancellationRequested();
         var subscription = Guid.Empty;
         var operation = Guid.Empty;
         if (args is not ["subscription-refresh-once"] &&
@@ -50,10 +61,22 @@ internal static class SubscriptionRefreshHost
              !Guid.TryParseExact(taskId, "D", out subscription) || subscription == Guid.Empty ||
              !Guid.TryParseExact(opId, "D", out operation) || operation == Guid.Empty)) return 64;
         var reconcile = subscription != Guid.Empty;
-        var builder = WebApplication.CreateBuilder();
-        builder.Configuration.AddJsonFile("appsettings.host.json", optional: true, reloadOnChange: false);
+        var builder = WebApplication.CreateBuilder(new WebApplicationOptions
+        {
+            ContentRootPath = serviceRoot, Args = [], EnvironmentName = serviceRoot == null ? null : Environments.Production
+        });
         var config = builder.Configuration;
+        using var lifetime = (IDisposable)config;
         var root = builder.Environment.ContentRootPath;
+        if (serviceRoot == null)
+            config.AddJsonFile("appsettings.host.json", optional: true, reloadOnChange: false);
+        else
+        {
+            config.Sources.Clear();
+            builder.Logging.ClearProviders();
+            config.AddJsonFile("appsettings.subscription.json", optional: false, reloadOnChange: false);
+            if (!WindowsSubscriptionService.ValidConfiguration(root, config)) return 64;
+        }
         var mode = new ServerModeResolver(config, UserExecutionBackendResolver.Resolve(config, builder.Environment));
         if (!builder.Environment.IsProduction() || mode.Mode != ServerMode.System ||
             !mode.Supports(ServerHostFeature.PrivilegedOperations) || config["Storage:Provider"] != "sqlite") return 64;
@@ -125,7 +148,8 @@ internal static class SubscriptionRefreshHost
                 { StrictDirectOnly = true });
             services.AddScoped<SubscriptionDraftExecutor>();
             await using var app = builder.Build();
-            using var limit = new CancellationTokenSource(TimeSpan.FromMinutes(5));
+            using var limit = CancellationTokenSource.CreateLinkedTokenSource(stopping);
+            limit.CancelAfter(TimeSpan.FromMinutes(5));
             return await SubscriptionSchedule.RunAsync(app.Services, ids, true, limit.Token) ? 0 : 75;
         }
         catch (InvalidDataException) { return 78; }

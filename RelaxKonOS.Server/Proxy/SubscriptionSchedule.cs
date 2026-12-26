@@ -80,6 +80,7 @@ internal static class SubscriptionSchedule
 
     internal static Guid[] Read()
     {
+        if (OperatingSystem.IsWindows()) return WindowsSubscriptionGrants.Read();
         if (!OperatingSystem.IsLinux()) return [];
         const uint fields = 0x31f | 0x80;
         foreach (var path in new[] { "/etc", "/etc/relaxkonos" })

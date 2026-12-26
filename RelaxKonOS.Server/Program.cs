@@ -17,6 +17,10 @@ switch (args)
         return;
     case ["tailscale-recovery-console", var peer]:
         Environment.ExitCode = await RelaxKonOS.Server.Tailscale.TailscaleRecoveryConsole.RunAsync(peer); return;
+    case ["subscription-refresh-worker"]:
+        Environment.ExitCode = await WindowsSubscriptionService.RunAsync(); return;
+    case ["subscription-refresh-worker", ..]:
+        Environment.ExitCode = 64; return;
     case ["subscription-refresh-once", ..]:
     case ["subscription-reconcile-fetch", ..]:
     case ["subscription-reconcile-draft", ..]:

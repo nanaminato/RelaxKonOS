@@ -12,6 +12,39 @@ using RelaxKonOS.Server.Stateless;
 
 internal static class SubscriptionRecoveryChecks
 {
+    [System.Runtime.Versioning.SupportedOSPlatform("windows")]
+    private static void WindowsPolicy(string root)
+    {
+        static bool Trusted(string sddl)
+        {
+            var acl = new System.Security.AccessControl.RegistrySecurity();
+            acl.SetSecurityDescriptorSddlForm(sddl);
+            return WindowsSubscriptionGrants.Trusted(acl);
+        }
+        Check(Trusted("O:BAD:P(A;;KA;;;BA)(A;;KA;;;SY)(A;;KR;;;LS)"), "administrator policy with reader");
+        Check(!Trusted("O:LSD:P(A;;KA;;;BA)"), "untrusted policy owner");
+        Check(!Trusted("O:SYD:P(A;;KA;;;SY)(A;;KW;;;BU)"), "user-writable policy");
+        Check(!Trusted("O:BAD:P(A;;KA;;;BA)(A;;WD;;;LS)"), "reader may change policy ACL");
+
+        var config = new Microsoft.Extensions.Configuration.ConfigurationManager();
+        using var lifetime = (IDisposable)config;
+        config["Server:Mode"] = "system";
+        config["Storage:Provider"] = "sqlite";
+        config["Storage:DatabasePath"] = Path.Combine(Directory.CreateDirectory(Path.Combine(root, "data")).FullName, "relaxkonos.db");
+        config["PrivilegedHelper:UserExecutionBackend"] = "disabled";
+        config["Modules:proxy:Enabled"] = "true";
+        Check(WindowsSubscriptionService.ValidConfiguration(root, config), "dedicated worker settings");
+        foreach (var (name, value) in new[] { ("Server:Mode", "user"), ("Storage:DatabasePath", Path.Combine(root, "other.db")),
+            ("Modules:proxy:Enabled", "1"), ("PrivilegedHelper:SharedSecret", "secret"), ("Jwt:Secret", "secret"),
+            ("GuardianAgent:SharedSecret", "secret"), ("Other:Password", "secret") })
+        {
+            var original = config[name];
+            config[name] = value;
+            Check(!WindowsSubscriptionService.ValidConfiguration(root, config), "unexpected worker setting " + name);
+            config[name] = original;
+        }
+    }
+
     internal static Task RunAsync() => RunAsync(null, null);
 
     internal static Task RunDeviceAsync(string server, string device)
@@ -58,6 +91,8 @@ internal static class SubscriptionRecoveryChecks
         const string renewed = "https://feed.example.test/new?token=secret-renewed";
         try
         {
+            Check(await WindowsSubscriptionService.RunAsync() == 64, "interactive Windows worker refused");
+            if (OperatingSystem.IsWindows()) WindowsPolicy(root.FullName);
             await File.WriteAllBytesAsync(keyFile, key);
             if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(keyFile, UnixFileMode.UserRead | UnixFileMode.UserWrite);
             ProxySubscriptionBackup backup;
@@ -234,9 +269,10 @@ internal static class SubscriptionRecoveryChecks
         {
             BaseAddress = new Uri(app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.Single())
         };
-        static void Check(bool ok, string message)
-        {
-            if (!ok) throw new InvalidOperationException("Subscription recovery: " + message);
-        }
+    }
+
+    private static void Check(bool ok, string message)
+    {
+        if (!ok) throw new InvalidOperationException("Subscription recovery: " + message);
     }
 }
