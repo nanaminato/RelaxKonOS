@@ -21,7 +21,7 @@ internal sealed record ModulePackageOperationDocument(int SchemaVersion, ModuleP
 /// <summary>Tracks install/rollback intents until the next Server startup can verify the installed fact.</summary>
 internal static class ModulePackageOperationStore
 {
-    private const int Limit = 1024 * 1024;
+    internal const int Limit = 1024 * 1024;
     private const int Maximum = 1000;
     internal const string LedgerName = "package-operations.json";
     internal static string PathFor(string contentRoot) =>
@@ -33,12 +33,25 @@ internal static class ModulePackageOperationStore
         return File.Exists(path) ? ReadFile(path) : [];
     }
 
-    internal static IReadOnlyList<ModulePackageOperation> ReadFile(string path)
+    private static IReadOnlyList<ModulePackageOperation> ReadFile(string path)
     {
         var info = new FileInfo(path);
         if (info.Length is <= 0 or > Limit) throw Invalid();
+        return Parse(File.ReadAllBytes(path));
+    }
+
+    private static readonly JsonSerializerOptions LedgerJson = new(RelaxKonOsJsonOptions.Default)
+    {
+        AllowDuplicateProperties = false,
+        PropertyNameCaseInsensitive = false,
+        UnmappedMemberHandling = System.Text.Json.Serialization.JsonUnmappedMemberHandling.Disallow
+    };
+
+    internal static IReadOnlyList<ModulePackageOperation> Parse(ReadOnlySpan<byte> bytes)
+    {
+        if (bytes.Length is <= 0 or > Limit) throw Invalid();
         ModulePackageOperationDocument? document;
-        try { document = JsonSerializer.Deserialize<ModulePackageOperationDocument>(File.ReadAllBytes(path), RelaxKonOsJsonOptions.Default); }
+        try { document = JsonSerializer.Deserialize<ModulePackageOperationDocument>(bytes, LedgerJson); }
         catch (JsonException) { throw Invalid(); }
         if (document is null || document.SchemaVersion != 1 || document.Operations is not { Length: <= Maximum }
             || document.Operations.Any(operation => operation is null)

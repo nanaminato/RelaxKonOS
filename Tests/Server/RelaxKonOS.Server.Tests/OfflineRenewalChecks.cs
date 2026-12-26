@@ -42,6 +42,34 @@ internal static class OfflineRenewalChecks
             Configure(db, enabled: false);
             TestAssert.Assert(await Scan() == 0 && !File.Exists(schedule), "Disabled renewal still ran.");
             Configure(db);
+            var marker = ModulePackageStartupGuard.PathFor(root);
+            File.WriteAllText(marker, "pending");
+            TestAssert.Assert(await Scan() == 78 && File.ReadAllText(marker) == "pending", "Startup intent ignored.");
+            File.Delete(marker);
+            var ledger = ModulePackageOperationStore.PathFor(root);
+            foreach (var bad in new[] { "{", """{"schemaVersion":1,"operations":[null],"operations":[]}""",
+                """{"schemaVersion":1,"Operations":[null],"operations":[]}""" })
+            {
+                File.WriteAllText(ledger, bad);
+                TestAssert.Assert(await Scan() == 78 && File.ReadAllText(ledger) == bad, "Ambiguous ledger accepted.");
+            }
+            var now = DateTimeOffset.UtcNow;
+            foreach (var status in new[] { "Applying", "AwaitingRestart", "Failed" })
+            {
+                var operation = new ModulePackageOperation(Guid.NewGuid(), "install", "example", "1.0.0",
+                    "release", new string('a', 64), null, status, null, now, now, null);
+                var bytes = JsonSerializer.SerializeToUtf8Bytes(new ModulePackageOperationDocument(1, [operation]),
+                    RelaxKonOS.Protocol.Common.RelaxKonOsJsonOptions.Default);
+                File.WriteAllBytes(ledger, bytes);
+                TestAssert.Assert(ModulePackageOperationStore.Read(root).Single().State == status, "Bad fixture.");
+                if (status != "Failed")
+                    TestAssert.Assert(await Scan() == 78 && bytes.SequenceEqual(File.ReadAllBytes(ledger)),
+                        "Unfinished package operation admitted or changed.");
+            }
+            var original = File.ReadAllText(modulePath);
+            File.WriteAllText(modulePath, original.Insert(original.IndexOf('{') + 1, "\"operations\":[], "));
+            TestAssert.Assert(await Scan() == 78 && !File.Exists(schedule), "Duplicate state allowed work.");
+            File.WriteAllBytes(modulePath, before);
             using var cancelled = new CancellationTokenSource();
             cancelled.Cancel();
             try { await Scan(cancelled.Token); throw new Exception("Cancellation ignored."); }

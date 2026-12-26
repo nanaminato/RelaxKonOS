@@ -65,9 +65,39 @@ internal class PinnedDirectoryReader
     // writing. This only observes file identity and does not lock its contents.
     internal string IdentifySharedFile(string path)
     {
-        using var opened = Authorized(path, false,
-            leaf => CreateFileW(leaf, 0x80, 7, 0, 3, 0x00200000, 0));
+        using var opened = OpenShared(path);
         return opened.Stamp;
+    }
+
+    private Opened OpenShared(string path) => Authorized(path, false,
+        leaf => CreateFileW(leaf, 0x80, 7, 0, 3, 0x00200000, 0));
+
+    // A path comparison alone cannot prove that the exclusive handle locked this file.
+    internal void VerifySharedFile(string path, SafeFileHandle held, string expectedStamp)
+    {
+        using var opened = OpenShared(path);
+        if (opened.Stamp != expectedStamp) throw new IOException("Lock path changed.");
+        if (OperatingSystem.IsWindows())
+        {
+            if (!GetFileInformationByHandle(held, out var info) || info.Links != 1 ||
+                opened.Identity != WindowsIdentity(info)) throw new IOException("Lock identity changed.");
+        }
+        else if (statx(held, "", 0x1000, 0x1105, out var stat) != 0 || (stat.Mask & 0x1105) != 0x1105 ||
+            stat.Links != 1 || opened.Identity != LinuxIdentity(stat)) throw new IOException("Lock identity changed.");
+    }
+
+    private static string WindowsIdentity(WinInfo info) => $"win:{info.Volume:x8}:{info.High:x8}{info.Low:x8}";
+    private static string LinuxIdentity(Stat info) => $"linux:{info.Major:x8}:{info.Minor:x8}:{info.Inode:x16}:{info.Mount:x16}";
+
+    internal PinnedFile ReadPinned(string path, int remainingBytes)
+    {
+        using var opened = Authorized(path, false);
+        using var file = new FileStream(opened.Handle, FileAccess.Read);
+        if (file.Length > remainingBytes) throw new IOException("Configuration budget exceeded.");
+        var content = new byte[(int)file.Length];
+        file.ReadExactly(content);
+        if (file.Length != content.Length) throw new IOException("Configuration changed.");
+        return new(opened.Identity, opened.Stamp, content);
     }
 
     internal async ValueTask<PinnedFile> ReadPinnedAsync(string path, int remainingBytes, CancellationToken ct)
@@ -128,7 +158,7 @@ internal class PinnedDirectoryReader
                     if (length == 0 || length >= actual.Capacity ||
                         !string.Equals(actual.ToString(), @"\\?\" + cursor, StringComparison.OrdinalIgnoreCase))
                         throw new IOException("Unexpected configuration alias.");
-                    result.Identity = $"win:{info.Volume:x8}:{info.High:x8}{info.Low:x8}";
+                    result.Identity = WindowsIdentity(info);
                 }
                 else
                 {
@@ -140,7 +170,7 @@ internal class PinnedDirectoryReader
                         || !folder && info.Links != 1 || mount != null && mount != info.Mount)
                         throw new IOException("Unverified configuration entry.");
                     if (cursor == root) mount = info.Mount;
-                    result.Identity = $"linux:{info.Major:x8}:{info.Minor:x8}:{info.Inode:x16}:{info.Mount:x16}";
+                    result.Identity = LinuxIdentity(info);
                 }
                 result.Stamp = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(result.Stamp + result.Identity)));
                 if (cursor == root)

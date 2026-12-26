@@ -29,7 +29,7 @@ internal sealed partial class ModuleManagementStore : IDisposable
     private readonly object _gate = new();
     private readonly string _path;
     private readonly string _contentRoot;
-    private readonly FileStream _hostLock;
+    private readonly IDisposable _hostLock;
     private readonly bool _preserveUnixOwner;
     private Document _document;
     private string _fileHash;
@@ -416,42 +416,19 @@ internal sealed partial class ModuleManagementStore : IDisposable
             Commit(_document with { Operations = operations });
         }
     }
-    internal static FileStream? AcquireOfflineOwnership(string root)
-    {
-        var path = Path.Combine(root, "data", "module-management", "host.lock");
-        if (!File.Exists(path) || (File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0)
-            throw new InvalidDataException("Missing managed host lock.");
-        try { return new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None); }
-        catch (IOException e) when (e.HResult == 11 || (e.HResult & 0xffff) == 32) { return null; }
-    }
-
-    // The offline owner must already hold the existing host.lock. It never initializes or
-    // reconciles module state, replaces a package or resolves an unfinished management plan.
-    internal static bool AllowsOfflineExecution(IConfiguration configuration, string root, string moduleId)
-    {
-        var path = Path.Combine(root, "data", "module-management", "state.json");
-        if (!File.Exists(path) || File.Exists(ModulePackageStartupGuard.PathFor(root))
-            || (configuration["ModuleManagement:Mode"] ?? "normal") != "normal") return false;
-        var state = ReadDocument(path);
-        if (!state.EnabledIds.Contains(moduleId, StringComparer.Ordinal)
-            || state.Operations.Any(op => op.State is ServerModuleOperationState.Prepared or ServerModuleOperationState.Applying
-                or ServerModuleOperationState.Verifying or ServerModuleOperationState.RecoveryRequired)) return false;
-        return (configuration["ModuleManagement:Authority"] ?? "deployment") switch
-        {
-            "managed" => !configuration.GetSection("Modules").GetChildren().Any(),
-            "deployment" => ServerModules.Create(configuration).EnabledIds.Contains(moduleId),
-            _ => false,
-        };
-    }
 
     private Document Read() => ReadDocument(_path);
-    private static Document ReadDocument(string path) => ReadDocument(path, out _);
-    private static Document ReadDocument(string path, out string contents)
+    private static Document ReadDocument(string path)
     {
-        if (new FileInfo(path).Length > 32 * 1024 * 1024) throw new InvalidDataException("Module management state exceeds capacity.");
-        contents = File.ReadAllText(path);
+        if (new FileInfo(path).Length > StateCapacity) throw new InvalidDataException("Module management state exceeds capacity.");
+        return ParseDocument(File.ReadAllText(path));
+    }
+
+    private const int StateCapacity = 32 * 1024 * 1024;
+    private static Document ParseDocument(string contents)
+    {
         var result = JsonSerializer.Deserialize<Document>(contents, new JsonSerializerOptions(RelaxKonOsJsonOptions.Default)
-        { PropertyNameCaseInsensitive = false, UnmappedMemberHandling = System.Text.Json.Serialization.JsonUnmappedMemberHandling.Disallow });
+        { AllowDuplicateProperties = false, PropertyNameCaseInsensitive = false, UnmappedMemberHandling = System.Text.Json.Serialization.JsonUnmappedMemberHandling.Disallow });
         if (result is null || !Guid.TryParse(result.ServiceId, out _) || string.IsNullOrWhiteSpace(result.Revision)
             || result.EnabledIds is null || result.EnabledIds.Length > 128 || result.EnabledIds.Any(string.IsNullOrWhiteSpace)
             || result.EnabledIds.Distinct(StringComparer.Ordinal).Count() != result.EnabledIds.Length
@@ -484,7 +461,7 @@ internal sealed partial class ModuleManagementStore : IDisposable
             {
                 if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(temporary, UnixFileMode.UserRead | UnixFileMode.UserWrite);
                 JsonSerializer.Serialize(stream, next, RelaxKonOsJsonOptions.Default);
-                if (stream.Length > 32 * 1024 * 1024) throw new ModuleManagementException("module-history-capacity", 503);
+                if (stream.Length > StateCapacity) throw new ModuleManagementException("module-history-capacity", 503);
                 stream.Flush(true);
             }
             if (_preserveUnixOwner) PreserveUnixOwner(temporary, _path);

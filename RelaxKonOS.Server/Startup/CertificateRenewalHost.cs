@@ -19,7 +19,7 @@ internal static class CertificateRenewalHost
     internal static async Task<int> RunPassAsync(string root, bool dedicatedService, CancellationToken stopping)
     {
         stopping.ThrowIfCancellationRequested();
-        FileStream? ownership;
+        ModuleManagementStore.OfflineOwnership? ownership;
         try { ownership = ModuleManagementStore.AcquireOfflineOwnership(root); }
         catch (InvalidDataException) { return 78; }
         using var exclusive = ownership;
@@ -47,7 +47,7 @@ internal static class CertificateRenewalHost
         var mode = new ServerModeResolver(config, UserExecutionBackendResolver.Resolve(config, builder.Environment));
         if (!builder.Environment.IsProduction() || mode.Mode != ServerMode.System || !mode.Supports(ServerHostFeature.Certificates)
             || config["Storage:Provider"] != "sqlite") return 64;
-        if (!ModuleManagementStore.AllowsOfflineExecution(config, root, ServerModules.CertificatesId))
+        if (!ownership.AllowsExecution(config, ServerModules.CertificatesId))
         {
             Console.WriteLine("certificate.renewal_not_enabled");
             return 0;

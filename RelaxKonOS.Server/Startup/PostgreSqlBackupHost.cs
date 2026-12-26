@@ -29,7 +29,7 @@ internal static class PostgreSqlBackupHost
         if (!builder.Environment.IsProduction() || mode.Mode != ServerMode.System ||
             !mode.Supports(ServerHostFeature.PrivilegedOperations) || config["Storage:Provider"] != "sqlite") return 64;
 
-        FileStream? ownership;
+        ModuleManagementStore.OfflineOwnership? ownership;
         try { ownership = ModuleManagementStore.AcquireOfflineOwnership(root); }
         catch (InvalidDataException) { return 78; }
         using var exclusive = ownership;
@@ -38,7 +38,7 @@ internal static class PostgreSqlBackupHost
             Console.WriteLine("database.backup_owner_busy");
             return 0;
         }
-        if (!ModuleManagementStore.AllowsOfflineExecution(config, root, ServerModules.DatabaseId))
+        if (!ownership.AllowsExecution(config, ServerModules.DatabaseId))
         {
             Console.WriteLine("database.backup_not_enabled");
             return 0;

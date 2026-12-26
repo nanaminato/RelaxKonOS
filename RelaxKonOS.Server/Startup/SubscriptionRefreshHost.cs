@@ -72,7 +72,7 @@ internal static class SubscriptionRefreshHost
                 Console.WriteLine("proxy.subscription_schedule_owner_busy");
                 return reconcile ? 75 : 0;
             }
-            if (!ModuleManagementStore.AllowsOfflineExecution(config, root, ServerModules.ProxyId) ||
+            if (!ownership.AllowsExecution(config, ServerModules.ProxyId) ||
                 InstalledModuleCatalog.Load(root).Any(module => module.Id == ServerModules.ProxyId) ||
                 ServerModules.CreateManaged(new HashSet<string> { ServerModules.ProxyId }).FindMissingExecutionPackage() != null)
                 return 78;

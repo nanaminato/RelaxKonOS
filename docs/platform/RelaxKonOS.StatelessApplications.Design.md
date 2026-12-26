@@ -142,6 +142,8 @@ sequenceDiagram
 
 ### 4.1 持续任务交接与单执行者去重
 
+停服续期、证书密钥命令、PostgreSQL 备份和订阅刷新共用模块准入检查。执行者只打开既有的独占主机锁，在锁内核对文件身份并读取模块策略与包操作。启动标记（含悬空链接）、未终结的模块或包操作、重复字段及多重硬链接均阻止执行。组件卸载预检可在 Core 持锁时只读检查，执行前重新独占并核对。安装器的 data 链接允许解析一跳。这些检查依赖安装目录权限与写入者遵守主机锁，不提供多个文件间的原子快照。
+
 `ContinuousTaskHandoffCoordinator` 的协议与测试覆盖 7 类持续任务域：`CertificateRenewal`、`DatabaseBackup`、`SubscriptionUpdate`、`ProxyCredentialExpiry`、`GuardianWorkload`、`GuardianScript`、`EventAlertWatch`。
 
 生产启动未注册 ITaskHandoffHost，也没有映射 MapContinuousExecution。下图描述的是通用协调器的测试路径。现有交接由各领域分别实现。证书续期、数据库备份、订阅更新使用宿主排他锁，凭据到期与 Guardian 由独立服务承担。Guardian 停服事件由 Core 接回后合并。

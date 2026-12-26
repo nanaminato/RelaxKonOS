@@ -41,7 +41,7 @@ internal static class CertificateKeyCommand
 
             using var ownership = ModuleManagementStore.AcquireOfflineOwnership(root);
             if (ownership is null) return 75;
-            if (!ModuleManagementStore.AllowsOfflineExecution(config, root, ServerModules.CertificatesId) ||
+            if (!ownership.AllowsExecution(config, ServerModules.CertificatesId) ||
                 InstalledModuleCatalog.Load(root).Any(module => module.Id == ServerModules.CertificatesId) ||
                 !File.Exists(Path.Combine(root, "data", "certificate-operations.json")) ||
                 !await CertificateOperationStore.CanRunOfflineAsync(builder.Environment, config))
