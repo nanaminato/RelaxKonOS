@@ -54,20 +54,63 @@ if ((Sql 'SELECT COUNT(*) FROM proxy_subscriptions') -ne 0 -or
     ((Sql "SELECT COUNT(*) FROM sqlite_master WHERE name='p4_task_claims'") -and (Sql 'SELECT COUNT(*) FROM p4_task_claims'))) {
     throw 'Existing job data.'
 }
-$ids = 1..3 | ForEach-Object { [guid]::NewGuid().ToString('D').ToUpperInvariant() }
-$ops = 1..3 | ForEach-Object { [guid]::NewGuid().ToString('D').ToUpperInvariant() }
+$ids = 1..5 | ForEach-Object { [guid]::NewGuid().ToString('D').ToUpperInvariant() }
+$ops = 1..5 | ForEach-Object { [guid]::NewGuid().ToString('D').ToUpperInvariant() }
 $slot = [long]([Math]::Floor([DateTimeOffset]::UtcNow.ToUnixTimeSeconds() / 3600) * 3600)
 function Claim([int]$i) {
     Sql "SELECT State FROM p4_task_claims WHERE TaskId='$($ids[$i])' AND OperationId='$($ops[$i])' AND SlotUtc=$slot"
 }
-function Wait-Closed([int]$i, [int]$seconds) {
+function Wait-Closed([int]$i, [int]$seconds, [string]$state = 'Failed') {
     $until = [datetime]::UtcNow.AddSeconds($seconds)
-    while ((Claim $i) -cne 'Failed') {
+    while ((Claim $i) -cne $state) {
         if ([datetime]::UtcNow -ge $until) { throw "Original slot $i not closed" }
         Start-Sleep -Seconds 2
     }
 }
-$grant = ConvertTo-Json -Compress -InputObject @($ids[0])
+# Two inactive drafts simulate a crash after atomic replacement but before receipt.
+# The non-decryptable placeholder proves recovery can avoid the source URL.
+$profiles = "$data\Proxy\config\profiles"
+foreach ($dir in "$data\Proxy","$data\Proxy\config",$profiles) {
+    if ([IO.File]::GetAttributes($dir) -band [IO.FileAttributes]::ReparsePoint) { throw 'Unexpected link.' }
+}
+if ((Get-ChildItem -LiteralPath $profiles -Force) -or (Sql 'SELECT COUNT(*) FROM proxy_profiles')) {
+    throw 'Existing profile data.'
+}
+$drafts = @{}
+function Add-Draft([int]$i) {
+    $profile = [guid]::NewGuid()
+    $op = $ops[$i].ToLowerInvariant()
+    $task = $ids[$i].ToLowerInvariant()
+    $retrieved = [DateTimeOffset]::UtcNow.ToString('O')
+    $path = Join-Path $profiles ($profile.ToString('N') + '.yaml')
+    $marker = '# RelaxKonOS draft refresh ' + $op.Replace('-','')
+    $body = [Text.Encoding]::UTF8.GetBytes($marker + [char]10 + 'mode: rule' + [char]10)
+    $stream = [IO.File]::Open($path,'CreateNew','Write','None')
+    try { $stream.Write($body,0,$body.Length); $stream.Flush($true) } finally { $stream.Dispose() }
+    $digest = (Get-FileHash -LiteralPath $path).Hash
+    $previous = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes('old draft')))
+    $drafts[$i] = @{ Path = $path; Digest = $digest; Retrieved = $retrieved }
+    Sql @"
+BEGIN IMMEDIATE;
+INSERT INTO proxy_profiles(profile_id,name,engine_id,is_active,revision,created_at,updated_at)
+ VALUES ('$profile','offline-$i','mihomo',0,1,'$retrieved','$retrieved');
+INSERT INTO proxy_subscriptions(subscription_id,name,profile_id,protected_url,created_at,updated_at,
+ pending_draft_operation_id,pending_draft_identity,pending_draft_retrieved_at,pending_draft_previous_identity)
+ VALUES ('$task','fixture-$i','$profile','unreadable-fixture','$retrieved','$retrieved','$op','$digest','$retrieved','$previous');
+INSERT INTO p4_task_claims VALUES ('$($ids[$i])',$slot,'mihomo.draft.core','$($ops[$i])','Pending');
+COMMIT;
+"@
+}
+function Assert-Receipt([int]$i) {
+    $fixture = $drafts[$i]
+    $op = $ops[$i].ToLowerInvariant()
+    $task = $ids[$i].ToLowerInvariant()
+    $found = Sql "SELECT COUNT(*) FROM proxy_subscriptions WHERE subscription_id='$task' AND last_draft_refresh_operation_id='$op' AND pending_draft_operation_id IS NULL AND last_updated_at='$($fixture.Retrieved)'"
+    if ($found -ne 1 -or (Claim $i) -ne 'Completed' -or (Get-FileHash -LiteralPath $fixture.Path).Hash -cne $fixture.Digest) {
+        throw 'Draft identity, original slot or receipt changed.'
+    }
+}
+$grant = ConvertTo-Json -Compress -InputObject @($ids[0],$ids[3])
 $created = New-Item -Path $policyPath -ErrorAction Stop
 $created.Dispose()
 $policy = [Microsoft.Win32.Registry]::LocalMachine.OpenSubKey('SOFTWARE\Policies\RelaxKonOS',
@@ -90,7 +133,7 @@ try {
     'PASS retain and purge refused before stopping Core or worker'
     Stop-Service $core
     Stop-Service $worker
-    # Simulate three interrupted fetches. No subscription records or network addresses.
+    # Simulate three interrupted fetches without a network address.
     Sql @"
 BEGIN IMMEDIATE;
 CREATE TABLE IF NOT EXISTS p4_task_claims (
@@ -103,20 +146,32 @@ INSERT INTO p4_task_claims VALUES
   ('$($ids[2])',$slot,'mihomo.fetch.core','$($ops[2])','Pending');
 COMMIT;
 "@
+    Add-Draft 3
+    Add-Draft 4
     $hash = (Get-FileHash -LiteralPath $module).Hash
     Start-Service $worker
     $workerId = ServiceId $worker
     Wait-Closed 0 95
+    Wait-Closed 3 15 'Completed'
+    Assert-Receipt 3
+    if ((Claim 4) -ne 'Pending') { throw 'Worker processed ungranted draft.' }
+    'PASS independent service recovered the granted writer with original receipt and unchanged draft'
     if ((Get-Service $core).Status -ne 'Stopped' -or (ServiceId $worker) -ne $workerId -or
         (Claim 1) -ne 'Pending' -or (Claim 2) -ne 'Pending' -or (Get-FileHash -LiteralPath $module).Hash -ne $hash) {
         throw 'Unexpected offline changes.'
     }
     'PASS independent worker closed only the granted interrupted Core fetch'
-    $grant = ConvertTo-Json -Compress -InputObject @($ids)
+    $grant = ConvertTo-Json -Compress -InputObject @($ids[2],$ids[4])
     $policy.SetValue('SubscriptionRefresh', $grant, 'String')
     & $exe subscription-reconcile-fetch $ids[2] $ops[2]
     if ($LASTEXITCODE -ne 78 -or (Claim 2) -ne 'Pending') { throw 'Active grant did not block reconciliation.' }
+    & $exe subscription-reconcile-draft $ids[4] $ops[4]
+    if ($LASTEXITCODE -ne 78 -or (Claim 4) -ne 'Pending') { throw 'Active writer grant was ignored.' }
     $policy.DeleteValue('SubscriptionRefresh')
+    & $exe subscription-reconcile-draft $ids[4] $ops[4]
+    if ($LASTEXITCODE -ne 0) { throw 'Revoked draft receipt failed.' }
+    Assert-Receipt 4
+    'PASS elevated reconciliation verified the revoked draft without decrypting the source'
     & $exe subscription-reconcile-fetch $ids[2] $ops[2]
     if ($LASTEXITCODE -ne 0 -or (Claim 2) -ne 'Failed') { throw 'Revoked offline reconciliation failed.' }
     'PASS elevated reconciliation refused an active grant and closed the revoked operation'
@@ -124,8 +179,10 @@ COMMIT;
     $policy.SetValue('SubscriptionRefresh', $grant, 'String')
     Start-Service $core
     Wait-Closed 1 65
+    Assert-Receipt 3
+    Assert-Receipt 4
     if ((ServiceId $worker) -ne $workerId -or (Claim 0) -ne 'Failed' -or (Claim 2) -ne 'Failed' -or
-        (Sql 'SELECT COUNT(*) FROM p4_task_claims') -ne 3 -or (Sql 'SELECT COUNT(*) FROM proxy_subscriptions') -ne 0) {
+        (Sql 'SELECT COUNT(*) FROM p4_task_claims') -ne 5 -or (Sql 'SELECT COUNT(*) FROM proxy_subscriptions') -ne 2) {
         throw 'Handback changed prior claims or started an unexpected job.'
     }
     $until = [datetime]::UtcNow.AddSeconds(60)

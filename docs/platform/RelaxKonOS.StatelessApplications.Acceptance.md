@@ -1101,3 +1101,12 @@ Windows x64 Server ZIP SHA-256 为 27bc2a7887bb57e9bd4328f3df7a6bed4270c2790965c
 - Windows 11 Home 虚拟机运行[系统版验收](../../Tests/Deployment/WindowsStatelessAcceptance.ps1)，使用 windowsSystem、解压后的 Bundle 和 ConfirmMachineChanges。Core 自动恢复期间 Guardian、Helper、到期、续期和订阅服务 PID 未变。入站授权记录、已停用的 sing-box 注册和未决事务均在停服前阻止相应卸载。
 - 保留数据重装后，安装 ID、JWT 与审计身份未变。清空重装后身份全部变化。保留 Guardian 的两次卸载分别保留和清空平台数据，重装接回后 Guardian 进程与配置摘要未变。最后卸载清空成功，平台目录外独立标记仍在。
 - 在复测中的已运行实例另行执行脚本新增的 Assert-SubscriptionPermissions。专属 SID 在数据库、草稿和日志目录上具备修改权限，对引擎仅可读和执行，对配置和状态仅有读取权限。未发现向该 SID 授予 Core、到期、续期配置，受管证书、Compose、Guardian、入站和到期审计目录的访问规则。此项只核对服务 SID 的 ACL，不证明 LocalService 账户下所有资源均相互隔离。
+
+### 163 版 WindowsSystem 中断写入恢复
+
+系统版卸载后在同一隔离虚拟机安装仅监听回环的新实例，关闭 Guardian，保留内置 Proxy。使用[扩展后的订阅验收脚本](../../Tests/Deployment/WindowsSubscriptionAcceptance.ps1)，在全新 SQLite 插入三条模拟中断的下载和两条模拟已经替换文件但缺少回执的写入。两份未启用草稿均有原操作标记、摘要和获取时间，订阅来源仅填不可解密的占位值。使用专用测试注册表键，不改已有策略。
+
+- 保留、清空卸载均在停服前拒绝。Core 停止时，独立服务仅结案授权范围内的下载和写入。草稿写入补齐原回执，原时段为 Completed，未授权写入仍为 Pending。
+- 提升权限的核对命令在下载和写入授权有效时均返回 78。撤权后分别返回 0。原写入变为 Completed，原下载变为 Failed。两份 YAML 摘要不变，获取时间和操作 ID 与原记录一致。
+- Core 恢复健康并结案剩余下载，独立服务 PID 未变，仍为原五个时段和两个订阅。测试覆盖回执恢复，未覆盖 Windows 真实来源解密、下载、Mihomo 原生校验及首次写入。
+- 已按安装 ID 清空测试安装，核对服务、进程、平台程序和数据、临时策略均无残留。核对三版暂存目录的完整路径、清单和链接后清除。
