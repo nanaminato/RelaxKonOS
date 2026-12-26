@@ -18,7 +18,7 @@ $policyPath = 'HKLM:\SOFTWARE\Policies\RelaxKonOS'
 $dbFile = "$data\server\relaxkonos.db"
 if (!$ConfirmMachineChanges -or ![Environment]::Is64BitProcess -or $record.installationId -cne $ExpectedInstallationId -or
     !$record.installed -or $record.mode -ne 'windowsSystem' -or $record.guardianEnabled -ne $false -or
-    $record.dataRoot -ne $data -or $record.listenUrl -notmatch '^http://127\.0\.0\.1:[0-9]+$' -or
+    $record.dataRoot -ne $data -or $record.listenUrl -notmatch '^https?://127\.0\.0\.1:[0-9]+$' -or
     $record.version -notmatch '^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$' -or
     (Get-Content -Raw -LiteralPath $module | ConvertFrom-Json).enabledIds -notcontains 'relaxkonos.certificates' -or
     (Test-Path -LiteralPath $policyPath) -or ([IO.File]::GetAttributes($dbFile) -band [IO.FileAttributes]::ReparsePoint)) {
@@ -41,6 +41,16 @@ function Sql([string]$sql) {
         $cmd.CommandText = $sql
         $cmd.ExecuteScalar()
     } finally { $connection.Dispose() }
+}
+$https = ([uri]$record.listenUrl).Scheme -eq 'https'
+function Assert-ManagedListener {
+    $index = Get-Content -LiteralPath "$storage\$certificate\current.json" -Raw | ConvertFrom-Json
+    if ((Sql "SELECT current_version FROM certificate_deployment_records WHERE target_type='kestrel' AND certificate_id='$certificate'") -ne $index.version) {
+        throw 'Deployment did not follow the current version.'
+    }
+    & "$run\RelaxKonOS.ModuleHost.Windows.Tests.exe" --acme-handshake ([uri]$record.listenUrl).Port ($index.fingerprintSha256.Replace(':',''))
+    if ($LASTEXITCODE) { throw 'SNI or default listener presented the wrong certificate.' }
+    Write-Output "PASS SNI and default HTTPS listeners served version $($index.version)"
 }
 $storage = "$data\server\managed-certificates"
 $challenge = "$data\acme-challenge"
@@ -99,7 +109,7 @@ try {
         listenAddress = '127.0.0.1:14000'; managementListenAddress = '127.0.0.1:15000'
         certificate = 'server.pem'; privateKey = 'server.key'; httpPort = 5002; tlsPort = 5001
         retryAfter = @{authz=1; order=1}
-        profiles = @{default=@{description='Short-lived test certificate'; validityPeriod=110}}
+        profiles = @{default=@{description='Short-lived test certificate'; validityPeriod=$(if ($https) { 160 } else { 110 })}}
     }}
     $settings | ConvertTo-Json -Depth 6 | Set-Content "$run\pebble.json"
     $processes += Start-Process "$run\pebble-challtestsrv-windows-amd64\windows\amd64\pebble-challtestsrv.exe" -WindowStyle Hidden -PassThru -WorkingDirectory $run -RedirectStandardError "$run\dns.err" -RedirectStandardOutput "$run\dns.out" -ArgumentList '-dnsserver 127.0.0.1:8053 -defaultIPv4 127.0.0.1 -defaultIPv6= -http01= -https01= -tlsalpn01= -doh= -management 127.0.0.1:8055'
@@ -112,16 +122,25 @@ try {
     $config.Certificate = @{StorageRoot=$storage; DirectoryUrl=$uri; DirectoryRootDer=$anchor; ChallengeRoot=$challenge}
     [IO.File]::WriteAllText($path, ($config | ConvertTo-Json -Depth 32))
     $versionRoot = Split-Path -Parent $server
-    & "$Bundle\deployment\windows\Install-RelaxKonOSServices.ps1" -ServerExecutable $exe -GuardianEnabled $false -GuardianVersion $record.version -PrivilegedHelperExecutable "$versionRoot\privileged-helper\RelaxKonOS.PrivilegedHelper.exe" -ServerListenUrl $record.listenUrl -ServerPort ([uri]$record.listenUrl).Port -EnableWindowsUserExecution *> "$run\activate.log"
-    $until = [datetime]::UtcNow.AddSeconds(40)
-    do {
-        try {
-            if ((Invoke-RestMethod -NoProxy -Uri ($record.listenUrl + '/healthz') -TimeoutSec 3).status -eq 'healthy' -and
-                !(Test-Path "$data\server\module-management\package-startup.json")) { break }
-        } catch { }
-        if ([datetime]::UtcNow -ge $until) { throw 'Core did not finish startup.' }
-        Start-Sleep -Seconds 1
-    } while ($true)
+    $options = @{}
+    if ($https) {
+        $bootstrap = $config.Kestrel.Certificates.Default
+        if ($bootstrap.Path -ne "$data\server\certificates\bootstrap.pfx") { throw 'Unknown bootstrap.' }
+        $options = @{CertificateMode='custom'; CertificatePath=$bootstrap.Path; CertificatePassword=$bootstrap.Password}
+    }
+    & "$Bundle\deployment\windows\Install-RelaxKonOSServices.ps1" @options -ServerExecutable $exe -GuardianEnabled $false -GuardianVersion $record.version -PrivilegedHelperExecutable "$versionRoot\privileged-helper\RelaxKonOS.PrivilegedHelper.exe" -ServerListenUrl $record.listenUrl -ServerPort ([uri]$record.listenUrl).Port -EnableWindowsUserExecution *> "$run\activate.log"
+    function Wait-CoreReady {
+        $until = [datetime]::UtcNow.AddSeconds(40)
+        do {
+            try {
+                if ((Invoke-RestMethod -NoProxy -SkipCertificateCheck:$https -Uri ($record.listenUrl + '/healthz') -TimeoutSec 3).status -eq 'healthy' -and
+                    !(Test-Path "$data\server\module-management\package-startup.json")) { break }
+            } catch { }
+            if ([datetime]::UtcNow -ge $until) { throw 'Core did not finish startup.' }
+            Start-Sleep -Seconds 1
+        } while ($true)
+    }
+    Wait-CoreReady
     Stop-Service $worker,$core,RelaxKonOSSubscriptionRefresh
     foreach ($file in @($path, "$server\appsettings.renewal.json")) {
         $policy = (Get-Content -Raw $file | ConvertFrom-Json).Certificate
@@ -143,6 +162,13 @@ try {
     $account = Sql 'SELECT key_reference FROM acme_account_records'
     $modulesBefore = (Get-FileHash $module).Hash
     Write-Output "PASS first HTTP-01 issuance for $certificate"
+    if ($https) {
+        Start-Service $core
+        Wait-CoreReady
+        Assert-ManagedListener
+        Stop-Service $core
+        if (Test-Path $schedule) { throw 'Core already scanned.' }
+    }
     Start-Service $worker
     $service = Get-CimInstance Win32_Service -Filter "Name='$worker'"
     if (!$service.ProcessId -or $service.StartName -ne 'NT AUTHORITY\LocalService' -or
@@ -173,9 +199,10 @@ try {
     Start-Sleep -Seconds 75
     if ($original.HasExited -or (Get-FileHash $schedule).Hash -ne $before -or
         (Sql 'SELECT COUNT(*) FROM certificate_renewal_attempts') -ne 1 -or
-        (Invoke-RestMethod -NoProxy -Uri ($record.listenUrl + '/healthz') -TimeoutSec 5).status -ne 'healthy') {
+        (Invoke-RestMethod -NoProxy -SkipCertificateCheck:$https -Uri ($record.listenUrl + '/healthz') -TimeoutSec 5).status -ne 'healthy') {
         throw 'Failed handback.'
     }
+    if ($https) { Assert-ManagedListener }
     Write-Output 'PASS healthy Core without duplicate renewal'
 } finally {
     foreach ($process in $processes) {

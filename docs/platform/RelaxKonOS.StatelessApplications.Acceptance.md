@@ -1172,3 +1172,10 @@ Windows x64 发行包 SHA-256 为 `e6d91c6bcd2ecaa9153135fadf37eaa9cdbaf198dc402
 - 新安装再次完成两次 HTTP-01 和签发。扫描 `895c07d2-a0e3-44e1-9f1f-046cb80d9836`，操作 `3f97da57-7c59-4ecc-a1cd-ea655b7aac5d`，服务 PID 1316。Core 接回 75 秒后未重放。
 - 首次把签发与卸载脚本放在同一 PowerShell 进程运行，已加载的 e_sqlite3.dll 阻止移除程序文件。结束该测试进程后重试保留卸载，部署配置摘要未变，重新安装后已恢复回环 CA。验收脚本现拒绝已加载该库的进程。
 - 在独立进程完整重跑[证书保留验收](../../Tests/Deployment/WindowsAcmeRetention.ps1)。有受管证书时正式清空卸载在停服前拒绝。保留卸载后原程序及服务移除。重新安装后同一安装标识、回环端口与私有 CA 策略均保留，Core 健康，独立服务运行。账户、两版证书及密钥、文件索引、扫描与操作回执共 12 个文件的 SHA-256 均未改变，清空预检仍拒绝。此项验证同机保留，不包含跨机恢复或重装后再次访问已退出的测试 CA。
+
+## 170 版 WindowsSystem 停服换发与 Kestrel 接回
+
+本机将 FileCertificateStore 输出的真实 TLS 上下文接入 Kestrel，原 PEM 临时密钥在 Schannel 握手期间报 EOF。改用按服务身份临时导入的密钥容器后，acme-code、offline-renewal、certificate-renewal-records、certificate-binding、certificate-replay 全部通过。改动位于 Core 证书存储，虚拟机使用完整 Windows x64 包 `2de9743e57e7521e30e5f112e62cd5509701bb57eaf42b51396ec2dfa8442338`，握手测试程序包 `60f5765b9bae7bf94dc6200d16c472c5aabeeddcc48c9a8fd3b8a63b4c08dedb`。
+
+- Windows 11 Home 自签回环 HTTPS，Guardian 关闭。测试程序用首次申请的 160 秒叶证书预置 Kestrel 默认绑定，正式 Core 启动后，域名 SNI 与直接 IP 均握手成功并返回 HTTP 200。旧版本 `590a8a210f834b9b9cd804227a9e99c5`。
+- 停止 Core 后正式服务 PID 6676 完成扫描 `a8cff1d1-b44f-42e8-ab4e-4fc32f0843a2`，唯一操作 `c75fc6ee-7d7b-4796-933d-64b649e1d6b1` 成功，Pebble 共两单两次完成。Core 重新启动后和接回 75 秒后分别检查，两种连接均出示 `e19920d9e5b3465d81e610a43713d6bb` 对应的新叶证书且 HTTP 200。SQLite 绑定指向新版本，计划未重复执行。仅就绪轮询允许自签，独立握手校验实际指纹、有效期及 SNI 名称。首次部署记录由测试程序创建，不含客户端登录与提交绑定。未覆盖原绑定已经过期后再启动续期的情况。

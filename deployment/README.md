@@ -337,13 +337,15 @@ Linux SSH 提权支持 sudo 和 su：先验证当前账号的 sudo 授权，失�
 
 ### 在隔离 Windows 上验收私有 ACME 离线续期
 
-仅在可清空的 Windows 11 x64 测试机，以 PowerShell 7.6 管理员运行 [WindowsAcmeAcceptance.ps1](../Tests/Deployment/WindowsAcmeAcceptance.ps1)。使用全新 WindowsSystem 版本、回环 HTTP、关闭 Guardian。首次健康检查通过立即停止 RelaxKonOSServer、RelaxKonOSSubscriptionRefresh、RelaxKonOSCertificateRenewal，确认未产生扫描记录。不要对已有证书或账户的安装运行此脚本。
+仅在可清空的 Windows 11 x64 测试机，以 PowerShell 7.6 管理员运行 [WindowsAcmeAcceptance.ps1](../Tests/Deployment/WindowsAcmeAcceptance.ps1)。使用全新 WindowsSystem 版本、回环 HTTP 或自签回环 HTTPS、关闭 Guardian。首次健康检查通过立即停止 RelaxKonOSServer、RelaxKonOSSubscriptionRefresh、RelaxKonOSCertificateRenewal，确认未产生扫描记录。不要对已有证书或账户的安装运行此脚本。
 
 1. 发布 Tests/Server/RelaxKonOS.ModuleHost.Windows.Tests，使用 Release、win-x64、自包含模式，将输出目录的内容压缩成 stateless-cert.zip，单独记录 SHA-256。
 2. 在仅管理员和 SYSTEM 可写的目录放入脚本、测试程序 ZIP 和 Let's Encrypt Pebble v2.10.3 的 pebble-windows-amd64.zip、pebble-challtestsrv-windows-amd64.zip。两个工具的归档摘要固定在脚本内。使用空闲的回环端口 5002、8053、8055、14000、15000。
 3. 指定原安装包展开路径 -Bundle、实际安装标识 -ExpectedInstallationId、测试程序包摘要 -FixtureSha256 和 -ConfirmMachineChanges。脚本重新调用系统服务安装器生成私有 CA 配置，测试服务端点仅在回环监听。临时测试进程提供 HTTP-01 文件端点，测试程序用内置 ACME 实现申请首次证书。第二次申请由安装的续期服务执行。
 4. 检查换发前后版本、账户引用、证书与密钥匹配、扫描和操作 ID、Core 接回后的健康状态及回执。测试结束后会停止临时进程并清除测试 CA 的 HTTPS 服务端私钥。短期业务证书、账户和回执保留在测试安装中，平台清空预检应拒绝。验收完恢复虚拟机快照，或单独退役本次测试数据和安装。
 
-在同一隔离安装继续运行 [WindowsAcmeRetention.ps1](../Tests/Deployment/WindowsAcmeRetention.ps1)。传入相同的 -Bundle、-ExpectedInstallationId、-ConfirmMachineChanges，并用 -CertificateId 指定首次签发输出的测试证书 ID。此脚本会实际调用清空卸载并预期拒绝，然后执行保留卸载和原包重装。仅在专用、可清空的测试机上执行。核对两个版本、账户、日计划和操作回执的文件摘要，以及 Core 和独立服务的 CA 配置。测试程序已退出，重装后不提供持续可用的 CA 或 WebRoot 服务。
+自签 HTTPS 模式使用 localhost 和 127.0.0.1 作为引导身份。首次签发有效期 160 秒，验收工具通过生产仓库预置 Kestrel 默认绑定。临时启动 Core 并用域名 SNI 和直接 IP 分别验证首次叶证书，再次停服，等独立服务换发。Core 接回后两类新连接都须出示新版本的 SHA-256 指纹并通过 /healthz。回环就绪轮询允许自签证书，独立握手核验仍检查实际叶证书的指纹、有效期和 SNI 名称。
+
+在 HTTP 模式的同一隔离安装继续运行 [WindowsAcmeRetention.ps1](../Tests/Deployment/WindowsAcmeRetention.ps1)。传入相同的 -Bundle、-ExpectedInstallationId、-ConfirmMachineChanges，并用 -CertificateId 指定首次签发输出的测试证书 ID。此脚本会实际调用清空卸载并预期拒绝，然后执行保留卸载和原包重装。仅在专用、可清空的测试机上执行。核对两个版本、账户、日计划和操作回执的文件摘要，以及 Core 和独立服务的 CA 配置。测试程序已退出，重装后不提供持续可用的 CA 或 WebRoot 服务。
 
 必须从新的 PowerShell 进程启动保留重装验收。签发脚本加载了安装目录中的 SQLite 原生库，同一进程继续卸载会占用 DLL。

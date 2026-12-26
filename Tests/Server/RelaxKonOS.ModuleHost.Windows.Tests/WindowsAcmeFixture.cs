@@ -1,4 +1,8 @@
 using System.Net;
+using System.Net.Security;
+using System.Net.Sockets;
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.Builder;
@@ -15,14 +19,36 @@ using RelaxKonOS.ServerModule.Certificates.Contracts;
 // Seed one short-lived Pebble certificate. The second issuance belongs to the installed SCM worker.
 internal static class WindowsAcmeFixture
 {
+    internal static async Task VerifyHandshakesAsync(int port, string fingerprint)
+    {
+        if (!Regex.IsMatch(fingerprint, @"\A[0-9A-F]{64}\z")) throw new ArgumentException(nameof(fingerprint));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(8));
+        foreach (var target in new[] { "renewal.mb05.test", "127.0.0.1" })
+        {
+            using var socket = new TcpClient();
+            await socket.ConnectAsync(IPAddress.Loopback, port, timeout.Token);
+            using var stream = new SslStream(socket.GetStream(), false, (_, presented, _, errors) =>
+                presented is X509Certificate2 peer &&
+                peer.GetCertHashString(HashAlgorithmName.SHA256) == fingerprint &&
+                peer.NotBefore.ToUniversalTime() <= DateTime.UtcNow && peer.NotAfter.ToUniversalTime() > DateTime.UtcNow &&
+                (target == "127.0.0.1" || !errors.HasFlag(SslPolicyErrors.RemoteCertificateNameMismatch)));
+            await stream.AuthenticateAsClientAsync(new SslClientAuthenticationOptions { TargetHost = target }, timeout.Token);
+            await stream.WriteAsync("GET /healthz HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n"u8.ToArray(), timeout.Token);
+            using var reader = new StreamReader(stream);
+            if (await reader.ReadLineAsync(timeout.Token) is not "HTTP/1.1 200 OK")
+                throw new InvalidOperationException("Unexpected HTTPS health response.");
+        }
+    }
+
     internal static async Task RunAsync(string installation, Guid certificate, string anchor)
     {
         var data = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "RelaxKonOS");
         var state = JsonSerializer.Deserialize<JsonElement>(File.ReadAllBytes(Path.Combine(data, "install-state.json")));
         var version = state.GetProperty("version").GetString()!;
+        var https = state.GetProperty("listenUrl").GetString()!.StartsWith("https://127.0.0.1:", StringComparison.Ordinal);
         if (!Regex.IsMatch(installation, "^rki-[0-9a-f]{32}$") || state.GetProperty("installationId").GetString() != installation ||
             !Regex.IsMatch(version, @"^[a-zA-Z0-9][a-zA-Z0-9.-]{0,63}$") ||
-            !state.GetProperty("listenUrl").GetString()!.StartsWith("http://127.0.0.1:", StringComparison.Ordinal) ||
+            !https && !state.GetProperty("listenUrl").GetString()!.StartsWith("http://127.0.0.1:", StringComparison.Ordinal) ||
             state.GetProperty("guardianEnabled").GetBoolean() || state.GetProperty("mode").GetString() != "windowsSystem")
             throw new InvalidDataException("Wrong installation.");
         var server = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),
@@ -65,6 +91,8 @@ internal static class WindowsAcmeFixture
         var first = await store.GetAsync(certificate, ct) ?? throw new InvalidDataException();
         var baseline = Volatile.Read(ref hits);
         if (baseline < 1 || first.NotAfter <= DateTimeOffset.UtcNow) throw new InvalidDataException("No initial challenge.");
+        if (https)
+            await new CertificateDeploymentRepository(app.Environment, config).RecordKestrelAsync(first, true, null, ct, makeDefault: true);
         Console.WriteLine("READY " + first.Version);
         while ((await store.GetAsync(certificate, ct))?.Version == first.Version) await Task.Delay(500, ct);
         var next = await store.GetAsync(certificate, ct) ?? throw new InvalidDataException();
