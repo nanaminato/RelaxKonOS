@@ -193,6 +193,7 @@ class DockerResourceCancellationFlowTest {
             .fetchSemanticsNode().config[SemanticsActions.SetText].action)
         val oldReview = clickAction(rule.onNodeWithText(text(R.string.docker_resources_review)).performScrollTo())
         val oldCancel = clickAction(rule.onNodeWithText(text(R.string.common_cancel)))
+        val activity = rule.activity
         var checkedResume = false
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
@@ -206,13 +207,13 @@ class DockerResourceCancellationFlowTest {
             rule.runOnUiThread {
                 oldField(androidx.compose.ui.text.AnnotatedString("paused-data")); oldReview(); oldCancel(); oldOpen()
                 assertNull(model.confirmation); assertEquals(0, writes)
-                rule.activity.lifecycle.addObserver(observer)
+                activity.lifecycle.addObserver(observer)
             }
             rule.mainClock.autoAdvance = true
             rule.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
         } finally {
             rule.mainClock.autoAdvance = true
-            rule.runOnUiThread { rule.activity.lifecycle.removeObserver(observer) }
+            rule.runOnUiThread { activity.lifecycle.removeObserver(observer) }
         }
         rule.runOnIdle { assertTrue(checkedResume); oldReview(); oldCancel(); oldOpen() }
         rule.onNode(isDialog()).assertDoesNotExist()

@@ -90,10 +90,8 @@ class DockerRefreshFlowTest {
                 if (fail) error("private provider exception")
                 return ApiResult.Success(DockerStatus(true, "", "test", "linux", "amd64"))
             }
-            override suspend fun dockerContainers(serverUrl: String, accessToken: String) = ApiResult.Success(emptyList<DockerContainer>())
-            override suspend fun dockerImages(serverUrl: String, accessToken: String) = ApiResult.Success(emptyList<DockerImage>())
-            override suspend fun dockerNetworks(serverUrl: String, accessToken: String) = ApiResult.Success(emptyList<DockerNetwork>())
-            override suspend fun dockerVolumes(serverUrl: String, accessToken: String) = ApiResult.Success(emptyList<DockerVolume>())
+            override suspend fun dockerInventory(serverUrl: String, accessToken: String) =
+                ApiResult.Success(DockerInventory("complete", "complete", emptyMap(), emptyList()))
             override suspend fun dockerStacks(serverUrl: String, accessToken: String) = ApiResult.Success(listOf(DockerStack("review-stack", "running", "", "")))
             override suspend fun dockerStackServices(serverUrl: String, accessToken: String, name: String): ApiResult<List<DockerStackService>> =
                 if (failServices) ApiResult.Transport(null) else ApiResult.Success(emptyList())
